@@ -16,6 +16,7 @@ import { buildApiRequestDetail, vehicleErrorDetail, vehicleSuccessDetail } from 
 import { persistCheckinFromPayload } from "./fetch-checkin.js";
 import { normalizeRvsVehiclePayload } from "./nio-rvs.js";
 import { writeJsonAtomic } from "./atomic-write.js";
+import { VehicleAccessError, widgetUrl } from "./nio-desktop-api.js";
 import { activeSession } from "./nio-session.js";
 import { recordAuthSlot } from "./auth-slots.js";
 import { enrichVehicleFromExtraApis } from "./vehicle-extra.js";
@@ -30,6 +31,11 @@ import {
 
 function normalizePayload(payload: Record<string, unknown>): Record<string, unknown> {
   return normalizeRvsVehiclePayload(payload) as Record<string, unknown>;
+}
+
+function payloadVehicleId(payload: Record<string, unknown>) {
+  const data = payload.data as { vehicle_id?: string; status?: { vehicle_id?: string } } | undefined;
+  return data?.vehicle_id ?? data?.status?.vehicle_id;
 }
 
 function snapshotFromPayload(payload: Record<string, unknown>): VehicleSnapshot {
@@ -61,6 +67,8 @@ export async function runVehicleOnce(): Promise<void> {
   let payload: Record<string, unknown> | undefined;
   let apiRequest = null as ReturnType<typeof buildApiRequestDetail> | null;
   const dataFile = getVehicleFile();
+  const vehicleId = activeSession()?.login?.vehicleId;
+  let slot: "widget" | "status" = vehicleId ? "status" : "widget";
 
   try {
     if (
@@ -82,7 +90,17 @@ export async function runVehicleOnce(): Promise<void> {
       if (apiConfig.body) {
         console.log(`Body: ${apiConfig.body.slice(0, 120)}${apiConfig.body.length > 120 ? "…" : ""}`);
       }
-      payload = await fetchFromApi(apiConfig);
+      try {
+        payload = await fetchFromApi(apiConfig);
+      } catch (error) {
+        if (!vehicleId || !(error instanceof VehicleAccessError)) throw error;
+        recordAuthSlot("status", false, error);
+        appendFetchLog("vehicle", "info", `${error.message}，正在读取当前车辆的小组件车况`);
+        slot = "widget";
+        const widget = { url: widgetUrl(vehicleId), method: "GET", headers: {} };
+        apiRequest = buildApiRequestDetail(widget);
+        payload = await fetchFromApi(widget);
+      }
     } else if (fs.existsSync(dataFile)) {
       payload = JSON.parse(fs.readFileSync(dataFile, "utf8"));
       apiRequest = buildApiRequestDetail({ method: "LOCAL", url: dataFile });
@@ -92,9 +110,11 @@ export async function runVehicleOnce(): Promise<void> {
     }
 
     const normalized = normalizePayload(payload!);
-    recordAuthSlot("widget", true);
+    const receivedId = payloadVehicleId(normalized);
+    if (vehicleId && receivedId && receivedId !== vehicleId) throw new Error("车况与当前选车不匹配，请重新读取车辆列表");
     const extraNotes = await enrichVehicleFromExtraApis(normalized);
     const snap = snapshotFromPayload(normalized);
+    recordAuthSlot(slot, true);
 
     const dataDir = getDataDir();
     fs.mkdirSync(dataDir, { recursive: true });
@@ -117,7 +137,7 @@ export async function runVehicleOnce(): Promise<void> {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const errorKind = extractErrorKind(err);
-    recordAuthSlot("widget", false, err);
+    recordAuthSlot(slot, false, err);
     appendFetchLog("vehicle", "error", `拉取失败：${message}`, vehicleErrorDetail(message, payload, apiRequest));
     writeMeta(false, message, errorKind);
     throw err;

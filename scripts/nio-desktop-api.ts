@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { NioCar } from "../src/lib/nio-account.js";
-import { classifyVehicleApiFailure, NioAuthError, NioSignError } from "../src/lib/nio-api-errors.js";
+import { classifyVehicleApiFailure, NioApiError, NioAuthError, NioSignError } from "../src/lib/nio-api-errors.js";
 import type { NioSession, SavedLogin } from "./nio-session.js";
 
 const CAR_LIST = "https://app.nio.com/app/api/icar/v2/switch/cars";
@@ -12,6 +12,16 @@ export function vehicleUrl(vehicleId: string): string {
   for (const field of FIELDS) url.searchParams.append("field", field);
   return url.toString();
 }
+
+export function widgetUrl(vehicleId: string): string {
+  const url = new URL("https://app.nio.com/app/api/icar/v2/widget/info");
+  url.searchParams.set("vehicle_id", vehicleId);
+  url.searchParams.set("widget_size", "large");
+  url.searchParams.set("widget_functions", "rvs_set_doorlock,rvs_set_air_conditioner,rvs_set_tailgate,rvs_exe_findme");
+  return url.toString();
+}
+
+export class VehicleAccessError extends NioApiError {}
 
 // NIO 车况 GET 协议，保留重复 field，按键和值排序。仅用于本次登录的只读请求。
 export function signedVehicleGet(input: string, { token, deviceId }: SavedLogin, now = Date.now()) {
@@ -79,9 +89,18 @@ export async function fetchWithSession(session: NioSession, input: string, init:
     const response = await fetch(target, { ...init, headers, redirect: "error", signal: AbortSignal.timeout(20_000) });
     const payload = await response.clone().json().catch(() => null);
     const code = String(payload?.result_code ?? payload?.resultCode ?? "");
-    if (code.toLowerCase().includes("sign")) throw new NioSignError("蔚来拒绝了请求签名，请检查客户端版本");
+    const result = /^[a-z][a-z0-9_]{0,48}$|^\d{1,6}$/i.test(code) ? ` · ${code}` : "";
+    const reason = `HTTP ${response.status}${result}`;
+    if (code.toLowerCase().includes("sign")) throw new NioSignError(`蔚来拒绝了请求签名（${reason}）`);
+    const rvs = url.pathname.startsWith("/api/2/rvs/vehicle/");
+    const widget = url.pathname.endsWith("/widget/info");
+    // 单个车况接口拒绝网页授权时，账号的其他服务仍可能正常。
+    if ((rvs || widget) && !/expired|not_login|not_logged_in/i.test(code) &&
+        (response.status === 401 || response.status === 403 || /^(?:invalid_token|token_invalid|unauthorized|invalid_access_token|0002)$/i.test(code))) {
+      throw new VehicleAccessError(`${rvs ? "实时车况" : "小组件车况"}未获授权（${reason}）`);
+    }
     if (response.status === 401 || /^(?:invalid_token|token_invalid|token_expired|expired_token|unauthorized|not_login|auth_failed|invalid_access_token|access_token_expired|0002)$/i.test(code) || payload?.resultMsg === "用户名不能为空") {
-      throw new NioAuthError("蔚来会话失效");
+      throw new NioAuthError(`蔚来会话失效（${reason}）`);
     }
     return response;
   });

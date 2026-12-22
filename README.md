@@ -14,7 +14,7 @@
 
 <p align="center">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111827">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.11.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.11.1-16a34a">
   <img alt="Electron" src="https://img.shields.io/badge/Electron-35-47848F">
   <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB">
 </p>
@@ -27,7 +27,7 @@
 
 ## 首次登录
 
-1. 在 Apple Silicon Mac 打开 `release/mac-arm64/NIO-Dash Plus.app`，也可以解压 `release/NIO-Dash Plus-1.11.0-arm64-mac.zip` 后打开应用。
+1. 在 Apple Silicon Mac 打开 `release/mac-arm64/NIO-Dash Plus.app`，也可以解压 `release/NIO-Dash Plus-1.11.1-arm64-mac.zip` 后打开应用。
 2. 进入 **数据同步 → 蔚来账号 → 打开蔚来官网登录**。在弹出的蔚来官网点右上角的账号图标，使用短信验证码或密码完成登录和官网要求的验证。
 3. 看板会自动读取车辆。单车账号会自动选车，多车账号可在「蔚来账号」中选择。读取失败时可点「重新读取车辆」。车辆、订单和签到分别使用账号拥有的权限。
 4. 进入 **数据同步 → 积分签到** 查看当天状态、调整自动签到或点「立即签到」。只有签到需求的账号也可直接使用此面板。
@@ -36,7 +36,7 @@
 
 应用使用独立的官网浏览器会话，通过 macOS 钥匙串支持的 Electron safeStorage 加密保存登录信息。看板可以查看会话到期时间、最近续期时间和当前状态。重新登录时取消窗口会保留上一次成功的登录。退出登录会删除本地授权和浏览器会话，历史数据留在本机。
 
-应用运行时每分钟检查续期计划，在已知到期时间前 10 分钟访问官网。缺少到期时间时每 6 小时检查一次。接口明确拒绝授权后会尝试获取新凭据，拿到新 Token 才重试原请求一次。并发请求共用一次续期。
+应用运行时每分钟检查续期计划，在已知到期时间前 10 分钟访问官网。缺少到期时间时每 6 小时检查一次。接口明确提示会话过期后会尝试获取新凭据，拿到新 Token 才重试原请求一次。并发请求共用一次续期。
 
 中国区官网登录组件的会话 Cookie 有效期为 7 天。服务端可以提前撤销授权。看板只在官网签发新 Token 或延长有效期时记录续期成功。官网要求重新验证时，在「蔚来账号」中点「重新登录」即可。也可点「立即续期」检查当前会话。
 
@@ -102,7 +102,7 @@ npm run dev
 
 ## 配置
 
-打包版本使用 `~/Library/Application Support/NIO-Dash Plus/`。开发版使用 `~/Library/Application Support/nio-dash-plus/`。实际配置路径可在「数据同步 → 本地文件」查看。
+macOS 默认将配置和数据保存在 `~/Library/Application Support/nio-dash-plus/`。实际配置路径可在「数据同步 → 本地文件」查看。
 
 | 相对路径 | 用途 |
 |------|------|
@@ -228,6 +228,11 @@ npm run dev
 - 官网会话与签到响应参考 [daeryou1/nio-checkin-generic](https://github.com/daeryou1/nio-checkin-generic) 和 [xubeihua/nio-loon-sign](https://github.com/xubeihua/nio-loon-sign)。
 
 ## 更新日志
+
+### v1.11.1 Plus
+
+- 车辆列表已加载、实时车况单独拒绝授权时，自动查询已选车辆的小组件车况。可用数据取决于该账号在小组件接口的权限。
+- 保留车况接口的 HTTP 状态和业务错误码，避免误报整个账号已失效。
 
 ### v1.11.0 Plus
 

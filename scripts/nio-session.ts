@@ -178,9 +178,10 @@ export class NioSession {
         } catch (retryError) {
           if (!(retryError instanceof NioAuthError)) throw retryError;
           this.message = "新授权仍被拒绝，请检查账号权限或重新登录";
+          throw retryError;
         }
       }
-      throw new NioAuthError("蔚来拒绝了本次授权，请在「蔚来账号」重新登录或检查接口权限");
+      throw error;
     }
   }
 }

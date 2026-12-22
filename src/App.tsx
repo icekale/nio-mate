@@ -394,7 +394,7 @@ export default function App() {
       initialFetchDone.current = true;
       const meta = await loadFetchMeta();
       const stale = !meta?.ok || !meta.at || Date.now() - meta.at > FETCH_META_STALE_MS;
-      if (stale) {
+      if (stale && !window.nioAccount) {
         void refresh("vehicle", true);
       }
     })();
