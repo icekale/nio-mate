@@ -16,6 +16,7 @@ import { buildApiRequestDetail, vehicleErrorDetail, vehicleSuccessDetail } from 
 import { persistCheckinFromPayload } from "./fetch-checkin.js";
 import { normalizeRvsVehiclePayload } from "./nio-rvs.js";
 import { writeJsonAtomic } from "./atomic-write.js";
+import { activeSession } from "./nio-session.js";
 import { recordAuthSlot } from "./auth-slots.js";
 import { enrichVehicleFromExtraApis } from "./vehicle-extra.js";
 import { extractErrorKind } from "../src/lib/nio-api-errors.js";
@@ -26,10 +27,6 @@ import {
   snapshotFromResponse,
   type VehicleSnapshot,
 } from "../src/lib/vehicle.js";
-
-const ROOT = path.resolve(getProjectRoot());
-loadEnv({ path: path.join(ROOT, "deploy", ".env") });
-loadEnv({ path: path.join(ROOT, ".env") });
 
 function normalizePayload(payload: Record<string, unknown>): Record<string, unknown> {
   return normalizeRvsVehiclePayload(payload) as Record<string, unknown>;
@@ -67,6 +64,7 @@ export async function runVehicleOnce(): Promise<void> {
 
   try {
     if (
+      activeSession() ||
       process.env.NIO_VEHICLE_API_URL ||
       process.env.NIO_API_URL ||
       process.env.NIO_VEHICLE_API_MODE === "widget" ||
@@ -80,7 +78,7 @@ export async function runVehicleOnce(): Promise<void> {
     ) {
       const apiConfig = loadFetchConfig();
       apiRequest = buildApiRequestDetail(apiConfig);
-      console.log(`请求 ${apiConfig.method} ${apiConfig.url}`);
+      console.log(`请求 ${apiConfig.method} 车辆状态`);
       if (apiConfig.body) {
         console.log(`Body: ${apiConfig.body.slice(0, 120)}${apiConfig.body.length > 120 ? "…" : ""}`);
       }
@@ -90,7 +88,7 @@ export async function runVehicleOnce(): Promise<void> {
       apiRequest = buildApiRequestDetail({ method: "LOCAL", url: dataFile });
       console.log("未配置 API，跳过网络请求，仅刷新本地 vehicle.json");
     } else {
-      throw new Error("请配置 NIO_API_URL 或放置 data/vehicle.json");
+      throw new Error("请先登录蔚来账号或配置车辆 API");
     }
 
     const normalized = normalizePayload(payload!);
@@ -101,7 +99,7 @@ export async function runVehicleOnce(): Promise<void> {
     const dataDir = getDataDir();
     fs.mkdirSync(dataDir, { recursive: true });
     writeJsonAtomic(dataFile, normalized);
-    persistCheckinFromPayload(normalized, { source: "vehicle_widget" });
+    if (apiRequest?.method !== "LOCAL") persistCheckinFromPayload(normalized, { source: "vehicle_widget" });
     appendHistory(snap);
     writeMeta(true);
 
@@ -127,6 +125,9 @@ export async function runVehicleOnce(): Promise<void> {
 }
 
 if (isDirectCliInvocation("fetch-vehicle.ts")) {
+  const ROOT = path.resolve(getProjectRoot());
+  loadEnv({ path: path.join(ROOT, "deploy", ".env") });
+  loadEnv({ path: path.join(ROOT, ".env") });
   void runVehicleOnce().catch((err) => {
     console.error(err);
     process.exit(1);

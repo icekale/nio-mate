@@ -100,7 +100,6 @@ export default function App() {
   const [history, setHistory] = useState<VehicleSnapshot[]>(() => loadHistory());
   const [loadingTarget, setLoadingTarget] = useState<SyncTarget | null>(null);
   const [errorVehicle, setErrorVehicle] = useState<string | null>(null);
-  const [warningVehicle, setWarningVehicle] = useState<string | null>(null);
   const [errorChange, setErrorChange] = useState<string | null>(null);
   const [lastSyncVehicle, setLastSyncVehicle] = useState<number | null>(null);
   const [lastSyncChange, setLastSyncChange] = useState<number | null>(null);
@@ -206,6 +205,11 @@ export default function App() {
     setLastSyncCheckin(Date.now());
   }, []);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => void refreshCheckin(), 60_000);
+    return () => window.clearInterval(timer);
+  }, [refreshCheckin]);
+
   const refreshVehicle = useCallback(async (triggerFetch: boolean, skipCheckin = false) => {
     let triggerError: string | null = null;
     if (triggerFetch) {
@@ -244,20 +248,18 @@ export default function App() {
     setDailyHistory(dailyDays);
     setPowerData(powerFile);
 
-    const payload = vehicleResult.data;
-    if (vehicleResult.source === "fallback") {
-      setWarningVehicle("无法读取 /data/vehicle.json，当前显示内置演示数据（非真实车况）");
-    } else {
-      setWarningVehicle(null);
+    setVehicleMeta(meta);
+    const payload = vehicleResult;
+    if (!payload) {
+      setErrorVehicle(triggerError ?? meta?.error ?? null);
+      return;
     }
-
     if (!isUsableVehicleResponse(payload)) {
       setErrorVehicle("vehicle.json 缺少有效车况，请检查 Token 或在「数据同步」中刷新");
       return;
     }
 
     setData(payload);
-    setVehicleMeta(meta);
     setJourneyData(journey);
     setDailyData(daily);
     if (!skipCheckin) {
@@ -429,6 +431,10 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [changePollSec, refresh]);
 
+  useEffect(() => window.nioAccount?.onDataUpdated(() => {
+    void refresh("all", false);
+  }), [refresh]);
+
   const refreshStockWatch = useCallback(async (triggerCheck = false, targetId?: string) => {
     if (triggerCheck) setStockWatchLoading(true);
     try {
@@ -491,51 +497,63 @@ export default function App() {
     return Boolean(state);
   }, []);
 
+  const submitCheckin = async () => {
+    try {
+      await triggerServerFetchCheckin();
+    } finally {
+      await refreshCheckin();
+    }
+  };
+
   const loading = loadingTarget !== null;
   const vehicleStatus = data ? extractVehicleStatus(data) : null;
 
   if (!vehicleStatus) {
     return (
-      <div className="app loading">
-        <span className="topbar-version app-version-corner">v{pkg.version}</span>
-        <p>{loading ? "加载车辆数据…" : errorVehicle ?? "初始化中…"}</p>
-        {errorVehicle && (
-          <button type="button" className="btn primary" onClick={() => void refresh("all")}>
-            重试
+      <div className="app account-setup">
+        <header className="topbar">
+          <div>
+            <h1>NIO-Dash Plus</h1>
+            <p className="muted">{loading ? "正在读取车况…" : errorVehicle || "登录蔚来账号后同步车辆和签到记录。"}</p>
+          </div>
+          <button type="button" className="btn secondary" disabled={loading} onClick={() => void refresh("vehicle", true)}>
+            刷新车况
           </button>
-        )}
-        {showSettings && (
-          <ApiSettings
-            lastSyncVehicle={lastSyncVehicle}
-            lastSyncChange={lastSyncChange}
-            lastSyncCheckin={lastSyncCheckin}
-            vehicleMeta={vehicleMeta}
-            changeMeta={changeMeta}
-            errorVehicle={errorVehicle}
-            errorChange={errorChange}
-            stockWatch={stockWatch}
-            onStockWatchPollSecChange={handleStockWatchPollSecChange}
-            onSaveStockWatchAuth={handleStockWatchAuthSave}
-            onQuickAuthDone={() => refresh("all", false)}
-            onPollConfigLoaded={(vehicleEnv, changeSec) => {
-              pollEnvRef.current = normalizeVehiclePollEnv(vehicleEnv);
-              setChangePollSec(changeSec);
-              const status = data ? extractVehicleStatus(data) : null;
-              const state = status?.exterior_status.vehicle_state ?? null;
-              const fotaStatus = status?.fota_status?.fota_status ?? fotaStatusRef.current;
-              vehicleStateRef.current = state;
-              fotaStatusRef.current = fotaStatus;
-              updateVehiclePollInterval(
-                vehicleEnv,
-                state,
-                setVehiclePollSec,
-                setVehiclePollReasonLabel,
-                setVehiclePollConfigured,
-                fotaStatus,
-              );
-            }}
-          />
-        )}
+        </header>
+        <ApiSettings
+          initialPanel={window.nioAccount ? "account" : "vehicle"}
+          checkinData={checkinData}
+          checkinMeta={checkinMeta}
+          onTriggerCheckin={submitCheckin}
+          lastSyncVehicle={lastSyncVehicle}
+          lastSyncChange={lastSyncChange}
+          lastSyncCheckin={lastSyncCheckin}
+          vehicleMeta={vehicleMeta}
+          changeMeta={changeMeta}
+          errorVehicle={errorVehicle}
+          errorChange={errorChange}
+          stockWatch={stockWatch}
+          onStockWatchPollSecChange={handleStockWatchPollSecChange}
+          onSaveStockWatchAuth={handleStockWatchAuthSave}
+          onQuickAuthDone={() => refresh("all", false)}
+          onPollConfigLoaded={(vehicleEnv, changeSec) => {
+            pollEnvRef.current = normalizeVehiclePollEnv(vehicleEnv);
+            setChangePollSec(changeSec);
+            const status = data ? extractVehicleStatus(data) : null;
+            const state = status?.exterior_status.vehicle_state ?? null;
+            const fotaStatus = status?.fota_status?.fota_status ?? fotaStatusRef.current;
+            vehicleStateRef.current = state;
+            fotaStatusRef.current = fotaStatus;
+            updateVehiclePollInterval(
+              vehicleEnv,
+              state,
+              setVehiclePollSec,
+              setVehiclePollReasonLabel,
+              setVehiclePollConfigured,
+              fotaStatus,
+            );
+          }}
+        />
       </div>
     );
   }
@@ -551,13 +569,12 @@ export default function App() {
   const onHeroAction = (action: HeroAction) => {
     if (action === "vehicle") void refresh("vehicle", true);
     else if (action === "change") void refresh("change", true);
-    else if (action === "token") openSettings("quick");
+    else if (action === "token") openSettings(window.nioAccount ? "account" : "quick");
     else if (action === "log") openSettings("log");
     else if (showSettings && settingsPanel === null) setShowSettings(false);
     else openSettings(null);
   };
   const fetchProblems = [
-    warningVehicle,
     vehicleMeta && !vehicleMeta.ok ? `车辆拉取失败：${vehicleMeta.error ?? "未知错误"}` : null,
     changeMeta && !changeMeta.ok ? `换电拉取失败：${changeMeta.error ?? "未知错误"}` : null,
   ].filter((x): x is string => Boolean(x));
@@ -581,7 +598,7 @@ export default function App() {
           </div>
           <div className="adjust-title">
             <h1>
-              蔚来车辆看板 <span className="adjust-ver">v{pkg.version}</span>
+              NIO-Dash Plus <span className="adjust-ver">v{pkg.version}</span>
             </h1>
             <p>
               <span className="adjust-dot" />
@@ -596,10 +613,10 @@ export default function App() {
               type="button"
               className="adjust-alert"
               title={fetchProblems.join("\n")}
-              onClick={() => openSettings(authProblem ? "quick" : "log")}
+              onClick={() => openSettings(authProblem ? (window.nioAccount ? "account" : "quick") : "log")}
             >
               <i />
-              {authProblem ? "接口签名或登录失效 · 点此更新 Token" : `${fetchProblems[0]} · 查看日志`}
+              {authProblem ? "接口签名或登录失效 · 查看设置" : `${fetchProblems[0]} · 查看日志`}
             </button>
           )}
           <button
@@ -632,7 +649,7 @@ export default function App() {
       ) : (
       <header className="topbar">
         <div>
-          <h1>蔚来车辆看板</h1>
+          <h1>NIO-Dash Plus</h1>
           <p className="muted topbar-sync-meta">
             车况采样 {fmtTime(s.soc_status.sample_time)}
             {vehicleMeta?.ok && vehicleMeta.at ? ` · 车辆拉取 ${fmtTime(vehicleMeta.at)}` : ""}
@@ -646,9 +663,8 @@ export default function App() {
             )}
           </p>
           <p className="nas-hint">
-            在「数据同步」填写 Token；行驶中不论时段按行驶间隔拉取，驻车/充电等按白天/夜间；菜单栏同步显示电量
+            在「数据同步」管理账号、签到和车辆拉取间隔。
           </p>
-          {warningVehicle && <p className="nas-error">{warningVehicle}</p>}
           {vehicleMeta && !vehicleMeta.ok && (
             <p className="nas-error">车辆拉取失败：{vehicleMeta.error}</p>
           )}
@@ -710,10 +726,7 @@ export default function App() {
               s.fota_status?.fota_status ?? null,
             );
           }}
-          onTriggerCheckin={async () => {
-            await triggerServerFetchCheckin();
-            await refreshCheckin();
-          }}
+          onTriggerCheckin={submitCheckin}
           stockWatch={stockWatch}
           onStockWatchPollSecChange={handleStockWatchPollSecChange}
           onSaveStockWatchAuth={handleStockWatchAuthSave}

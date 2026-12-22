@@ -107,7 +107,7 @@ export function buildWidgetUrl(): string {
     );
   }
 
-  const qs = new URLSearchParams(params as Record<string, string>).toString();
+  const qs = new URLSearchParams({ ...params }).toString();
   return `${WIDGET_BASE}?${qs}`;
 }
 

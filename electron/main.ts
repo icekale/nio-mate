@@ -1,6 +1,11 @@
 import { app, BrowserWindow, Notification, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
+import { installAccount } from "./nio-account.js";
+import { activeSession } from "../scripts/nio-session.js";
+import { getDataDir } from "../scripts/paths.js";
+import { isFetchRunning, waitForFetches } from "../scripts/fetch-server.js";
+import { currentCheckin } from "../scripts/fetch-checkin.js";
 import { startAppServer } from "../scripts/app-server.js";
 import { setStockWatchAlertHandler } from "../scripts/stock-watch.js";
 import { createTrayController, type TrayController } from "./tray.js";
@@ -23,7 +28,7 @@ let serverHandle: Awaited<ReturnType<typeof startAppServer>> | null = null;
 let trayController: TrayController | null = null;
 let isQuitting = false;
 let serverPort = 0;
-let userDataDir = "";
+let account: ReturnType<typeof installAccount> | undefined;
 let userEnvFile = "";
 let trayHiddenNotified = false;
 
@@ -32,7 +37,7 @@ function notifyHiddenToTray(): void {
   trayHiddenNotified = true;
   if (!Notification.isSupported()) return;
   const notification = new Notification({
-    title: "蔚来车辆看板",
+    title: "NIO-Dash Plus",
     body: "窗口已隐藏，应用仍在菜单栏运行。点击菜单栏图标可重新打开。",
   });
   notification.show();
@@ -86,6 +91,7 @@ function ensureConfigFile(envFile: string): boolean {
       "NIO_VEHICLE_POLL_DAY_SEC=1800",
       "NIO_VEHICLE_POLL_NIGHT_SEC=3600",
       "NIO_CHANGE_POLL_INTERVAL=86400",
+      "NIO_CHECKIN_AUTO=1",
       "NIO_TRAY_DISPLAY=soc,range",
       "NIO_VEHICLE_ACCESS_TOKEN=",
       "NIO_CHANGE_ACCESS_TOKEN=",
@@ -94,30 +100,6 @@ function ensureConfigFile(envFile: string): boolean {
     "utf8",
   );
   return true;
-}
-
-function seedDataIfEmpty(dataDir: string): void {
-  const vehicleDst = path.join(dataDir, "vehicle.json");
-  if (fs.existsSync(vehicleDst)) return;
-
-  const candidates = [
-    path.join(app.getAppPath(), "data"),
-    path.join(process.cwd(), "data"),
-  ];
-
-  for (const srcDir of candidates) {
-    const vehicleSrc = path.join(srcDir, "vehicle.json");
-    if (!fs.existsSync(vehicleSrc)) continue;
-    fs.mkdirSync(dataDir, { recursive: true });
-    for (const name of ["vehicle.json", "change.json", "history.json"]) {
-      const src = path.join(srcDir, name);
-      const dst = path.join(dataDir, name);
-      if (fs.existsSync(src) && !fs.existsSync(dst)) {
-        fs.copyFileSync(src, dst);
-      }
-    }
-    return;
-  }
 }
 
 function resolveStaticDir(): string {
@@ -156,7 +138,6 @@ async function triggerRefreshAll(): Promise<void> {
 function setupTray(): void {
   trayController?.destroy();
   trayController = createTrayController({
-    dataDir: userDataDir,
     envFile: userEnvFile,
     onRefresh: triggerRefreshAll,
     onShowWindow: showMainWindow,
@@ -173,17 +154,21 @@ async function createWindow(port: number, firstRun: boolean): Promise<void> {
     height: 860,
     minWidth: 960,
     minHeight: 640,
-    title: "蔚来车辆看板",
+    title: "NIO-Dash Plus",
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
+      preload: path.join(__dirname, "preload.cjs"),
       backgroundThrottling: false,
     },
   });
 
   const url = new URL(`http://127.0.0.1:${port}/`);
   if (firstRun) url.searchParams.set("setup", "1");
+  mainWindow.webContents.on("will-navigate", (event, target) => {
+    if (new URL(target).origin !== url.origin) event.preventDefault();
+  });
   await mainWindow.loadURL(url.toString());
 
   mainWindow.webContents.on("console-message", (_event, level, message, line, sourceId) => {
@@ -237,7 +222,6 @@ async function boot(): Promise<void> {
 
   const { userData, dataDir, envFile } = getUserPaths();
   process.env.NIO_USER_DATA = userData;
-  userDataDir = dataDir;
   userEnvFile = envFile;
   process.env.NIO_DATA_DIR = dataDir;
   process.env.NIO_ENV_FILE = envFile;
@@ -245,9 +229,24 @@ async function boot(): Promise<void> {
   const firstRun = ensureConfigFile(envFile);
   sanitizeConfigPlaceholders(envFile);
   fs.mkdirSync(dataDir, { recursive: true });
-  seedDataIfEmpty(dataDir);
   const staticDir = resolveStaticDir();
 
+  account = installAccount({
+    userData,
+    owner: () => mainWindow,
+    origin: () => `http://127.0.0.1:${serverPort}`,
+    beforeSwitch: async () => {
+      while (isFetchRunning().all || currentCheckin()) {
+        await Promise.allSettled([waitForFetches(), currentCheckin()]);
+      }
+    },
+    onChanged: reload => {
+      fs.mkdirSync(getDataDir(), { recursive: true });
+      trayController?.update();
+      if (activeSession()) serverHandle?.reschedule();
+      if (reload) mainWindow?.webContents.reload();
+    },
+  });
   setupTray();
 
   setStockWatchAlertHandler((items) => {
@@ -267,16 +266,20 @@ async function boot(): Promise<void> {
 
   serverHandle = await startAppServer({
     host: "127.0.0.1",
-    port: 17658,
+    port: 17659,
     staticDir,
     dataDir,
     envFile,
     enableScheduler: true,
     deferInitialTick: true,
-    onDataUpdated: () => trayController?.update(),
+    onDataUpdated: () => {
+      trayController?.update();
+      mainWindow?.webContents.send("nio:data-updated");
+    },
   });
 
   serverPort = serverHandle.port;
+  account.start();
   serverHandle.rescheduleVehicle(true);
   serverHandle.armChangeSchedule();
 
@@ -314,5 +317,6 @@ app.on("activate", () => {
 app.on("before-quit", () => {
   isQuitting = true;
   trayController?.destroy();
+  account?.stop();
   void serverHandle?.close();
 });

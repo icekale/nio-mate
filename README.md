@@ -1,11 +1,11 @@
-<h1 align="center">NIO-Dash</h1>
+<h1 align="center">NIO-Dash Plus</h1>
 
 <p align="center">
   蔚来车辆看板 — 常驻 macOS 菜单栏，在一个本地应用里查看车况、电量、行程、家充与换电记录。
 </p>
 
 <p align="center">
-  <a href="https://github.com/real3841/NIO-Dash/releases/latest"><b>下载最新版</b></a>
+  <a href="#首次登录"><b>首次登录</b></a>
   &nbsp;·&nbsp;
   <a href="#功能概览"><b>功能概览</b></a>
   &nbsp;·&nbsp;
@@ -14,7 +14,7 @@
 
 <p align="center">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111827">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.10.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.11.0-16a34a">
   <img alt="Electron" src="https://img.shields.io/badge/Electron-35-47848F">
   <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB">
 </p>
@@ -22,6 +22,29 @@
 <p align="center">
   <img src="docs/vehicle-hero.png" alt="蔚来车辆看板车况示意图">
 </p>
+
+独立的 macOS 本地版本，基于 [real3841/NIO-Dash](https://github.com/real3841/NIO-Dash/tree/566879f00479e66b691c6c6d5c74e066f1956651) 开发。应用名、配置、账号会话和历史数据均使用 Plus 自己的目录。
+
+## 首次登录
+
+1. 在 Apple Silicon Mac 打开 `release/mac-arm64/NIO-Dash Plus.app`，也可以解压 `release/NIO-Dash Plus-1.11.0-arm64-mac.zip` 后打开应用。
+2. 进入 **数据同步 → 蔚来账号 → 打开蔚来官网登录**。在弹出的蔚来官网点右上角的账号图标，使用短信验证码或密码完成登录和官网要求的验证。
+3. 看板会自动读取车辆。单车账号会自动选车，多车账号可在「蔚来账号」中选择。读取失败时可点「重新读取车辆」。车辆、订单和签到分别使用账号拥有的权限。
+4. 进入 **数据同步 → 积分签到** 查看当天状态、调整自动签到或点「立即签到」。只有签到需求的账号也可直接使用此面板。
+
+### 会话续期
+
+应用使用独立的官网浏览器会话，通过 macOS 钥匙串支持的 Electron safeStorage 加密保存登录信息。看板可以查看会话到期时间、最近续期时间和当前状态。重新登录时取消窗口会保留上一次成功的登录。退出登录会删除本地授权和浏览器会话，历史数据留在本机。
+
+应用运行时每分钟检查续期计划，在已知到期时间前 10 分钟访问官网。缺少到期时间时每 6 小时检查一次。接口明确拒绝授权后会尝试获取新凭据，拿到新 Token 才重试原请求一次。并发请求共用一次续期。
+
+中国区官网登录组件的会话 Cookie 有效期为 7 天。服务端可以提前撤销授权。看板只在官网签发新 Token 或延长有效期时记录续期成功。官网要求重新验证时，在「蔚来账号」中点「重新登录」即可。也可点「立即续期」检查当前会话。
+
+### 每日积分签到
+
+新配置默认开启蔚来 App 每日积分签到，按本机时间 09:00 运行。应用留在菜单栏时继续运行，退出后当天晚些时候打开会补签。关闭自动签到并保存后，每日只查状态，仍可手动签到。旧配置缺少 `NIO_CHECKIN_AUTO` 时默认只查询。
+
+看板先查询当天状态，明确未签才提交。提交后以服务端确认结果为准，同一账号的多辆车共享签到记录。失败后按 5、10、20 分钟的间隔重试，当天自动尝试最多 4 次。遇到网络中断时下次先查结果。限时活动有各自的参加条件和签到页面，本版接入的是每日积分活动。
 
 ## 功能概览
 
@@ -49,115 +72,52 @@
 |------|------|
 | **车辆** | 行驶中不论时段用「行驶中」间隔；驻车/充电等按白天 09:00–17:00 / 夜间 17:01–08:59，均可配置 |
 | **换电** | 独立定时，默认 1 天，可选 12 小时或 6 小时；也可手动刷新。查询会按游标翻到最后一页 |
-| **签到** | 每天 **9:00** 一次；9 点后首次打开补拉；未签到时每 5 分钟重试直至已签 |
+| **签到** | 每天 09:00 检查，支持自动签到、补签和手动签到 |
 
-## 下载
+## 开发运行
 
-从 [GitHub Releases](https://github.com/real3841/NIO-Dash/releases/latest) 下载最新的
-`NIO-Dash-<版本>-arm64-mac.zip`，解压后打开 **蔚来车辆看板.app**。
-
-当前预编译版本面向 **Apple Silicon**。Intel Mac 可按下方步骤从源码构建。
-
-> 首次打开若被 Gatekeeper 拦截：在应用上右键选择 **打开**，再确认一次。
-
-## 快速开始
-
-### 环境要求
-
-- macOS（源码构建支持 Apple Silicon 或 Intel）
-- Node.js 20+
-- npm
-
-### 开发运行
+在本仓库根目录使用 Node.js 22 和 npm 运行以下命令。
 
 ```bash
-git clone https://github.com/real3841/NIO-Dash.git
-cd NIO-Dash
-npm install
+npm ci
+npm run typecheck
+npm test
 npm run electron:dev
 ```
 
-首次启动打开 **数据同步**，填入车辆 / 换电 / 签到 API 配置后保存，再点「刷新车辆 / 刷新换电」。
+在 macOS 运行 `npm run electron:pack` 生成当前架构的应用和 ZIP 包。没有 Apple 开发者证书时，构建脚本使用本机 ad hoc 签名。`npm run electron:pack:dmg` 另可生成 DMG 镜像。
 
-### 打包 Mac 应用（可直接运行）
+### 纯 Web 与 NAS
 
-```bash
-npm run electron:pack
-```
-
-产物：
-
-| 路径 | 说明 |
-|------|------|
-| `release/mac-arm64/蔚来车辆看板.app` | 双击即可运行 |
-
-DMG 安装镜像：
+内置官网登录和自动续期由 Electron 主进程提供。纯 Web 和 NAS 使用手动配置，在 `deploy/.env` 填写相应的接口和 Token。配置模板包含每日积分签到开关。
 
 ```bash
-npm run electron:pack:dmg
-```
-
-> 首次打开若被 Gatekeeper 拦截：在 `.app` 上 **右键 → 打开**。
-
-### 仅 Web / API 开发（无 Electron）
-
-```bash
-npm install
+npm ci
 cp deploy/.env.example deploy/.env
-# 编辑 deploy/.env
-npm run fetch:serve   # 定时拉取 + 本地 API
-npm run dev           # 另开终端：Vite 前端
+# 编辑 deploy/.env 后启动后台服务
+npm run fetch:serve
+# 在另一个终端启动前端
+npm run dev
 ```
 
 ## 配置
 
-应用内 **数据同步** 面板可图形化编辑；也可直接改配置文件。
+打包版本使用 `~/Library/Application Support/NIO-Dash Plus/`。开发版使用 `~/Library/Application Support/nio-dash-plus/`。实际配置路径可在「数据同步 → 本地文件」查看。
 
-| 场景 | 配置文件 | 数据目录 |
-|------|----------|----------|
-| 开发 `electron:dev` | `~/Library/Application Support/nio-mac/config.env` | `~/Library/Application Support/nio-mac/data/` |
-| 打包 `.app` | `~/Library/Application Support/蔚来车辆看板/config.env` | `~/Library/Application Support/蔚来车辆看板/data/` |
+| 相对路径 | 用途 |
+|------|------|
+| `config.env` | 轮询间隔、签到开关和手动填写的接口配置 |
+| `nio-session.enc` | 加密的官网授权、设备标识和车辆选择 |
+| `profiles/<账号目录>/` | 账号的签到记录、卡片布局和每辆车各自的数据目录 |
+| `data/` | 手动配置模式的历史记录 |
 
-参考模板：`deploy/.env.example`
+### 手动配置
 
-### 如何获取 API 配置（抓包）
-
-本看板通过**重放蔚来 App 自己的请求**来认证，不单独实现登录。因此需要先在手机上抓一次包，把 App 发出的真实 URL 和 Token 填进配置。
-
-#### 1. 架设 MITM 代理
-
-在手机与网络之间架设中间人代理，任选其一即可：
-
-mitmproxy · Reqable · Charles · Surge · Quantumult X …
-
-在手机上**安装并信任**代理工具的 CA 证书（否则 HTTPS 无法解密）。
-
-#### 2. 抓取车辆状态请求
-
-1. 打开**蔚来 App**
-2. 进入车辆页，**下拉刷新**一次
-3. 在代理记录中找到这条请求：
-
-```
-GET https://icar.nio.com/api/2/rvs/vehicle/<vehicle_id>/status?...
-```
-
-#### 3. 复制两样东西
-
-| 填入看板 | 从哪里取 |
-|----------|----------|
-| **车辆 API URL** | 整条请求 URL：从 `https://…/status?` 一直到末尾的 `…&sign=…`，**全部复制** |
-| **Authorization Token** | 请求头 `Authorization: Bearer …` 中 `Bearer` 后面的部分（或整段 `Bearer …` 均可） |
-
-在应用内打开 **数据同步 → 车辆 API 配置 → 编辑**，分别粘贴到 `NIO_VEHICLE_API_URL` 与 `NIO_VEHICLE_ACCESS_TOKEN`，保存后点「刷新车辆」。
-
-> `sign` / `timestamp` 会过期。拉取失败时，重新在 App 里刷新车辆页，再抓一条新 URL 替换即可。
-
-换电、签到等接口同理：在 App 里触发对应操作，在代理里找到 `gateway-front-external.nio.com` 下的请求，复制完整 URL 与 `Authorization` 头。
+桌面版优先使用官网登录。退出后会使用配置文件中的手动 Token。已有手工配置可以通过 **数据同步 → 更新 Token** 或对应 API 面板维护。手动填写的 Token 保存在本机配置文件中，过期时需手动更新。
 
 ### 车辆 API（RVS）
 
-将抓包得到的 URL 与 Token 填入：
+手动模式可填写完整车辆 URL 与对应的 Token。
 
 | 变量 | 说明 |
 |------|------|
@@ -167,7 +127,7 @@ GET https://icar.nio.com/api/2/rvs/vehicle/<vehicle_id>/status?...
 | `NIO_VEHICLE_POLL_DAY_SEC` | 白天间隔（秒，默认 1800） |
 | `NIO_VEHICLE_POLL_NIGHT_SEC` | 夜间间隔（秒，默认 3600） |
 
-`sign` 过期后需重新抓包并替换 URL。拉取脚本会将 RVS 响应归一化为 `data.status` 结构。
+手动模式的 `sign` 过期后需替换 URL。拉取脚本会将 RVS 响应归一化为 `data.status` 结构。
 
 ### 换电 / 订单 API
 
@@ -181,7 +141,8 @@ GET https://icar.nio.com/api/2/rvs/vehicle/<vehicle_id>/status?...
 
 | 变量 | 说明 |
 |------|------|
-| `NIO_CHECKIN_API_URL` | GET 签到接口 URL |
+| `NIO_CHECKIN_AUTO` | `1` 自动签到，`0` 或缺省时只查询 |
+| `NIO_CHECKIN_API_URL` | 状态查询 GET 地址，可留空使用内置地址 |
 | `NIO_CHECKIN_ACCESS_TOKEN` | Token（可留空，沿用车辆 Token） |
 
 连接状态卡片显示 `checked_in`（今日是否签到）与 `continuous_days`（连续签到天数）。
@@ -200,11 +161,12 @@ GET https://icar.nio.com/api/2/rvs/vehicle/<vehicle_id>/status?...
 | 隐藏卡片 | 卡片右上角眼睛图标 |
 | 查看 RVS JSON | 车辆卡片右上角 `{ }` |
 | 查看站点证书 | 家充桩卡片「站点证书」 |
-| 更新 Token | 数据同步 →「更新 Token」，粘贴 Bearer 或 HAR。车况和换电订单会重拉；HAR 里的家充月统计会写入本地 |
+| 登录或重新验证 | 数据同步 → 蔚来账号 |
+| 手动更新 Token | 数据同步 →「更新 Token」，粘贴 Bearer 或 HAR。车况和换电订单会重拉；HAR 里的家充月统计会写入本地 |
 | 批量管理 | 数据同步 → 卡片管理（默认折叠） |
 | 恢复默认 | 卡片管理内「恢复默认」 |
 
-布局优先保存在 `card-layout.json`（与 `config.env` 同目录）；纯 Web 开发时同步写入浏览器 `localStorage` 作为备份。
+布局优先保存在账号目录的 `card-layout.json`。手动模式使用 `config.env` 所在目录，纯 Web 开发时同步写入浏览器 `localStorage` 作为备份。
 
 ## 数据文件
 
@@ -252,11 +214,27 @@ GET https://icar.nio.com/api/2/rvs/vehicle/<vehicle_id>/status?...
 | `npm run electron:pack:dmg` | 打包 DMG |
 | `npm run build` | 仅构建前端 |
 | `npm run typecheck` | TypeScript 类型检查 |
+| `npm test` | 运行离线测试 |
+| `npm run fetch:checkin` | 查询签到状态 |
+| `npm run checkin` | 使用手动配置立即完成每日积分签到 |
 | `npm run fetch` | 手动拉取车辆 + 换电 |
 | `npm run fetch:watch` | CLI 后台定时拉取 |
 | `npm run serve:api` | 仅 API 服务 |
 
+## 参考项目
+
+- 车辆数据格式与错误分类参考 [genelee26/ha-nio](https://github.com/genelee26/ha-nio)。
+- 车辆列表与只读车况请求参考 [geek981108/hang_nio_to_death](https://github.com/geek981108/hang_nio_to_death)。
+- 官网会话与签到响应参考 [daeryou1/nio-checkin-generic](https://github.com/daeryou1/nio-checkin-generic) 和 [xubeihua/nio-loon-sign](https://github.com/xubeihua/nio-loon-sign)。
+
 ## 更新日志
+
+### v1.11.0 Plus
+
+- 桌面端内置蔚来官网登录、会话检查与续期、多车选择和独立数据目录。
+- 增加每日积分签到提交、结果确认和失败重试。
+- 首次启动可直接进入账号设置，构建时排除本机历史数据。
+
 
 ### v1.10.0
 

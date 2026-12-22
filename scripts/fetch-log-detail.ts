@@ -116,20 +116,19 @@ export function changeSuccessDetail(
   apiRequest?: ApiRequestInfo | null,
 ): Record<string, unknown> {
   const resultData = payload.resultData as
-    | { data?: Record<string, unknown>[]; total?: number | null }
+    | { data?: ServiceOrder[]; total?: number | null }
     | undefined;
   const orders = Array.isArray(resultData?.data) ? resultData.data : [];
-  const typed = orders as ServiceOrder[];
 
   const typeCounts = new Map<string, { label: string; count: number }>();
-  for (const order of typed) {
+  for (const order of orders) {
     const label = orderTypeLabel(order);
     const prev = typeCounts.get(order.orderType) ?? { label, count: 0 };
     prev.count += 1;
     typeCounts.set(order.orderType, prev);
   }
 
-  const recentOrders = [...typed]
+  const recentOrders = [...orders]
     .sort((a, b) => b.createTime - a.createTime)
     .slice(0, 5)
     .map((order, index) => ({

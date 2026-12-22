@@ -8,6 +8,8 @@ public/data
 deploy/.env
 .env
 .env.local
+config.env
+nio-session.enc
 *.log
 .DS_Store
 蔚来ES6预定选配-NIO蔚来官网_files/

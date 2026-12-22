@@ -1,8 +1,8 @@
 {
-  "name": "nio-mac",
+  "name": "nio-dash-plus",
   "private": true,
-  "version": "1.10.0",
-  "description": "蔚来车辆看板",
+  "version": "1.11.0",
+  "description": "蔚来车辆看板 Plus",
   "author": "NIO Dashboard",
   "main": "electron-dist/main.cjs",
   "type": "module",
@@ -10,11 +10,13 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test scripts/*.test.ts src/lib/*.test.ts",
     "preview": "vite preview",
     "fetch": "npm run fetch:vehicle && npm run fetch:change && npm run postfetch",
     "fetch:vehicle": "tsx scripts/fetch-vehicle.ts",
     "fetch:change": "tsx scripts/fetch-change.ts",
     "fetch:checkin": "tsx scripts/fetch-checkin.ts --force",
+    "checkin": "tsx scripts/fetch-checkin.ts --force --submit",
     "fetch:watch": "tsx scripts/fetch-all.ts --watch",
     "fetch:serve": "tsx scripts/fetch-all.ts --watch --serve",
     "serve:api": "tsx scripts/fetch-all.ts --serve",
@@ -23,9 +25,7 @@
     "nas:setup": "sh deploy/setup.sh",
     "qnap:setup": "sh deploy/qnap-setup.sh",
     "electron:bundle": "node scripts/build-electron.mjs",
-    "electron:dev": "npm run build && npm run electron:bundle && electron .",
-    "preelectron:pack": "rm -rf dist/data public/data",
-    "preelectron:pack:dmg": "rm -rf dist/data public/data",
+    "electron:dev": "npm run build && npm run electron:bundle && env -u ELECTRON_RUN_AS_NODE electron .",
     "electron:pack": "npm run build && npm run electron:bundle && electron-builder --mac dir zip",
     "electron:pack:dmg": "npm run build && npm run electron:bundle && electron-builder --mac dmg"
   },
@@ -52,10 +52,11 @@
     "vite": "^6.3.5"
   },
   "build": {
-    "appId": "com.nio.vehicle-dashboard",
-    "productName": "蔚来车辆看板",
+    "appId": "local.niodash.plus",
+    "productName": "NIO-Dash Plus",
     "files": [
       "dist/**/*",
+      "!dist/data/**/*",
       "electron-dist/**/*",
       "package.json"
     ],
@@ -70,6 +71,7 @@
     },
     "mac": {
       "target": "dir",
+      "sign": "./scripts/sign-mac.mjs",
       "category": "public.app-category.utilities"
     }
   }

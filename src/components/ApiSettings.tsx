@@ -31,6 +31,8 @@ import {
   resolveApiStatus,
   resolveCheckinApiStatus,
 } from "../lib/api-status";
+import type { AccountStatus } from "../lib/nio-account";
+import { NioAccountPanel } from "./NioAccountPanel";
 import { CapturePaste } from "./CapturePaste";
 import { EnvConfigForm } from "./EnvConfigForm";
 import type { StockWatchState } from "../lib/stock-watch";
@@ -83,6 +85,7 @@ export function ApiSettings({
   onQuickAuthDone,
   initialPanel = null,
 }: ApiSettingsProps) {
+  const [account, setAccount] = useState<AccountStatus | null>(null);
   const [envConfig, setEnvConfig] = useState<EnvConfigResponse | null>(null);
   const [checkinTesting, setCheckinTesting] = useState(false);
   const [checkinTestMsg, setCheckinTestMsg] = useState<string | null>(null);
@@ -131,11 +134,20 @@ export function ApiSettings({
 
   useEffect(() => {
     void loadConfig();
-    if (new URLSearchParams(window.location.search).get("setup") === "1") {
-      setActivePanel("vehicle");
+    if (!initialPanel && new URLSearchParams(window.location.search).get("setup") === "1") {
+      setActivePanel(window.nioAccount ? "account" : "vehicle");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!window.nioAccount) return;
+    const load = () => window.nioAccount?.status().then(setAccount).catch(() => setConfigError("无法读取登录状态"));
+    void load();
+    if (activePanel !== "account") return;
+    const timer = setInterval(load, 15_000);
+    return () => clearInterval(timer);
+  }, [activePanel]);
 
   const handleSaveVehicle = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -148,7 +160,7 @@ export function ApiSettings({
         changeDraft?.NIO_CHANGE_POLL_INTERVAL ?? String(DEFAULT_CHANGE_POLL_SEC),
       );
       await saveVehicleEnv(vehicleDraft);
-      setSaveMsgVehicle("配置已保存，车辆拉取计划已更新");
+      setSaveMsgVehicle(activePanel === "checkin" ? "签到配置已保存" : "配置已保存，车辆拉取计划已更新");
       await loadConfig();
     } catch (err) {
       setSaveMsgVehicle(err instanceof Error ? err.message : "保存失败");
@@ -175,15 +187,15 @@ export function ApiSettings({
 
   const vehicleStatus = resolveApiStatus(
     vehicleMeta,
-    isVehicleApiConfigured(vehicleDraft),
+    Boolean(account?.vehicleId) || isVehicleApiConfigured(vehicleDraft),
   );
   const changeStatus = resolveApiStatus(
     changeMeta,
-    isChangeApiConfigured(changeDraft),
+    account?.loggedIn || isChangeApiConfigured(changeDraft),
   );
   const checkinStatus = resolveCheckinApiStatus(
     checkinMeta,
-    isCheckinApiConfigured(vehicleDraft),
+    account?.loggedIn || isCheckinApiConfigured(vehicleDraft),
     checkinData,
   );
 
@@ -227,6 +239,17 @@ export function ApiSettings({
         }}
       />
 
+      {activePanel === "account" && (
+        <NioAccountPanel
+          status={account}
+          autoCheckin={envConfig?.vehicle.NIO_CHECKIN_AUTO === "1"}
+          onChange={setAccount}
+          onCheckin={() => setActivePanel("checkin")}
+        />
+      )}
+      {account?.loggedIn && (activePanel === "quick" || activePanel === "vehicle" || activePanel === "change") && (
+        <p className="muted">正在使用蔚来官网会话。手动填写的 Token 在退出登录后生效。</p>
+      )}
       {configError && (
         <div className="alert alert-danger">
           {configError}
@@ -403,7 +426,7 @@ export function ApiSettings({
           <p className="muted sync-block-meta">{metaLine(checkinMeta)}</p>
           {checkinMeta?.ok === false && checkinData && (
             <p className="muted sync-block-meta">
-              独立签到 API 最近失败，但已从车辆 Widget / checkin.json 读取到签到数据。
+              以下为最近一次确认的签到记录。
             </p>
           )}
           <p className="muted sync-block-meta">
@@ -421,17 +444,27 @@ export function ApiSettings({
           </p>
           {vehicleDraft && (
             <form className="api-form env-config-form" onSubmit={handleSaveVehicle}>
-              <EnvConfigForm
-                fields={CHECKIN_API_FIELDS}
-                values={vehicleDraft as unknown as Record<string, string>}
-                onChange={(key, value) =>
-                  setVehicleDraft((prev) => (prev ? { ...prev, [key]: value } : prev))
-                }
-                disabled={loadingConfig || savingVehicle}
-              />
+              <label className="row">
+                <input type="checkbox" checked={vehicleDraft.NIO_CHECKIN_AUTO === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_CHECKIN_AUTO: e.target.checked ? "1" : "0" });
+                  }} />
+                每天 09:00 自动完成蔚来 App 积分签到
+              </label>
               <p className="muted api-hint">
-                GET 签到接口，每天 9:00 自动拉取一次；9 点后首次打开也会补拉，当天不再重复。Token 可留空，默认沿用车辆 Authorization。
+                按本机时间执行，晚于 9 点启动会补签。关闭后只查询签到状态。保存后生效。
               </p>
+              {!account?.loggedIn && <details>
+                <summary className="muted">手动配置签到接口</summary>
+                <EnvConfigForm
+                  fields={CHECKIN_API_FIELDS}
+                  values={vehicleDraft}
+                  onChange={(key, value) => setVehicleDraft({ ...vehicleDraft, [key]: value })}
+                  disabled={loadingConfig || savingVehicle}
+                />
+              </details>}
               <div className="row">
                 <button type="submit" className="btn secondary" disabled={savingVehicle}>
                   {savingVehicle ? "保存中…" : "保存签到配置"}
@@ -439,20 +472,20 @@ export function ApiSettings({
                 <button
                   type="button"
                   className="btn primary"
-                  disabled={checkinTesting || !onTriggerCheckin}
+                  disabled={checkinTesting || savingVehicle || !onTriggerCheckin}
                   onClick={() => {
                     if (!onTriggerCheckin) return;
                     setCheckinTestMsg(null);
                     setCheckinTesting(true);
                     void onTriggerCheckin()
-                      .then(() => setCheckinTestMsg("签到拉取成功，请查看运行日志"))
+                      .then(() => setCheckinTestMsg("今日签到已确认"))
                       .catch((err) =>
-                        setCheckinTestMsg(err instanceof Error ? err.message : "签到拉取失败"),
+                        setCheckinTestMsg(err instanceof Error ? err.message : "签到未确认"),
                       )
                       .finally(() => setCheckinTesting(false));
                   }}
                 >
-                  {checkinTesting ? "拉取中…" : "立即测试拉取"}
+                  {checkinTesting ? "签到中…" : "立即签到"}
                 </button>
                 <button type="button" className="btn ghost" onClick={() => void loadConfig()}>
                   重新加载

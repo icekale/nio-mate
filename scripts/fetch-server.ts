@@ -52,6 +52,10 @@ export function triggerFetch(slot: FetchSlot): Promise<void> {
   return withChangeLock(runChangeOnce);
 }
 
+export async function waitForFetches() {
+  await Promise.allSettled([runningVehicle, runningChange]);
+}
+
 export function isFetchRunning(): { all: boolean; vehicle: boolean; change: boolean } {
   const vehicle = Boolean(runningVehicle);
   const change = Boolean(runningChange);
@@ -172,7 +176,7 @@ export function startDualFetchScheduler(options: {
     "vehicle",
     options.getVehicleIntervalSec,
     runVehicleOnce,
-    onVehicleFetchComplete,
+    () => onVehicleFetchComplete?.(),
     options.deferInitialTick ?? false,
     options.getVehicleScheduleDetail,
   );
@@ -180,7 +184,7 @@ export function startDualFetchScheduler(options: {
     "change",
     options.getChangeIntervalSec,
     runChangeOnce,
-    onChangeFetchComplete,
+    () => onChangeFetchComplete?.(),
     options.deferInitialTick ?? false,
     undefined,
     readChangeLastSuccessAt,

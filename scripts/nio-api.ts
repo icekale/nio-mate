@@ -1,11 +1,13 @@
 /**
  * 车辆状态接口
  *
- * 推荐：完整 URL + Authorization Token（从 Postman 复制）
+ * 桌面端优先使用所选车辆。手动模式支持完整 URL 和 Authorization Token。
  *   NIO_VEHICLE_API_URL=https://icar.nio.com/api/2/rvs/vehicle/.../status?...
  *   NIO_VEHICLE_ACCESS_TOKEN=你的 Bearer Token
  */
 
+import { activeSession } from "./nio-session.js";
+import { vehicleUrl } from "./nio-desktop-api.js";
 import { classifyVehicleApiFailure } from "../src/lib/nio-api-errors.js";
 import { normalizeRvsVehiclePayload } from "./nio-rvs.js";
 import { buildWidgetUrl, normalizeVehiclePayload, widgetHeadersFromEnv } from "./nio-widget.js";
@@ -76,11 +78,15 @@ function buildUrlModeConfig(explicitUrl: string): FetchConfig {
 }
 
 export function loadFetchConfig(): FetchConfig {
+  const login = activeSession()?.login;
+  if (login?.vehicleId) return { url: vehicleUrl(login.vehicleId), method: "GET", headers: {} };
+  if (login && login.cars.length > 1) throw new Error("请在「蔚来账号」选择车辆");
   const explicitUrl = (process.env.NIO_VEHICLE_API_URL ?? process.env.NIO_API_URL)?.trim();
   if (explicitUrl) {
     return buildUrlModeConfig(explicitUrl);
   }
 
+  if (login) throw new Error("请在「蔚来账号」重新读取车辆列表，或手动填写车辆 API 地址");
   const mode = (process.env.NIO_VEHICLE_API_MODE ?? process.env.NIO_API_MODE ?? "").toLowerCase();
   if (
     mode === "widget" ||

@@ -6,10 +6,10 @@ import {
   getVehiclePollInfo,
   parseEnvFromFile,
 } from "../scripts/poll-interval.js";
+import { getDataDir } from "../scripts/paths.js";
 import { readTrayStatus } from "./status.js";
 
 export interface TrayControllerOptions {
-  dataDir: string;
   envFile: string;
   onRefresh: () => Promise<void>;
   onShowWindow: () => void;
@@ -57,7 +57,7 @@ function resolveTrayIcon(): NativeImage {
 
 export function createTrayController(opts: TrayControllerOptions): TrayController {
   const tray = new Tray(resolveTrayIcon());
-  tray.setToolTip("蔚来车辆看板");
+  tray.setToolTip("NIO-Dash Plus");
 
   const refreshMenu = async () => {
     try {
@@ -72,9 +72,9 @@ export function createTrayController(opts: TrayControllerOptions): TrayControlle
   const update = () => {
     try {
       const env = loadEnvFromFile(opts.envFile);
-      const vehiclePoll = getVehiclePollInfo(env, opts.dataDir);
+      const vehiclePoll = getVehiclePollInfo(env, getDataDir());
       const changePollSec = getChangePollIntervalSec(env);
-      const status = readTrayStatus(opts.dataDir, opts.envFile);
+      const status = readTrayStatus(getDataDir(), opts.envFile);
       if (process.platform === "darwin") {
         tray.setTitle(status.title);
       }

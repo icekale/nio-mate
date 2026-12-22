@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { activeSession } from "./nio-session.js";
 import { recordAuthSlot } from "./auth-slots.js";
 import { fetchFromApi, loadFetchConfig } from "./nio-api.js";
 import { getDailyFile, getDailyHistoryFile, getJourneyFile, getJourneyHistoryFile } from "./paths.js";
@@ -12,6 +13,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function extraHeaders(): Record<string, string> {
+  if (activeSession()) return {};
   const headers = { ...loadFetchConfig().headers };
   const extra = process.env.NIO_VEHICLE_EXTRA_TOKEN?.trim();
   if (extra) {
@@ -108,7 +110,17 @@ function appendDailyHistory(dailyMileage: number, mileage: number | undefined): 
   writeJsonAtomic(file, days);
 }
 
-/** 用同一套登录信息再拉车况整包、最近行程和当日里程。失败不影响原来的车辆拉取。 */
+function extraUrl(raw: string | undefined) {
+  const url = raw?.trim();
+  const login = activeSession()?.login;
+  if (!url || !login) return url;
+  if (!login.vehicleId || !URL.canParse(url)) return;
+  const { pathname, searchParams } = new URL(url);
+  const vehicleId = pathname.match(/\/rvs\/vehicle\/([\w-]+)\/status$/)?.[1] ?? searchParams.get("vehicle_id");
+  return vehicleId === login.vehicleId ? url : undefined;
+}
+
+/** 仅把当前车辆的补充数据合到车况中。 */
 export async function enrichVehicleFromExtraApis(payload: Record<string, unknown>): Promise<string[]> {
   const notes: string[] = [];
   let headers: Record<string, string>;
@@ -119,7 +131,7 @@ export async function enrichVehicleFromExtraApis(payload: Record<string, unknown
     return [`补充接口未请求：${message}`];
   }
 
-  const statusUrl = process.env.NIO_VEHICLE_STATUS_URL?.trim();
+  const statusUrl = extraUrl(process.env.NIO_VEHICLE_STATUS_URL);
   if (statusUrl) {
     try {
       mergeStatus(payload, await readExtra(statusUrl, headers));
@@ -131,7 +143,7 @@ export async function enrichVehicleFromExtraApis(payload: Record<string, unknown
     }
   }
 
-  const journeyUrl = process.env.NIO_JOURNEY_API_URL?.trim();
+  const journeyUrl = extraUrl(process.env.NIO_JOURNEY_API_URL);
   if (journeyUrl) {
     try {
       const body = await readExtra(journeyUrl, headers);
@@ -154,7 +166,7 @@ export async function enrichVehicleFromExtraApis(payload: Record<string, unknown
     }
   }
 
-  const dailyUrl = process.env.NIO_DAILY_API_URL?.trim();
+  const dailyUrl = extraUrl(process.env.NIO_DAILY_API_URL);
   if (dailyUrl) {
     try {
       const body = await readExtra(dailyUrl, headers);

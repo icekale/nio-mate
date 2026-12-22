@@ -2,6 +2,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { config as loadEnv } from "dotenv";
+import { getCheckinFile, getCheckinMetaFile, getDataDir } from "./paths.js";
 import { handleConfigRequest } from "./env-config-api.js";
 import { getCardLayoutFile, handleCardLayoutRequest } from "./card-layout-api.js";
 import { runCheckinIfDue, runCheckinForce, startDailyCheckinScheduler } from "./fetch-checkin.js";
@@ -47,8 +48,7 @@ function serveFile(res: http.ServerResponse, filePath: string): boolean {
   const ext = path.extname(filePath).toLowerCase();
   res.writeHead(200, {
     "Content-Type": MIME[ext] ?? "application/octet-stream",
-    "Access-Control-Allow-Origin": "*",
-    "Cross-Origin-Resource-Policy": "cross-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
   });
   fs.createReadStream(filePath).pipe(res);
   return true;
@@ -76,17 +76,17 @@ export interface AppServerHandle {
 export async function startAppServer(opts: AppServerOptions): Promise<AppServerHandle> {
   process.env.NIO_DATA_DIR = opts.dataDir;
   process.env.NIO_ENV_FILE = opts.envFile;
-  fs.mkdirSync(opts.dataDir, { recursive: true });
+  fs.mkdirSync(getDataDir(), { recursive: true });
   loadEnv({ path: opts.envFile, override: true });
 
   const getVehicleIntervalSec = () =>
-    getVehiclePollIntervalSec(process.env as Record<string, string>, opts.dataDir);
+    getVehiclePollIntervalSec(process.env as Record<string, string>, getDataDir());
   const getChangeIntervalSec = () =>
     getChangePollIntervalSec(process.env as Record<string, string>);
 
   const notify = () => opts.onDataUpdated?.();
   const getVehicleScheduleDetail = () => {
-    const info = getVehiclePollInfo(process.env as Record<string, string>, opts.dataDir);
+    const info = getVehiclePollInfo(process.env as Record<string, string>, getDataDir());
     return `策略 ${info.reasonLabel} · 间隔 ${info.intervalSec}s`;
   };
 
@@ -113,16 +113,20 @@ export async function startAppServer(opts: AppServerOptions): Promise<AppServerH
   if (opts.enableScheduler) {
     setOnVehicleFetchComplete(() => {
       notify();
-      void runCheckinIfDue();
+      void runCheckinIfDue().then(ran => { if (ran) notify(); });
     });
     setOnChangeFetchComplete(notify);
   }
 
   const host = opts.host ?? "127.0.0.1";
-  const cardLayoutFile = getCardLayoutFile(opts.dataDir);
 
   const server = http.createServer((req, res) => {
     const method = req.method ?? "GET";
+    const origin = req.headers.origin;
+    if (host === "127.0.0.1" && (req.headers.host !== `${host}:${req.socket.localPort}` || (origin && origin !== `http://${req.headers.host}`))) {
+      json(res, 403, { ok: false, error: "forbidden" });
+      return;
+    }
     const url = req.url ?? "/";
     const pathname = url.split("?")[0];
 
@@ -141,7 +145,7 @@ export async function startAppServer(opts: AppServerOptions): Promise<AppServerH
 
       if (pathname === "/api/storage-files") {
         noCache(res);
-        json(res, 200, getStorageFilesSnapshot(opts.dataDir, opts.envFile));
+        json(res, 200, getStorageFilesSnapshot(getDataDir(), opts.envFile));
         return;
       }
 
@@ -149,7 +153,7 @@ export async function startAppServer(opts: AppServerOptions): Promise<AppServerH
         return;
       }
 
-      if (await handleVehiclePhotoRequest(req, res, pathname, method, opts.dataDir)) {
+      if (await handleVehiclePhotoRequest(req, res, pathname, method, getDataDir())) {
         return;
       }
 
@@ -249,7 +253,8 @@ export async function startAppServer(opts: AppServerOptions): Promise<AppServerH
 
       if (pathname.startsWith("/data/")) {
         const name = pathname.slice("/data/".length).replace(/\.\./g, "");
-        const filePath = path.join(opts.dataDir, name);
+        const filePath = name === "checkin.json" ? getCheckinFile()
+          : name === "last-fetch-checkin.json" ? getCheckinMetaFile() : path.join(getDataDir(), name);
         noCache(res);
         if (!serveFile(res, filePath)) {
           json(res, 404, { ok: false, error: "not_found" });
@@ -259,7 +264,7 @@ export async function startAppServer(opts: AppServerOptions): Promise<AppServerH
 
       if (pathname === "/api/card-layout") {
         noCache(res);
-        const handled = await handleCardLayoutRequest(req, res, method, cardLayoutFile);
+        const handled = await handleCardLayoutRequest(req, res, method, getCardLayoutFile(getDataDir()));
         if (handled) return;
       }
 
@@ -274,6 +279,7 @@ export async function startAppServer(opts: AppServerOptions): Promise<AppServerH
           loadEnv({ path: opts.envFile, override: true });
           if (apiPath === "/config/vehicle") {
             scheduler?.rescheduleVehicle();
+            checkinScheduler?.reschedule();
           } else if (apiPath === "/config/change") {
             scheduler?.rescheduleChange();
           }
@@ -294,7 +300,7 @@ export async function startAppServer(opts: AppServerOptions): Promise<AppServerH
       }
       if ((pathname === "/trigger/checkin" || pathname === "/api/fetch-checkin") && method === "POST") {
         try {
-          await runCheckinForce();
+          await runCheckinForce(req.headers["x-nio-checkin"] === "submit");
           notify();
           json(res, 200, { ok: true, target: "checkin", at: Date.now() });
         } catch (err) {
@@ -382,7 +388,10 @@ export async function startAppServer(opts: AppServerOptions): Promise<AppServerH
         stockWatchScheduler?.stop();
         server.close((err) => (err ? reject(err) : resolve()));
       }),
-    reschedule: () => scheduler?.reschedule(),
+    reschedule: () => {
+      scheduler?.reschedule();
+      checkinScheduler?.reschedule();
+    },
     rescheduleVehicle: (immediate = true) => scheduler?.rescheduleVehicle(immediate),
     armChangeSchedule: () => scheduler?.armChangeSchedule(),
   };

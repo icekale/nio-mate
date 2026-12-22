@@ -2,7 +2,7 @@ import http from "node:http";
 import path from "node:path";
 import { config as loadEnv } from "dotenv";
 import { handleConfigRequest } from "./env-config-api.js";
-import { runCheckinIfDue, startDailyCheckinScheduler } from "./fetch-checkin.js";
+import { runCheckinForce, runCheckinIfDue, startDailyCheckinScheduler } from "./fetch-checkin.js";
 import {
   isFetchRunning,
   runBothOnce,
@@ -28,7 +28,7 @@ const dataDir = getDataDir();
 const cardLayoutFile = getCardLayoutFile(dataDir);
 
 let scheduler: ReturnType<typeof startDualFetchScheduler> | null = null;
-let checkinScheduler: ReturnType<typeof startDailyCheckinScheduler> | null = null;
+let checkinScheduler: ReturnType<typeof startDailyCheckinScheduler> | undefined;
 
 function startTriggerServer(): void {
   const server = http.createServer((req, res) => {
@@ -71,13 +71,16 @@ function startTriggerServer(): void {
         if (method === "PUT" && pathname.startsWith("/config/")) {
           loadEnv({ path: path.join(ROOT, "deploy", ".env"), override: true });
           loadEnv({ path: path.join(ROOT, ".env"), override: true });
-          if (pathname === "/config/vehicle") scheduler?.rescheduleVehicle();
-          else if (pathname === "/config/change") scheduler?.rescheduleChange();
+          if (pathname === "/config/vehicle") {
+            scheduler?.rescheduleVehicle();
+            checkinScheduler?.reschedule();
+          } else if (pathname === "/config/change") scheduler?.rescheduleChange();
         }
         return;
       }
 
-      let slot: "all" | "vehicle" | "change" | null = null;
+      let slot: "all" | "vehicle" | "change" | "checkin" | null = null;
+      if (pathname === "/trigger/checkin" && method === "POST") slot = "checkin";
       if (pathname === "/trigger" && method === "POST") slot = "all";
       if (pathname === "/trigger/vehicle" && method === "POST") slot = "vehicle";
       if (pathname === "/trigger/change" && method === "POST") slot = "change";
@@ -89,7 +92,8 @@ function startTriggerServer(): void {
       }
 
       try {
-        await triggerFetch(slot);
+        if (slot === "checkin") await runCheckinForce(req.headers["x-nio-checkin"] === "submit");
+        else await triggerFetch(slot);
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify({ ok: true, target: slot, at: Date.now() }));
       } catch (err) {

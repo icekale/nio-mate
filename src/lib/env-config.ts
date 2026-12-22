@@ -6,6 +6,7 @@ export type VehicleEnv = {
   NIO_VEHICLE_POLL_DRIVING_SEC: string;
   NIO_VEHICLE_POLL_DAY_SEC: string;
   NIO_VEHICLE_POLL_NIGHT_SEC: string;
+  NIO_CHECKIN_AUTO: string;
   NIO_CHECKIN_API_URL: string;
   NIO_CHECKIN_ACCESS_TOKEN: string;
   NIO_VEHICLE_STATUS_URL: string;
@@ -107,7 +108,7 @@ export const VEHICLE_POLL_FIELDS: EnvFieldDef[] = [
 export const CHECKIN_API_FIELDS: EnvFieldDef[] = [
   {
     key: "NIO_CHECKIN_API_URL",
-    label: "签到 API URL（GET）",
+    label: "签到状态查询地址（GET，可选）",
     type: "textarea",
     hint: "GET https://gateway-front-external.nio.com/moat/10086//n/c/award/square?event=checkin&collection_id=...\n也可留空使用内置默认 URL；Widget 车辆接口已含签到时可不配",
   },

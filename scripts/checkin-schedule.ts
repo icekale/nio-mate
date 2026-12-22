@@ -1,12 +1,11 @@
 import fs from "node:fs";
-import { appendFetchLog, setCheckinRunning, setSlotSchedule } from "./fetch-log.js";
-import { checkinErrorDetail } from "./fetch-log-detail.js";
+import { appendFetchLog, setSlotSchedule } from "./fetch-log.js";
 import { getCheckinFile, getCheckinMetaFile } from "./paths.js";
+import { localDayKey as dayKey } from "../src/lib/date-utils.js";
 
 export const CHECKIN_HOUR = 9;
-export const CHECKIN_MINUTE = 0;
-/** 今日仍为未签到时，最短重试间隔 */
-export const CHECKIN_RETRY_COOLDOWN_MS = 5 * 60 * 1000;
+export const CHECKIN_RETRY_COOLDOWN_MS = 5 * 60_000;
+const MAX_ATTEMPTS = 4;
 
 interface CheckinMeta {
   ok?: boolean;
@@ -14,159 +13,88 @@ interface CheckinMeta {
   error?: string | null;
   run_day?: string;
   source?: string | null;
+  attempts?: number;
+  nextRetryAt?: number;
+  pending?: boolean;
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
-}
-
-/** 本地日历日 YYYY-MM-DD */
 export function localDayKey(now = new Date()): string {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-/** 当天 09:00（含）之后可拉取签到 */
-export function isCheckinWindowOpen(now = new Date()): boolean {
-  const minutes = now.getHours() * 60 + now.getMinutes();
-  return minutes >= CHECKIN_HOUR * 60 + CHECKIN_MINUTE;
+  return dayKey(now.getTime());
 }
 
 export function readCheckinMeta(): CheckinMeta {
-  const file = getCheckinMetaFile();
-  if (!fs.existsSync(file)) return {};
   try {
-    return JSON.parse(fs.readFileSync(file, "utf8")) as CheckinMeta;
+    return JSON.parse(fs.readFileSync(getCheckinMetaFile(), "utf8")) ?? {};
   } catch {
     return {};
   }
 }
 
-export function alreadyRanCheckinToday(now = new Date()): boolean {
+export function confirmedToday(now = new Date()): boolean {
+  const day = localDayKey(now);
+  try {
+    const data = JSON.parse(fs.readFileSync(getCheckinFile(), "utf8"));
+    if (data?.checked_in !== true) return false;
+    if (data.run_day) return data.run_day === day;
+    const meta = readCheckinMeta();
+    return meta.ok === true && meta.run_day === day;
+  } catch {
+    return false;
+  }
+}
+
+export function msUntilNextCheckinWake(now = new Date()): number {
+  const slot = new Date(now);
+  slot.setHours(CHECKIN_HOUR, 0, 0, 0);
   const meta = readCheckinMeta();
-  return meta.run_day === localDayKey(now);
-}
-
-export function readCheckinData(): { checked_in?: boolean } {
-  const file = getCheckinFile();
-  if (!fs.existsSync(file)) return {};
-  try {
-    const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
-    return { checked_in: raw.checked_in === true };
-  } catch {
-    return {};
+  const today = meta.run_day === localDayKey(now);
+  const queried = today && meta.ok && process.env.NIO_CHECKIN_AUTO !== "1";
+  if (confirmedToday(now) || queried || (today && (meta.attempts ?? 0) >= MAX_ATTEMPTS)) {
+    slot.setDate(slot.getDate() + 1);
   }
-}
-
-/** 9 点后已拉过但仍未签到时，隔一段时间再刷新状态 */
-export function needsCheckinRefresh(now = new Date()): boolean {
-  if (!isCheckinWindowOpen(now)) return false;
-  if (!alreadyRanCheckinToday(now)) return false;
-  if (readCheckinData().checked_in === true) return false;
-
-  const at = readCheckinMeta().at ?? 0;
-  return Date.now() - at >= CHECKIN_RETRY_COOLDOWN_MS;
+  const retryAt = today ? meta.nextRetryAt ?? 0 : 0;
+  return Math.max(0, Math.max(slot.getTime(), retryAt) - now.getTime());
 }
 
 export function shouldRunCheckinNow(now = new Date()): boolean {
-  if (!isCheckinWindowOpen(now)) return false;
-  if (!alreadyRanCheckinToday(now)) return true;
-  return needsCheckinRefresh(now);
-}
-
-function atCheckinTime(day: Date, hour = CHECKIN_HOUR, minute = CHECKIN_MINUTE): Date {
-  const d = new Date(day);
-  d.setHours(hour, minute, 0, 0);
-  return d;
-}
-
-/** 距离下次应唤醒签到拉取的毫秒数 */
-export function msUntilNextCheckinWake(now = new Date()): number {
-  const todayKey = localDayKey(now);
-  const meta = readCheckinMeta();
-
-  if (meta.run_day === todayKey) {
-    if (readCheckinData().checked_in !== true) {
-      const nextRetry = (meta.at ?? 0) + CHECKIN_RETRY_COOLDOWN_MS;
-      if (now.getTime() < nextRetry) {
-        return Math.max(1000, nextRetry - now.getTime());
-      }
-      return 0;
-    }
-
-    const tomorrow = new Date(now);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const next = atCheckinTime(tomorrow);
-    return Math.max(1000, next.getTime() - now.getTime());
-  }
-
-  const todaySlot = atCheckinTime(now);
-  if (now.getTime() < todaySlot.getTime()) {
-    return Math.max(1000, todaySlot.getTime() - now.getTime());
-  }
-
-  return 0;
+  return msUntilNextCheckinWake(now) === 0;
 }
 
 export interface CheckinScheduler {
   stop: () => void;
+  reschedule: () => void;
 }
 
 export function startCheckinScheduler(runDue: () => Promise<void>, onComplete?: () => void): CheckinScheduler {
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
-  let running: Promise<void> | null = null;
-
-  const scheduleNext = () => {
-    if (stopped) return;
-    if (timer) clearTimeout(timer);
-    const ms = msUntilNextCheckinWake();
-    const min = Math.round(ms / 60000);
-    const nextAt = Date.now() + ms;
-    setSlotSchedule("checkin", {
-      nextAt,
-      intervalSec: Math.max(1, Math.round(ms / 1000)),
-      detail: `每天 ${CHECKIN_HOUR}:00 · 未签到时 5 分钟重试`,
-    });
-    console.log(`[fetch:checkin] 下次签到拉取 ${min} 分钟后（每天 ${CHECKIN_HOUR}:00）`);
-    timer = setTimeout(() => void tick(), ms);
-  };
+  let running = false;
 
   const tick = async () => {
-    if (stopped) return;
-    if (running) {
-      scheduleNext();
-      return;
-    }
-    running = (async () => {
-      setCheckinRunning(true);
-      appendFetchLog("checkin", "info", "签到 · 开始拉取…");
-      try {
-        await runDue();
-        onComplete?.();
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        appendFetchLog("checkin", "error", `拉取失败：${message}`, checkinErrorDetail(message));
-        console.warn("[fetch:checkin]", message);
-      } finally {
-        setCheckinRunning(false);
+    if (stopped || running) return;
+    clearTimeout(timer);
+    running = true;
+    try {
+      await runDue();
+      onComplete?.();
+    } catch (err) {
+      appendFetchLog("checkin", "error", err instanceof Error ? err.message : "签到调度失败");
+    } finally {
+      running = false;
+      if (!stopped) {
+        // 无登录态或配置缺失时也必须有下限，避免 9 点后零间隔循环。
+        const ms = msUntilNextCheckinWake() || CHECKIN_RETRY_COOLDOWN_MS;
+        setSlotSchedule("checkin", {
+          nextAt: Date.now() + ms, intervalSec: Math.ceil(ms / 1000),
+          detail: process.env.NIO_CHECKIN_AUTO === "1" ? "每天 9:00 自动签到" : "每天 9:00 查询签到状态",
+        });
+        timer = setTimeout(() => void tick(), ms);
       }
-    })().finally(() => {
-      running = null;
-      scheduleNext();
-    });
-    await running;
+    }
   };
-
   void tick();
-
   return {
-    stop: () => {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-      timer = null;
-    },
+    stop: () => { stopped = true; clearTimeout(timer); },
+    reschedule: () => void tick(),
   };
 }

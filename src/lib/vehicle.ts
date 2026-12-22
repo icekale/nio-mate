@@ -221,6 +221,8 @@ const EMPTY_SOC: VehicleResponse["data"]["status"]["soc_status"] = {
   soc: 0,
   charge_state: 0,
   max_soc: 100,
+  charging_power: 0,
+  lock_soc: 0,
   charger_type: 0,
   remaining_range: 0,
   remaining_actual_range: 0,
@@ -322,14 +324,14 @@ export function coerceVehicleStatus(
 
 /** 兼容 RVS 接口：vehicle_id 在 data 顶层、字段平铺在 data.*_status */
 export function normalizeVehicleResponse(data: VehicleResponse): VehicleResponse {
-  return normalizeRvsVehiclePayload(data as unknown as Record<string, unknown>) as VehicleResponse;
+  return normalizeRvsVehiclePayload(data as unknown as Record<string, unknown>) as unknown as VehicleResponse;
 }
 
 /** 从任意车辆 JSON 中提取可用的 data.status（含 RVS 平铺格式） */
 export function extractVehicleStatus(data: unknown): VehicleResponse["data"]["status"] | null {
   if (!isRecord(data)) return null;
 
-  const normalized = normalizeVehicleResponse(data as VehicleResponse);
+  const normalized = normalizeRvsVehiclePayload(data);
   const inner = normalized.data;
   if (!isRecord(inner)) return null;
 

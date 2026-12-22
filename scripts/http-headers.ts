@@ -1,5 +1,8 @@
 /** Node fetch 要求 Header 值为 Latin-1；中文占位符会触发 ByteString 错误 */
 
+import { activeSession } from "./nio-session.js";
+import { fetchWithSession } from "./nio-desktop-api.js";
+
 const NON_ASCII = /[^\x00-\xFF]/;
 
 export function assertAsciiHeaderValue(field: string, value: string): string {
@@ -35,5 +38,7 @@ export async function fetchWithAsciiHeaders(
   init: RequestInit & { headers?: Record<string, string> },
 ): Promise<Response> {
   const headers = init.headers ? sanitizeHeaders(init.headers) : undefined;
+  const session = activeSession();
+  if (session) return fetchWithSession(session, url, { ...init, headers });
   return fetch(url, { ...init, headers });
 }

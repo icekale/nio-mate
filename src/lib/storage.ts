@@ -8,12 +8,11 @@ import {
   type JourneyHistoryItem,
 } from "./trip";
 import { isPowerFile, type PowerFile } from "./power";
+import { localDayKey } from "./date-utils";
 import type { CheckinData } from "./checkin";
 import { normalizeCheckinData } from "./checkin";
 import type { VehicleResponse, VehicleSnapshot } from "./vehicle";
 import { extractVehicleStatus, isUsableVehicleResponse, normalizeVehicleResponse, parseSnapshotHistory } from "./vehicle";
-import fallbackChange from "../../data/change.json";
-import fallbackVehicle from "../../data/vehicle.json";
 
 const HISTORY_KEY = "nio_vehicle_history_v1";
 
@@ -49,6 +48,7 @@ async function readJsonResponse<T>(res: Response, label: string): Promise<T> {
 }
 
 export function loadHistory(): VehicleSnapshot[] {
+  if (window.nioAccount) return [];
   try {
     const raw = localStorage.getItem(HISTORY_KEY);
     return raw ? JSON.parse(raw) : [];
@@ -58,6 +58,7 @@ export function loadHistory(): VehicleSnapshot[] {
 }
 
 export function saveHistory(history: VehicleSnapshot[]): void {
+  if (window.nioAccount) return;
   try {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
   } catch (err) {
@@ -65,30 +66,11 @@ export function saveHistory(history: VehicleSnapshot[]): void {
   }
 }
 
-export interface VehicleDataResult {
-  source: "live" | "fallback";
-  data: VehicleResponse;
-}
-
-export async function fetchVehicleData(): Promise<VehicleDataResult> {
-  try {
-    const res = await fetch(`/data/vehicle.json?_=${Date.now()}`);
-    if (!res.ok) {
-      throw new Error(`无法加载 /data/vehicle.json (${res.status})`);
-    }
-    const normalized = normalizeVehicleResponse(await readJsonResponse<VehicleResponse>(res, "vehicle.json"));
-    if (!isUsableVehicleResponse(normalized)) {
-      throw new Error("vehicle.json 缺少有效电量数据 soc_status");
-    }
-    return { source: "live", data: normalized };
-  } catch (err) {
-    console.warn("[dashboard] 使用内置 fallback 数据:", err);
-    const fallback = normalizeVehicleResponse(fallbackVehicle as unknown as VehicleResponse);
-    if (!isUsableVehicleResponse(fallback)) {
-      throw new Error("内置 fallback 车辆数据无效");
-    }
-    return { source: "fallback", data: fallback };
-  }
+export async function fetchVehicleData(): Promise<VehicleResponse | null> {
+  const res = await fetch(`/data/vehicle.json?_=${Date.now()}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`无法读取车辆数据 (${res.status})`);
+  return normalizeVehicleResponse(await readJsonResponse<VehicleResponse>(res, "vehicle.json"));
 }
 
 export async function peekVehicleSignals(): Promise<{
@@ -147,9 +129,15 @@ export async function fetchCheckinData(): Promise<CheckinData | null> {
     if (res.ok) {
       const raw = await readJsonResponse<unknown>(res, "checkin.json");
       const normalized = normalizeCheckinData(raw);
-      if (normalized) return normalized;
+      if (normalized?.run_day) return normalized.run_day === localDayKey() ? normalized : null;
+      if (normalized) {
+        const meta = await loadCheckinFetchMeta();
+        return meta?.ok && localDayKey(meta.at) === localDayKey() ? normalized : null;
+      }
     }
 
+    const meta = await loadFetchMeta();
+    if (!meta?.ok || localDayKey(meta.at) !== localDayKey()) return null;
     const vehicleRes = await fetch(`/data/vehicle.json?_=${Date.now()}`);
     if (!vehicleRes.ok) return null;
     const vehicleRaw = await readJsonResponse<unknown>(vehicleRes, "vehicle.json");
@@ -230,8 +218,8 @@ export async function fetchChangeData(): Promise<ChangeResponse | null> {
     if (!res.ok) return null;
     return readJsonResponse<ChangeResponse>(res, "change.json");
   } catch (err) {
-    console.warn("[dashboard] 使用内置 fallback 换电数据:", err);
-    return fallbackChange as ChangeResponse;
+    console.warn("[dashboard] 无法读取换电记录", err);
+    return null;
   }
 }
 
@@ -251,7 +239,10 @@ async function triggerServerFetchTarget(target: FetchTarget): Promise<void> {
 
   let res: Response;
   try {
-    res = await fetch(path, { method: "POST" });
+    res = await fetch(path, {
+      method: "POST",
+      headers: target === "checkin" ? { "X-NIO-Checkin": "submit" } : undefined,
+    });
   } catch {
     throw new Error(
       `无法连接拉取服务（${path}）。本地开发请另开终端运行 npm run serve:api；NAS 请确认 nio-fetcher 容器在运行。`,

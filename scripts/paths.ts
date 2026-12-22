@@ -1,4 +1,5 @@
 import path from "node:path";
+import { activeSession } from "./nio-session.js";
 
 /** 运行时解析，避免 Electron 打包后 cwd=/ 时在模块加载阶段固定成 /data */
 export function getProjectRoot(): string {
@@ -6,7 +7,10 @@ export function getProjectRoot(): string {
 }
 
 export function getDataDir(): string {
-  return process.env.NIO_DATA_DIR ?? path.join(getProjectRoot(), "data");
+  const base = process.env.NIO_DATA_DIR ?? path.join(getProjectRoot(), "data");
+  const account = activeSession()?.login;
+  if (!account) return base;
+  return path.join(path.dirname(base), "profiles", account.profile, account.vehicleId ?? "account");
 }
 
 export function getVehicleFile(): string {
@@ -37,8 +41,12 @@ export function getChangeLedgerStateFile(): string {
   return path.join(getDataDir(), "change-ledger-state.json");
 }
 
+function getAccountDir(): string {
+  return activeSession() ? path.dirname(getDataDir()) : getDataDir();
+}
+
 export function getCheckinFile(): string {
-  return path.join(getDataDir(), "checkin.json");
+  return path.join(getAccountDir(), "checkin.json");
 }
 
 export function getJourneyFile(): string {
@@ -62,7 +70,7 @@ export function getDailyHistoryFile(): string {
 }
 
 export function getCheckinMetaFile(): string {
-  return path.join(getDataDir(), "last-fetch-checkin.json");
+  return path.join(getAccountDir(), "last-fetch-checkin.json");
 }
 
 export function getFetchLogFile(): string {

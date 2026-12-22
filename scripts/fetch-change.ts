@@ -29,6 +29,7 @@ import {
   usesCursorSync,
   usesLedgerBackfill,
 } from "./nio-change.js";
+import { activeSession } from "./nio-session.js";
 import { fetchWithAsciiHeaders } from "./http-headers.js";
 import {
   getChangeFile,
@@ -43,10 +44,6 @@ import { isDirectCliInvocation } from "./cli-main.js";
 import { appendFetchLog } from "./fetch-log.js";
 import { writeJsonAtomic } from "./atomic-write.js";
 import { buildApiRequestDetail, changeErrorDetail, changeSuccessDetail } from "./fetch-log-detail.js";
-
-const ROOT = path.resolve(getProjectRoot());
-loadEnv({ path: path.join(ROOT, "deploy", ".env") });
-loadEnv({ path: path.join(ROOT, ".env") });
 
 function writeMeta(ok: boolean, error?: string, errorKind?: NioErrorKind | null): void {
   fs.mkdirSync(getDataDir(), { recursive: true });
@@ -122,7 +119,7 @@ async function postChangeRequest(
   method: string,
   body: string | undefined,
 ): Promise<{ payload: Record<string, unknown>; httpStatus: number; text: string; apiRequest: ReturnType<typeof buildApiRequestDetail> }> {
-  const tokens = changeAuthTokensFromEnv();
+  const tokens = activeSession() ? [undefined] : changeAuthTokensFromEnv();
   if (tokens.length === 0) {
     throw new Error("未配置换电 Token（NIO_CHANGE_ACCESS_TOKEN 或 NIO_VEHICLE_ACCESS_TOKEN）");
   }
@@ -346,6 +343,9 @@ export async function runChangeOnce(): Promise<void> {
 }
 
 if (isDirectCliInvocation("fetch-change.ts")) {
+  const ROOT = path.resolve(getProjectRoot());
+  loadEnv({ path: path.join(ROOT, "deploy", ".env") });
+  loadEnv({ path: path.join(ROOT, ".env") });
   void runChangeOnce().catch((err) => {
     console.error(err);
     process.exit(1);

@@ -16,6 +16,16 @@ await esbuild.build({
   sourcemap: true,
 });
 
+await esbuild.build({
+  entryPoints: [path.join(root, "electron/preload.ts")],
+  bundle: true,
+  platform: "node",
+  target: "node20",
+  format: "cjs",
+  outfile: path.join(root, "electron-dist/preload.cjs"),
+  external: ["electron"],
+});
+
 const iconSrc = path.join(root, "electron", "icons");
 const iconDst = path.join(root, "electron-dist", "icons");
 if (fs.existsSync(iconSrc)) {

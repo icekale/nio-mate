@@ -1,0 +1,104 @@
+import { createHash } from "node:crypto";
+import type { NioCar } from "../src/lib/nio-account.js";
+import { classifyVehicleApiFailure, NioAuthError, NioSignError } from "../src/lib/nio-api-errors.js";
+import type { NioSession, SavedLogin } from "./nio-session.js";
+
+const CAR_LIST = "https://app.nio.com/app/api/icar/v2/switch/cars";
+const APP_VERSION = "6.9.0";
+const FIELDS = ["offcar_mode_status", "special", "connection", "exterior", "position", "soc", "hvac", "ac_status", "door", "window", "light_status", "tyre", "fota"];
+
+export function vehicleUrl(vehicleId: string): string {
+  const url = new URL(`https://icar.nio.com/api/2/rvs/vehicle/${encodeURIComponent(vehicleId)}/status`);
+  for (const field of FIELDS) url.searchParams.append("field", field);
+  return url.toString();
+}
+
+// NIO 车况 GET 协议，保留重复 field，按键和值排序。仅用于本次登录的只读请求。
+export function signedVehicleGet(input: string, { token, deviceId }: SavedLogin, now = Date.now()) {
+  const url = new URL(input);
+  const params = url.searchParams;
+  params.delete("sign");
+  params.set("app_id", "10002");
+  params.set("app_ver", APP_VERSION);
+  params.set("device_id", deviceId);
+  params.set("region", "cn");
+  params.set("lang", "zh-CN");
+  params.set("timestamp", String(Math.floor(now / 1000)));
+  const canonical = [...params]
+    .sort(([keyA, valueA], [keyB, valueB]) => {
+      if (keyA !== keyB) return keyA < keyB ? -1 : 1;
+      if (valueA === valueB) return 0;
+      return valueA < valueB ? -1 : 1;
+    })
+    .map(([key, value]) => `${key}=${value}`)
+    .join("&");
+  const material = `GET${url.pathname}?${canonical}2bc9b00fdcf8f7ded6d77afdd7077e79Bearer ${token}`;
+  params.set("sign", createHash("md5").update(material).digest("hex"));
+  return url;
+}
+
+function vehicleRoute(url: URL): boolean {
+  if (url.origin === "https://app.nio.com") {
+    return ["/app/api/icar/v2/switch/cars", "/app/api/icar/v2/widget/info"].includes(url.pathname);
+  }
+  return url.origin === "https://icar.nio.com" && (
+    /^\/api\/2\/rvs\/vehicle\/[\w-]+\/status$/.test(url.pathname) ||
+    ["/api/1/vehicle/journey_merge/status", "/api/1/vehicle/journeys/daily_data"].includes(url.pathname)
+  );
+}
+
+const GATEWAY = "https://gateway-front-external.nio.com";
+const gatewayRoutes: Record<string, string> = {
+  "/moat/10086/n/c/award/square": "GET",
+  "/moat/10086/c/award_cn/checkin": "POST",
+  "/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder": "POST",
+};
+
+/** 桌面凭据只发给明确支持的蔚来接口。每次重试都用当前 Token 重新构造请求。 */
+export async function fetchWithSession(session: NioSession, input: string, init: RequestInit): Promise<Response> {
+  const url = new URL(input);
+  const method = init.method ?? "GET";
+  const vehicle = method === "GET" && vehicleRoute(url);
+  const gateway = url.origin === GATEWAY && gatewayRoutes[url.pathname.replace(/\/{2,}/g, "/")] === method;
+  if ((!vehicle && !gateway) || url.username || url.password) throw new Error("该地址不支持蔚来账号授权");
+  return session.request(async login => {
+    const headers = new Headers(init.headers);
+    headers.delete("cookie");
+    headers.delete("host");
+    headers.set("Authorization", `Bearer ${login.token}`);
+    if (vehicle) {
+      headers.set("Accept", "application/json,text/json,text/plain");
+      headers.set("Accept-Language", "zh-CN,zh-Hans;q=0.9");
+      headers.set("User-Agent", `VehicleWidgetExtension/${APP_VERSION} (com.do1.WeiLaiApp.NIOVehicleWidget; build:2672) Alamofire/5.9.1`);
+      if (url.pathname.endsWith("/status")) {
+        headers.set("widget_family", "accessoryCircular");
+        headers.set("widget_identifier", "widget.small.watch.nio.guardian");
+      }
+    }
+    const target = vehicle ? signedVehicleGet(input, login) : url;
+    const response = await fetch(target, { ...init, headers, redirect: "error", signal: AbortSignal.timeout(20_000) });
+    const payload = await response.clone().json().catch(() => null);
+    const code = String(payload?.result_code ?? payload?.resultCode ?? "");
+    if (code.toLowerCase().includes("sign")) throw new NioSignError("蔚来拒绝了请求签名，请检查客户端版本");
+    if (response.status === 401 || /^(?:invalid_token|token_invalid|token_expired|expired_token|unauthorized|not_login|auth_failed|invalid_access_token|access_token_expired|0002)$/i.test(code) || payload?.resultMsg === "用户名不能为空") {
+      throw new NioAuthError("蔚来会话失效");
+    }
+    return response;
+  });
+}
+
+export async function discoverVehicles(session: NioSession) {
+  const res = await fetchWithSession(session, CAR_LIST, { method: "GET" });
+  const body = await res.json();
+  if (!res.ok || body?.result_code !== "success") throw classifyVehicleApiFailure(body, res.status);
+  const list = Array.isArray(body.data) ? body.data : body.data?.cars;
+  if (!Array.isArray(list)) throw new Error("未能识别车辆列表");
+  const cars: NioCar[] = [];
+  for (const car of list) {
+    const id = car?.vehicle_profile?.vehicle_id || car?.vehicle_id;
+    if (typeof id !== "string" || !/^[\w-]{1,100}$/.test(id)) continue;
+    const name = String(car.display_name || car.auth_display_name || car.model_type || "蔚来");
+    cars.push({ id, name });
+  }
+  return cars;
+}

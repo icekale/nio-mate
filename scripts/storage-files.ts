@@ -97,7 +97,7 @@ function extraDataFiles(dataDir: string, known: StorageFileDef[]): StorageFileDe
 
 export function getStorageFilesSnapshot(dataDir: string, envFile?: string): StorageFilesSnapshot {
   const resolvedEnv = envFile ?? getEnvFilePath();
-  const userDataDir = path.dirname(dataDir);
+  const userDataDir = process.env.NIO_USER_DATA || path.dirname(dataDir);
   const known = knownStorageFiles(dataDir, resolvedEnv, userDataDir);
   const extras = extraDataFiles(dataDir, known);
   const files = [...known, ...extras].map((def) => ({

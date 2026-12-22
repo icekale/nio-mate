@@ -1,3 +1,5 @@
+import { extractCheckinFields } from "../src/lib/checkin.js";
+import { activeSession } from "./nio-session.js";
 import { fetchWithAsciiHeaders, normalizeBearerToken, sanitizeHeaders } from "./http-headers.js";
 
 const DEFAULT_CHECKIN_URL =
@@ -11,14 +13,21 @@ export interface CheckinFetchConfig {
   headers: Record<string, string>;
 }
 
-import { extractCheckinFields } from "../src/lib/checkin.js";
+function manualToken() {
+  return process.env.NIO_CHECKIN_ACCESS_TOKEN?.trim()
+    || process.env.NIO_VEHICLE_ACCESS_TOKEN?.trim()
+    || process.env.NIO_ACCESS_TOKEN?.trim();
+}
+
+export function hasCheckinLogin() {
+  return Boolean(activeSession() || manualToken());
+}
 
 export function loadCheckinFetchConfig(): CheckinFetchConfig | null {
-  const url = (process.env.NIO_CHECKIN_API_URL?.trim() || DEFAULT_CHECKIN_URL).trim();
-  const token =
-    process.env.NIO_CHECKIN_ACCESS_TOKEN?.trim() ||
-    process.env.NIO_VEHICLE_ACCESS_TOKEN?.trim() ||
-    process.env.NIO_ACCESS_TOKEN?.trim();
+  const customUrl = process.env.NIO_CHECKIN_API_URL?.trim();
+  const url = customUrl && !customUrl.includes("/award_cn/checkin") ? customUrl : DEFAULT_CHECKIN_URL;
+  if (activeSession()) return { url: DEFAULT_CHECKIN_URL, headers: { Accept: "application/json", "User-Agent": DEFAULT_USER_AGENT } };
+  const token = manualToken();
 
   if (!token) return null;
 
@@ -60,7 +69,7 @@ export function assertCheckinPayload(payload: Record<string, unknown>): void {
 export function normalizeCheckinPayload(raw: Record<string, unknown>): Record<string, unknown> {
   const extracted = extractCheckinFields(raw);
   if (!extracted) {
-    throw new Error("签到 API 响应中未找到 checked_in / continuous_days");
+    throw new Error("签到状态未确认，响应缺少 checked_in");
   }
 
   return {
@@ -75,11 +84,13 @@ export async function fetchCheckinFromApi(config: CheckinFetchConfig): Promise<R
   const res = await fetchWithAsciiHeaders(config.url, {
     method: "GET",
     headers: config.headers,
+    signal: AbortSignal.timeout(15_000),
+    redirect: "error",
   });
 
   const text = await res.text();
   if (!res.ok) {
-    throw new Error(`签到 API ${res.status}: ${text.slice(0, 500)}`);
+    throw new Error(`签到 API HTTP ${res.status}`);
   }
 
   let raw: Record<string, unknown>;
@@ -91,4 +102,31 @@ export async function fetchCheckinFromApi(config: CheckinFetchConfig): Promise<R
 
   assertCheckinPayload(raw);
   return normalizeCheckinPayload(raw);
+}
+
+export const SUBMIT_URL = "https://gateway-front-external.nio.com/moat/10086/c/award_cn/checkin";
+
+export async function submitDailyCheckin(config: CheckinFetchConfig): Promise<Record<string, unknown>> {
+  const url = new URL(SUBMIT_URL);
+  url.searchParams.set("app_id", "10086");
+  url.searchParams.set("timestamp", String(Math.floor(Date.now() / 1000)));
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Content-Type": "application/x-www-form-urlencoded",
+    "User-Agent": process.env.NIO_CHECKIN_USER_AGENT || "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 NIOAppCN/6.10.0 (com.do1.WeiLaiApp; build:2682; OS:iOS) webview/lg _dsbridge",
+  };
+  const authorization = config.headers.Authorization ?? config.headers.authorization;
+  if (authorization) headers.Authorization = authorization;
+  const response = await fetchWithAsciiHeaders(url.toString(), {
+    method: "POST", headers, body: "event=checkin", redirect: "error", signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`签到提交 HTTP ${response.status}`);
+  const raw = await response.json();
+  const code = raw?.result_code ?? raw?.resultCode;
+  if (code === "credit_limit_reached") return raw; // 达到积分上限时再查当天签到状态
+  if (code === "already_checked_in" || code === "repeat_checkin") {
+    return { ...raw, checked_in: true };
+  }
+  assertCheckinPayload(raw);
+  return raw;
 }

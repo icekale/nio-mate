@@ -41,7 +41,7 @@ const HERO_ACTIONS: Array<{ id: HeroAction; label: string; icon: ReactNode }> = 
   { id: "change", label: "刷新换电", icon: <path d="M4 7h13l-3-3M20 17H7l3 3" /> },
   {
     id: "token",
-    label: "更新 Token",
+    label: window.nioAccount ? "蔚来账号" : "更新 Token",
     icon: (
       <>
         <circle cx="8" cy="15" r="4" />

@@ -55,7 +55,7 @@ export function classifyVehicleApiFailure(
     blob.includes("unauthor")
   ) {
     return new NioAuthError(
-      `Token 被拒绝（HTTP ${httpStatus}${codestr ? ` · ${codestr}` : ""}）：打开「更新 Token」，把新的 Bearer 贴在下面。`,
+      `Token 被拒绝（HTTP ${httpStatus}${codestr ? ` · ${codestr}` : ""}）：请在「数据同步」重新登录或更新 Token。`,
     );
   }
 
@@ -84,7 +84,7 @@ export function classifyChangeApiFailure(
     msg.includes("用户名不能为空")
   ) {
     return new NioAuthError(
-      `换电 Token 无效（${msg || code || httpStatus}）。打开「更新 Token」，选换电订单，把新的 Bearer 贴在下面。`,
+      `换电 Token 无效（${msg || code || httpStatus}）。请在「数据同步」重新登录或更新换电 Token。`,
     );
   }
 
@@ -107,7 +107,7 @@ export function errorKindHint(kind: NioErrorKind | null | undefined): string | n
     case "sign":
       return "打开「更新 Token」，选中失效的那条，完整地址贴在上面。";
     case "auth":
-      return "打开「更新 Token」，把新的 Bearer 贴在下面。";
+      return "请在「数据同步」重新登录或更新 Token。";
     default:
       return null;
   }

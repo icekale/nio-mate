@@ -1,3 +1,4 @@
+import { activeSession } from "./nio-session.js";
 import { ALL_ORDER_TYPES } from "../src/lib/orders-ledger.js";
 import { classifyChangeApiFailure } from "../src/lib/nio-api-errors.js";
 import type { ServiceOrder } from "../src/lib/change.js";
@@ -75,6 +76,7 @@ const CURSOR_PAGING_KEYS = ["offset", "limit", "lastCursorCreateTime", "lastCurs
 
 /** 默认按 App 的换电订单列表翻页拉全量；raw / params 保留旧行为 */
 export function usesCursorSync(): boolean {
+  if (activeSession()) return true;
   const mode = process.env.NIO_CHANGE_API_MODE?.trim();
   return !mode || mode === "cursor";
 }
@@ -85,7 +87,7 @@ export function buildCursorPageUrl(page: {
   cursorId?: string;
 }): string {
   const explicit = process.env.NIO_CHANGE_API_URL?.trim();
-  const url = new URL(explicit?.includes("/serviceOrder/getTabOrder") ? explicit : SERVICE_ORDER_URL);
+  const url = new URL(!activeSession() && explicit?.includes("/serviceOrder/getTabOrder") ? explicit : SERVICE_ORDER_URL);
   for (const key of CURSOR_PAGING_KEYS) url.searchParams.delete(key);
   for (const [key, value] of Object.entries(CURSOR_DEFAULT_PARAMS)) {
     if (!url.searchParams.has(key)) url.searchParams.set(key, value);
@@ -182,7 +184,7 @@ export function changeHeadersFromEnv(authorization?: string): Record<string, str
     Object.assign(headers, JSON.parse(headersJson) as Record<string, string>);
   }
 
-  const auth = authorization ?? changeAuthTokensFromEnv()[0];
+  const auth = activeSession() ? undefined : authorization ?? changeAuthTokensFromEnv()[0];
   if (auth && !headers.Authorization && !headers.authorization) {
     headers.Authorization = auth;
   }

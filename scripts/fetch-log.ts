@@ -60,19 +60,32 @@ let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
 function schedulePersistLogs(): void {
   if (persistTimer) clearTimeout(persistTimer);
+  const file = getFetchLogFile();
+  const entries = logs;
   persistTimer = setTimeout(() => {
     persistTimer = null;
     try {
-      const file = getFetchLogFile();
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      writeFileAtomic(file, JSON.stringify(logs));
+      writeFileAtomic(file, JSON.stringify(entries));
     } catch {
       // ignore persist errors
     }
   }, 400);
 }
 
-const logs: FetchLogEntry[] = loadPersistedLogs();
+let logs: FetchLogEntry[] = [];
+let loadedFile = "";
+function loadCurrentLogs(): void {
+  const file = getFetchLogFile();
+  if (file === loadedFile) return;
+  if (persistTimer && loadedFile) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+    try { writeFileAtomic(loadedFile, JSON.stringify(logs)); } catch { /* 记录失败不影响切换 */ }
+  }
+  logs = loadPersistedLogs();
+  loadedFile = file;
+}
 
 const schedule: Record<"vehicle" | "change" | "checkin" | "stock_watch", SlotScheduleState> = {
   vehicle: { nextAt: null, intervalSec: null, detail: null },
@@ -182,6 +195,7 @@ export function appendFetchLog(
   detail?: Record<string, unknown> | null,
 ): string {
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  loadCurrentLogs();
   logs.push({
     id,
     at: Date.now(),
@@ -244,6 +258,7 @@ export function getFetchLogSnapshot(running: {
   vehicle: boolean;
   change: boolean;
 }): FetchLogSnapshot {
+  loadCurrentLogs();
   return {
     ok: true,
     at: Date.now(),

@@ -1,0 +1,206 @@
+import fs from "node:fs";
+import path from "node:path";
+import { BrowserWindow, ipcMain, safeStorage, session, type Cookie } from "electron";
+import { writeFileAtomic } from "../scripts/atomic-write.js";
+import { discoverVehicles } from "../scripts/nio-desktop-api.js";
+import { NioSession, parseWebLogin, setDesktopSession, type SavedLogin, type WebLogin } from "../scripts/nio-session.js";
+import { appendFetchLog } from "../scripts/fetch-log.js";
+import type { AccountBridge } from "../src/lib/nio-account.js";
+
+const SITE = "https://www.nio.cn/";
+const COOKIE = "nio-account-info";
+
+function readLogin(cookie: Cookie) {
+  if (cookie.name !== COOKIE || !["nio.cn", "www.nio.cn"].includes(cookie.domain?.replace(/^\./, "") ?? "")) return null;
+  return parseWebLogin(cookie.value, cookie.expirationDate);
+}
+
+/** 由官网处理手机号、验证码和人机验证。只在这个独立分区中等待官网更新登录态。 */
+function visitSite(isolated: Electron.Session, prior?: WebLogin): Promise<WebLogin | null> {
+  const interactive = !prior;
+  const win = new BrowserWindow({
+    width: 1200, height: 825, show: interactive, title: "蔚来官网登录 · www.nio.cn",
+    webPreferences: {
+      session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  const guard = (event: Electron.Event, target: string) => {
+    const url = new URL(target);
+    if (url.protocol !== "https:" || !/(^|\.)nio\.(cn|com)$/.test(url.hostname)) event.preventDefault();
+  };
+  win.webContents.on("will-navigate", guard);
+  win.webContents.on("will-redirect", guard);
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = setTimeout(() => finish(null, "官网响应超时，请稍后重试"), interactive ? 5 * 60_000 : 30_000);
+    function finish(login: WebLogin | null, error?: string) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      clearTimeout(settleTimer);
+      isolated.cookies.off("changed", onCookie);
+      if (!win.isDestroyed()) win.destroy();
+      if (error) reject(new Error(error));
+      else resolve(login);
+    }
+    function onCookie(_event: Electron.Event, cookie: Cookie, _cause: string, removed: boolean) {
+      if (removed) return;
+      const login = readLogin(cookie);
+      if (!login || (login.expiresAt && login.expiresAt <= Date.now())) return;
+      if (login.token === prior?.token && login.expiresAt === prior.expiresAt) return;
+      finish(login);
+    }
+    isolated.cookies.on("changed", onCookie);
+    win.once("closed", () => finish(null));
+    win.webContents.on("did-navigate", (_event, _url, status) => {
+      if (status >= 400) finish(null, `蔚来官网暂时无法访问（HTTP ${status}）`);
+    });
+    void win.loadURL(SITE).then(() => {
+      if (interactive || settled) return;
+      // 网站可能在首屏加载之后才完成异步会话续期。
+      settleTimer = setTimeout(() => {
+        void isolated.cookies.get({ url: SITE, name: COOKIE }).then(cookies => {
+          finish(cookies.map(readLogin).find(Boolean) ?? null);
+        }).catch(() => finish(null, "读取官网会话失败"));
+      }, 8000);
+    }).catch(() => finish(null, "无法打开蔚来官网，请检查网络连接"));
+  });
+}
+
+interface Options {
+  userData: string;
+  owner: () => BrowserWindow | null;
+  origin: () => string;
+  beforeSwitch: () => Promise<void>;
+  onChanged: (reload: boolean) => void;
+}
+
+export function installAccount(opts: Options) {
+  const file = path.join(opts.userData, "nio-session.enc");
+  // 轮流使用两个独立的官网会话。只有新账号完成验证后才替换旧会话。
+  const partitions = ["persist:nio-plus-account", "persist:nio-plus-alternate"].map(name => {
+    const isolated = session.fromPartition(name);
+    isolated.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    isolated.on("will-download", event => event.preventDefault());
+    return isolated;
+  });
+  const clearSite = async (isolated: Electron.Session) => {
+    await isolated.clearStorageData();
+    await isolated.cookies.flushStore();
+  };
+  let interacting = false;
+  const account = new NioSession(async prior => {
+    const isolated = partitions[prior.partition ?? 0];
+    const login = await visitSite(isolated, prior);
+    if (login) await isolated.cookies.flushStore();
+    return login;
+  }, login => {
+    if (!login) {
+      fs.rmSync(file, { force: true });
+      return;
+    }
+    if (!safeStorage.isEncryptionAvailable()) throw new Error("请解锁系统钥匙串后重试");
+    const encrypted = safeStorage.encryptString(JSON.stringify(login));
+    writeFileAtomic(file, encrypted.toString("base64"));
+  });
+  if (fs.existsSync(file)) {
+    try {
+      const data = safeStorage.decryptString(Buffer.from(fs.readFileSync(file, "utf8"), "base64"));
+      account.restore(JSON.parse(data) as SavedLogin);
+    } catch {
+      account.vehicleError = "读取已保存的会话失败，请解锁钥匙串或重新登录";
+    }
+  }
+  setDesktopSession(account);
+
+  async function loadCars(target: NioSession) {
+    let cars;
+    try {
+      cars = await discoverVehicles(target);
+    } catch {
+      target.vehicleError = "读取车辆列表失败，请检查网络及账号车辆权限后重试。签到和订单可单独使用。";
+      return;
+    }
+    if (target === account) await opts.beforeSwitch();
+    target.setCars(cars);
+  }
+
+  async function signIn(previous: SavedLogin | null) {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error("请解锁系统钥匙串后重试");
+    const partition = previous && !previous.partition ? 1 : 0;
+    const isolated = partitions[partition];
+    await clearSite(isolated);
+    try {
+      const login = await visitSite(isolated);
+      if (!login) throw new Error("已取消登录");
+      await isolated.cookies.flushStore();
+      // 在临时会话中读车，避免旧定时任务将数据写入新账号的目录。
+      const candidate = new NioSession(async () => null, () => {});
+      candidate.restore(previous);
+      candidate.connect({ ...login, partition });
+      await loadCars(candidate);
+      await account.renewing;
+      await opts.beforeSwitch();
+      account.commit(candidate.login);
+      account.vehicleError = candidate.vehicleError;
+    } finally {
+      if (account.login?.partition !== partition) await clearSite(isolated);
+    }
+    if (previous) await clearSite(partitions[previous.partition ?? 0]);
+  }
+
+  ipcMain.handle("nio:account", async (event, action: keyof AccountBridge, id?: string) => {
+    const owner = opts.owner()?.webContents;
+    if (!owner || event.sender !== owner || event.senderFrame !== owner.mainFrame || new URL(owner.getURL()).origin !== opts.origin()) {
+      throw new Error("请从看板操作");
+    }
+    if (action === "status") return account.status();
+    if (interacting) throw new Error("账号操作正在进行");
+    const previous = account.login;
+    if (action === "refresh") {
+      if (await account.refresh(true)) opts.onChanged(false);
+      return account.status();
+    }
+    interacting = true;
+    try {
+      if (action === "login") {
+        await signIn(previous);
+      } else if (action === "logout") {
+        await account.renewing;
+        await opts.beforeSwitch();
+        account.disconnect();
+        await Promise.all(partitions.map(clearSite));
+      } else if (previous && action === "vehicles") {
+        await loadCars(account);
+      } else if (previous && action === "select" && previous.cars.some(car => car.id === id)) {
+        await opts.beforeSwitch();
+        account.setCars(previous.cars, id);
+      } else {
+        throw new Error("请登录后选择账号下的车辆");
+      }
+      opts.onChanged(previous?.profile !== account.login?.profile || previous?.vehicleId !== account.login?.vehicleId);
+      return account.status();
+    } finally {
+      interacting = false;
+    }
+  });
+
+  const renew = async () => {
+    if (interacting || !account.login) return;
+    const before = account.status().message;
+    if (await account.refresh()) appendFetchLog("system", "success", "蔚来官网已更新会话");
+    else if (account.status().message !== before) appendFetchLog("system", "info", account.status().message);
+  };
+  const timer = setInterval(() => void renew(), 60_000);
+  return {
+    start: () => void renew(),
+    stop: () => {
+      clearInterval(timer);
+      ipcMain.removeHandler("nio:account");
+      setDesktopSession(null);
+    },
+  };
+}

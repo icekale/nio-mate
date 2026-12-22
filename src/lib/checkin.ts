@@ -1,6 +1,7 @@
 export interface CheckinData {
   checked_in: boolean;
   continuous_days: number;
+  run_day?: string;
   server_time?: number;
   request_id?: string | null;
 }
@@ -45,7 +46,7 @@ export function extractCheckinFields(raw: unknown): Pick<CheckinData, "checked_i
       }
     }
     if (days === undefined) {
-      const d = parseDays(obj.continuous_days ?? obj.continuousDays ?? obj.days);
+      const d = parseDays(obj.continuous_days ?? obj.continuous_checkin_days ?? obj.continuousDays ?? obj.days);
       if (d !== undefined) days = d;
     }
     if (checkedIn !== undefined && days !== undefined) return;
@@ -56,10 +57,10 @@ export function extractCheckinFields(raw: unknown): Pick<CheckinData, "checked_i
   };
 
   visit(raw);
-  if (checkedIn === undefined && days === undefined) return null;
+  if (checkedIn === undefined) return null;
 
   return {
-    checked_in: checkedIn ?? false,
+    checked_in: checkedIn,
     continuous_days: days ?? 0,
   };
 }
@@ -73,6 +74,7 @@ export function normalizeCheckinData(raw: unknown): CheckinData | null {
   return {
     checked_in: extracted.checked_in,
     continuous_days: extracted.continuous_days,
+    run_day: typeof record.run_day === "string" ? record.run_day : undefined,
     server_time: typeof record.server_time === "number" ? record.server_time : undefined,
     request_id: typeof record.request_id === "string" ? record.request_id : null,
   };

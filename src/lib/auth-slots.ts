@@ -56,7 +56,7 @@ export const AUTH_SLOTS: AuthSlotDef[] = [
     id: "checkin",
     label: "签到",
     method: "GET",
-    address: "https://gateway-front-external.nio.com/moat/10086/c/award_cn/checkin",
+    address: "https://gateway-front-external.nio.com/moat/10086/n/c/award/square",
     needsUrl: false,
     envKey: "NIO_CHECKIN_API_URL",
   },
@@ -85,7 +85,7 @@ export function authSlotMatchesUrl(slot: AuthSlotDef, rawUrl: string): boolean {
     case "change":
       return pathname.endsWith("/serviceOrder/getTabOrder");
     case "checkin":
-      return pathname.endsWith("/award_cn/checkin") || pathname.endsWith("/award/square");
+      return pathname.endsWith("/award/square");
     default:
       return false;
   }

@@ -73,6 +73,7 @@ export function resolveCheckinApiStatus(
   checkinData: { checked_in: boolean } | null | undefined,
 ): ApiConfigStatus {
   if (!configured) return "unset";
+  if (meta?.ok === false) return "error";
   if (checkinData) return "ok";
   if (!meta) return "pending";
   return meta.ok ? "ok" : "error";

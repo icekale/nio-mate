@@ -21,6 +21,7 @@ import {
 } from "../lib/vehicle-photos";
 
 export type SyncPanelId =
+  | "account"
   | "files"
   | "tray"
   | "cards"
@@ -89,6 +90,16 @@ export function SyncControlBar({
         <h2 className="sync-hub-title">数据同步</h2>
         <span className="sync-hub-divider" aria-hidden="true" />
 
+        {window.nioAccount && (
+          <button
+            type="button"
+            className={`sync-hub-chip${activePanel === "account" ? " active" : ""}`}
+            aria-pressed={activePanel === "account"}
+            onClick={() => toggle("account")}
+          >
+            蔚来账号
+          </button>
+        )}
         <div className="sync-hub-group" aria-label="工具">
           <button
             type="button"
@@ -188,7 +199,7 @@ export function SyncControlBar({
             className={`sync-hub-chip sync-hub-chip-status${activePanel === "checkin" ? " active" : ""}`}
             onClick={() => toggle("checkin")}
           >
-            <span>签到 API</span>
+            <span>积分签到</span>
             <ApiStatusBadge status={checkinStatus} meta={checkinMeta} />
           </button>
           <button

@@ -1,155 +1,135 @@
-import fs from "node:fs";
 import path from "node:path";
 import { config as loadEnv } from "dotenv";
 import { extractCheckinFields } from "../src/lib/checkin.js";
 import {
-  localDayKey,
-  readCheckinMeta,
-  shouldRunCheckinNow,
-  startCheckinScheduler,
-  type CheckinScheduler,
+  CHECKIN_RETRY_COOLDOWN_MS, confirmedToday, localDayKey, readCheckinMeta,
+  shouldRunCheckinNow, startCheckinScheduler, type CheckinScheduler,
 } from "./checkin-schedule.js";
-import { fetchCheckinFromApi, loadCheckinFetchConfig } from "./nio-checkin.js";
+import { fetchCheckinFromApi, hasCheckinLogin, loadCheckinFetchConfig, submitDailyCheckin, SUBMIT_URL } from "./nio-checkin.js";
 import { getCheckinFile, getCheckinMetaFile, getProjectRoot } from "./paths.js";
 import { syncPublicData } from "./sync-public-data.js";
 import { isDirectCliInvocation } from "./cli-main.js";
-import { appendFetchLog } from "./fetch-log.js";
+import { appendFetchLog, setCheckinRunning } from "./fetch-log.js";
 import { writeJsonAtomic } from "./atomic-write.js";
 import { recordAuthSlot } from "./auth-slots.js";
 import { buildApiRequestDetail, checkinErrorDetail, checkinSuccessDetail } from "./fetch-log-detail.js";
 
-const ROOT = path.resolve(getProjectRoot());
-loadEnv({ path: path.join(ROOT, "deploy", ".env") });
-loadEnv({ path: path.join(ROOT, ".env") });
+let runningCheckin: Promise<void> | null = null;
+export function currentCheckin() { return runningCheckin; }
 
-let runningCheckin: Promise<boolean> | null = null;
-
-function writeMeta(ok: boolean, runDay: string, error?: string, source?: string): void {
-  const metaFile = getCheckinMetaFile();
-  fs.mkdirSync(path.dirname(metaFile), { recursive: true });
-  const prev = readCheckinMeta();
-  writeJsonAtomic(metaFile, {
-    ...prev,
-    ok,
-    at: Date.now(),
-    run_day: runDay,
-    error: error ?? null,
-    source: source ?? prev.source ?? null,
-  });
-}
-
-/** 从任意 API 响应（含 Widget data.checked_in）写入 checkin.json */
 export function persistCheckinFromPayload(
   raw: Record<string, unknown>,
   options?: { source?: string; runDay?: string },
 ): boolean {
   const extracted = extractCheckinFields(raw);
   if (!extracted) return false;
-
-  const dataFile = getCheckinFile();
   const day = options?.runDay ?? localDayKey();
+  const source = options?.source ?? "checkin_api";
+  if (source === "vehicle_widget" && (runningCheckin || confirmedToday())) return false;
+  const data = raw.data as Record<string, unknown> | undefined;
+  const serverTime = raw.server_time ?? data?.server_time;
   const payload = {
-    checked_in: extracted.checked_in,
-    continuous_days: extracted.continuous_days,
-    server_time:
-      typeof raw.server_time === "number"
-        ? raw.server_time
-        : typeof (raw.data as Record<string, unknown> | undefined)?.server_time === "number"
-          ? ((raw.data as Record<string, unknown>).server_time as number)
-          : Date.now(),
+    ...extracted, run_day: day, source,
+    server_time: typeof serverTime === "number" ? serverTime : Date.now(),
     request_id: typeof raw.request_id === "string" ? raw.request_id : null,
-    source: options?.source ?? "checkin_api",
   };
-
-  fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-  writeJsonAtomic(dataFile, payload);
-  writeMeta(true, day, undefined, options?.source);
+  writeJsonAtomic(getCheckinFile(), payload);
+  if (source !== "vehicle_widget" || extracted.checked_in) {
+    writeJsonAtomic(getCheckinMetaFile(), { ok: true, run_day: day, at: Date.now(), source, error: null });
+  }
   syncPublicData();
   return true;
 }
 
-/** 强制执行签到拉取（CLI 调试用） */
-export async function runCheckinOnce(): Promise<void> {
-  const config = loadCheckinFetchConfig();
-  if (!config) {
-    console.log("未配置签到 Token，跳过签到拉取");
-    return;
-  }
-
-  const dataFile = getCheckinFile();
-  const day = localDayKey();
-
-  console.log(`请求 GET ${config.url}`);
-  const apiRequest = buildApiRequestDetail({ url: config.url, method: "GET" });
-  const payload = await fetchCheckinFromApi(config);
-  recordAuthSlot("checkin", true);
-  persistCheckinFromPayload(payload, { source: "checkin_api", runDay: day });
-  const checkedIn = payload.checked_in === true;
-  const days = payload.continuous_days ?? 0;
-  appendFetchLog(
-    "checkin",
-    "success",
-    `今日${checkedIn ? "已" : "未"}签到 · 连续 ${days} 天`,
-    checkinSuccessDetail(payload, apiRequest),
-  );
-  console.log(`已写入 ${dataFile}`);
-}
-
-/** 忽略 9:00 调度，立即测试签到 API */
-export async function runCheckinForce(): Promise<void> {
-  const config = loadCheckinFetchConfig();
-  if (!config) {
-    throw new Error("未配置签到 Token（NIO_CHECKIN_ACCESS_TOKEN 或 NIO_VEHICLE_ACCESS_TOKEN）");
-  }
-  await runCheckinOnce();
-}
-
-/** 每天 9:00 拉取一次；9 点后首次启动补拉，当天不再重复 */
-export async function runCheckinIfDue(now = new Date()): Promise<boolean> {
-  if (runningCheckin) return runningCheckin;
-
-  const job = (async () => {
-    if (!loadCheckinFetchConfig()) return false;
-    if (!shouldRunCheckinNow(now)) return false;
-
-    const day = localDayKey(now);
-    const config = loadCheckinFetchConfig();
-    const apiRequest = config ? buildApiRequestDetail({ url: config.url, method: "GET" }) : null;
-
-    try {
-      await runCheckinOnce();
-      return true;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      recordAuthSlot("checkin", false, err);
-      appendFetchLog("checkin", "error", `拉取失败：${message}`, checkinErrorDetail(message, apiRequest));
-      writeMeta(false, day, message);
-      console.warn("[checkin]", message);
-      return false;
-    }
-  })().finally(() => {
-    runningCheckin = null;
+async function performCheckin(now: Date, submit: boolean) {
+  if (confirmedToday(now)) return;
+  const day = localDayKey(now);
+  const prev = readCheckinMeta();
+  const attempts = prev.run_day === day ? prev.attempts ?? 0 : 0;
+  let pending = prev.run_day === day && Boolean(prev.pending);
+  const coolingDown = pending && now.getTime() < (prev.nextRetryAt ?? 0);
+  let source = "checkin_api";
+  const retry = () => ({
+    ok: false, run_day: day, at: now.getTime(), attempts: attempts + 1, pending, source,
+    nextRetryAt: now.getTime() + CHECKIN_RETRY_COOLDOWN_MS * 2 ** Math.min(attempts, 3),
   });
+  let request = null as ReturnType<typeof buildApiRequestDetail> | null;
+  try {
+    const config = loadCheckinFetchConfig();
+    if (!config) throw new Error("请先登录蔚来账号或配置签到 Token");
+    request = buildApiRequestDetail({ url: config.url, method: "GET" });
+    let payload = await fetchCheckinFromApi(config);
+    if (coolingDown && !payload.checked_in) throw new Error("上次提交待确认，请稍后再试");
+    if (submit && payload.checked_in === false) {
+      // 上次结果不明时必须先取得明确的未签到状态，避免网络中断后直接重放 POST。
+      source = "checkin_submit";
+      request = buildApiRequestDetail({ url: SUBMIT_URL, method: "POST", body: "event=checkin" });
+      pending = true;
+      writeJsonAtomic(getCheckinMetaFile(), { ...retry(), error: "签到提交待确认" });
+      const result = await submitDailyCheckin(config);
+      payload = extractCheckinFields(result)?.checked_in ? result : await fetchCheckinFromApi(config);
+      if (!extractCheckinFields(payload)?.checked_in) throw new Error("签到已提交，服务端尚未确认");
+    }
+    const fields = extractCheckinFields(payload);
+    if (!fields) throw new Error("未能确认签到结果");
+    persistCheckinFromPayload(payload, { source, runDay: day });
+    recordAuthSlot("checkin", true);
+    appendFetchLog("checkin", "success", `今日${fields.checked_in ? "已" : "未"}签到 · 连续 ${fields.continuous_days} 天`,
+      checkinSuccessDetail(payload, request));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "签到失败";
+    recordAuthSlot("checkin", false, err);
+    appendFetchLog("checkin", "error", message, checkinErrorDetail(message, request));
+    if (!coolingDown) writeJsonAtomic(getCheckinMetaFile(), { ...retry(), error: message });
+    syncPublicData();
+    throw err;
+  }
+}
 
-  runningCheckin = job;
-  return job;
+function runLocked(now: Date, submit: boolean): Promise<void> {
+  if (runningCheckin) return runningCheckin;
+  setCheckinRunning(true);
+  runningCheckin = performCheckin(now, submit).finally(() => {
+    runningCheckin = null;
+    setCheckinRunning(false);
+  });
+  return runningCheckin;
+}
+
+export function runCheckinOnce(): Promise<void> {
+  return runLocked(new Date(), false);
+}
+
+export async function runCheckinForce(submit = false): Promise<void> {
+  if (!submit) return runCheckinOnce();
+  if (runningCheckin) await runningCheckin;
+  const now = new Date();
+  if (!confirmedToday(now)) await runLocked(now, true);
+}
+
+export async function runCheckinIfDue(now = new Date()): Promise<boolean> {
+  if (!shouldRunCheckinNow(now)) return false;
+  const submit = process.env.NIO_CHECKIN_AUTO === "1";
+  if (!hasCheckinLogin()) return false;
+  try {
+    await runLocked(now, submit);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function startDailyCheckinScheduler(onComplete?: () => void): CheckinScheduler {
-  return startCheckinScheduler(async () => {
-    await runCheckinIfDue();
-  }, onComplete);
+  return startCheckinScheduler(async () => { await runCheckinIfDue(); }, onComplete);
 }
 
 if (isDirectCliInvocation("fetch-checkin.ts")) {
-  const force = process.argv.includes("--force");
-  const task = force ? runCheckinForce() : runCheckinIfDue();
-  void task
-    .then((ran) => {
-      if (!force && !ran) console.log("今日签到已拉取或未到 9:00，跳过");
-    })
-    .catch((err) => {
-      console.error(err);
-      process.exit(1);
-    });
+  const ROOT = path.resolve(getProjectRoot());
+  loadEnv({ path: path.join(ROOT, "deploy", ".env") });
+  loadEnv({ path: path.join(ROOT, ".env") });
+  const task = process.argv.includes("--force") ? runCheckinForce(process.argv.includes("--submit")) : runCheckinIfDue();
+  void task.catch(err => {
+    console.error(err instanceof Error ? err.message : "签到失败");
+    process.exitCode = 1;
+  });
 }
