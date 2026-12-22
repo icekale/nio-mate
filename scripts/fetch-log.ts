@@ -213,6 +213,9 @@ export function appendFetchLog(
 
 export function inferFetchFailureHint(message: string, slot: FetchLogSlot): string | null {
   const m = message.toLowerCase();
+  if (slot === "vehicle" && message.includes("车况未获授权")) {
+    return "车辆列表已读取，请在蔚来 App 确认当前账号对这辆车的车况查看权限。";
+  }
   if (/sign|签名|403|401|unauthorized|token|登录|鉴权/.test(m)) {
     return "可能是 Token 或 sign 过期/无效，请在「数据同步」里更新 API 配置后重试";
   }

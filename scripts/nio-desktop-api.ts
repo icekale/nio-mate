@@ -94,12 +94,13 @@ export async function fetchWithSession(session: NioSession, input: string, init:
     if (code.toLowerCase().includes("sign")) throw new NioSignError(`蔚来拒绝了请求签名（${reason}）`);
     const rvs = url.pathname.startsWith("/api/2/rvs/vehicle/");
     const widget = url.pathname.endsWith("/widget/info");
-    // 单个车况接口拒绝网页授权时，账号的其他服务仍可能正常。
-    if ((rvs || widget) && !/expired|not_login|not_logged_in/i.test(code) &&
-        (response.status === 401 || response.status === 403 || /^(?:invalid_token|token_invalid|unauthorized|invalid_access_token|0002)$/i.test(code))) {
+    const expired = /^(?:token_expired|expired_token|access_token_expired)$/i.test(code);
+    const denied = response.status === 401 || /^(?:invalid_token|token_invalid|unauthorized|not_login|auth_failed|invalid_access_token|0002)$/i.test(code);
+    // RVS 也会用 HTTP 200 表示该服务未登录。只有明确过期才先续期。
+    if ((rvs || widget) && !expired && (denied || response.status === 403)) {
       throw new VehicleAccessError(`${rvs ? "实时车况" : "小组件车况"}未获授权（${reason}）`);
     }
-    if (response.status === 401 || /^(?:invalid_token|token_invalid|token_expired|expired_token|unauthorized|not_login|auth_failed|invalid_access_token|access_token_expired|0002)$/i.test(code) || payload?.resultMsg === "用户名不能为空") {
+    if (expired || denied || payload?.resultMsg === "用户名不能为空") {
       throw new NioAuthError(`蔚来会话失效（${reason}）`);
     }
     return response;

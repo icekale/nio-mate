@@ -14,7 +14,7 @@
 
 <p align="center">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111827">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.11.1-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.11.2-16a34a">
   <img alt="Electron" src="https://img.shields.io/badge/Electron-35-47848F">
   <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB">
 </p>
@@ -27,7 +27,7 @@
 
 ## 首次登录
 
-1. 在 Apple Silicon Mac 打开 `release/mac-arm64/NIO-Dash Plus.app`，也可以解压 `release/NIO-Dash Plus-1.11.1-arm64-mac.zip` 后打开应用。
+1. 在 Apple Silicon Mac 打开 `release/mac-arm64/NIO-Dash Plus.app`，也可以解压 `release/NIO-Dash Plus-1.11.2-arm64-mac.zip` 后打开应用。
 2. 进入 **数据同步 → 蔚来账号 → 打开蔚来官网登录**。在弹出的蔚来官网点右上角的账号图标，使用短信验证码或密码完成登录和官网要求的验证。
 3. 看板会自动读取车辆。单车账号会自动选车，多车账号可在「蔚来账号」中选择。读取失败时可点「重新读取车辆」。车辆、订单和签到分别使用账号拥有的权限。
 4. 进入 **数据同步 → 积分签到** 查看当天状态、调整自动签到或点「立即签到」。只有签到需求的账号也可直接使用此面板。
@@ -228,6 +228,10 @@ macOS 默认将配置和数据保存在 `~/Library/Application Support/nio-dash-
 - 官网会话与签到响应参考 [daeryou1/nio-checkin-generic](https://github.com/daeryou1/nio-checkin-generic) 和 [xubeihua/nio-loon-sign](https://github.com/xubeihua/nio-loon-sign)。
 
 ## 更新日志
+
+### v1.11.2 Plus
+
+- 实时车况服务用 HTTP 200 返回未登录业务码时，继续查询所选车辆的小组件车况。明确提示 Token 过期时仍执行续期流程。
 
 ### v1.11.1 Plus
 

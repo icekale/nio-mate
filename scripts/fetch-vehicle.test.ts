@@ -53,6 +53,19 @@ test("a vehicle-specific denial can use the selected car's widget without invali
   assert.equal(JSON.parse(fs.readFileSync(getVehicleMetaFile(), "utf8")).ok, true);
 });
 
+test("HTTP 200 with the RVS login error still checks the authorized vehicle widget", async t => {
+  const mock = t.mock.method(globalThis, "fetch", async (url: URL) => {
+    if (url.pathname.endsWith("/status")) return Response.json({ result_code: "auth_failed" });
+    assert.equal(url.pathname, "/app/api/icar/v2/widget/info");
+    assert.equal(url.searchParams.get("vehicle_id"), "selected");
+    return widgetData("selected");
+  });
+  await runVehicleOnce();
+  assert.equal(attempts, 0);
+  assert.equal(mock.mock.callCount(), 2);
+  assert.equal(JSON.parse(fs.readFileSync(getVehicleFile(), "utf8")).data.status.soc_status.soc, 73);
+});
+
 test("a response for another car cannot overwrite the dashboard or its history", async t => {
   t.mock.method(globalThis, "fetch", async (url: URL) => {
     if (url.pathname.endsWith("/status")) return new Response(null, { status: 403 });
