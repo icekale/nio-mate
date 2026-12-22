@@ -1,3 +1,4 @@
+import { localFetch, workspaceKey } from "./local-api";
 import { useEffect, useState } from "react";
 
 export const PHOTO_ANGLES = [
@@ -60,7 +61,7 @@ const EVENT = "nio-vehicle-photos";
 
 export async function fetchVehiclePhotos(): Promise<PhotoMap | null> {
   try {
-    const res = await fetch(`/api/vehicle-photos?_=${Date.now()}`);
+    const res = await localFetch(`/api/vehicle-photos?_=${Date.now()}`);
     if (!res.ok) return null;
     const body = (await res.json()) as { photos?: PhotoMap };
     return body.photos ?? null;
@@ -77,15 +78,15 @@ async function finish(res: Response): Promise<PhotoMap> {
 }
 
 export async function uploadVehiclePhoto(angle: PhotoAngle, file: File): Promise<PhotoMap> {
-  return finish(await fetch(`/api/vehicle-photos/${angle}`, { method: "PUT", body: file }));
+  return finish(await localFetch(`/api/vehicle-photos/${angle}`, { method: "PUT", body: file }));
 }
 
 export async function deleteVehiclePhoto(angle: PhotoAngle): Promise<PhotoMap> {
-  return finish(await fetch(`/api/vehicle-photos/${angle}`, { method: "DELETE" }));
+  return finish(await localFetch(`/api/vehicle-photos/${angle}`, { method: "DELETE" }));
 }
 
 export function photoUrl(angle: PhotoAngle, version: number): string {
-  return `/api/vehicle-photos/${angle}?v=${version}`;
+  return `/api/vehicle-photos/${angle}?v=${version}` + (workspaceKey ? "&vehicle=" + workspaceKey : "");
 }
 
 export function useVehiclePhotos(): PhotoMap | null {

@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { config as loadEnv } from "dotenv";
 import { extractCheckinFields } from "../src/lib/checkin.js";
@@ -6,13 +7,16 @@ import {
   shouldRunCheckinNow, startCheckinScheduler, type CheckinScheduler,
 } from "./checkin-schedule.js";
 import { fetchCheckinFromApi, hasCheckinLogin, loadCheckinFetchConfig, submitDailyCheckin, SUBMIT_URL } from "./nio-checkin.js";
-import { getCheckinFile, getCheckinMetaFile, getProjectRoot } from "./paths.js";
+import { getCheckinFile, getCheckinHistoryFile, getCheckinMetaFile, getProjectRoot } from "./paths.js";
 import { syncPublicData } from "./sync-public-data.js";
 import { isDirectCliInvocation } from "./cli-main.js";
 import { appendFetchLog, setCheckinRunning } from "./fetch-log.js";
 import { writeJsonAtomic } from "./atomic-write.js";
 import { recordAuthSlot } from "./auth-slots.js";
 import { buildApiRequestDetail, checkinErrorDetail, checkinSuccessDetail } from "./fetch-log-detail.js";
+import { notifyInBackground } from "./notify.js";
+import { recordCheckinHistory } from "./analytics-store.js";
+import { activeSession } from "./nio-session.js";
 
 let runningCheckin: Promise<void> | null = null;
 export function currentCheckin() { return runningCheckin; }
@@ -36,6 +40,20 @@ export function persistCheckinFromPayload(
   writeJsonAtomic(getCheckinFile(), payload);
   if (source !== "vehicle_widget" || extracted.checked_in) {
     writeJsonAtomic(getCheckinMetaFile(), { ok: true, run_day: day, at: Date.now(), source, error: null });
+  }
+  if (source !== "vehicle_widget" || extracted.checked_in) {
+    const historyFile = getCheckinHistoryFile();
+    let history: Array<Record<string, unknown>> = [];
+    try { history = JSON.parse(fs.readFileSync(historyFile, "utf8")) as Array<Record<string, unknown>>; } catch { /* 首次记录 */ }
+    if (!Array.isArray(history)) history = [];
+    history = history.filter(item => item.day !== day);
+    history.push({ day, checked_in: extracted.checked_in, continuous_days: extracted.continuous_days, source, at: Date.now() });
+    history.sort((a, b) => String(a.day).localeCompare(String(b.day)));
+    writeJsonAtomic(historyFile, history.slice(-400));
+    recordCheckinHistory({
+      profile: activeSession()?.login?.profile, day, checkedIn: extracted.checked_in,
+      continuousDays: extracted.continuous_days, source, at: Date.now(),
+    });
   }
   syncPublicData();
   return true;
@@ -76,10 +94,16 @@ async function performCheckin(now: Date, submit: boolean) {
     recordAuthSlot("checkin", true);
     appendFetchLog("checkin", "success", `今日${fields.checked_in ? "已" : "未"}签到 · 连续 ${fields.continuous_days} 天`,
       checkinSuccessDetail(payload, request));
+    if (submit && fields.checked_in) {
+      notifyInBackground("积分签到成功", `连续签到 ${fields.continuous_days} 天 · ${day}`, "checkin");
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : "签到失败";
     recordAuthSlot("checkin", false, err);
     appendFetchLog("checkin", "error", message, checkinErrorDetail(message, request));
+    if (submit && attempts + 1 >= 4) {
+      notifyInBackground("积分签到失败", `${day} 连续失败 ${attempts + 1} 次：${message}`, "checkin");
+    }
     if (!coolingDown) writeJsonAtomic(getCheckinMetaFile(), { ...retry(), error: message });
     syncPublicData();
     throw err;

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <title>NIO-Dash Plus</title>
+  <link rel="icon" href="/nio.svg" type="image/svg+xml">
+  <link rel="preload" href="/api/session" as="fetch" crossorigin>
+  <link rel="modulepreload" href="/garage.js">
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/garage.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <p id="startup" role="status">正在读取车辆…</p>
+  <main id="signin" hidden>
+    <div class="scene">
+      <img src="/es6.jpg" alt="湖畔的蔚来 ES6" loading="lazy">
+      <div class="brand"><img src="/nio.svg" alt="" width="31" height="29">NIO-Dash Plus</div>
+    </div>
+    <section id="panel" aria-label="蔚来账号">
+      <div class="content" id="summary">
+        <h1 id="title">连接蔚来账号</h1>
+        <p id="hint">登录后可读取车辆信息，自动检查会话有效期。</p>
+        <div class="actions">
+          <button class="primary" id="login" disabled>登录蔚来账号</button>
+          <button id="forget" hidden>清除本机会话</button>
+        </div>
+        <p id="feedback" role="status"></p>
+      </div>
+      <div hidden id="remote" aria-label="蔚来官方登录组件" role="group">
+        <div id="screen"></div>
+        <div id="loading">
+          <p id="progress" role="status">正在加载蔚来登录组件…</p>
+          <button id="reconnect" hidden>重新连接</button>
+        </div>
+        <div class="login-controls">
+          <span>蔚来官方验证 · www.nio.cn</span>
+          <button id="cancel">取消登录</button>
+        </div>
+      </div>
+      <footer>会话加密保存在本机 Docker 中</footer>
+    </section>
+  </main>
+  <main id="dashboard" hidden>
+    <div class="showroom">
+      <header class="wrap topbar">
+        <div class="wordmark"><img src="/nio.svg" width="30" height="28" alt="">NIO-Dash Plus</div>
+        <nav id="vehicles" aria-label="切换车辆"></nav>
+        <button id="open-account" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 21v-1a7.5 6 0 0 1 15 0v1"/></svg>
+          我的账号
+        </button>
+      </header>
+      <nav class="wrap sections" aria-label="功能">
+        <a href="#home">概览</a><a href="#details">车辆详情</a><a href="#trips">行程地图</a>
+        <a href="#trends">历史趋势</a><a href="#orders">服务订单</a><a href="#checkin">积分签到</a><a href="#tasks">自动任务</a>
+        <a href="#sync">同步与设置</a>
+      </nav>
+      <section class="wrap stage" aria-labelledby="vehicle-name">
+        <div class="hero-copy">
+          <h1 id="vehicle-name"></h1>
+          <p id="drive-state"></p>
+          <div id="energy">
+            <div class="gauges">
+              <div><span id="soc"></span><small>%</small><span class="caption">剩余电量</span></div>
+              <div><span id="range"></span><small>km</small><span class="caption" id="range-label">标准续航</span></div>
+            </div>
+            <progress id="battery" max="100" aria-label="剩余电量"></progress>
+          </div>
+          <p id="empty" role="status" hidden></p>
+        </div>
+        <div id="vehicle-art" hidden></div>
+      </section>
+      <div class="wrap toolbar">
+        <p id="sample" role="status"></p>
+        <button id="verify">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 10a8.5 8.5 0 1 0-1.7 7.4M20.5 4v6h-6"/></svg>
+          <span id="refresh-label">刷新车况</span>
+        </button>
+      </div>
+    </div>
+    <button id="stock-alert" class="wrap" hidden></button>
+    <p class="wrap" id="message" role="status" hidden></p>
+    <div class="wrap instruments" id="instruments" hidden>
+      <section>
+        <h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10" width="15" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>车身安全</h2>
+        <details id="openings">
+          <summary><span>车门与车窗</span><strong id="opening-state"></strong></summary>
+          <dl id="opening-details"></dl>
+        </details>
+        <dl id="security"></dl>
+      </section>
+      <section>
+        <h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="17" height="12" rx="2"/><path d="M22 10v4M11.5 9l-3 3h4l-3 3"/></svg>电池与续航</h2>
+        <dl id="battery-info"></dl>
+      </section>
+      <section>
+        <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 13V5a3 3 0 0 1 6 0v8a5 5 0 1 1-6 0M12 8v9M18 5h3m-3 4h2"/><circle cx="12" cy="17" r="1"/></svg>座舱环境</h2>
+        <dl id="cabin"></dl>
+      </section>
+      <section id="pressure-group" hidden>
+        <h2>轮胎气压</h2>
+        <dl id="pressures"></dl>
+      </section>
+    </div>
+    <div id="workspace" hidden></div>
+    <dialog id="account" aria-labelledby="account-title">
+      <header>
+        <h2 id="account-title">蔚来账号</h2>
+        <button id="close-account" aria-label="关闭账号面板"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <p id="session-hint" role="status"></p>
+      <dl>
+        <div><dt>车辆数量</dt><dd id="car"></dd></div>
+        <div><dt>会话到期</dt><dd id="expiry"></dd></div>
+        <div><dt>上次检查</dt><dd id="checked"></dd></div>
+        <div><dt>Token 更新</dt><dd id="rotated"></dd></div>
+        <div><dt>有效期延长</dt><dd id="extended"></dd></div>
+        <div><dt>下次自动检查</dt><dd id="next"></dd></div>
+      </dl>
+      <div class="actions">
+        <button class="primary" id="renew">检查续期</button>
+        <button id="logout">退出登录</button>
+      </div>
+    </dialog>
+  </main>
+</body>
+</html>

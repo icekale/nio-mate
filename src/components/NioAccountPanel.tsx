@@ -1,3 +1,4 @@
+import connectionImage from "../../apps/web/cars/ES6.webp";
 import { useState } from "react";
 import type { AccountStatus } from "../lib/nio-account";
 import { fmtTime } from "../lib/vehicle";
@@ -30,6 +31,7 @@ export function NioAccountPanel({ status, autoCheckin, onChange, onCheckin }: Pr
   const expired = status?.expiresAt && status.expiresAt <= Date.now();
   return (
     <div className="sync-hub-panel-body nio-account">
+      {status && !status.loggedIn && <img className="connect-art" alt="蔚来 ES6 车型示意图" src={connectionImage} />}
       <div className="nio-account-head">
         <div>
           <h3>{!status?.loggedIn ? "登录蔚来账号" : expired ? "会话已到期" : "蔚来官网会话"}</h3>

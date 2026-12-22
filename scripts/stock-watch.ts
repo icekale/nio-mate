@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { config as loadEnv } from "dotenv";
 import { applyEnvUpdates, getEnvFilePath, readEnvFileRaw, writeEnvFileRaw } from "./env-file.js";
-import { appendFetchLog, setSlotSchedule, setStockWatchRunning } from "./fetch-log.js";
+import { appendFetchLog, setSlotSchedule, setStockWatchRunning, isStockWatchRunning } from "./fetch-log.js";
+import { writeJsonAtomic } from "./atomic-write.js";
 import { getDataDir } from "./paths.js";
 
 export type StockStatus = "in_stock" | "out_of_stock" | "unknown" | "error" | "disabled";
@@ -149,7 +150,7 @@ export function setStockWatchAlertHandler(
 }
 
 function deliverStockAlerts(state: StockWatchState): StockWatchState {
-  const pending = state.items.filter((item) => item.alert && item.status === "in_stock");
+  const pending = state.items.filter(item => item.alert);
   if (!pending.length || !stockAlertHandler) return state;
   try {
     stockAlertHandler(pending);
@@ -202,7 +203,7 @@ function buildStockCookie(): string {
   return parts.join("; ");
 }
 
-function hasStockWatchAuth(): boolean {
+export function hasStockWatchAuth(): boolean {
   return Boolean(buildStockCookie());
 }
 
@@ -300,7 +301,7 @@ function writeState(items: StockWatchItemSnapshot[]): StockWatchState {
   };
   const file = getStockWatchFile();
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(state, null, 2), "utf8");
+  writeJsonAtomic(file, state);
   return state;
 }
 
@@ -454,6 +455,7 @@ async function checkStockWatchTarget(
       method: "POST",
       headers: stockWatchHeaders(),
       body: JSON.stringify(params),
+      signal: AbortSignal.timeout(15_000),
     });
 
     const raw: unknown = await res.json();
@@ -516,8 +518,7 @@ async function checkStockWatchTarget(
         at: Date.now(),
         error: null,
         url: target.url,
-        alert:
-          (status === "in_stock" && prev?.status !== "in_stock") || responseChanged,
+        alert: Boolean(prev?.alert) || (status === "in_stock" && prev?.status !== "in_stock") || responseChanged,
       },
       rawResponse: redactStockResponse(raw),
     };
@@ -648,7 +649,7 @@ export function startStockWatchScheduler(options?: {
 
   const tick = async () => {
     if (stopped) return;
-    if (running) {
+    if (running || isStockWatchRunning() || (process.env.NIO_APP_MODE === "docker" && !hasStockWatchAuth())) {
       scheduleNext();
       return;
     }

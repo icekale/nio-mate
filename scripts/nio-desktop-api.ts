@@ -117,8 +117,13 @@ export async function discoverVehicles(session: NioSession) {
   for (const car of list) {
     const id = car?.vehicle_profile?.vehicle_id || car?.vehicle_id;
     if (typeof id !== "string" || !/^[\w-]{1,100}$/.test(id)) continue;
+    if (cars.some(item => item.id === id)) continue;
+    const profile = car.vehicle_profile;
     const name = String(car.display_name || car.auth_display_name || car.model_type || "蔚来");
-    cars.push({ id, name });
+    const labels = [car.model_type, profile?.model_type, car.model_name, profile?.model_name, name];
+    const model = labels.join(" ").toUpperCase().match(/E[SCTLP]\s?\d{1,2}(?:\s?TOURING|T)?/)
+      ?.[0].replace(/\s/g, "").replace("TOURING", "T");
+    cars.push({ id, name, model });
   }
   return cars;
 }

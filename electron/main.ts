@@ -1,10 +1,12 @@
-import { app, BrowserWindow, Notification, shell } from "electron";
+import { app, BrowserWindow, Menu, Notification, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { installAccount } from "./nio-account.js";
 import { activeSession } from "../scripts/nio-session.js";
 import { getDataDir } from "../scripts/paths.js";
 import { isFetchRunning, waitForFetches } from "../scripts/fetch-server.js";
+import { isStockWatchRunning } from "../scripts/fetch-log.js";
+import { setTimeout as delay } from "node:timers/promises";
 import { currentCheckin } from "../scripts/fetch-checkin.js";
 import { startAppServer } from "../scripts/app-server.js";
 import { setStockWatchAlertHandler } from "../scripts/stock-watch.js";
@@ -92,6 +94,7 @@ function ensureConfigFile(envFile: string): boolean {
       "NIO_VEHICLE_POLL_NIGHT_SEC=3600",
       "NIO_CHANGE_POLL_INTERVAL=86400",
       "NIO_CHECKIN_AUTO=1",
+      "NIO_CHECKIN_RANDOM=0",
       "NIO_TRAY_DISPLAY=soc,range",
       "NIO_VEHICLE_ACCESS_TOKEN=",
       "NIO_CHANGE_ACCESS_TOKEN=",
@@ -148,10 +151,46 @@ function setupTray(): void {
   });
 }
 
+function installMenu() {
+  const send = (command: string) => {
+    showMainWindow();
+    mainWindow?.webContents.send("nio:command", command);
+  };
+  const pages = ["home", "details", "trips", "trends", "orders", "checkin", "tasks"];
+  const labels = ["车辆概览", "车辆详情", "行程地图", "历史趋势", "服务订单", "积分签到", "自动任务"];
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: app.name, submenu: [
+      { role: "about" }, { type: "separator" },
+      { label: "设置…", accelerator: "CmdOrCtrl+,", click: () => send("sync") },
+      { label: "登录时打开", type: "checkbox", checked: app.getLoginItemSettings().openAtLogin,
+        click: item => app.setLoginItemSettings({ openAtLogin: item.checked }) },
+      { type: "separator" }, { role: "services" }, { type: "separator" },
+      { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit" },
+    ] },
+    { role: "fileMenu" }, { role: "editMenu" },
+    { label: "显示", submenu: [
+      { label: "切换边栏", accelerator: "CmdOrCtrl+Alt+S", click: () => send("sidebar") },
+      { label: "刷新", accelerator: "CmdOrCtrl+R", click: () => send("refresh") },
+      { type: "separator" },
+      ...pages.map((page, index) => ({ label: labels[index], accelerator: "CmdOrCtrl+" + (index + 1), click: () => send(page) })),
+      { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" },
+    ] },
+    { role: "windowMenu" },
+  ]));
+}
+
 async function createWindow(port: number, firstRun: boolean): Promise<void> {
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 860,
+    width: 1180,
+    height: 790,
+    show: false,
+    ...(process.platform === "darwin" ? {
+      titleBarStyle: "hiddenInset" as const,
+      trafficLightPosition: { x: 18, y: 19 },
+      vibrancy: "sidebar" as const,
+      visualEffectState: "followWindow" as const,
+      backgroundColor: "#00000000",
+    } : {}),
     minWidth: 960,
     minHeight: 640,
     title: "NIO-Dash Plus",
@@ -160,7 +199,7 @@ async function createWindow(port: number, firstRun: boolean): Promise<void> {
       nodeIntegration: false,
       sandbox: true,
       preload: path.join(__dirname, "preload.cjs"),
-      backgroundThrottling: false,
+      backgroundThrottling: true,
     },
   });
 
@@ -169,6 +208,7 @@ async function createWindow(port: number, firstRun: boolean): Promise<void> {
   mainWindow.webContents.on("will-navigate", (event, target) => {
     if (new URL(target).origin !== url.origin) event.preventDefault();
   });
+  mainWindow.once("ready-to-show", () => mainWindow?.show());
   await mainWindow.loadURL(url.toString());
 
   mainWindow.webContents.on("console-message", (_event, level, message, line, sourceId) => {
@@ -236,15 +276,20 @@ async function boot(): Promise<void> {
     owner: () => mainWindow,
     origin: () => `http://127.0.0.1:${serverPort}`,
     beforeSwitch: async () => {
-      while (isFetchRunning().all || currentCheckin()) {
-        await Promise.allSettled([waitForFetches(), currentCheckin()]);
+      while (isFetchRunning().all || currentCheckin() || isStockWatchRunning() || serverHandle?.isWriting()) {
+        await Promise.allSettled([waitForFetches(), currentCheckin(), (isStockWatchRunning() || serverHandle?.isWriting()) && delay(100)]);
       }
     },
-    onChanged: reload => {
+    onChanged: selectionChanged => {
       fs.mkdirSync(getDataDir(), { recursive: true });
       trayController?.update();
-      if (activeSession()) serverHandle?.reschedule();
-      if (reload) mainWindow?.webContents.reload();
+      if (activeSession()) {
+        serverHandle?.rescheduleVehicle(true);
+        serverHandle?.rescheduleCheckin();
+        serverHandle?.armChangeSchedule();
+      }
+      if (selectionChanged) mainWindow?.webContents.send("nio:command", "selection", selectionChanged);
+      else mainWindow?.webContents.send("nio:data-updated");
     },
   });
   setupTray();
@@ -253,8 +298,8 @@ async function boot(): Promise<void> {
     if (!Notification.isSupported()) return;
     for (const item of items) {
       const notification = new Notification({
-        title: `${item.name} 有货`,
-        body: item.goodsName ? `${item.goodsName} 现在有货了` : "监控的商品现在有货了",
+        title: item.name + (item.status === "in_stock" ? " 有货" : " 库存更新"),
+        body: item.status !== "in_stock" ? item.label : item.goodsName ? `${item.goodsName} 现在有货了` : "监控的商品现在有货了",
       });
       notification.on("click", () => {
         if (item.url) void shell.openExternal(item.url);
@@ -287,6 +332,7 @@ async function boot(): Promise<void> {
   console.log(`配置: ${envFile}`);
   console.log(`数据: ${dataDir}`);
 
+  if (process.platform === "darwin") installMenu();
   await createWindow(serverHandle.port, firstRun);
 }
 

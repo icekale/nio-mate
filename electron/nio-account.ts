@@ -5,7 +5,7 @@ import { writeFileAtomic } from "../scripts/atomic-write.js";
 import { discoverVehicles } from "../scripts/nio-desktop-api.js";
 import { NioSession, parseWebLogin, setDesktopSession, type SavedLogin, type WebLogin } from "../scripts/nio-session.js";
 import { appendFetchLog } from "../scripts/fetch-log.js";
-import type { AccountBridge } from "../src/lib/nio-account.js";
+import type { AccountBridge, AccountStatus } from "../src/lib/nio-account.js";
 
 const SITE = "https://www.nio.cn/";
 const COOKIE = "nio-account-info";
@@ -75,7 +75,7 @@ interface Options {
   owner: () => BrowserWindow | null;
   origin: () => string;
   beforeSwitch: () => Promise<void>;
-  onChanged: (reload: boolean) => void;
+  onChanged: (selection?: AccountStatus) => void;
 }
 
 export function installAccount(opts: Options) {
@@ -161,7 +161,7 @@ export function installAccount(opts: Options) {
     if (interacting) throw new Error("账号操作正在进行");
     const previous = account.login;
     if (action === "refresh") {
-      if (await account.refresh(true)) opts.onChanged(false);
+      if (await account.refresh(true)) opts.onChanged();
       return account.status();
     }
     interacting = true;
@@ -181,8 +181,10 @@ export function installAccount(opts: Options) {
       } else {
         throw new Error("请登录后选择账号下的车辆");
       }
-      opts.onChanged(previous?.profile !== account.login?.profile || previous?.vehicleId !== account.login?.vehicleId);
-      return account.status();
+      const changed = previous?.profile !== account.login?.profile || previous?.vehicleId !== account.login?.vehicleId;
+      const status = account.status();
+      opts.onChanged(changed ? status : undefined);
+      return status;
     } finally {
       interacting = false;
     }

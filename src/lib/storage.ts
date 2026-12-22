@@ -1,3 +1,4 @@
+import { localFetch, workspaceKey } from "./local-api";
 import type { ChangeResponse } from "./change";
 import {
   isDailyFile,
@@ -48,7 +49,7 @@ async function readJsonResponse<T>(res: Response, label: string): Promise<T> {
 }
 
 export function loadHistory(): VehicleSnapshot[] {
-  if (window.nioAccount) return [];
+  if (window.nioAccount || workspaceKey) return [];
   try {
     const raw = localStorage.getItem(HISTORY_KEY);
     return raw ? JSON.parse(raw) : [];
@@ -58,7 +59,7 @@ export function loadHistory(): VehicleSnapshot[] {
 }
 
 export function saveHistory(history: VehicleSnapshot[]): void {
-  if (window.nioAccount) return;
+  if (window.nioAccount || workspaceKey) return;
   try {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
   } catch (err) {
@@ -67,7 +68,7 @@ export function saveHistory(history: VehicleSnapshot[]): void {
 }
 
 export async function fetchVehicleData(): Promise<VehicleResponse | null> {
-  const res = await fetch(`/data/vehicle.json?_=${Date.now()}`);
+  const res = await localFetch(`/data/vehicle.json?_=${Date.now()}`);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`无法读取车辆数据 (${res.status})`);
   return normalizeVehicleResponse(await readJsonResponse<VehicleResponse>(res, "vehicle.json"));
@@ -78,7 +79,7 @@ export async function peekVehicleSignals(): Promise<{
   fotaStatus: number | null;
 } | null> {
   try {
-    const res = await fetch(`/data/vehicle.json?_=${Date.now()}`);
+    const res = await localFetch(`/data/vehicle.json?_=${Date.now()}`);
     if (!res.ok) return null;
     const payload = normalizeVehicleResponse(await readJsonResponse<VehicleResponse>(res, "vehicle.json"));
     if (!isUsableVehicleResponse(payload)) return null;
@@ -94,7 +95,7 @@ export async function peekVehicleSignals(): Promise<{
 
 export async function fetchServerHistory(): Promise<VehicleSnapshot[] | null> {
   try {
-    const res = await fetch(`/data/history.json?_=${Date.now()}`);
+    const res = await localFetch(`/data/history.json?_=${Date.now()}`);
     if (!res.ok) return null;
     const raw = await readJsonResponse<unknown>(res, "history.json");
     return parseSnapshotHistory(raw);
@@ -105,7 +106,7 @@ export async function fetchServerHistory(): Promise<VehicleSnapshot[] | null> {
 
 export async function loadFetchMeta(): Promise<FetchMeta | null> {
   try {
-    const res = await fetch(`/data/last-fetch.json?_=${Date.now()}`);
+    const res = await localFetch(`/data/last-fetch.json?_=${Date.now()}`);
     if (!res.ok) return null;
     return readJsonResponse<FetchMeta>(res, "last-fetch.json");
   } catch {
@@ -115,7 +116,7 @@ export async function loadFetchMeta(): Promise<FetchMeta | null> {
 
 export async function loadChangeFetchMeta(): Promise<FetchMeta | null> {
   try {
-    const res = await fetch(`/data/last-fetch-change.json?_=${Date.now()}`);
+    const res = await localFetch(`/data/last-fetch-change.json?_=${Date.now()}`);
     if (!res.ok) return null;
     return readJsonResponse<FetchMeta>(res, "last-fetch-change.json");
   } catch {
@@ -125,7 +126,7 @@ export async function loadChangeFetchMeta(): Promise<FetchMeta | null> {
 
 export async function fetchCheckinData(): Promise<CheckinData | null> {
   try {
-    const res = await fetch(`/data/checkin.json?_=${Date.now()}`);
+    const res = await localFetch(`/data/checkin.json?_=${Date.now()}`);
     if (res.ok) {
       const raw = await readJsonResponse<unknown>(res, "checkin.json");
       const normalized = normalizeCheckinData(raw);
@@ -138,7 +139,7 @@ export async function fetchCheckinData(): Promise<CheckinData | null> {
 
     const meta = await loadFetchMeta();
     if (!meta?.ok || localDayKey(meta.at) !== localDayKey()) return null;
-    const vehicleRes = await fetch(`/data/vehicle.json?_=${Date.now()}`);
+    const vehicleRes = await localFetch(`/data/vehicle.json?_=${Date.now()}`);
     if (!vehicleRes.ok) return null;
     const vehicleRaw = await readJsonResponse<unknown>(vehicleRes, "vehicle.json");
     return normalizeCheckinData(vehicleRaw);
@@ -149,7 +150,7 @@ export async function fetchCheckinData(): Promise<CheckinData | null> {
 
 export async function loadCheckinFetchMeta(): Promise<FetchMeta | null> {
   try {
-    const res = await fetch(`/data/last-fetch-checkin.json?_=${Date.now()}`);
+    const res = await localFetch(`/data/last-fetch-checkin.json?_=${Date.now()}`);
     if (!res.ok) return null;
     return readJsonResponse<FetchMeta>(res, "last-fetch-checkin.json");
   } catch {
@@ -159,7 +160,7 @@ export async function loadCheckinFetchMeta(): Promise<FetchMeta | null> {
 
 export async function fetchJourneyData(): Promise<JourneyFile | null> {
   try {
-    const res = await fetch(`/data/journey.json?_=${Date.now()}`);
+    const res = await localFetch(`/data/journey.json?_=${Date.now()}`);
     if (!res.ok) return null;
     const raw = await readJsonResponse<unknown>(res, "journey.json");
     return isJourneyFile(raw) ? raw : null;
@@ -170,7 +171,7 @@ export async function fetchJourneyData(): Promise<JourneyFile | null> {
 
 export async function fetchDailyData(): Promise<DailyFile | null> {
   try {
-    const res = await fetch(`/data/daily.json?_=${Date.now()}`);
+    const res = await localFetch(`/data/daily.json?_=${Date.now()}`);
     if (!res.ok) return null;
     const raw = await readJsonResponse<unknown>(res, "daily.json");
     return isDailyFile(raw) ? raw : null;
@@ -181,7 +182,7 @@ export async function fetchDailyData(): Promise<DailyFile | null> {
 
 export async function fetchJourneyHistory(): Promise<JourneyHistoryItem[]> {
   try {
-    const res = await fetch(`/data/journey-history.json?_=${Date.now()}`);
+    const res = await localFetch(`/data/journey-history.json?_=${Date.now()}`);
     if (!res.ok) return [];
     const raw = await readJsonResponse<unknown>(res, "journey-history.json");
     return Array.isArray(raw) ? (raw as JourneyHistoryItem[]) : [];
@@ -192,7 +193,7 @@ export async function fetchJourneyHistory(): Promise<JourneyHistoryItem[]> {
 
 export async function fetchDailyHistory(): Promise<DailyHistory> {
   try {
-    const res = await fetch(`/data/daily-history.json?_=${Date.now()}`);
+    const res = await localFetch(`/data/daily-history.json?_=${Date.now()}`);
     if (!res.ok) return {};
     const raw = await readJsonResponse<unknown>(res, "daily-history.json");
     return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as DailyHistory) : {};
@@ -203,7 +204,7 @@ export async function fetchDailyHistory(): Promise<DailyHistory> {
 
 export async function fetchPowerData(): Promise<PowerFile | null> {
   try {
-    const res = await fetch(`/data/power.json?_=${Date.now()}`);
+    const res = await localFetch(`/data/power.json?_=${Date.now()}`);
     if (!res.ok) return null;
     const raw = await readJsonResponse<unknown>(res, "power.json");
     return isPowerFile(raw) ? raw : null;
@@ -214,7 +215,7 @@ export async function fetchPowerData(): Promise<PowerFile | null> {
 
 export async function fetchChangeData(): Promise<ChangeResponse | null> {
   try {
-    const res = await fetch(`/data/change.json?_=${Date.now()}`);
+    const res = await localFetch(`/data/change.json?_=${Date.now()}`);
     if (!res.ok) return null;
     return readJsonResponse<ChangeResponse>(res, "change.json");
   } catch (err) {
@@ -239,7 +240,7 @@ async function triggerServerFetchTarget(target: FetchTarget): Promise<void> {
 
   let res: Response;
   try {
-    res = await fetch(path, {
+    res = await localFetch(path, {
       method: "POST",
       headers: target === "checkin" ? { "X-NIO-Checkin": "submit" } : undefined,
     });

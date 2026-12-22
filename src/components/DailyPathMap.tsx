@@ -1,6 +1,8 @@
+import { workspaceKey } from "../lib/local-api";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
 import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
 import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
@@ -273,7 +275,7 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [selectedTripIndex, setSelectedTripIndex] = useState<number | null>(null);
   const [hoverTripIndex, setHoverTripIndex] = useState<number | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(window.nioAccount || workspaceKey));
   const [tileConfig, setTileConfig] = useState<MapTileConfig>(() => mapTileFromEnv({}));
 
   const dailyPaths = useMemo(() => {
@@ -374,7 +376,7 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
 
       {open && dailyPaths.length === 0 && (
         <p className="muted path-empty">
-          开启车辆自动拉取后，系统会记录每次采样的经纬度；行驶中（vehicle_state=1）的连续采样会合并为一段行程。
+          暂无可用位置。收到连续的行驶位置采样后，这里会显示当天的轨迹。
         </p>
       )}
 

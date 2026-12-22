@@ -1,3 +1,4 @@
+import { localFetch } from "./local-api";
 export type FetchLogSlot = "vehicle" | "change" | "checkin" | "stock_watch" | "system";
 export type FetchLogLevel = "info" | "success" | "error";
 
@@ -39,7 +40,7 @@ export interface FetchLogSnapshot {
 
 export async function fetchRuntimeLog(): Promise<FetchLogSnapshot | null> {
   try {
-    const res = await fetch(`/api/fetch-log?_=${Date.now()}`);
+    const res = await localFetch(`/api/fetch-log?_=${Date.now()}`);
     if (!res.ok) return null;
     return (await res.json()) as FetchLogSnapshot;
   } catch {

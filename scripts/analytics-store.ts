@@ -1,0 +1,213 @@
+import fs from "node:fs";
+import path from "node:path";
+
+/**
+ * 把签到、订单、车辆快照镜像进 SQLite（Node 22+ 内置 node:sqlite，无第三方依赖）。
+ * JSON 文件仍是最新快照的读取来源；数据库作为历史与统计存储。
+ * 所有写入都吞掉异常，数据库不可用时不影响同步主流程。
+ */
+function dbPath(): string {
+  const base = process.env.NIO_DATA_DIR ?? path.join(process.env.NIO_PROJECT_ROOT ?? process.cwd(), "data");
+  return path.join(base, "nio-dash.db");
+}
+
+type Statement = { run: (...params: unknown[]) => unknown; all: (...params: unknown[]) => Record<string, unknown>[]; get: (...params: unknown[]) => Record<string, unknown> | undefined };
+type Database = { exec: (sql: string) => void; prepare: (sql: string) => Statement; close: () => void };
+
+let cached: { file: string; db: Database } | null = null;
+const warned = new Set<string>();
+
+function builtinSqlite(): { DatabaseSync: new (file: string) => Database } | undefined {
+  const proc = process as unknown as { getBuiltinModule?: (id: string) => unknown };
+  if (typeof proc.getBuiltinModule !== "function") return undefined;
+  return proc.getBuiltinModule("node:sqlite") as { DatabaseSync: new (file: string) => Database } | undefined;
+}
+
+function open(): Database | null {
+  const file = dbPath();
+  if (cached?.file === file) return cached.db;
+  cached?.db.close();
+  cached = null;
+  try {
+    const sqlite = builtinSqlite();
+    if (!sqlite) return null;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const db = new sqlite.DatabaseSync(file);
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS checkin_records (
+        profile TEXT NOT NULL, day TEXT NOT NULL, checked_in INTEGER NOT NULL,
+        continuous_days INTEGER, source TEXT, at INTEGER,
+        PRIMARY KEY (profile, day)
+      );
+      CREATE TABLE IF NOT EXISTS orders (
+        profile TEXT NOT NULL, order_no TEXT NOT NULL, created_at INTEGER,
+        json TEXT NOT NULL, updated_at INTEGER,
+        PRIMARY KEY (profile, order_no)
+      );
+      CREATE TABLE IF NOT EXISTS vehicle_snapshots (
+        profile TEXT NOT NULL, vehicle_id TEXT NOT NULL, sampled_at INTEGER NOT NULL,
+        soc REAL, range_km REAL, mileage REAL, json TEXT,
+        PRIMARY KEY (profile, vehicle_id, sampled_at)
+      );
+      CREATE TABLE IF NOT EXISTS notifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, tag TEXT, title TEXT, body TEXT
+      );
+    `);
+    cached = { file, db };
+    return db;
+  } catch {
+    return null;
+  }
+}
+
+function warnOnce(key: string, err: unknown) {
+  if (warned.has(key)) return;
+  warned.add(key);
+  console.warn(`[analytics-store] ${key}: ${err instanceof Error ? err.message : String(err)}`);
+}
+
+function withDb(action: (db: Database) => void, key: string): void {
+  try {
+    const db = open();
+    if (!db) return;
+    action(db);
+  } catch (err) {
+    warnOnce(key, err);
+  }
+}
+
+export function recordCheckinHistory(record: {
+  profile?: string;
+  day: string;
+  checkedIn: boolean;
+  continuousDays: number;
+  source: string;
+  at: number;
+}): void {
+  withDb((db) => {
+    db.prepare(`INSERT INTO checkin_records (profile, day, checked_in, continuous_days, source, at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(profile, day) DO UPDATE SET checked_in=excluded.checked_in,
+        continuous_days=excluded.continuous_days, source=excluded.source, at=excluded.at`)
+      .run(record.profile ?? "local", record.day, record.checkedIn ? 1 : 0,
+        record.continuousDays, record.source, record.at);
+  }, "checkin");
+}
+
+export function recordOrdersToDb(orders: Array<{ orderNo?: string; createTime?: number }>, profileName?: string): void {
+  withDb((db) => {
+    const stmt = db.prepare(`INSERT INTO orders (profile, order_no, created_at, json, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(profile, order_no) DO UPDATE SET created_at=excluded.created_at,
+        json=excluded.json, updated_at=excluded.updated_at`);
+    const who = profileName ?? "local";
+    const now = Date.now();
+    for (const order of orders) {
+      if (!order.orderNo) continue;
+      stmt.run(who, order.orderNo, order.createTime ?? null, JSON.stringify(order), now);
+    }
+  }, "orders");
+}
+
+export function recordVehicleSnapshot(snapshot: {
+  profile?: string;
+  vehicleId: string;
+  ts: number;
+  soc: number;
+  range: number;
+  mileage: number;
+  raw?: unknown;
+}): void {
+  withDb((db) => {
+    db.prepare(`INSERT OR REPLACE INTO vehicle_snapshots
+      (profile, vehicle_id, sampled_at, soc, range_km, mileage, json)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(snapshot.profile ?? "local", snapshot.vehicleId, snapshot.ts, snapshot.soc ?? null,
+        snapshot.range ?? null, snapshot.mileage ?? null, snapshot.raw ? JSON.stringify(snapshot.raw) : null);
+  }, "snapshots");
+}
+
+export function recordNotificationToDb(tag: string, title: string, body: string): void {
+  withDb((db) => {
+    db.prepare(`INSERT INTO notifications (at, tag, title, body) VALUES (?, ?, ?, ?)`)
+      .run(Date.now(), tag, title, body);
+  }, "notifications");
+}
+
+export interface CheckinHistoryRecord {
+  day: string;
+  checkedIn: boolean;
+  continuousDays: number;
+  source: string;
+  at: number;
+}
+
+function query<T>(action: (db: Database) => T, fallback: T, key: string): T {
+  try {
+    const db = open();
+    return db ? action(db) : fallback;
+  } catch (err) {
+    warnOnce(key, err);
+    return fallback;
+  }
+}
+
+export function readCheckinHistory(profileName = "local", limit = 400): CheckinHistoryRecord[] {
+  return query((db) => {
+    const rows = db.prepare(`SELECT day, checked_in, continuous_days, source, at
+      FROM checkin_records WHERE profile = ? ORDER BY day DESC LIMIT ?`).all(profileName, limit);
+    return rows.reverse().map((row) => ({
+      day: String(row.day), checkedIn: Number(row.checked_in) === 1,
+      continuousDays: Number(row.continuous_days ?? 0), source: String(row.source ?? ""),
+      at: Number(row.at ?? 0),
+    }));
+  }, [], "read-checkin");
+}
+
+export function readRecentOrders(profileName = "local", limit = 500): Array<Record<string, unknown>> {
+  return query((db) => {
+    const rows = db.prepare(`SELECT json FROM orders WHERE profile = ? ORDER BY created_at DESC LIMIT ?`)
+      .all(profileName, limit);
+    return rows.flatMap((row) => {
+      try { return [JSON.parse(String(row.json)) as Record<string, unknown>]; } catch { return []; }
+    });
+  }, [], "read-orders");
+}
+
+export interface AnalyticsSummary {
+  profile: string;
+  checkinDays: number;
+  checkedInDays: number;
+  lastCheckinDay: string | null;
+  orders: number;
+  snapshots: number;
+  notifications: number;
+  latestSnapshotAt: number | null;
+}
+
+export function analyticsSummary(profileName = "local"): AnalyticsSummary {
+  return query((db) => {
+    const checkin = db.prepare(`SELECT COUNT(*) AS total,
+        SUM(CASE WHEN checked_in = 1 THEN 1 ELSE 0 END) AS done,
+        MAX(day) AS last_day FROM checkin_records WHERE profile = ?`).get(profileName);
+    const count = (table: string) => Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE profile = ?`)
+      .get(profileName)?.n ?? 0);
+    const latest = db.prepare(`SELECT MAX(sampled_at) AS at FROM vehicle_snapshots WHERE profile = ?`)
+      .get(profileName);
+    const notifications = Number(db.prepare(`SELECT COUNT(*) AS n FROM notifications`).get()?.n ?? 0);
+    return {
+      profile: profileName,
+      checkinDays: Number(checkin?.total ?? 0),
+      checkedInDays: Number(checkin?.done ?? 0),
+      lastCheckinDay: checkin?.last_day ? String(checkin.last_day) : null,
+      orders: count("orders"),
+      snapshots: count("vehicle_snapshots"),
+      notifications,
+      latestSnapshotAt: latest?.at ? Number(latest.at) : null,
+    };
+  }, {
+    profile: profileName, checkinDays: 0, checkedInDays: 0, lastCheckinDay: null,
+    orders: 0, snapshots: 0, notifications: 0, latestSnapshotAt: null,
+  }, "summary");
+}

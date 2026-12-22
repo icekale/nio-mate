@@ -1,7 +1,12 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { AccountBridge } from "../src/lib/nio-account.js";
+import type { AccountBridge, AccountStatus } from "../src/lib/nio-account.js";
 
 const bridge: AccountBridge = {
+  onCommand: callback => {
+    const listener = (_event: Electron.IpcRendererEvent, command: string, selection?: AccountStatus) => callback(command, selection);
+    ipcRenderer.on("nio:command", listener);
+    return () => { ipcRenderer.off("nio:command", listener); };
+  },
   onDataUpdated: callback => {
     const listener = () => callback();
     ipcRenderer.on("nio:data-updated", listener);

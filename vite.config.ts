@@ -15,6 +15,7 @@ export default defineConfig({
   plugins: [react(), stripCrossOrigin()],
   build: {
     modulePreload: false,
+    assetsInlineLimit: 1024,
   },
   server: {
     port: 5173,

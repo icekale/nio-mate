@@ -1,7 +1,7 @@
 {
   "name": "nio-dash-plus",
   "private": true,
-  "version": "1.11.2",
+  "version": "2.0.0-beta.1",
   "description": "蔚来车辆看板 Plus",
   "author": "NIO Dashboard",
   "main": "electron-dist/main.cjs",
@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test scripts/*.test.ts src/lib/*.test.ts",
+    "test": "node --import tsx --test scripts/*.test.ts src/lib/*.test.ts apps/session/*.test.ts",
     "preview": "vite preview",
     "fetch": "npm run fetch:vehicle && npm run fetch:change && npm run postfetch",
     "fetch:vehicle": "tsx scripts/fetch-vehicle.ts",
@@ -70,6 +70,7 @@
       "output": "release"
     },
     "mac": {
+      "icon": "electron/app.icns",
       "target": "dir",
       "sign": "./scripts/sign-mac.mjs",
       "category": "public.app-category.utilities"

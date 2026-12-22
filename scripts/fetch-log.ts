@@ -154,7 +154,8 @@ function sanitizeRawPayload(value: unknown): unknown {
 }
 
 function redactInlineSecrets(text: string): string {
-  return text.replace(/Bearer\s+\S+/gi, "Bearer [redacted]");
+  return text.replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/([?&](?:sign|[\w-]*token|[\w-]*key)=)[^&\s]*/gi, "$1[redacted]");
 }
 
 function sanitizeApiRequest(value: unknown): Record<string, unknown> | null {

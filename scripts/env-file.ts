@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { writeFileAtomic } from "./atomic-write.js";
 
 const ROOT = path.resolve(process.cwd());
 
@@ -18,7 +19,7 @@ export function readEnvFileRaw(): string {
 export function writeEnvFileRaw(content: string): void {
   const file = getEnvFilePath();
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, content, "utf8");
+  writeFileAtomic(file, content);
 }
 
 export function parseEnvValue(raw: string): string {
@@ -38,6 +39,7 @@ export function parseEnvValue(raw: string): string {
 
 export function formatEnvValue(value: string): string {
   if (!value) return "";
+  value = value.replace(/\r?\n|\r/g, " ");
   if (/[\s#",]/.test(value) || value.startsWith("{")) {
     return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
   }
@@ -98,6 +100,8 @@ export const VEHICLE_ENV_KEYS = [
   "NIO_VEHICLE_POLL_DAY_SEC",
   "NIO_VEHICLE_POLL_NIGHT_SEC",
   "NIO_CHECKIN_AUTO",
+  "NIO_CHECKIN_RANDOM",
+  "NIO_NOTIFY_WEBHOOK",
   "NIO_CHECKIN_API_URL",
   "NIO_CHECKIN_ACCESS_TOKEN",
   "NIO_VEHICLE_STATUS_URL",

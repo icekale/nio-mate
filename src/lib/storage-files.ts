@@ -1,3 +1,4 @@
+import { localFetch } from "./local-api";
 export type StorageFileKind = "config" | "data";
 
 export interface StorageFileEntry {
@@ -27,10 +28,51 @@ export function formatFileSize(bytes: number | null): string {
 }
 
 export async function fetchStorageFiles(): Promise<StorageFilesResponse> {
-  const res = await fetch("/api/storage-files");
+  const res = await localFetch("/api/storage-files");
   const data = (await res.json()) as StorageFilesResponse;
   if (!res.ok || !data.ok) {
     throw new Error(data.error ?? `无法加载文件列表 (${res.status})`);
   }
   return data;
+}
+
+export interface BackupBundle {
+  ok?: boolean;
+  format: string;
+  version: number;
+  exportedAt: number;
+  files: Record<string, unknown>;
+  error?: string;
+}
+
+export async function downloadBackup(): Promise<number> {
+  const res = await localFetch("/api/backup");
+  const data = (await res.json()) as BackupBundle;
+  if (!res.ok || !data.ok) throw new Error(data.error ?? `导出失败 (${res.status})`);
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `nio-dash-backup-${stamp}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return Object.keys(data.files ?? {}).length;
+}
+
+export async function restoreBackup(file: File): Promise<string[]> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await file.text());
+  } catch {
+    throw new Error("备份文件不是合法 JSON");
+  }
+  const res = await localFetch("/api/backup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(parsed),
+  });
+  const data = (await res.json()) as { ok?: boolean; imported?: string[]; error?: string };
+  if (!res.ok || !data.ok) throw new Error(data.error ?? `恢复失败 (${res.status})`);
+  return data.imported ?? [];
 }

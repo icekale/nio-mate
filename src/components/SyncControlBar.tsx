@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { workspaceKey } from "../lib/local-api";
+import { useEffect, useRef, useState } from "react";
 import type { ApiConfigStatus } from "../lib/api-status";
 import type { FetchMeta } from "../lib/storage";
 import { ApiStatusBadge } from "./ApiStatusBadge";
@@ -38,6 +39,7 @@ export type SyncPanelId =
 export type SyncTarget = "vehicle" | "change" | "all";
 
 interface SyncControlBarProps {
+  standalone?: boolean;
   activePanel: SyncPanelId;
   onPanelChange: (id: SyncPanelId) => void;
   vehicleStatus: ApiConfigStatus;
@@ -56,6 +58,7 @@ interface SyncControlBarProps {
 }
 
 export function SyncControlBar({
+  standalone,
   activePanel,
   onPanelChange,
   vehicleStatus,
@@ -72,11 +75,16 @@ export function SyncControlBar({
   onMapSaved,
   onQuickAuthDone,
 }: SyncControlBarProps) {
-  const files = useStorageFiles();
+  const files = useStorageFiles(activePanel === "files");
 
-  const toggle = (id: Exclude<SyncPanelId, null>) => {
-    onPanelChange(activePanel === id ? null : id);
-  };
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = bar.current;
+    if (node && node.scrollWidth > node.clientWidth) {
+      node.querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "center" });
+    }
+  }, [activePanel]);
+  const toggle = (id: SyncPanelId) => onPanelChange(activePanel === id && !window.nioAccount && !workspaceKey ? null : id);
 
   const filesMeta = files.loading
     ? "读取中…"
@@ -86,20 +94,10 @@ export function SyncControlBar({
 
   return (
     <div className={`sync-hub${activePanel ? " sync-hub-open" : ""}`}>
-      <div className="sync-hub-bar">
+      {!standalone && <div ref={bar} className="sync-hub-bar">
         <h2 className="sync-hub-title">数据同步</h2>
         <span className="sync-hub-divider" aria-hidden="true" />
 
-        {window.nioAccount && (
-          <button
-            type="button"
-            className={`sync-hub-chip${activePanel === "account" ? " active" : ""}`}
-            aria-pressed={activePanel === "account"}
-            onClick={() => toggle("account")}
-          >
-            蔚来账号
-          </button>
-        )}
         <div className="sync-hub-group" aria-label="工具">
           <button
             type="button"
@@ -130,16 +128,18 @@ export function SyncControlBar({
           >
             本地文件
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activePanel === "tray"}
-            title={trayDisplayMeta(trayInitialDisplay)}
-            className={`sync-hub-chip${activePanel === "tray" ? " active" : ""}`}
-            onClick={() => toggle("tray")}
-          >
-            菜单栏显示
-          </button>
+          {window.nioAccount && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activePanel === "tray"}
+              title={trayDisplayMeta(trayInitialDisplay)}
+              className={`sync-hub-chip${activePanel === "tray" ? " active" : ""}`}
+              onClick={() => toggle("tray")}
+            >
+              菜单栏显示
+            </button>
+          )}
           <button
             type="button"
             role="tab"
@@ -156,7 +156,7 @@ export function SyncControlBar({
             className={`sync-hub-chip${activePanel === "look" ? " active" : ""}`}
             onClick={() => toggle("look")}
           >
-            界面
+            外观与照片
           </button>
         </div>
 
@@ -170,7 +170,7 @@ export function SyncControlBar({
             className={`sync-hub-chip sync-hub-action${activePanel === "quick" ? " active" : ""}`}
             onClick={() => toggle("quick")}
           >
-            更新 Token
+            导入与授权
           </button>
           <button
             type="button"
@@ -192,7 +192,7 @@ export function SyncControlBar({
             <span>换电 API</span>
             <ApiStatusBadge status={changeStatus} meta={changeMeta} />
           </button>
-          <button
+          {!window.nioAccount && !workspaceKey && <button
             type="button"
             role="tab"
             aria-selected={activePanel === "checkin"}
@@ -201,7 +201,7 @@ export function SyncControlBar({
           >
             <span>积分签到</span>
             <ApiStatusBadge status={checkinStatus} meta={checkinMeta} />
-          </button>
+          </button>}
           <button
             type="button"
             role="tab"
@@ -209,10 +209,10 @@ export function SyncControlBar({
             className={`sync-hub-chip${activePanel === "stock" ? " active" : ""}`}
             onClick={() => toggle("stock")}
           >
-            库存登录
+            库存提醒
           </button>
         </div>
-      </div>
+      </div>}
 
       {activePanel === "stock" && (
         <StockWatchLoginPanel
@@ -256,14 +256,14 @@ function LookSettings() {
   return (
     <div className="sync-hub-panel-body">
       <p className="muted">
-        老界面是原来的浅色卡片。新界面跟随系统深浅色，并在顶部显示车况示意图。调整界面把卡片分成重点大卡片和一行小卡片，按标签筛选，异常的会亮起来；点小卡片看完整内容。
+        选择车辆详情的显示方式。紧凑视图支持分类筛选，点按卡片可展开。
       </p>
       <div className="look-options" role="radiogroup" aria-label="界面">
         {(
           [
-            ["classic", "老界面"],
-            ["new", "新界面"],
-            ["adjust", "调整界面"],
+            ["classic", "经典列表"],
+            ["new", "卡片与示意图"],
+            ["adjust", "紧凑视图"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -278,7 +278,7 @@ function LookSettings() {
           </button>
         ))}
       </div>
-      {look === "adjust" && <VehiclePhotoSettings />}
+      <VehiclePhotoSettings />
     </div>
   );
 }
@@ -304,7 +304,7 @@ function VehiclePhotoSettings() {
     <div className="photo-settings">
       <p className="photo-settings-title">车辆照片</p>
       <p className="muted">
-        选本机的车辆图片，白底会自动去掉，顶部可以切换角度。照片只存在本机数据目录，不会打进安装包，也不会上传。没选的话用画的车。
+        照片保存在当前车辆的数据目录。选择紧凑视图后，可在车辆详情中拖动切换角度。
       </p>
       <div className="photo-slots">
         {PHOTO_ANGLES.map((angle) => {

@@ -1,5 +1,6 @@
 import type http from "node:http";
 import fs from "node:fs";
+import { isStockWatchRunning } from "./fetch-log.js";
 import {
   ackStockAlert,
   checkStockWatch,
@@ -48,6 +49,10 @@ export async function handleStockWatchRequest(
 
   if (pathname === "/api/stock-watch/check" && method === "POST") {
     noCache(res);
+    if (isStockWatchRunning()) {
+      json(res, 409, { ok: false, error: "库存检查进行中" });
+      return true;
+    }
     try {
       const url = new URL(req.url ?? "", "http://localhost");
       const targetId = url.searchParams.get("id") ?? undefined;

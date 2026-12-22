@@ -1,6 +1,7 @@
+import { localFetch, workspaceKey } from "./local-api";
 import { mapCoordsFromGcj02 } from "./gcj02";
 
-const CACHE_KEY = "nio_geocode_cache_v1";
+const CACHE_KEY = "nio_geocode_cache_v1" + (workspaceKey ?? "");
 const MAX_ENTRIES = 200;
 /** 约 100m 网格，减少重复请求 */
 const GRID_SCALE = 1000;
@@ -50,7 +51,7 @@ export function setCachedGeocode(lat: number, lng: number, address: string): voi
 }
 
 async function reverseViaServer(lat: number, lng: number): Promise<string | null> {
-  const res = await fetch(
+  const res = await localFetch(
     `/api/geocode/reverse?lat=${encodeURIComponent(String(lat))}&lng=${encodeURIComponent(String(lng))}`,
   );
   if (!res.ok) return null;

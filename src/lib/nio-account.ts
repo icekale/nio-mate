@@ -1,6 +1,7 @@
 export interface NioCar {
   id: string;
   name: string;
+  model?: string;
 }
 
 export interface AccountStatus {
@@ -14,6 +15,7 @@ export interface AccountStatus {
 }
 
 export interface AccountBridge {
+  onCommand(callback: (command: string, selection?: AccountStatus) => void): () => void;
   onDataUpdated(callback: () => void): () => void;
   status(): Promise<AccountStatus>;
   login(): Promise<AccountStatus>;

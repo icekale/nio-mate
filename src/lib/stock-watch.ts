@@ -1,3 +1,4 @@
+import { localFetch } from "./local-api";
 export type StockStatus = "in_stock" | "out_of_stock" | "unknown" | "error" | "disabled";
 
 export interface StockWatchItemSnapshot {
@@ -24,7 +25,7 @@ export interface StockWatchState {
 
 export async function fetchStockWatch(): Promise<StockWatchState | null> {
   try {
-    const res = await fetch("/api/stock-watch");
+    const res = await localFetch("/api/stock-watch");
     if (!res.ok) return null;
     return (await res.json()) as StockWatchState;
   } catch {
@@ -53,7 +54,7 @@ export async function saveStockWatchAuth(input: {
   token?: string;
 }): Promise<StockWatchState | null> {
   try {
-    const res = await fetch("/api/stock-watch/auth", {
+    const res = await localFetch("/api/stock-watch/auth", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),
@@ -68,7 +69,7 @@ export async function saveStockWatchAuth(input: {
 
 export async function saveStockWatchPollSec(pollSec: number): Promise<StockWatchState | null> {
   try {
-    const res = await fetch("/api/stock-watch/poll-sec", {
+    const res = await localFetch("/api/stock-watch/poll-sec", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pollSec }),
@@ -84,7 +85,7 @@ export async function saveStockWatchPollSec(pollSec: number): Promise<StockWatch
 export async function triggerStockWatchCheck(targetId?: string): Promise<StockWatchState | null> {
   try {
     const query = targetId ? `?id=${encodeURIComponent(targetId)}` : "";
-    const res = await fetch(`/api/stock-watch/check${query}`, { method: "POST" });
+    const res = await localFetch(`/api/stock-watch/check${query}`, { method: "POST" });
     if (!res.ok) return null;
     return (await res.json()) as StockWatchState;
   } catch {
@@ -94,7 +95,7 @@ export async function triggerStockWatchCheck(targetId?: string): Promise<StockWa
 
 export async function ackStockWatchAlert(targetId?: string): Promise<void> {
   try {
-    await fetch("/api/stock-watch/ack-alert", {
+    await localFetch("/api/stock-watch/ack-alert", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(targetId ? { id: targetId } : {}),

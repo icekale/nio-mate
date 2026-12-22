@@ -6,7 +6,9 @@ import test, { after, beforeEach } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { runVehicleOnce } from "./fetch-vehicle.js";
 import { getHistoryFile, getVehicleFile, getVehicleMetaFile } from "./paths.js";
-import { NioSession, setDesktopSession } from "./nio-session.js";
+import { parseSnapshotHistory } from "../src/lib/vehicle.js";
+import { buildDailyPaths } from "../src/lib/path-history.js";
+import { activeSession, NioSession, setDesktopSession } from "./nio-session.js";
 import { NioSignError } from "../src/lib/nio-api-errors.js";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "nio-vehicle-"));
@@ -96,4 +98,30 @@ test("when both sources deny access, report the widget error without manufacturi
   assert.equal(mock.mock.callCount(), 2);
   assert.equal(fs.existsSync(getVehicleFile()), false);
   assert.equal(JSON.parse(fs.readFileSync(getVehicleMetaFile(), "utf8")).ok, false);
+});
+
+
+test("a widget sample without location contributes to trends only", async t => {
+  t.mock.method(globalThis, "fetch", async () => widgetData("selected"));
+  await runVehicleOnce();
+  const rows = parseSnapshotHistory(JSON.parse(fs.readFileSync(getHistoryFile(), "utf8")));
+  assert.equal(rows?.[0].soc, 73);
+  assert.deepEqual(buildDailyPaths(rows!), []);
+});
+
+test("a multi-car widget cannot overwrite history with missing or conflicting vehicle IDs", async t => {
+  activeSession()!.setCars([{ id: "selected", name: "ES6" }, { id: "other", name: "ET7" }], "selected");
+  let response: Record<string, unknown> = {};
+  t.mock.method(globalThis, "fetch", async (url: URL) => {
+    if (url.pathname.endsWith("/status")) return new Response(null, { status: 403 });
+    return Response.json({ result_code: "success", data: response });
+  });
+  for (response of [
+    { soc_status: { soc: 55 } },
+    { vehicle_id: "selected", status: { vehicle_id: "other", soc_status: { soc: 31 } } },
+  ]) {
+    await assert.rejects(runVehicleOnce(), /不匹配/);
+    assert.equal(fs.existsSync(getVehicleFile()), false);
+    assert.equal(fs.existsSync(getHistoryFile()), false);
+  }
 });

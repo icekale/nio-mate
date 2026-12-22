@@ -87,7 +87,26 @@ npm run electron:dev
 
 在 macOS 运行 `npm run electron:pack` 生成当前架构的应用和 ZIP 包。没有 Apple 开发者证书时，构建脚本使用本机 ad hoc 签名。`npm run electron:pack:dmg` 另可生成 DMG 镜像。
 
-### 纯 Web 与 NAS
+### Docker 多车看板
+
+在仓库根目录使用 Docker Compose 启动单账号多车看板。
+
+```bash
+docker compose -f apps/session/compose.yaml up -d --build
+```
+
+1. 打开 [本机看板](http://localhost:17861/)，点击「登录蔚来账号」，在本页内嵌的蔚来官方组件中完成短信或密码登录。容器在登录和检查续期时按需运行浏览器，完成后释放。交互式登录限时 5 分钟。
+2. 在顶部切换车辆。首次进入默认选择列表中的第一辆车，后续按车辆标识恢复上次选择。切换时重新读取所选车辆，实时车况不可用时尝试小组件接口。多车账号仅显示能确认归属的小组件数据。
+3. 点击「刷新车况」重新读取数据。页面标注车辆采样时间，缺少采样时间时显示服务读取时间。展开「车门与车窗」可查看四个位置的明细。缺失的读数显示为「—」。
+4. 在「我的账号」查看到期时间和续期计划，或点击「检查续期」。Token 换发和原会话有效期延长分别记录。默认到期前 10 分钟检查，未知到期时间时每 6 小时检查，官网要求重新验证时需手动登录。
+
+服务仅绑定本机回环地址。加密会话和密钥分别存放在 Docker 卷 `session-data`、`session-keys` 中，重建时须保留两个卷。点击「退出登录」删除保存的会话。停止服务可运行 `docker compose -f apps/session/compose.yaml down`。
+
+登录页和看板的设计变量集中在 `apps/web/tokens.css`。车辆配图使用蔚来公开的车型示意图，颜色与配置以实车为准。[官网车型图](https://www.nio.cn/) · [蔚来标志](https://www.nio.cn/cdn-static/mynio/nextjs/images/icons/nio-logo-white.svg) · [ES6 登录页背景](https://cdn-public.nio.com/www-nio-cn/admin-file-upload/2/2026-04-02/3a47c6/top-hero-mobile.jpg)
+
+浏览器沙箱配置来自 [Playwright 1.60.0](https://github.com/microsoft/playwright/blob/v1.60.0/utils/docker/seccomp_profile.json)（Apache-2.0），登录窗口使用 [noVNC](https://github.com/novnc/noVNC/tree/v1.6.0)（MPL-2.0）。
+
+### 原版 Web 与 NAS 部署
 
 内置官网登录和自动续期由 Electron 主进程提供。纯 Web 和 NAS 使用手动配置，在 `deploy/.env` 填写相应的接口和 Token。配置模板包含每日积分签到开关。
 
@@ -142,6 +161,8 @@ macOS 默认将配置和数据保存在 `~/Library/Application Support/nio-dash-
 | 变量 | 说明 |
 |------|------|
 | `NIO_CHECKIN_AUTO` | `1` 自动签到，`0` 或缺省时只查询 |
+| `NIO_CHECKIN_RANDOM` | `1` 时每天在 09:00–22:00 之间选一个按日期固定的随机时刻，缺省为固定 09:00 |
+| `NIO_NOTIFY_WEBHOOK` | 可选。签到结果、登录失效时推送到的 Webhook（支持飞书/企业微信/钉钉机器人或任意 JSON POST 地址） |
 | `NIO_CHECKIN_API_URL` | 状态查询 GET 地址，可留空使用内置地址 |
 | `NIO_CHECKIN_ACCESS_TOKEN` | Token（可留空，沿用车辆 Token） |
 
@@ -358,3 +379,8 @@ macOS 默认将配置和数据保存在 `~/Library/Application Support/nio-dash-
 ## License
 
 MIT
+
+
+### Docker 局域网访问保护
+
+默认只绑定 `127.0.0.1:17861`。如需在局域网访问，把 `apps/session/compose.yaml` 的端口改为 `"0.0.0.0:17861:17861"`，并在 `.env` 设置 `NIO_WEB_PASSWORD`（建议同时放在 HTTPS 反向代理后）。未设置密码时不会改变本机访问行为；设置后所有页面和接口都需要先输入访问密码，会话以 HttpOnly Cookie 保存 30 天。

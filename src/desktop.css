@@ -1,0 +1,146 @@
+html.desktop {
+  --bg: #f6f6f8;
+  --text: #1c1c1e;
+  --text-2: #39393d;
+  --muted: #616168;
+  --blue: #0067ca;
+  --blue-strong: #005ab6;
+  --blue-soft: #deedff;
+  --selection: #006add;
+  --sidebar: rgb(239 241 245 / 84%);
+  --group: #fff;
+  --stage: linear-gradient(165deg, #e1eaf0, #f0f4f7 63%, #e2e8ed);
+  --charge: #008481;
+  --hover: rgb(20 24 32 / 6%);
+  font-size: 13px;
+  color-scheme: light dark;
+}
+.desktop body { background: transparent; overflow: hidden; }
+.desktop button { font-family: inherit; cursor: default; }
+.desktop :focus-visible { outline: 3px solid color-mix(in srgb, var(--selection), transparent 32%); outline-offset: 1px; }
+.mac-window { display: flex; height: 100dvh; user-select: none; }
+.mac-window :is(p,dd,input,textarea,pre,code,td) { user-select: text; }
+.sidebar { display: flex; flex-direction: column; width: 224px; flex: none; padding: 0 11px 12px; background: var(--sidebar); box-shadow: inset -1px 0 var(--stroke); overflow: auto; }
+.title-drag { flex: none; position: sticky; z-index: 1; top: 0; height: 56px; margin-inline: -11px; background: var(--sidebar); -webkit-app-region: drag; }
+.sidebar nav { margin-bottom: 18px; }
+.sidebar nav.side-bottom { margin-top: auto; margin-bottom: 0; border-top: 1px solid var(--stroke); padding-top: 9px; }
+.sidebar h2 { font-size: 11px; letter-spacing: .025em; color: var(--muted); margin: 0 10px 6px; font-weight: 600; }
+.symbol { display: block; flex: none; width: 18px; height: 18px; stroke-width: 1.75; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.side-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 10px; min-height: 34px; margin: 1px 0; background: transparent; color: var(--text); font-size: 13px; border-radius: 8px; border: 0; text-align: left; }
+.side-item .symbol { color: var(--blue); }
+@media (hover: hover) and (pointer: fine) {
+  .side-item:not([aria-current]):hover, .mac-toolbar button:enabled:hover { background: var(--hover); }
+  .more-details:hover { text-decoration: underline; }
+}
+.side-item:enabled:active, .mac-toolbar button:enabled:active { box-shadow: inset 0 0 0 100px var(--hover); }
+.side-item[aria-current] { color: #fff; background: var(--selection); font-weight: 500; }
+.side-item[aria-current] .symbol { color: inherit; }
+.car-choice { min-height: 44px; padding-block: 5px; }
+.car-choice img { width: 65px; height: 29px; object-fit: contain; }
+.car-choice span, .mac-toolbar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.car-choice[aria-pressed=true] { background: var(--hover); font-weight: 600; }
+.car-choice .symbol:last-child { margin-left: auto; stroke-width: 2.5; width: 16px; }
+.mac-main { display: flex; flex: 1; flex-direction: column; min-width: 0; background: var(--bg); }
+.mac-toolbar { display: flex; flex: none; height: 54px; align-items: center; gap: 12px; padding: 0 19px; -webkit-app-region: drag; z-index: 1; background: color-mix(in srgb, var(--bg) 84%, transparent); backdrop-filter: saturate(140%) blur(16px); box-shadow: 0 1px var(--stroke); }
+.narrow .mac-toolbar { padding-left: 92px; }
+.mac-toolbar h1 { font-size: 15px; font-weight: 600; margin: 0; white-space: nowrap; }
+.mac-toolbar span { margin-left: auto; color: var(--muted); font-size: 12px; }
+.mac-toolbar button { -webkit-app-region: no-drag; color: var(--text-2); background: transparent; border: 0; border-radius: 8px; display: grid; place-items: center; width: 32px; height: 30px; }
+.mac-toolbar button:disabled { opacity: .45; }
+.mac-toolbar .symbol { width: 19px; height: 19px; }
+.mac-content { flex: 1; overflow-y: auto; min-height: 0; margin-top: -54px; padding-top: 54px; scroll-padding-top: 62px; }
+.mac-content .workspace { padding-top: 24px; }
+.mac-content > .problem { margin: 18px 28px 0; }
+.overview { padding: 26px 34px; max-width: 1280px; margin-inline: auto; }
+.vehicle-scene { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 12px; min-height: clamp(235px, 36vh, 355px); padding: clamp(22px, 3.4vw, 42px) 1.5% clamp(22px, 3.4vw, 42px) 4.5%; background: var(--stage); border-radius: 16px; }
+.vehicle-copy { width: 30%; min-width: 186px; }
+.vehicle-copy h2 { font-size: clamp(23px, 2.5vw, 34px); font-weight: 600; letter-spacing: -.02em; margin: 0; line-height: 1.25; overflow-wrap: anywhere; text-wrap: balance; }
+.vehicle-copy p { margin: 6px 0 0; font-size: 13px; color: var(--text-2); }
+.vehicle-scene img { width: 67%; min-width: 0; object-fit: contain; aspect-ratio: 2.5; }
+.charge { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin: clamp(20px, 4vh, 42px) 0 6px; }
+.charge strong { font-size: clamp(28px, 3vw, 42px); font-weight: 500; letter-spacing: -.03em; }
+.charge small { font-size: .56em; margin-left: 2px; }
+.charge span { font-size: clamp(16px, 1.7vw, 22px); font-weight: 500; white-space: nowrap; }
+.vehicle-scene progress { display: block; width: 100%; height: 6px; border-radius: 5px; appearance: none; overflow: hidden; }
+.vehicle-scene progress::-webkit-progress-bar { background: var(--stroke); }
+.vehicle-scene progress::-webkit-progress-value { background: var(--charge); border-radius: 5px; }
+.vehicle-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 26px; }
+.vehicle-groups h3 { margin: 0 0 9px 3px; font-size: 14px; font-weight: 600; }
+.vehicle-groups dl { background: var(--group); box-shadow: 0 0 0 1px var(--stroke), 0 1px 3px rgb(0 0 0 / 3%); border-radius: 12px; padding: 0 16px; margin: 0; }
+.vehicle-groups dl div { display: flex; justify-content: space-between; align-items: center; min-height: 43px; }
+.vehicle-groups dl div + div { border-top: 1px solid var(--stroke); }
+.vehicle-groups dd { margin: 0; color: var(--text-2); font-weight: 500; }
+.more-details { display: flex; gap: 2px; align-items: center; margin: 18px 0 0 auto; min-height: 30px; font-size: 13px; color: var(--blue); border: none; background: none; }
+.more-details .symbol { width: 14px; }
+.welcome { min-height: 75vh; display: grid; place-items: center; align-content: center; gap: 16px; }
+.welcome img { width: min(390px, 60%); margin-bottom: 16px; }
+.welcome h2, .welcome p { margin: 0; }
+.welcome p { color: var(--muted); }
+.mac-primary { font-size: 13px; padding: 6px 18px; background: var(--blue); color: white; border: none; border-radius: 7px; }
+.desktop .workspace .vehicle-hero { grid-template-columns: 218px minmax(0, 1fr); }
+.desktop .workspace .vehicle-hero-adjust { grid-template-columns: 245px minmax(0, 1fr); gap: 0; }
+.desktop .workspace .vehicle-hero-adjust .vehicle-hero-stats { padding: 20px; }
+.desktop .workspace .vehicle-hero-soc-num { font-size: 42px; font-weight: 500; }
+.desktop .workspace .vehicle-hero-soc-unit { color: var(--charge); }
+.desktop .workspace .vehicle-hero-bar-fill { background: var(--charge); box-shadow: none; }
+.desktop .workspace .vehicle-hero-temp-num { font-size: 21px; font-weight: 500; }
+.desktop .workspace .vehicle-hero-range { flex-wrap: wrap; }
+.desktop .workspace .vehicle-hero-hint { font-size: 12px; }
+.desktop .workspace .vehicle-hero-chips { gap: 4px; }
+.desktop .workspace .hero-chip { padding: 3px 7px; }
+.desktop .page-account { margin-top: 4vh; }
+.desktop .page-account .sync-hub-panel:has(.connect-art) { max-width: 660px; }
+.desktop .nio-account:has(.connect-art) { padding: 36px; }
+.desktop .nio-account:has(.connect-art) .nio-account-head { display: grid; text-align: center; justify-content: center; gap: 14px; }
+.desktop .nio-account:has(.connect-art) .row { justify-content: center; }
+.desktop .nio-account:has(.connect-art) h3 { font-size: 20px; }
+.connect-art { display: block; width: 65%; max-width: 380px; margin: 0 auto 24px; }
+.desktop .workspace .btn { min-height: 28px; padding: 4px 12px; }
+.desktop .workspace :is(.btn,.sync-hub-chip) { cursor: default; }
+.desktop .workspace .env-form-grid input { padding: 5px 9px; border-radius: 6px; }
+.desktop .workspace .sync-hub-panel { background: var(--card); }
+.desktop .workspace .sync-hub-bar { background: var(--bg); }
+.desktop .workspace .sync-hub-chip.active { background: var(--blue-soft); color: var(--blue-strong); }
+.desktop .workspace .sync-hub-chip { min-height: 30px; }
+.desktop .workspace .sync-hub-panel-body { font-size: 13px; }
+.desktop .workspace .nio-account-head { flex-wrap: wrap; }
+.desktop .workspace .nio-account h3 { margin-top: 0; }
+.desktop .workspace .nio-account p { line-height: 1.65; }
+@media (max-width: 1040px) {
+  .sidebar { width: 200px; }
+  .car-choice img { width: 52px; }
+  .overview { padding: 22px; }
+  .desktop .workspace .trend-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media (prefers-color-scheme: dark) {
+  html.desktop {
+    --bg: #202023;
+    --text: #f1f1f3;
+    --text-2: #dddde1;
+    --muted: #afafb6;
+    --blue: #66b1ff;
+    --blue-strong: #a1d0ff;
+    --blue-soft: #183b60;
+    --selection: #0964bc;
+    --sidebar: rgb(35 35 40 / 78%);
+    --group: #2c2c2f;
+    --card: var(--group);
+    --card-solid: #303034;
+    --surface: #252528;
+    --surface-2: #3b3b40;
+    --stroke: rgb(255 255 255 / 11%);
+    --stroke-strong: rgb(255 255 255 / 22%);
+    --hover: rgb(255 255 255 / 9%);
+    --stage: linear-gradient(165deg, #29333f, #424b55 70%, #303641);
+    --charge: #4bd1be;
+  }
+  .desktop .workspace .btn.primary, .mac-primary { background: var(--selection); }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .sidebar, .title-drag, .mac-toolbar { background: var(--bg); backdrop-filter: none; }
+}
+@media (prefers-contrast: more) { html.desktop { --stroke: var(--muted); --muted: var(--text-2); } }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.mac-toolbar button,.mac-primary,.more-details):not(:focus-visible) { transition: transform 140ms var(--press-ease); }
+  :is(.mac-toolbar button,.mac-primary,.more-details):enabled:active:not(:focus-visible) { transform: scale(.97); }
+}

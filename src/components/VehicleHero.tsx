@@ -6,6 +6,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { workspaceKey } from "../lib/local-api";
 import { chargeStateLabel, fmtTime, vehicleStateLabel, type VehicleResponse } from "../lib/vehicle";
 import { formatChargingPowerKw, onOff, windowPosLabel } from "../lib/vehicle-display";
 import { formatDurationSec, workStateLabel, type PowerFile } from "../lib/power";
@@ -26,6 +27,7 @@ export type HeroAction = "vehicle" | "change" | "token" | "log" | "settings";
 
 interface Props {
   status: Status;
+  rawStatus?: Status;
   power?: PowerFile | null;
   variant?: "new" | "adjust";
   busy?: "vehicle" | "change" | "all" | null;
@@ -41,7 +43,7 @@ const HERO_ACTIONS: Array<{ id: HeroAction; label: string; icon: ReactNode }> = 
   { id: "change", label: "刷新换电", icon: <path d="M4 7h13l-3-3M20 17H7l3 3" /> },
   {
     id: "token",
-    label: window.nioAccount ? "蔚来账号" : "更新 Token",
+    label: window.nioAccount || workspaceKey ? "蔚来账号" : "导入与授权",
     icon: (
       <>
         <circle cx="8" cy="15" r="4" />
@@ -101,7 +103,7 @@ function tyreTone(press: number | null, temp: number | null): Spot["tone"] {
   return "ok";
 }
 
-export function VehicleHero({ status: s, power, variant = "new", busy = null, onAction }: Props) {
+export function VehicleHero({ status: s, rawStatus = s, power, variant = "new", busy = null, onAction }: Props) {
   const [active, setActive] = useState<string | null>(null);
   const adjust = variant === "adjust";
   const photos = useVehiclePhotos();
@@ -136,6 +138,7 @@ export function VehicleHero({ status: s, power, variant = "new", busy = null, on
   };
 
   const onPhotoPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!event.isPrimary || dragStart.current) return;
     if (!shownAngle || dragAngles.length < 2 || (event.pointerType === "mouse" && event.button !== 0)) return;
     dragStart.current = { pointerId: event.pointerId, x: event.clientX, angle: shownAngle };
     dragged.current = false;
@@ -174,7 +177,8 @@ export function VehicleHero({ status: s, power, variant = "new", busy = null, on
   const socExtra = s.soc_status as unknown as Record<string, number>;
   const locked = s.door_status.vehicle_lock_status === 1;
   const charging = s.soc_status.charge_state === 1;
-  const doors = s.door_status;
+  const doors = rawStatus.door_status ?? {};
+  const lockLabel = doors.vehicle_lock_status == null ? "—" : locked ? "已上锁" : "未上锁";
   const win = s.window_status ?? {};
   const tyre = s.tyre_status as Record<string, unknown> | undefined;
   const light = s.light_status ?? {};
@@ -208,8 +212,8 @@ export function VehicleHero({ status: s, power, variant = "new", busy = null, on
       y,
       tone: open ? "warn" : "ok",
       rows: [
-        ["车门", open ? "开启" : "关闭"],
-        ["车窗", windowPosLabel(win[winKey] ?? 0)],
+        ["车门", doors[doorKey] == null ? "—" : open ? "开启" : "关闭"],
+        ["车窗", win[winKey] == null ? "—" : windowPosLabel(win[winKey])],
       ],
     };
   };
@@ -236,7 +240,7 @@ export function VehicleHero({ status: s, power, variant = "new", busy = null, on
       x: 540,
       y: 150,
       tone: hoodOpen ? "warn" : "ok",
-      rows: [["状态", hoodOpen ? "开启" : "关闭"]],
+      rows: [["状态", doors.engine_hood_ajar_status == null ? "—" : hoodOpen ? "开启" : "关闭"]],
     },
     {
       id: "tail",
@@ -244,7 +248,7 @@ export function VehicleHero({ status: s, power, variant = "new", busy = null, on
       x: 205,
       y: 150,
       tone: tailOpen ? "warn" : "ok",
-      rows: [["状态", tailOpen ? "开启" : "关闭"]],
+      rows: [["状态", doors.tailgate_ajar_status == null ? "—" : tailOpen ? "开启" : "关闭"]],
     },
     {
       id: "port",
@@ -253,7 +257,7 @@ export function VehicleHero({ status: s, power, variant = "new", busy = null, on
       y: 84,
       tone: charging ? "ok" : portOpen ? "warn" : "idle",
       rows: [
-        ["充电口", portOpen ? "开启" : "关闭"],
+        ["充电口", doors.second_charge_port_ajar_status == null ? "—" : portOpen ? "开启" : "关闭"],
         ["充电状态", chargeStateLabel(s.soc_status.charge_state)],
         ["功率", formatChargingPowerKw(socExtra.charging_power)],
         ["限充", `${socExtra.lock_soc ?? "—"}%`],
@@ -267,12 +271,12 @@ export function VehicleHero({ status: s, power, variant = "new", busy = null, on
       place: "corner",
       tone: locked ? "ok" : "warn",
       rows: [
-        ["车锁", locked ? "已上锁" : "未上锁"],
+        ["车锁", lockLabel],
         ["车辆", vehicleStateLabel(s.exterior_status.vehicle_state)],
         ["车内设定", `${s.hvac_status.temperature}°C`],
         ["车外", `${s.hvac_status.outside_temperature}°C`],
         ["空调", s.hvac_status.air_conditioner_on ? "开启" : "关闭"],
-        ["天窗", windowPosLabel(win.sun_roof_posn ?? 0)],
+        ["天窗", win.sun_roof_posn == null ? "—" : windowPosLabel(win.sun_roof_posn)],
       ],
     },
     {
@@ -282,9 +286,9 @@ export function VehicleHero({ status: s, power, variant = "new", busy = null, on
       y: 150,
       tone: headOn || drlOn || parkOn ? "ok" : "idle",
       rows: [
-        ["大灯", onOff(light.head_light_on ?? 0)],
-        ["日行灯", onOff(light.day_ti_runng_li_sts ?? 0)],
-        ["示宽灯", parkOn ? "开启" : "关闭"],
+        ["大灯", onOff(light.head_light_on)],
+        ["日行灯", onOff(light.day_ti_runng_li_sts)],
+        ["示宽灯", light.parking_light_le_on == null && light.parking_light_ri_on == null ? "—" : parkOn ? "开启" : "关闭"],
       ],
     },
     {
@@ -316,7 +320,7 @@ export function VehicleHero({ status: s, power, variant = "new", busy = null, on
                 : "—",
             ],
           ]
-        : [["数据", "在「更新 Token」选 HAR 导入"]],
+        : [["数据", "在「导入与授权」中导入 HAR"]],
     },
   ];
 
@@ -346,8 +350,10 @@ export function VehicleHero({ status: s, power, variant = "new", busy = null, on
   );
   const tyreWarn = spots.some((spot) => spot.id.startsWith("tyre_") && spot.tone === "warn");
   const summary = [
-    doorsAllClosed && windowsAllClosed ? "车门车窗全关" : doorsAllClosed ? "车窗未关" : "车门未关",
-    tyreWarn ? "胎压需注意" : "胎压正常",
+    !["front_left", "front_right", "rear_left", "rear_right"].every(side =>
+      doors["door_ajar_" + side + "_status"] != null && win["win_" + side + "_posn"] != null
+    ) ? "门窗数据不全" : doorsAllClosed && windowsAllClosed ? "车门车窗全关" : doorsAllClosed ? "车窗未关" : "车门未关",
+    tyreWarn ? "胎压需注意" : spots.filter(item => item.id.startsWith("tyre_") && item.tone === "ok").length === 4 ? "胎压正常" : null,
     spot
       ? `家充桩${power?.realtime?.effective_state_desc ?? (spot.is_online ? "在线" : "离线")}${
           spot.reservation_state && spot.reservation_starttime ? `（预约 ${spot.reservation_starttime.slice(0, 5)}）` : ""
@@ -395,7 +401,7 @@ export function VehicleHero({ status: s, power, variant = "new", busy = null, on
           <div className="vehicle-hero-bar-fill" style={{ width: `${Math.max(0, Math.min(100, soc))}%` }} />
         </div>
         <div className="vehicle-hero-chips">
-          <span className={`hero-chip ${locked ? "ok" : "warn"}`}>{locked ? "已上锁" : "未上锁"}</span>
+          <span className={`hero-chip ${locked ? "ok" : "warn"}`}>{lockLabel}</span>
           <span className="hero-chip">{vehicleStateLabel(s.exterior_status.vehicle_state)}</span>
           <span className={`hero-chip ${charging ? "ok" : ""}`}>{chargeStateLabel(s.soc_status.charge_state)}</span>
         </div>
@@ -409,7 +415,7 @@ export function VehicleHero({ status: s, power, variant = "new", busy = null, on
             <span className="muted">车外</span>
           </div>
         </div>
-        <p className="muted vehicle-hero-hint">鼠标停在车上看轮胎、车门、充电口和家充桩</p>
+        <p className="muted vehicle-hero-hint">选择图中部件查看详情</p>
       </div>
 
       <div className="vehicle-hero-stage">
@@ -438,6 +444,7 @@ export function VehicleHero({ status: s, power, variant = "new", busy = null, on
           onPointerMove={hasSelectedPhoto ? onPhotoPointerMove : undefined}
           onPointerUp={hasSelectedPhoto ? finishPhotoDrag : undefined}
           onPointerCancel={hasSelectedPhoto ? finishPhotoDrag : undefined}
+          onLostPointerCapture={hasSelectedPhoto ? finishPhotoDrag : undefined}
           onKeyDown={hasSelectedPhoto ? onPhotoKeyDown : undefined}
           onClickCapture={
             hasSelectedPhoto
@@ -547,7 +554,7 @@ export function VehicleHero({ status: s, power, variant = "new", busy = null, on
               rx={4}
             />
             <text className="hero-roof-text" x={351} y={150} textAnchor="middle" transform="rotate(180 351 146)">
-              {locked ? "已上锁" : "未上锁"}
+              {lockLabel}
             </text>
           </g>
 
@@ -587,7 +594,7 @@ export function VehicleHero({ status: s, power, variant = "new", busy = null, on
         {adjust && <div className="hero-summary">{summary}</div>}
         {adjust && onAction && (
           <div className="hero-actions">
-            {HERO_ACTIONS.map((action) => (
+            {HERO_ACTIONS.filter(action => action.id !== "vehicle" || (!window.nioAccount && !workspaceKey)).map((action) => (
               <button
                 key={action.id}
                 type="button"

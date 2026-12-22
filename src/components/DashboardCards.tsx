@@ -177,8 +177,8 @@ function cardIcon(id: string): ReactNode {
 }
 
 
-function doorOpen(status: number): boolean {
-  return status !== 1;
+function doorOpen(status?: number): boolean | null {
+  return status == null ? null : status !== 1;
 }
 
 function EmptyHint() {
@@ -233,7 +233,15 @@ export const DashboardCards = memo(function DashboardCards({
     );
   }
   const soc = s.soc_status.soc;
-  const locked = s.door_status.vehicle_lock_status === 1;
+  const raw = data.data.status;
+  const locked = raw.door_status?.vehicle_lock_status === 1;
+  const lockLabel = raw.door_status?.vehicle_lock_status == null ? "—" : locked ? "已上锁" : "未上锁";
+  const blocks: Record<string, unknown> = {
+    modes: raw.offcar_mode_status, seat_heat: raw.heating_status, maintain: raw.maintain_status,
+    temperature: raw.hvac_status, exterior_detail: raw.exterior_status, light: raw.light_status,
+    tyre: raw.tyre_status, window: raw.window_status, doors_visual: raw.door_status,
+  };
+  const unavailable = (id: string) => id in blocks && !blocks[id];
   const socExtra = s.soc_status as Record<string, number | boolean>;
   const hvacExtra = s.hvac_status as Record<string, number | boolean>;
   const heatExtra = s.heating_status as Record<string, number>;
@@ -241,17 +249,17 @@ export const DashboardCards = memo(function DashboardCards({
   const defenderWarnCount = s.offcar_mode_status.defender_mode_warn_count ?? 0;
 
   const visualDoors = [
-    { label: "左前", open: doorOpen(s.door_status.door_ajar_front_left_status) },
-    { label: "右前", open: doorOpen(s.door_status.door_ajar_front_right_status) },
-    { label: "左后", open: doorOpen(s.door_status.door_ajar_rear_left_status) },
-    { label: "右后", open: doorOpen(s.door_status.door_ajar_rear_right_status) },
-    { label: "前备箱", open: doorOpen(s.door_status.engine_hood_ajar_status) },
-    { label: "尾门", open: doorOpen(s.door_status.tailgate_ajar_status) },
-    { label: "充电口", open: doorOpen(s.door_status.second_charge_port_ajar_status) },
+    { label: "左前", open: doorOpen(raw.door_status?.door_ajar_front_left_status) },
+    { label: "右前", open: doorOpen(raw.door_status?.door_ajar_front_right_status) },
+    { label: "左后", open: doorOpen(raw.door_status?.door_ajar_rear_left_status) },
+    { label: "右后", open: doorOpen(raw.door_status?.door_ajar_rear_right_status) },
+    { label: "前备箱", open: doorOpen(raw.door_status?.engine_hood_ajar_status) },
+    { label: "尾门", open: doorOpen(raw.door_status?.tailgate_ajar_status) },
+    { label: "充电口", open: doorOpen(raw.door_status?.second_charge_port_ajar_status) },
   ];
 
   const openCount = visualDoors.filter((d) => d.open).length;
-  const closedCount = visualDoors.length - openCount;
+  const closedCount = visualDoors.filter(d => d.open === false).length;
 
   const modes = [
     { label: "宠物模式", on: modeActive(s.offcar_mode_status.pet_mode) },
@@ -363,6 +371,9 @@ export const DashboardCards = memo(function DashboardCards({
         : { onShowRvs: () => showRvs(id) }),
     };
 
+    if (unavailable(id)) {
+      return <DashCard icon={cardIcon(id)} title={cardLabel(VEHICLE_CARDS, id)} {...chrome}><EmptyHint /></DashCard>;
+    }
     switch (id) {
       case "home_charger": {
         const spot = power?.spot;
@@ -383,7 +394,7 @@ export const DashboardCards = memo(function DashboardCards({
             {...chrome}
           >
             {!spot && (
-              <p className="muted card-empty-hint">在「数据同步 → 更新 Token」选择带加电页面的 HAR 文件</p>
+              <p className="muted card-empty-hint">在「导入与授权」中选择包含加电页面的 HAR 文件</p>
             )}
             {spot && (
               <BlockRows
@@ -494,7 +505,7 @@ export const DashboardCards = memo(function DashboardCards({
             badge={
               <StatusPill tone={locked ? "dark" : "warning"}>
                 <span className="pill-with-icon">
-                  <IconLock /> {locked ? "已上锁" : "未上锁"}
+                  <IconLock /> {lockLabel}
                 </span>
               </StatusPill>
             }
@@ -505,10 +516,10 @@ export const DashboardCards = memo(function DashboardCards({
               {visualDoors.map((d) => (
                 <div
                   key={d.label}
-                  className={`door-cell ${d.open ? "door-cell-open" : "door-cell-closed"}`}
-                  title={d.open ? "开启" : "关闭"}
+                  className={`door-cell ${d.open == null ? "" : d.open ? "door-cell-open" : "door-cell-closed"}`}
+                  title={d.open == null ? "暂无数据" : d.open ? "开启" : "关闭"}
                 >
-                  {d.label}
+                  {d.label}{d.open == null && " —"}
                 </div>
               ))}
             </div>
@@ -573,7 +584,7 @@ export const DashboardCards = memo(function DashboardCards({
             title="软件版本"
             badge={
               <StatusPill tone={fotaUpdating ? "warning" : "dark"}>
-                {fotaUpdating ? (fotaPercent != null ? `下载 ${fotaPercent}%` : "更新中") : "已是最新"}
+                {fotaUpdating ? (fotaPercent != null ? `下载 ${fotaPercent}%` : "更新中") : version ? "已是最新" : "暂无版本"}
               </StatusPill>
             }
             {...chrome}
@@ -696,6 +707,7 @@ export const DashboardCards = memo(function DashboardCards({
             ) : (
               <RowItem label="今日签到" value={<span className="muted">暂无数据，请刷新车辆</span>} />
             )}
+            {raw.connection_status && <>
             <RowItem
               label="车辆在线"
               value={<StatusPill tone="neutral">{s.connection_status.connected ? "是" : "否"}</StatusPill>}
@@ -709,6 +721,7 @@ export const DashboardCards = memo(function DashboardCards({
               value={<StatusPill tone="neutral">{s.connection_status.adc_connected ? "是" : "否"}</StatusPill>}
             />
             <RowItem label="连接更新" value={fmtTime(s.connection_status.update_time)} />
+            </>}
             <RowItem label="车况采样" value={fmtTime(s.soc_status.sample_time)} />
           </DashCard>
         );
@@ -954,10 +967,12 @@ export const DashboardCards = memo(function DashboardCards({
   };
 
   const smallSummary = (id: string): { text: string; tone: Tone } => {
+    if (unavailable(id)) return { text: "暂无数据", tone: "" };
     switch (id) {
       case "doors_visual":
-        if (openCount > 0) return { text: `${openCount} 处开启 · ${locked ? "已上锁" : "未上锁"}`, tone: "hot" };
-        return { text: `全部关闭 · ${locked ? "已上锁" : "未上锁"}`, tone: locked ? "" : "hot" };
+        if (openCount === 0 && closedCount !== visualDoors.length) return { text: lockLabel, tone: "" };
+        if (openCount > 0) return { text: `${openCount} 处开启 · ${lockLabel}`, tone: "hot" };
+        return { text: `全部关闭 · ${lockLabel}`, tone: locked ? "" : "hot" };
       case "window": {
         const w = (s.window_status ?? {}) as Record<string, number>;
         const open = ["win_front_left_posn", "win_front_right_posn", "win_rear_left_posn", "win_rear_right_posn"].filter(
@@ -1017,10 +1032,12 @@ export const DashboardCards = memo(function DashboardCards({
           tone: s.soc_status.charge_state === 1 ? "blue" : "",
         };
       case "software_gps":
+        if (!version) return { text: "暂无版本", tone: "" };
         return fotaUpdating
           ? { text: fotaPercent != null ? `更新中 ${fotaPercent}%` : "更新中", tone: "blue" }
           : { text: `v${version.replace(/^v/i, "")} · 已是最新`, tone: "" };
       case "connection":
+        if (!raw.connection_status) return { text: "暂无数据", tone: "" };
         return {
           text: `${s.connection_status.connected ? "在线" : "离线"}${checkin ? ` · 连签 ${checkin.continuous_days} 天` : ""}`,
           tone: s.connection_status.connected ? "" : "hot",
