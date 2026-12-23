@@ -1,0 +1,2491 @@
+/* NIO Mate · Workspace modules (plain ES module, no external dependencies). */
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const root = document.getElementById('root');
+const vehicleKey = new URLSearchParams(location.search).get('vehicle');
+const PRIMARY_ROUTES = new Set(['energy', 'drives', 'states', 'updates', 'geofences', 'settings']);
+
+const energyUi = {
+  kind: 'all',
+  fromValue: '',
+  toValue: '',
+  fromMs: null,
+  toMs: null,
+  limit: 100,
+  offset: 0,
+  selectedId: null,
+};
+const drivesUi = { selectedId: null };
+
+let activeSeq = 0;
+let lastRawHash = null;
+let currentInfo = null;
+let refreshCurrentView = () => {};
+let sampleTimer = 0;
+
+/* ---------- Formatting ---------- */
+
+const dateTimeFormat = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+const shortTimeFormat = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+const shortDateTimeFormat = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+const numberFormatCache = new Map();
+
+function finiteNumber(value) {
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const number = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function numberFormatter(digits) {
+  let formatter = numberFormatCache.get(digits);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: digits });
+    numberFormatCache.set(digits, formatter);
+  }
+  return formatter;
+}
+
+function formatNumber(value, digits = 2) {
+  const number = finiteNumber(value);
+  return number === null ? '—' : numberFormatter(digits).format(number);
+}
+
+function formatCount(value) {
+  const number = finiteNumber(value);
+  return number === null ? '—' : numberFormatter(0).format(Math.round(number));
+}
+
+function formatCost(value) {
+  const number = finiteNumber(value);
+  return number === null ? '—' : '¥' + formatNumber(number, 2);
+}
+
+function formatKwh(value) {
+  const number = finiteNumber(value);
+  return number === null ? '—' : formatNumber(number, 2) + ' kWh';
+}
+
+function formatPercent(value) {
+  const number = finiteNumber(value);
+  return number === null ? '—' : formatNumber(number, 1) + '%';
+}
+
+function formatDurationMin(value) {
+  const number = finiteNumber(value);
+  if (number === null) return '—';
+  const total = Math.max(0, Math.round(number));
+  if (total < 60) return total + ' 分钟';
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    const restHours = hours % 24;
+    return days + ' 天' + (restHours ? ' ' + restHours + ' 小时' : '');
+  }
+  return hours + ' 小时' + (minutes ? ' ' + minutes + ' 分钟' : '');
+}
+
+function formatDateTime(value) {
+  const number = finiteNumber(value);
+  return number === null || number <= 0 ? '—' : dateTimeFormat.format(new Date(number));
+}
+
+function formatShortTime(value) {
+  const number = finiteNumber(value);
+  return number === null || number <= 0 ? '—' : shortTimeFormat.format(new Date(number));
+}
+
+function formatCoord(lat, lng) {
+  const latitude = finiteNumber(lat);
+  const longitude = finiteNumber(lng);
+  if (latitude === null || longitude === null) return '—';
+  return latitude.toFixed(6) + ', ' + longitude.toFixed(6);
+}
+
+function formatSocPair(startSoc, endSoc) {
+  return formatPercent(startSoc) + ' → ' + formatPercent(endSoc);
+}
+
+function formatRangePair(startRange, endRange) {
+  const start = finiteNumber(startRange);
+  const end = finiteNumber(endRange);
+  return (start === null ? '—' : formatNumber(start, 1) + ' km') + ' → '
+    + (end === null ? '—' : formatNumber(end, 1) + ' km');
+}
+
+function formatMileagePair(startMileage, endMileage) {
+  const start = finiteNumber(startMileage);
+  const end = finiteNumber(endMileage);
+  return (start === null ? '—' : formatNumber(start, 1) + ' km') + ' → '
+    + (end === null ? '—' : formatNumber(end, 1) + ' km');
+}
+
+function formatPowerW(value) {
+  const number = finiteNumber(value);
+  return number === null ? '—' : formatNumber(number / 1000, 2) + ' kW';
+}
+
+function parseShanghaiDateTime(value) {
+  const text = String(value || '').trim();
+  if (!text) return null;
+  let iso = text;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(iso)) iso += ':00';
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(iso)) return Number.NaN;
+  const ms = Date.parse(iso + '+08:00');
+  return Number.isFinite(ms) ? ms : Number.NaN;
+}
+
+function formatShanghaiInput(ms) {
+  const number = finiteNumber(ms);
+  if (number === null) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(number));
+  const pick = type => parts.find(part => part.type === type)?.value || '';
+  return pick('year') + '-' + pick('month') + '-' + pick('day') + 'T' + pick('hour') + ':' + pick('minute');
+}
+
+/* ---------- Labels ---------- */
+
+const KIND_LABEL = { charge: '充电', swap: '换电' };
+const COST_SOURCE_LABEL = { manual: '手动', order: '订单', geofence: '围栏', none: '未计算' };
+const SESSION_SOURCE_LABEL = { positions: '遥测位置', swap_order: '换电订单', merged: '合并记录' };
+const ENERGY_SOURCE_LABEL = { soc_delta: 'SOC 差值估算', none: '无可用电量' };
+const CONFIDENCE_LABEL = { high: '高置信度', medium: '中置信度', low: '低置信度' };
+const STATE_META = {
+  parked: { label: '驻车', className: 'state-parked' },
+  driving: { label: '行驶', className: 'state-driving' },
+  charging: { label: '充电', className: 'state-charging' },
+  swap: { label: '换电', className: 'state-swap' },
+};
+const STATE_ORDER = ['parked', 'driving', 'charging', 'swap'];
+
+function kindLabel(kind) {
+  return KIND_LABEL[kind] || String(kind || '记录');
+}
+
+function costSourceLabel(source) {
+  return COST_SOURCE_LABEL[source] || '未计算';
+}
+
+function stateMeta(state) {
+  return STATE_META[state] || { label: state ? String(state) : '未知', className: 'state-unknown' };
+}
+
+/* ---------- DOM helpers ---------- */
+
+function appendChildren(node, children) {
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+function setProps(node, props = {}) {
+  for (const [key, value] of Object.entries(props)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key === 'class') node.className = value;
+    else if (key === 'text') node.textContent = value;
+    else if (key === 'on') {
+      for (const [eventName, handler] of Object.entries(value)) {
+        if (typeof handler === 'function') node.addEventListener(eventName, handler);
+      }
+    } else if (key === 'dataset') {
+      for (const [dataKey, dataValue] of Object.entries(value)) {
+        if (dataValue !== null && dataValue !== undefined) node.dataset[dataKey] = String(dataValue);
+      }
+    } else if (/^on/i.test(key)) {
+      // Event handlers must be registered with addEventListener; never emit inline attributes under CSP.
+      continue;
+    } else if (key === 'value' || key === 'checked' || key === 'disabled' || key === 'selected'
+      || key === 'hidden' || key === 'required' || key === 'open') {
+      node[key] = value;
+    } else if (value === true) {
+      node.setAttribute(key, '');
+    } else {
+      node.setAttribute(key, String(value));
+    }
+  }
+}
+
+function make(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  setProps(node, props);
+  appendChildren(node, children);
+  if (props.value !== undefined && props.value !== null && tag === 'select') node.value = String(props.value);
+  return node;
+}
+
+function svgEl(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === null || value === undefined || value === false) continue;
+    node.setAttribute(key, String(value));
+  }
+  appendChildren(node, children);
+  return node;
+}
+
+function clearNode(node) {
+  node.replaceChildren();
+  return node;
+}
+
+function showMessage(node, message) {
+  if (!node) return;
+  node.replaceChildren();
+  if (!message) {
+    node.hidden = true;
+    return;
+  }
+  node.textContent = message;
+  node.hidden = false;
+}
+
+function emptyCard(title, detail) {
+  return make('div', { class: 'empty-card', role: 'status' },
+    make('strong', { text: title }),
+    detail ? make('p', { text: detail }) : null);
+}
+
+function statusLine(text) {
+  return make('p', { class: 'status-line', role: 'status', text });
+}
+
+function badge(text, className = 'neutral') {
+  return make('span', { class: 'badge ' + className, text });
+}
+
+function kindBadge(kind) {
+  return badge(kindLabel(kind), kind === 'swap' ? 'kind-swap' : 'kind-charge');
+}
+
+function confidenceBadge(confidence) {
+  const tone = confidence === 'low' ? 'warn' : confidence === 'medium' ? 'medium' : 'neutral';
+  return badge(CONFIDENCE_LABEL[confidence] || '置信度未知', tone);
+}
+
+function costSourceBadge(source) {
+  const tone = source === 'manual' ? 'manual' : source === 'order' ? 'order'
+    : source === 'geofence' ? 'geofence' : 'neutral';
+  return badge(costSourceLabel(source), tone);
+}
+
+function field(labelText, control, hint) {
+  const label = make('label', { class: 'field' },
+    make('span', { class: 'field-label', text: labelText }),
+    control);
+  if (hint) label.append(make('span', { class: 'field-hint', text: hint }));
+  return label;
+}
+
+function checkboxField(labelText, control, hint) {
+  const label = make('label', { class: 'check-field' },
+    control,
+    make('span', { class: 'check-copy' },
+      make('span', { class: 'field-label', text: labelText }),
+      hint ? make('span', { class: 'field-hint', text: hint }) : null));
+  return label;
+}
+
+function pageHeader(title, subtitle, { onRefresh, actions = [], headingTag = 'h1' } = {}) {
+  const tools = make('div', { class: 'page-tools' });
+  if (onRefresh) {
+    tools.append(make('button', {
+      type: 'button', class: 'btn', text: '刷新',
+      on: { click: onRefresh },
+    }));
+  }
+  for (const action of actions) if (action) tools.append(action);
+  return make('header', { class: 'page-head' },
+    make('div', { class: 'page-head-copy' },
+      make(headingTag, { text: title }),
+      subtitle ? make('p', { class: 'page-sub', text: subtitle }) : null),
+    tools.childNodes.length ? tools : null);
+}
+
+function alertBox() {
+  const node = make('div', { class: 'alert', role: 'alert', hidden: true });
+  return node;
+}
+
+function noticeBox() {
+  const node = make('div', { class: 'notice', role: 'status', hidden: true });
+  return node;
+}
+
+function setPageAlert(node, error) {
+  showMessage(node, error ? (error instanceof Error ? error.message : String(error)) : '');
+}
+
+function makeKv(entries) {
+  const dl = make('dl', { class: 'kv' });
+  for (const entry of entries) {
+    if (!entry) continue;
+    const [label, value] = entry;
+    if (value === null || value === undefined) continue;
+    dl.append(make('div', {},
+      make('dt', { text: label }),
+      make('dd', {}, value instanceof Node ? value : String(value))));
+  }
+  return dl;
+}
+
+function tableCell(content, label, className) {
+  return make('td', { class: className || null, 'data-label': label },
+    content instanceof Node ? content : String(content));
+}
+
+function responsiveTable(headers, rows) {
+  const thead = make('thead', {},
+    make('tr', {}, headers.map(header => make('th', {
+      scope: 'col', class: header.align === 'right' ? 'num' : null, text: header.label,
+    }))));
+  const tbody = make('tbody');
+  for (const row of rows) {
+    const tr = make('tr');
+    for (const cell of row) {
+      const header = headers[cell.index];
+      tr.append(tableCell(cell.content, header.label, cell.className || (header.align === 'right' ? 'num' : null)));
+    }
+    tbody.append(tr);
+  }
+  return make('div', { class: 'table-wrap' }, make('table', { class: 'data-table' }, thead, tbody));
+}
+
+/* ---------- API ---------- */
+
+class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+function apiErrorMessage(status, serverMessage) {
+  if (status === 401) return '登录状态已失效，请重新登录';
+  if (status === 403) return '无权访问或请求被拒绝';
+  if (status === 409) return '当前车辆已切换，请刷新页面';
+  if (status === 404) return '未找到记录';
+  if (status === 400) return serverMessage || '请求内容格式不正确';
+  if (status === 0) return '网络连接失败，请稍后重试';
+  if (status === 500 && (!serverMessage || serverMessage === 'internal_error')) return '服务暂时不可用，请稍后重试';
+  return serverMessage || '请求失败，请稍后重试';
+}
+
+async function api(path, init = {}) {
+  const headers = new Headers(init.headers);
+  headers.set('X-Vehicle', vehicleKey);
+  if (init.body != null) headers.set('Content-Type', 'application/json');
+  let response;
+  try {
+    response = await fetch(path, { ...init, headers, credentials: 'same-origin' });
+  } catch {
+    throw new ApiError(0, apiErrorMessage(0));
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.ok === false) {
+    const message = apiErrorMessage(response.status, typeof data.error === 'string' ? data.error : '');
+    throw new ApiError(response.status, message);
+  }
+  return data;
+}
+
+function notifyParent(message) {
+  try {
+    if (window.parent && window.parent !== window) window.parent.postMessage(message, location.origin);
+  } catch {
+    /* Parent notifications are best-effort. */
+  }
+}
+
+function requestRefresh() {
+  notifyParent('refresh-state');
+  refreshCurrentView();
+}
+
+function queryPath(base, params) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === null || value === undefined || value === '') continue;
+    search.set(key, String(value));
+  }
+  const query = search.toString();
+  return query ? base + '?' + query : base;
+}
+
+/* ---------- Charts ---------- */
+
+function niceChartMax(value) {
+  const max = finiteNumber(value);
+  if (max === null || max <= 0) return 1;
+  return max * 1.15;
+}
+
+function buildLineChart({
+  samples,
+  valueOf,
+  domainStart,
+  domainEnd,
+  className,
+  ariaLabel,
+  yMaxOverride = null,
+  yMin = 0,
+}) {
+  const points = [];
+  for (const sample of samples) {
+    const t = finiteNumber(sample?.sampledAt);
+    const value = finiteNumber(valueOf(sample));
+    if (t === null || value === null) continue;
+    points.push({ t, value });
+  }
+  if (points.length === 0) return null;
+  const firstPoint = points[0];
+  const lastPoint = points[points.length - 1];
+  let xMin = finiteNumber(domainStart);
+  let xMax = finiteNumber(domainEnd);
+  if (xMin === null) xMin = firstPoint.t;
+  if (xMax === null) xMax = lastPoint.t;
+  xMin = Math.min(xMin, firstPoint.t);
+  xMax = Math.max(xMax, lastPoint.t);
+  if (xMax <= xMin) xMax = xMin + 1;
+  const maxValue = Math.max(...points.map(point => point.value), 0);
+  const yMax = yMaxOverride !== null ? yMaxOverride : niceChartMax(maxValue);
+
+  const wrap = make('div', { class: 'chart-wrap' });
+  let renderedWidth = 0;
+
+  function renderChart(width) {
+    // 1 SVG 单位 = 1 CSS 像素，避免窄屏下 viewBox 缩放导致坐标文字过小。
+    const w = Math.max(240, Math.round(width));
+    const narrow = w < 420;
+    const height = narrow ? 210 : 230;
+    const pad = { left: narrow ? 46 : 52, right: narrow ? 14 : 18, top: 14, bottom: 32 };
+    const plotW = w - pad.left - pad.right;
+    const plotH = height - pad.top - pad.bottom;
+    const yFloor = yMin;
+    const ySpan = Math.max(0.0001, yMax - yFloor);
+    const mapX = t => pad.left + ((t - xMin) / (xMax - xMin)) * plotW;
+    const mapY = value => pad.top + plotH - ((Math.max(yFloor, value) - yFloor) / ySpan) * plotH;
+
+    const chart = svgEl('svg', {
+      class: 'chart ' + (className || ''),
+      viewBox: '0 0 ' + w + ' ' + height,
+      width: w,
+      height,
+      role: 'img',
+      'aria-label': ariaLabel,
+      preserveAspectRatio: 'xMidYMid meet',
+    });
+
+    const ticks = [0, 0.5, 1];
+    for (const ratio of ticks) {
+      const value = yFloor + ySpan * ratio;
+      const y = mapY(value);
+      chart.append(svgEl('line', {
+        class: 'chart-grid',
+        x1: pad.left, y1: y, x2: w - pad.right, y2: y,
+      }));
+      const label = svgEl('text', {
+        class: 'chart-label', x: pad.left - 8, y: y + 4, 'text-anchor': 'end',
+      });
+      label.textContent = formatNumber(value, 1);
+      chart.append(label);
+    }
+
+    chart.append(svgEl('line', {
+      class: 'chart-axis',
+      x1: pad.left, y1: pad.top + plotH, x2: w - pad.right, y2: pad.top + plotH,
+    }));
+    chart.append(svgEl('line', {
+      class: 'chart-axis',
+      x1: pad.left, y1: pad.top, x2: pad.left, y2: pad.top + plotH,
+    }));
+
+    const sameDay = new Date(xMin).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
+      === new Date(xMax).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+    const axisFormat = sameDay ? shortTimeFormat : shortDateTimeFormat;
+    const labelPositions = narrow
+      ? [{ t: xMin, anchor: 'start' }, { t: xMax, anchor: 'end' }]
+      : [
+        { t: xMin, anchor: 'start' },
+        { t: xMin + (xMax - xMin) / 2, anchor: 'middle' },
+        { t: xMax, anchor: 'end' },
+      ];
+    for (const label of labelPositions) {
+      const text = svgEl('text', {
+        class: 'chart-label', x: mapX(label.t), y: height - 10, 'text-anchor': label.anchor,
+      });
+      text.textContent = axisFormat.format(new Date(label.t));
+      chart.append(text);
+    }
+
+    const pathData = points.map((point, index) => {
+      const command = index === 0 ? 'M' : 'L';
+      return command + mapX(point.t).toFixed(2) + ' ' + mapY(point.value).toFixed(2);
+    }).join(' ');
+    chart.append(svgEl('path', { class: 'chart-line', d: pathData }));
+
+    const dotRadius = points.length > 200 ? 2.5 : 4;
+    for (const point of points) {
+      chart.append(svgEl('circle', {
+        class: 'chart-dot',
+        cx: mapX(point.t).toFixed(2),
+        cy: mapY(point.value).toFixed(2),
+        r: dotRadius,
+      }));
+    }
+    clearNode(wrap);
+    wrap.append(chart);
+    renderedWidth = w;
+  }
+
+  function measuredChartWidth() {
+    const style = getComputedStyle(wrap);
+    const paddingX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+    const inner = wrap.clientWidth - paddingX;
+    return inner > 0 ? inner : 0;
+  }
+
+  function updateChart(force) {
+    const available = measuredChartWidth();
+    const width = available > 0 ? available : 640;
+    if (!force && Math.abs(width - renderedWidth) < 2) return;
+    renderChart(width);
+  }
+
+  renderChart(640);
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(() => {
+      if (!wrap.isConnected) {
+        observer.disconnect();
+        return;
+      }
+      updateChart(false);
+    });
+    observer.observe(wrap);
+  }
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      if (wrap.isConnected) updateChart(false);
+    });
+  }
+  return wrap;
+}
+
+function buildDriveMap(points, ariaLabel) {
+  const width = 640;
+  const height = 320;
+  const pad = 34;
+  const availW = width - pad * 2;
+  const availH = height - pad * 2;
+  const lats = points.map(point => finiteNumber(point.lat));
+  const lngs = points.map(point => finiteNumber(point.lng));
+  const minLat = Math.min(...lats);
+  const maxLat = Math.max(...lats);
+  const minLng = Math.min(...lngs);
+  const maxLng = Math.max(...lngs);
+  const meanLat = ((minLat + maxLat) / 2) * Math.PI / 180;
+  const lngFactor = Math.max(0.1, Math.cos(meanLat));
+  const xValues = lngs.map(lng => lng * lngFactor);
+  const minX = Math.min(...xValues);
+  const maxX = Math.max(...xValues);
+  const spanX = maxX - minX;
+  const spanY = maxLat - minLat;
+  const scaleX = spanX > 0 ? availW / spanX : null;
+  const scaleY = spanY > 0 ? availH / spanY : null;
+  const scale = scaleX !== null && scaleY !== null ? Math.min(scaleX, scaleY) : (scaleX ?? scaleY ?? 1);
+  const drawW = spanX * scale;
+  const drawH = spanY * scale;
+  const originX = pad + (availW - drawW) / 2;
+  const originY = pad + (availH - drawH) / 2;
+  const projected = points.map((point, index) => {
+    const x = spanX > 0 ? originX + (xValues[index] - minX) * scale : width / 2;
+    const y = spanY > 0 ? originY + (maxLat - lats[index]) * scale : height / 2;
+    return { x, y };
+  });
+
+  const svg = svgEl('svg', {
+    class: 'drive-map',
+    viewBox: '0 0 ' + width + ' ' + height,
+    role: 'img',
+    'aria-label': ariaLabel,
+    preserveAspectRatio: 'xMidYMid meet',
+  });
+  svg.append(svgEl('rect', {
+    class: 'drive-map-bg', x: 1, y: 1, width: width - 2, height: height - 2, rx: 12,
+  }));
+  svg.append(svgEl('polyline', {
+    class: 'drive-line',
+    fill: 'none',
+    points: projected.map(point => point.x.toFixed(2) + ',' + point.y.toFixed(2)).join(' '),
+  }));
+  const start = projected[0];
+  const end = projected[projected.length - 1];
+  svg.append(svgEl('circle', { class: 'drive-start', cx: start.x.toFixed(2), cy: start.y.toFixed(2), r: 6 }));
+  svg.append(svgEl('circle', { class: 'drive-end', cx: end.x.toFixed(2), cy: end.y.toFixed(2), r: 6 }));
+  return svg;
+}
+
+/* ---------- Energy page ---------- */
+
+function parseFilterValues(fromValue, toValue) {
+  const fromMs = fromValue ? parseShanghaiDateTime(fromValue) : null;
+  const toMs = toValue ? parseShanghaiDateTime(toValue) : null;
+  if (Number.isNaN(fromMs) || Number.isNaN(toMs)) return { error: '时间格式无效' };
+  if (fromMs !== null && toMs !== null && toMs <= fromMs) return { error: '结束时间必须晚于开始时间' };
+  return { fromMs, toMs };
+}
+
+function parseEnergyFilters() {
+  return parseFilterValues(energyUi.fromValue, energyUi.toValue);
+}
+
+function hasEnergyFilter(fromMs, toMs) {
+  return energyUi.kind !== 'all' || fromMs !== null || toMs !== null;
+}
+
+function energyFilterParams() {
+  const parsed = parseEnergyFilters();
+  if (parsed.error) return {};
+  const params = {};
+  if (energyUi.kind !== 'all') params.kind = energyUi.kind;
+  if (parsed.fromMs !== null) params.from = parsed.fromMs;
+  if (parsed.toMs !== null) params.to = parsed.toMs;
+  return params;
+}
+
+function summaryStatCard({ label, value, subLines = [], tone = '' }) {
+  const card = make('article', { class: 'stat-card' + (tone ? ' ' + tone : '') },
+    make('div', { class: 'stat-label', text: label }),
+    make('strong', { class: 'stat-value', text: value }));
+  if (subLines.length) {
+    const sub = make('div', { class: 'stat-sub' });
+    for (const line of subLines) sub.append(make('span', { text: line }));
+    card.append(sub);
+  }
+  return card;
+}
+
+function renderEnergySummary(container, summary) {
+  clearNode(container);
+  const s = summary || {};
+  const count = value => (finiteNumber(value) === null ? '—' : formatCount(value));
+  const kwh = value => (finiteNumber(value) === null ? '—' : formatKwh(value));
+  const cost = value => (finiteNumber(value) === null ? '—' : formatCost(value));
+  const duration = value => (finiteNumber(value) === null ? '—' : formatDurationMin(value));
+  const avg = finiteNumber(s.avgCostPerKwh);
+  container.append(
+    summaryStatCard({
+      label: '总补能次数',
+      value: count(s.sessionCount),
+      subLines: ['充电 ' + count(s.chargeCount) + ' 次 · 换电 ' + count(s.swapCount) + ' 次'],
+    }),
+    summaryStatCard({
+      label: '充电次数',
+      value: count(s.chargeCount),
+      subLines: ['充电电量 ' + kwh(s.chargeEnergyKwh)],
+      tone: 'charge',
+    }),
+    summaryStatCard({
+      label: '换电次数',
+      value: count(s.swapCount),
+      subLines: ['换电电量 ' + kwh(s.swapEnergyKwh)],
+      tone: 'swap',
+    }),
+    summaryStatCard({
+      label: '总电量',
+      value: kwh(s.energyKwh),
+      subLines: ['充电 ' + kwh(s.chargeEnergyKwh) + ' · 换电 ' + kwh(s.swapEnergyKwh)],
+    }),
+    summaryStatCard({
+      label: '总费用',
+      value: cost(s.cost),
+      subLines: [
+        '均价 ' + (avg === null ? '—' : '¥' + formatNumber(avg, 2) + '/kWh'),
+        '充电 ' + cost(s.chargeCost) + ' · 换电 ' + cost(s.swapCost),
+      ],
+    }),
+    summaryStatCard({
+      label: '总时长',
+      value: duration(s.durationMin),
+      subLines: ['充电 ' + duration(s.chargeDurationMin) + ' · 换电 ' + duration(s.swapDurationMin)],
+    }),
+  );
+}
+
+function placeholderEnergySummary(container) {
+  const labels = ['总补能次数', '充电次数', '换电次数', '总电量', '总费用', '总时长'];
+  clearNode(container);
+  for (const label of labels) {
+    container.append(summaryStatCard({ label, value: '—' }));
+  }
+}
+
+async function renderEnergyPage(ctx, info, reset) {
+  if (reset) {
+    energyUi.kind = info.source === 'orders' ? 'swap' : 'all';
+    energyUi.fromValue = '';
+    energyUi.toValue = '';
+    energyUi.fromMs = null;
+    energyUi.toMs = null;
+    energyUi.offset = 0;
+    energyUi.selectedId = null;
+  }
+  if (!energyUi.fromValue && energyUi.fromMs !== null) energyUi.fromValue = formatShanghaiInput(energyUi.fromMs);
+  if (!energyUi.toValue && energyUi.toMs !== null) energyUi.toValue = formatShanghaiInput(energyUi.toMs);
+
+  const alertEl = alertBox();
+  const noticeEl = noticeBox();
+  const summaryEl = make('section', { class: 'summary-grid', 'aria-label': '能源汇总' });
+  placeholderEnergySummary(summaryEl);
+
+  const listStatus = make('p', { class: 'status-line', role: 'status', text: '正在加载补能记录…' });
+  const listEl = make('div', { class: 'session-list' });
+  const paginationEl = make('div', { class: 'pagination' });
+  const detailEl = make('aside', { class: 'panel detail-panel', 'aria-label': '补能详情' },
+    statusLine('正在加载详情…'));
+  const monthlyBody = make('div', { class: 'monthly-body' });
+  const monthlyNote = make('p', { class: 'panel-sub', text: '按 Asia/Shanghai 月统计' });
+
+  const fromInput = make('input', {
+    type: 'datetime-local', name: 'from', step: '60', value: energyUi.fromValue,
+  });
+  const toInput = make('input', {
+    type: 'datetime-local', name: 'to', step: '60', value: energyUi.toValue,
+  });
+  const kindButtons = [];
+  const kindGroup = make('div', { class: 'segmented', role: 'group', 'aria-label': '能源类型筛选' });
+  for (const [value, label] of [['all', '全部'], ['charge', '充电'], ['swap', '换电']]) {
+    const button = make('button', {
+      type: 'button', 'aria-pressed': String(energyUi.kind === value),
+      dataset: { kind: value }, text: label,
+    });
+    button.addEventListener('click', () => {
+      if (energyUi.kind === value) return;
+      energyUi.kind = value;
+      energyUi.offset = 0;
+      energyUi.selectedId = null;
+      updateKindButtons();
+      void loadFiltered({ keepSelection: false });
+    });
+    kindButtons.push(button);
+    kindGroup.append(button);
+  }
+  function updateKindButtons() {
+    for (const button of kindButtons) {
+      button.setAttribute('aria-pressed', String(button.dataset.kind === energyUi.kind));
+    }
+  }
+  const applyButton = make('button', { type: 'submit', class: 'btn primary', text: '应用筛选' });
+  const clearButton = make('button', { type: 'button', class: 'btn', text: '清除筛选' });
+  const filterForm = make('form', { class: 'filters', on: { submit: event => {
+    event.preventDefault();
+    const nextFromValue = fromInput.value;
+    const nextToValue = toInput.value;
+    const parsed = parseFilterValues(nextFromValue, nextToValue);
+    if (parsed.error) {
+      setPageAlert(alertEl, parsed.error);
+      return;
+    }
+    setPageAlert(alertEl, '');
+    showMessage(noticeEl, '');
+    energyUi.fromValue = nextFromValue;
+    energyUi.toValue = nextToValue;
+    energyUi.fromMs = parsed.fromMs;
+    energyUi.toMs = parsed.toMs;
+    energyUi.offset = 0;
+    energyUi.selectedId = null;
+    void loadFiltered({ keepSelection: false });
+  } } },
+    make('div', { class: 'filter-row' },
+      field('类型', kindGroup),
+      field('开始时间', fromInput),
+      field('结束时间', toInput)),
+    make('div', { class: 'filter-actions' }, applyButton, clearButton));
+  clearButton.addEventListener('click', () => {
+    energyUi.kind = 'all';
+    energyUi.fromValue = '';
+    energyUi.toValue = '';
+    energyUi.fromMs = null;
+    energyUi.toMs = null;
+    energyUi.offset = 0;
+    energyUi.selectedId = null;
+    fromInput.value = '';
+    toInput.value = '';
+    updateKindButtons();
+    setPageAlert(alertEl, '');
+    showMessage(noticeEl, '');
+    void loadAll({ keepSelection: false });
+  });
+
+  const page = make('div', { class: 'page' },
+    pageHeader('能源', '统一管理充电与换电记录、费用和月度统计。', { onRefresh: requestRefresh }),
+    alertEl,
+    noticeEl,
+    summaryEl,
+    make('section', { class: 'panel', 'aria-labelledby': 'energy-sessions-heading' },
+      make('div', { class: 'panel-head' },
+        make('div', {},
+          make('h2', { id: 'energy-sessions-heading', text: '补能记录' }),
+          make('p', { class: 'panel-sub', text: '充电和换电均为独立类型；换电不会并入充电记录。' }))),
+      filterForm,
+      make('div', { class: 'energy-layout' },
+        make('div', { class: 'energy-list-column' },
+          listStatus,
+          listEl,
+          paginationEl),
+        detailEl)),
+    make('section', { class: 'panel', 'aria-labelledby': 'energy-monthly-heading' },
+      make('div', { class: 'panel-head' },
+        make('div', {},
+          make('h2', { id: 'energy-monthly-heading', text: '月度明细' }), monthlyNote)),
+      monthlyBody));
+  ctx.container.append(page);
+
+  let unfilteredSummary = null;
+  let detailSeq = 0;
+  let loadingSeq = 0;
+
+  function setFilterBusy(busy) {
+    for (const button of kindButtons) button.disabled = busy;
+    applyButton.disabled = busy;
+    clearButton.disabled = busy;
+    fromInput.disabled = busy;
+    toInput.disabled = busy;
+  }
+
+  function selectedSessionId(sessions, keepSelection) {
+    if (keepSelection && energyUi.selectedId && sessions.some(session => session.id === energyUi.selectedId)) {
+      return energyUi.selectedId;
+    }
+    return sessions.length ? sessions[0].id : null;
+  }
+
+  function renderPagination(total, limit, offset) {
+    clearNode(paginationEl);
+    if (!total) return;
+    const start = Math.min(total, offset + 1);
+    const end = Math.min(total, offset + limit);
+    const prev = make('button', { type: 'button', class: 'btn', text: '上一页', disabled: offset <= 0 });
+    const next = make('button', {
+      type: 'button', class: 'btn', text: '下一页',
+      disabled: offset + limit >= total,
+    });
+    prev.addEventListener('click', () => {
+      if (energyUi.offset <= 0) return;
+      energyUi.offset = Math.max(0, energyUi.offset - energyUi.limit);
+      energyUi.selectedId = null;
+      void loadFiltered({ keepSelection: false });
+    });
+    next.addEventListener('click', () => {
+      if (energyUi.offset + energyUi.limit >= total) return;
+      energyUi.offset += energyUi.limit;
+      energyUi.selectedId = null;
+      void loadFiltered({ keepSelection: false });
+    });
+    paginationEl.append(
+      make('span', { class: 'pagination-info', text: '第 ' + start + '–' + end + ' 条，共 ' + total + ' 条' }),
+      make('div', { class: 'pagination-actions' }, prev, next),
+    );
+  }
+
+  function renderSessionRow(session) {
+    const selected = session.id === energyUi.selectedId;
+    const title = session.stationName || session.geofenceName
+      || (session.kind === 'swap' ? '换电记录' : '充电记录');
+    const timeLine = formatDateTime(session.startAt) + ' – '
+      + (session.endAt !== null && session.endAt !== undefined ? formatDateTime(session.endAt) : '—')
+      + (session.durationMin !== null && session.durationMin !== undefined
+        ? ' · ' + formatDurationMin(session.durationMin) : '');
+    const summaryLine = formatSocPair(session.startSoc, session.endSoc) + ' · ' + formatKwh(session.energyKwh);
+    const side = make('span', { class: 'record-side' },
+      make('strong', { class: 'record-cost', text: formatCost(session.cost) }),
+      costSourceBadge(session.costSource),
+      confidenceBadge(session.confidence),
+      session.energySource === 'soc_delta' && finiteNumber(session.energyKwh) !== null
+        ? badge('估算', 'neutral') : null);
+    const button = make('button', {
+      type: 'button', class: 'record-row session-row', 'aria-pressed': String(selected),
+      dataset: { id: session.id },
+    },
+      make('span', { class: 'record-leading' }, kindBadge(session.kind)),
+      make('span', { class: 'record-main' },
+        make('strong', { class: 'record-title', text: title }),
+        make('span', { class: 'record-meta', text: timeLine }),
+        make('span', { class: 'record-meta', text: summaryLine })),
+      side);
+    button.addEventListener('click', () => {
+      energyUi.selectedId = session.id;
+      for (const row of listEl.querySelectorAll('.session-row')) {
+        row.setAttribute('aria-pressed', String(row.dataset.id === session.id));
+      }
+      void loadDetail(session.id);
+      if (window.matchMedia('(max-width: 960px)').matches) {
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        detailEl.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+      }
+    });
+    return button;
+  }
+
+  function renderSessionList(sessions, total, limit, offset, keepSelection) {
+    clearNode(listEl);
+    renderPagination(total, limit, offset);
+    if (!sessions.length) {
+      const active = hasEnergyFilter(energyUi.fromMs, energyUi.toMs);
+      listEl.append(emptyCard(
+        active ? '当前筛选条件下没有补能记录' : '还没有补能记录',
+        active ? '试试清除筛选或调整时间范围。' : '车辆充电或换电后，记录会显示在这里。',
+      ));
+      energyUi.selectedId = null;
+      clearNode(detailEl);
+      detailEl.append(emptyCard('暂无详情', '选择一条补能记录查看详情。'));
+      return;
+    }
+    for (const session of sessions) listEl.append(renderSessionRow(session));
+    const id = selectedSessionId(sessions, keepSelection);
+    energyUi.selectedId = id;
+    for (const row of listEl.querySelectorAll('.session-row')) {
+      row.setAttribute('aria-pressed', String(row.dataset.id === id));
+    }
+    if (id) void loadDetail(id);
+  }
+
+  function renderMonthly(summary) {
+    const rows = Array.isArray(summary?.monthly) ? summary.monthly : [];
+    clearNode(monthlyBody);
+    if (!rows.length) {
+      monthlyBody.append(emptyCard('暂无月度数据', hasEnergyFilter(energyUi.fromMs, energyUi.toMs)
+        ? '当前筛选条件下没有可汇总的月份。' : '产生补能记录后，这里会按月汇总。'));
+      return;
+    }
+    monthlyBody.append(responsiveTable(
+      [
+        { label: '月份' }, { label: '总次数', align: 'right' }, { label: '充电', align: 'right' },
+        { label: '换电', align: 'right' }, { label: '电量', align: 'right' }, { label: '费用', align: 'right' },
+      ],
+      rows.map(row => ([
+        { index: 0, content: row.month },
+        { index: 1, content: formatCount(row.sessionCount) },
+        { index: 2, content: formatCount(row.chargeCount), className: 'num charge-text' },
+        { index: 3, content: formatCount(row.swapCount), className: 'num swap-text' },
+        { index: 4, content: formatKwh(row.energyKwh) },
+        { index: 5, content: formatCost(row.cost) },
+      ])),
+    ));
+  }
+
+  function renderCostForm(session) {
+    const formAlert = make('div', { class: 'alert', role: 'alert', hidden: true });
+    const formStatus = make('p', { class: 'form-status', role: 'status' });
+    const costInput = make('input', {
+      type: 'number', name: 'cost', min: '0', max: '1000000000', step: '0.01',
+      inputmode: 'decimal', required: true,
+      value: finiteNumber(session.manualCost) !== null ? String(session.manualCost) : '',
+      placeholder: finiteNumber(session.manualCost) === null && finiteNumber(session.cost) !== null
+        ? '自动计算 ' + formatCost(session.cost) : '输入手动费用',
+    });
+    const notesInput = make('textarea', {
+      name: 'notes', maxlength: '500', rows: '2', placeholder: '可选备注，最多 500 字',
+    });
+    notesInput.value = session.notes || '';
+    const saveBtn = make('button', { type: 'submit', class: 'btn primary', text: '保存费用' });
+    const autoBtn = make('button', { type: 'button', class: 'btn', text: '恢复自动' });
+    let busy = false;
+
+    function setBusy(next) {
+      busy = next;
+      saveBtn.disabled = next;
+      autoBtn.disabled = next;
+      costInput.disabled = next;
+      notesInput.disabled = next;
+      saveBtn.textContent = next ? '保存中…' : '保存费用';
+    }
+
+    function readNotes() {
+      const raw = notesInput.value;
+      if (raw.length > 500) return { error: '备注过长' };
+      const trimmed = raw.trim();
+      return { value: trimmed ? trimmed : null };
+    }
+
+    async function submitCost(cost, { successMessage }) {
+      if (busy) return;
+      const notes = readNotes();
+      if (notes.error) {
+        showMessage(formAlert, notes.error);
+        formStatus.textContent = '';
+        return;
+      }
+      showMessage(formAlert, '');
+      formStatus.textContent = '';
+      setBusy(true);
+      try {
+        await api('/api/energy-sessions/' + encodeURIComponent(session.id) + '/cost', {
+          method: 'PUT',
+          body: JSON.stringify({ cost, notes: notes.value }),
+        });
+        if (!ctx.alive()) return;
+        notifyParent('refresh-state');
+        await loadAll({ keepSelection: true });
+        if (!ctx.alive()) return;
+        showMessage(noticeEl, successMessage);
+      } catch (error) {
+        if (!ctx.alive()) return;
+        setBusy(false);
+        showMessage(formAlert, error instanceof Error ? error.message : '保存费用失败');
+      }
+    }
+
+    saveBtn.addEventListener('click', event => {
+      event.preventDefault();
+      const raw = costInput.value.trim();
+      if (raw === '') {
+        showMessage(formAlert, '请输入费用，或点击“恢复自动”清除手动费用');
+        formStatus.textContent = '';
+        return;
+      }
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value < 0 || value > 1e9) {
+        showMessage(formAlert, '费用必须是非负数字');
+        formStatus.textContent = '';
+        return;
+      }
+      void submitCost(value, { successMessage: '费用已保存' });
+    });
+    autoBtn.addEventListener('click', () => {
+      void submitCost(null, { successMessage: '已恢复自动计费' });
+    });
+
+    const form = make('form', { class: 'cost-form', on: { submit: event => {
+      event.preventDefault();
+      saveBtn.click();
+    } } },
+      make('h4', { text: '编辑费用' }),
+      make('div', { class: 'field-row' },
+        field('手动费用（CNY）', costInput, '留空不能保存；点击“恢复自动”可清除手动费用。'),
+        field('备注', notesInput, '最多 500 字。')),
+      formAlert,
+      formStatus,
+      make('div', { class: 'form-actions' }, saveBtn, autoBtn));
+    return form;
+  }
+
+  function renderDetail(session, samples) {
+    clearNode(detailEl);
+    delete detailEl.dataset.error;
+    const title = session.stationName || session.geofenceName
+      || (session.kind === 'swap' ? '换电记录' : '充电记录');
+    const tags = make('div', { class: 'detail-tags' },
+      kindBadge(session.kind),
+      confidenceBadge(session.confidence),
+      session.energySource === 'soc_delta' && finiteNumber(session.energyKwh) !== null
+        ? badge('估算电量', 'neutral') : null,
+      session.kind === 'swap'
+        ? badge(session.orderNo ? '换电订单' : '位置估算', session.orderNo ? 'order' : 'warn') : null);
+
+    const kvEntries = [
+      ['开始时间', formatDateTime(session.startAt)],
+      ['结束时间', formatDateTime(session.endAt)],
+      ['时长', formatDurationMin(session.durationMin)],
+      ['SOC 变化', formatSocPair(session.startSoc, session.endSoc)],
+      ['续航变化', formatRangePair(session.startRangeKm, session.endRangeKm)],
+      ['里程变化', formatMileagePair(session.startMileage, session.endMileage)],
+      ['电量', make('span', {}, formatKwh(session.energyKwh),
+        finiteNumber(session.energyKwh) === null
+          ? make('span', { class: 'inline-note', text: ' 未知' })
+          : (session.energySource === 'soc_delta'
+            ? make('span', { class: 'inline-note', text: ' 估算' }) : null))],
+      ['最大功率', formatPowerW(session.maxPowerW)],
+      ['数据来源', SESSION_SOURCE_LABEL[session.source] || session.source || '—'],
+      ['电量依据', ENERGY_SOURCE_LABEL[session.energySource] || session.energySource || '—'],
+      ['站点', session.stationName || '—'],
+      ['地址', session.address || '—'],
+      ['坐标（WGS-84）', formatCoord(session.lat, session.lng)],
+      ['地理围栏', session.geofenceName || (session.geofenceId ? '已匹配围栏' : '未匹配')],
+    ];
+    if (session.kind === 'swap' || session.orderNo) {
+      kvEntries.splice(8, 0, ['换电订单号', session.orderNo || '尚未匹配订单']);
+    }
+
+    const costGrid = make('div', { class: 'cost-grid' },
+      make('div', { class: 'cost-cell' },
+        make('span', { class: 'cost-label', text: '订单费用' }),
+        make('strong', { text: formatCost(session.orderCost) })),
+      make('div', { class: 'cost-cell' },
+        make('span', { class: 'cost-label', text: '围栏费用' }),
+        make('strong', { text: formatCost(session.geofenceCost) })),
+      make('div', { class: 'cost-cell' },
+        make('span', { class: 'cost-label', text: '手动费用' }),
+        make('strong', { text: formatCost(session.manualCost) })),
+      make('div', { class: 'cost-cell effective' },
+        make('span', { class: 'cost-label', text: '生效费用' }),
+        make('strong', { text: formatCost(session.cost) }),
+        costSourceBadge(session.costSource)));
+
+    const curves = make('div', { class: 'curves' });
+    const powerSamples = samples.filter(sample => finiteNumber(sample.powerW) !== null);
+    if (powerSamples.length >= 2) {
+      curves.append(make('h4', { text: '功率曲线' }));
+      const chart = buildLineChart({
+        samples: powerSamples,
+        valueOf: sample => finiteNumber(sample.powerW) === null ? null : sample.powerW / 1000,
+        domainStart: session.startAt,
+        domainEnd: session.endAt ?? energyUiEnd(samples),
+        className: 'chart-power',
+        ariaLabel: '充电功率曲线，单位千瓦',
+      });
+      if (chart) curves.append(chart);
+      curves.append(make('p', { class: 'chart-note', text: '基于采样点绘制，不是 1 Hz 连续数据。' }));
+    } else {
+      curves.append(make('h4', { text: '功率曲线' }));
+      curves.append(make('p', { class: 'status-line', text: '采样点不足，无法绘制功率曲线' }));
+      const socSamples = samples.filter(sample => finiteNumber(sample.soc) !== null);
+      if (socSamples.length >= 2) {
+        curves.append(make('h4', { text: 'SOC 曲线（估算样本）' }));
+        const socChart = buildLineChart({
+          samples: socSamples,
+          valueOf: sample => sample.soc,
+          domainStart: session.startAt,
+          domainEnd: session.endAt ?? energyUiEnd(samples),
+          className: 'chart-soc',
+          ariaLabel: 'SOC 变化曲线，单位百分比',
+          yMaxOverride: 100,
+        });
+        if (socChart) curves.append(socChart);
+      }
+    }
+
+    const samplesSection = make('div', { class: 'samples-section' },
+      make('h4', { text: '采样明细' }));
+    if (samples.length) {
+      samplesSection.append(responsiveTable(
+        [{ label: '采样时间' }, { label: '功率', align: 'right' }, { label: 'SOC', align: 'right' }, { label: '续航', align: 'right' }],
+        samples.map(sample => ([
+          { index: 0, content: formatDateTime(sample.sampledAt) },
+          { index: 1, content: formatPowerW(sample.powerW) },
+          { index: 2, content: formatPercent(sample.soc) },
+          { index: 3, content: finiteNumber(sample.rangeKm) === null ? '—' : formatNumber(sample.rangeKm, 1) + ' km' },
+        ])),
+      ));
+    } else {
+      samplesSection.append(make('p', { class: 'status-line', text: '无采样明细' }));
+    }
+
+    detailEl.append(
+      make('div', { class: 'detail-head' },
+        make('div', {},
+          make('h3', { text: title }),
+          tags)),
+      make('h4', { text: '记录信息' }),
+      makeKv(kvEntries),
+      make('h4', { text: '费用' }),
+      make('p', { class: 'panel-sub', text: '生效规则：手动费用 > 订单费用 > 围栏费用 > 未计算。0 表示已知免费。' }),
+      costGrid,
+      renderCostForm(session),
+      curves,
+      samplesSection,
+    );
+  }
+
+  function energyUiEnd(samples) {
+    const times = samples.map(sample => finiteNumber(sample.sampledAt)).filter(value => value !== null);
+    return times.length ? Math.max(...times) : null;
+  }
+
+  function renderDetailError(error, fallbackId) {
+    clearNode(detailEl);
+    detailEl.dataset.error = '1';
+    detailEl.append(
+      make('h3', { text: '无法读取详情' }),
+      make('div', { class: 'alert', role: 'alert', text: error instanceof Error ? error.message : '加载详情失败' }),
+      make('div', { class: 'form-actions' },
+        make('button', {
+          type: 'button', class: 'btn', text: '重试',
+          on: { click: () => void loadDetail(fallbackId) },
+        })));
+  }
+
+  async function loadDetail(id) {
+    const request = ++detailSeq;
+    clearNode(detailEl);
+    delete detailEl.dataset.error;
+    detailEl.append(make('h3', { text: '补能详情' }), statusLine('正在加载详情…'));
+    try {
+      const data = await api('/api/energy-sessions/' + encodeURIComponent(id));
+      if (!ctx.alive() || request !== detailSeq || energyUi.selectedId !== id) return;
+      renderDetail(data.session, Array.isArray(data.samples) ? data.samples : []);
+    } catch (error) {
+      if (!ctx.alive() || request !== detailSeq) return;
+      renderDetailError(error, id);
+    }
+  }
+
+  async function loadFiltered({ keepSelection }) {
+    const request = ++loadingSeq;
+    const parsed = parseEnergyFilters();
+    if (parsed.error) {
+      setPageAlert(alertEl, parsed.error);
+      setFilterBusy(false);
+      return;
+    }
+    energyUi.fromMs = parsed.fromMs;
+    energyUi.toMs = parsed.toMs;
+    setFilterBusy(true);
+    listStatus.textContent = '正在加载补能记录…';
+    listStatus.hidden = false;
+    clearNode(listEl);
+    clearNode(paginationEl);
+    clearNode(detailEl);
+    detailEl.append(statusLine('正在加载详情…'));
+    setPageAlert(alertEl, '');
+    try {
+      const params = energyFilterParams();
+      const filtered = hasEnergyFilter(parsed.fromMs, parsed.toMs);
+      const listQuery = queryPath('/api/energy-sessions', {
+        ...params, limit: energyUi.limit, offset: energyUi.offset,
+      });
+      const summaryPromise = filtered
+        ? api(queryPath('/api/energy-summary', params))
+        : Promise.resolve(unfilteredSummary ? { summary: unfilteredSummary } : api('/api/energy-summary'));
+      const [listData, summaryData] = await Promise.all([
+        api(listQuery),
+        summaryPromise,
+      ]);
+      if (!ctx.alive() || request !== loadingSeq) return;
+      if (filtered) {
+        renderMonthly(summaryData.summary);
+        monthlyNote.textContent = '当前筛选 · 按 Asia/Shanghai 月统计';
+      } else {
+        const summary = summaryData.summary;
+        renderMonthly(summary);
+        monthlyNote.textContent = '全部记录 · 按 Asia/Shanghai 月统计';
+      }
+      const sessions = Array.isArray(listData.sessions) ? listData.sessions : [];
+      const total = finiteNumber(listData.total) ?? sessions.length;
+      const limit = finiteNumber(listData.limit) ?? energyUi.limit;
+      const offset = finiteNumber(listData.offset) ?? energyUi.offset;
+      if (!sessions.length && total > 0 && offset >= total) {
+        energyUi.offset = Math.max(0, Math.floor((total - 1) / energyUi.limit) * energyUi.limit);
+        setFilterBusy(false);
+        return loadFiltered({ keepSelection });
+      }
+      listStatus.textContent = total ? '共 ' + total + ' 条记录' : '暂无记录';
+      renderSessionList(sessions, total, limit, offset, keepSelection);
+    } catch (error) {
+      if (!ctx.alive() || request !== loadingSeq) return;
+      setPageAlert(alertEl, error);
+      listStatus.textContent = '加载失败';
+      clearNode(detailEl);
+      detailEl.append(emptyCard('无法加载详情', '请稍后刷新重试。'));
+    } finally {
+      if (ctx.alive() && request === loadingSeq) setFilterBusy(false);
+    }
+  }
+
+  async function loadAll({ keepSelection }) {
+    const request = ++loadingSeq;
+    setFilterBusy(true);
+    showMessage(noticeEl, '');
+    listStatus.textContent = '正在加载补能记录…';
+    listStatus.hidden = false;
+    setPageAlert(alertEl, '');
+    try {
+      const summaryData = await api('/api/energy-summary');
+      if (!ctx.alive() || request !== loadingSeq) return;
+      unfilteredSummary = summaryData.summary;
+      renderEnergySummary(summaryEl, unfilteredSummary);
+    } catch (error) {
+      if (!ctx.alive() || request !== loadingSeq) return;
+      setPageAlert(alertEl, error);
+      listStatus.textContent = '加载失败';
+      setFilterBusy(false);
+      return;
+    }
+    setFilterBusy(false);
+    await loadFiltered({ keepSelection });
+  }
+
+  await loadAll({ keepSelection: !reset });
+}
+
+/* ---------- Drives page ---------- */
+
+async function renderDrivesPage(ctx, reset) {
+  if (reset) drivesUi.selectedId = null;
+  const alertEl = alertBox();
+  const noticeEl = noticeBox();
+  const listStatus = make('p', { class: 'status-line', role: 'status', text: '正在加载行程…' });
+  const listEl = make('div', { class: 'record-list' });
+  const detailEl = make('aside', { class: 'panel detail-panel drive-detail', 'aria-label': '行程详情' },
+    statusLine('正在加载详情…'));
+
+  const page = make('div', { class: 'page' },
+    pageHeader('行程', '查看每次行驶的距离、能耗和路线轨迹。', { onRefresh: requestRefresh }),
+    alertEl,
+    noticeEl,
+    make('div', { class: 'split-layout' },
+      make('section', { class: 'panel list-panel', 'aria-labelledby': 'drives-heading' },
+        make('div', { class: 'panel-head' },
+          make('div', {},
+            make('h2', { id: 'drives-heading', text: '行程记录' }),
+            make('p', { class: 'panel-sub', text: '按开始时间倒序排列。' }))),
+        listStatus,
+        listEl),
+      detailEl));
+  ctx.container.append(page);
+
+  let detailSeq = 0;
+
+  function renderRow(drive) {
+    const selected = drive.id === drivesUi.selectedId;
+    const button = make('button', {
+      type: 'button', class: 'record-row drive-row', 'aria-pressed': String(selected),
+      dataset: { id: drive.id },
+    },
+      make('span', { class: 'record-leading' }, badge('行程', 'neutral')),
+      make('span', { class: 'record-main' },
+        make('strong', { class: 'record-title', text: formatDateTime(drive.startAt) }),
+        make('span', { class: 'record-meta', text: '距离 ' + formatNumber(drive.distanceKm, 1) + ' km · 时长 '
+          + formatDurationMin(drive.durationMin) + ' · 能耗 ' + formatKwh(drive.energyKwh) }),
+        make('span', { class: 'record-meta', text: 'SOC ' + formatSocPair(drive.startSoc, drive.endSoc)
+          + ' · 起 ' + formatCoord(drive.startLat, drive.startLng) + ' · 终 ' + formatCoord(drive.endLat, drive.endLng) })),
+      make('span', { class: 'record-side' },
+        make('strong', { class: 'record-cost', text: formatNumber(drive.distanceKm, 1) + ' km' }),
+        make('span', { class: 'inline-note', text: formatDurationMin(drive.durationMin) })));
+    button.addEventListener('click', () => {
+      drivesUi.selectedId = drive.id;
+      for (const row of listEl.querySelectorAll('.drive-row')) {
+        row.setAttribute('aria-pressed', String(row.dataset.id === drive.id));
+      }
+      void loadDriveDetail(drive);
+      if (window.matchMedia('(max-width: 960px)').matches) {
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        detailEl.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+      }
+    });
+    return button;
+  }
+
+  function renderDriveSummary(drive) {
+    return make('div', { class: 'metric-grid' },
+      make('div', { class: 'metric' },
+        make('span', { class: 'metric-label', text: '距离' }),
+        make('strong', { text: formatNumber(drive.distanceKm, 1) + ' km' })),
+      make('div', { class: 'metric' },
+        make('span', { class: 'metric-label', text: '时长' }),
+        make('strong', { text: formatDurationMin(drive.durationMin) })),
+      make('div', { class: 'metric' },
+        make('span', { class: 'metric-label', text: '能耗' }),
+        make('strong', { text: formatKwh(drive.energyKwh) })),
+      make('div', { class: 'metric' },
+        make('span', { class: 'metric-label', text: 'SOC' }),
+        make('strong', { text: formatSocPair(drive.startSoc, drive.endSoc) })));
+  }
+
+  function renderDriveDetail(drive, positions) {
+    clearNode(detailEl);
+    delete detailEl.dataset.error;
+    const validPositions = (Array.isArray(positions) ? positions : []).filter(position =>
+      finiteNumber(position.sampledAt) !== null
+      && finiteNumber(position.lat) !== null && finiteNumber(position.lng) !== null);
+
+    const mapSection = make('div', { class: 'drive-map-section' });
+    if (validPositions.length >= 2) {
+      mapSection.append(make('h4', { text: '路线轨迹' }));
+      const map = buildDriveMap(validPositions, '行程路线图，共 ' + validPositions.length + ' 个轨迹点');
+      mapSection.append(make('div', { class: 'chart-wrap map-wrap' }, map));
+      mapSection.append(make('div', { class: 'map-legend' },
+        make('span', { class: 'legend-item' },
+          make('span', { class: 'swatch drive-start-swatch' }), '起点'),
+        make('span', { class: 'legend-item' },
+          make('span', { class: 'swatch drive-end-swatch' }), '终点'),
+        make('span', { class: 'inline-note', text: '共 ' + validPositions.length + ' 个轨迹点' })));
+    } else {
+      mapSection.append(make('h4', { text: '路线轨迹' }));
+      mapSection.append(make('p', { class: 'status-line', text: '轨迹采样点不足，无法绘制路线。' }));
+      mapSection.append(make('div', { class: 'coord-list' },
+        make('span', { text: '起点坐标：' + formatCoord(drive.startLat, drive.startLng) }),
+        make('span', { text: '终点坐标：' + formatCoord(drive.endLat, drive.endLng) })));
+    }
+
+    detailEl.append(
+      make('div', { class: 'detail-head' },
+        make('div', {},
+          make('h3', { text: '行程详情' }),
+          make('p', { class: 'panel-sub', text: formatDateTime(drive.startAt) + ' – ' + formatDateTime(drive.endAt) }))),
+      renderDriveSummary(drive),
+      mapSection,
+      make('h4', { text: '行程信息' }),
+      makeKv([
+        ['开始时间', formatDateTime(drive.startAt)],
+        ['结束时间', formatDateTime(drive.endAt)],
+        ['距离', formatNumber(drive.distanceKm, 1) + ' km'],
+        ['时长', formatDurationMin(drive.durationMin)],
+        ['平均速度', drive.avgSpeedKmh === null || drive.avgSpeedKmh === undefined ? '—' : formatNumber(drive.avgSpeedKmh, 1) + ' km/h'],
+        ['最高速度', drive.maxSpeedKmh === null || drive.maxSpeedKmh === undefined ? '—' : formatNumber(drive.maxSpeedKmh, 1) + ' km/h'],
+        ['SOC 变化', formatSocPair(drive.startSoc, drive.endSoc)],
+        ['续航变化', formatRangePair(drive.startRangeKm, drive.endRangeKm)],
+        ['里程变化', formatMileagePair(drive.startMileage, drive.endMileage)],
+        ['能耗', formatKwh(drive.energyKwh)],
+        ['起点坐标（WGS-84）', formatCoord(drive.startLat, drive.startLng)],
+        ['终点坐标（WGS-84）', formatCoord(drive.endLat, drive.endLng)],
+      ]),
+    );
+  }
+
+  function renderDriveDetailError(error, drive) {
+    clearNode(detailEl);
+    detailEl.dataset.error = '1';
+    detailEl.append(
+      make('h3', { text: '行程详情' }),
+      make('div', { class: 'alert', role: 'alert', text: error instanceof Error ? error.message : '加载行程详情失败' }));
+    if (drive) {
+      detailEl.append(
+        renderDriveSummary(drive),
+        make('div', { class: 'coord-list' },
+          make('span', { text: '起点坐标：' + formatCoord(drive.startLat, drive.startLng) }),
+          make('span', { text: '终点坐标：' + formatCoord(drive.endLat, drive.endLng) })));
+    }
+    detailEl.append(make('div', { class: 'form-actions' },
+      make('button', {
+        type: 'button', class: 'btn', text: '重试',
+        on: { click: () => void loadDriveDetail(drive) },
+      })));
+  }
+
+  async function loadDriveDetail(drive) {
+    if (!drive) return;
+    const request = ++detailSeq;
+    clearNode(detailEl);
+    delete detailEl.dataset.error;
+    detailEl.append(make('h3', { text: '行程详情' }), statusLine('正在加载轨迹…'));
+    try {
+      const data = await api('/api/drives/' + encodeURIComponent(drive.id));
+      if (!ctx.alive() || request !== detailSeq) return;
+      renderDriveDetail(data.drive || drive, data.positions);
+    } catch (error) {
+      if (!ctx.alive() || request !== detailSeq) return;
+      renderDriveDetailError(error, drive);
+    }
+  }
+
+  async function loadDrives() {
+    setPageAlert(alertEl, '');
+    showMessage(noticeEl, '');
+    listStatus.textContent = '正在加载行程…';
+    listStatus.hidden = false;
+    clearNode(listEl);
+    clearNode(detailEl);
+    detailEl.append(statusLine('正在加载详情…'));
+    try {
+      const data = await api('/api/drives');
+      if (!ctx.alive()) return;
+      const drives = Array.isArray(data.drives) ? data.drives : [];
+      clearNode(listEl);
+      if (!drives.length) {
+        listStatus.textContent = '暂无行程';
+        listEl.append(emptyCard('还没有行程记录', '车辆行驶并产生足够采样后，行程会显示在这里。'));
+        clearNode(detailEl);
+        detailEl.append(emptyCard('暂无行程详情', '完成一次行驶后再来查看路线。'));
+        return;
+      }
+      listStatus.textContent = '共 ' + drives.length + ' 条行程';
+      let selected = drives.find(drive => drive.id === drivesUi.selectedId);
+      if (!selected) {
+        selected = drives[0];
+        drivesUi.selectedId = selected.id;
+      }
+      for (const drive of drives) listEl.append(renderRow(drive));
+      for (const row of listEl.querySelectorAll('.drive-row')) {
+        row.setAttribute('aria-pressed', String(row.dataset.id === drivesUi.selectedId));
+      }
+      void loadDriveDetail(selected);
+    } catch (error) {
+      if (!ctx.alive()) return;
+      setPageAlert(alertEl, error);
+      listStatus.textContent = '加载失败';
+    }
+  }
+
+  await loadDrives();
+}
+
+/* ---------- States page ---------- */
+
+async function renderStatesPage(ctx, options = {}) {
+  const embedded = Boolean(options.embedded);
+  const alertEl = alertBox();
+  const noticeEl = noticeBox();
+  const legendEl = make('div', { class: 'legend', 'aria-label': '状态图例' });
+  for (const state of STATE_ORDER) {
+    const meta = STATE_META[state];
+    legendEl.append(make('span', { class: 'legend-item' },
+      make('span', { class: 'swatch ' + meta.className }),
+      meta.label));
+  }
+  const timelineWrap = make('div', { class: 'state-timeline-wrap' });
+  const summaryEl = make('div', { class: 'state-summary' });
+  const listStatus = make('p', { class: 'status-line', role: 'status', text: '正在加载车辆状态…' });
+  const listEl = make('div', { class: 'state-list' });
+
+  const page = make('div', { class: 'page' + (embedded ? ' embedded' : '') },
+    pageHeader('车辆状态', '驻车、行驶、充电和换电的时间线；换电为独立状态。', {
+      onRefresh: embedded ? null : requestRefresh,
+      headingTag: embedded ? 'h2' : 'h1',
+    }),
+    alertEl,
+    noticeEl,
+    make('section', { class: 'panel' },
+      make('div', { class: 'panel-head' },
+        make('div', {},
+          make('h2', { text: '状态图例' }),
+          make('p', { class: 'panel-sub', text: '四种状态使用不同颜色与文字标签。' }))),
+      legendEl,
+      timelineWrap),
+    summaryEl,
+    make('section', { class: 'panel' },
+      make('div', { class: 'panel-head' },
+        make('div', {},
+          make('h2', { text: '状态记录' }),
+          make('p', { class: 'panel-sub', text: '按开始时间倒序排列；未结束的状态显示为进行中。' }))),
+      listStatus,
+      listEl));
+  ctx.container.append(page);
+
+  function renderTimeline(states, now) {
+    clearNode(timelineWrap);
+    const sorted = [...states].sort((a, b) => finiteNumber(a.startAt) - finiteNumber(b.startAt));
+    if (!sorted.length) return;
+    const firstStart = finiteNumber(sorted[0].startAt) ?? now;
+    let lastEnd = firstStart;
+    const segments = [];
+    for (const state of sorted) {
+      const start = finiteNumber(state.startAt);
+      if (start === null) continue;
+      const end = finiteNumber(state.endAt) ?? now;
+      const duration = Math.max(1, end - start);
+      lastEnd = Math.max(lastEnd, end);
+      const meta = stateMeta(state.state);
+      segments.push({ state, meta, start, end, duration });
+    }
+    const total = Math.max(1, lastEnd - firstStart);
+    const bar = make('div', {
+      class: 'state-bar', role: 'img',
+      'aria-label': '车辆状态时间线，从 ' + formatDateTime(firstStart) + ' 到 ' + formatDateTime(lastEnd),
+    });
+    for (const segment of segments) {
+      const node = make('span', { class: 'state-seg ' + segment.meta.className });
+      // 按真实起止时间百分比定位，不设最小宽度与间隔；段数再多也不会把末尾进行中段挤出可视区。
+      const startPct = Math.min(100, Math.max(0, ((segment.start - firstStart) / total) * 100));
+      const endPct = Math.min(100, Math.max(startPct, ((segment.end - firstStart) / total) * 100));
+      node.style.left = startPct.toFixed(4) + '%';
+      node.style.width = (endPct - startPct).toFixed(4) + '%';
+      const endText = finiteNumber(segment.state.endAt) === null ? '进行中' : formatDateTime(segment.state.endAt);
+      node.setAttribute('title', segment.meta.label + ' · ' + formatDateTime(segment.state.startAt) + ' – ' + endText);
+      bar.append(node);
+    }
+    timelineWrap.append(
+      bar,
+      make('div', { class: 'timeline-bounds' },
+        make('span', { text: formatDateTime(firstStart) }),
+        make('span', { text: formatDateTime(lastEnd) })));
+  }
+
+  function renderSummary(states, now) {
+    clearNode(summaryEl);
+    const stats = new Map();
+    for (const state of states) {
+      const key = state.state;
+      const entry = stats.get(key) || { count: 0, duration: 0, ongoing: false };
+      entry.count += 1;
+      const start = finiteNumber(state.startAt) ?? now;
+      const end = finiteNumber(state.endAt);
+      entry.duration += Math.max(0, (end ?? now) - start);
+      if (end === null) entry.ongoing = true;
+      stats.set(key, entry);
+    }
+    for (const stateKey of STATE_ORDER) {
+      const meta = STATE_META[stateKey];
+      const entry = stats.get(stateKey) || { count: 0, duration: 0, ongoing: false };
+      summaryEl.append(make('article', { class: 'stat-card state-card ' + meta.className },
+        make('div', { class: 'stat-label' },
+          make('span', { class: 'swatch ' + meta.className }),
+          meta.label),
+        make('strong', { class: 'stat-value', text: formatCount(entry.count) + ' 段' }),
+        make('div', { class: 'stat-sub' },
+          make('span', { text: '累计 ' + formatDurationMin(entry.duration / 60000) + (entry.ongoing ? '（含进行中）' : '') }))));
+    }
+  }
+
+  function renderList(states, now) {
+    clearNode(listEl);
+    const sorted = [...states].sort((a, b) => finiteNumber(b.startAt) - finiteNumber(a.startAt));
+    if (!sorted.length) {
+      listEl.append(emptyCard('还没有车辆状态记录', '车辆采样后，状态时间线会显示在这里。'));
+      return;
+    }
+    const rows = sorted.map(state => {
+      const meta = stateMeta(state.state);
+      const start = finiteNumber(state.startAt);
+      const end = finiteNumber(state.endAt);
+      const ongoing = end === null;
+      const duration = (ongoing ? now : end) - (start ?? now);
+      return [
+        { index: 0, content: badge(meta.label, meta.className + '-badge') },
+        { index: 1, content: formatDateTime(start) },
+        { index: 2, content: ongoing ? badge('进行中', 'ongoing') : formatDateTime(end) },
+        { index: 3, content: (ongoing ? '进行中 · ' : '') + formatDurationMin(duration / 60000) },
+      ];
+    });
+    listEl.append(responsiveTable(
+      [{ label: '状态' }, { label: '开始时间' }, { label: '结束时间' }, { label: '时长' }],
+      rows,
+    ));
+  }
+
+  async function loadStates() {
+    setPageAlert(alertEl, '');
+    showMessage(noticeEl, '');
+    listStatus.textContent = '正在加载车辆状态…';
+    listStatus.hidden = false;
+    clearNode(listEl);
+    try {
+      const data = await api('/api/vehicle-states');
+      if (!ctx.alive()) return;
+      const states = Array.isArray(data.states) ? data.states : [];
+      const now = Date.now();
+      if (!states.length) {
+        listStatus.textContent = '暂无状态记录';
+        clearNode(summaryEl);
+        clearNode(timelineWrap);
+        timelineWrap.append(emptyCard('暂无状态时间线', '车辆采样后会自动生成状态时间线。'));
+        clearNode(listEl);
+        listEl.append(emptyCard('还没有车辆状态记录', '车辆采样后，状态列表会显示在这里。'));
+        return;
+      }
+      listStatus.textContent = '共 ' + states.length + ' 段状态';
+      renderTimeline(states, now);
+      renderSummary(states, now);
+      renderList(states, now);
+    } catch (error) {
+      if (!ctx.alive()) return;
+      setPageAlert(alertEl, error);
+      listStatus.textContent = '加载失败';
+    }
+  }
+
+  await loadStates();
+}
+
+/* ---------- Updates page ---------- */
+
+async function renderUpdatesPage(ctx, options = {}) {
+  const embedded = Boolean(options.embedded);
+  const alertEl = alertBox();
+  const noticeEl = noticeBox();
+  const listStatus = make('p', { class: 'status-line', role: 'status', text: '正在加载软件更新…' });
+  const summaryEl = make('div', { class: 'update-summary' });
+  const timelineEl = make('ol', { class: 'timeline' });
+
+  const page = make('div', { class: 'page' + (embedded ? ' embedded' : '') },
+    pageHeader('软件更新', '记录车机软件版本的变更时间线。', {
+      onRefresh: embedded ? null : requestRefresh,
+      headingTag: embedded ? 'h2' : 'h1',
+    }),
+    alertEl,
+    noticeEl,
+    summaryEl,
+    make('section', { class: 'panel' },
+      make('div', { class: 'panel-head' },
+        make('div', {},
+          make('h2', { text: '版本时间线' }),
+          make('p', { class: 'panel-sub', text: '按开始时间倒序排列；最新记录的结束时间为空表示当前版本。' }))),
+      listStatus,
+      timelineEl));
+  ctx.container.append(page);
+
+  async function loadUpdates() {
+    setPageAlert(alertEl, '');
+    showMessage(noticeEl, '');
+    listStatus.textContent = '正在加载软件更新…';
+    listStatus.hidden = false;
+    timelineEl.classList.remove('is-empty');
+    clearNode(timelineEl);
+    clearNode(summaryEl);
+    try {
+      const data = await api('/api/software-updates');
+      if (!ctx.alive()) return;
+      const updates = Array.isArray(data.updates) ? data.updates : [];
+      if (!updates.length) {
+        listStatus.textContent = '暂无软件更新记录';
+        timelineEl.classList.add('is-empty');
+        timelineEl.append(make('li', { class: 'timeline-empty' },
+          emptyCard('还没有软件更新记录', '车辆上报新的软件版本后会显示在这里。')));
+        return;
+      }
+      listStatus.textContent = '共 ' + updates.length + ' 条版本记录';
+      timelineEl.classList.remove('is-empty');
+      const sorted = [...updates].sort((a, b) => (finiteNumber(b.startAt) ?? 0) - (finiteNumber(a.startAt) ?? 0));
+      const latest = sorted.find(update => update.endAt === null || update.endAt === undefined) || sorted[0];
+      summaryEl.append(make('article', { class: 'stat-card' },
+        make('div', { class: 'stat-label', text: '当前版本' }),
+        make('strong', { class: 'stat-value version-value', text: latest.version || '—' }),
+        make('div', { class: 'stat-sub' },
+          make('span', { text: '自 ' + formatDateTime(latest.startAt) + ' 起' }))));
+      for (const update of sorted) {
+        const end = finiteNumber(update.endAt);
+        const ongoing = update.endAt === null || update.endAt === undefined;
+        const duration = ongoing || end === null ? null : Math.max(0, (end - (finiteNumber(update.startAt) ?? end)) / 60000);
+        timelineEl.append(make('li', { class: 'timeline-item' + (ongoing ? ' current' : '') },
+          make('article', { class: 'update-card' },
+            make('div', { class: 'update-card-head' },
+              make('h3', { text: update.version || '未知版本' }),
+              ongoing ? badge('当前版本', 'kind-charge') : null),
+            makeKv([
+              ['开始时间', formatDateTime(update.startAt)],
+              ['结束时间', ongoing ? '当前版本' : formatDateTime(update.endAt)],
+              ['时长', ongoing ? '—' : formatDurationMin(duration)],
+            ]))));
+      }
+    } catch (error) {
+      if (!ctx.alive()) return;
+      setPageAlert(alertEl, error);
+      listStatus.textContent = '加载失败';
+    }
+  }
+
+  await loadUpdates();
+}
+
+/* ---------- Log page (legacy alias) ---------- */
+
+async function renderLogPage(ctx) {
+  const statesSlot = make('div', { class: 'page-part' });
+  const updatesSlot = make('div', { class: 'page-part' });
+  const page = make('div', { class: 'page log-page' },
+    pageHeader('车辆日志', '车辆状态时间线与软件版本更新记录。', { onRefresh: requestRefresh }),
+    statesSlot,
+    updatesSlot);
+  ctx.container.append(page);
+  await Promise.all([
+    renderStatesPage({ ...ctx, container: statesSlot }, { embedded: true }),
+    renderUpdatesPage({ ...ctx, container: updatesSlot }, { embedded: true }),
+  ]);
+}
+
+/* ---------- Geofences page ---------- */
+
+function parseGeofenceInput(values) {
+  const name = values.name.trim();
+  if (name.length < 1 || name.length > 80) return { error: '请输入 1 到 80 个字符的围栏名称' };
+  const lat = values.lat.trim() === '' ? Number.NaN : Number(values.lat);
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90) return { error: '纬度必须是 -90 到 90 之间的数字' };
+  const lng = values.lng.trim() === '' ? Number.NaN : Number(values.lng);
+  if (!Number.isFinite(lng) || lng < -180 || lng > 180) return { error: '经度必须是 -180 到 180 之间的数字' };
+  const radiusM = values.radiusM.trim() === '' ? Number.NaN : Number(values.radiusM);
+  if (!Number.isFinite(radiusM) || radiusM <= 0 || radiusM > 100000) {
+    return { error: '半径必须大于 0 且不超过 100000 米' };
+  }
+  const parseRate = raw => {
+    const text = raw.trim();
+    if (text === '') return 0;
+    const number = Number(text);
+    return Number.isFinite(number) && number >= 0 && number <= 100000 ? number : null;
+  };
+  const costPerKwh = parseRate(values.costPerKwh);
+  const costPerMinute = parseRate(values.costPerMinute);
+  const sessionFee = parseRate(values.sessionFee);
+  if (costPerKwh === null || costPerMinute === null || sessionFee === null) {
+    return { error: '费率必须是 0 到 100000 之间的数字' };
+  }
+  if (values.notes.length > 500) return { error: '备注过长' };
+  const notes = values.notes.trim();
+  return {
+    payload: {
+      name,
+      lat,
+      lng,
+      radiusM,
+      costPerKwh,
+      costPerMinute,
+      sessionFee,
+      notes: notes ? notes : null,
+    },
+  };
+}
+
+async function renderGeofencesPage(ctx) {
+  const alertEl = alertBox();
+  const noticeEl = noticeBox();
+  const listStatus = make('p', { class: 'status-line', role: 'status', text: '正在加载地理围栏…' });
+  const listEl = make('div', { class: 'geofence-grid' });
+  const newButton = make('button', { type: 'button', class: 'btn primary', text: '新建围栏' });
+  let activeDialog = null;
+
+  function closeActiveDialog() {
+    if (activeDialog && activeDialog.isConnected) activeDialog.close();
+    activeDialog = null;
+  }
+
+  const page = make('div', { class: 'page' },
+    pageHeader('地理围栏', '围栏内发生的充电或换电记录会按费率估算费用；坐标为 WGS-84。', {
+      onRefresh: requestRefresh,
+      actions: [newButton],
+    }),
+    alertEl,
+    noticeEl,
+    make('section', { class: 'panel' },
+      make('div', { class: 'panel-head' },
+        make('div', {},
+          make('h2', { text: '围栏列表' }),
+          make('p', { class: 'panel-sub', text: '费用计算为叠加式：电量费 + 时长费 + 单次服务费。' }))),
+      listStatus,
+      listEl));
+  ctx.container.append(page);
+
+  function openGeofenceDialog(fence) {
+    closeActiveDialog();
+    const editing = Boolean(fence);
+    const nameInput = make('input', {
+      type: 'text', name: 'name', maxlength: '80', required: true,
+      value: fence?.name || '', placeholder: '如 家附近充电站',
+    });
+    const latInput = make('input', {
+      type: 'number', name: 'lat', step: 'any', required: true, inputmode: 'decimal',
+      value: fence?.lat ?? '', placeholder: '如 31.2304',
+    });
+    const lngInput = make('input', {
+      type: 'number', name: 'lng', step: 'any', required: true, inputmode: 'decimal',
+      value: fence?.lng ?? '', placeholder: '如 121.4737',
+    });
+    const radiusInput = make('input', {
+      type: 'number', name: 'radiusM', step: 'any', required: true, inputmode: 'decimal',
+      value: fence?.radiusM ?? '', placeholder: '如 200',
+    });
+    const kwhInput = make('input', {
+      type: 'number', name: 'costPerKwh', step: '0.01', min: '0', max: '100000',
+      inputmode: 'decimal', value: fence?.costPerKwh ?? '0',
+    });
+    const minuteInput = make('input', {
+      type: 'number', name: 'costPerMinute', step: '0.01', min: '0', max: '100000',
+      inputmode: 'decimal', value: fence?.costPerMinute ?? '0',
+    });
+    const feeInput = make('input', {
+      type: 'number', name: 'sessionFee', step: '0.01', min: '0', max: '100000',
+      inputmode: 'decimal', value: fence?.sessionFee ?? '0',
+    });
+    const notesInput = make('textarea', {
+      name: 'notes', maxlength: '500', rows: '3', placeholder: '可选备注，最多 500 字',
+    });
+    notesInput.value = fence?.notes || '';
+    const errorEl = make('div', { class: 'alert', role: 'alert', hidden: true });
+    const cancelBtn = make('button', { type: 'button', class: 'btn', text: '取消' });
+    const submitBtn = make('button', { type: 'submit', class: 'btn primary', text: editing ? '保存修改' : '创建围栏' });
+    let busy = false;
+
+    const form = make('form', {
+      class: 'dialog-form', novalidate: true,
+      on: { submit: event => {
+        event.preventDefault();
+        if (busy) return;
+        const parsed = parseGeofenceInput({
+          name: nameInput.value,
+          lat: latInput.value,
+          lng: lngInput.value,
+          radiusM: radiusInput.value,
+          costPerKwh: kwhInput.value,
+          costPerMinute: minuteInput.value,
+          sessionFee: feeInput.value,
+          notes: notesInput.value,
+        });
+        if (parsed.error) {
+          showMessage(errorEl, parsed.error);
+          return;
+        }
+        showMessage(errorEl, '');
+        busy = true;
+        submitBtn.disabled = true;
+        cancelBtn.disabled = true;
+        submitBtn.textContent = '保存中…';
+        const request = editing
+          ? api('/api/geofences/' + encodeURIComponent(fence.id), { method: 'PUT', body: JSON.stringify(parsed.payload) })
+          : api('/api/geofences', { method: 'POST', body: JSON.stringify(parsed.payload) });
+        request.then(() => {
+          if (!ctx.alive()) return;
+          notifyParent('refresh-state');
+          showMessage(noticeEl, editing ? '地理围栏已更新' : '地理围栏已创建');
+          dialog.close();
+          void loadGeofences();
+        }).catch(error => {
+          if (!ctx.alive()) return;
+          busy = false;
+          submitBtn.disabled = false;
+          cancelBtn.disabled = false;
+          submitBtn.textContent = editing ? '保存修改' : '创建围栏';
+          showMessage(errorEl, error instanceof Error ? error.message : '保存围栏失败');
+        });
+      } },
+    },
+      make('div', { class: 'form-grid' },
+        field('名称', nameInput),
+        field('纬度（WGS-84）', latInput, '-90 到 90'),
+        field('经度（WGS-84）', lngInput, '-180 到 180'),
+        field('半径（米）', radiusInput, '大于 0，最大 100000'),
+        field('电费（元/度）', kwhInput, '按估算电量计费'),
+        field('服务费（元/分钟）', minuteInput, '按补能时长计费'),
+        field('单次服务费（元）', feeInput, '每次补能固定收取'),
+        field('备注', notesInput, '最多 500 字')),
+      make('p', { class: 'field-hint', text: '三项费率相加；不使用某项时填 0。修改围栏后，历史记录费用会自动重算。' }),
+      errorEl,
+      make('div', { class: 'form-actions' }, cancelBtn, submitBtn));
+
+    const dialog = make('dialog', { class: 'modal', 'aria-label': editing ? '编辑地理围栏' : '新建地理围栏' },
+      make('div', { class: 'modal-body' },
+        make('div', { class: 'modal-head' },
+          make('h2', { text: editing ? '编辑地理围栏' : '新建地理围栏' }),
+          make('button', { type: 'button', class: 'btn ghost', text: '关闭', 'aria-label': '关闭对话框' })),
+        form));
+    const closeBtn = dialog.querySelector('.modal-head button');
+    closeBtn.addEventListener('click', () => dialog.close());
+    cancelBtn.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => {
+      if (activeDialog === dialog) activeDialog = null;
+      dialog.remove();
+    });
+    ctx.container.append(dialog);
+    activeDialog = dialog;
+    dialog.showModal();
+    nameInput.focus();
+  }
+
+  function openDeleteDialog(fence) {
+    closeActiveDialog();
+    const errorEl = make('div', { class: 'alert', role: 'alert', hidden: true });
+    const cancelBtn = make('button', { type: 'button', class: 'btn', text: '取消' });
+    const deleteBtn = make('button', { type: 'button', class: 'btn danger', text: '确认删除' });
+    let busy = false;
+
+    const dialog = make('dialog', { class: 'modal', 'aria-label': '删除地理围栏' },
+      make('div', { class: 'modal-body' },
+        make('div', { class: 'modal-head' },
+          make('h2', { text: '删除地理围栏' }),
+          make('button', { type: 'button', class: 'btn ghost', text: '关闭', 'aria-label': '关闭对话框' })),
+        make('p', { text: '确定删除“' + fence.name + '”吗？该围栏匹配过的补能记录会重新计算费用，历史记录不会删除。' }),
+        errorEl,
+        make('div', { class: 'form-actions' }, cancelBtn, deleteBtn)));
+    const closeBtn = dialog.querySelector('.modal-head button');
+    cancelBtn.addEventListener('click', () => dialog.close());
+    closeBtn.addEventListener('click', () => dialog.close());
+    deleteBtn.addEventListener('click', () => {
+      if (busy) return;
+      busy = true;
+      cancelBtn.disabled = true;
+      deleteBtn.disabled = true;
+      deleteBtn.textContent = '删除中…';
+      showMessage(errorEl, '');
+      api('/api/geofences/' + encodeURIComponent(fence.id), { method: 'DELETE' }).then(() => {
+        if (!ctx.alive()) return;
+        notifyParent('refresh-state');
+        showMessage(noticeEl, '地理围栏已删除');
+        dialog.close();
+        void loadGeofences();
+      }).catch(error => {
+        if (!ctx.alive()) return;
+        busy = false;
+        cancelBtn.disabled = false;
+        deleteBtn.disabled = false;
+        deleteBtn.textContent = '确认删除';
+        showMessage(errorEl, error instanceof Error ? error.message : '删除围栏失败');
+      });
+    });
+    dialog.addEventListener('close', () => {
+      if (activeDialog === dialog) activeDialog = null;
+      dialog.remove();
+    });
+    ctx.container.append(dialog);
+    activeDialog = dialog;
+    dialog.showModal();
+    cancelBtn.focus();
+  }
+
+  function renderGeofenceCard(fence) {
+    const actions = make('div', { class: 'card-actions' });
+    const editBtn = make('button', { type: 'button', class: 'btn', text: '编辑' });
+    const deleteBtn = make('button', { type: 'button', class: 'btn danger', text: '删除' });
+    editBtn.addEventListener('click', () => openGeofenceDialog(fence));
+    deleteBtn.addEventListener('click', () => openDeleteDialog(fence));
+    actions.append(editBtn, deleteBtn);
+    return make('article', { class: 'card geofence-card' },
+      make('h3', { text: fence.name }),
+      makeKv([
+        ['中心坐标（WGS-84）', formatCoord(fence.lat, fence.lng)],
+        ['半径', formatNumber(fence.radiusM, 1) + ' 米'],
+        ['电费', formatCost(fence.costPerKwh) + ' / kWh'],
+        ['服务费', formatCost(fence.costPerMinute) + ' / 分钟'],
+        ['单次服务费', formatCost(fence.sessionFee)],
+      ]),
+      fence.notes ? make('p', { class: 'geofence-notes', text: fence.notes }) : null,
+      actions);
+  }
+
+  async function loadGeofences() {
+    setPageAlert(alertEl, '');
+    listStatus.textContent = '正在加载地理围栏…';
+    listStatus.hidden = false;
+    clearNode(listEl);
+    try {
+      const data = await api('/api/geofences');
+      if (!ctx.alive()) return;
+      const fences = Array.isArray(data.geofences) ? data.geofences : [];
+      clearNode(listEl);
+      if (!fences.length) {
+        listStatus.textContent = '暂无地理围栏';
+        listEl.append(emptyCard('还没有地理围栏', '新建围栏后，落在围栏范围内的补能记录会自动按费率估算费用。'));
+        return;
+      }
+      listStatus.textContent = '共 ' + fences.length + ' 个地理围栏';
+      for (const fence of fences) listEl.append(renderGeofenceCard(fence));
+    } catch (error) {
+      if (!ctx.alive()) return;
+      setPageAlert(alertEl, error);
+      listStatus.textContent = '加载失败';
+    }
+  }
+
+  newButton.addEventListener('click', () => openGeofenceDialog(null));
+  await loadGeofences();
+}
+
+/* ---------- Settings page ---------- */
+
+async function renderSettingsPage(ctx) {
+  const alertEl = alertBox();
+  const noticeEl = noticeBox();
+  const loadStatus = make('p', { class: 'status-line', role: 'status', text: '正在加载设置…' });
+
+  const carError = make('div', { class: 'alert', role: 'alert', hidden: true });
+  const carStatus = make('p', { class: 'form-status', role: 'status' });
+  const usableInput = make('input', {
+    type: 'number', name: 'usableKwh', step: 'any', min: '0', max: '1000',
+    inputmode: 'decimal', placeholder: '75',
+  });
+  const lfpInput = make('input', { type: 'checkbox', name: 'lfpBattery' });
+  const carRangeSelect = make('select', { name: 'preferredRange' },
+    make('option', { value: 'rated', text: '标准续航（rated）' }),
+    make('option', { value: 'ideal', text: '实际续航（ideal）' }));
+  const carSave = make('button', { type: 'submit', class: 'btn primary', text: '保存车辆设置', disabled: true });
+  const carForm = make('form', { class: 'settings-form', novalidate: true },
+    field('可用电池容量（kWh）', usableInput, '可选，须大于 0 且小于 1000；留空保持当前设置，默认 75 kWh。'),
+    checkboxField('磷酸铁锂电池（LFP）', lfpInput, '用于按电池类型显示充电建议。'),
+    field('默认续航显示', carRangeSelect),
+    carError,
+    carStatus,
+    make('div', { class: 'form-actions' }, carSave));
+
+  const globalError = make('div', { class: 'alert', role: 'alert', hidden: true });
+  const globalStatus = make('p', { class: 'form-status', role: 'status' });
+  const unitLengthSelect = make('select', { name: 'unitOfLength' },
+    make('option', { value: 'km', text: '公里（km）' }),
+    make('option', { value: 'mi', text: '英里（mi）' }));
+  const unitTempSelect = make('select', { name: 'unitOfTemperature' },
+    make('option', { value: 'C', text: '摄氏度（°C）' }),
+    make('option', { value: 'F', text: '华氏度（°F）' }));
+  const globalRangeSelect = make('select', { name: 'preferredRange' },
+    make('option', { value: 'rated', text: '标准续航（rated）' }),
+    make('option', { value: 'ideal', text: '实际续航（ideal）' }));
+  const themeSelect = make('select', { name: 'themeMode' },
+    make('option', { value: 'light', text: '浅色' }),
+    make('option', { value: 'system', text: '跟随系统' }),
+    make('option', { value: 'dark', text: '深色' }));
+  const languageInput = make('input', {
+    type: 'text', name: 'language', maxlength: '32', placeholder: 'zh',
+  });
+  const globalSave = make('button', { type: 'submit', class: 'btn primary', text: '保存全局设置', disabled: true });
+  const globalForm = make('form', { class: 'settings-form', novalidate: true },
+    field('长度单位', unitLengthSelect),
+    field('温度单位', unitTempSelect),
+    field('默认续航显示', globalRangeSelect),
+    field('主题偏好', themeSelect, '按偏好保存；Docker 看板当前保持浅色主题。'),
+    field('界面语言', languageInput, '语言代码，如 zh 或 en。'),
+    globalError,
+    globalStatus,
+    make('div', { class: 'form-actions' }, globalSave));
+
+  const page = make('div', { class: 'page' },
+    pageHeader('设置', '配置车辆能耗估算参数与全局显示偏好。', { onRefresh: requestRefresh }),
+    alertEl,
+    noticeEl,
+    loadStatus,
+    make('div', { class: 'settings-grid' },
+      make('section', { class: 'panel' },
+        make('div', { class: 'panel-head' },
+          make('div', {},
+            make('h2', { text: '车辆设置' }),
+            make('p', { class: 'panel-sub', text: '用于当前车辆的能耗与续航估算。' }))),
+        carForm),
+      make('section', { class: 'panel' },
+        make('div', { class: 'panel-head' },
+          make('div', {},
+            make('h2', { text: '全局设置' }),
+            make('p', { class: 'panel-sub', text: '保存单位为与显示偏好，供看板与后续功能使用。' }))),
+        globalForm)));
+  ctx.container.append(page);
+
+  let loaded = false;
+  let carBusy = false;
+  let globalBusy = false;
+
+  function setSaveDisabled(disabled) {
+    carSave.disabled = disabled || !loaded || carBusy;
+    globalSave.disabled = disabled || !loaded || globalBusy;
+  }
+
+  function populateCar(settings) {
+    const s = settings || {};
+    usableInput.value = finiteNumber(s.usableKwh) === null ? '' : String(s.usableKwh);
+    lfpInput.checked = Boolean(s.lfpBattery);
+    carRangeSelect.value = s.preferredRange === 'ideal' ? 'ideal' : 'rated';
+  }
+
+  function populateGlobal(settings) {
+    const s = settings || {};
+    unitLengthSelect.value = s.unitOfLength === 'mi' ? 'mi' : 'km';
+    unitTempSelect.value = s.unitOfTemperature === 'F' ? 'F' : 'C';
+    globalRangeSelect.value = s.preferredRange === 'ideal' ? 'ideal' : 'rated';
+    themeSelect.value = ['light', 'system', 'dark'].includes(s.themeMode) ? s.themeMode : 'system';
+    languageInput.value = typeof s.language === 'string' && s.language ? s.language : 'zh';
+  }
+
+  async function loadSettings({ silent = false } = {}) {
+    if (!silent) {
+      setPageAlert(alertEl, '');
+      showMessage(noticeEl, '');
+      loadStatus.textContent = '正在加载设置…';
+      loadStatus.hidden = false;
+    }
+    try {
+      const [carData, globalData] = await Promise.all([
+        api('/api/car-settings'),
+        api('/api/global-settings'),
+      ]);
+      if (!ctx.alive()) return;
+      populateCar(carData.settings);
+      populateGlobal(globalData.settings);
+      loaded = true;
+      setPageAlert(alertEl, '');
+      if (!silent) loadStatus.textContent = '';
+      loadStatus.hidden = true;
+      setSaveDisabled(false);
+    } catch (error) {
+      if (!ctx.alive()) return;
+      loaded = false;
+      loadStatus.textContent = silent ? '' : '设置加载失败';
+      loadStatus.hidden = Boolean(silent);
+      setSaveDisabled(true);
+      setPageAlert(alertEl, error);
+    }
+  }
+
+  carForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (carBusy || !loaded) return;
+    showMessage(carError, '');
+    carStatus.textContent = '';
+    const rawUsable = usableInput.value.trim();
+    const patch = {
+      lfpBattery: lfpInput.checked,
+      preferredRange: carRangeSelect.value === 'ideal' ? 'ideal' : 'rated',
+    };
+    if (rawUsable !== '') {
+      const usableKwh = Number(rawUsable);
+      if (!Number.isFinite(usableKwh) || usableKwh <= 0 || usableKwh >= 1000) {
+        showMessage(carError, '可用电池容量必须大于 0 且小于 1000 kWh');
+        return;
+      }
+      patch.usableKwh = usableKwh;
+    }
+    carBusy = true;
+    setSaveDisabled(true);
+    carSave.textContent = '保存中…';
+    api('/api/car-settings', { method: 'PUT', body: JSON.stringify(patch) }).then(async () => {
+      if (!ctx.alive()) return;
+      notifyParent('refresh-state');
+      await loadSettings({ silent: true });
+      if (!ctx.alive()) return;
+      carStatus.textContent = '车辆设置已保存';
+      showMessage(noticeEl, '');
+    }).catch(error => {
+      if (!ctx.alive()) return;
+      showMessage(carError, error instanceof Error ? error.message : '保存车辆设置失败');
+    }).finally(() => {
+      if (!ctx.alive()) return;
+      carBusy = false;
+      carSave.textContent = '保存车辆设置';
+      setSaveDisabled(false);
+    });
+  });
+
+  globalForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (globalBusy || !loaded) return;
+    showMessage(globalError, '');
+    globalStatus.textContent = '';
+    const language = languageInput.value.trim();
+    if (!language) {
+      showMessage(globalError, '请输入界面语言代码');
+      return;
+    }
+    if (language.length > 32) {
+      showMessage(globalError, '语言代码最多 32 个字符');
+      return;
+    }
+    const payload = {
+      unitOfLength: unitLengthSelect.value === 'mi' ? 'mi' : 'km',
+      unitOfTemperature: unitTempSelect.value === 'F' ? 'F' : 'C',
+      preferredRange: globalRangeSelect.value === 'ideal' ? 'ideal' : 'rated',
+      themeMode: ['light', 'system', 'dark'].includes(themeSelect.value) ? themeSelect.value : 'system',
+      language,
+    };
+    globalBusy = true;
+    setSaveDisabled(true);
+    globalSave.textContent = '保存中…';
+    api('/api/global-settings', { method: 'PUT', body: JSON.stringify(payload) }).then(async () => {
+      if (!ctx.alive()) return;
+      notifyParent('refresh-state');
+      await loadSettings({ silent: true });
+      if (!ctx.alive()) return;
+      globalStatus.textContent = '全局设置已保存';
+      showMessage(noticeEl, '');
+    }).catch(error => {
+      if (!ctx.alive()) return;
+      showMessage(globalError, error instanceof Error ? error.message : '保存全局设置失败');
+    }).finally(() => {
+      if (!ctx.alive()) return;
+      globalBusy = false;
+      globalSave.textContent = '保存全局设置';
+      setSaveDisabled(false);
+    });
+  });
+
+  await loadSettings();
+}
+
+/* ---------- Legacy / fallback pages ---------- */
+
+function renderLinkCard({ title, message, links = [] }) {
+  const list = make('div', { class: 'link-list' });
+  for (const [label, href, primary] of links) {
+    list.append(make('a', { class: 'btn' + (primary ? ' primary' : ''), href, text: label }));
+  }
+  return make('div', { class: 'page' },
+    pageHeader(title),
+    make('section', { class: 'panel fallback-card' },
+      make('h2', { text: '模块视图调整' }),
+      make('p', { text: message }),
+      list));
+}
+
+function renderDetailsPage(ctx) {
+  ctx.container.append(renderLinkCard({
+    title: '车辆详情',
+    message: '车辆详情已拆分到独立页面：能源记录、行程轨迹、车辆状态与设置。请选择要查看的内容。',
+    links: [
+      ['查看能源记录', '#energy', true],
+      ['查看行程', '#drives'],
+      ['查看车辆状态', '#states'],
+      ['打开设置', '#settings'],
+    ],
+  }));
+}
+
+function renderLegacyFallback(ctx, route) {
+  const title = route === 'tasks' ? '自动任务' : '积分签到';
+  const message = route === 'tasks'
+    ? '自动任务已从模块视图中移出，当前页面不再包含任务面板。你可以继续查看能源记录或调整设置。'
+    : '积分签到已从模块视图中移出，当前页面不再包含签到面板。你可以继续查看能源记录或调整设置。';
+  ctx.container.append(renderLinkCard({
+    title,
+    message,
+    links: [['前往能源', '#energy', true], ['打开设置', '#settings']],
+  }));
+}
+
+/* ---------- Routing / bootstrap ---------- */
+
+function resolveRoute(rawHash) {
+  const raw = String(rawHash || '').trim();
+  switch (raw) {
+    case '':
+      return { route: 'energy', source: 'energy' };
+    case 'energy':
+    case 'drives':
+    case 'states':
+    case 'updates':
+    case 'geofences':
+    case 'settings':
+      return { route: raw, source: raw };
+    case 'trips':
+      return { route: 'drives', source: 'trips' };
+    case 'trends':
+      return { route: 'energy', source: 'trends' };
+    case 'orders':
+      return { route: 'energy', source: 'orders' };
+    case 'sync':
+      return { route: 'settings', source: 'sync' };
+    case 'geo':
+      return { route: 'geofences', source: 'geo' };
+    case 'log':
+      return { route: 'log', source: 'log' };
+    case 'details':
+      return { route: 'details', source: 'details' };
+    case 'checkin':
+    case 'tasks':
+      return { route: raw, source: raw };
+    case 'account':
+      return { route: 'account', source: 'account' };
+    default:
+      return { route: 'energy', source: 'energy' };
+  }
+}
+
+function dispatchPage(info, ctx, reset) {
+  switch (info.route) {
+    case 'energy':
+      return renderEnergyPage(ctx, info, reset);
+    case 'drives':
+      return renderDrivesPage(ctx, reset);
+    case 'states':
+      return renderStatesPage(ctx);
+    case 'updates':
+      return renderUpdatesPage(ctx);
+    case 'geofences':
+      return renderGeofencesPage(ctx);
+    case 'settings':
+      return renderSettingsPage(ctx);
+    case 'account':
+      return renderSettingsPage(ctx);
+    case 'log':
+      return renderLogPage(ctx);
+    case 'details':
+      return renderDetailsPage(ctx);
+    case 'checkin':
+    case 'tasks':
+      return renderLegacyFallback(ctx, info.route);
+    default:
+      return renderEnergyPage(ctx, { route: 'energy', source: 'energy' }, reset);
+  }
+}
+
+function renderFatal(title, detail) {
+  root.replaceChildren(make('div', { class: 'fatal-wrap' },
+    make('section', { class: 'card fatal-card', role: 'alert' },
+      make('h1', { text: title }),
+      make('p', { text: detail }))));
+}
+
+function renderCrash(ctx, error) {
+  if (!ctx.alive()) return;
+  const message = error instanceof ApiError ? error.message : '页面加载失败，请刷新重试。';
+  ctx.container.replaceChildren(make('div', { class: 'page' },
+    make('section', { class: 'panel fallback-card' },
+      make('h1', { text: '页面无法显示' }),
+      make('div', { class: 'alert', role: 'alert', text: message }),
+      make('div', { class: 'link-list' },
+        make('button', {
+          type: 'button', class: 'btn primary', text: '重新加载',
+          on: { click: () => location.reload() },
+        })))));
+}
+
+function renderCurrent(info, { reset, notifyAccount = false, scrollToTop = false }) {
+  const seq = ++activeSeq;
+  currentInfo = info;
+  const ctx = {
+    container: root,
+    seq,
+    alive: () => seq === activeSeq,
+    route: info.route,
+    source: info.source,
+  };
+  if (info.route === 'account' && notifyAccount) notifyParent('account');
+  root.replaceChildren();
+  if (scrollToTop) window.scrollTo(0, 0);
+  let result;
+  try {
+    result = dispatchPage(info, ctx, reset);
+  } catch (error) {
+    renderCrash(ctx, error);
+    return;
+  }
+  if (result && typeof result.catch === 'function') {
+    result.catch(error => renderCrash(ctx, error));
+  }
+}
+
+function shouldDeferSampleRefresh() {
+  if (document.querySelector('dialog.modal[open]')) return true;
+  const active = document.activeElement;
+  return Boolean(active && active !== document.body && root.contains(active)
+    && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
+}
+
+function start() {
+  if (!vehicleKey) {
+    renderFatal('无法打开模块', '缺少车辆标识。请从 NIO Mate 看板重新进入此页面。');
+    return;
+  }
+  refreshCurrentView = () => {
+    if (!currentInfo) return;
+    renderCurrent(currentInfo, { reset: false, notifyAccount: false, scrollToTop: false });
+  };
+  window.addEventListener('hashchange', () => {
+    clearTimeout(sampleTimer);
+    const raw = location.hash.slice(1);
+    const info = resolveRoute(raw);
+    const changed = raw !== lastRawHash;
+    lastRawHash = raw;
+    renderCurrent(info, { reset: changed, notifyAccount: info.route === 'account', scrollToTop: true });
+  });
+  window.addEventListener('message', event => {
+    if (event.origin !== location.origin || event.source !== window.parent || event.data !== 'sample') return;
+    if (shouldDeferSampleRefresh()) return;
+    clearTimeout(sampleTimer);
+    sampleTimer = setTimeout(() => refreshCurrentView(), 350);
+  });
+  lastRawHash = location.hash.slice(1);
+  const initial = resolveRoute(lastRawHash);
+  renderCurrent(initial, { reset: true, notifyAccount: initial.route === 'account', scrollToTop: false });
+}
+
+start();

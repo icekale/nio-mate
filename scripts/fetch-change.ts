@@ -44,6 +44,7 @@ import { isDirectCliInvocation } from "./cli-main.js";
 import { appendFetchLog } from "./fetch-log.js";
 import { writeJsonAtomic } from "./atomic-write.js";
 import { recordOrdersToDb } from "./analytics-store.js";
+import { syncSwapOrders } from "./energy-log.js";
 import { buildApiRequestDetail, changeErrorDetail, changeSuccessDetail } from "./fetch-log-detail.js";
 
 function writeMeta(ok: boolean, error?: string, errorKind?: NioErrorKind | null): void {
@@ -94,7 +95,16 @@ function persistLedger(ledger: OrderLedger, state: OrderLedgerState, changeFile:
   writeJsonAtomic(getChangeLedgerFile(), ledger);
   writeJsonAtomic(getChangeLedgerStateFile(), state);
   writeJsonAtomic(changeFile, ledgerToChangeResponse(ledger));
-  recordOrdersToDb(Object.values(ledger), activeSession()?.login?.profile);
+  const login = activeSession()?.login;
+  recordOrdersToDb(Object.values(ledger), login?.profile);
+  try {
+    syncSwapOrders(Object.values(ledger), {
+      profile: login?.profile ?? "local",
+      vehicleId: login?.vehicleId ?? "default",
+    });
+  } catch (err) {
+    console.warn("[energy-log] 换电订单同步失败", err instanceof Error ? err.message : err);
+  }
 }
 
 function normalizeJson(text: string): Record<string, unknown> {

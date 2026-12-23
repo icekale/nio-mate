@@ -126,7 +126,7 @@
   }
 }
 
-.sections { display: flex; align-items: center; gap: clamp(22px, 3.4vw, 56px); justify-content: safe center; overflow-x: auto; scrollbar-width: none; }
+.sections { display: flex; align-items: center; gap: clamp(12px, 1.8vw, 28px); justify-content: safe center; overflow-x: auto; scrollbar-width: none; }
 .sections a { flex: none; color: var(--ink-muted); font-size: var(--caption-size); text-decoration: none; padding: 14px 1px 9px; border-bottom: 2px solid transparent; }
 .sections a:is(:active, [aria-current]) { color: var(--brand-ink); border-color: var(--brand-pressed); }
 .sections a[aria-current] { font-weight: 600; }

@@ -327,7 +327,7 @@ const server = createServer((req, res) => {
   if ((pathname.startsWith('/api/') && !sessionRoutes.has(pathname)) || pathname.startsWith('/data/')) {
     if (!account || account.result === 'reauth') return reply(401);
     if (req.method !== 'GET') {
-      if (req.headers.origin !== 'http://' + req.headers.host) return reply(403);
+      if (req.headers.origin !== 'http://' + req.headers.host && req.headers.origin !== 'https://' + req.headers.host) return reply(403);
       if (phase !== 'idle') return reply(409, { error: '正在更新车辆，请稍后重试' });
     }
     const login = account.login;

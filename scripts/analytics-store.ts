@@ -108,6 +108,81 @@ function open(): Database | null {
       CREATE TABLE IF NOT EXISTS global_settings (
         key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER
       );
+      CREATE TABLE IF NOT EXISTS energy_sessions (
+        id TEXT PRIMARY KEY,
+        profile TEXT NOT NULL,
+        vehicle_id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('charge','swap')),
+        source TEXT NOT NULL CHECK (source IN ('positions','swap_order','merged')),
+        start_at INTEGER NOT NULL,
+        end_at INTEGER,
+        duration_min INTEGER,
+        start_soc REAL,
+        end_soc REAL,
+        start_range_km REAL,
+        end_range_km REAL,
+        start_mileage REAL,
+        end_mileage REAL,
+        energy_kwh REAL,
+        energy_source TEXT CHECK (energy_source IN ('soc_delta','power_service','none')),
+        max_power_w REAL,
+        station_name TEXT,
+        address TEXT,
+        lat REAL,
+        lng REAL,
+        geofence_id TEXT,
+        geofence_name TEXT,
+        order_no TEXT,
+        order_cost REAL,
+        geofence_cost REAL,
+        manual_cost REAL,
+        cost REAL,
+        cost_source TEXT NOT NULL DEFAULT 'none' CHECK (cost_source IN ('none','order','geofence','manual')),
+        currency TEXT NOT NULL DEFAULT 'CNY',
+        notes TEXT,
+        confidence TEXT NOT NULL DEFAULT 'high' CHECK (confidence IN ('high','medium','low')),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS energy_sessions_scope_time
+        ON energy_sessions (profile, vehicle_id, start_at);
+      CREATE INDEX IF NOT EXISTS energy_sessions_scope_kind_time
+        ON energy_sessions (profile, vehicle_id, kind, start_at);
+      CREATE UNIQUE INDEX IF NOT EXISTS energy_sessions_order_no
+        ON energy_sessions (profile, vehicle_id, order_no) WHERE order_no IS NOT NULL;
+
+      CREATE TABLE IF NOT EXISTS energy_samples (
+        session_id TEXT NOT NULL,
+        profile TEXT NOT NULL,
+        vehicle_id TEXT NOT NULL,
+        sampled_at INTEGER NOT NULL,
+        charging_power_w REAL,
+        soc REAL,
+        range_km REAL,
+        inside_temp REAL,
+        outside_temp REAL,
+        PRIMARY KEY (session_id, sampled_at)
+      );
+      CREATE INDEX IF NOT EXISTS energy_samples_scope_time
+        ON energy_samples (profile, vehicle_id, sampled_at);
+
+      CREATE TABLE IF NOT EXISTS geofences (
+        id TEXT PRIMARY KEY,
+        profile TEXT NOT NULL,
+        vehicle_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        lat REAL NOT NULL,
+        lng REAL NOT NULL,
+        radius_m REAL NOT NULL,
+        cost_per_kwh REAL NOT NULL DEFAULT 0,
+        cost_per_minute REAL NOT NULL DEFAULT 0,
+        session_fee REAL NOT NULL DEFAULT 0,
+        notes TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS geofences_scope_name
+        ON geofences (profile, vehicle_id, name);
     `);
     cached = { file, db };
     return db;

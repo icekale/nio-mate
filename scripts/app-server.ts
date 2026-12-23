@@ -36,6 +36,20 @@ import {
   listDrives, listSoftwareUpdates, listVehicleStates, readCarSettings, readGlobalSettings,
   saveCarSettings, saveGlobalSettings,
 } from "./vehicle-log.js";
+import {
+  createGeofence,
+  deleteGeofence,
+  ensureEnergyBackfilled,
+  getDriveDetail,
+  getEnergySession,
+  listEnergySessions,
+  listGeofences,
+  overrideEnergyCost,
+  summarizeEnergy,
+  updateGeofence,
+  type EnergyKind,
+  type GeofenceInput,
+} from "./energy-log.js";
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
@@ -111,13 +125,30 @@ function readBodyLimited(req: http.IncomingMessage, limit = 20_000_000): Promise
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
-    req.on("data", (chunk: Buffer) => {
+    let settled = false;
+    const onData = (chunk: Buffer) => {
+      if (settled) return;
       size += chunk.length;
-      if (size > limit) { reject(new Error("备份文件过大")); req.destroy(); return; }
+      if (size > limit) {
+        settled = true;
+        req.off("data", onData);
+        req.resume();
+        reject(new Error("备份文件过大"));
+        return;
+      }
       chunks.push(chunk);
+    };
+    req.on("data", onData);
+    req.on("end", () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks).toString("utf8"));
     });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 
@@ -148,6 +179,154 @@ function restoreBackupBundle(body: unknown): string[] {
   }
   if (imported.length === 0) throw new Error("备份中没有可恢复的数据");
   return imported;
+}
+
+type EnergyFilterResult =
+  | { ok: true; kind?: EnergyKind; from?: number; to?: number }
+  | { ok: false; error: string };
+
+function parseEpochParam(raw: string | null): { ok: true; value: number | undefined } | { ok: false } {
+  if (raw === null || raw.trim() === "") return { ok: true, value: undefined };
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return { ok: false };
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value)) return { ok: false };
+  return { ok: true, value };
+}
+
+function parseEnergyFilters(query: URLSearchParams): EnergyFilterResult {
+  const rawKind = query.get("kind");
+  let kind: EnergyKind | undefined;
+  if (rawKind !== null && rawKind.trim() !== "") {
+    const trimmed = rawKind.trim();
+    if (trimmed !== "charge" && trimmed !== "swap") return { ok: false, error: "无效的能源类型" };
+    kind = trimmed;
+  }
+  const from = parseEpochParam(query.get("from"));
+  const to = parseEpochParam(query.get("to"));
+  if (!from.ok || !to.ok) return { ok: false, error: "时间范围无效" };
+  if (from.value !== undefined && to.value !== undefined && to.value <= from.value) {
+    return { ok: false, error: "时间范围无效" };
+  }
+  return { ok: true, kind, from: from.value, to: to.value };
+}
+
+function parsePaging(query: URLSearchParams): { ok: true; limit: number; offset: number } | { ok: false } {
+  const parse = (name: string, fallback: number, min: number, max: number): number | null => {
+    const raw = query.get(name);
+    if (raw === null || raw.trim() === "") return fallback;
+    const trimmed = raw.trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    const value = Number(trimmed);
+    if (!Number.isSafeInteger(value) || value < min || value > max) return null;
+    return value;
+  };
+  const limit = parse("limit", 100, 1, 500);
+  const offset = parse("offset", 0, 0, Number.MAX_SAFE_INTEGER);
+  if (limit === null || offset === null) return { ok: false };
+  return { ok: true, limit, offset };
+}
+
+function decodePathId(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
+async function readJsonObject(
+  req: http.IncomingMessage,
+  limit: number,
+): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; error: string }> {
+  try {
+    const text = await readBodyLimited(req, limit);
+    const parsed: unknown = text.trim() ? JSON.parse(text) : {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { ok: false, error: "请求内容格式不正确" };
+    }
+    return { ok: true, body: parsed as Record<string, unknown> };
+  } catch {
+    return { ok: false, error: "请求内容格式不正确" };
+  }
+}
+
+function parseCostBody(
+  body: Record<string, unknown>,
+): { ok: true; input: { cost: number | null; notes?: string | null } } | { ok: false; error: string } {
+  if (!Object.hasOwn(body, "cost")) return { ok: false, error: "费用必须是非负数字" };
+  const rawCost = body.cost;
+  let cost: number | null;
+  if (rawCost === null) cost = null;
+  else if (typeof rawCost === "number" && Number.isFinite(rawCost) && rawCost >= 0 && rawCost <= 1e9) cost = rawCost;
+  else return { ok: false, error: "费用必须是非负数字" };
+  const input: { cost: number | null; notes?: string | null } = { cost };
+  if (Object.hasOwn(body, "notes") && body.notes !== undefined) {
+    if (body.notes === null) input.notes = null;
+    else if (typeof body.notes === "string") {
+      const trimmed = body.notes.trim();
+      if (trimmed.length > 500) return { ok: false, error: "备注过长" };
+      input.notes = trimmed || null;
+    } else {
+      return { ok: false, error: "备注过长" };
+    }
+  }
+  return { ok: true, input };
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function parseGeofenceFields(
+  body: Record<string, unknown>,
+): { ok: true; fields: Partial<GeofenceInput>; count: number } | { ok: false } {
+  const fields: Partial<GeofenceInput> = {};
+  let count = 0;
+  if (Object.hasOwn(body, "name")) {
+    if (typeof body.name !== "string") return { ok: false };
+    const name = body.name.trim();
+    if (name.length < 1 || name.length > 80) return { ok: false };
+    fields.name = name;
+    count++;
+  }
+  if (Object.hasOwn(body, "lat")) {
+    if (!isFiniteNumber(body.lat) || body.lat < -90 || body.lat > 90) return { ok: false };
+    fields.lat = body.lat;
+    count++;
+  }
+  if (Object.hasOwn(body, "lng")) {
+    if (!isFiniteNumber(body.lng) || body.lng < -180 || body.lng > 180) return { ok: false };
+    fields.lng = body.lng;
+    count++;
+  }
+  if (Object.hasOwn(body, "radiusM")) {
+    if (!isFiniteNumber(body.radiusM) || body.radiusM <= 0 || body.radiusM > 100000) return { ok: false };
+    fields.radiusM = body.radiusM;
+    count++;
+  }
+  for (const key of ["costPerKwh", "costPerMinute", "sessionFee"] as const) {
+    if (Object.hasOwn(body, key)) {
+      const value = body[key];
+      if (!isFiniteNumber(value) || value < 0 || value > 100000) return { ok: false };
+      fields[key] = value;
+      count++;
+    }
+  }
+  if (Object.hasOwn(body, "notes")) {
+    const rawNotes = body.notes;
+    if (rawNotes === null) {
+      fields.notes = null;
+    } else if (typeof rawNotes === "string") {
+      const trimmed = rawNotes.trim();
+      if (trimmed.length > 500) return { ok: false };
+      fields.notes = trimmed || null;
+    } else {
+      return { ok: false };
+    }
+    count++;
+  }
+  return { ok: true, fields, count };
 }
 
 export interface AppServerOptions {
@@ -296,6 +475,220 @@ export function createAppServices(opts: AppServerOptions) {
         noCache(res);
         const vehicleId = activeSession()?.login?.vehicleId ?? "default";
         json(res, 200, { ok: true, updates: listSoftwareUpdates(currentProfileName(), vehicleId) });
+        return;
+      }
+
+      if (pathname === "/api/energy-summary") {
+        noCache(res);
+        if (method !== "GET") {
+          json(res, 405, { ok: false, error: "method_not_allowed" });
+          return;
+        }
+        const filters = parseEnergyFilters(new URL(url, "http://local").searchParams);
+        if (!filters.ok) {
+          json(res, 400, { ok: false, error: filters.error });
+          return;
+        }
+        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+        ensureEnergyBackfilled(scope);
+        json(res, 200, {
+          ok: true,
+          summary: summarizeEnergy(scope, { kind: filters.kind, from: filters.from, to: filters.to }),
+        });
+        return;
+      }
+
+      if (pathname === "/api/energy-sessions") {
+        noCache(res);
+        if (method !== "GET") {
+          json(res, 405, { ok: false, error: "method_not_allowed" });
+          return;
+        }
+        const query = new URL(url, "http://local").searchParams;
+        const filters = parseEnergyFilters(query);
+        if (!filters.ok) {
+          json(res, 400, { ok: false, error: filters.error });
+          return;
+        }
+        const paging = parsePaging(query);
+        if (!paging.ok) {
+          json(res, 400, { ok: false, error: "分页参数无效" });
+          return;
+        }
+        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+        ensureEnergyBackfilled(scope);
+        const result = listEnergySessions(scope, {
+          kind: filters.kind, from: filters.from, to: filters.to, limit: paging.limit, offset: paging.offset,
+        });
+        json(res, 200, {
+          ok: true, sessions: result.sessions, total: result.total, limit: paging.limit, offset: paging.offset,
+        });
+        return;
+      }
+
+      const energyCostMatch = /^\/api\/energy-sessions\/([^/]+)\/cost$/.exec(pathname);
+      if (energyCostMatch) {
+        noCache(res);
+        if (method !== "PUT" && method !== "POST") {
+          json(res, 405, { ok: false, error: "method_not_allowed" });
+          return;
+        }
+        const id = decodePathId(energyCostMatch[1]);
+        if (id === null) {
+          json(res, 400, { ok: false, error: "请求路径无效" });
+          return;
+        }
+        const parsed = await readJsonObject(req, 64 * 1024);
+        if (!parsed.ok) {
+          json(res, 400, { ok: false, error: parsed.error });
+          return;
+        }
+        const validated = parseCostBody(parsed.body);
+        if (!validated.ok) {
+          json(res, 400, { ok: false, error: validated.error });
+          return;
+        }
+        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+        ensureEnergyBackfilled(scope);
+        let session;
+        try {
+          session = overrideEnergyCost(scope, id, validated.input);
+        } catch (err) {
+          json(res, 400, { ok: false, error: err instanceof Error ? err.message : "费用必须是非负数字" });
+          return;
+        }
+        if (!session) {
+          json(res, 404, { ok: false, error: "not_found" });
+          return;
+        }
+        json(res, 200, { ok: true, session });
+        return;
+      }
+
+      const energyDetailMatch = /^\/api\/energy-sessions\/([^/]+)$/.exec(pathname);
+      if (energyDetailMatch) {
+        noCache(res);
+        if (method !== "GET") {
+          json(res, 405, { ok: false, error: "method_not_allowed" });
+          return;
+        }
+        const id = decodePathId(energyDetailMatch[1]);
+        if (id === null) {
+          json(res, 400, { ok: false, error: "请求路径无效" });
+          return;
+        }
+        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+        ensureEnergyBackfilled(scope);
+        const detail = getEnergySession(scope, id);
+        if (!detail) {
+          json(res, 404, { ok: false, error: "not_found" });
+          return;
+        }
+        json(res, 200, { ok: true, session: detail.session, samples: detail.samples });
+        return;
+      }
+
+      if (pathname === "/api/geofences") {
+        noCache(res);
+        if (method === "GET") {
+          const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+          json(res, 200, { ok: true, geofences: listGeofences(scope) });
+          return;
+        }
+        if (method === "POST") {
+          const parsed = await readJsonObject(req, 64 * 1024);
+          if (!parsed.ok) {
+            json(res, 400, { ok: false, error: parsed.error });
+            return;
+          }
+          const fields = parseGeofenceFields(parsed.body);
+          if (
+            !fields.ok
+            || fields.fields.name === undefined
+            || fields.fields.lat === undefined
+            || fields.fields.lng === undefined
+            || fields.fields.radiusM === undefined
+          ) {
+            json(res, 400, { ok: false, error: "地理围栏参数无效" });
+            return;
+          }
+          const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+          try {
+            const geofence = createGeofence(scope, fields.fields as GeofenceInput);
+            json(res, 201, { ok: true, geofence });
+          } catch (err) {
+            json(res, 400, { ok: false, error: err instanceof Error ? err.message : "地理围栏参数无效" });
+          }
+          return;
+        }
+        json(res, 405, { ok: false, error: "method_not_allowed" });
+        return;
+      }
+
+      const geofenceIdMatch = /^\/api\/geofences\/([^/]+)$/.exec(pathname);
+      if (geofenceIdMatch) {
+        noCache(res);
+        if (method !== "PUT" && method !== "POST" && method !== "DELETE") {
+          json(res, 405, { ok: false, error: "method_not_allowed" });
+          return;
+        }
+        const id = decodePathId(geofenceIdMatch[1]);
+        if (id === null) {
+          json(res, 400, { ok: false, error: "请求路径无效" });
+          return;
+        }
+        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+        if (method === "DELETE") {
+          const deleted = deleteGeofence(scope, id);
+          if (!deleted) {
+            json(res, 404, { ok: false, error: "not_found" });
+            return;
+          }
+          json(res, 200, { ok: true, id });
+          return;
+        }
+        const parsed = await readJsonObject(req, 64 * 1024);
+        if (!parsed.ok) {
+          json(res, 400, { ok: false, error: parsed.error });
+          return;
+        }
+        const fields = parseGeofenceFields(parsed.body);
+        if (!fields.ok || fields.count === 0) {
+          json(res, 400, { ok: false, error: "地理围栏参数无效" });
+          return;
+        }
+        try {
+          const geofence = updateGeofence(scope, id, fields.fields);
+          if (!geofence) {
+            json(res, 404, { ok: false, error: "not_found" });
+            return;
+          }
+          json(res, 200, { ok: true, geofence });
+        } catch (err) {
+          json(res, 400, { ok: false, error: err instanceof Error ? err.message : "地理围栏参数无效" });
+        }
+        return;
+      }
+
+      const driveDetailMatch = /^\/api\/drives\/([^/]+)$/.exec(pathname);
+      if (driveDetailMatch) {
+        noCache(res);
+        if (method !== "GET") {
+          json(res, 405, { ok: false, error: "method_not_allowed" });
+          return;
+        }
+        const id = decodePathId(driveDetailMatch[1]);
+        if (id === null) {
+          json(res, 400, { ok: false, error: "请求路径无效" });
+          return;
+        }
+        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+        const detail = getDriveDetail(scope, id);
+        if (!detail) {
+          json(res, 404, { ok: false, error: "not_found" });
+          return;
+        }
+        json(res, 200, { ok: true, drive: detail.drive, positions: detail.positions });
         return;
       }
 
