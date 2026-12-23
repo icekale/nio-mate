@@ -275,7 +275,10 @@ const sessionRoutes = new Set(['/api/session', '/api/verify', '/api/select', '/a
 const server = createServer((req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Referrer-Policy', 'no-referrer');
+  // 浏览器在 Referrer-Policy: no-referrer 下提交表单时会发送 Origin: null，同源校验会拒绝。
+  // 登录页要靠表单 POST 换取访问 Cookie，所以只给它 same-origin，看板其余页面仍然是 no-referrer。
+  const loginView = authRequired && req.method === 'GET' && !(req.url ?? '').startsWith('/api/') && !mayAccess(req);
+  res.setHeader('Referrer-Policy', loginView ? 'same-origin' : 'no-referrer');
   const hostHeader = req.headers.host ?? '127.0.0.1:' + port;
   res.setHeader('Content-Security-Policy', `default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; img-src 'self' data: blob:; connect-src 'self' ws://${hostHeader} wss://${hostHeader}`);
   const url = req.url ?? '';
