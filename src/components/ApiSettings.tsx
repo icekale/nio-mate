@@ -16,6 +16,7 @@ import {
   type EnvConfigResponse,
   type VehicleEnv,
 } from "../lib/env-config";
+import { isMaskedConfigValue } from "../lib/config-mask";
 import { errorKindHint } from "../lib/nio-api-errors";
 import { captureFieldSummary, isWidgetVehicleUrl, missingCriticalFields } from "../lib/rvs-capture";
 import { fmtTime } from "../lib/vehicle";
@@ -222,9 +223,11 @@ export function ApiSettings({
   );
 
   const vehicleUrl = vehicleDraft?.NIO_VEHICLE_API_URL?.trim() ?? "";
-  const vehicleUsesWidget = vehicleUrl ? isWidgetVehicleUrl(vehicleUrl) : false;
-  const missingCaptureFields = vehicleUrl ? missingCriticalFields(vehicleUrl) : [];
-  const captureFields = vehicleUrl ? captureFieldSummary(vehicleUrl) : "";
+  // 已保存的地址会被 /api/config 脱敏，不能再按 URL 解析出 field 提示
+  const vehicleUrlHidden = isMaskedConfigValue(vehicleUrl);
+  const vehicleUsesWidget = vehicleUrl && !vehicleUrlHidden ? isWidgetVehicleUrl(vehicleUrl) : false;
+  const missingCaptureFields = vehicleUrl && !vehicleUrlHidden ? missingCriticalFields(vehicleUrl) : [];
+  const captureFields = vehicleUrl && !vehicleUrlHidden ? captureFieldSummary(vehicleUrl) : "";
 
   const handleVehiclePollChange = (key: string, value: string) => {
     setVehicleDraft((prev) => {
@@ -322,10 +325,13 @@ export function ApiSettings({
                     ? "也可以只改下面的 URL 和 Token。Widget 请求按 GET 发送。sign 过期后重新粘贴整段抓包。"
                     : "也可以只改下面的 URL 和 Token。sign 过期后重新粘贴整段抓包。"}
                 </p>
-                {vehicleUrl && (
+                {vehicleUrl && !vehicleUrlHidden && (
                   <p className="muted api-hint">
                     {vehicleUsesWidget ? "已解析" : "已解析 field"}：{captureFields}
                   </p>
+                )}
+                {vehicleUrlHidden && (
+                  <p className="muted api-hint">已保存的地址与 Token 已脱敏显示；如需修改请在下方重新粘贴抓包。</p>
                 )}
                 {missingCaptureFields.length > 0 && (
                   <div className="alert alert-danger">
