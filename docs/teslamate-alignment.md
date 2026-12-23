@@ -141,3 +141,8 @@ TeslaMate 依赖 1Hz streaming；NIO API 是签名 URL + 轮询（当前最短 1
 - 关键页面与 TeslaMate dashboard 能力对应（至少 battery health、drives、charges、efficiency、timeline、trip、vampire drain、states、updates、statistics、visited、temperatures）。
 - MQTT 主题可被 Home Assistant/Node-RED 消费。
 - 许可证：仓库根目录存在 AGPL-3.0-or-later LICENSE 与 NOTICE，修改标注清晰。
+
+## 8. 落地进度
+
+- 2026-12-24：阶段 1（数据底座 `040b461`）与阶段 2（统一补能会话 / 围栏 / 费用 `44b97a2`）已合入 `main`；Phase 0 收口 `7c3dbf0` 补齐复审修复与测试（27 个测试文件 / 167 个用例）。阶段 2 落盘表名为 `energy_sessions` / `energy_samples` / `geofences`（未采用 `charging_processes` / `charges` / `addresses`），`vehicle_states` 状态为 driving / charging / parked / swap。
+- 阶段 3（MQTT、Grafana、导入导出 / GPX、PWA、多语言、只读 API token 等）尚未实现；Phase 1 契约冻结按迁移计划 D8 以“新设计契约（无 TS oracle）”处理 MQTT。

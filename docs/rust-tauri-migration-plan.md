@@ -1,11 +1,11 @@
 # NIO Mate 方案 C 迁移计划（React + Rust + Tauri）
 
-> 状态：**实施级迁移计划草案**（规划文档，不启动重写）
-> 日期：2026-12-24
+> 状态：**实施级迁移计划**（Phase 0 已收口，进入 Phase 1 契约冻结与比对基线）
+> 日期：2026-12-24（Phase 0 收口更新）
 > 配套文档：`docs/architecture-roadmap.md`（决策与阶段总览）、`docs/teslamate-alignment.md`（功能对齐方案）
 > 适用决策：方案 C —— 保留 React 前端，后端由 TypeScript/Node 改为 Rust，桌面壳由 Electron 换成 Tauri，继续保留 SQLite 与 Docker 部署形态。
-> 基线快照：`main @ 040b461`（TeslaMate 对齐阶段 1 已提交）。撰写时阶段 2（充电 + 换电统一补能会话、围栏 / 电价 / 费用）正在实现中；当前工作树已出现阶段 2 WIP（`scripts/energy-log.ts`、新增表 `energy_sessions` / `energy_samples` / `geofences`，共 14 张表，以及 `/api/energy-*`、`/api/geofences*`、`/api/drives/:id` 等路由与 `apps/web/modules/modules.js` 页面）。本计划中的表、路由、文件与行号均以 `040b461` 为准；阶段 2 落盘后、**进入 Phase 1 前必须基于最新 `main` 重新盘点一次**（表数、行数、路由、测试数），并在 D9 中裁决表命名与作用域。
-> 审阅：2026-12-24 已按事实 / 技术 / 一致性三路审阅意见修订。
+> 基线快照：`main @ 7c3dbf0`（Phase 0 收口：阶段 1 `040b461`、阶段 2 `44b97a2`、收口修复与测试 `7c3dbf0`）。已基于最新 `main` 重新盘点：**15 张表**（阶段 2 新增 `energy_sessions` / `energy_samples` / `geofences`，收口新增 `energy_backfill_state`）、**50 个非测试脚本 / 12,632 行**、**27 个测试文件 / 167 个用例**、`app-server` 30 处路由匹配。阶段 2 路由与页面均已合入 `main`；D9 的表命名采用阶段 2 落盘实现，语义偏差与作用域规则见 §4.1。后续阶段的行号以 `7c3dbf0` 为准。
+> 审阅：2026-12-24 已按事实 / 技术 / 一致性三路审阅意见修订；Phase 0 收口后同步基线。
 
 ---
 
@@ -67,12 +67,12 @@
 
 | 层 | 位置 | 规模（约） | 现状职责 | 迁移处理 |
 |---|---|---|---|---|
-| 后端脚本 | `scripts/` | 49 个非测试 `.ts` / 10,353 行；另 19 个测试 / 2,929 行 | 采集、认证会话、NIO 客户端、SQLite、HTTP API、通知、侧功能、调度 | 核心改 Rust；侧功能后迁或 sidecar；测试作为 oracle |
-| React 前端 | `src/` | 约 13.8k 行（含测试） | 桌面看板 / 托盘面板 / 共享 Workspace | 保留；仅 Tauri 桥与拖拽标记微调 |
-| Electron 壳 | `electron/` | 5 个 `.ts` + 2 个 preload（共 7 个 `.ts`），约 1.3k 行 | 窗口、托盘、面板、账号登录、通知、打包入口 | 换 Tauri |
-| Docker 会话 / 网页 | `apps/` | 约 1.4k 行 | `apps/session`（登录、鉴权、代理、noVNC）+ `apps/web` 静态页 | 服务端逻辑改 Rust；`browser.ts` worker 保留为 sidecar；`apps/web` 不动 |
+| 后端脚本 | `scripts/` | 50 个非测试 `.ts` / 12,632 行；另 23 个脚本测试 / 5,698 行（`apps/session`、`src/lib` 测试后合计 27 文件 / 167 用例） | 采集、认证会话、NIO 客户端、SQLite、HTTP API、通知、补能会话、侧功能、调度 | 核心改 Rust；侧功能后迁或 sidecar；测试作为 oracle |
+| React 前端 | `src/` | 非测试 `.ts/.tsx` 13,725 行（测试 112 行；合计约 13.8k 行） | 桌面看板 / 托盘面板 / 共享 Workspace | 保留；仅 Tauri 桥与拖拽标记微调 |
+| Electron 壳 | `electron/` | 7 个 `.ts`，约 1,322 行 | 窗口、托盘、面板、账号登录、通知、打包入口 | 换 Tauri |
+| Docker 会话 / 网页 | `apps/` | `apps/session` 975 行；`apps/web` 4,250 行（JS/CSS/HTML） | `apps/session`（登录、鉴权、代理、noVNC）+ `apps/web` 静态页（含 `modules/` 补能 / 行程 / 状态 / 更新 / 围栏 / 设置页） | 服务端逻辑改 Rust；`browser.ts` worker 保留为 sidecar；`apps/web` 不动 |
 | 部署与文档 | `deploy/`、`docs/`、`.github/` | — | Compose、nginx、Unraid / QNAP、CI | 收敛部署形态；CI 增 Rust / macOS 任务 |
-| 测试 | `*.test.ts` | 23 文件 / 111 个 `test()` | 纯函数、mock HTTP、临时 SQLite | 全部保留为 TS 对照基线，新增 Rust 与影子测试 |
+| 测试 | `*.test.ts` | 27 文件 / 167 个 `test()` | 纯函数、mock HTTP、临时 SQLite、签名向量、API 路由、网页模块 | 全部保留为 TS 对照基线，新增 Rust 与影子测试 |
 
 ### 2.2 运行拓扑与端口
 
@@ -88,10 +88,12 @@
 
 ### 2.3 数据、认证与外部依赖
 
-- **SQLite**：`<base>/nio-mate.db`（首次自动复制旧 `nio-dash.db` 及 `-wal` / `-shm`），WAL + `synchronous=NORMAL`，使用 Node 22 内置 `node:sqlite`。当前共 **11 张表**：
+- **SQLite**：`<base>/nio-mate.db`（首次自动复制旧 `nio-dash.db` 及 `-wal` / `-shm`），WAL + `synchronous=NORMAL`，使用 Node 22 内置 `node:sqlite`。当前共 **15 张表**：
   - 镜像 / 统计：`checkin_records`、`orders`、`vehicle_snapshots`、`vehicle_daily`、`notifications`；
-  - 车辆日志（阶段 1，`040b461`）：`positions`、`drives`、`vehicle_states`、`software_updates`、`car_settings`、`global_settings`。
-  - 无 `PRAGMA user_version` 或迁移表；全部 `CREATE TABLE IF NOT EXISTS`。`positions` 尚无保留策略；`recordVehicleLog` 每次采样全量重建派生表。
+  - 车辆日志（阶段 1，`040b461`）：`positions`、`drives`、`vehicle_states`、`software_updates`、`car_settings`、`global_settings`；
+  - 补能会话（阶段 2，`44b97a2`）：`energy_sessions`（`kind: charge | swap`）、`energy_samples`、`geofences`；
+  - 回填标记（Phase 0 收口，`7c3dbf0`）：`energy_backfill_state`（per-scope positions/orders 指纹，零会话 scope 不重复全量扫描）。
+  - 无 `PRAGMA user_version` 或迁移表；全部 `CREATE TABLE IF NOT EXISTS`（新增表可静默升级已有库）。`positions` 尚无保留策略；`recordVehicleLog` 每次采样全量重建派生表。
   - **作用域不统一**：文件目录 fallback 用 `account`，SQLite / API 用 `default`，无登录 profile 用 `local`；`notifications` 无 profile / vehicle 列。
 - **JSON 快照**：`vehicle.json`、`history.json`、`last-fetch.json`、`change*.json`、`checkin*.json`、`welfare.json`、`journey*.json`、`daily*.json`、`power.json`、`fetch-log.json`、`auth-slots.json`、`stock-watch.json`、`vehicle-alerts.json`、`card-layout.json`、`window-state.json` 等。读路径仍以 JSON 为主，SQLite 承担历史与派生统计。
 - **目录**：Electron `userData = ~/Library/Application Support/nio-mate/`，`data/`、`profiles/<profile>/<vehicleId|account>/`、`config.env`、`nio-session.enc`、`session.key`、`login-device.json`。Docker 为 `/data`、`/keys`（Compose 卷 `session-data` / `session-keys`）。
@@ -102,18 +104,18 @@
 - **外部接口**：NIO 登录网关（`gateway-front-external.nio.com/moat/...`）、车辆发现 / 车况 / widget（`app.nio.com`、`icar.nio.com`，MD5 签名与多种 widget 签名模式）、换电 / 服务订单（cursor / params / raw）、签到 / 福利 / 盲盒 / 活动、同盾 `palm.nio.com/static/fm.js`、网易验证码 `cstaticdun.126.net`、高德逆地理 `restapi.amap.com`、库存 `vtravel.link2shops.com`、Webhook（飞书 / 企微 / 钉钉 / 通用 JSON）。
 - **配置**：约 100 个 `NIO_*` 标识（含约 21 个兼容别名、动态前缀 `NIO_VEHICLE_<X>` / `NIO_CHANGE_<X>`），`/api/config` 按 vehicle / change / general / map 四段返回，敏感值用 `'••••••••'` 遮罩。兼容别名约 21 个：`NIO_API_URL/MODE/METHOD/BODY/HEADERS/SIGN/TIMESTAMP`、`NIO_ACCESS_TOKEN/AUTHORIZATION/COOKIE/USER_AGENT/SIGN_ALGO/SIGN_SECRET/DEVICE_ID/ID`，以及动态读取前缀 `NIO_REGION/APP_ID/LANG/APP_VER/WIDGET_FUNCTIONS/WIDGET_SIZE`。注意 `env-file.ts` 四段数组只覆盖约 45 个键，大量 `NIO_*` 实际由 `process.env` 直接读取（如 `NIO_ALERT_LOW_SOC` / `NIO_ALERT_COOLDOWN_MIN`、`NIO_STOCK_WATCH_*`、`NIO_CHROMIUM_PATH`、`NIO_MYSTERY_BOX_PAGE_URL`、`NIO_CHECKIN_USER_AGENT`，以及 `NIO_APP_MODE` / `NIO_DATA_DIR` / `NIO_ENV_FILE` / `NIO_PROJECT_ROOT` / `NIO_USER_DATA` / `NIO_FETCH_HOST` / `NIO_FETCH_PORT` / `NIO_DASH_PORT` / `NIO_DASH_SECCOMP` / `NIO_WEB_PASSWORD` / `NIO_SKIP_LEGACY_MIGRATION` 等运行 / 部署变量）；冻结时必须扫描全部 `process.env.NIO_*` 读取点、动态前缀与 `deploy/.env.example`。
 
-### 2.4 阶段 0 尚需收口的内容
+### 2.4 阶段 0 收口状态
 
-- 阶段 2（**当前工作树进行中，尚未合入 `main`**）：统一补能会话（`kind: charge | swap`）、充电明细采样、地理围栏、电价 / 服务费、费用计算、Docker 网页端补能 / 行程 / 围栏页面。工作树实际新增表为 `energy_sessions` / `energy_samples` / `geofences`（共 14 张表），路由为 `/api/energy-summary`、`/api/energy-sessions`、`/api/energy-sessions/:id`、`/api/energy-sessions/:id/cost`、`/api/geofences`、`/api/geofences/:id`、`/api/drives/:id`；本计划早期引用的 TeslaMate 风格表名 `charging_processes` / `charges` / `addresses` 并未采用。两者命名需在 D9 中统一（建议以阶段 2 落盘实现为准，或冻结前改名）。
-- 阶段 1 与对齐文档的偏差需裁决：`vehicle_states` 语义为 driving / charging / parked / swap，而非 online / asleep / offline；`positions` 已包含 `charge_state` 与 `charging_power_w`，但缺速度、海拔及充电明细字段（电压、电流、相数、充入电量）；`drives` 切分阈值（80m、0.08km、2h）未写入文档；新表无版本、无 `PRAGMA user_version`，`positions` 无保留策略。
-- 阶段 3：MQTT + Home Assistant discovery、Grafana 预置 dashboard、导入导出 / GPX、PWA、多语言、只读 API token、邮件 / Telegram 通知等均未实现。其中 MQTT 是否在 Phase 0 补一个最小 TS 发布器作为 oracle，见 D8。
-- 因此：**Phase 1 冻结必须等阶段 2 落盘并稳定**；若 MQTT 不进入 Phase 0，则按“新设计契约（无 TS oracle）”冻结并在 D8 记录，附完整 payload 与 HA discovery fixtures。
+- **阶段 2 已合入 `main`（`44b97a2`）**：统一补能会话（`kind: charge | swap`）、充电明细采样、地理围栏、电价 / 服务费、费用计算、Docker 网页端补能 / 行程 / 围栏页面。落盘表为 `energy_sessions` / `energy_samples` / `geofences`；路由为 `/api/energy-summary`、`/api/energy-sessions`、`/api/energy-sessions/:id`、`/api/energy-sessions/:id/cost`、`/api/geofences`、`/api/geofences/:id`、`/api/drives/:id`；Docker 网页端新增 `apps/web/modules/`（`modules.js` + `core.js` + `modules.css` + 测试）。早期 TeslaMate 风格表名 `charging_processes` / `charges` / `addresses` 未采用，D9 按落盘实现裁决。
+- **Phase 0 收口（`7c3dbf0`）**：修复复审遗留的 7 项低优先级问题——零会话 scope 回填标记（新增 `energy_backfill_state` 表）、换电订单单条异常隔离（SAVEPOINT + 字段收窄）、网页端错误路径清理与表单恢复、legacy 链接经父窗口导航、充电入库集成测试、换电围栏 / 采样测试、网页模块自动化测试；并补 app-server 路由快照测试与签名黄金向量。当前 167 个用例全绿。
+- **已裁决（D9，以落盘实现为准）**：`vehicle_states` 语义为 driving / charging / parked / swap（非 TeslaMate 的 online / asleep / offline）；`positions` 保留现有字段（含 `charge_state`、`charging_power_w`，暂不补速度 / 海拔 / 电压 / 电流 / 相数 / 充入电量）；`drives` 切分阈值（80m、0.08km、2h）在 Phase 1 契约中冻结；新表全部 `CREATE TABLE IF NOT EXISTS`，`PRAGMA user_version = 1` 与保留策略在 Phase 1 落地；作用域规范化（`local` / `default` / `account`）在 Phase 1 契约中给出 canonical key 与兼容读取方案。
+- 阶段 3（未实现，按 D8 处理）：MQTT + Home Assistant discovery、Grafana 预置 dashboard、导入导出 / GPX、PWA、多语言、只读 API token、邮件 / Telegram 通知等。D8 建议：Postgres / Grafana / Mosquitto 继续可选、默认关闭；MQTT 按“新设计契约（无 TS oracle）”冻结并附完整 payload / HA discovery fixtures（见 §4.7、§13）。
 
 ### 2.5 测试基线
 
-- 命令：`npm run typecheck`、`npm test`（`node --import tsx --test scripts/*.test.ts src/lib/*.test.ts apps/session/*.test.ts`）、`npm run build`。
-- 基线 040b461：23 个测试文件 / 111 个用例（阶段 2 会新增 `energy-log` 等测试，冻结前重数）：会话与加密、车况 / 订单 / 签到 / 福利 / 盲盒、告警、SQLite 及保留策略、配置脱敏、请求体上限、窗口 bounds、托盘聚合等。
-- 缺口：无 app-server 全路由测试（含 `/api/stock-watch*`、`/api/vehicle-photos*`、`/fetch-log` 别名）、无 `nio-desktop-api` / `nio-widget` 签名向量、无充电 / 换电 / 围栏测试（阶段 2 WIP 补齐后复核）、无 React / Electron / Tauri e2e、无 `apps/session` 的 typecheck 与真实 Chromium 测试、CI 仅在 Ubuntu Node 22 跑 typecheck / test / build。
+- 命令：`npm run typecheck`、`npm test`（`node --import tsx --test scripts/*.test.ts src/lib/*.test.ts apps/session/*.test.ts`）、`npm run build`、`node --check apps/web/modules/modules.js apps/web/modules/core.js`。
+- 基线 `7c3dbf0`：27 个测试文件 / 167 个用例（阶段 1 `040b461` 为 23 / 111，阶段 2 `44b97a2` 为 24 / 129，Phase 0 收口新增 `app-server.test.ts`、`nio-signing.test.ts`、`web-modules.test.ts` 及各专项用例）。覆盖：会话与加密、车况 / 订单 / 签到 / 福利 / 盲盒、告警、SQLite 及保留策略、配置脱敏、请求体上限、窗口 bounds、托盘聚合、补能会话 / 换电 / 围栏与费用、充电入库（7 天窗口与降级）、签名黄金向量、app-server 路由快照、网页模块路由 / API / 渲染冒烟。
+- 剩余缺口：无 React / Electron / Tauri e2e；无 `apps/session` 的 typecheck 与真实 Chromium 测试；CI 仅在 Ubuntu Node 22 跑 typecheck / test / build；部分侧功能（福利 / 盲盒 / 库存等）仍无全路由覆盖。
 
 ---
 
@@ -222,9 +224,9 @@
 
 ### 4.1 SQLite
 
-- 导出 11 张基线表（阶段 2 合入后为 14 张）的现有 DDL（列顺序、类型、NOT NULL、PK、UNIQUE、索引），加入 `PRAGMA user_version = 1` 与迁移清单：空库、现有 v0 `nio-mate.db`、旧 `nio-dash.db` 三个起点；v0→v1 必须是**幂等的建表 / 校验 + 版本戳**（老版本可能未跑过当前 DDL），并冻结连接 pragma（`foreign_keys`、`busy_timeout`、`journal_mode`、`synchronous`）与“旧 TS 读新库”的增量列兼容。
+- 导出 15 张基线表（`7c3dbf0`：阶段 2 的 14 张 + 收口新增 `energy_backfill_state`）的现有 DDL（列顺序、类型、NOT NULL、PK、UNIQUE、索引），加入 `PRAGMA user_version = 1` 与迁移清单：空库、现有 v0 `nio-mate.db`、旧 `nio-dash.db` 三个起点；v0→v1 必须是**幂等的建表 / 校验 + 版本戳**（老版本可能未跑过当前 DDL），并冻结连接 pragma（`foreign_keys`、`busy_timeout`、`journal_mode`、`synchronous`）与“旧 TS 读新库”的增量列兼容。
 - 冻结仍缺的规则：`positions` 保留策略（参照 `vehicle_snapshots` 7 / 90 天与日聚合）、`rebuildDerived` 的增量 / 批量语义、WAL / checkpoint 策略、`notifications` 的 profile / vehicle 归属、**作用域规范化**（禁止 `local` / `default` / `account` 混用：定义 canonical key，列出现有文件目录用 `account`、SQLite/API 用 `default`、无登录用 `local` 的每类产物来源，提供兼容读取或一次性回填迁移，脱敏真实库干跑，并加含 `local`/`default`/`account` 行与文件的升级测试）。
-- 阶段 2 落盘后补入并冻结：`energy_sessions`（`kind: charge | swap`、`source` / `cost_source` / `confidence` / `order_no` 语义）、`energy_samples`、`geofences` 的字段 / 索引 / 切分阈值 / 费用公式；并明确是否保留 `charging_processes` / `charges` / `addresses` 这些早期 TeslaMate 风格命名（D9，建议以落盘实现为准）。
+- 已落盘，Phase 1 写入契约并冻结：`energy_sessions`（`kind: charge | swap`、`source` / `cost_source` / `confidence` / `order_no` 语义）、`energy_samples`、`geofences`、`energy_backfill_state` 的字段 / 索引 / 切分阈值 / 费用公式；D9 已裁决不保留 `charging_processes` / `charges` / `addresses` 这些早期 TeslaMate 风格命名，以阶段 2 落盘实现为准。
 - 裁决阶段 1 语义偏差：`vehicle_states` vs `states`、`software_updates` vs `updates`、driving/charging/parked/swap vs online/asleep/offline、`positions` 是否补速度 / 海拔 / 充电明细字段（已含 `charge_state` / `charging_power_w`）。
 - 冻结保留策略测试（把 `analytics-retention.test.ts`、`vehicle-log.test.ts` 的断言升级为黄金样例）。
 
@@ -236,7 +238,7 @@
   - 冻结：方法、别名、状态码、错误 JSON（`ok` / `error` / `result` / `imported`）、`Cache-Control` / `CORP` / CSP、请求体上限（20MB backup、12MB photo、1MB quick-auth、512KB stock、256KB config、64KB settings / layout）、Host / Origin / `sec-fetch-site` 校验、无 SSE 决策。
 - 侧功能去留（D3）必须在 Phase 1 出口前裁决：哪些路由族由 Rust 实现、哪些经 sidecar 代理、哪些退役；`nio-fetch` 的 Phase 4 范围与 §6 优先级需与此一致（若某侧功能在 Phase 4 后仍需从 Docker 网页访问，写明 sidecar / 代理路径）。
 - 明确桌面 / Docker 的多车寻址与只读 API token 是否纳入（当前 `/api/drives` 等隐式取 activeSession 或 `default`）。
-- 输出 OpenAPI / 路由契约表与一组路由级快照测试；补齐现缺的 app-server 路由测试（含 stock-watch、vehicle-photos、`/fetch-log` 别名；阶段 2 新路由以合入后为准）。
+- 输出 OpenAPI / 路由契约表与一组路由级快照测试；app-server 路由测试已覆盖 stock-watch、vehicle-photos、`/fetch-log` 别名、补能 / 围栏与空库快照（`7c3dbf0`），Phase 1 在此基础上冻结。
 
 ### 4.3 环境变量与配置
 
@@ -391,7 +393,7 @@
 | 工具类（`postman-to-env.ts`、`sync-public-data.ts`、`cli-main.ts`） | 导入 / 同步 / 入口辅助 | `nio-mated` 或退役 | P2 |
 | `build-electron.mjs`、`sign-mac.mjs` | Electron 打包 / 签名 | Tauri 构建链替换 | P2；随 Electron 退役 |
 
-> 注：表中行数为 040b461 基线；阶段 2 新增 `scripts/energy-log.ts`（及其测试）并改动 `analytics-store.ts`、`app-server.ts`、`fetch-vehicle.ts`、`fetch-change.ts` 行数，Phase 1 冻结前重新盘点并补入映射。
+> 注：表中行数为 `040b461` 基线；阶段 2（`44b97a2`）新增 `scripts/energy-log.ts`（及其测试）并改动 `analytics-store.ts`、`app-server.ts`、`fetch-vehicle.ts`、`fetch-change.ts`；Phase 0 收口（`7c3dbf0`）新增 `apps/web/modules/core.js` 与 `scripts/{app-server,nio-signing,web-modules}.test.ts`。`energy-log.ts`、`analytics-store.ts`、`app-server.ts`、`fetch-vehicle.ts`、`fetch-change.ts` 仍按 P0/P1 迁移，`apps/web/modules/*` 保留不动。
 
 | 模块（`electron/`） | 迁移去向 | 优先级 |
 |---|---|---|
@@ -602,8 +604,8 @@
 | D5 | Tauri identifier 与 userData 路径 | 验证能否保留 `local.niomate.app`；写一次性迁移 | Phase 2 |
 | D6 | SQLite 驱动与并发模型 | `rusqlite` + 单写者线程 / 队列；备选 `sqlx` | Phase 1 |
 | D7 | 旧 `deploy/`（fetcher + nginx、QNAP 脚本） | 收敛到 `apps/session` 单服务形态，legacy 标记退役或提供迁移脚本 | Phase 1 出口前（原 Phase 4） |
-| D8 | Postgres / Grafana / Mosquitto | 继续可选、默认关闭；broker 外部优先；MQTT 要么在 Phase 0 补最小 TS 发布器作为 oracle，要么按无 oracle 的新设计契约冻结并附 payload / HA fixtures | Phase 0/1 |
-| D9 | 数据 schema 语义与阶段 2 字段 | 冻结前裁决 `vehicle_states` 命名与状态语义、`positions` 字段、阶段 2 实际表名（`energy_sessions` / `energy_samples` / `geofences` vs `charging_processes` / `charges` / `addresses`）、作用域规范化与回填 | Phase 0/1 |
+| D8 | Postgres / Grafana / Mosquitto | **已按建议收敛**：继续可选、默认关闭；broker 外部优先；Phase 0 不新增 MQTT TS 发布器，MQTT 按“新设计契约（无 TS oracle）”冻结并附 payload / HA discovery fixtures（Phase 1） | 已收敛（Phase 1 冻结） |
+| D9 | 数据 schema 语义与阶段 2 字段 | **已裁决（按建议）**：采用阶段 2 落盘表名 `energy_sessions` / `energy_samples` / `geofences` 与收口新增 `energy_backfill_state`，不保留 `charging_processes` / `charges` / `addresses`；`vehicle_states` = driving / charging / parked / swap；`positions` 字段暂不变；作用域 canonical key 与兼容读取在 Phase 1 契约中落地 | 已裁决（Phase 1 写入契约） |
 | D10 | 备份范围 | 保持 18 JSON 白名单或扩展到 SQLite / 会话；默认不破坏旧格式 | Phase 1 |
 | D11 | 原生登录与 Black-Box 实现 | 初期保留 Node helper / sidecar；Rust 实现需先通过向量 | Phase 4 |
 | D12 | 自动更新与公证 | 独立评估；当前无更新机制，不因迁移引入风险 | Phase 5 |
@@ -613,9 +615,9 @@
 
 ## 14. 下一步行动
 
-1. **主线程继续 Phase 0**：完成阶段 2 的充电 + 换电会话、围栏 / 电价 / 费用与 Docker 页面，补齐测试并提交；阶段 2 会新增 schema 与路由，收口时须把实际表名 / 路由同步进本计划（D9），再冻结契约。
-2. **启动 Phase 2 POC（可并行）**：在独立分支 / 目录构建最小 Tauri v2 应用，按 §7.3 完成登录、Chromium sidecar 回退与托盘面板 PASS/FAIL 矩阵，产出 ADR。
-3. **Phase 0 收口后冻结 Phase 1**：输出 `docs/contracts/`、`fixtures/`、`fixtures/shadow/` 与影子比对工具；基于最新 `main` 重跑一次本盘点（表数、行数、路由、测试数）。
+1. **Phase 0 已完成（`7c3dbf0`）**：阶段 2 的充电 + 换电会话、围栏 / 电价 / 费用与 Docker 页面已合入；复审 7 项收口 + app-server 路由 / 签名 / 网页模块测试已补齐；表名 / 路由 / 计数已同步进本计划（D9）。
+2. **Phase 1 契约冻结（进行中）**：输出 `docs/contracts/`、`fixtures/`、`fixtures/shadow/` 与影子比对工具；`PRAGMA user_version = 1`、作用域 / 时区 / 保留策略、ADRs（D3 / D6 / D7 / D8 / D9 / D10 / D13）。
+3. **启动 Phase 2 POC（可并行）**：在独立分支 / 目录构建最小 Tauri v2 应用，按 §7.3 完成登录、Chromium sidecar 回退与托盘面板 PASS/FAIL 矩阵，产出 ADR。
 4. **建立 Rust workspace 骨架与 CI**：先落 `nio-core` / `nio-store` 纯函数与测试，再开 `nio-auth` / `nio-fetch` / `nio-api`。
 5. **约定分支与工作树**：冻结后使用独立 worktree / 分支（如 `feat/rust-core`、`feat/tauri-shell`）；TS 与 Rust 不同时写同一数据目录，不在主分支直接混入迁移 WIP。
 

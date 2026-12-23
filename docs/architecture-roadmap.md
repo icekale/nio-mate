@@ -48,12 +48,13 @@
 
 ## 3. 路线图
 
-### Phase 0 — 当前（TypeScript，进行中）
+### Phase 0 — 已完成（TypeScript，2026-12-24）
 
-- TeslaMate 对齐阶段 1：数据底座（`positions`、`drives`、`vehicle_states`、`software_updates`、`car_settings`、`global_settings`）与 API。
-- TeslaMate 对齐阶段 2：统一补能会话（`energy_sessions`，`kind: charge | swap`）、充电明细采样（`energy_samples`）、地理围栏（`geofences`）与电价 / 费用、Docker 网页页面。表命名与作用域在 Phase 1 冻结前按迁移计划 D9 统一。
-- 后续对齐项：MQTT、Grafana、导入导出、多语言 / PWA 等（按原对齐文档推进）。
-- 目标：接口与行为稳定、测试全绿、契约可冻结。
+- TeslaMate 对齐阶段 1（`040b461`）：数据底座（`positions`、`drives`、`vehicle_states`、`software_updates`、`car_settings`、`global_settings`）与 API。
+- TeslaMate 对齐阶段 2（`44b97a2`）：统一补能会话（`energy_sessions`，`kind: charge | swap`）、充电明细采样（`energy_samples`）、地理围栏（`geofences`）与电价 / 费用、Docker 网页页面。
+- Phase 0 收口（`7c3dbf0`）：复审遗留 7 项修复（回填指纹 `energy_backfill_state`、换电订单异常隔离、网页端错误路径与父窗口导航）、app-server 路由 / 签名 / 网页模块测试补齐；27 个测试文件 / 167 个用例全绿。D9 表命名按阶段 2 落盘实现裁决；D8 收敛为可选、默认关闭。
+- 后续对齐项（阶段 3，按 D8 处理）：MQTT、Grafana、导入导出、多语言 / PWA 等（按原对齐文档推进）。
+- 目标已达成：接口与行为稳定、测试全绿、契约可冻结；下一步 Phase 1 契约冻结。
 
 ### Phase 1 — 契约冻结与比对基线
 
