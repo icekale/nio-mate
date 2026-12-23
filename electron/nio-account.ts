@@ -5,8 +5,11 @@ import { writeFileAtomic } from "../scripts/atomic-write.js";
 import { discoverVehicles } from "../scripts/nio-desktop-api.js";
 import { NioSession, parseWebLogin, setDesktopSession, type SavedLogin, type WebLogin } from "../scripts/nio-session.js";
 import { appendFetchLog } from "../scripts/fetch-log.js";
-import type { AccountBridge, AccountStatus } from "../src/lib/nio-account.js";
+import type { AccountStatus } from "../src/lib/nio-account.js";
 import { decryptLocal, encryptLocal, isLegacySessionPayload, loadOrCreateLocalKey } from "../scripts/local-crypto.js";
+import type { NioCaptcha, NioCodeResult, NioNativeLoginInput } from "../src/lib/nio-account.js";
+import { getLoginBlackbox } from "../scripts/mystery-box-blackbox.js";
+import { loginWithPassword, loginWithSms, requestLoginCode } from "../scripts/nio-login.js";
 
 const SITE = "https://www.nio.cn/";
 const COOKIE = "nio-account-info";
@@ -137,36 +140,100 @@ export function installAccount(opts: Options) {
     target.setCars(cars);
   }
 
-  async function signIn(previous: SavedLogin | null) {
-    const partition = previous && !previous.partition ? 1 : 0;
-    const isolated = partitions[partition];
-    await clearSite(isolated);
+  function deviceIdentity(): { deviceId: string; terminal: string } {
+    const file = path.join(opts.userData, "login-device.json");
     try {
-      const login = await visitSite(isolated);
-      if (!login) throw new Error("已取消登录");
-      await isolated.cookies.flushStore();
-      // 在临时会话中读车，避免旧定时任务将数据写入新账号的目录。
-      const candidate = new NioSession(async () => null, () => {});
-      candidate.restore(previous);
-      candidate.connect({ ...login, partition });
-      await loadCars(candidate);
+      const saved = JSON.parse(fs.readFileSync(file, "utf8")) as { deviceId?: string; terminal?: string };
+      if (saved.deviceId && saved.terminal) return { deviceId: saved.deviceId, terminal: saved.terminal };
+    } catch { /* 首次生成 */ }
+    const segment = (len: number) => Array.from({ length: len }, () => "abcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(Math.random() * 36)]).join("");
+    const identity = { deviceId: `${segment(4)}-${segment(23)}`, terminal: JSON.stringify({ name: "otherH5", model: "other" }) };
+    try { writeFileAtomic(file, JSON.stringify(identity)); } catch { /* 仅本次使用 */ }
+    return identity;
+  }
+
+  async function seedSiteCookie(isolated: Electron.Session, login: WebLogin & { tokenType?: string }) {
+    const value = encodeURIComponent(JSON.stringify({
+      token: login.token, token_type: login.tokenType ?? "Bearer", type: "login", brand: "nio",
+      avatar: "", nike_name: "", account_id: login.userId,
+    }));
+    const expirationDate = login.expiresAt ? Math.floor(login.expiresAt / 1000) : Math.floor(Date.now() / 1000) + 604800;
+    await isolated.cookies.set({
+      url: "https://www.nio.cn/", domain: ".nio.cn", path: "/", name: "nio-account-info", value,
+      expirationDate, secure: true, sameSite: "lax",
+    });
+  }
+
+  async function commitLogin(previous: SavedLogin | null, login: WebLogin, partition: 0 | 1, seed?: (isolated: Electron.Session) => Promise<void>) {
+    const isolated = partitions[partition];
+    try {
+      if (seed) await seed(isolated);
+      const staged = new NioSession(async () => null, () => {});
+      staged.restore(previous);
+      staged.connect({ ...login, partition });
+      await loadCars(staged);
       await account.renewing;
       await opts.beforeSwitch();
-      account.commit(candidate.login);
-      account.vehicleError = candidate.vehicleError;
+      account.commit(staged.login);
+      account.vehicleError = staged.vehicleError;
     } finally {
       if (account.login?.partition !== partition) await clearSite(isolated);
     }
     if (previous) await clearSite(partitions[previous.partition ?? 0]);
   }
 
-  async function runAction(action: keyof AccountBridge, id?: string) {
+  async function signIn(previous: SavedLogin | null) {
+    const partition = previous && !previous.partition ? 1 : 0;
+    const isolated = partitions[partition];
+    await clearSite(isolated);
+    const login = await visitSite(isolated);
+    if (!login) throw new Error("已取消登录");
+    await isolated.cookies.flushStore();
+    await commitLogin(previous, login, partition);
+  }
+
+  async function sendLoginCode(input: { mobile: string; countryCode?: string; captcha?: NioCaptcha }): Promise<NioCodeResult> {
+    return requestLoginCode(input);
+  }
+
+  async function nativeLogin(previous: SavedLogin | null, input: NioNativeLoginInput): Promise<AccountStatus> {
+    const partition = previous && !previous.partition ? 1 : 0;
+    const isolated = partitions[partition];
+    await clearSite(isolated);
+    const { deviceId, terminal } = deviceIdentity();
+    const blackbox = await getLoginBlackbox().catch(() => "");
+    const common = { mobile: input.mobile, countryCode: input.countryCode, deviceId, terminal, blackbox };
+    const login = input.mode === "sms"
+      ? await loginWithSms({ ...common, code: input.code ?? "" })
+      : await loginWithPassword({ ...common, password: input.password ?? "" });
+    const payload: WebLogin & { tokenType?: string } = {
+      token: login.token, expiresAt: login.expiresAt, userId: login.userId, tokenType: login.tokenType,
+    };
+    await commitLogin(previous, payload, partition, async isolatedSession => {
+      await seedSiteCookie(isolatedSession, payload);
+      await isolatedSession.cookies.flushStore();
+    });
+    const status = account.status();
+    opts.onChanged(status);
+    return status;
+  }
+
+  async function runAction(action: string, id?: unknown) {
     if (action === "status") return account.status();
+    if (action === "send-code") return sendLoginCode(id as { mobile: string; countryCode?: string; captcha?: NioCaptcha });
     if (interacting) throw new Error("账号操作正在进行");
     const previous = account.login;
     if (action === "refresh") {
       if (await account.refresh(true)) opts.onChanged();
       return account.status();
+    }
+    if (action === "native-login") {
+      interacting = true;
+      try {
+        return await nativeLogin(previous, id as NioNativeLoginInput);
+      } finally {
+        interacting = false;
+      }
     }
     interacting = true;
     try {
@@ -181,7 +248,7 @@ export function installAccount(opts: Options) {
         await loadCars(account);
       } else if (previous && action === "select" && previous.cars.some(car => car.id === id)) {
         await opts.beforeSwitch();
-        account.setCars(previous.cars, id);
+        account.setCars(previous.cars, id as string);
       } else {
         throw new Error("请登录后选择账号下的车辆");
       }
@@ -194,7 +261,7 @@ export function installAccount(opts: Options) {
     }
   }
 
-  ipcMain.handle("nio:account", async (event, action: keyof AccountBridge, id?: string) => {
+  ipcMain.handle("nio:account", async (event, action: string, id?: unknown) => {
     const owner = opts.owner()?.webContents;
     if (!owner || event.sender !== owner || event.senderFrame !== owner.mainFrame || new URL(owner.getURL()).origin !== opts.origin()) {
       throw new Error("请从看板操作");

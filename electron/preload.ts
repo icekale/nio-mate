@@ -18,5 +18,7 @@ const bridge: AccountBridge = {
   vehicles: () => ipcRenderer.invoke("nio:account", "vehicles"),
   select: id => ipcRenderer.invoke("nio:account", "select", id),
   logout: () => ipcRenderer.invoke("nio:account", "logout"),
+  sendLoginCode: input => ipcRenderer.invoke("nio:account", "send-code", input),
+  nativeLogin: input => ipcRenderer.invoke("nio:account", "native-login", input),
 };
 contextBridge.exposeInMainWorld("nioAccount", bridge);

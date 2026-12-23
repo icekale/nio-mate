@@ -14,6 +14,30 @@ export interface AccountStatus {
   vehicleError: string;
 }
 
+export interface NioCaptcha {
+  id: string;
+  ticket: string;
+  type?: string;
+}
+
+export interface NioCodeResult {
+  ok: boolean;
+  requireCaptcha: boolean;
+  captchaId?: string;
+  message: string;
+}
+
+export type NioLoginMode = "sms" | "password";
+
+export interface NioNativeLoginInput {
+  mode: NioLoginMode;
+  mobile: string;
+  countryCode?: string;
+  code?: string;
+  password?: string;
+  captcha?: NioCaptcha;
+}
+
 export interface AccountBridge {
   onCommand(callback: (command: string, selection?: AccountStatus) => void): () => void;
   onDataUpdated(callback: () => void): () => void;
@@ -23,6 +47,10 @@ export interface AccountBridge {
   vehicles(): Promise<AccountStatus>;
   select(id: string): Promise<AccountStatus>;
   logout(): Promise<AccountStatus>;
+  /** 原生登录：发送短信验证码 */
+  sendLoginCode(input: { mobile: string; countryCode?: string; captcha?: NioCaptcha }): Promise<NioCodeResult>;
+  /** 原生登录：验证码或密码登录 */
+  nativeLogin(input: NioNativeLoginInput): Promise<AccountStatus>;
 }
 
 declare global {

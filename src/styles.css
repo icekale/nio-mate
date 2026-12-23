@@ -4150,3 +4150,95 @@ html.look-adjust .app {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+/* App 内原生登录表单 */
+.nio-login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+  max-width: 360px;
+}
+.nio-login-tabs {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 9px;
+  background: var(--surface-2, #ececf0);
+  align-self: flex-start;
+}
+.nio-login-tabs button {
+  border: 0;
+  background: transparent;
+  padding: 5px 14px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.nio-login-tabs button.active {
+  background: var(--surface, #fff);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+.nio-login-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  height: 38px;
+  border-radius: 9px;
+  border: 1px solid var(--stroke, rgb(0 0 0 / 14%));
+  background: var(--surface, #fff);
+}
+.nio-login-field:focus-within { border-color: var(--blue, #0067ca); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue, #0067ca), transparent 82%); }
+.nio-login-prefix { font-size: 13px; color: var(--muted); flex: none; }
+.nio-login-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 13.5px;
+  color: var(--text);
+  padding: 0;
+}
+.nio-code-button {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--blue, #0067ca);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 4px 2px;
+  white-space: nowrap;
+}
+.nio-code-button:disabled { color: var(--muted); cursor: default; }
+.nio-login-actions { display: flex; align-items: center; gap: 12px; }
+.nio-login-actions .btn-link {
+  border: 0; background: none; padding: 0;
+  color: var(--blue, #0067ca); font-size: 12.5px; cursor: pointer;
+}
+.nio-login-actions .btn-link:disabled { opacity: .5; }
+
+.nio-captcha-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 40%);
+}
+.nio-captcha-card {
+  width: min(360px, calc(100vw - 32px));
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--surface, #fff);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 30%);
+}
+.nio-captcha-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.nio-captcha-head h4 { margin: 0; font-size: 14px; }
+.nio-captcha-close { border: 0; background: none; font-size: 20px; line-height: 1; color: var(--muted); cursor: pointer; }
+.nio-captcha-body { min-height: 240px; display: flex; justify-content: center; }

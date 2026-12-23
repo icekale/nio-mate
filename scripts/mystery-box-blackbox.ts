@@ -20,12 +20,20 @@ const ANDROID_UA =
   "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 const IOS_UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.7 Mobile/15E148 Safari/604.1";
+const LOGIN_BLACKBOX_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 export interface BlackboxRequest {
   planId?: string;
   channel?: MysteryBoxChannel;
   token?: string | null;
   timeoutMs?: number;
+  /** 默认是盲盒 H5 的 community-app-h5；登录等场景可覆盖 */
+  appName?: string;
+  /** 采集指纹时打开的页面，默认是抽奖页 */
+  pageUrl?: string;
+  /** 是否用移动端 UA/视口；登录使用桌面 UA */
+  mobile?: boolean;
 }
 
 interface PlaywrightPage {
@@ -81,13 +89,13 @@ export function lotteryPageUrl(planId?: string): string {
 }
 
 /** 页面内执行的脚本：与 H5 的 getBlackBox() 回退分支完全一致。 */
-export function tongdunLoaderScript(timeoutMs = 20_000): string {
+export function tongdunLoaderScript(timeoutMs = 20_000, appName = TONGDUN_APP_NAME): string {
   return `new Promise(function (resolve, reject) {
   var host = ${JSON.stringify(TONGDUN_HOST)};
   var timer = setTimeout(function () { reject(new Error("同盾指纹生成超时")); }, ${Math.max(1000, Math.trunc(timeoutMs))});
   window._fmOpt = {
     partner: ${JSON.stringify(TONGDUN_PARTNER)},
-    appName: ${JSON.stringify(TONGDUN_APP_NAME)},
+    appName: ${JSON.stringify(appName)},
     fpHost: host,
     success: function (blackbox) { clearTimeout(timer); resolve(String(blackbox || "")); }
   };
@@ -134,8 +142,8 @@ async function electronBlackbox(url: string, request: BlackboxRequest, timeoutMs
   const channel = request.channel ?? "Android";
   const win = new BrowserWindow({
     show: false,
-    width: 390,
-    height: 844,
+    width: request.mobile === false ? 1280 : 390,
+    height: request.mobile === false ? 800 : 844,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -145,7 +153,7 @@ async function electronBlackbox(url: string, request: BlackboxRequest, timeoutMs
     },
   });
   try {
-    win.webContents.setUserAgent(channelUserAgent(channel));
+    win.webContents.setUserAgent(request.mobile === false ? LOGIN_BLACKBOX_UA : channelUserAgent(channel));
     const token = request.token === undefined ? currentAccessToken() : request.token;
     // Electron 的 cookies.set 只接受小写的 sameSite。
     for (const cookie of tokenCookie(token)) {
@@ -153,7 +161,7 @@ async function electronBlackbox(url: string, request: BlackboxRequest, timeoutMs
     }
     await win.loadURL(url);
     const blackbox = await withTimeout(
-      win.webContents.executeJavaScript<string>(tongdunLoaderScript(timeoutMs), true),
+      win.webContents.executeJavaScript<string>(tongdunLoaderScript(timeoutMs, request.appName), true),
       timeoutMs + 15_000,
       "同盾指纹生成超时",
     );
@@ -166,6 +174,7 @@ async function electronBlackbox(url: string, request: BlackboxRequest, timeoutMs
 async function playwrightBlackbox(url: string, request: BlackboxRequest, timeoutMs: number): Promise<string> {
   const { chromium } = nodeRequire("playwright-core") as PlaywrightModule;
   const channel = request.channel ?? "Android";
+  const mobile = request.mobile !== false;
   const configured = process.env.NIO_CHROMIUM_PATH?.trim();
   const executablePath = configured || (fs.existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
   const launch = (extraArgs: string[]) =>
@@ -184,19 +193,19 @@ async function playwrightBlackbox(url: string, request: BlackboxRequest, timeout
   }
   try {
     const context = await browser.newContext({
-      userAgent: channelUserAgent(channel),
+      userAgent: mobile ? channelUserAgent(channel) : LOGIN_BLACKBOX_UA,
       locale: "zh-CN",
-      viewport: { width: 390, height: 844 },
-      deviceScaleFactor: 3,
-      isMobile: true,
-      hasTouch: true,
+      viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+      deviceScaleFactor: mobile ? 3 : 1,
+      isMobile: mobile,
+      hasTouch: mobile,
     });
     const token = request.token === undefined ? currentAccessToken() : request.token;
     await context.addCookies(tokenCookie(token));
     const page = await context.newPage();
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
     const blackbox = await withTimeout(
-      page.evaluate<string>(tongdunLoaderScript(timeoutMs)),
+      page.evaluate<string>(tongdunLoaderScript(timeoutMs, request.appName)),
       timeoutMs + 15_000,
       "同盾指纹生成超时",
     );
@@ -214,10 +223,20 @@ export async function getMysteryBoxBlackbox(request: BlackboxRequest = {}): Prom
   const manual = process.env.NIO_MYSTERY_BOX_BLACKBOX?.trim();
   if (manual) return manual;
   const timeoutMs = request.timeoutMs ?? 20_000;
-  const url = lotteryPageUrl(request.planId);
+  const url = request.pageUrl || lotteryPageUrl(request.planId);
   const blackbox = process.versions.electron
     ? await electronBlackbox(url, request, timeoutMs)
     : await playwrightBlackbox(url, request, timeoutMs);
   if (!blackbox) throw new Error("同盾指纹为空");
   return blackbox;
+}
+
+/** 官网登录页使用的同盾指纹（appName = nio_h5_login）。 */
+export async function getLoginBlackbox(timeoutMs = 20_000): Promise<string> {
+  return getMysteryBoxBlackbox({
+    appName: "nio_h5_login",
+    pageUrl: "https://www.nio.cn/",
+    mobile: false,
+    timeoutMs,
+  });
 }
