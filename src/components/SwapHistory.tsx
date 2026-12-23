@@ -1,3 +1,4 @@
+import { workspaceKey } from "../lib/local-api";
 import { Fragment, useMemo, useState } from "react";
 import { DashCard, RowItem, StatusPill } from "./ui";
 import { IconSwap } from "./icons";
@@ -117,7 +118,7 @@ export function SwapHistory({ data }: Props) {
   const summary = useMemo(() => analyzeServiceOrders(data), [data]);
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [expandedNo, setExpandedNo] = useState<string | null>(null);
-  const [ordersOpen, setOrdersOpen] = useState(false);
+  const [ordersOpen, setOrdersOpen] = useState(Boolean(window.nioAccount || workspaceKey));
 
   const filteredOrders = useMemo(() => {
     if (typeFilter === "all") return summary.orders;
@@ -250,7 +251,7 @@ export function SwapHistory({ data }: Props) {
 
       {ordersOpen && (
         <div className="swap-section-body">
-          <p className="muted swap-section-source">来自 change.json</p>
+          <p className="muted swap-section-source">当前账号的订单记录</p>
 
           <SortableCardGrid
             layout={effectiveLayout}

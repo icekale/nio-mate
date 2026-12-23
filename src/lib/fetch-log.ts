@@ -1,4 +1,5 @@
-export type FetchLogSlot = "vehicle" | "change" | "checkin" | "stock_watch" | "system";
+import { localFetch } from "./local-api";
+export type FetchLogSlot = "vehicle" | "change" | "checkin" | "stock_watch" | "welfare" | "system";
 export type FetchLogLevel = "info" | "success" | "error";
 
 export interface FetchLogEntry {
@@ -26,6 +27,7 @@ export interface FetchLogSnapshot {
     change: SlotScheduleState;
     checkin: SlotScheduleState;
     stock_watch: SlotScheduleState;
+    welfare: SlotScheduleState;
   };
   running: {
     all: boolean;
@@ -33,13 +35,14 @@ export interface FetchLogSnapshot {
     change: boolean;
     checkin: boolean;
     stock_watch: boolean;
+    welfare: boolean;
   };
   logs: FetchLogEntry[];
 }
 
 export async function fetchRuntimeLog(): Promise<FetchLogSnapshot | null> {
   try {
-    const res = await fetch(`/api/fetch-log?_=${Date.now()}`);
+    const res = await localFetch(`/api/fetch-log?_=${Date.now()}`);
     if (!res.ok) return null;
     return (await res.json()) as FetchLogSnapshot;
   } catch {
@@ -52,6 +55,7 @@ export const SLOT_LABELS: Record<FetchLogSlot, string> = {
   change: "换电",
   checkin: "签到",
   stock_watch: "库存",
+  welfare: "福利",
   system: "系统",
 };
 
@@ -75,7 +79,7 @@ export function entryHasDetail(
   entry: FetchLogEntry,
   logs: FetchLogEntry[],
   index: number,
-  running?: Pick<FetchLogSnapshot["running"], "vehicle" | "change" | "checkin" | "stock_watch">,
+  running?: Pick<FetchLogSnapshot["running"], "vehicle" | "change" | "checkin" | "stock_watch" | "welfare">,
 ): boolean {
   if (entry.detail) return true;
   if (entry.message.includes("开始拉取") || entry.message.includes("开始检查")) {
@@ -85,6 +89,7 @@ export function entryHasDetail(
       if (entry.slot === "change" && running.change) return true;
       if (entry.slot === "checkin" && running.checkin) return true;
       if (entry.slot === "stock_watch" && running.stock_watch) return true;
+      if (entry.slot === "welfare" && running.welfare) return true;
     }
   }
   return false;
@@ -94,7 +99,7 @@ export function resolveEntryDetail(
   entry: FetchLogEntry,
   logs: FetchLogEntry[],
   index: number,
-  running?: Pick<FetchLogSnapshot["running"], "vehicle" | "change" | "checkin" | "stock_watch">,
+  running?: Pick<FetchLogSnapshot["running"], "vehicle" | "change" | "checkin" | "stock_watch" | "welfare">,
 ): Record<string, unknown> | null {
   if (entry.detail) return entry.detail;
   const paired = findPairedFetchResult(logs, index);
@@ -107,7 +112,8 @@ export function resolveEntryDetail(
       ((entry.slot === "vehicle" && running.vehicle) ||
         (entry.slot === "change" && running.change) ||
         (entry.slot === "checkin" && running.checkin) ||
-        (entry.slot === "stock_watch" && running.stock_watch));
+        (entry.slot === "stock_watch" && running.stock_watch) ||
+        (entry.slot === "welfare" && running.welfare));
     if (isRunning) {
       return {
         kind: entry.slot,
@@ -277,6 +283,34 @@ export function formatLogDetailRows(detail: Record<string, unknown>): DetailRow[
     if (detail.accumulateDays != null) {
       rows.push({ label: "累计天数", value: `${detail.accumulateDays} 天` });
     }
+    return rows;
+  }
+
+  if (kind === "welfare" && (result === "success" || result === "error")) {
+    rows.push({ label: "结果", value: result === "success" ? "成功" : "异常" });
+    if (detail.checkedIn != null) rows.push({ label: "今日签到", value: detail.checkedIn ? "已签到" : "未签到" });
+    if (detail.continuousDays != null) rows.push({ label: "连续天数", value: `${detail.continuousDays} 天` });
+    if (detail.accumulateDays != null) rows.push({ label: "累计天数", value: `${detail.accumulateDays} 天` });
+    if (detail.canCompensate != null) rows.push({ label: "可补签", value: detail.canCompensate ? "是" : "否" });
+    const tasks = detail.tasks as { title?: string; status?: string; reward?: string | null }[] | undefined;
+    const claimable = detail.claimable as { title?: string; reward?: string | null }[] | undefined;
+    if (tasks?.length) {
+      rows.push({
+        label: "进行中任务",
+        value: tasks.map((t) => `${t.title ?? "任务"}（${t.status ?? "—"}${t.reward ? ` · ${t.reward}` : ""}）`).join(" · "),
+      });
+    }
+    if (claimable?.length) {
+      rows.push({
+        label: "可领取奖励",
+        value: claimable.map((t) => `${t.reward || t.title || "奖励"}`).join(" · "),
+      });
+    }
+    const actions = detail.actions as string[] | undefined;
+    if (actions?.length) rows.push({ label: "自动动作", value: actions.join(" · ") });
+    const errors = detail.errors as string[] | undefined;
+    if (errors?.length) rows.push({ label: "异常", value: errors.join(" · ") });
+    if (detail.reason) rows.push({ label: "失败原因", value: fmtVal(detail.reason) });
     return rows;
   }
 

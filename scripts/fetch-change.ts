@@ -43,6 +43,7 @@ import { syncPublicData } from "./sync-public-data.js";
 import { isDirectCliInvocation } from "./cli-main.js";
 import { appendFetchLog } from "./fetch-log.js";
 import { writeJsonAtomic } from "./atomic-write.js";
+import { recordOrdersToDb } from "./analytics-store.js";
 import { buildApiRequestDetail, changeErrorDetail, changeSuccessDetail } from "./fetch-log-detail.js";
 
 function writeMeta(ok: boolean, error?: string, errorKind?: NioErrorKind | null): void {
@@ -93,6 +94,7 @@ function persistLedger(ledger: OrderLedger, state: OrderLedgerState, changeFile:
   writeJsonAtomic(getChangeLedgerFile(), ledger);
   writeJsonAtomic(getChangeLedgerStateFile(), state);
   writeJsonAtomic(changeFile, ledgerToChangeResponse(ledger));
+  recordOrdersToDb(Object.values(ledger), activeSession()?.login?.profile);
 }
 
 function normalizeJson(text: string): Record<string, unknown> {
@@ -173,6 +175,7 @@ const CURSOR_PAGE_GAP_MS = 800;
 /** 像 App 一样一直下滑到 hasMore=false；中途失败时把已拿到的页先写进账本再报错 */
 async function runCursorSync(changeFile: string): Promise<void> {
   let { ledger, state } = loadLedgerAndState();
+  const incremental = state.backfillComplete;
   const body = process.env.NIO_CHANGE_API_BODY?.trim() || "{}";
   let offset = 0;
   let cursorTime: string | undefined;
@@ -180,6 +183,8 @@ async function runCursorSync(changeFile: string): Promise<void> {
   let fetched = 0;
   let pages = 0;
   let reachedEnd = false;
+  let stoppedEarly = false;
+  let incomplete = false;
   let lastRequest: ReturnType<typeof buildApiRequestDetail> | null = null;
 
   try {
@@ -190,9 +195,21 @@ async function runCursorSync(changeFile: string): Promise<void> {
       pages += 1;
       const page = extractOrdersFromPayload(payload);
       fetched += page.orders.length;
-      ledger = mergeOrdersIntoLedger(ledger, page.orders).ledger;
-      if (!page.hasMore || page.orders.length === 0 || !page.cursorTime || !page.cursorId) {
+      const merged = mergeOrdersIntoLedger(ledger, page.orders);
+      ledger = merged.ledger;
+      // 增量同步：订单按时间倒序返回，遇到整页都是已存在且未变化的旧订单即可停止。
+      if (incremental && page.orders.length > 0 && !merged.changed) {
         reachedEnd = true;
+        stoppedEarly = true;
+        break;
+      }
+      if (!page.hasMore) {
+        reachedEnd = true;
+        break;
+      }
+      if (page.orders.length === 0 || !page.cursorTime || !page.cursorId) {
+        // hasMore=true 但缺少游标时不能把历史同步标记为完成。
+        incomplete = true;
         break;
       }
       offset += page.orders.length;
@@ -210,16 +227,29 @@ async function runCursorSync(changeFile: string): Promise<void> {
     throw new Error(`${prefix}${String(err)}`);
   }
 
-  state = { ...state, backfillComplete: reachedEnd, backfillOffset: 0, lastBackfillAt: Date.now() };
+  const complete = state.backfillComplete || reachedEnd;
+  state = {
+    ...state,
+    backfillComplete: complete,
+    backfillOffset: complete ? 0 : state.backfillOffset,
+    lastBackfillAt: Date.now(),
+  };
   persistLedger(ledger, state, changeFile);
   recordAuthSlot("change", true);
   writeMeta(true);
   syncPublicData();
   const total = Object.keys(ledger).length;
+  const tail = incomplete
+    ? " · 响应缺少下一页游标，保留未完成标记"
+    : stoppedEarly
+      ? " · 增量已到旧记录"
+      : reachedEnd
+        ? ""
+        : ` · 已到 ${CURSOR_MAX_PAGES} 页上限`;
   appendFetchLog(
     "change",
     "success",
-    `翻到底 ${pages} 页 · 本次 ${fetched} 条 · 账本 ${total} 条${reachedEnd ? "" : ` · 已到 ${CURSOR_MAX_PAGES} 页上限`}`,
+    `翻到 ${pages} 页 · 本次 ${fetched} 条 · 账本 ${total} 条${tail}`,
     changeSuccessDetail(ledgerToChangeResponse(ledger) as unknown as Record<string, unknown>, lastRequest),
   );
   console.log(`已写入 ${changeFile} · ${pages} 页 · 账本 ${total} 条`);

@@ -28,13 +28,27 @@ function reloadEnvFile(): void {
   loadEnv({ path: getEnvFilePath(), override: true });
 }
 
+const savedValue = "••••••••";
+
+function publicConfig() {
+  const sections = loadEnvSections();
+  if (process.env.NIO_APP_MODE === "docker") {
+    for (const section of Object.values(sections) as Record<string, string>[]) {
+      for (const key of Object.keys(section)) {
+        if (section[key] && /_(TOKEN|URL|KEY|CODE|BODY|MOBILEINFO|WEBHOOK|BLACKBOX)$/.test(key)) section[key] = savedValue;
+      }
+    }
+  }
+  return sections;
+}
+
 function pickSectionUpdates(
   keys: readonly string[],
   body: Record<string, string>,
 ): Record<string, string> {
   const updates: Record<string, string> = {};
   for (const key of keys) {
-    if (key in body) {
+    if (typeof body[key] === "string" && body[key] !== savedValue) {
       updates[key] = body[key] ?? "";
     }
   }
@@ -49,7 +63,7 @@ export async function handleConfigRequest(
 ): Promise<boolean> {
   if (pathname === "/config" && method === "GET") {
     try {
-      json(res, 200, { ok: true, path: getEnvFilePath(), ...loadEnvSections() });
+      json(res, 200, { ok: true, path: getEnvFilePath(), ...publicConfig() });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       json(res, 500, { ok: false, error: message });
@@ -76,6 +90,10 @@ export async function handleConfigRequest(
               ? MAP_ENV_KEYS
               : TRAY_ENV_KEYS;
       const updates = pickSectionUpdates(keys, body);
+      if (Object.keys(updates).length === 0 && keys.some(key => body[key] === savedValue)) {
+        json(res, 200, { ok: true, updated: [] });
+        return true;
+      }
       if (Object.keys(updates).length === 0) {
         json(res, 400, { ok: false, error: "没有可更新的字段" });
         return true;

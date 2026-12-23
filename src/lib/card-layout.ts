@@ -1,3 +1,4 @@
+import { localFetch, workspaceKey } from "./local-api";
 export type CardSection = "vehicle" | "orders";
 
 export interface CardDef {
@@ -103,6 +104,7 @@ function mergeLayout(defs: CardDef[], saved: Partial<CardLayoutState> | null): C
 }
 
 function readFromLocalStorage(): Partial<Record<CardSection, CardLayoutState>> {
+  if (workspaceKey || window.nioAccount) return {};
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     return raw ? (JSON.parse(raw) as Partial<Record<CardSection, CardLayoutState>>) : {};
@@ -122,12 +124,12 @@ async function persistCardLayout(data: Record<CardSection, CardLayoutState>): Pr
   lastLocalSaveAt = Date.now();
   memoryCache = data;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    if (!workspaceKey && !window.nioAccount) localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch {
     /* ignore quota / private mode */
   }
   try {
-    const res = await fetch("/api/card-layout", {
+    const res = await localFetch("/api/card-layout", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
@@ -148,15 +150,15 @@ function writeAll(data: Record<CardSection, CardLayoutState>): void {
 export async function hydrateCardLayout(): Promise<void> {
   const hydrateStartedAt = Date.now();
   try {
-    const res = await fetch(`/api/card-layout?_=${Date.now()}`);
+    const res = await localFetch(`/api/card-layout?_=${Date.now()}`);
     if (res.ok) {
       const data = (await res.json()) as Partial<Record<CardSection, CardLayoutState>>;
       if (data && typeof data === "object" && !Array.isArray(data)) {
-        const hasContent = Boolean(data.vehicle || data.orders);
+        const hasContent = Boolean(data.vehicle || data.orders || window.nioAccount || workspaceKey);
         if (hasContent && lastLocalSaveAt < hydrateStartedAt) {
           memoryCache = data;
           try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+            if (!workspaceKey && !window.nioAccount) localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
           } catch {
             /* ignore */
           }

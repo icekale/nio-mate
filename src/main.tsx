@@ -1,14 +1,16 @@
-import { StrictMode } from "react";
+import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
-import "leaflet/dist/leaflet.css";
-import App from "./App";
+
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./styles.css";
+
+const App = window.nioAccount ? lazy(() => import("./Desktop")) : lazy(() => import("./App"));
+if (window.nioAccount) document.documentElement.classList.add("desktop");
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ErrorBoundary>
-      <App />
+      <Suspense fallback={null}><App /></Suspense>
     </ErrorBoundary>
   </StrictMode>,
 );

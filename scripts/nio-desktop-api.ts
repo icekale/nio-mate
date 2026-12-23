@@ -58,9 +58,38 @@ function vehicleRoute(url: URL): boolean {
 }
 
 const GATEWAY = "https://gateway-front-external.nio.com";
-const gatewayRoutes: Record<string, string> = {
+const gatewayRoutes: Record<string, string | string[]> = {
   "/moat/10086/n/c/award/square": "GET",
-  "/moat/10086/c/award_cn/checkin": "POST",
+  "/moat/10086/n/c/award/task/home": "GET",
+  "/moat/10086/n/c/user/checkin/info": "GET",
+  "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/in_progress": "GET",
+  "/moat/10086/n/a/app/bs/csd-task/in/v2/completed/page": "GET",
+  "/moat/10086/n/a/app/bs/csd-task/in/v2/failed/page": "GET",
+  "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/finished": "GET",
+  "/moat/10086/n/a/app/bs/csd-task/in/v2/page": "GET",
+  "/moat/10086/n/a/app/bs/csd-task/in/v2/detail": "GET",
+  "/moat/10086/n/c/csd-config/config": "GET",
+  "/moat/10086/n/a/csd-activity/collection/my_detail": "GET",
+  "/moat/10086/n/a/csd-activity/collection/participation/detail": "GET",
+  "/moat/10086/n/a/csd/reward/config": "GET",
+  "/moat/10086/n/a/csd_community/h5/community/joined": "GET",
+  "/moat/10086/c/award_cn/checkin": ["GET", "POST"],
+  "/moat/10086/c/task_cn/home": "GET",
+  "/moat/10086/c/award_cn/reparation": "POST",
+  "/moat/10086/c/task_cn/award/receive": "POST",
+  "/moat/10086/n/a/app/bs/csd-task/in/v2/award/receive": "POST",
+  "/moat/10086/n/a/app/bs/csd-task/in/v2/task/draw": "POST",
+  "/moat/10086/n/c/app/event/sync": "POST",
+  "/moat/10086/n/a/csd-activity/checkin": "POST",
+  "/moat/2001244/n/a/csd-activity/collection/list": "GET",
+  "/moat/2001244/n/a/app/interact/lottery/plan_info": "GET",
+  "/moat/2001244/n/a/app/interact/lottery/mystery_box/record_list": "GET",
+  "/moat/2001244/n/a/app/interact/mystery_box/open": "POST",
+  "/moat/2001244/n/a/app/interact/mystery_box/receive": "POST",
+  "/moat/2001244/app/api/mercury/v1/landing-page/boxes": "GET",
+  "/moat/2001244/app/api/mercury/v1/landing-page/open-box": "POST",
+  "/moat/2001244/app/api/mercury/v1/landing-page/open-box/batch": "POST",
+  "/moat/2001248/v1/in/group-mystery-box/receive": "POST",
   "/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder": "POST",
 };
 
@@ -69,7 +98,8 @@ export async function fetchWithSession(session: NioSession, input: string, init:
   const url = new URL(input);
   const method = init.method ?? "GET";
   const vehicle = method === "GET" && vehicleRoute(url);
-  const gateway = url.origin === GATEWAY && gatewayRoutes[url.pathname.replace(/\/{2,}/g, "/")] === method;
+  const allowed = gatewayRoutes[url.pathname.replace(/\/{2,}/g, "/")];
+  const gateway = url.origin === GATEWAY && (Array.isArray(allowed) ? allowed.includes(method) : allowed === method);
   if ((!vehicle && !gateway) || url.username || url.password) throw new Error("该地址不支持蔚来账号授权");
   return session.request(async login => {
     const headers = new Headers(init.headers);
@@ -117,8 +147,13 @@ export async function discoverVehicles(session: NioSession) {
   for (const car of list) {
     const id = car?.vehicle_profile?.vehicle_id || car?.vehicle_id;
     if (typeof id !== "string" || !/^[\w-]{1,100}$/.test(id)) continue;
+    if (cars.some(item => item.id === id)) continue;
+    const profile = car.vehicle_profile;
     const name = String(car.display_name || car.auth_display_name || car.model_type || "蔚来");
-    cars.push({ id, name });
+    const labels = [car.model_type, profile?.model_type, car.model_name, profile?.model_name, name];
+    const model = labels.join(" ").toUpperCase().match(/E[SCTLP]\s?\d{1,2}(?:\s?TOURING|T)?/)
+      ?.[0].replace(/\s/g, "").replace("TOURING", "T");
+    cars.push({ id, name, model });
   }
   return cars;
 }

@@ -1,0 +1,32 @@
+name: nio-dash-check
+services:
+  session:
+    image: nio-dash-plus:session
+    build:
+      context: ../..
+      dockerfile: apps/session/Dockerfile
+    init: true
+    ports:
+      - "127.0.0.1:17861:17861"
+    environment:
+      NIO_WEB_PASSWORD: ${NIO_WEB_PASSWORD:-}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,mode=1777,size=384m
+    shm_size: 256m
+    cap_drop: [ALL]
+    cap_add: [SYS_CHROOT]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./chromium-seccomp.json
+    volumes:
+      - session-data:/data
+      - session-keys:/keys
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:17861/health"]
+      interval: 1m
+      timeout: 3s
+      start_period: 5s
+volumes:
+  session-data:
+  session-keys:

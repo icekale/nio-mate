@@ -19,6 +19,7 @@ import { writeJsonAtomic } from "./atomic-write.js";
 import { VehicleAccessError, widgetUrl } from "./nio-desktop-api.js";
 import { activeSession } from "./nio-session.js";
 import { recordAuthSlot } from "./auth-slots.js";
+import { recordVehicleSnapshot } from "./analytics-store.js";
 import { enrichVehicleFromExtraApis } from "./vehicle-extra.js";
 import { extractErrorKind } from "../src/lib/nio-api-errors.js";
 import type { NioErrorKind } from "../src/lib/nio-api-errors.js";
@@ -33,9 +34,10 @@ function normalizePayload(payload: Record<string, unknown>): Record<string, unkn
   return normalizeRvsVehiclePayload(payload) as Record<string, unknown>;
 }
 
-function payloadVehicleId(payload: Record<string, unknown>) {
+export function matchesVehicle(payload: Record<string, unknown>, expected: string, requireId: boolean) {
   const data = payload.data as { vehicle_id?: string; status?: { vehicle_id?: string } } | undefined;
-  return data?.vehicle_id ?? data?.status?.vehicle_id;
+  const ids = [data?.vehicle_id, data?.status?.vehicle_id].filter(Boolean);
+  return (!requireId || ids.length > 0) && ids.every(id => id === expected);
 }
 
 function snapshotFromPayload(payload: Record<string, unknown>): VehicleSnapshot {
@@ -52,15 +54,56 @@ function appendHistory(snapshot: VehicleSnapshot): void {
   writeJsonAtomic(historyFile, history);
 }
 
-function writeMeta(ok: boolean, error?: string, errorKind?: NioErrorKind | null): void {
+function writeMeta(ok: boolean, error?: string, errorKind?: NioErrorKind | null, source?: string): void {
   const dataDir = getDataDir();
   fs.mkdirSync(dataDir, { recursive: true });
   writeJsonAtomic(getVehicleMetaFile(), {
     ok,
+    source,
     at: Date.now(),
     error: error ?? null,
     errorKind: errorKind ?? null,
   });
+}
+
+export async function persistVehicle(
+  payload: Record<string, unknown>,
+  slot: "widget" | "status",
+  apiRequest: ReturnType<typeof buildApiRequestDetail> | null = null,
+) {
+  const normalized = normalizePayload(payload);
+  const login = activeSession()?.login;
+  if (login?.vehicleId && !matchesVehicle(normalized, login.vehicleId, slot === "widget" && login.cars.length > 1)) {
+    throw new Error("车况与当前选车不匹配，请重新读取车辆列表");
+  }
+  const status = (normalized.data as { status?: { soc_status?: { soc?: number } } })?.status;
+  const soc = status?.soc_status?.soc;
+  if (typeof soc !== "number" || !Number.isFinite(soc) || soc < 0 || soc > 100) {
+    throw new Error("本次未取得有效电量，保留上次采样");
+  }
+  const extraNotes = await enrichVehicleFromExtraApis(normalized);
+  const snap = snapshotFromPayload(normalized);
+  recordAuthSlot(slot, true);
+
+  const dataDir = getDataDir();
+  fs.mkdirSync(dataDir, { recursive: true });
+  writeJsonAtomic(getVehicleFile(), normalized);
+  if (apiRequest?.method !== "LOCAL") persistCheckinFromPayload(normalized, { source: "vehicle_widget" });
+  appendHistory(snap);
+  recordVehicleSnapshot({
+    profile: login?.profile, vehicleId: login?.vehicleId ?? "default",
+    ts: snap.ts, soc: snap.soc, range: snap.range, mileage: snap.mileage,
+  });
+  writeMeta(true, undefined, null, slot);
+
+  syncPublicData();
+
+  appendFetchLog(
+    "vehicle",
+    "success",
+    `采样 ${new Date(snap.ts).toLocaleString("zh-CN")} · 电量 ${snap.soc}% · 标准续航 ${snap.range}km · 实际 ${snap.actualRange}km · 里程 ${snap.mileage.toLocaleString()}km${extraNotes.length ? ` · ${extraNotes.join(" · ")}` : ""}`,
+    vehicleSuccessDetail(normalized, snap, apiRequest),
+  );
 }
 
 export async function runVehicleOnce(): Promise<void> {
@@ -109,31 +152,7 @@ export async function runVehicleOnce(): Promise<void> {
       throw new Error("请先登录蔚来账号或配置车辆 API");
     }
 
-    const normalized = normalizePayload(payload!);
-    const receivedId = payloadVehicleId(normalized);
-    if (vehicleId && receivedId && receivedId !== vehicleId) throw new Error("车况与当前选车不匹配，请重新读取车辆列表");
-    const extraNotes = await enrichVehicleFromExtraApis(normalized);
-    const snap = snapshotFromPayload(normalized);
-    recordAuthSlot(slot, true);
-
-    const dataDir = getDataDir();
-    fs.mkdirSync(dataDir, { recursive: true });
-    writeJsonAtomic(dataFile, normalized);
-    if (apiRequest?.method !== "LOCAL") persistCheckinFromPayload(normalized, { source: "vehicle_widget" });
-    appendHistory(snap);
-    writeMeta(true);
-
-    syncPublicData();
-
-    appendFetchLog(
-      "vehicle",
-      "success",
-      `采样 ${new Date(snap.ts).toLocaleString("zh-CN")} · 电量 ${snap.soc}% · 标准续航 ${snap.range}km · 实际 ${snap.actualRange}km · 里程 ${snap.mileage.toLocaleString()}km${extraNotes.length ? ` · ${extraNotes.join(" · ")}` : ""}`,
-      vehicleSuccessDetail(normalized, snap, apiRequest),
-    );
-
-    console.log(`已写入 ${dataFile}`);
-    console.log(`历史 ${getHistoryFile()} · 采样 ${new Date(snap.ts).toLocaleString("zh-CN")}`);
+    await persistVehicle(payload!, slot, apiRequest);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const errorKind = extractErrorKind(err);

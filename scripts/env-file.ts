@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { writeFileAtomic } from "./atomic-write.js";
 
 const ROOT = path.resolve(process.cwd());
 
@@ -18,7 +19,7 @@ export function readEnvFileRaw(): string {
 export function writeEnvFileRaw(content: string): void {
   const file = getEnvFilePath();
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, content, "utf8");
+  writeFileAtomic(file, content);
 }
 
 export function parseEnvValue(raw: string): string {
@@ -38,6 +39,7 @@ export function parseEnvValue(raw: string): string {
 
 export function formatEnvValue(value: string): string {
   if (!value) return "";
+  value = value.replace(/\r?\n|\r/g, " ");
   if (/[\s#",]/.test(value) || value.startsWith("{")) {
     return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
   }
@@ -98,6 +100,23 @@ export const VEHICLE_ENV_KEYS = [
   "NIO_VEHICLE_POLL_DAY_SEC",
   "NIO_VEHICLE_POLL_NIGHT_SEC",
   "NIO_CHECKIN_AUTO",
+  "NIO_CHECKIN_RANDOM",
+  "NIO_RADIO_CHECKIN_AUTO",
+  "NIO_WELFARE_AUTO_COMPENSATE",
+  "NIO_WELFARE_AUTO_CLAIM",
+  "NIO_WELFARE_AUTO_CLAIM_CENTER",
+  "NIO_WELFARE_AUTO_BROWSE",
+  "NIO_GROUP_BOX_AUTO_RECEIVE",
+  "NIO_GROUP_BOX_LINKS",
+  "NIO_LANDING_BOX_AUTO_OPEN",
+  "NIO_ACTIVITY_AUTO_CHECKIN",
+  "NIO_ACTIVITY_IDS",
+  "NIO_MYSTERY_BOX_AUTO_OPEN",
+  "NIO_MYSTERY_BOX_CHANNEL",
+  "NIO_MYSTERY_BOX_BLACKBOX",
+  "NIO_MYSTERY_BOX_APPVER",
+  "NIO_MYSTERY_BOX_DEVICE_ID",
+  "NIO_NOTIFY_WEBHOOK",
   "NIO_CHECKIN_API_URL",
   "NIO_CHECKIN_ACCESS_TOKEN",
   "NIO_VEHICLE_STATUS_URL",

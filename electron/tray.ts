@@ -14,6 +14,11 @@ export interface TrayControllerOptions {
   onRefresh: () => Promise<void>;
   onShowWindow: () => void;
   onQuit: () => void;
+  /** macOS：点击状态栏图标切换弹出看板；未提供时退回打开主窗口 */
+  onTogglePanel?: (bounds: Electron.Rectangle) => void;
+  /** 面板是否正在显示，用于点击图标时收起 */
+  isPanelVisible?: () => boolean;
+  onHidePanel?: () => void;
 }
 
 export interface TrayController {
@@ -58,6 +63,8 @@ function resolveTrayIcon(): NativeImage {
 export function createTrayController(opts: TrayControllerOptions): TrayController {
   const tray = new Tray(resolveTrayIcon());
   tray.setToolTip("NIO-Dash Plus");
+
+  let currentMenu: Menu | null = null;
 
   const refreshMenu = async () => {
     try {
@@ -106,13 +113,26 @@ export function createTrayController(opts: TrayControllerOptions): TrayControlle
           click: () => opts.onQuit(),
         },
       ]);
-      tray.setContextMenu(menu);
+      currentMenu = menu;
+      if (process.platform !== "darwin") tray.setContextMenu(menu);
     } catch (err) {
       console.error("[tray] update failed", err);
     }
   };
 
-  tray.on("click", () => opts.onShowWindow());
+  tray.on("click", (_event, bounds) => {
+    if (process.platform === "darwin" && opts.onTogglePanel) {
+      if (opts.isPanelVisible?.()) opts.onHidePanel?.();
+      else opts.onTogglePanel(bounds);
+      return;
+    }
+    opts.onShowWindow();
+  });
+
+  // macOS：右键保留原生菜单（含调度状态与退出）；左键打开弹出看板。
+  tray.on("right-click", () => {
+    if (currentMenu) tray.popUpContextMenu(currentMenu);
+  });
 
   update();
   const timer = setInterval(update, 30_000);

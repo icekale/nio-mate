@@ -113,7 +113,7 @@ export function isValidSnapshot(s: unknown): s is VehicleSnapshot {
     Number.isFinite(o.ts) &&
     Number.isFinite(o.lat) &&
     Number.isFinite(o.lng) &&
-    isValidGps(o.lat, o.lng)
+    (isValidGps(o.lat, o.lng) || Number.isFinite(o.soc))
   );
 }
 
@@ -362,8 +362,9 @@ export function snapshotFromResponse(data: VehicleResponse): VehicleSnapshot {
   const posTs = s.position_status.sample_time;
   const socTs = s.soc_status.sample_time;
   const hasPos = isValidGps(wgs.lat, wgs.lng);
+  const sampled = (hasPos && posTs ? posTs : socTs) || Date.now();
   return {
-    ts: hasPos && posTs ? posTs : socTs,
+    ts: sampled < 1e11 ? sampled * 1000 : sampled,
     soc: s.soc_status.soc,
     range: s.soc_status.remaining_range,
     actualRange: s.soc_status.remaining_actual_range,
@@ -396,7 +397,8 @@ export function fotaDownloadPercent(
 }
 
 export function fmtTime(ms: number): string {
-  return new Date(ms).toLocaleString("zh-CN", {
+  if (!ms) return "—";
+  return new Date(ms < 1e11 ? ms * 1000 : ms).toLocaleString("zh-CN", {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",

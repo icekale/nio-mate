@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fmtTime } from "../lib/vehicle";
 import {
+  downloadBackup,
   fetchStorageFiles,
   formatFileSize,
+  restoreBackup,
   type StorageFileEntry,
   type StorageFilesResponse,
 } from "../lib/storage-files";
@@ -38,7 +40,7 @@ function FileRow({ file }: { file: StorageFileEntry }) {
   );
 }
 
-export function useStorageFiles() {
+export function useStorageFiles(enabled = true) {
   const [snapshot, setSnapshot] = useState<StorageFilesResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -56,8 +58,8 @@ export function useStorageFiles() {
   };
 
   useEffect(() => {
-    void load();
-  }, []);
+    if (enabled) void load();
+  }, [enabled]);
 
   const existsCount = snapshot?.files.filter((f) => f.exists).length ?? 0;
   const totalCount = snapshot?.files.length ?? 0;
@@ -81,9 +83,59 @@ export function StorageFilesPanel({
   onReload,
 }: StorageFilesPanelProps) {
   const groups = snapshot ? groupFiles(snapshot.files) : null;
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const handleExport = async () => {
+    setBackupBusy(true);
+    setBackupMsg(null);
+    try {
+      const count = await downloadBackup();
+      setBackupMsg(`已导出 ${count} 个数据文件`);
+    } catch (err) {
+      setBackupMsg(err instanceof Error ? err.message : "导出失败");
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleRestore = async (file: File | undefined) => {
+    if (!file) return;
+    if (!confirm("恢复备份会覆盖当前车辆的本地数据（不含登录凭据与配置 Token）。确定继续？")) return;
+    setBackupBusy(true);
+    setBackupMsg(null);
+    try {
+      const imported = await restoreBackup(file);
+      setBackupMsg(`已恢复 ${imported.length} 个数据文件，刷新页面后生效`);
+      onReload();
+    } catch (err) {
+      setBackupMsg(err instanceof Error ? err.message : "恢复失败");
+    } finally {
+      setBackupBusy(false);
+      if (fileInput.current) fileInput.current.value = "";
+    }
+  };
 
   const body = (
     <>
+      <div className="storage-backup">
+        <div>
+          <strong>备份与恢复</strong>
+          <p className="muted">导出当前车辆的 JSON 数据，或从备份文件恢复。不包含登录会话、Token 和配置密钥。</p>
+        </div>
+        <div className="storage-backup-actions">
+          <button type="button" className="btn secondary" disabled={backupBusy} onClick={() => void handleExport()}>
+            {backupBusy ? "处理中…" : "导出备份"}
+          </button>
+          <button type="button" className="btn ghost" disabled={backupBusy} onClick={() => fileInput.current?.click()}>
+            恢复备份
+          </button>
+          <input ref={fileInput} type="file" accept="application/json,.json" hidden
+            onChange={event => void handleRestore(event.target.files?.[0])} />
+        </div>
+        {backupMsg && <p role="status" className="save-hint storage-backup-msg">{backupMsg}</p>}
+      </div>
       {loading && <p className="muted api-hint">正在读取文件列表…</p>}
       {error && (
         <p className="muted api-hint">

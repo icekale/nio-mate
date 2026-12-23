@@ -1,3 +1,4 @@
+import { workspaceKey } from "../lib/local-api";
 import { useState } from "react";
 import { CapturePaste } from "./CapturePaste";
 import {
@@ -13,6 +14,7 @@ interface Props {
 }
 
 export function StockWatchLoginPanel({ stockWatch, onPollSecChange, onSaveAuth }: Props) {
+  const [permission, setPermission] = useState(() => "Notification" in window ? Notification.permission : null);
   const [cookieDraft, setCookieDraft] = useState("");
   const [tokenDraft, setTokenDraft] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -40,6 +42,12 @@ export function StockWatchLoginPanel({ stockWatch, onPollSecChange, onSaveAuth }
         Cookie {stockWatch?.cookieConfigured ? "已配置" : "未配置"} · Token{" "}
         {stockWatch?.tokenConfigured ? "已配置" : "未配置"}。换电和驾享共用。留空表示不修改。
       </p>
+      {workspaceKey && <p className="muted">
+        配置库存登录信息后开始定时检查。看板打开时会显示库存变化。
+        {permission === "default" && <button className="btn" type="button"
+          onClick={async () => setPermission(await Notification.requestPermission())}>开启浏览器通知</button>}
+        {permission === "granted" && " 已开启浏览器通知。"}
+      </p>}
       <CapturePaste
         expected="stock"
         onApply={(parsed) => {

@@ -1,0 +1,166 @@
+const get = id => document.getElementById(id);
+const models = new Set(['EC6', 'EC7', 'ES6', 'ES8', 'ES9', 'ET5', 'ET5T', 'ET7', 'ET9']);
+const positions = ['左前', '右前', '左后', '右后'];
+const driving = ['状态未知', '行驶中', '已驻车', '充电中', '换电中'];
+const charging = ['未充电', '充电中', '充电完成', '充电故障'];
+const numbers = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
+const amount = (value, unit) => value == null ? '—' : numbers.format(value) + unit;
+const closed = flag => flag == null ? '—' : flag ? '已关闭' : '已开启';
+const lock = flag => flag == null ? '—' : flag ? '已锁车' : '未锁车';
+const picture = model => models.has(model) ? '/cars/' + model + '.webp' : null;
+let lastList = '';
+let lastReading;
+let lastCar;
+let lastSample;
+let refreshFeedback;
+
+function renderVehicles(cars, busy) {
+  const list = get('vehicles');
+  const signature = JSON.stringify(cars.map(({ key, name, model }) => [key, name, model]));
+  if (lastList !== signature) {
+    lastList = signature;
+    list.replaceChildren();
+    for (const car of cars) {
+      const button = document.createElement('button');
+      button.dataset.key = car.key;
+      const src = picture(car.model);
+      if (src) {
+        const image = new Image();
+        image.alt = '';
+        image.fetchPriority = 'low';
+        image.src = src.replace('.webp', '-small.webp');
+        button.append(image);
+      }
+      const label = document.createElement('span');
+      const same = cars.filter(item => item.model === car.model);
+      const title = same.length === 1 && car.model ? car.model : car.name;
+      const duplicates = same.filter(item => item.name === car.name);
+      label.textContent = duplicates.length > 1 ? title + ' · ' + (duplicates.indexOf(car) + 1) : title;
+      button.title = car.name;
+      button.append(label);
+      list.append(button);
+    }
+  }
+  for (const [index, car] of cars.entries()) {
+    const button = list.children[index];
+    if (car.selected && list.scrollWidth > list.clientWidth && button.getAttribute('aria-pressed') !== 'true') {
+      list.scrollLeft += button.getBoundingClientRect().left - list.getBoundingClientRect().left
+        - (list.clientWidth - button.clientWidth) / 2;
+    }
+    button.setAttribute('aria-pressed', String(car.selected));
+    button.setAttribute('aria-disabled', String(busy));
+  }
+}
+
+function rows(id, entries) {
+  const section = get(id);
+  section.replaceChildren();
+  for (const [label, value] of entries) {
+    const row = document.createElement('div');
+    const title = document.createElement('dt');
+    title.textContent = label;
+    const reading = document.createElement('dd');
+    reading.textContent = value;
+    row.append(title, reading);
+    section.append(row);
+  }
+}
+
+function renderOpenings(r) {
+  const openDoors = r.doorsClosed.filter(value => value === false).length;
+  const openWindows = r.windows.filter(value => value > 0).length;
+  const complete = !r.doorsClosed.includes(null) && !r.windows.includes(null);
+  const summary = get('opening-state');
+  const warnings = [];
+  if (openDoors) warnings.push(openDoors + ' 扇门开启');
+  if (openWindows) warnings.push(openWindows + ' 扇窗开启');
+  summary.classList.toggle('error', warnings.length > 0);
+  summary.textContent = warnings.join('、') || (complete ? '全部关闭' : '状态不全');
+  rows('opening-details', positions.map((label, i) => {
+    const window = r.windows[i];
+    const status = window == null ? '—' : window === 0 ? '已关闭' : '开启 ' + amount(window, '%');
+    return [label, '门 ' + closed(r.doorsClosed[i]) + '　窗 ' + status];
+  }));
+}
+
+function renderReadings(r) {
+  get('soc').textContent = numbers.format(r.soc);
+  get('battery').value = r.soc;
+  const range = r.range ?? r.actualRange;
+  get('range').parentElement.hidden = range == null;
+  get('range').textContent = amount(range, '');
+  get('range-label').textContent = r.range == null ? '实际续航' : '标准续航';
+  get('drive-state').textContent = [driving[r.state], r.locked == null ? '' : lock(r.locked)]
+    .filter(Boolean).join('　·　');
+  renderOpenings(r);
+  rows('security', [['尾门', closed(r.trunkClosed)], ['前舱盖', closed(r.hoodClosed)]]);
+  const battery = [['充电状态', charging[r.charge] ?? '—']];
+  if (r.range != null) battery.push(['实际续航', amount(r.actualRange, ' km')]);
+  battery.push(['总里程', amount(r.mileage, ' km')]);
+  if (r.charge === 1) battery.push(['充电功率', amount(r.power == null ? null : r.power / 1000, ' kW')]);
+  rows('battery-info', battery);
+  rows('cabin', [
+    ['车内温度', amount(r.inside, ' °C')], ['车外温度', amount(r.outside, ' °C')],
+    ['空调', r.climate == null ? '—' : r.climate ? '已开启' : '已关闭'],
+  ]);
+  get('pressure-group').hidden = r.pressures.every(value => value == null);
+  if (!get('pressure-group').hidden) {
+    rows('pressures', positions.map((label, index) => [label, amount(r.pressures[index], ' bar')]));
+  }
+}
+
+export function renderGarage(session, busy, time) {
+  const cars = session.vehicles;
+  const car = cars.find(item => item.selected);
+  const check = session.verification;
+  const data = check?.reading;
+  renderVehicles(cars, busy);
+  if (lastCar !== car?.key || get('vehicle-art').dataset.model !== (car?.model || '')) {
+    lastCar = car?.key;
+    lastSample = undefined;
+    get('openings').open = false;
+    const frame = get('vehicle-art');
+    frame.replaceChildren();
+    frame.dataset.model = car?.model || '';
+    const model = picture(car?.model);
+    frame.hidden = !model;
+    if (model) {
+      const art = new Image();
+      art.id = 'model';
+      art.alt = '蔚来 ' + car.model + ' 车型示意图';
+      art.onerror = () => { if (art.isConnected) frame.hidden = true; };
+      art.fetchPriority = 'high';
+      art.src = model;
+      frame.append(art);
+    }
+  }
+  const title = car ? car.name.replace(/([一-鿿])(E[SCTLP]\d)/i, '$1 $2') : '我的车辆';
+  get('vehicle-name').textContent = title;
+  document.title = title + ' · NIO-Dash Plus';
+  get('energy').hidden = get('drive-state').hidden = get('instruments').hidden = !data;
+  get('empty').hidden = Boolean(data);
+  if (busy) clearTimeout(refreshFeedback);
+  get('refresh-label').textContent = busy ? '正在更新…' : '刷新车况';
+  get('dashboard').setAttribute('aria-busy', String(busy));
+  if (!data) {
+    lastReading = undefined;
+    get('sample').textContent = '';
+    const missing = check?.status === 'no-cars' ? '当前账号下没有可用车辆。' : '暂时无法读取车况，请刷新或切换车辆。';
+    get('empty').textContent = busy ? '正在读取车辆…' : missing;
+    return;
+  }
+  const source = check.stale ? '上次车况' : check.source === 'widget' ? '小组件' : '实时车况';
+  const stamp = data.sampledAt ? '采样于 ' + time(data.sampledAt) : (check.stale ? '更新失败于 ' : '读取于 ') + time(check.at);
+  get('sample').textContent = source + ' · ' + stamp;
+  const signature = car.key + ':' + check.at;
+  if (lastReading !== signature) {
+    clearTimeout(refreshFeedback);
+    if (lastSample && data.sampledAt && !busy) {
+      get('refresh-label').textContent = data.sampledAt > lastSample ? '车况已更新' : '暂无新数据';
+      refreshFeedback = setTimeout(() => { get('refresh-label').textContent = '刷新车况'; }, 3500);
+    }
+    lastSample = data.sampledAt;
+    lastReading = signature;
+    renderReadings(data);
+  }
+}

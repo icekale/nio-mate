@@ -73,6 +73,14 @@ export function getCheckinMetaFile(): string {
   return path.join(getAccountDir(), "last-fetch-checkin.json");
 }
 
+export function getCheckinHistoryFile(): string {
+  return path.join(getAccountDir(), "checkin-history.json");
+}
+
+export function getWelfareFile(): string {
+  return path.join(getAccountDir(), "welfare.json");
+}
+
 export function getFetchLogFile(): string {
   return path.join(getDataDir(), "fetch-log.json");
 }

@@ -14,7 +14,7 @@
 
 <p align="center">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111827">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.11.2-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.0.0-16a34a">
   <img alt="Electron" src="https://img.shields.io/badge/Electron-35-47848F">
   <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB">
 </p>
@@ -27,14 +27,14 @@
 
 ## 首次登录
 
-1. 在 Apple Silicon Mac 打开 `release/mac-arm64/NIO-Dash Plus.app`，也可以解压 `release/NIO-Dash Plus-1.11.2-arm64-mac.zip` 后打开应用。
+1. 在 Apple Silicon Mac 打开 `release/v2/mac-arm64/NIO-Dash Plus.app`。
 2. 进入 **数据同步 → 蔚来账号 → 打开蔚来官网登录**。在弹出的蔚来官网点右上角的账号图标，使用短信验证码或密码完成登录和官网要求的验证。
 3. 看板会自动读取车辆。单车账号会自动选车，多车账号可在「蔚来账号」中选择。读取失败时可点「重新读取车辆」。车辆、订单和签到分别使用账号拥有的权限。
 4. 进入 **数据同步 → 积分签到** 查看当天状态、调整自动签到或点「立即签到」。只有签到需求的账号也可直接使用此面板。
 
 ### 会话续期
 
-应用使用独立的官网浏览器会话，通过 macOS 钥匙串支持的 Electron safeStorage 加密保存登录信息。看板可以查看会话到期时间、最近续期时间和当前状态。重新登录时取消窗口会保留上一次成功的登录。退出登录会删除本地授权和浏览器会话，历史数据留在本机。
+应用使用独立的官网浏览器会话，通过应用数据目录中的本地随机密钥（AES-256-GCM，密钥文件仅当前用户可读）加密保存登录信息，不依赖系统钥匙串，因此重新打包或重启应用不会反复弹出钥匙串授权。看板可以查看会话到期时间、最近续期时间和当前状态。重新登录时取消窗口会保留上一次成功的登录。退出登录会删除本地授权和浏览器会话，历史数据留在本机。
 
 应用运行时每分钟检查续期计划，在已知到期时间前 10 分钟访问官网。缺少到期时间时每 6 小时检查一次。接口明确提示会话过期后会尝试获取新凭据，拿到新 Token 才重试原请求一次。并发请求共用一次续期。
 
@@ -53,6 +53,7 @@
 - **行程与趋势。** 按天整理行驶路径、日增里程、电量、总里程与家充趋势。
 - **家充与服务订单。** 展示家充桩状态、月度充电统计，并在本地持续补全换电与服务订单。
 - **自动同步。** 根据行驶、驻车和昼夜状态使用不同拉取间隔，每日签到独立调度。
+- **福利任务与盲盒。** 监控签到日历与积分任务，可选自动补签、自动领奖和自动开盲盒。
 - **问题可追踪。** 运行日志区分签名、Token 与网络错误，并提供对应处理入口。
 - **数据留在本机。** 配置与历史记录保存在本机数据目录，不随安装包上传。
 
@@ -87,7 +88,26 @@ npm run electron:dev
 
 在 macOS 运行 `npm run electron:pack` 生成当前架构的应用和 ZIP 包。没有 Apple 开发者证书时，构建脚本使用本机 ad hoc 签名。`npm run electron:pack:dmg` 另可生成 DMG 镜像。
 
-### 纯 Web 与 NAS
+### Docker 多车看板
+
+在仓库根目录使用 Docker Compose 启动单账号多车看板。
+
+```bash
+docker compose -f apps/session/compose.yaml up -d --build
+```
+
+1. 打开 [本机看板](http://localhost:17861/)，点击「登录蔚来账号」，在本页内嵌的蔚来官方组件中完成短信或密码登录。容器在登录和检查续期时按需运行浏览器，完成后释放。交互式登录限时 5 分钟。
+2. 在顶部切换车辆。首次进入默认选择列表中的第一辆车，后续按车辆标识恢复上次选择。切换时重新读取所选车辆，实时车况不可用时尝试小组件接口。多车账号仅显示能确认归属的小组件数据。
+3. 点击「刷新车况」重新读取数据。页面标注车辆采样时间，缺少采样时间时显示服务读取时间。展开「车门与车窗」可查看四个位置的明细。缺失的读数显示为「—」。
+4. 在「我的账号」查看到期时间和续期计划，或点击「检查续期」。Token 换发和原会话有效期延长分别记录。默认到期前 10 分钟检查，未知到期时间时每 6 小时检查，官网要求重新验证时需手动登录。
+
+服务仅绑定本机回环地址。加密会话和密钥分别存放在 Docker 卷 `session-data`、`session-keys` 中，重建时须保留两个卷。点击「退出登录」删除保存的会话。停止服务可运行 `docker compose -f apps/session/compose.yaml down`。
+
+登录页和看板的设计变量集中在 `apps/web/tokens.css`。车辆配图使用蔚来公开的车型示意图，颜色与配置以实车为准。[官网车型图](https://www.nio.cn/) · [蔚来标志](https://www.nio.cn/cdn-static/mynio/nextjs/images/icons/nio-logo-white.svg) · [ES6 登录页背景](https://cdn-public.nio.com/www-nio-cn/admin-file-upload/2/2026-04-02/3a47c6/top-hero-mobile.jpg)
+
+浏览器沙箱配置来自 [Playwright 1.60.0](https://github.com/microsoft/playwright/blob/v1.60.0/utils/docker/seccomp_profile.json)（Apache-2.0），登录窗口使用 [noVNC](https://github.com/novnc/noVNC/tree/v1.6.0)（MPL-2.0）。
+
+### 原版 Web 与 NAS 部署
 
 内置官网登录和自动续期由 Electron 主进程提供。纯 Web 和 NAS 使用手动配置，在 `deploy/.env` 填写相应的接口和 Token。配置模板包含每日积分签到开关。
 
@@ -142,10 +162,38 @@ macOS 默认将配置和数据保存在 `~/Library/Application Support/nio-dash-
 | 变量 | 说明 |
 |------|------|
 | `NIO_CHECKIN_AUTO` | `1` 自动签到，`0` 或缺省时只查询 |
+| `NIO_CHECKIN_RANDOM` | `1` 时每天在 09:00–22:00 之间选一个按日期固定的随机时刻，缺省为固定 09:00 |
+| `NIO_RADIO_CHECKIN_AUTO` | `1` 时每天自动完成 NIO Radio 收听签到（接口不校验收听时长），并领取收听日历里已达成未领取的奖励 |
+| `NIO_NOTIFY_WEBHOOK` | 可选。签到结果、登录失效时推送到的 Webhook（支持飞书/企业微信/钉钉机器人或任意 JSON POST 地址） |
 | `NIO_CHECKIN_API_URL` | 状态查询 GET 地址，可留空使用内置地址 |
 | `NIO_CHECKIN_ACCESS_TOKEN` | Token（可留空，沿用车辆 Token） |
 
 连接状态卡片显示 `checked_in`（今日是否签到）与 `continuous_days`（连续签到天数）。
+
+NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身目前没有积分，只累计连续天数；收听日历出现奖励时自动领取，实物奖品留给 App。
+
+### 福利任务与盲盒
+
+| 变量 | 说明 |
+|------|------|
+| `NIO_WELFARE_AUTO_COMPENSATE` | `1` 时仅在官方标记可补签时自动补签昨天（会消耗补签卡） |
+| `NIO_WELFARE_AUTO_CLAIM` | `1` 时自动领取明确处于「可领取」状态的福利奖励 |
+| `NIO_WELFARE_AUTO_CLAIM_CENTER` | `1` 时自动领取任务中心（`resource_id=5`）与已加入社群里「已达成未领取」的奖励；领到的盲盒交给自动开盒 |
+| `NIO_WELFARE_AUTO_BROWSE` | `1` 时自动完成浏览类任务：未领取先领取任务，按官方规则等待，再上报浏览事件；奖励仍由领奖开关领取 |
+| `NIO_MYSTERY_BOX_AUTO_OPEN` | `1` 时自动打开福利奖励里的盲盒（默认关闭） |
+| `NIO_MYSTERY_BOX_CHANNEL` | 指纹渠道：`Android`（默认）或 `iOS`，与生成指纹的浏览器 UA 保持一致 |
+| `NIO_MYSTERY_BOX_BLACKBOX` | 可选。固定使用手工填写的同盾 Black-Box（会过期，仅用于没有浏览器的环境排查） |
+| `NIO_MYSTERY_BOX_APPVER` / `NIO_MYSTERY_BOX_DEVICE_ID` | 可选。额外附带 App 版本与设备号；H5 流程默认不带 |
+| `NIO_CHROMIUM_PATH` | 可选。Docker 里生成指纹用的 Chromium 路径，默认 `/usr/bin/chromium` |
+| `NIO_LANDING_BOX_AUTO_OPEN` | `1` 时自动打开活动落地页盲盒（批量接口失败时逐个开） |
+| `NIO_GROUP_BOX_AUTO_RECEIVE` / `NIO_GROUP_BOX_LINKS` | `1` 时自动领取群聊盲盒；链接从群聊复制，逗号或换行分隔，也接受 `group_id:instance_id[:plan_id]` |
+| `NIO_ACTIVITY_AUTO_CHECKIN` / `NIO_ACTIVITY_IDS` | `1` 时对已报名活动自动签到；`NIO_ACTIVITY_IDS` 填活动集合 id（逗号分隔），留空则自动从活动列表里找线上活动 |
+
+盲盒开盒是独立接口 `POST /moat/2001244/n/a/app/interact/mystery_box/open`，请求头必须带 `Black-Box`（同盾设备指纹）。程序从福利任务里找 `award_type=lottery` 的奖励，用它的 `award_id` 作为 `plan_id`，先读 `plan_info` 确认活动进行中且还有剩余次数，再现场生成指纹开盒：Electron 用隐藏窗口打开活动 H5，Docker 用容器内的 Chromium，两者都加载 `palm.nio.com/static/fm.js` 并以 `window._fmOpt = { partner: "nio", appName: "community-app-h5", fpHost: "https://palm.nio.com" }` 从回调取指纹，每个盲盒换一次新指纹。卡券、积分类奖品随后调用 `mystery_box/receive` 发放；实物（`mall` / `car_mall`）仍需在 App 里填写寄件地址。活动已结束或次数用尽时不会发请求；风控类错误换新指纹重试一次，失败后 6 小时内不再尝试同一活动。接口测绘见 [docs/nio-app-activity-survey.md](docs/nio-app-activity-survey.md)。
+
+每次福利检查还会只读拉取积分余额、连续签到勋章进度，以及任务中心（`resource_id=5`）和已加入社群的任务列表，显示在「自动任务」面板。
+
+浏览类任务的上报规则由官方配置决定（当前是停留 15 秒且滚到结尾），程序按规则等待后再上报，每个任务最多上报两次。群盲盒没有可用的群消息读取接口，所以需要把群聊里的盲盒链接贴进 `NIO_GROUP_BOX_LINKS`。活动报名需要选场次、票种并填写报名表单，可能占名额或付费，不做自动化，只对已报名活动自动签到。
 
 ### 菜单栏显示
 
@@ -228,6 +276,13 @@ macOS 默认将配置和数据保存在 `~/Library/Application Support/nio-dash-
 - 官网会话与签到响应参考 [daeryou1/nio-checkin-generic](https://github.com/daeryou1/nio-checkin-generic) 和 [xubeihua/nio-loon-sign](https://github.com/xubeihua/nio-loon-sign)。
 
 ## 更新日志
+
+### v2.0.0
+
+- **macOS 状态栏看板**：点击菜单栏图标弹出 macOS 风格面板，展示车况、电量、续航、签到、福利任务、自动拉取倒计时和最近同步日志，并支持立即刷新、立即签到、立即检查和多车切换；右键仍保留原生菜单。
+- **本地会话加密**：登录会话改用应用数据目录中的本地随机密钥（AES-256-GCM）加密保存，不再依赖 macOS 钥匙串，重新打包或重启不再反复弹出授权窗口。
+- **稳定本地签名**：本地 ad-hoc 签名固定指定要求与标识，后续构建可沿用系统授权。
+- **与 Docker 版功能对齐**：接入福利任务自动补签、领奖、任务中心与社群领奖、自动浏览、盲盒与落地页开盒、群聊盲盒、活动签到和 NIO Radio 自动签到。
 
 ### v1.11.2 Plus
 
@@ -358,3 +413,8 @@ macOS 默认将配置和数据保存在 `~/Library/Application Support/nio-dash-
 ## License
 
 MIT
+
+
+### Docker 局域网访问保护
+
+默认只绑定 `127.0.0.1:17861`。如需在局域网访问，把 `apps/session/compose.yaml` 的端口改为 `"0.0.0.0:17861:17861"`，并在 `.env` 设置 `NIO_WEB_PASSWORD`（建议同时放在 HTTPS 反向代理后）。未设置密码时不会改变本机访问行为；设置后所有页面和接口都需要先输入访问密码，会话以 HttpOnly Cookie 保存 30 天。

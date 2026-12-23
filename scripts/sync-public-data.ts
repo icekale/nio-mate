@@ -4,7 +4,7 @@ import { getDataDir, getPublicDataDir } from "./paths.js";
 import { isDirectCliInvocation } from "./cli-main.js";
 
 export function syncPublicData(): void {
-  if (process.env.NIO_APP_MODE === "electron") return;
+  if (process.env.NIO_APP_MODE === "electron" || process.env.NIO_APP_MODE === "docker") return;
   const srcDir = getDataDir();
   const publicData = getPublicDataDir();
   if (!fs.existsSync(srcDir)) return;

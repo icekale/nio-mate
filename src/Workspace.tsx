@@ -1,0 +1,202 @@
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { hydrateCardLayout } from "./lib/card-layout";
+import { mapCoordsFromGcj02 } from "./lib/gcj02";
+import { reverseGeocodeCached } from "./lib/geocode-cache";
+import { workspaceKey } from "./lib/local-api";
+import {
+  fetchChangeData, fetchCheckinData, fetchDailyData, fetchDailyHistory, fetchJourneyData,
+  fetchJourneyHistory, fetchPowerData, fetchServerHistory, fetchVehicleData,
+  loadChangeFetchMeta, loadCheckinFetchMeta, loadFetchMeta, triggerServerFetch,
+  triggerServerFetchChange, triggerServerFetchCheckin, triggerServerFetchVehicle,
+} from "./lib/storage";
+import { fetchStockWatch, saveStockWatchAuth, saveStockWatchPollSec, triggerStockWatchCheck } from "./lib/stock-watch";
+import { fetchCheckinHistory } from "./lib/checkin-history";
+import { applyUiLook, readUiLook } from "./lib/ui-look";
+import { extractVehicleStatus, isValidGps } from "./lib/vehicle";
+import type { SyncPanelId, SyncTarget } from "./components/SyncControlBar";
+
+const Settings = lazy(() => import("./components/ApiSettings").then(m => ({ default: m.ApiSettings })));
+const Cards = lazy(() => import("./components/DashboardCards").then(m => ({ default: m.DashboardCards })));
+const Hero = lazy(() => import("./components/VehicleHero").then(m => ({ default: m.VehicleHero })));
+const Trips = lazy(() => import("./components/DailyPathMap").then(m => ({ default: m.DailyPathMap })));
+const Orders = lazy(() => import("./components/SwapHistory").then(m => ({ default: m.SwapHistory })));
+const Trends = lazy(() => import("./components/TrendCharts").then(m => ({ default: m.TrendCharts })));
+const Tasks = lazy(() => import("./components/TaskPanel").then(m => ({ default: m.TaskPanel })));
+
+export const sections = {
+  details: "车辆详情", trips: "行程地图", trends: "历史趋势", orders: "服务订单",
+  checkin: "积分签到", tasks: "自动任务", sync: "同步与设置", account: "蔚来账号",
+};
+export type Section = keyof typeof sections;
+
+export const refreshActions = {
+  vehicle: { label: "刷新车况", run: triggerServerFetchVehicle },
+  change: { label: "刷新订单", run: triggerServerFetchChange },
+  all: { label: "同步车况与订单", run: triggerServerFetch },
+};
+
+export function refreshTarget(section: Section | "home"): SyncTarget | null {
+  if (section === "account" || section === "checkin" || section === "tasks") return null;
+  if (section === "orders") return "change";
+  if (section === "sync") return "all";
+  return "vehicle";
+}
+
+async function readSection(section: Section) {
+  const details = section === "details";
+  const trips = section === "trips";
+  const trends = section === "trends";
+  const sync = section === "sync";
+  const checkin = section === "checkin" || section === "account" || sync;
+  const [vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory] = await Promise.all([
+    details || trips ? fetchVehicleData() : null,
+    details || sync ? loadFetchMeta() : null,
+    trips || trends ? fetchServerHistory() : null,
+    details ? fetchJourneyData() : null,
+    trips ? fetchJourneyHistory() : [],
+    details ? fetchDailyData() : null,
+    trends ? fetchDailyHistory() : {},
+    details || trends ? fetchPowerData() : null,
+    section === "orders" ? fetchChangeData() : null,
+    section === "orders" || sync ? loadChangeFetchMeta() : null,
+    details || checkin ? fetchCheckinData() : null,
+    checkin ? loadCheckinFetchMeta() : null,
+    sync || details ? fetchStockWatch() : null,
+    section === "checkin" ? fetchCheckinHistory() : [],
+  ]);
+  return { vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory };
+}
+
+type Props = {
+  section: Section;
+  navigate: (section: Section, panel?: SyncPanelId) => void;
+  syncPanel?: SyncPanelId;
+  revision?: number;
+};
+
+export function Workspace({ section, navigate, revision, syncPanel }: Props) {
+  const [data, setData] = useState<Awaited<ReturnType<typeof readSection>>>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState<SyncTarget | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [address, setAddress] = useState<string | null>(null);
+  const [look, setLook] = useState(readUiLook);
+  const panel: SyncPanelId = section === "sync" ? syncPanel ?? "vehicle" : null;
+  const request = useRef(0);
+  const load = useCallback(async () => {
+    const id = ++request.current;
+    try {
+      const next = await readSection(section);
+      if (request.current === id) setData(next);
+    } catch (err) {
+      if (request.current === id) setError(err instanceof Error ? err.message : "本地数据读取失败");
+    }
+  }, [section]);
+
+  useEffect(() => {
+    if (["details", "orders", "sync"].includes(section)) void hydrateCardLayout();
+    if (section === "details") applyUiLook(look);
+  }, [section, look]);
+  useEffect(() => {
+    const change = () => setLook(readUiLook());
+    window.addEventListener("nio-ui-look", change);
+    return () => window.removeEventListener("nio-ui-look", change);
+  }, []);
+  useEffect(() => {
+    void load();
+    const update = () => { if (!document.hidden) void load(); };
+    const timer = workspaceKey ? window.setInterval(update, 60_000) : undefined;
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      request.current++;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [load, revision]);
+
+  const status = data?.vehicle && extractVehicleStatus(data.vehicle);
+  const position = status?.position_status;
+  const lat = position?.latitude;
+  const lng = position?.longitude;
+  useEffect(() => {
+    if (section !== "details" || lat == null || lng == null || !isValidGps(lat, lng)) return;
+    let current = true;
+    void reverseGeocodeCached(lat, lng).then(label => { if (current) setAddress(label); });
+    return () => { current = false; };
+  }, [lat, lng, section]);
+
+  const refresh = async (target: SyncTarget) => {
+    setBusy(target);
+    setError("");
+    try {
+      await refreshActions[target].run();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "同步失败，请查看运行日志");
+    } finally {
+      await load();
+      if (workspaceKey) parent.postMessage("refresh-state", location.origin);
+      setBusy(null);
+    }
+  };
+  const stockCheck = async (id?: string) => {
+    setChecking(true);
+    try {
+      const stock = await triggerStockWatchCheck(id);
+      if (stock) setData(prev => prev && { ...prev, stock });
+      else setError("库存检查失败，请在同步与设置中查看授权。");
+    } finally { setChecking(false); }
+  };
+  const isOrders = section === "orders";
+  const target = refreshTarget(section);
+  const initialPanel = section === "account" || section === "checkin" ? section : panel;
+  const current = position && isValidGps(position.latitude, position.longitude)
+    ? { ...mapCoordsFromGcj02(position.latitude, position.longitude), ts: position.sample_time || status?.soc_status.sample_time || Date.now() } : null;
+
+  return <div className={"workspace page-" + section}>
+    {workspaceKey && <header className="section-actions">
+      <h1>{sections[section]}</h1>
+      {target && <button className="btn refresh" disabled={!!busy} onClick={() => void refresh(target)}>
+        {busy ? "同步中…" : refreshActions[target].label}
+      </button>}
+    </header>}
+    {error && <p className="problem" role="alert">{error}</p>}
+    {!data && !error && <p className="muted" role="status">正在读取…</p>}
+    <Suspense fallback={<p className="muted" role="status">正在载入{sections[section]}…</p>}>
+      {section === "details" && data && (status && data.vehicle ? <>
+        {workspaceKey && data.meta?.ok === false && <p className="problem">{data.meta.error}，当前显示上次采样。</p>}
+        {look !== "classic" && <Hero status={status} rawStatus={data.vehicle.data.status} variant={look} power={data.power} busy={busy} onAction={action => {
+          if (action === "change" || action === "vehicle") void refresh(action);
+          else if (action === "token") navigate("account");
+          else if (action === "log") navigate("sync", "log");
+          else navigate("sync");
+        }} />}
+        <Cards data={data.vehicle} address={address} checkin={data.points} journey={data.journey} daily={data.daily}
+          stockWatch={data.stock} stockWatchLoading={checking} onRefreshStockWatch={stockCheck} power={data.power} look={look} />
+      </> : <p className="empty-state">{data.meta?.error || "还没有这辆车的采样，请刷新车况。"}</p>)}
+      {section === "trips" && data && <Trips history={data.history ?? []} journeys={data.journeys} current={current} />}
+      {section === "trends" && data && <Trends history={data.history ?? []} dailyHistory={data.days} power={data.power} />}
+      {section === "tasks" && <Tasks onOpenLog={() => navigate("sync", "log")} />}
+      {isOrders && data && <>
+        {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}
+        {data.orders ? <Orders data={data.orders} /> : <p className="empty-state">{workspaceKey ? "点击“刷新订单”" : "点击工具栏的刷新按钮或按 ⌘R"}读取当前账号的服务记录。</p>}
+      </>}
+      {data && initialPanel && <>
+        <Settings standalone={section !== "sync"} initialPanel={initialPanel} onOpenCheckin={() => navigate("checkin")}
+          vehicleMeta={data.meta} changeMeta={data.orderMeta} checkinMeta={data.pointsMeta}
+          lastSyncVehicle={data.meta?.at ?? null} lastSyncChange={data.orderMeta?.at ?? null} lastSyncCheckin={data.pointsMeta?.at}
+          checkinData={data.points} checkinHistory={data.checkinHistory} errorVehicle={null} errorChange={null} stockWatch={data.stock}
+          onTriggerCheckin={async () => { try { await triggerServerFetchCheckin(); } finally { await load(); } }}
+          onQuickAuthDone={load}
+          onStockWatchPollSecChange={async sec => {
+            const stock = await saveStockWatchPollSec(sec);
+            if (stock) setData(prev => prev && { ...prev, stock });
+          }}
+          onSaveStockWatchAuth={async auth => {
+            const stock = await saveStockWatchAuth(auth);
+            if (stock) setData(prev => prev && { ...prev, stock });
+            return !!stock;
+          }} />
+      </>}
+    </Suspense>
+  </div>;
+}

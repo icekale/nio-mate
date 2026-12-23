@@ -1,0 +1,53 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; font: var(--body-size)/1.6 var(--font); color: var(--text); background: var(--surface); }
+::selection { background: var(--brand); color: var(--text); }
+#signin { display: grid; min-height: 100svh; grid-template-columns: 52% 1fr; }
+.scene { position: relative; background: var(--brand-ink); }
+.scene > img { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: 50% 48%; }
+.scene::after { content: ''; position: absolute; inset: 0 0 65%; background: linear-gradient(#050b2785, transparent); }
+.brand { position: absolute; z-index: 1; top: var(--gap-2xl); left: 7%; color: var(--surface); display: flex; align-items: center; gap: var(--gap-m); font-size: 1.25rem; font-weight: 500; }
+#panel { padding: var(--gap-2xl) 12%; text-align: left; display: grid; grid-template-rows: 1fr auto; }
+.content { width: min(100%, 385px); margin: auto; }
+h1 { margin: 0 0 var(--gap-m); font-size: var(--heading-size); font-weight: 500; line-height: 1.4; }
+p { margin: 0; color: var(--secondary); line-height: 1.8; }
+.actions { margin-top: var(--gap-2xl); display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; row-gap: var(--gap-s); }
+button { appearance: none; border: 0; font: inherit; min-height: 44px; padding: 0; background: transparent; color: var(--brand-ink); cursor: pointer; }
+button, summary, .sections a { touch-action: manipulation; }
+button:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 4px; }
+.primary { width: 100%; min-height: 52px; padding: var(--gap-s) var(--gap-l); background: var(--brand); border-radius: var(--corner); color: var(--text); font-weight: 500; }
+.primary:enabled:active { background: var(--brand-pressed); }
+button:disabled { cursor: wait; background: var(--subtle); color: var(--secondary); }
+footer { color: var(--secondary); font-size: .8125rem; text-align: center; }
+#feedback { min-height: 2.5em; margin-top: var(--gap-m); font-size: var(--caption-size); }
+.error { color: var(--error); }
+dl { font-size: var(--caption-size); margin-top: var(--gap-xl); }
+dl div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--gap-s); padding-block: var(--gap-s); border-bottom: 1px solid var(--divider); }
+dt { color: var(--secondary); }
+dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#panel:has(#remote:not([hidden])) { padding: var(--gap-l) var(--gap-s); }
+#remote { position: relative; width: min(100%, 544px); min-width: 0; margin: auto; }
+#screen { width: 100%; aspect-ratio: 544 / 600; overflow: hidden; }
+#screen canvas { cursor: default !important; outline: none; }
+#loading { position: absolute; inset: 0 0 44px; background: var(--surface); display: grid; place-content: center; gap: var(--gap-s); }
+#progress { font-size: var(--caption-size); text-align: center; }
+.login-controls { display: flex; align-items: center; justify-content: space-between; margin: 0 6%; font-size: var(--caption-size); color: var(--secondary); }
+@media (max-width: 760px) {
+  #signin { grid-template-columns: 1fr; grid-template-rows: min(48svh, 95vw) 1fr; }
+  .brand { left: var(--gap-l); top: var(--gap-xl); font-size: 1.0625rem; gap: var(--gap-s); }
+  .brand img { width: 26px; height: auto; }
+  #panel { padding: var(--gap-xl) var(--gap-xl) max(var(--gap-l), env(safe-area-inset-bottom)); }
+  h1 { font-size: 1.625rem; }
+  .actions { margin-top: var(--gap-xl); }
+  #signin:has(#remote:not([hidden])) { grid-template-rows: min(29svh, 60vw) 1fr; }
+  #signin:has(#remote:not([hidden])) .scene > img { object-position: 50% 55%; }
+  .login-controls { font-size: .8125rem; }
+}
+@media (hover: hover) and (pointer: fine) {
+  button:hover { color: var(--text); }
+  .primary:enabled:hover { background: var(--brand-pressed); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:focus-visible) { transition: transform 140ms var(--press-ease); }
+  button:enabled:active:not(:focus-visible,[aria-disabled=true]) { transform: scale(.97); }
+}

@@ -5,7 +5,7 @@ import path from "node:path";
 import test, { after, beforeEach } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { startAppServer } from "./app-server.js";
-import { confirmedToday, localDayKey, msUntilNextCheckinWake, readCheckinMeta } from "./checkin-schedule.js";
+import { checkinSlotFor, confirmedToday, localDayKey, msUntilNextCheckinWake, nextCheckinSlot, readCheckinMeta } from "./checkin-schedule.js";
 import { persistCheckinFromPayload, runCheckinForce, runCheckinIfDue } from "./fetch-checkin.js";
 import { getCheckinFile, getDataDir } from "./paths.js";
 import { NioSession, setDesktopSession } from "./nio-session.js";
@@ -21,6 +21,7 @@ beforeEach(() => {
   process.env.NIO_APP_MODE = "electron";
   process.env.NIO_DATA_DIR = fs.mkdtempSync(path.join(dir, "data-"));
   process.env.NIO_CHECKIN_AUTO = "1";
+  delete process.env.NIO_CHECKIN_RANDOM;
   process.env.NIO_CHECKIN_ACCESS_TOKEN = "test-manual-login";
   setDesktopSession(null);
 });
@@ -173,4 +174,32 @@ test("automatic attempts stop after four failures and start anew the next day", 
   mock.mock.mockImplementation(async () => success(true));
   assert.equal(await runCheckinIfDue(tomorrow), true);
   assert.equal(confirmedToday(tomorrow), true);
+});
+
+test("random check-in picks one stable time per day between 09:00 and 22:00", async t => {
+  process.env.NIO_CHECKIN_RANDOM = "1";
+  const day = new Date(today);
+  const slot = checkinSlotFor(day);
+  assert.ok(slot.getHours() >= 9 && slot.getHours() < 22);
+  assert.equal(checkinSlotFor(new Date(day)).getTime(), slot.getTime());
+  const times = new Set<number>();
+  for (let offset = 0; offset < 14; offset++) {
+    const probe = new Date(today);
+    probe.setDate(probe.getDate() + offset);
+    const picked = checkinSlotFor(probe);
+    assert.ok(picked.getHours() >= 9 && picked.getHours() < 22);
+    assert.equal(picked.getSeconds() < 60, true);
+    times.add(picked.getTime() - new Date(probe).setHours(0, 0, 0, 0));
+  }
+  assert.ok(times.size > 1, "different days should not all share the same time");
+  const before = new Date(slot.getTime() - 60_000);
+  assert.equal(msUntilNextCheckinWake(before), 60_000);
+  assert.equal(await runCheckinIfDue(before), false);
+  t.mock.method(globalThis, "fetch", async () => success(true));
+  assert.equal(await runCheckinIfDue(slot), true);
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const nextSlot = nextCheckinSlot(slot);
+  assert.equal(nextSlot.getTime(), checkinSlotFor(tomorrow).getTime());
+  assert.equal(msUntilNextCheckinWake(slot), nextSlot.getTime() - slot.getTime());
 });

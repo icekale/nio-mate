@@ -37,7 +37,13 @@ function mergeStatus(target: Record<string, unknown>, extra: Record<string, unkn
 }
 
 async function readExtra(url: string, headers: Record<string, string>): Promise<Record<string, unknown>> {
-  return fetchFromApi({ url, method: "GET", headers });
+  const raw = await fetchFromApi({ url, method: "GET", headers });
+  const id = activeSession()?.login?.vehicleId;
+  const data = raw.data as { vehicle_id?: string; status?: { vehicle_id?: string } } | undefined;
+  if (id && [data?.vehicle_id, data?.status?.vehicle_id].some(value => value && value !== id)) {
+    throw new Error("补充数据与当前选车不匹配");
+  }
+  return raw;
 }
 
 function writeJourney(body: {

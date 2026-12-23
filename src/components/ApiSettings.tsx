@@ -1,6 +1,9 @@
+import { workspaceKey } from "../lib/local-api";
 import { useEffect, useState } from "react";
 import type { FetchMeta } from "../lib/storage";
 import type { CheckinData } from "../lib/checkin";
+import type { CheckinHistoryEntry } from "../lib/checkin-history";
+import { CheckinCalendar } from "./CheckinCalendar";
 import {
   CHECKIN_API_FIELDS,
   CHANGE_API_FIELDS,
@@ -48,15 +51,18 @@ interface ApiSettingsProps {
   changeMeta: FetchMeta | null;
   checkinMeta?: FetchMeta | null;
   checkinData?: CheckinData | null;
+  checkinHistory?: CheckinHistoryEntry[];
   errorVehicle: string | null;
   errorChange: string | null;
-  onPollConfigLoaded: (vehicleEnv: VehiclePollEnv, changeSec: number) => void;
+  onPollConfigLoaded?: (vehicleEnv: VehiclePollEnv, changeSec: number) => void;
+  onOpenCheckin?: () => void;
   onTriggerCheckin?: () => Promise<void>;
   stockWatch?: StockWatchState | null;
   onStockWatchPollSecChange?: (pollSec: number) => void | Promise<void>;
   onSaveStockWatchAuth?: (auth: { cookie?: string; token?: string }) => boolean | Promise<boolean>;
   onQuickAuthDone?: () => void | Promise<void>;
   initialPanel?: SyncPanelId;
+  standalone?: boolean;
 }
 
 function metaLine(meta: FetchMeta | null | undefined): string {
@@ -75,15 +81,18 @@ export function ApiSettings({
   changeMeta,
   checkinMeta,
   checkinData,
+  checkinHistory,
   errorVehicle,
   errorChange,
   onPollConfigLoaded,
+  onOpenCheckin,
   onTriggerCheckin,
   stockWatch,
   onStockWatchPollSecChange,
   onSaveStockWatchAuth,
   onQuickAuthDone,
   initialPanel = null,
+  standalone = false,
 }: ApiSettingsProps) {
   const [account, setAccount] = useState<AccountStatus | null>(null);
   const [envConfig, setEnvConfig] = useState<EnvConfigResponse | null>(null);
@@ -100,7 +109,7 @@ export function ApiSettings({
   const [configError, setConfigError] = useState<string | null>(null);
 
   const syncPollConfig = (vehicle: VehicleEnv, changeInterval: string) => {
-    onPollConfigLoaded(
+    onPollConfigLoaded?.(
       normalizeVehiclePollEnv(vehicle),
       parsePollSec(changeInterval, DEFAULT_CHANGE_POLL_SEC),
     );
@@ -159,7 +168,19 @@ export function ApiSettings({
         vehicleDraft,
         changeDraft?.NIO_CHANGE_POLL_INTERVAL ?? String(DEFAULT_CHANGE_POLL_SEC),
       );
-      await saveVehicleEnv(vehicleDraft);
+      if (signedIn && activePanel === "checkin") {
+        await saveVehicleEnv({
+          NIO_CHECKIN_AUTO: vehicleDraft.NIO_CHECKIN_AUTO,
+          NIO_CHECKIN_RANDOM: vehicleDraft.NIO_CHECKIN_RANDOM,
+          NIO_WELFARE_AUTO_COMPENSATE: vehicleDraft.NIO_WELFARE_AUTO_COMPENSATE,
+          NIO_WELFARE_AUTO_CLAIM: vehicleDraft.NIO_WELFARE_AUTO_CLAIM,
+          NIO_NOTIFY_WEBHOOK: vehicleDraft.NIO_NOTIFY_WEBHOOK,
+        });
+      } else if (signedIn) {
+        await saveVehicleEnv(normalizeVehiclePollEnv(vehicleDraft));
+      } else {
+        await saveVehicleEnv(vehicleDraft);
+      }
       setSaveMsgVehicle(activePanel === "checkin" ? "签到配置已保存" : "配置已保存，车辆拉取计划已更新");
       await loadConfig();
     } catch (err) {
@@ -185,17 +206,18 @@ export function ApiSettings({
     }
   };
 
+  const signedIn = Boolean(account?.loggedIn || workspaceKey);
   const vehicleStatus = resolveApiStatus(
     vehicleMeta,
-    Boolean(account?.vehicleId) || isVehicleApiConfigured(vehicleDraft),
+    Boolean(account?.vehicleId || workspaceKey) || isVehicleApiConfigured(vehicleDraft),
   );
   const changeStatus = resolveApiStatus(
     changeMeta,
-    account?.loggedIn || isChangeApiConfigured(changeDraft),
+    signedIn || isChangeApiConfigured(changeDraft),
   );
   const checkinStatus = resolveCheckinApiStatus(
     checkinMeta,
-    account?.loggedIn || isCheckinApiConfigured(vehicleDraft),
+    signedIn || isCheckinApiConfigured(vehicleDraft),
     checkinData,
   );
 
@@ -218,6 +240,7 @@ export function ApiSettings({
   return (
     <section className="panel api-panel sync-hub-panel">
       <SyncControlBar
+        standalone={standalone}
         activePanel={activePanel}
         onPanelChange={setActivePanel}
         vehicleStatus={vehicleStatus}
@@ -244,10 +267,10 @@ export function ApiSettings({
           status={account}
           autoCheckin={envConfig?.vehicle.NIO_CHECKIN_AUTO === "1"}
           onChange={setAccount}
-          onCheckin={() => setActivePanel("checkin")}
+          onCheckin={onOpenCheckin ?? (() => setActivePanel("checkin"))}
         />
       )}
-      {account?.loggedIn && (activePanel === "quick" || activePanel === "vehicle" || activePanel === "change") && (
+      {account?.loggedIn && activePanel === "quick" && (
         <p className="muted">正在使用蔚来官网会话。手动填写的 Token 在退出登录后生效。</p>
       )}
       {configError && (
@@ -260,55 +283,58 @@ export function ApiSettings({
 
       {activePanel === "vehicle" && (
         <div className="sync-hub-panel-body">
+          {signedIn && <h3 className="sync-heading">车况同步</h3>}
           <p className="muted sync-block-meta">{metaLine(vehicleMeta)}</p>
-          <p className="muted sync-block-meta">
+          {!signedIn && <p className="muted sync-block-meta">
             页面读取{lastSyncVehicle ? ` · ${fmtTime(lastSyncVehicle)}` : " · —"}
-          </p>
+          </p>}
           {errorVehicle && <div className="alert alert-danger">{errorVehicle}</div>}
           {vehicleDraft && (
             <form className="api-form env-config-form" onSubmit={handleSaveVehicle}>
-              <CapturePaste
-                expected="vehicle"
-                disabled={loadingConfig || savingVehicle}
-                onApply={(parsed) =>
-                  setVehicleDraft((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          NIO_VEHICLE_API_URL: parsed.url,
-                          NIO_VEHICLE_ACCESS_TOKEN: parsed.token,
-                          NIO_VEHICLE_USER_AGENT: parsed.userAgent,
-                          NIO_VEHICLE_API_METHOD: parsed.method,
-                        }
-                      : prev,
-                  )
-                }
-              />
-              <EnvConfigForm
-                fields={VEHICLE_API_FIELDS}
-                values={vehicleDraft as unknown as Record<string, string>}
-                onChange={(key, value) =>
-                  setVehicleDraft((prev) => (prev ? { ...prev, [key]: value } : prev))
-                }
-                disabled={loadingConfig || savingVehicle}
-              />
-              <p className="muted api-hint">
-                {vehicleUsesWidget
-                  ? "也可以只改下面的 URL 和 Token。Widget 请求按 GET 发送。sign 过期后重新粘贴整段抓包。"
-                  : "也可以只改下面的 URL 和 Token。sign 过期后重新粘贴整段抓包。"}
-              </p>
-              {vehicleUrl && (
+              {!signedIn && <>
+                <CapturePaste
+                  expected="vehicle"
+                  disabled={loadingConfig || savingVehicle}
+                  onApply={(parsed) =>
+                    setVehicleDraft((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            NIO_VEHICLE_API_URL: parsed.url,
+                            NIO_VEHICLE_ACCESS_TOKEN: parsed.token,
+                            NIO_VEHICLE_USER_AGENT: parsed.userAgent,
+                            NIO_VEHICLE_API_METHOD: parsed.method,
+                          }
+                        : prev,
+                    )
+                  }
+                />
+                <EnvConfigForm
+                  fields={VEHICLE_API_FIELDS}
+                  values={vehicleDraft as unknown as Record<string, string>}
+                  onChange={(key, value) =>
+                    setVehicleDraft((prev) => (prev ? { ...prev, [key]: value } : prev))
+                  }
+                  disabled={loadingConfig || savingVehicle}
+                />
                 <p className="muted api-hint">
-                  {vehicleUsesWidget ? "已解析" : "已解析 field"}：{captureFields}
+                  {vehicleUsesWidget
+                    ? "也可以只改下面的 URL 和 Token。Widget 请求按 GET 发送。sign 过期后重新粘贴整段抓包。"
+                    : "也可以只改下面的 URL 和 Token。sign 过期后重新粘贴整段抓包。"}
                 </p>
-              )}
-              {missingCaptureFields.length > 0 && (
-                <div className="alert alert-danger">
-                  抓包 URL 缺少关键 field：{missingCaptureFields.join("、")}。请重新复制完整 status 请求，否则对应卡片可能无数据。
-                </div>
-              )}
-              <details className="vehicle-poll-details">
-                <summary className="muted">拉取间隔（可选）</summary>
+                {vehicleUrl && (
+                  <p className="muted api-hint">
+                    {vehicleUsesWidget ? "已解析" : "已解析 field"}：{captureFields}
+                  </p>
+                )}
+                {missingCaptureFields.length > 0 && (
+                  <div className="alert alert-danger">
+                    抓包 URL 缺少关键 field：{missingCaptureFields.join("、")}。请重新复制完整 status 请求，否则对应卡片可能无数据。
+                  </div>
+                )}
+              </>}
+              <details open={signedIn} className="vehicle-poll-details">
+                <summary>刷新间隔（秒）</summary>
                 <EnvConfigForm
                   fields={VEHICLE_POLL_FIELDS}
                   values={vehicleDraft as unknown as Record<string, string>}
@@ -317,7 +343,7 @@ export function ApiSettings({
                 />
               </details>
               <p className="muted api-hint">
-                行驶中（vehicle_state=1）不论几点均用「行驶中」间隔；驻车/充电/换电等非行驶状态才按白天 09:00–17:00 / 夜间区分
+                驻车、充电和换电时按昼夜间隔同步。系统更新期间每 2 分钟同步一次。
               </p>
               <div className="row">
                 <button type="submit" className="btn secondary" disabled={savingVehicle}>
@@ -335,48 +361,51 @@ export function ApiSettings({
 
       {activePanel === "change" && (
         <div className="sync-hub-panel-body">
+          {signedIn && <h3 className="sync-heading">服务订单同步</h3>}
           <p className="muted sync-block-meta">{metaLine(changeMeta)}</p>
-          <p className="muted sync-block-meta">
+          {!signedIn && <p className="muted sync-block-meta">
             页面读取{lastSyncChange ? ` · ${fmtTime(lastSyncChange)}` : " · —"}
-          </p>
+          </p>}
           {errorChange && <div className="alert alert-danger">{errorChange}</div>}
           {changeDraft && (
             <form className="api-form env-config-form" onSubmit={handleSaveChange}>
-              <CapturePaste
-                expected="change"
-                disabled={loadingConfig || savingChange}
-                onApply={(parsed) =>
-                  setChangeDraft((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          NIO_CHANGE_API_URL: parsed.url,
-                          NIO_CHANGE_ACCESS_TOKEN: parsed.token,
-                          NIO_CHANGE_USER_AGENT: parsed.userAgent,
-                          NIO_CHANGE_MOBILEINFO: parsed.mobileinfo,
-                          NIO_CHANGE_API_METHOD: parsed.method,
-                          NIO_CHANGE_API_BODY: parsed.body || "{}",
-                          NIO_CHANGE_API_MODE: parsed.url.includes("/serviceOrder/getTabOrder")
-                            ? "cursor"
-                            : "raw",
-                        }
-                      : prev,
-                  )
-                }
-              />
-              <EnvConfigForm
-                fields={CHANGE_API_FIELDS}
-                values={changeDraft as unknown as Record<string, string>}
-                onChange={(key, value) =>
-                  setChangeDraft((prev) => (prev ? { ...prev, [key]: value } : prev))
-                }
-                disabled={loadingConfig || savingChange}
-              />
-              <p className="muted api-hint">
-                {changeDraft.NIO_CHANGE_API_MODE === "raw" || changeDraft.NIO_CHANGE_API_MODE === "params"
-                  ? "当前按填写的 URL 原样 POST，只拉一页。粘贴 App「换电订单」列表的 serviceOrder/getTabOrder 抓包可改为翻到底。"
-                  : "按 App「换电订单」列表接口每页 10 条一直翻到最后一页，正文为 {}。只需要 Token 有效。"}
-              </p>
+              {!signedIn && <>
+                <CapturePaste
+                  expected="change"
+                  disabled={loadingConfig || savingChange}
+                  onApply={(parsed) =>
+                    setChangeDraft((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            NIO_CHANGE_API_URL: parsed.url,
+                            NIO_CHANGE_ACCESS_TOKEN: parsed.token,
+                            NIO_CHANGE_USER_AGENT: parsed.userAgent,
+                            NIO_CHANGE_MOBILEINFO: parsed.mobileinfo,
+                            NIO_CHANGE_API_METHOD: parsed.method,
+                            NIO_CHANGE_API_BODY: parsed.body || "{}",
+                            NIO_CHANGE_API_MODE: parsed.url.includes("/serviceOrder/getTabOrder")
+                              ? "cursor"
+                              : "raw",
+                          }
+                        : prev,
+                    )
+                  }
+                />
+                <EnvConfigForm
+                  fields={CHANGE_API_FIELDS}
+                  values={changeDraft as unknown as Record<string, string>}
+                  onChange={(key, value) =>
+                    setChangeDraft((prev) => (prev ? { ...prev, [key]: value } : prev))
+                  }
+                  disabled={loadingConfig || savingChange}
+                />
+                <p className="muted api-hint">
+                  {changeDraft.NIO_CHANGE_API_MODE === "raw" || changeDraft.NIO_CHANGE_API_MODE === "params"
+                    ? "当前按填写的 URL 原样 POST，只拉一页。粘贴 App「换电订单」列表的 serviceOrder/getTabOrder 抓包可改为翻到底。"
+                    : "按 App「换电订单」列表接口每页 10 条一直翻到最后一页，正文为 {}。只需要 Token 有效。"}
+                </p>
+              </>}
               <label className="change-poll-select">
                 <span>自动刷新</span>
                 <select
@@ -405,7 +434,7 @@ export function ApiSettings({
                     </option>
                   ))}
                 </select>
-                <span className="muted">也可以点右上角「刷新换电」手动拉</span>
+                <span className="muted">可在服务订单页手动刷新</span>
               </label>
               <div className="row">
                 <button type="submit" className="btn secondary" disabled={savingChange}>
@@ -423,40 +452,168 @@ export function ApiSettings({
 
       {activePanel === "checkin" && (
         <div className="sync-hub-panel-body">
-          <p className="muted sync-block-meta">{metaLine(checkinMeta)}</p>
-          {checkinMeta?.ok === false && checkinData && (
-            <p className="muted sync-block-meta">
-              以下为最近一次确认的签到记录。
-            </p>
-          )}
-          <p className="muted sync-block-meta">
-            {checkinData
-              ? `今日${checkinData.checked_in ? "已" : "未"}签到 · 连续 ${checkinData.continuous_days} 天`
-              : "暂无签到数据"}
-          </p>
-          <p className="muted sync-block-meta">
-            页面读取
-            {lastSyncCheckin
-              ? ` · ${fmtTime(lastSyncCheckin)}`
-              : checkinMeta?.at
-                ? ` · ${fmtTime(checkinMeta.at)}`
-                : " · —"}
-          </p>
+          <div className="checkin-summary">
+            <div>
+              <h3 className="sync-heading">{checkinData ? (checkinData.checked_in ? "今日已签到" : "今日未签到") : "等待查询签到状态"}</h3>
+              <p className="muted sync-block-meta">{checkinMeta || !lastSyncCheckin ? metaLine(checkinMeta) : "上次读取 " + fmtTime(lastSyncCheckin)}</p>
+            </div>
+            {checkinData && <span>连续 <strong>{checkinData.continuous_days}</strong> 天</span>}
+          </div>
+          {checkinMeta?.ok === false && checkinData && <p className="muted">当前显示最近一次确认的签到记录。</p>}
+          {checkinHistory && checkinHistory.length > 0 && <CheckinCalendar history={checkinHistory} />}
           {vehicleDraft && (
             <form className="api-form env-config-form" onSubmit={handleSaveVehicle}>
-              <label className="row">
-                <input type="checkbox" checked={vehicleDraft.NIO_CHECKIN_AUTO === "1"}
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_CHECKIN_AUTO === "1"}
                   disabled={loadingConfig || savingVehicle}
                   onChange={e => {
                     setSaveMsgVehicle(null);
                     setVehicleDraft({ ...vehicleDraft, NIO_CHECKIN_AUTO: e.target.checked ? "1" : "0" });
                   }} />
-                每天 09:00 自动完成蔚来 App 积分签到
+                每天自动完成蔚来 App 积分签到
               </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_CHECKIN_RANDOM === "1"}
+                  disabled={loadingConfig || savingVehicle || vehicleDraft.NIO_CHECKIN_AUTO !== "1"}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_CHECKIN_RANDOM: e.target.checked ? "1" : "0" });
+                  }} />
+                每天随机时间签到（09:00–22:00）
+              </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_RADIO_CHECKIN_AUTO === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_RADIO_CHECKIN_AUTO: e.target.checked ? "1" : "0" });
+                  }} />
+                每天自动完成 NIO Radio 收听签到（接口不校验收听时长；签到本身无积分，只累计连续天数）
+              </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_WELFARE_AUTO_COMPENSATE === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_WELFARE_AUTO_COMPENSATE: e.target.checked ? "1" : "0" });
+                  }} />
+                自动补签昨天（仅官方标记可补签时执行，会消耗补签卡）
+              </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_WELFARE_AUTO_CLAIM === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_WELFARE_AUTO_CLAIM: e.target.checked ? "1" : "0" });
+                  }} />
+                自动领取已达成福利奖励（仅领取“可领取”记录）
+              </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_WELFARE_AUTO_CLAIM_CENTER === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_WELFARE_AUTO_CLAIM_CENTER: e.target.checked ? "1" : "0" });
+                  }} />
+                自动领取任务中心与社群奖励（仅“已达成未领取”的记录）
+              </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_WELFARE_AUTO_BROWSE === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_WELFARE_AUTO_BROWSE: e.target.checked ? "1" : "0" });
+                  }} />
+                自动完成浏览类任务（按官方规则等待后上报浏览，奖励由上面的领奖开关领取）
+              </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_LANDING_BOX_AUTO_OPEN === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_LANDING_BOX_AUTO_OPEN: e.target.checked ? "1" : "0" });
+                  }} />
+                自动打开活动落地页盲盒
+              </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_GROUP_BOX_AUTO_RECEIVE === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_GROUP_BOX_AUTO_RECEIVE: e.target.checked ? "1" : "0" });
+                  }} />
+                自动领取群聊盲盒（领取后交给自动开盒）
+              </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_ACTIVITY_AUTO_CHECKIN === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_ACTIVITY_AUTO_CHECKIN: e.target.checked ? "1" : "0" });
+                  }} />
+                自动活动签到（仅已报名活动，每天每场一次）
+              </label>
+              <details>
+                <summary className="muted">群盲盒链接与活动 id</summary>
+                <label>群盲盒链接（逗号或换行分隔，可粘贴群聊里复制的盲盒链接）
+                  <textarea rows={3} placeholder="https://app.nio.com/app/community_app_h5/module_10018/lottery_draw/group_chat/receive_detail?group_id=…&mystery_box_instance_id=…&drawing_task_id=…"
+                    value={vehicleDraft.NIO_GROUP_BOX_LINKS}
+                    disabled={loadingConfig || savingVehicle}
+                    onChange={e => {
+                      setSaveMsgVehicle(null);
+                      setVehicleDraft({ ...vehicleDraft, NIO_GROUP_BOX_LINKS: e.target.value });
+                    }} />
+                </label>
+                <label>活动集合 id（逗号分隔，用于自动签到）
+                  <input type="text" placeholder="138828306735201"
+                    value={vehicleDraft.NIO_ACTIVITY_IDS}
+                    disabled={loadingConfig || savingVehicle}
+                    onChange={e => {
+                      setSaveMsgVehicle(null);
+                      setVehicleDraft({ ...vehicleDraft, NIO_ACTIVITY_IDS: e.target.value });
+                    }} />
+                </label>
+              </details>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_MYSTERY_BOX_AUTO_OPEN: e.target.checked ? "1" : "0" });
+                  }} />
+                自动打开盲盒（福利奖励里的盲盒，现场生成同盾 Black-Box 后调用开盒接口）
+              </label>
+              {vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN === "1" && (
+                <label className="row checkin-switch">
+                  指纹渠道
+                  <select value={vehicleDraft.NIO_MYSTERY_BOX_CHANNEL === "iOS" ? "iOS" : "Android"}
+                    disabled={loadingConfig || savingVehicle}
+                    onChange={e => {
+                      setSaveMsgVehicle(null);
+                      setVehicleDraft({ ...vehicleDraft, NIO_MYSTERY_BOX_CHANNEL: e.target.value });
+                    }}>
+                    <option value="Android">Android</option>
+                    <option value="iOS">iOS</option>
+                  </select>
+                </label>
+              )}
               <p className="muted api-hint">
-                按本机时间执行，晚于 9 点启动会补签。关闭后只查询签到状态。保存后生效。
+                {workspaceKey ? "按北京时间执行。" : "按本机时间执行。"}
+                {vehicleDraft.NIO_CHECKIN_RANDOM === "1" && vehicleDraft.NIO_CHECKIN_AUTO === "1"
+                  ? "每天在 09:00–22:00 之间取一个随机时刻，当天内重启不变；过了该时刻仍未签到会立即补签。"
+                  : "默认每天 09:00；9 点后启动会补签，关闭自动签到后只查询状态。"}
               </p>
-              {!account?.loggedIn && <details>
+              <label>通知 Webhook（可选）
+                <input type="url" inputMode="url" placeholder="飞书 / 企业微信 / 钉钉机器人或任意 JSON 地址"
+                  value={vehicleDraft.NIO_NOTIFY_WEBHOOK}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_NOTIFY_WEBHOOK: e.target.value });
+                  }} />
+              </label>
+              <p className="muted api-hint">签到成功/连续失败、登录需要重新验证时发送通知；留空则不发送。</p>
+              {!signedIn && <details>
                 <summary className="muted">手动配置签到接口</summary>
                 <EnvConfigForm
                   fields={CHECKIN_API_FIELDS}
@@ -466,13 +623,13 @@ export function ApiSettings({
                 />
               </details>}
               <div className="row">
-                <button type="submit" className="btn secondary" disabled={savingVehicle}>
+                <button type="submit" className="btn primary" disabled={savingVehicle || loadingConfig}>
                   {savingVehicle ? "保存中…" : "保存签到配置"}
                 </button>
                 <button
                   type="button"
-                  className="btn primary"
-                  disabled={checkinTesting || savingVehicle || !onTriggerCheckin}
+                  className="btn secondary"
+                  disabled={checkinData?.checked_in || checkinTesting || savingVehicle || !onTriggerCheckin}
                   onClick={() => {
                     if (!onTriggerCheckin) return;
                     setCheckinTestMsg(null);
@@ -485,14 +642,12 @@ export function ApiSettings({
                       .finally(() => setCheckinTesting(false));
                   }}
                 >
-                  {checkinTesting ? "签到中…" : "立即签到"}
+                  {checkinTesting ? "签到中…" : checkinData?.checked_in ? "已签到" : "立即签到"}
                 </button>
-                <button type="button" className="btn ghost" onClick={() => void loadConfig()}>
-                  重新加载
-                </button>
+                {!signedIn && <button type="button" className="btn ghost" onClick={() => void loadConfig()}>重新加载</button>}
               </div>
-              {checkinTestMsg && <p className="save-hint">{checkinTestMsg}</p>}
-              {saveMsgVehicle && <p className="save-hint">{saveMsgVehicle}</p>}
+              {checkinTestMsg && <p role="status" className={checkinTestMsg === "今日签到已确认" ? "save-hint" : "nas-error"}>{checkinTestMsg}</p>}
+              {saveMsgVehicle && <p role="status" className="save-hint">{saveMsgVehicle}</p>}
             </form>
           )}
         </div>

@@ -1,0 +1,38 @@
+/* Semantic aliases of the public NIO China web theme, www.nio.cn, 2026-12-22. */
+:root {
+  --brand: #00bebe; /* bg_brand_default */
+  --brand-pressed: #0e999e; /* bg_brand_press */
+  --brand-ink: #005e69; /* color_15_9 */
+  --text: #050b27; /* text_primary */
+  --secondary: #686d82; /* text_secondary */
+  --error: #c53534; /* text_error_press */
+  --surface: #fff; /* bg_default */
+  --subtle: #f7f7f7; /* bg_secondary */
+  --divider: #ebecee; /* bg_tertiary */
+  --ink-muted: #526075;
+  --sky: #dce8ef;
+  --horizon: #f5f8fa;
+  --floor: #e6ecef;
+  --track: #c3d1da;
+  --focus: #006e73;
+  --soft-accent: #eaf8f8;
+  --veil: rgb(5 11 39 / 28%);
+  --shadow: 0 12px 48px rgb(5 11 39 / 15%);
+  --corner: 10px; /* radius_m */
+  --gap-xs: 5px;
+  --gap-s: 10px;
+  --gap-m: 15px;
+  --gap-l: 20px;
+  --gap-xl: 30px;
+  --gap-2xl: 40px;
+  --page-width: 1280px;
+  --gutter: 6%;
+  --title-size: 2.5rem;
+  --label-size: .8125rem;
+  --metric-size: 3rem;
+  --press-ease: cubic-bezier(.23, 1, .32, 1);
+  --font: BlueSkyStandard, 'Helvetica Neue', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --body-size: 1rem;
+  --caption-size: .875rem;
+  --heading-size: 2rem;
+}

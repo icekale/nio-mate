@@ -1,3 +1,4 @@
+import { localFetch, workspaceKey } from "../lib/local-api";
 import { useEffect, useRef, useState } from "react";
 import { AUTH_SLOTS } from "../lib/auth-slots";
 
@@ -60,7 +61,7 @@ export function QuickAuthPanel({ onDone }: Props) {
   const picked = useRef(false);
 
   const loadSlots = async () => {
-    const res = await fetch("/api/auth-slots");
+    const res = await localFetch("/api/auth-slots");
     const body = (await res.json()) as { ok?: boolean; slots?: AuthSlotView[] };
     const next = body.slots ?? [];
     setSlots(next);
@@ -80,7 +81,7 @@ export function QuickAuthPanel({ onDone }: Props) {
     setError(null);
     setLines([]);
     try {
-      const res = await fetch("/api/quick-auth", {
+      const res = await localFetch("/api/quick-auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ slot: selected.id, url, token }),
@@ -115,7 +116,7 @@ export function QuickAuthPanel({ onDone }: Props) {
     setError(null);
     setLines([]);
     try {
-      const res = await fetch("/api/quick-auth", {
+      const res = await localFetch("/api/quick-auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: payload }),
@@ -145,7 +146,7 @@ export function QuickAuthPanel({ onDone }: Props) {
 
   return (
     <div className="sync-hub-panel-body quick-auth-panel">
-      <p className="muted">点中失效的那条。上面是要找的地址，下面填 Bearer Token。</p>
+      <p className="muted">{workspaceKey ? "使用已登录的蔚来账号。可补充行程接口地址，或从 HAR 导入家充记录。" : "选择需要更新的接口，填写地址和授权信息。"}</p>
       <div className="auth-slot-list" role="tablist" aria-label="要更新的接口">
         {slots.map((slot) => {
           const mark = failureLabel(slot);
@@ -200,22 +201,24 @@ export function QuickAuthPanel({ onDone }: Props) {
               onChange={(event) => setUrl(event.target.value)}
             />
           </label>
-          <label className="auth-slot-field">
-            <span>Bearer Token</span>
-            <input
-              type="password"
-              autoComplete="off"
-              value={token}
-              disabled={busy}
-              placeholder="贴 Authorization 里 Bearer 后面的内容"
-              onChange={(event) => setToken(event.target.value)}
-            />
-          </label>
-          <p className="muted api-hint">
-            {selected.needsUrl
-              ? "签名只属于这一条。Token 六个接口共用，填一次就会一起换。"
-              : "这条只认 Token。六个接口共用同一个 Bearer。"}
-          </p>
+          {!workspaceKey && <>
+            <label className="auth-slot-field">
+              <span>Bearer Token</span>
+              <input
+                type="password"
+                autoComplete="off"
+                value={token}
+                disabled={busy}
+                placeholder="贴 Authorization 里 Bearer 后面的内容"
+                onChange={(event) => setToken(event.target.value)}
+              />
+            </label>
+            <p className="muted api-hint">
+              {selected.needsUrl
+                ? "签名只属于这一条。Token 六个接口共用，填一次就会一起换。"
+                : "这条只认 Token。六个接口共用同一个 Bearer。"}
+            </p>
+          </>}
           <div className="row quick-auth-actions">
             <button type="submit" className="btn primary" disabled={busy || (!url.trim() && !token.trim())}>
               {busy ? "更新中…" : "更新并刷新"}

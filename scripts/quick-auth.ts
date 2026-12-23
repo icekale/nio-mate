@@ -167,10 +167,11 @@ export function applyQuickAuth(input: string): QuickAuthResult {
     }
   }
 
+  if (process.env.NIO_APP_MODE === "docker") token = null;
   if (token) {
     for (const key of TOKEN_KEYS) updates[key] = token;
     if (current.NIO_CHECKIN_ACCESS_TOKEN?.trim()) updates.NIO_CHECKIN_ACCESS_TOKEN = token;
-  } else {
+  } else if (process.env.NIO_APP_MODE !== "docker") {
     warnings.push("没有找到 Bearer Token，Token 未更新");
   }
 
@@ -229,7 +230,7 @@ export function applySlotAuth(input: { slot?: string; url?: string; token?: stri
 
   const urlText = input.url?.trim() ?? "";
   const tokenText = input.token?.trim() ?? "";
-  const token = tokenFromText(tokenText) || tokenFromText(urlText);
+  const token = process.env.NIO_APP_MODE === "docker" ? null : tokenFromText(tokenText) || tokenFromText(urlText);
   const url = firstUrl(urlText);
   const updates: Record<string, string> = {};
   const updated: string[] = [];

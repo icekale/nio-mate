@@ -1,3 +1,4 @@
+import { localFetch } from "./local-api";
 export type VehicleEnv = {
   NIO_VEHICLE_API_URL: string;
   NIO_VEHICLE_ACCESS_TOKEN: string;
@@ -7,6 +8,23 @@ export type VehicleEnv = {
   NIO_VEHICLE_POLL_DAY_SEC: string;
   NIO_VEHICLE_POLL_NIGHT_SEC: string;
   NIO_CHECKIN_AUTO: string;
+  NIO_CHECKIN_RANDOM: string;
+  NIO_RADIO_CHECKIN_AUTO: string;
+  NIO_WELFARE_AUTO_COMPENSATE: string;
+  NIO_WELFARE_AUTO_CLAIM: string;
+  NIO_WELFARE_AUTO_CLAIM_CENTER: string;
+  NIO_WELFARE_AUTO_BROWSE: string;
+  NIO_GROUP_BOX_AUTO_RECEIVE: string;
+  NIO_GROUP_BOX_LINKS: string;
+  NIO_LANDING_BOX_AUTO_OPEN: string;
+  NIO_ACTIVITY_AUTO_CHECKIN: string;
+  NIO_ACTIVITY_IDS: string;
+  NIO_MYSTERY_BOX_AUTO_OPEN: string;
+  NIO_MYSTERY_BOX_CHANNEL: string;
+  NIO_MYSTERY_BOX_BLACKBOX: string;
+  NIO_MYSTERY_BOX_APPVER: string;
+  NIO_MYSTERY_BOX_DEVICE_ID: string;
+  NIO_NOTIFY_WEBHOOK: string;
   NIO_CHECKIN_API_URL: string;
   NIO_CHECKIN_ACCESS_TOKEN: string;
   NIO_VEHICLE_STATUS_URL: string;
@@ -93,15 +111,15 @@ export const VEHICLE_API_FIELDS: EnvFieldDef[] = [
 export const VEHICLE_POLL_FIELDS: EnvFieldDef[] = [
   {
     key: "NIO_VEHICLE_POLL_DRIVING_SEC",
-    label: "行驶中拉取间隔（秒，默认 900 = 15 分钟）",
+    label: "行驶中",
   },
   {
     key: "NIO_VEHICLE_POLL_DAY_SEC",
-    label: "白天 09:00–17:00 拉取间隔（秒，默认 1800 = 30 分钟）",
+    label: "白天 09:00–17:00",
   },
   {
     key: "NIO_VEHICLE_POLL_NIGHT_SEC",
-    label: "夜间 17:01–08:59 拉取间隔（秒，默认 3600 = 60 分钟）",
+    label: "夜间 17:01–08:59",
   },
 ];
 
@@ -144,7 +162,7 @@ export const MAP_API_FIELDS: EnvFieldDef[] = [
 export const VEHICLE_FIELDS: EnvFieldDef[] = [...VEHICLE_API_FIELDS, ...VEHICLE_POLL_FIELDS];
 
 export async function fetchEnvConfig(): Promise<EnvConfigResponse> {
-  const res = await fetch("/api/config");
+  const res = await localFetch("/api/config");
   const data = (await res.json()) as EnvConfigResponse;
   if (!res.ok || !data.ok) {
     throw new Error(data.error ?? `加载配置失败 (${res.status})`);
@@ -153,9 +171,9 @@ export async function fetchEnvConfig(): Promise<EnvConfigResponse> {
 }
 
 export async function saveVehicleEnv(
-  vehicle: VehicleEnv & Record<string, string>,
+  vehicle: Partial<VehicleEnv>,
 ): Promise<void> {
-  const res = await fetch("/api/config/vehicle", {
+  const res = await localFetch("/api/config/vehicle", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(vehicle),
@@ -167,7 +185,7 @@ export async function saveVehicleEnv(
 }
 
 export async function saveTrayEnv(display: string): Promise<void> {
-  const res = await fetch("/api/config/tray", {
+  const res = await localFetch("/api/config/tray", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ NIO_TRAY_DISPLAY: display }),
@@ -179,7 +197,7 @@ export async function saveTrayEnv(display: string): Promise<void> {
 }
 
 export async function saveChangeEnv(change: ChangeEnv): Promise<void> {
-  const res = await fetch("/api/config/change", {
+  const res = await localFetch("/api/config/change", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(change),
@@ -191,7 +209,7 @@ export async function saveChangeEnv(change: ChangeEnv): Promise<void> {
 }
 
 export async function saveMapEnv(map: MapEnv): Promise<void> {
-  const res = await fetch("/api/config/map", {
+  const res = await localFetch("/api/config/map", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(map),
