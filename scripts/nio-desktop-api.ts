@@ -60,7 +60,16 @@ function vehicleRoute(url: URL): boolean {
 const GATEWAY = "https://gateway-front-external.nio.com";
 const gatewayRoutes: Record<string, string> = {
   "/moat/10086/n/c/award/square": "GET",
+  "/moat/10086/n/c/award/task/home": "GET",
+  "/moat/10086/n/c/user/checkin/info": "GET",
+  "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/in_progress": "GET",
+  "/moat/10086/n/a/app/bs/csd-task/in/v2/completed/page": "GET",
+  "/moat/10086/n/a/app/bs/csd-task/in/v2/failed/page": "GET",
+  "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/finished": "GET",
   "/moat/10086/c/award_cn/checkin": "POST",
+  "/moat/10086/c/award_cn/reparation": "POST",
+  "/moat/10086/c/task_cn/award/receive": "POST",
+  "/moat/10086/n/a/app/bs/csd-task/in/v2/award/receive": "POST",
   "/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder": "POST",
 };
 

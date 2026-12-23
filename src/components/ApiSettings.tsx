@@ -172,6 +172,8 @@ export function ApiSettings({
         await saveVehicleEnv({
           NIO_CHECKIN_AUTO: vehicleDraft.NIO_CHECKIN_AUTO,
           NIO_CHECKIN_RANDOM: vehicleDraft.NIO_CHECKIN_RANDOM,
+          NIO_WELFARE_AUTO_COMPENSATE: vehicleDraft.NIO_WELFARE_AUTO_COMPENSATE,
+          NIO_WELFARE_AUTO_CLAIM: vehicleDraft.NIO_WELFARE_AUTO_CLAIM,
           NIO_NOTIFY_WEBHOOK: vehicleDraft.NIO_NOTIFY_WEBHOOK,
         });
       } else if (signedIn) {
@@ -478,6 +480,24 @@ export function ApiSettings({
                     setVehicleDraft({ ...vehicleDraft, NIO_CHECKIN_RANDOM: e.target.checked ? "1" : "0" });
                   }} />
                 每天随机时间签到（09:00–22:00）
+              </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_WELFARE_AUTO_COMPENSATE === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_WELFARE_AUTO_COMPENSATE: e.target.checked ? "1" : "0" });
+                  }} />
+                自动补签昨天（仅官方标记可补签时执行，会消耗补签卡）
+              </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_WELFARE_AUTO_CLAIM === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_WELFARE_AUTO_CLAIM: e.target.checked ? "1" : "0" });
+                  }} />
+                自动领取已达成福利奖励（仅领取“可领取”记录）
               </label>
               <p className="muted api-hint">
                 {workspaceKey ? "按北京时间执行。" : "按本机时间执行。"}

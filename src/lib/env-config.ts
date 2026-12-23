@@ -9,6 +9,8 @@ export type VehicleEnv = {
   NIO_VEHICLE_POLL_NIGHT_SEC: string;
   NIO_CHECKIN_AUTO: string;
   NIO_CHECKIN_RANDOM: string;
+  NIO_WELFARE_AUTO_COMPENSATE: string;
+  NIO_WELFARE_AUTO_CLAIM: string;
   NIO_NOTIFY_WEBHOOK: string;
   NIO_CHECKIN_API_URL: string;
   NIO_CHECKIN_ACCESS_TOKEN: string;

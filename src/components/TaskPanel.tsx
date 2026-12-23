@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchRuntimeLog, SLOT_LABELS, type FetchLogSnapshot, type FetchLogSlot } from "../lib/fetch-log";
-import { fetchAnalyticsSummary, type AnalyticsSummary } from "../lib/checkin-history";
-import { fmtLogTime } from "../lib/vehicle";
+import { fetchAnalyticsSummary, fetchCheckinHistory, type AnalyticsSummary, type CheckinHistoryEntry } from "../lib/checkin-history";
+import { fetchWelfareSnapshot, refreshWelfareSnapshot, type WelfareSnapshot } from "../lib/welfare";
+import { fmtLogTime, fmtTime } from "../lib/vehicle";
+import { CheckinCalendar } from "./CheckinCalendar";
 
 interface TaskDef {
   slot: Exclude<FetchLogSlot, "system">;
@@ -13,6 +15,7 @@ const TASKS: TaskDef[] = [
   { slot: "vehicle", title: "车辆同步", hint: "车况、行程与充电数据" },
   { slot: "change", title: "订单同步", hint: "服务订单与换电记录" },
   { slot: "checkin", title: "积分签到", hint: "每日自动签到或状态查询" },
+  { slot: "welfare", title: "福利任务", hint: "签到日历、积分任务与可领奖励" },
   { slot: "stock_watch", title: "库存提醒", hint: "关注车型与库存变化" },
 ];
 
@@ -27,13 +30,24 @@ function duration(sec: number | null): string {
 export function TaskPanel({ onOpenLog }: { onOpenLog?: () => void }) {
   const [snapshot, setSnapshot] = useState<FetchLogSnapshot | null>(null);
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
+  const [checkinHistory, setCheckinHistory] = useState<CheckinHistoryEntry[]>([]);
+  const [welfare, setWelfare] = useState<WelfareSnapshot | null>(null);
   const [error, setError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshMsg, setRefreshMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [next, stats] = await Promise.all([fetchRuntimeLog(), fetchAnalyticsSummary()]);
+    const [next, stats, history, welfareSnap] = await Promise.all([
+      fetchRuntimeLog(),
+      fetchAnalyticsSummary(),
+      fetchCheckinHistory(),
+      fetchWelfareSnapshot(),
+    ]);
     if (!next) setError("无法读取任务状态，请确认后台服务正在运行。");
     else { setError(""); setSnapshot(next); }
     if (stats) setSummary(stats);
+    setCheckinHistory(history);
+    setWelfare(welfareSnap);
   }, []);
 
   useEffect(() => {
@@ -42,6 +56,22 @@ export function TaskPanel({ onOpenLog }: { onOpenLog?: () => void }) {
     return () => window.clearInterval(timer);
   }, [load]);
 
+  const handleRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshMsg(null);
+    try {
+      await refreshWelfareSnapshot();
+      setRefreshMsg("福利状态已刷新");
+    } catch (err) {
+      setRefreshMsg(err instanceof Error ? err.message : "福利检查失败");
+    } finally {
+      await load();
+      setRefreshing(false);
+    }
+  };
+
+  const checkin = welfare?.checkin;
   return <div className="task-panel">
     <div className="task-panel-head">
       <div className="task-summary">
@@ -51,11 +81,14 @@ export function TaskPanel({ onOpenLog }: { onOpenLog?: () => void }) {
         <span><strong>{summary?.notifications ?? 0}</strong> 条通知</span>
       </div>
       <div className="task-actions">
-        <button type="button" className="btn ghost" onClick={() => void load()}>刷新</button>
+        <button type="button" className="btn ghost" onClick={() => void handleRefresh()} disabled={refreshing}>
+          {refreshing ? "检查中…" : "刷新"}
+        </button>
         {onOpenLog && <button type="button" className="btn secondary" onClick={onOpenLog}>完整运行日志</button>}
       </div>
     </div>
     {error && <p className="problem" role="alert">{error}</p>}
+    {refreshMsg && <p className="muted task-refresh-msg" role="status">{refreshMsg}</p>}
     <div className="task-grid">
       {TASKS.map((task) => {
         const schedule = snapshot?.schedule[task.slot];
@@ -81,6 +114,56 @@ export function TaskPanel({ onOpenLog }: { onOpenLog?: () => void }) {
         </section>;
       })}
     </div>
-    {snapshot && <p className="muted task-foot">记录来自 {SLOT_LABELS.vehicle} / {SLOT_LABELS.change} / {SLOT_LABELS.checkin} / {SLOT_LABELS.stock_watch} 自动任务，最近更新 {fmtLogTime(snapshot.at)}。</p>}
+
+    <section className="task-welfare" aria-label="福利中心">
+      <header className="task-welfare-head">
+        <div>
+          <h3>福利中心</h3>
+          <p className="muted">
+            {welfare?.at ? `最近检查 ${fmtTime(welfare.at)}` : "登录后自动检查签到、积分任务与可领奖励"}
+          </p>
+        </div>
+        {checkin && <span className={`task-welfare-badge${checkin.checkedIn ? " done" : ""}`}>
+          {checkin.checkedIn ? "今日已签到" : "今日未签到"}
+        </span>}
+      </header>
+      {welfare?.error && <p className="problem task-welfare-error" role="alert">{welfare.error}</p>}
+      {checkin && <dl className="task-welfare-stats">
+        <div><dt>连续签到</dt><dd>{checkin.continuousDays} 天</dd></div>
+        <div><dt>累计签到</dt><dd>{checkin.accumulateDays} 天</dd></div>
+        <div><dt>可补签</dt><dd>{checkin.canCompensate ? "是" : "否"}</dd></div>
+        <div><dt>可领奖励</dt><dd>{welfare?.claimable.length ?? 0} 项</dd></div>
+      </dl>}
+      {checkinHistory.length > 0 && <CheckinCalendar history={checkinHistory} />}
+      {welfare?.claimable.length ? <div className="task-welfare-block">
+        <h4>可领取奖励</h4>
+        <ul className="task-welfare-list">
+          {welfare.claimable.map((task) => <li key={task.recordId ?? task.id} className="claimable">
+            <span>{task.reward || task.title}</span>
+            <small className="muted">{task.title}</small>
+          </li>)}
+        </ul>
+      </div> : null}
+      {welfare?.tasks.length ? <div className="task-welfare-block">
+        <h4>进行中的任务</h4>
+        <ul className="task-welfare-list">
+          {welfare.tasks.map((task) => <li key={task.id}>
+            <span>{task.title}{task.reward ? ` · ${task.reward}` : ""}</span>
+            <small className="muted">
+              {task.statusLabel}
+              {task.progress && task.progress.total != null
+                ? ` · ${task.progress.finished ?? 0}/${task.progress.total}`
+                : ""}
+            </small>
+          </li>)}
+        </ul>
+      </div> : null}
+      {welfare?.auto.lastAction && <p className="muted task-welfare-action">
+        最近自动动作：{welfare.auto.lastAction}
+        {welfare.auto.lastActionAt ? ` · ${fmtLogTime(welfare.auto.lastActionAt)}` : ""}
+      </p>}
+    </section>
+
+    {snapshot && <p className="muted task-foot">记录来自 {SLOT_LABELS.vehicle} / {SLOT_LABELS.change} / {SLOT_LABELS.checkin} / {SLOT_LABELS.welfare} / {SLOT_LABELS.stock_watch} 自动任务，最近更新 {fmtLogTime(snapshot.at)}。</p>}
   </div>;
 }

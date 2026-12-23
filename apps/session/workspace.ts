@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createAppServices } from '../../scripts/app-server.js';
 import { CHANGE_ENV_KEYS, MAP_ENV_KEYS, VEHICLE_ENV_KEYS, TRAY_ENV_KEYS } from '../../scripts/env-file.js';
 import { currentCheckin } from '../../scripts/fetch-checkin.js';
+import { currentWelfare } from '../../scripts/fetch-welfare.js';
 import { isStockWatchRunning } from '../../scripts/fetch-log.js';
 import { isFetchRunning, withLock } from '../../scripts/fetch-server.js';
 import { persistVehicle } from '../../scripts/fetch-vehicle.js';
@@ -12,7 +13,7 @@ import { getVehicleFile, getVehicleMetaFile } from '../../scripts/paths.js';
 import { readVehicle, type Verification } from './account.js';
 
 const dataFiles = new Set([
-  'vehicle', 'history', 'change', 'checkin', 'checkin-history', 'last-fetch', 'last-fetch-change', 'last-fetch-checkin',
+  'vehicle', 'history', 'change', 'checkin', 'checkin-history', 'last-fetch', 'last-fetch-change', 'last-fetch-checkin', 'welfare',
   'daily', 'journey', 'daily-history', 'journey-history', 'power', 'stock-watch',
 ].map(name => '/data/' + name + '.json'));
 
@@ -26,7 +27,7 @@ export class Workspace {
   }
 
   get busy() {
-    return !!this.services?.isWriting() || isFetchRunning().all || !!currentCheckin() || isStockWatchRunning();
+    return !!this.services?.isWriting() || isFetchRunning().all || !!currentCheckin() || !!currentWelfare() || isStockWatchRunning();
   }
 
   activate(login: SavedLogin | null) {

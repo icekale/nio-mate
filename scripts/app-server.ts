@@ -6,13 +6,14 @@ import {
   getChangeFile, getChangeLedgerFile, getChangeLedgerStateFile, getChangeMetaFile,
   getCheckinFile, getCheckinHistoryFile, getCheckinMetaFile, getDailyFile, getDailyHistoryFile,
   getDataDir, getFetchLogFile, getHistoryFile, getJourneyFile, getJourneyHistoryFile,
-  getPowerFile, getVehicleFile, getVehicleMetaFile,
+  getPowerFile, getVehicleFile, getVehicleMetaFile, getWelfareFile,
 } from "./paths.js";
 import { handleConfigRequest } from "./env-config-api.js";
 import { getCardLayoutFile, handleCardLayoutRequest } from "./card-layout-api.js";
 import { analyticsSummary, readCheckinHistory } from "./analytics-store.js";
 import { activeSession } from "./nio-session.js";
 import { runCheckinIfDue, runCheckinForce, startDailyCheckinScheduler } from "./fetch-checkin.js";
+import { readWelfareSnapshot, runWelfareOnce, startWelfareScheduler } from "./fetch-welfare.js";
 import {
   isFetchRunning,
   setOnChangeFetchComplete,
@@ -78,6 +79,7 @@ function backupTargets(): Record<string, string> {
     "checkin.json": getCheckinFile(),
     "checkin-history.json": getCheckinHistoryFile(),
     "last-fetch-checkin.json": getCheckinMetaFile(),
+    "welfare.json": getWelfareFile(),
     "daily.json": getDailyFile(),
     "daily-history.json": getDailyHistoryFile(),
     "journey.json": getJourneyFile(),
@@ -197,6 +199,10 @@ export function createAppServices(opts: AppServerOptions) {
   const stockWatchScheduler = opts.enableScheduler
     ? startStockWatchScheduler({ onComplete: notify })
     : null;
+
+  const welfareScheduler = opts.enableScheduler
+    ? startWelfareScheduler(notify)
+    : null;
   if (stockWatchScheduler) {
     setStockWatchSchedulerHooks({ reschedule: stockWatchScheduler.reschedule });
   }
@@ -255,6 +261,24 @@ export function createAppServices(opts: AppServerOptions) {
       if (pathname === "/api/analytics" && method === "GET") {
         noCache(res);
         json(res, 200, { ok: true, summary: analyticsSummary(currentProfileName()) });
+        return;
+      }
+
+      if (pathname === "/api/welfare" && method === "GET") {
+        noCache(res);
+        json(res, 200, { ok: true, welfare: readWelfareSnapshot() });
+        return;
+      }
+
+      if (pathname === "/api/welfare/refresh" && method === "POST") {
+        noCache(res);
+        try {
+          const welfare = await runWelfareOnce();
+          notify();
+          json(res, 200, { ok: true, welfare });
+        } catch (err) {
+          json(res, 400, { ok: false, error: err instanceof Error ? err.message : "福利检查失败" });
+        }
         return;
       }
 
@@ -382,7 +406,8 @@ export function createAppServices(opts: AppServerOptions) {
       if (pathname.startsWith("/data/")) {
         const name = pathname.slice("/data/".length).replace(/\.\./g, "");
         const filePath = name === "checkin.json" ? getCheckinFile()
-          : name === "last-fetch-checkin.json" ? getCheckinMetaFile() : path.join(getDataDir(), name);
+          : name === "last-fetch-checkin.json" ? getCheckinMetaFile()
+            : name === "welfare.json" ? getWelfareFile() : path.join(getDataDir(), name);
         noCache(res);
         if (!serveFile(res, filePath)) {
           json(res, 404, { ok: false, error: "not_found" });
@@ -408,6 +433,7 @@ export function createAppServices(opts: AppServerOptions) {
           if (apiPath === "/config/vehicle") {
             scheduler?.rescheduleVehicle(process.env.NIO_APP_MODE !== "docker");
             checkinScheduler?.reschedule();
+            welfareScheduler?.reschedule();
           } else if (apiPath === "/config/change") {
             scheduler?.rescheduleChange();
           }
@@ -491,10 +517,12 @@ export function createAppServices(opts: AppServerOptions) {
       scheduler?.stop();
       checkinScheduler?.stop();
       stockWatchScheduler?.stop();
+      welfareScheduler?.stop();
     },
     reschedule: () => {
       scheduler?.reschedule();
       checkinScheduler?.reschedule();
+      welfareScheduler?.reschedule();
     },
     rescheduleVehicle: (immediate = true) => scheduler?.rescheduleVehicle(immediate),
     armChangeSchedule: () => scheduler?.armChangeSchedule(),

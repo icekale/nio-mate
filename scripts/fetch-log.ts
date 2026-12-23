@@ -3,7 +3,7 @@ import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
 import { getFetchLogFile } from "./paths.js";
 
-export type FetchLogSlot = "vehicle" | "change" | "checkin" | "stock_watch" | "system";
+export type FetchLogSlot = "vehicle" | "change" | "checkin" | "stock_watch" | "welfare" | "system";
 export type FetchLogLevel = "info" | "success" | "error";
 
 export interface FetchLogEntry {
@@ -31,6 +31,7 @@ export interface FetchLogSnapshot {
     change: SlotScheduleState;
     checkin: SlotScheduleState;
     stock_watch: SlotScheduleState;
+    welfare: SlotScheduleState;
   };
   running: {
     all: boolean;
@@ -38,6 +39,7 @@ export interface FetchLogSnapshot {
     change: boolean;
     checkin: boolean;
     stock_watch: boolean;
+    welfare: boolean;
   };
   logs: FetchLogEntry[];
 }
@@ -87,15 +89,17 @@ function loadCurrentLogs(): void {
   loadedFile = file;
 }
 
-const schedule: Record<"vehicle" | "change" | "checkin" | "stock_watch", SlotScheduleState> = {
+const schedule: Record<"vehicle" | "change" | "checkin" | "stock_watch" | "welfare", SlotScheduleState> = {
   vehicle: { nextAt: null, intervalSec: null, detail: null },
   change: { nextAt: null, intervalSec: null, detail: null },
   checkin: { nextAt: null, intervalSec: null, detail: null },
   stock_watch: { nextAt: null, intervalSec: null, detail: null },
+  welfare: { nextAt: null, intervalSec: null, detail: null },
 };
 
 let checkinRunning = false;
 let stockWatchRunning = false;
+let welfareRunning = false;
 
 const SENSITIVE_KEY = /token|authorization|password|secret|cookie|bearer/i;
 const MAX_RAW_JSON_CHARS = 800_000;
@@ -239,7 +243,7 @@ export function inferFetchFailureHint(message: string, slot: FetchLogSlot): stri
 }
 
 export function setSlotSchedule(
-  slot: "vehicle" | "change" | "checkin" | "stock_watch",
+  slot: "vehicle" | "change" | "checkin" | "stock_watch" | "welfare",
   patch: Partial<SlotScheduleState>,
 ): void {
   schedule[slot] = { ...schedule[slot], ...patch };
@@ -251,6 +255,10 @@ export function setCheckinRunning(running: boolean): void {
 
 export function setStockWatchRunning(running: boolean): void {
   stockWatchRunning = running;
+}
+
+export function setWelfareRunning(running: boolean): void {
+  welfareRunning = running;
 }
 
 export function isStockWatchRunning(): boolean {
@@ -273,12 +281,14 @@ export function getFetchLogSnapshot(running: {
       change: { ...schedule.change },
       checkin: { ...schedule.checkin },
       stock_watch: { ...schedule.stock_watch },
+      welfare: { ...schedule.welfare },
     },
     running: {
       ...running,
-      all: running.all || stockWatchRunning,
+      all: running.all || stockWatchRunning || welfareRunning,
       checkin: checkinRunning,
       stock_watch: stockWatchRunning,
+      welfare: welfareRunning,
     },
     logs: [...logs].reverse(),
   };

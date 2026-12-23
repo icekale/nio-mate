@@ -132,6 +132,7 @@ export function SyncRuntimeLogPanel() {
               <p>{scheduleLine("车辆", snapshot.schedule.vehicle, snapshot.running.vehicle)}</p>
               <p>{scheduleLine("换电", snapshot.schedule.change, snapshot.running.change)}</p>
               <p>{scheduleLine("签到", snapshot.schedule.checkin, snapshot.running.checkin)}</p>
+              <p>{scheduleLine("福利", snapshot.schedule.welfare, snapshot.running.welfare)}</p>
               <p>
                 {scheduleLine(
                   "库存",

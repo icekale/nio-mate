@@ -172,3 +172,31 @@ html.embedded { color-scheme: light; font-family: var(--font); }
   .workspace .storage-backup-actions { width: 100%; }
   .workspace .storage-backup-actions .btn { flex: 1; }
 }
+
+/* Welfare center summary inside task panel */
+.workspace .task-refresh-msg { margin: 0 0 10px; font-size: 12px; }
+.workspace .task-welfare { margin-top: 18px; padding: 16px; border: 1px solid var(--stroke); border-radius: var(--radius-card); background: var(--card); }
+.workspace .task-welfare-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.workspace .task-welfare-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.workspace .task-welfare-head .muted { margin-top: 2px; font-size: 12px; }
+.workspace .task-welfare-badge { flex: none; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 11px; white-space: nowrap; }
+.workspace .task-welfare-badge.done { background: var(--blue-soft); color: var(--blue-strong); }
+.workspace .task-welfare-error { margin: 0 0 12px; }
+.workspace .task-welfare-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 0 0 14px; }
+.workspace .task-welfare-stats div { padding: 9px 11px; border-radius: 10px; background: var(--surface-2); }
+.workspace .task-welfare-stats dt { color: var(--muted); font-size: 11px; }
+.workspace .task-welfare-stats dd { margin: 3px 0 0; color: var(--text); font-size: 14px; font-weight: 600; }
+.workspace .task-welfare .checkin-calendar { margin-bottom: 14px; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.workspace .task-welfare-block + .task-welfare-block { margin-top: 14px; }
+.workspace .task-welfare-block h4 { margin: 0 0 7px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.workspace .task-welfare-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.workspace .task-welfare-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--stroke); border-radius: 9px; font-size: 12px; }
+.workspace .task-welfare-list li.claimable { border-color: var(--blue); background: var(--blue-soft); }
+.workspace .task-welfare-list li span { overflow-wrap: anywhere; }
+.workspace .task-welfare-list li small { flex: none; max-width: 45%; text-align: right; overflow-wrap: anywhere; }
+.workspace .task-welfare-action { margin: 12px 0 0; font-size: 12px; }
+@media (max-width: 780px) {
+  .workspace .task-welfare { padding: 14px; }
+  .workspace .task-welfare-list li { align-items: flex-start; flex-direction: column; gap: 3px; }
+  .workspace .task-welfare-list li small { max-width: none; text-align: left; }
+}
