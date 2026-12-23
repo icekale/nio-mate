@@ -164,6 +164,7 @@ export interface AppServerHandle {
   rescheduleVehicle: (immediate?: boolean) => void;
   armChangeSchedule: () => void;
   rescheduleCheckin: () => void;
+  rescheduleWelfare: () => void;
 }
 
 export function createAppServices(opts: AppServerOptions) {
@@ -527,6 +528,7 @@ export function createAppServices(opts: AppServerOptions) {
     rescheduleVehicle: (immediate = true) => scheduler?.rescheduleVehicle(immediate),
     armChangeSchedule: () => scheduler?.armChangeSchedule(),
     rescheduleCheckin: () => checkinScheduler?.reschedule(),
+    rescheduleWelfare: () => welfareScheduler?.reschedule(),
   };
 }
 
@@ -582,5 +584,6 @@ export async function startAppServer(opts: AppServerOptions): Promise<AppServerH
     rescheduleVehicle: services.rescheduleVehicle,
     armChangeSchedule: services.armChangeSchedule,
     rescheduleCheckin: services.rescheduleCheckin,
+    rescheduleWelfare: services.rescheduleWelfare,
   };
 }

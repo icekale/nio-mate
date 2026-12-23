@@ -8,6 +8,7 @@ import { isFetchRunning, waitForFetches } from "../scripts/fetch-server.js";
 import { isStockWatchRunning } from "../scripts/fetch-log.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { currentCheckin } from "../scripts/fetch-checkin.js";
+import { currentWelfare } from "../scripts/fetch-welfare.js";
 import { startAppServer } from "../scripts/app-server.js";
 import { setStockWatchAlertHandler } from "../scripts/stock-watch.js";
 import { createTrayController, type TrayController } from "./tray.js";
@@ -95,6 +96,15 @@ function ensureConfigFile(envFile: string): boolean {
       "NIO_CHANGE_POLL_INTERVAL=86400",
       "NIO_CHECKIN_AUTO=1",
       "NIO_CHECKIN_RANDOM=0",
+      "NIO_RADIO_CHECKIN_AUTO=0",
+      "NIO_WELFARE_AUTO_COMPENSATE=0",
+      "NIO_WELFARE_AUTO_CLAIM=0",
+      "NIO_WELFARE_AUTO_CLAIM_CENTER=0",
+      "NIO_WELFARE_AUTO_BROWSE=0",
+      "NIO_MYSTERY_BOX_AUTO_OPEN=0",
+      "NIO_LANDING_BOX_AUTO_OPEN=0",
+      "NIO_GROUP_BOX_AUTO_RECEIVE=0",
+      "NIO_ACTIVITY_AUTO_CHECKIN=0",
       "NIO_TRAY_DISPLAY=soc,range",
       "NIO_VEHICLE_ACCESS_TOKEN=",
       "NIO_CHANGE_ACCESS_TOKEN=",
@@ -276,8 +286,8 @@ async function boot(): Promise<void> {
     owner: () => mainWindow,
     origin: () => `http://127.0.0.1:${serverPort}`,
     beforeSwitch: async () => {
-      while (isFetchRunning().all || currentCheckin() || isStockWatchRunning() || serverHandle?.isWriting()) {
-        await Promise.allSettled([waitForFetches(), currentCheckin(), (isStockWatchRunning() || serverHandle?.isWriting()) && delay(100)]);
+      while (isFetchRunning().all || currentCheckin() || currentWelfare() || isStockWatchRunning() || serverHandle?.isWriting()) {
+        await Promise.allSettled([waitForFetches(), currentCheckin(), currentWelfare(), (isStockWatchRunning() || serverHandle?.isWriting()) && delay(100)]);
       }
     },
     onChanged: selectionChanged => {
@@ -286,6 +296,7 @@ async function boot(): Promise<void> {
       if (activeSession()) {
         serverHandle?.rescheduleVehicle(true);
         serverHandle?.rescheduleCheckin();
+        serverHandle?.rescheduleWelfare();
         serverHandle?.armChangeSchedule();
       }
       if (selectionChanged) mainWindow?.webContents.send("nio:command", "selection", selectionChanged);
