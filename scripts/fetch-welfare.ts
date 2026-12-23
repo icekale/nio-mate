@@ -8,6 +8,8 @@ import {
 } from "./fetch-log.js";
 import { notifyInBackground } from "./notify.js";
 import { getWelfareFile } from "./paths.js";
+import { getMysteryBoxBlackbox } from "./mystery-box-blackbox.js";
+import { openMysteryBoxPlan, type MysteryBoxChannel } from "./nio-mystery-box.js";
 import {
   claimWelfareReward,
   compensateYesterday,
@@ -16,12 +18,18 @@ import {
   hasWelfareLogin,
   normalizeWelfareAutoState,
   type WelfareAutoState,
+  type WelfareBox,
   type WelfareSnapshot,
 } from "./nio-welfare.js";
 import { syncPublicData } from "./sync-public-data.js";
 
 export const WELFARE_INTERVAL_MS = 30 * 60_000;
 const CLAIM_RETRY_COOLDOWN_MS = 6 * 3600_000;
+const OPEN_RETRY_COOLDOWN_MS = 6 * 3600_000;
+const MAX_OPENED_BOXES = 50;
+
+/** 每个盲盒开盒前现取一次 Black-Box；测试可注入固定值。 */
+export type BlackboxProvider = (context: { planId: string; attempt: number }) => Promise<string>;
 
 let runningWelfare: Promise<WelfareSnapshot> | null = null;
 
@@ -46,6 +54,7 @@ export function readWelfareSnapshot(): WelfareSnapshot | null {
       calendar: Array.isArray(snap.calendar) ? snap.calendar : [],
       tasks: Array.isArray(snap.tasks) ? snap.tasks : [],
       claimable: Array.isArray(snap.claimable) ? snap.claimable : [],
+      boxes: Array.isArray(snap.boxes) ? snap.boxes : [],
       auto: normalizeWelfareAutoState(snap.auto),
     };
   } catch {
@@ -61,6 +70,7 @@ function autoFlags(): string[] {
   const flags: string[] = [];
   if (process.env.NIO_WELFARE_AUTO_COMPENSATE === "1") flags.push("自动补签");
   if (process.env.NIO_WELFARE_AUTO_CLAIM === "1") flags.push("自动领奖");
+  if (process.env.NIO_MYSTERY_BOX_AUTO_OPEN === "1") flags.push("自动开盒");
   return flags;
 }
 
@@ -74,10 +84,16 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export function runWelfareOnce(options: { now?: Date } = {}): Promise<WelfareSnapshot> {
+export interface WelfareRunOptions {
+  now?: Date;
+  blackbox?: BlackboxProvider;
+  pauseMs?: (attempt: number) => number;
+}
+
+export function runWelfareOnce(options: WelfareRunOptions = {}): Promise<WelfareSnapshot> {
   if (runningWelfare) return runningWelfare;
   const now = options.now ?? new Date();
-  const job = performWelfare(now).finally(() => {
+  const job = performWelfare(now, options).finally(() => {
     runningWelfare = null;
     setWelfareRunning(false);
   });
@@ -86,13 +102,32 @@ export function runWelfareOnce(options: { now?: Date } = {}): Promise<WelfareSna
   return job;
 }
 
-async function performWelfare(now: Date): Promise<WelfareSnapshot> {
+function mysteryBoxChannel(): MysteryBoxChannel {
+  return process.env.NIO_MYSTERY_BOX_CHANNEL?.trim().toLowerCase() === "ios" ? "iOS" : "Android";
+}
+
+/** 领奖响应里会带上盲盒的 award_id（= 抽奖计划 id），不必等下一次快照。 */
+function lotteryPlanFromClaim(raw: unknown): { planId: string; title: string } | null {
+  const outer = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as { data?: unknown }).data : null;
+  const item = outer && typeof outer === "object" && !Array.isArray(outer) ? (outer as Record<string, unknown>) : {};
+  if (item.award_type !== "lottery") return null;
+  const planId = typeof item.award_id === "string" ? item.award_id.trim() : "";
+  if (!planId) return null;
+  const title = typeof item.task_name === "string" && item.task_name
+    ? item.task_name
+    : typeof item.award_name === "string" && item.award_name ? item.award_name : "盲盒";
+  return { planId, title };
+}
+
+async function performWelfare(now: Date, options: WelfareRunOptions): Promise<WelfareSnapshot> {
   const prior = readWelfareSnapshot();
   const auto: WelfareAutoState = prior ? normalizeWelfareAutoState(prior.auto) : emptyWelfareAutoState();
   let snapshot = await fetchWelfareSnapshot(now);
   const actionErrors: string[] = [];
   const actions: string[] = [];
   const day = localDayKey(now);
+  const boxPlans = new Map<string, string>();
+  for (const box of snapshot.boxes) boxPlans.set(box.planId, box.title);
 
   if (
     process.env.NIO_WELFARE_AUTO_COMPENSATE === "1" &&
@@ -124,7 +159,9 @@ async function performWelfare(now: Date): Promise<WelfareSnapshot> {
       const failedAt = failed[recordId];
       if (failedAt && now.getTime() - failedAt < CLAIM_RETRY_COOLDOWN_MS) continue;
       try {
-        await claimWelfareReward(recordId);
+        const claimed = await claimWelfareReward(recordId);
+        const plan = lotteryPlanFromClaim(claimed);
+        if (plan) boxPlans.set(plan.planId, plan.title);
         if (!auto.claimedRecordIds.includes(recordId)) auto.claimedRecordIds.push(recordId);
         delete failed[recordId];
         const label = task.reward || task.title;
@@ -142,6 +179,59 @@ async function performWelfare(now: Date): Promise<WelfareSnapshot> {
       }
     }
     auto.failedClaims = failed;
+  }
+
+  if (process.env.NIO_MYSTERY_BOX_AUTO_OPEN === "1") {
+    const channel = mysteryBoxChannel();
+    const failed = { ...auto.failedOpens };
+    const opened: WelfareAutoState["openedBoxes"] = [...auto.openedBoxes];
+    for (const [planId, title] of boxPlans) {
+      const failedAt = failed[planId];
+      if (failedAt && now.getTime() - failedAt < OPEN_RETRY_COOLDOWN_MS) continue;
+      try {
+        const result = await openMysteryBoxPlan(planId, {
+          channelSource: channel,
+          appver: process.env.NIO_MYSTERY_BOX_APPVER?.trim() || undefined,
+          deviceId: process.env.NIO_MYSTERY_BOX_DEVICE_ID?.trim() || undefined,
+          pauseMs: options.pauseMs,
+          blackbox: options.blackbox ?? ((context) => getMysteryBoxBlackbox({ planId: context.planId, channel })),
+        });
+        for (const item of result.opened) {
+          const label = item.prize?.showName || "谢谢参与";
+          opened.push({
+            planId,
+            drawingId: item.prize?.drawingId ?? null,
+            prize: label,
+            prizeType: item.prize?.prizeType ?? "",
+            received: item.received,
+            at: now.getTime(),
+          });
+          actions.push(`开出 ${label}`);
+          auto.lastAction = `已开出 ${label}`;
+          auto.lastActionAt = now.getTime();
+          notifyInBackground("盲盒已开启", `${label}（${title}）`, "welfare");
+          if (item.receiveError) actionErrors.push(`领取奖品 ${label}：${item.receiveError}`);
+        }
+        if (result.error) {
+          failed[planId] = now.getTime();
+          actionErrors.push(`开盒 ${title}：${result.error}`);
+          auto.lastAction = `自动开盒失败：${result.error}`;
+          auto.lastActionAt = now.getTime();
+          notifyInBackground("盲盒自动开启失败", `${title}：${result.error}`, "welfare");
+        } else {
+          delete failed[planId];
+        }
+      } catch (err) {
+        const message = errorMessage(err);
+        failed[planId] = now.getTime();
+        actionErrors.push(`开盒 ${title}：${message}`);
+        auto.lastAction = `自动开盒失败：${message}`;
+        auto.lastActionAt = now.getTime();
+        notifyInBackground("盲盒自动开启失败", `${title}：${message}`, "welfare");
+      }
+    }
+    auto.failedOpens = failed;
+    auto.openedBoxes = opened.slice(-MAX_OPENED_BOXES);
   }
 
   if (actions.length > 0 || actionErrors.length > 0) {
@@ -189,6 +279,8 @@ async function performWelfare(now: Date): Promise<WelfareSnapshot> {
         title: task.title,
         reward: task.reward || null,
       })),
+      boxes: snapshot.boxes.map((box: WelfareBox) => ({ title: box.title, planId: box.planId })),
+      opened: auto.openedBoxes.slice(-10).map((box) => ({ prize: box.prize, received: box.received })),
       actions,
       errors: actionErrors,
     },

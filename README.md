@@ -53,6 +53,7 @@
 - **行程与趋势。** 按天整理行驶路径、日增里程、电量、总里程与家充趋势。
 - **家充与服务订单。** 展示家充桩状态、月度充电统计，并在本地持续补全换电与服务订单。
 - **自动同步。** 根据行驶、驻车和昼夜状态使用不同拉取间隔，每日签到独立调度。
+- **福利任务与盲盒。** 监控签到日历与积分任务，可选自动补签、自动领奖和自动开盲盒。
 - **问题可追踪。** 运行日志区分签名、Token 与网络错误，并提供对应处理入口。
 - **数据留在本机。** 配置与历史记录保存在本机数据目录，不随安装包上传。
 
@@ -167,6 +168,20 @@ macOS 默认将配置和数据保存在 `~/Library/Application Support/nio-dash-
 | `NIO_CHECKIN_ACCESS_TOKEN` | Token（可留空，沿用车辆 Token） |
 
 连接状态卡片显示 `checked_in`（今日是否签到）与 `continuous_days`（连续签到天数）。
+
+### 福利任务与盲盒
+
+| 变量 | 说明 |
+|------|------|
+| `NIO_WELFARE_AUTO_COMPENSATE` | `1` 时仅在官方标记可补签时自动补签昨天（会消耗补签卡） |
+| `NIO_WELFARE_AUTO_CLAIM` | `1` 时自动领取明确处于「可领取」状态的福利奖励 |
+| `NIO_MYSTERY_BOX_AUTO_OPEN` | `1` 时自动打开福利奖励里的盲盒（默认关闭） |
+| `NIO_MYSTERY_BOX_CHANNEL` | 指纹渠道：`Android`（默认）或 `iOS`，与生成指纹的浏览器 UA 保持一致 |
+| `NIO_MYSTERY_BOX_BLACKBOX` | 可选。固定使用手工填写的同盾 Black-Box（会过期，仅用于没有浏览器的环境排查） |
+| `NIO_MYSTERY_BOX_APPVER` / `NIO_MYSTERY_BOX_DEVICE_ID` | 可选。额外附带 App 版本与设备号；H5 流程默认不带 |
+| `NIO_CHROMIUM_PATH` | 可选。Docker 里生成指纹用的 Chromium 路径，默认 `/usr/bin/chromium` |
+
+盲盒开盒是独立接口 `POST /moat/2001244/n/a/app/interact/mystery_box/open`，请求头必须带 `Black-Box`（同盾设备指纹）。程序从福利任务里找 `award_type=lottery` 的奖励，用它的 `award_id` 作为 `plan_id`，先读 `plan_info` 确认活动进行中且还有剩余次数，再现场生成指纹开盒：Electron 用隐藏窗口打开活动 H5，Docker 用容器内的 Chromium，两者都加载 `palm.nio.com/static/fm.js` 并以 `window._fmOpt = { partner: "nio", appName: "community-app-h5", fpHost: "https://palm.nio.com" }` 从回调取指纹，每个盲盒换一次新指纹。卡券、积分类奖品随后调用 `mystery_box/receive` 发放；实物（`mall` / `car_mall`）仍需在 App 里填写寄件地址。活动已结束或次数用尽时不会发请求；风控类错误换新指纹重试一次，失败后 6 小时内不再尝试同一活动。接口测绘见 [docs/nio-app-activity-survey.md](docs/nio-app-activity-survey.md)。
 
 ### 菜单栏显示
 

@@ -499,6 +499,29 @@ export function ApiSettings({
                   }} />
                 自动领取已达成福利奖励（仅领取“可领取”记录）
               </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_MYSTERY_BOX_AUTO_OPEN: e.target.checked ? "1" : "0" });
+                  }} />
+                自动打开盲盒（福利奖励里的盲盒，现场生成同盾 Black-Box 后调用开盒接口）
+              </label>
+              {vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN === "1" && (
+                <label className="row checkin-switch">
+                  指纹渠道
+                  <select value={vehicleDraft.NIO_MYSTERY_BOX_CHANNEL === "iOS" ? "iOS" : "Android"}
+                    disabled={loadingConfig || savingVehicle}
+                    onChange={e => {
+                      setSaveMsgVehicle(null);
+                      setVehicleDraft({ ...vehicleDraft, NIO_MYSTERY_BOX_CHANNEL: e.target.value });
+                    }}>
+                    <option value="Android">Android</option>
+                    <option value="iOS">iOS</option>
+                  </select>
+                </label>
+              )}
               <p className="muted api-hint">
                 {workspaceKey ? "按北京时间执行。" : "按本机时间执行。"}
                 {vehicleDraft.NIO_CHECKIN_RANDOM === "1" && vehicleDraft.NIO_CHECKIN_AUTO === "1"

@@ -70,6 +70,10 @@ const gatewayRoutes: Record<string, string> = {
   "/moat/10086/c/award_cn/reparation": "POST",
   "/moat/10086/c/task_cn/award/receive": "POST",
   "/moat/10086/n/a/app/bs/csd-task/in/v2/award/receive": "POST",
+  "/moat/2001244/n/a/app/interact/lottery/plan_info": "GET",
+  "/moat/2001244/n/a/app/interact/lottery/mystery_box/record_list": "GET",
+  "/moat/2001244/n/a/app/interact/mystery_box/open": "POST",
+  "/moat/2001244/n/a/app/interact/mystery_box/receive": "POST",
   "/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder": "POST",
 };
 

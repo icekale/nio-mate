@@ -35,7 +35,7 @@ function publicConfig() {
   if (process.env.NIO_APP_MODE === "docker") {
     for (const section of Object.values(sections) as Record<string, string>[]) {
       for (const key of Object.keys(section)) {
-        if (section[key] && /_(TOKEN|URL|KEY|CODE|BODY|MOBILEINFO|WEBHOOK)$/.test(key)) section[key] = savedValue;
+        if (section[key] && /_(TOKEN|URL|KEY|CODE|BODY|MOBILEINFO|WEBHOOK|BLACKBOX)$/.test(key)) section[key] = savedValue;
       }
     }
   }

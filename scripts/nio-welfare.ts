@@ -26,6 +26,23 @@ export interface WelfareTask {
   recordId: string | null;
   expiresAt: number | null;
   progress: { finished: number | null; total: number | null } | null;
+  /** award_type=lottery 表示奖励是盲盒，需要到抽奖 H5 开盒。 */
+  awardType: string | null;
+  /** 盲盒的抽奖计划 id（lottery_plan_id），开盒接口的 plan_id。 */
+  awardId: string | null;
+  /** 0 任务完成未领奖，1 已领奖（盲盒已发放）。 */
+  recordStatus: number | null;
+}
+
+export interface WelfareBox {
+  planId: string;
+  taskId: string;
+  title: string;
+  reward: string;
+  recordId: string | null;
+  recordStatus: number | null;
+  stepStatus: number;
+  expiresAt: number | null;
 }
 
 export interface WelfareCheckin {
@@ -45,12 +62,23 @@ export interface WelfareCalendarDay {
   tips: string | null;
 }
 
+export interface WelfareOpenedBox {
+  planId: string;
+  drawingId: string | null;
+  prize: string;
+  prizeType: string;
+  received: boolean;
+  at: number;
+}
+
 export interface WelfareAutoState {
   lastCompensateDay: string | null;
   lastAction: string | null;
   lastActionAt: number | null;
   claimedRecordIds: string[];
   failedClaims: Record<string, number>;
+  openedBoxes: WelfareOpenedBox[];
+  failedOpens: Record<string, number>;
 }
 
 export interface WelfareSnapshot {
@@ -61,6 +89,7 @@ export interface WelfareSnapshot {
   calendar: WelfareCalendarDay[];
   tasks: WelfareTask[];
   claimable: WelfareTask[];
+  boxes: WelfareBox[];
   auto: WelfareAutoState;
 }
 
@@ -107,6 +136,8 @@ export function emptyWelfareAutoState(): WelfareAutoState {
     lastActionAt: null,
     claimedRecordIds: [],
     failedClaims: {},
+    openedBoxes: [],
+    failedOpens: {},
   };
 }
 
@@ -118,12 +149,33 @@ export function normalizeWelfareAutoState(value: unknown): WelfareAutoState {
     const n = number(val);
     if (n !== null) failed[key] = n;
   }
+  const failedOpens: Record<string, number> = {};
+  for (const [key, val] of Object.entries(record(raw.failedOpens))) {
+    const n = number(val);
+    if (n !== null) failedOpens[key] = n;
+  }
+  const openedBoxes: WelfareOpenedBox[] = [];
+  for (const item of array(raw.openedBoxes)) {
+    const box = record(item);
+    const planId = text(box.planId);
+    if (!planId) continue;
+    openedBoxes.push({
+      planId,
+      drawingId: text(box.drawingId) || null,
+      prize: text(box.prize),
+      prizeType: text(box.prizeType),
+      received: bool(box.received),
+      at: number(box.at) ?? 0,
+    });
+  }
   return {
     lastCompensateDay: text(raw.lastCompensateDay) || null,
     lastAction: text(raw.lastAction) || null,
     lastActionAt: number(raw.lastActionAt),
     claimedRecordIds: [...new Set(claimed)],
     failedClaims: failed,
+    openedBoxes: openedBoxes.slice(-50),
+    failedOpens,
   };
 }
 
@@ -192,6 +244,24 @@ export function parseWelfareTask(raw: unknown): WelfareTask | null {
     recordId,
     expiresAt: timestamp(item.expire_time ?? item.task_expire_time ?? progressRaw.task_expire_time),
     progress: hasProgress ? { finished, total } : null,
+    awardType: text(item.award_type) || null,
+    awardId: text(item.award_id) || null,
+    recordStatus: number(item.record_status ?? item.recordStatus),
+  };
+}
+
+/** 福利奖励里的盲盒：award_id 就是抽奖计划 id。 */
+export function parseWelfareBox(task: WelfareTask): WelfareBox | null {
+  if (task.awardType !== "lottery" || !task.awardId) return null;
+  return {
+    planId: task.awardId,
+    taskId: task.id,
+    title: task.title,
+    reward: task.reward,
+    recordId: task.recordId,
+    recordStatus: task.recordStatus,
+    stepStatus: task.stepStatus,
+    expiresAt: task.expiresAt,
   };
 }
 
@@ -253,6 +323,12 @@ export function buildWelfareSnapshotFromResponses(
     claimableByKey.set(task.recordId, task);
   }
 
+  const boxesByPlan = new Map<string, WelfareBox>();
+  for (const task of [...inProgressTasks, ...completedItems]) {
+    const box = parseWelfareBox(task);
+    if (box) boxesByPlan.set(box.planId, box);
+  }
+
   return {
     ok: true,
     at: now.getTime(),
@@ -261,6 +337,7 @@ export function buildWelfareSnapshotFromResponses(
     calendar,
     tasks: inProgressTasks,
     claimable: [...claimableByKey.values()],
+    boxes: [...boxesByPlan.values()],
     auto: emptyWelfareAutoState(),
   };
 }

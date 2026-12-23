@@ -158,6 +158,27 @@ export function TaskPanel({ onOpenLog }: { onOpenLog?: () => void }) {
           </li>)}
         </ul>
       </div> : null}
+      {welfare?.boxes.length ? <div className="task-welfare-block">
+        <h4>盲盒</h4>
+        <ul className="task-welfare-list">
+          {welfare.boxes.map((box) => <li key={box.planId}>
+            <span>{box.reward || box.title}</span>
+            <small className="muted">{box.title} · {box.recordStatus === 1 ? "已发放" : "待领取"}</small>
+          </li>)}
+        </ul>
+      </div> : null}
+      {welfare?.auto.openedBoxes.length ? <div className="task-welfare-block">
+        <h4>最近开出的奖品</h4>
+        <ul className="task-welfare-list">
+          {welfare.auto.openedBoxes.slice(-5).reverse().map((box, index) => <li key={`${box.planId}-${box.at}-${index}`}>
+            <span>{box.prize}</span>
+            <small className="muted">
+              {box.received ? "已发放" : box.prizeType === "mall" || box.prizeType === "car_mall" ? "需在 App 填写地址" : "未发放"}
+              {box.at ? ` · ${fmtLogTime(box.at)}` : ""}
+            </small>
+          </li>)}
+        </ul>
+      </div> : null}
       {welfare?.auto.lastAction && <p className="muted task-welfare-action">
         最近自动动作：{welfare.auto.lastAction}
         {welfare.auto.lastActionAt ? ` · ${fmtLogTime(welfare.auto.lastActionAt)}` : ""}

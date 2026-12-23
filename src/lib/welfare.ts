@@ -20,6 +20,29 @@ export interface WelfareTask {
   recordId: string | null;
   expiresAt: number | null;
   progress: { finished: number | null; total: number | null } | null;
+  awardType: string | null;
+  awardId: string | null;
+  recordStatus: number | null;
+}
+
+export interface WelfareBox {
+  planId: string;
+  taskId: string;
+  title: string;
+  reward: string;
+  recordId: string | null;
+  recordStatus: number | null;
+  stepStatus: number;
+  expiresAt: number | null;
+}
+
+export interface WelfareOpenedBox {
+  planId: string;
+  drawingId: string | null;
+  prize: string;
+  prizeType: string;
+  received: boolean;
+  at: number;
 }
 
 export interface WelfareCheckin {
@@ -45,6 +68,8 @@ export interface WelfareAutoState {
   lastActionAt: number | null;
   claimedRecordIds: string[];
   failedClaims: Record<string, number>;
+  openedBoxes: WelfareOpenedBox[];
+  failedOpens: Record<string, number>;
 }
 
 export interface WelfareSnapshot {
@@ -55,6 +80,7 @@ export interface WelfareSnapshot {
   calendar: WelfareCalendarDay[];
   tasks: WelfareTask[];
   claimable: WelfareTask[];
+  boxes: WelfareBox[];
   auto: WelfareAutoState;
 }
 

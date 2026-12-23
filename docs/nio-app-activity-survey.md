@@ -128,8 +128,40 @@
 
 - 需要真实 App 内交互的任务：浏览内容、点赞/评论、邀请好友、试驾、消费、收听等。
 - 需要现场二维码、定位、社群身份或特殊 appId 权限的活动签到。
-- 涉及验证码、风控、账号登录的流程：没有绕过，也不建议绕过。
+- 涉及验证码、账号登录的流程：没有绕过，也不建议绕过。盲盒开盒需要的同盾 `Black-Box` 是设备指纹而不是验证码，App 原生 SDK 与 H5 的 fm.js 都能生成，程序按 H5 的方式现场生成（见第 7 节）。
 
 ## 6. 结论
 
 本轮测绘已经把“活动列表/详情/报名”和“签到/福利任务/奖励领取”两条接口链定位到具体网关、appId、路径、方法、参数和鉴权方式，并用现有会话 Token 验证了所有关键只读接口。下一步可以优先把 `welfare/task` 只读监控和签到任务首页接入现有「自动任务」面板；自动补签和自动领奖建议做成默认关闭的显式开关；社区活动报名保持提醒/人工确认模式。
+
+## 7. 盲盒（抽奖）链路与 Black-Box（2026-12-23 追加）
+
+### 7.1 页面与配置
+
+- 抽奖 H5：`https://app.nio.com/app/community_app_h5/module_10018/lottery_draw/lottery_page?drawing_task_id=<plan_id>&is_nav_show=false&wv=lg`
+- 前端 bundle：`https://app-static.nio.com/app/community_app_h5/static/js/app.14f396c9.js`（生产配置 `application: 2001244`、`baseUrl: https://gateway-front-external.nio.com/moat/`、`drawingTaskId: 58`）
+- 鉴权同活动 H5：`Authorization: Bearer <token>`，Token 来自 Cookie `nio-token-c` / `nio-account-info` 或 App bridge；网关自动补 `app_id`、`timestamp`、`sign`。
+
+### 7.2 接口（appId `2001244`）
+
+| 方法 | 路径 | 参数 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/n/a/app/interact/lottery/plan_info` | `lottery_plan_id`、`is_major_event` | 活动详情：`template_type`（`mystery_box` / `turn_card` / `big_wheel`）、`status`（0 未开始 / 1 进行中 / 2 已结束）、`remain_times`、`start_time`、`end_time`。已用现有会话验证 |
+| POST | `/n/a/app/interact/mystery_box/open` | body `plan_id`、`channel_source`（App webview 另带 `appver`、`device_id`）；必须带 `Black-Box` 头 | 开盒，返回 `drawing_id`、`prize_id`、`show_name`、`prize_type`、`issue_status` |
+| POST | `/n/a/app/interact/mystery_box/receive` | body `mystery_box_id` | 发放卡券 / 积分；`mall`、`car_mall` 实物需在 App 填地址，H5 不自动领取 |
+| GET | `/n/a/app/interact/lottery/mystery_box/record_list` | `limit`、`offset`、`lottery_plan_id` | 我的奖品。已验证 |
+| GET | `/n/a/app/interact/lottery/mystery_box/prize_list` | `limit`、`offset`、`lottery_plan_id` | 奖品池。已验证 |
+
+`plan_id` 的来源：福利中心任务里 `award_type=lottery` 的奖励，`award_id` 就是抽奖计划 id，福利中心点击后跳转 `.../lottery_draw/lottery_page?drawing_task_id=<award_id>`。`record_status=1`（已领奖）时盲盒已发放，可以直接开盒。
+
+### 7.3 Black-Box
+
+- App 内：原生同盾 SDK，H5 通过 dsBridge 调 `getTongdunBlackbox`（`TongdunAgentBridge` / `TongdunApiConfig`）。
+- 普通 H5 的回退：`_fmOpt = { partner: "nio", appName: "community-app-h5", fpHost: "https://palm.nio.com", success }`，再加载 `https://palm.nio.com/static/fm.js`（TrustDeviceJs Pro v3.9.3），由 `success(blackbox)` 返回指纹。
+- `channel_source` 取自 H5 的 `getChannelSource()`：按 UA 返回 `iOS` / `Android` / `HarmonyOS` / `WeChat`；只有在 App webview 内才附加 `appver`、`device_id`。
+- 实测：无头 Chrome、Electron 隐藏窗口、容器内 `/usr/bin/chromium` 三种方式都能在 2–6 秒内生成 26 字符的 Black-Box；每次开盒换新指纹。
+
+### 7.4 验证范围
+
+- 只读：`plan_info`、`record_list`、`prize_list` 用现有会话验证通过。当前账号唯一的盲盒计划 `152111040125301`（蔚来之夏首次活动签到盲盒）`status=2` 已结束、`remain_times=1`。
+- 写操作：`mystery_box/open` 在该已结束的活动上返回 `server_error / 活动已结束`（带与不带 Black-Box 结果一致，活动状态校验先于指纹校验）。账号当前没有进行中的盲盒，成功开盒与 `receive` 发放尚未实测。
