@@ -1,11 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import { BrowserWindow, ipcMain, safeStorage, session, type Cookie } from "electron";
+import { BrowserWindow, ipcMain, session, type Cookie } from "electron";
 import { writeFileAtomic } from "../scripts/atomic-write.js";
 import { discoverVehicles } from "../scripts/nio-desktop-api.js";
 import { NioSession, parseWebLogin, setDesktopSession, type SavedLogin, type WebLogin } from "../scripts/nio-session.js";
 import { appendFetchLog } from "../scripts/fetch-log.js";
 import type { AccountBridge, AccountStatus } from "../src/lib/nio-account.js";
+import { decryptLocal, encryptLocal, isLegacySessionPayload, loadOrCreateLocalKey } from "../scripts/local-crypto.js";
 
 const SITE = "https://www.nio.cn/";
 const COOKIE = "nio-account-info";
@@ -102,16 +103,24 @@ export function installAccount(opts: Options) {
       fs.rmSync(file, { force: true });
       return;
     }
-    if (!safeStorage.isEncryptionAvailable()) throw new Error("请解锁系统钥匙串后重试");
-    const encrypted = safeStorage.encryptString(JSON.stringify(login));
-    writeFileAtomic(file, encrypted.toString("base64"));
+    const key = loadOrCreateLocalKey(opts.userData);
+    writeFileAtomic(file, encryptLocal(JSON.stringify(login), key));
   });
   if (fs.existsSync(file)) {
     try {
-      const data = safeStorage.decryptString(Buffer.from(fs.readFileSync(file, "utf8"), "base64"));
-      account.restore(JSON.parse(data) as SavedLogin);
+      const payload = fs.readFileSync(file, "utf8");
+      const key = loadOrCreateLocalKey(opts.userData);
+      const data = decryptLocal(payload, key);
+      if (data) {
+        account.restore(JSON.parse(data) as SavedLogin);
+      } else if (isLegacySessionPayload(payload)) {
+        // 旧版钥匙串密文无法离线解密，保留文件并提示重新登录一次。
+        account.vehicleError = "旧版会话已停用，请重新登录蔚来账号（只会进行一次）";
+      } else {
+        account.vehicleError = "读取已保存的会话失败，请重新登录";
+      }
     } catch {
-      account.vehicleError = "读取已保存的会话失败，请解锁钥匙串或重新登录";
+      account.vehicleError = "读取已保存的会话失败，请重新登录";
     }
   }
   setDesktopSession(account);
@@ -129,7 +138,6 @@ export function installAccount(opts: Options) {
   }
 
   async function signIn(previous: SavedLogin | null) {
-    if (!safeStorage.isEncryptionAvailable()) throw new Error("请解锁系统钥匙串后重试");
     const partition = previous && !previous.partition ? 1 : 0;
     const isolated = partitions[partition];
     await clearSite(isolated);
@@ -152,11 +160,7 @@ export function installAccount(opts: Options) {
     if (previous) await clearSite(partitions[previous.partition ?? 0]);
   }
 
-  ipcMain.handle("nio:account", async (event, action: keyof AccountBridge, id?: string) => {
-    const owner = opts.owner()?.webContents;
-    if (!owner || event.sender !== owner || event.senderFrame !== owner.mainFrame || new URL(owner.getURL()).origin !== opts.origin()) {
-      throw new Error("请从看板操作");
-    }
+  async function runAction(action: keyof AccountBridge, id?: string) {
     if (action === "status") return account.status();
     if (interacting) throw new Error("账号操作正在进行");
     const previous = account.login;
@@ -188,6 +192,14 @@ export function installAccount(opts: Options) {
     } finally {
       interacting = false;
     }
+  }
+
+  ipcMain.handle("nio:account", async (event, action: keyof AccountBridge, id?: string) => {
+    const owner = opts.owner()?.webContents;
+    if (!owner || event.sender !== owner || event.senderFrame !== owner.mainFrame || new URL(owner.getURL()).origin !== opts.origin()) {
+      throw new Error("请从看板操作");
+    }
+    return runAction(action, id);
   });
 
   const renew = async () => {
@@ -199,6 +211,7 @@ export function installAccount(opts: Options) {
   const timer = setInterval(() => void renew(), 60_000);
   return {
     start: () => void renew(),
+    select: (id: string) => runAction("select", id),
     stop: () => {
       clearInterval(timer);
       ipcMain.removeHandler("nio:account");

@@ -16,6 +16,12 @@ export default defineConfig({
   build: {
     modulePreload: false,
     assetsInlineLimit: 1024,
+    rollupOptions: {
+      input: {
+        main: "index.html",
+        tray: "tray.html",
+      },
+    },
   },
   server: {
     port: 5173,

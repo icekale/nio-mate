@@ -31,6 +31,7 @@ import { getStorageFilesSnapshot } from "./storage-files.js";
 import { handleStockWatchRequest, setStockWatchSchedulerHooks } from "./stock-watch-api.js";
 import { startStockWatchScheduler } from "./stock-watch.js";
 import { handleVehiclePhotoRequest } from "./vehicle-photos.js";
+import { buildTrayDashboard } from "./tray-panel.js";
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
@@ -256,6 +257,12 @@ export function createAppServices(opts: AppServerOptions) {
           } catch { /* 尚无历史 */ }
         }
         json(res, 200, { ok: true, history, summary: analyticsSummary(profileName) });
+        return;
+      }
+
+      if (pathname === "/api/tray" && method === "GET") {
+        noCache(res);
+        json(res, 200, buildTrayDashboard({ dataDir: getDataDir(), envFile: opts.envFile }));
         return;
       }
 

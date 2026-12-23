@@ -12,6 +12,7 @@ import { currentWelfare } from "../scripts/fetch-welfare.js";
 import { startAppServer } from "../scripts/app-server.js";
 import { setStockWatchAlertHandler } from "../scripts/stock-watch.js";
 import { createTrayController, type TrayController } from "./tray.js";
+import { createTrayPanelController, type TrayPanelController } from "./tray-panel.js";
 
 /** macOS 26 + Electron 35 上 GPU 进程易崩溃（exit_code=15），禁用硬件加速 */
 if (process.env.NIO_DISABLE_GPU !== "0") {
@@ -29,6 +30,7 @@ if (process.env.NIO_DISABLE_GPU !== "0") {
 let mainWindow: BrowserWindow | null = null;
 let serverHandle: Awaited<ReturnType<typeof startAppServer>> | null = null;
 let trayController: TrayController | null = null;
+let trayPanelController: TrayPanelController | null = null;
 let isQuitting = false;
 let serverPort = 0;
 let account: ReturnType<typeof installAccount> | undefined;
@@ -127,15 +129,21 @@ function resolveStaticDir(): string {
   throw new Error("找不到前端 dist 目录，请先运行 npm run build");
 }
 
-function showMainWindow(): void {
+function showMainWindow(page?: string): void {
+  const navigate = () => {
+    if (page && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("nio:command", page);
+    }
+  };
   if (mainWindow) {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
+    navigate();
     return;
   }
   if (serverPort) {
-    void createWindow(serverPort, false);
+    void createWindow(serverPort, false).then(navigate);
   }
 }
 
@@ -150,6 +158,20 @@ async function triggerRefreshAll(): Promise<void> {
 
 function setupTray(): void {
   trayController?.destroy();
+  if (process.platform === "darwin") {
+    trayPanelController?.destroy();
+    trayPanelController = createTrayPanelController({
+      port: serverPort,
+      onShowWindow: page => showMainWindow(page),
+      onQuit: () => {
+        isQuitting = true;
+        app.quit();
+      },
+      onSelectCar: async id => {
+        await account?.select(id);
+      },
+    });
+  }
   trayController = createTrayController({
     envFile: userEnvFile,
     onRefresh: triggerRefreshAll,
@@ -158,6 +180,9 @@ function setupTray(): void {
       isQuitting = true;
       app.quit();
     },
+    onTogglePanel: bounds => trayPanelController?.toggle(bounds),
+    isPanelVisible: () => trayPanelController?.isVisible() ?? false,
+    onHidePanel: () => trayPanelController?.hide(),
   });
 }
 
@@ -293,6 +318,7 @@ async function boot(): Promise<void> {
     onChanged: selectionChanged => {
       fs.mkdirSync(getDataDir(), { recursive: true });
       trayController?.update();
+      trayPanelController?.notify();
       if (activeSession()) {
         serverHandle?.rescheduleVehicle(true);
         serverHandle?.rescheduleCheckin();
@@ -330,6 +356,7 @@ async function boot(): Promise<void> {
     deferInitialTick: true,
     onDataUpdated: () => {
       trayController?.update();
+      trayPanelController?.notify();
       mainWindow?.webContents.send("nio:data-updated");
     },
   });
@@ -374,6 +401,7 @@ app.on("activate", () => {
 app.on("before-quit", () => {
   isQuitting = true;
   trayController?.destroy();
+  trayPanelController?.destroy();
   account?.stop();
   void serverHandle?.close();
 });

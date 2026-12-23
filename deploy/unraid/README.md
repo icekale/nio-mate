@@ -35,7 +35,7 @@ rm -f session-data.tar.gz session-keys.tar.gz
 chown -R 10001:10001 data keys
 
 cd src
-curl -L https://github.com/icekale/NIO-Dash-Plus/archive/refs/heads/v2/docker-session.tar.gz | tar -xz --strip-components=1
+curl -L https://github.com/icekale/NIO-Dash-Plus/archive/refs/heads/main.tar.gz | tar -xz --strip-components=1
 cp apps/session/chromium-seccomp.json /mnt/user/appdata/nio-dash-plus/chromium-seccomp.json
 ```
 

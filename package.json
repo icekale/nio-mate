@@ -1,7 +1,7 @@
 {
   "name": "nio-dash-plus",
   "private": true,
-  "version": "2.0.0-beta.1",
+  "version": "2.0.0",
   "description": "蔚来车辆看板 Plus",
   "author": "NIO Dashboard",
   "main": "electron-dist/main.cjs",

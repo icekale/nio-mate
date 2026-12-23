@@ -14,7 +14,7 @@
 
 <p align="center">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111827">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.11.2-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.0.0-16a34a">
   <img alt="Electron" src="https://img.shields.io/badge/Electron-35-47848F">
   <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB">
 </p>
@@ -27,14 +27,14 @@
 
 ## 首次登录
 
-1. 在 Apple Silicon Mac 打开 `release/mac-arm64/NIO-Dash Plus.app`，也可以解压 `release/NIO-Dash Plus-1.11.2-arm64-mac.zip` 后打开应用。
+1. 在 Apple Silicon Mac 打开 `release/v2/mac-arm64/NIO-Dash Plus.app`。
 2. 进入 **数据同步 → 蔚来账号 → 打开蔚来官网登录**。在弹出的蔚来官网点右上角的账号图标，使用短信验证码或密码完成登录和官网要求的验证。
 3. 看板会自动读取车辆。单车账号会自动选车，多车账号可在「蔚来账号」中选择。读取失败时可点「重新读取车辆」。车辆、订单和签到分别使用账号拥有的权限。
 4. 进入 **数据同步 → 积分签到** 查看当天状态、调整自动签到或点「立即签到」。只有签到需求的账号也可直接使用此面板。
 
 ### 会话续期
 
-应用使用独立的官网浏览器会话，通过 macOS 钥匙串支持的 Electron safeStorage 加密保存登录信息。看板可以查看会话到期时间、最近续期时间和当前状态。重新登录时取消窗口会保留上一次成功的登录。退出登录会删除本地授权和浏览器会话，历史数据留在本机。
+应用使用独立的官网浏览器会话，通过应用数据目录中的本地随机密钥（AES-256-GCM，密钥文件仅当前用户可读）加密保存登录信息，不依赖系统钥匙串，因此重新打包或重启应用不会反复弹出钥匙串授权。看板可以查看会话到期时间、最近续期时间和当前状态。重新登录时取消窗口会保留上一次成功的登录。退出登录会删除本地授权和浏览器会话，历史数据留在本机。
 
 应用运行时每分钟检查续期计划，在已知到期时间前 10 分钟访问官网。缺少到期时间时每 6 小时检查一次。接口明确提示会话过期后会尝试获取新凭据，拿到新 Token 才重试原请求一次。并发请求共用一次续期。
 
@@ -276,6 +276,13 @@ NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身�
 - 官网会话与签到响应参考 [daeryou1/nio-checkin-generic](https://github.com/daeryou1/nio-checkin-generic) 和 [xubeihua/nio-loon-sign](https://github.com/xubeihua/nio-loon-sign)。
 
 ## 更新日志
+
+### v2.0.0
+
+- **macOS 状态栏看板**：点击菜单栏图标弹出 macOS 风格面板，展示车况、电量、续航、签到、福利任务、自动拉取倒计时和最近同步日志，并支持立即刷新、立即签到、立即检查和多车切换；右键仍保留原生菜单。
+- **本地会话加密**：登录会话改用应用数据目录中的本地随机密钥（AES-256-GCM）加密保存，不再依赖 macOS 钥匙串，重新打包或重启不再反复弹出授权窗口。
+- **稳定本地签名**：本地 ad-hoc 签名固定指定要求与标识，后续构建可沿用系统授权。
+- **与 Docker 版功能对齐**：接入福利任务自动补签、领奖、任务中心与社群领奖、自动浏览、盲盒与落地页开盒、群聊盲盒、活动签到和 NIO Radio 自动签到。
 
 ### v1.11.2 Plus
 
