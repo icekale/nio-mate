@@ -96,11 +96,11 @@ function persistLedger(ledger: OrderLedger, state: OrderLedgerState, changeFile:
   writeJsonAtomic(getChangeLedgerStateFile(), state);
   writeJsonAtomic(changeFile, ledgerToChangeResponse(ledger));
   const login = activeSession()?.login;
-  recordOrdersToDb(Object.values(ledger), login?.profile);
+  recordOrdersToDb(Object.values(ledger), login?.profile || undefined);
   try {
     syncSwapOrders(Object.values(ledger), {
-      profile: login?.profile ?? "local",
-      vehicleId: login?.vehicleId ?? "default",
+      profile: login?.profile || "local",
+      vehicleId: login?.vehicleId || "default",
     });
   } catch (err) {
     console.warn("[energy-log] 换电订单同步失败", err instanceof Error ? err.message : err);

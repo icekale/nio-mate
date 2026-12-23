@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "car_id": "1d04e9d8e8538f999b4f3f68",
+  "published_at": 1780300060000,
+  "sampled_at": 1780300000000,
+  "fetch": {
+    "ok": true,
+    "at": 1780300050000,
+    "error": null
+  },
+  "state": "charging",
+  "soc": 62.5,
+  "range_km": 310,
+  "actual_range_km": 270,
+  "mileage_km": 15871,
+  "vehicle_state": 3,
+  "charge_state": 1,
+  "charging_power_w": 7000,
+  "inside_temp_c": 24,
+  "outside_temp_c": 31,
+  "climate_on": false,
+  "locked": true,
+  "open_doors": 0,
+  "latitude": 31.2304,
+  "longitude": 121.4737,
+  "position_at": 1780299900000,
+  "software_version": "2.4.0",
+  "fota": {
+    "status": 0,
+    "last_version": "2.3.5",
+    "download_percent": null
+  },
+  "geofence": {
+    "id": "geo-6f5e8d2c-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
+    "name": "家附近充电站"
+  }
+}

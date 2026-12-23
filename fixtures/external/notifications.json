@@ -1,0 +1,123 @@
+{
+  "meta": {
+    "contract": "docs/contracts/external-apis.md",
+    "source": "scripts/notify.ts#notificationPayload(url, title, body, tag)",
+    "webhookEnv": "NIO_NOTIFY_WEBHOOK",
+    "rule": "text = body ? `${title}\\n${body}` : title。按 URL 依次匹配：open.(feishu|larksuite).cn -> 飞书；qyapi.weixin.qq.com -> 企业微信；oapi.dingtalk.com -> 钉钉；其余 -> 通用 JSON（at 为调用时 Date.now()）。",
+    "notes": [
+      "飞书正则只匹配 open.feishu.cn 与 open.larksuite.cn（大小写不敏感），open.larksuite.com 目前落到通用 JSON。",
+      "企业微信与钉钉的 payload 形状相同，均为 { msgtype: 'text', text: { content } }。",
+      "通用 JSON 包含 title、body、text、tag、at；不包含请求 URL。"
+    ]
+  },
+  "now": 1760000000000,
+  "cases": [
+    {
+      "name": "feishu_text",
+      "url": "https://open.feishu.cn/open-apis/bot/v2/hook/00000000-0000-0000-0000-000000000001",
+      "title": "积分签到成功",
+      "body": "连续签到 3 天 · 2026-12-24",
+      "tag": "checkin",
+      "expected": {
+        "msg_type": "text",
+        "content": {
+          "text": "积分签到成功\n连续签到 3 天 · 2026-12-24"
+        }
+      }
+    },
+    {
+      "name": "larksuite_cn_text",
+      "url": "https://open.larksuite.cn/open-apis/bot/v2/hook/00000000-0000-0000-0000-000000000002",
+      "title": "NIO Radio 收听签到成功",
+      "body": "连续 5 天",
+      "tag": "checkin",
+      "expected": {
+        "msg_type": "text",
+        "content": {
+          "text": "NIO Radio 收听签到成功\n连续 5 天"
+        }
+      }
+    },
+    {
+      "name": "feishu_case_insensitive_title_only",
+      "url": "https://OPEN.FEISHU.CN/open-apis/bot/v2/hook/00000000-0000-0000-0000-000000000003",
+      "title": "车辆未上锁",
+      "body": "",
+      "tag": "vehicle",
+      "expected": {
+        "msg_type": "text",
+        "content": {
+          "text": "车辆未上锁"
+        }
+      }
+    },
+    {
+      "name": "wecom_text",
+      "url": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=00000000-0000-0000-0000-000000000004",
+      "title": "福利奖励已领取",
+      "body": "积分 ×10（每日签到）",
+      "tag": "welfare",
+      "expected": {
+        "msgtype": "text",
+        "text": {
+          "content": "福利奖励已领取\n积分 ×10（每日签到）"
+        }
+      }
+    },
+    {
+      "name": "dingtalk_text",
+      "url": "https://oapi.dingtalk.com/robot/send?access_token=00000000-0000-0000-0000-000000000005",
+      "title": "充电完成",
+      "body": "电量已充至 95%",
+      "tag": "vehicle",
+      "expected": {
+        "msgtype": "text",
+        "text": {
+          "content": "充电完成\n电量已充至 95%"
+        }
+      }
+    },
+    {
+      "name": "generic_with_body",
+      "url": "https://hooks.example.com/nio-mate",
+      "title": "车辆电量偏低",
+      "body": "当前电量 15%，实际续航 68 km",
+      "tag": "vehicle",
+      "expected": {
+        "title": "车辆电量偏低",
+        "body": "当前电量 15%，实际续航 68 km",
+        "text": "车辆电量偏低\n当前电量 15%，实际续航 68 km",
+        "tag": "vehicle",
+        "at": 1760000000000
+      }
+    },
+    {
+      "name": "generic_title_only",
+      "url": "https://hooks.example.com/nio-mate",
+      "title": "NIO Mate",
+      "body": "",
+      "tag": "nio",
+      "expected": {
+        "title": "NIO Mate",
+        "body": "",
+        "text": "NIO Mate",
+        "tag": "nio",
+        "at": 1760000000000
+      }
+    },
+    {
+      "name": "larksuite_com_falls_back_to_generic",
+      "url": "https://open.larksuite.com/open-apis/bot/v2/hook/00000000-0000-0000-0000-000000000006",
+      "title": "蔚来登录需要重新验证",
+      "body": "官网会话已失效，请打开看板重新登录。",
+      "tag": "session",
+      "expected": {
+        "title": "蔚来登录需要重新验证",
+        "body": "官网会话已失效，请打开看板重新登录。",
+        "text": "蔚来登录需要重新验证\n官网会话已失效，请打开看板重新登录。",
+        "tag": "session",
+        "at": 1760000000000
+      }
+    }
+  ]
+}

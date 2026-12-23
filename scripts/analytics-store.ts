@@ -29,6 +29,8 @@ type Database = { exec: (sql: string) => void; prepare: (sql: string) => Stateme
 
 let cached: { file: string; db: Database } | null = null;
 const warned = new Set<string>();
+/** 当前 DDL 对应的 SQLite schema 版本，通过 PRAGMA user_version 持久化 */
+const SCHEMA_VERSION = 1;
 
 function builtinSqlite(): { DatabaseSync: new (file: string) => Database } | undefined {
   const proc = process as unknown as { getBuiltinModule?: (id: string) => unknown };
@@ -46,7 +48,7 @@ function open(): Database | null {
     if (!sqlite) return null;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const db = new sqlite.DatabaseSync(file);
-    db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
     db.exec(`
       CREATE TABLE IF NOT EXISTS checkin_records (
         profile TEXT NOT NULL, day TEXT NOT NULL, checked_in INTEGER NOT NULL,
@@ -195,6 +197,17 @@ function open(): Database | null {
         PRIMARY KEY (profile, vehicle_id)
       );
     `);
+    // 幂等的 schema 版本戳：v0 -> v1 由上面的 CREATE IF NOT EXISTS 完成建表 / 校验，
+    // 版本 = 0 时标记为 1；已经是 1 时保持；高于 1（新版本库）时绝不降级。
+    const versionRow = db.prepare("PRAGMA user_version").get();
+    const version = Number(versionRow?.user_version ?? 0);
+    if (version === 0) {
+      db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+    } else if (version > SCHEMA_VERSION) {
+      warnOnce("schema-version", new Error(
+        `数据库 schema 版本 ${version} 高于当前支持的 ${SCHEMA_VERSION}，保留新版本且不降级`,
+      ));
+    }
     cached = { file, db };
     return db;
   } catch {
@@ -231,7 +244,7 @@ export function recordCheckinHistory(record: {
       VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(profile, day) DO UPDATE SET checked_in=excluded.checked_in,
         continuous_days=excluded.continuous_days, source=excluded.source, at=excluded.at`)
-      .run(record.profile ?? "local", record.day, record.checkedIn ? 1 : 0,
+      .run(record.profile || "local", record.day, record.checkedIn ? 1 : 0,
         record.continuousDays, record.source, record.at);
   }, "checkin");
 }
@@ -242,7 +255,7 @@ export function recordOrdersToDb(orders: Array<{ orderNo?: string; createTime?: 
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(profile, order_no) DO UPDATE SET created_at=excluded.created_at,
         json=excluded.json, updated_at=excluded.updated_at`);
-    const who = profileName ?? "local";
+    const who = profileName || "local";
     const now = Date.now();
     for (const order of orders) {
       if (!order.orderNo) continue;
@@ -264,7 +277,7 @@ export function recordVehicleSnapshot(snapshot: {
     db.prepare(`INSERT OR REPLACE INTO vehicle_snapshots
       (profile, vehicle_id, sampled_at, soc, range_km, mileage, json)
       VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .run(snapshot.profile ?? "local", snapshot.vehicleId, snapshot.ts, snapshot.soc ?? null,
+      .run(snapshot.profile || "local", snapshot.vehicleId || "default", snapshot.ts, snapshot.soc ?? null,
         snapshot.range ?? null, snapshot.mileage ?? null, snapshot.raw ? JSON.stringify(snapshot.raw) : null);
   }, "snapshots");
 }

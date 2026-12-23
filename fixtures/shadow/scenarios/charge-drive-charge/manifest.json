@@ -1,0 +1,358 @@
+{
+  "scenario": "charge-drive-charge",
+  "tz": "Asia/Shanghai",
+  "now": 1780372800000,
+  "description": "家充 -> 跨零点行程 -> 目的地充电；覆盖 SOC 增量/功率、围栏费用、软件版本变化、Asia/Shanghai 午夜与月度边界。",
+  "scope": {
+    "profile": "shadow-charge",
+    "vehicleId": "v1"
+  },
+  "steps": [
+    {
+      "op": "recordVehicleLog",
+      "positions": [
+        {
+          "profile": "shadow-charge",
+          "vehicleId": "v1",
+          "ts": 1780237800000,
+          "lat": 31.21,
+          "lng": 121.45,
+          "soc": 60,
+          "rangeKm": 250,
+          "actualRangeKm": 230,
+          "mileage": 9990,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 21,
+          "outsideTemp": 17,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-charge",
+          "vehicleId": "v1",
+          "ts": 1780238400000,
+          "lat": 31.21,
+          "lng": 121.45,
+          "soc": 60,
+          "rangeKm": 250,
+          "actualRangeKm": 230,
+          "mileage": 9990,
+          "vehicleState": 3,
+          "chargeState": 1,
+          "chargingPowerW": 7000,
+          "insideTemp": 21,
+          "outsideTemp": 17,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-charge",
+          "vehicleId": "v1",
+          "ts": 1780239000000,
+          "lat": 31.21,
+          "lng": 121.45,
+          "soc": 70,
+          "rangeKm": 300,
+          "actualRangeKm": 285,
+          "mileage": 9990,
+          "vehicleState": 3,
+          "chargeState": 1,
+          "chargingPowerW": 7000,
+          "insideTemp": 22,
+          "outsideTemp": 17,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-charge",
+          "vehicleId": "v1",
+          "ts": 1780239600000,
+          "lat": 31.21,
+          "lng": 121.45,
+          "soc": 80,
+          "rangeKm": 350,
+          "actualRangeKm": 330,
+          "mileage": 9990,
+          "vehicleState": 3,
+          "chargeState": 1,
+          "chargingPowerW": 3500,
+          "insideTemp": 22,
+          "outsideTemp": 18,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-charge",
+          "vehicleId": "v1",
+          "ts": 1780240200000,
+          "lat": 31.21,
+          "lng": 121.45,
+          "soc": 80,
+          "rangeKm": 350,
+          "actualRangeKm": 330,
+          "mileage": 9990,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 22,
+          "outsideTemp": 18,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-charge",
+          "vehicleId": "v1",
+          "ts": 1780241400000,
+          "lat": 31.21,
+          "lng": 121.45,
+          "soc": 80,
+          "rangeKm": 350,
+          "actualRangeKm": 330,
+          "mileage": 9990,
+          "vehicleState": 1,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 22,
+          "outsideTemp": 18,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-charge",
+          "vehicleId": "v1",
+          "ts": 1780242300000,
+          "lat": 31.23,
+          "lng": 121.47,
+          "soc": 77,
+          "rangeKm": 338,
+          "actualRangeKm": 318,
+          "mileage": 9993,
+          "vehicleState": 1,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 21,
+          "outsideTemp": 18,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-charge",
+          "vehicleId": "v1",
+          "ts": 1780243200000,
+          "lat": 31.25,
+          "lng": 121.49,
+          "soc": 74,
+          "rangeKm": 325,
+          "actualRangeKm": 306,
+          "mileage": 9996,
+          "vehicleState": 1,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 21,
+          "outsideTemp": 17,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-charge",
+          "vehicleId": "v1",
+          "ts": 1780243800000,
+          "lat": 31.26,
+          "lng": 121.5,
+          "soc": 70,
+          "rangeKm": 310,
+          "actualRangeKm": 292,
+          "mileage": 9998,
+          "vehicleState": 1,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 21,
+          "outsideTemp": 17,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-charge",
+          "vehicleId": "v1",
+          "ts": 1780244100000,
+          "lat": 31.26,
+          "lng": 121.5,
+          "soc": 70,
+          "rangeKm": 310,
+          "actualRangeKm": 292,
+          "mileage": 9998,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 21,
+          "outsideTemp": 17,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-charge",
+          "vehicleId": "v1",
+          "ts": 1780245000000,
+          "lat": 31.26,
+          "lng": 121.5,
+          "soc": 70,
+          "rangeKm": 310,
+          "actualRangeKm": 292,
+          "mileage": 9998,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 21,
+          "outsideTemp": 17,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-charge",
+          "vehicleId": "v1",
+          "ts": 1780246800000,
+          "lat": 31.26,
+          "lng": 121.5,
+          "soc": 70,
+          "rangeKm": 310,
+          "actualRangeKm": 292,
+          "mileage": 9998,
+          "vehicleState": 3,
+          "chargeState": 1,
+          "chargingPowerW": 6000,
+          "insideTemp": 21,
+          "outsideTemp": 18,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-charge",
+          "vehicleId": "v1",
+          "ts": 1780248000000,
+          "lat": 31.26,
+          "lng": 121.5,
+          "soc": 80,
+          "rangeKm": 355,
+          "actualRangeKm": 334,
+          "mileage": 9998,
+          "vehicleState": 3,
+          "chargeState": 1,
+          "chargingPowerW": 7500,
+          "insideTemp": 22,
+          "outsideTemp": 18,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-charge",
+          "vehicleId": "v1",
+          "ts": 1780249200000,
+          "lat": 31.26,
+          "lng": 121.5,
+          "soc": 90,
+          "rangeKm": 400,
+          "actualRangeKm": 376,
+          "mileage": 9998,
+          "vehicleState": 3,
+          "chargeState": 1,
+          "chargingPowerW": 3000,
+          "insideTemp": 22,
+          "outsideTemp": 19,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-charge",
+          "vehicleId": "v1",
+          "ts": 1780249800000,
+          "lat": 31.26,
+          "lng": 121.5,
+          "soc": 90,
+          "rangeKm": 400,
+          "actualRangeKm": 376,
+          "mileage": 9998,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 22,
+          "outsideTemp": 19,
+          "softwareVersion": "2.2.0"
+        }
+      ]
+    },
+    {
+      "op": "createGeofence",
+      "input": {
+        "name": "家充",
+        "lat": 31.21,
+        "lng": 121.45,
+        "radiusM": 300,
+        "costPerKwh": 0.6,
+        "costPerMinute": 0,
+        "sessionFee": 1,
+        "notes": "夜间家充"
+      }
+    },
+    {
+      "op": "createGeofence",
+      "input": {
+        "name": "公司充电",
+        "lat": 31.26,
+        "lng": 121.5,
+        "radiusM": 250,
+        "costPerKwh": 1.2,
+        "costPerMinute": 0.1,
+        "sessionFee": 2,
+        "notes": null
+      }
+    },
+    {
+      "op": "syncEnergyFromPositions"
+    }
+  ],
+  "queries": [
+    {
+      "name": "drives",
+      "type": "listDrives"
+    },
+    {
+      "name": "driveDetail",
+      "type": "getDriveDetail",
+      "id": "drive:shadow-charge:v1:1780241400000"
+    },
+    {
+      "name": "states",
+      "type": "listVehicleStates"
+    },
+    {
+      "name": "updates",
+      "type": "listSoftwareUpdates"
+    },
+    {
+      "name": "energySessions",
+      "type": "listEnergySessions"
+    },
+    {
+      "name": "energySessionsJune1",
+      "type": "listEnergySessions",
+      "query": {
+        "from": 1780243200000,
+        "to": 1780329600000
+      }
+    },
+    {
+      "name": "energySummary",
+      "type": "summarizeEnergy"
+    },
+    {
+      "name": "energySummaryJune1",
+      "type": "summarizeEnergy",
+      "query": {
+        "from": 1780243200000,
+        "to": 1780329600000
+      }
+    },
+    {
+      "name": "geofences",
+      "type": "listGeofences"
+    },
+    {
+      "name": "charge1Detail",
+      "type": "getEnergySession",
+      "id": "charge:shadow-charge:v1:1780238400000"
+    },
+    {
+      "name": "charge2Detail",
+      "type": "getEnergySession",
+      "id": "charge:shadow-charge:v1:1780246800000"
+    }
+  ]
+}

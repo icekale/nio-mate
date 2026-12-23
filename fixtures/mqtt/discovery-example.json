@@ -1,0 +1,231 @@
+{
+  "schema_version": 1,
+  "car_id": "1d04e9d8e8538f999b4f3f68",
+  "discovery_prefix": "homeassistant",
+  "topics": {
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_soc/config": {
+      "name": "电量",
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_soc",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "availability_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "value_template": "{{ value_json.soc }}",
+      "unit_of_measurement": "%",
+      "device_class": "battery",
+      "state_class": "measurement",
+      "device": {
+        "identifiers": ["nio_mate_1d04e9d8e8538f999b4f3f68"],
+        "name": "NIO Mate ET5",
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "sw_version": "2.4.0"
+      }
+    },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_range/config": {
+      "name": "标准续航",
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_range",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "availability_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "value_template": "{{ value_json.range_km }}",
+      "unit_of_measurement": "km",
+      "device_class": "distance",
+      "state_class": "measurement",
+      "device": {
+        "identifiers": ["nio_mate_1d04e9d8e8538f999b4f3f68"],
+        "name": "NIO Mate ET5",
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "sw_version": "2.4.0"
+      }
+    },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_actual_range/config": {
+      "name": "实际续航",
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_actual_range",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "availability_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "value_template": "{{ value_json.actual_range_km }}",
+      "unit_of_measurement": "km",
+      "device_class": "distance",
+      "state_class": "measurement",
+      "device": {
+        "identifiers": ["nio_mate_1d04e9d8e8538f999b4f3f68"],
+        "name": "NIO Mate ET5",
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "sw_version": "2.4.0"
+      }
+    },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_mileage/config": {
+      "name": "总里程",
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_mileage",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "availability_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "value_template": "{{ value_json.mileage_km }}",
+      "unit_of_measurement": "km",
+      "device_class": "distance",
+      "state_class": "total_increasing",
+      "device": {
+        "identifiers": ["nio_mate_1d04e9d8e8538f999b4f3f68"],
+        "name": "NIO Mate ET5",
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "sw_version": "2.4.0"
+      }
+    },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_state/config": {
+      "name": "车辆状态",
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_state",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "availability_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "value_template": "{{ value_json.state }}",
+      "device_class": "enum",
+      "options": ["driving", "charging", "parked", "swap"],
+      "device": {
+        "identifiers": ["nio_mate_1d04e9d8e8538f999b4f3f68"],
+        "name": "NIO Mate ET5",
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "sw_version": "2.4.0"
+      }
+    },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_inside_temp/config": {
+      "name": "车内温度",
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_inside_temp",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "availability_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "value_template": "{{ value_json.inside_temp_c }}",
+      "unit_of_measurement": "°C",
+      "device_class": "temperature",
+      "state_class": "measurement",
+      "device": {
+        "identifiers": ["nio_mate_1d04e9d8e8538f999b4f3f68"],
+        "name": "NIO Mate ET5",
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "sw_version": "2.4.0"
+      }
+    },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_outside_temp/config": {
+      "name": "车外温度",
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_outside_temp",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "availability_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "value_template": "{{ value_json.outside_temp_c }}",
+      "unit_of_measurement": "°C",
+      "device_class": "temperature",
+      "state_class": "measurement",
+      "device": {
+        "identifiers": ["nio_mate_1d04e9d8e8538f999b4f3f68"],
+        "name": "NIO Mate ET5",
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "sw_version": "2.4.0"
+      }
+    },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_charging_power/config": {
+      "name": "充电功率",
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_charging_power",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "availability_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "value_template": "{{ value_json.charging_power_w }}",
+      "unit_of_measurement": "W",
+      "device_class": "power",
+      "state_class": "measurement",
+      "device": {
+        "identifiers": ["nio_mate_1d04e9d8e8538f999b4f3f68"],
+        "name": "NIO Mate ET5",
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "sw_version": "2.4.0"
+      }
+    },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_geofence/config": {
+      "name": "地理围栏",
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_geofence",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "availability_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "value_template": "{{ value_json.geofence.name if value_json.geofence else 'none' }}",
+      "device": {
+        "identifiers": ["nio_mate_1d04e9d8e8538f999b4f3f68"],
+        "name": "NIO Mate ET5",
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "sw_version": "2.4.0"
+      }
+    },
+    "homeassistant/binary_sensor/nio_mate_1d04e9d8e8538f999b4f3f68_locked/config": {
+      "name": "车辆上锁",
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_locked",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "availability_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "value_template": "{{ 'ON' if value_json.locked == true else ('OFF' if value_json.locked == false else none) }}",
+      "device_class": "lock",
+      "payload_on": "ON",
+      "payload_off": "OFF",
+      "device": {
+        "identifiers": ["nio_mate_1d04e9d8e8538f999b4f3f68"],
+        "name": "NIO Mate ET5",
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "sw_version": "2.4.0"
+      }
+    },
+    "homeassistant/binary_sensor/nio_mate_1d04e9d8e8538f999b4f3f68_charging/config": {
+      "name": "充电中",
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_charging",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "availability_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "value_template": "{{ 'ON' if value_json.state == 'charging' else 'OFF' }}",
+      "device_class": "battery_charging",
+      "payload_on": "ON",
+      "payload_off": "OFF",
+      "device": {
+        "identifiers": ["nio_mate_1d04e9d8e8538f999b4f3f68"],
+        "name": "NIO Mate ET5",
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "sw_version": "2.4.0"
+      }
+    },
+    "homeassistant/binary_sensor/nio_mate_1d04e9d8e8538f999b4f3f68_doors_open/config": {
+      "name": "门盖未关",
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_doors_open",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "availability_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "value_template": "{{ 'ON' if value_json.open_doors > 0 else ('OFF' if value_json.open_doors == 0 else none) }}",
+      "device_class": "door",
+      "payload_on": "ON",
+      "payload_off": "OFF",
+      "device": {
+        "identifiers": ["nio_mate_1d04e9d8e8538f999b4f3f68"],
+        "name": "NIO Mate ET5",
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "sw_version": "2.4.0"
+      }
+    }
+  }
+}

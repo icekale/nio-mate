@@ -1,0 +1,2212 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "NIO Mate HTTP API",
+    "version": "1.0.0",
+    "description": "NIO Mate app-server 的 HTTP JSON 接口冻结契约（基线 64537d9，契约版本 1.0.0）。完整路由表、apps/session 的 Docker 路由与守卫、多车寻址、D3/D7 归属和版本策略见 docs/contracts/http-api.md。本文件只覆盖 app-server（桌面 / 内部入口，Electron 默认 127.0.0.1:17659）的 JSON 路由；静态 SPA 兜底、/data 原始文件路由、/config 的字面量 section 分支（由 /config/{section} 模板覆盖）不重复进入 OpenAPI。Docker 入口 apps/session 在鉴权与同源约束后把同一批路由代理到 app-server 语义。"
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:17659",
+      "description": "桌面 / 内部 app-server（Electron 端口；被占用时回退随机端口）"
+    }
+  ],
+  "tags": [
+    { "name": "health" },
+    { "name": "observability" },
+    { "name": "vehicle-log" },
+    { "name": "energy" },
+    { "name": "geofences" },
+    { "name": "settings" },
+    { "name": "backup" },
+    { "name": "sidecar" },
+    { "name": "config" },
+    { "name": "trigger" }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": ["health"],
+        "summary": "健康检查与拉取运行状态",
+        "description": "源码不检查 HTTP method；任何方法均返回同一快照。",
+        "responses": {
+          "200": {
+            "description": "服务存活与当前拉取状态",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HealthResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/fetch-log": {
+      "get": {
+        "tags": ["observability"],
+        "summary": "拉取日志与调度快照（规范路径）",
+        "responses": {
+          "200": {
+            "description": "FetchLogSnapshot；最新日志在前，logLimit 固定 500",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FetchLogSnapshot" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/fetch-log": {
+      "get": {
+        "tags": ["observability"],
+        "summary": "拉取日志与调度快照（别名）",
+        "description": "与 /api/fetch-log 等价。",
+        "responses": {
+          "200": {
+            "description": "FetchLogSnapshot",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FetchLogSnapshot" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/storage-files": {
+      "get": {
+        "tags": ["observability"],
+        "summary": "存储文件清单与状态",
+        "responses": {
+          "200": {
+            "description": "StorageFilesSnapshot",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StorageFilesSnapshot" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/checkin-history": {
+      "get": {
+        "tags": ["observability"],
+        "summary": "签到历史与统计摘要",
+        "responses": {
+          "200": {
+            "description": "签到历史与 AnalyticsSummary",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CheckinHistoryResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/tray": {
+      "get": {
+        "tags": ["observability"],
+        "summary": "托盘面板聚合数据",
+        "responses": {
+          "200": {
+            "description": "TrayDashboard",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TrayDashboard" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/analytics": {
+      "get": {
+        "tags": ["observability"],
+        "summary": "统计摘要",
+        "responses": {
+          "200": {
+            "description": "AnalyticsSummary",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnalyticsResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/drives": {
+      "get": {
+        "tags": ["vehicle-log"],
+        "summary": "行程列表",
+        "responses": {
+          "200": {
+            "description": "按 startAt 降序的行程（默认最多 200 条）",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DrivesResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/drives/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "get": {
+        "tags": ["vehicle-log"],
+        "summary": "行程详情与轨迹点",
+        "responses": {
+          "200": {
+            "description": "行程与时间范围内的有效 GPS 位置点",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DriveDetailResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/vehicle-states": {
+      "get": {
+        "tags": ["vehicle-log"],
+        "summary": "车辆状态区间",
+        "responses": {
+          "200": {
+            "description": "按 startAt 升序的状态区间（默认最多 500 条）",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VehicleStatesResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/software-updates": {
+      "get": {
+        "tags": ["vehicle-log"],
+        "summary": "软件更新记录",
+        "responses": {
+          "200": {
+            "description": "按 startAt 降序的更新记录（默认最多 100 条）",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SoftwareUpdatesResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/energy-summary": {
+      "get": {
+        "tags": ["energy"],
+        "summary": "补能汇总（充电 / 换电）",
+        "parameters": [
+          { "name": "kind", "in": "query", "required": false, "schema": { "type": "string", "enum": ["charge", "swap"] } },
+          { "name": "from", "in": "query", "required": false, "description": "起始毫秒时间戳（十进制非负整数，start_at >= from）", "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "to", "in": "query", "required": false, "description": "结束毫秒时间戳（start_at < to；与 from 同时传入时必须 to > from）", "schema": { "type": "integer", "minimum": 0 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "汇总（含 monthly 分桶与 avgCostPerKwh）",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EnergySummaryResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/energy-sessions": {
+      "get": {
+        "tags": ["energy"],
+        "summary": "补能会话分页列表",
+        "parameters": [
+          { "name": "kind", "in": "query", "required": false, "schema": { "type": "string", "enum": ["charge", "swap"] } },
+          { "name": "from", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "to", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "limit", "in": "query", "required": false, "description": "1–500，默认 100", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 } },
+          { "name": "offset", "in": "query", "required": false, "description": "≥0 安全整数，默认 0", "schema": { "type": "integer", "minimum": 0, "default": 0 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "会话列表与分页信息",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EnergySessionsResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/energy-sessions/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "get": {
+        "tags": ["energy"],
+        "summary": "补能会话详情与采样",
+        "responses": {
+          "200": {
+            "description": "会话与 energy_samples",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EnergySessionDetailResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/energy-sessions/{id}/cost": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "put": {
+        "tags": ["energy"],
+        "summary": "覆盖补能会话手动费用与备注",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EnergyCostRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的会话（costSource 按 manual > order > geofence > none 计算）",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EnergyCostResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "tags": ["energy"],
+        "summary": "覆盖补能会话手动费用与备注（POST 别名）",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EnergyCostRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的会话",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EnergyCostResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/geofences": {
+      "get": {
+        "tags": ["geofences"],
+        "summary": "地理围栏列表",
+        "responses": {
+          "200": {
+            "description": "当前作用域的地理围栏",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeofencesResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "tags": ["geofences"],
+        "summary": "创建地理围栏",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeofenceCreate" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "创建成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeofenceResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/geofences/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "put": {
+        "tags": ["geofences"],
+        "summary": "部分更新地理围栏",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeofencePatch" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的围栏",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeofenceResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "tags": ["geofences"],
+        "summary": "部分更新地理围栏（POST 别名）",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeofencePatch" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的围栏",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeofenceResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "delete": {
+        "tags": ["geofences"],
+        "summary": "删除地理围栏",
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeofenceDeleteResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/car-settings": {
+      "get": {
+        "tags": ["settings"],
+        "summary": "读取当前车辆设置",
+        "responses": {
+          "200": {
+            "description": "CarSettings",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CarSettingsResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "put": {
+        "tags": ["settings"],
+        "summary": "保存当前车辆设置（忽略未知 / 非法字段）",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CarSettingsPatch" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "保存后的完整 CarSettings",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CarSettingsResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "tags": ["settings"],
+        "summary": "保存当前车辆设置（POST 别名）",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CarSettingsPatch" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "保存后的完整 CarSettings",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CarSettingsResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/global-settings": {
+      "get": {
+        "tags": ["settings"],
+        "summary": "读取全局设置",
+        "responses": {
+          "200": {
+            "description": "GlobalSettings",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GlobalSettingsResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "put": {
+        "tags": ["settings"],
+        "summary": "保存全局设置（忽略未知 / 非法字段）",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GlobalSettingsPatch" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "保存后的完整 GlobalSettings",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GlobalSettingsResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "tags": ["settings"],
+        "summary": "保存全局设置（POST 别名）",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GlobalSettingsPatch" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "保存后的完整 GlobalSettings",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GlobalSettingsResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/welfare": {
+      "get": {
+        "tags": ["sidecar"],
+        "summary": "读取福利快照",
+        "responses": {
+          "200": {
+            "description": "WelfareSnapshot 或 null",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WelfareResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/welfare/refresh": {
+      "post": {
+        "tags": ["sidecar"],
+        "summary": "立即运行一次福利检查",
+        "responses": {
+          "200": {
+            "description": "最新 WelfareSnapshot",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WelfareResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/backup": {
+      "get": {
+        "tags": ["backup"],
+        "summary": "导出备份包",
+        "description": "18 个白名单 JSON 文件；每个文件存在且 <= 20,000,000 字节时读取并解析，解析失败跳过。",
+        "responses": {
+          "200": {
+            "description": "{ ok: true, format: nio-mate-backup, version: 1, exportedAt, files }",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BackupGetResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "tags": ["backup"],
+        "summary": "导入备份包",
+        "description": "请求体上限 20,000,000 字节；只恢复白名单文件，fetch-log.json 必须是数组；原子写回。",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BackupRestoreRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "已恢复的文件名列表",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BackupRestoreResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/stock-watch": {
+      "get": {
+        "tags": ["sidecar"],
+        "summary": "读取库存监控状态",
+        "description": "直接返回 StockWatchState，没有 ok 包装。",
+        "responses": {
+          "200": {
+            "description": "StockWatchState",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StockWatchState" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/stock-watch/check": {
+      "post": {
+        "tags": ["sidecar"],
+        "summary": "立即检查库存（可指定目标）",
+        "parameters": [
+          { "name": "id", "in": "query", "required": false, "description": "目标 id（如 swap / drive）；省略则检查全部", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "StockWatchState",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StockWatchState" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": {
+            "description": "库存检查进行中：{ ok: false, error: \"库存检查进行中\" }",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/stock-watch/auth": {
+      "put": {
+        "tags": ["sidecar"],
+        "summary": "保存库存监控 Cookie / Token",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StockWatchAuthRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "保存后的状态",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StockWatchAuthResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/stock-watch/poll-sec": {
+      "put": {
+        "tags": ["sidecar"],
+        "summary": "保存库存轮询间隔（秒）",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StockWatchPollSecRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "归一化后的 pollSec 与状态",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StockWatchPollSecResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/stock-watch/ack-alert": {
+      "post": {
+        "tags": ["sidecar"],
+        "summary": "确认库存提醒",
+        "requestBody": {
+          "required": false,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StockWatchAckRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的 StockWatchState",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StockWatchState" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/vehicle-photos": {
+      "get": {
+        "tags": ["sidecar"],
+        "summary": "车辆照片时间戳列表",
+        "responses": {
+          "200": {
+            "description": "五个角度的修改时间（未上传为 null）",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VehiclePhotosResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/vehicle-photos/{angle}": {
+      "parameters": [
+        {
+          "name": "angle",
+          "in": "path",
+          "required": true,
+          "description": "路径先按 [a-z0-9]+ 匹配，匹配后只接受以下五个角度，其他值返回 404 unknown_angle；不匹配该正则的路径（大写 / 连字符等）落入 /api/{path} 兜底。",
+          "schema": { "type": "string", "enum": ["side", "front45", "rear45", "front", "rear"] }
+        },
+        { "name": "v", "in": "query", "required": false, "description": "前端缓存版本号，服务端忽略", "schema": { "type": "string" } },
+        { "name": "vehicle", "in": "query", "required": false, "description": "Docker 入口的绑定车辆 key；匹配当前 vehicleKey 时允许 GET 不带头 X-Vehicle", "schema": { "type": "string" } }
+      ],
+      "get": {
+        "tags": ["sidecar"],
+        "summary": "读取车辆照片字节",
+        "responses": {
+          "200": {
+            "description": "图片字节（Cache-Control: no-store）",
+            "content": {
+              "image/png": { "schema": { "type": "string", "format": "binary" } },
+              "image/jpeg": { "schema": { "type": "string", "format": "binary" } },
+              "image/webp": { "schema": { "type": "string", "format": "binary" } }
+            }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "not_found 或 unknown_angle",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+          },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "put": {
+        "tags": ["sidecar"],
+        "summary": "上传 / 替换车辆照片（≤12,582,912 字节）",
+        "description": "按魔数识别 PNG / JPG / WebP；Content-Length 或实际读取超过 12 MB 返回 413。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": { "schema": { "type": "string", "format": "binary" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的照片时间戳列表",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VehiclePhotosResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "unknown_angle",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+          },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "delete": {
+        "tags": ["sidecar"],
+        "summary": "删除车辆照片（不存在也返回成功）",
+        "responses": {
+          "200": {
+            "description": "更新后的照片时间戳列表",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VehiclePhotosResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "unknown_angle",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+          },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/auth-slots": {
+      "get": {
+        "tags": ["sidecar"],
+        "summary": "认证槽位状态快照",
+        "responses": {
+          "200": {
+            "description": "6 个槽位的状态",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthSlotsResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/quick-auth": {
+      "post": {
+        "tags": ["sidecar"],
+        "summary": "粘贴 HAR / URL / Token 快速更新凭据并触发拉取",
+        "description": "请求体上限 1,048,576 字节；text 非空时走 applyQuickAuth，否则走 applySlotAuth（slot/url/token）。成功后依次触发 vehicle 与 change 拉取。",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/QuickAuthRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "更新结果与两个拉取 slot 的执行结果",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/QuickAuthResponse" } } }
+          },
+          "400": {
+            "description": "请求格式不对、缺少 text/slot 或 result.ok === false（附带 result）",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/QuickAuthError" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/geocode/reverse": {
+      "get": {
+        "tags": ["observability"],
+        "summary": "高德逆地理编码",
+        "parameters": [
+          { "name": "lat", "in": "query", "required": false, "description": "纬度；源码用 Number(...) 解析，缺省按 0", "schema": { "type": "number" } },
+          { "name": "lng", "in": "query", "required": false, "description": "经度；源码用 Number(...) 解析，缺省按 0", "schema": { "type": "number" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "地址解析结果",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeocodeReverseResponse" } } }
+          },
+          "400": {
+            "description": "invalid_lat_lng",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "amap_not_configured（未配置 NIO_AMAP_WEB_SERVICE_KEY）",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "502": { "$ref": "#/components/responses/BadGateway" }
+        }
+      }
+    },
+    "/api/card-layout": {
+      "get": {
+        "tags": ["settings"],
+        "summary": "读取卡片布局",
+        "description": "直接返回布局对象（无 ok 包装）；文件不存在或为空时返回 {}。",
+        "responses": {
+          "200": {
+            "description": "布局 JSON 对象",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CardLayout" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "put": {
+        "tags": ["settings"],
+        "summary": "保存卡片布局（≤65,536 字节）",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CardLayout" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "{ ok: true }",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CardLayoutUpdateResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/config": {
+      "get": {
+        "tags": ["config"],
+        "summary": "读取脱敏后的配置分段",
+        "responses": {
+          "200": {
+            "description": "vehicle / change / general / map 四段与 env 文件路径",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConfigResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/config/{section}": {
+      "parameters": [
+        {
+          "name": "section",
+          "in": "path",
+          "required": true,
+          "description": "env-config-api 只处理 vehicle / change / tray / map（字面量分支 /config/<section>）；其他值或非 PUT 方法返回 404 not_found。",
+          "schema": { "type": "string", "enum": ["vehicle", "change", "tray", "map"] }
+        }
+      ],
+      "put": {
+        "tags": ["config"],
+        "summary": "保存配置分段（≤262,144 字节）",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConfigSectionUpdate" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "实际更新的键列表（全为未修改遮罩值时为 []）",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConfigUpdateResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/config": {
+      "get": {
+        "tags": ["config"],
+        "summary": "读取脱敏后的配置分段（无 /api 别名）",
+        "responses": {
+          "200": {
+            "description": "与 /api/config 等价",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConfigResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/config/{section}": {
+      "parameters": [
+        {
+          "name": "section",
+          "in": "path",
+          "required": true,
+          "description": "只处理 vehicle / change / tray / map；其他值或非 PUT 方法返回 404 not_found。",
+          "schema": { "type": "string", "enum": ["vehicle", "change", "tray", "map"] }
+        }
+      ],
+      "put": {
+        "tags": ["config"],
+        "summary": "保存配置分段（/api/config/{section} 的别名）",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConfigSectionUpdate" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "实际更新的键列表",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConfigUpdateResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/trigger": {
+      "post": {
+        "tags": ["trigger"],
+        "summary": "触发全部拉取（vehicle + change）",
+        "responses": {
+          "200": {
+            "description": "触发成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": {
+            "description": "拉取失败：{ ok: false, target: \"all\", error }",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/fetch-now": {
+      "post": {
+        "tags": ["trigger"],
+        "summary": "触发全部拉取（别名）",
+        "responses": {
+          "200": {
+            "description": "触发成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": {
+            "description": "拉取失败",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/trigger/vehicle": {
+      "post": {
+        "tags": ["trigger"],
+        "summary": "触发车辆拉取",
+        "responses": {
+          "200": {
+            "description": "触发成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": {
+            "description": "拉取失败",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/fetch-vehicle": {
+      "post": {
+        "tags": ["trigger"],
+        "summary": "触发车辆拉取（别名）",
+        "responses": {
+          "200": {
+            "description": "触发成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": {
+            "description": "拉取失败",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/trigger/change": {
+      "post": {
+        "tags": ["trigger"],
+        "summary": "触发换电订单拉取",
+        "responses": {
+          "200": {
+            "description": "触发成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": {
+            "description": "拉取失败",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/fetch-change": {
+      "post": {
+        "tags": ["trigger"],
+        "summary": "触发换电订单拉取（别名）",
+        "responses": {
+          "200": {
+            "description": "触发成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": {
+            "description": "拉取失败",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/trigger/checkin": {
+      "post": {
+        "tags": ["trigger"],
+        "summary": "立即执行签到检查（可选提交）",
+        "parameters": [
+          { "name": "X-NIO-Checkin", "in": "header", "required": false, "description": "值为 submit 时调用 runCheckinForce(true) 提交签到", "schema": { "type": "string", "enum": ["submit"] } }
+        ],
+        "responses": {
+          "200": {
+            "description": "触发成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": {
+            "description": "签到失败",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/fetch-checkin": {
+      "post": {
+        "tags": ["trigger"],
+        "summary": "立即执行签到检查（别名）",
+        "parameters": [
+          { "name": "X-NIO-Checkin", "in": "header", "required": false, "description": "值为 submit 时提交签到", "schema": { "type": "string", "enum": ["submit"] } }
+        ],
+        "responses": {
+          "200": {
+            "description": "触发成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerResponse" } } }
+          },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": {
+            "description": "签到失败",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerErrorResponse" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "responses": {
+      "BadRequest": {
+        "description": "请求参数 / 请求体无效。body 为 { ok: false, error }。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+      },
+      "Forbidden": {
+        "description": "Host / Origin 守卫失败或静态路径越界：{ ok: false, error: \"forbidden\" }。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+      },
+      "NotFound": {
+        "description": "资源不存在：{ ok: false, error: \"not_found\" }（个别路由为 unknown_angle / amap_not_configured）。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+      },
+      "MethodNotAllowed": {
+        "description": "方法不允许：{ ok: false, error: \"method_not_allowed\" }。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+      },
+      "PayloadTooLarge": {
+        "description": "请求体过大：{ ok: false, error: \"请求体过大\" }（照片为 \"图片超过 12 MB\"）。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+      },
+      "InternalError": {
+        "description": "服务端错误；外层兜底为 { ok: false, error: \"internal_error\" }，部分路由返回具体 message。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+      },
+      "BadGateway": {
+        "description": "上游失败：{ ok: false, error: \"amap_geocode_failed\" }。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+      }
+    },
+    "schemas": {
+      "ErrorEnvelope": {
+        "type": "object",
+        "required": ["ok", "error"],
+        "properties": {
+          "ok": { "const": false },
+          "error": { "type": "string" }
+        },
+        "additionalProperties": true
+      },
+      "HealthResponse": {
+        "type": "object",
+        "required": ["ok", "running", "at"],
+        "properties": {
+          "ok": { "const": true },
+          "running": {
+            "type": "object",
+            "required": ["all", "vehicle", "change"],
+            "properties": {
+              "all": { "type": "boolean" },
+              "vehicle": { "type": "boolean" },
+              "change": { "type": "boolean" }
+            }
+          },
+          "at": { "type": "integer" }
+        }
+      },
+      "SlotScheduleState": {
+        "type": "object",
+        "required": ["nextAt", "intervalSec", "detail"],
+        "properties": {
+          "nextAt": { "type": ["integer", "null"] },
+          "intervalSec": { "type": ["number", "null"] },
+          "detail": { "type": ["string", "null"] }
+        }
+      },
+      "FetchLogEntry": {
+        "type": "object",
+        "required": ["id", "at", "slot", "level", "message", "detail"],
+        "properties": {
+          "id": { "type": "string" },
+          "at": { "type": "integer" },
+          "slot": { "type": "string", "enum": ["vehicle", "change", "checkin", "stock_watch", "welfare", "system"] },
+          "level": { "type": "string", "enum": ["info", "success", "error"] },
+          "message": { "type": "string" },
+          "detail": { "type": ["object", "null"], "additionalProperties": true }
+        }
+      },
+      "FetchLogSnapshot": {
+        "type": "object",
+        "required": ["ok", "at", "logCount", "logLimit", "schedule", "running", "logs"],
+        "properties": {
+          "ok": { "const": true },
+          "at": { "type": "integer" },
+          "logCount": { "type": "integer" },
+          "logLimit": { "const": 500 },
+          "schedule": {
+            "type": "object",
+            "required": ["vehicle", "change", "checkin", "stock_watch", "welfare"],
+            "properties": {
+              "vehicle": { "$ref": "#/components/schemas/SlotScheduleState" },
+              "change": { "$ref": "#/components/schemas/SlotScheduleState" },
+              "checkin": { "$ref": "#/components/schemas/SlotScheduleState" },
+              "stock_watch": { "$ref": "#/components/schemas/SlotScheduleState" },
+              "welfare": { "$ref": "#/components/schemas/SlotScheduleState" }
+            }
+          },
+          "running": {
+            "type": "object",
+            "required": ["all", "vehicle", "change", "checkin", "stock_watch", "welfare"],
+            "properties": {
+              "all": { "type": "boolean" },
+              "vehicle": { "type": "boolean" },
+              "change": { "type": "boolean" },
+              "checkin": { "type": "boolean" },
+              "stock_watch": { "type": "boolean" },
+              "welfare": { "type": "boolean" }
+            }
+          },
+          "logs": { "type": "array", "items": { "$ref": "#/components/schemas/FetchLogEntry" } }
+        }
+      },
+      "StorageFileEntry": {
+        "type": "object",
+        "required": ["id", "label", "path", "kind", "exists", "sizeBytes", "modifiedAt"],
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "path": { "type": "string" },
+          "kind": { "type": "string", "enum": ["config", "data"] },
+          "exists": { "type": "boolean" },
+          "sizeBytes": { "type": ["integer", "null"] },
+          "modifiedAt": { "type": ["number", "null"] }
+        }
+      },
+      "StorageFilesSnapshot": {
+        "type": "object",
+        "required": ["ok", "dataDir", "userDataDir", "envFile", "files"],
+        "properties": {
+          "ok": { "const": true },
+          "dataDir": { "type": "string" },
+          "userDataDir": { "type": "string" },
+          "envFile": { "type": "string" },
+          "files": { "type": "array", "items": { "$ref": "#/components/schemas/StorageFileEntry" } }
+        }
+      },
+      "AnalyticsSummary": {
+        "type": "object",
+        "required": ["profile", "checkinDays", "checkedInDays", "lastCheckinDay", "orders", "snapshots", "notifications", "latestSnapshotAt"],
+        "properties": {
+          "profile": { "type": "string" },
+          "checkinDays": { "type": "integer" },
+          "checkedInDays": { "type": "integer" },
+          "lastCheckinDay": { "type": ["string", "null"] },
+          "orders": { "type": "integer" },
+          "snapshots": { "type": "integer" },
+          "notifications": { "type": "integer" },
+          "latestSnapshotAt": { "type": ["number", "null"] }
+        }
+      },
+      "AnalyticsResponse": {
+        "type": "object",
+        "required": ["ok", "summary"],
+        "properties": {
+          "ok": { "const": true },
+          "summary": { "$ref": "#/components/schemas/AnalyticsSummary" }
+        }
+      },
+      "CheckinHistoryRecord": {
+        "type": "object",
+        "required": ["day", "checkedIn", "continuousDays", "source", "at"],
+        "properties": {
+          "day": { "type": "string" },
+          "checkedIn": { "type": "boolean" },
+          "continuousDays": { "type": "number" },
+          "source": { "type": "string" },
+          "at": { "type": "number" }
+        }
+      },
+      "CheckinHistoryResponse": {
+        "type": "object",
+        "required": ["ok", "history", "summary"],
+        "properties": {
+          "ok": { "const": true },
+          "history": { "type": "array", "items": { "$ref": "#/components/schemas/CheckinHistoryRecord" } },
+          "summary": { "$ref": "#/components/schemas/AnalyticsSummary" }
+        }
+      },
+      "TrayCar": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "model": { "type": "string" }
+        }
+      },
+      "TrayLogEntry": {
+        "type": "object",
+        "required": ["at", "slot", "level", "message"],
+        "properties": {
+          "at": { "type": "integer" },
+          "slot": { "type": "string", "enum": ["vehicle", "change", "checkin", "stock_watch", "welfare", "system"] },
+          "level": { "type": "string", "enum": ["info", "success", "error"] },
+          "message": { "type": "string" }
+        }
+      },
+      "TrayDashboard": {
+        "type": "object",
+        "required": ["ok", "at", "account", "vehicle", "checkin", "poll", "schedule", "running", "logs"],
+        "properties": {
+          "ok": { "const": true },
+          "at": { "type": "integer" },
+          "account": {
+            "type": "object",
+            "required": ["loggedIn", "carName", "carModel", "cars", "vehicleId"],
+            "properties": {
+              "loggedIn": { "type": "boolean" },
+              "carName": { "type": ["string", "null"] },
+              "carModel": { "type": ["string", "null"] },
+              "cars": { "type": "array", "items": { "$ref": "#/components/schemas/TrayCar" } },
+              "vehicleId": { "type": ["string", "null"] }
+            }
+          },
+          "vehicle": {
+            "type": "object",
+            "required": ["at", "ok", "error", "soc", "range", "actualRange", "vehicleState", "chargeState", "chargingPower", "mileage", "insideTemp", "outsideTemp", "locked", "openDoors"],
+            "properties": {
+              "at": { "type": ["number", "null"] },
+              "ok": { "type": ["boolean", "null"] },
+              "error": { "type": ["string", "null"] },
+              "soc": { "type": ["number", "null"] },
+              "range": { "type": ["number", "null"] },
+              "actualRange": { "type": ["number", "null"] },
+              "vehicleState": { "type": ["number", "null"] },
+              "chargeState": { "type": ["number", "null"] },
+              "chargingPower": { "type": ["number", "null"] },
+              "mileage": { "type": ["number", "null"] },
+              "insideTemp": { "type": ["number", "null"] },
+              "outsideTemp": { "type": ["number", "null"] },
+              "locked": { "type": ["boolean", "null"] },
+              "openDoors": { "type": ["integer", "null"] }
+            }
+          },
+          "checkin": {
+            "type": "object",
+            "required": ["checkedIn", "continuousDays", "credit", "claimable", "boxes", "welfareAt", "welfareError"],
+            "properties": {
+              "checkedIn": { "type": "boolean" },
+              "continuousDays": { "type": "number" },
+              "credit": { "type": ["number", "null"] },
+              "claimable": { "type": "integer" },
+              "boxes": { "type": "integer" },
+              "welfareAt": { "type": ["number", "null"] },
+              "welfareError": { "type": ["string", "null"] }
+            }
+          },
+          "poll": {
+            "type": "object",
+            "required": ["vehicleReason", "vehicleReasonLabel", "vehicleIntervalSec", "changeIntervalSec"],
+            "properties": {
+              "vehicleReason": { "type": "string", "enum": ["driving", "day", "night", "fota"] },
+              "vehicleReasonLabel": { "type": "string" },
+              "vehicleIntervalSec": { "type": "number" },
+              "changeIntervalSec": { "type": "number" }
+            }
+          },
+          "schedule": {
+            "type": "object",
+            "required": ["vehicle", "change", "checkin", "welfare"],
+            "properties": {
+              "vehicle": { "$ref": "#/components/schemas/SlotScheduleState" },
+              "change": { "$ref": "#/components/schemas/SlotScheduleState" },
+              "checkin": { "$ref": "#/components/schemas/SlotScheduleState" },
+              "welfare": { "$ref": "#/components/schemas/SlotScheduleState" }
+            }
+          },
+          "running": {
+            "type": "object",
+            "required": ["all", "vehicle", "change", "checkin", "welfare"],
+            "properties": {
+              "all": { "type": "boolean" },
+              "vehicle": { "type": "boolean" },
+              "change": { "type": "boolean" },
+              "checkin": { "type": "boolean" },
+              "welfare": { "type": "boolean" }
+            }
+          },
+          "logs": { "type": "array", "items": { "$ref": "#/components/schemas/TrayLogEntry" } }
+        }
+      },
+      "Drive": {
+        "type": "object",
+        "required": ["id", "profile", "vehicleId", "startAt", "endAt", "startLat", "startLng", "endLat", "endLng", "distanceKm", "durationMin", "startSoc", "endSoc", "startRangeKm", "endRangeKm", "startMileage", "endMileage", "avgSpeedKmh", "maxSpeedKmh", "energyKwh", "outsideTempAvg", "insideTempAvg"],
+        "properties": {
+          "id": { "type": "string" },
+          "profile": { "type": "string" },
+          "vehicleId": { "type": "string" },
+          "startAt": { "type": "number" },
+          "endAt": { "type": "number" },
+          "startLat": { "type": ["number", "null"] },
+          "startLng": { "type": ["number", "null"] },
+          "endLat": { "type": ["number", "null"] },
+          "endLng": { "type": ["number", "null"] },
+          "distanceKm": { "type": "number" },
+          "durationMin": { "type": "number" },
+          "startSoc": { "type": ["number", "null"] },
+          "endSoc": { "type": ["number", "null"] },
+          "startRangeKm": { "type": ["number", "null"] },
+          "endRangeKm": { "type": ["number", "null"] },
+          "startMileage": { "type": ["number", "null"] },
+          "endMileage": { "type": ["number", "null"] },
+          "avgSpeedKmh": { "type": ["number", "null"] },
+          "maxSpeedKmh": { "type": ["number", "null"] },
+          "energyKwh": { "type": ["number", "null"] },
+          "outsideTempAvg": { "type": ["number", "null"] },
+          "insideTempAvg": { "type": ["number", "null"] }
+        }
+      },
+      "DrivePosition": {
+        "type": "object",
+        "required": ["sampledAt", "lat", "lng", "soc", "rangeKm", "mileage", "vehicleState", "chargeState"],
+        "properties": {
+          "sampledAt": { "type": "number" },
+          "lat": { "type": "number" },
+          "lng": { "type": "number" },
+          "soc": { "type": ["number", "null"] },
+          "rangeKm": { "type": ["number", "null"] },
+          "mileage": { "type": ["number", "null"] },
+          "vehicleState": { "type": ["number", "null"] },
+          "chargeState": { "type": ["number", "null"] }
+        }
+      },
+      "DrivesResponse": {
+        "type": "object",
+        "required": ["ok", "drives"],
+        "properties": {
+          "ok": { "const": true },
+          "drives": { "type": "array", "items": { "$ref": "#/components/schemas/Drive" } }
+        }
+      },
+      "DriveDetailResponse": {
+        "type": "object",
+        "required": ["ok", "drive", "positions"],
+        "properties": {
+          "ok": { "const": true },
+          "drive": { "$ref": "#/components/schemas/Drive" },
+          "positions": { "type": "array", "items": { "$ref": "#/components/schemas/DrivePosition" } }
+        }
+      },
+      "VehicleState": {
+        "type": "object",
+        "required": ["id", "profile", "vehicleId", "state", "startAt", "endAt"],
+        "properties": {
+          "id": { "type": "string" },
+          "profile": { "type": "string" },
+          "vehicleId": { "type": "string" },
+          "state": { "type": "string" },
+          "startAt": { "type": "number" },
+          "endAt": { "type": ["number", "null"] }
+        }
+      },
+      "VehicleStatesResponse": {
+        "type": "object",
+        "required": ["ok", "states"],
+        "properties": {
+          "ok": { "const": true },
+          "states": { "type": "array", "items": { "$ref": "#/components/schemas/VehicleState" } }
+        }
+      },
+      "SoftwareUpdate": {
+        "type": "object",
+        "required": ["id", "profile", "vehicleId", "version", "startAt", "endAt"],
+        "properties": {
+          "id": { "type": "string" },
+          "profile": { "type": "string" },
+          "vehicleId": { "type": "string" },
+          "version": { "type": "string" },
+          "startAt": { "type": "number" },
+          "endAt": { "type": ["number", "null"] }
+        }
+      },
+      "SoftwareUpdatesResponse": {
+        "type": "object",
+        "required": ["ok", "updates"],
+        "properties": {
+          "ok": { "const": true },
+          "updates": { "type": "array", "items": { "$ref": "#/components/schemas/SoftwareUpdate" } }
+        }
+      },
+      "CarSettings": {
+        "type": "object",
+        "required": ["usableKwh", "lfpBattery", "preferredRange", "updatedAt"],
+        "properties": {
+          "usableKwh": { "type": ["number", "null"] },
+          "lfpBattery": { "type": "boolean" },
+          "preferredRange": { "type": "string", "enum": ["rated", "ideal"] },
+          "updatedAt": { "type": ["number", "null"] }
+        }
+      },
+      "CarSettingsPatch": {
+        "type": "object",
+        "properties": {
+          "usableKwh": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1000 },
+          "lfpBattery": { "type": "boolean" },
+          "preferredRange": { "type": "string", "enum": ["rated", "ideal"] }
+        }
+      },
+      "CarSettingsResponse": {
+        "type": "object",
+        "required": ["ok", "settings"],
+        "properties": {
+          "ok": { "const": true },
+          "settings": { "$ref": "#/components/schemas/CarSettings" }
+        }
+      },
+      "GlobalSettings": {
+        "type": "object",
+        "required": ["unitOfLength", "unitOfTemperature", "preferredRange", "themeMode", "language"],
+        "properties": {
+          "unitOfLength": { "type": "string", "enum": ["km", "mi"] },
+          "unitOfTemperature": { "type": "string", "enum": ["C", "F"] },
+          "preferredRange": { "type": "string", "enum": ["rated", "ideal"] },
+          "themeMode": { "type": "string", "enum": ["light", "system", "dark"] },
+          "language": { "type": "string" }
+        }
+      },
+      "GlobalSettingsPatch": {
+        "type": "object",
+        "properties": {
+          "unitOfLength": { "type": "string", "enum": ["km", "mi"] },
+          "unitOfTemperature": { "type": "string", "enum": ["C", "F"] },
+          "preferredRange": { "type": "string", "enum": ["rated", "ideal"] },
+          "themeMode": { "type": "string", "enum": ["light", "system", "dark"] },
+          "language": { "type": "string", "description": "去空白后非空才写入" }
+        }
+      },
+      "GlobalSettingsResponse": {
+        "type": "object",
+        "required": ["ok", "settings"],
+        "properties": {
+          "ok": { "const": true },
+          "settings": { "$ref": "#/components/schemas/GlobalSettings" }
+        }
+      },
+      "EnergySession": {
+        "type": "object",
+        "required": ["id", "profile", "vehicleId", "kind", "source", "startAt", "endAt", "durationMin", "startSoc", "endSoc", "startRangeKm", "endRangeKm", "startMileage", "endMileage", "energyKwh", "energySource", "maxPowerW", "stationName", "address", "lat", "lng", "geofenceId", "geofenceName", "orderNo", "orderCost", "geofenceCost", "manualCost", "cost", "costSource", "currency", "notes", "confidence", "createdAt", "updatedAt"],
+        "properties": {
+          "id": { "type": "string" },
+          "profile": { "type": "string" },
+          "vehicleId": { "type": "string" },
+          "kind": { "type": "string", "enum": ["charge", "swap"] },
+          "source": { "type": "string", "enum": ["positions", "swap_order", "merged"] },
+          "startAt": { "type": "number" },
+          "endAt": { "type": ["number", "null"] },
+          "durationMin": { "type": ["number", "null"] },
+          "startSoc": { "type": ["number", "null"] },
+          "endSoc": { "type": ["number", "null"] },
+          "startRangeKm": { "type": ["number", "null"] },
+          "endRangeKm": { "type": ["number", "null"] },
+          "startMileage": { "type": ["number", "null"] },
+          "endMileage": { "type": ["number", "null"] },
+          "energyKwh": { "type": ["number", "null"] },
+          "energySource": { "type": "string", "enum": ["soc_delta", "none"] },
+          "maxPowerW": { "type": ["number", "null"] },
+          "stationName": { "type": ["string", "null"] },
+          "address": { "type": ["string", "null"] },
+          "lat": { "type": ["number", "null"] },
+          "lng": { "type": ["number", "null"] },
+          "geofenceId": { "type": ["string", "null"] },
+          "geofenceName": { "type": ["string", "null"] },
+          "orderNo": { "type": ["string", "null"] },
+          "orderCost": { "type": ["number", "null"] },
+          "geofenceCost": { "type": ["number", "null"] },
+          "manualCost": { "type": ["number", "null"] },
+          "cost": { "type": ["number", "null"] },
+          "costSource": { "type": "string", "enum": ["none", "order", "geofence", "manual"] },
+          "currency": { "const": "CNY" },
+          "notes": { "type": ["string", "null"] },
+          "confidence": { "type": "string", "enum": ["high", "medium", "low"] },
+          "createdAt": { "type": "number" },
+          "updatedAt": { "type": "number" }
+        }
+      },
+      "EnergySample": {
+        "type": "object",
+        "required": ["sampledAt", "powerW", "soc", "rangeKm", "insideTemp", "outsideTemp"],
+        "properties": {
+          "sampledAt": { "type": "number" },
+          "powerW": { "type": ["number", "null"] },
+          "soc": { "type": ["number", "null"] },
+          "rangeKm": { "type": ["number", "null"] },
+          "insideTemp": { "type": ["number", "null"] },
+          "outsideTemp": { "type": ["number", "null"] }
+        }
+      },
+      "EnergySummaryBucket": {
+        "type": "object",
+        "required": ["sessionCount", "chargeCount", "swapCount", "energyKwh", "chargeEnergyKwh", "swapEnergyKwh", "cost", "chargeCost", "swapCost", "durationMin", "chargeDurationMin", "swapDurationMin"],
+        "properties": {
+          "sessionCount": { "type": "integer" },
+          "chargeCount": { "type": "integer" },
+          "swapCount": { "type": "integer" },
+          "energyKwh": { "type": "number" },
+          "chargeEnergyKwh": { "type": "number" },
+          "swapEnergyKwh": { "type": "number" },
+          "cost": { "type": "number" },
+          "chargeCost": { "type": "number" },
+          "swapCost": { "type": "number" },
+          "durationMin": { "type": "number" },
+          "chargeDurationMin": { "type": "number" },
+          "swapDurationMin": { "type": "number" }
+        }
+      },
+      "EnergySummary": {
+        "allOf": [
+          { "$ref": "#/components/schemas/EnergySummaryBucket" },
+          {
+            "type": "object",
+            "required": ["from", "to", "currency", "avgCostPerKwh", "monthly"],
+            "properties": {
+              "from": { "type": ["number", "null"] },
+              "to": { "type": ["number", "null"] },
+              "currency": { "const": "CNY" },
+              "avgCostPerKwh": { "type": ["number", "null"] },
+              "monthly": {
+                "type": "array",
+                "items": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/EnergySummaryBucket" },
+                    {
+                      "type": "object",
+                      "required": ["month"],
+                      "properties": {
+                        "month": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$" }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "EnergySummaryResponse": {
+        "type": "object",
+        "required": ["ok", "summary"],
+        "properties": {
+          "ok": { "const": true },
+          "summary": { "$ref": "#/components/schemas/EnergySummary" }
+        }
+      },
+      "EnergySessionsResponse": {
+        "type": "object",
+        "required": ["ok", "sessions", "total", "limit", "offset"],
+        "properties": {
+          "ok": { "const": true },
+          "sessions": { "type": "array", "items": { "$ref": "#/components/schemas/EnergySession" } },
+          "total": { "type": "integer" },
+          "limit": { "type": "integer" },
+          "offset": { "type": "integer" }
+        }
+      },
+      "EnergySessionDetailResponse": {
+        "type": "object",
+        "required": ["ok", "session", "samples"],
+        "properties": {
+          "ok": { "const": true },
+          "session": { "$ref": "#/components/schemas/EnergySession" },
+          "samples": { "type": "array", "items": { "$ref": "#/components/schemas/EnergySample" } }
+        }
+      },
+      "EnergyCostRequest": {
+        "type": "object",
+        "required": ["cost"],
+        "properties": {
+          "cost": { "type": ["number", "null"], "minimum": 0, "maximum": 1000000000 },
+          "notes": { "type": ["string", "null"], "maxLength": 500 }
+        }
+      },
+      "EnergyCostResponse": {
+        "type": "object",
+        "required": ["ok", "session"],
+        "properties": {
+          "ok": { "const": true },
+          "session": { "$ref": "#/components/schemas/EnergySession" }
+        }
+      },
+      "Geofence": {
+        "type": "object",
+        "required": ["id", "profile", "vehicleId", "name", "lat", "lng", "radiusM", "costPerKwh", "costPerMinute", "sessionFee", "notes", "createdAt", "updatedAt"],
+        "properties": {
+          "id": { "type": "string", "description": "geo-<uuid>" },
+          "profile": { "type": "string" },
+          "vehicleId": { "type": "string" },
+          "name": { "type": "string" },
+          "lat": { "type": "number" },
+          "lng": { "type": "number" },
+          "radiusM": { "type": "number" },
+          "costPerKwh": { "type": "number" },
+          "costPerMinute": { "type": "number" },
+          "sessionFee": { "type": "number" },
+          "notes": { "type": ["string", "null"] },
+          "createdAt": { "type": "number" },
+          "updatedAt": { "type": "number" }
+        }
+      },
+      "GeofenceCreate": {
+        "type": "object",
+        "required": ["name", "lat", "lng", "radiusM"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+          "lng": { "type": "number", "minimum": -180, "maximum": 180 },
+          "radiusM": { "type": "number", "exclusiveMinimum": 0, "maximum": 100000 },
+          "costPerKwh": { "type": "number", "minimum": 0, "maximum": 100000, "default": 0 },
+          "costPerMinute": { "type": "number", "minimum": 0, "maximum": 100000, "default": 0 },
+          "sessionFee": { "type": "number", "minimum": 0, "maximum": 100000, "default": 0 },
+          "notes": { "type": ["string", "null"], "maxLength": 500 }
+        }
+      },
+      "GeofencePatch": {
+        "type": "object",
+        "description": "部分更新；至少包含一个已识别字段（未知字段忽略且不计入），否则 400 地理围栏参数无效。",
+        "minProperties": 1,
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+          "lng": { "type": "number", "minimum": -180, "maximum": 180 },
+          "radiusM": { "type": "number", "exclusiveMinimum": 0, "maximum": 100000 },
+          "costPerKwh": { "type": "number", "minimum": 0, "maximum": 100000 },
+          "costPerMinute": { "type": "number", "minimum": 0, "maximum": 100000 },
+          "sessionFee": { "type": "number", "minimum": 0, "maximum": 100000 },
+          "notes": { "type": ["string", "null"], "maxLength": 500 }
+        }
+      },
+      "GeofencesResponse": {
+        "type": "object",
+        "required": ["ok", "geofences"],
+        "properties": {
+          "ok": { "const": true },
+          "geofences": { "type": "array", "items": { "$ref": "#/components/schemas/Geofence" } }
+        }
+      },
+      "GeofenceResponse": {
+        "type": "object",
+        "required": ["ok", "geofence"],
+        "properties": {
+          "ok": { "const": true },
+          "geofence": { "$ref": "#/components/schemas/Geofence" }
+        }
+      },
+      "GeofenceDeleteResponse": {
+        "type": "object",
+        "required": ["ok", "id"],
+        "properties": {
+          "ok": { "const": true },
+          "id": { "type": "string" }
+        }
+      },
+      "WelfareCheckin": {
+        "type": "object",
+        "required": ["checkedIn", "canCompensate", "continuousDays", "accumulateDays", "credit", "tip"],
+        "properties": {
+          "checkedIn": { "type": "boolean" },
+          "canCompensate": { "type": "boolean" },
+          "continuousDays": { "type": "number" },
+          "accumulateDays": { "type": "number" },
+          "credit": { "type": "number" },
+          "tip": { "type": ["string", "null"] }
+        }
+      },
+      "WelfareCalendarDay": {
+        "type": "object",
+        "required": ["day", "checked", "today", "future", "tips"],
+        "properties": {
+          "day": { "type": "string" },
+          "checked": { "type": "boolean" },
+          "today": { "type": "boolean" },
+          "future": { "type": "boolean" },
+          "tips": { "type": ["string", "null"] }
+        }
+      },
+      "WelfareTask": {
+        "type": "object",
+        "required": ["id", "title", "reward", "stepStatus", "status", "statusLabel", "claimable", "recordId", "expiresAt", "progress", "awardType", "awardId", "recordStatus"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "reward": { "type": "string" },
+          "stepStatus": { "type": "number" },
+          "status": { "type": "string", "enum": ["not_drawn", "in_progress", "claimable", "claimed", "task_expired", "award_expired", "unknown"] },
+          "statusLabel": { "type": "string" },
+          "claimable": { "type": "boolean" },
+          "recordId": { "type": ["string", "null"] },
+          "expiresAt": { "type": ["number", "null"] },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": ["finished", "total"],
+                "properties": {
+                  "finished": { "type": ["number", "null"] },
+                  "total": { "type": ["number", "null"] }
+                }
+              },
+              { "type": "null" }
+            ]
+          },
+          "awardType": { "type": ["string", "null"] },
+          "awardId": { "type": ["string", "null"] },
+          "recordStatus": { "type": ["number", "null"] }
+        }
+      },
+      "WelfareBox": {
+        "type": "object",
+        "required": ["planId", "taskId", "title", "reward", "recordId", "recordStatus", "stepStatus", "expiresAt"],
+        "properties": {
+          "planId": { "type": "string" },
+          "taskId": { "type": "string" },
+          "title": { "type": "string" },
+          "reward": { "type": "string" },
+          "recordId": { "type": ["string", "null"] },
+          "recordStatus": { "type": ["number", "null"] },
+          "stepStatus": { "type": "number" },
+          "expiresAt": { "type": ["number", "null"] }
+        }
+      },
+      "WelfareCenterTask": {
+        "type": "object",
+        "required": ["id", "title", "award", "awardType", "planId", "state", "recordId", "startAt", "endAt", "expiresAt", "finished", "total", "link", "source"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "award": { "type": "string" },
+          "awardType": { "type": ["string", "null"] },
+          "planId": { "type": ["string", "null"] },
+          "state": { "type": "string", "enum": ["todo", "in_progress", "claimable", "claimed", "expired"] },
+          "recordId": { "type": ["string", "null"] },
+          "startAt": { "type": ["number", "null"] },
+          "endAt": { "type": ["number", "null"] },
+          "expiresAt": { "type": ["number", "null"] },
+          "finished": { "type": ["number", "null"] },
+          "total": { "type": ["number", "null"] },
+          "link": { "type": ["string", "null"] },
+          "source": { "type": "string" }
+        }
+      },
+      "WelfareMedal": {
+        "type": "object",
+        "required": ["id", "name", "awardName", "threshold", "remainDays"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "awardName": { "type": "string" },
+          "threshold": { "type": ["number", "null"] },
+          "remainDays": { "type": ["number", "null"] }
+        }
+      },
+      "WelfareCommunity": {
+        "type": "object",
+        "required": ["id", "communityId", "name"],
+        "properties": {
+          "id": { "type": "string" },
+          "communityId": { "type": "string" },
+          "name": { "type": "string" }
+        }
+      },
+      "WelfareCenter": {
+        "type": "object",
+        "required": ["credit", "medals", "tasks", "communities"],
+        "properties": {
+          "credit": { "type": ["number", "null"] },
+          "medals": { "type": "array", "items": { "$ref": "#/components/schemas/WelfareMedal" } },
+          "tasks": { "type": "array", "items": { "$ref": "#/components/schemas/WelfareCenterTask" } },
+          "communities": { "type": "array", "items": { "$ref": "#/components/schemas/WelfareCommunity" } }
+        }
+      },
+      "WelfareOpenedBox": {
+        "type": "object",
+        "required": ["planId", "drawingId", "prize", "prizeType", "received", "at"],
+        "properties": {
+          "planId": { "type": "string" },
+          "drawingId": { "type": ["string", "null"] },
+          "prize": { "type": "string" },
+          "prizeType": { "type": "string" },
+          "received": { "type": "boolean" },
+          "at": { "type": "number" }
+        }
+      },
+      "WelfareAutoState": {
+        "type": "object",
+        "required": ["lastCompensateDay", "lastAction", "lastActionAt", "claimedRecordIds", "failedClaims", "openedBoxes", "failedOpens", "browsedTasks", "receivedGroupBoxes", "checkedInActivities"],
+        "properties": {
+          "lastCompensateDay": { "type": ["string", "null"] },
+          "lastAction": { "type": ["string", "null"] },
+          "lastActionAt": { "type": ["number", "null"] },
+          "claimedRecordIds": { "type": "array", "items": { "type": "string" } },
+          "failedClaims": { "type": "object", "additionalProperties": { "type": "number" } },
+          "openedBoxes": { "type": "array", "items": { "$ref": "#/components/schemas/WelfareOpenedBox" } },
+          "failedOpens": { "type": "object", "additionalProperties": { "type": "number" } },
+          "browsedTasks": { "type": "object", "additionalProperties": { "type": "integer" } },
+          "receivedGroupBoxes": { "type": "array", "items": { "type": "string" } },
+          "checkedInActivities": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
+      },
+      "WelfareSnapshot": {
+        "type": "object",
+        "required": ["ok", "at", "error", "checkin", "calendar", "tasks", "claimable", "boxes", "center", "auto"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "at": { "type": "number" },
+          "error": { "type": ["string", "null"] },
+          "checkin": { "anyOf": [{ "$ref": "#/components/schemas/WelfareCheckin" }, { "type": "null" }] },
+          "calendar": { "type": "array", "items": { "$ref": "#/components/schemas/WelfareCalendarDay" } },
+          "tasks": { "type": "array", "items": { "$ref": "#/components/schemas/WelfareTask" } },
+          "claimable": { "type": "array", "items": { "$ref": "#/components/schemas/WelfareTask" } },
+          "boxes": { "type": "array", "items": { "$ref": "#/components/schemas/WelfareBox" } },
+          "center": { "$ref": "#/components/schemas/WelfareCenter" },
+          "auto": { "$ref": "#/components/schemas/WelfareAutoState" }
+        }
+      },
+      "WelfareResponse": {
+        "type": "object",
+        "required": ["ok", "welfare"],
+        "properties": {
+          "ok": { "const": true },
+          "welfare": { "anyOf": [{ "$ref": "#/components/schemas/WelfareSnapshot" }, { "type": "null" }] }
+        }
+      },
+      "BackupBundle": {
+        "type": "object",
+        "required": ["format", "version", "exportedAt", "files"],
+        "properties": {
+          "format": { "const": "nio-mate-backup" },
+          "version": { "const": 1 },
+          "exportedAt": { "type": "integer" },
+          "files": {
+            "type": "object",
+            "description": "白名单 18 键：vehicle.json、history.json、last-fetch.json、change.json、last-fetch-change.json、change-ledger.json、change-ledger-state.json、checkin.json、checkin-history.json、last-fetch-checkin.json、welfare.json、daily.json、daily-history.json、journey.json、journey-history.json、power.json、card-layout.json、fetch-log.json。",
+            "additionalProperties": true
+          }
+        }
+      },
+      "BackupGetResponse": {
+        "allOf": [
+          { "type": "object", "required": ["ok"], "properties": { "ok": { "const": true } } },
+          { "$ref": "#/components/schemas/BackupBundle" }
+        ]
+      },
+      "BackupRestoreRequest": {
+        "type": "object",
+        "required": ["files"],
+        "properties": {
+          "files": {
+            "type": "object",
+            "description": "白名单 18 个文件名；值为对象（fetch-log.json 必须为数组）；null 或原始值被跳过。",
+            "additionalProperties": true
+          }
+        }
+      },
+      "BackupRestoreResponse": {
+        "type": "object",
+        "required": ["ok", "imported"],
+        "properties": {
+          "ok": { "const": true },
+          "imported": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "StockWatchItemSnapshot": {
+        "type": "object",
+        "required": ["id", "name", "ok", "status", "label", "detectedText", "evidence", "responseFingerprint", "goodsName", "at", "error", "url", "alert"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "ok": { "type": "boolean" },
+          "status": { "type": "string", "enum": ["in_stock", "out_of_stock", "unknown", "error", "disabled"] },
+          "label": { "type": "string" },
+          "detectedText": { "type": ["string", "null"] },
+          "evidence": { "type": ["string", "null"] },
+          "responseFingerprint": { "type": ["string", "null"] },
+          "goodsName": { "type": ["string", "null"] },
+          "at": { "type": "number" },
+          "error": { "type": ["string", "null"] },
+          "url": { "type": "string" },
+          "alert": { "type": "boolean" }
+        }
+      },
+      "StockWatchState": {
+        "type": "object",
+        "required": ["items", "pollSec", "cookieConfigured", "tokenConfigured"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/StockWatchItemSnapshot" } },
+          "pollSec": { "type": "integer" },
+          "cookieConfigured": { "type": "boolean" },
+          "tokenConfigured": { "type": "boolean" }
+        }
+      },
+      "StockWatchAuthRequest": {
+        "type": "object",
+        "properties": {
+          "cookie": { "type": "string" },
+          "token": { "type": "string" }
+        }
+      },
+      "StockWatchAuthResponse": {
+        "type": "object",
+        "required": ["ok", "state"],
+        "properties": {
+          "ok": { "const": true },
+          "state": { "$ref": "#/components/schemas/StockWatchState" }
+        }
+      },
+      "StockWatchPollSecRequest": {
+        "type": "object",
+        "properties": {
+          "pollSec": { "type": ["number", "string"], "description": "parseInt 后取 max(60, value)，非法回退 300" }
+        }
+      },
+      "StockWatchPollSecResponse": {
+        "type": "object",
+        "required": ["ok", "pollSec", "state"],
+        "properties": {
+          "ok": { "const": true },
+          "pollSec": { "type": "integer" },
+          "state": { "$ref": "#/components/schemas/StockWatchState" }
+        }
+      },
+      "StockWatchAckRequest": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" }
+        }
+      },
+      "VehiclePhotos": {
+        "type": "object",
+        "required": ["side", "front45", "rear45", "front", "rear"],
+        "properties": {
+          "side": { "type": ["integer", "null"] },
+          "front45": { "type": ["integer", "null"] },
+          "rear45": { "type": ["integer", "null"] },
+          "front": { "type": ["integer", "null"] },
+          "rear": { "type": ["integer", "null"] }
+        }
+      },
+      "VehiclePhotosResponse": {
+        "type": "object",
+        "required": ["ok", "photos"],
+        "properties": {
+          "ok": { "const": true },
+          "photos": { "$ref": "#/components/schemas/VehiclePhotos" }
+        }
+      },
+      "AuthSlot": {
+        "type": "object",
+        "required": ["id", "label", "method", "address", "needsUrl", "ok", "kind", "at"],
+        "properties": {
+          "id": { "type": "string", "enum": ["widget", "status", "journey", "daily", "change", "checkin"] },
+          "label": { "type": "string" },
+          "method": { "type": "string", "enum": ["GET", "POST"] },
+          "address": { "type": "string" },
+          "needsUrl": { "type": "boolean" },
+          "ok": { "type": ["boolean", "null"] },
+          "kind": { "type": ["string", "null"], "enum": ["sign", "auth", "generic", null] },
+          "at": { "type": ["number", "null"] }
+        }
+      },
+      "AuthSlotsResponse": {
+        "type": "object",
+        "required": ["ok", "slots"],
+        "properties": {
+          "ok": { "const": true },
+          "slots": { "type": "array", "items": { "$ref": "#/components/schemas/AuthSlot" } }
+        }
+      },
+      "QuickAuthRequest": {
+        "type": "object",
+        "properties": {
+          "text": { "type": "string", "description": "HAR / 完整 URL / Token 文本；非空时优先使用" },
+          "slot": { "type": "string" },
+          "url": { "type": "string" },
+          "token": { "type": "string" }
+        }
+      },
+      "QuickAuthResult": {
+        "type": "object",
+        "required": ["ok", "tokenUpdated", "updated", "power", "warnings"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "tokenUpdated": { "type": "boolean" },
+          "updated": { "type": "array", "items": { "type": "string" } },
+          "power": { "type": ["string", "null"] },
+          "warnings": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "QuickAuthResponse": {
+        "type": "object",
+        "required": ["ok", "result", "runs"],
+        "properties": {
+          "ok": { "const": true },
+          "result": { "$ref": "#/components/schemas/QuickAuthResult" },
+          "runs": {
+            "type": "object",
+            "required": ["vehicle", "change"],
+            "properties": {
+              "vehicle": { "type": "string", "description": "ok 或错误文本" },
+              "change": { "type": "string", "description": "ok 或错误文本" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "QuickAuthError": {
+        "type": "object",
+        "required": ["ok", "error"],
+        "properties": {
+          "ok": { "const": false },
+          "error": { "type": "string" },
+          "result": { "$ref": "#/components/schemas/QuickAuthResult" }
+        }
+      },
+      "GeocodeReverseResponse": {
+        "type": "object",
+        "required": ["ok", "provider", "address"],
+        "properties": {
+          "ok": { "const": true },
+          "provider": { "const": "amap" },
+          "address": { "type": "string" }
+        }
+      },
+      "CardLayout": {
+        "type": "object",
+        "description": "随 UI 版本变化的布局对象；空文件或缺失时为 {}。",
+        "additionalProperties": true
+      },
+      "CardLayoutUpdateResponse": {
+        "type": "object",
+        "required": ["ok"],
+        "properties": {
+          "ok": { "const": true }
+        }
+      },
+      "VehicleConfig": {
+        "type": "object",
+        "required": ["NIO_VEHICLE_API_URL", "NIO_VEHICLE_ACCESS_TOKEN", "NIO_VEHICLE_USER_AGENT", "NIO_VEHICLE_API_METHOD", "NIO_VEHICLE_POLL_DRIVING_SEC", "NIO_VEHICLE_POLL_DAY_SEC", "NIO_VEHICLE_POLL_NIGHT_SEC", "NIO_CHECKIN_AUTO", "NIO_CHECKIN_RANDOM", "NIO_RADIO_CHECKIN_AUTO", "NIO_WELFARE_AUTO_COMPENSATE", "NIO_WELFARE_AUTO_CLAIM", "NIO_WELFARE_AUTO_CLAIM_CENTER", "NIO_WELFARE_AUTO_BROWSE", "NIO_GROUP_BOX_AUTO_RECEIVE", "NIO_GROUP_BOX_LINKS", "NIO_LANDING_BOX_AUTO_OPEN", "NIO_ACTIVITY_AUTO_CHECKIN", "NIO_ACTIVITY_IDS", "NIO_MYSTERY_BOX_AUTO_OPEN", "NIO_MYSTERY_BOX_CHANNEL", "NIO_MYSTERY_BOX_BLACKBOX", "NIO_MYSTERY_BOX_APPVER", "NIO_MYSTERY_BOX_DEVICE_ID", "NIO_NOTIFY_WEBHOOK", "NIO_CHECKIN_API_URL", "NIO_CHECKIN_ACCESS_TOKEN", "NIO_VEHICLE_STATUS_URL", "NIO_JOURNEY_API_URL", "NIO_DAILY_API_URL", "NIO_VEHICLE_EXTRA_TOKEN"],
+        "properties": {
+          "NIO_VEHICLE_API_URL": { "type": "string" },
+          "NIO_VEHICLE_ACCESS_TOKEN": { "type": "string" },
+          "NIO_VEHICLE_USER_AGENT": { "type": "string" },
+          "NIO_VEHICLE_API_METHOD": { "type": "string" },
+          "NIO_VEHICLE_POLL_DRIVING_SEC": { "type": "string" },
+          "NIO_VEHICLE_POLL_DAY_SEC": { "type": "string" },
+          "NIO_VEHICLE_POLL_NIGHT_SEC": { "type": "string" },
+          "NIO_CHECKIN_AUTO": { "type": "string" },
+          "NIO_CHECKIN_RANDOM": { "type": "string" },
+          "NIO_RADIO_CHECKIN_AUTO": { "type": "string" },
+          "NIO_WELFARE_AUTO_COMPENSATE": { "type": "string" },
+          "NIO_WELFARE_AUTO_CLAIM": { "type": "string" },
+          "NIO_WELFARE_AUTO_CLAIM_CENTER": { "type": "string" },
+          "NIO_WELFARE_AUTO_BROWSE": { "type": "string" },
+          "NIO_GROUP_BOX_AUTO_RECEIVE": { "type": "string" },
+          "NIO_GROUP_BOX_LINKS": { "type": "string" },
+          "NIO_LANDING_BOX_AUTO_OPEN": { "type": "string" },
+          "NIO_ACTIVITY_AUTO_CHECKIN": { "type": "string" },
+          "NIO_ACTIVITY_IDS": { "type": "string" },
+          "NIO_MYSTERY_BOX_AUTO_OPEN": { "type": "string" },
+          "NIO_MYSTERY_BOX_CHANNEL": { "type": "string" },
+          "NIO_MYSTERY_BOX_BLACKBOX": { "type": "string" },
+          "NIO_MYSTERY_BOX_APPVER": { "type": "string" },
+          "NIO_MYSTERY_BOX_DEVICE_ID": { "type": "string" },
+          "NIO_NOTIFY_WEBHOOK": { "type": "string" },
+          "NIO_CHECKIN_API_URL": { "type": "string" },
+          "NIO_CHECKIN_ACCESS_TOKEN": { "type": "string" },
+          "NIO_VEHICLE_STATUS_URL": { "type": "string" },
+          "NIO_JOURNEY_API_URL": { "type": "string" },
+          "NIO_DAILY_API_URL": { "type": "string" },
+          "NIO_VEHICLE_EXTRA_TOKEN": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "ChangeConfig": {
+        "type": "object",
+        "required": ["NIO_CHANGE_API_URL", "NIO_CHANGE_ACCESS_TOKEN", "NIO_CHANGE_USER_AGENT", "NIO_CHANGE_MOBILEINFO", "NIO_CHANGE_API_METHOD", "NIO_CHANGE_API_BODY", "NIO_CHANGE_API_MODE", "NIO_CHANGE_POLL_INTERVAL"],
+        "properties": {
+          "NIO_CHANGE_API_URL": { "type": "string" },
+          "NIO_CHANGE_ACCESS_TOKEN": { "type": "string" },
+          "NIO_CHANGE_USER_AGENT": { "type": "string" },
+          "NIO_CHANGE_MOBILEINFO": { "type": "string" },
+          "NIO_CHANGE_API_METHOD": { "type": "string" },
+          "NIO_CHANGE_API_BODY": { "type": "string" },
+          "NIO_CHANGE_API_MODE": { "type": "string" },
+          "NIO_CHANGE_POLL_INTERVAL": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "GeneralConfig": {
+        "type": "object",
+        "required": ["NIO_POLL_INTERVAL", "WEB_PORT", "NIO_TRAY_DISPLAY"],
+        "properties": {
+          "NIO_POLL_INTERVAL": { "type": "string" },
+          "WEB_PORT": { "type": "string" },
+          "NIO_TRAY_DISPLAY": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "MapConfig": {
+        "type": "object",
+        "required": ["NIO_AMAP_WEB_SERVICE_KEY", "NIO_AMAP_JS_KEY", "NIO_AMAP_JS_SECURITY_CODE"],
+        "properties": {
+          "NIO_AMAP_WEB_SERVICE_KEY": { "type": "string" },
+          "NIO_AMAP_JS_KEY": { "type": "string" },
+          "NIO_AMAP_JS_SECURITY_CODE": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "ConfigResponse": {
+        "type": "object",
+        "required": ["ok", "path", "vehicle", "change", "general", "map"],
+        "properties": {
+          "ok": { "const": true },
+          "path": { "type": "string" },
+          "vehicle": { "$ref": "#/components/schemas/VehicleConfig" },
+          "change": { "$ref": "#/components/schemas/ChangeConfig" },
+          "general": { "$ref": "#/components/schemas/GeneralConfig" },
+          "map": { "$ref": "#/components/schemas/MapConfig" }
+        }
+      },
+      "ConfigSectionUpdate": {
+        "type": "object",
+        "description": "分段字符串键值：vehicle 为 VEHICLE_ENV_KEYS、change 为 CHANGE_ENV_KEYS、tray 为 NIO_TRAY_DISPLAY、map 为 MAP_ENV_KEYS；值等于遮罩占位值 •••••••• 时视为未修改。",
+        "additionalProperties": { "type": "string" }
+      },
+      "ConfigUpdateResponse": {
+        "type": "object",
+        "required": ["ok", "updated"],
+        "properties": {
+          "ok": { "const": true },
+          "updated": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "TriggerResponse": {
+        "type": "object",
+        "required": ["ok", "target", "at"],
+        "properties": {
+          "ok": { "const": true },
+          "target": { "type": "string", "enum": ["all", "vehicle", "change", "checkin"] },
+          "at": { "type": "integer" }
+        }
+      },
+      "TriggerErrorResponse": {
+        "type": "object",
+        "required": ["ok", "target", "error"],
+        "properties": {
+          "ok": { "const": false },
+          "target": { "type": "string", "enum": ["all", "vehicle", "change", "checkin"] },
+          "error": { "type": "string" }
+        }
+      }
+    }
+  }
+}

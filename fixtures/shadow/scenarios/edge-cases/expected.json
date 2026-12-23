@@ -1,0 +1,300 @@
+{
+  "scenario": "edge-cases",
+  "tz": "Asia/Shanghai",
+  "now": 1782950400000,
+  "outputs": {
+    "chargeDetail": {
+      "session": {
+        "id": "charge:shadow-edge:v1:1782838800000",
+        "profile": "shadow-edge",
+        "vehicleId": "v1",
+        "kind": "charge",
+        "source": "positions",
+        "startAt": 1782838800000,
+        "endAt": 1782838800000,
+        "durationMin": null,
+        "startSoc": 50,
+        "endSoc": 50,
+        "startRangeKm": 300,
+        "endRangeKm": 300,
+        "startMileage": 20010,
+        "endMileage": 20010,
+        "energyKwh": null,
+        "energySource": "none",
+        "maxPowerW": 3000,
+        "stationName": null,
+        "address": null,
+        "lat": 31.3,
+        "lng": 121.5,
+        "geofenceId": null,
+        "geofenceName": null,
+        "orderNo": null,
+        "orderCost": null,
+        "geofenceCost": null,
+        "manualCost": null,
+        "cost": null,
+        "costSource": "none",
+        "currency": "CNY",
+        "notes": null,
+        "confidence": "low",
+        "createdAt": 1782950400000,
+        "updatedAt": 1782950400000
+      },
+      "samples": [
+        {
+          "sampledAt": 1782838800000,
+          "powerW": 3000,
+          "soc": 50,
+          "rangeKm": 300,
+          "insideTemp": 24,
+          "outsideTemp": 20
+        }
+      ]
+    },
+    "driveDetail": {
+      "drive": {
+        "id": "drive:shadow-edge:v1:1782834720000",
+        "profile": "shadow-edge",
+        "vehicleId": "v1",
+        "startAt": 1782834720000,
+        "endAt": 1782835200000,
+        "startLat": 0,
+        "startLng": 0,
+        "endLat": 31.23,
+        "endLng": 121.43,
+        "distanceKm": 2.93,
+        "durationMin": 8,
+        "startSoc": 79,
+        "endSoc": 75,
+        "startRangeKm": 395,
+        "endRangeKm": 375,
+        "startMileage": 19990,
+        "endMileage": 19998,
+        "avgSpeedKmh": 21.95,
+        "maxSpeedKmh": 43.9,
+        "energyKwh": 3,
+        "outsideTempAvg": 15.4,
+        "insideTempAvg": 21.4
+      },
+      "positions": [
+        {
+          "sampledAt": 1782834840000,
+          "lat": 31.21,
+          "lng": 121.41,
+          "soc": 78,
+          "rangeKm": 390,
+          "mileage": 19992,
+          "vehicleState": 1,
+          "chargeState": 0
+        },
+        {
+          "sampledAt": 1782835080000,
+          "lat": 31.22,
+          "lng": 121.42,
+          "soc": 76,
+          "rangeKm": 380,
+          "mileage": 19996,
+          "vehicleState": 1,
+          "chargeState": 0
+        },
+        {
+          "sampledAt": 1782835200000,
+          "lat": 31.23,
+          "lng": 121.43,
+          "soc": 75,
+          "rangeKm": 375,
+          "mileage": 19998,
+          "vehicleState": 1,
+          "chargeState": 0
+        }
+      ]
+    },
+    "drives": [
+      {
+        "id": "drive:shadow-edge:v1:1782834720000",
+        "profile": "shadow-edge",
+        "vehicleId": "v1",
+        "startAt": 1782834720000,
+        "endAt": 1782835200000,
+        "startLat": 0,
+        "startLng": 0,
+        "endLat": 31.23,
+        "endLng": 121.43,
+        "distanceKm": 2.93,
+        "durationMin": 8,
+        "startSoc": 79,
+        "endSoc": 75,
+        "startRangeKm": 395,
+        "endRangeKm": 375,
+        "startMileage": 19990,
+        "endMileage": 19998,
+        "avgSpeedKmh": 21.95,
+        "maxSpeedKmh": 43.9,
+        "energyKwh": 3,
+        "outsideTempAvg": 15.4,
+        "insideTempAvg": 21.4
+      }
+    ],
+    "energySessions": {
+      "sessions": [
+        {
+          "id": "charge:shadow-edge:v1:1782838800000",
+          "profile": "shadow-edge",
+          "vehicleId": "v1",
+          "kind": "charge",
+          "source": "positions",
+          "startAt": 1782838800000,
+          "endAt": 1782838800000,
+          "durationMin": null,
+          "startSoc": 50,
+          "endSoc": 50,
+          "startRangeKm": 300,
+          "endRangeKm": 300,
+          "startMileage": 20010,
+          "endMileage": 20010,
+          "energyKwh": null,
+          "energySource": "none",
+          "maxPowerW": 3000,
+          "stationName": null,
+          "address": null,
+          "lat": 31.3,
+          "lng": 121.5,
+          "geofenceId": null,
+          "geofenceName": null,
+          "orderNo": null,
+          "orderCost": null,
+          "geofenceCost": null,
+          "manualCost": null,
+          "cost": null,
+          "costSource": "none",
+          "currency": "CNY",
+          "notes": null,
+          "confidence": "low",
+          "createdAt": 1782950400000,
+          "updatedAt": 1782950400000
+        }
+      ],
+      "total": 1
+    },
+    "energySummary": {
+      "sessionCount": 1,
+      "chargeCount": 1,
+      "swapCount": 0,
+      "energyKwh": 0,
+      "chargeEnergyKwh": 0,
+      "swapEnergyKwh": 0,
+      "cost": 0,
+      "chargeCost": 0,
+      "swapCost": 0,
+      "durationMin": 0,
+      "chargeDurationMin": 0,
+      "swapDurationMin": 0,
+      "from": null,
+      "to": null,
+      "currency": "CNY",
+      "avgCostPerKwh": null,
+      "monthly": [
+        {
+          "sessionCount": 1,
+          "chargeCount": 1,
+          "swapCount": 0,
+          "energyKwh": 0,
+          "chargeEnergyKwh": 0,
+          "swapEnergyKwh": 0,
+          "cost": 0,
+          "chargeCost": 0,
+          "swapCost": 0,
+          "durationMin": 0,
+          "chargeDurationMin": 0,
+          "swapDurationMin": 0,
+          "month": "2026-07"
+        }
+      ]
+    },
+    "geofences": [],
+    "states": [
+      {
+        "id": "state:shadow-edge:v1:1782834600000",
+        "profile": "shadow-edge",
+        "vehicleId": "v1",
+        "state": "parked",
+        "startAt": 1782834600000,
+        "endAt": 1782834720000
+      },
+      {
+        "id": "state:shadow-edge:v1:1782834720000",
+        "profile": "shadow-edge",
+        "vehicleId": "v1",
+        "state": "driving",
+        "startAt": 1782834720000,
+        "endAt": 1782835320000
+      },
+      {
+        "id": "state:shadow-edge:v1:1782835320000",
+        "profile": "shadow-edge",
+        "vehicleId": "v1",
+        "state": "parked",
+        "startAt": 1782835320000,
+        "endAt": 1782838800000
+      },
+      {
+        "id": "state:shadow-edge:v1:1782838800000",
+        "profile": "shadow-edge",
+        "vehicleId": "v1",
+        "state": "charging",
+        "startAt": 1782838800000,
+        "endAt": null
+      }
+    ],
+    "updates": [
+      {
+        "id": "update:shadow-edge:v1:2.2.0:1782835320000",
+        "profile": "shadow-edge",
+        "vehicleId": "v1",
+        "version": "2.2.0",
+        "startAt": 1782835320000,
+        "endAt": null
+      },
+      {
+        "id": "update:shadow-edge:v1:2.1.0:1782834600000",
+        "profile": "shadow-edge",
+        "vehicleId": "v1",
+        "version": "2.1.0",
+        "startAt": 1782834600000,
+        "endAt": 1782835320000
+      }
+    ],
+    "zeroBackfill": {
+      "profile": "shadow-edge-zero",
+      "vehicleId": "v1",
+      "positionsCount": 2,
+      "positionsMaxAt": 1782842700000,
+      "ordersCount": 0,
+      "ordersMaxUpdated": null,
+      "checkedAt": 1782950400000
+    },
+    "zeroSessions": {
+      "sessions": [],
+      "total": 0
+    },
+    "zeroSummary": {
+      "sessionCount": 0,
+      "chargeCount": 0,
+      "swapCount": 0,
+      "energyKwh": 0,
+      "chargeEnergyKwh": 0,
+      "swapEnergyKwh": 0,
+      "cost": 0,
+      "chargeCost": 0,
+      "swapCost": 0,
+      "durationMin": 0,
+      "chargeDurationMin": 0,
+      "swapDurationMin": 0,
+      "from": null,
+      "to": null,
+      "currency": "CNY",
+      "avgCostPerKwh": null,
+      "monthly": []
+    }
+  }
+}

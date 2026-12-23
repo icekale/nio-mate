@@ -142,7 +142,7 @@ export function buildDrives(positions: VehicleLogPosition[], usableKwh = DEFAULT
           first.soc !== null && last.soc !== null && first.soc > last.soc
             ? ((first.soc - last.soc) / 100) * usableKwh
             : null;
-        const profile = first.profile ?? "local";
+        const profile = first.profile || "local";
         drives.push({
           id: `drive:${profile}:${first.vehicleId}:${first.ts}`,
           profile,
@@ -194,7 +194,7 @@ export function buildStates(positions: VehicleLogPosition[]): VehicleStateRecord
   let current: VehicleStateRecord | null = null;
   for (const pos of sorted) {
     const state = stateOfPosition(pos);
-    const profile = pos.profile ?? "local";
+    const profile = pos.profile || "local";
     if (current && current.state === state) {
       current.endAt = pos.ts;
       continue;
@@ -222,7 +222,7 @@ export function buildSoftwareUpdates(positions: VehicleLogPosition[]): SoftwareU
     const version = pos.softwareVersion?.trim() || null;
     if (!version || version === lastVersion) continue;
     if (current) current.endAt = pos.ts;
-    const profile = pos.profile ?? "local";
+    const profile = pos.profile || "local";
     current = {
       id: `update:${profile}:${pos.vehicleId}:${version}:${pos.ts}`,
       profile,
@@ -286,7 +286,7 @@ function rebuildDerived(db: Parameters<Parameters<typeof withAnalyticsDb>[0]>[0]
 }
 
 export function recordVehicleLog(pos: VehicleLogPosition): void {
-  const profile = pos.profile ?? "local";
+  const profile = pos.profile || "local";
   withAnalyticsDb((db) => {
     db.prepare(`INSERT OR REPLACE INTO positions
       (profile, vehicle_id, sampled_at, lat, lng, soc, range_km, actual_range_km, mileage,

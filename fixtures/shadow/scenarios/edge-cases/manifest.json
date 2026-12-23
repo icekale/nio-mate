@@ -1,0 +1,286 @@
+{
+  "scenario": "edge-cases",
+  "tz": "Asia/Shanghai",
+  "now": 1782950400000,
+  "description": "无效 GPS（0,0 / null）、单样本充电、重复采样（同一时间戳）、跨零点软件版本变化、零会话 scope 与回填标记。",
+  "scope": {
+    "profile": "shadow-edge",
+    "vehicleId": "v1"
+  },
+  "steps": [
+    {
+      "op": "recordVehicleLog",
+      "positions": [
+        {
+          "profile": "shadow-edge",
+          "vehicleId": "v1",
+          "ts": 1782834600000,
+          "lat": 31.2,
+          "lng": 121.4,
+          "soc": 80,
+          "rangeKm": 400,
+          "actualRangeKm": 380,
+          "mileage": 19990,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 22,
+          "outsideTemp": 16,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-edge",
+          "vehicleId": "v1",
+          "ts": 1782834720000,
+          "lat": 0,
+          "lng": 0,
+          "soc": 79,
+          "rangeKm": 395,
+          "actualRangeKm": 375,
+          "mileage": 19990,
+          "vehicleState": 1,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 22,
+          "outsideTemp": 16,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-edge",
+          "vehicleId": "v1",
+          "ts": 1782834840000,
+          "lat": 31.21,
+          "lng": 121.41,
+          "soc": 78,
+          "rangeKm": 390,
+          "actualRangeKm": 370,
+          "mileage": 19992,
+          "vehicleState": 1,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 22,
+          "outsideTemp": 16,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-edge",
+          "vehicleId": "v1",
+          "ts": 1782834960000,
+          "lat": null,
+          "lng": null,
+          "soc": 77,
+          "rangeKm": 385,
+          "actualRangeKm": 365,
+          "mileage": 19994,
+          "vehicleState": 1,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 21,
+          "outsideTemp": 15,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-edge",
+          "vehicleId": "v1",
+          "ts": 1782835080000,
+          "lat": 31.22,
+          "lng": 121.42,
+          "soc": 76,
+          "rangeKm": 380,
+          "actualRangeKm": 360,
+          "mileage": 19996,
+          "vehicleState": 1,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 21,
+          "outsideTemp": 15,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-edge",
+          "vehicleId": "v1",
+          "ts": 1782835200000,
+          "lat": 31.23,
+          "lng": 121.43,
+          "soc": 75,
+          "rangeKm": 375,
+          "actualRangeKm": 355,
+          "mileage": 19998,
+          "vehicleState": 1,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 21,
+          "outsideTemp": 15,
+          "softwareVersion": "2.1.0"
+        },
+        {
+          "profile": "shadow-edge",
+          "vehicleId": "v1",
+          "ts": 1782835320000,
+          "lat": 31.23,
+          "lng": 121.43,
+          "soc": 75,
+          "rangeKm": 375,
+          "actualRangeKm": 355,
+          "mileage": 19998,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 21,
+          "outsideTemp": 15,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-edge",
+          "vehicleId": "v1",
+          "ts": 1782838800000,
+          "lat": 31.3,
+          "lng": 121.5,
+          "soc": 50,
+          "rangeKm": 300,
+          "actualRangeKm": 280,
+          "mileage": 20010,
+          "vehicleState": 3,
+          "chargeState": 1,
+          "chargingPowerW": 3000,
+          "insideTemp": 24,
+          "outsideTemp": 20,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-edge",
+          "vehicleId": "v1",
+          "ts": 1782838800000,
+          "lat": 31.3,
+          "lng": 121.5,
+          "soc": 50,
+          "rangeKm": 300,
+          "actualRangeKm": 280,
+          "mileage": 20010,
+          "vehicleState": 3,
+          "chargeState": 1,
+          "chargingPowerW": 3000,
+          "insideTemp": 24,
+          "outsideTemp": 20,
+          "softwareVersion": "2.2.0"
+        }
+      ]
+    },
+    {
+      "op": "recordVehicleLog",
+      "positions": [
+        {
+          "profile": "shadow-edge-zero",
+          "vehicleId": "v1",
+          "ts": 1782842400000,
+          "lat": 31.4,
+          "lng": 121.6,
+          "soc": 66,
+          "rangeKm": 320,
+          "actualRangeKm": 300,
+          "mileage": 500,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 20,
+          "outsideTemp": 14,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-edge-zero",
+          "vehicleId": "v1",
+          "ts": 1782842700000,
+          "lat": 31.4,
+          "lng": 121.6,
+          "soc": 65,
+          "rangeKm": 315,
+          "actualRangeKm": 295,
+          "mileage": 500,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 20,
+          "outsideTemp": 14,
+          "softwareVersion": "2.2.0"
+        }
+      ]
+    },
+    {
+      "op": "syncEnergyFromPositions"
+    },
+    {
+      "op": "ensureEnergyBackfilled",
+      "scope": {
+        "profile": "shadow-edge-zero",
+        "vehicleId": "v1"
+      }
+    },
+    {
+      "op": "ensureEnergyBackfilled",
+      "scope": {
+        "profile": "shadow-edge-zero",
+        "vehicleId": "v1"
+      }
+    }
+  ],
+  "queries": [
+    {
+      "name": "drives",
+      "type": "listDrives"
+    },
+    {
+      "name": "driveDetail",
+      "type": "getDriveDetail",
+      "id": "drive:shadow-edge:v1:1782834720000"
+    },
+    {
+      "name": "states",
+      "type": "listVehicleStates"
+    },
+    {
+      "name": "updates",
+      "type": "listSoftwareUpdates"
+    },
+    {
+      "name": "energySessions",
+      "type": "listEnergySessions"
+    },
+    {
+      "name": "chargeDetail",
+      "type": "getEnergySession",
+      "id": "charge:shadow-edge:v1:1782838800000"
+    },
+    {
+      "name": "energySummary",
+      "type": "summarizeEnergy"
+    },
+    {
+      "name": "geofences",
+      "type": "listGeofences"
+    },
+    {
+      "name": "zeroSessions",
+      "type": "listEnergySessions",
+      "scope": {
+        "profile": "shadow-edge-zero",
+        "vehicleId": "v1"
+      }
+    },
+    {
+      "name": "zeroSummary",
+      "type": "summarizeEnergy",
+      "scope": {
+        "profile": "shadow-edge-zero",
+        "vehicleId": "v1"
+      }
+    },
+    {
+      "name": "zeroBackfill",
+      "type": "energyBackfillState",
+      "scope": {
+        "profile": "shadow-edge-zero",
+        "vehicleId": "v1"
+      }
+    }
+  ]
+}

@@ -83,7 +83,7 @@ function serveFile(res: http.ServerResponse, filePath: string): boolean {
 }
 
 function currentProfileName(): string {
-  return activeSession()?.login?.profile ?? "local";
+  return activeSession()?.login?.profile || "local";
 }
 
 function backupTargets(): Record<string, string> {
@@ -459,21 +459,21 @@ export function createAppServices(opts: AppServerOptions) {
 
       if (pathname === "/api/drives" && method === "GET") {
         noCache(res);
-        const vehicleId = activeSession()?.login?.vehicleId ?? "default";
+        const vehicleId = activeSession()?.login?.vehicleId || "default";
         json(res, 200, { ok: true, drives: listDrives(currentProfileName(), vehicleId) });
         return;
       }
 
       if (pathname === "/api/vehicle-states" && method === "GET") {
         noCache(res);
-        const vehicleId = activeSession()?.login?.vehicleId ?? "default";
+        const vehicleId = activeSession()?.login?.vehicleId || "default";
         json(res, 200, { ok: true, states: listVehicleStates(currentProfileName(), vehicleId) });
         return;
       }
 
       if (pathname === "/api/software-updates" && method === "GET") {
         noCache(res);
-        const vehicleId = activeSession()?.login?.vehicleId ?? "default";
+        const vehicleId = activeSession()?.login?.vehicleId || "default";
         json(res, 200, { ok: true, updates: listSoftwareUpdates(currentProfileName(), vehicleId) });
         return;
       }
@@ -489,7 +489,7 @@ export function createAppServices(opts: AppServerOptions) {
           json(res, 400, { ok: false, error: filters.error });
           return;
         }
-        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId || "default" };
         ensureEnergyBackfilled(scope);
         json(res, 200, {
           ok: true,
@@ -515,7 +515,7 @@ export function createAppServices(opts: AppServerOptions) {
           json(res, 400, { ok: false, error: "分页参数无效" });
           return;
         }
-        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId || "default" };
         ensureEnergyBackfilled(scope);
         const result = listEnergySessions(scope, {
           kind: filters.kind, from: filters.from, to: filters.to, limit: paging.limit, offset: paging.offset,
@@ -548,7 +548,7 @@ export function createAppServices(opts: AppServerOptions) {
           json(res, 400, { ok: false, error: validated.error });
           return;
         }
-        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId || "default" };
         ensureEnergyBackfilled(scope);
         let session;
         try {
@@ -577,7 +577,7 @@ export function createAppServices(opts: AppServerOptions) {
           json(res, 400, { ok: false, error: "请求路径无效" });
           return;
         }
-        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId || "default" };
         ensureEnergyBackfilled(scope);
         const detail = getEnergySession(scope, id);
         if (!detail) {
@@ -591,7 +591,7 @@ export function createAppServices(opts: AppServerOptions) {
       if (pathname === "/api/geofences") {
         noCache(res);
         if (method === "GET") {
-          const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+          const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId || "default" };
           json(res, 200, { ok: true, geofences: listGeofences(scope) });
           return;
         }
@@ -612,7 +612,7 @@ export function createAppServices(opts: AppServerOptions) {
             json(res, 400, { ok: false, error: "地理围栏参数无效" });
             return;
           }
-          const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+          const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId || "default" };
           try {
             const geofence = createGeofence(scope, fields.fields as GeofenceInput);
             json(res, 201, { ok: true, geofence });
@@ -637,7 +637,7 @@ export function createAppServices(opts: AppServerOptions) {
           json(res, 400, { ok: false, error: "请求路径无效" });
           return;
         }
-        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId || "default" };
         if (method === "DELETE") {
           const deleted = deleteGeofence(scope, id);
           if (!deleted) {
@@ -682,7 +682,7 @@ export function createAppServices(opts: AppServerOptions) {
           json(res, 400, { ok: false, error: "请求路径无效" });
           return;
         }
-        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId ?? "default" };
+        const scope = { profile: currentProfileName(), vehicleId: activeSession()?.login?.vehicleId || "default" };
         const detail = getDriveDetail(scope, id);
         if (!detail) {
           json(res, 404, { ok: false, error: "not_found" });
@@ -694,7 +694,7 @@ export function createAppServices(opts: AppServerOptions) {
 
       if (pathname === "/api/car-settings") {
         noCache(res);
-        const vehicleId = activeSession()?.login?.vehicleId ?? "default";
+        const vehicleId = activeSession()?.login?.vehicleId || "default";
         if (method === "GET") {
           json(res, 200, { ok: true, settings: readCarSettings(currentProfileName(), vehicleId) });
           return;

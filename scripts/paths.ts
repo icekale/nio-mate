@@ -1,5 +1,6 @@
 import path from "node:path";
 import { activeSession } from "./nio-session.js";
+import { resolveVehicleDataDir } from "./scope.js";
 
 /** 运行时解析，避免 Electron 打包后 cwd=/ 时在模块加载阶段固定成 /data */
 export function getProjectRoot(): string {
@@ -8,9 +9,7 @@ export function getProjectRoot(): string {
 
 export function getDataDir(): string {
   const base = process.env.NIO_DATA_DIR ?? path.join(getProjectRoot(), "data");
-  const account = activeSession()?.login;
-  if (!account) return base;
-  return path.join(path.dirname(base), "profiles", account.profile, account.vehicleId ?? "account");
+  return resolveVehicleDataDir(base, activeSession()?.login);
 }
 
 export function getVehicleFile(): string {

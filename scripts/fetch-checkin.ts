@@ -52,7 +52,7 @@ export function persistCheckinFromPayload(
     history.sort((a, b) => String(a.day).localeCompare(String(b.day)));
     writeJsonAtomic(historyFile, history.slice(-400));
     recordCheckinHistory({
-      profile: activeSession()?.login?.profile, day, checkedIn: extracted.checked_in,
+      profile: activeSession()?.login?.profile || undefined, day, checkedIn: extracted.checked_in,
       continuousDays: extracted.continuous_days, source, at: Date.now(),
     });
   }

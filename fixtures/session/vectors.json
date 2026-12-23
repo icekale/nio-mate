@@ -1,0 +1,476 @@
+{
+  "meta": {
+    "contract": "docs/contracts/session-format.md",
+    "sources": [
+      "scripts/local-crypto.ts",
+      "scripts/nio-session.ts",
+      "apps/session/storage.ts",
+      "apps/session/account.ts",
+      "apps/session/server.ts",
+      "electron/nio-account.ts",
+      "electron/main.ts"
+    ],
+    "encoding": "所有 base64 字段均为 Node Buffer.toString('base64') 标准 Base64；hex 为小写。",
+    "notes": [
+      "两套 envelope 都是 AES-256-GCM、12 字节 IV、16 字节 tag、无 AAD、32 字节 key；固定 key + 固定 IV 的向量可同时校验两侧实现。",
+      "Electron 当前由 scripts/local-crypto.ts#loadOrCreateLocalKey 在 key 缺失或损坏时静默生成新 key 并覆盖；本契约冻结的目标行为是：已存在密文时 key 缺失/损坏/长度不对必须报错，不得创建或覆盖 key。详见 keyMatrix；本阶段只冻结契约，不改生产代码。",
+      "目标权限为目录 0700、文件 0600。当前 Docker 进程以 process.umask(0o077) 启动，AccountStore 写 key 与密文文件时显式 mode 0o600；当前 Electron 只显式设置 session.key 为 0600，session 文件经 writeFileAtomic 写入但未显式设置 0600，目录权限依赖运行环境。",
+      "会话迁移必须先于加载 key：electron/main.ts#getUserPaths 先调用 migrateLegacyUserData 复制 session 与 key，随后 installAccount 才读取 nio-session.enc 与 session.key。"
+    ]
+  },
+  "key": {
+    "bytes": 32,
+    "base64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+  },
+  "electron": {
+    "file": "nio-session.enc",
+    "keyFile": "session.key",
+    "keyEncoding": "base64 text (trimmed), 32 decoded bytes",
+    "envelopeFields": ["v", "alg", "iv", "tag", "data"],
+    "algorithm": "aes-256-gcm",
+    "aad": null,
+    "ivBytes": 12,
+    "tagBytes": 16,
+    "vector": {
+      "name": "fixed-key-fixed-iv-v2-envelope",
+      "iv": "obLD1OX2BxgpOktc",
+      "tag": "ia22qntNI+nfQUB7atl3GA==",
+      "data": "eQQVlvRXCeqOJ0/jVQAzcuqvzLVHJmbhmEgwtzny1gUAnuCgEH0rWVI2Nz7Z8f/HV4HUDwwtjfDjnpLOWYGWey44M9kmc74JD2F6ry/BDE/lE7xuoxN9ErI21g==",
+      "plaintext": "{\"token\":\"vector-token-0123456789\",\"profile\":\"profile-vector\",\"vehicleId\":\"vehicle-vector\"}",
+      "envelope": {
+        "v": 2,
+        "alg": "aes-256-gcm",
+        "iv": "obLD1OX2BxgpOktc",
+        "tag": "ia22qntNI+nfQUB7atl3GA==",
+        "data": "eQQVlvRXCeqOJ0/jVQAzcuqvzLVHJmbhmEgwtzny1gUAnuCgEH0rWVI2Nz7Z8f/HV4HUDwwtjfDjnpLOWYGWey44M9kmc74JD2F6ry/BDE/lE7xuoxN9ErI21g=="
+      },
+      "envelopeJson": "{\"v\":2,\"alg\":\"aes-256-gcm\",\"iv\":\"obLD1OX2BxgpOktc\",\"tag\":\"ia22qntNI+nfQUB7atl3GA==\",\"data\":\"eQQVlvRXCeqOJ0/jVQAzcuqvzLVHJmbhmEgwtzny1gUAnuCgEH0rWVI2Nz7Z8f/HV4HUDwwtjfDjnpLOWYGWey44M9kmc74JD2F6ry/BDE/lE7xuoxN9ErI21g==\"}",
+      "hex": {
+        "iv": "a1b2c3d4e5f60718293a4b5c",
+        "tag": "89adb6aa7b4d23e9df41407b6ad97718",
+        "data": "79041596f45709ea8e274fe355003372eaafccb5472666e1984830b739f2d605009ee0a0107d2b595236373ed9f1ffc75781d40f0c2d8df0e39e92ce5981967b2e3833d92673be090f617aaf2fc10c4fe513bc6ea3137d12b236d6"
+      }
+    }
+  },
+  "docker": {
+    "file": "/data/session.enc",
+    "keyFile": "/keys/session.key",
+    "keyEncoding": "raw 32 bytes (no base64, no trim)",
+    "layout": "iv(12) | tag(16) | ciphertext",
+    "algorithm": "aes-256-gcm",
+    "aad": null,
+    "ivBytes": 12,
+    "tagBytes": 16,
+    "headerBytes": 28,
+    "vector": {
+      "name": "fixed-key-fixed-iv-raw-account",
+      "iv": "obLD1OX2BxgpOktc",
+      "tag": "9Bop4k3a//6eo3NQTtFhHA==",
+      "ciphertext": "eQQRi/BQAuqOJ13pVR85cuqtxr1WJznzhVhtoTb1nA==",
+      "plaintext": "{\"probe\":\"docker-vector\",\"n\":1}",
+      "expected": {
+        "probe": "docker-vector",
+        "n": 1
+      },
+      "raw": "obLD1OX2BxgpOktc9Bop4k3a//6eo3NQTtFhHHkEEYvwUALqjidd6VUfOXLqrca9Vic584VYbaE29Zw=",
+      "hex": {
+        "iv": "a1b2c3d4e5f60718293a4b5c",
+        "tag": "f41a29e24ddafffe9ea373504ed1611c",
+        "ciphertext": "7904118bf05002ea8e275de9551f3972eaadc6bd562739f385586da136f59c",
+        "raw": "a1b2c3d4e5f60718293a4b5cf41a29e24ddafffe9ea373504ed1611c7904118bf05002ea8e275de9551f3972eaadc6bd562739f385586da136f59c"
+      }
+    }
+  },
+  "profile": {
+    "rule": "login.userId ? sha256(userId).hex.slice(0, 24) : randomUUID()",
+    "length": 24,
+    "cases": [
+      {
+        "userId": "user-1",
+        "profile": "c6c289e49e9c05b214586038"
+      },
+      {
+        "userId": "fixture-user-42",
+        "profile": "564662667b7ce15b91f7dbc6"
+      }
+    ]
+  },
+  "vehicleKey": {
+    "rule": "sha256(login.profile + ':' + vehicleId).hex.slice(0, 24)",
+    "length": 24,
+    "cases": [
+      {
+        "profile": "c6c289e49e9c05b214586038",
+        "vehicleId": "vehicle-1",
+        "key": "55a9ba452fda01959a6639e7"
+      },
+      {
+        "profile": "564662667b7ce15b91f7dbc6",
+        "vehicleId": "car-one",
+        "key": "db53efbc1216241a0e3ac5fe"
+      }
+    ]
+  },
+  "parseWebLogin": [
+    {
+      "name": "access_token_wins_over_aliases",
+      "value": "{\"access_token\":\"token-access-0123456789\",\"accessToken\":\"token-camel-0123456789\",\"token\":\"token-plain-0123456789\",\"user_id\":\"u-1\",\"expires_at\":1900000000}",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "token-access-0123456789",
+        "expiresAt": 1900000000000,
+        "userId": "u-1"
+      }
+    },
+    {
+      "name": "accessToken_fallback",
+      "value": "{\"accessToken\":\"token-camel-0123456789\",\"token\":\"token-plain-0123456789\",\"expiresAt\":1900000000000,\"userId\":\"u-2\"}",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "token-camel-0123456789",
+        "expiresAt": 1900000000000,
+        "userId": "u-2"
+      }
+    },
+    {
+      "name": "token_fallback_and_account_id",
+      "value": "{\"token\":\"token-plain-0123456789\",\"account_id\":\"acct-3\",\"expire_time\":1800000000}",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "token-plain-0123456789",
+        "expiresAt": 1800000000000,
+        "userId": "acct-3"
+      }
+    },
+    {
+      "name": "missing_user_identity_is_empty_string",
+      "value": "{\"token\":\"token-plain-0123456789\"}",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "token-plain-0123456789",
+        "expiresAt": null,
+        "userId": ""
+      }
+    },
+    {
+      "name": "expires_at_seconds",
+      "value": "{\"token\":\"token-plain-0123456789\",\"expires_at\":1900000000}",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "token-plain-0123456789",
+        "expiresAt": 1900000000000,
+        "userId": ""
+      }
+    },
+    {
+      "name": "expires_at_milliseconds",
+      "value": "{\"token\":\"token-plain-0123456789\",\"expires_at\":1900000000000}",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "token-plain-0123456789",
+        "expiresAt": 1900000000000,
+        "userId": ""
+      }
+    },
+    {
+      "name": "expire_time_fallback_when_expires_at_null",
+      "value": "{\"token\":\"token-plain-0123456789\",\"expires_at\":null,\"expire_time\":1800000000}",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "token-plain-0123456789",
+        "expiresAt": 1800000000000,
+        "userId": ""
+      }
+    },
+    {
+      "name": "expiresAt_fallback",
+      "value": "{\"token\":\"token-plain-0123456789\",\"expires_at\":null,\"expire_time\":null,\"expiresAt\":1850000000}",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "token-plain-0123456789",
+        "expiresAt": 1850000000000,
+        "userId": ""
+      }
+    },
+    {
+      "name": "expires_at_zero_is_null",
+      "value": "{\"token\":\"token-plain-0123456789\",\"expires_at\":0}",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "token-plain-0123456789",
+        "expiresAt": null,
+        "userId": ""
+      }
+    },
+    {
+      "name": "expires_at_non_numeric_is_null",
+      "value": "{\"token\":\"token-plain-0123456789\",\"expires_at\":\"abc\"}",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "token-plain-0123456789",
+        "expiresAt": null,
+        "userId": ""
+      }
+    },
+    {
+      "name": "jwt_exp_overrides_expires_at",
+      "value": "{\"access_token\":\"eyJhbGciOiJub25lIn0.eyJleHAiOjE5MDAwMDAwMDAsInN1YiI6InUifQ.sig\",\"user_id\":\"jwt-user\",\"expires_at\":1700000000}",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "eyJhbGciOiJub25lIn0.eyJleHAiOjE5MDAwMDAwMDAsInN1YiI6InUifQ.sig",
+        "expiresAt": 1900000000000,
+        "userId": "jwt-user"
+      }
+    },
+    {
+      "name": "jwt_malformed_payload_keeps_expires_at",
+      "value": "{\"access_token\":\"eyJhbGciOiJub25lIn0.bm90LWpzb24.sig\",\"expires_at\":1700000000}",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "eyJhbGciOiJub25lIn0.bm90LWpzb24.sig",
+        "expiresAt": 1700000000000,
+        "userId": ""
+      }
+    },
+    {
+      "name": "jwt_non_numeric_exp_keeps_expires_at",
+      "value": "{\"access_token\":\"eyJhbGciOiJub25lIn0.eyJleHAiOiJub3QtYS1udW1iZXIiLCJzdWIiOiJ1In0.sig\",\"expires_at\":1700000000}",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "eyJhbGciOiJub25lIn0.eyJleHAiOiJub3QtYS1udW1iZXIiLCJzdWIiOiJ1In0.sig",
+        "expiresAt": 1700000000000,
+        "userId": ""
+      }
+    },
+    {
+      "name": "jwt_missing_exp_keeps_expires_at",
+      "value": "{\"access_token\":\"eyJhbGciOiJub25lIn0.eyJzdWIiOiJ1In0.sig\",\"expires_at\":1700000000}",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ1In0.sig",
+        "expiresAt": 1700000000000,
+        "userId": ""
+      }
+    },
+    {
+      "name": "jwt_two_parts_not_decoded",
+      "value": "{\"access_token\":\"eyJhbGciOiJub25lIn0.eyJleHAiOjE5MDAwMDAwMDB9\",\"expires_at\":1700000000}",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "eyJhbGciOiJub25lIn0.eyJleHAiOjE5MDAwMDAwMDB9",
+        "expiresAt": 1700000000000,
+        "userId": ""
+      }
+    },
+    {
+      "name": "cookie_expiry_min_seconds",
+      "value": "{\"access_token\":\"token-plain-0123456789\",\"expires_at\":1900000000}",
+      "cookieExpiry": 1800000000,
+      "expected": {
+        "token": "token-plain-0123456789",
+        "expiresAt": 1800000000000,
+        "userId": ""
+      }
+    },
+    {
+      "name": "cookie_expiry_min_milliseconds",
+      "value": "{\"access_token\":\"token-plain-0123456789\",\"expires_at\":1900000000000}",
+      "cookieExpiry": 1800000000000,
+      "expected": {
+        "token": "token-plain-0123456789",
+        "expiresAt": 1800000000000,
+        "userId": ""
+      }
+    },
+    {
+      "name": "cookie_expiry_used_when_token_has_no_expiry",
+      "value": "{\"access_token\":\"token-plain-0123456789\"}",
+      "cookieExpiry": 2000000000,
+      "expected": {
+        "token": "token-plain-0123456789",
+        "expiresAt": 2000000000000,
+        "userId": ""
+      }
+    },
+    {
+      "name": "cookie_expiry_larger_keeps_token_expiry",
+      "value": "{\"access_token\":\"token-plain-0123456789\",\"expires_at\":1900000000}",
+      "cookieExpiry": 2000000000,
+      "expected": {
+        "token": "token-plain-0123456789",
+        "expiresAt": 1900000000000,
+        "userId": ""
+      }
+    },
+    {
+      "name": "cookie_expiry_zero_is_ignored",
+      "value": "{\"access_token\":\"token-plain-0123456789\",\"expires_at\":1900000000}",
+      "cookieExpiry": 0,
+      "expected": {
+        "token": "token-plain-0123456789",
+        "expiresAt": 1900000000000,
+        "userId": ""
+      }
+    },
+    {
+      "name": "uri_encoded_cookie_value",
+      "value": "%7B%22access_token%22%3A%22encoded-token-0123456789%22%2C%22user_id%22%3A%22enc-user%22%2C%22expires_at%22%3A1900000000%7D",
+      "cookieExpiry": null,
+      "expected": {
+        "token": "encoded-token-0123456789",
+        "expiresAt": 1900000000000,
+        "userId": "enc-user"
+      }
+    },
+    {
+      "name": "invalid_token_with_space",
+      "value": "{\"access_token\":\"invalid token\"}",
+      "cookieExpiry": null,
+      "expected": null
+    },
+    {
+      "name": "invalid_token_too_short",
+      "value": "{\"access_token\":\"short\"}",
+      "cookieExpiry": null,
+      "expected": null
+    },
+    {
+      "name": "invalid_token_character",
+      "value": "{\"access_token\":\"token@0123456789\"}",
+      "cookieExpiry": null,
+      "expected": null
+    },
+    {
+      "name": "invalid_uri_escape",
+      "value": "%ZZ",
+      "cookieExpiry": null,
+      "expected": null
+    },
+    {
+      "name": "invalid_json",
+      "value": "not-json",
+      "cookieExpiry": null,
+      "expected": null
+    }
+  ],
+  "dashAuth": {
+    "algorithm": "HMAC-SHA256",
+    "secret": "fixture-web-password",
+    "message": "nio-mate-web-auth-v1",
+    "hex": "bc328d92754c8d838e30097d1bb006bbb5d0808c126e2d5ad565dc0c9b80378e"
+  },
+  "dashView": {
+    "rule": "crypto.randomBytes(32).toString('hex')",
+    "length": 64,
+    "pattern": "^[0-9a-f]{64}$",
+    "sample": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "cookies": {
+    "dash_auth": {
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "path": "/",
+      "maxAgeSec": 2592000,
+      "setCookie": "dash_auth=<authToken()>; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000"
+    },
+    "dash_view": {
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "path": "/",
+      "maxAgeSec": 300,
+      "setCookie": "dash_view=<owner>; HttpOnly; SameSite=Strict; Path=/; Max-Age=300"
+    },
+    "authFailureLimit": 10,
+    "authFailureWindowMs": 600000,
+    "authRequestBodyMaxBytes": 4096
+  },
+  "shapes": {
+    "loginDevice": {
+      "deviceId": "k3x9-a1b2c3d4e5f6g7h8i9j0k1l",
+      "terminal": "{\"name\":\"otherH5\",\"model\":\"other\"}"
+    },
+    "savedLogin": {
+      "token": "vector-token-0123456789",
+      "expiresAt": 1900000000000,
+      "userId": "user-1",
+      "deviceId": "k3x9-a1b2c3d4e5f6g7h8i9j0k1l",
+      "profile": "c6c289e49e9c05b214586038",
+      "cars": [
+        {
+          "id": "vehicle-1",
+          "name": "ET5",
+          "model": "ET5"
+        }
+      ],
+      "vehicleId": "vehicle-1",
+      "lastRenewedAt": null,
+      "partition": 0
+    },
+    "savedAccount": {
+      "login": {
+        "token": "vector-token-0123456789",
+        "expiresAt": 1900000000000,
+        "userId": "user-1",
+        "deviceId": "k3x9-a1b2c3d4e5f6g7h8i9j0k1l",
+        "profile": "c6c289e49e9c05b214586038",
+        "cars": [
+          {
+            "id": "vehicle-1",
+            "name": "ET5",
+            "model": "ET5"
+          }
+        ],
+        "vehicleId": "vehicle-1",
+        "lastRenewedAt": null,
+        "partition": 0
+      },
+      "state": {
+        "cookies": [],
+        "origins": []
+      },
+      "checkedAt": null,
+      "rotatedAt": null,
+      "extendedAt": null,
+      "nextAt": 1899999400000,
+      "result": "initial"
+    }
+  },
+  "keyMatrix": [
+    {
+      "hasCiphertext": false,
+      "keyState": "missing",
+      "target": "生成 32 字节随机 key 并写入 0600 文件。",
+      "currentDesktop": "生成 32 字节随机 key，写入 base64 文本，mode 0600。",
+      "currentDocker": "生成 32 字节随机 key，writeFileSync flag 'wx'、mode 0600。"
+    },
+    {
+      "hasCiphertext": true,
+      "keyState": "missing",
+      "target": "报错；不得创建、重建或覆盖 key，保留现有密文。",
+      "currentDesktop": "loadOrCreateLocalKey 静默生成新 key 并覆盖；decryptLocal 失败，界面提示重新登录（相对目标行为的有意变更）。",
+      "currentDocker": "readFileSync(keyFile) 抛出 ENOENT；不创建或覆盖 key，保留密文。"
+    },
+    {
+      "hasCiphertext": true,
+      "keyState": "corrupt_or_wrong_length",
+      "target": "报错；保留已有 key 文件与密文，不得静默重建。",
+      "currentDesktop": "loadOrCreateLocalKey 因解码长度不是 32 而静默生成新 key 并覆盖；decryptLocal 失败（相对目标行为的有意变更）。",
+      "currentDocker": "key 长度 !== 32 抛出错误 '无效的会话密钥'；不覆盖 key 或密文。"
+    },
+    {
+      "hasCiphertext": false,
+      "keyState": "valid",
+      "target": "复用已有 32 字节 key。",
+      "currentDesktop": "复用已有 key，并尝试 chmod 0600。",
+      "currentDocker": "复用已有 key。"
+    },
+    {
+      "hasCiphertext": true,
+      "keyState": "valid",
+      "target": "解密；认证失败或 JSON 解析失败时报错，不得重建 key 或覆盖密文。",
+      "currentDesktop": "decryptLocal 成功则返回明文；失败返回 null，界面提示重新登录。",
+      "currentDocker": "AccountStore.read 成功返回 SavedAccount；认证失败或损坏抛出异常。"
+    }
+  ]
+}

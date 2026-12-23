@@ -87,8 +87,8 @@ export async function persistVehicle(
   const extraNotes = await enrichVehicleFromExtraApis(normalized);
   const snap = snapshotFromPayload(normalized);
   recordAuthSlot(slot, true);
-  const profile = login?.profile ?? "local";
-  const vehicleId = login?.vehicleId ?? "default";
+  const profile = login?.profile || "local";
+  const vehicleId = login?.vehicleId || "default";
 
   const dataDir = getDataDir();
   fs.mkdirSync(dataDir, { recursive: true });

@@ -1,0 +1,358 @@
+{
+  "scenario": "swap-order-enrichment",
+  "tz": "Asia/Shanghai",
+  "now": 1781078400000,
+  "description": "3 笔已完成换电订单 + 邻近位置 + 围栏：SOC 括号能量、采样窗口、地址/站点、费用优先级（订单 > 围栏、手动 > 订单 > 围栏，清除手动回退）。",
+  "scope": {
+    "profile": "shadow-swap",
+    "vehicleId": "v1"
+  },
+  "steps": [
+    {
+      "op": "recordOrdersToDb",
+      "orders": [
+        {
+          "orderType": "pe_shaman_change",
+          "orderName": "换电",
+          "createTime": 1781056800,
+          "orderStatus": "100",
+          "orderStatusName": "已完成",
+          "orderNo": "SW-ENRICH-1",
+          "vinCode": "TESTVIN0000000001",
+          "vehicleId": "v1",
+          "resourceAddress": "上海虹桥蔚来换电站",
+          "priceCash": "30",
+          "payDesc": "换电 30 元",
+          "extendInfo": {
+            "order_finish_info": {
+              "finish_time": 1781057280
+            },
+            "paymentInfo": [
+              {
+                "amount": 30,
+                "name": "换电服务费"
+              }
+            ]
+          }
+        },
+        {
+          "orderType": "pe_shaman_change",
+          "orderName": "换电",
+          "createTime": 1781064000,
+          "orderStatus": "1000",
+          "orderStatusName": "已完成",
+          "orderNo": "SW-ENRICH-2",
+          "vinCode": "TESTVIN0000000001",
+          "vehicleId": "v1",
+          "resourceAddress": "上海嘉定蔚来换电站",
+          "extendInfo": {
+            "order_finish_info": {
+              "finish_time": 1781064360
+            }
+          }
+        },
+        {
+          "orderType": "pe_shaman_change",
+          "orderName": "换电",
+          "createTime": 1781071200,
+          "orderStatus": "100",
+          "orderStatusName": "已完成",
+          "orderNo": "SW-ENRICH-3",
+          "vinCode": "TESTVIN0000000001",
+          "vehicleId": "v1",
+          "resourceAddress": "上海安亭蔚来换电站",
+          "priceCash": "28.8",
+          "extendInfo": {
+            "order_finish_info": {
+              "finish_time": 1781071500
+            }
+          }
+        },
+        {
+          "orderType": "pe_shaman_change",
+          "orderName": "换电",
+          "createTime": 1781049600,
+          "orderStatus": "255",
+          "orderStatusName": "已取消",
+          "orderNo": "SW-ENRICH-CANCELLED",
+          "vehicleId": "v1",
+          "resourceAddress": "上海虹桥蔚来换电站"
+        },
+        {
+          "orderType": "pe_shaman",
+          "orderName": "充电",
+          "createTime": 1781065800,
+          "orderStatus": "100",
+          "orderStatusName": "已完成",
+          "orderNo": "CH-ENRICH-1",
+          "vehicleId": "v1"
+        }
+      ]
+    },
+    {
+      "op": "recordVehicleLog",
+      "positions": [
+        {
+          "profile": "shadow-swap",
+          "vehicleId": "v1",
+          "ts": 1781055000000,
+          "lat": 31.25,
+          "lng": 121.5,
+          "soc": 30,
+          "rangeKm": 150,
+          "actualRangeKm": 140,
+          "mileage": 11970,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 23,
+          "outsideTemp": 20,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-swap",
+          "vehicleId": "v1",
+          "ts": 1781056680000,
+          "lat": 31.25,
+          "lng": 121.5,
+          "soc": 25,
+          "rangeKm": 130,
+          "actualRangeKm": 120,
+          "mileage": 11998,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 23,
+          "outsideTemp": 20,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-swap",
+          "vehicleId": "v1",
+          "ts": 1781056920000,
+          "lat": 31.2302,
+          "lng": 121.4802,
+          "soc": 40,
+          "rangeKm": 200,
+          "actualRangeKm": 185,
+          "mileage": 12002,
+          "vehicleState": 4,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 23,
+          "outsideTemp": 20,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-swap",
+          "vehicleId": "v1",
+          "ts": 1781057520000,
+          "lat": 31.25,
+          "lng": 121.5,
+          "soc": 60,
+          "rangeKm": 290,
+          "actualRangeKm": 270,
+          "mileage": 12012,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 23,
+          "outsideTemp": 20,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-swap",
+          "vehicleId": "v1",
+          "ts": 1781058000000,
+          "lat": 31.25,
+          "lng": 121.5,
+          "soc": 62,
+          "rangeKm": 300,
+          "actualRangeKm": 280,
+          "mileage": 12020,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 23,
+          "outsideTemp": 20,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-swap",
+          "vehicleId": "v1",
+          "ts": 1781063880000,
+          "lat": 31.25,
+          "lng": 121.5,
+          "soc": 40,
+          "rangeKm": 200,
+          "actualRangeKm": 185,
+          "mileage": 12118,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 23,
+          "outsideTemp": 20,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-swap",
+          "vehicleId": "v1",
+          "ts": 1781064120000,
+          "lat": 31.2304,
+          "lng": 121.4801,
+          "soc": 50,
+          "rangeKm": 245,
+          "actualRangeKm": 225,
+          "mileage": 12122,
+          "vehicleState": 4,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 23,
+          "outsideTemp": 20,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-swap",
+          "vehicleId": "v1",
+          "ts": 1781064600000,
+          "lat": 31.25,
+          "lng": 121.5,
+          "soc": 70,
+          "rangeKm": 340,
+          "actualRangeKm": 315,
+          "mileage": 12130,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 23,
+          "outsideTemp": 20,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-swap",
+          "vehicleId": "v1",
+          "ts": 1781071080000,
+          "lat": 31.25,
+          "lng": 121.5,
+          "soc": 35,
+          "rangeKm": 175,
+          "actualRangeKm": 160,
+          "mileage": 12238,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 23,
+          "outsideTemp": 20,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-swap",
+          "vehicleId": "v1",
+          "ts": 1781071320000,
+          "lat": 31.2301,
+          "lng": 121.48,
+          "soc": 45,
+          "rangeKm": 220,
+          "actualRangeKm": 200,
+          "mileage": 12242,
+          "vehicleState": 4,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 23,
+          "outsideTemp": 20,
+          "softwareVersion": "2.2.0"
+        },
+        {
+          "profile": "shadow-swap",
+          "vehicleId": "v1",
+          "ts": 1781071800000,
+          "lat": 31.25,
+          "lng": 121.5,
+          "soc": 65,
+          "rangeKm": 315,
+          "actualRangeKm": 292,
+          "mileage": 12250,
+          "vehicleState": 2,
+          "chargeState": 0,
+          "chargingPowerW": 0,
+          "insideTemp": 23,
+          "outsideTemp": 20,
+          "softwareVersion": "2.2.0"
+        }
+      ]
+    },
+    {
+      "op": "createGeofence",
+      "input": {
+        "name": "虹桥换电站围栏",
+        "lat": 31.23,
+        "lng": 121.48,
+        "radiusM": 400,
+        "costPerKwh": 1.2,
+        "costPerMinute": 0.5,
+        "sessionFee": 2,
+        "notes": "标准换电围栏"
+      }
+    },
+    {
+      "op": "syncSwapOrdersFromDb"
+    },
+    {
+      "op": "overrideEnergyCost",
+      "id": "swap:shadow-swap:v1:SW-ENRICH-2",
+      "cost": 99,
+      "notes": "临时费用"
+    },
+    {
+      "op": "overrideEnergyCost",
+      "id": "swap:shadow-swap:v1:SW-ENRICH-2",
+      "cost": null
+    },
+    {
+      "op": "overrideEnergyCost",
+      "id": "swap:shadow-swap:v1:SW-ENRICH-3",
+      "cost": 20.5,
+      "notes": "  优惠券抵扣  "
+    }
+  ],
+  "queries": [
+    {
+      "name": "energySessions",
+      "type": "listEnergySessions"
+    },
+    {
+      "name": "sessionA",
+      "type": "getEnergySession",
+      "id": "swap:shadow-swap:v1:SW-ENRICH-1"
+    },
+    {
+      "name": "sessionB",
+      "type": "getEnergySession",
+      "id": "swap:shadow-swap:v1:SW-ENRICH-2"
+    },
+    {
+      "name": "sessionC",
+      "type": "getEnergySession",
+      "id": "swap:shadow-swap:v1:SW-ENRICH-3"
+    },
+    {
+      "name": "energySummary",
+      "type": "summarizeEnergy"
+    },
+    {
+      "name": "energySummarySwap",
+      "type": "summarizeEnergy",
+      "query": {
+        "kind": "swap"
+      }
+    },
+    {
+      "name": "geofences",
+      "type": "listGeofences"
+    },
+    {
+      "name": "states",
+      "type": "listVehicleStates"
+    }
+  ]
+}
