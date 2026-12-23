@@ -412,7 +412,9 @@ NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身�
 
 ## License
 
-MIT
+本项目以 **GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)** 发布，详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。基于 [real3841/NIO-Dash](https://github.com/real3841/NIO-Dash) 的 MIT 许可部分保留原版权与许可声明。
+
+本项目独立开发，与蔚来（NIO）、Tesla, Inc. 及 TeslaMate 项目均无关联。
 
 
 ### Docker 局域网访问保护
