@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Notification, shell } from "electron";
+import { app, BrowserWindow, Menu, Notification, screen, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { installAccount } from "./nio-account.js";
@@ -12,6 +12,7 @@ import { currentWelfare } from "../scripts/fetch-welfare.js";
 import { startAppServer } from "../scripts/app-server.js";
 import { setStockWatchAlertHandler } from "../scripts/stock-watch.js";
 import { setVehicleAlertHandler } from "../scripts/vehicle-alerts.js";
+import { clampWindowBounds, parseWindowBounds, type WindowBounds, type WindowPlacement } from "../src/lib/window-state.js";
 import { createTrayController, type TrayController } from "./tray.js";
 import { createTrayPanelController, type TrayPanelController } from "./tray-panel.js";
 
@@ -56,6 +57,48 @@ function getUserPaths() {
     dataDir: path.join(userData, "data"),
     envFile: path.join(userData, "config.env"),
   };
+}
+
+let windowStateTimer: ReturnType<typeof setTimeout> | null = null;
+
+function windowStateFile(): string {
+  return path.join(app.getPath("userData"), "window-state.json");
+}
+
+function readWindowState(): WindowBounds | null {
+  try {
+    return parseWindowBounds(JSON.parse(fs.readFileSync(windowStateFile(), "utf8")));
+  } catch {
+    return null;
+  }
+}
+
+/** 按当前显示器工作区校验上次保存的窗口位置，确保不会打开在屏幕外 */
+function initialWindowPlacement(): WindowPlacement {
+  const saved = readWindowState();
+  const areas = screen.getAllDisplays().map((display) => display.workArea);
+  return clampWindowBounds(saved, areas);
+}
+
+function saveWindowState(win: BrowserWindow): void {
+  if (win.isDestroyed() || win.isMinimized()) return;
+  try {
+    const bounds = win.getNormalBounds();
+    if (bounds.width <= 0 || bounds.height <= 0) return;
+    const file = windowStateFile();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(bounds), "utf8");
+  } catch (err) {
+    console.warn("[window-state] 保存窗口位置失败", err instanceof Error ? err.message : err);
+  }
+}
+
+function scheduleWindowStateSave(win: BrowserWindow): void {
+  if (windowStateTimer) clearTimeout(windowStateTimer);
+  windowStateTimer = setTimeout(() => {
+    windowStateTimer = null;
+    saveWindowState(win);
+  }, 500);
 }
 
 function sanitizeConfigPlaceholders(envFile: string): void {
@@ -216,9 +259,11 @@ function installMenu() {
 }
 
 async function createWindow(port: number, firstRun: boolean): Promise<void> {
+  const placement = initialWindowPlacement();
   mainWindow = new BrowserWindow({
-    width: 1180,
-    height: 790,
+    width: placement.width,
+    height: placement.height,
+    ...(placement.x !== undefined && placement.y !== undefined ? { x: placement.x, y: placement.y } : {}),
     show: false,
     ...(process.platform === "darwin" ? {
       titleBarStyle: "hiddenInset" as const,
@@ -279,7 +324,15 @@ async function createWindow(port: number, firstRun: boolean): Promise<void> {
     mainWindow.webContents.openDevTools({ mode: "detach" });
   }
 
+  mainWindow.on("resize", () => { if (mainWindow) scheduleWindowStateSave(mainWindow); });
+  mainWindow.on("move", () => { if (mainWindow) scheduleWindowStateSave(mainWindow); });
+
   mainWindow.on("close", (event) => {
+    if (windowStateTimer) {
+      clearTimeout(windowStateTimer);
+      windowStateTimer = null;
+    }
+    if (mainWindow) saveWindowState(mainWindow);
     if (!isQuitting) {
       event.preventDefault();
       mainWindow?.hide();
@@ -288,6 +341,10 @@ async function createWindow(port: number, firstRun: boolean): Promise<void> {
   });
 
   mainWindow.on("closed", () => {
+    if (windowStateTimer) {
+      clearTimeout(windowStateTimer);
+      windowStateTimer = null;
+    }
     mainWindow = null;
   });
 }
@@ -410,6 +467,11 @@ app.on("activate", () => {
 
 app.on("before-quit", () => {
   isQuitting = true;
+  if (windowStateTimer) {
+    clearTimeout(windowStateTimer);
+    windowStateTimer = null;
+  }
+  if (mainWindow) saveWindowState(mainWindow);
   trayController?.destroy();
   trayPanelController?.destroy();
   account?.stop();
