@@ -187,7 +187,7 @@ NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身�
 | `NIO_CHROMIUM_PATH` | 可选。Docker 里生成指纹用的 Chromium 路径，默认 `/usr/bin/chromium` |
 | `NIO_LANDING_BOX_AUTO_OPEN` | `1` 时自动打开活动落地页盲盒（批量接口失败时逐个开） |
 | `NIO_GROUP_BOX_AUTO_RECEIVE` / `NIO_GROUP_BOX_LINKS` | `1` 时自动领取群聊盲盒；链接从群聊复制，逗号或换行分隔，也接受 `group_id:instance_id[:plan_id]` |
-| `NIO_ACTIVITY_AUTO_CHECKIN` / `NIO_ACTIVITY_IDS` | `1` 时对已报名活动自动签到；`NIO_ACTIVITY_IDS` 填活动集合 id，逗号分隔 |
+| `NIO_ACTIVITY_AUTO_CHECKIN` / `NIO_ACTIVITY_IDS` | `1` 时对已报名活动自动签到；`NIO_ACTIVITY_IDS` 填活动集合 id（逗号分隔），留空则自动从活动列表里找线上活动 |
 
 盲盒开盒是独立接口 `POST /moat/2001244/n/a/app/interact/mystery_box/open`，请求头必须带 `Black-Box`（同盾设备指纹）。程序从福利任务里找 `award_type=lottery` 的奖励，用它的 `award_id` 作为 `plan_id`，先读 `plan_info` 确认活动进行中且还有剩余次数，再现场生成指纹开盒：Electron 用隐藏窗口打开活动 H5，Docker 用容器内的 Chromium，两者都加载 `palm.nio.com/static/fm.js` 并以 `window._fmOpt = { partner: "nio", appName: "community-app-h5", fpHost: "https://palm.nio.com" }` 从回调取指纹，每个盲盒换一次新指纹。卡券、积分类奖品随后调用 `mystery_box/receive` 发放；实物（`mall` / `car_mall`）仍需在 App 里填写寄件地址。活动已结束或次数用尽时不会发请求；风控类错误换新指纹重试一次，失败后 6 小时内不再尝试同一活动。接口测绘见 [docs/nio-app-activity-survey.md](docs/nio-app-activity-survey.md)。
 

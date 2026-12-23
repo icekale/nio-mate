@@ -243,7 +243,8 @@
 
 - 签到：POST `/n/a/csd-activity/checkin?activity_collection_id=<场次 activity_id>`，JSON body `{}`。参数名是 `activity_collection_id`，但取值必须是 `participation/detail` 里 `activity_list[].activity_id`；填活动集合 id 会返回 `activity is null`。未报名时返回 `data.action_result=false`。
 - 报名：POST `/n/a/csd-activity/participation`，body 需要 `activity_collection_id`、`activity_collection_category`、`activity_id`（场次）、`ticket_count`、`ticket_id`、`ticket_name`、`participation_form`、费用与座位列表，表单字段随票种变化，可能占名额或付费，不做自动化。
-- 账号当前 20 个活动都没有报名，也没有 `online=true` 的活动，成功签到未实测。
+- 账号当前 160 个活动都没有报名，也没有 `online=true` 的活动，成功签到未实测。
+- 活动列表 `GET /n/a/csd-activity/collection/list`（appId `2001244`，`last_id` 翻页）里 `detail.online=true` 的是线上活动；没有配置 `NIO_ACTIVITY_IDS` 时按前 3 页自动发现。
 
 ## 10. NIO Radio 收听签到与累计收听勋章（2026-12-23 追加）
 

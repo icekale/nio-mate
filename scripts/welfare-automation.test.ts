@@ -151,6 +151,18 @@ function gateway(scenario: Scenario) {
         },
       };
     }
+    if (url.pathname === "/moat/2001244/n/a/csd-activity/collection/list") {
+      return {
+        result_code: "success",
+        data: {
+          has_more: false,
+          blocks: [
+            { detail: { activity_collection_id: "act-1", title: "线上活动", online: true } },
+            { detail: { activity_collection_id: "act-2", title: "线下活动", online: false } },
+          ],
+        },
+      };
+    }
     if (url.pathname === "/moat/10086/n/a/csd-activity/collection/detail") {
       return {
         result_code: "success",
@@ -359,4 +371,13 @@ test("activity check-in only runs for registered activities and once per scene a
   const again = mockGateway(t);
   await run();
   assert.equal(again.some((call) => call.path === CHECKIN_PATH), false);
+});
+
+test("online activities are discovered from the feed when no ids are configured", async (t) => {
+  process.env.NIO_ACTIVITY_AUTO_CHECKIN = "1";
+  const calls = mockGateway(t);
+  const snapshot = await run();
+  assert.equal(calls.some((call) => call.path === "/moat/2001244/n/a/csd-activity/collection/list"), true);
+  assert.equal(calls.filter((call) => call.path === CHECKIN_PATH).length, 1, "only the online activity is attempted");
+  assert.equal(snapshot.auto.checkedInActivities["scene-live"], "2026-12-23");
 });

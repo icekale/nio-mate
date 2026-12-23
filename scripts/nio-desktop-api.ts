@@ -81,6 +81,7 @@ const gatewayRoutes: Record<string, string | string[]> = {
   "/moat/10086/n/a/app/bs/csd-task/in/v2/task/draw": "POST",
   "/moat/10086/n/c/app/event/sync": "POST",
   "/moat/10086/n/a/csd-activity/checkin": "POST",
+  "/moat/2001244/n/a/csd-activity/collection/list": "GET",
   "/moat/2001244/n/a/app/interact/lottery/plan_info": "GET",
   "/moat/2001244/n/a/app/interact/lottery/mystery_box/record_list": "GET",
   "/moat/2001244/n/a/app/interact/mystery_box/open": "POST",

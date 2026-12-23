@@ -9,7 +9,7 @@ import {
 import { notifyInBackground } from "./notify.js";
 import { getWelfareFile } from "./paths.js";
 import { getMysteryBoxBlackbox } from "./mystery-box-blackbox.js";
-import { checkInActivity, fetchActivityRegistration } from "./nio-activity.js";
+import { checkInActivity, fetchActivityRegistration, fetchOnlineActivityIds } from "./nio-activity.js";
 import {
   fetchLandingBoxes,
   openLandingBoxes,
@@ -387,7 +387,15 @@ async function performWelfare(now: Date, options: WelfareRunOptions): Promise<We
   }
 
   if (process.env.NIO_ACTIVITY_AUTO_CHECKIN === "1") {
-    const ids = (process.env.NIO_ACTIVITY_IDS ?? "").split(/[\s,]+/).filter(Boolean);
+    let ids = (process.env.NIO_ACTIVITY_IDS ?? "").split(/[\s,]+/).filter(Boolean);
+    if (ids.length === 0) {
+      // 没填活动 id 时自动发现线上活动，报名仍需在 App 里完成。
+      try {
+        ids = await fetchOnlineActivityIds();
+      } catch (err) {
+        actionErrors.push(`活动发现：${errorMessage(err)}`);
+      }
+    }
     const checked = { ...auto.checkedInActivities };
     const failed = { ...auto.failedClaims };
     for (const id of ids) {
