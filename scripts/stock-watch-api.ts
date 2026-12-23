@@ -1,6 +1,7 @@
 import type http from "node:http";
 import fs from "node:fs";
 import { isStockWatchRunning } from "./fetch-log.js";
+import { isBodyTooLarge, readBodyLimited } from "./http-body.js";
 import {
   ackStockAlert,
   checkStockWatch,
@@ -19,10 +20,11 @@ function noCache(res: http.ServerResponse): void {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
 }
 
+/** Cookie / Token 之类的短字段，512 KB 足够 */
+const MAX_STOCK_BODY_BYTES = 512 * 1024;
+
 async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
-  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  const raw = (await readBodyLimited(req, MAX_STOCK_BODY_BYTES)).trim();
   if (!raw) return {};
   return JSON.parse(raw) as Record<string, unknown>;
 }
@@ -78,6 +80,10 @@ export async function handleStockWatchRequest(
       });
       json(res, 200, { ok: true, state: loadStockWatchState() });
     } catch (err) {
+      if (isBodyTooLarge(err)) {
+        json(res, 413, { ok: false, error: "请求体过大" });
+        return true;
+      }
       const message = err instanceof Error ? err.message : String(err);
       json(res, 400, { ok: false, error: message });
     }
@@ -92,6 +98,10 @@ export async function handleStockWatchRequest(
       rescheduleStockWatch?.(false);
       json(res, 200, { ok: true, pollSec, state: loadStockWatchState() });
     } catch (err) {
+      if (isBodyTooLarge(err)) {
+        json(res, 413, { ok: false, error: "请求体过大" });
+        return true;
+      }
       const message = err instanceof Error ? err.message : String(err);
       json(res, 400, { ok: false, error: message });
     }

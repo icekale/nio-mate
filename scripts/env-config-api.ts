@@ -9,19 +9,18 @@ import {
   TRAY_ENV_KEYS,
   VEHICLE_ENV_KEYS,
 } from "./env-file.js";
+import { isBodyTooLarge, readBodyLimited } from "./http-body.js";
 
 function json(res: http.ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(body));
 }
 
+/** 配置项都是短字符串，256 KB 足够容纳整段 URL 与 Body */
+const MAX_CONFIG_BODY_BYTES = 256 * 1024;
+
 function readBody(req: http.IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (c) => chunks.push(c));
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
-  });
+  return readBodyLimited(req, MAX_CONFIG_BODY_BYTES);
 }
 
 function reloadEnvFile(): void {
@@ -102,6 +101,10 @@ export async function handleConfigRequest(
       reloadEnvFile();
       json(res, 200, { ok: true, updated: Object.keys(updates) });
     } catch (err) {
+      if (isBodyTooLarge(err)) {
+        json(res, 413, { ok: false, error: "请求体过大" });
+        return true;
+      }
       const message = err instanceof Error ? err.message : String(err);
       json(res, 500, { ok: false, error: message });
     }

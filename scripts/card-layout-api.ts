@@ -2,19 +2,18 @@ import fs from "node:fs";
 import path from "node:path";
 import type http from "node:http";
 import { writeJsonAtomic } from "./atomic-write.js";
+import { isBodyTooLarge, readBodyLimited } from "./http-body.js";
 
 function json(res: http.ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(body));
 }
 
+/** 布局只是一组卡片 id 与顺序，64 KB 足够 */
+const MAX_LAYOUT_BODY_BYTES = 64 * 1024;
+
 function readBody(req: http.IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (c) => chunks.push(c));
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
-  });
+  return readBodyLimited(req, MAX_LAYOUT_BODY_BYTES);
 }
 
 export function getCardLayoutFile(dataDir: string): string {
@@ -54,6 +53,10 @@ export async function handleCardLayoutRequest(
       writeJsonAtomic(layoutFile, body);
       json(res, 200, { ok: true });
     } catch (err) {
+      if (isBodyTooLarge(err)) {
+        json(res, 413, { ok: false, error: "请求体过大" });
+        return true;
+      }
       const message = err instanceof Error ? err.message : String(err);
       json(res, 500, { ok: false, error: message });
     }

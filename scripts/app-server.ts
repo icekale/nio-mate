@@ -330,9 +330,8 @@ export function createAppServices(opts: AppServerOptions) {
         let url = "";
         let token = "";
         try {
-          const chunks: Buffer[] = [];
-          for await (const chunk of req) chunks.push(chunk as Buffer);
-          const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as {
+          // 粘贴的 URL / Token 加起来远小于 1 MB，超限直接拒绝
+          const body = JSON.parse((await readBodyLimited(req, 1024 * 1024)) || "{}") as {
             text?: unknown;
             slot?: unknown;
             url?: unknown;
