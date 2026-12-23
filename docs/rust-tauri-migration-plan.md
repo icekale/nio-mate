@@ -1,10 +1,10 @@
 # NIO Mate 方案 C 迁移计划（React + Rust + Tauri）
 
-> 状态：**实施级迁移计划**（Phase 0 已收口，进入 Phase 1 契约冻结与比对基线）
-> 日期：2026-12-24（Phase 0 收口更新）
+> 状态：**实施级迁移计划**（Phase 0 已收口；Phase 1 契约产物已产出 `4291f72`，待评审确认）
+> 日期：2026-12-24（Phase 1 契约冻结更新）
 > 配套文档：`docs/architecture-roadmap.md`（决策与阶段总览）、`docs/teslamate-alignment.md`（功能对齐方案）
 > 适用决策：方案 C —— 保留 React 前端，后端由 TypeScript/Node 改为 Rust，桌面壳由 Electron 换成 Tauri，继续保留 SQLite 与 Docker 部署形态。
-> 基线快照：`main @ 7c3dbf0`（Phase 0 收口：阶段 1 `040b461`、阶段 2 `44b97a2`、收口修复与测试 `7c3dbf0`）。已基于最新 `main` 重新盘点：**15 张表**（阶段 2 新增 `energy_sessions` / `energy_samples` / `geofences`，收口新增 `energy_backfill_state`）、**50 个非测试脚本 / 12,632 行**、**27 个测试文件 / 167 个用例**、`app-server` 30 处路由匹配。阶段 2 路由与页面均已合入 `main`；D9 的表命名采用阶段 2 落盘实现，语义偏差与作用域规则见 §4.1。后续阶段的行号以 `7c3dbf0` 为准。
+> 基线快照：`main @ 4291f72`（阶段 1 `040b461`、阶段 2 `44b97a2`、Phase 0 收口 `7c3dbf0`、Phase 1 契约冻结 `4291f72`）。最新盘点：**15 张表**（阶段 2 新增 `energy_sessions` / `energy_samples` / `geofences`，收口新增 `energy_backfill_state`）、**54 个非测试脚本 / 13,902 行**、**34 个测试文件 / 221 个用例**、`app-server` 30 处路由匹配。契约产物见 `docs/contracts/README.md` 与 `docs/adr/`；后续阶段的行号以 `4291f72` 为准。
 > 审阅：2026-12-24 已按事实 / 技术 / 一致性三路审阅意见修订；Phase 0 收口后同步基线。
 
 ---
@@ -67,12 +67,12 @@
 
 | 层 | 位置 | 规模（约） | 现状职责 | 迁移处理 |
 |---|---|---|---|---|
-| 后端脚本 | `scripts/` | 50 个非测试 `.ts` / 12,632 行；另 23 个脚本测试 / 5,698 行（`apps/session`、`src/lib` 测试后合计 27 文件 / 167 用例） | 采集、认证会话、NIO 客户端、SQLite、HTTP API、通知、补能会话、侧功能、调度 | 核心改 Rust；侧功能后迁或 sidecar；测试作为 oracle |
+| 后端脚本 | `scripts/` | 54 个非测试 `.ts` / 13,902 行（含契约/影子工具）；全仓 34 个测试文件 / 8,361 行 / 221 个用例 | 采集、认证会话、NIO 客户端、SQLite、HTTP API、通知、补能会话、侧功能、调度、契约守卫、影子比对 | 核心改 Rust；侧功能后迁或 sidecar；测试作为 oracle |
 | React 前端 | `src/` | 非测试 `.ts/.tsx` 13,725 行（测试 112 行；合计约 13.8k 行） | 桌面看板 / 托盘面板 / 共享 Workspace | 保留；仅 Tauri 桥与拖拽标记微调 |
 | Electron 壳 | `electron/` | 7 个 `.ts`，约 1,322 行 | 窗口、托盘、面板、账号登录、通知、打包入口 | 换 Tauri |
 | Docker 会话 / 网页 | `apps/` | `apps/session` 975 行；`apps/web` 4,250 行（JS/CSS/HTML） | `apps/session`（登录、鉴权、代理、noVNC）+ `apps/web` 静态页（含 `modules/` 补能 / 行程 / 状态 / 更新 / 围栏 / 设置页） | 服务端逻辑改 Rust；`browser.ts` worker 保留为 sidecar；`apps/web` 不动 |
 | 部署与文档 | `deploy/`、`docs/`、`.github/` | — | Compose、nginx、Unraid / QNAP、CI | 收敛部署形态；CI 增 Rust / macOS 任务 |
-| 测试 | `*.test.ts` | 27 文件 / 167 个 `test()` | 纯函数、mock HTTP、临时 SQLite、签名向量、API 路由、网页模块 | 全部保留为 TS 对照基线，新增 Rust 与影子测试 |
+| 测试 | `*.test.ts` | 34 文件 / 221 个 `test()` | 纯函数、mock HTTP、临时 SQLite、签名向量、API 路由、网页模块、契约漂移守卫、影子变异校验 | 全部保留为 TS 对照基线，新增 Rust 与影子测试 |
 
 ### 2.2 运行拓扑与端口
 
@@ -114,7 +114,7 @@
 ### 2.5 测试基线
 
 - 命令：`npm run typecheck`、`npm test`（`node --import tsx --test scripts/*.test.ts src/lib/*.test.ts apps/session/*.test.ts`）、`npm run build`、`node --check apps/web/modules/modules.js apps/web/modules/core.js`。
-- 基线 `7c3dbf0`：27 个测试文件 / 167 个用例（阶段 1 `040b461` 为 23 / 111，阶段 2 `44b97a2` 为 24 / 129，Phase 0 收口新增 `app-server.test.ts`、`nio-signing.test.ts`、`web-modules.test.ts` 及各专项用例）。覆盖：会话与加密、车况 / 订单 / 签到 / 福利 / 盲盒、告警、SQLite 及保留策略、配置脱敏、请求体上限、窗口 bounds、托盘聚合、补能会话 / 换电 / 围栏与费用、充电入库（7 天窗口与降级）、签名黄金向量、app-server 路由快照、网页模块路由 / API / 渲染冒烟。
+- 基线 `4291f72`：34 个测试文件 / 221 个用例（阶段 1 `040b461` 23 / 111 → 阶段 2 `44b97a2` 24 / 129 → Phase 0 收口 `7c3dbf0` 27 / 167 → Phase 1 契约冻结 `4291f72` 34 / 221）。覆盖：会话与加密、车况 / 订单 / 签到 / 福利 / 盲盒、告警、SQLite 及保留策略、配置脱敏、请求体上限、窗口 bounds、托盘聚合、补能会话 / 换电 / 围栏与费用、充电入库（7 天窗口与降级）、签名黄金向量、app-server 路由快照、网页模块路由 / API / 渲染冒烟，以及 SQLite DDL 对照、OpenAPI 路由漂移、env 扫描覆盖、作用域、会话向量、通知 payload、影子变异校验。
 - 剩余缺口：无 React / Electron / Tauri e2e；无 `apps/session` 的 typecheck 与真实 Chromium 测试；CI 仅在 Ubuntu Node 22 跑 typecheck / test / build；部分侧功能（福利 / 盲盒 / 库存等）仍无全路由覆盖。
 
 ---
@@ -616,8 +616,8 @@
 ## 14. 下一步行动
 
 1. **Phase 0 已完成（`7c3dbf0`）**：阶段 2 的充电 + 换电会话、围栏 / 电价 / 费用与 Docker 页面已合入；复审 7 项收口 + app-server 路由 / 签名 / 网页模块测试已补齐；表名 / 路由 / 计数已同步进本计划（D9）。
-2. **Phase 1 契约冻结（进行中）**：输出 `docs/contracts/`、`fixtures/`、`fixtures/shadow/` 与影子比对工具；`PRAGMA user_version = 1`、作用域 / 时区 / 保留策略、ADRs（D3 / D6 / D7 / D8 / D9 / D10 / D13）。
-3. **启动 Phase 2 POC（可并行）**：在独立分支 / 目录构建最小 Tauri v2 应用，按 §7.3 完成登录、Chromium sidecar 回退与托盘面板 PASS/FAIL 矩阵，产出 ADR。
+2. **Phase 1 契约冻结已产出（`4291f72`，待评审）**：`docs/contracts/`、`docs/adr/`、`fixtures/`、`scripts/shadow-compare.ts` 与契约守卫测试已就绪；待人工评审后进入 Phase 3。
+3. **启动 Phase 2 POC（下一步，可并行）**：在独立分支 / 目录构建最小 Tauri v2 应用，按 §7.3 完成登录、Chromium sidecar 回退与托盘面板 PASS/FAIL 矩阵，产出 ADR。
 4. **建立 Rust workspace 骨架与 CI**：先落 `nio-core` / `nio-store` 纯函数与测试，再开 `nio-auth` / `nio-fetch` / `nio-api`。
 5. **约定分支与工作树**：冻结后使用独立 worktree / 分支（如 `feat/rust-core`、`feat/tauri-shell`）；TS 与 Rust 不同时写同一数据目录，不在主分支直接混入迁移 WIP。
 

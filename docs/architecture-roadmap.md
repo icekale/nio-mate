@@ -56,11 +56,13 @@
 - 后续对齐项（阶段 3，按 D8 处理）：MQTT、Grafana、导入导出、多语言 / PWA 等（按原对齐文档推进）。
 - 目标已达成：接口与行为稳定、测试全绿、契约可冻结；下一步 Phase 1 契约冻结。
 
-### Phase 1 — 契约冻结与比对基线
+### Phase 1 — 契约产物已产出（`4291f72`，2026-12-24，待评审）
 
-- 输出契约文档：SQLite schema、HTTP API、MQTT 主题、`.env`、数据目录、会话加密 envelope。
-- 建立黄金样例集与影子比对工具（同一输入分别跑 TS 与 Rust，对比落库结果与 API 输出）。
-- 为冻结后的变更引入版本号与兼容策略。
+- `docs/contracts/`（SQLite/DDL、HTTP API/OpenAPI、env/schema、files/scope、session-format、external-apis、desktop-ipc、mqtt、shadow）+ `docs/adr/0001–0007`（D3/D6/D7/D8/D9/D10/D13 裁决）+ `fixtures/`（会话/通知/MQTT/影子场景）。
+- 影子比对工具：`scripts/shadow-compare.ts`（固定 `TZ=Asia/Shanghai` + `NIO_SHADOW_NOW` preload、canonical 快照、浮点容差、变异校验）+ 三个场景语料 + 测试。
+- 代码落地：`PRAGMA user_version = 1` 幂等迁移与连接 pragma、作用域 canonical key（legacy `account` 目录兼容读取）、空字符串归一。
+- 契约测试守卫：SQLite DDL 对照、OpenAPI 路由漂移、env 扫描覆盖、作用域、会话向量、通知 payload、影子变异校验；当前 34 个测试文件 / 221 个用例。
+- 待办：人工评审契约文档；真实脱敏生产库干跑与 `account` → `default` 一次性迁移脚本（后续 Phase 3/4 前）；Phase 2 POC 可并行启动。
 
 ### Phase 2 — Tauri 验证性原型
 

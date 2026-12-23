@@ -1,7 +1,7 @@
 # NIO Mate 契约索引（Phase 1）
 
 > 状态：**Phase 1 契约冻结** · 契约版本：**v1** · 日期：2026-12-24
-> 冻结基线：`main @ 64537d9`（`64537d9cb6c032a2a87d402ca784aaa24c8e8f52`）+ Phase 1 契约提交（`docs/contracts/`、`docs/adr/`、`fixtures/`、`scripts/scope.ts`、`scripts/paths.ts`、`scripts/analytics-store.ts` 的 schema 版本 / pragma 改动、`scripts/shadow-*.ts` 与契约测试）。
+> 冻结基线：`main @ 4291f72`（Phase 1 契约提交，基于 `64537d9`）：`docs/contracts/`、`docs/adr/`、`fixtures/`、`scripts/scope.ts`、`scripts/paths.ts`、`scripts/analytics-store.ts` 的 schema 版本 / pragma 改动、`scripts/shadow-*.ts` 与契约测试。
 > 规划与决策背景：[rust-tauri-migration-plan.md](../rust-tauri-migration-plan.md)、[architecture-roadmap.md](../architecture-roadmap.md)。
 
 本目录冻结迁移计划 §4 的 Phase 1 产物：可读契约文档 + 机器可读 schema / DDL / OpenAPI + 脱敏夹具。迁移、Rust 实现、Tauri 壳与后续阶段以本目录为规格来源；任何冻结后的契约变更按文末版本策略执行。
@@ -32,7 +32,7 @@
 
 ## 2. 冻结基线与契约版本
 
-- **代码基线**：`main @ 64537d9`（`64537d9cb6c032a2a87d402ca784aaa24c8e8f52`，Phase 0 收口）加 Phase 1 契约提交。各契约文档顶部标注自身基线；涉及 Phase 1 新行为的部分（`PRAGMA user_version = 1`、连接 pragma、作用域规范化、影子工具）以本批提交后的代码与契约为准。
+- **代码基线**：`main @ 4291f72`（Phase 1 契约冻结；前一基线 `64537d9` 为 Phase 0 收口）。各契约文档顶部标注自身基线；涉及 Phase 1 新行为的部分（`PRAGMA user_version = 1`、连接 pragma、作用域规范化、影子工具）以本批提交后的代码与契约为准。
 - **契约版本**：整体冻结基线记为 **v1**。各产物保留自己的版本字段：
 
 | 产物 | 版本字段 / 当前值 |
