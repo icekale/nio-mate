@@ -11,6 +11,7 @@ import { currentCheckin } from "../scripts/fetch-checkin.js";
 import { currentWelfare } from "../scripts/fetch-welfare.js";
 import { startAppServer } from "../scripts/app-server.js";
 import { setStockWatchAlertHandler } from "../scripts/stock-watch.js";
+import { setVehicleAlertHandler } from "../scripts/vehicle-alerts.js";
 import { createTrayController, type TrayController } from "./tray.js";
 import { createTrayPanelController, type TrayPanelController } from "./tray-panel.js";
 
@@ -342,6 +343,15 @@ async function boot(): Promise<void> {
         if (item.url) void shell.openExternal(item.url);
         showMainWindow();
       });
+      notification.show();
+    }
+  });
+
+  setVehicleAlertHandler((alerts) => {
+    if (!Notification.isSupported()) return;
+    for (const alert of alerts) {
+      const notification = new Notification({ title: alert.title, body: alert.body });
+      notification.on("click", () => showMainWindow());
       notification.show();
     }
   });
