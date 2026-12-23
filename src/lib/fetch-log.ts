@@ -59,6 +59,12 @@ export const SLOT_LABELS: Record<FetchLogSlot, string> = {
   system: "系统",
 };
 
+/** 去掉消息开头重复的槽位前缀（如「库存 · 」），行首已经显示槽位标签 */
+export function logMessageBody(slot: FetchLogSlot, message: string): string {
+  const prefix = `${SLOT_LABELS[slot] ?? slot} · `;
+  return message.startsWith(prefix) ? message.slice(prefix.length) : message;
+}
+
 /** 日志按时间倒序；为「开始拉取」找到随后同 slot 的成功/失败记录 */
 export function findPairedFetchResult(
   logs: FetchLogEntry[],

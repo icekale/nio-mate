@@ -6,6 +6,7 @@ import {
   type TrayDashboard,
 } from "./lib/tray-panel";
 import { chargeStateLabel, vehicleStateLabel } from "./lib/vehicle";
+import { logMessageBody, type FetchLogSlot } from "./lib/fetch-log";
 import "./tray.css";
 
 const bridge = window.nioTray!;
@@ -78,11 +79,14 @@ export function TrayPanel() {
   useEffect(() => {
     if (!carMenu) return;
     const close = () => setCarMenu(false);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setCarMenu(false);
+    };
     document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
+    document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", close);
+      document.removeEventListener("keydown", onKey);
     };
   }, [carMenu]);
 
@@ -133,6 +137,7 @@ export function TrayPanel() {
               aria-expanded={carMenu}
               title={`切换车辆（共 ${account.cars.length} 辆）`}
               disabled={!!busy}
+              onMouseDown={event => event.stopPropagation()}
               onClick={event => {
                 event.stopPropagation();
                 setCarMenu(open => !open);
@@ -269,7 +274,7 @@ export function TrayPanel() {
       {logs.slice(0, 3).map((entry, index) => <div className="tray-log-row" key={`${entry.at}-${index}`}>
         <span className={`tray-dot ${entry.level === "success" ? "ok" : entry.level === "error" ? "err" : ""}`} />
         <span className="tray-log-time">{fmtTime(entry.at)}</span>
-        <span className="tray-log-msg" title={entry.message}>{SLOT_LABEL[entry.slot] ?? entry.slot} · {entry.message}</span>
+        <span className="tray-log-msg" title={entry.message}>{SLOT_LABEL[entry.slot] ?? entry.slot} · {logMessageBody(entry.slot as FetchLogSlot, entry.message)}</span>
       </div>)}
     </section>}
 

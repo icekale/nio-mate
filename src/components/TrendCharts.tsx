@@ -699,9 +699,7 @@ function MiniChart({
             onPointerCancel={endDrag}
           >
             {points.length === 0 ? (
-              <div className="mini-chart-empty">
-                {startDate} — {endDate} 暂无数据
-              </div>
+              <div className="mini-chart-empty">所选范围内暂无数据</div>
             ) : (
               <svg
                 viewBox={viewBox}
@@ -771,7 +769,7 @@ function MiniChart({
             </div>
           )}
         </div>
-      <div className="mini-chart-labels">
+      {points.length > 0 && <div className="mini-chart-labels">
         <span>
           {presetDays === "month"
             ? formatDayZh(startDate)
@@ -786,7 +784,7 @@ function MiniChart({
               ? formatWindowLabel(windowLabels.end, byDay)
               : ""}
         </span>
-      </div>
+      </div>}
       {zoom > ZOOM_MIN && maxPan > minPan && (
         <label className="mini-chart-pan-wrap" title="左右拖动查看">
           <span className="mini-chart-pan-icon" aria-hidden="true">
@@ -808,7 +806,7 @@ function MiniChart({
         </label>
       )}
       </div>
-      <div className="mini-chart-caption">{rangeCaption}</div>
+      {points.length > 0 && <div className="mini-chart-caption">{rangeCaption}</div>}
       {(extraCaption || canZoom) && (
         <div className="mini-chart-stats-row">
           {extraCaption && <div className="mini-chart-stats">{extraCaption}</div>}

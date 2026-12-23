@@ -2189,7 +2189,9 @@ a {
 
 .api-form input[type="text"],
 .api-form input[type="password"],
-.api-form input[type="number"] {
+.api-form input[type="number"],
+.api-form input[type="url"],
+.api-form input:not([type]) {
   width: 100%;
   padding: 8px 10px;
   border-radius: 8px;
@@ -2399,6 +2401,7 @@ a {
 
 .mini-chart-range {
   display: flex;
+  flex-wrap: wrap;
   flex-direction: row;
   align-items: center;
   gap: 6px;
@@ -2449,14 +2452,14 @@ a {
 }
 
 .mini-chart-date-input {
-  flex: 1;
-  min-width: 0;
-  padding: 4px 4px;
+  flex: 1 1 92px;
+  min-width: 84px;
+  padding: 4px 5px;
   border: 1px solid var(--stroke);
   border-radius: 8px;
   background: var(--card-solid);
   color: var(--text);
-  font-size: 10px;
+  font-size: 11px;
   font-family: inherit;
   cursor: pointer;
 }

@@ -6,6 +6,7 @@ import {
   formatApiRequest,
   formatLogDetailRows,
   formatRawJson,
+  logMessageBody,
   resolveEntryDetail,
   SLOT_LABELS,
   type FetchLogEntry,
@@ -179,7 +180,7 @@ export function SyncRuntimeLogPanel() {
                             <span className="runtime-log-slot">
                               [{SLOT_LABELS[entry.slot as FetchLogSlot] ?? entry.slot}]
                             </span>
-                            <span className="runtime-log-msg">{entry.message}</span>
+                            <span className="runtime-log-msg">{logMessageBody(entry.slot, entry.message)}</span>
                             {clickable && (
                               <span className="runtime-log-chevron" aria-hidden="true">
                                 {expanded ? "▾" : "▸"}
