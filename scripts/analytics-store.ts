@@ -73,6 +73,41 @@ function open(): Database | null {
       CREATE TABLE IF NOT EXISTS notifications (
         id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, tag TEXT, title TEXT, body TEXT
       );
+      CREATE TABLE IF NOT EXISTS positions (
+        profile TEXT NOT NULL, vehicle_id TEXT NOT NULL, sampled_at INTEGER NOT NULL,
+        lat REAL, lng REAL, soc REAL, range_km REAL, actual_range_km REAL, mileage REAL,
+        vehicle_state INTEGER, charge_state INTEGER, charging_power_w REAL,
+        inside_temp REAL, outside_temp REAL, software_version TEXT,
+        PRIMARY KEY (profile, vehicle_id, sampled_at)
+      );
+      CREATE TABLE IF NOT EXISTS drives (
+        id TEXT PRIMARY KEY, profile TEXT NOT NULL, vehicle_id TEXT NOT NULL,
+        start_at INTEGER NOT NULL, end_at INTEGER NOT NULL,
+        start_lat REAL, start_lng REAL, end_lat REAL, end_lng REAL,
+        distance_km REAL NOT NULL, duration_min INTEGER NOT NULL,
+        start_soc REAL, end_soc REAL, start_range_km REAL, end_range_km REAL,
+        start_mileage REAL, end_mileage REAL, avg_speed_kmh REAL, max_speed_kmh REAL,
+        energy_kwh REAL, outside_temp_avg REAL, inside_temp_avg REAL,
+        UNIQUE (profile, vehicle_id, start_at)
+      );
+      CREATE INDEX IF NOT EXISTS drives_scope_time ON drives (profile, vehicle_id, start_at);
+      CREATE TABLE IF NOT EXISTS vehicle_states (
+        id TEXT PRIMARY KEY, profile TEXT NOT NULL, vehicle_id TEXT NOT NULL,
+        state TEXT NOT NULL, start_at INTEGER NOT NULL, end_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS vehicle_states_scope_time ON vehicle_states (profile, vehicle_id, start_at);
+      CREATE TABLE IF NOT EXISTS software_updates (
+        id TEXT PRIMARY KEY, profile TEXT NOT NULL, vehicle_id TEXT NOT NULL,
+        version TEXT NOT NULL, start_at INTEGER NOT NULL, end_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS software_updates_scope_time ON software_updates (profile, vehicle_id, start_at);
+      CREATE TABLE IF NOT EXISTS car_settings (
+        profile TEXT NOT NULL, vehicle_id TEXT NOT NULL, settings TEXT NOT NULL,
+        updated_at INTEGER, PRIMARY KEY (profile, vehicle_id)
+      );
+      CREATE TABLE IF NOT EXISTS global_settings (
+        key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER
+      );
     `);
     cached = { file, db };
     return db;
@@ -347,4 +382,16 @@ export function analyticsSummary(profileName = "local"): AnalyticsSummary {
     profile: profileName, checkinDays: 0, checkedInDays: 0, lastCheckinDay: null,
     orders: 0, snapshots: 0, notifications: 0, latestSnapshotAt: null,
   }, "summary");
+}
+
+export type { Database };
+
+/** 供领域日志模块复用同一个连接与表初始化 */
+export function withAnalyticsDb(action: (db: Database) => void, key: string): void {
+  withDb(action, key);
+}
+
+/** 供领域日志模块执行只读查询；失败时返回兜底值 */
+export function queryAnalyticsDb<T>(action: (db: Database) => T, fallback: T, key: string): T {
+  return query(action, fallback, key);
 }

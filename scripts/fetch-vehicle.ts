@@ -20,6 +20,7 @@ import { VehicleAccessError, widgetUrl } from "./nio-desktop-api.js";
 import { activeSession } from "./nio-session.js";
 import { recordAuthSlot } from "./auth-slots.js";
 import { recordVehicleSnapshot } from "./analytics-store.js";
+import { recordVehicleLog } from "./vehicle-log.js";
 import { dispatchVehicleAlerts } from "./vehicle-alerts.js";
 import { enrichVehicleFromExtraApis } from "./vehicle-extra.js";
 import { extractErrorKind } from "../src/lib/nio-api-errors.js";
@@ -94,6 +95,21 @@ export async function persistVehicle(
   recordVehicleSnapshot({
     profile: login?.profile, vehicleId: login?.vehicleId ?? "default",
     ts: snap.ts, soc: snap.soc, range: snap.range, mileage: snap.mileage,
+  });
+  const rawStatus = (normalized.data as { status?: Record<string, unknown> } | undefined)?.status ?? {};
+  const socStatus = (rawStatus.soc_status ?? {}) as Record<string, unknown>;
+  const fotaStatus = (rawStatus.fota_status ?? {}) as Record<string, unknown>;
+  const numOrNull = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+  recordVehicleLog({
+    profile: login?.profile, vehicleId: login?.vehicleId ?? "default", ts: snap.ts,
+    lat: snap.lat, lng: snap.lng, soc: snap.soc, rangeKm: snap.range,
+    actualRangeKm: snap.actualRange, mileage: snap.mileage,
+    vehicleState: snap.vehicleState ?? null,
+    chargeState: numOrNull(socStatus.charge_state),
+    chargingPowerW: numOrNull(socStatus.charging_power),
+    insideTemp: snap.insideTemp, outsideTemp: snap.outsideTemp,
+    softwareVersion: typeof fotaStatus.current_version === "string" && fotaStatus.current_version
+      ? fotaStatus.current_version : null,
   });
   writeMeta(true, undefined, null, slot);
 

@@ -32,6 +32,10 @@ import { handleStockWatchRequest, setStockWatchSchedulerHooks } from "./stock-wa
 import { startStockWatchScheduler } from "./stock-watch.js";
 import { handleVehiclePhotoRequest } from "./vehicle-photos.js";
 import { buildTrayDashboard } from "./tray-panel.js";
+import {
+  listDrives, listSoftwareUpdates, listVehicleStates, readCarSettings, readGlobalSettings,
+  saveCarSettings, saveGlobalSettings,
+} from "./vehicle-log.js";
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
@@ -272,6 +276,74 @@ export function createAppServices(opts: AppServerOptions) {
         noCache(res);
         json(res, 200, { ok: true, summary: analyticsSummary(currentProfileName()) });
         return;
+      }
+
+      if (pathname === "/api/drives" && method === "GET") {
+        noCache(res);
+        const vehicleId = activeSession()?.login?.vehicleId ?? "default";
+        json(res, 200, { ok: true, drives: listDrives(currentProfileName(), vehicleId) });
+        return;
+      }
+
+      if (pathname === "/api/vehicle-states" && method === "GET") {
+        noCache(res);
+        const vehicleId = activeSession()?.login?.vehicleId ?? "default";
+        json(res, 200, { ok: true, states: listVehicleStates(currentProfileName(), vehicleId) });
+        return;
+      }
+
+      if (pathname === "/api/software-updates" && method === "GET") {
+        noCache(res);
+        const vehicleId = activeSession()?.login?.vehicleId ?? "default";
+        json(res, 200, { ok: true, updates: listSoftwareUpdates(currentProfileName(), vehicleId) });
+        return;
+      }
+
+      if (pathname === "/api/car-settings") {
+        noCache(res);
+        const vehicleId = activeSession()?.login?.vehicleId ?? "default";
+        if (method === "GET") {
+          json(res, 200, { ok: true, settings: readCarSettings(currentProfileName(), vehicleId) });
+          return;
+        }
+        if (method === "PUT" || method === "POST") {
+          try {
+            const body = JSON.parse((await readBodyLimited(req, 64 * 1024)) || "{}") as Record<string, unknown>;
+            const patch: { usableKwh?: number; lfpBattery?: boolean; preferredRange?: "rated" | "ideal" } = {};
+            if (typeof body.usableKwh === "number" && Number.isFinite(body.usableKwh) && body.usableKwh > 0 && body.usableKwh < 1000) {
+              patch.usableKwh = body.usableKwh;
+            }
+            if (typeof body.lfpBattery === "boolean") patch.lfpBattery = body.lfpBattery;
+            if (body.preferredRange === "rated" || body.preferredRange === "ideal") patch.preferredRange = body.preferredRange;
+            json(res, 200, { ok: true, settings: saveCarSettings(currentProfileName(), vehicleId, patch) });
+          } catch (err) {
+            json(res, 400, { ok: false, error: err instanceof Error ? err.message : "保存设置失败" });
+          }
+          return;
+        }
+      }
+
+      if (pathname === "/api/global-settings") {
+        noCache(res);
+        if (method === "GET") {
+          json(res, 200, { ok: true, settings: readGlobalSettings() });
+          return;
+        }
+        if (method === "PUT" || method === "POST") {
+          try {
+            const body = JSON.parse((await readBodyLimited(req, 64 * 1024)) || "{}") as Record<string, unknown>;
+            const patch: Record<string, string> = {};
+            if (body.unitOfLength === "km" || body.unitOfLength === "mi") patch.unitOfLength = body.unitOfLength;
+            if (body.unitOfTemperature === "C" || body.unitOfTemperature === "F") patch.unitOfTemperature = body.unitOfTemperature;
+            if (body.preferredRange === "rated" || body.preferredRange === "ideal") patch.preferredRange = body.preferredRange;
+            if (body.themeMode === "light" || body.themeMode === "system" || body.themeMode === "dark") patch.themeMode = body.themeMode;
+            if (typeof body.language === "string" && body.language.trim()) patch.language = body.language.trim();
+            json(res, 200, { ok: true, settings: saveGlobalSettings(patch as never) });
+          } catch (err) {
+            json(res, 400, { ok: false, error: err instanceof Error ? err.message : "保存设置失败" });
+          }
+          return;
+        }
       }
 
       if (pathname === "/api/welfare" && method === "GET") {
