@@ -59,6 +59,41 @@ html.tray-page, html.tray-page body {
 }
 .tray-panel p, .tray-panel h1, .tray-panel h2 { margin: 0; }
 
+.tray-head-main { min-width: 0; }
+.tray-switch { position: relative; }
+.tray-switch-trigger {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+  padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: default;
+}
+.tray-switch-trigger:hover { color: var(--t-blue); }
+.tray-switch-trigger:disabled { opacity: .6; }
+.tray-switch-trigger h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tray-switch-trigger svg {
+  flex: none; width: 13px; height: 13px; color: var(--t-muted);
+  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.tray-switch-count {
+  flex: none; padding: 0 5px; border-radius: 999px; background: var(--t-hover);
+  color: var(--t-muted); font-size: 10px; font-weight: 600; line-height: 16px;
+}
+.tray-switch-menu {
+  position: absolute; top: calc(100% + 6px); left: -4px; z-index: 20;
+  min-width: 190px; max-width: 300px; padding: 5px;
+  display: flex; flex-direction: column; gap: 1px;
+  border-radius: 11px; background: var(--t-card);
+  box-shadow: 0 0 0 1px var(--t-line), 0 10px 26px rgba(0, 0, 0, .22);
+}
+.tray-switch-menu button {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 7px 9px; border: 0; border-radius: 7px;
+  background: none; color: var(--t-text); font-size: 12.5px; text-align: left; cursor: default;
+}
+.tray-switch-menu button:hover:not(:disabled) { background: var(--t-hover); }
+.tray-switch-menu button.active { color: var(--t-blue); font-weight: 600; }
+.tray-switch-menu button:disabled { cursor: default; }
+.tray-switch-menu button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tray-switch-menu button em { flex: none; color: var(--t-muted); font-size: 11px; font-style: normal; }
+
 .tray-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 2px 4px 0; }
 .tray-head h1 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
 .tray-head p { margin-top: 3px; font-size: 11.5px; color: var(--t-muted); }
@@ -101,13 +136,6 @@ html.tray-page, html.tray-page body {
   background: color-mix(in srgb, var(--t-blue) 10%, var(--t-card)); color: var(--t-text2);
 }
 .tray-banner.err { background: color-mix(in srgb, var(--t-red) 12%, var(--t-card)); color: var(--t-text); }
-.tray-cars { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
-.tray-cars button {
-  padding: 4px 10px; border-radius: 7px; border: 0; background: var(--t-card);
-  color: var(--t-text); font-size: 12px; box-shadow: 0 0 0 1px var(--t-line); cursor: default;
-}
-.tray-cars button:hover { background: var(--t-hover); }
-
 .tray-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .tray-action {
   display: flex; align-items: center; justify-content: center; gap: 6px;

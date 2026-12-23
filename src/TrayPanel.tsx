@@ -49,6 +49,7 @@ export function TrayPanel() {
   const [board, setBoard] = useState<TrayDashboard | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   const [toast, setToast] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  const [carMenu, setCarMenu] = useState(false);
   const [now, setNow] = useState(Date.now());
   const toastTimer = useRef<number | undefined>(undefined);
 
@@ -73,6 +74,17 @@ export function TrayPanel() {
     const timer = window.setInterval(() => { setNow(Date.now()); void load(); }, 30_000);
     return () => { off(); window.clearInterval(timer); window.clearTimeout(toastTimer.current); };
   }, [load]);
+
+  useEffect(() => {
+    if (!carMenu) return;
+    const close = () => setCarMenu(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [carMenu]);
 
   // 面板高度随内容自适应
   useEffect(() => {
@@ -100,6 +112,8 @@ export function TrayPanel() {
   if (!board) return <Skeleton />;
 
   const { vehicle, checkin, account, poll, schedule, running, logs } = board;
+  /** 账号下有多辆车时，标题变成切换入口；只有一辆就不额外占位 */
+  const multiCar = account.loggedIn && account.cars.length > 1;
   const image = carImage(board);
   const state = vehicle.vehicleState == null ? "" : vehicleStateLabel(vehicle.vehicleState);
   const charging = vehicle.chargeState != null && vehicle.chargeState === 1;
@@ -109,8 +123,50 @@ export function TrayPanel() {
 
   return <div className="tray-shell"><div className="tray-panel">
     <header className="tray-head">
-      <div>
-        <h1>{account.carName ?? "我的车辆"}</h1>
+      <div className="tray-head-main">
+        {multiCar ? (
+          <div className="tray-switch">
+            <button
+              type="button"
+              className="tray-switch-trigger"
+              aria-haspopup="menu"
+              aria-expanded={carMenu}
+              title={`切换车辆（共 ${account.cars.length} 辆）`}
+              disabled={!!busy}
+              onClick={event => {
+                event.stopPropagation();
+                setCarMenu(open => !open);
+              }}
+            >
+              <h1>{account.carName ?? "我的车辆"}</h1>
+              <span className="tray-switch-count">{account.cars.length}</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+            </button>
+            {carMenu && (
+              <div className="tray-switch-menu" role="menu" onMouseDown={event => event.stopPropagation()}>
+                {account.cars.map(car => (
+                  <button
+                    key={car.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={car.id === account.vehicleId}
+                    className={car.id === account.vehicleId ? "active" : ""}
+                    disabled={!!busy || car.id === account.vehicleId}
+                    onClick={() => {
+                      setCarMenu(false);
+                      void run(`car:${car.id}`, () => bridge.selectCar(car.id), `已切换到 ${car.name}`);
+                    }}
+                  >
+                    <span>{car.name}</span>
+                    {car.model && <em>{car.model}</em>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <h1>{account.carName ?? "我的车辆"}</h1>
+        )}
         <p>{account.loggedIn ? [state, vehicle.locked === true ? "已上锁" : vehicle.locked === false ? "未上锁" : ""].filter(Boolean).join(" · ") || "等待车辆采样" : "尚未登录蔚来账号"}</p>
       </div>
       <div className="tray-head-actions">
@@ -143,9 +199,7 @@ export function TrayPanel() {
 
     {vehicle.error && <div className="tray-banner err">{vehicle.error}</div>}
     {account.loggedIn && !account.vehicleId && account.cars.length > 1 && <div className="tray-banner">
-      多辆车，点击选择：
-      <div className="tray-cars">{account.cars.map(car => <button key={car.id} disabled={!!busy}
-        onClick={() => void run(`car:${car.id}`, () => bridge.selectCar(car.id), `已切换到 ${car.name}`)}>{car.name}</button>)}</div>
+      尚未选择车辆，点标题处切换。
     </div>}
     {!account.loggedIn && <div className="tray-banner">
       登录后可同步车况、签到和福利任务。
