@@ -156,6 +156,8 @@ h4 { font-size: .9375rem; }
   line-height: 1.6;
 }
 .empty-card strong { color: var(--text); font-size: .9375rem; font-weight: 500; }
+.empty-card .btn { align-self: center; margin-top: 8px; }
+.load-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .form-status { min-height: 1.3em; color: #047857; font-size: .8125rem; }
 .inline-note { color: var(--secondary); font-size: .8125rem; font-weight: 400; }
 

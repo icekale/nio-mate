@@ -183,6 +183,17 @@ function open(): Database | null {
       );
       CREATE INDEX IF NOT EXISTS geofences_scope_name
         ON geofences (profile, vehicle_id, name);
+
+      CREATE TABLE IF NOT EXISTS energy_backfill_state (
+        profile TEXT NOT NULL,
+        vehicle_id TEXT NOT NULL,
+        positions_count INTEGER NOT NULL DEFAULT 0,
+        positions_max_at INTEGER,
+        orders_count INTEGER NOT NULL DEFAULT 0,
+        orders_max_updated INTEGER,
+        checked_at INTEGER NOT NULL,
+        PRIMARY KEY (profile, vehicle_id)
+      );
     `);
     cached = { file, db };
     return db;

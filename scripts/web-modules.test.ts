@@ -1,0 +1,440 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  ApiError,
+  apiErrorMessage,
+  createApi,
+  extractServerMessage,
+  linkCardForRoute,
+  navigateTarget,
+  renderDetailsPage,
+  renderLegacyFallback,
+  resolveRoute,
+  type ApiFetch,
+} from "../apps/web/modules/core.js";
+
+/* ---------- (a) resolveRoute ---------- */
+
+test("resolveRoute 映射主路由、旧路由别名与未知路由", () => {
+  assert.deepEqual(resolveRoute(""), { route: "energy", source: "energy" });
+  assert.deepEqual(resolveRoute(null), { route: "energy", source: "energy" });
+  assert.deepEqual(resolveRoute("   "), { route: "energy", source: "energy" });
+
+  for (const route of ["energy", "drives", "states", "updates", "geofences", "settings"]) {
+    assert.deepEqual(resolveRoute(route), { route, source: route }, route);
+  }
+
+  assert.deepEqual(resolveRoute("trips"), { route: "drives", source: "trips" });
+  assert.deepEqual(resolveRoute("trends"), { route: "energy", source: "trends" });
+  assert.deepEqual(resolveRoute("orders"), { route: "energy", source: "orders" });
+  assert.deepEqual(resolveRoute("sync"), { route: "settings", source: "sync" });
+  assert.deepEqual(resolveRoute("geo"), { route: "geofences", source: "geo" });
+  assert.deepEqual(resolveRoute("log"), { route: "log", source: "log" });
+  assert.deepEqual(resolveRoute("details"), { route: "details", source: "details" });
+  assert.deepEqual(resolveRoute("checkin"), { route: "checkin", source: "checkin" });
+  assert.deepEqual(resolveRoute("tasks"), { route: "tasks", source: "tasks" });
+  assert.deepEqual(resolveRoute("account"), { route: "account", source: "account" });
+  assert.deepEqual(resolveRoute("  trips  "), { route: "drives", source: "trips" });
+  assert.deepEqual(resolveRoute("unknown-route"), { route: "energy", source: "energy" });
+});
+
+/* ---------- (b) api() wiring ---------- */
+
+type FakeResponse = {
+  ok?: boolean;
+  status?: number;
+  body?: unknown;
+  invalidJson?: boolean;
+};
+
+function recordingFetch(response: FakeResponse) {
+  const calls: Array<{ path: string; init?: RequestInit }> = [];
+  const fetchImpl: ApiFetch = async (path, init) => {
+    calls.push({ path, init });
+    return {
+      ok: response.ok ?? true,
+      status: response.status ?? 200,
+      json: async () => {
+        if (response.invalidJson) throw new Error("invalid json");
+        return response.body ?? {};
+      },
+    };
+  };
+  return { calls, fetchImpl };
+}
+
+function headersOf(init: RequestInit | undefined): Headers {
+  assert(init?.headers instanceof Headers, "request headers should be a Headers instance");
+  return init.headers;
+}
+
+async function captureApiError(run: () => Promise<unknown>): Promise<ApiError> {
+  try {
+    await run();
+  } catch (error) {
+    assert(error instanceof ApiError, "expected ApiError");
+    return error;
+  }
+  assert.fail("expected API request to reject");
+}
+
+test("api() 附带 X-Vehicle、credentials，并在无 body 时不设置 Content-Type", async () => {
+  const { calls, fetchImpl } = recordingFetch({ body: { ok: true, value: 42 } });
+  const api = createApi({ vehicleKey: "VIN-123", fetchImpl });
+
+  const data = await api("/api/energy-sessions", { headers: { Accept: "application/json" } });
+
+  assert.deepEqual(data, { ok: true, value: 42 });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].path, "/api/energy-sessions");
+  const init = calls[0].init;
+  assert.equal(init?.credentials, "same-origin");
+  assert.equal(init?.method, undefined);
+  assert.equal(init?.body, undefined);
+  const headers = headersOf(init);
+  assert.equal(headers.get("X-Vehicle"), "VIN-123");
+  assert.equal(headers.get("Accept"), "application/json");
+  assert.equal(headers.has("Content-Type"), false);
+});
+
+test("api() 仅在 body != null 时设置 JSON Content-Type", async () => {
+  const { calls, fetchImpl } = recordingFetch({ body: { ok: true } });
+  const api = createApi({ vehicleKey: "VIN-9", fetchImpl });
+
+  await api("/api/energy-sessions/1/cost", { method: "PUT", body: JSON.stringify({ cost: 12 }) });
+  const putInit = calls[0].init;
+  assert.equal(putInit?.method, "PUT");
+  assert.equal(putInit?.body, '{"cost":12}');
+  assert.equal(putInit?.credentials, "same-origin");
+  const putHeaders = headersOf(putInit);
+  assert.equal(putHeaders.get("X-Vehicle"), "VIN-9");
+  assert.equal(putHeaders.get("Content-Type"), "application/json");
+
+  await api("/api/geofences", { method: "POST", body: null });
+  const nullBodyInit = calls[1].init;
+  assert.equal(nullBodyInit?.credentials, "same-origin");
+  assert.equal(headersOf(nullBodyInit).has("Content-Type"), false);
+
+  await api("/api/geofences", { method: "POST", body: "" });
+  assert.equal(headersOf(calls[2].init).has("Content-Type"), true);
+});
+
+test("api() 将非 2xx 状态映射为对应中文错误与 ApiError 状态", async () => {
+  const cases: Array<{ status: number; body: unknown; message: string }> = [
+    { status: 401, body: { ok: false, error: "unauthorized" }, message: "登录状态已失效，请重新登录" },
+    { status: 403, body: { ok: false, error: "forbidden" }, message: "无权访问或请求被拒绝" },
+    { status: 409, body: { ok: false, error: "conflict" }, message: "当前车辆已切换，请刷新页面" },
+    { status: 404, body: { ok: false, error: "not_found" }, message: "未找到记录" },
+    { status: 400, body: { ok: false, error: "费用必须是非负数字" }, message: "费用必须是非负数字" },
+    { status: 400, body: { ok: false }, message: "请求内容格式不正确" },
+    { status: 500, body: { ok: false, error: "internal_error" }, message: "服务暂时不可用，请稍后重试" },
+    { status: 500, body: { ok: false }, message: "服务暂时不可用，请稍后重试" },
+    { status: 500, body: { ok: false, error: "boom" }, message: "boom" },
+    { status: 502, body: { ok: false, error: "amap_geocode_failed" }, message: "amap_geocode_failed" },
+  ];
+
+  for (const item of cases) {
+    const { fetchImpl } = recordingFetch({ ok: false, status: item.status, body: item.body });
+    const api = createApi({ vehicleKey: "VIN-1", fetchImpl });
+    const error = await captureApiError(() => api("/api/test"));
+    assert.equal(error.name, "ApiError");
+    assert.equal(error.status, item.status, `status ${item.status}`);
+    assert.equal(error.message, item.message, `status ${item.status}`);
+  }
+});
+
+test("api() 将 HTTP 200 但 ok:false 的响应视为错误", async () => {
+  const withMessage = recordingFetch({ ok: true, status: 200, body: { ok: false, error: "同步失败" } });
+  const error = await captureApiError(() => createApi({ vehicleKey: "VIN", fetchImpl: withMessage.fetchImpl })("/api/x"));
+  assert.equal(error.status, 200);
+  assert.equal(error.message, "同步失败");
+
+  const withoutMessage = recordingFetch({ ok: true, status: 200, body: { ok: false } });
+  const fallback = await captureApiError(() =>
+    createApi({ vehicleKey: "VIN", fetchImpl: withoutMessage.fetchImpl })("/api/x"));
+  assert.equal(fallback.status, 200);
+  assert.equal(fallback.message, "请求失败，请稍后重试");
+});
+
+test("api() 将网络异常映射为状态 0 的 ApiError", async () => {
+  const fetchImpl: ApiFetch = async () => {
+    throw new TypeError("fetch failed");
+  };
+  const error = await captureApiError(() => createApi({ vehicleKey: "VIN", fetchImpl })("/api/x"));
+  assert.equal(error.status, 0);
+  assert.equal(error.message, "网络连接失败，请稍后重试");
+});
+
+test("api() 忽略非 JSON 响应体并仍按状态码处理", async () => {
+  const okFetch = recordingFetch({ invalidJson: true });
+  const data = await createApi({ vehicleKey: "VIN", fetchImpl: okFetch.fetchImpl })("/api/x");
+  assert.deepEqual(data, {});
+
+  const failedFetch = recordingFetch({ ok: false, status: 500, invalidJson: true });
+  const error = await captureApiError(() =>
+    createApi({ vehicleKey: "VIN", fetchImpl: failedFetch.fetchImpl })("/api/x"));
+  assert.equal(error.status, 500);
+  assert.equal(error.message, "服务暂时不可用，请稍后重试");
+});
+
+test("extractServerMessage 只接受响应中的字符串 error 字段", () => {
+  assert.equal(extractServerMessage({ error: "费用必须是非负数字" }), "费用必须是非负数字");
+  assert.equal(extractServerMessage({ error: "" }), "");
+  assert.equal(extractServerMessage({ error: 42 }), "");
+  assert.equal(extractServerMessage({ message: "not-used" }), "");
+  assert.equal(extractServerMessage({}), "");
+  assert.equal(extractServerMessage(null), "");
+  assert.equal(extractServerMessage(undefined), "");
+  assert.equal(extractServerMessage("error"), "");
+});
+
+test("apiErrorMessage 覆盖各状态码与服务器消息回退", () => {
+  assert.equal(apiErrorMessage(401, "ignored"), "登录状态已失效，请重新登录");
+  assert.equal(apiErrorMessage(403, "ignored"), "无权访问或请求被拒绝");
+  assert.equal(apiErrorMessage(409, "ignored"), "当前车辆已切换，请刷新页面");
+  assert.equal(apiErrorMessage(404, "ignored"), "未找到记录");
+  assert.equal(apiErrorMessage(400, "自定义错误"), "自定义错误");
+  assert.equal(apiErrorMessage(400, ""), "请求内容格式不正确");
+  assert.equal(apiErrorMessage(500, "internal_error"), "服务暂时不可用，请稍后重试");
+  assert.equal(apiErrorMessage(500, "boom"), "boom");
+  assert.equal(apiErrorMessage(0), "网络连接失败，请稍后重试");
+  assert.equal(apiErrorMessage(502, "upstream"), "upstream");
+  assert.equal(apiErrorMessage(502, ""), "请求失败，请稍后重试");
+});
+
+/* ---------- (c) navigateTarget + render path smoke test ---------- */
+
+function installFakeGlobals(values: Record<string, unknown>): () => void {
+  const target = globalThis as unknown as Record<string, unknown>;
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  for (const [key, value] of Object.entries(values)) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  return () => {
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete target[key];
+    }
+  };
+}
+
+class FakeNode {
+  parentNode: FakeNode | null = null;
+  textContent = "";
+  constructor(public readonly tagName: string) {}
+}
+
+class FakeText extends FakeNode {
+  constructor(text: string) {
+    super("#text");
+    this.textContent = text;
+  }
+}
+
+interface FakeEvent {
+  type: string;
+  [key: string]: unknown;
+}
+
+class FakeElement extends FakeNode {
+  children: FakeNode[] = [];
+  childNodes: FakeNode[];
+  attributes = new Map<string, string>();
+  dataset: Record<string, string> = {};
+  className = "";
+  hidden = false;
+  value = "";
+  checked = false;
+  disabled = false;
+  selected = false;
+  required = false;
+  open = false;
+  listeners = new Map<string, Array<(event: FakeEvent) => void>>();
+
+  constructor(tag: string) {
+    super(tag.toUpperCase());
+    this.childNodes = this.children;
+  }
+
+  append(...nodes: FakeNode[]): void {
+    for (const node of nodes) {
+      node.parentNode = this;
+      this.children.push(node);
+    }
+  }
+
+  replaceChildren(...nodes: FakeNode[]): void {
+    this.children.length = 0;
+    this.append(...nodes);
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, String(value));
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+
+  addEventListener(type: string, listener: (event: FakeEvent) => void): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(listener);
+    this.listeners.set(type, list);
+  }
+
+  dispatchEvent(event: FakeEvent): boolean {
+    for (const listener of this.listeners.get(event.type) ?? []) listener(event);
+    return true;
+  }
+}
+
+interface FakeClickEvent extends FakeEvent {
+  defaultPrevented: boolean;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  button: number;
+  preventDefault(): void;
+}
+
+function clickEvent(): FakeClickEvent {
+  const event: FakeClickEvent = {
+    type: "click",
+    defaultPrevented: false,
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    button: 0,
+    preventDefault() {
+      event.defaultPrevented = true;
+    },
+  };
+  return event;
+}
+
+const fakeDocument = {
+  createElement: (tag: string) => new FakeElement(tag),
+  createElementNS: (_ns: string, tag: string) => new FakeElement(tag),
+  createTextNode: (text: string) => new FakeText(String(text)),
+};
+
+function findAll(root: FakeNode, predicate: (node: FakeNode) => boolean): FakeNode[] {
+  const result: FakeNode[] = [];
+  const stack: FakeNode[] = [root];
+  while (stack.length) {
+    const node = stack.pop();
+    if (!node) continue;
+    if (predicate(node)) result.push(node);
+    if (node instanceof FakeElement) {
+      for (let index = node.children.length - 1; index >= 0; index -= 1) stack.push(node.children[index]);
+    }
+  }
+  return result;
+}
+
+test("navigateTarget 在 iframe 中导航父窗口，独立/跨域时回退到当前窗口", () => {
+  const parentLocation = { hash: "#details" };
+  const frameLocation = { hash: "#details" };
+  const embedded = { parent: { location: parentLocation }, location: frameLocation };
+  assert.equal(navigateTarget("#energy", embedded), "parent");
+  assert.equal(parentLocation.hash, "#energy");
+  assert.equal(frameLocation.hash, "#details");
+
+  const standaloneLocation = { hash: "#details" };
+  const standalone: Record<string, unknown> = { location: standaloneLocation };
+  standalone.parent = standalone;
+  assert.equal(navigateTarget("settings", standalone), "self");
+  assert.equal(standaloneLocation.hash, "#settings");
+
+  const fallbackLocation = { hash: "#details" };
+  const blockedParent = {
+    get location(): never {
+      throw new Error("SecurityError");
+    },
+  };
+  const crossOrigin = { parent: blockedParent, location: fallbackLocation };
+  assert.equal(navigateTarget("#drives", crossOrigin), "self");
+  assert.equal(fallbackLocation.hash, "#drives");
+});
+
+test("renderDetailsPage 与 renderLegacyFallback 渲染链接卡片并经由父窗口导航", () => {
+  const parentLocation = { hash: "#details" };
+  const frameLocation = { hash: "#details" };
+  const fakeWindow = { parent: { location: parentLocation }, location: frameLocation };
+  const restore = installFakeGlobals({
+    document: fakeDocument,
+    Node: FakeNode,
+    window: fakeWindow,
+  });
+
+  try {
+    const container = new FakeElement("main");
+    renderDetailsPage({ container });
+
+    const page = container.children[0];
+    assert.ok(page instanceof FakeElement);
+    assert.equal(page.className, "page");
+    assert.deepEqual(
+      findAll(page, node => node.tagName === "H1" || node.tagName === "H2").map(node => node.textContent),
+      ["车辆详情", "模块视图调整"],
+    );
+    const anchors = findAll(page, node => node.tagName === "A") as FakeElement[];
+    assert.deepEqual(
+      anchors.map(anchor => anchor.getAttribute("href")),
+      ["#energy", "#drives", "#states", "#settings"],
+    );
+    assert.deepEqual(
+      anchors.map(anchor => anchor.className),
+      ["btn primary", "btn", "btn", "btn"],
+    );
+    assert.deepEqual(
+      anchors.map(anchor => anchor.textContent),
+      ["查看能源记录", "查看行程", "查看车辆状态", "打开设置"],
+    );
+
+    const detailsClick = clickEvent();
+    anchors[1].dispatchEvent(detailsClick);
+    assert.equal(detailsClick.defaultPrevented, true);
+    assert.equal(parentLocation.hash, "#drives");
+    assert.equal(frameLocation.hash, "#details");
+
+    const legacyContainer = new FakeElement("main");
+    renderLegacyFallback({ container: legacyContainer }, "checkin");
+    const legacyPage = legacyContainer.children[0];
+    assert.ok(legacyPage instanceof FakeElement);
+    assert.deepEqual(
+      findAll(legacyPage, node => node.tagName === "H1" || node.tagName === "H2").map(node => node.textContent),
+      ["积分签到", "模块视图调整"],
+    );
+    const legacyAnchors = findAll(legacyPage, node => node.tagName === "A") as FakeElement[];
+    assert.deepEqual(
+      legacyAnchors.map(anchor => anchor.getAttribute("href")),
+      ["#energy", "#settings"],
+    );
+    assert.deepEqual(
+      legacyAnchors.map(anchor => anchor.className),
+      ["btn primary", "btn"],
+    );
+
+    const legacyClick = clickEvent();
+    legacyAnchors[0].dispatchEvent(legacyClick);
+    assert.equal(legacyClick.defaultPrevented, true);
+    assert.equal(parentLocation.hash, "#energy");
+    assert.equal(frameLocation.hash, "#details");
+
+    const checkinSpec = linkCardForRoute("checkin");
+    assert.equal(checkinSpec.title, "积分签到");
+    assert.equal(checkinSpec.message?.includes("积分签到"), true);
+    assert.deepEqual(checkinSpec.links, [["前往能源", "#energy", true], ["打开设置", "#settings"]]);
+
+    const tasksSpec = linkCardForRoute("tasks");
+    assert.equal(tasksSpec.title, "自动任务");
+    assert.equal(tasksSpec.message?.includes("自动任务"), true);
+    assert.deepEqual(tasksSpec.links, [["前往能源", "#energy", true], ["打开设置", "#settings"]]);
+  } finally {
+    restore();
+  }
+});

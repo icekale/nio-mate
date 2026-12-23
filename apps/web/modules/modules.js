@@ -1,5 +1,16 @@
 /* NIO Mate · Workspace modules (plain ES module, no external dependencies). */
 
+import {
+  ApiError,
+  appendChildren,
+  createApi,
+  make,
+  pageHeader,
+  renderDetailsPage,
+  renderLegacyFallback,
+  resolveRoute,
+} from './core.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const root = document.getElementById('root');
 const vehicleKey = new URLSearchParams(location.search).get('vehicle');
@@ -201,49 +212,6 @@ function stateMeta(state) {
 
 /* ---------- DOM helpers ---------- */
 
-function appendChildren(node, children) {
-  for (const child of children.flat(Infinity)) {
-    if (child === null || child === undefined || child === false) continue;
-    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
-  }
-  return node;
-}
-
-function setProps(node, props = {}) {
-  for (const [key, value] of Object.entries(props)) {
-    if (value === null || value === undefined || value === false) continue;
-    if (key === 'class') node.className = value;
-    else if (key === 'text') node.textContent = value;
-    else if (key === 'on') {
-      for (const [eventName, handler] of Object.entries(value)) {
-        if (typeof handler === 'function') node.addEventListener(eventName, handler);
-      }
-    } else if (key === 'dataset') {
-      for (const [dataKey, dataValue] of Object.entries(value)) {
-        if (dataValue !== null && dataValue !== undefined) node.dataset[dataKey] = String(dataValue);
-      }
-    } else if (/^on/i.test(key)) {
-      // Event handlers must be registered with addEventListener; never emit inline attributes under CSP.
-      continue;
-    } else if (key === 'value' || key === 'checked' || key === 'disabled' || key === 'selected'
-      || key === 'hidden' || key === 'required' || key === 'open') {
-      node[key] = value;
-    } else if (value === true) {
-      node.setAttribute(key, '');
-    } else {
-      node.setAttribute(key, String(value));
-    }
-  }
-}
-
-function make(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  setProps(node, props);
-  appendChildren(node, children);
-  if (props.value !== undefined && props.value !== null && tag === 'select') node.value = String(props.value);
-  return node;
-}
-
 function svgEl(tag, attrs = {}, ...children) {
   const node = document.createElementNS(SVG_NS, tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -274,6 +242,21 @@ function emptyCard(title, detail) {
   return make('div', { class: 'empty-card', role: 'status' },
     make('strong', { text: title }),
     detail ? make('p', { text: detail }) : null);
+}
+
+function errorMessage(error, fallback = '请稍后重试。') {
+  if (error instanceof Error && error.message) return error.message;
+  if (typeof error === 'string' && error) return error;
+  return fallback;
+}
+
+function retryCard(title, detail, onRetry, retryLabel = '重试') {
+  return make('div', { class: 'empty-card error-card', role: 'status' },
+    make('strong', { text: title }),
+    detail ? make('p', { text: detail }) : null,
+    typeof onRetry === 'function'
+      ? make('button', { type: 'button', class: 'btn', text: retryLabel, on: { click: onRetry } })
+      : null);
 }
 
 function statusLine(text) {
@@ -314,22 +297,6 @@ function checkboxField(labelText, control, hint) {
       make('span', { class: 'field-label', text: labelText }),
       hint ? make('span', { class: 'field-hint', text: hint }) : null));
   return label;
-}
-
-function pageHeader(title, subtitle, { onRefresh, actions = [], headingTag = 'h1' } = {}) {
-  const tools = make('div', { class: 'page-tools' });
-  if (onRefresh) {
-    tools.append(make('button', {
-      type: 'button', class: 'btn', text: '刷新',
-      on: { click: onRefresh },
-    }));
-  }
-  for (const action of actions) if (action) tools.append(action);
-  return make('header', { class: 'page-head' },
-    make('div', { class: 'page-head-copy' },
-      make(headingTag, { text: title }),
-      subtitle ? make('p', { class: 'page-sub', text: subtitle }) : null),
-    tools.childNodes.length ? tools : null);
 }
 
 function alertBox() {
@@ -383,42 +350,7 @@ function responsiveTable(headers, rows) {
 
 /* ---------- API ---------- */
 
-class ApiError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.name = 'ApiError';
-    this.status = status;
-  }
-}
-
-function apiErrorMessage(status, serverMessage) {
-  if (status === 401) return '登录状态已失效，请重新登录';
-  if (status === 403) return '无权访问或请求被拒绝';
-  if (status === 409) return '当前车辆已切换，请刷新页面';
-  if (status === 404) return '未找到记录';
-  if (status === 400) return serverMessage || '请求内容格式不正确';
-  if (status === 0) return '网络连接失败，请稍后重试';
-  if (status === 500 && (!serverMessage || serverMessage === 'internal_error')) return '服务暂时不可用，请稍后重试';
-  return serverMessage || '请求失败，请稍后重试';
-}
-
-async function api(path, init = {}) {
-  const headers = new Headers(init.headers);
-  headers.set('X-Vehicle', vehicleKey);
-  if (init.body != null) headers.set('Content-Type', 'application/json');
-  let response;
-  try {
-    response = await fetch(path, { ...init, headers, credentials: 'same-origin' });
-  } catch {
-    throw new ApiError(0, apiErrorMessage(0));
-  }
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || data.ok === false) {
-    const message = apiErrorMessage(response.status, typeof data.error === 'string' ? data.error : '');
-    throw new ApiError(response.status, message);
-  }
-  return data;
-}
+const api = createApi({ vehicleKey });
 
 function notifyParent(message) {
   try {
@@ -1057,13 +989,19 @@ async function renderEnergyPage(ctx, info, reset) {
         });
         if (!ctx.alive()) return;
         notifyParent('refresh-state');
-        await loadAll({ keepSelection: true });
+        const reloaded = await loadAll({ keepSelection: true });
         if (!ctx.alive()) return;
+        if (!reloaded.ok) {
+          showMessage(noticeEl, successMessage + '，但列表刷新失败，请点击列表中的“重试”。');
+          return;
+        }
         showMessage(noticeEl, successMessage);
       } catch (error) {
         if (!ctx.alive()) return;
-        setBusy(false);
         showMessage(formAlert, error instanceof Error ? error.message : '保存费用失败');
+        formStatus.textContent = '';
+      } finally {
+        if (ctx.alive()) setBusy(false);
       }
     }
 
@@ -1251,13 +1189,26 @@ async function renderEnergyPage(ctx, info, reset) {
     }
   }
 
+  function renderEnergyLoadError(error, retry) {
+    setPageAlert(alertEl, error);
+    listStatus.textContent = '加载失败';
+    clearNode(listEl);
+    clearNode(paginationEl);
+    listEl.append(retryCard('无法加载补能记录', errorMessage(error), retry));
+    clearNode(detailEl);
+    delete detailEl.dataset.error;
+    detailEl.append(retryCard('无法加载详情', '补能记录加载失败，请重试。', retry));
+    clearNode(monthlyBody);
+    monthlyBody.append(emptyCard('无法加载月度数据', '补能记录加载失败，请重试。'));
+  }
+
   async function loadFiltered({ keepSelection }) {
     const request = ++loadingSeq;
     const parsed = parseEnergyFilters();
     if (parsed.error) {
       setPageAlert(alertEl, parsed.error);
       setFilterBusy(false);
-      return;
+      return { ok: false, error: new Error(parsed.error) };
     }
     energyUi.fromMs = parsed.fromMs;
     energyUi.toMs = parsed.toMs;
@@ -1267,7 +1218,9 @@ async function renderEnergyPage(ctx, info, reset) {
     clearNode(listEl);
     clearNode(paginationEl);
     clearNode(detailEl);
+    delete detailEl.dataset.error;
     detailEl.append(statusLine('正在加载详情…'));
+    clearNode(monthlyBody);
     setPageAlert(alertEl, '');
     try {
       const params = energyFilterParams();
@@ -1282,7 +1235,7 @@ async function renderEnergyPage(ctx, info, reset) {
         api(listQuery),
         summaryPromise,
       ]);
-      if (!ctx.alive() || request !== loadingSeq) return;
+      if (!ctx.alive() || request !== loadingSeq) return { ok: true };
       if (filtered) {
         renderMonthly(summaryData.summary);
         monthlyNote.textContent = '当前筛选 · 按 Asia/Shanghai 月统计';
@@ -1302,12 +1255,11 @@ async function renderEnergyPage(ctx, info, reset) {
       }
       listStatus.textContent = total ? '共 ' + total + ' 条记录' : '暂无记录';
       renderSessionList(sessions, total, limit, offset, keepSelection);
+      return { ok: true };
     } catch (error) {
-      if (!ctx.alive() || request !== loadingSeq) return;
-      setPageAlert(alertEl, error);
-      listStatus.textContent = '加载失败';
-      clearNode(detailEl);
-      detailEl.append(emptyCard('无法加载详情', '请稍后刷新重试。'));
+      if (!ctx.alive() || request !== loadingSeq) return { ok: false, error };
+      renderEnergyLoadError(error, () => { void loadFiltered({ keepSelection }); });
+      return { ok: false, error };
     } finally {
       if (ctx.alive() && request === loadingSeq) setFilterBusy(false);
     }
@@ -1317,23 +1269,30 @@ async function renderEnergyPage(ctx, info, reset) {
     const request = ++loadingSeq;
     setFilterBusy(true);
     showMessage(noticeEl, '');
+    setPageAlert(alertEl, '');
     listStatus.textContent = '正在加载补能记录…';
     listStatus.hidden = false;
-    setPageAlert(alertEl, '');
+    clearNode(listEl);
+    clearNode(paginationEl);
+    clearNode(detailEl);
+    delete detailEl.dataset.error;
+    detailEl.append(statusLine('正在加载详情…'));
+    clearNode(monthlyBody);
     try {
       const summaryData = await api('/api/energy-summary');
-      if (!ctx.alive() || request !== loadingSeq) return;
+      if (!ctx.alive() || request !== loadingSeq) return { ok: true };
       unfilteredSummary = summaryData.summary;
       renderEnergySummary(summaryEl, unfilteredSummary);
     } catch (error) {
-      if (!ctx.alive() || request !== loadingSeq) return;
-      setPageAlert(alertEl, error);
-      listStatus.textContent = '加载失败';
+      if (!ctx.alive() || request !== loadingSeq) return { ok: false, error };
+      unfilteredSummary = null;
+      placeholderEnergySummary(summaryEl);
+      renderEnergyLoadError(error, () => { void loadAll({ keepSelection: false }); });
       setFilterBusy(false);
-      return;
+      return { ok: false, error };
     }
     setFilterBusy(false);
-    await loadFiltered({ keepSelection });
+    return loadFiltered({ keepSelection });
   }
 
   await loadAll({ keepSelection: !reset });
@@ -1507,6 +1466,7 @@ async function renderDrivesPage(ctx, reset) {
     listStatus.hidden = false;
     clearNode(listEl);
     clearNode(detailEl);
+    delete detailEl.dataset.error;
     detailEl.append(statusLine('正在加载详情…'));
     try {
       const data = await api('/api/drives');
@@ -1535,6 +1495,12 @@ async function renderDrivesPage(ctx, reset) {
       if (!ctx.alive()) return;
       setPageAlert(alertEl, error);
       listStatus.textContent = '加载失败';
+      const retry = () => { void loadDrives(); };
+      clearNode(listEl);
+      listEl.append(retryCard('无法加载行程', errorMessage(error), retry));
+      clearNode(detailEl);
+      delete detailEl.dataset.error;
+      detailEl.append(retryCard('无法加载行程详情', '请重试加载行程记录。', retry));
     }
   }
 
@@ -1679,6 +1645,8 @@ async function renderStatesPage(ctx, options = {}) {
     showMessage(noticeEl, '');
     listStatus.textContent = '正在加载车辆状态…';
     listStatus.hidden = false;
+    clearNode(summaryEl);
+    clearNode(timelineWrap);
     clearNode(listEl);
     try {
       const data = await api('/api/vehicle-states');
@@ -1702,6 +1670,12 @@ async function renderStatesPage(ctx, options = {}) {
       if (!ctx.alive()) return;
       setPageAlert(alertEl, error);
       listStatus.textContent = '加载失败';
+      const retry = () => { void loadStates(); };
+      clearNode(summaryEl);
+      clearNode(timelineWrap);
+      timelineWrap.append(emptyCard('无法加载状态时间线', '请重试加载车辆状态。'));
+      clearNode(listEl);
+      listEl.append(retryCard('无法加载车辆状态', errorMessage(error), retry));
     }
   }
 
@@ -1782,6 +1756,11 @@ async function renderUpdatesPage(ctx, options = {}) {
       if (!ctx.alive()) return;
       setPageAlert(alertEl, error);
       listStatus.textContent = '加载失败';
+      clearNode(summaryEl);
+      timelineEl.classList.add('is-empty');
+      clearNode(timelineEl);
+      timelineEl.append(make('li', { class: 'timeline-empty' },
+        retryCard('无法加载软件更新', errorMessage(error), () => { void loadUpdates(); })));
     }
   }
 
@@ -2080,6 +2059,8 @@ async function renderGeofencesPage(ctx) {
       if (!ctx.alive()) return;
       setPageAlert(alertEl, error);
       listStatus.textContent = '加载失败';
+      clearNode(listEl);
+      listEl.append(retryCard('无法加载地理围栏', errorMessage(error), () => { void loadGeofences(); }));
     }
   }
 
@@ -2093,6 +2074,8 @@ async function renderSettingsPage(ctx) {
   const alertEl = alertBox();
   const noticeEl = noticeBox();
   const loadStatus = make('p', { class: 'status-line', role: 'status', text: '正在加载设置…' });
+  const loadRetry = make('button', { type: 'button', class: 'btn', text: '重试加载设置', hidden: true });
+  const loadRow = make('div', { class: 'load-row' }, loadStatus, loadRetry);
 
   const carError = make('div', { class: 'alert', role: 'alert', hidden: true });
   const carStatus = make('p', { class: 'form-status', role: 'status' });
@@ -2146,7 +2129,7 @@ async function renderSettingsPage(ctx) {
     pageHeader('设置', '配置车辆能耗估算参数与全局显示偏好。', { onRefresh: requestRefresh }),
     alertEl,
     noticeEl,
-    loadStatus,
+    loadRow,
     make('div', { class: 'settings-grid' },
       make('section', { class: 'panel' },
         make('div', { class: 'panel-head' },
@@ -2193,29 +2176,35 @@ async function renderSettingsPage(ctx) {
       showMessage(noticeEl, '');
       loadStatus.textContent = '正在加载设置…';
       loadStatus.hidden = false;
+      loadRetry.hidden = true;
     }
     try {
       const [carData, globalData] = await Promise.all([
         api('/api/car-settings'),
         api('/api/global-settings'),
       ]);
-      if (!ctx.alive()) return;
+      if (!ctx.alive()) return false;
       populateCar(carData.settings);
       populateGlobal(globalData.settings);
       loaded = true;
       setPageAlert(alertEl, '');
-      if (!silent) loadStatus.textContent = '';
+      loadStatus.textContent = '';
       loadStatus.hidden = true;
+      loadRetry.hidden = true;
       setSaveDisabled(false);
+      return true;
     } catch (error) {
-      if (!ctx.alive()) return;
+      if (!ctx.alive()) return false;
       loaded = false;
       loadStatus.textContent = silent ? '' : '设置加载失败';
       loadStatus.hidden = Boolean(silent);
+      loadRetry.hidden = false;
       setSaveDisabled(true);
       setPageAlert(alertEl, error);
+      return false;
     }
   }
+  loadRetry.addEventListener('click', () => { void loadSettings(); });
 
   carForm.addEventListener('submit', event => {
     event.preventDefault();
@@ -2241,10 +2230,15 @@ async function renderSettingsPage(ctx) {
     api('/api/car-settings', { method: 'PUT', body: JSON.stringify(patch) }).then(async () => {
       if (!ctx.alive()) return;
       notifyParent('refresh-state');
-      await loadSettings({ silent: true });
+      const reloaded = await loadSettings({ silent: true });
       if (!ctx.alive()) return;
-      carStatus.textContent = '车辆设置已保存';
-      showMessage(noticeEl, '');
+      if (reloaded) {
+        carStatus.textContent = '车辆设置已保存';
+        showMessage(noticeEl, '');
+      } else {
+        carStatus.textContent = '';
+        showMessage(noticeEl, '车辆设置已保存，但设置重新加载失败，请点击“重试加载设置”。');
+      }
     }).catch(error => {
       if (!ctx.alive()) return;
       showMessage(carError, error instanceof Error ? error.message : '保存车辆设置失败');
@@ -2283,10 +2277,15 @@ async function renderSettingsPage(ctx) {
     api('/api/global-settings', { method: 'PUT', body: JSON.stringify(payload) }).then(async () => {
       if (!ctx.alive()) return;
       notifyParent('refresh-state');
-      await loadSettings({ silent: true });
+      const reloaded = await loadSettings({ silent: true });
       if (!ctx.alive()) return;
-      globalStatus.textContent = '全局设置已保存';
-      showMessage(noticeEl, '');
+      if (reloaded) {
+        globalStatus.textContent = '全局设置已保存';
+        showMessage(noticeEl, '');
+      } else {
+        globalStatus.textContent = '';
+        showMessage(noticeEl, '全局设置已保存，但设置重新加载失败，请点击“重试加载设置”。');
+      }
     }).catch(error => {
       if (!ctx.alive()) return;
       showMessage(globalError, error instanceof Error ? error.message : '保存全局设置失败');
@@ -2301,83 +2300,7 @@ async function renderSettingsPage(ctx) {
   await loadSettings();
 }
 
-/* ---------- Legacy / fallback pages ---------- */
-
-function renderLinkCard({ title, message, links = [] }) {
-  const list = make('div', { class: 'link-list' });
-  for (const [label, href, primary] of links) {
-    list.append(make('a', { class: 'btn' + (primary ? ' primary' : ''), href, text: label }));
-  }
-  return make('div', { class: 'page' },
-    pageHeader(title),
-    make('section', { class: 'panel fallback-card' },
-      make('h2', { text: '模块视图调整' }),
-      make('p', { text: message }),
-      list));
-}
-
-function renderDetailsPage(ctx) {
-  ctx.container.append(renderLinkCard({
-    title: '车辆详情',
-    message: '车辆详情已拆分到独立页面：能源记录、行程轨迹、车辆状态与设置。请选择要查看的内容。',
-    links: [
-      ['查看能源记录', '#energy', true],
-      ['查看行程', '#drives'],
-      ['查看车辆状态', '#states'],
-      ['打开设置', '#settings'],
-    ],
-  }));
-}
-
-function renderLegacyFallback(ctx, route) {
-  const title = route === 'tasks' ? '自动任务' : '积分签到';
-  const message = route === 'tasks'
-    ? '自动任务已从模块视图中移出，当前页面不再包含任务面板。你可以继续查看能源记录或调整设置。'
-    : '积分签到已从模块视图中移出，当前页面不再包含签到面板。你可以继续查看能源记录或调整设置。';
-  ctx.container.append(renderLinkCard({
-    title,
-    message,
-    links: [['前往能源', '#energy', true], ['打开设置', '#settings']],
-  }));
-}
-
 /* ---------- Routing / bootstrap ---------- */
-
-function resolveRoute(rawHash) {
-  const raw = String(rawHash || '').trim();
-  switch (raw) {
-    case '':
-      return { route: 'energy', source: 'energy' };
-    case 'energy':
-    case 'drives':
-    case 'states':
-    case 'updates':
-    case 'geofences':
-    case 'settings':
-      return { route: raw, source: raw };
-    case 'trips':
-      return { route: 'drives', source: 'trips' };
-    case 'trends':
-      return { route: 'energy', source: 'trends' };
-    case 'orders':
-      return { route: 'energy', source: 'orders' };
-    case 'sync':
-      return { route: 'settings', source: 'sync' };
-    case 'geo':
-      return { route: 'geofences', source: 'geo' };
-    case 'log':
-      return { route: 'log', source: 'log' };
-    case 'details':
-      return { route: 'details', source: 'details' };
-    case 'checkin':
-    case 'tasks':
-      return { route: raw, source: raw };
-    case 'account':
-      return { route: 'account', source: 'account' };
-    default:
-      return { route: 'energy', source: 'energy' };
-  }
-}
 
 function dispatchPage(info, ctx, reset) {
   switch (info.route) {

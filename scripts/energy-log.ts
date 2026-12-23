@@ -803,125 +803,141 @@ function mergeOrderSwapFromSegment(row: EnergySessionRecord, seg: BuiltEnergySeg
   return { changed, next };
 }
 
+interface PositionSyncResult {
+  charge: number;
+  swap: number;
+  samples: number;
+  touched: boolean;
+}
+
+function syncEnergyFromPositionsTx(
+  db: Database,
+  scope: EnergyScope,
+  opts?: { from?: number },
+): PositionSyncResult {
+  const usableKwh = readUsableKwh(scope);
+  const from = opts?.from;
+  const positions = from !== undefined ? loadPositionsFrom(db, scope, from) : loadAllPositions(db, scope);
+  const segments = buildEnergySegments(positions, usableKwh);
+  const emit = from !== undefined ? segments.filter((seg) => seg.endAt >= from) : segments;
+  const fences = loadGeofences(db, scope);
+  const orderBacked = loadOrderBackedSwaps(db, scope);
+  const now = Date.now();
+  const prevRowStmt = db.prepare(`SELECT manual_cost, notes, created_at FROM energy_sessions
+    WHERE id = ? AND profile = ? AND vehicle_id = ?`);
+  const upsertStmt = db.prepare(`INSERT INTO energy_sessions (
+      id, profile, vehicle_id, kind, source, start_at, end_at, duration_min,
+      start_soc, end_soc, start_range_km, end_range_km, start_mileage, end_mileage,
+      energy_kwh, energy_source, max_power_w, station_name, address, lat, lng,
+      geofence_id, geofence_name, order_no, order_cost, geofence_cost, manual_cost,
+      cost, cost_source, currency, notes, confidence, created_at, updated_at
+    ) VALUES (?,?,?,?,?, ?,?,?,?,?, ?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?, ?,?)
+    ON CONFLICT(id) DO UPDATE SET
+      source = excluded.source,
+      start_at = excluded.start_at,
+      end_at = excluded.end_at,
+      duration_min = excluded.duration_min,
+      start_soc = excluded.start_soc,
+      end_soc = excluded.end_soc,
+      start_range_km = excluded.start_range_km,
+      end_range_km = excluded.end_range_km,
+      start_mileage = excluded.start_mileage,
+      end_mileage = excluded.end_mileage,
+      energy_kwh = excluded.energy_kwh,
+      energy_source = excluded.energy_source,
+      max_power_w = excluded.max_power_w,
+      lat = excluded.lat,
+      lng = excluded.lng,
+      geofence_id = excluded.geofence_id,
+      geofence_name = excluded.geofence_name,
+      order_cost = excluded.order_cost,
+      geofence_cost = excluded.geofence_cost,
+      cost = excluded.cost,
+      cost_source = excluded.cost_source,
+      confidence = excluded.confidence,
+      updated_at = excluded.updated_at`);
+  const fillOrderStmt = db.prepare(`UPDATE energy_sessions SET
+      lat = ?, lng = ?, start_soc = ?, end_soc = ?, start_range_km = ?, end_range_km = ?,
+      start_mileage = ?, end_mileage = ?, energy_kwh = ?, energy_source = ?, confidence = ?, updated_at = ?
+    WHERE id = ? AND profile = ? AND vehicle_id = ?`);
+  let charge = 0;
+  let swap = 0;
+  let samplesWritten = 0;
+  let wrote = false;
+  db.exec("BEGIN");
+  try {
+    for (const seg of emit) {
+      if (seg.kind === "swap") {
+        const orderRow = findOverlappingOrderSwap(orderBacked, seg.startAt, seg.endAt);
+        if (orderRow) {
+          const merged = mergeOrderSwapFromSegment(orderRow, seg);
+          if (merged.changed) {
+            fillOrderStmt.run(
+              merged.next.lat, merged.next.lng, merged.next.startSoc, merged.next.endSoc,
+              merged.next.startRangeKm, merged.next.endRangeKm, merged.next.startMileage, merged.next.endMileage,
+              merged.next.energyKwh, merged.next.energySource, merged.next.confidence, now,
+              orderRow.id, scope.profile, scope.vehicleId,
+            );
+            Object.assign(orderRow, merged.next);
+            wrote = true;
+          }
+          if (seg.samples.length > 0) {
+            const existingSamples = loadSamples(db, scope, orderRow.id);
+            const mergedSamples = mergeEnergySamples(existingSamples, seg.samples);
+            if (energySamplesChanged(existingSamples, mergedSamples)) {
+              replaceSamples(db, scope, orderRow.id, mergedSamples);
+              samplesWritten += mergedSamples.length;
+              wrote = true;
+            }
+          }
+          continue;
+        }
+      }
+      const sessionId = seg.kind === "charge"
+        ? `charge:${scope.profile}:${scope.vehicleId}:${seg.startAt}`
+        : `swap:${scope.profile}:${scope.vehicleId}:pos:${seg.startAt}`;
+      const durationMin = durationMinOf(seg.startAt, seg.endAt);
+      const prev = prevRowStmt.get(sessionId, scope.profile, scope.vehicleId);
+      const existingManual = prev ? num(prev.manual_cost) : null;
+      const existingNotes = prev ? strOrNull(prev.notes) : null;
+      const fence = matchGeofence(fences, seg.lat, seg.lng);
+      const geofenceCost = fence ? calculateGeofenceCost(seg.energyKwh, durationMin, fence) : null;
+      const eff = effectiveCost(existingManual, null, geofenceCost);
+      upsertStmt.run(
+        sessionId, scope.profile, scope.vehicleId, seg.kind, "positions",
+        seg.startAt, seg.endAt, durationMin,
+        seg.startSoc, seg.endSoc, seg.startRangeKm, seg.endRangeKm, seg.startMileage, seg.endMileage,
+        seg.energyKwh, seg.energySource, seg.maxPowerW, null, null, seg.lat, seg.lng,
+        fence?.id ?? null, fence?.name ?? null, null, null, geofenceCost, existingManual,
+        eff.cost, eff.costSource, "CNY", existingNotes, seg.confidence,
+        prev ? Number(prev.created_at) : now, now,
+      );
+      replaceSamples(db, scope, sessionId, seg.samples);
+      samplesWritten += seg.samples.length;
+      if (seg.kind === "charge") charge++;
+      else swap++;
+      wrote = true;
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+    throw err;
+  }
+  return { charge, swap, samples: samplesWritten, touched: wrote };
+}
+
 export function syncEnergyFromPositions(
   scope: EnergyScope,
   opts?: { from?: number },
 ): { charge: number; swap: number; samples: number } {
   const result = { charge: 0, swap: 0, samples: 0 };
-  const usableKwh = readUsableKwh(scope);
-  const from = opts?.from;
   let touched = false;
   withAnalyticsDb((db) => {
-    const positions = from !== undefined ? loadPositionsFrom(db, scope, from) : loadAllPositions(db, scope);
-    const segments = buildEnergySegments(positions, usableKwh);
-    const emit = from !== undefined ? segments.filter((seg) => seg.endAt >= from) : segments;
-    const fences = loadGeofences(db, scope);
-    const orderBacked = loadOrderBackedSwaps(db, scope);
-    const now = Date.now();
-    const prevRowStmt = db.prepare(`SELECT manual_cost, notes, created_at FROM energy_sessions
-      WHERE id = ? AND profile = ? AND vehicle_id = ?`);
-    const upsertStmt = db.prepare(`INSERT INTO energy_sessions (
-        id, profile, vehicle_id, kind, source, start_at, end_at, duration_min,
-        start_soc, end_soc, start_range_km, end_range_km, start_mileage, end_mileage,
-        energy_kwh, energy_source, max_power_w, station_name, address, lat, lng,
-        geofence_id, geofence_name, order_no, order_cost, geofence_cost, manual_cost,
-        cost, cost_source, currency, notes, confidence, created_at, updated_at
-      ) VALUES (?,?,?,?,?, ?,?,?,?,?, ?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?, ?,?)
-      ON CONFLICT(id) DO UPDATE SET
-        source = excluded.source,
-        start_at = excluded.start_at,
-        end_at = excluded.end_at,
-        duration_min = excluded.duration_min,
-        start_soc = excluded.start_soc,
-        end_soc = excluded.end_soc,
-        start_range_km = excluded.start_range_km,
-        end_range_km = excluded.end_range_km,
-        start_mileage = excluded.start_mileage,
-        end_mileage = excluded.end_mileage,
-        energy_kwh = excluded.energy_kwh,
-        energy_source = excluded.energy_source,
-        max_power_w = excluded.max_power_w,
-        lat = excluded.lat,
-        lng = excluded.lng,
-        geofence_id = excluded.geofence_id,
-        geofence_name = excluded.geofence_name,
-        order_cost = excluded.order_cost,
-        geofence_cost = excluded.geofence_cost,
-        cost = excluded.cost,
-        cost_source = excluded.cost_source,
-        confidence = excluded.confidence,
-        updated_at = excluded.updated_at`);
-    const fillOrderStmt = db.prepare(`UPDATE energy_sessions SET
-        lat = ?, lng = ?, start_soc = ?, end_soc = ?, start_range_km = ?, end_range_km = ?,
-        start_mileage = ?, end_mileage = ?, energy_kwh = ?, energy_source = ?, confidence = ?, updated_at = ?
-      WHERE id = ? AND profile = ? AND vehicle_id = ?`);
-    let charge = 0;
-    let swap = 0;
-    let samplesWritten = 0;
-    let wrote = false;
-    db.exec("BEGIN");
-    try {
-      for (const seg of emit) {
-        if (seg.kind === "swap") {
-          const orderRow = findOverlappingOrderSwap(orderBacked, seg.startAt, seg.endAt);
-          if (orderRow) {
-            const merged = mergeOrderSwapFromSegment(orderRow, seg);
-            if (merged.changed) {
-              fillOrderStmt.run(
-                merged.next.lat, merged.next.lng, merged.next.startSoc, merged.next.endSoc,
-                merged.next.startRangeKm, merged.next.endRangeKm, merged.next.startMileage, merged.next.endMileage,
-                merged.next.energyKwh, merged.next.energySource, merged.next.confidence, now,
-                orderRow.id, scope.profile, scope.vehicleId,
-              );
-              Object.assign(orderRow, merged.next);
-              wrote = true;
-            }
-            if (seg.samples.length > 0) {
-              const existingSamples = loadSamples(db, scope, orderRow.id);
-              const mergedSamples = mergeEnergySamples(existingSamples, seg.samples);
-              if (energySamplesChanged(existingSamples, mergedSamples)) {
-                replaceSamples(db, scope, orderRow.id, mergedSamples);
-                samplesWritten += mergedSamples.length;
-                wrote = true;
-              }
-            }
-            continue;
-          }
-        }
-        const sessionId = seg.kind === "charge"
-          ? `charge:${scope.profile}:${scope.vehicleId}:${seg.startAt}`
-          : `swap:${scope.profile}:${scope.vehicleId}:pos:${seg.startAt}`;
-        const durationMin = durationMinOf(seg.startAt, seg.endAt);
-        const prev = prevRowStmt.get(sessionId, scope.profile, scope.vehicleId);
-        const existingManual = prev ? num(prev.manual_cost) : null;
-        const existingNotes = prev ? strOrNull(prev.notes) : null;
-        const fence = matchGeofence(fences, seg.lat, seg.lng);
-        const geofenceCost = fence ? calculateGeofenceCost(seg.energyKwh, durationMin, fence) : null;
-        const eff = effectiveCost(existingManual, null, geofenceCost);
-        upsertStmt.run(
-          sessionId, scope.profile, scope.vehicleId, seg.kind, "positions",
-          seg.startAt, seg.endAt, durationMin,
-          seg.startSoc, seg.endSoc, seg.startRangeKm, seg.endRangeKm, seg.startMileage, seg.endMileage,
-          seg.energyKwh, seg.energySource, seg.maxPowerW, null, null, seg.lat, seg.lng,
-          fence?.id ?? null, fence?.name ?? null, null, null, geofenceCost, existingManual,
-          eff.cost, eff.costSource, "CNY", existingNotes, seg.confidence,
-          prev ? Number(prev.created_at) : now, now,
-        );
-        replaceSamples(db, scope, sessionId, seg.samples);
-        samplesWritten += seg.samples.length;
-        if (seg.kind === "charge") charge++;
-        else swap++;
-        wrote = true;
-      }
-      db.exec("COMMIT");
-      result.charge = charge;
-      result.swap = swap;
-      result.samples = samplesWritten;
-      touched = wrote;
-    } catch (err) {
-      try { db.exec("ROLLBACK"); } catch { /* ignore */ }
-      throw err;
-    }
+    const outcome = syncEnergyFromPositionsTx(db, scope, opts);
+    result.charge = outcome.charge;
+    result.swap = outcome.swap;
+    result.samples = outcome.samples;
+    touched = outcome.touched;
   }, "energy-sync-positions");
   if (touched) recomputeEnergyCosts(scope);
   return result;
@@ -1033,68 +1049,121 @@ function pickSwapLocation(
   return best ? { lat: best.lat as number, lng: best.lng as number } : null;
 }
 
-export function syncSwapOrders(
-  orders: readonly ServiceOrder[],
+function locationText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return "";
+}
+
+/**
+ * 历史/损坏订单的位置字段可能不是字符串；先收窄为字符串再交给 orderLocation，
+ * 避免 `.replace` / `.trim` 抛错中断整批订单。
+ */
+function safeOrderLocation(order: ServiceOrder): string {
+  const ext = order.extendInfo;
+  let sanitizedExt: Record<string, unknown> | undefined;
+  if (ext && typeof ext === "object" && !Array.isArray(ext)) {
+    sanitizedExt = { ...ext };
+    const dealer = sanitizedExt.dealer_info;
+    if (dealer && typeof dealer === "object" && !Array.isArray(dealer)) {
+      const dealerRecord = dealer as Record<string, unknown>;
+      sanitizedExt.dealer_info = { ...dealerRecord, dealer_name: locationText(dealerRecord.dealer_name) };
+    }
+    const expected = sanitizedExt.expected_service_location;
+    if (expected && typeof expected === "object" && !Array.isArray(expected)) {
+      const expectedRecord = expected as Record<string, unknown>;
+      sanitizedExt.expected_service_location = {
+        ...expectedRecord,
+        poi_name: locationText(expectedRecord.poi_name),
+        poi_address: locationText(expectedRecord.poi_address),
+      };
+    }
+  }
+  const sanitized: ServiceOrder = {
+    ...order,
+    resourceAddress: locationText(order.resourceAddress),
+    pickUpName: locationText(order.pickUpName),
+    returnName: locationText(order.returnName),
+    address: locationText(order.address),
+    ...(sanitizedExt ? { extendInfo: sanitizedExt } : {}),
+  };
+  try {
+    return locationText(orderLocation(sanitized));
+  } catch {
+    return "";
+  }
+}
+
+interface SwapSyncResult {
+  upserted: number;
+  merged: number;
+  ignored: number;
+}
+
+function syncSwapOrdersTx(
+  db: Database,
   scope: EnergyScope,
-): { upserted: number; merged: number; ignored: number } {
-  const result = { upserted: 0, merged: 0, ignored: 0 };
+  orders: readonly ServiceOrder[],
+): SwapSyncResult {
+  const result: SwapSyncResult = { upserted: 0, merged: 0, ignored: 0 };
   if (!orders || orders.length === 0) return result;
   const usableKwh = readUsableKwh(scope);
-  withAnalyticsDb((db) => {
-    const fences = loadGeofences(db, scope);
-    const provisionalRows = db.prepare(`SELECT * FROM energy_sessions
-      WHERE profile = ? AND vehicle_id = ? AND kind = 'swap' AND source = 'positions' AND order_no IS NULL`)
-      .all(scope.profile, scope.vehicleId).map(rowToSession);
-    const deletedProvisional = new Set<string>();
-    const getTarget = db.prepare(`SELECT * FROM energy_sessions WHERE id = ? AND profile = ? AND vehicle_id = ?`);
-    const orderUpsert = db.prepare(`INSERT INTO energy_sessions (
-        id, profile, vehicle_id, kind, source, start_at, end_at, duration_min,
-        start_soc, end_soc, start_range_km, end_range_km, start_mileage, end_mileage,
-        energy_kwh, energy_source, max_power_w, station_name, address, lat, lng,
-        geofence_id, geofence_name, order_no, order_cost, geofence_cost, manual_cost,
-        cost, cost_source, currency, notes, confidence, created_at, updated_at
-      ) VALUES (?,?,?,?,?, ?,?,?,?,?, ?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?, ?,?)
-      ON CONFLICT(id) DO UPDATE SET
-        source = excluded.source,
-        start_at = excluded.start_at,
-        end_at = excluded.end_at,
-        duration_min = excluded.duration_min,
-        start_soc = excluded.start_soc,
-        end_soc = excluded.end_soc,
-        start_range_km = excluded.start_range_km,
-        end_range_km = excluded.end_range_km,
-        start_mileage = excluded.start_mileage,
-        end_mileage = excluded.end_mileage,
-        energy_kwh = excluded.energy_kwh,
-        energy_source = excluded.energy_source,
-        max_power_w = excluded.max_power_w,
-        station_name = excluded.station_name,
-        address = excluded.address,
-        lat = excluded.lat,
-        lng = excluded.lng,
-        geofence_id = excluded.geofence_id,
-        geofence_name = excluded.geofence_name,
-        order_no = excluded.order_no,
-        order_cost = excluded.order_cost,
-        geofence_cost = excluded.geofence_cost,
-        manual_cost = excluded.manual_cost,
-        cost = excluded.cost,
-        cost_source = excluded.cost_source,
-        notes = excluded.notes,
-        confidence = excluded.confidence,
-        updated_at = excluded.updated_at`);
-    const positionStmt = db.prepare(`SELECT ${POSITION_COLUMNS} FROM positions
-      WHERE profile = ? AND vehicle_id = ? AND sampled_at >= ? AND sampled_at <= ? ORDER BY sampled_at ASC`);
-    const deleteSamples = db.prepare(`DELETE FROM energy_samples WHERE session_id = ? AND profile = ? AND vehicle_id = ?`);
-    const deleteSession = db.prepare(`DELETE FROM energy_sessions WHERE id = ? AND profile = ? AND vehicle_id = ?`);
-    const now = Date.now();
-    let upserted = 0;
-    let merged = 0;
-    let ignored = 0;
-    db.exec("BEGIN");
-    try {
-      for (const raw of orders) {
-        if (!raw || typeof raw !== "object") { ignored++; continue; }
+  const fences = loadGeofences(db, scope);
+  const provisionalRows = db.prepare(`SELECT * FROM energy_sessions
+    WHERE profile = ? AND vehicle_id = ? AND kind = 'swap' AND source = 'positions' AND order_no IS NULL`)
+    .all(scope.profile, scope.vehicleId).map(rowToSession);
+  const deletedProvisional = new Set<string>();
+  const getTarget = db.prepare(`SELECT * FROM energy_sessions WHERE id = ? AND profile = ? AND vehicle_id = ?`);
+  const orderUpsert = db.prepare(`INSERT INTO energy_sessions (
+      id, profile, vehicle_id, kind, source, start_at, end_at, duration_min,
+      start_soc, end_soc, start_range_km, end_range_km, start_mileage, end_mileage,
+      energy_kwh, energy_source, max_power_w, station_name, address, lat, lng,
+      geofence_id, geofence_name, order_no, order_cost, geofence_cost, manual_cost,
+      cost, cost_source, currency, notes, confidence, created_at, updated_at
+    ) VALUES (?,?,?,?,?, ?,?,?,?,?, ?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?, ?,?)
+    ON CONFLICT(id) DO UPDATE SET
+      source = excluded.source,
+      start_at = excluded.start_at,
+      end_at = excluded.end_at,
+      duration_min = excluded.duration_min,
+      start_soc = excluded.start_soc,
+      end_soc = excluded.end_soc,
+      start_range_km = excluded.start_range_km,
+      end_range_km = excluded.end_range_km,
+      start_mileage = excluded.start_mileage,
+      end_mileage = excluded.end_mileage,
+      energy_kwh = excluded.energy_kwh,
+      energy_source = excluded.energy_source,
+      max_power_w = excluded.max_power_w,
+      station_name = excluded.station_name,
+      address = excluded.address,
+      lat = excluded.lat,
+      lng = excluded.lng,
+      geofence_id = excluded.geofence_id,
+      geofence_name = excluded.geofence_name,
+      order_no = excluded.order_no,
+      order_cost = excluded.order_cost,
+      geofence_cost = excluded.geofence_cost,
+      manual_cost = excluded.manual_cost,
+      cost = excluded.cost,
+      cost_source = excluded.cost_source,
+      notes = excluded.notes,
+      confidence = excluded.confidence,
+      updated_at = excluded.updated_at`);
+  const positionStmt = db.prepare(`SELECT ${POSITION_COLUMNS} FROM positions
+    WHERE profile = ? AND vehicle_id = ? AND sampled_at >= ? AND sampled_at <= ? ORDER BY sampled_at ASC`);
+  const deleteSamples = db.prepare(`DELETE FROM energy_samples WHERE session_id = ? AND profile = ? AND vehicle_id = ?`);
+  const deleteSession = db.prepare(`DELETE FROM energy_sessions WHERE id = ? AND profile = ? AND vehicle_id = ?`);
+  const now = Date.now();
+  let upserted = 0;
+  let merged = 0;
+  let ignored = 0;
+  db.exec("BEGIN");
+  try {
+    for (const raw of orders) {
+      if (!raw || typeof raw !== "object") { ignored++; continue; }
+      let savepointOpen = false;
+      try {
         const order = raw;
         const orderNo = String(order.orderNo ?? "").trim();
         if (!orderNo || order.orderType !== "pe_shaman_change") { ignored++; continue; }
@@ -1104,7 +1173,7 @@ export function syncSwapOrders(
         const finishRaw = epochMs(orderFinishRaw(order));
         const finishAt = finishRaw !== null && finishRaw < createAt ? null : finishRaw;
 
-        const rawAddress = orderLocation(order);
+        const rawAddress = safeOrderLocation(order);
         const address = rawAddress && rawAddress !== "—" ? rawAddress.trim() || null : null;
         const stationName = address ? shortStationName(address) || null : null;
         const orderCost = parseOrderCost(order);
@@ -1245,6 +1314,9 @@ export function syncSwapOrders(
         const geofenceCost = fence ? calculateGeofenceCost(energyKwh, durationMin, fence) : null;
         const eff = effectiveCost(manualCost, orderCost, geofenceCost);
 
+        // 单条订单一个 SAVEPOINT：写入失败时只回滚该订单，不拖累整批
+        db.exec("SAVEPOINT energy_swap_order");
+        savepointOpen = true;
         orderUpsert.run(
           id, scope.profile, scope.vehicleId, "swap", "swap_order",
           createAt, endAt, durationMin,
@@ -1255,31 +1327,55 @@ export function syncSwapOrders(
           existing ? existing.createdAt : now, now,
         );
         if (samplesToWrite !== null) replaceSamples(db, scope, id, samplesToWrite);
-        upserted++;
-
         if (provisional) {
           deleteSamples.run(provisional.id, scope.profile, scope.vehicleId);
           deleteSession.run(provisional.id, scope.profile, scope.vehicleId);
+        }
+        db.exec("RELEASE SAVEPOINT energy_swap_order");
+        savepointOpen = false;
+        upserted++;
+        if (provisional) {
           deletedProvisional.add(provisional.id);
           merged++;
         }
+      } catch (err) {
+        if (savepointOpen) {
+          try { db.exec("ROLLBACK TO SAVEPOINT energy_swap_order"); } catch { /* ignore */ }
+          try { db.exec("RELEASE SAVEPOINT energy_swap_order"); } catch { /* ignore */ }
+        }
+        ignored++;
+        console.warn(`[energy-log] 跳过异常换电订单: ${err instanceof Error ? err.message : String(err)}`);
       }
-      db.exec("COMMIT");
-      result.upserted = upserted;
-      result.merged = merged;
-      result.ignored = ignored;
-    } catch (err) {
-      try { db.exec("ROLLBACK"); } catch { /* ignore */ }
-      throw err;
     }
+    db.exec("COMMIT");
+    result.upserted = upserted;
+    result.merged = merged;
+    result.ignored = ignored;
+  } catch (err) {
+    try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+    throw err;
+  }
+  return result;
+}
+
+export function syncSwapOrders(
+  orders: readonly ServiceOrder[],
+  scope: EnergyScope,
+): { upserted: number; merged: number; ignored: number } {
+  const result = { upserted: 0, merged: 0, ignored: 0 };
+  if (!orders || orders.length === 0) return result;
+  withAnalyticsDb((db) => {
+    const outcome = syncSwapOrdersTx(db, scope, orders);
+    result.upserted = outcome.upserted;
+    result.merged = outcome.merged;
+    result.ignored = outcome.ignored;
   }, "energy-sync-swaps");
   if (result.upserted > 0) recomputeEnergyCosts(scope);
   return result;
 }
 
-export function syncSwapOrdersFromDb(scope: EnergyScope): number {
-  const rows = queryAnalyticsDb((db) => db.prepare(`SELECT json FROM orders WHERE profile = ? ORDER BY created_at DESC`)
-    .all(scope.profile), [], "energy-swap-orders-from-db");
+function loadProfileSwapOrders(db: Database, profile: string): ServiceOrder[] {
+  const rows = db.prepare(`SELECT json FROM orders WHERE profile = ? ORDER BY created_at DESC`).all(profile);
   const orders: ServiceOrder[] = [];
   for (const row of rows) {
     try {
@@ -1287,10 +1383,65 @@ export function syncSwapOrdersFromDb(scope: EnergyScope): number {
       if (parsed && typeof parsed === "object" && parsed.orderType === "pe_shaman_change") orders.push(parsed);
     } catch { /* 跳过损坏的行 */ }
   }
-  if (orders.length === 0) return 0;
-  return syncSwapOrders(orders, scope).upserted;
+  return orders;
 }
 
+export function syncSwapOrdersFromDb(scope: EnergyScope): number {
+  let upserted = 0;
+  withAnalyticsDb((db) => {
+    const orders = loadProfileSwapOrders(db, scope.profile);
+    if (orders.length === 0) return;
+    upserted = syncSwapOrdersTx(db, scope, orders).upserted;
+  }, "energy-swap-orders-from-db");
+  if (upserted > 0) recomputeEnergyCosts(scope);
+  return upserted;
+}
+
+interface BackfillFingerprint {
+  positionsCount: number;
+  positionsMaxAt: number | null;
+  ordersCount: number;
+  ordersMaxUpdated: number | null;
+}
+
+interface BackfillSnapshot extends BackfillFingerprint {
+  marker: BackfillFingerprint | null;
+}
+
+function readBackfillSnapshot(db: Database, scope: EnergyScope): BackfillSnapshot {
+  const posRow = db.prepare(`SELECT COUNT(*) AS n, MAX(sampled_at) AS max_at FROM positions
+    WHERE profile = ? AND vehicle_id = ?`).get(scope.profile, scope.vehicleId);
+  const orderRow = db.prepare(`SELECT COUNT(*) AS n, MAX(updated_at) AS max_updated FROM orders
+    WHERE profile = ?`).get(scope.profile);
+  const markerRow = db.prepare(`SELECT positions_count, positions_max_at, orders_count, orders_max_updated
+    FROM energy_backfill_state WHERE profile = ? AND vehicle_id = ?`).get(scope.profile, scope.vehicleId);
+  return {
+    positionsCount: Number(posRow?.n ?? 0),
+    positionsMaxAt: num(posRow?.max_at),
+    ordersCount: Number(orderRow?.n ?? 0),
+    ordersMaxUpdated: num(orderRow?.max_updated),
+    marker: markerRow
+      ? {
+          positionsCount: Number(markerRow.positions_count ?? 0),
+          positionsMaxAt: num(markerRow.positions_max_at),
+          ordersCount: Number(markerRow.orders_count ?? 0),
+          ordersMaxUpdated: num(markerRow.orders_max_updated),
+        }
+      : null,
+  };
+}
+
+function sameBackfillFingerprint(a: BackfillFingerprint, b: BackfillFingerprint): boolean {
+  return a.positionsCount === b.positionsCount
+    && a.positionsMaxAt === b.positionsMaxAt
+    && a.ordersCount === b.ordersCount
+    && a.ordersMaxUpdated === b.ordersMaxUpdated;
+}
+
+/**
+ * 仅在会话数为 0 时回填。用 positions/orders 的轻量指纹记录已扫描的零会话 scope，
+ * 无新数据时直接短路，避免每次请求都全量重扫；标记只在同步成功后写入。
+ */
 export function ensureEnergyBackfilled(scope: EnergyScope): void {
   const sessionCount = queryAnalyticsDb((db) => {
     const row = db.prepare(`SELECT COUNT(*) AS n FROM energy_sessions WHERE profile = ? AND vehicle_id = ?`)
@@ -1298,18 +1449,42 @@ export function ensureEnergyBackfilled(scope: EnergyScope): void {
     return Number(row?.n ?? 0);
   }, 0, "energy-backfill-count");
   if (sessionCount > 0) return;
-  const positionCount = queryAnalyticsDb((db) => {
-    const row = db.prepare(`SELECT COUNT(*) AS n FROM positions WHERE profile = ? AND vehicle_id = ?`)
-      .get(scope.profile, scope.vehicleId);
-    return Number(row?.n ?? 0);
-  }, 0, "energy-backfill-positions");
-  if (positionCount > 0) syncEnergyFromPositions(scope);
-  const orderCount = queryAnalyticsDb((db) => {
-    const row = db.prepare(`SELECT COUNT(*) AS n FROM orders WHERE profile = ?`).get(scope.profile);
-    return Number(row?.n ?? 0);
-  }, 0, "energy-backfill-orders");
-  if (orderCount > 0) syncSwapOrdersFromDb(scope);
-  recomputeEnergyCosts(scope);
+
+  const snapshot = queryAnalyticsDb((db) => readBackfillSnapshot(db, scope), null, "energy-backfill-state");
+  if (!snapshot) return;
+  if (snapshot.marker && sameBackfillFingerprint(snapshot.marker, snapshot)) return;
+
+  const fingerprint: BackfillFingerprint = {
+    positionsCount: snapshot.positionsCount,
+    positionsMaxAt: snapshot.positionsMaxAt,
+    ordersCount: snapshot.ordersCount,
+    ordersMaxUpdated: snapshot.ordersMaxUpdated,
+  };
+  let touched = false;
+  let upserted = 0;
+  let marked = false;
+  withAnalyticsDb((db) => {
+    if (fingerprint.positionsCount > 0) {
+      touched = syncEnergyFromPositionsTx(db, scope).touched;
+    }
+    if (fingerprint.ordersCount > 0) {
+      const orders = loadProfileSwapOrders(db, scope.profile);
+      if (orders.length > 0) upserted = syncSwapOrdersTx(db, scope, orders).upserted;
+    }
+    db.prepare(`INSERT INTO energy_backfill_state
+        (profile, vehicle_id, positions_count, positions_max_at, orders_count, orders_max_updated, checked_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(profile, vehicle_id) DO UPDATE SET
+        positions_count = excluded.positions_count,
+        positions_max_at = excluded.positions_max_at,
+        orders_count = excluded.orders_count,
+        orders_max_updated = excluded.orders_max_updated,
+        checked_at = excluded.checked_at`)
+      .run(scope.profile, scope.vehicleId, fingerprint.positionsCount, fingerprint.positionsMaxAt,
+        fingerprint.ordersCount, fingerprint.ordersMaxUpdated, Date.now());
+    marked = true;
+  }, "energy-backfill");
+  if (marked || touched || upserted > 0) recomputeEnergyCosts(scope);
 }
 
 // ---------------------------------------------------------------------------

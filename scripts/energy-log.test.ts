@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { after, before } from "node:test";
 import {
   buildEnergySegments,
@@ -571,6 +572,120 @@ test("swap orders never merge into overlapping charge sessions and suppress dupl
   assert.equal(getEnergySession(scope, `swap:${scope.profile}:${scope.vehicleId}:pos:${swapAt + MIN}`), null);
 });
 
+test("syncSwapOrders skips a throwing order and guards non-string location fields without losing valid orders", () => {
+  const scope: EnergyScope = { profile: "p-swap-malformed", vehicleId: "v1" };
+  const base = Date.UTC(2026, 6, 6, 2, 0, 0);
+  const valid1 = swapOrder({
+    orderNo: "GOOD1",
+    createTime: base / 1000,
+    resourceAddress: "上海欢乐谷蔚来换电站",
+    priceCash: "11",
+  });
+  // 历史/损坏数据：位置字段均为非字符串，不应抛错中断整批
+  const badLocation = swapOrder({
+    orderNo: "BAD-LOC",
+    createTime: base / 1000 + 60,
+    resourceAddress: { broken: true } as unknown as string,
+    pickUpName: ["bad"] as unknown as string,
+    returnName: { bad: 1 } as unknown as string,
+    address: { bad: 2 } as unknown as string,
+    priceCash: "12",
+    extendInfo: {
+      order_finish_info: { finish_time: (base + 60_000 + 5 * MIN) / 1000 },
+      dealer_info: { dealer_name: { bad: 3 } },
+    },
+  });
+  // 数字型地址按字符串收窄
+  const numericAddress = swapOrder({
+    orderNo: "BAD-NUM",
+    createTime: base / 1000 + 120,
+    resourceAddress: 12345 as unknown as string,
+    priceCash: "13",
+  });
+  // 处理过程中抛错的订单应被单独跳过，不能回滚已处理的订单
+  const throwing = swapOrder({
+    orderNo: { toString() { throw new Error("corrupt orderNo"); } } as unknown as string,
+    createTime: base / 1000 + 180,
+    priceCash: "14",
+  });
+  const valid2 = swapOrder({
+    orderNo: "GOOD2",
+    createTime: base / 1000 + 240,
+    resourceAddress: "南京蔚来换电站",
+    priceCash: "15",
+  });
+
+  const result = syncSwapOrders([valid1, badLocation, numericAddress, throwing, valid2], scope);
+  assert.deepEqual(result, { upserted: 4, merged: 0, ignored: 1 });
+
+  const list = listEnergySessions(scope);
+  assert.equal(list.total, 4);
+  const byOrder = new Map(list.sessions.map((s) => [s.orderNo, s]));
+  assert.equal(byOrder.get("GOOD1")?.address, "上海欢乐谷");
+  assert.equal(byOrder.get("GOOD1")?.stationName, "上海欢乐谷");
+  assert.equal(byOrder.get("GOOD1")?.orderCost, 11);
+  assert.equal(byOrder.get("GOOD2")?.address, "南京");
+  assert.equal(byOrder.get("GOOD2")?.stationName, "南京");
+  assert.equal(byOrder.get("GOOD2")?.orderCost, 15);
+  assert.ok(byOrder.get("BAD-LOC"));
+  assert.equal(byOrder.get("BAD-LOC")?.address, null);
+  assert.equal(byOrder.get("BAD-LOC")?.stationName, null);
+  assert.equal(byOrder.get("BAD-LOC")?.orderCost, 12);
+  assert.equal(byOrder.get("BAD-NUM")?.address, "12345");
+  assert.equal(byOrder.get("BAD-NUM")?.orderCost, 13);
+});
+
+test("syncSwapOrders rolls back a partially written failing order via savepoint and keeps the batch", () => {
+  const scope: EnergyScope = { profile: "p-swap-savepoint", vehicleId: "v1" };
+  const base = Date.UTC(2026, 6, 9, 2, 0, 0);
+  // 为失败订单提供附近采样，使其在写入会话后于采样写入阶段失败
+  recordVehicleLog(pos({
+    profile: scope.profile, vehicleId: scope.vehicleId, ts: base + 2 * MIN, soc: 50, vehicleState: 2,
+  }));
+  const failingId = `swap:${scope.profile}:${scope.vehicleId}:FAIL-SAMPLES`;
+  const db = new DatabaseSync(path.join(dir, "nio-mate.db"));
+  try {
+    db.exec(`CREATE TRIGGER fail_failing_order_samples BEFORE INSERT ON energy_samples
+      WHEN NEW.session_id = '${failingId}'
+      BEGIN SELECT RAISE(ABORT, 'sample write failed'); END`);
+    const orders = [
+      swapOrder({
+        orderNo: "OK-BEFORE",
+        createTime: (base - HOUR) / 1000,
+        resourceAddress: "前一站蔚来换电站",
+        priceCash: "10",
+        extendInfo: { order_finish_info: { finish_time: (base - HOUR + 5 * MIN) / 1000 } },
+      }),
+      swapOrder({
+        orderNo: "FAIL-SAMPLES",
+        createTime: base / 1000,
+        resourceAddress: "失败站蔚来换电站",
+        priceCash: "20",
+        extendInfo: { order_finish_info: { finish_time: (base + 5 * MIN) / 1000 } },
+      }),
+      swapOrder({
+        orderNo: "OK-AFTER",
+        createTime: (base + HOUR) / 1000,
+        resourceAddress: "后一站蔚来换电站",
+        priceCash: "30",
+        extendInfo: { order_finish_info: { finish_time: (base + HOUR + 5 * MIN) / 1000 } },
+      }),
+    ];
+    const result = syncSwapOrders(orders, scope);
+    assert.deepEqual(result, { upserted: 2, merged: 0, ignored: 1 });
+
+    const list = listEnergySessions(scope);
+    assert.deepEqual(list.sessions.map((s) => s.orderNo).sort(), ["OK-AFTER", "OK-BEFORE"]);
+    assert.equal(getEnergySession(scope, failingId), null);
+    const failedSamples = db.prepare(`SELECT COUNT(*) AS n FROM energy_samples WHERE session_id = ?`)
+      .get(failingId) as { n: number };
+    assert.equal(Number(failedSamples.n), 0);
+  } finally {
+    db.exec("DROP TRIGGER IF EXISTS fail_failing_order_samples");
+    db.close();
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 费用覆盖与地理围栏
 // ---------------------------------------------------------------------------
@@ -727,6 +842,142 @@ test("geofences use additive pricing, nearest match, radius boundaries and scope
   assert.equal(session.geofenceCost, null);
   assert.equal(session.cost, null);
   assert.equal(session.costSource, "none");
+});
+
+test("swap geofence enrichment stores telemetry location, SOC bracket energy, windowed samples and cost precedence", () => {
+  const scope: EnergyScope = { profile: "p-swap-geofence", vehicleId: "v1" };
+  const base = Date.UTC(2026, 6, 7, 2, 0, 0);
+  saveCarSettings(scope.profile, scope.vehicleId, { usableKwh: 100 });
+  const fence = createGeofence(scope, {
+    name: "换电围栏", lat: 31.2, lng: 121.4, radiusM: 500,
+    costPerKwh: 1.2, costPerMinute: 0.5, sessionFee: 2,
+  });
+
+  recordAll([
+    // 在 SOC 括号 ±60m 内，但早于采样窗口 [start-5m, end+5m]
+    pos({ profile: scope.profile, vehicleId: scope.vehicleId, ts: base - 30 * MIN, soc: 5, lat: 31.25, lng: 121.45 }),
+    // 换电前 SOC 观测（不在 [start, end] 窗口内，且不在围栏附近）
+    pos({ profile: scope.profile, vehicleId: scope.vehicleId, ts: base - 2 * MIN, soc: 20, lat: 31.25, lng: 121.45 }),
+    // 换电站内的换电采样：位置应从此处选取
+    swapping({ profile: scope.profile, vehicleId: scope.vehicleId, ts: base + MIN, soc: 30, lat: 31.2005, lng: 121.4005 }),
+    // 换电后 SOC 观测（采样窗口内，但不在 [start, end] 窗口内）
+    pos({ profile: scope.profile, vehicleId: scope.vehicleId, ts: base + 6 * MIN, soc: 60, lat: 31.25, lng: 121.45 }),
+    // 晚于 end+5m，不应写入采样
+    pos({ profile: scope.profile, vehicleId: scope.vehicleId, ts: base + 15 * MIN, soc: 70, lat: 31.25, lng: 121.45 }),
+  ]);
+
+  const order = swapOrder({
+    orderNo: "GEO1",
+    createTime: base / 1000,
+    resourceAddress: "测试换电站",
+    priceCash: "30",
+    extendInfo: { order_finish_info: { finish_time: (base + 5 * MIN) / 1000 } },
+  });
+  assert.deepEqual(syncSwapOrders([order], scope), { upserted: 1, merged: 0, ignored: 0 });
+  const orderId = `swap:${scope.profile}:${scope.vehicleId}:GEO1`;
+  const detail = getEnergySession(scope, orderId);
+  assert.ok(detail);
+  const session = detail.session;
+  assert.equal(session.lat, 31.2005);
+  assert.equal(session.lng, 121.4005);
+  assert.equal(session.startSoc, 20);
+  assert.equal(session.endSoc, 60);
+  assert.equal(session.energyKwh, 40);
+  assert.equal(session.energySource, "soc_delta");
+  assert.equal(session.durationMin, 5);
+  assert.equal(session.geofenceId, fence.id);
+  assert.equal(session.geofenceName, "换电围栏");
+  assert.equal(session.geofenceCost, 52.5); // 40 kWh * 1.2 + 5 min * 0.5 + 2
+  assert.equal(session.orderCost, 30);
+  assert.equal(session.manualCost, null);
+  // 成本优先级：订单价优先于围栏价
+  assert.equal(session.cost, 30);
+  assert.equal(session.costSource, "order");
+  assert.deepEqual(detail.samples.map((s) => s.sampledAt), [base - 2 * MIN, base + MIN, base + 6 * MIN]);
+  assert.deepEqual(detail.samples.map((s) => s.soc), [20, 30, 60]);
+
+  // 手动费用优先于订单价；清除后回落到订单价
+  let updated = overrideEnergyCost(scope, orderId, { cost: 99 });
+  assert.ok(updated);
+  assert.equal(updated.cost, 99);
+  assert.equal(updated.costSource, "manual");
+  assert.equal(updated.orderCost, 30);
+  assert.equal(updated.geofenceCost, 52.5);
+  updated = overrideEnergyCost(scope, orderId, { cost: null });
+  assert.ok(updated);
+  assert.equal(updated.cost, 30);
+  assert.equal(updated.costSource, "order");
+
+  // 无订单费用的换电：围栏费用生效；手动费用清除后回落围栏费用
+  const base2 = base + 2 * HOUR;
+  recordAll([
+    pos({ profile: scope.profile, vehicleId: scope.vehicleId, ts: base2 - 2 * MIN, soc: 10, lat: 31.25, lng: 121.45 }),
+    swapping({ profile: scope.profile, vehicleId: scope.vehicleId, ts: base2 + MIN, soc: 25, lat: 31.2002, lng: 121.4002 }),
+    pos({ profile: scope.profile, vehicleId: scope.vehicleId, ts: base2 + 6 * MIN, soc: 40, lat: 31.25, lng: 121.45 }),
+  ]);
+  const freeOrder = swapOrder({
+    orderNo: "GEO2",
+    createTime: base2 / 1000,
+    extendInfo: { order_finish_info: { finish_time: (base2 + 5 * MIN) / 1000 } },
+  });
+  assert.deepEqual(syncSwapOrders([freeOrder], scope), { upserted: 1, merged: 0, ignored: 0 });
+  const geoId = `swap:${scope.profile}:${scope.vehicleId}:GEO2`;
+  let geoSession = getEnergySession(scope, geoId)?.session;
+  assert.ok(geoSession);
+  assert.equal(geoSession.lat, 31.2002);
+  assert.equal(geoSession.lng, 121.4002);
+  assert.equal(geoSession.energyKwh, 30);
+  assert.equal(geoSession.orderCost, null);
+  assert.equal(geoSession.geofenceId, fence.id);
+  assert.equal(geoSession.geofenceName, "换电围栏");
+  assert.equal(geoSession.geofenceCost, 40.5); // 30 kWh * 1.2 + 5 min * 0.5 + 2
+  assert.equal(geoSession.cost, 40.5);
+  assert.equal(geoSession.costSource, "geofence");
+
+  updated = overrideEnergyCost(scope, geoId, { cost: 5 });
+  assert.ok(updated);
+  assert.equal(updated.cost, 5);
+  assert.equal(updated.costSource, "manual");
+  updated = overrideEnergyCost(scope, geoId, { cost: null });
+  assert.ok(updated);
+  assert.equal(updated.cost, 40.5);
+  assert.equal(updated.costSource, "geofence");
+  assert.equal(updated.geofenceCost, 40.5);
+
+  // 临时换电（仅遥测）同样命中围栏，手动费用清除后回落围栏费用
+  const provScope: EnergyScope = { profile: "p-swap-geofence-pos", vehicleId: "v1" };
+  saveCarSettings(provScope.profile, provScope.vehicleId, { usableKwh: 100 });
+  const provFence = createGeofence(provScope, {
+    name: "临时围栏", lat: 31.2, lng: 121.4, radiusM: 500,
+    costPerKwh: 1, costPerMinute: 0, sessionFee: 1,
+  });
+  const pBase = Date.UTC(2026, 6, 7, 6, 0, 0);
+  recordAll([
+    swapping({ profile: provScope.profile, vehicleId: provScope.vehicleId, ts: pBase, soc: 10, lat: 31.2001, lng: 121.4001 }),
+    swapping({ profile: provScope.profile, vehicleId: provScope.vehicleId, ts: pBase + 5 * MIN, soc: 30, lat: 31.2001, lng: 121.4001 }),
+  ]);
+  assert.deepEqual(syncEnergyFromPositions(provScope), { charge: 0, swap: 1, samples: 2 });
+  const provId = `swap:${provScope.profile}:${provScope.vehicleId}:pos:${pBase}`;
+  const provDetail = getEnergySession(provScope, provId);
+  assert.ok(provDetail);
+  assert.equal(provDetail.session.lat, 31.2001);
+  assert.equal(provDetail.session.lng, 121.4001);
+  assert.equal(provDetail.session.energyKwh, 20);
+  assert.equal(provDetail.session.durationMin, 5);
+  assert.equal(provDetail.session.geofenceId, provFence.id);
+  assert.equal(provDetail.session.geofenceName, "临时围栏");
+  assert.equal(provDetail.session.geofenceCost, 21); // 20 kWh * 1 + 1
+  assert.equal(provDetail.session.cost, 21);
+  assert.equal(provDetail.session.costSource, "geofence");
+  assert.equal(provDetail.samples.length, 2);
+  updated = overrideEnergyCost(provScope, provId, { cost: 8 });
+  assert.ok(updated);
+  assert.equal(updated.cost, 8);
+  assert.equal(updated.costSource, "manual");
+  updated = overrideEnergyCost(provScope, provId, { cost: null });
+  assert.ok(updated);
+  assert.equal(updated.cost, 21);
+  assert.equal(updated.costSource, "geofence");
 });
 
 // ---------------------------------------------------------------------------
@@ -926,6 +1177,85 @@ test("ensureEnergyBackfilled materializes positions and swap orders once, and sy
   const dbList = listEnergySessions(dbScope);
   assert.equal(dbList.total, 1);
   assert.equal(dbList.sessions[0].orderNo, "DB1");
+});
+
+test("ensureEnergyBackfilled skips unchanged zero-session scopes until new positions or orders arrive", () => {
+  const posScope: EnergyScope = { profile: "p-back-zero-pos", vehicleId: "v1" };
+  const base = Date.UTC(2026, 6, 8, 2, 0, 0);
+  // 仅停车采样：不会产生充电/换电会话
+  recordAll([
+    pos({ profile: posScope.profile, vehicleId: posScope.vehicleId, ts: base, soc: 70, vehicleState: 2 }),
+    pos({ profile: posScope.profile, vehicleId: posScope.vehicleId, ts: base + 5 * MIN, soc: 69, vehicleState: 2 }),
+  ]);
+  ensureEnergyBackfilled(posScope);
+  assert.equal(listEnergySessions(posScope).total, 0);
+
+  const markerSql = `SELECT positions_count, positions_max_at, orders_count, orders_max_updated, checked_at
+    FROM energy_backfill_state WHERE profile = ? AND vehicle_id = ?`;
+  const db = new DatabaseSync(path.join(dir, "nio-mate.db"));
+  try {
+    let marker = db.prepare(markerSql).get(posScope.profile, posScope.vehicleId) as Record<string, unknown> | undefined;
+    assert.ok(marker);
+    assert.equal(Number(marker.positions_count), 2);
+    assert.equal(Number(marker.positions_max_at), base + 5 * MIN);
+    assert.equal(Number(marker.orders_count), 0);
+
+    // 指纹未变时再次回填应直接短路，不重写标记
+    db.prepare(`UPDATE energy_backfill_state SET checked_at = ? WHERE profile = ? AND vehicle_id = ?`)
+      .run(424242, posScope.profile, posScope.vehicleId);
+    ensureEnergyBackfilled(posScope);
+    marker = db.prepare(markerSql).get(posScope.profile, posScope.vehicleId) as Record<string, unknown> | undefined;
+    assert.equal(Number(marker?.checked_at), 424242);
+
+    // 新充电采样到达：指纹变化，重新扫描并生成会话
+    const chargeAt = base + HOUR;
+    recordAll([
+      charging({ profile: posScope.profile, vehicleId: posScope.vehicleId, ts: chargeAt, soc: 30 }),
+      charging({ profile: posScope.profile, vehicleId: posScope.vehicleId, ts: chargeAt + 10 * MIN, soc: 50 }),
+    ]);
+    ensureEnergyBackfilled(posScope);
+    marker = db.prepare(markerSql).get(posScope.profile, posScope.vehicleId) as Record<string, unknown> | undefined;
+    assert.ok(marker);
+    assert.notEqual(Number(marker.checked_at), 424242);
+    assert.equal(Number(marker.positions_count), 4);
+    assert.equal(Number(marker.positions_max_at), chargeAt + 10 * MIN);
+    const sessions = listEnergySessions(posScope);
+    assert.equal(sessions.total, 1);
+    assert.equal(sessions.sessions[0].kind, "charge");
+    assert.equal(sessions.sessions[0].startAt, chargeAt);
+
+    // 仅订单范围：只有未完成订单时不产生会话，标记同样短路
+    const orderScope: EnergyScope = { profile: "p-back-zero-order", vehicleId: "v1" };
+    recordOrdersToDb([
+      swapOrder({ orderNo: "PENDING1", orderStatus: "30", orderStatusName: "进行中", createTime: base / 1000 }),
+    ], orderScope.profile);
+    ensureEnergyBackfilled(orderScope);
+    assert.equal(listEnergySessions(orderScope).total, 0);
+    let orderMarker = db.prepare(markerSql).get(orderScope.profile, orderScope.vehicleId) as Record<string, unknown> | undefined;
+    assert.ok(orderMarker);
+    assert.equal(Number(orderMarker.orders_count), 1);
+    assert.equal(Number(orderMarker.positions_count), 0);
+    db.prepare(`UPDATE energy_backfill_state SET checked_at = ? WHERE profile = ? AND vehicle_id = ?`)
+      .run(313131, orderScope.profile, orderScope.vehicleId);
+    ensureEnergyBackfilled(orderScope);
+    orderMarker = db.prepare(markerSql).get(orderScope.profile, orderScope.vehicleId) as Record<string, unknown> | undefined;
+    assert.equal(Number(orderMarker?.checked_at), 313131);
+
+    // 新完成订单到达：指纹变化，重新扫描并生成会话
+    recordOrdersToDb([
+      swapOrder({ orderNo: "DONE1", createTime: (base + 2 * HOUR) / 1000, priceCash: "20" }),
+    ], orderScope.profile);
+    ensureEnergyBackfilled(orderScope);
+    orderMarker = db.prepare(markerSql).get(orderScope.profile, orderScope.vehicleId) as Record<string, unknown> | undefined;
+    assert.ok(orderMarker);
+    assert.notEqual(Number(orderMarker.checked_at), 313131);
+    assert.equal(Number(orderMarker.orders_count), 2);
+    const orderSessions = listEnergySessions(orderScope);
+    assert.equal(orderSessions.total, 1);
+    assert.equal(orderSessions.sessions[0].orderNo, "DONE1");
+  } finally {
+    db.close();
+  }
 });
 
 test("domain functions fall back safely when SQLite is unavailable", () => {
