@@ -4,6 +4,22 @@ import { fetchAnalyticsSummary, fetchCheckinHistory, type AnalyticsSummary, type
 import { fetchWelfareSnapshot, refreshWelfareSnapshot, type WelfareSnapshot } from "../lib/welfare";
 import { fmtLogTime, fmtTime } from "../lib/vehicle";
 import { CheckinCalendar } from "./CheckinCalendar";
+import type { WelfareMedal } from "../lib/welfare";
+
+const CENTER_STATE_LABELS: Record<string, string> = {
+  todo: "未开始",
+  in_progress: "进行中",
+  claimable: "可领取",
+  claimed: "已领取",
+  expired: "已结束",
+};
+
+function nearestMedal(medals: WelfareMedal[]): WelfareMedal | null {
+  const pending = medals
+    .filter((medal) => medal.remainDays !== null && medal.remainDays > 0)
+    .sort((a, b) => (a.remainDays ?? 0) - (b.remainDays ?? 0));
+  return pending[0] ?? null;
+}
 
 interface TaskDef {
   slot: Exclude<FetchLogSlot, "system">;
@@ -177,6 +193,32 @@ export function TaskPanel({ onOpenLog }: { onOpenLog?: () => void }) {
               {box.at ? ` · ${fmtLogTime(box.at)}` : ""}
             </small>
           </li>)}
+        </ul>
+      </div> : null}
+      {welfare?.center && (welfare.center.credit !== null || welfare.center.tasks.length > 0) ? <div className="task-welfare-block">
+        <h4>任务中心</h4>
+        <dl className="task-welfare-stats">
+          <div><dt>积分余额</dt><dd>{welfare.center.credit ?? "—"}</dd></div>
+          <div><dt>任务</dt><dd>{welfare.center.tasks.length} 个</dd></div>
+          <div><dt>可领取</dt><dd>{welfare.center.tasks.filter((task) => task.state === "claimable").length} 项</dd></div>
+          <div><dt>进行中</dt><dd>{welfare.center.tasks.filter((task) => task.state === "in_progress").length} 项</dd></div>
+        </dl>
+        {nearestMedal(welfare.center.medals) && <p className="muted">
+          最近勋章：{nearestMedal(welfare.center.medals)!.awardName || nearestMedal(welfare.center.medals)!.name}
+          （还差 {nearestMedal(welfare.center.medals)!.remainDays} 天）
+        </p>}
+        <ul className="task-welfare-list">
+          {welfare.center.tasks
+            .filter((task) => task.state === "claimable" || task.state === "in_progress" || task.state === "todo")
+            .slice(0, 8)
+            .map((task) => <li key={`${task.source}-${task.id}`}>
+              <span>{task.title}{task.award ? ` · ${task.award}` : ""}</span>
+              <small className="muted">
+                {task.source} · {CENTER_STATE_LABELS[task.state]}
+                {task.total ? ` · ${task.finished ?? 0}/${task.total}` : ""}
+                {task.endAt ? ` · ${fmtTime(task.endAt)} 截止` : ""}
+              </small>
+            </li>)}
         </ul>
       </div> : null}
       {welfare?.auto.lastAction && <p className="muted task-welfare-action">

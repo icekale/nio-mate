@@ -16,9 +16,11 @@ import {
   emptyWelfareAutoState,
   fetchWelfareSnapshot,
   hasWelfareLogin,
+  normalizeWelfareCenter,
   normalizeWelfareAutoState,
   type WelfareAutoState,
   type WelfareBox,
+  type WelfareCenterTask,
   type WelfareSnapshot,
 } from "./nio-welfare.js";
 import { syncPublicData } from "./sync-public-data.js";
@@ -55,6 +57,7 @@ export function readWelfareSnapshot(): WelfareSnapshot | null {
       tasks: Array.isArray(snap.tasks) ? snap.tasks : [],
       claimable: Array.isArray(snap.claimable) ? snap.claimable : [],
       boxes: Array.isArray(snap.boxes) ? snap.boxes : [],
+      center: normalizeWelfareCenter(snap.center),
       auto: normalizeWelfareAutoState(snap.auto),
     };
   } catch {
@@ -70,6 +73,7 @@ function autoFlags(): string[] {
   const flags: string[] = [];
   if (process.env.NIO_WELFARE_AUTO_COMPENSATE === "1") flags.push("自动补签");
   if (process.env.NIO_WELFARE_AUTO_CLAIM === "1") flags.push("自动领奖");
+  if (process.env.NIO_WELFARE_AUTO_CLAIM_CENTER === "1") flags.push("自动领取任务中心与社群奖励");
   if (process.env.NIO_MYSTERY_BOX_AUTO_OPEN === "1") flags.push("自动开盒");
   return flags;
 }
@@ -181,6 +185,38 @@ async function performWelfare(now: Date, options: WelfareRunOptions): Promise<We
     auto.failedClaims = failed;
   }
 
+  if (process.env.NIO_WELFARE_AUTO_CLAIM_CENTER === "1") {
+    const failed = { ...auto.failedClaims };
+    for (const task of snapshot.center.tasks) {
+      const recordId = task.recordId;
+      if (task.state !== "claimable" || !recordId || auto.claimedRecordIds.includes(recordId)) continue;
+      const failedAt = failed[recordId];
+      if (failedAt && now.getTime() - failedAt < CLAIM_RETRY_COOLDOWN_MS) continue;
+      try {
+        const claimed = await claimWelfareReward(recordId);
+        const plan = lotteryPlanFromClaim(claimed);
+        // 任务本身的 award_id 就是抽奖计划 id，领奖后交给自动开盒。
+        if (plan) boxPlans.set(plan.planId, plan.title);
+        else if (task.awardType === "lottery" && task.planId) boxPlans.set(task.planId, task.title);
+        if (!auto.claimedRecordIds.includes(recordId)) auto.claimedRecordIds.push(recordId);
+        delete failed[recordId];
+        const label = task.award || task.title;
+        actions.push(`领取${task.source === "福利中心" ? "任务中心" : "社群"}奖励 ${label}`);
+        auto.lastAction = `已领取 ${label}`;
+        auto.lastActionAt = now.getTime();
+        notifyInBackground("任务奖励已领取", `${label}（${task.title}）`, "welfare");
+      } catch (err) {
+        const message = errorMessage(err);
+        failed[recordId] = now.getTime();
+        actionErrors.push(`领取 ${task.title}：${message}`);
+        auto.lastAction = `自动领取失败：${message}`;
+        auto.lastActionAt = now.getTime();
+        notifyInBackground("任务奖励自动领取失败", `${task.title}：${message}`, "welfare");
+      }
+    }
+    auto.failedClaims = failed;
+  }
+
   if (process.env.NIO_MYSTERY_BOX_AUTO_OPEN === "1") {
     const channel = mysteryBoxChannel();
     const failed = { ...auto.failedOpens };
@@ -280,6 +316,11 @@ async function performWelfare(now: Date, options: WelfareRunOptions): Promise<We
         reward: task.reward || null,
       })),
       boxes: snapshot.boxes.map((box: WelfareBox) => ({ title: box.title, planId: box.planId })),
+      center: {
+        credit: snapshot.center.credit,
+        tasks: snapshot.center.tasks.length,
+        claimable: snapshot.center.tasks.filter((task: WelfareCenterTask) => task.state === "claimable").length,
+      },
       opened: auto.openedBoxes.slice(-10).map((box) => ({ prize: box.prize, received: box.received })),
       actions,
       errors: actionErrors,

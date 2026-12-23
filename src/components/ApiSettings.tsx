@@ -500,6 +500,15 @@ export function ApiSettings({
                 自动领取已达成福利奖励（仅领取“可领取”记录）
               </label>
               <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_WELFARE_AUTO_CLAIM_CENTER === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_WELFARE_AUTO_CLAIM_CENTER: e.target.checked ? "1" : "0" });
+                  }} />
+                自动领取任务中心与社群奖励（仅“已达成未领取”的记录）
+              </label>
+              <label className="row checkin-switch">
                 <input type="checkbox" role="switch" checked={vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN === "1"}
                   disabled={loadingConfig || savingVehicle}
                   onChange={e => {

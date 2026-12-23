@@ -45,6 +45,45 @@ export interface WelfareOpenedBox {
   at: number;
 }
 
+export type WelfareCenterState = "todo" | "in_progress" | "claimable" | "claimed" | "expired";
+
+export interface WelfareCenterTask {
+  id: string;
+  title: string;
+  award: string;
+  awardType: string | null;
+  planId: string | null;
+  state: WelfareCenterState;
+  recordId: string | null;
+  startAt: number | null;
+  endAt: number | null;
+  expiresAt: number | null;
+  finished: number | null;
+  total: number | null;
+  source: string;
+}
+
+export interface WelfareMedal {
+  id: string;
+  name: string;
+  awardName: string;
+  threshold: number | null;
+  remainDays: number | null;
+}
+
+export interface WelfareCommunity {
+  id: string;
+  communityId: string;
+  name: string;
+}
+
+export interface WelfareCenter {
+  credit: number | null;
+  medals: WelfareMedal[];
+  tasks: WelfareCenterTask[];
+  communities: WelfareCommunity[];
+}
+
 export interface WelfareCheckin {
   checkedIn: boolean;
   canCompensate: boolean;
@@ -81,6 +120,7 @@ export interface WelfareSnapshot {
   tasks: WelfareTask[];
   claimable: WelfareTask[];
   boxes: WelfareBox[];
+  center: WelfareCenter;
   auto: WelfareAutoState;
 }
 

@@ -4,6 +4,8 @@ import { fetchWithAsciiHeaders } from "./http-headers.js";
 
 export const WELFARE_COLLECTION_ID = "1843940587332317185";
 export const WELFARE_BUSINESS_TYPE = "5";
+/** 任务中心的资源位：5 是福利中心任务中心，社群任务用社群数字 id。 */
+export const WELFARE_CENTER_RESOURCE_ID = "5";
 const GATEWAY_PREFIX = "https://gateway-front-external.nio.com/moat/10086";
 
 export type WelfareTaskStatus =
@@ -71,6 +73,53 @@ export interface WelfareOpenedBox {
   at: number;
 }
 
+export type WelfareCenterState = "todo" | "in_progress" | "claimable" | "claimed" | "expired";
+
+/** 任务中心 / 社群任务列表里的一条任务。 */
+export interface WelfareCenterTask {
+  id: string;
+  title: string;
+  award: string;
+  awardType: string | null;
+  /** award_type=lottery 时就是抽奖计划 id。 */
+  planId: string | null;
+  state: WelfareCenterState;
+  /** finished_task.id：达成后的领奖记录 id。 */
+  recordId: string | null;
+  startAt: number | null;
+  endAt: number | null;
+  expiresAt: number | null;
+  finished: number | null;
+  total: number | null;
+  source: string;
+}
+
+export interface WelfareMedal {
+  id: string;
+  name: string;
+  awardName: string;
+  threshold: number | null;
+  remainDays: number | null;
+}
+
+export interface WelfareCommunity {
+  id: string;
+  communityId: string;
+  name: string;
+}
+
+export interface WelfareCenter {
+  credit: number | null;
+  medals: WelfareMedal[];
+  tasks: WelfareCenterTask[];
+  communities: WelfareCommunity[];
+}
+
+export interface WelfareCenterItem {
+  raw: unknown;
+  source: string;
+}
+
 export interface WelfareAutoState {
   lastCompensateDay: string | null;
   lastAction: string | null;
@@ -90,6 +139,7 @@ export interface WelfareSnapshot {
   tasks: WelfareTask[];
   claimable: WelfareTask[];
   boxes: WelfareBox[];
+  center: WelfareCenter;
   auto: WelfareAutoState;
 }
 
@@ -98,6 +148,9 @@ export interface WelfareResponses {
   taskHome?: unknown;
   inProgress?: unknown;
   completed?: unknown;
+  rewardConfig?: unknown;
+  centerTasks?: WelfareCenterItem[];
+  communities?: unknown;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -114,9 +167,19 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/** 社群数字 id 等数值字段也要能当 id 用。 */
+function scalarText(value: unknown): string {
+  return typeof value === "number" && Number.isFinite(value) ? String(value) : text(value);
+}
+
 function number(value: unknown): number | null {
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
+}
+
+/** 持久化后的 null 不能被当成 0。 */
+function nullableNumber(value: unknown): number | null {
+  return value === null || value === undefined || value === "" ? null : number(value);
 }
 
 function bool(value: unknown): boolean {
@@ -138,6 +201,51 @@ export function emptyWelfareAutoState(): WelfareAutoState {
     failedClaims: {},
     openedBoxes: [],
     failedOpens: {},
+  };
+}
+
+export function emptyWelfareCenter(): WelfareCenter {
+  return { credit: null, medals: [], tasks: [], communities: [] };
+}
+
+export function normalizeWelfareCenter(value: unknown): WelfareCenter {
+  const raw = record(value);
+  return {
+    credit: nullableNumber(raw.credit),
+    medals: array(raw.medals)
+      .map((item) => record(item))
+      .filter((item) => text(item.id))
+      .map((item) => ({
+        id: text(item.id),
+        name: text(item.name),
+        awardName: text(item.awardName),
+        threshold: nullableNumber(item.threshold),
+        remainDays: nullableNumber(item.remainDays),
+      })),
+    tasks: array(raw.tasks)
+      .map((item) => record(item))
+      .filter((item) => text(item.id))
+      .map((item) => ({
+        id: text(item.id),
+        title: text(item.title),
+        award: text(item.award),
+        awardType: text(item.awardType) || null,
+        planId: text(item.planId) || null,
+        state: (["todo", "in_progress", "claimable", "claimed", "expired"].includes(text(item.state))
+          ? text(item.state)
+          : "todo") as WelfareCenterState,
+        recordId: text(item.recordId) || null,
+        startAt: nullableNumber(item.startAt),
+        endAt: nullableNumber(item.endAt),
+        expiresAt: nullableNumber(item.expiresAt),
+        finished: nullableNumber(item.finished),
+        total: nullableNumber(item.total),
+        source: text(item.source) || "福利中心",
+      })),
+    communities: array(raw.communities)
+      .map((item) => record(item))
+      .filter((item) => text(item.id))
+      .map((item) => ({ id: text(item.id), communityId: text(item.communityId), name: text(item.name) })),
   };
 }
 
@@ -265,6 +373,74 @@ export function parseWelfareBox(task: WelfareTask): WelfareBox | null {
   };
 }
 
+export function parseWelfareMedal(raw: unknown): WelfareMedal | null {
+  const item = record(raw);
+  const id = text(item.id);
+  if (!id) return null;
+  return {
+    id,
+    name: text(item.name) || "勋章任务",
+    awardName: text(item.award_name),
+    threshold: number(item.threshold ?? item.times),
+    remainDays: number(item.remain_days),
+  };
+}
+
+export function parseWelfareCommunities(raw: unknown): WelfareCommunity[] {
+  const data = record(record(raw).data);
+  return array(data.communities)
+    .map((item) => record(item))
+    .filter((item) => scalarText(item.id) || text(item.community_id))
+    .map((item) => ({
+      id: scalarText(item.id),
+      communityId: text(item.community_id),
+      name: text(item.name) || "社群",
+    }));
+}
+
+/**
+ * 任务中心 / 社群任务的状态：finished_task.status 0 是达成未领奖、1 是已领奖；
+ * 没有 finished_task 时按进度和结束时间区分未开始、进行中、已结束。
+ */
+export function parseCenterTask(raw: unknown, now = Date.now(), source = "福利中心"): WelfareCenterTask | null {
+  const item = record(raw);
+  const id = text(item.id ?? item.task_id);
+  if (!id) return null;
+  const finishedTask = record(item.finished_task);
+  const recordId = text(finishedTask.id) || null;
+  const expiresAt = timestamp(finishedTask.expire_time);
+  const endAt = timestamp(item.end_time);
+  const status = number(finishedTask.status);
+  const finished = number(item.finished_times);
+  const total = number(item.times);
+  let state: WelfareCenterState;
+  if (recordId) {
+    if (status !== 0) state = "claimed";
+    else state = expiresAt !== null && expiresAt <= now ? "expired" : "claimable";
+  } else if (endAt !== null && endAt <= now) {
+    state = "expired";
+  } else if (finished !== null && finished > 0) {
+    state = "in_progress";
+  } else {
+    state = "todo";
+  }
+  return {
+    id,
+    title: text(item.name) || "任务",
+    award: text(item.award_name),
+    awardType: text(item.award_type) || null,
+    planId: text(item.award_id) || null,
+    state,
+    recordId,
+    startAt: timestamp(item.start_time),
+    endAt,
+    expiresAt,
+    finished,
+    total,
+    source,
+  };
+}
+
 function responseItems(value: unknown): unknown[] {
   if (Array.isArray(value)) return value;
   const data = record(value).data;
@@ -329,6 +505,18 @@ export function buildWelfareSnapshotFromResponses(
     if (box) boxesByPlan.set(box.planId, box);
   }
 
+  const rewardData = record(record(input.rewardConfig).data);
+  const center: WelfareCenter = {
+    credit: number(rewardData.credit),
+    medals: array(homeData.medal_task)
+      .map(parseWelfareMedal)
+      .filter((item): item is WelfareMedal => Boolean(item)),
+    tasks: (input.centerTasks ?? [])
+      .map(({ raw, source }) => parseCenterTask(raw, now.getTime(), source))
+      .filter((item): item is WelfareCenterTask => Boolean(item)),
+    communities: parseWelfareCommunities(input.communities),
+  };
+
   return {
     ok: true,
     at: now.getTime(),
@@ -338,6 +526,7 @@ export function buildWelfareSnapshotFromResponses(
     tasks: inProgressTasks,
     claimable: [...claimableByKey.values()],
     boxes: [...boxesByPlan.values()],
+    center,
     auto: emptyWelfareAutoState(),
   };
 }
@@ -394,14 +583,38 @@ async function requestWelfare(
   return raw;
 }
 
+async function settle<T>(work: Promise<T>): Promise<{ value?: T; error?: string }> {
+  try {
+    return { value: await work };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** 任务中心分页：page_no 从 1 开始，每页 10 条。 */
+async function fetchTaskCenterItems(resourceId: string, maxPages = 6): Promise<unknown[]> {
+  const items: unknown[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const raw = await requestWelfare(
+      `/n/a/app/bs/csd-task/in/v2/page?resource_id=${encodeURIComponent(resourceId)}&page_no=${page}`,
+      "GET",
+    );
+    const data = record(raw.data);
+    const pageItems = array(data.items);
+    items.push(...pageItems);
+    if (!bool(data.has_more) || pageItems.length === 0) break;
+  }
+  return items;
+}
+
 export async function fetchWelfareSnapshot(now = new Date()): Promise<WelfareSnapshot> {
-  const requests: Array<Promise<Record<string, unknown>>> = [
+  const core: Array<Promise<Record<string, unknown>>> = [
     requestWelfare("/n/c/user/checkin/info", "GET"),
     requestWelfare(`/n/c/award/task/home?collection_id=${WELFARE_COLLECTION_ID}&event=checkin`, "GET"),
     requestWelfare(`/n/a/app/bs/csd-task/in/v2/welfare/task/in_progress?business_type=${WELFARE_BUSINESS_TYPE}`, "GET"),
     requestWelfare(`/n/a/app/bs/csd-task/in/v2/completed/page?business_type=${WELFARE_BUSINESS_TYPE}`, "GET"),
   ];
-  const settled = await Promise.allSettled(requests);
+  const settled = await Promise.allSettled(core);
   const errors: string[] = [];
   const values: unknown[] = [];
   for (const result of settled) {
@@ -412,12 +625,31 @@ export async function fetchWelfareSnapshot(now = new Date()): Promise<WelfareSna
     }
   }
   if (errors.length === settled.length) throw new Error(errors[0] ?? "福利接口失败");
+
+  // 任务中心、积分余额和社群任务只读；任何一项失败都不影响签到与福利记录。
+  const rewardConfig = await settle(requestWelfare("/n/a/csd/reward/config", "GET"));
+  const centerItems = await settle(fetchTaskCenterItems(WELFARE_CENTER_RESOURCE_ID));
+  const joined = await settle(requestWelfare("/n/a/csd_community/h5/community/joined", "GET"));
+  const communities = parseWelfareCommunities(joined.value);
+  const centerTasks: WelfareCenterItem[] = (centerItems.value ?? []).map((raw) => ({ raw, source: "福利中心" }));
+  for (const community of communities) {
+    const items = await settle(fetchTaskCenterItems(community.id, 2));
+    if (items.error) errors.push(`${community.name}：${items.error}`);
+    for (const raw of items.value ?? []) centerTasks.push({ raw, source: community.name });
+  }
+  if (rewardConfig.error) errors.push(`积分：${rewardConfig.error}`);
+  if (centerItems.error) errors.push(`任务中心：${centerItems.error}`);
+  if (joined.error) errors.push(`社群：${joined.error}`);
+
   const snapshot = buildWelfareSnapshotFromResponses(
     {
       checkinInfo: values[0],
       taskHome: values[1],
       inProgress: values[2],
       completed: values[3],
+      rewardConfig: rewardConfig.value,
+      centerTasks,
+      communities: joined.value,
     },
     now,
   );

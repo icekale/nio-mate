@@ -185,7 +185,15 @@ test("default monitoring only performs read-only GET requests", async (t) => {
   const snap = await runWelfareOnce({ now: day });
   assert.equal(snap.ok, true);
   assert.equal(calls.every((x) => x.method === "GET"), true);
-  assert.equal(calls.length, 4);
+  // 4 个签到/福利记录接口 + 积分余额 + 任务中心首页 + 已加入社群。
+  assert.equal(calls.length, 7);
+  for (const path of [
+    "/moat/10086/n/a/csd/reward/config",
+    "/moat/10086/n/a/app/bs/csd-task/in/v2/page",
+    "/moat/10086/n/a/csd_community/h5/community/joined",
+  ]) {
+    assert.equal(calls.some((x) => x.path === path), true, path);
+  }
   assert.equal(readWelfareSnapshot()?.checkin?.accumulateDays, 424);
   assert.equal(JSON.parse(fs.readFileSync(getWelfareFile(), "utf8")).snapshot.checkin.continuousDays, 2);
 });
@@ -235,7 +243,7 @@ test("desktop session is allowed to access welfare gateway routes", async (t) =>
   });
   const snap = await fetchWelfareSnapshot(day);
   assert.equal(snap.ok, true);
-  assert.equal(authHeaders.length, 4);
+  assert.equal(authHeaders.length, 7);
   assert.equal(authHeaders.every((x) => x === "Bearer test-desktop-welfare"), true);
 });
 

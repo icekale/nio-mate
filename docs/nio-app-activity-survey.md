@@ -165,3 +165,49 @@
 
 - 只读：`plan_info`、`record_list`、`prize_list` 用现有会话验证通过。当前账号唯一的盲盒计划 `152111040125301`（蔚来之夏首次活动签到盲盒）`status=2` 已结束、`remain_times=1`。
 - 写操作：`mystery_box/open` 在该已结束的活动上返回 `server_error / 活动已结束`（带与不带 Black-Box 结果一致，活动状态校验先于指纹校验）。账号当前没有进行中的盲盒，成功开盒与 `receive` 发放尚未实测。
+
+## 8. 福利中心任务全景与可自动化项（2026-12-23 追加）
+
+本节只做了只读探测；`POST /n/c/app/event/sync` 用 `content_id=0` 探测（返回 `success`，没有匹配到任何任务）。
+
+### 8.1 任务中心与任务状态
+
+| 方法 | 路径（appId `10086`） | 参数 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/n/a/app/bs/csd-task/in/v2/page` | `resource_id`、`page_no`（从 1 起） | 任务中心列表，10 条/页。`resource_id=5` 是福利中心任务中心（当前 41 个任务），社群用社群 id（`7`、`464`、`2105`），`4` 当前为空 |
+| GET | `/n/a/app/bs/csd-task/in/v2/detail` | `task_id` | 任务详情：`link`、`description_link`、`award_type`、`award_id`、`trans_id_type`、`finished_task`、`task_record_list[].step_status` |
+| POST | `/n/a/app/bs/csd-task/in/v2/task/draw` | `task_id` | 领取任务。参数格式来自 H5 源码，未实测 |
+| GET | `/n/a/app/bs/csd-task/in/v2/award/page` | 社群任务奖品分页 | 社群任务奖励 |
+| GET | `/n/c/award/task/home` | `collection_id`、`event` | `medal_task[].remain_days`（连续签到勋章进度）、`achievable_task` |
+| GET | `/n/a/csd/reward/config`（appId `2001244`） | 无 | 积分余额 `credit`（当前 19650） |
+
+`resource_id=5` 的 41 个任务实测分类：连续签到勋章 11 个（进度 59/365 起）、有奖话题 8 个（发 UGC，奖励盲盒）、满意度问卷 2 个（进行中，提交问卷得盲盒）、线下/试驾/取车/留资/海报分享等约 20 个（由外部系统发放）。当前账号没有进行中的浏览类任务，历史浏览任务（`浏览「限时赢乐道L90」推文` 等）在 `resource_id=4`，已结束。
+
+### 8.2 浏览类任务的完成上报
+
+- 文章页 H5（`community_content_h5/module_10050/content`）在 App 内通过 dsBridge `welfareTaskRequest` 上报，浏览器里直接 `POST /n/c/app/event/sync`（appId `10086` 与 `2001244` 都可用）。
+- 上报体：文章 `{scene_code:"browse_content", time, biz_data:{content_id, base_type:"pgc", sub_type:"article", source}}`；视频 `{scene_code:"browse_video", time, biz_data:{content_id, source:"welfare"}}`（播放满 60 秒后上报）。
+- 触发规则来自 `GET /n/c/csd-config/config?key=<ruleName>&biz_code=nio-h5-cn`；任务 `link` 上的 `ruleName=nio-community-h5.nio-community-h5.pgc-browse-task-rule-set` 实测返回 `{"duration":15000,"type":"content","isReadComplate":true}`，即停留 15 秒且滚到结尾才上报。规则在客户端执行，服务端是否校验时长未知。
+- 任务 `link` 形如 `.../content?id=<content_id>&type=article&ruleName=...`，`outer_id` 就是 `content_id`。
+- APK 字符串里的 `/c/task/read/achieved` 没有被 H5 使用；`/c/task/newer/list`、`/c/task/check/user`、`/app/bs/mix/task/link` 在 `10086` / `2001244` / `2001248` 下都返回 `internal_error`，`task/findTodayAddAndPostponeTask` 无路由。
+
+### 8.3 其他已确认的接口
+
+| 用途 | 方法与路径 | appId | 现状 |
+| --- | --- | --- | --- |
+| 群聊列表 | GET `/n/a/csd-community/v1/community/chatroom/list?community_id=c-xxx` | `2001244` | 可用，返回 `group_id`、`has_joined` |
+| 我的群盲盒 | GET `/v1/in/group-mystery-box/query/user/own?group_id=` | `2001248` | 可用，当前为空 |
+| 领取群盲盒 | POST `/v1/in/group-mystery-box/receive` `{group_id, mystery_box_instance_id}` | `2001248` | 源码确认；返回 `is_drew_lottery`、`remain_draw_times`、`is_received`，之后走抽奖页 |
+| 群盲盒领取记录 | GET `/v1/in/group-mystery-box/receive-records/query?group_id=` | `2001248` | 需 `group_id` |
+| 落地页盲盒 | GET `/app/api/mercury/v1/landing-page/boxes`；POST `.../open-box` `{box_code}`；POST `.../open-box/batch` `{box_codes:"a,b"}` | `2001244` | 列表当前为空；不需要 `Black-Box` |
+| 邀请统计 | GET `/v1/in/invite-relationship/statistics`、`/v1/in/friend-coupon/inviter-info` | `2001248` | 可用（邀请 33、试驾 21、积分 13880） |
+| 好朋友券 | GET `/app/api/coupon/v2/in/send/plan/mall/list`；`/n/a/flotage/v1/in/friend-coupon/content/share-param`、`/share-link` | `10086` / `2001244` | 发券列表当前为空 |
+| 社区互动 | POST `/api/1/in/sigma/ugc/h5`（发布）、`/n/a/adapter/csd/counter/ghost/counter`（点赞）、`/n/a/csd/comment/user/add`（评论） | `2001244` | 源码确认，会产生真实内容或互动 |
+
+### 8.4 可自动化分级
+
+- **可直接做（只读）**：积分余额、勋章进度、任务中心任务状态、盲盒计划与到期提醒。
+- **接口已确认，待一次真实任务实测**：浏览类任务（`draw` → 按规则等待 → `event/sync` → 现有自动领奖）、社群任务奖励领取、落地页盲盒批量开。
+- **部分确认**：群聊盲盒领取（领取接口已确认，盒子实例的发现方式未确认，可能要读群消息历史 `/n/c/message/histories`）、指定线上活动报名 + 签到（`/n/a/csd-activity/participation`、`/n/a/csd-activity/checkin`）。
+- **技术可行但有真实副作用，默认不开启**：有奖话题发帖、点赞、评论、代发好朋友券或海报。
+- **不适合自动化**：邀请注册与试驾、到店、试驾、悦享取车、旧衣回收、消费、收听 NIO Radio、打卡牛屋、填写问卷。
