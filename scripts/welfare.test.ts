@@ -273,3 +273,44 @@ test("app server exposes cached welfare snapshot and manual refresh route", asyn
     await handle.close();
   }
 });
+
+test("已领取的不再算待领，已过期的不再列为盲盒，已领未开的盲盒保留", () => {
+  const snap = buildWelfareSnapshotFromResponses(
+    {
+      checkinInfo: { result_code: "success", data: { checked_in: true, continuous_checkin_days: 2 } },
+      taskHome: { result_code: "success", data: {} },
+      inProgress: { result_code: "success", data: [] },
+      completed: {
+        result_code: "success",
+        data: {
+          items: [
+            // 蔚来在领取后仍回 step_status=2，只把 record_status 置 1，过期时间也不会变
+            { id: "t-claimed", name: "已领过", award_name: "盲盒", step_status: 2, record_status: 1, record_id: "rec-claimed", award_type: "lottery", award_id: "plan-claimed", expire_time: day.getTime() + 86_400_000 },
+            // 已过期但状态没变
+            { id: "t-expired", name: "已过期", award_name: "盲盒", step_status: 2, record_status: 0, record_id: "rec-expired", award_type: "lottery", award_id: "plan-expired", expire_time: day.getTime() - 86_400_000 },
+            // 真正待领
+            { id: "t-live", name: "待领取", award_name: "盲盒", step_status: 2, record_status: 0, record_id: "rec-live", award_type: "lottery", award_id: "plan-live", expire_time: day.getTime() + 86_400_000 },
+          ],
+        },
+      },
+    },
+    day,
+  );
+  assert.deepEqual(snap.claimable.map((x) => x.recordId), ["rec-live"]);
+  // 奖励领了不等于盲盒开了，record_status=1 但未过期的仍要留着提示开盒
+  assert.deepEqual(snap.boxes.map((x) => x.planId), ["plan-claimed", "plan-live"]);
+});
+
+test("开启自动领取后，已领记录 id 会从待领里滤掉", async () => {
+  process.env.NIO_WELFARE_AUTO_CLAIM = "1";
+  fs.mkdirSync(process.env.NIO_DATA_DIR!, { recursive: true });
+  fs.writeFileSync(getWelfareFile(), JSON.stringify({ snapshot: {
+    ok: true, at: day.getTime(), error: null, checkin: null, calendar: [], tasks: [],
+    claimable: [],
+    boxes: [],
+    center: { credit: 0, medals: [], tasks: [], communities: [] },
+    auto: { claimedRecordIds: ["rec-1"], failedClaims: {}, openedBoxes: [], failedOpens: {}, browsedTasks: {}, receivedGroupBoxes: [], checkedInActivities: {}, lastCompensateDay: null, lastAction: null, lastActionAt: null },
+  } }));
+  const snap = await runWelfareOnce({ now: day });
+  assert.equal(snap.claimable.some((x) => x.recordId === "rec-1"), false);
+});

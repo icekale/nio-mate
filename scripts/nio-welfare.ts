@@ -477,6 +477,19 @@ function responseItems(value: unknown): unknown[] {
   return [];
 }
 
+/** 过期记录不再算作待领，也不再列为可开盲盒。 */
+export function isNotExpired(task: { expiresAt: number | null }, now: number): boolean {
+  return task.expiresAt === null || task.expiresAt > now;
+}
+
+/**
+ * 领取后蔚来仍回 step_status=2，只把 record_status 置 1，所以待领还要看领取状态。
+ * 盲盒不能这样判断：领完奖之后盲盒本身还要单独开，record_status=1 时仍应保留。
+ */
+export function isUnclaimed(task: { recordStatus: number | null }): boolean {
+  return task.recordStatus !== 1;
+}
+
 export function buildWelfareSnapshotFromResponses(
   input: WelfareResponses,
   now = new Date(),
@@ -522,13 +535,15 @@ export function buildWelfareSnapshotFromResponses(
   const claimableByKey = new Map<string, WelfareTask>();
   for (const task of [...inProgressTasks, ...completedItems]) {
     if (!task.claimable || !task.recordId) continue;
+    if (!isUnclaimed(task) || !isNotExpired(task, now.getTime())) continue;
     claimableByKey.set(task.recordId, task);
   }
 
   const boxesByPlan = new Map<string, WelfareBox>();
   for (const task of [...inProgressTasks, ...completedItems]) {
     const box = parseWelfareBox(task);
-    if (box) boxesByPlan.set(box.planId, box);
+    if (!box || !isNotExpired(box, now.getTime())) continue;
+    boxesByPlan.set(box.planId, box);
   }
 
   const rewardData = record(record(input.rewardConfig).data);
