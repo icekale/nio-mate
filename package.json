@@ -1,8 +1,8 @@
 {
-  "name": "nio-dash-plus",
+  "name": "nio-mate",
   "private": true,
   "version": "2.0.0",
-  "description": "蔚来车辆看板 Plus",
+  "description": "NIO Mate",
   "author": "NIO Dashboard",
   "main": "electron-dist/main.cjs",
   "type": "module",
@@ -52,8 +52,8 @@
     "vite": "^6.3.5"
   },
   "build": {
-    "appId": "local.niodash.plus",
-    "productName": "NIO-Dash Plus",
+    "appId": "local.niomate.app",
+    "productName": "NIO Mate",
     "files": [
       "dist/**/*",
       "!dist/data/**/*",

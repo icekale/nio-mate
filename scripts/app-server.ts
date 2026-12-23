@@ -100,7 +100,7 @@ function readBackupBundle(): { format: string; version: number; exportedAt: numb
       }
     } catch { /* 跳过无法解析的文件 */ }
   }
-  return { format: "nio-dash-backup", version: 1, exportedAt: Date.now(), files };
+  return { format: "nio-mate-backup", version: 1, exportedAt: Date.now(), files };
 }
 
 function readBodyLimited(req: http.IncomingMessage, limit = 20_000_000): Promise<string> {

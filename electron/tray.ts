@@ -62,7 +62,7 @@ function resolveTrayIcon(): NativeImage {
 
 export function createTrayController(opts: TrayControllerOptions): TrayController {
   const tray = new Tray(resolveTrayIcon());
-  tray.setToolTip("NIO-Dash Plus");
+  tray.setToolTip("NIO Mate");
 
   let currentMenu: Menu | null = null;
 

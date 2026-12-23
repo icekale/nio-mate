@@ -1,7 +1,7 @@
-name: nio-dash-check
+name: nio-mate-session
 services:
   session:
-    image: nio-dash-plus:session
+    image: nio-mate:session
     build:
       context: ../..
       dockerfile: apps/session/Dockerfile

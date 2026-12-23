@@ -55,5 +55,5 @@ test("analytics store mirrors check-in history, orders, snapshots and notificati
   assert.equal(summary.snapshots, 1);
   assert.equal(summary.notifications, 1);
   assert.equal(summary.latestSnapshotAt, 1000);
-  assert.ok(fs.existsSync(path.join(dir, "nio-dash.db")));
+  assert.ok(fs.existsSync(path.join(dir, "nio-mate.db")));
 });

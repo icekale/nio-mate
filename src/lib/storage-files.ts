@@ -54,7 +54,7 @@ export async function downloadBackup(): Promise<number> {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `nio-dash-backup-${stamp}.json`;
+  link.download = `nio-mate-backup-${stamp}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return Object.keys(data.files ?? {}).length;

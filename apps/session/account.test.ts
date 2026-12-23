@@ -43,7 +43,7 @@ test('missing, expired and other-account sessions never overwrite a saved login'
 });
 
 test('a new process can restore the encrypted state and rejects corruption', t => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'nio-dash-test-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'nio-mate-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'account.enc');
   const key = path.join(dir, 'key');

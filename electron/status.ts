@@ -91,7 +91,7 @@ export function readTrayStatus(dataDir: string, envFile: string): TrayStatus {
 
   const title = buildTrayTitle(displayFields, trayData);
 
-  const lines = ["NIO-Dash Plus", `菜单栏：${title}`];
+  const lines = ["NIO Mate", `菜单栏：${title}`];
   if (typeof soc === "number") {
     lines.push(`电量 ${Number.isInteger(soc) ? soc : soc.toFixed(1)}%`);
   }

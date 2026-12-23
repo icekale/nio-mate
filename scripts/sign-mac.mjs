@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 
-const IDENTIFIER = "local.niodash.plus";
+const IDENTIFIER = "local.niomate.app";
 // 本地 ad-hoc 签名默认以二进制 cdhash 作为 designated requirement，
 // 每次重新打包都会被 macOS 视为“新应用”，钥匙串授权无法沿用。
 // 先用 --deep 完成嵌套组件签名，再单独为主 bundle 写入稳定的 identifier 要求。

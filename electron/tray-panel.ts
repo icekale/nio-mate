@@ -61,7 +61,7 @@ export function createTrayPanelController(opts: TrayPanelOptions): TrayPanelCont
       alwaysOnTop: true,
       hasShadow: false,
       roundedCorners: false,
-      title: "NIO-Dash Plus",
+      title: "NIO Mate",
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false,

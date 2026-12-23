@@ -1,14 +1,14 @@
-name: nio-dash-plus
+name: nio-mate
 
-# Unraid 部署：数据与凭据放在 /mnt/user/appdata/nio-dash-plus 下，端口发布到局域网。
-# 仓库放在 /mnt/user/appdata/nio-dash-plus/src（或把 build.context 改成仓库根目录）。
+# Unraid 部署：数据与凭据放在 /mnt/user/appdata/nio-mate 下，端口发布到局域网。
+# 仓库放在 /mnt/user/appdata/nio-mate/src（或把 build.context 改成仓库根目录）。
 services:
   session:
-    image: nio-dash-plus:session
+    image: nio-mate:session
     build:
       context: ../..
       dockerfile: apps/session/Dockerfile
-    container_name: nio-dash-plus
+    container_name: nio-mate
     init: true
     restart: unless-stopped
     # Unraid 上容器多时默认地址池可能已用完，直接用 docker0，不再新建网络。
@@ -26,10 +26,10 @@ services:
     cap_add: [SYS_CHROOT]
     security_opt:
       - no-new-privileges:true
-      - seccomp=${NIO_DASH_SECCOMP:-/mnt/user/appdata/nio-dash-plus/chromium-seccomp.json}
+      - seccomp=${NIO_DASH_SECCOMP:-/mnt/user/appdata/nio-mate/chromium-seccomp.json}
     volumes:
-      - /mnt/user/appdata/nio-dash-plus/data:/data
-      - /mnt/user/appdata/nio-dash-plus/keys:/keys
+      - /mnt/user/appdata/nio-mate/data:/data
+      - /mnt/user/appdata/nio-mate/keys:/keys
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:17861/health"]
       interval: 1m

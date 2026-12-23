@@ -136,7 +136,7 @@ export function renderGarage(session, busy, time) {
   }
   const title = car ? car.name.replace(/([一-鿿])(E[SCTLP]\d)/i, '$1 $2') : '我的车辆';
   get('vehicle-name').textContent = title;
-  document.title = title + ' · NIO-Dash Plus';
+  document.title = title + ' · NIO Mate';
   get('energy').hidden = get('drive-state').hidden = get('instruments').hidden = !data;
   get('empty').hidden = Boolean(data);
   if (busy) clearTimeout(refreshFeedback);

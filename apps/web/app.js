@@ -140,7 +140,7 @@ function render({ session, phase, notice, ownLogin }) {
   if (!active) {
     if (workspaceKey) showSection('');
     byId('account').close();
-    document.title = '蔚来账号 · NIO-Dash Plus';
+    document.title = '蔚来账号 · NIO Mate';
     byId('feedback').classList.toggle('error', Boolean(notice));
     byId('feedback').textContent = notice || steps[phase] || '';
     byId('title').textContent = session ? '请重新登录' : '连接蔚来账号';

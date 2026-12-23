@@ -513,7 +513,7 @@ export default function App() {
       <div className="app account-setup">
         <header className="topbar">
           <div>
-            <h1>NIO-Dash Plus</h1>
+            <h1>NIO Mate</h1>
             <p className="muted">{loading ? "正在读取车况…" : errorVehicle || "登录蔚来账号后同步车辆和签到记录。"}</p>
           </div>
           <button type="button" className="btn secondary" disabled={loading} onClick={() => void refresh("vehicle", true)}>
@@ -598,7 +598,7 @@ export default function App() {
           </div>
           <div className="adjust-title">
             <h1>
-              NIO-Dash Plus <span className="adjust-ver">v{pkg.version}</span>
+              NIO Mate <span className="adjust-ver">v{pkg.version}</span>
             </h1>
             <p>
               <span className="adjust-dot" />
@@ -649,7 +649,7 @@ export default function App() {
       ) : (
       <header className="topbar">
         <div>
-          <h1>NIO-Dash Plus</h1>
+          <h1>NIO Mate</h1>
           <p className="muted topbar-sync-meta">
             车况采样 {fmtTime(s.soc_status.sample_time)}
             {vehicleMeta?.ok && vehicleMeta.at ? ` · 车辆拉取 ${fmtTime(vehicleMeta.at)}` : ""}

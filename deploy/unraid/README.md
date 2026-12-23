@@ -1,6 +1,6 @@
 # 迁移到 Unraid（Docker 会话版）
 
-目标：在 Unraid 上运行 `nio-dash-plus:session`，并把本机 Docker 里的会话凭据和历史数据一起搬过去，不用重新登录。
+目标：在 Unraid 上运行 `nio-mate:session`，并把本机 Docker 里的会话凭据和历史数据一起搬过去，不用重新登录。
 
 ## 0. 前提
 
@@ -13,12 +13,12 @@
 ```bash
 # Mac 上
 docker compose -f apps/session/compose.yaml stop session
-mkdir -p ~/nio-dash-migrate
-docker run --rm -v nio-dash-check_session-data:/from:ro -v "$HOME/nio-dash-migrate":/to alpine \
+mkdir -p ~/nio-mate-migrate
+docker run --rm -v nio-mate-session_session-data:/from:ro -v "$HOME/nio-mate-migrate":/to alpine \
   tar -czf /to/session-data.tar.gz -C /from .
-docker run --rm -v nio-dash-check_session-keys:/from:ro -v "$HOME/nio-dash-migrate":/to alpine \
+docker run --rm -v nio-mate-session_session-keys:/from:ro -v "$HOME/nio-mate-migrate":/to alpine \
   tar -czf /to/session-keys.tar.gz -C /from .
-scp ~/nio-dash-migrate/session-*.tar.gz root@UNRAID_IP:/mnt/user/appdata/nio-dash-plus/
+scp ~/nio-mate-migrate/session-*.tar.gz root@UNRAID_IP:/mnt/user/appdata/nio-mate/
 ```
 
 两个包分别是加密会话（`session.enc`、历史数据、`profiles/<账号>/config.env`）和会话密钥（`session.key`），必须成对恢复。
@@ -27,23 +27,23 @@ scp ~/nio-dash-migrate/session-*.tar.gz root@UNRAID_IP:/mnt/user/appdata/nio-das
 
 ```bash
 # Unraid 终端
-mkdir -p /mnt/user/appdata/nio-dash-plus/{data,keys,src}
-cd /mnt/user/appdata/nio-dash-plus
+mkdir -p /mnt/user/appdata/nio-mate/{data,keys,src}
+cd /mnt/user/appdata/nio-mate
 tar -xzf session-data.tar.gz -C data
 tar -xzf session-keys.tar.gz -C keys
 rm -f session-data.tar.gz session-keys.tar.gz
 chown -R 10001:10001 data keys
 
 cd src
-curl -L https://github.com/icekale/NIO-Dash-Plus/archive/refs/heads/main.tar.gz | tar -xz --strip-components=1
-cp apps/session/chromium-seccomp.json /mnt/user/appdata/nio-dash-plus/chromium-seccomp.json
+curl -L https://github.com/icekale/nio-mate/archive/refs/heads/main.tar.gz | tar -xz --strip-components=1
+cp apps/session/chromium-seccomp.json /mnt/user/appdata/nio-mate/chromium-seccomp.json
 ```
 
 ## 3. 构建镜像
 
 ```bash
-cd /mnt/user/appdata/nio-dash-plus/src
-docker build -f apps/session/Dockerfile -t nio-dash-plus:session .
+cd /mnt/user/appdata/nio-mate/src
+docker build -f apps/session/Dockerfile -t nio-mate:session .
 ```
 
 ## 4. 启动
@@ -51,36 +51,36 @@ docker build -f apps/session/Dockerfile -t nio-dash-plus:session .
 方式 A：Compose（需要 Compose Manager 插件或 `docker compose`）
 
 ```bash
-cd /mnt/user/appdata/nio-dash-plus/src
+cd /mnt/user/appdata/nio-mate/src
 NIO_WEB_PASSWORD='你的访问密码' \
   docker compose -f deploy/unraid/compose.yaml up -d --build
 ```
 
 方式 B：Unraid 的 Docker 页面
 
-1. 把 `deploy/unraid/nio-dash-plus.xml` 复制到 `/boot/config/plugins/dockerMan/templates-user/`。
-2. Docker → Add Container → 模板选 `nio-dash-plus` → 填访问密码 → Apply。
+1. 把 `deploy/unraid/nio-mate.xml` 复制到 `/boot/config/plugins/dockerMan/templates-user/`。
+2. Docker → Add Container → 模板选 `nio-mate` → 填访问密码 → Apply。
 
 方式 C：终端直接运行
 
 ```bash
-docker run -d --name nio-dash-plus --init --restart unless-stopped \
+docker run -d --name nio-mate --init --restart unless-stopped \
   --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=384m --shm-size=256m \
   --cap-drop=ALL --cap-add=SYS_CHROOT \
   --security-opt no-new-privileges:true \
-  --security-opt seccomp=/mnt/user/appdata/nio-dash-plus/chromium-seccomp.json \
+  --security-opt seccomp=/mnt/user/appdata/nio-mate/chromium-seccomp.json \
   --health-cmd "wget -q -O /dev/null http://127.0.0.1:17861/health" --health-interval 1m --health-timeout 3s --health-start-period 5s \
   -p 17861:17861 \
   -e NIO_WEB_PASSWORD='你的访问密码' \
-  -v /mnt/user/appdata/nio-dash-plus/data:/data \
-  -v /mnt/user/appdata/nio-dash-plus/keys:/keys \
-  nio-dash-plus:session
+  -v /mnt/user/appdata/nio-mate/data:/data \
+  -v /mnt/user/appdata/nio-mate/keys:/keys \
+  nio-mate:session
 ```
 
 ## 5. 验证
 
 ```bash
-docker logs nio-dash-plus          # 应出现「NIO-Dash Plus · 车辆看板已启动」
+docker logs nio-mate          # 应出现「NIO Mate · 车辆看板已启动」
 ```
 
 - 浏览器打开 `http://UNRAID_IP:17861/`，输入访问密码，应直接进入已登录状态并列出车辆。

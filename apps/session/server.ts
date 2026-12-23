@@ -183,7 +183,7 @@ function mayView(req: IncomingMessage) {
 }
 
 function authToken() {
-  return createHmac('sha256', webPassword).update('nio-dash-web-auth-v1').digest('hex');
+  return createHmac('sha256', webPassword).update('nio-mate-web-auth-v1').digest('hex');
 }
 
 const authFailures = new Map<string, { count: number; resetAt: number }>();
@@ -212,9 +212,9 @@ function sameOrigin(req: IncomingMessage) {
 }
 
 function loginPage(error = '') {
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>登录 · NIO-Dash Plus</title>
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>登录 · NIO Mate</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f6f8;color:#151929;font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}form{width:min(340px,calc(100% - 32px));background:#fff;border:1px solid rgba(13,25,42,.11);border-radius:14px;padding:24px;box-shadow:0 8px 24px rgba(13,25,42,.08)}h1{margin:0 0 8px;font-size:18px}p{margin:0 0 16px;color:#5a6171;line-height:1.5}input{width:100%;box-sizing:border-box;height:38px;padding:0 10px;border:1px solid rgba(13,25,42,.2);border-radius:8px;font:inherit}button{margin-top:12px;width:100%;height:38px;border:0;border-radius:8px;background:#00676e;color:#fff;font:inherit;font-weight:600;cursor:pointer}.err{color:#b91c1c;margin:10px 0 0}.hint{font-size:12px;margin-top:14px}</style></head>
-<body><form method="post" action="/auth/login"><h1>NIO-Dash Plus</h1><p>此看板已启用访问保护，请输入访问密码。</p>
+<body><form method="post" action="/auth/login"><h1>NIO Mate</h1><p>此看板已启用访问保护，请输入访问密码。</p>
 <label for="password">访问密码</label><input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
 <button type="submit">进入看板</button>${error ? `<p class="err" role="alert">${error}</p>` : ''}<p class="hint">密码由部署时的 NIO_WEB_PASSWORD 指定。</p></form></body></html>`;
 }
@@ -403,7 +403,7 @@ server.on('upgrade', (req, socket, head) => {
 });
 
 server.listen(port, '0.0.0.0', () => {
-  console.log('NIO-Dash Plus · 车辆看板已启动');
+  console.log('NIO Mate · 车辆看板已启动');
   if (account && account.result !== 'reauth') {
     workspace.activate(account.login);
     verification = workspace.cached();

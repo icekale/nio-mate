@@ -58,7 +58,7 @@ test("pruneVehicleSnapshots keeps 7 days raw, dedupes 7-90 days, aggregates olde
   assert.equal(summary.snapshots, 5);
   assert.equal(summary.latestSnapshotAt, dayAt(1, 10));
 
-  const db = new DatabaseSync(path.join(dir, "nio-dash.db"));
+  const db = new DatabaseSync(path.join(dir, "nio-mate.db"));
   try {
     const rows = db.prepare(`SELECT profile, vehicle_id, day, samples, soc_min, soc_max, soc_avg,
       range_min, range_max, mileage_max FROM vehicle_daily ORDER BY vehicle_id`).all() as Array<Record<string, unknown>>;

@@ -9,7 +9,19 @@ import { localDayKey } from "../src/lib/date-utils.js";
  */
 function dbPath(): string {
   const base = process.env.NIO_DATA_DIR ?? path.join(process.env.NIO_PROJECT_ROOT ?? process.cwd(), "data");
-  return path.join(base, "nio-dash.db");
+  const next = path.join(base, "nio-mate.db");
+  const legacy = path.join(base, "nio-dash.db");
+  try {
+    if (!fs.existsSync(next) && fs.existsSync(legacy)) {
+      fs.copyFileSync(legacy, next);
+      for (const suffix of ["-wal", "-shm"]) {
+        if (fs.existsSync(legacy + suffix)) fs.copyFileSync(legacy + suffix, next + suffix);
+      }
+    }
+  } catch {
+    /* 迁移失败时继续使用新文件 */
+  }
+  return next;
 }
 
 type Statement = { run: (...params: unknown[]) => unknown; all: (...params: unknown[]) => Record<string, unknown>[]; get: (...params: unknown[]) => Record<string, unknown> | undefined };

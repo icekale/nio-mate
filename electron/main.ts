@@ -44,14 +44,44 @@ function notifyHiddenToTray(): void {
   trayHiddenNotified = true;
   if (!Notification.isSupported()) return;
   const notification = new Notification({
-    title: "NIO-Dash Plus",
+    title: "NIO Mate",
     body: "窗口已隐藏，应用仍在菜单栏运行。点击菜单栏图标可重新打开。",
   });
   notification.show();
 }
 
+const LEGACY_USER_DATA_FILES = [
+  "config.env",
+  "nio-session.enc",
+  "session.key",
+  "login-device.json",
+  "window-state.json",
+  "data",
+  "profiles",
+];
+
+/** 从旧版 NIO-Dash Plus 的用户目录一次性复制配置、会话与历史数据 */
+function migrateLegacyUserData(userData: string): void {
+  if (process.env.NIO_SKIP_LEGACY_MIGRATION === "1") return;
+  try {
+    const legacy = path.join(path.dirname(userData), "nio-dash-plus");
+    if (path.resolve(legacy) === path.resolve(userData)) return;
+    if (!fs.existsSync(legacy) || fs.existsSync(path.join(userData, "config.env"))) return;
+    fs.mkdirSync(userData, { recursive: true });
+    for (const name of LEGACY_USER_DATA_FILES) {
+      const from = path.join(legacy, name);
+      const to = path.join(userData, name);
+      if (!fs.existsSync(from) || fs.existsSync(to)) continue;
+      fs.cpSync(from, to, { recursive: true });
+    }
+  } catch (err) {
+    console.warn("[legacy-migration] 复制旧数据失败", err instanceof Error ? err.message : err);
+  }
+}
+
 function getUserPaths() {
   const userData = app.getPath("userData");
+  migrateLegacyUserData(userData);
   return {
     userData,
     dataDir: path.join(userData, "data"),
@@ -274,7 +304,7 @@ async function createWindow(port: number, firstRun: boolean): Promise<void> {
     } : {}),
     minWidth: 960,
     minHeight: 640,
-    title: "NIO-Dash Plus",
+    title: "NIO Mate",
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
