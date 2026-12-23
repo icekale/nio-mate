@@ -60,6 +60,7 @@ export interface WelfareCenterTask {
   expiresAt: number | null;
   finished: number | null;
   total: number | null;
+  link: string | null;
   source: string;
 }
 
@@ -109,6 +110,9 @@ export interface WelfareAutoState {
   failedClaims: Record<string, number>;
   openedBoxes: WelfareOpenedBox[];
   failedOpens: Record<string, number>;
+  browsedTasks: Record<string, number>;
+  receivedGroupBoxes: string[];
+  checkedInActivities: Record<string, string>;
 }
 
 export interface WelfareSnapshot {

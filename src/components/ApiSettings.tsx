@@ -482,6 +482,15 @@ export function ApiSettings({
                 每天随机时间签到（09:00–22:00）
               </label>
               <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_RADIO_CHECKIN_AUTO === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_RADIO_CHECKIN_AUTO: e.target.checked ? "1" : "0" });
+                  }} />
+                每天自动完成 NIO Radio 收听签到（接口不校验收听时长；签到本身无积分，只累计连续天数）
+              </label>
+              <label className="row checkin-switch">
                 <input type="checkbox" role="switch" checked={vehicleDraft.NIO_WELFARE_AUTO_COMPENSATE === "1"}
                   disabled={loadingConfig || savingVehicle}
                   onChange={e => {
@@ -508,6 +517,63 @@ export function ApiSettings({
                   }} />
                 自动领取任务中心与社群奖励（仅“已达成未领取”的记录）
               </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_WELFARE_AUTO_BROWSE === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_WELFARE_AUTO_BROWSE: e.target.checked ? "1" : "0" });
+                  }} />
+                自动完成浏览类任务（按官方规则等待后上报浏览，奖励由上面的领奖开关领取）
+              </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_LANDING_BOX_AUTO_OPEN === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_LANDING_BOX_AUTO_OPEN: e.target.checked ? "1" : "0" });
+                  }} />
+                自动打开活动落地页盲盒
+              </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_GROUP_BOX_AUTO_RECEIVE === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_GROUP_BOX_AUTO_RECEIVE: e.target.checked ? "1" : "0" });
+                  }} />
+                自动领取群聊盲盒（领取后交给自动开盒）
+              </label>
+              <label className="row checkin-switch">
+                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_ACTIVITY_AUTO_CHECKIN === "1"}
+                  disabled={loadingConfig || savingVehicle}
+                  onChange={e => {
+                    setSaveMsgVehicle(null);
+                    setVehicleDraft({ ...vehicleDraft, NIO_ACTIVITY_AUTO_CHECKIN: e.target.checked ? "1" : "0" });
+                  }} />
+                自动活动签到（仅已报名活动，每天每场一次）
+              </label>
+              <details>
+                <summary className="muted">群盲盒链接与活动 id</summary>
+                <label>群盲盒链接（逗号或换行分隔，可粘贴群聊里复制的盲盒链接）
+                  <textarea rows={3} placeholder="https://app.nio.com/app/community_app_h5/module_10018/lottery_draw/group_chat/receive_detail?group_id=…&mystery_box_instance_id=…&drawing_task_id=…"
+                    value={vehicleDraft.NIO_GROUP_BOX_LINKS}
+                    disabled={loadingConfig || savingVehicle}
+                    onChange={e => {
+                      setSaveMsgVehicle(null);
+                      setVehicleDraft({ ...vehicleDraft, NIO_GROUP_BOX_LINKS: e.target.value });
+                    }} />
+                </label>
+                <label>活动集合 id（逗号分隔，用于自动签到）
+                  <input type="text" placeholder="138828306735201"
+                    value={vehicleDraft.NIO_ACTIVITY_IDS}
+                    disabled={loadingConfig || savingVehicle}
+                    onChange={e => {
+                      setSaveMsgVehicle(null);
+                      setVehicleDraft({ ...vehicleDraft, NIO_ACTIVITY_IDS: e.target.value });
+                    }} />
+                </label>
+              </details>
               <label className="row checkin-switch">
                 <input type="checkbox" role="switch" checked={vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN === "1"}
                   disabled={loadingConfig || savingVehicle}

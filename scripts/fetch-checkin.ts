@@ -7,6 +7,7 @@ import {
   shouldRunCheckinNow, startCheckinScheduler, type CheckinScheduler,
 } from "./checkin-schedule.js";
 import { fetchCheckinFromApi, hasCheckinLogin, loadCheckinFetchConfig, submitDailyCheckin, SUBMIT_URL } from "./nio-checkin.js";
+import { runRadioCheckin } from "./nio-radio.js";
 import { getCheckinFile, getCheckinHistoryFile, getCheckinMetaFile, getProjectRoot } from "./paths.js";
 import { syncPublicData } from "./sync-public-data.js";
 import { isDirectCliInvocation } from "./cli-main.js";
@@ -110,6 +111,47 @@ async function performCheckin(now: Date, submit: boolean) {
   }
 }
 
+let radioNotifiedDay = "";
+
+/** NIO Radio 收听签到与日历奖励领取；失败只记日志和通知，不影响 App 签到。 */
+async function runRadioStep(now: Date): Promise<void> {
+  const day = localDayKey(now);
+  try {
+    const result = await runRadioCheckin();
+    const parts = [
+      result.checkedIn ? (result.alreadyCheckedIn ? "今日已签" : "签到成功") : "未签到",
+      `连续 ${result.continuousDays} 天`,
+    ];
+    if (result.claimed.length) parts.push(`领取 ${result.claimed.join("、")}`);
+    if (result.errors.length) parts.push(result.errors.join("；"));
+    appendFetchLog(
+      "checkin",
+      result.errors.length ? "error" : "success",
+      `NIO Radio 收听签到 · ${parts.join(" · ")}`,
+      { kind: "radio_checkin", result: result.errors.length ? "error" : "success", ...result },
+    );
+    if (result.checkedIn && !result.alreadyCheckedIn) {
+      notifyInBackground("NIO Radio 收听签到成功", `连续 ${result.continuousDays} 天`, "checkin");
+    }
+    for (const name of result.claimed) notifyInBackground("NIO Radio 奖励已领取", name, "checkin");
+    if (result.errors.length && radioNotifiedDay !== day) {
+      radioNotifiedDay = day;
+      notifyInBackground("NIO Radio 自动签到失败", result.errors.join("；"), "checkin");
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "收听签到失败";
+    appendFetchLog("checkin", "error", `NIO Radio 收听签到失败：${message}`, {
+      kind: "radio_checkin",
+      result: "error",
+      reason: message,
+    });
+    if (radioNotifiedDay !== day) {
+      radioNotifiedDay = day;
+      notifyInBackground("NIO Radio 自动签到失败", message, "checkin");
+    }
+  }
+}
+
 function runLocked(now: Date, submit: boolean): Promise<void> {
   if (runningCheckin) return runningCheckin;
   setCheckinRunning(true);
@@ -129,18 +171,25 @@ export async function runCheckinForce(submit = false): Promise<void> {
   if (runningCheckin) await runningCheckin;
   const now = new Date();
   if (!confirmedToday(now)) await runLocked(now, true);
+  if (process.env.NIO_RADIO_CHECKIN_AUTO === "1") await runRadioStep(now);
 }
 
 export async function runCheckinIfDue(now = new Date()): Promise<boolean> {
   if (!shouldRunCheckinNow(now)) return false;
   const submit = process.env.NIO_CHECKIN_AUTO === "1";
   if (!hasCheckinLogin()) return false;
+  let ran = false;
   try {
     await runLocked(now, submit);
-    return true;
+    ran = true;
   } catch {
-    return false;
+    // 失败已写入运行日志。
   }
+  if (process.env.NIO_RADIO_CHECKIN_AUTO === "1") {
+    await runRadioStep(now);
+    ran = true;
+  }
+  return ran;
 }
 
 export function startDailyCheckinScheduler(onComplete?: () => void): CheckinScheduler {

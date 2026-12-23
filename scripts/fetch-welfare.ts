@@ -9,8 +9,17 @@ import {
 import { notifyInBackground } from "./notify.js";
 import { getWelfareFile } from "./paths.js";
 import { getMysteryBoxBlackbox } from "./mystery-box-blackbox.js";
-import { openMysteryBoxPlan, type MysteryBoxChannel } from "./nio-mystery-box.js";
+import { checkInActivity, fetchActivityRegistration } from "./nio-activity.js";
 import {
+  fetchLandingBoxes,
+  openLandingBoxes,
+  openMysteryBoxPlan,
+  parseGroupBoxLink,
+  receiveGroupBox,
+  type MysteryBoxChannel,
+} from "./nio-mystery-box.js";
+import {
+  browseWelfareTask,
   claimWelfareReward,
   compensateYesterday,
   emptyWelfareAutoState,
@@ -18,6 +27,7 @@ import {
   hasWelfareLogin,
   normalizeWelfareCenter,
   normalizeWelfareAutoState,
+  parseBrowseTarget,
   type WelfareAutoState,
   type WelfareBox,
   type WelfareCenterTask,
@@ -74,7 +84,11 @@ function autoFlags(): string[] {
   if (process.env.NIO_WELFARE_AUTO_COMPENSATE === "1") flags.push("自动补签");
   if (process.env.NIO_WELFARE_AUTO_CLAIM === "1") flags.push("自动领奖");
   if (process.env.NIO_WELFARE_AUTO_CLAIM_CENTER === "1") flags.push("自动领取任务中心与社群奖励");
+  if (process.env.NIO_WELFARE_AUTO_BROWSE === "1") flags.push("自动浏览");
   if (process.env.NIO_MYSTERY_BOX_AUTO_OPEN === "1") flags.push("自动开盒");
+  if (process.env.NIO_GROUP_BOX_AUTO_RECEIVE === "1") flags.push("自动领取群盲盒");
+  if (process.env.NIO_LANDING_BOX_AUTO_OPEN === "1") flags.push("自动开落地页盲盒");
+  if (process.env.NIO_ACTIVITY_AUTO_CHECKIN === "1") flags.push("自动活动签到");
   return flags;
 }
 
@@ -92,6 +106,8 @@ export interface WelfareRunOptions {
   now?: Date;
   blackbox?: BlackboxProvider;
   pauseMs?: (attempt: number) => number;
+  /** 浏览任务按规则等待用；测试可注入空等待。 */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export function runWelfareOnce(options: WelfareRunOptions = {}): Promise<WelfareSnapshot> {
@@ -132,6 +148,43 @@ async function performWelfare(now: Date, options: WelfareRunOptions): Promise<We
   const day = localDayKey(now);
   const boxPlans = new Map<string, string>();
   for (const box of snapshot.boxes) boxPlans.set(box.planId, box.title);
+
+  if (process.env.NIO_WELFARE_AUTO_BROWSE === "1") {
+    const browsed = { ...auto.browsedTasks };
+    let achieved = false;
+    for (const task of snapshot.center.tasks) {
+      if (task.state !== "todo" && task.state !== "in_progress") continue;
+      if (!parseBrowseTarget(task.link) || (browsed[task.id] ?? 0) >= 2) continue;
+      try {
+        const outcome = await browseWelfareTask(task, { sleep: options.sleep });
+        browsed[task.id] = (browsed[task.id] ?? 0) + 1;
+        if (outcome.achieved) {
+          achieved = true;
+          actions.push(`完成浏览 ${task.title}`);
+          auto.lastAction = `已完成浏览 ${task.title}`;
+          auto.lastActionAt = now.getTime();
+        } else if (outcome.error) {
+          actionErrors.push(`浏览 ${task.title}：${outcome.error}`);
+        }
+      } catch (err) {
+        const message = errorMessage(err);
+        actionErrors.push(`浏览 ${task.title}：${message}`);
+        auto.lastAction = `自动浏览失败：${message}`;
+        auto.lastActionAt = now.getTime();
+        notifyInBackground("浏览任务自动完成失败", `${task.title}：${message}`, "welfare");
+      }
+    }
+    auto.browsedTasks = browsed;
+    if (achieved) {
+      // 重新读取一次，让本轮的自动领奖能看到刚达成的任务。
+      try {
+        snapshot = await fetchWelfareSnapshot(now);
+        for (const box of snapshot.boxes) boxPlans.set(box.planId, box.title);
+      } catch {
+        // 保留旧快照，下一轮再领。
+      }
+    }
+  }
 
   if (
     process.env.NIO_WELFARE_AUTO_COMPENSATE === "1" &&
@@ -217,6 +270,38 @@ async function performWelfare(now: Date, options: WelfareRunOptions): Promise<We
     auto.failedClaims = failed;
   }
 
+  if (process.env.NIO_GROUP_BOX_AUTO_RECEIVE === "1") {
+    const links = (process.env.NIO_GROUP_BOX_LINKS ?? "")
+      .split(/[\s,]+/)
+      .map(parseGroupBoxLink)
+      .filter((link): link is NonNullable<typeof link> => Boolean(link));
+    const received = [...auto.receivedGroupBoxes];
+    for (const link of links) {
+      if (received.includes(link.instanceId)) continue;
+      try {
+        const result = await receiveGroupBox(link);
+        if (!result.ok) {
+          actionErrors.push(`群盲盒 ${link.instanceId}：${result.error}`);
+          continue;
+        }
+        received.push(link.instanceId);
+        actions.push("领取群盲盒");
+        auto.lastAction = "已领取群盲盒";
+        auto.lastActionAt = now.getTime();
+        const drawable = !result.drewLottery || result.remainTimes > 0;
+        if (link.planId && drawable) boxPlans.set(link.planId, "群聊盲盒");
+        notifyInBackground(
+          "群盲盒已领取",
+          !drawable ? "已领取，没有可开的次数" : link.planId ? "已交给自动开盒" : "链接里没有抽奖计划 id，请在 App 里开盒",
+          "welfare",
+        );
+      } catch (err) {
+        actionErrors.push(`群盲盒 ${link.instanceId}：${errorMessage(err)}`);
+      }
+    }
+    auto.receivedGroupBoxes = received.slice(-100);
+  }
+
   if (process.env.NIO_MYSTERY_BOX_AUTO_OPEN === "1") {
     const channel = mysteryBoxChannel();
     const failed = { ...auto.failedOpens };
@@ -268,6 +353,74 @@ async function performWelfare(now: Date, options: WelfareRunOptions): Promise<We
     }
     auto.failedOpens = failed;
     auto.openedBoxes = opened.slice(-MAX_OPENED_BOXES);
+  }
+
+  if (process.env.NIO_LANDING_BOX_AUTO_OPEN === "1") {
+    try {
+      const boxes = await fetchLandingBoxes();
+      if (boxes.length > 0) {
+        const opened: WelfareAutoState["openedBoxes"] = [...auto.openedBoxes];
+        for (const item of await openLandingBoxes(boxes)) {
+          if (!item.opened) {
+            actionErrors.push(`落地页盲盒 ${item.boxCode}：${item.error ?? "打开失败"}`);
+            continue;
+          }
+          opened.push({
+            planId: `landing:${item.boxCode}`,
+            drawingId: null,
+            prize: item.prize,
+            prizeType: item.prizeType,
+            received: item.received,
+            at: now.getTime(),
+          });
+          actions.push(`开出 ${item.prize}`);
+          auto.lastAction = `已开出 ${item.prize}`;
+          auto.lastActionAt = now.getTime();
+          notifyInBackground("落地页盲盒已开启", item.prize, "welfare");
+          if (!item.received) actionErrors.push(`领取奖品 ${item.prize}：请在 App「我的奖励」里重试`);
+        }
+        auto.openedBoxes = opened.slice(-MAX_OPENED_BOXES);
+      }
+    } catch (err) {
+      actionErrors.push(`落地页盲盒：${errorMessage(err)}`);
+    }
+  }
+
+  if (process.env.NIO_ACTIVITY_AUTO_CHECKIN === "1") {
+    const ids = (process.env.NIO_ACTIVITY_IDS ?? "").split(/[\s,]+/).filter(Boolean);
+    const checked = { ...auto.checkedInActivities };
+    const failed = { ...auto.failedClaims };
+    for (const id of ids) {
+      try {
+        const registration = await fetchActivityRegistration(id);
+        if (!registration.registered || !registration.online) continue;
+        const title = registration.title ?? id;
+        for (const scene of registration.scenes) {
+          if (checked[scene.id] === day) continue;
+          const failedAt = failed[`activity:${scene.id}`];
+          if (failedAt && now.getTime() - failedAt < CLAIM_RETRY_COOLDOWN_MS) continue;
+          if (scene.endAt !== null && scene.endAt < now.getTime()) continue;
+          if (registration.checkInStartAt !== null && registration.checkInStartAt > now.getTime()) continue;
+          if (registration.checkInEndAt !== null && registration.checkInEndAt < now.getTime()) continue;
+          const result = await checkInActivity(scene.id);
+          if (result.ok) {
+            checked[scene.id] = day;
+            delete failed[`activity:${scene.id}`];
+            actions.push(`活动签到 ${title}`);
+            auto.lastAction = `已活动签到 ${title}`;
+            auto.lastActionAt = now.getTime();
+            notifyInBackground("活动签到成功", `${title}${result.credit ? ` · +${result.credit} 积分` : ""}`, "welfare");
+          } else {
+            failed[`activity:${scene.id}`] = now.getTime();
+            actionErrors.push(`活动签到 ${title}：${result.error}`);
+          }
+        }
+      } catch (err) {
+        actionErrors.push(`活动签到 ${id}：${errorMessage(err)}`);
+      }
+    }
+    auto.checkedInActivities = checked;
+    auto.failedClaims = failed;
   }
 
   if (actions.length > 0 || actionErrors.length > 0) {
@@ -322,6 +475,9 @@ async function performWelfare(now: Date, options: WelfareRunOptions): Promise<We
         claimable: snapshot.center.tasks.filter((task: WelfareCenterTask) => task.state === "claimable").length,
       },
       opened: auto.openedBoxes.slice(-10).map((box) => ({ prize: box.prize, received: box.received })),
+      browsed: Object.keys(auto.browsedTasks).length,
+      groupBoxes: auto.receivedGroupBoxes.length,
+      activities: Object.keys(auto.checkedInActivities).length,
       actions,
       errors: actionErrors,
     },

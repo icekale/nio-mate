@@ -211,3 +211,56 @@
 - **部分确认**：群聊盲盒领取（领取接口已确认，盒子实例的发现方式未确认，可能要读群消息历史 `/n/c/message/histories`）、指定线上活动报名 + 签到（`/n/a/csd-activity/participation`、`/n/a/csd-activity/checkin`）。
 - **技术可行但有真实副作用，默认不开启**：有奖话题发帖、点赞、评论、代发好朋友券或海报。
 - **不适合自动化**：邀请注册与试驾、到店、试驾、悦享取车、旧衣回收、消费、收听 NIO Radio、打卡牛屋、填写问卷。
+
+## 9. P0 / P2 接口契约（2026-12-23 追加）
+
+本节在第 8 节基础上补齐了写操作的参数形状。除特别说明外，都用现有会话验证过。
+
+### 9.1 浏览类任务（P0）
+
+| 步骤 | 请求 | 说明 |
+| --- | --- | --- |
+| 领取任务 | POST `/n/a/app/bs/csd-task/in/v2/task/draw`，JSON `{"task_id":"<id>"}` | 用已失效任务验证：返回 `not_available / 任务已失效`；缺参或参数名写成 `taskId` 返回 `invalid_param`；`task_id` 只放 query 会 `sign_failed` |
+| 读取规则 | GET `/n/c/csd-config/config?key=<ruleName>&biz_code=nio-h5-cn` | `pgc-browse-task-rule-set` 返回 `{"duration":15000,"type":"content","isReadComplate":true}` |
+| 上报浏览 | POST `/n/c/app/event/sync`，JSON `{scene_code,time,biz_data}` | 文章 `browse_content` + `{content_id,base_type:"pgc",sub_type,source}`；视频 `browse_video` + `{content_id,source:"welfare"}` |
+| 确认达成 | GET `/n/a/app/bs/csd-task/in/v2/detail?task_id=` | `finished_task.status` 0 未领奖、1 已领奖 |
+
+规则在客户端执行，服务端是否校验停留时长未知。账号当前没有进行中的浏览任务（各资源位都没有带 `ruleName` 的任务），完整链路未实测。
+
+### 9.2 群盲盒（P2）
+
+- 领取：POST `/v1/in/group-mystery-box/receive`（appId `2001248`），JSON `{group_id, mystery_box_instance_id}`，返回 `is_issuer`、`is_drew_lottery`、`remain_draw_times`、`is_received`。
+- 抽奖计划 id 在群聊消息的链接里（`drawing_task_id`），领取响应里没有。
+- 没有可用的群消息读取接口：`/n/a/community/v1/user/msg/list`（`10086`）只有系统消息，`/n/c/message/histories` 为空，`/n/a/community/v1/user/msg/list` 在 `2001244` / `2001248` 下 `PATH_NOT_ALLOWED`。所以盒子实例只能从群聊复制链接得到。
+
+### 9.3 落地页盲盒（P2）
+
+- GET `/app/api/mercury/v1/landing-page/boxes`（appId `2001244`）返回 `data.result[]`，当前为空。
+- POST `.../open-box/batch` JSON `{box_codes:"a,b"}` 返回 `data.list[]`；`fail_stage` 1 是打开失败、2 是领取失败。POST `.../open-box` JSON `{box_code}` 单个开。
+- 不需要 `Black-Box`。
+
+### 9.4 活动签到与报名（P2）
+
+- 签到：POST `/n/a/csd-activity/checkin?activity_collection_id=<场次 activity_id>`，JSON body `{}`。参数名是 `activity_collection_id`，但取值必须是 `participation/detail` 里 `activity_list[].activity_id`；填活动集合 id 会返回 `activity is null`。未报名时返回 `data.action_result=false`。
+- 报名：POST `/n/a/csd-activity/participation`，body 需要 `activity_collection_id`、`activity_collection_category`、`activity_id`（场次）、`ticket_count`、`ticket_id`、`ticket_name`、`participation_form`、费用与座位列表，表单字段随票种变化，可能占名额或付费，不做自动化。
+- 账号当前 20 个活动都没有报名，也没有 `online=true` 的活动，成功签到未实测。
+
+## 10. NIO Radio 收听签到与累计收听勋章（2026-12-23 追加）
+
+### 10.1 每日收听签到（可以不收听直接签）
+
+| 方法 | 路径（appId `10086`） | 参数 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/c/award_cn/checkin?event=listen` | 无 | 状态：`checked_in`、`tip`、`stats.continuous_days`。实测 |
+| POST | `/c/award_cn/checkin` | 表单 body `event=listen` | 签到。`event` 放 query 会 `sign_failed`，放 body 正常。实测当天收听 0 秒也返回 `checked_in: true`、`tips: 今日收听成功` |
+| GET | `/c/task_cn/home?module_id=114&event=listen` | 无 | 收听日历：`checkin`、`tasks`、`calender`。当前 `tasks` 和 `calender` 为空 |
+| POST | `/c/task_cn/award/receive` | JSON `{task_id, event:"listen", check_day}` | 领取日历奖励。条件来自 H5：`task_detail.completed && !received`，`prize_type=mall` 跳过。当前无任务，未实测 |
+
+签到本身 `credit: 0`，只累计连续天数。`sign_in_page_url` 是 `app/invitation/module_100888/nioappdetail?event=listen&m_id=114`。
+
+### 10.2 累计收听勋章（不能直接领）
+
+- 勋章任务（500 / 1000 / 2000 / … 小时）在 `resource_id=3`，领奖记录的 `outer_id` 是 `radio_listen_duration_total_mrt`；账号累计 3,815,712 秒（约 1060 小时），500 和 1000 小时已领，下一枚 2000 小时。
+- `GET /n/a/app/radio/v1/user/listening-info` 返回 `cumulative_listening_duration_seconds`、`today_listening_duration_seconds`、`sign_in_status`。
+- 时长上报是 `POST /n/a/app/radio/v1/trace/listening-record`。用类型错误探测确认的数值字段：`item_id`、`item_type`、`container_id`、`container_type`、`source`、`os`、`play_status`。
+- 用真实节目发了 6 条记录（分别带 `duration`、`play_duration`、`listen_duration`、`time`、`progress`、不带时长），接口都返回 `success`，但 `today_listening_duration_seconds` 和累计时长都没变。时长字段名在加固 DEX 的原生参数类里拿不到，音频流走 FMS（`fms.nio.com`），指标可能由那边统计。目前没有找到不经播放推进时长的方法。

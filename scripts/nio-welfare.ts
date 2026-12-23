@@ -91,6 +91,8 @@ export interface WelfareCenterTask {
   expiresAt: number | null;
   finished: number | null;
   total: number | null;
+  /** 任务入口链接；浏览类任务指向内容页。 */
+  link: string | null;
   source: string;
 }
 
@@ -128,6 +130,12 @@ export interface WelfareAutoState {
   failedClaims: Record<string, number>;
   openedBoxes: WelfareOpenedBox[];
   failedOpens: Record<string, number>;
+  /** 浏览任务 id → 已上报次数，最多两次。 */
+  browsedTasks: Record<string, number>;
+  /** 已领取过的群盲盒实例 id。 */
+  receivedGroupBoxes: string[];
+  /** 活动场次 id → 已签到日期。 */
+  checkedInActivities: Record<string, string>;
 }
 
 export interface WelfareSnapshot {
@@ -201,6 +209,9 @@ export function emptyWelfareAutoState(): WelfareAutoState {
     failedClaims: {},
     openedBoxes: [],
     failedOpens: {},
+    browsedTasks: {},
+    receivedGroupBoxes: [],
+    checkedInActivities: {},
   };
 }
 
@@ -240,6 +251,7 @@ export function normalizeWelfareCenter(value: unknown): WelfareCenter {
         expiresAt: nullableNumber(item.expiresAt),
         finished: nullableNumber(item.finished),
         total: nullableNumber(item.total),
+        link: text(item.link) || null,
         source: text(item.source) || "福利中心",
       })),
     communities: array(raw.communities)
@@ -276,6 +288,16 @@ export function normalizeWelfareAutoState(value: unknown): WelfareAutoState {
       at: number(box.at) ?? 0,
     });
   }
+  const browsedTasks: Record<string, number> = {};
+  for (const [key, val] of Object.entries(record(raw.browsedTasks))) {
+    const n = number(val);
+    if (n !== null && n > 0) browsedTasks[key] = Math.trunc(n);
+  }
+  const checkedInActivities: Record<string, string> = {};
+  for (const [key, val] of Object.entries(record(raw.checkedInActivities))) {
+    const day = text(val);
+    if (day) checkedInActivities[key] = day;
+  }
   return {
     lastCompensateDay: text(raw.lastCompensateDay) || null,
     lastAction: text(raw.lastAction) || null,
@@ -284,6 +306,9 @@ export function normalizeWelfareAutoState(value: unknown): WelfareAutoState {
     failedClaims: failed,
     openedBoxes: openedBoxes.slice(-50),
     failedOpens,
+    browsedTasks,
+    receivedGroupBoxes: [...new Set(array(raw.receivedGroupBoxes).filter((item): item is string => typeof item === "string"))],
+    checkedInActivities,
   };
 }
 
@@ -437,6 +462,7 @@ export function parseCenterTask(raw: unknown, now = Date.now(), source = "福利
     expiresAt,
     finished,
     total,
+    link: text(item.link) || null,
     source,
   };
 }
@@ -549,10 +575,10 @@ export function hasWelfareLogin(): boolean {
 async function requestWelfare(
   path: string,
   method: "GET" | "POST",
-  options?: { body?: string; contentType?: string },
+  options?: { body?: string; contentType?: string; gatewayParams?: boolean },
 ): Promise<Record<string, unknown>> {
   const url = new URL(GATEWAY_PREFIX + path);
-  if (method === "POST") {
+  if (method === "POST" && options?.gatewayParams !== false) {
     url.searchParams.set("app_id", "10086");
     url.searchParams.set("timestamp", String(Math.floor(Date.now() / 1000)));
   }
@@ -669,4 +695,124 @@ export async function claimWelfareReward(recordId: string): Promise<Record<strin
     body: JSON.stringify({ completed_id: recordId }),
     contentType: "application/json",
   });
+}
+
+export interface BrowseTarget {
+  contentId: string;
+  subType: string;
+  ruleName: string | null;
+  scene: "browse_content" | "browse_video";
+}
+
+export interface BrowseRule {
+  durationMs: number;
+  readComplete: boolean;
+}
+
+export interface BrowseOutcome {
+  reported: boolean;
+  achieved: boolean;
+  waitedMs: number;
+  error: string | null;
+}
+
+const BROWSE_DEFAULT_WAIT_MS = 15_000;
+const BROWSE_MAX_WAIT_MS = 120_000;
+
+/** 浏览类任务的链接形如 .../content?id=<content_id>&type=article&ruleName=<规则名>。 */
+export function parseBrowseTarget(link: unknown): BrowseTarget | null {
+  if (typeof link !== "string" || !link.trim()) return null;
+  let url: URL;
+  try {
+    url = new URL(link);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || !/(^|\.)nio\.com$/i.test(url.hostname) || !/\/content$/.test(url.pathname)) return null;
+  const contentId = url.searchParams.get("id")?.trim();
+  if (!contentId) return null;
+  const subType = url.searchParams.get("type")?.trim() || "article";
+  return {
+    contentId,
+    subType,
+    ruleName: url.searchParams.get("ruleName")?.trim() || null,
+    scene: subType === "video" ? "browse_video" : "browse_content",
+  };
+}
+
+/** 浏览完成的上报规则在客户端执行：停留时长 + 是否滚到结尾。 */
+export async function fetchBrowseRule(ruleName: string): Promise<BrowseRule | null> {
+  const raw = await requestWelfare(`/n/c/csd-config/config?key=${encodeURIComponent(ruleName)}&biz_code=nio-h5-cn`, "GET");
+  if (typeof raw.data !== "string") return null;
+  try {
+    const rule = record(JSON.parse(raw.data));
+    return { durationMs: Math.max(0, number(rule.duration) ?? 0), readComplete: bool(rule.isReadComplate) };
+  } catch {
+    return null;
+  }
+}
+
+export async function drawWelfareTask(taskId: string): Promise<void> {
+  await requestWelfare("/n/a/app/bs/csd-task/in/v2/task/draw", "POST", {
+    body: JSON.stringify({ task_id: taskId }),
+    contentType: "application/json",
+    gatewayParams: false,
+  });
+}
+
+/** 与活动 H5 的 welfareTaskRequest 上报一致：文章 browse_content，视频 browse_video。 */
+export async function reportWelfareEvent(scene: string, bizData: Record<string, unknown>): Promise<void> {
+  await requestWelfare("/n/c/app/event/sync", "POST", {
+    body: JSON.stringify({ scene_code: scene, time: Date.now(), biz_data: bizData }),
+    contentType: "application/json",
+    gatewayParams: false,
+  });
+}
+
+export async function fetchWelfareTaskDetail(taskId: string): Promise<{ task: WelfareCenterTask | null; drawn: boolean }> {
+  const raw = await requestWelfare(`/n/a/app/bs/csd-task/in/v2/detail?task_id=${encodeURIComponent(taskId)}`, "GET");
+  const data = record(raw.data);
+  // task_record_list 是该用户在这条任务上的状态：step_status 0 才是未领取任务。
+  const drawn = array(data.task_record_list).some((item) => {
+    const entry = record(item);
+    return (number(entry.step_status) ?? 0) >= 1 || Boolean(text(entry.record_id));
+  });
+  return { task: parseCenterTask(data, Date.now()), drawn };
+}
+
+/**
+ * 完成一个浏览类任务：未领取先领取任务，按规则等待，再上报浏览事件，最后确认是否达成。
+ * 奖励领取仍由自动领奖开关负责。
+ */
+export async function browseWelfareTask(
+  task: Pick<WelfareCenterTask, "id" | "link" | "state">,
+  options: { sleep?: (ms: number) => Promise<void> } = {},
+): Promise<BrowseOutcome> {
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const target = parseBrowseTarget(task.link);
+  if (!target) return { reported: false, achieved: false, waitedMs: 0, error: "不是浏览类任务" };
+  const before = await fetchWelfareTaskDetail(task.id);
+  if (!before.drawn) {
+    try {
+      await drawWelfareTask(task.id);
+    } catch (err) {
+      // 已经领取过任务时接口返回参数错误，继续上报即可。
+      if (!/参数|invalid_param/.test(err instanceof Error ? err.message : String(err))) throw err;
+    }
+  }
+  const rule = target.ruleName ? await fetchBrowseRule(target.ruleName).catch(() => null) : null;
+  const waitedMs = Math.min(BROWSE_MAX_WAIT_MS, rule && rule.durationMs > 0 ? rule.durationMs : BROWSE_DEFAULT_WAIT_MS);
+  await sleep(waitedMs);
+  const bizData = target.scene === "browse_video"
+    ? { content_id: target.contentId, source: "welfare" }
+    : { content_id: target.contentId, base_type: "pgc", sub_type: target.subType, source: "" };
+  await reportWelfareEvent(target.scene, bizData);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const state = (await fetchWelfareTaskDetail(task.id)).task;
+    if (state?.state === "claimable" || state?.state === "claimed") {
+      return { reported: true, achieved: true, waitedMs, error: null };
+    }
+    if (attempt < 2) await sleep(3000);
+  }
+  return { reported: true, achieved: false, waitedMs, error: null };
 }

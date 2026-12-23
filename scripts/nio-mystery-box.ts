@@ -110,6 +110,14 @@ function number(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+function array(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function bool(value: unknown): boolean {
+  return value === true || value === 1 || value === "1" || value === "true";
+}
+
 function seconds(value: unknown): number | null {
   const n = number(value);
   return n === null || n <= 0 ? null : n * 1000;
@@ -179,11 +187,11 @@ export function currentAccessToken(): string | null {
 async function request(
   path: string,
   method: "GET" | "POST",
-  options?: { body?: string; headers?: Record<string, string> },
+  options?: { body?: string; headers?: Record<string, string>; gateway?: string },
 ): Promise<Record<string, unknown>> {
   const headers = { ...authHeaders(), ...(options?.headers ?? {}) };
   if (options?.body) headers["Content-Type"] = "application/json";
-  const response = await fetchWithAsciiHeaders(MYSTERY_BOX_GATEWAY + path, {
+  const response = await fetchWithAsciiHeaders((options?.gateway ?? MYSTERY_BOX_GATEWAY) + path, {
     method,
     headers,
     body: options?.body,
@@ -314,4 +322,142 @@ export async function openMysteryBoxPlan(
 
   if (remaining > 0 && summary.stopped === "done") summary.stopped = "limit";
   return summary;
+}
+
+/** 群盲盒接口挂在 2001248 应用下，与开盒的 2001244 不同。 */
+export const GROUP_BOX_GATEWAY = "https://gateway-front-external.nio.com/moat/2001248";
+export const GROUP_BOX_RECEIVE_PATH = "/v1/in/group-mystery-box/receive";
+export const LANDING_BOXES_PATH = "/app/api/mercury/v1/landing-page/boxes";
+export const LANDING_BOX_OPEN_PATH = "/app/api/mercury/v1/landing-page/open-box";
+export const LANDING_BOX_OPEN_BATCH_PATH = "/app/api/mercury/v1/landing-page/open-box/batch";
+
+export interface LandingBox {
+  boxCode: string;
+  name: string;
+}
+
+export interface LandingBoxResult {
+  boxCode: string;
+  prize: string;
+  prizeType: string;
+  opened: boolean;
+  received: boolean;
+  error: string | null;
+}
+
+export function parseLandingBox(raw: unknown): LandingBox | null {
+  const item = record(raw);
+  const boxCode = text(item.box_code);
+  if (!boxCode) return null;
+  return { boxCode, name: text(item.show_name ?? item.prize_name ?? item.name ?? item.description) || boxCode };
+}
+
+function parseLandingResult(raw: unknown, box: LandingBox): LandingBoxResult {
+  const item = record(raw);
+  const failStage = number(item.fail_stage);
+  const opened = failStage !== 1;
+  return {
+    boxCode: text(item.box_code) || box.boxCode,
+    prize: text(item.show_name ?? item.prize_name ?? item.name) || box.name,
+    prizeType: text(item.prize_type),
+    opened,
+    received: opened && failStage !== 2,
+    error: opened ? null : "打开失败",
+  };
+}
+
+export async function fetchLandingBoxes(): Promise<LandingBox[]> {
+  const raw = await request(LANDING_BOXES_PATH, "GET");
+  if (resultCode(raw) !== "success") return [];
+  const data = record(raw.data);
+  return array(data.result).map(parseLandingBox).filter((item): item is LandingBox => Boolean(item));
+}
+
+/** 优先批量开盒；批量接口不可用时退回逐个开。 */
+export async function openLandingBoxes(boxes: LandingBox[]): Promise<LandingBoxResult[]> {
+  if (boxes.length === 0) return [];
+  try {
+    const raw = await request(LANDING_BOX_OPEN_BATCH_PATH, "POST", {
+      body: JSON.stringify({ box_codes: boxes.map((box) => box.boxCode).join(",") }),
+    });
+    if (resultCode(raw) === "success") {
+      const list = array(record(raw.data).list);
+      const byCode = new Map(boxes.map((box) => [box.boxCode, box]));
+      return list.map((item) => parseLandingResult(item, byCode.get(text(record(item).box_code)) ?? { boxCode: text(record(item).box_code), name: text(record(item).box_code) }));
+    }
+  } catch {
+    // 批量接口失败时逐个开。
+  }
+  const results: LandingBoxResult[] = [];
+  for (const box of boxes) {
+    try {
+      const raw = await request(LANDING_BOX_OPEN_PATH, "POST", { body: JSON.stringify({ box_code: box.boxCode }) });
+      if (resultCode(raw) !== "success") {
+        results.push({ boxCode: box.boxCode, prize: box.name, prizeType: "", opened: false, received: false, error: resultMessage(raw, "打开失败") });
+        continue;
+      }
+      results.push(parseLandingResult(raw.data, box));
+    } catch (err) {
+      results.push({ boxCode: box.boxCode, prize: box.name, prizeType: "", opened: false, received: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return results;
+}
+
+export interface GroupBoxLink {
+  groupId: string;
+  instanceId: string;
+  planId: string | null;
+}
+
+export interface GroupBoxReceive {
+  ok: boolean;
+  drewLottery: boolean;
+  remainTimes: number;
+  received: boolean;
+  error: string | null;
+}
+
+/** 接受群聊里复制的盲盒链接，或 `group_id:mystery_box_instance_id[:drawing_task_id]`。 */
+export function parseGroupBoxLink(input: string): GroupBoxLink | null {
+  const value = input.trim();
+  if (!value) return null;
+  if (/^https?:\/\//i.test(value)) {
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return null;
+    }
+    const groupId = url.searchParams.get("group_id")?.trim();
+    const instanceId = url.searchParams.get("mystery_box_instance_id")?.trim();
+    if (!groupId || !instanceId || !/^\d{1,20}$/.test(instanceId)) return null;
+    return { groupId, instanceId, planId: url.searchParams.get("drawing_task_id")?.trim() || null };
+  }
+  const parts = value.split(/[:\s]+/).filter(Boolean);
+  if (parts.length < 2 || !/^\d{1,20}$/.test(parts[1])) return null;
+  return { groupId: parts[0], instanceId: parts[1], planId: parts[2] ?? null };
+}
+
+export async function receiveGroupBox(link: GroupBoxLink): Promise<GroupBoxReceive> {
+  const raw = await request(GROUP_BOX_RECEIVE_PATH, "POST", {
+    gateway: GROUP_BOX_GATEWAY,
+    body: JSON.stringify({ group_id: link.groupId, mystery_box_instance_id: link.instanceId }),
+  });
+  const code = resultCode(raw);
+  if (code !== "success") {
+    return { ok: false, drewLottery: false, remainTimes: 0, received: false, error: resultMessage(raw, code || "领取失败") };
+  }
+  const data = record(raw.data);
+  // 实例不存在时接口仍返回 success，但 data 里没有抽奖字段。
+  if (!("is_drew_lottery" in data) && !("remain_draw_times" in data) && !("mystery_box_plan_status" in data)) {
+    return { ok: false, drewLottery: false, remainTimes: 0, received: false, error: "盲盒不存在或已失效" };
+  }
+  return {
+    ok: true,
+    drewLottery: bool(data.is_drew_lottery),
+    remainTimes: Math.max(0, Math.trunc(number(data.remain_draw_times) ?? 0)),
+    received: bool(data.is_received),
+    error: null,
+  };
 }
