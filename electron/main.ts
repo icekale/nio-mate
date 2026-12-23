@@ -161,7 +161,7 @@ function setupTray(): void {
   if (process.platform === "darwin") {
     trayPanelController?.destroy();
     trayPanelController = createTrayPanelController({
-      port: serverPort,
+      port: () => serverPort,
       onShowWindow: page => showMainWindow(page),
       onQuit: () => {
         isQuitting = true;

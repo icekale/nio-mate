@@ -2,7 +2,8 @@ import { BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent } from "electro
 import path from "node:path";
 
 export interface TrayPanelOptions {
-  port: number;
+  /** 应用服务端口；服务尚未启动时返回 0，面板会等待端口就绪 */
+  port: () => number;
   onShowWindow: (page?: string) => void;
   onQuit: () => void;
   onSelectCar: (id: string) => Promise<void>;
@@ -25,14 +26,24 @@ export function createTrayPanelController(opts: TrayPanelOptions): TrayPanelCont
   let anchor: Electron.Rectangle | null = null;
   let lastHiddenAt = 0;
 
-  const origin = () => `http://127.0.0.1:${opts.port}`;
+  const origin = () => `http://127.0.0.1:${opts.port()}`;
   const isFromPanel = (event: { sender: Electron.WebContents; senderFrame: Electron.WebFrameMain | null }) => {
     if (!win || win.isDestroyed()) return false;
     const sender = win.webContents;
     return event.sender === sender && event.senderFrame === sender.mainFrame && new URL(sender.getURL()).origin === origin();
   };
 
+  async function waitForPort(): Promise<number> {
+    for (let i = 0; i < 60; i++) {
+      const port = opts.port();
+      if (port > 0) return port;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error("本地服务尚未启动");
+  }
+
   async function ensureWindow(): Promise<BrowserWindow> {
+    await waitForPort();
     if (win && !win.isDestroyed()) return win;
     win = new BrowserWindow({
       width: PANEL_WIDTH,
@@ -70,7 +81,14 @@ export function createTrayPanelController(opts: TrayPanelOptions): TrayPanelCont
     win.webContents.on("will-navigate", (event, target) => {
       if (new URL(target).origin !== origin()) event.preventDefault();
     });
-    await win.loadURL(`${origin()}/tray.html`);
+    try {
+      await win.loadURL(`${origin()}/tray.html`);
+    } catch (err) {
+      console.error("[tray-panel] 无法加载面板页面", err);
+      win.destroy();
+      win = null;
+      throw err;
+    }
     return win;
   }
 
