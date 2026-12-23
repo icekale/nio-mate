@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { localDayKey } from "../src/lib/date-utils.js";
 
 /**
  * 把签到、订单、车辆快照镜像进 SQLite（Node 22+ 内置 node:sqlite，无第三方依赖）。
@@ -49,6 +50,13 @@ function open(): Database | null {
         profile TEXT NOT NULL, vehicle_id TEXT NOT NULL, sampled_at INTEGER NOT NULL,
         soc REAL, range_km REAL, mileage REAL, json TEXT,
         PRIMARY KEY (profile, vehicle_id, sampled_at)
+      );
+      CREATE TABLE IF NOT EXISTS vehicle_daily (
+        profile TEXT NOT NULL, vehicle_id TEXT NOT NULL, day TEXT NOT NULL,
+        samples INTEGER NOT NULL,
+        soc_min REAL, soc_max REAL, soc_avg REAL,
+        range_min REAL, range_max REAL, mileage_max REAL,
+        PRIMARY KEY (profile, vehicle_id, day)
       );
       CREATE TABLE IF NOT EXISTS notifications (
         id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, tag TEXT, title TEXT, body TEXT
@@ -126,6 +134,123 @@ export function recordVehicleSnapshot(snapshot: {
       .run(snapshot.profile ?? "local", snapshot.vehicleId, snapshot.ts, snapshot.soc ?? null,
         snapshot.range ?? null, snapshot.mileage ?? null, snapshot.raw ? JSON.stringify(snapshot.raw) : null);
   }, "snapshots");
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface PruneSnapshotsResult {
+  /** 超过 90 天聚合出的自然日数量 */
+  aggregatedDays: number;
+  /** 7–90 天按自然日去重删除的原始行数 */
+  dedupedRows: number;
+  /** 超过 90 天聚合后删除的原始行数 */
+  removedOldRows: number;
+}
+
+/**
+ * 车辆快照保留策略：
+ * - 最近 7 天保留完整采样
+ * - 7–90 天每个自然日只保留最新一条
+ * - 超过 90 天先聚合进 vehicle_daily（每日电量/续航/里程），再删除原始行
+ */
+export function pruneVehicleSnapshots(now = Date.now()): PruneSnapshotsResult {
+  const result: PruneSnapshotsResult = { aggregatedDays: 0, dedupedRows: 0, removedOldRows: 0 };
+  const oldCutoff = now - 90 * DAY_MS;
+  const recentCutoff = now - 7 * DAY_MS;
+
+  withDb((db) => {
+    db.exec("BEGIN");
+    try {
+      const oldRows = db.prepare(`SELECT profile, vehicle_id, sampled_at, soc, range_km, mileage
+        FROM vehicle_snapshots WHERE sampled_at < ? ORDER BY sampled_at ASC`).all(oldCutoff);
+
+      interface DailyAgg {
+        profile: string;
+        vehicleId: string;
+        day: string;
+        samples: number;
+        socMin: number | null;
+        socMax: number | null;
+        socSum: number;
+        socCount: number;
+        rangeMin: number | null;
+        rangeMax: number | null;
+        mileageMax: number | null;
+      }
+      const groups = new Map<string, DailyAgg>();
+      for (const row of oldRows) {
+        const profile = String(row.profile);
+        const vehicleId = String(row.vehicle_id);
+        const day = localDayKey(Number(row.sampled_at));
+        const key = `${profile}\u0000${vehicleId}\u0000${day}`;
+        let agg = groups.get(key);
+        if (!agg) {
+          agg = {
+            profile, vehicleId, day, samples: 0,
+            socMin: null, socMax: null, socSum: 0, socCount: 0,
+            rangeMin: null, rangeMax: null, mileageMax: null,
+          };
+          groups.set(key, agg);
+        }
+        agg.samples += 1;
+        if (typeof row.soc === "number" && Number.isFinite(row.soc)) {
+          agg.socMin = agg.socMin === null ? row.soc : Math.min(agg.socMin, row.soc);
+          agg.socMax = agg.socMax === null ? row.soc : Math.max(agg.socMax, row.soc);
+          agg.socSum += row.soc;
+          agg.socCount += 1;
+        }
+        if (typeof row.range_km === "number" && Number.isFinite(row.range_km)) {
+          agg.rangeMin = agg.rangeMin === null ? row.range_km : Math.min(agg.rangeMin, row.range_km);
+          agg.rangeMax = agg.rangeMax === null ? row.range_km : Math.max(agg.rangeMax, row.range_km);
+        }
+        if (typeof row.mileage === "number" && Number.isFinite(row.mileage)) {
+          agg.mileageMax = agg.mileageMax === null ? row.mileage : Math.max(agg.mileageMax, row.mileage);
+        }
+      }
+
+      const upsertDaily = db.prepare(`INSERT OR REPLACE INTO vehicle_daily
+        (profile, vehicle_id, day, samples, soc_min, soc_max, soc_avg, range_min, range_max, mileage_max)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      for (const agg of groups.values()) {
+        upsertDaily.run(
+          agg.profile, agg.vehicleId, agg.day, agg.samples,
+          agg.socMin, agg.socMax, agg.socCount > 0 ? agg.socSum / agg.socCount : null,
+          agg.rangeMin, agg.rangeMax, agg.mileageMax,
+        );
+      }
+      result.aggregatedDays = groups.size;
+
+      if (oldRows.length > 0) {
+        db.prepare(`DELETE FROM vehicle_snapshots WHERE sampled_at < ?`).run(oldCutoff);
+        result.removedOldRows = oldRows.length;
+      }
+
+      // 7–90 天：每个 (profile, vehicle_id, 自然日) 只保留最新一条
+      const midRows = db.prepare(`SELECT profile, vehicle_id, sampled_at FROM vehicle_snapshots
+        WHERE sampled_at >= ? AND sampled_at < ? ORDER BY sampled_at ASC`).all(oldCutoff, recentCutoff);
+      const latestByDay = new Map<string, number>();
+      const toDelete: Array<[string, string, number]> = [];
+      for (const row of midRows) {
+        const profile = String(row.profile);
+        const vehicleId = String(row.vehicle_id);
+        const ts = Number(row.sampled_at);
+        const key = `${profile}\u0000${vehicleId}\u0000${localDayKey(ts)}`;
+        const previous = latestByDay.get(key);
+        if (previous !== undefined) toDelete.push([profile, vehicleId, previous]);
+        latestByDay.set(key, ts);
+      }
+      const deleteRow = db.prepare(`DELETE FROM vehicle_snapshots WHERE profile = ? AND vehicle_id = ? AND sampled_at = ?`);
+      for (const [profile, vehicleId, ts] of toDelete) deleteRow.run(profile, vehicleId, ts);
+      result.dedupedRows = toDelete.length;
+
+      db.exec("COMMIT");
+    } catch (err) {
+      try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+      throw err;
+    }
+  }, "prune-snapshots");
+
+  return result;
 }
 
 export function recordNotificationToDb(tag: string, title: string, body: string): void {

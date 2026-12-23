@@ -20,6 +20,7 @@ import { VehicleAccessError, widgetUrl } from "./nio-desktop-api.js";
 import { activeSession } from "./nio-session.js";
 import { recordAuthSlot } from "./auth-slots.js";
 import { recordVehicleSnapshot } from "./analytics-store.js";
+import { dispatchVehicleAlerts } from "./vehicle-alerts.js";
 import { enrichVehicleFromExtraApis } from "./vehicle-extra.js";
 import { extractErrorKind } from "../src/lib/nio-api-errors.js";
 import type { NioErrorKind } from "../src/lib/nio-api-errors.js";
@@ -95,6 +96,12 @@ export async function persistVehicle(
     ts: snap.ts, soc: snap.soc, range: snap.range, mileage: snap.mileage,
   });
   writeMeta(true, undefined, null, slot);
+
+  try {
+    dispatchVehicleAlerts(normalized);
+  } catch (err) {
+    console.warn("[vehicle-alerts] 提醒评估失败", err instanceof Error ? err.message : err);
+  }
 
   syncPublicData();
 

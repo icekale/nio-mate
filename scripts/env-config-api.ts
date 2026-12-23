@@ -10,6 +10,7 @@ import {
   VEHICLE_ENV_KEYS,
 } from "./env-file.js";
 import { isBodyTooLarge, readBodyLimited } from "./http-body.js";
+import { maskConfigSections, MASKED_CONFIG_VALUE } from "../src/lib/config-mask.js";
 
 function json(res: http.ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
@@ -27,18 +28,11 @@ function reloadEnvFile(): void {
   loadEnv({ path: getEnvFilePath(), override: true });
 }
 
-const savedValue = "••••••••";
+const savedValue = MASKED_CONFIG_VALUE;
 
+/** 桌面端与 Docker 一样不在读接口里返回明文 Token / 签名 URL */
 function publicConfig() {
-  const sections = loadEnvSections();
-  if (process.env.NIO_APP_MODE === "docker") {
-    for (const section of Object.values(sections) as Record<string, string>[]) {
-      for (const key of Object.keys(section)) {
-        if (section[key] && /_(TOKEN|URL|KEY|CODE|BODY|MOBILEINFO|WEBHOOK|BLACKBOX)$/.test(key)) section[key] = savedValue;
-      }
-    }
-  }
-  return sections;
+  return maskConfigSections(loadEnvSections());
 }
 
 function pickSectionUpdates(

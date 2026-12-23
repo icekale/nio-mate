@@ -10,7 +10,7 @@ import {
 } from "./paths.js";
 import { handleConfigRequest } from "./env-config-api.js";
 import { getCardLayoutFile, handleCardLayoutRequest } from "./card-layout-api.js";
-import { analyticsSummary, readCheckinHistory } from "./analytics-store.js";
+import { analyticsSummary, pruneVehicleSnapshots, readCheckinHistory } from "./analytics-store.js";
 import { activeSession } from "./nio-session.js";
 import { runCheckinIfDue, runCheckinForce, startDailyCheckinScheduler } from "./fetch-checkin.js";
 import { readWelfareSnapshot, runWelfareOnce, startWelfareScheduler } from "./fetch-welfare.js";
@@ -173,6 +173,8 @@ export function createAppServices(opts: AppServerOptions) {
   process.env.NIO_ENV_FILE = opts.envFile;
   fs.mkdirSync(getDataDir(), { recursive: true });
   loadEnv({ path: opts.envFile, override: true });
+  // 启动时执行一次快照保留策略：7 天全量、7–90 天按天去重、90 天以上聚合后清理
+  pruneVehicleSnapshots();
 
   const getVehicleIntervalSec = () =>
     getVehiclePollIntervalSec(process.env as Record<string, string>, getDataDir());
