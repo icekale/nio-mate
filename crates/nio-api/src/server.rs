@@ -23,6 +23,8 @@ pub struct WorkspaceScope {
     pub profile: String,
     pub vehicle_id: Option<String>,
     pub cars: Vec<nio_auth::NioCar>,
+    /// Active-session login used by session-authenticated backend requests (e.g. change sync).
+    pub login: Option<nio_auth::SavedLogin>,
 }
 
 #[derive(Debug, Clone)]
@@ -467,6 +469,7 @@ async fn handle_workspace(
                 profile: account.login.profile.clone(),
                 vehicle_id: account.login.vehicle_id.clone(),
                 cars: account.login.cars.clone(),
+                login: Some(account.login.clone()),
             }),
         )
     };

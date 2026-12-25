@@ -60,6 +60,7 @@ pub fn resolve_extra_data_dir(base: &Path, profile: &str, vehicle_id: Option<&st
             .filter(|value| !value.is_empty())
             .map(str::to_string),
         cars: Vec::new(),
+        login: None,
     };
     crate::vehicle_photos::resolve_photo_data_dir(base, Some(&scope))
 }
