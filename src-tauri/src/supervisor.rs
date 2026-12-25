@@ -283,6 +283,10 @@ impl Supervisor {
             .env("NIO_SIDECAR_RUNTIME_DIR", std::env::temp_dir())
             .env("NIO_APP_MODE", "desktop")
             .env("NIO_DESKTOP_RENEW", "1")
+            .env(
+                "NIO_DESKTOP_NOTIFY_FILE",
+                data_dir.join("desktop-notifications.json"),
+            )
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         if let Some(sp) = sidecar_port {

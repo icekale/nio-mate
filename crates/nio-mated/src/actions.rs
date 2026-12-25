@@ -293,7 +293,12 @@ async fn complete_login(
                 };
                 let cfg = crate::DaemonConfig {
                     port: 0,
-                    data_dir: state.data_dir.clone(),
+                    // state.data_dir is <root>/data; poll_vehicle appends "data" itself.
+                    data_dir: state
+                        .data_dir
+                        .parent()
+                        .map(|p| p.to_path_buf())
+                        .unwrap_or_else(|| state.data_dir.clone()),
                     keys_dir: state.data_dir.clone(),
                     web_dir: state.web_dir.clone(),
                     web_password: String::new(),
