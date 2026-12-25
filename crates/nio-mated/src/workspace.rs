@@ -219,6 +219,16 @@ impl DaemonWorkspace {
             .and_then(|p| p.parent())
             .map(|p| p.join("data"))
             .unwrap_or_else(|| PathBuf::from("/data/data"));
+        Self::new_with_data_dir(inner, env_file, card_layout_file, data_dir)
+    }
+
+    /// Desktop layout keeps `config.env` at the user-data root instead of `profiles/<profile>/`.
+    pub fn new_with_data_dir(
+        inner: Arc<StoreWorkspace>,
+        env_file: PathBuf,
+        card_layout_file: PathBuf,
+        data_dir: PathBuf,
+    ) -> Self {
         Self {
             inner,
             env_file,
@@ -669,12 +679,18 @@ impl DaemonWorkspace {
     }
 }
 
-fn handle_data(data_dir: &std::path::Path, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
+fn handle_data(
+    data_dir: &std::path::Path,
+    request: &WorkspaceRequest,
+) -> Option<WorkspaceResponse> {
     if !request.path.starts_with("/data/") {
         return None;
     }
     if request.method != "GET" {
-        return Some(json_response(405, json!({"ok": false, "error": "method_not_allowed"})));
+        return Some(json_response(
+            405,
+            json!({"ok": false, "error": "method_not_allowed"}),
+        ));
     }
     if !nio_api::data_file_allowed(&request.path) {
         return Some(json_response(404, json!({})));
@@ -698,7 +714,9 @@ fn handle_data(data_dir: &std::path::Path, request: &WorkspaceRequest) -> Option
     .flatten()
     .collect();
     for profiles_root in profile_roots {
-        let Ok(profiles) = std::fs::read_dir(&profiles_root) else { continue };
+        let Ok(profiles) = std::fs::read_dir(&profiles_root) else {
+            continue;
+        };
         for profile in profiles.flatten() {
             if let Ok(entries) = std::fs::read_dir(profile.path()) {
                 for entry in entries.flatten() {

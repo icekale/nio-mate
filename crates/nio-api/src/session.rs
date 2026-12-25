@@ -149,6 +149,7 @@ impl SessionCore {
             .map(|car| {
                 let mut obj = serde_json::Map::new();
                 obj.insert("key".into(), json!(vehicle_key(&login.profile, &car.id)));
+                obj.insert("id".into(), json!(car.id));
                 obj.insert("name".into(), json!(car.name));
                 if let Some(model) = &car.model {
                     obj.insert("model".into(), json!(model));

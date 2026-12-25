@@ -1,7 +1,10 @@
 use crate::fetch::{poll_vehicle, SidecarRenewer};
 use crate::sidecar::SidecarRunner;
 use nio_api::{AppState, SessionAction, SessionActions};
-use nio_auth::{checked, signed_in, AccountResult, SavedAccount, SavedLogin, SessionMachine, SiteLogin, WebLogin};
+use nio_auth::{
+    checked, signed_in, AccountResult, SavedAccount, SavedLogin, SessionMachine, SiteLogin,
+    WebLogin,
+};
 use nio_fetch::client::{Renewer, SessionClient};
 use nio_fetch::{discover_vehicles_from_payload, ReqwestTransport, CAR_LIST_URL};
 use serde_json::{json, Value};
@@ -109,9 +112,14 @@ async fn run_login_visit_blocking(
     let runner = runner.clone();
     let callback_state = state.clone();
     tokio::task::spawn_blocking(move || {
-        runner.run_visit_with_ready(None, false, cancel, Some(move || {
-            callback_state.core.lock().unwrap().session.enter_login();
-        }))
+        runner.run_visit_with_ready(
+            None,
+            false,
+            cancel,
+            Some(move || {
+                callback_state.core.lock().unwrap().session.enter_login();
+            }),
+        )
     })
     .await
     .map_err(|e| e.to_string())?
@@ -173,7 +181,9 @@ fn encode_uri_component(input: &str) -> String {
     let mut out = String::new();
     for byte in input.bytes() {
         let ch = byte as char;
-        if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '!' | '~' | '*' | '\'' | '(' | ')') {
+        if ch.is_ascii_alphanumeric()
+            || matches!(ch, '-' | '_' | '.' | '!' | '~' | '*' | '\'' | '(' | ')')
+        {
             out.push(ch);
         } else {
             use std::fmt::Write;
@@ -333,12 +343,11 @@ pub async fn execute_action(
             let prior = state.core.lock().unwrap().session.account().cloned();
             let payload = protocol_payload(&input);
             let runner_for_login = runner.clone();
-            let result = tokio::task::spawn_blocking(move || {
-                runner_for_login.protocol_login(&payload)
-            })
-            .await
-            .map_err(|e| e.to_string())
-            .and_then(|outcome| outcome);
+            let result =
+                tokio::task::spawn_blocking(move || runner_for_login.protocol_login(&payload))
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|outcome| outcome);
             match result {
                 Ok(value) => {
                     let Some(token) = value
