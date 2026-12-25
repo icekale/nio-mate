@@ -21,6 +21,7 @@ fn daemon_builds_router_and_serves_health_and_session() {
         web_password: String::new(),
         profile: "default".into(),
         vehicle_id: "default".into(),
+        sidecar: nio_mated::sidecar::SidecarRunner::from_env(),
     };
     let app = build_router(&config).unwrap();
     let rt = tokio::runtime::Runtime::new().unwrap();
@@ -153,5 +154,94 @@ fn persist_vehicle_writes_files_and_store_rows() {
         1_700_000_000_000
     )
     .is_err());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn login_action_runs_sidecar_and_persists_session() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("nio-login-{}", nio_auth::random_uuid()));
+    std::fs::create_dir_all(root.join("data")).unwrap();
+    std::fs::create_dir_all(root.join("keys")).unwrap();
+    std::fs::create_dir_all(root.join("web")).unwrap();
+    std::fs::write(root.join("web/index.html"), "ok").unwrap();
+    let bridge = root.join("fake-bridge.sh");
+    std::fs::write(
+        &bridge,
+        "#!/bin/sh\nread line\nprintf '%s\\n' '{\"type\":\"done\",\"result\":{\"login\":{\"token\":\"token-1234567890123456\",\"expiresAt\":null,\"userId\":\"user-1\"},\"state\":{\"cookies\":[],\"origins\":[]}}}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&bridge, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut sidecar = nio_mated::sidecar::SidecarRunner::from_env();
+    sidecar.program = "/bin/sh".into();
+    sidecar.bridge_script = bridge;
+    sidecar.browser_script = PathBuf::from("unused");
+    let config = DaemonConfig {
+        port: 17861,
+        data_dir: root.join("data"),
+        keys_dir: root.join("keys"),
+        web_dir: root.join("web"),
+        web_password: String::new(),
+        profile: "default".into(),
+        vehicle_id: "default".into(),
+        sidecar,
+    };
+    let app = build_router(&config).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/login")
+                    .header("host", "127.0.0.1:17861")
+                    .header("origin", "http://127.0.0.1:17861")
+                    .header("x-dash", "1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::ACCEPTED);
+        assert!(res.headers().contains_key("set-cookie"));
+        let mut body = Value::Null;
+        for _ in 0..100 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri("/api/session")
+                        .header("host", "127.0.0.1:17861")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let bytes = res.into_body().collect().await.unwrap().to_bytes();
+            body = serde_json::from_slice(&bytes).unwrap();
+            if body["phase"] == "idle" && !body["session"].is_null() {
+                break;
+            }
+        }
+        assert_eq!(body["phase"], "idle");
+        assert_eq!(body["session"]["result"], "initial");
+        assert_eq!(
+            body["session"]["workspaceKey"],
+            nio_auth::vehicle_key(&nio_auth::derive_profile("user-1"), "account")
+        );
+        assert!(!body.to_string().contains("token-1234567890123456"));
+    });
+    // Session is persisted encrypted and reloadable.
+    let reloaded = nio_auth::DockerAccountStore::open(
+        root.join("data/session.enc"),
+        root.join("keys/session.key"),
+    )
+    .unwrap()
+    .read()
+    .unwrap()
+    .unwrap();
+    assert_eq!(reloaded.login.user_id, "user-1");
     std::fs::remove_dir_all(root).unwrap();
 }

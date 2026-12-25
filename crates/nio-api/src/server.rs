@@ -68,9 +68,28 @@ pub struct CoreState {
     pub busy: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionAction {
+    Login,
+    Renew,
+    Verify,
+    Select(String),
+}
+
+/// Optional orchestrator invoked after a session write is accepted (login sidecar / verify).
+pub trait SessionActions: Send + Sync {
+    fn dispatch(
+        &self,
+        state: Arc<AppState>,
+        action: SessionAction,
+    ) -> Pin<Box<dyn Future<Output = ()> + Send>>;
+    fn cancel(&self) {}
+}
+
 pub struct AppState {
     pub core: Mutex<CoreState>,
     pub workspace: Arc<dyn WorkspaceHandler>,
+    pub actions: Option<Arc<dyn SessionActions>>,
     pub web_dir: PathBuf,
     pub data_dir: PathBuf,
 }
@@ -503,10 +522,17 @@ async fn handle_session_write(
         let mut core = state.core.lock().unwrap();
         if core.session.own_login(cookie) && core.session.owner.is_some() {
             core.session.finish_visit();
+            drop(core);
+            if let Some(actions) = state.actions.as_ref() {
+                actions.cancel();
+            }
             return reply(StatusCode::ACCEPTED, json!({}));
         }
         return reply(StatusCode::FORBIDDEN, json!({}));
     }
+    let mut pending_action = None;
+    let mut login_owner = None;
+    let response_body;
     {
         let mut core = state.core.lock().unwrap();
         if core.session.phase != Phase::Idle || core.busy {
@@ -514,15 +540,8 @@ async fn handle_session_write(
         }
         match path {
             "/api/login" => {
-                let owner = core.session.start_login();
-                let state_json = core.session.public_state(cookie);
-                drop(core);
-                let mut response = reply(StatusCode::ACCEPTED, state_json);
-                response.headers_mut().insert(
-                    header::SET_COOKIE,
-                    dash_view_set_cookie(&owner).parse().unwrap(),
-                );
-                return response;
+                login_owner = Some(core.session.start_login());
+                pending_action = Some(SessionAction::Login);
             }
             "/api/logout" => {
                 if core.session.logout().is_err() {
@@ -533,11 +552,13 @@ async fn handle_session_write(
                 if core.session.account().is_none() {
                     return reply(StatusCode::NOT_FOUND, json!({}));
                 }
+                pending_action = Some(SessionAction::Renew);
             }
             "/api/verify" => {
                 if core.session.account().is_none() {
                     return reply(StatusCode::NOT_FOUND, json!({}));
                 }
+                pending_action = Some(SessionAction::Verify);
             }
             "/api/select" => {
                 let Some(account) = core.session.account() else {
@@ -554,12 +575,33 @@ async fn handle_session_write(
                 if !found {
                     return reply(StatusCode::NOT_FOUND, json!({}));
                 }
+                let selected = account
+                    .login
+                    .cars
+                    .iter()
+                    .find(|car| nio_auth::vehicle_key(&account.login.profile, &car.id) == requested)
+                    .map(|car| car.id.clone())
+                    .unwrap_or_default();
+                pending_action = Some(SessionAction::Select(selected));
             }
             _ => return reply(StatusCode::NOT_FOUND, json!({})),
         }
-        let body = core.session.public_state(cookie);
-        reply(StatusCode::ACCEPTED, body)
+        response_body = core.session.public_state(cookie);
     }
+    if let (Some(actions), Some(action)) = (state.actions.clone(), pending_action) {
+        let state_for_action = state.clone();
+        tokio::spawn(async move {
+            actions.dispatch(state_for_action, action).await;
+        });
+    }
+    let mut response = reply(StatusCode::ACCEPTED, response_body);
+    if let Some(owner) = login_owner {
+        response.headers_mut().insert(
+            header::SET_COOKIE,
+            dash_view_set_cookie(&owner).parse().unwrap(),
+        );
+    }
+    response
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
@@ -573,6 +615,35 @@ pub fn build_state(
     web_dir: impl AsRef<Path>,
     data_dir: impl AsRef<Path>,
 ) -> Arc<AppState> {
+    state_with_actions(session, web_password, workspace, None, web_dir, data_dir)
+}
+
+pub fn build_state_with_actions(
+    session: SessionCore,
+    web_password: impl Into<String>,
+    workspace: Arc<dyn WorkspaceHandler>,
+    actions: Arc<dyn SessionActions>,
+    web_dir: impl AsRef<Path>,
+    data_dir: impl AsRef<Path>,
+) -> Arc<AppState> {
+    state_with_actions(
+        session,
+        web_password,
+        workspace,
+        Some(actions),
+        web_dir,
+        data_dir,
+    )
+}
+
+fn state_with_actions(
+    session: SessionCore,
+    web_password: impl Into<String>,
+    workspace: Arc<dyn WorkspaceHandler>,
+    actions: Option<Arc<dyn SessionActions>>,
+    web_dir: impl AsRef<Path>,
+    data_dir: impl AsRef<Path>,
+) -> Arc<AppState> {
     Arc::new(AppState {
         core: Mutex::new(CoreState {
             session,
@@ -581,6 +652,7 @@ pub fn build_state(
             busy: false,
         }),
         workspace,
+        actions,
         web_dir: web_dir.as_ref().to_path_buf(),
         data_dir: data_dir.as_ref().to_path_buf(),
     })
