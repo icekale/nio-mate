@@ -4,12 +4,16 @@ services:
     image: nio-mate:session
     build:
       context: ../..
-      dockerfile: apps/session/Dockerfile
+      dockerfile: apps/session/Dockerfile.rust
     init: true
     ports:
       - "127.0.0.1:17861:17861"
     environment:
       NIO_WEB_PASSWORD: ${NIO_WEB_PASSWORD:-}
+      NIO_WEB_DIR: /app/web
+      NIO_DATA_DIR: /data
+      NIO_KEYS_DIR: /keys
+      NIO_PORT: "17861"
     read_only: true
     tmpfs:
       - /tmp:rw,nosuid,nodev,mode=1777,size=384m

@@ -1,0 +1,132 @@
+use crate::errors::{classify_vehicle_api_failure, NioError};
+use nio_auth::NioCar;
+use serde_json::Value;
+
+fn model_from_labels(labels: &str) -> Option<String> {
+    let upper = labels.to_uppercase();
+    let bytes = upper.as_bytes();
+    let mut i = 0;
+    while i + 2 < bytes.len() {
+        if bytes[i] == b'E' && matches!(bytes[i + 1], b'S' | b'C' | b'T' | b'L' | b'P') {
+            let mut j = i + 2;
+            while j < bytes.len() && bytes[j] == b' ' {
+                j += 1;
+            }
+            let digits_start = j;
+            while j < bytes.len() && bytes[j].is_ascii_digit() && j - digits_start < 2 {
+                j += 1;
+            }
+            if j > digits_start {
+                let mut end = j;
+                let rest = &upper[j..];
+                let trimmed = rest.trim_start_matches(' ');
+                if trimmed.starts_with("TOURING") {
+                    end = upper.len() - trimmed.len() + "TOURING".len();
+                } else if trimmed.starts_with('T') {
+                    end = upper.len() - trimmed.len() + 1;
+                }
+                let matched: String = upper[i..end]
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect();
+                return Some(matched.replace("TOURING", "T"));
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn string_or_empty(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::Bool(b)) => b.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Mirrors `discoverVehicles` parsing once the HTTP response body is available.
+pub fn discover_vehicles_from_payload(
+    body: &Value,
+    http_ok: bool,
+    http_status: u16,
+) -> Result<Vec<NioCar>, NioError> {
+    let code = body
+        .get("result_code")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if !http_ok || code != "success" {
+        return Err(classify_vehicle_api_failure(Some(body), http_status));
+    }
+    let data = body.get("data");
+    let list = match data {
+        Some(Value::Array(items)) => Some(items.as_slice()),
+        Some(Value::Object(obj)) => obj.get("cars").and_then(Value::as_array).map(Vec::as_slice),
+        _ => None,
+    }
+    .ok_or_else(|| NioError::generic("未能识别车辆列表"))?;
+
+    let mut cars: Vec<NioCar> = Vec::new();
+    for car in list {
+        let profile = car.get("vehicle_profile");
+        let id = profile
+            .and_then(|p| p.get("vehicle_id"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .or_else(|| car.get("vehicle_id").and_then(Value::as_str))
+            .unwrap_or("");
+        let valid = (1..=100).contains(&id.len())
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        if !valid || cars.iter().any(|c| c.id == id) {
+            continue;
+        }
+        let display = string_or_empty(car.get("display_name"));
+        let auth_display = string_or_empty(car.get("auth_display_name"));
+        let model_type = string_or_empty(car.get("model_type"));
+        let name = if !display.is_empty() {
+            display
+        } else if !auth_display.is_empty() {
+            auth_display
+        } else if !model_type.is_empty() {
+            model_type
+        } else {
+            "蔚来".to_string()
+        };
+        let labels = [
+            car.get("model_type"),
+            profile.and_then(|p| p.get("model_type")),
+            car.get("model_name"),
+            profile.and_then(|p| p.get("model_name")),
+            Some(&Value::String(name.clone())),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|v| string_or_empty(Some(v)))
+        .collect::<Vec<_>>()
+        .join(" ");
+        let model = model_from_labels(&labels);
+        cars.push(NioCar {
+            id: id.to_string(),
+            name,
+            model,
+        });
+    }
+    Ok(cars)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_model_codes() {
+        assert_eq!(model_from_labels("ET5 2024").as_deref(), Some("ET5"));
+        assert_eq!(model_from_labels("ES6 TOURING").as_deref(), Some("ES6T"));
+        assert_eq!(model_from_labels("EC 6").as_deref(), Some("EC6"));
+        assert_eq!(model_from_labels("ES8"), Some("ES8".to_string()));
+        assert_eq!(model_from_labels("NIO"), None);
+    }
+}

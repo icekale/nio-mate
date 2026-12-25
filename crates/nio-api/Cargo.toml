@@ -1,0 +1,26 @@
+[package]
+name = "nio-api"
+description = "NIO Mate HTTP server: session routes, auth guards, static and workspace delegation."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = "0.8"
+base64 = "0.22"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+sha1 = "0.10"
+nio-auth = { path = "../nio-auth" }
+nio-store = { path = "../nio-store" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "io-util"] }
+url = "2"
+
+[dev-dependencies]
+nio-core = { path = "../nio-core" }
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }

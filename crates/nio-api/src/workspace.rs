@@ -1,0 +1,471 @@
+use crate::server::{WorkspaceHandler, WorkspaceRequest, WorkspaceResponse};
+use nio_store::{
+    CarSettingsPatch, EnergyKind, EnergyListQuery, EnergySummaryQuery, GlobalSettingsPatch, Store,
+};
+use serde_json::{json, Value};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Mutex;
+
+pub struct StoreWorkspace {
+    store: Mutex<Store>,
+    profile: String,
+    vehicle_id: String,
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn query_pairs(query: &str) -> Vec<(String, String)> {
+    url::form_urlencoded::parse(query.as_bytes())
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect()
+}
+
+fn query_get<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    pairs
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.as_str())
+}
+
+fn parse_epoch_param(raw: Option<&str>) -> Result<Option<f64>, ()> {
+    let Some(raw) = raw.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    let value: f64 = raw.parse().map_err(|_| ())?;
+    if !value.is_finite() || value < 0.0 {
+        return Err(());
+    }
+    Ok(Some(if value < 1e11 { value * 1000.0 } else { value }))
+}
+
+struct Filters {
+    kind: Option<EnergyKind>,
+    from: Option<f64>,
+    to: Option<f64>,
+}
+
+fn parse_energy_filters(query: &str) -> Result<Filters, &'static str> {
+    let pairs = query_pairs(query);
+    let kind = match query_get(&pairs, "kind")
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        None => None,
+        Some("charge") => Some(EnergyKind::Charge),
+        Some("swap") => Some(EnergyKind::Swap),
+        Some(_) => return Err("无效的能源类型"),
+    };
+    let from = parse_epoch_param(query_get(&pairs, "from")).map_err(|_| "时间范围无效")?;
+    let to = parse_epoch_param(query_get(&pairs, "to")).map_err(|_| "时间范围无效")?;
+    if let (Some(from), Some(to)) = (from, to) {
+        if to <= from {
+            return Err("时间范围无效");
+        }
+    }
+    Ok(Filters { kind, from, to })
+}
+
+fn parse_paging(query: &str) -> Option<(i64, i64)> {
+    let pairs = query_pairs(query);
+    let parse = |name: &str, fallback: i64, min: i64, max: i64| -> Option<i64> {
+        let raw = query_get(&pairs, name)
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
+        let Some(raw) = raw else {
+            return Some(fallback);
+        };
+        if !raw.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let value: i64 = raw.parse().ok()?;
+        if value < min || value > max {
+            return None;
+        }
+        Some(value)
+    };
+    let limit = parse("limit", 100, 1, 500)?;
+    let offset = parse("offset", 0, 0, i64::MAX / 2)?;
+    Some((limit, offset))
+}
+
+fn json_response(status: u16, body: Value) -> WorkspaceResponse {
+    WorkspaceResponse::json(status, body)
+}
+
+fn not_found() -> WorkspaceResponse {
+    json_response(404, json!({"ok": false, "error": "not_found"}))
+}
+
+fn decode_path_id(raw: &str) -> Option<String> {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return None;
+            }
+            let hi = (bytes[i + 1] as char).to_digit(16)?;
+            let lo = (bytes[i + 2] as char).to_digit(16)?;
+            out.push((hi * 16 + lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn json_object(body: &[u8]) -> Option<serde_json::Map<String, Value>> {
+    let text = String::from_utf8_lossy(body);
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Some(serde_json::Map::new());
+    }
+    match serde_json::from_str::<Value>(trimmed).ok()? {
+        Value::Object(map) => Some(map),
+        _ => None,
+    }
+}
+
+fn parse_car_patch(map: &serde_json::Map<String, Value>) -> CarSettingsPatch {
+    let mut patch = CarSettingsPatch::default();
+    if let Some(value) = map.get("usableKwh").and_then(Value::as_f64) {
+        if value.is_finite() && value > 0.0 && value < 1000.0 {
+            patch.usable_kwh = Some(Some(value));
+        }
+    }
+    if let Some(value) = map.get("lfpBattery").and_then(Value::as_bool) {
+        patch.lfp_battery = Some(value);
+    }
+    if let Some(value) = map.get("preferredRange").and_then(Value::as_str) {
+        if value == "rated" || value == "ideal" {
+            patch.preferred_range = Some(value.to_string());
+        }
+    }
+    patch
+}
+
+fn parse_global_patch(map: &serde_json::Map<String, Value>) -> GlobalSettingsPatch {
+    let mut patch = GlobalSettingsPatch::default();
+    let text = |key: &str, allowed: &[&str]| -> Option<String> {
+        let value = map.get(key).and_then(Value::as_str)?;
+        allowed.contains(&value).then(|| value.to_string())
+    };
+    patch.unit_of_length = text("unitOfLength", &["km", "mi"]);
+    patch.unit_of_temperature = text("unitOfTemperature", &["C", "F"]);
+    patch.preferred_range = text("preferredRange", &["rated", "ideal"]);
+    patch.theme_mode = text("themeMode", &["light", "system", "dark"]);
+    if let Some(language) = map.get("language").and_then(Value::as_str) {
+        let trimmed = language.trim();
+        if !trimmed.is_empty() {
+            patch.language = Some(trimmed.to_string());
+        }
+    }
+    patch
+}
+
+fn parse_cost_body(
+    map: &serde_json::Map<String, Value>,
+) -> Result<(Option<f64>, Option<Option<String>>), &'static str> {
+    let Some(raw_cost) = map.get("cost") else {
+        return Err("费用必须是非负数字");
+    };
+    let cost = if raw_cost.is_null() {
+        None
+    } else if let Some(value) = raw_cost.as_f64() {
+        if value.is_finite() && (0.0..=1e9).contains(&value) {
+            Some(value)
+        } else {
+            return Err("费用必须是非负数字");
+        }
+    } else {
+        return Err("费用必须是非负数字");
+    };
+    let mut notes = None;
+    if let Some(raw_notes) = map.get("notes") {
+        if raw_notes.is_null() {
+            notes = Some(None);
+        } else if let Some(text) = raw_notes.as_str() {
+            let trimmed = text.trim();
+            if trimmed.encode_utf16().count() > 500 {
+                return Err("备注过长");
+            }
+            notes = Some(if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            });
+        } else {
+            return Err("备注过长");
+        }
+    }
+    Ok((cost, notes))
+}
+
+impl StoreWorkspace {
+    pub fn new(store: Store, profile: impl Into<String>, vehicle_id: impl Into<String>) -> Self {
+        Self {
+            store: Mutex::new(store),
+            profile: profile.into(),
+            vehicle_id: vehicle_id.into(),
+        }
+    }
+
+    fn serve_sync(&self, request: WorkspaceRequest) -> WorkspaceResponse {
+        let path = request.path.as_str();
+        let method = request.method.as_str();
+        let store = self.store.lock().unwrap();
+        let profile = self.profile.as_str();
+        let vehicle = self.vehicle_id.as_str();
+
+        if path == "/api/analytics" && method == "GET" {
+            return match store.analytics_summary(profile) {
+                Ok(summary) => json_response(200, json!({"ok": true, "summary": summary})),
+                Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
+        if path == "/api/checkin-history" && method == "GET" {
+            return match (
+                store.read_checkin_history(Some(profile), 365),
+                store.analytics_summary(profile),
+            ) {
+                (Ok(history), Ok(summary)) => json_response(
+                    200,
+                    json!({"ok": true, "history": history, "summary": summary}),
+                ),
+                (Err(err), _) | (_, Err(err)) => {
+                    json_response(500, json!({"ok": false, "error": err.to_string()}))
+                }
+            };
+        }
+        if path == "/api/drives" && method == "GET" {
+            return match store.list_drives(profile, vehicle, None) {
+                Ok(drives) => json_response(200, json!({"ok": true, "drives": drives})),
+                Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
+        if let Some(rest) = path.strip_prefix("/api/drives/") {
+            if !rest.contains('/') {
+                if method != "GET" {
+                    return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+                }
+                let Some(id) = decode_path_id(rest) else {
+                    return json_response(400, json!({"ok": false, "error": "请求路径无效"}));
+                };
+                return match store.get_drive_detail(profile, vehicle, &id) {
+                    Ok(Some(detail)) => json_response(
+                        200,
+                        json!({"ok": true, "drive": detail.drive, "positions": detail.positions}),
+                    ),
+                    Ok(None) => not_found(),
+                    Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+                };
+            }
+        }
+        if path == "/api/vehicle-states" && method == "GET" {
+            return match store.list_vehicle_states(profile, vehicle, None) {
+                Ok(states) => json_response(200, json!({"ok": true, "states": states})),
+                Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
+        if path == "/api/software-updates" && method == "GET" {
+            return match store.list_software_updates(profile, vehicle, None) {
+                Ok(updates) => json_response(200, json!({"ok": true, "updates": updates})),
+                Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
+        if path == "/api/energy-summary" {
+            if method != "GET" {
+                return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+            }
+            let filters = match parse_energy_filters(&request.query) {
+                Ok(filters) => filters,
+                Err(error) => return json_response(400, json!({"ok": false, "error": error})),
+            };
+            let now = now_ms();
+            if let Err(err) = store.ensure_energy_backfilled(profile, vehicle, now) {
+                return json_response(500, json!({"ok": false, "error": err.to_string()}));
+            }
+            let query = EnergySummaryQuery {
+                kind: filters.kind,
+                from: filters.from,
+                to: filters.to,
+            };
+            return match store.summarize_energy(profile, vehicle, Some(&query)) {
+                Ok(summary) => json_response(200, json!({"ok": true, "summary": summary})),
+                Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
+        if path == "/api/energy-sessions" {
+            if method != "GET" {
+                return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+            }
+            let filters = match parse_energy_filters(&request.query) {
+                Ok(filters) => filters,
+                Err(error) => return json_response(400, json!({"ok": false, "error": error})),
+            };
+            let Some((limit, offset)) = parse_paging(&request.query) else {
+                return json_response(400, json!({"ok": false, "error": "分页参数无效"}));
+            };
+            let now = now_ms();
+            if let Err(err) = store.ensure_energy_backfilled(profile, vehicle, now) {
+                return json_response(500, json!({"ok": false, "error": err.to_string()}));
+            }
+            let query = EnergyListQuery {
+                kind: filters.kind,
+                from: filters.from,
+                to: filters.to,
+                limit: Some(limit as f64),
+                offset: Some(offset as f64),
+            };
+            return match store.list_energy_sessions(profile, vehicle, Some(&query)) {
+                Ok(result) => json_response(
+                    200,
+                    json!({"ok": true, "sessions": result.sessions, "total": result.total, "limit": limit, "offset": offset}),
+                ),
+                Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
+        if let Some(rest) = path.strip_prefix("/api/energy-sessions/") {
+            if let Some(id_raw) = rest.strip_suffix("/cost") {
+                if id_raw.contains('/') {
+                    return not_found();
+                }
+                if method != "PUT" && method != "POST" {
+                    return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+                }
+                let Some(id) = decode_path_id(id_raw) else {
+                    return json_response(400, json!({"ok": false, "error": "请求路径无效"}));
+                };
+                let Some(map) = json_object(&request.body) else {
+                    return json_response(400, json!({"ok": false, "error": "请求内容格式不正确"}));
+                };
+                let (cost, notes) = match parse_cost_body(&map) {
+                    Ok(parsed) => parsed,
+                    Err(error) => return json_response(400, json!({"ok": false, "error": error})),
+                };
+                let now = now_ms();
+                let _ = store.ensure_energy_backfilled(profile, vehicle, now);
+                return match store.override_energy_cost(profile, vehicle, &id, cost, notes, now) {
+                    Ok(Some(session)) => {
+                        json_response(200, json!({"ok": true, "session": session}))
+                    }
+                    Ok(None) => not_found(),
+                    Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
+                };
+            }
+            if !rest.contains('/') {
+                if method != "GET" {
+                    return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+                }
+                let Some(id) = decode_path_id(rest) else {
+                    return json_response(400, json!({"ok": false, "error": "请求路径无效"}));
+                };
+                let now = now_ms();
+                let _ = store.ensure_energy_backfilled(profile, vehicle, now);
+                return match store.get_energy_session(profile, vehicle, &id) {
+                    Ok(Some(detail)) => json_response(
+                        200,
+                        json!({"ok": true, "session": detail.session, "samples": detail.samples}),
+                    ),
+                    Ok(None) => not_found(),
+                    Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+                };
+            }
+        }
+        if path == "/api/geofences" {
+            if method == "GET" {
+                return match store.list_geofences(profile, vehicle) {
+                    Ok(geofences) => {
+                        json_response(200, json!({"ok": true, "geofences": geofences}))
+                    }
+                    Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+                };
+            }
+            if method == "POST" {
+                let Some(map) = json_object(&request.body) else {
+                    return json_response(400, json!({"ok": false, "error": "请求内容格式不正确"}));
+                };
+                let Ok(input) =
+                    serde_json::from_value::<nio_store::GeofenceInput>(Value::Object(map))
+                else {
+                    return json_response(400, json!({"ok": false, "error": "地理围栏参数无效"}));
+                };
+                if input.name.is_none()
+                    || input.lat.is_none()
+                    || input.lng.is_none()
+                    || input.radius_m.is_none()
+                {
+                    return json_response(400, json!({"ok": false, "error": "地理围栏参数无效"}));
+                }
+                let now = now_ms();
+                let id = format!("geo-{}", nio_auth::random_uuid());
+                return match store.create_geofence(profile, vehicle, &input, &id, now) {
+                    Ok(geofence) => json_response(201, json!({"ok": true, "geofence": geofence})),
+                    Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
+                };
+            }
+            return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+        }
+        if path.starts_with("/api/geofences/") {
+            return not_found();
+        }
+        if path == "/api/car-settings" {
+            if method == "GET" {
+                return match store.read_car_settings(profile, vehicle) {
+                    Ok(settings) => json_response(200, json!({"ok": true, "settings": settings})),
+                    Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+                };
+            }
+            if method == "PUT" || method == "POST" {
+                let Some(map) = json_object(&request.body) else {
+                    return json_response(400, json!({"ok": false, "error": "请求内容格式不正确"}));
+                };
+                let patch = parse_car_patch(&map);
+                return match store.save_car_settings(profile, vehicle, &patch, now_ms()) {
+                    Ok(settings) => json_response(200, json!({"ok": true, "settings": settings})),
+                    Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
+                };
+            }
+            return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+        }
+        if path == "/api/global-settings" {
+            if method == "GET" {
+                return match store.read_global_settings() {
+                    Ok(settings) => json_response(200, json!({"ok": true, "settings": settings})),
+                    Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+                };
+            }
+            if method == "PUT" || method == "POST" {
+                let Some(map) = json_object(&request.body) else {
+                    return json_response(400, json!({"ok": false, "error": "请求内容格式不正确"}));
+                };
+                let patch = parse_global_patch(&map);
+                return match store.save_global_settings(&patch, now_ms()) {
+                    Ok(settings) => json_response(200, json!({"ok": true, "settings": settings})),
+                    Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
+                };
+            }
+            return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+        }
+        not_found()
+    }
+}
+
+impl WorkspaceHandler for StoreWorkspace {
+    fn serve(
+        &self,
+        request: WorkspaceRequest,
+    ) -> Pin<Box<dyn Future<Output = WorkspaceResponse> + Send>> {
+        let response = self.serve_sync(request);
+        Box::pin(async move { response })
+    }
+}
