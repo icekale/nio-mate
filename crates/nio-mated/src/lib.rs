@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod fetch;
 pub mod persist;
 pub mod sidecar;
 
@@ -79,11 +80,27 @@ pub fn build_router(config: &DaemonConfig) -> Result<axum::Router, String> {
 pub async fn run(config: DaemonConfig) -> Result<(), String> {
     let state = build_daemon_state(&config)?;
     let port = config.port;
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let scheduler = if std::env::var("NIO_FETCH_ENABLED").ok().as_deref() == Some("0") {
+        None
+    } else {
+        let cfg = config.clone();
+        let st = state.clone();
+        let c = cancel.clone();
+        Some(tokio::spawn(async move {
+            fetch::run_scheduler(cfg, st, c).await;
+        }))
+    };
     let server = nio_api::serve(state, port);
-    tokio::select! {
+    let result = tokio::select! {
         result = server => result.map_err(|e| e.to_string()),
         _ = tokio::signal::ctrl_c() => Ok(()),
+    };
+    cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+    if let Some(handle) = scheduler {
+        handle.abort();
     }
+    result
 }
 
 pub fn existing_session_path(config: &DaemonConfig) -> PathBuf {
