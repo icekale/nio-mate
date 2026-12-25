@@ -1,0 +1,89 @@
+use nio_api::{build_state, router, AppState, SessionCore, StoreWorkspace};
+use nio_store::Store;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct DaemonConfig {
+    pub port: u16,
+    pub data_dir: PathBuf,
+    pub keys_dir: PathBuf,
+    pub web_dir: PathBuf,
+    pub web_password: String,
+    pub profile: String,
+    pub vehicle_id: String,
+}
+
+impl DaemonConfig {
+    pub fn from_env() -> Self {
+        let env = |key: &str, fallback: &str| {
+            std::env::var(key)
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or_else(|| fallback.to_string())
+        };
+        Self {
+            port: env("NIO_PORT", "17861").parse().unwrap_or(17861),
+            data_dir: PathBuf::from(env("NIO_DATA_DIR", "/data")),
+            keys_dir: PathBuf::from(env("NIO_KEYS_DIR", "/keys")),
+            web_dir: PathBuf::from(env("NIO_WEB_DIR", "/app/web")),
+            web_password: std::env::var("NIO_WEB_PASSWORD").unwrap_or_default(),
+            profile: env("NIO_PROFILE", "default"),
+            vehicle_id: env("NIO_VEHICLE_ID", "default"),
+        }
+    }
+}
+
+/// Builds the daemon state from an existing session (if any) and the SQLite store.
+pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String> {
+    let session_file = config.data_dir.join("session.enc");
+    let key_file = config.keys_dir.join("session.key");
+    let session = SessionCore::open(&session_file, &key_file)?;
+    let (profile, vehicle_id) = match session.account() {
+        Some(account) if !matches!(account.result, nio_auth::AccountResult::Reauth) => (
+            account.login.profile.clone(),
+            account
+                .login
+                .vehicle_id
+                .clone()
+                .unwrap_or_else(|| config.vehicle_id.clone()),
+        ),
+        _ => (config.profile.clone(), config.vehicle_id.clone()),
+    };
+    let db_dir = config.data_dir.join("data");
+    let store = Store::open_data_dir(&db_dir).map_err(|e| e.to_string())?;
+    let workspace = Arc::new(StoreWorkspace::new(store, profile, vehicle_id));
+    Ok(build_state(
+        session,
+        config.web_password.clone(),
+        workspace,
+        &config.web_dir,
+        &db_dir,
+    ))
+}
+
+pub fn build_router(config: &DaemonConfig) -> Result<axum::Router, String> {
+    Ok(router(build_daemon_state(config)?))
+}
+
+pub async fn run(config: DaemonConfig) -> Result<(), String> {
+    let state = build_daemon_state(&config)?;
+    let port = config.port;
+    let server = nio_api::serve(state, port);
+    tokio::select! {
+        result = server => result.map_err(|e| e.to_string()),
+        _ = tokio::signal::ctrl_c() => Ok(()),
+    }
+}
+
+pub fn existing_session_path(config: &DaemonConfig) -> PathBuf {
+    config.data_dir.join("session.enc")
+}
+
+pub fn existing_key_path(config: &DaemonConfig) -> PathBuf {
+    config.keys_dir.join("session.key")
+}
+
+pub fn data_dir_exists(dir: &Path) -> bool {
+    dir.is_dir()
+}

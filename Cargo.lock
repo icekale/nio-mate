@@ -764,6 +764,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nio-mated"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "http-body-util",
+ "nio-api",
+ "nio-auth",
+ "nio-store",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "nio-shadow"
 version = "0.1.0"
 dependencies = [
