@@ -118,7 +118,7 @@ pub fn state_of_position(pos: &VehicleLogPosition) -> &'static str {
 }
 
 /// JS `Math.round`: halves round toward +∞; Rust's `f64::round` rounds away from zero.
-fn js_round(value: f64) -> f64 {
+pub(crate) fn js_round(value: f64) -> f64 {
     (value + 0.5).floor()
 }
 
