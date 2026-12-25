@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/nio-core", "crates/nio-store", "crates/nio-shadow"]
+members = ["crates/nio-core", "crates/nio-auth", "crates/nio-store", "crates/nio-shadow"]
 # Phase 2 POC is a standalone package with its own lockfile; keep it out of this workspace.
 exclude = ["poc"]
 
