@@ -3,6 +3,7 @@ pub mod errors;
 pub mod headers;
 pub mod poll;
 pub mod urls;
+pub mod vehicle;
 pub mod vehicles;
 pub mod whitelist;
 pub mod widget;
@@ -18,6 +19,10 @@ pub use poll::{
     vehicle_poll_info, vehicle_poll_reason, VehiclePollInfo,
 };
 pub use urls::{md5_hex, signed_vehicle_get, vehicle_url, widget_url, APP_VERSION};
+pub use vehicle::{
+    append_snapshot_history, gcj02_to_wgs84, map_coords_from_gcj02, matches_vehicle,
+    snapshot_from_payload, snapshot_history_key, VehicleSnapshot, HISTORY_MAX_POINTS,
+};
 pub use vehicles::discover_vehicles_from_payload;
 pub use whitelist::{allowed_route, gateway_route_methods, RouteKind, GATEWAY_ORIGIN};
 pub use widget::{compute_widget_sign, widget_canonical_query, WidgetAlgo, WidgetParams};
