@@ -1,3 +1,5 @@
+pub mod persist;
+
 use nio_api::{build_state, router, AppState, SessionCore, StoreWorkspace};
 use nio_store::Store;
 use std::path::{Path, PathBuf};

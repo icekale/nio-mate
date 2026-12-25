@@ -771,6 +771,8 @@ dependencies = [
  "http-body-util",
  "nio-api",
  "nio-auth",
+ "nio-core",
+ "nio-fetch",
  "nio-store",
  "serde_json",
  "tokio",
