@@ -1,0 +1,317 @@
+//! Tauri commands exposed to the local-origin main window and tray panel shims.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+use tauri::webview::NewWindowResponse;
+use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+use crate::bridge::{self, AccountStatus};
+use crate::state::AppState;
+
+fn check_window(window: &WebviewWindow, state: &AppState, allowed: &[&str]) -> Result<(), String> {
+    if !allowed.contains(&window.label()) {
+        return Err("请从看板操作".into());
+    }
+    let origin = bridge::origin(state);
+    let url = window.url().map_err(|e| e.to_string())?;
+    let actual = format!("{}://{}", url.scheme(), url.host_str().unwrap_or(""));
+    let port = url.port_or_known_default();
+    let expected_port = origin.rsplit(':').next().and_then(|p| p.parse::<u16>().ok());
+    if url.scheme() != "http" || url.host_str() != Some("127.0.0.1") || port != expected_port {
+        return Err("请从看板操作".into());
+    }
+    let _ = actual;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn app_info(
+    window: WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Value, String> {
+    let state = state.inner().clone();
+    check_window(&window, &state, &["main", "panel"])?;
+    let inner = state.inner.lock().unwrap();
+    Ok(json!({
+        "identifier": "local.niomate.app",
+        "productName": "NIO Mate",
+        "version": env!("CARGO_PKG_VERSION"),
+        "port": inner.port,
+        "dataDir": inner.data_dir.to_string_lossy(),
+        "webDir": inner.web_dir.to_string_lossy(),
+        "platform": std::env::consts::OS,
+    }))
+}
+
+#[tauri::command]
+pub async fn bridge_poll(window: WebviewWindow, state: State<'_, Arc<AppState>>) -> Result<Vec<Value>, String> {
+    let state = state.inner().clone();
+    check_window(&window, &state, &["main", "panel"])?;
+    let scope = if window.label() == "panel" { "tray" } else { "main" };
+    Ok(state.take_events(scope))
+}
+
+async fn service_state(state: &State<'_, Arc<AppState>>) -> Arc<AppState> {
+    state.inner().clone()
+}
+
+#[tauri::command]
+pub async fn account_status(state: State<'_, Arc<AppState>>) -> Result<AccountStatus, String> {
+    let state = service_state(&state).await;
+    Ok(bridge::status(&state).await?.status)
+}
+
+#[tauri::command]
+pub async fn account_send_code(
+    state: State<'_, Arc<AppState>>,
+    input: Value,
+) -> Result<Value, String> {
+    let state = service_state(&state).await;
+    bridge::post_json(&state, "/api/login/code", Some(input), &[]).await
+}
+
+async fn wait_for_idle_note(state: &AppState) -> Result<(AccountStatus, String), String> {
+    let body = bridge::wait_idle(state, Duration::from_secs(150)).await?;
+    let translated = bridge::translate_session(&body);
+    let notice = body
+        .get("notice")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    Ok((translated.status, notice))
+}
+
+#[tauri::command]
+pub async fn account_native_login(
+    state: State<'_, Arc<AppState>>,
+    input: Value,
+) -> Result<AccountStatus, String> {
+    let state = service_state(&state).await;
+    bridge::post_json(&state, "/api/login/native", Some(input), &[]).await?;
+    let (status, notice) = wait_for_idle_note(&state).await?;
+    if !notice.is_empty() {
+        return Err(notice);
+    }
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn account_refresh(state: State<'_, Arc<AppState>>) -> Result<AccountStatus, String> {
+    let state = service_state(&state).await;
+    bridge::post_json(&state, "/api/renew", None, &[]).await?;
+    let (status, _notice) = wait_for_idle_note(&state).await?;
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn account_vehicles(state: State<'_, Arc<AppState>>) -> Result<AccountStatus, String> {
+    let state = service_state(&state).await;
+    bridge::post_json(&state, "/api/verify", None, &[]).await?;
+    let (status, notice) = wait_for_idle_note(&state).await?;
+    if !notice.is_empty() {
+        return Err(notice);
+    }
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn account_select(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> Result<AccountStatus, String> {
+    let state = service_state(&state).await;
+    let translated = bridge::status(&state).await?;
+    let key = translated
+        .keys
+        .get(&id)
+        .cloned()
+        .ok_or_else(|| "请登录后选择账号下的车辆".to_string())?;
+    bridge::post_json(&state, "/api/select", None, &[("x-vehicle", key.as_str())]).await?;
+    let (status, notice) = wait_for_idle_note(&state).await?;
+    if !notice.is_empty() && !status.logged_in {
+        return Err(notice);
+    }
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn account_logout(state: State<'_, Arc<AppState>>) -> Result<AccountStatus, String> {
+    let state = service_state(&state).await;
+    let body = bridge::post_json(&state, "/api/logout", None, &[]).await?;
+    Ok(bridge::translate_session(&body).status)
+}
+
+#[tauri::command]
+pub async fn account_login(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<AccountStatus, String> {
+    let state = service_state(&state).await;
+    if let Some(existing) = app.get_webview_window("login") {
+        let _ = existing.close();
+    }
+    let url: Url = format!("{}/login.html", bridge::origin(&state))
+        .parse()
+        .map_err(|e| format!("invalid login url: {e}"))?;
+    let origin = bridge::origin(&state);
+    let window = WebviewWindowBuilder::new(&app, "login", WebviewUrl::External(url))
+        .title("登录 NIO 账号")
+        .inner_size(560.0, 760.0)
+        .min_inner_size(420.0, 560.0)
+        .on_navigation(move |u| {
+            u.scheme() == "http" && u.host_str() == Some("127.0.0.1") && {
+                let expected: Option<u16> = origin.rsplit(':').next().and_then(|p| p.parse().ok());
+                u.port() == expected
+            }
+        })
+        .on_new_window(|_url, _feature| NewWindowResponse::Deny)
+        .build()
+        .map_err(|e| format!("无法打开登录窗口: {e}"))?;
+
+    let started = Instant::now();
+    loop {
+        if app.get_webview_window("login").is_none() {
+            return Err("已取消登录".into());
+        }
+        let done = window
+            .url()
+            .map(|url| url.query().unwrap_or("").contains("done=1"))
+            .unwrap_or(false);
+        if done {
+            let body = bridge::get_json(&state, "/api/session").await?;
+            let translated = bridge::translate_session(&body);
+            if translated.status.logged_in {
+                let _ = window.close();
+                return Ok(translated.status);
+            }
+            let notice = body
+                .get("notice")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let _ = window.close();
+            return Err(if notice.is_empty() {
+                "登录未完成，请重试".into()
+            } else {
+                notice
+            });
+        }
+        if started.elapsed() > Duration::from_secs(300) {
+            let _ = window.close();
+            return Err("登录超时，请重试".into());
+        }
+        tokio::time::sleep(Duration::from_millis(350)).await;
+    }
+}
+
+#[tauri::command]
+pub async fn tray_invoke(
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    action: String,
+    payload: Option<Value>,
+) -> Result<Value, String> {
+    let state = service_state(&state).await;
+    check_window(&window, &state, &["panel"])?;
+    match action.as_str() {
+        "close" => {
+            state.panel.hide("tray_close");
+            Ok(json!({"ok": true}))
+        }
+        "open" => {
+            state.panel.hide("tray_open");
+            if let Some(main) = app.get_webview_window("main") {
+                let _ = main.show();
+                let _ = main.unminimize();
+                let _ = main.set_focus();
+            }
+            if let Some(page) = payload.as_ref().and_then(Value::as_str) {
+                state.push_main_event(json!({
+                    "type": "command",
+                    "payload": { "command": page }
+                }));
+            }
+            Ok(json!({"ok": true}))
+        }
+        "quit" => {
+            state.set_quitting(true);
+            app.exit(0);
+            Ok(json!({"ok": true}))
+        }
+        "resize" => {
+            if let (Some(height), Some(panel)) = (
+                payload.as_ref().and_then(Value::as_f64),
+                state.panel.window(),
+            ) {
+                crate::tray::resize_panel(&panel, height)?;
+            }
+            Ok(json!({"ok": true}))
+        }
+        "refresh" => {
+            let result = bridge::post_json(&state, "/api/fetch-now", None, &[]).await;
+            state.push_tray_event(json!({"type": "refresh"}));
+            state.push_main_event(json!({"type": "dataUpdated"}));
+            action_result(result.map(|_| ()))
+        }
+        "checkin" => {
+            let result = bridge::post_json(
+                &state,
+                "/api/fetch-checkin",
+                None,
+                &[("x-nio-checkin", "submit")],
+            )
+            .await;
+            state.push_tray_event(json!({"type": "refresh"}));
+            state.push_main_event(json!({"type": "dataUpdated"}));
+            action_result(result.map(|_| ()))
+        }
+        "welfare" => {
+            let result = bridge::post_json(&state, "/api/welfare/refresh", None, &[]).await;
+            state.push_tray_event(json!({"type": "refresh"}));
+            state.push_main_event(json!({"type": "dataUpdated"}));
+            action_result(result.map(|_| ()))
+        }
+        "select" => {
+            let Some(id) = payload.as_ref().and_then(Value::as_str) else {
+                return Ok(json!({"ok": false, "error": "车辆参数无效"}));
+            };
+            let result = async {
+                let translated = bridge::status(&state).await?;
+                let key = translated
+                    .keys
+                    .get(id)
+                    .cloned()
+                    .ok_or_else(|| "车辆不存在".to_string())?;
+                bridge::post_json(&state, "/api/select", None, &[("x-vehicle", key.as_str())])
+                    .await?;
+                bridge::wait_idle(&state, Duration::from_secs(60)).await?;
+                Ok::<(), String>(())
+            }
+            .await;
+            state.push_tray_event(json!({"type": "refresh"}));
+            state.push_main_event(json!({"type": "dataUpdated"}));
+            action_result(result)
+        }
+        other => Ok(json!({"ok": false, "error": format!("未知操作: {other}")})),
+    }
+}
+
+fn action_result(result: Result<(), String>) -> Result<Value, String> {
+    Ok(match result {
+        Ok(()) => json!({"ok": true}),
+        Err(error) => json!({"ok": false, "error": error}),
+    })
+}
+
+/// Desktop smoke-test reporter (used only when NIO_DESKTOP_SMOKE=1).
+#[tauri::command]
+pub async fn smoke_report(
+    window: WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+    value: Value,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    check_window(&window, &state, &["main", "panel"])?;
+    eprintln!("[desktop-smoke] {} {}", window.label(), value);
+    Ok(())
+}

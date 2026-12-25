@@ -1,0 +1,16 @@
+[default]
+description = "NIO Mate desktop bridge commands available only to the local-origin main and tray panel windows."
+permissions = [
+  "allow-app-info",
+  "allow-bridge-poll",
+  "allow-account-status",
+  "allow-account-login",
+  "allow-account-refresh",
+  "allow-account-vehicles",
+  "allow-account-select",
+  "allow-account-logout",
+  "allow-account-send-code",
+  "allow-account-native-login",
+  "allow-tray-invoke",
+  "allow-smoke-report",
+]

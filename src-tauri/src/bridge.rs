@@ -1,0 +1,257 @@
+//! HTTP client + translation between the desktop React `AccountStatus` contract and
+//! the Rust `nio-mated` session API.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use reqwest::header::{HeaderMap, HeaderValue, ORIGIN};
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use crate::state::AppState;
+
+pub const HEADER_X_DASH: &str = "x-dash";
+pub const HEADER_X_VEHICLE: &str = "x-vehicle";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountStatus {
+    pub logged_in: bool,
+    pub expires_at: Option<i64>,
+    pub last_renewed_at: Option<i64>,
+    pub message: String,
+    pub cars: Vec<CarStatus>,
+    pub vehicle_id: Option<String>,
+    pub vehicle_error: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CarStatus {
+    pub id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip)]
+    pub key: String,
+}
+
+pub struct Translated {
+    pub status: AccountStatus,
+    pub keys: HashMap<String, String>,
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+pub fn origin(state: &AppState) -> String {
+    format!("http://127.0.0.1:{}", state.port())
+}
+
+pub fn translate_session(body: &Value) -> Translated {
+    let phase = body.get("phase").and_then(Value::as_str).unwrap_or("idle");
+    let notice = body
+        .get("notice")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let Some(session) = body.get("session").filter(|value| value.is_object()) else {
+        return Translated {
+            status: AccountStatus {
+                logged_in: false,
+                expires_at: None,
+                last_renewed_at: None,
+                message: notice,
+                cars: Vec::new(),
+                vehicle_id: None,
+                vehicle_error: String::new(),
+            },
+            keys: HashMap::new(),
+        };
+    };
+    let result = session.get("result").and_then(Value::as_str).unwrap_or("");
+    let mut cars = Vec::new();
+    let mut keys = HashMap::new();
+    let mut selected = None;
+    if let Some(list) = session.get("vehicles").and_then(Value::as_array) {
+        for item in list {
+            let Some(id) = item.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            let key = item
+                .get("key")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("我的车辆")
+                .to_string();
+            let model = item
+                .get("model")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            if item.get("selected").and_then(Value::as_bool) == Some(true) {
+                selected = Some(id.to_string());
+            }
+            keys.insert(id.to_string(), key.clone());
+            cars.push(CarStatus {
+                id: id.to_string(),
+                name,
+                model,
+                key,
+            });
+        }
+    }
+    let message = if notice.is_empty() && result == "reauth" {
+        "登录已过期，请重新登录".to_string()
+    } else if notice.is_empty() && phase == "renewing" {
+        "正在更新会话…".to_string()
+    } else {
+        notice
+    };
+    let last_renewed_at = session
+        .get("extendedAt")
+        .and_then(Value::as_i64)
+        .or_else(|| session.get("rotatedAt").and_then(Value::as_i64))
+        .or_else(|| session.get("checkedAt").and_then(Value::as_i64));
+    Translated {
+        status: AccountStatus {
+            logged_in: true,
+            expires_at: session.get("expiresAt").and_then(Value::as_i64),
+            last_renewed_at,
+            message,
+            cars,
+            vehicle_id: selected,
+            vehicle_error: String::new(),
+        },
+        keys,
+    }
+}
+
+pub async fn get_json(state: &AppState, path: &str) -> Result<Value, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let response = client
+        .get(format!("{}{}", origin(state), path))
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .map_err(|e| format!("无法连接本地服务: {e}"))?;
+    let status = response.status();
+    let value: Value = response.json().await.unwrap_or_else(|_| json!({}));
+    if !status.is_success() {
+        return Err(error_text(status.as_u16(), &value));
+    }
+    Ok(value)
+}
+
+pub async fn post_json(
+    state: &AppState,
+    path: &str,
+    body: Option<Value>,
+    extra_headers: &[(&str, &str)],
+) -> Result<Value, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        ORIGIN,
+        HeaderValue::from_str(&origin(state)).map_err(|e| e.to_string())?,
+    );
+    for (name, value) in extra_headers {
+        if let (Ok(key), Ok(val)) = (
+            reqwest::header::HeaderName::from_bytes(name.as_bytes()),
+            HeaderValue::from_str(value),
+        ) {
+            headers.insert(key, val);
+        }
+    }
+    let mut request = client
+        .post(format!("{}{}", origin(state), path))
+        .headers(headers)
+        .header(HEADER_X_DASH, "1")
+        .header("Accept", "application/json");
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|e| format!("无法连接本地服务: {e}"))?;
+    let status = response.status();
+    let value: Value = response.json().await.unwrap_or_else(|_| json!({}));
+    if !status.is_success() {
+        return Err(error_text(status.as_u16(), &value));
+    }
+    Ok(value)
+}
+
+fn error_text(code: u16, value: &Value) -> String {
+    if let Some(message) = value.get("error").and_then(Value::as_str) {
+        if !message.is_empty() {
+            return message.to_string();
+        }
+    }
+    match code {
+        401 => "登录已失效，请重新登录".into(),
+        403 => "请从本机应用操作".into(),
+        404 => "未找到对应数据".into(),
+        409 => "正在处理其他账号操作，请稍后重试".into(),
+        _ => format!("本地服务请求失败（{code}）"),
+    }
+}
+
+pub async fn status(state: &AppState) -> Result<Translated, String> {
+    let body = get_json(state, "/api/session").await?;
+    Ok(translate_session(&body))
+}
+
+/// Poll `/api/session` until the session state machine returns to `idle`.
+pub async fn wait_idle(state: &AppState, timeout: Duration) -> Result<Value, String> {
+    let started = Instant::now();
+    loop {
+        let body = get_json(state, "/api/session").await?;
+        let phase = body.get("phase").and_then(Value::as_str).unwrap_or("idle");
+        if phase == "idle" {
+            return Ok(body);
+        }
+        if started.elapsed() > timeout {
+            return Err("操作超时，请稍后重试".into());
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+pub async fn finish_action(state: &AppState, started_from: Option<Value>) -> Result<AccountStatus, String> {
+    let body = wait_idle(state, Duration::from_secs(120)).await?;
+    let translated = translate_session(&body);
+    let notice = body
+        .get("notice")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if !translated.status.logged_in && !notice.is_empty() {
+        return Err(notice);
+    }
+    if let Some(previous) = started_from {
+        // A failed re-login must surface its message even if the prior login is still stored.
+        if !notice.is_empty() && body.get("session").is_none() {
+            let _ = previous;
+            return Err(notice);
+        }
+    }
+    Ok(translated.status)
+}
+
+pub fn now_epoch_ms() -> i64 {
+    now_ms()
+}
