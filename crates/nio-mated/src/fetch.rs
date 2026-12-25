@@ -154,6 +154,7 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
     let alert_scope = nio_api::WorkspaceScope {
         profile: login.profile.clone(),
         vehicle_id: Some(vehicle_id.clone()),
+        cars: Vec::new(),
     };
     let alert_dir = crate::vehicle_photos::resolve_photo_data_dir(&db_dir, Some(&alert_scope));
     let env_file = std::env::var("NIO_ENV_FILE")
