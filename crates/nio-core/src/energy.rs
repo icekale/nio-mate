@@ -9,8 +9,8 @@ use crate::vehicle_log::{
     haversine_meters, is_valid_gps, js_round, state_of_position, VehicleLogPosition,
 };
 
-const CHARGE_MAX_GAP_MS: i64 = 2 * 60 * 60 * 1000;
-const SWAP_MAX_GAP_MS: i64 = 30 * 60 * 1000;
+pub const CHARGE_MAX_GAP_MS: i64 = 2 * 60 * 60 * 1000;
+pub const SWAP_MAX_GAP_MS: i64 = 30 * 60 * 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -45,11 +45,39 @@ impl EnergySource {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionSource {
+    Positions,
+    SwapOrder,
+    Merged,
+}
+
+impl SessionSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SessionSource::Positions => "positions",
+            SessionSource::SwapOrder => "swap_order",
+            SessionSource::Merged => "merged",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Confidence {
     High,
     Medium,
     Low,
+}
+
+impl Confidence {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Confidence::High => "high",
+            Confidence::Medium => "medium",
+            Confidence::Low => "low",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,11 +150,50 @@ pub struct GeofenceRecord {
     pub updated_at: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnergySessionRecord {
+    pub id: String,
+    pub profile: String,
+    pub vehicle_id: String,
+    pub kind: EnergyKind,
+    pub source: SessionSource,
+    pub start_at: i64,
+    pub end_at: Option<i64>,
+    pub duration_min: Option<i64>,
+    pub start_soc: Option<f64>,
+    pub end_soc: Option<f64>,
+    pub start_range_km: Option<f64>,
+    pub end_range_km: Option<f64>,
+    pub start_mileage: Option<f64>,
+    pub end_mileage: Option<f64>,
+    pub energy_kwh: Option<f64>,
+    pub energy_source: EnergySource,
+    pub max_power_w: Option<f64>,
+    pub station_name: Option<String>,
+    pub address: Option<String>,
+    pub lat: Option<f64>,
+    pub lng: Option<f64>,
+    pub geofence_id: Option<String>,
+    pub geofence_name: Option<String>,
+    pub order_no: Option<String>,
+    pub order_cost: Option<f64>,
+    pub geofence_cost: Option<f64>,
+    pub manual_cost: Option<f64>,
+    pub cost: Option<f64>,
+    pub cost_source: CostSource,
+    pub currency: String,
+    pub notes: Option<String>,
+    pub confidence: Confidence,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 fn finite_or_null(value: Option<f64>) -> Option<f64> {
     value.filter(|v| v.is_finite())
 }
 
-fn round2(value: f64) -> f64 {
+pub fn round2(value: f64) -> f64 {
     js_round(value * 100.0) / 100.0
 }
 

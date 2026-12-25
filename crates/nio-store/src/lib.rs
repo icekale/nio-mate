@@ -24,6 +24,7 @@ pub const DDL: &str = include_str!("../../../docs/contracts/sqlite.ddl.sql");
 pub enum StoreError {
     Io(std::io::Error),
     Sqlite(rusqlite::Error),
+    Invalid(String),
 }
 
 impl std::fmt::Display for StoreError {
@@ -31,6 +32,7 @@ impl std::fmt::Display for StoreError {
         match self {
             StoreError::Io(err) => write!(f, "io error: {err}"),
             StoreError::Sqlite(err) => write!(f, "sqlite error: {err}"),
+            StoreError::Invalid(message) => write!(f, "{message}"),
         }
     }
 }
@@ -40,6 +42,7 @@ impl std::error::Error for StoreError {
         match self {
             StoreError::Io(err) => Some(err),
             StoreError::Sqlite(err) => Some(err),
+            StoreError::Invalid(_) => None,
         }
     }
 }
@@ -57,6 +60,12 @@ impl From<rusqlite::Error> for StoreError {
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
+
+mod energy;
+pub use energy::{
+    EnergyListQuery, EnergyMonthlyBucket, EnergySessionDetail, EnergySessionList, EnergySummary,
+    EnergySummaryBucket, EnergySummaryQuery, EnergySyncResult, GeofenceInput,
+};
 
 /// One GPS-valid position inside a drive window (`getDriveDetail().positions`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
