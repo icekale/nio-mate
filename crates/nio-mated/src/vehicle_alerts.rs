@@ -763,10 +763,10 @@ mod tests {
         .unwrap();
         let map = read_env_file(&file);
         let lookup = |key: &str| map.get(key).cloned();
-        let config = AlertConfig::from_lookup(&lookup);
+        let config = AlertConfig::from_lookup(lookup);
         assert_eq!(config.low_soc, 15.0);
         assert_eq!(config.cooldown_ms, 1_800_000);
-        let options = DispatchOptions::from_lookup(&lookup);
+        let options = DispatchOptions::from_lookup(lookup);
         assert_eq!(
             options.webhook_url.as_deref(),
             Some("https://example.com/hook")
