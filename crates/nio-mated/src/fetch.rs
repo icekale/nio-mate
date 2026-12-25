@@ -49,6 +49,20 @@ impl Renewer for SidecarRenewer {
     }
 }
 
+fn env_file_path(config: &DaemonConfig, profile: &str) -> std::path::PathBuf {
+    std::env::var("NIO_ENV_FILE")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            config
+                .data_dir
+                .join("profiles")
+                .join(profile)
+                .join("config.env")
+        })
+}
+
 pub struct MockRenewer(pub Option<WebLogin>);
 impl Renewer for MockRenewer {
     async fn renew(&mut self, _prior: &SavedLogin) -> Option<WebLogin> {
@@ -141,6 +155,38 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
 
     let db_dir = config.data_dir.join("data");
     let store = Store::open_data_dir(&db_dir).map_err(|e| e.to_string())?;
+    let env_file = env_file_path(config, &login.profile);
+    let file_env = crate::vehicle_alerts::read_env_file(&env_file);
+    let lookup = |key: &str| {
+        file_env
+            .get(key)
+            .cloned()
+            .or_else(|| std::env::var(key).ok())
+    };
+    let extra_urls = crate::vehicle_extra::extra_urls(lookup, login.vehicle_id.as_deref());
+    let scope = nio_api::WorkspaceScope {
+        profile: login.profile.clone(),
+        vehicle_id: Some(vehicle_id.clone()),
+        cars: Vec::new(),
+    };
+    let extra_dir = crate::vehicle_photos::resolve_photo_data_dir(&db_dir, Some(&scope));
+    let extra_ctx = crate::vehicle_extra::ExtraContext {
+        data_dir: &extra_dir,
+        vehicle_id: &vehicle_id,
+        now,
+        offset_ms: nio_core::SHANGHAI_OFFSET_MS,
+    };
+    // Serialise with the 10-minute timer refresh: both write the same scoped files.
+    let extra_guard = crate::vehicle_extra::lock_extra().await;
+    let mut payload = nio_fetch::normalize_rvs_payload(&payload);
+    crate::vehicle_extra::enrich_status(
+        &mut client,
+        renewer,
+        &extra_ctx,
+        extra_urls.status.as_deref(),
+        &mut payload,
+    )
+    .await;
     let persisted = persist::persist_vehicle(
         &store,
         &db_dir,
@@ -150,31 +196,17 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
         source,
         now,
     )?;
+    crate::vehicle_extra::enrich_journey_daily(
+        &mut client,
+        renewer,
+        &extra_ctx,
+        extra_urls.journey.as_deref(),
+        extra_urls.daily.as_deref(),
+    )
+    .await;
+    drop(extra_guard);
     let alert_payload = nio_fetch::normalize_rvs_payload(&payload);
-    let alert_scope = nio_api::WorkspaceScope {
-        profile: login.profile.clone(),
-        vehicle_id: Some(vehicle_id.clone()),
-        cars: Vec::new(),
-    };
-    let alert_dir = crate::vehicle_photos::resolve_photo_data_dir(&db_dir, Some(&alert_scope));
-    let env_file = std::env::var("NIO_ENV_FILE")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            config
-                .data_dir
-                .join("profiles")
-                .join(&login.profile)
-                .join("config.env")
-        });
-    let file_env = crate::vehicle_alerts::read_env_file(&env_file);
-    let lookup = |key: &str| {
-        file_env
-            .get(key)
-            .cloned()
-            .or_else(|| std::env::var(key).ok())
-    };
+    let alert_dir = extra_dir;
     crate::vehicle_alerts::evaluate_and_dispatch(
         &alert_dir,
         &alert_payload,
@@ -237,12 +269,112 @@ fn last_success(data_dir: &std::path::Path, name: &str) -> Option<i64> {
         .flatten()
 }
 
+async fn refresh_extras<T: Transport, R: Renewer>(
+    config: &DaemonConfig,
+    state: &Arc<AppState>,
+    transport: &T,
+    renewer: &mut R,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    let account = {
+        let core = state.core.lock().unwrap();
+        if core.session.phase != Phase::Idle {
+            return Err("正在更新车辆，请稍后重试".to_string());
+        }
+        core.session.account().cloned()
+    };
+    let Some(account) = account else {
+        return Err("请先登录蔚来账号".to_string());
+    };
+    if matches!(account.result, nio_auth::AccountResult::Reauth) {
+        return Err("请先登录蔚来账号".to_string());
+    }
+    let login = account.login.clone();
+    let vehicle_id = login
+        .vehicle_id
+        .clone()
+        .unwrap_or_else(|| config.vehicle_id.clone());
+    let now = now_ms();
+    let mut machine = SessionMachine::new();
+    machine.restore(Some(login.clone()), now);
+    let mut client = SessionClient {
+        machine: &mut machine,
+        transport,
+        now_ms: now,
+    };
+    let env_file = env_file_path(config, &login.profile);
+    let file_env = crate::vehicle_alerts::read_env_file(&env_file);
+    let lookup = |key: &str| {
+        file_env
+            .get(key)
+            .cloned()
+            .or_else(|| std::env::var(key).ok())
+    };
+    let urls = crate::vehicle_extra::extra_urls(lookup, login.vehicle_id.as_deref());
+    if !urls.any() {
+        return Ok(());
+    }
+    let db_dir = config.data_dir.join("data");
+    let data_dir = crate::vehicle_extra::resolve_extra_data_dir(
+        &db_dir,
+        &login.profile,
+        Some(vehicle_id.as_str()),
+    );
+    let ctx = crate::vehicle_extra::ExtraContext {
+        data_dir: &data_dir,
+        vehicle_id: &vehicle_id,
+        now,
+        offset_ms: nio_core::SHANGHAI_OFFSET_MS,
+    };
+    let extra_guard = crate::vehicle_extra::lock_extra().await;
+    let mut scratch = Value::Object(serde_json::Map::new());
+    if !cancel.load(Ordering::Relaxed) {
+        crate::vehicle_extra::enrich_status(
+            &mut client,
+            renewer,
+            &ctx,
+            urls.status.as_deref(),
+            &mut scratch,
+        )
+        .await;
+    }
+    if !cancel.load(Ordering::Relaxed) {
+        crate::vehicle_extra::enrich_journey_daily(
+            &mut client,
+            renewer,
+            &ctx,
+            urls.journey.as_deref(),
+            urls.daily.as_deref(),
+        )
+        .await;
+    }
+    drop(extra_guard);
+    if machine
+        .current()
+        .is_some_and(|current| current.token != login.token)
+    {
+        let next_login = machine.current().cloned().expect("checked above");
+        let mut core = state.core.lock().unwrap();
+        if let Some(mut next_account) = core.session.account().cloned() {
+            if next_account.login.profile == next_login.profile {
+                next_account.login = next_login;
+                let _ = core.session.persist(Some(next_account));
+                core.session.notice.clear();
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Background polling loop for the daemon. Polls the vehicle on the configured cadence
 /// (driving/day/night/FOTA) and respects the last successful fetch on restart.
 pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
     let runner = Arc::new(config.sidecar.clone());
     let env: BTreeMap<String, String> = std::env::vars().collect();
     let _ = change_poll_interval_sec(&env);
+    let extra_running = Arc::new(AtomicBool::new(false));
+    let mut extra_identity: Option<String> = None;
+    let mut last_extra_at: Option<i64> = None;
     loop {
         if cancel.load(Ordering::Relaxed) {
             return;
@@ -262,9 +394,70 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             core.session.phase == Phase::Idle && core.session.has_active_account()
         };
         if !has_account {
+            extra_identity = None;
+            last_extra_at = None;
             continue;
         }
         let now = now_ms();
+        let identity = {
+            let core = state.core.lock().unwrap();
+            core.session.account().map(|account| {
+                format!(
+                    "{}\u{0}{}",
+                    account.login.profile,
+                    account.login.vehicle_id.as_deref().unwrap_or("")
+                )
+            })
+        };
+        if extra_identity != identity {
+            extra_identity = identity;
+            last_extra_at = None;
+        }
+        let extra_due =
+            last_extra_at.is_none_or(|at| now - at >= crate::vehicle_extra::EXTRA_INTERVAL_MS);
+        if extra_due && !extra_running.swap(true, Ordering::SeqCst) {
+            last_extra_at = Some(now);
+            let config_extra = config.clone();
+            let state_extra = state.clone();
+            let runner_extra = runner.clone();
+            let cancel_extra = cancel.clone();
+            let running = extra_running.clone();
+            tokio::spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || {
+                    let Some(rt) = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .ok()
+                    else {
+                        return;
+                    };
+                    rt.block_on(async move {
+                        let Ok(transport) = nio_fetch::ReqwestTransport::new() else {
+                            return;
+                        };
+                        let state_value = {
+                            let core = state_extra.core.lock().unwrap();
+                            core.session.account().map(|account| account.state.clone())
+                        };
+                        let mut renewer = SidecarRenewer {
+                            runner: runner_extra,
+                            state: state_value,
+                            cancel: Arc::new(AtomicBool::new(false)),
+                        };
+                        let _ = refresh_extras(
+                            &config_extra,
+                            &state_extra,
+                            &transport,
+                            &mut renewer,
+                            &cancel_extra,
+                        )
+                        .await;
+                    });
+                })
+                .await;
+                running.store(false, Ordering::SeqCst);
+            });
+        }
         let data_dir = config.data_dir.join("data");
         if !triggered {
             let info = vehicle_poll_info(

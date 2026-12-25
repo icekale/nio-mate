@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const KEY_LEN: usize = 32;
 pub const IV_LEN: usize = 12;
@@ -245,9 +246,11 @@ pub fn write_private_atomic(path: &Path, bytes: &[u8]) -> AuthResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
+    static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
     let temp = {
         let mut name = path.as_os_str().to_os_string();
-        name.push(".tmp");
+        let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        name.push(format!(".{}.{seq}.tmp", std::process::id()));
         std::path::PathBuf::from(name)
     };
     {

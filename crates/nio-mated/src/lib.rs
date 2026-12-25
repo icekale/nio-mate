@@ -3,6 +3,7 @@ pub mod fetch;
 pub mod persist;
 pub mod sidecar;
 pub mod vehicle_alerts;
+pub mod vehicle_extra;
 pub mod vehicle_photos;
 pub mod workspace;
 
