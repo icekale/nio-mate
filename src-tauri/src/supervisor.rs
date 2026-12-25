@@ -278,6 +278,7 @@ impl Supervisor {
             .env("NIO_WEB_DIR", &web_dir)
             .env("NIO_SIDECAR_RUNTIME_DIR", std::env::temp_dir())
             .env("NIO_APP_MODE", "desktop")
+            .env("NIO_DESKTOP_RENEW", "1")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         if let Some(sp) = sidecar_port {

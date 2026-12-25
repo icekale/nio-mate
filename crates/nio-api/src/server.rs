@@ -74,6 +74,7 @@ pub enum SessionAction {
     Login,
     NativeLogin(Value),
     Renew,
+    ApplyRenewal(nio_auth::WebLogin),
     Verify,
     Select(String),
 }
@@ -546,6 +547,46 @@ async fn handle_session_write(
     }
     if !is_session_route(path) {
         return reply(StatusCode::NOT_FOUND, json!({}));
+    }
+    if path == "/api/renew/apply" {
+        if header_str(headers, "x-desktop") != Some("1") {
+            return reply(StatusCode::FORBIDDEN, json!({}));
+        }
+        let bytes = to_bytes(body, 64 * 1024).await.unwrap_or_default();
+        let login: nio_auth::WebLogin = match serde_json::from_slice(&bytes) {
+            Ok(login) => login,
+            Err(_) => {
+                return reply(
+                    StatusCode::BAD_REQUEST,
+                    json!({"error": "续期凭据格式无效"}),
+                )
+            }
+        };
+        let response_body;
+        {
+            let mut core = state.core.lock().unwrap();
+            if core.session.phase != Phase::Idle || core.busy {
+                return reply(StatusCode::CONFLICT, json!({}));
+            }
+            if core.session.account().is_none() {
+                return reply(StatusCode::NOT_FOUND, json!({}));
+            }
+            let Some(actions) = state.actions.clone() else {
+                return reply(
+                    StatusCode::NOT_IMPLEMENTED,
+                    json!({"error": "当前版本不支持会话续期"}),
+                );
+            };
+            core.session.phase = Phase::Renewing;
+            response_body = core.session.public_state(cookie);
+            let state_for_action = state.clone();
+            tokio::spawn(async move {
+                actions
+                    .dispatch(state_for_action, SessionAction::ApplyRenewal(login))
+                    .await;
+            });
+        }
+        return reply(StatusCode::ACCEPTED, response_body);
     }
     if path == "/api/login/code" {
         {

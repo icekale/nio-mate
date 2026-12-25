@@ -5,10 +5,12 @@
 //! `window.nioAccount` / `window.nioTray` bridges are injected per window and backed by Tauri
 //! commands; the login window and tray panel never receive business IPC.
 
+mod autostart;
 mod bridge;
 mod commands;
 mod menu;
 mod migration;
+mod renewal;
 mod single_instance;
 mod state;
 mod supervisor;
@@ -226,7 +228,7 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
-fn create_main_window(app: &tauri::AppHandle, state: &AppState) -> Result<(), String> {
+fn create_main_window(app: &tauri::AppHandle, state: &AppState, show: bool) -> Result<(), String> {
     let port = state.port();
     let data_dir = state.data_dir();
     let saved = window_state::load_window_state(&data_dir.join("window-state.json"));
@@ -263,7 +265,9 @@ fn create_main_window(app: &tauri::AppHandle, state: &AppState) -> Result<(), St
     let window = builder
         .build()
         .map_err(|e| format!("build main window: {e}"))?;
-    window.show().map_err(|e| e.to_string())?;
+    if show {
+        window.show().map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -385,11 +389,13 @@ fn main() {
                 tray_info.icon_template, native_info.vibrancy_applied, native_info.level
             );
 
-            create_main_window(&handle, &state)?;
+            let start_hidden = std::env::args().any(|arg| arg == "--hidden");
+            create_main_window(&handle, &state, !start_hidden)?;
 
             let show_handle = handle.clone();
             single_instance::listen(listener, move || show_main_window(&show_handle));
             spawn_watchers(handle.clone(), state.clone(), data_dir.clone());
+            renewal::spawn_scheduler(handle.clone(), state.clone());
             if std::env::var("NIO_DESKTOP_SMOKE").ok().as_deref() == Some("1") {
                 spawn_smoke(&handle);
             }
@@ -438,13 +444,22 @@ fn spawn_smoke(app: &tauri::AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(6));
-        let script = r#"(function(){
+        let mut script = r#"(function(){
           var report = function (v) { return window.__TAURI_INTERNALS__.invoke('smoke_report', { value: v }); };
           var info = { href: location.href, hasAccount: !!window.nioAccount, hasTray: !!window.nioTray, title: document.title, text: (document.body && document.body.innerText || '').slice(0, 160) };
           Promise.resolve(window.nioAccount ? window.nioAccount.status() : null)
             .then(function (status) { info.status = status; return report(info); })
             .catch(function (err) { info.error = String(err); return report(info); });
-        })();"#;
+        })();"#.to_string();
+        let refresh = std::env::var("NIO_DESKTOP_SMOKE_REFRESH").ok().as_deref() == Some("1");
+        if refresh {
+            script = r#"(function(){
+              var report = function (v) { return window.__TAURI_INTERNALS__.invoke('smoke_report', { value: v }); };
+              window.nioAccount.refresh()
+                .then(function (status) { return report({ refresh: status }); })
+                .catch(function (err) { return report({ refreshError: String(err) }); });
+            })();"#.to_string();
+        }
         if let Some(main) = app.get_webview_window("main") {
             let _ = main.eval(script);
         }
@@ -454,7 +469,7 @@ fn spawn_smoke(app: &tauri::AppHandle) {
             })();"#;
             let _ = panel.eval(panel_script);
         }
-        std::thread::sleep(Duration::from_secs(4));
+        std::thread::sleep(Duration::from_secs(if refresh { 38 } else { 4 }));
         app.exit(0);
     });
 }
