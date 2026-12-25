@@ -7,11 +7,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use nio_core::energy::{sample_from_position, CHARGE_MAX_GAP_MS, SWAP_MAX_GAP_MS};
 use nio_core::{
-    build_energy_segments, calculate_geofence_cost, duration_min_of, effective_cost,
+    build_energy_segments, calculate_geofence_cost, duration_min_of, effective_cost, local_day_key,
     match_geofence, round2, state_of_position, BuiltEnergySegment, Confidence, CostSource,
     EnergyKind, EnergySample, EnergySessionRecord, EnergySource, GeofenceRecord, SessionSource,
-    VehicleLogPosition, DEFAULT_USABLE_KWH, SWAP_DEFAULT_WINDOW_MS, SWAP_MATCH_GAP_MS,
-    SWAP_SOC_BRACKET_MS,
+    VehicleLogPosition, DEFAULT_USABLE_KWH, SHANGHAI_OFFSET_MS, SWAP_DEFAULT_WINDOW_MS,
+    SWAP_MATCH_GAP_MS, SWAP_SOC_BRACKET_MS,
 };
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
@@ -20,7 +20,6 @@ use serde_json::Value;
 
 use crate::{Result, Store, StoreError};
 
-const SHANGHAI_OFFSET_MS: i64 = 8 * 3600 * 1000;
 const GEOFENCE_ERROR: &str = "地理围栏参数无效";
 const POSITION_COLUMNS: &str = "sampled_at, lat, lng, soc, range_km, actual_range_km, mileage, \
     vehicle_state, charge_state, charging_power_w, inside_temp, outside_temp, software_version";
@@ -526,24 +525,7 @@ fn load_positions_from(
 }
 
 fn month_key(start_at: i64) -> String {
-    let days = (start_at + SHANGHAI_OFFSET_MS).div_euclid(86_400_000);
-    let (year, month, _) = civil_from_days(days);
-    format!("{year:04}-{month:02}")
-}
-
-/// Howard Hinnant's civil-from-days algorithm (days since 1970-01-01).
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = if month <= 2 { y + 1 } else { y };
-    (year, month as u32, day as u32)
+    local_day_key(start_at, SHANGHAI_OFFSET_MS)[..7].to_string()
 }
 
 fn add_to_bucket(bucket: &mut EnergySummaryBucket, session: &EnergySessionRecord) {

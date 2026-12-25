@@ -4,10 +4,14 @@
 //! compared in shadow mode. JSON field names are camelCase to match the shadow snapshot
 //! contract (`docs/contracts/shadow.md`).
 
+pub mod date;
 pub mod energy;
 pub mod scope;
 pub mod vehicle_log;
 
+pub use date::{
+    day_bounds_from_key, local_day_key, start_of_local_day, DAY_MS, SHANGHAI_OFFSET_MS,
+};
 pub use energy::{
     build_energy_segments, calculate_geofence_cost, duration_min_of, effective_cost,
     match_geofence, round2, BuiltEnergySegment, Confidence, CostSource, EnergyKind, EnergySample,

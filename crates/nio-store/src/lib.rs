@@ -61,13 +61,19 @@ impl From<rusqlite::Error> for StoreError {
 
 pub type Result<T> = std::result::Result<T, StoreError>;
 
+mod activity;
 mod energy;
 mod orders;
+mod retention;
+mod settings;
+pub use activity::{AnalyticsSummary, CheckinHistoryRecord};
 pub use energy::{
     BackfillState, EnergyListQuery, EnergyMonthlyBucket, EnergySessionDetail, EnergySessionList,
     EnergySummary, EnergySummaryBucket, EnergySummaryQuery, EnergySyncResult, GeofenceInput,
     SwapSyncResult,
 };
+pub use retention::PruneSnapshotsResult;
+pub use settings::{CarSettings, CarSettingsPatch, GlobalSettings, GlobalSettingsPatch};
 
 /// One GPS-valid position inside a drive window (`getDriveDetail().positions`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
