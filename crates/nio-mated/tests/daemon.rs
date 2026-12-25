@@ -446,3 +446,65 @@ fn daemon_workspace_serves_config_layout_trigger_and_fetch_log() {
     });
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn daemon_workspace_proxies_sidecar_routes_same_origin() {
+    use nio_api::{WorkspaceHandler, WorkspaceRequest};
+    use nio_mated::workspace::DaemonWorkspace;
+    use nio_store::Store;
+    use std::sync::Arc;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 2048];
+        let n = socket.read(&mut buf).await.unwrap();
+        let text = String::from_utf8_lossy(&buf[..n]).to_string();
+        assert!(text.starts_with("GET /api/welfare?x=1 "));
+        let body = "{\"ok\":true,\"welfare\":{\"items\":[]}}";
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        socket.write_all(response.as_bytes()).await.unwrap();
+    });
+
+    let root = std::env::temp_dir().join(format!("nio-proxy-{}", nio_auth::random_uuid()));
+    std::fs::create_dir_all(&root).unwrap();
+    let store = Store::open_file(&root.join("nio-mate.db")).unwrap();
+    let mut ws = DaemonWorkspace::new(
+        Arc::new(nio_api::StoreWorkspace::new(store, "p", "v")),
+        root.join("config.env"),
+        root.join("layout.json"),
+    );
+    ws.sidecar_url = Some(format!("http://127.0.0.1:{port}"));
+    let res = ws
+        .serve(WorkspaceRequest {
+            method: "GET".into(),
+            path: "/api/welfare".into(),
+            query: "x=1".into(),
+            headers: vec![("x-vehicle".into(), "k".into())],
+            body: vec![],
+        })
+        .await;
+    assert_eq!(res.status, 200);
+    let body: Value = serde_json::from_slice(&res.body).unwrap();
+    assert_eq!(body["ok"], true);
+    server.await.unwrap();
+
+    ws.sidecar_url = None;
+    let res = ws
+        .serve(WorkspaceRequest {
+            method: "GET".into(),
+            path: "/api/stock-watch".into(),
+            query: "".into(),
+            headers: vec![],
+            body: vec![],
+        })
+        .await;
+    assert_eq!(res.status, 503);
+    std::fs::remove_dir_all(root).unwrap();
+}
