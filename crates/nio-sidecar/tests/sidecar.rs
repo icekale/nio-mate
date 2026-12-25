@@ -70,3 +70,27 @@ fn cleans_up_worker_display_files() {
     assert!(!socket.exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn streams_ready_line_before_worker_exits() {
+    let mut spec = SidecarSpec::new("/bin/sh");
+    spec.args = vec![
+        "-c".into(),
+        "printf '{\"type\":\"ready\"}\\n'; sleep 0.2; printf '{\"type\":\"done\",\"result\":null}\\n'".into(),
+    ];
+    let (tx, rx) = std::sync::mpsc::channel();
+    let out = run_sidecar_with_lines(
+        &spec,
+        None,
+        Arc::new(AtomicBool::new(false)),
+        move |line| {
+            if line.contains("\"ready\"") {
+                let _ = tx.send(());
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(out.status, Some(0));
+    assert!(rx.try_recv().is_ok());
+    assert_eq!(read_message_line(&out.stdout).unwrap()["type"], "done");
+}

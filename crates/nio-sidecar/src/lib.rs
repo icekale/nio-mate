@@ -94,6 +94,30 @@ fn read_all(mut reader: impl Read + Send + 'static) -> thread::JoinHandle<String
     })
 }
 
+fn read_lines(
+    mut reader: impl Read + Send + 'static,
+    mut on_line: impl FnMut(&str) + Send + 'static,
+) -> thread::JoinHandle<String> {
+    thread::spawn(move || {
+        use std::io::BufRead;
+        let mut reader = std::io::BufReader::new(&mut reader);
+        let mut text = String::new();
+        let mut bytes = Vec::new();
+        loop {
+            bytes.clear();
+            match reader.read_until(b'\n', &mut bytes) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    let line = String::from_utf8_lossy(&bytes);
+                    text.push_str(&line);
+                    on_line(line.trim());
+                }
+            }
+        }
+        text
+    })
+}
+
 /// Runs a sidecar in its own process group. On normal exit, timeout or cancel the whole
 /// group is terminated (SIGTERM, then SIGKILL after `term_grace`) so no Chromium/Xvfb
 /// orphans survive, and the worker display is cleaned up.
@@ -101,6 +125,16 @@ pub fn run_sidecar(
     spec: &SidecarSpec,
     input: Option<&str>,
     cancel: Arc<AtomicBool>,
+) -> Result<SidecarOutput, String> {
+    run_sidecar_with_lines(spec, input, cancel, |_| {})
+}
+
+/// Like `run_sidecar`, but invokes `on_line` for each stdout line as it arrives.
+pub fn run_sidecar_with_lines(
+    spec: &SidecarSpec,
+    input: Option<&str>,
+    cancel: Arc<AtomicBool>,
+    on_line: impl FnMut(&str) + Send + 'static,
 ) -> Result<SidecarOutput, String> {
     let mut command = Command::new(&spec.program);
     command
@@ -120,7 +154,7 @@ pub fn run_sidecar(
     } else {
         drop(child.stdin.take());
     }
-    let stdout = read_all(child.stdout.take().expect("stdout piped"));
+    let stdout = read_lines(child.stdout.take().expect("stdout piped"), on_line);
     let stderr = read_all(child.stderr.take().expect("stderr piped"));
 
     let started = Instant::now();

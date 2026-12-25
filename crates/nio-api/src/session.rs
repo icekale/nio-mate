@@ -98,6 +98,18 @@ impl SessionCore {
         owner
     }
 
+    /// Starts a protocol login (SMS/password) without opening the browser surface.
+    pub fn start_native_login(&mut self) {
+        self.owner = None;
+        self.phase = Phase::Opening;
+    }
+
+    pub fn enter_login(&mut self) {
+        if self.phase == Phase::Opening {
+            self.phase = Phase::Login;
+        }
+    }
+
     pub fn finish_visit(&mut self) {
         self.phase = Phase::Idle;
         self.owner = None;
@@ -184,6 +196,8 @@ pub fn is_session_route(path: &str) -> bool {
             | "/api/select"
             | "/api/logout"
             | "/api/login"
+            | "/api/login/code"
+            | "/api/login/native"
             | "/api/renew"
             | "/api/cancel"
     )

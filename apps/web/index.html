@@ -23,12 +23,39 @@
     <section id="panel" aria-label="蔚来账号">
       <div class="content" id="summary">
         <h1 id="title">连接蔚来账号</h1>
-        <p id="hint">登录后可读取车辆信息，自动检查会话有效期。</p>
-        <div class="actions">
-          <button class="primary" id="login" disabled>登录蔚来账号</button>
-          <button id="forget" hidden>清除本机会话</button>
-        </div>
+        <p id="hint">使用手机号和短信验证码，或使用密码直接登录，无需打开蔚来官网窗口。</p>
+        <form id="native-login" class="login-form" novalidate>
+          <div class="login-tabs" role="tablist" aria-label="登录方式">
+            <button type="button" role="tab" id="mode-sms" aria-selected="true" class="active">验证码登录</button>
+            <button type="button" role="tab" id="mode-password" aria-selected="false">密码登录</button>
+          </div>
+          <label class="login-field">
+            <span class="login-prefix">+86</span>
+            <input id="mobile" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" placeholder="请输入手机号">
+          </label>
+          <div class="login-field" id="code-row">
+            <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="请输入短信验证码">
+            <button type="button" id="send-code" class="code-button">获取验证码</button>
+          </div>
+          <label class="login-field" id="password-row" hidden>
+            <input id="password" type="password" autocomplete="current-password" placeholder="请输入登录密码">
+          </label>
+          <div class="actions">
+            <button class="primary" id="native-submit" type="submit">登录</button>
+            <button id="forget" type="button" hidden>清除本机会话</button>
+          </div>
+        </form>
         <p id="feedback" role="status"></p>
+      </div>
+      <div class="captcha-backdrop" id="captcha" role="dialog" aria-modal="true" aria-label="安全验证" hidden>
+        <div class="captcha-card">
+          <div class="captcha-head">
+            <h4>安全验证</h4>
+            <button type="button" id="captcha-close" aria-label="关闭">×</button>
+          </div>
+          <div id="captcha-box" class="captcha-body"></div>
+          <p id="captcha-error" class="error" role="status"></p>
+        </div>
       </div>
       <div hidden id="remote" aria-label="蔚来官方登录组件" role="group">
         <div id="screen"></div>

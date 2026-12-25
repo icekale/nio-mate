@@ -20,6 +20,23 @@ button:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 4px;
 button:disabled { cursor: wait; background: var(--subtle); color: var(--secondary); }
 footer { color: var(--secondary); font-size: .8125rem; text-align: center; }
 #feedback { min-height: 2.5em; margin-top: var(--gap-m); font-size: var(--caption-size); }
+.login-form { margin-top: var(--gap-xl); display: grid; gap: var(--gap-s); }
+.login-tabs { display: flex; gap: var(--gap-l); margin-bottom: var(--gap-xs); }
+.login-tabs button { min-height: 36px; padding: 0 0 6px; color: var(--secondary); border-bottom: 2px solid transparent; }
+.login-tabs button.active { color: var(--text); border-bottom-color: var(--brand); }
+.login-field { display: flex; align-items: center; gap: var(--gap-s); min-height: 48px; padding: 0 var(--gap-m); border: 1px solid var(--divider); border-radius: var(--corner); background: var(--surface); }
+.login-field:focus-within { border-color: var(--brand); }
+.login-field input { flex: 1; min-width: 0; height: 44px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; }
+.login-prefix { color: var(--secondary); }
+.code-button { min-height: 36px; padding: 0 var(--gap-s); color: var(--brand-ink); white-space: nowrap; }
+.code-button:disabled { background: transparent; }
+.login-form .actions { margin-top: var(--gap-m); }
+.captcha-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: var(--gap-l); background: #050b2780; }
+.captcha-card { width: min(100%, 380px); padding: var(--gap-l); border-radius: var(--corner); background: var(--surface); box-shadow: 0 16px 48px #050b2740; }
+.captcha-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--gap-s); }
+.captcha-head h4 { margin: 0; font-size: 1rem; }
+.captcha-head button { min-height: 36px; width: 36px; font-size: 1.4rem; color: var(--secondary); }
+.captcha-body { min-height: 220px; display: grid; place-items: center; }
 .error { color: var(--error); }
 dl { font-size: var(--caption-size); margin-top: var(--gap-xl); }
 dl div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--gap-s); padding-block: var(--gap-s); border-bottom: 1px solid var(--divider); }

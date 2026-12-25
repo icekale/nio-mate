@@ -21,7 +21,7 @@ RUN npm --prefix /ui ci --omit=dev --ignore-scripts --no-fund --no-audit
 COPY scripts/*.ts scripts/
 COPY src/lib/ src/lib/
 COPY apps/session/*.ts apps/session/
-RUN esbuild apps/session/server.ts apps/session/browser.ts apps/session/bridge.ts --bundle --platform=node \
+RUN esbuild apps/session/server.ts apps/session/browser.ts apps/session/bridge.ts apps/session/protocol-login.ts --bundle --platform=node \
     --target=node24 --external:playwright-core --out-extension:.js=.cjs --outdir=/out
 
 WORKDIR /ui
@@ -36,12 +36,13 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 COPY docs/contracts/sqlite.ddl.sql docs/contracts/sqlite.ddl.sql
-RUN cargo build --release -p nio-mated
+RUN cargo build --release -p nio-mated && cargo build --release -p nio-store --bin scope-migrate
 
 FROM browser
 COPY --from=build /build/node_modules ./node_modules
 COPY --from=build /out/ ./
 COPY apps/web/ ./web/
 COPY --from=rustbuild /src/target/release/nio-mated /app/nio-mated
+COPY --from=rustbuild /src/target/release/scope-migrate /app/scope-migrate
 ENV NIO_WEB_DIR=/app/web NIO_DATA_DIR=/data NIO_KEYS_DIR=/keys NIO_PORT=17861
 CMD ["/app/nio-mated"]

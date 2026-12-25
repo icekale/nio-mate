@@ -31,6 +31,7 @@ export interface CaptchaInput {
 export interface LoginRequestOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  originAppId?: string;
 }
 
 export interface CodeRequestResult {
@@ -290,7 +291,7 @@ export async function loginWithSms(
     method: "POST",
     headers: { ...gatewayHeaders(input.blackbox), "Content-Type": "application/json" },
     body: JSON.stringify({
-      origin_app_id: LOGIN_APP_ID,
+      origin_app_id: options.originAppId ?? LOGIN_APP_ID,
       country_code: countryCode,
       mobile,
       device_id: input.deviceId,
@@ -332,7 +333,7 @@ export async function loginWithPassword(
   const { keyId, key } = await fetchEncryptKey(options);
   const encrypted = encryptPasswordWithKey(key, input.password);
   const form = new URLSearchParams({
-    origin_app_id: LOGIN_APP_ID,
+    origin_app_id: options.originAppId ?? LOGIN_APP_ID,
     country_code: countryCode,
     mobile,
     device_id: input.deviceId,
