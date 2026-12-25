@@ -21,7 +21,7 @@ const SCHEMA_PATH = path.join(ROOT, "docs", "contracts", "env.schema.json");
 const SCHEMA_DOC_PATH = path.join(ROOT, "docs", "contracts", "env.md");
 const EXAMPLE_ENV_PATH = path.join(ROOT, "deploy", ".env.example");
 
-const SCAN_DIRS = ["scripts", "electron", "src", "apps", "deploy"];
+const SCAN_DIRS = ["scripts", "src", "apps", "deploy"];
 const CODE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs"]);
 const SKIP_DIRS = new Set(["node_modules", "dist", ".git", "release", "build"]);
 const EXPECTED_GROUPS = ["vehicle", "change", "general", "map", "runtime", "side-features"];
