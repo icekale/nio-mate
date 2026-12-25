@@ -10,7 +10,7 @@ pub use guards::{
 pub use server::{
     build_state, build_state_with_actions, data_file_allowed, default_port, router, serve,
     AppState, CoreState, NoWorkspace, SessionAction, SessionActions, WorkspaceHandler,
-    WorkspaceRequest, WorkspaceResponse,
+    WorkspaceRequest, WorkspaceResponse, WorkspaceScope,
 };
 pub use session::{is_session_route, Phase, SessionCore};
 pub use workspace::StoreWorkspace;

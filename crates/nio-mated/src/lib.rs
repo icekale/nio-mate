@@ -2,6 +2,7 @@ pub mod actions;
 pub mod fetch;
 pub mod persist;
 pub mod sidecar;
+pub mod vehicle_photos;
 pub mod workspace;
 
 use actions::DaemonActions;
