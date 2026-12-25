@@ -12,11 +12,12 @@ use serde_json::Value;
 
 const TOLERANCE: f64 = 0.01;
 const SCENARIOS: [&str; 3] = ["charge-drive-charge", "edge-cases", "swap-order-enrichment"];
-const ENERGY_QUERY_TYPES: [&str; 4] = [
+const ENERGY_QUERY_TYPES: [&str; 5] = [
     "listEnergySessions",
     "getEnergySession",
     "summarizeEnergy",
     "listGeofences",
+    "energyBackfillState",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -222,6 +223,11 @@ fn energy_store_matches_ts_shadow_baseline() {
                         )
                         .unwrap();
                 }
+                "ensureEnergyBackfilled" => {
+                    store
+                        .ensure_energy_backfilled(&scope.profile, &scope.vehicle_id, manifest.now)
+                        .unwrap();
+                }
                 _ => {}
             }
         }
@@ -277,6 +283,12 @@ fn energy_store_matches_ts_shadow_baseline() {
                 "listGeofences" => serde_json::to_value(
                     store
                         .list_geofences(&scope.profile, &scope.vehicle_id)
+                        .unwrap(),
+                )
+                .unwrap(),
+                "energyBackfillState" => serde_json::to_value(
+                    store
+                        .read_energy_backfill_state(&scope.profile, &scope.vehicle_id)
                         .unwrap(),
                 )
                 .unwrap(),

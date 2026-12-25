@@ -5,12 +5,11 @@
 //! Usage: `nio-shadow <manifest.json> <snapshot.json>`
 //! Exit codes: 0 success; 1 replay / IO failure; 2 argument or manifest error.
 //!
-//! Replays `recordVehicleLog`, `recordOrdersToDb`, `createGeofence` (deterministic
-//! `geo-` UUID counter), `syncEnergyFromPositions`, `syncSwapOrdersFromDb` and
-//! `overrideEnergyCost`. Energy query outputs are emitted only for scopes without
-//! unsupported write steps; other unimplemented query types are omitted from
-//! `outputs`. Compare with
-//! `tsx scripts/shadow-compare.ts --scenario <id> --only-outputs <names> --actual <file>`.
+//! Replays every documented step op (`recordVehicleLog`, `recordOrdersToDb`,
+//! `createGeofence` with a deterministic `geo-` UUID counter,
+//! `syncEnergyFromPositions`, `syncSwapOrdersFromDb`, `ensureEnergyBackfilled`,
+//! `overrideEnergyCost`) and emits every documented query output. Compare with
+//! `tsx scripts/shadow-compare.ts --scenario <id> --actual <file>`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -51,12 +50,6 @@ const KNOWN_QUERY_TYPES: &[&str] = &[
 struct Scope {
     profile: String,
     vehicle_id: String,
-}
-
-impl Scope {
-    fn key(&self) -> (String, String) {
-        (self.profile.clone(), self.vehicle_id.clone())
-    }
 }
 
 fn double_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
@@ -182,7 +175,6 @@ fn replay(manifest: &Manifest, store: &Store) -> Result<BTreeMap<String, Value>,
     if manifest.now <= 0 {
         return Err("manifest.now 必须是正整数毫秒时间戳".into());
     }
-    let mut unsupported_scopes = BTreeSet::new();
     let mut geofence_seq: u64 = 0;
     for step in &manifest.steps {
         if !KNOWN_STEP_OPS.contains(&step.op.as_str()) {
@@ -252,9 +244,12 @@ fn replay(manifest: &Manifest, store: &Store) -> Result<BTreeMap<String, Value>,
                     )
                     .map_err(|err| err.to_string())?;
             }
-            _ => {
-                unsupported_scopes.insert(scope.key());
+            "ensureEnergyBackfilled" => {
+                store
+                    .ensure_energy_backfilled(&scope.profile, &scope.vehicle_id, manifest.now)
+                    .map_err(|err| err.to_string())?;
             }
+            _ => {}
         }
     }
 
@@ -274,7 +269,6 @@ fn replay(manifest: &Manifest, store: &Store) -> Result<BTreeMap<String, Value>,
         }
         let scope = query.scope.as_ref().unwrap_or(&manifest.scope);
         validate_scope(scope, "query.scope")?;
-        let energy_ready = !unsupported_scopes.contains(&scope.key());
         let value = match query.kind.as_str() {
             "listDrives" => Some(to_value(store.list_drives(
                 &scope.profile,
@@ -302,7 +296,7 @@ fn replay(manifest: &Manifest, store: &Store) -> Result<BTreeMap<String, Value>,
                     id,
                 ))?)
             }
-            "listEnergySessions" if energy_ready => {
+            "listEnergySessions" => {
                 let filter = parse_list_query(&query.query, &query.name)?;
                 Some(to_value(store.list_energy_sessions(
                     &scope.profile,
@@ -310,7 +304,7 @@ fn replay(manifest: &Manifest, store: &Store) -> Result<BTreeMap<String, Value>,
                     filter.as_ref(),
                 ))?)
             }
-            "getEnergySession" if energy_ready => {
+            "getEnergySession" => {
                 let id = query
                     .id
                     .as_deref()
@@ -321,7 +315,7 @@ fn replay(manifest: &Manifest, store: &Store) -> Result<BTreeMap<String, Value>,
                     id,
                 ))?)
             }
-            "summarizeEnergy" if energy_ready => {
+            "summarizeEnergy" => {
                 let filter = parse_summary_query(&query.query, &query.name)?;
                 Some(to_value(store.summarize_energy(
                     &scope.profile,
@@ -329,11 +323,12 @@ fn replay(manifest: &Manifest, store: &Store) -> Result<BTreeMap<String, Value>,
                     filter.as_ref(),
                 ))?)
             }
-            "listGeofences" if energy_ready => Some(to_value(
+            "listGeofences" => Some(to_value(
                 store.list_geofences(&scope.profile, &scope.vehicle_id),
             )?),
-            // Known query types not yet implemented in Rust (or reading scopes with
-            // unsupported write steps) are omitted on purpose.
+            "energyBackfillState" => Some(to_value(
+                store.read_energy_backfill_state(&scope.profile, &scope.vehicle_id),
+            )?),
             _ => None,
         };
         if let Some(value) = value {
