@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use nio_core::{EnergyKind, VehicleLogPosition};
 use nio_store::{EnergyListQuery, EnergySummaryQuery, GeofenceInput, Store};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const TOLERANCE: f64 = 0.01;
 const SCENARIOS: [&str; 3] = ["charge-drive-charge", "edge-cases", "swap-order-enrichment"];
@@ -362,6 +362,74 @@ fn incremental_sync_backtracks_into_open_charge_segment() {
     assert_eq!(session.energy_kwh, Some(15.0));
     let detail = store
         .get_energy_session("shadow", "v1", &session.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(detail.samples.len(), 3);
+    drop(store);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn position_sync_merges_into_overlapping_order_swap() {
+    let dir = temp_dir("swap-merge");
+    let store = Store::open_data_dir(&dir).unwrap();
+    let base = 1_780_000_000_000_i64;
+    let now = base + 3_600_000;
+    let order = json!({
+        "orderType": "pe_shaman_change",
+        "orderName": "换电",
+        "createTime": base / 1000,
+        "orderStatus": "100",
+        "orderStatusName": "已完成",
+        "orderNo": "SW-MERGE-1",
+        "resourceAddress": "上海虹桥蔚来换电站",
+        "priceCash": "30",
+        "extendInfo": {
+            "order_finish_info": { "finish_time": (base + 480_000) / 1000 }
+        }
+    });
+    store.record_orders_to_db("shadow", &[order], now).unwrap();
+    let synced = store.sync_swap_orders_from_db("shadow", "v1", now).unwrap();
+    assert_eq!(synced.upserted, 1);
+    for (offset, soc) in [(0, 30.0), (60_000, 45.0), (120_000, 60.0)] {
+        let pos = VehicleLogPosition {
+            profile: Some("shadow".into()),
+            vehicle_id: "v1".into(),
+            ts: base + offset,
+            lat: Some(31.2302),
+            lng: Some(121.4802),
+            soc: Some(soc),
+            range_km: Some(300.0),
+            actual_range_km: Some(280.0),
+            mileage: Some(1000.0),
+            vehicle_state: Some(4.0),
+            charge_state: Some(0.0),
+            charging_power_w: Some(0.0),
+            inside_temp: Some(22.0),
+            outside_temp: Some(16.0),
+            software_version: Some("2.1.0".into()),
+        };
+        store.record_vehicle_log(&pos).unwrap();
+    }
+    store
+        .sync_energy_from_positions("shadow", "v1", None, now)
+        .unwrap();
+    let sessions = store.list_energy_sessions("shadow", "v1", None).unwrap();
+    assert_eq!(sessions.total, 1);
+    let session = &sessions.sessions[0];
+    assert_eq!(session.id, "swap:shadow:v1:SW-MERGE-1");
+    assert_eq!(session.source, nio_core::SessionSource::SwapOrder);
+    assert_eq!(session.order_no.as_deref(), Some("SW-MERGE-1"));
+    assert_eq!(session.start_soc, Some(30.0));
+    assert_eq!(session.end_soc, Some(60.0));
+    assert_eq!(session.energy_kwh, Some(22.5));
+    assert_eq!(session.energy_source, nio_core::EnergySource::SocDelta);
+    assert_eq!(session.lat, Some(31.2302));
+    assert_eq!(session.confidence, nio_core::Confidence::High);
+    assert_eq!(session.cost, Some(30.0));
+    assert_eq!(session.cost_source, nio_core::CostSource::Order);
+    let detail = store
+        .get_energy_session("shadow", "v1", "swap:shadow:v1:SW-MERGE-1")
         .unwrap()
         .unwrap();
     assert_eq!(detail.samples.len(), 3);
