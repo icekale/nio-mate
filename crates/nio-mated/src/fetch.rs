@@ -150,6 +150,37 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
         source,
         now,
     )?;
+    let alert_payload = nio_fetch::normalize_rvs_payload(&payload);
+    let alert_scope = nio_api::WorkspaceScope {
+        profile: login.profile.clone(),
+        vehicle_id: Some(vehicle_id.clone()),
+    };
+    let alert_dir = crate::vehicle_photos::resolve_photo_data_dir(&db_dir, Some(&alert_scope));
+    let env_file = std::env::var("NIO_ENV_FILE")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            config
+                .data_dir
+                .join("profiles")
+                .join(&login.profile)
+                .join("config.env")
+        });
+    let file_env = crate::vehicle_alerts::read_env_file(&env_file);
+    let lookup = |key: &str| {
+        file_env
+            .get(key)
+            .cloned()
+            .or_else(|| std::env::var(key).ok())
+    };
+    crate::vehicle_alerts::evaluate_and_dispatch(
+        &alert_dir,
+        &alert_payload,
+        now,
+        &crate::vehicle_alerts::AlertConfig::from_lookup(lookup),
+        &crate::vehicle_alerts::DispatchOptions::from_lookup(lookup),
+    );
 
     {
         let mut core = state.core.lock().unwrap();

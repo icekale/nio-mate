@@ -45,15 +45,32 @@ export function enqueueDesktopNotification(
 ): DesktopNotification | null {
   const file = desktopNotifyFile();
   if (!file) return null;
-  const queue = readQueue(file);
-  const nextId = queue.reduce((max, item) => Math.max(max, item.id), 0) + 1;
-  const item: DesktopNotification = { id: nextId, title, body, tag, at: now };
-  queue.push(item);
-  try {
-    writeJsonAtomic(file, queue.slice(-MAX_ITEMS));
-    return item;
-  } catch (err) {
-    console.warn("[desktop-notify] 写入提醒队列失败", err instanceof Error ? err.message : err);
-    return null;
+  const lock = `${file}.lock`;
+  const sleeper = new Int32Array(new SharedArrayBuffer(4));
+  for (let attempt = 0; attempt < 50; attempt++) {
+    try {
+      const fd = fs.openSync(lock, "wx");
+      fs.closeSync(fd);
+      try {
+        const queue = readQueue(file);
+        const nextId = queue.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+        const item: DesktopNotification = { id: nextId, title, body, tag, at: now };
+        queue.push(item);
+        writeJsonAtomic(file, queue.slice(-MAX_ITEMS));
+        return item;
+      } catch (err) {
+        console.warn("[desktop-notify] 写入提醒队列失败", err instanceof Error ? err.message : err);
+        return null;
+      } finally {
+        try { fs.unlinkSync(lock); } catch { /* already removed */ }
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") {
+        console.warn("[desktop-notify] 写入提醒队列失败", err instanceof Error ? err.message : err);
+        return null;
+      }
+      Atomics.wait(sleeper, 0, 0, 10);
+    }
   }
+  return null;
 }
