@@ -231,7 +231,10 @@ pub async fn wait_idle(state: &AppState, timeout: Duration) -> Result<Value, Str
     }
 }
 
-pub async fn finish_action(state: &AppState, started_from: Option<Value>) -> Result<AccountStatus, String> {
+pub async fn finish_action(
+    state: &AppState,
+    started_from: Option<Value>,
+) -> Result<AccountStatus, String> {
     let body = wait_idle(state, Duration::from_secs(120)).await?;
     let translated = translate_session(&body);
     let notice = body

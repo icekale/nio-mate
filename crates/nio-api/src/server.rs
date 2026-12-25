@@ -1,6 +1,6 @@
 use crate::guards::{
-    auth_cookie_header, cookie_header_value, local_request_for_port, login_csp, login_page, may_access,
-    module_csp, page_csp, password_matches, same_origin, AuthFailures, PORT,
+    auth_cookie_header, cookie_header_value, local_request_for_port, login_csp, login_page,
+    may_access, module_csp, page_csp, password_matches, same_origin, AuthFailures, PORT,
 };
 use crate::session::{is_session_route, Phase, SessionCore};
 use axum::body::{to_bytes, Body};
@@ -557,7 +557,10 @@ async fn handle_session_write(
         let bytes = to_bytes(body, 64 * 1024).await.unwrap_or_default();
         let input: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({}));
         let Some(actions) = state.actions.as_ref() else {
-            return reply(StatusCode::NOT_IMPLEMENTED, json!({"error": "当前版本不支持协议登录"}));
+            return reply(
+                StatusCode::NOT_IMPLEMENTED,
+                json!({"error": "当前版本不支持协议登录"}),
+            );
         };
         return match actions.send_code(input).await {
             Ok(result) => reply(StatusCode::OK, result),
@@ -600,7 +603,9 @@ async fn handle_session_write(
             }
             "/api/login/native" => {
                 core.session.start_native_login();
-                pending_action = Some(SessionAction::NativeLogin(native_input.unwrap_or(Value::Null)));
+                pending_action = Some(SessionAction::NativeLogin(
+                    native_input.unwrap_or(Value::Null),
+                ));
             }
             "/api/logout" => {
                 if core.session.logout().is_err() {

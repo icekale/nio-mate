@@ -50,11 +50,18 @@ fn cached_verification(data_dir: &Path, session: &SessionCore) -> Option<serde_j
         return None;
     }
     let meta: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(data_dir.join("last-fetch.json")).ok()?).ok()?;
+        serde_json::from_str(&std::fs::read_to_string(data_dir.join("last-fetch.json")).ok()?)
+            .ok()?;
     let payload: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(data_dir.join("vehicle.json")).ok()?).ok()?;
-    let source = meta.get("source").and_then(serde_json::Value::as_str).unwrap_or("status");
-    let at = meta.get("at").and_then(serde_json::Value::as_i64).unwrap_or(0);
+    let source = meta
+        .get("source")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("status");
+    let at = meta
+        .get("at")
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or(0);
     let stale = meta.get("ok").and_then(serde_json::Value::as_bool) != Some(true);
     Some(serde_json::json!({
         "status": "ok",

@@ -18,7 +18,10 @@ fn check_window(window: &WebviewWindow, state: &AppState, allowed: &[&str]) -> R
     let url = window.url().map_err(|e| e.to_string())?;
     let actual = format!("{}://{}", url.scheme(), url.host_str().unwrap_or(""));
     let port = url.port_or_known_default();
-    let expected_port = origin.rsplit(':').next().and_then(|p| p.parse::<u16>().ok());
+    let expected_port = origin
+        .rsplit(':')
+        .next()
+        .and_then(|p| p.parse::<u16>().ok());
     if url.scheme() != "http" || url.host_str() != Some("127.0.0.1") || port != expected_port {
         return Err("请从看板操作".into());
     }
@@ -46,10 +49,17 @@ pub async fn app_info(
 }
 
 #[tauri::command]
-pub async fn bridge_poll(window: WebviewWindow, state: State<'_, Arc<AppState>>) -> Result<Vec<Value>, String> {
+pub async fn bridge_poll(
+    window: WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<Value>, String> {
     let state = state.inner().clone();
     check_window(&window, &state, &["main", "panel"])?;
-    let scope = if window.label() == "panel" { "tray" } else { "main" };
+    let scope = if window.label() == "panel" {
+        "tray"
+    } else {
+        "main"
+    };
     Ok(state.take_events(scope))
 }
 
@@ -144,7 +154,10 @@ pub async fn account_logout(state: State<'_, Arc<AppState>>) -> Result<AccountSt
 }
 
 #[tauri::command]
-pub async fn account_login(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<AccountStatus, String> {
+pub async fn account_login(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<AccountStatus, String> {
     let state = service_state(&state).await;
     if let Some(existing) = app.get_webview_window("login") {
         let _ = existing.close();

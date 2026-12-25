@@ -151,9 +151,8 @@ pub fn save_window_state(file: &std::path::Path, bounds: WindowBounds) -> std::i
         std::fs::create_dir_all(parent)?;
     }
     let payload = serde_json::to_vec(&bounds).unwrap_or_default();
-    nio_auth::write_private_atomic(file, &payload).map_err(|e| {
-        std::io::Error::new(std::io::ErrorKind::Other, format!("{e:?}"))
-    })
+    nio_auth::write_private_atomic(file, &payload)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("{e:?}")))
 }
 
 #[cfg(test)]
@@ -176,30 +175,59 @@ mod tests {
     #[test]
     fn parse_rejects_incomplete_or_invalid_bounds() {
         assert_eq!(
-            parse_window_bounds(&serde_json::json!({"x": 10, "y": 20, "width": 1180.4, "height": 790.6})),
-            Some(WindowBounds { x: 10, y: 20, width: 1180, height: 791 })
+            parse_window_bounds(
+                &serde_json::json!({"x": 10, "y": 20, "width": 1180.4, "height": 790.6})
+            ),
+            Some(WindowBounds {
+                x: 10,
+                y: 20,
+                width: 1180,
+                height: 791
+            })
         );
         assert!(parse_window_bounds(&serde_json::json!(null)).is_none());
-        assert!(parse_window_bounds(&serde_json::json!({"x": 0, "y": 0, "width": 0, "height": 100})).is_none());
+        assert!(parse_window_bounds(
+            &serde_json::json!({"x": 0, "y": 0, "width": 0, "height": 100})
+        )
+        .is_none());
         assert!(parse_window_bounds(&serde_json::json!({"x": 0, "y": 0, "width": 100})).is_none());
-        assert!(parse_window_bounds(&serde_json::json!({"x": "0", "y": 0, "width": 100, "height": 100})).is_none());
+        assert!(parse_window_bounds(
+            &serde_json::json!({"x": "0", "y": 0, "width": 100, "height": 100})
+        )
+        .is_none());
     }
 
     #[test]
     fn missing_or_offscreen_state_falls_back_to_centered_default_size() {
         let fresh = clamp_window_bounds(None, &[PRIMARY]);
-        assert_eq!((fresh.width, fresh.height, fresh.x, fresh.y), (1180, 790, None, None));
+        assert_eq!(
+            (fresh.width, fresh.height, fresh.x, fresh.y),
+            (1180, 790, None, None)
+        );
 
         let offscreen = clamp_window_bounds(
-            Some(WindowBounds { x: -5000, y: -5000, width: 1180, height: 790 }),
+            Some(WindowBounds {
+                x: -5000,
+                y: -5000,
+                width: 1180,
+                height: 790,
+            }),
             &[PRIMARY, SECONDARY],
         );
-        assert_eq!((offscreen.width, offscreen.height, offscreen.x, offscreen.y), (1180, 790, None, None));
+        assert_eq!(
+            (offscreen.width, offscreen.height, offscreen.x, offscreen.y),
+            (1180, 790, None, None)
+        );
     }
 
     #[test]
     fn valid_state_is_clamped_to_its_monitor() {
-        let saved = WindowBounds { x: 1360, y: 10, width: 1180, height: 790 };
+        let saved = WindowBounds {
+            x: 1360,
+            y: 10,
+            width: 1180,
+            height: 790,
+        };
         let placed = clamp_window_bounds(Some(saved), &[PRIMARY, SECONDARY]);
         assert_eq!(placed.width, 1180);
         assert_eq!(placed.height, 790);
@@ -207,7 +235,12 @@ mod tests {
         assert_eq!(placed.y, Some(10));
 
         let oversized = clamp_window_bounds(
-            Some(WindowBounds { x: 0, y: 0, width: 5000, height: 5000 }),
+            Some(WindowBounds {
+                x: 0,
+                y: 0,
+                width: 5000,
+                height: 5000,
+            }),
             &[PRIMARY],
         );
         assert_eq!(oversized.width, 1440);
