@@ -93,11 +93,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nio-shadow"
+version = "0.1.0"
+dependencies = [
+ "nio-core",
+ "nio-store",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nio-store"
 version = "0.1.0"
 dependencies = [
  "nio-core",
  "rusqlite",
+ "serde",
  "serde_json",
 ]
 

@@ -2,7 +2,7 @@
  * 影子比对工具（D13）：规范化 / 比较 canonical 快照，并负责以固定环境启动 TS oracle。
  *
  * CLI：
- *   tsx scripts/shadow-compare.ts --scenario <id|dir> [--actual <json>] [--update]
+ *   tsx scripts/shadow-compare.ts --scenario <id|dir> [--actual <json>] [--only-outputs <a,b>] [--update]
  *
  * 退出码：0 一致（或 --update 成功）；1 不一致（stdout 打印 JSON diff 数组）；2 参数 / IO 错误。
  */
@@ -262,6 +262,21 @@ export function compareSnapshots(
   return { equal: diffs.length === 0, diffs };
 }
 
+/**
+ * 只保留 `outputs` 中列出的键，用于 Rust 增量实现与 TS 基线做子集比对。
+ * 快照中缺失的请求键不会被补值，交给 compareSnapshots 报告 missing-key。
+ */
+export function selectOutputs(snapshot: unknown, names: readonly string[]): Record<string, unknown> {
+  if (!isPlainObject(snapshot) || !isPlainObject(snapshot.outputs)) {
+    throw new Error("快照缺少 outputs 对象");
+  }
+  const selected: Record<string, unknown> = {};
+  for (const name of names) {
+    if (Object.hasOwn(snapshot.outputs, name)) selected[name] = snapshot.outputs[name];
+  }
+  return { ...snapshot, outputs: selected };
+}
+
 function readJsonObject(filePath: string, label: string): Record<string, unknown> {
   let text: string;
   try {
@@ -371,12 +386,20 @@ interface CliArgs {
   scenario: string;
   actual?: string;
   update: boolean;
+  onlyOutputs?: string[];
+}
+
+function parseOnlyOutputs(raw: string): string[] {
+  const names = raw.split(",").map((name) => name.trim()).filter(Boolean);
+  if (names.length === 0) throw new Error("--only-outputs 缺少值");
+  return [...new Set(names)].sort(compareStrings);
 }
 
 function parseCliArgs(argv: string[]): CliArgs {
   let scenario: string | undefined;
   let actual: string | undefined;
   let update = false;
+  let onlyOutputs: string[] | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--scenario") {
@@ -391,15 +414,39 @@ function parseCliArgs(argv: string[]): CliArgs {
     } else if (arg.startsWith("--actual=")) {
       actual = arg.slice("--actual=".length);
       if (!actual) throw new Error("--actual 缺少值");
+    } else if (arg === "--only-outputs") {
+      onlyOutputs = parseOnlyOutputs(argv[++i] ?? "");
+    } else if (arg.startsWith("--only-outputs=")) {
+      onlyOutputs = parseOnlyOutputs(arg.slice("--only-outputs=".length));
     } else if (arg === "--update") {
       update = true;
     } else {
       throw new Error(`未知参数: ${arg}`);
     }
   }
-  if (!scenario) throw new Error("用法: tsx scripts/shadow-compare.ts --scenario <id|dir> [--actual <json>] [--update]");
+  if (!scenario) {
+    throw new Error(
+      "用法: tsx scripts/shadow-compare.ts --scenario <id|dir> [--actual <json>] [--only-outputs <a,b>] [--update]",
+    );
+  }
   if (update && actual) throw new Error("--update 不能与 --actual 同时使用");
-  return { scenario, actual, update };
+  if (update && onlyOutputs) throw new Error("--only-outputs 不能与 --update 同时使用");
+  return { scenario, actual, update, onlyOutputs };
+}
+
+function restrictOutputs(
+  expected: Record<string, unknown>,
+  actual: Record<string, unknown>,
+  onlyOutputs: string[] | undefined,
+): { expected: unknown; actual: unknown } {
+  if (!onlyOutputs) return { expected, actual };
+  const expectedOutputs = isPlainObject(expected.outputs) ? expected.outputs : {};
+  const missing = onlyOutputs.filter((name) => !Object.hasOwn(expectedOutputs, name));
+  if (missing.length > 0) throw new Error(`expected.json 缺少 outputs: ${missing.join(", ")}`);
+  return {
+    expected: selectOutputs(expected, onlyOutputs),
+    actual: selectOutputs(actual, onlyOutputs),
+  };
 }
 
 async function runCli(argv: string[]): Promise<number> {
@@ -415,7 +462,8 @@ async function runCli(argv: string[]): Promise<number> {
     }
     const expected = readJsonObject(expectedPath, "expected");
     const actual = readJsonObject(path.resolve(args.actual), "actual");
-    const result = compareSnapshots(expected, actual);
+    const pair = restrictOutputs(expected, actual, args.onlyOutputs);
+    const result = compareSnapshots(pair.expected, pair.actual);
     if (result.equal) {
       console.log(`shadow compare OK: ${scenarioName}`);
       return 0;
@@ -434,7 +482,8 @@ async function runCli(argv: string[]): Promise<number> {
     throw new Error(`缺少 expected.json: ${expectedPath}（可加 --update 生成基线）`);
   }
   const expected = readJsonObject(expectedPath, "expected");
-  const result = compareSnapshots(expected, actual);
+  const pair = restrictOutputs(expected, actual as unknown as Record<string, unknown>, args.onlyOutputs);
+  const result = compareSnapshots(pair.expected, pair.actual);
   if (result.equal) {
     console.log(`shadow compare OK: ${scenarioName}`);
     return 0;

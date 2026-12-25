@@ -84,7 +84,7 @@ pub struct SoftwareUpdateRecord {
     pub end_at: Option<i64>,
 }
 
-fn is_valid_gps(lat: Option<f64>, lng: Option<f64>) -> bool {
+pub fn is_valid_gps(lat: Option<f64>, lng: Option<f64>) -> bool {
     match (lat, lng) {
         (Some(lat), Some(lng)) if lat.is_finite() && lng.is_finite() => {
             lat.abs() >= 0.01 || lng.abs() >= 0.01
