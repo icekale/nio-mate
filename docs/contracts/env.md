@@ -165,6 +165,7 @@
 | `NIO_DISABLE_GPU` | 否 | `1` | 布尔：仅 "0" 关闭（缺省开启）；例外约定：仅 "0" 允许 GPU（且不追加 --disable-gpu 等开关）；缺省与其他值都禁用硬件加速。 | electron/main.ts |
 | `NIO_DEVTOOLS` | 否 | `0` | 布尔：仅 "1" 开启；仅 !app.isPackaged 且 "1" 时自动打开 DevTools。 | electron/main.ts |
 | `NIO_SKIP_LEGACY_MIGRATION` | 否 | `0` | 布尔：仅 "1" 开启；仅 "1" 跳过从相邻 nio-dash-plus 用户目录复制旧数据。 | electron/main.ts |
+| `NIO_DESKTOP_NOTIFY_FILE` | 否 | — | 仅桌面壳设置：sidecar 将库存/车况提醒追加到该 JSON 队列，由 Tauri 轮询发送系统通知；Docker 不设置。 | scripts/desktop-notify.ts |
 | `NIO_DASH_PORT` | 否 | `17861` | 仅 deploy/unraid/compose.yaml 端口映射插值使用，应用代码不读取。 | deploy/unraid/compose.yaml |
 | `NIO_DASH_SECCOMP` | 否 | `/mnt/user/appdata/nio-mate/chromium-seccomp.json` | 仅 deploy/unraid/compose.yaml seccomp 路径插值使用，应用代码不读取。 | deploy/unraid/compose.yaml |
 

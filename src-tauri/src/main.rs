@@ -10,6 +10,7 @@ mod bridge;
 mod commands;
 mod menu;
 mod migration;
+mod notifications;
 mod renewal;
 mod single_instance;
 mod state;
@@ -396,6 +397,7 @@ fn main() {
             single_instance::listen(listener, move || show_main_window(&show_handle));
             spawn_watchers(handle.clone(), state.clone(), data_dir.clone());
             renewal::spawn_scheduler(handle.clone(), state.clone());
+            notifications::spawn_poller(handle.clone(), state.clone());
             if std::env::var("NIO_DESKTOP_SMOKE").ok().as_deref() == Some("1") {
                 spawn_smoke(&handle);
             }
