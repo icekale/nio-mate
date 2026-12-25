@@ -108,11 +108,12 @@ pub async fn account_native_login(
 }
 
 #[tauri::command]
-pub async fn account_refresh(state: State<'_, Arc<AppState>>) -> Result<AccountStatus, String> {
+pub async fn account_refresh(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<AccountStatus, String> {
     let state = service_state(&state).await;
-    bridge::post_json(&state, "/api/renew", None, &[]).await?;
-    let (status, _notice) = wait_for_idle_note(&state).await?;
-    Ok(status)
+    crate::renewal::renew_now(app, state).await
 }
 
 #[tauri::command]

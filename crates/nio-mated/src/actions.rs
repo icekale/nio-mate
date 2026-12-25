@@ -383,6 +383,46 @@ pub async fn execute_action(
                 Err(message) => finish(state, &message),
             }
         }
+        SessionAction::ApplyRenewal(login) => {
+            let prior = state.core.lock().unwrap().session.account().cloned();
+            let Some(prior) = prior else {
+                finish(state, "");
+                return;
+            };
+            let site = SiteLogin {
+                login,
+                state: prior.state.clone(),
+            };
+            let next = checked(&prior, Some(&site), now);
+            {
+                let mut core = state.core.lock().unwrap();
+                if matches!(next.result, AccountResult::Reauth) {
+                    core.session.verification = None;
+                }
+                if let Err(err) = core.session.persist(Some(next)) {
+                    core.session.notice = format!("无法保存会话：{err}");
+                    core.session.finish_visit();
+                    return;
+                }
+                core.session.notice.clear();
+            }
+            if !matches!(
+                state
+                    .core
+                    .lock()
+                    .unwrap()
+                    .session
+                    .account()
+                    .map(|a| a.result),
+                Some(AccountResult::Reauth)
+            ) {
+                if let Err(message) = verify_and_select(state, None).await {
+                    finish(state, &message);
+                    return;
+                }
+            }
+            finish(state, "");
+        }
         SessionAction::Renew | SessionAction::Verify => {
             let prior = state.core.lock().unwrap().session.account().cloned();
             let Some(prior) = prior else {

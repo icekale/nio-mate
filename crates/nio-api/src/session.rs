@@ -200,6 +200,7 @@ pub fn is_session_route(path: &str) -> bool {
             | "/api/login/code"
             | "/api/login/native"
             | "/api/renew"
+            | "/api/renew/apply"
             | "/api/cancel"
     )
 }
