@@ -79,16 +79,11 @@ fn streams_ready_line_before_worker_exits() {
         "printf '{\"type\":\"ready\"}\\n'; sleep 0.2; printf '{\"type\":\"done\",\"result\":null}\\n'".into(),
     ];
     let (tx, rx) = std::sync::mpsc::channel();
-    let out = run_sidecar_with_lines(
-        &spec,
-        None,
-        Arc::new(AtomicBool::new(false)),
-        move |line| {
-            if line.contains("\"ready\"") {
-                let _ = tx.send(());
-            }
-        },
-    )
+    let out = run_sidecar_with_lines(&spec, None, Arc::new(AtomicBool::new(false)), move |line| {
+        if line.contains("\"ready\"") {
+            let _ = tx.send(());
+        }
+    })
     .unwrap();
     assert_eq!(out.status, Some(0));
     assert!(rx.try_recv().is_ok());

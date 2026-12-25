@@ -48,10 +48,12 @@ function apply(account: SavedAccount | null) {
   if (extraTimer) { clearInterval(extraTimer); extraTimer = undefined; }
   services?.stop();
   profile = nextProfile;
+  const envFile = process.env.NIO_SIDECAR_ENV_FILE?.trim()
+    || path.join(dataRoot, "profiles", nextProfile, "config.env");
   services = createAppServices({
-    staticDir: "/app/web",
+    staticDir: process.env.NIO_WEB_DIR?.trim() || "/app/web",
     dataDir: path.join(dataRoot, "data"),
-    envFile: path.join(dataRoot, "profiles", nextProfile, "config.env"),
+    envFile,
     enableScheduler: true,
     deferInitialTick: true,
     skipVehicleScheduler: true,

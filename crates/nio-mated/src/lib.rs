@@ -50,11 +50,18 @@ fn cached_verification(data_dir: &Path, session: &SessionCore) -> Option<serde_j
         return None;
     }
     let meta: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(data_dir.join("last-fetch.json")).ok()?).ok()?;
+        serde_json::from_str(&std::fs::read_to_string(data_dir.join("last-fetch.json")).ok()?)
+            .ok()?;
     let payload: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(data_dir.join("vehicle.json")).ok()?).ok()?;
-    let source = meta.get("source").and_then(serde_json::Value::as_str).unwrap_or("status");
-    let at = meta.get("at").and_then(serde_json::Value::as_i64).unwrap_or(0);
+    let source = meta
+        .get("source")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("status");
+    let at = meta
+        .get("at")
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or(0);
     let stale = meta.get("ok").and_then(serde_json::Value::as_bool) != Some(true);
     Some(serde_json::json!({
         "status": "ok",
@@ -86,14 +93,22 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     let db_dir = config.data_dir.join("data");
     let store = Store::open_data_dir(&db_dir).map_err(|e| e.to_string())?;
     let inner = Arc::new(StoreWorkspace::new(store, profile.clone(), vehicle_id));
-    let workspace = Arc::new(workspace::DaemonWorkspace::new(
+    let env_file = std::env::var("NIO_ENV_FILE")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            config
+                .data_dir
+                .join("profiles")
+                .join(&profile)
+                .join("config.env")
+        });
+    let workspace = Arc::new(workspace::DaemonWorkspace::new_with_data_dir(
         inner,
-        config
-            .data_dir
-            .join("profiles")
-            .join(&profile)
-            .join("config.env"),
+        env_file,
         config.data_dir.join("card-layout.json"),
+        db_dir.clone(),
     ));
     let actions = Arc::new(DaemonActions::new(config.sidecar.clone()));
     Ok(build_state_with_actions(

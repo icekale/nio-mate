@@ -1,6 +1,6 @@
 use crate::guards::{
-    auth_cookie_header, cookie_header_value, local_request, login_csp, login_page, may_access,
-    module_csp, page_csp, password_matches, same_origin, AuthFailures, PORT,
+    auth_cookie_header, cookie_header_value, local_request_for_port, login_csp, login_page,
+    may_access, module_csp, page_csp, password_matches, same_origin, AuthFailures, PORT,
 };
 use crate::session::{is_session_route, Phase, SessionCore};
 use axum::body::{to_bytes, Body};
@@ -100,6 +100,8 @@ pub struct AppState {
     pub actions: Option<Arc<dyn SessionActions>>,
     pub web_dir: PathBuf,
     pub data_dir: PathBuf,
+    /// Actual loopback port served by this instance; defaults to [`PORT`] for tests/router-only use.
+    pub listen_port: std::sync::atomic::AtomicU16,
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -312,7 +314,7 @@ async fn route(
     let origin = header_str(&headers, "origin").map(str::to_string);
     let sec_fetch_mode = header_str(&headers, "sec-fetch-mode").map(str::to_string);
     let sec_fetch_site = header_str(&headers, "sec-fetch-site").map(str::to_string);
-    if !local_request(
+    if !local_request_for_port(
         host.as_deref(),
         origin.as_deref(),
         &method_str,
@@ -320,6 +322,7 @@ async fn route(
         sec_fetch_mode.as_deref(),
         sec_fetch_site.as_deref(),
         auth_required,
+        state.listen_port.load(std::sync::atomic::Ordering::Relaxed),
     ) {
         return reply(StatusCode::FORBIDDEN, json!({}));
     }
@@ -452,6 +455,9 @@ async fn handle_workspace(
         )
     };
     if !active {
+        if path.starts_with("/data/") {
+            return reply(StatusCode::NOT_FOUND, json!({}));
+        }
         return reply(StatusCode::UNAUTHORIZED, json!({}));
     }
     if method != Method::GET {
@@ -467,7 +473,7 @@ async fn handle_workspace(
             );
         }
     }
-    let x_vehicle = header_str(headers, "x-vehicle");
+    let x_vehicle = header_str(headers, "x-vehicle").filter(|value| !value.is_empty());
     let bound_photo = method == Method::GET
         && path.starts_with("/api/vehicle-photos/")
         && url::form_urlencoded::parse(query.as_bytes())
@@ -475,7 +481,16 @@ async fn handle_workspace(
             .map(|(_, v)| v.into_owned())
             .as_deref()
             == key.as_deref();
-    if x_vehicle != key.as_deref() && !bound_photo {
+    // Desktop main-window requests use the currently selected vehicle implicitly. Explicit
+    // X-Vehicle headers (iframe modules / after a switch) must still match the active scope.
+    if let Some(requested) = x_vehicle {
+        if Some(requested) != key.as_deref() && !bound_photo {
+            return reply(
+                StatusCode::CONFLICT,
+                json!({"error": "当前车辆已切换，请刷新页面"}),
+            );
+        }
+    } else if header_str(headers, "x-desktop") != Some("1") && !bound_photo {
         return reply(
             StatusCode::CONFLICT,
             json!({"error": "当前车辆已切换，请刷新页面"}),
@@ -542,7 +557,10 @@ async fn handle_session_write(
         let bytes = to_bytes(body, 64 * 1024).await.unwrap_or_default();
         let input: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({}));
         let Some(actions) = state.actions.as_ref() else {
-            return reply(StatusCode::NOT_IMPLEMENTED, json!({"error": "当前版本不支持协议登录"}));
+            return reply(
+                StatusCode::NOT_IMPLEMENTED,
+                json!({"error": "当前版本不支持协议登录"}),
+            );
         };
         return match actions.send_code(input).await {
             Ok(result) => reply(StatusCode::OK, result),
@@ -585,7 +603,9 @@ async fn handle_session_write(
             }
             "/api/login/native" => {
                 core.session.start_native_login();
-                pending_action = Some(SessionAction::NativeLogin(native_input.unwrap_or(Value::Null)));
+                pending_action = Some(SessionAction::NativeLogin(
+                    native_input.unwrap_or(Value::Null),
+                ));
             }
             "/api/logout" => {
                 if core.session.logout().is_err() {
@@ -700,12 +720,21 @@ fn state_with_actions(
         actions,
         web_dir: web_dir.as_ref().to_path_buf(),
         data_dir: data_dir.as_ref().to_path_buf(),
+        listen_port: std::sync::atomic::AtomicU16::new(PORT),
     })
 }
 
-/// Starts the Docker session server on `0.0.0.0:17861`.
+/// Starts the session server. Docker keeps the historical `0.0.0.0` bind; the desktop daemon
+/// sets `NIO_BIND_HOST=127.0.0.1` so only loopback can reach it.
 pub async fn serve(state: Arc<AppState>, port: u16) -> std::io::Result<()> {
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
+    state
+        .listen_port
+        .store(port, std::sync::atomic::Ordering::Relaxed);
+    let host = std::env::var("NIO_BIND_HOST")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "0.0.0.0".to_string());
+    let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
     axum::serve(listener, router(state)).await
 }
 
@@ -741,7 +770,7 @@ async fn handle_screen(state: Arc<AppState>, mut request: Request<Body>) -> Resp
     let cookie = cookie_of(&headers).map(str::to_string);
     let sec_fetch_mode = header_str(&headers, "sec-fetch-mode").map(str::to_string);
     let sec_fetch_site = header_str(&headers, "sec-fetch-site").map(str::to_string);
-    if !local_request(
+    if !local_request_for_port(
         host.as_deref(),
         origin.as_deref(),
         "GET",
@@ -749,6 +778,7 @@ async fn handle_screen(state: Arc<AppState>, mut request: Request<Body>) -> Resp
         sec_fetch_mode.as_deref(),
         sec_fetch_site.as_deref(),
         auth_required,
+        state.listen_port.load(std::sync::atomic::Ordering::Relaxed),
     ) || origin.is_none()
         || !same_origin(host.as_deref(), origin.as_deref())
     {

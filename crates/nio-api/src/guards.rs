@@ -25,9 +25,33 @@ pub fn local_request(
     sec_fetch_site: Option<&str>,
     auth_required: bool,
 ) -> bool {
+    local_request_for_port(
+        host,
+        origin,
+        method,
+        url,
+        sec_fetch_mode,
+        sec_fetch_site,
+        auth_required,
+        PORT,
+    )
+}
+
+/// Same guard as [`local_request`], allowing the desktop daemon to bind a different loopback port.
+#[allow(clippy::too_many_arguments)]
+pub fn local_request_for_port(
+    host: Option<&str>,
+    origin: Option<&str>,
+    method: &str,
+    url: &str,
+    sec_fetch_mode: Option<&str>,
+    sec_fetch_site: Option<&str>,
+    auth_required: bool,
+    port: u16,
+) -> bool {
     if !auth_required {
-        let expected = format!("127.0.0.1:{PORT}");
-        let expected_localhost = format!("localhost:{PORT}");
+        let expected = format!("127.0.0.1:{port}");
+        let expected_localhost = format!("localhost:{port}");
         let host = host.unwrap_or("");
         if host != expected && host != expected_localhost {
             return false;

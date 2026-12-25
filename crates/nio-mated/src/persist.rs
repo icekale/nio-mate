@@ -1,7 +1,7 @@
 use nio_core::VehicleLogPosition;
 use nio_fetch::{
-    append_snapshot_history, matches_vehicle, normalize_rvs_payload, snapshot_from_payload, VehicleSnapshot,
-    HISTORY_MAX_POINTS,
+    append_snapshot_history, matches_vehicle, normalize_rvs_payload, snapshot_from_payload,
+    VehicleSnapshot, HISTORY_MAX_POINTS,
 };
 use nio_store::Store;
 use serde_json::{json, Value};
