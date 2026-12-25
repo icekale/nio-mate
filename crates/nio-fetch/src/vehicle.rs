@@ -1,0 +1,299 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub const HISTORY_MAX_POINTS: usize = 2000;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VehicleSnapshot {
+    pub ts: i64,
+    pub soc: f64,
+    pub range: f64,
+    pub actual_range: f64,
+    pub mileage: f64,
+    pub lat: f64,
+    pub lng: f64,
+    pub inside_temp: f64,
+    pub outside_temp: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vehicle_state: Option<f64>,
+}
+
+fn is_valid_gps(lat: f64, lng: f64) -> bool {
+    lat.is_finite()
+        && lng.is_finite()
+        && lat.abs() <= 90.0
+        && lng.abs() <= 180.0
+        && !(lat == 0.0 && lng == 0.0)
+}
+
+const A: f64 = 6_378_245.0;
+const EE: f64 = 0.006_693_421_622_965_943;
+
+fn transform_lat(lng: f64, lat: f64) -> f64 {
+    let pi = std::f64::consts::PI;
+    let mut ret =
+        -100.0 + 2.0 * lng + 3.0 * lat + 0.2 * lat * lat + 0.1 * lng * lat + 0.2 * lng.abs().sqrt();
+    ret += ((20.0 * (6.0 * lng * pi).sin() + 20.0 * (2.0 * lng * pi).sin()) * 2.0) / 3.0;
+    ret += ((20.0 * (lat * pi).sin() + 40.0 * ((lat / 3.0) * pi).sin()) * 2.0) / 3.0;
+    ret += ((160.0 * ((lat / 12.0) * pi).sin() + 320.0 * ((lat * pi) / 30.0).sin()) * 2.0) / 3.0;
+    ret
+}
+
+fn transform_lng(lng: f64, lat: f64) -> f64 {
+    let pi = std::f64::consts::PI;
+    let mut ret =
+        300.0 + lng + 2.0 * lat + 0.1 * lng * lng + 0.1 * lng * lat + 0.1 * lng.abs().sqrt();
+    ret += ((20.0 * (6.0 * lng * pi).sin() + 20.0 * (2.0 * lng * pi).sin()) * 2.0) / 3.0;
+    ret += ((20.0 * (lng * pi).sin() + 40.0 * ((lng / 3.0) * pi).sin()) * 2.0) / 3.0;
+    ret += ((150.0 * ((lng / 12.0) * pi).sin() + 300.0 * ((lng / 30.0) * pi).sin()) * 2.0) / 3.0;
+    ret
+}
+
+pub fn gcj02_to_wgs84(lng: f64, lat: f64) -> (f64, f64) {
+    let pi = std::f64::consts::PI;
+    let d_lat = transform_lat(lng - 105.0, lat - 35.0);
+    let d_lng = transform_lng(lng - 105.0, lat - 35.0);
+    let rad_lat = (lat / 180.0) * pi;
+    let mut magic = rad_lat.sin();
+    magic = 1.0 - EE * magic * magic;
+    let sqrt_magic = magic.sqrt();
+    let adj_lat = (d_lat * 180.0) / (((A * (1.0 - EE)) / (magic * sqrt_magic)) * pi);
+    let adj_lng = (d_lng * 180.0) / ((A / sqrt_magic) * rad_lat.cos() * pi);
+    (
+        ((lng - adj_lng) * 1e6).round() / 1e6,
+        ((lat - adj_lat) * 1e6).round() / 1e6,
+    )
+}
+
+/// Converts NIO's GCJ-02 coordinates to WGS-84; outside China they pass through.
+pub fn map_coords_from_gcj02(lat: f64, lng: f64) -> (f64, f64) {
+    if !lat.is_finite() || !lng.is_finite() {
+        return (lat, lng);
+    }
+    if !(72.0..=138.0).contains(&lng) || !(0.8..=56.0).contains(&lat) {
+        return (lat, lng);
+    }
+    let (wgs_lng, wgs_lat) = gcj02_to_wgs84(lng, lat);
+    (wgs_lat, wgs_lng)
+}
+
+fn num(value: Option<&Value>) -> Option<f64> {
+    value.and_then(Value::as_f64).filter(|v| v.is_finite())
+}
+
+const RVS_FIELD_MAP: [(&str, &str); 23] = [
+    ("soc", "soc_status"),
+    ("position", "position_status"),
+    ("exterior", "exterior_status"),
+    ("hvac", "hvac_status"),
+    ("door", "door_status"),
+    ("window", "window_status"),
+    ("connection", "connection_status"),
+    ("heating", "heating_status"),
+    ("maintain", "maintain_status"),
+    ("fota", "fota_status"),
+    ("offcar_mode_status", "offcar_mode_status"),
+    ("tyre", "tyre_status"),
+    ("lv_batt", "lv_batt_status"),
+    ("device_status", "device_status"),
+    ("charge_status_order", "charge_status_order"),
+    ("light", "light_status"),
+    ("key", "key_status"),
+    ("special", "special_status"),
+    ("trip_share", "trip_share_status"),
+    ("remote_operate", "remote_operate_status"),
+    ("offcar_power_swap", "offcar_power_swap_status"),
+    ("box", "box_status"),
+    ("frdg", "frdg_status"),
+];
+
+const RVS_DIRECT_KEYS: [&str; 17] = [
+    "light_status",
+    "key_status",
+    "special_status",
+    "trip_share_status",
+    "nearby_car_ctrl",
+    "power_swap_order",
+    "remote_operate_status",
+    "offcar_power_swap_status",
+    "box_status",
+    "frdg_status",
+    "mix_auth_status",
+    "tyre_status",
+    "window_status",
+    "maintain_status",
+    "lv_batt_status",
+    "device_status",
+    "charge_status_order",
+];
+
+/// Normalizes icar.nio.com RVS status responses into the `data.status.*` shape used by
+/// the dashboard and persisted files (mirrors `normalizeRvsVehiclePayload`).
+pub fn normalize_rvs_payload(payload: &Value) -> Value {
+    let Some(data) = payload.get("data").and_then(Value::as_object) else {
+        return payload.clone();
+    };
+    let mut status = data
+        .get("status")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for (from, to) in RVS_FIELD_MAP {
+        if let Some(value) = data.get(from).filter(|v| v.is_object()) {
+            if !status.get(to).is_some_and(Value::is_object) {
+                status.insert(to.to_string(), value.clone());
+            }
+        }
+        if let Some(value) = data.get(to).filter(|v| v.is_object()) {
+            if !status.get(to).is_some_and(Value::is_object) {
+                status.insert(to.to_string(), value.clone());
+            }
+        }
+    }
+    for key in RVS_DIRECT_KEYS {
+        if let Some(value) = data.get(key).filter(|v| v.is_object()) {
+            if !status.get(key).is_some_and(Value::is_object) {
+                status.insert(key.to_string(), value.clone());
+            }
+        }
+    }
+    if let Some(vehicle_id) = data
+        .get("vehicle_id")
+        .or_else(|| status.get("vehicle_id"))
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty())
+    {
+        if !status.contains_key("vehicle_id") {
+            status.insert("vehicle_id".to_string(), Value::String(vehicle_id.to_string()));
+        }
+    }
+    if status.is_empty() {
+        return payload.clone();
+    }
+    let mut next_data = data.clone();
+    next_data.insert("status".to_string(), Value::Object(status));
+    let mut next = payload.clone();
+    if let Some(obj) = next.as_object_mut() {
+        obj.insert("data".to_string(), Value::Object(next_data));
+    }
+    next
+}
+
+fn status_of(payload: &Value) -> Option<&serde_json::Map<String, Value>> {
+    let data = payload.get("data")?.as_object()?;
+    if let Some(status) = data.get("status").and_then(Value::as_object) {
+        return Some(status);
+    }
+    Some(data)
+}
+
+pub fn matches_vehicle(payload: &Value, expected: &str, require_id: bool) -> bool {
+    let Some(data) = payload.get("data").and_then(Value::as_object) else {
+        return !require_id;
+    };
+    let mut ids = Vec::new();
+    if let Some(id) = data
+        .get("vehicle_id")
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty())
+    {
+        ids.push(id);
+    }
+    if let Some(id) = data
+        .get("status")
+        .and_then(Value::as_object)
+        .and_then(|s| s.get("vehicle_id"))
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty())
+    {
+        ids.push(id);
+    }
+    (!require_id || !ids.is_empty()) && ids.iter().all(|id| *id == expected)
+}
+
+pub fn snapshot_from_payload(payload: &Value) -> Result<VehicleSnapshot, String> {
+    let status =
+        status_of(payload).ok_or_else(|| "车辆数据缺少 soc_status，无法显示电量".to_string())?;
+    let soc_status = status
+        .get("soc_status")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "车辆数据缺少 soc_status，无法显示电量".to_string())?;
+    let soc = num(soc_status.get("soc"))
+        .ok_or_else(|| "车辆数据缺少 soc_status，无法显示电量".to_string())?;
+    if !(0.0..=100.0).contains(&soc) {
+        return Err("本次未取得有效电量，保留上次采样".to_string());
+    }
+    let position = status.get("position_status").and_then(Value::as_object);
+    let raw_lat = position.and_then(|p| num(p.get("latitude"))).unwrap_or(0.0);
+    let raw_lng = position
+        .and_then(|p| num(p.get("longitude")))
+        .unwrap_or(0.0);
+    let (lat, lng) = map_coords_from_gcj02(raw_lat, raw_lng);
+    let pos_ts = position
+        .and_then(|p| num(p.get("sample_time")))
+        .unwrap_or(0.0);
+    let soc_ts = num(soc_status.get("sample_time")).unwrap_or(0.0);
+    let has_pos = is_valid_gps(lat, lng);
+    let sampled = if has_pos && pos_ts != 0.0 {
+        pos_ts
+    } else {
+        soc_ts
+    };
+    let ts = if sampled != 0.0 {
+        (if sampled < 1e11 {
+            sampled * 1000.0
+        } else {
+            sampled
+        }) as i64
+    } else {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0)
+    };
+    let exterior = status.get("exterior_status").and_then(Value::as_object);
+    let hvac = status.get("hvac_status").and_then(Value::as_object);
+    Ok(VehicleSnapshot {
+        ts,
+        soc,
+        range: num(soc_status.get("remaining_range")).unwrap_or(0.0),
+        actual_range: num(soc_status.get("remaining_actual_range")).unwrap_or(0.0),
+        mileage: exterior.and_then(|e| num(e.get("mileage"))).unwrap_or(0.0),
+        lat,
+        lng,
+        inside_temp: hvac.and_then(|h| num(h.get("temperature"))).unwrap_or(0.0),
+        outside_temp: hvac
+            .and_then(|h| num(h.get("outside_temperature")))
+            .unwrap_or(0.0),
+        vehicle_state: exterior.and_then(|e| num(e.get("vehicle_state"))),
+    })
+}
+
+pub fn snapshot_history_key(snapshot: &VehicleSnapshot) -> String {
+    format!(
+        "{}:{}:{}",
+        snapshot.ts,
+        (snapshot.lat * 1e4).round() as i64,
+        (snapshot.lng * 1e4).round() as i64
+    )
+}
+
+pub fn append_snapshot_history(
+    stored: &[VehicleSnapshot],
+    current: &VehicleSnapshot,
+    max_points: usize,
+) -> Vec<VehicleSnapshot> {
+    let key = snapshot_history_key(current);
+    if stored.iter().any(|p| snapshot_history_key(p) == key) {
+        let start = stored.len().saturating_sub(max_points);
+        return stored[start..].to_vec();
+    }
+    let mut next = stored.to_vec();
+    next.push(current.clone());
+    next.sort_by_key(|s| s.ts);
+    if next.len() > max_points {
+        next = next[next.len() - max_points..].to_vec();
+    }
+    next
+}

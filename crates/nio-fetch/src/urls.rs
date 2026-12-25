@@ -1,0 +1,129 @@
+use md5::{Digest, Md5};
+use url::Url;
+
+pub const APP_VERSION: &str = "6.9.0";
+pub const SIGN_SECRET_SUFFIX: &str = "2bc9b00fdcf8f7ded6d77afdd7077e79";
+pub const VEHICLE_FIELDS: [&str; 13] = [
+    "offcar_mode_status",
+    "special",
+    "connection",
+    "exterior",
+    "position",
+    "soc",
+    "hvac",
+    "ac_status",
+    "door",
+    "window",
+    "light_status",
+    "tyre",
+    "fota",
+];
+
+pub fn md5_hex(input: &str) -> String {
+    let digest = Md5::digest(input.as_bytes());
+    let mut out = String::with_capacity(32);
+    for byte in digest {
+        use std::fmt::Write;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+pub fn vehicle_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
+    let encoded: String = url::form_urlencoded::byte_serialize(vehicle_id.as_bytes())
+        .collect::<String>()
+        .replace('+', "%20");
+    let mut url = Url::parse(&format!(
+        "https://icar.nio.com/api/2/rvs/vehicle/{encoded}/status"
+    ))?;
+    {
+        let mut query = url.query_pairs_mut();
+        for field in VEHICLE_FIELDS {
+            query.append_pair("field", field);
+        }
+    }
+    Ok(url)
+}
+
+pub fn widget_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
+    let mut url = Url::parse("https://app.nio.com/app/api/icar/v2/widget/info")?;
+    {
+        let mut query = url.query_pairs_mut();
+        query.append_pair("vehicle_id", vehicle_id);
+        query.append_pair("widget_size", "large");
+        query.append_pair(
+            "widget_functions",
+            "rvs_set_doorlock,rvs_set_air_conditioner,rvs_set_tailgate,rvs_exe_findme",
+        );
+    }
+    Ok(url)
+}
+
+fn js_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
+}
+
+fn set_param(pairs: &mut Vec<(String, String)>, key: &str, value: &str) {
+    let mut found = false;
+    let mut i = 0;
+    while i < pairs.len() {
+        if pairs[i].0 == key {
+            if !found {
+                pairs[i].1 = value.to_string();
+                found = true;
+                i += 1;
+            } else {
+                pairs.remove(i);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    if !found {
+        pairs.push((key.to_string(), value.to_string()));
+    }
+}
+
+/// NIO vehicle status GET signing: sorted decoded query + constants + secret + bearer.
+pub fn signed_vehicle_get(
+    input: &str,
+    token: &str,
+    device_id: &str,
+    now_ms: i64,
+) -> Result<Url, String> {
+    let mut url = Url::parse(input).map_err(|e| e.to_string())?;
+    let mut pairs: Vec<(String, String)> = url
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    pairs.retain(|(k, _)| k != "sign");
+    set_param(&mut pairs, "app_id", "10002");
+    set_param(&mut pairs, "app_ver", APP_VERSION);
+    set_param(&mut pairs, "device_id", device_id);
+    set_param(&mut pairs, "region", "cn");
+    set_param(&mut pairs, "lang", "zh-CN");
+    set_param(&mut pairs, "timestamp", &(now_ms / 1000).to_string());
+
+    let mut sorted = pairs.clone();
+    sorted.sort_by(|(ka, va), (kb, vb)| js_cmp(ka, kb).then_with(|| js_cmp(va, vb)));
+    let canonical = sorted
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("&");
+    let material = format!(
+        "GET{}?{canonical}{SIGN_SECRET_SUFFIX}Bearer {token}",
+        url.path()
+    );
+    let sign = md5_hex(&material);
+    set_param(&mut pairs, "sign", &sign);
+
+    url.set_query(None);
+    {
+        let mut query = url.query_pairs_mut();
+        for (k, v) in &pairs {
+            query.append_pair(k, v);
+        }
+    }
+    Ok(url)
+}
