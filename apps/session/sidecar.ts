@@ -4,7 +4,6 @@ import path from "node:path";
 import { createAppServices } from "../../scripts/app-server.js";
 import { enqueueDesktopNotification } from "../../scripts/desktop-notify.js";
 import { setStockWatchAlertHandler } from "../../scripts/stock-watch.js";
-import { enrichVehicleFromExtraApis } from "../../scripts/vehicle-extra.js";
 import { NioSession, setDesktopSession } from "../../scripts/nio-session.js";
 import { AccountStore, type SavedAccount } from "./storage.js";
 
@@ -39,7 +38,6 @@ function apply(account: SavedAccount | null) {
   setDesktopSession(login ? session : null);
   if (login) process.env.NIO_APP_MODE = "docker";
   const nextProfile = login?.profile ?? "";
-  if (extraTimer) { clearInterval(extraTimer); extraTimer = undefined; }
   if (!nextProfile) {
     services?.stop();
     services = undefined;
@@ -47,7 +45,6 @@ function apply(account: SavedAccount | null) {
     return;
   }
   if (services && nextProfile === profile) return;
-  if (extraTimer) { clearInterval(extraTimer); extraTimer = undefined; }
   services?.stop();
   profile = nextProfile;
   const envFile = process.env.NIO_SIDECAR_ENV_FILE?.trim()
@@ -61,14 +58,9 @@ function apply(account: SavedAccount | null) {
     skipVehicleScheduler: true,
     onDataUpdated: () => {},
   });
-  // The Rust daemon owns vehicle polling and renewal; the sidecar still needs
-  // the change-order schedule and the extra journey/daily APIs that the Rust
-  // poller does not call.
-  const created = services;
-  created.rescheduleChange(true);
-  void refreshExtra(created);
-  extraTimer = setInterval(() => void refreshExtra(created), EXTRA_INTERVAL_MS);
-  extraTimer.unref?.();
+  // The Rust daemon owns vehicle polling, renewal and extra journey/daily enrichment;
+  // the sidecar still needs the change-order schedule.
+  services.rescheduleChange(true);
 }
 
 setStockWatchAlertHandler((items) => {
@@ -82,18 +74,6 @@ setStockWatchAlertHandler((items) => {
     enqueueDesktopNotification(title, body, "stock");
   }
 });
-
-const EXTRA_INTERVAL_MS = 10 * 60_000;
-let extraTimer: ReturnType<typeof setInterval> | undefined;
-
-async function refreshExtra(owner: ReturnType<typeof createAppServices>) {
-  if (services !== owner) return;
-  try {
-    await enrichVehicleFromExtraApis({});
-  } catch (err) {
-    console.warn("[nio-sidecar] extra refresh failed", err instanceof Error ? err.message : err);
-  }
-}
 
 // Initial session load, then poll the encrypted session for updates written by the Rust daemon.
 apply(readAccount());
