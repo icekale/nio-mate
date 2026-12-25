@@ -35,6 +35,7 @@ interface RouteSpec {
  */
 const APP_ROUTES: RouteSpec[] = [
   { path: "/health", methods: ["get"] },
+  { path: "/__internal/fetch-log", methods: ["post"], openapi: false },
   { path: "/api/fetch-log", methods: ["get"] },
   { path: "/fetch-log", methods: ["get"] },
   { path: "/api/storage-files", methods: ["get"] },

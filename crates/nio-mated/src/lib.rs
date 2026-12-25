@@ -1,6 +1,7 @@
 pub mod actions;
 pub mod fetch;
 pub mod persist;
+pub mod quick_auth;
 pub mod sidecar;
 pub mod vehicle_alerts;
 pub mod vehicle_extra;

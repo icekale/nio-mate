@@ -73,6 +73,8 @@
 - `/screen` WebSocket 升级条件（见 §4）：`req.url === '/screen'`、`localRequest(req)`、`Origin` 存在且 `sameOrigin(req)`、`phase === 'login'`、`mayView(req)`、当前无其他 viewer；任一不满足则直接销毁 socket。
 - 只读 API Token：当前未实现，本契约不包含；访问控制仅上述 Host/Origin、`NIO_WEB_PASSWORD` 与 Cookie。
 
+内部路由 `POST /__internal/fetch-log` 仅监听回环的 sidecar（`scripts/app-server.ts`）提供，供 Rust 快速更新成功后追加 `fetch-log` 条目（`{ slot, level, message }`）；Rust 代理不转发 `/__internal/*`。
+
 ### 2.4 请求体上限
 
 所有 JSON 类请求体按 UTF-8 读取并 `JSON.parse`；app-server 不校验 `Content-Type`。超限行为因路由而异（与源码一致）：
@@ -82,6 +84,7 @@
 | 备份包导入 `POST /api/backup` | 20,000,000 | `scripts/app-server.ts` 局部 `readBodyLimited` 默认 `limit = 20_000_000`（`readBackupBundle` 导出时单文件也限制 `size <= 20_000_000`） | 400 `{ ok: false, error: "备份文件过大" }` |
 | 车辆照片上传 `PUT /api/vehicle-photos/{angle}` | 12,582,912（12 × 1024 × 1024） | `scripts/vehicle-photos.ts` `MAX_BYTES` | 413 `{ ok: false, error: "图片超过 12 MB" }`（`Content-Length` 预检或实际读取超限都会触发） |
 | 快速更新 `POST /api/quick-auth` | 1,048,576（1024 × 1024） | `scripts/app-server.ts` 内联 `readBodyLimited(req, 1024 * 1024)` | 400 `{ ok: false, error: "请求格式不对" }` |
+| 内部拉取日志 `POST /__internal/fetch-log`（仅 sidecar 回环，不经代理暴露） | 65,536（64 × 1024） | `scripts/app-server.ts` `INTERNAL_LOG_BODY_BYTES` | 400 `{ ok: false, error: "bad_request" }` |
 | 库存监控 `PUT /api/stock-watch/auth`、`PUT /api/stock-watch/poll-sec` | 524,288（512 × 1024） | `scripts/stock-watch-api.ts` `MAX_STOCK_BODY_BYTES`（经 `scripts/http-body.ts` `readBodyLimited`） | 413 `{ ok: false, error: "请求体过大" }` |
 | 配置写入 `PUT /api/config/{section}`、`PUT /config/{section}` | 262,144（256 × 1024） | `scripts/env-config-api.ts` `MAX_CONFIG_BODY_BYTES` | 413 `{ ok: false, error: "请求体过大" }` |
 | 卡片布局 `PUT /api/card-layout` | 65,536（64 × 1024） | `scripts/card-layout-api.ts` `MAX_LAYOUT_BODY_BYTES` | 413 `{ ok: false, error: "请求体过大" }` |
@@ -261,8 +264,8 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 福利 / 盲盒 / 活动 / Radio / 签到抓取与调度 | `/api/welfare`、`/api/welfare/refresh`（福利）；盲盒 / 活动 / Radio / 签到抓取与调度为内部任务，无独立 app-server 路由 | **Node sidecar**（Phase 4 保留，Phase 6 复审） | 与 `NIO_WELFARE_AUTO_*`、`NIO_MYSTERY_BOX_*`、`NIO_ACTIVITY_*` 等环境变量绑定；Docker 访问保持同源代理到 sidecar，Phase 6 再裁决迁 Rust 或退役。 |
 | 库存监控 | `/api/stock-watch`、`/api/stock-watch/check`、`/api/stock-watch/auth`、`/api/stock-watch/poll-sec`、`/api/stock-watch/ack-alert`、`/data/stock-watch.json` | **Node sidecar**（Phase 4 保留，Phase 6 复审） | 含其调度器与 `stock-watch.json` 数据文件特判。 |
 | 车辆照片 | `/api/vehicle-photos`、`/api/vehicle-photos/{angle}` | **Node sidecar**（Phase 4 保留，Phase 6 复审） | 图片校验 / 存储；Docker 的 `?vehicle=` 绑定照片例外由 session 代理保留。 |
-| 快速更新 | `/api/quick-auth` | **Node sidecar**（Phase 4 保留，Phase 6 复审） | 解析 HAR / 槽位并改写 `config.env`、触发拉取；Phase 6 复审。 |
-| 认证槽位 | `/api/auth-slots` | **Node sidecar**（Phase 4 保留，Phase 6 复审） | 读取 `auth-slots.json` 快照；Phase 6 复审。 |
+| 快速更新 | `/api/quick-auth` | **Rust 核心**（Phase 6 迁移） | 解析 HAR / 槽位、改写 `config.env`、导入 `power.json`，经 sidecar 回环写 `fetch-log` 并触发换电拉取。 |
+| 认证槽位 | `/api/auth-slots` | **Rust 核心**（Phase 6 迁移） | 读取请求作用域内 `auth-slots.json` 快照。 |
 | legacy 部署 | `fetch-all.ts --serve` + nginx + QNAP 脚本 | **退役（D7）** | 不迁移、不作为等价基线；`deploy/nginx.conf`、`deploy/qnap-setup.sh`、`deploy/qnap-cron-fetch.sh` 随单服务收敛删除。 |
 
 ## 7. 版本策略
