@@ -224,7 +224,10 @@ impl DaemonWorkspace {
             env_file,
             card_layout_file,
             data_dir,
-            sidecar_url: None,
+            sidecar_url: std::env::var("NIO_SIDECAR_HTTP_URL")
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty()),
         }
     }
 
@@ -621,6 +624,17 @@ impl DaemonWorkspace {
         }
         if target == "all" || target == "change" {
             flags.change.store(true, Ordering::SeqCst);
+            if let Some(base) = self
+                .sidecar_url
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                let url = format!("{}/trigger/change", base.trim_end_matches('/'));
+                tokio::spawn(async move {
+                    let _ = reqwest::Client::new().post(url).send().await;
+                });
+            }
         }
         Some(json_response(
             200,
@@ -652,6 +666,68 @@ impl DaemonWorkspace {
                 "logs": []
             }),
         ))
+    }
+}
+
+fn handle_data(data_dir: &std::path::Path, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
+    if !request.path.starts_with("/data/") {
+        return None;
+    }
+    if request.method != "GET" {
+        return Some(json_response(405, json!({"ok": false, "error": "method_not_allowed"})));
+    }
+    if !nio_api::data_file_allowed(&request.path) {
+        return Some(json_response(404, json!({})));
+    }
+    let name = request.path.trim_start_matches("/data/");
+    if let Ok(bytes) = std::fs::read(data_dir.join(name)) {
+        return Some(WorkspaceResponse {
+            status: 200,
+            content_type: "application/json; charset=utf-8".to_string(),
+            body: bytes,
+        });
+    }
+    // Account- and vehicle-scoped files live under profiles/<profile>/[vehicleId]/.
+    // Pick the most recently modified copy when several profiles or vehicles exist.
+    let mut newest: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
+    let profile_roots: Vec<std::path::PathBuf> = [
+        data_dir.parent().map(|p| p.join("profiles")),
+        Some(data_dir.join("profiles")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    for profiles_root in profile_roots {
+        let Ok(profiles) = std::fs::read_dir(&profiles_root) else { continue };
+        for profile in profiles.flatten() {
+            if let Ok(entries) = std::fs::read_dir(profile.path()) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    let candidate = if path.is_dir() {
+                        path.join(name)
+                    } else if path.file_name().and_then(|v| v.to_str()) == Some(name) {
+                        path.clone()
+                    } else {
+                        continue;
+                    };
+                    if let Ok(meta) = std::fs::metadata(&candidate) {
+                        if let Ok(modified) = meta.modified() {
+                            if newest.as_ref().is_none_or(|(at, _)| modified > *at) {
+                                newest = Some((modified, candidate));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    match newest.and_then(|(_, path)| std::fs::read(path).ok()) {
+        Some(bytes) => Some(WorkspaceResponse {
+            status: 200,
+            content_type: "application/json; charset=utf-8".to_string(),
+            body: bytes,
+        }),
+        None => Some(json_response(404, json!({}))),
     }
 }
 
@@ -737,6 +813,14 @@ impl WorkspaceHandler for DaemonWorkspace {
         &self,
         request: WorkspaceRequest,
     ) -> Pin<Box<dyn Future<Output = WorkspaceResponse> + Send>> {
+        if self.sidecar_url.is_some() && is_sidecar_preferred(&request.path) {
+            let base = self.sidecar_url.clone();
+            return Box::pin(async move {
+                proxy_sidecar(base.as_deref(), &request)
+                    .await
+                    .unwrap_or_else(|| json_response(404, json!({})))
+            });
+        }
         if let Some(response) = self.handle_config(&request) {
             return Box::pin(async move { response });
         }
@@ -760,11 +844,15 @@ impl WorkspaceHandler for DaemonWorkspace {
         }
         let inner = self.inner.clone();
         let sidecar_url = self.sidecar_url.clone();
+        let data_dir = self.data_dir.clone();
         Box::pin(async move {
             if let Some(response) = proxy_sidecar(sidecar_url.as_deref(), &request).await {
                 return response;
             }
             if let Some(response) = handle_geocode(&request).await {
+                return response;
+            }
+            if let Some(response) = handle_data(&data_dir, &request) {
                 return response;
             }
             inner.serve(request).await
@@ -781,12 +869,32 @@ fn is_sidecar_path(path: &str) -> bool {
         || path == "/data/stock-watch.json"
 }
 
+/// Routes that prefer the Node sidecar when it is configured (fetch tasks, logs, settings panels).
+fn is_sidecar_preferred(path: &str) -> bool {
+    is_sidecar_path(path)
+        || path == "/api/config"
+        || path.starts_with("/api/config/")
+        || matches!(
+            path,
+            "/api/fetch-log"
+                | "/fetch-log"
+                | "/api/fetch-change"
+                | "/api/fetch-checkin"
+                | "/trigger/change"
+                | "/trigger/checkin"
+                | "/api/storage-files"
+                | "/api/tray"
+                | "/api/backup"
+                | "/api/card-layout"
+        )
+}
+
 /// Same-origin proxy for D3 sidecar routes (welfare / stock-watch / photos / quick-auth / auth-slots).
 async fn proxy_sidecar(
     base: Option<&str>,
     request: &WorkspaceRequest,
 ) -> Option<WorkspaceResponse> {
-    if !is_sidecar_path(&request.path) {
+    if !is_sidecar_preferred(&request.path) {
         return None;
     }
     let Some(base) = base.filter(|v| !v.trim().is_empty()) else {

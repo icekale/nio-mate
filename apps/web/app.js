@@ -56,6 +56,8 @@ function stockAlerts(session) {
   }
 }
 
+const REACT_SECTIONS = new Set(['details', 'trips', 'trends', 'orders', 'checkin', 'tasks', 'sync', 'account']);
+
 function showSection(key) {
   const links = [...document.querySelectorAll('.sections a')];
   const current = links.find(link => link.hash === location.hash) || links[0];
@@ -77,7 +79,9 @@ function showSection(key) {
   } else {
     const frame = container.firstElementChild || document.createElement('iframe');
     frame.title = current.textContent;
-    const url = '/modules/index.html?vehicle=' + encodeURIComponent(key) + current.hash;
+    const section = current.hash.slice(1);
+    const base = REACT_SECTIONS.has(section) ? '/react/index.html' : '/modules/index.html';
+    const url = base + '?vehicle=' + encodeURIComponent(key) + current.hash;
     if (frame.getAttribute('src') !== url) frame.src = url;
     if (!frame.isConnected) container.append(frame);
   }
