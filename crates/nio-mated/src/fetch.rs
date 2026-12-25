@@ -178,8 +178,8 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
         &alert_dir,
         &alert_payload,
         now,
-        &crate::vehicle_alerts::AlertConfig::from_lookup(&lookup),
-        &crate::vehicle_alerts::DispatchOptions::from_lookup(&lookup),
+        &crate::vehicle_alerts::AlertConfig::from_lookup(lookup),
+        &crate::vehicle_alerts::DispatchOptions::from_lookup(lookup),
     );
 
     {
