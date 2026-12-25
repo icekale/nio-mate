@@ -171,15 +171,18 @@ export function startDualFetchScheduler(options: {
   getChangeIntervalSec: () => number;
   getVehicleScheduleDetail?: () => string | null;
   deferInitialTick?: boolean;
+  skipVehicle?: boolean;
 }): DualFetchScheduler {
-  const vehicle = startSlotScheduler(
-    "vehicle",
-    options.getVehicleIntervalSec,
-    runVehicleOnce,
-    () => onVehicleFetchComplete?.(),
-    options.deferInitialTick ?? false,
-    options.getVehicleScheduleDetail,
-  );
+  const vehicle = options.skipVehicle
+    ? { reschedule: () => {}, stop: () => {} }
+    : startSlotScheduler(
+        "vehicle",
+        options.getVehicleIntervalSec,
+        runVehicleOnce,
+        () => onVehicleFetchComplete?.(),
+        options.deferInitialTick ?? false,
+        options.getVehicleScheduleDetail,
+      );
   const change = startSlotScheduler(
     "change",
     options.getChangeIntervalSec,
