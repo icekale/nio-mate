@@ -66,6 +66,7 @@ pub struct CoreState {
     pub web_password: String,
     pub auth_failures: AuthFailures,
     pub busy: bool,
+    pub viewer: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,6 +232,9 @@ fn serve_data(state: &AppState, path: &str) -> Response {
 }
 
 async fn handle_request(State(state): State<Arc<AppState>>, request: Request<Body>) -> Response {
+    if request.uri().path() == "/screen" {
+        return handle_screen(state, request).await;
+    }
     let (parts, body) = request.into_parts();
     let method = parts.method.clone();
     let method_str = method.as_str().to_string();
@@ -650,6 +654,7 @@ fn state_with_actions(
             web_password: web_password.into(),
             auth_failures: AuthFailures::default(),
             busy: false,
+            viewer: false,
         }),
         workspace,
         actions,
@@ -674,4 +679,118 @@ pub fn auth_token_for(web_password: &str) -> String {
 
 pub fn cookie_value<'a>(cookie_header: Option<&'a str>, name: &str) -> Option<&'a str> {
     cookie_header_value(cookie_header, name)
+}
+
+fn websocket_accept(key: &str) -> String {
+    use base64::Engine;
+    use sha1::{Digest, Sha1};
+    let mut hasher = Sha1::new();
+    hasher.update(key.as_bytes());
+    hasher.update(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+    base64::engine::general_purpose::STANDARD.encode(hasher.finalize())
+}
+
+/// `/screen`: raw TCP splice to the local x11vnc WebSocket bridge (127.0.0.1:5900),
+/// preserving the binary subprotocol and all handshake headers.
+async fn handle_screen(state: Arc<AppState>, mut request: Request<Body>) -> Response {
+    let headers = request.headers().clone();
+    let web_password = state.core.lock().unwrap().web_password.clone();
+    let auth_required = !web_password.trim().is_empty();
+    let host = host_of(&headers).map(str::to_string);
+    let origin = header_str(&headers, "origin").map(str::to_string);
+    let cookie = cookie_of(&headers).map(str::to_string);
+    let sec_fetch_mode = header_str(&headers, "sec-fetch-mode").map(str::to_string);
+    let sec_fetch_site = header_str(&headers, "sec-fetch-site").map(str::to_string);
+    if !local_request(
+        host.as_deref(),
+        origin.as_deref(),
+        "GET",
+        "/screen",
+        sec_fetch_mode.as_deref(),
+        sec_fetch_site.as_deref(),
+        auth_required,
+    ) || origin.is_none()
+        || !same_origin(host.as_deref(), origin.as_deref())
+    {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    if auth_required && !may_access(cookie.as_deref(), &web_password) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let key = header_str(&headers, "sec-websocket-key")
+        .unwrap_or("")
+        .to_string();
+    let upgrade_header = header_str(&headers, "upgrade").unwrap_or("");
+    if key.is_empty() || !upgrade_header.eq_ignore_ascii_case("websocket") {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    {
+        let mut core = state.core.lock().unwrap();
+        if core.session.phase != Phase::Login
+            || !core.session.own_login(cookie.as_deref())
+            || core.viewer
+        {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        core.viewer = true;
+    }
+    let protocol = header_str(&headers, "sec-websocket-protocol").map(str::to_string);
+    let protocol_for_task = protocol.clone();
+    let version = header_str(&headers, "sec-websocket-version")
+        .unwrap_or("13")
+        .to_string();
+    let accept = websocket_accept(&key);
+    let on_upgrade = hyper::upgrade::on(&mut request);
+    let state_for_task = state.clone();
+    tokio::spawn(async move {
+        let upgraded = match on_upgrade.await {
+            Ok(upgraded) => upgraded,
+            Err(_) => {
+                state_for_task.core.lock().unwrap().viewer = false;
+                return;
+            }
+        };
+        let mut stream = match tokio::net::TcpStream::connect(("127.0.0.1", 5900)).await {
+            Ok(stream) => stream,
+            Err(_) => {
+                state_for_task.core.lock().unwrap().viewer = false;
+                return;
+            }
+        };
+        let mut handshake = vec![
+            "GET / HTTP/1.1".to_string(),
+            "Host: localhost:5900".to_string(),
+            "Upgrade: websocket".to_string(),
+            "Connection: Upgrade".to_string(),
+            "Origin: http://localhost:5900".to_string(),
+            format!("Sec-WebSocket-Key: {key}"),
+            format!("Sec-WebSocket-Version: {version}"),
+        ];
+        if let Some(protocol) = protocol_for_task.as_ref() {
+            handshake.push(format!("Sec-WebSocket-Protocol: {protocol}"));
+        }
+        let text = format!("{}\r\n\r\n", handshake.join("\r\n"));
+        if tokio::io::AsyncWriteExt::write_all(&mut stream, text.as_bytes())
+            .await
+            .is_err()
+        {
+            state_for_task.core.lock().unwrap().viewer = false;
+            return;
+        }
+        let mut upgraded = hyper_util::rt::TokioIo::new(upgraded);
+        let _ = tokio::io::copy_bidirectional(&mut upgraded, &mut stream).await;
+        state_for_task.core.lock().unwrap().viewer = false;
+    });
+
+    let mut response = StatusCode::SWITCHING_PROTOCOLS.into_response();
+    let out = response.headers_mut();
+    out.insert(header::UPGRADE, "websocket".parse().unwrap());
+    out.insert(header::CONNECTION, "Upgrade".parse().unwrap());
+    out.insert("sec-websocket-accept", accept.parse().unwrap());
+    if let Some(protocol) = protocol {
+        if let Ok(value) = protocol.parse() {
+            out.insert("sec-websocket-protocol", value);
+        }
+    }
+    response
 }
