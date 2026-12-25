@@ -1,0 +1,112 @@
+use url::Url;
+
+pub const GATEWAY_ORIGIN: &str = "https://gateway-front-external.nio.com";
+
+pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
+    const GET: &[&str] = &["GET"];
+    const GET_POST: &[&str] = &["GET", "POST"];
+    const POST: &[&str] = &["POST"];
+    Some(match path {
+        "/moat/10086/n/c/award/square"
+        | "/moat/10086/n/c/award/task/home"
+        | "/moat/10086/n/c/user/checkin/info"
+        | "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/in_progress"
+        | "/moat/10086/n/a/app/bs/csd-task/in/v2/completed/page"
+        | "/moat/10086/n/a/app/bs/csd-task/in/v2/failed/page"
+        | "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/finished"
+        | "/moat/10086/n/a/app/bs/csd-task/in/v2/page"
+        | "/moat/10086/n/a/app/bs/csd-task/in/v2/detail"
+        | "/moat/10086/n/c/csd-config/config"
+        | "/moat/10086/n/a/csd-activity/collection/my_detail"
+        | "/moat/10086/n/a/csd-activity/collection/participation/detail"
+        | "/moat/10086/n/a/csd/reward/config"
+        | "/moat/10086/n/a/csd_community/h5/community/joined"
+        | "/moat/10086/c/task_cn/home"
+        | "/moat/2001244/n/a/csd-activity/collection/list"
+        | "/moat/2001244/n/a/app/interact/lottery/plan_info"
+        | "/moat/2001244/n/a/app/interact/lottery/mystery_box/record_list"
+        | "/moat/2001244/app/api/mercury/v1/landing-page/boxes" => GET,
+        "/moat/10086/c/award_cn/checkin" => GET_POST,
+        "/moat/10086/c/award_cn/reparation"
+        | "/moat/10086/c/task_cn/award/receive"
+        | "/moat/10086/n/a/app/bs/csd-task/in/v2/award/receive"
+        | "/moat/10086/n/a/app/bs/csd-task/in/v2/task/draw"
+        | "/moat/10086/n/c/app/event/sync"
+        | "/moat/10086/n/a/csd-activity/checkin"
+        | "/moat/2001244/n/a/app/interact/mystery_box/open"
+        | "/moat/2001244/n/a/app/interact/mystery_box/receive"
+        | "/moat/2001244/app/api/mercury/v1/landing-page/open-box"
+        | "/moat/2001244/app/api/mercury/v1/landing-page/open-box/batch"
+        | "/moat/2001248/v1/in/group-mystery-box/receive"
+        | "/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder" => POST,
+        _ => return None,
+    })
+}
+
+fn collapse_slashes(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    let mut last_slash = false;
+    for ch in path.chars() {
+        if ch == '/' {
+            if !last_slash {
+                out.push(ch);
+            }
+            last_slash = true;
+        } else {
+            out.push(ch);
+            last_slash = false;
+        }
+    }
+    out
+}
+
+fn is_vehicle_route(url: &Url) -> bool {
+    let origin = url.origin().ascii_serialization();
+    match origin.as_str() {
+        "https://app.nio.com" => matches!(
+            url.path(),
+            "/app/api/icar/v2/switch/cars" | "/app/api/icar/v2/widget/info"
+        ),
+        "https://icar.nio.com" => {
+            let path = url.path();
+            if path.starts_with("/api/2/rvs/vehicle/") && path.ends_with("/status") {
+                let middle = &path["/api/2/rvs/vehicle/".len()..path.len() - "/status".len()];
+                !middle.is_empty()
+                    && middle
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            } else {
+                matches!(
+                    path,
+                    "/api/1/vehicle/journey_merge/status" | "/api/1/vehicle/journeys/daily_data"
+                )
+            }
+        }
+        _ => false,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RouteKind {
+    Vehicle,
+    Gateway,
+}
+
+/// Returns the route kind if the URL/method may receive the NIO bearer token.
+pub fn allowed_route(url: &Url, method: &str) -> Option<RouteKind> {
+    if !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    if method == "GET" && is_vehicle_route(url) {
+        return Some(RouteKind::Vehicle);
+    }
+    if url.origin().ascii_serialization() == GATEWAY_ORIGIN {
+        let path = collapse_slashes(url.path());
+        if let Some(methods) = gateway_route_methods(&path) {
+            if methods.contains(&method) {
+                return Some(RouteKind::Gateway);
+            }
+        }
+    }
+    None
+}
