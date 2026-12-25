@@ -1,6 +1,6 @@
 # ADR 0009：D2 桌面前端 origin（本地 HTTP 同源 vs 自定义协议）
 
-> 决策：D2（桌面前端 origin：本地 HTTP 同源 vs Tauri 自定义协议） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据（round-4 更新，`generated_at_utc: 2026-12-25T00:28:07Z`；round-3 全量重跑证据保留；矩阵 PASS 13 / PENDING_USER 15 / FAIL 42 / BLOCKED 0） · 日期：2026-12-24
+> 决策：D2（桌面前端 origin：本地 HTTP 同源 vs Tauri 自定义协议） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据（round-4 更新，`generated_at_utc: 2026-12-25T03:09:36Z`；round-3 全量重跑证据保留；矩阵 PASS 19 / PENDING_USER 9 / FAIL 42 / BLOCKED 0） · 日期：2026-12-24
 
 ## Status（状态）
 

@@ -1,6 +1,6 @@
 # ADR 0012：D5 Tauri identifier、userData 路径与数据目录迁移
 
-> 决策：D5（Tauri identifier 与 userData 路径 / Electron → Tauri 迁移） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据（round-4 更新，`generated_at_utc: 2026-12-25T00:28:07Z`；round-3 全量重跑证据保留；矩阵 PASS 13 / PENDING_USER 15 / FAIL 42 / BLOCKED 0） · 日期：2026-12-24
+> 决策：D5（Tauri identifier 与 userData 路径 / Electron → Tauri 迁移） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据（round-4 更新，`generated_at_utc: 2026-12-25T03:09:36Z`；round-3 全量重跑证据保留；矩阵 PASS 19 / PENDING_USER 9 / FAIL 42 / BLOCKED 0） · 日期：2026-12-24
 
 ## Status（状态）
 
@@ -109,7 +109,7 @@
 
 - 未打包 dev 二进制的 `app_data_dir` 等路径已只读解析（`~/Library/Application Support/local.niomate.tauri-poc`，`exists=false`，未创建；`identity_paths_resolved_readonly`，round 3）；无打包 `.app` 的 userData / WKWebView 路径证据（打包 `.app` 的 `app_data_dir()` 期望 `~/Library/Application Support/local.niomate.app`，未实测）。
 - Electron 主应用实际 userData 未记录；本机只有旧版 `nio-dash-plus/`；`docs/contracts/files.md` §1.1、`README.md`、迁移计划 §2.3 的 `nio-mate` 路径为文档说明，非实测。
-- 无 F7 迁移代码 / 标记 / 锁 / 降级测试（`results.json` F7 FAIL）；无真实 token 注入登录（R9 PENDING_USER）。
+- 无 F7 迁移代码 / 标记 / 锁 / 降级测试（`results.json` F7 FAIL）；R9 已于 2026-12-25 复验 PASS（真实 token 注入，`access_token` 字段）。
 - 仅 macOS 27 arm64、单用户环境观测。
 
 ## Consequences（影响）

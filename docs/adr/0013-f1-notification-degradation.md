@@ -1,6 +1,6 @@
 # ADR 0013：F1 通知点击回调的 Phase 2 降级决策（Proposed）
 
-> 决策：F1（延后桌面等价项：通知点击回调 / `Notification.isSupported()` 守卫） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据（`evidence/results.json`，`generated_at_utc: 2026-12-25T00:28:07Z`；矩阵 PASS 13 / PENDING_USER 15 / FAIL 42 / BLOCKED 0） · 日期：2026-12-24
+> 决策：F1（延后桌面等价项：通知点击回调 / `Notification.isSupported()` 守卫） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据（`evidence/results.json`，`generated_at_utc: 2026-12-25T03:09:36Z`；矩阵 PASS 19 / PENDING_USER 9 / FAIL 42 / BLOCKED 0） · 日期：2026-12-24
 
 ## Status（状态）
 

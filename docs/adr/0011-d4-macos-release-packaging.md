@@ -1,6 +1,6 @@
 # ADR 0011：D4 macOS 发布打包、签名与公证
 
-> 决策：D4（平台范围与发布方式：macOS 打包 / 签名 / 公证 / 自动更新） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据（round-4 更新，`generated_at_utc: 2026-12-25T00:28:07Z`；矩阵 PASS 13 / PENDING_USER 15 / FAIL 42 / BLOCKED 0） · 日期：2026-12-24
+> 决策：D4（平台范围与发布方式：macOS 打包 / 签名 / 公证 / 自动更新） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据（round-4 更新，`generated_at_utc: 2026-12-25T03:09:36Z`；矩阵 PASS 19 / PENDING_USER 9 / FAIL 42 / BLOCKED 0） · 日期：2026-12-24
 
 ## Status（状态）
 
@@ -33,7 +33,7 @@
 | 项 | 现状 | 证据 |
 |---|---|---|
 | 构建方式 | `cargo build` / `cargo build --release --features custom-protocol`，纯 cargo；无 Tauri CLI | `evidence/verification/logs/cargo-build.log`、`cargo-release-build.log` |
-| 产物 | 裸可执行文件：debug `target/debug/nio-mate-tauri-poc` **33,378,512 bytes**；release `target/release/nio-mate-tauri-poc` **13,977,328 bytes**（round-4 重建，mtime 2026-12-24T21:13:40Z / 21:13:55Z = 2026-12-25 05:13 本地时间，rustc/cargo 1.100.1；`cargo test` 35 passed）；无 `.app`、Info.plist、`.icns` | `REPORT.md` §1；`evidence/verification/logs/environment.log`（refreshed 2026-12-25T00:28:07Z）记录相同大小；较早轮次的旧构建数字已过时（历史值见 `notes/build-core.md` §5 的历史标注） |
+| 产物 | 裸可执行文件：debug `target/debug/nio-mate-tauri-poc` **33,378,512 bytes**；release `target/release/nio-mate-tauri-poc` **13,977,328 bytes**（round-4 重建，mtime 2026-12-24T21:13:40Z / 21:13:55Z = 2026-12-25 05:13 本地时间，rustc/cargo 1.100.1；`cargo test` 35 passed）；无 `.app`、Info.plist、`.icns` | `REPORT.md` §1；`evidence/verification/logs/environment.log`（refreshed 2026-12-25T03:09:36Z）记录相同大小；较早轮次的旧构建数字已过时（历史值见 `notes/build-core.md` §5 的历史标注） |
 | 配置 | `bundle.active: false`；`bundle.icon` 仅 PNG；`productName` / `identifier` 为 POC 值 | `tauri.conf.json` |
 | 签名 / 公证 | POC 应用本身未运行 `codesign` / `notarytool` / `spctl`；`evidence/` 中的 `codesign` 记录只来自 sidecar 的 Chromium 副本 | `evidence/sidecar-budget.json`、`evidence/verification/sidecar-budget-rerun.json`；`README.md` §3 |
 | 运行形态影响 | 无 Info.plist → 无 `CFBundleIdentifier` / `LSApplicationCategoryType` / `LSUIElement`；WKWebView 数据目录按可执行文件名落在 `~/Library/WebKit/nio-mate-tauri-poc/`（见 ADR 0012） | `README.md` §4；本机目录观测 |

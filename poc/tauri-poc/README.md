@@ -6,7 +6,7 @@ Minimal but real Tauri v2 macOS app for the Phase 2 POC core:
    `login-a` / `login-b` windows loading `https://www.nio.cn/`, interactive (visible, 5 min) and
    hidden renewal (hidden, 30 s deadline, 8 s settle) modes, navigation guard, popup/download/permission
    denial, 250 ms `WKHTTPCookieStore.getAllCookies` polling, Rust port of `parseWebLogin`, single-store
-   clear, and `nio-account-info` cookie injection (Electron `seedSiteCookie` parity).
+   clear, and `nio-account-info` cookie injection (real-site `access_token` cookie shape; Electron `seedSiteCookie` used `token`).
 2. **Synthetic automated test harness** — a loopback HTTP server (127.0.0.1:17659 or fallback) with
    test pages and `POC_AUTOTEST=<mode>` CLI modes that need no NIO credentials.
 3. **Origin prototype** — main window at `http://127.0.0.1:<bound port>/` (control UI + interactive
@@ -103,7 +103,7 @@ Current build outputs (round 4; mtime 2026-12-24T21:13:40Z / 21:13:55Z = 2026-12
 `target/debug/nio-mate-tauri-poc` = **33,378,512 bytes**; `target/release/nio-mate-tauri-poc` =
 **13,977,328 bytes**. Full build logs are saved: `evidence/cargo-build.log` (`Finished dev profile ... in 5.32s`)
 and `evidence/cargo-release-build.log` (`Finished release profile ... in 14.66s`); `cargo test` →
-35 passed (`evidence/cargo-test.log`). `evidence/verification/logs/environment.log` refreshed `2026-12-25T00:28:07Z`.
+35 passed (`evidence/cargo-test.log`). `evidence/verification/logs/environment.log` refreshed `2026-12-25T03:09:36Z`.
 
 Plain `cargo` produces a bare executable (no `.app` bundle / signing / Info.plist); run the binary
 directly:
@@ -261,8 +261,8 @@ ignored by hidden renewal/autotest windows and compiled out of release builds). 
 ### Results of the recorded run
 
 Authoritative status lives in `evidence/results.json` (schema
-`nio-mate-tauri-poc-verification-results-v1`, `generated_at_utc: 2026-12-25T00:28:07Z`) and
-`REPORT.md`: matrix 70 rows — **PASS 13 / PENDING_USER 15 / FAIL 42 / BLOCKED 0**.
+`nio-mate-tauri-poc-verification-results-v1`, `generated_at_utc: 2026-12-25T03:09:36Z`) and
+`REPORT.md`: matrix 70 rows — **PASS 19 / PENDING_USER 9 / FAIL 42 / BLOCKED 0**.
 
 Round 4 rebuilt the current source (`cargo build`, `cargo build --release --features
 custom-protocol`, `cargo test`) on 2026-12-25 05:13 local (2026-12-24T21:13Z) and refreshed
@@ -279,7 +279,7 @@ targeted runs and retention note).
   `login::tests::hold_open_gate_only_visible_interactive_and_env_one`); debug binary 33,378,512 B
   @ 2026-12-24T21:13:40Z, release binary 13,977,328 B @ 2026-12-24T21:13:55Z
   (`evidence/cargo-build.log` Finished dev in 5.32s; `evidence/cargo-release-build.log` Finished
-  release in 14.66s; `evidence/verification/logs/environment.log` refreshed 2026-12-25T00:28:07Z).
+  release in 14.66s; `evidence/verification/logs/environment.log` refreshed 2026-12-25T03:09:36Z).
 - `cookie-js-http` (26/26, 8.75 s, round-4 refreshed): store A = `poc_http_cookie` (httpOnly true,
   sameSite `lax`), `poc_secure_cookie` (secure true, sameSite `strict`), `poc_session_cookie`
   (httpOnly true, sessionOnly true, expires null, sameSite `none`), `poc_js_cookie` (httpOnly false,
@@ -298,8 +298,7 @@ targeted runs and retention note).
   `ls:null`, `idb:null`, `cacheKeys:[]`, empty `document.cookie`; store B cookies and its
   localStorage/IndexedDB/CacheStorage remain intact; default untouched.
 - `cookie-inject` (9/9; round-3 retained): injected cookie read back as domain `.nio.cn`, path `/`,
-  secure true, httpOnly false, sameSite `lax`, expires `floor(expiresAt/1000)`; decoded JSON matches
-  `seedSiteCookie` byte-for-byte; `parseWebLogin` round-trips token/user/expiry.
+  secure true, httpOnly false, sameSite `lax`, expires `floor(expiresAt/1000)`; decoded JSON matches the injected cookie JSON byte-for-byte (now with `access_token`); `parseWebLogin` round-trips token/user/expiry.
 - `login-capture` (12/12, 9.94 s, round-4 refreshed): **visible** interactive login window runtime
   introspection (window_visible/key/main=true, `app_is_active=true`, 1200×825, styleMask 32783,
   policy raw 2, `is_inspectable=true`, `user_scripts_count=9`, `devtools_open=false`); Electron
@@ -417,8 +416,7 @@ targeted runs and retention note).
    `ok: false`. The window is destroyed afterwards and never appears on screen.
 6. **Inject test token**: pick account A/B, enter a token (≥16 chars of `[\w.~+/-]`, up to 8192,
    optional trailing `=`), user id and days; the command injects `nio-account-info` into that store
-   exactly like Electron `seedSiteCookie` (`.nio.cn`, `/`, Secure, SameSite=Lax, `floor(expiresAt/1000)`
-   or now+7 days) and records it as the account's prior login so **Renew … (hidden)** can be tried
+   in the real-site `nio-account-info` JSON shape (`access_token`; Electron `seedSiteCookie` used `token`) with `.nio.cn`, `/`, Secure, SameSite=Lax, `floor(expiresAt/1000)` or now+7 days and records it as the account's prior login so **Renew … (hidden)** can be tried
    without a real login. The readback table shows the cookie metadata and parsed login (redacted).
 7. **Clear A / Clear B**: deletes cookies via `deleteCookie`, removes all website data types via
    `fetchDataRecords`/`removeData`, and verifies the store stays empty (the other store and the
@@ -455,7 +453,7 @@ click **Login A** with both env vars set: the first poll captures the injected c
 window open, so the Inspector's Network/Console/DOM can show whether `www.nio.cn` treats it as
 logged in (record only presence/domain/status). Hidden renewal windows are never held open and
 are not inspectable via the built-in Inspector (Safari Develop-menu attachment is not
-runtime-verified). R9 stays **PENDING_USER** until a real token is actually retrieved and injected.
+runtime-verified). R9 PASS on 2026-12-25 after retrieving and injecting a real token (`access_token` seed field; the first `token`-field attempt was not recognized by the site); see `evidence/interactive/inject.md`.
 The release binary has no Web Inspector; the control UI and evidence only show redacted
 `nio-account-info` values. See `REPORT.md` §6.2 and §6.8.
 
@@ -478,7 +476,7 @@ The release binary has no Web Inspector; the control UI and evidence only show r
   authoritative over this README. `evidence/autotest-summary.txt` is rebuilt from the latest
   per-mode evidence files with `scripts/summarize-evidence.py`;
   `evidence/verification/logs/environment.log` is the current environment snapshot (refreshed
-  2026-12-25T00:28:07Z; WebKit/Safari versions, rustc/cargo 1.100.1, round-4 binaries 33,378,512 /
+  2026-12-25T03:09:36Z; WebKit/Safari versions, rustc/cargo 1.100.1, round-4 binaries 33,378,512 /
   13,977,328 B, 35 tests, full build logs with 5.32s / 14.66s);
   `evidence/verification/commands-*.tsv` (including `commands-targeted-round4.tsv`) index the
   recorded invocations and `evidence/verification/logs/exit-<tag>.txt` record each run's exit code.
