@@ -1,0 +1,431 @@
+//! Vehicle-log derivation: mirror of `buildDrives` / `buildStates` /
+//! `buildSoftwareUpdates` / `stateOfPosition` / `haversineMeters` in
+//! `scripts/vehicle-log.ts`. Keep rounding and tie behaviour identical to the TS oracle.
+
+use serde::{Deserialize, Serialize};
+
+/// Matches `DEFAULT_USABLE_KWH` in `scripts/vehicle-log.ts`.
+pub const DEFAULT_USABLE_KWH: f64 = 75.0;
+/// Two consecutive driving samples further apart than this start a new drive.
+const EDGE_GAP_MS: i64 = 2 * 60 * 60 * 1000;
+/// Legs shorter than this are treated as GPS jitter once the drive has moved.
+const MIN_MOVE_METERS: f64 = 80.0;
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VehicleLogPosition {
+    #[serde(default)]
+    pub profile: Option<String>,
+    pub vehicle_id: String,
+    pub ts: i64,
+    pub lat: Option<f64>,
+    pub lng: Option<f64>,
+    pub soc: Option<f64>,
+    pub range_km: Option<f64>,
+    pub actual_range_km: Option<f64>,
+    pub mileage: Option<f64>,
+    pub vehicle_state: Option<f64>,
+    pub charge_state: Option<f64>,
+    pub charging_power_w: Option<f64>,
+    pub inside_temp: Option<f64>,
+    pub outside_temp: Option<f64>,
+    #[serde(default)]
+    pub software_version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveRecord {
+    pub id: String,
+    pub profile: String,
+    pub vehicle_id: String,
+    pub start_at: i64,
+    pub end_at: i64,
+    pub start_lat: Option<f64>,
+    pub start_lng: Option<f64>,
+    pub end_lat: Option<f64>,
+    pub end_lng: Option<f64>,
+    pub distance_km: f64,
+    pub duration_min: i64,
+    pub start_soc: Option<f64>,
+    pub end_soc: Option<f64>,
+    pub start_range_km: Option<f64>,
+    pub end_range_km: Option<f64>,
+    pub start_mileage: Option<f64>,
+    pub end_mileage: Option<f64>,
+    pub avg_speed_kmh: Option<f64>,
+    pub max_speed_kmh: Option<f64>,
+    pub energy_kwh: Option<f64>,
+    pub outside_temp_avg: Option<f64>,
+    pub inside_temp_avg: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VehicleStateRecord {
+    pub id: String,
+    pub profile: String,
+    pub vehicle_id: String,
+    pub state: String,
+    pub start_at: i64,
+    pub end_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoftwareUpdateRecord {
+    pub id: String,
+    pub profile: String,
+    pub vehicle_id: String,
+    pub version: String,
+    pub start_at: i64,
+    pub end_at: Option<i64>,
+}
+
+/// `pos.profile || "local"` in the TS oracle (empty string is also falsy).
+pub(crate) fn effective_profile(profile: Option<&str>) -> &str {
+    match profile {
+        Some(value) if !value.is_empty() => value,
+        _ => "local",
+    }
+}
+
+fn is_valid_gps(lat: Option<f64>, lng: Option<f64>) -> bool {
+    match (lat, lng) {
+        (Some(lat), Some(lng)) if lat.is_finite() && lng.is_finite() => {
+            lat.abs() >= 0.01 || lng.abs() >= 0.01
+        }
+        _ => false,
+    }
+}
+
+pub fn haversine_meters(lat1: f64, lng1: f64, lat2: f64, lng2: f64) -> f64 {
+    const EARTH_RADIUS_M: f64 = 6_371_000.0;
+    let to_rad = |deg: f64| (deg * std::f64::consts::PI) / 180.0;
+    let d_lat = to_rad(lat2 - lat1);
+    let d_lng = to_rad(lng2 - lng1);
+    let a = (d_lat / 2.0).sin().powi(2)
+        + to_rad(lat1).cos() * to_rad(lat2).cos() * (d_lng / 2.0).sin().powi(2);
+    2.0 * EARTH_RADIUS_M * a.sqrt().asin()
+}
+
+/// Maps a NIO vehicle state to a log state (parked / driving / charging / swap).
+pub fn state_of_position(pos: &VehicleLogPosition) -> &'static str {
+    if pos.vehicle_state == Some(4.0) {
+        return "swap";
+    }
+    if pos.charge_state == Some(1.0) || pos.vehicle_state == Some(3.0) {
+        return "charging";
+    }
+    if pos.vehicle_state == Some(1.0) {
+        return "driving";
+    }
+    "parked"
+}
+
+/// JS `Math.round`: halves round toward +∞; Rust's `f64::round` rounds away from zero.
+fn js_round(value: f64) -> f64 {
+    (value + 0.5).floor()
+}
+
+fn round_to(value: Option<f64>, digits: i32) -> Option<f64> {
+    let value = value?;
+    if !value.is_finite() {
+        return None;
+    }
+    let factor = 10_f64.powi(digits);
+    Some(js_round(value * factor) / factor)
+}
+
+fn avg(values: impl Iterator<Item = Option<f64>>) -> Option<f64> {
+    let mut sum = 0.0;
+    let mut count = 0usize;
+    for value in values.flatten() {
+        if value.is_finite() {
+            sum += value;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        None
+    } else {
+        Some(sum / count as f64)
+    }
+}
+
+pub fn build_drives(positions: &[VehicleLogPosition], usable_kwh: f64) -> Vec<DriveRecord> {
+    let mut sorted: Vec<&VehicleLogPosition> = positions.iter().collect();
+    sorted.sort_by_key(|pos| pos.ts);
+    let mut drives = Vec::new();
+    let mut current: Vec<&VehicleLogPosition> = Vec::new();
+
+    fn flush(
+        current: &mut Vec<&VehicleLogPosition>,
+        drives: &mut Vec<DriveRecord>,
+        usable_kwh: f64,
+    ) {
+        if current.len() >= 2 {
+            let first = current[0];
+            let last = current[current.len() - 1];
+            let points: Vec<&VehicleLogPosition> = current
+                .iter()
+                .copied()
+                .filter(|p| is_valid_gps(p.lat, p.lng))
+                .collect();
+            let mut meters: f64 = 0.0;
+            let mut max_speed: f64 = 0.0;
+            for pair in points.windows(2) {
+                let a = pair[0];
+                let b = pair[1];
+                let dist = haversine_meters(
+                    a.lat.unwrap_or_default(),
+                    a.lng.unwrap_or_default(),
+                    b.lat.unwrap_or_default(),
+                    b.lng.unwrap_or_default(),
+                );
+                let dt = b.ts - a.ts;
+                if dt > 0 {
+                    max_speed = max_speed.max((dist / dt as f64) * 3600.0);
+                }
+                if meters == 0.0 || dist >= MIN_MOVE_METERS {
+                    meters += dist;
+                }
+            }
+            let distance_km = meters / 1000.0;
+            let duration_ms = last.ts - first.ts;
+            if distance_km >= 0.08 || duration_ms > 0 {
+                let duration_min = std::cmp::max(1, js_round(duration_ms as f64 / 60_000.0) as i64);
+                let energy_kwh = match (first.soc, last.soc) {
+                    (Some(start), Some(end)) if start > end => {
+                        Some(((start - end) / 100.0) * usable_kwh)
+                    }
+                    _ => None,
+                };
+                let profile = effective_profile(first.profile.as_deref()).to_string();
+                drives.push(DriveRecord {
+                    id: format!("drive:{}:{}:{}", profile, first.vehicle_id, first.ts),
+                    profile,
+                    vehicle_id: first.vehicle_id.clone(),
+                    start_at: first.ts,
+                    end_at: last.ts,
+                    start_lat: first.lat,
+                    start_lng: first.lng,
+                    end_lat: last.lat,
+                    end_lng: last.lng,
+                    distance_km: round_to(Some(distance_km), 2).unwrap_or(0.0),
+                    duration_min,
+                    start_soc: first.soc,
+                    end_soc: last.soc,
+                    start_range_km: first.range_km,
+                    end_range_km: last.range_km,
+                    start_mileage: first.mileage,
+                    end_mileage: last.mileage,
+                    avg_speed_kmh: if duration_ms > 0 {
+                        round_to(Some(distance_km / (duration_ms as f64 / 3_600_000.0)), 2)
+                    } else {
+                        None
+                    },
+                    max_speed_kmh: if max_speed > 0.0 {
+                        round_to(Some(max_speed), 1)
+                    } else {
+                        None
+                    },
+                    energy_kwh: round_to(energy_kwh, 2),
+                    outside_temp_avg: round_to(avg(current.iter().map(|p| p.outside_temp)), 1),
+                    inside_temp_avg: round_to(avg(current.iter().map(|p| p.inside_temp)), 1),
+                });
+            }
+        }
+        current.clear();
+    }
+
+    for pos in sorted {
+        if pos.vehicle_state == Some(1.0) {
+            if let Some(prev) = current.last() {
+                if pos.ts - prev.ts > EDGE_GAP_MS {
+                    flush(&mut current, &mut drives, usable_kwh);
+                }
+            }
+            current.push(pos);
+        } else if !current.is_empty() {
+            flush(&mut current, &mut drives, usable_kwh);
+        }
+    }
+    flush(&mut current, &mut drives, usable_kwh);
+    drives
+}
+
+pub fn build_states(positions: &[VehicleLogPosition]) -> Vec<VehicleStateRecord> {
+    let mut sorted: Vec<&VehicleLogPosition> = positions.iter().collect();
+    sorted.sort_by_key(|pos| pos.ts);
+    let mut out: Vec<VehicleStateRecord> = Vec::new();
+    for pos in sorted {
+        let state = state_of_position(pos);
+        if let Some(last) = out.last_mut() {
+            last.end_at = Some(pos.ts);
+            if last.state == state {
+                continue;
+            }
+        }
+        let profile = effective_profile(pos.profile.as_deref()).to_string();
+        out.push(VehicleStateRecord {
+            id: format!("state:{}:{}:{}", profile, pos.vehicle_id, pos.ts),
+            profile,
+            vehicle_id: pos.vehicle_id.clone(),
+            state: state.to_string(),
+            start_at: pos.ts,
+            end_at: None,
+        });
+    }
+    out
+}
+
+pub fn build_software_updates(positions: &[VehicleLogPosition]) -> Vec<SoftwareUpdateRecord> {
+    let mut sorted: Vec<&VehicleLogPosition> = positions.iter().collect();
+    sorted.sort_by_key(|pos| pos.ts);
+    let mut out: Vec<SoftwareUpdateRecord> = Vec::new();
+    let mut last_version: Option<String> = None;
+    for pos in sorted {
+        let version = pos
+            .software_version
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let Some(version) = version else { continue };
+        if last_version.as_deref() == Some(version) {
+            continue;
+        }
+        if let Some(last) = out.last_mut() {
+            last.end_at = Some(pos.ts);
+        }
+        let profile = effective_profile(pos.profile.as_deref()).to_string();
+        out.push(SoftwareUpdateRecord {
+            id: format!(
+                "update:{}:{}:{}:{}",
+                profile, pos.vehicle_id, version, pos.ts
+            ),
+            profile,
+            vehicle_id: pos.vehicle_id.clone(),
+            version: version.to_string(),
+            start_at: pos.ts,
+            end_at: None,
+        });
+        last_version = Some(version.to_string());
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pos(
+        ts: i64,
+        vehicle_state: f64,
+        extra: impl FnOnce(&mut VehicleLogPosition),
+    ) -> VehicleLogPosition {
+        let mut p = VehicleLogPosition {
+            profile: Some("p".into()),
+            vehicle_id: "v".into(),
+            ts,
+            lat: Some(31.2),
+            lng: Some(121.4),
+            soc: Some(80.0),
+            range_km: Some(400.0),
+            actual_range_km: Some(380.0),
+            mileage: Some(1000.0),
+            vehicle_state: Some(vehicle_state),
+            charge_state: Some(0.0),
+            charging_power_w: Some(0.0),
+            inside_temp: Some(22.0),
+            outside_temp: Some(16.0),
+            software_version: Some("2.1.0".into()),
+        };
+        extra(&mut p);
+        p
+    }
+
+    #[test]
+    fn empty_and_single_sample_build_nothing() {
+        assert!(build_drives(&[], DEFAULT_USABLE_KWH).is_empty());
+        assert!(build_states(&[]).is_empty());
+        assert!(build_software_updates(&[]).is_empty());
+        let one = [pos(1_000, 1.0, |_| {})];
+        assert!(build_drives(&one, DEFAULT_USABLE_KWH).is_empty());
+        assert_eq!(build_states(&one).len(), 1);
+    }
+
+    #[test]
+    fn state_priority_matches_ts() {
+        assert_eq!(
+            state_of_position(&pos(0, 4.0, |p| p.charge_state = Some(1.0))),
+            "swap"
+        );
+        assert_eq!(state_of_position(&pos(0, 3.0, |_| {})), "charging");
+        assert_eq!(
+            state_of_position(&pos(0, 0.0, |p| p.charge_state = Some(1.0))),
+            "charging"
+        );
+        assert_eq!(state_of_position(&pos(0, 1.0, |_| {})), "driving");
+        assert_eq!(state_of_position(&pos(0, 2.0, |_| {})), "parked");
+    }
+
+    #[test]
+    fn driving_split_at_two_hour_gap() {
+        let rows = [
+            pos(0, 1.0, |p| p.lat = Some(31.20)),
+            pos(60_000, 1.0, |p| p.lat = Some(31.21)),
+            pos(60_000 + EDGE_GAP_MS, 1.0, |p| p.lat = Some(31.22)),
+            pos(60_000 + EDGE_GAP_MS + 60_000, 1.0, |p| p.lat = Some(31.23)),
+        ];
+        // Gap == EDGE_GAP_MS does not split; one more millisecond does.
+        assert_eq!(build_drives(&rows, DEFAULT_USABLE_KWH).len(), 1);
+        let split = [
+            rows[0].clone(),
+            rows[1].clone(),
+            pos(60_001 + EDGE_GAP_MS, 1.0, |p| p.lat = Some(31.22)),
+            pos(120_001 + EDGE_GAP_MS, 1.0, |p| p.lat = Some(31.23)),
+        ];
+        assert_eq!(build_drives(&split, DEFAULT_USABLE_KWH).len(), 2);
+    }
+
+    #[test]
+    fn js_round_half_cases_and_software_version_trim() {
+        assert_eq!(js_round(2.5), 3.0);
+        assert_eq!(js_round(-2.5), -2.0);
+        assert_eq!(js_round(-2.6), -3.0);
+        let rows = [
+            pos(0, 2.0, |p| p.software_version = Some(" 2.1.0 ".into())),
+            pos(10, 2.0, |p| p.software_version = Some("2.1.0".into())),
+            pos(20, 2.0, |p| p.software_version = Some("  ".into())),
+            pos(30, 2.0, |p| p.software_version = Some("2.2.0".into())),
+        ];
+        let updates = build_software_updates(&rows);
+        assert_eq!(updates.len(), 2);
+        assert_eq!(updates[0].version, "2.1.0");
+        assert_eq!(updates[0].end_at, Some(30));
+        assert_eq!(updates[1].version, "2.2.0");
+        assert_eq!(updates[1].end_at, None);
+    }
+
+    #[test]
+    fn invalid_gps_is_excluded_from_distance_but_kept_as_endpoints() {
+        let rows = [
+            pos(0, 1.0, |p| {
+                p.lat = Some(0.0);
+                p.lng = Some(0.0);
+            }),
+            pos(300_000, 1.0, |p| p.lat = Some(31.21)),
+            pos(600_000, 1.0, |p| {
+                p.lat = None;
+                p.lng = None;
+            }),
+        ];
+        let drives = build_drives(&rows, DEFAULT_USABLE_KWH);
+        assert_eq!(drives.len(), 1);
+        assert_eq!(drives[0].start_lat, Some(0.0));
+        assert_eq!(drives[0].end_lat, None);
+        // Only one valid point remains, so no distance can be accumulated.
+        assert_eq!(drives[0].distance_km, 0.0);
+    }
+}
