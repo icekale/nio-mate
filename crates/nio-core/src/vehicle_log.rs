@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::scope::canonical_profile;
+
 /// Matches `DEFAULT_USABLE_KWH` in `scripts/vehicle-log.ts`.
 pub const DEFAULT_USABLE_KWH: f64 = 75.0;
 /// Two consecutive driving samples further apart than this start a new drive.
@@ -80,14 +82,6 @@ pub struct SoftwareUpdateRecord {
     pub version: String,
     pub start_at: i64,
     pub end_at: Option<i64>,
-}
-
-/// `pos.profile || "local"` in the TS oracle (empty string is also falsy).
-pub(crate) fn effective_profile(profile: Option<&str>) -> &str {
-    match profile {
-        Some(value) if !value.is_empty() => value,
-        _ => "local",
-    }
 }
 
 fn is_valid_gps(lat: Option<f64>, lng: Option<f64>) -> bool {
@@ -201,7 +195,7 @@ pub fn build_drives(positions: &[VehicleLogPosition], usable_kwh: f64) -> Vec<Dr
                     }
                     _ => None,
                 };
-                let profile = effective_profile(first.profile.as_deref()).to_string();
+                let profile = canonical_profile(first.profile.as_deref()).to_string();
                 drives.push(DriveRecord {
                     id: format!("drive:{}:{}:{}", profile, first.vehicle_id, first.ts),
                     profile,
@@ -267,7 +261,7 @@ pub fn build_states(positions: &[VehicleLogPosition]) -> Vec<VehicleStateRecord>
                 continue;
             }
         }
-        let profile = effective_profile(pos.profile.as_deref()).to_string();
+        let profile = canonical_profile(pos.profile.as_deref()).to_string();
         out.push(VehicleStateRecord {
             id: format!("state:{}:{}:{}", profile, pos.vehicle_id, pos.ts),
             profile,
@@ -298,7 +292,7 @@ pub fn build_software_updates(positions: &[VehicleLogPosition]) -> Vec<SoftwareU
         if let Some(last) = out.last_mut() {
             last.end_at = Some(pos.ts);
         }
-        let profile = effective_profile(pos.profile.as_deref()).to_string();
+        let profile = canonical_profile(pos.profile.as_deref()).to_string();
         out.push(SoftwareUpdateRecord {
             id: format!(
                 "update:{}:{}:{}:{}",

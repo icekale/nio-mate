@@ -1,0 +1,13 @@
+[package]
+name = "nio-store"
+description = "NIO Mate SQLite storage: frozen pragmas, schema v1 migration and vehicle-log repositories."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nio-core = { path = "../nio-core" }
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde_json = "1"
