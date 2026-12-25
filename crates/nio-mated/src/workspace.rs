@@ -241,6 +241,17 @@ impl DaemonWorkspace {
         }
     }
 
+    fn handle_vehicle_photos(&self, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
+        if request.path != "/api/vehicle-photos"
+            && !request.path.starts_with("/api/vehicle-photos/")
+        {
+            return None;
+        }
+        let data_dir =
+            crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
+        crate::vehicle_photos::handle(request, &data_dir)
+    }
+
     fn handle_config(&self, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
         let path = request
             .path
@@ -839,6 +850,9 @@ impl WorkspaceHandler for DaemonWorkspace {
                     .unwrap_or_else(|| json_response(404, json!({})))
             });
         }
+        if let Some(response) = self.handle_vehicle_photos(&request) {
+            return Box::pin(async move { response });
+        }
         if let Some(response) = self.handle_config(&request) {
             return Box::pin(async move { response });
         }
@@ -881,7 +895,6 @@ impl WorkspaceHandler for DaemonWorkspace {
 fn is_sidecar_path(path: &str) -> bool {
     path.starts_with("/api/welfare")
         || path.starts_with("/api/stock-watch")
-        || path.starts_with("/api/vehicle-photos")
         || path == "/api/quick-auth"
         || path == "/api/auth-slots"
         || path == "/data/stock-watch.json"

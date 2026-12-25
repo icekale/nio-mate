@@ -391,6 +391,7 @@ fn daemon_workspace_serves_config_layout_trigger_and_fetch_log() {
             query: query.into(),
             headers: vec![],
             body: body.as_bytes().to_vec(),
+            scope: None,
         };
         let res = ws.serve(req("GET", "/api/config", "", "")).await;
         assert_eq!(res.status, 200);
@@ -488,6 +489,7 @@ async fn daemon_workspace_proxies_sidecar_routes_same_origin() {
             query: "x=1".into(),
             headers: vec![("x-vehicle".into(), "k".into())],
             body: vec![],
+            scope: None,
         })
         .await;
     assert_eq!(res.status, 200);
@@ -503,6 +505,7 @@ async fn daemon_workspace_proxies_sidecar_routes_same_origin() {
             query: "".into(),
             headers: vec![],
             body: vec![],
+            scope: None,
         })
         .await;
     assert_eq!(res.status, 503);
@@ -541,6 +544,7 @@ async fn daemon_workspace_serves_backup_storage_files_and_tray() {
         query: "".into(),
         headers: vec![],
         body: body.as_bytes().to_vec(),
+        scope: None,
     };
     let res = ws.serve(req("GET", "/api/backup", "")).await;
     assert_eq!(res.status, 200);
