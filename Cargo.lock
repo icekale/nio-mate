@@ -718,6 +718,8 @@ dependencies = [
  "axum",
  "http-body-util",
  "nio-auth",
+ "nio-core",
+ "nio-store",
  "serde",
  "serde_json",
  "tokio",
@@ -768,6 +770,14 @@ dependencies = [
  "nio-core",
  "nio-store",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "nio-sidecar"
+version = "0.1.0"
+dependencies = [
+ "libc",
  "serde_json",
 ]
 
