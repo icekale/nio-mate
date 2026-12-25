@@ -1,7 +1,8 @@
 use nio_api::{StoreWorkspace, WorkspaceHandler, WorkspaceRequest, WorkspaceResponse};
 use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -209,6 +210,89 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+fn read_json_file(path: &Path) -> Option<Value> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+}
+
+fn numberish(value: Option<&Value>) -> Option<Value> {
+    match value? {
+        Value::Number(_) => value.cloned(),
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            let parsed: f64 = trimmed.parse().ok()?;
+            if !parsed.is_finite() {
+                return None;
+            }
+            if parsed.fract() == 0.0 && parsed.abs() <= i64::MAX as f64 {
+                Some(json!(parsed as i64))
+            } else {
+                Some(json!(parsed))
+            }
+        }
+        _ => None,
+    }
+}
+
+fn finite_number(value: Option<&Value>) -> Option<&Value> {
+    value.filter(|v| matches!(v, Value::Number(n) if n.as_f64().is_some_and(f64::is_finite)))
+}
+
+fn number_or_null(value: Option<&Value>) -> Value {
+    finite_number(value).cloned().unwrap_or(Value::Null)
+}
+
+/// JavaScript `Boolean(value)` for the JSON value kinds that can appear in data files.
+fn js_truthy(value: Option<&Value>) -> bool {
+    match value {
+        Some(Value::Bool(v)) => *v,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|v| v != 0.0),
+        Some(Value::String(s)) => !s.is_empty(),
+        _ => false,
+    }
+}
+
+/// Process env wins; `config.env` fills any gaps, matching the daemon's config lookup.
+fn tray_env(env_file: &Path) -> BTreeMap<String, String> {
+    let mut env: BTreeMap<String, String> = std::env::vars().collect();
+    let content = std::fs::read_to_string(env_file).unwrap_or_default();
+    for (key, value) in parse_env_file(&content) {
+        if let Some(text) = value.as_str() {
+            env.insert(key, text.to_string());
+        }
+    }
+    env
+}
+
+fn poll_label(reason: &str) -> &'static str {
+    match reason {
+        "driving" => "行驶中",
+        "day" => "白天",
+        "night" => "夜间",
+        "fota" => "系统更新",
+        _ => "",
+    }
+}
+
+fn empty_slot_schedule() -> Value {
+    json!({"nextAt": null, "intervalSec": null, "detail": null})
+}
+
+/// Mirrors `readWelfareSnapshot` in `scripts/fetch-welfare.ts` (accepts `{snapshot}` or bare snapshot).
+fn read_welfare_snapshot(account_dir: &Path) -> Option<Value> {
+    let value = read_json_file(&account_dir.join("welfare.json"))?;
+    let raw = value.get("snapshot").unwrap_or(&value);
+    let object = raw.as_object()?;
+    if !object.get("ok").is_some_and(Value::is_boolean) {
+        return None;
+    }
+    Some(raw.clone())
 }
 
 impl DaemonWorkspace {
@@ -541,45 +625,249 @@ impl DaemonWorkspace {
         if request.path != "/api/tray" || request.method != "GET" {
             return None;
         }
-        let vehicle: Value = std::fs::read_to_string(self.data_dir.join("vehicle.json"))
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
+        let now = now_ms();
+        let offset = nio_fetch::poll::shanghai_offset();
+        let data_dir =
+            crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
+        // Node `getAccountDir()`: parent of the scoped vehicle dir while a session is active.
+        let account_dir = if request.scope.is_some() {
+            data_dir
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| data_dir.clone())
+        } else {
+            data_dir.clone()
+        };
+        let env = tray_env(&self.env_file);
+
+        let vehicle = read_json_file(&data_dir.join("vehicle.json")).unwrap_or(Value::Null);
+        let meta = read_json_file(&data_dir.join("last-fetch.json")).unwrap_or(Value::Null);
+        let status = vehicle.get("data").and_then(|d| d.get("status"));
+        let soc = status.and_then(|s| s.get("soc_status"));
+        let exterior = status.and_then(|s| s.get("exterior_status"));
+        let hvac = status.and_then(|s| s.get("hvac_status"));
+        let doors = status
+            .and_then(|s| s.get("door_status"))
+            .filter(|v| v.is_object());
+        const DOOR_KEYS: [&str; 6] = [
+            "door_ajar_front_left_status",
+            "door_ajar_front_right_status",
+            "door_ajar_rear_left_status",
+            "door_ajar_rear_right_status",
+            "engine_hood_ajar_status",
+            "tailgate_ajar_status",
+        ];
+        let open_doors = doors
+            .map(|d| {
+                Value::from(
+                    DOOR_KEYS
+                        .iter()
+                        .filter(|key| {
+                            d.get(*key)
+                                .and_then(Value::as_f64)
+                                .is_some_and(|v| v != 1.0)
+                        })
+                        .count(),
+                )
+            })
             .unwrap_or(Value::Null);
-        let meta: Value = std::fs::read_to_string(self.data_dir.join("last-fetch.json"))
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
+        let locked = doors
+            .and_then(|d| d.get("vehicle_lock_status"))
+            .and_then(Value::as_f64)
+            .map(|v| Value::Bool(v == 1.0))
             .unwrap_or(Value::Null);
-        let num = |ptr: &str| vehicle.pointer(ptr).and_then(Value::as_f64);
+
+        let poll = nio_fetch::poll::vehicle_poll_info(
+            &env,
+            exterior
+                .and_then(|e| e.get("vehicle_state"))
+                .and_then(Value::as_i64),
+            status
+                .and_then(|s| s.get("fota_status"))
+                .and_then(|f| f.get("fota_status"))
+                .and_then(Value::as_i64),
+            now,
+            offset,
+        );
+
+        let today = nio_core::local_day_key(now, offset);
+        let raw_checkin = read_json_file(&account_dir.join("checkin.json")).unwrap_or(Value::Null);
+        let checkin_today = raw_checkin
+            .get("run_day")
+            .and_then(Value::as_str)
+            .filter(|day| *day == today)
+            .map(|_| &raw_checkin);
+        let welfare = read_welfare_snapshot(&account_dir);
+        let w_checkin = welfare
+            .as_ref()
+            .and_then(|w| w.get("checkin"))
+            .filter(|v| v.is_object());
+        let w_center = welfare
+            .as_ref()
+            .and_then(|w| w.get("center"))
+            .filter(|v| v.is_object());
+        let center_tasks = w_center
+            .and_then(|c| c.get("tasks"))
+            .and_then(Value::as_array);
+        let claimable_center = center_tasks
+            .map(|tasks| {
+                tasks
+                    .iter()
+                    .filter(|t| {
+                        t.get("state").and_then(Value::as_str) == Some("claimable")
+                            && t.get("id")
+                                .and_then(Value::as_str)
+                                .is_some_and(|id| !id.trim().is_empty())
+                    })
+                    .count()
+            })
+            .unwrap_or(0);
+        let claimable_welfare = welfare
+            .as_ref()
+            .and_then(|w| w.get("claimable"))
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        let boxes = welfare
+            .as_ref()
+            .and_then(|w| w.get("boxes"))
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        let welfare_at_raw = welfare
+            .as_ref()
+            .and_then(|w| w.get("at"))
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite());
+        let welfare_checked_in_today = js_truthy(w_checkin.and_then(|c| c.get("checkedIn")))
+            && welfare_at_raw
+                .is_some_and(|at| at != 0.0 && nio_core::local_day_key(at as i64, offset) == today);
+        let checked_in = match checkin_today.and_then(|c| c.get("checked_in")) {
+            Some(v) if !v.is_null() => js_truthy(Some(v)),
+            _ => welfare_checked_in_today,
+        };
+        let continuous_days = finite_number(checkin_today.and_then(|c| c.get("continuous_days")))
+            .or_else(|| finite_number(w_checkin.and_then(|c| c.get("continuousDays"))))
+            .cloned()
+            .unwrap_or_else(|| json!(0));
+        let credit = numberish(w_center.and_then(|c| c.get("credit")))
+            .or_else(|| numberish(w_checkin.and_then(|c| c.get("credit"))))
+            .unwrap_or(Value::Null);
+        let welfare_at = welfare
+            .as_ref()
+            .map(|w| {
+                finite_number(w.get("at"))
+                    .cloned()
+                    .unwrap_or_else(|| json!(0))
+            })
+            .unwrap_or(Value::Null);
+        let welfare_error = welfare
+            .as_ref()
+            .and_then(|w| w.get("error"))
+            .and_then(Value::as_str)
+            .map(Value::from)
+            .unwrap_or(Value::Null);
+
+        let log_entries = read_json_file(&data_dir.join("fetch-log.json"))
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default();
+        let logs: Vec<Value> = log_entries
+            .iter()
+            .rev()
+            .take(4)
+            .filter_map(|entry| {
+                let entry = entry.as_object()?;
+                Some(json!({
+                    "at": entry.get("at").and_then(Value::as_i64).unwrap_or(0),
+                    "slot": entry.get("slot").and_then(Value::as_str).unwrap_or("system"),
+                    "level": entry.get("level").and_then(Value::as_str).unwrap_or("info"),
+                    "message": entry.get("message").and_then(Value::as_str).unwrap_or(""),
+                }))
+            })
+            .collect();
+
         let flags = triggers();
         let running_vehicle = flags.vehicle.load(Ordering::Relaxed);
         let running_change = flags.change.load(Ordering::Relaxed);
+        let scope = request.scope.as_ref();
+        let logged_in = scope.is_some();
+        let cars = scope
+            .map(|s| serde_json::to_value(&s.cars).unwrap_or_else(|_| json!([])))
+            .unwrap_or_else(|| json!([]));
+        let vehicle_id = scope.and_then(|s| s.vehicle_id.clone());
+        let car = vehicle_id.as_deref().and_then(|id| {
+            cars.as_array().and_then(|list| {
+                list.iter()
+                    .find(|item| item.get("id").and_then(Value::as_str) == Some(id))
+            })
+        });
+        let car_name = car
+            .and_then(|c| c.get("name"))
+            .filter(|v| v.is_string())
+            .cloned()
+            .unwrap_or(Value::Null);
+        let car_model = car
+            .and_then(|c| c.get("model"))
+            .filter(|v| v.is_string())
+            .cloned()
+            .unwrap_or(Value::Null);
+        let vehicle_id_value = vehicle_id.map(Value::from).unwrap_or(Value::Null);
+
         Some(json_response(
             200,
             json!({
                 "ok": true,
-                "at": now_ms(),
-                "account": {"loggedIn": false, "carName": null, "carModel": null, "cars": [], "vehicleId": null},
+                "at": now,
+                "account": {
+                    "loggedIn": logged_in,
+                    "carName": car_name,
+                    "carModel": car_model,
+                    "cars": cars,
+                    "vehicleId": vehicle_id_value,
+                },
                 "vehicle": {
-                    "at": meta.get("at").and_then(Value::as_i64),
+                    "at": number_or_null(meta.get("at")),
                     "ok": meta.get("ok").and_then(Value::as_bool),
                     "error": meta.get("error").and_then(Value::as_str),
-                    "soc": num("/data/status/soc_status/soc"),
-                    "range": num("/data/status/soc_status/remaining_range"),
-                    "actualRange": num("/data/status/soc_status/remaining_actual_range"),
-                    "vehicleState": num("/data/status/exterior_status/vehicle_state"),
-                    "chargeState": num("/data/status/soc_status/charge_state"),
-                    "chargingPower": num("/data/status/soc_status/charging_power"),
-                    "mileage": num("/data/status/exterior_status/mileage"),
-                    "insideTemp": num("/data/status/hvac_status/temperature"),
-                    "outsideTemp": num("/data/status/hvac_status/outside_temperature"),
-                    "locked": null,
-                    "openDoors": null
+                    "soc": number_or_null(soc.and_then(|s| s.get("soc"))),
+                    "range": number_or_null(soc.and_then(|s| s.get("remaining_range"))),
+                    "actualRange": number_or_null(soc.and_then(|s| s.get("remaining_actual_range"))),
+                    "vehicleState": number_or_null(exterior.and_then(|e| e.get("vehicle_state"))),
+                    "chargeState": number_or_null(soc.and_then(|s| s.get("charge_state"))),
+                    "chargingPower": number_or_null(soc.and_then(|s| s.get("charging_power"))),
+                    "mileage": number_or_null(exterior.and_then(|e| e.get("mileage"))),
+                    "insideTemp": number_or_null(hvac.and_then(|h| h.get("temperature"))),
+                    "outsideTemp": number_or_null(hvac.and_then(|h| h.get("outside_temperature"))),
+                    "locked": locked,
+                    "openDoors": open_doors,
                 },
-                "checkin": {"checkedIn": false, "continuousDays": 0, "credit": null, "claimable": 0, "boxes": 0, "welfareAt": null, "welfareError": null},
-                "poll": {"vehicleReason": "day", "vehicleReasonLabel": "白天", "vehicleIntervalSec": 1800, "changeIntervalSec": 86400},
-                "schedule": {"vehicle": {}, "change": {}, "checkin": {}, "welfare": {}},
-                "running": {"all": running_vehicle || running_change, "vehicle": running_vehicle, "change": running_change, "checkin": false, "welfare": false},
-                "logs": []
+                "checkin": {
+                    "checkedIn": checked_in,
+                    "continuousDays": continuous_days,
+                    "credit": credit,
+                    "claimable": claimable_welfare + claimable_center,
+                    "boxes": boxes,
+                    "welfareAt": welfare_at,
+                    "welfareError": welfare_error,
+                },
+                "poll": {
+                    "vehicleReason": poll.reason,
+                    "vehicleReasonLabel": poll_label(poll.reason),
+                    "vehicleIntervalSec": poll.interval_sec,
+                    "changeIntervalSec": nio_fetch::poll::change_poll_interval_sec(&env),
+                },
+                "schedule": {
+                    "vehicle": empty_slot_schedule(),
+                    "change": empty_slot_schedule(),
+                    "checkin": empty_slot_schedule(),
+                    "welfare": empty_slot_schedule(),
+                },
+                "running": {
+                    "all": running_vehicle || running_change,
+                    "vehicle": running_vehicle,
+                    "change": running_change,
+                    "checkin": false,
+                    "welfare": false,
+                },
+                "logs": logs,
             }),
         ))
     }
