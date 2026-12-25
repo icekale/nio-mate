@@ -17,6 +17,13 @@ use std::sync::{Arc, Mutex};
 
 pub const AUTH_BODY_LIMIT: usize = 4096;
 
+/// Active account/vehicle scope of the session that issued a workspace request.
+#[derive(Debug, Clone, Default)]
+pub struct WorkspaceScope {
+    pub profile: String,
+    pub vehicle_id: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct WorkspaceRequest {
     pub method: String,
@@ -24,6 +31,7 @@ pub struct WorkspaceRequest {
     pub query: String,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    pub scope: Option<WorkspaceScope>,
 }
 
 #[derive(Debug, Clone)]
@@ -447,12 +455,17 @@ async fn handle_workspace(
     headers: &HeaderMap,
     body: Body,
 ) -> Response {
-    let (active, phase, key) = {
+    let (active, phase, key, scope) = {
         let core = state.core.lock().unwrap();
+        let session = &core.session;
         (
-            core.session.has_active_account(),
-            core.session.phase,
-            core.session.workspace_key(),
+            session.has_active_account(),
+            session.phase,
+            session.workspace_key(),
+            session.account().map(|account| WorkspaceScope {
+                profile: account.login.profile.clone(),
+                vehicle_id: account.login.vehicle_id.clone(),
+            }),
         )
     };
     if !active {
@@ -514,6 +527,7 @@ async fn handle_workspace(
             })
             .collect(),
         body: bytes.to_vec(),
+        scope,
     };
     let out = state.workspace.serve(req).await;
     let mut response = (
