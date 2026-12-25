@@ -196,6 +196,7 @@ pub struct DaemonWorkspace {
     pub inner: Arc<StoreWorkspace>,
     pub env_file: PathBuf,
     pub card_layout_file: PathBuf,
+    pub sidecar_url: Option<String>,
 }
 
 fn json_response(status: u16, body: Value) -> WorkspaceResponse {
@@ -215,6 +216,7 @@ impl DaemonWorkspace {
             inner,
             env_file,
             card_layout_file,
+            sidecar_url: None,
         }
     }
 
@@ -507,11 +509,83 @@ impl WorkspaceHandler for DaemonWorkspace {
             return Box::pin(async move { response });
         }
         let inner = self.inner.clone();
+        let sidecar_url = self.sidecar_url.clone();
         Box::pin(async move {
+            if let Some(response) = proxy_sidecar(sidecar_url.as_deref(), &request).await {
+                return response;
+            }
             if let Some(response) = handle_geocode(&request).await {
                 return response;
             }
             inner.serve(request).await
         })
+    }
+}
+
+fn is_sidecar_path(path: &str) -> bool {
+    path.starts_with("/api/welfare")
+        || path.starts_with("/api/stock-watch")
+        || path.starts_with("/api/vehicle-photos")
+        || path == "/api/quick-auth"
+        || path == "/api/auth-slots"
+        || path == "/data/stock-watch.json"
+}
+
+/// Same-origin proxy for D3 sidecar routes (welfare / stock-watch / photos / quick-auth / auth-slots).
+async fn proxy_sidecar(
+    base: Option<&str>,
+    request: &WorkspaceRequest,
+) -> Option<WorkspaceResponse> {
+    if !is_sidecar_path(&request.path) {
+        return None;
+    }
+    let Some(base) = base.filter(|v| !v.trim().is_empty()) else {
+        return Some(json_response(
+            503,
+            json!({"ok": false, "error": "sidecar_unavailable"}),
+        ));
+    };
+    let mut target = format!("{}{}", base.trim_end_matches('/'), request.path);
+    if !request.query.is_empty() {
+        target.push('?');
+        target.push_str(&request.query);
+    }
+    let method = reqwest::Method::from_bytes(request.method.as_bytes()).ok()?;
+    let client = reqwest::Client::new();
+    let mut builder = client.request(method, target);
+    for (key, value) in &request.headers {
+        let lower = key.to_lowercase();
+        if matches!(lower.as_str(), "host" | "content-length" | "connection") {
+            continue;
+        }
+        builder = builder.header(key.as_str(), value.as_str());
+    }
+    if !request.body.is_empty() {
+        builder = builder.body(request.body.clone());
+    }
+    match builder.send().await {
+        Ok(response) => {
+            let status = response.status().as_u16();
+            let content_type = response
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("application/json; charset=utf-8")
+                .to_string();
+            let body = response
+                .bytes()
+                .await
+                .map(|b| b.to_vec())
+                .unwrap_or_default();
+            Some(WorkspaceResponse {
+                status,
+                content_type,
+                body,
+            })
+        }
+        Err(err) => Some(json_response(
+            502,
+            json!({"ok": false, "error": format!("sidecar_unreachable: {err}")}),
+        )),
     }
 }
