@@ -1,5 +1,6 @@
 [package]
 name = "nio-shadow"
+default-run = "nio-shadow"
 description = "Replay a Phase 1 shadow manifest through nio-store and write the canonical Rust snapshot."
 version.workspace = true
 edition.workspace = true

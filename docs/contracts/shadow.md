@@ -284,11 +284,14 @@ tsx scripts/shadow-compare.ts --scenario charge-drive-charge
 # 比较外部（例如 Rust）快照
 tsx scripts/shadow-compare.ts --scenario charge-drive-charge --actual /tmp/rust-snapshot.json
 
-# 生成 Rust 快照并只比较已实现的 outputs（charge-drive-charge 当前全部输出）
+# 生成 Rust 快照并全量比对（Rust 已输出全部查询；--only-outputs 仍可用于逐项调试）
 cargo run -q -p nio-shadow -- fixtures/shadow/scenarios/charge-drive-charge/manifest.json /tmp/rust-snapshot.json
-tsx scripts/shadow-compare.ts --scenario charge-drive-charge \
-  --only-outputs drives,driveDetail,states,updates,energySessions,energySessionsJune1,energySummary,energySummaryJune1,geofences,charge1Detail,charge2Detail \
-  --actual /tmp/rust-snapshot.json
+tsx scripts/shadow-compare.ts --scenario charge-drive-charge --actual /tmp/rust-snapshot.json
+
+# 脱敏数据库副本双端比对（只读临时副本）
+cargo run -q -p nio-shadow --bin db-snapshot -- /tmp/sanitized/nio-mate.db <profile> <vehicleId> /tmp/rust-db.json
+node --import tsx scripts/shadow-db-compare.ts --db /tmp/sanitized/nio-mate.db \
+  --profile <profile> --vehicle-id <vehicleId> --actual /tmp/rust-db.json
 
 # 运行最新 TS runner 并更新基线
 tsx scripts/shadow-compare.ts --scenario edge-cases --update
