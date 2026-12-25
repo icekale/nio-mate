@@ -228,6 +228,10 @@ impl SessionMachine {
         }
     }
 
+    pub fn set_message(&mut self, message: &str) {
+        self.message = message.to_string();
+    }
+
     pub fn current_token_matches(&self, token: &str) -> bool {
         self.current.as_ref().is_some_and(|c| c.token == token)
     }
