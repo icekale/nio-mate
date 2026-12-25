@@ -24,6 +24,7 @@ fn ctx_at(root: &Path, env_content: &str, docker: bool) -> QuickAuthContext {
         env_file: root.join("config.env"),
         sidecar_url: None,
         docker,
+        login: None,
     }
 }
 
@@ -412,6 +413,7 @@ async fn auth_slots_http_snapshot_is_scoped_and_tolerant() {
         profile: "p".into(),
         vehicle_id: Some("v".into()),
         cars: vec![],
+        login: None,
     });
     let (_, body) = call(&f.ws, "GET", "/api/auth-slots", "", scope).await;
     assert_eq!(body["slots"][3]["ok"], true);
@@ -425,8 +427,7 @@ async fn auth_slots_http_snapshot_is_scoped_and_tolerant() {
     assert_eq!(body["slots"][4]["ok"], Value::Null);
 }
 
-#[tokio::test]
-async fn quick_auth_http_handles_errors_and_success() {
+async fn quick_auth_http_handles_errors_and_success_inner() {
     let f = fixture();
     let (status, body) = call(&f.ws, "POST", "/api/quick-auth", "{}", None).await;
     assert_eq!(status, 400);
@@ -465,7 +466,10 @@ async fn quick_auth_http_handles_errors_and_success() {
     assert_eq!(body["result"]["power"], Value::Null);
     assert_eq!(body["result"]["warnings"], json!([]));
     assert_eq!(body["runs"]["vehicle"], "车辆轮询未启动");
-    assert_eq!(body["runs"]["change"], "未配置 sidecar，无法触发换电拉取");
+    assert_eq!(
+        body["runs"]["change"],
+        "未配置换电 API，且 data/change.json 不存在"
+    );
 
     let env = std::fs::read_to_string(&f.env_file).unwrap();
     assert!(env.contains(&format!("NIO_VEHICLE_API_URL={url}")));
@@ -499,6 +503,21 @@ async fn quick_auth_http_handles_errors_and_success() {
     let (status, body) = call(&f.ws, "POST", "/api/quick-auth", &huge, None).await;
     assert_eq!(status, 400);
     assert_eq!(body["error"], "请求格式不对");
+}
+
+/// Change runs share one process-wide single-flight lock; serialise HTTP-trigger tests.
+fn change_flight_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+}
+
+#[test]
+fn quick_auth_http_handles_errors_and_success() {
+    let _guard = change_flight_lock();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(quick_auth_http_handles_errors_and_success_inner());
 }
 
 #[test]
@@ -710,12 +729,11 @@ async fn spawn_mock_sidecar(
     (format!("http://127.0.0.1:{port}"), handle)
 }
 
-#[tokio::test]
-async fn quick_auth_http_triggers_sidecar_fetch_log_and_change_trigger() {
+async fn quick_auth_http_triggers_sidecar_fetch_log_and_rust_change_run_inner() {
     let mut f = fixture();
     let (sidecar, mock) = spawn_mock_sidecar(vec![
         (200, r#"{"ok":true}"#),
-        (500, r#"{"ok":false,"error":"换电拉取失败"}"#),
+        (200, r#"{"ok":true}"#),
         (200, r#"{"ok":true}"#),
         (200, r#"{"ok":true}"#),
     ])
@@ -725,27 +743,49 @@ async fn quick_auth_http_triggers_sidecar_fetch_log_and_change_trigger() {
     let url = "https://app.nio.com/app/api/icar/v2/widget/info?sign=abc&timestamp=1750000000";
     let payload = json!({"slot": "widget", "url": url, "token": format!("Bearer {token}")});
 
+    // 未配置换电 API 且没有 change.json：直接运行 Rust 换电拉取并回报真实错误。
     let (status, body) = call(&f.ws, "POST", "/api/quick-auth", &payload.to_string(), None).await;
     assert_eq!(status, 200);
     assert_eq!(body["runs"]["vehicle"], "车辆轮询未启动");
-    assert_eq!(body["runs"]["change"], "换电拉取失败");
+    assert_eq!(
+        body["runs"]["change"],
+        "未配置换电 API，且 data/change.json 不存在"
+    );
 
-    // Success path.
+    // 有 change.json 后保留旧数据并成功返回。
+    std::fs::write(
+        f.base.join("change.json"),
+        r#"{"resultCode":"0000","resultData":{"data":[],"hasMore":false}}"#,
+    )
+    .unwrap();
     let (status, body) = call(&f.ws, "POST", "/api/quick-auth", &payload.to_string(), None).await;
     assert_eq!(status, 200);
     assert_eq!(body["runs"]["change"], "ok");
 
     let captured = mock.await.unwrap();
     assert_eq!(captured.len(), 4);
-    assert!(captured[0].0.starts_with("POST /__internal/fetch-log "));
+    for (line, _) in &captured {
+        assert!(
+            line.starts_with("POST /__internal/fetch-log "),
+            "unexpected sidecar request: {line}"
+        );
+    }
     assert!(captured[0]
         .1
         .contains(r#""message":"快速更新 · Token · 车况 widget""#));
-    assert!(captured[1].0.starts_with("POST /trigger/change "));
-    assert!(captured[1]
-        .0
-        .to_ascii_lowercase()
-        .contains("x-nio-quick-auth: 1"));
-    assert!(captured[2].0.starts_with("POST /__internal/fetch-log "));
-    assert!(captured[3].0.starts_with("POST /trigger/change "));
+    assert!(captured[1].1.contains(r#""slot":"change""#));
+    assert!(captured[1].1.contains(r#""level":"error""#));
+    assert!(captured[2]
+        .1
+        .contains(r#""message":"快速更新 · Token · 车况 widget""#));
+    assert!(captured[3]
+        .1
+        .contains("未配置换电 API，保留当前 change.json"));
+}
+
+#[test]
+fn quick_auth_http_triggers_sidecar_fetch_log_and_rust_change_run() {
+    let _guard = change_flight_lock();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(quick_auth_http_triggers_sidecar_fetch_log_and_rust_change_run_inner());
 }
