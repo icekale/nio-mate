@@ -453,3 +453,46 @@ async fn no_workspace_returns_404_for_unknown_api() {
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn screen_requires_login_phase_owner_and_websocket_headers() {
+    let root = temp_root("screen");
+    let state = state("", Arc::new(EchoWorkspace), &root);
+    let app = router(state.clone());
+    let res = app
+        .clone()
+        .oneshot(req("GET", "/screen", &[], ""))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    {
+        let mut core = state.core.lock().unwrap();
+        core.session.phase = Phase::Login;
+        core.session.owner = Some("owner-1".into());
+    }
+    let res = app
+        .clone()
+        .oneshot(req(
+            "GET",
+            "/screen",
+            &[
+                ("origin", "http://127.0.0.1:17861"),
+                ("upgrade", "websocket"),
+                ("connection", "Upgrade"),
+                ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+                ("sec-websocket-version", "13"),
+                ("cookie", "dash_view=owner-1"),
+            ],
+            "",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SWITCHING_PROTOCOLS);
+    assert_eq!(
+        res.headers()["sec-websocket-accept"],
+        "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    );
+    assert!(state.core.lock().unwrap().viewer);
+    std::fs::remove_dir_all(root).unwrap();
+}
