@@ -4,7 +4,7 @@ pub mod session;
 pub mod workspace;
 
 pub use guards::{
-    auth_cookie_header, local_request, login_csp, login_page, may_access, module_csp, page_csp,
+    auth_cookie_header, local_request, local_request_for_port, login_csp, login_page, may_access, module_csp, page_csp,
     password_matches, same_origin, AuthFailures, PORT,
 };
 pub use server::{

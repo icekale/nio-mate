@@ -1,0 +1,105 @@
+//! macOS application menu with Electron-parity page shortcuts and command dispatch.
+
+use serde_json::json;
+use tauri::menu::{
+    AboutMetadata, Menu, MenuBuilder, MenuEvent, MenuItemBuilder, SubmenuBuilder,
+};
+use tauri::{AppHandle, Manager};
+
+use crate::state::AppState;
+
+const PAGES: &[(&str, &str)] = &[
+    ("home", "车辆概览"),
+    ("details", "车辆详情"),
+    ("trips", "行程地图"),
+    ("timeline", "记录时间线"),
+    ("trends", "历史趋势"),
+    ("orders", "服务订单"),
+    ("checkin", "积分签到"),
+    ("tasks", "自动任务"),
+];
+
+pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let settings = MenuItemBuilder::with_id("menu:sync", "设置…")
+        .accelerator("CmdOrCtrl+,")
+        .build(app)?;
+    let sidebar = MenuItemBuilder::with_id("menu:sidebar", "切换边栏")
+        .accelerator("CmdOrCtrl+Alt+S")
+        .build(app)?;
+    let refresh = MenuItemBuilder::with_id("menu:refresh", "刷新")
+        .accelerator("CmdOrCtrl+R")
+        .build(app)?;
+
+    let app_menu = SubmenuBuilder::new(app, "NIO Mate")
+        .about(Some(AboutMetadata {
+            name: Some("NIO Mate".into()),
+            version: Some(env!("CARGO_PKG_VERSION").into()),
+            ..Default::default()
+        }))
+        .separator()
+        .item(&settings)
+        .separator()
+        .services()
+        .separator()
+        .hide()
+        .hide_others()
+        .separator()
+        .quit()
+        .build()?;
+
+    let edit_menu = SubmenuBuilder::new(app, "编辑")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+
+    let mut view = SubmenuBuilder::new(app, "显示")
+        .item(&sidebar)
+        .item(&refresh)
+        .separator();
+    for (index, (id, label)) in PAGES.iter().enumerate() {
+        let item = MenuItemBuilder::with_id(format!("menu:{id}"), *label)
+            .accelerator(format!("CmdOrCtrl+{}", index + 1))
+            .build(app)?;
+        view = view.item(&item);
+    }
+    let view_menu = view.separator().fullscreen().build()?;
+
+    let window_menu = SubmenuBuilder::new(app, "窗口")
+        .minimize()
+        .maximize()
+        .separator()
+        .close_window()
+        .build()?;
+
+    MenuBuilder::new(app)
+        .item(&app_menu)
+        .item(&edit_menu)
+        .item(&view_menu)
+        .item(&window_menu)
+        .build()
+}
+
+pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
+    let id = event.id().as_ref();
+    let Some(command) = id.strip_prefix("menu:") else {
+        return;
+    };
+    let Some(state) = app.try_state::<std::sync::Arc<AppState>>() else {
+        return;
+    };
+    let command = command.to_string();
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.show();
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    }
+    state.push_main_event(json!({
+        "type": "command",
+        "payload": { "command": command }
+    }));
+}

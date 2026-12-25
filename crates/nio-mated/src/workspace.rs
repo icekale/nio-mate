@@ -219,6 +219,16 @@ impl DaemonWorkspace {
             .and_then(|p| p.parent())
             .map(|p| p.join("data"))
             .unwrap_or_else(|| PathBuf::from("/data/data"));
+        Self::new_with_data_dir(inner, env_file, card_layout_file, data_dir)
+    }
+
+    /// Desktop layout keeps `config.env` at the user-data root instead of `profiles/<profile>/`.
+    pub fn new_with_data_dir(
+        inner: Arc<StoreWorkspace>,
+        env_file: PathBuf,
+        card_layout_file: PathBuf,
+        data_dir: PathBuf,
+    ) -> Self {
         Self {
             inner,
             env_file,

@@ -1,0 +1,451 @@
+//! NIO Mate desktop shell (Tauri v2).
+//!
+//! The shell supervises a local `nio-mated` HTTP server (`127.0.0.1:<port>`) and an optional
+//! Node sidecar, then loads the Vite-built React UI from that local origin. Electron-compatible
+//! `window.nioAccount` / `window.nioTray` bridges are injected per window and backed by Tauri
+//! commands; the login window and tray panel never receive business IPC.
+
+mod bridge;
+mod commands;
+mod menu;
+mod migration;
+mod single_instance;
+mod state;
+mod supervisor;
+mod tray;
+mod util;
+mod window_state;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use tauri::ipc::CapabilityBuilder;
+use tauri::webview::NewWindowResponse;
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+use crate::state::AppState;
+use crate::supervisor::Supervisor;
+
+const DEFAULT_CONFIG: &str = "# 蔚来看板 Mac 版配置\n\
+NIO_VEHICLE_API_URL=\n\
+NIO_VEHICLE_POLL_DRIVING_SEC=900\n\
+NIO_VEHICLE_POLL_DAY_SEC=1800\n\
+NIO_VEHICLE_POLL_NIGHT_SEC=3600\n\
+NIO_CHANGE_POLL_INTERVAL=86400\n\
+NIO_CHECKIN_AUTO=1\n\
+NIO_CHECKIN_RANDOM=0\n\
+NIO_RADIO_CHECKIN_AUTO=0\n\
+NIO_WELFARE_AUTO_COMPENSATE=0\n\
+NIO_WELFARE_AUTO_CLAIM=0\n\
+NIO_WELFARE_AUTO_CLAIM_CENTER=0\n\
+NIO_WELFARE_AUTO_BROWSE=0\n\
+NIO_MYSTERY_BOX_AUTO_OPEN=0\n\
+NIO_LANDING_BOX_AUTO_OPEN=0\n\
+NIO_GROUP_BOX_AUTO_RECEIVE=0\n\
+NIO_ACTIVITY_AUTO_CHECKIN=0\n\
+NIO_TRAY_DISPLAY=soc,range\n\
+NIO_VEHICLE_ACCESS_TOKEN=\n\
+NIO_CHANGE_ACCESS_TOKEN=\n";
+
+fn ensure_config_file(data_dir: &Path) {
+    let env_file = data_dir.join("config.env");
+    if env_file.exists() {
+        return;
+    }
+    let _ = std::fs::create_dir_all(data_dir);
+    let _ = std::fs::write(&env_file, DEFAULT_CONFIG);
+}
+
+fn read_tray_display(data_dir: &Path) -> String {
+    let content = std::fs::read_to_string(data_dir.join("config.env")).unwrap_or_default();
+    for line in content.lines() {
+        if let Some(value) = line.trim().strip_prefix("NIO_TRAY_DISPLAY=") {
+            let value = value.trim().trim_matches('"').trim_matches('\'');
+            if !value.is_empty() {
+                return value.to_string();
+            }
+        }
+    }
+    "soc,range".to_string()
+}
+
+fn fmt_number(value: Option<f64>) -> Option<String> {
+    let value = value?;
+    if !value.is_finite() {
+        return None;
+    }
+    if value.fract() == 0.0 {
+        Some(format!("{}", value as i64))
+    } else {
+        Some(format!("{value:.1}"))
+    }
+}
+
+/// Port of `src/lib/tray-display.ts::buildTrayTitle` for the menu-bar title.
+fn build_tray_title(data_dir: &Path, display: &str) -> String {
+    let vehicle: serde_json::Value = std::fs::read_to_string(data_dir.join("data/vehicle.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(serde_json::Value::Null);
+    let num = |ptr: &str| vehicle.pointer(ptr).and_then(serde_json::Value::as_f64);
+    let soc = num("/data/status/soc_status/soc");
+    let range = num("/data/status/soc_status/remaining_range");
+    let actual = num("/data/status/soc_status/remaining_actual_range");
+    let state = num("/data/status/exterior_status/vehicle_state");
+    let mileage = num("/data/status/exterior_status/mileage");
+    let change: serde_json::Value = std::fs::read_to_string(data_dir.join("data/change.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(serde_json::Value::Null);
+    let orders = change
+        .pointer("/resultData/data")
+        .and_then(serde_json::Value::as_array)
+        .map(|a| a.len());
+    let mut parts = Vec::new();
+    for field in display.split(',').map(str::trim) {
+        match field {
+            "soc" => {
+                if let Some(v) = fmt_number(soc) {
+                    parts.push(format!("{v}%"));
+                }
+            }
+            "range" => {
+                if let Some(v) = fmt_number(range) {
+                    parts.push(format!("{v}km"));
+                }
+            }
+            "actual_range" => {
+                if let Some(v) = fmt_number(actual) {
+                    parts.push(format!("{v}km"));
+                }
+            }
+            "vehicle_state" => {
+                if let Some(v) = state {
+                    let label = match v as i64 {
+                        0 => "未知",
+                        1 => "行驶中",
+                        2 => "已驻车",
+                        3 => "充电中",
+                        4 => "换电中",
+                        _ => "状态",
+                    };
+                    parts.push(label.to_string());
+                }
+            }
+            "mileage" => {
+                if let Some(v) = fmt_number(mileage) {
+                    parts.push(format!("{v}km"));
+                }
+            }
+            "orders" => {
+                if let Some(v) = orders {
+                    parts.push(format!("{v}单"));
+                }
+            }
+            _ => {}
+        }
+    }
+    if parts.is_empty() {
+        "蔚来".to_string()
+    } else {
+        parts.join(" · ")
+    }
+}
+
+fn file_mtime(path: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).ok()?.modified().ok()
+}
+
+fn spawn_watchers(app: tauri::AppHandle, state: Arc<AppState>, data_dir: PathBuf) {
+    std::thread::spawn(move || {
+        let watched = [
+            data_dir.join("session.enc"),
+            data_dir.join("data/last-fetch.json"),
+            data_dir.join("data/vehicle.json"),
+            data_dir.join("data/last-fetch-change.json"),
+            data_dir.join("config.env"),
+        ];
+        let mut last: Vec<Option<std::time::SystemTime>> = watched.iter().map(|p| file_mtime(p)).collect();
+        let mut last_tray_title = String::new();
+        let mut last_tray_refresh = Instant::now() - Duration::from_secs(60);
+        loop {
+            std::thread::sleep(Duration::from_secs(2));
+            let mut changed = false;
+            for (index, path) in watched.iter().enumerate() {
+                let now = file_mtime(path);
+                if now != last[index] {
+                    last[index] = now;
+                    changed = true;
+                }
+            }
+            if changed {
+                state.push_main_event(json!({ "type": "dataUpdated" }));
+                state.push_tray_event(json!({ "type": "refresh" }));
+            }
+            if last_tray_refresh.elapsed() >= Duration::from_secs(30) || changed {
+                last_tray_refresh = Instant::now();
+                let display = read_tray_display(&data_dir);
+                let title = build_tray_title(&data_dir, &display);
+                if title != last_tray_title {
+                    if let Some(tray) = state.panel.tray() {
+                        let _ = tray.set_title(Some(&title));
+                    }
+                    last_tray_title = title;
+                }
+            }
+            let _ = &app;
+        }
+    });
+}
+
+fn monitor_work_areas(app: &tauri::AppHandle) -> Vec<window_state::WorkArea> {
+    app.available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            let area = m.work_area();
+            window_state::WorkArea {
+                x: area.position.x,
+                y: area.position.y,
+                width: area.size.width as i32,
+                height: area.size.height as i32,
+            }
+        })
+        .collect()
+}
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn create_main_window(app: &tauri::AppHandle, state: &AppState) -> Result<(), String> {
+    let port = state.port();
+    let data_dir = state.data_dir();
+    let saved = window_state::load_window_state(&data_dir.join("window-state.json"));
+    let placement = window_state::clamp_window_bounds(saved, &monitor_work_areas(app));
+    let url: tauri::Url = format!("http://127.0.0.1:{port}/")
+        .parse()
+        .map_err(|e| format!("invalid main url: {e}"))?;
+    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.clone()))
+        .title("NIO Mate")
+        .inner_size(placement.width as f64, placement.height as f64)
+        .min_inner_size(960.0, 640.0)
+        .initialization_script(include_str!("shim_account.js"))
+        .on_navigation(move |target| {
+            target.scheme() == "http" && target.host_str() == Some("127.0.0.1") && target.port() == Some(port)
+        })
+        .on_new_window(|url, _feature| {
+            if matches!(url.scheme(), "http" | "https") {
+                let _ = std::process::Command::new("open").arg(url.as_str()).spawn();
+            }
+            NewWindowResponse::Deny
+        })
+        .visible(false);
+    if let (Some(x), Some(y)) = (placement.x, placement.y) {
+        builder = builder.position(x as f64, y as f64);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true);
+    }
+    let window = builder.build().map_err(|e| format!("build main window: {e}"))?;
+    window.show().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn main() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .invoke_handler(tauri::generate_handler![
+            commands::app_info,
+            commands::bridge_poll,
+            commands::account_status,
+            commands::account_login,
+            commands::account_refresh,
+            commands::account_vehicles,
+            commands::account_select,
+            commands::account_logout,
+            commands::account_send_code,
+            commands::account_native_login,
+            commands::tray_invoke,
+            commands::smoke_report,
+        ])
+        .menu(|app| menu::build_menu(app))
+        .on_menu_event(|app, event| menu::handle_menu_event(app, event))
+        .on_window_event(|window, event| {
+            let label = window.label().to_string();
+            if label == "panel" {
+                if let WindowEvent::Focused(false) = event {
+                    let state = window.state::<Arc<AppState>>();
+                    state.panel.hide("window_focused_false");
+                }
+                return;
+            }
+            if label != "main" {
+                return;
+            }
+            let state = window.state::<Arc<AppState>>();
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    if !state.is_quitting() {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        crate::notify_hidden(&window.app_handle());
+                    }
+                }
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                    let Ok(position) = window.outer_position() else { return };
+                    let Ok(size) = window.outer_size() else { return };
+                    if size.width == 0 || size.height == 0 {
+                        return;
+                    }
+                    let bounds = window_state::WindowBounds {
+                        x: position.x,
+                        y: position.y,
+                        width: size.width as i32,
+                        height: size.height as i32,
+                    };
+                    let _ = window_state::save_window_state(
+                        &state.data_dir().join("window-state.json"),
+                        bounds,
+                    );
+                }
+                _ => {}
+            }
+        })
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let data_dir = std::env::var("NIO_DESKTOP_DATA_DIR")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+                .map(PathBuf::from)
+                .map(Ok)
+                .unwrap_or_else(|| app.path().app_data_dir())
+                .map_err(|e| format!("resolve app data dir: {e}"))?;
+            std::fs::create_dir_all(&data_dir)?;
+            let skip = std::env::var("NIO_SKIP_LEGACY_MIGRATION").ok().as_deref() == Some("1");
+            let report = migration::migrate_legacy(&data_dir, skip);
+            if let Some(source) = &report.source {
+                eprintln!(
+                    "[desktop] migrated from {source}: {} items, session_converted={} error={:?}",
+                    report.imported.len(),
+                    report.session_converted,
+                    report.error
+                );
+            }
+            ensure_config_file(&data_dir);
+
+            let listener = match single_instance::try_acquire(&data_dir)? {
+                Some(listener) => listener,
+                None => {
+                    app.handle().exit(0);
+                    return Ok(());
+                }
+            };
+
+            let supervisor = Supervisor::start(&data_dir)?;
+            let port = supervisor.port;
+            let web_dir = supervisor.web_dir.clone();
+            let state = Arc::new(AppState::new(port, web_dir, data_dir.clone()));
+            *state.supervisor.lock().unwrap() = Some(supervisor);
+            app.manage(state.clone());
+
+            let capability = CapabilityBuilder::new("local-origin")
+                .local(false)
+                .remote(format!("http://127.0.0.1:{port}"))
+                .window("main")
+                .window("panel")
+                .permission("core:default")
+                .permission("default");
+            app.add_capability(capability)
+                .map_err(|e| format!("add runtime capability: {e}"))?;
+
+            let (tray_info, native_info) = tray::setup_tray_and_panel(&handle, &state, port)
+                .map_err(|e| format!("setup tray/panel: {e}"))?;
+            eprintln!(
+                "[desktop] tray/panel ready: icon_template={} vibrancy={} level={}",
+                tray_info.icon_template, native_info.vibrancy_applied, native_info.level
+            );
+
+            create_main_window(&handle, &state)?;
+
+            let show_handle = handle.clone();
+            single_instance::listen(listener, move || show_main_window(&show_handle));
+            spawn_watchers(handle.clone(), state.clone(), data_dir.clone());
+            if std::env::var("NIO_DESKTOP_SMOKE").ok().as_deref() == Some("1") {
+                spawn_smoke(&handle);
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building NIO Mate desktop");
+
+    app.run(|app_handle, event| match event {
+        RunEvent::ExitRequested { .. } => {
+            if let Some(state) = app_handle.try_state::<Arc<AppState>>() {
+                state.set_quitting(true);
+                if let Some(supervisor) = state.supervisor.lock().unwrap().take() {
+                    supervisor.stop();
+                }
+            }
+        }
+        RunEvent::Exit => {
+            if let Some(state) = app_handle.try_state::<Arc<AppState>>() {
+                if let Some(supervisor) = state.supervisor.lock().unwrap().take() {
+                    supervisor.stop();
+                }
+            }
+        }
+        RunEvent::Reopen { .. } => show_main_window(app_handle),
+        _ => {}
+    });
+}
+
+/// Hidden-to-tray notification (no click callback; ADR 0013 accepted degradation).
+pub fn notify_hidden(app: &tauri::AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+    static NOTIFIED: AtomicBool = AtomicBool::new(false);
+    if NOTIFIED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let _ = app
+        .notification()
+        .builder()
+        .title("NIO Mate")
+        .body("窗口已隐藏，应用仍在菜单栏运行。点击菜单栏图标可重新打开。")
+        .show();
+}
+
+fn spawn_smoke(app: &tauri::AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(6));
+        let script = r#"(function(){
+          var report = function (v) { return window.__TAURI_INTERNALS__.invoke('smoke_report', { value: v }); };
+          var info = { href: location.href, hasAccount: !!window.nioAccount, hasTray: !!window.nioTray, title: document.title, text: (document.body && document.body.innerText || '').slice(0, 160) };
+          Promise.resolve(window.nioAccount ? window.nioAccount.status() : null)
+            .then(function (status) { info.status = status; return report(info); })
+            .catch(function (err) { info.error = String(err); return report(info); });
+        })();"#;
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = main.eval(script);
+        }
+        if let Some(panel) = app.get_webview_window("panel") {
+            let panel_script = r#"(function(){
+              return window.__TAURI_INTERNALS__.invoke('smoke_report', { value: { panel: true, hasTray: !!window.nioTray, hasAccount: !!window.nioAccount, href: location.href, text: (document.body && document.body.innerText || '').slice(0, 120) } });
+            })();"#;
+            let _ = panel.eval(panel_script);
+        }
+        std::thread::sleep(Duration::from_secs(4));
+        app.exit(0);
+    });
+}
