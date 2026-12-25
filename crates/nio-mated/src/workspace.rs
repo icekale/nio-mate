@@ -4,12 +4,18 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub struct Triggers {
     pub vehicle: AtomicBool,
     pub change: AtomicBool,
+    /// Sequence of quick-auth style vehicle trigger requests; the scheduler mirrors it
+    /// into `vehicle_done_seq` after the triggered poll completes.
+    pub vehicle_request_seq: AtomicU64,
+    pub vehicle_done_seq: AtomicU64,
+    pub vehicle_error: Mutex<Option<String>>,
+    pub scheduler_active: AtomicBool,
 }
 
 impl Default for Triggers {
@@ -17,6 +23,10 @@ impl Default for Triggers {
         Self {
             vehicle: AtomicBool::new(false),
             change: AtomicBool::new(false),
+            vehicle_request_seq: AtomicU64::new(0),
+            vehicle_done_seq: AtomicU64::new(0),
+            vehicle_error: Mutex::new(None),
+            scheduler_active: AtomicBool::new(false),
         }
     }
 }
@@ -87,7 +97,7 @@ fn masked_key(key: &str) -> bool {
     .any(|suffix| key.ends_with(suffix))
 }
 
-fn parse_env_file(content: &str) -> Map<String, Value> {
+pub(crate) fn parse_env_file(content: &str) -> Map<String, Value> {
     let mut out = Map::new();
     for line in content.lines() {
         let trimmed = line.trim();
@@ -131,7 +141,7 @@ fn format_env_value(value: &str) -> String {
     }
 }
 
-fn apply_env_updates(content: &str, updates: &Map<String, Value>) -> String {
+pub(crate) fn apply_env_updates(content: &str, updates: &Map<String, Value>) -> String {
     let mut seen = std::collections::BTreeSet::new();
     let mut lines: Vec<String> = content
         .lines()
@@ -334,6 +344,27 @@ impl DaemonWorkspace {
         let data_dir =
             crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
         crate::vehicle_photos::handle(request, &data_dir)
+    }
+
+    /// Scope-aware context for quick-auth routes; docker mode matches the sidecar,
+    /// which switches to `NIO_APP_MODE=docker` whenever a managed login session exists.
+    fn quick_auth_context(
+        &self,
+        request: &WorkspaceRequest,
+    ) -> crate::quick_auth::QuickAuthContext {
+        let data_dir =
+            crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
+        let docker = std::env::var("NIO_APP_MODE").ok().as_deref() == Some("docker")
+            || self
+                .data_dir
+                .parent()
+                .is_some_and(|root| root.join("session.enc").exists());
+        crate::quick_auth::QuickAuthContext {
+            data_dir,
+            env_file: self.env_file.clone(),
+            sidecar_url: self.sidecar_url.clone(),
+            docker,
+        }
     }
 
     fn handle_config(&self, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
@@ -1141,6 +1172,14 @@ impl WorkspaceHandler for DaemonWorkspace {
         if let Some(response) = self.handle_vehicle_photos(&request) {
             return Box::pin(async move { response });
         }
+        if request.path == "/api/auth-slots" || request.path == "/api/quick-auth" {
+            let ctx = self.quick_auth_context(&request);
+            return Box::pin(async move {
+                crate::quick_auth::handle(&request, &ctx)
+                    .await
+                    .unwrap_or_else(|| json_response(404, json!({})))
+            });
+        }
         if let Some(response) = self.handle_config(&request) {
             return Box::pin(async move { response });
         }
@@ -1183,8 +1222,6 @@ impl WorkspaceHandler for DaemonWorkspace {
 fn is_sidecar_path(path: &str) -> bool {
     path.starts_with("/api/welfare")
         || path.starts_with("/api/stock-watch")
-        || path == "/api/quick-auth"
-        || path == "/api/auth-slots"
         || path == "/data/stock-watch.json"
 }
 
@@ -1208,7 +1245,7 @@ fn is_sidecar_preferred(path: &str) -> bool {
         )
 }
 
-/// Same-origin proxy for D3 sidecar routes (welfare / stock-watch / photos / quick-auth / auth-slots).
+/// Same-origin proxy for D3 sidecar routes (welfare / stock-watch / photos).
 async fn proxy_sidecar(
     base: Option<&str>,
     request: &WorkspaceRequest,
