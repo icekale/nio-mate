@@ -196,6 +196,7 @@ pub struct DaemonWorkspace {
     pub inner: Arc<StoreWorkspace>,
     pub env_file: PathBuf,
     pub card_layout_file: PathBuf,
+    pub data_dir: PathBuf,
     pub sidecar_url: Option<String>,
 }
 
@@ -212,10 +213,17 @@ fn now_ms() -> i64 {
 
 impl DaemonWorkspace {
     pub fn new(inner: Arc<StoreWorkspace>, env_file: PathBuf, card_layout_file: PathBuf) -> Self {
+        let data_dir = env_file
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .map(|p| p.join("data"))
+            .unwrap_or_else(|| PathBuf::from("/data/data"));
         Self {
             inner,
             env_file,
             card_layout_file,
+            data_dir,
             sidecar_url: None,
         }
     }
@@ -316,6 +324,239 @@ impl DaemonWorkspace {
         Some(json_response(
             200,
             json!({"ok": true, "updated": updates.keys().cloned().collect::<Vec<_>>()}),
+        ))
+    }
+
+    fn backup_targets(&self) -> Vec<(&'static str, PathBuf)> {
+        let data = &self.data_dir;
+        vec![
+            ("vehicle.json", data.join("vehicle.json")),
+            ("history.json", data.join("history.json")),
+            ("last-fetch.json", data.join("last-fetch.json")),
+            ("change.json", data.join("change.json")),
+            (
+                "last-fetch-change.json",
+                data.join("last-fetch-change.json"),
+            ),
+            ("change-ledger.json", data.join("change-ledger.json")),
+            (
+                "change-ledger-state.json",
+                data.join("change-ledger-state.json"),
+            ),
+            ("checkin.json", data.join("checkin.json")),
+            ("checkin-history.json", data.join("checkin-history.json")),
+            (
+                "last-fetch-checkin.json",
+                data.join("last-fetch-checkin.json"),
+            ),
+            ("welfare.json", data.join("welfare.json")),
+            ("daily.json", data.join("daily.json")),
+            ("daily-history.json", data.join("daily-history.json")),
+            ("journey.json", data.join("journey.json")),
+            ("journey-history.json", data.join("journey-history.json")),
+            ("power.json", data.join("power.json")),
+            ("card-layout.json", self.card_layout_file.clone()),
+            ("fetch-log.json", data.join("fetch-log.json")),
+        ]
+    }
+
+    fn handle_backup(&self, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
+        if request.path != "/api/backup" {
+            return None;
+        }
+        if request.method == "GET" {
+            let mut files = Map::new();
+            for (name, path) in self.backup_targets() {
+                let Ok(meta) = std::fs::metadata(&path) else {
+                    continue;
+                };
+                if meta.len() > 20_000_000 {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                    files.insert(name.to_string(), value);
+                }
+            }
+            return Some(json_response(
+                200,
+                json!({
+                    "ok": true,
+                    "format": "nio-mate-backup",
+                    "version": 1,
+                    "exportedAt": now_ms(),
+                    "files": Value::Object(files)
+                }),
+            ));
+        }
+        if request.method == "POST" {
+            if request.body.len() > 20_000_000 {
+                return Some(json_response(
+                    400,
+                    json!({"ok": false, "error": "备份文件过大"}),
+                ));
+            }
+            let Ok(Value::Object(body)) = serde_json::from_slice::<Value>(&request.body) else {
+                return Some(json_response(
+                    400,
+                    json!({"ok": false, "error": "备份格式不正确"}),
+                ));
+            };
+            let Some(Value::Object(files)) = body.get("files") else {
+                return Some(json_response(
+                    400,
+                    json!({"ok": false, "error": "备份缺少 files"}),
+                ));
+            };
+            let targets = self.backup_targets();
+            let mut imported = Vec::new();
+            for (name, value) in files {
+                let Some((_, path)) = targets.iter().find(|(n, _)| *n == name.as_str()) else {
+                    continue;
+                };
+                if !value.is_object() && !value.is_array() {
+                    continue;
+                }
+                if name == "fetch-log.json" && !value.is_array() {
+                    continue;
+                }
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let bytes = serde_json::to_vec(value).unwrap_or_default();
+                if nio_auth::write_private_atomic(path, &bytes).is_ok() {
+                    imported.push(name.clone());
+                }
+            }
+            if imported.is_empty() {
+                return Some(json_response(
+                    400,
+                    json!({"ok": false, "error": "备份中没有可恢复的数据"}),
+                ));
+            }
+            return Some(json_response(
+                200,
+                json!({"ok": true, "imported": imported}),
+            ));
+        }
+        None
+    }
+
+    fn handle_storage_files(&self, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
+        if request.path != "/api/storage-files" || request.method != "GET" {
+            return None;
+        }
+        let mut files = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut push = |id: &str, label: &str, path: &std::path::Path, kind: &str| {
+            if !seen.insert(path.to_path_buf()) {
+                return;
+            }
+            let (exists, size_bytes, modified_at) = match std::fs::metadata(path) {
+                Ok(meta) if meta.is_file() => (
+                    true,
+                    Some(meta.len()),
+                    meta.modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_millis() as i64),
+                ),
+                _ => (false, None, None),
+            };
+            files.push(json!({
+                "id": id,
+                "label": label,
+                "path": path.to_string_lossy(),
+                "kind": kind,
+                "exists": exists,
+                "sizeBytes": size_bytes,
+                "modifiedAt": modified_at
+            }));
+        };
+        push("config.env", "主配置", &self.env_file, "config");
+        push(
+            "card-layout.json",
+            "卡片布局",
+            &self.card_layout_file,
+            "config",
+        );
+        for (name, path) in self.backup_targets() {
+            if name == "card-layout.json" {
+                continue;
+            }
+            push(name, "数据文件", &path, "data");
+        }
+        if let Ok(entries) = std::fs::read_dir(&self.data_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) == Some("json") {
+                    let name = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("unknown.json")
+                        .to_string();
+                    push(&name, "其他数据", &path, "data");
+                }
+            }
+        }
+        Some(json_response(
+            200,
+            json!({
+                "ok": true,
+                "dataDir": self.data_dir.to_string_lossy(),
+                "userDataDir": self.data_dir.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
+                "envFile": self.env_file.to_string_lossy(),
+                "files": files
+            }),
+        ))
+    }
+
+    fn handle_tray(&self, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
+        if request.path != "/api/tray" || request.method != "GET" {
+            return None;
+        }
+        let vehicle: Value = std::fs::read_to_string(self.data_dir.join("vehicle.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(Value::Null);
+        let meta: Value = std::fs::read_to_string(self.data_dir.join("last-fetch.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(Value::Null);
+        let num = |ptr: &str| vehicle.pointer(ptr).and_then(Value::as_f64);
+        let flags = triggers();
+        let running_vehicle = flags.vehicle.load(Ordering::Relaxed);
+        let running_change = flags.change.load(Ordering::Relaxed);
+        Some(json_response(
+            200,
+            json!({
+                "ok": true,
+                "at": now_ms(),
+                "account": {"loggedIn": false, "carName": null, "carModel": null, "cars": [], "vehicleId": null},
+                "vehicle": {
+                    "at": meta.get("at").and_then(Value::as_i64),
+                    "ok": meta.get("ok").and_then(Value::as_bool),
+                    "error": meta.get("error").and_then(Value::as_str),
+                    "soc": num("/data/status/soc_status/soc"),
+                    "range": num("/data/status/soc_status/remaining_range"),
+                    "actualRange": num("/data/status/soc_status/remaining_actual_range"),
+                    "vehicleState": num("/data/status/exterior_status/vehicle_state"),
+                    "chargeState": num("/data/status/soc_status/charge_state"),
+                    "chargingPower": num("/data/status/soc_status/charging_power"),
+                    "mileage": num("/data/status/exterior_status/mileage"),
+                    "insideTemp": num("/data/status/hvac_status/temperature"),
+                    "outsideTemp": num("/data/status/hvac_status/outside_temperature"),
+                    "locked": null,
+                    "openDoors": null
+                },
+                "checkin": {"checkedIn": false, "continuousDays": 0, "credit": null, "claimable": 0, "boxes": 0, "welfareAt": null, "welfareError": null},
+                "poll": {"vehicleReason": "day", "vehicleReasonLabel": "白天", "vehicleIntervalSec": 1800, "changeIntervalSec": 86400},
+                "schedule": {"vehicle": {}, "change": {}, "checkin": {}, "welfare": {}},
+                "running": {"all": running_vehicle || running_change, "vehicle": running_vehicle, "change": running_change, "checkin": false, "welfare": false},
+                "logs": []
+            }),
         ))
     }
 
@@ -497,6 +738,15 @@ impl WorkspaceHandler for DaemonWorkspace {
         request: WorkspaceRequest,
     ) -> Pin<Box<dyn Future<Output = WorkspaceResponse> + Send>> {
         if let Some(response) = self.handle_config(&request) {
+            return Box::pin(async move { response });
+        }
+        if let Some(response) = self.handle_backup(&request) {
+            return Box::pin(async move { response });
+        }
+        if let Some(response) = self.handle_storage_files(&request) {
+            return Box::pin(async move { response });
+        }
+        if let Some(response) = self.handle_tray(&request) {
             return Box::pin(async move { response });
         }
         if let Some(response) = self.handle_card_layout(&request) {

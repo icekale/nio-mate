@@ -508,3 +508,73 @@ async fn daemon_workspace_proxies_sidecar_routes_same_origin() {
     assert_eq!(res.status, 503);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn daemon_workspace_serves_backup_storage_files_and_tray() {
+    use nio_api::{WorkspaceHandler, WorkspaceRequest};
+    use nio_mated::workspace::DaemonWorkspace;
+    use nio_store::Store;
+    use std::sync::Arc;
+
+    let root = std::env::temp_dir().join(format!("nio-backup-{}", nio_auth::random_uuid()));
+    let data = root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(
+        data.join("vehicle.json"),
+        r#"{"data":{"status":{"soc_status":{"soc":77.5},"exterior_status":{"mileage":1000}}}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        data.join("last-fetch.json"),
+        r#"{"ok":true,"at":1700000000000}"#,
+    )
+    .unwrap();
+    let store = Store::open_file(&data.join("nio-mate.db")).unwrap();
+    let ws = DaemonWorkspace::new(
+        Arc::new(nio_api::StoreWorkspace::new(store, "p", "v")),
+        root.join("profiles/p/config.env"),
+        root.join("card-layout.json"),
+    );
+    let req = |method: &str, path: &str, body: &str| WorkspaceRequest {
+        method: method.into(),
+        path: path.into(),
+        query: "".into(),
+        headers: vec![],
+        body: body.as_bytes().to_vec(),
+    };
+    let res = ws.serve(req("GET", "/api/backup", "")).await;
+    assert_eq!(res.status, 200);
+    let bundle: Value = serde_json::from_slice(&res.body).unwrap();
+    assert_eq!(bundle["format"], "nio-mate-backup");
+    assert_eq!(bundle["version"], 1);
+    assert!(bundle["files"]["vehicle.json"].is_object());
+
+    std::fs::remove_file(data.join("vehicle.json")).unwrap();
+    let res = ws
+        .serve(req("POST", "/api/backup", &bundle.to_string()))
+        .await;
+    assert_eq!(res.status, 200);
+    let body: Value = serde_json::from_slice(&res.body).unwrap();
+    assert!(body["imported"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v == "vehicle.json"));
+    assert!(data.join("vehicle.json").exists());
+
+    let res = ws.serve(req("GET", "/api/storage-files", "")).await;
+    assert_eq!(res.status, 200);
+    let body: Value = serde_json::from_slice(&res.body).unwrap();
+    assert!(body["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["id"] == "vehicle.json" && f["exists"] == true));
+
+    let res = ws.serve(req("GET", "/api/tray", "")).await;
+    assert_eq!(res.status, 200);
+    let body: Value = serde_json::from_slice(&res.body).unwrap();
+    assert_eq!(body["vehicle"]["soc"], 77.5);
+    assert_eq!(body["vehicle"]["ok"], true);
+    std::fs::remove_dir_all(root).unwrap();
+}
