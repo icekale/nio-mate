@@ -1,7 +1,10 @@
 //! macOS application menu with Electron-parity page shortcuts and command dispatch.
 
 use serde_json::json;
-use tauri::menu::{AboutMetadata, Menu, MenuBuilder, MenuEvent, MenuItemBuilder, SubmenuBuilder};
+use tauri::menu::{
+    AboutMetadata, CheckMenuItemBuilder, Menu, MenuBuilder, MenuEvent, MenuItemBuilder,
+    MenuItemKind, SubmenuBuilder,
+};
 use tauri::{AppHandle, Manager};
 
 use crate::state::AppState;
@@ -27,6 +30,9 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let refresh = MenuItemBuilder::with_id("menu:refresh", "刷新")
         .accelerator("CmdOrCtrl+R")
         .build(app)?;
+    let autostart = CheckMenuItemBuilder::with_id("menu:autostart", "登录时打开")
+        .checked(crate::autostart::is_enabled())
+        .build(app)?;
 
     let app_menu = SubmenuBuilder::new(app, "NIO Mate")
         .about(Some(AboutMetadata {
@@ -36,6 +42,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         }))
         .separator()
         .item(&settings)
+        .item(&autostart)
         .separator()
         .services()
         .separator()
@@ -84,6 +91,20 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
 pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref();
+    if id == "menu:autostart" {
+        let next = !crate::autostart::is_enabled();
+        match crate::autostart::set_enabled(next) {
+            Ok(value) => {
+                if let Some(menu) = app.menu() {
+                    if let Some(MenuItemKind::Check(item)) = menu.get("menu:autostart") {
+                        let _ = item.set_checked(value);
+                    }
+                }
+            }
+            Err(err) => eprintln!("[desktop] autostart toggle failed: {err}"),
+        }
+        return;
+    }
     let Some(command) = id.strip_prefix("menu:") else {
         return;
     };

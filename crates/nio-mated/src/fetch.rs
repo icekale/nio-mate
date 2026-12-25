@@ -28,6 +28,10 @@ pub struct SidecarRenewer {
 impl Renewer for SidecarRenewer {
     async fn renew(&mut self, prior: &SavedLogin) -> Option<WebLogin> {
         let _ = prior;
+        // Desktop shell runs renewal in-process with a hidden WKWebView provider.
+        if std::env::var("NIO_DESKTOP_RENEW").ok().as_deref() == Some("1") {
+            return None;
+        }
         let runner = self.runner.clone();
         let state = self.state.clone();
         let cancel = self.cancel.clone();
