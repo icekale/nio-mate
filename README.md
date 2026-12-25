@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111827">
   <img alt="Version" src="https://img.shields.io/badge/version-2.0.0-16a34a">
-  <img alt="Electron" src="https://img.shields.io/badge/Electron-35-47848F">
+  <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2-24C8DB">
   <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB">
 </p>
 
@@ -83,10 +83,19 @@
 npm ci
 npm run typecheck
 npm test
-npm run electron:dev
+npm run build
+node scripts/build-tauri.mjs
+cargo run -p nio-mate-desktop
 ```
 
-在 macOS 运行 `npm run electron:pack` 生成当前架构的应用和 ZIP 包。没有 Apple 开发者证书时，构建脚本使用本机 ad hoc 签名。`npm run electron:pack:dmg` 另可生成 DMG 镜像。
+在 macOS 构建桌面端：
+
+```bash
+cargo build --release -p nio-mated -p nio-mate-desktop
+node scripts/bundle-tauri-app.mjs
+```
+
+生成 `release/NIO Mate.app`。没有 Apple 开发者证书时使用本机 ad hoc 签名。桌面端由 Tauri 2 壳监督本地 `nio-mated` 服务，登录与续期不再依赖 Electron。
 
 ### Docker 多车看板
 
@@ -109,7 +118,7 @@ docker compose -f apps/session/compose.yaml up -d --build
 
 ### 原版 Web 与 NAS 部署
 
-内置官网登录和自动续期由 Electron 主进程提供。纯 Web 和 NAS 使用手动配置，在 `deploy/.env` 填写相应的接口和 Token。配置模板包含每日积分签到开关。
+桌面端与 Docker 后端共用 Rust `nio-mated`，内置官网登录与续期由桌面壳/容器提供。纯 Web 和 NAS 使用手动配置，在 `deploy/.env` 填写相应的接口和 Token。配置模板包含每日积分签到开关。
 
 ```bash
 npm ci
@@ -243,7 +252,7 @@ NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身�
 ## 项目结构
 
 ```
-├── electron/           # Electron 主进程、菜单栏、托盘
+├── src-tauri/          # Tauri 桌面壳（菜单栏、托盘、登录与续期）
 ├── src/                # React 前端
 │   ├── components/     # 看板、设置、拖拽网格
 │   ├── hooks/          # 卡片布局
@@ -257,9 +266,8 @@ NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身�
 
 | 命令 | 说明 |
 |------|------|
-| `npm run electron:dev` | 构建并启动 Electron |
-| `npm run electron:pack` | 打包 `.app` |
-| `npm run electron:pack:dmg` | 打包 DMG |
+| `cargo run -p nio-mate-desktop` | 构建并启动桌面端 |
+| `node scripts/bundle-tauri-app.mjs` | 组装 `release/NIO Mate.app` |
 | `npm run build` | 仅构建前端 |
 | `npm run typecheck` | TypeScript 类型检查 |
 | `npm test` | 运行离线测试 |

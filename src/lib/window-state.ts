@@ -20,7 +20,7 @@ export interface WorkArea {
 export interface WindowPlacement {
   width: number;
   height: number;
-  /** 未提供时由 Electron 居中打开 */
+  /** 未提供时由桌面端居中打开 */
   x?: number;
   y?: number;
 }
@@ -67,7 +67,7 @@ function clamp(value: number, min: number, max: number): number {
 
 /**
  * 根据显示器工作区计算最终窗口位置。
- * - 没有保存记录或保存的位置不在任何屏幕上时，只返回尺寸（由 Electron 居中）
+ * - 没有保存记录或保存的位置不在任何屏幕上时，只返回尺寸（由桌面端居中）
  * - 位置有效时把窗口完整限制在最近的那块屏幕内
  */
 export function clampWindowBounds(saved: WindowBounds | null | undefined, workAreas: WorkArea[]): WindowPlacement {
