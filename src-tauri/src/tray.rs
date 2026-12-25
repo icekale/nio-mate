@@ -46,10 +46,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::image::Image;
 use tauri::menu::{MenuBuilder, MenuItem};
-use tauri::Manager;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::webview::NewWindowResponse;
+use tauri::Manager;
 use tauri::{
     AppHandle, PhysicalPosition, PhysicalSize, Rect, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -271,7 +271,8 @@ pub fn compute_placement(
     let x = raw_x.min(right).max(left);
     let clamped_x = (x - raw_x).abs() > f64::EPSILON;
     let y = (tray.y + tray.height + gap).round();
-    let max_height = (PANEL_MAX_HEIGHT_FLOOR * scale).max(work_area.y + work_area.height - y - margin);
+    let max_height =
+        (PANEL_MAX_HEIGHT_FLOOR * scale).max(work_area.y + work_area.height - y - margin);
     let shrunk = panel_height > max_height;
     let height = if shrunk { max_height } else { panel_height };
     Placement {
@@ -658,7 +659,10 @@ fn style_mask_flags(mask: NSWindowStyleMask) -> Vec<String> {
         ("Miniaturizable (1<<2)", NSWindowStyleMask::Miniaturizable),
         ("Resizable (1<<3)", NSWindowStyleMask::Resizable),
         ("FullScreen (1<<14)", NSWindowStyleMask::FullScreen),
-        ("FullSizeContentView (1<<15)", NSWindowStyleMask::FullSizeContentView),
+        (
+            "FullSizeContentView (1<<15)",
+            NSWindowStyleMask::FullSizeContentView,
+        ),
     ] {
         if mask.contains(bit) {
             flags.push(name.to_string());
@@ -775,7 +779,8 @@ pub fn inspect_window_state(
 pub fn inspect_focus_state(app: &AppHandle, target: &WebviewWindow) -> Result<Value, String> {
     let target = target.clone();
     run_on_main_sync(app, move || -> Result<Value, String> {
-        let mtm = MainThreadMarker::new().ok_or_else(|| "inspect_focus_state requires main thread".to_string())?;
+        let mtm = MainThreadMarker::new()
+            .ok_or_else(|| "inspect_focus_state requires main thread".to_string())?;
         let ns_app = NSApplication::sharedApplication(mtm);
         let target_ptr = ns_window_ptr(&target)? as *const NSWindow;
         let key_window = ns_app.keyWindow();
@@ -803,7 +808,8 @@ pub fn inspect_focus_state(app: &AppHandle, target: &WebviewWindow) -> Result<Va
 /// Snapshot NSApplication activation state (isActive) before/after launching a window.
 pub fn inspect_app_activation(app: &AppHandle) -> Result<Value, String> {
     run_on_main_sync(app, || -> Result<Value, String> {
-        let mtm = MainThreadMarker::new().ok_or_else(|| "inspect_app_activation requires main thread".to_string())?;
+        let mtm = MainThreadMarker::new()
+            .ok_or_else(|| "inspect_app_activation requires main thread".to_string())?;
         let ns_app = NSApplication::sharedApplication(mtm);
         Ok(json!({
             "app_is_active": ns_app.isActive(),
@@ -987,7 +993,10 @@ impl PanelController {
             return false;
         };
         if !window.is_visible().unwrap_or(false) {
-            self.log("hide_noop", json!({ "reason": reason, "why": "not_visible" }));
+            self.log(
+                "hide_noop",
+                json!({ "reason": reason, "why": "not_visible" }),
+            );
             return false;
         }
         match window.hide() {
@@ -1003,7 +1012,10 @@ impl PanelController {
                 true
             }
             Err(e) => {
-                self.log("hide_failed", json!({ "reason": reason, "error": e.to_string() }));
+                self.log(
+                    "hide_failed",
+                    json!({ "reason": reason, "error": e.to_string() }),
+                );
                 false
             }
         }
@@ -1036,10 +1048,7 @@ impl PanelController {
             inner.show_count += 1;
         }
         self.update_menu_label(true);
-        self.log(
-            "show",
-            json!({ "source": source, "placement": record }),
-        );
+        self.log("show", json!({ "source": source, "placement": record }));
         Ok(record)
     }
 
@@ -1111,7 +1120,9 @@ fn local_post(port: u16, path: &str) -> Result<(), String> {
     let request = format!(
         "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Desktop: 1\r\nX-Dash: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     );
-    stream.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|e| e.to_string())?;
     let mut response = [0u8; 64];
     let n = stream.read(&mut response).map_err(|e| e.to_string())?;
     let head = String::from_utf8_lossy(&response[..n]);
@@ -1132,9 +1143,14 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
     );
     let toggle_item = MenuItem::with_id(app, MENU_TOGGLE_ID, MENU_LABEL_SHOW, true, None::<&str>)
         .map_err(|e| format!("menu toggle item: {e}"))?;
-    let refresh_item =
-        MenuItem::with_id(app, MENU_REFRESH_ID, "立即刷新（车辆 + 换电）", true, None::<&str>)
-            .map_err(|e| format!("menu refresh item: {e}"))?;
+    let refresh_item = MenuItem::with_id(
+        app,
+        MENU_REFRESH_ID,
+        "立即刷新（车辆 + 换电）",
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| format!("menu refresh item: {e}"))?;
     let open_item = MenuItem::with_id(app, MENU_OPEN_ID, "打开看板", true, None::<&str>)
         .map_err(|e| format!("menu open item: {e}"))?;
     let quit_item = MenuItem::with_id(app, MENU_QUIT_ID, MENU_LABEL_QUIT, true, None::<&str>)
@@ -1457,7 +1473,9 @@ mod tests {
         assert!(opaque > 30, "expected an opaque N glyph, got {opaque} px");
         assert!(opaque < (TRAY_ICON_SIZE * TRAY_ICON_SIZE) as usize);
         // Every pixel is white RGB.
-        assert!(rgba.chunks_exact(4).all(|p| p[0] == 255 && p[1] == 255 && p[2] == 255));
+        assert!(rgba
+            .chunks_exact(4)
+            .all(|p| p[0] == 255 && p[1] == 255 && p[2] == 255));
     }
 
     #[test]
@@ -1617,7 +1635,10 @@ mod tests {
         assert_eq!(toggle_action(false, 1_000_000.0, 0.0), ToggleAction::Show);
         // Visible -> hide regardless of timestamps.
         assert_eq!(toggle_action(true, 1_000_000.0, 0.0), ToggleAction::Hide);
-        assert_eq!(toggle_action(true, 1_000_000.0, 999_999.0), ToggleAction::Hide);
+        assert_eq!(
+            toggle_action(true, 1_000_000.0, 999_999.0),
+            ToggleAction::Hide
+        );
         // Blur hide at t = 1000: clicks at +0, +100, +349 are suppressed (< 350).
         for delta in [0.0, 1.0, 100.0, 349.0, 349.9] {
             assert_eq!(
@@ -1630,7 +1651,10 @@ mod tests {
         assert_eq!(toggle_action(false, 1350.0, 1000.0), ToggleAction::Show);
         assert_eq!(toggle_action(false, 1400.0, 1000.0), ToggleAction::Show);
         // Hide never happened (lastHiddenAt = 0) -> any real epoch timestamp shows.
-        assert_eq!(toggle_action(false, 1_700_000_000_000.0, 0.0), ToggleAction::Show);
+        assert_eq!(
+            toggle_action(false, 1_700_000_000_000.0, 0.0),
+            ToggleAction::Show
+        );
         // With a tiny clock and lastHiddenAt = 0 the 350 ms window is still active.
         assert_eq!(toggle_action(false, 1.0, 0.0), ToggleAction::Suppress);
     }
@@ -1659,7 +1683,10 @@ mod tests {
         assert_eq!(NSPopUpMenuWindowLevel, 101);
         // CanJoinAllSpaces (1) | IgnoresCycle (64) | FullScreenAuxiliary (256) = 321.
         assert_eq!(expected_collection_behavior().0, 321);
-        assert_eq!(collection_behavior_flags(expected_collection_behavior()).len(), 3);
+        assert_eq!(
+            collection_behavior_flags(expected_collection_behavior()).len(),
+            3
+        );
         let panel_style = style_mask_flags(NSWindowStyleMask::FullSizeContentView);
         assert_eq!(panel_style, vec!["FullSizeContentView (1<<15)".to_string()]);
         assert!(style_mask_flags(NSWindowStyleMask::Titled).contains(&"Titled (1<<0)".to_string()));

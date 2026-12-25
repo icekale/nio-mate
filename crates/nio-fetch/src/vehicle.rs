@@ -165,7 +165,10 @@ pub fn normalize_rvs_payload(payload: &Value) -> Value {
         .filter(|v| !v.is_empty())
     {
         if !status.contains_key("vehicle_id") {
-            status.insert("vehicle_id".to_string(), Value::String(vehicle_id.to_string()));
+            status.insert(
+                "vehicle_id".to_string(),
+                Value::String(vehicle_id.to_string()),
+            );
         }
     }
     if status.is_empty() {

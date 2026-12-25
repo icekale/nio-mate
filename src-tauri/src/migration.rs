@@ -81,7 +81,8 @@ pub fn legacy_sources() -> Vec<PathBuf> {
 
 fn copy_file_atomic(src: &Path, dst: &Path) -> Result<(), String> {
     if let Some(parent) = dst.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("创建目录失败 {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("创建目录失败 {}: {e}", parent.display()))?;
     }
     let tmp = dst.with_extension(format!(
         "{}.tmp",
@@ -95,7 +96,12 @@ fn copy_file_atomic(src: &Path, dst: &Path) -> Result<(), String> {
 }
 
 /// Recursively copy files that do not yet exist in `dst`; safe to re-run after an interruption.
-fn copy_tree_merge(src: &Path, dst: &Path, imported: &mut Vec<String>, root: &Path) -> Result<(), String> {
+fn copy_tree_merge(
+    src: &Path,
+    dst: &Path,
+    imported: &mut Vec<String>,
+    root: &Path,
+) -> Result<(), String> {
     if src.is_file() {
         if !dst.exists() {
             copy_file_atomic(src, dst)?;
@@ -132,7 +138,8 @@ fn convert_electron_session(source: &Path, target: &Path) -> Result<bool, String
     let Some(plain) = store.read().map_err(|e| format!("解密旧会话失败: {e:?}"))? else {
         return Ok(false);
     };
-    let login: SavedLogin = serde_json::from_str(&plain).map_err(|e| format!("旧会话格式无效: {e}"))?;
+    let login: SavedLogin =
+        serde_json::from_str(&plain).map_err(|e| format!("旧会话格式无效: {e}"))?;
     let account = SavedAccount {
         next_at: next_visit(login.expires_at, now_ms()),
         login,
@@ -163,9 +170,11 @@ pub fn migrate_legacy(target: &Path, skip: bool) -> MigrationReport {
             error: None,
         };
     }
-    let source = legacy_sources()
-        .into_iter()
-        .find(|candidate| canonical(candidate) != canonical(target) && candidate.is_dir() && candidate.join("config.env").exists());
+    let source = legacy_sources().into_iter().find(|candidate| {
+        canonical(candidate) != canonical(target)
+            && candidate.is_dir()
+            && candidate.join("config.env").exists()
+    });
     let Some(source) = source else {
         return MigrationReport {
             source: None,
@@ -232,10 +241,11 @@ fn canonical(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nio_auth::{load_or_create_electron_key, encrypt_electron};
+    use nio_auth::{encrypt_electron, load_or_create_electron_key};
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("nio-desktop-{name}-{}", nio_auth::random_uuid()));
+        let dir =
+            std::env::temp_dir().join(format!("nio-desktop-{name}-{}", nio_auth::random_uuid()));
         fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -258,7 +268,11 @@ mod tests {
             partition: None,
             device_id: "device-1".into(),
             profile: "p1".into(),
-            cars: vec![nio_auth::NioCar { id: "v1".into(), name: "我的车".into(), model: None }],
+            cars: vec![nio_auth::NioCar {
+                id: "v1".into(),
+                name: "我的车".into(),
+                model: None,
+            }],
             vehicle_id: Some("v1".into()),
             last_renewed_at: None,
         };
@@ -270,12 +284,17 @@ mod tests {
         assert!(report.error.is_none(), "{:?}", report.error);
         assert_eq!(report.imported.len(), 3);
         assert!(report.session_converted);
-        assert_eq!(fs::read_to_string(target.join("config.env")).unwrap(), "NIO_VEHICLE_POLL_DAY_SEC=900\n");
+        assert_eq!(
+            fs::read_to_string(target.join("config.env")).unwrap(),
+            "NIO_VEHICLE_POLL_DAY_SEC=900\n"
+        );
         assert!(target.join("data/vehicle.json").exists());
         assert!(target.join("profiles/p1/v1/change.json").exists());
         assert!(target.join(MARKER).exists());
 
-        let store = DockerAccountStore::open(target.join("session.enc"), target.join("session.key")).unwrap();
+        let store =
+            DockerAccountStore::open(target.join("session.enc"), target.join("session.key"))
+                .unwrap();
         let account = store.read().unwrap().unwrap();
         assert_eq!(account.login.token, "test-token-1234567890");
         assert_eq!(account.login.vehicle_id.as_deref(), Some("v1"));

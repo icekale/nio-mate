@@ -168,7 +168,8 @@ fn spawn_watchers(app: tauri::AppHandle, state: Arc<AppState>, data_dir: PathBuf
             data_dir.join("data/last-fetch-change.json"),
             data_dir.join("config.env"),
         ];
-        let mut last: Vec<Option<std::time::SystemTime>> = watched.iter().map(|p| file_mtime(p)).collect();
+        let mut last: Vec<Option<std::time::SystemTime>> =
+            watched.iter().map(|p| file_mtime(p)).collect();
         let mut last_tray_title = String::new();
         let mut last_tray_refresh = Instant::now() - Duration::from_secs(60);
         loop {
@@ -239,7 +240,9 @@ fn create_main_window(app: &tauri::AppHandle, state: &AppState) -> Result<(), St
         .min_inner_size(960.0, 640.0)
         .initialization_script(include_str!("shim_account.js"))
         .on_navigation(move |target| {
-            target.scheme() == "http" && target.host_str() == Some("127.0.0.1") && target.port() == Some(port)
+            target.scheme() == "http"
+                && target.host_str() == Some("127.0.0.1")
+                && target.port() == Some(port)
         })
         .on_new_window(|url, _feature| {
             if matches!(url.scheme(), "http" | "https") {
@@ -257,7 +260,9 @@ fn create_main_window(app: &tauri::AppHandle, state: &AppState) -> Result<(), St
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true);
     }
-    let window = builder.build().map_err(|e| format!("build main window: {e}"))?;
+    let window = builder
+        .build()
+        .map_err(|e| format!("build main window: {e}"))?;
     window.show().map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -303,8 +308,12 @@ fn main() {
                     }
                 }
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
-                    let Ok(position) = window.outer_position() else { return };
-                    let Ok(size) = window.outer_size() else { return };
+                    let Ok(position) = window.outer_position() else {
+                        return;
+                    };
+                    let Ok(size) = window.outer_size() else {
+                        return;
+                    };
                     if size.width == 0 || size.height == 0 {
                         return;
                     }

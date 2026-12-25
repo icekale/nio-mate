@@ -125,8 +125,10 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
         let widget = widget_url(&vehicle_id)
             .map_err(|e| e.to_string())?
             .to_string();
-        let (widget_response, widget_payload) =
-            client.fetch(&widget, "GET", &headers, None, renewer).await.map_err(|e| e.message)?;
+        let (widget_response, widget_payload) = client
+            .fetch(&widget, "GET", &headers, None, renewer)
+            .await
+            .map_err(|e| e.message)?;
         if widget_response.status >= 400 {
             return Err(format!("车辆 API 失败: HTTP {}", widget_response.status));
         }

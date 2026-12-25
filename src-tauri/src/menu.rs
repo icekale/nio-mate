@@ -1,9 +1,7 @@
 //! macOS application menu with Electron-parity page shortcuts and command dispatch.
 
 use serde_json::json;
-use tauri::menu::{
-    AboutMetadata, Menu, MenuBuilder, MenuEvent, MenuItemBuilder, SubmenuBuilder,
-};
+use tauri::menu::{AboutMetadata, Menu, MenuBuilder, MenuEvent, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Manager};
 
 use crate::state::AppState;

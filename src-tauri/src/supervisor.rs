@@ -71,7 +71,9 @@ fn bundled_resources() -> Option<PathBuf> {
     }
     for ancestor in current_exe_ancestors() {
         let resources = ancestor.join("Resources");
-        if resources.join("app/web/index.html").is_file() || resources.join("bin/nio-mated").is_file() {
+        if resources.join("app/web/index.html").is_file()
+            || resources.join("bin/nio-mated").is_file()
+        {
             return Some(resources);
         }
     }
@@ -240,7 +242,9 @@ impl Supervisor {
         let quitting = Arc::new(AtomicBool::new(false));
 
         let mut sidecar_child = None;
-        if let (Some(node), Some(script), Some(sp)) = (node_bin.as_ref(), sidecar_script.as_ref(), sidecar_port) {
+        if let (Some(node), Some(script), Some(sp)) =
+            (node_bin.as_ref(), sidecar_script.as_ref(), sidecar_port)
+        {
             let mut cmd = Command::new(node);
             cmd.arg(script)
                 .env("NIO_DATA_DIR", data_dir)
