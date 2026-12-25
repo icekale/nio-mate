@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-/** Electron 内置静态服务不送 CORS 头，去掉 crossorigin 避免模块脚本加载失败 */
+/** desktop 内置静态服务不送 CORS 头，去掉 crossorigin 避免模块脚本加载失败 */
 function stripCrossOrigin() {
   return {
     name: "strip-crossorigin",

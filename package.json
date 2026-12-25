@@ -4,7 +4,6 @@
   "version": "2.0.0",
   "description": "NIO Mate",
   "author": "NIO Dashboard",
-  "main": "electron-dist/main.cjs",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -23,11 +22,7 @@
     "postman:env": "tsx scripts/postman-to-env.ts",
     "postfetch": "tsx scripts/sync-public-data.ts",
     "nas:setup": "sh deploy/setup.sh",
-    "qnap:setup": "sh deploy/qnap-setup.sh",
-    "electron:bundle": "node scripts/build-electron.mjs",
-    "electron:dev": "npm run build && npm run electron:bundle && env -u ELECTRON_RUN_AS_NODE electron .",
-    "electron:pack": "npm run build && npm run electron:bundle && electron-builder --mac dir zip",
-    "electron:pack:dmg": "npm run build && npm run electron:bundle && electron-builder --mac dmg"
+    "qnap:setup": "sh deploy/qnap-setup.sh"
   },
   "dependencies": {
     "@dnd-kit/core": "~6.3.1",
@@ -44,37 +39,10 @@
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
     "dotenv": "^16.5.0",
-    "electron": "^35.1.5",
-    "electron-builder": "~24.13.3",
     "esbuild": "^0.25.4",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3",
     "vite": "^6.3.5"
-  },
-  "build": {
-    "appId": "local.niomate.app",
-    "productName": "NIO Mate",
-    "files": [
-      "dist/**/*",
-      "!dist/data/**/*",
-      "electron-dist/**/*",
-      "package.json"
-    ],
-    "extraResources": [
-      {
-        "from": "deploy/.env.example",
-        "to": "config.env.example"
-      }
-    ],
-    "directories": {
-      "output": "release"
-    },
-    "mac": {
-      "icon": "electron/app.icns",
-      "target": "dir",
-      "sign": "./scripts/sign-mac.mjs",
-      "category": "public.app-category.utilities"
-    }
   },
   "license": "AGPL-3.0-or-later"
 }
