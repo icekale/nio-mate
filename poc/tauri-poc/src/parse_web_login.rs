@@ -373,11 +373,14 @@ pub fn read_login(
     parse_web_login(value, cookie_expiry)
 }
 
-/// Exact JSON payload written by Electron `seedSiteCookie` (key order preserved).
+/// Injected `nio-account-info` JSON payload (key order preserved). Uses `access_token`, which is
+/// the field the live NIO site writes and reads (observed on 2026-12-25 real logins). Electron
+/// `seedSiteCookie` wrote `token`; `parseWebLogin` accepts both, but www.nio.cn did not treat the
+/// `token`-only payload as logged in (R9, REPORT §6.8).
 pub fn seed_cookie_json(token: &str, token_type: Option<&str>, user_id: &str) -> String {
     let q = |s: &str| serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into());
     format!(
-        "{{\"token\":{},\"token_type\":{},\"type\":\"login\",\"brand\":\"nio\",\"avatar\":\"\",\"nike_name\":\"\",\"account_id\":{}}}",
+        "{{\"access_token\":{},\"token_type\":{},\"type\":\"login\",\"brand\":\"nio\",\"avatar\":\"\",\"nike_name\":\"\",\"account_id\":{}}}",
         q(token),
         q(token_type.unwrap_or("Bearer")),
         q(user_id)
@@ -604,7 +607,7 @@ mod tests {
         let json_text = decode_uri_component(&value).unwrap();
         assert_eq!(
             json_text,
-            "{\"token\":\"vector-token-0123456789\",\"token_type\":\"Bearer\",\"type\":\"login\",\"brand\":\"nio\",\"avatar\":\"\",\"nike_name\":\"\",\"account_id\":\"user-1\"}"
+            "{\"access_token\":\"vector-token-0123456789\",\"token_type\":\"Bearer\",\"type\":\"login\",\"brand\":\"nio\",\"avatar\":\"\",\"nike_name\":\"\",\"account_id\":\"user-1\"}"
         );
         let expires = 1_900_000_000_000.0;
         let cookie_exp = seed_cookie_expiry(Some(expires), 1_700_000_000.0);
