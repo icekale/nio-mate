@@ -201,7 +201,7 @@ fn serve_static(state: &AppState, path: &str) -> Response {
             response
                 .headers_mut()
                 .insert(header::CONTENT_TYPE, mime.parse().unwrap());
-            if path == "/modules/index.html" {
+            if path == "/modules/index.html" || path == "/react/index.html" {
                 response.headers_mut().insert(
                     header::CONTENT_SECURITY_POLICY,
                     module_csp().parse().unwrap(),
@@ -286,10 +286,12 @@ async fn handle_request(State(state): State<Arc<AppState>>, request: Request<Bod
         .parse()
         .unwrap(),
     );
-    out_headers.insert(
-        header::CONTENT_SECURITY_POLICY,
-        page_csp(&host_header).parse().unwrap(),
-    );
+    if !out_headers.contains_key(header::CONTENT_SECURITY_POLICY) {
+        out_headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            page_csp(&host_header).parse().unwrap(),
+        );
+    }
     response
 }
 
