@@ -32,7 +32,7 @@ fs.chmodSync(path.join(resources, "bin", "nio-mated"), 0o755);
 // Stage the web assets and sidecar scripts built by scripts/build-tauri.mjs.
 execFileSync(process.execPath, [path.join(root, "scripts", "build-tauri.mjs")], { stdio: "inherit" });
 fs.cpSync(path.join(root, "src-tauri", "resources"), appResources, { recursive: true });
-const icon = path.join(root, "electron", "app.icns");
+const icon = path.join(root, "src-tauri", "icons", "app.icns");
 if (fs.existsSync(icon)) fs.copyFileSync(icon, path.join(resources, "app.icns"));
 
 const plist = `<?xml version="1.0" encoding="UTF-8"?>

@@ -36,7 +36,7 @@ fs.cpSync(dist, webOut, { recursive: true });
 const trayIconDir = path.join(resources, "icons");
 fs.mkdirSync(trayIconDir, { recursive: true });
 for (const name of ["trayTemplate.png", "trayTemplate@2x.png"]) {
-  const src = path.join(root, "electron", "icons", name);
+  const src = path.join(root, "src-tauri", "icons", name);
   if (fs.existsSync(src)) fs.copyFileSync(src, path.join(trayIconDir, name));
 }
 
