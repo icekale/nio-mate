@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  buildTimeline,
+  filterTimeline,
+  fmtDurationFromMin,
+  groupTimelineByDay,
+  type DriveRecord,
+  type EnergySessionRecord,
+  type VehicleStateRecord,
+} from "./timeline";
+
+const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
+
+const drive: DriveRecord = {
+  id: "d1",
+  startAt: at(25, 8, 10),
+  endAt: at(25, 8, 40),
+  startLat: 31.2,
+  startLng: 121.4,
+  endLat: 31.25,
+  endLng: 121.45,
+  distanceKm: 12.5,
+  durationMin: 30,
+  startSoc: 80,
+  endSoc: 76,
+  startRangeKm: 400,
+  endRangeKm: 380,
+  startMileage: 10000,
+  endMileage: 10012.5,
+  avgSpeedKmh: 25,
+  maxSpeedKmh: 60,
+  energyKwh: 2.5,
+  outsideTempAvg: 10,
+  insideTempAvg: 21,
+};
+
+const session = (overrides: Partial<EnergySessionRecord>): EnergySessionRecord => ({
+  id: "s1",
+  kind: "swap",
+  source: "swap_order",
+  startAt: at(25, 12),
+  endAt: null,
+  durationMin: null,
+  startSoc: null,
+  endSoc: null,
+  startRangeKm: null,
+  endRangeKm: null,
+  startMileage: null,
+  endMileage: null,
+  energyKwh: null,
+  energySource: "none",
+  maxPowerW: null,
+  stationName: "服务区",
+  address: null,
+  lat: null,
+  lng: null,
+  geofenceName: null,
+  orderNo: "o1",
+  orderCost: 140,
+  cost: 140,
+  costSource: "order",
+  currency: "CNY",
+  notes: null,
+  confidence: "low",
+  ...overrides,
+});
+
+const states: VehicleStateRecord[] = [
+  { id: "st1", state: "parked", startAt: at(24, 20), endAt: at(25, 7) },
+  { id: "st2", state: "charging", startAt: at(25, 9), endAt: at(25, 10) },
+];
+
+test("buildTimeline merges drives, energy sessions and parked states newest first", () => {
+  const items = buildTimeline(
+    [drive],
+    [session({ id: "swap1" }), session({ id: "charge1", kind: "charge", startAt: at(25, 14), stationName: "家充", energyKwh: 10 })],
+    states,
+  );
+  assert.deepEqual(items.map((item) => item.kind), ["charge", "swap", "drive", "parked"]);
+  const driveItem = items.find((item) => item.kind === "drive");
+  assert.equal(driveItem?.distanceKm, 12.5);
+  assert.equal(driveItem?.startSoc, 80);
+  const parked = items.find((item) => item.kind === "parked");
+  assert.equal(parked?.durationMin, 660);
+  assert.equal(items.some((item) => item.id === "st2"), false);
+});
+
+test("filterTimeline applies kind and inclusive local-day range", () => {
+  const items = buildTimeline([drive], [session({ id: "swap1" }), session({ id: "swap2", startAt: at(23, 9) })], states);
+  assert.equal(filterTimeline(items, "swap", "", "").length, 2);
+  assert.equal(filterTimeline(items, "swap", "2026-12-24", "2026-12-25").length, 1);
+  assert.equal(filterTimeline(items, "all", "2026-12-25", "2026-12-25").map((item) => item.kind).join(","), "swap,drive");
+  assert.equal(filterTimeline(items, "drive", "2026-12-26", "").length, 0);
+});
+
+test("groupTimelineByDay groups descending by local day", () => {
+  const items = buildTimeline([drive], [session({ id: "swap2", startAt: at(23, 9) })], states);
+  const groups = groupTimelineByDay(items);
+  assert.deepEqual(groups.map((group) => group.day), ["2026-12-25", "2026-12-24", "2026-12-23"]);
+  assert.equal(groups[0].items.length, 1);
+  assert.equal(groups[1].items[0].kind, "parked");
+});
+
+test("duration formatting handles missing and sub-minute values", () => {
+  assert.equal(fmtDurationFromMin(null), "—");
+  assert.equal(fmtDurationFromMin(0), "不足 1 分钟");
+  assert.equal(fmtDurationFromMin(95), "1 小时 35 分");
+});
