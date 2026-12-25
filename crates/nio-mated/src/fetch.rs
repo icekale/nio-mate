@@ -368,10 +368,24 @@ async fn refresh_extras<T: Transport, R: Renewer>(
 
 /// Background polling loop for the daemon. Polls the vehicle on the configured cadence
 /// (driving/day/night/FOTA) and respects the last successful fetch on restart.
+struct SchedulerActiveGuard;
+
+impl Drop for SchedulerActiveGuard {
+    fn drop(&mut self) {
+        crate::workspace::triggers()
+            .scheduler_active
+            .store(false, Ordering::SeqCst);
+    }
+}
+
 pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
     let runner = Arc::new(config.sidecar.clone());
     let env: BTreeMap<String, String> = std::env::vars().collect();
     let _ = change_poll_interval_sec(&env);
+    crate::workspace::triggers()
+        .scheduler_active
+        .store(true, Ordering::SeqCst);
+    let _active_guard = SchedulerActiveGuard;
     let extra_running = Arc::new(AtomicBool::new(false));
     let mut extra_identity: Option<String> = None;
     let mut last_extra_at: Option<i64> = None;
@@ -386,6 +400,9 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         let triggered = crate::workspace::triggers()
             .vehicle
             .swap(false, Ordering::SeqCst);
+        let vehicle_seq = crate::workspace::triggers()
+            .vehicle_request_seq
+            .load(Ordering::SeqCst);
         let _ = crate::workspace::triggers()
             .change
             .swap(false, Ordering::SeqCst);
@@ -394,6 +411,15 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             core.session.phase == Phase::Idle && core.session.has_active_account()
         };
         if !has_account {
+            if triggered {
+                let flags = crate::workspace::triggers();
+                if let Ok(mut error) = flags.vehicle_error.lock() {
+                    *error = Some("请先登录蔚来账号".to_string());
+                }
+                flags
+                    .vehicle_done_seq
+                    .fetch_max(vehicle_seq, Ordering::SeqCst);
+            }
             extra_identity = None;
             last_extra_at = None;
             continue;
@@ -480,17 +506,17 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         let config_clone = config.clone();
         let state_clone = state.clone();
         let runner_clone = runner.clone();
-        let _ = tokio::task::spawn_blocking(move || {
+        let outcome = tokio::task::spawn_blocking(move || -> Option<String> {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .ok();
             let Some(rt) = rt else {
-                return;
+                return Some("车辆拉取任务启动失败".to_string());
             };
             rt.block_on(async move {
                 let Ok(transport) = nio_fetch::ReqwestTransport::new() else {
-                    return;
+                    return Some("HTTP 客户端初始化失败".to_string());
                 };
                 let state_value = {
                     let core = state_clone.core.lock().unwrap();
@@ -501,18 +527,33 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                     state: state_value,
                     cancel: Arc::new(AtomicBool::new(false)),
                 };
-                if let Err(err) =
-                    poll_vehicle(&config_clone, &state_clone, &transport, &mut renewer).await
-                {
-                    let _ = persist::write_fetch_error(
-                        &config_clone.data_dir.join("data"),
-                        &err,
-                        "generic",
-                        now_ms(),
-                    );
+                match poll_vehicle(&config_clone, &state_clone, &transport, &mut renewer).await {
+                    Ok(_) => None,
+                    Err(err) => {
+                        let _ = persist::write_fetch_error(
+                            &config_clone.data_dir.join("data"),
+                            &err,
+                            "generic",
+                            now_ms(),
+                        );
+                        Some(err)
+                    }
                 }
-            });
+            })
         })
         .await;
+        if triggered {
+            let flags = crate::workspace::triggers();
+            let outcome = match outcome {
+                Ok(value) => value,
+                Err(_) => Some("车辆拉取任务异常".to_string()),
+            };
+            if let Ok(mut error) = flags.vehicle_error.lock() {
+                *error = outcome;
+            }
+            flags
+                .vehicle_done_seq
+                .fetch_max(vehicle_seq, Ordering::SeqCst);
+        }
     }
 }

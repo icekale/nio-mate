@@ -136,6 +136,54 @@ test("GET /api/fetch-log and GET /fetch-log return equivalent snapshots", async 
   assert.equal(api.logLimit, 500);
 });
 
+test("POST /__internal/fetch-log appends quick-auth logs and validates input", async () => {
+  const ok = await request("/__internal/fetch-log", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      slot: "vehicle",
+      level: "info",
+      message: "快速更新 · Token · 车况 widget",
+    }),
+  });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), { ok: true });
+  const snapshot = await (await request("/api/fetch-log")).json() as {
+    logs: Array<{ slot: string; level: string; message: string }>;
+  };
+  assert.equal(
+    snapshot.logs.some(
+      (entry) =>
+        entry.slot === "vehicle" &&
+        entry.level === "info" &&
+        entry.message === "快速更新 · Token · 车况 widget",
+    ),
+    true,
+  );
+
+  const badSlot = await request("/__internal/fetch-log", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ slot: "nope", level: "info", message: "x" }),
+  });
+  assert.equal(badSlot.status, 400);
+  assert.deepEqual(await badSlot.json(), { ok: false, error: "bad_request" });
+
+  const emptyMessage = await request("/__internal/fetch-log", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ slot: "vehicle", level: "info", message: "   " }),
+  });
+  assert.equal(emptyMessage.status, 400);
+
+  const oversized = await request("/__internal/fetch-log", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ slot: "vehicle", level: "info", message: "x".repeat(70 * 1024) }),
+  });
+  assert.equal(oversized.status, 400);
+});
+
 test("GET /api/stock-watch lists placeholder targets and POST ack-alert persists them", async () => {
   const getRes = await request("/api/stock-watch");
   assert.equal(getRes.status, 200);

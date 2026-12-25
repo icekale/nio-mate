@@ -23,7 +23,8 @@ import {
   type FetchSlot,
 } from "./fetch-server.js";
 import { getChangePollIntervalSec, getVehiclePollInfo, getVehiclePollIntervalSec } from "./poll-interval.js";
-import { appendFetchLog, getFetchLogSnapshot } from "./fetch-log.js";
+import { appendFetchLog, getFetchLogSnapshot, type FetchLogLevel, type FetchLogSlot } from "./fetch-log.js";
+import { reloadEnvFile, startEnvWatcher } from "./env-watch.js";
 import { authSlotSnapshot } from "./auth-slots.js";
 import { applyQuickAuth, applySlotAuth } from "./quick-auth.js";
 import { amapReverseGeocode, isAmapGeocodeConfigured } from "./amap-geocode.js";
@@ -353,11 +354,17 @@ export interface AppServerHandle {
   rescheduleWelfare: () => void;
 }
 
+const INTERNAL_LOG_BODY_BYTES = 64 * 1024;
+const LOG_SLOTS = new Set(["vehicle", "change", "checkin", "stock_watch", "welfare", "system"]);
+const LOG_LEVELS = new Set(["info", "success", "error"]);
+
 export function createAppServices(opts: AppServerOptions) {
   process.env.NIO_DATA_DIR = opts.dataDir;
   process.env.NIO_ENV_FILE = opts.envFile;
   fs.mkdirSync(getDataDir(), { recursive: true });
   loadEnv({ path: opts.envFile, override: true });
+  // Rust daemon owns 配置写入；文件变了就把新值重新读进 process.env。
+  const envWatcher = startEnvWatcher(opts.envFile);
   // 启动时执行一次快照保留策略：7 天全量、7–90 天按天去重、90 天以上聚合后清理
   pruneVehicleSnapshots();
 
@@ -415,6 +422,29 @@ export function createAppServices(opts: AppServerOptions) {
     try {
       if (pathname === "/health") {
         json(res, 200, { ok: true, running: isFetchRunning(), at: Date.now() });
+        return;
+      }
+
+      // 仅回环内部使用：Rust quick-auth 成功后补一条 fetch-log（不经过代理暴露）。
+      if (pathname === "/__internal/fetch-log" && method === "POST") {
+        try {
+          const body = JSON.parse((await readBodyLimited(req, INTERNAL_LOG_BODY_BYTES)) || "{}") as {
+            slot?: unknown;
+            level?: unknown;
+            message?: unknown;
+          };
+          const slot = typeof body.slot === "string" && LOG_SLOTS.has(body.slot) ? (body.slot as FetchLogSlot) : null;
+          const level = typeof body.level === "string" && LOG_LEVELS.has(body.level) ? (body.level as FetchLogLevel) : null;
+          const message = typeof body.message === "string" ? body.message.trim() : "";
+          if (!slot || !level || !message) {
+            json(res, 400, { ok: false, error: "bad_request" });
+            return;
+          }
+          appendFetchLog(slot, level, message);
+          json(res, 200, { ok: true });
+        } catch {
+          json(res, 400, { ok: false, error: "bad_request" });
+        }
         return;
       }
 
@@ -944,7 +974,10 @@ export function createAppServices(opts: AppServerOptions) {
 
       if (slot) {
         try {
+          // quick-auth 刚由 Rust 写入 config.env：触发前同步重载，避免用旧 Token 拉取
+          reloadEnvFile(opts.envFile);
           await triggerFetch(slot);
+          if (slot === "change") scheduler?.rescheduleChange(false);
           notify();
           json(res, 200, { ok: true, target: slot, at: Date.now() });
         } catch (err) {
@@ -989,6 +1022,7 @@ export function createAppServices(opts: AppServerOptions) {
     handle,
     isWriting: () => writes > 0,
     stop: () => {
+      envWatcher.stop();
       setOnVehicleFetchComplete(null);
       setOnChangeFetchComplete(null);
       scheduler?.stop();

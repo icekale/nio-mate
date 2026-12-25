@@ -15,6 +15,7 @@ nio-fetch = { path = "../nio-fetch" }
 nio-sidecar = { path = "../nio-sidecar" }
 nio-store = { path = "../nio-store" }
 axum = "0.8"
+base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 serde_json = "1"
 url = "2"
