@@ -10,8 +10,8 @@ pub mod vehicle_log;
 
 pub use energy::{
     build_energy_segments, calculate_geofence_cost, duration_min_of, effective_cost,
-    match_geofence, BuiltEnergySegment, Confidence, CostSource, EnergyKind, EnergySample,
-    EnergySource, GeofenceRecord,
+    match_geofence, round2, BuiltEnergySegment, Confidence, CostSource, EnergyKind, EnergySample,
+    EnergySessionRecord, EnergySource, GeofenceRecord, SessionSource,
 };
 pub use scope::{canonical_profile, canonical_vehicle_id, DEFAULT_VEHICLE, LOCAL_PROFILE};
 pub use vehicle_log::{

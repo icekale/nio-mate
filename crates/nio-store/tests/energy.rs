@@ -1,0 +1,317 @@
+//! Store-level parity for energy sessions and geofences: replay the shadow
+//! manifests through `nio-store` and compare against the TS baseline outputs.
+
+use std::fs;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use nio_core::{EnergyKind, VehicleLogPosition};
+use nio_store::{EnergyListQuery, EnergySummaryQuery, GeofenceInput, Store};
+use serde::Deserialize;
+use serde_json::Value;
+
+const TOLERANCE: f64 = 0.01;
+const SCENARIOS: [&str; 2] = ["charge-drive-charge", "edge-cases"];
+const ENERGY_QUERY_TYPES: [&str; 4] = [
+    "listEnergySessions",
+    "getEnergySession",
+    "summarizeEnergy",
+    "listGeofences",
+];
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Scope {
+    profile: String,
+    vehicle_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Step {
+    op: String,
+    #[serde(default)]
+    scope: Option<Scope>,
+    #[serde(default)]
+    positions: Vec<VehicleLogPosition>,
+    #[serde(default)]
+    input: Option<GeofenceInput>,
+    #[serde(default)]
+    from: Option<i64>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QueryFilter {
+    kind: Option<EnergyKind>,
+    from: Option<f64>,
+    to: Option<f64>,
+    limit: Option<f64>,
+    offset: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Query {
+    name: String,
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    scope: Option<Scope>,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    query: Option<QueryFilter>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Manifest {
+    scenario: String,
+    now: i64,
+    scope: Scope,
+    steps: Vec<Step>,
+    queries: Vec<Query>,
+}
+
+fn temp_dir(tag: &str) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!(
+        "nio-store-energy-{tag}-{}-{nanos}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn scenario_dir(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("fixtures/shadow/scenarios")
+        .join(name)
+}
+
+fn assert_close(expected: &Value, actual: &Value, path: &str) {
+    match (expected, actual) {
+        (Value::Object(expected_map), Value::Object(actual_map)) => {
+            let mut expected_keys: Vec<&String> = expected_map.keys().collect();
+            let mut actual_keys: Vec<&String> = actual_map.keys().collect();
+            expected_keys.sort();
+            actual_keys.sort();
+            assert_eq!(expected_keys, actual_keys, "keys differ at {path}");
+            for key in expected_keys {
+                assert_close(
+                    &expected_map[key.as_str()],
+                    &actual_map[key.as_str()],
+                    &format!("{path}.{key}"),
+                );
+            }
+        }
+        (Value::Array(expected_items), Value::Array(actual_items)) => {
+            assert_eq!(
+                expected_items.len(),
+                actual_items.len(),
+                "array length differs at {path}"
+            );
+            for (index, (expected_item, actual_item)) in
+                expected_items.iter().zip(actual_items.iter()).enumerate()
+            {
+                assert_close(expected_item, actual_item, &format!("{path}[{index}]"));
+            }
+        }
+        (Value::Number(expected_number), Value::Number(actual_number)) => {
+            let expected_value = expected_number.as_f64().expect("expected number");
+            let actual_value = actual_number.as_f64().expect("actual number");
+            let both_integer = expected_value.fract() == 0.0 && actual_value.fract() == 0.0;
+            if both_integer {
+                assert_eq!(expected_value, actual_value, "integer differs at {path}");
+            } else {
+                assert!(
+                    (expected_value - actual_value).abs() <= TOLERANCE,
+                    "float differs at {path}: expected {expected_value}, actual {actual_value}"
+                );
+            }
+        }
+        _ => assert_eq!(expected, actual, "value differs at {path}"),
+    }
+}
+
+#[test]
+fn energy_store_matches_ts_shadow_baseline() {
+    for scenario in SCENARIOS {
+        let dir = scenario_dir(scenario);
+        let manifest: Manifest =
+            serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(manifest.scenario, scenario);
+        let expected: Value =
+            serde_json::from_str(&fs::read_to_string(dir.join("expected.json")).unwrap()).unwrap();
+
+        let data_dir = temp_dir(scenario);
+        let store = Store::open_data_dir(&data_dir).unwrap();
+        let mut geofence_seq = 0u32;
+        for step in &manifest.steps {
+            let scope = step.scope.as_ref().unwrap_or(&manifest.scope);
+            match step.op.as_str() {
+                "recordVehicleLog" => {
+                    for pos in &step.positions {
+                        store.record_vehicle_log(pos).unwrap();
+                    }
+                }
+                "createGeofence" => {
+                    geofence_seq += 1;
+                    let id = format!("geo-00000000-0000-4000-8000-{geofence_seq:012}");
+                    let input = step.input.as_ref().expect("createGeofence input");
+                    store
+                        .create_geofence(
+                            &scope.profile,
+                            &scope.vehicle_id,
+                            input,
+                            &id,
+                            manifest.now,
+                        )
+                        .unwrap();
+                }
+                "syncEnergyFromPositions" => {
+                    store
+                        .sync_energy_from_positions(
+                            &scope.profile,
+                            &scope.vehicle_id,
+                            step.from,
+                            manifest.now,
+                        )
+                        .unwrap();
+                }
+                _ => {}
+            }
+        }
+
+        let mut checked = 0;
+        for query in &manifest.queries {
+            if !ENERGY_QUERY_TYPES.contains(&query.kind.as_str()) {
+                continue;
+            }
+            let scope = query.scope.as_ref().unwrap_or(&manifest.scope);
+            let actual = match query.kind.as_str() {
+                "listEnergySessions" => {
+                    let filter = query.query.as_ref().map(|q| EnergyListQuery {
+                        kind: q.kind,
+                        from: q.from,
+                        to: q.to,
+                        limit: q.limit,
+                        offset: q.offset,
+                    });
+                    serde_json::to_value(
+                        store
+                            .list_energy_sessions(
+                                &scope.profile,
+                                &scope.vehicle_id,
+                                filter.as_ref(),
+                            )
+                            .unwrap(),
+                    )
+                    .unwrap()
+                }
+                "getEnergySession" => {
+                    let id = query.id.as_deref().expect("getEnergySession id");
+                    serde_json::to_value(
+                        store
+                            .get_energy_session(&scope.profile, &scope.vehicle_id, id)
+                            .unwrap(),
+                    )
+                    .unwrap()
+                }
+                "summarizeEnergy" => {
+                    let filter = query.query.as_ref().map(|q| EnergySummaryQuery {
+                        kind: q.kind,
+                        from: q.from,
+                        to: q.to,
+                    });
+                    serde_json::to_value(
+                        store
+                            .summarize_energy(&scope.profile, &scope.vehicle_id, filter.as_ref())
+                            .unwrap(),
+                    )
+                    .unwrap()
+                }
+                "listGeofences" => serde_json::to_value(
+                    store
+                        .list_geofences(&scope.profile, &scope.vehicle_id)
+                        .unwrap(),
+                )
+                .unwrap(),
+                _ => unreachable!(),
+            };
+            assert_close(
+                &expected["outputs"][query.name.as_str()],
+                &actual,
+                &format!("{scenario}.outputs.{}", query.name),
+            );
+            checked += 1;
+        }
+        assert!(checked > 0, "{scenario}: no energy outputs checked");
+
+        drop(store);
+        let _ = fs::remove_dir_all(&data_dir);
+    }
+}
+
+#[test]
+fn invalid_geofence_input_is_rejected() {
+    let dir = temp_dir("invalid-geofence");
+    let store = Store::open_data_dir(&dir).unwrap();
+    let input = GeofenceInput {
+        name: Some("   ".into()),
+        ..Default::default()
+    };
+    let err = store
+        .create_geofence("shadow", "v1", &input, "geo-test", 1000)
+        .unwrap_err();
+    assert_eq!(err.to_string(), "地理围栏参数无效");
+    drop(store);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn incremental_sync_backtracks_into_open_charge_segment() {
+    let dir = temp_dir("incremental");
+    let store = Store::open_data_dir(&dir).unwrap();
+    let base = 1_780_000_000_000_i64;
+    for (offset, soc) in [(0, 50.0), (60_000, 60.0), (120_000, 70.0)] {
+        let pos = VehicleLogPosition {
+            profile: Some("shadow".into()),
+            vehicle_id: "v1".into(),
+            ts: base + offset,
+            lat: Some(31.2),
+            lng: Some(121.4),
+            soc: Some(soc),
+            range_km: Some(300.0),
+            actual_range_km: Some(280.0),
+            mileage: Some(1000.0),
+            vehicle_state: Some(3.0),
+            charge_state: Some(1.0),
+            charging_power_w: Some(7000.0),
+            inside_temp: Some(22.0),
+            outside_temp: Some(16.0),
+            software_version: Some("2.1.0".into()),
+        };
+        store.record_vehicle_log(&pos).unwrap();
+    }
+    let result = store
+        .sync_energy_from_positions("shadow", "v1", Some(base + 60_000), base + 180_000)
+        .unwrap();
+    assert_eq!(result.charge, 1);
+    assert_eq!(result.samples, 3);
+    let sessions = store.list_energy_sessions("shadow", "v1", None).unwrap();
+    assert_eq!(sessions.total, 1);
+    let session = &sessions.sessions[0];
+    assert_eq!(session.start_at, base);
+    assert_eq!(session.end_at, Some(base + 120_000));
+    assert_eq!(session.energy_kwh, Some(15.0));
+    let detail = store
+        .get_energy_session("shadow", "v1", &session.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(detail.samples.len(), 3);
+    drop(store);
+    let _ = fs::remove_dir_all(&dir);
+}
