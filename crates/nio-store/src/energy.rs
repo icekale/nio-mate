@@ -798,6 +798,126 @@ fn swap_confidence(has_finish: bool, has_soc_bracket: bool) -> Confidence {
     }
 }
 
+fn order_row_has_finish(row: &EnergySessionRecord) -> bool {
+    if row.end_at.is_none() {
+        return false;
+    }
+    match row.confidence {
+        Confidence::High => true,
+        Confidence::Low => false,
+        Confidence::Medium => !is_coherent_swap_energy(row.energy_kwh, row.start_soc, row.end_soc),
+    }
+}
+
+fn find_overlapping_order_swap_index(
+    rows: &[EnergySessionRecord],
+    seg_start: i64,
+    seg_end: i64,
+) -> Option<usize> {
+    let mut best: Option<(usize, i64)> = None;
+    for (index, row) in rows.iter().enumerate() {
+        let order_end = row.end_at.unwrap_or(row.start_at + SWAP_DEFAULT_WINDOW_MS);
+        let gap = interval_gap(row.start_at, order_end, seg_start, seg_end);
+        if gap > SWAP_MATCH_GAP_MS {
+            continue;
+        }
+        let better = match best {
+            None => true,
+            Some((best_index, best_gap)) => {
+                let best_row = &rows[best_index];
+                gap < best_gap
+                    || (gap == best_gap && row.start_at < best_row.start_at)
+                    || (gap == best_gap
+                        && row.start_at == best_row.start_at
+                        && row.id < best_row.id)
+            }
+        };
+        if better {
+            best = Some((index, gap));
+        }
+    }
+    best.map(|(index, _)| index)
+}
+
+struct MergedSwapFields {
+    lat: Option<f64>,
+    lng: Option<f64>,
+    start_soc: Option<f64>,
+    end_soc: Option<f64>,
+    start_range_km: Option<f64>,
+    end_range_km: Option<f64>,
+    start_mileage: Option<f64>,
+    end_mileage: Option<f64>,
+    energy_kwh: Option<f64>,
+    energy_source: EnergySource,
+    confidence: Confidence,
+}
+
+fn merge_order_swap_from_segment(
+    row: &EnergySessionRecord,
+    seg: &BuiltEnergySegment,
+) -> (bool, MergedSwapFields) {
+    let has_finish = order_row_has_finish(row);
+    let mut start_soc = row.start_soc;
+    let mut end_soc = row.end_soc;
+    let mut energy_kwh = row.energy_kwh;
+    let mut energy_source = row.energy_source;
+    if !is_coherent_swap_energy(row.energy_kwh, row.start_soc, row.end_soc) {
+        let seg_has_evidence =
+            seg.start_soc.is_some() || seg.end_soc.is_some() || seg.energy_kwh.is_some();
+        if seg_has_evidence {
+            start_soc = seg.start_soc;
+            end_soc = seg.end_soc;
+            energy_kwh = seg.energy_kwh;
+            energy_source = if energy_kwh.is_none() {
+                EnergySource::None
+            } else {
+                seg.energy_source
+            };
+        }
+    }
+    let has_soc_bracket = is_coherent_swap_energy(energy_kwh, start_soc, end_soc);
+    let confidence = swap_confidence(has_finish, has_soc_bracket);
+    let next = MergedSwapFields {
+        lat: row.lat.or(seg.lat),
+        lng: row.lng.or(seg.lng),
+        start_soc,
+        end_soc,
+        start_range_km: row.start_range_km.or(seg.start_range_km),
+        end_range_km: row.end_range_km.or(seg.end_range_km),
+        start_mileage: row.start_mileage.or(seg.start_mileage),
+        end_mileage: row.end_mileage.or(seg.end_mileage),
+        energy_kwh,
+        energy_source,
+        confidence,
+    };
+    let changed = next.lat != row.lat
+        || next.lng != row.lng
+        || next.start_soc != row.start_soc
+        || next.end_soc != row.end_soc
+        || next.start_range_km != row.start_range_km
+        || next.end_range_km != row.end_range_km
+        || next.start_mileage != row.start_mileage
+        || next.end_mileage != row.end_mileage
+        || next.energy_kwh != row.energy_kwh
+        || next.energy_source != row.energy_source
+        || next.confidence != row.confidence;
+    (changed, next)
+}
+
+fn load_order_backed_swaps(
+    conn: &Connection,
+    profile: &str,
+    vehicle_id: &str,
+) -> Result<Vec<EnergySessionRecord>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {SESSION_COLUMNS} FROM energy_sessions
+         WHERE profile = ?1 AND vehicle_id = ?2 AND kind = 'swap' AND order_no IS NOT NULL"
+    ))?;
+    let rows = stmt.query_map(params![profile, vehicle_id], row_to_session)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 fn pick_provisional_swap<'a>(
     rows: &'a [EnergySessionRecord],
     deleted: &BTreeSet<String>,
@@ -1084,6 +1204,7 @@ impl Store {
             None => segments,
         };
         let fences = load_geofences(&self.conn, profile, vehicle_id)?;
+        let mut order_backed = load_order_backed_swaps(&self.conn, profile, vehicle_id)?;
         let tx = self.conn.unchecked_transaction()?;
         let mut charge = 0u32;
         let mut swap = 0u32;
@@ -1093,6 +1214,13 @@ impl Store {
             let mut prev_stmt = tx.prepare(
                 "SELECT manual_cost, notes, created_at FROM energy_sessions
                  WHERE id = ?1 AND profile = ?2 AND vehicle_id = ?3",
+            )?;
+            let mut fill_order = tx.prepare(
+                "UPDATE energy_sessions SET
+                    lat = ?1, lng = ?2, start_soc = ?3, end_soc = ?4, start_range_km = ?5,
+                    end_range_km = ?6, start_mileage = ?7, end_mileage = ?8, energy_kwh = ?9,
+                    energy_source = ?10, confidence = ?11, updated_at = ?12
+                 WHERE id = ?13 AND profile = ?14 AND vehicle_id = ?15",
             )?;
             let mut upsert = tx.prepare(
                 "INSERT INTO energy_sessions (
@@ -1130,6 +1258,67 @@ impl Store {
                     updated_at = excluded.updated_at",
             )?;
             for segment in &emit {
+                if segment.kind == EnergyKind::Swap {
+                    if let Some(index) = find_overlapping_order_swap_index(
+                        &order_backed,
+                        segment.start_at,
+                        segment.end_at,
+                    ) {
+                        let (changed, next) =
+                            merge_order_swap_from_segment(&order_backed[index], segment);
+                        if changed {
+                            let row = &mut order_backed[index];
+                            fill_order.execute(params![
+                                next.lat,
+                                next.lng,
+                                next.start_soc,
+                                next.end_soc,
+                                next.start_range_km,
+                                next.end_range_km,
+                                next.start_mileage,
+                                next.end_mileage,
+                                next.energy_kwh,
+                                next.energy_source.as_str(),
+                                next.confidence.as_str(),
+                                now,
+                                &row.id,
+                                profile,
+                                vehicle_id,
+                            ])?;
+                            row.lat = next.lat;
+                            row.lng = next.lng;
+                            row.start_soc = next.start_soc;
+                            row.end_soc = next.end_soc;
+                            row.start_range_km = next.start_range_km;
+                            row.end_range_km = next.end_range_km;
+                            row.start_mileage = next.start_mileage;
+                            row.end_mileage = next.end_mileage;
+                            row.energy_kwh = next.energy_kwh;
+                            row.energy_source = next.energy_source;
+                            row.confidence = next.confidence;
+                            wrote = true;
+                        }
+                        if !segment.samples.is_empty() {
+                            let order_id = order_backed[index].id.clone();
+                            let existing_samples =
+                                load_samples(&tx, profile, vehicle_id, &order_id)?;
+                            let merged_samples =
+                                merge_energy_samples(&existing_samples, &segment.samples);
+                            if energy_samples_changed(&existing_samples, &merged_samples) {
+                                replace_samples(
+                                    &tx,
+                                    profile,
+                                    vehicle_id,
+                                    &order_id,
+                                    &merged_samples,
+                                )?;
+                                samples_written += merged_samples.len();
+                                wrote = true;
+                            }
+                        }
+                        continue;
+                    }
+                }
                 let session_id = match segment.kind {
                     EnergyKind::Charge => {
                         format!("charge:{profile}:{vehicle_id}:{}", segment.start_at)
