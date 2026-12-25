@@ -497,8 +497,10 @@ async fn screen_requires_login_phase_owner_and_websocket_headers() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+type RenewalSeen = Arc<std::sync::Mutex<Vec<(String, usize, Option<i64>)>>>;
+
 struct RecordingActions {
-    seen: Arc<std::sync::Mutex<Vec<(String, usize, Option<i64>)>>>,
+    seen: RenewalSeen,
 }
 
 impl SessionActions for RecordingActions {
