@@ -245,3 +245,117 @@ fn login_action_runs_sidecar_and_persists_session() {
     assert_eq!(reloaded.login.user_id, "user-1");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn poll_vehicle_renews_and_persists_with_mock_transport() {
+    use nio_fetch::{HttpRequest, HttpResponse, Renewer, Transport};
+    use std::sync::Mutex;
+
+    struct MockTransport {
+        responses: Mutex<Vec<HttpResponse>>,
+        requests: Mutex<Vec<HttpRequest>>,
+    }
+    impl Transport for MockTransport {
+        async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+            self.requests.lock().unwrap().push(request);
+            Ok(self.responses.lock().unwrap().remove(0))
+        }
+    }
+    struct Renewer1(Option<nio_auth::WebLogin>);
+    impl Renewer for Renewer1 {
+        async fn renew(&mut self, _prior: &nio_auth::SavedLogin) -> Option<nio_auth::WebLogin> {
+            self.0.clone()
+        }
+    }
+
+    let root = std::env::temp_dir().join(format!("nio-poll-{}", nio_auth::random_uuid()));
+    std::fs::create_dir_all(root.join("data")).unwrap();
+    let vectors: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/session/vectors.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let account: nio_auth::SavedAccount =
+        serde_json::from_value(vectors["shapes"]["savedAccount"].clone()).unwrap();
+    let config = DaemonConfig {
+        port: 17861,
+        data_dir: root.join("data"),
+        keys_dir: root.join("keys"),
+        web_dir: root.join("web"),
+        web_password: String::new(),
+        profile: account.login.profile.clone(),
+        vehicle_id: "vehicle-1".into(),
+        sidecar: nio_mated::sidecar::SidecarRunner::from_env(),
+    };
+    let state = nio_api::build_state(
+        nio_api::SessionCore::memory(Some(account)),
+        "",
+        std::sync::Arc::new(nio_api::NoWorkspace),
+        root.join("web"),
+        root.join("data/data"),
+    );
+    let payload = serde_json::json!({
+        "result_code": "success",
+        "data": {
+            "vehicle_id": "vehicle-1",
+            "status": {
+                "vehicle_id": "vehicle-1",
+                "soc_status": {"soc": 88.0, "remaining_range": 500.0, "remaining_actual_range": 450.0, "sample_time": 1700000100},
+                "position_status": {"latitude": 31.2304, "longitude": 121.4737, "sample_time": 1700000100},
+                "exterior_status": {"mileage": 20000.0, "vehicle_state": 0},
+                "hvac_status": {"temperature": 21.0, "outside_temperature": 17.0}
+            }
+        }
+    });
+    let transport = MockTransport {
+        responses: Mutex::new(vec![
+            HttpResponse {
+                status: 401,
+                body: serde_json::to_vec(&serde_json::json!({"result_code": "token_expired"}))
+                    .unwrap(),
+            },
+            HttpResponse {
+                status: 200,
+                body: serde_json::to_vec(&payload).unwrap(),
+            },
+        ]),
+        requests: Mutex::new(vec![]),
+    };
+    let mut renewer = Renewer1(Some(nio_auth::WebLogin {
+        token: "renewed-token-123456".into(),
+        expires_at: None,
+        user_id: "user-1".into(),
+        partition: None,
+    }));
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let outcome = rt
+        .block_on(nio_mated::fetch::poll_vehicle(
+            &config,
+            &state,
+            &transport,
+            &mut renewer,
+        ))
+        .unwrap();
+    assert!(outcome.renewed);
+    assert_eq!(outcome.source, "status");
+    assert_eq!(outcome.snapshot.soc, 88.0);
+    assert_eq!(transport.requests.lock().unwrap().len(), 2);
+    assert_eq!(
+        state
+            .core
+            .lock()
+            .unwrap()
+            .session
+            .account()
+            .unwrap()
+            .login
+            .token,
+        "renewed-token-123456"
+    );
+    assert!(root.join("data/data/vehicle.json").exists());
+    assert!(root.join("data/data/history.json").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
