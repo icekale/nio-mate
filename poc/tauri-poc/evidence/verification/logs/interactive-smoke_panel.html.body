@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIO Mate</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --text: #1b1f24; --muted: #5b6570; --line: rgba(0, 0, 0, .12);
+    --card: rgba(255, 255, 255, .66); --row: rgba(127, 127, 127, .09);
+    --ok: #1a7f37; --bad: #cf222e; --accent: #1f6feb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --text: #eef2f6; --muted: #a7b1bd; --line: rgba(255, 255, 255, .14);
+      --card: rgba(24, 28, 34, .58); --row: rgba(255, 255, 255, .07);
+      --ok: #3fb950; --bad: #f85149; --accent: #4c8dff;
+    }
+  }
+  html, body { margin: 0; padding: 0; height: 100%; background: transparent; overflow: hidden; }
+  body {
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    color: var(--text);
+  }
+  .panel {
+    box-sizing: border-box; height: 100vh; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--card); display: flex; flex-direction: column; overflow: hidden;
+  }
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; }
+  .logo {
+    width: 28px; height: 28px; border-radius: 8px; flex: none;
+    background: linear-gradient(135deg, var(--accent), #36b3ff);
+    color: #fff; display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 14px;
+  }
+  .titles { flex: 1; min-width: 0; }
+  .titles h1 { font-size: 14px; margin: 0; font-weight: 650; }
+  .titles .sub { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; color: var(--muted); }
+  .pill.ok { color: var(--ok); }
+  .pill.bad { color: var(--bad); }
+  .rows { padding: 4px 10px 8px; display: grid; gap: 4px; align-content: start; flex: 1; }
+  .row {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 9px 10px; border-radius: 8px; background: var(--row);
+  }
+  .row .label { color: var(--muted); }
+  .row .value { font-weight: 550; font-variant-numeric: tabular-nums; text-align: right; }
+  footer {
+    padding: 8px 16px 12px; color: var(--muted); font-size: 11px;
+    display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line);
+  }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="panel">
+  <header>
+    <div class="logo">N</div>
+    <div class="titles">
+      <h1>NIO Mate</h1>
+      <div class="sub">Tauri v2 POC · 状态栏面板</div>
+    </div>
+    <span id="status" class="pill">连接中…</span>
+  </header>
+  <div class="rows" id="rows">
+    <div class="row"><span class="label">账号</span><span class="value">—</span></div>
+    <div class="row"><span class="label">车辆</span><span class="value">—</span></div>
+    <div class="row"><span class="label">续航</span><span class="value">—</span></div>
+    <div class="row"><span class="label">轮询</span><span class="value">—</span></div>
+  </div>
+  <footer>
+    <code id="origin">—</code>
+    <code id="ipc">IPC —</code>
+  </footer>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  function renderRows(rows) {
+    const host = $('rows');
+    host.textContent = '';
+    for (const r of rows) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      const label = document.createElement('span');
+      label.className = 'label';
+      label.textContent = String(r.label);
+      const value = document.createElement('span');
+      value.className = 'value';
+      value.textContent = String(r.value);
+      row.appendChild(label);
+      row.appendChild(value);
+      host.appendChild(row);
+    }
+  }
+  async function refresh() {
+    try {
+      const res = await fetch('/api/panel', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + res.status));
+      const status = $('status');
+      status.textContent = data.status === 'ready' ? '已连接' : '未知';
+      status.className = 'pill ' + (data.status === 'ready' ? 'ok' : 'bad');
+      renderRows(Array.isArray(data.rows) ? data.rows : []);
+      $('origin').textContent = data.origin || location.origin;
+    } catch (e) {
+      const status = $('status');
+      status.textContent = '连接失败';
+      status.className = 'pill bad';
+    }
+    try {
+      if (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke) {
+        const pong = await window.__TAURI_INTERNALS__.invoke('ping');
+        $('ipc').textContent = 'IPC ' + pong;
+      } else {
+        $('ipc').textContent = 'IPC 不可用';
+      }
+    } catch (e) {
+      $('ipc').textContent = 'IPC 被拒绝';
+    }
+  }
+  refresh();
+  setInterval(refresh, 30000);
+</script>
+</body>
+</html>

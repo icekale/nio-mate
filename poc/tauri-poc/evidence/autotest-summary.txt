@@ -1,0 +1,47 @@
+# NIO Mate Tauri POC - autotest summary
+# Generated 2026-12-25T00:27:33Z from the latest per-mode evidence files by scripts/summarize-evidence.py.
+# Not a single run-autotests.sh execution: each line is the latest recorded invocation for that tag; utc is the run's started_ms.
+# Authoritative verification status: evidence/results.json and REPORT.md.
+
+cargo build: Finished `dev` profile [unoptimized] target(s) in 5.32s
+cargo test: test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo build --release --features custom-protocol: Finished `release` profile [optimized] target(s) in 14.66s
+
+--- harness suite invocations (18; 13 POC_AUTOTEST modes) ---
+cookie-js-http               PASS exit=0 duration_ms=8746 checks=26/26 failed=[] utc=2026-12-24T21:17:04Z
+cookie-clear                 PASS exit=0 duration_ms=9932 checks=14/14 failed=[] utc=2026-12-24T17:29:48Z
+cookie-rotation              PASS exit=0 duration_ms=9565 checks=7/7 failed=[] utc=2026-12-24T17:29:58Z
+cookie-inject                PASS exit=0 duration_ms=10596 checks=9/9 failed=[] utc=2026-12-24T17:30:08Z
+cookie-persist-set.run1      PASS exit=137 duration_ms=2433 checks=2/2 failed=[] utc=2026-12-24T17:30:19Z
+cookie-persist-verify.run1   PASS exit=0 duration_ms=319 checks=4/4 failed=[] utc=2026-12-24T17:30:22Z
+cookie-persist-set.run2      PASS exit=137 duration_ms=2404 checks=2/2 failed=[] utc=2026-12-24T17:30:23Z
+cookie-persist-verify.run2   PASS exit=0 duration_ms=318 checks=4/4 failed=[] utc=2026-12-24T17:30:27Z
+cookie-persist-set.run3      PASS exit=137 duration_ms=2647 checks=2/2 failed=[] utc=2026-12-24T17:30:27Z
+cookie-persist-verify.run3   PASS exit=0 duration_ms=317 checks=4/4 failed=[] utc=2026-12-24T17:30:31Z
+login-capture                PASS exit=0 duration_ms=9936 checks=12/12 failed=[] utc=2026-12-24T21:14:48Z
+login-lifecycle              PASS exit=0 duration_ms=56927 checks=10/10 failed=[] utc=2026-12-24T21:15:04Z
+origin-http                  PASS exit=0 duration_ms=209 checks=9/9 failed=[] utc=2026-12-24T17:31:39Z
+origin-http-forced-fallback  PASS exit=0 duration_ms=232 checks=9/9 failed=[] utc=2026-12-24T17:31:40Z
+origin-custom                PASS exit=0 duration_ms=215 checks=5/5 failed=[] utc=2026-12-24T17:31:40Z
+ui-commands                  PASS exit=0 duration_ms=4228 checks=10/10 failed=[] utc=2026-12-24T21:16:59Z
+tray                         PASS exit=0 duration_ms=3189 checks=28/28 failed=[] utc=2026-12-24T17:31:45Z
+nio-probe                    PASS exit=0 duration_ms=20349 checks=2/2 failed=[] status=LOADED utc=2026-12-24T17:31:49Z
+
+--- extra persistence delay pairs (3 pairs; set -> verify) ---
+persist-delay-100           set_exit=137 set_pass=true set_checks=2/2 verify_exit=0 verify_pass=true verify_checks=4/4 verify_failed=[] observed_ms=189 exit_delay_ms=100 utc=2026-12-24T17:33:25Z..2026-12-24T17:33:29Z
+persist-delay-500           set_exit=137 set_pass=true set_checks=2/2 verify_exit=0 verify_pass=true verify_checks=4/4 verify_failed=[] observed_ms=181 exit_delay_ms=500 utc=2026-12-24T17:33:30Z..2026-12-24T17:33:34Z
+persist-delay-2000          set_exit=137 set_pass=true set_checks=2/2 verify_exit=0 verify_pass=true verify_checks=4/4 verify_failed=[] observed_ms=188 exit_delay_ms=2000 utc=2026-12-24T17:33:34Z..2026-12-24T17:33:40Z
+
+--- release smoke (3 runs; target/release/nio-mate-tauri-poc, is_dev=false) ---
+release-origin-http          PASS exit=0 duration_ms=214 checks=9/9 failed=[] utc=2026-12-24T21:17:13Z
+release-origin-custom        PASS exit=0 duration_ms=199 checks=5/5 failed=[] utc=2026-12-24T21:17:13Z
+release-cookie-js-http       PASS exit=0 duration_ms=8698 checks=26/26 failed=[] utc=2026-12-24T21:17:13Z
+
+--- round-4 targeted runs (not in run-autotests.sh; from evidence/verification/logs) ---
+hold-open-check              PASS exit=0 duration_ms=6788 checks=6/6 failed=[] binary=debug utc=2026-12-24T21:14:31Z
+release-hold-open-check      PASS exit=0 duration_ms=9482 checks=3/3 failed=[] binary=release utc=2026-12-24T21:14:38Z
+devtools-hook-check          PASS exit=0 duration_ms=5649 checks=12/12 failed=[] binary=debug utc=2026-12-24T21:14:58Z
+login-lifecycle-hold-open-env PASS exit=0 duration_ms=57284 checks=10/10 failed=[] binary=debug utc=2026-12-24T21:16:02Z
+origin-http-busy-fallback    PASS exit=0 duration_ms=210 checks=9/9 failed=[] binary=debug port=63737 used_preferred=false utc=2026-12-24T21:17:36Z
+
+Note: round-4 refreshed suite rows (cookie-js-http, login-capture, login-lifecycle, ui-commands, release-*) ran on the round-4 binaries (debug 33,378,512 B / release 13,977,328 B; 35 tests); retained round-3 rows (cookie-clear, cookie-rotation, cookie-inject, cookie-persist-*, origin-http preferred/forced, origin-custom, tray, nio-probe) predate the round-4 binaries because the retained modes' code paths and core modules were unchanged (round 4 changed src/autotest.rs [new hold-open-check mode], src/login.rs [POC_HOLD_OPEN gate], src/state.rs, src/control_ui.html).

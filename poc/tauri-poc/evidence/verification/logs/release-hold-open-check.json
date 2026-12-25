@@ -1,0 +1,321 @@
+{
+  "details": {
+    "active_login_before_inject": {
+      "account": "a",
+      "capture_held": false,
+      "counters": {
+        "download_denied": 0,
+        "nav_allowed": 1,
+        "nav_blocked": 0,
+        "new_window_denied": 0,
+        "permission_denied": 0
+      },
+      "deadline_ms": 300000.0,
+      "elapsed_ms": 335.355542,
+      "hidden": false,
+      "hold_open": false,
+      "label": "login-a",
+      "page_loads": [
+        {
+          "at_ms": 1798146881469.0,
+          "event": "started",
+          "label": "login-a",
+          "url": "http://127.0.0.1:17659/login-plain"
+        },
+        {
+          "at_ms": 1798146881470.0,
+          "event": "finished",
+          "label": "login-a",
+          "url": "http://127.0.0.1:17659/login-plain"
+        }
+      ],
+      "started_ms": 1798146881333.0,
+      "url": "http://127.0.0.1:17659/login-plain"
+    },
+    "build_profile": "release",
+    "checks": {
+      "hold_open_gate_and_env": {
+        "detail": {
+          "active_login_before_inject": {
+            "account": "a",
+            "capture_held": false,
+            "counters": {
+              "download_denied": 0,
+              "nav_allowed": 1,
+              "nav_blocked": 0,
+              "new_window_denied": 0,
+              "permission_denied": 0
+            },
+            "deadline_ms": 300000.0,
+            "elapsed_ms": 335.355542,
+            "hidden": false,
+            "hold_open": false,
+            "label": "login-a",
+            "page_loads": [
+              {
+                "at_ms": 1798146881469.0,
+                "event": "started",
+                "label": "login-a",
+                "url": "http://127.0.0.1:17659/login-plain"
+              },
+              {
+                "at_ms": 1798146881470.0,
+                "event": "finished",
+                "label": "login-a",
+                "url": "http://127.0.0.1:17659/login-plain"
+              }
+            ],
+            "started_ms": 1798146881333.0,
+            "url": "http://127.0.0.1:17659/login-plain"
+          },
+          "active_login_hold_open": false,
+          "asserts": "the hold-open gate is true only for a visible interactive login window with POC_HOLD_OPEN=1 (false when unset or '0', and for hidden interactive / hidden renewal configs); the launched production interactive window records hold_open=true in a debug build and false in a release build",
+          "expected": {
+            "active_login_hold_open": false,
+            "debug_build": false,
+            "hold_open_env": null,
+            "note": "POC_HOLD_OPEN=1 is only read under #[cfg(debug_assertions)]; release builds compile the lookup out and always report hold_open=false"
+          },
+          "gate_vectors": {
+            "hidden_interactive_env_1": false,
+            "hidden_renewal_env_1": false,
+            "visible_env_0": false,
+            "visible_env_1": true,
+            "visible_env_unset": false
+          },
+          "hold_open_env": null,
+          "poc_open_devtools_env": null
+        },
+        "ok": true
+      },
+      "release_ignores_hold_open_env_auto_closes": {
+        "detail": {
+          "asserts": "in a release build POC_HOLD_OPEN=1 is compiled out: the visible interactive window auto-closes within the poll window on cookie capture and finalizes as cookie-change, exactly as without the env var",
+          "finalized": true,
+          "inject_to_outcome_ms": 62.1725,
+          "outcome": {
+            "account": "a",
+            "at_ms": 1798146881918.0,
+            "counters": {
+              "download_denied": 0,
+              "nav_allowed": 1,
+              "nav_blocked": 0,
+              "new_window_denied": 0,
+              "permission_denied": 0
+            },
+            "elapsed_ms": 585.412458,
+            "error": null,
+            "hidden": false,
+            "login": {
+              "expires_at": 1798150481000.0,
+              "token_len": 30,
+              "token_redacted": "poc-…[redacted:30 chars]",
+              "user_id": "poc-user-hold-open"
+            },
+            "method": "cookie-change",
+            "ok": true,
+            "page_loads": [
+              {
+                "at_ms": 1798146881469.0,
+                "event": "started",
+                "label": "login-a",
+                "url": "http://127.0.0.1:17659/login-plain"
+              },
+              {
+                "at_ms": 1798146881470.0,
+                "event": "finished",
+                "label": "login-a",
+                "url": "http://127.0.0.1:17659/login-plain"
+              }
+            ],
+            "renewal_change": null,
+            "window_label": "login-a"
+          },
+          "saved_full_token_in_memory": true,
+          "window_gone": true
+        },
+        "ok": true
+      },
+      "visible_window_with_devtools_open": {
+        "detail": {
+          "asserts": "the visible interactive login window (launch_login -> build_login_window with show=true) is visible at 1200x825 with the frozen title; with POC_OPEN_DEVTOOLS=1 a debug build opens the native Web Inspector (devtools_open=true) and is_inspectable=true; a release build opens no inspector (devtools_open=false, is_inspectable=false)",
+          "devtools_open": false,
+          "expected_devtools_open": false,
+          "native_window": {
+            "alpha_value": 1.0,
+            "background_color_alpha": 1.0,
+            "backing_scale_factor": 1.0,
+            "collection_behavior_flags": [],
+            "collection_behavior_raw": 0,
+            "frame": {
+              "height": 825.0,
+              "width": 1200.0,
+              "x": 1120.0,
+              "y": 461.0
+            },
+            "has_shadow": true,
+            "hides_on_deactivate": false,
+            "is_miniaturized": false,
+            "is_opaque": true,
+            "level": 0,
+            "movable": true,
+            "style_mask_flags": [
+              "Titled (1<<0)",
+              "Closable (1<<1)",
+              "Miniaturizable (1<<2)",
+              "Resizable (1<<3)",
+              "FullSizeContentView (1<<15)"
+            ],
+            "style_mask_raw": 32783,
+            "title": "蔚来官网登录 · www.nio.cn",
+            "window_is_key": true,
+            "window_is_main": true,
+            "window_visible": true
+          },
+          "poc_open_devtools_env": null,
+          "webview_config": {
+            "draws_background_kvc": null,
+            "draws_background_kvc_read": false,
+            "inactive_scheduling_policy_expected_raw": {
+              "disabled_none": 2,
+              "suspend": 0,
+              "throttle": 1
+            },
+            "inactive_scheduling_policy_name": "none",
+            "inactive_scheduling_policy_raw": 2,
+            "is_inspectable": false,
+            "note": "inactiveSchedulingPolicy is set by wry from the Tauri background_throttling policy on macOS 14+; userScripts counts WKUserContentController initialization scripts (Tauri/wry injects its own internal bootstrap scripts; the POC adds no initialization script of its own). isInspectable is WKWebView.isInspectable (wry sets it true when devtools are enabled: debug builds / devtools feature, false in release).",
+            "source": "runtime WKWebView.configuration introspection via objc2",
+            "user_scripts_count": 9
+          }
+        },
+        "ok": true
+      }
+    },
+    "devtools_open": false,
+    "env": {
+      "hold_open_env_compiled_in": false,
+      "poc_hold_open": null,
+      "poc_open_devtools": null
+    },
+    "failed": [],
+    "gate_vectors": {
+      "hidden_interactive_env_1": false,
+      "hidden_renewal_env_1": false,
+      "visible_env_0": false,
+      "visible_env_1": true,
+      "visible_env_unset": false
+    },
+    "hold": {
+      "finalized": true,
+      "inject_to_outcome_ms": 62.1725
+    },
+    "injected_token_redacted": "poc-…[redacted:30 chars]",
+    "native_window": {
+      "alpha_value": 1.0,
+      "background_color_alpha": 1.0,
+      "backing_scale_factor": 1.0,
+      "collection_behavior_flags": [],
+      "collection_behavior_raw": 0,
+      "frame": {
+        "height": 825.0,
+        "width": 1200.0,
+        "x": 1120.0,
+        "y": 461.0
+      },
+      "has_shadow": true,
+      "hides_on_deactivate": false,
+      "is_miniaturized": false,
+      "is_opaque": true,
+      "level": 0,
+      "movable": true,
+      "style_mask_flags": [
+        "Titled (1<<0)",
+        "Closable (1<<1)",
+        "Miniaturizable (1<<2)",
+        "Resizable (1<<3)",
+        "FullSizeContentView (1<<15)"
+      ],
+      "style_mask_raw": 32783,
+      "title": "蔚来官网登录 · www.nio.cn",
+      "window_is_key": true,
+      "window_is_main": true,
+      "window_visible": true
+    },
+    "outcome": {
+      "account": "a",
+      "at_ms": 1798146881918.0,
+      "counters": {
+        "download_denied": 0,
+        "nav_allowed": 1,
+        "nav_blocked": 0,
+        "new_window_denied": 0,
+        "permission_denied": 0
+      },
+      "elapsed_ms": 585.412458,
+      "error": null,
+      "hidden": false,
+      "login": {
+        "expires_at": 1798150481000.0,
+        "token_len": 30,
+        "token_redacted": "poc-…[redacted:30 chars]",
+        "user_id": "poc-user-hold-open"
+      },
+      "method": "cookie-change",
+      "ok": true,
+      "page_loads": [
+        {
+          "at_ms": 1798146881469.0,
+          "event": "started",
+          "label": "login-a",
+          "url": "http://127.0.0.1:17659/login-plain"
+        },
+        {
+          "at_ms": 1798146881470.0,
+          "event": "finished",
+          "label": "login-a",
+          "url": "http://127.0.0.1:17659/login-plain"
+        }
+      ],
+      "renewal_change": null,
+      "window_label": "login-a"
+    },
+    "server": {
+      "origin": "http://127.0.0.1:17659",
+      "port": 17659,
+      "preferred_port": 17659,
+      "request_count": 1,
+      "used_preferred": true
+    },
+    "store_uuid": "79792360-8720-5926-ae16-02009e82ee7a",
+    "webview_config": {
+      "draws_background_kvc": null,
+      "draws_background_kvc_read": false,
+      "inactive_scheduling_policy_expected_raw": {
+        "disabled_none": 2,
+        "suspend": 0,
+        "throttle": 1
+      },
+      "inactive_scheduling_policy_name": "none",
+      "inactive_scheduling_policy_raw": 2,
+      "is_inspectable": false,
+      "note": "inactiveSchedulingPolicy is set by wry from the Tauri background_throttling policy on macOS 14+; userScripts counts WKUserContentController initialization scripts (Tauri/wry injects its own internal bootstrap scripts; the POC adds no initialization script of its own). isInspectable is WKWebView.isInspectable (wry sets it true when devtools are enabled: debug builds / devtools feature, false in release).",
+      "source": "runtime WKWebView.configuration introspection via objc2",
+      "user_scripts_count": 9
+    }
+  },
+  "duration_ms": 9481.939125,
+  "mode": "hold-open-check",
+  "pass": true,
+  "platform": {
+    "arch": "aarch64",
+    "data_store_api": "WKWebsiteDataStore.dataStoreForIdentifier: (wry profile_identifier)",
+    "is_dev": false,
+    "macos": "27.0",
+    "min_macos_for_data_store": "14.0",
+    "os_major": 27,
+    "package": "0.1.0",
+    "tauri": "2.13.1"
+  },
+  "started_ms": 1798146878841.0
+}

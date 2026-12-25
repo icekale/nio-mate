@@ -1,0 +1,14 @@
+# Persistence runs (debug binary target/debug/nio-mate-tauri-poc); set mode terminates via SIGKILL -> bash exit 137 (128+9)
+# tag	phase	utc	exit_code
+delay100	set	2026-12-24T17:33:25Z	137
+delay100	verify	2026-12-24T17:33:29Z	0
+delay500	set	2026-12-24T17:33:30Z	137
+delay500	verify	2026-12-24T17:33:34Z	0
+delay2000	set	2026-12-24T17:33:34Z	137
+delay2000	verify	2026-12-24T17:33:40Z	0
+run1	set	2026-12-24T17:30:19Z	137
+run1	verify	2026-12-24T17:30:22Z	0
+run2	set	2026-12-24T17:30:23Z	137
+run2	verify	2026-12-24T17:30:27Z	0
+run3	set	2026-12-24T17:30:27Z	137
+run3	verify	2026-12-24T17:30:31Z	0

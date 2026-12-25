@@ -1,0 +1,400 @@
+{
+  "details": {
+    "active_login_before_inject": {
+      "account": "a",
+      "capture_held": false,
+      "counters": {
+        "download_denied": 0,
+        "nav_allowed": 1,
+        "nav_blocked": 0,
+        "new_window_denied": 0,
+        "permission_denied": 0
+      },
+      "deadline_ms": 300000.0,
+      "elapsed_ms": 318.330667,
+      "hidden": false,
+      "hold_open": true,
+      "label": "login-a",
+      "page_loads": [
+        {
+          "at_ms": 1798146874128.0,
+          "event": "started",
+          "label": "login-a",
+          "url": "http://127.0.0.1:17659/login-plain"
+        },
+        {
+          "at_ms": 1798146874129.0,
+          "event": "finished",
+          "label": "login-a",
+          "url": "http://127.0.0.1:17659/login-plain"
+        }
+      ],
+      "started_ms": 1798146873983.0,
+      "url": "http://127.0.0.1:17659/login-plain"
+    },
+    "build_profile": "debug",
+    "checks": {
+      "cookie_captured_while_held": {
+        "detail": {
+          "active_login": {
+            "account": "a",
+            "capture_held": true,
+            "counters": {
+              "download_denied": 0,
+              "nav_allowed": 1,
+              "nav_blocked": 0,
+              "new_window_denied": 0,
+              "permission_denied": 0
+            },
+            "deadline_ms": 300000.0,
+            "elapsed_ms": 572.4231669999999,
+            "hidden": false,
+            "hold_open": true,
+            "label": "login-a",
+            "page_loads": [
+              {
+                "at_ms": 1798146874128.0,
+                "event": "started",
+                "label": "login-a",
+                "url": "http://127.0.0.1:17659/login-plain"
+              },
+              {
+                "at_ms": 1798146874129.0,
+                "event": "finished",
+                "label": "login-a",
+                "url": "http://127.0.0.1:17659/login-plain"
+              }
+            ],
+            "started_ms": 1798146873983.0,
+            "url": "http://127.0.0.1:17659/login-plain"
+          },
+          "asserts": "the 250 ms cookie poller captures the injected nio-account-info and marks the active login capture_held=true without closing the window; the window stays visible and the Web Inspector stays open",
+          "capture_held": true,
+          "cookie_present_redacted": true,
+          "devtools_open": true,
+          "inject_to_held_ms": 60.040042,
+          "poll_interval_ms": 250,
+          "window_present": true,
+          "window_visible": true
+        },
+        "ok": true
+      },
+      "hold_open_gate_and_env": {
+        "detail": {
+          "active_login_before_inject": {
+            "account": "a",
+            "capture_held": false,
+            "counters": {
+              "download_denied": 0,
+              "nav_allowed": 1,
+              "nav_blocked": 0,
+              "new_window_denied": 0,
+              "permission_denied": 0
+            },
+            "deadline_ms": 300000.0,
+            "elapsed_ms": 318.330667,
+            "hidden": false,
+            "hold_open": true,
+            "label": "login-a",
+            "page_loads": [
+              {
+                "at_ms": 1798146874128.0,
+                "event": "started",
+                "label": "login-a",
+                "url": "http://127.0.0.1:17659/login-plain"
+              },
+              {
+                "at_ms": 1798146874129.0,
+                "event": "finished",
+                "label": "login-a",
+                "url": "http://127.0.0.1:17659/login-plain"
+              }
+            ],
+            "started_ms": 1798146873983.0,
+            "url": "http://127.0.0.1:17659/login-plain"
+          },
+          "active_login_hold_open": true,
+          "asserts": "the hold-open gate is true only for a visible interactive login window with POC_HOLD_OPEN=1 (false when unset or '0', and for hidden interactive / hidden renewal configs); the launched production interactive window records hold_open=true in a debug build and false in a release build",
+          "expected": {
+            "active_login_hold_open": true,
+            "debug_build": true,
+            "hold_open_env": "1",
+            "note": "POC_HOLD_OPEN=1 is only read under #[cfg(debug_assertions)]; release builds compile the lookup out and always report hold_open=false"
+          },
+          "gate_vectors": {
+            "hidden_interactive_env_1": false,
+            "hidden_renewal_env_1": false,
+            "visible_env_0": false,
+            "visible_env_1": true,
+            "visible_env_unset": false
+          },
+          "hold_open_env": "1",
+          "poc_open_devtools_env": "1"
+        },
+        "ok": true
+      },
+      "manual_close_finalizes_captured_login": {
+        "detail": {
+          "asserts": "closing the held window manually finalizes the captured login as a normal cookie-change outcome (ok=true, error=null, matching user/expiry/token length); the full token is kept in memory only (saved) and is never serialized into the outcome",
+          "close_to_outcome_ms": 62.418917,
+          "finalized": true,
+          "outcome": {
+            "account": "a",
+            "at_ms": 1798146876249.0,
+            "counters": {
+              "download_denied": 0,
+              "nav_allowed": 1,
+              "nav_blocked": 0,
+              "new_window_denied": 0,
+              "permission_denied": 0
+            },
+            "elapsed_ms": 2265.422584,
+            "error": null,
+            "hidden": false,
+            "login": {
+              "expires_at": 1798150474000.0,
+              "token_len": 30,
+              "token_redacted": "poc-…[redacted:30 chars]",
+              "user_id": "poc-user-hold-open"
+            },
+            "method": "cookie-change",
+            "ok": true,
+            "page_loads": [
+              {
+                "at_ms": 1798146874128.0,
+                "event": "started",
+                "label": "login-a",
+                "url": "http://127.0.0.1:17659/login-plain"
+              },
+              {
+                "at_ms": 1798146874129.0,
+                "event": "finished",
+                "label": "login-a",
+                "url": "http://127.0.0.1:17659/login-plain"
+              }
+            ],
+            "renewal_change": null,
+            "window_label": "login-a"
+          },
+          "saved_full_token_in_memory": true,
+          "token_in_outcome_json": false,
+          "window_gone": true
+        },
+        "ok": true
+      },
+      "no_business_ipc_while_held": {
+        "detail": {
+          "appVersionError": "app.version not allowed on window \"login-a\", webview \"login-a\", URL: http://127.0.0.1:17659/\n\nallowed on: [windows: \"custom\", URL: local], [windows: \"main\", \"panel\", URL: http://127.0.0.1:*]\n\nreferenced by: capability: local-custom-protocol, permission: allow-version || capability: local-http-main-panel, permission: allow-version",
+          "appVersionOk": false,
+          "asserts": "holding the login window open adds no capability or IPC: ping and plugin:app|version are still ACL-rejected and no nioAccount/nioTray/__TAURI__ shims exist",
+          "globalTauri": "undefined",
+          "internals": "object",
+          "invokeError": "ping not allowed on window \"login-a\", webview \"login-a\", URL: http://127.0.0.1:17659/\n\nallowed on: [windows: \"custom\", URL: local], [windows: \"main\", \"panel\", URL: http://127.0.0.1:*]\n\nreferenced by: capability: local-custom-protocol, permission: allow-ping || capability: local-http-main-panel, permission: allow-ping",
+          "invokeOk": false,
+          "metadata": {
+            "currentWebview": "login-a",
+            "currentWebviewWindow": null,
+            "currentWindow": "login-a"
+          },
+          "nioAccount": "undefined",
+          "nioTray": "undefined"
+        },
+        "ok": true
+      },
+      "visible_window_with_devtools_open": {
+        "detail": {
+          "asserts": "the visible interactive login window (launch_login -> build_login_window with show=true) is visible at 1200x825 with the frozen title; with POC_OPEN_DEVTOOLS=1 a debug build opens the native Web Inspector (devtools_open=true) and is_inspectable=true; a release build opens no inspector (devtools_open=false, is_inspectable=false)",
+          "devtools_open": true,
+          "expected_devtools_open": true,
+          "native_window": {
+            "alpha_value": 1.0,
+            "background_color_alpha": 1.0,
+            "backing_scale_factor": 1.0,
+            "collection_behavior_flags": [],
+            "collection_behavior_raw": 0,
+            "frame": {
+              "height": 825.0,
+              "width": 1200.0,
+              "x": 1120.0,
+              "y": 461.0
+            },
+            "has_shadow": true,
+            "hides_on_deactivate": false,
+            "is_miniaturized": false,
+            "is_opaque": true,
+            "level": 0,
+            "movable": true,
+            "style_mask_flags": [
+              "Titled (1<<0)",
+              "Closable (1<<1)",
+              "Miniaturizable (1<<2)",
+              "Resizable (1<<3)",
+              "FullSizeContentView (1<<15)"
+            ],
+            "style_mask_raw": 32783,
+            "title": "蔚来官网登录 · www.nio.cn",
+            "window_is_key": true,
+            "window_is_main": true,
+            "window_visible": true
+          },
+          "poc_open_devtools_env": "1",
+          "webview_config": {
+            "draws_background_kvc": null,
+            "draws_background_kvc_read": false,
+            "inactive_scheduling_policy_expected_raw": {
+              "disabled_none": 2,
+              "suspend": 0,
+              "throttle": 1
+            },
+            "inactive_scheduling_policy_name": "none",
+            "inactive_scheduling_policy_raw": 2,
+            "is_inspectable": true,
+            "note": "inactiveSchedulingPolicy is set by wry from the Tauri background_throttling policy on macOS 14+; userScripts counts WKUserContentController initialization scripts (Tauri/wry injects its own internal bootstrap scripts; the POC adds no initialization script of its own). isInspectable is WKWebView.isInspectable (wry sets it true when devtools are enabled: debug builds / devtools feature, false in release).",
+            "source": "runtime WKWebView.configuration introspection via objc2",
+            "user_scripts_count": 9
+          }
+        },
+        "ok": true
+      },
+      "window_remains_open_after_capture": {
+        "detail": {
+          "asserts": "with POC_HOLD_OPEN=1 the visible interactive login window stays open after cookie capture (checked 1.5 s later, 6x the 250 ms poll interval) with devtools_open=true; no outcome is finalized and nothing is saved until the window is closed",
+          "capture_held": true,
+          "devtools_open": true,
+          "no_outcome_recorded": true,
+          "poll_interval_ms": 250,
+          "saved_login_absent_until_close": true,
+          "waited_after_capture_ms": 1500,
+          "window_present": true
+        },
+        "ok": true
+      }
+    },
+    "devtools_open": true,
+    "env": {
+      "hold_open_env_compiled_in": true,
+      "poc_hold_open": "1",
+      "poc_open_devtools": "1"
+    },
+    "failed": [],
+    "gate_vectors": {
+      "hidden_interactive_env_1": false,
+      "hidden_renewal_env_1": false,
+      "visible_env_0": false,
+      "visible_env_1": true,
+      "visible_env_unset": false
+    },
+    "hold": {
+      "close_to_outcome_ms": 62.418917,
+      "finalized": true,
+      "inject_to_held_ms": 60.040042
+    },
+    "injected_token_redacted": "poc-…[redacted:30 chars]",
+    "native_window": {
+      "alpha_value": 1.0,
+      "background_color_alpha": 1.0,
+      "backing_scale_factor": 1.0,
+      "collection_behavior_flags": [],
+      "collection_behavior_raw": 0,
+      "frame": {
+        "height": 825.0,
+        "width": 1200.0,
+        "x": 1120.0,
+        "y": 461.0
+      },
+      "has_shadow": true,
+      "hides_on_deactivate": false,
+      "is_miniaturized": false,
+      "is_opaque": true,
+      "level": 0,
+      "movable": true,
+      "style_mask_flags": [
+        "Titled (1<<0)",
+        "Closable (1<<1)",
+        "Miniaturizable (1<<2)",
+        "Resizable (1<<3)",
+        "FullSizeContentView (1<<15)"
+      ],
+      "style_mask_raw": 32783,
+      "title": "蔚来官网登录 · www.nio.cn",
+      "window_is_key": true,
+      "window_is_main": true,
+      "window_visible": true
+    },
+    "outcome": {
+      "account": "a",
+      "at_ms": 1798146876249.0,
+      "counters": {
+        "download_denied": 0,
+        "nav_allowed": 1,
+        "nav_blocked": 0,
+        "new_window_denied": 0,
+        "permission_denied": 0
+      },
+      "elapsed_ms": 2265.422584,
+      "error": null,
+      "hidden": false,
+      "login": {
+        "expires_at": 1798150474000.0,
+        "token_len": 30,
+        "token_redacted": "poc-…[redacted:30 chars]",
+        "user_id": "poc-user-hold-open"
+      },
+      "method": "cookie-change",
+      "ok": true,
+      "page_loads": [
+        {
+          "at_ms": 1798146874128.0,
+          "event": "started",
+          "label": "login-a",
+          "url": "http://127.0.0.1:17659/login-plain"
+        },
+        {
+          "at_ms": 1798146874129.0,
+          "event": "finished",
+          "label": "login-a",
+          "url": "http://127.0.0.1:17659/login-plain"
+        }
+      ],
+      "renewal_change": null,
+      "window_label": "login-a"
+    },
+    "server": {
+      "origin": "http://127.0.0.1:17659",
+      "port": 17659,
+      "preferred_port": 17659,
+      "request_count": 1,
+      "used_preferred": true
+    },
+    "store_uuid": "79792360-8720-5926-ae16-02009e82ee7a",
+    "webview_config": {
+      "draws_background_kvc": null,
+      "draws_background_kvc_read": false,
+      "inactive_scheduling_policy_expected_raw": {
+        "disabled_none": 2,
+        "suspend": 0,
+        "throttle": 1
+      },
+      "inactive_scheduling_policy_name": "none",
+      "inactive_scheduling_policy_raw": 2,
+      "is_inspectable": true,
+      "note": "inactiveSchedulingPolicy is set by wry from the Tauri background_throttling policy on macOS 14+; userScripts counts WKUserContentController initialization scripts (Tauri/wry injects its own internal bootstrap scripts; the POC adds no initialization script of its own). isInspectable is WKWebView.isInspectable (wry sets it true when devtools are enabled: debug builds / devtools feature, false in release).",
+      "source": "runtime WKWebView.configuration introspection via objc2",
+      "user_scripts_count": 9
+    }
+  },
+  "duration_ms": 6788.156083,
+  "mode": "hold-open-check",
+  "pass": true,
+  "platform": {
+    "arch": "aarch64",
+    "data_store_api": "WKWebsiteDataStore.dataStoreForIdentifier: (wry profile_identifier)",
+    "is_dev": true,
+    "macos": "27.0",
+    "min_macos_for_data_store": "14.0",
+    "os_major": 27,
+    "package": "0.1.0",
+    "tauri": "2.13.1"
+  },
+  "started_ms": 1798146871462.0
+}

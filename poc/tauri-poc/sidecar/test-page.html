@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>sidecar-canvas-test</title>
+</head>
+<body>
+  <h1>sidecar canvas test</h1>
+  <canvas id="c" width="256" height="256"></canvas>
+  <script>
+    (async () => {
+      const result = {
+        js: null,
+        canvas: null,
+        webgl: null,
+        ua: navigator.userAgent,
+        platform: navigator.platform,
+        timestamp: Date.now(),
+      };
+      try {
+        // Plain JS execution check: 1^2 + 2^2 + 3^2 + 4^2 = 30.
+        result.js = [1, 2, 3, 4].map(x => x * x).reduce((a, b) => a + b, 0);
+
+        const canvas = document.getElementById('c');
+        const ctx = canvas.getContext('2d');
+        const gradient = ctx.createLinearGradient(0, 0, 256, 256);
+        gradient.addColorStop(0, '#ff0000');
+        gradient.addColorStop(1, '#0000ff');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.fillStyle = '#00ff00';
+        ctx.fillRect(32, 32, 64, 64);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '20px sans-serif';
+        ctx.fillText('NIO', 100, 140);
+
+        const greenPixel = Array.from(ctx.getImageData(40, 40, 1, 1).data);
+        const cornerPixel = Array.from(ctx.getImageData(250, 250, 1, 1).data);
+        const dataUrl = canvas.toDataURL('image/png');
+        const digestBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(dataUrl));
+        const digest = Array.from(new Uint8Array(digestBuf))
+          .map(b => b.toString(16).padStart(2, '0'))
+          .join('');
+
+        result.canvas = {
+          width: canvas.width,
+          height: canvas.height,
+          greenPixel,
+          cornerPixel,
+          dataUrlLength: dataUrl.length,
+          digest,
+        };
+
+        try {
+          const glCanvas = document.createElement('canvas');
+          const gl = glCanvas.getContext('webgl');
+          if (gl) {
+            const ext = gl.getExtension('WEBGL_debug_renderer_info');
+            result.webgl = {
+              ok: true,
+              vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
+              renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+            };
+          } else {
+            result.webgl = { ok: false, reason: 'getContext("webgl") returned null' };
+          }
+        } catch (err) {
+          result.webgl = { ok: false, error: String(err) };
+        }
+      } catch (err) {
+        result.error = String((err && err.stack) || err);
+      }
+      window.__TEST_RESULT__ = result;
+      document.body.dataset.ready = '1';
+    })();
+  </script>
+</body>
+</html>

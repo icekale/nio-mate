@@ -1,0 +1,18 @@
+{
+  "identifier": "local-http-main-panel",
+  "description": "Main window and tray panel loaded from the loopback HTTP server. Port wildcard (verified by origin-http autotest, including forced fallback port). Login windows login-a/login-b are intentionally NOT listed here and no capability targets www.nio.cn.",
+  "windows": [
+    "main",
+    "panel"
+  ],
+  "local": false,
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:*"
+    ]
+  },
+  "permissions": [
+    "core:default",
+    "default"
+  ]
+}
