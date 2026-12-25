@@ -10,11 +10,16 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub struct Triggers {
     pub vehicle: AtomicBool,
     pub change: AtomicBool,
+    pub change_running: AtomicBool,
     /// Sequence of quick-auth style vehicle trigger requests; the scheduler mirrors it
     /// into `vehicle_done_seq` after the triggered poll completes.
     pub vehicle_request_seq: AtomicU64,
     pub vehicle_done_seq: AtomicU64,
     pub vehicle_error: Mutex<Option<String>>,
+    /// Change trigger sequence, mirrored into `change_done_seq` by the change poller.
+    pub change_request_seq: AtomicU64,
+    pub change_done_seq: AtomicU64,
+    pub change_error: Mutex<Option<String>>,
     pub scheduler_active: AtomicBool,
 }
 
@@ -23,9 +28,13 @@ impl Default for Triggers {
         Self {
             vehicle: AtomicBool::new(false),
             change: AtomicBool::new(false),
+            change_running: AtomicBool::new(false),
             vehicle_request_seq: AtomicU64::new(0),
             vehicle_done_seq: AtomicU64::new(0),
             vehicle_error: Mutex::new(None),
+            change_request_seq: AtomicU64::new(0),
+            change_done_seq: AtomicU64::new(0),
+            change_error: Mutex::new(None),
             scheduler_active: AtomicBool::new(false),
         }
     }
@@ -364,6 +373,7 @@ impl DaemonWorkspace {
             env_file: self.env_file.clone(),
             sidecar_url: self.sidecar_url.clone(),
             docker,
+            login: request.scope.as_ref().and_then(|scope| scope.login.clone()),
         }
     }
 
@@ -459,6 +469,9 @@ impl DaemonWorkspace {
                 500,
                 json!({"ok": false, "error": "保存配置失败"}),
             ));
+        }
+        if path == "/config/change" {
+            triggers().change.store(true, Ordering::SeqCst);
         }
         Some(json_response(
             200,
@@ -817,7 +830,8 @@ impl DaemonWorkspace {
 
         let flags = triggers();
         let running_vehicle = flags.vehicle.load(Ordering::Relaxed);
-        let running_change = flags.change.load(Ordering::Relaxed);
+        let running_change =
+            flags.change.load(Ordering::Relaxed) || flags.change_running.load(Ordering::Relaxed);
         let scope = request.scope.as_ref();
         let logged_in = scope.is_some();
         let cars = scope
@@ -948,38 +962,63 @@ impl DaemonWorkspace {
         None
     }
 
-    fn handle_trigger(&self, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
+    fn change_job(&self, request: &WorkspaceRequest) -> crate::change::ChangeJob {
+        let files_dir =
+            crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
+        let account = request
+            .scope
+            .as_ref()
+            .map(|scope| crate::change::ChangeAccount {
+                profile: nio_core::canonical_profile(Some(scope.profile.as_str())).to_string(),
+                vehicle_id: scope
+                    .vehicle_id
+                    .clone()
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or_else(|| nio_core::DEFAULT_VEHICLE.to_string()),
+            });
+        let login = request.scope.as_ref().and_then(|scope| scope.login.clone());
+        let mut job = crate::change::ChangeJob::new(
+            self.data_dir.clone(),
+            files_dir,
+            crate::change::job_env(&self.env_file),
+            account,
+            self.sidecar_url.clone(),
+            now_ms(),
+        );
+        job.login = login;
+        job
+    }
+
+    fn trigger_target(&self, request: &WorkspaceRequest) -> Option<&'static str> {
         if request.method != "POST" {
             return None;
         }
-        let target = match request.path.as_str() {
+        match request.path.as_str() {
             "/trigger" | "/api/fetch-now" => Some("all"),
             "/trigger/vehicle" | "/api/fetch-vehicle" => Some("vehicle"),
             "/trigger/change" | "/api/fetch-change" => Some("change"),
             _ => None,
-        }?;
+        }
+    }
+
+    async fn execute_trigger(
+        target: &'static str,
+        job: Option<crate::change::ChangeJob>,
+    ) -> WorkspaceResponse {
         let flags = triggers();
         if target == "all" || target == "vehicle" {
             flags.vehicle.store(true, Ordering::SeqCst);
         }
-        if target == "all" || target == "change" {
-            flags.change.store(true, Ordering::SeqCst);
-            if let Some(base) = self
-                .sidecar_url
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-            {
-                let url = format!("{}/trigger/change", base.trim_end_matches('/'));
-                tokio::spawn(async move {
-                    let _ = reqwest::Client::new().post(url).send().await;
-                });
-            }
+        if let Some(job) = job {
+            return match crate::change::trigger_change(job).await {
+                Ok(_) => json_response(200, json!({"ok": true, "target": target, "at": now_ms()})),
+                Err(err) => json_response(
+                    500,
+                    json!({"ok": false, "target": target, "error": err.message}),
+                ),
+            };
         }
-        Some(json_response(
-            200,
-            json!({"ok": true, "target": target, "at": now_ms()}),
-        ))
+        json_response(200, json!({"ok": true, "target": target, "at": now_ms()}))
     }
 
     fn handle_fetch_log(&self, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
@@ -996,9 +1035,10 @@ impl DaemonWorkspace {
                 "logLimit": 500,
                 "schedule": {"vehicle": {}, "change": {}, "checkin": {}, "stock_watch": {}, "welfare": {}},
                 "running": {
-                    "all": flags.vehicle.load(Ordering::Relaxed) || flags.change.load(Ordering::Relaxed),
+                    "all": flags.vehicle.load(Ordering::Relaxed) || flags.change.load(Ordering::Relaxed)
+                        || flags.change_running.load(Ordering::Relaxed),
                     "vehicle": flags.vehicle.load(Ordering::Relaxed),
-                    "change": flags.change.load(Ordering::Relaxed),
+                    "change": flags.change.load(Ordering::Relaxed) || flags.change_running.load(Ordering::Relaxed),
                     "checkin": false,
                     "stock_watch": false,
                     "welfare": false
@@ -1163,10 +1203,18 @@ impl WorkspaceHandler for DaemonWorkspace {
     ) -> Pin<Box<dyn Future<Output = WorkspaceResponse> + Send>> {
         if self.sidecar_url.is_some() && is_sidecar_preferred(&request.path) {
             let base = self.sidecar_url.clone();
+            let is_change_config_save = request.method == "PUT"
+                && (request.path == "/api/config/change" || request.path == "/config/change");
             return Box::pin(async move {
-                proxy_sidecar(base.as_deref(), &request)
+                let response = proxy_sidecar(base.as_deref(), &request)
                     .await
-                    .unwrap_or_else(|| json_response(404, json!({})))
+                    .unwrap_or_else(|| json_response(404, json!({})));
+                // The sidecar owns config.env writes; its own change scheduler is disabled, so
+                // wake the Rust change poller after a successful save (Node rescheduleChange).
+                if is_change_config_save && response.status == 200 {
+                    triggers().change.store(true, Ordering::SeqCst);
+                }
+                response
             });
         }
         if let Some(response) = self.handle_vehicle_photos(&request) {
@@ -1195,8 +1243,9 @@ impl WorkspaceHandler for DaemonWorkspace {
         if let Some(response) = self.handle_card_layout(&request) {
             return Box::pin(async move { response });
         }
-        if let Some(response) = self.handle_trigger(&request) {
-            return Box::pin(async move { response });
+        if let Some(target) = self.trigger_target(&request) {
+            let job = (target == "all" || target == "change").then(|| self.change_job(&request));
+            return Box::pin(async move { Self::execute_trigger(target, job).await });
         }
         if let Some(response) = self.handle_fetch_log(&request) {
             return Box::pin(async move { response });
@@ -1234,9 +1283,7 @@ fn is_sidecar_preferred(path: &str) -> bool {
             path,
             "/api/fetch-log"
                 | "/fetch-log"
-                | "/api/fetch-change"
                 | "/api/fetch-checkin"
-                | "/trigger/change"
                 | "/trigger/checkin"
                 | "/api/storage-files"
                 | "/api/tray"

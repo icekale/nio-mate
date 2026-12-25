@@ -56,11 +56,11 @@ function apply(account: SavedAccount | null) {
     enableScheduler: true,
     deferInitialTick: true,
     skipVehicleScheduler: true,
+    skipChangeScheduler: true,
     onDataUpdated: () => {},
   });
-  // The Rust daemon owns vehicle polling, renewal and extra journey/daily enrichment;
-  // the sidecar still needs the change-order schedule.
-  services.rescheduleChange(true);
+  // The Rust daemon owns vehicle polling, renewal, extra journey/daily enrichment and
+  // change-order polling/ledger; only checkin, welfare and stock-watch stay here.
 }
 
 setStockWatchAlertHandler((items) => {

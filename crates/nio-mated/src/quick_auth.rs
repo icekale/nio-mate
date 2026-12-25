@@ -122,6 +122,8 @@ pub struct QuickAuthContext {
     pub env_file: PathBuf,
     pub sidecar_url: Option<String>,
     pub docker: bool,
+    /// Active-session login for session-authenticated change requests.
+    pub login: Option<nio_auth::SavedLogin>,
 }
 
 fn now_ms() -> i64 {
@@ -1284,42 +1286,53 @@ async fn post_fetch_log(sidecar_url: Option<&str>, message: &str) {
         .await;
 }
 
-async fn trigger_change(sidecar_url: Option<&str>) -> String {
-    let Some(base) = sidecar_url.map(str::trim).filter(|value| !value.is_empty()) else {
-        return "未配置 sidecar，无法触发换电拉取".to_string();
+/// Infer `profiles/<profile>/<vehicle>` from a scoped data dir (Node `activeSession`).
+/// Legacy `profiles/<profile>/account` maps to the canonical `default` vehicle scope.
+fn change_account_from_dir(data_dir: &Path) -> Option<crate::change::ChangeAccount> {
+    let vehicle = data_dir.file_name()?.to_str()?.to_string();
+    let profile_dir = data_dir.parent()?;
+    let profile = profile_dir.file_name()?.to_str()?;
+    if profile_dir.parent()?.file_name()?.to_str()? != "profiles" {
+        return None;
+    }
+    let vehicle_id = if vehicle == nio_core::scope::LEGACY_VEHICLE_DIR {
+        nio_core::DEFAULT_VEHICLE.to_string()
+    } else {
+        vehicle
     };
-    let url = format!("{}/trigger/change", base.trim_end_matches('/'));
-    // The sidecar awaits the whole paged change fetch (up to 200 pages), so allow a long wait
-    // instead of the old 5s timeout that reported false failures.
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(Duration::from_secs(1800))
-        .build()
-    else {
-        return "client_error".to_string();
-    };
-    match client
-        .post(url)
-        .header("x-nio-quick-auth", "1")
-        .send()
-        .await
-    {
-        Ok(response) if response.status().is_success() => "ok".to_string(),
-        Ok(response) => {
-            let status = response.status().as_u16();
-            let message = response
-                .json::<Value>()
-                .await
-                .ok()
-                .and_then(|value| {
-                    value
-                        .get("error")
-                        .and_then(Value::as_str)
-                        .map(str::to_string)
-                })
-                .filter(|message| !message.is_empty());
-            message.unwrap_or_else(|| format!("sidecar HTTP {status}"))
+    Some(crate::change::ChangeAccount {
+        profile: nio_core::canonical_profile(Some(profile)).to_string(),
+        vehicle_id,
+    })
+}
+
+/// Scoped data lives at `<root>/profiles/<profile>/<vehicle>` while the SQLite store stays
+/// at `<root>/data/nio-mate.db` (matching Node's `NIO_DATA_DIR=/data/data`).
+fn change_db_dir(files_dir: &Path, scoped: bool) -> PathBuf {
+    if scoped {
+        if let Some(root) = files_dir.ancestors().nth(3) {
+            return root.join("data");
         }
-        Err(err) => err.to_string(),
+    }
+    files_dir.to_path_buf()
+}
+
+async fn trigger_change(ctx: &QuickAuthContext) -> String {
+    let files_dir = ctx.data_dir.clone();
+    let account = change_account_from_dir(&files_dir);
+    let db_dir = change_db_dir(&files_dir, account.is_some());
+    let mut job = crate::change::ChangeJob::new(
+        db_dir,
+        files_dir,
+        crate::change::job_env(&ctx.env_file),
+        account,
+        ctx.sidecar_url.clone(),
+        crate::change::now_ms(),
+    );
+    job.login = ctx.login.clone();
+    match crate::change::trigger_change(job).await {
+        Ok(_) => "ok".to_string(),
+        Err(err) => err.message,
     }
 }
 
@@ -1407,11 +1420,8 @@ async fn handle_quick_auth(
     let message = format!("快速更新 · {}", parts.join(" · "));
     post_fetch_log(ctx.sidecar_url.as_deref(), &message).await;
 
-    crate::workspace::triggers()
-        .change
-        .store(true, Ordering::SeqCst);
     let runs_vehicle = trigger_vehicle().await;
-    let runs_change = trigger_change(ctx.sidecar_url.as_deref()).await;
+    let runs_change = trigger_change(ctx).await;
 
     WorkspaceResponse::json(
         200,
@@ -1455,5 +1465,35 @@ pub async fn handle(
             )),
         },
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    #[test]
+    fn scoped_dirs_resolve_account_and_database_path() {
+        let root = std::env::temp_dir().join(format!("nio-qscope-{}", nio_auth::random_uuid()));
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let scoped = root.join("profiles").join("p1").join("v1");
+        std::fs::create_dir_all(&scoped).unwrap();
+
+        let account = change_account_from_dir(&scoped).unwrap();
+        assert_eq!(account.profile, "p1");
+        assert_eq!(account.vehicle_id, "v1");
+        assert_eq!(change_db_dir(&scoped, true), data);
+
+        let legacy = root.join("profiles").join("p1").join("account");
+        std::fs::create_dir_all(&legacy).unwrap();
+        let account = change_account_from_dir(&legacy).unwrap();
+        assert_eq!(account.vehicle_id, "default");
+        assert_eq!(change_db_dir(&legacy, true), data);
+
+        // Unscoped base dir stays as-is and is not treated as an active-session scope.
+        assert!(change_account_from_dir(&data).is_none());
+        assert_eq!(change_db_dir(&data, false), data);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -172,6 +172,8 @@ export function startDualFetchScheduler(options: {
   getVehicleScheduleDetail?: () => string | null;
   deferInitialTick?: boolean;
   skipVehicle?: boolean;
+  /** Rust daemon owns change-order polling; keep the change schedule disabled in the sidecar. */
+  skipChange?: boolean;
 }): DualFetchScheduler {
   const vehicle = options.skipVehicle
     ? { reschedule: () => {}, stop: () => {} }
@@ -183,15 +185,17 @@ export function startDualFetchScheduler(options: {
         options.deferInitialTick ?? false,
         options.getVehicleScheduleDetail,
       );
-  const change = startSlotScheduler(
-    "change",
-    options.getChangeIntervalSec,
-    runChangeOnce,
-    () => onChangeFetchComplete?.(),
-    options.deferInitialTick ?? false,
-    undefined,
-    readChangeLastSuccessAt,
-  );
+  const change = options.skipChange
+    ? { reschedule: () => {}, stop: () => {} }
+    : startSlotScheduler(
+        "change",
+        options.getChangeIntervalSec,
+        runChangeOnce,
+        () => onChangeFetchComplete?.(),
+        options.deferInitialTick ?? false,
+        undefined,
+        readChangeLastSuccessAt,
+      );
 
   return {
     reschedule: () => {
