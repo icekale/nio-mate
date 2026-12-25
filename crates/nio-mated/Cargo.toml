@@ -1,0 +1,20 @@
+[package]
+name = "nio-mated"
+description = "NIO Mate Docker daemon: Rust HTTP server, session store and workspace wiring."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nio-api = { path = "../nio-api" }
+nio-auth = { path = "../nio-auth" }
+nio-store = { path = "../nio-store" }
+axum = "0.8"
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
