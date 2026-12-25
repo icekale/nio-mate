@@ -20,12 +20,7 @@ const ENERGY_QUERY_TYPES: [&str; 4] = [
     "summarizeEnergy",
     "listGeofences",
 ];
-const UNSUPPORTED_ENERGY_STEP_OPS: [&str; 4] = [
-    "recordOrdersToDb",
-    "syncSwapOrdersFromDb",
-    "ensureEnergyBackfilled",
-    "overrideEnergyCost",
-];
+const UNSUPPORTED_ENERGY_STEP_OPS: [&str; 1] = ["ensureEnergyBackfilled"];
 
 fn scope_key(
     scope: Option<&Value>,

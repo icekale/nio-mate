@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 const TOLERANCE: f64 = 0.01;
-const SCENARIOS: [&str; 2] = ["charge-drive-charge", "edge-cases"];
+const SCENARIOS: [&str; 3] = ["charge-drive-charge", "edge-cases", "swap-order-enrichment"];
 const ENERGY_QUERY_TYPES: [&str; 4] = [
     "listEnergySessions",
     "getEnergySession",
@@ -26,6 +26,14 @@ struct Scope {
     vehicle_id: String,
 }
 
+fn double_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 #[derive(Debug, Deserialize)]
 struct Step {
     op: String,
@@ -34,9 +42,17 @@ struct Step {
     #[serde(default)]
     positions: Vec<VehicleLogPosition>,
     #[serde(default)]
+    orders: Option<Vec<Value>>,
+    #[serde(default)]
     input: Option<GeofenceInput>,
     #[serde(default)]
     from: Option<i64>,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default, deserialize_with = "double_option")]
+    cost: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "double_option")]
+    notes: Option<Option<String>>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -177,6 +193,31 @@ fn energy_store_matches_ts_shadow_baseline() {
                             &scope.profile,
                             &scope.vehicle_id,
                             step.from,
+                            manifest.now,
+                        )
+                        .unwrap();
+                }
+                "recordOrdersToDb" => {
+                    let orders = step.orders.as_deref().expect("recordOrdersToDb orders");
+                    store
+                        .record_orders_to_db(&scope.profile, orders, manifest.now)
+                        .unwrap();
+                }
+                "syncSwapOrdersFromDb" => {
+                    store
+                        .sync_swap_orders_from_db(&scope.profile, &scope.vehicle_id, manifest.now)
+                        .unwrap();
+                }
+                "overrideEnergyCost" => {
+                    let id = step.id.as_deref().expect("overrideEnergyCost id");
+                    let cost = step.cost.expect("overrideEnergyCost cost");
+                    store
+                        .override_energy_cost(
+                            &scope.profile,
+                            &scope.vehicle_id,
+                            id,
+                            cost,
+                            step.notes.clone(),
                             manifest.now,
                         )
                         .unwrap();

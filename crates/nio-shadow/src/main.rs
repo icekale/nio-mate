@@ -5,9 +5,10 @@
 //! Usage: `nio-shadow <manifest.json> <snapshot.json>`
 //! Exit codes: 0 success; 1 replay / IO failure; 2 argument or manifest error.
 //!
-//! Replays `recordVehicleLog`, `createGeofence` (deterministic `geo-` UUID counter)
-//! and `syncEnergyFromPositions`. Energy query outputs are emitted only for scopes
-//! without unsupported write steps; other unimplemented query types are omitted from
+//! Replays `recordVehicleLog`, `recordOrdersToDb`, `createGeofence` (deterministic
+//! `geo-` UUID counter), `syncEnergyFromPositions`, `syncSwapOrdersFromDb` and
+//! `overrideEnergyCost`. Energy query outputs are emitted only for scopes without
+//! unsupported write steps; other unimplemented query types are omitted from
 //! `outputs`. Compare with
 //! `tsx scripts/shadow-compare.ts --scenario <id> --only-outputs <names> --actual <file>`.
 
@@ -58,6 +59,14 @@ impl Scope {
     }
 }
 
+fn double_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 #[derive(Debug, Deserialize)]
 struct Step {
     op: String,
@@ -66,9 +75,17 @@ struct Step {
     #[serde(default)]
     positions: Vec<VehicleLogPosition>,
     #[serde(default)]
+    orders: Option<Vec<Value>>,
+    #[serde(default)]
     input: Option<GeofenceInput>,
     #[serde(default)]
     from: Option<i64>,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default, deserialize_with = "double_option")]
+    cost: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "double_option")]
+    notes: Option<Option<String>>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -181,6 +198,15 @@ fn replay(manifest: &Manifest, store: &Store) -> Result<BTreeMap<String, Value>,
                         .map_err(|err| err.to_string())?;
                 }
             }
+            "recordOrdersToDb" => {
+                let orders = step
+                    .orders
+                    .as_ref()
+                    .ok_or_else(|| "recordOrdersToDb 缺少 orders".to_string())?;
+                store
+                    .record_orders_to_db(&scope.profile, orders, manifest.now)
+                    .map_err(|err| err.to_string())?;
+            }
             "createGeofence" => {
                 let input = step
                     .input
@@ -198,6 +224,30 @@ fn replay(manifest: &Manifest, store: &Store) -> Result<BTreeMap<String, Value>,
                         &scope.profile,
                         &scope.vehicle_id,
                         step.from,
+                        manifest.now,
+                    )
+                    .map_err(|err| err.to_string())?;
+            }
+            "syncSwapOrdersFromDb" => {
+                store
+                    .sync_swap_orders_from_db(&scope.profile, &scope.vehicle_id, manifest.now)
+                    .map_err(|err| err.to_string())?;
+            }
+            "overrideEnergyCost" => {
+                let id = step
+                    .id
+                    .as_deref()
+                    .ok_or_else(|| "overrideEnergyCost 缺少 id".to_string())?;
+                let cost = step
+                    .cost
+                    .ok_or_else(|| "overrideEnergyCost 缺少 cost".to_string())?;
+                store
+                    .override_energy_cost(
+                        &scope.profile,
+                        &scope.vehicle_id,
+                        id,
+                        cost,
+                        step.notes.clone(),
                         manifest.now,
                     )
                     .map_err(|err| err.to_string())?;
