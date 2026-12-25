@@ -1,0 +1,144 @@
+use nio_auth::{dash_auth_token, verify_dash_auth};
+use std::collections::HashMap;
+
+pub const PORT: u16 = 17861;
+pub const AUTH_FAILURE_LIMIT: u32 = 10;
+pub const AUTH_FAILURE_WINDOW_MS: i64 = 10 * 60_000;
+
+pub fn same_origin(host: Option<&str>, origin: Option<&str>) -> bool {
+    let Some(host) = host.filter(|h| !h.is_empty()) else {
+        return false;
+    };
+    match origin {
+        None => true,
+        Some(origin) => origin == format!("http://{host}") || origin == format!("https://{host}"),
+    }
+}
+
+/// Mirrors `localRequest(req)` from `apps/session/server.ts`.
+pub fn local_request(
+    host: Option<&str>,
+    origin: Option<&str>,
+    method: &str,
+    url: &str,
+    sec_fetch_mode: Option<&str>,
+    sec_fetch_site: Option<&str>,
+    auth_required: bool,
+) -> bool {
+    if !auth_required {
+        let expected = format!("127.0.0.1:{PORT}");
+        let expected_localhost = format!("localhost:{PORT}");
+        let host = host.unwrap_or("");
+        if host != expected && host != expected_localhost {
+            return false;
+        }
+        if let Some(origin) = origin {
+            if origin != format!("http://{host}") {
+                return false;
+            }
+        }
+    } else {
+        if host.unwrap_or("").is_empty() || !same_origin(host, origin) {
+            return false;
+        }
+    }
+    if method == "GET" && url == "/" && sec_fetch_mode == Some("navigate") {
+        return true;
+    }
+    matches!(
+        sec_fetch_site,
+        None | Some("") | Some("none") | Some("same-origin")
+    )
+}
+
+pub fn password_matches(input: &str, expected: &str) -> bool {
+    let a = input.as_bytes();
+    let b = expected.as_bytes();
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+pub fn may_access(cookie_header: Option<&str>, web_password: &str) -> bool {
+    if web_password.trim().is_empty() {
+        return true;
+    }
+    verify_dash_auth(cookie_header, web_password)
+}
+
+pub fn cookie_header_value<'a>(cookie_header: Option<&'a str>, name: &str) -> Option<&'a str> {
+    let prefix = format!("{name}=");
+    cookie_header?
+        .split(';')
+        .map(|part| part.trim_start_matches([' ', '\t']))
+        .find_map(|part| part.strip_prefix(&prefix))
+}
+
+#[derive(Debug, Default)]
+pub struct AuthFailures {
+    entries: HashMap<String, (u32, i64)>,
+}
+
+impl AuthFailures {
+    pub fn retry_after(&self, client: &str, now: i64) -> Option<u64> {
+        let (count, reset_at) = self.entries.get(client)?;
+        if *reset_at > now && *count >= AUTH_FAILURE_LIMIT {
+            Some(((*reset_at - now) as u64).div_ceil(1000))
+        } else {
+            None
+        }
+    }
+
+    pub fn record_failure(&mut self, client: &str, now: i64) {
+        let entry = self
+            .entries
+            .entry(client.to_string())
+            .or_insert((0, now + AUTH_FAILURE_WINDOW_MS));
+        if entry.1 > now {
+            entry.0 += 1;
+        } else {
+            *entry = (1, now + AUTH_FAILURE_WINDOW_MS);
+        }
+    }
+
+    pub fn clear(&mut self, client: &str) {
+        self.entries.remove(client);
+    }
+}
+
+pub fn login_page(error: &str) -> String {
+    let error_html = if error.is_empty() {
+        String::new()
+    } else {
+        format!("<p class=\"err\" role=\"alert\">{error}</p>")
+    };
+    format!(
+        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>登录 · NIO Mate</title>\n<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f6f8;color:#151929;font:14px -apple-system,BlinkMacSystemFont,\"PingFang SC\",sans-serif}}form{{width:min(340px,calc(100% - 32px));background:#fff;border:1px solid rgba(13,25,42,.11);border-radius:14px;padding:24px;box-shadow:0 8px 24px rgba(13,25,42,.08)}}h1{{margin:0 0 8px;font-size:18px}}p{{margin:0 0 16px;color:#5a6171;line-height:1.5}}input{{width:100%;box-sizing:border-box;height:38px;padding:0 10px;border:1px solid rgba(13,25,42,.2);border-radius:8px;font:inherit}}button{{margin-top:12px;width:100%;height:38px;border:0;border-radius:8px;background:#00676e;color:#fff;font:inherit;font-weight:600;cursor:pointer}}.err{{color:#b91c1c;margin:10px 0 0}}.hint{{font-size:12px;margin-top:14px}}</style></head>\n<body><form method=\"post\" action=\"/auth/login\"><h1>NIO Mate</h1><p>此看板已启用访问保护，请输入访问密码。</p>\n<label for=\"password\">访问密码</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" autofocus required>\n<button type=\"submit\">进入看板</button>{error_html}<p class=\"hint\">密码由部署时的 NIO_WEB_PASSWORD 指定。</p></form></body></html>"
+    )
+}
+
+pub fn login_csp() -> &'static str {
+    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+}
+
+pub fn page_csp(host_header: &str) -> String {
+    format!(
+        "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; img-src 'self' data: blob:; connect-src 'self' ws://{host_header} wss://{host_header}"
+    )
+}
+
+pub fn module_csp() -> &'static str {
+    "default-src 'self'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://*.is.autonavi.com; connect-src 'self' https://nominatim.openstreetmap.org"
+}
+
+pub fn auth_cookie_header(web_password: &str) -> String {
+    format!(
+        "dash_auth={}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000",
+        dash_auth_token(web_password)
+    )
+}

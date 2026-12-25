@@ -1,0 +1,605 @@
+use crate::guards::{
+    auth_cookie_header, cookie_header_value, local_request, login_csp, login_page, may_access,
+    module_csp, page_csp, password_matches, same_origin, AuthFailures, PORT,
+};
+use crate::session::{is_session_route, Phase, SessionCore};
+use axum::body::{to_bytes, Body};
+use axum::extract::State;
+use axum::http::{header, HeaderMap, Method, Request, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Router;
+use nio_auth::{dash_auth_token, dash_view_set_cookie};
+use serde_json::{json, Value};
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+
+pub const AUTH_BODY_LIMIT: usize = 4096;
+
+#[derive(Debug, Clone)]
+pub struct WorkspaceRequest {
+    pub method: String,
+    pub path: String,
+    pub query: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+#[derive(Debug, Clone)]
+pub struct WorkspaceResponse {
+    pub status: u16,
+    pub content_type: String,
+    pub body: Vec<u8>,
+}
+
+impl WorkspaceResponse {
+    pub fn json(status: u16, value: Value) -> Self {
+        Self {
+            status,
+            content_type: "application/json; charset=utf-8".into(),
+            body: serde_json::to_vec(&value).unwrap_or_default(),
+        }
+    }
+}
+
+pub trait WorkspaceHandler: Send + Sync {
+    fn serve(
+        &self,
+        request: WorkspaceRequest,
+    ) -> Pin<Box<dyn Future<Output = WorkspaceResponse> + Send>>;
+}
+
+pub struct NoWorkspace;
+
+impl WorkspaceHandler for NoWorkspace {
+    fn serve(
+        &self,
+        _request: WorkspaceRequest,
+    ) -> Pin<Box<dyn Future<Output = WorkspaceResponse> + Send>> {
+        Box::pin(async { WorkspaceResponse::json(404, json!({"ok": false, "error": "not_found"})) })
+    }
+}
+
+pub struct CoreState {
+    pub session: SessionCore,
+    pub web_password: String,
+    pub auth_failures: AuthFailures,
+    pub busy: bool,
+}
+
+pub struct AppState {
+    pub core: Mutex<CoreState>,
+    pub workspace: Arc<dyn WorkspaceHandler>,
+    pub web_dir: PathBuf,
+    pub data_dir: PathBuf,
+}
+
+fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name).and_then(|v| v.to_str().ok())
+}
+
+fn host_of(headers: &HeaderMap) -> Option<&str> {
+    header_str(headers, "host")
+}
+
+fn cookie_of(headers: &HeaderMap) -> Option<&str> {
+    header_str(headers, "cookie")
+}
+
+fn reply(status: StatusCode, body: Value) -> Response {
+    let mut response = (status, body.to_string()).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        "application/json; charset=utf-8".parse().unwrap(),
+    );
+    response
+}
+
+fn html(status: StatusCode, body: String, csp: &str) -> Response {
+    let mut response = (status, body).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        "text/html; charset=utf-8".parse().unwrap(),
+    );
+    response
+        .headers_mut()
+        .insert(header::CONTENT_SECURITY_POLICY, csp.parse().unwrap());
+    response
+}
+
+fn mime_for(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "js" => "text/javascript",
+        "css" => "text/css",
+        "json" => "application/json; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "webp" => "image/webp",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        _ => "application/octet-stream",
+    }
+}
+
+fn safe_join(root: &Path, relative: &str) -> Option<PathBuf> {
+    let mut out = root.to_path_buf();
+    for segment in relative.split('/') {
+        if segment.is_empty() || segment == "." {
+            continue;
+        }
+        if segment == ".." || segment.contains('\\') || segment.contains('\0') {
+            return None;
+        }
+        out.push(segment);
+    }
+    Some(out)
+}
+
+pub fn data_file_allowed(path: &str) -> bool {
+    matches!(
+        path,
+        "/data/vehicle.json"
+            | "/data/history.json"
+            | "/data/change.json"
+            | "/data/checkin.json"
+            | "/data/checkin-history.json"
+            | "/data/last-fetch.json"
+            | "/data/last-fetch-change.json"
+            | "/data/last-fetch-checkin.json"
+            | "/data/welfare.json"
+            | "/data/daily.json"
+            | "/data/journey.json"
+            | "/data/daily-history.json"
+            | "/data/journey-history.json"
+            | "/data/power.json"
+            | "/data/stock-watch.json"
+    )
+}
+
+fn serve_static(state: &AppState, path: &str) -> Response {
+    let relative = if path == "/" { "/index.html" } else { path };
+    let Some(file_path) = safe_join(&state.web_dir, relative) else {
+        return reply(
+            StatusCode::FORBIDDEN,
+            json!({"ok": false, "error": "forbidden"}),
+        );
+    };
+    match std::fs::read(&file_path) {
+        Ok(bytes) => {
+            let mime = mime_for(relative);
+            let mut response = (StatusCode::OK, bytes).into_response();
+            response
+                .headers_mut()
+                .insert(header::CONTENT_TYPE, mime.parse().unwrap());
+            if path == "/modules/index.html" {
+                response.headers_mut().insert(
+                    header::CONTENT_SECURITY_POLICY,
+                    module_csp().parse().unwrap(),
+                );
+            }
+            if mime.starts_with("image/") {
+                response.headers_mut().insert(
+                    header::CACHE_CONTROL,
+                    "private, max-age=86400".parse().unwrap(),
+                );
+            }
+            response
+        }
+        Err(_) => reply(StatusCode::NOT_FOUND, json!({})),
+    }
+}
+
+fn serve_data(state: &AppState, path: &str) -> Response {
+    if !data_file_allowed(path) {
+        return reply(StatusCode::NOT_FOUND, json!({}));
+    }
+    let Some(file_path) = safe_join(&state.data_dir, path.trim_start_matches("/data/")) else {
+        return reply(StatusCode::NOT_FOUND, json!({}));
+    };
+    match std::fs::read(&file_path) {
+        Ok(bytes) => {
+            let mut response = (StatusCode::OK, bytes).into_response();
+            response
+                .headers_mut()
+                .insert(header::CONTENT_TYPE, mime_for(path).parse().unwrap());
+            response
+        }
+        Err(_) => reply(StatusCode::NOT_FOUND, json!({})),
+    }
+}
+
+async fn handle_request(State(state): State<Arc<AppState>>, request: Request<Body>) -> Response {
+    let (parts, body) = request.into_parts();
+    let method = parts.method.clone();
+    let method_str = method.as_str().to_string();
+    let url = parts
+        .uri
+        .path_and_query()
+        .map(|pq| pq.as_str())
+        .unwrap_or("/")
+        .to_string();
+    let path = parts.uri.path().to_string();
+    let query = parts.uri.query().unwrap_or("").to_string();
+    let headers = parts.headers.clone();
+
+    let web_password = state.core.lock().unwrap().web_password.clone();
+    let auth_required = !web_password.trim().is_empty();
+    let login_view = auth_required && method == Method::GET && !url.starts_with("/api/");
+    let host_header = host_of(&headers).unwrap_or("127.0.0.1:17861").to_string();
+
+    let mut response = route(
+        &state,
+        method,
+        method_str,
+        url,
+        path,
+        query,
+        headers,
+        body,
+        &web_password,
+        auth_required,
+    )
+    .await;
+    let out_headers = response.headers_mut();
+    out_headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    out_headers.insert("x-content-type-options", "nosniff".parse().unwrap());
+    out_headers.insert(
+        header::REFERRER_POLICY,
+        if login_view {
+            "same-origin"
+        } else {
+            "no-referrer"
+        }
+        .parse()
+        .unwrap(),
+    );
+    out_headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        page_csp(&host_header).parse().unwrap(),
+    );
+    response
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn route(
+    state: &Arc<AppState>,
+    method: Method,
+    method_str: String,
+    url: String,
+    path: String,
+    query: String,
+    headers: HeaderMap,
+    body: Body,
+    web_password: &str,
+    auth_required: bool,
+) -> Response {
+    let host = host_of(&headers).map(str::to_string);
+    let origin = header_str(&headers, "origin").map(str::to_string);
+    let sec_fetch_mode = header_str(&headers, "sec-fetch-mode").map(str::to_string);
+    let sec_fetch_site = header_str(&headers, "sec-fetch-site").map(str::to_string);
+    if !local_request(
+        host.as_deref(),
+        origin.as_deref(),
+        &method_str,
+        &url,
+        sec_fetch_mode.as_deref(),
+        sec_fetch_site.as_deref(),
+        auth_required,
+    ) {
+        return reply(StatusCode::FORBIDDEN, json!({}));
+    }
+
+    if path == "/health" {
+        return if method == Method::GET {
+            reply(StatusCode::OK, json!({"ok": true}))
+        } else {
+            reply(StatusCode::METHOD_NOT_ALLOWED, json!({}))
+        };
+    }
+
+    if auth_required && path == "/auth/login" && method == Method::POST {
+        return handle_auth_login(state, &headers, body, web_password).await;
+    }
+
+    let cookie = cookie_of(&headers).map(str::to_string);
+    if auth_required && !may_access(cookie.as_deref(), web_password) {
+        if path.starts_with("/api/") {
+            return reply(StatusCode::UNAUTHORIZED, json!({"error": "unauthorized"}));
+        }
+        return html(StatusCode::OK, login_page(""), login_csp());
+    }
+
+    if (path.starts_with("/api/") && !is_session_route(&path)) || path.starts_with("/data/") {
+        return handle_workspace(state, &method, &path, &query, &headers, body).await;
+    }
+
+    if method == Method::GET {
+        if path == "/api/session" {
+            let core = state.core.lock().unwrap();
+            return reply(StatusCode::OK, core.session.public_state(cookie.as_deref()));
+        }
+        if path.starts_with("/api/") {
+            return reply(StatusCode::NOT_FOUND, json!({}));
+        }
+        if path.starts_with("/data/") {
+            return serve_data(state, &path);
+        }
+        return serve_static(state, &path);
+    }
+
+    handle_session_write(state, &method, &path, &headers, cookie.as_deref()).await
+}
+
+async fn handle_auth_login(
+    state: &Arc<AppState>,
+    headers: &HeaderMap,
+    body: Body,
+    web_password: &str,
+) -> Response {
+    let client = "unknown".to_string();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    {
+        let core = state.core.lock().unwrap();
+        if let Some(retry) = core.auth_failures.retry_after(&client, now) {
+            let mut response = html(
+                StatusCode::TOO_MANY_REQUESTS,
+                login_page("尝试次数过多，请稍后再试"),
+                login_csp(),
+            );
+            response
+                .headers_mut()
+                .insert("retry-after", retry.to_string().parse().unwrap());
+            return response;
+        }
+    }
+    let Ok(bytes) = to_bytes(body, AUTH_BODY_LIMIT).await else {
+        return reply(StatusCode::BAD_REQUEST, json!({}));
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let content_type = header_str(headers, "content-type").unwrap_or("");
+    let password = if content_type.contains("application/json") {
+        serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|v| {
+                v.get("password")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .unwrap_or_default()
+    } else {
+        url::form_urlencoded::parse(text.as_bytes())
+            .find(|(k, _)| k == "password")
+            .map(|(_, v)| v.into_owned())
+            .unwrap_or_default()
+    };
+    if !password_matches(&password, web_password) {
+        state
+            .core
+            .lock()
+            .unwrap()
+            .auth_failures
+            .record_failure(&client, now);
+        return html(
+            StatusCode::UNAUTHORIZED,
+            login_page("访问密码不正确"),
+            login_csp(),
+        );
+    }
+    state.core.lock().unwrap().auth_failures.clear(&client);
+    let mut response = StatusCode::SEE_OTHER.into_response();
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        auth_cookie_header(web_password).parse().unwrap(),
+    );
+    response
+        .headers_mut()
+        .insert(header::LOCATION, "/".parse().unwrap());
+    response
+}
+
+async fn handle_workspace(
+    state: &Arc<AppState>,
+    method: &Method,
+    path: &str,
+    query: &str,
+    headers: &HeaderMap,
+    body: Body,
+) -> Response {
+    let (active, phase, key) = {
+        let core = state.core.lock().unwrap();
+        (
+            core.session.has_active_account(),
+            core.session.phase,
+            core.session.workspace_key(),
+        )
+    };
+    if !active {
+        return reply(StatusCode::UNAUTHORIZED, json!({}));
+    }
+    if method != Method::GET {
+        let host = host_of(headers);
+        let origin = header_str(headers, "origin");
+        if origin.is_none() || !same_origin(host, origin) {
+            return reply(StatusCode::FORBIDDEN, json!({}));
+        }
+        if phase != Phase::Idle {
+            return reply(
+                StatusCode::CONFLICT,
+                json!({"error": "正在更新车辆，请稍后重试"}),
+            );
+        }
+    }
+    let x_vehicle = header_str(headers, "x-vehicle");
+    let bound_photo = method == Method::GET
+        && path.starts_with("/api/vehicle-photos/")
+        && url::form_urlencoded::parse(query.as_bytes())
+            .find(|(k, _)| k == "vehicle")
+            .map(|(_, v)| v.into_owned())
+            .as_deref()
+            == key.as_deref();
+    if x_vehicle != key.as_deref() && !bound_photo {
+        return reply(
+            StatusCode::CONFLICT,
+            json!({"error": "当前车辆已切换，请刷新页面"}),
+        );
+    }
+    if path.starts_with("/data/") && !data_file_allowed(path) {
+        return reply(StatusCode::NOT_FOUND, json!({}));
+    }
+    let bytes = to_bytes(body, 64 * 1024 * 1024).await.unwrap_or_default();
+    let req = WorkspaceRequest {
+        method: method.as_str().to_string(),
+        path: path.to_string(),
+        query: query.to_string(),
+        headers: headers
+            .iter()
+            .filter_map(|(k, v)| {
+                v.to_str()
+                    .ok()
+                    .map(|v| (k.as_str().to_string(), v.to_string()))
+            })
+            .collect(),
+        body: bytes.to_vec(),
+    };
+    let out = state.workspace.serve(req).await;
+    let mut response = (
+        StatusCode::from_u16(out.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+        out.body,
+    )
+        .into_response();
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, out.content_type.parse().unwrap());
+    response
+}
+
+async fn handle_session_write(
+    state: &Arc<AppState>,
+    method: &Method,
+    path: &str,
+    headers: &HeaderMap,
+    cookie: Option<&str>,
+) -> Response {
+    let host = host_of(headers);
+    let origin = header_str(headers, "origin");
+    let x_dash = header_str(headers, "x-dash");
+    if method != Method::POST
+        || origin.is_none()
+        || !same_origin(host, origin)
+        || x_dash != Some("1")
+    {
+        return reply(StatusCode::FORBIDDEN, json!({}));
+    }
+    if !is_session_route(path) {
+        return reply(StatusCode::NOT_FOUND, json!({}));
+    }
+    if path == "/api/cancel" {
+        let mut core = state.core.lock().unwrap();
+        if core.session.own_login(cookie) && core.session.owner.is_some() {
+            core.session.finish_visit();
+            return reply(StatusCode::ACCEPTED, json!({}));
+        }
+        return reply(StatusCode::FORBIDDEN, json!({}));
+    }
+    {
+        let mut core = state.core.lock().unwrap();
+        if core.session.phase != Phase::Idle || core.busy {
+            return reply(StatusCode::CONFLICT, json!({}));
+        }
+        match path {
+            "/api/login" => {
+                let owner = core.session.start_login();
+                let state_json = core.session.public_state(cookie);
+                drop(core);
+                let mut response = reply(StatusCode::ACCEPTED, state_json);
+                response.headers_mut().insert(
+                    header::SET_COOKIE,
+                    dash_view_set_cookie(&owner).parse().unwrap(),
+                );
+                return response;
+            }
+            "/api/logout" => {
+                if core.session.logout().is_err() {
+                    return reply(StatusCode::INTERNAL_SERVER_ERROR, json!({}));
+                }
+            }
+            "/api/renew" => {
+                if core.session.account().is_none() {
+                    return reply(StatusCode::NOT_FOUND, json!({}));
+                }
+            }
+            "/api/verify" => {
+                if core.session.account().is_none() {
+                    return reply(StatusCode::NOT_FOUND, json!({}));
+                }
+            }
+            "/api/select" => {
+                let Some(account) = core.session.account() else {
+                    return reply(StatusCode::NOT_FOUND, json!({}));
+                };
+                if matches!(account.result, nio_auth::AccountResult::Reauth) {
+                    return reply(StatusCode::NOT_FOUND, json!({}));
+                }
+                let requested = header_str(headers, "x-vehicle").unwrap_or("");
+                let found =
+                    account.login.cars.iter().any(|car| {
+                        nio_auth::vehicle_key(&account.login.profile, &car.id) == requested
+                    });
+                if !found {
+                    return reply(StatusCode::NOT_FOUND, json!({}));
+                }
+            }
+            _ => return reply(StatusCode::NOT_FOUND, json!({})),
+        }
+        let body = core.session.public_state(cookie);
+        reply(StatusCode::ACCEPTED, body)
+    }
+}
+
+pub fn router(state: Arc<AppState>) -> Router {
+    Router::new().fallback(handle_request).with_state(state)
+}
+
+pub fn build_state(
+    session: SessionCore,
+    web_password: impl Into<String>,
+    workspace: Arc<dyn WorkspaceHandler>,
+    web_dir: impl AsRef<Path>,
+    data_dir: impl AsRef<Path>,
+) -> Arc<AppState> {
+    Arc::new(AppState {
+        core: Mutex::new(CoreState {
+            session,
+            web_password: web_password.into(),
+            auth_failures: AuthFailures::default(),
+            busy: false,
+        }),
+        workspace,
+        web_dir: web_dir.as_ref().to_path_buf(),
+        data_dir: data_dir.as_ref().to_path_buf(),
+    })
+}
+
+/// Starts the Docker session server on `0.0.0.0:17861`.
+pub async fn serve(state: Arc<AppState>, port: u16) -> std::io::Result<()> {
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
+    axum::serve(listener, router(state)).await
+}
+
+pub fn default_port() -> u16 {
+    PORT
+}
+
+pub fn auth_token_for(web_password: &str) -> String {
+    dash_auth_token(web_password)
+}
+
+pub fn cookie_value<'a>(cookie_header: Option<&'a str>, name: &str) -> Option<&'a str> {
+    cookie_header_value(cookie_header, name)
+}
