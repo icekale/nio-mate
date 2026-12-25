@@ -1,0 +1,1 @@
+{"loggedIn":false,"note":"POC synthetic panel data (no NIO account)","ok":true,"origin":"http://127.0.0.1:17659","port":17659,"rows":[{"label":"账号","value":"未登录"},{"label":"车辆","value":"未选择"},{"label":"续航","value":"— km"},{"label":"轮询","value":"day · 30 分钟"}],"server_time_ms":1798133751153.0,"status":"ready","title":"NIO Mate"}

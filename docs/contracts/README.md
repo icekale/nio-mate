@@ -132,3 +132,9 @@ tsx scripts/shadow-compare.ts --scenario <id|dir> --actual /tmp/rust-snapshot.js
 - [ADR 0005：D9 schema 语义与作用域规范化](../adr/0005-d9-schema-semantics.md)
 - [ADR 0006：D10 备份范围](../adr/0006-d10-backup-scope.md)
 - [ADR 0007：D13 影子比对语料与确定性](../adr/0007-d13-shadow-corpus.md)
+- [ADR 0008：D1 桌面登录架构](../adr/0008-d1-desktop-login.md)（Proposed，Phase 2 草案）
+- [ADR 0009：D2 桌面前端 origin](../adr/0009-d2-desktop-origin.md)（Proposed，Phase 2 草案）
+- [ADR 0010：D1 Chromium sidecar 预算](../adr/0010-d1-chromium-sidecar-budget.md)（Proposed，Phase 2 草案）
+- [ADR 0011：D4 macOS 发布打包、签名与公证](../adr/0011-d4-macos-release-packaging.md)（Proposed，Phase 2 草案）
+- [ADR 0012：D5 Tauri identifier、userData 路径与数据目录迁移](../adr/0012-d5-identifier-datadir-migration.md)（Proposed，Phase 2 草案）
+- [ADR 0013：F1 通知点击回调的 Phase 2 降级决策](../adr/0013-f1-notification-degradation.md)（Proposed，Phase 2 草案，待批准）

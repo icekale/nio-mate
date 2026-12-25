@@ -1,0 +1,680 @@
+{
+  "details": {
+    "after_a": [],
+    "after_b": [
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798219792.0,
+        "expires_iso": "2026-12-25T17:29:52Z",
+        "http_only": true,
+        "name": "poc_store_b",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "lax",
+        "secure": false,
+        "session_only": false,
+        "value": "value-b-1",
+        "value_redacted": false
+      },
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798219792.0,
+        "expires_iso": "2026-12-25T17:29:52Z",
+        "http_only": false,
+        "name": "poc_store_b2",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "lax",
+        "secure": false,
+        "session_only": false,
+        "value": "value-b-2",
+        "value_redacted": false
+      },
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798219792.0,
+        "expires_iso": "2026-12-25T17:29:52Z",
+        "http_only": false,
+        "name": "poc_store_b_js",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "none",
+        "secure": false,
+        "session_only": false,
+        "value": "js-b",
+        "value_redacted": false
+      }
+    ],
+    "after_default": [],
+    "after_reopen_a": [],
+    "after_reopen_b": [
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798219792.0,
+        "expires_iso": "2026-12-25T17:29:52Z",
+        "http_only": true,
+        "name": "poc_store_b",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "lax",
+        "secure": false,
+        "session_only": false,
+        "value": "value-b-1",
+        "value_redacted": false
+      },
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798219792.0,
+        "expires_iso": "2026-12-25T17:29:52Z",
+        "http_only": false,
+        "name": "poc_store_b2",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "lax",
+        "secure": false,
+        "session_only": false,
+        "value": "value-b-2",
+        "value_redacted": false
+      },
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798219792.0,
+        "expires_iso": "2026-12-25T17:29:52Z",
+        "http_only": false,
+        "name": "poc_store_b_js",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "none",
+        "secure": false,
+        "session_only": false,
+        "value": "js-b",
+        "value_redacted": false
+      }
+    ],
+    "after_reopen_b_v2": [
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798219792.0,
+        "expires_iso": "2026-12-25T17:29:52Z",
+        "http_only": true,
+        "name": "poc_store_b",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "lax",
+        "secure": false,
+        "session_only": false,
+        "value": "value-b-1",
+        "value_redacted": false
+      },
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798219792.0,
+        "expires_iso": "2026-12-25T17:29:52Z",
+        "http_only": false,
+        "name": "poc_store_b2",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "lax",
+        "secure": false,
+        "session_only": false,
+        "value": "value-b-2",
+        "value_redacted": false
+      },
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798219792.0,
+        "expires_iso": "2026-12-25T17:29:52Z",
+        "http_only": false,
+        "name": "poc_store_b_js",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "none",
+        "secure": false,
+        "session_only": false,
+        "value": "js-b",
+        "value_redacted": false
+      }
+    ],
+    "before_a": [
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798219792.0,
+        "expires_iso": "2026-12-25T17:29:52Z",
+        "http_only": true,
+        "name": "poc_store_a",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "lax",
+        "secure": false,
+        "session_only": false,
+        "value": "value-a-1",
+        "value_redacted": false
+      },
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798219792.0,
+        "expires_iso": "2026-12-25T17:29:52Z",
+        "http_only": false,
+        "name": "poc_store_a2",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "lax",
+        "secure": false,
+        "session_only": false,
+        "value": "value-a-2",
+        "value_redacted": false
+      },
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798219792.0,
+        "expires_iso": "2026-12-25T17:29:52Z",
+        "http_only": false,
+        "name": "poc_store_a_js",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "none",
+        "secure": false,
+        "session_only": false,
+        "value": "js-a",
+        "value_redacted": false
+      }
+    ],
+    "before_b": [
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798219792.0,
+        "expires_iso": "2026-12-25T17:29:52Z",
+        "http_only": true,
+        "name": "poc_store_b",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "lax",
+        "secure": false,
+        "session_only": false,
+        "value": "value-b-1",
+        "value_redacted": false
+      },
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798219792.0,
+        "expires_iso": "2026-12-25T17:29:52Z",
+        "http_only": false,
+        "name": "poc_store_b2",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "lax",
+        "secure": false,
+        "session_only": false,
+        "value": "value-b-2",
+        "value_redacted": false
+      },
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798219792.0,
+        "expires_iso": "2026-12-25T17:29:52Z",
+        "http_only": false,
+        "name": "poc_store_b_js",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "none",
+        "secure": false,
+        "session_only": false,
+        "value": "js-b",
+        "value_redacted": false
+      }
+    ],
+    "before_default": [],
+    "checks": {
+      "after_a_cookies_empty": {
+        "detail": [],
+        "ok": true
+      },
+      "after_a_records_empty": {
+        "detail": [],
+        "ok": true
+      },
+      "after_a_storage_cleared": {
+        "detail": {
+          "asserts": "re-opening store A at /read-storage after clear: localStorage('poc_ls') is null, document.cookie has no poc_store_a cookie, IndexedDB store poc_idb has no value and CacheStorage keys are empty",
+          "storage_readback": {
+            "cacheError": null,
+            "cacheKeys": [],
+            "cookie": "",
+            "idb": null,
+            "idbDatabases": [],
+            "idbError": null,
+            "ls": null
+          }
+        },
+        "ok": true
+      },
+      "after_reopen_a_empty": {
+        "detail": [],
+        "ok": true
+      },
+      "before_a_has_markers": {
+        "detail": {
+          "names": [
+            "poc_store_a",
+            "poc_store_a2",
+            "poc_store_a_js"
+          ]
+        },
+        "ok": true
+      },
+      "before_a_records_present": {
+        "detail": {
+          "records_before_a": [
+            {
+              "data_types": [
+                "WKWebsiteDataTypeCookies",
+                "WKWebsiteDataTypeIndexedDBDatabases",
+                "WKWebsiteDataTypeFetchCache",
+                "WKWebsiteDataTypeLocalStorage"
+              ],
+              "display_name": "127.0.0.1"
+            }
+          ],
+          "records_before_b": [
+            {
+              "data_types": [
+                "WKWebsiteDataTypeCookies",
+                "WKWebsiteDataTypeIndexedDBDatabases",
+                "WKWebsiteDataTypeFetchCache",
+                "WKWebsiteDataTypeLocalStorage"
+              ],
+              "display_name": "127.0.0.1"
+            }
+          ]
+        },
+        "ok": true
+      },
+      "before_b_has_markers": {
+        "detail": {
+          "names": [
+            "poc_store_b",
+            "poc_store_b2",
+            "poc_store_b_js"
+          ]
+        },
+        "ok": true
+      },
+      "clear_removed_everything_in_a": {
+        "detail": {
+          "deleted_cookies": 3,
+          "records_before_a": [
+            {
+              "data_types": [
+                "WKWebsiteDataTypeCookies",
+                "WKWebsiteDataTypeIndexedDBDatabases",
+                "WKWebsiteDataTypeFetchCache",
+                "WKWebsiteDataTypeLocalStorage"
+              ],
+              "display_name": "127.0.0.1"
+            }
+          ],
+          "remaining_cookies": 0,
+          "remaining_records": 0,
+          "removed_records": [
+            "127.0.0.1"
+          ]
+        },
+        "ok": true
+      },
+      "default_store_untouched": {
+        "detail": {
+          "after": [],
+          "before": []
+        },
+        "ok": true
+      },
+      "pre_set_a": {
+        "detail": {
+          "cookies": [
+            "poc_store_a",
+            "poc_store_a2",
+            "poc_store_a_js"
+          ],
+          "localStorage_set": true,
+          "storage_markers": {
+            "cache": true,
+            "cacheError": null,
+            "idb": true,
+            "idbError": null
+          }
+        },
+        "ok": true
+      },
+      "pre_set_b": {
+        "detail": {
+          "cookies": [
+            "poc_store_b",
+            "poc_store_b2",
+            "poc_store_b_js"
+          ],
+          "localStorage_set": true,
+          "storage_markers": {
+            "cache": true,
+            "cacheError": null,
+            "idb": true,
+            "idbError": null
+          }
+        },
+        "ok": true
+      },
+      "store_b_intact_after_clear_a": {
+        "detail": {
+          "after": [
+            {
+              "domain": "127.0.0.1",
+              "expires_at": 1798219792.0,
+              "expires_iso": "2026-12-25T17:29:52Z",
+              "http_only": true,
+              "name": "poc_store_b",
+              "parsed_login": null,
+              "path": "/",
+              "same_site": "lax",
+              "secure": false,
+              "session_only": false,
+              "value": "value-b-1",
+              "value_redacted": false
+            },
+            {
+              "domain": "127.0.0.1",
+              "expires_at": 1798219792.0,
+              "expires_iso": "2026-12-25T17:29:52Z",
+              "http_only": false,
+              "name": "poc_store_b2",
+              "parsed_login": null,
+              "path": "/",
+              "same_site": "lax",
+              "secure": false,
+              "session_only": false,
+              "value": "value-b-2",
+              "value_redacted": false
+            },
+            {
+              "domain": "127.0.0.1",
+              "expires_at": 1798219792.0,
+              "expires_iso": "2026-12-25T17:29:52Z",
+              "http_only": false,
+              "name": "poc_store_b_js",
+              "parsed_login": null,
+              "path": "/",
+              "same_site": "none",
+              "secure": false,
+              "session_only": false,
+              "value": "js-b",
+              "value_redacted": false
+            }
+          ],
+          "before": [
+            {
+              "domain": "127.0.0.1",
+              "expires_at": 1798219792.0,
+              "expires_iso": "2026-12-25T17:29:52Z",
+              "http_only": true,
+              "name": "poc_store_b",
+              "parsed_login": null,
+              "path": "/",
+              "same_site": "lax",
+              "secure": false,
+              "session_only": false,
+              "value": "value-b-1",
+              "value_redacted": false
+            },
+            {
+              "domain": "127.0.0.1",
+              "expires_at": 1798219792.0,
+              "expires_iso": "2026-12-25T17:29:52Z",
+              "http_only": false,
+              "name": "poc_store_b2",
+              "parsed_login": null,
+              "path": "/",
+              "same_site": "lax",
+              "secure": false,
+              "session_only": false,
+              "value": "value-b-2",
+              "value_redacted": false
+            },
+            {
+              "domain": "127.0.0.1",
+              "expires_at": 1798219792.0,
+              "expires_iso": "2026-12-25T17:29:52Z",
+              "http_only": false,
+              "name": "poc_store_b_js",
+              "parsed_login": null,
+              "path": "/",
+              "same_site": "none",
+              "secure": false,
+              "session_only": false,
+              "value": "js-b",
+              "value_redacted": false
+            }
+          ]
+        },
+        "ok": true
+      },
+      "store_b_intact_after_reopen_a": {
+        "detail": {
+          "after_reopen_b": [
+            {
+              "domain": "127.0.0.1",
+              "expires_at": 1798219792.0,
+              "expires_iso": "2026-12-25T17:29:52Z",
+              "http_only": true,
+              "name": "poc_store_b",
+              "parsed_login": null,
+              "path": "/",
+              "same_site": "lax",
+              "secure": false,
+              "session_only": false,
+              "value": "value-b-1",
+              "value_redacted": false
+            },
+            {
+              "domain": "127.0.0.1",
+              "expires_at": 1798219792.0,
+              "expires_iso": "2026-12-25T17:29:52Z",
+              "http_only": false,
+              "name": "poc_store_b2",
+              "parsed_login": null,
+              "path": "/",
+              "same_site": "lax",
+              "secure": false,
+              "session_only": false,
+              "value": "value-b-2",
+              "value_redacted": false
+            },
+            {
+              "domain": "127.0.0.1",
+              "expires_at": 1798219792.0,
+              "expires_iso": "2026-12-25T17:29:52Z",
+              "http_only": false,
+              "name": "poc_store_b_js",
+              "parsed_login": null,
+              "path": "/",
+              "same_site": "none",
+              "secure": false,
+              "session_only": false,
+              "value": "js-b",
+              "value_redacted": false
+            }
+          ],
+          "after_reopen_b_v2": [
+            {
+              "domain": "127.0.0.1",
+              "expires_at": 1798219792.0,
+              "expires_iso": "2026-12-25T17:29:52Z",
+              "http_only": true,
+              "name": "poc_store_b",
+              "parsed_login": null,
+              "path": "/",
+              "same_site": "lax",
+              "secure": false,
+              "session_only": false,
+              "value": "value-b-1",
+              "value_redacted": false
+            },
+            {
+              "domain": "127.0.0.1",
+              "expires_at": 1798219792.0,
+              "expires_iso": "2026-12-25T17:29:52Z",
+              "http_only": false,
+              "name": "poc_store_b2",
+              "parsed_login": null,
+              "path": "/",
+              "same_site": "lax",
+              "secure": false,
+              "session_only": false,
+              "value": "value-b-2",
+              "value_redacted": false
+            },
+            {
+              "domain": "127.0.0.1",
+              "expires_at": 1798219792.0,
+              "expires_iso": "2026-12-25T17:29:52Z",
+              "http_only": false,
+              "name": "poc_store_b_js",
+              "parsed_login": null,
+              "path": "/",
+              "same_site": "none",
+              "secure": false,
+              "session_only": false,
+              "value": "js-b",
+              "value_redacted": false
+            }
+          ]
+        },
+        "ok": true
+      },
+      "store_b_storage_intact_after_clear_a": {
+        "detail": {
+          "asserts": "store B localStorage/IndexedDB/CacheStorage markers are still readable after store A was cleared",
+          "storage_readback_b": {
+            "cacheError": null,
+            "cacheKeys": [
+              "poc_cache_b"
+            ],
+            "cookie": "poc_store_b2=value-b-2; poc_store_b_js=js-b",
+            "idb": "store-b-idb",
+            "idbDatabases": [
+              "poc_idb"
+            ],
+            "idbError": null,
+            "ls": "store-b-ls"
+          }
+        },
+        "ok": true
+      }
+    },
+    "clear_report": {
+      "deleted_cookies": 3,
+      "remaining_cookies": 0,
+      "remaining_records": 0,
+      "removed_records": [
+        {
+          "data_types": [
+            "WKWebsiteDataTypeFetchCache",
+            "WKWebsiteDataTypeLocalStorage",
+            "WKWebsiteDataTypeIndexedDBDatabases"
+          ],
+          "display_name": "127.0.0.1"
+        }
+      ],
+      "verification_counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "failed": [],
+    "records_after_a": [],
+    "records_before_a": [
+      {
+        "data_types": [
+          "WKWebsiteDataTypeCookies",
+          "WKWebsiteDataTypeIndexedDBDatabases",
+          "WKWebsiteDataTypeFetchCache",
+          "WKWebsiteDataTypeLocalStorage"
+        ],
+        "display_name": "127.0.0.1"
+      }
+    ],
+    "records_before_b": [
+      {
+        "data_types": [
+          "WKWebsiteDataTypeCookies",
+          "WKWebsiteDataTypeIndexedDBDatabases",
+          "WKWebsiteDataTypeFetchCache",
+          "WKWebsiteDataTypeLocalStorage"
+        ],
+        "display_name": "127.0.0.1"
+      }
+    ],
+    "server": {
+      "origin": "http://127.0.0.1:17659",
+      "port": 17659,
+      "preferred_port": 17659,
+      "request_count": 4,
+      "used_preferred": true
+    },
+    "storage_markers_set": {
+      "a": {
+        "cache": true,
+        "cacheError": null,
+        "idb": true,
+        "idbError": null
+      },
+      "b": {
+        "cache": true,
+        "cacheError": null,
+        "idb": true,
+        "idbError": null
+      }
+    },
+    "storage_readback_after_clear": {
+      "cacheError": null,
+      "cacheKeys": [],
+      "cookie": "",
+      "idb": null,
+      "idbDatabases": [],
+      "idbError": null,
+      "ls": null
+    },
+    "storage_readback_b_after_clear_a": {
+      "cacheError": null,
+      "cacheKeys": [
+        "poc_cache_b"
+      ],
+      "cookie": "poc_store_b2=value-b-2; poc_store_b_js=js-b",
+      "idb": "store-b-idb",
+      "idbDatabases": [
+        "poc_idb"
+      ],
+      "idbError": null,
+      "ls": "store-b-ls"
+    },
+    "store_a_uuid": "79792360-8720-5926-ae16-02009e82ee7a",
+    "store_b_uuid": "2b95be6d-e324-5849-a95d-f0608c4c837b"
+  },
+  "duration_ms": 9931.788125000001,
+  "mode": "cookie-clear",
+  "pass": true,
+  "platform": {
+    "arch": "aarch64",
+    "data_store_api": "WKWebsiteDataStore.dataStoreForIdentifier: (wry profile_identifier)",
+    "is_dev": true,
+    "macos": "27.0",
+    "min_macos_for_data_store": "14.0",
+    "os_major": 27,
+    "package": "0.1.0",
+    "tauri": "2.13.1"
+  },
+  "started_ms": 1798133388150.0
+}
