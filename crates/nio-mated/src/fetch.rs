@@ -3,7 +3,7 @@ use crate::{persist, DaemonConfig};
 use nio_api::{AppState, Phase};
 use nio_auth::{SavedLogin, SessionMachine, WebLogin};
 use nio_fetch::client::{Renewer, SessionClient, Transport};
-use nio_fetch::poll::{change_poll_interval_sec, remaining_poll_sec, vehicle_poll_info};
+use nio_fetch::poll::{remaining_poll_sec, vehicle_poll_info};
 use nio_fetch::{vehicle_url, widget_url};
 use nio_store::Store;
 use serde_json::Value;
@@ -168,6 +168,7 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
         profile: login.profile.clone(),
         vehicle_id: Some(vehicle_id.clone()),
         cars: Vec::new(),
+        login: None,
     };
     let extra_dir = crate::vehicle_photos::resolve_photo_data_dir(&db_dir, Some(&scope));
     let extra_ctx = crate::vehicle_extra::ExtraContext {
@@ -378,14 +379,171 @@ impl Drop for SchedulerActiveGuard {
     }
 }
 
+/// Renewal provider for active-session change requests. Reuses the same sidecar/desktop
+/// renewal path as vehicle polling and persists a rotated login back into the daemon session.
+fn change_renew_hook(
+    state: Arc<AppState>,
+    profile: String,
+    account_state: Option<Value>,
+    runner: Arc<SidecarRunner>,
+) -> crate::change::RenewHook {
+    crate::change::RenewHook::new(move |prior| {
+        let state = state.clone();
+        let profile = profile.clone();
+        let account_state = account_state.clone();
+        let runner = runner.clone();
+        Box::pin(async move {
+            let mut renewer = SidecarRenewer {
+                runner,
+                state: account_state,
+                cancel: Arc::new(AtomicBool::new(false)),
+            };
+            let web = renewer.renew(&prior).await?;
+            let now = now_ms();
+            let mut machine = SessionMachine::new();
+            machine.restore(Some(prior.clone()), now);
+            let next = machine.complete_refresh(&prior, Some(web.clone()), now)?;
+            {
+                let mut core = state.core.lock().unwrap();
+                if let Some(mut account) = core.session.account().cloned() {
+                    if account.login.profile == profile && account.login.token == prior.token {
+                        account.login = next;
+                        let _ = core.session.persist(Some(account));
+                    }
+                }
+            }
+            Some(web)
+        })
+    })
+}
+
+/// Change-order polling loop: runs concurrently with the vehicle loop and honours
+/// `triggers().change` wake-ups. Cadence mirrors `getChangePollIntervalSec`, and a restart
+/// waits out the remaining interval from `last-fetch-change.json`.
+async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
+    let sidecar_url = crate::change::sidecar_url_from_env();
+    let runner = Arc::new(config.sidecar.clone());
+    let mut identity: Option<String> = None;
+    let mut last_started_at: Option<i64> = None;
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        let flags = crate::workspace::triggers();
+        // Do not consume a pending trigger while a run is in flight: a trigger arriving near
+        // the end of a run would otherwise be dropped and its waiter left hanging.
+        if flags.change_running.load(Ordering::SeqCst) {
+            continue;
+        }
+        let triggered = flags.change.swap(false, Ordering::SeqCst);
+        let account = {
+            let core = state.core.lock().unwrap();
+            if core.session.phase == Phase::Idle && core.session.has_active_account() {
+                core.session.account().map(|a| {
+                    (
+                        a.login.profile.clone(),
+                        a.login.vehicle_id.clone(),
+                        a.login.clone(),
+                        Some(a.state.clone()),
+                    )
+                })
+            } else {
+                None
+            }
+        };
+        let Some((profile, login_vehicle, login, account_state)) = account else {
+            identity = None;
+            last_started_at = None;
+            if triggered {
+                if let Ok(mut error) = flags.change_error.lock() {
+                    *error = Some("请先登录蔚来账号".to_string());
+                }
+                let seq = flags.change_request_seq.load(Ordering::SeqCst);
+                flags.change_done_seq.fetch_max(seq, Ordering::SeqCst);
+            }
+            continue;
+        };
+        let vehicle_id = login_vehicle.unwrap_or_else(|| config.vehicle_id.clone());
+        let id = format!("{profile}\u{0}{vehicle_id}");
+        if identity.as_deref() != Some(id.as_str()) {
+            identity = Some(id);
+            last_started_at = None;
+        }
+        let db_dir = config.data_dir.join("data");
+        let files_dir =
+            crate::vehicle_extra::resolve_extra_data_dir(&db_dir, &profile, Some(&vehicle_id));
+        let env = crate::change::job_env(&env_file_path(&config, &profile));
+        let now = now_ms();
+        let due = if triggered {
+            true
+        } else if !crate::change::change_configured(&env, true) {
+            false
+        } else {
+            let interval = nio_fetch::poll::change_poll_interval_sec(&env);
+            let not_too_soon = last_started_at.is_none_or(|at| now - at >= interval as i64 * 1000);
+            not_too_soon
+                && nio_fetch::poll::remaining_poll_sec(
+                    last_success(&files_dir, "last-fetch-change.json"),
+                    interval,
+                    now,
+                )
+                .is_none()
+        };
+        if !due {
+            continue;
+        }
+        last_started_at = Some(now);
+        flags.change_running.store(true, Ordering::SeqCst);
+        let hook_profile = profile.clone();
+        let mut job = crate::change::ChangeJob::new(
+            db_dir,
+            files_dir,
+            env,
+            Some(crate::change::ChangeAccount {
+                profile,
+                vehicle_id,
+            }),
+            sidecar_url.clone(),
+            now,
+        );
+        job.login = Some(login);
+        job.renew = Some(change_renew_hook(
+            state.clone(),
+            hook_profile,
+            account_state,
+            runner.clone(),
+        ));
+        tokio::spawn(async move {
+            crate::change::post_fetch_log(job.sidecar_url.as_deref(), "info", "换电 · 开始拉取…")
+                .await;
+            let result = crate::change::run_change_once(job).await;
+            let flags = crate::workspace::triggers();
+            if let Ok(mut error) = flags.change_error.lock() {
+                *error = result.as_ref().err().map(|err| err.message.clone());
+            }
+            let seq = flags.change_request_seq.load(Ordering::SeqCst);
+            flags.change_done_seq.fetch_max(seq, Ordering::SeqCst);
+            flags.change_running.store(false, Ordering::SeqCst);
+        });
+    }
+}
+
 pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
     let runner = Arc::new(config.sidecar.clone());
     let env: BTreeMap<String, String> = std::env::vars().collect();
-    let _ = change_poll_interval_sec(&env);
     crate::workspace::triggers()
         .scheduler_active
         .store(true, Ordering::SeqCst);
     let _active_guard = SchedulerActiveGuard;
+    let _change_scheduler = tokio::spawn(run_change_scheduler(
+        config.clone(),
+        state.clone(),
+        cancel.clone(),
+    ));
     let extra_running = Arc::new(AtomicBool::new(false));
     let mut extra_identity: Option<String> = None;
     let mut last_extra_at: Option<i64> = None;
@@ -403,9 +561,6 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         let vehicle_seq = crate::workspace::triggers()
             .vehicle_request_seq
             .load(Ordering::SeqCst);
-        let _ = crate::workspace::triggers()
-            .change
-            .swap(false, Ordering::SeqCst);
         let has_account = {
             let core = state.core.lock().unwrap();
             core.session.phase == Phase::Idle && core.session.has_active_account()

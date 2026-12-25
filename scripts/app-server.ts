@@ -339,6 +339,7 @@ export interface AppServerOptions {
   enableScheduler?: boolean;
   deferInitialTick?: boolean;
   skipVehicleScheduler?: boolean;
+  skipChangeScheduler?: boolean;
   onDataUpdated?: () => void;
 }
 
@@ -386,6 +387,7 @@ export function createAppServices(opts: AppServerOptions) {
         getVehicleScheduleDetail,
         deferInitialTick: opts.deferInitialTick ?? false,
         skipVehicle: opts.skipVehicleScheduler ?? false,
+        skipChange: opts.skipChangeScheduler ?? false,
       })
     : null;
 

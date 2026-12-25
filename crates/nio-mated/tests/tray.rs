@@ -336,6 +336,7 @@ async fn scoped_data_resolves_vehicle_and_account_directories() {
         profile: "profile-a".into(),
         vehicle_id: Some("v1".into()),
         cars: vec![],
+        login: None,
     };
     let board = tray(&f.ws, Some(scope)).await;
     assert_eq!(board["vehicle"]["soc"], 11);
@@ -363,6 +364,7 @@ async fn scoped_data_resolves_vehicle_and_account_directories() {
         profile: "profile-a".into(),
         vehicle_id: None,
         cars: vec![],
+        login: None,
     };
     let board = tray(&f.ws, Some(scope)).await;
     assert_eq!(board["vehicle"]["soc"], 22);
@@ -389,6 +391,7 @@ async fn account_summary_follows_request_scope_cars_and_vehicle() {
             profile: "profile-a".into(),
             vehicle_id: Some("v1".into()),
             cars: cars.clone(),
+            login: None,
         }),
     )
     .await;
@@ -406,6 +409,7 @@ async fn account_summary_follows_request_scope_cars_and_vehicle() {
             profile: "profile-a".into(),
             vehicle_id: Some("v2".into()),
             cars,
+            login: None,
         }),
     )
     .await;

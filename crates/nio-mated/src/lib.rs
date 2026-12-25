@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod change;
 pub mod fetch;
 pub mod persist;
 pub mod quick_auth;
