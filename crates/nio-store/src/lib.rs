@@ -65,6 +65,7 @@ mod activity;
 mod energy;
 mod orders;
 mod retention;
+pub mod scope_migration;
 mod settings;
 pub use activity::{AnalyticsSummary, CheckinHistoryRecord};
 pub use energy::{
