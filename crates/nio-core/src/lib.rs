@@ -4,8 +4,10 @@
 //! compared in shadow mode. JSON field names are camelCase to match the shadow snapshot
 //! contract (`docs/contracts/shadow.md`).
 
+pub mod scope;
 pub mod vehicle_log;
 
+pub use scope::{canonical_profile, canonical_vehicle_id, DEFAULT_VEHICLE, LOCAL_PROFILE};
 pub use vehicle_log::{
     build_drives, build_software_updates, build_states, haversine_meters, state_of_position,
     DriveRecord, SoftwareUpdateRecord, VehicleLogPosition, VehicleStateRecord, DEFAULT_USABLE_KWH,

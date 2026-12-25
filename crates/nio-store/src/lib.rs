@@ -1,0 +1,416 @@
+//! SQLite storage for NIO Mate (schema v1): frozen connection pragmas, idempotent
+//! migration, legacy `nio-dash.db` copy and the vehicle-log repository.
+//!
+//! Mirrors `open()` in `scripts/analytics-store.ts` and the SQLite half of
+//! `scripts/vehicle-log.ts` under `docs/contracts/sqlite.md`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use nio_core::scope::canonical_profile;
+use nio_core::{
+    build_drives, build_software_updates, build_states, DriveRecord, SoftwareUpdateRecord,
+    VehicleLogPosition, VehicleStateRecord, DEFAULT_USABLE_KWH,
+};
+use rusqlite::{params, Connection};
+
+/// Persisted in `PRAGMA user_version` (frozen schema v1).
+pub const SCHEMA_VERSION: i64 = 1;
+/// Frozen schema v1 DDL (`docs/contracts/sqlite.ddl.sql`), used verbatim as the single source.
+pub const DDL: &str = include_str!("../../../docs/contracts/sqlite.ddl.sql");
+
+#[derive(Debug)]
+pub enum StoreError {
+    Io(std::io::Error),
+    Sqlite(rusqlite::Error),
+}
+
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StoreError::Io(err) => write!(f, "io error: {err}"),
+            StoreError::Sqlite(err) => write!(f, "sqlite error: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            StoreError::Io(err) => Some(err),
+            StoreError::Sqlite(err) => Some(err),
+        }
+    }
+}
+
+impl From<std::io::Error> for StoreError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Io(err)
+    }
+}
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(err: rusqlite::Error) -> Self {
+        Self::Sqlite(err)
+    }
+}
+
+pub type Result<T> = std::result::Result<T, StoreError>;
+
+fn sidecar(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// Copy `nio-dash.db` (plus `-wal` / `-shm`) to `nio-mate.db` when the target is missing.
+/// Copy errors are ignored, matching `dbPath()` in `scripts/analytics-store.ts`.
+fn copy_legacy_if_needed(target: &Path) {
+    let legacy = target.with_file_name("nio-dash.db");
+    if target.exists() || !legacy.exists() {
+        return;
+    }
+    if fs::copy(&legacy, target).is_err() {
+        return;
+    }
+    for suffix in ["-wal", "-shm"] {
+        let source = sidecar(&legacy, suffix);
+        if source.exists() {
+            let _ = fs::copy(source, sidecar(target, suffix));
+        }
+    }
+}
+
+fn configure(conn: &Connection) -> Result<()> {
+    // `PRAGMA journal_mode` returns a row, so it cannot go through execute_batch blindly.
+    conn.query_row("PRAGMA journal_mode = WAL", [], |row| {
+        row.get::<_, String>(0)
+    })?;
+    conn.execute_batch(
+        "PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
+    )?;
+    Ok(())
+}
+
+fn migrate(conn: &Connection) -> Result<()> {
+    conn.execute_batch(DDL)?;
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version == 0 {
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    } else if version > SCHEMA_VERSION {
+        eprintln!(
+            "[nio-store] schema-version: 数据库 schema 版本 {version} 高于当前支持的 {SCHEMA_VERSION}，保留新版本且不降级"
+        );
+    }
+    Ok(())
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    /// Open `<base_dir>/nio-mate.db`, creating the directory and copying a legacy
+    /// `nio-dash.db` first when needed (the `$NIO_DATA_DIR/nio-mate.db` layout).
+    pub fn open_data_dir(base_dir: &Path) -> Result<Self> {
+        fs::create_dir_all(base_dir)?;
+        let file = base_dir.join("nio-mate.db");
+        copy_legacy_if_needed(&file);
+        Self::open_file(&file)
+    }
+
+    pub fn open_file(file: &Path) -> Result<Self> {
+        if let Some(parent) = file.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+        let conn = Connection::open(file)?;
+        configure(&conn)?;
+        migrate(&conn)?;
+        Ok(Self { conn })
+    }
+
+    pub fn connection(&self) -> &Connection {
+        &self.conn
+    }
+
+    pub fn schema_version(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))?)
+    }
+
+    /// `recordVehicleLog`: upsert one position and rebuild its (profile, vehicle) derived rows.
+    pub fn record_vehicle_log(&self, pos: &VehicleLogPosition) -> Result<()> {
+        let profile = canonical_profile(pos.profile.as_deref()).to_string();
+        self.conn.execute(
+            "INSERT OR REPLACE INTO positions
+             (profile, vehicle_id, sampled_at, lat, lng, soc, range_km, actual_range_km, mileage,
+              vehicle_state, charge_state, charging_power_w, inside_temp, outside_temp, software_version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            params![
+                profile,
+                pos.vehicle_id,
+                pos.ts,
+                pos.lat,
+                pos.lng,
+                pos.soc,
+                pos.range_km,
+                pos.actual_range_km,
+                pos.mileage,
+                pos.vehicle_state,
+                pos.charge_state,
+                pos.charging_power_w,
+                pos.inside_temp,
+                pos.outside_temp,
+                pos.software_version,
+            ],
+        )?;
+        self.rebuild_derived(&profile, &pos.vehicle_id)
+    }
+
+    fn rebuild_derived(&self, profile: &str, vehicle_id: &str) -> Result<()> {
+        let positions = self.read_positions(profile, vehicle_id)?;
+        let usable_kwh = self
+            .read_usable_kwh(profile, vehicle_id)?
+            .unwrap_or(DEFAULT_USABLE_KWH);
+        let drives = build_drives(&positions, usable_kwh);
+        let states = build_states(&positions);
+        let updates = build_software_updates(&positions);
+
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM drives WHERE profile = ?1 AND vehicle_id = ?2",
+            params![profile, vehicle_id],
+        )?;
+        tx.execute(
+            "DELETE FROM vehicle_states WHERE profile = ?1 AND vehicle_id = ?2",
+            params![profile, vehicle_id],
+        )?;
+        tx.execute(
+            "DELETE FROM software_updates WHERE profile = ?1 AND vehicle_id = ?2",
+            params![profile, vehicle_id],
+        )?;
+        {
+            let mut insert = tx.prepare(
+                "INSERT OR REPLACE INTO drives
+                 (id, profile, vehicle_id, start_at, end_at, start_lat, start_lng, end_lat, end_lng,
+                  distance_km, duration_min, start_soc, end_soc, start_range_km, end_range_km,
+                  start_mileage, end_mileage, avg_speed_kmh, max_speed_kmh, energy_kwh,
+                  outside_temp_avg, inside_temp_avg)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                         ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
+            )?;
+            for d in &drives {
+                insert.execute(params![
+                    d.id,
+                    d.profile,
+                    d.vehicle_id,
+                    d.start_at,
+                    d.end_at,
+                    d.start_lat,
+                    d.start_lng,
+                    d.end_lat,
+                    d.end_lng,
+                    d.distance_km,
+                    d.duration_min,
+                    d.start_soc,
+                    d.end_soc,
+                    d.start_range_km,
+                    d.end_range_km,
+                    d.start_mileage,
+                    d.end_mileage,
+                    d.avg_speed_kmh,
+                    d.max_speed_kmh,
+                    d.energy_kwh,
+                    d.outside_temp_avg,
+                    d.inside_temp_avg,
+                ])?;
+            }
+        }
+        {
+            let mut insert = tx.prepare(
+                "INSERT OR REPLACE INTO vehicle_states
+                 (id, profile, vehicle_id, state, start_at, end_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            for s in &states {
+                insert.execute(params![
+                    s.id,
+                    s.profile,
+                    s.vehicle_id,
+                    s.state,
+                    s.start_at,
+                    s.end_at
+                ])?;
+            }
+        }
+        {
+            let mut insert = tx.prepare(
+                "INSERT OR REPLACE INTO software_updates
+                 (id, profile, vehicle_id, version, start_at, end_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            for u in &updates {
+                insert.execute(params![
+                    u.id,
+                    u.profile,
+                    u.vehicle_id,
+                    u.version,
+                    u.start_at,
+                    u.end_at
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn read_positions(&self, profile: &str, vehicle_id: &str) -> Result<Vec<VehicleLogPosition>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT sampled_at, lat, lng, soc, range_km, actual_range_km, mileage,
+                    vehicle_state, charge_state, charging_power_w, inside_temp, outside_temp,
+                    software_version
+             FROM positions WHERE profile = ?1 AND vehicle_id = ?2 ORDER BY sampled_at ASC",
+        )?;
+        let rows = stmt.query_map(params![profile, vehicle_id], |row| {
+            Ok(VehicleLogPosition {
+                profile: Some(profile.to_string()),
+                vehicle_id: vehicle_id.to_string(),
+                ts: row.get(0)?,
+                lat: row.get(1)?,
+                lng: row.get(2)?,
+                soc: row.get(3)?,
+                range_km: row.get(4)?,
+                actual_range_km: row.get(5)?,
+                mileage: row.get(6)?,
+                vehicle_state: row.get(7)?,
+                charge_state: row.get(8)?,
+                charging_power_w: row.get(9)?,
+                inside_temp: row.get(10)?,
+                outside_temp: row.get(11)?,
+                software_version: row.get(12)?,
+            })
+        })?;
+        let mut positions = Vec::new();
+        for row in rows {
+            positions.push(row?);
+        }
+        Ok(positions)
+    }
+
+    fn read_usable_kwh(&self, profile: &str, vehicle_id: &str) -> Result<Option<f64>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT settings FROM car_settings WHERE profile = ?1 AND vehicle_id = ?2")?;
+        let mut rows = stmt.query(params![profile, vehicle_id])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let raw: String = row.get(0)?;
+        let Ok(settings) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            return Ok(None);
+        };
+        Ok(settings.get("usableKwh").and_then(|value| value.as_f64()))
+    }
+
+    /// Mirrors `listDrives(profile, vehicleId, limit = 200)`: `start_at DESC`.
+    pub fn list_drives(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        limit: Option<u32>,
+    ) -> Result<Vec<DriveRecord>> {
+        let limit = i64::from(limit.unwrap_or(200));
+        let mut stmt = self.conn.prepare(
+            "SELECT id, profile, vehicle_id, start_at, end_at, start_lat, start_lng, end_lat,
+                    end_lng, distance_km, duration_min, start_soc, end_soc, start_range_km,
+                    end_range_km, start_mileage, end_mileage, avg_speed_kmh, max_speed_kmh,
+                    energy_kwh, outside_temp_avg, inside_temp_avg
+             FROM drives WHERE profile = ?1 AND vehicle_id = ?2
+             ORDER BY start_at DESC LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![profile, vehicle_id, limit], |row| {
+            Ok(DriveRecord {
+                id: row.get(0)?,
+                profile: row.get(1)?,
+                vehicle_id: row.get(2)?,
+                start_at: row.get(3)?,
+                end_at: row.get(4)?,
+                start_lat: row.get(5)?,
+                start_lng: row.get(6)?,
+                end_lat: row.get(7)?,
+                end_lng: row.get(8)?,
+                distance_km: row.get(9)?,
+                duration_min: row.get(10)?,
+                start_soc: row.get(11)?,
+                end_soc: row.get(12)?,
+                start_range_km: row.get(13)?,
+                end_range_km: row.get(14)?,
+                start_mileage: row.get(15)?,
+                end_mileage: row.get(16)?,
+                avg_speed_kmh: row.get(17)?,
+                max_speed_kmh: row.get(18)?,
+                energy_kwh: row.get(19)?,
+                outside_temp_avg: row.get(20)?,
+                inside_temp_avg: row.get(21)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Mirrors `listVehicleStates(profile, vehicleId, limit = 500)`: newest N, returned ascending.
+    pub fn list_vehicle_states(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        limit: Option<u32>,
+    ) -> Result<Vec<VehicleStateRecord>> {
+        let limit = i64::from(limit.unwrap_or(500));
+        let mut stmt = self.conn.prepare(
+            "SELECT id, profile, vehicle_id, state, start_at, end_at
+             FROM vehicle_states WHERE profile = ?1 AND vehicle_id = ?2
+             ORDER BY start_at DESC LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![profile, vehicle_id, limit], |row| {
+            Ok(VehicleStateRecord {
+                id: row.get(0)?,
+                profile: row.get(1)?,
+                vehicle_id: row.get(2)?,
+                state: row.get(3)?,
+                start_at: row.get(4)?,
+                end_at: row.get(5)?,
+            })
+        })?;
+        let mut states = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        states.reverse();
+        Ok(states)
+    }
+
+    /// Mirrors `listSoftwareUpdates(profile, vehicleId, limit = 100)`: `start_at DESC`.
+    pub fn list_software_updates(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        limit: Option<u32>,
+    ) -> Result<Vec<SoftwareUpdateRecord>> {
+        let limit = i64::from(limit.unwrap_or(100));
+        let mut stmt = self.conn.prepare(
+            "SELECT id, profile, vehicle_id, version, start_at, end_at
+             FROM software_updates WHERE profile = ?1 AND vehicle_id = ?2
+             ORDER BY start_at DESC LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![profile, vehicle_id, limit], |row| {
+            Ok(SoftwareUpdateRecord {
+                id: row.get(0)?,
+                profile: row.get(1)?,
+                vehicle_id: row.get(2)?,
+                version: row.get(3)?,
+                start_at: row.get(4)?,
+                end_at: row.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+}
