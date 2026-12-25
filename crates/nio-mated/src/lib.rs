@@ -2,6 +2,7 @@ pub mod actions;
 pub mod fetch;
 pub mod persist;
 pub mod sidecar;
+pub mod workspace;
 
 use actions::DaemonActions;
 use nio_api::{build_state_with_actions, router, AppState, SessionCore, StoreWorkspace};
@@ -61,7 +62,16 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     };
     let db_dir = config.data_dir.join("data");
     let store = Store::open_data_dir(&db_dir).map_err(|e| e.to_string())?;
-    let workspace = Arc::new(StoreWorkspace::new(store, profile, vehicle_id));
+    let inner = Arc::new(StoreWorkspace::new(store, profile.clone(), vehicle_id));
+    let workspace = Arc::new(workspace::DaemonWorkspace::new(
+        inner,
+        config
+            .data_dir
+            .join("profiles")
+            .join(&profile)
+            .join("config.env"),
+        config.data_dir.join("card-layout.json"),
+    ));
     let actions = Arc::new(DaemonActions::new(config.sidecar.clone()));
     Ok(build_state_with_actions(
         session,
