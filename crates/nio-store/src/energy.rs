@@ -115,6 +115,26 @@ pub struct SwapSyncResult {
     pub ignored: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackfillState {
+    pub profile: String,
+    pub vehicle_id: String,
+    pub positions_count: i64,
+    pub positions_max_at: Option<i64>,
+    pub orders_count: i64,
+    pub orders_max_updated: Option<i64>,
+    pub checked_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct BackfillFingerprint {
+    positions_count: i64,
+    positions_max_at: Option<i64>,
+    orders_count: i64,
+    orders_max_updated: Option<i64>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnergySessionList {
@@ -1692,6 +1712,134 @@ impl Store {
             ],
         )?;
         load_session_by_id(&self.conn, profile, vehicle_id, id)
+    }
+
+    pub fn read_energy_backfill_state(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+    ) -> Result<Option<BackfillState>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT profile, vehicle_id, positions_count, positions_max_at, orders_count,
+                    orders_max_updated, checked_at
+             FROM energy_backfill_state WHERE profile = ?1 AND vehicle_id = ?2",
+        )?;
+        Ok(stmt
+            .query_row(params![profile, vehicle_id], |row| {
+                Ok(BackfillState {
+                    profile: row.get(0)?,
+                    vehicle_id: row.get(1)?,
+                    positions_count: row.get(2)?,
+                    positions_max_at: row.get(3)?,
+                    orders_count: row.get(4)?,
+                    orders_max_updated: row.get(5)?,
+                    checked_at: row.get(6)?,
+                })
+            })
+            .optional()?)
+    }
+
+    fn read_backfill_snapshot(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+    ) -> Result<(BackfillFingerprint, Option<BackfillFingerprint>)> {
+        let (positions_count, positions_max_at): (i64, Option<i64>) = self.conn.query_row(
+            "SELECT COUNT(*), MAX(sampled_at) FROM positions
+             WHERE profile = ?1 AND vehicle_id = ?2",
+            params![profile, vehicle_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let (orders_count, orders_max_updated): (i64, Option<i64>) = self.conn.query_row(
+            "SELECT COUNT(*), MAX(updated_at) FROM orders WHERE profile = ?1",
+            params![profile],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let marker = self
+            .conn
+            .query_row(
+                "SELECT positions_count, positions_max_at, orders_count, orders_max_updated
+                 FROM energy_backfill_state WHERE profile = ?1 AND vehicle_id = ?2",
+                params![profile, vehicle_id],
+                |row| {
+                    Ok(BackfillFingerprint {
+                        positions_count: row.get(0)?,
+                        positions_max_at: row.get(1)?,
+                        orders_count: row.get(2)?,
+                        orders_max_updated: row.get(3)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok((
+            BackfillFingerprint {
+                positions_count,
+                positions_max_at,
+                orders_count,
+                orders_max_updated,
+            },
+            marker,
+        ))
+    }
+
+    /// `ensureEnergyBackfilled`: only when the scope has no sessions, sync positions
+    /// and swap orders once and record a fingerprint marker to short-circuit repeats.
+    pub fn ensure_energy_backfilled(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        now: i64,
+    ) -> Result<()> {
+        let session_count: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM energy_sessions WHERE profile = ?1 AND vehicle_id = ?2",
+            params![profile, vehicle_id],
+            |row| row.get(0),
+        )?;
+        if session_count > 0 {
+            return Ok(());
+        }
+        let (fingerprint, marker) = self.read_backfill_snapshot(profile, vehicle_id)?;
+        if marker == Some(fingerprint) {
+            return Ok(());
+        }
+        if fingerprint.positions_count > 0 {
+            self.sync_energy_from_positions(profile, vehicle_id, None, now)?;
+        }
+        if fingerprint.orders_count > 0 {
+            let orders: Vec<Value> = self
+                .load_profile_orders(profile)?
+                .into_iter()
+                .filter(|order| {
+                    order.get("orderType").and_then(Value::as_str) == Some("pe_shaman_change")
+                })
+                .collect();
+            if !orders.is_empty() {
+                self.sync_swap_orders_tx(profile, vehicle_id, &orders, now)?;
+            }
+        }
+        self.conn.execute(
+            "INSERT INTO energy_backfill_state
+                (profile, vehicle_id, positions_count, positions_max_at, orders_count,
+                 orders_max_updated, checked_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(profile, vehicle_id) DO UPDATE SET
+                positions_count = excluded.positions_count,
+                positions_max_at = excluded.positions_max_at,
+                orders_count = excluded.orders_count,
+                orders_max_updated = excluded.orders_max_updated,
+                checked_at = excluded.checked_at",
+            params![
+                profile,
+                vehicle_id,
+                fingerprint.positions_count,
+                fingerprint.positions_max_at,
+                fingerprint.orders_count,
+                fingerprint.orders_max_updated,
+                now,
+            ],
+        )?;
+        self.recompute_energy_costs(profile, vehicle_id, now)?;
+        Ok(())
     }
 
     pub fn list_energy_sessions(

@@ -64,8 +64,9 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 mod energy;
 mod orders;
 pub use energy::{
-    EnergyListQuery, EnergyMonthlyBucket, EnergySessionDetail, EnergySessionList, EnergySummary,
-    EnergySummaryBucket, EnergySummaryQuery, EnergySyncResult, GeofenceInput, SwapSyncResult,
+    BackfillState, EnergyListQuery, EnergyMonthlyBucket, EnergySessionDetail, EnergySessionList,
+    EnergySummary, EnergySummaryBucket, EnergySummaryQuery, EnergySyncResult, GeofenceInput,
+    SwapSyncResult,
 };
 
 /// One GPS-valid position inside a drive window (`getDriveDetail().positions`).
