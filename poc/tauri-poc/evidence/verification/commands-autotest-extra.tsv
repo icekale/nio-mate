@@ -1,0 +1,3 @@
+{"tag": "persist-delay-100", "set_exit": 137, "set_pass": true, "verify_exit": 0, "verify_pass": true, "verify_failed": [], "observed_ms": 189, "exit_delay_ms": 100}
+{"tag": "persist-delay-500", "set_exit": 137, "set_pass": true, "verify_exit": 0, "verify_pass": true, "verify_failed": [], "observed_ms": 181, "exit_delay_ms": 500}
+{"tag": "persist-delay-2000", "set_exit": 137, "set_pass": true, "verify_exit": 0, "verify_pass": true, "verify_failed": [], "observed_ms": 188, "exit_delay_ms": 2000}

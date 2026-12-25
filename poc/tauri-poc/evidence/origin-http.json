@@ -1,0 +1,256 @@
+{
+  "details": {
+    "capability": {
+      "file": "capabilities/app.json",
+      "identifier": "local-http-main-panel",
+      "local": false,
+      "remote_urls": [
+        "http://127.0.0.1:*"
+      ],
+      "windows": [
+        "main",
+        "panel"
+      ]
+    },
+    "checks": {
+      "canvas_non_empty": {
+        "detail": {
+          "dataUrlLen": 526,
+          "height": 64,
+          "nonTransparentPixels": 2048,
+          "nonZeroBytes": 2048,
+          "ok": true,
+          "width": 64
+        },
+        "ok": true
+      },
+      "capability_config_wildcard_matches_bound_origin": {
+        "detail": {
+          "bound_origin": "http://127.0.0.1:62604",
+          "bound_port": 62604,
+          "capability": {
+            "file": "capabilities/app.json",
+            "identifier": "local-http-main-panel",
+            "local": false,
+            "remote_urls": [
+              "http://127.0.0.1:*"
+            ],
+            "windows": [
+              "main",
+              "panel"
+            ]
+          },
+          "login_windows_in_capabilities": false,
+          "matched_patterns": [
+            "http://127.0.0.1:*"
+          ],
+          "origin_matches_remote_wildcard": true,
+          "source": "compile-time embedded capabilities/app.json parsed at runtime (same file tauri-build embeds)",
+          "windows_include_main_panel_and_exclude_login": true
+        },
+        "ok": true
+      },
+      "drag_event_observed": {
+        "detail": {
+          "ok": true,
+          "seen": {
+            "dragend": 1,
+            "dragenter": 1,
+            "dragover": 1,
+            "dragstart": 1,
+            "drop": 1
+          }
+        },
+        "ok": true
+      },
+      "invoke_ping_works": {
+        "detail": {
+          "globalTauri": "undefined",
+          "internals": "object",
+          "isTauri": true,
+          "ping": {
+            "ok": true,
+            "value": "pong"
+          }
+        },
+        "ok": true
+      },
+      "page_origin_is_local_http": {
+        "detail": {
+          "page_href": "http://127.0.0.1:62604/",
+          "page_origin": "http://127.0.0.1:62604",
+          "report_origin": "http://127.0.0.1:62604"
+        },
+        "ok": true
+      },
+      "relative_fetch_works": {
+        "detail": {
+          "relativeFetch": {
+            "body": {
+              "host_header": "127.0.0.1:62604",
+              "ok": true,
+              "origin_header": null,
+              "pong": true,
+              "port": 62604,
+              "server_time_ms": 1798133500302
+            },
+            "ok": true,
+            "status": 200,
+            "url": "http://127.0.0.1:62604/api/ping"
+          }
+        },
+        "ok": true
+      },
+      "runtime_invoke_on_bound_port_acl_accepted": {
+        "detail": {
+          "asserts": "the real ACL accepted invoke('ping') and report_origin_test from the main window on the actual bound loopback origin (preferred or fallback port)",
+          "bound_port": 62604,
+          "forced_fallback_env": "1",
+          "page_href": "http://127.0.0.1:62604/",
+          "page_origin": "http://127.0.0.1:62604",
+          "ping": {
+            "ok": true,
+            "value": "pong"
+          },
+          "port_mode_ok": true,
+          "preferred_port": 17659,
+          "report_origin_test_note": "state.wait_report('origin') returned the payload sent via invoke('report_origin_test'); the command itself was accepted by the ACL for the main window on this origin",
+          "report_origin_test_received": true,
+          "server_origin": "http://127.0.0.1:62604",
+          "used_preferred": false
+        },
+        "ok": true
+      },
+      "server_bound_loopback": {
+        "detail": {
+          "origin": "http://127.0.0.1:62604",
+          "port": 62604,
+          "preferred_port": 17659,
+          "request_count": 2,
+          "used_preferred": false
+        },
+        "ok": true
+      },
+      "server_saw_requests": {
+        "detail": {
+          "api_ping": {
+            "cookie": null,
+            "host": "127.0.0.1:62604",
+            "method": "GET",
+            "origin": null,
+            "path": "/api/ping",
+            "seq": 2,
+            "status": 200,
+            "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+          },
+          "root": {
+            "cookie": null,
+            "host": "127.0.0.1:62604",
+            "method": "GET",
+            "origin": null,
+            "path": "/",
+            "seq": 1,
+            "status": 200,
+            "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+          }
+        },
+        "ok": true
+      }
+    },
+    "failed": [],
+    "origin_report": {
+      "canvas": {
+        "dataUrlLen": 526,
+        "height": 64,
+        "nonTransparentPixels": 2048,
+        "nonZeroBytes": 2048,
+        "ok": true,
+        "width": 64
+      },
+      "drag": {
+        "ok": true,
+        "seen": {
+          "dragend": 1,
+          "dragenter": 1,
+          "dragover": 1,
+          "dragstart": 1,
+          "drop": 1
+        }
+      },
+      "globalTauri": "undefined",
+      "href": "http://127.0.0.1:62604/",
+      "internals": "object",
+      "isTauri": true,
+      "origin": "http://127.0.0.1:62604",
+      "ping": {
+        "ok": true,
+        "value": "pong"
+      },
+      "ran_at_ms": 1798133500238,
+      "relativeFetch": {
+        "body": {
+          "host_header": "127.0.0.1:62604",
+          "ok": true,
+          "origin_header": null,
+          "pong": true,
+          "port": 62604,
+          "server_time_ms": 1798133500302
+        },
+        "ok": true,
+        "status": 200,
+        "url": "http://127.0.0.1:62604/api/ping"
+      }
+    },
+    "page": {
+      "globalTauri": "undefined",
+      "href": "http://127.0.0.1:62604/",
+      "internals": "object",
+      "invokeFn": "function",
+      "isTauri": true,
+      "origin": "http://127.0.0.1:62604"
+    },
+    "requests": [
+      {
+        "cookie": null,
+        "host": "127.0.0.1:62604",
+        "method": "GET",
+        "origin": null,
+        "path": "/",
+        "seq": 1,
+        "status": 200,
+        "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+      },
+      {
+        "cookie": null,
+        "host": "127.0.0.1:62604",
+        "method": "GET",
+        "origin": null,
+        "path": "/api/ping",
+        "seq": 2,
+        "status": 200,
+        "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+      }
+    ],
+    "server": {
+      "origin": "http://127.0.0.1:62604",
+      "port": 62604,
+      "preferred_port": 17659,
+      "request_count": 2,
+      "used_preferred": false
+    }
+  },
+  "duration_ms": 232.08166599999998,
+  "mode": "origin-http",
+  "pass": true,
+  "platform": {
+    "arch": "aarch64",
+    "data_store_api": "WKWebsiteDataStore.dataStoreForIdentifier: (wry profile_identifier)",
+    "is_dev": true,
+    "macos": "27.0",
+    "min_macos_for_data_store": "14.0",
+    "os_major": 27,
+    "package": "0.1.0",
+    "tauri": "2.13.1"
+  },
+  "started_ms": 1798133500101.0
+}

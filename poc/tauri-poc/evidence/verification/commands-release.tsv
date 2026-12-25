@@ -1,0 +1,3 @@
+{"tag": "release-origin-http", "exit": 0, "pass": true, "duration_ms": 214, "failed": [], "checks": "9/9 checks"}
+{"tag": "release-origin-custom", "exit": 0, "pass": true, "duration_ms": 199, "failed": [], "checks": "5/5 checks"}
+{"tag": "release-cookie-js-http", "exit": 0, "pass": true, "duration_ms": 8698, "failed": [], "checks": "26/26 checks"}

@@ -59,6 +59,7 @@
 ### Phase 1 — 契约产物已产出（`4291f72`，2026-12-24，待评审）
 
 - `docs/contracts/`（SQLite/DDL、HTTP API/OpenAPI、env/schema、files/scope、session-format、external-apis、desktop-ipc、mqtt、shadow）+ `docs/adr/0001–0007`（D3/D6/D7/D8/D9/D10/D13 裁决）+ `fixtures/`（会话/通知/MQTT/影子场景）。
+- Phase 2 决策草案（均 Proposed，未裁决）：`docs/adr/0008–0013`（D1 登录 / D1 sidecar 预算 / D2 origin / D4 打包签名 / D5 identifier 与数据迁移 / F1 通知点击降级）；验证矩阵与证据见 `poc/tauri-poc/REPORT.md`、`poc/tauri-poc/evidence/results.json`。
 - 影子比对工具：`scripts/shadow-compare.ts`（固定 `TZ=Asia/Shanghai` + `NIO_SHADOW_NOW` preload、canonical 快照、浮点容差、变异校验）+ 三个场景语料 + 测试。
 - 代码落地：`PRAGMA user_version = 1` 幂等迁移与连接 pragma、作用域 canonical key（legacy `account` 目录兼容读取）、空字符串归一。
 - 契约测试守卫：SQLite DDL 对照、OpenAPI 路由漂移、env 扫描覆盖、作用域、会话向量、通知 payload、影子变异校验；当前 34 个测试文件 / 221 个用例。
