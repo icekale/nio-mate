@@ -1,0 +1,636 @@
+{
+  "details": {
+    "after_redirect": "{\"href\":\"http://127.0.0.1:17659/login-plain\",\"title\":\"poc-login-plain\"}",
+    "checks": {
+      "cancel_closed_window": {
+        "detail": {
+          "elapsed_ms": 4283.574417,
+          "error": "已取消登录",
+          "method": "closed"
+        },
+        "ok": true
+      },
+      "default_store_isolated": {
+        "detail": {
+          "poc_cookies_in_default": []
+        },
+        "ok": true
+      },
+      "download_denied_counter": {
+        "detail": {
+          "download_denied": 1,
+          "href_after_download": "http://127.0.0.1:17659/login-plain"
+        },
+        "ok": true
+      },
+      "http_only_cookie_enumerated": {
+        "detail": {
+          "domain": "127.0.0.1",
+          "expires_at": 1798233438.0,
+          "expires_iso": "2026-12-25T21:17:18Z",
+          "http_only": true,
+          "name": "poc_http_cookie",
+          "parsed_login": null,
+          "path": "/",
+          "same_site": "lax",
+          "secure": false,
+          "session_only": false,
+          "value": "http-only-value",
+          "value_redacted": false
+        },
+        "ok": true
+      },
+      "http_only_cookie_fields": {
+        "detail": {
+          "domain": "127.0.0.1",
+          "expires_at": 1798233438.0,
+          "expires_iso": "2026-12-25T21:17:18Z",
+          "http_only": true,
+          "name": "poc_http_cookie",
+          "parsed_login": null,
+          "path": "/",
+          "same_site": "lax",
+          "secure": false,
+          "session_only": false,
+          "value": "http-only-value",
+          "value_redacted": false
+        },
+        "ok": true
+      },
+      "httponly_sent_to_server": {
+        "detail": {
+          "echoCookie": "poc_http_cookie=http-only-value; poc_js_cookie=js-value-1; poc_secure_cookie=secure-value; poc_session_cookie=session-value",
+          "secure_cookie_sent_over_http": true
+        },
+        "ok": true
+      },
+      "js_cookie_enumerated": {
+        "detail": {
+          "domain": "127.0.0.1",
+          "expires_at": 1798233438.0,
+          "expires_iso": "2026-12-25T21:17:18Z",
+          "http_only": false,
+          "name": "poc_js_cookie",
+          "parsed_login": null,
+          "path": "/",
+          "same_site": "lax",
+          "secure": false,
+          "session_only": false,
+          "value": "js-value-1",
+          "value_redacted": false
+        },
+        "ok": true
+      },
+      "js_cookie_fields": {
+        "detail": {
+          "domain": "127.0.0.1",
+          "expires_at": 1798233438.0,
+          "expires_iso": "2026-12-25T21:17:18Z",
+          "http_only": false,
+          "name": "poc_js_cookie",
+          "parsed_login": null,
+          "path": "/",
+          "same_site": "lax",
+          "secure": false,
+          "session_only": false,
+          "value": "js-value-1",
+          "value_redacted": false
+        },
+        "ok": true
+      },
+      "js_readback_hides_httponly": {
+        "detail": {
+          "documentCookie": "poc_js_cookie=js-value-1; poc_secure_cookie=secure-value"
+        },
+        "ok": true
+      },
+      "login_webview_is_inspectable_matches_build": {
+        "detail": {
+          "asserts": "WKWebView.isInspectable is true in the debug build (tauri-runtime-wry enables devtools by default under debug_assertions; wry calls setInspectable(true)) and false in the release build (devtools feature not enabled)",
+          "expected_is_inspectable": false,
+          "webview_config": {
+            "draws_background_kvc": null,
+            "draws_background_kvc_read": false,
+            "inactive_scheduling_policy_expected_raw": {
+              "disabled_none": 2,
+              "suspend": 0,
+              "throttle": 1
+            },
+            "inactive_scheduling_policy_name": "none",
+            "inactive_scheduling_policy_raw": 2,
+            "is_inspectable": false,
+            "note": "inactiveSchedulingPolicy is set by wry from the Tauri background_throttling policy on macOS 14+; userScripts counts WKUserContentController initialization scripts (Tauri/wry injects its own internal bootstrap scripts; the POC adds no initialization script of its own). isInspectable is WKWebView.isInspectable (wry sets it true when devtools are enabled: debug builds / devtools feature, false in release).",
+            "source": "runtime WKWebView.configuration introspection via objc2",
+            "user_scripts_count": 9
+          }
+        },
+        "ok": true
+      },
+      "nav_blocked_counter": {
+        "detail": {
+          "last_blocked_url": "https://evil.com/",
+          "nav_allowed": 5,
+          "nav_blocked": 6
+        },
+        "ok": true
+      },
+      "nav_guard_allows_same_origin_redirect": {
+        "detail": {
+          "state": "{\"href\":\"http://127.0.0.1:17659/login-plain\",\"title\":\"poc-login-plain\"}"
+        },
+        "ok": true
+      },
+      "nav_guard_blocks_disallowed_and_redirect": {
+        "detail": [
+          {
+            "blocked": true,
+            "href_after": "http://127.0.0.1:17659/login-set",
+            "label": "external https host",
+            "target": "https://evil.com/"
+          },
+          {
+            "blocked": true,
+            "href_after": "http://127.0.0.1:17659/login-set",
+            "label": "non-https nio host (blocked by loopback test-origin guard)",
+            "target": "http://www.nio.cn/"
+          },
+          {
+            "blocked": true,
+            "href_after": "http://127.0.0.1:17659/login-set",
+            "label": "suffix trick",
+            "target": "https://nio.cn.evil.com/"
+          },
+          {
+            "blocked": true,
+            "href_after": "http://127.0.0.1:17659/login-set",
+            "label": "prefix trick",
+            "target": "https://evilnio.com/"
+          },
+          {
+            "blocked": true,
+            "href_after": "http://127.0.0.1:17659/login-set",
+            "label": "host suffix trick",
+            "target": "https://www.nio.cn.evil.com/"
+          },
+          {
+            "blocked": true,
+            "href_after": "http://127.0.0.1:17659/login-set",
+            "label": "302 redirect to https://evil.com",
+            "target": "/redirect-evil"
+          }
+        ],
+        "ok": true
+      },
+      "new_window_denied_counter": {
+        "detail": {
+          "download_denied": 1,
+          "nav_allowed": 5,
+          "nav_blocked": 6,
+          "new_window_denied": 1,
+          "permission_denied": 0
+        },
+        "ok": true
+      },
+      "no_ipc_invoke_rejected": {
+        "detail": {
+          "appVersionError": "Command plugin:app|version not allowed by ACL",
+          "appVersionErrorFormat": "generic_command_not_allowed_by_acl",
+          "appVersionOk": false,
+          "asserts": "window.__TAURI_INTERNALS__ is injected (object with invoke function), but the ACL rejects ping and plugin:app|version: debug builds report 'ping not allowed on window \"login-a\"...'; release builds report 'Command ping not allowed by ACL'",
+          "internals": "object",
+          "invokeError": "Command ping not allowed by ACL",
+          "invokeErrorFormat": "generic_command_not_allowed_by_acl",
+          "invokeFn": "function",
+          "invokeOk": false
+        },
+        "ok": true
+      },
+      "no_ipc_shims_absent": {
+        "detail": {
+          "globalTauri": "undefined",
+          "internals": "object",
+          "invokeFn": "function",
+          "metadata": {
+            "currentWebview": "login-a",
+            "currentWebviewWindow": null,
+            "currentWindow": "login-a"
+          },
+          "nioAccount": "undefined",
+          "nioTray": "undefined"
+        },
+        "ok": true
+      },
+      "no_preload_globals": {
+        "detail": {
+          "asserts": "Electron preload globals (require/process/module/exports/Buffer/__dirname/__filename) and nioAccount/nioTray/__TAURI__ are all undefined",
+          "preloadGlobals": {
+            "Buffer": "undefined",
+            "__dirname": "undefined",
+            "__filename": "undefined",
+            "exports": "undefined",
+            "globalTauri": "undefined",
+            "module": "undefined",
+            "nioAccount": "undefined",
+            "nioTray": "undefined",
+            "process": "undefined",
+            "require": "undefined"
+          }
+        },
+        "ok": true
+      },
+      "page_ready": {
+        "detail": {
+          "expected_path": "/login-set"
+        },
+        "ok": true
+      },
+      "popup_denied": {
+        "detail": {
+          "windowOpenReturned": "null"
+        },
+        "ok": true
+      },
+      "secure_cookie_enumerated": {
+        "detail": {
+          "domain": "127.0.0.1",
+          "expires_at": 1798233438.0,
+          "expires_iso": "2026-12-25T21:17:18Z",
+          "http_only": false,
+          "name": "poc_secure_cookie",
+          "parsed_login": null,
+          "path": "/",
+          "same_site": "strict",
+          "secure": true,
+          "session_only": false,
+          "value": "secure-value",
+          "value_redacted": false
+        },
+        "ok": true
+      },
+      "secure_cookie_fields": {
+        "detail": {
+          "domain": "127.0.0.1",
+          "expires_at": 1798233438.0,
+          "expires_iso": "2026-12-25T21:17:18Z",
+          "http_only": false,
+          "name": "poc_secure_cookie",
+          "parsed_login": null,
+          "path": "/",
+          "same_site": "strict",
+          "secure": true,
+          "session_only": false,
+          "value": "secure-value",
+          "value_redacted": false
+        },
+        "ok": true
+      },
+      "session_cookie_enumerated": {
+        "detail": {
+          "domain": "127.0.0.1",
+          "expires_at": null,
+          "expires_iso": null,
+          "http_only": true,
+          "name": "poc_session_cookie",
+          "parsed_login": null,
+          "path": "/",
+          "same_site": "none",
+          "secure": false,
+          "session_only": true,
+          "value": "session-value",
+          "value_redacted": false
+        },
+        "ok": true
+      },
+      "session_cookie_fields": {
+        "detail": {
+          "domain": "127.0.0.1",
+          "expires_at": null,
+          "expires_iso": null,
+          "http_only": true,
+          "name": "poc_session_cookie",
+          "parsed_login": null,
+          "path": "/",
+          "same_site": "none",
+          "secure": false,
+          "session_only": true,
+          "value": "session-value",
+          "value_redacted": false
+        },
+        "ok": true
+      },
+      "store_a_pre_cleared": {
+        "detail": {
+          "remaining_cookies": 0,
+          "remaining_records": 0
+        },
+        "ok": true
+      },
+      "store_b_isolated": {
+        "detail": {
+          "poc_cookies_in_b": []
+        },
+        "ok": true
+      },
+      "store_b_pre_cleared": {
+        "detail": {
+          "remaining_cookies": 0
+        },
+        "ok": true
+      }
+    },
+    "cookies_a": [
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798233438.0,
+        "expires_iso": "2026-12-25T21:17:18Z",
+        "http_only": true,
+        "name": "poc_http_cookie",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "lax",
+        "secure": false,
+        "session_only": false,
+        "value": "http-only-value",
+        "value_redacted": false
+      },
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798233438.0,
+        "expires_iso": "2026-12-25T21:17:18Z",
+        "http_only": false,
+        "name": "poc_secure_cookie",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "strict",
+        "secure": true,
+        "session_only": false,
+        "value": "secure-value",
+        "value_redacted": false
+      },
+      {
+        "domain": "127.0.0.1",
+        "expires_at": null,
+        "expires_iso": null,
+        "http_only": true,
+        "name": "poc_session_cookie",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "none",
+        "secure": false,
+        "session_only": true,
+        "value": "session-value",
+        "value_redacted": false
+      },
+      {
+        "domain": "127.0.0.1",
+        "expires_at": 1798233438.0,
+        "expires_iso": "2026-12-25T21:17:18Z",
+        "http_only": false,
+        "name": "poc_js_cookie",
+        "parsed_login": null,
+        "path": "/",
+        "same_site": "lax",
+        "secure": false,
+        "session_only": false,
+        "value": "js-value-1",
+        "value_redacted": false
+      }
+    ],
+    "cookies_b": [],
+    "cookies_default": [],
+    "failed": [],
+    "href_after_download": "http://127.0.0.1:17659/login-plain",
+    "last_blocked_url": "https://evil.com/",
+    "login_webview_config": {
+      "draws_background_kvc": null,
+      "draws_background_kvc_read": false,
+      "inactive_scheduling_policy_expected_raw": {
+        "disabled_none": 2,
+        "suspend": 0,
+        "throttle": 1
+      },
+      "inactive_scheduling_policy_name": "none",
+      "inactive_scheduling_policy_raw": 2,
+      "is_inspectable": false,
+      "note": "inactiveSchedulingPolicy is set by wry from the Tauri background_throttling policy on macOS 14+; userScripts counts WKUserContentController initialization scripts (Tauri/wry injects its own internal bootstrap scripts; the POC adds no initialization script of its own). isInspectable is WKWebView.isInspectable (wry sets it true when devtools are enabled: debug builds / devtools feature, false in release).",
+      "source": "runtime WKWebView.configuration introspection via objc2",
+      "user_scripts_count": 9
+    },
+    "login_window_probe": {
+      "documentCookie": "poc_js_cookie=js-value-1; poc_secure_cookie=secure-value",
+      "echoCookie": {
+        "cookie": "poc_http_cookie=http-only-value; poc_js_cookie=js-value-1; poc_secure_cookie=secure-value; poc_session_cookie=session-value",
+        "ok": true,
+        "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+      },
+      "href": "http://127.0.0.1:17659/login-set",
+      "ipc": {
+        "appVersionError": "Command plugin:app|version not allowed by ACL",
+        "appVersionOk": false,
+        "globalTauri": "undefined",
+        "href": "http://127.0.0.1:17659/login-set",
+        "internals": "object",
+        "invokeError": "Command ping not allowed by ACL",
+        "invokeFn": "function",
+        "invokeOk": false,
+        "isTauri": true,
+        "metadata": {
+          "currentWebview": "login-a",
+          "currentWebviewWindow": null,
+          "currentWindow": "login-a"
+        },
+        "nioAccount": "undefined",
+        "nioTray": "undefined",
+        "origin": "http://127.0.0.1:17659",
+        "preloadGlobals": {
+          "Buffer": "undefined",
+          "__dirname": "undefined",
+          "__filename": "undefined",
+          "exports": "undefined",
+          "globalTauri": "undefined",
+          "module": "undefined",
+          "nioAccount": "undefined",
+          "nioTray": "undefined",
+          "process": "undefined",
+          "require": "undefined"
+        },
+        "title": "poc-login-set",
+        "webkit": {
+          "keys": [],
+          "messageHandlers": [],
+          "present": "object"
+        }
+      },
+      "origin": "http://127.0.0.1:17659",
+      "title": "poc-login-set",
+      "windowOpenReturned": "null"
+    },
+    "nav_results": [
+      {
+        "blocked": true,
+        "href_after": "http://127.0.0.1:17659/login-set",
+        "label": "external https host",
+        "target": "https://evil.com/"
+      },
+      {
+        "blocked": true,
+        "href_after": "http://127.0.0.1:17659/login-set",
+        "label": "non-https nio host (blocked by loopback test-origin guard)",
+        "target": "http://www.nio.cn/"
+      },
+      {
+        "blocked": true,
+        "href_after": "http://127.0.0.1:17659/login-set",
+        "label": "suffix trick",
+        "target": "https://nio.cn.evil.com/"
+      },
+      {
+        "blocked": true,
+        "href_after": "http://127.0.0.1:17659/login-set",
+        "label": "prefix trick",
+        "target": "https://evilnio.com/"
+      },
+      {
+        "blocked": true,
+        "href_after": "http://127.0.0.1:17659/login-set",
+        "label": "host suffix trick",
+        "target": "https://www.nio.cn.evil.com/"
+      },
+      {
+        "blocked": true,
+        "href_after": "http://127.0.0.1:17659/login-set",
+        "label": "302 redirect to https://evil.com",
+        "target": "/redirect-evil"
+      }
+    ],
+    "outcome": {
+      "account": "a",
+      "at_ms": 1798147042518.0,
+      "counters": {
+        "download_denied": 1,
+        "nav_allowed": 5,
+        "nav_blocked": 6,
+        "new_window_denied": 1,
+        "permission_denied": 0
+      },
+      "elapsed_ms": 4283.574417,
+      "error": "已取消登录",
+      "hidden": false,
+      "login": null,
+      "method": "closed",
+      "ok": false,
+      "page_loads": [
+        {
+          "at_ms": 1798147038339.0,
+          "event": "started",
+          "label": "login-a",
+          "url": "http://127.0.0.1:17659/login-set"
+        },
+        {
+          "at_ms": 1798147038342.0,
+          "event": "finished",
+          "label": "login-a",
+          "url": "http://127.0.0.1:17659/login-set"
+        },
+        {
+          "at_ms": 1798147041610.0,
+          "event": "started",
+          "label": "login-a",
+          "url": "http://127.0.0.1:17659/login-plain"
+        },
+        {
+          "at_ms": 1798147041611.0,
+          "event": "finished",
+          "label": "login-a",
+          "url": "http://127.0.0.1:17659/login-plain"
+        }
+      ],
+      "renewal_change": null,
+      "window_label": "login-a"
+    },
+    "requests": [
+      {
+        "cookie": null,
+        "host": "127.0.0.1:17659",
+        "method": "GET",
+        "origin": null,
+        "path": "/login-set",
+        "seq": 1,
+        "status": 200,
+        "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+      },
+      {
+        "cookie": "poc_http_cookie=http-only-value; poc_js_cookie=js-value-1; poc_secure_cookie=secure-value; poc_session_cookie=session-value",
+        "host": "127.0.0.1:17659",
+        "method": "GET",
+        "origin": null,
+        "path": "/api/echo-cookie",
+        "seq": 2,
+        "status": 200,
+        "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+      },
+      {
+        "cookie": "poc_http_cookie=http-only-value; poc_js_cookie=js-value-1; poc_secure_cookie=secure-value; poc_session_cookie=session-value",
+        "host": "127.0.0.1:17659",
+        "method": "GET",
+        "origin": null,
+        "path": "/redirect-evil",
+        "seq": 3,
+        "status": 302,
+        "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+      },
+      {
+        "cookie": "poc_http_cookie=http-only-value; poc_js_cookie=js-value-1; poc_secure_cookie=secure-value; poc_session_cookie=session-value",
+        "host": "127.0.0.1:17659",
+        "method": "GET",
+        "origin": null,
+        "path": "/redirect-local",
+        "seq": 4,
+        "status": 302,
+        "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+      },
+      {
+        "cookie": "poc_http_cookie=http-only-value; poc_js_cookie=js-value-1; poc_secure_cookie=secure-value; poc_session_cookie=session-value",
+        "host": "127.0.0.1:17659",
+        "method": "GET",
+        "origin": null,
+        "path": "/login-plain",
+        "seq": 5,
+        "status": 200,
+        "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+      },
+      {
+        "cookie": "poc_http_cookie=http-only-value; poc_js_cookie=js-value-1; poc_secure_cookie=secure-value; poc_session_cookie=session-value",
+        "host": "127.0.0.1:17659",
+        "method": "GET",
+        "origin": null,
+        "path": "/download",
+        "seq": 6,
+        "status": 200,
+        "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+      }
+    ],
+    "server": {
+      "origin": "http://127.0.0.1:17659",
+      "port": 17659,
+      "preferred_port": 17659,
+      "request_count": 6,
+      "used_preferred": true
+    },
+    "store_uuid": "79792360-8720-5926-ae16-02009e82ee7a"
+  },
+  "duration_ms": 8698.2235,
+  "mode": "cookie-js-http",
+  "pass": true,
+  "platform": {
+    "arch": "aarch64",
+    "data_store_api": "WKWebsiteDataStore.dataStoreForIdentifier: (wry profile_identifier)",
+    "is_dev": false,
+    "macos": "27.0",
+    "min_macos_for_data_store": "14.0",
+    "os_major": 27,
+    "package": "0.1.0",
+    "tauri": "2.13.1"
+  },
+  "started_ms": 1798147033820.0
+}
