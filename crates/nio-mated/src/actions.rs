@@ -1,9 +1,10 @@
 use crate::fetch::{poll_vehicle, SidecarRenewer};
 use crate::sidecar::SidecarRunner;
 use nio_api::{AppState, SessionAction, SessionActions};
-use nio_auth::{checked, signed_in, AccountResult, SavedLogin, SessionMachine};
+use nio_auth::{checked, signed_in, AccountResult, SavedAccount, SavedLogin, SessionMachine, SiteLogin, WebLogin};
 use nio_fetch::client::{Renewer, SessionClient};
 use nio_fetch::{discover_vehicles_from_payload, ReqwestTransport, CAR_LIST_URL};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -55,6 +56,29 @@ impl SessionActions for DaemonActions {
     fn cancel(&self) {
         self.cancel.store(true, Ordering::SeqCst);
     }
+
+    fn send_code(
+        &self,
+        input: Value,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
+        let runner = self.runner.clone();
+        let mut payload = serde_json::Map::new();
+        payload.insert("action".into(), json!("send-code"));
+        for key in ["mobile", "countryCode"] {
+            if let Some(value) = input.get(key).and_then(Value::as_str) {
+                payload.insert(key.into(), Value::String(value.to_string()));
+            }
+        }
+        if let Some(captcha) = input.get("captcha").filter(|v| v.is_object()) {
+            payload.insert("captcha".into(), captcha.clone());
+        }
+        let payload = Value::Object(payload);
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || runner.protocol_login(&payload))
+                .await
+                .map_err(|e| e.to_string())?
+        })
+    }
 }
 
 fn finish(state: &Arc<AppState>, notice: &str) {
@@ -75,6 +99,22 @@ async fn run_visit_blocking(
     tokio::task::spawn_blocking(move || runner.run_visit(prior_state.as_ref(), renew, cancel))
         .await
         .map_err(|e| e.to_string())?
+}
+
+async fn run_login_visit_blocking(
+    state: &Arc<AppState>,
+    runner: &SidecarRunner,
+    cancel: Arc<AtomicBool>,
+) -> Result<Option<nio_auth::SiteLogin>, String> {
+    let runner = runner.clone();
+    let callback_state = state.clone();
+    tokio::task::spawn_blocking(move || {
+        runner.run_visit_with_ready(None, false, cancel, Some(move || {
+            callback_state.core.lock().unwrap().session.enter_login();
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Fetches the vehicle list with the current token, selects a vehicle and persists the login.
@@ -129,6 +169,136 @@ async fn verify_and_select(state: &Arc<AppState>, selection: Option<&str>) -> Re
     Ok(())
 }
 
+fn encode_uri_component(input: &str) -> String {
+    let mut out = String::new();
+    for byte in input.bytes() {
+        let ch = byte as char;
+        if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '!' | '~' | '*' | '\'' | '(' | ')') {
+            out.push(ch);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+/// Builds the Playwright storage state that carries a protocol-login token into later renewals.
+fn seed_site_state(
+    token: &str,
+    token_type: &str,
+    user_id: &str,
+    expires_at: Option<i64>,
+    now: i64,
+) -> Value {
+    let cookie = json!({
+        "token": token,
+        "token_type": token_type,
+        "type": "login",
+        "brand": "nio",
+        "avatar": "",
+        "nike_name": "",
+        "account_id": user_id,
+    })
+    .to_string();
+    let expires = expires_at
+        .map(|value| value / 1000)
+        .unwrap_or(now / 1000 + 604_800);
+    json!({
+        "cookies": [{
+            "name": "nio-account-info",
+            "value": encode_uri_component(&cookie),
+            "domain": ".nio.cn",
+            "path": "/",
+            "expires": expires,
+            "httpOnly": false,
+            "secure": true,
+            "sameSite": "Lax",
+        }],
+        "origins": [],
+    })
+}
+
+fn protocol_payload(input: &Value) -> Value {
+    let mut payload = serde_json::Map::new();
+    payload.insert("action".into(), json!("login"));
+    for key in ["mode", "mobile", "countryCode", "code", "password"] {
+        if let Some(value) = input.get(key).and_then(Value::as_str) {
+            payload.insert(key.into(), Value::String(value.to_string()));
+        }
+    }
+    Value::Object(payload)
+}
+
+async fn complete_login(
+    state: &Arc<AppState>,
+    runner: &SidecarRunner,
+    site: SiteLogin,
+    prior: Option<SavedAccount>,
+    now: i64,
+) {
+    let mut next = signed_in(&site, now);
+    if let Some(prior) = prior.as_ref() {
+        if !prior.login.user_id.is_empty() && prior.login.user_id == next.login.user_id {
+            next.login.vehicle_id = prior.login.vehicle_id.clone();
+        }
+    }
+    {
+        let mut core = state.core.lock().unwrap();
+        if let Err(err) = core.session.persist(Some(next)) {
+            core.session.notice = format!("无法保存会话：{err}");
+            core.session.finish_visit();
+            return;
+        }
+        core.session.restored = false;
+        core.session.notice.clear();
+    }
+    match verify_and_select(state, None).await {
+        Ok(()) => {
+            let vehicle_id = {
+                let core = state.core.lock().unwrap();
+                core.session
+                    .account()
+                    .and_then(|a| a.login.vehicle_id.clone())
+            };
+            if let Some(vehicle_id) = vehicle_id {
+                let transport = match ReqwestTransport::new() {
+                    Ok(t) => t,
+                    Err(_) => {
+                        finish(state, "");
+                        return;
+                    }
+                };
+                let state_value = state
+                    .core
+                    .lock()
+                    .unwrap()
+                    .session
+                    .account()
+                    .map(|a| a.state.clone());
+                let mut renewer = SidecarRenewer {
+                    runner: Arc::new(runner.clone()),
+                    state: state_value,
+                    cancel: Arc::new(AtomicBool::new(false)),
+                };
+                let cfg = crate::DaemonConfig {
+                    port: 0,
+                    data_dir: state.data_dir.clone(),
+                    keys_dir: state.data_dir.clone(),
+                    web_dir: state.web_dir.clone(),
+                    web_password: String::new(),
+                    profile: String::new(),
+                    vehicle_id,
+                    sidecar: runner.clone(),
+                };
+                let _ = poll_vehicle(&cfg, state, &transport, &mut renewer).await;
+            }
+            finish(state, "");
+        }
+        Err(message) => finish(state, &message),
+    }
+}
+
 pub async fn execute_action(
     state: &Arc<AppState>,
     action: SessionAction,
@@ -153,72 +323,54 @@ pub async fn execute_action(
         }
         SessionAction::Login => {
             let prior = state.core.lock().unwrap().session.account().cloned();
-            match run_visit_blocking(runner, None, false, cancel).await {
-                Ok(Some(site)) => {
-                    let mut next = signed_in(&site, now);
-                    if let Some(prior) = prior.as_ref() {
-                        if !prior.login.user_id.is_empty()
-                            && prior.login.user_id == next.login.user_id
-                        {
-                            next.login.vehicle_id = prior.login.vehicle_id.clone();
-                        }
-                    }
-                    {
-                        let mut core = state.core.lock().unwrap();
-                        if let Err(err) = core.session.persist(Some(next)) {
-                            core.session.notice = format!("无法保存会话：{err}");
-                            core.session.finish_visit();
-                            return;
-                        }
-                        core.session.restored = false;
-                        core.session.notice.clear();
-                    }
-                    match verify_and_select(state, None).await {
-                        Ok(()) => {
-                            let vehicle_id = {
-                                let core = state.core.lock().unwrap();
-                                core.session
-                                    .account()
-                                    .and_then(|a| a.login.vehicle_id.clone())
-                            };
-                            if let Some(vehicle_id) = vehicle_id {
-                                let transport = match ReqwestTransport::new() {
-                                    Ok(t) => t,
-                                    Err(_) => {
-                                        finish(state, "");
-                                        return;
-                                    }
-                                };
-                                let state_value = state
-                                    .core
-                                    .lock()
-                                    .unwrap()
-                                    .session
-                                    .account()
-                                    .map(|a| a.state.clone());
-                                let mut renewer = SidecarRenewer {
-                                    runner: Arc::new(runner.clone()),
-                                    state: state_value,
-                                    cancel: Arc::new(AtomicBool::new(false)),
-                                };
-                                let cfg = crate::DaemonConfig {
-                                    port: 0,
-                                    data_dir: state.data_dir.clone(),
-                                    keys_dir: state.data_dir.clone(),
-                                    web_dir: state.web_dir.clone(),
-                                    web_password: String::new(),
-                                    profile: String::new(),
-                                    vehicle_id,
-                                    sidecar: runner.clone(),
-                                };
-                                let _ = poll_vehicle(&cfg, state, &transport, &mut renewer).await;
-                            }
-                            finish(state, "");
-                        }
-                        Err(message) => finish(state, &message),
-                    }
-                }
+            match run_login_visit_blocking(state, runner, cancel).await {
+                Ok(Some(site)) => complete_login(state, runner, site, prior, now).await,
                 Ok(None) => finish(state, ""),
+                Err(message) => finish(state, &message),
+            }
+        }
+        SessionAction::NativeLogin(input) => {
+            let prior = state.core.lock().unwrap().session.account().cloned();
+            let payload = protocol_payload(&input);
+            let runner_for_login = runner.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                runner_for_login.protocol_login(&payload)
+            })
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|outcome| outcome);
+            match result {
+                Ok(value) => {
+                    let Some(token) = value
+                        .get("token")
+                        .and_then(Value::as_str)
+                        .filter(|token| !token.is_empty())
+                    else {
+                        finish(state, "登录响应中未找到会话凭据");
+                        return;
+                    };
+                    let token_type = value
+                        .get("tokenType")
+                        .and_then(Value::as_str)
+                        .filter(|v| !v.is_empty())
+                        .unwrap_or("Bearer");
+                    let user_id = value
+                        .get("userId")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let expires_at = value.get("expiresAt").and_then(Value::as_i64);
+                    let site = SiteLogin {
+                        login: WebLogin {
+                            token: token.to_string(),
+                            expires_at,
+                            user_id: user_id.clone(),
+                            partition: None,
+                        },
+                        state: seed_site_state(token, token_type, &user_id, expires_at, now),
+                    };
+                    complete_login(state, runner, site, prior, now).await;
+                }
                 Err(message) => finish(state, &message),
             }
         }

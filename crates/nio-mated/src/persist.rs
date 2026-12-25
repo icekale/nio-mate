@@ -1,6 +1,6 @@
 use nio_core::VehicleLogPosition;
 use nio_fetch::{
-    append_snapshot_history, matches_vehicle, snapshot_from_payload, VehicleSnapshot,
+    append_snapshot_history, matches_vehicle, normalize_rvs_payload, snapshot_from_payload, VehicleSnapshot,
     HISTORY_MAX_POINTS,
 };
 use nio_store::Store;
@@ -30,6 +30,83 @@ fn write_json(path: &Path, value: &Value) -> Result<(), String> {
 pub struct PersistResult {
     pub snapshot: VehicleSnapshot,
     pub history: Vec<VehicleSnapshot>,
+    pub reading: Value,
+}
+
+fn reading_number(value: Option<&Value>) -> Option<f64> {
+    value.and_then(Value::as_f64).filter(|v| v.is_finite())
+}
+
+fn reading_flag(value: Option<&Value>) -> Option<bool> {
+    match value {
+        Some(Value::Bool(value)) => Some(*value),
+        Some(Value::Number(value)) => match value.as_i64() {
+            Some(1) => Some(true),
+            Some(0) => Some(false),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whitelisted dashboard reading shape, matching the legacy `readVehicle` helper.
+pub fn reading_from_payload(payload: &Value) -> Value {
+    let status = payload
+        .get("data")
+        .and_then(|d| d.get("status"))
+        .and_then(Value::as_object);
+    let battery = status
+        .and_then(|s| s.get("soc_status"))
+        .and_then(Value::as_object);
+    let exterior = status
+        .and_then(|s| s.get("exterior_status"))
+        .and_then(Value::as_object);
+    let hvac = status
+        .and_then(|s| s.get("hvac_status"))
+        .and_then(Value::as_object);
+    let doors = status
+        .and_then(|s| s.get("door_status"))
+        .and_then(Value::as_object);
+    let windows = status
+        .and_then(|s| s.get("window_status"))
+        .and_then(Value::as_object);
+    let tyres = status
+        .and_then(|s| s.get("tyre_status"))
+        .and_then(Value::as_object);
+    let corners = ["front_left", "front_right", "rear_left", "rear_right"];
+    let sampled = reading_number(battery.and_then(|b| b.get("sample_time")));
+    let sampled_at = sampled.filter(|v| *v > 0.0).map(|v| {
+        if v < 1e11 {
+            (v * 1000.0) as i64
+        } else {
+            v as i64
+        }
+    });
+    json!({
+        "sampledAt": sampled_at,
+        "soc": reading_number(battery.and_then(|b| b.get("soc"))),
+        "range": reading_number(battery.and_then(|b| b.get("remaining_range"))),
+        "actualRange": reading_number(battery.and_then(|b| b.get("remaining_actual_range"))),
+        "charge": reading_number(battery.and_then(|b| b.get("charge_state"))),
+        "power": reading_number(battery.and_then(|b| b.get("charging_power"))),
+        "mileage": reading_number(exterior.and_then(|e| e.get("mileage"))),
+        "state": reading_number(exterior.and_then(|e| e.get("vehicle_state"))),
+        "inside": reading_number(hvac.and_then(|h| h.get("temperature"))),
+        "outside": reading_number(hvac.and_then(|h| h.get("outside_temperature"))),
+        "climate": reading_flag(hvac.and_then(|h| h.get("air_conditioner_on"))),
+        "locked": reading_flag(doors.and_then(|d| d.get("vehicle_lock_status"))),
+        "trunkClosed": reading_flag(doors.and_then(|d| d.get("tailgate_ajar_status"))),
+        "hoodClosed": reading_flag(doors.and_then(|d| d.get("engine_hood_ajar_status"))),
+        "doorsClosed": corners.iter().map(|side| {
+            reading_flag(doors.and_then(|d| d.get(&format!("door_ajar_{side}_status"))))
+        }).collect::<Vec<_>>(),
+        "windows": corners.iter().map(|side| {
+            reading_number(windows.and_then(|w| w.get(&format!("win_{side}_posn"))))
+        }).collect::<Vec<_>>(),
+        "pressures": corners.iter().map(|side| {
+            reading_number(tyres.and_then(|t| t.get(&format!("{side}_wheel_press_bar"))))
+        }).collect::<Vec<_>>(),
+    })
 }
 
 /// Mirrors `persistVehicle` in `scripts/fetch-vehicle.ts`: validate SOC, write
@@ -44,6 +121,8 @@ pub fn persist_vehicle(
     slot: &str,
     now: i64,
 ) -> Result<PersistResult, String> {
+    let payload = normalize_rvs_payload(payload);
+    let payload = &payload;
     if !matches_vehicle(payload, vehicle_id, slot == "widget") {
         return Err("车况与当前选车不匹配，请重新读取车辆列表".to_string());
     }
@@ -116,7 +195,11 @@ pub fn persist_vehicle(
         &data_dir.join("last-fetch.json"),
         &json!({"ok": true, "source": slot, "at": now, "error": null, "errorKind": null}),
     )?;
-    Ok(PersistResult { snapshot, history })
+    Ok(PersistResult {
+        snapshot,
+        history,
+        reading: reading_from_payload(payload),
+    })
 }
 
 pub fn write_fetch_error(

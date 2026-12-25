@@ -82,6 +82,104 @@ fn num(value: Option<&Value>) -> Option<f64> {
     value.and_then(Value::as_f64).filter(|v| v.is_finite())
 }
 
+const RVS_FIELD_MAP: [(&str, &str); 23] = [
+    ("soc", "soc_status"),
+    ("position", "position_status"),
+    ("exterior", "exterior_status"),
+    ("hvac", "hvac_status"),
+    ("door", "door_status"),
+    ("window", "window_status"),
+    ("connection", "connection_status"),
+    ("heating", "heating_status"),
+    ("maintain", "maintain_status"),
+    ("fota", "fota_status"),
+    ("offcar_mode_status", "offcar_mode_status"),
+    ("tyre", "tyre_status"),
+    ("lv_batt", "lv_batt_status"),
+    ("device_status", "device_status"),
+    ("charge_status_order", "charge_status_order"),
+    ("light", "light_status"),
+    ("key", "key_status"),
+    ("special", "special_status"),
+    ("trip_share", "trip_share_status"),
+    ("remote_operate", "remote_operate_status"),
+    ("offcar_power_swap", "offcar_power_swap_status"),
+    ("box", "box_status"),
+    ("frdg", "frdg_status"),
+];
+
+const RVS_DIRECT_KEYS: [&str; 17] = [
+    "light_status",
+    "key_status",
+    "special_status",
+    "trip_share_status",
+    "nearby_car_ctrl",
+    "power_swap_order",
+    "remote_operate_status",
+    "offcar_power_swap_status",
+    "box_status",
+    "frdg_status",
+    "mix_auth_status",
+    "tyre_status",
+    "window_status",
+    "maintain_status",
+    "lv_batt_status",
+    "device_status",
+    "charge_status_order",
+];
+
+/// Normalizes icar.nio.com RVS status responses into the `data.status.*` shape used by
+/// the dashboard and persisted files (mirrors `normalizeRvsVehiclePayload`).
+pub fn normalize_rvs_payload(payload: &Value) -> Value {
+    let Some(data) = payload.get("data").and_then(Value::as_object) else {
+        return payload.clone();
+    };
+    let mut status = data
+        .get("status")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for (from, to) in RVS_FIELD_MAP {
+        if let Some(value) = data.get(from).filter(|v| v.is_object()) {
+            if !status.get(to).is_some_and(Value::is_object) {
+                status.insert(to.to_string(), value.clone());
+            }
+        }
+        if let Some(value) = data.get(to).filter(|v| v.is_object()) {
+            if !status.get(to).is_some_and(Value::is_object) {
+                status.insert(to.to_string(), value.clone());
+            }
+        }
+    }
+    for key in RVS_DIRECT_KEYS {
+        if let Some(value) = data.get(key).filter(|v| v.is_object()) {
+            if !status.get(key).is_some_and(Value::is_object) {
+                status.insert(key.to_string(), value.clone());
+            }
+        }
+    }
+    if let Some(vehicle_id) = data
+        .get("vehicle_id")
+        .or_else(|| status.get("vehicle_id"))
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty())
+    {
+        if !status.contains_key("vehicle_id") {
+            status.insert("vehicle_id".to_string(), Value::String(vehicle_id.to_string()));
+        }
+    }
+    if status.is_empty() {
+        return payload.clone();
+    }
+    let mut next_data = data.clone();
+    next_data.insert("status".to_string(), Value::Object(status));
+    let mut next = payload.clone();
+    if let Some(obj) = next.as_object_mut() {
+        obj.insert("data".to_string(), Value::Object(next_data));
+    }
+    next
+}
+
 fn status_of(payload: &Value) -> Option<&serde_json::Map<String, Value>> {
     let data = payload.get("data")?.as_object()?;
     if let Some(status) = data.get("status").and_then(Value::as_object) {

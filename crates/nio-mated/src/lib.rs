@@ -44,11 +44,34 @@ impl DaemonConfig {
     }
 }
 
+fn cached_verification(data_dir: &Path, session: &SessionCore) -> Option<serde_json::Value> {
+    let account = session.account()?;
+    if matches!(account.result, nio_auth::AccountResult::Reauth) {
+        return None;
+    }
+    let meta: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(data_dir.join("last-fetch.json")).ok()?).ok()?;
+    let payload: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(data_dir.join("vehicle.json")).ok()?).ok()?;
+    let source = meta.get("source").and_then(serde_json::Value::as_str).unwrap_or("status");
+    let at = meta.get("at").and_then(serde_json::Value::as_i64).unwrap_or(0);
+    let stale = meta.get("ok").and_then(serde_json::Value::as_bool) != Some(true);
+    Some(serde_json::json!({
+        "status": "ok",
+        "at": at,
+        "source": source,
+        "stale": stale,
+        "cars": account.login.cars.len(),
+        "reading": persist::reading_from_payload(&payload),
+    }))
+}
+
 /// Builds the daemon state from an existing session (if any) and the SQLite store.
 pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String> {
     let session_file = config.data_dir.join("session.enc");
     let key_file = config.keys_dir.join("session.key");
-    let session = SessionCore::open(&session_file, &key_file)?;
+    let mut session = SessionCore::open(&session_file, &key_file)?;
+    session.verification = cached_verification(&config.data_dir.join("data"), &session);
     let (profile, vehicle_id) = match session.account() {
         Some(account) if !matches!(account.result, nio_auth::AccountResult::Reauth) => (
             account.login.profile.clone(),

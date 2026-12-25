@@ -100,7 +100,7 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
         .to_string();
     let mut fetched = client.fetch(&url, "GET", &headers, None, renewer).await;
     if let Err(err) = &fetched {
-        if err.message.contains("未获授权") {
+        if !err.message.contains("请先登录") {
             source = "widget";
             let widget = widget_url(&vehicle_id)
                 .map_err(|e| e.to_string())?
@@ -112,7 +112,26 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
     if response.status >= 400 {
         return Err(format!("车辆 API 失败: HTTP {}", response.status));
     }
-    let payload = payload.ok_or_else(|| "蔚来 API 不是合法 JSON".to_string())?;
+    let mut payload = payload.ok_or_else(|| "蔚来 API 不是合法 JSON".to_string())?;
+    let failed = |value: &Value| {
+        value
+            .get("result_code")
+            .or_else(|| value.get("resultCode"))
+            .and_then(Value::as_str)
+            .is_some_and(|code| !code.is_empty() && code != "success" && code != "0000")
+    };
+    if source == "status" && failed(&payload) {
+        source = "widget";
+        let widget = widget_url(&vehicle_id)
+            .map_err(|e| e.to_string())?
+            .to_string();
+        let (widget_response, widget_payload) =
+            client.fetch(&widget, "GET", &headers, None, renewer).await.map_err(|e| e.message)?;
+        if widget_response.status >= 400 {
+            return Err(format!("车辆 API 失败: HTTP {}", widget_response.status));
+        }
+        payload = widget_payload.ok_or_else(|| "蔚来 API 不是合法 JSON".to_string())?;
+    }
 
     let db_dir = config.data_dir.join("data");
     let store = Store::open_data_dir(&db_dir).map_err(|e| e.to_string())?;
@@ -126,6 +145,17 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
         now,
     )?;
 
+    {
+        let mut core = state.core.lock().unwrap();
+        core.session.verification = Some(serde_json::json!({
+            "status": "ok",
+            "at": now,
+            "source": source,
+            "stale": false,
+            "cars": login.cars.len(),
+            "reading": persisted.reading,
+        }));
+    }
     let renewed = machine
         .current()
         .is_some_and(|current| current.token != login.token);

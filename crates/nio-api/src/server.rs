@@ -72,6 +72,7 @@ pub struct CoreState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionAction {
     Login,
+    NativeLogin(Value),
     Renew,
     Verify,
     Select(String),
@@ -85,6 +86,12 @@ pub trait SessionActions: Send + Sync {
         action: SessionAction,
     ) -> Pin<Box<dyn Future<Output = ()> + Send>>;
     fn cancel(&self) {}
+    fn send_code(
+        &self,
+        _input: Value,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
+        Box::pin(async { Err("当前版本不支持协议登录".to_string()) })
+    }
 }
 
 pub struct AppState {
@@ -353,7 +360,7 @@ async fn route(
         return serve_static(state, &path);
     }
 
-    handle_session_write(state, &method, &path, &headers, cookie.as_deref()).await
+    handle_session_write(state, &method, &path, &headers, cookie.as_deref(), body).await
 }
 
 async fn handle_auth_login(
@@ -508,6 +515,7 @@ async fn handle_session_write(
     path: &str,
     headers: &HeaderMap,
     cookie: Option<&str>,
+    body: Body,
 ) -> Response {
     let host = host_of(headers);
     let origin = header_str(headers, "origin");
@@ -522,6 +530,32 @@ async fn handle_session_write(
     if !is_session_route(path) {
         return reply(StatusCode::NOT_FOUND, json!({}));
     }
+    if path == "/api/login/code" {
+        {
+            let core = state.core.lock().unwrap();
+            if core.session.phase != Phase::Idle || core.busy {
+                return reply(StatusCode::CONFLICT, json!({}));
+            }
+        }
+        let bytes = to_bytes(body, 64 * 1024).await.unwrap_or_default();
+        let input: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({}));
+        let Some(actions) = state.actions.as_ref() else {
+            return reply(StatusCode::NOT_IMPLEMENTED, json!({"error": "当前版本不支持协议登录"}));
+        };
+        return match actions.send_code(input).await {
+            Ok(result) => reply(StatusCode::OK, result),
+            Err(message) => reply(StatusCode::BAD_GATEWAY, json!({"error": message})),
+        };
+    }
+    let native_input = if path == "/api/login/native" {
+        let bytes = to_bytes(body, 64 * 1024).await.unwrap_or_default();
+        match serde_json::from_slice::<Value>(&bytes) {
+            Ok(value) => Some(value),
+            Err(_) => return reply(StatusCode::BAD_REQUEST, json!({"error": "请求格式无效"})),
+        }
+    } else {
+        None
+    };
     if path == "/api/cancel" {
         let mut core = state.core.lock().unwrap();
         if core.session.own_login(cookie) && core.session.owner.is_some() {
@@ -546,6 +580,10 @@ async fn handle_session_write(
             "/api/login" => {
                 login_owner = Some(core.session.start_login());
                 pending_action = Some(SessionAction::Login);
+            }
+            "/api/login/native" => {
+                core.session.start_native_login();
+                pending_action = Some(SessionAction::NativeLogin(native_input.unwrap_or(Value::Null)));
             }
             "/api/logout" => {
                 if core.session.logout().is_err() {
@@ -774,6 +812,36 @@ async fn handle_screen(state: Arc<AppState>, mut request: Request<Body>) -> Resp
             .await
             .is_err()
         {
+            state_for_task.core.lock().unwrap().viewer = false;
+            return;
+        }
+        // x11vnc natively speaks WebSocket; consume its 101 handshake response before splicing.
+        let mut response_head = Vec::new();
+        let mut byte = [0u8; 1];
+        loop {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                tokio::io::AsyncReadExt::read(&mut stream, &mut byte),
+            )
+            .await
+            {
+                Ok(Ok(0)) | Ok(Err(_)) | Err(_) => {
+                    state_for_task.core.lock().unwrap().viewer = false;
+                    return;
+                }
+                Ok(Ok(_)) => {
+                    response_head.push(byte[0]);
+                    if response_head.ends_with(b"\r\n\r\n") {
+                        break;
+                    }
+                    if response_head.len() > 8192 {
+                        state_for_task.core.lock().unwrap().viewer = false;
+                        return;
+                    }
+                }
+            }
+        }
+        if !response_head.starts_with(b"HTTP/1.1 101") {
             state_for_task.core.lock().unwrap().viewer = false;
             return;
         }

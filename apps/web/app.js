@@ -1,9 +1,9 @@
 import { renderGarage } from './garage.js';
 
 const byId = id => document.getElementById(id);
-const actions = ['login', 'renew', 'verify', 'logout', 'forget'];
+const actions = ['renew', 'verify', 'logout', 'forget'];
 const steps = {
-  opening: '正在加载登录组件…', login: '请在发起登录的浏览器中完成验证',
+  opening: '正在登录蔚来账号…', login: '请在发起登录的浏览器中完成验证',
   verifying: '正在确认账号和车辆权限…', renewing: '正在检查官网会话…',
 };
 const results = {
@@ -24,6 +24,11 @@ let sequence = 0;
 let lastPhase = '';
 let workspaceKey = '';
 let lastUpdate;
+let loginMode = 'sms';
+let countdown = 0;
+let countdownTimer;
+let localNotice = '';
+let localError = false;
 const notified = new Set();
 
 function stockAlerts(session) {
@@ -137,14 +142,21 @@ function render({ session, phase, notice, ownLogin }) {
   }
   lastPhase = phase;
   for (const id of actions) byId(id).disabled = busy;
+  for (const el of document.querySelectorAll('#native-login input, #native-login button')) {
+    if (el.id !== 'forget') el.disabled = busy;
+  }
+  if (!busy) {
+    byId('send-code').disabled = countdown > 0;
+    byId('native-submit').textContent = loginMode === 'sms' ? '登录' : '密码登录';
+  }
   if (!active) {
     if (workspaceKey) showSection('');
     byId('account').close();
     document.title = '蔚来账号 · NIO Mate';
-    byId('feedback').classList.toggle('error', Boolean(notice));
-    byId('feedback').textContent = notice || steps[phase] || '';
+    byId('feedback').classList.toggle('error', Boolean(notice) || localError);
+    byId('feedback').textContent = notice || localNotice || steps[phase] || '';
     byId('title').textContent = session ? '请重新登录' : '连接蔚来账号';
-    byId('hint').textContent = session ? results.reauth : '登录后可读取车辆信息，自动检查会话有效期。';
+    byId('hint').textContent = session ? results.reauth : '使用手机号和短信验证码，或使用密码直接登录，无需打开蔚来官网窗口。';
     byId('forget').hidden = !session;
     return;
   }
@@ -222,6 +234,176 @@ byId('vehicles').onclick = event => {
     void sync('select', button.dataset.key);
   }
 };
+function setFeedback(text, isError = false) {
+  localNotice = text;
+  localError = isError;
+  const node = byId('feedback');
+  node.textContent = text;
+  node.classList.toggle('error', isError);
+}
+
+function updateSendCode() {
+  const button = byId('send-code');
+  button.textContent = countdown > 0 ? countdown + 's 后重发' : '获取验证码';
+  button.disabled = countdown > 0;
+}
+
+function startCountdown(seconds) {
+  countdown = seconds;
+  clearInterval(countdownTimer);
+  updateSendCode();
+  countdownTimer = setInterval(() => {
+    countdown = Math.max(0, countdown - 1);
+    updateSendCode();
+    if (!countdown) clearInterval(countdownTimer);
+  }, 1000);
+}
+
+function setLoginMode(mode) {
+  loginMode = mode;
+  byId('mode-sms').classList.toggle('active', mode === 'sms');
+  byId('mode-password').classList.toggle('active', mode === 'password');
+  byId('mode-sms').setAttribute('aria-selected', String(mode === 'sms'));
+  byId('mode-password').setAttribute('aria-selected', String(mode === 'password'));
+  byId('code-row').hidden = mode !== 'sms';
+  byId('password-row').hidden = mode !== 'password';
+  byId('native-submit').textContent = mode === 'sms' ? '登录' : '密码登录';
+  localNotice = '';
+  localError = false;
+}
+
+async function postJson(path, body) {
+  return fetch(path, {
+    method: 'POST',
+    headers: { 'X-Dash': '1', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+const CAPTCHA_SCRIPT = 'https://cstaticdun.126.net/load.min.js';
+const CAPTCHA_ID = '7dbe434c7764491daa9aea89c26f4836';
+
+function loadCaptchaScript() {
+  if (typeof window.initNECaptcha === 'function') return Promise.resolve();
+  const existing = document.querySelector('script[data-nio-captcha="1"]');
+  if (existing) {
+    return new Promise((resolve, reject) => {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('error', () => reject(new Error('验证码组件加载失败')), { once: true });
+    });
+  }
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = CAPTCHA_SCRIPT + '?t=' + Math.floor(Date.now() / 60000);
+    script.async = true;
+    script.dataset.nioCaptcha = '1';
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('验证码组件加载失败，请检查网络'));
+    document.head.appendChild(script);
+  });
+}
+
+function closeCaptcha() {
+  byId('captcha').hidden = true;
+  byId('captcha-error').textContent = '';
+  byId('captcha-box').replaceChildren();
+}
+
+function openCaptcha(captchaId) {
+  byId('captcha').hidden = false;
+  byId('captcha-error').textContent = '';
+  loadCaptchaScript().then(() => {
+    if (typeof window.initNECaptcha !== 'function') throw new Error('验证码组件不可用');
+    window.initNECaptcha({
+      captchaId,
+      element: '#captcha-box',
+      mode: 'embed',
+      width: 'auto',
+      maxWidth: '320px',
+      protocol: 'https',
+      lang: 'zh-CN',
+      onVerify: (value, data) => {
+        const ticket = value && value.validate ? value.validate : data && data.validate;
+        if (!ticket) return;
+        const id = captchaId;
+        closeCaptcha();
+        void sendLoginCode({ id, ticket, type: 'netease' });
+      },
+      onError: () => { byId('captcha-error').textContent = '安全验证失败，请重试'; },
+    }, () => {}, () => { byId('captcha-error').textContent = '验证码组件初始化失败，请稍后重试'; });
+  }).catch(err => {
+    byId('captcha-error').textContent = err instanceof Error ? err.message : '验证码组件加载失败';
+  });
+}
+
+async function sendLoginCode(captcha) {
+  const mobile = byId('mobile').value.replace(/\D/g, '');
+  if (!/^1\d{10}$/.test(mobile)) {
+    setFeedback('请输入正确的 11 位手机号', true);
+    return;
+  }
+  byId('send-code').disabled = true;
+  setFeedback('正在发送验证码…');
+  try {
+    const response = await postJson('/api/login/code', { mobile, countryCode: '86', captcha });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || '获取验证码失败');
+    if (result.ok) {
+      setFeedback('验证码已发送，请查收短信');
+      startCountdown(60);
+      return;
+    }
+    if (result.requireCaptcha) {
+      setFeedback('');
+      openCaptcha(result.captchaId || CAPTCHA_ID);
+      return;
+    }
+    setFeedback(result.message || '获取验证码失败', true);
+  } catch (err) {
+    setFeedback(err instanceof Error ? err.message : '获取验证码失败', true);
+  } finally {
+    if (!countdown) byId('send-code').disabled = false;
+  }
+}
+
+byId('mode-sms').onclick = () => setLoginMode('sms');
+byId('mode-password').onclick = () => setLoginMode('password');
+byId('send-code').onclick = () => void sendLoginCode();
+byId('captcha-close').onclick = closeCaptcha;
+byId('captcha').onclick = event => { if (event.target === byId('captcha')) closeCaptcha(); };
+byId('native-login').addEventListener('submit', async event => {
+  event.preventDefault();
+  const mobile = byId('mobile').value.replace(/\D/g, '');
+  const code = byId('code').value.replace(/\D/g, '');
+  const password = byId('password').value;
+  if (!/^1\d{10}$/.test(mobile)) { setFeedback('请输入正确的 11 位手机号', true); return; }
+  if (loginMode === 'sms' && !/^\d{4,8}$/.test(code)) { setFeedback('请输入短信验证码', true); return; }
+  if (loginMode === 'password' && !password) { setFeedback('请输入密码', true); return; }
+  setFeedback('正在登录蔚来账号…');
+  for (const el of document.querySelectorAll('#native-login input, #native-login button')) el.disabled = true;
+  try {
+    const response = await postJson('/api/login/native', {
+      mode: loginMode, mobile, countryCode: '86', code, password,
+    });
+    if (response.status === 409) { setFeedback('其他操作正在进行，请稍后重试', true); return; }
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.error || '登录失败，请稍后重试');
+    }
+    byId('code').value = '';
+    byId('password').value = '';
+    localNotice = '';
+    localError = false;
+    await sync();
+  } catch (err) {
+    setFeedback(err instanceof Error ? err.message : '登录失败，请稍后重试', true);
+  } finally {
+    for (const el of document.querySelectorAll('#native-login input, #native-login button')) {
+      if (el.id !== 'forget') el.disabled = false;
+    }
+    byId('send-code').disabled = countdown > 0;
+  }
+});
 byId('open-account').onclick = () => byId('account').showModal();
 byId('close-account').onclick = () => byId('account').close();
 byId('reconnect').onclick = connectScreen;

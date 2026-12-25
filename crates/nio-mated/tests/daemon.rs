@@ -578,3 +578,24 @@ async fn daemon_workspace_serves_backup_storage_files_and_tray() {
     assert_eq!(body["vehicle"]["ok"], true);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn protocol_login_runs_helper_and_parses_result() {
+    let dir = std::env::temp_dir().join(format!("nio-protocol-login-{}", nio_auth::random_uuid()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("login.sh");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\ncat >/dev/null\nprintf '{\"ok\":true,\"result\":{\"token\":\"tok-1234567890123456\",\"expiresAt\":1700000000000,\"userId\":\"u1\",\"tokenType\":\"Bearer\"}}\\n'\n",
+    )
+    .unwrap();
+    let mut runner = nio_mated::sidecar::SidecarRunner::from_env();
+    runner.program = "/bin/sh".into();
+    runner.login_script = script;
+    let result = runner
+        .protocol_login(&serde_json::json!({"action": "login"}))
+        .unwrap();
+    assert_eq!(result["token"], "tok-1234567890123456");
+    assert_eq!(result["userId"], "u1");
+    std::fs::remove_dir_all(dir).unwrap();
+}
