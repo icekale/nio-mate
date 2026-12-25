@@ -156,7 +156,7 @@ async function performWelfare(now: Date, options: WelfareRunOptions): Promise<We
       if (task.state !== "todo" && task.state !== "in_progress") continue;
       if (!parseBrowseTarget(task.link) || (browsed[task.id] ?? 0) >= 2) continue;
       try {
-        const outcome = await browseWelfareTask(task, { sleep: options.sleep });
+        const outcome = await browseWelfareTask(task, { sleep: options.sleep, now: now.getTime() });
         browsed[task.id] = (browsed[task.id] ?? 0) + 1;
         if (outcome.achieved) {
           achieved = true;
