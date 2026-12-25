@@ -1,0 +1,299 @@
+import { localFetch } from "./local-api";
+import { dayLabel, localDayKey } from "./date-utils";
+
+export type TimelineKind = "drive" | "charge" | "swap" | "parked";
+export type TimelineFilter = "all" | TimelineKind;
+
+export interface DriveRecord {
+  id: string;
+  startAt: number;
+  endAt: number;
+  startLat: number | null;
+  startLng: number | null;
+  endLat: number | null;
+  endLng: number | null;
+  distanceKm: number;
+  durationMin: number;
+  startSoc: number | null;
+  endSoc: number | null;
+  startRangeKm: number | null;
+  endRangeKm: number | null;
+  startMileage: number | null;
+  endMileage: number | null;
+  avgSpeedKmh: number | null;
+  maxSpeedKmh: number | null;
+  energyKwh: number | null;
+  outsideTempAvg: number | null;
+  insideTempAvg: number | null;
+}
+
+export interface EnergySessionRecord {
+  id: string;
+  kind: "charge" | "swap";
+  source: string;
+  startAt: number;
+  endAt: number | null;
+  durationMin: number | null;
+  startSoc: number | null;
+  endSoc: number | null;
+  startRangeKm: number | null;
+  endRangeKm: number | null;
+  startMileage: number | null;
+  endMileage: number | null;
+  energyKwh: number | null;
+  energySource: string;
+  maxPowerW: number | null;
+  stationName: string | null;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  geofenceName: string | null;
+  orderNo: string | null;
+  orderCost: number | null;
+  cost: number | null;
+  costSource: string;
+  currency: string;
+  notes: string | null;
+  confidence: string;
+}
+
+export interface VehicleStateRecord {
+  id: string;
+  state: string;
+  startAt: number;
+  endAt: number | null;
+}
+
+export interface TimelineItem {
+  key: string;
+  kind: TimelineKind;
+  id: string;
+  startAt: number;
+  endAt: number | null;
+  durationMin: number | null;
+  startSoc: number | null;
+  endSoc: number | null;
+  startRangeKm: number | null;
+  endRangeKm: number | null;
+  distanceKm: number | null;
+  energyKwh: number | null;
+  maxPowerW: number | null;
+  avgSpeedKmh: number | null;
+  maxSpeedKmh: number | null;
+  title: string;
+  subtitle: string | null;
+  cost: number | null;
+  currency: string;
+  orderNo: string | null;
+  address: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  drive: DriveRecord | null;
+  session: EnergySessionRecord | null;
+}
+
+interface ApiPayload<T> {
+  ok?: boolean;
+  error?: string;
+  drives?: T[];
+  sessions?: T[];
+  states?: T[];
+}
+
+async function apiList<T>(path: string, key: "drives" | "sessions" | "states"): Promise<T[]> {
+  const res = await localFetch(path);
+  if (!res.ok) throw new Error(`无法读取记录 (${res.status})`);
+  const body = (await res.json()) as ApiPayload<T>;
+  if (body.ok === false) throw new Error(body.error || "读取记录失败");
+  return (body[key] as T[] | undefined) ?? [];
+}
+
+export async function fetchTimelineData(): Promise<TimelineItem[]> {
+  const [drives, sessions, states] = await Promise.all([
+    apiList<DriveRecord>("/api/drives", "drives"),
+    apiList<EnergySessionRecord>("/api/energy-sessions?limit=500&offset=0", "sessions"),
+    apiList<VehicleStateRecord>("/api/vehicle-states", "states"),
+  ]);
+  return buildTimeline(drives, sessions, states);
+}
+
+export function buildTimeline(
+  drives: DriveRecord[],
+  sessions: EnergySessionRecord[],
+  states: VehicleStateRecord[],
+): TimelineItem[] {
+  const items: TimelineItem[] = [];
+  for (const drive of drives) {
+    items.push({
+      key: `drive:${drive.id}`,
+      kind: "drive",
+      id: drive.id,
+      startAt: drive.startAt,
+      endAt: drive.endAt,
+      durationMin: drive.durationMin,
+      startSoc: drive.startSoc,
+      endSoc: drive.endSoc,
+      startRangeKm: drive.startRangeKm,
+      endRangeKm: drive.endRangeKm,
+      distanceKm: drive.distanceKm,
+      energyKwh: drive.energyKwh,
+      maxPowerW: null,
+      avgSpeedKmh: drive.avgSpeedKmh,
+      maxSpeedKmh: drive.maxSpeedKmh,
+      title: "驾驶",
+      subtitle: null,
+      cost: null,
+      currency: "CNY",
+      orderNo: null,
+      address: null,
+      latitude: drive.endLat ?? drive.startLat,
+      longitude: drive.endLng ?? drive.startLng,
+      drive,
+      session: null,
+    });
+  }
+  for (const session of sessions) {
+    if (session.kind !== "charge" && session.kind !== "swap") continue;
+    const station = session.stationName || session.address || session.geofenceName;
+    items.push({
+      key: `${session.kind}:${session.id}`,
+      kind: session.kind,
+      id: session.id,
+      startAt: session.startAt,
+      endAt: session.endAt,
+      durationMin: session.durationMin,
+      startSoc: session.startSoc,
+      endSoc: session.endSoc,
+      startRangeKm: session.startRangeKm,
+      endRangeKm: session.endRangeKm,
+      distanceKm: null,
+      energyKwh: session.energyKwh,
+      maxPowerW: session.maxPowerW,
+      avgSpeedKmh: null,
+      maxSpeedKmh: null,
+      title: session.kind === "swap" ? "换电" : "充电",
+      subtitle: station,
+      cost: session.cost,
+      currency: session.currency || "CNY",
+      orderNo: session.orderNo,
+      address: session.address,
+      latitude: session.lat,
+      longitude: session.lng,
+      drive: null,
+      session,
+    });
+  }
+  for (const state of states) {
+    if (state.state !== "parked") continue;
+    items.push({
+      key: `parked:${state.id}`,
+      kind: "parked",
+      id: state.id,
+      startAt: state.startAt,
+      endAt: state.endAt,
+      durationMin: minutesBetween(state.startAt, state.endAt),
+      startSoc: null,
+      endSoc: null,
+      startRangeKm: null,
+      endRangeKm: null,
+      distanceKm: null,
+      energyKwh: null,
+      maxPowerW: null,
+      avgSpeedKmh: null,
+      maxSpeedKmh: null,
+      title: "停车",
+      subtitle: null,
+      cost: null,
+      currency: "CNY",
+      orderNo: null,
+      address: null,
+      latitude: null,
+      longitude: null,
+      drive: null,
+      session: null,
+    });
+  }
+  items.sort((a, b) => b.startAt - a.startAt || a.key.localeCompare(b.key));
+  return items;
+}
+
+export function minutesBetween(startAt: number, endAt: number | null): number | null {
+  if (endAt == null || !Number.isFinite(endAt) || endAt < startAt) return null;
+  return Math.round((endAt - startAt) / 60_000);
+}
+
+export function filterTimeline(
+  items: TimelineItem[],
+  kind: TimelineFilter,
+  fromDay: string,
+  toDay: string,
+): TimelineItem[] {
+  let from = fromDay;
+  let to = toDay;
+  if (from && to && from > to) [from, to] = [to, from];
+  return items.filter((item) => {
+    if (kind !== "all" && item.kind !== kind) return false;
+    const day = localDayKey(item.startAt);
+    if (from && day < from) return false;
+    if (to && day > to) return false;
+    return true;
+  });
+}
+
+export interface TimelineDayGroup {
+  day: string;
+  label: string;
+  items: TimelineItem[];
+}
+
+export function groupTimelineByDay(items: TimelineItem[]): TimelineDayGroup[] {
+  const groups = new Map<string, TimelineItem[]>();
+  for (const item of items) {
+    const day = localDayKey(item.startAt);
+    const list = groups.get(day);
+    if (list) list.push(item);
+    else groups.set(day, [item]);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([day, list]) => ({ day, label: dayLabel(day), items: list }));
+}
+
+export function kindLabel(kind: TimelineKind): string {
+  switch (kind) {
+    case "drive":
+      return "驾驶";
+    case "charge":
+      return "充电";
+    case "swap":
+      return "换电";
+    case "parked":
+      return "停车";
+  }
+}
+
+export function fmtDurationFromMin(min: number | null): string {
+  if (min == null || !Number.isFinite(min) || min < 0) return "—";
+  if (min < 1) return "不足 1 分钟";
+  const hours = Math.floor(min / 60);
+  const minutes = Math.round(min % 60);
+  if (hours === 0) return `${minutes} 分钟`;
+  return minutes ? `${hours} 小时 ${minutes} 分` : `${hours} 小时`;
+}
+
+export function fmtNumber(value: number | null, digits = 1, unit = ""): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return `${value.toFixed(digits)}${unit}`;
+}
+
+export function fmtMoney(value: number | null, currency: string): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return `${currency === "CNY" ? "¥" : `${currency} `}${value.toFixed(2)}`;
+}
+
+export function fmtSocChange(start: number | null, end: number | null): string {
+  if (start == null && end == null) return "—";
+  const a = start == null ? "—" : `${Math.round(start)}%`;
+  const b = end == null ? "—" : `${Math.round(end)}%`;
+  return `${a} → ${b}`;
+}
