@@ -784,7 +784,7 @@ export async function reportWelfareEvent(scene: string, bizData: Record<string, 
   });
 }
 
-export async function fetchWelfareTaskDetail(taskId: string): Promise<{ task: WelfareCenterTask | null; drawn: boolean }> {
+export async function fetchWelfareTaskDetail(taskId: string, now: number = Date.now()): Promise<{ task: WelfareCenterTask | null; drawn: boolean }> {
   const raw = await requestWelfare(`/n/a/app/bs/csd-task/in/v2/detail?task_id=${encodeURIComponent(taskId)}`, "GET");
   const data = record(raw.data);
   // task_record_list 是该用户在这条任务上的状态：step_status 0 才是未领取任务。
@@ -792,7 +792,7 @@ export async function fetchWelfareTaskDetail(taskId: string): Promise<{ task: We
     const entry = record(item);
     return (number(entry.step_status) ?? 0) >= 1 || Boolean(text(entry.record_id));
   });
-  return { task: parseCenterTask(data, Date.now()), drawn };
+  return { task: parseCenterTask(data, now), drawn };
 }
 
 /**
@@ -801,12 +801,13 @@ export async function fetchWelfareTaskDetail(taskId: string): Promise<{ task: We
  */
 export async function browseWelfareTask(
   task: Pick<WelfareCenterTask, "id" | "link" | "state">,
-  options: { sleep?: (ms: number) => Promise<void> } = {},
+  options: { sleep?: (ms: number) => Promise<void>; now?: number } = {},
 ): Promise<BrowseOutcome> {
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const now = options.now ?? Date.now();
   const target = parseBrowseTarget(task.link);
   if (!target) return { reported: false, achieved: false, waitedMs: 0, error: "不是浏览类任务" };
-  const before = await fetchWelfareTaskDetail(task.id);
+  const before = await fetchWelfareTaskDetail(task.id, now);
   if (!before.drawn) {
     try {
       await drawWelfareTask(task.id);
@@ -823,7 +824,7 @@ export async function browseWelfareTask(
     : { content_id: target.contentId, base_type: "pgc", sub_type: target.subType, source: "" };
   await reportWelfareEvent(target.scene, bizData);
   for (let attempt = 0; attempt < 3; attempt++) {
-    const state = (await fetchWelfareTaskDetail(task.id)).task;
+    const state = (await fetchWelfareTaskDetail(task.id, now)).task;
     if (state?.state === "claimable" || state?.state === "claimed") {
       return { reported: true, achieved: true, waitedMs, error: null };
     }
