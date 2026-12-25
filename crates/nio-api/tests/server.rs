@@ -496,3 +496,92 @@ async fn screen_requires_login_phase_owner_and_websocket_headers() {
     assert!(state.core.lock().unwrap().viewer);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+struct RecordingActions {
+    seen: Arc<std::sync::Mutex<Vec<(String, usize, Option<i64>)>>>,
+}
+
+impl SessionActions for RecordingActions {
+    fn dispatch(
+        &self,
+        state: Arc<AppState>,
+        action: SessionAction,
+    ) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+        if let SessionAction::ApplyRenewal(login) = action {
+            self.seen
+                .lock()
+                .unwrap()
+                .push((login.user_id, login.token.len(), login.expires_at));
+        }
+        state.core.lock().unwrap().session.finish_visit();
+        Box::pin(async {})
+    }
+}
+
+#[tokio::test]
+async fn desktop_renewal_apply_requires_x_desktop_and_dispatches_web_login() {
+    let root = temp_root("renew-apply");
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let actions = Arc::new(RecordingActions { seen: seen.clone() });
+    let app = router(build_state_with_actions(
+        SessionCore::memory(Some(account())),
+        "",
+        Arc::new(EchoWorkspace),
+        actions,
+        root.join("web"),
+        root.join("data"),
+    ));
+    let body = r#"{"token":"token-1234567890123456","expiresAt":1900000000000,"userId":"user-1"}"#;
+
+    let res = app
+        .clone()
+        .oneshot(req(
+            "POST",
+            "/api/renew/apply",
+            &[("origin", "http://127.0.0.1:17861"), ("x-dash", "1")],
+            body,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+
+    let res = app
+        .clone()
+        .oneshot(req(
+            "POST",
+            "/api/renew/apply",
+            &[
+                ("origin", "http://127.0.0.1:17861"),
+                ("x-dash", "1"),
+                ("x-desktop", "1"),
+            ],
+            "{",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    let res = app
+        .clone()
+        .oneshot(req(
+            "POST",
+            "/api/renew/apply",
+            &[
+                ("origin", "http://127.0.0.1:17861"),
+                ("x-dash", "1"),
+                ("x-desktop", "1"),
+            ],
+            body,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::ACCEPTED);
+    let state_body = body_json(res).await;
+    assert_eq!(state_body["phase"], "renewing");
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        &[("user-1".to_string(), 22, Some(1_900_000_000_000))]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
