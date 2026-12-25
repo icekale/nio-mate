@@ -16,6 +16,7 @@
 | 应用菜单 | `src-tauri/src/menu.rs` | 设置、登录时打开、切换边栏、刷新、页面快捷键 Cmd+1..8、全屏/窗口/编辑菜单 |
 | 续期 provider | `src-tauri/src/renewal.rs`、`crates/nio-api/src/server.rs`、`crates/nio-mated/src/actions.rs` | 隐藏 WKWebView 加载 www.nio.cn 轮询 `nio-account-info`，刷新后经 `/api/renew/apply` 写回；无新凭据时回退为 token 校验；每 30s 检查 `nextAt` 自动续期 |
 | 自启动 | `src-tauri/src/autostart.rs` | 写入/移除 `~/Library/LaunchAgents/local.niomate.app.plist`；`--hidden` 启动到托盘；菜单“登录时打开”复选 |
+| 告警通知桥接 | `src-tauri/src/notifications.rs`、`scripts/desktop-notify.ts`、`apps/session/sidecar.ts` | sidecar 将库存/车况提醒写入 `desktop-notifications.json`，Tauri 轮询后调用系统通知中心；sidecar 额外评估 Rust 轮询产生的车况快照 |
 | 登录窗口 | `src-tauri/src/commands.rs`、`src-tauri/dist/login.html` | 协议登录窗口（短信/密码 + 网易验证码），不授予业务 IPC |
 | 窗口状态 | `src-tauri/src/window_state.rs` | Electron `window-state.json` 兼容读写与多屏 clamp |
 | 数据迁移 | `src-tauri/src/migration.rs` | `nio-dash-plus` / Electron userData → Tauri app data；逐项合并、状态标记、Electron 会话 → Rust 二进制会话转换 |
@@ -29,7 +30,7 @@
 |---|---|---|
 | Tauri crate 编译 | PASS | `cargo check -p nio-mate-desktop` |
 | Release 构建 | PASS | `cargo build --release -p nio-mated -p nio-mate-desktop` |
-| 桌面 crate 单测 | PASS 22/22 | `cargo test -p nio-mate-desktop`（迁移、窗口状态、托盘、续期导航/seed cookie、自启动 plist） |
+| 桌面 crate 单测 | PASS 24/24 | `cargo test -p nio-mate-desktop`（迁移、窗口状态、托盘、续期、自启动、通知队列水位） |
 | Rust workspace 全量回归 | PASS | `cargo test --workspace` 全通过（含 nio-api / nio-mated / nio-auth / nio-mate-desktop） |
 | 前端测试 | PASS 226/226 | `npm test` |
 | 环境变量契约 | PASS 8/8 | `node --import tsx --test scripts/env-contract.test.ts` |
@@ -50,7 +51,7 @@
 | API / 数据 / 文件契约测试 | PASS | Rust/Node 测试全过；Phase 5 新增后端适配有回归测试 |
 | 旧用户升级：配置/SQLite/JSON/会话保留 | PASS（单测）；部分真实演练 | 迁移实现 + Electron 会话转换单测；未在本机用真实 Electron 安装目录做升级/回滚演练 |
 | Docker 升级/备份/回滚/长时间运行 | 部分 | 既有 Phase 4 验证保持；72h soak 尚未完成 |
-| Tauri 托盘/面板/菜单快捷键/通知/单实例/窗口记忆/隐藏到托盘/自启动/外部链接 | 部分 PASS | 托盘/面板/菜单快捷键/单实例/窗口记忆/隐藏到托盘/隐藏通知/外部链接/自启动已实现；库存/车辆告警通知尚未从独立 sidecar 桥接到 Tauri（ADR 0013 语义降级） |
+| Tauri 托盘/面板/菜单快捷键/通知/单实例/窗口记忆/隐藏到托盘/自启动/外部链接 | 部分 PASS | 托盘/面板/菜单快捷键/单实例/窗口记忆/隐藏到托盘/隐藏通知/外部链接/自启动/库存与车况告警通知已实现；通知点击跳转按 ADR 0013 降级为不回调 |
 | 签名/公证/安装包 | 部分 | `.app` 已组装并 ad-hoc 签名；无 Developer ID，未公证 / Gatekeeper 分发验收 |
 | 许可证与 NOTICE | PASS | 未改动许可证；沿用 AGPL-3.0-or-later + 原 MIT NOTICE |
 | React 源码零改动 | PASS | `git diff origin/main -- src apps/web` 为空 |
@@ -64,7 +65,7 @@
 
 1. **续期真实站点刷新（高优先级）**：桌面端已改为隐藏 WKWebView provider + `/api/renew/apply`，不再走 Node/Chromium；但本次用协议登录 token 实测站点未轮换/延长 `nio-account-info`（回退为 token 校验，提示“官网暂未签发新凭据”）。需用真实官网登录会话复验 rotated/extended，并决定协议登录 token 的长期续期策略（协议 refresh 或到期重登）。
 2. **自启动**：已通过 LaunchAgent plist + 菜单“登录时打开”实现（`--hidden` 启动到托盘）；真实注销/重启登录验收未做。
-3. **告警通知**：`stock-watch` / `vehicle-alerts` 的 alert handler 目前只在 Electron 进程内注册；独立 sidecar 需要把告警状态写入文件/事件并让 Tauri 轮询发送通知（点击跳转按 ADR 0013 降级）。
+3. **告警通知点击跳转**：库存/车况通知已通过 sidecar 队列桥接到 Tauri 系统通知；点击打开看板/商品链接未实现（ADR 0013 降级）。
 4. **Node 运行时**：`.app` 未内置 Node（Homebrew Node 动态库依赖多）；支持 `NIO_NODE_BIN` 指定独立 Node 或放入 `Contents/Resources/bin/node`。正式发布需决定 sidecar 运行时打包方案。
 5. **签名/公证**：需 Developer ID + notarytool；当前只有 ad-hoc 签名，`spctl` 会拒绝。
 6. **降级与真实升级演练**：用真实 Electron userData 执行“Electron → Tauri → Electron → Tauri”并验证 `config.env`、`data/`、`profiles/`、会话与窗口状态。

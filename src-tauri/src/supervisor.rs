@@ -253,6 +253,10 @@ impl Supervisor {
                 .env("NIO_SIDECAR_ENV_FILE", &env_file)
                 .env("NIO_WEB_DIR", &web_dir)
                 .env("NIO_APP_MODE", "desktop")
+                .env(
+                    "NIO_DESKTOP_NOTIFY_FILE",
+                    data_dir.join("desktop-notifications.json"),
+                )
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
             match cmd.spawn() {

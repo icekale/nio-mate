@@ -2,6 +2,10 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { createAppServices } from "../../scripts/app-server.js";
+import { enqueueDesktopNotification } from "../../scripts/desktop-notify.js";
+import { getVehicleFile } from "../../scripts/paths.js";
+import { setStockWatchAlertHandler } from "../../scripts/stock-watch.js";
+import { dispatchVehicleAlerts, setVehicleAlertHandler } from "../../scripts/vehicle-alerts.js";
 import { enrichVehicleFromExtraApis } from "../../scripts/vehicle-extra.js";
 import { NioSession, setDesktopSession } from "../../scripts/nio-session.js";
 import { AccountStore, type SavedAccount } from "./storage.js";
@@ -69,6 +73,22 @@ function apply(account: SavedAccount | null) {
   extraTimer.unref?.();
 }
 
+setStockWatchAlertHandler((items) => {
+  for (const item of items) {
+    const title = item.name + (item.status === "in_stock" ? " 有货" : " 库存更新");
+    const body = item.status !== "in_stock"
+      ? item.label
+      : item.goodsName
+        ? `${item.goodsName} 现在有货了`
+        : "监控的商品现在有货了";
+    enqueueDesktopNotification(title, body, "stock");
+  }
+});
+
+setVehicleAlertHandler((alerts) => {
+  for (const alert of alerts) enqueueDesktopNotification(alert.title, alert.body, "vehicle");
+});
+
 const EXTRA_INTERVAL_MS = 10 * 60_000;
 let extraTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -78,6 +98,13 @@ async function refreshExtra(owner: ReturnType<typeof createAppServices>) {
     await enrichVehicleFromExtraApis({});
   } catch (err) {
     console.warn("[nio-sidecar] extra refresh failed", err instanceof Error ? err.message : err);
+  }
+  // Rust daemon owns vehicle polling, so evaluate vehicle alerts from the shared snapshot here.
+  try {
+    const raw = JSON.parse(fs.readFileSync(getVehicleFile(), "utf8")) as unknown;
+    dispatchVehicleAlerts(raw);
+  } catch {
+    /* no snapshot yet */
   }
 }
 
