@@ -8,8 +8,9 @@ pub use guards::{
     password_matches, same_origin, AuthFailures, PORT,
 };
 pub use server::{
-    build_state, data_file_allowed, default_port, router, serve, AppState, CoreState, NoWorkspace,
-    WorkspaceHandler, WorkspaceRequest, WorkspaceResponse,
+    build_state, build_state_with_actions, data_file_allowed, default_port, router, serve,
+    AppState, CoreState, NoWorkspace, SessionAction, SessionActions, WorkspaceHandler,
+    WorkspaceRequest, WorkspaceResponse,
 };
 pub use session::{is_session_route, Phase, SessionCore};
 pub use workspace::StoreWorkspace;

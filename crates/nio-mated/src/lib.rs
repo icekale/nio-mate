@@ -1,7 +1,11 @@
+pub mod actions;
 pub mod persist;
+pub mod sidecar;
 
-use nio_api::{build_state, router, AppState, SessionCore, StoreWorkspace};
+use actions::DaemonActions;
+use nio_api::{build_state_with_actions, router, AppState, SessionCore, StoreWorkspace};
 use nio_store::Store;
+use sidecar::SidecarRunner;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -14,6 +18,7 @@ pub struct DaemonConfig {
     pub web_password: String,
     pub profile: String,
     pub vehicle_id: String,
+    pub sidecar: SidecarRunner,
 }
 
 impl DaemonConfig {
@@ -32,6 +37,7 @@ impl DaemonConfig {
             web_password: std::env::var("NIO_WEB_PASSWORD").unwrap_or_default(),
             profile: env("NIO_PROFILE", "default"),
             vehicle_id: env("NIO_VEHICLE_ID", "default"),
+            sidecar: SidecarRunner::from_env(),
         }
     }
 }
@@ -55,10 +61,12 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     let db_dir = config.data_dir.join("data");
     let store = Store::open_data_dir(&db_dir).map_err(|e| e.to_string())?;
     let workspace = Arc::new(StoreWorkspace::new(store, profile, vehicle_id));
-    Ok(build_state(
+    let actions = Arc::new(DaemonActions::new(config.sidecar.clone()));
+    Ok(build_state_with_actions(
         session,
         config.web_password.clone(),
         workspace,
+        actions,
         &config.web_dir,
         &db_dir,
     ))

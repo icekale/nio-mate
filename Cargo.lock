@@ -773,6 +773,7 @@ dependencies = [
  "nio-auth",
  "nio-core",
  "nio-fetch",
+ "nio-sidecar",
  "nio-store",
  "serde_json",
  "tokio",

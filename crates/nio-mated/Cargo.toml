@@ -12,6 +12,7 @@ nio-api = { path = "../nio-api" }
 nio-core = { path = "../nio-core" }
 nio-auth = { path = "../nio-auth" }
 nio-fetch = { path = "../nio-fetch" }
+nio-sidecar = { path = "../nio-sidecar" }
 nio-store = { path = "../nio-store" }
 axum = "0.8"
 serde_json = "1"
