@@ -19,6 +19,7 @@ pub use poll::{
     vehicle_poll_info, vehicle_poll_reason, VehiclePollInfo,
 };
 pub use urls::{md5_hex, signed_vehicle_get, vehicle_url, widget_url, APP_VERSION};
+pub const CAR_LIST_URL: &str = "https://app.nio.com/app/api/icar/v2/switch/cars";
 pub use vehicle::{
     append_snapshot_history, gcj02_to_wgs84, map_coords_from_gcj02, matches_vehicle,
     snapshot_from_payload, snapshot_history_key, VehicleSnapshot, HISTORY_MAX_POINTS,
