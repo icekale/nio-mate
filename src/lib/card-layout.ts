@@ -146,7 +146,7 @@ function writeAll(data: Record<CardSection, CardLayoutState>): void {
   void persistCardLayout(data);
 }
 
-/** 从服务端文件加载布局（Electron 每次端口不同，localStorage 会丢） */
+/** 从服务端文件加载布局（桌面端每次端口不同，localStorage 会丢） */
 export async function hydrateCardLayout(): Promise<void> {
   const hydrateStartedAt = Date.now();
   try {
