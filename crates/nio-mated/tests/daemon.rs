@@ -359,3 +359,90 @@ fn poll_vehicle_renews_and_persists_with_mock_transport() {
     assert!(root.join("data/data/history.json").exists());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn daemon_workspace_serves_config_layout_trigger_and_fetch_log() {
+    use nio_api::{WorkspaceHandler, WorkspaceRequest};
+    use nio_mated::workspace::DaemonWorkspace;
+    use nio_store::Store;
+    use std::sync::Arc;
+
+    let root = std::env::temp_dir().join(format!("nio-ws-{}", nio_auth::random_uuid()));
+    let data = root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let store = Store::open_file(&data.join("nio-mate.db")).unwrap();
+    let env_file = root.join("profiles/p/config.env");
+    std::fs::create_dir_all(env_file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &env_file,
+        "NIO_VEHICLE_ACCESS_TOKEN=secret-token\nNIO_VEHICLE_POLL_DAY_SEC=600\nNIO_CHANGE_ACCESS_TOKEN=change-secret\n",
+    )
+    .unwrap();
+    let ws = DaemonWorkspace::new(
+        Arc::new(nio_api::StoreWorkspace::new(store, "p", "v")),
+        env_file.clone(),
+        root.join("card-layout.json"),
+    );
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let req = |method: &str, path: &str, query: &str, body: &str| WorkspaceRequest {
+            method: method.into(),
+            path: path.into(),
+            query: query.into(),
+            headers: vec![],
+            body: body.as_bytes().to_vec(),
+        };
+        let res = ws.serve(req("GET", "/api/config", "", "")).await;
+        assert_eq!(res.status, 200);
+        let body: Value = serde_json::from_slice(&res.body).unwrap();
+        assert_eq!(body["vehicle"]["NIO_VEHICLE_ACCESS_TOKEN"], "••••••••");
+        assert_eq!(body["vehicle"]["NIO_VEHICLE_POLL_DAY_SEC"], "600");
+        assert!(!String::from_utf8_lossy(&res.body).contains("secret-token"));
+
+        let res = ws
+            .serve(req(
+                "PUT",
+                "/api/config/vehicle",
+                "",
+                r#"{"NIO_VEHICLE_POLL_DAY_SEC":"900","NIO_VEHICLE_ACCESS_TOKEN":"••••••••"}"#,
+            ))
+            .await;
+        assert_eq!(res.status, 200);
+        let body: Value = serde_json::from_slice(&res.body).unwrap();
+        assert_eq!(
+            body["updated"],
+            serde_json::json!(["NIO_VEHICLE_POLL_DAY_SEC"])
+        );
+        let text = std::fs::read_to_string(&env_file).unwrap();
+        assert!(text.contains("NIO_VEHICLE_POLL_DAY_SEC=900"));
+        assert!(text.contains("NIO_VEHICLE_ACCESS_TOKEN=secret-token"));
+
+        let res = ws
+            .serve(req("PUT", "/api/card-layout", "", r#"{"cards":["a"]}"#))
+            .await;
+        assert_eq!(res.status, 200);
+        let res = ws.serve(req("GET", "/api/card-layout", "", "")).await;
+        assert_eq!(
+            serde_json::from_slice::<Value>(&res.body).unwrap()["cards"][0],
+            "a"
+        );
+
+        let res = ws.serve(req("POST", "/trigger/vehicle", "", "")).await;
+        assert_eq!(res.status, 200);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&res.body).unwrap()["target"],
+            "vehicle"
+        );
+        let res = ws.serve(req("GET", "/api/fetch-log", "", "")).await;
+        assert_eq!(
+            serde_json::from_slice::<Value>(&res.body).unwrap()["running"]["vehicle"],
+            true
+        );
+
+        let res = ws
+            .serve(req("GET", "/api/geocode/reverse", "lat=x&lng=1", ""))
+            .await;
+        assert_eq!(res.status, 400);
+    });
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -775,9 +775,11 @@ dependencies = [
  "nio-fetch",
  "nio-sidecar",
  "nio-store",
+ "reqwest",
  "serde_json",
  "tokio",
  "tower",
+ "url",
 ]
 
 [[package]]

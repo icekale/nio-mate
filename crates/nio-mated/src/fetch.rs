@@ -179,10 +179,16 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        tokio::time::sleep(Duration::from_secs(30)).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
         if cancel.load(Ordering::Relaxed) {
             return;
         }
+        let triggered = crate::workspace::triggers()
+            .vehicle
+            .swap(false, Ordering::SeqCst);
+        let _ = crate::workspace::triggers()
+            .change
+            .swap(false, Ordering::SeqCst);
         let has_account = {
             let core = state.core.lock().unwrap();
             core.session.phase == Phase::Idle && core.session.has_active_account()
@@ -192,21 +198,23 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         }
         let now = now_ms();
         let data_dir = config.data_dir.join("data");
-        let info = vehicle_poll_info(
-            &env,
-            read_vehicle_state(&data_dir),
-            read_fota(&data_dir),
-            now,
-            nio_fetch::poll::shanghai_offset(),
-        );
-        if remaining_poll_sec(
-            last_success(&data_dir, "last-fetch.json"),
-            info.interval_sec,
-            now,
-        )
-        .is_some()
-        {
-            continue;
+        if !triggered {
+            let info = vehicle_poll_info(
+                &env,
+                read_vehicle_state(&data_dir),
+                read_fota(&data_dir),
+                now,
+                nio_fetch::poll::shanghai_offset(),
+            );
+            if remaining_poll_sec(
+                last_success(&data_dir, "last-fetch.json"),
+                info.interval_sec,
+                now,
+            )
+            .is_some()
+            {
+                continue;
+            }
         }
         let config_clone = config.clone();
         let state_clone = state.clone();
