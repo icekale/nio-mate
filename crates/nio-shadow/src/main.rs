@@ -5,8 +5,11 @@
 //! Usage: `nio-shadow <manifest.json> <snapshot.json>`
 //! Exit codes: 0 success; 1 replay / IO failure; 2 argument or manifest error.
 //!
-//! Query types not implemented in Rust yet are omitted from `outputs`; compare the
-//! result with `tsx scripts/shadow-compare.ts --scenario <id> --only-outputs <names> --actual <file>`.
+//! Replays `recordVehicleLog`, `createGeofence` (deterministic `geo-` UUID counter)
+//! and `syncEnergyFromPositions`. Energy query outputs are emitted only for scopes
+//! without unsupported write steps; other unimplemented query types are omitted from
+//! `outputs`. Compare with
+//! `tsx scripts/shadow-compare.ts --scenario <id> --only-outputs <names> --actual <file>`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -15,8 +18,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use nio_core::VehicleLogPosition;
-use nio_store::Store;
+use nio_core::{EnergyKind, VehicleLogPosition};
+use nio_store::{EnergyListQuery, EnergySummaryQuery, GeofenceInput, Store};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -49,11 +52,41 @@ struct Scope {
     vehicle_id: String,
 }
 
+impl Scope {
+    fn key(&self) -> (String, String) {
+        (self.profile.clone(), self.vehicle_id.clone())
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct Step {
     op: String,
     #[serde(default)]
+    scope: Option<Scope>,
+    #[serde(default)]
     positions: Vec<VehicleLogPosition>,
+    #[serde(default)]
+    input: Option<GeofenceInput>,
+    #[serde(default)]
+    from: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct ListQueryInput {
+    kind: Option<EnergyKind>,
+    from: Option<f64>,
+    to: Option<f64>,
+    limit: Option<f64>,
+    offset: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct SummaryQueryInput {
+    kind: Option<EnergyKind>,
+    from: Option<f64>,
+    to: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -67,6 +100,8 @@ struct Query {
     limit: Option<u32>,
     #[serde(default)]
     id: Option<String>,
+    #[serde(default)]
+    query: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -91,6 +126,37 @@ fn to_value<T: serde::Serialize>(result: nio_store::Result<T>) -> Result<Value, 
     serde_json::to_value(value).map_err(|err| err.to_string())
 }
 
+fn parse_list_query(query: &Option<Value>, name: &str) -> Result<Option<EnergyListQuery>, String> {
+    let Some(value) = query else {
+        return Ok(None);
+    };
+    let input: ListQueryInput = serde_json::from_value(value.clone())
+        .map_err(|err| format!("queries.{name}.query: {err}"))?;
+    Ok(Some(EnergyListQuery {
+        kind: input.kind,
+        from: input.from,
+        to: input.to,
+        limit: input.limit,
+        offset: input.offset,
+    }))
+}
+
+fn parse_summary_query(
+    query: &Option<Value>,
+    name: &str,
+) -> Result<Option<EnergySummaryQuery>, String> {
+    let Some(value) = query else {
+        return Ok(None);
+    };
+    let input: SummaryQueryInput = serde_json::from_value(value.clone())
+        .map_err(|err| format!("queries.{name}.query: {err}"))?;
+    Ok(Some(EnergySummaryQuery {
+        kind: input.kind,
+        from: input.from,
+        to: input.to,
+    }))
+}
+
 fn replay(manifest: &Manifest, store: &Store) -> Result<BTreeMap<String, Value>, String> {
     validate_scope(&manifest.scope, "manifest.scope")?;
     if manifest.tz != SUPPORTED_TZ {
@@ -99,17 +165,46 @@ fn replay(manifest: &Manifest, store: &Store) -> Result<BTreeMap<String, Value>,
     if manifest.now <= 0 {
         return Err("manifest.now 必须是正整数毫秒时间戳".into());
     }
+    let mut unsupported_scopes = BTreeSet::new();
+    let mut geofence_seq: u64 = 0;
     for step in &manifest.steps {
         if !KNOWN_STEP_OPS.contains(&step.op.as_str()) {
             return Err(format!("steps: 不支持的 op: {}", step.op));
         }
-        if step.op != "recordVehicleLog" {
-            continue;
-        }
-        for pos in &step.positions {
-            store
-                .record_vehicle_log(pos)
-                .map_err(|err| err.to_string())?;
+        let scope = step.scope.as_ref().unwrap_or(&manifest.scope);
+        validate_scope(scope, "step.scope")?;
+        match step.op.as_str() {
+            "recordVehicleLog" => {
+                for pos in &step.positions {
+                    store
+                        .record_vehicle_log(pos)
+                        .map_err(|err| err.to_string())?;
+                }
+            }
+            "createGeofence" => {
+                let input = step
+                    .input
+                    .as_ref()
+                    .ok_or_else(|| "createGeofence 缺少 input".to_string())?;
+                geofence_seq += 1;
+                let id = format!("geo-00000000-0000-4000-8000-{geofence_seq:012}");
+                store
+                    .create_geofence(&scope.profile, &scope.vehicle_id, input, &id, manifest.now)
+                    .map_err(|err| err.to_string())?;
+            }
+            "syncEnergyFromPositions" => {
+                store
+                    .sync_energy_from_positions(
+                        &scope.profile,
+                        &scope.vehicle_id,
+                        step.from,
+                        manifest.now,
+                    )
+                    .map_err(|err| err.to_string())?;
+            }
+            _ => {
+                unsupported_scopes.insert(scope.key());
+            }
         }
     }
 
@@ -129,6 +224,7 @@ fn replay(manifest: &Manifest, store: &Store) -> Result<BTreeMap<String, Value>,
         }
         let scope = query.scope.as_ref().unwrap_or(&manifest.scope);
         validate_scope(scope, "query.scope")?;
+        let energy_ready = !unsupported_scopes.contains(&scope.key());
         let value = match query.kind.as_str() {
             "listDrives" => Some(to_value(store.list_drives(
                 &scope.profile,
@@ -156,7 +252,38 @@ fn replay(manifest: &Manifest, store: &Store) -> Result<BTreeMap<String, Value>,
                     id,
                 ))?)
             }
-            // Known query types not yet implemented in Rust are omitted on purpose.
+            "listEnergySessions" if energy_ready => {
+                let filter = parse_list_query(&query.query, &query.name)?;
+                Some(to_value(store.list_energy_sessions(
+                    &scope.profile,
+                    &scope.vehicle_id,
+                    filter.as_ref(),
+                ))?)
+            }
+            "getEnergySession" if energy_ready => {
+                let id = query
+                    .id
+                    .as_deref()
+                    .ok_or_else(|| format!("getEnergySession 缺少 id: {}", query.name))?;
+                Some(to_value(store.get_energy_session(
+                    &scope.profile,
+                    &scope.vehicle_id,
+                    id,
+                ))?)
+            }
+            "summarizeEnergy" if energy_ready => {
+                let filter = parse_summary_query(&query.query, &query.name)?;
+                Some(to_value(store.summarize_energy(
+                    &scope.profile,
+                    &scope.vehicle_id,
+                    filter.as_ref(),
+                ))?)
+            }
+            "listGeofences" if energy_ready => Some(to_value(
+                store.list_geofences(&scope.profile, &scope.vehicle_id),
+            )?),
+            // Known query types not yet implemented in Rust (or reading scopes with
+            // unsupported write steps) are omitted on purpose.
             _ => None,
         };
         if let Some(value) = value {

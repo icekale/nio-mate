@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -7,12 +8,38 @@ use serde_json::Value;
 
 const TOLERANCE: f64 = 0.01;
 const SCENARIOS: [&str; 3] = ["charge-drive-charge", "swap-order-enrichment", "edge-cases"];
-const SUPPORTED_QUERY_TYPES: [&str; 4] = [
+const VEHICLE_LOG_QUERY_TYPES: [&str; 4] = [
     "listDrives",
     "listVehicleStates",
     "listSoftwareUpdates",
     "getDriveDetail",
 ];
+const ENERGY_QUERY_TYPES: [&str; 4] = [
+    "listEnergySessions",
+    "getEnergySession",
+    "summarizeEnergy",
+    "listGeofences",
+];
+const UNSUPPORTED_ENERGY_STEP_OPS: [&str; 4] = [
+    "recordOrdersToDb",
+    "syncSwapOrdersFromDb",
+    "ensureEnergyBackfilled",
+    "overrideEnergyCost",
+];
+
+fn scope_key(
+    scope: Option<&Value>,
+    default_profile: &str,
+    default_vehicle_id: &str,
+) -> (String, String) {
+    match scope {
+        Some(scope) => (
+            scope["profile"].as_str().unwrap_or("").to_string(),
+            scope["vehicleId"].as_str().unwrap_or("").to_string(),
+        ),
+        None => (default_profile.to_string(), default_vehicle_id.to_string()),
+    }
+}
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -75,7 +102,7 @@ fn assert_close(expected: &Value, actual: &Value, path: &str) {
 }
 
 #[test]
-fn rust_snapshot_matches_ts_baseline_for_vehicle_log_outputs() {
+fn rust_snapshot_matches_ts_baseline_for_supported_outputs() {
     for scenario in SCENARIOS {
         let dir = repo_root().join("fixtures/shadow/scenarios").join(scenario);
         let manifest_path = dir.join("manifest.json");
@@ -84,13 +111,33 @@ fn rust_snapshot_matches_ts_baseline_for_vehicle_log_outputs() {
         let expected: Value =
             serde_json::from_str(&fs::read_to_string(dir.join("expected.json")).unwrap()).unwrap();
 
+        let (default_profile, default_vehicle_id) = scope_key(Some(&manifest["scope"]), "", "");
+        let mut unsupported_scopes: BTreeSet<(String, String)> = BTreeSet::new();
+        for step in manifest["steps"].as_array().unwrap() {
+            let op = step["op"].as_str().unwrap_or("");
+            if UNSUPPORTED_ENERGY_STEP_OPS.contains(&op) {
+                unsupported_scopes.insert(scope_key(
+                    step.get("scope"),
+                    &default_profile,
+                    &default_vehicle_id,
+                ));
+            }
+        }
+
         let mut expected_names: Vec<String> = manifest["queries"]
             .as_array()
             .unwrap()
             .iter()
             .filter(|query| {
                 let kind = query["type"].as_str().unwrap_or("");
-                SUPPORTED_QUERY_TYPES.contains(&kind)
+                if VEHICLE_LOG_QUERY_TYPES.contains(&kind) {
+                    return true;
+                }
+                if !ENERGY_QUERY_TYPES.contains(&kind) {
+                    return false;
+                }
+                let scope = scope_key(query.get("scope"), &default_profile, &default_vehicle_id);
+                !unsupported_scopes.contains(&scope)
             })
             .map(|query| query["name"].as_str().unwrap().to_string())
             .collect();
