@@ -8,6 +8,7 @@ import {
   compareSnapshots,
   normalize,
   runTsScenario,
+  selectOutputs,
   VOLATILE_FIELDS,
 } from "./shadow-compare.js";
 
@@ -223,4 +224,23 @@ test("canonicalize strips volatile fields, sorts object keys and arrays, and lea
   assert.deepEqual(Object.keys(canonical), ["a", "b"]);
   assert.deepEqual(Object.keys(canonical.a as Record<string, unknown>), ["c", "d"]);
   assert.deepEqual(normalize({ b: 1, a: { d: 2, c: 3, updatedAt: 9 } }), canonical);
+});
+
+test("selectOutputs projects a subset and missing outputs still fail comparison", () => {
+  const expected = readJson<MutableSnapshot>(
+    path.join(SCENARIOS_DIR, "charge-drive-charge", "expected.json"),
+  );
+  const names = ["drives", "states", "updates"] as const;
+  const projectedExpected = selectOutputs(expected, names);
+  assert.deepEqual(Object.keys(projectedExpected.outputs as Record<string, unknown>), [...names]);
+  assert.equal(compareSnapshots(projectedExpected, selectOutputs(expected, names)).equal, true);
+
+  const partial = selectOutputs(expected, names);
+  delete (partial.outputs as Record<string, unknown>).updates;
+  const missing = compareSnapshots(projectedExpected, partial);
+  assert.equal(missing.equal, false);
+  assert.ok(
+    missing.diffs.some((diff) => diff.path === "$.outputs.updates" && diff.reason === "missing-key"),
+    `expected missing-key diff: ${JSON.stringify(missing.diffs)}`,
+  );
 });

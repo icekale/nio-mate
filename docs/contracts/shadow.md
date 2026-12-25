@@ -245,6 +245,8 @@ tsx scripts/shadow-compare.ts --scenario <id|dir> --actual <rust-snapshot.json>
 - 一致：stdout 输出 `shadow compare OK: <id>`，退出码 `0`。
 - 不一致：stdout 输出 `JSON.stringify(diffs, null, 2)`（`DiffEntry[]`），退出码 `1`；arg / IO / 解析错误输出到 stderr，退出码 `2`。
 - `--actual` 不能与 `--update` 同时使用。
+- `--only-outputs <name,...>`：只比较列出的 `outputs` 键（其余键在 expected 与 actual 两侧同时忽略），用于 Rust 增量实现逐项对齐。请求的键必须存在于 `expected.json`；不能与 `--update` 同时使用；actual 缺少请求键时仍报告 `missing-key` 差异。
+- Rust 侧当前实现：`crates/nio-shadow`（调用 `nio-core` / `nio-store`），已输出 `listDrives` / `listVehicleStates` / `listSoftwareUpdates` / `getDriveDetail` 对应查询；其余查询类型在 Rust 快照中省略，需配合 `--only-outputs` 比对。
 
 `--update` 仅用于更新 TS 基线（`expected.json`），会覆盖该场景的 `expected.json` 为当前 TS runner 的原始快照；更新后必须重新跑 `scripts/shadow-compare.test.ts`，并在评审中说明变更来源。不要用 `--update` 去“修掉” Rust 与 TS 的真实差异。
 
@@ -281,6 +283,11 @@ tsx scripts/shadow-compare.ts --scenario charge-drive-charge
 
 # 比较外部（例如 Rust）快照
 tsx scripts/shadow-compare.ts --scenario charge-drive-charge --actual /tmp/rust-snapshot.json
+
+# 生成 Rust 快照并只比较已实现的 outputs（当前：drives / driveDetail / states / updates）
+cargo run -q -p nio-shadow -- fixtures/shadow/scenarios/charge-drive-charge/manifest.json /tmp/rust-snapshot.json
+tsx scripts/shadow-compare.ts --scenario charge-drive-charge \
+  --only-outputs drives,driveDetail,states,updates --actual /tmp/rust-snapshot.json
 
 # 运行最新 TS runner 并更新基线
 tsx scripts/shadow-compare.ts --scenario edge-cases --update

@@ -9,10 +9,11 @@ use std::path::{Path, PathBuf};
 
 use nio_core::scope::canonical_profile;
 use nio_core::{
-    build_drives, build_software_updates, build_states, DriveRecord, SoftwareUpdateRecord,
-    VehicleLogPosition, VehicleStateRecord, DEFAULT_USABLE_KWH,
+    build_drives, build_software_updates, build_states, is_valid_gps, DriveRecord,
+    SoftwareUpdateRecord, VehicleLogPosition, VehicleStateRecord, DEFAULT_USABLE_KWH,
 };
 use rusqlite::{params, Connection};
+use serde::Serialize;
 
 /// Persisted in `PRAGMA user_version` (frozen schema v1).
 pub const SCHEMA_VERSION: i64 = 1;
@@ -56,6 +57,59 @@ impl From<rusqlite::Error> for StoreError {
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
+
+/// One GPS-valid position inside a drive window (`getDriveDetail().positions`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DrivePositionSample {
+    pub sampled_at: i64,
+    pub lat: f64,
+    pub lng: f64,
+    pub soc: Option<f64>,
+    pub range_km: Option<f64>,
+    pub mileage: Option<f64>,
+    pub vehicle_state: Option<f64>,
+    pub charge_state: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveDetail {
+    pub drive: DriveRecord,
+    pub positions: Vec<DrivePositionSample>,
+}
+
+const DRIVE_COLUMNS: &str = "id, profile, vehicle_id, start_at, end_at, start_lat, start_lng, \
+     end_lat, end_lng, distance_km, duration_min, start_soc, end_soc, start_range_km, \
+     end_range_km, start_mileage, end_mileage, avg_speed_kmh, max_speed_kmh, \
+     energy_kwh, outside_temp_avg, inside_temp_avg";
+
+fn row_to_drive(row: &rusqlite::Row<'_>) -> rusqlite::Result<DriveRecord> {
+    Ok(DriveRecord {
+        id: row.get(0)?,
+        profile: row.get(1)?,
+        vehicle_id: row.get(2)?,
+        start_at: row.get(3)?,
+        end_at: row.get(4)?,
+        start_lat: row.get(5)?,
+        start_lng: row.get(6)?,
+        end_lat: row.get(7)?,
+        end_lng: row.get(8)?,
+        distance_km: row.get(9)?,
+        duration_min: row.get(10)?,
+        start_soc: row.get(11)?,
+        end_soc: row.get(12)?,
+        start_range_km: row.get(13)?,
+        end_range_km: row.get(14)?,
+        start_mileage: row.get(15)?,
+        end_mileage: row.get(16)?,
+        avg_speed_kmh: row.get(17)?,
+        max_speed_kmh: row.get(18)?,
+        energy_kwh: row.get(19)?,
+        outside_temp_avg: row.get(20)?,
+        inside_temp_avg: row.get(21)?,
+    })
+}
 
 fn sidecar(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
@@ -323,41 +377,72 @@ impl Store {
         limit: Option<u32>,
     ) -> Result<Vec<DriveRecord>> {
         let limit = i64::from(limit.unwrap_or(200));
-        let mut stmt = self.conn.prepare(
-            "SELECT id, profile, vehicle_id, start_at, end_at, start_lat, start_lng, end_lat,
-                    end_lng, distance_km, duration_min, start_soc, end_soc, start_range_km,
-                    end_range_km, start_mileage, end_mileage, avg_speed_kmh, max_speed_kmh,
-                    energy_kwh, outside_temp_avg, inside_temp_avg
-             FROM drives WHERE profile = ?1 AND vehicle_id = ?2
-             ORDER BY start_at DESC LIMIT ?3",
-        )?;
-        let rows = stmt.query_map(params![profile, vehicle_id, limit], |row| {
-            Ok(DriveRecord {
-                id: row.get(0)?,
-                profile: row.get(1)?,
-                vehicle_id: row.get(2)?,
-                start_at: row.get(3)?,
-                end_at: row.get(4)?,
-                start_lat: row.get(5)?,
-                start_lng: row.get(6)?,
-                end_lat: row.get(7)?,
-                end_lng: row.get(8)?,
-                distance_km: row.get(9)?,
-                duration_min: row.get(10)?,
-                start_soc: row.get(11)?,
-                end_soc: row.get(12)?,
-                start_range_km: row.get(13)?,
-                end_range_km: row.get(14)?,
-                start_mileage: row.get(15)?,
-                end_mileage: row.get(16)?,
-                avg_speed_kmh: row.get(17)?,
-                max_speed_kmh: row.get(18)?,
-                energy_kwh: row.get(19)?,
-                outside_temp_avg: row.get(20)?,
-                inside_temp_avg: row.get(21)?,
-            })
-        })?;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {DRIVE_COLUMNS} FROM drives WHERE profile = ?1 AND vehicle_id = ?2
+             ORDER BY start_at DESC LIMIT ?3"
+        ))?;
+        let rows = stmt.query_map(params![profile, vehicle_id, limit], row_to_drive)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Mirrors `getDriveDetail(scope, id)` in `scripts/energy-log.ts`: drive row plus
+    /// in-window positions that pass the shared GPS validity check, ascending.
+    pub fn get_drive_detail(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        id: &str,
+    ) -> Result<Option<DriveDetail>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {DRIVE_COLUMNS} FROM drives WHERE id = ?1 AND profile = ?2 AND vehicle_id = ?3"
+        ))?;
+        let mut rows = stmt.query(params![id, profile, vehicle_id])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let drive = row_to_drive(row)?;
+        drop(rows);
+        drop(stmt);
+
+        let mut stmt = self.conn.prepare(
+            "SELECT sampled_at, lat, lng, soc, range_km, mileage, vehicle_state, charge_state
+             FROM positions WHERE profile = ?1 AND vehicle_id = ?2
+               AND sampled_at >= ?3 AND sampled_at <= ?4
+             ORDER BY sampled_at ASC",
+        )?;
+        let rows = stmt.query_map(
+            params![profile, vehicle_id, drive.start_at, drive.end_at],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, Option<f64>>(1)?,
+                    row.get::<_, Option<f64>>(2)?,
+                    row.get::<_, Option<f64>>(3)?,
+                    row.get::<_, Option<f64>>(4)?,
+                    row.get::<_, Option<f64>>(5)?,
+                    row.get::<_, Option<f64>>(6)?,
+                    row.get::<_, Option<f64>>(7)?,
+                ))
+            },
+        )?;
+        let mut positions = Vec::new();
+        for row in rows {
+            let (sampled_at, lat, lng, soc, range_km, mileage, vehicle_state, charge_state) = row?;
+            if !is_valid_gps(lat, lng) {
+                continue;
+            }
+            positions.push(DrivePositionSample {
+                sampled_at,
+                lat: lat.unwrap_or_default(),
+                lng: lng.unwrap_or_default(),
+                soc,
+                range_km,
+                mileage,
+                vehicle_state,
+                charge_state,
+            });
+        }
+        Ok(Some(DriveDetail { drive, positions }))
     }
 
     /// Mirrors `listVehicleStates(profile, vehicleId, limit = 500)`: newest N, returned ascending.
