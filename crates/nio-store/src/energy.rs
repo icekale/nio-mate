@@ -1,19 +1,22 @@
 //! Energy persistence mirroring the SQLite half of `scripts/energy-log.ts`:
-//! geofence creation/list, position-derived charge/swap sessions, cost recompute,
-//! session list/detail and summaries.
+//! geofence creation/list, position-derived charge/swap sessions, order-backed
+//! swap session sync, manual cost override, cost recompute, session list/detail
+//! and summaries.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use nio_core::energy::{CHARGE_MAX_GAP_MS, SWAP_MAX_GAP_MS};
+use nio_core::energy::{sample_from_position, CHARGE_MAX_GAP_MS, SWAP_MAX_GAP_MS};
 use nio_core::{
     build_energy_segments, calculate_geofence_cost, duration_min_of, effective_cost,
     match_geofence, round2, state_of_position, BuiltEnergySegment, Confidence, CostSource,
     EnergyKind, EnergySample, EnergySessionRecord, EnergySource, GeofenceRecord, SessionSource,
-    VehicleLogPosition, DEFAULT_USABLE_KWH,
+    VehicleLogPosition, DEFAULT_USABLE_KWH, SWAP_DEFAULT_WINDOW_MS, SWAP_MATCH_GAP_MS,
+    SWAP_SOC_BRACKET_MS,
 };
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{Result, Store, StoreError};
 
@@ -27,6 +30,43 @@ const SESSION_COLUMNS: &str =
     energy_source, max_power_w, station_name, address, lat, lng, geofence_id, geofence_name, \
     order_no, order_cost, geofence_cost, manual_cost, cost, cost_source, currency, notes, \
     confidence, created_at, updated_at";
+const ORDER_SESSION_UPSERT: &str = "INSERT INTO energy_sessions (
+        id, profile, vehicle_id, kind, source, start_at, end_at, duration_min,
+        start_soc, end_soc, start_range_km, end_range_km, start_mileage, end_mileage,
+        energy_kwh, energy_source, max_power_w, station_name, address, lat, lng,
+        geofence_id, geofence_name, order_no, order_cost, geofence_cost, manual_cost,
+        cost, cost_source, currency, notes, confidence, created_at, updated_at
+    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34)
+    ON CONFLICT(id) DO UPDATE SET
+        source = excluded.source,
+        start_at = excluded.start_at,
+        end_at = excluded.end_at,
+        duration_min = excluded.duration_min,
+        start_soc = excluded.start_soc,
+        end_soc = excluded.end_soc,
+        start_range_km = excluded.start_range_km,
+        end_range_km = excluded.end_range_km,
+        start_mileage = excluded.start_mileage,
+        end_mileage = excluded.end_mileage,
+        energy_kwh = excluded.energy_kwh,
+        energy_source = excluded.energy_source,
+        max_power_w = excluded.max_power_w,
+        station_name = excluded.station_name,
+        address = excluded.address,
+        lat = excluded.lat,
+        lng = excluded.lng,
+        geofence_id = excluded.geofence_id,
+        geofence_name = excluded.geofence_name,
+        order_no = excluded.order_no,
+        order_cost = excluded.order_cost,
+        geofence_cost = excluded.geofence_cost,
+        manual_cost = excluded.manual_cost,
+        cost = excluded.cost,
+        cost_source = excluded.cost_source,
+        notes = excluded.notes,
+        confidence = excluded.confidence,
+        updated_at = excluded.updated_at";
 const GEOFENCE_COLUMNS: &str = "id, profile, vehicle_id, name, lat, lng, radius_m, cost_per_kwh, \
     cost_per_minute, session_fee, notes, created_at, updated_at";
 
@@ -66,6 +106,13 @@ pub struct EnergySyncResult {
     pub charge: u32,
     pub swap: u32,
     pub samples: u32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SwapSyncResult {
+    pub upserted: u32,
+    pub merged: u32,
+    pub ignored: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -530,6 +577,360 @@ fn round_bucket(bucket: &EnergySummaryBucket) -> EnergySummaryBucket {
     }
 }
 
+fn finite_or_null(value: Option<f64>) -> Option<f64> {
+    value.filter(|v| v.is_finite())
+}
+
+fn js_string(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Number(number)) => number.to_string(),
+        Some(Value::Bool(flag)) => flag.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn location_text(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Number(number)) if number.as_f64().is_some_and(|v| v.is_finite()) => {
+            number.to_string()
+        }
+        _ => String::new(),
+    }
+}
+
+fn short_station_name(address: &str) -> String {
+    const SUFFIX: &str = "蔚来换电站";
+    let stripped = match address.strip_suffix(SUFFIX) {
+        Some(head) => head.trim_end(),
+        None => address,
+    };
+    stripped.trim().to_string()
+}
+
+fn safe_order_location(order: &Value) -> String {
+    let resource_address = location_text(order.get("resourceAddress"));
+    let pick_up_name = location_text(order.get("pickUpName"));
+    let return_name = location_text(order.get("returnName"));
+    let address = location_text(order.get("address"));
+    if !resource_address.is_empty() {
+        return short_station_name(&resource_address);
+    }
+    if !pick_up_name.is_empty() && !return_name.is_empty() {
+        return format!(
+            "{} → {}",
+            short_station_name(&pick_up_name),
+            short_station_name(&return_name)
+        );
+    }
+    if !pick_up_name.is_empty() {
+        return short_station_name(&pick_up_name);
+    }
+    if !return_name.is_empty() {
+        return short_station_name(&return_name);
+    }
+    if !address.is_empty() {
+        return address;
+    }
+    if let Some(ext) = order.get("extendInfo").and_then(Value::as_object) {
+        if let Some(dealer) = ext.get("dealer_info").and_then(Value::as_object) {
+            let name = location_text(dealer.get("dealer_name"));
+            if !name.is_empty() {
+                return name;
+            }
+        }
+        if let Some(location) = ext
+            .get("expected_service_location")
+            .and_then(Value::as_object)
+        {
+            let poi_name = location_text(location.get("poi_name"));
+            if !poi_name.is_empty() {
+                return poi_name;
+            }
+            let poi_address = location_text(location.get("poi_address"));
+            if !poi_address.is_empty() {
+                return poi_address;
+            }
+        }
+    }
+    "—".to_string()
+}
+
+fn order_finish_raw(order: &Value) -> Option<&Value> {
+    order
+        .get("extendInfo")?
+        .as_object()?
+        .get("order_finish_info")?
+        .as_object()?
+        .get("finish_time")
+}
+
+fn epoch_ms(value: Option<&Value>) -> Option<i64> {
+    let raw = match value? {
+        Value::Number(number) => number.as_f64()?,
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            trimmed.parse::<f64>().ok()?
+        }
+        _ => return None,
+    };
+    if !raw.is_finite() || raw <= 0.0 {
+        return None;
+    }
+    let ms = if raw < 1e11 { raw * 1000.0 } else { raw };
+    Some(ms as i64)
+}
+
+fn is_eligible_swap_order(order: &Value) -> bool {
+    if order.get("orderType").and_then(Value::as_str) != Some("pe_shaman_change") {
+        return false;
+    }
+    let status = js_string(order.get("orderStatus"));
+    let status = status.trim();
+    let name = js_string(order.get("orderStatusName"));
+    let cancelled =
+        status == "255" || status == "900" || name.contains("取消") || name.contains("终止");
+    if cancelled {
+        return false;
+    }
+    status == "100" || status == "1000" || name.contains("完成") || name.contains("已支付")
+}
+
+fn parse_order_cost(order: &Value) -> Option<f64> {
+    match order.get("priceCash") {
+        Some(Value::String(raw)) => {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                if let Ok(value) = trimmed.parse::<f64>() {
+                    if value.is_finite() && value >= 0.0 {
+                        return Some(value);
+                    }
+                }
+            }
+        }
+        Some(Value::Number(number)) => {
+            if let Some(value) = number.as_f64() {
+                if value.is_finite() && value >= 0.0 {
+                    return Some(value);
+                }
+            }
+        }
+        _ => {}
+    }
+    let payment = order
+        .get("extendInfo")
+        .and_then(Value::as_object)
+        .and_then(|ext| ext.get("paymentInfo"))
+        .and_then(Value::as_array)?;
+    let mut amounts = Vec::new();
+    for item in payment {
+        let Some(item) = item.as_object() else {
+            continue;
+        };
+        let Some(amount) = item.get("amount").and_then(Value::as_f64) else {
+            continue;
+        };
+        if amount.is_finite() {
+            amounts.push(amount);
+        }
+    }
+    if amounts.is_empty() {
+        None
+    } else {
+        Some(round2(amounts.iter().sum()))
+    }
+}
+
+fn interval_gap(a_start: i64, a_end: i64, b_start: i64, b_end: i64) -> i64 {
+    (a_start.max(b_start) - a_end.min(b_end)).max(0)
+}
+
+fn interval_overlap(a_start: i64, a_end: i64, b_start: i64, b_end: i64) -> i64 {
+    a_end.min(b_end) - a_start.max(b_start)
+}
+
+fn has_soc_rise(start_soc: Option<f64>, end_soc: Option<f64>) -> bool {
+    match (start_soc, end_soc) {
+        (Some(start), Some(end)) if start.is_finite() && end.is_finite() => end > start,
+        _ => false,
+    }
+}
+
+fn is_coherent_swap_energy(
+    energy_kwh: Option<f64>,
+    start_soc: Option<f64>,
+    end_soc: Option<f64>,
+) -> bool {
+    energy_kwh.is_some() && has_soc_rise(start_soc, end_soc)
+}
+
+fn swap_confidence(has_finish: bool, has_soc_bracket: bool) -> Confidence {
+    if has_finish && has_soc_bracket {
+        Confidence::High
+    } else if has_finish || has_soc_bracket {
+        Confidence::Medium
+    } else {
+        Confidence::Low
+    }
+}
+
+fn pick_provisional_swap<'a>(
+    rows: &'a [EnergySessionRecord],
+    deleted: &BTreeSet<String>,
+    order_start: i64,
+    order_end: i64,
+) -> Option<&'a EnergySessionRecord> {
+    let mut best: Option<(&'a EnergySessionRecord, i64, i64)> = None;
+    for row in rows {
+        if deleted.contains(&row.id) {
+            continue;
+        }
+        let p_start = row.start_at;
+        let p_end = row.end_at.unwrap_or(row.start_at);
+        let gap = interval_gap(p_start, p_end, order_start, order_end);
+        if gap > SWAP_MATCH_GAP_MS {
+            continue;
+        }
+        let overlap = interval_overlap(p_start, p_end, order_start, order_end);
+        let better = match best {
+            None => true,
+            Some((best_row, best_overlap, best_gap)) => {
+                overlap > best_overlap
+                    || (overlap == best_overlap && gap < best_gap)
+                    || (overlap == best_overlap && gap == best_gap && p_start < best_row.start_at)
+                    || (overlap == best_overlap
+                        && gap == best_gap
+                        && p_start == best_row.start_at
+                        && row.id < best_row.id)
+            }
+        };
+        if better {
+            best = Some((row, overlap, gap));
+        }
+    }
+    best.map(|(row, _, _)| row)
+}
+
+fn pick_swap_location(
+    rows: &[VehicleLogPosition],
+    window_start: i64,
+    window_end: i64,
+) -> Option<(f64, f64)> {
+    let mut best: Option<(f64, f64)> = None;
+    let mut best_score: i128 = i128::MAX;
+    for pos in rows {
+        let lat = finite_or_null(pos.lat);
+        let lng = finite_or_null(pos.lng);
+        if !nio_core::is_valid_gps(lat, lng) {
+            continue;
+        }
+        let in_window = pos.ts >= window_start && pos.ts <= window_end;
+        let preferred = in_window || pos.vehicle_state == Some(4.0);
+        let distance = if in_window {
+            0
+        } else if pos.ts < window_start {
+            window_start - pos.ts
+        } else {
+            pos.ts - window_end
+        };
+        let score = if preferred {
+            distance as i128
+        } else {
+            1_000_000_000_000_i128 + distance as i128
+        };
+        if score < best_score {
+            best_score = score;
+            best = Some((lat.unwrap_or_default(), lng.unwrap_or_default()));
+        }
+    }
+    best
+}
+
+fn merge_energy_samples(existing: &[EnergySample], incoming: &[EnergySample]) -> Vec<EnergySample> {
+    let mut by_time: BTreeMap<i64, EnergySample> = BTreeMap::new();
+    for sample in existing {
+        by_time.insert(sample.sampled_at, sample.clone());
+    }
+    for sample in incoming {
+        by_time.insert(sample.sampled_at, sample.clone());
+    }
+    by_time.into_values().collect()
+}
+
+fn same_energy_sample(a: &EnergySample, b: &EnergySample) -> bool {
+    a.sampled_at == b.sampled_at
+        && a.power_w == b.power_w
+        && a.soc == b.soc
+        && a.range_km == b.range_km
+        && a.inside_temp == b.inside_temp
+        && a.outside_temp == b.outside_temp
+}
+
+fn energy_samples_changed(before: &[EnergySample], after: &[EnergySample]) -> bool {
+    if before.len() != after.len() {
+        return true;
+    }
+    after
+        .iter()
+        .zip(before.iter())
+        .any(|(new, old)| !same_energy_sample(old, new))
+}
+
+fn load_session_by_id(
+    conn: &Connection,
+    profile: &str,
+    vehicle_id: &str,
+    id: &str,
+) -> Result<Option<EnergySessionRecord>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {SESSION_COLUMNS} FROM energy_sessions
+         WHERE id = ?1 AND profile = ?2 AND vehicle_id = ?3"
+    ))?;
+    Ok(stmt
+        .query_row(params![id, profile, vehicle_id], row_to_session)
+        .optional()?)
+}
+
+fn load_provisional_swaps(
+    conn: &Connection,
+    profile: &str,
+    vehicle_id: &str,
+) -> Result<Vec<EnergySessionRecord>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {SESSION_COLUMNS} FROM energy_sessions
+         WHERE profile = ?1 AND vehicle_id = ?2 AND kind = 'swap'
+           AND source = 'positions' AND order_no IS NULL"
+    ))?;
+    let rows = stmt.query_map(params![profile, vehicle_id], row_to_session)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn load_positions_range(
+    conn: &Connection,
+    profile: &str,
+    vehicle_id: &str,
+    start: i64,
+    end: i64,
+) -> Result<Vec<VehicleLogPosition>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {POSITION_COLUMNS} FROM positions
+         WHERE profile = ?1 AND vehicle_id = ?2 AND sampled_at >= ?3 AND sampled_at <= ?4
+         ORDER BY sampled_at ASC"
+    ))?;
+    let rows = stmt.query_map(params![profile, vehicle_id, start, end], |row| {
+        row_to_position(row, profile, vehicle_id)
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+struct SwapApplyOutcome {
+    merged_provisional: Option<String>,
+}
+
 impl Store {
     pub fn create_geofence(
         &self,
@@ -794,6 +1195,503 @@ impl Store {
             swap,
             samples: samples_written as u32,
         })
+    }
+
+    pub fn sync_swap_orders_from_db(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        now: i64,
+    ) -> Result<SwapSyncResult> {
+        let orders: Vec<Value> = self
+            .load_profile_orders(profile)?
+            .into_iter()
+            .filter(|order| {
+                order.get("orderType").and_then(Value::as_str) == Some("pe_shaman_change")
+            })
+            .collect();
+        if orders.is_empty() {
+            return Ok(SwapSyncResult::default());
+        }
+        let result = self.sync_swap_orders_tx(profile, vehicle_id, &orders, now)?;
+        if result.upserted > 0 {
+            self.recompute_energy_costs(profile, vehicle_id, now)?;
+        }
+        Ok(result)
+    }
+
+    fn sync_swap_orders_tx(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        orders: &[Value],
+        now: i64,
+    ) -> Result<SwapSyncResult> {
+        let mut result = SwapSyncResult::default();
+        if orders.is_empty() {
+            return Ok(result);
+        }
+        let usable_kwh = self
+            .read_usable_kwh(profile, vehicle_id)?
+            .filter(|value| value.is_finite() && *value > 0.0)
+            .unwrap_or(DEFAULT_USABLE_KWH);
+        let fences = load_geofences(&self.conn, profile, vehicle_id)?;
+        let provisional_rows = load_provisional_swaps(&self.conn, profile, vehicle_id)?;
+        let mut deleted_provisional = BTreeSet::new();
+        self.conn.execute_batch("BEGIN")?;
+        let outcome: Result<()> = (|| {
+            for raw in orders {
+                if !raw.is_object() {
+                    result.ignored += 1;
+                    continue;
+                }
+                self.conn.execute_batch("SAVEPOINT energy_swap_order")?;
+                match self.apply_swap_order(
+                    profile,
+                    vehicle_id,
+                    raw,
+                    now,
+                    usable_kwh,
+                    &fences,
+                    &provisional_rows,
+                    &deleted_provisional,
+                ) {
+                    Ok(Some(written)) => {
+                        self.conn
+                            .execute_batch("RELEASE SAVEPOINT energy_swap_order")?;
+                        result.upserted += 1;
+                        if let Some(provisional_id) = written.merged_provisional {
+                            deleted_provisional.insert(provisional_id);
+                            result.merged += 1;
+                        }
+                    }
+                    Ok(None) => {
+                        self.conn
+                            .execute_batch("RELEASE SAVEPOINT energy_swap_order")?;
+                        result.ignored += 1;
+                    }
+                    Err(_) => {
+                        let _ = self
+                            .conn
+                            .execute_batch("ROLLBACK TO SAVEPOINT energy_swap_order");
+                        let _ = self
+                            .conn
+                            .execute_batch("RELEASE SAVEPOINT energy_swap_order");
+                        result.ignored += 1;
+                    }
+                }
+            }
+            Ok(())
+        })();
+        if let Err(err) = outcome {
+            let _ = self.conn.execute_batch("ROLLBACK");
+            return Err(err);
+        }
+        if let Err(err) = self.conn.execute_batch("COMMIT") {
+            let _ = self.conn.execute_batch("ROLLBACK");
+            return Err(err.into());
+        }
+        Ok(result)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn apply_swap_order(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        raw: &Value,
+        now: i64,
+        usable_kwh: f64,
+        fences: &[GeofenceRecord],
+        provisional_rows: &[EnergySessionRecord],
+        deleted_provisional: &BTreeSet<String>,
+    ) -> Result<Option<SwapApplyOutcome>> {
+        let order_no = js_string(raw.get("orderNo"));
+        let order_no = order_no.trim();
+        if order_no.is_empty()
+            || raw.get("orderType").and_then(Value::as_str) != Some("pe_shaman_change")
+        {
+            return Ok(None);
+        }
+        if !is_eligible_swap_order(raw) {
+            return Ok(None);
+        }
+        let Some(create_at) = epoch_ms(raw.get("createTime")) else {
+            return Ok(None);
+        };
+        let finish_at = epoch_ms(order_finish_raw(raw)).filter(|finish| *finish >= create_at);
+        let raw_address = safe_order_location(raw);
+        let address = if raw_address.is_empty() || raw_address == "—" {
+            None
+        } else {
+            let trimmed = raw_address.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        };
+        let station_name = address.as_deref().and_then(|value| {
+            let name = short_station_name(value);
+            if name.is_empty() {
+                None
+            } else {
+                Some(name)
+            }
+        });
+        let order_cost = parse_order_cost(raw);
+        let id = format!("swap:{profile}:{vehicle_id}:{order_no}");
+        let existing = load_session_by_id(&self.conn, profile, vehicle_id, &id)?;
+        let existing_samples = match &existing {
+            Some(_) => load_samples(&self.conn, profile, vehicle_id, &id)?,
+            None => Vec::new(),
+        };
+        let order_end = finish_at.unwrap_or(create_at + SWAP_DEFAULT_WINDOW_MS);
+        let provisional =
+            pick_provisional_swap(provisional_rows, deleted_provisional, create_at, order_end);
+        let merged_provisional: Option<String>;
+        let (
+            end_at,
+            start_soc,
+            end_soc,
+            start_range_km,
+            end_range_km,
+            start_mileage,
+            end_mileage,
+            energy_kwh,
+            energy_source,
+            max_power_w,
+            lat,
+            lng,
+            manual_cost,
+            notes,
+            has_soc_bracket,
+            samples_to_write,
+        ) = if let Some(provisional) = provisional {
+            let existing_ref = existing.as_ref();
+            let end_at = finish_at
+                .or(provisional.end_at)
+                .or_else(|| existing_ref.and_then(|row| row.end_at));
+            let start_range_km = existing_ref
+                .and_then(|row| row.start_range_km)
+                .or(provisional.start_range_km);
+            let end_range_km = existing_ref
+                .and_then(|row| row.end_range_km)
+                .or(provisional.end_range_km);
+            let start_mileage = existing_ref
+                .and_then(|row| row.start_mileage)
+                .or(provisional.start_mileage);
+            let end_mileage = existing_ref
+                .and_then(|row| row.end_mileage)
+                .or(provisional.end_mileage);
+            let max_power_w = existing_ref
+                .and_then(|row| row.max_power_w)
+                .or(provisional.max_power_w);
+            let lat = existing_ref.and_then(|row| row.lat).or(provisional.lat);
+            let lng = existing_ref.and_then(|row| row.lng).or(provisional.lng);
+            let manual_cost = existing_ref
+                .and_then(|row| row.manual_cost)
+                .or(provisional.manual_cost);
+            let notes = existing_ref
+                .and_then(|row| row.notes.clone())
+                .or_else(|| provisional.notes.clone());
+            let provisional_samples =
+                load_samples(&self.conn, profile, vehicle_id, &provisional.id)?;
+            let provisional_coherent = provisional_samples.len() >= 2
+                && is_coherent_swap_energy(
+                    provisional.energy_kwh,
+                    provisional.start_soc,
+                    provisional.end_soc,
+                );
+            let (start_soc, end_soc, energy_kwh, energy_source, has_soc_bracket) = if existing_ref
+                .is_some_and(|row| {
+                    is_coherent_swap_energy(row.energy_kwh, row.start_soc, row.end_soc)
+                }) {
+                let row = existing_ref.expect("checked existing");
+                (
+                    row.start_soc,
+                    row.end_soc,
+                    row.energy_kwh,
+                    row.energy_source,
+                    true,
+                )
+            } else if provisional_coherent {
+                (
+                    provisional.start_soc,
+                    provisional.end_soc,
+                    provisional.energy_kwh,
+                    provisional.energy_source,
+                    true,
+                )
+            } else {
+                let use_provisional_soc = provisional.start_soc.is_some()
+                    || provisional.end_soc.is_some()
+                    || existing_ref.is_none();
+                let (start_soc, end_soc) = if use_provisional_soc {
+                    (provisional.start_soc, provisional.end_soc)
+                } else {
+                    let row = existing_ref.expect("checked existing");
+                    (row.start_soc, row.end_soc)
+                };
+                (start_soc, end_soc, None, EnergySource::None, false)
+            };
+            let merged_samples = merge_energy_samples(&existing_samples, &provisional_samples);
+            let samples_to_write = if energy_samples_changed(&existing_samples, &merged_samples) {
+                Some(merged_samples)
+            } else {
+                None
+            };
+            merged_provisional = Some(provisional.id.clone());
+            (
+                end_at,
+                start_soc,
+                end_soc,
+                start_range_km,
+                end_range_km,
+                start_mileage,
+                end_mileage,
+                energy_kwh,
+                energy_source,
+                max_power_w,
+                lat,
+                lng,
+                manual_cost,
+                notes,
+                has_soc_bracket,
+                samples_to_write,
+            )
+        } else {
+            let existing_ref = existing.as_ref();
+            let default_window_end = create_at + SWAP_DEFAULT_WINDOW_MS;
+            let end_at = finish_at.or_else(|| existing_ref.and_then(|row| row.end_at));
+            let lower = create_at - SWAP_SOC_BRACKET_MS;
+            let upper = end_at.unwrap_or(default_window_end) + SWAP_SOC_BRACKET_MS;
+            let bracket = load_positions_range(&self.conn, profile, vehicle_id, lower, upper)?;
+            let before = bracket.iter().rev().find(|pos| pos.ts <= create_at);
+            let after_start = end_at.unwrap_or(create_at);
+            let after = bracket.iter().find(|pos| pos.ts >= after_start);
+            let before_soc = before.and_then(|pos| finite_or_null(pos.soc));
+            let after_soc = after.and_then(|pos| finite_or_null(pos.soc));
+            let (bracket_start_soc, bracket_end_soc, bracket_energy) = match (before_soc, after_soc)
+            {
+                (Some(before), Some(after)) if after > before => (
+                    Some(before),
+                    Some(after),
+                    Some(round2(((after - before) / 100.0) * usable_kwh)),
+                ),
+                _ => (None, None, None),
+            };
+            let window_end = end_at.unwrap_or(default_window_end);
+            let picked = pick_swap_location(&bracket, create_at, window_end);
+            let start_range_km = existing_ref.and_then(|row| row.start_range_km);
+            let end_range_km = existing_ref.and_then(|row| row.end_range_km);
+            let start_mileage = existing_ref.and_then(|row| row.start_mileage);
+            let end_mileage = existing_ref.and_then(|row| row.end_mileage);
+            let max_power_w = existing_ref.and_then(|row| row.max_power_w);
+            let lat = picked
+                .map(|(lat, _)| lat)
+                .or_else(|| existing_ref.and_then(|row| row.lat));
+            let lng = picked
+                .map(|(_, lng)| lng)
+                .or_else(|| existing_ref.and_then(|row| row.lng));
+            let manual_cost = existing_ref.and_then(|row| row.manual_cost);
+            let notes = existing_ref.and_then(|row| row.notes.clone());
+            let (start_soc, end_soc, energy_kwh, energy_source, has_soc_bracket) =
+                if let Some(energy) = bracket_energy {
+                    (
+                        bracket_start_soc,
+                        bracket_end_soc,
+                        Some(energy),
+                        EnergySource::SocDelta,
+                        true,
+                    )
+                } else if existing_ref.is_some_and(|row| {
+                    is_coherent_swap_energy(row.energy_kwh, row.start_soc, row.end_soc)
+                }) {
+                    let row = existing_ref.expect("checked existing");
+                    (
+                        row.start_soc,
+                        row.end_soc,
+                        row.energy_kwh,
+                        row.energy_source,
+                        true,
+                    )
+                } else if before_soc.is_some() && after_soc.is_some() {
+                    (before_soc, after_soc, None, EnergySource::None, false)
+                } else {
+                    (
+                        existing_ref.and_then(|row| row.start_soc),
+                        existing_ref.and_then(|row| row.end_soc),
+                        None,
+                        EnergySource::None,
+                        false,
+                    )
+                };
+            let sample_start = create_at - 5 * 60_000;
+            let sample_end = end_at.unwrap_or(create_at + 20 * 60_000) + 5 * 60_000;
+            let nearby_samples: Vec<EnergySample> = bracket
+                .iter()
+                .filter(|pos| pos.ts >= sample_start && pos.ts <= sample_end)
+                .map(sample_from_position)
+                .collect();
+            let samples_to_write = if existing_ref.is_some()
+                && !existing_samples.is_empty()
+                && nearby_samples.is_empty()
+            {
+                None
+            } else {
+                Some(nearby_samples)
+            };
+            merged_provisional = None;
+            (
+                end_at,
+                start_soc,
+                end_soc,
+                start_range_km,
+                end_range_km,
+                start_mileage,
+                end_mileage,
+                energy_kwh,
+                energy_source,
+                max_power_w,
+                lat,
+                lng,
+                manual_cost,
+                notes,
+                has_soc_bracket,
+                samples_to_write,
+            )
+        };
+
+        let duration_min = duration_min_of(create_at, end_at);
+        let confidence = swap_confidence(finish_at.is_some(), has_soc_bracket);
+        let fence = match_geofence(fences, lat, lng);
+        let geofence_cost = fence.map(|fence| {
+            calculate_geofence_cost(energy_kwh, duration_min.map(|value| value as f64), fence)
+        });
+        let (cost, cost_source) = effective_cost(manual_cost, order_cost, geofence_cost);
+        let created_at = existing.as_ref().map(|row| row.created_at).unwrap_or(now);
+        self.conn.execute(
+            ORDER_SESSION_UPSERT,
+            params![
+                &id,
+                profile,
+                vehicle_id,
+                EnergyKind::Swap.as_str(),
+                SessionSource::SwapOrder.as_str(),
+                create_at,
+                end_at,
+                duration_min,
+                start_soc,
+                end_soc,
+                start_range_km,
+                end_range_km,
+                start_mileage,
+                end_mileage,
+                energy_kwh,
+                energy_source.as_str(),
+                max_power_w,
+                station_name.as_deref(),
+                address.as_deref(),
+                lat,
+                lng,
+                fence.map(|fence| fence.id.as_str()),
+                fence.map(|fence| fence.name.as_str()),
+                order_no,
+                order_cost,
+                geofence_cost,
+                manual_cost,
+                cost,
+                cost_source.as_str(),
+                "CNY",
+                notes.as_deref(),
+                confidence.as_str(),
+                created_at,
+                now,
+            ],
+        )?;
+        if let Some(samples) = &samples_to_write {
+            replace_samples(&self.conn, profile, vehicle_id, &id, samples)?;
+        }
+        if let Some(provisional_id) = &merged_provisional {
+            self.conn.execute(
+                "DELETE FROM energy_samples WHERE session_id = ?1 AND profile = ?2 AND vehicle_id = ?3",
+                params![provisional_id, profile, vehicle_id],
+            )?;
+            self.conn.execute(
+                "DELETE FROM energy_sessions WHERE id = ?1 AND profile = ?2 AND vehicle_id = ?3",
+                params![provisional_id, profile, vehicle_id],
+            )?;
+        }
+        Ok(Some(SwapApplyOutcome { merged_provisional }))
+    }
+
+    pub fn override_energy_cost(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        id: &str,
+        cost: Option<f64>,
+        notes: Option<Option<String>>,
+        now: i64,
+    ) -> Result<Option<EnergySessionRecord>> {
+        if let Some(value) = cost {
+            if !value.is_finite() || value < 0.0 || value > 1e9 {
+                return Err(StoreError::Invalid("费用必须是非负数字".to_string()));
+            }
+        }
+        let notes_value = match notes {
+            None => None,
+            Some(None) => Some(None),
+            Some(Some(raw)) => {
+                let trimmed = raw.trim();
+                if js_len(trimmed) > 500 {
+                    return Err(StoreError::Invalid("备注过长".to_string()));
+                }
+                Some(if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                })
+            }
+        };
+        let Some(existing) = load_session_by_id(&self.conn, profile, vehicle_id, id)? else {
+            return Ok(None);
+        };
+        let next_notes = match notes_value {
+            Some(value) => value,
+            None => existing.notes.clone(),
+        };
+        let fences = load_geofences(&self.conn, profile, vehicle_id)?;
+        let fence = match_geofence(&fences, existing.lat, existing.lng);
+        let geofence_cost = fence.map(|fence| {
+            calculate_geofence_cost(
+                existing.energy_kwh,
+                existing.duration_min.map(|value| value as f64),
+                fence,
+            )
+        });
+        let (cost_value, cost_source) = effective_cost(cost, existing.order_cost, geofence_cost);
+        self.conn.execute(
+            "UPDATE energy_sessions
+             SET manual_cost = ?1, notes = ?2, geofence_id = ?3, geofence_name = ?4,
+                 geofence_cost = ?5, cost = ?6, cost_source = ?7, updated_at = ?8
+             WHERE id = ?9 AND profile = ?10 AND vehicle_id = ?11",
+            params![
+                cost,
+                next_notes,
+                fence.map(|fence| fence.id.as_str()),
+                fence.map(|fence| fence.name.as_str()),
+                geofence_cost,
+                cost_value,
+                cost_source.as_str(),
+                now,
+                id,
+                profile,
+                vehicle_id,
+            ],
+        )?;
+        load_session_by_id(&self.conn, profile, vehicle_id, id)
     }
 
     pub fn list_energy_sessions(

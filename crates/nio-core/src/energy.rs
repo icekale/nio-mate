@@ -11,6 +11,9 @@ use crate::vehicle_log::{
 
 pub const CHARGE_MAX_GAP_MS: i64 = 2 * 60 * 60 * 1000;
 pub const SWAP_MAX_GAP_MS: i64 = 30 * 60 * 1000;
+pub const SWAP_MATCH_GAP_MS: i64 = 10 * 60 * 1000;
+pub const SWAP_SOC_BRACKET_MS: i64 = 60 * 60 * 1000;
+pub const SWAP_DEFAULT_WINDOW_MS: i64 = 10 * 60 * 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -210,7 +213,7 @@ fn last_finite(values: &[Option<f64>]) -> Option<f64> {
         .find(|v| v.is_finite())
 }
 
-fn sample_from_position(pos: &VehicleLogPosition) -> EnergySample {
+pub fn sample_from_position(pos: &VehicleLogPosition) -> EnergySample {
     EnergySample {
         sampled_at: pos.ts,
         power_w: finite_or_null(pos.charging_power_w),
