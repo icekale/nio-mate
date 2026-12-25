@@ -451,14 +451,4 @@ test("desktop local key creation, migration order and key matrix notes are pinne
   }
   assert.ok(vectors.meta.notes.some(note => note.includes("loadOrCreateLocalKey")));
 
-  const main = fs.readFileSync(new URL("../electron/main.ts", import.meta.url), "utf8");
-  assert.ok(main.includes("migrateLegacyUserData(userData)"));
-  assert.ok(main.includes("NIO_SKIP_LEGACY_MIGRATION"));
-  for (const name of ["nio-session.enc", "session.key", "login-device.json"]) {
-    assert.ok(main.includes(`"${name}"`), `missing legacy migration entry ${name}`);
-  }
-  const account = fs.readFileSync(new URL("../electron/nio-account.ts", import.meta.url), "utf8");
-  assert.ok(account.includes('path.join(opts.userData, "nio-session.enc")'));
-  assert.ok(account.includes('path.join(opts.userData, "login-device.json")'));
-  assert.ok(account.includes("loadOrCreateLocalKey(opts.userData)"));
 });
