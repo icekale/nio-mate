@@ -1,5 +1,5 @@
 /** Each embedded page stays bound to the selected vehicle, including after a switch in another tab. */
-export const workspaceKey = typeof window !== "undefined" && location.pathname === "/modules/index.html"
+export const workspaceKey = typeof window !== "undefined" && (location.pathname === "/modules/index.html" || location.pathname === "/react/index.html")
   ? new URLSearchParams(location.search).get("vehicle") : null;
 
 export function localFetch(path: string, init?: RequestInit) {

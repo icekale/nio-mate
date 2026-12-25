@@ -337,6 +337,7 @@ export interface AppServerOptions {
   envFile: string;
   enableScheduler?: boolean;
   deferInitialTick?: boolean;
+  skipVehicleScheduler?: boolean;
   onDataUpdated?: () => void;
 }
 
@@ -347,6 +348,7 @@ export interface AppServerHandle {
   reschedule: () => void;
   rescheduleVehicle: (immediate?: boolean) => void;
   armChangeSchedule: () => void;
+  rescheduleChange: (immediate?: boolean) => void;
   rescheduleCheckin: () => void;
   rescheduleWelfare: () => void;
 }
@@ -376,6 +378,7 @@ export function createAppServices(opts: AppServerOptions) {
         getChangeIntervalSec,
         getVehicleScheduleDetail,
         deferInitialTick: opts.deferInitialTick ?? false,
+        skipVehicle: opts.skipVehicleScheduler ?? false,
       })
     : null;
 
@@ -1000,6 +1003,7 @@ export function createAppServices(opts: AppServerOptions) {
     },
     rescheduleVehicle: (immediate = true) => scheduler?.rescheduleVehicle(immediate),
     armChangeSchedule: () => scheduler?.armChangeSchedule(),
+    rescheduleChange: (immediate = true) => scheduler?.rescheduleChange(immediate),
     rescheduleCheckin: () => checkinScheduler?.reschedule(),
     rescheduleWelfare: () => welfareScheduler?.reschedule(),
   };
@@ -1056,6 +1060,7 @@ export async function startAppServer(opts: AppServerOptions): Promise<AppServerH
     reschedule: services.reschedule,
     rescheduleVehicle: services.rescheduleVehicle,
     armChangeSchedule: services.armChangeSchedule,
+    rescheduleChange: services.rescheduleChange,
     rescheduleCheckin: services.rescheduleCheckin,
     rescheduleWelfare: services.rescheduleWelfare,
   };

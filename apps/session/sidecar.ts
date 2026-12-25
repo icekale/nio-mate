@@ -1,0 +1,118 @@
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { createAppServices } from "../../scripts/app-server.js";
+import { enrichVehicleFromExtraApis } from "../../scripts/vehicle-extra.js";
+import { NioSession, setDesktopSession } from "../../scripts/nio-session.js";
+import { AccountStore, type SavedAccount } from "./storage.js";
+
+const host = "127.0.0.1";
+const port = Number(process.env.NIO_SIDECAR_PORT ?? 17862);
+const dataRoot = process.env.NIO_DATA_DIR?.trim() || "/data";
+const keysDir = process.env.NIO_KEYS_DIR?.trim() || "/keys";
+const sessionFile = path.join(dataRoot, "session.enc");
+let store: AccountStore | undefined;
+
+let services: ReturnType<typeof createAppServices> | undefined;
+let profile = "";
+let mtime = -1;
+
+function readAccount(): SavedAccount | null {
+  if (!fs.existsSync(sessionFile)) return null;
+  try {
+    if (!store) store = new AccountStore(sessionFile, path.join(keysDir, "session.key"));
+    const stat = fs.statSync(sessionFile);
+    if (stat.mtimeMs === mtime) return null;
+    mtime = stat.mtimeMs;
+    return store.read();
+  } catch {
+    return null;
+  }
+}
+
+function apply(account: SavedAccount | null) {
+  const login = account && account.result !== "reauth" ? account.login : null;
+  const session = new NioSession(async () => null, () => {});
+  if (login) session.restore(login);
+  setDesktopSession(login ? session : null);
+  if (login) process.env.NIO_APP_MODE = "docker";
+  const nextProfile = login?.profile ?? "";
+  if (extraTimer) { clearInterval(extraTimer); extraTimer = undefined; }
+  if (!nextProfile) {
+    services?.stop();
+    services = undefined;
+    profile = "";
+    return;
+  }
+  if (services && nextProfile === profile) return;
+  if (extraTimer) { clearInterval(extraTimer); extraTimer = undefined; }
+  services?.stop();
+  profile = nextProfile;
+  services = createAppServices({
+    staticDir: "/app/web",
+    dataDir: path.join(dataRoot, "data"),
+    envFile: path.join(dataRoot, "profiles", nextProfile, "config.env"),
+    enableScheduler: true,
+    deferInitialTick: true,
+    skipVehicleScheduler: true,
+    onDataUpdated: () => {},
+  });
+  // The Rust daemon owns vehicle polling and renewal; the sidecar still needs
+  // the change-order schedule and the extra journey/daily APIs that the Rust
+  // poller does not call.
+  const created = services;
+  created.rescheduleChange(true);
+  void refreshExtra(created);
+  extraTimer = setInterval(() => void refreshExtra(created), EXTRA_INTERVAL_MS);
+  extraTimer.unref?.();
+}
+
+const EXTRA_INTERVAL_MS = 10 * 60_000;
+let extraTimer: ReturnType<typeof setInterval> | undefined;
+
+async function refreshExtra(owner: ReturnType<typeof createAppServices>) {
+  if (services !== owner) return;
+  try {
+    await enrichVehicleFromExtraApis({});
+  } catch (err) {
+    console.warn("[nio-sidecar] extra refresh failed", err instanceof Error ? err.message : err);
+  }
+}
+
+// Initial session load, then poll the encrypted session for updates written by the Rust daemon.
+apply(readAccount());
+setInterval(() => {
+  let changed = false;
+  try {
+    const stat = fs.statSync(sessionFile);
+    if (stat.mtimeMs !== mtime) {
+      mtime = stat.mtimeMs;
+      changed = true;
+    }
+  } catch {
+    if (mtime !== 0) {
+      mtime = 0;
+      changed = true;
+    }
+  }
+  if (changed) {
+    const account = readAccount();
+    if (account !== null || !fs.existsSync(sessionFile)) apply(account);
+  }
+}, 2000).unref();
+
+const server = http.createServer((req, res) => {
+  if (!services) {
+    res.writeHead(503, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: false, error: "sidecar_not_ready" }));
+    return;
+  }
+  void services.handle(req, res);
+});
+server.listen(port, host, () => {
+  console.log(`[nio-sidecar] listening on http://${host}:${port}`);
+});
+process.once("SIGTERM", () => {
+  services?.stop();
+  server.close(() => process.exit(0));
+});
