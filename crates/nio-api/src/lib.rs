@@ -1,6 +1,7 @@
 pub mod guards;
 pub mod server;
 pub mod session;
+pub mod workspace;
 
 pub use guards::{
     auth_cookie_header, local_request, login_csp, login_page, may_access, module_csp, page_csp,
@@ -11,3 +12,4 @@ pub use server::{
     WorkspaceHandler, WorkspaceRequest, WorkspaceResponse,
 };
 pub use session::{is_session_route, Phase, SessionCore};
+pub use workspace::StoreWorkspace;

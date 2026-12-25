@@ -1,0 +1,226 @@
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use nio_api::*;
+use nio_core::{VehicleLogPosition, DEFAULT_USABLE_KWH};
+use nio_store::Store;
+use serde_json::Value;
+use std::sync::Arc;
+use tower::ServiceExt;
+
+const PROFILE: &str = "c6c289e49e9c05b214586038";
+const VEHICLE: &str = "vehicle-1";
+const KEY: &str = "55a9ba452fda01959a6639e7";
+
+fn temp_root() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("nio-api-ws-{}", nio_auth::random_uuid()));
+    std::fs::create_dir_all(dir.join("web")).unwrap();
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    std::fs::write(dir.join("web/index.html"), "ok").unwrap();
+    dir
+}
+
+fn account() -> nio_auth::SavedAccount {
+    let vectors: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/session/vectors.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    serde_json::from_value(vectors["shapes"]["savedAccount"].clone()).unwrap()
+}
+
+fn pos(ts: i64, lat: f64, lng: f64, soc: f64, mileage: f64, state: f64) -> VehicleLogPosition {
+    VehicleLogPosition {
+        profile: Some(PROFILE.into()),
+        vehicle_id: VEHICLE.into(),
+        ts,
+        lat: Some(lat),
+        lng: Some(lng),
+        soc: Some(soc),
+        range_km: Some(300.0),
+        actual_range_km: None,
+        mileage: Some(mileage),
+        vehicle_state: Some(state),
+        charge_state: Some(0.0),
+        charging_power_w: None,
+        inside_temp: None,
+        outside_temp: None,
+        software_version: None,
+    }
+}
+
+fn app_with_store() -> (axum::Router, std::path::PathBuf) {
+    let root = temp_root();
+    let store = Store::open_file(&root.join("nio-mate.db")).unwrap();
+    let _ = DEFAULT_USABLE_KWH;
+    // One drive window.
+    store
+        .record_vehicle_log(&pos(1_700_000_000_000, 31.2, 121.4, 80.0, 1000.0, 1.0))
+        .unwrap();
+    store
+        .record_vehicle_log(&pos(1_700_000_060_000, 31.21, 121.41, 79.0, 1002.0, 1.0))
+        .unwrap();
+    store
+        .record_vehicle_log(&pos(1_700_000_600_000, 31.21, 121.41, 79.0, 1002.0, 0.0))
+        .unwrap();
+    let state = build_state(
+        SessionCore::memory(Some(account())),
+        "",
+        Arc::new(StoreWorkspace::new(store, PROFILE, VEHICLE)),
+        root.join("web"),
+        root.join("data"),
+    );
+    (router(state), root)
+}
+
+fn req(method: &str, uri: &str, body: &str) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("host", "127.0.0.1:17861")
+        .header("x-vehicle", KEY)
+        .header("origin", "http://127.0.0.1:17861")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+async fn json_of(response: axum::response::Response) -> Value {
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+}
+
+#[tokio::test]
+async fn store_workspace_serves_core_routes() {
+    let (app, root) = app_with_store();
+
+    let res = app
+        .clone()
+        .oneshot(req("GET", "/api/drives", ""))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = json_of(res).await;
+    assert_eq!(body["ok"], true);
+    let drive_id = body["drives"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(body["drives"].as_array().unwrap().len(), 1);
+
+    let res = app
+        .clone()
+        .oneshot(req("GET", &format!("/api/drives/{drive_id}"), ""))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let detail = json_of(res).await;
+    assert_eq!(detail["drive"]["id"], drive_id);
+    assert!(detail["positions"].as_array().unwrap().len() >= 2);
+
+    let res = app
+        .clone()
+        .oneshot(req("GET", "/api/vehicle-states", ""))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(json_of(res).await["states"].is_array());
+
+    let res = app
+        .clone()
+        .oneshot(req("GET", "/api/analytics", ""))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(json_of(res).await["summary"]["profile"], PROFILE);
+
+    let res = app
+        .clone()
+        .oneshot(req("GET", "/api/energy-summary", ""))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(json_of(res).await["ok"], true);
+
+    let res = app
+        .clone()
+        .oneshot(req("GET", "/api/energy-summary?kind=bad", ""))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    let res = app
+        .clone()
+        .oneshot(req("GET", "/api/energy-sessions?limit=abc", ""))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    let res = app
+        .clone()
+        .oneshot(req(
+            "PUT",
+            "/api/car-settings",
+            r#"{"usableKwh":75.5,"lfpBattery":true}"#,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = json_of(res).await;
+    assert_eq!(body["settings"]["usableKwh"], 75.5);
+    assert_eq!(body["settings"]["lfpBattery"], true);
+    let res = app
+        .clone()
+        .oneshot(req("GET", "/api/car-settings", ""))
+        .await
+        .unwrap();
+    assert_eq!(json_of(res).await["settings"]["usableKwh"], 75.5);
+
+    let res = app
+        .clone()
+        .oneshot(req(
+            "PUT",
+            "/api/global-settings",
+            r#"{"unitOfLength":"mi","themeMode":"dark"}"#,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = json_of(res).await;
+    assert_eq!(body["settings"]["unitOfLength"], "mi");
+    assert_eq!(body["settings"]["themeMode"], "dark");
+
+    let res = app
+        .clone()
+        .oneshot(req(
+            "POST",
+            "/api/geofences",
+            r#"{"name":"Home","lat":31.2,"lng":121.4,"radiusM":100,"costPerKwh":0.5}"#,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let created = json_of(res).await;
+    assert_eq!(created["geofence"]["name"], "Home");
+    let res = app
+        .clone()
+        .oneshot(req("GET", "/api/geofences", ""))
+        .await
+        .unwrap();
+    assert_eq!(json_of(res).await["geofences"].as_array().unwrap().len(), 1);
+
+    let res = app
+        .clone()
+        .oneshot(req("POST", "/api/geofences", r#"{"name":"bad"}"#))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    let res = app
+        .clone()
+        .oneshot(req("GET", "/api/unknown", ""))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    std::fs::remove_dir_all(root).unwrap();
+}

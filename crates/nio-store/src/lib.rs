@@ -73,6 +73,7 @@ pub use energy::{
     EnergySummary, EnergySummaryBucket, EnergySummaryQuery, EnergySyncResult, GeofenceInput,
     SwapSyncResult,
 };
+pub use nio_core::EnergyKind;
 pub use retention::PruneSnapshotsResult;
 pub use settings::{CarSettings, CarSettingsPatch, GlobalSettings, GlobalSettingsPatch};
 
