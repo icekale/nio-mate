@@ -49,7 +49,7 @@ export function setCachedGeocode(lat: number, lng: number, address: string): voi
   writeCache(cache);
 }
 
-/** 向高德查询地名；失败时抛出可直接显示的原因。lat/lng 为 GCJ-02 坐标 */
+/** 查询地名：填写了高德 Key 时用高德，否则用 OpenStreetMap；失败时抛出可直接显示的原因。lat/lng 为 GCJ-02 坐标 */
 export async function lookUpAddress(lat: number, lng: number): Promise<string> {
   const res = await localFetch(`/api/geocode/reverse?lat=${lat}&lng=${lng}`);
   const body = (await res.json().catch(() => ({}))) as { address?: string; message?: string };

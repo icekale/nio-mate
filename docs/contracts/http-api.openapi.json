@@ -770,7 +770,7 @@
     "/api/geocode/reverse": {
       "get": {
         "tags": ["observability"],
-        "summary": "高德逆地理编码",
+        "summary": "逆地理编码（高德或 OpenStreetMap）",
         "parameters": [
           { "name": "lat", "in": "query", "required": false, "description": "纬度；源码用 Number(...) 解析，缺省按 0", "schema": { "type": "number" } },
           { "name": "lng", "in": "query", "required": false, "description": "经度；源码用 Number(...) 解析，缺省按 0", "schema": { "type": "number" } }
@@ -785,10 +785,6 @@
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
           },
           "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": {
-            "description": "amap_not_configured（未配置 NIO_AMAP_WEB_SERVICE_KEY）",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
-          },
           "500": { "$ref": "#/components/responses/InternalError" },
           "502": { "$ref": "#/components/responses/BadGateway" }
         }
@@ -1068,7 +1064,7 @@
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
       },
       "NotFound": {
-        "description": "资源不存在：{ ok: false, error: \"not_found\" }（个别路由为 unknown_angle / amap_not_configured）。",
+        "description": "资源不存在：{ ok: false, error: \"not_found\" }（个别路由为 unknown_angle）。",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
       },
       "MethodNotAllowed": {
@@ -1084,7 +1080,7 @@
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
       },
       "BadGateway": {
-        "description": "上游失败：{ ok: false, error: \"amap_geocode_failed\" }。",
+        "description": "上游失败：{ ok: false, error: \"amap_geocode_failed\" 或 \"osm_geocode_failed\", message }。",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
       }
     },
@@ -2116,7 +2112,7 @@
         "required": ["ok", "provider", "address"],
         "properties": {
           "ok": { "const": true },
-          "provider": { "const": "amap" },
+          "provider": { "enum": ["amap", "osm"] },
           "address": { "type": "string" }
         }
       },

@@ -139,9 +139,9 @@ export const CHECKIN_API_FIELDS: EnvFieldDef[] = [
 export const MAP_API_FIELDS: EnvFieldDef[] = [
   {
     key: "NIO_AMAP_WEB_SERVICE_KEY",
-    label: "高德 Web 服务 Key（查询地名）",
+    label: "高德 Web 服务 Key（可选）",
     type: "password",
-    hint: "在高德开放平台申请「Web 服务」类型 Key，用于解析当前位置地址",
+    hint: "留空时用 OpenStreetMap 查询地名",
   },
 ];
 

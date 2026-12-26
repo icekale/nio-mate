@@ -1659,37 +1659,75 @@ async fn handle_geocode(request: &WorkspaceRequest, env_file: &Path) -> Option<W
         .remove("NIO_AMAP_WEB_SERVICE_KEY")
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
-    let Some(key) = key else {
-        return Some(json_response(
-            404,
-            json!({"ok": false, "error": "amap_not_configured",
-                "message": "查询地名需要高德 Key，请在同步设置的「地图 API」里填写"}),
-        ));
+    let (provider, answer) = match key {
+        Some(key) => ("amap", ask_gaode(&key, lat, lng).await),
+        None => ("osm", ask_openstreetmap(lat, lng).await),
     };
-    let url = format!(
-        "https://restapi.amap.com/v3/geocode/regeo?key={}&location={:.6},{:.6}&extensions=base&output=json",
-        key, lng, lat
-    );
-    let answer = async {
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(10))
-            .build()?;
-        client.get(&url).send().await?.json::<Value>().await
-    };
-    let address = match answer.await {
-        Ok(body) => gaode_address(&body),
-        Err(_) => Err("无法连接高德，请稍后重试"),
-    };
-    Some(match address {
+    Some(match answer {
         Ok(address) => json_response(
             200,
-            json!({"ok": true, "provider": "amap", "address": address}),
+            json!({"ok": true, "provider": provider, "address": address}),
         ),
         Err(message) => json_response(
             502,
-            json!({"ok": false, "error": "amap_geocode_failed", "message": message}),
+            json!({"ok": false, "error": format!("{provider}_geocode_failed"), "message": message}),
         ),
     })
+}
+
+async fn get_place_json(url: &str) -> Result<Value, reqwest::Error> {
+    // OpenStreetMap requires the real name of the app and refuses made-up browsers.
+    let client = reqwest::Client::builder()
+        .user_agent("NIO-Mate (+https://github.com/icekale/nio-mate)")
+        .timeout(std::time::Duration::from_secs(15))
+        .build()?;
+    let response = client.get(url).send().await?.error_for_status()?;
+    response.json().await
+}
+
+async fn ask_gaode(key: &str, lat: f64, lng: f64) -> Result<String, &'static str> {
+    let url = format!(
+        "https://restapi.amap.com/v3/geocode/regeo?key={key}&location={lng:.6},{lat:.6}&extensions=base&output=json"
+    );
+    match get_place_json(&url).await {
+        Ok(body) => gaode_address(&body),
+        Err(_) => Err("无法连接高德，请稍后重试"),
+    }
+}
+
+/// Free and without a key, but at most one request per second:
+/// https://operations.osmfoundation.org/policies/nominatim/
+async fn ask_openstreetmap(lat: f64, lng: f64) -> Result<String, &'static str> {
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _turn = TURN.lock().await;
+    let (lat, lng) = nio_fetch::map_coords_from_gcj02(lat, lng);
+    let url = format!(
+        "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat={lat:.6}&lon={lng:.6}&zoom=18&accept-language=zh-CN"
+    );
+    let answer = get_place_json(&url).await;
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    match answer {
+        Ok(body) => osm_address(&body).ok_or("OpenStreetMap 没有这个位置的地名"),
+        Err(err) if err.is_status() => Err("OpenStreetMap 暂时拒绝了查询，请稍后重试"),
+        Err(_) => Err("无法连接 OpenStreetMap，请稍后重试"),
+    }
+}
+
+/// OpenStreetMap lists the smallest place first; Chinese addresses start with the province.
+fn osm_address(body: &Value) -> Option<String> {
+    let postcode = body.pointer("/address/postcode").and_then(Value::as_str);
+    let country = body.pointer("/address/country").and_then(Value::as_str);
+    let mut parts: Vec<&str> = body["display_name"]
+        .as_str()?
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty() && Some(*part) != postcode)
+        .collect();
+    if parts.len() > 1 && parts.last().copied() == country {
+        parts.pop();
+    }
+    parts.reverse();
+    Some(parts.concat()).filter(|address| !address.is_empty())
 }
 
 /// The address in Gaode's answer, or what the user can do about its refusal.
@@ -1920,5 +1958,15 @@ mod place_name_tests {
             json!({"status": "0", "info": "USERKEY_PLAT_NOMATCH", "infocode": "10009"});
         assert!(gaode_address(&wrong_kind).unwrap_err().contains("Web 服务"));
         assert!(gaode_address(&json!({"status": "0"})).is_err());
+    }
+
+    #[test]
+    fn openstreetmap_answers_read_like_chinese_addresses() {
+        let found = json!({
+            "display_name": "龙洞街道, 历下区, 济南市, 山东省, 250000, 中国",
+            "address": {"postcode": "250000", "country": "中国"}
+        });
+        assert_eq!(osm_address(&found).unwrap(), "山东省济南市历下区龙洞街道");
+        assert_eq!(osm_address(&json!({"error": "Unable to geocode"})), None);
     }
 }

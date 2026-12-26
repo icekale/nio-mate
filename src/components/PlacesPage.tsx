@@ -73,7 +73,7 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
         const point = gcj(place);
         const label = await lookUpAddress(point.lat, point.lng);
         setFound(prev => ({ ...prev, [i]: label }));
-        // 高德限制每秒的查询次数
+        // 高德限制每秒的查询次数；OpenStreetMap 由后台控制为每秒一次
         await new Promise(resolve => setTimeout(resolve, 400));
       }
     } catch (err) {
@@ -103,8 +103,9 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
           </div>
         </header>
         {unnamed.length > 0 && <p className="stat-note"><button type="button" className="timeline-preset" disabled={searching} onClick={() => void search()}>
-          {searching ? "正在查询…" : `查询 ${Math.min(30, unnamed.length)} 个地点的地名`}</button> 会把这些坐标发送给高德。</p>}
+          {searching ? "正在查询…" : `查询 ${Math.min(30, unnamed.length)} 个地点的地名`}</button> 会把这些坐标发送给 OpenStreetMap；填写了高德 Key 时发送给高德。</p>}
         {problem && <p className="problem" role="alert">{problem}</p>}
+        {Object.keys(found).length > 0 && <p className="stat-note">地名数据：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap 贡献者</a>，或高德地图</p>}
         <ol className="stat-stations">
           {(all ? order : order.slice(0, SHOWN)).map(i => {
             const place = places[i];

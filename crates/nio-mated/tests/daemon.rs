@@ -470,13 +470,6 @@ fn daemon_workspace_serves_config_layout_trigger_and_fetch_log() {
             .serve(req("GET", "/api/geocode/reverse", "lat=x&lng=1", ""))
             .await;
         assert_eq!(res.status, 400);
-        // Without a key the page can say what is missing.
-        let res = ws
-            .serve(req("GET", "/api/geocode/reverse", "lat=36.6&lng=117.1", ""))
-            .await;
-        assert_eq!(res.status, 404);
-        let body: Value = serde_json::from_slice(&res.body).unwrap();
-        assert!(body["message"].as_str().unwrap().contains("地图 API"));
     });
     std::fs::remove_dir_all(root).unwrap();
 }
