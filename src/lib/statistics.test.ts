@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { axisTicks, periodStatistics, statisticsYears, type MonthStatistics } from "./statistics";
+import {
+  axisTicks, combineStatistics, nameVehicles, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type MonthStatistics,
+} from "./statistics";
 
 const month = (name: string, extra: Partial<MonthStatistics>): MonthStatistics => ({
   month: name, chargeCount: 0, chargeEnergyKwh: 0, chargeCost: 0, swapCount: 0, swapCost: 0, parkingCost: 0,
@@ -40,4 +42,27 @@ test("axis ticks are round and reach the largest value", () => {
   assert.deepEqual(axisTicks(39), [0, 10, 20, 30, 40]);
   assert.deepEqual(axisTicks(3), [0, 1, 2, 3]);
   assert.deepEqual(axisTicks(0), [0, 1]);
+});
+
+test("several cars add up, except for their odometers", () => {
+  const day = { day: "2026-01-05", chargeCount: 0, swapCount: 1, energyCost: 80, driveCount: 0, driveDistanceKm: 0 };
+  const other = {
+    months: [month("2026-01", { swapCount: 4, swapCost: 300, longestDriveKm: 90, odometerStartKm: 50_000, odometerEndKm: 50_200 })],
+    days: [day],
+    stations: [{ month: "2026-01", name: "B", count: 4, cost: 300 }],
+  };
+  const both = combineStatistics([{ ...stats, days: [day] }, other]);
+  assert.deepEqual(both.months.map(row => [row.month, row.swapCount]), [["2023-04", 3], ["2025-12", 1], ["2026-01", 6]]);
+  assert.deepEqual(both.days, [{ ...day, swapCount: 2, energyCost: 160 }]);
+  assert.equal(periodStatistics(both, "2026").stations[0].count, 6);
+  assert.equal(periodTotal(both, "2026").odometerEndKm, null);
+  assert.equal(odometerGrowth([stats, other], "2026"), 400 + 200);
+  assert.equal(odometerGrowth([stats], "2023"), null);
+  assert.equal(combineStatistics([stats]), stats);
+});
+
+test("cars with the same name stay distinguishable", () => {
+  const car = (name: string | null) => ({ name, selected: false, statistics: stats });
+  assert.deepEqual(nameVehicles([car("ES6"), car("ET5"), car("ES6"), car(null)]).map(row => row.name),
+    ["ES6 · 1", "ET5", "ES6 · 2", "其他车辆"]);
 });
