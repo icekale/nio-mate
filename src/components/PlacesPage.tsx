@@ -3,10 +3,9 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip } from "react-leaflet";
 import { getJson } from "../lib/battery";
-import { fetchEnvConfig } from "../lib/env-config";
 import { wgs84ToGcj02 } from "../lib/gcj02";
 import { getCachedGeocode, reverseGeocodeCached } from "../lib/geocode-cache";
-import { mapTileFromEnv, type MapTileConfig } from "../lib/map-tiles";
+import { MAP_TILES, mapPoint } from "../lib/map-tiles";
 import { durationText, idlePerDay, orderAddresses, visitedCities, type Place, type PlaceHistory } from "../lib/places";
 import { fetchChangeData } from "../lib/storage";
 import { fmtTime } from "../lib/vehicle";
@@ -24,22 +23,17 @@ type Sort = keyof typeof SORTS;
 const gcj = (place: Place) => wgs84ToGcj02(place.lng, place.lat);
 
 async function load() {
-  const [history, orders, tiles] = await Promise.all([
+  const [history, orders] = await Promise.all([
     getJson<PlaceHistory>("/api/places", "history"), fetchChangeData(),
-    fetchEnvConfig().then(config => mapTileFromEnv(config.map), () => mapTileFromEnv({})),
   ]);
-  return { history, orders: orders?.resultData?.data ?? [], tiles };
+  return { history, orders: orders?.resultData?.data ?? [] };
 }
 
-function PlacesMap({ history, names, tiles }: { history: PlaceHistory; names: string[]; tiles: MapTileConfig }) {
-  const at = (place: Place): [number, number] => {
-    const point = tiles.provider === "amap" ? gcj(place) : place;
-    return [point.lat, point.lng];
-  };
-  const points = history.places.map(at);
+function PlacesMap({ history, names }: { history: PlaceHistory; names: string[] }) {
+  const points = history.places.map(place => mapPoint(place.lat, place.lng));
   const most = history.places[0].visits;
   return <MapContainer bounds={L.latLngBounds(points).pad(0.15)} className="map places-map" scrollWheelZoom maxZoom={16}>
-    <TileLayer attribution={tiles.attribution} url={tiles.url} maxZoom={tiles.maxZoom} subdomains={tiles.subdomains} />
+    <TileLayer {...MAP_TILES} />
     {history.routes.filter(route => route.from !== route.to).slice(0, 200).map(route => <Polyline key={`${route.from}-${route.to}`}
       positions={[points[route.from], points[route.to]]} pathOptions={{ color: "#0891b2", weight: Math.min(6, 1 + route.count / 3), opacity: 0.45 }} />)}
     {history.places.map((place, i) => <CircleMarker key={i} center={points[i]} radius={6 + 10 * Math.sqrt(place.visits / most)}
@@ -68,7 +62,7 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
 
   if (error) return <p className="problem" role="alert">{error}</p>;
   if (!data || !places) return <p className="muted" role="status">正在读取…</p>;
-  const { history, tiles } = data;
+  const { history } = data;
   const unnamed = places.map((place, i) => ({ place, i })).filter(({ place, i }) => !place.name && !found[i]);
   const search = async () => {
     setSearching(true);
@@ -91,7 +85,7 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
       <p className="stat-note">{[places.length ? `停留过 ${places.length} 个地点` : "", cityCount ? `到过 ${cities.length} 个省级地区的 ${cityCount} 个城市` : ""].filter(Boolean).join("，") || "还没有记录"}</p>
       {cities.length > 0 && <ul className="city-list">{cities.map(row => <li key={row.province}><b>{row.province}</b>{row.cities.join("、")}</li>)}</ul>}
       {cities.length > 0 && <p className="stat-note">城市来自服务订单里的地址，以及查询过地名的停留地点。</p>}
-      {places.length > 0 && <PlacesMap history={history} names={names} tiles={tiles} />}
+      {places.length > 0 && <PlacesMap history={history} names={names} />}
     </section>
     {places.length > 0 ? <div className="stat-charts">
       <section className="stat-chart">
@@ -103,7 +97,7 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
           </div>
         </header>
         {unnamed.length > 0 && <p className="stat-note"><button type="button" className="timeline-preset" disabled={searching} onClick={() => void search()}>
-          {searching ? "正在查询…" : `查询 ${Math.min(30, unnamed.length)} 个地点的地名`}</button> 会把这些坐标发送给高德（已配置 Key 时）或 OpenStreetMap。</p>}
+          {searching ? "正在查询…" : `查询 ${Math.min(30, unnamed.length)} 个地点的地名`}</button> 会把这些坐标发送给高德（填写了 Key）或 OpenStreetMap。</p>}
         <ol className="stat-stations">
           {(all ? order : order.slice(0, SHOWN)).map(i => {
             const place = places[i];

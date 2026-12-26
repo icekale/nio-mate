@@ -53,7 +53,6 @@ interface SyncControlBarProps {
   onSaveStockWatchAuth?: (auth: { cookie?: string; token?: string }) => boolean | Promise<boolean>;
   trayInitialDisplay: string;
   onTraySaved?: () => void;
-  onMapSaved?: () => void;
   onQuickAuthDone?: () => void | Promise<void>;
 }
 
@@ -72,7 +71,6 @@ export function SyncControlBar({
   onSaveStockWatchAuth,
   trayInitialDisplay,
   onTraySaved,
-  onMapSaved,
   onQuickAuthDone,
 }: SyncControlBarProps) {
   const files = useStorageFiles(activePanel === "files");
@@ -223,7 +221,7 @@ export function SyncControlBar({
       )}
       {activePanel === "quick" && <QuickAuthPanel onDone={onQuickAuthDone} />}
       {activePanel === "log" && <SyncRuntimeLogPanel />}
-      {activePanel === "map" && <MapApiSettingsPanel onSaved={onMapSaved} />}
+      {activePanel === "map" && <MapApiSettingsPanel />}
       {activePanel === "files" && (
         <StorageFilesPanel
           embedded

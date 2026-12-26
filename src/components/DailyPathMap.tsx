@@ -16,9 +16,7 @@ import {
 } from "../lib/path-history";
 import type { JourneyHistoryItem } from "../lib/trip";
 import { PATH_DRAWER_KEY, saveDrawerOpen } from "../lib/drawer-state";
-import { fetchEnvConfig } from "../lib/env-config";
-import { wgs84ToGcj02 } from "../lib/gcj02";
-import { mapTileFromEnv, type MapTileConfig } from "../lib/map-tiles";
+import { MAP_TILES, mapPoint } from "../lib/map-tiles";
 import { isValidGps, type VehicleSnapshot } from "../lib/vehicle";
 
 delete (L.Icon.Default.prototype as unknown as { _getIconUrl?: unknown })._getIconUrl;
@@ -32,7 +30,6 @@ const TRIP_COLORS = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#08
 
 interface PathMapLeafletProps {
   activeDay: string | null;
-  tileConfig: MapTileConfig;
   mapCenter: [number, number];
   focusPositions: [number, number][];
   allTrips: DrivingTrip[];
@@ -141,7 +138,6 @@ function createArrowIcon(bearing: number, color: string): L.DivIcon {
 
 function PathMapLeaflet({
   activeDay,
-  tileConfig,
   mapCenter,
   focusPositions,
   allTrips,
@@ -153,23 +149,18 @@ function PathMapLeaflet({
   return (
     <div className="map-wrap path-map-wrap">
       <MapContainer
-        key={`${activeDay ?? "map"}-${tileConfig.provider}`}
+        key={activeDay ?? "map"}
         center={mapCenter}
         zoom={14}
         scrollWheelZoom
         className="map path-map"
       >
-        <TileLayer
-          attribution={tileConfig.attribution}
-          url={tileConfig.url}
-          maxZoom={tileConfig.maxZoom}
-          subdomains={tileConfig.subdomains}
-        />
+        <TileLayer {...MAP_TILES} />
         <MapLayout positions={focusPositions} enabled={open} />
         {allTrips.map((trip, tripIdx) => {
           const color = TRIP_COLORS[tripIdx % TRIP_COLORS.length];
           const highlighted = trip.index === highlightedTripIndex;
-          const positions = tripPositions(trip, tileConfig.provider);
+          const positions = tripPositions(trip);
           const arrows = highlighted ? buildPathArrows(positions) : [];
           return (
             <Fragment key={`trip-layer-${trip.index}`}>
@@ -193,7 +184,7 @@ function PathMapLeaflet({
               ))}
               {highlighted &&
                 trip.points.map((p, i) => {
-                  const [lat, lng] = toMapCoords(p.lat, p.lng, tileConfig.provider);
+                  const [lat, lng] = mapPoint(p.lat, p.lng);
                   const isStart = i === 0;
                   const isEnd = i === trip.points.length - 1;
                   const markerColor = isStart ? "#16a34a" : isEnd ? "#dc2626" : color;
@@ -221,7 +212,7 @@ function PathMapLeaflet({
         })}
         {showCurrent && current && (
           <CircleMarker
-            center={toMapCoords(current.lat, current.lng, tileConfig.provider)}
+            center={mapPoint(current.lat, current.lng)}
             radius={9}
             pathOptions={{ color: "#7c3aed", fillColor: "#7c3aed", fillOpacity: 0.35, weight: 3 }}
           >
@@ -245,20 +236,8 @@ function formatDistance(km: number): string {
   return `${Math.round(km * 1000)} m`;
 }
 
-function toMapCoords(
-  lat: number,
-  lng: number,
-  provider: MapTileConfig["provider"],
-): [number, number] {
-  if (provider === "amap") {
-    const gcj = wgs84ToGcj02(lng, lat);
-    return [gcj.lat, gcj.lng];
-  }
-  return [lat, lng];
-}
-
-function tripPositions(trip: DrivingTrip, provider: MapTileConfig["provider"]): [number, number][] {
-  return trip.points.map((p) => toMapCoords(p.lat, p.lng, provider));
+function tripPositions(trip: DrivingTrip): [number, number][] {
+  return trip.points.map((p) => mapPoint(p.lat, p.lng));
 }
 
 function TripSummary({ trip }: { trip: DrivingTrip }) {
@@ -276,24 +255,11 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
   const [selectedTripIndex, setSelectedTripIndex] = useState<number | null>(null);
   const [hoverTripIndex, setHoverTripIndex] = useState<number | null>(null);
   const [open, setOpen] = useState(Boolean(window.nioAccount || workspaceKey));
-  const [tileConfig, setTileConfig] = useState<MapTileConfig>(() => mapTileFromEnv({}));
 
   const dailyPaths = useMemo(() => {
     if (!open) return [];
     return buildDailyPaths(journeys?.length ? [...history, ...journeySnapshots(journeys)] : history);
   }, [history, journeys, open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const loadMapConfig = () => {
-      void fetchEnvConfig()
-        .then((cfg) => setTileConfig(mapTileFromEnv(cfg.map)))
-        .catch(() => setTileConfig(mapTileFromEnv({})));
-    };
-    loadMapConfig();
-    window.addEventListener("nio-map-config-updated", loadMapConfig);
-    return () => window.removeEventListener("nio-map-config-updated", loadMapConfig);
-  }, [open]);
 
   const activeDay = selectedDay ?? dailyPaths[0]?.day ?? null;
   const activePath = dailyPaths.find((p) => p.day === activeDay) ?? null;
@@ -307,15 +273,15 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
   const allTrips = activePath?.trips ?? [];
   const mapPositions = useMemo<[number, number][]>(() => {
     if (allTrips.length === 0) return [];
-    return allTrips.flatMap((trip) => tripPositions(trip, tileConfig.provider));
-  }, [allTrips, tileConfig.provider]);
+    return allTrips.flatMap((trip) => tripPositions(trip));
+  }, [allTrips]);
 
   const focusPositions = useMemo<[number, number][]>(() => {
     if (highlightedTripIndex === null) return mapPositions;
     const trip = allTrips.find((t) => t.index === highlightedTripIndex);
     if (!trip) return mapPositions;
-    return tripPositions(trip, tileConfig.provider);
-  }, [allTrips, highlightedTripIndex, mapPositions, tileConfig.provider]);
+    return tripPositions(trip);
+  }, [allTrips, highlightedTripIndex, mapPositions]);
 
   useEffect(() => {
     if (dailyPaths.length === 0) return;
@@ -349,7 +315,7 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
   const mapCenter =
     mapPositions[0] ??
     (current && isValidGps(current.lat, current.lng)
-      ? toMapCoords(current.lat, current.lng, tileConfig.provider)
+      ? mapPoint(current.lat, current.lng)
       : [39.9, 116.4]);
 
   const showCurrent =
@@ -436,7 +402,6 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
               {showLeaflet && (
                 <PathMapLeaflet
                     activeDay={activeDay}
-                    tileConfig={tileConfig}
                     mapCenter={mapCenter as [number, number]}
                     focusPositions={focusPositions}
                     allTrips={allTrips}

@@ -184,11 +184,7 @@ const CHANGE_ENV_KEYS: &[&str] = &[
 ];
 const GENERAL_ENV_KEYS: &[&str] = &["NIO_POLL_INTERVAL", "WEB_PORT", "NIO_TRAY_DISPLAY"];
 const TRAY_ENV_KEYS: &[&str] = &["NIO_TRAY_DISPLAY"];
-const MAP_ENV_KEYS: &[&str] = &[
-    "NIO_AMAP_WEB_SERVICE_KEY",
-    "NIO_AMAP_JS_KEY",
-    "NIO_AMAP_JS_SECURITY_CODE",
-];
+const MAP_ENV_KEYS: &[&str] = &["NIO_AMAP_WEB_SERVICE_KEY"];
 /// Just below what the server accepts as a request body.
 const MAX_BACKUP_BYTES: usize = 64_000_000;
 const MASKED: &str = "••••••••";
