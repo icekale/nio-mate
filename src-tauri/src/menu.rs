@@ -9,15 +9,20 @@ use tauri::{AppHandle, Manager};
 
 use crate::state::AppState;
 
-const PAGES: &[(&str, &str)] = &[
-    ("home", "车辆概览"),
-    ("details", "车辆详情"),
-    ("trips", "行程地图"),
-    ("timeline", "记录时间线"),
-    ("trends", "历史趋势"),
-    ("orders", "服务订单"),
-    ("checkin", "积分签到"),
-    ("tasks", "自动任务"),
+/// Sidebar order. The number is the ⌘ shortcut; pages added later have none, so the
+/// established ones stay.
+const PAGES: &[(&str, &str, Option<u8>)] = &[
+    ("home", "车辆概览", Some(1)),
+    ("details", "车辆详情", Some(2)),
+    ("trips", "行程地图", Some(3)),
+    ("drives", "行程记录", None),
+    ("timeline", "记录时间线", Some(4)),
+    ("stats", "统计总览", Some(9)),
+    ("trends", "历史趋势", Some(5)),
+    ("orders", "服务订单", Some(6)),
+    ("geofences", "地理围栏", None),
+    ("checkin", "积分签到", Some(7)),
+    ("tasks", "自动任务", Some(8)),
 ];
 
 pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
@@ -66,11 +71,12 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .item(&sidebar)
         .item(&refresh)
         .separator();
-    for (index, (id, label)) in PAGES.iter().enumerate() {
-        let item = MenuItemBuilder::with_id(format!("menu:{id}"), *label)
-            .accelerator(format!("CmdOrCtrl+{}", index + 1))
-            .build(app)?;
-        view = view.item(&item);
+    for (id, label, shortcut) in PAGES {
+        let mut item = MenuItemBuilder::with_id(format!("menu:{id}"), *label);
+        if let Some(number) = shortcut {
+            item = item.accelerator(format!("CmdOrCtrl+{number}"));
+        }
+        view = view.item(&item.build(app)?);
     }
     let view_menu = view.separator().fullscreen().build()?;
 
