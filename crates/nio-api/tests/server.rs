@@ -329,15 +329,16 @@ async fn password_mode_gates_api_and_sets_auth_cookie() {
 }
 
 #[tokio::test]
-async fn session_writes_require_origin_and_x_dash_and_issue_view_cookie() {
+async fn session_writes_require_origin_and_x_dash() {
     let root = temp_root("writes");
-    let app = router(state("", Arc::new(EchoWorkspace), &root));
+    let state = state("", Arc::new(EchoWorkspace), &root);
+    let app = router(state.clone());
 
     let res = app
         .clone()
         .oneshot(req(
             "POST",
-            "/api/login",
+            "/api/login/native",
             &[("origin", "http://127.0.0.1:17861")],
             "",
         ))
@@ -349,36 +350,26 @@ async fn session_writes_require_origin_and_x_dash_and_issue_view_cookie() {
         .clone()
         .oneshot(req(
             "POST",
-            "/api/login",
+            "/api/login/native",
+            &[("origin", "http://127.0.0.1:17861"), ("x-dash", "1")],
+            "{}",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::ACCEPTED);
+    // A second request while the first is still running is turned away.
+    let res = app
+        .clone()
+        .oneshot(req(
+            "POST",
+            "/api/logout",
             &[("origin", "http://127.0.0.1:17861"), ("x-dash", "1")],
             "",
         ))
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::ACCEPTED);
-    let view_cookie = res.headers()[header::SET_COOKIE]
-        .to_str()
-        .unwrap()
-        .to_string();
-    assert!(view_cookie.starts_with("dash_view="));
-    assert!(view_cookie.contains("HttpOnly; SameSite=Strict; Path=/; Max-Age=300"));
-    let owner = view_cookie.split(';').next().unwrap().to_string();
-
-    let res = app
-        .clone()
-        .oneshot(req(
-            "POST",
-            "/api/cancel",
-            &[
-                ("origin", "http://127.0.0.1:17861"),
-                ("x-dash", "1"),
-                ("cookie", &owner),
-            ],
-            "",
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::ACCEPTED);
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+    state.core.lock().unwrap().session.finish_visit();
 
     let res = app
         .clone()
@@ -451,139 +442,5 @@ async fn no_workspace_returns_404_for_unknown_api() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
-    std::fs::remove_dir_all(root).unwrap();
-}
-
-#[tokio::test]
-async fn screen_requires_login_phase_owner_and_websocket_headers() {
-    let root = temp_root("screen");
-    let state = state("", Arc::new(EchoWorkspace), &root);
-    let app = router(state.clone());
-    let res = app
-        .clone()
-        .oneshot(req("GET", "/screen", &[], ""))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-
-    {
-        let mut core = state.core.lock().unwrap();
-        core.session.phase = Phase::Login;
-        core.session.owner = Some("owner-1".into());
-    }
-    let res = app
-        .clone()
-        .oneshot(req(
-            "GET",
-            "/screen",
-            &[
-                ("origin", "http://127.0.0.1:17861"),
-                ("upgrade", "websocket"),
-                ("connection", "Upgrade"),
-                ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
-                ("sec-websocket-version", "13"),
-                ("cookie", "dash_view=owner-1"),
-            ],
-            "",
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::SWITCHING_PROTOCOLS);
-    assert_eq!(
-        res.headers()["sec-websocket-accept"],
-        "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
-    );
-    assert!(state.core.lock().unwrap().viewer);
-    std::fs::remove_dir_all(root).unwrap();
-}
-
-type RenewalSeen = Arc<std::sync::Mutex<Vec<(String, usize, Option<i64>)>>>;
-
-struct RecordingActions {
-    seen: RenewalSeen,
-}
-
-impl SessionActions for RecordingActions {
-    fn dispatch(
-        &self,
-        state: Arc<AppState>,
-        action: SessionAction,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send>> {
-        if let SessionAction::ApplyRenewal(login) = action {
-            self.seen
-                .lock()
-                .unwrap()
-                .push((login.user_id, login.token.len(), login.expires_at));
-        }
-        state.core.lock().unwrap().session.finish_visit();
-        Box::pin(async {})
-    }
-}
-
-#[tokio::test]
-async fn desktop_renewal_apply_requires_x_desktop_and_dispatches_web_login() {
-    let root = temp_root("renew-apply");
-    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let actions = Arc::new(RecordingActions { seen: seen.clone() });
-    let app = router(build_state_with_actions(
-        SessionCore::memory(Some(account())),
-        "",
-        Arc::new(EchoWorkspace),
-        actions,
-        root.join("web"),
-        root.join("data"),
-    ));
-    let body = r#"{"token":"token-1234567890123456","expiresAt":1900000000000,"userId":"user-1"}"#;
-
-    let res = app
-        .clone()
-        .oneshot(req(
-            "POST",
-            "/api/renew/apply",
-            &[("origin", "http://127.0.0.1:17861"), ("x-dash", "1")],
-            body,
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::FORBIDDEN);
-
-    let res = app
-        .clone()
-        .oneshot(req(
-            "POST",
-            "/api/renew/apply",
-            &[
-                ("origin", "http://127.0.0.1:17861"),
-                ("x-dash", "1"),
-                ("x-desktop", "1"),
-            ],
-            "{",
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-
-    let res = app
-        .clone()
-        .oneshot(req(
-            "POST",
-            "/api/renew/apply",
-            &[
-                ("origin", "http://127.0.0.1:17861"),
-                ("x-dash", "1"),
-                ("x-desktop", "1"),
-            ],
-            body,
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::ACCEPTED);
-    let state_body = body_json(res).await;
-    assert_eq!(state_body["phase"], "renewing");
-    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    assert_eq!(
-        seen.lock().unwrap().as_slice(),
-        &[("user-1".to_string(), 22, Some(1_900_000_000_000))]
-    );
     std::fs::remove_dir_all(root).unwrap();
 }

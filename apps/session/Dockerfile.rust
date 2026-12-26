@@ -1,23 +1,9 @@
-# Rust daemon image: nio-mated serves everything. It starts Chromium only for the seconds a login, a
-# session check or a mystery box fingerprint needs a real browser. Node only builds the web pages.
-FROM alpine:3.23 AS browser
-RUN apk add --no-cache chromium xvfb x11vnc font-wqy-zenhei font-liberation tzdata \
-    && addgroup -S -g 10001 dash \
-    && adduser -S -u 10001 -G dash -h /home/dash dash \
-    && mkdir -p /data /keys \
-    && chown dash:dash /data /keys
-ENV TZ=Asia/Shanghai DISPLAY=:99 HOME=/tmp/dash
-WORKDIR /app
-USER dash
-
-FROM alpine:3.23 AS build
-RUN apk add --no-cache nodejs npm esbuild novnc
-WORKDIR /build
-RUN esbuild /usr/share/novnc/core/rfb.js --bundle --format=esm --minify --outfile=/out/web/rfb.js
-COPY package*.json /ui/
-RUN npm --prefix /ui ci --omit=dev --ignore-scripts --no-fund --no-audit
-
+# nio-mated serves everything. Node only builds the web pages.
+FROM alpine:3.23 AS web
+RUN apk add --no-cache nodejs npm esbuild
 WORKDIR /ui
+COPY package*.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-fund --no-audit
 COPY src/ src/
 COPY apps/web/cars/ES6.webp apps/web/cars/
 RUN esbuild src/modules.tsx --jsx=automatic --bundle --minify --splitting --format=esm \
@@ -35,10 +21,17 @@ RUN mkdir -p src-tauri/src && touch src-tauri/src/main.rs
 COPY docs/contracts/sqlite.ddl.sql docs/contracts/sqlite.ddl.sql
 RUN cargo build --release --locked -p nio-mated && cargo build --release --locked -p nio-store --bin scope-migrate
 
-FROM browser
+FROM alpine:3.23
+RUN apk add --no-cache tzdata \
+    && addgroup -S -g 10001 dash \
+    && adduser -S -u 10001 -G dash -h /home/dash dash \
+    && mkdir -p /data /keys \
+    && chown dash:dash /data /keys
+WORKDIR /app
+USER dash
 COPY apps/web/ ./web/
-COPY --from=build /out/ ./
+COPY --from=web /out/ ./
 COPY --from=rustbuild /src/target/release/nio-mated /app/nio-mated
 COPY --from=rustbuild /src/target/release/scope-migrate /app/scope-migrate
-ENV NIO_WEB_DIR=/app/web NIO_DATA_DIR=/data NIO_KEYS_DIR=/keys NIO_PORT=17861
+ENV TZ=Asia/Shanghai NIO_WEB_DIR=/app/web NIO_DATA_DIR=/data NIO_KEYS_DIR=/keys NIO_PORT=17861
 CMD ["/app/nio-mated"]

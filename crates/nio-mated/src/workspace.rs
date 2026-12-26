@@ -319,30 +319,6 @@ fn pick_section(all: &Map<String, Value>, keys: &[&str]) -> Map<String, Value> {
     out
 }
 
-/// Factory for active-session renewal hooks used by route-triggered jobs when the
-/// scheduler is not running (`NIO_FETCH_ENABLED=0`). Wired in `build_daemon_state`.
-pub type RenewHookFactory = Arc<dyn Fn(&str) -> crate::change::RenewHook + Send + Sync>;
-
-#[derive(Clone)]
-pub struct RenewProvider {
-    factory: RenewHookFactory,
-}
-
-impl RenewProvider {
-    pub fn new<F>(factory: F) -> Self
-    where
-        F: Fn(&str) -> crate::change::RenewHook + Send + Sync + 'static,
-    {
-        Self {
-            factory: Arc::new(factory),
-        }
-    }
-
-    pub fn hook(&self, profile: &str) -> crate::change::RenewHook {
-        (self.factory)(profile)
-    }
-}
-
 pub struct DaemonWorkspace {
     pub inner: Arc<StoreWorkspace>,
     pub env_file: PathBuf,
@@ -350,7 +326,6 @@ pub struct DaemonWorkspace {
     pub profiles_dir: Option<PathBuf>,
     pub card_layout_file: PathBuf,
     pub data_dir: PathBuf,
-    pub renew_provider: Arc<Mutex<Option<RenewProvider>>>,
 }
 
 fn json_response(status: u16, body: Value) -> WorkspaceResponse {
@@ -575,7 +550,6 @@ impl DaemonWorkspace {
             profiles_dir: None,
             card_layout_file,
             data_dir,
-            renew_provider: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -590,36 +564,6 @@ impl DaemonWorkspace {
             (Some(dir), Some(scope)) => dir.join(&scope.profile).join("config.env"),
             _ => self.env_file.clone(),
         }
-    }
-
-    /// Shares the renewal slot with `build_daemon_state`, which fills it once the
-    /// `AppState` (active session) exists.
-    pub fn with_renew_slot(mut self, slot: Arc<Mutex<Option<RenewProvider>>>) -> Self {
-        self.renew_provider = slot;
-        self
-    }
-
-    fn attach_renew(
-        &self,
-        login: Option<&nio_auth::SavedLogin>,
-        profile: Option<&str>,
-        renew: &mut Option<crate::change::RenewHook>,
-    ) {
-        let Some(login) = login else {
-            return;
-        };
-        let provider = self
-            .renew_provider
-            .lock()
-            .ok()
-            .and_then(|slot| slot.clone());
-        let Some(provider) = provider else {
-            return;
-        };
-        let profile = profile
-            .filter(|value| !value.is_empty())
-            .unwrap_or(login.profile.as_str());
-        *renew = Some(provider.hook(profile));
     }
 
     fn handle_vehicle_photos(&self, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
@@ -1274,7 +1218,6 @@ impl DaemonWorkspace {
                     .unwrap_or_else(|| nio_core::DEFAULT_VEHICLE.to_string()),
             });
         let login = request.scope.as_ref().and_then(|scope| scope.login.clone());
-        let profile = account.as_ref().map(|account| account.profile.clone());
         let mut job = crate::change::ChangeJob::new(
             self.data_dir.clone(),
             files_dir,
@@ -1283,7 +1226,6 @@ impl DaemonWorkspace {
             now_ms(),
         );
         job.login = login;
-        self.attach_renew(job.login.as_ref(), profile.as_deref(), &mut job.renew);
         job
     }
 
@@ -1316,7 +1258,6 @@ impl DaemonWorkspace {
             now_ms(),
         );
         job.login = login;
-        self.attach_renew(job.login.as_ref(), job.profile.as_deref(), &mut job.renew);
         job.submit = submit;
         job
     }
@@ -1352,7 +1293,6 @@ impl DaemonWorkspace {
             now_ms(),
         );
         job.login = login;
-        self.attach_renew(job.login.as_ref(), job.profile.as_deref(), &mut job.renew);
         job
     }
 

@@ -1,5 +1,4 @@
-//! Supervises `nio-mated`, the local backend of the desktop shell. The daemon starts its login
-//! helper itself, only while a login needs it.
+//! Supervises `nio-mated`, the local backend of the desktop shell.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -170,9 +169,11 @@ impl Supervisor {
             .env("NIO_KEYS_DIR", data_dir)
             .env("NIO_ENV_FILE", &env_file)
             .env("NIO_WEB_DIR", &web_dir)
-            .env("NIO_SIDECAR_RUNTIME_DIR", std::env::temp_dir())
             .env("NIO_APP_MODE", "desktop")
-            .env("NIO_DESKTOP_RENEW", "1")
+            .env(
+                "NIO_DESKTOP_FINGERPRINT_SOCKET",
+                crate::fingerprint::socket_path(data_dir),
+            )
             .env(
                 "NIO_DESKTOP_NOTIFY_FILE",
                 data_dir.join("desktop-notifications.json"),

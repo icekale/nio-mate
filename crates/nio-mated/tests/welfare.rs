@@ -961,7 +961,7 @@ fn mystery_box_plan_open_receive_and_blackbox_errors() {
             .unwrap();
         assert_eq!(receive.body.as_deref(), Some(r#"{"mystery_box_id":"d1"}"#));
 
-        // Unavailable blackbox returns Node's empty-fingerprint error.
+        // Without the desktop app there is no fingerprint, and the message says what to do.
         let no_bb_root = temp_root("mystery-no-bb");
         let no_bb_job = env_job(
             &no_bb_root,
@@ -971,7 +971,7 @@ fn mystery_box_plan_open_receive_and_blackbox_errors() {
         let err = open_mystery_box_plan(&transport, &no_bb_job, "plan-1")
             .await
             .unwrap_err();
-        assert_eq!(err, "未能生成同盾 Black-Box");
+        assert!(err.contains("Black-Box") && err.contains("Mac"), "{err}");
         std::fs::remove_dir_all(root).unwrap();
         std::fs::remove_dir_all(no_bb_root).unwrap();
     });
@@ -1507,96 +1507,6 @@ fn active_session_mystery_group_landing_and_activity_routes_use_login_token() {
 }
 
 #[test]
-fn active_session_refresh_route_renews_once_when_scheduler_inactive() {
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    let _guard = rt.block_on(test_lock().lock());
-    let _guard = _guard;
-    rt.block_on(async {
-        let (gateway_url, gateway_reqs, gateway_handle) = spawn_server(8, |idx, _| {
-            if idx == 0 {
-                (
-                    401,
-                    json!({"resultCode": "0002", "resultMsg": "token invalid"}).to_string(),
-                )
-            } else {
-                (200, r#"{"result_code":"success","data":{}}"#.to_string())
-            }
-        })
-        .await;
-        let env_content = format!("NIO_WELFARE_GATEWAY_ORIGIN={gateway_url}\n");
-        let f = ws_fixture(&env_content);
-        let renew_calls = Arc::new(AtomicUsize::new(0));
-        let profiles = Arc::new(Mutex::new(Vec::<String>::new()));
-        let counter = renew_calls.clone();
-        let seen = profiles.clone();
-        *f.ws.renew_provider.lock().unwrap() =
-            Some(nio_mated::workspace::RenewProvider::new(move |profile| {
-                let counter = counter.clone();
-                let seen = seen.clone();
-                let profile = profile.to_string();
-                RenewHook::new(move |prior| {
-                    let counter = counter.clone();
-                    let seen = seen.clone();
-                    let profile = profile.clone();
-                    Box::pin(async move {
-                        counter.fetch_add(1, Ordering::SeqCst);
-                        seen.lock().unwrap().push(profile);
-                        assert_eq!(prior.token, "tok_session_old_1234567890");
-                        Some(WebLogin {
-                            token: "tok_session_new_1234567890".into(),
-                            expires_at: None,
-                            user_id: "user-1".into(),
-                            partition: None,
-                        })
-                    })
-                })
-            }));
-        let flags = nio_mated::workspace::triggers();
-        flags.scheduler_active.store(false, Ordering::SeqCst);
-        let res =
-            f.ws.serve(WorkspaceRequest {
-                method: "POST".into(),
-                path: "/api/welfare/refresh".into(),
-                query: String::new(),
-                headers: vec![],
-                body: vec![],
-                scope: Some(WorkspaceScope {
-                    profile: "profile-1".into(),
-                    vehicle_id: Some("vehicle-1".into()),
-                    cars: vec![],
-                    login: Some(session_login()),
-                }),
-            })
-            .await;
-        gateway_handle.await.unwrap();
-        let body: Value = serde_json::from_slice(&res.body).unwrap();
-        assert_eq!(res.status, 200, "{body}");
-        assert_eq!(body["ok"], true);
-        assert_eq!(body["welfare"]["ok"], true);
-        assert_eq!(renew_calls.load(Ordering::SeqCst), 1);
-        assert_eq!(*profiles.lock().unwrap(), vec!["profile-1".to_string()]);
-        let captured = gateway_reqs.lock().unwrap().clone();
-        assert_eq!(captured.len(), 8);
-        assert!(captured[0]
-            .to_lowercase()
-            .contains("authorization: bearer tok_session_old_1234567890"));
-        for request in &captured[1..] {
-            assert!(request
-                .to_lowercase()
-                .contains("authorization: bearer tok_session_new_1234567890"));
-        }
-        let profile_dir = f.base.parent().unwrap().join("profiles/profile-1");
-        assert_eq!(
-            read_json(&profile_dir.join("welfare.json"))["snapshot"]["ok"],
-            true
-        );
-        assert!(!f.base.join("welfare.json").exists());
-        drop(f);
-        drop(_guard);
-    });
-}
-
-#[test]
 fn fetch_log_reports_the_welfare_run() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let _guard = rt.block_on(test_lock().lock());
@@ -1731,25 +1641,31 @@ async fn spawn_server(
 }
 
 #[tokio::test]
-async fn mystery_box_fingerprint_comes_from_a_one_shot_helper() {
-    let root = temp_root("mystery-helper");
-    let helper = root.join("helper.sh");
-    std::fs::write(
-        &helper,
-        format!(
-            "cat > '{0}/input.json'\nif grep -q plan-1 '{0}/input.json'; then echo '{{\"ok\":true,\"result\":{{\"blackbox\":\"bb-1\"}}}}'; else echo '{{\"ok\":false,\"message\":\"同盾指纹生成超时\"}}'; fi\n",
-            root.display()
-        ),
-    )
-    .unwrap();
+async fn mystery_box_fingerprint_comes_from_the_desktop_app() {
+    use std::io::{BufRead, BufReader, Write};
+    let root = temp_root("mystery-desktop");
+    // Socket paths have to be short.
+    let socket = PathBuf::from(format!("/tmp/nio-fp-{}.sock", std::process::id()));
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let desktop = std::thread::spawn(move || {
+        let answers = [r#"{"blackbox":"bb-1"}"#, r#"{"error":"盲盒指纹生成超时"}"#];
+        answers.map(|answer| {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            writeln!(stream, "{answer}").unwrap();
+            serde_json::from_str::<Value>(&line).unwrap()
+        })
+    });
     let mut job = env_job(
         &root,
-        &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")],
+        &[
+            ("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890"),
+            ("NIO_DESKTOP_FINGERPRINT_SOCKET", socket.to_str().unwrap()),
+        ],
         1_767_225_600_000,
     );
     job.sleep = Some(Arc::new(|_| Box::pin(async {})));
-    job.helper.program = "/bin/sh".into();
-    job.helper.login_args = vec![helper.to_string_lossy().to_string()];
     let transport = MockTransport::new(|request, _| match request.url.path() {
         "/moat/2001244/n/a/app/interact/lottery/plan_info" => ok(json!({
             "id": "plan-1", "name": "盲盒", "status": 1, "remain_times": 1
@@ -1774,15 +1690,16 @@ async fn mystery_box_fingerprint_comes_from_a_one_shot_helper() {
         open.headers.get("Black-Box").map(String::as_str),
         Some("bb-1")
     );
-    let input: Value =
-        serde_json::from_str(&std::fs::read_to_string(root.join("input.json")).unwrap()).unwrap();
-    assert_eq!(input["action"], "mystery-box-blackbox");
-    assert_eq!(input["channel"], "Android");
-    assert_eq!(input["token"], "tok_welfare_1234567890");
 
     let err = open_mystery_box_plan(&transport, &job, "plan-2")
         .await
         .unwrap_err();
-    assert_eq!(err, "同盾指纹生成超时");
+    assert_eq!(err, "盲盒指纹生成超时");
+    let [first, second] = desktop.join().unwrap();
+    assert_eq!(first["token"], "tok_welfare_1234567890");
+    let page = first["page"].as_str().unwrap();
+    assert!(page.ends_with("/lottery_page?drawing_task_id=plan-1&is_nav_show=false&wv=lg"));
+    assert!(second["page"].as_str().unwrap().contains("plan-2"));
+    std::fs::remove_file(socket).unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }

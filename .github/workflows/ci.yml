@@ -43,7 +43,6 @@ jobs:
       - run: |
           sudo mkdir -p /mnt/user/appdata/nio-mate/data /mnt/user/appdata/nio-mate/keys
           sudo chown -R 10001:10001 /mnt/user/appdata/nio-mate
-          sudo cp apps/session/chromium-seccomp.json /mnt/user/appdata/nio-mate/
       - run: docker compose -f deploy/unraid/compose.yaml up -d --build --wait --wait-timeout 120
         env:
           NIO_WEB_PASSWORD: ci-only

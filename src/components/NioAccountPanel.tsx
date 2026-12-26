@@ -180,18 +180,17 @@ export function NioAccountPanel({ status, autoCheckin, onChange, onCheckin }: Pr
           <h3>{!loggedIn ? "登录蔚来账号" : expired ? "会话已到期" : "蔚来账号会话"}</h3>
           {loggedIn ? (
             <p className="muted">
-              {status?.expiresAt ? `到期时间 ${fmtTime(status.expiresAt)}` : "官网未提供到期时间"}
-              {status?.lastRenewedAt && ` · 最近续期 ${fmtTime(status.lastRenewedAt)}`}
-              {" · 应用运行时自动尝试续期"}
+              {status?.expiresAt ? `到期时间 ${fmtTime(status.expiresAt)}` : "蔚来未提供到期时间"}
+              {status?.lastRenewedAt && ` · 最近检查 ${fmtTime(status.lastRenewedAt)}`}
             </p>
           ) : (
-            <p className="muted">使用手机号和短信验证码，或使用密码直接登录，无需打开蔚来官网窗口。</p>
+            <p className="muted">使用手机号和短信验证码，或使用密码直接登录。</p>
           )}
           {autoCheckin && <p className="muted">已开启每日积分签到，09:00 后登录会自动补签。</p>}
         </div>
         {loggedIn && (
           <div className="row">
-            <button type="button" className="btn" disabled={!!busy} onClick={() => void run("正在检查官网会话…", account.refresh)}>立即续期</button>
+            <button type="button" className="btn" disabled={!!busy} onClick={() => void run("正在检查登录状态…", account.refresh)}>检查登录</button>
             <button type="button" className="btn ghost" disabled={!!busy} onClick={() => void run("正在退出…", account.logout)}>退出登录</button>
           </div>
         )}

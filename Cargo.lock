@@ -2319,14 +2319,11 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "http-body-util",
- "hyper",
- "hyper-util",
  "nio-auth",
  "nio-core",
  "nio-store",
  "serde",
  "serde_json",
- "sha1",
  "tokio",
  "tower",
  "url",
@@ -2344,17 +2341,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
-]
-
-[[package]]
-name = "nio-browser"
-version = "0.1.0"
-dependencies = [
- "libc",
- "nio-auth",
- "serde",
- "serde_json",
- "url",
 ]
 
 [[package]]
@@ -2383,12 +2369,10 @@ dependencies = [
 name = "nio-mate-desktop"
 version = "2.0.0"
 dependencies = [
- "block2",
  "nio-auth",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
- "objc2-web-kit",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -2408,10 +2392,8 @@ dependencies = [
  "http-body-util",
  "nio-api",
  "nio-auth",
- "nio-browser",
  "nio-core",
  "nio-fetch",
- "nio-sidecar",
  "nio-store",
  "rand 0.8.8",
  "reqwest 0.12.28",
@@ -2432,14 +2414,6 @@ dependencies = [
  "nio-core",
  "nio-store",
  "serde",
- "serde_json",
-]
-
-[[package]]
-name = "nio-sidecar"
-version = "0.1.0"
-dependencies = [
- "libc",
  "serde_json",
 ]
 
@@ -3673,17 +3647,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4eceb519ec34d8290aaf6e46f435102f2bfa63f22b05a144fb16ab266d3b198"
 dependencies = [
  "stable_deref_trait",
-]
-
-[[package]]
-name = "sha1"
-version = "0.10.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
-dependencies = [
- "cfg-if",
- "cpufeatures 0.2.17",
- "digest 0.10.7",
 ]
 
 [[package]]

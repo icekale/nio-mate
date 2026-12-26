@@ -775,7 +775,7 @@ pub fn inspect_window_state(
 }
 
 /// Snapshot NSApplication activation/focus state and whether `target`'s NSWindow is key/main.
-/// Used to assert that a hidden renewal window does not steal focus or change app activation.
+/// Used to assert that a hidden window does not steal focus or change app activation.
 pub fn inspect_focus_state(app: &AppHandle, target: &WebviewWindow) -> Result<Value, String> {
     let target = target.clone();
     run_on_main_sync(app, move || -> Result<Value, String> {
@@ -821,7 +821,7 @@ pub fn inspect_app_activation(app: &AppHandle) -> Result<Value, String> {
 
 /// Make this process the active app (`NSApplication.activate`) and return the activation
 /// snapshot. Used only by the login-lifecycle autotest to establish an active-app baseline
-/// before launching a hidden renewal window (focus-steal check while the app is active).
+/// before launching a hidden window (focus-steal check while the app is active).
 pub fn activate_app(app: &AppHandle) -> Result<Value, String> {
     run_on_main_sync(app, || {
         let mtm = MainThreadMarker::new().expect("activate_app runs on the main thread");

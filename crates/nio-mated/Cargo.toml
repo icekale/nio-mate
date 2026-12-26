@@ -11,9 +11,7 @@ publish.workspace = true
 nio-api = { path = "../nio-api" }
 nio-core = { path = "../nio-core" }
 nio-auth = { path = "../nio-auth" }
-nio-browser = { path = "../nio-browser" }
 nio-fetch = { path = "../nio-fetch" }
-nio-sidecar = { path = "../nio-sidecar" }
 nio-store = { path = "../nio-store" }
 axum = "0.8"
 base64 = "0.22"
@@ -25,7 +23,7 @@ serde_json = "1"
 sha2 = "0.10"
 sha3 = "0.10"
 url = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "io-util"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

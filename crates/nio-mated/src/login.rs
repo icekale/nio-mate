@@ -7,7 +7,7 @@ use sha3::{Digest, Sha3_256};
 use std::path::Path;
 use std::time::Duration;
 
-const GATEWAY: &str = "https://gateway-front-external.nio.com/moat/1100518";
+pub const GATEWAY: &str = "https://gateway-front-external.nio.com/moat/1100518";
 const ORIGIN: &str = "https://www.nio.cn";
 const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 /// The app the credential is issued for, so that it can read the vehicle as well.
@@ -255,11 +255,7 @@ enum Body {
 }
 
 impl LoginClient {
-    pub fn new() -> Result<Self, String> {
-        Self::with_gateway(GATEWAY)
-    }
-
-    pub fn with_gateway(gateway: &str) -> Result<Self, String> {
+    pub fn new(gateway: &str) -> Result<Self, String> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .redirect(reqwest::redirect::Policy::none())
@@ -273,7 +269,7 @@ impl LoginClient {
     }
 
     /// Returns the status and the JSON answer; an answer that is not JSON counts as empty.
-    async fn send(&self, path: &str, body: Body, blackbox: &str) -> Result<(u16, Value), String> {
+    async fn send(&self, path: &str, body: Body) -> Result<(u16, Value), String> {
         let url = format!("{}/n/a/user/access/{path}?hash_type=sha256", self.gateway);
         let request = match body {
             Body::None => self.http.get(url),
@@ -291,14 +287,11 @@ impl LoginClient {
                 )
                 .body(form),
         };
-        let mut request = request
+        let request = request
             .header("Accept", "application/json, text/plain, */*")
             .header("Accept-Language", "zh-CN,zh;q=0.9")
             .header("Origin", ORIGIN)
             .header("Referer", format!("{ORIGIN}/"));
-        if !blackbox.is_empty() {
-            request = request.header("Black-Box", blackbox);
-        }
         let response = request.send().await.map_err(|err| {
             eprintln!("[nio-mated] 登录请求失败: {}", err.without_url());
             "无法连接蔚来登录服务，请稍后重试".to_string()
@@ -329,7 +322,7 @@ impl LoginClient {
             set("captcha_type", kind.unwrap_or("netease".into()));
         }
         let body = Body::Json(Value::Object(payload));
-        let (status, body) = self.send("verification_code", body, "").await?;
+        let (status, body) = self.send("verification_code", body).await?;
         Ok(match text(&body["result_code"]).as_str() {
             "success" => answer(true, "success", "验证码已发送".into()),
             code @ "require_captcha" => {
@@ -352,15 +345,10 @@ impl LoginClient {
         })
     }
 
-    pub async fn login(
-        &self,
-        input: &Value,
-        device: &DeviceIdentity,
-        blackbox: &str,
-    ) -> Result<Value, String> {
+    pub async fn login(&self, input: &Value, device: &DeviceIdentity) -> Result<Value, String> {
         let (mobile, country) = account(input);
         let (path, body) = if input["mode"] == "password" {
-            let (_, answer) = self.send("encrypt_key", Body::None, "").await?;
+            let (_, answer) = self.send("encrypt_key", Body::None).await?;
             let data = &answer["data"];
             let (Some(key), Some(key_id)) = (data["key"].as_str(), data["key_id"].as_str()) else {
                 return Err(error_message("", &answer, "无法获取登录加密公钥"));
@@ -390,7 +378,7 @@ impl LoginClient {
             });
             ("app/login", Body::Json(payload))
         };
-        let (_, answer) = self.send(path, body, blackbox).await?;
+        let (_, answer) = self.send(path, body).await?;
         if answer["result_code"] != "success" {
             let code = text(&answer["result_code"]);
             return Err(error_message(&code, &answer, "登录失败"));
@@ -486,7 +474,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = LoginClient::with_gateway(&format!("http://{address}/1100518")).unwrap();
+        let client = LoginClient::new(&format!("http://{address}/1100518")).unwrap();
         (client, seen)
     }
 
@@ -531,8 +519,7 @@ mod tests {
         let input =
             json!({"mode": "password", "mobile": "13800000000", "password": password["value"]});
         let expected = items(&reference["requests"], "password");
-        let blackbox = expected[1]["headers"]["Black-Box"].as_str().unwrap();
-        let login = client.login(&input, &device, blackbox).await.unwrap();
+        let login = client.login(&input, &device).await.unwrap();
         assert_eq!(login["userId"], "7");
         let seen = seen.lock().unwrap().clone();
         assert_same_request(&seen[0], &expected[0]);
@@ -560,8 +547,8 @@ mod tests {
         ])
         .await;
         let input = json!({"mode": "sms", "mobile": "13800000000", "code": " 123456 "});
-        assert!(client.login(&input, &device, "").await.is_ok());
-        let refused = client.login(&input, &device, "").await;
+        assert!(client.login(&input, &device).await.is_ok());
+        let refused = client.login(&input, &device).await;
         assert_eq!(refused.unwrap_err(), "验证码错误，请重试");
         let seen = seen.lock().unwrap();
         assert!(seen[0]

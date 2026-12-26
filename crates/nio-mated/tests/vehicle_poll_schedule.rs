@@ -48,8 +48,6 @@ async fn failed_poll_waits_a_full_interval_and_is_visible_in_the_log() {
         "NIO_DRIVE_TRACKING=0\nNIO_VEHICLE_POLL_DAY_SEC=1234\nNIO_VEHICLE_POLL_NIGHT_SEC=1234\n",
     )
     .unwrap();
-    let mut sidecar = nio_mated::sidecar::SidecarRunner::from_env();
-    sidecar.program = "/usr/bin/false".into();
     let config = DaemonConfig {
         port: 0,
         data_dir: root.join("data"),
@@ -58,7 +56,7 @@ async fn failed_poll_waits_a_full_interval_and_is_visible_in_the_log() {
         web_password: String::new(),
         profile: login.profile.clone(),
         vehicle_id: "default".into(),
-        sidecar,
+        login_gateway: nio_mated::login::GATEWAY.into(),
     };
     let state = nio_api::build_state(
         nio_api::SessionCore::memory(Some(account)),

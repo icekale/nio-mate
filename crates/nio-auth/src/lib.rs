@@ -20,7 +20,4 @@ pub use session_machine::{AccountStatus, SessionMachine, BACKOFF_MS, CHECK_MS, L
 pub use store::{
     DockerAccountStore, ElectronSessionStore, ELECTRON_SESSION_FILE, SESSION_KEY_FILE,
 };
-pub use web_auth::{
-    dash_auth_set_cookie, dash_auth_token, dash_view_set_cookie, is_valid_dash_view_owner,
-    may_view, new_dash_view_owner, verify_dash_auth,
-};
+pub use web_auth::{dash_auth_set_cookie, dash_auth_token, verify_dash_auth};

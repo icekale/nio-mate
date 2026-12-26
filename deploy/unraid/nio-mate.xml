@@ -14,7 +14,7 @@
   <WebUI>http://[IP]:[PORT:17861]/</WebUI>
   <TemplateURL/>
   <Icon/>
-  <ExtraParams>--init --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=384m --shm-size=256m --cap-drop=ALL --cap-add=SYS_CHROOT --security-opt no-new-privileges:true --security-opt seccomp=/mnt/user/appdata/nio-mate/chromium-seccomp.json --health-cmd "wget -q -O /dev/null http://127.0.0.1:17861/health" --health-interval 1m --health-timeout 3s --health-start-period 5s --restart=unless-stopped</ExtraParams>
+  <ExtraParams>--init --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --cap-drop=ALL --security-opt no-new-privileges:true --health-cmd "wget -q -O /dev/null http://127.0.0.1:17861/health" --health-interval 1m --health-timeout 3s --health-start-period 5s --restart=unless-stopped</ExtraParams>
   <PostArgs/>
   <CPUset/>
   <DateInstalled/>
