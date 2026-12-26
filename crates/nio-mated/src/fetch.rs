@@ -881,6 +881,138 @@ async fn welfare_scheduler_tick(
     }
 }
 
+struct StockWatchStopGuard;
+
+impl Drop for StockWatchStopGuard {
+    fn drop(&mut self) {
+        crate::stock_watch::stop_schedule();
+    }
+}
+
+/// Stock-watch loop: runs concurrently with the other loops, honours queued manual check
+/// triggers and polls every `NIO_STOCK_WATCH_POLL_SEC` seconds (mirrors `startStockWatchScheduler`
+/// in `scripts/stock-watch.ts`, including the immediate first tick).
+async fn run_stock_watch_scheduler(
+    config: DaemonConfig,
+    state: Arc<AppState>,
+    cancel: Arc<AtomicBool>,
+) {
+    let _guard = StockWatchStopGuard;
+    crate::workspace::triggers()
+        .stock_watch_next_at
+        .store(0, Ordering::SeqCst);
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        stock_watch_scheduler_tick(&config, &state).await;
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+/// One stock-watch scheduler tick: consumes one queued trigger or runs the scheduled check
+/// when due, and publishes the nextAt / intervalSec / detail snapshot for `/api/fetch-log`.
+async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>) {
+    let flags = crate::workspace::triggers();
+    if flags.stock_watch_running.load(Ordering::SeqCst) {
+        return;
+    }
+    let now = now_ms();
+    let next_at = flags.stock_watch_next_at.load(Ordering::SeqCst);
+    let has_pending = flags
+        .stock_watch_pending
+        .lock()
+        .ok()
+        .is_some_and(|pending| !pending.is_empty());
+    if !has_pending && now < next_at {
+        return;
+    }
+    let db_dir = config.data_dir.join("data");
+    let account = {
+        let core = state.core.lock().unwrap();
+        if core.session.phase == Phase::Idle && core.session.has_active_account() {
+            core.session
+                .account()
+                .map(|a| (a.login.profile.clone(), a.login.vehicle_id.clone()))
+        } else {
+            None
+        }
+    };
+    let env_profile = account
+        .as_ref()
+        .map(|(profile, _)| profile.clone())
+        .unwrap_or_else(|| config.profile.clone());
+    let env_file = env_file_path(config, &env_profile);
+    let env = crate::change::job_env(&env_file);
+    let data_dir = match account.as_ref() {
+        Some((profile, vehicle_id)) => {
+            crate::vehicle_extra::resolve_extra_data_dir(&db_dir, profile, vehicle_id.as_deref())
+        }
+        None => db_dir.clone(),
+    };
+    let poll_sec = crate::stock_watch::get_poll_sec(&env);
+    flags
+        .stock_watch_interval_sec
+        .store(poll_sec, Ordering::SeqCst);
+    if let Ok(mut detail) = flags.stock_watch_schedule_detail.lock() {
+        *detail = Some(crate::stock_watch::schedule_detail().to_string());
+    }
+    // Node sidecar only created services (and its stock-watch scheduler) after a managed
+    // login existed, and it set NIO_APP_MODE=docker whenever that login existed. Mirror
+    // both: skip unattended polling when no stock auth is configured and either we are in
+    // managed/docker mode or no account/login is active yet. Manual triggers still run.
+    let managed = std::env::var("NIO_APP_MODE").ok().as_deref() == Some("docker")
+        || env.get("NIO_APP_MODE").map(String::as_str) == Some("docker")
+        || config.data_dir.join("session.enc").exists();
+    if !has_pending
+        && !crate::stock_watch::has_stock_watch_auth(&env)
+        && (managed || account.is_none())
+    {
+        flags
+            .stock_watch_next_at
+            .store(now + poll_sec * 1000, Ordering::SeqCst);
+        return;
+    }
+    if flags.stock_watch_running.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let pending = flags
+        .stock_watch_pending
+        .lock()
+        .ok()
+        .and_then(|mut queue| queue.pop_front());
+    if pending.is_some() {
+        flags.stock_watch.store(false, Ordering::SeqCst);
+    }
+    let target_id = pending.as_ref().and_then(|p| p.target_id.clone());
+    let run_seq = pending.map(|p| p.seq);
+    let sidecar_url = crate::change::sidecar_url_from_env();
+    let job = crate::stock_watch::StockWatchJob::new(data_dir, env_file, env, sidecar_url);
+    tokio::spawn(async move {
+        let result =
+            crate::stock_watch::run_stock_watch_check(&job, target_id.as_deref(), true).await;
+        let flags = crate::workspace::triggers();
+        if let Ok(mut error) = flags.stock_watch_error.lock() {
+            *error = result.as_ref().err().cloned();
+        }
+        let env_after = crate::change::job_env(&job.env_file);
+        let poll_after = crate::stock_watch::get_poll_sec(&env_after);
+        flags
+            .stock_watch_interval_sec
+            .store(poll_after, Ordering::SeqCst);
+        flags
+            .stock_watch_next_at
+            .store(now_ms() + poll_after * 1000, Ordering::SeqCst);
+        flags.stock_watch_running.store(false, Ordering::SeqCst);
+        if let Some(seq) = run_seq {
+            flags.stock_watch_done_seq.fetch_max(seq, Ordering::SeqCst);
+        }
+    });
+}
+
 pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
     let runner = Arc::new(config.sidecar.clone());
     let env: BTreeMap<String, String> = std::env::vars().collect();
@@ -899,6 +1031,11 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         cancel.clone(),
     ));
     let _welfare_scheduler = tokio::spawn(run_welfare_scheduler(
+        config.clone(),
+        state.clone(),
+        cancel.clone(),
+    ));
+    let _stock_watch_scheduler = tokio::spawn(run_stock_watch_scheduler(
         config.clone(),
         state.clone(),
         cancel.clone(),
@@ -1115,6 +1252,19 @@ mod tests {
         flags.welfare_error.lock().unwrap().take();
         flags.welfare_next_at.store(0, Ordering::SeqCst);
         flags.welfare_schedule_detail.lock().unwrap().take();
+    }
+
+    fn reset_stock_watch_triggers() {
+        let flags = triggers();
+        flags.stock_watch.store(false, Ordering::SeqCst);
+        flags.stock_watch_running.store(false, Ordering::SeqCst);
+        flags.stock_watch_request_seq.store(0, Ordering::SeqCst);
+        flags.stock_watch_done_seq.store(0, Ordering::SeqCst);
+        flags.stock_watch_pending.lock().unwrap().clear();
+        flags.stock_watch_error.lock().unwrap().take();
+        flags.stock_watch_next_at.store(0, Ordering::SeqCst);
+        flags.stock_watch_interval_sec.store(0, Ordering::SeqCst);
+        flags.stock_watch_schedule_detail.lock().unwrap().take();
     }
 
     fn reset_checkin_triggers() {
@@ -1802,6 +1952,180 @@ mod tests {
         )
         .await
         .expect("scheduler should stop immediately when cancelled");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn stock_watch_scheduler_skips_managed_desktop_without_auth_and_publishes_schedule() {
+        let _guard = LOCK.lock().await;
+        let root = test_root("stock-docker");
+        write_env_file(
+            &root,
+            "default",
+            "NIO_STOCK_WATCH_COOKIE=\nNIO_STOCK_WATCH_TOKEN=\nNIO_STOCK_WATCH_POLL_SEC=90\n",
+        );
+        // Desktop supervisor sets NIO_APP_MODE=desktop and stores session.enc in the data root;
+        // the Node sidecar used to treat that managed login as docker mode and skip without auth.
+        let config = test_config(&root, "default", "default");
+        let state = crate::build_daemon_state(&config).unwrap();
+        std::fs::write(root.join("data/session.enc"), b"fake").unwrap();
+        reset_stock_watch_triggers();
+        let flags = triggers();
+        std::env::set_var("NIO_APP_MODE", "desktop");
+        flags.scheduler_active.store(true, Ordering::SeqCst);
+        stock_watch_scheduler_tick(&config, &state).await;
+        assert!(!flags.stock_watch_running.load(Ordering::SeqCst));
+        let next_at = flags.stock_watch_next_at.load(Ordering::SeqCst);
+        assert!(next_at > now_ms());
+        assert!(next_at <= now_ms() + 90_000);
+        assert_eq!(flags.stock_watch_interval_sec.load(Ordering::SeqCst), 90);
+        assert_eq!(
+            flags.stock_watch_schedule_detail.lock().unwrap().as_deref(),
+            Some("换电订单 + 驾享订单")
+        );
+        assert!(!crate::stock_watch::is_running());
+        std::env::remove_var("NIO_APP_MODE");
+        reset_stock_watch_triggers();
+        flags.scheduler_active.store(false, Ordering::SeqCst);
+        drop(state);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn stock_watch_scheduler_skips_before_login_without_auth() {
+        let _guard = LOCK.lock().await;
+        let root = test_root("stock-nologin");
+        write_env_file(
+            &root,
+            "default",
+            "NIO_STOCK_WATCH_COOKIE=\nNIO_STOCK_WATCH_TOKEN=\nNIO_STOCK_WATCH_POLL_SEC=120\n",
+        );
+        let config = test_config(&root, "default", "default");
+        let state = crate::build_daemon_state(&config).unwrap();
+        reset_stock_watch_triggers();
+        let flags = triggers();
+        std::env::set_var("NIO_APP_MODE", "desktop");
+        flags.scheduler_active.store(true, Ordering::SeqCst);
+        stock_watch_scheduler_tick(&config, &state).await;
+        // Node sidecar never created services (or its scheduler) before a login existed.
+        assert!(!flags.stock_watch_running.load(Ordering::SeqCst));
+        assert!(flags.stock_watch_next_at.load(Ordering::SeqCst) > now_ms());
+        assert_eq!(flags.stock_watch_interval_sec.load(Ordering::SeqCst), 120);
+        std::env::remove_var("NIO_APP_MODE");
+        reset_stock_watch_triggers();
+        flags.scheduler_active.store(false, Ordering::SeqCst);
+        drop(state);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn stock_watch_scheduler_runs_when_due_and_reschedules() {
+        let _guard = LOCK.lock().await;
+        let root = test_root("stock-due");
+        write_env_file(
+            &root,
+            "default",
+            "NIO_STOCK_WATCH_COOKIE=test=1\nNIO_STOCK_WATCH_TOKEN=\nNIO_STOCK_WATCH_POLL_SEC=180\nNIO_STOCK_WATCH_API_URL=http://127.0.0.1:1/goodsDetail\n",
+        );
+        let config = test_config(&root, "default", "default");
+        let state = crate::build_daemon_state(&config).unwrap();
+        reset_stock_watch_triggers();
+        let flags = triggers();
+        let started = now_ms();
+        stock_watch_scheduler_tick(&config, &state).await;
+        assert!(flags.stock_watch_running.load(Ordering::SeqCst));
+        for _ in 0..500 {
+            if !flags.stock_watch_running.load(Ordering::SeqCst)
+                && flags.stock_watch_next_at.load(Ordering::SeqCst) > 0
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(!flags.stock_watch_running.load(Ordering::SeqCst));
+        assert_eq!(flags.stock_watch_interval_sec.load(Ordering::SeqCst), 180);
+        let next_at = flags.stock_watch_next_at.load(Ordering::SeqCst);
+        assert!(next_at >= started + 180_000);
+        assert!(flags.stock_watch_error.lock().unwrap().is_none());
+        let saved: Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join("data/data/stock-watch.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(saved["items"][0]["status"], "error");
+        assert_eq!(saved["pollSec"], 180);
+        assert_eq!(saved["cookieConfigured"], true);
+        // A tick before the next run is not due and starts nothing.
+        let done_before = flags.stock_watch_done_seq.load(Ordering::SeqCst);
+        stock_watch_scheduler_tick(&config, &state).await;
+        assert_eq!(
+            flags.stock_watch_done_seq.load(Ordering::SeqCst),
+            done_before
+        );
+        assert!(!flags.stock_watch_running.load(Ordering::SeqCst));
+        reset_stock_watch_triggers();
+        drop(state);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn stock_watch_trigger_with_scheduler_active_runs_through_tick() {
+        let _guard = LOCK.lock().await;
+        let root = test_root("stock-trigger");
+        write_env_file(
+            &root,
+            "default",
+            "NIO_STOCK_WATCH_COOKIE=test=1\nNIO_STOCK_WATCH_TOKEN=\nNIO_STOCK_WATCH_POLL_SEC=300\nNIO_STOCK_WATCH_API_URL=http://127.0.0.1:1/goodsDetail\n",
+        );
+        let config = test_config(&root, "default", "default");
+        let state = crate::build_daemon_state(&config).unwrap();
+        reset_stock_watch_triggers();
+        let flags = triggers();
+        flags.scheduler_active.store(true, Ordering::SeqCst);
+        let env_file = root.join("data/profiles/default/config.env");
+        let job = crate::stock_watch::StockWatchJob::new(
+            root.join("data/data"),
+            env_file.clone(),
+            crate::change::job_env(&env_file),
+            None,
+        );
+        let trigger = tokio::spawn(crate::stock_watch::trigger_stock_watch(job, None));
+        for _ in 0..200 {
+            if !flags.stock_watch_pending.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(flags.stock_watch_pending.lock().unwrap().len(), 1);
+        stock_watch_scheduler_tick(&config, &state).await;
+        let result = tokio::time::timeout(Duration::from_secs(5), trigger)
+            .await
+            .expect("trigger should complete")
+            .unwrap();
+        let checked = result.expect("manual check should return state");
+        assert_eq!(checked.items.len(), 2);
+        assert_eq!(flags.stock_watch_done_seq.load(Ordering::SeqCst), 1);
+        assert!(!flags.stock_watch_running.load(Ordering::SeqCst));
+        assert!(flags.stock_watch_next_at.load(Ordering::SeqCst) > 0);
+        assert!(flags.stock_watch_pending.lock().unwrap().is_empty());
+        reset_stock_watch_triggers();
+        flags.scheduler_active.store(false, Ordering::SeqCst);
+        drop(state);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn stock_watch_scheduler_returns_when_cancelled() {
+        let _guard = LOCK.lock().await;
+        let root = test_root("stock-cancel");
+        let config = test_config(&root, "default", "default");
+        let state = crate::build_daemon_state(&config).unwrap();
+        let cancel = Arc::new(AtomicBool::new(true));
+        tokio::time::timeout(
+            Duration::from_millis(200),
+            run_stock_watch_scheduler(config, state, cancel),
+        )
+        .await
+        .expect("stock-watch scheduler should stop immediately when cancelled");
         let _ = std::fs::remove_dir_all(&root);
     }
 }
