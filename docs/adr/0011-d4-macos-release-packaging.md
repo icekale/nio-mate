@@ -1,6 +1,6 @@
 # ADR 0011：D4 macOS 发布打包、签名与公证
 
-> 原型目录 `poc/tauri-poc` 已从主线移除；文中引用的原型文件见 Git 历史（提交 `b059be8`）。
+> 原型目录 `poc/tauri-poc` 已从主线移除；文中引用的原型文件见 Git 历史（提交 `a419701`）。
 
 > 决策：D4（平台范围与发布方式：macOS 打包 / 签名 / 公证 / 自动更新） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据（round-4 更新，`generated_at_utc: 2026-12-25T03:09:36Z`；矩阵 PASS 19 / PENDING_USER 9 / FAIL 42 / BLOCKED 0） · 日期：2026-12-24
 

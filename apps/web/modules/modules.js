@@ -2001,6 +2001,7 @@ function parseGeofenceInput(values) {
       sessionFee,
       tariffs,
       parking: hasParking ? parking : null,
+      notify: values.notify,
       notes: notes ? notes : null,
     },
   };
@@ -2200,6 +2201,8 @@ async function renderGeofencesPage(ctx) {
     notesInput.value = fence?.notes || '';
     const tariffs = tariffEditor(fence?.tariffs);
     const parking = parkingEditor(fence?.parking);
+    const notifyInput = make('input', { type: 'checkbox', name: 'notify' });
+    notifyInput.checked = Boolean(fence?.notify);
     const errorEl = make('div', { class: 'alert', role: 'alert', hidden: true });
     const cancelBtn = make('button', { type: 'button', class: 'btn', text: '取消' });
     const submitBtn = make('button', { type: 'submit', class: 'btn primary', text: editing ? '保存修改' : '创建围栏' });
@@ -2220,6 +2223,7 @@ async function renderGeofencesPage(ctx) {
           sessionFee: feeInput.value,
           tariffs: tariffs.read(),
           parking: parking.read(),
+          notify: notifyInput.checked,
           notes: notesInput.value,
         });
         if (parsed.error) {
@@ -2259,6 +2263,7 @@ async function renderGeofencesPage(ctx) {
         field('服务费（元/分钟）', minuteInput, '按补能时长计费'),
         field('单次服务费（元）', feeInput, '每次补能固定收取'),
         field('备注', notesInput, '最多 500 字')),
+      checkboxField('到达和离开时提醒我', notifyInput, 'Mac 端发系统通知；填写了通知 Webhook 时同时推送。停车后立即提醒，行驶中需连续两次采样确认。'),
       tariffs.node,
       parking.node,
       make('p', { class: 'field-hint', text: '三项费率相加；不使用某项时填 0。修改围栏后，历史记录费用会自动重算。' }),
@@ -2350,6 +2355,7 @@ async function renderGeofencesPage(ctx) {
         ['服务费', formatCost(fence.costPerMinute) + ' / 分钟'],
         ['单次服务费', formatCost(fence.sessionFee)],
         ['停车费', fence.parking ? parkingSummary(fence.parking) : '未设置'],
+        ['到达和离开提醒', fence.notify ? '已开启' : '未开启'],
       ]),
       fence.notes ? make('p', { class: 'geofence-notes', text: fence.notes }) : null,
       actions);

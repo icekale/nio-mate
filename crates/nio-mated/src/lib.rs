@@ -6,6 +6,7 @@ pub mod fetch;
 pub mod fetch_log;
 pub mod login;
 pub mod persist;
+pub mod place_alerts;
 pub mod quick_auth;
 pub mod radio;
 pub mod stock_watch;

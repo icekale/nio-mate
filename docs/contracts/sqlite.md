@@ -459,6 +459,7 @@ ID 规则：
 | 4 | `tariffs` | TEXT | NOT NULL DEFAULT `'[]'` | 分时电价 JSON 数组，按生效日期升序 |
 | 5 | `parking` | TEXT | 可空 | 停车规则 JSON；NULL 表示不计停车费 |
 | 6 | `updated_at` | INTEGER | NOT NULL | 更新时间，毫秒 |
+| 7 | `notify` | INTEGER | NOT NULL，默认 0 | 1 表示车辆到达或离开时提醒；旧库打开时自动补上该列 |
 
 `tariffs` 每项为 `{ from?: "YYYY-MM-DD", costPerKwh, periods: [{ days: "all" | "weekday" | "weekend", start: "HH:MM", end: "HH:MM", costPerKwh }] }`。最多 50 版，每版最多 24 个时段，生效日期不能重复。
 

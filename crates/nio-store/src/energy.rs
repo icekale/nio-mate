@@ -83,6 +83,7 @@ pub struct GeofenceInput {
     pub session_fee: Option<f64>,
     pub tariffs: Option<Vec<Tariff>>,
     pub parking: Option<ParkingRule>,
+    pub notify: Option<bool>,
     pub notes: Option<String>,
 }
 
@@ -199,6 +200,7 @@ struct NormalizedGeofence {
     session_fee: f64,
     tariffs: Vec<Tariff>,
     parking: Option<ParkingRule>,
+    notify: bool,
     notes: Option<String>,
 }
 
@@ -265,6 +267,7 @@ fn normalize_geofence_input(input: &GeofenceInput) -> Result<NormalizedGeofence>
     }
     Ok(NormalizedGeofence {
         parking: input.parking.clone(),
+        notify: input.notify.unwrap_or(false),
         name: name.to_string(),
         lat,
         lng,
@@ -292,6 +295,7 @@ fn row_to_geofence(row: &rusqlite::Row<'_>) -> rusqlite::Result<GeofenceRecord> 
         session_fee: row.get::<_, Option<f64>>(9)?.unwrap_or(0.0),
         tariffs: Vec::new(),
         parking: None,
+        notify: false,
         notes: row.get(10)?,
         created_at: row.get(11)?,
         updated_at: row.get(12)?,
@@ -412,7 +416,7 @@ fn load_geofences(
     let rows = stmt.query_map(params![profile, vehicle_id], row_to_geofence)?;
     let mut fences = rows.collect::<rusqlite::Result<Vec<_>>>()?;
     let mut stmt = conn.prepare(
-        "SELECT geofence_id, tariffs, parking FROM geofence_rules WHERE profile = ?1 AND vehicle_id = ?2",
+        "SELECT geofence_id, tariffs, parking, notify FROM geofence_rules WHERE profile = ?1 AND vehicle_id = ?2",
     )?;
     let mut rows = stmt.query(params![profile, vehicle_id])?;
     while let Some(row) = rows.next()? {
@@ -422,6 +426,7 @@ fn load_geofences(
             fence.tariffs = serde_json::from_str(&tariffs).unwrap_or_default();
             let parking: Option<String> = row.get(2)?;
             fence.parking = parking.and_then(|text| serde_json::from_str(&text).ok());
+            fence.notify = row.get(3)?;
         }
     }
     Ok(fences)
@@ -436,18 +441,19 @@ fn save_geofence_rules(conn: &Connection, fence: &GeofenceRecord) -> Result<()> 
         .transpose()
         .map_err(|_| invalid_geofence())?;
     conn.execute(
-        "INSERT INTO geofence_rules (geofence_id, profile, vehicle_id, tariffs, parking, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        "INSERT INTO geofence_rules (geofence_id, profile, vehicle_id, tariffs, parking, updated_at, notify)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT(geofence_id) DO UPDATE SET
             tariffs = excluded.tariffs, parking = excluded.parking,
-            updated_at = excluded.updated_at",
+            updated_at = excluded.updated_at, notify = excluded.notify",
         params![
             fence.id,
             fence.profile,
             fence.vehicle_id,
             tariffs,
             parking,
-            fence.updated_at
+            fence.updated_at,
+            fence.notify
         ],
     )?;
     Ok(())
@@ -1142,6 +1148,7 @@ impl Store {
             session_fee: normalized.session_fee,
             tariffs: normalized.tariffs,
             parking: normalized.parking,
+            notify: normalized.notify,
             notes: normalized.notes,
             created_at: now,
             updated_at: now,
@@ -1204,6 +1211,7 @@ impl Store {
         record.session_fee = next.session_fee;
         record.tariffs = next.tariffs;
         record.parking = next.parking;
+        record.notify = next.notify;
         record.notes = next.notes;
         record.updated_at = now;
         self.conn.execute(
