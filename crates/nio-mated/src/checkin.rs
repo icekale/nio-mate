@@ -385,6 +385,43 @@ pub fn should_run_checkin_now(
     ms_until_next_checkin_wake(account_dir, now_ms, env) == 0
 }
 
+/// Next daily run for `/api/fetch-log` and the tray (Node `startCheckinScheduler`).
+pub fn checkin_schedule(
+    account_dir: &Path,
+    now_ms: i64,
+    last_run_at: Option<i64>,
+    env: &BTreeMap<String, String>,
+) -> crate::workspace::SlotSchedule {
+    let wake = now_ms + ms_until_next_checkin_wake(account_dir, now_ms, env);
+    let next_at = last_run_at.map_or(wake, |at| wake.max(at + CHECKIN_RETRY_COOLDOWN_MS));
+    let action = if checkin_auto_enabled(env) {
+        "自动签到"
+    } else {
+        "查询签到状态"
+    };
+    let detail = if random_checkin_enabled(env) {
+        let slot = next_checkin_slot(account_dir, now_ms, env);
+        let minutes = (slot + nio_core::SHANGHAI_OFFSET_MS).rem_euclid(nio_core::DAY_MS) / 60_000;
+        let day = if local_day_key(slot) == local_day_key(now_ms) {
+            "今日"
+        } else {
+            "明日"
+        };
+        format!(
+            "每天 09:00–22:00 随机时间{action}（{day} {:02}:{:02}）",
+            minutes / 60,
+            minutes % 60
+        )
+    } else {
+        format!("每天 9:00 {action}")
+    };
+    crate::workspace::SlotSchedule {
+        next_at: Some(next_at),
+        interval_sec: None,
+        detail: Some(detail),
+    }
+}
+
 // ---------------------------------------------------------------- persistence
 
 pub fn extract_checkin_history(history_path: &Path) -> Vec<Value> {
