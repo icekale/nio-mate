@@ -28,7 +28,7 @@ impl Renewer for NoRenewer {
     }
 }
 
-fn env_file_path(config: &DaemonConfig, profile: &str) -> std::path::PathBuf {
+pub(crate) fn env_file_path(config: &DaemonConfig, profile: &str) -> std::path::PathBuf {
     std::env::var("NIO_ENV_FILE")
         .ok()
         .filter(|value| !value.trim().is_empty())

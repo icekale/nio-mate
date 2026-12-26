@@ -512,7 +512,7 @@ async fn daemon_workspace_serves_backup_storage_files_and_tray() {
     assert_eq!(res.status, 200);
     let bundle: Value = serde_json::from_slice(&res.body).unwrap();
     assert_eq!(bundle["format"], "nio-mate-backup");
-    assert_eq!(bundle["version"], 1);
+    assert_eq!(bundle["version"], 2);
     assert!(bundle["files"]["vehicle.json"].is_object());
 
     std::fs::remove_file(data.join("vehicle.json")).unwrap();

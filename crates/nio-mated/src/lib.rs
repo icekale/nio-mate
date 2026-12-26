@@ -147,7 +147,24 @@ pub fn build_router(config: &DaemonConfig) -> Result<axum::Router, String> {
     Ok(router(build_daemon_state(config)?))
 }
 
+/// Files written by older versions can be read by every user of the machine, although they hold
+/// orders and places.
+fn keep_files_private(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        match entry.metadata() {
+            Ok(meta) if meta.is_dir() => keep_files_private(&entry.path()),
+            Ok(meta) if meta.is_file() && meta.permissions().mode() & 0o077 != 0 => {
+                let _ =
+                    std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o600));
+            }
+            _ => {}
+        }
+    }
+}
+
 pub async fn run(config: DaemonConfig) -> Result<(), String> {
+    keep_files_private(&config.data_dir);
     let state = build_daemon_state(&config)?;
     let port = config.port;
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

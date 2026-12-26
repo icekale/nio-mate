@@ -32,7 +32,7 @@
 - 错误统一 `{ ok: false, error: string }`，特例：
   - `/trigger*` / `/api/fetch-*` 的 500 还带 `target`：`{ ok: false, target, error }`。
   - `/api/quick-auth` 在校验失败时可能带 `result`：`{ ok: false, error, result }`（`result` 为 `QuickAuthResult`，含 `warnings`）。
-  - `/api/backup` GET 成功包是 `{ ok: true, format: "nio-mate-backup", version: 1, exportedAt, files }`；POST 成功是 `{ ok: true, imported: string[] }`。
+  - `/api/backup` GET 成功包是 `{ ok: true, format: "nio-mate-backup", version: 2, exportedAt, files }`；POST 成功是 `{ ok: true, imported: string[] }`。
 - 常见 `error` 取值（原文）：`not_found`、`method_not_allowed`、`forbidden`、`internal_error`、`invalid_lat_lng`、`amap_not_configured`、`amap_geocode_failed`、`unknown_angle`、`invalid_body`、`not_found`（照片等），以及中文校验文本（见各路由）。
 - 最外层 `try/catch`（`scripts/app-server.ts`）在未发送响应头时返回 500 `{ ok: false, error: "internal_error" }`；部分路由自行捕获并返回具体错误文本（备份、配置、布局、地理编码等）。
 
@@ -83,7 +83,7 @@
 
 | 用途 / 路由 | 字节上限 | 源码来源 | 超限结果 |
 |---|---:|---|---|
-| 备份包导入 `POST /api/backup` | 20,000,000 | `scripts/app-server.ts` 局部 `readBodyLimited` 默认 `limit = 20_000_000`（`readBackupBundle` 导出时单文件也限制 `size <= 20_000_000`） | 400 `{ ok: false, error: "备份文件过大" }` |
+| 备份包导入 `POST /api/backup` | 64,000,000（v2，见 ADR 0014；下文为 v1 的 20,000,000） | `scripts/app-server.ts` 局部 `readBodyLimited` 默认 `limit = 20_000_000`（`readBackupBundle` 导出时单文件也限制 `size <= 20_000_000`） | 400 `{ ok: false, error: "备份文件过大" }` |
 | 车辆照片上传 `PUT /api/vehicle-photos/{angle}` | 12,582,912（12 × 1024 × 1024） | `scripts/vehicle-photos.ts` `MAX_BYTES` | 413 `{ ok: false, error: "图片超过 12 MB" }`（`Content-Length` 预检或实际读取超限都会触发） |
 | 快速更新 `POST /api/quick-auth` | 1,048,576（1024 × 1024） | `scripts/app-server.ts` 内联 `readBodyLimited(req, 1024 * 1024)` | 400 `{ ok: false, error: "请求格式不对" }` |
 | 内部拉取日志 `POST /__internal/fetch-log`（仅 sidecar 回环，不经代理暴露） | 3,145,728（3 × 1024 × 1024） | `scripts/app-server.ts` `INTERNAL_LOG_BODY_BYTES` | 400 `{ ok: false, error: "bad_request" }` |
@@ -157,7 +157,7 @@
 |---|---|---|---|---|
 | GET | `/api/welfare` | — | `{ ok: true, welfare: WelfareSnapshot \| null }` | 200；读取 `welfare.json` 中 `snapshot`（无文件或格式不符为 `null`）；字段见 OpenAPI `WelfareSnapshot`。 |
 | POST | `/api/welfare/refresh` | — | `{ ok: true, welfare: WelfareSnapshot }` | 200；调用 `runWelfareOnce()` 并 `notify()`；失败 400 `{ ok: false, error }`（错误文本或 `福利检查失败`）。 |
-| GET | `/api/backup` | — | `{ ok: true, format: "nio-mate-backup", version: 1, exportedAt, files }` | 200；18 个白名单文件（见下）；每个文件存在且 ≤20,000,000 字节才读取并 `JSON.parse`，失败跳过。 |
+| GET | `/api/backup` | — | `{ ok: true, format: "nio-mate-backup", version: 2, exportedAt, files }` | 200；18 个白名单文件（见下）；每个文件存在且 ≤20,000,000 字节才读取并 `JSON.parse`，失败跳过。 |
 | POST | `/api/backup` | body（≤20,000,000 字节）：`{ files: Record<string, unknown> }`（备份包格式） | `{ ok: true, imported: string[] }` | 200；只恢复白名单内、值为对象（`fetch-log.json` 必须是数组）的条目，原子写回对应文件；未识别 / 空值跳过；无任何可恢复项 → 400 `{ ok: false, error: "备份中没有可恢复的数据" }`；`files` 缺失 / 非对象 → 400 `{ ok: false, error: "备份缺少 files" }`；整体非对象 → `备份格式不正确`；JSON / 大小错误 → 400 对应 message；其他方法 405。 |
 | GET | `/api/stock-watch` | — | `StockWatchState`（直接返回，无 `ok`）：`{ items, pollSec, cookieConfigured, tokenConfigured }` | 200；`items` 每项含 `id/name/ok/status/label/detectedText/evidence/responseFingerprint/goodsName/at/error/url/alert`；不返回 Cookie / Token 内容。 |
 | POST | `/api/stock-watch/check` | query `id?`（`swap` / `drive` 等目标 id） | `StockWatchState`（直接返回） | 200；检查进行中 → 409 `{ ok: false, error: "库存检查进行中" }`；异常 → 500 `{ ok: false, error }`。 |

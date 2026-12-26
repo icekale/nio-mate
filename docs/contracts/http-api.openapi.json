@@ -519,7 +519,7 @@
         "description": "18 个白名单 JSON 文件；每个文件存在且 <= 20,000,000 字节时读取并解析，解析失败跳过。",
         "responses": {
           "200": {
-            "description": "{ ok: true, format: nio-mate-backup, version: 1, exportedAt, files }",
+            "description": "{ ok: true, format: nio-mate-backup, version: 2, exportedAt, files, database }",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BackupGetResponse" } } }
           },
           "403": { "$ref": "#/components/responses/Forbidden" },
@@ -529,7 +529,7 @@
       "post": {
         "tags": ["backup"],
         "summary": "导入备份包",
-        "description": "请求体上限 20,000,000 字节；只恢复白名单文件，fetch-log.json 必须是数组；原子写回。",
+        "description": "请求体上限 64,000,000 字节；先在一个事务里恢复 database（v1 备份没有），账号或车辆不符时返回 400；再恢复白名单文件，fetch-log.json 必须是数组。",
         "requestBody": {
           "required": true,
           "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BackupRestoreRequest" } } }
@@ -1924,7 +1924,8 @@
         "required": ["format", "version", "exportedAt", "files"],
         "properties": {
           "format": { "const": "nio-mate-backup" },
-          "version": { "const": 1 },
+          "version": { "enum": [1, 2] },
+          "database": { "type": "object", "description": "version 2：当前车辆的数据库内容，见 ADR 0014。" },
           "exportedAt": { "type": "integer" },
           "files": {
             "type": "object",

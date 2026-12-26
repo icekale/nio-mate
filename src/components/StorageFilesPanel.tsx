@@ -92,7 +92,7 @@ export function StorageFilesPanel({
     setBackupMsg(null);
     try {
       const count = await downloadBackup();
-      setBackupMsg(`已导出 ${count} 个数据文件`);
+      setBackupMsg(`已导出数据库和 ${count} 个数据文件`);
     } catch (err) {
       setBackupMsg(err instanceof Error ? err.message : "导出失败");
     } finally {
@@ -102,7 +102,7 @@ export function StorageFilesPanel({
 
   const handleRestore = async (file: File | undefined) => {
     if (!file) return;
-    if (!confirm("恢复备份会覆盖当前车辆的本地数据（不含登录凭据与配置 Token）。确定继续？")) return;
+    if (!confirm("恢复备份会用备份里的内容覆盖当前车辆的同一条记录，备份之后新增的行程和充电会保留。不影响登录和配置 Token。确定继续？")) return;
     setBackupBusy(true);
     setBackupMsg(null);
     try {
@@ -122,7 +122,7 @@ export function StorageFilesPanel({
       <div className="storage-backup">
         <div>
           <strong>备份与恢复</strong>
-          <p className="muted">导出当前车辆的 JSON 数据，或从备份文件恢复。不包含登录会话、Token 和配置密钥。</p>
+          <p className="muted">导出当前车辆的车况、订单、行程、充电、围栏与电价、旅途和车位记录，或从备份文件恢复。不包含登录、Token、配置密钥和车辆照片。</p>
         </div>
         <div className="storage-backup-actions">
           <button type="button" className="btn secondary" disabled={backupBusy} onClick={() => void handleExport()}>

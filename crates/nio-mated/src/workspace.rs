@@ -189,6 +189,8 @@ const MAP_ENV_KEYS: &[&str] = &[
     "NIO_AMAP_JS_KEY",
     "NIO_AMAP_JS_SECURITY_CODE",
 ];
+/// Just below what the server accepts as a request body.
+const MAX_BACKUP_BYTES: usize = 64_000_000;
 const MASKED: &str = "••••••••";
 
 fn masked_key(key: &str) -> bool {
@@ -757,19 +759,30 @@ impl DaemonWorkspace {
                     files.insert(name.to_string(), value);
                 }
             }
+            let database = match self.inner.backup(request) {
+                Ok(database) => database,
+                Err(err) => {
+                    eprintln!("[nio-mated] 导出数据库失败: {err}");
+                    return Some(json_response(
+                        500,
+                        json!({"ok": false, "error": "读取数据库失败，没有导出备份"}),
+                    ));
+                }
+            };
             return Some(json_response(
                 200,
                 json!({
                     "ok": true,
                     "format": "nio-mate-backup",
-                    "version": 1,
+                    "version": 2,
                     "exportedAt": now_ms(),
-                    "files": Value::Object(files)
+                    "files": Value::Object(files),
+                    "database": database
                 }),
             ));
         }
         if request.method == "POST" {
-            if request.body.len() > 20_000_000 {
+            if request.body.len() > MAX_BACKUP_BYTES {
                 return Some(json_response(
                     400,
                     json!({"ok": false, "error": "备份文件过大"}),
@@ -787,6 +800,16 @@ impl DaemonWorkspace {
                     json!({"ok": false, "error": "备份缺少 files"}),
                 ));
             };
+            // First, because it checks whose backup this is. Files of version 1 have no database.
+            let database = body.get("database").filter(|value| value.is_object());
+            if let Some(database) = database {
+                if let Err(err) = self.inner.restore(request, database) {
+                    return Some(json_response(
+                        400,
+                        json!({"ok": false, "error": err.to_string()}),
+                    ));
+                }
+            }
             let targets = self.backup_targets(request);
             let mut imported = Vec::new();
             for (name, value) in files {
@@ -807,7 +830,7 @@ impl DaemonWorkspace {
                     imported.push(name.clone());
                 }
             }
-            if imported.is_empty() {
+            if imported.is_empty() && database.is_none() {
                 return Some(json_response(
                     400,
                     json!({"ok": false, "error": "备份中没有可恢复的数据"}),

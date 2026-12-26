@@ -54,6 +54,19 @@ async fn a_due_login_check_keeps_a_login_it_cannot_verify_and_ends_an_expired_on
     account.next_at = 0;
     let token = account.login.token.clone();
 
+    // As the Mac app starts it: one fixed config file and a queue for system notifications.
+    let hook = std::net::TcpListener::bind("localhost:0").unwrap();
+    hook.set_nonblocking(true).unwrap();
+    let env_file = root.join("config.env");
+    let url = format!(
+        "http://localhost:{}/hook",
+        hook.local_addr().unwrap().port()
+    );
+    std::fs::write(&env_file, format!("NIO_NOTIFY_WEBHOOK={url}\n")).unwrap();
+    let notices = root.join("desktop-notifications.json");
+    std::env::set_var("NIO_ENV_FILE", &env_file);
+    std::env::set_var("NIO_DESKTOP_NOTIFY_FILE", &notices);
+
     let mut config: DaemonConfig = DaemonConfig::from_env();
     config.data_dir = root.join("data");
     config.keys_dir = root.join("keys");
@@ -93,6 +106,9 @@ async fn a_due_login_check_keeps_a_login_it_cannot_verify_and_ends_an_expired_on
     wait_for(|| saved(&state).result == nio_auth::AccountResult::Reauth && idle()).await;
     let notice = state.core.lock().unwrap().session.notice.clone();
     assert_eq!(notice, "登录已失效，请重新登录");
+    wait_for(|| notices.exists() && hook.accept().is_ok()).await;
+    let queued = std::fs::read_to_string(&notices).unwrap();
+    assert!(queued.contains("蔚来登录需要重新验证"));
 
     cancel.store(true, Ordering::Relaxed);
     let _ = tokio::time::timeout(Duration::from_secs(3), scheduler).await;

@@ -285,20 +285,10 @@ fn read_logs_unlocked(data_dir: &Path) -> Vec<Value> {
 }
 
 fn persist_unlocked(data_dir: &Path, logs: &[Value]) -> io::Result<()> {
-    std::fs::create_dir_all(data_dir)?;
     let bytes = serde_json::to_vec(&Value::Array(logs.to_vec()))
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
-    let tmp = data_dir.join(format!(
-        "fetch-log.json.tmp-{}-{}",
-        std::process::id(),
-        ID_COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&tmp, &bytes)?;
-    if let Err(err) = std::fs::rename(&tmp, data_dir.join("fetch-log.json")) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(err);
-    }
-    Ok(())
+    nio_auth::write_private_atomic(&data_dir.join("fetch-log.json"), &bytes)
+        .map_err(|err| io::Error::other(err.to_string()))
 }
 
 pub fn read_logs(data_dir: &Path) -> Vec<Value> {

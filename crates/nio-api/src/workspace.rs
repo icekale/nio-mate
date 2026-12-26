@@ -263,13 +263,10 @@ impl StoreWorkspace {
         }
     }
 
-    fn serve_sync(&self, request: WorkspaceRequest) -> WorkspaceResponse {
-        let path = request.path.as_str();
-        let method = request.method.as_str();
-        let store = self.store.lock().unwrap();
-        // Follow the signed-in account and selected car; the startup values only apply
-        // when a request carries no session.
-        let (profile, vehicle) = match request.scope.as_ref() {
+    /// Follows the signed-in account and selected car; the startup values only apply
+    /// when a request carries no session.
+    fn owner<'a>(&'a self, request: &'a WorkspaceRequest) -> (&'a str, &'a str) {
+        match request.scope.as_ref() {
             Some(scope) => (
                 nio_core::canonical_profile(Some(scope.profile.as_str())),
                 scope
@@ -279,7 +276,26 @@ impl StoreWorkspace {
                     .unwrap_or(nio_core::DEFAULT_VEHICLE),
             ),
             None => (self.profile.as_str(), self.vehicle_id.as_str()),
-        };
+        }
+    }
+
+    /// The selected car's part of the database.
+    pub fn backup(&self, request: &WorkspaceRequest) -> nio_store::Result<Value> {
+        let (profile, vehicle) = self.owner(request);
+        self.store.lock().unwrap().export_vehicle(profile, vehicle)
+    }
+
+    pub fn restore(&self, request: &WorkspaceRequest, database: &Value) -> nio_store::Result<()> {
+        let (profile, vehicle) = self.owner(request);
+        let store = self.store.lock().unwrap();
+        store.import_vehicle(profile, vehicle, database)
+    }
+
+    fn serve_sync(&self, request: WorkspaceRequest) -> WorkspaceResponse {
+        let path = request.path.as_str();
+        let method = request.method.as_str();
+        let store = self.store.lock().unwrap();
+        let (profile, vehicle) = self.owner(&request);
 
         if path == "/api/analytics" && method == "GET" {
             return match store.analytics_summary(profile) {

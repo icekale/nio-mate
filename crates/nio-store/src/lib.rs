@@ -62,6 +62,7 @@ impl From<rusqlite::Error> for StoreError {
 pub type Result<T> = std::result::Result<T, StoreError>;
 
 mod activity;
+mod backup;
 mod battery;
 pub mod documents;
 pub mod drive_labels;
@@ -201,6 +202,34 @@ fn is_locked(err: &StoreError) -> bool {
     )
 }
 
+/// The database holds every place the car has been, so other users of the machine must not read
+/// it. SQLite gives its `-wal` and `-shm` files the same mode as the database.
+#[cfg(unix)]
+fn keep_private(file: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut options = fs::OpenOptions::new();
+    options.append(true).create(true).mode(0o600);
+    options.open(file)?;
+    for path in [
+        file.to_path_buf(),
+        sidecar(file, "-wal"),
+        sidecar(file, "-shm"),
+    ] {
+        if let Ok(meta) = fs::metadata(&path) {
+            if meta.permissions().mode() & 0o077 != 0 {
+                // Fails on a share without Unix modes, which is no reason to stop.
+                let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn keep_private(_file: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
 pub struct Store {
     conn: Connection,
 }
@@ -221,6 +250,7 @@ impl Store {
                 fs::create_dir_all(parent)?;
             }
         }
+        keep_private(file)?;
         // Concurrent first opens race on the WAL switch, where SQLite reports BUSY without
         // consulting the busy handler. Retry briefly; a genuinely held lock still fails.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
