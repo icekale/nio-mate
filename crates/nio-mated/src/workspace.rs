@@ -332,6 +332,8 @@ impl RenewProvider {
 pub struct DaemonWorkspace {
     pub inner: Arc<StoreWorkspace>,
     pub env_file: PathBuf,
+    /// Set when `config.env` lives in each profile's directory rather than at a fixed path.
+    pub profiles_dir: Option<PathBuf>,
     pub card_layout_file: PathBuf,
     pub data_dir: PathBuf,
     pub sidecar_url: Option<String>,
@@ -536,6 +538,7 @@ impl DaemonWorkspace {
         Self {
             inner,
             env_file,
+            profiles_dir: None,
             card_layout_file,
             data_dir,
             sidecar_url: std::env::var("NIO_SIDECAR_HTTP_URL")
@@ -543,6 +546,19 @@ impl DaemonWorkspace {
                 .map(|value| value.trim().to_string())
                 .filter(|value| !value.is_empty()),
             renew_provider: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub fn with_profiles_dir(mut self, dir: Option<PathBuf>) -> Self {
+        self.profiles_dir = dir;
+        self
+    }
+
+    /// `config.env` of the signed-in account, the same file the pollers read.
+    fn env_file_for(&self, request: &WorkspaceRequest) -> PathBuf {
+        match (&self.profiles_dir, request.scope.as_ref()) {
+            (Some(dir), Some(scope)) => dir.join(&scope.profile).join("config.env"),
+            _ => self.env_file.clone(),
         }
     }
 
@@ -602,7 +618,7 @@ impl DaemonWorkspace {
                 .is_some_and(|root| root.join("session.enc").exists());
         crate::quick_auth::QuickAuthContext {
             data_dir,
-            env_file: self.env_file.clone(),
+            env_file: self.env_file_for(request),
             sidecar_url: self.sidecar_url.clone(),
             docker,
             login: request.scope.as_ref().and_then(|scope| scope.login.clone()),
@@ -618,12 +634,13 @@ impl DaemonWorkspace {
         if path != "/config" && !path.starts_with("/config/") {
             return None;
         }
-        let content = std::fs::read_to_string(&self.env_file).unwrap_or_default();
+        let env_file = self.env_file_for(request);
+        let content = std::fs::read_to_string(&env_file).unwrap_or_default();
         let all = parse_env_file(&content);
         if path == "/config" && request.method == "GET" {
             let mut body = Map::new();
             body.insert("ok".into(), json!(true));
-            body.insert("path".into(), json!(self.env_file.to_string_lossy()));
+            body.insert("path".into(), json!(env_file.to_string_lossy()));
             body.insert(
                 "vehicle".into(),
                 Value::Object(pick_section(&all, VEHICLE_ENV_KEYS)),
@@ -693,10 +710,10 @@ impl DaemonWorkspace {
             ));
         }
         let next = apply_env_updates(&content, &updates);
-        if let Some(parent) = self.env_file.parent() {
+        if let Some(parent) = env_file.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if nio_auth::write_private_atomic(&self.env_file, next.as_bytes()).is_err() {
+        if nio_auth::write_private_atomic(&env_file, next.as_bytes()).is_err() {
             return Some(json_response(
                 500,
                 json!({"ok": false, "error": "保存配置失败"}),
@@ -862,7 +879,12 @@ impl DaemonWorkspace {
                 "modifiedAt": modified_at
             }));
         };
-        push("config.env", "主配置", &self.env_file, "config");
+        push(
+            "config.env",
+            "主配置",
+            &self.env_file_for(request),
+            "config",
+        );
         push(
             "card-layout.json",
             "卡片布局",
@@ -894,7 +916,7 @@ impl DaemonWorkspace {
                 "ok": true,
                 "dataDir": self.data_dir.to_string_lossy(),
                 "userDataDir": self.data_dir.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
-                "envFile": self.env_file.to_string_lossy(),
+                "envFile": self.env_file_for(request).to_string_lossy(),
                 "files": files
             }),
         ))
@@ -917,7 +939,7 @@ impl DaemonWorkspace {
         } else {
             data_dir.clone()
         };
-        let env = tray_env(&self.env_file);
+        let env = tray_env(&self.env_file_for(request));
 
         let vehicle = read_json_file(&data_dir.join("vehicle.json")).unwrap_or(Value::Null);
         let meta = read_json_file(&data_dir.join("last-fetch.json")).unwrap_or(Value::Null);
@@ -1214,7 +1236,7 @@ impl DaemonWorkspace {
         let mut job = crate::change::ChangeJob::new(
             self.data_dir.clone(),
             files_dir,
-            crate::change::job_env(&self.env_file),
+            crate::change::job_env(&self.env_file_for(request)),
             account,
             self.sidecar_url.clone(),
             now_ms(),
@@ -1248,7 +1270,7 @@ impl DaemonWorkspace {
             account_dir,
             data_dir,
             self.data_dir.clone(),
-            crate::change::job_env(&self.env_file),
+            crate::change::job_env(&self.env_file_for(request)),
             profile,
             self.sidecar_url.clone(),
             now_ms(),
@@ -1285,7 +1307,7 @@ impl DaemonWorkspace {
             account_dir,
             data_dir,
             self.data_dir.clone(),
-            crate::change::job_env(&self.env_file),
+            crate::change::job_env(&self.env_file_for(request)),
             profile,
             self.sidecar_url.clone(),
             now_ms(),
@@ -1299,8 +1321,8 @@ impl DaemonWorkspace {
         let (_, data_dir) = self.account_and_data_dirs(request);
         crate::stock_watch::StockWatchJob::new(
             data_dir,
-            self.env_file.clone(),
-            crate::change::job_env(&self.env_file),
+            self.env_file_for(request),
+            crate::change::job_env(&self.env_file_for(request)),
             self.sidecar_url.clone(),
         )
     }
