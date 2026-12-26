@@ -36,7 +36,6 @@ chown -R 10001:10001 data keys
 
 cd src
 curl -L https://github.com/icekale/nio-mate/archive/refs/heads/main.tar.gz | tar -xz --strip-components=1
-cp apps/session/chromium-seccomp.json /mnt/user/appdata/nio-mate/chromium-seccomp.json
 ```
 
 ## 3. 构建镜像
@@ -65,10 +64,9 @@ NIO_WEB_PASSWORD='你的访问密码' \
 
 ```bash
 docker run -d --name nio-mate --init --restart unless-stopped \
-  --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=384m --shm-size=256m \
-  --cap-drop=ALL --cap-add=SYS_CHROOT \
+  --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m \
+  --cap-drop=ALL \
   --security-opt no-new-privileges:true \
-  --security-opt seccomp=/mnt/user/appdata/nio-mate/chromium-seccomp.json \
   --health-cmd "wget -q -O /dev/null http://127.0.0.1:17861/health" --health-interval 1m --health-timeout 3s --health-start-period 5s \
   -p 17861:17861 \
   -e NIO_WEB_PASSWORD='你的访问密码' \
@@ -85,11 +83,11 @@ docker inspect -f '{{.State.Health.Status}}' nio-mate   # 启动约 1 分钟后�
 
 - 浏览器打开 `http://UNRAID_IP:17861/`，输入访问密码，应直接进入已登录状态并列出车辆。
 - 「自动任务」面板里的积分、任务中心数据应正常；自动化开关随 `config.env` 一起迁移。
-- 会话到期或被撤销时，页面会出现「登录蔚来账号」，在页面内完成短信或密码登录（限时 5 分钟）。
+- 登录失效时，页面会提示重新登录，用手机号和短信验证码或密码登录即可。
 
 确认 Unraid 正常后，本机容器保持停止即可；需要回退时 `docker compose -f apps/session/compose.yaml start session`。
 
-## 从旧版 Node 镜像升级
+## 从旧版镜像升级
 
 旧版和新版使用相同的镜像名、端口、`data` 与 `keys` 目录，登录和历史数据会保留。升级前先备份，再更新代码并重新构建：
 
@@ -101,13 +99,13 @@ docker tag nio-mate:session nio-mate:node-backup
 curl -L https://github.com/icekale/nio-mate/archive/refs/heads/main.tar.gz | tar -xz --strip-components=1 -C src
 ```
 
-然后重做第 3、4 步；用 Docker 页面或 `docker run` 启动的，先 `docker rm nio-mate`。首次启动会把旧的共用车况文件归到各车目录，原文件移到 `data/data/shared-vehicle-backup/`。
+然后重做第 3、4 步；用 Docker 页面或 `docker run` 启动的，先 `docker rm nio-mate`。新版不再使用浏览器，`--shm-size`、`--cap-add=SYS_CHROOT` 和 seccomp 参数以及 `chromium-seccomp.json` 都可以删掉。首次启动会把旧的共用车况文件归到各车目录，原文件移到 `data/data/shared-vehicle-backup/`。
 
 需要回退时，删除新容器，恢复备份的 `data` 和 `keys`，再用 `nio-mate:node-backup` 镜像启动。
 
 ## 常见问题
 
 - **页面 403**：没设 `NIO_WEB_PASSWORD`，或用了非 localhost 的地址访问。
-- **登录组件打不开**：确认 seccomp 文件路径、`--cap-add=SYS_CHROOT`、`--shm-size=256m` 都在；`docker logs` 里会有 Chromium 的报错。
+- **自动开盲盒失败**：Docker 版不能生成盲盒指纹，需填写 `NIO_MYSTERY_BOX_BLACKBOX`，或改用 Mac 端。
 - **提示需要重新登录**：密钥和 `session.enc` 没成对恢复，或会话已过期；重新登录即可，历史数据不受影响。
 - **数据目录权限**：容器以 uid 10001 运行，`data` 和 `keys` 必须 `chown -R 10001:10001`。

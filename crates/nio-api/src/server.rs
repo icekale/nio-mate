@@ -8,7 +8,7 @@ use axum::extract::State;
 use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
-use nio_auth::{dash_auth_token, dash_view_set_cookie};
+use nio_auth::dash_auth_token;
 use serde_json::{json, Value};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -77,27 +77,23 @@ pub struct CoreState {
     pub web_password: String,
     pub auth_failures: AuthFailures,
     pub busy: bool,
-    pub viewer: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionAction {
-    Login,
-    NativeLogin(Value),
+    Login(Value),
     Renew,
-    ApplyRenewal(nio_auth::WebLogin),
     Verify,
     Select(String),
 }
 
-/// Optional orchestrator invoked after a session write is accepted (login sidecar / verify).
+/// Optional orchestrator invoked after a session write is accepted (login / verify).
 pub trait SessionActions: Send + Sync {
     fn dispatch(
         &self,
         state: Arc<AppState>,
         action: SessionAction,
     ) -> Pin<Box<dyn Future<Output = ()> + Send>>;
-    fn cancel(&self) {}
     fn send_code(
         &self,
         _input: Value,
@@ -253,9 +249,6 @@ fn serve_data(state: &AppState, path: &str) -> Response {
 }
 
 async fn handle_request(State(state): State<Arc<AppState>>, request: Request<Body>) -> Response {
-    if request.uri().path() == "/screen" {
-        return handle_screen(state, request).await;
-    }
     let (parts, body) = request.into_parts();
     let method = parts.method.clone();
     let method_str = method.as_str().to_string();
@@ -366,7 +359,7 @@ async fn route(
     if method == Method::GET {
         if path == "/api/session" {
             let core = state.core.lock().unwrap();
-            return reply(StatusCode::OK, core.session.public_state(cookie.as_deref()));
+            return reply(StatusCode::OK, core.session.public_state());
         }
         if path.starts_with("/api/") {
             return reply(StatusCode::NOT_FOUND, json!({}));
@@ -377,7 +370,7 @@ async fn route(
         return serve_static(state, &path);
     }
 
-    handle_session_write(state, &method, &path, &headers, cookie.as_deref(), body).await
+    handle_session_write(state, &method, &path, &headers, body).await
 }
 
 async fn handle_auth_login(
@@ -551,7 +544,6 @@ async fn handle_session_write(
     method: &Method,
     path: &str,
     headers: &HeaderMap,
-    cookie: Option<&str>,
     body: Body,
 ) -> Response {
     let host = host_of(headers);
@@ -566,46 +558,6 @@ async fn handle_session_write(
     }
     if !is_session_route(path) {
         return reply(StatusCode::NOT_FOUND, json!({}));
-    }
-    if path == "/api/renew/apply" {
-        if header_str(headers, "x-desktop") != Some("1") {
-            return reply(StatusCode::FORBIDDEN, json!({}));
-        }
-        let bytes = to_bytes(body, 64 * 1024).await.unwrap_or_default();
-        let login: nio_auth::WebLogin = match serde_json::from_slice(&bytes) {
-            Ok(login) => login,
-            Err(_) => {
-                return reply(
-                    StatusCode::BAD_REQUEST,
-                    json!({"error": "续期凭据格式无效"}),
-                )
-            }
-        };
-        let response_body;
-        {
-            let mut core = state.core.lock().unwrap();
-            if core.session.phase != Phase::Idle || core.busy {
-                return reply(StatusCode::CONFLICT, json!({}));
-            }
-            if core.session.account().is_none() {
-                return reply(StatusCode::NOT_FOUND, json!({}));
-            }
-            let Some(actions) = state.actions.clone() else {
-                return reply(
-                    StatusCode::NOT_IMPLEMENTED,
-                    json!({"error": "当前版本不支持会话续期"}),
-                );
-            };
-            core.session.phase = Phase::Renewing;
-            response_body = core.session.public_state(cookie);
-            let state_for_action = state.clone();
-            tokio::spawn(async move {
-                actions
-                    .dispatch(state_for_action, SessionAction::ApplyRenewal(login))
-                    .await;
-            });
-        }
-        return reply(StatusCode::ACCEPTED, response_body);
     }
     if path == "/api/login/code" {
         {
@@ -636,21 +588,8 @@ async fn handle_session_write(
     } else {
         None
     };
-    if path == "/api/cancel" {
-        let mut core = state.core.lock().unwrap();
-        if core.session.own_login(cookie) && core.session.owner.is_some() {
-            core.session.finish_visit();
-            drop(core);
-            if let Some(actions) = state.actions.as_ref() {
-                actions.cancel();
-            }
-            return reply(StatusCode::ACCEPTED, json!({}));
-        }
-        return reply(StatusCode::FORBIDDEN, json!({}));
-    }
     let mut pending_action = None;
     let mut running = None;
-    let mut login_owner = None;
     let response_body;
     {
         let mut core = state.core.lock().unwrap();
@@ -658,15 +597,9 @@ async fn handle_session_write(
             return reply(StatusCode::CONFLICT, json!({}));
         }
         match path {
-            "/api/login" => {
-                login_owner = Some(core.session.start_login());
-                pending_action = Some(SessionAction::Login);
-            }
             "/api/login/native" => {
-                core.session.start_native_login();
-                pending_action = Some(SessionAction::NativeLogin(
-                    native_input.unwrap_or(Value::Null),
-                ));
+                core.session.start_login();
+                pending_action = Some(SessionAction::Login(native_input.unwrap_or(Value::Null)));
             }
             "/api/logout" => {
                 if core.session.logout().is_err() {
@@ -718,7 +651,7 @@ async fn handle_session_write(
         if let Some(phase) = running.filter(|_| state.actions.is_some()) {
             core.session.phase = phase;
         }
-        response_body = core.session.public_state(cookie);
+        response_body = core.session.public_state();
     }
     if let (Some(actions), Some(action)) = (state.actions.clone(), pending_action) {
         let state_for_action = state.clone();
@@ -726,14 +659,7 @@ async fn handle_session_write(
             actions.dispatch(state_for_action, action).await;
         });
     }
-    let mut response = reply(StatusCode::ACCEPTED, response_body);
-    if let Some(owner) = login_owner {
-        response.headers_mut().insert(
-            header::SET_COOKIE,
-            dash_view_set_cookie(&owner).parse().unwrap(),
-        );
-    }
-    response
+    reply(StatusCode::ACCEPTED, response_body)
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
@@ -782,7 +708,6 @@ fn state_with_actions(
             web_password: web_password.into(),
             auth_failures: AuthFailures::default(),
             busy: false,
-            viewer: false,
         }),
         workspace,
         actions,
@@ -816,149 +741,4 @@ pub fn auth_token_for(web_password: &str) -> String {
 
 pub fn cookie_value<'a>(cookie_header: Option<&'a str>, name: &str) -> Option<&'a str> {
     cookie_header_value(cookie_header, name)
-}
-
-fn websocket_accept(key: &str) -> String {
-    use base64::Engine;
-    use sha1::{Digest, Sha1};
-    let mut hasher = Sha1::new();
-    hasher.update(key.as_bytes());
-    hasher.update(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
-    base64::engine::general_purpose::STANDARD.encode(hasher.finalize())
-}
-
-/// `/screen`: raw TCP splice to the local x11vnc WebSocket bridge (127.0.0.1:5900),
-/// preserving the binary subprotocol and all handshake headers.
-async fn handle_screen(state: Arc<AppState>, mut request: Request<Body>) -> Response {
-    let headers = request.headers().clone();
-    let web_password = state.core.lock().unwrap().web_password.clone();
-    let auth_required = !web_password.trim().is_empty();
-    let host = host_of(&headers).map(str::to_string);
-    let origin = header_str(&headers, "origin").map(str::to_string);
-    let cookie = cookie_of(&headers).map(str::to_string);
-    let sec_fetch_mode = header_str(&headers, "sec-fetch-mode").map(str::to_string);
-    let sec_fetch_site = header_str(&headers, "sec-fetch-site").map(str::to_string);
-    if !local_request_for_port(
-        host.as_deref(),
-        origin.as_deref(),
-        "GET",
-        "/screen",
-        sec_fetch_mode.as_deref(),
-        sec_fetch_site.as_deref(),
-        auth_required,
-        state.listen_port.load(std::sync::atomic::Ordering::Relaxed),
-    ) || origin.is_none()
-        || !same_origin(host.as_deref(), origin.as_deref())
-    {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    if auth_required && !may_access(cookie.as_deref(), &web_password) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let key = header_str(&headers, "sec-websocket-key")
-        .unwrap_or("")
-        .to_string();
-    let upgrade_header = header_str(&headers, "upgrade").unwrap_or("");
-    if key.is_empty() || !upgrade_header.eq_ignore_ascii_case("websocket") {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    {
-        let mut core = state.core.lock().unwrap();
-        if core.session.phase != Phase::Login
-            || !core.session.own_login(cookie.as_deref())
-            || core.viewer
-        {
-            return StatusCode::BAD_REQUEST.into_response();
-        }
-        core.viewer = true;
-    }
-    let protocol = header_str(&headers, "sec-websocket-protocol").map(str::to_string);
-    let protocol_for_task = protocol.clone();
-    let version = header_str(&headers, "sec-websocket-version")
-        .unwrap_or("13")
-        .to_string();
-    let accept = websocket_accept(&key);
-    let on_upgrade = hyper::upgrade::on(&mut request);
-    let state_for_task = state.clone();
-    tokio::spawn(async move {
-        let upgraded = match on_upgrade.await {
-            Ok(upgraded) => upgraded,
-            Err(_) => {
-                state_for_task.core.lock().unwrap().viewer = false;
-                return;
-            }
-        };
-        let mut stream = match tokio::net::TcpStream::connect(("127.0.0.1", 5900)).await {
-            Ok(stream) => stream,
-            Err(_) => {
-                state_for_task.core.lock().unwrap().viewer = false;
-                return;
-            }
-        };
-        let mut handshake = vec![
-            "GET / HTTP/1.1".to_string(),
-            "Host: localhost:5900".to_string(),
-            "Upgrade: websocket".to_string(),
-            "Connection: Upgrade".to_string(),
-            "Origin: http://localhost:5900".to_string(),
-            format!("Sec-WebSocket-Key: {key}"),
-            format!("Sec-WebSocket-Version: {version}"),
-        ];
-        if let Some(protocol) = protocol_for_task.as_ref() {
-            handshake.push(format!("Sec-WebSocket-Protocol: {protocol}"));
-        }
-        let text = format!("{}\r\n\r\n", handshake.join("\r\n"));
-        if tokio::io::AsyncWriteExt::write_all(&mut stream, text.as_bytes())
-            .await
-            .is_err()
-        {
-            state_for_task.core.lock().unwrap().viewer = false;
-            return;
-        }
-        // x11vnc natively speaks WebSocket; consume its 101 handshake response before splicing.
-        let mut response_head = Vec::new();
-        let mut byte = [0u8; 1];
-        loop {
-            match tokio::time::timeout(
-                std::time::Duration::from_secs(5),
-                tokio::io::AsyncReadExt::read(&mut stream, &mut byte),
-            )
-            .await
-            {
-                Ok(Ok(0)) | Ok(Err(_)) | Err(_) => {
-                    state_for_task.core.lock().unwrap().viewer = false;
-                    return;
-                }
-                Ok(Ok(_)) => {
-                    response_head.push(byte[0]);
-                    if response_head.ends_with(b"\r\n\r\n") {
-                        break;
-                    }
-                    if response_head.len() > 8192 {
-                        state_for_task.core.lock().unwrap().viewer = false;
-                        return;
-                    }
-                }
-            }
-        }
-        if !response_head.starts_with(b"HTTP/1.1 101") {
-            state_for_task.core.lock().unwrap().viewer = false;
-            return;
-        }
-        let mut upgraded = hyper_util::rt::TokioIo::new(upgraded);
-        let _ = tokio::io::copy_bidirectional(&mut upgraded, &mut stream).await;
-        state_for_task.core.lock().unwrap().viewer = false;
-    });
-
-    let mut response = StatusCode::SWITCHING_PROTOCOLS.into_response();
-    let out = response.headers_mut();
-    out.insert(header::UPGRADE, "websocket".parse().unwrap());
-    out.insert(header::CONNECTION, "Upgrade".parse().unwrap());
-    out.insert("sec-websocket-accept", accept.parse().unwrap());
-    if let Some(protocol) = protocol {
-        if let Ok(value) = protocol.parse() {
-            out.insert("sec-websocket-protocol", value);
-        }
-    }
-    response
 }

@@ -1,4 +1,3 @@
-use crate::sidecar::SidecarRunner;
 use crate::workspace::{set_schedule, triggers, SlotSchedule};
 use crate::{persist, DaemonConfig};
 use nio_api::{AppState, Phase};
@@ -20,33 +19,12 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-pub struct SidecarRenewer {
-    pub runner: Arc<SidecarRunner>,
-    pub state: Option<Value>,
-    pub cancel: Arc<AtomicBool>,
-}
+/// NIO offers no way to exchange a login for a new one, so a rejected login stays rejected.
+pub struct NoRenewer;
 
-impl Renewer for SidecarRenewer {
-    async fn renew(&mut self, prior: &SavedLogin) -> Option<WebLogin> {
-        let _ = prior;
-        // Desktop shell runs renewal in-process with a hidden WKWebView provider.
-        if std::env::var("NIO_DESKTOP_RENEW").ok().as_deref() == Some("1") {
-            return None;
-        }
-        let runner = self.runner.clone();
-        let state = self.state.clone();
-        let cancel = self.cancel.clone();
-        cancel.store(false, Ordering::SeqCst);
-        tokio::task::spawn_blocking(move || {
-            runner
-                .run_visit(state.as_ref(), true, cancel)
-                .ok()
-                .flatten()
-        })
-        .await
-        .ok()
-        .flatten()
-        .map(|site| site.login)
+impl Renewer for NoRenewer {
+    async fn renew(&mut self, _prior: &SavedLogin) -> Option<WebLogin> {
+        None
     }
 }
 
@@ -434,54 +412,10 @@ impl Drop for SchedulerActiveGuard {
     }
 }
 
-/// Persists a rotated active-session login back into the daemon session when the profile
-/// and prior token still match the stored account.
-fn persist_rotated_login(state: &AppState, profile: &str, prior_token: &str, next: SavedLogin) {
-    let mut core = state.core.lock().unwrap();
-    if let Some(mut account) = core.session.account().cloned() {
-        if account.login.profile == profile && account.login.token == prior_token {
-            account.login = next;
-            let _ = core.session.persist(Some(account));
-        }
-    }
-}
-
-/// Renewal provider for active-session gateway requests (change / checkin). Reuses the same
-/// sidecar/desktop renewal path as vehicle polling and persists a rotated login back into the
-/// daemon session.
-pub(crate) fn session_renew_hook(
-    state: Arc<AppState>,
-    profile: String,
-    account_state: Option<Value>,
-    runner: Arc<SidecarRunner>,
-) -> crate::change::RenewHook {
-    crate::change::RenewHook::new(move |prior| {
-        let state = state.clone();
-        let profile = profile.clone();
-        let account_state = account_state.clone();
-        let runner = runner.clone();
-        Box::pin(async move {
-            let mut renewer = SidecarRenewer {
-                runner,
-                state: account_state,
-                cancel: Arc::new(AtomicBool::new(false)),
-            };
-            let web = renewer.renew(&prior).await?;
-            let now = now_ms();
-            let mut machine = SessionMachine::new();
-            machine.restore(Some(prior.clone()), now);
-            let next = machine.complete_refresh(&prior, Some(web.clone()), now)?;
-            persist_rotated_login(&state, &profile, &prior.token, next);
-            Some(web)
-        })
-    })
-}
-
 /// Change-order polling loop: runs concurrently with the vehicle loop and honours
 /// `triggers().change` wake-ups. Cadence mirrors `getChangePollIntervalSec`, and a restart
 /// waits out the remaining interval from `last-fetch-change.json`.
 async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
-    let runner = Arc::new(config.sidecar.clone());
     let mut identity: Option<String> = None;
     let mut last_started_at: Option<i64> = None;
     loop {
@@ -507,14 +441,13 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
                         a.login.profile.clone(),
                         a.login.vehicle_id.clone(),
                         a.login.clone(),
-                        Some(a.state.clone()),
                     )
                 })
             } else {
                 None
             }
         };
-        let Some((profile, login_vehicle, login, account_state)) = account else {
+        let Some((profile, login_vehicle, login)) = account else {
             identity = None;
             last_started_at = None;
             set_schedule(&flags.change_schedule, SlotSchedule::default());
@@ -560,7 +493,6 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
         set_schedule(&flags.change_schedule, schedule_at(now + interval * 1000));
         last_started_at = Some(now);
         flags.change_running.store(true, Ordering::SeqCst);
-        let hook_profile = profile.clone();
         let mut job = crate::change::ChangeJob::new(
             db_dir,
             files_dir,
@@ -572,12 +504,6 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
             now,
         );
         job.login = Some(login);
-        job.renew = Some(session_renew_hook(
-            state.clone(),
-            hook_profile,
-            account_state,
-            runner.clone(),
-        ));
         tokio::spawn(async move {
             crate::change::post_fetch_log(&job.files_dir, "info", "换电 · 开始拉取…");
             let result = crate::change::run_change_once(job).await;
@@ -637,7 +563,6 @@ async fn checkin_scheduler_tick(
     identity: &mut Option<String>,
     last_run_at: &mut Option<i64>,
 ) {
-    let runner = Arc::new(config.sidecar.clone());
     let db_dir = config.data_dir.join("data");
     {
         let flags = crate::workspace::triggers();
@@ -661,7 +586,6 @@ async fn checkin_scheduler_tick(
                         a.login.profile.clone(),
                         a.login.vehicle_id.clone(),
                         a.login.clone(),
-                        Some(a.state.clone()),
                     )
                 })
             } else {
@@ -670,18 +594,18 @@ async fn checkin_scheduler_tick(
         };
         let env_profile = account
             .as_ref()
-            .map(|(profile, _, _, _)| profile.clone())
+            .map(|(profile, _, _)| profile.clone())
             .unwrap_or_else(|| config.profile.clone());
         let env = crate::change::job_env(&env_file_path(config, &env_profile));
         let (account_dir, data_dir) = match account.as_ref() {
-            Some((profile, vehicle_id, _, _)) => {
+            Some((profile, vehicle_id, _)) => {
                 checkin_account_dirs(&db_dir, profile, vehicle_id.as_deref())
             }
             None => (db_dir.clone(), db_dir.clone()),
         };
         let active_session = account.is_some();
         let id = match account.as_ref() {
-            Some((profile, vehicle_id, _, _)) => {
+            Some((profile, vehicle_id, _)) => {
                 format!("{profile}\u{0}{}", vehicle_id.as_deref().unwrap_or(""))
             }
             None => "env".to_string(),
@@ -729,11 +653,10 @@ async fn checkin_scheduler_tick(
         };
         let run_seq = pending.map(|pending| pending.seq);
         flags.checkin_running.store(true, Ordering::SeqCst);
-        let (profile, login, account_state) = match account {
-            Some((profile, _, login, account_state)) => (Some(profile), Some(login), account_state),
-            None => (None, None, None),
+        let (profile, login) = match account {
+            Some((profile, _, login)) => (Some(profile), Some(login)),
+            None => (None, None),
         };
-        let hook_profile = profile.clone().unwrap_or_else(|| config.profile.clone());
         let mut job = crate::checkin::CheckinJob::new(
             account_dir,
             data_dir,
@@ -744,14 +667,6 @@ async fn checkin_scheduler_tick(
         );
         job.login = login;
         job.submit = submit;
-        if job.login.is_some() {
-            job.renew = Some(session_renew_hook(
-                state.clone(),
-                hook_profile,
-                account_state,
-                runner.clone(),
-            ));
-        }
         tokio::spawn(async move {
             let result = if triggered {
                 crate::checkin::run_checkin_force(job, submit).await
@@ -801,7 +716,6 @@ async fn welfare_scheduler_tick(
     identity: &mut Option<String>,
     last_run_at: &mut Option<i64>,
 ) {
-    let runner = Arc::new(config.sidecar.clone());
     let db_dir = config.data_dir.join("data");
     {
         let flags = crate::workspace::triggers();
@@ -825,7 +739,6 @@ async fn welfare_scheduler_tick(
                         a.login.profile.clone(),
                         a.login.vehicle_id.clone(),
                         a.login.clone(),
-                        Some(a.state.clone()),
                     )
                 })
             } else {
@@ -834,11 +747,11 @@ async fn welfare_scheduler_tick(
         };
         let env_profile = account
             .as_ref()
-            .map(|(profile, _, _, _)| profile.clone())
+            .map(|(profile, _, _)| profile.clone())
             .unwrap_or_else(|| config.profile.clone());
         let env = crate::change::job_env(&env_file_path(config, &env_profile));
         let (account_dir, data_dir) = match account.as_ref() {
-            Some((profile, vehicle_id, _, _)) => {
+            Some((profile, vehicle_id, _)) => {
                 checkin_account_dirs(&db_dir, profile, vehicle_id.as_deref())
             }
             None => (db_dir.clone(), db_dir.clone()),
@@ -846,7 +759,7 @@ async fn welfare_scheduler_tick(
         let active_session = account.is_some();
         // welfare.json is account-scoped: switching vehicles must not reset the schedule.
         let id = match account.as_ref() {
-            Some((profile, _, _, _)) => profile.clone(),
+            Some((profile, _, _)) => profile.clone(),
             None => "env".to_string(),
         };
         if identity.as_deref() != Some(id.as_str()) {
@@ -888,11 +801,10 @@ async fn welfare_scheduler_tick(
         *last_run_at = Some(now);
         let run_seq = pending.map(|pending| pending.seq);
         flags.welfare_running.store(true, Ordering::SeqCst);
-        let (profile, login, account_state) = match account {
-            Some((profile, _, login, account_state)) => (Some(profile), Some(login), account_state),
-            None => (None, None, None),
+        let (profile, login) = match account {
+            Some((profile, _, login)) => (Some(profile), Some(login)),
+            None => (None, None),
         };
-        let hook_profile = profile.clone().unwrap_or_else(|| config.profile.clone());
         let mut job = crate::welfare::WelfareJob::new(
             account_dir,
             data_dir,
@@ -902,14 +814,6 @@ async fn welfare_scheduler_tick(
             now,
         );
         job.login = login;
-        if job.login.is_some() {
-            job.renew = Some(session_renew_hook(
-                state.clone(),
-                hook_profile,
-                account_state,
-                runner.clone(),
-            ));
-        }
         tokio::spawn(async move {
             let log_dir = job.data_dir.clone();
             let result = crate::welfare::run_welfare_once(job).await;
@@ -1069,7 +973,6 @@ async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>
 }
 
 pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
-    let runner = Arc::new(config.sidecar.clone());
     crate::workspace::triggers()
         .scheduler_active
         .store(true, Ordering::SeqCst);
@@ -1089,9 +992,9 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         state.clone(),
         cancel.clone(),
     ));
-    let _renewal_scheduler = tokio::spawn(crate::actions::run_renewal_scheduler(
+    let _login_check_scheduler = tokio::spawn(crate::actions::run_login_check_scheduler(
         state.clone(),
-        config.sidecar.clone(),
+        config.clone(),
         cancel.clone(),
     ));
     let _stock_watch_scheduler = tokio::spawn(run_stock_watch_scheduler(
@@ -1174,7 +1077,6 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             last_extra_at = Some(now);
             let config_extra = config.clone();
             let state_extra = state.clone();
-            let runner_extra = runner.clone();
             let cancel_extra = cancel.clone();
             let running = extra_running.clone();
             tokio::spawn(async move {
@@ -1190,15 +1092,7 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                         let Ok(transport) = nio_fetch::ReqwestTransport::new() else {
                             return;
                         };
-                        let state_value = {
-                            let core = state_extra.core.lock().unwrap();
-                            core.session.account().map(|account| account.state.clone())
-                        };
-                        let mut renewer = SidecarRenewer {
-                            runner: runner_extra,
-                            state: state_value,
-                            cancel: Arc::new(AtomicBool::new(false)),
-                        };
+                        let mut renewer = NoRenewer;
                         let _ = refresh_extras(
                             &config_extra,
                             &state_extra,
@@ -1270,7 +1164,6 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         }
         let config_clone = config.clone();
         let state_clone = state.clone();
-        let runner_clone = runner.clone();
         let outcome = tokio::task::spawn_blocking(move || -> Option<String> {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -1289,15 +1182,7 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                 let Ok(transport) = nio_fetch::ReqwestTransport::new() else {
                     return Some("HTTP 客户端初始化失败".to_string());
                 };
-                let state_value = {
-                    let core = state_clone.core.lock().unwrap();
-                    core.session.account().map(|a| a.state.clone())
-                };
-                let mut renewer = SidecarRenewer {
-                    runner: runner_clone,
-                    state: state_value,
-                    cancel: Arc::new(AtomicBool::new(false)),
-                };
+                let mut renewer = NoRenewer;
                 match poll_vehicle_logged(
                     &config_clone,
                     &state_clone,
@@ -1387,7 +1272,7 @@ mod tests {
             web_password: String::new(),
             profile: profile.into(),
             vehicle_id: vehicle_id.into(),
-            sidecar: SidecarRunner::from_env(),
+            login_gateway: crate::login::GATEWAY.to_string(),
         }
     }
 
@@ -1713,79 +1598,6 @@ mod tests {
         flags.scheduler_active.store(false, Ordering::SeqCst);
         reset_checkin_triggers();
         drop(state);
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn persist_rotated_login_updates_matching_account_only() {
-        let account: nio_auth::SavedAccount = serde_json::from_value(serde_json::json!({
-            "login": {"token": "tok_old_1234567890", "expiresAt": null, "userId": "u",
-                "deviceId": "d", "profile": "profile-1", "vehicleId": "vehicle-1", "cars": []},
-            "state": {}, "nextAt": 0, "result": "initial"
-        }))
-        .unwrap();
-        let root = test_root("rotate-login");
-        let state = nio_api::build_state(
-            nio_api::SessionCore::memory(Some(account)),
-            "",
-            Arc::new(nio_api::NoWorkspace),
-            root.join("web"),
-            root.join("data/data"),
-        );
-        let mut next = SavedLogin {
-            token: "tok_new_1234567890".into(),
-            expires_at: None,
-            user_id: "u".into(),
-            partition: None,
-            device_id: "d".into(),
-            profile: "profile-1".into(),
-            cars: Vec::new(),
-            vehicle_id: Some("vehicle-1".into()),
-            last_renewed_at: None,
-        };
-        next.token = "tok_new_1234567890".into();
-
-        // Mismatched profile or token must not overwrite the stored login.
-        persist_rotated_login(&state, "other-profile", "tok_old_1234567890", next.clone());
-        assert_eq!(
-            state
-                .core
-                .lock()
-                .unwrap()
-                .session
-                .account()
-                .unwrap()
-                .login
-                .token,
-            "tok_old_1234567890"
-        );
-        persist_rotated_login(&state, "profile-1", "tok_stale", next.clone());
-        assert_eq!(
-            state
-                .core
-                .lock()
-                .unwrap()
-                .session
-                .account()
-                .unwrap()
-                .login
-                .token,
-            "tok_old_1234567890"
-        );
-
-        persist_rotated_login(&state, "profile-1", "tok_old_1234567890", next);
-        assert_eq!(
-            state
-                .core
-                .lock()
-                .unwrap()
-                .session
-                .account()
-                .unwrap()
-                .login
-                .token,
-            "tok_new_1234567890"
-        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

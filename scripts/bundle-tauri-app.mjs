@@ -29,7 +29,7 @@ fs.chmodSync(path.join(macos, appName), 0o755);
 fs.copyFileSync(matedBin, path.join(resources, "bin", "nio-mated"));
 fs.chmodSync(path.join(resources, "bin", "nio-mated"), 0o755);
 
-// Stage the web assets and sidecar scripts built by scripts/build-tauri.mjs.
+// Stage the web assets built by scripts/build-tauri.mjs.
 execFileSync(process.execPath, [path.join(root, "scripts", "build-tauri.mjs")], { stdio: "inherit" });
 fs.cpSync(path.join(root, "src-tauri", "resources"), appResources, { recursive: true });
 const icon = path.join(root, "src-tauri", "icons", "app.icns");
@@ -56,14 +56,6 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 `;
 fs.writeFileSync(path.join(contents, "Info.plist"), plist, "utf8");
 fs.writeFileSync(path.join(resources, "PkgInfo"), "APPL????", "utf8");
-
-const nodeBin = process.env.NIO_NODE_BIN?.trim();
-if (nodeBin && fs.existsSync(nodeBin)) {
-  fs.copyFileSync(nodeBin, path.join(resources, "bin", "node"));
-  fs.chmodSync(path.join(resources, "bin", "node"), 0o755);
-} else {
-  console.warn("未设置 NIO_NODE_BIN：.app 不包含 Node 运行时，桌面启动时会从 PATH / NIO_NODE_BIN 查找 node");
-}
 
 // Ad-hoc sign the local build (no Developer ID / notarization available in this environment).
 try {
