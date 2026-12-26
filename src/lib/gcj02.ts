@@ -1,4 +1,4 @@
-/** GCJ-02（火星坐标）→ WGS-84，供本机保存和 Nominatim 使用 */
+/** GCJ-02（火星坐标）→ WGS-84，供本机保存使用 */
 
 const PI = Math.PI;
 const A = 6378245.0;
@@ -32,7 +32,7 @@ function transformLng(lng: number, lat: number): number {
   return ret;
 }
 
-/** 蔚来 API 坐标一般为 GCJ-02；转为 WGS-84 后保存，并用于 Nominatim 逆地理编码 */
+/** 蔚来 API 坐标一般为 GCJ-02；转为 WGS-84 后保存 */
 export function gcj02ToWgs84(lng: number, lat: number): { lat: number; lng: number } {
   const dLat = transformLat(lng - 105.0, lat - 35.0);
   const dLng = transformLng(lng - 105.0, lat - 35.0);

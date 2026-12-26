@@ -5,6 +5,7 @@ import {
   saveMapEnv,
   type MapEnv,
 } from "../lib/env-config";
+import { lookUpAddress } from "../lib/geocode-cache";
 import { EnvConfigForm } from "./EnvConfigForm";
 
 export function MapApiSettingsPanel() {
@@ -41,8 +42,12 @@ export function MapApiSettingsPanel() {
     setError(null);
     try {
       await saveMapEnv(draft);
-      setSaveMsg("地图 API 已保存");
+      const problem = draft.NIO_AMAP_WEB_SERVICE_KEY.trim()
+        // 用公开地点（济南市人民政府）试查一次，确认 Key 可用
+        ? await lookUpAddress(36.651, 117.12).then(() => "", (err: Error) => err.message) : "";
       await load();
+      if (problem) setError(`已保存，但试查失败：${problem}`);
+      else setSaveMsg("地图 API 已保存");
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存失败");
     } finally {
@@ -67,8 +72,8 @@ export function MapApiSettingsPanel() {
           <form className="api-form env-config-form" onSubmit={(e) => void handleSubmit(e)}>
             {configPath && <p className="muted api-hint">写入配置文件：{configPath}</p>}
             <p className="muted api-hint">
-              地图使用高德底图，不需要 Key。查询地名建议在高德开放平台（lbs.amap.com）申请「Web 服务」Key；留空时改用
-              OpenStreetMap，在国内可能较慢或失败。
+              地图底图不需要 Key。查询地名需要在高德开放平台（lbs.amap.com）创建应用，添加服务平台为「Web 服务」的
+              Key，填到下面；留空时只显示坐标。
             </p>
             <EnvConfigForm
               fields={MAP_API_FIELDS}

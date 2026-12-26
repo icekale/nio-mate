@@ -4,7 +4,7 @@ import "leaflet/dist/leaflet.css";
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip } from "react-leaflet";
 import { getJson } from "../lib/battery";
 import { wgs84ToGcj02 } from "../lib/gcj02";
-import { getCachedGeocode, reverseGeocodeCached } from "../lib/geocode-cache";
+import { getCachedGeocode, lookUpAddress } from "../lib/geocode-cache";
 import { MAP_TILES, mapPoint } from "../lib/map-tiles";
 import { durationText, idlePerDay, orderAddresses, visitedCities, type Place, type PlaceHistory } from "../lib/places";
 import { fetchChangeData } from "../lib/storage";
@@ -48,6 +48,7 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
   const [all, setAll] = useState(false);
   const [found, setFound] = useState<Record<number, string>>({});
   const [searching, setSearching] = useState(false);
+  const [problem, setProblem] = useState("");
   const places = data?.history.places;
   useEffect(() => {
     if (!places) return;
@@ -66,12 +67,17 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
   const unnamed = places.map((place, i) => ({ place, i })).filter(({ place, i }) => !place.name && !found[i]);
   const search = async () => {
     setSearching(true);
-    for (const { place, i } of unnamed.slice(0, 30)) {
-      const point = gcj(place);
-      const label = await reverseGeocodeCached(point.lat, point.lng);
-      if (label) setFound(prev => ({ ...prev, [i]: label }));
-      // 公共地址服务每秒只允许一次查询
-      await new Promise(resolve => setTimeout(resolve, 1100));
+    setProblem("");
+    try {
+      for (const { place, i } of unnamed.slice(0, 30)) {
+        const point = gcj(place);
+        const label = await lookUpAddress(point.lat, point.lng);
+        setFound(prev => ({ ...prev, [i]: label }));
+        // 高德限制每秒的查询次数
+        await new Promise(resolve => setTimeout(resolve, 400));
+      }
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : "地名查询失败，请稍后重试");
     }
     setSearching(false);
   };
@@ -97,7 +103,8 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
           </div>
         </header>
         {unnamed.length > 0 && <p className="stat-note"><button type="button" className="timeline-preset" disabled={searching} onClick={() => void search()}>
-          {searching ? "正在查询…" : `查询 ${Math.min(30, unnamed.length)} 个地点的地名`}</button> 会把这些坐标发送给高德（填写了 Key）或 OpenStreetMap。</p>}
+          {searching ? "正在查询…" : `查询 ${Math.min(30, unnamed.length)} 个地点的地名`}</button> 会把这些坐标发送给高德。</p>}
+        {problem && <p className="problem" role="alert">{problem}</p>}
         <ol className="stat-stations">
           {(all ? order : order.slice(0, SHOWN)).map(i => {
             const place = places[i];

@@ -1662,46 +1662,56 @@ async fn handle_geocode(request: &WorkspaceRequest, env_file: &Path) -> Option<W
     let Some(key) = key else {
         return Some(json_response(
             404,
-            json!({"ok": false, "error": "amap_not_configured"}),
+            json!({"ok": false, "error": "amap_not_configured",
+                "message": "查询地名需要高德 Key，请在同步设置的「地图 API」里填写"}),
         ));
     };
     let url = format!(
         "https://restapi.amap.com/v3/geocode/regeo?key={}&location={:.6},{:.6}&extensions=base&output=json",
         key, lng, lat
     );
-    let Ok(response) = reqwest::get(&url).await else {
-        return Some(json_response(
-            500,
-            json!({"ok": false, "error": "amap request failed"}),
-        ));
+    let answer = async {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()?;
+        client.get(&url).send().await?.json::<Value>().await
     };
-    if !response.status().is_success() {
-        return Some(json_response(
-            502,
-            json!({"ok": false, "error": "amap_geocode_failed"}),
-        ));
-    }
-    let Ok(body) = response.json::<Value>().await else {
-        return Some(json_response(
-            502,
-            json!({"ok": false, "error": "amap_geocode_failed"}),
-        ));
+    let address = match answer.await {
+        Ok(body) => gaode_address(&body),
+        Err(_) => Err("无法连接高德，请稍后重试"),
     };
-    let address = body
-        .pointer("/regeocode/formatted_address")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|v| !v.is_empty());
-    if body.get("status").and_then(Value::as_str) != Some("1") || address.is_none() {
-        return Some(json_response(
+    Some(match address {
+        Ok(address) => json_response(
+            200,
+            json!({"ok": true, "provider": "amap", "address": address}),
+        ),
+        Err(message) => json_response(
             502,
-            json!({"ok": false, "error": "amap_geocode_failed"}),
-        ));
+            json!({"ok": false, "error": "amap_geocode_failed", "message": message}),
+        ),
+    })
+}
+
+/// The address in Gaode's answer, or what the user can do about its refusal.
+/// Codes: https://lbs.amap.com/api/webservice/guide/tools/info
+fn gaode_address(body: &Value) -> Result<String, &'static str> {
+    if body["status"] == "1" {
+        let address = body.pointer("/regeocode/formatted_address");
+        let address = address.and_then(Value::as_str).map(str::trim);
+        return match address.filter(|value| !value.is_empty()) {
+            Some(address) => Ok(address.to_string()),
+            None => Err("高德没有这个位置的地名"),
+        };
     }
-    Some(json_response(
-        200,
-        json!({"ok": true, "provider": "amap", "address": address.unwrap()}),
-    ))
+    Err(match body["infocode"].as_str().unwrap_or("") {
+        "10001" | "10013" => "高德 Key 不正确或已删除，请检查「地图 API」设置",
+        "10009" => "高德 Key 的类型不对，请添加服务平台为「Web 服务」的 Key",
+        "10005" => "高德 Key 设置了 IP 白名单，不允许这台设备查询",
+        "10007" => "高德 Key 开启了数字签名，请在高德控制台关闭",
+        "10003" | "10044" | "10045" => "高德查询额度已用完，请到高德控制台查看",
+        "10004" | "10014" | "10019" | "10020" | "10021" => "查询太频繁，请稍后重试",
+        _ => "高德拒绝了查询，请稍后重试",
+    })
 }
 
 impl WorkspaceHandler for DaemonWorkspace {
@@ -1889,5 +1899,26 @@ mod checkin_job_tests {
         assert_eq!(job.account_dir, data);
         assert_eq!(job.data_dir, data);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod place_name_tests {
+    use super::*;
+
+    #[test]
+    fn gaode_answers_become_an_address_or_a_reason() {
+        let found =
+            json!({"status": "1", "regeocode": {"formatted_address": " 山东省济南市历下区 "}});
+        assert_eq!(gaode_address(&found).unwrap(), "山东省济南市历下区");
+        // Gaode sends an empty list instead of text when it knows no address.
+        let nowhere = json!({"status": "1", "regeocode": {"formatted_address": []}});
+        assert!(gaode_address(&nowhere)
+            .unwrap_err()
+            .contains("没有这个位置"));
+        let wrong_kind =
+            json!({"status": "0", "info": "USERKEY_PLAT_NOMATCH", "infocode": "10009"});
+        assert!(gaode_address(&wrong_kind).unwrap_err().contains("Web 服务"));
+        assert!(gaode_address(&json!({"status": "0"})).is_err());
     }
 }
