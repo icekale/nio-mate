@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { batteryChange, chargeHabits, rangeAt, realRange } from "./battery";
+import type { DriveRecord, EnergySessionRecord } from "./timeline";
+
+const drive = (km: number, used: number, temperature: number | null) =>
+  ({ distanceKm: km, startSoc: 80, endSoc: 80 - used, startMileage: null, endMileage: null, outsideTempAvg: temperature }) as DriveRecord;
+
+test("the real range follows driven distance and temperature, not single short trips", () => {
+  assert.equal(realRange([drive(40, 10, 20), drive(4, 1, 20), drive(30, 2, 20)]), null);
+  const range = realRange([drive(40, 10, 21), drive(42, 10, 22), drive(44, 10, 24), drive(30, 10, -3), drive(5, 5, 20)])!;
+  assert.equal(range.samples, 4);
+  assert.equal(range.full, 410);
+  assert.deepEqual(range.temperatures, [{ from: -5, full: 300, samples: 1 }, { from: 20, full: 420, samples: 3 }]);
+  // 单次行程不足以代表一档气温
+  assert.deepEqual([rangeAt(range, 23), rangeAt(range, -2), rangeAt(range, null)], [420, 410, 410]);
+});
+
+test("battery changes are only compared within one battery", () => {
+  const days = Array.from({ length: 30 }, (_, i) => ({ day: `2026-03-${String(i + 1).padStart(2, "0")}`, fullRangeKm: i < 10 ? 600 : 500 - i, mileage: null }));
+  assert.equal(batteryChange(days.slice(0, 13), []), null);
+  assert.deepEqual(batteryChange(days, ["2026-03-10", "2026-03-02"]), { since: "2026-03-11", first: 487, last: 474 });
+  assert.equal(batteryChange(days, ["2026-03-20"]), null);
+});
+
+test("charging habits leave unknown prices out of the average", () => {
+  const charge = (extra: Partial<EnergySessionRecord>) =>
+    ({ kind: "charge", startAt: Date.UTC(2026, 2, 1, 15), startSoc: 20, endSoc: 80, energyKwh: 40, maxPowerW: 7000, cost: 20, ...extra }) as EnergySessionRecord;
+  const habits = chargeHabits([charge({}), charge({ cost: null, maxPowerW: 90_000, endSoc: null }), charge({ kind: "swap", cost: 90 })]);
+  assert.deepEqual([habits.count, habits.fast, habits.slow, habits.energyKwh], [2, 1, 1, 80]);
+  assert.equal(habits.pricePerKwh, 0.5);
+  assert.deepEqual([habits.averageStart, habits.averageEnd, habits.hours[23]], [20, 80, 2]);
+});
