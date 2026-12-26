@@ -45,7 +45,7 @@ async fn failed_poll_waits_a_full_interval_and_is_visible_in_the_log() {
     std::fs::create_dir_all(&profile_dir).unwrap();
     std::fs::write(
         profile_dir.join("config.env"),
-        "NIO_VEHICLE_POLL_DAY_SEC=1234\nNIO_VEHICLE_POLL_NIGHT_SEC=1234\n",
+        "NIO_DRIVE_TRACKING=0\nNIO_VEHICLE_POLL_DAY_SEC=1234\nNIO_VEHICLE_POLL_NIGHT_SEC=1234\n",
     )
     .unwrap();
     let mut sidecar = nio_mated::sidecar::SidecarRunner::from_env();

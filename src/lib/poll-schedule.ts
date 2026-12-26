@@ -10,7 +10,12 @@ export const VEHICLE_POLL_KEYS = [
   "NIO_VEHICLE_POLL_DRIVING_SEC",
   "NIO_VEHICLE_POLL_DAY_SEC",
   "NIO_VEHICLE_POLL_NIGHT_SEC",
+  "NIO_DRIVE_TRACKING",
 ] as const;
+
+/** 行程记录开启时的最长间隔，与 crates/nio-fetch/src/poll.rs 一致 */
+export const TRACK_DRIVING_SEC = 60;
+export const TRACK_PARKED_SEC = 300;
 
 export function parsePollSec(value: string | undefined, fallback: number): number {
   const n = Number(value);
@@ -51,6 +56,8 @@ export interface VehiclePollEnv {
   NIO_VEHICLE_POLL_DRIVING_SEC?: string;
   NIO_VEHICLE_POLL_DAY_SEC?: string;
   NIO_VEHICLE_POLL_NIGHT_SEC?: string;
+  /** 除 "0" 外均视为开启 */
+  NIO_DRIVE_TRACKING?: string;
 }
 
 export interface VehiclePollIntervals {
@@ -68,15 +75,18 @@ export function normalizeVehiclePollEnv(env: VehiclePollEnv): Required<VehiclePo
       env.NIO_VEHICLE_POLL_DAY_SEC?.trim() || String(VEHICLE_POLL_DEFAULTS.day),
     NIO_VEHICLE_POLL_NIGHT_SEC:
       env.NIO_VEHICLE_POLL_NIGHT_SEC?.trim() || String(VEHICLE_POLL_DEFAULTS.night),
+    NIO_DRIVE_TRACKING: env.NIO_DRIVE_TRACKING?.trim() || "1",
   };
 }
 
 export function getVehiclePollIntervals(env: VehiclePollEnv): VehiclePollIntervals {
   const n = normalizeVehiclePollEnv(env);
+  const tracking = n.NIO_DRIVE_TRACKING !== "0";
+  const cap = (sec: number, max: number) => (tracking ? Math.min(sec, max) : sec);
   return {
-    driving: parsePollSec(n.NIO_VEHICLE_POLL_DRIVING_SEC, VEHICLE_POLL_DEFAULTS.driving),
-    day: parsePollSec(n.NIO_VEHICLE_POLL_DAY_SEC, VEHICLE_POLL_DEFAULTS.day),
-    night: parsePollSec(n.NIO_VEHICLE_POLL_NIGHT_SEC, VEHICLE_POLL_DEFAULTS.night),
+    driving: cap(parsePollSec(n.NIO_VEHICLE_POLL_DRIVING_SEC, VEHICLE_POLL_DEFAULTS.driving), TRACK_DRIVING_SEC),
+    day: cap(parsePollSec(n.NIO_VEHICLE_POLL_DAY_SEC, VEHICLE_POLL_DEFAULTS.day), TRACK_PARKED_SEC),
+    night: cap(parsePollSec(n.NIO_VEHICLE_POLL_NIGHT_SEC, VEHICLE_POLL_DEFAULTS.night), TRACK_PARKED_SEC),
   };
 }
 

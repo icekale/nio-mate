@@ -217,7 +217,7 @@ fn unsupported_urls_never_call_transport() {
 
 #[test]
 fn poll_intervals_follow_driving_day_night_and_fota() {
-    let mut env = BTreeMap::new();
+    let mut env = BTreeMap::from([("NIO_DRIVE_TRACKING".to_string(), "0".to_string())]);
     // 2026-12-25 10:00 Shanghai = 02:00 UTC.
     let day_now = 1_798_164_000_000;
     let night_now = day_now + 12 * 3_600_000;
@@ -258,4 +258,28 @@ fn poll_intervals_follow_driving_day_night_and_fota() {
         remaining_poll_sec(Some(day_now - 601_000), 600, day_now),
         None
     );
+}
+
+#[test]
+fn drive_tracking_shortens_long_intervals_only() {
+    let offset = 8 * 3_600_000;
+    let day_now = 1_798_164_000_000;
+    let sec = |env: &BTreeMap<String, String>, state| {
+        vehicle_poll_info(env, state, None, day_now, offset).interval_sec
+    };
+    // Desktop installs carry the old 900 s driving default in config.env.
+    let mut env = BTreeMap::from([(
+        "NIO_VEHICLE_POLL_DRIVING_SEC".to_string(),
+        "900".to_string(),
+    )]);
+    assert_eq!(sec(&env, Some(1)), 60);
+    assert_eq!(sec(&env, Some(2)), 300);
+    env.insert("NIO_VEHICLE_POLL_DAY_SEC".into(), "120".into());
+    assert_eq!(
+        sec(&env, Some(2)),
+        120,
+        "a shorter configured interval wins"
+    );
+    env.insert("NIO_DRIVE_TRACKING".into(), "0".into());
+    assert_eq!(sec(&env, Some(1)), 900);
 }

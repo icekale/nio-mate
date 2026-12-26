@@ -5,6 +5,14 @@ pub const DEFAULT_DAY_SEC: u64 = 1800;
 pub const DEFAULT_NIGHT_SEC: u64 = 3600;
 pub const DEFAULT_CHANGE_SEC: u64 = 86400;
 pub const FOTA_POLL_SEC: u64 = 120;
+/// Drive tracking: how often to sample a moving car, and to look for a parked one setting off.
+pub const TRACK_DRIVING_SEC: u64 = 60;
+pub const TRACK_PARKED_SEC: u64 = 300;
+
+/// `NIO_DRIVE_TRACKING` is on unless set to `0`.
+pub fn drive_tracking_enabled(env: &std::collections::BTreeMap<String, String>) -> bool {
+    env.get("NIO_DRIVE_TRACKING").map(|value| value.trim()) != Some("0")
+}
 
 pub fn parse_poll_sec(value: Option<&str>, fallback: u64) -> u64 {
     let Some(raw) = value else {
@@ -90,10 +98,15 @@ pub fn vehicle_poll_info(
         DEFAULT_NIGHT_SEC,
     );
     let reason = vehicle_poll_reason(vehicle_state, now_ms, offset_ms);
-    let interval_sec = match reason {
-        "driving" => driving,
-        "day" => day,
-        _ => night,
+    let (configured, tracked) = match reason {
+        "driving" => (driving, TRACK_DRIVING_SEC),
+        "day" => (day, TRACK_PARKED_SEC),
+        _ => (night, TRACK_PARKED_SEC),
+    };
+    let interval_sec = if drive_tracking_enabled(env) {
+        configured.min(tracked)
+    } else {
+        configured
     };
     VehiclePollInfo {
         interval_sec,
