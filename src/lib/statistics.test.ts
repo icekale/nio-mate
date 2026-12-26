@@ -3,7 +3,7 @@ import test from "node:test";
 import { axisTicks, periodStatistics, statisticsYears, type MonthStatistics } from "./statistics";
 
 const month = (name: string, extra: Partial<MonthStatistics>): MonthStatistics => ({
-  month: name, chargeCount: 0, chargeEnergyKwh: 0, chargeCost: 0, swapCount: 0, swapCost: 0,
+  month: name, chargeCount: 0, chargeEnergyKwh: 0, chargeCost: 0, swapCount: 0, swapCost: 0, parkingCost: 0,
   driveCount: 0, driveDistanceKm: 0, driveMinutes: 0, driveEnergyKwh: 0,
   odometerStartKm: null, odometerEndKm: null, ...extra,
 });

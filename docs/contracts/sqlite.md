@@ -454,12 +454,14 @@ ID 规则：
 | 2 | `profile` | TEXT | NOT NULL | 账号 |
 | 3 | `vehicle_id` | TEXT | NOT NULL | 车辆 |
 | 4 | `tariffs` | TEXT | NOT NULL DEFAULT `'[]'` | 分时电价 JSON 数组，按生效日期升序 |
-| 5 | `parking` | TEXT | 可空 | 停车规则 JSON（预留） |
+| 5 | `parking` | TEXT | 可空 | 停车规则 JSON；NULL 表示不计停车费 |
 | 6 | `updated_at` | INTEGER | NOT NULL | 更新时间，毫秒 |
 
 `tariffs` 每项为 `{ from?: "YYYY-MM-DD", costPerKwh, periods: [{ days: "all" | "weekday" | "weekend", start: "HH:MM", end: "HH:MM", costPerKwh }] }`。最多 50 版，每版最多 24 个时段，生效日期不能重复。
 
 计价规则（`crates/nio-core/src/tariff.rs`）：按上海时间逐分钟取价，采用当天已生效的最新一版；命中第一个包含该时刻的时段，否则用该版 `costPerKwh`；早于所有版本时用围栏的 `cost_per_kwh`。`end` 早于 `start` 表示跨夜，工作日与周末按该时刻所在日期判断，不含法定节假日。电量按 `energy_samples` 中电量上升的区间分摊，没有可用采样时按时长平均。
+
+`parking` 为 `{ freeMinutes, stepMinutes, stepPrice, entryFee, dailyCap, monthlyFee }`，缺省均为 0。停车费不落库，由 `crates/nio-core/src/parking.rs` 按位置记录计算：一次停留从停下后的第一条采样到下一条行驶采样，充电包含在内；没有采到行驶但位置移动超过 200 米时拆成两次，并标为估计值。超过免费时长后收取入场费和按单位取整的费用，单位费用每 24 小时不超过 `dailyCap`。设置月租后不再按次计费，每个有停留的自然月计一次。
 
 ### 4.15 `energy_backfill_state`
 
