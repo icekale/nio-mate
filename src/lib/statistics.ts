@@ -12,13 +12,25 @@ export interface MonthStatistics {
   driveDistanceKm: number;
   driveMinutes: number;
   driveEnergyKwh: number;
+  longestDriveKm: number;
   odometerStartKm: number | null;
   odometerEndKm: number | null;
 }
 
+/** 只包含有行程或补能的日期 */
+export interface DayStatistics {
+  day: string;
+  chargeCount: number;
+  swapCount: number;
+  energyCost: number;
+  driveCount: number;
+  driveDistanceKm: number;
+}
+
 export interface VehicleStatistics {
   months: MonthStatistics[];
-  stations: Array<{ year: string; name: string; count: number; cost: number }>;
+  days: DayStatistics[];
+  stations: Array<{ month: string; name: string; count: number; cost: number }>;
 }
 
 export interface PeriodStatistics {
@@ -32,7 +44,7 @@ export async function fetchStatistics(): Promise<VehicleStatistics> {
   const res = await localFetch("/api/statistics");
   if (!res.ok) throw new Error(`无法读取统计 (${res.status})`);
   const body = (await res.json()) as { statistics?: VehicleStatistics };
-  return body.statistics ?? { months: [], stations: [] };
+  return body.statistics ?? { months: [], days: [], stations: [] };
 }
 
 function merge(month: string, rows: MonthStatistics[]): MonthStatistics {
@@ -51,6 +63,7 @@ function merge(month: string, rows: MonthStatistics[]): MonthStatistics {
     driveDistanceKm: sum(row => row.driveDistanceKm),
     driveMinutes: sum(row => row.driveMinutes),
     driveEnergyKwh: sum(row => row.driveEnergyKwh),
+    longestDriveKm: Math.max(0, ...rows.map(row => row.longestDriveKm)),
     odometerStartKm: starts.length ? Math.min(...starts) : null,
     odometerEndKm: ends.length ? Math.max(...ends) : null,
   };
@@ -59,6 +72,23 @@ function merge(month: string, rows: MonthStatistics[]): MonthStatistics {
 /** 有数据的年份，新的在前 */
 export function statisticsYears(stats: VehicleStatistics): string[] {
   return [...new Set(stats.months.map(row => row.month.slice(0, 4)))].sort().reverse();
+}
+
+/** `prefix` 为 `2026` 或 `2026-10` */
+export function periodTotal(stats: VehicleStatistics, prefix: string): MonthStatistics {
+  return merge(prefix, stats.months.filter(row => row.month.startsWith(prefix)));
+}
+
+export function periodStations(stats: VehicleStatistics, prefix: string): PeriodStatistics["stations"] {
+  const stations = new Map<string, { name: string; count: number; cost: number }>();
+  for (const row of stats.stations) {
+    if (!row.month.startsWith(prefix)) continue;
+    const entry = stations.get(row.name) ?? { name: row.name, count: 0, cost: 0 };
+    entry.count += row.count;
+    entry.cost += row.cost;
+    stations.set(row.name, entry);
+  }
+  return [...stations.values()].sort((a, b) => b.count - a.count || b.cost - a.cost);
 }
 
 export function periodStatistics(stats: VehicleStatistics, year: string | null): PeriodStatistics {
@@ -74,18 +104,10 @@ export function periodStatistics(stats: VehicleStatistics, year: string | null):
       const label = String(years[years.length - 1] + i);
       return { ...inPeriod(label), label };
     }) : [];
-  const stations = new Map<string, { name: string; count: number; cost: number }>();
-  for (const row of stats.stations) {
-    if (year && row.year !== year) continue;
-    const entry = stations.get(row.name) ?? { name: row.name, count: 0, cost: 0 };
-    entry.count += row.count;
-    entry.cost += row.cost;
-    stations.set(row.name, entry);
-  }
   return {
     buckets,
     total: merge(year ?? "all", rows),
-    stations: [...stations.values()].sort((a, b) => b.count - a.count || b.cost - a.cost),
+    stations: periodStations(stats, year ?? ""),
   };
 }
 

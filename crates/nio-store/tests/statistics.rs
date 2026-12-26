@@ -62,12 +62,22 @@ fn statistics_group_one_vehicle_by_shanghai_month() {
         (march.odometer_start_km, march.odometer_end_km),
         (Some(1000.0), Some(1012.0))
     );
+    assert!((11.0..11.3).contains(&march.longest_drive_km));
+    let days: Vec<_> = stats
+        .days
+        .iter()
+        .map(|d| (d.day.as_str(), d.swap_count, d.energy_cost, d.drive_count))
+        .collect();
+    assert_eq!(
+        days,
+        [("2026-02-28", 1, 90.0, 0), ("2026-03-01", 2, 92.5, 1)]
+    );
     let stations: Vec<_> = stats
         .stations
         .iter()
-        .map(|s| (s.name.as_str(), s.count))
+        .map(|s| (s.month.as_str(), s.name.as_str(), s.count))
         .collect();
-    assert_eq!(stations, [("South", 2), ("North", 1)]);
+    assert_eq!(stations, [("2026-02", "North", 1), ("2026-03", "South", 2)]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
