@@ -17,7 +17,7 @@
 
 ## 1. 变量清单
 
-完整结构化清单见 `env.schema.json` 的 `variables`（当前 111 个主变量；别名 21 个单列于 §3）。
+完整结构化清单见 `env.schema.json` 的 `variables`（当前 116 个主变量；别名 21 个单列于 §3）。
 
 ### 1.1 vehicle（车辆与车况）
 
@@ -32,6 +32,7 @@
 | `NIO_VEHICLE_POLL_DRIVING_SEC` | 否 | `900` | 最小值 15；vehicle_state === 1（行驶中）时使用。 | scripts/env-file.ts<br>scripts/poll-interval.ts<br>src/lib/poll-schedule.ts<br>deploy/.env.example<br>scripts/postman-to-env.ts |
 | `NIO_VEHICLE_POLL_DAY_SEC` | 否 | `1800` | 最小值 15；非行驶且本地时间 09:00–17:00（含 17:00 整分）使用。 | scripts/env-file.ts<br>scripts/poll-interval.ts<br>src/lib/poll-schedule.ts<br>deploy/.env.example<br>scripts/postman-to-env.ts |
 | `NIO_VEHICLE_POLL_NIGHT_SEC` | 否 | `3600` | 最小值 15；非行驶且夜间 17:01–08:59 使用。 | scripts/env-file.ts<br>scripts/poll-interval.ts<br>src/lib/poll-schedule.ts<br>deploy/.env.example<br>scripts/postman-to-env.ts |
+| `NIO_DRIVE_TRACKING` | 否 | `1` | 除 "0" 外均视为开启；行驶间隔不超过 60 秒，其他时间不超过 300 秒；连续 3 次拉取失败后恢复为配置的间隔。仅 Rust 服务执行。 | scripts/env-file.ts<br>src/lib/poll-schedule.ts<br>deploy/.env.example |
 | `NIO_CHECKIN_AUTO` | 否 | `1` | 布尔：仅 "1" 开启；模板默认 1；仅 "1" 提交每日签到，缺省/旧配置按只查询状态处理。 | scripts/env-file.ts<br>scripts/fetch-checkin.ts<br>scripts/checkin-schedule.ts<br>deploy/.env.example |
 | `NIO_CHECKIN_RANDOM` | 否 | `0` | 布尔：仅 "1" 开启；在 09:00–22:00 内按日期稳定取随机时刻。 | scripts/env-file.ts<br>scripts/checkin-schedule.ts<br>deploy/.env.example |
 | `NIO_RADIO_CHECKIN_AUTO` | 否 | `0` | 布尔：仅 "1" 开启；NIO Radio 每日收听签到与日历奖励领取。 | scripts/env-file.ts<br>scripts/fetch-checkin.ts<br>deploy/.env.example |
@@ -240,7 +241,7 @@
 
 | 配置段 | 会被遮罩的键（非空值） | 不遮罩的示例 |
 | --- | --- | --- |
-| vehicle | `NIO_VEHICLE_API_URL`、`NIO_VEHICLE_ACCESS_TOKEN`、`NIO_MYSTERY_BOX_BLACKBOX`、`NIO_NOTIFY_WEBHOOK`、`NIO_CHECKIN_API_URL`、`NIO_CHECKIN_ACCESS_TOKEN`、`NIO_VEHICLE_STATUS_URL`、`NIO_JOURNEY_API_URL`、`NIO_DAILY_API_URL`、`NIO_VEHICLE_EXTRA_TOKEN` | NIO_VEHICLE_USER_AGENT、NIO_VEHICLE_API_METHOD、NIO_VEHICLE_POLL_DRIVING_SEC、NIO_VEHICLE_POLL_DAY_SEC、NIO_VEHICLE_POLL_NIGHT_SEC、NIO_CHECKIN_AUTO、NIO_CHECKIN_RANDOM、NIO_RADIO_CHECKIN_AUTO、NIO_WELFARE_AUTO_COMPENSATE、NIO_WELFARE_AUTO_CLAIM、NIO_WELFARE_AUTO_CLAIM_CENTER、NIO_WELFARE_AUTO_BROWSE、NIO_GROUP_BOX_AUTO_RECEIVE、NIO_GROUP_BOX_LINKS、NIO_LANDING_BOX_AUTO_OPEN、NIO_ACTIVITY_AUTO_CHECKIN、NIO_ACTIVITY_IDS、NIO_MYSTERY_BOX_AUTO_OPEN、NIO_MYSTERY_BOX_CHANNEL、NIO_MYSTERY_BOX_APPVER、NIO_MYSTERY_BOX_DEVICE_ID |
+| vehicle | `NIO_VEHICLE_API_URL`、`NIO_VEHICLE_ACCESS_TOKEN`、`NIO_MYSTERY_BOX_BLACKBOX`、`NIO_NOTIFY_WEBHOOK`、`NIO_CHECKIN_API_URL`、`NIO_CHECKIN_ACCESS_TOKEN`、`NIO_VEHICLE_STATUS_URL`、`NIO_JOURNEY_API_URL`、`NIO_DAILY_API_URL`、`NIO_VEHICLE_EXTRA_TOKEN` | NIO_VEHICLE_USER_AGENT、NIO_VEHICLE_API_METHOD、NIO_VEHICLE_POLL_DRIVING_SEC、NIO_VEHICLE_POLL_DAY_SEC、NIO_VEHICLE_POLL_NIGHT_SEC、NIO_DRIVE_TRACKING、NIO_CHECKIN_AUTO、NIO_CHECKIN_RANDOM、NIO_RADIO_CHECKIN_AUTO、NIO_WELFARE_AUTO_COMPENSATE、NIO_WELFARE_AUTO_CLAIM、NIO_WELFARE_AUTO_CLAIM_CENTER、NIO_WELFARE_AUTO_BROWSE、NIO_GROUP_BOX_AUTO_RECEIVE、NIO_GROUP_BOX_LINKS、NIO_LANDING_BOX_AUTO_OPEN、NIO_ACTIVITY_AUTO_CHECKIN、NIO_ACTIVITY_IDS、NIO_MYSTERY_BOX_AUTO_OPEN、NIO_MYSTERY_BOX_CHANNEL、NIO_MYSTERY_BOX_APPVER、NIO_MYSTERY_BOX_DEVICE_ID |
 | change | `NIO_CHANGE_API_URL`、`NIO_CHANGE_ACCESS_TOKEN`、`NIO_CHANGE_MOBILEINFO`、`NIO_CHANGE_API_BODY` | NIO_CHANGE_USER_AGENT、NIO_CHANGE_API_METHOD、NIO_CHANGE_API_MODE、NIO_CHANGE_POLL_INTERVAL |
 | general | — | NIO_POLL_INTERVAL、NIO_TRAY_DISPLAY、WEB_PORT |
 | map | `NIO_AMAP_WEB_SERVICE_KEY`、`NIO_AMAP_JS_KEY`、`NIO_AMAP_JS_SECURITY_CODE` | — |

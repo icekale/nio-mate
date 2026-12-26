@@ -7,6 +7,7 @@ export type VehicleEnv = {
   NIO_VEHICLE_POLL_DRIVING_SEC: string;
   NIO_VEHICLE_POLL_DAY_SEC: string;
   NIO_VEHICLE_POLL_NIGHT_SEC: string;
+  NIO_DRIVE_TRACKING: string;
   NIO_CHECKIN_AUTO: string;
   NIO_CHECKIN_RANDOM: string;
   NIO_RADIO_CHECKIN_AUTO: string;
