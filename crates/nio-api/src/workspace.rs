@@ -98,6 +98,17 @@ fn json_response(status: u16, body: Value) -> WorkspaceResponse {
     WorkspaceResponse::json(status, body)
 }
 
+const GEOFENCE_FIELDS: [&str; 8] = [
+    "name",
+    "lat",
+    "lng",
+    "radiusM",
+    "costPerKwh",
+    "costPerMinute",
+    "sessionFee",
+    "notes",
+];
+
 fn not_found() -> WorkspaceResponse {
     json_response(404, json!({"ok": false, "error": "not_found"}))
 }
@@ -438,8 +449,36 @@ impl StoreWorkspace {
             }
             return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
         }
-        if path.starts_with("/api/geofences/") {
-            return not_found();
+        if let Some(rest) = path.strip_prefix("/api/geofences/") {
+            if rest.contains('/') {
+                return not_found();
+            }
+            if !matches!(method, "PUT" | "POST" | "DELETE") {
+                return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+            }
+            let Some(id) = decode_path_id(rest) else {
+                return json_response(400, json!({"ok": false, "error": "请求路径无效"}));
+            };
+            if method == "DELETE" {
+                return match store.delete_geofence(profile, vehicle, &id, now_ms()) {
+                    Ok(true) => json_response(200, json!({"ok": true, "id": id})),
+                    Ok(false) => not_found(),
+                    Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+                };
+            }
+            let Some(mut patch) = json_object(&request.body) else {
+                return json_response(400, json!({"ok": false, "error": "请求内容格式不正确"}));
+            };
+            patch.retain(|key, _| GEOFENCE_FIELDS.contains(&key.as_str()));
+            // Only the notes can be cleared; the other fields always need a value.
+            if patch.is_empty() || patch.iter().any(|(k, v)| v.is_null() && k != "notes") {
+                return json_response(400, json!({"ok": false, "error": "地理围栏参数无效"}));
+            }
+            return match store.update_geofence(profile, vehicle, &id, &patch, now_ms()) {
+                Ok(Some(geofence)) => json_response(200, json!({"ok": true, "geofence": geofence})),
+                Ok(None) => not_found(),
+                Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
+            };
         }
         if path == "/api/car-settings" {
             if method == "GET" {
