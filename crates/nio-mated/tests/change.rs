@@ -957,17 +957,19 @@ fn trigger_and_api_fetch_change_run_rust_and_skip_sidecar_proxy() {
         assert_eq!(body["target"], "change");
 
         change_handle.await.unwrap();
-        sidecar_handle.await.unwrap();
+        let sidecar_result =
+            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
+        assert!(sidecar_result.is_err(), "sidecar must not be called");
+        assert!(sidecar_reqs.lock().unwrap().is_empty());
         assert_eq!(change_reqs.lock().unwrap().len(), 2);
-        let sidecar_paths = sidecar_reqs.lock().unwrap().clone();
-        assert_eq!(sidecar_paths.len(), 2);
-        for request in &sidecar_paths {
-            assert!(
-                request_line(request).starts_with("POST /__internal/fetch-log "),
-                "sidecar must only receive fetch-log posts, got {}",
-                request_line(request)
-            );
-            assert!(request.contains(r#""slot":"change""#));
+        let logs = read_json(&f.base.join("fetch-log.json"));
+        let logs = logs.as_array().unwrap();
+        assert_eq!(logs.len(), 2);
+        for entry in logs {
+            assert_eq!(entry["slot"], "change");
+            assert!(!entry["message"].as_str().unwrap().is_empty());
+            assert!(entry["id"].as_str().is_some());
+            assert!(entry["at"].as_i64().unwrap() > 0);
         }
         let ledger = read_json(&f.base.join("change-ledger.json"));
         assert_eq!(ledger.as_object().unwrap().len(), 2);

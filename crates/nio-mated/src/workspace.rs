@@ -441,7 +441,7 @@ fn welfare_schedule_snapshot(flags: &Triggers) -> Value {
         .and_then(|detail| detail.clone());
     json!({
         "nextAt": (next_at > 0).then_some(next_at),
-        "intervalSec": crate::welfare::WELFARE_INTERVAL_MS / 1000,
+        "intervalSec": (next_at > 0).then_some(crate::welfare::WELFARE_INTERVAL_MS / 1000),
         "detail": detail,
     })
 }
@@ -454,54 +454,26 @@ struct RustRunning {
     welfare: bool,
 }
 
+impl RustRunning {
+    fn any(&self) -> bool {
+        self.vehicle || self.change || self.checkin || self.stock_watch || self.welfare
+    }
+}
+
 fn rust_running(flags: &Triggers) -> RustRunning {
     RustRunning {
         vehicle: flags.vehicle.load(Ordering::Relaxed),
         change: flags.change.load(Ordering::Relaxed)
             || flags.change_running.load(Ordering::Relaxed),
         checkin: flags.checkin.load(Ordering::Relaxed)
-            || flags.checkin_running.load(Ordering::Relaxed),
+            || flags.checkin_running.load(Ordering::Relaxed)
+            || flags
+                .checkin_pending
+                .lock()
+                .is_ok_and(|pending| !pending.is_empty()),
         stock_watch: stock_watch_running(flags),
         welfare: welfare_running(flags),
     }
-}
-
-/// Overlays Rust-owned poller state on a proxied `/api/fetch-log` snapshot so the sidecar's
-/// disabled schedulers never report stale `running` / `schedule.welfare` values.
-fn patch_fetch_log_snapshot(value: &mut Value, flags: &Triggers) {
-    let Some(root) = value.as_object_mut() else {
-        return;
-    };
-    if let Some(schedule) = root.get_mut("schedule").and_then(Value::as_object_mut) {
-        schedule.insert(
-            "stock_watch".to_string(),
-            stock_watch_schedule_snapshot(flags),
-        );
-        schedule.insert("welfare".to_string(), welfare_schedule_snapshot(flags));
-    }
-    let Some(running) = root
-        .entry("running".to_string())
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-    else {
-        return;
-    };
-    let current = rust_running(flags);
-    running.insert("vehicle".to_string(), json!(current.vehicle));
-    running.insert("change".to_string(), json!(current.change));
-    running.insert("checkin".to_string(), json!(current.checkin));
-    running.insert("stock_watch".to_string(), json!(current.stock_watch));
-    running.insert("welfare".to_string(), json!(current.welfare));
-    running.insert(
-        "all".to_string(),
-        json!(
-            current.vehicle
-                || current.change
-                || current.checkin
-                || current.stock_watch
-                || current.welfare
-        ),
-    );
 }
 
 /// Mirrors `readWelfareSnapshot` in `scripts/fetch-welfare.ts` (accepts `{snapshot}` or bare snapshot).
@@ -1064,9 +1036,7 @@ impl DaemonWorkspace {
             .collect();
 
         let flags = triggers();
-        let running_vehicle = flags.vehicle.load(Ordering::Relaxed);
-        let running_change =
-            flags.change.load(Ordering::Relaxed) || flags.change_running.load(Ordering::Relaxed);
+        let running = rust_running(flags);
         let scope = request.scope.as_ref();
         let logged_in = scope.is_some();
         let cars = scope
@@ -1138,19 +1108,14 @@ impl DaemonWorkspace {
                     "vehicle": empty_slot_schedule(),
                     "change": empty_slot_schedule(),
                     "checkin": empty_slot_schedule(),
-                    "welfare": empty_slot_schedule(),
+                    "welfare": welfare_schedule_snapshot(flags),
                 },
                 "running": {
-                    "all": running_vehicle || running_change,
-                    "vehicle": running_vehicle,
-                    "change": running_change,
-                    "checkin": flags.checkin.load(Ordering::Relaxed)
-                        || flags.checkin_running.load(Ordering::Relaxed)
-                        || flags
-                            .checkin_pending
-                            .lock()
-                            .is_ok_and(|pending| !pending.is_empty()),
-                    "welfare": welfare_running(flags),
+                    "all": running.any(),
+                    "vehicle": running.vehicle,
+                    "change": running.change,
+                    "checkin": running.checkin,
+                    "welfare": running.welfare,
                 },
                 "logs": logs,
             }),
@@ -1496,34 +1461,26 @@ impl DaemonWorkspace {
         }
         let flags = triggers();
         let running = rust_running(flags);
+        let data_dir =
+            crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
+        let schedule = json!({
+            "vehicle": empty_slot_schedule(),
+            "change": empty_slot_schedule(),
+            "checkin": empty_slot_schedule(),
+            "stock_watch": stock_watch_schedule_snapshot(flags),
+            "welfare": welfare_schedule_snapshot(flags),
+        });
+        let running = json!({
+            "all": running.any(),
+            "vehicle": running.vehicle,
+            "change": running.change,
+            "checkin": running.checkin,
+            "stock_watch": running.stock_watch,
+            "welfare": running.welfare
+        });
         Some(json_response(
             200,
-            json!({
-                "ok": true,
-                "at": now_ms(),
-                "logCount": 0,
-                "logLimit": 500,
-                "schedule": {
-                    "vehicle": {},
-                    "change": {},
-                    "checkin": {},
-                    "stock_watch": stock_watch_schedule_snapshot(flags),
-                    "welfare": welfare_schedule_snapshot(flags)
-                },
-                "running": {
-                    "all": running.vehicle
-                        || running.change
-                        || running.checkin
-                        || running.stock_watch
-                        || running.welfare,
-                    "vehicle": running.vehicle,
-                    "change": running.change,
-                    "checkin": running.checkin,
-                    "stock_watch": running.stock_watch,
-                    "welfare": running.welfare
-                },
-                "logs": []
-            }),
+            crate::fetch_log::snapshot(&data_dir, schedule, running),
         ))
     }
 }
@@ -1686,9 +1643,8 @@ impl WorkspaceHandler for DaemonWorkspace {
                 && (request.path == "/api/config/change" || request.path == "/config/change");
             let is_vehicle_config_save = request.method == "PUT"
                 && (request.path == "/api/config/vehicle" || request.path == "/config/vehicle");
-            let is_fetch_log = request.path == "/api/fetch-log" || request.path == "/fetch-log";
             return Box::pin(async move {
-                let mut response = proxy_sidecar(base.as_deref(), &request)
+                let response = proxy_sidecar(base.as_deref(), &request)
                     .await
                     .unwrap_or_else(|| json_response(404, json!({})));
                 // The sidecar owns config.env writes; its own schedulers are disabled, so wake
@@ -1698,15 +1654,6 @@ impl WorkspaceHandler for DaemonWorkspace {
                 }
                 if is_vehicle_config_save && response.status == 200 {
                     crate::welfare::wake_welfare();
-                }
-                if is_fetch_log && response.status == 200 {
-                    if let Ok(mut value) = serde_json::from_slice::<Value>(&response.body) {
-                        if value.is_object() {
-                            patch_fetch_log_snapshot(&mut value, triggers());
-                            response.body = serde_json::to_vec(&value).unwrap_or_default();
-                            response.content_type = "application/json; charset=utf-8".to_string();
-                        }
-                    }
                 }
                 response
             });
@@ -1833,12 +1780,7 @@ fn is_sidecar_preferred(path: &str) -> bool {
         || path.starts_with("/api/config/")
         || matches!(
             path,
-            "/api/fetch-log"
-                | "/fetch-log"
-                | "/api/storage-files"
-                | "/api/tray"
-                | "/api/backup"
-                | "/api/card-layout"
+            "/api/storage-files" | "/api/backup" | "/api/card-layout"
         )
 }
 
