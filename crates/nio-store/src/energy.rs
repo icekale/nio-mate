@@ -1103,6 +1103,78 @@ impl Store {
         Ok(record)
     }
 
+    /// Applies the given fields to one geofence and reprices the sessions. `None` when it does not
+    /// exist in this scope.
+    pub fn update_geofence(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        id: &str,
+        patch: &serde_json::Map<String, Value>,
+        now: i64,
+    ) -> Result<Option<GeofenceRecord>> {
+        let Some(mut record) = load_geofences(&self.conn, profile, vehicle_id)?
+            .into_iter()
+            .find(|fence| fence.id == id)
+        else {
+            return Ok(None);
+        };
+        let mut merged = serde_json::to_value(&record).map_err(|_| invalid_geofence())?;
+        for (key, value) in patch {
+            merged[key] = value.clone();
+        }
+        let input: GeofenceInput =
+            serde_json::from_value(merged).map_err(|_| invalid_geofence())?;
+        let next = normalize_geofence_input(&input)?;
+        record.name = next.name;
+        record.lat = next.lat;
+        record.lng = next.lng;
+        record.radius_m = next.radius_m;
+        record.cost_per_kwh = next.cost_per_kwh;
+        record.cost_per_minute = next.cost_per_minute;
+        record.session_fee = next.session_fee;
+        record.notes = next.notes;
+        record.updated_at = now;
+        self.conn.execute(
+            "UPDATE geofences SET name = ?1, lat = ?2, lng = ?3, radius_m = ?4, cost_per_kwh = ?5,
+                cost_per_minute = ?6, session_fee = ?7, notes = ?8, updated_at = ?9
+             WHERE id = ?10 AND profile = ?11 AND vehicle_id = ?12",
+            params![
+                &record.name,
+                record.lat,
+                record.lng,
+                record.radius_m,
+                record.cost_per_kwh,
+                record.cost_per_minute,
+                record.session_fee,
+                &record.notes,
+                now,
+                id,
+                profile,
+                vehicle_id,
+            ],
+        )?;
+        self.recompute_energy_costs(profile, vehicle_id, now)?;
+        Ok(Some(record))
+    }
+
+    pub fn delete_geofence(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        id: &str,
+        now: i64,
+    ) -> Result<bool> {
+        let deleted = self.conn.execute(
+            "DELETE FROM geofences WHERE id = ?1 AND profile = ?2 AND vehicle_id = ?3",
+            params![id, profile, vehicle_id],
+        )?;
+        if deleted > 0 {
+            self.recompute_energy_costs(profile, vehicle_id, now)?;
+        }
+        Ok(deleted > 0)
+    }
+
     pub fn list_geofences(&self, profile: &str, vehicle_id: &str) -> Result<Vec<GeofenceRecord>> {
         load_geofences(&self.conn, profile, vehicle_id)
     }
