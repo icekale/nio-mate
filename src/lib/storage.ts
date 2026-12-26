@@ -37,7 +37,7 @@ async function readJsonResponse<T>(res: Response, label: string): Promise<T> {
       `${label} 返回了 HTML 页面而非 JSON。` +
         (label.includes("API")
           ? " 请关闭「启用蔚来 API」，或检查 Token / URL 是否正确。"
-          : " 请确认 data/vehicle.json 存在，本地可运行 npm run fetch。"),
+          : " 请先登录蔚来账号，再点「刷新车况」。"),
     );
   }
 

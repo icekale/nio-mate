@@ -9,18 +9,8 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test scripts/*.test.ts src/lib/*.test.ts apps/session/*.test.ts",
-    "preview": "vite preview",
-    "fetch": "npm run fetch:vehicle && npm run fetch:change && npm run postfetch",
-    "fetch:vehicle": "tsx scripts/fetch-vehicle.ts",
-    "fetch:change": "tsx scripts/fetch-change.ts",
-    "fetch:checkin": "tsx scripts/fetch-checkin.ts --force",
-    "checkin": "tsx scripts/fetch-checkin.ts --force --submit",
-    "fetch:watch": "tsx scripts/fetch-all.ts --watch",
-    "fetch:serve": "tsx scripts/fetch-all.ts --watch --serve",
-    "serve:api": "tsx scripts/fetch-all.ts --serve",
-    "postman:env": "tsx scripts/postman-to-env.ts",
-    "postfetch": "tsx scripts/sync-public-data.ts"
+    "test": "node --import tsx --test scripts/*.test.ts src/lib/*.test.ts",
+    "preview": "vite preview"
   },
   "dependencies": {
     "@dnd-kit/core": "~6.3.1",
@@ -36,7 +26,6 @@
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
-    "dotenv": "^16.5.0",
     "esbuild": "^0.25.4",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3",
