@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod blackbox;
 pub mod change;
 pub mod checkin;
 pub mod fetch;
