@@ -3,8 +3,10 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { connect } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, type Browser, type BrowserContext } from 'playwright-core';
-import { parseWebLogin } from '../../scripts/nio-session.js';
-import type { SiteLogin, SiteState } from './storage.js';
+import { parseWebLogin, type WebLogin } from '../../scripts/nio-session.js';
+
+type SiteState = Awaited<ReturnType<BrowserContext['storageState']>>;
+interface SiteLogin { login: WebLogin; state: SiteState }
 
 const site = 'https://www.nio.cn/';
 const local = '127.0.0.1';

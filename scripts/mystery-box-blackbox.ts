@@ -1,15 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { currentAccessToken, type MysteryBoxChannel } from "./nio-mystery-box.js";
-import { getProjectRoot } from "./paths.js";
+
+export type MysteryBoxChannel = "iOS" | "Android";
 
 /**
  * 开盒接口的 Black-Box 头来自同盾（TrustDevice）设备指纹。
  * App 内由原生 SDK 的 getTongdunBlackbox 提供；普通 H5 的做法是配置 window._fmOpt 后加载
  * palm.nio.com/static/fm.js，由 _fmOpt.success(blackbox) 回调返回指纹。
  * 这里复刻活动 H5（community_app_h5）的同一套参数，在真实浏览器环境里现场生成，
- * 不做逆向、不复用旧指纹：Electron 用隐藏窗口，Docker/Node 用 playwright-core + Chromium。
+ * 不做逆向、不复用旧指纹：用 playwright-core 打开 Chromium 或本机 Chrome。
  */
 export const TONGDUN_HOST = "https://palm.nio.com";
 export const TONGDUN_PARTNER = "nio";
@@ -55,23 +55,6 @@ interface PlaywrightModule {
   chromium: { launch(options?: Record<string, unknown>): Promise<PlaywrightBrowser> };
 }
 
-interface ElectronWebContents {
-  setUserAgent(userAgent: string): void;
-  session: { cookies: { set(details: Record<string, unknown>): Promise<unknown> } };
-  executeJavaScript<T>(code: string, userGesture?: boolean): Promise<T>;
-}
-
-interface ElectronWindow {
-  webContents: ElectronWebContents;
-  loadURL(url: string): Promise<unknown>;
-  isDestroyed(): boolean;
-  destroy(): void;
-}
-
-interface ElectronModule {
-  BrowserWindow: new (options: Record<string, unknown>) => ElectronWindow;
-}
-
 export function channelUserAgent(channel: MysteryBoxChannel): string {
   return channel === "iOS" ? IOS_UA : ANDROID_UA;
 }
@@ -109,7 +92,7 @@ export function tongdunLoaderScript(timeoutMs = 20_000, appName = TONGDUN_APP_NA
 }
 
 function nodeRequire(name: string): unknown {
-  const bases = [process.cwd(), getProjectRoot(), path.join(getProjectRoot(), "apps", "session")];
+  const bases = [process.cwd(), path.join(process.cwd(), "apps", "session")];
   let lastError: unknown;
   for (const base of bases) {
     try {
@@ -135,40 +118,6 @@ function tokenCookie(token: string | null | undefined): Array<Record<string, unk
   return token
     ? [{ name: "nio-token-c", value: token, domain: ".nio.com", path: "/", secure: true, sameSite: "Lax" }]
     : [];
-}
-
-async function electronBlackbox(url: string, request: BlackboxRequest, timeoutMs: number): Promise<string> {
-  const { BrowserWindow } = nodeRequire("electron") as ElectronModule;
-  const channel = request.channel ?? "Android";
-  const win = new BrowserWindow({
-    show: false,
-    width: request.mobile === false ? 1280 : 390,
-    height: request.mobile === false ? 800 : 844,
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      backgroundThrottling: false,
-      partition: "mystery-box",
-    },
-  });
-  try {
-    win.webContents.setUserAgent(request.mobile === false ? LOGIN_BLACKBOX_UA : channelUserAgent(channel));
-    const token = request.token === undefined ? currentAccessToken() : request.token;
-    // Electron 的 cookies.set 只接受小写的 sameSite。
-    for (const cookie of tokenCookie(token)) {
-      await win.webContents.session.cookies.set({ url: "https://app.nio.com/", ...cookie, sameSite: "lax" });
-    }
-    await win.loadURL(url);
-    const blackbox = await withTimeout(
-      win.webContents.executeJavaScript<string>(tongdunLoaderScript(timeoutMs, request.appName), true),
-      timeoutMs + 15_000,
-      "同盾指纹生成超时",
-    );
-    return String(blackbox ?? "").trim();
-  } finally {
-    if (!win.isDestroyed()) win.destroy();
-  }
 }
 
 async function playwrightBlackbox(url: string, request: BlackboxRequest, timeoutMs: number): Promise<string> {
@@ -200,8 +149,7 @@ async function playwrightBlackbox(url: string, request: BlackboxRequest, timeout
       isMobile: mobile,
       hasTouch: mobile,
     });
-    const token = request.token === undefined ? currentAccessToken() : request.token;
-    await context.addCookies(tokenCookie(token));
+    await context.addCookies(tokenCookie(request.token));
     const page = await context.newPage();
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
     const blackbox = await withTimeout(
@@ -216,7 +164,7 @@ async function playwrightBlackbox(url: string, request: BlackboxRequest, timeout
 }
 
 /**
- * 取一个新鲜的 Black-Box。优先级：手工填写的固定值 → Electron 隐藏窗口 → playwright-core。
+ * 取一个新鲜的 Black-Box。优先使用手工填写的固定值。
  * 每次开盒都调用一次，指纹不复用。
  */
 export async function getMysteryBoxBlackbox(request: BlackboxRequest = {}): Promise<string> {
@@ -224,9 +172,7 @@ export async function getMysteryBoxBlackbox(request: BlackboxRequest = {}): Prom
   if (manual) return manual;
   const timeoutMs = request.timeoutMs ?? 20_000;
   const url = request.pageUrl || lotteryPageUrl(request.planId);
-  const blackbox = process.versions.electron
-    ? await electronBlackbox(url, request, timeoutMs)
-    : await playwrightBlackbox(url, request, timeoutMs);
+  const blackbox = await playwrightBlackbox(url, request, timeoutMs);
   if (!blackbox) throw new Error("同盾指纹为空");
   return blackbox;
 }

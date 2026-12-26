@@ -1,5 +1,7 @@
 # NIO Mate 契约索引（Phase 1）
 
+> TypeScript 核心已于 2026-12-26 退役。本目录引用的 `scripts/*.ts` 与旧会话服务路径指提交 `890b813` 及更早的代码；当前实现位于 `crates/`。环境变量契约已按 Rust 实现重写。
+
 > 状态：**Phase 1 契约冻结** · 契约版本：**v1** · 日期：2026-12-24
 > 冻结基线：`main @ 4291f72`（Phase 1 契约提交，基于 `64537d9`）：`docs/contracts/`、`docs/adr/`、`fixtures/`、`scripts/scope.ts`、`scripts/paths.ts`、`scripts/analytics-store.ts` 的 schema 版本 / pragma 改动、`scripts/shadow-*.ts` 与契约测试。
 > 规划与决策背景：[rust-tauri-migration-plan.md](../rust-tauri-migration-plan.md)、[architecture-roadmap.md](../architecture-roadmap.md)。

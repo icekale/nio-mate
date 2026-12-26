@@ -128,16 +128,14 @@ docker compose -f apps/session/compose.yaml up -d --build
 
 ### 本地前端开发
 
-桌面端与 Docker 后端共用 Rust `nio-mated`，内置官网登录与续期由桌面壳/容器提供。NAS 请使用上面的 Docker 方式，Unraid 见 [`deploy/unraid`](deploy/unraid/README.md)。以下步骤仅用于开发前端，在 `deploy/.env` 手动填写接口和 Token。
+桌面端与 Docker 共用 Rust 服务 `nio-mated`。NAS 请使用上面的 Docker 方式，Unraid 见 [`deploy/unraid`](deploy/unraid/README.md)。只改前端时，先启动上面的 Docker 看板并登录，再运行：
 
 ```bash
 npm ci
-cp deploy/.env.example deploy/.env
-# 编辑 deploy/.env 后启动后台服务
-npm run fetch:serve
-# 在另一个终端启动前端
 npm run dev
 ```
+
+开发服务器会把 `/api` 和 `/data` 转发到 `http://localhost:17861`。后端在其他地址时设置 `NIO_DEV_BACKEND`。看板设置了访问密码时无法转发。
 
 ## 配置
 
@@ -152,22 +150,16 @@ macOS 默认将配置和数据保存在 `~/Library/Application Support/nio-mate/
 
 ### 手动配置
 
-桌面版优先使用官网登录。退出后会使用配置文件中的手动 Token。已有手工配置可以通过 **数据同步 → 更新 Token** 或对应 API 面板维护。手动填写的 Token 保存在本机配置文件中，过期时需手动更新。
+车辆数据需要登录蔚来账号后读取。不登录时，换电订单和签到可以使用配置文件中手动填写的接口与 Token。已有手工配置可以通过 **数据同步 → 更新 Token** 或对应 API 面板维护。手动填写的 Token 保存在本机配置文件中，过期时需手动更新。
 
-### 车辆 API（RVS）
-
-手动模式可填写完整车辆 URL 与对应的 Token。
+### 车辆读取间隔
 
 | 变量 | 说明 |
 |------|------|
-| `NIO_VEHICLE_API_URL` | 完整 GET URL |
-| `NIO_VEHICLE_ACCESS_TOKEN` | Authorization Token |
 | `NIO_VEHICLE_POLL_DRIVING_SEC` | 行驶中间隔（秒，默认 900） |
 | `NIO_VEHICLE_POLL_DAY_SEC` | 白天间隔（秒，默认 1800） |
 | `NIO_VEHICLE_POLL_NIGHT_SEC` | 夜间间隔（秒，默认 3600） |
 | `NIO_DRIVE_TRACKING` | 记录行程（默认 1；设为 0 只用上面的间隔） |
-
-手动模式的 `sign` 过期后需替换 URL。拉取脚本会将 RVS 响应归一化为 `data.status` 结构。
 
 ### 换电 / 订单 API
 
@@ -268,7 +260,9 @@ NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身�
 │   ├── components/     # 看板、设置、拖拽网格
 │   ├── hooks/          # 卡片布局
 │   └── lib/            # RVS 归一化、签到、存储、配置
-├── scripts/            # 拉取服务、签到调度、本地 API、打包
+├── crates/             # Rust 服务：登录会话、拉取与调度、数据库、接口
+├── apps/               # Docker 网页界面、登录浏览器助手与镜像
+├── scripts/            # 登录与指纹助手、桌面打包、契约测试
 ├── deploy/             # Unraid 部署示例、.env 模板
 └── release/            # 打包输出（不提交 Git）
 ```
@@ -282,11 +276,6 @@ NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身�
 | `npm run build` | 仅构建前端 |
 | `npm run typecheck` | TypeScript 类型检查 |
 | `npm test` | 运行离线测试 |
-| `npm run fetch:checkin` | 查询签到状态 |
-| `npm run checkin` | 使用手动配置立即完成每日积分签到 |
-| `npm run fetch` | 手动拉取车辆 + 换电 |
-| `npm run fetch:watch` | CLI 后台定时拉取 |
-| `npm run serve:api` | 仅 API 服务 |
 
 ## 参考项目
 
