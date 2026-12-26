@@ -15,6 +15,7 @@ import { applyUiLook, readUiLook } from "./lib/ui-look";
 import { extractVehicleStatus, isValidGps } from "./lib/vehicle";
 import type { SyncPanelId, SyncTarget } from "./components/SyncControlBar";
 import { RecordTimeline } from "./components/RecordTimeline";
+import { fetchStatistics } from "./lib/statistics";
 import { fetchTimelineData } from "./lib/timeline";
 
 const Settings = lazy(() => import("./components/ApiSettings").then(m => ({ default: m.ApiSettings })));
@@ -22,11 +23,12 @@ const Cards = lazy(() => import("./components/DashboardCards").then(m => ({ defa
 const Hero = lazy(() => import("./components/VehicleHero").then(m => ({ default: m.VehicleHero })));
 const Trips = lazy(() => import("./components/DailyPathMap").then(m => ({ default: m.DailyPathMap })));
 const Orders = lazy(() => import("./components/SwapHistory").then(m => ({ default: m.SwapHistory })));
+const Statistics = lazy(() => import("./components/Statistics").then(m => ({ default: m.Statistics })));
 const Trends = lazy(() => import("./components/TrendCharts").then(m => ({ default: m.TrendCharts })));
 const Tasks = lazy(() => import("./components/TaskPanel").then(m => ({ default: m.TaskPanel })));
 
 export const sections = {
-  details: "车辆详情", trips: "行程地图", timeline: "记录时间线", trends: "历史趋势", orders: "服务订单",
+  details: "车辆详情", trips: "行程地图", timeline: "记录时间线", stats: "统计总览", trends: "历史趋势", orders: "服务订单",
   checkin: "积分签到", tasks: "自动任务", sync: "同步与设置", account: "蔚来账号",
 };
 export type Section = keyof typeof sections;
@@ -51,7 +53,7 @@ async function readSection(section: Section) {
   const sync = section === "sync";
   const timeline = section === "timeline";
   const checkin = section === "checkin" || section === "account" || sync;
-  const [vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems] = await Promise.all([
+  const [vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats] = await Promise.all([
     details || trips ? fetchVehicleData() : null,
     details || sync ? loadFetchMeta() : null,
     trips || trends ? fetchServerHistory() : null,
@@ -67,8 +69,9 @@ async function readSection(section: Section) {
     sync || details ? fetchStockWatch() : null,
     section === "checkin" ? fetchCheckinHistory() : [],
     timeline ? fetchTimelineData() : Promise.resolve([]),
+    section === "stats" ? fetchStatistics() : null,
   ]);
-  return { vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems };
+  return { vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats };
 }
 
 type Props = {
@@ -179,6 +182,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
       </> : <p className="empty-state">{data.meta?.error || "还没有这辆车的采样，请刷新车况。"}</p>)}
       {section === "trips" && data && <Trips history={data.history ?? []} journeys={data.journeys} current={current} />}
       {section === "timeline" && data && <RecordTimeline items={data.timelineItems} />}
+      {section === "stats" && data?.stats && <Statistics stats={data.stats} />}
       {section === "trends" && data && <Trends history={data.history ?? []} dailyHistory={data.days} power={data.power} />}
       {section === "tasks" && <Tasks onOpenLog={() => navigate("sync", "log")} />}
       {isOrders && data && <>
