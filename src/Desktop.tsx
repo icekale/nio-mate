@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CarPicture } from "./components/CarPicture";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import type { AccountStatus, NioCar } from "./lib/nio-account";
 import { fetchVehicleData, loadFetchMeta, type FetchMeta } from "./lib/storage";
@@ -9,7 +10,6 @@ import { groupOf, modulePages, navGroups, pageLabels, type ModulePageId, type Na
 import "./workspace.css";
 import "./desktop.css";
 
-const pictures = import.meta.glob<string>("../apps/web/cars/*.webp", { eager: true, query: "?url", import: "default" });
 const bridge = window.nioAccount!;
 const isModule = (page: Page): page is ModulePageId => modulePages.includes(page as ModulePageId);
 const glyphs = {
@@ -29,18 +29,12 @@ function SymbolIcon({ name }: { name: keyof typeof glyphs }) {
   return <svg className="symbol" viewBox="0 0 24 24" aria-hidden="true"><path d={glyphs[name]} /></svg>;
 }
 
-function carImage(car?: NioCar, small = false) {
-  const model = car?.model || car?.name.toUpperCase().replace(/\s/g, "").replace("TOURING", "T").match(/E[SCT]\dT?/)?.[0];
-  return pictures["../apps/web/cars/" + model + (small ? "-small" : "") + ".webp"];
-}
-
 function VehicleOverview({ car, data, account, navigate }: {
   car?: NioCar;
   data: VehicleResponse | null;
   account: AccountStatus;
   navigate: (page: Page) => void;
 }) {
-  const image = carImage(car);
   const status = data?.data?.status;
   const battery = status?.soc_status;
   const doors = status?.door_status;
@@ -51,7 +45,7 @@ function VehicleOverview({ car, data, account, navigate }: {
   const lock = doors?.vehicle_lock_status;
   const prompt = !account.loggedIn ? "登录蔚来账号" : account.cars.length ? "请从边栏选择车辆" : "重新读取车辆";
   if (!car && !status) return <div className="welcome">
-    <img src={pictures["../apps/web/cars/ES6.webp"]} alt="蔚来 ES6 示意图" />
+    <CarPicture car={{ model: "ES6" }} />
     <h2>{prompt}</h2>
     <p>{account.vehicleError || (account.loggedIn ? "可在蔚来账号中管理车辆和查看登录状态。" : "使用蔚来官方登录窗口连接车辆，在本机查看车况和行程。")}</p>
     <button className="mac-primary" onClick={() => navigate("account")}>打开蔚来账号</button>
@@ -80,7 +74,7 @@ function VehicleOverview({ car, data, account, navigate }: {
           <progress max="100" value={battery.soc} aria-label="车辆电量" />
         </> : <p>等待车辆采样</p>}
       </div>
-      {image && <img key={image} src={image} fetchPriority="high" draggable={false} alt={(car?.model || car?.name) + " 车型示意图"} />}
+      <CarPicture car={car} />
     </section>
     <div className="vehicle-groups">
       {groups.map(group => <section key={group.name}>
@@ -180,7 +174,7 @@ export default function Desktop() {
         <h2>我的车辆</h2>
         {account?.cars.map((car, index) => <button key={car.id} className="side-item car-choice" disabled={busy}
           title={car.name} aria-pressed={car.id === shownCarId} onClick={() => void select(car)}>
-          {carImage(car, true) ? <img src={carImage(car, true)} draggable={false} alt="" /> : <SymbolIcon name="details" />}
+          <CarPicture car={car} small decorative fallback={<SymbolIcon name="details" />} />
           <span>{car.name}{account.cars.filter(other => other.name === car.name).length > 1 ? " · " + (index + 1) : ""}</span>
           {car.id === shownCarId && <SymbolIcon name="check" />}
         </button>)}

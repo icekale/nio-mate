@@ -321,8 +321,8 @@ fn discover_vehicles_parses_list_and_deduplicates() {
     let body = json!({
         "result_code": "success",
         "data": {"cars": [
-            {"display_name": "ES6", "vehicle_profile": {"vehicle_id": "car-one", "model_type": "ES6"}},
-            {"model_type": "ET5", "vehicle_id": "car-two"},
+            {"display_name": "ES6", "image": "https://cdn-app.nio.com/a.png?update_time=1", "vehicle_profile": {"vehicle_id": "car-one", "model_type": "ES6"}},
+            {"model_type": "ET5", "vehicle_id": "car-two", "image": "https://nio.com.example.org/a.png"},
             {"display_name": "dup", "vehicle_id": "car-one"},
             {"display_name": "bad id", "vehicle_id": "bad id!"}
         ]}
@@ -332,7 +332,12 @@ fn discover_vehicles_parses_list_and_deduplicates() {
     assert_eq!(cars[0].id, "car-one");
     assert_eq!(cars[0].name, "ES6");
     assert_eq!(cars[0].model.as_deref(), Some("ES6"));
+    assert_eq!(
+        cars[0].image.as_deref(),
+        Some("https://cdn-app.nio.com/a.png?update_time=1")
+    );
     assert_eq!(cars[1].id, "car-two");
+    assert_eq!(cars[1].image, None, "only NIO's servers");
     assert_eq!(cars[1].name, "ET5");
     let err = discover_vehicles_from_payload(&json!({"result_code": "sign_failed"}), true, 200)
         .unwrap_err();

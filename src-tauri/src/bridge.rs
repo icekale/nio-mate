@@ -30,6 +30,8 @@ pub struct CarStatus {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }
 
 pub struct Translated {
@@ -85,6 +87,10 @@ pub fn translate_session(body: &Value) -> Translated {
                 .get("model")
                 .and_then(Value::as_str)
                 .map(str::to_string);
+            let image = item
+                .get("image")
+                .and_then(Value::as_str)
+                .map(str::to_string);
             if item.get("selected").and_then(Value::as_bool) == Some(true) {
                 selected = Some(id.to_string());
             }
@@ -93,6 +99,7 @@ pub fn translate_session(body: &Value) -> Translated {
                 id: id.to_string(),
                 name,
                 model,
+                image,
             });
         }
     }

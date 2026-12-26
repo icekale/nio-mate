@@ -374,11 +374,13 @@ async fn account_summary_follows_request_scope_cars_and_vehicle() {
             id: "v1".into(),
             name: "ES6".into(),
             model: Some("2024".into()),
+            image: None,
         },
         nio_auth::NioCar {
             id: "v2".into(),
             name: "ET5".into(),
             model: None,
+            image: None,
         },
     ];
     let board = tray(

@@ -5,6 +5,7 @@ import {
   trayUntil,
   type TrayDashboard,
 } from "./lib/tray-panel";
+import { CarPicture } from "./components/CarPicture";
 import { chargeStateLabel, vehicleStateLabel } from "./lib/vehicle";
 import { logMessageBody, type FetchLogSlot } from "./lib/fetch-log";
 import "./tray.css";
@@ -22,18 +23,6 @@ function fmtValue(value: number | null, unit: string, digits = 0): string {
 function fmtTime(ts: number | null): string {
   if (!ts) return "—";
   return new Date(ts).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
-}
-
-function carModelOf(board: TrayDashboard): string | null {
-  const model = board.account.carModel ?? board.account.carName ?? "";
-  return model.match(/E[SCT]\dT?/)?.[0] ?? null;
-}
-
-const carPictures = import.meta.glob<string>("../apps/web/cars/*.webp", { eager: true, query: "?url", import: "default" });
-
-function carImage(board: TrayDashboard): string | undefined {
-  const model = carModelOf(board);
-  return model ? carPictures[`../apps/web/cars/${model}.webp`] : undefined;
 }
 
 type Busy = null | "refresh" | "checkin" | "welfare" | string;
@@ -118,7 +107,7 @@ export function TrayPanel() {
   const { vehicle, checkin, account, poll, schedule, running, logs } = board;
   /** 账号下有多辆车时，标题变成切换入口；只有一辆就不额外占位 */
   const multiCar = account.loggedIn && account.cars.length > 1;
-  const image = carImage(board);
+  const car = account.cars.find(item => item.id === account.vehicleId);
   const state = vehicle.vehicleState == null ? "" : vehicleStateLabel(vehicle.vehicleState);
   const charging = vehicle.chargeState != null && vehicle.chargeState === 1;
   const socTone = vehicle.soc == null ? "" : vehicle.soc <= 20 ? "low" : vehicle.soc <= 50 ? "mid" : "high";
@@ -185,7 +174,7 @@ export function TrayPanel() {
     </header>
 
     <section className="tray-hero">
-      {image && <img src={image} alt="" draggable={false} />}
+      <CarPicture car={car} decorative />
       <div className="tray-hero-main">
         <div className="tray-soc">
           <strong className={socTone}>{vehicle.soc == null ? "—" : Math.round(vehicle.soc)}<small>%</small></strong>
