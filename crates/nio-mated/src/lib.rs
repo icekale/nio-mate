@@ -112,17 +112,14 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     }
     session.verification = cached_verification(&db_dir, &session);
     let inner = Arc::new(StoreWorkspace::new(store, profile.clone(), vehicle_id));
-    let env_file = std::env::var("NIO_ENV_FILE")
+    let fixed_env_file = std::env::var("NIO_ENV_FILE")
         .ok()
         .filter(|value| !value.trim().is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            config
-                .data_dir
-                .join("profiles")
-                .join(&profile)
-                .join("config.env")
-        });
+        .map(PathBuf::from);
+    let profiles_dir = config.data_dir.join("profiles");
+    let env_file = fixed_env_file
+        .clone()
+        .unwrap_or_else(|| profiles_dir.join(&profile).join("config.env"));
     let renew_slot: Arc<std::sync::Mutex<Option<workspace::RenewProvider>>> =
         Arc::new(std::sync::Mutex::new(None));
     let workspace = Arc::new(
@@ -132,7 +129,8 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
             config.data_dir.join("card-layout.json"),
             db_dir.clone(),
         )
-        .with_renew_slot(renew_slot.clone()),
+        .with_renew_slot(renew_slot.clone())
+        .with_profiles_dir(fixed_env_file.is_none().then_some(profiles_dir)),
     );
     let actions = Arc::new(DaemonActions::new(config.sidecar.clone()));
     let state = build_state_with_actions(
