@@ -366,7 +366,13 @@ pub fn evaluate_and_dispatch(
             let payload = notification_payload(url, alert.title, &alert.body, "vehicle", now);
             post_webhook(url.to_string(), payload);
         }
-        // No Rust fetch-log writer exists yet; sidecar owns fetch-log.json (recorded as risk).
+        crate::fetch_log::append(
+            data_dir,
+            "vehicle",
+            "info",
+            &format!("提醒 · {}：{}", alert.title, alert.body),
+            None,
+        );
     }
     due
 }

@@ -1268,22 +1268,8 @@ fn content_length(request: &WorkspaceRequest) -> Option<u64> {
         .and_then(|(_, value)| value.trim().parse::<u64>().ok())
 }
 
-async fn post_fetch_log(sidecar_url: Option<&str>, message: &str) {
-    let Some(base) = sidecar_url.map(str::trim).filter(|value| !value.is_empty()) else {
-        return;
-    };
-    let url = format!("{}/__internal/fetch-log", base.trim_end_matches('/'));
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(Duration::from_millis(1500))
-        .build()
-    else {
-        return;
-    };
-    let _ = client
-        .post(url)
-        .json(&json!({"slot": "vehicle", "level": "info", "message": message}))
-        .send()
-        .await;
+fn post_fetch_log(data_dir: &Path, message: &str) {
+    crate::fetch_log::append(data_dir, "vehicle", "info", message, None);
 }
 
 /// Infer `profiles/<profile>/<vehicle>` from a scoped data dir (Node `activeSession`).
@@ -1418,7 +1404,7 @@ async fn handle_quick_auth(
         parts.push(format!("加电 {power}"));
     }
     let message = format!("快速更新 · {}", parts.join(" · "));
-    post_fetch_log(ctx.sidecar_url.as_deref(), &message).await;
+    post_fetch_log(&ctx.data_dir, &message);
 
     let runs_vehicle = trigger_vehicle().await;
     let runs_change = trigger_change(ctx).await;

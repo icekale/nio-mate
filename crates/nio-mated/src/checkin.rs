@@ -553,22 +553,8 @@ pub fn record_auth_slot(data_dir: &Path, ok: bool, error: Option<&CheckinError>,
     let _ = write_json_atomic(&path, &Value::Object(map));
 }
 
-pub async fn post_checkin_fetch_log(sidecar_url: Option<&str>, level: &str, message: &str) {
-    let Some(base) = sidecar_url.map(str::trim).filter(|value| !value.is_empty()) else {
-        return;
-    };
-    let url = format!("{}/__internal/fetch-log", base.trim_end_matches('/'));
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(Duration::from_millis(1500))
-        .build()
-    else {
-        return;
-    };
-    let _ = client
-        .post(url)
-        .json(&json!({"slot": "checkin", "level": level, "message": message}))
-        .send()
-        .await;
+pub fn post_checkin_fetch_log(data_dir: &Path, level: &str, message: &str) {
+    crate::fetch_log::append(data_dir, "checkin", level, message, None);
 }
 
 pub type RenewHook = crate::change::RenewHook;
@@ -887,7 +873,7 @@ async fn perform_checkin<T: Transport>(
                 if checked_in { "已" } else { "未" },
                 days
             );
-            post_checkin_fetch_log(job.sidecar_url.as_deref(), "success", &message).await;
+            post_checkin_fetch_log(&job.data_dir, "success", &message);
             Ok(CheckinOutcome {
                 checked_in,
                 continuous_days: days,
@@ -896,7 +882,7 @@ async fn perform_checkin<T: Transport>(
         }
         Err(err) => {
             record_auth_slot(&job.data_dir, false, Some(&err), job.now);
-            post_checkin_fetch_log(job.sidecar_url.as_deref(), "error", &err.message).await;
+            post_checkin_fetch_log(&job.data_dir, "error", &err.message);
             if !cooling_down {
                 let meta = retry_meta(&day, job.now, attempts, pending, source, Some(&err.message));
                 let _ = write_json_atomic(&job.account_dir.join("last-fetch-checkin.json"), &meta);
@@ -1084,11 +1070,10 @@ pub async fn run_radio_step_with<T: Transport>(
                 "error"
             };
             post_checkin_fetch_log(
-                job.sidecar_url.as_deref(),
+                &job.data_dir,
                 level,
                 &format!("NIO Radio 收听签到 · {}", parts.join(" · ")),
-            )
-            .await;
+            );
             if result.checked_in && !result.already_checked_in {
                 notify_webhook(
                     &job.env,
@@ -1128,11 +1113,10 @@ pub async fn run_radio_step_with<T: Transport>(
                 err.message
             };
             post_checkin_fetch_log(
-                job.sidecar_url.as_deref(),
+                &job.data_dir,
                 "error",
                 &format!("NIO Radio 收听签到失败：{message}"),
-            )
-            .await;
+            );
             if mark_radio_notified(&day) {
                 notify_webhook(
                     &job.env,
@@ -1155,14 +1139,13 @@ async fn run_radio_step_from_env(job: &CheckinJob, now: i64) {
         }
         Err(err) => {
             post_checkin_fetch_log(
-                job.sidecar_url.as_deref(),
+                &job.data_dir,
                 "error",
                 &format!(
                     "NIO Radio 收听签到失败：{}",
                     CheckinError::generic(err).message
                 ),
-            )
-            .await;
+            );
         }
     }
 }

@@ -240,3 +240,31 @@ fn record_vehicle_log_rebuilds_derived_rows_and_replaces_duplicates() {
     drop(store);
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn concurrent_first_opens_of_a_new_database_all_succeed() {
+    for round in 0..20 {
+        let dir =
+            std::env::temp_dir().join(format!("nio-store-race-{}-{round}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("nio-mate.db");
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                let (file, barrier) = (file.clone(), barrier.clone());
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    nio_store::Store::open_file(&file).map(|_| ())
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle
+                .join()
+                .unwrap()
+                .expect("concurrent open must succeed");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

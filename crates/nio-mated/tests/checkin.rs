@@ -483,7 +483,13 @@ fn env_token_fetch_persists_files_history_db_and_fetch_log() {
         assert!(outcome.checked_in);
         assert_eq!(outcome.continuous_days, 12);
         assert_eq!(outcome.source, "checkin_api");
-        handle.await.unwrap();
+        let sidecar_wait =
+            tokio::time::timeout(std::time::Duration::from_millis(300), handle).await;
+        assert!(
+            sidecar_wait.is_err(),
+            "sidecar must not receive fetch-log posts"
+        );
+        assert!(logs.lock().unwrap().is_empty());
 
         let requests = transport.requests.lock().unwrap();
         assert_eq!(requests.len(), 1);
@@ -525,13 +531,14 @@ fn env_token_fetch_persists_files_history_db_and_fetch_log() {
         assert!(rows[0].checked_in);
         assert_eq!(rows[0].continuous_days, 12);
 
-        let log_requests = logs.lock().unwrap().clone();
-        assert_eq!(log_requests.len(), 1);
-        assert!(request_line(&log_requests[0]).starts_with("POST /__internal/fetch-log "));
-        assert!(log_requests[0].contains(r#""slot":"checkin""#));
-        assert!(log_requests[0].contains(r#""level":"success""#));
-        assert!(log_requests[0].contains("今日已签到 · 连续 12 天"));
-        assert!(!log_requests[0].contains("tok_checkin"));
+        let entries = read_json(&data.join("fetch-log.json"));
+        let entries = entries.as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["slot"], "checkin");
+        assert_eq!(entries[0]["level"], "success");
+        assert_eq!(entries[0]["message"], "今日已签到 · 连续 12 天");
+        assert_eq!(entries[0]["detail"], Value::Null);
+        assert!(!entries[0].to_string().contains("tok_checkin"));
         drop(_guard);
     });
 }
@@ -604,7 +611,13 @@ fn api_error_records_failure_meta_kind_and_fetch_log() {
         );
         job.sidecar_url = Some(sidecar);
         let err = run_checkin_job_with(&job, &transport).await.unwrap_err();
-        handle.await.unwrap();
+        let sidecar_wait =
+            tokio::time::timeout(std::time::Duration::from_millis(300), handle).await;
+        assert!(
+            sidecar_wait.is_err(),
+            "sidecar must not receive fetch-log posts"
+        );
+        assert!(logs.lock().unwrap().is_empty());
         assert_eq!(err.message, "签到接口失败: token invalid");
         assert_eq!(err.slot_kind(), "auth");
         let data = root.join("data");
@@ -619,9 +632,12 @@ fn api_error_records_failure_meta_kind_and_fetch_log() {
         assert_eq!(slots["checkin"]["ok"], false);
         assert_eq!(slots["checkin"]["kind"], "auth");
         assert!(!data.join("checkin.json").exists());
-        let log_requests = logs.lock().unwrap().clone();
-        assert!(log_requests[0].contains(r#""level":"error""#));
-        assert!(log_requests[0].contains("签到接口失败: token invalid"));
+        let entries = read_json(&data.join("fetch-log.json"));
+        let entries = entries.as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["slot"], "checkin");
+        assert_eq!(entries[0]["level"], "error");
+        assert_eq!(entries[0]["message"], "签到接口失败: token invalid");
         drop(_guard);
     });
 }
@@ -1042,14 +1058,18 @@ fn checkin_routes_run_in_rust_and_skip_sidecar_proxy() {
         assert_eq!(body["target"], "checkin");
 
         checkin_handle.await.unwrap();
-        sidecar_handle.await.unwrap();
+        let sidecar_wait =
+            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
+        assert!(sidecar_wait.is_err(), "sidecar must not receive fetch-log posts");
+        assert!(sidecar_reqs.lock().unwrap().is_empty());
         assert_eq!(checkin_reqs.lock().unwrap().len(), 1);
         assert_eq!(read_json(&f.base.join("checkin.json"))["checked_in"], true);
         assert_eq!(read_json(&f.base.join("last-fetch-checkin.json"))["ok"], true);
-        let sidecar_requests = sidecar_reqs.lock().unwrap().clone();
-        assert_eq!(sidecar_requests.len(), 1);
-        assert!(request_line(&sidecar_requests[0]).starts_with("POST /__internal/fetch-log "));
-        assert!(sidecar_requests[0].contains(r#""slot":"checkin""#));
+        let entries = read_json(&f.base.join("fetch-log.json"));
+        let entries = entries.as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["slot"], "checkin");
+        assert_eq!(entries[0]["level"], "success");
         drop(f);
         drop(_guard);
     });
@@ -1548,17 +1568,24 @@ fn radio_step_logs_fetch_log_and_sends_webhook_notifications() {
         ]);
         let result = run_radio_step_with(&transport, &job, now).await.unwrap();
         assert_eq!(result.claimed, vec!["7天奖励".to_string()]);
-        log_handle.await.unwrap();
+        let log_wait =
+            tokio::time::timeout(std::time::Duration::from_millis(300), log_handle).await;
+        assert!(log_wait.is_err(), "sidecar must not receive fetch-log posts");
+        assert!(logs.lock().unwrap().is_empty());
         tokio::time::timeout(std::time::Duration::from_secs(5), hook_handle)
             .await
             .expect("webhook notifications should arrive")
             .unwrap();
 
-        let log_requests = logs.lock().unwrap().clone();
-        assert_eq!(log_requests.len(), 1);
-        assert!(log_requests[0].contains(r#""slot":"checkin""#));
-        assert!(log_requests[0].contains(r#""level":"success""#));
-        assert!(log_requests[0].contains("NIO Radio 收听签到 · 签到成功 · 连续 1 天 · 领取 7天奖励"));
+        let entries = read_json(&db_dir.join("fetch-log.json"));
+        let entries = entries.as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["slot"], "checkin");
+        assert_eq!(entries[0]["level"], "success");
+        assert_eq!(
+            entries[0]["message"],
+            "NIO Radio 收听签到 · 签到成功 · 连续 1 天 · 领取 7天奖励"
+        );
         let hook_requests = hooks.lock().unwrap().clone();
         assert_eq!(hook_requests.len(), 2);
         assert!(hook_requests

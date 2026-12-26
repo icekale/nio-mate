@@ -724,14 +724,19 @@ fn auto_compensate_and_claim_run_actions_persist_auto_and_notify() {
         assert_eq!(written["snapshot"]["auto"]["failedOpens"], json!({}));
         assert_eq!(written["snapshot"]["auto"]["lastCompensateDay"], json!(day));
 
-        sidecar_handle.await.unwrap();
-        let sidecar_requests = sidecar_reqs.lock().unwrap().clone();
-        assert_eq!(sidecar_requests.len(), 1);
-        assert!(sidecar_requests[0].starts_with("POST /__internal/fetch-log "));
-        assert!(sidecar_requests[0].contains(r#""slot":"welfare""#));
-        let body: Value =
-            serde_json::from_str(sidecar_requests[0].split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        let sidecar_wait =
+            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
+        assert!(
+            sidecar_wait.is_err(),
+            "sidecar must not receive fetch-log posts"
+        );
+        assert!(sidecar_reqs.lock().unwrap().is_empty());
+        let entries = read_json(&data.join("fetch-log.json"));
+        let entries = entries.as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        let body = &entries[0];
         assert_eq!(body["slot"], "welfare");
+        assert_eq!(body["level"], "success");
         assert_eq!(
             body["message"],
             "福利 · 今日已签到 · 连续 5 天 · 进行中任务 1 · 可领取 1 · 自动补签、领取奖励 积分"
@@ -1299,17 +1304,21 @@ fn welfare_routes_get_snapshot_and_refresh_success_error() {
         assert!(body["welfare"]["at"].as_i64().unwrap() > 0);
         assert_eq!(body["welfare"]["auto"]["claimedRecordIds"], json!([]));
         gateway_handle.await.unwrap();
-        sidecar_handle.await.unwrap();
+        let sidecar_wait =
+            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
+        assert!(sidecar_wait.is_err(), "sidecar must not receive fetch-log posts");
+        assert!(sidecar_reqs.lock().unwrap().is_empty());
         let gateway_requests = gateway_reqs.lock().unwrap().clone();
         assert_eq!(gateway_requests.len(), 7);
         assert!(gateway_requests[0].starts_with("GET /moat/10086/n/c/user/checkin/info "));
         assert!(gateway_requests[0]
             .to_lowercase()
             .contains("authorization: bearer tok_welfare_1234567890"));
-        let sidecar_requests = sidecar_reqs.lock().unwrap().clone();
-        assert_eq!(sidecar_requests.len(), 1);
-        assert!(sidecar_requests[0].starts_with("POST /__internal/fetch-log "));
-        assert!(sidecar_requests[0].contains(r#""slot":"welfare""#));
+        let entries = read_json(&f2.base.join("fetch-log.json"));
+        let entries = entries.as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["slot"], "welfare");
+        assert_eq!(entries[0]["level"], "success");
         assert_eq!(
             read_json(&f2.base.join("welfare.json"))["snapshot"]["ok"],
             true
@@ -1609,7 +1618,7 @@ fn active_session_refresh_route_renews_once_when_scheduler_inactive() {
 }
 
 #[test]
-fn fetch_log_overlays_rust_welfare_state_on_sidecar_snapshot() {
+fn fetch_log_is_served_by_rust_with_sidecar_configured() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let _guard = rt.block_on(test_lock().lock());
     let _guard = _guard;
@@ -1628,6 +1637,12 @@ fn fetch_log_overlays_rust_welfare_state_on_sidecar_snapshot() {
         })
         .await;
         let mut f = ws_fixture("");
+        std::fs::write(
+            f.base.join("fetch-log.json"),
+            json!([{"id": "1", "at": 7, "slot": "welfare", "level": "success", "message": "福利 · x", "detail": null}])
+                .to_string(),
+        )
+        .unwrap();
         f.ws.sidecar_url = Some(sidecar_url);
         let flags = nio_mated::workspace::triggers();
         flags.welfare_running.store(true, Ordering::SeqCst);
@@ -1635,9 +1650,14 @@ fn fetch_log_overlays_rust_welfare_state_on_sidecar_snapshot() {
         *flags.welfare_schedule_detail.lock().unwrap() =
             Some("每 30 分钟检查签到与福利任务".to_string());
         let res = f.ws.serve(get_req("/api/fetch-log")).await;
-        sidecar_handle.await.unwrap();
+        let sidecar_wait =
+            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
+        assert!(sidecar_wait.is_err(), "fetch-log must not proxy to the sidecar");
+        assert!(sidecar_reqs.lock().unwrap().is_empty());
         let body: Value = serde_json::from_slice(&res.body).unwrap();
         assert_eq!(body["ok"], true);
+        assert_eq!(body["logCount"], 1);
+        assert_eq!(body["logLimit"], 500);
         assert_eq!(body["logs"][0]["message"], "福利 · x");
         assert_eq!(body["running"]["welfare"], true);
         assert_eq!(body["running"]["all"], true);
@@ -1647,7 +1667,6 @@ fn fetch_log_overlays_rust_welfare_state_on_sidecar_snapshot() {
             body["schedule"]["welfare"]["detail"],
             "每 30 分钟检查签到与福利任务"
         );
-        assert!(sidecar_reqs.lock().unwrap()[0].starts_with("GET /api/fetch-log "));
         flags.welfare_running.store(false, Ordering::SeqCst);
         flags.welfare_next_at.store(0, Ordering::SeqCst);
         *flags.welfare_schedule_detail.lock().unwrap() = None;
