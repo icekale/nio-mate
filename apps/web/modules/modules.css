@@ -522,6 +522,35 @@ h4 { font-size: .9375rem; }
 .charge-text { color: var(--charge-ink); font-weight: 600; }
 .swap-text { color: var(--swap); font-weight: 600; }
 
+/* ---------- Desktop shell ---------- */
+
+/* 桌面端的标题在窗口工具栏里，并跟随系统的深色外观 */
+html.desktop { --font: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; --horizon: #f6f6f8; }
+.desktop .page-head h1 { display: none; }
+@media (prefers-color-scheme: dark) {
+  html.desktop {
+    color-scheme: dark;
+    --brand-ink: #5fd6c9;
+    --text: #f1f1f3;
+    --secondary: #afafb6;
+    --error: #ff9d94;
+    --surface: #2c2c2f;
+    --subtle: #37373b;
+    --divider: rgb(255 255 255 / 13%);
+    --horizon: #202023;
+    --track: #64646b;
+    --focus: #66b1ff;
+    --soft-accent: #17393b;
+    --veil: rgb(0 0 0 / 55%);
+    --swap: #eda35f;
+    --swap-soft: #46301c;
+  }
+  .desktop :is(.btn.primary, ::selection) { color: #06282b; }
+  .desktop .btn.danger { border-color: rgb(255 157 148 / 40%); }
+  .desktop .form-status { color: #6fd8b0; }
+  .desktop .btn.danger:hover:not(:disabled) { background: #46292a; }
+}
+
 /* ---------- Drives ---------- */
 
 .split-layout {
