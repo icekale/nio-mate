@@ -16,13 +16,10 @@ services:
       NIO_PORT: "17861"
     read_only: true
     tmpfs:
-      - /tmp:rw,nosuid,nodev,mode=1777,size=384m
-    shm_size: 256m
+      - /tmp:rw,nosuid,nodev,mode=1777,size=64m
     cap_drop: [ALL]
-    cap_add: [SYS_CHROOT]
     security_opt:
       - no-new-privileges:true
-      - seccomp=./chromium-seccomp.json
     volumes:
       - session-data:/data
       - session-keys:/keys

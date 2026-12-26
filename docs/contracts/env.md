@@ -44,7 +44,7 @@
 | `NIO_ACTIVITY_IDS` | 否 | （空） | 活动集合 id，逗号或空白分隔；留空时从活动列表自动发现线上活动（前 3 页）。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/ApiSettings.tsx<br>src/lib/env-config.ts |
 | `NIO_MYSTERY_BOX_AUTO_OPEN` | 否 | `0` | 自动打开福利奖励里的盲盒。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/main.rs<br>src/components/ApiSettings.tsx<br>src/lib/env-config.ts |
 | `NIO_MYSTERY_BOX_CHANNEL` | 否 | `Android` | 值为 iOS（忽略大小写）时用 iOS；其他值或未设置均为 Android。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/ApiSettings.tsx<br>src/lib/env-config.ts |
-| `NIO_MYSTERY_BOX_BLACKBOX` | 是 | （空） | 手工固定同盾 Black-Box（会过期，仅排查/无浏览器环境用），优先级高于现场生成。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>scripts/mystery-box-blackbox.ts<br>src/lib/env-config.ts |
+| `NIO_MYSTERY_BOX_BLACKBOX` | 是 | （空） | 手工填写的同盾 Black-Box（会过期）。Docker 版自动开盲盒必须填写；Mac 端不填则自动生成。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/ApiSettings.tsx<br>src/lib/env-config.ts |
 | `NIO_MYSTERY_BOX_APPVER` | 否 | — | 可选，开盒请求额外附带 App 版本；H5 流程默认不带。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_MYSTERY_BOX_DEVICE_ID` | 否 | — | 可选，开盒请求额外附带设备号；H5 流程默认不带。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_NOTIFY_WEBHOOK` | 是 | （空） | 签到、告警、福利结果推送地址；飞书/企业微信/钉钉自动匹配消息体，否则发通用 JSON。 | crates/nio-mated/src/checkin.rs<br>crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/vehicle_alerts.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/ApiSettings.tsx<br>src/lib/env-config.ts |
@@ -132,27 +132,18 @@
 | 变量 | 敏感 | 默认 | 说明 | 读取位置 |
 | --- | --- | --- | --- | --- |
 | `NIO_ENV_FILE` | 否 | — | 配置文件路径覆盖；getEnvFilePath 返回 NIO_ENV_FILE ?? path.join(path.resolve(process.cwd()), "deploy", ".env")。Docker 设为 /app/deploy/.env，Electron 设为 userData/config.env。 | crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/lib.rs<br>src-tauri/src/supervisor.rs |
-| `NIO_DATA_DIR` | 否 | — | 数据根目录；缺省 path.join(NIO_PROJECT_ROOT ?? cwd, "data")；有登录会话时子目录切到 <父目录>/profiles/<profile>/<vehicleId\|account>。 | apps/session/protocol-login.ts<br>crates/nio-mated/src/lib.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-store/src/lib.rs<br>src-tauri/src/supervisor.rs |
+| `NIO_DATA_DIR` | 否 | — | 数据根目录；缺省 path.join(NIO_PROJECT_ROOT ?? cwd, "data")；有登录会话时子目录切到 <父目录>/profiles/<profile>/<vehicleId\|account>。 | crates/nio-mated/src/lib.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-store/src/lib.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_KEYS_DIR` | 否 | `/keys` | Docker 会话密钥目录，读取 session.key 解密 /data/session.enc。 | crates/nio-mated/src/lib.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_APP_MODE` | 否 | — | desktop \| docker \| 未设置；由桌面壳写入。Docker 中存在加密会话时按 docker 处理。 | crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_WEB_PASSWORD` | 是 | （空） | trim 后非空即启用访问密码（登录页 + HMAC 签名 Cookie）；为空时仅允许 Host 127.0.0.1:17861 / localhost:17861。deploy/unraid/compose.yaml 用 ${NIO_WEB_PASSWORD:?} 强制要求。 | .github/workflows/ci.yml<br>crates/nio-api/src/guards.rs<br>crates/nio-mated/src/lib.rs |
 | `NIO_SKIP_LEGACY_MIGRATION` | 否 | `0` | 仅 "1" 跳过从相邻 nio-dash-plus 用户目录复制旧数据。 | src-tauri/src/main.rs |
 | `NIO_DESKTOP_NOTIFY_FILE` | 否 | （空） | 仅桌面壳设置：库存与车况提醒追加到该 JSON 队列，由桌面壳发送系统通知。 | crates/nio-mated/src/stock_watch.rs<br>crates/nio-mated/src/vehicle_alerts.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_DASH_PORT` | 否 | `17861` | 仅 deploy/unraid/compose.yaml 端口映射插值使用，应用代码不读取。 | deploy/unraid/compose.yaml |
-| `NIO_DASH_SECCOMP` | 否 | `/mnt/user/appdata/nio-mate/chromium-seccomp.json` | 仅 deploy/unraid/compose.yaml seccomp 路径插值使用，应用代码不读取。 | deploy/unraid/compose.yaml |
-| `NIO_NODE_BIN` | 否 | — | 可选：打包 .app 时复制进 Resources/bin/node 的 Node 运行时路径。 | scripts/bundle-tauri-app.mjs<br>src-tauri/src/supervisor.rs |
 | `NIO_WEB_DIR` | 否 | `/app/web` | 静态资源目录；Docker 为 /app/web，桌面端由 Tauri 壳指向打包后的 web 资源。 | crates/nio-mated/src/lib.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_PORT` | 否 | `17861` | nio-mated 监听端口。 | crates/nio-mated/src/lib.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_BIND_HOST` | 否 | `0.0.0.0` | nio-mated 绑定地址；桌面端固定为本机回环地址。 | crates/nio-api/src/server.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_PROFILE` | 否 | `default` | 没有登录会话时使用的账号目录名。 | crates/nio-mated/src/lib.rs |
-| `NIO_FETCH_ENABLED` | 否 | `1` | 设为 0 时不启动任何定时任务，仅响应手动触发。 | crates/nio-mated/src/lib.rs<br>crates/nio-mated/src/workspace.rs |
-| `NIO_DESKTOP_RENEW` | 否 | — | 桌面壳设为 1：会话续期由桌面壳的 WebView 完成。 | crates/nio-mated/src/actions.rs<br>crates/nio-mated/src/fetch.rs<br>src-tauri/src/supervisor.rs |
-| `NIO_SIDECAR_PROGRAM` | 否 | `node` | 登录与指纹助手使用的 Node 程序。 | crates/nio-mated/src/sidecar.rs<br>src-tauri/src/supervisor.rs |
-| `NIO_LOGIN_SCRIPT` | 否 | `/app/protocol-login.cjs` | 手机号登录与盲盒指纹助手脚本。 | crates/nio-mated/src/sidecar.rs<br>src-tauri/src/supervisor.rs |
-| `NIO_SIDECAR_BRIDGE` | 否 | `/app/bridge.cjs` | 官网会话检查的桥接脚本。 | crates/nio-mated/src/sidecar.rs |
-| `NIO_SIDECAR_BROWSER` | 否 | `/app/browser.cjs` | 官网会话检查的浏览器脚本。 | crates/nio-mated/src/sidecar.rs |
-| `NIO_SIDECAR_DISPLAY` | 否 | `99` | 浏览器使用的虚拟显示编号。 | crates/nio-mated/src/sidecar.rs |
-| `NIO_SIDECAR_RUNTIME_DIR` | 否 | `/tmp` | 浏览器临时文件目录。 | crates/nio-mated/src/sidecar.rs<br>src-tauri/src/supervisor.rs |
+| `NIO_FETCH_ENABLED` | 否 | `1` | 设为 0 时不启动任何定时任务，仅响应手动触发。 | crates/nio-mated/src/lib.rs |
 | `NIO_APP_VERSION` | 否 | — | 桌面端显示的应用版本。 | crates/nio-mated/src/change.rs |
 | `NIO_DESKTOP_DATA_DIR` | 否 | — | 覆盖桌面端数据目录，用于开发和测试。 | src-tauri/src/main.rs |
 | `NIO_DESKTOP_RESOURCES` | 否 | — | 覆盖桌面端资源目录，用于开发和测试。 | src-tauri/src/supervisor.rs |
@@ -162,6 +153,7 @@
 | `NIO_MATED_BIN` | 否 | — | 覆盖桌面端启动的 nio-mated 路径。 | src-tauri/src/supervisor.rs |
 | `NIO_STOCK_WATCH_API_URL` | 否 | — | 覆盖库存接口地址，用于测试。 | crates/nio-mated/src/stock_watch.rs |
 | `NIO_WELFARE_GATEWAY_ORIGIN` | 否 | — | 覆盖福利网关地址，用于测试。 | crates/nio-mated/src/welfare.rs |
+| `NIO_DESKTOP_FINGERPRINT_SOCKET` | 否 | — | 仅桌面壳设置：nio-mated 通过该套接字请求盲盒指纹。 | crates/nio-mated/src/welfare.rs<br>src-tauri/src/supervisor.rs |
 
 ### 3.6 侧功能扩展
 
@@ -175,8 +167,7 @@
 | `NIO_STOCK_WATCH_TOKEN` | 是 | （空） | 写入 Cookie 的 SZCRtoken 值，同时作为 token 请求头发送。 | crates/nio-mated/src/stock_watch.rs |
 | `NIO_CHECKIN_USER_AGENT` | 否 | — | 签到请求 UA；缺省回退 NIO_VEHICLE_USER_AGENT（已注册但未自定义时用签到内置 UA），不回退 NIO_USER_AGENT。 | crates/nio-mated/src/checkin.rs |
 | `NIO_CHECKIN_API_HEADERS` | 是 | — | JSON 对象合并到签到请求头；非法 JSON 抛「不是合法 JSON」。 | crates/nio-mated/src/checkin.rs |
-| `NIO_MYSTERY_BOX_PAGE_URL` | 是 | `https://app.nio.com/app/community_app_h5/module_10018/lottery_draw/lottery_page` | 盲盒指纹页面覆盖；未设置时用 LOTTERY_PAGE（自动附加 is_nav_show=false 与 wv=lg）。 | apps/session/protocol-login.ts<br>crates/nio-mated/src/welfare.rs<br>scripts/mystery-box-blackbox.ts |
-| `NIO_CHROMIUM_PATH` | 否 | — | Playwright 截图/指纹用 Chromium 路径；未设置时若 /usr/bin/chromium 存在则用它，否则用 Playwright chrome 通道。 | scripts/mystery-box-blackbox.ts |
+| `NIO_MYSTERY_BOX_PAGE_URL` | 是 | `https://app.nio.com/app/community_app_h5/module_10018/lottery_draw/lottery_page` | 盲盒指纹页面覆盖；未设置时用 LOTTERY_PAGE（自动附加 is_nav_show=false 与 wv=lg）。 | crates/nio-mated/src/welfare.rs |
 
 ## 4. 兼容旧名称
 

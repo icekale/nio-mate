@@ -42,13 +42,6 @@ dl { font-size: var(--caption-size); margin-top: var(--gap-xl); }
 dl div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--gap-s); padding-block: var(--gap-s); border-bottom: 1px solid var(--divider); }
 dt { color: var(--secondary); }
 dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-#panel:has(#remote:not([hidden])) { padding: var(--gap-l) var(--gap-s); }
-#remote { position: relative; width: min(100%, 544px); min-width: 0; margin: auto; }
-#screen { width: 100%; aspect-ratio: 544 / 600; overflow: hidden; }
-#screen canvas { cursor: default !important; outline: none; }
-#loading { position: absolute; inset: 0 0 44px; background: var(--surface); display: grid; place-content: center; gap: var(--gap-s); }
-#progress { font-size: var(--caption-size); text-align: center; }
-.login-controls { display: flex; align-items: center; justify-content: space-between; margin: 0 6%; font-size: var(--caption-size); color: var(--secondary); }
 @media (max-width: 760px) {
   #signin { grid-template-columns: 1fr; grid-template-rows: min(48svh, 95vw) 1fr; }
   .brand { left: var(--gap-l); top: var(--gap-xl); font-size: 1.0625rem; gap: var(--gap-s); }
@@ -56,9 +49,6 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   #panel { padding: var(--gap-xl) var(--gap-xl) max(var(--gap-l), env(safe-area-inset-bottom)); }
   h1 { font-size: 1.625rem; }
   .actions { margin-top: var(--gap-xl); }
-  #signin:has(#remote:not([hidden])) { grid-template-rows: min(29svh, 60vw) 1fr; }
-  #signin:has(#remote:not([hidden])) .scene > img { object-position: 50% 55%; }
-  .login-controls { font-size: .8125rem; }
 }
 @media (hover: hover) and (pointer: fine) {
   button:hover { color: var(--text); }

@@ -37,17 +37,15 @@
 > 在自己电脑上构建的应用和 Docker 版不受影响。
 
 1. 在 Apple Silicon Mac 打开 `NIO Mate.app`（自行构建时在 `release/` 目录）。
-2. 进入 **数据同步 → 蔚来账号**，在 App 内直接输入手机号和短信验证码，或使用密码登录；无需弹出蔚来官网窗口。特殊情况下仍可点「改用官网窗口登录」走官网流程。
+2. 进入 **数据同步 → 蔚来账号**，在 App 内直接输入手机号和短信验证码，或使用密码登录；无需打开蔚来官网。
 3. 看板会自动读取车辆。单车账号会自动选车，多车账号可在「蔚来账号」中选择。读取失败时可点「重新读取车辆」。车辆、订单和签到分别使用账号拥有的权限。
 4. 进入 **数据同步 → 积分签到** 查看当天状态、调整自动签到或点「立即签到」。只有签到需求的账号也可直接使用此面板。
 
-### 会话续期
+### 登录有效期
 
-应用使用独立的官网浏览器会话，通过应用数据目录中的本地随机密钥（AES-256-GCM，密钥文件仅当前用户可读）加密保存登录信息，不依赖系统钥匙串，因此重新打包或重启应用不会反复弹出钥匙串授权。看板可以查看会话到期时间、最近续期时间和当前状态。重新登录时取消窗口会保留上一次成功的登录。退出登录会删除本地授权和浏览器会话，历史数据留在本机。
+登录信息用应用数据目录中的本地随机密钥加密保存（密钥文件仅当前用户可读），不依赖系统钥匙串，重新打包或重启应用不会弹出钥匙串授权。退出登录会删除本地授权，历史数据留在本机。
 
-应用运行时每分钟检查续期计划，在已知到期时间前 10 分钟访问官网。缺少到期时间时每 6 小时检查一次。接口明确提示会话过期后会尝试获取新凭据，拿到新 Token 才重试原请求一次。并发请求共用一次续期。
-
-中国区官网登录组件的会话 Cookie 有效期为 7 天。服务端可以提前撤销授权。看板只在官网签发新 Token 或延长有效期时记录续期成功。官网要求重新验证时，在「蔚来账号」中点「重新登录」即可。也可点「立即续期」检查当前会话。
+蔚来没有提供延长登录的接口，登录失效后需要重新登录。应用每 6 小时确认一次登录是否有效，已知到期时间时在到期前 10 分钟确认；也可在「蔚来账号」点「检查登录」。失效时看板会提示，配置了通知 Webhook 时同时推送。
 
 ### 每日积分签到
 
@@ -89,7 +87,7 @@
 
 ## 开发运行
 
-在本仓库根目录使用 Node.js 22 和 npm 运行以下命令。
+在本仓库根目录使用 Node.js 22 和 npm 运行以下命令。Node 只用来构建前端和运行前端测试，打包后的桌面端和 Docker 镜像都不需要它。
 
 ```bash
 npm ci
@@ -107,7 +105,7 @@ cargo build --release -p nio-mated -p nio-mate-desktop
 node scripts/bundle-tauri-app.mjs
 ```
 
-生成 `release/NIO Mate.app`。没有 Apple 开发者证书时使用本机 ad hoc 签名。桌面端由 Tauri 2 壳监督本地 `nio-mated` 服务，登录与续期不再依赖 Electron。
+生成 `release/NIO Mate.app`。没有 Apple 开发者证书时使用本机 ad hoc 签名。桌面端由 Tauri 2 壳监督本地 `nio-mated` 服务，不依赖 Electron 或 Node。
 
 ### Docker 多车看板
 
@@ -117,16 +115,14 @@ node scripts/bundle-tauri-app.mjs
 docker compose -f apps/session/compose.yaml up -d --build
 ```
 
-1. 打开 [本机看板](http://localhost:17861/)，点击「登录蔚来账号」，在本页内嵌的蔚来官方组件中完成短信或密码登录。容器在登录和检查续期时按需运行浏览器，完成后释放。交互式登录限时 5 分钟。
+1. 打开 [本机看板](http://localhost:17861/)，用手机号和短信验证码，或密码登录蔚来账号。
 2. 在顶部切换车辆。首次进入默认选择列表中的第一辆车，后续按车辆标识恢复上次选择。切换时重新读取所选车辆，实时车况不可用时尝试小组件接口。多车账号仅显示能确认归属的小组件数据。
 3. 点击「刷新车况」重新读取数据。页面标注车辆采样时间，缺少采样时间时显示服务读取时间。展开「车门与车窗」可查看四个位置的明细。缺失的读数显示为「—」。
-4. 在「我的账号」查看到期时间和续期计划，或点击「检查续期」。Token 换发和原会话有效期延长分别记录。默认到期前 10 分钟检查，未知到期时间时每 6 小时检查，官网要求重新验证时需手动登录。
+4. 在「我的账号」查看登录状态，或点击「检查登录」。登录失效后需重新登录。
 
 服务仅绑定本机回环地址。加密会话和密钥分别存放在 Docker 卷 `session-data`、`session-keys` 中，重建时须保留两个卷。点击「退出登录」删除保存的会话。停止服务可运行 `docker compose -f apps/session/compose.yaml down`。
 
 登录页和看板的设计变量集中在 `apps/web/tokens.css`。车辆配图使用蔚来公开的车型示意图，颜色与配置以实车为准。[官网车型图](https://www.nio.cn/) · [蔚来标志](https://www.nio.cn/cdn-static/mynio/nextjs/images/icons/nio-logo-white.svg) · [ES6 登录页背景](https://cdn-public.nio.com/www-nio-cn/admin-file-upload/2/2026-04-02/3a47c6/top-hero-mobile.jpg)
-
-浏览器沙箱配置来自 [Playwright 1.60.0](https://github.com/microsoft/playwright/blob/v1.60.0/utils/docker/seccomp_profile.json)（Apache-2.0），登录窗口使用 [noVNC](https://github.com/novnc/noVNC/tree/v1.6.0)（MPL-2.0）。
 
 ### 本地前端开发
 
@@ -195,15 +191,14 @@ NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身�
 | `NIO_WELFARE_AUTO_CLAIM_CENTER` | `1` 时自动领取任务中心（`resource_id=5`）与已加入社群里「已达成未领取」的奖励；领到的盲盒交给自动开盒 |
 | `NIO_WELFARE_AUTO_BROWSE` | `1` 时自动完成浏览类任务：未领取先领取任务，按官方规则等待，再上报浏览事件；奖励仍由领奖开关领取 |
 | `NIO_MYSTERY_BOX_AUTO_OPEN` | `1` 时自动打开福利奖励里的盲盒（默认关闭） |
-| `NIO_MYSTERY_BOX_CHANNEL` | 指纹渠道：`Android`（默认）或 `iOS`，与生成指纹的浏览器 UA 保持一致 |
-| `NIO_MYSTERY_BOX_BLACKBOX` | 可选。固定使用手工填写的同盾 Black-Box（会过期，仅用于没有浏览器的环境排查） |
+| `NIO_MYSTERY_BOX_CHANNEL` | 开盒请求使用的渠道：`Android`（默认）或 `iOS` |
+| `NIO_MYSTERY_BOX_BLACKBOX` | 可选。手工填写的同盾 Black-Box，会过期。Docker 版自动开盲盒必须填写；Mac 端不填则自动生成 |
 | `NIO_MYSTERY_BOX_APPVER` / `NIO_MYSTERY_BOX_DEVICE_ID` | 可选。额外附带 App 版本与设备号；H5 流程默认不带 |
-| `NIO_CHROMIUM_PATH` | 可选。Docker 里生成指纹用的 Chromium 路径，默认 `/usr/bin/chromium` |
 | `NIO_LANDING_BOX_AUTO_OPEN` | `1` 时自动打开活动落地页盲盒（批量接口失败时逐个开） |
 | `NIO_GROUP_BOX_AUTO_RECEIVE` / `NIO_GROUP_BOX_LINKS` | `1` 时自动领取群聊盲盒；链接从群聊复制，逗号或换行分隔，也接受 `group_id:instance_id[:plan_id]` |
 | `NIO_ACTIVITY_AUTO_CHECKIN` / `NIO_ACTIVITY_IDS` | `1` 时对已报名活动自动签到；`NIO_ACTIVITY_IDS` 填活动集合 id（逗号分隔），留空则自动从活动列表里找线上活动 |
 
-盲盒开盒是独立接口 `POST /moat/2001244/n/a/app/interact/mystery_box/open`，请求头必须带 `Black-Box`（同盾设备指纹）。程序从福利任务里找 `award_type=lottery` 的奖励，用它的 `award_id` 作为 `plan_id`，先读 `plan_info` 确认活动进行中且还有剩余次数，再现场生成指纹开盒：Electron 用隐藏窗口打开活动 H5，Docker 用容器内的 Chromium，两者都加载 `palm.nio.com/static/fm.js` 并以 `window._fmOpt = { partner: "nio", appName: "community-app-h5", fpHost: "https://palm.nio.com" }` 从回调取指纹，每个盲盒换一次新指纹。卡券、积分类奖品随后调用 `mystery_box/receive` 发放；实物（`mall` / `car_mall`）仍需在 App 里填写寄件地址。活动已结束或次数用尽时不会发请求；风控类错误换新指纹重试一次，失败后 6 小时内不再尝试同一活动。接口测绘见 [docs/nio-app-activity-survey.md](docs/nio-app-activity-survey.md)。
+盲盒开盒是独立接口 `POST /moat/2001244/n/a/app/interact/mystery_box/open`，请求头必须带 `Black-Box`（同盾设备指纹）。程序从福利任务里找 `award_type=lottery` 的奖励，用它的 `award_id` 作为 `plan_id`，先读 `plan_info` 确认活动进行中且还有剩余次数，再现场生成指纹开盒：Mac 端在隐藏窗口（系统自带的 WebView）里打开活动 H5，加载 `palm.nio.com/static/fm.js` 并以 `window._fmOpt = { partner: "nio", appName: "community-app-h5", fpHost: "https://palm.nio.com" }` 从回调取指纹，每个盲盒换一次新指纹；Docker 版没有浏览器，使用 `NIO_MYSTERY_BOX_BLACKBOX` 里手工填写的值。卡券、积分类奖品随后调用 `mystery_box/receive` 发放；实物（`mall` / `car_mall`）仍需在 App 里填写寄件地址。活动已结束或次数用尽时不会发请求；风控类错误换新指纹重试一次，失败后 6 小时内不再尝试同一活动。接口测绘见 [docs/nio-app-activity-survey.md](docs/nio-app-activity-survey.md)。
 
 每次福利检查还会只读拉取积分余额、连续签到勋章进度，以及任务中心（`resource_id=5`）和已加入社群的任务列表，显示在「自动任务」面板。
 
@@ -257,14 +252,14 @@ NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身�
 ## 项目结构
 
 ```
-├── src-tauri/          # Tauri 桌面壳（菜单栏、托盘、登录与续期）
+├── src-tauri/          # Tauri 桌面壳（菜单栏、托盘、登录、盲盒指纹）
 ├── src/                # React 前端
 │   ├── components/     # 看板、设置、拖拽网格
 │   ├── hooks/          # 卡片布局
 │   └── lib/            # RVS 归一化、签到、存储、配置
 ├── crates/             # Rust 服务：登录会话、拉取与调度、数据库、接口
-├── apps/               # Docker 网页界面、登录浏览器助手与镜像
-├── scripts/            # 登录与指纹助手、桌面打包、契约测试
+├── apps/               # Docker 网页界面、镜像与 Compose 配置
+├── scripts/            # 桌面打包、契约测试
 ├── deploy/             # Unraid 部署示例、.env 模板
 └── release/            # 打包输出（不提交 Git）
 ```

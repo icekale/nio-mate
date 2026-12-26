@@ -1,4 +1,3 @@
-use crate::crypto::random_bytes;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 
@@ -6,7 +5,6 @@ type HmacSha256 = Hmac<Sha256>;
 
 pub const DASH_AUTH_MESSAGE: &str = "nio-mate-web-auth-v1";
 pub const DASH_AUTH_COOKIE: &str = "dash_auth";
-pub const DASH_VIEW_COOKIE: &str = "dash_view";
 
 /// `HMAC-SHA256(key = webPassword, message = "nio-mate-web-auth-v1")` as lowercase hex.
 pub fn dash_auth_token(web_password: &str) -> String {
@@ -24,21 +22,6 @@ pub fn dash_auth_token(web_password: &str) -> String {
 
 pub fn dash_auth_set_cookie(token: &str) -> String {
     format!("{DASH_AUTH_COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000")
-}
-
-pub fn dash_view_set_cookie(owner: &str) -> String {
-    format!("{DASH_VIEW_COOKIE}={owner}; HttpOnly; SameSite=Strict; Path=/; Max-Age=300")
-}
-
-/// `randomBytes(32).toString('hex')`
-pub fn new_dash_view_owner() -> String {
-    let bytes = random_bytes::<32>();
-    let mut out = String::with_capacity(64);
-    for byte in bytes {
-        use std::fmt::Write;
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
 }
 
 fn cookie_segments(header: &str) -> impl Iterator<Item = &str> {
@@ -76,23 +59,4 @@ pub fn verify_dash_auth(cookie_header: Option<&str>, web_password: &str) -> bool
     };
     let expected = dash_auth_token(web_password);
     constant_time_eq(provided.as_bytes(), expected.as_bytes())
-}
-
-/// `mayView(req)`: owner must exist and the cookie header must contain the exact full segment.
-pub fn may_view(cookie_header: Option<&str>, owner: Option<&str>) -> bool {
-    let Some(owner) = owner.filter(|o| !o.is_empty()) else {
-        return false;
-    };
-    let Some(header) = cookie_header else {
-        return false;
-    };
-    let exact = format!("{DASH_VIEW_COOKIE}={owner}");
-    cookie_segments(header).any(|part| part == exact)
-}
-
-pub fn is_valid_dash_view_owner(owner: &str) -> bool {
-    owner.len() == 64
-        && owner
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }

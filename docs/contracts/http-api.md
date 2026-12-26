@@ -1,5 +1,7 @@
 # HTTP API 契约（冻结）
 
+> 2026-12-26：官网登录窗口、`/screen`、`/api/cancel`、`/api/renew/apply`、`dash_view` Cookie 和 `publicState.ownLogin` 已随 Chromium 一起移除；登录只有 `/api/login/code` 与 `/api/login/native`，`/api/renew` 改为用车辆列表接口确认登录是否有效。下文相关条目仅作历史记录。
+
 > 契约版本：`1.0.0` · 基线提交：`main` @ `64537d9` · 状态：Phase 1 冻结
 > 配套文件：[http-api.openapi.json](http-api.openapi.json)（app-server JSON 路由的 OpenAPI 3.1.0 描述）；自动化守卫：`scripts/http-contract.test.ts`。
 
@@ -237,7 +239,7 @@
 
 ## 6. 路由族归属（D3 / D7 裁决）
 
-D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下；Phase 4 的 `nio-api` / `nio-mated` 按此实现，所有 HTTP 路由由 Rust 主服务提供，Node 只作为一次性的登录与指纹助手，公开 HTTP 路径与响应形状保持不变。
+D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下；Phase 4 的 `nio-api` / `nio-mated` 按此实现，所有 HTTP 路由由 Rust 主服务提供，不再有辅助进程，公开 HTTP 路径与响应形状保持不变。
 
 | 路由族 / 能力 | 路由示例 | Phase 4 归属 | 说明 |
 |---|---|---|---|
@@ -264,8 +266,8 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 触发 / 拉取入口 | `/trigger*`、`/api/fetch-*` | Rust 核心 | 车辆、换电、签到、福利和库存任务都由 Rust 执行。 |
 | 数据文件 | `/data/*` | Rust 核心 | 通用文件读取由核心提供；登录后只返回当前车辆（签到 / 福利为当前账号）目录下的文件，不存在则 404；`/data/stock-watch.json` 由 Rust 核心的库存监控路由直接提供（见下）。 |
 | 静态 SPA | `/`、构建产物、`web/` 静态资源 | Rust 核心 | SPA fallback 与缓存 / CSP 规则保持。 |
-| session 路由与登录画面 | `/api/session`、`/api/{login,renew,verify,select,cancel,logout}`、`/auth/login`、`/screen` WebSocket（含 `dash_auth` / `dash_view` / `phase`） | Rust 核心 | 登录浏览器 worker（`apps/session/browser.ts` 的 Playwright / Chromium / Xvfb / x11vnc）作为内部 sidecar 保留；路由与状态机由 Rust 接管。 |
-| 福利 / 盲盒 / 活动 / Radio / 签到抓取与调度 | `/api/welfare`、`/api/welfare/refresh`（福利）；盲盒 / 活动 / Radio / 签到抓取与调度为内部任务，无独立 app-server 路由 | **Rust 核心**（Phase 6 迁移） | 与 `NIO_WELFARE_AUTO_*`、`NIO_MYSTERY_BOX_*`、`NIO_ACTIVITY_*` 等环境变量绑定；盲盒指纹由 `nio-mated` 临时启动 Node 助手生成。 |
+| session 路由与登录画面 | `/api/session`、`/api/{login,renew,verify,select,cancel,logout}`、`/auth/login`、`/screen` WebSocket（含 `dash_auth` / `dash_view` / `phase`） | Rust 核心 | 登录直接调用蔚来登录网关（`crates/nio-mated/src/login.rs`）。 |
+| 福利 / 盲盒 / 活动 / Radio / 签到抓取与调度 | `/api/welfare`、`/api/welfare/refresh`（福利）；盲盒 / 活动 / Radio / 签到抓取与调度为内部任务，无独立 app-server 路由 | **Rust 核心**（Phase 6 迁移） | 与 `NIO_WELFARE_AUTO_*`、`NIO_MYSTERY_BOX_*`、`NIO_ACTIVITY_*` 等环境变量绑定；盲盒指纹由桌面壳的 WebView 生成；Docker 使用手工填写的值。 |
 | 库存监控 | `/api/stock-watch`、`/api/stock-watch/check`、`/api/stock-watch/auth`、`/api/stock-watch/poll-sec`、`/api/stock-watch/ack-alert`、`/data/stock-watch.json` | **Rust 核心**（Phase 6 迁移） | 含其调度器、桌面提醒与 `stock-watch.json` 数据文件特判；sidecar 不再调度或代理这些路由。 |
 | 车辆照片 | `/api/vehicle-photos`、`/api/vehicle-photos/{angle}` | **Rust 核心**（Phase 6 迁移） | 图片校验 / 存储；Docker 的 `?vehicle=` 绑定照片例外由 session 代理保留。 |
 | 快速更新 | `/api/quick-auth` | **Rust 核心**（Phase 6 迁移） | 解析 HAR / 槽位、改写 `config.env`、导入 `power.json`，写入 `fetch-log` 并触发换电拉取。 |
