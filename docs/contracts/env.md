@@ -126,6 +126,20 @@
 | `NIO_AMAP_WEB_SERVICE_KEY` | 是 | （空） | 高德 Web 服务 Key，可选；填写后 /api/geocode/reverse 改用高德，否则用 OpenStreetMap。 | crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_PLACE_NAMES` | 否 | `1` | 除 "0" 外均视为开启：每 10 分钟最多查询一个最近 7 天内、围栏外且还没有地名的停车地点。 | crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 
+### 3.4.1 MQTT
+
+可在设置页面修改，主题和载荷见 [mqtt.md](mqtt.md)：
+
+| 变量 | 敏感 | 默认 | 说明 | 读取位置 |
+| --- | --- | --- | --- | --- |
+| `NIO_MQTT_ENABLED` | 否 | `0` | 仅为 "1" 时启用：把账号里每辆车的状态和事件发布到 MQTT。 | crates/nio-mated/src/mqtt.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_MQTT_URL` | 否 | （空） | MQTT 服务器地址，mqtt:// 或 mqtts://，默认端口 1883 / 8883；无效时不连接。 | crates/nio-mated/src/mqtt.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_MQTT_USERNAME` | 否 | （空） | MQTT 用户名，可空。 | crates/nio-mated/src/mqtt.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_MQTT_PASSWORD` | 是 | （空） | MQTT 密码，可空。 | crates/nio-mated/src/mqtt.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_MQTT_TOPIC_PREFIX` | 否 | `nio_mate` | 主题前缀，只允许字母、数字、_、-、/。 | crates/nio-mated/src/mqtt.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_MQTT_DISCOVERY_PREFIX` | 否 | `homeassistant` | Home Assistant 自动发现的前缀；设为空字符串时不发送自动发现。 | crates/nio-mated/src/mqtt.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_MQTT_PUBLISH_SEC` | 否 | `60` | 每辆车两次发布的最短间隔（秒），10–3600。 | crates/nio-mated/src/mqtt.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+
 ### 3.5 运行与部署
 
 | 变量 | 敏感 | 默认 | 说明 | 读取位置 |

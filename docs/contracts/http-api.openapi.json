@@ -845,7 +845,7 @@
           "in": "path",
           "required": true,
           "description": "env-config-api 只处理 vehicle / change / tray / map（字面量分支 /config/<section>）；其他值或非 PUT 方法返回 404 not_found。",
-          "schema": { "type": "string", "enum": ["vehicle", "change", "tray", "map"] }
+          "schema": { "type": "string", "enum": ["vehicle", "change", "tray", "map", "mqtt"] }
         }
       ],
       "put": {
@@ -888,7 +888,7 @@
           "in": "path",
           "required": true,
           "description": "只处理 vehicle / change / tray / map；其他值或非 PUT 方法返回 404 not_found。",
-          "schema": { "type": "string", "enum": ["vehicle", "change", "tray", "map"] }
+          "schema": { "type": "string", "enum": ["vehicle", "change", "tray", "map", "mqtt"] }
         }
       ],
       "put": {
@@ -2210,6 +2210,20 @@
         },
         "additionalProperties": false
       },
+      "MqttConfig": {
+        "type": "object",
+        "required": ["NIO_MQTT_ENABLED", "NIO_MQTT_URL", "NIO_MQTT_USERNAME", "NIO_MQTT_PASSWORD", "NIO_MQTT_TOPIC_PREFIX", "NIO_MQTT_DISCOVERY_PREFIX", "NIO_MQTT_PUBLISH_SEC"],
+        "properties": {
+          "NIO_MQTT_ENABLED": { "type": "string" },
+          "NIO_MQTT_URL": { "type": "string" },
+          "NIO_MQTT_USERNAME": { "type": "string" },
+          "NIO_MQTT_PASSWORD": { "type": "string" },
+          "NIO_MQTT_TOPIC_PREFIX": { "type": "string" },
+          "NIO_MQTT_DISCOVERY_PREFIX": { "type": "string" },
+          "NIO_MQTT_PUBLISH_SEC": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
       "MapConfig": {
         "type": "object",
         "required": ["NIO_AMAP_WEB_SERVICE_KEY", "NIO_PLACE_NAMES"],
@@ -2221,14 +2235,15 @@
       },
       "ConfigResponse": {
         "type": "object",
-        "required": ["ok", "path", "vehicle", "change", "general", "map"],
+        "required": ["ok", "path", "vehicle", "change", "general", "map", "mqtt"],
         "properties": {
           "ok": { "const": true },
           "path": { "type": "string" },
           "vehicle": { "$ref": "#/components/schemas/VehicleConfig" },
           "change": { "$ref": "#/components/schemas/ChangeConfig" },
           "general": { "$ref": "#/components/schemas/GeneralConfig" },
-          "map": { "$ref": "#/components/schemas/MapConfig" }
+          "map": { "$ref": "#/components/schemas/MapConfig" },
+          "mqtt": { "$ref": "#/components/schemas/MqttConfig" }
         }
       },
       "ConfigSectionUpdate": {

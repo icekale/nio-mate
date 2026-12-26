@@ -1,9 +1,9 @@
 # MQTT 发布与 Home Assistant Discovery 契约（新设计，无 TS oracle）
 
-> 状态：**已冻结（Phase 1）**
+> 状态：**已实现**（`crates/nio-mated/src/mqtt.rs`，2026-12-27）。与最初冻结内容不同的地方见 [ADR 0017](../adr/0017-mqtt-publisher.md)，本文已按实现更新。
 > 基线：main @ 64537d9
 > 决策：D8（docs/rust-tauri-migration-plan.md §13）——Postgres / Grafana / Mosquitto 继续**可选、默认关闭**，外部 broker 优先；Phase 0 **不新增 MQTT TS 发布器**，MQTT 按“**新设计契约（无 TS oracle）**”冻结，并附完整 payload / HA discovery fixtures（见 §13、§4.7）。
-> 重要事实：本仓库 HEAD **没有任何 MQTT 实现代码**；`NIO_MQTT_*` 环境变量尚未被任何代码读取（`deploy/.env.example`、`src/lib/env-config.ts` 也尚未加入）。本文件是唯一设计来源，`fixtures/mqtt/state-example.json` 与 `fixtures/mqtt/discovery-example.json` 是规范样例；**任何未来实现（TS 或 Rust）必须逐字段匹配本契约与 fixtures**。
+> 本文件是唯一设计来源，`fixtures/mqtt/state-example.json` 与 `fixtures/mqtt/discovery-example.json` 是规范样例；**任何未来实现（TS 或 Rust）必须逐字段匹配本契约与 fixtures**。
 > 变更策略：本契约按 docs/rust-tauri-migration-plan.md §4.8 冻结；任何变更必须带 ADR、版本号策略说明与 fixtures / 比对更新（见 §7）。
 
 相关依据（现有数据模型，仅用于字段派生，不是 MQTT 实现）：
@@ -46,7 +46,7 @@ const car_id = sha256(profile + ":" + vehicleId).slice(0, 24);
 
 规则：
 - 同一账号 + 同一车辆跨重启、跨进程稳定；不同账号 / 车辆不会冲突；不随车辆显示名或排序变化。
-- 当前每个进程只发布**当前作用域车辆**（`profile` + `vehicleId`；未选车时 `vehicleId = "default"`）的 `state` 与事件；切换车辆时，旧 `car_id` 的 availability 置 `offline`（retained），新 `car_id` 重新发布 `online`、state 与 discovery。多账号各自按 `profile` 隔离。
+- 登录后发布账号里的**每辆车**，与选中哪辆无关。车辆离开账号、退出登录或关闭 MQTT 时，它的 availability 置 `offline`（retained）并清除 discovery。
 - 发现配置的 `device.identifiers` 与 `unique_id` 均基于 `car_id`，不暴露原始车辆 id。
 
 ### 1.2 不透明引用（事件 id）
@@ -84,7 +84,7 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 
 ---
 
-## 2. Broker 策略与冻结环境变量（计划中，尚未实现）
+## 2. Broker 策略与环境变量
 
 ### 2.1 D8 决策与连接策略
 
@@ -96,16 +96,16 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 
 | LWT 项 | 值 |
 |---|---|
-| topic | `${topic_prefix}/cars/${car_id}/availability` |
+| topic | `${topic_prefix}/service/availability` |
 | payload | `offline` |
 | QoS | 1 |
 | retain | true |
 
-每连接一个 `car_id` 的发布者；如进程管理多个 car_id，各自使用独立连接或独立 LWT 需求（本契约默认单连接 + 切换车辆时显式改写旧车 availability；若未来多连接，须保持同样主题与语义）。
+一个进程用一条连接发布所有车。MQTT 每条连接只能有一个 LWT，所以 LWT 表示整个服务在线与否，每辆车另有自己的 availability；两者都为 `online` 时实体才可用。
 
-### 2.2 冻结环境变量表（未来变量）
+### 2.2 环境变量表
 
-> 以下键名与默认值是**契约冻结值**，但在 HEAD 尚未实现；当前任何代码都不读取它们。未来实现必须按此表加入配置读取与校验，并同步更新 `deploy/.env.example` 与 env 清单（属于后续契约 `env.md` 的工作）。
+> 在「设置 → 同步与设置 → MQTT」修改，保存后几秒内生效。
 
 | 变量 | 类型 | 默认值 | 约束 / 语义 |
 |---|---|---|---|
@@ -127,6 +127,7 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 
 | 主题 | 载荷 | QoS | Retain | 发布时机 |
 |---|---|---|---|---|
+| `${prefix}/service/availability` | 纯文本 `online` 或 `offline` | 1 | **true** | 连接成功后发 `online`；关闭前发 `offline`；异常断线由 broker 发布 LWT `offline`。 |
 | `${prefix}/cars/${car}/availability` | 纯文本 `online` 或 `offline`（**非 JSON**） | 1 | **true** | 连接成功后发 `online`；正常关闭前发 `offline` 再断开；异常断线由 broker 发布 LWT `offline`。 |
 | `${prefix}/cars/${car}/state` | JSON `StatePayload`（§4.2） | 1 | **true** | 首次取得有效车况后立即发布；之后每次车况成功更新时发布，但受 `NIO_MQTT_PUBLISH_SEC` 最小间隔节流。拉取失败时若已有上次有效样本，可在节流窗口内重发一次旧样本并带 `fetch.ok=false` / `fetch.error`；无有效样本则不发布。 |
 | `${prefix}/cars/${car}/events/energy_session` | JSON 事件（§4.3） | 1 | **false** | 能量会话开始 / 更新 / 结束时。 |
@@ -355,7 +356,7 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 
 - 每条 discovery 主题：`${discovery_prefix}/${component}/${unique_id}/config`，其中 `component` 为 `sensor` 或 `binary_sensor`；`unique_id = nio_mate_${car_id}_${entity}`。
 - 发布参数：QoS 1，retain **true**；重连 / 元数据变更时重发（幂等）；移除车辆时向已发布主题发空载荷（retain）以清除实体。
-- **所有实体的配置都必须包含** `unique_id`、`state_topic`、`availability_topic`、`payload_available: "online"`、`payload_not_available: "offline"`、`value_template`、`device`；按实体类型包含 `device_class` / `unit_of_measurement` / `state_class` / `options` / `payload_on` / `payload_off`。
+- **所有实体的配置都必须包含** `unique_id`、`state_topic`、`availability`（服务与车辆两个主题）、`payload_available: "online"`、`availability_mode: "all"`、`payload_not_available: "offline"`、`value_template`、`device`；按实体类型包含 `device_class` / `unit_of_measurement` / `state_class` / `options` / `payload_on` / `payload_off`。
 - 状态主题统一为 `${prefix}/cars/${car_id}/state`；可用性主题统一为 `${prefix}/cars/${car_id}/availability`。
 - 设备块（每个实体配置重复，HA 按 `identifiers` 合并）：
 
@@ -382,9 +383,9 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 | `outside_temp` | sensor | 车外温度 | `temperature` | `°C` | `measurement` | `{{ value_json.outside_temp_c }}` |
 | `charging_power` | sensor | 充电功率 | `power` | `W` | `measurement` | `{{ value_json.charging_power_w }}` |
 | `geofence` | sensor | 地理围栏 | 无（名称由用户定义，不能静态枚举） | 无 | 无 | `{{ value_json.geofence.name if value_json.geofence else 'none' }}` |
-| `locked` | binary_sensor | 车辆上锁 | `lock` | 无 | `payload_on: "ON"`、`payload_off: "OFF"` | `{{ 'ON' if value_json.locked == true else ('OFF' if value_json.locked == false else none) }}` |
+| `locked` | binary_sensor | 车门锁 | `lock` | 无 | `payload_on: "ON"`（未上锁）、`payload_off: "OFF"`（已上锁），这是 HA `lock` 类的定义 | `{{ 'ON' if value_json.locked == false else ('OFF' if value_json.locked == true else none) }}` |
 | `charging` | binary_sensor | 充电中 | `battery_charging` | 无 | `payload_on: "ON"`、`payload_off: "OFF"` | `{{ 'ON' if value_json.state == 'charging' else 'OFF' }}` |
-| `doors_open` | binary_sensor | 门盖未关 | `door` | 无 | `payload_on: "ON"`、`payload_off: "OFF"` | `{{ 'ON' if value_json.open_doors > 0 else ('OFF' if value_json.open_doors == 0 else none) }}` |
+| `doors_open` | binary_sensor | 门盖未关 | `door` | 无 | `payload_on: "ON"`、`payload_off: "OFF"` | `{{ none if value_json.open_doors is none else ('ON' if value_json.open_doors > 0 else 'OFF') }}` |
 
 完整 12 个实体的配置见 `fixtures/mqtt/discovery-example.json`。该文件为 **fixture 封装**（非单一 MQTT 消息）：
 
