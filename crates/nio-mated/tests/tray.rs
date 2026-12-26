@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const POLL_ENV: &str = "NIO_VEHICLE_POLL_DAY_SEC=1800\nNIO_VEHICLE_POLL_NIGHT_SEC=3600\nNIO_VEHICLE_POLL_DRIVING_SEC=900\nNIO_CHANGE_POLL_INTERVAL=86400\n";
+const POLL_ENV: &str = "NIO_DRIVE_TRACKING=0\nNIO_VEHICLE_POLL_DAY_SEC=1800\nNIO_VEHICLE_POLL_NIGHT_SEC=3600\nNIO_VEHICLE_POLL_DRIVING_SEC=900\nNIO_CHANGE_POLL_INTERVAL=86400\n";
 
 struct Fixture {
     root: PathBuf,
@@ -264,7 +264,6 @@ async fn corrupt_and_missing_files_fall_back_to_defaults() {
     std::fs::write(f.base.join("welfare.json"), r#"{"snapshot":{"ok":"yes"}}"#).unwrap();
     std::fs::write(f.base.join("fetch-log.json"), r#"{"not":"an array"}"#).unwrap();
 
-    let now = now_ms();
     let board = tray(&f.ws, no_scope()).await;
     assert_eq!(board["vehicle"]["soc"], Value::Null);
     assert_eq!(board["vehicle"]["locked"], Value::Null);
@@ -275,11 +274,8 @@ async fn corrupt_and_missing_files_fall_back_to_defaults() {
     assert_eq!(board["checkin"]["welfareAt"], Value::Null);
     assert_eq!(board["logs"], json!([]));
 
-    let day = (540..=1020).contains(&shanghai_minutes(now));
-    assert_eq!(
-        board["poll"]["vehicleIntervalSec"],
-        if day { 1800 } else { 3600 }
-    );
+    // Without any configuration drive tracking is on.
+    assert_eq!(board["poll"]["vehicleIntervalSec"], 300);
     assert_eq!(board["poll"]["changeIntervalSec"], 86400);
 }
 
