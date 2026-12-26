@@ -6,6 +6,7 @@ pub mod persist;
 pub mod quick_auth;
 pub mod radio;
 pub mod sidecar;
+pub mod stock_watch;
 pub mod vehicle_alerts;
 pub mod vehicle_extra;
 pub mod vehicle_photos;
