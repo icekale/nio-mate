@@ -61,3 +61,19 @@ fn swap_orders_belong_to_the_car_they_name() {
     assert_eq!(swaps("b").len(), 2);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn the_default_scope_is_not_counted_next_to_real_cars() {
+    let dir = std::env::temp_dir().join(format!("nio-cars-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
+    store
+        .record_orders_to_db("p", &[order("A1", Some("a"), 1_760_000_000)], 1)
+        .unwrap();
+    // Orders synced before a car was chosen are booked on `default`.
+    store.sync_swap_orders_from_db("p", "default", 1).unwrap();
+    assert_eq!(store.recorded_vehicles("p").unwrap(), ["default"]);
+    store.sync_swap_orders_from_db("p", "a", 2).unwrap();
+    assert_eq!(store.recorded_vehicles("p").unwrap(), ["a"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}

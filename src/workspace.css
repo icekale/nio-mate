@@ -252,7 +252,6 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .statistics { display: grid; gap: 14px; --stat-charge: #00a3a3; --stat-swap: #b45309; }
 .statistics h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .stat-note { font-size: 12px; color: var(--muted); }
-.statistics > .stat-note { margin: 0; }
 .stat-tiles { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .stat-tiles > div, .stat-chart, .stat-table { background: var(--card); border: 1px solid var(--stroke); border-radius: var(--radius-card); }
 .stat-tiles > div { padding: 14px 16px; }
@@ -321,12 +320,13 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .usage-month button[aria-current] { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .usage-review + .usage-review { margin-top: 18px; }
 .usage-review ul { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.8; }
+.stat-vehicles { font-size: 13px; }
 .stat-table { padding: 12px 16px; font-size: 13px; }
 .stat-table summary { cursor: pointer; }
-.stat-table div { overflow-x: auto; }
-.stat-table table { width: 100%; margin-top: 10px; border-collapse: collapse; white-space: nowrap; }
-.stat-table :is(th, td) { padding: 6px 10px; text-align: right; font-weight: 400; border-bottom: 1px solid var(--stroke); }
-.stat-table :is(th:first-child) { text-align: left; }
+:is(.stat-table, .stat-vehicles) div { overflow-x: auto; }
+.statistics table { width: 100%; margin-top: 10px; border-collapse: collapse; white-space: nowrap; }
+.statistics :is(th, td) { padding: 6px 10px; text-align: right; font-weight: 400; border-bottom: 1px solid var(--stroke); }
+.statistics th:first-child { text-align: left; }
 @media (prefers-color-scheme: dark) {
   html.desktop .statistics { --stat-charge: #1fa8a3; --stat-swap: #c9742a; }
 }

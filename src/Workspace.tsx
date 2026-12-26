@@ -182,7 +182,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
       </> : <p className="empty-state">{data.meta?.error || "还没有这辆车的采样，请刷新车况。"}</p>)}
       {section === "trips" && data && <Trips history={data.history ?? []} journeys={data.journeys} current={current} />}
       {section === "timeline" && data && <RecordTimeline items={data.timelineItems} />}
-      {section === "stats" && data?.stats && <Statistics stats={data.stats} />}
+      {section === "stats" && data?.stats && <Statistics vehicles={data.stats} />}
       {section === "trends" && data && <Trends history={data.history ?? []} dailyHistory={data.days} power={data.power} />}
       {section === "tasks" && <Tasks onOpenLog={() => navigate("sync", "log")} />}
       {isOrders && data && <>
