@@ -2688,27 +2688,8 @@ fn notify(job: &WelfareJob, title: &str, body: &str) {
     crate::checkin::notify_webhook(&job.env, &job.db_dir, title, body, "welfare", job.now);
 }
 
-pub async fn post_welfare_fetch_log(
-    sidecar_url: Option<&str>,
-    level: &str,
-    message: &str,
-    detail: Option<&Value>,
-) {
-    let Some(base) = sidecar_url.map(str::trim).filter(|value| !value.is_empty()) else {
-        return;
-    };
-    let url = format!("{}/__internal/fetch-log", base.trim_end_matches('/'));
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(Duration::from_millis(1500))
-        .build()
-    else {
-        return;
-    };
-    let mut body = json!({"slot": "welfare", "level": level, "message": message});
-    if let Some(detail) = detail {
-        body["detail"] = detail.clone();
-    }
-    let _ = client.post(url).json(&body).send().await;
+pub fn post_welfare_fetch_log(data_dir: &Path, level: &str, message: &str, detail: Option<&Value>) {
+    crate::fetch_log::append(data_dir, "welfare", level, message, detail);
 }
 
 /// Fire-and-forget wake-up after a config save (Node `welfareScheduler.reschedule()`).
@@ -3306,12 +3287,11 @@ async fn perform_welfare<T: Transport>(
         "errors": action_errors,
     });
     post_welfare_fetch_log(
-        job.sidecar_url.as_deref(),
+        &job.data_dir,
         level,
         &format!("福利 · {}", parts.join(" · ")),
         Some(&detail),
-    )
-    .await;
+    );
     Ok(snapshot)
 }
 

@@ -968,15 +968,21 @@ fn stock_watch_routes_serve_state_check_ack_and_data_file() {
         assert_eq!(body["items"][0]["label"], "有货");
         assert_eq!(body["items"][1]["id"], "drive");
         api_handle.await.unwrap();
-        sidecar_handle.await.unwrap();
+        let sidecar_wait =
+            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
+        assert!(sidecar_wait.is_err(), "sidecar must not receive fetch-log posts");
+        assert!(sidecar_reqs.lock().unwrap().is_empty());
         assert_eq!(api_reqs.lock().unwrap().len(), 1);
-        let logs = sidecar_reqs.lock().unwrap().clone();
+        let logs = read_json(&f.base.join("fetch-log.json"));
+        let logs = logs.as_array().unwrap();
         assert_eq!(logs.len(), 2);
-        assert!(logs[0].starts_with("POST /__internal/fetch-log "));
-        assert!(logs[0].contains(r#""slot":"stock_watch""#));
-        assert!(logs[0].contains("库存 · 开始检查…"));
-        assert!(logs[1].contains("库存 · 换电订单 有货 · 驾享订单 尚未检查"));
-        assert!(logs[1].contains(r#""kind":"stock_watch""#));
+        assert_eq!(logs[0]["slot"], "stock_watch");
+        assert_eq!(logs[0]["message"], "库存 · 开始检查…");
+        assert_eq!(
+            logs[1]["message"],
+            "库存 · 换电订单 有货 · 驾享订单 尚未检查"
+        );
+        assert_eq!(logs[1]["detail"]["kind"], "stock_watch");
 
         // Concurrent check -> 409.
         let flags = nio_mated::workspace::triggers();
@@ -1273,15 +1279,25 @@ fn fetch_log_overlay_reports_stock_watch_running_and_schedule() {
         })
         .await;
         let mut f2 = ws_fixture("");
+        std::fs::write(
+            f2.base.join("fetch-log.json"),
+            json!([{"id": "1", "at": 5, "slot": "stock_watch", "level": "info", "message": "库存 · x", "detail": null}])
+                .to_string(),
+        )
+        .unwrap();
         f2.ws.sidecar_url = Some(sidecar_url);
         let res = f2.ws.serve(req("GET", "/api/fetch-log", "", vec![])).await;
-        sidecar_handle.await.unwrap();
+        let sidecar_wait =
+            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
+        assert!(sidecar_wait.is_err(), "fetch-log must not proxy to the sidecar");
+        assert!(sidecar_reqs.lock().unwrap().is_empty());
         assert_eq!(res.status, 200);
         let body: Value = serde_json::from_slice(&res.body).unwrap();
         assert_eq!(body["running"]["stock_watch"], true);
         assert_eq!(body["running"]["all"], true);
         assert_eq!(body["schedule"]["stock_watch"]["intervalSec"], 180);
-        assert!(sidecar_reqs.lock().unwrap()[0].starts_with("GET /api/fetch-log "));
+        assert_eq!(body["logs"][0]["message"], "库存 · x");
+        assert_eq!(body["logCount"], 1);
 
         reset_stock_triggers();
         drop(_guard);
@@ -1328,18 +1344,26 @@ fn fetch_log_detail_truncates_large_raw_response_before_internal_post() {
             .await;
         assert_eq!(res.status, 200);
         api_handle.await.unwrap();
-        sidecar_handle.await.unwrap();
-        let logs = sidecar_reqs.lock().unwrap().clone();
-        assert_eq!(logs.len(), 2);
-        let body = &logs[1];
+        let sidecar_wait =
+            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
+        assert!(sidecar_wait.is_err(), "sidecar must not receive fetch-log posts");
+        assert!(sidecar_reqs.lock().unwrap().is_empty());
+        let file = f.base.join("fetch-log.json");
+        let text = std::fs::read_to_string(&file).unwrap();
         assert!(
-            body.len() < 3 * 1024 * 1024,
-            "fetch-log detail must fit the internal body limit, got {} bytes",
-            body.len()
+            text.len() < 3 * 1024 * 1024,
+            "fetch-log detail must stay bounded, got {} bytes",
+            text.len()
         );
-        assert!(body.contains(r#""_truncated":true"#));
-        assert!(body.contains(r#""originalSizeChars""#));
-        assert!(body.contains(r#""preview""#));
+        let logs = read_json(&file);
+        let logs = logs.as_array().unwrap();
+        assert_eq!(logs.len(), 2);
+        let detail = &logs[1]["detail"];
+        assert_eq!(detail["rawResponse"]["_truncated"], true);
+        assert!(detail["rawResponse"]["originalSizeChars"]
+            .as_u64()
+            .is_some());
+        assert!(detail["rawResponse"]["preview"].as_str().is_some());
         reset_stock_triggers();
         drop(_guard);
     });

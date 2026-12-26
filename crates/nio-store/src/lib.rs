@@ -178,6 +178,16 @@ fn migrate(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+fn is_locked(err: &StoreError) -> bool {
+    matches!(
+        err,
+        StoreError::Sqlite(sqlite) if matches!(
+            sqlite.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+        )
+    )
+}
+
 pub struct Store {
     conn: Connection,
 }
@@ -198,10 +208,19 @@ impl Store {
                 fs::create_dir_all(parent)?;
             }
         }
-        let conn = Connection::open(file)?;
-        configure(&conn)?;
-        migrate(&conn)?;
-        Ok(Self { conn })
+        // Concurrent first opens race on the WAL switch, where SQLite reports BUSY without
+        // consulting the busy handler. Retry briefly; a genuinely held lock still fails.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            let conn = Connection::open(file)?;
+            match configure(&conn).and_then(|()| migrate(&conn)) {
+                Ok(()) => return Ok(Self { conn }),
+                Err(err) if is_locked(&err) && std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(err) => return Err(err),
+            }
+        }
     }
 
     pub fn connection(&self) -> &Connection {

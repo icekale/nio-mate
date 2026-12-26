@@ -417,3 +417,16 @@ async fn account_summary_follows_request_scope_cars_and_vehicle() {
     assert_eq!(switched["account"]["carName"], "ET5");
     assert_eq!(switched["account"]["carModel"], Value::Null);
 }
+
+#[tokio::test]
+async fn tray_shows_new_log_entries_while_a_sidecar_is_configured() {
+    let mut f = fixture(POLL_ENV);
+    // Nothing listens here: a proxied request would fail instead of returning the board.
+    f.ws.sidecar_url = Some("http://localhost:1".to_string());
+    assert_eq!(tray(&f.ws, no_scope()).await["logs"], json!([]));
+
+    nio_mated::fetch_log::append(&f.base, "change", "success", "账本 3 条", None);
+    let board = tray(&f.ws, no_scope()).await;
+    assert_eq!(board["logs"][0]["slot"], "change");
+    assert_eq!(board["logs"][0]["message"], "账本 3 条");
+}

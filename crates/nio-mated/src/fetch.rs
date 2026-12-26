@@ -523,8 +523,7 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
             runner.clone(),
         ));
         tokio::spawn(async move {
-            crate::change::post_fetch_log(job.sidecar_url.as_deref(), "info", "换电 · 开始拉取…")
-                .await;
+            crate::change::post_fetch_log(&job.files_dir, "info", "换电 · 开始拉取…");
             let result = crate::change::run_change_once(job).await;
             let flags = crate::workspace::triggers();
             if let Ok(mut error) = flags.change_error.lock() {
@@ -854,11 +853,11 @@ async fn welfare_scheduler_tick(
             ));
         }
         tokio::spawn(async move {
-            let log_url = job.sidecar_url.clone();
+            let log_dir = job.data_dir.clone();
             let result = crate::welfare::run_welfare_once(job).await;
             if let Err(err) = &result {
                 crate::welfare::post_welfare_fetch_log(
-                    log_url.as_deref(),
+                    &log_dir,
                     "error",
                     &format!("福利检查失败：{err}"),
                     Some(&serde_json::json!({
@@ -866,8 +865,7 @@ async fn welfare_scheduler_tick(
                         "result": "error",
                         "reason": err,
                     })),
-                )
-                .await;
+                );
             }
             let flags = crate::workspace::triggers();
             if let Ok(mut error) = flags.welfare_error.lock() {
