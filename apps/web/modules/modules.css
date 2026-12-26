@@ -560,6 +560,8 @@ html.desktop { --font: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-se
   align-items: start;
 }
 .list-panel { min-width: 0; }
+.drive-insights { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: .875rem; line-height: 1.5; }
+.drive-insights li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; }
 .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .metric {
   min-width: 0;

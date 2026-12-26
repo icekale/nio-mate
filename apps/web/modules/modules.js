@@ -3,7 +3,10 @@
 import {
   ApiError,
   appendChildren,
+  consumption,
   createApi,
+  driveInsights,
+  driveSpeeds,
   make,
   pageHeader,
   renderDetailsPage,
@@ -1305,6 +1308,7 @@ async function renderEnergyPage(ctx, info, reset) {
 
 const DRIVES_SHOWN = 200;
 const DEFAULT_CATEGORIES = ['工作', '个人'];
+const INSIGHT_TONE = { good: 'ongoing', warn: 'warn', neutral: 'neutral' };
 
 /** 规则编辑：起点围栏、方向、终点围栏、分类 */
 function driveRulesPanel(ctx, onSaved) {
@@ -1530,13 +1534,31 @@ async function renderDrivesPage(ctx, reset) {
         make('span', { text: '终点坐标：' + formatCoord(drive.endLat, drive.endLng) })));
     }
 
+    const curves = make('div', { class: 'curves' });
+    if (validPositions.length >= 3) {
+      const curve = (title, chart, note) => chart && curves.append(make('h4', { text: title }), chart,
+        make('p', { class: 'chart-note', text: note }));
+      const span = { domainStart: drive.startAt, domainEnd: drive.endAt };
+      curve('速度曲线', buildLineChart({
+        ...span, samples: driveSpeeds(validPositions), valueOf: sample => sample.speed, className: 'chart-power', ariaLabel: '速度曲线，单位公里每小时',
+      }), '相邻两次采样之间的平均速度，单位 km/h，不是瞬时车速。');
+      curve('电量曲线', buildLineChart({
+        ...span, samples: validPositions, valueOf: sample => sample.soc, className: 'chart-soc', ariaLabel: '电量曲线，单位百分比', yMaxOverride: 100,
+      }), '车辆上报的剩余电量，单位 %。');
+    }
+    const insights = driveInsights(drive, drives);
+    const used = consumption(drive);
+
     detailEl.append(
       make('div', { class: 'detail-head' },
         make('div', {},
           make('h3', { text: '行程详情' }),
           make('p', { class: 'panel-sub', text: formatDateTime(drive.startAt) + ' – ' + formatDateTime(drive.endAt) }))),
       renderDriveSummary(drive),
+      insights.length ? make('ul', { class: 'drive-insights' }, insights.map(insight =>
+        make('li', {}, badge(insight.label, INSIGHT_TONE[insight.tone]), make('span', { text: insight.text })))) : null,
       mapSection,
+      curves,
       renderLabelForm(drive),
       make('h4', { text: '行程信息' }),
       makeKv([
@@ -1550,6 +1572,7 @@ async function renderDrivesPage(ctx, reset) {
         ['续航变化', formatRangePair(drive.startRangeKm, drive.endRangeKm)],
         ['里程变化', formatMileagePair(drive.startMileage, drive.endMileage)],
         ['能耗', formatKwh(drive.energyKwh)],
+        ['百公里电耗', used === null ? '—' : formatNumber(used, 1) + ' kWh'],
         ['起点坐标（WGS-84）', formatCoord(drive.startLat, drive.startLng)],
         ['终点坐标（WGS-84）', formatCoord(drive.endLat, drive.endLng)],
       ]),
