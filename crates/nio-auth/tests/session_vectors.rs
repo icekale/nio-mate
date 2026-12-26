@@ -268,6 +268,25 @@ fn docker_account_store_round_trip_and_delete() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// The Node version stored the browser's cookie expiry, which has fractions of a millisecond.
+#[test]
+fn login_saved_by_the_node_version_opens() {
+    let dir = temp_dir("node-login");
+    let (session, key_file) = (dir.join("session.enc"), dir.join("session.key"));
+    let key = load_or_create_docker_key(&key_file, false).unwrap();
+    let mut saved = vectors()["shapes"]["savedAccount"].clone();
+    saved["login"]["expiresAt"] = serde_json::json!(1_900_000_600_000.5);
+    saved["nextAt"] = serde_json::json!(1_900_000_000_000.5);
+    let raw = encrypt_docker_raw(&saved.to_string(), &key).unwrap();
+    write_private_atomic(&session, &raw).unwrap();
+
+    let store = DockerAccountStore::open(&session, &key_file).unwrap();
+    let account = store.read().unwrap().unwrap();
+    assert_eq!(account.login.expires_at, Some(1_900_000_600_000));
+    assert_eq!(account.next_at, 1_900_000_000_000);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn account_visit_schedule_and_transitions() {
     let now = 1_900_000_000_000i64;
