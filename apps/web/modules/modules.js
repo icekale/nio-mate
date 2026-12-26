@@ -2507,9 +2507,6 @@ async function renderSettingsPage(ctx) {
     changesList.append(row);
   };
   const lfpInput = make('input', { type: 'checkbox', name: 'lfpBattery' });
-  const carRangeSelect = make('select', { name: 'preferredRange' },
-    make('option', { value: 'rated', text: '标准续航（rated）' }),
-    make('option', { value: 'ideal', text: '实际续航（ideal）' }));
   const carSave = make('button', { type: 'submit', class: 'btn primary', text: '保存车辆设置', disabled: true });
   const carForm = make('form', { class: 'settings-form', novalidate: true },
     field('可用电池容量（kWh）', usableInput, '行程电耗和充电量都按它计算，请按实际电池填写。留空保持当前设置，默认 75 kWh。'),
@@ -2518,43 +2515,13 @@ async function renderSettingsPage(ctx) {
       make('p', { class: 'field-hint', text: '从更换日期起按新容量计算，之前的记录仍按原来的容量。同容量换电不用填写。' }),
       changesList,
       make('button', { type: 'button', class: 'btn', text: '添加一次更换', on: { click: () => addChange() } })),
-    checkboxField('磷酸铁锂电池（LFP）', lfpInput, '用于按电池类型显示充电建议。'),
-    field('默认续航显示', carRangeSelect),
+    checkboxField('磷酸铁锂电池（LFP）', lfpInput, '「电池与续航」的充电建议会按这种电池给出。'),
     carError,
     carStatus,
     make('div', { class: 'form-actions' }, carSave));
 
-  const globalError = make('div', { class: 'alert', role: 'alert', hidden: true });
-  const globalStatus = make('p', { class: 'form-status', role: 'status' });
-  const unitLengthSelect = make('select', { name: 'unitOfLength' },
-    make('option', { value: 'km', text: '公里（km）' }),
-    make('option', { value: 'mi', text: '英里（mi）' }));
-  const unitTempSelect = make('select', { name: 'unitOfTemperature' },
-    make('option', { value: 'C', text: '摄氏度（°C）' }),
-    make('option', { value: 'F', text: '华氏度（°F）' }));
-  const globalRangeSelect = make('select', { name: 'preferredRange' },
-    make('option', { value: 'rated', text: '标准续航（rated）' }),
-    make('option', { value: 'ideal', text: '实际续航（ideal）' }));
-  const themeSelect = make('select', { name: 'themeMode' },
-    make('option', { value: 'light', text: '浅色' }),
-    make('option', { value: 'system', text: '跟随系统' }),
-    make('option', { value: 'dark', text: '深色' }));
-  const languageInput = make('input', {
-    type: 'text', name: 'language', maxlength: '32', placeholder: 'zh',
-  });
-  const globalSave = make('button', { type: 'submit', class: 'btn primary', text: '保存全局设置', disabled: true });
-  const globalForm = make('form', { class: 'settings-form', novalidate: true },
-    field('长度单位', unitLengthSelect),
-    field('温度单位', unitTempSelect),
-    field('默认续航显示', globalRangeSelect),
-    field('主题偏好', themeSelect, '按偏好保存；Docker 看板当前保持浅色主题。'),
-    field('界面语言', languageInput, '语言代码，如 zh 或 en。'),
-    globalError,
-    globalStatus,
-    make('div', { class: 'form-actions' }, globalSave));
-
   const page = make('div', { class: 'page' },
-    pageHeader('车辆与显示', '配置车辆能耗估算参数与全局显示偏好。', { onRefresh: requestRefresh }),
+    pageHeader('车辆与电池', '每辆车分开保存，切换车辆后填写另一辆。', { onRefresh: requestRefresh }),
     alertEl,
     noticeEl,
     loadRow,
@@ -2564,22 +2531,14 @@ async function renderSettingsPage(ctx) {
           make('div', {},
             make('h2', { text: '车辆设置' }),
             make('p', { class: 'panel-sub', text: '用于当前车辆的能耗与续航估算。' }))),
-        carForm),
-      make('section', { class: 'panel' },
-        make('div', { class: 'panel-head' },
-          make('div', {},
-            make('h2', { text: '全局设置' }),
-            make('p', { class: 'panel-sub', text: '保存单位为与显示偏好，供看板与后续功能使用。' }))),
-        globalForm)));
+        carForm)));
   ctx.container.append(page);
 
   let loaded = false;
   let carBusy = false;
-  let globalBusy = false;
 
   function setSaveDisabled(disabled) {
     carSave.disabled = disabled || !loaded || carBusy;
-    globalSave.disabled = disabled || !loaded || globalBusy;
   }
 
   function populateCar(settings) {
@@ -2588,16 +2547,6 @@ async function renderSettingsPage(ctx) {
     clearNode(changesList);
     for (const change of s.capacityChanges || []) addChange(change);
     lfpInput.checked = Boolean(s.lfpBattery);
-    carRangeSelect.value = s.preferredRange === 'ideal' ? 'ideal' : 'rated';
-  }
-
-  function populateGlobal(settings) {
-    const s = settings || {};
-    unitLengthSelect.value = s.unitOfLength === 'mi' ? 'mi' : 'km';
-    unitTempSelect.value = s.unitOfTemperature === 'F' ? 'F' : 'C';
-    globalRangeSelect.value = s.preferredRange === 'ideal' ? 'ideal' : 'rated';
-    themeSelect.value = ['light', 'system', 'dark'].includes(s.themeMode) ? s.themeMode : 'system';
-    languageInput.value = typeof s.language === 'string' && s.language ? s.language : 'zh';
   }
 
   async function loadSettings({ silent = false } = {}) {
@@ -2609,13 +2558,9 @@ async function renderSettingsPage(ctx) {
       loadRetry.hidden = true;
     }
     try {
-      const [carData, globalData] = await Promise.all([
-        api('/api/car-settings'),
-        api('/api/global-settings'),
-      ]);
+      const carData = await api('/api/car-settings');
       if (!ctx.alive()) return false;
       populateCar(carData.settings);
-      populateGlobal(globalData.settings);
       loaded = true;
       setPageAlert(alertEl, '');
       loadStatus.textContent = '';
@@ -2648,7 +2593,6 @@ async function renderSettingsPage(ctx) {
         return { from, usableKwh: Number(usableKwh) };
       }),
       lfpBattery: lfpInput.checked,
-      preferredRange: carRangeSelect.value === 'ideal' ? 'ideal' : 'rated',
     };
     if (rawUsable !== '') {
       const usableKwh = Number(rawUsable);
@@ -2680,53 +2624,6 @@ async function renderSettingsPage(ctx) {
       if (!ctx.alive()) return;
       carBusy = false;
       carSave.textContent = '保存车辆设置';
-      setSaveDisabled(false);
-    });
-  });
-
-  globalForm.addEventListener('submit', event => {
-    event.preventDefault();
-    if (globalBusy || !loaded) return;
-    showMessage(globalError, '');
-    globalStatus.textContent = '';
-    const language = languageInput.value.trim();
-    if (!language) {
-      showMessage(globalError, '请输入界面语言代码');
-      return;
-    }
-    if (language.length > 32) {
-      showMessage(globalError, '语言代码最多 32 个字符');
-      return;
-    }
-    const payload = {
-      unitOfLength: unitLengthSelect.value === 'mi' ? 'mi' : 'km',
-      unitOfTemperature: unitTempSelect.value === 'F' ? 'F' : 'C',
-      preferredRange: globalRangeSelect.value === 'ideal' ? 'ideal' : 'rated',
-      themeMode: ['light', 'system', 'dark'].includes(themeSelect.value) ? themeSelect.value : 'system',
-      language,
-    };
-    globalBusy = true;
-    setSaveDisabled(true);
-    globalSave.textContent = '保存中…';
-    api('/api/global-settings', { method: 'PUT', body: JSON.stringify(payload) }).then(async () => {
-      if (!ctx.alive()) return;
-      notifyParent('refresh-state');
-      const reloaded = await loadSettings({ silent: true });
-      if (!ctx.alive()) return;
-      if (reloaded) {
-        globalStatus.textContent = '全局设置已保存';
-        showMessage(noticeEl, '');
-      } else {
-        globalStatus.textContent = '';
-        showMessage(noticeEl, '全局设置已保存，但设置重新加载失败，请点击“重试加载设置”。');
-      }
-    }).catch(error => {
-      if (!ctx.alive()) return;
-      showMessage(globalError, error instanceof Error ? error.message : '保存全局设置失败');
-    }).finally(() => {
-      if (!ctx.alive()) return;
-      globalBusy = false;
-      globalSave.textContent = '保存全局设置';
       setSaveDisabled(false);
     });
   });

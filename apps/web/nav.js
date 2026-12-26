@@ -6,7 +6,7 @@ export const pageLabels = {
   orders: '服务订单', energy: '能源', battery: '电池与续航',
   stats: '统计总览', trends: '历史趋势', achievements: '成就与海报',
   checkin: '积分签到', tasks: '自动任务', stock: '库存提醒',
-  sync: '同步与设置', settings: '车辆与显示', account: '蔚来账号',
+  sync: '同步与设置', settings: '车辆与电池', account: '蔚来账号',
 };
 
 export const navGroups = [
