@@ -138,8 +138,9 @@ process.once('message', async ({ state }: { state: SiteState | null }) => {
   try {
     const result = await visit(state);
     if (!closing) process.send?.({ type: 'done', result });
-  } catch {
-    if (!closing) process.send?.({ type: 'failed' });
+  } catch (error) {
+    const reason = (error instanceof Error ? error.message : String(error)).split('\n')[0].slice(0, 200);
+    if (!closing) process.send?.({ type: 'failed', reason });
   } finally {
     await stop();
   }

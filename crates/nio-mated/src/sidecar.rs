@@ -120,6 +120,7 @@ impl SidecarRunner {
             return Err(String::new());
         }
         if output.timed_out {
+            eprintln!("[nio-mated] 官网会话助手超时");
             return Err(if renew {
                 "官网会话检查超时".to_string()
             } else {
@@ -137,11 +138,19 @@ impl SidecarRunner {
                         .map(Some)
                         .map_err(|e| e.to_string());
                 }
-                Some("failed") => return Err("无法加载蔚来登录组件，请稍后重试".to_string()),
+                Some("failed") => {
+                    let reason = message.get("reason").and_then(Value::as_str);
+                    eprintln!(
+                        "[nio-mated] 官网会话助手失败: {}",
+                        reason.unwrap_or("未知原因")
+                    );
+                    return Err("无法加载蔚来登录组件，请稍后重试".to_string());
+                }
                 _ => {}
             }
         }
         if output.status != Some(0) {
+            eprintln!("[nio-mated] 官网会话助手异常退出: {:?}", output.status);
             return Err("无法加载蔚来登录组件，请稍后重试".to_string());
         }
         Ok(None)
