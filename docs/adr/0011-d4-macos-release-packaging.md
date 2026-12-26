@@ -1,5 +1,7 @@
 # ADR 0011：D4 macOS 发布打包、签名与公证
 
+> 原型目录 `poc/tauri-poc` 已从主线移除；文中引用的原型文件见 Git 历史（提交 `b059be8`）。
+
 > 决策：D4（平台范围与发布方式：macOS 打包 / 签名 / 公证 / 自动更新） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据（round-4 更新，`generated_at_utc: 2026-12-25T03:09:36Z`；矩阵 PASS 19 / PENDING_USER 9 / FAIL 42 / BLOCKED 0） · 日期：2026-12-24
 
 ## Status（状态）
@@ -117,9 +119,9 @@
 - [ADR 0009：D2 桌面前端 origin](0009-d2-desktop-origin.md)
 - [ADR 0010：D1 Chromium sidecar 预算](0010-d1-chromium-sidecar-budget.md)
 - [ADR 0012：D5 identifier、userData 与数据目录迁移](0012-d5-identifier-datadir-migration.md)
-- [desktop-spec.md](../../poc/tauri-poc/notes/desktop-spec.md)（§1.5、§7、§8 D4/S3/F7）
-- [sidecar-budget.md](../../poc/tauri-poc/notes/sidecar-budget.md)（§7 签名 / 公证要求）
-- [REPORT.md](../../poc/tauri-poc/REPORT.md)（§1 环境、§4 D4、§7.2 风险、§8 下一步）
-- [results.json](../../poc/tauri-poc/evidence/results.json)、`evidence/sidecar-budget.json`、`evidence/verification/sidecar-budget-rerun.json`
+- `poc/tauri-poc/notes/desktop-spec.md`（§1.5、§7、§8 D4/S3/F7）
+- `poc/tauri-poc/notes/sidecar-budget.md`（§7 签名 / 公证要求）
+- `poc/tauri-poc/REPORT.md`（§1 环境、§4 D4、§7.2 风险、§8 下一步）
+- `poc/tauri-poc/evidence/results.json`、`evidence/sidecar-budget.json`、`evidence/verification/sidecar-budget-rerun.json`
 - [rust-tauri-migration-plan.md](../rust-tauri-migration-plan.md)（§5 Phase 2、§7.5 打包签名更新、§13 D4/D12）
 - 只读参照：`package.json`、`scripts/sign-mac.mjs`、`electron/app.icns`

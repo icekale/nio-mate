@@ -1,5 +1,7 @@
 # ADR 0010：D1 Chromium sidecar 预算（打包 / RSS / 签名与公证）
 
+> 原型目录 `poc/tauri-poc` 已从主线移除；文中引用的原型文件见 Git 历史（提交 `b059be8`）。
+
 > 决策：D1 回退分支（Chromium sidecar 打包体积 / RSS / 签名与公证预算） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据（round-4 更新，`generated_at_utc: 2026-12-25T03:09:36Z`；矩阵 PASS 19 / PENDING_USER 9 / FAIL 42 / BLOCKED 0；sidecar 证据仍为整改前重测，sidecar/ 未改动；raw acceptance 字段已标注为 S4 FAIL） · 日期：2026-12-24
 
 ## Status（状态）
@@ -80,8 +82,8 @@
 
 - [ADR 0008：D1 桌面登录架构](0008-d1-desktop-login.md)
 - [ADR 0009：D2 桌面前端 origin](0009-d2-desktop-origin.md)
-- [sidecar-budget.md](../../poc/tauri-poc/notes/sidecar-budget.md)（完整测量方法、原始数字、签名 / 公证要求、风险）
-- [desktop-spec.md](../../poc/tauri-poc/notes/desktop-spec.md)（§8 G5 S1–S6）
-- [REPORT.md](../../poc/tauri-poc/REPORT.md)（§5 sidecar 预算数字 vs 阈值、§7 风险）
-- [results.json](../../poc/tauri-poc/evidence/results.json)、`evidence/sidecar-budget.json`、`evidence/verification/sidecar-budget-rerun.json`
+- `poc/tauri-poc/notes/sidecar-budget.md`（完整测量方法、原始数字、签名 / 公证要求、风险）
+- `poc/tauri-poc/notes/desktop-spec.md`（§8 G5 S1–S6）
+- `poc/tauri-poc/REPORT.md`（§5 sidecar 预算数字 vs 阈值、§7 风险）
+- `poc/tauri-poc/evidence/results.json`、`evidence/sidecar-budget.json`、`evidence/verification/sidecar-budget-rerun.json`
 - [rust-tauri-migration-plan.md](../rust-tauri-migration-plan.md)（§5 Phase 2 项 5、§7.3 登录与 Cookie 闸门、§7.5 打包签名更新、§13 D1）

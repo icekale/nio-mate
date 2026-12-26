@@ -15,7 +15,6 @@ pub const PREFERRED_PORT: u16 = 17659;
 pub struct Supervisor {
     pub port: u16,
     pub web_dir: PathBuf,
-    pub mated_bin: PathBuf,
     mated: Mutex<Option<Child>>,
     quitting: Arc<AtomicBool>,
 }
@@ -203,7 +202,6 @@ impl Supervisor {
         Ok(Arc::new(Self {
             port,
             web_dir,
-            mated_bin,
             mated: Mutex::new(Some(mated_child)),
             quitting,
         }))
