@@ -88,3 +88,14 @@ test("the cost review compares equal periods and never treats unknown costs as z
   assert.equal(review([bill("2025-05-01", "A", 100), ...current]).change, null);
   assert.equal(costReview({ months: [], days: [], bills: [bill("2026-05-01", "C", null)] }, "2026", "2026-06-30").total, null);
 });
+
+test("the cost per distance starts with the first recorded trip", () => {
+  const day = (name: string, km: number) => ({ day: name, chargeCount: 0, swapCount: 0, energyCost: 0, driveCount: 1, driveDistanceKm: km });
+  const review = (km: number, cost: number | null) => costReview({
+    months: [], days: [day("2026-03-01", km), day("2026-03-02", km)],
+    bills: [bill("2026-01-10", "A", 900), bill("2026-03-02", "A", cost)],
+  }, "2026", "2026-06-30").perHundredKm;
+  assert.equal(review(400, 80), 10);
+  assert.equal(review(100, 80), null);
+  assert.equal(review(400, null), null);
+});

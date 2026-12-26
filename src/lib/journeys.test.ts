@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { badges, milestones, personalRecords } from "./achievements";
+import { journeyDays, suggestJourneys, type Journey } from "./journeys";
+import type { EnergyBill } from "./statistics";
+import type { DriveRecord, EnergySessionRecord } from "./timeline";
+
+/** `hour` 为 2026-03-01 起的北京时间小时数 */
+const drive = (hour: number, endLat: number, km: number, extra: Partial<DriveRecord> = {}): DriveRecord => {
+  const startAt = Date.UTC(2026, 1, 28, 16) + hour * 3600_000;
+  return {
+    id: "d" + hour, startAt, endAt: startAt + 3600_000, durationMin: 60, distanceKm: km, startLat: null, startLng: null, endLat, endLng: 121,
+    startSoc: null, endSoc: null, startRangeKm: null, endRangeKm: null, startMileage: null, endMileage: null, avgSpeedKmh: null, maxSpeedKmh: null,
+    energyKwh: null, outsideTempAvg: null, insideTempAvg: null, ...extra,
+  };
+};
+/** 每天早出晚归，第 4 天出门，第 6 天回来 */
+const month = [
+  ...[1, 2, 3].flatMap(day => [drive(day * 24 + 8, 31.05, 8), drive(day * 24 + 18, 31, 8)]),
+  drive(4 * 24 + 9, 33, 220), drive(5 * 24 + 10, 33.2, 40), drive(6 * 24 + 15, 31, 230),
+  ...[7, 8].flatMap(day => [drive(day * 24 + 8, 31.05, 8), drive(day * 24 + 18, 31, 8)]),
+];
+
+test("nights far from home become a suggested journey", () => {
+  assert.deepEqual(suggestJourneys(month, []), [{ from: "2026-03-05", to: "2026-03-07", km: 490 }]);
+  const saved: Journey = { id: "a", name: "x", from: "2026-03-07", to: "2026-03-07", note: "" };
+  assert.deepEqual(suggestJourneys(month, [saved]), []);
+  assert.deepEqual(suggestJourneys(month.slice(0, 2), []), []);
+});
+
+test("a journey lists its days with driving and spending", () => {
+  const session = { startAt: month[7].startAt, cost: 90 } as EnergySessionRecord;
+  const days = journeyDays({ from: "2026-03-05", to: "2026-03-07" }, month, [session]);
+  assert.deepEqual(days.map(row => [row.day, row.drives.length, row.km, row.cost]), [["2026-03-05", 1, 220, 0], ["2026-03-06", 1, 40, 90], ["2026-03-07", 1, 230, 0]]);
+});
+
+test("records, milestones and badges carry the day they were reached", () => {
+  const bills = Array.from({ length: 12 }, (_, i): EnergyBill => ({
+    day: `2026-${String(i + 1).padStart(2, "0")}-05`, kind: "swap", place: `G${i} 高速服务区`, cost: i === 3 ? 0 : 90,
+  }));
+  const days = [["2026-01-01", 29_000], ["2026-01-02", null], ["2026-01-03", 30_100], ["2026-01-04", 30_200]]
+    .map(([day, mileage]) => ({ day: day as string, mileage: mileage as number | null, fullRangeKm: null }));
+  const data = { drives: month, bills, days };
+  assert.deepEqual(milestones(data).map(row => [row.label, row.day]), [["第 10 次换电", "2026-10-05"], ["第一次换电", "2026-01-05"], ["累计行驶 3 万公里", "2026-01-03"]]);
+  const records = new Map(personalRecords(data).map(row => [row.label, row]));
+  assert.deepEqual([records.get("单次最远")?.value, records.get("单次最远")?.day], ["230 km", "2026-03-07"]);
+  assert.equal(records.has("最省电"), false);
+  const earned = new Map(badges(data).map(row => [row.name, row]));
+  assert.equal(earned.get("白得一电")?.day, "2026-04-05");
+  assert.equal(earned.get("四处为家")?.day, "2026-10-05");
+  assert.equal(earned.get("全年无休")?.day, "2026-12-05");
+  assert.equal(earned.get("说走就走")?.day, "2026-03-05");
+  assert.deepEqual([earned.get("百次换电")?.day, earned.get("百次换电")?.progress], [null, "12 / 100"]);
+  assert.equal(new Map(badges({ ...data, bills: bills.filter((_, i) => i !== 6) }).map(row => [row.name, row])).get("全年无休")?.day, null);
+});

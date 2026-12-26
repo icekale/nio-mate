@@ -26,10 +26,13 @@ const Orders = lazy(() => import("./components/SwapHistory").then(m => ({ defaul
 const Statistics = lazy(() => import("./components/Statistics").then(m => ({ default: m.Statistics })));
 const Trends = lazy(() => import("./components/TrendCharts").then(m => ({ default: m.TrendCharts })));
 const Battery = lazy(() => import("./components/BatteryPage").then(m => ({ default: m.BatteryPage })));
+const Places = lazy(() => import("./components/PlacesPage").then(m => ({ default: m.PlacesPage })));
+const Journeys = lazy(() => import("./components/JourneysPage").then(m => ({ default: m.JourneysPage })));
+const Achievements = lazy(() => import("./components/AchievementsPage").then(m => ({ default: m.AchievementsPage })));
 const Tasks = lazy(() => import("./components/TaskPanel").then(m => ({ default: m.TaskPanel })));
 
 export const sections = {
-  details: "车辆详情", trips: "行程地图", timeline: "记录时间线", stats: "统计总览", battery: "电池与续航", trends: "历史趋势", orders: "服务订单",
+  details: "车辆详情", trips: "行程地图", timeline: "记录时间线", places: "地点与足迹", journeys: "旅途", stats: "统计总览", battery: "电池与续航", achievements: "成就与海报", trends: "历史趋势", orders: "服务订单",
   checkin: "积分签到", tasks: "自动任务", sync: "同步与设置", account: "蔚来账号",
 };
 export type Section = keyof typeof sections;
@@ -184,6 +187,9 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
       {section === "trips" && data && <Trips history={data.history ?? []} journeys={data.journeys} current={current} />}
       {section === "timeline" && data && <RecordTimeline items={data.timelineItems} />}
       {section === "stats" && data?.stats && <Statistics vehicles={data.stats} />}
+      {section === "journeys" && data && <Journeys stamp={data} />}
+      {section === "achievements" && data && <Achievements stamp={data} />}
+      {section === "places" && data && <Places stamp={data} />}
       {section === "battery" && data && <Battery stamp={data} />}
       {section === "trends" && data && <Trends history={data.history ?? []} dailyHistory={data.days} power={data.power} />}
       {section === "tasks" && <Tasks onOpenLog={() => navigate("sync", "log")} />}

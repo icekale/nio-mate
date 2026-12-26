@@ -295,7 +295,7 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .stat-stations summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stat-stations details[open] summary span { white-space: normal; }
 .stat-stations small { font-size: 12px; color: var(--muted); }
-.stat-stations i { grid-column: 1 / -1; height: 6px; border-radius: 0 4px 4px 0; background: var(--stat-swap); }
+.stat-stations summary > i { grid-column: 1 / -1; height: 6px; border-radius: 0 4px 4px 0; background: var(--stat-swap); }
 .stat-stations ul { margin: 8px 0 4px; padding: 0 8px 0 12px; max-height: 216px; overflow-y: auto; list-style: none; display: grid; gap: 6px; border-left: 2px solid var(--stroke); }
 .stat-stations + button { margin-top: 14px; }
 .places-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
@@ -321,6 +321,47 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .hour-chart { display: grid; grid-template-columns: repeat(24, 1fr); grid-template-rows: 80px auto; gap: 4px 2px; align-items: end; font-size: 11px; color: var(--muted); }
 .hour-chart i { grid-row: 1; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--stat-charge); }
 .hour-chart span { grid-row: 2; }
+.places-map { height: 380px; margin-top: 12px; border-radius: 10px; z-index: 0; }
+.city-list { margin: 10px 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 13px; }
+.city-list b { margin-right: 10px; }
+.place-facts { margin: 10px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; font-size: 13px; }
+.place-facts dt { font-size: 12px; color: var(--muted); }
+.place-facts dd { margin: 0; }
+.route-list { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; font-size: 13px; }
+.route-list li { display: grid; gap: 2px; }
+.route-list small { color: var(--muted); font-size: 12px; }
+.parking-spot form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.parking-spot input[type="text"] { flex: 1 1 180px; min-width: 0; font: inherit; color: var(--text); background: transparent; border: 1px solid var(--stroke); border-radius: 8px; padding: 6px 10px; }
+.parking-spot input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.parking-spot label.btn { display: inline-flex; align-items: center; }
+.parking-spot label.btn:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.spot-saved { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; }
+.spot-saved img { max-width: 200px; max-height: 150px; border-radius: 8px; }
+.spot-saved p { flex: 1; margin: 0; display: grid; gap: 2px; }
+.spot-saved strong { font-size: 22px; }
+.journey-list, .journey-days, .journey-days ul { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13px; }
+.journey-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.journey-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.journey-form :is(h2, .wide) { grid-column: 1 / -1; }
+.journey-form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.journey-form :is(input, textarea) { font: inherit; font-size: 14px; color: var(--text); background: transparent; border: 1px solid var(--stroke); border-radius: 8px; padding: 6px 10px; }
+.journey-actions { display: flex; gap: 8px; }
+.journey-days { gap: 14px; margin-top: 16px; }
+.journey-days > li { padding-left: 12px; border-left: 3px solid; }
+.journey-days h3 { margin: 0; }
+.journey-days h3 small { font-weight: 400; color: var(--muted); }
+.journey-days time { display: inline-block; min-width: 52px; color: var(--muted); }
+.badge-grid { margin: 14px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 18px 12px; }
+.badge-grid li { display: grid; justify-items: center; align-content: start; gap: 2px; text-align: center; font-size: 12px; color: var(--muted); }
+.badge-grid strong { font-size: 14px; }
+.badge-grid svg { width: 52px; height: 52px; margin-bottom: 4px; fill: var(--hover); stroke: var(--muted); stroke-width: 1.5; opacity: .55; }
+.badge-grid path + path { fill: none; stroke: transparent; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.badge-grid [data-earned] svg { fill: #d99a1c; stroke: #b57a08; opacity: 1; }
+.badge-grid [data-earned] path + path { stroke: #fff; }
+.badge-grid [data-earned] strong { color: var(--text); }
+.poster > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 20px; margin-top: 12px; }
+.poster-options { display: grid; align-content: start; justify-items: start; gap: 12px; font-size: 13px; }
+.poster img { width: 100%; max-width: 360px; border-radius: 12px; box-shadow: 0 2px 14px rgb(0 0 0 / 14%); }
 .cost-total { margin: 10px 0 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .cost-total strong { font-size: 32px; line-height: 1.2; }
 .cost-bar { display: flex; gap: 2px; height: 10px; margin-bottom: 10px; border-radius: 4px; overflow: hidden; }

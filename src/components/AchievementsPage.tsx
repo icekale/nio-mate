@@ -1,0 +1,96 @@
+import { useEffect, useMemo, useState } from "react";
+import { badges, milestones, personalRecords } from "../lib/achievements";
+import { getJson, type BatteryHistory } from "../lib/battery";
+import { drawPoster, type PosterTheme } from "../lib/poster";
+import { periodTotal, statisticsYears, type VehicleStatistics } from "../lib/statistics";
+import { saveFile } from "../lib/storage-files";
+import type { DriveRecord } from "../lib/timeline";
+import { useLoaded } from "./SimpleCharts";
+
+const number = (value: number) => value.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
+const dayName = (day: string) => day.length === 7 ? `${day.slice(0, 4)} 年 ${Number(day.slice(5))} 月`
+  : `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
+
+async function load() {
+  const [statistics, drives, battery] = await Promise.all([
+    getJson<VehicleStatistics>("/api/statistics", "statistics"), getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"),
+    getJson<BatteryHistory>("/api/battery", "battery"),
+  ]);
+  return { statistics, drives, bills: statistics.bills, days: battery.days };
+}
+type Data = Awaited<ReturnType<typeof load>>;
+
+function Poster({ data }: { data: Data }) {
+  const years = statisticsYears(data.statistics);
+  const [year, setYear] = useState("");
+  const [theme, setTheme] = useState<PosterTheme>("light");
+  const [costs, setCosts] = useState(false);
+  const [image, setImage] = useState<{ blob: Blob; url: string } | null>(null);
+  const [error, setError] = useState("");
+  const content = useMemo(() => {
+    const total = periodTotal(data.statistics, year);
+    const inYear = (day: string) => day.startsWith(year);
+    const stations = new Set(data.bills.filter(bill => bill.kind === "swap" && bill.place && inYear(bill.day)).map(bill => bill.place)).size;
+    const earned = badges(data).filter(badge => badge.day && inYear(badge.day));
+    return {
+      title: year ? `${year} 年用车回顾` : "我的用车记录",
+      subtitle: `${data.bills.length || data.drives.length ? "蔚来车主" : ""} · ${dayName(new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10))}`,
+      figures: [
+        ...(total.driveCount ? [{ label: "行驶里程", value: `${number(total.driveDistanceKm)} km` }, { label: "行程", value: `${number(total.driveCount)} 次` }] : []),
+        ...(total.swapCount ? [{ label: "换电", value: `${number(total.swapCount)} 次` }, { label: "到过的换电站", value: `${stations} 个` }] : []),
+        ...(total.chargeCount ? [{ label: "充电", value: `${number(total.chargeCount)} 次` }] : []),
+        ...(costs ? [{ label: "补能花费", value: `¥${number(total.swapCost + total.chargeCost)}` }] : []),
+      ],
+      lines: earned.slice(-5).map(badge => `获得徽章「${badge.name}」：${badge.condition}`),
+    };
+  }, [data, year, costs]);
+  useEffect(() => {
+    let current = true;
+    drawPoster(content, theme).then(blob => {
+      if (current) setImage({ blob, url: URL.createObjectURL(blob) });
+    }, (err: unknown) => { if (current) setError(err instanceof Error ? err.message : "无法生成海报"); });
+    return () => { current = false; };
+  }, [content, theme]);
+  useEffect(() => () => { if (image) URL.revokeObjectURL(image.url); }, [image]);
+
+  const choice = (label: string, active: boolean, choose: () => void) => <button key={label} type="button" aria-pressed={active}
+    className={"timeline-preset" + (active ? " active" : "")} onClick={choose}>{label}</button>;
+  return <section className="stat-chart poster">
+    <h2>分享海报</h2>
+    <div><div className="poster-options">
+      <div className="timeline-filters-row" role="group" aria-label="海报时间">{["", ...years].map(value => choice(value ? `${value} 年` : "全部", year === value, () => setYear(value)))}</div>
+      <div className="timeline-filters-row" role="group" aria-label="海报样式">{choice("纸感", theme === "light", () => setTheme("light"))}{choice("深空灰", theme === "dark", () => setTheme("dark"))}</div>
+      <label><input type="checkbox" checked={costs} onChange={event => setCosts(event.target.checked)} /> 显示花费</label>
+      <p className="stat-note">海报不包含地点、车牌和账号信息。</p>
+      <button type="button" className="btn" disabled={!image} onClick={() => image && saveFile(`nio-mate-${year || "all"}.png`, image.blob)}>保存图片</button>
+      {error && <p className="problem" role="alert">{error}</p>}
+    </div>{image && <img src={image.url} alt="海报预览" />}</div>
+  </section>;
+}
+
+export function AchievementsPage({ stamp }: { stamp: unknown }) {
+  const { data, error } = useLoaded(load, stamp);
+  const all = useMemo(() => data && badges(data), [data]);
+  if (error) return <p className="problem" role="alert">{error}</p>;
+  if (!data || !all) return <p className="muted" role="status">正在读取…</p>;
+  const earned = all.filter(badge => badge.day);
+  const records = personalRecords(data);
+  const steps = milestones(data);
+  if (!data.bills.length && !data.drives.length) return <p className="empty-state">有行程或补能记录后，纪录和徽章会显示在这里。</p>;
+  return <div className="statistics">
+    <section className="stat-chart">
+      <h2>徽章 {earned.length} / {all.length}</h2>
+      <ul className="badge-grid">{[...earned, ...all.filter(badge => !badge.day)].map(badge => <li key={badge.name} data-earned={badge.day ? true : undefined}>
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3l5.6 4.3 7-.5 1.7 6.8 6 3.7L41.6 24l2.7 6.7-6 3.7-1.7 6.8-7-.5L24 45l-5.6-4.3-7 .5-1.7-6.8-6-3.7L6.4 24l-2.7-6.7 6-3.7 1.7-6.8 7 .5z" /><path d="m16.5 24.5 5.2 5.2 10-11" /></svg>
+        <strong>{badge.name}</strong><span>{badge.condition}</span><small>{badge.day ? dayName(badge.day) : badge.progress ?? "未达成"}</small>
+      </li>)}</ul>
+    </section>
+    <div className="stat-charts">
+      {records.length > 0 && <section className="stat-chart cost-review"><h2>个人纪录</h2>
+        <dl>{records.map(row => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}<small>{dayName(row.day)}{row.note ? ` · ${row.note}` : ""}</small></dd></div>)}</dl></section>}
+      {steps.length > 0 && <section className="stat-chart cost-review"><h2>里程碑</h2>
+        <dl>{steps.map(row => <div key={row.label}><dt>{row.label}</dt><dd>{dayName(row.day)}</dd></div>)}</dl></section>}
+    </div>
+    <Poster data={data} />
+  </div>;
+}

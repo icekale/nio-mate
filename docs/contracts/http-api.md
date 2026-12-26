@@ -253,6 +253,9 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 行程分类 | `/api/drives?limit=`、`PUT /api/drives/{id}/label`、`GET` / `PUT /api/drive-rules` | 仅 Rust 核心 | `/api/drives` 每项附加 `startPlace`、`endPlace`、`category`、`categorySource`（`manual` / `rule`）、`note`；`limit` 默认 200，最大 100000。标签请求体为 `{ category: string \| null, note: string \| null }`，规则请求体为 `{ rules }`，整体替换。见 [sqlite.md](sqlite.md) §4.14.2。 |
 | 统计总览 | `/api/statistics`（GET） | 仅 Rust 核心 | 当前车辆按上海时区自然月汇总：`{ ok: true, statistics: { months, days, bills } }`。`months` 含充电 / 换电次数、电量与费用、行程次数 / 里程 / 时长 / 估算电耗、里程表首末读数；`days` 只列出有行程或补能的日期；`bills` 逐条列出充电和换电的日期、类型、地点与费用，`place` / `cost` 为 `null` 表示未记录（与 ¥0 不同）。加 `?vehicles=all` 时改为返回账号下每辆车：`{ ok: true, vehicles: [{ name, selected, statistics }] }`，`name` 为 `null` 表示该车已不在车辆列表中。该路由不进入 OpenAPI。 |
 | 电池 | `/api/battery`（GET） | 仅 Rust 核心 | `{ ok: true, battery: { days, dwellMinutes } }`。`days` 为每天的满电标准续航（电量 ≥30% 时按比例折算的中位数）与里程；`dwellMinutes` 为 10 档电量各停留的分钟数，超过 6 小时没有采样的间隔不计。 |
+| 地点 | `/api/places`（GET） | 仅 Rust 核心 | `{ ok: true, history: { places, routes } }`。停留按围栏归类，围栏外 200 米内算同一地点；`arrivals` 为北京时间每小时到达次数，`idleSoc` 为停放期间掉的电量百分点（不含充电）；`routes` 的 `from` / `to` 是 `places` 的下标。 |
+| 车位 | `/api/parking-spot`（GET / PUT / DELETE） | 仅 Rust 核心 | PUT `{ spot (≤80 字), photo? (JPEG data URL，≤1.5 MB) }`；GET 返回 `spot`，车辆移动后 `moved` 为 true。 |
+| 旅途 | `/api/journeys`（GET / PUT） | 仅 Rust 核心 | `{ journeys: [{ id, name (1–40 字), from, to (YYYY-MM-DD), note (≤500 字) }] }`，PUT 整体替换，最多 500 条。行程和补能按日期从现有记录中取。 |
 | 停车费 | `/api/parking`（GET） | 仅 Rust 核心 | `{ ok: true, parking: { records, months } }`。`records` 为设置了停车规则的围栏内的停留，新的在前；`months` 为每月停车费与月租合计。统计总览的 `months[].parkingCost` 取自这里。 |
 | 车辆状态 | `/api/vehicle-states` | Rust 核心 | 读 SQLite。 |
 | 软件更新 | `/api/software-updates` | Rust 核心 | 读 SQLite。 |
