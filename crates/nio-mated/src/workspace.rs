@@ -1,16 +1,27 @@
 use nio_api::{StoreWorkspace, WorkspaceHandler, WorkspaceRequest, WorkspaceResponse};
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PendingCheckin {
+    pub seq: u64,
+    pub submit: bool,
+}
+
 pub struct Triggers {
     pub vehicle: AtomicBool,
     pub change: AtomicBool,
     pub change_running: AtomicBool,
+    pub checkin: AtomicBool,
+    pub checkin_running: AtomicBool,
+    /// Queued checkin triggers (seq + submit flag), consumed one at a time by the checkin
+    /// scheduler so a trigger arriving during an in-flight run is never coalesced into it.
+    pub checkin_pending: Mutex<VecDeque<PendingCheckin>>,
     /// Sequence of quick-auth style vehicle trigger requests; the scheduler mirrors it
     /// into `vehicle_done_seq` after the triggered poll completes.
     pub vehicle_request_seq: AtomicU64,
@@ -20,6 +31,10 @@ pub struct Triggers {
     pub change_request_seq: AtomicU64,
     pub change_done_seq: AtomicU64,
     pub change_error: Mutex<Option<String>>,
+    /// Checkin trigger sequence, mirrored into `checkin_done_seq` by the checkin poller.
+    pub checkin_request_seq: AtomicU64,
+    pub checkin_done_seq: AtomicU64,
+    pub checkin_error: Mutex<Option<String>>,
     pub scheduler_active: AtomicBool,
 }
 
@@ -29,12 +44,18 @@ impl Default for Triggers {
             vehicle: AtomicBool::new(false),
             change: AtomicBool::new(false),
             change_running: AtomicBool::new(false),
+            checkin: AtomicBool::new(false),
+            checkin_running: AtomicBool::new(false),
+            checkin_pending: Mutex::new(VecDeque::new()),
             vehicle_request_seq: AtomicU64::new(0),
             vehicle_done_seq: AtomicU64::new(0),
             vehicle_error: Mutex::new(None),
             change_request_seq: AtomicU64::new(0),
             change_done_seq: AtomicU64::new(0),
             change_error: Mutex::new(None),
+            checkin_request_seq: AtomicU64::new(0),
+            checkin_done_seq: AtomicU64::new(0),
+            checkin_error: Mutex::new(None),
             scheduler_active: AtomicBool::new(false),
         }
     }
@@ -909,7 +930,12 @@ impl DaemonWorkspace {
                     "all": running_vehicle || running_change,
                     "vehicle": running_vehicle,
                     "change": running_change,
-                    "checkin": false,
+                    "checkin": flags.checkin.load(Ordering::Relaxed)
+                        || flags.checkin_running.load(Ordering::Relaxed)
+                        || flags
+                            .checkin_pending
+                            .lock()
+                            .is_ok_and(|pending| !pending.is_empty()),
                     "welfare": false,
                 },
                 "logs": logs,
@@ -989,6 +1015,40 @@ impl DaemonWorkspace {
         job
     }
 
+    fn checkin_job(&self, request: &WorkspaceRequest) -> crate::checkin::CheckinJob {
+        let login = request.scope.as_ref().and_then(|scope| scope.login.clone());
+        let data_dir =
+            crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
+        // Node `getAccountDir()`: parent of the vehicle data dir when a session is active.
+        let account_dir = if request.scope.is_some() {
+            data_dir
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| data_dir.clone())
+        } else {
+            data_dir.clone()
+        };
+        let profile = request
+            .scope
+            .as_ref()
+            .map(|scope| nio_core::canonical_profile(Some(scope.profile.as_str())).to_string());
+        let submit = request.headers.iter().any(|(key, value)| {
+            key.eq_ignore_ascii_case("x-nio-checkin") && value.trim() == "submit"
+        });
+        let mut job = crate::checkin::CheckinJob::new(
+            account_dir,
+            data_dir,
+            self.data_dir.clone(),
+            crate::change::job_env(&self.env_file),
+            profile,
+            self.sidecar_url.clone(),
+            now_ms(),
+        );
+        job.login = login;
+        job.submit = submit;
+        job
+    }
+
     fn trigger_target(&self, request: &WorkspaceRequest) -> Option<&'static str> {
         if request.method != "POST" {
             return None;
@@ -997,6 +1057,7 @@ impl DaemonWorkspace {
             "/trigger" | "/api/fetch-now" => Some("all"),
             "/trigger/vehicle" | "/api/fetch-vehicle" => Some("vehicle"),
             "/trigger/change" | "/api/fetch-change" => Some("change"),
+            "/trigger/checkin" | "/api/fetch-checkin" => Some("checkin"),
             _ => None,
         }
     }
@@ -1004,6 +1065,7 @@ impl DaemonWorkspace {
     async fn execute_trigger(
         target: &'static str,
         job: Option<crate::change::ChangeJob>,
+        checkin: Option<crate::checkin::CheckinJob>,
     ) -> WorkspaceResponse {
         let flags = triggers();
         if target == "all" || target == "vehicle" {
@@ -1011,6 +1073,15 @@ impl DaemonWorkspace {
         }
         if let Some(job) = job {
             return match crate::change::trigger_change(job).await {
+                Ok(_) => json_response(200, json!({"ok": true, "target": target, "at": now_ms()})),
+                Err(err) => json_response(
+                    500,
+                    json!({"ok": false, "target": target, "error": err.message}),
+                ),
+            };
+        }
+        if let Some(job) = checkin {
+            return match crate::checkin::trigger_checkin(job).await {
                 Ok(_) => json_response(200, json!({"ok": true, "target": target, "at": now_ms()})),
                 Err(err) => json_response(
                     500,
@@ -1039,7 +1110,8 @@ impl DaemonWorkspace {
                         || flags.change_running.load(Ordering::Relaxed),
                     "vehicle": flags.vehicle.load(Ordering::Relaxed),
                     "change": flags.change.load(Ordering::Relaxed) || flags.change_running.load(Ordering::Relaxed),
-                    "checkin": false,
+                    "checkin": flags.checkin.load(Ordering::Relaxed)
+                        || flags.checkin_running.load(Ordering::Relaxed),
                     "stock_watch": false,
                     "welfare": false
                 },
@@ -1245,7 +1317,8 @@ impl WorkspaceHandler for DaemonWorkspace {
         }
         if let Some(target) = self.trigger_target(&request) {
             let job = (target == "all" || target == "change").then(|| self.change_job(&request));
-            return Box::pin(async move { Self::execute_trigger(target, job).await });
+            let checkin = (target == "checkin").then(|| self.checkin_job(&request));
+            return Box::pin(async move { Self::execute_trigger(target, job, checkin).await });
         }
         if let Some(response) = self.handle_fetch_log(&request) {
             return Box::pin(async move { response });
@@ -1283,8 +1356,6 @@ fn is_sidecar_preferred(path: &str) -> bool {
             path,
             "/api/fetch-log"
                 | "/fetch-log"
-                | "/api/fetch-checkin"
-                | "/trigger/checkin"
                 | "/api/storage-files"
                 | "/api/tray"
                 | "/api/backup"
@@ -1348,5 +1419,75 @@ async fn proxy_sidecar(
             502,
             json!({"ok": false, "error": format!("sidecar_unreachable: {err}")}),
         )),
+    }
+}
+
+#[cfg(test)]
+mod checkin_job_tests {
+    use super::*;
+    use nio_api::WorkspaceScope;
+    use nio_auth::SavedLogin;
+    use nio_store::Store;
+
+    #[test]
+    fn checkin_job_uses_scope_login_dirs_and_submit_header() {
+        let root = std::env::temp_dir().join(format!("nio-ws-checkin-{}", nio_auth::random_uuid()));
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let store = Store::open_file(&root.join("nio-mate.db")).unwrap();
+        let ws = DaemonWorkspace::new_with_data_dir(
+            Arc::new(StoreWorkspace::new(store, "p", "v")),
+            root.join("config.env"),
+            root.join("card-layout.json"),
+            data.clone(),
+        );
+        let login = SavedLogin {
+            token: "tok_session_1234567890".into(),
+            expires_at: None,
+            user_id: "user-1".into(),
+            partition: None,
+            device_id: "device-1".into(),
+            profile: "profile-1".into(),
+            cars: Vec::new(),
+            vehicle_id: Some("vehicle-1".into()),
+            last_renewed_at: None,
+        };
+        let request = WorkspaceRequest {
+            method: "POST".into(),
+            path: "/api/fetch-checkin".into(),
+            query: String::new(),
+            headers: vec![("X-NIO-Checkin".into(), "submit".into())],
+            body: Vec::new(),
+            scope: Some(WorkspaceScope {
+                profile: "profile-1".into(),
+                vehicle_id: Some("vehicle-1".into()),
+                cars: Vec::new(),
+                login: Some(login),
+            }),
+        };
+        let job = ws.checkin_job(&request);
+        assert!(job.active_session());
+        assert!(job.submit);
+        assert_eq!(job.profile.as_deref(), Some("profile-1"));
+        assert_eq!(
+            job.login.as_ref().map(|l| l.token.as_str()),
+            Some("tok_session_1234567890")
+        );
+        assert_eq!(job.data_dir, root.join("profiles/profile-1/vehicle-1"));
+        assert_eq!(job.account_dir, root.join("profiles/profile-1"));
+        assert_eq!(job.db_dir, data);
+
+        // Without the submit header the same request only queries.
+        let mut query = request.clone();
+        query.headers.clear();
+        assert!(!ws.checkin_job(&query).submit);
+        // Unscoped requests use the base data dir for both account and vehicle files.
+        let mut unscoped = request.clone();
+        unscoped.scope = None;
+        let job = ws.checkin_job(&unscoped);
+        assert!(!job.active_session());
+        assert_eq!(job.account_dir, data);
+        assert_eq!(job.data_dir, data);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

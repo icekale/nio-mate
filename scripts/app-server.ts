@@ -340,6 +340,7 @@ export interface AppServerOptions {
   deferInitialTick?: boolean;
   skipVehicleScheduler?: boolean;
   skipChangeScheduler?: boolean;
+  skipCheckinScheduler?: boolean;
   onDataUpdated?: () => void;
 }
 
@@ -391,7 +392,7 @@ export function createAppServices(opts: AppServerOptions) {
       })
     : null;
 
-  const checkinScheduler = opts.enableScheduler
+  const checkinScheduler = opts.enableScheduler && !opts.skipCheckinScheduler
     ? startDailyCheckinScheduler(notify)
     : null;
 
@@ -409,7 +410,9 @@ export function createAppServices(opts: AppServerOptions) {
   if (opts.enableScheduler) {
     setOnVehicleFetchComplete(() => {
       notify();
-      void runCheckinIfDue().then(ran => { if (ran) notify(); });
+      if (!opts.skipCheckinScheduler) {
+        void runCheckinIfDue().then(ran => { if (ran) notify(); });
+      }
     });
     setOnChangeFetchComplete(notify);
   }
