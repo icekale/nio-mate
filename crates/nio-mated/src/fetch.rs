@@ -1,9 +1,10 @@
 use crate::sidecar::SidecarRunner;
+use crate::workspace::{set_schedule, triggers, SlotSchedule};
 use crate::{persist, DaemonConfig};
 use nio_api::{AppState, Phase};
 use nio_auth::{SavedLogin, SessionMachine, WebLogin};
 use nio_fetch::client::{Renewer, SessionClient, Transport};
-use nio_fetch::poll::{remaining_poll_sec, vehicle_poll_info};
+use nio_fetch::poll::vehicle_poll_info;
 use nio_fetch::{vehicle_url, widget_url};
 use nio_store::Store;
 use serde_json::Value;
@@ -77,14 +78,49 @@ pub struct PollOutcome {
     pub source: &'static str,
 }
 
-/// One vehicle poll: REST status with widget fallback, renewal on auth errors, persistence
-/// and session update. `transport` and `renewer` are injected for tests.
+/// Runs one vehicle poll and records its outcome in the vehicle's fetch log.
 pub async fn poll_vehicle<T: Transport, R: Renewer>(
     config: &DaemonConfig,
     state: &Arc<AppState>,
     transport: &T,
     renewer: &mut R,
 ) -> Result<PollOutcome, String> {
+    let log_dir = {
+        let core = state.core.lock().unwrap();
+        (core.session.phase == Phase::Idle && core.session.has_active_account())
+            .then(|| core.session.account())
+            .flatten()
+            .map(|account| {
+                crate::vehicle_extra::resolve_extra_data_dir(
+                    &config.data_dir.join("data"),
+                    &account.login.profile,
+                    account.login.vehicle_id.as_deref(),
+                )
+            })
+    };
+    if let Some(dir) = log_dir.as_deref() {
+        crate::vehicle_log::started(dir);
+    }
+    let result = poll_vehicle_inner(config, state, transport, renewer).await;
+    if let Some(dir) = log_dir.as_deref() {
+        match &result {
+            Ok((outcome, payload, url)) => {
+                crate::vehicle_log::succeeded(dir, &outcome.snapshot, payload, url);
+            }
+            Err(message) => crate::vehicle_log::failed(dir, message),
+        }
+    }
+    result.map(|(outcome, _, _)| outcome)
+}
+
+/// One vehicle poll: REST status with widget fallback, renewal on auth errors, persistence
+/// and session update. `transport` and `renewer` are injected for tests.
+async fn poll_vehicle_inner<T: Transport, R: Renewer>(
+    config: &DaemonConfig,
+    state: &Arc<AppState>,
+    transport: &T,
+    renewer: &mut R,
+) -> Result<(PollOutcome, Value, String), String> {
     let now = now_ms();
     let account = {
         let core = state.core.lock().unwrap();
@@ -113,17 +149,17 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
     };
     let headers = BTreeMap::new();
     let mut source = "status";
-    let url = vehicle_url(&vehicle_id)
+    let mut url = vehicle_url(&vehicle_id)
         .map_err(|e| e.to_string())?
         .to_string();
     let mut fetched = client.fetch(&url, "GET", &headers, None, renewer).await;
     if let Err(err) = &fetched {
         if !err.message.contains("请先登录") {
             source = "widget";
-            let widget = widget_url(&vehicle_id)
+            url = widget_url(&vehicle_id)
                 .map_err(|e| e.to_string())?
                 .to_string();
-            fetched = client.fetch(&widget, "GET", &headers, None, renewer).await;
+            fetched = client.fetch(&url, "GET", &headers, None, renewer).await;
         }
     }
     let (response, payload) = fetched.map_err(|e| e.message)?;
@@ -140,11 +176,11 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
     };
     if source == "status" && failed(&payload) {
         source = "widget";
-        let widget = widget_url(&vehicle_id)
+        url = widget_url(&vehicle_id)
             .map_err(|e| e.to_string())?
             .to_string();
         let (widget_response, widget_payload) = client
-            .fetch(&widget, "GET", &headers, None, renewer)
+            .fetch(&url, "GET", &headers, None, renewer)
             .await
             .map_err(|e| e.message)?;
         if widget_response.status >= 400 {
@@ -241,11 +277,12 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
             }
         }
     }
-    Ok(PollOutcome {
+    let outcome = PollOutcome {
         snapshot: persisted.snapshot,
         renewed,
         source,
-    })
+    };
+    Ok((outcome, alert_payload, url))
 }
 
 fn read_vehicle_state(data_dir: &std::path::Path) -> Option<i64> {
@@ -463,6 +500,7 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
         let Some((profile, login_vehicle, login, account_state)) = account else {
             identity = None;
             last_started_at = None;
+            set_schedule(&flags.change_schedule, SlotSchedule::default());
             if triggered {
                 if let Ok(mut error) = flags.change_error.lock() {
                     *error = Some("请先登录蔚来账号".to_string());
@@ -483,24 +521,26 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
             crate::vehicle_extra::resolve_extra_data_dir(&db_dir, &profile, Some(&vehicle_id));
         let env = crate::change::job_env(&env_file_path(&config, &profile));
         let now = now_ms();
-        let due = if triggered {
-            true
-        } else if !crate::change::change_configured(&env, true) {
-            false
-        } else {
-            let interval = nio_fetch::poll::change_poll_interval_sec(&env);
-            let not_too_soon = last_started_at.is_none_or(|at| now - at >= interval as i64 * 1000);
-            not_too_soon
-                && nio_fetch::poll::remaining_poll_sec(
-                    last_success(&files_dir, "last-fetch-change.json"),
-                    interval,
-                    now,
-                )
-                .is_none()
+        let interval = nio_fetch::poll::change_poll_interval_sec(&env) as i64;
+        let schedule_at = |next_at: i64| SlotSchedule {
+            next_at: Some(next_at),
+            interval_sec: Some(interval),
+            detail: None,
         };
-        if !due {
+        let configured = crate::change::change_configured(&env, true);
+        let next_at = last_success(&files_dir, "last-fetch-change.json")
+            .max(last_started_at)
+            .map_or(now, |at| at + interval * 1000);
+        if !triggered && (!configured || now < next_at) {
+            let schedule = if configured {
+                schedule_at(next_at)
+            } else {
+                SlotSchedule::default()
+            };
+            set_schedule(&flags.change_schedule, schedule);
             continue;
         }
+        set_schedule(&flags.change_schedule, schedule_at(now + interval * 1000));
         last_started_at = Some(now);
         flags.change_running.store(true, Ordering::SeqCst);
         let hook_profile = profile.clone();
@@ -646,6 +686,12 @@ async fn checkin_scheduler_tick(
                 last_run_at.is_none_or(|at| now - at >= crate::checkin::CHECKIN_RETRY_COOLDOWN_MS);
             retry_floor && crate::checkin::should_run_checkin_now(&account_dir, now, &env)
         };
+        let schedule = if has_login {
+            crate::checkin::checkin_schedule(&account_dir, now, *last_run_at, &env)
+        } else {
+            SlotSchedule::default()
+        };
+        set_schedule(&flags.checkin_schedule, schedule);
         if !due {
             return;
         }
@@ -1013,7 +1059,6 @@ async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>
 
 pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
     let runner = Arc::new(config.sidecar.clone());
-    let env: BTreeMap<String, String> = std::env::vars().collect();
     crate::workspace::triggers()
         .scheduler_active
         .store(true, Ordering::SeqCst);
@@ -1041,6 +1086,7 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
     let extra_running = Arc::new(AtomicBool::new(false));
     let mut extra_identity: Option<String> = None;
     let mut last_extra_at: Option<i64> = None;
+    let mut last_attempt_at: Option<i64> = None;
     loop {
         if cancel.load(Ordering::Relaxed) {
             return;
@@ -1071,22 +1117,27 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             }
             extra_identity = None;
             last_extra_at = None;
+            last_attempt_at = None;
+            set_schedule(&triggers().vehicle_schedule, SlotSchedule::default());
             continue;
         }
         let now = now_ms();
-        let identity = {
+        let (profile, identity) = {
             let core = state.core.lock().unwrap();
-            core.session.account().map(|account| {
-                format!(
-                    "{}\u{0}{}",
-                    account.login.profile,
-                    account.login.vehicle_id.as_deref().unwrap_or("")
-                )
-            })
+            core.session
+                .account()
+                .map(|account| {
+                    let profile = account.login.profile.clone();
+                    let vehicle = account.login.vehicle_id.as_deref().unwrap_or("");
+                    let identity = format!("{profile}\u{0}{vehicle}");
+                    (profile, Some(identity))
+                })
+                .unwrap_or_default()
         };
         if extra_identity != identity {
             extra_identity = identity;
             last_extra_at = None;
+            last_attempt_at = None;
         }
         let extra_due =
             last_extra_at.is_none_or(|at| now - at >= crate::vehicle_extra::EXTRA_INTERVAL_MS);
@@ -1134,24 +1185,36 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             });
         }
         let data_dir = config.data_dir.join("data");
-        if !triggered {
-            let info = vehicle_poll_info(
-                &env,
-                read_vehicle_state(&data_dir),
-                read_fota(&data_dir),
-                now,
-                nio_fetch::poll::shanghai_offset(),
-            );
-            if remaining_poll_sec(
-                last_success(&data_dir, "last-fetch.json"),
-                info.interval_sec,
-                now,
-            )
-            .is_some()
-            {
-                continue;
-            }
+        // Re-read config.env each time so interval changes apply without a restart.
+        let info = vehicle_poll_info(
+            &crate::change::job_env(&env_file_path(&config, &profile)),
+            read_vehicle_state(&data_dir),
+            read_fota(&data_dir),
+            now,
+            nio_fetch::poll::shanghai_offset(),
+        );
+        let interval_ms = info.interval_sec as i64 * 1000;
+        let schedule_at = |next_at: i64| SlotSchedule {
+            next_at: Some(next_at),
+            interval_sec: Some(info.interval_sec as i64),
+            detail: Some(format!(
+                "策略 {} · 间隔 {}s",
+                crate::workspace::poll_label(info.reason),
+                info.interval_sec
+            )),
+        };
+        // Wait a full interval after failures too: a failed poll leaves no success timestamp,
+        // so going by the last success alone would retry every second.
+        let next_at = last_success(&data_dir, "last-fetch.json")
+            .max(last_attempt_at)
+            .map_or(now, |at| at + interval_ms);
+        if !triggered && now < next_at {
+            set_schedule(&triggers().vehicle_schedule, schedule_at(next_at));
+            continue;
         }
+        last_attempt_at = Some(now);
+        set_schedule(&triggers().vehicle_schedule, schedule_at(now + interval_ms));
+        triggers().vehicle_running.store(true, Ordering::SeqCst);
         let config_clone = config.clone();
         let state_clone = state.clone();
         let runner_clone = runner.clone();
@@ -1191,6 +1254,7 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             })
         })
         .await;
+        triggers().vehicle_running.store(false, Ordering::SeqCst);
         if triggered {
             let flags = crate::workspace::triggers();
             let outcome = match outcome {
@@ -1210,7 +1274,7 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workspace::{triggers, PendingCheckin, PendingWelfare};
+    use crate::workspace::{PendingCheckin, PendingWelfare};
     use std::path::{Path, PathBuf};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
