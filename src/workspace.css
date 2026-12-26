@@ -295,7 +295,7 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .stat-stations summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stat-stations details[open] summary span { white-space: normal; }
 .stat-stations small { font-size: 12px; color: var(--muted); }
-.stat-stations i { grid-column: 1 / -1; height: 6px; border-radius: 0 4px 4px 0; background: var(--stat-swap); }
+.stat-stations summary > i { grid-column: 1 / -1; height: 6px; border-radius: 0 4px 4px 0; background: var(--stat-swap); }
 .stat-stations ul { margin: 8px 0 4px; padding: 0 8px 0 12px; max-height: 216px; overflow-y: auto; list-style: none; display: grid; gap: 6px; border-left: 2px solid var(--stroke); }
 .stat-stations + button { margin-top: 14px; }
 .places-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
@@ -333,6 +333,7 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .parking-spot form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .parking-spot input[type="text"] { flex: 1 1 180px; min-width: 0; font: inherit; color: var(--text); background: transparent; border: 1px solid var(--stroke); border-radius: 8px; padding: 6px 10px; }
 .parking-spot input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.parking-spot label.btn { display: inline-flex; align-items: center; }
 .parking-spot label.btn:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
 .spot-saved { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; }
 .spot-saved img { max-width: 200px; max-height: 150px; border-radius: 8px; }

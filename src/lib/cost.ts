@@ -12,6 +12,8 @@ export interface CostReview {
   /** 没有费用记录、因而未计入合计的次数 */
   missing: number;
   perMonth: number | null;
+  /** 从有行程记录那天算起；里程太短时一两次补能就会左右结果，不显示 */
+  perHundredKm: number | null;
   highest: EnergyBill | null;
   /** 与等长的上一期相比；任一期不完整时为 null */
   change: { since: string; difference: number; percent: number } | null;
@@ -34,6 +36,11 @@ export function costReview(stats: VehicleStatistics, year: string | null, today 
   const total = known.length || parking ? sum(known) + parking : null;
   const days = daysBetween(first, last);
 
+  const driven = stats.days.filter(row => row.driveCount && row.day >= first && row.day <= last);
+  const km = driven.reduce((sum, row) => sum + row.driveDistanceKm, 0);
+  const meanwhile = driven.length ? bills.filter(bill => bill.day >= driven[0].day) : [];
+  const measurable = km >= 500 && meanwhile.length > 0 && meanwhile.every(bill => bill.cost !== null);
+
   let change: CostReview["change"] = null;
   if (year) {
     const before = String(Number(year) - 1);
@@ -46,6 +53,7 @@ export function costReview(stats: VehicleStatistics, year: string | null, today 
   }
   return {
     total, parts: parts.filter(part => part.cost > 0), missing: bills.length - known.length,
+    perHundredKm: measurable ? sum(meanwhile) / km * 100 : null,
     perMonth: total !== null && days >= 60 ? total / (days / 30.44) : null,
     highest: known.reduce<EnergyBill | null>((best, bill) => bill.cost! > (best?.cost ?? 0) ? bill : best, null),
     change,

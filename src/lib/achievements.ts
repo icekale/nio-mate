@@ -102,7 +102,7 @@ export function badges({ drives, bills }: OwnerData): Badge[] {
   const index = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5));
   const streak = months.find((month, i) => i >= 11 && index(month) - index(months[i - 11]) === 11);
   add("全年无休", "连续 12 个月都有换电", streak && swaps.find(bill => bill.day.startsWith(streak))?.day);
-  add("白得一电", "有一次 ¥0 的补能", bills.find(bill => bill.cost === 0)?.day);
+  add("白得一电", "有一次 ¥0 的换电", swaps.find(bill => bill.cost === 0)?.day);
 
   trip("启程", "记录第一次行程", () => true);
   trip("说走就走", "单次行驶 200 km", drive => drivenKm(drive) >= 200);
