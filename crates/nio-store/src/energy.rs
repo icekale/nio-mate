@@ -758,6 +758,16 @@ fn is_eligible_swap_order(order: &Value) -> bool {
     status == "100" || status == "1000" || name.contains("完成") || name.contains("已支付")
 }
 
+/// The car an order belongs to. The `default` scope is not a real car and takes every order.
+fn order_vehicle<'a>(order: &'a Value, vehicle_id: &'a str) -> &'a str {
+    order
+        .get("vehicleId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty() && vehicle_id != nio_core::DEFAULT_VEHICLE)
+        .unwrap_or(vehicle_id)
+}
+
 fn parse_order_cost(order: &Value) -> Option<f64> {
     match order.get("priceCash") {
         Some(Value::String(raw)) => {
@@ -1536,27 +1546,85 @@ impl Store {
         })
     }
 
+    /// Turns the profile's battery swap orders into sessions of the car each order names. Orders
+    /// without a car count for `vehicle_id`.
     pub fn sync_swap_orders_from_db(
         &self,
         profile: &str,
         vehicle_id: &str,
         now: i64,
     ) -> Result<SwapSyncResult> {
-        let orders: Vec<Value> = self
-            .load_profile_orders(profile)?
-            .into_iter()
-            .filter(|order| {
-                order.get("orderType").and_then(Value::as_str) == Some("pe_shaman_change")
-            })
-            .collect();
-        if orders.is_empty() {
-            return Ok(SwapSyncResult::default());
+        let mut owners: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+        for order in self.load_profile_orders(profile)? {
+            if order.get("orderType").and_then(Value::as_str) == Some("pe_shaman_change") {
+                let owner = order_vehicle(&order, vehicle_id).to_string();
+                owners.entry(owner).or_default().push(order);
+            }
         }
-        let result = self.sync_swap_orders_tx(profile, vehicle_id, &orders, now)?;
-        if result.upserted > 0 {
-            self.recompute_energy_costs(profile, vehicle_id, now)?;
+        self.reassign_foreign_swaps(profile)?;
+        let mut total = SwapSyncResult::default();
+        for (owner, orders) in &owners {
+            let result = self.sync_swap_orders_tx(profile, owner, orders, now)?;
+            if result.upserted > 0 {
+                self.recompute_energy_costs(profile, owner, now)?;
+            }
+            total.upserted += result.upserted;
+            total.merged += result.merged;
+            total.ignored += result.ignored;
         }
-        Ok(result)
+        Ok(total)
+    }
+
+    /// Earlier versions booked every order of the account on the selected car. Moves such sessions
+    /// to the car the order names, keeping costs and notes entered by hand. The battery readings
+    /// came from the wrong car, so they are dropped. Returns how many sessions were wrong.
+    fn reassign_foreign_swaps(&self, profile: &str) -> Result<usize> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.id, s.order_no, CASE WHEN json_valid(o.json)
+                    THEN CAST(json_extract(o.json, '$.vehicleId') AS TEXT) END AS owner
+             FROM energy_sessions s
+             JOIN orders o ON o.profile = s.profile AND o.order_no = s.order_no
+             WHERE s.profile = ?1 AND s.vehicle_id <> ?2
+               AND COALESCE(owner, '') <> '' AND owner <> s.vehicle_id",
+        )?;
+        let wrong = stmt
+            .query_map(params![profile, nio_core::DEFAULT_VEHICLE], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?
+            .collect::<rusqlite::Result<Vec<(String, String, String)>>>()?;
+        if wrong.is_empty() {
+            return Ok(0);
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        for (id, order_no, owner) in &wrong {
+            let target = format!("swap:{profile}:{owner}:{order_no}");
+            tx.execute(
+                "DELETE FROM energy_samples WHERE session_id = ?1",
+                params![id],
+            )?;
+            tx.execute(
+                "UPDATE energy_sessions SET
+                    manual_cost = COALESCE(manual_cost,
+                        (SELECT manual_cost FROM energy_sessions WHERE id = ?1)),
+                    notes = COALESCE(notes, (SELECT notes FROM energy_sessions WHERE id = ?1))
+                 WHERE id = ?2",
+                params![id, target],
+            )?;
+            tx.execute(
+                "UPDATE OR IGNORE energy_sessions SET
+                    id = ?2, vehicle_id = ?3, source = 'swap_order', start_soc = NULL,
+                    end_soc = NULL, start_range_km = NULL, end_range_km = NULL,
+                    start_mileage = NULL, end_mileage = NULL, energy_kwh = NULL,
+                    energy_source = 'none', max_power_w = NULL, lat = NULL, lng = NULL,
+                    geofence_id = NULL, geofence_name = NULL, geofence_cost = NULL
+                 WHERE id = ?1",
+                params![id, target, owner],
+            )?;
+            // Still there when the right car already had this order.
+            tx.execute("DELETE FROM energy_sessions WHERE id = ?1", params![id])?;
+        }
+        tx.commit()?;
+        Ok(wrong.len())
     }
 
     fn sync_swap_orders_tx(
@@ -2113,6 +2181,9 @@ impl Store {
         vehicle_id: &str,
         now: i64,
     ) -> Result<()> {
+        if self.reassign_foreign_swaps(profile)? > 0 {
+            self.sync_swap_orders_from_db(profile, vehicle_id, now)?;
+        }
         let session_count: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM energy_sessions WHERE profile = ?1 AND vehicle_id = ?2",
             params![profile, vehicle_id],
@@ -2129,16 +2200,7 @@ impl Store {
             self.sync_energy_from_positions(profile, vehicle_id, None, now)?;
         }
         if fingerprint.orders_count > 0 {
-            let orders: Vec<Value> = self
-                .load_profile_orders(profile)?
-                .into_iter()
-                .filter(|order| {
-                    order.get("orderType").and_then(Value::as_str) == Some("pe_shaman_change")
-                })
-                .collect();
-            if !orders.is_empty() {
-                self.sync_swap_orders_tx(profile, vehicle_id, &orders, now)?;
-            }
+            self.sync_swap_orders_from_db(profile, vehicle_id, now)?;
         }
         self.conn.execute(
             "INSERT INTO energy_backfill_state
