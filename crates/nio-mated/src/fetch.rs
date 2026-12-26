@@ -394,7 +394,7 @@ fn persist_rotated_login(state: &AppState, profile: &str, prior_token: &str, nex
 /// Renewal provider for active-session gateway requests (change / checkin). Reuses the same
 /// sidecar/desktop renewal path as vehicle polling and persists a rotated login back into the
 /// daemon session.
-fn session_renew_hook(
+pub(crate) fn session_renew_hook(
     state: Arc<AppState>,
     profile: String,
     account_state: Option<Value>,
@@ -712,6 +712,175 @@ async fn checkin_scheduler_tick(
     }
 }
 
+/// Welfare loop: runs concurrently with the vehicle/change/checkin loops, honours
+/// `triggers().welfare` wake-ups and checks every `WELFARE_INTERVAL_MS` (mirrors
+/// `startWelfareScheduler` in `scripts/fetch-welfare.ts`).
+async fn run_welfare_scheduler(
+    config: DaemonConfig,
+    state: Arc<AppState>,
+    cancel: Arc<AtomicBool>,
+) {
+    let mut identity: Option<String> = None;
+    let mut last_run_at: Option<i64> = None;
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+    }
+}
+
+/// One welfare scheduler tick: consumes at most one queued trigger (or runs the scheduled
+/// snapshot when the interval elapsed) and spawns the run.
+async fn welfare_scheduler_tick(
+    config: &DaemonConfig,
+    state: &Arc<AppState>,
+    identity: &mut Option<String>,
+    last_run_at: &mut Option<i64>,
+) {
+    let sidecar_url = crate::change::sidecar_url_from_env();
+    let runner = Arc::new(config.sidecar.clone());
+    let db_dir = config.data_dir.join("data");
+    {
+        let flags = crate::workspace::triggers();
+        if flags.welfare_running.load(Ordering::SeqCst) {
+            return;
+        }
+        let pending = flags
+            .welfare_pending
+            .lock()
+            .ok()
+            .and_then(|mut queue| queue.pop_front());
+        let triggered = pending.is_some();
+        if triggered {
+            flags.welfare.store(false, Ordering::SeqCst);
+        }
+        let account = {
+            let core = state.core.lock().unwrap();
+            if core.session.phase == Phase::Idle && core.session.has_active_account() {
+                core.session.account().map(|a| {
+                    (
+                        a.login.profile.clone(),
+                        a.login.vehicle_id.clone(),
+                        a.login.clone(),
+                        Some(a.state.clone()),
+                    )
+                })
+            } else {
+                None
+            }
+        };
+        let env_profile = account
+            .as_ref()
+            .map(|(profile, _, _, _)| profile.clone())
+            .unwrap_or_else(|| config.profile.clone());
+        let env = crate::change::job_env(&env_file_path(config, &env_profile));
+        let (account_dir, data_dir) = match account.as_ref() {
+            Some((profile, vehicle_id, _, _)) => {
+                checkin_account_dirs(&db_dir, profile, vehicle_id.as_deref())
+            }
+            None => (db_dir.clone(), db_dir.clone()),
+        };
+        let active_session = account.is_some();
+        // welfare.json is account-scoped: switching vehicles must not reset the schedule.
+        let id = match account.as_ref() {
+            Some((profile, _, _, _)) => profile.clone(),
+            None => "env".to_string(),
+        };
+        if identity.as_deref() != Some(id.as_str()) {
+            *identity = Some(id);
+            *last_run_at = None;
+        }
+        let now = now_ms();
+        let has_login = crate::welfare::has_welfare_login(&env, active_session);
+        if let Ok(mut detail) = flags.welfare_schedule_detail.lock() {
+            *detail = Some(if has_login {
+                crate::welfare::welfare_schedule_detail(&env)
+            } else {
+                "登录后自动检查签到与福利任务".to_string()
+            });
+        }
+        let next_at = (*last_run_at).unwrap_or(now) + crate::welfare::WELFARE_INTERVAL_MS;
+        flags.welfare_next_at.store(next_at, Ordering::SeqCst);
+        let due = if triggered {
+            true
+        } else if !has_login {
+            false
+        } else {
+            last_run_at.is_none_or(|at| now - at >= crate::welfare::WELFARE_INTERVAL_MS)
+        };
+        if !due {
+            return;
+        }
+        if triggered && !has_login {
+            if let Ok(mut error) = flags.welfare_error.lock() {
+                *error = Some("请先登录蔚来账号或配置签到 Token".to_string());
+            }
+            if let Some(pending) = pending {
+                flags
+                    .welfare_done_seq
+                    .fetch_max(pending.seq, Ordering::SeqCst);
+            }
+            return;
+        }
+        *last_run_at = Some(now);
+        let run_seq = pending.map(|pending| pending.seq);
+        flags.welfare_running.store(true, Ordering::SeqCst);
+        let (profile, login, account_state) = match account {
+            Some((profile, _, login, account_state)) => (Some(profile), Some(login), account_state),
+            None => (None, None, None),
+        };
+        let hook_profile = profile.clone().unwrap_or_else(|| config.profile.clone());
+        let mut job = crate::welfare::WelfareJob::new(
+            account_dir,
+            data_dir,
+            db_dir.clone(),
+            env,
+            profile,
+            sidecar_url.clone(),
+            now,
+        );
+        job.login = login;
+        if job.login.is_some() {
+            job.renew = Some(session_renew_hook(
+                state.clone(),
+                hook_profile,
+                account_state,
+                runner.clone(),
+            ));
+        }
+        tokio::spawn(async move {
+            let log_url = job.sidecar_url.clone();
+            let result = crate::welfare::run_welfare_once(job).await;
+            if let Err(err) = &result {
+                crate::welfare::post_welfare_fetch_log(
+                    log_url.as_deref(),
+                    "error",
+                    &format!("福利检查失败：{err}"),
+                    Some(&serde_json::json!({
+                        "kind": "welfare",
+                        "result": "error",
+                        "reason": err,
+                    })),
+                )
+                .await;
+            }
+            let flags = crate::workspace::triggers();
+            if let Ok(mut error) = flags.welfare_error.lock() {
+                *error = result.as_ref().err().cloned();
+            }
+            flags.welfare_running.store(false, Ordering::SeqCst);
+            if let Some(seq) = run_seq {
+                flags.welfare_done_seq.fetch_max(seq, Ordering::SeqCst);
+            }
+        });
+    }
+}
+
 pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
     let runner = Arc::new(config.sidecar.clone());
     let env: BTreeMap<String, String> = std::env::vars().collect();
@@ -725,6 +894,11 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         cancel.clone(),
     ));
     let _checkin_scheduler = tokio::spawn(run_checkin_scheduler(
+        config.clone(),
+        state.clone(),
+        cancel.clone(),
+    ));
+    let _welfare_scheduler = tokio::spawn(run_welfare_scheduler(
         config.clone(),
         state.clone(),
         cancel.clone(),
@@ -901,7 +1075,7 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workspace::{triggers, PendingCheckin};
+    use crate::workspace::{triggers, PendingCheckin, PendingWelfare};
     use std::path::{Path, PathBuf};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
@@ -929,6 +1103,18 @@ mod tests {
             vehicle_id: vehicle_id.into(),
             sidecar: SidecarRunner::from_env(),
         }
+    }
+
+    fn reset_welfare_triggers() {
+        let flags = triggers();
+        flags.welfare.store(false, Ordering::SeqCst);
+        flags.welfare_running.store(false, Ordering::SeqCst);
+        flags.welfare_request_seq.store(0, Ordering::SeqCst);
+        flags.welfare_done_seq.store(0, Ordering::SeqCst);
+        flags.welfare_pending.lock().unwrap().clear();
+        flags.welfare_error.lock().unwrap().take();
+        flags.welfare_next_at.store(0, Ordering::SeqCst);
+        flags.welfare_schedule_detail.lock().unwrap().take();
     }
 
     fn reset_checkin_triggers() {
@@ -1302,6 +1488,304 @@ mod tests {
                 .token,
             "tok_new_1234567890"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn welfare_trigger_during_inflight_run_waits_for_its_own_run() {
+        let _guard = LOCK.lock().await;
+        let root = test_root("welfare-inflight");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let requests = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let first_seen = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let server_requests = requests.clone();
+        let server_seen = first_seen.clone();
+        let server_release = release.clone();
+        let server = tokio::spawn(async move {
+            for idx in 0..14 {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let request = read_http_request(&mut socket).await;
+                server_requests.lock().unwrap().push(request);
+                if idx == 0 {
+                    server_seen.notify_one();
+                    server_release.notified().await;
+                }
+                write_response(&mut socket, 200, r#"{"result_code":"success","data":{}}"#).await;
+            }
+        });
+        write_env_file(
+            &root,
+            "default",
+            &format!(
+                "NIO_CHECKIN_ACCESS_TOKEN=tok_test_1234567890\nNIO_WELFARE_GATEWAY_ORIGIN=http://{addr}\nNIO_NOTIFY_WEBHOOK=\n"
+            ),
+        );
+        let config = test_config(&root, "default", "default");
+        let state = crate::build_daemon_state(&config).unwrap();
+        reset_welfare_triggers();
+        let flags = triggers();
+        flags.scheduler_active.store(true, Ordering::SeqCst);
+
+        let seq1 = flags.welfare_request_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        flags
+            .welfare_pending
+            .lock()
+            .unwrap()
+            .push_back(PendingWelfare { seq: seq1 });
+        flags.welfare.store(true, Ordering::SeqCst);
+        let mut identity = None;
+        let mut last_run_at = None;
+        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        tokio::time::timeout(Duration::from_secs(5), first_seen.notified())
+            .await
+            .unwrap();
+
+        // A second refresh arrives while the first run is still in flight.
+        let seq2 = flags.welfare_request_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        flags
+            .welfare_pending
+            .lock()
+            .unwrap()
+            .push_back(PendingWelfare { seq: seq2 });
+        flags.welfare.store(true, Ordering::SeqCst);
+        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        assert!(flags.welfare_running.load(Ordering::SeqCst));
+        assert_eq!(flags.welfare_done_seq.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            flags.welfare_pending.lock().unwrap().front().map(|p| p.seq),
+            Some(seq2)
+        );
+
+        // Completing the first run acknowledges only seq1, never the queued trigger.
+        release.notify_one();
+        wait_until(|| flags.welfare_done_seq.load(Ordering::SeqCst) >= seq1).await;
+        assert_eq!(flags.welfare_done_seq.load(Ordering::SeqCst), seq1);
+        assert!(!flags.welfare_running.load(Ordering::SeqCst));
+        assert_eq!(
+            flags.welfare_pending.lock().unwrap().front().map(|p| p.seq),
+            Some(seq2)
+        );
+
+        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        wait_until(|| flags.welfare_done_seq.load(Ordering::SeqCst) >= seq2).await;
+        assert_eq!(flags.welfare_done_seq.load(Ordering::SeqCst), seq2);
+        assert!(flags.welfare_pending.lock().unwrap().is_empty());
+        assert!(
+            flags.welfare_error.lock().unwrap().is_none(),
+            "error: {:?}",
+            flags.welfare_error.lock().unwrap()
+        );
+        wait_until(|| requests.lock().unwrap().len() >= 14).await;
+        server.await.unwrap();
+        let captured = requests.lock().unwrap().clone();
+        assert_eq!(captured.len(), 14);
+        assert!(captured[0].starts_with("GET /moat/10086/n/c/user/checkin/info "));
+        assert!(captured[0]
+            .to_lowercase()
+            .contains("authorization: bearer tok_test_1234567890"));
+        let welfare: Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join("data/data/welfare.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(welfare["snapshot"]["ok"], true);
+        reset_welfare_triggers();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn welfare_trigger_without_login_reports_node_message_and_acknowledges() {
+        let _guard = LOCK.lock().await;
+        let root = test_root("welfare-no-login");
+        write_env_file(&root, "default", "NIO_NOTIFY_WEBHOOK=\n");
+        let config = test_config(&root, "default", "default");
+        let state = crate::build_daemon_state(&config).unwrap();
+        reset_welfare_triggers();
+        let flags = triggers();
+        let seq = flags.welfare_request_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        flags
+            .welfare_pending
+            .lock()
+            .unwrap()
+            .push_back(PendingWelfare { seq });
+        flags.welfare.store(true, Ordering::SeqCst);
+        let mut identity = None;
+        let mut last_run_at = None;
+        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        assert_eq!(flags.welfare_done_seq.load(Ordering::SeqCst), seq);
+        assert_eq!(
+            flags.welfare_error.lock().unwrap().as_deref(),
+            Some("请先登录蔚来账号或配置签到 Token")
+        );
+        assert!(!flags.welfare_running.load(Ordering::SeqCst));
+        assert!(flags.welfare_pending.lock().unwrap().is_empty());
+        reset_welfare_triggers();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn trigger_welfare_with_scheduler_active_completes_through_tick() {
+        let _guard = LOCK.lock().await;
+        let root = test_root("welfare-trigger");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            for _ in 0..7 {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let _ = read_http_request(&mut socket).await;
+                write_response(&mut socket, 200, r#"{"result_code":"success","data":{}}"#).await;
+            }
+        });
+        write_env_file(
+            &root,
+            "default",
+            &format!("NIO_CHECKIN_ACCESS_TOKEN=tok_test_1234567890\nNIO_WELFARE_GATEWAY_ORIGIN=http://{addr}\n"),
+        );
+        let config = test_config(&root, "default", "default");
+        let state = crate::build_daemon_state(&config).unwrap();
+        reset_welfare_triggers();
+        let flags = triggers();
+        flags.scheduler_active.store(true, Ordering::SeqCst);
+        let now = now_ms();
+        let db_dir = config.data_dir.join("data");
+        let job = crate::welfare::WelfareJob::new(
+            db_dir.clone(),
+            db_dir.clone(),
+            db_dir,
+            BTreeMap::new(),
+            None,
+            None,
+            now,
+        );
+        let trigger = tokio::spawn(crate::welfare::trigger_welfare(job));
+        wait_until(|| !flags.welfare_pending.lock().unwrap().is_empty()).await;
+        let mut identity = None;
+        let mut last_run_at = None;
+        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        let snapshot = tokio::time::timeout(Duration::from_secs(5), trigger)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        server.await.unwrap();
+        assert!(snapshot.ok);
+        assert_eq!(flags.welfare_done_seq.load(Ordering::SeqCst), 1);
+        assert_eq!(flags.welfare_error.lock().unwrap().as_deref(), None);
+        reset_welfare_triggers();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn welfare_scheduler_respects_interval_identity_and_no_login() {
+        let _guard = LOCK.lock().await;
+        let root = test_root("welfare-interval");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let requests = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let server_requests = requests.clone();
+        let server = tokio::spawn(async move {
+            for _ in 0..14 {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let request = read_http_request(&mut socket).await;
+                server_requests.lock().unwrap().push(request);
+                write_response(&mut socket, 200, r#"{"result_code":"success","data":{}}"#).await;
+            }
+        });
+        write_env_file(
+            &root,
+            "default",
+            &format!(
+                "NIO_CHECKIN_ACCESS_TOKEN=tok_test_1234567890\nNIO_WELFARE_GATEWAY_ORIGIN=http://{addr}\nNIO_NOTIFY_WEBHOOK=\n"
+            ),
+        );
+        let config = test_config(&root, "default", "default");
+        let state = crate::build_daemon_state(&config).unwrap();
+        reset_welfare_triggers();
+        let flags = triggers();
+        let now = now_ms();
+        let mut identity = Some("env".to_string());
+        let mut last_run_at = Some(now);
+        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        // Not due yet: no run starts, but the schedule snapshot is published.
+        assert!(!flags.welfare_running.load(Ordering::SeqCst));
+        assert!(flags.welfare_pending.lock().unwrap().is_empty());
+        assert_eq!(
+            flags.welfare_next_at.load(Ordering::SeqCst),
+            now + crate::welfare::WELFARE_INTERVAL_MS
+        );
+        assert_eq!(
+            flags.welfare_schedule_detail.lock().unwrap().as_deref(),
+            Some("每 30 分钟检查签到与福利任务")
+        );
+        assert!(requests.lock().unwrap().is_empty());
+
+        // Interval elapsed: the scheduled run starts.
+        last_run_at = Some(now - crate::welfare::WELFARE_INTERVAL_MS - 1_000);
+        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        wait_until(|| requests.lock().unwrap().len() >= 7).await;
+        wait_until(|| !flags.welfare_running.load(Ordering::SeqCst)).await;
+
+        // Profile identity change resets the schedule even when it just ran.
+        identity = Some("profile-other".to_string());
+        last_run_at = Some(now_ms());
+        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        wait_until(|| requests.lock().unwrap().len() >= 14).await;
+        wait_until(|| !flags.welfare_running.load(Ordering::SeqCst)).await;
+        server.await.unwrap();
+        assert_eq!(requests.lock().unwrap().len(), 14);
+        assert_eq!(identity.as_deref(), Some("env"));
+
+        // Scheduled ticks without a login neither run nor record an error.
+        let nologin_root = test_root("welfare-interval-nologin");
+        write_env_file(
+            &nologin_root,
+            "default",
+            "NIO_CHECKIN_ACCESS_TOKEN=\nNIO_VEHICLE_ACCESS_TOKEN=\nNIO_ACCESS_TOKEN=\n",
+        );
+        let nologin_config = test_config(&nologin_root, "default", "default");
+        let nologin_state = crate::build_daemon_state(&nologin_config).unwrap();
+        let mut identity = None;
+        let mut last_run_at = None;
+        welfare_scheduler_tick(
+            &nologin_config,
+            &nologin_state,
+            &mut identity,
+            &mut last_run_at,
+        )
+        .await;
+        assert!(!flags.welfare_running.load(Ordering::SeqCst));
+        assert!(flags.welfare_error.lock().unwrap().is_none());
+        assert_eq!(
+            flags.welfare_schedule_detail.lock().unwrap().as_deref(),
+            Some("登录后自动检查签到与福利任务")
+        );
+        reset_welfare_triggers();
+        drop(state);
+        drop(nologin_state);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&nologin_root);
+    }
+
+    #[tokio::test]
+    async fn welfare_scheduler_returns_when_cancelled() {
+        let _guard = LOCK.lock().await;
+        let root = test_root("welfare-cancel");
+        let config = test_config(&root, "default", "default");
+        let state = crate::build_daemon_state(&config).unwrap();
+        let cancel = Arc::new(AtomicBool::new(true));
+        tokio::time::timeout(
+            Duration::from_millis(200),
+            run_welfare_scheduler(config, state, cancel),
+        )
+        .await
+        .expect("welfare scheduler should stop immediately when cancelled");
         let _ = std::fs::remove_dir_all(&root);
     }
 

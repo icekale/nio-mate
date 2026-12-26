@@ -19,6 +19,7 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/moat/10086/n/c/csd-config/config"
         | "/moat/10086/n/a/csd-activity/collection/my_detail"
         | "/moat/10086/n/a/csd-activity/collection/participation/detail"
+        | "/moat/10086/n/a/csd-activity/collection/detail"
         | "/moat/10086/n/a/csd/reward/config"
         | "/moat/10086/n/a/csd_community/h5/community/joined"
         | "/moat/10086/c/task_cn/home"
