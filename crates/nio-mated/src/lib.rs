@@ -2,6 +2,7 @@ pub mod actions;
 pub mod blackbox;
 pub mod change;
 pub mod checkin;
+pub mod device_profile;
 pub mod fetch;
 pub mod fetch_log;
 pub mod login;

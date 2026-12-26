@@ -228,7 +228,7 @@ async fn log_in(config: &DaemonConfig, input: &Value) -> Result<WebLogin, String
     let device = DeviceIdentity::load(&config.data_dir);
     let client = LoginClient::new(&config.login_gateway)?;
     // 每次登录现取一枚纯算指纹；取不到不阻断登录（与 Web 端空指纹容错一致）。
-    let blackbox = match client.fresh_login_blackbox().await {
+    let blackbox = match client.fresh_login_blackbox(&config.data_dir).await {
         Ok(value) => value,
         Err(err) => {
             eprintln!("[nio-mated] 登录设备指纹生成失败，改为无指纹登录: {err}");

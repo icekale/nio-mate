@@ -1,84 +1,212 @@
-//! Pure-Rust Tongdun (TrustDevice) Black-Box for the NIO website login.
+//! Pure-Rust Tongdun (TrustDevice) Black-Box for NIO website login.
 //!
-//! The website's `fm.js` (TrustDeviceJs Pro v3.9.3) collects a body of device signals, sends
-//! them to `palm.nio.com/web3_8/profile.json` and receives a 23-character `tokenId`. It then
-//! decorates that token into the 26-character `Black-Box` header. No browser is needed for the
-//! second half, and the first half is a plain signed GET that can be issued from Rust:
+//! `fm.js` (TrustDeviceJs Pro v3.9.3) builds a device payload and gets a 23-character `tokenId`
+//! from `palm.nio.com/web3_8/profile.json`; it then decorates the token into the 26-character
+//! `Black-Box` header. This module does the same without a browser:
 //!
-//! 1. `token_id` and the JSONP callback name are generated fresh per login.
-//! 2. The 11 opaque device fields in `fixtures/login/blackbox-template.json` are replayed.
-//! 3. `h = MurmurHash3_x64_128("?" + query).hex()`.
-//! 4. `profile.json` answers `_callback({"code":"000","result":{"tokenId":"..."}})`.
-//! 5. `tokenId` is decorated locally into 26 characters.
+//! 1. Loads the per-install random seed from `data_dir/login-device-profile.json` (0600) and
+//!    derives a unique synthetic device profile from it ([`DeviceProfile`]).
+//! 2. Generates the 11 device fields from that profile:
+//!    - `a b c d g f` — shape-compatible browser signals, SM4-CBC/PKCS#7 sealed (`QQOOO0`);
+//!    - `e` — the per-install device id;
+//!    - `v` — SDK version marker; `w = seal(v)`; `ct = seal(elapsed_ms)`;
+//!    - `idf` — RSA PKCS#1 v1.5 encryption of the fresh timestamp string.
+//! 3. Signs the query with MurmurHash3 x64 128 (`h`), requests `profile.json`, reads the new
+//!    `tokenId` and decorates it into 26 characters.
 //!
-//! The template was captured once from a real `fm.js` run (app name `nio_h5_login`, desktop
-//! Chrome-131 macOS user agent). If Tongdun ever starts answering `074`/`014`, capture a newer
-//! template with the same 11 fields; the surrounding algorithm stays the same.
+//! No captured device fields live in the repository; only the algorithm and a per-install seed
+//! on the user's own machine.
 
-use std::sync::OnceLock;
+use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use rand::Rng;
-use serde::Deserialize;
+use rsa::pkcs8::DecodePublicKey;
+use rsa::{Pkcs1v15Encrypt, RsaPublicKey};
 use serde_json::Value;
+
+use crate::device_profile::{DeviceProfile, SyntheticFields, SDK_VERSION_MARKER};
 
 const PROFILE_URL: &str = "https://palm.nio.com/web3_8/profile.json";
 const PARTNER: &str = "nio";
 const APP_NAME: &str = "nio_h5_login";
 const LOGIN_ORIGIN: &str = "https://www.nio.cn";
-const TEMPLATE_JSON: &str = include_str!("../../../fixtures/login/blackbox-template.json");
-/// Query-parameter order used by the SDK when it forwards the device fields.
-const FIELD_ORDER: [&str; 11] = ["a", "b", "c", "d", "g", "f", "e", "v", "idf", "w", "ct"];
+/// Public key embedded in `fm.js`, used only to encrypt the `idf` timestamp.
+const RSA_PUBLIC_KEY_B64: &str = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCuR3+MuPOVYuAKOS6O+J/ds+JAesgyFforFupDiDBBMTItdXyMrG6gUPFxj/pT/9uQSq8Zxl7BrdiKdi0G2ppEn4Nym+VRLTv2+lNa3kvlrj25Lop7wDZkVRecK5oDvdaQHrm4KKiF7jZNbHEreWGsINLpGvzBMRNztRtOJ6+XEQIDAQAB";
 const BASE62: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 const HEX: &[u8; 16] = b"0123456789abcdef";
+const SM4_IV: [u8; 16] = *b"1234567812345678";
 
-#[derive(Deserialize)]
-struct TemplateFile {
-    fields: DeviceFields,
-}
+// ---------------------------------------------------------------------------------------------
+// SM4-CBC / PKCS#7 — the `QQOOO0` seal used by `fm.js` for `w`, `ct`, `a`, `b`, `c`, `d`, `g`, `f`
+// ---------------------------------------------------------------------------------------------
 
-#[derive(Deserialize)]
-struct DeviceFields {
-    a: String,
-    b: String,
-    c: String,
-    d: String,
-    g: String,
-    f: String,
-    e: String,
-    v: String,
-    idf: String,
-    w: String,
-    ct: String,
-}
+const SM4_SBOX: [u8; 256] = [
+    0xd6, 0x90, 0xe9, 0xfe, 0xcc, 0xe1, 0x3d, 0xb7, 0x16, 0xb6, 0x14, 0xc2, 0x28, 0xfb, 0x2c, 0x05,
+    0x2b, 0x67, 0x9a, 0x76, 0x2a, 0xbe, 0x04, 0xc3, 0xaa, 0x44, 0x13, 0x26, 0x49, 0x86, 0x06, 0x99,
+    0x9c, 0x42, 0x50, 0xf4, 0x91, 0xef, 0x98, 0x7a, 0x33, 0x54, 0x0b, 0x43, 0xed, 0xcf, 0xac, 0x62,
+    0xe4, 0xb3, 0x1c, 0xa9, 0xc9, 0x08, 0xe8, 0x95, 0x80, 0xdf, 0x94, 0xfa, 0x75, 0x8f, 0x3f, 0xa6,
+    0x47, 0x07, 0xa7, 0xfc, 0xf3, 0x73, 0x17, 0xba, 0x83, 0x59, 0x3c, 0x19, 0xe6, 0x85, 0x4f, 0xa8,
+    0x68, 0x6b, 0x81, 0xb2, 0x71, 0x64, 0xda, 0x8b, 0xf8, 0xeb, 0x0f, 0x4b, 0x70, 0x56, 0x9d, 0x35,
+    0x1e, 0x24, 0x0e, 0x5e, 0x63, 0x58, 0xd1, 0xa2, 0x25, 0x22, 0x7c, 0x3b, 0x01, 0x21, 0x78, 0x87,
+    0xd4, 0x00, 0x46, 0x57, 0x9f, 0xd3, 0x27, 0x52, 0x4c, 0x36, 0x02, 0xe7, 0xa0, 0xc4, 0xc8, 0x9e,
+    0xea, 0xbf, 0x8a, 0xd2, 0x40, 0xc7, 0x38, 0xb5, 0xa3, 0xf7, 0xf2, 0xce, 0xf9, 0x61, 0x15, 0xa1,
+    0xe0, 0xae, 0x5d, 0xa4, 0x9b, 0x34, 0x1a, 0x55, 0xad, 0x93, 0x32, 0x30, 0xf5, 0x8c, 0xb1, 0xe3,
+    0x1d, 0xf6, 0xe2, 0x2e, 0x82, 0x66, 0xca, 0x60, 0xc0, 0x29, 0x23, 0xab, 0x0d, 0x53, 0x4e, 0x6f,
+    0xd5, 0xdb, 0x37, 0x45, 0xde, 0xfd, 0x8e, 0x2f, 0x03, 0xff, 0x6a, 0x72, 0x6d, 0x6c, 0x5b, 0x51,
+    0x8d, 0x1b, 0xaf, 0x92, 0xbb, 0xdd, 0xbc, 0x7f, 0x11, 0xd9, 0x5c, 0x41, 0x1f, 0x10, 0x5a, 0xd8,
+    0x0a, 0xc1, 0x31, 0x88, 0xa5, 0xcd, 0x7b, 0xbd, 0x2d, 0x74, 0xd0, 0x12, 0xb8, 0xe5, 0xb4, 0xb0,
+    0x89, 0x69, 0x97, 0x4a, 0x0c, 0x96, 0x77, 0x7e, 0x65, 0xb9, 0xf1, 0x09, 0xc5, 0x6e, 0xc6, 0x84,
+    0x18, 0xf0, 0x7d, 0xec, 0x3a, 0xdc, 0x4d, 0x20, 0x79, 0xee, 0x5f, 0x3e, 0xd7, 0xcb, 0x39, 0x48,
+];
+const SM4_FK: [u32; 4] = [0xa3b1_bac6, 0x56aa_3350, 0x677d_9197, 0xb270_22dc];
+const SM4_CK: [u32; 32] = [
+    0x0007_0e15,
+    0x1c23_2a31,
+    0x383f_464d,
+    0x545b_6269,
+    0x7077_7e85,
+    0x8c93_9aa1,
+    0xa8af_b6bd,
+    0xc4cb_d2d9,
+    0xe0e7_eef5,
+    0xfc03_0a11,
+    0x181f_262d,
+    0x343b_4249,
+    0x5057_5e65,
+    0x6c73_7a81,
+    0x888f_969d,
+    0xa4ab_b2b9,
+    0xc0c7_ced5,
+    0xdce3_eaf1,
+    0xf8ff_060d,
+    0x141b_2229,
+    0x3037_3e45,
+    0x4c53_5a61,
+    0x686f_767d,
+    0x848b_9299,
+    0xa0a7_aeb5,
+    0xbcc3_cad1,
+    0xd8df_e6ed,
+    0xf4fb_0209,
+    0x1017_1e25,
+    0x2c33_3a41,
+    0x484f_565d,
+    0x646b_7279,
+];
 
-impl DeviceFields {
-    fn get(&self, key: &str) -> &str {
-        match key {
-            "a" => &self.a,
-            "b" => &self.b,
-            "c" => &self.c,
-            "d" => &self.d,
-            "g" => &self.g,
-            "f" => &self.f,
-            "e" => &self.e,
-            "v" => &self.v,
-            "idf" => &self.idf,
-            "w" => &self.w,
-            "ct" => &self.ct,
-            _ => "",
-        }
+fn sm4_tau(value: u32) -> u32 {
+    let mut out = 0u32;
+    for shift in [24, 16, 8, 0] {
+        let byte = ((value >> shift) & 0xff) as usize;
+        out = (out << 8) | u32::from(SM4_SBOX[byte]);
     }
+    out
 }
 
-fn template() -> &'static DeviceFields {
-    static TEMPLATE: OnceLock<DeviceFields> = OnceLock::new();
-    TEMPLATE.get_or_init(|| {
-        let file: TemplateFile =
-            serde_json::from_str(TEMPLATE_JSON).expect("embedded blackbox template is valid JSON");
-        file.fields
-    })
+fn sm4_linear(value: u32) -> u32 {
+    value
+        ^ value.rotate_left(2)
+        ^ value.rotate_left(10)
+        ^ value.rotate_left(18)
+        ^ value.rotate_left(24)
 }
+
+fn sm4_linear_key(value: u32) -> u32 {
+    value ^ value.rotate_left(13) ^ value.rotate_left(23)
+}
+
+fn sm4_round_keys(key: &[u8; 16]) -> [u32; 32] {
+    let mut state = [0u32; 4];
+    for index in 0..4 {
+        state[index] = u32::from_be_bytes([
+            key[index * 4],
+            key[index * 4 + 1],
+            key[index * 4 + 2],
+            key[index * 4 + 3],
+        ]) ^ SM4_FK[index];
+    }
+    let mut keys = [0u32; 32];
+    for index in 0..32 {
+        let input = state[(index + 1) % 4]
+            ^ state[(index + 2) % 4]
+            ^ state[(index + 3) % 4]
+            ^ SM4_CK[index];
+        let next = state[index % 4] ^ sm4_linear_key(sm4_tau(input));
+        state[index % 4] = next;
+        keys[index] = next;
+    }
+    keys
+}
+
+fn sm4_encrypt_block(block: &[u8; 16], round_keys: &[u32; 32]) -> [u8; 16] {
+    let mut state = [0u32; 4];
+    for index in 0..4 {
+        state[index] = u32::from_be_bytes([
+            block[index * 4],
+            block[index * 4 + 1],
+            block[index * 4 + 2],
+            block[index * 4 + 3],
+        ]);
+    }
+    for &key in round_keys {
+        let mixed = sm4_tau(state[1] ^ state[2] ^ state[3] ^ key);
+        let next = state[0] ^ sm4_linear(mixed);
+        state[0] = state[1];
+        state[1] = state[2];
+        state[2] = state[3];
+        state[3] = next;
+    }
+    let mut out = [0u8; 16];
+    for index in 0..4 {
+        out[index * 4..index * 4 + 4].copy_from_slice(&state[3 - index].to_be_bytes());
+    }
+    out
+}
+
+/// `QQOOO0` equivalent: SM4-CBC with PKCS#7 padding, fixed IV, key = first 16 ASCII characters of
+/// the request timestamp string, output standard base64.
+pub fn seal_sm4_cbc(plain: &str, key: &str) -> Result<String, String> {
+    let key_bytes: [u8; 16] = key
+        .as_bytes()
+        .try_into()
+        .map_err(|_| "SM4 key must be 16 bytes".to_string())?;
+    let round_keys = sm4_round_keys(&key_bytes);
+    let mut data = plain.as_bytes().to_vec();
+    let padding = 16 - (data.len() % 16);
+    data.extend(std::iter::repeat_n(padding as u8, padding));
+    let mut previous = SM4_IV;
+    let mut ciphertext = Vec::with_capacity(data.len());
+    for chunk in data.chunks(16) {
+        let mut block = [0u8; 16];
+        for index in 0..16 {
+            block[index] = chunk[index] ^ previous[index];
+        }
+        previous = sm4_encrypt_block(&block, &round_keys);
+        ciphertext.extend_from_slice(&previous);
+    }
+    Ok(STANDARD.encode(ciphertext))
+}
+
+/// RSA PKCS#1 v1.5 encryption of the `idf` timestamp string (the public key from `fm.js`).
+fn rsa_timestamp(timestamp: &str) -> Result<String, String> {
+    let der = STANDARD
+        .decode(RSA_PUBLIC_KEY_B64)
+        .map_err(|_| "内嵌同盾公钥无效".to_string())?;
+    let key =
+        RsaPublicKey::from_public_key_der(&der).map_err(|_| "内嵌同盾公钥无效".to_string())?;
+    let mut rng = rand::thread_rng();
+    let ciphertext = key
+        .encrypt(&mut rng, Pkcs1v15Encrypt, timestamp.as_bytes())
+        .map_err(|err| format!("同盾时间戳加密失败: {err}"))?;
+    Ok(STANDARD.encode(ciphertext))
+}
+
+// ---------------------------------------------------------------------------------------------
+// MurmurHash3 x64 128 (fm.js `hash128`), token decoration, profile request
+// ---------------------------------------------------------------------------------------------
 
 /// `encodeURIComponent`: letters, digits and `-_.!~*'()` stay literal, everything else is `%XX`.
 fn encode_component(value: &str) -> String {
@@ -111,18 +239,6 @@ fn encode_component(value: &str) -> String {
     out
 }
 
-fn build_profile_query(fields: &DeviceFields, token_id: &str, callback: &str) -> String {
-    let mut parts = Vec::with_capacity(16);
-    parts.push(format!("partner={}", encode_component(PARTNER)));
-    parts.push(format!("app_name={}", encode_component(APP_NAME)));
-    parts.push(format!("token_id={}", encode_component(token_id)));
-    for key in FIELD_ORDER {
-        parts.push(format!("{key}={}", encode_component(fields.get(key))));
-    }
-    parts.push(format!("_callback={}", encode_component(callback)));
-    parts.join("&")
-}
-
 fn fmix64(mut k: u64) -> u64 {
     k ^= k >> 33;
     k = k.wrapping_mul(0xff51_afd7_ed55_8ccd);
@@ -133,7 +249,6 @@ fn fmix64(mut k: u64) -> u64 {
 }
 
 /// MurmurHash3 x64 128-bit, seed 0, returned as 32 lowercase hex characters (h1 then h2).
-/// Same result as `fm.js`'s `hash128` for the ASCII query strings used here.
 pub fn murmur3_x64_128_hex(data: &[u8]) -> String {
     const C1: u64 = 0x87c3_7b91_1142_53d5;
     const C2: u64 = 0x4cf5_ad43_2745_937f;
@@ -263,9 +378,100 @@ pub fn parse_profile_response(body: &str) -> Result<String, String> {
         .ok_or_else(|| "同盾 profile 未返回 tokenId".to_string())
 }
 
-async fn fetch_blackbox_at(http: &reqwest::Client, profile_url: &str) -> Result<String, String> {
+/// Builds the signed query for `profile.json` from a profile, timestamp and elapsed value.
+fn build_profile_query(
+    fields: &SyntheticFields,
+    sealed: &SealedFields,
+    token_id: &str,
+    callback: &str,
+) -> String {
+    let values: [(&str, &str); 11] = [
+        ("a", &sealed.a),
+        ("b", &sealed.b),
+        ("c", &sealed.c),
+        ("d", &sealed.d),
+        ("g", &sealed.g),
+        ("f", &sealed.f),
+        ("e", &fields.e),
+        ("v", SDK_VERSION_MARKER),
+        ("idf", &sealed.idf),
+        ("w", &sealed.w),
+        ("ct", &sealed.ct),
+    ];
+    let mut parts = Vec::with_capacity(15);
+    parts.push(format!("partner={}", encode_component(PARTNER)));
+    parts.push(format!("app_name={}", encode_component(APP_NAME)));
+    parts.push(format!("token_id={}", encode_component(token_id)));
+    for (key, value) in values {
+        parts.push(format!("{key}={}", encode_component(value)));
+    }
+    parts.push(format!("_callback={}", encode_component(callback)));
+    parts.join("&")
+}
+
+struct SealedFields {
+    a: String,
+    b: String,
+    c: String,
+    d: String,
+    g: String,
+    f: String,
+    idf: String,
+    w: String,
+    ct: String,
+}
+
+/// Seals a profile's plaintext fields with the SM4 key derived from the first 16 characters of
+/// `timestamp` and RSA-encrypts the timestamp itself (`idf`).
+fn seal_fields(
+    profile: &DeviceProfile,
+    timestamp: &str,
+    now_ms: u64,
+    elapsed_ms: u64,
+) -> Result<(SyntheticFields, SealedFields), String> {
+    let key = timestamp
+        .get(..16)
+        .ok_or_else(|| "同盾时间戳格式异常".to_string())?;
+    let fields = profile.synthesized_fields(now_ms);
+    let sealed = SealedFields {
+        a: seal_sm4_cbc(&fields.a, key)?,
+        b: seal_sm4_cbc(&fields.b, key)?,
+        c: seal_sm4_cbc(&fields.c, key)?,
+        d: seal_sm4_cbc(&fields.d, key)?,
+        g: seal_sm4_cbc(&fields.g, key)?,
+        f: seal_sm4_cbc(&fields.f, key)?,
+        idf: rsa_timestamp(timestamp)?,
+        w: seal_sm4_cbc(SDK_VERSION_MARKER, key)?,
+        ct: seal_sm4_cbc(&elapsed_ms.to_string(), key)?,
+    };
+    Ok((fields, sealed))
+}
+
+/// Everything needed to issue one profile request: fresh timestamp string and its sealed fields.
+fn prepare_request(
+    profile: &DeviceProfile,
+    now_ms: u64,
+    elapsed_ms: u64,
+) -> Result<(String, SyntheticFields, SealedFields), String> {
+    let mut rng = rand::thread_rng();
+    let timestamp = format!("{now_ms}-{:06}", rng.gen_range(0..1_000_000));
+    let (fields, sealed) = seal_fields(profile, &timestamp, now_ms, elapsed_ms)?;
+    Ok((timestamp, fields, sealed))
+}
+
+async fn fetch_blackbox_at(
+    http: &reqwest::Client,
+    profile_url: &str,
+    profile: &DeviceProfile,
+) -> Result<String, String> {
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let elapsed_ms: u64 = rand::thread_rng().gen_range(900..2400);
+    let (_timestamp, fields, sealed) = prepare_request(profile, now_ms, elapsed_ms)?;
     let (token_id, callback) = fresh_ids();
-    let query = build_profile_query(template(), &token_id, &callback);
+    let query = build_profile_query(&fields, &sealed, &token_id, &callback);
     let signature = murmur3_x64_128_hex(format!("?{query}").as_bytes());
     let url = format!("{profile_url}?{query}&h={signature}");
     let response = http
@@ -288,9 +494,13 @@ async fn fetch_blackbox_at(http: &reqwest::Client, profile_url: &str) -> Result<
     blackbox_from_token(&token)
 }
 
-/// Requests a fresh login Black-Box (one lightweight GET to Tongdun's profile endpoint).
-pub async fn fetch_login_blackbox(http: &reqwest::Client) -> Result<String, String> {
-    fetch_blackbox_at(http, PROFILE_URL).await
+/// Requests a fresh login Black-Box using this installation's generated device profile.
+pub async fn fetch_login_blackbox(
+    http: &reqwest::Client,
+    data_dir: &Path,
+) -> Result<String, String> {
+    let profile = DeviceProfile::load_or_create(data_dir)?;
+    fetch_blackbox_at(http, PROFILE_URL, &profile).await
 }
 
 #[cfg(test)]
@@ -306,7 +516,6 @@ mod tests {
     }
 
     fn unsalt(blackbox: &str) -> String {
-        // Inverse of the first-character mapping: g..v -> 0..f, then drop the three noise chars.
         let first = blackbox.as_bytes()[0].wrapping_sub(b'g');
         format!(
             "{:x}{}{}{}{}",
@@ -331,7 +540,37 @@ mod tests {
     }
 
     #[test]
-    fn salt_reproduces_the_captured_blackbox() {
+    fn sm4_matches_the_standard_block_vector_and_a_cbc_vector() {
+        let key: [u8; 16] = [
+            0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54,
+            0x32, 0x10,
+        ];
+        let round_keys = sm4_round_keys(&key);
+        let block: [u8; 16] = [
+            0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54,
+            0x32, 0x10,
+        ];
+        let encrypted = sm4_encrypt_block(&block, &round_keys);
+        assert_eq!(
+            encrypted,
+            [
+                0x68, 0x1e, 0xdf, 0x34, 0xd2, 0x06, 0x96, 0x5e, 0x86, 0xb3, 0xe9, 0x4f, 0x53, 0x6e,
+                0x42, 0x46
+            ]
+        );
+        let vector = &vectors()["sm4_cbc"];
+        assert_eq!(
+            seal_sm4_cbc(
+                vector["plain"].as_str().unwrap(),
+                vector["key"].as_str().unwrap()
+            )
+            .unwrap(),
+            vector["expected"].as_str().unwrap()
+        );
+    }
+
+    #[test]
+    fn salt_reproduces_the_reference_blackbox() {
         let vector = &vectors()["salt_vector"];
         let token = vector["token"].as_str().unwrap();
         let inserted = vector["inserted"].as_array().unwrap();
@@ -344,7 +583,6 @@ mod tests {
         assert_eq!(blackbox, vector["blackbox"].as_str().unwrap());
         assert_eq!(blackbox.len(), 26);
         assert_eq!(unsalt(&blackbox), token);
-        // Random decoration still gives a valid 26-character token for the same core.
         let random = blackbox_from_token(token).unwrap();
         assert_eq!(random.len(), 26);
         assert_eq!(unsalt(&random), token);
@@ -355,22 +593,6 @@ mod tests {
         assert!(blackbox_from_token("short").is_err());
         assert!(blackbox_from_token(&"z".repeat(23)).is_err());
         assert!(blackbox_from_token(&"中".repeat(23)).is_err());
-    }
-
-    #[test]
-    fn profile_query_and_signature_match_the_captured_fmjs_request() {
-        let vectors = vectors();
-        let query = build_profile_query(
-            template(),
-            vectors["captured_token_id"].as_str().unwrap(),
-            vectors["captured_callback"].as_str().unwrap(),
-        );
-        assert_eq!(query, vectors["captured_profile_query"].as_str().unwrap());
-        let signed = format!("?{query}");
-        assert_eq!(
-            murmur3_x64_128_hex(signed.as_bytes()),
-            vectors["captured_profile_hash"].as_str().unwrap()
-        );
     }
 
     #[test]
@@ -385,6 +607,29 @@ mod tests {
                 .contains("074")
         );
         assert!(parse_profile_response("_1({\"code\":\"000\",\"result\":{}})").is_err());
+    }
+
+    #[test]
+    fn two_installs_get_distinct_sealed_fields() {
+        let now = 1_798_280_000_000u64;
+        let left = DeviceProfile::from_seed([3u8; 32]);
+        let right = DeviceProfile::from_seed([4u8; 32]);
+        let timestamp = "1798280000000-12";
+        let (lf, ls) = seal_fields(&left, timestamp, now, 1200).unwrap();
+        let (rf, rs) = seal_fields(&right, timestamp, now, 1200).unwrap();
+        assert_ne!(lf.e, rf.e);
+        assert_ne!(ls.a, rs.a);
+        assert_ne!(ls.b, rs.b);
+        assert_ne!(ls.c, rs.c);
+        assert_ne!(ls.d, rs.d);
+        assert_ne!(ls.g, rs.g);
+        assert_eq!(ls.idf.len(), 172);
+        assert_eq!(ls.w.len(), 108);
+        // Same profile + same timestamp -> identical sealed fields (RSA idf uses fresh padding).
+        let (again_fields, again) = seal_fields(&left, timestamp, now, 1200).unwrap();
+        assert_eq!(again_fields, lf);
+        assert_eq!(ls.a, again.a);
+        assert_eq!(ls.d, again.d);
     }
 
     #[tokio::test]
@@ -407,11 +652,15 @@ mod tests {
                     let query = uri.query().unwrap_or_default().to_string();
                     *seen.lock().unwrap() = Some(query.clone());
                     let (raw, h) = query.rsplit_once("&h=").unwrap();
-                    // Server-side signature check: h covers "?" + query without &h.
                     assert_eq!(murmur3_x64_128_hex(format!("?{raw}").as_bytes()), h);
                     assert!(raw.contains("app_name=nio_h5_login"));
                     assert!(raw.contains("partner=nio"));
-                    assert!(raw.contains("_callback=_"));
+                    for key in [
+                        "&a=", "&b=", "&c=", "&d=", "&g=", "&f=", "&e=", "&v=", "&idf=", "&w=",
+                        "&ct=",
+                    ] {
+                        assert!(raw.contains(key), "missing {key}");
+                    }
                     let body =
                         json!({"code":"000","result":{"tokenId":reply_token,"xxid":"x"},"desc":""});
                     (
@@ -426,9 +675,14 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let http = reqwest::Client::builder().no_proxy().build().unwrap();
-        let blackbox = fetch_blackbox_at(&http, &format!("http://{addr}/web3_8/profile.json"))
-            .await
-            .unwrap();
+        let profile = DeviceProfile::from_seed([9u8; 32]);
+        let blackbox = fetch_blackbox_at(
+            &http,
+            &format!("http://{addr}/web3_8/profile.json"),
+            &profile,
+        )
+        .await
+        .unwrap();
         assert_eq!(blackbox.len(), 26);
         assert_eq!(unsalt(&blackbox), token);
         assert!(seen.lock().unwrap().is_some());
