@@ -526,6 +526,32 @@ fn seed_ledger(files: &Path, state: Value, orders: &[Value]) {
     std::fs::write(files.join("change-ledger-state.json"), state.to_string()).unwrap();
 }
 
+/// NIO compresses the order list for any client that offers to accept it.
+#[tokio::test]
+async fn orders_sync_from_a_server_that_compresses_when_offered() {
+    let root = temp_root("compressed");
+    let (base, _, handle) = spawn_server(1, |_, request| {
+        let offered = request.lines().any(|line| {
+            let line = line.to_ascii_lowercase();
+            line.starts_with("accept-encoding:")
+                && ["gzip", "deflate", "br", "zstd"]
+                    .iter()
+                    .any(|name| line.contains(name))
+        });
+        let body = if offered {
+            "\u{1f}compressed".to_string()
+        } else {
+            page(&[order("o1", 100, "done")], false, None)
+        };
+        (200, body)
+    })
+    .await;
+    let outcome = run_change_job(cursor_job(&root, &base)).await.unwrap();
+    handle.await.unwrap();
+    assert_eq!(outcome.orders_recorded, 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[tokio::test]
 async fn cursor_incremental_stops_on_unchanged_page() {
     let root = temp_root("incremental");

@@ -266,11 +266,8 @@ pub fn change_headers(
 ) -> Result<BTreeMap<String, String>, String> {
     let defaults = [
         ("Accept", "ACCEPT", "application/json, text/plain, */*"),
-        (
-            "Accept-Encoding",
-            "ACCEPT_ENCODING",
-            "gzip, deflate, br, zstd",
-        ),
+        // The HTTP client does not decompress, so never offer to accept compressed answers.
+        ("Accept-Encoding", "ACCEPT_ENCODING", "identity"),
         ("Accept-Language", "ACCEPT_LANGUAGE", "zh-CN,zh-Hans;q=0.9"),
         ("Content-Type", "CONTENT_TYPE", "application/json"),
         ("Connection", "CONNECTION", "keep-alive"),

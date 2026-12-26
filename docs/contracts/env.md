@@ -97,7 +97,7 @@
 | `NIO_CHANGE_IN_PROGRESS_STATUS` | 否 | `false` | — | crates/nio-mated/src/change.rs |
 | `NIO_CHANGE_PAGINATION_METHOD` | 否 | `2` | — | crates/nio-mated/src/change.rs |
 | `NIO_CHANGE_ACCEPT` | 否 | `application/json, text/plain, */*` | — | crates/nio-mated/src/change.rs |
-| `NIO_CHANGE_ACCEPT_ENCODING` | 否 | `gzip, deflate, br, zstd` | — | crates/nio-mated/src/change.rs |
+| `NIO_CHANGE_ACCEPT_ENCODING` | 否 | `identity` | — | crates/nio-mated/src/change.rs |
 | `NIO_CHANGE_ACCEPT_LANGUAGE` | 否 | `zh-CN,zh-Hans;q=0.9` | — | crates/nio-mated/src/change.rs |
 | `NIO_CHANGE_CONTENT_TYPE` | 否 | `application/json` | — | crates/nio-mated/src/change.rs |
 | `NIO_CHANGE_CONNECTION` | 否 | `keep-alive` | — | crates/nio-mated/src/change.rs |
