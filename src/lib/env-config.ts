@@ -53,8 +53,6 @@ export type GeneralEnv = {
 
 export type MapEnv = {
   NIO_AMAP_WEB_SERVICE_KEY: string;
-  NIO_AMAP_JS_KEY: string;
-  NIO_AMAP_JS_SECURITY_CODE: string;
 };
 
 export interface EnvConfigResponse {
@@ -144,18 +142,6 @@ export const MAP_API_FIELDS: EnvFieldDef[] = [
     label: "高德 Web 服务 Key（逆地理编码）",
     type: "password",
     hint: "在高德开放平台申请「Web 服务」类型 Key，用于解析当前位置地址",
-  },
-  {
-    key: "NIO_AMAP_JS_KEY",
-    label: "高德 Web 端 Key（地图底图，可选）",
-    type: "password",
-    hint: "申请「Web 端 JS API」Key 后，每日行驶路径将使用高德底图；留空则继续 OpenStreetMap",
-  },
-  {
-    key: "NIO_AMAP_JS_SECURITY_CODE",
-    label: "安全密钥 jscode（与 Web 端 Key 配套，可选）",
-    type: "password",
-    hint: "2021 年后新建的 JS API Key 需填写；仅配置 Web 服务 Key 时可留空",
   },
 ];
 

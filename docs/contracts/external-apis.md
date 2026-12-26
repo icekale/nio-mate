@@ -194,7 +194,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 ### 3.7 高德逆地理编码（scripts/amap-geocode.ts）
 
 - `amapReverseGeocode(lng, lat, key)`：GET `https://restapi.amap.com/v3/geocode/regeo`，query `key=<key>`、`location=${lng.toFixed(6)},${lat.toFixed(6)}`、`extensions=base`、`output=json`。HTTP 非 2xx 返回 `null`；仅 `status === "1"` 时取 `regeocode.formatted_address.trim()`，否则 `null`。
-- 配置键：`NIO_AMAP_WEB_SERVICE_KEY` 控制服务端逆地理编码（`isAmapGeocodeConfigured`）；`NIO_AMAP_JS_KEY` / `NIO_AMAP_JS_SECURITY_CODE` 控制前端高德底图（`isAmapMapConfigured`）。未配置时：逆地理编码走 OpenStreetMap Nominatim `https://nominatim.openstreetmap.org/reverse?format=json&lat=<wgs.lat>&lon=<wgs.lng>&accept-language=zh`；底图走 OpenStreetMap 瓦片，配置高德 JS Key 后使用 `https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=7&x={x}&y={y}&z={z}`。服务端接口 `/api/geocode/reverse` 未配置返回 404 `amap_not_configured`，失败返回 502 `amap_geocode_failed`，成功返回 `{ok:true, provider:"amap", address}`。
+- 配置键：`NIO_AMAP_WEB_SERVICE_KEY` 控制服务端逆地理编码（`isAmapGeocodeConfigured`）。未配置时：逆地理编码走 OpenStreetMap Nominatim `https://nominatim.openstreetmap.org/reverse?format=json&lat=<wgs.lat>&lon=<wgs.lng>&accept-language=zh`。底图固定使用高德瓦片，不需要 Key，坐标为 GCJ-02：`https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=7&x={x}&y={y}&z={z}`。服务端接口 `/api/geocode/reverse` 未配置返回 404 `amap_not_configured`，失败返回 502 `amap_geocode_failed`，成功返回 `{ok:true, provider:"amap", address}`。
 
 ### 3.8 库存监控（scripts/stock-watch.ts）
 

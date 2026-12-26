@@ -312,10 +312,6 @@ a {
   padding: 0 1rem 1rem;
 }
 
-.map-api-dialog {
-  max-width: 640px;
-}
-
 .card-rvs-dialog {
   width: min(640px, 100%);
   max-height: min(85vh, 840px);

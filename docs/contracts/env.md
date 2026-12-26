@@ -123,9 +123,7 @@
 
 | 变量 | 敏感 | 默认 | 说明 | 读取位置 |
 | --- | --- | --- | --- | --- |
-| `NIO_AMAP_WEB_SERVICE_KEY` | 是 | （空） | 高德 Web 服务 Key，用于 /api/geocode/reverse 逆地理编码。 | crates/nio-mated/src/workspace.rs<br>src/components/MapApiSettingsModal.tsx<br>src/components/MapApiSettingsPanel.tsx<br>src/lib/env-config.ts |
-| `NIO_AMAP_JS_KEY` | 是 | （空） | 高德 Web 端 JS Key；配置后每日行驶路径切换高德底图，否则用 OpenStreetMap。 | crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts<br>src/lib/map-tiles.ts |
-| `NIO_AMAP_JS_SECURITY_CODE` | 是 | （空） | JS API 安全密钥 jscode；当前源码仅登记在 MAP_ENV_KEYS 与配置表单，无读取消费点；因 _CODE 后缀被遮罩。 | crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_AMAP_WEB_SERVICE_KEY` | 是 | （空） | 高德 Web 服务 Key，用于 /api/geocode/reverse 逆地理编码。 | crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 
 ### 3.5 运行与部署
 
