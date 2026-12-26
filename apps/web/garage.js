@@ -8,6 +8,22 @@ const amount = (value, unit) => value == null ? '—' : numbers.format(value) + 
 const closed = flag => flag == null ? '—' : flag ? '已关闭' : '已开启';
 const lock = flag => flag == null ? '—' : flag ? '已锁车' : '未锁车';
 const picture = model => models.has(model) ? '/cars/' + model + '.webp' : null;
+/** NIO's picture of the car itself, or the model's picture when there is none or it fails to load. */
+function drawCar(car, small, missing) {
+  const image = new Image();
+  const model = picture(car?.model);
+  const sources = [car?.image && car.image + (small ? '&size=small' : ''), model && (small ? model.replace('.webp', '-small.webp') : model)]
+    .filter(Boolean);
+  if (!sources.length) return null;
+  image.onerror = () => {
+    sources.shift();
+    if (sources.length) image.src = sources[0];
+    else if (image.isConnected) missing(image);
+  };
+  image.fetchPriority = small ? 'low' : 'high';
+  image.src = sources[0];
+  return image;
+}
 let lastList = '';
 let lastReading;
 let lastCar;
@@ -16,19 +32,16 @@ let refreshFeedback;
 
 function renderVehicles(cars, busy) {
   const list = get('vehicles');
-  const signature = JSON.stringify(cars.map(({ key, name, model }) => [key, name, model]));
+  const signature = JSON.stringify(cars.map(({ key, name, model, image }) => [key, name, model, image]));
   if (lastList !== signature) {
     lastList = signature;
     list.replaceChildren();
     for (const car of cars) {
       const button = document.createElement('button');
       button.dataset.key = car.key;
-      const src = picture(car.model);
-      if (src) {
-        const image = new Image();
+      const image = drawCar(car, true, broken => broken.remove());
+      if (image) {
         image.alt = '';
-        image.fetchPriority = 'low';
-        image.src = src.replace('.webp', '-small.webp');
         button.append(image);
       }
       const label = document.createElement('span');
@@ -115,22 +128,19 @@ export function renderGarage(session, busy, time) {
   const check = session.verification;
   const data = check?.reading;
   renderVehicles(cars, busy);
-  if (lastCar !== car?.key || get('vehicle-art').dataset.model !== (car?.model || '')) {
+  const looks = [car?.model, car?.image].join(' ');
+  if (lastCar !== car?.key || get('vehicle-art').dataset.looks !== looks) {
     lastCar = car?.key;
     lastSample = undefined;
     get('openings').open = false;
     const frame = get('vehicle-art');
     frame.replaceChildren();
-    frame.dataset.model = car?.model || '';
-    const model = picture(car?.model);
-    frame.hidden = !model;
-    if (model) {
-      const art = new Image();
+    frame.dataset.looks = looks;
+    const art = drawCar(car, false, () => { frame.hidden = true; });
+    frame.hidden = !art;
+    if (art) {
       art.id = 'model';
-      art.alt = '蔚来 ' + car.model + ' 车型示意图';
-      art.onerror = () => { if (art.isConnected) frame.hidden = true; };
-      art.fetchPriority = 'high';
-      art.src = model;
+      art.alt = '蔚来 ' + (car.model || car.name);
       frame.append(art);
     }
   }

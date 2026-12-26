@@ -21,6 +21,22 @@ pub struct NioCar {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// NIO's picture of this very car, in its own color and wheels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+}
+
+impl NioCar {
+    /// Where the pages load the car's picture; a new picture gets a new address.
+    pub fn image_path(&self, profile: &str) -> Option<String> {
+        let version = image_version(self.image.as_deref()?);
+        let key = vehicle_key(profile, &self.id);
+        Some(format!("/api/car-images/{key}?v={version}"))
+    }
+}
+
+pub fn image_version(source: &str) -> String {
+    sha256_hex(source)[..12].to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

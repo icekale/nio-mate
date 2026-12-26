@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod blackbox;
+pub mod car_images;
 pub mod change;
 pub mod checkin;
 pub mod device_profile;
@@ -97,6 +98,7 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     let session_file = config.data_dir.join("session.enc");
     let key_file = config.keys_dir.join("session.key");
     let mut session = SessionCore::open(&session_file, &key_file)?;
+    read_car_pictures_soon(&mut session);
     let (profile, vehicle_id) = match session.account() {
         Some(account) if !matches!(account.result, nio_auth::AccountResult::Reauth) => (
             account.login.profile.clone(),
@@ -164,6 +166,19 @@ fn keep_files_private(dir: &Path) {
             }
             _ => {}
         }
+    }
+}
+
+/// Logins saved by older versions have no car pictures. The login check reads the vehicle list, so
+/// make it due now instead of up to six hours later.
+fn read_car_pictures_soon(session: &mut SessionCore) {
+    let Some(mut account) = session.account().cloned() else {
+        return;
+    };
+    let cars = &account.login.cars;
+    if !cars.is_empty() && cars.iter().all(|car| car.image.is_none()) {
+        account.next_at = 0;
+        let _ = session.persist(Some(account));
     }
 }
 

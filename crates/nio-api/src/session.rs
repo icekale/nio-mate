@@ -128,6 +128,9 @@ impl SessionCore {
                 if let Some(model) = &car.model {
                     obj.insert("model".into(), json!(model));
                 }
+                if let Some(image) = car.image_path(&login.profile) {
+                    obj.insert("image".into(), json!(image));
+                }
                 obj.insert(
                     "selected".into(),
                     json!(Some(&car.id) == login.vehicle_id.as_ref()),

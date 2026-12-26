@@ -27,6 +27,7 @@
   - `GET /api/stock-watch`、`POST /api/stock-watch/check`、`POST /api/stock-watch/ack-alert` 直接返回 `StockWatchState`（`{ items, pollSec, cookieConfigured, tokenConfigured }`），没有 `ok`；`PUT /api/stock-watch/auth` 返回 `{ ok: true, state }`，`PUT /api/stock-watch/poll-sec` 返回 `{ ok: true, pollSec, state }`。
   - `/api/card-layout` GET 直接返回布局对象（文件不存在或为空时为 `{}`）；PUT 返回 `{ ok: true }`。
   - `/api/vehicle-photos/{angle}` GET 返回图片字节（`image/png`、`image/jpeg`、`image/webp`），不是 JSON。
+  - `/api/car-images/{key}` GET 返回图片字节（`image/webp`），不是 JSON。
   - `/data/*` 返回原始文件内容（按扩展名决定 MIME）。
   - `/api/config` GET 返回 `{ ok: true, path, vehicle, change, general, map }`；`/config*` 是它的别名路径前缀。
 - 错误统一 `{ ok: false, error: string }`，特例：
@@ -111,7 +112,8 @@
 - **Docker / `apps/session`**：
   - 当前车辆键 `key = vehicleKey(login, login.vehicleId ?? "account")`，定义在 `apps/session/account.ts`：`sha256(login.profile + ":" + id).digest("hex").slice(0, 24)`（`id` 为 `login.vehicleId`，为空时取字面量 `"account"`）；车辆 ID 本身不离开服务端。`publicState.session.workspaceKey` 使用同一计算。
   - 除 session 路由外的 `/api/*` 与 `/data/*` 代理请求必须带 `X-Vehicle: <key>`；不匹配或缺失返回 409 `{ error: "当前车辆已切换，请刷新页面" }`。
-  - 唯一例外：`GET /api/vehicle-photos/{angle}?vehicle=<key>`，当查询参数 `vehicle` 等于当前 `key` 时，允许不带 `X-Vehicle`（用于 `<img src>`，见 `src/lib/vehicle-photos.ts` 的 `photoUrl`）。
+  - 例外：`GET /api/car-images/{key}` 的路径已写明车辆，不要求 `X-Vehicle`，也可以是账号下未选中的车辆。
+  - 例外：`GET /api/vehicle-photos/{angle}?vehicle=<key>`，当查询参数 `vehicle` 等于当前 `key` 时，允许不带 `X-Vehicle`（用于 `<img src>`，见 `src/lib/vehicle-photos.ts` 的 `photoUrl`）。
   - 车辆切换：`POST /api/select` 的 `X-Vehicle` 是目标 `vehicleKey(login, car.id)`，匹配 `login.cars` 中的一辆；未匹配返回 404 `{}`。选中后 `run('verify', selected.id)` 更新当前车辆；后续 `workspaceKey` / `X-Vehicle` 期望值随之变化，旧页面会收到 409。
   - `X-Dash: 1`：session 写路由（§4）必需的防 CSRF 头；与 `X-Vehicle` 可同时发送。`/api/session`、`/health`、静态资源不要求 `X-Vehicle`。
 
@@ -216,7 +218,7 @@
 - `session` 为 `null`（未登录）或：
   - `expiresAt`（number | null）、`checkedAt`（number | null）、`rotatedAt`（number | null）、`extendedAt`（number | null）、`nextAt`（number）、`result`（`initial | rotated | extended | unchanged | retry | reauth`）。
   - `verification`：`{ status: "ok" | "denied" | "error" | "no-cars" | "unavailable", cars?: number, stale?: boolean, source?: "widget" | "status", at: number, reading?: VehicleReading }`；`VehicleReading` 来自 `apps/session/account.ts#readVehicle`，包含 `sampledAt`、`soc`、`range`、`actualRange`、`charge`、`power`、`mileage`、`state`、`inside`、`outside`、`climate`、`locked`、`trunkClosed`、`hoodClosed`、`doorsClosed`（4 项布尔 / null）、`windows`（4 项数字 / null）、`pressures`（4 项数字 / null）。
-  - `restored`（boolean）、`workspaceKey`（当前车辆 key）、`vehicles`（`garage()`：`{ key, name, model?, selected }[]`；`result === "reauth"` 时为空数组）、`alerts`（`stock-watch.json` 中 `alert === true` 的项，映射为 `{ id, name, label, at }`）。
+  - `restored`（boolean）、`workspaceKey`（当前车辆 key）、`vehicles`（`garage()`：`{ key, name, model?, image?, selected }[]`；`result === "reauth"` 时为空数组）、`alerts`（`stock-watch.json` 中 `alert === true` 的项，映射为 `{ id, name, label, at }`）。
 
 ## 5. 状态码与信封对照
 
@@ -273,6 +275,7 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | session 路由与登录画面 | `/api/session`、`/api/{login,renew,verify,select,cancel,logout}`、`/auth/login`、`/screen` WebSocket（含 `dash_auth` / `dash_view` / `phase`） | Rust 核心 | 登录直接调用蔚来登录网关（`crates/nio-mated/src/login.rs`）。 |
 | 福利 / 盲盒 / 活动 / Radio / 签到抓取与调度 | `/api/welfare`、`/api/welfare/refresh`（福利）；盲盒 / 活动 / Radio / 签到抓取与调度为内部任务，无独立 app-server 路由 | **Rust 核心**（Phase 6 迁移） | 与 `NIO_WELFARE_AUTO_*`、`NIO_MYSTERY_BOX_*`、`NIO_ACTIVITY_*` 等环境变量绑定；盲盒指纹由桌面壳的 WebView 生成；Docker 使用手工填写的值。 |
 | 库存监控 | `/api/stock-watch`、`/api/stock-watch/check`、`/api/stock-watch/auth`、`/api/stock-watch/poll-sec`、`/api/stock-watch/ack-alert`、`/data/stock-watch.json` | **Rust 核心**（Phase 6 迁移） | 含其调度器、桌面提醒与 `stock-watch.json` 数据文件特判；sidecar 不再调度或代理这些路由。 |
+| 车辆外观图 | `/api/car-images/{key}`（GET） | 仅 Rust 核心 | 蔚来车辆列表返回的实车图（颜色、轮圈与实车一致），`key` 为 `vehicles[].key`，地址由 `vehicles[].image` 给出。首次请求时下载，去白底、裁边后存入该车数据目录；`?size=small` 返回小图。没有图片 → 404 `not_found`；下载或解码失败 → 502 `car_image_failed`。该路由不进入 OpenAPI。 |
 | 车辆照片 | `/api/vehicle-photos`、`/api/vehicle-photos/{angle}` | **Rust 核心**（Phase 6 迁移） | 图片校验 / 存储；Docker 的 `?vehicle=` 绑定照片例外由 session 代理保留。 |
 | 快速更新 | `/api/quick-auth` | **Rust 核心**（Phase 6 迁移） | 解析 HAR / 槽位、改写 `config.env`、导入 `power.json`，写入 `fetch-log` 并触发换电拉取。 |
 | 认证槽位 | `/api/auth-slots` | **Rust 核心**（Phase 6 迁移） | 读取请求作用域内 `auth-slots.json` 快照。 |
