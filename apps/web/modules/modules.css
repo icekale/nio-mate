@@ -731,7 +731,8 @@ h4 { font-size: .9375rem; }
 .tariff-editor legend { padding: 0 6px; font-weight: 600; }
 .tariff-list, .tariff-version, .tariff-periods { display: grid; gap: 12px; width: 100%; }
 .tariff-version { padding: 14px; border-radius: var(--control-radius); background: var(--subtle); }
-.tariff-version .form-grid .field:last-child { grid-column: auto; }
+.parking-editor .form-grid { width: 100%; }
+:is(.tariff-version, .parking-editor) .form-grid .field:last-child { grid-column: auto; }
 .tariff-period { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .875rem; }
 .tariff-period :is(input, select) { min-height: 40px; padding: 0 10px; border: 1px solid var(--divider); border-radius: var(--control-radius); background: var(--surface); }
 .tariff-period input[type="number"] { width: 5.5em; }

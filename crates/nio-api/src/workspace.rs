@@ -98,7 +98,7 @@ fn json_response(status: u16, body: Value) -> WorkspaceResponse {
     WorkspaceResponse::json(status, body)
 }
 
-const GEOFENCE_FIELDS: [&str; 9] = [
+const GEOFENCE_FIELDS: [&str; 10] = [
     "name",
     "lat",
     "lng",
@@ -107,6 +107,7 @@ const GEOFENCE_FIELDS: [&str; 9] = [
     "costPerMinute",
     "sessionFee",
     "tariffs",
+    "parking",
     "notes",
 ];
 
@@ -305,13 +306,22 @@ impl StoreWorkspace {
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
         }
+        if path == "/api/parking" {
+            if method != "GET" {
+                return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+            }
+            return match store.parking_summary(profile, vehicle, now_ms()) {
+                Ok(parking) => json_response(200, json!({"ok": true, "parking": parking})),
+                Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
         if path == "/api/statistics" {
             if method != "GET" {
                 return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
             }
             let statistics = store
                 .ensure_energy_backfilled(profile, vehicle, now_ms())
-                .and_then(|_| store.vehicle_statistics(profile, vehicle));
+                .and_then(|_| store.vehicle_statistics(profile, vehicle, now_ms()));
             return match statistics {
                 Ok(statistics) => json_response(200, json!({"ok": true, "statistics": statistics})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
@@ -471,8 +481,9 @@ impl StoreWorkspace {
                 return json_response(400, json!({"ok": false, "error": "请求内容格式不正确"}));
             };
             patch.retain(|key, _| GEOFENCE_FIELDS.contains(&key.as_str()));
-            // Only the notes can be cleared; the other fields always need a value.
-            if patch.is_empty() || patch.iter().any(|(k, v)| v.is_null() && k != "notes") {
+            // Only notes and the parking rule can be cleared; the other fields always need a value.
+            let clearable = |key: &str| matches!(key, "notes" | "parking");
+            if patch.is_empty() || patch.iter().any(|(k, v)| v.is_null() && !clearable(k)) {
                 return json_response(400, json!({"ok": false, "error": "地理围栏参数无效"}));
             }
             return match store.update_geofence(profile, vehicle, &id, &patch, now_ms()) {

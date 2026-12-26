@@ -6,6 +6,7 @@
 
 pub mod date;
 pub mod energy;
+pub mod parking;
 pub mod scope;
 pub mod tariff;
 pub mod vehicle_log;

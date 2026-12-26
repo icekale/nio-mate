@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use nio_core::energy::{sample_from_position, CHARGE_MAX_GAP_MS, SWAP_MAX_GAP_MS};
+use nio_core::parking::ParkingRule;
 use nio_core::tariff::{normalize_tariffs, Tariff};
 use nio_core::{
     build_energy_segments, duration_min_of, effective_cost, local_day_key, match_geofence, round2,
@@ -81,6 +82,7 @@ pub struct GeofenceInput {
     pub cost_per_minute: Option<f64>,
     pub session_fee: Option<f64>,
     pub tariffs: Option<Vec<Tariff>>,
+    pub parking: Option<ParkingRule>,
     pub notes: Option<String>,
 }
 
@@ -196,6 +198,7 @@ struct NormalizedGeofence {
     cost_per_minute: f64,
     session_fee: f64,
     tariffs: Vec<Tariff>,
+    parking: Option<ParkingRule>,
     notes: Option<String>,
 }
 
@@ -257,7 +260,11 @@ fn normalize_geofence_input(input: &GeofenceInput) -> Result<NormalizedGeofence>
             }
         }
     };
+    if input.parking.as_ref().is_some_and(|rule| !rule.is_valid()) {
+        return Err(invalid_geofence());
+    }
     Ok(NormalizedGeofence {
+        parking: input.parking.clone(),
         name: name.to_string(),
         lat,
         lng,
@@ -284,6 +291,7 @@ fn row_to_geofence(row: &rusqlite::Row<'_>) -> rusqlite::Result<GeofenceRecord> 
         cost_per_minute: row.get::<_, Option<f64>>(8)?.unwrap_or(0.0),
         session_fee: row.get::<_, Option<f64>>(9)?.unwrap_or(0.0),
         tariffs: Vec::new(),
+        parking: None,
         notes: row.get(10)?,
         created_at: row.get(11)?,
         updated_at: row.get(12)?,
@@ -404,7 +412,7 @@ fn load_geofences(
     let rows = stmt.query_map(params![profile, vehicle_id], row_to_geofence)?;
     let mut fences = rows.collect::<rusqlite::Result<Vec<_>>>()?;
     let mut stmt = conn.prepare(
-        "SELECT geofence_id, tariffs FROM geofence_rules WHERE profile = ?1 AND vehicle_id = ?2",
+        "SELECT geofence_id, tariffs, parking FROM geofence_rules WHERE profile = ?1 AND vehicle_id = ?2",
     )?;
     let mut rows = stmt.query(params![profile, vehicle_id])?;
     while let Some(row) = rows.next()? {
@@ -412,6 +420,8 @@ fn load_geofences(
         if let Some(fence) = fences.iter_mut().find(|fence| fence.id == id) {
             let tariffs: String = row.get(1)?;
             fence.tariffs = serde_json::from_str(&tariffs).unwrap_or_default();
+            let parking: Option<String> = row.get(2)?;
+            fence.parking = parking.and_then(|text| serde_json::from_str(&text).ok());
         }
     }
     Ok(fences)
@@ -419,16 +429,24 @@ fn load_geofences(
 
 fn save_geofence_rules(conn: &Connection, fence: &GeofenceRecord) -> Result<()> {
     let tariffs = serde_json::to_string(&fence.tariffs).map_err(|_| invalid_geofence())?;
+    let parking = fence
+        .parking
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|_| invalid_geofence())?;
     conn.execute(
-        "INSERT INTO geofence_rules (geofence_id, profile, vehicle_id, tariffs, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO geofence_rules (geofence_id, profile, vehicle_id, tariffs, parking, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(geofence_id) DO UPDATE SET
-            tariffs = excluded.tariffs, updated_at = excluded.updated_at",
+            tariffs = excluded.tariffs, parking = excluded.parking,
+            updated_at = excluded.updated_at",
         params![
             fence.id,
             fence.profile,
             fence.vehicle_id,
             tariffs,
+            parking,
             fence.updated_at
         ],
     )?;
@@ -1113,6 +1131,7 @@ impl Store {
             cost_per_minute: normalized.cost_per_minute,
             session_fee: normalized.session_fee,
             tariffs: normalized.tariffs,
+            parking: normalized.parking,
             notes: normalized.notes,
             created_at: now,
             updated_at: now,
@@ -1174,6 +1193,7 @@ impl Store {
         record.cost_per_minute = next.cost_per_minute;
         record.session_fee = next.session_fee;
         record.tariffs = next.tariffs;
+        record.parking = next.parking;
         record.notes = next.notes;
         record.updated_at = now;
         self.conn.execute(

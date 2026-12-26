@@ -47,7 +47,9 @@ fn statistics_group_one_vehicle_by_shanghai_month() {
         store.record_vehicle_log(&at).unwrap();
     }
 
-    let stats = store.vehicle_statistics("p1", "v1").unwrap();
+    let stats = store
+        .vehicle_statistics("p1", "v1", FEB_NIGHT + 5 * HOUR)
+        .unwrap();
     let months: Vec<_> = stats.months.iter().map(|m| m.month.as_str()).collect();
     assert_eq!(months, ["2026-02", "2026-03"]);
     let march = &stats.months[1];
@@ -66,5 +68,64 @@ fn statistics_group_one_vehicle_by_shanghai_month() {
         .map(|s| (s.name.as_str(), s.count))
         .collect();
     assert_eq!(stations, [("South", 2), ("North", 1)]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn parking_is_charged_per_stay_or_as_monthly_rent() {
+    let dir = std::env::temp_dir().join(format!("nio-parking-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
+    // Parked from 23:30 on 28 February until driving off two hours later, in March.
+    for (minute, state) in [(0, 2.0), (60, 2.0), (120, 1.0)] {
+        let at = position("v1", FEB_NIGHT + minute * 60_000, 31.2, 1000.0, state);
+        store.record_vehicle_log(&at).unwrap();
+    }
+    let rule = |parking: serde_json::Value| serde_json::json!({ "parking": parking });
+    let mut fence = rule(serde_json::json!({"freeMinutes": 30, "stepMinutes": 60, "stepPrice": 5}));
+    for (key, value) in [("lat", 31.2), ("lng", 121.5), ("radiusM", 100.0)] {
+        fence[key] = value.into();
+    }
+    fence["name"] = "Mall".into();
+    let input = serde_json::from_value(fence).unwrap();
+    store.create_geofence("p1", "v1", &input, "g1", 1).unwrap();
+    let now = FEB_NIGHT + 24 * HOUR;
+
+    let summary = store.parking_summary("p1", "v1", now).unwrap();
+    assert_eq!(summary.records.len(), 1);
+    assert_eq!(
+        (summary.records[0].minutes, summary.records[0].cost),
+        (120, 10.0)
+    );
+    let months = |entries: &[(&str, f64)]| {
+        entries
+            .iter()
+            .map(|(month, cost)| (month.to_string(), *cost))
+            .collect()
+    };
+    assert_eq!(summary.months, months(&[("2026-02", 10.0)]));
+    let stats = store.vehicle_statistics("p1", "v1", now).unwrap();
+    assert_eq!(stats.months[0].parking_cost, 10.0);
+
+    let rent = rule(serde_json::json!({"monthlyFee": 300}));
+    store
+        .update_geofence("p1", "v1", "g1", rent.as_object().unwrap(), 2)
+        .unwrap();
+    let summary = store.parking_summary("p1", "v1", now).unwrap();
+    assert!(summary.records[0].rented);
+    assert_eq!(
+        summary.months,
+        months(&[("2026-02", 300.0), ("2026-03", 300.0)])
+    );
+
+    let none = rule(serde_json::Value::Null);
+    store
+        .update_geofence("p1", "v1", "g1", none.as_object().unwrap(), 3)
+        .unwrap();
+    assert!(store
+        .parking_summary("p1", "v1", now)
+        .unwrap()
+        .records
+        .is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
