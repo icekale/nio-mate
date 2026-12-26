@@ -158,3 +158,8 @@ html.desktop {
   :is(.mac-toolbar button,.mac-primary,.more-details,.issues):not(:focus-visible) { transition: transform 140ms var(--press-ease); }
   :is(.mac-toolbar button,.mac-primary,.more-details,.issues):enabled:active:not(:focus-visible) { transform: scale(.97); }
 }
+
+.server-connection { max-width: 660px; margin: 20px auto 0; padding: 20px 24px; border: 1px solid var(--divider, rgba(128, 128, 128, .25)); border-radius: 12px; font-size: 13px; }
+.server-connection h3 { margin: 0 0 8px; font-size: 15px; }
+.server-connection p { margin: 0 0 14px; line-height: 1.65; }
+.server-connection .nio-login-field { flex: 1 1 200px; min-width: 0; margin: 0; }

@@ -1,0 +1,293 @@
+//! Client mode of the Mac app: pages, menu bar and alerts use the data of another NIO Mate,
+//! typically the Docker version on a NAS, and this process stops asking NIO for anything.
+
+use crate::vehicle_alerts::enqueue_desktop_notification;
+use axum::body::{to_bytes, Body};
+use axum::extract::{Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::middleware::{from_fn_with_state, Next};
+use axum::response::{IntoResponse, Response};
+use axum::Router;
+use nio_api::local_request_for_port;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+use tokio::sync::Notify;
+
+pub const ROUTE: &str = "/api/server-connection";
+const BODY_LIMIT: usize = 64 * 1024 * 1024;
+const NOTICE_INTERVAL: Duration = Duration::from_secs(30);
+/// Alerts missed for longer than this, for example while the Mac slept, are old news.
+const NOTICE_MAX_AGE_MS: i64 = 12 * 60 * 60 * 1000;
+
+/// The other NIO Mate. The token is what its login page hands out; the password is not kept.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Remote {
+    /// Scheme, host and port.
+    url: String,
+    token: String,
+}
+
+pub struct Client {
+    file: PathBuf,
+    port: u16,
+    remote: RwLock<Option<Remote>>,
+    http: reqwest::Client,
+    changed: Notify,
+}
+
+fn answer(status: StatusCode, body: Value) -> Response {
+    let mut response = (status, body.to_string()).into_response();
+    let json = HeaderValue::from_static("application/json; charset=utf-8");
+    response.headers_mut().insert(header::CONTENT_TYPE, json);
+    let fresh = HeaderValue::from_static("no-store");
+    response.headers_mut().insert(header::CACHE_CONTROL, fresh);
+    response
+}
+
+fn refused(status: StatusCode, message: &str) -> Response {
+    answer(status, json!({"ok": false, "error": message}))
+}
+
+/// Accepts what people type: the scheme may be missing, a path is dropped.
+fn origin_of(input: &str) -> Option<String> {
+    let input = input.trim();
+    let input = if input.contains("://") {
+        input.to_string()
+    } else {
+        format!("http://{input}")
+    };
+    let url = url::Url::parse(&input).ok()?;
+    let web = matches!(url.scheme(), "http" | "https") && url.host_str().is_some();
+    (web && url.username().is_empty()).then(|| url.origin().ascii_serialization())
+}
+
+impl Client {
+    pub fn open(data_dir: &Path, port: u16) -> Result<Arc<Self>, String> {
+        let file = data_dir.join("server.json");
+        let saved = std::fs::read(&file).ok();
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(8))
+            .timeout(Duration::from_secs(130))
+            .build()
+            .map_err(|e| e.to_string())?;
+        Ok(Arc::new(Self {
+            port,
+            remote: RwLock::new(saved.and_then(|bytes| serde_json::from_slice(&bytes).ok())),
+            file,
+            http,
+            changed: Notify::new(),
+        }))
+    }
+
+    pub fn active(&self) -> bool {
+        self.remote.read().unwrap().is_some()
+    }
+
+    /// Resolves when the app was connected to a server or disconnected.
+    pub async fn changed(&self) {
+        self.changed.notified().await;
+    }
+
+    pub fn wrap(self: &Arc<Self>, app: Router) -> Router {
+        app.layer(from_fn_with_state(self.clone(), handle))
+    }
+
+    fn set(&self, remote: Option<Remote>) -> Result<(), String> {
+        match &remote {
+            Some(remote) => {
+                let bytes = serde_json::to_vec(remote).map_err(|e| e.to_string())?;
+                nio_auth::write_private_atomic(&self.file, &bytes).map_err(|e| e.to_string())?;
+            }
+            None => match std::fs::remove_file(&self.file) {
+                Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(err.to_string())
+                }
+                _ => {}
+            },
+        }
+        *self.remote.write().unwrap() = remote;
+        self.changed.notify_one();
+        Ok(())
+    }
+
+    /// Signs in to the other NIO Mate the way its login page does.
+    async fn connect(&self, address: &str, password: &str) -> Result<Remote, String> {
+        let url = origin_of(address).ok_or("服务器地址不正确，例如 192.168.1.10:17861")?;
+        let login = self.http.post(format!("{url}/auth/login"));
+        let login = login.timeout(Duration::from_secs(15));
+        let response = login
+            .json(&json!({ "password": password }))
+            .send()
+            .await
+            .map_err(|_| format!("无法连接 {url}，请检查地址，并确认这台 Mac 能访问它"))?;
+        let cookies = response.headers().get_all(header::SET_COOKIE);
+        let token = cookies.iter().find_map(|cookie| {
+            let value = cookie.to_str().ok()?.strip_prefix("dash_auth=")?;
+            Some(value.split(';').next()?.to_string())
+        });
+        match (response.status().as_u16(), token) {
+            (303, Some(token)) => Ok(Remote { url, token }),
+            (401, _) => Err("访问密码不正确".to_string()),
+            (403, _) => Err("服务器没有设置访问密码，无法从其他设备连接".to_string()),
+            (429, _) => Err("尝试次数过多，请 10 分钟后再试".to_string()),
+            _ => Err(format!("{url} 不是 NIO Mate，或版本太旧")),
+        }
+    }
+
+    async fn configure(&self, method: &Method, body: Body) -> Response {
+        if method == Method::PUT {
+            let bytes = to_bytes(body, 4096).await.unwrap_or_default();
+            let input: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            let text = |key: &str| input[key].as_str().unwrap_or("");
+            let saved = match self.connect(text("url"), text("password")).await {
+                Ok(remote) => self.set(Some(remote)),
+                Err(message) => return refused(StatusCode::BAD_REQUEST, &message),
+            };
+            if let Err(err) = saved {
+                return refused(StatusCode::INTERNAL_SERVER_ERROR, &err);
+            }
+        } else if method == Method::DELETE {
+            if let Err(err) = self.set(None) {
+                return refused(StatusCode::INTERNAL_SERVER_ERROR, &err);
+            }
+        } else if method != Method::GET {
+            return refused(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
+        }
+        let url = self.remote.read().unwrap().as_ref().map(|r| r.url.clone());
+        answer(StatusCode::OK, json!({"ok": true, "url": url}))
+    }
+
+    async fn forward(&self, remote: &Remote, request: Request) -> Response {
+        let (parts, body) = request.into_parts();
+        let path = parts.uri.path_and_query().map_or("/", |path| path.as_str());
+        let Ok(body) = to_bytes(body, BODY_LIMIT).await else {
+            return refused(StatusCode::PAYLOAD_TOO_LARGE, "请求内容过大");
+        };
+        let mut headers = HeaderMap::new();
+        for (name, value) in &parts.headers {
+            let own = name.as_str().starts_with("x-");
+            if own || *name == header::ACCEPT || *name == header::CONTENT_TYPE {
+                headers.insert(name.clone(), value.clone());
+            }
+        }
+        // The guard accepted this page's origin, so it may stand in for the server's own page.
+        if parts.headers.contains_key(header::ORIGIN) {
+            if let Ok(origin) = HeaderValue::from_str(&remote.url) {
+                headers.insert(header::ORIGIN, origin);
+            }
+        }
+        if let Ok(cookie) = HeaderValue::from_str(&format!("dash_auth={}", remote.token)) {
+            headers.insert(header::COOKIE, cookie);
+        }
+        let sent = self
+            .http
+            .request(parts.method, format!("{}{path}", remote.url))
+            .headers(headers)
+            .body(body)
+            .send()
+            .await;
+        let Ok(received) = sent else {
+            let message = format!("无法连接服务器 {}", remote.url);
+            return refused(StatusCode::BAD_GATEWAY, &message);
+        };
+        let status = received.status();
+        let kept = [header::CONTENT_TYPE, header::CACHE_CONTROL].map(|name| {
+            let value = received.headers().get(&name).cloned();
+            (name, value)
+        });
+        let Ok(bytes) = received.bytes().await else {
+            return refused(StatusCode::BAD_GATEWAY, "服务器的回答不完整，请重试");
+        };
+        // The server's own refusal; a missing NIO login is a 401 without this text.
+        if status == StatusCode::UNAUTHORIZED && bytes.as_ref() == br#"{"error":"unauthorized"}"# {
+            let message = "服务器的访问密码已更改，请在「蔚来账号」重新连接";
+            return refused(StatusCode::BAD_GATEWAY, message);
+        }
+        let mut response = (status, bytes).into_response();
+        for (name, value) in kept {
+            if let Some(value) = value {
+                response.headers_mut().insert(name, value);
+            }
+        }
+        let nosniff = HeaderValue::from_static("nosniff");
+        response
+            .headers_mut()
+            .insert(header::X_CONTENT_TYPE_OPTIONS, nosniff);
+        response
+    }
+
+    /// Repeats the server's alerts as notifications on this Mac. Ends with the connection.
+    pub async fn relay_notices(self: Arc<Self>, queue: PathBuf) {
+        let mut seen: Option<i64> = None;
+        loop {
+            let Some(remote) = self.remote.read().unwrap().clone() else {
+                return;
+            };
+            if let Some(items) = self.notices(&remote).await {
+                let id = |item: &Value| item["id"].as_i64().unwrap_or(0);
+                let latest = items.iter().map(id).max().unwrap_or(0);
+                let now = crate::persist::current_timestamp();
+                for item in &items {
+                    let recent = now - item["at"].as_i64().unwrap_or(0) < NOTICE_MAX_AGE_MS;
+                    // The first look only finds out where the list ends.
+                    if recent && seen.is_some_and(|seen| id(item) > seen) {
+                        let text = |key: &str| item[key].as_str().unwrap_or("");
+                        let (title, body, tag) = (text("title"), text("body"), text("tag"));
+                        enqueue_desktop_notification(&queue, title, body, tag, now);
+                    }
+                }
+                seen = Some(latest);
+            }
+            tokio::time::sleep(NOTICE_INTERVAL).await;
+        }
+    }
+
+    async fn notices(&self, remote: &Remote) -> Option<Vec<Value>> {
+        let request = self.http.get(format!("{}/api/notifications", remote.url));
+        let cookie = format!("dash_auth={}", remote.token);
+        let response = request.header(header::COOKIE, cookie).send().await.ok()?;
+        let body: Value = response.error_for_status().ok()?.json().await.ok()?;
+        body["items"].as_array().cloned()
+    }
+}
+
+/// Answers the connection settings here and hands everything about cars to the server.
+async fn handle(State(client): State<Arc<Client>>, request: Request, next: Next) -> Response {
+    let path = request.uri().path().to_string();
+    let remote = client.remote.read().unwrap().clone();
+    let own = path == ROUTE;
+    let shared = path.starts_with("/api/") || path.starts_with("/data/");
+    if !own && (remote.is_none() || !shared) {
+        return next.run(request).await;
+    }
+    let allowed = {
+        let text = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok());
+        let writes = request.method() != Method::GET;
+        let local = local_request_for_port(
+            text("host"),
+            text("origin"),
+            request.method().as_str(),
+            &path,
+            text("sec-fetch-mode"),
+            text("sec-fetch-site"),
+            false,
+            client.port,
+        );
+        local && (!writes || text("origin").is_some())
+    };
+    if !allowed {
+        return refused(StatusCode::FORBIDDEN, "请从本机应用操作");
+    }
+    match remote {
+        Some(remote) if !own => client.forward(&remote, request).await,
+        _ => {
+            let method = request.method().clone();
+            client.configure(&method, request.into_body()).await
+        }
+    }
+}

@@ -3,6 +3,7 @@ pub mod blackbox;
 pub mod car_images;
 pub mod change;
 pub mod checkin;
+pub mod client;
 pub mod device_profile;
 pub mod fetch;
 pub mod fetch_log;
@@ -186,31 +187,52 @@ pub async fn run(config: DaemonConfig) -> Result<(), String> {
     keep_files_private(&config.data_dir);
     let state = build_daemon_state(&config)?;
     let port = config.port;
-    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let scheduler = if std::env::var("NIO_FETCH_ENABLED").ok().as_deref() == Some("0") {
-        None
-    } else {
-        let cfg = config.clone();
-        let st = state.clone();
-        let c = cancel.clone();
-        Some(tokio::spawn(async move {
-            fetch::run_scheduler(cfg, st, c).await;
-        }))
-    };
+    // Only the Mac app can be a client; the Docker version is what it connects to.
+    let desktop = std::env::var("NIO_APP_MODE").ok().as_deref() == Some("desktop");
+    let client = desktop
+        .then(|| client::Client::open(&config.data_dir, port))
+        .transpose()?;
+    let work = tokio::spawn(run_work(config.clone(), state.clone(), client.clone()));
     // `docker stop` sends SIGTERM, which PID 1 ignores unless it is handled.
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .map_err(|e| e.to_string())?;
-    let server = nio_api::serve(state, port);
+    let app = router(state.clone());
+    let app = client.map_or(app.clone(), |client| client.wrap(app));
+    let server = nio_api::serve(app, state, port);
     let result = tokio::select! {
         result = server => result.map_err(|e| e.to_string()),
         _ = tokio::signal::ctrl_c() => Ok(()),
         _ = terminate.recv() => Ok(()),
     };
-    cancel.store(true, std::sync::atomic::Ordering::SeqCst);
-    if let Some(handle) = scheduler {
-        handle.abort();
-    }
+    work.abort();
     result
+}
+
+/// Polls NIO, or repeats the alerts of the server this app is connected to. Never both.
+async fn run_work(config: DaemonConfig, state: Arc<AppState>, client: Option<Arc<client::Client>>) {
+    let fetching = std::env::var("NIO_FETCH_ENABLED").ok().as_deref() != Some("0");
+    let queue = std::env::var("NIO_DESKTOP_NOTIFY_FILE").map(PathBuf::from);
+    loop {
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let remote = client.clone().filter(|client| client.active());
+        let task = match (remote, &queue) {
+            (Some(client), Ok(queue)) => Some(tokio::spawn(client.relay_notices(queue.clone()))),
+            (Some(_), Err(_)) => None,
+            (None, _) => fetching.then(|| {
+                let scheduler = fetch::run_scheduler(config.clone(), state.clone(), cancel.clone());
+                tokio::spawn(scheduler)
+            }),
+        };
+        match &client {
+            Some(client) => client.changed().await,
+            None => std::future::pending().await,
+        }
+        cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(task) = task {
+            task.abort();
+            let _ = task.await;
+        }
+    }
 }
 
 pub fn existing_session_path(config: &DaemonConfig) -> PathBuf {

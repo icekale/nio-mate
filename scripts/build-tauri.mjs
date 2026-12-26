@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,7 +9,8 @@ const dist = path.join(root, "dist");
 const loginDist = path.join(root, "src-tauri", "dist");
 
 fs.mkdirSync(resources, { recursive: true });
-fs.mkdirSync(dist, { recursive: true });
+// Always built again: pages left over from an earlier build once ended up in the app unnoticed.
+execFileSync("npx", ["vite", "build", "--logLevel", "error"], { cwd: root, stdio: "inherit" });
 
 // 1. The desktop embeds two pages of the web dashboard.
 const web = path.join(root, "apps", "web");
