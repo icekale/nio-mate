@@ -223,8 +223,19 @@ impl StoreWorkspace {
         let path = request.path.as_str();
         let method = request.method.as_str();
         let store = self.store.lock().unwrap();
-        let profile = self.profile.as_str();
-        let vehicle = self.vehicle_id.as_str();
+        // Follow the signed-in account and selected car; the startup values only apply
+        // when a request carries no session.
+        let (profile, vehicle) = match request.scope.as_ref() {
+            Some(scope) => (
+                nio_core::canonical_profile(Some(scope.profile.as_str())),
+                scope
+                    .vehicle_id
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                    .unwrap_or(nio_core::DEFAULT_VEHICLE),
+            ),
+            None => (self.profile.as_str(), self.vehicle_id.as_str()),
+        };
 
         if path == "/api/analytics" && method == "GET" {
             return match store.analytics_summary(profile) {
