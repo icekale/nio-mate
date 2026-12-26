@@ -41,3 +41,4 @@ export function renderDetailsPage(ctx: any): void;
 export function renderLegacyFallback(ctx: any, route: string): void;
 
 export function resolveRoute(rawHash?: string | null): { route: string; source: string };
+export function toCsv(rows: Array<Array<string | number | null | undefined>>): string;

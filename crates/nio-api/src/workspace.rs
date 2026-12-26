@@ -271,12 +271,62 @@ impl StoreWorkspace {
             };
         }
         if path == "/api/drives" && method == "GET" {
-            return match store.list_drives(profile, vehicle, None) {
+            let limit = url::form_urlencoded::parse(request.query.as_bytes())
+                .find(|(key, _)| key == "limit")
+                .and_then(|(_, value)| value.parse().ok())
+                .unwrap_or(200)
+                .clamp(1, 100_000);
+            return match store.labelled_drives(profile, vehicle, limit) {
                 Ok(drives) => json_response(200, json!({"ok": true, "drives": drives})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
         }
+        if path == "/api/drive-rules" {
+            let saved = match method {
+                "GET" => store.drive_rules(profile, vehicle),
+                "PUT" => {
+                    let rules = json_object(&request.body)
+                        .and_then(|mut map| serde_json::from_value(map.remove("rules")?).ok());
+                    let Some(rules) = rules else {
+                        return json_response(
+                            400,
+                            json!({"ok": false, "error": "请求内容格式不正确"}),
+                        );
+                    };
+                    store.save_drive_rules(profile, vehicle, rules, now_ms())
+                }
+                _ => {
+                    return json_response(405, json!({"ok": false, "error": "method_not_allowed"}))
+                }
+            };
+            return match saved {
+                Ok(rules) => json_response(200, json!({"ok": true, "rules": rules})),
+                Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
         if let Some(rest) = path.strip_prefix("/api/drives/") {
+            if let Some(id) = rest.strip_suffix("/label").filter(|id| !id.contains('/')) {
+                if method != "PUT" {
+                    return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+                }
+                let (Some(id), Some(map)) = (decode_path_id(id), json_object(&request.body)) else {
+                    return json_response(400, json!({"ok": false, "error": "请求内容格式不正确"}));
+                };
+                let text = |key: &str| map.get(key).and_then(Value::as_str);
+                let saved = store.save_drive_label(
+                    profile,
+                    vehicle,
+                    &id,
+                    text("category"),
+                    text("note"),
+                    now_ms(),
+                );
+                return match saved {
+                    Ok(true) => json_response(200, json!({"ok": true, "id": id})),
+                    Ok(false) => not_found(),
+                    Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
+                };
+            }
             if !rest.contains('/') {
                 if method != "GET" {
                     return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
