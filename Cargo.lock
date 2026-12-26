@@ -2317,12 +2317,10 @@ name = "nio-api"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
  "http-body-util",
  "nio-auth",
  "nio-core",
  "nio-store",
- "serde",
  "serde_json",
  "tokio",
  "tower",
@@ -2372,7 +2370,6 @@ dependencies = [
  "nio-auth",
  "objc2",
  "objc2-app-kit",
- "objc2-foundation",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
