@@ -33,3 +33,24 @@ jobs:
       # 桌面壳（src-tauri）仅面向 macOS，Linux CI 排除它，由本地 macOS 构建/测试覆盖。
       - run: cargo clippy --workspace --exclude nio-mate-desktop --all-targets -- -D warnings
       - run: cargo test --workspace --exclude nio-mate-desktop
+
+  # 在 x86_64 上按 Unraid 的 compose 构建镜像，等健康检查通过后，用局域网 Host 访问登录页。
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo mkdir -p /mnt/user/appdata/nio-mate/data /mnt/user/appdata/nio-mate/keys
+          sudo chown -R 10001:10001 /mnt/user/appdata/nio-mate
+          sudo cp apps/session/chromium-seccomp.json /mnt/user/appdata/nio-mate/
+      - run: docker compose -f deploy/unraid/compose.yaml up -d --build --wait --wait-timeout 120
+        env:
+          NIO_WEB_PASSWORD: ci-only
+      - run: |
+          test "$(docker exec nio-mate uname -m)" = x86_64
+          curl -fsS http://127.0.0.1:17861/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: 192.168.1.2:17861' http://127.0.0.1:17861/)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: 192.168.1.2:17861' http://127.0.0.1:17861/api/fetch-log)" = 401
+      - if: failure()
+        run: docker logs nio-mate

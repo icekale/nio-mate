@@ -43,7 +43,7 @@ cp apps/session/chromium-seccomp.json /mnt/user/appdata/nio-mate/chromium-seccom
 
 ```bash
 cd /mnt/user/appdata/nio-mate/src
-docker build -f apps/session/Dockerfile -t nio-mate:session .
+docker build -f apps/session/Dockerfile.rust -t nio-mate:session .
 ```
 
 ## 4. 启动
@@ -80,7 +80,7 @@ docker run -d --name nio-mate --init --restart unless-stopped \
 ## 5. 验证
 
 ```bash
-docker logs nio-mate          # 应出现「NIO Mate · 车辆看板已启动」
+docker inspect -f '{{.State.Health.Status}}' nio-mate   # 启动约 1 分钟后应为 healthy
 ```
 
 - 浏览器打开 `http://UNRAID_IP:17861/`，输入访问密码，应直接进入已登录状态并列出车辆。
@@ -88,6 +88,22 @@ docker logs nio-mate          # 应出现「NIO Mate · 车辆看板已启动」
 - 会话到期或被撤销时，页面会出现「登录蔚来账号」，在页面内完成短信或密码登录（限时 5 分钟）。
 
 确认 Unraid 正常后，本机容器保持停止即可；需要回退时 `docker compose -f apps/session/compose.yaml start session`。
+
+## 从旧版 Node 镜像升级
+
+旧版和新版使用相同的镜像名、端口、`data` 与 `keys` 目录，登录和历史数据会保留。升级前先备份，再更新代码并重新构建：
+
+```bash
+cd /mnt/user/appdata/nio-mate
+docker stop nio-mate
+tar -czf "backup-$(date +%Y%m%d).tar.gz" data keys
+docker tag nio-mate:session nio-mate:node-backup
+curl -L https://github.com/icekale/nio-mate/archive/refs/heads/main.tar.gz | tar -xz --strip-components=1 -C src
+```
+
+然后重做第 3、4 步；用 Docker 页面或 `docker run` 启动的，先 `docker rm nio-mate`。首次启动会把旧的共用车况文件归到各车目录，原文件移到 `data/data/shared-vehicle-backup/`。
+
+需要回退时，删除新容器，恢复备份的 `data` 和 `keys`，再用 `nio-mate:node-backup` 镜像启动。
 
 ## 常见问题
 
