@@ -1,4 +1,4 @@
-/** 与 scripts/poll-interval.ts 对齐的纯函数（浏览器可用） */
+/** 与 crates/nio-fetch/src/poll.rs 对齐的纯函数（浏览器可用） */
 
 export const VEHICLE_POLL_DEFAULTS = {
   driving: 900,
