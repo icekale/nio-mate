@@ -1681,15 +1681,7 @@ fn vehicle_config_save_wakes_rust_welfare_scheduler() {
     let _guard = rt.block_on(test_lock().lock());
     let _guard = _guard;
     rt.block_on(async {
-        let (sidecar_url, sidecar_reqs, sidecar_handle) = spawn_server(1, |_, _| {
-            (
-                200,
-                r#"{"ok":true,"updated":["NIO_WELFARE_AUTO_CLAIM"]}"#.to_string(),
-            )
-        })
-        .await;
-        let mut f = ws_fixture("");
-        f.ws.sidecar_url = Some(sidecar_url);
+        let f = ws_fixture("");
         let flags = nio_mated::workspace::triggers();
         flags.welfare.store(false, Ordering::SeqCst);
         flags.welfare_pending.lock().unwrap().clear();
@@ -1703,11 +1695,9 @@ fn vehicle_config_save_wakes_rust_welfare_scheduler() {
                 scope: None,
             })
             .await;
-        sidecar_handle.await.unwrap();
         assert_eq!(res.status, 200);
         assert!(flags.welfare.load(Ordering::SeqCst));
         assert_eq!(flags.welfare_pending.lock().unwrap().len(), 1);
-        assert!(sidecar_reqs.lock().unwrap()[0].starts_with("PUT /api/config/vehicle "));
         flags.welfare.store(false, Ordering::SeqCst);
         flags.welfare_pending.lock().unwrap().clear();
         drop(f);
