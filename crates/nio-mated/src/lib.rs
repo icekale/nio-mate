@@ -188,10 +188,14 @@ pub async fn run(config: DaemonConfig) -> Result<(), String> {
             fetch::run_scheduler(cfg, st, c).await;
         }))
     };
+    // `docker stop` sends SIGTERM, which PID 1 ignores unless it is handled.
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .map_err(|e| e.to_string())?;
     let server = nio_api::serve(state, port);
     let result = tokio::select! {
         result = server => result.map_err(|e| e.to_string()),
         _ = tokio::signal::ctrl_c() => Ok(()),
+        _ = terminate.recv() => Ok(()),
     };
     cancel.store(true, std::sync::atomic::Ordering::SeqCst);
     if let Some(handle) = scheduler {

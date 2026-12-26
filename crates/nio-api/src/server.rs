@@ -649,6 +649,7 @@ async fn handle_session_write(
         return reply(StatusCode::FORBIDDEN, json!({}));
     }
     let mut pending_action = None;
+    let mut running = None;
     let mut login_owner = None;
     let response_body;
     {
@@ -677,12 +678,14 @@ async fn handle_session_write(
                     return reply(StatusCode::NOT_FOUND, json!({}));
                 }
                 pending_action = Some(SessionAction::Renew);
+                running = Some(Phase::Renewing);
             }
             "/api/verify" => {
                 if core.session.account().is_none() {
                     return reply(StatusCode::NOT_FOUND, json!({}));
                 }
                 pending_action = Some(SessionAction::Verify);
+                running = Some(Phase::Verifying);
             }
             "/api/select" => {
                 let Some(account) = core.session.account() else {
@@ -707,8 +710,13 @@ async fn handle_session_write(
                     .map(|car| car.id.clone())
                     .unwrap_or_default();
                 pending_action = Some(SessionAction::Select(selected));
+                running = Some(Phase::Verifying);
             }
             _ => return reply(StatusCode::NOT_FOUND, json!({})),
+        }
+        // Claim the session before the action task starts, so nothing else can slip in between.
+        if let Some(phase) = running.filter(|_| state.actions.is_some()) {
+            core.session.phase = phase;
         }
         response_body = core.session.public_state(cookie);
     }
