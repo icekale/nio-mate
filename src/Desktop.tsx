@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CarPicture } from "./components/CarPicture";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import type { AccountStatus, NioCar } from "./lib/nio-account";
-import { fetchVehicleData, loadFetchMeta, type FetchMeta } from "./lib/storage";
+import { fetchVehicleData, loadChangeFetchMeta, loadFetchMeta, type FetchMeta } from "./lib/storage";
+import { openings, vehicleIssues } from "./lib/vehicle-issues";
 import { chargeStateLabel, fmtTime, vehicleStateLabel, type VehicleResponse } from "./lib/vehicle";
 import { ModulePage } from "./components/ModulePage";
 import { refreshActions, refreshTarget, Workspace } from "./Workspace";
@@ -41,16 +42,18 @@ function VehicleOverview({ car, data, account, navigate }: {
   const climate = status?.hvac_status;
   const exterior = status?.exterior_status;
   const value = (number: number | undefined, unit: string) => typeof number === "number" && Number.isFinite(number) ? number.toLocaleString("zh-CN") + unit : "—";
-  const closed = (flag?: number) => flag === 1 ? "已关闭" : flag === 0 ? "已开启" : "—";
+  const { doors: openDoors, windows: openWindows } = openings(data);
+  const issues = vehicleIssues(data);
+  const opened = (names: string[] | null) => !names ? "—" : names.length ? names.join("、") + "没关" : "全部关闭";
   const lock = doors?.vehicle_lock_status;
   const prompt = !account.loggedIn ? "登录蔚来账号" : account.cars.length ? "请从边栏选择车辆" : "重新读取车辆";
   if (!car && !status) return <div className="welcome">
     <CarPicture car={{ model: "ES6" }} />
     <h2>{prompt}</h2>
-    <p>{account.vehicleError || (account.loggedIn ? "可在蔚来账号中管理车辆和查看登录状态。" : "使用蔚来官方登录窗口连接车辆，在本机查看车况和行程。")}</p>
-    <button className="mac-primary" onClick={() => navigate("account")}>打开蔚来账号</button>
+    <p>{account.vehicleError || (account.loggedIn ? "可在蔚来账号中管理车辆和查看登录状态。" : account.message || "使用蔚来官方登录窗口连接车辆，在本机查看车况和行程。")}</p>
+    <button className="mac-primary" onClick={() => navigate("account")}>{!account.loggedIn && account.message ? "重新登录" : "打开蔚来账号"}</button>
   </div>;
-  const groups = [
+  const groups: Array<{ name: string; rows: Array<[label: string, reading: string, open?: boolean]> }> = [
     { name: "电池与续航", rows: [
       ["充电状态", battery?.charge_state == null ? "—" : chargeStateLabel(battery.charge_state)],
       ["标准续航", value(battery?.remaining_range, " km")],
@@ -58,7 +61,7 @@ function VehicleOverview({ car, data, account, navigate }: {
       ["总里程", value(exterior?.mileage, " km")],
     ] },
     { name: "车身与座舱", rows: [
-      ["尾门", closed(doors?.tailgate_ajar_status)], ["前舱盖", closed(doors?.engine_hood_ajar_status)],
+      ["车门与舱盖", opened(openDoors), !!openDoors?.length], ["车窗与天窗", opened(openWindows), !!openWindows?.length],
       ["车内温度", value(climate?.temperature, " °C")], ["车外温度", value(climate?.outside_temperature, " °C")],
     ] },
   ];
@@ -67,7 +70,11 @@ function VehicleOverview({ car, data, account, navigate }: {
       <div className="vehicle-copy">
         <h2>{car?.name || "我的车辆"}</h2>
         <p>{[exterior?.vehicle_state == null ? "" : vehicleStateLabel(exterior.vehicle_state),
-          lock === 1 ? "已锁车" : lock === 0 ? "未锁车" : ""].filter(Boolean).join(" · ")}</p>
+          lock === 1 ? "已锁车" : lock === 0 && !issues.length ? "未锁车" : ""].filter(Boolean).join(" · ")}</p>
+        {issues.length > 0 && <button className="issues" onClick={() => navigate("details")}>
+          <strong>{issues.join("，")}</strong>
+          <span>{fmtTime(doors?.sample_time || battery?.sample_time || 0)} 的车况</span>
+        </button>}
         {battery ? <>
           <div className="charge"><strong>{battery.soc ?? "—"}<small>%</small></strong>
             <span>{value(battery.remaining_range ?? battery.remaining_actual_range, " km")}</span></div>
@@ -79,7 +86,7 @@ function VehicleOverview({ car, data, account, navigate }: {
     <div className="vehicle-groups">
       {groups.map(group => <section key={group.name}>
         <h3>{group.name}</h3>
-        <dl>{group.rows.map(([key, reading]) => <div key={key}><dt>{key}</dt><dd>{reading}</dd></div>)}</dl>
+        <dl>{group.rows.map(([key, reading, open]) => <div key={key}><dt>{key}</dt><dd className={open ? "open" : undefined}>{reading}</dd></div>)}</dl>
       </section>)}
     </div>
     <button className="more-details" onClick={() => navigate("details")}>查看全部车况<SymbolIcon name="next" /></button>
@@ -93,6 +100,7 @@ export default function Desktop() {
   const [account, setAccount] = useState<AccountStatus>();
   const [data, setData] = useState<VehicleResponse | null>(null);
   const [meta, setMeta] = useState<FetchMeta | null>(null);
+  const [orderMeta, setOrderMeta] = useState<FetchMeta | null>(null);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [pendingCar, setPendingCar] = useState<string | null>(null);
@@ -108,13 +116,14 @@ export default function Desktop() {
   const load = useCallback(async (selection?: AccountStatus) => {
     const id = ++request.current;
     try {
-      const [next, sample, stamp] = await Promise.all([selection ?? bridge.status(), fetchVehicleData(), loadFetchMeta()]);
+      const [next, sample, stamp, orders] = await Promise.all([selection ?? bridge.status(), fetchVehicleData(), loadFetchMeta(), loadChangeFetchMeta()]);
       if (id !== request.current) return;
       setAccount(next);
       const carId = sample?.data?.status?.vehicle_id;
       const match = !next.loggedIn || (next.vehicleId && (!carId || carId === next.vehicleId));
       setData(match ? sample : null);
       setMeta(stamp);
+      setOrderMeta(orders);
       setRevision(value => value + 1);
     } catch (err) {
       if (id === request.current) setError(err instanceof Error ? err.message : "无法读取车辆");
@@ -164,9 +173,20 @@ export default function Desktop() {
   const group = groupOf(page);
   // 「车辆与显示」目前只在网页版提供
   const tabs = group.pages.filter(id => id !== "settings");
+  // 哪一组有问题，边栏上就在哪一组后面标出来
+  const marks: Record<string, string> = {
+    overview: vehicleIssues(data).join("，"),
+    energy: account?.loggedIn && orderMeta?.ok === false ? "订单同步失败" : "",
+    settings: account && !account.loggedIn ? account.message || "需要登录" : "",
+  };
   const navItem = (item: NavGroup) => <button key={item.id} className="side-item" aria-current={item === group ? "true" : undefined}
-    onClick={() => setPage(item.pages[0])}><SymbolIcon name={item.id} />{item.label}</button>;
-  const warning = error || (target === "vehicle" && account?.vehicleId && meta?.error && meta.error + (data ? "，当前显示上次采样。" : ""));
+    onClick={() => setPage(item.pages[0])}><SymbolIcon name={item.id} />{item.label}
+    {marks[item.id] && <i className="mark" role="img" aria-label={marks[item.id]} title={marks[item.id]} />}</button>;
+  const expired = account && !account.loggedIn && page !== "home" && page !== "account" ? account.message : "";
+  const failed = target === "vehicle" && account?.vehicleId && meta?.error ? meta.error : "";
+  const warning = error || expired || (failed && failed + (data ? "，当前显示上次采样。" : ""));
+  // 提示旁边的按钮直接打开能处理它的页面
+  const remedy = error ? null : expired ? "重新登录" : /登录|会话失效/.test(failed) ? "检查登录" : "查看运行日志";
   return <div className={"mac-window" + (collapsed ? " narrow" : "")}>
     {!collapsed && <aside className="sidebar">
       <div className="title-drag" />
@@ -195,7 +215,8 @@ export default function Desktop() {
           aria-label={refreshAction.label} disabled={!canRefresh}><SymbolIcon name="refresh" /></button>}
       </header>
       <div className="mac-content" key={page + (account?.loggedIn ? "" : "-out")}>
-        {warning && <p className="problem" role="alert">{warning}</p>}
+        {warning && <div className="problem" role="alert"><p>{warning}</p>
+          {remedy && <button onClick={() => { const log = remedy === "查看运行日志"; setShowLog(log); setPage(log ? "sync" : "account"); }}>{remedy}</button>}</div>}
         <ErrorBoundary>{account && (page === "home"
           ? <VehicleOverview account={account} car={activeCar} data={data} navigate={setPage} />
           : isModule(page) ? <ModulePage page={page} vehicleId={account.vehicleId} revision={revision} onAccount={() => setPage("account")} />

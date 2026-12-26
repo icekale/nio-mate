@@ -86,7 +86,7 @@ export interface AccountBridge {
 ```
 
 字段语义：
-- `AccountStatus.loggedIn`：当前是否存在 `SavedLogin`；`expiresAt` / `lastRenewedAt` 为毫秒时间戳或 `null`。
+- `AccountStatus.loggedIn`：当前是否存在可用的 `SavedLogin`，被蔚来拒绝（`result === "reauth"`）后为 `false`，原因见 `message`；`expiresAt` / `lastRenewedAt` 为毫秒时间戳或 `null`。
 - `message`：官网续期 / 会话状态提示，见 §2.4.4；`vehicleError`：车辆列表或已保存会话读取失败提示。
 - `sendLoginCode` 的当前 TS 实现把 scripts/nio-login.ts#requestLoginCode 的返回值原样传回，运行时可能额外携带 `code` 字段；渲染层只读取契约字段，未来实现可省略 `code`。
 - `NioNativeLoginInput.captcha` 仅为桥类型兼容保留；当前 nativeLogin 不使用该字段，验证码只通过 `sendLoginCode` 使用。
