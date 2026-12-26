@@ -73,7 +73,7 @@
 - `/screen` WebSocket 升级条件（见 §4）：`req.url === '/screen'`、`localRequest(req)`、`Origin` 存在且 `sameOrigin(req)`、`phase === 'login'`、`mayView(req)`、当前无其他 viewer；任一不满足则直接销毁 socket。
 - 只读 API Token：当前未实现，本契约不包含；访问控制仅上述 Host/Origin、`NIO_WEB_PASSWORD` 与 Cookie。
 
-内部路由 `POST /__internal/fetch-log` 仅监听回环的 sidecar（`scripts/app-server.ts`）提供，供 Rust 快速更新成功后追加 `fetch-log` 条目（`{ slot, level, message }`）；Rust 代理不转发 `/__internal/*`。
+内部路由 `POST /__internal/fetch-log` 仅监听回环的 sidecar（`scripts/app-server.ts`）提供，供 Rust 快速更新 / 福利任务追加 `fetch-log` 条目（`{ slot, level, message, detail? }`，`detail` 为可选对象）；`POST /__internal/mystery-box-blackbox` 同样仅回环，供 Rust 福利模块请求 Node 侧生成同盾 Black-Box（`{ planId?, channel? }` → `{ ok, blackbox }` 或 `{ ok: false, error }`）；Rust 代理不转发 `/__internal/*`。
 
 ### 2.4 请求体上限
 
@@ -85,6 +85,7 @@
 | 车辆照片上传 `PUT /api/vehicle-photos/{angle}` | 12,582,912（12 × 1024 × 1024） | `scripts/vehicle-photos.ts` `MAX_BYTES` | 413 `{ ok: false, error: "图片超过 12 MB" }`（`Content-Length` 预检或实际读取超限都会触发） |
 | 快速更新 `POST /api/quick-auth` | 1,048,576（1024 × 1024） | `scripts/app-server.ts` 内联 `readBodyLimited(req, 1024 * 1024)` | 400 `{ ok: false, error: "请求格式不对" }` |
 | 内部拉取日志 `POST /__internal/fetch-log`（仅 sidecar 回环，不经代理暴露） | 65,536（64 × 1024） | `scripts/app-server.ts` `INTERNAL_LOG_BODY_BYTES` | 400 `{ ok: false, error: "bad_request" }` |
+| 内部盲盒指纹 `POST /__internal/mystery-box-blackbox`（仅 sidecar 回环，不经代理暴露） | 65,536（64 × 1024） | `scripts/app-server.ts` `INTERNAL_BLACKBOX_BODY_BYTES` | 400 `{ ok: false, error: "bad_request" }`（解析失败回退 `未能生成同盾 Black-Box`） |
 | 库存监控 `PUT /api/stock-watch/auth`、`PUT /api/stock-watch/poll-sec` | 524,288（512 × 1024） | `scripts/stock-watch-api.ts` `MAX_STOCK_BODY_BYTES`（经 `scripts/http-body.ts` `readBodyLimited`） | 413 `{ ok: false, error: "请求体过大" }` |
 | 配置写入 `PUT /api/config/{section}`、`PUT /config/{section}` | 262,144（256 × 1024） | `scripts/env-config-api.ts` `MAX_CONFIG_BODY_BYTES` | 413 `{ ok: false, error: "请求体过大" }` |
 | 卡片布局 `PUT /api/card-layout` | 65,536（64 × 1024） | `scripts/card-layout-api.ts` `MAX_LAYOUT_BODY_BYTES` | 413 `{ ok: false, error: "请求体过大" }` |

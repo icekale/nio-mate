@@ -9,6 +9,7 @@ pub mod sidecar;
 pub mod vehicle_alerts;
 pub mod vehicle_extra;
 pub mod vehicle_photos;
+pub mod welfare;
 pub mod workspace;
 
 use actions::DaemonActions;
@@ -111,21 +112,53 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
                 .join(&profile)
                 .join("config.env")
         });
-    let workspace = Arc::new(workspace::DaemonWorkspace::new_with_data_dir(
-        inner,
-        env_file,
-        config.data_dir.join("card-layout.json"),
-        db_dir.clone(),
-    ));
+    let renew_slot: Arc<std::sync::Mutex<Option<workspace::RenewProvider>>> =
+        Arc::new(std::sync::Mutex::new(None));
+    let workspace = Arc::new(
+        workspace::DaemonWorkspace::new_with_data_dir(
+            inner,
+            env_file,
+            config.data_dir.join("card-layout.json"),
+            db_dir.clone(),
+        )
+        .with_renew_slot(renew_slot.clone()),
+    );
     let actions = Arc::new(DaemonActions::new(config.sidecar.clone()));
-    Ok(build_state_with_actions(
+    let state = build_state_with_actions(
         session,
         config.web_password.clone(),
         workspace,
         actions,
         &config.web_dir,
         &db_dir,
-    ))
+    );
+    // Route-triggered active-session jobs run inline when the scheduler is disabled
+    // (`NIO_FETCH_ENABLED=0`); give them the same renewal hook the schedulers use.
+    let weak = Arc::downgrade(&state);
+    let runner = Arc::new(config.sidecar.clone());
+    if let Ok(mut slot) = renew_slot.lock() {
+        *slot = Some(workspace::RenewProvider::new(move |profile| {
+            let weak = weak.clone();
+            let runner = runner.clone();
+            let profile = profile.to_string();
+            crate::change::RenewHook::new(move |prior| {
+                let weak = weak.clone();
+                let runner = runner.clone();
+                let profile = profile.clone();
+                Box::pin(async move {
+                    let state = weak.upgrade()?;
+                    let account_state = {
+                        let core = state.core.lock().unwrap();
+                        core.session.account().map(|account| account.state.clone())
+                    };
+                    let hook =
+                        crate::fetch::session_renew_hook(state, profile, account_state, runner);
+                    (hook.0)(prior).await
+                })
+            })
+        }));
+    }
+    Ok(state)
 }
 
 pub fn build_router(config: &DaemonConfig) -> Result<axum::Router, String> {

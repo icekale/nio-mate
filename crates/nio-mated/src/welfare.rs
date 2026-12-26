@@ -1,0 +1,3392 @@
+//! Welfare (福利) snapshot fetch, auto tasks, mystery boxes, group/landing boxes and
+//! activity check-in, ported from `scripts/fetch-welfare.ts`, `scripts/nio-welfare.ts`,
+//! `scripts/nio-mystery-box.ts` and `scripts/nio-activity.ts`.
+
+use crate::checkin::{now_ms, read_json_file, write_json_atomic};
+use nio_auth::{SavedLogin, SessionMachine};
+use nio_fetch::{allowed_route, classify_session_response, HttpRequest, NioErrorKind, Transport};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+use url::Url;
+
+pub const WELFARE_INTERVAL_MS: i64 = 30 * 60_000;
+pub const CLAIM_RETRY_COOLDOWN_MS: i64 = 6 * 3_600_000;
+pub const OPEN_RETRY_COOLDOWN_MS: i64 = 6 * 3_600_000;
+pub const MAX_OPENED_BOXES: usize = 50;
+const MAX_GROUP_BOXES: usize = 100;
+
+pub const GATEWAY_ORIGIN: &str = "https://gateway-front-external.nio.com";
+pub const WELFARE_COLLECTION_ID: &str = "1843940587332317185";
+pub const WELFARE_BUSINESS_TYPE: &str = "5";
+pub const WELFARE_CENTER_RESOURCE_ID: &str = "5";
+const MYSTERY_GATEWAY: &str = "/moat/2001244";
+const GROUP_GATEWAY: &str = "/moat/2001248";
+const MYSTERY_BOX_STATUS_ACTIVE: i64 = 1;
+const DEFAULT_MAX_OPENS: i64 = 10;
+const TERMINAL_CODES: &[&str] = &[
+    "task_finished",
+    "exceed_times",
+    "not_start",
+    "task_not_start",
+    "auth_failed",
+    "invalid_param",
+    "activity_not_exist",
+];
+const BROWSE_DEFAULT_WAIT_MS: u64 = 15_000;
+const BROWSE_MAX_WAIT_MS: u64 = 120_000;
+
+pub type SleepFn = Arc<dyn Fn(u64) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+pub type RenewHook = crate::change::RenewHook;
+pub type BlackboxFn = Arc<
+    dyn Fn(&str, i64) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send>> + Send + Sync,
+>;
+pub type PauseFn = Arc<dyn Fn(u32) -> u64 + Send + Sync>;
+
+// ---------------------------------------------------------------- types
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WelfareTask {
+    pub id: String,
+    pub title: String,
+    pub reward: String,
+    pub step_status: i64,
+    pub status: String,
+    pub status_label: String,
+    pub claimable: bool,
+    pub record_id: Option<String>,
+    pub expires_at: Option<i64>,
+    pub progress: Option<WelfareProgress>,
+    pub award_type: Option<String>,
+    pub award_id: Option<String>,
+    pub record_status: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WelfareProgress {
+    pub finished: Option<i64>,
+    pub total: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WelfareBox {
+    pub plan_id: String,
+    pub task_id: String,
+    pub title: String,
+    pub reward: String,
+    pub record_id: Option<String>,
+    pub record_status: Option<i64>,
+    pub step_status: i64,
+    pub expires_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WelfareCheckin {
+    pub checked_in: bool,
+    pub can_compensate: bool,
+    pub continuous_days: i64,
+    pub accumulate_days: i64,
+    pub credit: i64,
+    pub tip: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WelfareCalendarDay {
+    pub day: String,
+    pub checked: bool,
+    pub today: bool,
+    pub future: bool,
+    pub tips: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WelfareOpenedBox {
+    pub plan_id: String,
+    pub drawing_id: Option<String>,
+    pub prize: String,
+    pub prize_type: String,
+    pub received: bool,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WelfareCenterTask {
+    pub id: String,
+    pub title: String,
+    pub award: String,
+    pub award_type: Option<String>,
+    pub plan_id: Option<String>,
+    pub state: String,
+    pub record_id: Option<String>,
+    pub start_at: Option<i64>,
+    pub end_at: Option<i64>,
+    pub expires_at: Option<i64>,
+    pub finished: Option<i64>,
+    pub total: Option<i64>,
+    pub link: Option<String>,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WelfareMedal {
+    pub id: String,
+    pub name: String,
+    pub award_name: String,
+    pub threshold: Option<i64>,
+    pub remain_days: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WelfareCommunity {
+    pub id: String,
+    pub community_id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WelfareCenter {
+    pub credit: Option<i64>,
+    pub medals: Vec<WelfareMedal>,
+    pub tasks: Vec<WelfareCenterTask>,
+    pub communities: Vec<WelfareCommunity>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WelfareAutoState {
+    pub last_compensate_day: Option<String>,
+    pub last_action: Option<String>,
+    pub last_action_at: Option<i64>,
+    pub claimed_record_ids: Vec<String>,
+    pub failed_claims: BTreeMap<String, i64>,
+    pub opened_boxes: Vec<WelfareOpenedBox>,
+    pub failed_opens: BTreeMap<String, i64>,
+    pub browsed_tasks: BTreeMap<String, i64>,
+    pub received_group_boxes: Vec<String>,
+    pub checked_in_activities: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WelfareSnapshot {
+    pub ok: bool,
+    pub at: i64,
+    pub error: Option<String>,
+    pub checkin: Option<WelfareCheckin>,
+    pub calendar: Vec<WelfareCalendarDay>,
+    pub tasks: Vec<WelfareTask>,
+    pub claimable: Vec<WelfareTask>,
+    pub boxes: Vec<WelfareBox>,
+    pub center: WelfareCenter,
+    pub auto: WelfareAutoState,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct WelfareResponses {
+    pub checkin_info: Option<Value>,
+    pub task_home: Option<Value>,
+    pub in_progress: Option<Value>,
+    pub completed: Option<Value>,
+    pub reward_config: Option<Value>,
+    pub center_tasks: Vec<(Value, String)>,
+    pub communities: Option<Value>,
+}
+
+// ---------------------------------------------------------------- JS-compatible helpers
+
+fn obj(v: Option<&Value>) -> Option<&Map<String, Value>> {
+    v.and_then(Value::as_object)
+}
+
+fn arr(v: Option<&Value>) -> &[Value] {
+    v.and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+fn text(v: Option<&Value>) -> String {
+    v.and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string()
+}
+
+fn non_empty(s: String) -> Option<String> {
+    if s.is_empty() {
+        None
+    } else {
+        Some(s)
+    }
+}
+
+fn num_text(n: f64) -> String {
+    if n.fract() == 0.0 && n.abs() < 1e21 {
+        (n as i64).to_string()
+    } else {
+        format!("{n}")
+    }
+}
+
+fn scalar_text(v: Option<&Value>) -> String {
+    match v {
+        Some(Value::Number(n)) => n
+            .as_f64()
+            .filter(|f| f.is_finite())
+            .map(num_text)
+            .unwrap_or_default(),
+        _ => text(v),
+    }
+}
+
+fn js_number(v: Option<&Value>) -> Option<f64> {
+    match v? {
+        Value::Null => Some(0.0),
+        Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
+        Value::Number(n) => n.as_f64().filter(|f| f.is_finite()),
+        Value::String(s) => {
+            let t = s.trim();
+            if t.is_empty() {
+                Some(0.0)
+            } else {
+                t.parse::<f64>().ok().filter(|f| f.is_finite())
+            }
+        }
+        Value::Array(a) if a.is_empty() => Some(0.0),
+        Value::Array(a) if a.len() == 1 => js_number(a.first()),
+        _ => None,
+    }
+}
+
+fn int_num(v: Option<&Value>) -> Option<i64> {
+    js_number(v).map(|n| n as i64)
+}
+
+fn nullable_int(v: Option<&Value>) -> Option<i64> {
+    match v {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if s.is_empty() => None,
+        _ => int_num(v),
+    }
+}
+
+fn boolv(v: Option<&Value>) -> bool {
+    match v {
+        Some(Value::Bool(true)) => true,
+        Some(Value::Number(n)) => n.as_f64() == Some(1.0),
+        Some(Value::String(s)) => s == "1" || s == "true",
+        _ => false,
+    }
+}
+
+fn timestamp(v: Option<&Value>) -> Option<i64> {
+    let n = js_number(v)?;
+    if n <= 0.0 {
+        return None;
+    }
+    Some(if n < 1e11 {
+        (n * 1000.0) as i64
+    } else {
+        n as i64
+    })
+}
+
+fn seconds(v: Option<&Value>) -> Option<i64> {
+    let n = js_number(v)?;
+    if n <= 0.0 {
+        None
+    } else {
+        Some((n * 1000.0) as i64)
+    }
+}
+
+fn first_non_null<'a>(values: &[Option<&'a Value>]) -> Option<&'a Value> {
+    values
+        .iter()
+        .flatten()
+        .copied()
+        .find(|value| !value.is_null())
+}
+
+fn js_string_value(v: Option<&Value>) -> String {
+    match v {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.as_f64().map(num_text).unwrap_or_default(),
+        Some(Value::Bool(b)) => b.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn encode_uri_component(value: &str) -> String {
+    let mut out = String::new();
+    for b in value.bytes() {
+        if b.is_ascii_alphanumeric()
+            || matches!(
+                b,
+                b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')'
+            )
+        {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn dedupe(values: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for value in values {
+        if !out.contains(&value) {
+            out.push(value);
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- env / config
+
+fn env_trim<'a>(env: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
+    env.get(key).map(|v| v.trim())
+}
+
+pub fn env_is_one(env: &BTreeMap<String, String>, key: &str) -> bool {
+    env.get(key).map(String::as_str) == Some("1")
+}
+
+pub fn has_welfare_login(env: &BTreeMap<String, String>, active_session: bool) -> bool {
+    crate::checkin::has_checkin_login(env, active_session)
+}
+
+pub fn auto_flags(env: &BTreeMap<String, String>) -> Vec<&'static str> {
+    let mut flags = Vec::new();
+    if env_is_one(env, "NIO_WELFARE_AUTO_COMPENSATE") {
+        flags.push("自动补签");
+    }
+    if env_is_one(env, "NIO_WELFARE_AUTO_CLAIM") {
+        flags.push("自动领奖");
+    }
+    if env_is_one(env, "NIO_WELFARE_AUTO_CLAIM_CENTER") {
+        flags.push("自动领取任务中心与社群奖励");
+    }
+    if env_is_one(env, "NIO_WELFARE_AUTO_BROWSE") {
+        flags.push("自动浏览");
+    }
+    if env_is_one(env, "NIO_MYSTERY_BOX_AUTO_OPEN") {
+        flags.push("自动开盒");
+    }
+    if env_is_one(env, "NIO_GROUP_BOX_AUTO_RECEIVE") {
+        flags.push("自动领取群盲盒");
+    }
+    if env_is_one(env, "NIO_LANDING_BOX_AUTO_OPEN") {
+        flags.push("自动开落地页盲盒");
+    }
+    if env_is_one(env, "NIO_ACTIVITY_AUTO_CHECKIN") {
+        flags.push("自动活动签到");
+    }
+    flags
+}
+
+pub fn welfare_schedule_detail(env: &BTreeMap<String, String>) -> String {
+    let minutes = WELFARE_INTERVAL_MS / 60_000;
+    let flags = auto_flags(env);
+    if flags.is_empty() {
+        format!("每 {minutes} 分钟检查签到与福利任务")
+    } else {
+        format!(
+            "每 {minutes} 分钟检查签到与福利任务 · {}",
+            flags.join(" / ")
+        )
+    }
+}
+
+fn gateway_origin(env: &BTreeMap<String, String>) -> String {
+    env_trim(env, "NIO_WELFARE_GATEWAY_ORIGIN")
+        .filter(|v| !v.is_empty())
+        .unwrap_or(GATEWAY_ORIGIN)
+        .trim_end_matches('/')
+        .to_string()
+}
+
+fn mystery_box_channel(env: &BTreeMap<String, String>) -> &'static str {
+    if env_trim(env, "NIO_MYSTERY_BOX_CHANNEL")
+        .map(str::to_lowercase)
+        .as_deref()
+        == Some("ios")
+    {
+        "iOS"
+    } else {
+        "Android"
+    }
+}
+
+fn header_config(job: &WelfareJob) -> Result<BTreeMap<String, String>, String> {
+    let config = crate::checkin::load_checkin_fetch_config(&job.env, job.active_session())?
+        .ok_or_else(|| "请先登录蔚来账号或配置签到 Token".to_string())?;
+    let mut headers = config.headers;
+    headers.insert("Accept".to_string(), "application/json".to_string());
+    Ok(headers)
+}
+
+// ---------------------------------------------------------------- strings
+
+pub fn welfare_task_status(step_status: i64) -> &'static str {
+    match step_status {
+        0 => "not_drawn",
+        1 => "in_progress",
+        2 => "claimable",
+        3 => "claimed",
+        -1 => "task_expired",
+        -2 => "award_expired",
+        _ => "unknown",
+    }
+}
+
+pub fn welfare_status_label(status: &str) -> &'static str {
+    match status {
+        "not_drawn" => "待领取任务",
+        "in_progress" => "进行中",
+        "claimable" => "可领取",
+        "claimed" => "已领取",
+        "task_expired" => "任务已失效",
+        "award_expired" => "奖励已过期",
+        _ => "未知状态",
+    }
+}
+
+// ---------------------------------------------------------------- parsers
+
+fn source_get<'a>(item: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
+    item.get(key)
+}
+
+pub fn parse_welfare_task(raw: Option<&Value>) -> Option<WelfareTask> {
+    let item = obj(raw)?;
+    let g = |key: &str| source_get(item, key);
+    let id = {
+        let candidate = text(first_non_null(&[g("id"), g("task_id"), g("todo_id")]));
+        if candidate.is_empty() {
+            text(g("record_id"))
+        } else {
+            candidate
+        }
+    };
+    if id.is_empty() {
+        return None;
+    }
+    let step_status = int_num(first_non_null(&[g("step_status"), g("stepStatus")])).unwrap_or(-99);
+    let status = welfare_task_status(step_status);
+    let record_id = match first_non_null(&[g("record_id"), g("recordId")]) {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if s.is_empty() => None,
+        Some(v) => Some(js_string_value(Some(v))),
+    };
+    let progress_raw = obj(g("progress"));
+    let pg = |key: &str| progress_raw.and_then(|m| m.get(key));
+    let finished = int_num(first_non_null(&[
+        pg("finished_times"),
+        pg("finished"),
+        g("finished_times"),
+    ]));
+    let total = int_num(first_non_null(&[pg("times"), pg("total"), g("times")]));
+    let progress = if finished.is_some() || total.is_some() {
+        Some(WelfareProgress { finished, total })
+    } else {
+        None
+    };
+    let title = {
+        let t = text(first_non_null(&[
+            g("name"),
+            g("title"),
+            g("task_name"),
+            g("award_name"),
+        ]));
+        if t.is_empty() {
+            "福利任务".to_string()
+        } else {
+            t
+        }
+    };
+    let reward = text(first_non_null(&[g("award_name"), g("award"), g("reward")]));
+    let expires_at = timestamp(first_non_null(&[
+        g("expire_time"),
+        g("task_expire_time"),
+        pg("task_expire_time"),
+    ]));
+    let award_type = non_empty(text(g("award_type")));
+    let award_id = non_empty(text(g("award_id")));
+    let record_status = int_num(first_non_null(&[g("record_status"), g("recordStatus")]));
+    Some(WelfareTask {
+        id,
+        title,
+        reward,
+        step_status,
+        status: status.to_string(),
+        status_label: welfare_status_label(status).to_string(),
+        claimable: status == "claimable",
+        record_id,
+        expires_at,
+        progress,
+        award_type,
+        award_id,
+        record_status,
+    })
+}
+
+pub fn parse_welfare_box(task: &WelfareTask) -> Option<WelfareBox> {
+    if task.award_type.as_deref() != Some("lottery") {
+        return None;
+    }
+    let plan_id = task.award_id.clone()?;
+    Some(WelfareBox {
+        plan_id,
+        task_id: task.id.clone(),
+        title: task.title.clone(),
+        reward: task.reward.clone(),
+        record_id: task.record_id.clone(),
+        record_status: task.record_status,
+        step_status: task.step_status,
+        expires_at: task.expires_at,
+    })
+}
+
+pub fn parse_welfare_medal(raw: Option<&Value>) -> Option<WelfareMedal> {
+    let item = obj(raw)?;
+    let id = text(item.get("id"));
+    if id.is_empty() {
+        return None;
+    }
+    let name = {
+        let n = text(item.get("name"));
+        if n.is_empty() {
+            "勋章任务".to_string()
+        } else {
+            n
+        }
+    };
+    Some(WelfareMedal {
+        id,
+        name,
+        award_name: text(item.get("award_name")),
+        threshold: int_num(first_non_null(&[item.get("threshold"), item.get("times")])),
+        remain_days: int_num(item.get("remain_days")),
+    })
+}
+
+pub fn parse_welfare_communities(raw: Option<&Value>) -> Vec<WelfareCommunity> {
+    let root = obj(raw);
+    let data = obj(root.and_then(|m| m.get("data")));
+    arr(data.and_then(|m| m.get("communities")))
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|item| {
+            !scalar_text(item.get("id")).is_empty() || !text(item.get("community_id")).is_empty()
+        })
+        .map(|item| WelfareCommunity {
+            id: scalar_text(item.get("id")),
+            community_id: text(item.get("community_id")),
+            name: {
+                let n = text(item.get("name"));
+                if n.is_empty() {
+                    "社群".to_string()
+                } else {
+                    n
+                }
+            },
+        })
+        .collect()
+}
+
+pub fn parse_center_task(raw: Option<&Value>, now: i64, source: &str) -> Option<WelfareCenterTask> {
+    let item = obj(raw)?;
+    let id = text(first_non_null(&[item.get("id"), item.get("task_id")]));
+    if id.is_empty() {
+        return None;
+    }
+    let finished_task = obj(item.get("finished_task"));
+    let ft = |key: &str| finished_task.and_then(|m| m.get(key));
+    let record_id = non_empty(text(ft("id")));
+    let expires_at = timestamp(ft("expire_time"));
+    let end_at = timestamp(item.get("end_time"));
+    let status = int_num(ft("status"));
+    let finished = int_num(item.get("finished_times"));
+    let total = int_num(item.get("times"));
+    let state = if record_id.is_some() {
+        if status != Some(0) {
+            "claimed"
+        } else if expires_at.is_some_and(|at| at <= now) {
+            "expired"
+        } else {
+            "claimable"
+        }
+    } else if end_at.is_some_and(|at| at <= now) {
+        "expired"
+    } else if finished.is_some_and(|n| n > 0) {
+        "in_progress"
+    } else {
+        "todo"
+    };
+    let title = {
+        let t = text(item.get("name"));
+        if t.is_empty() {
+            "任务".to_string()
+        } else {
+            t
+        }
+    };
+    Some(WelfareCenterTask {
+        id,
+        title,
+        award: text(item.get("award_name")),
+        award_type: non_empty(text(item.get("award_type"))),
+        plan_id: non_empty(text(item.get("award_id"))),
+        state: state.to_string(),
+        record_id,
+        start_at: timestamp(item.get("start_time")),
+        end_at,
+        expires_at,
+        finished,
+        total,
+        link: non_empty(text(item.get("link"))),
+        source: source.to_string(),
+    })
+}
+
+pub fn normalize_welfare_center(value: Option<&Value>) -> WelfareCenter {
+    let raw = obj(value);
+    let g = |key: &str| raw.and_then(|m| m.get(key));
+    let medals = arr(g("medals"))
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|item| !text(item.get("id")).is_empty())
+        .map(|item| WelfareMedal {
+            id: text(item.get("id")),
+            name: text(item.get("name")),
+            award_name: text(item.get("award_name")),
+            threshold: nullable_int(item.get("threshold")),
+            remain_days: nullable_int(item.get("remain_days")),
+        })
+        .collect();
+    let states = ["todo", "in_progress", "claimable", "claimed", "expired"];
+    let tasks = arr(g("tasks"))
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|item| !text(item.get("id")).is_empty())
+        .map(|item| {
+            let state = text(item.get("state"));
+            WelfareCenterTask {
+                id: text(item.get("id")),
+                title: text(item.get("title")),
+                award: text(item.get("award")),
+                award_type: non_empty(text(item.get("awardType"))),
+                plan_id: non_empty(text(item.get("planId"))),
+                state: if states.contains(&state.as_str()) {
+                    state
+                } else {
+                    "todo".to_string()
+                },
+                record_id: non_empty(text(item.get("recordId"))),
+                start_at: nullable_int(item.get("startAt")),
+                end_at: nullable_int(item.get("endAt")),
+                expires_at: nullable_int(item.get("expiresAt")),
+                finished: nullable_int(item.get("finished")),
+                total: nullable_int(item.get("total")),
+                link: non_empty(text(item.get("link"))),
+                source: {
+                    let s = text(item.get("source"));
+                    if s.is_empty() {
+                        "福利中心".to_string()
+                    } else {
+                        s
+                    }
+                },
+            }
+        })
+        .collect();
+    let communities = arr(g("communities"))
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|item| !text(item.get("id")).is_empty())
+        .map(|item| WelfareCommunity {
+            id: text(item.get("id")),
+            community_id: text(item.get("communityId")),
+            name: text(item.get("name")),
+        })
+        .collect();
+    WelfareCenter {
+        credit: nullable_int(g("credit")),
+        medals,
+        tasks,
+        communities,
+    }
+}
+
+fn normalize_number_map(value: Option<&Value>) -> BTreeMap<String, i64> {
+    let mut out = BTreeMap::new();
+    if let Some(map) = obj(value) {
+        for (key, val) in map {
+            if let Some(n) = int_num(Some(val)) {
+                out.insert(key.clone(), n);
+            }
+        }
+    }
+    out
+}
+
+pub fn normalize_auto_value(value: Option<&Value>) -> Value {
+    let raw = obj(value);
+    let g = |key: &str| raw.and_then(|m| m.get(key));
+    let claimed = dedupe(
+        arr(g("claimedRecordIds"))
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+    );
+    let mut opened_boxes: Vec<Value> = Vec::new();
+    for item in arr(g("openedBoxes")).iter().filter_map(Value::as_object) {
+        let plan_id = text(item.get("planId"));
+        if plan_id.is_empty() {
+            continue;
+        }
+        opened_boxes.push(json!({
+            "planId": plan_id,
+            "drawingId": non_empty(text(item.get("drawingId"))),
+            "prize": text(item.get("prize")),
+            "prizeType": text(item.get("prizeType")),
+            "received": boolv(item.get("received")),
+            "at": int_num(item.get("at")).unwrap_or(0),
+        }));
+    }
+    if opened_boxes.len() > MAX_OPENED_BOXES {
+        let keep = opened_boxes.len() - MAX_OPENED_BOXES;
+        opened_boxes.drain(0..keep);
+    }
+    let mut browsed = BTreeMap::new();
+    if let Some(map) = obj(g("browsedTasks")) {
+        for (key, val) in map {
+            if let Some(n) = int_num(Some(val)) {
+                if n > 0 {
+                    browsed.insert(key.clone(), n);
+                }
+            }
+        }
+    }
+    let mut activities = BTreeMap::new();
+    if let Some(map) = obj(g("checkedInActivities")) {
+        for (key, val) in map {
+            let day = text(Some(val));
+            if !day.is_empty() {
+                activities.insert(key.clone(), day);
+            }
+        }
+    }
+    let received = dedupe(
+        arr(g("receivedGroupBoxes"))
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+    );
+    json!({
+        "lastCompensateDay": non_empty(text(g("lastCompensateDay"))),
+        "lastAction": non_empty(text(g("lastAction"))),
+        "lastActionAt": int_num(g("lastActionAt")),
+        "claimedRecordIds": claimed,
+        "failedClaims": normalize_number_map(g("failedClaims")),
+        "openedBoxes": opened_boxes,
+        "failedOpens": normalize_number_map(g("failedOpens")),
+        "browsedTasks": browsed,
+        "receivedGroupBoxes": received,
+        "checkedInActivities": activities,
+    })
+}
+
+pub fn normalize_auto_state(value: Option<&Value>) -> WelfareAutoState {
+    serde_json::from_value(normalize_auto_value(value)).unwrap_or_default()
+}
+
+fn response_items(value: Option<&Value>) -> &[Value] {
+    if let Some(items) = value.and_then(Value::as_array) {
+        return items;
+    }
+    let data = obj(value).and_then(|m| m.get("data"));
+    if let Some(items) = data.and_then(Value::as_array) {
+        return items;
+    }
+    let data_record = obj(data);
+    if let Some(items) = data_record
+        .and_then(|m| m.get("items"))
+        .and_then(Value::as_array)
+    {
+        return items;
+    }
+    data_record
+        .and_then(|m| m.get("list"))
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+pub fn is_not_expired(expires_at: Option<i64>, now: i64) -> bool {
+    expires_at.is_none_or(|at| at > now)
+}
+
+pub fn is_unclaimed(record_status: Option<i64>) -> bool {
+    record_status != Some(1)
+}
+
+pub fn build_welfare_snapshot_from_responses(
+    input: &WelfareResponses,
+    now: i64,
+) -> WelfareSnapshot {
+    let checkin_root = obj(input.checkin_info.as_ref());
+    let checkin_data = obj(checkin_root.and_then(|m| m.get("data")));
+    let home_root = obj(input.task_home.as_ref());
+    let home_data = obj(home_root.and_then(|m| m.get("data")));
+    let home_info = obj(home_data.and_then(|m| m.get("check_in_info")));
+    let cd = |key: &str| checkin_data.and_then(|m| m.get(key));
+    let hd = |key: &str| home_data.and_then(|m| m.get(key));
+    let hi = |key: &str| home_info.and_then(|m| m.get(key));
+
+    let checkin = if checkin_data.is_some_and(|m| !m.is_empty())
+        || home_info.is_some_and(|m| !m.is_empty())
+    {
+        Some(WelfareCheckin {
+            checked_in: boolv(first_non_null(&[cd("checked_in"), hi("checked_in")])),
+            can_compensate: boolv(first_non_null(&[
+                cd("can_compensate"),
+                hi("can_compensate"),
+            ])),
+            continuous_days: int_num(first_non_null(&[
+                cd("continuous_checkin_days"),
+                hi("continuous_days"),
+            ]))
+            .unwrap_or(0),
+            accumulate_days: int_num(first_non_null(&[
+                hi("accumulate_days"),
+                cd("accumulate_days"),
+            ]))
+            .unwrap_or(0),
+            credit: int_num(first_non_null(&[hi("credit"), cd("credit")])).unwrap_or(0),
+            tip: non_empty(text(cd("tip"))),
+        })
+    } else {
+        None
+    };
+
+    let calendar = arr(hd("calender"))
+        .iter()
+        .filter_map(Value::as_object)
+        .filter_map(|item| {
+            let day = text(item.get("date_str"));
+            if day.is_empty() {
+                return None;
+            }
+            Some(WelfareCalendarDay {
+                day,
+                checked: boolv(item.get("has_checked")),
+                today: boolv(item.get("is_today")),
+                future: boolv(item.get("is_future")),
+                tips: non_empty(text(item.get("tips"))),
+            })
+        })
+        .collect();
+
+    let in_progress: Vec<WelfareTask> = response_items(input.in_progress.as_ref())
+        .iter()
+        .filter_map(|v| parse_welfare_task(Some(v)))
+        .collect();
+    let completed: Vec<WelfareTask> = response_items(input.completed.as_ref())
+        .iter()
+        .filter_map(|v| parse_welfare_task(Some(v)))
+        .collect();
+
+    let mut claimable: Vec<(String, WelfareTask)> = Vec::new();
+    for task in in_progress.iter().chain(completed.iter()) {
+        if !task.claimable {
+            continue;
+        }
+        let Some(record_id) = task.record_id.as_ref() else {
+            continue;
+        };
+        if !is_unclaimed(task.record_status) || !is_not_expired(task.expires_at, now) {
+            continue;
+        }
+        if let Some(entry) = claimable.iter_mut().find(|(id, _)| id == record_id) {
+            entry.1 = task.clone();
+        } else {
+            claimable.push((record_id.clone(), task.clone()));
+        }
+    }
+
+    let mut boxes_by_plan: Vec<(String, WelfareBox)> = Vec::new();
+    for task in in_progress.iter().chain(completed.iter()) {
+        let Some(box_item) = parse_welfare_box(task) else {
+            continue;
+        };
+        if !is_not_expired(box_item.expires_at, now) {
+            continue;
+        }
+        if let Some(entry) = boxes_by_plan
+            .iter_mut()
+            .find(|(id, _)| id == &box_item.plan_id)
+        {
+            entry.1 = box_item;
+        } else {
+            boxes_by_plan.push((box_item.plan_id.clone(), box_item));
+        }
+    }
+
+    let reward_root = obj(input.reward_config.as_ref());
+    let reward_data = obj(reward_root.and_then(|m| m.get("data")));
+    let center = WelfareCenter {
+        credit: int_num(reward_data.and_then(|m| m.get("credit"))),
+        medals: arr(hd("medal_task"))
+            .iter()
+            .filter_map(|v| parse_welfare_medal(Some(v)))
+            .collect(),
+        tasks: input
+            .center_tasks
+            .iter()
+            .filter_map(|(raw, source)| parse_center_task(Some(raw), now, source))
+            .collect(),
+        communities: parse_welfare_communities(input.communities.as_ref()),
+    };
+
+    WelfareSnapshot {
+        ok: true,
+        at: now,
+        error: None,
+        checkin,
+        calendar,
+        tasks: in_progress,
+        claimable: claimable.into_iter().map(|(_, task)| task).collect(),
+        boxes: boxes_by_plan.into_iter().map(|(_, b)| b).collect(),
+        center,
+        auto: WelfareAutoState::default(),
+    }
+}
+
+// ---------------------------------------------------------------- file persistence
+
+pub fn write_welfare_snapshot(
+    account_dir: &Path,
+    snapshot: &WelfareSnapshot,
+) -> Result<(), String> {
+    let value = serde_json::to_value(snapshot).map_err(|e| e.to_string())?;
+    write_json_atomic(
+        &account_dir.join("welfare.json"),
+        &json!({ "snapshot": value }),
+    )
+}
+
+/// Mirrors `readWelfareSnapshot` in `scripts/fetch-welfare.ts` (accepts `{snapshot}` or bare snapshot).
+pub fn read_welfare_snapshot_value(account_dir: &Path) -> Option<Value> {
+    let value = read_json_file(&account_dir.join("welfare.json"))?;
+    let raw = match &value {
+        Value::Object(map) if map.contains_key("snapshot") => {
+            map.get("snapshot").unwrap_or(&Value::Null)
+        }
+        _ => &value,
+    };
+    let object = raw.as_object()?;
+    let ok = object.get("ok")?;
+    if !ok.is_boolean() {
+        return None;
+    }
+    let at = object
+        .get("at")
+        .filter(|v| v.is_number())
+        .cloned()
+        .unwrap_or_else(|| json!(0));
+    let error = object
+        .get("error")
+        .filter(|v| v.is_string())
+        .cloned()
+        .unwrap_or(Value::Null);
+    let checkin = object
+        .get("checkin")
+        .filter(|v| !v.is_null())
+        .cloned()
+        .unwrap_or(Value::Null);
+    let list = |key: &str| {
+        object
+            .get(key)
+            .filter(|v| v.is_array())
+            .cloned()
+            .unwrap_or_else(|| json!([]))
+    };
+    let center = serde_json::to_value(normalize_welfare_center(object.get("center"))).ok()?;
+    let auto = normalize_auto_value(object.get("auto"));
+    Some(json!({
+        "ok": ok,
+        "at": at,
+        "error": error,
+        "checkin": checkin,
+        "calendar": list("calendar"),
+        "tasks": list("tasks"),
+        "claimable": list("claimable"),
+        "boxes": list("boxes"),
+        "center": center,
+        "auto": auto,
+    }))
+}
+
+pub fn read_welfare_snapshot_typed(account_dir: &Path) -> Option<WelfareSnapshot> {
+    serde_json::from_value(read_welfare_snapshot_value(account_dir)?).ok()
+}
+
+// ---------------------------------------------------------------- job & session transport
+
+#[derive(Clone)]
+pub struct WelfareJob {
+    pub account_dir: PathBuf,
+    pub data_dir: PathBuf,
+    pub db_dir: PathBuf,
+    pub env: BTreeMap<String, String>,
+    pub profile: Option<String>,
+    pub login: Option<SavedLogin>,
+    pub renew: Option<RenewHook>,
+    pub sidecar_url: Option<String>,
+    pub now: i64,
+    pub sleep: Option<SleepFn>,
+    pub blackbox: Option<BlackboxFn>,
+    pub pause_ms: Option<PauseFn>,
+    session: Arc<Mutex<Option<SavedLogin>>>,
+}
+
+impl WelfareJob {
+    pub fn new(
+        account_dir: PathBuf,
+        data_dir: PathBuf,
+        db_dir: PathBuf,
+        env: BTreeMap<String, String>,
+        profile: Option<String>,
+        sidecar_url: Option<String>,
+        now: i64,
+    ) -> Self {
+        Self {
+            account_dir,
+            data_dir,
+            db_dir,
+            env,
+            profile,
+            login: None,
+            renew: None,
+            sidecar_url,
+            now,
+            sleep: None,
+            blackbox: None,
+            pause_ms: None,
+            session: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub fn active_session(&self) -> bool {
+        self.profile.is_some()
+    }
+
+    fn sleep(&self) -> SleepFn {
+        self.sleep.clone().unwrap_or_else(|| {
+            Arc::new(|ms| Box::pin(tokio::time::sleep(Duration::from_millis(ms))))
+        })
+    }
+
+    fn pause(&self) -> PauseFn {
+        self.pause_ms
+            .clone()
+            .unwrap_or_else(|| Arc::new(default_pause))
+    }
+}
+
+pub fn default_pause(attempt: u32) -> u64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as u64)
+        .unwrap_or(0);
+    1200 + (attempt as u64 % 4) * 400 + nanos % 600
+}
+
+fn session_headers(
+    headers: &BTreeMap<String, String>,
+    token: &str,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut out = headers.clone();
+    out.retain(|key, _| {
+        let lower = key.to_lowercase();
+        lower != "cookie" && lower != "host" && lower != "authorization"
+    });
+    out.insert("Authorization".to_string(), format!("Bearer {token}"));
+    nio_fetch::sanitize_headers(&out)
+}
+
+async fn refresh_session(machine: &mut SessionMachine, job: &WelfareJob) -> bool {
+    let Some(hook) = job.renew.as_ref() else {
+        return false;
+    };
+    if machine.pending() {
+        return false;
+    }
+    let Some(prior) = machine.begin_refresh(false, job.now) else {
+        return false;
+    };
+    let web = (hook.0)(prior.clone()).await;
+    let prior_token = prior.token.clone();
+    machine
+        .complete_refresh(&prior, web, job.now)
+        .is_some_and(|next| next.token != prior_token)
+}
+
+fn store_login(session: &Arc<Mutex<Option<SavedLogin>>>, machine: &SessionMachine) {
+    if let (Some(current), Ok(mut cell)) = (machine.current(), session.lock()) {
+        *cell = Some(current.clone());
+    }
+}
+
+/// Sends one request with active-session bearer auth, renewal and a single replay after
+/// the token rotates (same pattern as `send_checkin_request`).
+pub(crate) async fn send_welfare_request<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    url: &str,
+    method: &str,
+    headers: &BTreeMap<String, String>,
+    body: Option<&str>,
+) -> Result<(u16, Option<Value>, String), String> {
+    let upper = method.to_uppercase();
+    let request_body = if upper == "GET" || upper == "HEAD" {
+        None
+    } else {
+        body.map(str::to_string)
+    };
+    let parsed = Url::parse(url).map_err(|e| e.to_string())?;
+    if !job.active_session() {
+        let response = transport
+            .send(HttpRequest {
+                url: parsed,
+                method: upper,
+                headers: headers.clone(),
+                body: request_body,
+            })
+            .await?;
+        let text = String::from_utf8_lossy(&response.body).into_owned();
+        let payload = serde_json::from_str::<Value>(text.trim()).ok();
+        return Ok((response.status, payload, text));
+    }
+    if allowed_route(&parsed, &upper).is_none() {
+        // Explicit self-hosted/test override (`NIO_WELFARE_GATEWAY_ORIGIN`) redirects welfare
+        // traffic to an operator-configured origin; keep rejecting credentials in the URL.
+        let origin = parsed.origin().ascii_serialization();
+        let overridden = parsed.username().is_empty()
+            && parsed.password().is_none()
+            && env_trim(&job.env, "NIO_WELFARE_GATEWAY_ORIGIN")
+                .filter(|value| !value.is_empty())
+                .map(|value| value.trim_end_matches('/') == origin)
+                .unwrap_or(false);
+        if !overridden {
+            return Err("该地址不支持蔚来账号授权".to_string());
+        }
+    }
+    let login = job
+        .login
+        .clone()
+        .ok_or_else(|| "请先登录蔚来账号".to_string())?;
+    if let Ok(mut cell) = job.session.lock() {
+        if cell.is_none() {
+            *cell = Some(login.clone());
+        }
+    }
+    let current_login = job
+        .session
+        .lock()
+        .ok()
+        .and_then(|cell| cell.clone())
+        .unwrap_or(login);
+    let mut machine = SessionMachine::new();
+    machine.restore(Some(current_login.clone()), job.now);
+    refresh_session(&mut machine, job).await;
+    store_login(&job.session, &machine);
+    let mut retried = false;
+    loop {
+        let current = machine
+            .current()
+            .cloned()
+            .unwrap_or_else(|| current_login.clone());
+        let out_headers = session_headers(headers, &current.token)?;
+        let response = transport
+            .send(HttpRequest {
+                url: parsed.clone(),
+                method: upper.clone(),
+                headers: out_headers,
+                body: request_body.clone(),
+            })
+            .await?;
+        let text = String::from_utf8_lossy(&response.body).into_owned();
+        let payload = serde_json::from_str::<Value>(text.trim()).ok();
+        let session_error =
+            classify_session_response(false, false, response.status, payload.as_ref())
+                .filter(|err| matches!(err.kind, NioErrorKind::Auth | NioErrorKind::Sign));
+        if let Some(err) = session_error {
+            if !retried {
+                retried = true;
+                machine.reject_current(&current.token);
+                if refresh_session(&mut machine, job).await {
+                    store_login(&job.session, &machine);
+                    continue;
+                }
+            }
+            return Err(err.message);
+        }
+        store_login(&job.session, &machine);
+        return Ok((response.status, payload, text));
+    }
+}
+
+// ---------------------------------------------------------------- gateway requests
+
+async fn request_welfare<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    path: &str,
+    method: &str,
+    body: Option<&str>,
+    content_type: Option<&str>,
+    gateway_params: bool,
+) -> Result<Value, String> {
+    let mut url = Url::parse(&format!("{}/moat/10086{}", gateway_origin(&job.env), path))
+        .map_err(|e| e.to_string())?;
+    if method == "POST" && gateway_params {
+        url.query_pairs_mut()
+            .append_pair("app_id", "10086")
+            .append_pair("timestamp", &(now_ms() / 1000).to_string());
+    }
+    let mut headers = header_config(job)?;
+    if let Some(ct) = content_type {
+        headers.insert("Content-Type".to_string(), ct.to_string());
+    }
+    let (status, payload, _) =
+        send_welfare_request(transport, job, url.as_str(), method, &headers, body).await?;
+    if !(200..300).contains(&status) {
+        return Err(format!("福利接口 HTTP {status}"));
+    }
+    let Some(raw) = payload else {
+        return Err("福利接口返回不是合法 JSON".to_string());
+    };
+    let Some(map) = raw.as_object() else {
+        return Err("福利接口返回格式异常".to_string());
+    };
+    let code = first_non_null(&[map.get("result_code"), map.get("resultCode")]);
+    if let Some(code) = code {
+        let code_text = js_string_value(Some(code));
+        if !code_text.is_empty() && code_text != "success" && code_text != "0000" {
+            let message = first_non_null(&[
+                map.get("display_msg"),
+                map.get("message"),
+                map.get("debug_msg"),
+                map.get("result_desc"),
+            ])
+            .map(|v| js_string_value(Some(v)))
+            .unwrap_or(code_text);
+            return Err(format!("福利接口失败: {message}"));
+        }
+    }
+    Ok(raw)
+}
+
+async fn request_mystery<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    gateway: &str,
+    path: &str,
+    method: &str,
+    body: Option<&str>,
+    extra: &[(&str, &str)],
+) -> Result<Value, String> {
+    let url = format!("{}{}{}", gateway_origin(&job.env), gateway, path);
+    let mut headers = header_config(job)?;
+    for (key, value) in extra {
+        headers.insert((*key).to_string(), (*value).to_string());
+    }
+    if body.is_some_and(|b| !b.is_empty()) {
+        headers.insert("Content-Type".to_string(), "application/json".to_string());
+    }
+    let (status, payload, _) =
+        send_welfare_request(transport, job, &url, method, &headers, body).await?;
+    if !(200..300).contains(&status) {
+        return Err(format!("盲盒接口 HTTP {status}"));
+    }
+    let Some(raw) = payload else {
+        return Err("盲盒接口返回不是合法 JSON".to_string());
+    };
+    if !raw.is_object() {
+        return Err("盲盒接口返回格式异常".to_string());
+    }
+    Ok(raw)
+}
+
+async fn request_activity<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    gateway: &str,
+    path: &str,
+    method: &str,
+    body: Option<&str>,
+) -> Result<Value, String> {
+    let url = format!("{}{}{}", gateway_origin(&job.env), gateway, path);
+    let mut headers = header_config(job)?;
+    if body.is_some() {
+        headers.insert("Content-Type".to_string(), "application/json".to_string());
+    }
+    let (status, payload, _) =
+        send_welfare_request(transport, job, &url, method, &headers, body).await?;
+    if !(200..300).contains(&status) {
+        return Err(format!("活动接口 HTTP {status}"));
+    }
+    let Some(raw) = payload else {
+        return Err("活动接口返回格式异常".to_string());
+    };
+    if !raw.is_object() {
+        return Err("活动接口返回格式异常".to_string());
+    }
+    Ok(raw)
+}
+
+fn result_code(raw: &Value) -> String {
+    let map = raw.as_object();
+    text(first_non_null(&[
+        map.and_then(|m| m.get("result_code")),
+        map.and_then(|m| m.get("resultCode")),
+    ]))
+    .to_lowercase()
+}
+
+fn result_message(raw: &Value, keys: &[&str], fallback: &str) -> String {
+    let map = raw.as_object();
+    let values: Vec<Option<&Value>> = keys
+        .iter()
+        .map(|key| map.and_then(|m| m.get(*key)))
+        .collect();
+    let message = text(first_non_null(&values));
+    if message.is_empty() {
+        fallback.to_string()
+    } else {
+        message
+    }
+}
+
+fn mystery_message(raw: &Value, fallback: &str) -> String {
+    result_message(
+        raw,
+        &["display_msg", "message", "debug_msg", "result_desc"],
+        fallback,
+    )
+}
+
+fn activity_message(raw: &Value, fallback: &str) -> String {
+    result_message(raw, &["display_msg", "message", "debug_msg"], fallback)
+}
+
+// ---------------------------------------------------------------- welfare snapshot fetch
+
+async fn fetch_task_center_items<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    resource_id: &str,
+    max_pages: usize,
+) -> Result<Vec<Value>, String> {
+    let mut items = Vec::new();
+    for page in 1..=max_pages {
+        let path = format!(
+            "/n/a/app/bs/csd-task/in/v2/page?resource_id={}&page_no={page}",
+            encode_uri_component(resource_id)
+        );
+        let raw = request_welfare(transport, job, &path, "GET", None, None, true).await?;
+        let data = obj(raw.get("data"));
+        let page_items = arr(data.and_then(|m| m.get("items")));
+        items.extend(page_items.iter().cloned());
+        if !boolv(data.and_then(|m| m.get("has_more"))) || page_items.is_empty() {
+            break;
+        }
+    }
+    Ok(items)
+}
+
+pub async fn fetch_welfare_snapshot_with<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    now: i64,
+) -> Result<WelfareSnapshot, String> {
+    let core_paths = [
+        "/n/c/user/checkin/info".to_string(),
+        format!(
+            "/n/c/award/task/home?collection_id={WELFARE_COLLECTION_ID}&event=checkin"
+        ),
+        format!(
+            "/n/a/app/bs/csd-task/in/v2/welfare/task/in_progress?business_type={WELFARE_BUSINESS_TYPE}"
+        ),
+        format!(
+            "/n/a/app/bs/csd-task/in/v2/completed/page?business_type={WELFARE_BUSINESS_TYPE}"
+        ),
+    ];
+    let mut values: Vec<Option<Value>> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    for path in &core_paths {
+        match request_welfare(transport, job, path, "GET", None, None, true).await {
+            Ok(value) => values.push(Some(value)),
+            Err(err) => {
+                values.push(None);
+                errors.push(err);
+            }
+        }
+    }
+    if errors.len() == core_paths.len() {
+        return Err(errors
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "福利接口失败".to_string()));
+    }
+
+    let reward_config = request_welfare(
+        transport,
+        job,
+        "/n/a/csd/reward/config",
+        "GET",
+        None,
+        None,
+        true,
+    )
+    .await;
+    let center_items = fetch_task_center_items(transport, job, WELFARE_CENTER_RESOURCE_ID, 6).await;
+    let joined = request_welfare(
+        transport,
+        job,
+        "/n/a/csd_community/h5/community/joined",
+        "GET",
+        None,
+        None,
+        true,
+    )
+    .await;
+    let communities = joined
+        .as_ref()
+        .ok()
+        .map(|value| parse_welfare_communities(Some(value)))
+        .unwrap_or_default();
+    let mut center_tasks: Vec<(Value, String)> = center_items
+        .as_ref()
+        .map(|items| {
+            items
+                .iter()
+                .map(|raw| (raw.clone(), "福利中心".to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+    for community in &communities {
+        match fetch_task_center_items(transport, job, &community.id, 2).await {
+            Ok(items) => {
+                for raw in items {
+                    center_tasks.push((raw, community.name.clone()));
+                }
+            }
+            Err(err) => errors.push(format!("{}：{err}", community.name)),
+        }
+    }
+    if let Err(err) = &reward_config {
+        errors.push(format!("积分：{err}"));
+    }
+    if let Err(err) = &center_items {
+        errors.push(format!("任务中心：{err}"));
+    }
+    if let Err(err) = &joined {
+        errors.push(format!("社群：{err}"));
+    }
+
+    let mut snapshot = build_welfare_snapshot_from_responses(
+        &WelfareResponses {
+            checkin_info: values.first().cloned().flatten(),
+            task_home: values.get(1).cloned().flatten(),
+            in_progress: values.get(2).cloned().flatten(),
+            completed: values.get(3).cloned().flatten(),
+            reward_config: reward_config.ok(),
+            center_tasks,
+            communities: joined.ok(),
+        },
+        now,
+    );
+    if !errors.is_empty() {
+        snapshot.error = Some(errors.join("；"));
+    }
+    Ok(snapshot)
+}
+
+pub async fn compensate_yesterday<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+) -> Result<Value, String> {
+    request_welfare(
+        transport,
+        job,
+        "/c/award_cn/reparation",
+        "POST",
+        Some(""),
+        Some("application/x-www-form-urlencoded"),
+        true,
+    )
+    .await
+}
+
+pub async fn claim_welfare_reward<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    record_id: &str,
+) -> Result<Value, String> {
+    request_welfare(
+        transport,
+        job,
+        "/n/a/app/bs/csd-task/in/v2/award/receive",
+        "POST",
+        Some(&json!({ "completed_id": record_id }).to_string()),
+        Some("application/json"),
+        true,
+    )
+    .await
+}
+
+// ---------------------------------------------------------------- browse tasks
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BrowseTarget {
+    pub content_id: String,
+    pub sub_type: String,
+    pub rule_name: Option<String>,
+    pub scene: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BrowseRule {
+    pub duration_ms: i64,
+    pub read_complete: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BrowseOutcome {
+    pub reported: bool,
+    pub achieved: bool,
+    pub waited_ms: u64,
+    pub error: Option<String>,
+}
+
+pub fn parse_browse_target(link: &str) -> Option<BrowseTarget> {
+    if link.trim().is_empty() {
+        return None;
+    }
+    let url = Url::parse(link).ok()?;
+    if url.scheme() != "https" {
+        return None;
+    }
+    let host = url.host_str()?.to_ascii_lowercase();
+    if !(host == "nio.com" || host.ends_with(".nio.com")) {
+        return None;
+    }
+    if !url.path().ends_with("/content") {
+        return None;
+    }
+    let query = |key: &str| {
+        url.query_pairs()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.trim().to_string())
+    };
+    let content_id = query("id").filter(|v| !v.is_empty())?;
+    let sub_type = query("type")
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "article".to_string());
+    let rule_name = query("ruleName").filter(|v| !v.is_empty());
+    Some(BrowseTarget {
+        content_id,
+        sub_type: sub_type.clone(),
+        rule_name,
+        scene: if sub_type == "video" {
+            "browse_video"
+        } else {
+            "browse_content"
+        },
+    })
+}
+
+pub async fn fetch_browse_rule<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    rule_name: &str,
+) -> Result<Option<BrowseRule>, String> {
+    let path = format!(
+        "/n/c/csd-config/config?key={}&biz_code=nio-h5-cn",
+        encode_uri_component(rule_name)
+    );
+    let raw = request_welfare(transport, job, &path, "GET", None, None, true).await?;
+    let Some(data) = raw.get("data").and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    let Ok(rule) = serde_json::from_str::<Value>(data) else {
+        return Ok(None);
+    };
+    let Some(map) = rule.as_object() else {
+        return Ok(None);
+    };
+    Ok(Some(BrowseRule {
+        duration_ms: int_num(map.get("duration")).unwrap_or(0).max(0),
+        read_complete: boolv(map.get("isReadComplate")),
+    }))
+}
+
+pub async fn draw_welfare_task<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    task_id: &str,
+) -> Result<(), String> {
+    request_welfare(
+        transport,
+        job,
+        "/n/a/app/bs/csd-task/in/v2/task/draw",
+        "POST",
+        Some(&json!({ "task_id": task_id }).to_string()),
+        Some("application/json"),
+        false,
+    )
+    .await
+    .map(|_| ())
+}
+
+pub async fn report_welfare_event<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    scene: &str,
+    biz_data: Value,
+) -> Result<(), String> {
+    let body = json!({ "scene_code": scene, "time": now_ms(), "biz_data": biz_data });
+    request_welfare(
+        transport,
+        job,
+        "/n/c/app/event/sync",
+        "POST",
+        Some(&body.to_string()),
+        Some("application/json"),
+        false,
+    )
+    .await
+    .map(|_| ())
+}
+
+pub async fn fetch_welfare_task_detail<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    task_id: &str,
+    now: i64,
+) -> Result<(Option<WelfareCenterTask>, bool), String> {
+    let path = format!(
+        "/n/a/app/bs/csd-task/in/v2/detail?task_id={}",
+        encode_uri_component(task_id)
+    );
+    let raw = request_welfare(transport, job, &path, "GET", None, None, true).await?;
+    let data = obj(raw.get("data"));
+    let drawn = arr(data.and_then(|m| m.get("task_record_list")))
+        .iter()
+        .filter_map(Value::as_object)
+        .any(|entry| {
+            int_num(entry.get("step_status")).unwrap_or(0) >= 1
+                || !text(entry.get("record_id")).is_empty()
+        });
+    let task =
+        data.and_then(|m| parse_center_task(Some(&Value::Object(m.clone())), now, "福利中心"));
+    Ok((task, drawn))
+}
+
+pub async fn browse_welfare_task<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    task_id: &str,
+    link: Option<&str>,
+    now: i64,
+) -> Result<BrowseOutcome, String> {
+    let sleep = job.sleep();
+    let Some(target) = link.and_then(parse_browse_target) else {
+        return Ok(BrowseOutcome {
+            reported: false,
+            achieved: false,
+            waited_ms: 0,
+            error: Some("不是浏览类任务".to_string()),
+        });
+    };
+    let (_, drawn) = fetch_welfare_task_detail(transport, job, task_id, now).await?;
+    if !drawn {
+        if let Err(err) = draw_welfare_task(transport, job, task_id).await {
+            if !(err.contains("参数") || err.contains("invalid_param")) {
+                return Err(err);
+            }
+        }
+    }
+    let rule = match target.rule_name.as_deref() {
+        Some(name) => fetch_browse_rule(transport, job, name).await.ok().flatten(),
+        None => None,
+    };
+    let waited_ms = match rule {
+        Some(rule) if rule.duration_ms > 0 => rule.duration_ms as u64,
+        _ => BROWSE_DEFAULT_WAIT_MS,
+    }
+    .min(BROWSE_MAX_WAIT_MS);
+    sleep(waited_ms).await;
+    let biz_data = if target.scene == "browse_video" {
+        json!({ "content_id": target.content_id, "source": "welfare" })
+    } else {
+        json!({
+            "content_id": target.content_id,
+            "base_type": "pgc",
+            "sub_type": target.sub_type,
+            "source": "",
+        })
+    };
+    report_welfare_event(transport, job, target.scene, biz_data).await?;
+    for attempt in 0..3 {
+        let task = fetch_welfare_task_detail(transport, job, task_id, now)
+            .await?
+            .0;
+        if let Some(task) = task {
+            if task.state == "claimable" || task.state == "claimed" {
+                return Ok(BrowseOutcome {
+                    reported: true,
+                    achieved: true,
+                    waited_ms,
+                    error: None,
+                });
+            }
+        }
+        if attempt < 2 {
+            sleep(3000).await;
+        }
+    }
+    Ok(BrowseOutcome {
+        reported: true,
+        achieved: false,
+        waited_ms,
+        error: None,
+    })
+}
+
+// ---------------------------------------------------------------- mystery box
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MysteryBoxPlan {
+    pub id: String,
+    pub name: String,
+    pub template_type: String,
+    pub status: i64,
+    pub remain_times: i64,
+    pub start_at: Option<i64>,
+    pub end_at: Option<i64>,
+    pub campaign_code: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MysteryBoxPrize {
+    pub drawing_id: Option<String>,
+    pub prize_id: Option<String>,
+    pub show_name: String,
+    pub prize_type: String,
+    pub issue_status: Option<i64>,
+    pub image_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MysteryBoxOpened {
+    pub prize: Option<MysteryBoxPrize>,
+    pub received: bool,
+    pub receive_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MysteryBoxOpenSummary {
+    pub plan: Option<MysteryBoxPlan>,
+    pub opened: Vec<MysteryBoxOpened>,
+    pub attempts: i64,
+    pub stopped: &'static str,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MysteryBoxOpenOutcome {
+    pub ok: bool,
+    pub prize: Option<MysteryBoxPrize>,
+    pub code: String,
+    pub message: String,
+    pub terminal: bool,
+    pub raw: Value,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MysteryBoxReceiveOutcome {
+    pub ok: bool,
+    pub code: String,
+    pub message: Option<String>,
+    pub issue_status: Option<i64>,
+}
+
+pub fn parse_mystery_box_plan(raw: Option<&Value>) -> Option<MysteryBoxPlan> {
+    let item = obj(raw)?;
+    let id = text(first_non_null(&[
+        item.get("id"),
+        item.get("lottery_plan_id"),
+        item.get("plan_id"),
+    ]));
+    if id.is_empty() {
+        return None;
+    }
+    let name = {
+        let n = text(item.get("name"));
+        if n.is_empty() {
+            "盲盒活动".to_string()
+        } else {
+            n
+        }
+    };
+    Some(MysteryBoxPlan {
+        id,
+        name,
+        template_type: text(item.get("template_type")),
+        status: int_num(item.get("status")).unwrap_or(-1),
+        remain_times: int_num(item.get("remain_times")).unwrap_or(0).max(0),
+        start_at: seconds(item.get("start_time")),
+        end_at: seconds(item.get("end_time")),
+        campaign_code: non_empty(text(item.get("campaign_code"))),
+    })
+}
+
+pub fn parse_mystery_box_prize(raw: Option<&Value>) -> Option<MysteryBoxPrize> {
+    let item = obj(raw)?;
+    if item.is_empty() {
+        return None;
+    }
+    Some(MysteryBoxPrize {
+        drawing_id: non_empty(text(first_non_null(&[
+            item.get("drawing_id"),
+            item.get("mystery_box_id"),
+            item.get("id"),
+        ]))),
+        prize_id: non_empty(text(item.get("prize_id"))),
+        show_name: text(first_non_null(&[
+            item.get("show_name"),
+            item.get("name"),
+            item.get("prize_name"),
+        ])),
+        prize_type: text(item.get("prize_type")),
+        issue_status: int_num(item.get("issue_status")),
+        image_url: non_empty(text(item.get("image_url"))),
+    })
+}
+
+pub fn needs_prize_receive(prize: &MysteryBoxPrize) -> bool {
+    prize.prize_id.is_some() && prize.prize_type != "mall" && prize.prize_type != "car_mall"
+}
+
+pub async fn fetch_mystery_box_plan<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    plan_id: &str,
+) -> Result<Option<MysteryBoxPlan>, String> {
+    let path = format!(
+        "/n/a/app/interact/lottery/plan_info?lottery_plan_id={}&is_major_event=false",
+        encode_uri_component(plan_id)
+    );
+    let raw = request_mystery(transport, job, MYSTERY_GATEWAY, &path, "GET", None, &[]).await?;
+    if result_code(&raw) != "success" {
+        return Ok(None);
+    }
+    Ok(parse_mystery_box_plan(raw.get("data")))
+}
+
+pub async fn open_mystery_box<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    plan_id: &str,
+    blackbox: &str,
+    channel_source: &str,
+    appver: Option<&str>,
+    device_id: Option<&str>,
+) -> Result<MysteryBoxOpenOutcome, String> {
+    let mut body = Map::new();
+    body.insert("plan_id".to_string(), json!(plan_id));
+    body.insert("channel_source".to_string(), json!(channel_source));
+    if let Some(appver) = appver {
+        body.insert("appver".to_string(), json!(appver));
+    }
+    if let Some(device_id) = device_id {
+        body.insert("device_id".to_string(), json!(device_id));
+    }
+    let raw = request_mystery(
+        transport,
+        job,
+        MYSTERY_GATEWAY,
+        "/n/a/app/interact/mystery_box/open",
+        "POST",
+        Some(&Value::Object(body).to_string()),
+        &[("Black-Box", blackbox)],
+    )
+    .await?;
+    let code = result_code(&raw);
+    if code == "success" {
+        return Ok(MysteryBoxOpenOutcome {
+            ok: true,
+            prize: parse_mystery_box_prize(raw.get("data")),
+            code,
+            message: String::new(),
+            terminal: false,
+            raw,
+        });
+    }
+    let message = mystery_message(
+        &raw,
+        if code.is_empty() {
+            "开盒失败"
+        } else {
+            &code
+        },
+    );
+    let terminal = TERMINAL_CODES.contains(&code.as_str())
+        || ["已结束", "未开始", "不存在", "登录", "次数"]
+            .iter()
+            .any(|needle| message.contains(needle));
+    Ok(MysteryBoxOpenOutcome {
+        ok: false,
+        prize: None,
+        code,
+        message,
+        terminal,
+        raw,
+    })
+}
+
+pub async fn receive_mystery_box_prize<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    drawing_id: &str,
+) -> Result<MysteryBoxReceiveOutcome, String> {
+    let raw = request_mystery(
+        transport,
+        job,
+        MYSTERY_GATEWAY,
+        "/n/a/app/interact/mystery_box/receive",
+        "POST",
+        Some(&json!({ "mystery_box_id": drawing_id }).to_string()),
+        &[],
+    )
+    .await?;
+    let code = result_code(&raw);
+    let ok = code == "success";
+    let message = if ok {
+        None
+    } else {
+        Some(mystery_message(
+            &raw,
+            if code.is_empty() {
+                "领取失败"
+            } else {
+                &code
+            },
+        ))
+    };
+    let data = obj(raw.get("data"));
+    Ok(MysteryBoxReceiveOutcome {
+        ok,
+        code,
+        message,
+        issue_status: int_num(data.and_then(|m| m.get("issue_status"))),
+    })
+}
+
+async fn sidecar_blackbox(
+    sidecar_url: &str,
+    plan_id: &str,
+    channel: &str,
+) -> Result<String, String> {
+    let url = format!(
+        "{}/__internal/mystery-box-blackbox",
+        sidecar_url.trim_end_matches('/')
+    );
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(45))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "未能生成同盾 Black-Box".to_string())?;
+    let response = client
+        .post(url)
+        .json(&json!({"planId": plan_id, "channel": channel}))
+        .send()
+        .await
+        .map_err(|_| "未能生成同盾 Black-Box".to_string())?;
+    let payload: Value = response.json().await.unwrap_or(Value::Null);
+    if payload.get("ok").and_then(Value::as_bool) == Some(true) {
+        let blackbox = payload
+            .get("blackbox")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if blackbox.is_empty() {
+            return Err("未能生成同盾 Black-Box".to_string());
+        }
+        return Ok(blackbox);
+    }
+    Err(payload
+        .get("error")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("未能生成同盾 Black-Box")
+        .to_string())
+}
+
+async fn blackbox_for(job: &WelfareJob, plan_id: &str, attempt: i64) -> Result<String, String> {
+    if let Some(provider) = &job.blackbox {
+        return provider(plan_id, attempt).await;
+    }
+    if let Some(manual) = env_trim(&job.env, "NIO_MYSTERY_BOX_BLACKBOX").filter(|v| !v.is_empty()) {
+        return Ok(manual.to_string());
+    }
+    // Node generates a fresh TrustDevice fingerprint in Electron/Playwright; the sidecar
+    // still owns that browser step, so ask it over loopback when no manual token is set.
+    let Some(base) = job
+        .sidecar_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return Err("未能生成同盾 Black-Box".to_string());
+    };
+    let channel = mystery_box_channel(&job.env);
+    sidecar_blackbox(base, plan_id, channel).await
+}
+
+pub async fn open_mystery_box_plan<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    plan_id: &str,
+) -> Result<MysteryBoxOpenSummary, String> {
+    let channel = mystery_box_channel(&job.env);
+    let appver = env_trim(&job.env, "NIO_MYSTERY_BOX_APPVER")
+        .filter(|v| !v.is_empty())
+        .map(str::to_string);
+    let device_id = env_trim(&job.env, "NIO_MYSTERY_BOX_DEVICE_ID")
+        .filter(|v| !v.is_empty())
+        .map(str::to_string);
+    let sleep = job.sleep();
+    let pause = job.pause();
+    let explicit_pause = job.pause_ms.is_some();
+    let mut summary = MysteryBoxOpenSummary {
+        plan: None,
+        opened: Vec::new(),
+        attempts: 0,
+        stopped: "error",
+        error: None,
+    };
+    let plan = fetch_mystery_box_plan(transport, job, plan_id).await?;
+    let Some(plan_info) = plan.clone() else {
+        summary.stopped = "terminal";
+        summary.error = Some("活动不存在".to_string());
+        summary.plan = None;
+        return Ok(summary);
+    };
+    summary.plan = Some(plan_info.clone());
+    if plan_info.status != MYSTERY_BOX_STATUS_ACTIVE {
+        summary.stopped = "not_active";
+        return Ok(summary);
+    }
+    if plan_info.remain_times <= 0 {
+        summary.stopped = "no_times";
+        return Ok(summary);
+    }
+    let max_opens = DEFAULT_MAX_OPENS.max(1);
+    let mut remaining = plan_info.remain_times.min(max_opens);
+    let mut failures = 0;
+    while remaining > 0 {
+        summary.attempts += 1;
+        let blackbox = blackbox_for(job, plan_id, summary.attempts)
+            .await?
+            .trim()
+            .to_string();
+        if blackbox.is_empty() {
+            return Err("未能生成同盾 Black-Box".to_string());
+        }
+        let outcome = open_mystery_box(
+            transport,
+            job,
+            plan_id,
+            &blackbox,
+            channel,
+            appver.as_deref(),
+            device_id.as_deref(),
+        )
+        .await?;
+        if outcome.ok {
+            failures = 0;
+            summary.error = None;
+            remaining -= 1;
+            let mut entry = MysteryBoxOpened {
+                prize: outcome.prize.clone(),
+                received: false,
+                receive_error: None,
+            };
+            let drawing_id = entry.prize.as_ref().and_then(|p| p.drawing_id.clone());
+            let needs_receive = entry.prize.as_ref().is_some_and(needs_prize_receive);
+            if needs_receive {
+                if let Some(drawing_id) = drawing_id {
+                    let received = receive_mystery_box_prize(transport, job, &drawing_id).await?;
+                    entry.received = received.ok;
+                    entry.receive_error = if received.ok { None } else { received.message };
+                }
+            }
+            summary.opened.push(entry);
+            summary.stopped = if remaining > 0 { "limit" } else { "done" };
+            if remaining > 0 {
+                sleep(pause(summary.attempts as u32)).await;
+            }
+            continue;
+        }
+        summary.error = Some(outcome.message);
+        if outcome.terminal {
+            summary.stopped = "terminal";
+            break;
+        }
+        failures += 1;
+        if failures >= 2 {
+            summary.stopped = "error";
+            break;
+        }
+        let wait = pause(summary.attempts as u32) + if explicit_pause { 0 } else { 1500 };
+        sleep(wait).await;
+    }
+    if remaining > 0 && summary.stopped == "done" {
+        summary.stopped = "limit";
+    }
+    Ok(summary)
+}
+
+// ---------------------------------------------------------------- landing boxes & group box
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LandingBox {
+    pub box_code: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LandingBoxResult {
+    pub box_code: String,
+    pub prize: String,
+    pub prize_type: String,
+    pub opened: bool,
+    pub received: bool,
+    pub error: Option<String>,
+}
+
+pub fn parse_landing_box(raw: Option<&Value>) -> Option<LandingBox> {
+    let item = obj(raw)?;
+    let box_code = text(item.get("box_code"));
+    if box_code.is_empty() {
+        return None;
+    }
+    let name = {
+        let n = text(first_non_null(&[
+            item.get("show_name"),
+            item.get("prize_name"),
+            item.get("name"),
+            item.get("description"),
+        ]));
+        if n.is_empty() {
+            box_code.clone()
+        } else {
+            n
+        }
+    };
+    Some(LandingBox { box_code, name })
+}
+
+fn parse_landing_result(raw: Option<&Value>, landing_box: &LandingBox) -> LandingBoxResult {
+    let item = obj(raw);
+    let fail_stage = int_num(item.and_then(|m| m.get("fail_stage")));
+    let opened = fail_stage != Some(1);
+    let box_code = {
+        let code = text(item.and_then(|m| m.get("box_code")));
+        if code.is_empty() {
+            landing_box.box_code.clone()
+        } else {
+            code
+        }
+    };
+    let prize = {
+        let p = text(item.and_then(|m| {
+            first_non_null(&[m.get("show_name"), m.get("prize_name"), m.get("name")])
+        }));
+        if p.is_empty() {
+            landing_box.name.clone()
+        } else {
+            p
+        }
+    };
+    LandingBoxResult {
+        box_code,
+        prize,
+        prize_type: text(item.and_then(|m| m.get("prize_type"))),
+        opened,
+        received: opened && fail_stage != Some(2),
+        error: if opened {
+            None
+        } else {
+            Some("打开失败".to_string())
+        },
+    }
+}
+
+pub async fn fetch_landing_boxes<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+) -> Result<Vec<LandingBox>, String> {
+    let raw = request_mystery(
+        transport,
+        job,
+        MYSTERY_GATEWAY,
+        "/app/api/mercury/v1/landing-page/boxes",
+        "GET",
+        None,
+        &[],
+    )
+    .await?;
+    if result_code(&raw) != "success" {
+        return Ok(Vec::new());
+    }
+    let data = obj(raw.get("data"));
+    Ok(arr(data.and_then(|m| m.get("result")))
+        .iter()
+        .filter_map(|v| parse_landing_box(Some(v)))
+        .collect())
+}
+
+pub async fn open_landing_boxes<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    boxes: &[LandingBox],
+) -> Vec<LandingBoxResult> {
+    if boxes.is_empty() {
+        return Vec::new();
+    }
+    let codes = boxes
+        .iter()
+        .map(|b| b.box_code.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
+    if let Ok(raw) = request_mystery(
+        transport,
+        job,
+        MYSTERY_GATEWAY,
+        "/app/api/mercury/v1/landing-page/open-box/batch",
+        "POST",
+        Some(&json!({ "box_codes": codes }).to_string()),
+        &[],
+    )
+    .await
+    {
+        if result_code(&raw) == "success" {
+            let list = arr(obj(raw.get("data")).and_then(|m| m.get("list")));
+            let results = list
+                .iter()
+                .map(|item| {
+                    let code = text(obj(Some(item)).and_then(|m| m.get("box_code")));
+                    let landing_box = boxes
+                        .iter()
+                        .find(|b| b.box_code == code)
+                        .cloned()
+                        .unwrap_or_else(|| LandingBox {
+                            box_code: code.clone(),
+                            name: code,
+                        });
+                    parse_landing_result(Some(item), &landing_box)
+                })
+                .collect();
+            return results;
+        }
+    }
+    let mut results = Vec::new();
+    for landing_box in boxes {
+        match request_mystery(
+            transport,
+            job,
+            MYSTERY_GATEWAY,
+            "/app/api/mercury/v1/landing-page/open-box",
+            "POST",
+            Some(&json!({ "box_code": landing_box.box_code }).to_string()),
+            &[],
+        )
+        .await
+        {
+            Ok(raw) => {
+                if result_code(&raw) != "success" {
+                    results.push(LandingBoxResult {
+                        box_code: landing_box.box_code.clone(),
+                        prize: landing_box.name.clone(),
+                        prize_type: String::new(),
+                        opened: false,
+                        received: false,
+                        error: Some(mystery_message(&raw, "打开失败")),
+                    });
+                } else {
+                    results.push(parse_landing_result(raw.get("data"), landing_box));
+                }
+            }
+            Err(err) => results.push(LandingBoxResult {
+                box_code: landing_box.box_code.clone(),
+                prize: landing_box.name.clone(),
+                prize_type: String::new(),
+                opened: false,
+                received: false,
+                error: Some(err),
+            }),
+        }
+    }
+    results
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupBoxLink {
+    pub group_id: String,
+    pub instance_id: String,
+    pub plan_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupBoxReceive {
+    pub ok: bool,
+    pub drew_lottery: bool,
+    pub remain_times: i64,
+    pub received: bool,
+    pub error: Option<String>,
+}
+
+fn valid_instance_id(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 20 && value.bytes().all(|b| b.is_ascii_digit())
+}
+
+pub fn parse_group_box_link(input: &str) -> Option<GroupBoxLink> {
+    let value = input.trim();
+    if value.is_empty() {
+        return None;
+    }
+    let lower = value.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        let url = Url::parse(value).ok()?;
+        let query = |key: &str| {
+            url.query_pairs()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.trim().to_string())
+        };
+        let group_id = query("group_id").filter(|v| !v.is_empty())?;
+        let instance_id = query("mystery_box_instance_id").filter(|v| !v.is_empty())?;
+        if !valid_instance_id(&instance_id) {
+            return None;
+        }
+        return Some(GroupBoxLink {
+            group_id,
+            instance_id,
+            plan_id: query("drawing_task_id").filter(|v| !v.is_empty()),
+        });
+    }
+    let parts: Vec<&str> = value
+        .split(|c: char| c == ':' || c.is_whitespace())
+        .filter(|p| !p.is_empty())
+        .collect();
+    if parts.len() < 2 || !valid_instance_id(parts[1]) {
+        return None;
+    }
+    Some(GroupBoxLink {
+        group_id: parts[0].to_string(),
+        instance_id: parts[1].to_string(),
+        plan_id: parts.get(2).map(|s| s.to_string()),
+    })
+}
+
+pub async fn receive_group_box<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    link: &GroupBoxLink,
+) -> Result<GroupBoxReceive, String> {
+    let body = json!({
+        "group_id": link.group_id,
+        "mystery_box_instance_id": link.instance_id,
+    });
+    let raw = request_mystery(
+        transport,
+        job,
+        GROUP_GATEWAY,
+        "/v1/in/group-mystery-box/receive",
+        "POST",
+        Some(&body.to_string()),
+        &[],
+    )
+    .await?;
+    let code = result_code(&raw);
+    if code != "success" {
+        return Ok(GroupBoxReceive {
+            ok: false,
+            drew_lottery: false,
+            remain_times: 0,
+            received: false,
+            error: Some(mystery_message(
+                &raw,
+                if code.is_empty() {
+                    "领取失败"
+                } else {
+                    &code
+                },
+            )),
+        });
+    }
+    let data = obj(raw.get("data"));
+    let has_any = data.is_some_and(|m| {
+        m.contains_key("is_drew_lottery")
+            || m.contains_key("remain_draw_times")
+            || m.contains_key("mystery_box_plan_status")
+    });
+    if !has_any {
+        return Ok(GroupBoxReceive {
+            ok: false,
+            drew_lottery: false,
+            remain_times: 0,
+            received: false,
+            error: Some("盲盒不存在或已失效".to_string()),
+        });
+    }
+    Ok(GroupBoxReceive {
+        ok: true,
+        drew_lottery: boolv(data.and_then(|m| m.get("is_drew_lottery"))),
+        remain_times: int_num(data.and_then(|m| m.get("remain_draw_times")))
+            .unwrap_or(0)
+            .max(0),
+        received: boolv(data.and_then(|m| m.get("is_received"))),
+        error: None,
+    })
+}
+
+// ---------------------------------------------------------------- activity
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActivityScene {
+    pub id: String,
+    pub name: String,
+    pub start_at: Option<i64>,
+    pub end_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActivityRegistration {
+    pub registered: bool,
+    pub online: bool,
+    pub title: Option<String>,
+    pub check_in_start_at: Option<i64>,
+    pub check_in_end_at: Option<i64>,
+    pub scenes: Vec<ActivityScene>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActivityCheckIn {
+    pub ok: bool,
+    pub credit: i64,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActivityFeedItem {
+    pub id: String,
+    pub title: String,
+    pub online: bool,
+}
+
+pub fn parse_activity_scenes(raw: Option<&Value>) -> Vec<ActivityScene> {
+    let root = obj(raw);
+    arr(root.and_then(|m| m.get("activity_list")))
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|item| !text(item.get("activity_id")).is_empty())
+        .map(|item| ActivityScene {
+            id: text(item.get("activity_id")),
+            name: text(item.get("activity_name")),
+            start_at: seconds(item.get("start_time")),
+            end_at: seconds(item.get("end_time")),
+        })
+        .collect()
+}
+
+pub async fn fetch_activity_registration<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    collection_id: &str,
+) -> Result<ActivityRegistration, String> {
+    let query = format!(
+        "activity_collection_id={}",
+        encode_uri_component(collection_id)
+    );
+    let mine = request_activity(
+        transport,
+        job,
+        "/moat/10086",
+        &format!("/n/a/csd-activity/collection/my_detail?{query}&channel_source=10086"),
+        "GET",
+        None,
+    )
+    .await?;
+    let registered =
+        result_code(&mine) == "success" && obj(mine.get("data")).is_some_and(|m| !m.is_empty());
+    let detail = request_activity(
+        transport,
+        job,
+        "/moat/10086",
+        &format!("/n/a/csd-activity/collection/participation/detail?{query}"),
+        "GET",
+        None,
+    )
+    .await?;
+    let data = obj(detail.get("data"));
+    let collection_raw = request_activity(
+        transport,
+        job,
+        "/moat/10086",
+        &format!("/n/a/csd-activity/collection/detail?{query}"),
+        "GET",
+        None,
+    )
+    .await?;
+    let collection = obj(collection_raw.get("data"));
+    let title = {
+        let t = text(data.and_then(|m| m.get("title")));
+        if !t.is_empty() {
+            Some(t)
+        } else {
+            non_empty(text(collection.and_then(|m| m.get("title"))))
+        }
+    };
+    Ok(ActivityRegistration {
+        registered,
+        online: collection
+            .and_then(|m| m.get("online"))
+            .is_some_and(|v| matches!(v, Value::Bool(true))),
+        title,
+        check_in_start_at: seconds(collection.and_then(|m| m.get("checkin_start_time"))),
+        check_in_end_at: seconds(collection.and_then(|m| m.get("checkin_end_time"))),
+        scenes: parse_activity_scenes(detail.get("data")),
+    })
+}
+
+pub async fn check_in_activity<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    scene_id: &str,
+) -> Result<ActivityCheckIn, String> {
+    let path = format!(
+        "/n/a/csd-activity/checkin?activity_collection_id={}",
+        encode_uri_component(scene_id)
+    );
+    let raw = request_activity(transport, job, "/moat/10086", &path, "POST", Some("{}")).await?;
+    if result_code(&raw) != "success" {
+        return Ok(ActivityCheckIn {
+            ok: false,
+            credit: 0,
+            error: Some(activity_message(&raw, "签到失败")),
+        });
+    }
+    let data = obj(raw.get("data"));
+    if !matches!(
+        data.and_then(|m| m.get("action_result")),
+        Some(Value::Bool(true))
+    ) {
+        let code = text(data.and_then(|m| m.get("result_code")));
+        return Ok(ActivityCheckIn {
+            ok: false,
+            credit: 0,
+            error: Some(if code.is_empty() {
+                "未报名或不在签到时间".to_string()
+            } else {
+                code
+            }),
+        });
+    }
+    Ok(ActivityCheckIn {
+        ok: true,
+        credit: int_num(data.and_then(|m| m.get("checkin_credit")))
+            .unwrap_or(0)
+            .max(0),
+        error: None,
+    })
+}
+
+pub fn parse_activity_feed(raw: Option<&Value>) -> Vec<ActivityFeedItem> {
+    let root = obj(raw);
+    let data = obj(root.and_then(|m| m.get("data")));
+    arr(data.and_then(|m| m.get("blocks")))
+        .iter()
+        .filter_map(|item| obj(Some(item)).and_then(|m| m.get("detail")))
+        .filter_map(Value::as_object)
+        .filter(|detail| !text(detail.get("activity_collection_id")).is_empty())
+        .map(|detail| ActivityFeedItem {
+            id: text(detail.get("activity_collection_id")),
+            title: text(detail.get("title")),
+            online: matches!(detail.get("online"), Some(Value::Bool(true))),
+        })
+        .collect()
+}
+
+pub async fn fetch_online_activity_ids<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    max_pages: usize,
+) -> Result<Vec<String>, String> {
+    let mut ids: Vec<String> = Vec::new();
+    let mut last_id = String::new();
+    for _ in 0..max_pages {
+        let path = if last_id.is_empty() {
+            "/n/a/csd-activity/collection/list".to_string()
+        } else {
+            format!(
+                "/n/a/csd-activity/collection/list?last_id={}",
+                encode_uri_component(&last_id)
+            )
+        };
+        let raw = request_activity(transport, job, MYSTERY_GATEWAY, &path, "GET", None).await?;
+        let data = obj(raw.get("data"));
+        for item in parse_activity_feed(Some(&raw)) {
+            if item.online && !ids.contains(&item.id) {
+                ids.push(item.id);
+            }
+        }
+        last_id = text(data.and_then(|m| m.get("last_id")));
+        if !boolv(data.and_then(|m| m.get("has_more"))) || last_id.is_empty() {
+            break;
+        }
+    }
+    Ok(ids)
+}
+
+// ---------------------------------------------------------------- notifications / fetch-log
+
+fn notify(job: &WelfareJob, title: &str, body: &str) {
+    crate::checkin::notify_webhook(&job.env, &job.db_dir, title, body, "welfare", job.now);
+}
+
+pub async fn post_welfare_fetch_log(
+    sidecar_url: Option<&str>,
+    level: &str,
+    message: &str,
+    detail: Option<&Value>,
+) {
+    let Some(base) = sidecar_url.map(str::trim).filter(|value| !value.is_empty()) else {
+        return;
+    };
+    let url = format!("{}/__internal/fetch-log", base.trim_end_matches('/'));
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(Duration::from_millis(1500))
+        .build()
+    else {
+        return;
+    };
+    let mut body = json!({"slot": "welfare", "level": level, "message": message});
+    if let Some(detail) = detail {
+        body["detail"] = detail.clone();
+    }
+    let _ = client.post(url).json(&body).send().await;
+}
+
+/// Fire-and-forget wake-up after a config save (Node `welfareScheduler.reschedule()`).
+pub fn wake_welfare() {
+    let flags = crate::workspace::triggers();
+    let seq = flags.welfare_request_seq.fetch_add(1, Ordering::SeqCst) + 1;
+    if let Ok(mut pending) = flags.welfare_pending.lock() {
+        pending.push_back(crate::workspace::PendingWelfare { seq });
+    }
+    flags.welfare.store(true, Ordering::SeqCst);
+}
+
+// ---------------------------------------------------------------- run
+
+fn plan_set(plans: &mut Vec<(String, String)>, plan_id: &str, title: &str) {
+    if let Some(entry) = plans.iter_mut().find(|(id, _)| id == plan_id) {
+        entry.1 = title.to_string();
+    } else {
+        plans.push((plan_id.to_string(), title.to_string()));
+    }
+}
+
+fn lottery_plan_from_claim(raw: &Value) -> Option<(String, String)> {
+    let item = obj(obj(Some(raw)).and_then(|m| m.get("data")))?;
+    if text(item.get("award_type")) != "lottery" {
+        return None;
+    }
+    let plan_id = item
+        .get("award_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
+    if plan_id.is_empty() {
+        return None;
+    }
+    let title = {
+        let t = text(item.get("task_name"));
+        if !t.is_empty() {
+            t
+        } else {
+            let a = text(item.get("award_name"));
+            if !a.is_empty() {
+                a
+            } else {
+                "盲盒".to_string()
+            }
+        }
+    };
+    Some((plan_id, title))
+}
+
+fn env_split(env: &BTreeMap<String, String>, key: &str) -> Vec<String> {
+    env.get(key)
+        .map(String::as_str)
+        .unwrap_or("")
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|part| !part.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+async fn perform_welfare<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+) -> Result<WelfareSnapshot, String> {
+    let now = job.now;
+    let prior = read_welfare_snapshot_value(&job.account_dir);
+    let prior_auto = prior
+        .as_ref()
+        .and_then(|value| value.get("auto"))
+        .map(|auto| normalize_auto_state(Some(auto)));
+    let mut auto = prior_auto.unwrap_or_default();
+    let mut snapshot = fetch_welfare_snapshot_with(transport, job, now).await?;
+    let mut action_errors: Vec<String> = Vec::new();
+    let mut actions: Vec<String> = Vec::new();
+    let day = crate::checkin::local_day_key(now);
+    let mut box_plans: Vec<(String, String)> = Vec::new();
+    for item in &snapshot.boxes {
+        plan_set(&mut box_plans, &item.plan_id, &item.title);
+    }
+    let env = &job.env;
+
+    // auto browse
+    if env_is_one(env, "NIO_WELFARE_AUTO_BROWSE") {
+        let mut browsed = auto.browsed_tasks.clone();
+        let mut achieved = false;
+        for task in snapshot.center.tasks.clone() {
+            if task.state != "todo" && task.state != "in_progress" {
+                continue;
+            }
+            if task.link.as_deref().and_then(parse_browse_target).is_none()
+                || browsed.get(&task.id).copied().unwrap_or(0) >= 2
+            {
+                continue;
+            }
+            match browse_welfare_task(transport, job, &task.id, task.link.as_deref(), now).await {
+                Ok(outcome) => {
+                    let count = browsed.entry(task.id.clone()).or_insert(0);
+                    *count += 1;
+                    if outcome.achieved {
+                        achieved = true;
+                        actions.push(format!("完成浏览 {}", task.title));
+                        auto.last_action = Some(format!("已完成浏览 {}", task.title));
+                        auto.last_action_at = Some(now);
+                    } else if let Some(error) = outcome.error {
+                        action_errors.push(format!("浏览 {}：{error}", task.title));
+                    }
+                }
+                Err(message) => {
+                    action_errors.push(format!("浏览 {}：{message}", task.title));
+                    auto.last_action = Some(format!("自动浏览失败：{message}"));
+                    auto.last_action_at = Some(now);
+                    notify(
+                        job,
+                        "浏览任务自动完成失败",
+                        &format!("{}：{message}", task.title),
+                    );
+                }
+            }
+        }
+        auto.browsed_tasks = browsed;
+        if achieved {
+            if let Ok(mut refreshed) = fetch_welfare_snapshot_with(transport, job, now).await {
+                for item in &refreshed.boxes {
+                    plan_set(&mut box_plans, &item.plan_id, &item.title);
+                }
+                refreshed.auto = auto.clone();
+                snapshot = refreshed;
+            }
+        }
+    }
+
+    // auto compensate
+    if env_is_one(env, "NIO_WELFARE_AUTO_COMPENSATE")
+        && snapshot
+            .checkin
+            .as_ref()
+            .is_some_and(|checkin| checkin.can_compensate)
+        && auto.last_compensate_day.as_deref() != Some(day.as_str())
+    {
+        match compensate_yesterday(transport, job).await {
+            Ok(_) => {
+                auto.last_compensate_day = Some(day.clone());
+                auto.last_action = Some(format!("已自动补签 {day}"));
+                auto.last_action_at = Some(now);
+                actions.push("自动补签".to_string());
+                notify(
+                    job,
+                    "福利自动补签成功",
+                    &format!("已使用补签卡完成 {day} 的昨日补签"),
+                );
+            }
+            Err(message) => {
+                auto.last_compensate_day = Some(day.clone());
+                auto.last_action = Some(format!("自动补签失败：{message}"));
+                auto.last_action_at = Some(now);
+                action_errors.push(format!("补签：{message}"));
+                notify(job, "福利自动补签失败", &message);
+            }
+        }
+    }
+
+    // auto claim welfare rewards
+    if env_is_one(env, "NIO_WELFARE_AUTO_CLAIM") {
+        let mut failed = auto.failed_claims.clone();
+        for task in snapshot.claimable.clone() {
+            let Some(record_id) = task.record_id.clone() else {
+                continue;
+            };
+            if auto.claimed_record_ids.contains(&record_id) {
+                continue;
+            }
+            if failed
+                .get(&record_id)
+                .is_some_and(|&at| at != 0 && now - at < CLAIM_RETRY_COOLDOWN_MS)
+            {
+                continue;
+            }
+            match claim_welfare_reward(transport, job, &record_id).await {
+                Ok(claimed) => {
+                    if let Some((plan_id, title)) = lottery_plan_from_claim(&claimed) {
+                        plan_set(&mut box_plans, &plan_id, &title);
+                    }
+                    if !auto.claimed_record_ids.contains(&record_id) {
+                        auto.claimed_record_ids.push(record_id.clone());
+                    }
+                    failed.remove(&record_id);
+                    let label = if task.reward.is_empty() {
+                        task.title.clone()
+                    } else {
+                        task.reward.clone()
+                    };
+                    actions.push(format!("领取奖励 {label}"));
+                    auto.last_action = Some(format!("已领取 {label}"));
+                    auto.last_action_at = Some(now);
+                    notify(job, "福利奖励已领取", &format!("{label}（{}）", task.title));
+                }
+                Err(message) => {
+                    failed.insert(record_id, now);
+                    action_errors.push(format!("领奖 {}：{message}", task.title));
+                    auto.last_action = Some(format!("自动领奖失败：{message}"));
+                    auto.last_action_at = Some(now);
+                    notify(
+                        job,
+                        "福利自动领奖失败",
+                        &format!("{}：{message}", task.title),
+                    );
+                }
+            }
+        }
+        auto.failed_claims = failed;
+    }
+
+    // auto claim task center / community rewards
+    if env_is_one(env, "NIO_WELFARE_AUTO_CLAIM_CENTER") {
+        let mut failed = auto.failed_claims.clone();
+        for task in snapshot.center.tasks.clone() {
+            let Some(record_id) = task.record_id.clone() else {
+                continue;
+            };
+            if task.state != "claimable" || auto.claimed_record_ids.contains(&record_id) {
+                continue;
+            }
+            if failed
+                .get(&record_id)
+                .is_some_and(|&at| at != 0 && now - at < CLAIM_RETRY_COOLDOWN_MS)
+            {
+                continue;
+            }
+            match claim_welfare_reward(transport, job, &record_id).await {
+                Ok(claimed) => {
+                    if let Some((plan_id, title)) = lottery_plan_from_claim(&claimed) {
+                        plan_set(&mut box_plans, &plan_id, &title);
+                    } else if task.award_type.as_deref() == Some("lottery") {
+                        if let Some(plan_id) = task.plan_id.as_deref() {
+                            plan_set(&mut box_plans, plan_id, &task.title);
+                        }
+                    }
+                    if !auto.claimed_record_ids.contains(&record_id) {
+                        auto.claimed_record_ids.push(record_id.clone());
+                    }
+                    failed.remove(&record_id);
+                    let label = if task.award.is_empty() {
+                        task.title.clone()
+                    } else {
+                        task.award.clone()
+                    };
+                    let scope = if task.source == "福利中心" {
+                        "任务中心"
+                    } else {
+                        "社群"
+                    };
+                    actions.push(format!("领取{scope}奖励 {label}"));
+                    auto.last_action = Some(format!("已领取 {label}"));
+                    auto.last_action_at = Some(now);
+                    notify(job, "任务奖励已领取", &format!("{label}（{}）", task.title));
+                }
+                Err(message) => {
+                    failed.insert(record_id, now);
+                    action_errors.push(format!("领取 {}：{message}", task.title));
+                    auto.last_action = Some(format!("自动领取失败：{message}"));
+                    auto.last_action_at = Some(now);
+                    notify(
+                        job,
+                        "任务奖励自动领取失败",
+                        &format!("{}：{message}", task.title),
+                    );
+                }
+            }
+        }
+        auto.failed_claims = failed;
+    }
+
+    // group boxes
+    if env_is_one(env, "NIO_GROUP_BOX_AUTO_RECEIVE") {
+        let links: Vec<GroupBoxLink> = env_split(env, "NIO_GROUP_BOX_LINKS")
+            .iter()
+            .filter_map(|value| parse_group_box_link(value))
+            .collect();
+        let mut received = auto.received_group_boxes.clone();
+        for link in &links {
+            if received.contains(&link.instance_id) {
+                continue;
+            }
+            match receive_group_box(transport, job, link).await {
+                Ok(result) => {
+                    if !result.ok {
+                        action_errors.push(format!(
+                            "群盲盒 {}：{}",
+                            link.instance_id,
+                            result.error.unwrap_or_default()
+                        ));
+                        continue;
+                    }
+                    received.push(link.instance_id.clone());
+                    actions.push("领取群盲盒".to_string());
+                    auto.last_action = Some("已领取群盲盒".to_string());
+                    auto.last_action_at = Some(now);
+                    let drawable = !result.drew_lottery || result.remain_times > 0;
+                    if drawable {
+                        if let Some(plan_id) = link.plan_id.as_deref() {
+                            plan_set(&mut box_plans, plan_id, "群聊盲盒");
+                        }
+                    }
+                    let body_text = if !drawable {
+                        "已领取，没有可开的次数"
+                    } else if link.plan_id.is_some() {
+                        "已交给自动开盒"
+                    } else {
+                        "链接里没有抽奖计划 id，请在 App 里开盒"
+                    };
+                    notify(job, "群盲盒已领取", body_text);
+                }
+                Err(message) => {
+                    action_errors.push(format!("群盲盒 {}：{message}", link.instance_id));
+                }
+            }
+        }
+        if received.len() > MAX_GROUP_BOXES {
+            let keep = received.len() - MAX_GROUP_BOXES;
+            received.drain(0..keep);
+        }
+        auto.received_group_boxes = received;
+    }
+
+    // mystery boxes (welfare + group)
+    if env_is_one(env, "NIO_MYSTERY_BOX_AUTO_OPEN") {
+        let mut failed = auto.failed_opens.clone();
+        let mut opened = auto.opened_boxes.clone();
+        for (plan_id, title) in box_plans.clone() {
+            if failed
+                .get(&plan_id)
+                .is_some_and(|&at| at != 0 && now - at < OPEN_RETRY_COOLDOWN_MS)
+            {
+                continue;
+            }
+            match open_mystery_box_plan(transport, job, &plan_id).await {
+                Ok(result) => {
+                    for item in &result.opened {
+                        let label = item
+                            .prize
+                            .as_ref()
+                            .map(|p| p.show_name.clone())
+                            .filter(|name| !name.is_empty())
+                            .unwrap_or_else(|| "谢谢参与".to_string());
+                        opened.push(WelfareOpenedBox {
+                            plan_id: plan_id.clone(),
+                            drawing_id: item.prize.as_ref().and_then(|p| p.drawing_id.clone()),
+                            prize: label.clone(),
+                            prize_type: item
+                                .prize
+                                .as_ref()
+                                .map(|p| p.prize_type.clone())
+                                .unwrap_or_default(),
+                            received: item.received,
+                            at: now,
+                        });
+                        actions.push(format!("开出 {label}"));
+                        auto.last_action = Some(format!("已开出 {label}"));
+                        auto.last_action_at = Some(now);
+                        notify(job, "盲盒已开启", &format!("{label}（{title}）"));
+                        if let Some(error) = &item.receive_error {
+                            action_errors.push(format!("领取奖品 {label}：{error}"));
+                        }
+                    }
+                    if let Some(error) = &result.error {
+                        failed.insert(plan_id.clone(), now);
+                        action_errors.push(format!("开盒 {title}：{error}"));
+                        auto.last_action = Some(format!("自动开盒失败：{error}"));
+                        auto.last_action_at = Some(now);
+                        notify(job, "盲盒自动开启失败", &format!("{title}：{error}"));
+                    } else {
+                        failed.remove(&plan_id);
+                    }
+                }
+                Err(message) => {
+                    failed.insert(plan_id.clone(), now);
+                    action_errors.push(format!("开盒 {title}：{message}"));
+                    auto.last_action = Some(format!("自动开盒失败：{message}"));
+                    auto.last_action_at = Some(now);
+                    notify(job, "盲盒自动开启失败", &format!("{title}：{message}"));
+                }
+            }
+        }
+        auto.failed_opens = failed;
+        if opened.len() > MAX_OPENED_BOXES {
+            let keep = opened.len() - MAX_OPENED_BOXES;
+            opened.drain(0..keep);
+        }
+        auto.opened_boxes = opened;
+    }
+
+    // landing boxes
+    if env_is_one(env, "NIO_LANDING_BOX_AUTO_OPEN") {
+        match fetch_landing_boxes(transport, job).await {
+            Ok(boxes) if !boxes.is_empty() => {
+                let mut opened = auto.opened_boxes.clone();
+                for item in open_landing_boxes(transport, job, &boxes).await {
+                    if !item.opened {
+                        action_errors.push(format!(
+                            "落地页盲盒 {}：{}",
+                            item.box_code,
+                            item.error.unwrap_or_else(|| "打开失败".to_string())
+                        ));
+                        continue;
+                    }
+                    opened.push(WelfareOpenedBox {
+                        plan_id: format!("landing:{}", item.box_code),
+                        drawing_id: None,
+                        prize: item.prize.clone(),
+                        prize_type: item.prize_type.clone(),
+                        received: item.received,
+                        at: now,
+                    });
+                    actions.push(format!("开出 {}", item.prize));
+                    auto.last_action = Some(format!("已开出 {}", item.prize));
+                    auto.last_action_at = Some(now);
+                    notify(job, "落地页盲盒已开启", &item.prize);
+                    if !item.received {
+                        action_errors.push(format!(
+                            "领取奖品 {}：请在 App「我的奖励」里重试",
+                            item.prize
+                        ));
+                    }
+                }
+                if opened.len() > MAX_OPENED_BOXES {
+                    let keep = opened.len() - MAX_OPENED_BOXES;
+                    opened.drain(0..keep);
+                }
+                auto.opened_boxes = opened;
+            }
+            Ok(_) => {}
+            Err(message) => action_errors.push(format!("落地页盲盒：{message}")),
+        }
+    }
+
+    // activity check-in
+    if env_is_one(env, "NIO_ACTIVITY_AUTO_CHECKIN") {
+        let mut ids = env_split(env, "NIO_ACTIVITY_IDS");
+        if ids.is_empty() {
+            match fetch_online_activity_ids(transport, job, 3).await {
+                Ok(found) => ids = found,
+                Err(message) => action_errors.push(format!("活动发现：{message}")),
+            }
+        }
+        let mut checked = auto.checked_in_activities.clone();
+        let mut failed = auto.failed_claims.clone();
+        for id in &ids {
+            let attempt: Result<(), String> = async {
+                let registration = fetch_activity_registration(transport, job, id).await?;
+                if !registration.registered || !registration.online {
+                    return Ok(());
+                }
+                let title = registration.title.clone().unwrap_or_else(|| id.clone());
+                for scene in &registration.scenes {
+                    if checked.get(&scene.id).map(String::as_str) == Some(day.as_str()) {
+                        continue;
+                    }
+                    let failed_key = format!("activity:{}", scene.id);
+                    if failed
+                        .get(&failed_key)
+                        .is_some_and(|&at| at != 0 && now - at < CLAIM_RETRY_COOLDOWN_MS)
+                    {
+                        continue;
+                    }
+                    if scene.end_at.is_some_and(|at| at < now) {
+                        continue;
+                    }
+                    if registration.check_in_start_at.is_some_and(|at| at > now) {
+                        continue;
+                    }
+                    if registration.check_in_end_at.is_some_and(|at| at < now) {
+                        continue;
+                    }
+                    let result = check_in_activity(transport, job, &scene.id).await?;
+                    if result.ok {
+                        checked.insert(scene.id.clone(), day.clone());
+                        failed.remove(&failed_key);
+                        actions.push(format!("活动签到 {title}"));
+                        auto.last_action = Some(format!("已活动签到 {title}"));
+                        auto.last_action_at = Some(now);
+                        let credit = if result.credit > 0 {
+                            format!(" · +{} 积分", result.credit)
+                        } else {
+                            String::new()
+                        };
+                        notify(job, "活动签到成功", &format!("{title}{credit}"));
+                    } else {
+                        failed.insert(failed_key, now);
+                        action_errors.push(format!(
+                            "活动签到 {title}：{}",
+                            result.error.unwrap_or_default()
+                        ));
+                    }
+                }
+                Ok(())
+            }
+            .await;
+            if let Err(message) = attempt {
+                action_errors.push(format!("活动签到 {id}：{message}"));
+            }
+        }
+        auto.checked_in_activities = checked;
+        auto.failed_claims = failed;
+    }
+
+    if !actions.is_empty() || !action_errors.is_empty() {
+        match fetch_welfare_snapshot_with(transport, job, now).await {
+            Ok(mut refreshed) => {
+                refreshed.auto = auto.clone();
+                snapshot = refreshed;
+            }
+            Err(_) => snapshot.auto = auto.clone(),
+        }
+    } else {
+        snapshot.auto = auto.clone();
+    }
+    if !action_errors.is_empty() {
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(existing) = snapshot.error.take() {
+            if !existing.is_empty() {
+                parts.push(existing);
+            }
+        }
+        parts.extend(action_errors.iter().cloned());
+        snapshot.error = Some(parts.join("；"));
+    }
+
+    write_welfare_snapshot(&job.account_dir, &snapshot)?;
+
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(checkin) = &snapshot.checkin {
+        parts.push(if checkin.checked_in {
+            "今日已签到".to_string()
+        } else {
+            "今日未签到".to_string()
+        });
+        parts.push(format!("连续 {} 天", checkin.continuous_days));
+    }
+    parts.push(format!("进行中任务 {}", snapshot.tasks.len()));
+    parts.push(format!("可领取 {}", snapshot.claimable.len()));
+    if !actions.is_empty() {
+        parts.push(actions.join("、"));
+    }
+    let level = if action_errors.is_empty() {
+        "success"
+    } else {
+        "error"
+    };
+    let reward_or_null = |reward: &str| -> Value {
+        if reward.is_empty() {
+            Value::Null
+        } else {
+            Value::String(reward.to_string())
+        }
+    };
+    let opened: Vec<Value> = snapshot
+        .auto
+        .opened_boxes
+        .iter()
+        .skip(snapshot.auto.opened_boxes.len().saturating_sub(10))
+        .map(|box_item| json!({"prize": box_item.prize, "received": box_item.received}))
+        .collect();
+    let detail = json!({
+        "kind": "welfare",
+        "result": level,
+        "checkedIn": snapshot.checkin.as_ref().map(|checkin| checkin.checked_in),
+        "continuousDays": snapshot.checkin.as_ref().map(|checkin| checkin.continuous_days),
+        "accumulateDays": snapshot.checkin.as_ref().map(|checkin| checkin.accumulate_days),
+        "canCompensate": snapshot.checkin.as_ref().map(|checkin| checkin.can_compensate),
+        "tasks": snapshot.tasks.iter().map(|task| json!({
+            "title": task.title,
+            "status": task.status_label,
+            "reward": reward_or_null(&task.reward),
+        })).collect::<Vec<_>>(),
+        "claimable": snapshot.claimable.iter().map(|task| json!({
+            "title": task.title,
+            "reward": reward_or_null(&task.reward),
+        })).collect::<Vec<_>>(),
+        "boxes": snapshot.boxes.iter().map(|box_item| json!({
+            "title": box_item.title,
+            "planId": box_item.plan_id,
+        })).collect::<Vec<_>>(),
+        "center": {
+            "credit": snapshot.center.credit,
+            "tasks": snapshot.center.tasks.len(),
+            "claimable": snapshot.center.tasks.iter().filter(|task| task.state == "claimable").count(),
+        },
+        "opened": opened,
+        "browsed": snapshot.auto.browsed_tasks.len(),
+        "groupBoxes": snapshot.auto.received_group_boxes.len(),
+        "activities": snapshot.auto.checked_in_activities.len(),
+        "actions": actions,
+        "errors": action_errors,
+    });
+    post_welfare_fetch_log(
+        job.sidecar_url.as_deref(),
+        level,
+        &format!("福利 · {}", parts.join(" · ")),
+        Some(&detail),
+    )
+    .await;
+    Ok(snapshot)
+}
+
+// ---------------------------------------------------------------- single-flight / trigger
+
+type FlightResult = Result<WelfareSnapshot, String>;
+type FlightRx = tokio::sync::watch::Receiver<Option<FlightResult>>;
+
+fn flight_slot() -> &'static tokio::sync::Mutex<Option<FlightRx>> {
+    static FLIGHT: OnceLock<tokio::sync::Mutex<Option<FlightRx>>> = OnceLock::new();
+    FLIGHT.get_or_init(|| tokio::sync::Mutex::new(None))
+}
+
+async fn await_flight(mut rx: FlightRx) -> Option<FlightResult> {
+    loop {
+        if let Some(result) = rx.borrow_and_update().clone() {
+            return Some(result);
+        }
+        if rx.changed().await.is_err() {
+            return None;
+        }
+    }
+}
+
+pub async fn run_welfare_once_with<T: Transport>(job: &WelfareJob, transport: &T) -> FlightResult {
+    let mut guard = flight_slot().lock().await;
+    if let Some(rx) = guard.clone() {
+        drop(guard);
+        return await_flight(rx)
+            .await
+            .unwrap_or_else(|| Err("福利检查已取消".to_string()));
+    }
+    let (tx, rx) = tokio::sync::watch::channel(None);
+    *guard = Some(rx);
+    drop(guard);
+    let result = perform_welfare(transport, job).await;
+    let _ = tx.send(Some(result.clone()));
+    let mut guard = flight_slot().lock().await;
+    *guard = None;
+    result
+}
+
+pub async fn run_welfare_once(job: WelfareJob) -> FlightResult {
+    match nio_fetch::ReqwestTransport::new() {
+        Ok(transport) => run_welfare_once_with(&job, &transport).await,
+        Err(err) => Err(err),
+    }
+}
+
+/// Trigger the Rust welfare poller: with an active scheduler queue a wake-up and await the
+/// outcome; otherwise (tests / no scheduler) run inline.
+pub async fn trigger_welfare(job: WelfareJob) -> FlightResult {
+    let flags = crate::workspace::triggers();
+    if flags.scheduler_active.load(Ordering::SeqCst) {
+        let seq = flags.welfare_request_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Ok(mut pending) = flags.welfare_pending.lock() {
+            pending.push_back(crate::workspace::PendingWelfare { seq });
+        }
+        flags.welfare.store(true, Ordering::SeqCst);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
+        loop {
+            if flags.welfare_done_seq.load(Ordering::SeqCst) >= seq {
+                let error = flags.welfare_error.lock().ok().and_then(|err| err.clone());
+                if let Some(message) = error {
+                    return Err(message);
+                }
+                return read_welfare_snapshot_typed(&job.account_dir)
+                    .ok_or_else(|| "福利检查失败".to_string());
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err("福利超时".to_string());
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+    flags.welfare.store(false, Ordering::SeqCst);
+    run_welfare_once(job).await
+}
