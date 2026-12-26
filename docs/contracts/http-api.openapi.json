@@ -1637,6 +1637,28 @@
           "session": { "$ref": "#/components/schemas/EnergySession" }
         }
       },
+      "Tariff": {
+        "type": "object",
+        "required": ["costPerKwh"],
+        "properties": {
+          "from": { "type": "string", "format": "date", "description": "生效日期，省略表示一直有效" },
+          "costPerKwh": { "type": "number", "minimum": 0, "maximum": 100000, "description": "时段以外的电费" },
+          "periods": {
+            "type": "array",
+            "maxItems": 24,
+            "items": {
+              "type": "object",
+              "required": ["days", "start", "end", "costPerKwh"],
+              "properties": {
+                "days": { "type": "string", "enum": ["all", "weekday", "weekend"] },
+                "start": { "type": "string", "description": "HH:MM" },
+                "end": { "type": "string", "description": "HH:MM，早于开始时间表示跨夜" },
+                "costPerKwh": { "type": "number", "minimum": 0, "maximum": 100000 }
+              }
+            }
+          }
+        }
+      },
       "Geofence": {
         "type": "object",
         "required": ["id", "profile", "vehicleId", "name", "lat", "lng", "radiusM", "costPerKwh", "costPerMinute", "sessionFee", "notes", "createdAt", "updatedAt"],
@@ -1651,6 +1673,7 @@
           "costPerKwh": { "type": "number" },
           "costPerMinute": { "type": "number" },
           "sessionFee": { "type": "number" },
+          "tariffs": { "type": "array", "items": { "$ref": "#/components/schemas/Tariff" }, "description": "没有分时电价时省略" },
           "notes": { "type": ["string", "null"] },
           "createdAt": { "type": "number" },
           "updatedAt": { "type": "number" }
@@ -1667,6 +1690,7 @@
           "costPerKwh": { "type": "number", "minimum": 0, "maximum": 100000, "default": 0 },
           "costPerMinute": { "type": "number", "minimum": 0, "maximum": 100000, "default": 0 },
           "sessionFee": { "type": "number", "minimum": 0, "maximum": 100000, "default": 0 },
+          "tariffs": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/Tariff" } },
           "notes": { "type": ["string", "null"], "maxLength": 500 }
         }
       },
@@ -1682,6 +1706,7 @@
           "costPerKwh": { "type": "number", "minimum": 0, "maximum": 100000 },
           "costPerMinute": { "type": "number", "minimum": 0, "maximum": 100000 },
           "sessionFee": { "type": "number", "minimum": 0, "maximum": 100000 },
+          "tariffs": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/Tariff" } },
           "notes": { "type": ["string", "null"], "maxLength": 500 }
         }
       },

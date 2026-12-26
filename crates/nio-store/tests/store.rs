@@ -61,7 +61,7 @@ fn fresh_database_has_v1_schema_and_frozen_pragmas() {
             &store,
             "SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
         ),
-        15
+        16
     );
     assert_eq!(
         count(
@@ -113,7 +113,7 @@ fn v0_database_is_upgraded_idempotently_and_keeps_rows() {
                 &store,
                 "SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
             ),
-            15
+            16
         );
         assert_eq!(
             count(

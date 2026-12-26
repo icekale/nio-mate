@@ -6,9 +6,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use nio_core::energy::{sample_from_position, CHARGE_MAX_GAP_MS, SWAP_MAX_GAP_MS};
+use nio_core::tariff::{normalize_tariffs, Tariff};
 use nio_core::{
-    build_energy_segments, calculate_geofence_cost, duration_min_of, effective_cost, local_day_key,
-    match_geofence, round2, state_of_position, BuiltEnergySegment, Confidence, CostSource,
+    build_energy_segments, duration_min_of, effective_cost, local_day_key, match_geofence, round2,
+    session_geofence_cost, state_of_position, BuiltEnergySegment, Confidence, CostSource,
     EnergyKind, EnergySample, EnergySessionRecord, EnergySource, GeofenceRecord, SessionSource,
     VehicleLogPosition, DEFAULT_USABLE_KWH, SHANGHAI_OFFSET_MS, SWAP_DEFAULT_WINDOW_MS,
     SWAP_MATCH_GAP_MS, SWAP_SOC_BRACKET_MS,
@@ -79,6 +80,7 @@ pub struct GeofenceInput {
     pub cost_per_kwh: Option<f64>,
     pub cost_per_minute: Option<f64>,
     pub session_fee: Option<f64>,
+    pub tariffs: Option<Vec<Tariff>>,
     pub notes: Option<String>,
 }
 
@@ -193,6 +195,7 @@ struct NormalizedGeofence {
     cost_per_kwh: f64,
     cost_per_minute: f64,
     session_fee: f64,
+    tariffs: Vec<Tariff>,
     notes: Option<String>,
 }
 
@@ -203,6 +206,8 @@ type SessionCostRow = (
     Option<f64>,
     Option<f64>,
     Option<f64>,
+    Option<i64>,
+    i64,
     Option<i64>,
 );
 
@@ -260,6 +265,8 @@ fn normalize_geofence_input(input: &GeofenceInput) -> Result<NormalizedGeofence>
         cost_per_kwh: rate(input.cost_per_kwh)?,
         cost_per_minute: rate(input.cost_per_minute)?,
         session_fee: rate(input.session_fee)?,
+        tariffs: normalize_tariffs(input.tariffs.clone().unwrap_or_default())
+            .ok_or_else(invalid_geofence)?,
         notes,
     })
 }
@@ -276,6 +283,7 @@ fn row_to_geofence(row: &rusqlite::Row<'_>) -> rusqlite::Result<GeofenceRecord> 
         cost_per_kwh: row.get::<_, Option<f64>>(7)?.unwrap_or(0.0),
         cost_per_minute: row.get::<_, Option<f64>>(8)?.unwrap_or(0.0),
         session_fee: row.get::<_, Option<f64>>(9)?.unwrap_or(0.0),
+        tariffs: Vec::new(),
         notes: row.get(10)?,
         created_at: row.get(11)?,
         updated_at: row.get(12)?,
@@ -394,7 +402,37 @@ fn load_geofences(
          ORDER BY created_at ASC, name ASC"
     ))?;
     let rows = stmt.query_map(params![profile, vehicle_id], row_to_geofence)?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    let mut fences = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut stmt = conn.prepare(
+        "SELECT geofence_id, tariffs FROM geofence_rules WHERE profile = ?1 AND vehicle_id = ?2",
+    )?;
+    let mut rows = stmt.query(params![profile, vehicle_id])?;
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        if let Some(fence) = fences.iter_mut().find(|fence| fence.id == id) {
+            let tariffs: String = row.get(1)?;
+            fence.tariffs = serde_json::from_str(&tariffs).unwrap_or_default();
+        }
+    }
+    Ok(fences)
+}
+
+fn save_geofence_rules(conn: &Connection, fence: &GeofenceRecord) -> Result<()> {
+    let tariffs = serde_json::to_string(&fence.tariffs).map_err(|_| invalid_geofence())?;
+    conn.execute(
+        "INSERT INTO geofence_rules (geofence_id, profile, vehicle_id, tariffs, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(geofence_id) DO UPDATE SET
+            tariffs = excluded.tariffs, updated_at = excluded.updated_at",
+        params![
+            fence.id,
+            fence.profile,
+            fence.vehicle_id,
+            tariffs,
+            fence.updated_at
+        ],
+    )?;
+    Ok(())
 }
 
 fn load_samples(
@@ -1074,6 +1112,7 @@ impl Store {
             cost_per_kwh: normalized.cost_per_kwh,
             cost_per_minute: normalized.cost_per_minute,
             session_fee: normalized.session_fee,
+            tariffs: normalized.tariffs,
             notes: normalized.notes,
             created_at: now,
             updated_at: now,
@@ -1099,6 +1138,7 @@ impl Store {
                 record.updated_at,
             ],
         )?;
+        save_geofence_rules(&self.conn, &record)?;
         self.recompute_energy_costs(profile, vehicle_id, now)?;
         Ok(record)
     }
@@ -1133,6 +1173,7 @@ impl Store {
         record.cost_per_kwh = next.cost_per_kwh;
         record.cost_per_minute = next.cost_per_minute;
         record.session_fee = next.session_fee;
+        record.tariffs = next.tariffs;
         record.notes = next.notes;
         record.updated_at = now;
         self.conn.execute(
@@ -1154,6 +1195,7 @@ impl Store {
                 vehicle_id,
             ],
         )?;
+        save_geofence_rules(&self.conn, &record)?;
         self.recompute_energy_costs(profile, vehicle_id, now)?;
         Ok(Some(record))
     }
@@ -1170,6 +1212,10 @@ impl Store {
             params![id, profile, vehicle_id],
         )?;
         if deleted > 0 {
+            self.conn.execute(
+                "DELETE FROM geofence_rules WHERE geofence_id = ?1",
+                params![id],
+            )?;
             self.recompute_energy_costs(profile, vehicle_id, now)?;
         }
         Ok(deleted > 0)
@@ -1183,7 +1229,8 @@ impl Store {
         let fences = load_geofences(&self.conn, profile, vehicle_id)?;
         let rows: Vec<SessionCostRow> = {
             let mut stmt = self.conn.prepare(
-                "SELECT id, lat, lng, manual_cost, order_cost, energy_kwh, duration_min
+                "SELECT id, lat, lng, manual_cost, order_cost, energy_kwh, duration_min,
+                    start_at, end_at
                  FROM energy_sessions WHERE profile = ?1 AND vehicle_id = ?2",
             )?;
             let mapped = stmt.query_map(params![profile, vehicle_id], |row| {
@@ -1195,6 +1242,8 @@ impl Store {
                     row.get(4)?,
                     row.get(5)?,
                     row.get(6)?,
+                    row.get(7)?,
+                    row.get(8)?,
                 ))
             })?;
             mapped.collect::<rusqlite::Result<Vec<_>>>()?
@@ -1207,14 +1256,18 @@ impl Store {
                      cost_source = ?5, updated_at = ?6
                  WHERE id = ?7 AND profile = ?8 AND vehicle_id = ?9",
             )?;
-            for (id, lat, lng, manual_cost, order_cost, energy_kwh, duration_min) in rows {
+            for row in rows {
+                let (id, lat, lng, manual_cost, order_cost, energy_kwh, duration_min, start, end) =
+                    row;
                 let fence = match_geofence(&fences, lat, lng);
+                let samples = match fence {
+                    Some(fence) if !fence.tariffs.is_empty() => {
+                        load_samples(&tx, profile, vehicle_id, &id)?
+                    }
+                    _ => Vec::new(),
+                };
                 let geofence_cost = fence.map(|fence| {
-                    calculate_geofence_cost(
-                        energy_kwh,
-                        duration_min.map(|value| value as f64),
-                        fence,
-                    )
+                    session_geofence_cost(fence, energy_kwh, duration_min, start, end, &samples)
                 });
                 let (cost, cost_source) = effective_cost(manual_cost, order_cost, geofence_cost);
                 update.execute(params![
@@ -1397,10 +1450,13 @@ impl Store {
                 };
                 let fence = match_geofence(&fences, segment.lat, segment.lng);
                 let geofence_cost = fence.map(|fence| {
-                    calculate_geofence_cost(
-                        segment.energy_kwh,
-                        duration_min.map(|value| value as f64),
+                    session_geofence_cost(
                         fence,
+                        segment.energy_kwh,
+                        duration_min,
+                        segment.start_at,
+                        Some(segment.end_at),
+                        &segment.samples,
                     )
                 });
                 let (cost, cost_source) = effective_cost(existing_manual, None, geofence_cost);
@@ -1830,7 +1886,7 @@ impl Store {
         let confidence = swap_confidence(finish_at.is_some(), has_soc_bracket);
         let fence = match_geofence(fences, lat, lng);
         let geofence_cost = fence.map(|fence| {
-            calculate_geofence_cost(energy_kwh, duration_min.map(|value| value as f64), fence)
+            session_geofence_cost(fence, energy_kwh, duration_min, create_at, end_at, &[])
         });
         let (cost, cost_source) = effective_cost(manual_cost, order_cost, geofence_cost);
         let created_at = existing.as_ref().map(|row| row.created_at).unwrap_or(now);
@@ -1927,11 +1983,15 @@ impl Store {
         };
         let fences = load_geofences(&self.conn, profile, vehicle_id)?;
         let fence = match_geofence(&fences, existing.lat, existing.lng);
+        let samples = load_samples(&self.conn, profile, vehicle_id, id)?;
         let geofence_cost = fence.map(|fence| {
-            calculate_geofence_cost(
-                existing.energy_kwh,
-                existing.duration_min.map(|value| value as f64),
+            session_geofence_cost(
                 fence,
+                existing.energy_kwh,
+                existing.duration_min,
+                existing.start_at,
+                existing.end_at,
+                &samples,
             )
         });
         let (cost_value, cost_source) = effective_cost(cost, existing.order_cost, geofence_cost);

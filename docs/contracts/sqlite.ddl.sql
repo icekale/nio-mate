@@ -154,6 +154,15 @@
       CREATE INDEX IF NOT EXISTS geofences_scope_name
         ON geofences (profile, vehicle_id, name);
 
+      CREATE TABLE IF NOT EXISTS geofence_rules (
+        geofence_id TEXT PRIMARY KEY,
+        profile TEXT NOT NULL,
+        vehicle_id TEXT NOT NULL,
+        tariffs TEXT NOT NULL DEFAULT '[]',
+        parking TEXT,
+        updated_at INTEGER NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS energy_backfill_state (
         profile TEXT NOT NULL,
         vehicle_id TEXT NOT NULL,
