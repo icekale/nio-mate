@@ -112,3 +112,115 @@ fn shared_files_that_cannot_be_attributed_stay_where_they_are() {
     assert!(!db.join("shared-vehicle-backup").exists());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn a_backup_brings_trips_charges_and_places_to_a_new_installation() {
+    let open = || {
+        let (root, db) = temp_db();
+        let store = Arc::new(StoreWorkspace::new(
+            Store::open_data_dir(&db).unwrap(),
+            "p1",
+            "v1",
+        ));
+        let ws = DaemonWorkspace::new(
+            store,
+            root.join("p/p/p/config.env"),
+            root.join("layout.json"),
+        );
+        (root, Store::open_data_dir(&db).unwrap(), ws)
+    };
+    let (old_root, old, old_ws) = open();
+    // Half an hour of driving, then an hour of charging.
+    for minute in (0..=90).step_by(5) {
+        let driving = minute <= 30;
+        let km = minute.min(30) as f64;
+        old.record_vehicle_log(&nio_core::VehicleLogPosition {
+            profile: Some("p1".into()),
+            vehicle_id: "v1".into(),
+            ts: T0 + minute * 60_000,
+            lat: Some(31.0 + km / 100.0),
+            lng: Some(121.5),
+            soc: Some(if driving {
+                60.0 - km / 3.0
+            } else {
+                20.0 + minute as f64 / 2.0
+            }),
+            range_km: Some(300.0),
+            actual_range_km: Some(280.0),
+            mileage: Some(1000.0 + km),
+            vehicle_state: Some(if driving { 1.0 } else { 3.0 }),
+            charge_state: Some(if driving { 0.0 } else { 1.0 }),
+            charging_power_w: Some(if driving { 0.0 } else { 7000.0 }),
+            inside_temp: None,
+            outside_temp: None,
+            software_version: Some("1.0".into()),
+        })
+        .unwrap();
+    }
+    let later = T0 + 120 * 60_000;
+    let fence = serde_json::from_value(json!({
+        "name": "家", "lat": 31.3, "lng": 121.5, "radiusM": 200, "costPerKwh": 0.5, "notify": true,
+    }))
+    .unwrap();
+    old.create_geofence("p1", "v1", &fence, "home", later)
+        .unwrap();
+    old.sync_energy_from_positions("p1", "v1", None, later)
+        .unwrap();
+    let charge = old.list_energy_sessions("p1", "v1", None).unwrap().sessions[0]
+        .id
+        .clone();
+    old.override_energy_cost("p1", "v1", &charge, Some(12.5), None, later)
+        .unwrap();
+    let journey = json!([{"id": "j", "name": "周末", "from": "2023-11-14", "to": "2023-11-15"}]);
+    let journeys = serde_json::from_value(journey).unwrap();
+    old.save_journeys("p1", "v1", journeys, later).unwrap();
+    old.save_parking_spot("p1", "v1", "B2-101", None, later)
+        .unwrap();
+
+    let send = |ws: &DaemonWorkspace, vehicle: &str, body: &Value| {
+        ws.serve(WorkspaceRequest {
+            method: "POST".into(),
+            path: "/api/backup".into(),
+            query: String::new(),
+            headers: vec![],
+            body: body.to_string().into_bytes(),
+            scope: Some(WorkspaceScope {
+                profile: "p1".into(),
+                vehicle_id: Some(vehicle.into()),
+                cars: vec![],
+                login: None,
+            }),
+        })
+    };
+    let (status, backup) = get(&old_ws, "/api/backup", "v1").await;
+    assert_eq!(status, 200);
+    let (new_root, new, new_ws) = open();
+    let refused = send(&new_ws, "v2", &backup).await;
+    assert_eq!(refused.status, 400, "a backup of another car");
+    assert!(new.list_drives("p1", "v2", None).unwrap().is_empty());
+
+    assert_eq!(send(&new_ws, "v1", &backup).await.status, 200);
+    for path in [
+        "/api/drives",
+        "/api/geofences",
+        "/api/journeys",
+        "/api/parking-spot",
+        "/api/battery",
+    ] {
+        let before = get(&old_ws, path, "v1").await.1;
+        assert_eq!(get(&new_ws, path, "v1").await.1, before, "{path}");
+    }
+    assert_eq!(new.list_drives("p1", "v1", None).unwrap().len(), 1);
+    let charges = |store: &Store| {
+        store
+            .list_energy_sessions("p1", "v1", None)
+            .unwrap()
+            .sessions
+    };
+    assert_eq!(charges(&new).len(), 1);
+    assert_eq!(charges(&new)[0].cost, Some(12.5));
+    assert_eq!(charges(&new), charges(&old));
+    for root in [old_root, new_root] {
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

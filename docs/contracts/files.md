@@ -220,6 +220,8 @@ SQLite 表作用域回顾：`position` / 车辆日志 / 补能 / 围栏 / 设置
 
 ## 7. 备份包（`/api/backup`）与 D10 裁决
 
+> 现行格式是 v2：在下述 v1 内容之外增加 `database`，请求体上限改为 64 MB，见 [ADR 0014](../adr/0014-backup-v2-database.md)。
+
 ### 7.1 包格式与端点
 
 由 `scripts/app-server.ts` 的 `backupTargets()`、`readBackupBundle()`、`restoreBackupBundle()` 实现：

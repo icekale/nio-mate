@@ -106,7 +106,8 @@ fn upload(request: &WorkspaceRequest, dir: &Path, angle: &str) -> WorkspaceRespo
     if let Some((old, _)) = find_photo(dir, angle) {
         let _ = std::fs::remove_file(old);
     }
-    if std::fs::write(dir.join(format!("{angle}.{ext}")), &request.body).is_err() {
+    let file = dir.join(format!("{angle}.{ext}"));
+    if nio_auth::write_private_atomic(&file, &request.body).is_err() {
         return err(500, "保存失败");
     }
     ok(dir)

@@ -152,6 +152,18 @@ fn finish_failed_check(state: &Arc<AppState>, denied: bool, notice: &str, now: i
     core.session.finish_visit();
 }
 
+fn tell_login_expired(config: &DaemonConfig, profile: &str, now: i64) {
+    const TITLE: &str = "蔚来登录需要重新验证";
+    const BODY: &str = "登录已失效，请打开看板重新登录。";
+    let env = crate::change::job_env(&crate::fetch::env_file_path(config, profile));
+    if let Some(queue) = env.get("NIO_DESKTOP_NOTIFY_FILE") {
+        let queue = std::path::Path::new(queue);
+        crate::vehicle_alerts::enqueue_desktop_notification(queue, TITLE, BODY, "session", now);
+    }
+    let db_dir = config.data_dir.join("data");
+    crate::checkin::notify_webhook(&env, &db_dir, TITLE, BODY, "session", now);
+}
+
 /// Checks whether the login still works when its `nextAt` is due.
 pub async fn run_login_check_scheduler(
     state: Arc<AppState>,
@@ -322,21 +334,7 @@ pub async fn execute_action(state: &Arc<AppState>, action: SessionAction, config
                 None => finish(state, ""),
                 Some(err) if err.kind == NioErrorKind::Auth => {
                     finish_failed_check(state, true, "登录已失效，请重新登录", now);
-                    let env_file = state
-                        .data_dir
-                        .parent()
-                        .unwrap_or(&state.data_dir)
-                        .join("profiles")
-                        .join(&prior.login.profile)
-                        .join("config.env");
-                    crate::checkin::notify_webhook(
-                        &crate::change::job_env(&env_file),
-                        &state.data_dir,
-                        "蔚来登录需要重新验证",
-                        "登录已失效，请打开看板重新登录。",
-                        "session",
-                        now,
-                    );
+                    tell_login_expired(config, &prior.login.profile, now);
                 }
                 Some(err) => finish_failed_check(state, false, &err.message, now),
             }

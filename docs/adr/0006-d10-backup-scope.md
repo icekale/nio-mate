@@ -4,6 +4,8 @@
 
 ## Status（状态）
 
+部分由 [ADR 0014](0014-backup-v2-database.md) 取代：备份包 v2 包含当前车辆的数据库内容。
+
 Accepted（已裁决），Phase 1 冻结。JSON 备份包 v1 保持兼容不变；SQLite / 会话完整快照作为独立流程落地。
 
 ## Context（背景）

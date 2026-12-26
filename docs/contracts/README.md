@@ -43,7 +43,7 @@
 | HTTP API | 契约版本 `1.0.0`（[http-api.md](http-api.md) §7、[http-api.openapi.json](http-api.openapi.json) `info.version`） |
 | 环境变量 | [env.schema.json](env.schema.json) `version: 1` |
 | MQTT payload | 顶层 `schema_version: 1`（主题布局见 [mqtt.md](mqtt.md) §3、§7） |
-| JSON 备份包 | `format: "nio-mate-backup"`、`version: 1`（[files.md](files.md) §7.3） |
+| JSON 备份包 | `format: "nio-mate-backup"`、`version: 2`（[files.md](files.md) §7.3） |
 | 会话 / 影子夹具 | 固定向量与场景 `expected.json`；变更须同步契约与测试 |
 
 - **基线入口**：`scripts/app-server.ts`（桌面 / 内部，基准 A）与 `apps/session/server.ts`（Docker 会话 / 网页，基准 B）。legacy `scripts/fetch-all.ts --serve` + nginx + QNAP 脚本按 D7 退役，不是等价基线、不进入 OpenAPI 与影子比对。
