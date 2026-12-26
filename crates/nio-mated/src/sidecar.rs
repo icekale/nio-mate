@@ -36,6 +36,26 @@ impl SidecarRunner {
 
     /// Runs the protocol login helper (SMS code / password login) and returns its result.
     pub fn protocol_login(&self, input: &Value) -> Result<Value, String> {
+        self.run_helper(
+            input,
+            "无法连接蔚来登录服务，请稍后重试",
+            "登录失败，请稍后重试",
+        )
+    }
+
+    /// Opens the activity page in a real browser and returns its device fingerprint.
+    pub fn mystery_box_blackbox(&self, input: &Value) -> Result<String, String> {
+        const FAILED: &str = "未能生成同盾 Black-Box";
+        let result = self.run_helper(input, FAILED, FAILED)?;
+        result
+            .get("blackbox")
+            .and_then(Value::as_str)
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| FAILED.to_string())
+    }
+
+    fn run_helper(&self, input: &Value, no_answer: &str, failed: &str) -> Result<Value, String> {
         let mut spec = SidecarSpec::new(&self.program);
         spec.args = vec![self.login_script.to_string_lossy().to_string()];
         spec.timeout = Duration::from_secs(90);
@@ -46,8 +66,7 @@ impl SidecarRunner {
             Some(&input.to_string()),
             Arc::new(AtomicBool::new(false)),
         )?;
-        let message = read_message_line(&output.stdout)
-            .ok_or_else(|| "无法连接蔚来登录服务，请稍后重试".to_string())?;
+        let message = read_message_line(&output.stdout).ok_or_else(|| no_answer.to_string())?;
         if message.get("ok").and_then(Value::as_bool) == Some(true) {
             return Ok(message.get("result").cloned().unwrap_or(Value::Null));
         }
@@ -55,7 +74,7 @@ impl SidecarRunner {
             .get("message")
             .and_then(Value::as_str)
             .filter(|m| !m.is_empty())
-            .unwrap_or("登录失败，请稍后重试")
+            .unwrap_or(failed)
             .to_string())
     }
 

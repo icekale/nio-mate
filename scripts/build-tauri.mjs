@@ -11,9 +11,9 @@ const loginDist = path.join(root, "src-tauri", "dist");
 fs.mkdirSync(resources, { recursive: true });
 fs.mkdirSync(dist, { recursive: true });
 
-// 1. Bundle the Node sidecar and protocol-login helper used by the desktop shell.
+// 1. Bundle the login helper that nio-mated starts when needed.
 await esbuild.build({
-  entryPoints: [path.join(root, "apps/session/sidecar.ts"), path.join(root, "apps/session/protocol-login.ts")],
+  entryPoints: [path.join(root, "apps/session/protocol-login.ts")],
   bundle: true,
   platform: "node",
   target: "node22",

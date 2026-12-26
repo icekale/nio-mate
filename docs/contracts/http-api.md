@@ -73,7 +73,7 @@
 - `/screen` WebSocket 升级条件（见 §4）：`req.url === '/screen'`、`localRequest(req)`、`Origin` 存在且 `sameOrigin(req)`、`phase === 'login'`、`mayView(req)`、当前无其他 viewer；任一不满足则直接销毁 socket。
 - 只读 API Token：当前未实现，本契约不包含；访问控制仅上述 Host/Origin、`NIO_WEB_PASSWORD` 与 Cookie。
 
-内部路由 `POST /__internal/fetch-log` 仅监听回环的 sidecar（`scripts/app-server.ts`）提供，用于追加 `fetch-log` 条目（Phase 6 起 Rust 任务直接写作用域内的 `fetch-log.json`，不再调用此路由；`{ slot, level, message, detail? }`，`detail` 为可选对象）；`POST /__internal/mystery-box-blackbox` 同样仅回环，供 Rust 福利模块请求 Node 侧生成同盾 Black-Box（`{ planId?, channel? }` → `{ ok, blackbox }` 或 `{ ok: false, error }`）；Rust 代理不转发 `/__internal/*`。
+以下 `/__internal/*` 路由只存在于 Node 服务，常驻 sidecar 移除后不再被 Rust 使用。`POST /__internal/fetch-log` 由 `scripts/app-server.ts` 提供，用于追加 `fetch-log` 条目（Phase 6 起 Rust 任务直接写作用域内的 `fetch-log.json`，不再调用此路由；`{ slot, level, message, detail? }`，`detail` 为可选对象）；`POST /__internal/mystery-box-blackbox` 同样仅回环，供 Rust 福利模块请求 Node 侧生成同盾 Black-Box（`{ planId?, channel? }` → `{ ok, blackbox }` 或 `{ ok: false, error }`）；Rust 代理不转发 `/__internal/*`。
 
 ### 2.4 请求体上限
 
@@ -237,14 +237,14 @@
 
 ## 6. 路由族归属（D3 / D7 裁决）
 
-D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下；Phase 4 的 `nio-api` / `nio-mated` 按此实现，Docker 形态由 Rust 主服务 + 保留的 Node sidecar 共同提供，公开 HTTP 路径与响应形状保持不变。
+D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下；Phase 4 的 `nio-api` / `nio-mated` 按此实现，所有 HTTP 路由由 Rust 主服务提供，Node 只作为一次性的登录与指纹助手，公开 HTTP 路径与响应形状保持不变。
 
 | 路由族 / 能力 | 路由示例 | Phase 4 归属 | 说明 |
 |---|---|---|---|
 | 健康检查 | `/health` | Rust 核心 | 两层入口均保留。 |
 | 拉取日志 | `/api/fetch-log`、`/fetch-log` | Rust 核心 | 保留 `/fetch-log` 别名与日志快照形状。 |
 | 存储文件 | `/api/storage-files` | Rust 核心 | 返回路径与文件状态。 |
-| 签到历史读取 | `/api/checkin-history` | Rust 核心 | **仅读取**；签到抓取与调度归 sidecar。 |
+| 签到历史读取 | `/api/checkin-history` | Rust 核心 | 仅读取。 |
 | 托盘聚合 | `/api/tray` | Rust 核心 | 聚合读取数据快照。 |
 | 统计 | `/api/analytics` | Rust 核心 | `AnalyticsSummary`。 |
 | 行程 | `/api/drives`、`/api/drives/{id}` | Rust 核心 | 读 SQLite。 |
@@ -259,13 +259,13 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 逆地理编码 | `/api/geocode/reverse` | Rust 核心 | 高德 Web 服务，失败映射保持 400 / 404 / 502 / 500。 |
 | 卡片布局 | `/api/card-layout` | Rust 核心 | 读写 `card-layout.json`。 |
 | 配置 | `/api/config*`、`/config*` | Rust 核心 | 四段 env 与遮罩规则。 |
-| 触发 / 拉取入口 | `/trigger*`、`/api/fetch-*` | Rust 核心 | 公开 HTTP 入口由 Rust 核心拥有；对 sidecar 负责的签到 / 库存 / 福利任务，核心路由调用 sidecar 调度器 / worker，不改变 HTTP 语义。 |
+| 触发 / 拉取入口 | `/trigger*`、`/api/fetch-*` | Rust 核心 | 车辆、换电、签到、福利和库存任务都由 Rust 执行。 |
 | 数据文件 | `/data/*` | Rust 核心 | 通用文件读取由核心提供；登录后只返回当前车辆（签到 / 福利为当前账号）目录下的文件，不存在则 404；`/data/stock-watch.json` 由 Rust 核心的库存监控路由直接提供（见下）。 |
 | 静态 SPA | `/`、构建产物、`web/` 静态资源 | Rust 核心 | SPA fallback 与缓存 / CSP 规则保持。 |
 | session 路由与登录画面 | `/api/session`、`/api/{login,renew,verify,select,cancel,logout}`、`/auth/login`、`/screen` WebSocket（含 `dash_auth` / `dash_view` / `phase`） | Rust 核心 | 登录浏览器 worker（`apps/session/browser.ts` 的 Playwright / Chromium / Xvfb / x11vnc）作为内部 sidecar 保留；路由与状态机由 Rust 接管。 |
-| 福利 / 盲盒 / 活动 / Radio / 签到抓取与调度 | `/api/welfare`、`/api/welfare/refresh`（福利）；盲盒 / 活动 / Radio / 签到抓取与调度为内部任务，无独立 app-server 路由 | **Node sidecar**（Phase 4 保留，Phase 6 复审） | 与 `NIO_WELFARE_AUTO_*`、`NIO_MYSTERY_BOX_*`、`NIO_ACTIVITY_*` 等环境变量绑定；Docker 访问保持同源代理到 sidecar，Phase 6 再裁决迁 Rust 或退役。 |
+| 福利 / 盲盒 / 活动 / Radio / 签到抓取与调度 | `/api/welfare`、`/api/welfare/refresh`（福利）；盲盒 / 活动 / Radio / 签到抓取与调度为内部任务，无独立 app-server 路由 | **Rust 核心**（Phase 6 迁移） | 与 `NIO_WELFARE_AUTO_*`、`NIO_MYSTERY_BOX_*`、`NIO_ACTIVITY_*` 等环境变量绑定；盲盒指纹由 `nio-mated` 临时启动 Node 助手生成。 |
 | 库存监控 | `/api/stock-watch`、`/api/stock-watch/check`、`/api/stock-watch/auth`、`/api/stock-watch/poll-sec`、`/api/stock-watch/ack-alert`、`/data/stock-watch.json` | **Rust 核心**（Phase 6 迁移） | 含其调度器、桌面提醒与 `stock-watch.json` 数据文件特判；sidecar 不再调度或代理这些路由。 |
-| 车辆照片 | `/api/vehicle-photos`、`/api/vehicle-photos/{angle}` | **Node sidecar**（Phase 4 保留，Phase 6 复审） | 图片校验 / 存储；Docker 的 `?vehicle=` 绑定照片例外由 session 代理保留。 |
+| 车辆照片 | `/api/vehicle-photos`、`/api/vehicle-photos/{angle}` | **Rust 核心**（Phase 6 迁移） | 图片校验 / 存储；Docker 的 `?vehicle=` 绑定照片例外由 session 代理保留。 |
 | 快速更新 | `/api/quick-auth` | **Rust 核心**（Phase 6 迁移） | 解析 HAR / 槽位、改写 `config.env`、导入 `power.json`，写入 `fetch-log` 并触发换电拉取。 |
 | 认证槽位 | `/api/auth-slots` | **Rust 核心**（Phase 6 迁移） | 读取请求作用域内 `auth-slots.json` 快照。 |
 | legacy 部署 | `fetch-all.ts --serve` + nginx + QNAP 脚本 | **退役（D7）** | 不迁移、不作为等价基线；`deploy/nginx.conf`、`deploy/qnap-setup.sh`、`deploy/qnap-cron-fetch.sh` 已在 Phase 6 删除。 |
