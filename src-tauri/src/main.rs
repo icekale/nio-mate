@@ -320,8 +320,8 @@ fn main() {
             commands::tray_invoke,
             commands::smoke_report,
         ])
-        .menu(|app| menu::build_menu(app))
-        .on_menu_event(|app, event| menu::handle_menu_event(app, event))
+        .menu(menu::build_menu)
+        .on_menu_event(menu::handle_menu_event)
         .on_window_event(|window, event| {
             let label = window.label().to_string();
             if label == "panel" {
@@ -340,7 +340,7 @@ fn main() {
                     if !state.is_quitting() {
                         api.prevent_close();
                         let _ = window.hide();
-                        crate::notify_hidden(&window.app_handle());
+                        crate::notify_hidden(window.app_handle());
                     }
                 }
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) => {

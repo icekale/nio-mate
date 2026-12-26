@@ -65,12 +65,9 @@ fn bundled_resources() -> Option<PathBuf> {
 }
 
 fn repo_root() -> Option<PathBuf> {
-    for ancestor in current_exe_ancestors() {
-        if ancestor.join("crates/nio-mated/Cargo.toml").is_file() {
-            return Some(ancestor);
-        }
-    }
-    None
+    current_exe_ancestors()
+        .into_iter()
+        .find(|ancestor| ancestor.join("crates/nio-mated/Cargo.toml").is_file())
 }
 
 fn resolve_web_dir() -> Result<PathBuf, String> {

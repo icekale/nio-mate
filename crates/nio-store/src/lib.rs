@@ -12,7 +12,7 @@ use nio_core::{
     build_drives, build_software_updates, build_states, is_valid_gps, DriveRecord,
     SoftwareUpdateRecord, VehicleLogPosition, VehicleStateRecord, DEFAULT_USABLE_KWH,
 };
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 /// Persisted in `PRAGMA user_version` (frozen schema v1).
@@ -302,7 +302,41 @@ impl Store {
                 pos.software_version,
             ],
         )?;
-        self.rebuild_derived(&profile, &pos.vehicle_id)
+        let since = self.last_rest_before(&profile, &pos.vehicle_id, pos.ts)?;
+        self.rebuild_derived_since(&profile, &pos.vehicle_id, since)
+    }
+
+    /// Start of the last state before `ts` in which the car was not driving. No trip reaches
+    /// across it, so a sample at `ts` changes nothing before it.
+    fn last_rest_before(&self, profile: &str, vehicle_id: &str, ts: i64) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT s.start_at FROM vehicle_states s JOIN positions p
+                    ON p.profile = s.profile AND p.vehicle_id = s.vehicle_id
+                       AND p.sampled_at = s.start_at
+                 WHERE s.profile = ?1 AND s.vehicle_id = ?2 AND s.start_at < ?3
+                       AND p.vehicle_state IS NOT 1
+                 ORDER BY s.start_at DESC LIMIT 1",
+                params![profile, vehicle_id, ts],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Trips, states and software versions of every car, as this version of the app derives them.
+    pub fn rebuild_all_derived(&self) -> Result<()> {
+        let vehicles = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT DISTINCT profile, vehicle_id FROM positions")?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect::<rusqlite::Result<Vec<(String, String)>>>()?
+        };
+        for (profile, vehicle_id) in vehicles {
+            self.rebuild_derived(&profile, &vehicle_id)?;
+        }
+        Ok(())
     }
 
     /// Sample times per `(profile, vehicle_id)`, from `since` on.
@@ -324,27 +358,58 @@ impl Store {
     }
 
     fn rebuild_derived(&self, profile: &str, vehicle_id: &str) -> Result<()> {
-        let positions = self.read_positions(profile, vehicle_id)?;
+        self.rebuild_derived_since(profile, vehicle_id, None)
+    }
+
+    fn rebuild_derived_since(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        since: Option<i64>,
+    ) -> Result<()> {
+        let since = since.unwrap_or(i64::MIN);
+        let positions = self.read_positions_since(profile, vehicle_id, since)?;
         let usable_kwh = self
             .read_usable_kwh(profile, vehicle_id)?
             .unwrap_or(DEFAULT_USABLE_KWH);
         let drives = build_drives(&positions, usable_kwh);
         let states = build_states(&positions);
-        let updates = build_software_updates(&positions);
+        let mut updates = build_software_updates(&positions);
 
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
-            "DELETE FROM drives WHERE profile = ?1 AND vehicle_id = ?2",
-            params![profile, vehicle_id],
+            "DELETE FROM drives WHERE profile = ?1 AND vehicle_id = ?2 AND start_at >= ?3",
+            params![profile, vehicle_id, since],
         )?;
         tx.execute(
-            "DELETE FROM vehicle_states WHERE profile = ?1 AND vehicle_id = ?2",
-            params![profile, vehicle_id],
+            "DELETE FROM vehicle_states WHERE profile = ?1 AND vehicle_id = ?2 AND start_at >= ?3",
+            params![profile, vehicle_id, since],
         )?;
         tx.execute(
-            "DELETE FROM software_updates WHERE profile = ?1 AND vehicle_id = ?2",
-            params![profile, vehicle_id],
+            "DELETE FROM software_updates WHERE profile = ?1 AND vehicle_id = ?2 AND start_at >= ?3",
+            params![profile, vehicle_id, since],
         )?;
+        // The version running at `since` was installed earlier: carry its entry on.
+        let running: Option<(String, String)> = tx
+            .query_row(
+                "SELECT id, version FROM software_updates WHERE profile = ?1 AND vehicle_id = ?2
+                 ORDER BY start_at DESC LIMIT 1",
+                params![profile, vehicle_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((id, version)) = running {
+            if updates
+                .first()
+                .is_some_and(|first| first.version == version)
+            {
+                updates.remove(0);
+            }
+            tx.execute(
+                "UPDATE software_updates SET end_at = ?2 WHERE id = ?1",
+                params![id, updates.first().map(|next| next.start_at)],
+            )?;
+        }
         {
             let mut insert = tx.prepare(
                 "INSERT OR REPLACE INTO drives
@@ -421,13 +486,23 @@ impl Store {
     }
 
     fn read_positions(&self, profile: &str, vehicle_id: &str) -> Result<Vec<VehicleLogPosition>> {
+        self.read_positions_since(profile, vehicle_id, i64::MIN)
+    }
+
+    fn read_positions_since(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        since: i64,
+    ) -> Result<Vec<VehicleLogPosition>> {
         let mut stmt = self.conn.prepare(
             "SELECT sampled_at, lat, lng, soc, range_km, actual_range_km, mileage,
                     vehicle_state, charge_state, charging_power_w, inside_temp, outside_temp,
                     software_version
-             FROM positions WHERE profile = ?1 AND vehicle_id = ?2 ORDER BY sampled_at ASC",
+             FROM positions WHERE profile = ?1 AND vehicle_id = ?2 AND sampled_at >= ?3
+             ORDER BY sampled_at ASC",
         )?;
-        let rows = stmt.query_map(params![profile, vehicle_id], |row| {
+        let rows = stmt.query_map(params![profile, vehicle_id, since], |row| {
             Ok(VehicleLogPosition {
                 profile: Some(profile.to_string()),
                 vehicle_id: vehicle_id.to_string(),

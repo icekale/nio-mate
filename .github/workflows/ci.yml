@@ -30,9 +30,21 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
-      # 桌面壳（src-tauri）仅面向 macOS，Linux CI 排除它，由本地 macOS 构建/测试覆盖。
+      # 桌面壳（src-tauri）仅面向 macOS，由下面的 desktop 任务检查。
       - run: cargo clippy --workspace --exclude nio-mate-desktop --all-targets -- -D warnings
       - run: cargo test --workspace --exclude nio-mate-desktop
+
+  desktop:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy -p nio-mate-desktop --all-targets --locked -- -D warnings
+      - run: cargo test -p nio-mate-desktop --locked
 
   # 在 x86_64 上按 Unraid 的 compose 构建镜像，等健康检查通过后，用局域网 Host 访问登录页。
   image:

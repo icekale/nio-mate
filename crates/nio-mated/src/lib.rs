@@ -112,6 +112,9 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     if let Err(err) = persist::split_shared_vehicle_files(&store, &db_dir) {
         eprintln!("[nio-mated] 旧车况文件归位失败，原文件保留: {err}");
     }
+    if let Err(err) = store.rebuild_all_derived() {
+        eprintln!("[nio-mated] 行程重算失败，保留已有行程: {err}");
+    }
     session.verification = cached_verification(&db_dir, &session);
     let inner = Arc::new(StoreWorkspace::new(store, profile.clone(), vehicle_id));
     let fixed_env_file = std::env::var("NIO_ENV_FILE")

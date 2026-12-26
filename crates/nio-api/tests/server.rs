@@ -301,30 +301,27 @@ async fn password_mode_gates_api_and_sets_auth_cookie() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
 
+    let attempt = |from: &str, given: &str| {
+        let form = [("content-type", "application/x-www-form-urlencoded")];
+        let mut request = req("POST", "/auth/login", &form, &format!("password={given}"));
+        let address: std::net::SocketAddr = format!("{from}:50000").parse().unwrap();
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(address));
+        app.clone().oneshot(request)
+    };
     for _ in 0..10 {
-        let _ = app
-            .clone()
-            .oneshot(req(
-                "POST",
-                "/auth/login",
-                &[("content-type", "application/x-www-form-urlencoded")],
-                "password=wrong",
-            ))
-            .await
-            .unwrap();
+        let _ = attempt("192.168.1.8", "wrong").await.unwrap();
     }
-    let res = app
-        .clone()
-        .oneshot(req(
-            "POST",
-            "/auth/login",
-            &[("content-type", "application/x-www-form-urlencoded")],
-            "password=secret-pw",
-        ))
-        .await
-        .unwrap();
+    let res = attempt("192.168.1.8", "secret-pw").await.unwrap();
     assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(res.headers().contains_key("retry-after"));
+    let res = attempt("192.168.1.9", "secret-pw").await.unwrap();
+    assert_eq!(
+        res.status(),
+        StatusCode::SEE_OTHER,
+        "others can still log in"
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
