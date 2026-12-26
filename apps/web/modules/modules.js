@@ -1825,6 +1825,16 @@ function parseGeofenceInput(values) {
     if (tariffs.some(other => (other.from || '') === tariff.from)) return { error: '每版电价的生效日期不能相同' };
     tariffs.push({ ...(tariff.from ? { from: tariff.from } : {}), costPerKwh: price, periods });
   }
+  const parking = {};
+  for (const [name, label] of PARKING_FIELDS) {
+    const number = parseRate(values.parking[name]);
+    if (number === null || (name.endsWith('Minutes') && (number > 1440 || !Number.isInteger(number)))) {
+      return { error: '停车规则的“' + label + '”不正确' };
+    }
+    parking[name] = number;
+  }
+  if (parking.stepPrice > 0 && !parking.stepMinutes) return { error: '请填写停车的计费单位（分钟）' };
+  const hasParking = parking.stepPrice > 0 || parking.entryFee > 0 || parking.monthlyFee > 0;
   if (values.notes.length > 500) return { error: '备注过长' };
   const notes = values.notes.trim();
   return {
@@ -1837,11 +1847,13 @@ function parseGeofenceInput(values) {
       costPerMinute,
       sessionFee,
       tariffs,
+      parking: hasParking ? parking : null,
       notes: notes ? notes : null,
     },
   };
 }
 
+const PARKING_SHOWN = 50;
 const TARIFF_DAYS = [['all', '每天'], ['weekday', '工作日'], ['weekend', '周末']];
 
 /** 分时电价编辑器：若干版电价，每版一个生效日期、一个基础电费和若干时段 */
@@ -1898,6 +1910,39 @@ function tariffEditor(initial) {
   };
 }
 
+/** 字段名、标签、说明 */
+const PARKING_FIELDS = [
+  ['freeMinutes', '免费时长（分钟）', '超过后才开始计费'],
+  ['stepMinutes', '计费单位（分钟）', '不足一个单位按一个单位算'],
+  ['stepPrice', '每单位价格（元）', ''],
+  ['entryFee', '入场费（元）', '超过免费时长后每次收一次'],
+  ['dailyCap', '每 24 小时封顶（元）', '不含入场费；0 表示不封顶'],
+  ['monthlyFee', '月租（元）', '填写后不再按次计费，当月停过就记一次'],
+];
+
+function parkingEditor(rule) {
+  const inputs = Object.fromEntries(PARKING_FIELDS.map(([name]) => [name, make('input', {
+    type: 'number', name: 'parking-' + name, min: '0', step: name.endsWith('Minutes') ? '1' : '0.01', inputmode: 'decimal',
+    value: rule?.[name] || '', placeholder: '0',
+  })]));
+  return {
+    node: make('fieldset', { class: 'tariff-editor parking-editor' },
+      make('legend', { text: '停车费（可选）' }),
+      make('div', { class: 'form-grid' }, PARKING_FIELDS.map(([name, label, hint]) => field(label, inputs[name], hint)))),
+    read: () => Object.fromEntries(PARKING_FIELDS.map(([name]) => [name, inputs[name].value])),
+  };
+}
+
+function parkingSummary(rule) {
+  if (rule.monthlyFee > 0) return '月租 ' + formatCost(rule.monthlyFee);
+  return [
+    rule.freeMinutes > 0 ? '前 ' + rule.freeMinutes + ' 分钟免费' : '',
+    rule.entryFee > 0 ? '入场 ' + formatCost(rule.entryFee) : '',
+    rule.stepPrice > 0 ? '每 ' + rule.stepMinutes + ' 分钟 ' + formatCost(rule.stepPrice) : '',
+    rule.dailyCap > 0 ? '封顶 ' + formatCost(rule.dailyCap) : '',
+  ].filter(Boolean).join('；');
+}
+
 function tariffSummary(tariffs) {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
   const current = tariffs.filter(tariff => !tariff.from || tariff.from <= today).pop();
@@ -1912,6 +1957,7 @@ async function renderGeofencesPage(ctx) {
   const noticeEl = noticeBox();
   const listStatus = make('p', { class: 'status-line', role: 'status', text: '正在加载地理围栏…' });
   const listEl = make('div', { class: 'geofence-grid' });
+  const parkingEl = make('section', { class: 'panel', hidden: true });
   const newButton = make('button', { type: 'button', class: 'btn primary', text: '新建围栏' });
   let activeDialog = null;
 
@@ -1933,8 +1979,36 @@ async function renderGeofencesPage(ctx) {
           make('h2', { text: '围栏列表' }),
           make('p', { class: 'panel-sub', text: '费用计算为叠加式：电量费 + 时长费 + 单次服务费。' }))),
       listStatus,
-      listEl));
+      listEl),
+    parkingEl);
   ctx.container.append(page);
+
+  async function loadParking(fences) {
+    parkingEl.hidden = !fences.some(fence => fence.parking);
+    if (parkingEl.hidden) return;
+    const { parking } = await api('/api/parking');
+    if (!ctx.alive()) return;
+    const shown = parking.records.slice(0, PARKING_SHOWN);
+    const months = Object.entries(parking.months).sort().reverse();
+    parkingEl.replaceChildren(
+      make('div', { class: 'panel-head' }, make('div', {},
+        make('h2', { text: '停车记录' }),
+        make('p', { class: 'panel-sub', text: '按两段行驶之间的停留估算，修改规则后全部重算。标注“约”的，是没有采到前后行驶，实际可能更长。' }))),
+      make('p', { class: 'status-line', text: months.length
+        ? months.slice(0, 3).map(([month, cost]) => month + ' ' + formatCost(cost)).join('；')
+        : '还没有落在这些围栏内的停车' }),
+      shown.length ? responsiveTable(
+        [{ label: '地点' }, { label: '开始' }, { label: '结束' }, { label: '时长', align: 'right' }, { label: '费用', align: 'right' }],
+        shown.map(record => [
+          { index: 0, content: record.geofenceName },
+          { index: 1, content: formatDateTime(record.startAt) },
+          { index: 2, content: record.endAt === null ? '停放中' : formatDateTime(record.endAt) },
+          { index: 3, content: (record.approximate ? '约 ' : '') + formatDurationMin(record.minutes) },
+          { index: 4, content: record.rented ? '月租' : formatCost(record.cost) },
+        ])) : '',
+      parking.records.length > shown.length
+        ? make('p', { class: 'panel-sub', text: '只显示最近 ' + PARKING_SHOWN + ' 条，共 ' + parking.records.length + ' 条。' }) : '');
+  }
 
   function openGeofenceDialog(fence) {
     closeActiveDialog();
@@ -1972,6 +2046,7 @@ async function renderGeofencesPage(ctx) {
     });
     notesInput.value = fence?.notes || '';
     const tariffs = tariffEditor(fence?.tariffs);
+    const parking = parkingEditor(fence?.parking);
     const errorEl = make('div', { class: 'alert', role: 'alert', hidden: true });
     const cancelBtn = make('button', { type: 'button', class: 'btn', text: '取消' });
     const submitBtn = make('button', { type: 'submit', class: 'btn primary', text: editing ? '保存修改' : '创建围栏' });
@@ -1991,6 +2066,7 @@ async function renderGeofencesPage(ctx) {
           costPerMinute: minuteInput.value,
           sessionFee: feeInput.value,
           tariffs: tariffs.read(),
+          parking: parking.read(),
           notes: notesInput.value,
         });
         if (parsed.error) {
@@ -2031,6 +2107,7 @@ async function renderGeofencesPage(ctx) {
         field('单次服务费（元）', feeInput, '每次补能固定收取'),
         field('备注', notesInput, '最多 500 字')),
       tariffs.node,
+      parking.node,
       make('p', { class: 'field-hint', text: '三项费率相加；不使用某项时填 0。修改围栏后，历史记录费用会自动重算。' }),
       errorEl,
       make('div', { class: 'form-actions' }, cancelBtn, submitBtn));
@@ -2119,6 +2196,7 @@ async function renderGeofencesPage(ctx) {
         ['电费', fence.tariffs?.length ? tariffSummary(fence.tariffs) : formatCost(fence.costPerKwh) + ' / kWh'],
         ['服务费', formatCost(fence.costPerMinute) + ' / 分钟'],
         ['单次服务费', formatCost(fence.sessionFee)],
+        ['停车费', fence.parking ? parkingSummary(fence.parking) : '未设置'],
       ]),
       fence.notes ? make('p', { class: 'geofence-notes', text: fence.notes }) : null,
       actions);
@@ -2141,6 +2219,7 @@ async function renderGeofencesPage(ctx) {
       }
       listStatus.textContent = '共 ' + fences.length + ' 个地理围栏';
       for (const fence of fences) listEl.append(renderGeofenceCard(fence));
+      await loadParking(fences);
     } catch (error) {
       if (!ctx.alive()) return;
       setPageAlert(alertEl, error);

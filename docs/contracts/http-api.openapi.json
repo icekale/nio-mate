@@ -1637,6 +1637,18 @@
           "session": { "$ref": "#/components/schemas/EnergySession" }
         }
       },
+      "ParkingRule": {
+        "type": "object",
+        "description": "省略的字段按 0 处理",
+        "properties": {
+          "freeMinutes": { "type": "integer", "minimum": 0, "maximum": 1440 },
+          "stepMinutes": { "type": "integer", "minimum": 0, "maximum": 1440 },
+          "stepPrice": { "type": "number", "minimum": 0, "maximum": 100000 },
+          "entryFee": { "type": "number", "minimum": 0, "maximum": 100000 },
+          "dailyCap": { "type": "number", "minimum": 0, "maximum": 100000 },
+          "monthlyFee": { "type": "number", "minimum": 0, "maximum": 100000 }
+        }
+      },
       "Tariff": {
         "type": "object",
         "required": ["costPerKwh"],
@@ -1674,6 +1686,7 @@
           "costPerMinute": { "type": "number" },
           "sessionFee": { "type": "number" },
           "tariffs": { "type": "array", "items": { "$ref": "#/components/schemas/Tariff" }, "description": "没有分时电价时省略" },
+          "parking": { "$ref": "#/components/schemas/ParkingRule" },
           "notes": { "type": ["string", "null"] },
           "createdAt": { "type": "number" },
           "updatedAt": { "type": "number" }
@@ -1691,6 +1704,7 @@
           "costPerMinute": { "type": "number", "minimum": 0, "maximum": 100000, "default": 0 },
           "sessionFee": { "type": "number", "minimum": 0, "maximum": 100000, "default": 0 },
           "tariffs": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/Tariff" } },
+          "parking": { "$ref": "#/components/schemas/ParkingRule" },
           "notes": { "type": ["string", "null"], "maxLength": 500 }
         }
       },
@@ -1707,6 +1721,7 @@
           "costPerMinute": { "type": "number", "minimum": 0, "maximum": 100000 },
           "sessionFee": { "type": "number", "minimum": 0, "maximum": 100000 },
           "tariffs": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/Tariff" } },
+          "parking": { "oneOf": [{ "$ref": "#/components/schemas/ParkingRule" }, { "type": "null" }] },
           "notes": { "type": ["string", "null"], "maxLength": 500 }
         }
       },

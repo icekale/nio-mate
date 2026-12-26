@@ -16,6 +16,7 @@ pub struct MonthStatistics {
     pub charge_cost: f64,
     pub swap_count: i64,
     pub swap_cost: f64,
+    pub parking_cost: f64,
     pub drive_count: i64,
     pub drive_distance_km: f64,
     pub drive_minutes: i64,
@@ -47,7 +48,12 @@ fn month_sql(column: &str) -> String {
 }
 
 impl Store {
-    pub fn vehicle_statistics(&self, profile: &str, vehicle_id: &str) -> Result<VehicleStatistics> {
+    pub fn vehicle_statistics(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        now: i64,
+    ) -> Result<VehicleStatistics> {
         let mut months: BTreeMap<String, MonthStatistics> = BTreeMap::new();
         let scope = params![profile, vehicle_id];
 
@@ -114,6 +120,10 @@ impl Store {
             })
         })?;
         let stations = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+
+        for (month, cost) in self.parking_summary(profile, vehicle_id, now)?.months {
+            months.entry(month).or_default().parking_cost = cost;
+        }
 
         let months = months
             .into_iter()
