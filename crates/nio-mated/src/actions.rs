@@ -1,11 +1,12 @@
 use crate::fetch::{poll_vehicle, SidecarRenewer};
 use crate::sidecar::SidecarRunner;
-use nio_api::{AppState, SessionAction, SessionActions};
+use nio_api::{AppState, Phase, SessionAction, SessionActions};
 use nio_auth::{
     checked, signed_in, AccountResult, SavedAccount, SavedLogin, SessionMachine, SiteLogin,
     WebLogin,
 };
 use nio_fetch::client::{Renewer, SessionClient};
+use nio_fetch::errors::{NioError, NioErrorKind};
 use nio_fetch::{discover_vehicles_from_payload, ReqwestTransport, CAR_LIST_URL};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -126,16 +127,16 @@ async fn run_login_visit_blocking(
 }
 
 /// Fetches the vehicle list with the current token, selects a vehicle and persists the login.
-async fn verify_and_select(state: &Arc<AppState>, selection: Option<&str>) -> Result<(), String> {
+async fn verify_and_select(state: &Arc<AppState>, selection: Option<&str>) -> Result<(), NioError> {
     let login = {
         let core = state.core.lock().unwrap();
         core.session.account().map(|a| a.login.clone())
     };
     let Some(login) = login else {
-        return Err("请先登录蔚来账号".to_string());
+        return Err(NioError::auth("请先登录蔚来账号"));
     };
     let now = now_ms();
-    let transport = ReqwestTransport::new()?;
+    let transport = ReqwestTransport::new().map_err(NioError::generic)?;
     let mut machine = SessionMachine::new();
     machine.restore(Some(login.clone()), now);
     let mut client = SessionClient {
@@ -146,11 +147,9 @@ async fn verify_and_select(state: &Arc<AppState>, selection: Option<&str>) -> Re
     let mut renewer = NoRenewer;
     let (response, payload) = client
         .fetch(CAR_LIST_URL, "GET", &BTreeMap::new(), None, &mut renewer)
-        .await
-        .map_err(|e| e.message)?;
-    let payload = payload.ok_or_else(|| "未能识别车辆列表".to_string())?;
-    let cars = discover_vehicles_from_payload(&payload, response.status < 400, response.status)
-        .map_err(|e| e.message)?;
+        .await?;
+    let payload = payload.ok_or_else(|| NioError::generic("未能识别车辆列表"))?;
+    let cars = discover_vehicles_from_payload(&payload, response.status < 400, response.status)?;
     let wanted = selection
         .map(str::to_string)
         .or_else(|| login.vehicle_id.clone());
@@ -168,13 +167,103 @@ async fn verify_and_select(state: &Arc<AppState>, selection: Option<&str>) -> Re
     {
         let mut core = state.core.lock().unwrap();
         let Some(mut account) = core.session.account().cloned() else {
-            return Err("请先登录蔚来账号".to_string());
+            return Err(NioError::auth("请先登录蔚来账号"));
         };
         account.login.cars = cars;
         account.login.vehicle_id = vehicle_id;
-        core.session.persist(Some(account))?;
+        core.session
+            .persist(Some(account))
+            .map_err(NioError::generic)?;
     }
     Ok(())
+}
+
+/// Reads the selected vehicle once. The session must not be idle, so no scheduler polls alongside.
+async fn poll_selected(state: &Arc<AppState>, runner: &SidecarRunner) -> Result<(), String> {
+    let account = {
+        let mut core = state.core.lock().unwrap();
+        core.session.phase = Phase::Verifying;
+        core.session.account().cloned()
+    };
+    let Some(vehicle_id) = account.as_ref().and_then(|a| a.login.vehicle_id.clone()) else {
+        return Ok(());
+    };
+    let transport = ReqwestTransport::new()?;
+    let mut renewer = SidecarRenewer {
+        runner: Arc::new(runner.clone()),
+        state: account.map(|a| a.state),
+        cancel: Arc::new(AtomicBool::new(false)),
+    };
+    let cfg = crate::DaemonConfig {
+        port: 0,
+        // state.data_dir is <root>/data; poll_vehicle appends "data" itself.
+        data_dir: state
+            .data_dir
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| state.data_dir.clone()),
+        keys_dir: state.data_dir.clone(),
+        web_dir: state.web_dir.clone(),
+        web_password: String::new(),
+        profile: String::new(),
+        vehicle_id,
+        sidecar: runner.clone(),
+    };
+    poll_vehicle(&cfg, state, &transport, &mut renewer)
+        .await
+        .map(|_| ())
+}
+
+/// Ends a failed website check: a rejected login waits for the user, anything else retries.
+fn finish_failed_check(state: &Arc<AppState>, denied: bool, notice: &str, now: i64) {
+    let mut core = state.core.lock().unwrap();
+    if let Some(mut account) = core.session.account().cloned() {
+        account.checked_at = Some(now);
+        if denied {
+            account.result = AccountResult::Reauth;
+            account.next_at = 0;
+            core.session.verification = None;
+        } else {
+            account.result = AccountResult::Retry;
+            account.next_at = now + 300_000;
+        }
+        let _ = core.session.persist(Some(account));
+    }
+    core.session.notice = notice.to_string();
+    core.session.finish_visit();
+}
+
+/// Renews the website session when its `nextAt` is due. The desktop shell runs its own scheduler
+/// because it renews inside a WebView.
+pub async fn run_renewal_scheduler(
+    state: Arc<AppState>,
+    runner: SidecarRunner,
+    cancel: Arc<AtomicBool>,
+) {
+    if std::env::var("NIO_DESKTOP_RENEW").ok().as_deref() == Some("1") {
+        return;
+    }
+    while !cancel.load(Ordering::Relaxed) {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let due = {
+            let mut core = state.core.lock().unwrap();
+            let due = core.session.phase == Phase::Idle
+                && !core.busy
+                && core.session.has_active_account()
+                && core
+                    .session
+                    .account()
+                    .is_some_and(|account| account.next_at <= now_ms());
+            if due {
+                core.session.phase = Phase::Renewing;
+            }
+            due
+        };
+        if due {
+            let visit = Arc::new(AtomicBool::new(false));
+            execute_action(&state, SessionAction::Renew, &runner, visit).await;
+        }
+    }
 }
 
 fn encode_uri_component(input: &str) -> String {
@@ -265,52 +354,10 @@ async fn complete_login(
     }
     match verify_and_select(state, None).await {
         Ok(()) => {
-            let vehicle_id = {
-                let core = state.core.lock().unwrap();
-                core.session
-                    .account()
-                    .and_then(|a| a.login.vehicle_id.clone())
-            };
-            if let Some(vehicle_id) = vehicle_id {
-                let transport = match ReqwestTransport::new() {
-                    Ok(t) => t,
-                    Err(_) => {
-                        finish(state, "");
-                        return;
-                    }
-                };
-                let state_value = state
-                    .core
-                    .lock()
-                    .unwrap()
-                    .session
-                    .account()
-                    .map(|a| a.state.clone());
-                let mut renewer = SidecarRenewer {
-                    runner: Arc::new(runner.clone()),
-                    state: state_value,
-                    cancel: Arc::new(AtomicBool::new(false)),
-                };
-                let cfg = crate::DaemonConfig {
-                    port: 0,
-                    // state.data_dir is <root>/data; poll_vehicle appends "data" itself.
-                    data_dir: state
-                        .data_dir
-                        .parent()
-                        .map(|p| p.to_path_buf())
-                        .unwrap_or_else(|| state.data_dir.clone()),
-                    keys_dir: state.data_dir.clone(),
-                    web_dir: state.web_dir.clone(),
-                    web_password: String::new(),
-                    profile: String::new(),
-                    vehicle_id,
-                    sidecar: runner.clone(),
-                };
-                let _ = poll_vehicle(&cfg, state, &transport, &mut renewer).await;
-            }
+            let _ = poll_selected(state, runner).await;
             finish(state, "");
         }
-        Err(message) => finish(state, &message),
+        Err(err) => finish(state, &err.message),
     }
 }
 
@@ -421,75 +468,112 @@ pub async fn execute_action(
                     .map(|a| a.result),
                 Some(AccountResult::Reauth)
             ) {
-                if let Err(message) = verify_and_select(state, None).await {
-                    finish(state, &message);
+                if let Err(err) = verify_and_select(state, None).await {
+                    finish(state, &err.message);
                     return;
                 }
             }
             finish(state, "");
         }
-        SessionAction::Renew | SessionAction::Verify => {
-            let prior = state.core.lock().unwrap().session.account().cloned();
+        SessionAction::Verify => {
+            if let Err(err) = verify_and_select(state, None).await {
+                if err.kind == NioErrorKind::Auth {
+                    // Check the website session next; it may still issue a new credential.
+                    let mut core = state.core.lock().unwrap();
+                    if let Some(mut account) = core.session.account().cloned() {
+                        if account.result != AccountResult::Reauth {
+                            account.next_at = now;
+                            let _ = core.session.persist(Some(account));
+                        }
+                    }
+                }
+                finish(state, &err.message);
+                return;
+            }
+            let notice = match poll_selected(state, runner).await {
+                Ok(()) => String::new(),
+                Err(message) => format!("车况更新失败：{message}"),
+            };
+            let mut core = state.core.lock().unwrap();
+            core.session.notice = notice;
+            core.session.finish_visit();
+        }
+        SessionAction::Renew => {
+            let prior = {
+                let mut core = state.core.lock().unwrap();
+                core.session.phase = Phase::Renewing;
+                core.session.account().cloned()
+            };
             let Some(prior) = prior else {
                 finish(state, "");
                 return;
             };
-            match run_visit_blocking(runner, Some(prior.state.clone()), true, cancel).await {
-                Ok(Some(site)) => {
-                    let next = checked(&prior, Some(&site), now);
-                    {
-                        let mut core = state.core.lock().unwrap();
-                        if matches!(next.result, AccountResult::Reauth) {
-                            core.session.verification = None;
-                        }
-                        if let Err(err) = core.session.persist(Some(next)) {
-                            core.session.notice = format!("无法保存会话：{err}");
-                            core.session.finish_visit();
-                            return;
-                        }
-                        core.session.notice.clear();
-                    }
-                    if !matches!(
-                        state
-                            .core
-                            .lock()
-                            .unwrap()
-                            .session
-                            .account()
-                            .map(|a| a.result),
-                        Some(AccountResult::Reauth)
-                    ) {
-                        if let Err(message) = verify_and_select(state, None).await {
-                            finish(state, &message);
-                            return;
-                        }
-                    }
-                    finish(state, "");
-                }
-                Ok(None) => {
-                    let mut retry = prior.clone();
-                    retry.result = AccountResult::Retry;
-                    retry.checked_at = Some(now);
-                    retry.next_at = now + 300_000;
-                    let mut core = state.core.lock().unwrap();
-                    let _ = core.session.persist(Some(retry));
-                    core.session.notice = "官网会话需要重新登录".to_string();
-                    core.session.finish_visit();
-                }
+            let visit = run_visit_blocking(runner, Some(prior.state.clone()), true, cancel).await;
+            let mut site = match visit {
+                Ok(Some(site)) => site,
+                // The website has no session of its own, which is normal after a phone login.
+                // The saved credential may still be valid, so let the vehicle list decide.
+                Ok(None) => SiteLogin {
+                    login: WebLogin {
+                        token: prior.login.token.clone(),
+                        expires_at: prior.login.expires_at,
+                        user_id: prior.login.user_id.clone(),
+                        partition: None,
+                    },
+                    state: prior.state.clone(),
+                },
                 Err(message) => {
-                    let mut retry = prior.clone();
-                    retry.result = AccountResult::Retry;
-                    retry.checked_at = Some(now);
-                    retry.next_at = now + 300_000;
-                    let mut core = state.core.lock().unwrap();
-                    let _ = core.session.persist(Some(retry));
-                    core.session.notice = if message.is_empty() {
-                        "本次检查失败，请检查网络或存储后重试".to_string()
+                    let notice = if message.is_empty() {
+                        "本次检查失败，请检查网络或存储后重试"
                     } else {
-                        message
+                        &message
                     };
-                    core.session.finish_visit();
+                    finish_failed_check(state, false, notice, now);
+                    return;
                 }
+            };
+            if site.login.token == prior.login.token && prior.login.expires_at.is_none() {
+                // This expiry is the one we put on the cookie at login, not one NIO reported.
+                site.login.expires_at = None;
+            }
+            let next = checked(&prior, Some(&site), now);
+            let reauth = next.result == AccountResult::Reauth;
+            {
+                let mut core = state.core.lock().unwrap();
+                if let Err(err) = core.session.persist(Some(next)) {
+                    core.session.notice = format!("无法保存会话：{err}");
+                    core.session.finish_visit();
+                    return;
+                }
+                core.session.notice.clear();
+                core.session.phase = Phase::Verifying;
+            }
+            let failure = if reauth {
+                Some(NioError::auth(""))
+            } else {
+                verify_and_select(state, None).await.err()
+            };
+            match failure {
+                None => finish(state, ""),
+                Some(err) if err.kind == NioErrorKind::Auth => {
+                    finish_failed_check(state, true, "官网会话需要重新登录", now);
+                    let env_file = state
+                        .data_dir
+                        .parent()
+                        .unwrap_or(&state.data_dir)
+                        .join("profiles")
+                        .join(&prior.login.profile)
+                        .join("config.env");
+                    crate::checkin::notify_webhook(
+                        &crate::change::job_env(&env_file),
+                        &state.data_dir,
+                        "蔚来登录需要重新验证",
+                        "官网会话已失效，请打开看板重新登录。",
+                        "session",
+                        now,
+                    );
+                }
+                Some(err) => finish_failed_check(state, false, &err.message, now),
             }
         }
     }

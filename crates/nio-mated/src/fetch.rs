@@ -87,16 +87,17 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
 ) -> Result<PollOutcome, String> {
     let log_dir = {
         let core = state.core.lock().unwrap();
-        (core.session.phase == Phase::Idle && core.session.has_active_account())
-            .then(|| core.session.account())
-            .flatten()
-            .map(|account| {
-                crate::vehicle_extra::resolve_extra_data_dir(
-                    &config.data_dir.join("data"),
-                    &account.login.profile,
-                    account.login.vehicle_id.as_deref(),
-                )
-            })
+        (matches!(core.session.phase, Phase::Idle | Phase::Verifying)
+            && core.session.has_active_account())
+        .then(|| core.session.account())
+        .flatten()
+        .map(|account| {
+            crate::vehicle_extra::resolve_extra_data_dir(
+                &config.data_dir.join("data"),
+                &account.login.profile,
+                account.login.vehicle_id.as_deref(),
+            )
+        })
     };
     if let Some(dir) = log_dir.as_deref() {
         crate::vehicle_log::started(dir);
@@ -124,7 +125,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     let now = now_ms();
     let account = {
         let core = state.core.lock().unwrap();
-        if core.session.phase != Phase::Idle {
+        if !matches!(core.session.phase, Phase::Idle | Phase::Verifying) {
             return Err("正在更新车辆，请稍后重试".to_string());
         }
         core.session.account().cloned()
@@ -1076,6 +1077,11 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         state.clone(),
         cancel.clone(),
     ));
+    let _renewal_scheduler = tokio::spawn(crate::actions::run_renewal_scheduler(
+        state.clone(),
+        config.sidecar.clone(),
+        cancel.clone(),
+    ));
     let _stock_watch_scheduler = tokio::spawn(run_stock_watch_scheduler(
         config.clone(),
         state.clone(),
@@ -1099,10 +1105,20 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         let vehicle_seq = crate::workspace::triggers()
             .vehicle_request_seq
             .load(Ordering::SeqCst);
-        let has_account = {
+        let (has_account, idle) = {
             let core = state.core.lock().unwrap();
-            core.session.phase == Phase::Idle && core.session.has_active_account()
+            (
+                core.session.has_active_account(),
+                core.session.phase == Phase::Idle,
+            )
         };
+        if has_account && !idle {
+            // A renewal or refresh is running: keep the schedule and any pending request.
+            if triggered {
+                triggers().vehicle.store(true, Ordering::SeqCst);
+            }
+            continue;
+        }
         if !has_account {
             if triggered {
                 let flags = crate::workspace::triggers();
