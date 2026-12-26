@@ -71,6 +71,7 @@ const gatewayRoutes: Record<string, string | string[]> = {
   "/moat/10086/n/c/csd-config/config": "GET",
   "/moat/10086/n/a/csd-activity/collection/my_detail": "GET",
   "/moat/10086/n/a/csd-activity/collection/participation/detail": "GET",
+  "/moat/10086/n/a/csd-activity/collection/detail": "GET",
   "/moat/10086/n/a/csd/reward/config": "GET",
   "/moat/10086/n/a/csd_community/h5/community/joined": "GET",
   "/moat/10086/c/award_cn/checkin": ["GET", "POST"],

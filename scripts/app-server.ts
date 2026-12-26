@@ -14,6 +14,8 @@ import { analyticsSummary, pruneVehicleSnapshots, readCheckinHistory } from "./a
 import { activeSession } from "./nio-session.js";
 import { runCheckinIfDue, runCheckinForce, startDailyCheckinScheduler } from "./fetch-checkin.js";
 import { readWelfareSnapshot, runWelfareOnce, startWelfareScheduler } from "./fetch-welfare.js";
+import { getMysteryBoxBlackbox } from "./mystery-box-blackbox.js";
+import type { MysteryBoxChannel } from "./nio-mystery-box.js";
 import {
   isFetchRunning,
   setOnChangeFetchComplete,
@@ -341,6 +343,7 @@ export interface AppServerOptions {
   skipVehicleScheduler?: boolean;
   skipChangeScheduler?: boolean;
   skipCheckinScheduler?: boolean;
+  skipWelfareScheduler?: boolean;
   onDataUpdated?: () => void;
 }
 
@@ -357,6 +360,7 @@ export interface AppServerHandle {
 }
 
 const INTERNAL_LOG_BODY_BYTES = 64 * 1024;
+const INTERNAL_BLACKBOX_BODY_BYTES = 64 * 1024;
 const LOG_SLOTS = new Set(["vehicle", "change", "checkin", "stock_watch", "welfare", "system"]);
 const LOG_LEVELS = new Set(["info", "success", "error"]);
 
@@ -400,7 +404,7 @@ export function createAppServices(opts: AppServerOptions) {
     ? startStockWatchScheduler({ onComplete: notify })
     : null;
 
-  const welfareScheduler = opts.enableScheduler
+  const welfareScheduler = opts.enableScheduler && !opts.skipWelfareScheduler
     ? startWelfareScheduler(notify)
     : null;
   if (stockWatchScheduler) {
@@ -437,18 +441,43 @@ export function createAppServices(opts: AppServerOptions) {
             slot?: unknown;
             level?: unknown;
             message?: unknown;
+            detail?: unknown;
           };
           const slot = typeof body.slot === "string" && LOG_SLOTS.has(body.slot) ? (body.slot as FetchLogSlot) : null;
           const level = typeof body.level === "string" && LOG_LEVELS.has(body.level) ? (body.level as FetchLogLevel) : null;
           const message = typeof body.message === "string" ? body.message.trim() : "";
+          const detail =
+            body.detail && typeof body.detail === "object" && !Array.isArray(body.detail)
+              ? (body.detail as Record<string, unknown>)
+              : null;
           if (!slot || !level || !message) {
             json(res, 400, { ok: false, error: "bad_request" });
             return;
           }
-          appendFetchLog(slot, level, message);
+          appendFetchLog(slot, level, message, detail);
           json(res, 200, { ok: true });
         } catch {
           json(res, 400, { ok: false, error: "bad_request" });
+        }
+        return;
+      }
+
+      // 仅回环内部使用：Rust 福利模块生成同盾 Black-Box（Node 侧用 Electron/Playwright 浏览器指纹）。
+      if (pathname === "/__internal/mystery-box-blackbox" && method === "POST") {
+        try {
+          const body = JSON.parse((await readBodyLimited(req, INTERNAL_BLACKBOX_BODY_BYTES)) || "{}") as {
+            planId?: unknown;
+            channel?: unknown;
+          };
+          const planId = typeof body.planId === "string" && body.planId.trim() ? body.planId.trim() : undefined;
+          const channel: MysteryBoxChannel = body.channel === "iOS" ? "iOS" : "Android";
+          const blackbox = await getMysteryBoxBlackbox({ planId, channel });
+          json(res, 200, { ok: true, blackbox });
+        } catch (err) {
+          json(res, 200, {
+            ok: false,
+            error: err instanceof Error && err.message ? err.message : "未能生成同盾 Black-Box",
+          });
         }
         return;
       }

@@ -1,0 +1,1848 @@
+use nio_api::WorkspaceScope;
+use nio_api::{StoreWorkspace, WorkspaceHandler, WorkspaceRequest};
+use nio_auth::{SavedLogin, WebLogin};
+use nio_fetch::{HttpRequest, HttpResponse, Transport};
+use nio_mated::welfare::{
+    auto_flags, browse_welfare_task, build_welfare_snapshot_from_responses, check_in_activity,
+    claim_welfare_reward, compensate_yesterday, fetch_activity_registration, fetch_landing_boxes,
+    fetch_mystery_box_plan, fetch_online_activity_ids, fetch_welfare_snapshot_with,
+    has_welfare_login, normalize_auto_state, normalize_welfare_center, open_landing_boxes,
+    open_mystery_box_plan, parse_activity_feed, parse_activity_scenes, parse_browse_target,
+    parse_center_task, parse_group_box_link, parse_mystery_box_plan, parse_mystery_box_prize,
+    parse_welfare_task, read_welfare_snapshot_value, receive_group_box, run_welfare_once_with,
+    trigger_welfare, welfare_schedule_detail, write_welfare_snapshot, RenewHook, WelfareJob,
+    WelfareProgress, WelfareResponses, WELFARE_INTERVAL_MS,
+};
+use nio_mated::workspace::DaemonWorkspace;
+use nio_store::Store;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+fn env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+fn temp_root(tag: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("nio-welfare-{tag}-{}", nio_auth::random_uuid()));
+    std::fs::create_dir_all(&root).unwrap();
+    root
+}
+
+fn read_json(path: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn test_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+fn http_body(status: u16, body: String) -> HttpResponse {
+    HttpResponse {
+        status,
+        body: body.into_bytes(),
+    }
+}
+
+fn ok(data: Value) -> HttpResponse {
+    http_body(
+        200,
+        json!({"result_code": "success", "data": data}).to_string(),
+    )
+}
+
+type MockHandler = dyn Fn(&HttpRequest, usize) -> HttpResponse + Send + Sync + 'static;
+
+struct MockTransport {
+    requests: Mutex<Vec<HttpRequest>>,
+    count: AtomicUsize,
+    handler: Box<MockHandler>,
+}
+
+impl MockTransport {
+    fn new(handler: impl Fn(&HttpRequest, usize) -> HttpResponse + Send + Sync + 'static) -> Self {
+        Self {
+            requests: Mutex::new(Vec::new()),
+            count: AtomicUsize::new(0),
+            handler: Box::new(handler),
+        }
+    }
+
+    fn requests(&self) -> Vec<HttpRequest> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+impl Transport for MockTransport {
+    async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+        let idx = self.count.fetch_add(1, Ordering::SeqCst);
+        self.requests.lock().unwrap().push(request.clone());
+        Ok((self.handler)(&request, idx))
+    }
+}
+
+fn snapshot_transport() -> MockTransport {
+    MockTransport::new(|request, _| {
+        let path = request.url.path();
+        let query = request.url.query().unwrap_or("");
+        match path {
+            "/moat/10086/n/c/user/checkin/info" => ok(json!({
+                "checked_in": true,
+                "can_compensate": true,
+                "continuous_checkin_days": 5,
+                "credit": 12
+            })),
+            "/moat/10086/n/c/award/task/home" => ok(json!({
+                "check_in_info": {"continuous_days": 5, "accumulate_days": 40, "credit": 100},
+                "calender": [{"date_str": "2026-02-26", "has_checked": true, "is_today": true, "is_future": false, "tips": "已签"}],
+                "medal_task": [{"id": "m1", "name": "打卡", "award_name": "勋章", "threshold": 7, "remain_days": 2}]
+            })),
+            "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/in_progress" => ok(json!({
+                "items": [{
+                    "id": "t1",
+                    "name": "签到任务",
+                    "award_name": "积分",
+                    "step_status": 2,
+                    "record_id": "r1",
+                    "record_status": 0,
+                    "award_type": "lottery",
+                    "award_id": "plan-1"
+                }]
+            })),
+            "/moat/10086/n/a/app/bs/csd-task/in/v2/completed/page" => ok(json!({"list": []})),
+            "/moat/10086/n/a/csd/reward/config" => ok(json!({"credit": 250})),
+            "/moat/10086/n/a/app/bs/csd-task/in/v2/page" => {
+                if query.contains("resource_id=123") {
+                    ok(json!({
+                        "items": [{
+                            "id": "c2",
+                            "name": "社群任务",
+                            "finished_task": {"id": "rf1", "status": 0, "expire_time": 1900000000}
+                        }],
+                        "has_more": false
+                    }))
+                } else {
+                    ok(json!({
+                        "items": [{
+                            "id": "c1",
+                            "name": "社群浏览",
+                            "award_name": "5积分",
+                            "award_type": "lottery",
+                            "award_id": "plan-2",
+                            "link": "https://app.nio.com/content?id=abc&type=video&ruleName=r1",
+                            "finished_times": 1,
+                            "times": 2,
+                            "end_time": 1900000000
+                        }],
+                        "has_more": false
+                    }))
+                }
+            }
+            "/moat/10086/n/a/csd_community/h5/community/joined" => {
+                ok(json!({"communities": [{"id": 123, "community_id": "c-1", "name": "车主群"}]}))
+            }
+            _ => ok(json!({})),
+        }
+    })
+}
+
+fn env_job(root: &Path, envs: &[(&str, &str)], now: i64) -> WelfareJob {
+    let data = root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    WelfareJob::new(data.clone(), data.clone(), data, env(envs), None, None, now)
+}
+
+fn session_login() -> SavedLogin {
+    SavedLogin {
+        token: "tok_session_old_1234567890".into(),
+        expires_at: None,
+        user_id: "user-1".into(),
+        partition: None,
+        device_id: "device-1".into(),
+        profile: "profile-1".into(),
+        cars: Vec::new(),
+        vehicle_id: Some("vehicle-1".into()),
+        last_renewed_at: None,
+    }
+}
+
+fn session_job(root: &Path, envs: &[(&str, &str)], now: i64) -> WelfareJob {
+    let profile_dir = root.join("profiles").join("profile-1");
+    let data_dir = profile_dir.join("vehicle-1");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let mut job = WelfareJob::new(
+        profile_dir,
+        data_dir,
+        root.join("data"),
+        env(envs),
+        Some("profile-1".to_string()),
+        None,
+        now,
+    );
+    job.login = Some(session_login());
+    job
+}
+
+// ---------------------------------------------------------------- parsers / normalization
+
+#[test]
+fn parsers_match_node_shapes() {
+    let task = parse_welfare_task(Some(&json!({
+        "task_id": "t1",
+        "title": "看文章",
+        "award_name": "10 积分",
+        "step_status": 2,
+        "record_id": 99,
+        "record_status": 0,
+        "award_type": "lottery",
+        "award_id": "plan-9",
+        "expire_time": 1800000000,
+        "progress": {"finished_times": 1, "times": 3}
+    })))
+    .unwrap();
+    assert_eq!(task.id, "t1");
+    assert_eq!(task.title, "看文章");
+    assert_eq!(task.reward, "10 积分");
+    assert_eq!(task.status, "claimable");
+    assert_eq!(task.status_label, "可领取");
+    assert!(task.claimable);
+    assert_eq!(task.record_id.as_deref(), Some("99"));
+    assert_eq!(task.record_status, Some(0));
+    assert_eq!(task.expires_at, Some(1_800_000_000_000));
+    assert_eq!(
+        task.progress,
+        Some(WelfareProgress {
+            finished: Some(1),
+            total: Some(3)
+        })
+    );
+    assert_eq!(task.award_type.as_deref(), Some("lottery"));
+    assert_eq!(task.award_id.as_deref(), Some("plan-9"));
+
+    let expired = parse_welfare_task(Some(&json!({
+        "id": "t2",
+        "step_status": -2,
+        "record_status": 1,
+        "expire_time": 1700000000000i64
+    })))
+    .unwrap();
+    assert_eq!(expired.title, "福利任务");
+    assert_eq!(expired.status, "award_expired");
+    assert_eq!(expired.status_label, "奖励已过期");
+    assert!(!expired.claimable);
+    assert_eq!(expired.progress, None);
+    assert!(parse_welfare_task(Some(&json!({"id": ""}))).is_none());
+
+    let box_item = nio_mated::welfare::parse_welfare_box(&task).unwrap();
+    assert_eq!(box_item.plan_id, "plan-9");
+    assert_eq!(box_item.task_id, "t1");
+
+    let now = 1_700_000_000_000i64;
+    let claimable = parse_center_task(
+        Some(&json!({
+            "id": "c2",
+            "name": "社群任务",
+            "award_name": "盲盒",
+            "award_type": "lottery",
+            "award_id": "p2",
+            "finished_task": {"id": "rf", "status": 0, "expire_time": 1800000000},
+            "finished_times": 2,
+            "times": 2,
+            "link": "https://app.nio.com/content?id=1",
+            "start_time": 1600000000
+        })),
+        now,
+        "车主群",
+    )
+    .unwrap();
+    assert_eq!(claimable.state, "claimable");
+    assert_eq!(claimable.record_id.as_deref(), Some("rf"));
+    assert_eq!(claimable.source, "车主群");
+    assert_eq!(claimable.plan_id.as_deref(), Some("p2"));
+    assert_eq!(claimable.start_at, Some(1_600_000_000_000));
+
+    let claimed = parse_center_task(
+        Some(&json!({"id": "c3", "finished_task": {"id": "rf", "status": 1}})),
+        now,
+        "福利中心",
+    )
+    .unwrap();
+    assert_eq!(claimed.state, "claimed");
+    let expired_center = parse_center_task(
+        Some(&json!({"id": "c4", "finished_task": {"id": "rf", "status": 0, "expire_time": 1600000000}})),
+        now,
+        "福利中心",
+    )
+    .unwrap();
+    assert_eq!(expired_center.state, "expired");
+    let in_progress = parse_center_task(
+        Some(&json!({"id": "c5", "finished_times": 1, "times": 3})),
+        now,
+        "福利中心",
+    )
+    .unwrap();
+    assert_eq!(in_progress.state, "in_progress");
+    assert_eq!(in_progress.title, "任务");
+
+    assert_eq!(
+        parse_browse_target("https://app.nio.com/content?id=abc&type=video&ruleName=rule-1"),
+        Some(nio_mated::welfare::BrowseTarget {
+            content_id: "abc".into(),
+            sub_type: "video".into(),
+            rule_name: Some("rule-1".into()),
+            scene: "browse_video",
+        })
+    );
+    assert_eq!(
+        parse_browse_target("https://app.nio.com/content?id=abc"),
+        Some(nio_mated::welfare::BrowseTarget {
+            content_id: "abc".into(),
+            sub_type: "article".into(),
+            rule_name: None,
+            scene: "browse_content",
+        })
+    );
+    assert!(parse_browse_target("http://app.nio.com/content?id=abc").is_none());
+    assert!(parse_browse_target("https://evil.com/content?id=abc").is_none());
+    assert!(parse_browse_target("https://app.nio.com/other?id=abc").is_none());
+    assert!(parse_browse_target("").is_none());
+
+    assert_eq!(
+        parse_group_box_link(
+            "https://app.nio.com/box?group_id=g1&mystery_box_instance_id=123&drawing_task_id=p1"
+        ),
+        Some(nio_mated::welfare::GroupBoxLink {
+            group_id: "g1".into(),
+            instance_id: "123".into(),
+            plan_id: Some("p1".into()),
+        })
+    );
+    assert_eq!(
+        parse_group_box_link("g2:456"),
+        Some(nio_mated::welfare::GroupBoxLink {
+            group_id: "g2".into(),
+            instance_id: "456".into(),
+            plan_id: None,
+        })
+    );
+    assert_eq!(
+        parse_group_box_link("g3 789 p3"),
+        Some(nio_mated::welfare::GroupBoxLink {
+            group_id: "g3".into(),
+            instance_id: "789".into(),
+            plan_id: Some("p3".into()),
+        })
+    );
+    assert!(parse_group_box_link("g1:abc").is_none());
+    assert!(parse_group_box_link("").is_none());
+
+    let scenes = parse_activity_scenes(Some(&json!({
+        "activity_list": [
+            {"activity_id": "s1", "activity_name": "签到场", "start_time": 1700000000, "end_time": 1800000000},
+            {"activity_id": ""}
+        ]
+    })));
+    assert_eq!(scenes.len(), 1);
+    assert_eq!(scenes[0].id, "s1");
+    assert_eq!(scenes[0].name, "签到场");
+    assert_eq!(scenes[0].start_at, Some(1_700_000_000_000));
+
+    let feed = parse_activity_feed(Some(&json!({
+        "data": {"blocks": [
+            {"detail": {"activity_collection_id": "a1", "title": "线上", "online": true}},
+            {"detail": {"activity_collection_id": "a2", "title": "线下", "online": false}}
+        ]}
+    })));
+    assert_eq!(feed.len(), 2);
+    assert!(feed[0].online);
+    assert!(!feed[1].online);
+
+    let plan = parse_mystery_box_plan(Some(&json!({
+        "id": "p1",
+        "name": "抽奖",
+        "template_type": "box",
+        "status": 1,
+        "remain_times": 3,
+        "start_time": 1700000000,
+        "campaign_code": "c"
+    })))
+    .unwrap();
+    assert_eq!(plan.id, "p1");
+    assert_eq!(plan.remain_times, 3);
+    assert_eq!(plan.start_at, Some(1_700_000_000_000));
+    assert_eq!(plan.campaign_code.as_deref(), Some("c"));
+    assert_eq!(parse_mystery_box_plan(Some(&json!({}))), None);
+
+    let prize = parse_mystery_box_prize(Some(&json!({
+        "drawing_id": "d1",
+        "prize_id": "pz",
+        "show_name": "5 积分",
+        "prize_type": "points",
+        "issue_status": 0
+    })))
+    .unwrap();
+    assert_eq!(prize.drawing_id.as_deref(), Some("d1"));
+    assert_eq!(prize.show_name, "5 积分");
+    assert_eq!(parse_mystery_box_prize(Some(&json!({}))), None);
+}
+
+#[test]
+fn normalize_center_and_auto_state_match_node() {
+    let center = normalize_welfare_center(Some(&json!({
+        "credit": 88,
+        "medals": [{"id": "m1", "name": "勋章", "award_name": "a", "threshold": null, "remain_days": 1}, {"id": ""}],
+        "tasks": [
+            {"id": "t1", "title": "任务", "award": "奖", "state": "claimable", "source": "车主群", "link": "L"},
+            {"id": "t2", "state": "bogus"}
+        ],
+        "communities": [{"id": "c1", "communityId": "cc", "name": "群"}]
+    })));
+    assert_eq!(center.credit, Some(88));
+    assert_eq!(center.medals.len(), 1);
+    assert_eq!(center.medals[0].threshold, None);
+    assert_eq!(center.tasks.len(), 2);
+    assert_eq!(center.tasks[0].state, "claimable");
+    assert_eq!(center.tasks[0].source, "车主群");
+    assert_eq!(center.tasks[1].state, "todo");
+    assert_eq!(center.tasks[1].source, "福利中心");
+    assert_eq!(center.communities[0].community_id, "cc");
+    assert_eq!(normalize_welfare_center(None).credit, None);
+
+    let auto = normalize_auto_state(Some(&json!({
+        "lastCompensateDay": "2026-02-26",
+        "lastAction": " ok ",
+        "lastActionAt": 1700000000000i64,
+        "claimedRecordIds": ["r1", "r1", "r2"],
+        "failedClaims": {"r3": 123, "bad": "x"},
+        "openedBoxes": [{"planId": "p1", "prize": "奖", "received": 1, "at": 5}, {"planId": ""}],
+        "failedOpens": {"p1": 999},
+        "browsedTasks": {"t1": 2, "t2": 0},
+        "receivedGroupBoxes": ["g1", "g1"],
+        "checkedInActivities": {"s1": "2026-02-26", "s2": ""}
+    })));
+    assert_eq!(auto.last_compensate_day.as_deref(), Some("2026-02-26"));
+    assert_eq!(auto.last_action.as_deref(), Some("ok"));
+    assert_eq!(auto.last_action_at, Some(1_700_000_000_000));
+    assert_eq!(auto.claimed_record_ids, vec!["r1", "r2"]);
+    assert_eq!(auto.failed_claims.get("r3"), Some(&123));
+    assert_eq!(auto.failed_claims.len(), 1);
+    assert_eq!(auto.opened_boxes.len(), 1);
+    assert!(auto.opened_boxes[0].received);
+    assert_eq!(auto.failed_opens.get("p1"), Some(&999));
+    assert_eq!(auto.browsed_tasks.get("t1"), Some(&2));
+    assert_eq!(auto.browsed_tasks.len(), 1);
+    assert_eq!(auto.received_group_boxes, vec!["g1"]);
+    assert_eq!(
+        auto.checked_in_activities.get("s1").map(String::as_str),
+        Some("2026-02-26")
+    );
+    assert_eq!(auto.checked_in_activities.len(), 1);
+}
+
+#[test]
+fn config_flags_and_schedule_detail_match_node() {
+    let empty = env(&[]);
+    assert!(!has_welfare_login(&empty, false));
+    assert!(has_welfare_login(&empty, true));
+    assert!(has_welfare_login(
+        &env(&[("NIO_CHECKIN_ACCESS_TOKEN", "tok_x")]),
+        false
+    ));
+    assert!(!has_welfare_login(
+        &env(&[("NIO_WELFARE_AUTO_CLAIM", "true")]),
+        false
+    ));
+
+    assert_eq!(
+        welfare_schedule_detail(&env(&[("NIO_WELFARE_AUTO_CLAIM", "true")])),
+        "每 30 分钟检查签到与福利任务"
+    );
+    let envs = env(&[
+        ("NIO_WELFARE_AUTO_COMPENSATE", "1"),
+        ("NIO_WELFARE_AUTO_CLAIM", "1"),
+        ("NIO_WELFARE_AUTO_CLAIM_CENTER", "1"),
+        ("NIO_WELFARE_AUTO_BROWSE", "1"),
+        ("NIO_MYSTERY_BOX_AUTO_OPEN", "1"),
+        ("NIO_GROUP_BOX_AUTO_RECEIVE", "1"),
+        ("NIO_LANDING_BOX_AUTO_OPEN", "1"),
+        ("NIO_ACTIVITY_AUTO_CHECKIN", "1"),
+    ]);
+    assert_eq!(
+        auto_flags(&envs),
+        vec![
+            "自动补签",
+            "自动领奖",
+            "自动领取任务中心与社群奖励",
+            "自动浏览",
+            "自动开盒",
+            "自动领取群盲盒",
+            "自动开落地页盲盒",
+            "自动活动签到"
+        ]
+    );
+    assert_eq!(
+        welfare_schedule_detail(&envs),
+        "每 30 分钟检查签到与福利任务 · 自动补签 / 自动领奖 / 自动领取任务中心与社群奖励 / 自动浏览 / 自动开盒 / 自动领取群盲盒 / 自动开落地页盲盒 / 自动活动签到"
+    );
+    assert_eq!(WELFARE_INTERVAL_MS, 1_800_000);
+}
+
+#[test]
+fn build_snapshot_from_responses_and_file_roundtrip() {
+    let now = 1_767_225_600_000i64;
+    let snapshot = build_welfare_snapshot_from_responses(
+        &WelfareResponses {
+            checkin_info: Some(json!({"data": {
+                "checked_in": true, "can_compensate": true,
+                "continuous_checkin_days": "7", "accumulate_days": 30, "credit": 20, "tip": " 提示 "
+            }})),
+            task_home: Some(json!({"data": {
+                "check_in_info": {"continuous_days": 7, "accumulate_days": 30, "credit": 100},
+                "calender": [{"date_str": "2026-01-01", "has_checked": 1, "is_today": true, "tips": ""}],
+                "medal_task": [{"id": "m1", "name": "连续打卡", "award_name": "勋章", "threshold": 7, "remain_days": 1}]
+            }})),
+            in_progress: Some(json!({"data": {"items": [
+                {"id": "t1", "name": "任务一", "award_name": "积分", "step_status": 2, "record_id": "r1", "record_status": 0, "award_type": "lottery", "award_id": "plan-1"},
+                {"id": "t2", "name": "任务二", "step_status": 1, "record_status": 0}
+            ]}})),
+            completed: Some(json!({"data": {"list": [
+                {"id": "t3", "name": "已完成", "step_status": 2, "record_id": "r3", "record_status": 1, "award_type": "lottery", "award_id": "plan-3"},
+                {"id": "t4", "name": "已领盲盒", "step_status": 2, "record_id": "r4", "record_status": 1, "award_type": "lottery", "award_id": "plan-4", "expire_time": 1_700_000_000_000i64}
+            ]}})),
+            reward_config: Some(json!({"data": {"credit": 250}})),
+            center_tasks: vec![(
+                json!({"id": "c1", "name": "中心任务", "state": "claimable", "finished_task": {"id": "rf1", "status": 0}}),
+                "福利中心".to_string(),
+            )],
+            communities: Some(
+                json!({"data": {"communities": [{"id": 99, "community_id": "cc", "name": "社群"}]}}),
+            ),
+        },
+        now,
+    );
+    assert!(snapshot.ok);
+    assert_eq!(snapshot.at, now);
+    assert_eq!(snapshot.error, None);
+    let checkin = snapshot.checkin.clone().unwrap();
+    assert!(checkin.checked_in);
+    assert!(checkin.can_compensate);
+    assert_eq!(checkin.continuous_days, 7);
+    assert_eq!(checkin.accumulate_days, 30);
+    assert_eq!(checkin.credit, 100);
+    assert_eq!(checkin.tip.as_deref(), Some("提示"));
+    assert_eq!(snapshot.calendar.len(), 1);
+    assert!(snapshot.calendar[0].checked);
+    assert_eq!(snapshot.calendar[0].tips, None);
+    assert_eq!(snapshot.tasks.len(), 2);
+    assert_eq!(snapshot.claimable.len(), 1);
+    assert_eq!(snapshot.claimable[0].record_id.as_deref(), Some("r1"));
+    assert_eq!(snapshot.boxes.len(), 2);
+    assert_eq!(snapshot.boxes[0].plan_id, "plan-1");
+    assert_eq!(snapshot.boxes[1].plan_id, "plan-3");
+    assert_eq!(snapshot.center.credit, Some(250));
+    assert_eq!(snapshot.center.medals.len(), 1);
+    assert_eq!(snapshot.center.tasks.len(), 1);
+    assert_eq!(snapshot.center.tasks[0].state, "claimable");
+    assert_eq!(snapshot.center.communities[0].id, "99");
+
+    let root = temp_root("roundtrip");
+    write_welfare_snapshot(&root, &snapshot).unwrap();
+    let raw = read_json(&root.join("welfare.json"));
+    assert!(raw.get("snapshot").is_some());
+    let loaded = read_welfare_snapshot_value(&root).unwrap();
+    assert_eq!(loaded["ok"], true);
+    assert_eq!(loaded["at"], now);
+    assert_eq!(loaded["checkin"]["continuousDays"], 7);
+    assert_eq!(loaded["center"]["tasks"][0]["state"], "claimable");
+    assert_eq!(loaded["auto"]["claimedRecordIds"], json!([]));
+    let typed = nio_mated::welfare::read_welfare_snapshot_typed(&root).unwrap();
+    assert!(typed.ok);
+    assert_eq!(typed.tasks.len(), 2);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn read_snapshot_accepts_bare_shape_and_rejects_invalid() {
+    let root = temp_root("read");
+    std::fs::write(
+        root.join("welfare.json"),
+        json!({"ok": true, "at": 5, "tasks": [{"id": "t"}]}).to_string(),
+    )
+    .unwrap();
+    let value = read_welfare_snapshot_value(&root).unwrap();
+    assert_eq!(value["ok"], true);
+    assert_eq!(value["at"], 5);
+    assert_eq!(value["error"], Value::Null);
+    assert_eq!(value["calendar"], json!([]));
+    assert_eq!(value["tasks"][0]["id"], "t");
+    assert_eq!(value["center"]["tasks"], json!([]));
+    assert_eq!(value["auto"]["openedBoxes"], json!([]));
+
+    std::fs::write(root.join("welfare.json"), json!({"ok": "yes"}).to_string()).unwrap();
+    assert!(read_welfare_snapshot_value(&root).is_none());
+    std::fs::write(root.join("welfare.json"), "[1,2]").unwrap();
+    assert!(read_welfare_snapshot_value(&root).is_none());
+    std::fs::write(root.join("welfare.json"), "not json").unwrap();
+    assert!(read_welfare_snapshot_value(&root).is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+// ---------------------------------------------------------------- request shapes / run
+
+#[test]
+fn env_token_fetch_snapshot_parses_center_and_boxes() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let root = temp_root("fetch");
+        let job = env_job(
+            &root,
+            &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")],
+            1_767_225_600_000,
+        );
+        let transport = snapshot_transport();
+        let snapshot = fetch_welfare_snapshot_with(&transport, &job, job.now)
+            .await
+            .unwrap();
+        assert!(snapshot.ok);
+        assert!(snapshot.error.is_none());
+        assert_eq!(snapshot.checkin.unwrap().continuous_days, 5);
+        assert_eq!(snapshot.claimable.len(), 1);
+        assert_eq!(snapshot.boxes[0].plan_id, "plan-1");
+        assert_eq!(snapshot.center.credit, Some(250));
+        assert_eq!(snapshot.center.tasks.len(), 2);
+        assert_eq!(snapshot.center.tasks[1].source, "车主群");
+        let requests = transport.requests();
+        assert_eq!(requests.len(), 8);
+        assert_eq!(requests[0].url.path(), "/moat/10086/n/c/user/checkin/info");
+        assert_eq!(
+            requests[0].headers.get("Authorization").map(String::as_str),
+            Some("Bearer tok_welfare_1234567890")
+        );
+        assert_eq!(
+            requests[0].headers.get("Accept").map(String::as_str),
+            Some("application/json")
+        );
+        assert!(requests[2]
+            .url
+            .query()
+            .unwrap_or("")
+            .contains("business_type=5"));
+        std::fs::remove_dir_all(root).unwrap();
+    });
+}
+
+#[test]
+fn auto_compensate_and_claim_run_actions_persist_auto_and_notify() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let _guard = _guard;
+    rt.block_on(async {
+        let root = temp_root("actions");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let (notify_url, notify_reqs, notify_handle) =
+            spawn_server(2, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
+        let (sidecar_url, sidecar_reqs, sidecar_handle) =
+            spawn_server(1, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
+        let transport = MockTransport::new(|request, _| match request.url.path() {
+            "/moat/10086/c/award_cn/reparation" => ok(json!({})),
+            "/moat/10086/n/a/app/bs/csd-task/in/v2/award/receive" => ok(
+                json!({"award_type": "lottery", "award_id": "plan-new", "task_name": "开盒任务"}),
+            ),
+            other => {
+                // Reuse the shared snapshot fixture for every other path.
+                let single = snapshot_transport();
+                let _ = other;
+                let inner = single.handler;
+                (inner)(request, 0)
+            }
+        });
+        let now = 1_767_225_600_000i64;
+        let day = nio_mated::checkin::local_day_key(now);
+        let built_env = env(&[
+            ("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890"),
+            ("NIO_WELFARE_AUTO_COMPENSATE", "1"),
+            ("NIO_WELFARE_AUTO_CLAIM", "1"),
+            ("NIO_NOTIFY_WEBHOOK", notify_url.as_str()),
+        ]);
+        let job = WelfareJob::new(
+            root.clone(),
+            data.clone(),
+            data.clone(),
+            built_env,
+            None,
+            Some(sidecar_url),
+            now,
+        );
+        let snapshot = run_welfare_once_with(&job, &transport).await.unwrap();
+        assert!(snapshot.ok);
+        assert_eq!(
+            snapshot.auto.last_compensate_day.as_deref(),
+            Some(day.as_str())
+        );
+        assert_eq!(snapshot.auto.claimed_record_ids, vec!["r1".to_string()]);
+        assert_eq!(snapshot.auto.last_action.as_deref(), Some("已领取 积分"));
+        let requests = transport.requests();
+        let compensate = requests
+            .iter()
+            .find(|r| r.url.path() == "/moat/10086/c/award_cn/reparation")
+            .unwrap();
+        assert_eq!(compensate.method, "POST");
+        let query = compensate.url.query().unwrap_or("");
+        assert!(query.contains("app_id=10086"));
+        assert!(query.contains("timestamp="));
+        assert_eq!(
+            compensate.headers.get("Content-Type").map(String::as_str),
+            Some("application/x-www-form-urlencoded")
+        );
+        assert_eq!(compensate.body.as_deref(), Some(""));
+        let claim = requests
+            .iter()
+            .find(|r| r.url.path() == "/moat/10086/n/a/app/bs/csd-task/in/v2/award/receive")
+            .unwrap();
+        assert_eq!(claim.method, "POST");
+        assert_eq!(claim.body.as_deref(), Some(r#"{"completed_id":"r1"}"#));
+        assert_eq!(
+            claim.headers.get("Content-Type").map(String::as_str),
+            Some("application/json")
+        );
+        // 8 snapshot requests twice + compensate + claim.
+        assert_eq!(requests.len(), 18);
+        let written = read_json(&root.join("welfare.json"));
+        assert_eq!(
+            written["snapshot"]["auto"]["claimedRecordIds"],
+            json!(["r1"])
+        );
+        assert_eq!(written["snapshot"]["auto"]["failedOpens"], json!({}));
+        assert_eq!(written["snapshot"]["auto"]["lastCompensateDay"], json!(day));
+
+        sidecar_handle.await.unwrap();
+        let sidecar_requests = sidecar_reqs.lock().unwrap().clone();
+        assert_eq!(sidecar_requests.len(), 1);
+        assert!(sidecar_requests[0].starts_with("POST /__internal/fetch-log "));
+        assert!(sidecar_requests[0].contains(r#""slot":"welfare""#));
+        let body: Value =
+            serde_json::from_str(sidecar_requests[0].split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body["slot"], "welfare");
+        assert_eq!(
+            body["message"],
+            "福利 · 今日已签到 · 连续 5 天 · 进行中任务 1 · 可领取 1 · 自动补签、领取奖励 积分"
+        );
+        let detail = &body["detail"];
+        assert_eq!(detail["kind"], "welfare");
+        assert_eq!(detail["result"], "success");
+        assert_eq!(detail["checkedIn"], true);
+        assert_eq!(detail["continuousDays"], 5);
+        assert_eq!(detail["accumulateDays"], 40);
+        assert_eq!(detail["canCompensate"], true);
+        assert!(detail["tasks"]
+            .as_array()
+            .is_some_and(|tasks| tasks.len() == 1));
+        assert!(detail["claimable"]
+            .as_array()
+            .is_some_and(|tasks| tasks.len() == 1));
+        assert!(detail["boxes"].is_array());
+        assert!(detail["center"]["tasks"]
+            .as_u64()
+            .is_some_and(|count| count > 0));
+        assert!(detail["opened"].is_array());
+        assert!(detail["browsed"].is_number());
+        assert!(detail["groupBoxes"].is_number());
+        assert!(detail["activities"].is_number());
+        assert!(detail["actions"]
+            .as_array()
+            .is_some_and(|actions| actions.len() == 2));
+        assert_eq!(detail["errors"], json!([]));
+
+        tokio::time::timeout(std::time::Duration::from_secs(5), notify_handle)
+            .await
+            .unwrap()
+            .unwrap();
+        let notify_requests = notify_reqs.lock().unwrap().clone();
+        assert_eq!(notify_requests.len(), 2);
+        assert!(notify_requests
+            .iter()
+            .any(|req| req.contains("福利自动补签成功") && req.contains(r#""tag":"welfare""#)));
+        assert!(notify_requests
+            .iter()
+            .any(|req| req.contains("福利奖励已领取")));
+        drop(_guard);
+        // Detached notification threads may still be closing the SQLite store.
+        let _ = std::fs::remove_dir_all(root);
+    });
+}
+
+#[test]
+fn claim_and_compensate_request_shapes_use_welfare_gateway() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let root = temp_root("claim-shape");
+        let job = env_job(
+            &root,
+            &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")],
+            1_767_225_600_000,
+        );
+        let transport = MockTransport::new(|_, _| ok(json!({"ok": true})));
+        compensate_yesterday(&transport, &job).await.unwrap();
+        claim_welfare_reward(&transport, &job, "rec-1")
+            .await
+            .unwrap();
+        let requests = transport.requests();
+        assert_eq!(requests[0].method, "POST");
+        assert_eq!(requests[0].url.path(), "/moat/10086/c/award_cn/reparation");
+        assert!(requests[0]
+            .url
+            .query()
+            .unwrap()
+            .starts_with("app_id=10086&timestamp="));
+        assert_eq!(
+            requests[1].url.path(),
+            "/moat/10086/n/a/app/bs/csd-task/in/v2/award/receive"
+        );
+        assert!(requests[1].url.query().unwrap().contains("app_id=10086"));
+        assert_eq!(
+            requests[1].body.as_deref(),
+            Some(r#"{"completed_id":"rec-1"}"#)
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    });
+}
+
+#[test]
+fn browse_task_reports_event_and_confirms_claimed_state() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let root = temp_root("browse");
+        let mut job = env_job(
+            &root,
+            &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")],
+            1_767_225_600_000,
+        );
+        let sleeps = Arc::new(Mutex::new(Vec::<u64>::new()));
+        let sleeps_clone = sleeps.clone();
+        job.sleep = Some(Arc::new(move |ms| {
+            let sleeps = sleeps_clone.clone();
+            Box::pin(async move {
+                sleeps.lock().unwrap().push(ms);
+            })
+        }));
+        let transport = MockTransport::new(|request, idx| match request.url.path() {
+            "/moat/10086/n/a/app/bs/csd-task/in/v2/detail" => {
+                if idx >= 4 {
+                    ok(json!({"id": "bt", "name": "浏览任务", "finished_task": {"id": "rb", "status": 0, "expire_time": 1900000000}}))
+                } else {
+                    ok(json!({"id": "bt", "name": "浏览任务", "task_record_list": []}))
+                }
+            }
+            "/moat/10086/n/a/app/bs/csd-task/in/v2/task/draw" => ok(json!({})),
+            "/moat/10086/n/c/csd-config/config" => http_body(
+                200,
+                json!({"result_code": "success", "data": "{\"duration\":0,\"isReadComplate\":true}"})
+                    .to_string(),
+            ),
+            "/moat/10086/n/c/app/event/sync" => ok(json!({})),
+            _ => ok(json!({})),
+        });
+        let outcome = browse_welfare_task(
+            &transport,
+            &job,
+            "bt",
+            Some("https://app.nio.com/content?id=abc&type=article&ruleName=rule-1"),
+            1_767_225_600_000,
+        )
+        .await
+        .unwrap();
+        assert!(outcome.reported);
+        assert!(outcome.achieved);
+        assert_eq!(outcome.waited_ms, 15_000);
+        assert_eq!(&*sleeps.lock().unwrap(), &[15_000]);
+        let requests = transport.requests();
+        assert_eq!(requests.len(), 5);
+        assert_eq!(
+            requests[1].url.path(),
+            "/moat/10086/n/a/app/bs/csd-task/in/v2/task/draw"
+        );
+        assert!(requests[1].url.query().is_none());
+        assert_eq!(requests[2].url.path(), "/moat/10086/n/c/csd-config/config");
+        assert_eq!(requests[3].url.path(), "/moat/10086/n/c/app/event/sync");
+        assert!(requests[3].url.query().is_none());
+        let event_body: Value =
+            serde_json::from_str(requests[3].body.as_deref().unwrap()).unwrap();
+        assert_eq!(event_body["scene_code"], "browse_content");
+        assert!(event_body["time"].as_i64().unwrap() > 0);
+        assert_eq!(
+            event_body["biz_data"],
+            json!({"content_id": "abc", "base_type": "pgc", "sub_type": "article", "source": ""})
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    });
+}
+
+#[test]
+fn mystery_box_plan_open_receive_and_blackbox_errors() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let root = temp_root("mystery");
+        let mut job = env_job(
+            &root,
+            &[
+                ("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890"),
+                ("NIO_MYSTERY_BOX_BLACKBOX", "bb-test-1"),
+                ("NIO_MYSTERY_BOX_CHANNEL", "iOS"),
+                ("NIO_MYSTERY_BOX_APPVER", "6.10.0"),
+                ("NIO_MYSTERY_BOX_DEVICE_ID", "dev-1"),
+            ],
+            1_767_225_600_000,
+        );
+        job.sleep = Some(Arc::new(|_| Box::pin(async {})));
+        let transport = MockTransport::new(|request, _| match request.url.path() {
+            "/moat/2001244/n/a/app/interact/lottery/plan_info" => ok(json!({
+                "id": "plan-1",
+                "name": "盲盒",
+                "status": 1,
+                "remain_times": 1
+            })),
+            "/moat/2001244/n/a/app/interact/mystery_box/open" => ok(json!({
+                "drawing_id": "d1",
+                "prize_id": "pz",
+                "show_name": "5 积分",
+                "prize_type": "points",
+                "issue_status": 0
+            })),
+            "/moat/2001244/n/a/app/interact/mystery_box/receive" => ok(json!({"issue_status": 1})),
+            _ => ok(json!({})),
+        });
+        let plan = fetch_mystery_box_plan(&transport, &job, "plan-1")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(plan.id, "plan-1");
+        let summary = open_mystery_box_plan(&transport, &job, "plan-1")
+            .await
+            .unwrap();
+        assert_eq!(summary.stopped, "done");
+        assert_eq!(summary.attempts, 1);
+        assert!(summary.error.is_none());
+        assert_eq!(summary.opened.len(), 1);
+        assert!(summary.opened[0].received);
+        assert_eq!(
+            summary.opened[0].prize.as_ref().unwrap().show_name,
+            "5 积分"
+        );
+        let requests = transport.requests();
+        assert_eq!(requests.len(), 4);
+        let open = requests
+            .iter()
+            .find(|r| r.url.path() == "/moat/2001244/n/a/app/interact/mystery_box/open")
+            .unwrap();
+        assert_eq!(open.method, "POST");
+        assert_eq!(
+            open.url.path(),
+            "/moat/2001244/n/a/app/interact/mystery_box/open"
+        );
+        assert_eq!(
+            open.headers.get("Black-Box").map(String::as_str),
+            Some("bb-test-1")
+        );
+        assert_eq!(
+            open.headers.get("Content-Type").map(String::as_str),
+            Some("application/json")
+        );
+        let body: Value = serde_json::from_str(open.body.as_deref().unwrap()).unwrap();
+        assert_eq!(body["plan_id"], "plan-1");
+        assert_eq!(body["channel_source"], "iOS");
+        assert_eq!(body["appver"], "6.10.0");
+        assert_eq!(body["device_id"], "dev-1");
+        let receive = requests
+            .iter()
+            .find(|r| r.url.path() == "/moat/2001244/n/a/app/interact/mystery_box/receive")
+            .unwrap();
+        assert_eq!(receive.body.as_deref(), Some(r#"{"mystery_box_id":"d1"}"#));
+
+        // Unavailable blackbox returns Node's empty-fingerprint error.
+        let no_bb_root = temp_root("mystery-no-bb");
+        let no_bb_job = env_job(
+            &no_bb_root,
+            &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")],
+            1_767_225_600_000,
+        );
+        let err = open_mystery_box_plan(&transport, &no_bb_job, "plan-1")
+            .await
+            .unwrap_err();
+        assert_eq!(err, "未能生成同盾 Black-Box");
+        std::fs::remove_dir_all(root).unwrap();
+        std::fs::remove_dir_all(no_bb_root).unwrap();
+    });
+}
+
+#[test]
+fn group_box_landing_box_and_activity_request_shapes() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let root = temp_root("misc");
+        let job = env_job(
+            &root,
+            &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")],
+            1_767_225_600_000,
+        );
+        let transport = MockTransport::new(|request, _| match request.url.path() {
+            "/moat/2001248/v1/in/group-mystery-box/receive" => ok(json!({
+                "is_drew_lottery": false,
+                "remain_draw_times": 1,
+                "is_received": true
+            })),
+            "/moat/2001244/app/api/mercury/v1/landing-page/boxes" => ok(json!({
+                "result": [{"box_code": "b1", "show_name": "落地盒"}]
+            })),
+            "/moat/2001244/app/api/mercury/v1/landing-page/open-box/batch" => {
+                http_body(500, r#"{"result_code":"error","message":"batch down"}"#.to_string())
+            }
+            "/moat/2001244/app/api/mercury/v1/landing-page/open-box" => ok(json!({
+                "box_code": "b1", "show_name": "1 积分", "prize_type": "points"
+            })),
+            "/moat/2001244/n/a/csd-activity/collection/list" => ok(json!({
+                "blocks": [{"detail": {"activity_collection_id": "a1", "title": "线上活动", "online": true}}],
+                "has_more": false
+            })),
+            "/moat/10086/n/a/csd-activity/collection/my_detail" => ok(json!({"ok": 1})),
+            "/moat/10086/n/a/csd-activity/collection/participation/detail" => ok(json!({
+                "title": "线上活动",
+                "activity_list": [{"activity_id": "s1", "activity_name": "第一场", "start_time": 1700000000, "end_time": 1800000000}]
+            })),
+            "/moat/10086/n/a/csd-activity/collection/detail" => ok(json!({
+                "online": true,
+                "title": "线上活动",
+                "checkin_start_time": 1600000000,
+                "checkin_end_time": 1900000000
+            })),
+            "/moat/10086/n/a/csd-activity/checkin" => ok(json!({
+                "action_result": true,
+                "checkin_credit": 10
+            })),
+            _ => ok(json!({})),
+        });
+
+        let link = parse_group_box_link("g1:123:p1").unwrap();
+        let received = receive_group_box(&transport, &job, &link).await.unwrap();
+        assert!(received.ok);
+        assert!(received.received);
+        assert_eq!(received.remain_times, 1);
+        let request = &transport.requests()[0];
+        assert_eq!(
+            request.url.path(),
+            "/moat/2001248/v1/in/group-mystery-box/receive"
+        );
+        let body: Value = serde_json::from_str(request.body.as_deref().unwrap()).unwrap();
+        assert_eq!(body["group_id"], "g1");
+        assert_eq!(body["mystery_box_instance_id"], "123");
+
+        let boxes = fetch_landing_boxes(&transport, &job).await.unwrap();
+        assert_eq!(boxes.len(), 1);
+        assert_eq!(boxes[0].name, "落地盒");
+        let results = open_landing_boxes(&transport, &job, &boxes).await;
+        assert_eq!(results.len(), 1);
+        assert!(results[0].opened);
+        assert!(results[0].received);
+        assert_eq!(results[0].prize, "1 积分");
+
+        let ids = fetch_online_activity_ids(&transport, &job, 3).await.unwrap();
+        assert_eq!(ids, vec!["a1".to_string()]);
+        let registration = fetch_activity_registration(&transport, &job, "col-1")
+            .await
+            .unwrap();
+        assert!(registration.registered);
+        assert!(registration.online);
+        assert_eq!(registration.title.as_deref(), Some("线上活动"));
+        assert_eq!(registration.scenes.len(), 1);
+        assert_eq!(registration.check_in_start_at, Some(1_600_000_000_000));
+        let checked = check_in_activity(&transport, &job, "s1").await.unwrap();
+        assert!(checked.ok);
+        assert_eq!(checked.credit, 10);
+
+        let requests = transport.requests();
+        let checkin = requests
+            .iter()
+            .find(|r| r.url.path() == "/moat/10086/n/a/csd-activity/checkin")
+            .unwrap();
+        assert_eq!(checkin.method, "POST");
+        assert_eq!(checkin.url.query(), Some("activity_collection_id=s1"));
+        assert_eq!(checkin.body.as_deref(), Some("{}"));
+        assert_eq!(
+            checkin.headers.get("Content-Type").map(String::as_str),
+            Some("application/json")
+        );
+        let feed = requests
+            .iter()
+            .find(|r| r.url.path() == "/moat/2001244/n/a/csd-activity/collection/list")
+            .unwrap();
+        assert_eq!(feed.method, "GET");
+        let my_detail = requests
+            .iter()
+            .find(|r| r.url.path() == "/moat/10086/n/a/csd-activity/collection/my_detail")
+            .unwrap();
+        assert_eq!(
+            my_detail.url.query(),
+            Some("activity_collection_id=col-1&channel_source=10086")
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    });
+}
+
+// ---------------------------------------------------------------- active session
+
+#[test]
+fn active_session_uses_login_token_renews_once_and_scopes_snapshot() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let _guard = _guard;
+    rt.block_on(async {
+        let root = temp_root("session");
+        let now = 1_767_225_600_000i64;
+        let profile_dir = root.join("profiles").join("profile-1");
+        let data_dir = profile_dir.join("vehicle-1");
+        let db_dir = root.join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::create_dir_all(&db_dir).unwrap();
+        let transport = MockTransport::new(move |request, idx| {
+            if idx == 0 {
+                return http_body(
+                    401,
+                    json!({"resultCode": "0002", "resultMsg": "token invalid"}).to_string(),
+                );
+            }
+            (snapshot_transport().handler)(request, idx)
+        });
+        let mut job = WelfareJob::new(
+            profile_dir.clone(),
+            data_dir.clone(),
+            db_dir.clone(),
+            env(&[("NIO_CHECKIN_ACCESS_TOKEN", "tok_env_should_be_ignored")]),
+            Some("profile-1".to_string()),
+            None,
+            now,
+        );
+        job.login = Some(session_login());
+        let renew_calls = Arc::new(AtomicUsize::new(0));
+        let counter = renew_calls.clone();
+        job.renew = Some(RenewHook::new(move |prior| {
+            let counter = counter.clone();
+            Box::pin(async move {
+                counter.fetch_add(1, Ordering::SeqCst);
+                assert_eq!(prior.token, "tok_session_old_1234567890");
+                Some(WebLogin {
+                    token: "tok_session_new_1234567890".into(),
+                    expires_at: None,
+                    user_id: "user-1".into(),
+                    partition: None,
+                })
+            })
+        }));
+        let snapshot = run_welfare_once_with(&job, &transport).await.unwrap();
+        assert!(snapshot.ok);
+        assert_eq!(renew_calls.load(Ordering::SeqCst), 1);
+        let requests = transport.requests();
+        assert_eq!(requests.len(), 9);
+        assert_eq!(
+            requests[0].headers.get("Authorization").map(String::as_str),
+            Some("Bearer tok_session_old_1234567890")
+        );
+        for request in &requests[1..] {
+            assert_eq!(
+                request.headers.get("Authorization").map(String::as_str),
+                Some("Bearer tok_session_new_1234567890")
+            );
+            assert!(!request.url.as_str().contains("tok_env_should_be_ignored"));
+            assert!(!request
+                .headers
+                .keys()
+                .any(|key| key.eq_ignore_ascii_case("cookie")));
+        }
+        assert_eq!(
+            requests[1].headers.get("User-Agent").map(String::as_str),
+            Some(nio_mated::checkin::DEFAULT_USER_AGENT)
+        );
+        let written = read_json(&profile_dir.join("welfare.json"));
+        assert_eq!(written["snapshot"]["ok"], true);
+        assert!(!data_dir.join("welfare.json").exists());
+        std::fs::remove_dir_all(root).unwrap();
+        drop(_guard);
+    });
+}
+
+#[test]
+fn active_session_without_login_fails_before_request() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let root = temp_root("session-no-login");
+        let transport = MockTransport::new(|_, _| ok(json!({})));
+        let job = WelfareJob::new(
+            root.clone(),
+            root.clone(),
+            root.clone(),
+            env(&[]),
+            Some("profile-1".to_string()),
+            None,
+            1_767_225_600_000,
+        );
+        let err = fetch_welfare_snapshot_with(&transport, &job, job.now)
+            .await
+            .unwrap_err();
+        assert_eq!(err, "请先登录蔚来账号");
+        assert!(transport.requests().is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    });
+}
+
+// ---------------------------------------------------------------- HTTP routes
+
+struct WsFixture {
+    base: PathBuf,
+    ws: DaemonWorkspace,
+}
+
+fn ws_fixture(env_content: &str) -> WsFixture {
+    let root = temp_root("ws");
+    let base = root.join("data");
+    std::fs::create_dir_all(&base).unwrap();
+    let env_file = root.join("config.env");
+    std::fs::write(&env_file, env_content).unwrap();
+    let store = Store::open_file(&base.join("nio-mate.db")).unwrap();
+    let ws = DaemonWorkspace::new_with_data_dir(
+        Arc::new(StoreWorkspace::new(store, "p", "v")),
+        env_file,
+        root.join("card-layout.json"),
+        base.clone(),
+    );
+    WsFixture { base, ws }
+}
+
+fn get_req(path: &str) -> WorkspaceRequest {
+    WorkspaceRequest {
+        method: "GET".into(),
+        path: path.into(),
+        query: String::new(),
+        headers: vec![],
+        body: vec![],
+        scope: None,
+    }
+}
+
+fn post_req(path: &str) -> WorkspaceRequest {
+    WorkspaceRequest {
+        method: "POST".into(),
+        path: path.into(),
+        query: String::new(),
+        headers: vec![],
+        body: vec![],
+        scope: None,
+    }
+}
+
+#[test]
+fn welfare_routes_get_snapshot_and_refresh_success_error() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let _guard = _guard;
+    rt.block_on(async {
+        let f = ws_fixture("");
+        let res = f.ws.serve(get_req("/api/welfare")).await;
+        assert_eq!(res.status, 200);
+        let body: Value = serde_json::from_slice(&res.body).unwrap();
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["welfare"], Value::Null);
+
+        std::fs::write(
+            f.base.join("welfare.json"),
+            json!({"snapshot": {"ok": true, "at": 42, "tasks": [], "center": {}, "auto": {}}})
+                .to_string(),
+        )
+        .unwrap();
+        let res = f.ws.serve(get_req("/api/welfare")).await;
+        assert_eq!(res.status, 200);
+        let body: Value = serde_json::from_slice(&res.body).unwrap();
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["welfare"]["at"], 42);
+        assert_eq!(body["welfare"]["center"]["tasks"], json!([]));
+
+        // Refresh without login fails with Node's 400 error shape.
+        let res = f.ws.serve(post_req("/api/welfare/refresh")).await;
+        assert_eq!(res.status, 400);
+        let body: Value = serde_json::from_slice(&res.body).unwrap();
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"], "请先登录蔚来账号或配置签到 Token");
+
+        // Refresh with env token + loopback gateway serves Rust directly (no sidecar proxy).
+        let (gateway_url, gateway_reqs, gateway_handle) = spawn_server(7, |_, _| {
+            (200, r#"{"result_code":"success","data":{}}"#.to_string())
+        })
+        .await;
+        let (sidecar_url, sidecar_reqs, sidecar_handle) =
+            spawn_server(1, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
+        let env_content = format!(
+            "NIO_CHECKIN_ACCESS_TOKEN=tok_welfare_1234567890\nNIO_WELFARE_GATEWAY_ORIGIN={gateway_url}\n"
+        );
+        let mut f2 = ws_fixture(&env_content);
+        f2.ws.sidecar_url = Some(sidecar_url);
+        let res = f2.ws.serve(post_req("/api/welfare/refresh")).await;
+        assert_eq!(res.status, 200);
+        let body: Value = serde_json::from_slice(&res.body).unwrap();
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["welfare"]["ok"], true);
+        assert!(body["welfare"]["at"].as_i64().unwrap() > 0);
+        assert_eq!(body["welfare"]["auto"]["claimedRecordIds"], json!([]));
+        gateway_handle.await.unwrap();
+        sidecar_handle.await.unwrap();
+        let gateway_requests = gateway_reqs.lock().unwrap().clone();
+        assert_eq!(gateway_requests.len(), 7);
+        assert!(gateway_requests[0].starts_with("GET /moat/10086/n/c/user/checkin/info "));
+        assert!(gateway_requests[0]
+            .to_lowercase()
+            .contains("authorization: bearer tok_welfare_1234567890"));
+        let sidecar_requests = sidecar_reqs.lock().unwrap().clone();
+        assert_eq!(sidecar_requests.len(), 1);
+        assert!(sidecar_requests[0].starts_with("POST /__internal/fetch-log "));
+        assert!(sidecar_requests[0].contains(r#""slot":"welfare""#));
+        assert_eq!(
+            read_json(&f2.base.join("welfare.json"))["snapshot"]["ok"],
+            true
+        );
+
+        // Gateway failure surfaces as 400 {ok:false,error}.
+        let (error_url, _, error_handle) =
+            spawn_server(4, |_, _| (500, r#"{"result_code":"error"}"#.to_string())).await;
+        let env_error = format!(
+            "NIO_CHECKIN_ACCESS_TOKEN=tok_welfare_1234567890\nNIO_WELFARE_GATEWAY_ORIGIN={error_url}\n"
+        );
+        let f3 = ws_fixture(&env_error);
+        let res = f3.ws.serve(post_req("/api/welfare/refresh")).await;
+        error_handle.await.unwrap();
+        assert_eq!(res.status, 400);
+        let body: Value = serde_json::from_slice(&res.body).unwrap();
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"], "福利接口 HTTP 500");
+        drop(f);
+        drop(f2);
+        drop(f3);
+        drop(_guard);
+    });
+}
+
+#[test]
+fn welfare_routes_scope_to_account_dir_and_fetch_log_reports_running() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let _guard = _guard;
+    rt.block_on(async {
+        let f = ws_fixture("");
+        let profile_dir = f.base.parent().unwrap().join("profiles/profile-9");
+        std::fs::create_dir_all(profile_dir.join("vehicle-9")).unwrap();
+        std::fs::write(
+            profile_dir.join("welfare.json"),
+            json!({"ok": true, "at": 77, "center": {}, "auto": {}}).to_string(),
+        )
+        .unwrap();
+        let res =
+            f.ws.serve(WorkspaceRequest {
+                method: "GET".into(),
+                path: "/api/welfare".into(),
+                query: String::new(),
+                headers: vec![],
+                body: vec![],
+                scope: Some(WorkspaceScope {
+                    profile: "profile-9".into(),
+                    vehicle_id: Some("vehicle-9".into()),
+                    cars: vec![],
+                    login: None,
+                }),
+            })
+            .await;
+        assert_eq!(res.status, 200);
+        let body: Value = serde_json::from_slice(&res.body).unwrap();
+        assert_eq!(body["welfare"]["at"], 77);
+
+        let flags = nio_mated::workspace::triggers();
+        flags.welfare.store(true, Ordering::SeqCst);
+        let res = f.ws.serve(get_req("/api/fetch-log")).await;
+        let body: Value = serde_json::from_slice(&res.body).unwrap();
+        assert_eq!(body["running"]["welfare"], true);
+        assert_eq!(body["running"]["all"], true);
+        flags.welfare.store(false, Ordering::SeqCst);
+        let res = f.ws.serve(get_req("/api/fetch-log")).await;
+        let body: Value = serde_json::from_slice(&res.body).unwrap();
+        assert_eq!(body["running"]["welfare"], false);
+        drop(f);
+        drop(_guard);
+    });
+}
+
+#[test]
+fn trigger_welfare_without_scheduler_runs_inline() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let _guard = _guard;
+    rt.block_on(async {
+        let root = temp_root("trigger");
+        let mut job = env_job(
+            &root,
+            &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")],
+            1_767_225_600_000,
+        );
+        job.sidecar_url = Some("http://127.0.0.1:1".to_string());
+        job.env.insert(
+            "NIO_WELFARE_GATEWAY_ORIGIN".to_string(),
+            "http://127.0.0.1:1".to_string(),
+        );
+        let err = trigger_welfare(job).await.unwrap_err();
+        assert!(!err.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+        drop(_guard);
+    });
+}
+
+#[test]
+fn active_session_mystery_group_landing_and_activity_routes_use_login_token() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let root = temp_root("session-misc");
+        let mut job = session_job(
+            &root,
+            &[("NIO_MYSTERY_BOX_BLACKBOX", "bb-session-1")],
+            1_767_225_600_000,
+        );
+        job.sleep = Some(Arc::new(|_| Box::pin(async {})));
+        let transport = MockTransport::new(|request, _| match request.url.path() {
+            "/moat/2001244/n/a/csd-activity/collection/list" => ok(json!({
+                "blocks": [{"detail": {"activity_collection_id": "a1", "title": "线上活动", "online": true}}],
+                "has_more": false
+            })),
+            "/moat/10086/n/a/csd-activity/collection/my_detail" => ok(json!({"ok": 1})),
+            "/moat/10086/n/a/csd-activity/collection/participation/detail" => ok(json!({
+                "title": "线上活动",
+                "activity_list": [{"activity_id": "s1", "activity_name": "第一场", "start_time": 1700000000, "end_time": 1800000000}]
+            })),
+            "/moat/10086/n/a/csd-activity/collection/detail" => ok(json!({
+                "online": true,
+                "title": "线上活动",
+                "checkin_start_time": 1600000000,
+                "checkin_end_time": 1900000000
+            })),
+            "/moat/10086/n/a/csd-activity/checkin" => ok(json!({
+                "action_result": true,
+                "checkin_credit": 10
+            })),
+            "/moat/2001244/n/a/app/interact/lottery/plan_info" => ok(json!({
+                "id": "plan-1",
+                "name": "盲盒",
+                "status": 1,
+                "remain_times": 1
+            })),
+            "/moat/2001244/n/a/app/interact/mystery_box/open" => ok(json!({
+                "drawing_id": "d1",
+                "prize_id": "pz",
+                "show_name": "5 积分",
+                "prize_type": "points",
+                "issue_status": 0
+            })),
+            "/moat/2001244/n/a/app/interact/mystery_box/receive" => ok(json!({"issue_status": 1})),
+            "/moat/2001244/app/api/mercury/v1/landing-page/boxes" => ok(json!({
+                "result": [{"box_code": "b1", "show_name": "落地盒"}]
+            })),
+            "/moat/2001244/app/api/mercury/v1/landing-page/open-box/batch" => {
+                http_body(500, r#"{"result_code":"error","message":"batch down"}"#.to_string())
+            }
+            "/moat/2001244/app/api/mercury/v1/landing-page/open-box" => ok(json!({
+                "box_code": "b1", "show_name": "1 积分", "prize_type": "points"
+            })),
+            "/moat/2001248/v1/in/group-mystery-box/receive" => ok(json!({
+                "is_drew_lottery": false,
+                "remain_draw_times": 1,
+                "is_received": true
+            })),
+            _ => ok(json!({})),
+        });
+        assert_eq!(
+            fetch_online_activity_ids(&transport, &job, 3).await.unwrap(),
+            vec!["a1".to_string()]
+        );
+        let registration = fetch_activity_registration(&transport, &job, "col-1")
+            .await
+            .unwrap();
+        assert!(registration.registered);
+        assert!(registration.online);
+        assert_eq!(registration.scenes.len(), 1);
+        let checked = check_in_activity(&transport, &job, "s1").await.unwrap();
+        assert!(checked.ok);
+        assert!(fetch_mystery_box_plan(&transport, &job, "plan-1")
+            .await
+            .unwrap()
+            .is_some());
+        let summary = open_mystery_box_plan(&transport, &job, "plan-1")
+            .await
+            .unwrap();
+        assert_eq!(summary.stopped, "done");
+        assert_eq!(summary.opened.len(), 1);
+        let boxes = fetch_landing_boxes(&transport, &job).await.unwrap();
+        let opened = open_landing_boxes(&transport, &job, &boxes).await;
+        assert!(opened[0].opened);
+        let link = parse_group_box_link("g1:123:p1").unwrap();
+        assert!(receive_group_box(&transport, &job, &link).await.unwrap().ok);
+
+        let requests = transport.requests();
+        assert!(requests
+            .iter()
+            .any(|request| request.url.path() == "/moat/10086/n/a/csd-activity/collection/detail"));
+        assert!(requests
+            .iter()
+            .any(|request| request.url.path() == "/moat/2001248/v1/in/group-mystery-box/receive"));
+        for request in &requests {
+            assert_eq!(
+                request.headers.get("Authorization").map(String::as_str),
+                Some("Bearer tok_session_old_1234567890"),
+                "route {}",
+                request.url.path()
+            );
+            assert!(!request
+                .headers
+                .keys()
+                .any(|key| key.eq_ignore_ascii_case("cookie")));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    });
+}
+
+#[test]
+fn active_session_refresh_route_renews_once_when_scheduler_inactive() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let _guard = _guard;
+    rt.block_on(async {
+        let (gateway_url, gateway_reqs, gateway_handle) = spawn_server(8, |idx, _| {
+            if idx == 0 {
+                (
+                    401,
+                    json!({"resultCode": "0002", "resultMsg": "token invalid"}).to_string(),
+                )
+            } else {
+                (200, r#"{"result_code":"success","data":{}}"#.to_string())
+            }
+        })
+        .await;
+        let env_content = format!("NIO_WELFARE_GATEWAY_ORIGIN={gateway_url}\n");
+        let f = ws_fixture(&env_content);
+        let renew_calls = Arc::new(AtomicUsize::new(0));
+        let profiles = Arc::new(Mutex::new(Vec::<String>::new()));
+        let counter = renew_calls.clone();
+        let seen = profiles.clone();
+        *f.ws.renew_provider.lock().unwrap() =
+            Some(nio_mated::workspace::RenewProvider::new(move |profile| {
+                let counter = counter.clone();
+                let seen = seen.clone();
+                let profile = profile.to_string();
+                RenewHook::new(move |prior| {
+                    let counter = counter.clone();
+                    let seen = seen.clone();
+                    let profile = profile.clone();
+                    Box::pin(async move {
+                        counter.fetch_add(1, Ordering::SeqCst);
+                        seen.lock().unwrap().push(profile);
+                        assert_eq!(prior.token, "tok_session_old_1234567890");
+                        Some(WebLogin {
+                            token: "tok_session_new_1234567890".into(),
+                            expires_at: None,
+                            user_id: "user-1".into(),
+                            partition: None,
+                        })
+                    })
+                })
+            }));
+        let flags = nio_mated::workspace::triggers();
+        flags.scheduler_active.store(false, Ordering::SeqCst);
+        let res =
+            f.ws.serve(WorkspaceRequest {
+                method: "POST".into(),
+                path: "/api/welfare/refresh".into(),
+                query: String::new(),
+                headers: vec![],
+                body: vec![],
+                scope: Some(WorkspaceScope {
+                    profile: "profile-1".into(),
+                    vehicle_id: Some("vehicle-1".into()),
+                    cars: vec![],
+                    login: Some(session_login()),
+                }),
+            })
+            .await;
+        gateway_handle.await.unwrap();
+        let body: Value = serde_json::from_slice(&res.body).unwrap();
+        assert_eq!(res.status, 200, "{body}");
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["welfare"]["ok"], true);
+        assert_eq!(renew_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(*profiles.lock().unwrap(), vec!["profile-1".to_string()]);
+        let captured = gateway_reqs.lock().unwrap().clone();
+        assert_eq!(captured.len(), 8);
+        assert!(captured[0]
+            .to_lowercase()
+            .contains("authorization: bearer tok_session_old_1234567890"));
+        for request in &captured[1..] {
+            assert!(request
+                .to_lowercase()
+                .contains("authorization: bearer tok_session_new_1234567890"));
+        }
+        let profile_dir = f.base.parent().unwrap().join("profiles/profile-1");
+        assert_eq!(
+            read_json(&profile_dir.join("welfare.json"))["snapshot"]["ok"],
+            true
+        );
+        assert!(!f.base.join("welfare.json").exists());
+        drop(f);
+        drop(_guard);
+    });
+}
+
+#[test]
+fn fetch_log_overlays_rust_welfare_state_on_sidecar_snapshot() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let _guard = _guard;
+    rt.block_on(async {
+        let (sidecar_url, sidecar_reqs, sidecar_handle) = spawn_server(1, |_, _| {
+            (
+                200,
+                json!({
+                    "ok": true, "at": 11, "logCount": 1, "logLimit": 500,
+                    "schedule": {"vehicle": {}, "change": {}, "checkin": {}, "stock_watch": {}, "welfare": {}},
+                    "running": {"all": false, "vehicle": false, "change": false, "checkin": false, "stock_watch": false, "welfare": false},
+                    "logs": [{"id": "1", "slot": "welfare", "level": "success", "message": "福利 · x"}]
+                })
+                .to_string(),
+            )
+        })
+        .await;
+        let mut f = ws_fixture("");
+        f.ws.sidecar_url = Some(sidecar_url);
+        let flags = nio_mated::workspace::triggers();
+        flags.welfare_running.store(true, Ordering::SeqCst);
+        flags.welfare_next_at.store(1_234_567, Ordering::SeqCst);
+        *flags.welfare_schedule_detail.lock().unwrap() =
+            Some("每 30 分钟检查签到与福利任务".to_string());
+        let res = f.ws.serve(get_req("/api/fetch-log")).await;
+        sidecar_handle.await.unwrap();
+        let body: Value = serde_json::from_slice(&res.body).unwrap();
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["logs"][0]["message"], "福利 · x");
+        assert_eq!(body["running"]["welfare"], true);
+        assert_eq!(body["running"]["all"], true);
+        assert_eq!(body["schedule"]["welfare"]["nextAt"], 1_234_567);
+        assert_eq!(body["schedule"]["welfare"]["intervalSec"], 1800);
+        assert_eq!(
+            body["schedule"]["welfare"]["detail"],
+            "每 30 分钟检查签到与福利任务"
+        );
+        assert!(sidecar_reqs.lock().unwrap()[0].starts_with("GET /api/fetch-log "));
+        flags.welfare_running.store(false, Ordering::SeqCst);
+        flags.welfare_next_at.store(0, Ordering::SeqCst);
+        *flags.welfare_schedule_detail.lock().unwrap() = None;
+        drop(f);
+        drop(_guard);
+    });
+}
+
+#[test]
+fn vehicle_config_save_wakes_rust_welfare_scheduler() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let _guard = _guard;
+    rt.block_on(async {
+        let (sidecar_url, sidecar_reqs, sidecar_handle) = spawn_server(1, |_, _| {
+            (
+                200,
+                r#"{"ok":true,"updated":["NIO_WELFARE_AUTO_CLAIM"]}"#.to_string(),
+            )
+        })
+        .await;
+        let mut f = ws_fixture("");
+        f.ws.sidecar_url = Some(sidecar_url);
+        let flags = nio_mated::workspace::triggers();
+        flags.welfare.store(false, Ordering::SeqCst);
+        flags.welfare_pending.lock().unwrap().clear();
+        let res =
+            f.ws.serve(WorkspaceRequest {
+                method: "PUT".into(),
+                path: "/api/config/vehicle".into(),
+                query: String::new(),
+                headers: vec![],
+                body: br#"{"NIO_WELFARE_AUTO_CLAIM":"1"}"#.to_vec(),
+                scope: None,
+            })
+            .await;
+        sidecar_handle.await.unwrap();
+        assert_eq!(res.status, 200);
+        assert!(flags.welfare.load(Ordering::SeqCst));
+        assert_eq!(flags.welfare_pending.lock().unwrap().len(), 1);
+        assert!(sidecar_reqs.lock().unwrap()[0].starts_with("PUT /api/config/vehicle "));
+        flags.welfare.store(false, Ordering::SeqCst);
+        flags.welfare_pending.lock().unwrap().clear();
+        drop(f);
+        drop(_guard);
+    });
+}
+
+#[test]
+fn mystery_box_blackbox_uses_sidecar_internal_route() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let root = temp_root("mystery-sidecar");
+        let (sidecar_url, sidecar_reqs, sidecar_handle) = spawn_server(1, |_, _| {
+            (200, r#"{"ok":true,"blackbox":"bb-sidecar-1"}"#.to_string())
+        })
+        .await;
+        let mut job = env_job(
+            &root,
+            &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")],
+            1_767_225_600_000,
+        );
+        job.sidecar_url = Some(sidecar_url);
+        job.sleep = Some(Arc::new(|_| Box::pin(async {})));
+        let transport = MockTransport::new(|request, _| match request.url.path() {
+            "/moat/2001244/n/a/app/interact/lottery/plan_info" => ok(json!({
+                "id": "plan-1",
+                "name": "盲盒",
+                "status": 1,
+                "remain_times": 1
+            })),
+            "/moat/2001244/n/a/app/interact/mystery_box/open" => ok(json!({
+                "drawing_id": "d1",
+                "prize_id": "pz",
+                "show_name": "5 积分",
+                "prize_type": "points",
+                "issue_status": 0
+            })),
+            "/moat/2001244/n/a/app/interact/mystery_box/receive" => ok(json!({"issue_status": 1})),
+            _ => ok(json!({})),
+        });
+        let summary = open_mystery_box_plan(&transport, &job, "plan-1")
+            .await
+            .unwrap();
+        assert_eq!(summary.stopped, "done");
+        sidecar_handle.await.unwrap();
+        let sidecar_requests = sidecar_reqs.lock().unwrap().clone();
+        assert_eq!(sidecar_requests.len(), 1);
+        assert!(sidecar_requests[0].starts_with("POST /__internal/mystery-box-blackbox "));
+        let body: Value =
+            serde_json::from_str(sidecar_requests[0].split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body, json!({"planId": "plan-1", "channel": "Android"}));
+        let open = transport
+            .requests()
+            .into_iter()
+            .find(|request| request.url.path() == "/moat/2001244/n/a/app/interact/mystery_box/open")
+            .unwrap();
+        assert_eq!(
+            open.headers.get("Black-Box").map(String::as_str),
+            Some("bb-sidecar-1")
+        );
+
+        let err_root = temp_root("mystery-sidecar-err");
+        let (err_url, _, err_handle) = spawn_server(1, |_, _| {
+            (
+                200,
+                r#"{"ok":false,"error":"同盾指纹生成超时"}"#.to_string(),
+            )
+        })
+        .await;
+        let mut err_job = env_job(
+            &err_root,
+            &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")],
+            1_767_225_600_000,
+        );
+        err_job.sidecar_url = Some(err_url);
+        let err_transport = MockTransport::new(|request, _| match request.url.path() {
+            "/moat/2001244/n/a/app/interact/lottery/plan_info" => ok(json!({
+                "id": "plan-1",
+                "name": "盲盒",
+                "status": 1,
+                "remain_times": 1
+            })),
+            _ => ok(json!({})),
+        });
+        let err = open_mystery_box_plan(&err_transport, &err_job, "plan-1")
+            .await
+            .unwrap_err();
+        err_handle.await.unwrap();
+        assert_eq!(err, "同盾指纹生成超时");
+        std::fs::remove_dir_all(root).unwrap();
+        std::fs::remove_dir_all(err_root).unwrap();
+    });
+}
+
+// ---------------------------------------------------------------- loopback server
+
+type ServerHandler = dyn Fn(usize, &str) -> (u16, String) + Send + Sync + 'static;
+
+async fn read_request(socket: &mut tokio::net::TcpStream) -> String {
+    let mut buf = Vec::new();
+    let mut tmp = [0u8; 2048];
+    loop {
+        let n = socket.read(&mut tmp).await.unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&tmp[..n]);
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&buf[..pos]).to_string();
+            let length = head
+                .lines()
+                .find_map(|line| {
+                    let lower = line.to_ascii_lowercase();
+                    lower
+                        .strip_prefix("content-length:")
+                        .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                })
+                .unwrap_or(0);
+            if buf.len() >= pos + 4 + length {
+                break;
+            }
+        }
+    }
+    String::from_utf8_lossy(&buf).to_string()
+}
+
+async fn spawn_server(
+    expected: usize,
+    handler: impl Fn(usize, &str) -> (u16, String) + Send + Sync + 'static,
+) -> (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let captured_clone = captured.clone();
+    let handler: Arc<ServerHandler> = Arc::new(handler);
+    let handle = tokio::spawn(async move {
+        for idx in 0..expected {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
+            let request = read_request(&mut socket).await;
+            captured_clone.lock().unwrap().push(request.clone());
+            let (status, body) = handler(idx, &request);
+            let response = format!(
+                "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+            let _ = socket.shutdown().await;
+        }
+    });
+    (
+        format!("http://127.0.0.1:{}", addr.port()),
+        captured,
+        handle,
+    )
+}
