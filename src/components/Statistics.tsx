@@ -66,6 +66,7 @@ export function Statistics({ stats }: { stats: VehicleStatistics }) {
     { label: "换电", value: times(total.swapCount), note: total.swapCount ? `平均每次 ${money(total.swapCost / total.swapCount)}` : "暂无记录" },
     { label: "充电", value: times(total.chargeCount), note: total.chargeCount ? `约 ${number(total.chargeEnergyKwh, 1)} kWh` : "暂无记录" },
     { label: "补能费用", value: money(cost), note: `换电 ${money(total.swapCost)} · 充电 ${money(total.chargeCost)}` },
+    ...(total.parkingCost > 0 ? [{ label: "停车费", value: money(total.parkingCost), note: "按围栏的停车规则估算" }] : []),
     { label: "里程增长", value: driven === null ? "—" : km(driven), note: "来自里程表，从开始使用本应用算起" },
     { label: "已记录行程", value: times(total.driveCount), note: total.driveCount ? `${km(total.driveDistanceKm)} · ${number(total.driveMinutes / 60, 1)} 小时` : "暂无记录" },
     { label: "平均能耗", value: total.driveDistanceKm >= 1 && total.driveEnergyKwh > 0
@@ -107,10 +108,10 @@ export function Statistics({ stats }: { stats: VehicleStatistics }) {
     <details className="stat-table">
       <summary>查看数据表</summary>
       <div><table>
-        <thead><tr>{[year ? "月份" : "年份", "换电", "换电费用", "充电", "充电费用", "行程", "行程里程"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
+        <thead><tr>{[year ? "月份" : "年份", "换电", "换电费用", "充电", "充电费用", "停车费", "行程", "行程里程"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
         <tbody>{buckets.map(row => <tr key={row.label}>
           <th scope="row">{row.label}</th><td>{number(row.swapCount)}</td><td>{money(row.swapCost)}</td><td>{number(row.chargeCount)}</td>
-          <td>{money(row.chargeCost)}</td><td>{number(row.driveCount)}</td><td>{km(row.driveDistanceKm)}</td>
+          <td>{money(row.chargeCost)}</td><td>{money(row.parkingCost)}</td><td>{number(row.driveCount)}</td><td>{km(row.driveDistanceKm)}</td>
         </tr>)}</tbody>
       </table></div>
     </details>

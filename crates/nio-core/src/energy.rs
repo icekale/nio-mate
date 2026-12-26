@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::parking::ParkingRule;
 use crate::tariff::{average_price, Tariff};
 use crate::vehicle_log::{
     haversine_meters, is_valid_gps, js_round, state_of_position, VehicleLogPosition,
@@ -152,6 +153,8 @@ pub struct GeofenceRecord {
     /// Time-of-use prices; when empty `cost_per_kwh` always applies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tariffs: Vec<Tariff>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parking: Option<ParkingRule>,
     pub notes: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
@@ -557,6 +560,7 @@ mod tests {
             cost_per_minute: 0.0,
             session_fee: 0.0,
             tariffs: Vec::new(),
+            parking: None,
             notes: None,
             created_at: 1,
             updated_at: 1,

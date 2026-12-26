@@ -7,6 +7,7 @@ export interface MonthStatistics {
   chargeCost: number;
   swapCount: number;
   swapCost: number;
+  parkingCost: number;
   driveCount: number;
   driveDistanceKm: number;
   driveMinutes: number;
@@ -45,6 +46,7 @@ function merge(month: string, rows: MonthStatistics[]): MonthStatistics {
     chargeCost: sum(row => row.chargeCost),
     swapCount: sum(row => row.swapCount),
     swapCost: sum(row => row.swapCost),
+    parkingCost: sum(row => row.parkingCost),
     driveCount: sum(row => row.driveCount),
     driveDistanceKm: sum(row => row.driveDistanceKm),
     driveMinutes: sum(row => row.driveMinutes),
