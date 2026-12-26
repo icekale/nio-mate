@@ -1082,7 +1082,16 @@ impl DaemonWorkspace {
         let scope = request.scope.as_ref();
         let logged_in = scope.is_some();
         let cars = scope
-            .map(|s| serde_json::to_value(&s.cars).unwrap_or_else(|_| json!([])))
+            .map(|s| {
+                let car = |car: &nio_auth::NioCar| {
+                    let image = car.image_path(&s.profile);
+                    json!(nio_auth::NioCar {
+                        image,
+                        ..car.clone()
+                    })
+                };
+                s.cars.iter().map(car).collect()
+            })
             .unwrap_or_else(|| json!([]));
         let vehicle_id = scope.and_then(|s| s.vehicle_id.clone());
         let car = vehicle_id.as_deref().and_then(|id| {
@@ -1759,6 +1768,14 @@ impl WorkspaceHandler for DaemonWorkspace {
     ) -> Pin<Box<dyn Future<Output = WorkspaceResponse> + Send>> {
         if let Some(response) = self.handle_vehicle_photos(&request) {
             return Box::pin(async move { response });
+        }
+        if request.path.starts_with("/api/car-images/") {
+            let data_dir = self.data_dir.clone();
+            return Box::pin(async move {
+                crate::car_images::handle(&request, &data_dir)
+                    .await
+                    .unwrap_or_else(|| json_response(404, json!({})))
+            });
         }
         if request.path == "/api/auth-slots" || request.path == "/api/quick-auth" {
             let ctx = self.quick_auth_context(&request);

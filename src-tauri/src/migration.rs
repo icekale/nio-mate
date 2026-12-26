@@ -272,6 +272,7 @@ mod tests {
                 id: "v1".into(),
                 name: "我的车".into(),
                 model: None,
+                image: None,
             }],
             vehicle_id: Some("v1".into()),
             last_renewed_at: None,

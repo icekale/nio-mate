@@ -112,3 +112,42 @@ async fn requests_follow_the_signed_in_account_and_selected_car_without_a_restar
     assert_eq!(shown["path"], json!(expected.to_string_lossy()));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_login_saved_without_car_pictures_reads_the_vehicle_list_at_startup() {
+    let root = std::env::temp_dir().join(format!("nio-pictures-{}", nio_auth::random_uuid()));
+    let config = DaemonConfig {
+        port: 17861,
+        data_dir: root.join("data"),
+        keys_dir: root.join("keys"),
+        web_dir: root.join("web"),
+        web_password: String::new(),
+        profile: "default".into(),
+        vehicle_id: "default".into(),
+        login_gateway: nio_mated::login::GATEWAY.into(),
+    };
+    let next_check = |image: Option<&str>| {
+        for dir in [&config.data_dir, &config.keys_dir] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let mut saved = account("v1");
+        saved.next_at = T0;
+        saved.login.cars = vec![nio_auth::NioCar {
+            id: "v1".into(),
+            name: "ES9".into(),
+            model: None,
+            image: image.map(str::to_string),
+        }];
+        let store = nio_auth::DockerAccountStore::open(
+            config.data_dir.join("session.enc"),
+            config.keys_dir.join("session.key"),
+        );
+        store.unwrap().write(Some(&saved)).unwrap();
+        let state = nio_mated::build_daemon_state(&config).unwrap();
+        let core = state.core.lock().unwrap();
+        core.session.account().unwrap().next_at
+    };
+    assert_eq!(next_check(None), 0);
+    assert_eq!(next_check(Some("https://cdn-app.nio.com/a.png")), T0);
+    std::fs::remove_dir_all(root).unwrap();
+}

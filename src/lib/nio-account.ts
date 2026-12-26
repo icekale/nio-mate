@@ -2,6 +2,8 @@ export interface NioCar {
   id: string;
   name: string;
   model?: string;
+  /** 蔚来返回的实车图，由本机服务提供 */
+  image?: string;
 }
 
 export interface AccountStatus {

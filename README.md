@@ -134,7 +134,7 @@ docker compose -f apps/session/compose.yaml up -d --build
 
 默认只绑定 `127.0.0.1:17861`。如需在局域网访问，把 `apps/session/compose.yaml` 的端口改为 `"0.0.0.0:17861:17861"`，并在 `.env` 设置 `NIO_WEB_PASSWORD`（建议同时放在 HTTPS 反向代理后）。未设置密码时不会改变本机访问行为；设置后所有页面和接口都需要先输入访问密码，会话以 HttpOnly Cookie 保存 30 天。同一来源地址输错 10 次后，10 分钟内不能再试。
 
-登录页和看板的设计变量集中在 `apps/web/tokens.css`。车辆配图使用蔚来公开的车型示意图，颜色与配置以实车为准。[官网车型图](https://www.nio.cn/) · [蔚来标志](https://www.nio.cn/cdn-static/mynio/nextjs/images/icons/nio-logo-white.svg) · [ES6 登录页背景](https://cdn-public.nio.com/www-nio-cn/admin-file-upload/2/2026-04-02/3a47c6/top-hero-mobile.jpg)
+登录页和看板的设计变量集中在 `apps/web/tokens.css`。车辆配图优先使用蔚来为每辆车返回的图片，颜色和轮圈与实车一致；没有图片时使用蔚来公开的车型示意图，颜色与配置以实车为准。[官网车型图](https://www.nio.cn/) · [蔚来标志](https://www.nio.cn/cdn-static/mynio/nextjs/images/icons/nio-logo-white.svg) · [ES6 登录页背景](https://cdn-public.nio.com/www-nio-cn/admin-file-upload/2/2026-04-02/3a47c6/top-hero-mobile.jpg)
 
 ### 本地前端开发
 

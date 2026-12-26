@@ -502,6 +502,9 @@ async fn handle_workspace(
             .map(|(_, v)| v.into_owned())
             .as_deref()
             == key.as_deref();
+    // The path of a car picture names its car, and the list shows every car of the account.
+    let bound_photo =
+        bound_photo || (method == Method::GET && path.starts_with("/api/car-images/"));
     // Desktop main-window requests use the currently selected vehicle implicitly. Explicit
     // X-Vehicle headers (iframe modules / after a switch) must still match the active scope.
     if let Some(requested) = x_vehicle {

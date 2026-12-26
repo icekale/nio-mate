@@ -307,6 +307,7 @@ async fn statistics_can_cover_every_car_of_the_account() {
         id: id.into(),
         name: name.into(),
         model: None,
+        image: None,
     };
     let handler = StoreWorkspace::new(store, "p", "a");
     let response = handler

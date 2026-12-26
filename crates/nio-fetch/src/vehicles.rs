@@ -1,6 +1,7 @@
 use crate::errors::{classify_vehicle_api_failure, NioError};
 use nio_auth::NioCar;
 use serde_json::Value;
+use url::Url;
 
 fn model_from_labels(labels: &str) -> Option<String> {
     let upper = labels.to_uppercase();
@@ -44,6 +45,13 @@ fn string_or_empty(value: Option<&Value>) -> String {
         Some(Value::Bool(b)) => b.to_string(),
         _ => String::new(),
     }
+}
+
+/// The daemon downloads this address, so only NIO's own servers count.
+fn picture_url(value: Option<&Value>) -> Option<String> {
+    let url = Url::parse(value?.as_str()?).ok()?;
+    let from_nio = url.scheme() == "https" && url.host_str()?.ends_with(".nio.com");
+    from_nio.then(|| url.to_string())
 }
 
 /// Mirrors `discoverVehicles` parsing once the HTTP response body is available.
@@ -112,6 +120,7 @@ pub fn discover_vehicles_from_payload(
             id: id.to_string(),
             name,
             model,
+            image: picture_url(car.get("image")),
         });
     }
     Ok(cars)

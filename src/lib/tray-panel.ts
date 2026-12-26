@@ -2,6 +2,7 @@ export interface TrayDashboardCar {
   id: string;
   name: string;
   model?: string;
+  image?: string;
 }
 
 export type TraySlotScheduleState = {
