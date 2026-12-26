@@ -293,6 +293,7 @@ fn poll_vehicle_renews_and_persists_with_mock_transport() {
         vehicle_id: "vehicle-1".into(),
         sidecar: nio_mated::sidecar::SidecarRunner::from_env(),
     };
+    let outcome_vehicle = account.login.vehicle_id.clone();
     let state = nio_api::build_state(
         nio_api::SessionCore::memory(Some(account)),
         "",
@@ -359,6 +360,20 @@ fn poll_vehicle_renews_and_persists_with_mock_transport() {
         "renewed-token-123456"
     );
     assert!(root.join("data/data/vehicle.json").exists());
+    let log_dir = nio_mated::vehicle_extra::resolve_extra_data_dir(
+        &root.join("data/data"),
+        &config.profile,
+        outcome_vehicle.as_deref(),
+    );
+    let logs = nio_mated::fetch_log::read_logs(&log_dir);
+    let entry = logs.last().unwrap();
+    assert_eq!(entry["slot"], "vehicle");
+    assert_eq!(entry["level"], "success");
+    assert_eq!(
+        entry["message"],
+        "采样 2023-11-15 06:15:00 · 电量 88% · 标准续航 500km · 实际 450km · 里程 20,000km"
+    );
+    assert_eq!(entry["detail"]["sampleTime"], "2023-11-14T22:15:00Z");
     assert!(root.join("data/data/history.json").exists());
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -24,8 +24,26 @@ pub struct PendingStockWatch {
     pub target_id: Option<String>,
 }
 
+/// Next run of one poller slot, shown by `/api/fetch-log` and the tray.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SlotSchedule {
+    pub next_at: Option<i64>,
+    pub interval_sec: Option<i64>,
+    pub detail: Option<String>,
+}
+
+pub fn set_schedule(slot: &Mutex<SlotSchedule>, next: SlotSchedule) {
+    if let Ok(mut current) = slot.lock() {
+        *current = next;
+    }
+}
+
 pub struct Triggers {
     pub vehicle: AtomicBool,
+    pub vehicle_running: AtomicBool,
+    pub vehicle_schedule: Mutex<SlotSchedule>,
+    pub change_schedule: Mutex<SlotSchedule>,
+    pub checkin_schedule: Mutex<SlotSchedule>,
     pub change: AtomicBool,
     pub change_running: AtomicBool,
     pub checkin: AtomicBool,
@@ -75,6 +93,10 @@ impl Default for Triggers {
     fn default() -> Self {
         Self {
             vehicle: AtomicBool::new(false),
+            vehicle_running: AtomicBool::new(false),
+            vehicle_schedule: Mutex::default(),
+            change_schedule: Mutex::default(),
+            checkin_schedule: Mutex::default(),
             change: AtomicBool::new(false),
             change_running: AtomicBool::new(false),
             checkin: AtomicBool::new(false),
@@ -385,7 +407,7 @@ fn tray_env(env_file: &Path) -> BTreeMap<String, String> {
     env
 }
 
-fn poll_label(reason: &str) -> &'static str {
+pub(crate) fn poll_label(reason: &str) -> &'static str {
     match reason {
         "driving" => "行驶中",
         "day" => "白天",
@@ -395,8 +417,13 @@ fn poll_label(reason: &str) -> &'static str {
     }
 }
 
-fn empty_slot_schedule() -> Value {
-    json!({"nextAt": null, "intervalSec": null, "detail": null})
+fn slot_schedule_snapshot(slot: &Mutex<SlotSchedule>) -> Value {
+    let current = slot.lock().map(|s| s.clone()).unwrap_or_default();
+    json!({
+        "nextAt": current.next_at,
+        "intervalSec": current.interval_sec,
+        "detail": current.detail,
+    })
 }
 
 fn welfare_running(flags: &Triggers) -> bool {
@@ -462,7 +489,8 @@ impl RustRunning {
 
 fn rust_running(flags: &Triggers) -> RustRunning {
     RustRunning {
-        vehicle: flags.vehicle.load(Ordering::Relaxed),
+        vehicle: flags.vehicle.load(Ordering::Relaxed)
+            || flags.vehicle_running.load(Ordering::Relaxed),
         change: flags.change.load(Ordering::Relaxed)
             || flags.change_running.load(Ordering::Relaxed),
         checkin: flags.checkin.load(Ordering::Relaxed)
@@ -1105,9 +1133,9 @@ impl DaemonWorkspace {
                     "changeIntervalSec": nio_fetch::poll::change_poll_interval_sec(&env),
                 },
                 "schedule": {
-                    "vehicle": empty_slot_schedule(),
-                    "change": empty_slot_schedule(),
-                    "checkin": empty_slot_schedule(),
+                    "vehicle": slot_schedule_snapshot(&flags.vehicle_schedule),
+                    "change": slot_schedule_snapshot(&flags.change_schedule),
+                    "checkin": slot_schedule_snapshot(&flags.checkin_schedule),
                     "welfare": welfare_schedule_snapshot(flags),
                 },
                 "running": {
@@ -1464,9 +1492,9 @@ impl DaemonWorkspace {
         let data_dir =
             crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
         let schedule = json!({
-            "vehicle": empty_slot_schedule(),
-            "change": empty_slot_schedule(),
-            "checkin": empty_slot_schedule(),
+            "vehicle": slot_schedule_snapshot(&flags.vehicle_schedule),
+            "change": slot_schedule_snapshot(&flags.change_schedule),
+            "checkin": slot_schedule_snapshot(&flags.checkin_schedule),
             "stock_watch": stock_watch_schedule_snapshot(flags),
             "welfare": welfare_schedule_snapshot(flags),
         });

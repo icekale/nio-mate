@@ -10,6 +10,7 @@ pub mod sidecar;
 pub mod stock_watch;
 pub mod vehicle_alerts;
 pub mod vehicle_extra;
+pub mod vehicle_log;
 pub mod vehicle_photos;
 pub mod welfare;
 pub mod workspace;

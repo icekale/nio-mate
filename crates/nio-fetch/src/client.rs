@@ -66,9 +66,16 @@ impl Transport for ReqwestTransport {
         if let Some(body) = request.body {
             builder = builder.body(body);
         }
-        let response = builder.send().await.map_err(|e| e.to_string())?;
+        let response = builder
+            .send()
+            .await
+            .map_err(|e| e.without_url().to_string())?;
         let status = response.status().as_u16();
-        let body = response.bytes().await.map_err(|e| e.to_string())?.to_vec();
+        let body = response
+            .bytes()
+            .await
+            .map_err(|e| e.without_url().to_string())?
+            .to_vec();
         Ok(HttpResponse { status, body })
     }
 }
