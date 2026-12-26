@@ -1,9 +1,22 @@
 //! Small things the owner enters for one car: the parking spot and the journeys.
 
 use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{Result, Store, StoreError};
+
+/// Several days of driving under one name; the trips themselves are looked up by date.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Journey {
+    pub id: String,
+    pub name: String,
+    /// First and last day, `YYYY-MM-DD`.
+    pub from: String,
+    pub to: String,
+    #[serde(default)]
+    pub note: String,
+}
 
 impl Store {
     pub fn read_document(
@@ -49,6 +62,42 @@ impl Store {
             params![profile, vehicle_id, name, value.to_string(), now],
         )?;
         Ok(())
+    }
+
+    /// The whole list is replaced; `None` when an entry is invalid.
+    pub fn save_journeys(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        journeys: Vec<Journey>,
+        now: i64,
+    ) -> Result<Vec<Journey>> {
+        let day = |text: &str| {
+            text.len() == 10
+                && nio_core::day_bounds_from_key(text, nio_core::SHANGHAI_OFFSET_MS).is_some()
+        };
+        let valid = journeys.iter().all(|journey| {
+            let name = journey.name.trim().chars().count();
+            (1..=40).contains(&name)
+                && (1..=64).contains(&journey.id.len())
+                && journey.note.chars().count() <= 500
+                && day(&journey.from)
+                && day(&journey.to)
+                && journey.from <= journey.to
+        });
+        if !valid || journeys.len() > 500 {
+            return Err(StoreError::Invalid("旅途信息无效".to_string()));
+        }
+        let value = serde_json::to_value(&journeys).unwrap_or_default();
+        self.write_document(profile, vehicle_id, "journeys", Some(&value), now)?;
+        Ok(journeys)
+    }
+
+    pub fn journeys(&self, profile: &str, vehicle_id: &str) -> Result<Vec<Journey>> {
+        let saved = self.read_document(profile, vehicle_id, "journeys")?;
+        Ok(saved
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default())
     }
 
     /// Saves where the car stands together with a level, a number or a photo.

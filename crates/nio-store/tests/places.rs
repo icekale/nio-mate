@@ -83,3 +83,23 @@ fn a_parking_spot_is_outdated_once_the_car_moves() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn journeys_need_a_name_and_real_days() {
+    let (store, dir) = store("journeys");
+    let journey = |name: &str, from: &str, to: &str| nio_store::documents::Journey {
+        id: "j1".into(),
+        name: name.into(),
+        from: from.into(),
+        to: to.into(),
+        note: String::new(),
+    };
+    let save = |entry| store.save_journeys("p", "v", vec![entry], 1);
+    assert!(save(journey(" ", "2026-10-01", "2026-10-03")).is_err());
+    assert!(save(journey("Trip", "2026-10-03", "2026-10-01")).is_err());
+    assert!(save(journey("Trip", "2026-10-1", "2026-10-03")).is_err());
+    save(journey("Trip", "2026-10-01", "2026-10-03")).unwrap();
+    assert_eq!(store.journeys("p", "v").unwrap()[0].name, "Trip");
+    assert!(store.journeys("p", "other").unwrap().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
