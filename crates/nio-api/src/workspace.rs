@@ -98,7 +98,7 @@ fn json_response(status: u16, body: Value) -> WorkspaceResponse {
     WorkspaceResponse::json(status, body)
 }
 
-const GEOFENCE_FIELDS: [&str; 8] = [
+const GEOFENCE_FIELDS: [&str; 9] = [
     "name",
     "lat",
     "lng",
@@ -106,6 +106,7 @@ const GEOFENCE_FIELDS: [&str; 8] = [
     "costPerKwh",
     "costPerMinute",
     "sessionFee",
+    "tariffs",
     "notes",
 ];
 

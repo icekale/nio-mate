@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::tariff::{average_price, Tariff};
 use crate::vehicle_log::{
     haversine_meters, is_valid_gps, js_round, state_of_position, VehicleLogPosition,
 };
@@ -148,6 +149,9 @@ pub struct GeofenceRecord {
     pub cost_per_kwh: f64,
     pub cost_per_minute: f64,
     pub session_fee: f64,
+    /// Time-of-use prices; when empty `cost_per_kwh` always applies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tariffs: Vec<Tariff>,
     pub notes: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
@@ -443,6 +447,33 @@ pub fn calculate_geofence_cost(
     round2(energy * kwh_rate + minutes * minute_rate + fee)
 }
 
+/// Like [`calculate_geofence_cost`], with the fence's time-of-use prices applied to the session.
+pub fn session_geofence_cost(
+    fence: &GeofenceRecord,
+    energy_kwh: Option<f64>,
+    duration_min: Option<i64>,
+    start_at: i64,
+    end_at: Option<i64>,
+    samples: &[EnergySample],
+) -> f64 {
+    let duration = duration_min.map(|value| value as f64);
+    if fence.tariffs.is_empty() || energy_kwh.is_none() {
+        return calculate_geofence_cost(energy_kwh, duration, fence);
+    }
+    let cost_per_kwh = average_price(
+        &fence.tariffs,
+        fence.cost_per_kwh,
+        start_at,
+        end_at,
+        samples,
+    );
+    let priced = GeofenceRecord {
+        cost_per_kwh,
+        ..fence.clone()
+    };
+    calculate_geofence_cost(energy_kwh, duration, &priced)
+}
+
 /// Cost precedence: manual > order > geofence > none.
 pub fn effective_cost(
     manual_cost: Option<f64>,
@@ -525,6 +556,7 @@ mod tests {
             cost_per_kwh: 0.0,
             cost_per_minute: 0.0,
             session_fee: 0.0,
+            tariffs: Vec::new(),
             notes: None,
             created_at: 1,
             updated_at: 1,

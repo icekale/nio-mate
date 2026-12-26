@@ -261,6 +261,20 @@ fn editing_or_deleting_a_geofence_reprices_the_sessions_inside_it() {
         .unwrap();
     assert_eq!((fence.name.as_str(), fence.notes), ("Home", None));
     assert_eq!(cost(), Some(8.0));
+    // The session started at 1970-01-01 08:00 in Shanghai, inside the cheaper period.
+    let tariffs = patch(serde_json::json!({"tariffs": [
+        {"costPerKwh": 0.9, "periods": [{"days": "all", "start": "07:00", "end": "09:00", "costPerKwh": 0.3}]},
+        {"from": "2026-01-01", "costPerKwh": 5, "periods": []}
+    ]}));
+    store
+        .update_geofence("p", "v", "g1", &tariffs, 2)
+        .unwrap()
+        .unwrap();
+    assert_eq!(cost(), Some(3.0));
+    assert_eq!(store.list_geofences("p", "v").unwrap()[0].tariffs.len(), 2);
+    let cleared = patch(serde_json::json!({"tariffs": []}));
+    store.update_geofence("p", "v", "g1", &cleared, 2).unwrap();
+    assert_eq!(cost(), Some(8.0));
     let invalid = patch(serde_json::json!({"radiusM": -1}));
     assert!(store.update_geofence("p", "v", "g1", &invalid, 3).is_err());
     // Another car cannot touch it.
