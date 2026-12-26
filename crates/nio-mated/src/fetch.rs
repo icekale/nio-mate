@@ -3,14 +3,18 @@ use crate::{persist, DaemonConfig};
 use nio_api::{AppState, Phase};
 use nio_auth::{SavedLogin, SessionMachine, WebLogin};
 use nio_fetch::client::{Renewer, SessionClient, Transport};
-use nio_fetch::poll::vehicle_poll_info;
+use nio_fetch::poll::{vehicle_poll_info, VehiclePollInfo};
 use nio_fetch::{vehicle_url, widget_url};
 use nio_store::Store;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+
+/// How long to leave the live status alone after NIO refused it.
+const STATUS_RETRY_MS: i64 = 60 * 60 * 1000;
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -54,27 +58,45 @@ pub struct PollOutcome {
     pub snapshot: nio_fetch::VehicleSnapshot,
     pub renewed: bool,
     pub source: &'static str,
+    /// NIO does not let this login read the live status, only the widget.
+    pub status_refused: bool,
 }
 
-/// Runs one vehicle poll and records its outcome in the vehicle's fetch log.
+/// Which car to poll, and how.
+#[derive(Debug, Clone)]
+pub struct CarPoll {
+    /// `None` polls the selected car.
+    pub vehicle_id: Option<String>,
+    /// `false` keeps frequent drive-tracking samples from flooding the fetch log. Failures are
+    /// always logged.
+    pub log_success: bool,
+    /// `false` goes straight to the widget.
+    pub try_status: bool,
+}
+
+/// Polls the selected car and records the outcome in its fetch log.
 pub async fn poll_vehicle<T: Transport, R: Renewer>(
     config: &DaemonConfig,
     state: &Arc<AppState>,
     transport: &T,
     renewer: &mut R,
 ) -> Result<PollOutcome, String> {
-    poll_vehicle_logged(config, state, transport, renewer, true).await
+    let car = CarPoll {
+        vehicle_id: None,
+        log_success: true,
+        try_status: true,
+    };
+    poll_car(config, state, transport, renewer, &car).await
 }
 
-/// `log_success = false` keeps frequent drive-tracking samples from flooding the fetch log.
-/// Failures are always logged.
-async fn poll_vehicle_logged<T: Transport, R: Renewer>(
+pub async fn poll_car<T: Transport, R: Renewer>(
     config: &DaemonConfig,
     state: &Arc<AppState>,
     transport: &T,
     renewer: &mut R,
-    log_success: bool,
+    car: &CarPoll,
 ) -> Result<PollOutcome, String> {
+    let log_success = car.log_success;
     let log_dir = {
         let core = state.core.lock().unwrap();
         (matches!(core.session.phase, Phase::Idle | Phase::Verifying)
@@ -85,14 +107,16 @@ async fn poll_vehicle_logged<T: Transport, R: Renewer>(
             crate::vehicle_extra::resolve_extra_data_dir(
                 &config.data_dir.join("data"),
                 &account.login.profile,
-                account.login.vehicle_id.as_deref(),
+                car.vehicle_id
+                    .as_deref()
+                    .or(account.login.vehicle_id.as_deref()),
             )
         })
     };
     if let Some(dir) = log_dir.as_deref().filter(|_| log_success) {
         crate::vehicle_log::started(dir);
     }
-    let result = poll_vehicle_inner(config, state, transport, renewer).await;
+    let result = poll_vehicle_inner(config, state, transport, renewer, car).await;
     if let Some(dir) = log_dir.as_deref() {
         match &result {
             Ok((outcome, payload, url)) if log_success => {
@@ -112,6 +136,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     state: &Arc<AppState>,
     transport: &T,
     renewer: &mut R,
+    car: &CarPoll,
 ) -> Result<(PollOutcome, Value, String), String> {
     let now = now_ms();
     let account = {
@@ -127,7 +152,10 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     if matches!(account.result, nio_auth::AccountResult::Reauth) {
         return Err("请先登录蔚来账号".to_string());
     }
-    let login = account.login.clone();
+    let mut login = account.login.clone();
+    if car.vehicle_id.is_some() {
+        login.vehicle_id = car.vehicle_id.clone();
+    }
     let vehicle_id = login
         .vehicle_id
         .clone()
@@ -140,13 +168,17 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
         now_ms: now,
     };
     let headers = BTreeMap::new();
-    let mut source = "status";
-    let mut url = vehicle_url(&vehicle_id)
-        .map_err(|e| e.to_string())?
-        .to_string();
+    let (mut source, url) = if car.try_status {
+        ("status", vehicle_url(&vehicle_id))
+    } else {
+        ("widget", widget_url(&vehicle_id))
+    };
+    let mut url = url.map_err(|e| e.to_string())?.to_string();
+    let mut status_refused = false;
     let mut fetched = client.fetch(&url, "GET", &headers, None, renewer).await;
     if let Err(err) = &fetched {
-        if !err.message.contains("请先登录") {
+        if source == "status" && !err.message.contains("请先登录") {
+            status_refused = err.message.contains("未获授权");
             source = "widget";
             url = widget_url(&vehicle_id)
                 .map_err(|e| e.to_string())?
@@ -234,7 +266,11 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     drop(extra_guard);
     let alert_payload = nio_fetch::normalize_rvs_payload(&payload);
     let alert_dir = extra_dir;
-    let alert_options = crate::vehicle_alerts::DispatchOptions::from_lookup(lookup);
+    let mut alert_options = crate::vehicle_alerts::DispatchOptions::from_lookup(lookup);
+    if login.cars.len() > 1 {
+        let named = login.cars.iter().find(|car| car.id == vehicle_id);
+        alert_options.car = named.map(|car| car.name.clone());
+    }
     crate::vehicle_alerts::evaluate_and_dispatch(
         &alert_dir,
         &alert_payload,
@@ -253,24 +289,29 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     }
 
     {
+        // The pages show this reading for the selected car.
         let mut core = state.core.lock().unwrap();
-        core.session.verification = Some(serde_json::json!({
-            "status": "ok",
-            "at": now,
-            "source": source,
-            "stale": false,
-            "cars": login.cars.len(),
-            "reading": persisted.reading,
-        }));
+        let selected = core.session.account().map(|a| a.login.vehicle_id.clone());
+        if selected == Some(login.vehicle_id.clone()) {
+            core.session.verification = Some(serde_json::json!({
+                "status": "ok",
+                "at": now,
+                "source": source,
+                "stale": false,
+                "cars": login.cars.len(),
+                "reading": persisted.reading,
+            }));
+        }
     }
     let renewed = machine
         .current()
         .is_some_and(|current| current.token != login.token);
     if renewed {
-        let next_login = machine.current().cloned().expect("checked above");
+        let mut next_login = machine.current().cloned().expect("checked above");
         let mut core = state.core.lock().unwrap();
         if let Some(mut next_account) = core.session.account().cloned() {
             if next_account.login.profile == next_login.profile {
+                next_login.vehicle_id = next_account.login.vehicle_id.take();
                 next_account.login = next_login;
                 let _ = core.session.persist(Some(next_account));
                 core.session.notice.clear();
@@ -281,6 +322,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
         snapshot: persisted.snapshot,
         renewed,
         source,
+        status_refused,
     };
     Ok((outcome, alert_payload, url))
 }
@@ -311,6 +353,153 @@ fn last_success(data_dir: &std::path::Path, name: &str) -> Option<i64> {
     (json.get("ok") == Some(&Value::Bool(true)))
         .then(|| json.get("at").and_then(Value::as_i64))
         .flatten()
+}
+
+/// What the polls of one car remember between runs.
+#[derive(Default)]
+struct CarPace {
+    last_attempt_at: Option<i64>,
+    last_logged_at: Option<i64>,
+    status_refused_at: Option<i64>,
+    failures: u32,
+}
+
+struct PollPlan {
+    info: VehiclePollInfo,
+    next_at: i64,
+    log_success: bool,
+    try_status: bool,
+}
+
+impl CarPace {
+    fn plan(&self, mut env: BTreeMap<String, String>, data_dir: &Path, now: i64) -> PollPlan {
+        let poll_info = |env: &BTreeMap<String, String>| {
+            vehicle_poll_info(
+                env,
+                read_vehicle_state(data_dir, now),
+                read_fota(data_dir),
+                now,
+                nio_fetch::poll::shanghai_offset(),
+            )
+        };
+        let mut info = poll_info(&env);
+        env.insert("NIO_DRIVE_TRACKING".to_string(), "0".to_string());
+        let untracked = poll_info(&env);
+        // Tracking steps back to the configured pace while NIO keeps failing.
+        if self.failures >= 3 {
+            info = untracked;
+        }
+        let due = |last: Option<i64>, pause: i64| last.is_none_or(|at| now - at >= pause);
+        // Wait a full interval after failures too: a failed poll leaves no success timestamp,
+        // so going by the last success alone would retry every second.
+        let last = last_success(data_dir, "last-fetch.json").max(self.last_attempt_at);
+        PollPlan {
+            info,
+            next_at: last.map_or(now, |at| at + info.interval_sec as i64 * 1000),
+            log_success: due(
+                self.last_logged_at,
+                untracked.interval_sec.min(1800) as i64 * 1000,
+            ),
+            try_status: due(self.status_refused_at, STATUS_RETRY_MS),
+        }
+    }
+
+    /// Polls the car on a thread of its own and remembers how that went.
+    async fn poll(
+        &mut self,
+        config: &DaemonConfig,
+        state: &Arc<AppState>,
+        car: CarPoll,
+        data_dir: PathBuf,
+        now: i64,
+    ) -> Result<PollOutcome, String> {
+        self.last_attempt_at = Some(now);
+        if car.log_success {
+            self.last_logged_at = Some(now);
+        }
+        let (config, state) = (config.clone(), state.clone());
+        let outcome = tokio::task::spawn_blocking(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|_| "车辆拉取任务启动失败".to_string())?;
+            rt.block_on(async move {
+                let transport = nio_fetch::ReqwestTransport::new()
+                    .map_err(|_| "HTTP 客户端初始化失败".to_string())?;
+                let polled = poll_car(&config, &state, &transport, &mut NoRenewer, &car).await;
+                if let Err(err) = &polled {
+                    let _ = persist::write_fetch_error(&data_dir, err, "generic", now_ms());
+                }
+                polled
+            })
+        })
+        .await
+        .unwrap_or_else(|_| Err("车辆拉取任务异常".to_string()));
+        match &outcome {
+            Ok(polled) => {
+                self.failures = 0;
+                if polled.status_refused {
+                    self.status_refused_at = Some(now);
+                }
+            }
+            Err(_) => self.failures += 1,
+        }
+        outcome
+    }
+}
+
+/// Records the cars of the account that are not selected, at the same pace as the selected one.
+/// Runs only while drive tracking is on.
+async fn run_other_cars_scheduler(
+    config: DaemonConfig,
+    state: Arc<AppState>,
+    cancel: Arc<AtomicBool>,
+) {
+    let mut paces: BTreeMap<(String, String), CarPace> = BTreeMap::new();
+    loop {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        let login = {
+            let core = state.core.lock().unwrap();
+            let idle = core.session.phase == Phase::Idle && core.session.has_active_account();
+            let account = core.session.account().filter(|_| idle);
+            account.map(|account| account.login.clone())
+        };
+        let Some(login) = login else {
+            continue;
+        };
+        let env = crate::change::job_env(&env_file_path(&config, &login.profile));
+        if !nio_fetch::poll::drive_tracking_enabled(&env) {
+            continue;
+        }
+        for car in &login.cars {
+            if login.vehicle_id.as_ref() == Some(&car.id) {
+                continue;
+            }
+            let data_dir = crate::vehicle_extra::resolve_extra_data_dir(
+                &config.data_dir.join("data"),
+                &login.profile,
+                Some(&car.id),
+            );
+            let key = (login.profile.clone(), car.id.clone());
+            let pace = paces.entry(key).or_default();
+            let now = now_ms();
+            let plan = pace.plan(env.clone(), &data_dir, now);
+            if now < plan.next_at {
+                continue;
+            }
+            let poll = CarPoll {
+                vehicle_id: Some(car.id.clone()),
+                log_success: plan.log_success,
+                try_status: plan.try_status,
+            };
+            let _ = pace.poll(&config, &state, poll, data_dir, now).await;
+            // The login may have changed meanwhile, so the next car starts from a fresh look.
+            break;
+        }
+    }
 }
 
 async fn refresh_extras<T: Transport, R: Renewer>(
@@ -1012,13 +1201,16 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         state.clone(),
         cancel.clone(),
     ));
+    let _other_cars_scheduler = tokio::spawn(run_other_cars_scheduler(
+        config.clone(),
+        state.clone(),
+        cancel.clone(),
+    ));
     let extra_running = Arc::new(AtomicBool::new(false));
     let mut extra_identity: Option<String> = None;
     let mut last_extra_at: Option<i64> = None;
-    let mut last_attempt_at: Option<i64> = None;
-    let mut last_logged_at: Option<i64> = None;
+    let mut pace = CarPace::default();
     let mut last_pruned_at: Option<i64> = None;
-    let mut failures = 0u32;
     loop {
         if cancel.load(Ordering::Relaxed) {
             return;
@@ -1059,12 +1251,12 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             }
             extra_identity = None;
             last_extra_at = None;
-            last_attempt_at = None;
+            pace = CarPace::default();
             set_schedule(&triggers().vehicle_schedule, SlotSchedule::default());
             continue;
         }
         let now = now_ms();
-        let (profile, vehicle_id, identity) = {
+        let (profile, vehicle_id, cars, identity) = {
             let core = state.core.lock().unwrap();
             core.session
                 .account()
@@ -1072,14 +1264,15 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                     let profile = account.login.profile.clone();
                     let vehicle = account.login.vehicle_id.clone();
                     let identity = format!("{profile}\u{0}{}", vehicle.as_deref().unwrap_or(""));
-                    (profile, vehicle, Some(identity))
+                    let cars = account.login.cars.iter().map(|car| car.id.clone());
+                    (profile, vehicle, cars.collect::<Vec<_>>(), Some(identity))
                 })
                 .unwrap_or_default()
         };
         if extra_identity != identity {
             extra_identity = identity;
             last_extra_at = None;
-            last_attempt_at = None;
+            pace = CarPace::default();
         }
         let extra_due =
             last_extra_at.is_none_or(|at| now - at >= crate::vehicle_extra::EXTRA_INTERVAL_MS);
@@ -1089,7 +1282,7 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             let state_extra = state.clone();
             let cancel_extra = cancel.clone();
             let running = extra_running.clone();
-            let scope = vehicle_id.clone().map(|vehicle| (profile.clone(), vehicle));
+            let naming = (profile.clone(), cars.clone());
             tokio::spawn(async move {
                 let _ = tokio::task::spawn_blocking(move || {
                     let Some(rt) = tokio::runtime::Builder::new_current_thread()
@@ -1112,14 +1305,12 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                             &cancel_extra,
                         )
                         .await;
-                        let Some((profile, vehicle)) = scope else {
-                            return;
-                        };
+                        let (profile, cars) = naming;
                         if let Ok(store) = Store::open_data_dir(&config_extra.data_dir.join("data"))
                         {
                             let env_file = env_file_path(&config_extra, &profile);
-                            let _ = crate::workspace::name_next_place(
-                                &store, &env_file, &profile, &vehicle, now,
+                            crate::workspace::name_next_place(
+                                &store, &env_file, &profile, &cars, now,
                             )
                             .await;
                         }
@@ -1135,27 +1326,9 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             vehicle_id.as_deref(),
         );
         // Re-read config.env each time so interval changes apply without a restart.
-        let mut poll_env = crate::change::job_env(&env_file_path(&config, &profile));
-        let poll_info = |env: &BTreeMap<String, String>| {
-            vehicle_poll_info(
-                env,
-                read_vehicle_state(&data_dir, now),
-                read_fota(&data_dir),
-                now,
-                nio_fetch::poll::shanghai_offset(),
-            )
-        };
-        let mut info = poll_info(&poll_env);
-        poll_env.insert("NIO_DRIVE_TRACKING".to_string(), "0".to_string());
-        let untracked = poll_info(&poll_env);
-        // Tracking steps back to the configured pace while NIO keeps failing.
-        if failures >= 3 {
-            info = untracked;
-        }
-        let log_success = triggered
-            || last_logged_at
-                .is_none_or(|at| now - at >= untracked.interval_sec.min(1800) as i64 * 1000);
-        let interval_ms = info.interval_sec as i64 * 1000;
+        let env = crate::change::job_env(&env_file_path(&config, &profile));
+        let plan = pace.plan(env, &data_dir, now);
+        let info = plan.info;
         let schedule_at = |next_at: i64| SlotSchedule {
             next_at: Some(next_at),
             interval_sec: Some(info.interval_sec as i64),
@@ -1165,77 +1338,33 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                 info.interval_sec
             )),
         };
-        // Wait a full interval after failures too: a failed poll leaves no success timestamp,
-        // so going by the last success alone would retry every second.
-        let next_at = last_success(&data_dir, "last-fetch.json")
-            .max(last_attempt_at)
-            .map_or(now, |at| at + interval_ms);
-        if !triggered && now < next_at {
-            set_schedule(&triggers().vehicle_schedule, schedule_at(next_at));
+        if !triggered && now < plan.next_at {
+            set_schedule(&triggers().vehicle_schedule, schedule_at(plan.next_at));
             continue;
         }
-        last_attempt_at = Some(now);
-        if log_success {
-            last_logged_at = Some(now);
-        }
-        set_schedule(&triggers().vehicle_schedule, schedule_at(now + interval_ms));
+        let next_at = now + info.interval_sec as i64 * 1000;
+        set_schedule(&triggers().vehicle_schedule, schedule_at(next_at));
         triggers().vehicle_running.store(true, Ordering::SeqCst);
-        let prune = last_pruned_at.is_none_or(|at| now - at >= nio_core::DAY_MS);
-        if prune {
+        if last_pruned_at.is_none_or(|at| now - at >= nio_core::DAY_MS) {
             last_pruned_at = Some(now);
-        }
-        let config_clone = config.clone();
-        let state_clone = state.clone();
-        let outcome = tokio::task::spawn_blocking(move || -> Option<String> {
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .ok();
-            let Some(rt) = rt else {
-                return Some("车辆拉取任务启动失败".to_string());
-            };
-            if prune {
-                // Raw snapshots thin out with age; positions and trips are kept.
-                if let Ok(store) = Store::open_data_dir(&config_clone.data_dir.join("data")) {
-                    let _ = store.prune_vehicle_snapshots(now);
-                }
-            }
-            rt.block_on(async move {
-                let Ok(transport) = nio_fetch::ReqwestTransport::new() else {
-                    return Some("HTTP 客户端初始化失败".to_string());
-                };
-                let mut renewer = NoRenewer;
-                match poll_vehicle_logged(
-                    &config_clone,
-                    &state_clone,
-                    &transport,
-                    &mut renewer,
-                    log_success,
-                )
-                .await
-                {
-                    Ok(_) => None,
-                    Err(err) => {
-                        let _ = persist::write_fetch_error(&data_dir, &err, "generic", now_ms());
-                        Some(err)
-                    }
-                }
+            let db_dir = config.data_dir.join("data");
+            // Raw snapshots thin out with age; positions and trips are kept.
+            let _ = tokio::task::spawn_blocking(move || {
+                Store::open_data_dir(&db_dir).and_then(|store| store.prune_vehicle_snapshots(now))
             })
-        })
-        .await;
-        triggers().vehicle_running.store(false, Ordering::SeqCst);
-        failures = match outcome {
-            Ok(None) => 0,
-            _ => failures + 1,
+            .await;
+        }
+        let car = CarPoll {
+            vehicle_id: None,
+            log_success: triggered || plan.log_success,
+            try_status: triggered || plan.try_status,
         };
+        let outcome = pace.poll(&config, &state, car, data_dir, now).await;
+        triggers().vehicle_running.store(false, Ordering::SeqCst);
         if triggered {
             let flags = crate::workspace::triggers();
-            let outcome = match outcome {
-                Ok(value) => value,
-                Err(_) => Some("车辆拉取任务异常".to_string()),
-            };
             if let Ok(mut error) = flags.vehicle_error.lock() {
-                *error = outcome;
+                *error = outcome.err();
             }
             flags
                 .vehicle_done_seq

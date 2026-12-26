@@ -346,7 +346,7 @@ export function ApiSettings({
                     setSaveMsgVehicle(null);
                     handleVehiclePollChange("NIO_DRIVE_TRACKING", e.target.checked ? "1" : "0");
                   }} />
-                记录行程（行驶中每 1 分钟、其他时间每 5 分钟读取一次）
+                记录所有车辆的行程（行驶中每 1 分钟、其他时间每 5 分钟读取一次）
               </label>
               <details open={signedIn} className="vehicle-poll-details">
                 <summary>刷新间隔（秒）</summary>
@@ -359,7 +359,7 @@ export function ApiSettings({
               </details>
               <p className="muted api-hint">
                 驻车、充电和换电时按昼夜间隔同步。系统更新期间每 2 分钟同步一次。
-                开启「记录行程」后，比上述更长的间隔会被缩短。关闭后可减少对蔚来接口的请求，但短途行程可能漏记。
+                开启「记录所有车辆的行程」后，比上述更长的间隔会被缩短。关闭后只读取当前选中的车，可减少对蔚来接口的请求，但短途行程可能漏记。
               </p>
               <div className="row">
                 <button type="submit" className="btn secondary" disabled={savingVehicle}>
