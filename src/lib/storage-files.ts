@@ -45,18 +45,22 @@ export interface BackupBundle {
   error?: string;
 }
 
+export function saveFile(name: string, file: Blob) {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export async function downloadBackup(): Promise<number> {
   const res = await localFetch("/api/backup");
   const data = (await res.json()) as BackupBundle;
   if (!res.ok || !data.ok) throw new Error(data.error ?? `导出失败 (${res.status})`);
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `nio-mate-backup-${stamp}.json`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  saveFile(`nio-mate-backup-${stamp}.json`, blob);
   return Object.keys(data.files ?? {}).length;
 }
 

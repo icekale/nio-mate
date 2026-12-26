@@ -3,20 +3,24 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import type { AccountStatus, NioCar } from "./lib/nio-account";
 import { fetchVehicleData, loadFetchMeta, type FetchMeta } from "./lib/storage";
 import { chargeStateLabel, fmtTime, vehicleStateLabel, type VehicleResponse } from "./lib/vehicle";
+import { ModulePage, modulePages, type ModulePageId } from "./components/ModulePage";
 import { refreshActions, refreshTarget, sections, Workspace } from "./Workspace";
 import "./workspace.css";
 import "./desktop.css";
 
 const pictures = import.meta.glob<string>("../apps/web/cars/*.webp", { eager: true, query: "?url", import: "default" });
 const bridge = window.nioAccount!;
-const pages = { home: "车辆概览", ...sections };
+const pages = { home: "车辆概览", ...sections, ...modulePages };
 type Page = keyof typeof pages;
-const primary: Page[] = ["home", "details", "trips", "timeline", "stats", "trends", "orders", "checkin", "tasks"];
+const primary: Page[] = ["home", "details", "trips", "drives", "timeline", "stats", "trends", "orders", "geofences", "checkin", "tasks"];
+const isModule = (page: Page): page is ModulePageId => Object.hasOwn(modulePages, page);
 const glyphs = {
   sidebar: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16M5.7 8h.6m-.6 3h.6",
   home: "M3 9h7V3H3zM14 3h7v10h-7zM3 13h7v8H3zM14 17h7v4h-7z",
   details: "M3 11h18v7H3zM4 11l2-6h12l2 6M5 18v2m14-2v2M6 14h2m8 0h2M2 9h2m16 0h2",
   trips: "m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16",
+  drives: "M6 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM18 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM8.5 18.5H16a3 3 0 0 0 0-6.5H8a3 3 0 0 1 0-6.5h7.5",
+  geofences: "M12 21s6.5-5.7 6.5-11a6.5 6.5 0 0 0-13 0c0 5.3 6.5 11 6.5 11ZM14.5 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
   timeline: "M5 6h14M5 12h14M5 18h14M3 6h.01M3 12h.01M3 18h.01",
   stats: "M4 20V10h4v10zM10 20V4h4v16zM16 20v-7h4v7zM2 20h20",
   trends: "M3 3v17h18M6 15l4-6 4 3 6-8",
@@ -111,7 +115,7 @@ export default function Desktop() {
   useEffect(() => { if (page !== "sync") setShowLog(false); }, [page]);
   const activeCar = account?.cars.find(car => car.id === account.vehicleId);
   const shownCarId = pendingCar ?? account?.vehicleId;
-  const target = refreshTarget(page);
+  const target = isModule(page) ? null : refreshTarget(page);
   const refreshAction = target && refreshActions[target];
   const canRefresh = !busy && (target !== "vehicle" || !!activeCar || !!data);
   // Swap the account and its sample together so a vehicle switch never shows an empty page.
@@ -202,6 +206,7 @@ export default function Desktop() {
         {warning && <p className="problem" role="alert">{warning}</p>}
         <ErrorBoundary>{account && (page === "home"
           ? <VehicleOverview account={account} car={activeCar} data={data} navigate={setPage} />
+          : isModule(page) ? <ModulePage page={page} vehicleId={account.vehicleId} revision={revision} onAccount={() => setPage("account")} />
           : <Workspace section={page} revision={revision} syncPanel={showLog ? "log" : null}
               navigate={(next, panel) => { setShowLog(panel === "log"); setPage(next); }} />)}</ErrorBoundary>
       </div>

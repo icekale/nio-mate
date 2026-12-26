@@ -21,12 +21,12 @@ mod window_state;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tauri::ipc::CapabilityBuilder;
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use crate::state::AppState;
@@ -229,6 +229,35 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
+/// Lets the pages save files they generate (backup, CSV) to the Downloads folder and shows the
+/// result in Finder. WKWebView drops downloads that nobody handles, and does not report the path
+/// when one finishes, so it is remembered here.
+fn save_export(event: DownloadEvent<'_>, saved: &Mutex<Option<PathBuf>>) -> bool {
+    match event {
+        DownloadEvent::Requested { url, destination } => {
+            let own = url.scheme() == "blob";
+            if own {
+                *saved.lock().unwrap() = Some(destination.clone());
+            }
+            own
+        }
+        DownloadEvent::Finished { success, .. } => {
+            let path = saved.lock().unwrap().take();
+            match path.filter(|_| success) {
+                Some(path) => {
+                    let _ = std::process::Command::new("open")
+                        .arg("-R")
+                        .arg(path)
+                        .spawn();
+                }
+                None => eprintln!("[desktop] 导出文件保存失败"),
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
 fn create_main_window(app: &tauri::AppHandle, state: &AppState, show: bool) -> Result<(), String> {
     let port = state.port();
     let data_dir = state.data_dir();
@@ -237,6 +266,7 @@ fn create_main_window(app: &tauri::AppHandle, state: &AppState, show: bool) -> R
     let url: tauri::Url = format!("http://127.0.0.1:{port}/")
         .parse()
         .map_err(|e| format!("invalid main url: {e}"))?;
+    let export = Mutex::new(None);
     let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.clone()))
         .title("NIO Mate")
         .inner_size(placement.width as f64, placement.height as f64)
@@ -253,6 +283,7 @@ fn create_main_window(app: &tauri::AppHandle, state: &AppState, show: bool) -> R
             }
             NewWindowResponse::Deny
         })
+        .on_download(move |_webview, event| save_export(event, &export))
         .visible(false);
     if let (Some(x), Some(y)) = (placement.x, placement.y) {
         builder = builder.position(x as f64, y as f64);
