@@ -2029,7 +2029,7 @@ async fn blackbox_for(job: &WelfareJob, plan_id: &str, attempt: i64) -> Result<S
     if let Some(manual) = env_trim(&job.env, "NIO_MYSTERY_BOX_BLACKBOX").filter(|v| !v.is_empty()) {
         return Ok(manual.to_string());
     }
-    // The fingerprint has to come from a real browser page, so a short-lived Node helper opens one.
+    // The fingerprint has to come from a real browser page, so a short-lived helper opens one.
     let input = json!({
         "action": "mystery-box-blackbox",
         "planId": plan_id,

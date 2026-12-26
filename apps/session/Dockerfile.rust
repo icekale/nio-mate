@@ -1,7 +1,7 @@
-# Rust daemon image: nio-mated serves everything. It starts Node and Chromium only for the seconds
-# a login, a session check or a mystery box fingerprint needs a real browser.
+# Rust daemon image: nio-mated serves everything. It starts Chromium only for the seconds a login, a
+# session check or a mystery box fingerprint needs a real browser. Node only builds the web pages.
 FROM alpine:3.23 AS browser
-RUN apk add --no-cache nodejs chromium xvfb x11vnc font-wqy-zenhei font-liberation tzdata \
+RUN apk add --no-cache chromium xvfb x11vnc font-wqy-zenhei font-liberation tzdata \
     && addgroup -S -g 10001 dash \
     && adduser -S -u 10001 -G dash -h /home/dash dash \
     && mkdir -p /data /keys \
@@ -13,16 +13,9 @@ USER dash
 FROM alpine:3.23 AS build
 RUN apk add --no-cache nodejs npm esbuild novnc
 WORKDIR /build
-COPY apps/session/package*.json ./
-RUN npm ci --ignore-scripts --no-fund --no-audit
 RUN esbuild /usr/share/novnc/core/rfb.js --bundle --format=esm --minify --outfile=/out/web/rfb.js
 COPY package*.json /ui/
 RUN npm --prefix /ui ci --omit=dev --ignore-scripts --no-fund --no-audit
-COPY scripts/*.ts scripts/
-COPY src/lib/ src/lib/
-COPY apps/session/*.ts apps/session/
-RUN esbuild apps/session/browser.ts apps/session/bridge.ts apps/session/protocol-login.ts --bundle --platform=node \
-    --target=node24 --external:playwright-core --out-extension:.js=.cjs --outdir=/out
 
 WORKDIR /ui
 COPY src/ src/
@@ -43,7 +36,6 @@ COPY docs/contracts/sqlite.ddl.sql docs/contracts/sqlite.ddl.sql
 RUN cargo build --release --locked -p nio-mated && cargo build --release --locked -p nio-store --bin scope-migrate
 
 FROM browser
-COPY --from=build /build/node_modules ./node_modules
 COPY apps/web/ ./web/
 COPY --from=build /out/ ./
 COPY --from=rustbuild /src/target/release/nio-mated /app/nio-mated

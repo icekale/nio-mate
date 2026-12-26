@@ -19,7 +19,7 @@ pub struct AccountStatus {
     pub vehicle_error: String,
 }
 
-/// Synchronous mirror of `scripts/nio-session.ts#NioSession`.
+/// The state of the signed-in account.
 /// Callers perform the actual renewal/send IO and feed results back in.
 #[derive(Debug, Clone, Default)]
 pub struct SessionMachine {

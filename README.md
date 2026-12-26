@@ -89,7 +89,7 @@
 
 ## 开发运行
 
-在本仓库根目录使用 Node.js 22 和 npm 运行以下命令。
+在本仓库根目录使用 Node.js 22 和 npm 运行以下命令。Node 只用来构建前端和运行前端测试，打包后的桌面端和 Docker 镜像都不需要它。
 
 ```bash
 npm ci
@@ -263,8 +263,8 @@ NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身�
 │   ├── hooks/          # 卡片布局
 │   └── lib/            # RVS 归一化、签到、存储、配置
 ├── crates/             # Rust 服务：登录会话、拉取与调度、数据库、接口
-├── apps/               # Docker 网页界面、登录浏览器助手与镜像
-├── scripts/            # 登录与指纹助手、桌面打包、契约测试
+├── apps/               # Docker 网页界面、镜像与浏览器沙箱配置
+├── scripts/            # 桌面打包、契约测试
 ├── deploy/             # Unraid 部署示例、.env 模板
 └── release/            # 打包输出（不提交 Git）
 ```

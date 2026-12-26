@@ -3,6 +3,8 @@ pub mod change;
 pub mod checkin;
 pub mod fetch;
 pub mod fetch_log;
+pub mod helper;
+pub mod login;
 pub mod persist;
 pub mod quick_auth;
 pub mod radio;

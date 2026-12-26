@@ -1,6 +1,6 @@
-//! Polls the sidecar notification queue and forwards entries to the system notification center.
+//! Polls the notification queue of `nio-mated` and forwards entries to the system notification center.
 //!
-//! The sidecar runs in a separate Node process, so stock/vehicle alerts are written to
+//! The daemon runs in a separate process, so stock/vehicle alerts are written to
 //! `<data_dir>/desktop-notifications.json` and picked up here. Entries present at startup are
 //! treated as already seen so old alerts are not replayed after a restart.
 

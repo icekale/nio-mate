@@ -1,0 +1,434 @@
+{
+ "comment": "Generated from the retired TypeScript helper; the key and the passwords are made up.",
+ "privateKeyPkcs8": "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDAtwYMow6JZwBB3L+nlaeX1xBduguOMjOH7N1XHQWCL2V8El7kSQ98aHIqSWE4aIxzDrh31RAQbn7eYtfjfvzCtqfu5I2LF2r6T4+y83ocwm3ShvsT+YBV0D+QslK1GbPdNPFs4LxjwbMUGZSSnt4GDPZwG6ZzaiLqlOkhFMQxQVBQBP5CGkaYhR/uJ/0L8y0M/uOxie7JjLMen9Otdsc5zdgc+ap9pLOUQvGMMLZQRf452DHPoxeNtjSlp8nx8d/OIOOZMyXUsUBOc/JZsB12QP4rkjoM4qHQAeQovc58BZ19++zfOzjf7BAfPv59tlub5YsSKf7CywKZqogPUTiDAgMBAAECggEAVU7vs5perf5Vg9JHWNULqlB+oy7fPKQGYa490Pk83gNDJmgvb1jULRtDJmrzSXgmbCxhBlLf2JZBPQp+TOuC0mLu9fZgnejQ51te3jWfoamD2gT8kjwJTnNwIAqASEDHeS2djbfyTSqKrmQge8Mtv3nvgXML/N1H9ZXTmVxK+Q4O50UcaA34/LqfR1ecf9mTitPwkrFFu7JAqYjPeEXaoNwjd9JCyzZcAXNjgVYowpCQuQXcAWtrufh8piVysdL307zfg24Xm8elEaMvbmLI8nZ3Kmjvm5Vh7tIUDYh42t4wax713VKO2ce0gxZJ8rwan5eq3ekyZjqzQAH6Dv5yWQKBgQDhR63Rah62fBDRJ6GeBEBJWcHUicwuOcYJswZ2DvzO3BEOLfUn4PEczGORnbgyHh+PIa75miH/ufNclL2tEzgs4zV8+5sguYrQgB+FbJWVwVk5ZLFkr6/kfx2+NLQH68cLcQ98j+MCELsJaKhWPlr2qb2lqzgG1GxXYISHjDuaHwKBgQDa/ochAkhgqDLL50yQpQsKRrI0zXz/BRXovHFNudHlUTECjOK5wCftA0ziSR3GoJChkpncWKE6y1B+ehAzGIt2hLGAtwvhwd0/9V2wugJm1Y0n5E5i37DuLs2V9ngTQH2U9bHhlY4p+dWK8kA9utoN5cFWNMLcqRS8MeARvvzdHQKBgClKZgV4GeEApGRxiyHXTaEkHm7CQvZGCJJGieyhmpyfoVCkA8cnZ4oLvEQ4UEZ/VvF5DwUYxxqEDqLtcEaEu0se6fLaevhoiZTlpuFhoZktMxld51W5DdgnpF/0cPrysCzcsCX4iXcbceyrjg8gprOHMQdodoBp9uGdAy2E+nepAoGAXSwLe+zHtG/7ZKtc9PFzOAUKDtMaijm0r5d1MVeMyN75Vhdw4wyxL/LGhEQNahOoVUXVNl1zA1u7PIRcXhDkTSF5j8TRRlS/+FVBbk5FdVEIRF+rRf/b/Apnp5T8U1yN0ZGTA+IoYQ2NYBdfY6Qa3+zPjAjYmx9I1iT2KzaxyLUCgYEAmFILY8XKZXOmXspQrcRFkmuGBq5ygwXOBb5vImHFXXRm28UmQxR5txR/SwizXzvSI5tP8yfQoshzCvyr685FxkY+jXB5TOkgnrmYXKicadS3O6T1HuPa3TIBiPr3Vms8elFay8O7GUoQj2M+CHcZbJv+/KUT/5xbGq298ZtwfQ4=",
+ "publicKey": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwLcGDKMOiWcAQdy_p5Wnl9cQXboLjjIzh-zdVx0Fgi9lfBJe5EkPfGhyKklhOGiMcw64d9UQEG5-3mLX4378wran7uSNixdq-k-PsvN6HMJt0ob7E_mAVdA_kLJStRmz3TTxbOC8Y8GzFBmUkp7eBgz2cBumc2oi6pTpIRTEMUFQUAT-QhpGmIUf7if9C_MtDP7jsYnuyYyzHp_TrXbHOc3YHPmqfaSzlELxjDC2UEX-Odgxz6MXjbY0pafJ8fHfziDjmTMl1LFATnPyWbAddkD-K5I6DOKh0AHkKL3OfAWdffvs3zs43-wQHz7-fbZbm-WLEin-wssCmaqID1E4gwIDAQAB",
+ "passwords": [
+  {
+   "value": "test-only-A1",
+   "hash": "eea45a15a2c6b9f44e02b9647bc39d7c7c3d5d12e8f84e0cd4cc3512653f47ff",
+   "encrypted": "IWGLBrnaEuabfqNtrfo0agQKNzg37NPAhs6DOgb4fq3GJc-Mpe9Gx_h5QbiZlodOjhsM23YBEHwZeZqFbWh-_D9Vle_4Ar0muVGJ_xXSqqte_sVXyHyzbHYvx7zxpSkl8nbxbEBIK9jnX9x4JcKCRa1vnWlo44fmoWOtbf0w1NRyuujbe1d_-iLTQYSXW-CCF3yf6MFZx2mwiGHIZRF4WEA3COjLDPal3XsGgs_rzNIXU8OQW4ceVcBsDriZq_eVy0TSC6IB8riiZnDZQrFOqwGQIT4faqEsZoTt4eXy6LQOmYM-EuhRRTsvD1V4L9CRWHNIcefORRHXmN-sPkNU9w=="
+  },
+  {
+   "value": "密码test",
+   "hash": "f160f681346763dd80b8aff85ace75d81227eb17cf04d15d748003c8b7b7108c",
+   "encrypted": "quP5djKrTlSW3-GAWBplns62qFG4HkXgQ9chTG9TpTByyQjGjF9-NEJVBK2rhmwlnaaKqOAhnVsMXVz28UfPkIhX_ThvEXnVjQk56irA1mLTX0-eKspyo-K6bxx5gBfyTdEa4SaDhwZJQNxUVhyUqecuAurNztfJBcsr5l_jbXyjjNuf6sYq-GGBJQbM_6cY-Bk3h3TigN0_MDMbllwTpLjV841g4WhimtuzDjL2h2k58AHa_A_A2GfK7fTLvsAQaGzlKX8lxSyR-sXf3ZmM57_dy1hxFAkcVZgg7VpKXU88OH18AQ6ovTOoI_4c0cNuj8fLBfPTUb7Hzopeom12hA=="
+  },
+  {
+   "value": "0abc",
+   "hash": "236dd690942812e40cf5289bc6371970b25f9d4bdae0ff2af0e2864713e8f07a",
+   "encrypted": "i71CmVfmfDPShtOSvbCmojBrFh20dp7cZumkxNDHXzAw4qLQG4W5-OE9v1ntGC-Y49W8C4z3uaug_jifJiA84Q79_WuHcCDleaeeK3s3-4wZXm0OudRYyXd_8L5szlMyZoQTL7gWLtj0Prmk7tNIJglD2kzT-or2OKxQZqvOtOPbmx9jrcp0Ocqcx3arDIhcoNTzjfCbce4WI6ia6Ubo9FvwBAPpevLDDzBM0ubcqZjhnJCq9HoB_hfmRcsUuYvh7aWxadUs89uUqVMbhQd9m9ISsDhFfjmZJUefenEvjKNKXi33W_uAY5Gkh4X7VIu0TZX14SJdvVMYx72kBe3m-A=="
+  },
+  {
+   "value": "~z",
+   "hash": "93a50fd2abb99c390c2b317bfb364707a742ba40d8979bea3a6b0292ae22fe57",
+   "encrypted": "MAARM8j_U_8ECUDRBh5lR0Jk6W_4psljaXYQA3iyekcpTc7q-jfQuuM-mN8p5ZJqh0o4Svuw5gK8voV3bI0RssRCcSc1aic8YgW15XsGXOHbM24vgtd1mlXIH4kKOTbt5tRlbBGzGIjzM9kbFHNZLpKsB_BslJxJIfy1bdSdzoQTH0lQyx7TeBag0eMk7yoH7P3P06JZJaVnv-pai28RQGftcMeGTZ2RjjM4To5Zv7ZKpmFoFRTmc27arlTXA8w19itDnND7LSlqiBLxIwfxkZj28NenRhdY5ffTCr8glhMVj02ZluskUItxOnIOrgV8gcirSaPiN_VEqQ0l2Tqkkg=="
+  },
+  {
+   "value": "😀x",
+   "hash": "903458092023b5113472dbfac49b06c8b9b71904619e440ceb0e1ed2d49b7d7a",
+   "encrypted": "hyU379IWWBS23f2lgjCrspnTTp0rHPxoZdJpF5kAm3-NOgTFQykTyIEJy58WhZMCZI4jyeHFJZu3ydGo4K23yOqJLZoY_FVzwXPleiTdkWLNKgO6W1Z3JKFPR_eQdC5VCD3-Zpql4qlD77yfsmLJ-7IzC1CwZ6HQQg5g8bDMxOppTitresbJ4_ZEkmv7B_ikWvyzTDtu6CUE2oCsO6BDnhlbYXkm1D0KQh0ZDUd0_aFLMgO01IRqWMHGKh_qMYNDpOTE_SsikNQoFk0g2FpHp-g6cglHSUhCu8ePMSxj7v_E-m8S-kj_9t6C5cgu4o-G9ts338DK15xEbnzugGk2gQ=="
+  }
+ ],
+ "requests": {
+  "code": [
+   {
+    "url": "1100518/n/a/user/access/verification_code?hash_type=sha256",
+    "method": "POST",
+    "headers": {
+     "Accept": "application/json, text/plain, */*",
+     "Accept-Language": "zh-CN,zh;q=0.9",
+     "Origin": "https://www.nio.cn",
+     "Referer": "https://www.nio.cn/",
+     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+     "Content-Type": "application/json"
+    },
+    "body": "{\"mobile\":\"13800000000\",\"country_code\":\"86\",\"classifier\":\"login\"}"
+   }
+  ],
+  "codeWithCaptcha": [
+   {
+    "url": "1100518/n/a/user/access/verification_code?hash_type=sha256",
+    "method": "POST",
+    "headers": {
+     "Accept": "application/json, text/plain, */*",
+     "Accept-Language": "zh-CN,zh;q=0.9",
+     "Origin": "https://www.nio.cn",
+     "Referer": "https://www.nio.cn/",
+     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+     "Content-Type": "application/json"
+    },
+    "body": "{\"mobile\":\"13800000000\",\"country_code\":\"86\",\"classifier\":\"login\",\"captcha_id\":\"cid\",\"captcha_ticket\":\"tk\",\"captcha_type\":\"netease\"}"
+   }
+  ],
+  "password": [
+   {
+    "url": "1100518/n/a/user/access/encrypt_key?hash_type=sha256",
+    "method": "GET",
+    "headers": {
+     "Accept": "application/json, text/plain, */*",
+     "Accept-Language": "zh-CN,zh;q=0.9",
+     "Origin": "https://www.nio.cn",
+     "Referer": "https://www.nio.cn/",
+     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    },
+    "body": null
+   },
+   {
+    "url": "1100518/n/a/user/access/mobile/login?hash_type=sha256",
+    "method": "POST",
+    "headers": {
+     "Accept": "application/json, text/plain, */*",
+     "Accept-Language": "zh-CN,zh;q=0.9",
+     "Origin": "https://www.nio.cn",
+     "Referer": "https://www.nio.cn/",
+     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+     "Black-Box": "bb+/=",
+     "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"
+    },
+    "body": "origin_app_id=10002&country_code=86&mobile=13800000000&device_id=abcd-x+y&terminal=%7B%22name%22%3A%22otherH5%22%2C%22model%22%3A%22other%22%7D&password_e=BsQaGqmKM1VUE6HX9xoIYPRBHkHUrwlbznNXmn2N1-nDhbcGBCIADwncvaD09-fP_9pHfFxemXpGWp1Is-cFp3T1Omw1wFa08-CIO4H7yWGh2Dn1BUKqIyKqARmiDTlNmN5ETX6mbOff-xre29Cq3vvTMPku9KEdtf4gHqRyKgk63NAfGG5AdlP5PpqxVJt-DFsMK5KuYez8pcUnDoQonDcSDvuwy1w4A3jxAHY9TnGT5ycb4OxUwHD_c2A4ar5BY6b4bOLTqnXkLn4pet75NPf89pf524WM4-fZ8DTai0cWVJy5jLx7m6CGLlBlGERXyctxcszpnHGCQkVwDtUAcA%3D%3D&key_id=k+1%262&authentication_type=password"
+   }
+  ]
+ },
+ "codes": [
+  {
+   "body": {
+    "result_code": "success"
+   },
+   "result": {
+    "ok": true,
+    "requireCaptcha": false,
+    "code": "success",
+    "message": "验证码已发送"
+   }
+  },
+  {
+   "body": {
+    "result_code": "require_captcha",
+    "data": {
+     "captcha_id": "c1"
+    }
+   },
+   "result": {
+    "ok": false,
+    "requireCaptcha": true,
+    "captchaId": "c1",
+    "code": "require_captcha",
+    "message": "需要完成安全验证"
+   }
+  },
+  {
+   "body": {
+    "result_code": "require_captcha",
+    "display_msg": "x",
+    "data": {}
+   },
+   "result": {
+    "ok": false,
+    "requireCaptcha": true,
+    "code": "require_captcha",
+    "message": "需要完成安全验证"
+   }
+  },
+  {
+   "body": {
+    "result_code": "frequent_operation",
+    "display_msg": "慢一点"
+   },
+   "result": {
+    "ok": false,
+    "requireCaptcha": false,
+    "code": "frequent_operation",
+    "message": "慢一点"
+   }
+  },
+  {
+   "body": {
+    "result_code": "frequent_operation"
+   },
+   "result": {
+    "ok": false,
+    "requireCaptcha": false,
+    "code": "frequent_operation",
+    "message": "获取验证码失败"
+   }
+  },
+  {
+   "body": {
+    "result_code": "vc_sending_upper_limit_reached",
+    "message": "y"
+   },
+   "result": {
+    "ok": false,
+    "requireCaptcha": false,
+    "code": "vc_sending_upper_limit_reached",
+    "message": "短信获取次数已达当日上限"
+   }
+  },
+  {
+   "body": {
+    "result_code": "odd",
+    "message": "奇怪"
+   },
+   "result": {
+    "ok": false,
+    "requireCaptcha": false,
+    "code": "odd",
+    "message": "奇怪"
+   }
+  },
+  {
+   "body": {},
+   "result": {
+    "ok": false,
+    "requireCaptcha": false,
+    "code": "http_200",
+    "message": "获取验证码失败"
+   }
+  }
+ ],
+ "logins": [
+  {
+   "body": {
+    "result_code": "success",
+    "data": {
+     "login_info": {
+      "token": "tttttttttttttttttttttttt"
+     },
+     "account_info": {
+      "account_id": 7
+     }
+    }
+   },
+   "now": 1800000000000,
+   "result": {
+    "token": "tttttttttttttttttttttttt",
+    "expiresAt": null,
+    "userId": "7"
+   }
+  },
+  {
+   "body": {
+    "data": {
+     "login_info": {
+      "token": "aaaaaaaaaaaaaaaaaaaa",
+      "token_type": "Bearer"
+     },
+     "account_login_info": {
+      "account_id": "u-1",
+      "expires_at": 1900000000
+     }
+    }
+   },
+   "now": 1800000000000,
+   "result": {
+    "token": "aaaaaaaaaaaaaaaaaaaa",
+    "expiresAt": 1900000000000,
+    "userId": "u-1",
+    "tokenType": "Bearer"
+   }
+  },
+  {
+   "body": {
+    "data": {
+     "account_login_info": {
+      "token": "aaaaaaaaaaaaaaaaaaaa",
+      "account_id": "42",
+      "expires_in": 3600
+     }
+    }
+   },
+   "now": 1800000000000,
+   "result": {
+    "token": "aaaaaaaaaaaaaaaaaaaa",
+    "expiresAt": 1800003600000,
+    "userId": "42"
+   }
+  },
+  {
+   "body": {
+    "data": {
+     "login_info": {
+      "token": "short"
+     }
+    }
+   },
+   "now": 1800000000000,
+   "result": null
+  },
+  {
+   "body": {
+    "data": {
+     "accessToken": "aaaaaaaaaaaaaaaaaaaa",
+     "userId": 9,
+     "expires": 1900000000000
+    }
+   },
+   "now": 1800000000000,
+   "result": {
+    "token": "aaaaaaaaaaaaaaaaaaaa",
+    "expiresAt": 1900000000000,
+    "userId": "9"
+   }
+  },
+  {
+   "body": {
+    "access_token": "aaaaaaaaaaaaaaaaaaaa",
+    "user_id": "top"
+   },
+   "now": 1800000000000,
+   "result": {
+    "token": "aaaaaaaaaaaaaaaaaaaa",
+    "expiresAt": null,
+    "userId": "top"
+   }
+  },
+  {
+   "body": {
+    "data": {
+     "login_info": {
+      "token": "h.eyJleHAiOjE4NTAwMDAwMDB9.signature-part"
+     }
+    }
+   },
+   "now": 1800000000000,
+   "result": {
+    "token": "h.eyJleHAiOjE4NTAwMDAwMDB9.signature-part",
+    "expiresAt": 1850000000000,
+    "userId": ""
+   }
+  },
+  {
+   "body": {
+    "data": {
+     "login_info": {
+      "token": "bad token with spaces....."
+     },
+     "user_info": {
+      "access_token": "aaaaaaaaaaaaaaaaaaaa",
+      "accountId": "z"
+     }
+    }
+   },
+   "now": 1800000000000,
+   "result": {
+    "token": "aaaaaaaaaaaaaaaaaaaa",
+    "expiresAt": null,
+    "userId": "z"
+   }
+  },
+  {
+   "body": {
+    "data": {
+     "login_info": {
+      "token": "aaaaaaaaaaaaaaaaaaaa",
+      "account_id": 0,
+      "expires_at": "1900000000"
+     }
+    }
+   },
+   "now": 1800000000000,
+   "result": {
+    "token": "aaaaaaaaaaaaaaaaaaaa",
+    "expiresAt": null,
+    "userId": "0"
+   }
+  },
+  {
+   "body": {
+    "data": null,
+    "result_code": "success"
+   },
+   "now": 1800000000000,
+   "result": null
+  }
+ ],
+ "mobiles": [
+  {
+   "mobile": "13800000000",
+   "country": "86",
+   "valid": true
+  },
+  {
+   "mobile": "138 0000 0000",
+   "country": "86",
+   "valid": true
+  },
+  {
+   "mobile": "12345",
+   "country": "86",
+   "valid": false
+  },
+  {
+   "mobile": "23800000000",
+   "country": "86",
+   "valid": false
+  },
+  {
+   "mobile": "1234567",
+   "country": "1",
+   "valid": true
+  },
+  {
+   "mobile": "1234",
+   "country": "44",
+   "valid": false
+  },
+  {
+   "mobile": "12a45",
+   "country": "44",
+   "valid": false
+  }
+ ],
+ "messages": [
+  {
+   "code": "vc_expired",
+   "message": "",
+   "text": "验证码已过期，请重新获取"
+  },
+  {
+   "code": "vc_validation_failed",
+   "message": "m",
+   "text": "验证码错误，请重试"
+  },
+  {
+   "code": "vc_validation_failed_times",
+   "message": "",
+   "text": "验证码错误次数过多，请稍后再试"
+  },
+  {
+   "code": "no_registration",
+   "message": "",
+   "text": "该手机号尚未注册，请先注册蔚来账号"
+  },
+  {
+   "code": "password_error",
+   "message": "m",
+   "text": "手机号或密码不正确"
+  },
+  {
+   "code": "password_invalid",
+   "message": "",
+   "text": "登录失败（password_invalid）"
+  },
+  {
+   "code": "mobile_password_error",
+   "message": "",
+   "text": "手机号或密码不正确"
+  },
+  {
+   "code": "",
+   "message": "",
+   "text": "登录失败（未知错误）"
+  },
+  {
+   "code": "weird",
+   "message": "",
+   "text": "登录失败（weird）"
+  },
+  {
+   "code": "weird",
+   "message": "msg",
+   "text": "msg"
+  }
+ ]
+}

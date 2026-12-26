@@ -1,4 +1,4 @@
-//! Supervises `nio-mated`, the local backend of the desktop shell. The daemon starts the Node login
+//! Supervises `nio-mated`, the local backend of the desktop shell. The daemon starts its login
 //! helper itself, only while a login needs it.
 
 use std::fs;
@@ -17,7 +17,6 @@ pub struct Supervisor {
     pub port: u16,
     pub web_dir: PathBuf,
     pub mated_bin: PathBuf,
-    pub node_bin: Option<PathBuf>,
     mated: Mutex<Option<Child>>,
     quitting: Arc<AtomicBool>,
 }
@@ -34,14 +33,6 @@ fn free_port(preferred: u16) -> u16 {
         .unwrap_or(preferred)
 }
 
-fn find_in_path(name: &str) -> Option<PathBuf> {
-    std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths)
-            .map(|dir| dir.join(name))
-            .find(|candidate| candidate.is_file())
-    })
-}
-
 fn current_exe_ancestors() -> Vec<PathBuf> {
     let mut out = Vec::new();
     let Ok(exe) = std::env::current_exe() else {
@@ -56,8 +47,7 @@ fn current_exe_ancestors() -> Vec<PathBuf> {
 }
 
 /// Resource directory layout in a bundled `.app`:
-/// `Contents/Resources/app/web`, `Contents/Resources/app/protocol-login.cjs`,
-/// `Contents/Resources/bin/{nio-mated,node}`.
+/// `Contents/Resources/app/web`, `Contents/Resources/bin/nio-mated`.
 fn bundled_resources() -> Option<PathBuf> {
     if let Ok(raw) = std::env::var("NIO_DESKTOP_RESOURCES") {
         let path = PathBuf::from(raw);
@@ -132,45 +122,6 @@ fn resolve_mated_bin() -> Result<PathBuf, String> {
     Err("找不到 nio-mated 可执行文件，请先运行 cargo build -p nio-mated".into())
 }
 
-fn resolve_node_bin() -> Option<PathBuf> {
-    if let Ok(raw) = std::env::var("NIO_NODE_BIN") {
-        let path = PathBuf::from(raw);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    if let Some(resources) = bundled_resources() {
-        let path = resources.join("bin/node");
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    find_in_path("node").or_else(|| {
-        ["/opt/homebrew/bin/node", "/usr/local/bin/node"]
-            .iter()
-            .map(PathBuf::from)
-            .find(|p| p.is_file())
-    })
-}
-
-fn resolve_login_script() -> Option<PathBuf> {
-    if let Ok(raw) = std::env::var("NIO_LOGIN_SCRIPT") {
-        let path = PathBuf::from(raw);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    if let Some(resources) = bundled_resources() {
-        let path = resources.join("app/protocol-login.cjs");
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    repo_root()
-        .map(|repo| repo.join("src-tauri/resources/protocol-login.cjs"))
-        .filter(|p| p.is_file())
-}
-
 fn pipe_logs<R: Read + Send + 'static>(reader: R, label: &'static str) {
     thread::spawn(move || {
         let reader = BufReader::new(reader);
@@ -208,8 +159,6 @@ impl Supervisor {
         fs::create_dir_all(data_dir).map_err(|e| format!("创建数据目录失败: {e}"))?;
         let web_dir = resolve_web_dir()?;
         let mated_bin = resolve_mated_bin()?;
-        let node_bin = resolve_node_bin();
-        let login_script = resolve_login_script();
         let port = free_port(PREFERRED_PORT);
         let env_file = data_dir.join("config.env");
         let quitting = Arc::new(AtomicBool::new(false));
@@ -230,12 +179,6 @@ impl Supervisor {
             )
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if let Some(script) = login_script.as_ref() {
-            cmd.env("NIO_LOGIN_SCRIPT", script);
-        }
-        if let Some(node) = node_bin.as_ref() {
-            cmd.env("NIO_SIDECAR_PROGRAM", node);
-        }
         let mut mated_child = cmd
             .spawn()
             .map_err(|e| format!("启动 nio-mated 失败 ({}): {e}", mated_bin.display()))?;
@@ -260,7 +203,6 @@ impl Supervisor {
             port,
             web_dir,
             mated_bin,
-            node_bin,
             mated: Mutex::new(Some(mated_child)),
             quitting,
         }))

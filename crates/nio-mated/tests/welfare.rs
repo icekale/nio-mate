@@ -1749,7 +1749,7 @@ async fn mystery_box_fingerprint_comes_from_a_one_shot_helper() {
     );
     job.sleep = Some(Arc::new(|_| Box::pin(async {})));
     job.helper.program = "/bin/sh".into();
-    job.helper.login_script = helper;
+    job.helper.login_args = vec![helper.to_string_lossy().to_string()];
     let transport = MockTransport::new(|request, _| match request.url.path() {
         "/moat/2001244/n/a/app/interact/lottery/plan_info" => ok(json!({
             "id": "plan-1", "name": "盲盒", "status": 1, "remain_times": 1
