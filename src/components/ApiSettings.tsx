@@ -259,9 +259,6 @@ export function ApiSettings({
         onStockWatchPollSecChange={onStockWatchPollSecChange}
         onSaveStockWatchAuth={onSaveStockWatchAuth}
         trayInitialDisplay={envConfig?.general.NIO_TRAY_DISPLAY || "soc,range"}
-        onMapSaved={() => {
-          window.dispatchEvent(new CustomEvent("nio-map-config-updated"));
-        }}
         onQuickAuthDone={async () => {
           await loadConfig();
           await onQuickAuthDone?.();

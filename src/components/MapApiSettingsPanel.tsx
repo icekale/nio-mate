@@ -5,14 +5,9 @@ import {
   saveMapEnv,
   type MapEnv,
 } from "../lib/env-config";
-import { mapTileFromEnv } from "../lib/map-tiles";
 import { EnvConfigForm } from "./EnvConfigForm";
 
-interface MapApiSettingsPanelProps {
-  onSaved?: () => void;
-}
-
-export function MapApiSettingsPanel({ onSaved }: MapApiSettingsPanelProps) {
+export function MapApiSettingsPanel() {
   const [draft, setDraft] = useState<MapEnv | null>(null);
   const [configPath, setConfigPath] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -38,8 +33,6 @@ export function MapApiSettingsPanel({ onSaved }: MapApiSettingsPanelProps) {
     void load();
   }, [load]);
 
-  const tilePreview = draft ? mapTileFromEnv(draft) : null;
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft) return;
@@ -49,7 +42,6 @@ export function MapApiSettingsPanel({ onSaved }: MapApiSettingsPanelProps) {
     try {
       await saveMapEnv(draft);
       setSaveMsg("地图 API 已保存");
-      onSaved?.();
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存失败");
@@ -75,8 +67,8 @@ export function MapApiSettingsPanel({ onSaved }: MapApiSettingsPanelProps) {
           <form className="api-form env-config-form" onSubmit={(e) => void handleSubmit(e)}>
             {configPath && <p className="muted api-hint">写入配置文件：{configPath}</p>}
             <p className="muted api-hint">
-              在高德开放平台（lbs.amap.com）创建应用并申请 Key。「Web 服务」用于地址解析；「Web 端 JS
-              API」用于切换每日行驶路径底图为高德。
+              地图使用高德底图，不需要 Key。查询地名建议在高德开放平台（lbs.amap.com）申请「Web 服务」Key；留空时改用
+              OpenStreetMap，在国内可能较慢或失败。
             </p>
             <EnvConfigForm
               fields={MAP_API_FIELDS}
@@ -86,15 +78,6 @@ export function MapApiSettingsPanel({ onSaved }: MapApiSettingsPanelProps) {
               }
               disabled={loading || saving}
             />
-            {tilePreview && (
-              <p className="muted api-hint">
-                当前底图：
-                {tilePreview.provider === "amap" ? "高德地图" : "OpenStreetMap（未填 Web 端 Key）"}
-                {draft.NIO_AMAP_WEB_SERVICE_KEY.trim()
-                  ? " · 地址解析：高德"
-                  : " · 地址解析：OpenStreetMap"}
-              </p>
-            )}
             <div className="row">
               <button type="submit" className="btn secondary" disabled={saving}>
                 {saving ? "保存中…" : "保存地图 API"}

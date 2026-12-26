@@ -457,7 +457,7 @@ export function heatLevelLabel(sts: number): string {
   return "高";
 }
 
+/** lat/lng 为蔚来 API 原始 GCJ-02 坐标 */
 export function mapsUrl(lat: number, lng: number): string {
-  const wgs = mapCoordsFromGcj02(lat, lng);
-  return `https://www.openstreetmap.org/?mlat=${wgs.lat}&mlon=${wgs.lng}#map=16/${wgs.lat}/${wgs.lng}`;
+  return `https://uri.amap.com/marker?position=${lng},${lat}&coordinate=gaode`;
 }

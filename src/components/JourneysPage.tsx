@@ -3,11 +3,9 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MapContainer, Polyline, TileLayer, Tooltip } from "react-leaflet";
 import { getJson } from "../lib/battery";
-import { fetchEnvConfig } from "../lib/env-config";
-import { wgs84ToGcj02 } from "../lib/gcj02";
 import { journeyDays, suggestJourneys, type Journey, type JourneyDay } from "../lib/journeys";
 import { localFetch } from "../lib/local-api";
-import { mapTileFromEnv, type MapTileConfig } from "../lib/map-tiles";
+import { MAP_TILES, mapPoint } from "../lib/map-tiles";
 import { durationText } from "../lib/places";
 import type { DriveRecord, EnergySessionRecord } from "../lib/timeline";
 import { shanghaiToday } from "../lib/usage";
@@ -21,28 +19,24 @@ const dayName = (day: string) => `${Number(day.slice(5, 7))} 月 ${Number(day.sl
 const period = (from: string, to: string) => `${from.slice(0, 4)} 年 ${dayName(from)}${to === from ? "" : ` – ${dayName(to)}`}`;
 
 async function load() {
-  const [journeys, drives, sessions, tiles] = await Promise.all([
+  const [journeys, drives, sessions] = await Promise.all([
     getJson<Journey[]>("/api/journeys", "journeys"), getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"),
     getJson<EnergySessionRecord[]>("/api/energy-sessions?limit=500&offset=0", "sessions"),
-    fetchEnvConfig().then(config => mapTileFromEnv(config.map), () => mapTileFromEnv({})),
   ]);
-  return { journeys, drives, sessions, tiles };
+  return { journeys, drives, sessions };
 }
 
-function JourneyMap({ days, tiles }: { days: JourneyDay[]; tiles: MapTileConfig }) {
+function JourneyMap({ days }: { days: JourneyDay[] }) {
   const drives = days.flatMap((row, i) => row.drives.map(drive => ({ drive, day: i }))).slice(0, MAX_TRACKS);
   const key = drives.map(({ drive }) => drive.id).join();
   const { data: tracks } = useLoaded(() => Promise.all(drives.map(async ({ drive, day }) => {
     const positions = await getJson<Array<{ lat: number; lng: number }>>(`/api/drives/${encodeURIComponent(drive.id)}`, "positions");
-    return { day, id: drive.id, points: positions.map(({ lat, lng }): [number, number] => {
-      const point = tiles.provider === "amap" ? wgs84ToGcj02(lng, lat) : { lat, lng };
-      return [point.lat, point.lng];
-    }) };
+    return { day, id: drive.id, points: positions.map(({ lat, lng }) => mapPoint(lat, lng)) };
   })), key);
   const all = tracks?.flatMap(track => track.points) ?? [];
   if (all.length < 2) return null;
   return <MapContainer key={key} bounds={L.latLngBounds(all).pad(0.1)} className="map places-map" scrollWheelZoom>
-    <TileLayer attribution={tiles.attribution} url={tiles.url} maxZoom={tiles.maxZoom} subdomains={tiles.subdomains} />
+    <TileLayer {...MAP_TILES} />
     {tracks!.map(track => <Polyline key={track.id} positions={track.points} pathOptions={{ color: COLORS[track.day % COLORS.length], weight: 4, opacity: 0.8 }}>
       <Tooltip sticky>第 {track.day + 1} 天</Tooltip></Polyline>)}
   </MapContainer>;
@@ -119,7 +113,7 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
         <div><dt>里程</dt><dd>{km(total.km)}</dd></div><div><dt>行驶时间</dt><dd>{durationText(total.minutes)}</dd></div>
         <div><dt>补能</dt><dd>{total.energy} 次</dd><dd className="stat-note">¥{total.cost.toFixed(0)}</dd></div>
       </dl>
-      {days.length ? <><JourneyMap days={days} tiles={data.tiles} />
+      {days.length ? <><JourneyMap days={days} />
         <ol className="journey-days">{days.map((row, i) => <li key={row.day} style={{ borderColor: COLORS[i % COLORS.length] }}>
           <h3>第 {i + 1} 天 · {dayName(row.day)}<small>{row.drives.length ? ` ${km(row.km)} · ${durationText(row.minutes)}` : " 没有行驶"}</small></h3>
           <ul>{[...row.drives.map(drive => ({ at: drive.startAt, text: `行驶 ${km(drive.distanceKm)}，${durationText(drive.durationMin)}` })),

@@ -2197,11 +2197,9 @@
       },
       "MapConfig": {
         "type": "object",
-        "required": ["NIO_AMAP_WEB_SERVICE_KEY", "NIO_AMAP_JS_KEY", "NIO_AMAP_JS_SECURITY_CODE"],
+        "required": ["NIO_AMAP_WEB_SERVICE_KEY"],
         "properties": {
-          "NIO_AMAP_WEB_SERVICE_KEY": { "type": "string" },
-          "NIO_AMAP_JS_KEY": { "type": "string" },
-          "NIO_AMAP_JS_SECURITY_CODE": { "type": "string" }
+          "NIO_AMAP_WEB_SERVICE_KEY": { "type": "string" }
         },
         "additionalProperties": false
       },
