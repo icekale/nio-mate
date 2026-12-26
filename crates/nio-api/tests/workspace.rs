@@ -288,3 +288,59 @@ fn editing_or_deleting_a_geofence_reprices_the_sessions_inside_it() {
     assert_eq!(cost(), None);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn statistics_can_cover_every_car_of_the_account() {
+    let root = temp_root();
+    let store = Store::open_file(&root.join("nio-mate.db")).unwrap();
+    for (id, vehicle) in [("1", "a"), ("2", "a"), ("3", "sold")] {
+        store
+            .connection()
+            .execute(
+                "INSERT INTO energy_sessions (id, profile, vehicle_id, kind, source, start_at, cost,
+                    created_at, updated_at) VALUES (?1, 'p', ?2, 'swap', 'swap_order', 1, 80, 0, 0)",
+                [id, vehicle],
+            )
+            .unwrap();
+    }
+    let car = |id: &str, name: &str| nio_auth::NioCar {
+        id: id.into(),
+        name: name.into(),
+        model: None,
+    };
+    let handler = StoreWorkspace::new(store, "p", "a");
+    let response = handler
+        .serve(WorkspaceRequest {
+            method: "GET".into(),
+            path: "/api/statistics".into(),
+            query: "vehicles=all".into(),
+            headers: vec![],
+            body: vec![],
+            scope: Some(WorkspaceScope {
+                profile: "p".into(),
+                vehicle_id: Some("a".into()),
+                cars: vec![car("new", "ET5"), car("a", "ES6")],
+                login: None,
+            }),
+        })
+        .await;
+    let body: Value = serde_json::from_slice(&response.body).unwrap();
+    let vehicles: Vec<_> = body["vehicles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| {
+            let swaps = v["statistics"]["months"][0]["swapCount"].as_i64();
+            (v["name"].as_str(), v["selected"] == true, swaps)
+        })
+        .collect();
+    assert_eq!(
+        vehicles,
+        [
+            (Some("ET5"), false, None),
+            (Some("ES6"), true, Some(2)),
+            (None, false, Some(1)),
+        ]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

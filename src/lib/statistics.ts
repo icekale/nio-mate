@@ -40,11 +40,59 @@ export interface PeriodStatistics {
   stations: Array<{ name: string; count: number; cost: number }>;
 }
 
-export async function fetchStatistics(): Promise<VehicleStatistics> {
-  const res = await localFetch("/api/statistics");
+export interface VehicleEntry {
+  name: string;
+  selected: boolean;
+  statistics: VehicleStatistics;
+}
+
+/** 账号下每辆车的统计；同名车辆加序号，已不在车辆列表里的车没有名称 */
+export async function fetchStatistics(): Promise<VehicleEntry[]> {
+  const res = await localFetch("/api/statistics?vehicles=all");
   if (!res.ok) throw new Error(`无法读取统计 (${res.status})`);
-  const body = (await res.json()) as { statistics?: VehicleStatistics };
-  return body.statistics ?? { months: [], days: [], stations: [] };
+  const body = (await res.json()) as { vehicles?: Array<Omit<VehicleEntry, "name"> & { name: string | null }> };
+  return nameVehicles(body.vehicles ?? []);
+}
+
+export function nameVehicles(vehicles: Array<Omit<VehicleEntry, "name"> & { name: string | null }>): VehicleEntry[] {
+  const names = vehicles.map(vehicle => vehicle.name?.trim() || "其他车辆");
+  return vehicles.map((vehicle, i) => {
+    const same = names.filter(name => name === names[i]).length > 1;
+    return { ...vehicle, name: names[i] + (same ? ` · ${names.slice(0, i + 1).filter(name => name === names[i]).length}` : "") };
+  });
+}
+
+/** 多辆车合计。里程表读数不能跨车合并，里程增长用 `odometerGrowth` */
+export function combineStatistics(all: VehicleStatistics[]): VehicleStatistics {
+  if (all.length === 1) return all[0];
+  const months = all.flatMap(stats => stats.months);
+  const days = new Map<string, DayStatistics>();
+  for (const row of all.flatMap(stats => stats.days)) {
+    const entry = days.get(row.day);
+    days.set(row.day, entry ? {
+      day: row.day,
+      chargeCount: entry.chargeCount + row.chargeCount,
+      swapCount: entry.swapCount + row.swapCount,
+      energyCost: entry.energyCost + row.energyCost,
+      driveCount: entry.driveCount + row.driveCount,
+      driveDistanceKm: entry.driveDistanceKm + row.driveDistanceKm,
+    } : row);
+  }
+  return {
+    months: [...new Set(months.map(row => row.month))].sort()
+      .map(month => ({ ...merge(month, months.filter(row => row.month === month)), odometerStartKm: null, odometerEndKm: null })),
+    days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)),
+    stations: all.flatMap(stats => stats.stations),
+  };
+}
+
+/** 各车里程表增长之和；都没有读数时为 null */
+export function odometerGrowth(all: VehicleStatistics[], prefix: string): number | null {
+  const growth = all.flatMap(stats => {
+    const { odometerStartKm, odometerEndKm } = periodTotal(stats, prefix);
+    return odometerStartKm === null || odometerEndKm === null ? [] : odometerEndKm - odometerStartKm;
+  });
+  return growth.length ? growth.reduce((sum, km) => sum + km, 0) : null;
 }
 
 function merge(month: string, rows: MonthStatistics[]): MonthStatistics {
