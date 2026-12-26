@@ -481,7 +481,6 @@ pub(crate) fn session_renew_hook(
 /// `triggers().change` wake-ups. Cadence mirrors `getChangePollIntervalSec`, and a restart
 /// waits out the remaining interval from `last-fetch-change.json`.
 async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
-    let sidecar_url = crate::change::sidecar_url_from_env();
     let runner = Arc::new(config.sidecar.clone());
     let mut identity: Option<String> = None;
     let mut last_started_at: Option<i64> = None;
@@ -570,7 +569,6 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
                 profile,
                 vehicle_id,
             }),
-            sidecar_url.clone(),
             now,
         );
         job.login = Some(login);
@@ -639,7 +637,6 @@ async fn checkin_scheduler_tick(
     identity: &mut Option<String>,
     last_run_at: &mut Option<i64>,
 ) {
-    let sidecar_url = crate::change::sidecar_url_from_env();
     let runner = Arc::new(config.sidecar.clone());
     let db_dir = config.data_dir.join("data");
     {
@@ -743,7 +740,6 @@ async fn checkin_scheduler_tick(
             db_dir.clone(),
             env,
             profile,
-            sidecar_url.clone(),
             now,
         );
         job.login = login;
@@ -805,7 +801,6 @@ async fn welfare_scheduler_tick(
     identity: &mut Option<String>,
     last_run_at: &mut Option<i64>,
 ) {
-    let sidecar_url = crate::change::sidecar_url_from_env();
     let runner = Arc::new(config.sidecar.clone());
     let db_dir = config.data_dir.join("data");
     {
@@ -904,7 +899,6 @@ async fn welfare_scheduler_tick(
             db_dir.clone(),
             env,
             profile,
-            sidecar_url.clone(),
             now,
         );
         job.login = login;
@@ -1051,8 +1045,7 @@ async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>
     }
     let target_id = pending.as_ref().and_then(|p| p.target_id.clone());
     let run_seq = pending.map(|p| p.seq);
-    let sidecar_url = crate::change::sidecar_url_from_env();
-    let job = crate::stock_watch::StockWatchJob::new(data_dir, env_file, env, sidecar_url);
+    let job = crate::stock_watch::StockWatchJob::new(data_dir, env_file, env);
     tokio::spawn(async move {
         let result =
             crate::stock_watch::run_stock_watch_check(&job, target_id.as_deref(), true).await;
@@ -1703,7 +1696,6 @@ mod tests {
             data,
             BTreeMap::new(),
             None,
-            None,
             now_ms(),
         );
         let trigger = tokio::spawn(crate::checkin::trigger_checkin(job));
@@ -1964,7 +1956,6 @@ mod tests {
             db_dir.clone(),
             db_dir,
             BTreeMap::new(),
-            None,
             None,
             now,
         );
@@ -2242,7 +2233,6 @@ mod tests {
             root.join("data/data"),
             env_file.clone(),
             crate::change::job_env(&env_file),
-            None,
         );
         let trigger = tokio::spawn(crate::stock_watch::trigger_stock_watch(job, None));
         for _ in 0..200 {

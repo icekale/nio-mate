@@ -91,7 +91,7 @@ fn ok_payload(checked_in: bool, days: i64, extra: Value) -> String {
 fn env_job(root: &Path, envs: &[(&str, &str)], now: i64) -> CheckinJob {
     let data = root.join("data");
     std::fs::create_dir_all(&data).unwrap();
-    CheckinJob::new(data.clone(), data.clone(), data, env(envs), None, None, now)
+    CheckinJob::new(data.clone(), data.clone(), data, env(envs), None, now)
 }
 
 fn session_login(expires_at: Option<i64>) -> SavedLogin {
@@ -453,8 +453,6 @@ fn env_token_fetch_persists_files_history_db_and_fetch_log() {
     let _guard = _guard;
     rt.block_on(async {
         let root = temp_root("env-run");
-        let (sidecar, logs, handle) =
-            spawn_server(1, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
         let now = 1_780_245_000_000i64;
         let transport = MockTransport::new(vec![http_body(
             200,
@@ -474,7 +472,6 @@ fn env_token_fetch_persists_files_history_db_and_fetch_log() {
             data.clone(),
             env(&[("NIO_CHECKIN_ACCESS_TOKEN", "tok_checkin_1234567890")]),
             None,
-            Some(sidecar),
             now,
         );
         job.submit = false;
@@ -483,13 +480,6 @@ fn env_token_fetch_persists_files_history_db_and_fetch_log() {
         assert!(outcome.checked_in);
         assert_eq!(outcome.continuous_days, 12);
         assert_eq!(outcome.source, "checkin_api");
-        let sidecar_wait =
-            tokio::time::timeout(std::time::Duration::from_millis(300), handle).await;
-        assert!(
-            sidecar_wait.is_err(),
-            "sidecar must not receive fetch-log posts"
-        );
-        assert!(logs.lock().unwrap().is_empty());
 
         let requests = transport.requests.lock().unwrap();
         assert_eq!(requests.len(), 1);
@@ -597,27 +587,17 @@ fn api_error_records_failure_meta_kind_and_fetch_log() {
     let _guard = _guard;
     rt.block_on(async {
         let root = temp_root("api-error");
-        let (sidecar, logs, handle) =
-            spawn_server(1, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
         let now = 1_780_245_000_000i64;
         let transport = MockTransport::new(vec![http_body(
             200,
             json!({"result_code": "0002", "message": "token invalid"}).to_string(),
         )]);
-        let mut job = env_job(
+        let job = env_job(
             &root,
             &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_checkin_1234567890")],
             now,
         );
-        job.sidecar_url = Some(sidecar);
         let err = run_checkin_job_with(&job, &transport).await.unwrap_err();
-        let sidecar_wait =
-            tokio::time::timeout(std::time::Duration::from_millis(300), handle).await;
-        assert!(
-            sidecar_wait.is_err(),
-            "sidecar must not receive fetch-log posts"
-        );
-        assert!(logs.lock().unwrap().is_empty());
         assert_eq!(err.message, "签到接口失败: token invalid");
         assert_eq!(err.slot_kind(), "auth");
         let data = root.join("data");
@@ -830,7 +810,6 @@ fn active_session_uses_login_token_retries_after_renewal_and_scopes_files() {
             db_dir.clone(),
             env(&[("NIO_CHECKIN_ACCESS_TOKEN", "tok_env_should_be_ignored")]),
             Some("profile-1".to_string()),
-            None,
             now,
         );
         job.login = Some(session_login(None));
@@ -918,33 +897,12 @@ fn active_session_without_login_fails_auth_and_makes_no_request() {
             root.join("data"),
             env(&[]),
             Some("profile-1".to_string()),
-            None,
             100,
         );
         let err = run_checkin_job_with(&job, &transport).await.unwrap_err();
         assert_eq!(err.message, "请先登录蔚来账号");
         assert_eq!(err.slot_kind(), "auth");
         assert!(transport.requests.lock().unwrap().is_empty());
-        drop(_guard);
-    });
-}
-
-#[test]
-fn unreachable_sidecar_fetch_log_does_not_fail_checkin() {
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    let _guard = rt.block_on(test_lock().lock());
-    let _guard = _guard;
-    rt.block_on(async {
-        let root = temp_root("log-fail");
-        let transport = MockTransport::new(vec![http_body(200, ok_payload(true, 1, json!({})))]);
-        let mut job = env_job(
-            &root,
-            &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_checkin_1234567890")],
-            100,
-        );
-        job.sidecar_url = Some("http://127.0.0.1:9".into());
-        let outcome = run_checkin_job_with(&job, &transport).await.unwrap();
-        assert!(outcome.checked_in);
         drop(_guard);
     });
 }
@@ -1028,7 +986,7 @@ async fn post_with_headers(
 }
 
 #[test]
-fn checkin_routes_run_in_rust_and_skip_sidecar_proxy() {
+fn checkin_routes_run_the_checkin() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let _guard = rt.block_on(test_lock().lock());
     let _guard = _guard;
@@ -1037,13 +995,10 @@ fn checkin_routes_run_in_rust_and_skip_sidecar_proxy() {
             (200, ok_payload(true, 6, json!({})))
         })
         .await;
-        let (sidecar_url, sidecar_reqs, sidecar_handle) =
-            spawn_server(1, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
         let env_content = format!(
             "NIO_CHECKIN_ACCESS_TOKEN=tok_checkin_1234567890\nNIO_CHECKIN_API_URL={checkin_base}/checkin?event=checkin\n"
         );
-        let mut f = ws_fixture(&env_content);
-        f.ws.sidecar_url = Some(sidecar_url);
+        let f = ws_fixture(&env_content);
 
         let (status, body) = post_with_headers(&f.ws, "/trigger/checkin", vec![]).await;
         assert_eq!(status, 200);
@@ -1058,10 +1013,6 @@ fn checkin_routes_run_in_rust_and_skip_sidecar_proxy() {
         assert_eq!(body["target"], "checkin");
 
         checkin_handle.await.unwrap();
-        let sidecar_wait =
-            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
-        assert!(sidecar_wait.is_err(), "sidecar must not receive fetch-log posts");
-        assert!(sidecar_reqs.lock().unwrap().is_empty());
         assert_eq!(checkin_reqs.lock().unwrap().len(), 1);
         assert_eq!(read_json(&f.base.join("checkin.json"))["checked_in"], true);
         assert_eq!(read_json(&f.base.join("last-fetch-checkin.json"))["ok"], true);
@@ -1131,7 +1082,6 @@ fn active_session_failed_renewal_reports_node_auth_errors() {
             db_dir.clone(),
             env(&[]),
             Some("profile-1".to_string()),
-            None,
             now,
         );
         job.login = Some(session_login(None));
@@ -1170,7 +1120,6 @@ fn active_session_failed_renewal_reports_node_auth_errors() {
             db_dir.clone(),
             env(&[]),
             Some("profile-1".to_string()),
-            None,
             now,
         );
         job.login = Some(session_login(None));
@@ -1534,13 +1483,10 @@ fn radio_step_logs_fetch_log_and_sends_webhook_notifications() {
         let root = temp_root("radio-step");
         let db_dir = root.join("data");
         std::fs::create_dir_all(&db_dir).unwrap();
-        let (log_url, logs, log_handle) =
-            spawn_server(1, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
         let (hook_url, hooks, hook_handle) =
             spawn_server(2, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
         let now = 1_780_245_000_000;
         let mut job = radio_job(&root, now);
-        job.sidecar_url = Some(log_url);
         job.env.insert("NIO_NOTIFY_WEBHOOK".into(), format!("{hook_url}/hook"));
         let transport = MockTransport::new(vec![
             http_body(
@@ -1568,10 +1514,6 @@ fn radio_step_logs_fetch_log_and_sends_webhook_notifications() {
         ]);
         let result = run_radio_step_with(&transport, &job, now).await.unwrap();
         assert_eq!(result.claimed, vec!["7天奖励".to_string()]);
-        let log_wait =
-            tokio::time::timeout(std::time::Duration::from_millis(300), log_handle).await;
-        assert!(log_wait.is_err(), "sidecar must not receive fetch-log posts");
-        assert!(logs.lock().unwrap().is_empty());
         tokio::time::timeout(std::time::Duration::from_secs(5), hook_handle)
             .await
             .expect("webhook notifications should arrive")

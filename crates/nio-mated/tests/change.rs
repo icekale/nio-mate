@@ -160,7 +160,6 @@ fn cursor_job(root: &Path, base: &str) -> ChangeJob {
             ("NIO_CHANGE_ACCESS_TOKEN", "tok_change_1234567890abcdef"),
         ]),
         None,
-        None,
         1_767_225_600_000,
     );
     job.cursor_page_gap_ms = 0;
@@ -672,7 +671,6 @@ async fn throttled_backfill_persists_ledger_without_request() {
             ("NIO_CHANGE_ACCESS_TOKEN", "tok_change_1234567890abcdef"),
         ]),
         None,
-        None,
         now,
     );
     let outcome = run_change_job(job).await.unwrap();
@@ -725,7 +723,6 @@ async fn backfill_fetches_next_page_and_completes_without_more() {
                 ("NIO_CHANGE_API_BASE", &base),
                 ("NIO_CHANGE_ACCESS_TOKEN", "tok_change_1234567890abcdef"),
             ]),
-            None,
             None,
             now,
         )
@@ -786,7 +783,6 @@ async fn raw_mode_respects_method_url_and_body() {
             ("NIO_CHANGE_ACCESS_TOKEN", "tok_change_1234567890abcdef"),
         ]),
         None,
-        None,
         111,
     );
     let outcome = run_change_job(get_job).await.unwrap();
@@ -802,7 +798,6 @@ async fn raw_mode_respects_method_url_and_body() {
             ("NIO_CHANGE_API_BODY", r#"{"page":1}"#),
             ("NIO_CHANGE_ACCESS_TOKEN", "tok_change_1234567890abcdef"),
         ]),
-        None,
         None,
         222,
     );
@@ -927,7 +922,7 @@ async fn post(ws: &DaemonWorkspace, path: &str) -> (u16, Value) {
 }
 
 #[test]
-fn trigger_and_api_fetch_change_run_rust_and_skip_sidecar_proxy() {
+fn trigger_and_api_fetch_change_run_the_change_fetch() {
     let _guard = flight_test_lock();
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
@@ -938,13 +933,10 @@ fn trigger_and_api_fetch_change_run_rust_and_skip_sidecar_proxy() {
             )
         })
         .await;
-        let (sidecar_url, sidecar_reqs, sidecar_handle) =
-            spawn_server(2, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
         let env_content = format!(
             "NIO_CHANGE_API_MODE=raw\nNIO_CHANGE_API_URL={change_base}/orders\nNIO_CHANGE_ACCESS_TOKEN=tok_change_1234567890abcdef\n"
         );
-        let mut f = ws_fixture(&env_content);
-        f.ws.sidecar_url = Some(sidecar_url);
+        let f = ws_fixture(&env_content);
 
         let (status, body) = post(&f.ws, "/trigger/change").await;
         assert_eq!(status, 200);
@@ -957,10 +949,6 @@ fn trigger_and_api_fetch_change_run_rust_and_skip_sidecar_proxy() {
         assert_eq!(body["target"], "change");
 
         change_handle.await.unwrap();
-        let sidecar_result =
-            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
-        assert!(sidecar_result.is_err(), "sidecar must not be called");
-        assert!(sidecar_reqs.lock().unwrap().is_empty());
         assert_eq!(change_reqs.lock().unwrap().len(), 2);
         let logs = read_json(&f.base.join("fetch-log.json"));
         let logs = logs.as_array().unwrap();
@@ -1077,7 +1065,6 @@ fn session_job(root: &Path, login: SavedLogin, now: i64) -> ChangeJob {
             profile: "profile-1".into(),
             vehicle_id: "vehicle-1".into(),
         }),
-        None,
         now,
     );
     job.cursor_page_gap_ms = 0;
@@ -1199,7 +1186,6 @@ async fn meta_error_kind_is_generic_for_html_and_missing_token_errors() {
             ("NIO_CHANGE_ACCESS_TOKEN", "tok_change_1234567890abcdef"),
         ]),
         None,
-        None,
         100,
     );
     let err = run_change_job(job).await.unwrap_err();
@@ -1221,7 +1207,6 @@ async fn meta_error_kind_is_generic_for_html_and_missing_token_errors() {
             ("NIO_CHANGE_API_MODE", "raw"),
             ("NIO_CHANGE_API_URL", "https://example.test/orders"),
         ]),
-        None,
         None,
         200,
     );
@@ -1295,7 +1280,6 @@ fn scoped_change_run_records_orders_into_root_data_database() {
                 ("NIO_CHANGE_ACCESS_TOKEN", "tok_change_1234567890abcdef"),
             ]),
             None,
-            None,
             100,
         );
         let outcome = run_change_job(job).await.unwrap();
@@ -1311,33 +1295,6 @@ fn scoped_change_run_records_orders_into_root_data_database() {
         assert_eq!(orders[0]["orderNo"], "o1");
         std::fs::remove_dir_all(&root).unwrap();
     });
-}
-
-#[tokio::test]
-async fn unreachable_sidecar_fetch_log_does_not_fail_change_job() {
-    let root = temp_root("log-fail");
-    let files = root.join("data");
-    let (base, _, handle) = spawn_server(1, |_, _| {
-        (200, page(&[order("o1", 100, "done")], false, None))
-    })
-    .await;
-    let mut job = ChangeJob::new(
-        files.clone(),
-        files.clone(),
-        env(&[
-            ("NIO_CHANGE_API_MODE", "raw"),
-            ("NIO_CHANGE_API_URL", &format!("{base}/orders")),
-            ("NIO_CHANGE_ACCESS_TOKEN", "tok_change_1234567890abcdef"),
-        ]),
-        None,
-        None,
-        100,
-    );
-    job.sidecar_url = Some("http://127.0.0.1:9".into());
-    let outcome = run_change_job(job).await.unwrap();
-    handle.await.unwrap();
-    assert_eq!(outcome.total, 1);
-    std::fs::remove_dir_all(&root).unwrap();
 }
 
 #[test]
