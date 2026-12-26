@@ -262,6 +262,24 @@ impl Store {
         self.rebuild_derived(&profile, &pos.vehicle_id)
     }
 
+    /// Sample times per `(profile, vehicle_id)`, from `since` on.
+    pub fn sample_times_by_vehicle(
+        &self,
+        since: i64,
+    ) -> Result<std::collections::BTreeMap<(String, String), std::collections::HashSet<i64>>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT profile, vehicle_id, sampled_at FROM positions WHERE sampled_at >= ?1",
+        )?;
+        let mut rows = stmt.query(params![since])?;
+        let mut out = std::collections::BTreeMap::<_, std::collections::HashSet<i64>>::new();
+        while let Some(row) = rows.next()? {
+            out.entry((row.get(0)?, row.get(1)?))
+                .or_default()
+                .insert(row.get(2)?);
+        }
+        Ok(out)
+    }
+
     fn rebuild_derived(&self, profile: &str, vehicle_id: &str) -> Result<()> {
         let positions = self.read_positions(profile, vehicle_id)?;
         let usable_kwh = self
