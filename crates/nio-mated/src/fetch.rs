@@ -379,9 +379,22 @@ impl Drop for SchedulerActiveGuard {
     }
 }
 
-/// Renewal provider for active-session change requests. Reuses the same sidecar/desktop
-/// renewal path as vehicle polling and persists a rotated login back into the daemon session.
-fn change_renew_hook(
+/// Persists a rotated active-session login back into the daemon session when the profile
+/// and prior token still match the stored account.
+fn persist_rotated_login(state: &AppState, profile: &str, prior_token: &str, next: SavedLogin) {
+    let mut core = state.core.lock().unwrap();
+    if let Some(mut account) = core.session.account().cloned() {
+        if account.login.profile == profile && account.login.token == prior_token {
+            account.login = next;
+            let _ = core.session.persist(Some(account));
+        }
+    }
+}
+
+/// Renewal provider for active-session gateway requests (change / checkin). Reuses the same
+/// sidecar/desktop renewal path as vehicle polling and persists a rotated login back into the
+/// daemon session.
+fn session_renew_hook(
     state: Arc<AppState>,
     profile: String,
     account_state: Option<Value>,
@@ -403,15 +416,7 @@ fn change_renew_hook(
             let mut machine = SessionMachine::new();
             machine.restore(Some(prior.clone()), now);
             let next = machine.complete_refresh(&prior, Some(web.clone()), now)?;
-            {
-                let mut core = state.core.lock().unwrap();
-                if let Some(mut account) = core.session.account().cloned() {
-                    if account.login.profile == profile && account.login.token == prior.token {
-                        account.login = next;
-                        let _ = core.session.persist(Some(account));
-                    }
-                }
-            }
+            persist_rotated_login(&state, &profile, &prior.token, next);
             Some(web)
         })
     })
@@ -511,7 +516,7 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
             now,
         );
         job.login = Some(login);
-        job.renew = Some(change_renew_hook(
+        job.renew = Some(session_renew_hook(
             state.clone(),
             hook_profile,
             account_state,
@@ -532,6 +537,181 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
     }
 }
 
+/// Daily checkin loop: runs concurrently with the vehicle/change loops, honours
+/// `triggers().checkin` wake-ups and the daily slot/wake timing from
+/// `scripts/checkin-schedule.ts` (09:00 fixed or a stable per-day random time).
+async fn run_checkin_scheduler(
+    config: DaemonConfig,
+    state: Arc<AppState>,
+    cancel: Arc<AtomicBool>,
+) {
+    let mut identity: Option<String> = None;
+    let mut last_run_at: Option<i64> = None;
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        checkin_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+    }
+}
+
+/// `getDataDir` / `getAccountDir` for the checkin scheduler: an unset `vehicle_id` resolves
+/// to the canonical `default` vehicle dir (or legacy `account`), never `config.vehicle_id`.
+fn checkin_account_dirs(
+    db_dir: &std::path::Path,
+    profile: &str,
+    vehicle_id: Option<&str>,
+) -> (std::path::PathBuf, std::path::PathBuf) {
+    let data_dir = crate::vehicle_extra::resolve_extra_data_dir(db_dir, profile, vehicle_id);
+    let account_dir = data_dir
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| data_dir.clone());
+    (account_dir, data_dir)
+}
+
+/// One scheduler tick: consumes at most one queued trigger (or runs the scheduled daily
+/// checkin when due) and spawns the run. Extracted so tests can drive it deterministically.
+async fn checkin_scheduler_tick(
+    config: &DaemonConfig,
+    state: &Arc<AppState>,
+    identity: &mut Option<String>,
+    last_run_at: &mut Option<i64>,
+) {
+    let sidecar_url = crate::change::sidecar_url_from_env();
+    let runner = Arc::new(config.sidecar.clone());
+    let db_dir = config.data_dir.join("data");
+    {
+        let flags = crate::workspace::triggers();
+        if flags.checkin_running.load(Ordering::SeqCst) {
+            return;
+        }
+        let pending = flags
+            .checkin_pending
+            .lock()
+            .ok()
+            .and_then(|mut queue| queue.pop_front());
+        let triggered = pending.is_some();
+        if triggered {
+            flags.checkin.store(false, Ordering::SeqCst);
+        }
+        let account = {
+            let core = state.core.lock().unwrap();
+            if core.session.phase == Phase::Idle && core.session.has_active_account() {
+                core.session.account().map(|a| {
+                    (
+                        a.login.profile.clone(),
+                        a.login.vehicle_id.clone(),
+                        a.login.clone(),
+                        Some(a.state.clone()),
+                    )
+                })
+            } else {
+                None
+            }
+        };
+        let env_profile = account
+            .as_ref()
+            .map(|(profile, _, _, _)| profile.clone())
+            .unwrap_or_else(|| config.profile.clone());
+        let env = crate::change::job_env(&env_file_path(config, &env_profile));
+        let (account_dir, data_dir) = match account.as_ref() {
+            Some((profile, vehicle_id, _, _)) => {
+                checkin_account_dirs(&db_dir, profile, vehicle_id.as_deref())
+            }
+            None => (db_dir.clone(), db_dir.clone()),
+        };
+        let active_session = account.is_some();
+        let id = match account.as_ref() {
+            Some((profile, vehicle_id, _, _)) => {
+                format!("{profile}\u{0}{}", vehicle_id.as_deref().unwrap_or(""))
+            }
+            None => "env".to_string(),
+        };
+        if identity.as_deref() != Some(id.as_str()) {
+            *identity = Some(id);
+            *last_run_at = None;
+        }
+        let now = now_ms();
+        let has_login = crate::checkin::has_checkin_login(&env, active_session);
+        let due = if triggered {
+            true
+        } else if !has_login {
+            false
+        } else {
+            let retry_floor =
+                last_run_at.is_none_or(|at| now - at >= crate::checkin::CHECKIN_RETRY_COOLDOWN_MS);
+            retry_floor && crate::checkin::should_run_checkin_now(&account_dir, now, &env)
+        };
+        if !due {
+            return;
+        }
+        if triggered && !has_login {
+            if let Ok(mut error) = flags.checkin_error.lock() {
+                *error = Some("请先登录蔚来账号或配置签到 Token".to_string());
+            }
+            if let Some(pending) = pending {
+                flags
+                    .checkin_done_seq
+                    .fetch_max(pending.seq, Ordering::SeqCst);
+            }
+            return;
+        }
+        *last_run_at = Some(now);
+        let submit = if let Some(pending) = pending {
+            pending.submit
+        } else {
+            crate::checkin::checkin_auto_enabled(&env)
+        };
+        let run_seq = pending.map(|pending| pending.seq);
+        flags.checkin_running.store(true, Ordering::SeqCst);
+        let (profile, login, account_state) = match account {
+            Some((profile, _, login, account_state)) => (Some(profile), Some(login), account_state),
+            None => (None, None, None),
+        };
+        let hook_profile = profile.clone().unwrap_or_else(|| config.profile.clone());
+        let mut job = crate::checkin::CheckinJob::new(
+            account_dir,
+            data_dir,
+            db_dir.clone(),
+            env,
+            profile,
+            sidecar_url.clone(),
+            now,
+        );
+        job.login = login;
+        job.submit = submit;
+        if job.login.is_some() {
+            job.renew = Some(session_renew_hook(
+                state.clone(),
+                hook_profile,
+                account_state,
+                runner.clone(),
+            ));
+        }
+        tokio::spawn(async move {
+            let result = if triggered {
+                crate::checkin::run_checkin_force(job, submit).await
+            } else {
+                let _ = crate::checkin::run_checkin_if_due(job).await;
+                Ok(crate::checkin::CheckinOutcome::default())
+            };
+            let flags = crate::workspace::triggers();
+            if let Ok(mut error) = flags.checkin_error.lock() {
+                *error = result.as_ref().err().map(|err| err.message.clone());
+            }
+            flags.checkin_running.store(false, Ordering::SeqCst);
+            if let Some(seq) = run_seq {
+                flags.checkin_done_seq.fetch_max(seq, Ordering::SeqCst);
+            }
+        });
+    }
+}
+
 pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
     let runner = Arc::new(config.sidecar.clone());
     let env: BTreeMap<String, String> = std::env::vars().collect();
@@ -540,6 +720,11 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         .store(true, Ordering::SeqCst);
     let _active_guard = SchedulerActiveGuard;
     let _change_scheduler = tokio::spawn(run_change_scheduler(
+        config.clone(),
+        state.clone(),
+        cancel.clone(),
+    ));
+    let _checkin_scheduler = tokio::spawn(run_checkin_scheduler(
         config.clone(),
         state.clone(),
         cancel.clone(),
@@ -710,5 +895,429 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                 .vehicle_done_seq
                 .fetch_max(vehicle_seq, Ordering::SeqCst);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::{triggers, PendingCheckin};
+    use std::path::{Path, PathBuf};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    use tokio::sync::Notify;
+
+    static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    fn test_root(tag: &str) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("nio-fetch-{tag}-{}", nio_auth::random_uuid()));
+        std::fs::create_dir_all(root.join("data/data")).unwrap();
+        std::fs::create_dir_all(root.join("keys")).unwrap();
+        std::fs::create_dir_all(root.join("web")).unwrap();
+        root
+    }
+
+    fn test_config(root: &Path, profile: &str, vehicle_id: &str) -> DaemonConfig {
+        DaemonConfig {
+            port: 0,
+            data_dir: root.join("data"),
+            keys_dir: root.join("keys"),
+            web_dir: root.join("web"),
+            web_password: String::new(),
+            profile: profile.into(),
+            vehicle_id: vehicle_id.into(),
+            sidecar: SidecarRunner::from_env(),
+        }
+    }
+
+    fn reset_checkin_triggers() {
+        let flags = triggers();
+        flags.checkin.store(false, Ordering::SeqCst);
+        flags.checkin_running.store(false, Ordering::SeqCst);
+        flags.checkin_request_seq.store(0, Ordering::SeqCst);
+        flags.checkin_done_seq.store(0, Ordering::SeqCst);
+        flags.checkin_pending.lock().unwrap().clear();
+        flags.checkin_error.lock().unwrap().take();
+    }
+
+    fn ok_body(checked_in: bool, days: i64) -> String {
+        serde_json::json!({
+            "result_code": "success",
+            "data": {"checked_in": checked_in, "continuous_days": days}
+        })
+        .to_string()
+    }
+
+    async fn read_http_request(socket: &mut tokio::net::TcpStream) -> String {
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 4096];
+        loop {
+            let n = socket.read(&mut tmp).await.unwrap_or(0);
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&tmp[..n]);
+            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&buf[..pos]).to_string();
+                let length = head
+                    .lines()
+                    .find_map(|line| {
+                        let lower = line.to_ascii_lowercase();
+                        lower
+                            .strip_prefix("content-length:")
+                            .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                    })
+                    .unwrap_or(0);
+                if buf.len() >= pos + 4 + length {
+                    break;
+                }
+            }
+        }
+        String::from_utf8_lossy(&buf).to_string()
+    }
+
+    async fn write_response(socket: &mut tokio::net::TcpStream, status: u16, body: &str) {
+        let response = format!(
+            "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = socket.write_all(response.as_bytes()).await;
+        let _ = socket.shutdown().await;
+    }
+
+    async fn wait_until(mut ready: impl FnMut() -> bool) {
+        for _ in 0..300 {
+            if ready() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("condition not met in time");
+    }
+
+    fn write_env_file(root: &Path, profile: &str, content: &str) {
+        let dir = root.join("data/profiles").join(profile);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.env"), content).unwrap();
+    }
+
+    #[test]
+    fn checkin_account_dirs_resolve_canonical_default_and_legacy_account() {
+        let root = test_root("dirs");
+        let db_dir = root.join("data/data");
+        std::fs::create_dir_all(root.join("data/profiles/p/default")).unwrap();
+        let (account, data) = checkin_account_dirs(&db_dir, "p", None);
+        assert_eq!(account, root.join("data/profiles/p"));
+        assert_eq!(data, root.join("data/profiles/p/default"));
+        std::fs::create_dir_all(root.join("data/profiles/q/account")).unwrap();
+        let (account, data) = checkin_account_dirs(&db_dir, "q", None);
+        assert_eq!(account, root.join("data/profiles/q"));
+        assert_eq!(data, root.join("data/profiles/q/account"));
+        let (account, data) = checkin_account_dirs(&db_dir, "p", Some("vehicle-9"));
+        assert_eq!(account, root.join("data/profiles/p"));
+        assert_eq!(data, root.join("data/profiles/p/vehicle-9"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn checkin_trigger_during_inflight_run_waits_for_its_own_run() {
+        let _guard = LOCK.lock().await;
+        let root = test_root("tick-inflight");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let requests = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let first_seen = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let server_requests = requests.clone();
+        let server_seen = first_seen.clone();
+        let server_release = release.clone();
+        let server = tokio::spawn(async move {
+            let mut waited = false;
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let request = read_http_request(&mut socket).await;
+                server_requests.lock().unwrap().push(request.clone());
+                let line = request.lines().next().unwrap_or("").to_string();
+                if line.starts_with("GET /checkin") {
+                    if !waited {
+                        waited = true;
+                        server_seen.notify_one();
+                        server_release.notified().await;
+                        write_response(&mut socket, 200, &ok_body(false, 3)).await;
+                    } else {
+                        // The queued submit run sees an already-confirmed day, so it must not
+                        // POST (and the test never reaches the real gateway).
+                        write_response(&mut socket, 200, &ok_body(true, 5)).await;
+                    }
+                } else {
+                    write_response(&mut socket, 404, "{}").await;
+                }
+            }
+        });
+        write_env_file(
+            &root,
+            "default",
+            &format!(
+                "NIO_CHECKIN_ACCESS_TOKEN=tok_test_1234567890\nNIO_CHECKIN_API_URL=http://{addr}/checkin?event=checkin\nNIO_RADIO_CHECKIN_AUTO=0\nNIO_NOTIFY_WEBHOOK=\n"
+            ),
+        );
+        let config = test_config(&root, "default", "default");
+        let state = crate::build_daemon_state(&config).unwrap();
+        reset_checkin_triggers();
+        let flags = triggers();
+        flags.scheduler_active.store(true, Ordering::SeqCst);
+
+        let seq1 = flags.checkin_request_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        flags
+            .checkin_pending
+            .lock()
+            .unwrap()
+            .push_back(PendingCheckin {
+                seq: seq1,
+                submit: false,
+            });
+        flags.checkin.store(true, Ordering::SeqCst);
+        let mut identity = None;
+        let mut last_run_at = None;
+        checkin_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        tokio::time::timeout(Duration::from_secs(5), first_seen.notified())
+            .await
+            .unwrap();
+
+        // A submit trigger arrives while the first run is still in flight.
+        let seq2 = flags.checkin_request_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        flags
+            .checkin_pending
+            .lock()
+            .unwrap()
+            .push_back(PendingCheckin {
+                seq: seq2,
+                submit: true,
+            });
+        flags.checkin.store(true, Ordering::SeqCst);
+        checkin_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        assert!(flags.checkin_running.load(Ordering::SeqCst));
+        assert_eq!(flags.checkin_done_seq.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            flags.checkin_pending.lock().unwrap().front().map(|p| p.seq),
+            Some(seq2)
+        );
+
+        // Completing the first run acknowledges only seq1, never the queued submit trigger.
+        release.notify_one();
+        wait_until(|| flags.checkin_done_seq.load(Ordering::SeqCst) >= seq1).await;
+        assert_eq!(flags.checkin_done_seq.load(Ordering::SeqCst), seq1);
+        assert!(!flags.checkin_running.load(Ordering::SeqCst));
+        assert_eq!(
+            flags.checkin_pending.lock().unwrap().front().map(|p| p.seq),
+            Some(seq2)
+        );
+
+        // The queued trigger kept its submit flag while waiting.
+        assert!(
+            flags
+                .checkin_pending
+                .lock()
+                .unwrap()
+                .front()
+                .unwrap()
+                .submit
+        );
+
+        // The next tick runs the queued trigger; its GET confirms the day.
+        checkin_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        wait_until(|| flags.checkin_done_seq.load(Ordering::SeqCst) >= seq2).await;
+        assert_eq!(flags.checkin_done_seq.load(Ordering::SeqCst), seq2);
+        assert!(flags.checkin_pending.lock().unwrap().is_empty());
+        assert!(
+            flags.checkin_error.lock().unwrap().is_none(),
+            "error: {:?}",
+            flags.checkin_error.lock().unwrap()
+        );
+        let captured = requests.lock().unwrap().clone();
+        assert_eq!(captured.len(), 2);
+        assert!(captured[0].starts_with("GET /checkin"));
+        assert!(captured[1].starts_with("GET /checkin"));
+        let checkin: Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join("data/data/checkin.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(checkin["checked_in"], true);
+        assert_eq!(checkin["continuous_days"], 5);
+
+        server.abort();
+        flags.scheduler_active.store(false, Ordering::SeqCst);
+        reset_checkin_triggers();
+        drop(state);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn checkin_trigger_without_login_reports_node_message_and_acknowledges() {
+        let _guard = LOCK.lock().await;
+        let root = test_root("tick-nologin");
+        write_env_file(
+            &root,
+            "default",
+            "NIO_CHECKIN_ACCESS_TOKEN=\nNIO_VEHICLE_ACCESS_TOKEN=\nNIO_ACCESS_TOKEN=\n",
+        );
+        let config = test_config(&root, "default", "default");
+        let state = crate::build_daemon_state(&config).unwrap();
+        reset_checkin_triggers();
+        let flags = triggers();
+        let seq = flags.checkin_request_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        flags
+            .checkin_pending
+            .lock()
+            .unwrap()
+            .push_back(PendingCheckin { seq, submit: false });
+        flags.checkin.store(true, Ordering::SeqCst);
+        let mut identity = None;
+        let mut last_run_at = None;
+        checkin_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        assert_eq!(flags.checkin_done_seq.load(Ordering::SeqCst), seq);
+        assert_eq!(
+            flags.checkin_error.lock().unwrap().as_deref(),
+            Some("请先登录蔚来账号或配置签到 Token")
+        );
+        assert!(!flags.checkin_running.load(Ordering::SeqCst));
+        assert!(flags.checkin_pending.lock().unwrap().is_empty());
+        reset_checkin_triggers();
+        drop(state);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn trigger_checkin_with_scheduler_active_completes_through_tick() {
+        let _guard = LOCK.lock().await;
+        let root = test_root("tick-trigger");
+        write_env_file(
+            &root,
+            "default",
+            "NIO_CHECKIN_ACCESS_TOKEN=\nNIO_VEHICLE_ACCESS_TOKEN=\nNIO_ACCESS_TOKEN=\n",
+        );
+        let config = test_config(&root, "default", "default");
+        let state = crate::build_daemon_state(&config).unwrap();
+        reset_checkin_triggers();
+        let flags = triggers();
+        flags.scheduler_active.store(true, Ordering::SeqCst);
+        let data = root.join("data/data");
+        let job = crate::checkin::CheckinJob::new(
+            data.clone(),
+            data.clone(),
+            data,
+            BTreeMap::new(),
+            None,
+            None,
+            now_ms(),
+        );
+        let trigger = tokio::spawn(crate::checkin::trigger_checkin(job));
+        wait_until(|| !flags.checkin_pending.lock().unwrap().is_empty()).await;
+        let mut identity = None;
+        let mut last_run_at = None;
+        checkin_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        let result = tokio::time::timeout(Duration::from_secs(5), trigger)
+            .await
+            .unwrap()
+            .unwrap();
+        let err = result.unwrap_err();
+        assert_eq!(err.message, "请先登录蔚来账号或配置签到 Token");
+        assert_eq!(flags.checkin_done_seq.load(Ordering::SeqCst), 1);
+        flags.scheduler_active.store(false, Ordering::SeqCst);
+        reset_checkin_triggers();
+        drop(state);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn persist_rotated_login_updates_matching_account_only() {
+        let account: nio_auth::SavedAccount = serde_json::from_value(serde_json::json!({
+            "login": {"token": "tok_old_1234567890", "expiresAt": null, "userId": "u",
+                "deviceId": "d", "profile": "profile-1", "vehicleId": "vehicle-1", "cars": []},
+            "state": {}, "nextAt": 0, "result": "initial"
+        }))
+        .unwrap();
+        let root = test_root("rotate-login");
+        let state = nio_api::build_state(
+            nio_api::SessionCore::memory(Some(account)),
+            "",
+            Arc::new(nio_api::NoWorkspace),
+            root.join("web"),
+            root.join("data/data"),
+        );
+        let mut next = SavedLogin {
+            token: "tok_new_1234567890".into(),
+            expires_at: None,
+            user_id: "u".into(),
+            partition: None,
+            device_id: "d".into(),
+            profile: "profile-1".into(),
+            cars: Vec::new(),
+            vehicle_id: Some("vehicle-1".into()),
+            last_renewed_at: None,
+        };
+        next.token = "tok_new_1234567890".into();
+
+        // Mismatched profile or token must not overwrite the stored login.
+        persist_rotated_login(&state, "other-profile", "tok_old_1234567890", next.clone());
+        assert_eq!(
+            state
+                .core
+                .lock()
+                .unwrap()
+                .session
+                .account()
+                .unwrap()
+                .login
+                .token,
+            "tok_old_1234567890"
+        );
+        persist_rotated_login(&state, "profile-1", "tok_stale", next.clone());
+        assert_eq!(
+            state
+                .core
+                .lock()
+                .unwrap()
+                .session
+                .account()
+                .unwrap()
+                .login
+                .token,
+            "tok_old_1234567890"
+        );
+
+        persist_rotated_login(&state, "profile-1", "tok_old_1234567890", next);
+        assert_eq!(
+            state
+                .core
+                .lock()
+                .unwrap()
+                .session
+                .account()
+                .unwrap()
+                .login
+                .token,
+            "tok_new_1234567890"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn checkin_scheduler_returns_when_cancelled() {
+        let _guard = LOCK.lock().await;
+        let root = test_root("tick-cancel");
+        let config = test_config(&root, "default", "default");
+        let state = crate::build_daemon_state(&config).unwrap();
+        let cancel = Arc::new(AtomicBool::new(true));
+        tokio::time::timeout(
+            Duration::from_millis(200),
+            run_checkin_scheduler(config, state, cancel),
+        )
+        .await
+        .expect("scheduler should stop immediately when cancelled");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
