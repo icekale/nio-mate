@@ -1063,7 +1063,6 @@ pub struct WelfareJob {
     pub now: i64,
     pub sleep: Option<SleepFn>,
     pub blackbox: Option<BlackboxFn>,
-    pub helper: crate::sidecar::SidecarRunner,
     pub pause_ms: Option<PauseFn>,
     session: Arc<Mutex<Option<SavedLogin>>>,
 }
@@ -1088,7 +1087,6 @@ impl WelfareJob {
             now,
             sleep: None,
             blackbox: None,
-            helper: crate::sidecar::SidecarRunner::from_env(),
             pause_ms: None,
             session: Arc::new(Mutex::new(None)),
         }
@@ -2022,6 +2020,56 @@ fn access_token(job: &WelfareJob) -> Option<String> {
         .or_else(|| crate::checkin::manual_token(&job.env))
 }
 
+const LOTTERY_PAGE: &str =
+    "https://app.nio.com/app/community_app_h5/module_10018/lottery_draw/lottery_page";
+
+/// The activity page as the app opens it for one draw; `custom` replaces the built-in address.
+fn activity_page_url(plan_id: &str, custom: Option<&str>) -> Result<String, String> {
+    let custom = custom.filter(|url| !url.is_empty());
+    let mut url = Url::parse(custom.unwrap_or(LOTTERY_PAGE)).map_err(|err| err.to_string())?;
+    let kept: Vec<(String, String)> = url
+        .query_pairs()
+        .filter(|(name, _)| name != "drawing_task_id")
+        .map(|(name, value)| (name.into_owned(), value.into_owned()))
+        .collect();
+    let mut query = url.query_pairs_mut();
+    query.clear().extend_pairs(kept);
+    query.append_pair("drawing_task_id", plan_id);
+    if custom.is_none() {
+        query.append_pair("is_nav_show", "false");
+        query.append_pair("wv", "lg");
+    }
+    drop(query);
+    Ok(url.into())
+}
+
+/// The desktop shell opens the activity page in the system's own web view and returns the
+/// fingerprint NIO's script produced there.
+async fn ask_desktop(socket: &Path, request: &Value) -> Result<String, String> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let failed = |err: std::io::Error| format!("无法连接桌面端: {err}");
+    let mut stream = tokio::net::UnixStream::connect(socket)
+        .await
+        .map_err(failed)?;
+    stream
+        .write_all(format!("{request}\n").as_bytes())
+        .await
+        .map_err(failed)?;
+    let mut line = String::new();
+    BufReader::new(stream)
+        .read_line(&mut line)
+        .await
+        .map_err(failed)?;
+    let answer: Value = serde_json::from_str(&line).unwrap_or_default();
+    match answer["blackbox"].as_str().map(str::trim) {
+        Some(blackbox) if !blackbox.is_empty() => Ok(blackbox.to_string()),
+        _ => Err(answer["error"]
+            .as_str()
+            .unwrap_or("未能生成盲盒指纹")
+            .to_string()),
+    }
+}
+
 async fn blackbox_for(job: &WelfareJob, plan_id: &str, attempt: i64) -> Result<String, String> {
     if let Some(provider) = &job.blackbox {
         return provider(plan_id, attempt).await;
@@ -2029,18 +2077,25 @@ async fn blackbox_for(job: &WelfareJob, plan_id: &str, attempt: i64) -> Result<S
     if let Some(manual) = env_trim(&job.env, "NIO_MYSTERY_BOX_BLACKBOX").filter(|v| !v.is_empty()) {
         return Ok(manual.to_string());
     }
-    // The fingerprint has to come from a real browser page, so a short-lived helper opens one.
-    let input = json!({
-        "action": "mystery-box-blackbox",
-        "planId": plan_id,
-        "channel": mystery_box_channel(&job.env),
-        "pageUrl": env_trim(&job.env, "NIO_MYSTERY_BOX_PAGE_URL"),
+    let Some(socket) = env_trim(&job.env, "NIO_DESKTOP_FINGERPRINT_SOCKET") else {
+        return Err(
+            "Docker 版不能自动生成盲盒指纹，请在设置中填写 Black-Box，或在 Mac 端开盲盒"
+                .to_string(),
+        );
+    };
+    let request = json!({
+        "page": activity_page_url(
+            plan_id,
+            env_trim(&job.env, "NIO_MYSTERY_BOX_PAGE_URL"),
+        )?,
         "token": access_token(job),
     });
-    let helper = job.helper.clone();
-    tokio::task::spawn_blocking(move || helper.mystery_box_blackbox(&input))
-        .await
-        .map_err(|err| err.to_string())?
+    tokio::time::timeout(
+        Duration::from_secs(90),
+        ask_desktop(Path::new(socket), &request),
+    )
+    .await
+    .unwrap_or_else(|_| Err("盲盒指纹生成超时".to_string()))
 }
 
 pub async fn open_mystery_box_plan<T: Transport>(

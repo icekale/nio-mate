@@ -3,25 +3,20 @@ import { renderGarage } from './garage.js';
 const byId = id => document.getElementById(id);
 const actions = ['renew', 'verify', 'logout', 'forget'];
 const steps = {
-  opening: '正在登录蔚来账号…', login: '请在发起登录的浏览器中完成验证',
-  verifying: '正在确认账号和车辆权限…', renewing: '正在检查官网会话…',
+  opening: '正在登录蔚来账号…', verifying: '正在确认账号和车辆权限…', renewing: '正在检查登录状态…',
 };
 const results = {
-  initial: '登录成功，将在到期前自动检查会话。',
-  rotated: '官网已签发新的 Token。',
-  extended: '官网延长了会话有效期，Token 仍为原值。',
-  unchanged: '上次检查时 Token 和有效期均未变化。',
-  retry: '会话检查暂时失败，稍后将自动重试。',
-  reauth: '官网会话需要重新验证。',
+  initial: '登录成功。',
+  unchanged: '上次检查时登录有效。',
+  retry: '暂时无法确认登录状态，稍后自动重试。',
+  reauth: '登录已失效，请重新登录。',
 };
 const dates = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 const time = (ts, fallback = '暂无') => ts ? dates.format(ts) : fallback;
-let remote;
 let timer;
 let sequence = 0;
-let lastPhase = '';
 let workspaceKey = '';
 let lastUpdate;
 let loginMode = 'sms';
@@ -94,57 +89,12 @@ window.addEventListener('message', event => {
   if (event.data === 'account') byId('account').showModal();
 });
 
-async function connectScreen() {
-  byId('reconnect').hidden = true;
-  byId('loading').hidden = false;
-  byId('progress').textContent = '正在连接蔚来登录组件…';
-  try {
-    const { default: RFB } = await import('/rfb.js');
-    if (lastPhase !== 'login' || byId('remote').hidden || remote) return;
-    const display = new RFB(byId('screen'), 'ws://' + location.host + '/screen');
-    remote = display;
-    display.scaleViewport = true;
-    display.background = 'white';
-    display.addEventListener('connect', () => {
-      if (remote !== display) return;
-      byId('loading').hidden = true;
-      display.focus({ preventScroll: true });
-    });
-    display.addEventListener('disconnect', () => {
-      if (remote !== display) return;
-      remote = undefined;
-      byId('loading').hidden = false;
-      byId('progress').textContent = '与登录组件的连接已断开';
-      byId('reconnect').hidden = false;
-    });
-  } catch {
-    byId('progress').textContent = '登录组件加载失败';
-    byId('reconnect').hidden = false;
-  }
-}
-
-function render({ session, phase, notice, ownLogin }) {
+function render({ session, phase, notice }) {
   const busy = phase !== 'idle';
-  const inline = ownLogin && (phase === 'opening' || phase === 'login');
-  const active = Boolean(session && session.result !== 'reauth' && !inline);
+  const active = Boolean(session && session.result !== 'reauth');
   byId('startup').hidden = true;
   byId('signin').hidden = active;
   byId('dashboard').hidden = !active;
-  const showScreen = inline && phase === 'login';
-  byId('remote').hidden = !inline;
-  byId('summary').hidden = inline;
-  if (inline && phase === 'opening') {
-    byId('loading').hidden = false;
-    byId('reconnect').hidden = true;
-    byId('progress').textContent = '正在加载蔚来登录组件…';
-  }
-  if (showScreen && lastPhase !== 'login') void connectScreen();
-  if (!showScreen && remote) {
-    const display = remote;
-    remote = undefined;
-    display.disconnect();
-  }
-  lastPhase = phase;
   for (const id of actions) byId(id).disabled = busy;
   for (const el of document.querySelectorAll('#native-login input, #native-login button')) {
     if (el.id !== 'forget') el.disabled = busy;
@@ -160,7 +110,7 @@ function render({ session, phase, notice, ownLogin }) {
     byId('feedback').classList.toggle('error', Boolean(notice) || localError);
     byId('feedback').textContent = notice || localNotice || steps[phase] || '';
     byId('title').textContent = session ? '请重新登录' : '连接蔚来账号';
-    byId('hint').textContent = session ? results.reauth : '使用手机号和短信验证码，或使用密码直接登录，无需打开蔚来官网窗口。';
+    byId('hint').textContent = session ? results.reauth : '使用手机号和短信验证码，或使用密码直接登录。';
     byId('forget').hidden = !session;
     return;
   }
@@ -176,12 +126,10 @@ function render({ session, phase, notice, ownLogin }) {
   byId('message').textContent = info;
   byId('message').classList.toggle('error', Boolean(notice));
   const restored = session.restored && session.verification?.status === 'ok' ? '已从本机恢复会话。' : '';
-  byId('session-hint').textContent = notice || steps[phase] || restored + results[session.result];
+  byId('session-hint').textContent = notice || steps[phase] || restored + (results[session.result] || results.unchanged);
   byId('car').textContent = session.vehicles.length + ' 辆';
-  byId('expiry').textContent = time(session.expiresAt, '官网未提供');
+  byId('expiry').textContent = time(session.expiresAt, '蔚来未提供');
   byId('checked').textContent = time(session.checkedAt, '待检查');
-  byId('rotated').textContent = time(session.rotatedAt, '尚未换发');
-  byId('extended').textContent = time(session.extendedAt, '尚未延长');
   byId('next').textContent = time(session.nextAt, '等待重新登录');
 }
 
@@ -201,7 +149,7 @@ async function sync(action, key) {
       if (response.status === 409) conflict = '其他操作正在进行，请稍后重试。';
       else if (response.status === 404 && key) conflict = '车辆列表已更新，请重新选择。';
       else if (!response.ok) throw new Error();
-      else if (action !== 'cancel') state = await response.json();
+      else state = await response.json();
     }
     if (!state?.phase) {
       const response = await fetch('/api/session');
@@ -214,8 +162,8 @@ async function sync(action, key) {
     delay = state.phase === 'idle' ? (state.session ? 15000 : 60000) : state.phase === 'verifying' ? 140 : 650;
   } catch {
     if (id !== sequence) return;
-    const target = ['startup', 'dashboard', 'remote'].find(name => !byId(name).hidden);
-    const msg = byId(({ startup: 'startup', dashboard: 'message', remote: 'progress' })[target] || 'feedback');
+    const target = ['startup', 'dashboard'].find(name => !byId(name).hidden);
+    const msg = byId(({ startup: 'startup', dashboard: 'message' })[target] || 'feedback');
     msg.hidden = false;
     msg.textContent = '服务连接失败，正在重试…';
     msg.classList.add('error');
@@ -225,7 +173,7 @@ async function sync(action, key) {
   }
 }
 
-for (const name of [...actions, 'cancel']) {
+for (const name of actions) {
   byId(name).onclick = () => {
     const action = name === 'forget' ? 'logout' : name;
     if (action === 'logout' && !confirm('退出后将删除本机保存的蔚来登录会话。确定退出？')) return;
@@ -410,7 +358,6 @@ byId('native-login').addEventListener('submit', async event => {
 });
 byId('open-account').onclick = () => byId('account').showModal();
 byId('close-account').onclick = () => byId('account').close();
-byId('reconnect').onclick = connectScreen;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearTimeout(timer);
   else void sync();

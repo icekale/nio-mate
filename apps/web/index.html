@@ -23,7 +23,7 @@
     <section id="panel" aria-label="蔚来账号">
       <div class="content" id="summary">
         <h1 id="title">连接蔚来账号</h1>
-        <p id="hint">使用手机号和短信验证码，或使用密码直接登录，无需打开蔚来官网窗口。</p>
+        <p id="hint">使用手机号和短信验证码，或使用密码直接登录。</p>
         <form id="native-login" class="login-form" novalidate>
           <div class="login-tabs" role="tablist" aria-label="登录方式">
             <button type="button" role="tab" id="mode-sms" aria-selected="true" class="active">验证码登录</button>
@@ -57,18 +57,7 @@
           <p id="captcha-error" class="error" role="status"></p>
         </div>
       </div>
-      <div hidden id="remote" aria-label="蔚来官方登录组件" role="group">
-        <div id="screen"></div>
-        <div id="loading">
-          <p id="progress" role="status">正在加载蔚来登录组件…</p>
-          <button id="reconnect" hidden>重新连接</button>
-        </div>
-        <div class="login-controls">
-          <span>蔚来官方验证 · www.nio.cn</span>
-          <button id="cancel">取消登录</button>
-        </div>
-      </div>
-      <footer>会话加密保存在本机 Docker 中</footer>
+      <footer>登录信息加密保存在本机 Docker 中</footer>
     </section>
   </main>
   <main id="dashboard" hidden>
@@ -143,14 +132,12 @@
       <p id="session-hint" role="status"></p>
       <dl>
         <div><dt>车辆数量</dt><dd id="car"></dd></div>
-        <div><dt>会话到期</dt><dd id="expiry"></dd></div>
+        <div><dt>登录到期</dt><dd id="expiry"></dd></div>
         <div><dt>上次检查</dt><dd id="checked"></dd></div>
-        <div><dt>Token 更新</dt><dd id="rotated"></dd></div>
-        <div><dt>有效期延长</dt><dd id="extended"></dd></div>
         <div><dt>下次自动检查</dt><dd id="next"></dd></div>
       </dl>
       <div class="actions">
-        <button class="primary" id="renew">检查续期</button>
+        <button class="primary" id="renew">检查登录</button>
         <button id="logout">退出登录</button>
       </div>
     </dialog>

@@ -47,7 +47,7 @@ fn poll_vehicle_dispatches_vehicle_alerts_once_per_activation() {
         web_password: String::new(),
         profile: account.login.profile.clone(),
         vehicle_id: "vehicle-1".into(),
-        sidecar: nio_mated::sidecar::SidecarRunner::from_env(),
+        login_gateway: nio_mated::login::GATEWAY.into(),
     };
     let state = nio_api::build_state(
         nio_api::SessionCore::memory(Some(account)),

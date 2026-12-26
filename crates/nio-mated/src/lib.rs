@@ -3,12 +3,10 @@ pub mod change;
 pub mod checkin;
 pub mod fetch;
 pub mod fetch_log;
-pub mod helper;
 pub mod login;
 pub mod persist;
 pub mod quick_auth;
 pub mod radio;
-pub mod sidecar;
 pub mod stock_watch;
 pub mod vehicle_alerts;
 pub mod vehicle_extra;
@@ -20,7 +18,6 @@ pub mod workspace;
 use actions::DaemonActions;
 use nio_api::{build_state_with_actions, router, AppState, SessionCore, StoreWorkspace};
 use nio_store::Store;
-use sidecar::SidecarRunner;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -33,7 +30,8 @@ pub struct DaemonConfig {
     pub web_password: String,
     pub profile: String,
     pub vehicle_id: String,
-    pub sidecar: SidecarRunner,
+    /// Where logins are sent; tests use a local server.
+    pub login_gateway: String,
 }
 
 impl DaemonConfig {
@@ -52,7 +50,7 @@ impl DaemonConfig {
             web_password: std::env::var("NIO_WEB_PASSWORD").unwrap_or_default(),
             profile: env("NIO_PROFILE", "default"),
             vehicle_id: env("NIO_VEHICLE_ID", "default"),
-            sidecar: SidecarRunner::from_env(),
+            login_gateway: login::GATEWAY.to_string(),
         }
     }
 }
@@ -122,8 +120,6 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     let env_file = fixed_env_file
         .clone()
         .unwrap_or_else(|| profiles_dir.join(&profile).join("config.env"));
-    let renew_slot: Arc<std::sync::Mutex<Option<workspace::RenewProvider>>> =
-        Arc::new(std::sync::Mutex::new(None));
     let workspace = Arc::new(
         workspace::DaemonWorkspace::new_with_data_dir(
             inner,
@@ -131,10 +127,9 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
             config.data_dir.join("card-layout.json"),
             db_dir.clone(),
         )
-        .with_renew_slot(renew_slot.clone())
         .with_profiles_dir(fixed_env_file.is_none().then_some(profiles_dir)),
     );
-    let actions = Arc::new(DaemonActions::new(config.sidecar.clone()));
+    let actions = Arc::new(DaemonActions::new(config));
     let state = build_state_with_actions(
         session,
         config.web_password.clone(),
@@ -143,32 +138,6 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
         &config.web_dir,
         &db_dir,
     );
-    // Route-triggered active-session jobs run inline when the scheduler is disabled
-    // (`NIO_FETCH_ENABLED=0`); give them the same renewal hook the schedulers use.
-    let weak = Arc::downgrade(&state);
-    let runner = Arc::new(config.sidecar.clone());
-    if let Ok(mut slot) = renew_slot.lock() {
-        *slot = Some(workspace::RenewProvider::new(move |profile| {
-            let weak = weak.clone();
-            let runner = runner.clone();
-            let profile = profile.to_string();
-            crate::change::RenewHook::new(move |prior| {
-                let weak = weak.clone();
-                let runner = runner.clone();
-                let profile = profile.clone();
-                Box::pin(async move {
-                    let state = weak.upgrade()?;
-                    let account_state = {
-                        let core = state.core.lock().unwrap();
-                        core.session.account().map(|account| account.state.clone())
-                    };
-                    let hook =
-                        crate::fetch::session_renew_hook(state, profile, account_state, runner);
-                    (hook.0)(prior).await
-                })
-            })
-        }));
-    }
     Ok(state)
 }
 

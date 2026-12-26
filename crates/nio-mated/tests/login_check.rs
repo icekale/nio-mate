@@ -1,8 +1,6 @@
-//! Runs the real scheduler with a fake browser worker and no network.
+//! Runs the real scheduler without a network.
 //! Kept in its own test binary because it sets process-wide proxy variables.
 
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
 use nio_api::AppState;
 use nio_mated::DaemonConfig;
 use serde_json::Value;
@@ -10,11 +8,6 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use tower::ServiceExt;
-
-fn visits(root: &Path) -> usize {
-    std::fs::read_to_string(root.join("visits")).map_or(0, |text| text.lines().count())
-}
 
 fn saved(state: &Arc<AppState>) -> nio_auth::SavedAccount {
     state
@@ -38,7 +31,7 @@ async fn wait_for(mut done: impl FnMut() -> bool) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn due_session_is_renewed_and_refresh_does_not_open_the_browser() {
+async fn a_due_login_check_keeps_a_login_it_cannot_verify_and_ends_an_expired_one() {
     std::env::set_var("HTTPS_PROXY", "http://localhost:1");
     let root = std::env::temp_dir().join(format!("nio-renew-{}", nio_auth::random_uuid()));
     for dir in ["data/data", "keys", "web"] {
@@ -59,36 +52,18 @@ async fn due_session_is_renewed_and_refresh_does_not_open_the_browser() {
     account.login.expires_at = None;
     account.result = nio_auth::AccountResult::Initial;
     account.next_at = 0;
+    let token = account.login.token.clone();
 
-    // The worker first issues a new credential, then reports that the website has no session.
-    let bridge = root.join("bridge.sh");
-    let renewed = serde_json::json!({"type": "done", "result": {
-        "login": {"token": "renewed-credential", "expiresAt": null, "userId": account.login.user_id},
-        "state": account.state,
-    }});
-    std::fs::write(
-        &bridge,
-        format!(
-            "read line\necho x >> '{0}/visits'\nif [ $(wc -l < '{0}/visits') -eq 1 ]; then echo '{renewed}'; else echo '{{\"type\":\"done\",\"result\":null}}'; fi\n",
-            root.display()
-        ),
-    )
-    .unwrap();
-    let mut sidecar = nio_mated::sidecar::SidecarRunner::from_env();
-    sidecar.program = "/bin/sh".into();
-    sidecar.visit_args = vec![bridge.to_string_lossy().to_string()];
-    sidecar.runtime_dir = root.clone();
     let mut config: DaemonConfig = DaemonConfig::from_env();
     config.data_dir = root.join("data");
     config.keys_dir = root.join("keys");
     config.web_dir = root.join("web");
     config.profile = account.login.profile.clone();
-    config.sidecar = sidecar.clone();
     let state = nio_api::build_state_with_actions(
         nio_api::SessionCore::memory(Some(account)),
         "",
         Arc::new(nio_api::NoWorkspace),
-        Arc::new(nio_mated::actions::DaemonActions::new(sidecar)),
+        Arc::new(nio_mated::actions::DaemonActions::new(&config)),
         root.join("web"),
         root.join("data/data"),
     );
@@ -100,43 +75,24 @@ async fn due_session_is_renewed_and_refresh_does_not_open_the_browser() {
         cancel.clone(),
     ));
 
-    wait_for(|| saved(&state).login.token == "renewed-credential" && idle()).await;
+    // No network: keep the login and try again soon.
+    wait_for(|| saved(&state).result == nio_auth::AccountResult::Retry && idle()).await;
+    let kept = saved(&state);
+    assert_eq!(kept.login.token, token);
     let now = nio_mated::persist::current_timestamp();
-    assert!(
-        saved(&state).next_at > now + 200_000,
-        "waits before retrying"
-    );
+    assert!(kept.next_at > now + 200_000, "waits before retrying");
 
-    // The refresh button reads the car; it must not start a website visit.
-    let before = visits(&root);
-    let response = nio_api::router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/verify")
-                .header("host", "localhost:17861")
-                .header("origin", "http://localhost:17861")
-                .header("x-dash", "1")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::ACCEPTED);
-    wait_for(idle).await;
-    assert_eq!(visits(&root), before);
-
-    // No website session and no network: keep the login and try again later.
+    // Past its expiry the login is over, and the page asks for a new one.
     {
         let mut core = state.core.lock().unwrap();
         let mut account = core.session.account().cloned().unwrap();
+        account.login.expires_at = Some(now - 1);
         account.next_at = 0;
         core.session.persist(Some(account)).unwrap();
     }
-    wait_for(|| visits(&root) > before && idle()).await;
-    let kept = saved(&state);
-    assert_eq!(kept.login.token, "renewed-credential");
-    assert_eq!(kept.result, nio_auth::AccountResult::Retry);
+    wait_for(|| saved(&state).result == nio_auth::AccountResult::Reauth && idle()).await;
+    let notice = state.core.lock().unwrap().session.notice.clone();
+    assert_eq!(notice, "登录已失效，请重新登录");
 
     cancel.store(true, Ordering::Relaxed);
     let _ = tokio::time::timeout(Duration::from_secs(3), scheduler).await;

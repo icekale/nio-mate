@@ -41,7 +41,7 @@ async fn requests_follow_the_signed_in_account_and_selected_car_without_a_restar
         web_password: String::new(),
         profile: "default".into(),
         vehicle_id: "default".into(),
-        sidecar: nio_mated::sidecar::SidecarRunner::from_env(),
+        login_gateway: nio_mated::login::GATEWAY.into(),
     };
     let state = nio_mated::build_daemon_state(&config).unwrap();
     let app = nio_api::router(state.clone());

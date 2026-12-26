@@ -9,10 +9,6 @@ pub fn now_ms() -> f64 {
         .unwrap_or(0.0)
 }
 
-pub fn now_secs() -> f64 {
-    now_ms() / 1000.0
-}
-
 /// Format epoch seconds as `YYYY-MM-DDTHH:MM:SSZ` (UTC). Pure integer civil-date conversion.
 pub fn iso8601_utc(epoch_secs: f64) -> String {
     if !epoch_secs.is_finite() {

@@ -8,10 +8,10 @@
 mod autostart;
 mod bridge;
 mod commands;
+mod fingerprint;
 mod menu;
 mod migration;
 mod notifications;
-mod renewal;
 mod single_instance;
 mod state;
 mod supervisor;
@@ -397,6 +397,8 @@ fn main() {
                 }
             };
 
+            // Ready before `nio-mated` starts, which may ask right away.
+            let fingerprints = fingerprint::bind(&data_dir);
             let supervisor = Supervisor::start(&data_dir)?;
             let port = supervisor.port;
             let web_dir = supervisor.web_dir.clone();
@@ -427,7 +429,10 @@ fn main() {
             let show_handle = handle.clone();
             single_instance::listen(listener, move || show_main_window(&show_handle));
             spawn_watchers(handle.clone(), state.clone(), data_dir.clone());
-            renewal::spawn_scheduler(handle.clone(), state.clone());
+            match fingerprints {
+                Ok(listener) => fingerprint::listen(handle.clone(), listener),
+                Err(err) => eprintln!("[desktop] 盲盒指纹不可用: {err}"),
+            }
             notifications::spawn_poller(handle.clone(), state.clone());
             if std::env::var("NIO_DESKTOP_SMOKE").ok().as_deref() == Some("1") {
                 spawn_smoke(&handle);

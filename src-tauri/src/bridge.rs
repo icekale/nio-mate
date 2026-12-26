@@ -40,13 +40,6 @@ pub struct Translated {
     pub keys: HashMap<String, String>,
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
-
 pub fn origin(state: &AppState) -> String {
     format!("http://127.0.0.1:{}", state.port())
 }
@@ -253,8 +246,4 @@ pub async fn finish_action(
         }
     }
     Ok(translated.status)
-}
-
-pub fn now_epoch_ms() -> i64 {
-    now_ms()
 }

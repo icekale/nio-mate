@@ -23,17 +23,12 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 tokio = { version = "1", features = ["time"] }
 nio-auth = { path = "../crates/nio-auth" }
 objc2 = "0.6.5"
-block2 = "0.6.2"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "std", "NSWindow", "NSApplication", "NSScreen", "NSView", "NSResponder",
   "NSVisualEffectView", "NSColor",
 ] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
   "std", "alloc",
-  "NSObject", "NSString", "NSArray", "NSDictionary", "NSSet", "NSDate", "NSUUID",
-  "NSValue", "NSEnumerator", "NSHTTPCookie", "NSURL", "NSData", "NSGeometry", "block2",
-] }
-objc2-web-kit = { version = "0.3.2", default-features = false, features = [
-  "std", "block2",
-  "WKHTTPCookieStore", "WKWebsiteDataStore",
+  "NSObject", "NSString", "NSArray", "NSDictionary", "NSSet", 
+  "NSValue", "NSEnumerator", "NSURL", "NSData", "NSGeometry",
 ] }

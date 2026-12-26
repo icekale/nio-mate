@@ -175,6 +175,9 @@ export function ApiSettings({
           NIO_CHECKIN_RANDOM: vehicleDraft.NIO_CHECKIN_RANDOM,
           NIO_WELFARE_AUTO_COMPENSATE: vehicleDraft.NIO_WELFARE_AUTO_COMPENSATE,
           NIO_WELFARE_AUTO_CLAIM: vehicleDraft.NIO_WELFARE_AUTO_CLAIM,
+          NIO_MYSTERY_BOX_AUTO_OPEN: vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN,
+          NIO_MYSTERY_BOX_CHANNEL: vehicleDraft.NIO_MYSTERY_BOX_CHANNEL,
+          NIO_MYSTERY_BOX_BLACKBOX: vehicleDraft.NIO_MYSTERY_BOX_BLACKBOX,
           NIO_NOTIFY_WEBHOOK: vehicleDraft.NIO_NOTIFY_WEBHOOK,
         });
       } else if (signedIn) {
@@ -274,7 +277,7 @@ export function ApiSettings({
         />
       )}
       {account?.loggedIn && activePanel === "quick" && (
-        <p className="muted">正在使用蔚来官网会话。手动填写的 Token 在退出登录后生效。</p>
+        <p className="muted">正在使用蔚来账号登录。手动填写的 Token 在退出登录后生效。</p>
       )}
       {configError && (
         <div className="alert alert-danger">
@@ -597,11 +600,22 @@ export function ApiSettings({
                     setSaveMsgVehicle(null);
                     setVehicleDraft({ ...vehicleDraft, NIO_MYSTERY_BOX_AUTO_OPEN: e.target.checked ? "1" : "0" });
                   }} />
-                自动打开盲盒（福利奖励里的盲盒，现场生成同盾 Black-Box 后调用开盒接口）
+                自动打开盲盒（福利奖励里的盲盒{workspaceKey ? "，需要填写 Black-Box" : "，自动生成设备指纹"}）
               </label>
+              {workspaceKey && vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN === "1" && (
+                <label>盲盒 Black-Box（会过期，过期后需重新填写）
+                  <input type="text" autoComplete="off" spellCheck={false}
+                    value={vehicleDraft.NIO_MYSTERY_BOX_BLACKBOX ?? ""}
+                    disabled={loadingConfig || savingVehicle}
+                    onChange={e => {
+                      setSaveMsgVehicle(null);
+                      setVehicleDraft({ ...vehicleDraft, NIO_MYSTERY_BOX_BLACKBOX: e.target.value });
+                    }} />
+                </label>
+              )}
               {vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN === "1" && (
                 <label className="row checkin-switch">
-                  指纹渠道
+                  盲盒渠道
                   <select value={vehicleDraft.NIO_MYSTERY_BOX_CHANNEL === "iOS" ? "iOS" : "Android"}
                     disabled={loadingConfig || savingVehicle}
                     onChange={e => {

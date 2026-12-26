@@ -1,5 +1,5 @@
 use crate::guards::cookie_header_value;
-use nio_auth::{may_view, new_dash_view_owner, vehicle_key, DockerAccountStore, SavedAccount};
+use nio_auth::{vehicle_key, DockerAccountStore, SavedAccount};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -7,7 +7,6 @@ use std::path::Path;
 pub enum Phase {
     Idle,
     Opening,
-    Login,
     Renewing,
     Verifying,
 }
@@ -17,7 +16,6 @@ impl Phase {
         match self {
             Self::Idle => "idle",
             Self::Opening => "opening",
-            Self::Login => "login",
             Self::Renewing => "renewing",
             Self::Verifying => "verifying",
         }
@@ -29,7 +27,6 @@ pub struct SessionCore {
     account: Option<SavedAccount>,
     pub phase: Phase,
     pub notice: String,
-    pub owner: Option<String>,
     pub verification: Option<Value>,
     pub restored: bool,
     pub alerts: Vec<Value>,
@@ -52,7 +49,6 @@ impl SessionCore {
             account,
             phase: Phase::Idle,
             notice: String::new(),
-            owner: None,
             verification: None,
             restored,
             alerts: Vec::new(),
@@ -66,7 +62,6 @@ impl SessionCore {
             account,
             phase: Phase::Idle,
             notice: String::new(),
-            owner: None,
             verification: None,
             restored,
             alerts: Vec::new(),
@@ -91,40 +86,19 @@ impl SessionCore {
             .is_some_and(|a| !matches!(a.result, nio_auth::AccountResult::Reauth))
     }
 
-    pub fn start_login(&mut self) -> String {
-        let owner = new_dash_view_owner();
-        self.owner = Some(owner.clone());
+    pub fn start_login(&mut self) {
         self.phase = Phase::Opening;
-        owner
-    }
-
-    /// Starts a protocol login (SMS/password) without opening the browser surface.
-    pub fn start_native_login(&mut self) {
-        self.owner = None;
-        self.phase = Phase::Opening;
-    }
-
-    pub fn enter_login(&mut self) {
-        if self.phase == Phase::Opening {
-            self.phase = Phase::Login;
-        }
     }
 
     pub fn finish_visit(&mut self) {
         self.phase = Phase::Idle;
-        self.owner = None;
     }
 
     pub fn logout(&mut self) -> Result<(), String> {
         self.persist(None)?;
         self.verification = None;
         self.notice.clear();
-        self.owner = None;
         Ok(())
-    }
-
-    pub fn own_login(&self, cookie_header: Option<&str>) -> bool {
-        may_view(cookie_header, self.owner.as_deref())
     }
 
     pub fn workspace_key(&self) -> Option<String> {
@@ -163,7 +137,7 @@ impl SessionCore {
             .collect()
     }
 
-    pub fn public_state(&self, cookie_header: Option<&str>) -> Value {
+    pub fn public_state(&self) -> Value {
         let session = self.account.as_ref().map(|account| {
             let login = &account.login;
             json!({
@@ -183,7 +157,6 @@ impl SessionCore {
         json!({
             "phase": self.phase.as_str(),
             "notice": self.notice,
-            "ownLogin": self.own_login(cookie_header),
             "session": session,
         })
     }
@@ -196,12 +169,9 @@ pub fn is_session_route(path: &str) -> bool {
             | "/api/verify"
             | "/api/select"
             | "/api/logout"
-            | "/api/login"
             | "/api/login/code"
             | "/api/login/native"
             | "/api/renew"
-            | "/api/renew/apply"
-            | "/api/cancel"
     )
 }
 

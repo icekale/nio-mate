@@ -21,7 +21,7 @@ fn daemon_builds_router_and_serves_health_and_session() {
         web_password: String::new(),
         profile: "default".into(),
         vehicle_id: "default".into(),
-        sidecar: nio_mated::sidecar::SidecarRunner::from_env(),
+        login_gateway: nio_mated::login::GATEWAY.into(),
     };
     let app = build_router(&config).unwrap();
     let rt = tokio::runtime::Runtime::new().unwrap();
@@ -157,9 +157,26 @@ fn persist_vehicle_writes_files_and_store_rows() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// Answers every request like NIO's gateway answers a successful login.
+fn login_gateway() -> String {
+    let listener = std::net::TcpListener::bind("localhost:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let _ = stream.read(&mut [0; 8192]);
+            let body = r#"{"result_code":"success","data":{"login_info":{"token":"token-1234567890123456","account_id":"user-1"}}}"#;
+            let head = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length:";
+            let _ = write!(stream, "{head} {}\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{address}/1100518")
+}
+
 #[test]
-fn login_action_runs_sidecar_and_persists_session() {
-    use std::os::unix::fs::PermissionsExt;
+fn a_phone_login_is_saved_encrypted() {
+    let gateway = login_gateway();
     // A finished login fetches the vehicle list over HTTPS. Point HTTPS at a closed local port
     // so the test never contacts the real gateway and does not depend on network latency.
     std::env::set_var("HTTPS_PROXY", "http://localhost:1");
@@ -168,16 +185,6 @@ fn login_action_runs_sidecar_and_persists_session() {
     std::fs::create_dir_all(root.join("keys")).unwrap();
     std::fs::create_dir_all(root.join("web")).unwrap();
     std::fs::write(root.join("web/index.html"), "ok").unwrap();
-    let bridge = root.join("fake-bridge.sh");
-    std::fs::write(
-        &bridge,
-        "#!/bin/sh\nread line\nprintf '%s\\n' '{\"type\":\"done\",\"result\":{\"login\":{\"token\":\"token-1234567890123456\",\"expiresAt\":null,\"userId\":\"user-1\"},\"state\":{\"cookies\":[],\"origins\":[]}}}'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&bridge, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut sidecar = nio_mated::sidecar::SidecarRunner::from_env();
-    sidecar.program = "/bin/sh".into();
-    sidecar.visit_args = vec![bridge.to_string_lossy().to_string()];
     let config = DaemonConfig {
         port: 17861,
         data_dir: root.join("data"),
@@ -186,7 +193,7 @@ fn login_action_runs_sidecar_and_persists_session() {
         web_password: String::new(),
         profile: "default".into(),
         vehicle_id: "default".into(),
-        sidecar,
+        login_gateway: gateway,
     };
     let app = build_router(&config).unwrap();
     let rt = tokio::runtime::Runtime::new().unwrap();
@@ -196,17 +203,18 @@ fn login_action_runs_sidecar_and_persists_session() {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri("/api/login")
+                    .uri("/api/login/native")
                     .header("host", "127.0.0.1:17861")
                     .header("origin", "http://127.0.0.1:17861")
                     .header("x-dash", "1")
-                    .body(Body::empty())
+                    .body(Body::from(
+                        r#"{"mode":"sms","mobile":"13800000000","code":"123456"}"#,
+                    ))
                     .unwrap(),
             )
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::ACCEPTED);
-        assert!(res.headers().contains_key("set-cookie"));
         let mut body = Value::Null;
         for _ in 0..100 {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -290,7 +298,7 @@ fn poll_vehicle_renews_and_persists_with_mock_transport() {
         web_password: String::new(),
         profile: account.login.profile.clone(),
         vehicle_id: "vehicle-1".into(),
-        sidecar: nio_mated::sidecar::SidecarRunner::from_env(),
+        login_gateway: nio_mated::login::GATEWAY.into(),
     };
     let outcome_vehicle = account.login.vehicle_id.clone();
     let state = nio_api::build_state(
@@ -535,25 +543,4 @@ async fn daemon_workspace_serves_backup_storage_files_and_tray() {
     assert_eq!(body["vehicle"]["soc"], 77.5);
     assert_eq!(body["vehicle"]["ok"], true);
     std::fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-fn protocol_login_runs_helper_and_parses_result() {
-    let dir = std::env::temp_dir().join(format!("nio-protocol-login-{}", nio_auth::random_uuid()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let script = dir.join("login.sh");
-    std::fs::write(
-        &script,
-        "#!/bin/sh\ncat >/dev/null\nprintf '{\"ok\":true,\"result\":{\"token\":\"tok-1234567890123456\",\"expiresAt\":1700000000000,\"userId\":\"u1\",\"tokenType\":\"Bearer\"}}\\n'\n",
-    )
-    .unwrap();
-    let mut runner = nio_mated::sidecar::SidecarRunner::from_env();
-    runner.program = "/bin/sh".into();
-    runner.login_args = vec![script.to_string_lossy().to_string()];
-    let result = runner
-        .protocol_login(&serde_json::json!({"action": "login"}))
-        .unwrap();
-    assert_eq!(result["token"], "tok-1234567890123456");
-    assert_eq!(result["userId"], "u1");
-    std::fs::remove_dir_all(dir).unwrap();
 }
