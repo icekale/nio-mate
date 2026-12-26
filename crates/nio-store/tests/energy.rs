@@ -436,3 +436,36 @@ fn position_sync_merges_into_overlapping_order_swap() {
     drop(store);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn older_geofence_rules_gain_the_notify_column() {
+    let dir = std::env::temp_dir().join(format!("nio-store-notify-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("nio-mate.db");
+    let store = Store::open_file(&file).unwrap();
+    let input = serde_json::from_value(serde_json::json!({
+        "name": "Home", "lat": 31.0, "lng": 121.5, "radiusM": 100.0, "costPerKwh": 0.5, "notify": true,
+    }))
+    .unwrap();
+    assert!(
+        store
+            .create_geofence("p", "v", &input, "g", 1)
+            .unwrap()
+            .notify
+    );
+    store
+        .connection()
+        .execute_batch("ALTER TABLE geofence_rules DROP COLUMN notify")
+        .unwrap();
+    drop(store);
+
+    let store = Store::open_file(&file).unwrap();
+    let on = serde_json::json!({"notify": true});
+    assert!(!store.list_geofences("p", "v").unwrap()[0].notify);
+    store
+        .update_geofence("p", "v", "g", on.as_object().unwrap(), 2)
+        .unwrap();
+    let fence = &store.list_geofences("p", "v").unwrap()[0];
+    assert!(fence.notify && fence.cost_per_kwh == 0.5);
+    std::fs::remove_dir_all(dir).unwrap();
+}

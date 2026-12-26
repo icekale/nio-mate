@@ -155,6 +155,9 @@ pub struct GeofenceRecord {
     pub tariffs: Vec<Tariff>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parking: Option<ParkingRule>,
+    /// Tell the owner when the car arrives or leaves.
+    #[serde(default)]
+    pub notify: bool,
     pub notes: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
@@ -561,6 +564,7 @@ mod tests {
             session_fee: 0.0,
             tariffs: Vec::new(),
             parking: None,
+            notify: false,
             notes: None,
             created_at: 1,
             updated_at: 1,

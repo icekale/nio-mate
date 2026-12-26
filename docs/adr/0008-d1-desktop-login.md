@@ -1,6 +1,6 @@
 # ADR 0008：D1 桌面登录架构（WKWebView vs Chromium sidecar）
 
-> 原型目录 `poc/tauri-poc` 已从主线移除；文中引用的原型文件见 Git 历史（提交 `b059be8`）。
+> 原型目录 `poc/tauri-poc` 已从主线移除；文中引用的原型文件见 Git 历史（提交 `a419701`）。
 
 > 决策：D1（桌面登录：WKWebView vs Chromium sidecar） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据 · 日期：2026-12-24
 

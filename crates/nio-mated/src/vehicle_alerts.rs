@@ -338,22 +338,33 @@ pub fn evaluate_and_dispatch(
     }
 
     for alert in &due {
-        if let Some(queue) = options.desktop_notify_file.as_ref() {
-            enqueue_desktop_notification(queue, alert.title, &alert.body, "vehicle", now);
-        }
-        if let Some(url) = options.webhook_url.as_deref() {
-            let payload = notification_payload(url, alert.title, &alert.body, "vehicle", now);
-            post_webhook(url.to_string(), payload);
-        }
-        crate::fetch_log::append(
-            data_dir,
-            "vehicle",
-            "info",
-            &format!("提醒 · {}：{}", alert.title, alert.body),
-            None,
-        );
+        dispatch(data_dir, alert.title, &alert.body, now, options);
     }
     due
+}
+
+/// Sends one alert as a desktop notification and to the webhook, and notes it in the fetch log.
+pub(crate) fn dispatch(
+    data_dir: &Path,
+    title: &str,
+    body: &str,
+    now: i64,
+    options: &DispatchOptions,
+) {
+    if let Some(queue) = options.desktop_notify_file.as_ref() {
+        enqueue_desktop_notification(queue, title, body, "vehicle", now);
+    }
+    if let Some(url) = options.webhook_url.as_deref() {
+        let payload = notification_payload(url, title, body, "vehicle", now);
+        post_webhook(url.to_string(), payload);
+    }
+    crate::fetch_log::append(
+        data_dir,
+        "vehicle",
+        "info",
+        &format!("提醒 · {title}：{body}"),
+        None,
+    );
 }
 
 const MAX_DESKTOP_ITEMS: usize = 50;

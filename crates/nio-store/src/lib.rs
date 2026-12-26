@@ -170,6 +170,13 @@ fn configure(conn: &Connection) -> Result<()> {
 
 fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(DDL)?;
+    // Added after the table was first released.
+    let columns = "SELECT COUNT(*) FROM pragma_table_info('geofence_rules') WHERE name = 'notify'";
+    if conn.query_row(columns, [], |row| row.get::<_, i64>(0))? == 0 {
+        conn.execute_batch(
+            "ALTER TABLE geofence_rules ADD COLUMN notify INTEGER NOT NULL DEFAULT 0",
+        )?;
+    }
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version == 0 {
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;

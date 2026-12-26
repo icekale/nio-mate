@@ -1,6 +1,6 @@
 # ADR 0010：D1 Chromium sidecar 预算（打包 / RSS / 签名与公证）
 
-> 原型目录 `poc/tauri-poc` 已从主线移除；文中引用的原型文件见 Git 历史（提交 `b059be8`）。
+> 原型目录 `poc/tauri-poc` 已从主线移除；文中引用的原型文件见 Git 历史（提交 `a419701`）。
 
 > 决策：D1 回退分支（Chromium sidecar 打包体积 / RSS / 签名与公证预算） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据（round-4 更新，`generated_at_utc: 2026-12-25T03:09:36Z`；矩阵 PASS 19 / PENDING_USER 9 / FAIL 42 / BLOCKED 0；sidecar 证据仍为整改前重测，sidecar/ 未改动；raw acceptance 字段已标注为 S4 FAIL） · 日期：2026-12-24
 

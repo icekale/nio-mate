@@ -234,13 +234,23 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     drop(extra_guard);
     let alert_payload = nio_fetch::normalize_rvs_payload(&payload);
     let alert_dir = extra_dir;
+    let alert_options = crate::vehicle_alerts::DispatchOptions::from_lookup(lookup);
     crate::vehicle_alerts::evaluate_and_dispatch(
         &alert_dir,
         &alert_payload,
         now,
         &crate::vehicle_alerts::AlertConfig::from_lookup(lookup),
-        &crate::vehicle_alerts::DispatchOptions::from_lookup(lookup),
+        &alert_options,
     );
+    if let Ok(fences) = store.list_geofences(&login.profile, &vehicle_id) {
+        crate::place_alerts::evaluate_and_dispatch(
+            &alert_dir,
+            &fences,
+            &persisted.snapshot,
+            now,
+            &alert_options,
+        );
+    }
 
     {
         let mut core = state.core.lock().unwrap();
