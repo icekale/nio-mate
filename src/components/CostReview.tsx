@@ -1,0 +1,61 @@
+import { useState } from "react";
+import type { CostReview as Review } from "../lib/cost";
+import type { EnergyBill, Place } from "../lib/statistics";
+
+const TOP_PLACES = 8;
+const money = (value: number) => `¥${value.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}`;
+const billCost = (bill: EnergyBill) => bill.cost === null ? "费用未记录" : `¥${bill.cost.toLocaleString("zh-CN")}`;
+const placeCost = (place: Place) => place.missing === place.count ? "费用未记录" : money(place.cost) + (place.missing ? " 起" : "");
+const dayName = (day: string) => `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
+
+export function CostReview({ review }: { review: Review }) {
+  const { total, parts, missing, perMonth, highest, change } = review;
+  return <section className="stat-chart cost-review">
+    <h2>成本回顾</h2>
+    <p className="cost-total"><strong>{total === null ? "—" : money(total)}</strong>
+      <span className="stat-note">实录支出{parts.some(part => part.tone === "parking") ? "，停车费按围栏规则估算" : ""}</span></p>
+    {parts.length > 1 && <div className="cost-bar" aria-hidden="true">
+      {parts.map(part => <i key={part.tone} className={"tone-" + part.tone} style={{ flexGrow: part.cost }} />)}
+    </div>}
+    {parts.length > 1 && <ul className="stat-legend">
+      {parts.map(part => <li key={part.tone}><i className={"tone-" + part.tone} />{part.name} {money(part.cost)}（{Math.round(part.cost / total! * 100)}%）</li>)}
+    </ul>}
+    <dl>
+      {change && <div><dt>补能费用比{change.since}</dt>
+        <dd>{Math.round(change.difference) === 0 ? "持平" : `${change.difference > 0 ? "多" : "少"} ${money(Math.abs(change.difference))}（${Math.abs(Math.round(change.percent))}%）`}</dd></div>}
+      {perMonth !== null && <div><dt>平均每月</dt><dd>{money(perMonth)}</dd></div>}
+      {highest && <div><dt>最贵的一次</dt><dd>{billCost(highest)}<small>{dayName(highest.day)}{highest.place ? ` · ${highest.place}` : ""}</small></dd></div>}
+    </dl>
+    {missing > 0 && <p className="stat-note">另有 {missing} 次补能没有费用记录，未计入。给地理围栏设置电价后可以自动算出。</p>}
+  </section>;
+}
+
+export function Places({ places }: { places: Place[] }) {
+  const [byCost, setByCost] = useState(false);
+  const [all, setAll] = useState(false);
+  const value = (place: Place) => byCost ? place.cost : place.count;
+  const sorted = [...places].sort((a, b) => value(b) - value(a) || b.cost - a.cost);
+  const shown = all ? sorted : sorted.slice(0, TOP_PLACES);
+  const most = value(sorted[0]) || 1;
+  return <section className="stat-chart">
+    <header className="places-head">
+      <h2>补能地点</h2>
+      <div className="timeline-filters-row" role="group" aria-label="地点排序">
+        {[false, true].map(cost => <button key={String(cost)} type="button" aria-pressed={byCost === cost}
+          className={"timeline-preset" + (byCost === cost ? " active" : "")} onClick={() => setByCost(cost)}>{cost ? "按花费" : "按次数"}</button>)}
+      </div>
+    </header>
+    <ol className="stat-stations">
+      {shown.map(place => <li key={place.name}>
+        <details>
+          <summary><span>{place.name}</span><small>{place.count} 次 · {placeCost(place)}</small>
+            <i style={{ width: `${value(place) / most * 100}%` }} /></summary>
+          <ul tabIndex={0} aria-label={`${place.name}的记录`}>{[...place.bills].reverse().map((bill, i) => <li key={i}>
+            <span>{dayName(bill.day)}{bill.kind === "charge" ? " 充电" : " 换电"}</span><small>{billCost(bill)}</small></li>)}</ul>
+        </details>
+      </li>)}
+    </ol>
+    {places.length > TOP_PLACES && <button type="button" className="timeline-preset" aria-expanded={all} onClick={() => setAll(!all)}>
+      {all ? "收起" : `显示全部 ${places.length} 个地点`}</button>}
+  </section>;
+}

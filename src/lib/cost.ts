@@ -1,0 +1,53 @@
+import type { EnergyBill, VehicleStatistics } from "./statistics";
+import { shanghaiToday } from "./usage";
+
+const DAY = 86_400_000;
+const daysBetween = (first: string, last: string) => (Date.parse(last) - Date.parse(first)) / DAY + 1;
+const sum = (bills: EnergyBill[]) => bills.reduce((total, bill) => total + (bill.cost ?? 0), 0);
+
+export interface CostReview {
+  /** 没有任何已知费用时为 null，与 ¥0 不同 */
+  total: number | null;
+  parts: Array<{ name: string; tone: "swap" | "charge" | "parking"; cost: number }>;
+  /** 没有费用记录、因而未计入合计的次数 */
+  missing: number;
+  perMonth: number | null;
+  highest: EnergyBill | null;
+  /** 与等长的上一期相比；任一期不完整时为 null */
+  change: { since: string; difference: number; percent: number } | null;
+}
+
+/** 一年（`2026`）或全部时间（null）的实录支出 */
+export function costReview(stats: VehicleStatistics, year: string | null, today = shanghaiToday()): CostReview {
+  const inPeriod = (first: string, last: string) => stats.bills.filter(bill => bill.day >= first && bill.day <= last);
+  const start = stats.bills[0]?.day ?? today;
+  const first = year && `${year}-01-01` > start ? `${year}-01-01` : start;
+  const last = year && `${year}-12-31` < today ? `${year}-12-31` : today;
+  const bills = inPeriod(first, last);
+  const known = bills.filter(bill => bill.cost !== null);
+  const parking = stats.months.filter(row => row.month.startsWith(year ?? "")).reduce((total, row) => total + row.parkingCost, 0);
+  const parts: CostReview["parts"] = [
+    { name: "换电", tone: "swap", cost: sum(known.filter(bill => bill.kind === "swap")) },
+    { name: "充电", tone: "charge", cost: sum(known.filter(bill => bill.kind === "charge")) },
+    { name: "停车", tone: "parking", cost: parking },
+  ];
+  const total = known.length || parking ? sum(known) + parking : null;
+  const days = daysBetween(first, last);
+
+  let change: CostReview["change"] = null;
+  if (year) {
+    const before = String(Number(year) - 1);
+    const previous = inPeriod(`${before}-01-01`, before + last.slice(4));
+    // 上一年一月之后才开始记录，或有费用缺失时，两期不能直接比较
+    if (start <= `${before}-01-31` && sum(previous) > 0 && ![...bills, ...previous].some(bill => bill.cost === null)) {
+      const difference = sum(bills) - sum(previous);
+      change = { since: last === today ? "去年同期" : "上一年", difference, percent: difference / sum(previous) * 100 };
+    }
+  }
+  return {
+    total, parts: parts.filter(part => part.cost > 0), missing: bills.length - known.length,
+    perMonth: total !== null && days >= 60 ? total / (days / 30.44) : null,
+    highest: known.reduce<EnergyBill | null>((best, bill) => bill.cost! > (best?.cost ?? 0) ? bill : best, null),
+    change,
+  };
+}

@@ -27,13 +27,14 @@ pub struct MonthStatistics {
     pub odometer_end_km: Option<f64>,
 }
 
+/// One charge or battery swap. `cost` is empty when no price is known, which is not the same as 0.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct StationStatistics {
-    pub month: String,
-    pub name: String,
-    pub count: i64,
-    pub cost: f64,
+pub struct EnergyBill {
+    pub day: String,
+    pub kind: String,
+    pub place: Option<String>,
+    pub cost: Option<f64>,
 }
 
 /// Only days with a drive, a charge or a swap are listed.
@@ -53,8 +54,8 @@ pub struct DayStatistics {
 pub struct VehicleStatistics {
     pub months: Vec<MonthStatistics>,
     pub days: Vec<DayStatistics>,
-    /// Battery swap stations per month, most visited first.
-    pub stations: Vec<StationStatistics>,
+    /// Every charge and swap, oldest first.
+    pub bills: Vec<EnergyBill>,
 }
 
 fn month_sql(column: &str) -> String {
@@ -164,22 +165,19 @@ impl Store {
         }
 
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT {}, station_name, COUNT(*), COALESCE(SUM(cost), 0.0)
-             FROM energy_sessions
-             WHERE profile = ?1 AND vehicle_id = ?2 AND kind = 'swap'
-               AND COALESCE(station_name, '') <> ''
-             GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2",
-            month_sql("start_at")
+            "SELECT {}, kind, COALESCE(NULLIF(station_name, ''), NULLIF(geofence_name, '')), cost
+             FROM energy_sessions WHERE profile = ?1 AND vehicle_id = ?2 ORDER BY start_at",
+            day_sql("start_at")
         ))?;
         let rows = stmt.query_map(scope, |row| {
-            Ok(StationStatistics {
-                month: row.get(0)?,
-                name: row.get(1)?,
-                count: row.get(2)?,
-                cost: round2(row.get(3)?),
+            Ok(EnergyBill {
+                day: row.get(0)?,
+                kind: row.get(1)?,
+                place: row.get(2)?,
+                cost: row.get::<_, Option<f64>>(3)?.map(round2),
             })
         })?;
-        let stations = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        let bills = rows.collect::<rusqlite::Result<Vec<_>>>()?;
 
         for (month, cost) in self.parking_summary(profile, vehicle_id, now)?.months {
             months.entry(month).or_default().parking_cost = cost;
@@ -196,7 +194,7 @@ impl Store {
         Ok(VehicleStatistics {
             months,
             days,
-            stations,
+            bills,
         })
     }
 }
