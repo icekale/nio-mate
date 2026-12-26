@@ -204,6 +204,8 @@ export function buildTimeline(
   }
   for (const state of states) {
     if (state.state !== "parked") continue;
+    // 合并的行程包含中途的停车
+    if (drives.some(drive => state.startAt >= drive.startAt && state.endAt !== null && state.endAt <= drive.endAt)) continue;
     items.push({
       key: `parked:${state.id}`,
       kind: "parked",

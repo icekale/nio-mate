@@ -364,6 +364,28 @@ impl StoreWorkspace {
             };
         }
         if let Some(rest) = path.strip_prefix("/api/drives/") {
+            if let Some(id) = rest.strip_suffix("/join").filter(|id| !id.contains('/')) {
+                let Some(id) = decode_path_id(id) else {
+                    return json_response(400, json!({"ok": false, "error": "请求路径无效"}));
+                };
+                let changed = match method {
+                    "PUT" => store.join_drive(profile, vehicle, &id, now_ms()),
+                    "DELETE" => store
+                        .split_drive(profile, vehicle, &id, now_ms())
+                        .map(|found| found.then_some(id)),
+                    _ => {
+                        return json_response(
+                            405,
+                            json!({"ok": false, "error": "method_not_allowed"}),
+                        )
+                    }
+                };
+                return match changed {
+                    Ok(Some(id)) => json_response(200, json!({"ok": true, "id": id})),
+                    Ok(None) => not_found(),
+                    Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
+                };
+            }
             if let Some(id) = rest.strip_suffix("/label").filter(|id| !id.contains('/')) {
                 if method != "PUT" {
                     return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));

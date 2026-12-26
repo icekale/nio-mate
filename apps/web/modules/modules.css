@@ -580,8 +580,12 @@ html.desktop { --font: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-se
 .metric strong { font-size: .9375rem; font-weight: 600; overflow-wrap: anywhere; }
 .drive-map-section { margin-top: 4px; }
 .map-wrap { padding: 6px; }
-.drive-map { display: block; width: 100%; height: auto; max-height: 360px; }
-.drive-map-bg { fill: var(--horizon); stroke: var(--divider); stroke-width: 1; }
+.drive-map { display: block; width: 100%; height: auto; border-radius: 8px; overflow: hidden; }
+.drive-map-bg { fill: var(--horizon); }
+.drive-casing { fill: none; stroke: #fff; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
+.drive-segment { stroke-width: 5; stroke-linecap: round; }
+.link-button { padding: 4px 0; border: 0; background: none; color: var(--brand-pressed); font: inherit; cursor: pointer; text-decoration: underline; }
+.same-route .badge { margin-left: 6px; }
 .drive-line { stroke: var(--brand-pressed); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .drive-start { fill: var(--brand); stroke: var(--surface); stroke-width: 2; }
 .drive-end { fill: var(--swap); stroke: var(--surface); stroke-width: 2; }

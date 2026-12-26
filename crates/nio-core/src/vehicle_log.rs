@@ -277,6 +277,48 @@ pub fn build_drives(
     drives
 }
 
+/// Joins each drive that starts at one of `joins` to the one before it. `drives` must be sorted
+/// by time. The stop in between counts as part of the drive, its battery loss does not.
+pub fn merge_drives(drives: Vec<DriveRecord>, joins: &[i64]) -> Vec<DriveRecord> {
+    let mut out: Vec<DriveRecord> = Vec::new();
+    for next in drives {
+        let Some(drive) = out.last_mut().filter(|_| joins.contains(&next.start_at)) else {
+            out.push(next);
+            continue;
+        };
+        let weights = (drive.duration_min as f64, next.duration_min as f64);
+        let mean = |a: Option<f64>, b: Option<f64>| match (a, b) {
+            (Some(a), Some(b)) => {
+                let total = weights.0 + weights.1;
+                round_to(Some((a * weights.0 + b * weights.1) / total), 1)
+            }
+            (a, b) => a.or(b),
+        };
+        drive.outside_temp_avg = mean(drive.outside_temp_avg, next.outside_temp_avg);
+        drive.inside_temp_avg = mean(drive.inside_temp_avg, next.inside_temp_avg);
+        drive.energy_kwh = match (drive.energy_kwh, next.energy_kwh) {
+            (Some(a), Some(b)) => round_to(Some(a + b), 2),
+            (a, b) => a.or(b),
+        };
+        drive.max_speed_kmh = match (drive.max_speed_kmh, next.max_speed_kmh) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        let km = drive.distance_km + next.distance_km;
+        let hours = (next.end_at - drive.start_at) as f64 / 3_600_000.0;
+        drive.distance_km = round_to(Some(km), 2).unwrap_or(km);
+        drive.avg_speed_kmh = round_to(Some(km / hours), 2);
+        drive.duration_min = js_round(hours * 60.0) as i64;
+        drive.end_at = next.end_at;
+        drive.end_lat = next.end_lat;
+        drive.end_lng = next.end_lng;
+        drive.end_soc = next.end_soc;
+        drive.end_range_km = next.end_range_km;
+        drive.end_mileage = next.end_mileage;
+    }
+    out
+}
+
 pub fn build_states(positions: &[VehicleLogPosition]) -> Vec<VehicleStateRecord> {
     let mut sorted: Vec<&VehicleLogPosition> = positions.iter().collect();
     sorted.sort_by_key(|pos| pos.ts);

@@ -6,6 +6,8 @@ import {
   consumption,
   createApi,
   driveInsights,
+  routeMap,
+  sameRoute,
   driveSpeeds,
   make,
   pageHeader,
@@ -551,58 +553,21 @@ function spread(values) {
   return { yMin: Math.floor(Math.min(...known) / 5) * 5, yMaxOverride: Math.ceil((Math.max(...known) + 0.1) / 5) * 5 };
 }
 
-function buildDriveMap(points, ariaLabel) {
-  const width = 640;
-  const height = 320;
-  const pad = 34;
-  const availW = width - pad * 2;
-  const availH = height - pad * 2;
-  const lats = points.map(point => finiteNumber(point.lat));
-  const lngs = points.map(point => finiteNumber(point.lng));
-  const minLat = Math.min(...lats);
-  const maxLat = Math.max(...lats);
-  const minLng = Math.min(...lngs);
-  const maxLng = Math.max(...lngs);
-  const meanLat = ((minLat + maxLat) / 2) * Math.PI / 180;
-  const lngFactor = Math.max(0.1, Math.cos(meanLat));
-  const xValues = lngs.map(lng => lng * lngFactor);
-  const minX = Math.min(...xValues);
-  const maxX = Math.max(...xValues);
-  const spanX = maxX - minX;
-  const spanY = maxLat - minLat;
-  const scaleX = spanX > 0 ? availW / spanX : null;
-  const scaleY = spanY > 0 ? availH / spanY : null;
-  const scale = scaleX !== null && scaleY !== null ? Math.min(scaleX, scaleY) : (scaleX ?? scaleY ?? 1);
-  const drawW = spanX * scale;
-  const drawH = spanY * scale;
-  const originX = pad + (availW - drawW) / 2;
-  const originY = pad + (availH - drawH) / 2;
-  const projected = points.map((point, index) => {
-    const x = spanX > 0 ? originX + (xValues[index] - minX) * scale : width / 2;
-    const y = spanY > 0 ? originY + (maxLat - lats[index]) * scale : height / 2;
-    return { x, y };
-  });
-
-  const svg = svgEl('svg', {
-    class: 'drive-map',
-    viewBox: '0 0 ' + width + ' ' + height,
-    role: 'img',
-    'aria-label': ariaLabel,
-    preserveAspectRatio: 'xMidYMid meet',
-  });
-  svg.append(svgEl('rect', {
-    class: 'drive-map-bg', x: 1, y: 1, width: width - 2, height: height - 2, rx: 12,
-  }));
-  svg.append(svgEl('polyline', {
-    class: 'drive-line',
-    fill: 'none',
-    points: projected.map(point => point.x.toFixed(2) + ',' + point.y.toFixed(2)).join(' '),
-  }));
-  const start = projected[0];
-  const end = projected[projected.length - 1];
-  svg.append(svgEl('circle', { class: 'drive-start', cx: start.x.toFixed(2), cy: start.y.toFixed(2), r: 6 }));
-  svg.append(svgEl('circle', { class: 'drive-end', cx: end.x.toFixed(2), cy: end.y.toFixed(2), r: 6 }));
-  return svg;
+/** 高德底图上的路线，按速度着色；底图加载不出来时路线仍然可见 */
+function buildDriveMap(positions, ariaLabel) {
+  const [width, height] = [640, 360];
+  const { tiles, points, segments, legend } = routeMap(positions, width, height);
+  const svg = svgEl('svg', { class: 'drive-map', viewBox: '0 0 ' + width + ' ' + height, role: 'img', 'aria-label': ariaLabel });
+  svg.append(svgEl('rect', { class: 'drive-map-bg', width, height }));
+  for (const tile of tiles) svg.append(svgEl('image', { href: tile.url, x: tile.x.toFixed(1), y: tile.y.toFixed(1), width: 256.5, height: 256.5 }));
+  svg.append(svgEl('polyline', { class: 'drive-casing', points: points.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' ') }));
+  for (const { from, to, color } of segments) {
+    svg.append(svgEl('line', { class: 'drive-segment', stroke: color, x1: from.x.toFixed(1), y1: from.y.toFixed(1), x2: to.x.toFixed(1), y2: to.y.toFixed(1) }));
+  }
+  const [start, end] = [points[0], points[points.length - 1]];
+  svg.append(svgEl('circle', { class: 'drive-start', cx: start.x.toFixed(1), cy: start.y.toFixed(1), r: 7 }),
+    svgEl('circle', { class: 'drive-end', cx: end.x.toFixed(1), cy: end.y.toFixed(1), r: 7 }));
+  return { svg, legend };
 }
 
 /* ---------- Energy page ---------- */
@@ -1570,13 +1535,15 @@ async function renderDrivesPage(ctx, reset) {
     if (validPositions.length >= 2) {
       mapSection.append(make('h4', { text: '路线轨迹' }));
       const map = buildDriveMap(validPositions, '行程路线图，共 ' + validPositions.length + ' 个轨迹点');
-      mapSection.append(make('div', { class: 'chart-wrap map-wrap' }, map));
+      mapSection.append(make('div', { class: 'chart-wrap map-wrap' }, map.svg));
       mapSection.append(make('div', { class: 'map-legend' },
         make('span', { class: 'legend-item' },
           make('span', { class: 'swatch drive-start-swatch' }), '起点'),
         make('span', { class: 'legend-item' },
           make('span', { class: 'swatch drive-end-swatch' }), '终点'),
-        make('span', { class: 'inline-note', text: '共 ' + validPositions.length + ' 个轨迹点' })));
+        map.legend.map(({ color, label }) => make('span', { class: 'legend-item' },
+          make('span', { class: 'swatch', style: 'background:' + color }), label)),
+        make('span', { class: 'inline-note', text: 'km/h，两次采样之间的平均速度 · 共 ' + validPositions.length + ' 个轨迹点 · © 高德地图' })));
     } else {
       mapSection.append(make('h4', { text: '路线轨迹' }));
       mapSection.append(make('p', { class: 'status-line', text: '轨迹采样点不足，无法绘制路线。' }));
@@ -1610,7 +1577,9 @@ async function renderDrivesPage(ctx, reset) {
         make('li', {}, badge(insight.label, INSIGHT_TONE[insight.tone]), make('span', { text: insight.text })))) : null,
       mapSection,
       curves,
+      renderSameRoute(drive),
       renderLabelForm(drive),
+      renderJoin(drive),
       make('h4', { text: '行程信息' }),
       makeKv([
         ['开始时间', formatDateTime(drive.startAt)],
@@ -1630,6 +1599,50 @@ async function renderDrivesPage(ctx, reset) {
         ['终点坐标（WGS-84）', formatCoord(drive.endLat, drive.endLng)],
       ]),
     );
+  }
+
+  /** 同一条路线的每一次，与正在看的这次放在一起比 */
+  function renderSameRoute(drive) {
+    const others = drives.filter(other => other.id !== drive.id && sameRoute(drive, other));
+    if (!others.length) return null;
+    const rows = [drive, ...others.slice(0, 10)];
+    const used = item => consumption(item);
+    const best = Math.min(...rows.map(item => used(item) ?? Infinity));
+    return make('section', { class: 'same-route' },
+      make('h4', { text: '同一路线（共 ' + (others.length + 1) + ' 次）' }),
+      responsiveTable([{ label: '出发' }, { label: '时长', align: 'right' }, { label: '百公里电耗', align: 'right' }, { label: '车外', align: 'right' }],
+        rows.map(item => [
+          { index: 0, content: item === drive ? make('strong', { text: formatDateTime(item.startAt) + '（这次）' })
+            : make('button', { type: 'button', class: 'link-button', text: formatDateTime(item.startAt), on: { click: () => { drivesUi.selectedId = item.id; renderList(); } } }) },
+          { index: 1, content: formatDurationMin(item.durationMin) },
+          { index: 2, content: used(item) === null ? '—' : make('span', {}, formatNumber(used(item), 1) + ' kWh', used(item) === best ? badge('最省', 'ongoing') : null) },
+          { index: 3, content: finiteNumber(item.outsideTempAvg) === null ? '—' : formatNumber(item.outsideTempAvg, 1) + ' °C' },
+        ])),
+      others.length > 10 ? make('p', { class: 'chart-note', text: '只列出最近 10 次。' }) : null);
+  }
+
+  function renderJoin(drive) {
+    const status = make('p', { class: 'form-status', role: 'status' });
+    const change = async (method, done) => {
+      status.textContent = '正在处理…';
+      try {
+        const result = await api('/api/drives/' + encodeURIComponent(drive.id) + '/join', { method });
+        if (!ctx.alive()) return;
+        drivesUi.selectedId = result.id;
+        await loadDrives();
+        showMessage(noticeEl, done);
+      } catch (error) {
+        status.textContent = errorMessage(error);
+      }
+    };
+    const earlier = drives[drives.findIndex(item => item.id === drive.id) + 1];
+    return make('section', { class: 'drive-join' },
+      make('h4', { text: '合并行程' }),
+      make('p', { class: 'panel-sub', text: drive.joined ? '这次行程由几段合并而成，拆开后恢复原样。' : '中途短暂停车时，一次出行会被记成两段，可以合并。中间有充电或换电时不能合并。' }),
+      make('div', { class: 'card-actions' },
+        earlier ? make('button', { type: 'button', class: 'btn', text: '与前一次合并（' + formatDateTime(earlier.startAt) + '）', on: { click: () => void change('PUT', '行程已合并') } }) : null,
+        drive.joined ? make('button', { type: 'button', class: 'btn ghost', text: '拆开', on: { click: () => void change('DELETE', '行程已拆开') } }) : null),
+      status);
   }
 
   function renderDriveDetailError(error, drive) {
