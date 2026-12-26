@@ -9,7 +9,7 @@ use std::time::Duration;
 
 pub const GATEWAY: &str = "https://gateway-front-external.nio.com/moat/1100518";
 const ORIGIN: &str = "https://www.nio.cn";
-const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+pub const LOGIN_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 /// The app the credential is issued for, so that it can read the vehicle as well.
 const APP_ID: &str = "10002";
 const MISSING_TOKEN: &str = "登录响应中未找到会话凭据";
@@ -261,7 +261,7 @@ impl LoginClient {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .redirect(reqwest::redirect::Policy::none())
-            .user_agent(USER_AGENT)
+            .user_agent(LOGIN_USER_AGENT)
             .build()
             .map_err(|err| err.to_string())?;
         Ok(Self {
@@ -280,8 +280,9 @@ impl LoginClient {
     }
 
     /// 纯 Rust 取一枚新的登录用同盾 Black-Box（一次轻量 GET，不启动浏览器）。
-    pub async fn fresh_login_blackbox(&self) -> Result<String, String> {
-        crate::blackbox::fetch_login_blackbox(&self.http).await
+    /// 设备画像来自 `data_dir` 下的每安装随机种子，不在仓库里共享。
+    pub async fn fresh_login_blackbox(&self, data_dir: &std::path::Path) -> Result<String, String> {
+        crate::blackbox::fetch_login_blackbox(&self.http, data_dir).await
     }
 
     /// Returns the status and the JSON answer; an answer that is not JSON counts as empty.
@@ -588,9 +589,10 @@ mod tests {
     #[tokio::test]
     #[ignore = "hits palm.nio.com/profile.json"]
     async fn live_login_blackbox_is_a_fresh_26_char_value() {
+        let dir = std::env::temp_dir().join(format!("nio-live-bb-{}", nio_auth::random_uuid()));
         let client = LoginClient::new(GATEWAY).unwrap();
-        let first = client.fresh_login_blackbox().await.unwrap();
-        let second = client.fresh_login_blackbox().await.unwrap();
+        let first = client.fresh_login_blackbox(&dir).await.unwrap();
+        let second = client.fresh_login_blackbox(&dir).await.unwrap();
         assert_eq!(first.len(), 26, "{first}");
         assert!(first.bytes().all(|b| b.is_ascii_alphanumeric()), "{first}");
         assert_eq!(second.len(), 26, "{second}");
@@ -599,6 +601,9 @@ mod tests {
             "{second}"
         );
         assert_ne!(first, second);
+        // Same install reuses the same seed file.
+        assert!(dir.join("login-device-profile.json").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]
