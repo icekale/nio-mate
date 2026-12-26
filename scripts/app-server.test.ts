@@ -184,6 +184,44 @@ test("POST /__internal/fetch-log appends quick-auth logs and validates input", a
   assert.equal(oversized.status, 400);
 });
 
+test("POST /__internal/fetch-log keeps structured detail and internal blackbox route returns manual token", async () => {
+  const withDetail = await request("/__internal/fetch-log", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      slot: "welfare",
+      level: "success",
+      message: "福利 · 详情",
+      detail: { kind: "welfare", tasks: [{ title: "签到任务" }], actions: ["自动补签"] },
+    }),
+  });
+  assert.equal(withDetail.status, 200);
+  const snapshot = (await (await request("/api/fetch-log")).json()) as {
+    logs: Array<{ slot: string; message: string; detail: unknown }>;
+  };
+  const entry = snapshot.logs.find(
+    (item) => item.slot === "welfare" && item.message === "福利 · 详情",
+  );
+  assert.deepEqual(entry?.detail, {
+    kind: "welfare",
+    tasks: [{ title: "签到任务" }],
+    actions: ["自动补签"],
+  });
+
+  process.env.NIO_MYSTERY_BOX_BLACKBOX = "manual-bb";
+  try {
+    const res = await request("/__internal/mystery-box-blackbox", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ planId: "plan-1", channel: "iOS" }),
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true, blackbox: "manual-bb" });
+  } finally {
+    delete process.env.NIO_MYSTERY_BOX_BLACKBOX;
+  }
+});
+
 test("GET /api/stock-watch lists placeholder targets and POST ack-alert persists them", async () => {
   const getRes = await request("/api/stock-watch");
   assert.equal(getRes.status, 200);

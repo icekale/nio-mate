@@ -463,7 +463,7 @@ async fn daemon_workspace_proxies_sidecar_routes_same_origin() {
         let mut buf = [0u8; 2048];
         let n = socket.read(&mut buf).await.unwrap();
         let text = String::from_utf8_lossy(&buf[..n]).to_string();
-        assert!(text.starts_with("GET /api/welfare?x=1 "));
+        assert!(text.starts_with("GET /api/stock-watch?x=1 "));
         let body = "{\"ok\":true,\"welfare\":{\"items\":[]}}";
         let response = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -485,7 +485,7 @@ async fn daemon_workspace_proxies_sidecar_routes_same_origin() {
     let res = ws
         .serve(WorkspaceRequest {
             method: "GET".into(),
-            path: "/api/welfare".into(),
+            path: "/api/stock-watch".into(),
             query: "x=1".into(),
             headers: vec![("x-vehicle".into(), "k".into())],
             body: vec![],

@@ -58,10 +58,11 @@ function apply(account: SavedAccount | null) {
     skipVehicleScheduler: true,
     skipChangeScheduler: true,
     skipCheckinScheduler: true,
+    skipWelfareScheduler: true,
     onDataUpdated: () => {},
   });
   // The Rust daemon owns vehicle polling, renewal, extra journey/daily enrichment,
-  // change-order polling/ledger and daily checkin; only welfare and stock-watch stay here.
+  // change-order polling/ledger, daily checkin and welfare; only stock-watch stays here.
 }
 
 setStockWatchAlertHandler((items) => {
