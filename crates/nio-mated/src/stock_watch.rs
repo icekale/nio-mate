@@ -867,64 +867,8 @@ fn check_target_with<'a, T: Transport + Sync>(
 
 // ---------------------------------------------------------------- fetch-log / alerts
 
-async fn post_fetch_log(
-    sidecar_url: Option<&str>,
-    level: &str,
-    message: &str,
-    detail: Option<&Value>,
-) {
-    let Some(base) = sidecar_url.map(str::trim).filter(|value| !value.is_empty()) else {
-        return;
-    };
-    let url = format!("{}/__internal/fetch-log", base.trim_end_matches('/'));
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(Duration::from_millis(1500))
-        .build()
-    else {
-        return;
-    };
-    let mut body = json!({"slot": "stock_watch", "level": level, "message": message});
-    if let Some(detail) = detail {
-        body["detail"] = detail.clone();
-    }
-    match client.post(url).json(&body).send().await {
-        Ok(response) if response.status().is_success() => {}
-        Ok(response) => eprintln!(
-            "[stock-watch] fetch-log 写入失败: HTTP {}",
-            response.status().as_u16()
-        ),
-        Err(err) => eprintln!("[stock-watch] fetch-log 写入失败: {err}"),
-    }
-}
-
-/// Node `fetch-log.ts` `sanitizeRawPayload`: keep the redacted raw payload unless its JSON
-/// exceeds 800,000 chars, then replace it with a truncated preview. The preview is sized so
-/// the serialized wrapper stays within the same cap (Node re-sanitizes on receipt).
-pub fn sanitize_raw_payload(value: &Value) -> Value {
-    const MAX_RAW_JSON_CHARS: usize = 800_000;
-    let json = serde_json::to_string(value).unwrap_or_else(|_| "null".to_string());
-    let chars: Vec<char> = json.chars().collect();
-    if chars.len() <= MAX_RAW_JSON_CHARS {
-        return value.clone();
-    }
-    let message = "响应体过大，以下为截断预览（可复制后在编辑器中查看完整文件 data/*.json）";
-    let mut preview_len = MAX_RAW_JSON_CHARS;
-    loop {
-        let preview: String = chars.iter().take(preview_len).collect();
-        let candidate = json!({
-            "_truncated": true,
-            "originalSizeChars": chars.len(),
-            "message": message,
-            "preview": preview,
-        });
-        let len = serde_json::to_string(&candidate)
-            .map(|text| text.chars().count())
-            .unwrap_or(usize::MAX);
-        if len <= MAX_RAW_JSON_CHARS || preview_len == 0 {
-            return candidate;
-        }
-        preview_len = preview_len.saturating_sub(len - MAX_RAW_JSON_CHARS);
-    }
+fn post_fetch_log(data_dir: &Path, level: &str, message: &str, detail: Option<&Value>) {
+    crate::fetch_log::append(data_dir, "stock_watch", level, message, detail);
 }
 
 fn summary_message(state: &StockWatchState) -> String {
@@ -955,7 +899,7 @@ fn log_detail(state: &StockWatchState, api_url: &str, responses: &[(String, Valu
             "url": api_url,
             "body": "各商品使用自身 activityId、goodsId、channelId、platformTp",
         },
-        "rawResponse": sanitize_raw_payload(&Value::Object(raw_response)),
+        "rawResponse": Value::Object(raw_response),
         "items": state.items.iter().map(|item| json!({
             "id": item.id,
             "name": item.name,
@@ -1058,7 +1002,7 @@ pub async fn check_stock_watch_with<T: Transport + Sync>(
         .unwrap_or(API_URL)
         .to_string();
     if log {
-        post_fetch_log(job.sidecar_url.as_deref(), "info", "库存 · 开始检查…", None).await;
+        post_fetch_log(&job.data_dir, "info", "库存 · 开始检查…", None);
     }
     let result: Result<StockWatchState, String> = async {
         let all_targets = get_targets(&env);
@@ -1115,12 +1059,11 @@ pub async fn check_stock_watch_with<T: Transport + Sync>(
         let state = deliver_alerts(job, &env, state)?;
         if log {
             post_fetch_log(
-                job.sidecar_url.as_deref(),
+                &job.data_dir,
                 "success",
                 &format!("库存 · {}", summary_message(&state)),
                 Some(&log_detail(&state, &api_url, &responses)),
-            )
-            .await;
+            );
         }
         Ok(state)
     }
@@ -1128,7 +1071,7 @@ pub async fn check_stock_watch_with<T: Transport + Sync>(
     if let Err(message) = &result {
         if log {
             post_fetch_log(
-                job.sidecar_url.as_deref(),
+                &job.data_dir,
                 "error",
                 &format!("库存 · 检查失败：{message}"),
                 Some(&json!({
@@ -1136,8 +1079,7 @@ pub async fn check_stock_watch_with<T: Transport + Sync>(
                     "result": "error",
                     "reason": message,
                 })),
-            )
-            .await;
+            );
         }
     }
     result

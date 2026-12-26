@@ -160,6 +160,9 @@ fn persist_vehicle_writes_files_and_store_rows() {
 #[test]
 fn login_action_runs_sidecar_and_persists_session() {
     use std::os::unix::fs::PermissionsExt;
+    // A finished login fetches the vehicle list over HTTPS. Point HTTPS at a closed local port
+    // so the test never contacts the real gateway and does not depend on network latency.
+    std::env::set_var("HTTPS_PROXY", "http://localhost:1");
     let root = std::env::temp_dir().join(format!("nio-login-{}", nio_auth::random_uuid()));
     std::fs::create_dir_all(root.join("data")).unwrap();
     std::fs::create_dir_all(root.join("keys")).unwrap();

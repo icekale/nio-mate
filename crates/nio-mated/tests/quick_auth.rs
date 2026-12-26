@@ -731,13 +731,7 @@ async fn spawn_mock_sidecar(
 
 async fn quick_auth_http_triggers_sidecar_fetch_log_and_rust_change_run_inner() {
     let mut f = fixture();
-    let (sidecar, mock) = spawn_mock_sidecar(vec![
-        (200, r#"{"ok":true}"#),
-        (200, r#"{"ok":true}"#),
-        (200, r#"{"ok":true}"#),
-        (200, r#"{"ok":true}"#),
-    ])
-    .await;
+    let (sidecar, mock) = spawn_mock_sidecar(vec![(200, r#"{"ok":true}"#)]).await;
     f.ws.sidecar_url = Some(sidecar);
     let token = "tok_sidecar_1234567890abc";
     let url = "https://app.nio.com/app/api/icar/v2/widget/info?sign=abc&timestamp=1750000000";
@@ -762,25 +756,28 @@ async fn quick_auth_http_triggers_sidecar_fetch_log_and_rust_change_run_inner() 
     assert_eq!(status, 200);
     assert_eq!(body["runs"]["change"], "ok");
 
-    let captured = mock.await.unwrap();
-    assert_eq!(captured.len(), 4);
-    for (line, _) in &captured {
-        assert!(
-            line.starts_with("POST /__internal/fetch-log "),
-            "unexpected sidecar request: {line}"
-        );
-    }
-    assert!(captured[0]
-        .1
-        .contains(r#""message":"快速更新 · Token · 车况 widget""#));
-    assert!(captured[1].1.contains(r#""slot":"change""#));
-    assert!(captured[1].1.contains(r#""level":"error""#));
-    assert!(captured[2]
-        .1
-        .contains(r#""message":"快速更新 · Token · 车况 widget""#));
-    assert!(captured[3]
-        .1
-        .contains("未配置换电 API，保留当前 change.json"));
+    let sidecar_wait = tokio::time::timeout(std::time::Duration::from_millis(300), mock).await;
+    assert!(
+        sidecar_wait.is_err(),
+        "sidecar must not receive fetch-log posts"
+    );
+    let entries = serde_json::from_str::<Value>(
+        &std::fs::read_to_string(f.base.join("fetch-log.json")).unwrap(),
+    )
+    .unwrap();
+    let entries = entries.as_array().unwrap();
+    assert_eq!(entries.len(), 4);
+    assert_eq!(entries[0]["slot"], "vehicle");
+    assert_eq!(entries[0]["message"], "快速更新 · Token · 车况 widget");
+    assert_eq!(entries[1]["slot"], "change");
+    assert_eq!(entries[1]["level"], "error");
+    assert_eq!(entries[2]["slot"], "vehicle");
+    assert_eq!(entries[2]["message"], "快速更新 · Token · 车况 widget");
+    assert_eq!(entries[3]["slot"], "change");
+    assert_eq!(
+        entries[3]["message"],
+        "未配置换电 API，保留当前 change.json"
+    );
 }
 
 #[test]

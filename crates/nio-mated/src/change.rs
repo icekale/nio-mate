@@ -940,22 +940,8 @@ fn persist_ledger(
     Ok(recorded)
 }
 
-pub async fn post_fetch_log(sidecar_url: Option<&str>, level: &str, message: &str) {
-    let Some(base) = sidecar_url.map(str::trim).filter(|value| !value.is_empty()) else {
-        return;
-    };
-    let url = format!("{}/__internal/fetch-log", base.trim_end_matches('/'));
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(Duration::from_millis(1500))
-        .build()
-    else {
-        return;
-    };
-    let _ = client
-        .post(url)
-        .json(&json!({"slot": "change", "level": level, "message": message}))
-        .send()
-        .await;
+pub fn post_fetch_log(data_dir: &Path, level: &str, message: &str) {
+    crate::fetch_log::append(data_dir, "change", level, message, None);
 }
 
 /// Process env with `config.env` filling/overriding gaps (same lookup order as fetch.rs).
@@ -1074,11 +1060,10 @@ pub async fn run_change_job_with<T: Transport>(
         Ok(outcome) => Ok(outcome),
         Err(err) => {
             post_fetch_log(
-                job.sidecar_url.as_deref(),
+                &job.files_dir,
                 "error",
                 &format!("拉取失败：{}", err.message),
-            )
-            .await;
+            );
             record_auth_slot(&job.files_dir, false, Some(&err), job.now);
             // Node `writeMeta` uses `extractErrorKind(err)` (plain errors stay generic);
             // only auth-slots.json refines the kind via `kindOf`.
@@ -1115,11 +1100,10 @@ async fn run_change_inner<T: Transport>(
             ));
         }
         post_fetch_log(
-            job.sidecar_url.as_deref(),
+            &job.files_dir,
             "info",
             "未配置换电 API，保留当前 change.json",
-        )
-        .await;
+        );
         write_meta(&job.files_dir, true, None, None, job.now)?;
         return Ok(ChangeOutcome {
             skipped: true,
@@ -1136,12 +1120,7 @@ async fn run_change_inner<T: Transport>(
                 let total = ledger.len();
                 let recorded = persist_ledger(job, &ledger, &state)?;
                 write_meta(&job.files_dir, true, None, None, now)?;
-                post_fetch_log(
-                    job.sidecar_url.as_deref(),
-                    "info",
-                    &summarize_ledger(&state, total, 0),
-                )
-                .await;
+                post_fetch_log(&job.files_dir, "info", &summarize_ledger(&state, total, 0));
                 return Ok(ChangeOutcome {
                     total,
                     throttled: true,
@@ -1196,11 +1175,10 @@ async fn run_change_inner<T: Transport>(
     write_meta(&job.files_dir, true, None, None, now)?;
     let total = ledger.len();
     post_fetch_log(
-        job.sidecar_url.as_deref(),
+        &job.files_dir,
         "success",
         &summarize_ledger(&state, total, orders.len()),
-    )
-    .await;
+    );
     Ok(ChangeOutcome {
         pages: 1,
         fetched: orders.len(),
@@ -1327,11 +1305,10 @@ async fn run_cursor_sync<T: Transport>(
         " · 已到 200 页上限"
     };
     post_fetch_log(
-        job.sidecar_url.as_deref(),
+        &job.files_dir,
         "success",
         &format!("翻到 {pages} 页 · 本次 {fetched} 条 · 账本 {total} 条{tail}"),
-    )
-    .await;
+    );
     Ok(ChangeOutcome {
         pages,
         fetched,

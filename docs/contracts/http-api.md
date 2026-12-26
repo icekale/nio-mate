@@ -73,7 +73,7 @@
 - `/screen` WebSocket 升级条件（见 §4）：`req.url === '/screen'`、`localRequest(req)`、`Origin` 存在且 `sameOrigin(req)`、`phase === 'login'`、`mayView(req)`、当前无其他 viewer；任一不满足则直接销毁 socket。
 - 只读 API Token：当前未实现，本契约不包含；访问控制仅上述 Host/Origin、`NIO_WEB_PASSWORD` 与 Cookie。
 
-内部路由 `POST /__internal/fetch-log` 仅监听回环的 sidecar（`scripts/app-server.ts`）提供，供 Rust 快速更新 / 福利任务追加 `fetch-log` 条目（`{ slot, level, message, detail? }`，`detail` 为可选对象）；`POST /__internal/mystery-box-blackbox` 同样仅回环，供 Rust 福利模块请求 Node 侧生成同盾 Black-Box（`{ planId?, channel? }` → `{ ok, blackbox }` 或 `{ ok: false, error }`）；Rust 代理不转发 `/__internal/*`。
+内部路由 `POST /__internal/fetch-log` 仅监听回环的 sidecar（`scripts/app-server.ts`）提供，用于追加 `fetch-log` 条目（Phase 6 起 Rust 任务直接写作用域内的 `fetch-log.json`，不再调用此路由；`{ slot, level, message, detail? }`，`detail` 为可选对象）；`POST /__internal/mystery-box-blackbox` 同样仅回环，供 Rust 福利模块请求 Node 侧生成同盾 Black-Box（`{ planId?, channel? }` → `{ ok, blackbox }` 或 `{ ok: false, error }`）；Rust 代理不转发 `/__internal/*`。
 
 ### 2.4 请求体上限
 
@@ -265,7 +265,7 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 福利 / 盲盒 / 活动 / Radio / 签到抓取与调度 | `/api/welfare`、`/api/welfare/refresh`（福利）；盲盒 / 活动 / Radio / 签到抓取与调度为内部任务，无独立 app-server 路由 | **Node sidecar**（Phase 4 保留，Phase 6 复审） | 与 `NIO_WELFARE_AUTO_*`、`NIO_MYSTERY_BOX_*`、`NIO_ACTIVITY_*` 等环境变量绑定；Docker 访问保持同源代理到 sidecar，Phase 6 再裁决迁 Rust 或退役。 |
 | 库存监控 | `/api/stock-watch`、`/api/stock-watch/check`、`/api/stock-watch/auth`、`/api/stock-watch/poll-sec`、`/api/stock-watch/ack-alert`、`/data/stock-watch.json` | **Rust 核心**（Phase 6 迁移） | 含其调度器、桌面提醒与 `stock-watch.json` 数据文件特判；sidecar 不再调度或代理这些路由。 |
 | 车辆照片 | `/api/vehicle-photos`、`/api/vehicle-photos/{angle}` | **Node sidecar**（Phase 4 保留，Phase 6 复审） | 图片校验 / 存储；Docker 的 `?vehicle=` 绑定照片例外由 session 代理保留。 |
-| 快速更新 | `/api/quick-auth` | **Rust 核心**（Phase 6 迁移） | 解析 HAR / 槽位、改写 `config.env`、导入 `power.json`，经 sidecar 回环写 `fetch-log` 并触发换电拉取。 |
+| 快速更新 | `/api/quick-auth` | **Rust 核心**（Phase 6 迁移） | 解析 HAR / 槽位、改写 `config.env`、导入 `power.json`，写入 `fetch-log` 并触发换电拉取。 |
 | 认证槽位 | `/api/auth-slots` | **Rust 核心**（Phase 6 迁移） | 读取请求作用域内 `auth-slots.json` 快照。 |
 | legacy 部署 | `fetch-all.ts --serve` + nginx + QNAP 脚本 | **退役（D7）** | 不迁移、不作为等价基线；`deploy/nginx.conf`、`deploy/qnap-setup.sh`、`deploy/qnap-cron-fetch.sh` 随单服务收敛删除。 |
 
