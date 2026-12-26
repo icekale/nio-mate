@@ -73,6 +73,7 @@ mod places;
 mod retention;
 pub mod scope_migration;
 mod settings;
+mod states;
 pub mod statistics;
 pub use activity::{AnalyticsSummary, CheckinHistoryRecord};
 pub use energy::{
@@ -83,6 +84,7 @@ pub use energy::{
 pub use nio_core::EnergyKind;
 pub use retention::PruneSnapshotsResult;
 pub use settings::{CarSettings, CarSettingsPatch, GlobalSettings, GlobalSettingsPatch};
+pub use states::StateDetail;
 
 /// One GPS-valid position inside a drive window (`getDriveDetail().positions`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -174,12 +176,15 @@ fn configure(conn: &Connection) -> Result<()> {
 
 fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(DDL)?;
-    // Added after the table was first released.
-    let columns = "SELECT COUNT(*) FROM pragma_table_info('geofence_rules') WHERE name = 'notify'";
-    if conn.query_row(columns, [], |row| row.get::<_, i64>(0))? == 0 {
-        conn.execute_batch(
-            "ALTER TABLE geofence_rules ADD COLUMN notify INTEGER NOT NULL DEFAULT 0",
-        )?;
+    // Added after the tables were first released.
+    for (table, column, kind) in [
+        ("geofence_rules", "notify", "INTEGER NOT NULL DEFAULT 0"),
+        ("positions", "details", "TEXT"),
+    ] {
+        let known = "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2";
+        if conn.query_row(known, [table, column], |row| row.get::<_, i64>(0))? == 0 {
+            conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
+        }
     }
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version == 0 {

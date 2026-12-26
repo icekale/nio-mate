@@ -47,7 +47,7 @@
         profile TEXT NOT NULL, vehicle_id TEXT NOT NULL, sampled_at INTEGER NOT NULL,
         lat REAL, lng REAL, soc REAL, range_km REAL, actual_range_km REAL, mileage REAL,
         vehicle_state INTEGER, charge_state INTEGER, charging_power_w REAL,
-        inside_temp REAL, outside_temp REAL, software_version TEXT,
+        inside_temp REAL, outside_temp REAL, software_version TEXT, details TEXT,
         PRIMARY KEY (profile, vehicle_id, sampled_at)
       );
       CREATE TABLE IF NOT EXISTS drives (

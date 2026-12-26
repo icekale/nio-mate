@@ -8,6 +8,8 @@ import {
   fmtSocChange,
   groupTimelineByDay,
   kindLabel,
+  parkedLoss,
+  parkedLossPerDay,
   type TimelineFilter,
   type TimelineItem,
   type TimelineKind,
@@ -56,6 +58,17 @@ function detailRows(item: TimelineItem): Array<[string, string]> {
     rows.push(["起点坐标", drive.startLat != null && drive.startLng != null ? `${drive.startLat.toFixed(5)}, ${drive.startLng.toFixed(5)}` : "—"]);
     rows.push(["终点坐标", drive.endLat != null && drive.endLng != null ? `${drive.endLat.toFixed(5)}, ${drive.endLng.toFixed(5)}` : "—"]);
   }
+  if (item.parked) {
+    const parked = item.parked;
+    const loss = parkedLoss(parked);
+    const daily = parkedLossPerDay(parked);
+    if (parked.place) rows.push(["地点", parked.place]);
+    rows.push(["电量变化", fmtSocChange(parked.startSoc, parked.endSoc)]);
+    rows.push(["停放掉电", parked.moved ? "期间有未记录的行驶，无法计算" : fmtNumber(loss, 1, "%")]);
+    if (daily !== null) rows.push(["平均每天掉电", fmtNumber(daily, 1, "%")]);
+    rows.push(["续航变化", `${fmtNumber(parked.startRangeKm, 0, " km")} → ${fmtNumber(parked.endRangeKm, 0, " km")}`]);
+    if (parked.guarded !== null) rows.push(["守卫模式", parked.guarded ? "期间开启过" : "未开启"]);
+  }
   if (item.session) {
     const session = item.session;
     rows.push(["电量", fmtNumber(session.energyKwh, 2, " kWh")]);
@@ -89,7 +102,11 @@ function itemSummary(item: TimelineItem): { subtitle: string; metrics: string[] 
     if (item.cost != null) metrics.push(fmtMoney(item.cost, item.currency));
     return { subtitle: item.subtitle || fmtDurationFromMin(item.durationMin), metrics };
   }
-  return { subtitle: item.endAt ? "车辆停放" : "车辆停放中", metrics: [fmtDurationFromMin(item.durationMin)] };
+  const loss = item.parked && parkedLoss(item.parked);
+  return {
+    subtitle: item.subtitle || (item.endAt ? "车辆停放" : "车辆停放中"),
+    metrics: [fmtDurationFromMin(item.durationMin), ...(loss ? [`掉电 ${loss.toFixed(1)}%`] : [])],
+  };
 }
 
 export function RecordTimeline({ items }: Props) {

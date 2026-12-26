@@ -215,6 +215,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | 13 | `inside_temp` | REAL | 可空 | 车内温度 |
 | 14 | `outside_temp` | REAL | 可空 | 车外温度 |
 | 15 | `software_version` | TEXT | 可空 | `fota_status.current_version` 非空字符串，否则 NULL |
+| 16 | `details` | TEXT | 可空 | 没有单独列的读数，JSON：`defender`、`camping`、`pet`、`powerHold`、`climate`、`batteryHeating`，充电时另有 `voltage`、`current`、`chargerType`、`minutesLeft`；接口没有返回的键不写。旧库打开时自动补上该列，见 [ADR 0015](../adr/0015-sample-details.md) |
 
 语义：
 
