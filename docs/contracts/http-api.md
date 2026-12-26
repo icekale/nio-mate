@@ -254,7 +254,7 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 连接服务器 | `/api/server-connection`（GET / PUT / DELETE） | 仅 Mac 版 | PUT `{ url, password }`；返回 `{ ok: true, url }`，`url` 为 `null` 表示使用本机数据。连接后本机服务停止读取蔚来，并把 `/api/*`、`/data/*` 转发给服务器；连不上时返回 502 和原因。见 [ADR 0016](../adr/0016-mac-client-mode.md)。 |
 | 统计 | `/api/analytics` | Rust 核心 | `AnalyticsSummary`。 |
 | 行程 | `/api/drives`、`/api/drives/{id}` | Rust 核心 | 读 SQLite。 |
-| 行程分类 | `/api/drives?limit=`、`PUT /api/drives/{id}/label`、`GET` / `PUT /api/drive-rules` | 仅 Rust 核心 | `/api/drives` 每项附加 `startPlace`、`endPlace`（围栏名）、`startAddress`、`endAddress`（地名）、`category`、`categorySource`（`manual` / `rule`）、`note`；`limit` 默认 200，最大 100000。标签请求体为 `{ category: string \| null, note: string \| null }`，规则请求体为 `{ rules }`，整体替换。见 [sqlite.md](sqlite.md) §4.14.2。 |
+| 行程分类 | `/api/drives?limit=`、`PUT /api/drives/{id}/label`、`GET` / `PUT /api/drive-rules` | 仅 Rust 核心 | `/api/drives` 每项附加 `startPlace`、`endPlace`（围栏名）、`startAddress`、`endAddress`（地名）、`category`、`categorySource`（`manual` / `rule`）、`note`；`limit` 默认 200，最大 100000。`joined` 表示由几段合并而成。`PUT /api/drives/{id}/join` 与前一次合并，`DELETE` 拆开，都返回结果行程的 `id`；间隔超过 3 小时或中间有充电、换电时返回 400。标签请求体为 `{ category: string \| null, note: string \| null }`，规则请求体为 `{ rules }`，整体替换。见 [sqlite.md](sqlite.md) §4.14.2。 |
 | 统计总览 | `/api/statistics`（GET） | 仅 Rust 核心 | 当前车辆按上海时区自然月汇总：`{ ok: true, statistics: { months, days, bills } }`。`months` 含充电 / 换电次数、电量与费用、行程次数 / 里程 / 时长 / 估算电耗、里程表首末读数；`days` 只列出有行程或补能的日期；`bills` 逐条列出充电和换电的日期、类型、地点与费用，`place` / `cost` 为 `null` 表示未记录（与 ¥0 不同）。加 `?vehicles=all` 时改为返回账号下每辆车：`{ ok: true, vehicles: [{ name, selected, statistics }] }`，`name` 为 `null` 表示该车已不在车辆列表中。该路由不进入 OpenAPI。 |
 | 电池 | `/api/battery`（GET） | 仅 Rust 核心 | `{ ok: true, battery: { days, dwellMinutes } }`。`days` 为每天的满电标准续航（电量 ≥30% 时按比例折算的中位数）与里程；`dwellMinutes` 为 10 档电量各停留的分钟数，超过 6 小时没有采样的间隔不计。 |
 | 地点 | `/api/places`（GET） | 仅 Rust 核心 | `{ ok: true, history: { places, routes } }`。`name` 为围栏名，`address` 为后台查询到的地名。停留按围栏归类，围栏外 200 米内算同一地点；`arrivals` 为北京时间每小时到达次数，`idleSoc` 为停放期间掉的电量百分点（不含充电）；`routes` 的 `from` / `to` 是 `places` 的下标。 |
@@ -265,7 +265,7 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 软件更新 | `/api/software-updates` | Rust 核心 | 读 SQLite。 |
 | 车辆设置 | `/api/car-settings` | Rust 核心 | 读写 SQLite。 |
 | 全局设置 | `/api/global-settings` | Rust 核心 | 读写 SQLite。 |
-| 补能会话 | `/api/energy-summary`、`/api/energy-sessions`、`/api/energy-sessions/{id}`、`/api/energy-sessions/{id}/cost` | Rust 核心 | 含回填与费用覆盖。 |
+| 补能会话 | `/api/energy-summary`、`/api/energy-sessions`、`/api/energy-sessions/{id}`、`/api/energy-sessions/{id}/cost` | Rust 核心 | 含回填与费用覆盖。单条记录的 `samples` 在有记录时附加电池侧的 `voltage`（V）和 `current`（A）。 |
 | 地理围栏 | `/api/geofences`、`/api/geofences/{id}` | Rust 核心 | 含围栏 CRUD 与费用重算。 |
 | 备份 / 恢复 | `/api/backup` | Rust 核心 | 18 文件白名单与 20,000,000 字节上限。 |
 | 逆地理编码 | `/api/geocode/reverse` | Rust 核心 | 高德 Web 服务或 OpenStreetMap，失败映射为 400 / 502。 |

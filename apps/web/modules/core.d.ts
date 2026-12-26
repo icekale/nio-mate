@@ -65,3 +65,15 @@ export function drivenKm(drive: DriveLike): number;
 export function consumption(drive: DriveLike): number | null;
 export function median(values: number[]): number;
 export function driveInsights(drive: DriveLike, drives: DriveLike[]): Array<{ label: string; tone: string; text: string }>;
+export function chargeEnd(charging: boolean, minutes: number | null | undefined, sampledAt: number | null | undefined): string;
+export function sameRoute(a: DriveLike, b: DriveLike): boolean;
+export function gcj02ToWgs84(lng: number, lat: number): { lat: number; lng: number };
+export function mapCoordsFromGcj02(lat: number, lng: number): { lat: number; lng: number };
+export function wgs84ToGcj02(lng: number, lat: number): { lat: number; lng: number };
+export const TILE_URL: string;
+export function routeMap(positions: Array<{ sampledAt: number; lat: number; lng: number }>, width: number, height: number, pad?: number): {
+  tiles: Array<{ x: number; y: number; url: string }>;
+  points: Array<{ x: number; y: number }>;
+  segments: Array<{ from: { x: number; y: number }; to: { x: number; y: number }; color: string }>;
+  legend: Array<{ color: string; label: string }>;
+};

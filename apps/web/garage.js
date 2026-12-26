@@ -1,3 +1,4 @@
+import { chargeEnd } from './modules/core.js';
 const get = id => document.getElementById(id);
 const models = new Set(['EC6', 'EC7', 'ES6', 'ES8', 'ES9', 'ET5', 'ET5T', 'ET7', 'ET9']);
 const positions = ['左前', '右前', '左后', '右后'];
@@ -111,6 +112,8 @@ function renderReadings(r) {
   if (r.range != null) battery.push(['实际续航', amount(r.actualRange, ' km')]);
   battery.push(['总里程', amount(r.mileage, ' km')]);
   if (r.charge === 1) battery.push(['充电功率', amount(r.power == null ? null : r.power / 1000, ' kW')]);
+  const full = chargeEnd(r.charge === 1, r.minutesLeft, r.sampledAt);
+  if (full) battery.push(['预计充满', full]);
   rows('battery-info', battery);
   rows('cabin', [
     ['车内温度', amount(r.inside, ' °C')], ['车外温度', amount(r.outside, ' °C')],

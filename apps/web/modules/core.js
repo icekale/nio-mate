@@ -273,7 +273,8 @@ export function median(values) {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-function sameRoute(a, b) {
+/** 起点和终点都在 500 米以内 */
+export function sameRoute(a, b) {
   const near = (lat1, lng1, lat2, lng2) => [lat1, lng1, lat2, lng2].every(Number.isFinite) && distanceKm(lat1, lng1, lat2, lng2) <= 0.5;
   return near(a.startLat, a.startLng, b.startLat, b.startLng) && near(a.endLat, a.endLng, b.endLat, b.endLng);
 }
@@ -310,4 +311,127 @@ export function driveInsights(drive, drives) {
       + (difference ? (difference > 0 ? '多' : '少') + '用 ' + Math.abs(difference) + ' 分钟' : '差不多') + '。');
   }
   return insights;
+}
+
+/** 预计什么时候充满：接口给的是充到上限还要多少分钟，从采样那一刻算起；没在充电或没有数据时为空 */
+export function chargeEnd(charging, minutes, sampledAt) {
+  if (!charging || !(minutes > 0) || !(sampledAt > 0)) return '';
+  const clock = new Date(sampledAt + minutes * 60_000).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit' });
+  const hours = Math.floor(minutes / 60);
+  return clock + '，约 ' + (hours ? hours + ' 小时 ' : '') + Math.round(minutes % 60) + ' 分钟';
+}
+
+/* 坐标：本机保存 WGS-84，高德底图和蔚来接口使用 GCJ-02 */
+
+const PI = Math.PI;
+const AXIS = 6378245.0;
+const EE = 0.006693421622965943;
+
+function transformLat(lng, lat) {
+  let ret =
+    -100.0 +
+    2.0 * lng +
+    3.0 * lat +
+    0.2 * lat * lat +
+    0.1 * lng * lat +
+    0.2 * Math.sqrt(Math.abs(lng));
+  ret += ((20.0 * Math.sin(6.0 * lng * PI) + 20.0 * Math.sin(2.0 * lng * PI)) * 2.0) / 3.0;
+  ret += ((20.0 * Math.sin(lat * PI) + 40.0 * Math.sin((lat / 3.0) * PI)) * 2.0) / 3.0;
+  ret += ((160.0 * Math.sin((lat / 12.0) * PI) + 320 * Math.sin((lat * PI) / 30.0)) * 2.0) / 3.0;
+  return ret;
+}
+
+function transformLng(lng, lat) {
+  let ret =
+    300.0 +
+    lng +
+    2.0 * lat +
+    0.1 * lng * lng +
+    0.1 * lng * lat +
+    0.1 * Math.sqrt(Math.abs(lng));
+  ret += ((20.0 * Math.sin(6.0 * lng * PI) + 20.0 * Math.sin(2.0 * lng * PI)) * 2.0) / 3.0;
+  ret += ((20.0 * Math.sin(lng * PI) + 40.0 * Math.sin((lng / 3.0) * PI)) * 2.0) / 3.0;
+  ret += ((150.0 * Math.sin((lng / 12.0) * PI) + 300.0 * Math.sin((lng / 30.0) * PI)) * 2.0) / 3.0;
+  return ret;
+}
+
+/** 蔚来 API 坐标一般为 GCJ-02；转为 WGS-84 后保存 */
+export function gcj02ToWgs84(lng, lat) {
+  const dLat = transformLat(lng - 105.0, lat - 35.0);
+  const dLng = transformLng(lng - 105.0, lat - 35.0);
+  const radLat = (lat / 180.0) * PI;
+  let magic = Math.sin(radLat);
+  magic = 1 - EE * magic * magic;
+  const sqrtMagic = Math.sqrt(magic);
+  const adjLat = (dLat * 180.0) / (((AXIS * (1 - EE)) / (magic * sqrtMagic)) * PI);
+  const adjLng = (dLng * 180.0) / ((AXIS / sqrtMagic) * Math.cos(radLat) * PI);
+  return {
+    lat: Math.round((lat - adjLat) * 1e6) / 1e6,
+    lng: Math.round((lng - adjLng) * 1e6) / 1e6,
+  };
+}
+
+/** 在中国境外坐标几乎不变；简单用经纬度范围判断是否转换 */
+export function mapCoordsFromGcj02(lat, lng) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return { lat, lng };
+  if (lng < 72 || lng > 138 || lat < 0.8 || lat > 56) return { lat, lng };
+  return gcj02ToWgs84(lng, lat);
+}
+
+/** WGS-84 → GCJ-02，供高德底图显示已存 WGS 轨迹时使用 */
+export function wgs84ToGcj02(lng, lat) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return { lat, lng };
+  if (lng < 72 || lng > 138 || lat < 0.8 || lat > 56) return { lat, lng };
+
+  let gLng = lng;
+  let gLat = lat;
+  for (let i = 0; i < 2; i++) {
+    const wgs = gcj02ToWgs84(gLng, gLat);
+    gLng = lng + (gLng - wgs.lng);
+    gLat = lat + (gLat - wgs.lat);
+  }
+  return {
+    lat: Math.round(gLat * 1e6) / 1e6,
+    lng: Math.round(gLng * 1e6) / 1e6,
+  };
+}
+
+/** 高德底图。OpenStreetMap 的公共服务器会拒绝本应用的请求，在国内也不稳定。 */
+export const TILE_URL = 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=7&x={x}&y={y}&z={z}';
+
+const SPEED_BANDS = [[20, '#dc2626', '0–20'], [40, '#ea580c', '20–40'], [80, '#ca8a04', '40–80'], [120, '#16a34a', '80–120'], [Infinity, '#2563eb', '120 以上']];
+
+/**
+ * 把轨迹放到地图上：选能放下整条路线的最大缩放级别，返回底图瓦片、每段的颜色和图例。
+ * 每段的速度是相邻两次采样之间的平均速度。
+ */
+export function routeMap(positions, width, height, pad = 34) {
+  const world = positions.map(({ lat, lng }) => {
+    const point = wgs84ToGcj02(lng, lat);
+    const sin = Math.sin(point.lat * Math.PI / 180);
+    return { x: (point.lng + 180) / 360, y: 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI) };
+  });
+  const [xs, ys] = [world.map(p => p.x), world.map(p => p.y)];
+  const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  let zoom = 17;
+  while (zoom > 3 && ((right - left) * 256 * 2 ** zoom > width - pad * 2 || (bottom - top) * 256 * 2 ** zoom > height - pad * 2)) zoom -= 1;
+  const size = 256 * 2 ** zoom;
+  const [originX, originY] = [(left + right) / 2 * size - width / 2, (top + bottom) / 2 * size - height / 2];
+  const points = world.map(p => ({ x: p.x * size - originX, y: p.y * size - originY }));
+  const tiles = [];
+  for (let x = Math.floor(originX / 256); x * 256 < originX + width; x += 1) {
+    for (let y = Math.floor(originY / 256); y * 256 < originY + height; y += 1) {
+      tiles.push({ x: x * 256 - originX, y: y * 256 - originY,
+        url: TILE_URL.replace('{s}', String(1 + (x + y) % 4)).replace('{x}', String(x)).replace('{y}', String(y)).replace('{z}', String(zoom)) });
+    }
+  }
+  const used = new Set();
+  const segments = positions.slice(1).map((to, i) => {
+    const hours = (to.sampledAt - positions[i].sampledAt) / 3600_000;
+    const speed = hours > 0 ? distanceKm(positions[i].lat, positions[i].lng, to.lat, to.lng) / hours : 0;
+    const band = SPEED_BANDS.find(([limit]) => speed < limit);
+    used.add(band);
+    return { from: points[i], to: points[i + 1], color: band[1] };
+  });
+  return { tiles, points, segments, legend: SPEED_BANDS.filter(band => used.has(band)).map(([, color, label]) => ({ color, label })) };
 }

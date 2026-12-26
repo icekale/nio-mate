@@ -91,6 +91,7 @@ pub fn reading_from_payload(payload: &Value) -> Value {
         "actualRange": reading_number(battery.and_then(|b| b.get("remaining_actual_range"))),
         "charge": reading_number(battery.and_then(|b| b.get("charge_state"))),
         "power": reading_number(battery.and_then(|b| b.get("charging_power"))),
+        "minutesLeft": reading_number(battery.and_then(|b| b.get("estimate_charge_time"))),
         "mileage": reading_number(exterior.and_then(|e| e.get("mileage"))),
         "state": reading_number(exterior.and_then(|e| e.get("vehicle_state"))),
         "inside": reading_number(hvac.and_then(|h| h.get("temperature"))),

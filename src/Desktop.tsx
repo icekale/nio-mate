@@ -8,6 +8,7 @@ import { chargeStateLabel, fmtTime, vehicleStateLabel, type VehicleResponse } fr
 import { ModulePage } from "./components/ModulePage";
 import { ServerConnection } from "./components/ServerConnection";
 import { refreshActions, refreshTarget, Workspace } from "./Workspace";
+import { chargeEnd } from "../apps/web/modules/core.js";
 import { groupOf, modulePages, navGroups, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
 import "./workspace.css";
 import "./desktop.css";
@@ -45,6 +46,7 @@ function VehicleOverview({ car, data, account, navigate }: {
   const value = (number: number | undefined, unit: string) => typeof number === "number" && Number.isFinite(number) ? number.toLocaleString("zh-CN") + unit : "—";
   const { doors: openDoors, windows: openWindows } = openings(data);
   const issues = vehicleIssues(data);
+  const full = chargeEnd(battery?.charge_state === 1, battery?.estimate_charge_time, battery?.sample_time);
   const opened = (names: string[] | null) => !names ? "—" : names.length ? names.join("、") + "没关" : "全部关闭";
   const lock = doors?.vehicle_lock_status;
   const prompt = !account.loggedIn ? "登录蔚来账号" : account.cars.length ? "请从边栏选择车辆" : "重新读取车辆";
@@ -57,6 +59,7 @@ function VehicleOverview({ car, data, account, navigate }: {
   const groups: Array<{ name: string; rows: Array<[label: string, reading: string, open?: boolean]> }> = [
     { name: "电池与续航", rows: [
       ["充电状态", battery?.charge_state == null ? "—" : chargeStateLabel(battery.charge_state)],
+      ...(full ? [["预计充满", full] as [string, string]] : []),
       ["标准续航", value(battery?.remaining_range, " km")],
       ["实际续航", value(battery?.remaining_actual_range, " km")],
       ["总里程", value(exterior?.mileage, " km")],

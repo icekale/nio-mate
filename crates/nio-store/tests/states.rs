@@ -116,3 +116,78 @@ fn a_battery_of_another_size_counts_from_the_day_it_was_fitted() {
     assert_eq!(charged, [Some(10.0), Some(7.0)]);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_charge_shows_voltage_and_current_where_they_were_recorded() {
+    let (store, dir) = store("curves");
+    for minute in 0..3 {
+        record(
+            &store,
+            NOON + minute * 300_000,
+            3.0,
+            31.0,
+            50.0 + minute as f64,
+            100.0,
+        );
+    }
+    let details = json!({ "voltage": 381.5, "current": 18.5 });
+    store
+        .record_sample_details("p", "v", NOON + 300_000, &details)
+        .unwrap();
+    store
+        .sync_energy_from_positions("p", "v", None, NOON)
+        .unwrap();
+    let id = &store.list_energy_sessions("p", "v", None).unwrap().sessions[0].id;
+    let charge = store.get_energy_session("p", "v", id).unwrap().unwrap();
+    let read: Vec<_> = charge
+        .samples
+        .iter()
+        .map(|s| (s.voltage, s.current))
+        .collect();
+    assert_eq!(
+        read,
+        [(None, None), (Some(381.5), Some(18.5)), (None, None)]
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn joined_drives_stay_joined_as_new_samples_arrive_and_can_be_taken_apart() {
+    let (store, dir) = store("joins");
+    let minute = |at: i64| NOON + at * 60_000;
+    // Two drives around a stop, then a charge and a third drive.
+    record(&store, minute(0), 1.0, 31.0, 80.0, 100.0);
+    record(&store, minute(20), 1.0, 31.1, 76.0, 112.0);
+    record(&store, minute(25), 2.0, 31.1, 76.0, 112.0);
+    record(&store, minute(40), 1.0, 31.1, 75.0, 112.0);
+    record(&store, minute(60), 1.0, 31.2, 71.0, 124.0);
+    record(&store, minute(70), 3.0, 31.2, 71.0, 124.0);
+    record(&store, minute(80), 3.0, 31.2, 73.0, 124.0);
+    record(&store, minute(90), 1.0, 31.2, 73.0, 124.0);
+    record(&store, minute(99), 1.0, 31.3, 70.0, 135.0);
+    store
+        .sync_energy_from_positions("p", "v", None, NOON)
+        .unwrap();
+    let drives = || store.labelled_drives("p", "v", 10).unwrap();
+    let ids: Vec<_> = drives().into_iter().map(|d| d.drive.id).collect();
+    let join = |id: &str| store.join_drive("p", "v", id, NOON);
+    assert!(join(&ids[0]).is_err(), "charged in between");
+    assert!(join(&ids[2]).is_err(), "nothing before the first");
+    assert_eq!(join("other").unwrap(), None);
+    assert_eq!(join(&ids[1]).unwrap().as_ref(), Some(&ids[2]));
+
+    record(&store, minute(120), 2.0, 31.3, 70.0, 135.0);
+    let joined = &drives()[1];
+    let drive = &joined.drive;
+    assert!(joined.joined && drives().len() == 2);
+    assert_eq!((drive.start_soc, drive.end_soc), (Some(80.0), Some(71.0)));
+    assert_eq!((drive.duration_min, drive.end_mileage), (60, Some(124.0)));
+    // 4 % and 4 % of 75 kWh; what was lost during the stop is not driving.
+    assert_eq!(drive.energy_kwh, Some(6.0));
+    assert!(drive.distance_km > 22.0);
+
+    assert!(store.split_drive("p", "v", &ids[2], NOON).unwrap());
+    let apart: Vec<_> = drives().into_iter().map(|d| d.drive.id).collect();
+    assert_eq!(apart, ids);
+    std::fs::remove_dir_all(dir).unwrap();
+}

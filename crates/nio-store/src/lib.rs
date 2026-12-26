@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use nio_core::scope::canonical_profile;
 use nio_core::{
-    build_drives, build_software_updates, build_states, is_valid_gps, DriveRecord,
+    build_drives, build_software_updates, build_states, is_valid_gps, merge_drives, DriveRecord,
     SoftwareUpdateRecord, VehicleLogPosition, VehicleStateRecord,
 };
 use rusqlite::{params, Connection, OptionalExtension};
@@ -65,6 +65,7 @@ mod activity;
 mod backup;
 mod battery;
 pub mod documents;
+mod drive_joins;
 pub mod drive_labels;
 mod energy;
 mod orders;
@@ -375,9 +376,13 @@ impl Store {
         vehicle_id: &str,
         since: Option<i64>,
     ) -> Result<()> {
+        let joins = self.drive_joins(profile, vehicle_id)?;
+        // A drive joined to an earlier one cannot be derived without that one.
+        let since = since.filter(|since| joins.iter().all(|join| join < since));
         let since = since.unwrap_or(i64::MIN);
         let positions = self.read_positions_since(profile, vehicle_id, since)?;
         let drives = build_drives(&positions, self.read_capacity(profile, vehicle_id)?);
+        let drives = merge_drives(drives, &joins);
         let states = build_states(&positions);
         let mut updates = build_software_updates(&positions);
 

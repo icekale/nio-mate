@@ -471,3 +471,24 @@ test("行程看点只和自己的历史比较，数据不足时不下结论", ()
   assert.match(driveInsights(costly, usual)[2].text, /共走过 6 次，平时约 30 分钟，这次多用 12 分钟/);
   assert.deepEqual(labels(drive("eco", { energyKwh: 2, startLat: 35 }), usual), ["省电"]);
 });
+
+test("the end of a charge counts from the sample and is left out without one", async () => {
+  const { chargeEnd } = await import("../apps/web/modules/core.js");
+  const sampledAt = Date.parse("2026-12-26T23:28:19+08:00");
+  assert.equal(chargeEnd(true, 291, sampledAt), "04:19，约 4 小时 51 分钟");
+  assert.equal(chargeEnd(true, 25, sampledAt), "23:53，约 25 分钟");
+  assert.equal(chargeEnd(false, 291, sampledAt), "");
+  assert.equal(chargeEnd(true, 0, sampledAt), "");
+  assert.equal(chargeEnd(true, null, sampledAt), "");
+});
+
+test("a route fits its map and every stretch is colored by its own speed", async () => {
+  const { routeMap } = await import("../apps/web/modules/core.js");
+  const at = (minute: number, lat: number) => ({ sampledAt: minute * 60_000, lat, lng: 121.5 });
+  // 约 11 km/h，然后约 67 km/h
+  const map = routeMap([at(0, 31.2), at(6, 31.21), at(12, 31.27)], 640, 360);
+  assert.deepEqual(map.legend.map(item => item.label), ["0–20", "40–80"]);
+  assert.notEqual(map.segments[0].color, map.segments[1].color);
+  for (const { x, y } of map.points) assert.ok(x >= 0 && x <= 640 && y >= 0 && y <= 360);
+  assert.ok(map.tiles.length > 0 && map.tiles.every(tile => tile.url.startsWith("https://webrd0")));
+});

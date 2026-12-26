@@ -7,6 +7,7 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+use crate::drive_joins::inside;
 use crate::place_names::address_at;
 use crate::{Result, Store, StoreError};
 
@@ -50,6 +51,8 @@ pub struct LabelledDrive {
     /// `manual` or `rule`.
     pub category_source: Option<&'static str>,
     pub note: Option<String>,
+    /// Made of several drives the owner joined.
+    pub joined: bool,
 }
 
 fn clean(text: &str, max: usize, error: &str) -> Result<String> {
@@ -80,6 +83,7 @@ impl Store {
             })?
             .collect::<rusqlite::Result<HashMap<String, (Option<String>, Option<String>)>>>()?;
         let names = self.place_names(profile, vehicle_id)?;
+        let joins = self.drive_joins(profile, vehicle_id)?;
         let stays = if fences.is_empty() && names.is_empty() {
             Vec::new()
         } else {
@@ -124,6 +128,7 @@ impl Store {
                     category_source: category.as_ref().map(|(_, source)| *source),
                     category: category.map(|(name, _)| name),
                     note,
+                    joined: joins.iter().any(|join| inside(&drive, *join)),
                     drive,
                 }
             })

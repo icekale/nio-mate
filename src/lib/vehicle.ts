@@ -78,6 +78,8 @@ export interface VehicleResponse {
         /** 充电功率，单位 W（如 7000 表示 7 kW） */
         charging_power: number;
         charger_type: number;
+        /** 充到上限还要多少分钟 */
+        estimate_charge_time?: number;
       };
       vehicle_id: string;
       door_status: Record<string, number>;
