@@ -6,6 +6,8 @@
 
 **Proposed（草案，未裁决）**。建议范围（仅 macOS；`productName: NIO Mate`；category `public.app-category.utilities`；对外分发采用 Developer ID + hardened runtime + 公证 + stapling；自动更新 D12 延后）等待下方打包闸门（G-D4）完成后裁决。当前 POC 是纯 cargo 构建的裸二进制，没有 `.app` / Info.plist / `.icns` / codesign / 公证；D4 在 `evidence/results.json` 中保持 **FAIL**。
 
+2026-12-26：项目没有 Apple 开发者账号，暂不做 Developer ID 签名与公证。发布包沿用 ad hoc 签名，只在 GitHub 的 README 提示使用者如何放行，应用内不加提示。
+
 ## Context（背景）
 
 - 迁移计划 §13 D4：平台范围与发布方式；建议先 macOS，Windows / Linux 单独立项；发布要求决定是否公证 / 更新；截止点 Phase 2。§7.5 要求：保持 `productName: NIO Mate`、`version`、icon、`public.app-category.utilities`；identifier 待定（D5）；现有 `scripts/sign-mac.mjs` 为 ad-hoc 签名 + 稳定 designated requirement，无公证、无自动更新；自动更新为独立决策 D12（截止 Phase 5）。
