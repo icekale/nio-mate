@@ -4,6 +4,8 @@
 > 权威实现：`scripts/scope.ts`（canonical key 与目录解析）、`scripts/paths.ts`（`getDataDir()` 接入）
 > 关联文档：[files.md](files.md)（目录布局、逐文件契约与备份）
 > 基线：`main @ 64537d9` 加本次作用域规范化改动
+>
+> 注：文中引用的 `electron/` 源码已在 Phase 6 删除，最后一版见提交 `d881e72`；本文保留作行为基线。
 
 ## 1. Canonical key
 

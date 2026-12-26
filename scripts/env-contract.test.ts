@@ -285,10 +285,6 @@ test("schema mask and polling constants stay aligned with source", () => {
       assert.ok(variable.default === "0" || variable.default === "1", `${variable.name} 布尔变量默认值应为 0/1`);
     }
   }
-  const gpu = schema.variables.find((item) => item.name === "NIO_DISABLE_GPU");
-  assert.ok(gpu);
-  assert.equal(gpu.boolean, true);
-  assert.equal(gpu.booleanInverted, true);
 
   assert.equal(schema.polling.minSec, parsePollSec("1", 900));
   assert.equal(schema.polling.minSec, 15);
