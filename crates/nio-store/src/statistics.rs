@@ -66,6 +66,22 @@ fn day_sql(column: &str) -> String {
 }
 
 impl Store {
+    /// Cars of this account with any records. The `default` scope only counts when there is no
+    /// real car, because it repeats every order of the account.
+    pub fn recorded_vehicles(&self, profile: &str) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT vehicle_id FROM energy_sessions WHERE profile = ?1
+             UNION SELECT vehicle_id FROM positions WHERE profile = ?1",
+        )?;
+        let mut vehicles = stmt
+            .query_map(params![profile], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        if vehicles.len() > 1 {
+            vehicles.retain(|id| id != nio_core::DEFAULT_VEHICLE);
+        }
+        Ok(vehicles)
+    }
+
     pub fn vehicle_statistics(
         &self,
         profile: &str,

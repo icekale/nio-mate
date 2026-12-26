@@ -111,6 +111,36 @@ const GEOFENCE_FIELDS: [&str; 10] = [
     "notes",
 ];
 
+/// Statistics of every car in the account's list or with records, in the list's order.
+fn all_statistics(
+    store: &Store,
+    profile: &str,
+    selected: &str,
+    cars: &[nio_auth::NioCar],
+) -> nio_store::Result<Vec<Value>> {
+    let now = now_ms();
+    store.ensure_energy_backfilled(profile, selected, now)?;
+    let mut vehicles: Vec<(String, Option<&str>)> = cars
+        .iter()
+        .map(|car| (car.id.clone(), Some(car.name.as_str())))
+        .collect();
+    for id in store.recorded_vehicles(profile)? {
+        if !vehicles.iter().any(|(known, _)| *known == id) {
+            vehicles.push((id, None));
+        }
+    }
+    vehicles
+        .into_iter()
+        .map(|(id, name)| {
+            Ok(json!({
+                "name": name,
+                "selected": id == selected,
+                "statistics": store.vehicle_statistics(profile, &id, now)?,
+            }))
+        })
+        .collect()
+}
+
 fn not_found() -> WorkspaceResponse {
     json_response(404, json!({"ok": false, "error": "not_found"}))
 }
@@ -368,6 +398,15 @@ impl StoreWorkspace {
         if path == "/api/statistics" {
             if method != "GET" {
                 return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+            }
+            let all = url::form_urlencoded::parse(request.query.as_bytes())
+                .any(|(key, value)| key == "vehicles" && value == "all");
+            if all {
+                let cars = request.scope.as_ref().map_or(&[][..], |scope| &scope.cars);
+                return match all_statistics(&store, profile, vehicle, cars) {
+                    Ok(vehicles) => json_response(200, json!({"ok": true, "vehicles": vehicles})),
+                    Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+                };
             }
             let statistics = store
                 .ensure_energy_backfilled(profile, vehicle, now_ms())

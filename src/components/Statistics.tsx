@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
-import { axisTicks, periodStatistics, statisticsYears, type VehicleStatistics } from "../lib/statistics";
+import {
+  axisTicks, combineStatistics, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type VehicleEntry,
+} from "../lib/statistics";
 import { UsageCalendar } from "./UsageCalendar";
 
 const TOP_STATIONS = 8;
@@ -52,17 +54,28 @@ function ColumnChart({ title, labels, series, format }: {
   </figure>;
 }
 
-export function Statistics({ stats }: { stats: VehicleStatistics }) {
+export function Statistics({ vehicles }: { vehicles: VehicleEntry[] }) {
+  const [combined, setCombined] = useState(false);
+  const shown = useMemo(() => {
+    const current = vehicles.filter(vehicle => vehicle.selected);
+    return combined || !current.length ? vehicles : current;
+  }, [vehicles, combined]);
+  const stats = useMemo(() => combineStatistics(shown.map(vehicle => vehicle.statistics)), [shown]);
   const years = useMemo(() => statisticsYears(stats), [stats]);
   const [chosen, setChosen] = useState<string | null>(null);
   const year = chosen && years.includes(chosen) ? chosen : null;
   const { buckets, total, stations } = useMemo(() => periodStatistics(stats, year), [stats, year]);
-  if (!stats.months.length) return <p className="empty-state">还没有可以统计的记录。读取车况或订单后会显示在这里。</p>;
+  const scope = vehicles.length > 1 && <div className="timeline-filters-row" role="group" aria-label="统计车辆">
+    {[false, true].map(all => <button key={String(all)} type="button" aria-pressed={combined === all}
+      className={"timeline-preset" + (combined === all ? " active" : "")} onClick={() => setCombined(all)}>
+      {all ? `全部 ${vehicles.length} 辆车` : vehicles.find(vehicle => vehicle.selected)?.name ?? "当前车辆"}</button>)}
+  </div>;
+  if (!stats.months.length) return <div className="statistics">{scope}
+    <p className="empty-state">还没有可以统计的记录。读取车况或订单后会显示在这里。</p></div>;
 
   const labels = buckets.map(row => row.label);
   const cost = total.chargeCost + total.swapCost;
-  const driven = total.odometerStartKm !== null && total.odometerEndKm !== null
-    ? total.odometerEndKm - total.odometerStartKm : null;
+  const driven = odometerGrowth(shown.map(vehicle => vehicle.statistics), year ?? "");
   const tiles = [
     { label: "换电", value: times(total.swapCount), note: total.swapCount ? `平均每次 ${money(total.swapCost / total.swapCount)}` : "暂无记录" },
     { label: "充电", value: times(total.chargeCount), note: total.chargeCount ? `约 ${number(total.chargeEnergyKwh, 1)} kWh` : "暂无记录" },
@@ -75,11 +88,11 @@ export function Statistics({ stats }: { stats: VehicleStatistics }) {
   ];
   const most = stations[0]?.count ?? 1;
   return <div className="statistics">
+    {scope}
     <div className="timeline-filters-row" role="group" aria-label="统计时间">
       {[null, ...years].map(value => <button key={value ?? "all"} type="button" aria-pressed={year === value}
         className={"timeline-preset" + (year === value ? " active" : "")} onClick={() => setChosen(value)}>{value ? `${value} 年` : "全部"}</button>)}
     </div>
-    <p className="stat-note">只包含当前选中的车辆。切换车辆可查看其他车的统计。</p>
     <dl className="stat-tiles">
       {tiles.map(tile => <div key={tile.label}><dt>{tile.label}</dt><dd>{tile.value}</dd><dd className="stat-note">{tile.note}</dd></div>)}
     </dl>
@@ -107,6 +120,18 @@ export function Statistics({ stats }: { stats: VehicleStatistics }) {
           times(stations.slice(TOP_STATIONS).reduce((sum, station) => sum + station.count, 0))}。</p>}
       </section>}
     </div>
+    {shown.length > 1 && <section className="stat-chart stat-vehicles">
+      <h2>按车辆</h2>
+      <div><table>
+        <thead><tr>{["车辆", "换电", "充电", "补能费用", "行程里程", "里程增长"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
+        <tbody>{shown.map(({ name, statistics }) => {
+          const row = periodTotal(statistics, year ?? "");
+          const growth = odometerGrowth([statistics], year ?? "");
+          return <tr key={name}><th scope="row">{name}</th><td>{number(row.swapCount)}</td><td>{number(row.chargeCount)}</td>
+            <td>{money(row.swapCost + row.chargeCost)}</td><td>{km(row.driveDistanceKm)}</td><td>{growth === null ? "—" : km(growth)}</td></tr>;
+        })}</tbody>
+      </table></div>
+    </section>}
     <UsageCalendar stats={stats} year={year ?? years[0]} />
     <details className="stat-table">
       <summary>查看数据表</summary>
