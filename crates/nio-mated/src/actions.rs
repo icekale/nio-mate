@@ -152,6 +152,24 @@ fn finish_failed_check(state: &Arc<AppState>, denied: bool, notice: &str, now: i
     core.session.finish_visit();
 }
 
+/// Applies NIO's answer to a login check. Only a refusal ends the login.
+pub fn finish_check(
+    state: &Arc<AppState>,
+    config: &DaemonConfig,
+    profile: &str,
+    answer: Result<(), NioError>,
+    now: i64,
+) {
+    match answer {
+        Ok(()) => finish(state, ""),
+        Err(err) if err.kind == NioErrorKind::Auth => {
+            finish_failed_check(state, true, "登录已失效，请重新登录", now);
+            tell_login_expired(config, profile, now);
+        }
+        Err(err) => finish_failed_check(state, false, &err.message, now),
+    }
+}
+
 fn tell_login_expired(config: &DaemonConfig, profile: &str, now: i64) {
     const TITLE: &str = "蔚来登录需要重新验证";
     const BODY: &str = "登录已失效，请打开看板重新登录。";
@@ -302,8 +320,7 @@ pub async fn execute_action(state: &Arc<AppState>, action: SessionAction, config
                 finish(state, "");
                 return;
             };
-            // NIO has no way to extend a login. An expired one ends here; otherwise the vehicle
-            // list decides whether it is still accepted.
+            // NIO has no way to extend a login; the vehicle list tells whether it is still accepted.
             let site = SiteLogin {
                 login: WebLogin {
                     token: prior.login.token.clone(),
@@ -314,7 +331,6 @@ pub async fn execute_action(state: &Arc<AppState>, action: SessionAction, config
                 state: prior.state.clone(),
             };
             let next = checked(&prior, Some(&site), now);
-            let reauth = next.result == AccountResult::Reauth;
             {
                 let mut core = state.core.lock().unwrap();
                 if let Err(err) = core.session.persist(Some(next)) {
@@ -325,19 +341,8 @@ pub async fn execute_action(state: &Arc<AppState>, action: SessionAction, config
                 core.session.notice.clear();
                 core.session.phase = Phase::Verifying;
             }
-            let failure = if reauth {
-                Some(NioError::auth(""))
-            } else {
-                verify_and_select(state, None).await.err()
-            };
-            match failure {
-                None => finish(state, ""),
-                Some(err) if err.kind == NioErrorKind::Auth => {
-                    finish_failed_check(state, true, "登录已失效，请重新登录", now);
-                    tell_login_expired(config, &prior.login.profile, now);
-                }
-                Some(err) => finish_failed_check(state, false, &err.message, now),
-            }
+            let answer = verify_and_select(state, None).await;
+            finish_check(state, config, &prior.login.profile, answer, now);
         }
     }
 }

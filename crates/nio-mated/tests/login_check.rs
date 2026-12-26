@@ -31,7 +31,7 @@ async fn wait_for(mut done: impl FnMut() -> bool) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_due_login_check_keeps_a_login_it_cannot_verify_and_ends_an_expired_one() {
+async fn only_a_refusal_by_nio_ends_a_login() {
     std::env::set_var("HTTPS_PROXY", "http://localhost:1");
     let root = std::env::temp_dir().join(format!("nio-renew-{}", nio_auth::random_uuid()));
     for dir in ["data/data", "keys", "web"] {
@@ -83,7 +83,7 @@ async fn a_due_login_check_keeps_a_login_it_cannot_verify_and_ends_an_expired_on
     let idle = || state.core.lock().unwrap().session.phase == nio_api::Phase::Idle;
     let cancel = Arc::new(AtomicBool::new(false));
     let scheduler = tokio::spawn(nio_mated::fetch::run_scheduler(
-        config,
+        config.clone(),
         state.clone(),
         cancel.clone(),
     ));
@@ -95,7 +95,7 @@ async fn a_due_login_check_keeps_a_login_it_cannot_verify_and_ends_an_expired_on
     let now = nio_mated::persist::current_timestamp();
     assert!(kept.next_at > now + 200_000, "waits before retrying");
 
-    // Past its expiry the login is over, and the page asks for a new one.
+    // Past its date the login is still checked with NIO instead of being thrown away.
     {
         let mut core = state.core.lock().unwrap();
         let mut account = core.session.account().cloned().unwrap();
@@ -103,7 +103,15 @@ async fn a_due_login_check_keeps_a_login_it_cannot_verify_and_ends_an_expired_on
         account.next_at = 0;
         core.session.persist(Some(account)).unwrap();
     }
-    wait_for(|| saved(&state).result == nio_auth::AccountResult::Reauth && idle()).await;
+    wait_for(|| saved(&state).login.expires_at.is_none() && idle()).await;
+    assert_eq!(saved(&state).result, nio_auth::AccountResult::Retry);
+    assert_eq!(saved(&state).login.token, token);
+
+    // NIO refuses it: the login is over, and the page asks for a new one.
+    let refused = Err(nio_fetch::errors::NioError::auth("refused"));
+    let profile = kept.login.profile.clone();
+    nio_mated::actions::finish_check(&state, &config, &profile, refused, now);
+    assert_eq!(saved(&state).result, nio_auth::AccountResult::Reauth);
     let notice = state.core.lock().unwrap().session.notice.clone();
     assert_eq!(notice, "登录已失效，请重新登录");
     wait_for(|| notices.exists() && hook.accept().is_ok()).await;

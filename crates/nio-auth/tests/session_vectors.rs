@@ -301,7 +301,7 @@ fn account_visit_schedule_and_transitions() {
         state: serde_json::json!({"cookies": [], "origins": []}),
     };
     let saved = signed_in(&site, now);
-    assert_eq!(saved.next_at, now + 50 * minute);
+    assert_eq!(saved.next_at, now + 60 * minute);
     assert_eq!(saved.result, AccountResult::Initial);
     assert_eq!(next_visit(Some(now + minute), now), now + minute);
     assert_eq!(next_visit(None, now), now + 360 * minute);
@@ -327,12 +327,18 @@ fn account_visit_schedule_and_transitions() {
 
     let mut other = site.clone();
     other.login.user_id = "other".to_string();
-    let mut expired = site.clone();
-    expired.login.expires_at = Some(now);
-    for candidate in [None, Some(&other), Some(&expired)] {
+    for candidate in [None, Some(&other)] {
         let result = checked(&saved, candidate, now);
         assert_eq!(result.result, AccountResult::Reauth);
         assert_eq!(result.login, saved.login);
         assert_eq!(result.next_at, 0);
     }
+
+    // A past date alone does not end a login.
+    let later = now + 61 * minute;
+    let past = checked(&saved, Some(&site), later);
+    assert_eq!(past.result, AccountResult::Unchanged);
+    assert_eq!(past.login.token, saved.login.token);
+    assert_eq!(past.login.expires_at, None);
+    assert_eq!(past.next_at, later + 360 * minute);
 }
