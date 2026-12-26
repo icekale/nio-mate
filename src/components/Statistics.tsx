@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { axisTicks, periodStatistics, statisticsYears, type VehicleStatistics } from "../lib/statistics";
+import { UsageCalendar } from "./UsageCalendar";
 
 const TOP_STATIONS = 8;
 const number = (value: number, digits = 0) => value.toLocaleString("zh-CN", { maximumFractionDigits: digits });
@@ -105,6 +106,7 @@ export function Statistics({ stats }: { stats: VehicleStatistics }) {
           times(stations.slice(TOP_STATIONS).reduce((sum, station) => sum + station.count, 0))}。</p>}
       </section>}
     </div>
+    <UsageCalendar stats={stats} year={year ?? years[0]} />
     <details className="stat-table">
       <summary>查看数据表</summary>
       <div><table>

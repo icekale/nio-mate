@@ -249,7 +249,7 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 统计 | `/api/analytics` | Rust 核心 | `AnalyticsSummary`。 |
 | 行程 | `/api/drives`、`/api/drives/{id}` | Rust 核心 | 读 SQLite。 |
 | 行程分类 | `/api/drives?limit=`、`PUT /api/drives/{id}/label`、`GET` / `PUT /api/drive-rules` | 仅 Rust 核心 | `/api/drives` 每项附加 `startPlace`、`endPlace`、`category`、`categorySource`（`manual` / `rule`）、`note`；`limit` 默认 200，最大 100000。标签请求体为 `{ category: string \| null, note: string \| null }`，规则请求体为 `{ rules }`，整体替换。见 [sqlite.md](sqlite.md) §4.14.2。 |
-| 统计总览 | `/api/statistics`（GET） | 仅 Rust 核心 | 当前车辆按上海时区自然月汇总：`{ ok: true, statistics: { months, stations } }`。`months` 含充电 / 换电次数、电量与费用、行程次数 / 里程 / 时长 / 估算电耗、里程表首末读数；`stations` 为每年各换电站次数与费用。Node 服务没有该路由，不进入 OpenAPI 与影子比对。 |
+| 统计总览 | `/api/statistics`（GET） | 仅 Rust 核心 | 当前车辆按上海时区自然月汇总：`{ ok: true, statistics: { months, days, stations } }`。`months` 含充电 / 换电次数、电量与费用、行程次数 / 里程 / 时长 / 估算电耗、里程表首末读数；`days` 只列出有行程或补能的日期；`stations` 为每月各换电站次数与费用。Node 服务没有该路由，不进入 OpenAPI 与影子比对。 |
 | 停车费 | `/api/parking`（GET） | 仅 Rust 核心 | `{ ok: true, parking: { records, months } }`。`records` 为设置了停车规则的围栏内的停留，新的在前；`months` 为每月停车费与月租合计。统计总览的 `months[].parkingCost` 取自这里。 |
 | 车辆状态 | `/api/vehicle-states` | Rust 核心 | 读 SQLite。 |
 | 软件更新 | `/api/software-updates` | Rust 核心 | 读 SQLite。 |

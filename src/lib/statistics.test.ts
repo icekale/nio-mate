@@ -4,7 +4,7 @@ import { axisTicks, periodStatistics, statisticsYears, type MonthStatistics } fr
 
 const month = (name: string, extra: Partial<MonthStatistics>): MonthStatistics => ({
   month: name, chargeCount: 0, chargeEnergyKwh: 0, chargeCost: 0, swapCount: 0, swapCost: 0, parkingCost: 0,
-  driveCount: 0, driveDistanceKm: 0, driveMinutes: 0, driveEnergyKwh: 0,
+  driveCount: 0, driveDistanceKm: 0, driveMinutes: 0, driveEnergyKwh: 0, longestDriveKm: 0,
   odometerStartKm: null, odometerEndKm: null, ...extra,
 });
 const stats = {
@@ -13,11 +13,12 @@ const stats = {
     month("2025-12", { swapCount: 1, swapCost: 80, odometerStartKm: 1000, odometerEndKm: 1100 }),
     month("2026-01", { swapCount: 2, swapCost: 160, odometerStartKm: 1100, odometerEndKm: 1500 }),
   ],
+  days: [],
   stations: [
-    { year: "2023", name: "A", count: 3, cost: 270 },
-    { year: "2025", name: "B", count: 1, cost: 80 },
-    { year: "2026", name: "B", count: 2, cost: 160 },
-    { year: "2026", name: "A", count: 1, cost: 0 },
+    { month: "2023-04", name: "A", count: 3, cost: 270 },
+    { month: "2025-12", name: "B", count: 1, cost: 80 },
+    { month: "2026-01", name: "B", count: 2, cost: 160 },
+    { month: "2026-01", name: "A", count: 1, cost: 0 },
   ],
 };
 
