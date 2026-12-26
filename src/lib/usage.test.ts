@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { DayStatistics, MonthStatistics } from "./statistics";
+import { heatLevel, monthWeeks, periodReview, shanghaiToday, shiftMonth, weeksBetween } from "./usage";
+
+const month = (name: string, extra: Partial<MonthStatistics>): MonthStatistics => ({
+  month: name, chargeCount: 0, chargeEnergyKwh: 0, chargeCost: 0, swapCount: 0, swapCost: 0, parkingCost: 0,
+  driveCount: 0, driveDistanceKm: 0, driveMinutes: 0, driveEnergyKwh: 0, longestDriveKm: 0,
+  odometerStartKm: null, odometerEndKm: null, ...extra,
+});
+const day = (name: string, driveDistanceKm: number): DayStatistics =>
+  ({ day: name, chargeCount: 0, swapCount: 0, energyCost: 0, driveCount: 1, driveDistanceKm });
+const stats = {
+  months: [
+    month("2026-01", { swapCount: 1, swapCost: 90 }),
+    month("2026-02", { swapCount: 3, swapCost: 240, driveCount: 2, driveDistanceKm: 70, longestDriveKm: 50 }),
+  ],
+  days: [day("2026-02-03", 50), day("2026-02-09", 20)],
+  stations: [{ month: "2026-02", name: "甲站", count: 2, cost: 160 }, { month: "2026-02", name: "乙站", count: 1, cost: 80 }],
+};
+
+test("a review states only what the data shows and compares finished periods", () => {
+  assert.deepEqual(periodReview(stats, "2026-02", "2026-03-05"), [
+    "行驶 70 km，共 2 次；最长一次 50 km。",
+    "开得最多的一天是 2 月 3 日，50 km。",
+    "换电 3 次，花费 ¥240；去得最多的是甲站，2 次。",
+    "比上个月换电多 2 次，补能花费多 ¥150。",
+  ]);
+  assert.equal(periodReview(stats, "2026-02", "2026-02-20").length, 3, "the running month is not compared");
+  assert.deepEqual(periodReview(stats, "2026-01", "2026-03-05"), ["换电 1 次，花费 ¥90。"], "no earlier month to compare with");
+  assert.deepEqual(periodReview(stats, "2025-12"), []);
+  assert.equal(periodReview(stats, "2026", "2027-01-01")[0], "行驶 70 km，共 2 次；最长一次 50 km。");
+});
+
+test("calendar weeks start on Monday and cover leap years", () => {
+  const february = monthWeeks("2028-02");
+  assert.deepEqual(february[0], [null, "2028-02-01", "2028-02-02", "2028-02-03", "2028-02-04", "2028-02-05", "2028-02-06"]);
+  assert.equal(february.flat().filter(Boolean).at(-1), "2028-02-29");
+  assert.equal(weeksBetween("2028-01-01", "2028-12-31").flat().filter(Boolean).length, 366);
+  assert.equal(shiftMonth("2026-01", -1), "2025-12");
+  assert.equal(shanghaiToday(Date.UTC(2026, 0, 31, 17)), "2026-02-01");
+});
+
+test("heat levels separate nothing from little", () => {
+  assert.deepEqual([0, 0.1, 25, 60, 100].map(value => heatLevel(value, 100)), [0, 1, 2, 3, 4]);
+});
