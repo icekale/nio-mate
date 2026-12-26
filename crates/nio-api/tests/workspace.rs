@@ -224,3 +224,53 @@ async fn store_workspace_serves_core_routes() {
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn editing_or_deleting_a_geofence_reprices_the_sessions_inside_it() {
+    let root = temp_root();
+    let store = Store::open_file(&root.join("nio-mate.db")).unwrap();
+    store
+        .connection()
+        .execute(
+            "INSERT INTO energy_sessions (id, profile, vehicle_id, kind, source, start_at, lat, lng,
+                energy_kwh, created_at, updated_at)
+             VALUES ('c1', 'p', 'v', 'charge', 'positions', 1, 31.2, 121.5, 10, 0, 0)",
+            [],
+        )
+        .unwrap();
+    let input = serde_json::from_value(serde_json::json!({
+        "name": "Home", "lat": 31.2, "lng": 121.5, "radiusM": 100, "costPerKwh": 0.5, "notes": "a"
+    }))
+    .unwrap();
+    store.create_geofence("p", "v", &input, "g1", 1).unwrap();
+    let cost = || {
+        store
+            .get_energy_session("p", "v", "c1")
+            .unwrap()
+            .unwrap()
+            .session
+            .cost
+    };
+    assert_eq!(cost(), Some(5.0));
+
+    let patch = |value: Value| value.as_object().unwrap().clone();
+    let raised = patch(serde_json::json!({"costPerKwh": 0.8, "notes": null}));
+    let fence = store
+        .update_geofence("p", "v", "g1", &raised, 2)
+        .unwrap()
+        .unwrap();
+    assert_eq!((fence.name.as_str(), fence.notes), ("Home", None));
+    assert_eq!(cost(), Some(8.0));
+    let invalid = patch(serde_json::json!({"radiusM": -1}));
+    assert!(store.update_geofence("p", "v", "g1", &invalid, 3).is_err());
+    // Another car cannot touch it.
+    assert!(store
+        .update_geofence("p", "other", "g1", &raised, 3)
+        .unwrap()
+        .is_none());
+    assert!(!store.delete_geofence("p", "other", "g1", 3).unwrap());
+
+    assert!(store.delete_geofence("p", "v", "g1", 4).unwrap());
+    assert_eq!(cost(), None);
+    std::fs::remove_dir_all(root).unwrap();
+}

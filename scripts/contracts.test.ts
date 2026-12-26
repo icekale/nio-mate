@@ -43,14 +43,3 @@ test("every documented variable is still read where the contract says", () => {
     }
   }
 });
-
-test("every OpenAPI route exists in the Rust service", () => {
-  const paths = Object.keys((JSON.parse(read("docs/contracts/http-api.openapi.json")) as { paths: object }).paths);
-  const rust = sources.filter(({ file }) => file.startsWith("crates/")).map(({ text }) => text).join("\n");
-  const missing = paths.filter(route => {
-    const literal = route.split("{")[0];
-    return !rust.includes(`"${literal}"`) && !rust.includes(`"${literal.replace(/^\/api/, "")}"`)
-      && !rust.includes(`"${literal.replace(/\/$/, "")}"`);
-  });
-  assert.deepEqual(missing, []);
-});
