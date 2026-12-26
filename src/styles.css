@@ -2959,15 +2959,16 @@ a {
 }
 
 .vehicle-hero {
-  --hero-car-top: #ffffff;
-  --hero-car-bottom: #dfe4ec;
-  --hero-car-line: rgba(15, 23, 42, 0.14);
-  --hero-panel: rgba(15, 23, 42, 0.03);
-  --hero-glass-a: #9fb4d6;
-  --hero-glass-b: #5f7699;
-  --hero-roof: #e9edf3;
-  --hero-tyre: #1f2937;
-  --hero-charger: #f1f3f7;
+  --hero-paint-top: #fdfdfe;
+  --hero-paint: #edf0f4;
+  --hero-paint-edge: #b9c2ce;
+  --hero-line: #a5afbd;
+  --hero-glass: #26303d;
+  --hero-glass-light: #55657a;
+  --hero-gap: #26303d;
+  --hero-tyre: #20262f;
+  --hero-shadow: rgb(20 30 45 / 15%);
+  --hero-note: #92400e;
   --hero-ok: #22c55e;
   --hero-warn: #f59e0b;
   --hero-idle: #94a3b8;
@@ -2989,15 +2990,16 @@ a {
 
 @media (prefers-color-scheme: dark) {
   .vehicle-hero {
-    --hero-car-top: #3a4152;
-    --hero-car-bottom: #1d222d;
-    --hero-car-line: rgba(255, 255, 255, 0.14);
-    --hero-panel: rgba(255, 255, 255, 0.03);
-    --hero-glass-a: #2c3a55;
-    --hero-glass-b: #121927;
-    --hero-roof: #262c39;
-    --hero-tyre: #05070b;
-    --hero-charger: #2a303c;
+    --hero-paint-top: #667183;
+    --hero-paint: #4d5768;
+    --hero-paint-edge: #2d343f;
+    --hero-line: #8792a3;
+    --hero-glass: #0d1218;
+    --hero-glass-light: #27313e;
+    --hero-gap: #0d1218;
+    --hero-tyre: #07090c;
+    --hero-shadow: rgb(0 0 0 / 34%);
+    --hero-note: #fcd34d;
   }
 }
 
@@ -3120,77 +3122,118 @@ a {
   overflow: visible;
 }
 
-.hero-body-top {
-  stop-color: var(--hero-car-top);
-}
-
-.hero-body-bottom {
-  stop-color: var(--hero-car-bottom);
-}
-
-.hero-glass-a {
-  stop-color: var(--hero-glass-a);
-}
-
-.hero-glass-b {
-  stop-color: var(--hero-glass-b);
-}
-
-.hero-shadow {
-  fill: rgba(0, 0, 0, 0.18);
-  filter: blur(18px);
-}
-
 .hero-body {
-  fill: url(#hero-body);
-  stroke: var(--hero-car-line);
-  stroke-width: 1.5;
-}
-
-.hero-mirror {
-  fill: var(--hero-car-bottom);
-  stroke: var(--hero-car-line);
-}
-
-.hero-panel {
-  fill: var(--hero-panel);
-  stroke: var(--hero-car-line);
-  stroke-dasharray: 3 4;
-}
-
-.hero-glass {
-  fill: url(#hero-glass);
-  opacity: 0.9;
+  fill: url(#hero-paint);
+  stroke: var(--hero-line);
+  stroke-width: 1.2;
 }
 
 .hero-roof {
-  fill: var(--hero-roof);
-  stroke: var(--hero-car-line);
+  fill: var(--hero-paint-top);
+  stroke: var(--hero-line);
+  stroke-width: 0.8;
 }
 
-.hero-roof-text {
-  fill: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
+.hero-glass,
+.hero-window {
+  fill: url(#hero-glass);
 }
 
-.hero-soc-track {
-  fill: rgba(127, 127, 127, 0.22);
+.hero-window.open {
+  fill: var(--hero-warn);
 }
 
-.hero-soc-fill {
-  fill: var(--hero-ok);
-  filter: drop-shadow(0 0 4px rgba(74, 222, 128, 0.8));
+.hero-lidar {
+  fill: var(--hero-gap);
 }
 
+.hero-panel,
 .hero-door {
   fill: transparent;
-  stroke: var(--hero-car-line);
+  stroke: var(--hero-line);
+  stroke-width: 1;
+}
+
+.hero-panel.open {
+  fill: color-mix(in srgb, var(--hero-warn) 26%, transparent);
+  stroke: var(--hero-warn);
+  stroke-width: 2;
+}
+
+.hero-door.open {
+  fill: var(--hero-gap);
+}
+
+.hero-leaf {
+  fill: var(--hero-warn);
+}
+
+.hero-mirror {
+  fill: var(--hero-paint);
+  stroke: var(--hero-line);
+}
+
+.hero-crease,
+.hero-handle,
+.hero-tread {
+  fill: none;
+  stroke: var(--hero-line);
+  stroke-linecap: round;
+  opacity: 0.6;
+}
+
+.hero-handle {
+  stroke-width: 1.6;
 }
 
 .hero-tyre {
   fill: var(--hero-tyre);
-  stroke: rgba(127, 127, 127, 0.35);
+}
+
+.hero-tread {
+  stroke-width: 5;
+  stroke-linecap: butt;
+  stroke-dasharray: 1.5 4;
+  opacity: 0.35;
+}
+
+.hero-lock {
+  color: #e6ebf2;
+  fill: currentColor;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.hero-lock.open {
+  color: #fcd34d;
+}
+
+.hero-lock path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.hero-note {
+  fill: var(--hero-note);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 图随窗口缩小，字要相应放大才看得清 */
+@media (max-width: 1040px) {
+  .hero-lock,
+  .hero-note {
+    font-size: 15px;
+  }
+}
+
+@media (max-width: 560px) {
+  .hero-lock,
+  .hero-note {
+    font-size: 23px;
+  }
 }
 
 .hero-light {
@@ -3201,49 +3244,64 @@ a {
 }
 
 .hero-light.on {
-  stroke: #fde68a;
-  filter: drop-shadow(0 0 6px rgba(253, 230, 138, 0.9));
+  stroke: #fbbf24;
+}
+
+.hero-light-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 22;
+}
+
+.hero-taillight {
+  fill: none;
+  stroke: #a94a53;
+  stroke-width: 3;
+  stroke-linecap: round;
+  opacity: 0.6;
 }
 
 .hero-port {
-  fill: var(--hero-car-bottom);
-  stroke: var(--hero-idle);
-  stroke-width: 2;
+  fill: var(--hero-paint);
+  stroke: var(--hero-line);
+  stroke-width: 1.6;
 }
 
 .hero-port.open {
+  fill: var(--hero-warn);
   stroke: var(--hero-warn);
 }
 
 .hero-port.live {
   fill: var(--hero-ok);
   stroke: var(--hero-ok);
-  filter: drop-shadow(0 0 6px rgba(74, 222, 128, 0.9));
 }
 
 .hero-charger {
-  fill: var(--hero-charger);
-  stroke: var(--hero-car-line);
+  fill: var(--hero-paint);
+  stroke: var(--hero-line);
 }
 
-.hero-charger-screen {
-  fill: #0f172a;
+.hero-charger-face {
+  fill: url(#hero-glass);
+}
+
+.hero-charger-bolt {
+  fill: #e6ebf2;
 }
 
 .hero-charger-led {
-  fill: var(--hero-idle);
+  stroke: var(--hero-idle);
+  stroke-width: 4;
+  stroke-linecap: round;
 }
 
 .hero-charger-led.on {
-  fill: var(--hero-ok);
-  filter: drop-shadow(0 0 4px rgba(74, 222, 128, 0.9));
-}
-
-.hero-charger-base {
-  fill: var(--hero-car-line);
+  stroke: var(--hero-ok);
 }
 
 .hero-cable {
+  fill: none;
   stroke: var(--hero-idle);
   stroke-width: 4;
   stroke-linecap: round;
@@ -3253,7 +3311,12 @@ a {
   stroke: var(--hero-ok);
   stroke-dasharray: 8 8;
   animation: hero-flow 0.8s linear infinite;
-  filter: drop-shadow(0 0 4px rgba(74, 222, 128, 0.7));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-cable.live {
+    animation: none;
+  }
 }
 
 @keyframes hero-flow {
@@ -3268,35 +3331,21 @@ a {
   transition: filter 0.15s;
 }
 
-.hero-spot.tone-warn .hero-tyre,
-.hero-spot.tone-warn .hero-door,
-.hero-spot.tone-warn .hero-panel {
-  stroke: var(--hero-warn);
-  stroke-width: 2;
+.hero-spot.tone-warn .hero-tyre {
+  fill: var(--hero-warn);
 }
 
 .hero-spot.tone-ok .hero-tyre {
   stroke: color-mix(in srgb, var(--hero-ok) 55%, transparent);
 }
 
-.hero-spot:hover,
-.hero-spot:focus-visible,
-.hero-spot.active {
-  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--blue) 80%, transparent));
+.hero-spot:is(:hover, :focus-visible, .active) :is(.hero-door, .hero-panel, .hero-window, .hero-tyre, .hero-roof, .hero-port, .hero-charger) {
+  stroke: var(--blue);
+  stroke-width: 2.4;
 }
 
-.hero-spot.active .hero-door,
-.hero-spot.active .hero-panel,
-.hero-spot.active .hero-tyre,
-.hero-spot.active .hero-roof,
-.hero-spot.active .hero-charger,
-.hero-spot:hover .hero-door,
-.hero-spot:hover .hero-panel,
-.hero-spot:hover .hero-roof,
-.hero-spot:hover .hero-charger {
-  stroke: var(--blue);
-  stroke-width: 2;
-  stroke-dasharray: none;
+.hero-spot:is(:hover, :focus-visible, .active) .hero-light {
+  stroke-width: 6;
 }
 
 .hero-tip {

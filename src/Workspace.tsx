@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { fetchModelCode } from "./lib/car-plan";
 import { hydrateCardLayout } from "./lib/card-layout";
 import { mapCoordsFromGcj02 } from "./lib/gcj02";
 import { reverseGeocodeCached } from "./lib/geocode-cache";
@@ -52,7 +53,7 @@ async function readSection(section: Section) {
   const sync = section === "sync";
   const timeline = section === "timeline";
   const checkin = section === "checkin" || section === "account" || sync;
-  const [vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats] = await Promise.all([
+  const [vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model] = await Promise.all([
     details || trips ? fetchVehicleData() : null,
     details || sync ? loadFetchMeta() : null,
     trips || trends ? fetchServerHistory() : null,
@@ -69,8 +70,9 @@ async function readSection(section: Section) {
     section === "checkin" ? fetchCheckinHistory() : [],
     timeline ? fetchTimelineData() : Promise.resolve([]),
     section === "stats" ? fetchStatistics() : null,
+    details ? fetchModelCode() : undefined,
   ]);
-  return { vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats };
+  return { vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model };
 }
 
 type Props = {
@@ -170,7 +172,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
     <Suspense fallback={<p className="muted" role="status">正在载入{pageLabels[section]}…</p>}>
       {section === "details" && data && (status && data.vehicle ? <>
         {workspaceKey && data.meta?.ok === false && <p className="problem">{data.meta.error}，当前显示上次采样。</p>}
-        {look !== "classic" && <Hero status={status} rawStatus={data.vehicle.data.status} variant={look} power={data.power} busy={busy} onAction={action => {
+        {look !== "classic" && <Hero status={status} rawStatus={data.vehicle.data.status} model={data.model} variant={look} power={data.power} busy={busy} onAction={action => {
           if (action === "change" || action === "vehicle") void refresh(action);
           else if (action === "token") navigate("account");
           else if (action === "log") navigate("sync", "log");
