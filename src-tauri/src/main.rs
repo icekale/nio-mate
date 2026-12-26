@@ -158,33 +158,40 @@ fn build_tray_title(data_dir: &Path, display: &str) -> String {
     }
 }
 
-fn file_mtime(path: &Path) -> Option<std::time::SystemTime> {
-    std::fs::metadata(path).ok()?.modified().ok()
+/// When the login, the settings and every car's latest results were last written.
+fn watched_files(data_dir: &Path) -> Vec<(PathBuf, std::time::SystemTime)> {
+    let children = |dir: PathBuf| {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+    };
+    let cars = children(data_dir.join("profiles")).flat_map(children);
+    let mut files: Vec<_> = cars
+        .flat_map(|car| {
+            ["last-fetch.json", "vehicle.json", "last-fetch-change.json"].map(|name| car.join(name))
+        })
+        .chain(["session.enc", "config.env"].map(|name| data_dir.join(name)))
+        .filter_map(|path| {
+            let modified = std::fs::metadata(&path).ok()?.modified().ok()?;
+            Some((path, modified))
+        })
+        .collect();
+    files.sort();
+    files
 }
 
 fn spawn_watchers(app: tauri::AppHandle, state: Arc<AppState>, data_dir: PathBuf) {
     std::thread::spawn(move || {
-        let watched = [
-            data_dir.join("session.enc"),
-            data_dir.join("data/last-fetch.json"),
-            data_dir.join("data/vehicle.json"),
-            data_dir.join("data/last-fetch-change.json"),
-            data_dir.join("config.env"),
-        ];
-        let mut last: Vec<Option<std::time::SystemTime>> =
-            watched.iter().map(|p| file_mtime(p)).collect();
+        let mut last = watched_files(&data_dir);
         let mut last_tray_title = String::new();
         let mut last_tray_refresh = Instant::now() - Duration::from_secs(60);
         loop {
             std::thread::sleep(Duration::from_secs(2));
-            let mut changed = false;
-            for (index, path) in watched.iter().enumerate() {
-                let now = file_mtime(path);
-                if now != last[index] {
-                    last[index] = now;
-                    changed = true;
-                }
-            }
+            let now = watched_files(&data_dir);
+            let changed = now != last;
+            last = now;
             if changed {
                 state.push_main_event(json!({ "type": "dataUpdated" }));
                 state.push_tray_event(json!({ "type": "refresh" }));
@@ -510,4 +517,20 @@ fn spawn_smoke(app: &tauri::AppHandle) {
         std::thread::sleep(Duration::from_secs(if refresh { 38 } else { 4 }));
         app.exit(0);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_sample_of_any_car_is_noticed() {
+        let root = std::env::temp_dir().join(format!("nio-watch-{}", std::process::id()));
+        let car = root.join("profiles/account/car");
+        std::fs::create_dir_all(&car).unwrap();
+        let before = watched_files(&root);
+        std::fs::write(car.join("last-fetch.json"), "{}").unwrap();
+        assert_ne!(watched_files(&root), before);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

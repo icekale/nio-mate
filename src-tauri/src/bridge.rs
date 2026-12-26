@@ -117,7 +117,8 @@ pub fn translate_session(body: &Value) -> Translated {
         .or_else(|| session.get("checkedAt").and_then(Value::as_i64));
     Translated {
         status: AccountStatus {
-            logged_in: true,
+            // A login that NIO refused has to be replaced, so the pages offer the login form.
+            logged_in: result != "reauth",
             expires_at: session.get("expiresAt").and_then(Value::as_i64),
             last_renewed_at,
             message,
@@ -224,5 +225,26 @@ pub async fn wait_idle(state: &AppState, timeout: Duration) -> Result<Value, Str
             return Err("操作超时，请稍后重试".into());
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_login_refused_by_nio_asks_for_a_new_one() {
+        let session = |result: &str, notice: &str| {
+            translate_session(&json!({
+                "phase": "idle", "notice": notice,
+                "session": { "result": result, "vehicles": [] },
+            }))
+            .status
+        };
+        let refused = session("reauth", "登录已失效，请重新登录");
+        assert!(!refused.logged_in);
+        assert_eq!(refused.message, "登录已失效，请重新登录");
+        // Being offline is not a refusal.
+        assert!(session("retry", "").logged_in);
     }
 }
