@@ -179,7 +179,7 @@ test("POST /__internal/fetch-log appends quick-auth logs and validates input", a
   const oversized = await request("/__internal/fetch-log", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ slot: "vehicle", level: "info", message: "x".repeat(70 * 1024) }),
+    body: JSON.stringify({ slot: "vehicle", level: "info", message: "x".repeat(3 * 1024 * 1024) }),
   });
   assert.equal(oversized.status, 400);
 });
@@ -445,4 +445,41 @@ test("GET / serves the configured static index.html", async () => {
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8");
   assert.match(await res.text(), /nio-mate-test/);
+});
+
+test("skipStockWatchScheduler prevents the Node stock-watch scheduler from starting", async () => {
+  const skipRoot = fs.mkdtempSync(path.join(os.tmpdir(), "nio-app-server-skip-stock-"));
+  const prevDataDir = process.env.NIO_DATA_DIR;
+  const prevEnvFile = process.env.NIO_ENV_FILE;
+  const skipServer = await startAppServer({
+    port: 0,
+    host: "127.0.0.1",
+    staticDir,
+    dataDir: path.join(skipRoot, "data"),
+    envFile: path.join(skipRoot, "config.env"),
+    enableScheduler: true,
+    deferInitialTick: true,
+    skipVehicleScheduler: true,
+    skipChangeScheduler: true,
+    skipCheckinScheduler: true,
+    skipWelfareScheduler: true,
+    skipStockWatchScheduler: true,
+  });
+  try {
+    const res = await fetch(`http://127.0.0.1:${skipServer.port}/api/fetch-log`);
+    assert.equal(res.status, 200);
+    const snapshot = (await res.json()) as {
+      schedule: { stock_watch: { nextAt: number | null; intervalSec: number | null; detail: string | null } };
+    };
+    assert.equal(snapshot.schedule.stock_watch.nextAt, null);
+    assert.equal(snapshot.schedule.stock_watch.intervalSec, null);
+    assert.equal(snapshot.schedule.stock_watch.detail, null);
+  } finally {
+    await skipServer.close();
+    if (prevDataDir === undefined) delete process.env.NIO_DATA_DIR;
+    else process.env.NIO_DATA_DIR = prevDataDir;
+    if (prevEnvFile === undefined) delete process.env.NIO_ENV_FILE;
+    else process.env.NIO_ENV_FILE = prevEnvFile;
+    fs.rmSync(skipRoot, { recursive: true, force: true });
+  }
 });

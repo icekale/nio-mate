@@ -2,8 +2,6 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { createAppServices } from "../../scripts/app-server.js";
-import { enqueueDesktopNotification } from "../../scripts/desktop-notify.js";
-import { setStockWatchAlertHandler } from "../../scripts/stock-watch.js";
 import { NioSession, setDesktopSession } from "../../scripts/nio-session.js";
 import { AccountStore, type SavedAccount } from "./storage.js";
 
@@ -59,23 +57,13 @@ function apply(account: SavedAccount | null) {
     skipChangeScheduler: true,
     skipCheckinScheduler: true,
     skipWelfareScheduler: true,
+    skipStockWatchScheduler: true,
     onDataUpdated: () => {},
   });
   // The Rust daemon owns vehicle polling, renewal, extra journey/daily enrichment,
-  // change-order polling/ledger, daily checkin and welfare; only stock-watch stays here.
+  // change-order polling/ledger, daily checkin, welfare and stock-watch (scheduler,
+  // desktop alerts and HTTP routes); the sidecar only keeps its handlers as inert routes.
 }
-
-setStockWatchAlertHandler((items) => {
-  for (const item of items) {
-    const title = item.name + (item.status === "in_stock" ? " 有货" : " 库存更新");
-    const body = item.status !== "in_stock"
-      ? item.label
-      : item.goodsName
-        ? `${item.goodsName} 现在有货了`
-        : "监控的商品现在有货了";
-    enqueueDesktopNotification(title, body, "stock");
-  }
-});
 
 // Initial session load, then poll the encrypted session for updates written by the Rust daemon.
 apply(readAccount());

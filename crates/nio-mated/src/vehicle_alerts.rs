@@ -373,7 +373,7 @@ pub fn evaluate_and_dispatch(
 
 const MAX_DESKTOP_ITEMS: usize = 50;
 
-fn enqueue_desktop_notification(
+pub(crate) fn enqueue_desktop_notification(
     file: &Path,
     title: &str,
     body: &str,

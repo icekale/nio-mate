@@ -18,6 +18,12 @@ pub struct PendingWelfare {
     pub seq: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingStockWatch {
+    pub seq: u64,
+    pub target_id: Option<String>,
+}
+
 pub struct Triggers {
     pub vehicle: AtomicBool,
     pub change: AtomicBool,
@@ -51,6 +57,17 @@ pub struct Triggers {
     /// Next scheduled welfare run (epoch ms) and schedule detail for `/api/fetch-log`.
     pub welfare_next_at: AtomicI64,
     pub welfare_schedule_detail: Mutex<Option<String>>,
+    pub stock_watch: AtomicBool,
+    pub stock_watch_running: AtomicBool,
+    /// Queued stock-watch check triggers, consumed one at a time by the stock-watch scheduler.
+    pub stock_watch_pending: Mutex<VecDeque<PendingStockWatch>>,
+    pub stock_watch_request_seq: AtomicU64,
+    pub stock_watch_done_seq: AtomicU64,
+    pub stock_watch_error: Mutex<Option<String>>,
+    /// Next scheduled stock-watch run (epoch ms), interval and detail for `/api/fetch-log`.
+    pub stock_watch_next_at: AtomicI64,
+    pub stock_watch_interval_sec: AtomicI64,
+    pub stock_watch_schedule_detail: Mutex<Option<String>>,
     pub scheduler_active: AtomicBool,
 }
 
@@ -80,6 +97,15 @@ impl Default for Triggers {
             welfare_error: Mutex::new(None),
             welfare_next_at: AtomicI64::new(0),
             welfare_schedule_detail: Mutex::new(None),
+            stock_watch: AtomicBool::new(false),
+            stock_watch_running: AtomicBool::new(false),
+            stock_watch_pending: Mutex::new(VecDeque::new()),
+            stock_watch_request_seq: AtomicU64::new(0),
+            stock_watch_done_seq: AtomicU64::new(0),
+            stock_watch_error: Mutex::new(None),
+            stock_watch_next_at: AtomicI64::new(0),
+            stock_watch_interval_sec: AtomicI64::new(0),
+            stock_watch_schedule_detail: Mutex::new(None),
             scheduler_active: AtomicBool::new(false),
         }
     }
@@ -382,6 +408,30 @@ fn welfare_running(flags: &Triggers) -> bool {
             .is_ok_and(|pending| !pending.is_empty())
 }
 
+fn stock_watch_running(flags: &Triggers) -> bool {
+    flags.stock_watch_running.load(Ordering::Relaxed)
+        || flags.stock_watch.load(Ordering::Relaxed)
+        || flags
+            .stock_watch_pending
+            .lock()
+            .is_ok_and(|pending| !pending.is_empty())
+}
+
+fn stock_watch_schedule_snapshot(flags: &Triggers) -> Value {
+    let next_at = flags.stock_watch_next_at.load(Ordering::Relaxed);
+    let interval = flags.stock_watch_interval_sec.load(Ordering::Relaxed);
+    let detail = flags
+        .stock_watch_schedule_detail
+        .lock()
+        .ok()
+        .and_then(|detail| detail.clone());
+    json!({
+        "nextAt": (next_at > 0).then_some(next_at),
+        "intervalSec": (interval > 0).then_some(interval),
+        "detail": detail,
+    })
+}
+
 fn welfare_schedule_snapshot(flags: &Triggers) -> Value {
     let next_at = flags.welfare_next_at.load(Ordering::Relaxed);
     let detail = flags
@@ -400,6 +450,7 @@ struct RustRunning {
     vehicle: bool,
     change: bool,
     checkin: bool,
+    stock_watch: bool,
     welfare: bool,
 }
 
@@ -410,6 +461,7 @@ fn rust_running(flags: &Triggers) -> RustRunning {
             || flags.change_running.load(Ordering::Relaxed),
         checkin: flags.checkin.load(Ordering::Relaxed)
             || flags.checkin_running.load(Ordering::Relaxed),
+        stock_watch: stock_watch_running(flags),
         welfare: welfare_running(flags),
     }
 }
@@ -421,6 +473,10 @@ fn patch_fetch_log_snapshot(value: &mut Value, flags: &Triggers) {
         return;
     };
     if let Some(schedule) = root.get_mut("schedule").and_then(Value::as_object_mut) {
+        schedule.insert(
+            "stock_watch".to_string(),
+            stock_watch_schedule_snapshot(flags),
+        );
         schedule.insert("welfare".to_string(), welfare_schedule_snapshot(flags));
     }
     let Some(running) = root
@@ -430,19 +486,20 @@ fn patch_fetch_log_snapshot(value: &mut Value, flags: &Triggers) {
     else {
         return;
     };
-    let stock_watch = running
-        .get("stock_watch")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
     let current = rust_running(flags);
     running.insert("vehicle".to_string(), json!(current.vehicle));
     running.insert("change".to_string(), json!(current.change));
     running.insert("checkin".to_string(), json!(current.checkin));
+    running.insert("stock_watch".to_string(), json!(current.stock_watch));
     running.insert("welfare".to_string(), json!(current.welfare));
     running.insert(
         "all".to_string(),
         json!(
-            current.vehicle || current.change || current.checkin || current.welfare || stock_watch
+            current.vehicle
+                || current.change
+                || current.checkin
+                || current.stock_watch
+                || current.welfare
         ),
     );
 }
@@ -1245,6 +1302,151 @@ impl DaemonWorkspace {
         job
     }
 
+    fn stock_watch_job(&self, request: &WorkspaceRequest) -> crate::stock_watch::StockWatchJob {
+        let (_, data_dir) = self.account_and_data_dirs(request);
+        crate::stock_watch::StockWatchJob::new(
+            data_dir,
+            self.env_file.clone(),
+            crate::change::job_env(&self.env_file),
+            self.sidecar_url.clone(),
+        )
+    }
+
+    fn handle_stock_watch(&self, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
+        let path = request.path.as_str();
+        let method = request.method.as_str();
+        let is_stock_path = matches!(
+            path,
+            "/api/stock-watch"
+                | "/api/stock-watch/check"
+                | "/api/stock-watch/auth"
+                | "/api/stock-watch/poll-sec"
+                | "/api/stock-watch/ack-alert"
+        );
+        if !is_stock_path && path != "/data/stock-watch.json" {
+            return None;
+        }
+        if path == "/data/stock-watch.json" {
+            if method != "GET" {
+                return Some(json_response(
+                    405,
+                    json!({"ok": false, "error": "method_not_allowed"}),
+                ));
+            }
+            let (_, data_dir) = self.account_and_data_dirs(request);
+            let file = crate::stock_watch::stock_watch_file(&data_dir);
+            return Some(match std::fs::read(&file) {
+                Ok(body) => WorkspaceResponse {
+                    status: 200,
+                    content_type: "application/json; charset=utf-8".to_string(),
+                    body,
+                },
+                Err(_) => json_response(404, json!({"ok": false, "error": "not_found"})),
+            });
+        }
+        let expected = match path {
+            "/api/stock-watch" => "GET",
+            "/api/stock-watch/check" | "/api/stock-watch/ack-alert" => "POST",
+            "/api/stock-watch/auth" | "/api/stock-watch/poll-sec" => "PUT",
+            _ => return None,
+        };
+        if method != expected {
+            return Some(json_response(
+                405,
+                json!({"ok": false, "error": "method_not_allowed"}),
+            ));
+        }
+        if path == "/api/stock-watch" {
+            let job = self.stock_watch_job(request);
+            return Some(json_response(
+                200,
+                serde_json::to_value(crate::stock_watch::load_state(&job)).unwrap_or(Value::Null),
+            ));
+        }
+        if path == "/api/stock-watch/ack-alert" {
+            let job = self.stock_watch_job(request);
+            let target_id = (request.body.len() <= crate::stock_watch::max_body_bytes())
+                .then(|| serde_json::from_slice::<Value>(&request.body).ok())
+                .flatten()
+                .and_then(|body| body.get("id").and_then(Value::as_str).map(str::to_string));
+            return Some(json_response(
+                200,
+                serde_json::to_value(crate::stock_watch::ack_alert(&job, target_id.as_deref()))
+                    .unwrap_or(Value::Null),
+            ));
+        }
+        if path == "/api/stock-watch/auth" || path == "/api/stock-watch/poll-sec" {
+            if request.body.len() > crate::stock_watch::max_body_bytes() {
+                return Some(json_response(
+                    413,
+                    json!({"ok": false, "error": "请求体过大"}),
+                ));
+            }
+            let raw = String::from_utf8_lossy(&request.body);
+            let trimmed = raw.trim();
+            let body: Value = if trimmed.is_empty() {
+                json!({})
+            } else {
+                match serde_json::from_str(trimmed) {
+                    Ok(value) => value,
+                    Err(err) => {
+                        return Some(json_response(
+                            400,
+                            json!({"ok": false, "error": err.to_string()}),
+                        ))
+                    }
+                }
+            };
+            let job = self.stock_watch_job(request);
+            if body.is_null() {
+                let field = if path == "/api/stock-watch/auth" {
+                    "cookie"
+                } else {
+                    "pollSec"
+                };
+                return Some(json_response(
+                    400,
+                    json!({
+                        "ok": false,
+                        "error": format!("Cannot read properties of null (reading '{field}')"),
+                    }),
+                ));
+            }
+            if path == "/api/stock-watch/auth" {
+                let cookie = body.get("cookie").and_then(Value::as_str);
+                let token = body.get("token").and_then(Value::as_str);
+                if let Err(error) = crate::stock_watch::save_auth(&job, cookie, token) {
+                    return Some(json_response(400, json!({"ok": false, "error": error})));
+                }
+                return Some(json_response(
+                    200,
+                    json!({
+                        "ok": true,
+                        "state": serde_json::to_value(crate::stock_watch::load_state(&job))
+                            .unwrap_or(Value::Null),
+                    }),
+                ));
+            }
+            let poll_sec = match crate::stock_watch::save_poll_sec(&job, body.get("pollSec")) {
+                Ok(poll_sec) => poll_sec,
+                Err(error) => {
+                    return Some(json_response(400, json!({"ok": false, "error": error})))
+                }
+            };
+            crate::stock_watch::reschedule_stock_watch(poll_sec);
+            return Some(json_response(
+                200,
+                json!({
+                    "ok": true,
+                    "pollSec": poll_sec,
+                    "state": serde_json::to_value(crate::stock_watch::load_state(&job))
+                        .unwrap_or(Value::Null),
+                }),
+            ));
+        }
+        None
+    }
+
     fn trigger_target(&self, request: &WorkspaceRequest) -> Option<&'static str> {
         if request.method != "POST" {
             return None;
@@ -1305,15 +1507,19 @@ impl DaemonWorkspace {
                     "vehicle": {},
                     "change": {},
                     "checkin": {},
-                    "stock_watch": {},
+                    "stock_watch": stock_watch_schedule_snapshot(flags),
                     "welfare": welfare_schedule_snapshot(flags)
                 },
                 "running": {
-                    "all": running.vehicle || running.change || running.checkin || running.welfare,
+                    "all": running.vehicle
+                        || running.change
+                        || running.checkin
+                        || running.stock_watch
+                        || running.welfare,
                     "vehicle": running.vehicle,
                     "change": running.change,
                     "checkin": running.checkin,
-                    "stock_watch": false,
+                    "stock_watch": running.stock_watch,
                     "welfare": running.welfare
                 },
                 "logs": []
@@ -1531,6 +1737,33 @@ impl WorkspaceHandler for DaemonWorkspace {
         if let Some(response) = self.handle_card_layout(&request) {
             return Box::pin(async move { response });
         }
+        if request.path == "/api/stock-watch/check" {
+            if request.method != "POST" {
+                return Box::pin(async {
+                    json_response(405, json!({"ok": false, "error": "method_not_allowed"}))
+                });
+            }
+            if crate::stock_watch::is_running() {
+                return Box::pin(async {
+                    json_response(409, json!({"ok": false, "error": "库存检查进行中"}))
+                });
+            }
+            let target_id = url::form_urlencoded::parse(request.query.as_bytes())
+                .find(|(key, _)| key == "id")
+                .map(|(_, value)| value.into_owned());
+            let job = self.stock_watch_job(&request);
+            return Box::pin(async move {
+                match crate::stock_watch::trigger_stock_watch(job, target_id).await {
+                    Ok(state) => {
+                        json_response(200, serde_json::to_value(state).unwrap_or(Value::Null))
+                    }
+                    Err(error) => json_response(500, json!({"ok": false, "error": error})),
+                }
+            });
+        }
+        if let Some(response) = self.handle_stock_watch(&request) {
+            return Box::pin(async move { response });
+        }
         if request.path == "/api/welfare" || request.path == "/api/welfare/refresh" {
             let is_snapshot = request.path == "/api/welfare";
             let method = request.method.clone();
@@ -1594,14 +1827,9 @@ impl WorkspaceHandler for DaemonWorkspace {
     }
 }
 
-fn is_sidecar_path(path: &str) -> bool {
-    path.starts_with("/api/stock-watch") || path == "/data/stock-watch.json"
-}
-
 /// Routes that prefer the Node sidecar when it is configured (fetch tasks, logs, settings panels).
 fn is_sidecar_preferred(path: &str) -> bool {
-    is_sidecar_path(path)
-        || path == "/api/config"
+    path == "/api/config"
         || path.starts_with("/api/config/")
         || matches!(
             path,
@@ -1614,7 +1842,7 @@ fn is_sidecar_preferred(path: &str) -> bool {
         )
 }
 
-/// Same-origin proxy for D3 sidecar routes (welfare / stock-watch / photos).
+/// Same-origin proxy for remaining sidecar routes (config / logs / settings panels).
 async fn proxy_sidecar(
     base: Option<&str>,
     request: &WorkspaceRequest,

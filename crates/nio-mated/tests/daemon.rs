@@ -463,8 +463,8 @@ async fn daemon_workspace_proxies_sidecar_routes_same_origin() {
         let mut buf = [0u8; 2048];
         let n = socket.read(&mut buf).await.unwrap();
         let text = String::from_utf8_lossy(&buf[..n]).to_string();
-        assert!(text.starts_with("GET /api/stock-watch?x=1 "));
-        let body = "{\"ok\":true,\"welfare\":{\"items\":[]}}";
+        assert!(text.starts_with("GET /api/card-layout?x=1 "));
+        let body = "{\"ok\":true}";
         let response = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
             body.len(),
@@ -485,7 +485,7 @@ async fn daemon_workspace_proxies_sidecar_routes_same_origin() {
     let res = ws
         .serve(WorkspaceRequest {
             method: "GET".into(),
-            path: "/api/stock-watch".into(),
+            path: "/api/card-layout".into(),
             query: "x=1".into(),
             headers: vec![("x-vehicle".into(), "k".into())],
             body: vec![],
@@ -497,7 +497,7 @@ async fn daemon_workspace_proxies_sidecar_routes_same_origin() {
     assert_eq!(body["ok"], true);
     server.await.unwrap();
 
-    ws.sidecar_url = None;
+    // Stock-watch is served by Rust directly even while a sidecar is configured.
     let res = ws
         .serve(WorkspaceRequest {
             method: "GET".into(),
@@ -508,7 +508,10 @@ async fn daemon_workspace_proxies_sidecar_routes_same_origin() {
             scope: None,
         })
         .await;
-    assert_eq!(res.status, 503);
+    assert_eq!(res.status, 200);
+    let body: Value = serde_json::from_slice(&res.body).unwrap();
+    assert!(body["items"].is_array());
+    assert!(body.get("ok").is_none());
     std::fs::remove_dir_all(root).unwrap();
 }
 
