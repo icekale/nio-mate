@@ -1170,6 +1170,10 @@ impl DaemonWorkspace {
                     "welfare": running.welfare,
                 },
                 "logs": logs,
+                "display": env.get("NIO_TRAY_DISPLAY"),
+                "orders": read_json_file(&data_dir.join("change.json")).and_then(|change| {
+                    change.pointer("/resultData/data")?.as_array().map(Vec::len)
+                }),
             }),
         ))
     }

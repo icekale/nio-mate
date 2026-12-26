@@ -137,6 +137,17 @@ docker compose -f apps/session/compose.yaml up -d --build
 
 登录页和看板的设计变量集中在 `apps/web/tokens.css`。车辆配图优先使用蔚来为每辆车返回的图片，颜色和轮圈与实车一致；没有图片时使用蔚来公开的车型示意图，颜色与配置以实车为准。[官网车型图](https://www.nio.cn/) · [蔚来标志](https://www.nio.cn/cdn-static/mynio/nextjs/images/icons/nio-logo-white.svg) · [ES6 登录页背景](https://cdn-public.nio.com/www-nio-cn/admin-file-upload/2/2026-04-02/3a47c6/top-hero-mobile.jpg)
 
+#### Mac 版连接服务器
+
+Docker 版部署在 NAS 上时，Mac 版可以直接显示它的数据：打开 **设置 → 蔚来账号 → 连接服务器**，填写看板地址（如 `192.168.1.10:17861`）和访问密码。连接后：
+
+- 页面、菜单栏和系统通知都来自服务器，这台 Mac 不再读取蔚来，也不再签到或执行自动任务。
+- 登录、选车和设置都作用在服务器上。Mac 只保存访问凭据，不保存密码。
+- 需要能访问服务器，在外面可以通过 Tailscale 等方式连接。
+- 自动开盲盒要用 Mac 生成的指纹。连接服务器后 Mac 不再开盲盒，服务器需要手工填写 `NIO_MYSTERY_BOX_BLACKBOX`。
+
+断开后恢复使用这台 Mac 自己的登录和记录。
+
 ### 本地前端开发
 
 桌面端与 Docker 共用 Rust 服务 `nio-mated`。NAS 请使用上面的 Docker 方式，Unraid 见 [`deploy/unraid`](deploy/unraid/README.md)。只改前端时，先启动上面的 Docker 看板并登录，再运行：
@@ -316,6 +327,7 @@ macOS 版发系统通知，Docker 版需要配置 `NIO_NOTIFY_WEBHOOK`。到达�
 v2.0.0 之后的主要变化：
 
 - **服务端改用 Rust**：桌面端和 Docker 版共用 `nio-mated`，运行时不再需要 Node 和 Chromium，Docker 镜像约 44 MB。桌面壳从 Electron 换成 Tauri 2。
+- **Mac 版连接服务器**：NAS 上运行 Docker 版时，Mac 版可以直接显示它的数据和提醒，不再重复读取蔚来。
 - **记录行程**：账号里的每辆车都会记录，不用先切换；行驶中每分钟读取一次，加入行程分类、规则、CSV 导出、速度与电量曲线。
 - **电池容量**：在「车辆与显示」填写实际容量，换过不同容量的电池可以按日期分段计算电耗。
 - **费用**：地理围栏支持分时电价和停车费，新增统计总览、用车日历、年度回顾和每百公里补能花费，多辆车可以合计。

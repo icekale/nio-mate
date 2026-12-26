@@ -11,6 +11,7 @@ use nio_fetch::{discover_vehicles_from_payload, ReqwestTransport, CAR_LIST_URL};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -174,11 +175,10 @@ fn tell_login_expired(config: &DaemonConfig, profile: &str, now: i64) {
     const TITLE: &str = "蔚来登录需要重新验证";
     const BODY: &str = "登录已失效，请打开看板重新登录。";
     let env = crate::change::job_env(&crate::fetch::env_file_path(config, profile));
-    if let Some(queue) = env.get("NIO_DESKTOP_NOTIFY_FILE") {
-        let queue = std::path::Path::new(queue);
-        crate::vehicle_alerts::enqueue_desktop_notification(queue, TITLE, BODY, "session", now);
-    }
     let db_dir = config.data_dir.join("data");
+    let queue = env.get("NIO_DESKTOP_NOTIFY_FILE").map(PathBuf::from);
+    let queue = queue.unwrap_or_else(|| db_dir.join(nio_api::NOTICES_FILE));
+    crate::vehicle_alerts::enqueue_desktop_notification(&queue, TITLE, BODY, "session", now);
     crate::checkin::notify_webhook(&env, &db_dir, TITLE, BODY, "session", now);
 }
 

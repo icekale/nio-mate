@@ -138,6 +138,7 @@ pub async fn get_json(state: &AppState, path: &str) -> Result<Value, String> {
     let response = client
         .get(format!("{}{}", origin(state), path))
         .header("Accept", "application/json")
+        .header("X-Desktop", "1")
         .send()
         .await
         .map_err(|e| format!("无法连接本地服务: {e}"))?;

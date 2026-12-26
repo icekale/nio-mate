@@ -70,7 +70,11 @@ export function saveHistory(history: VehicleSnapshot[]): void {
 export async function fetchVehicleData(): Promise<VehicleResponse | null> {
   const res = await localFetch(`/data/vehicle.json?_=${Date.now()}`);
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`无法读取车辆数据 (${res.status})`);
+  if (!res.ok) {
+    // 502 只来自 Mac 版连接的服务器，回答里写明了原因
+    const reason = res.status === 502 ? ((await res.json().catch(() => ({}))) as { error?: string }).error : "";
+    throw new Error(reason || `无法读取车辆数据 (${res.status})`);
+  }
   return normalizeVehicleResponse(await readJsonResponse<VehicleResponse>(res, "vehicle.json"));
 }
 

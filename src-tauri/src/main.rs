@@ -62,19 +62,6 @@ fn ensure_config_file(data_dir: &Path) {
     let _ = std::fs::write(&env_file, DEFAULT_CONFIG);
 }
 
-fn read_tray_display(data_dir: &Path) -> String {
-    let content = std::fs::read_to_string(data_dir.join("config.env")).unwrap_or_default();
-    for line in content.lines() {
-        if let Some(value) = line.trim().strip_prefix("NIO_TRAY_DISPLAY=") {
-            let value = value.trim().trim_matches('"').trim_matches('\'');
-            if !value.is_empty() {
-                return value.to_string();
-            }
-        }
-    }
-    "soc,range".to_string()
-}
-
 fn fmt_number(value: Option<f64>) -> Option<String> {
     let value = value?;
     if !value.is_finite() {
@@ -87,26 +74,17 @@ fn fmt_number(value: Option<f64>) -> Option<String> {
     }
 }
 
-/// Port of `src/lib/tray-display.ts::buildTrayTitle` for the menu-bar title.
-fn build_tray_title(data_dir: &Path, display: &str) -> String {
-    let vehicle: serde_json::Value = std::fs::read_to_string(data_dir.join("data/vehicle.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or(serde_json::Value::Null);
-    let num = |ptr: &str| vehicle.pointer(ptr).and_then(serde_json::Value::as_f64);
-    let soc = num("/data/status/soc_status/soc");
-    let range = num("/data/status/soc_status/remaining_range");
-    let actual = num("/data/status/soc_status/remaining_actual_range");
-    let state = num("/data/status/exterior_status/vehicle_state");
-    let mileage = num("/data/status/exterior_status/mileage");
-    let change: serde_json::Value = std::fs::read_to_string(data_dir.join("data/change.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or(serde_json::Value::Null);
-    let orders = change
-        .pointer("/resultData/data")
-        .and_then(serde_json::Value::as_array)
-        .map(|a| a.len());
+/// Port of `src/lib/tray-display.ts::buildTrayTitle` for the menu-bar title, from `/api/tray`.
+fn build_tray_title(tray: &serde_json::Value) -> String {
+    let num = |key: &str| tray["vehicle"][key].as_f64();
+    let soc = num("soc");
+    let range = num("range");
+    let actual = num("actualRange");
+    let state = num("vehicleState");
+    let mileage = num("mileage");
+    let orders = tray["orders"].as_u64();
+    let display = tray["display"].as_str().filter(|text| !text.is_empty());
+    let display = display.unwrap_or("soc,range");
     let mut parts = Vec::new();
     for field in display.split(',').map(str::trim) {
         match field {
@@ -182,32 +160,38 @@ fn watched_files(data_dir: &Path) -> Vec<(PathBuf, std::time::SystemTime)> {
     files
 }
 
-fn spawn_watchers(app: tauri::AppHandle, state: Arc<AppState>, data_dir: PathBuf) {
+/// Tells the windows to load again when a car was read or something changed, here or on the
+/// server this app is connected to, and keeps the menu-bar title current.
+fn spawn_watchers(state: Arc<AppState>, data_dir: PathBuf) {
     std::thread::spawn(move || {
         let mut last = watched_files(&data_dir);
-        let mut last_tray_title = String::new();
-        let mut last_tray_refresh = Instant::now() - Duration::from_secs(60);
+        let mut last_title = String::new();
+        let mut last_read = serde_json::Value::Null;
+        let mut last_refresh = Instant::now() - Duration::from_secs(60);
         loop {
             std::thread::sleep(Duration::from_secs(2));
             let now = watched_files(&data_dir);
             let changed = now != last;
             last = now;
-            if changed {
+            if !changed && last_refresh.elapsed() < Duration::from_secs(30) {
+                continue;
+            }
+            last_refresh = Instant::now();
+            let tray = tauri::async_runtime::block_on(bridge::get_json(&state, "/api/tray"));
+            let tray = tray.unwrap_or_default();
+            let read = json!([tray["account"], tray["vehicle"]["at"]]);
+            if changed || read != last_read {
                 state.push_main_event(json!({ "type": "dataUpdated" }));
                 state.push_tray_event(json!({ "type": "refresh" }));
             }
-            if last_tray_refresh.elapsed() >= Duration::from_secs(30) || changed {
-                last_tray_refresh = Instant::now();
-                let display = read_tray_display(&data_dir);
-                let title = build_tray_title(&data_dir, &display);
-                if title != last_tray_title {
-                    if let Some(tray) = state.panel.tray() {
-                        let _ = tray.set_title(Some(&title));
-                    }
-                    last_tray_title = title;
+            last_read = read;
+            let title = build_tray_title(&tray);
+            if title != last_title {
+                if let Some(tray) = state.panel.tray() {
+                    let _ = tray.set_title(Some(&title));
                 }
+                last_title = title;
             }
-            let _ = &app;
         }
     });
 }
@@ -435,7 +419,7 @@ fn main() {
 
             let show_handle = handle.clone();
             single_instance::listen(listener, move || show_main_window(&show_handle));
-            spawn_watchers(handle.clone(), state.clone(), data_dir.clone());
+            spawn_watchers(state.clone(), data_dir.clone());
             match fingerprints {
                 Ok(listener) => fingerprint::listen(handle.clone(), listener),
                 Err(err) => eprintln!("[desktop] 盲盒指纹不可用: {err}"),

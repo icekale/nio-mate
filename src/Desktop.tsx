@@ -6,6 +6,7 @@ import { fetchVehicleData, loadChangeFetchMeta, loadFetchMeta, type FetchMeta } 
 import { openings, vehicleIssues } from "./lib/vehicle-issues";
 import { chargeStateLabel, fmtTime, vehicleStateLabel, type VehicleResponse } from "./lib/vehicle";
 import { ModulePage } from "./components/ModulePage";
+import { ServerConnection } from "./components/ServerConnection";
 import { refreshActions, refreshTarget, Workspace } from "./Workspace";
 import { groupOf, modulePages, navGroups, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
 import "./workspace.css";
@@ -106,6 +107,7 @@ export default function Desktop() {
   const [pendingCar, setPendingCar] = useState<string | null>(null);
   const [error, setError] = useState("");
   const request = useRef(0);
+  const unreachable = useRef("");
   useEffect(() => { if (page !== "sync") setShowLog(false); }, [page]);
   const activeCar = account?.cars.find(car => car.id === account.vehicleId);
   const shownCarId = pendingCar ?? account?.vehicleId;
@@ -125,8 +127,11 @@ export default function Desktop() {
       setMeta(stamp);
       setOrderMeta(orders);
       setRevision(value => value + 1);
+      setError(current => current === unreachable.current ? "" : current);
     } catch (err) {
-      if (id === request.current) setError(err instanceof Error ? err.message : "无法读取车辆");
+      if (id !== request.current) return;
+      unreachable.current = String(err instanceof Error ? err.message : err || "无法读取车辆");
+      setError(unreachable.current);
     }
   }, []);
   const refresh = useCallback(async () => {
@@ -221,7 +226,9 @@ export default function Desktop() {
           ? <VehicleOverview account={account} car={activeCar} data={data} navigate={setPage} />
           : isModule(page) ? <ModulePage page={page} vehicleId={account.vehicleId} revision={revision} onAccount={() => setPage("account")} />
           : <Workspace section={page} revision={revision} syncPanel={showLog ? "log" : null}
-              navigate={(next, panel) => { setShowLog(panel === "log"); setPage(next); }} />)}</ErrorBoundary>
+              navigate={(next, panel) => { setShowLog(panel === "log"); setPage(next); }} />)}
+          {/* 服务器连不上时读不到账号，这时也要能断开 */}
+          {(page === "account" || !account) && <ServerConnection />}</ErrorBoundary>
       </div>
     </main>
   </div>;

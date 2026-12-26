@@ -267,6 +267,10 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     let alert_payload = nio_fetch::normalize_rvs_payload(&payload);
     let alert_dir = extra_dir;
     let mut alert_options = crate::vehicle_alerts::DispatchOptions::from_lookup(lookup);
+    // Without a desktop shell the alerts wait here for a connected Mac app.
+    alert_options
+        .desktop_notify_file
+        .get_or_insert_with(|| db_dir.join(nio_api::NOTICES_FILE));
     if login.cars.len() > 1 {
         let named = login.cars.iter().find(|car| car.id == vehicle_id);
         alert_options.car = named.map(|car| car.name.clone());

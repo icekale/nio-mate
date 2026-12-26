@@ -1,0 +1,51 @@
+import { useEffect, useState } from "react";
+
+const ROUTE = "/api/server-connection";
+
+async function call(method: string, input?: { url: string; password: string }): Promise<string | null> {
+  const res = await fetch(ROUTE, {
+    method, headers: { "Content-Type": "application/json" }, body: input && JSON.stringify(input),
+  });
+  const body = (await res.json().catch(() => ({}))) as { url?: string | null; error?: string };
+  if (!res.ok) throw new Error(body.error || `操作失败（${res.status}）`);
+  return body.url ?? null;
+}
+
+/** Mac 版：改用 NAS 上 Docker 版的数据，这台 Mac 不再自己读取蔚来 */
+export function ServerConnection() {
+  const [server, setServer] = useState<string | null>();
+  const [url, setUrl] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { call("GET").then(setServer, () => {}); }, []);
+  if (server === undefined) return null;
+
+  const run = async (request: () => Promise<string | null>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await request();
+      // 账号、车辆和所有页面都换成了另一处的数据
+      location.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "操作失败，请重试");
+      setBusy(false);
+    }
+  };
+  return <section className="server-connection" aria-label="连接服务器">
+    <h3>连接服务器</h3>
+    {server ? <>
+      <p className="muted">已连接 {server}。车况、行程和提醒都来自这台服务器，这台 Mac 不再读取蔚来。登录、选车和退出也作用在服务器上。</p>
+      <div className="row"><button type="button" className="btn" disabled={busy} onClick={() => void run(() => call("DELETE"))}>断开，改用这台 Mac 自己的数据</button></div>
+    </> : <form className="server-form" onSubmit={event => { event.preventDefault(); void run(() => call("PUT", { url, password })); }}>
+      <p className="muted">如果在 NAS 上运行着 Docker 版，可以让这台 Mac 直接显示它的数据，不再重复读取蔚来。这台 Mac 已有的记录会保留，断开后仍可查看。</p>
+      <div className="row">
+        <span className="nio-login-field"><input type="text" required value={url} disabled={busy} aria-label="服务器地址" placeholder="地址，如 192.168.1.10:17861" autoComplete="off" spellCheck={false} onChange={event => setUrl(event.target.value)} /></span>
+        <span className="nio-login-field"><input type="password" required value={password} disabled={busy} aria-label="访问密码" placeholder="看板的访问密码" autoComplete="off" onChange={event => setPassword(event.target.value)} /></span>
+        <button type="submit" className="btn primary" disabled={busy}>{busy ? "正在连接…" : "连接"}</button>
+      </div>
+    </form>}
+    {error && <p className="nas-error" role="alert">{error}</p>}
+  </section>;
+}

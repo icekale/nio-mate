@@ -17,6 +17,8 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 pub const AUTH_BODY_LIMIT: usize = 4096;
+/// Alerts of an installation without a desktop shell, next to the database.
+pub const NOTICES_FILE: &str = "notices.json";
 
 /// Active account/vehicle scope of the session that issued a workspace request.
 #[derive(Debug, Clone, Default)]
@@ -359,6 +361,16 @@ async fn route(
             return reply(StatusCode::UNAUTHORIZED, json!({"error": "unauthorized"}));
         }
         return html(StatusCode::OK, login_page(""), login_csp());
+    }
+
+    // Also without a NIO login: one of the alerts says that the login ended.
+    if path == "/api/notifications" && method == Method::GET {
+        let queue = std::env::var("NIO_DESKTOP_NOTIFY_FILE").map(PathBuf::from);
+        let queue = queue.unwrap_or_else(|_| state.data_dir.join(NOTICES_FILE));
+        let text = std::fs::read_to_string(queue).ok();
+        let items = text.and_then(|text| serde_json::from_str::<Vec<Value>>(&text).ok());
+        let items = items.unwrap_or_default();
+        return reply(StatusCode::OK, json!({"ok": true, "items": items}));
     }
 
     if (path.starts_with("/api/") && !is_session_route(&path)) || path.starts_with("/data/") {
@@ -731,7 +743,8 @@ fn state_with_actions(
 
 /// Starts the session server. Docker keeps the historical `0.0.0.0` bind; the desktop daemon
 /// sets `NIO_BIND_HOST=127.0.0.1` so only loopback can reach it.
-pub async fn serve(state: Arc<AppState>, port: u16) -> std::io::Result<()> {
+/// Serves `app`, which is [`router`] or something built around it.
+pub async fn serve(app: Router, state: Arc<AppState>, port: u16) -> std::io::Result<()> {
     state
         .listen_port
         .store(port, std::sync::atomic::Ordering::Relaxed);
@@ -740,7 +753,7 @@ pub async fn serve(state: Arc<AppState>, port: u16) -> std::io::Result<()> {
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "0.0.0.0".to_string());
     let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
-    let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
+    let app = app.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app).await
 }
 

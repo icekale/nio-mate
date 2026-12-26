@@ -249,7 +249,9 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 拉取日志 | `/api/fetch-log`、`/fetch-log` | Rust 核心 | 保留 `/fetch-log` 别名与日志快照形状。 |
 | 存储文件 | `/api/storage-files` | Rust 核心 | 返回路径与文件状态。 |
 | 签到历史读取 | `/api/checkin-history` | Rust 核心 | 仅读取。 |
-| 托盘聚合 | `/api/tray` | Rust 核心 | 聚合读取数据快照。 |
+| 托盘聚合 | `/api/tray` | Rust 核心 | 聚合读取数据快照；`display` 为 `NIO_TRAY_DISPLAY`，`orders` 为订单数，供 Mac 菜单栏标题使用。 |
+| 提醒列表 | `/api/notifications`（GET） | Rust 核心 | `{ ok: true, items: [{ id, title, body, tag, at }] }`，最近 50 条，`id` 递增。不需要蔚来登录，但需要访问密码。连接到服务器的 Mac 版读取它来发系统通知。 |
+| 连接服务器 | `/api/server-connection`（GET / PUT / DELETE） | 仅 Mac 版 | PUT `{ url, password }`；返回 `{ ok: true, url }`，`url` 为 `null` 表示使用本机数据。连接后本机服务停止读取蔚来，并把 `/api/*`、`/data/*` 转发给服务器；连不上时返回 502 和原因。见 [ADR 0016](../adr/0016-mac-client-mode.md)。 |
 | 统计 | `/api/analytics` | Rust 核心 | `AnalyticsSummary`。 |
 | 行程 | `/api/drives`、`/api/drives/{id}` | Rust 核心 | 读 SQLite。 |
 | 行程分类 | `/api/drives?limit=`、`PUT /api/drives/{id}/label`、`GET` / `PUT /api/drive-rules` | 仅 Rust 核心 | `/api/drives` 每项附加 `startPlace`、`endPlace`（围栏名）、`startAddress`、`endAddress`（地名）、`category`、`categorySource`（`manual` / `rule`）、`note`；`limit` 默认 200，最大 100000。标签请求体为 `{ category: string \| null, note: string \| null }`，规则请求体为 `{ rules }`，整体替换。见 [sqlite.md](sqlite.md) §4.14.2。 |
