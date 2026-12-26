@@ -119,15 +119,12 @@ impl AuthFailures {
     }
 
     pub fn record_failure(&mut self, client: &str, now: i64) {
+        self.entries.retain(|_, (_, reset_at)| *reset_at > now);
         let entry = self
             .entries
             .entry(client.to_string())
             .or_insert((0, now + AUTH_FAILURE_WINDOW_MS));
-        if entry.1 > now {
-            entry.0 += 1;
-        } else {
-            *entry = (1, now + AUTH_FAILURE_WINDOW_MS);
-        }
+        entry.0 += 1;
     }
 
     pub fn clear(&mut self, client: &str) {

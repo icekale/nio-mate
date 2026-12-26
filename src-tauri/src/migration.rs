@@ -263,7 +263,7 @@ mod tests {
         let key = load_or_create_electron_key(&source.join("session.key"), false).unwrap();
         let login = SavedLogin {
             token: "test-token-1234567890".into(),
-            expires_at: Some(now_ms() + 3600_000),
+            expires_at: Some(now_ms() + 3_600_000),
             user_id: "user-1".into(),
             partition: None,
             device_id: "device-1".into(),

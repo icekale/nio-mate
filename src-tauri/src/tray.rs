@@ -120,8 +120,8 @@ fn glyph_alpha(px: f32, py: f32, size: f32) -> u8 {
     let x = px / s;
     let y = py / s;
     // Left and right stems.
-    let stems = (x >= 3.0 && x <= 5.6 && y >= 3.0 && y <= 15.0)
-        || (x >= 12.4 && x <= 15.0 && y >= 3.0 && y <= 15.0);
+    let stems =
+        (3.0..=15.0).contains(&y) && ((3.0..=5.6).contains(&x) || (12.4..=15.0).contains(&x));
     // Diagonal stroke from (5.2, 3.8) to (12.8, 14.2).
     let (ax, ay, bx, by) = (5.2_f32, 3.8_f32, 12.8_f32, 14.2_f32);
     let (vx, vy) = (bx - ax, by - ay);
@@ -419,6 +419,7 @@ pub fn toggle_action(is_visible: bool, now_ms: f64, last_hidden_at_ms: f64) -> T
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)] // One per click, only for the log.
 pub enum ToggleOutcome {
     Hidden {
         source: String,
@@ -1256,12 +1257,19 @@ mod tests {
         assert_eq!(rgba.len(), (TRAY_ICON_SIZE * TRAY_ICON_SIZE * 4) as usize);
         // Corner is transparent; RGB is white.
         assert_eq!(&rgba[0..4], &[255, 255, 255, 0]);
-        let opaque = rgba.chunks_exact(4).filter(|p| p[3] == 255).count();
+        let opaque = rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[3] == 255)
+            .count();
         assert!(opaque > 30, "expected an opaque N glyph, got {opaque} px");
         assert!(opaque < (TRAY_ICON_SIZE * TRAY_ICON_SIZE) as usize);
         // Every pixel is white RGB.
         assert!(rgba
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .all(|p| p[0] == 255 && p[1] == 255 && p[2] == 255));
     }
 

@@ -4,13 +4,14 @@ use crate::guards::{
 };
 use crate::session::{is_session_route, Phase, SessionCore};
 use axum::body::{to_bytes, Body};
-use axum::extract::State;
+use axum::extract::{ConnectInfo, State};
 use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 use nio_auth::dash_auth_token;
 use serde_json::{json, Value};
 use std::future::Future;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -261,6 +262,12 @@ async fn handle_request(State(state): State<Arc<AppState>>, request: Request<Bod
     let path = parts.uri.path().to_string();
     let query = parts.uri.query().unwrap_or("").to_string();
     let headers = parts.headers.clone();
+    // Not from a forwarding header: anyone could send a new one with every guess.
+    let client = parts
+        .extensions
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(address)| address.ip().to_string())
+        .unwrap_or_default();
 
     let web_password = state.core.lock().unwrap().web_password.clone();
     let auth_required = !web_password.trim().is_empty();
@@ -275,6 +282,7 @@ async fn handle_request(State(state): State<Arc<AppState>>, request: Request<Bod
         path,
         query,
         headers,
+        &client,
         body,
         &web_password,
         auth_required,
@@ -311,6 +319,7 @@ async fn route(
     path: String,
     query: String,
     headers: HeaderMap,
+    client: &str,
     body: Body,
     web_password: &str,
     auth_required: bool,
@@ -341,7 +350,7 @@ async fn route(
     }
 
     if auth_required && path == "/auth/login" && method == Method::POST {
-        return handle_auth_login(state, &headers, body, web_password).await;
+        return handle_auth_login(state, client, &headers, body, web_password).await;
     }
 
     let cookie = cookie_of(&headers).map(str::to_string);
@@ -375,18 +384,18 @@ async fn route(
 
 async fn handle_auth_login(
     state: &Arc<AppState>,
+    client: &str,
     headers: &HeaderMap,
     body: Body,
     web_password: &str,
 ) -> Response {
-    let client = "unknown".to_string();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
     {
         let core = state.core.lock().unwrap();
-        if let Some(retry) = core.auth_failures.retry_after(&client, now) {
+        if let Some(retry) = core.auth_failures.retry_after(client, now) {
             let mut response = html(
                 StatusCode::TOO_MANY_REQUESTS,
                 login_page("尝试次数过多，请稍后再试"),
@@ -424,14 +433,14 @@ async fn handle_auth_login(
             .lock()
             .unwrap()
             .auth_failures
-            .record_failure(&client, now);
+            .record_failure(client, now);
         return html(
             StatusCode::UNAUTHORIZED,
             login_page("访问密码不正确"),
             login_csp(),
         );
     }
-    state.core.lock().unwrap().auth_failures.clear(&client);
+    state.core.lock().unwrap().auth_failures.clear(client);
     let mut response = StatusCode::SEE_OTHER.into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
@@ -728,7 +737,8 @@ pub async fn serve(state: Arc<AppState>, port: u16) -> std::io::Result<()> {
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "0.0.0.0".to_string());
     let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
-    axum::serve(listener, router(state)).await
+    let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, app).await
 }
 
 pub fn default_port() -> u16 {

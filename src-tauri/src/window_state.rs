@@ -152,7 +152,7 @@ pub fn save_window_state(file: &std::path::Path, bounds: WindowBounds) -> std::i
     }
     let payload = serde_json::to_vec(&bounds).unwrap_or_default();
     nio_auth::write_private_atomic(file, &payload)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("{e:?}")))
+        .map_err(|e| std::io::Error::other(format!("{e:?}")))
 }
 
 #[cfg(test)]

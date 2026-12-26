@@ -152,6 +152,9 @@ impl Store {
                 settings = excluded.settings, updated_at = excluded.updated_at",
             params![profile, vehicle_id, raw, next.updated_at],
         )?;
+        if next.usable_kwh != existing.usable_kwh {
+            self.rebuild_derived(profile, vehicle_id)?;
+        }
         Ok(next)
     }
 
