@@ -1,5 +1,4 @@
 import { localFetch, workspaceKey } from "./local-api";
-import { mapCoordsFromGcj02 } from "./gcj02";
 
 const CACHE_KEY = "nio_geocode_cache_v1" + (workspaceKey ?? "");
 const MAX_ENTRIES = 200;
@@ -50,47 +49,16 @@ export function setCachedGeocode(lat: number, lng: number, address: string): voi
   writeCache(cache);
 }
 
-async function reverseViaServer(lat: number, lng: number): Promise<string | null> {
-  const res = await localFetch(
-    `/api/geocode/reverse?lat=${encodeURIComponent(String(lat))}&lng=${encodeURIComponent(String(lng))}`,
-  );
-  if (!res.ok) return null;
-  const json = (await res.json()) as { ok?: boolean; address?: string };
-  if (!json.ok || !json.address) return null;
-  return json.address;
+/** 向高德查询地名；失败时抛出可直接显示的原因。lat/lng 为 GCJ-02 坐标 */
+export async function lookUpAddress(lat: number, lng: number): Promise<string> {
+  const res = await localFetch(`/api/geocode/reverse?lat=${lat}&lng=${lng}`);
+  const body = (await res.json().catch(() => ({}))) as { address?: string; message?: string };
+  if (!res.ok || !body.address) throw new Error(body.message ?? "地名查询失败，请稍后重试");
+  setCachedGeocode(lat, lng, body.address);
+  return body.address;
 }
 
-async function reverseViaNominatim(lat: number, lng: number): Promise<string | null> {
-  const wgs = mapCoordsFromGcj02(lat, lng);
-  const res = await fetch(
-    `https://nominatim.openstreetmap.org/reverse?format=json&lat=${wgs.lat}&lon=${wgs.lng}&accept-language=zh`,
-    { headers: { "User-Agent": "NioVehicleDashboard/1.7" } },
-  );
-  if (!res.ok) return null;
-  const json = (await res.json()) as { display_name?: string };
-  return json.display_name?.split(",").slice(0, 2).join("，") ?? null;
-}
-
-/** lat/lng 为蔚来 API 原始 GCJ-02 坐标 */
+/** lat/lng 为蔚来 API 原始 GCJ-02 坐标；查不到时返回 null，由页面显示坐标 */
 export async function reverseGeocodeCached(lat: number, lng: number): Promise<string | null> {
-  const cached = getCachedGeocode(lat, lng);
-  if (cached) return cached;
-
-  try {
-    const fromServer = await reverseViaServer(lat, lng);
-    if (fromServer) {
-      setCachedGeocode(lat, lng, fromServer);
-      return fromServer;
-    }
-  } catch {
-    /* 无本地 API 服务时回退 OSM */
-  }
-
-  try {
-    const address = await reverseViaNominatim(lat, lng);
-    if (address) setCachedGeocode(lat, lng, address);
-    return address;
-  } catch {
-    return null;
-  }
+  return getCachedGeocode(lat, lng) ?? lookUpAddress(lat, lng).catch(() => null);
 }

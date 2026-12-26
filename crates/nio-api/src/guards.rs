@@ -154,7 +154,7 @@ pub fn page_csp(host_header: &str) -> String {
 }
 
 pub fn module_csp() -> &'static str {
-    "default-src 'self'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.is.autonavi.com; connect-src 'self' https://nominatim.openstreetmap.org"
+    "default-src 'self'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.is.autonavi.com; connect-src 'self'"
 }
 
 pub fn auth_cookie_header(web_password: &str) -> String {
