@@ -1,4 +1,4 @@
-import { periodStations, periodTotal, type DayStatistics, type MonthStatistics, type VehicleStatistics } from "./statistics";
+import { groupPlaces, periodTotal, type DayStatistics, type MonthStatistics, type VehicleStatistics } from "./statistics";
 
 const DAY = 86_400_000;
 
@@ -58,7 +58,7 @@ export function periodReview(stats: VehicleStatistics, period: string, today = s
     lines.push(`开得最多的一天是 ${Number(top.day.slice(5, 7))} 月 ${Number(top.day.slice(8))} 日，${number(top.driveDistanceKm, 1)} km。`);
   }
   if (total.swapCount) {
-    const [station] = periodStations(stats, period);
+    const [station] = groupPlaces(stats.bills.filter(bill => bill.kind === "swap" && bill.place && bill.day.startsWith(period)));
     lines.push(`换电 ${number(total.swapCount)} 次，花费 ¥${number(total.swapCost)}${station?.count > 1 ? `；去得最多的是${station.name}，${station.count} 次` : ""}。`);
   }
   if (total.chargeCount) lines.push(`充电 ${number(total.chargeCount)} 次，约 ${number(total.chargeEnergyKwh, 1)} kWh，花费 ¥${number(total.chargeCost)}。`);

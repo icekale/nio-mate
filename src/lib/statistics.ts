@@ -30,14 +30,31 @@ export interface DayStatistics {
 export interface VehicleStatistics {
   months: MonthStatistics[];
   days: DayStatistics[];
-  stations: Array<{ month: string; name: string; count: number; cost: number }>;
+  /** 每次充电和换电，旧的在前 */
+  bills: EnergyBill[];
+}
+
+export interface EnergyBill {
+  day: string;
+  kind: "charge" | "swap";
+  place: string | null;
+  /** null 表示不知道费用，与 ¥0 不同 */
+  cost: number | null;
+}
+
+export interface Place {
+  name: string;
+  count: number;
+  cost: number;
+  /** 其中没有费用记录的次数 */
+  missing: number;
+  bills: EnergyBill[];
 }
 
 export interface PeriodStatistics {
   /** 选中年份时为 12 个月，全部时为每年一格 */
   buckets: Array<MonthStatistics & { label: string }>;
   total: MonthStatistics;
-  stations: Array<{ name: string; count: number; cost: number }>;
 }
 
 export interface VehicleEntry {
@@ -82,7 +99,7 @@ export function combineStatistics(all: VehicleStatistics[]): VehicleStatistics {
     months: [...new Set(months.map(row => row.month))].sort()
       .map(month => ({ ...merge(month, months.filter(row => row.month === month)), odometerStartKm: null, odometerEndKm: null })),
     days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)),
-    stations: all.flatMap(stats => stats.stations),
+    bills: all.flatMap(stats => stats.bills).sort((a, b) => a.day.localeCompare(b.day)),
   };
 }
 
@@ -127,16 +144,19 @@ export function periodTotal(stats: VehicleStatistics, prefix: string): MonthStat
   return merge(prefix, stats.months.filter(row => row.month.startsWith(prefix)));
 }
 
-export function periodStations(stats: VehicleStatistics, prefix: string): PeriodStatistics["stations"] {
-  const stations = new Map<string, { name: string; count: number; cost: number }>();
-  for (const row of stats.stations) {
-    if (!row.month.startsWith(prefix)) continue;
-    const entry = stations.get(row.name) ?? { name: row.name, count: 0, cost: 0 };
-    entry.count += row.count;
-    entry.cost += row.cost;
-    stations.set(row.name, entry);
+/** 按地点归类，去得多的在前 */
+export function groupPlaces(bills: EnergyBill[]): Place[] {
+  const places = new Map<string, Place>();
+  for (const bill of bills) {
+    const name = bill.place ?? "未记录地点";
+    const place = places.get(name) ?? { name, count: 0, cost: 0, missing: 0, bills: [] };
+    place.count += 1;
+    place.cost += bill.cost ?? 0;
+    place.missing += bill.cost === null ? 1 : 0;
+    place.bills.push(bill);
+    places.set(name, place);
   }
-  return [...stations.values()].sort((a, b) => b.count - a.count || b.cost - a.cost);
+  return [...places.values()].sort((a, b) => b.count - a.count || b.cost - a.cost);
 }
 
 export function periodStatistics(stats: VehicleStatistics, year: string | null): PeriodStatistics {
@@ -155,7 +175,6 @@ export function periodStatistics(stats: VehicleStatistics, year: string | null):
   return {
     buckets,
     total: merge(year ?? "all", rows),
-    stations: periodStations(stats, year ?? ""),
   };
 }
 

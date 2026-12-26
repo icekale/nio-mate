@@ -249,7 +249,7 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 }
 
 /* 统计总览。补能配色在浅色与深色卡片上都通过了色觉差异检查 */
-.statistics { display: grid; gap: 14px; --stat-charge: #00a3a3; --stat-swap: #b45309; }
+.statistics { display: grid; gap: 14px; --stat-charge: #00a3a3; --stat-swap: #b45309; --stat-parking: #6b7280; }
 .statistics h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .stat-note { font-size: 12px; color: var(--muted); }
 .stat-tiles { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
@@ -266,6 +266,7 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .stat-legend i { width: 10px; height: 10px; border-radius: 2px; }
 .tone-charge { background: var(--stat-charge); }
 .tone-swap { background: var(--stat-swap); }
+.tone-parking { background: var(--stat-parking); }
 .tone-drive { background: var(--blue); }
 .stat-plot { position: relative; margin-top: 28px; padding-left: 44px; }
 .stat-axis { position: absolute; inset: 0 0 24px; }
@@ -288,11 +289,25 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .stat-tip i { width: 10px; height: 3px; border-radius: 2px; }
 .stat-tip strong { color: var(--text); }
 .stat-stations { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
-.stat-stations li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font-size: 13px; }
-.stat-stations span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat-stations :is(summary, li li) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font-size: 13px; }
+.stat-stations summary { cursor: pointer; border-radius: 4px; }
+.stat-stations summary:hover span { text-decoration: underline; }
+.stat-stations summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat-stations details[open] summary span { white-space: normal; }
 .stat-stations small { font-size: 12px; color: var(--muted); }
 .stat-stations i { grid-column: 1 / -1; height: 6px; border-radius: 0 4px 4px 0; background: var(--stat-swap); }
-.stat-stations + .stat-note { margin: 12px 0 0; }
+.stat-stations ul { margin: 8px 0 4px; padding: 0 8px 0 12px; max-height: 216px; overflow-y: auto; list-style: none; display: grid; gap: 6px; border-left: 2px solid var(--stroke); }
+.stat-stations + button { margin-top: 14px; }
+.places-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.cost-total { margin: 10px 0 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.cost-total strong { font-size: 32px; line-height: 1.2; }
+.cost-bar { display: flex; gap: 2px; height: 10px; margin-bottom: 10px; border-radius: 4px; overflow: hidden; }
+.cost-review .stat-legend { flex-wrap: wrap; }
+.cost-review dl { margin: 8px 0 0; font-size: 13px; }
+.cost-review dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--stroke); }
+.cost-review dt { color: var(--muted); }
+.cost-review dd { margin: 0; text-align: right; font-weight: 600; }
+.cost-review dd small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
 .usage header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
 .usage h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .usage :is(i, button)[data-level="0"] { background: var(--surface-2); }
@@ -328,5 +343,5 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .statistics :is(th, td) { padding: 6px 10px; text-align: right; font-weight: 400; border-bottom: 1px solid var(--stroke); }
 .statistics th:first-child { text-align: left; }
 @media (prefers-color-scheme: dark) {
-  html.desktop .statistics { --stat-charge: #1fa8a3; --stat-swap: #c9742a; }
+  html.desktop .statistics { --stat-charge: #1fa8a3; --stat-swap: #c9742a; --stat-parking: #8b93a1; }
 }

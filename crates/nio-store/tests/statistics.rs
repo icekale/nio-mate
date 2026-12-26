@@ -18,23 +18,25 @@ fn statistics_group_one_vehicle_by_shanghai_month() {
     let dir = std::env::temp_dir().join(format!("nio-stats-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
-    let session = |id: &str, vehicle: &str, kind: &str, at: i64, station: &str, cost: f64| {
-        store
-            .connection()
-            .execute(
-                "INSERT INTO energy_sessions (id, profile, vehicle_id, kind, source, start_at,
+    let session =
+        |id: &str, vehicle: &str, kind: &str, at: i64, station: &str, cost: Option<f64>| {
+            store
+                .connection()
+                .execute(
+                    "INSERT INTO energy_sessions (id, profile, vehicle_id, kind, source, start_at,
                     station_name, cost, energy_kwh, created_at, updated_at)
                  VALUES (?1, 'p1', ?2, ?3, 'swap_order', ?4, ?5, ?6,
                     CASE ?3 WHEN 'charge' THEN 20.5 END, 0, 0)",
-                (id, vehicle, kind, at, station, cost),
-            )
-            .unwrap();
-    };
-    session("a", "v1", "swap", FEB_NIGHT, "North", 90.0);
-    session("b", "v1", "swap", FEB_NIGHT + HOUR, "South", 80.0);
-    session("c", "v1", "swap", FEB_NIGHT + 2 * HOUR, "South", 0.0);
-    session("d", "v1", "charge", FEB_NIGHT + 3 * HOUR, "", 12.5);
-    session("e", "v2", "swap", FEB_NIGHT, "Other car", 99.0);
+                    (id, vehicle, kind, at, station, cost),
+                )
+                .unwrap();
+        };
+    session("a", "v1", "swap", FEB_NIGHT, "North", Some(90.0));
+    session("b", "v1", "swap", FEB_NIGHT + HOUR, "South", Some(80.0));
+    session("c", "v1", "swap", FEB_NIGHT + 2 * HOUR, "South", Some(0.0));
+    session("d", "v1", "charge", FEB_NIGHT + 3 * HOUR, "", Some(12.5));
+    session("f", "v1", "charge", FEB_NIGHT + 4 * HOUR, "", None);
+    session("e", "v2", "swap", FEB_NIGHT, "Other car", Some(99.0));
     for (minute, state) in [(0, 2.0), (1, 1.0), (11, 1.0), (12, 2.0)] {
         let ts = FEB_NIGHT + HOUR + minute * 60_000;
         let at = position(
@@ -54,8 +56,8 @@ fn statistics_group_one_vehicle_by_shanghai_month() {
     assert_eq!(months, ["2026-02", "2026-03"]);
     let march = &stats.months[1];
     assert_eq!((march.swap_count, march.swap_cost), (2, 80.0));
-    assert_eq!((march.charge_count, march.charge_cost), (1, 12.5));
-    assert_eq!(march.charge_energy_kwh, 20.5);
+    assert_eq!((march.charge_count, march.charge_cost), (2, 12.5));
+    assert_eq!(march.charge_energy_kwh, 41.0);
     assert_eq!((march.drive_count, march.drive_minutes), (1, 10));
     assert!((11.0..11.3).contains(&march.drive_distance_km));
     assert_eq!(
@@ -72,12 +74,22 @@ fn statistics_group_one_vehicle_by_shanghai_month() {
         days,
         [("2026-02-28", 1, 90.0, 0), ("2026-03-01", 2, 92.5, 1)]
     );
-    let stations: Vec<_> = stats
-        .stations
+    let bills: Vec<_> = stats
+        .bills
         .iter()
-        .map(|s| (s.month.as_str(), s.name.as_str(), s.count))
+        .map(|bill| (bill.day.as_str(), bill.place.as_deref(), bill.cost))
         .collect();
-    assert_eq!(stations, [("2026-02", "North", 1), ("2026-03", "South", 2)]);
+    // A swap for ¥0 and a charge without a known price stay distinguishable.
+    assert_eq!(
+        bills,
+        [
+            ("2026-02-28", Some("North"), Some(90.0)),
+            ("2026-03-01", Some("South"), Some(80.0)),
+            ("2026-03-01", Some("South"), Some(0.0)),
+            ("2026-03-01", None, Some(12.5)),
+            ("2026-03-01", None, None),
+        ]
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 

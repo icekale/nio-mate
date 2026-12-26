@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { costReview } from "./cost";
 import {
-  axisTicks, combineStatistics, nameVehicles, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type MonthStatistics,
+  axisTicks, combineStatistics, groupPlaces, nameVehicles, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type MonthStatistics,
 } from "./statistics";
 
 const month = (name: string, extra: Partial<MonthStatistics>): MonthStatistics => ({
@@ -9,6 +10,7 @@ const month = (name: string, extra: Partial<MonthStatistics>): MonthStatistics =
   driveCount: 0, driveDistanceKm: 0, driveMinutes: 0, driveEnergyKwh: 0, longestDriveKm: 0,
   odometerStartKm: null, odometerEndKm: null, ...extra,
 });
+const bill = (day: string, place: string | null, cost: number | null, kind: "swap" | "charge" = "swap") => ({ day, place, cost, kind });
 const stats = {
   months: [
     month("2023-04", { swapCount: 3, swapCost: 270 }),
@@ -16,11 +18,9 @@ const stats = {
     month("2026-01", { swapCount: 2, swapCost: 160, odometerStartKm: 1100, odometerEndKm: 1500 }),
   ],
   days: [],
-  stations: [
-    { month: "2023-04", name: "A", count: 3, cost: 270 },
-    { month: "2025-12", name: "B", count: 1, cost: 80 },
-    { month: "2026-01", name: "B", count: 2, cost: 160 },
-    { month: "2026-01", name: "A", count: 1, cost: 0 },
+  bills: [
+    ...["2023-04-02", "2023-04-09", "2023-04-20"].map(day => bill(day, "A", 90)),
+    bill("2025-12-30", "B", 80), bill("2026-01-05", "B", 80), bill("2026-01-20", "B", 80),
   ],
 };
 
@@ -30,12 +30,10 @@ test("statistics cover every year or the twelve months of one year", () => {
   assert.deepEqual(all.buckets.map(row => [row.label, row.swapCount]), [["2023", 3], ["2024", 0], ["2025", 1], ["2026", 2]]);
   assert.equal(all.total.swapCost, 510);
   assert.equal(all.total.odometerEndKm! - all.total.odometerStartKm!, 500);
-  assert.deepEqual(all.stations.map(row => [row.name, row.count]), [["A", 4], ["B", 3]]);
 
   const year = periodStatistics(stats, "2026");
   assert.equal(year.buckets.length, 12);
   assert.deepEqual([year.buckets[0].label, year.buckets[0].swapCount, year.total.swapCount], ["1月", 2, 2]);
-  assert.deepEqual(year.stations.map(row => row.name), ["B", "A"]);
 });
 
 test("axis ticks are round and reach the largest value", () => {
@@ -49,12 +47,12 @@ test("several cars add up, except for their odometers", () => {
   const other = {
     months: [month("2026-01", { swapCount: 4, swapCost: 300, longestDriveKm: 90, odometerStartKm: 50_000, odometerEndKm: 50_200 })],
     days: [day],
-    stations: [{ month: "2026-01", name: "B", count: 4, cost: 300 }],
+    bills: [bill("2024-06-01", "C", 300)],
   };
   const both = combineStatistics([{ ...stats, days: [day] }, other]);
   assert.deepEqual(both.months.map(row => [row.month, row.swapCount]), [["2023-04", 3], ["2025-12", 1], ["2026-01", 6]]);
   assert.deepEqual(both.days, [{ ...day, swapCount: 2, energyCost: 160 }]);
-  assert.equal(periodStatistics(both, "2026").stations[0].count, 6);
+  assert.equal(both.bills[3].place, "C");
   assert.equal(periodTotal(both, "2026").odometerEndKm, null);
   assert.equal(odometerGrowth([stats, other], "2026"), 400 + 200);
   assert.equal(odometerGrowth([stats], "2023"), null);
@@ -65,4 +63,28 @@ test("cars with the same name stay distinguishable", () => {
   const car = (name: string | null) => ({ name, selected: false, statistics: stats });
   assert.deepEqual(nameVehicles([car("ES6"), car("ET5"), car("ES6"), car(null)]).map(row => row.name),
     ["ES6 · 1", "ET5", "ES6 · 2", "其他车辆"]);
+});
+
+test("places count unknown costs apart from free visits", () => {
+  const places = groupPlaces([bill("2026-01-01", "A", 0), bill("2026-01-02", "A", null, "charge"), bill("2026-01-03", null, 50)]);
+  assert.deepEqual(places.map(row => [row.name, row.count, row.cost, row.missing]), [["A", 2, 0, 1], ["未记录地点", 1, 50, 0]]);
+});
+
+test("the cost review compares equal periods and never treats unknown costs as zero", () => {
+  const review = (bills: ReturnType<typeof bill>[], year: string | null = "2026") =>
+    costReview({ months: [month("2026-02", { parkingCost: 20 })], days: [], bills }, year, "2026-06-30");
+  const last = [bill("2025-01-10", "A", 100), bill("2025-06-30", "A", 100), bill("2025-07-01", "A", 500)];
+  const current = [bill("2026-01-10", "A", 90), bill("2026-03-10", "B", 210, "charge")];
+
+  const both = review([...last, ...current]);
+  assert.equal(both.total, 320);
+  assert.deepEqual(both.parts.map(part => [part.name, part.cost]), [["换电", 90], ["充电", 210], ["停车", 20]]);
+  // 七月以后的去年账单不在同期内
+  assert.deepEqual(both.change, { since: "去年同期", difference: 100, percent: 50 });
+  assert.equal(both.highest?.place, "B");
+
+  const unknown = review([...last, ...current, bill("2026-05-01", "C", null, "charge")]);
+  assert.deepEqual([unknown.total, unknown.missing, unknown.change], [320, 1, null]);
+  assert.equal(review([bill("2025-05-01", "A", 100), ...current]).change, null);
+  assert.equal(costReview({ months: [], days: [], bills: [bill("2026-05-01", "C", null)] }, "2026", "2026-06-30").total, null);
 });
