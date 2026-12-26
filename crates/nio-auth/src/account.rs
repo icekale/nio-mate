@@ -27,9 +27,13 @@ pub struct SiteLogin {
 pub struct SavedAccount {
     pub login: SavedLogin,
     pub state: Value,
+    #[serde(default, deserialize_with = "crate::session::optional_whole_ms")]
     pub checked_at: Option<i64>,
+    #[serde(default, deserialize_with = "crate::session::optional_whole_ms")]
     pub rotated_at: Option<i64>,
+    #[serde(default, deserialize_with = "crate::session::optional_whole_ms")]
     pub extended_at: Option<i64>,
+    #[serde(deserialize_with = "crate::session::whole_ms")]
     pub next_at: i64,
     pub result: AccountResult,
 }

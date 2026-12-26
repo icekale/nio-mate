@@ -1,7 +1,18 @@
 use crate::crypto::random_bytes;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+
+/// The Node version saved browser cookie expiry times as they came, with fractions of a millisecond.
+pub(crate) fn whole_ms<'de, D: Deserializer<'de>>(input: D) -> Result<i64, D::Error> {
+    Ok(f64::deserialize(input)? as i64)
+}
+
+pub(crate) fn optional_whole_ms<'de, D: Deserializer<'de>>(
+    input: D,
+) -> Result<Option<i64>, D::Error> {
+    Ok(Option::<f64>::deserialize(input)?.map(|ms| ms as i64))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -16,6 +27,7 @@ pub struct NioCar {
 #[serde(rename_all = "camelCase")]
 pub struct WebLogin {
     pub token: String,
+    #[serde(default, deserialize_with = "optional_whole_ms")]
     pub expires_at: Option<i64>,
     pub user_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -26,6 +38,7 @@ pub struct WebLogin {
 #[serde(rename_all = "camelCase")]
 pub struct SavedLogin {
     pub token: String,
+    #[serde(default, deserialize_with = "optional_whole_ms")]
     pub expires_at: Option<i64>,
     pub user_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -34,6 +47,7 @@ pub struct SavedLogin {
     pub profile: String,
     pub cars: Vec<NioCar>,
     pub vehicle_id: Option<String>,
+    #[serde(default, deserialize_with = "optional_whole_ms")]
     pub last_renewed_at: Option<i64>,
 }
 
