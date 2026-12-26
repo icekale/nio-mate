@@ -1808,6 +1808,23 @@ function parseGeofenceInput(values) {
   if (costPerKwh === null || costPerMinute === null || sessionFee === null) {
     return { error: '费率必须是 0 到 100000 之间的数字' };
   }
+  const tariffs = [];
+  for (const [index, tariff] of values.tariffs.entries()) {
+    const label = '第 ' + (index + 1) + ' 版电价';
+    const price = parseRate(tariff.costPerKwh);
+    if (price === null) return { error: label + '的电费必须是 0 到 100000 之间的数字' };
+    const periods = [];
+    for (const input of tariff.periods) {
+      // 时间框无法输入 24:00，结束填 00:00 即当天结束
+      const period = { ...input, end: input.end === '00:00' ? '24:00' : input.end };
+      const periodPrice = period.costPerKwh.trim() === '' ? null : parseRate(period.costPerKwh);
+      if (!period.start || !period.end || periodPrice === null) return { error: label + '有时段没有填完整' };
+      if (period.start === period.end) return { error: label + '有时段的开始和结束时间相同' };
+      periods.push({ ...period, costPerKwh: periodPrice });
+    }
+    if (tariffs.some(other => (other.from || '') === tariff.from)) return { error: '每版电价的生效日期不能相同' };
+    tariffs.push({ ...(tariff.from ? { from: tariff.from } : {}), costPerKwh: price, periods });
+  }
   if (values.notes.length > 500) return { error: '备注过长' };
   const notes = values.notes.trim();
   return {
@@ -1819,9 +1836,75 @@ function parseGeofenceInput(values) {
       costPerKwh,
       costPerMinute,
       sessionFee,
+      tariffs,
       notes: notes ? notes : null,
     },
   };
+}
+
+const TARIFF_DAYS = [['all', '每天'], ['weekday', '工作日'], ['weekend', '周末']];
+
+/** 分时电价编辑器：若干版电价，每版一个生效日期、一个基础电费和若干时段 */
+function tariffEditor(initial) {
+  const versions = make('div', { class: 'tariff-list' });
+  const price = (value, label) => make('input', {
+    type: 'number', step: '0.0001', min: '0', max: '100000', inputmode: 'decimal', placeholder: '元/度', 'aria-label': label, value: value ?? '',
+  });
+
+  function addPeriod(list, period = {}) {
+    const row = make('div', { class: 'tariff-period' },
+      make('select', { 'aria-label': '适用日期', value: period.days || 'all' },
+        TARIFF_DAYS.map(([value, text]) => make('option', { value, text }))),
+      make('input', { type: 'time', 'aria-label': '开始时间', value: period.start || '22:00' }),
+      make('span', { text: '至' }),
+      make('input', { type: 'time', 'aria-label': '结束时间', value: period.end === '24:00' ? '00:00' : period.end || '08:00' }),
+      price(period.costPerKwh, '时段电费（元/度）'),
+      make('button', { type: 'button', class: 'btn ghost', text: '删除', 'aria-label': '删除时段', on: { click: () => row.remove() } }));
+    list.append(row);
+  }
+
+  function addVersion(tariff = {}) {
+    const periods = make('div', { class: 'tariff-periods' });
+    const box = make('section', { class: 'tariff-version' },
+      make('div', { class: 'form-grid' },
+        field('生效日期', make('input', { type: 'date', name: 'from', value: tariff.from || '' }), '留空表示一直有效'),
+        field('其他时间电费（元/度）', make('input', {
+          type: 'number', name: 'base', step: '0.0001', min: '0', max: '100000', inputmode: 'decimal', value: tariff.costPerKwh ?? '',
+        }))),
+      periods,
+      make('div', { class: 'card-actions' },
+        make('button', { type: 'button', class: 'btn', text: '添加时段', on: { click: () => addPeriod(periods) } }),
+        make('button', { type: 'button', class: 'btn ghost', text: '删除这版电价', on: { click: () => box.remove() } })));
+    for (const period of tariff.periods || []) addPeriod(periods, period);
+    if (!tariff.periods) addPeriod(periods);
+    versions.append(box);
+  }
+
+  for (const tariff of initial || []) addVersion(tariff);
+  return {
+    node: make('fieldset', { class: 'tariff-editor' },
+      make('legend', { text: '分时电价（可选）' }),
+      make('p', { class: 'field-hint', text: '设置后代替上面的电费。调价时新增一版并填写生效日期，之前的账单不变。工作日和周末按当天日期判断，不含法定节假日。全天填 00:00 至 00:00；时段重叠时以排在前面的为准。' }),
+      versions,
+      make('button', { type: 'button', class: 'btn', text: '添加一版电价', on: { click: () => addVersion() } })),
+    read: () => [...versions.children].map(box => ({
+      from: box.querySelector('[name="from"]').value,
+      costPerKwh: box.querySelector('[name="base"]').value,
+      periods: [...box.querySelectorAll('.tariff-period')].map(row => {
+        const [start, end, cost] = [...row.querySelectorAll('input')].map(input => input.value);
+        return { days: row.querySelector('select').value, start, end, costPerKwh: cost };
+      }),
+    })),
+  };
+}
+
+function tariffSummary(tariffs) {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
+  const current = tariffs.filter(tariff => !tariff.from || tariff.from <= today).pop();
+  if (!current) return tariffs[0].from + ' 起生效';
+  return ['其他时间 ' + formatCost(current.costPerKwh), ...current.periods.map(period =>
+    (period.days === 'all' ? '' : TARIFF_DAYS.find(([value]) => value === period.days)[1] + ' ')
+      + period.start + '–' + period.end + ' ' + formatCost(period.costPerKwh))].join('；');
 }
 
 async function renderGeofencesPage(ctx) {
@@ -1888,6 +1971,7 @@ async function renderGeofencesPage(ctx) {
       name: 'notes', maxlength: '500', rows: '3', placeholder: '可选备注，最多 500 字',
     });
     notesInput.value = fence?.notes || '';
+    const tariffs = tariffEditor(fence?.tariffs);
     const errorEl = make('div', { class: 'alert', role: 'alert', hidden: true });
     const cancelBtn = make('button', { type: 'button', class: 'btn', text: '取消' });
     const submitBtn = make('button', { type: 'submit', class: 'btn primary', text: editing ? '保存修改' : '创建围栏' });
@@ -1906,6 +1990,7 @@ async function renderGeofencesPage(ctx) {
           costPerKwh: kwhInput.value,
           costPerMinute: minuteInput.value,
           sessionFee: feeInput.value,
+          tariffs: tariffs.read(),
           notes: notesInput.value,
         });
         if (parsed.error) {
@@ -1945,6 +2030,7 @@ async function renderGeofencesPage(ctx) {
         field('服务费（元/分钟）', minuteInput, '按补能时长计费'),
         field('单次服务费（元）', feeInput, '每次补能固定收取'),
         field('备注', notesInput, '最多 500 字')),
+      tariffs.node,
       make('p', { class: 'field-hint', text: '三项费率相加；不使用某项时填 0。修改围栏后，历史记录费用会自动重算。' }),
       errorEl,
       make('div', { class: 'form-actions' }, cancelBtn, submitBtn));
@@ -2030,7 +2116,7 @@ async function renderGeofencesPage(ctx) {
       makeKv([
         ['中心坐标（WGS-84）', formatCoord(fence.lat, fence.lng)],
         ['半径', formatNumber(fence.radiusM, 1) + ' 米'],
-        ['电费', formatCost(fence.costPerKwh) + ' / kWh'],
+        ['电费', fence.tariffs?.length ? tariffSummary(fence.tariffs) : formatCost(fence.costPerKwh) + ' / kWh'],
         ['服务费', formatCost(fence.costPerMinute) + ' / 分钟'],
         ['单次服务费', formatCost(fence.sessionFee)],
       ]),
