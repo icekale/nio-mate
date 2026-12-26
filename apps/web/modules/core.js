@@ -111,6 +111,18 @@ export function pageHeader(title, subtitle, { onRefresh, actions = [], headingTa
     tools.childNodes.length ? tools : null);
 }
 
+/* ---------- CSV ---------- */
+
+/** 表格软件会执行以这些字符开头的单元格，前面加单引号按文本处理 */
+export function toCsv(rows) {
+  const cell = value => {
+    let text = value === null || value === undefined ? '' : String(value);
+    if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = "'" + text;
+    return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+  };
+  return '\ufeff' + rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
+}
+
 /* ---------- Navigation ---------- */
 
 export function navigateTarget(target, win = globalThis.window) {

@@ -163,6 +163,23 @@
         updated_at INTEGER NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS drive_labels (
+        drive_id TEXT PRIMARY KEY,
+        profile TEXT NOT NULL,
+        vehicle_id TEXT NOT NULL,
+        category TEXT,
+        note TEXT,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS drive_rules (
+        profile TEXT NOT NULL,
+        vehicle_id TEXT NOT NULL,
+        rules TEXT NOT NULL DEFAULT '[]',
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (profile, vehicle_id)
+      );
+
       CREATE TABLE IF NOT EXISTS energy_backfill_state (
         profile TEXT NOT NULL,
         vehicle_id TEXT NOT NULL,

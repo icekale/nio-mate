@@ -50,7 +50,7 @@ PRAGMA busy_timeout = 5000;
 
 1. `mkdirSync(dirname(file), { recursive: true })` 并打开 `DatabaseSync(file)`；
 2. 执行第 1.2 节全部连接 pragma；
-3. 执行 docs/contracts/sqlite.ddl.sql 中的全部 `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`（16 张表、8 个显式索引）；
+3. 执行 docs/contracts/sqlite.ddl.sql 中的全部 `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`（18 张表、8 个显式索引）；
 4. 读取 `PRAGMA user_version`：
    - 值为 `0`：执行 `PRAGMA user_version = 1`（v0 → v1 的建表 / 校验 + 版本戳）；
    - 值为 `1`：无操作；
@@ -61,13 +61,13 @@ PRAGMA busy_timeout = 5000;
 
 | 起点 | 行为 | 结果 |
 |---|---|---|
-| 空库（全新 `nio-mate.db`） | 执行完整 DDL 建表 / 建索引，`user_version` 由 0 置 1 | 16 表 + 8 索引，版本 1 |
+| 空库（全新 `nio-mate.db`） | 执行完整 DDL 建表 / 建索引，`user_version` 由 0 置 1 | 18 表 + 8 索引，版本 1 |
 | 已有 v0 `nio-mate.db`（`user_version = 0`，可能只含部分旧表 / 旧行） | 执行 `CREATE ... IF NOT EXISTS` 补齐缺失表与索引；已存在的表与行保持不变（不 `ALTER`、不重写）；随后置版本 1 | 历史行保留，缺失对象补齐，版本 1；重复打开保持 1 且数据不变 |
 | 旧 `nio-dash.db` | 目标 `nio-mate.db` 不存在时由 `dbPath()` 复制（含 `-wal` / `-shm`），再走 v0 → v1 的 DDL + 版本戳流程 | 生成 `nio-mate.db`，版本 1；`nio-dash.db` 原样保留为 v0 |
 | 已是 v1 | `IF NOT EXISTS` DDL 无副作用；`user_version` 保持 1 | 无变更 |
 | 高于 v1（新版本库） | 仍先执行 `IF NOT EXISTS` DDL，再读到 `user_version > 1`；不降级、不改版本号，仅 `warnOnce` | 新版本号保留；旧版 TS 继续运行（兼容性仅限旧代码能忽略的增量列，见 2.3） |
 
-v0 → v1 的假设：v0 已有表的结构与 v1 对应表兼容；该步骤不补列、不改列、不做数据回填。所有步骤可重复执行；同一个库多次打开不会重复写版本戳或丢失数据。`notifications` 的 `AUTOINCREMENT` 会产生 SQLite 内部表 `sqlite_sequence`，不属于冻结的 16 张业务表。
+v0 → v1 的假设：v0 已有表的结构与 v1 对应表兼容；该步骤不补列、不改列、不做数据回填。所有步骤可重复执行；同一个库多次打开不会重复写版本戳或丢失数据。`notifications` 的 `AUTOINCREMENT` 会产生 SQLite 内部表 `sqlite_sequence`，不属于冻结的 18 张业务表。
 
 ### 2.3 版本策略
 
@@ -102,7 +102,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 - `orders` 按 `profile` 归属，没有 `vehicle_id`；`energy_backfill_state` 的 orders 指纹也按 `profile` 全量统计（见 4.15）。
 - `notifications` 在 v1 是全局表，无 `profile` / `vehicle_id`；`analyticsSummary` 的通知计数不按 profile 过滤。为其增加作用域列属于 schema 变更，必须走 ADR + 版本递增。
 
-## 4. 表清单（16 张）
+## 4. 表清单（18 张）
 
 以下列顺序与 docs/contracts/sqlite.ddl.sql 完全一致；“可空”表示未声明 `NOT NULL` 且无默认值。所有时间戳除特别注明外均为 epoch 毫秒整数。
 
@@ -123,6 +123,8 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | `energy_samples` | 补能会话采样 | PK (`session_id`, `sampled_at`) | `energy_samples_scope_time` (`profile`, `vehicle_id`, `sampled_at`) |
 | `geofences` | 计费地理围栏 | PK (`id`) | `geofences_scope_name` (`profile`, `vehicle_id`, `name`) |
 | `geofence_rules` | 围栏的分时电价与停车规则 | PK (`geofence_id`) | — |
+| `drive_labels` | 手动设置的行程分类与备注 | PK (`drive_id`) | — |
+| `drive_rules` | 行程自动分类规则 | PK (`profile`, `vehicle_id`) | — |
 | `energy_backfill_state` | 零会话 scope 的回填指纹 | PK (`profile`, `vehicle_id`) | 无 |
 
 ### 4.1 `checkin_records`
@@ -463,6 +465,14 @@ ID 规则：
 
 `parking` 为 `{ freeMinutes, stepMinutes, stepPrice, entryFee, dailyCap, monthlyFee }`，缺省均为 0。停车费不落库，由 `crates/nio-core/src/parking.rs` 按位置记录计算：一次停留从停下后的第一条采样到下一条行驶采样，充电包含在内；没有采到行驶但位置移动超过 200 米时拆成两次，并标为估计值。超过免费时长后收取入场费和按单位取整的费用，单位费用每 24 小时不超过 `dailyCap`。设置月租后不再按次计费，每个有停留的自然月计一次。
 
+### 4.14.2 `drive_labels` 与 `drive_rules`
+
+2026-12-26 新增，同样由 `CREATE TABLE IF NOT EXISTS` 自动建表。
+
+- `drive_labels(drive_id, profile, vehicle_id, category, note, updated_at)`：只存手动内容。`category` 为 NULL 表示交给规则，空字符串表示手动设为不分类。`drives` 每次采样都会重建，标签按行程 ID 单独保存。
+- `drive_rules(profile, vehicle_id, rules, updated_at)`：`rules` 为 `[{ from, to, bothWays, category }]`，`from` / `to` 是围栏 ID，`null` 表示任意地点，最多 50 条，按顺序取第一条匹配的规则。
+- 规则在读取行程时套用，不写入行程，因此对历史行程同样有效，也不会改动手动分类。起终点取行程前后停留的位置，没有停留记录时取行程首末坐标。
+
 ### 4.15 `energy_backfill_state`
 
 | # | 列 | 类型 | 约束 | 说明 |
@@ -503,7 +513,7 @@ ID 规则：
 ## 7. 契约校验与测试
 
 - 专项测试：scripts/sqlite-contract.test.ts（`node --import tsx --test scripts/sqlite-contract.test.ts`），覆盖：
-  - 全新库：`user_version = 1`、恰好 16 张业务表与 8 个显式索引、`journal_mode = wal`；
+  - 全新库：`user_version = 1`、恰好 18 张业务表与 8 个显式索引、`journal_mode = wal`；
   - 预置含部分旧表与历史行的 v0 库：升级后补齐 15 表、版本 1、行保留；重新打开保持版本 1 且数据不丢；
   - 旧 `nio-dash.db`：复制为 `nio-mate.db`、补表并戳版本 1，旧库文件不被改动；
   - 连接 pragma：`journal_mode` 可观测为 `wal`；另一进程持写锁时本连接写入会等待锁释放（`busy_timeout = 5000`）；

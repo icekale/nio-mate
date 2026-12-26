@@ -11,7 +11,7 @@ import {
   renderLegacyFallback,
   resolveRoute,
   type ApiFetch,
-} from "../apps/web/modules/core.js";
+ toCsv } from "../apps/web/modules/core.js";
 
 /* ---------- (a) resolveRoute ---------- */
 
@@ -437,4 +437,11 @@ test("renderDetailsPage 与 renderLegacyFallback 渲染链接卡片并经由父�
   } finally {
     restore();
   }
+});
+
+test("CSV export quotes text and never lets a note run as a formula", () => {
+  assert.equal(
+    toCsv([["备注", "里程"], ['=HYPERLINK("x")', -1.5], ["家,公司\n第二行", null]]),
+    '\ufeff备注,里程\r\n"\'=HYPERLINK(""x"")",-1.5\r\n"家,公司\n第二行",\r\n',
+  );
 });

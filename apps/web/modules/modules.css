@@ -725,6 +725,14 @@ h4 { font-size: .9375rem; }
 
 /* ---------- Hover / motion ---------- */
 
+/* ---------- Drives ---------- */
+
+.drive-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+details.panel summary { cursor: pointer; font-weight: 600; }
+details.panel[open] summary { margin-bottom: 10px; }
+details.panel .tariff-periods { margin-top: 14px; }
+.tariff-period input[type="text"] { width: 8em; }
+
 /* ---------- Tariff editor ---------- */
 
 .tariff-editor { min-width: 0; margin: 0; padding: 16px; border: 1px solid var(--divider); border-radius: var(--card-radius); display: grid; gap: 12px; justify-items: start; }
