@@ -149,7 +149,7 @@ pub fn login_csp() -> &'static str {
 
 pub fn page_csp(host_header: &str) -> String {
     format!(
-        "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.126.net https://*.163.com; script-src 'self' https://*.126.net https://*.163.com; frame-src 'self' https://*.126.net https://*.163.com; connect-src 'self' ws://{host_header} wss://{host_header} https://*.126.net https://*.163.com"
+        "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.is.autonavi.com https://*.126.net https://*.163.com; script-src 'self' https://*.126.net https://*.163.com; frame-src 'self' https://*.126.net https://*.163.com; connect-src 'self' ws://{host_header} wss://{host_header} https://*.126.net https://*.163.com"
     )
 }
 
