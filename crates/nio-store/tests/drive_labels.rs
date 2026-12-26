@@ -1,0 +1,93 @@
+use nio_store::drive_labels::DriveRule;
+use nio_store::Store;
+use serde_json::json;
+
+const HOME: f64 = 31.2;
+const OFFICE: f64 = 31.4;
+
+#[test]
+fn rules_label_drives_between_places_and_never_override_a_manual_choice() {
+    let dir = std::env::temp_dir().join(format!("nio-labels-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
+    // Home -> office -> home -> elsewhere. The first driving sample is already kilometres away.
+    let samples = [
+        (0, 2.0, HOME),
+        (5, 1.0, 31.25),
+        (20, 1.0, 31.39),
+        (21, 2.0, OFFICE),
+        (500, 1.0, 31.35),
+        (520, 1.0, 31.21),
+        (521, 2.0, HOME),
+        (600, 1.0, 31.1),
+        (610, 1.0, 31.0),
+        (611, 2.0, 30.9),
+    ];
+    for (minute, state, lat) in samples {
+        let at = serde_json::from_value(json!({
+            "profile": "p", "vehicleId": "v", "ts": minute * 60_000 + 1, "lat": lat, "lng": 121.5,
+            "vehicleState": state,
+        }));
+        store.record_vehicle_log(&at.unwrap()).unwrap();
+    }
+    for (id, name, lat) in [("home", "Home", HOME), ("office", "Office", OFFICE)] {
+        let input = json!({"name": name, "lat": lat, "lng": 121.5, "radiusM": 200});
+        let input = serde_json::from_value(input).unwrap();
+        store.create_geofence("p", "v", &input, id, 1).unwrap();
+    }
+    let rule = |from: Option<&str>, to: Option<&str>, both_ways, category: &str| DriveRule {
+        from: from.map(str::to_string),
+        to: to.map(str::to_string),
+        both_ways,
+        category: category.into(),
+    };
+    let rules = vec![
+        rule(Some("home"), Some("office"), true, " Work "),
+        rule(Some("home"), None, false, "Errand"),
+    ];
+    store.save_drive_rules("p", "v", rules, 1).unwrap();
+    let labels = || {
+        let mut drives = store.labelled_drives("p", "v", 10).unwrap();
+        drives.reverse();
+        drives
+            .into_iter()
+            .map(|d| (d.start_place, d.end_place, d.category, d.category_source))
+            .collect::<Vec<_>>()
+    };
+    let text = |value: &str| Some(value.to_string());
+    let (home, office) = (text("Home"), text("Office"));
+    assert_eq!(
+        labels(),
+        [
+            (home.clone(), office.clone(), text("Work"), Some("rule")),
+            (office, home.clone(), text("Work"), Some("rule")),
+            (home, None, text("Errand"), Some("rule")),
+        ]
+    );
+
+    let id = store.list_drives("p", "v", None).unwrap()[2].id.clone();
+    let save = |vehicle: &str, category| {
+        store.save_drive_label("p", vehicle, &id, category, Some("dentist"), 2)
+    };
+    assert!(save("v", Some("Personal")).unwrap());
+    store
+        .save_drive_rules("p", "v", vec![rule(None, None, false, "All")], 3)
+        .unwrap();
+    assert_eq!(
+        (labels()[0].2.clone(), labels()[0].3),
+        (text("Personal"), Some("manual"))
+    );
+    assert_eq!(labels()[1].2, text("All"));
+    // Labels survive the rebuild that every new sample triggers, and can be handed back.
+    let at = json!({"profile": "p", "vehicleId": "v", "ts": 700 * 60_000, "lat": 30.9, "lng": 121.5, "vehicleState": 2});
+    store
+        .record_vehicle_log(&serde_json::from_value(at).unwrap())
+        .unwrap();
+    assert_eq!(labels()[0].2, text("Personal"));
+    assert!(save("v", None).unwrap());
+    assert_eq!(labels()[0].2, text("All"));
+    assert!(!save("other", Some("x")).unwrap());
+    let empty = vec![rule(None, None, false, " ")];
+    assert!(store.save_drive_rules("p", "v", empty, 4).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
