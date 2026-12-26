@@ -6,6 +6,8 @@
 
 Accepted（已裁决），Phase 1 冻结。TS 在 Rust 影子比对通过前保持 oracle；比对工具已落地于 `scripts/shadow-compare.ts` / `scripts/shadow-run.ts` / `scripts/shadow-preload.ts`。
 
+2026-12-26：闸门已通过，TypeScript 核心与比对工具已删除，结果见 [phase6-shadow-gate.md](../reports/phase6-shadow-gate.md)。`fixtures/shadow/` 的场景与预期输出保留，由 `crates/nio-shadow` 在 CI 中继续校验。以下为原裁决内容。
+
 ## Context（背景）
 
 - Phase 3 / Phase 4 的切换闸门是同一输入下 Rust 与 TS 的落库结果、API 响应与 JSON 文件逐项一致（迁移计划 §0、§9.2）。

@@ -35,17 +35,7 @@ function str(values: Record<string, string>, ...keys: string[]): string {
 
 export function isVehicleApiConfigured(values: Record<string, string> | null | undefined): boolean {
   if (!values) return false;
-  if (
-    str(values, "NIO_VEHICLE_API_URL", "NIO_API_URL") ||
-    str(values, "NIO_VEHICLE_ACCESS_TOKEN", "NIO_ACCESS_TOKEN")
-  ) {
-    return true;
-  }
-  const mode = str(values, "NIO_VEHICLE_API_MODE", "NIO_API_MODE").toLowerCase();
-  if (mode === "widget") return true;
-  const vehicleId = str(values, "NIO_VEHICLE_ID", "NIO_ID");
-  const deviceId = str(values, "NIO_VEHICLE_DEVICE_ID", "NIO_DEVICE_ID");
-  return Boolean(vehicleId && deviceId);
+  return Boolean(str(values, "NIO_VEHICLE_API_URL") || str(values, "NIO_VEHICLE_ACCESS_TOKEN", "NIO_ACCESS_TOKEN"));
 }
 
 export function isChangeApiConfigured(values: Record<string, string> | null | undefined): boolean {
@@ -53,8 +43,7 @@ export function isChangeApiConfigured(values: Record<string, string> | null | un
   return Boolean(
     str(values, "NIO_CHANGE_API_URL") ||
       str(values, "NIO_CHANGE_ACCESS_TOKEN") ||
-      values.NIO_CHANGE_API_MODE === "params" ||
-      values.NIO_CHANGE_HASH_TYPE?.trim(),
+      values.NIO_CHANGE_API_MODE === "params",
   );
 }
 

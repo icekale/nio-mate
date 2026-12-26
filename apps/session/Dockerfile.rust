@@ -21,7 +21,7 @@ RUN npm --prefix /ui ci --omit=dev --ignore-scripts --no-fund --no-audit
 COPY scripts/*.ts scripts/
 COPY src/lib/ src/lib/
 COPY apps/session/*.ts apps/session/
-RUN esbuild apps/session/server.ts apps/session/browser.ts apps/session/bridge.ts apps/session/protocol-login.ts --bundle --platform=node \
+RUN esbuild apps/session/browser.ts apps/session/bridge.ts apps/session/protocol-login.ts --bundle --platform=node \
     --target=node24 --external:playwright-core --out-extension:.js=.cjs --outdir=/out
 
 WORKDIR /ui

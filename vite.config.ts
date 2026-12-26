@@ -11,6 +11,15 @@ function stripCrossOrigin() {
   };
 }
 
+// 开发时把接口转发给本机运行的 nio-mated（见 README「本地前端开发」）
+const backend = process.env.NIO_DEV_BACKEND ?? "http://localhost:17861";
+const proxy = {
+  target: backend,
+  changeOrigin: true,
+  // 桌面页面不带车辆标识；后端还会核对来源，开发服务器的地址与它不同
+  headers: { origin: backend, "x-desktop": "1" },
+};
+
 export default defineConfig({
   plugins: [react(), stripCrossOrigin()],
   build: {
@@ -25,66 +34,6 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    proxy: {
-      "/api/nio": {
-        target: "https://app.nio.com",
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api\/nio/, ""),
-      },
-      "/api/config": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api/, ""),
-      },
-      "/api/fetch-now": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: true,
-        rewrite: () => "/trigger",
-      },
-      "/api/fetch-vehicle": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: true,
-        rewrite: () => "/trigger/vehicle",
-      },
-      "/api/fetch-change": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: true,
-        rewrite: () => "/trigger/change",
-      },
-      "/api/fetch-checkin": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: true,
-        rewrite: () => "/trigger/checkin",
-      },
-      "/api/fetch-log": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: true,
-        rewrite: () => "/fetch-log",
-      },
-      "/api/card-layout": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: true,
-      },
-      "/api/geocode": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: true,
-      },
-      "/api/stock-watch": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: true,
-      },
-      "/api/quick-auth": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: true,
-      },
-      "/api/vehicle-photos": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: true,
-      },
-      "/api/auth-slots": {
-        target: "http://127.0.0.1:8787",
-        changeOrigin: true,
-      },
-    },
+    proxy: { "/api": proxy, "/data": proxy },
   },
 });

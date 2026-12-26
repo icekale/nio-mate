@@ -1136,6 +1136,9 @@ fn active_session_failed_renewal_reports_node_auth_errors() {
 
 #[test]
 fn vehicle_widget_persist_only_updates_meta_history_when_confirmed() {
+    // A widget snapshot is ignored while any check-in runs, so keep the other tests out.
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
     let root = temp_root("widget-persist");
     let data = root.join("data");
     let db_dir = root.join("db");
