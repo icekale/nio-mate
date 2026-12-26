@@ -27,8 +27,3 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "std", "NSWindow", "NSApplication", "NSScreen", "NSView", "NSResponder",
   "NSVisualEffectView", "NSColor",
 ] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = [
-  "std", "alloc",
-  "NSObject", "NSString", "NSArray", "NSDictionary", "NSSet", 
-  "NSValue", "NSEnumerator", "NSURL", "NSData", "NSGeometry",
-] }

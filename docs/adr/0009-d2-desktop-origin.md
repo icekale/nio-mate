@@ -1,5 +1,7 @@
 # ADR 0009：D2 桌面前端 origin（本地 HTTP 同源 vs 自定义协议）
 
+> 原型目录 `poc/tauri-poc` 已从主线移除；文中引用的原型文件见 Git 历史（提交 `b059be8`）。
+
 > 决策：D2（桌面前端 origin：本地 HTTP 同源 vs Tauri 自定义协议） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据（round-4 更新，`generated_at_utc: 2026-12-25T03:09:36Z`；round-3 全量重跑证据保留；矩阵 PASS 19 / PENDING_USER 9 / FAIL 42 / BLOCKED 0） · 日期：2026-12-24
 
 ## Status（状态）
@@ -65,8 +67,8 @@
 - [ADR 0008：D1 桌面登录架构](0008-d1-desktop-login.md)
 - [ADR 0010：D1 Chromium sidecar 预算](0010-d1-chromium-sidecar-budget.md)
 - [ADR 0013：F1 通知点击降级决策（Proposed）](0013-f1-notification-degradation.md)
-- [desktop-spec.md](../../poc/tauri-poc/notes/desktop-spec.md)（§5.4 origin 策略、§8 G7 O1–O8）
-- [tauri-api.md](../../poc/tauri-poc/notes/tauri-api.md)（§7.2 URLPattern、§7.3 app ACL、§7.4 行为矩阵、§7.5 动态 capability、§7.6 External vs App）
-- [build-core.md](../../poc/tauri-poc/notes/build-core.md)、[build-tray.md](../../poc/tauri-poc/notes/build-tray.md)
-- [REPORT.md](../../poc/tauri-poc/REPORT.md)、[results.json](../../poc/tauri-poc/evidence/results.json)
+- `poc/tauri-poc/notes/desktop-spec.md`（§5.4 origin 策略、§8 G7 O1–O8）
+- `poc/tauri-poc/notes/tauri-api.md`（§7.2 URLPattern、§7.3 app ACL、§7.4 行为矩阵、§7.5 动态 capability、§7.6 External vs App）
+- `poc/tauri-poc/notes/build-core.md`、`poc/tauri-poc/notes/build-tray.md`
+- `poc/tauri-poc/REPORT.md`、`poc/tauri-poc/evidence/results.json`
 - [rust-tauri-migration-plan.md](../rust-tauri-migration-plan.md)（§3.3 进程 / 端口 / 同源、§5 Phase 2、§7.3、§13 D2）

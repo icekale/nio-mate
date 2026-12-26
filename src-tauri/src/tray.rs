@@ -34,13 +34,12 @@
 
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use objc2::rc::Retained;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
-    NSApplication, NSPopUpMenuWindowLevel, NSVisualEffectView, NSWindow,
-    NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSPopUpMenuWindowLevel, NSVisualEffectView, NSWindow, NSWindowCollectionBehavior,
+    NSWindowStyleMask,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -72,8 +71,6 @@ pub const PANEL_DEFAULT_HEIGHT: f64 = 470.0;
 pub const PANEL_GAP: f64 = 6.0;
 /// Work-area clamp margin, logical px (`electron/tray-panel.ts`: 8).
 pub const PANEL_MARGIN: f64 = 8.0;
-/// Minimum resize height, logical px (reserved for the resize IPC parity; not used by placement).
-pub const PANEL_MIN_HEIGHT: f64 = 220.0;
 /// Placement max-height floor, logical px (`Math.max(240, ...)`).
 pub const PANEL_MAX_HEIGHT_FLOOR: f64 = 240.0;
 /// Tray-click debounce after a hide, ms (`lastHiddenAt` < 350).
@@ -392,33 +389,6 @@ pub fn fallback_tray_rect(app: &AppHandle) -> Option<PhysRect> {
     })
 }
 
-/// Poll `tray.rect()` until the status item has a real (non-zero) rect. The rect right after
-/// creation is a placeholder (`size.height == 0`); after layout it is the real menu-bar rect.
-/// Call from a worker thread (blocking getters dispatch to the main thread).
-pub fn wait_for_tray_rect(app: &AppHandle, timeout: Duration) -> Option<PhysRect> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if let Some(tray) = app.tray_by_id(TRAY_ID) {
-            if let Ok(Some(rect)) = tray.rect() {
-                let scale = app
-                    .primary_monitor()
-                    .ok()
-                    .flatten()
-                    .map(|m| m.scale_factor())
-                    .unwrap_or(1.0);
-                let phys = rect_to_physical(rect, scale);
-                if phys.width > 0.0 && phys.height > 0.0 {
-                    return Some(phys);
-                }
-            }
-        }
-        if Instant::now() >= deadline {
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Debounce state machine (pure, unit-tested)
 // ---------------------------------------------------------------------------------------------
@@ -622,21 +592,6 @@ fn apply_native_panel_behavior_inner(panel: &WebviewWindow) -> Result<NativePane
     Ok(info)
 }
 
-/// Read back the current native state (no mutations, no second vibrancy view).
-pub fn inspect_native_panel(
-    app: &AppHandle,
-    panel: &WebviewWindow,
-) -> Result<NativePanelInfo, String> {
-    let panel = panel.clone();
-    run_on_main_sync(app, move || {
-        let ptr = ns_window_ptr(&panel)?;
-        let ns_window: &NSWindow = unsafe { &*ptr };
-        let mut info = inspect_native_inner(ns_window);
-        info.vibrancy_applied = info.vibrancy_view_present;
-        Ok(info)
-    })?
-}
-
 fn collection_behavior_flags(behavior: NSWindowCollectionBehavior) -> Vec<String> {
     let mut flags = Vec::new();
     if behavior.contains(NSWindowCollectionBehavior::CanJoinAllSpaces) {
@@ -761,76 +716,6 @@ fn inspect_native_inner(ns_window: &NSWindow) -> NativePanelInfo {
     }
 }
 
-/// Read back the NSWindow state of any app window (e.g. `login-a`) without mutating it.
-pub fn inspect_window_state(
-    app: &AppHandle,
-    window: &WebviewWindow,
-) -> Result<NativeWindowState, String> {
-    let window = window.clone();
-    run_on_main_sync(app, move || {
-        let ptr = ns_window_ptr(&window)?;
-        let ns_window: &NSWindow = unsafe { &*ptr };
-        Ok(read_window_state(ns_window))
-    })?
-}
-
-/// Snapshot NSApplication activation/focus state and whether `target`'s NSWindow is key/main.
-/// Used to assert that a hidden window does not steal focus or change app activation.
-pub fn inspect_focus_state(app: &AppHandle, target: &WebviewWindow) -> Result<Value, String> {
-    let target = target.clone();
-    run_on_main_sync(app, move || -> Result<Value, String> {
-        let mtm = MainThreadMarker::new()
-            .ok_or_else(|| "inspect_focus_state requires main thread".to_string())?;
-        let ns_app = NSApplication::sharedApplication(mtm);
-        let target_ptr = ns_window_ptr(&target)? as *const NSWindow;
-        let key_window = ns_app.keyWindow();
-        let main_window = ns_app.mainWindow();
-        let key_is_target = key_window
-            .as_ref()
-            .map(|w| Retained::as_ptr(w) == target_ptr)
-            .unwrap_or(false);
-        let main_is_target = main_window
-            .as_ref()
-            .map(|w| Retained::as_ptr(w) == target_ptr)
-            .unwrap_or(false);
-        Ok(json!({
-            "app_is_active": ns_app.isActive(),
-            "key_window_present": key_window.is_some(),
-            "main_window_present": main_window.is_some(),
-            "key_window_is_target": key_is_target,
-            "main_window_is_target": main_is_target,
-            "key_window_title": key_window.as_ref().map(|w| w.title().to_string()),
-            "main_window_title": main_window.as_ref().map(|w| w.title().to_string()),
-        }))
-    })?
-}
-
-/// Snapshot NSApplication activation state (isActive) before/after launching a window.
-pub fn inspect_app_activation(app: &AppHandle) -> Result<Value, String> {
-    run_on_main_sync(app, || -> Result<Value, String> {
-        let mtm = MainThreadMarker::new()
-            .ok_or_else(|| "inspect_app_activation requires main thread".to_string())?;
-        let ns_app = NSApplication::sharedApplication(mtm);
-        Ok(json!({
-            "app_is_active": ns_app.isActive(),
-            "key_window_present": ns_app.keyWindow().is_some(),
-            "main_window_present": ns_app.mainWindow().is_some(),
-        }))
-    })?
-}
-
-/// Make this process the active app (`NSApplication.activate`) and return the activation
-/// snapshot. Used only by the login-lifecycle autotest to establish an active-app baseline
-/// before launching a hidden window (focus-steal check while the app is active).
-pub fn activate_app(app: &AppHandle) -> Result<Value, String> {
-    run_on_main_sync(app, || {
-        let mtm = MainThreadMarker::new().expect("activate_app runs on the main thread");
-        NSApplication::sharedApplication(mtm).activate();
-    })?;
-    std::thread::sleep(Duration::from_millis(250));
-    inspect_app_activation(app)
-}
-
 // ---------------------------------------------------------------------------------------------
 // Controller
 // ---------------------------------------------------------------------------------------------
@@ -888,60 +773,16 @@ impl PanelController {
         self.inner.lock().unwrap().menu_toggle_item = Some(item);
     }
 
-    /// Current label of the tray menu's Show/Hide item (should track panel visibility).
-    pub fn menu_toggle_label(&self) -> Option<String> {
-        let item = self.inner.lock().unwrap().menu_toggle_item.clone()?;
-        item.text().ok()
-    }
-
     pub fn window(&self) -> Option<WebviewWindow> {
         self.inner.lock().unwrap().window.clone()
-    }
-
-    pub fn native_info(&self) -> Option<NativePanelInfo> {
-        self.inner.lock().unwrap().native.clone()
-    }
-
-    pub fn is_visible(&self) -> bool {
-        self.window()
-            .map(|w| w.is_visible().unwrap_or(false))
-            .unwrap_or(false)
     }
 
     pub fn last_hidden_at_ms(&self) -> f64 {
         self.inner.lock().unwrap().last_hidden_at_ms
     }
 
-    pub fn last_placement(&self) -> Option<PlacementRecord> {
-        self.inner.lock().unwrap().last_placement.clone()
-    }
-
-    pub fn show_count(&self) -> u64 {
-        self.inner.lock().unwrap().show_count
-    }
-
-    pub fn hide_count(&self) -> u64 {
-        self.inner.lock().unwrap().hide_count
-    }
-
-    pub fn events(&self) -> Vec<PanelEvent> {
-        self.events.lock().unwrap().clone()
-    }
-
-    pub fn clear_events(&self) {
-        self.events.lock().unwrap().clear();
-    }
-
     pub fn record_tray_rect(&self, rect: PhysRect) {
         self.inner.lock().unwrap().last_tray_rect = Some(rect);
-    }
-
-    pub fn last_tray_rect(&self) -> Option<PhysRect> {
-        self.inner.lock().unwrap().last_tray_rect
-    }
-
-    pub fn clear_tray_rect(&self) {
-        self.inner.lock().unwrap().last_tray_rect = None;
     }
 
     /// Live `tray.rect()` (non-zero only after layout), cached as the last tray rect.
@@ -1353,60 +1194,6 @@ pub fn setup_tray_and_panel(
         native.vibrancy_error
     );
     Ok((tray_info, native))
-}
-
-/// `POC_TRAY_DEMO=1` helper: wait for the real tray rect after the event loop has started, then
-/// run the normal show sequence (place → show → focus). Used for a real launch + screenshot.
-pub fn spawn_demo_show(app: &AppHandle, state: &Arc<AppState>) {
-    let app = app.clone();
-    let state = state.clone();
-    std::thread::Builder::new()
-        .name("tray-demo".into())
-        .spawn(move || {
-            let live = wait_for_tray_rect(&app, Duration::from_secs(5));
-            let (rect, source) = match live {
-                Some(r) => (r, "tray.rect()_after_layout"),
-                None => match fallback_tray_rect(&app) {
-                    Some(r) => (r, "fallback_synthetic"),
-                    None => {
-                        eprintln!("[tray] demo: no tray rect and no monitor; panel not shown");
-                        return;
-                    }
-                },
-            };
-            eprintln!("[tray] demo: showing panel for tray rect {rect:?} (source={source})");
-            match state.panel.show(rect, "tray_demo") {
-                Ok(rec) => eprintln!(
-                    "[tray] demo: panel shown placement x={} y={} w={} h={} monitor_work_area={:?} scale={}",
-                    rec.placement.x,
-                    rec.placement.y,
-                    rec.placement.width,
-                    rec.placement.height,
-                    rec.monitor.work_area,
-                    rec.scale_factor
-                ),
-                Err(e) => eprintln!("[tray] demo: show failed: {e}"),
-            }
-            // Brief post-show diagnostics (visible/focused/native state).
-            std::thread::sleep(Duration::from_millis(600));
-            if let Some(panel) = state.panel.window() {
-                eprintln!(
-                    "[tray] demo: post-show visible={:?} focused={:?} position={:?} size={:?} scale={:?}",
-                    panel.is_visible(),
-                    panel.is_focused(),
-                    panel.outer_position(),
-                    panel.outer_size(),
-                    panel.scale_factor()
-                );
-            }
-            if let Ok(info) = inspect_native_panel(&app, &state.panel.window().unwrap()) {
-                eprintln!(
-                    "[tray] demo: native level={} collection_behavior={} vibrancy_applied={} material={:?}",
-                    info.level, info.collection_behavior_raw, info.vibrancy_applied, info.vibrancy_material_name
-                );
-            }
-        })
-        .ok();
 }
 
 /// Resize the panel to an auto-measured content height, clamped to the current monitor work area

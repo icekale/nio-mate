@@ -1,5 +1,7 @@
 # ADR 0013：F1 通知点击回调的 Phase 2 降级决策（Proposed）
 
+> 原型目录 `poc/tauri-poc` 已从主线移除；文中引用的原型文件见 Git 历史（提交 `b059be8`）。
+
 > 决策：F1（延后桌面等价项：通知点击回调 / `Notification.isSupported()` 守卫） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据（`evidence/results.json`，`generated_at_utc: 2026-12-25T03:09:36Z`；矩阵 PASS 19 / PENDING_USER 9 / FAIL 42 / BLOCKED 0） · 日期：2026-12-24
 
 ## Status（状态）
@@ -65,6 +67,6 @@
 
 - [ADR 0008：D1 桌面登录架构](0008-d1-desktop-login.md)
 - [ADR 0011：D4 macOS 发布打包、签名与公证](0011-d4-macos-release-packaging.md)（`.app` / Info.plist / 签名 / 公证是通知权限与点击回调的前提）
-- [desktop-spec.md](../../poc/tauri-poc/notes/desktop-spec.md)（§8 F1、§9.4 通知与告警）
-- [REPORT.md](../../poc/tauri-poc/REPORT.md)、[results.json](../../poc/tauri-poc/evidence/results.json)
+- `poc/tauri-poc/notes/desktop-spec.md`（§8 F1、§9.4 通知与告警）
+- `poc/tauri-poc/REPORT.md`、`poc/tauri-poc/evidence/results.json`
 - [rust-tauri-migration-plan.md](../rust-tauri-migration-plan.md)（§5 Phase 2 闸门、§7.1 第 418 行、§11 风险 5 第 561 行）

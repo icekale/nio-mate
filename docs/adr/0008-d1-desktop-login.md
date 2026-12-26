@@ -1,5 +1,7 @@
 # ADR 0008：D1 桌面登录架构（WKWebView vs Chromium sidecar）
 
+> 原型目录 `poc/tauri-poc` 已从主线移除；文中引用的原型文件见 Git 历史（提交 `b059be8`）。
+
 > 决策：D1（桌面登录：WKWebView vs Chromium sidecar） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据 · 日期：2026-12-24
 
 ## Status（状态）
@@ -110,8 +112,8 @@
 - [ADR 0009：D2 桌面前端 origin](0009-d2-desktop-origin.md)
 - [ADR 0010：D1 Chromium sidecar 预算](0010-d1-chromium-sidecar-budget.md)
 - [ADR 0013：F1 通知点击降级决策（Proposed）](0013-f1-notification-degradation.md)
-- [desktop-spec.md](../../poc/tauri-poc/notes/desktop-spec.md)（§2 登录窗口与网站会话、§8 验证矩阵、§10 证据要求）
-- [tauri-api.md](../../poc/tauri-poc/notes/tauri-api.md)（§3 data store、§5 cookie、§7 origin / capability）
-- [build-core.md](../../poc/tauri-poc/notes/build-core.md)、[build-tray.md](../../poc/tauri-poc/notes/build-tray.md)、[sidecar-budget.md](../../poc/tauri-poc/notes/sidecar-budget.md)
-- [REPORT.md](../../poc/tauri-poc/REPORT.md)、[results.json](../../poc/tauri-poc/evidence/results.json)
+- `poc/tauri-poc/notes/desktop-spec.md`（§2 登录窗口与网站会话、§8 验证矩阵、§10 证据要求）
+- `poc/tauri-poc/notes/tauri-api.md`（§3 data store、§5 cookie、§7 origin / capability）
+- `poc/tauri-poc/notes/build-core.md`、`poc/tauri-poc/notes/build-tray.md`、`poc/tauri-poc/notes/sidecar-budget.md`
+- `poc/tauri-poc/REPORT.md`、`poc/tauri-poc/evidence/results.json`
 - [rust-tauri-migration-plan.md](../rust-tauri-migration-plan.md)（§5 Phase 2、§7.3 登录与 Cookie 闸门、§13 D1）
