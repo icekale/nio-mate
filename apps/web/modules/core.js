@@ -232,3 +232,82 @@ export function resolveRoute(rawHash) {
       return { route: 'energy', source: 'energy' };
   }
 }
+
+/* ---------- 行程分析 ---------- */
+
+const RAD = Math.PI / 180;
+
+/** 两点间的直线距离（公里） */
+export function distanceKm(lat1, lng1, lat2, lng2) {
+  const a = Math.sin((lat2 - lat1) * RAD / 2) ** 2
+    + Math.cos(lat1 * RAD) * Math.cos(lat2 * RAD) * Math.sin((lng2 - lng1) * RAD / 2) ** 2;
+  return 12742 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/** 相邻两次采样之间的平均速度（km/h），时间取两次采样的中点 */
+export function driveSpeeds(positions) {
+  return positions.slice(1).flatMap((to, i) => {
+    const from = positions[i];
+    const hours = (to.sampledAt - from.sampledAt) / 3600_000;
+    if (!(hours > 0)) return [];
+    return [{ sampledAt: (from.sampledAt + to.sampledAt) / 2, speed: distanceKm(from.lat, from.lng, to.lat, to.lng) / hours }];
+  });
+}
+
+/** 里程表读数比采样点连线更接近实际里程 */
+export function drivenKm(drive) {
+  const odometer = drive.endMileage != null && drive.startMileage != null ? drive.endMileage - drive.startMileage : 0;
+  return Math.max(drive.distanceKm || 0, odometer);
+}
+
+/** 百公里电耗；电量只精确到 1%，太短的行程算出来没有意义 */
+export function consumption(drive) {
+  const km = drivenKm(drive);
+  const used = drive.startSoc - drive.endSoc;
+  return km >= 5 && used >= 2 && drive.energyKwh > 0 ? drive.energyKwh / km * 100 : null;
+}
+
+export function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function sameRoute(a, b) {
+  const near = (lat1, lng1, lat2, lng2) => [lat1, lng1, lat2, lng2].every(Number.isFinite) && distanceKm(lat1, lng1, lat2, lng2) <= 0.5;
+  return near(a.startLat, a.startLng, b.startLat, b.startLng) && near(a.endLat, a.endLng, b.endLat, b.endLng);
+}
+
+/** 一次行程的看点，与自己的其他行程相比；数据不够时不下结论 */
+export function driveInsights(drive, drives) {
+  const others = drives.filter(other => other.id !== drive.id);
+  const insights = [];
+  const add = (label, tone, text) => insights.push({ label, tone, text });
+  const own = consumption(drive);
+  const usual = others.map(consumption).filter(value => value !== null);
+  const cold = drive.outsideTempAvg != null && drive.outsideTempAvg <= 5;
+  if (own !== null && usual.length >= 5) {
+    const ratio = own / median(usual) - 1;
+    const percent = Math.round(Math.abs(ratio) * 100) + '%';
+    if (ratio <= -0.15) add('省电', 'good', '百公里电耗 ' + own.toFixed(1) + ' kWh，比平时低 ' + percent + '。');
+    if (ratio >= 0.2) {
+      const reasons = [cold ? '低温' : '', drive.avgSpeedKmh >= 90 ? '车速较高' : ''].filter(Boolean);
+      add('费电', 'warn', '百公里电耗 ' + own.toFixed(1) + ' kWh，比平时高 ' + percent
+        + (reasons.length ? '，可能与' + reasons.join('、') + '有关' : '') + '。');
+    }
+  }
+  if (cold) add('低温', 'neutral', '平均车外温度 ' + drive.outsideTempAvg + ' °C，低温会增加电耗并减弱动能回收。');
+  if (drive.avgSpeedKmh > 0 && drive.avgSpeedKmh < 20 && drive.durationMin >= 20) {
+    add('拥堵', 'neutral', '平均速度只有 ' + Math.round(drive.avgSpeedKmh) + ' km/h。');
+  }
+  if (drive.durationMin >= 120) add('久坐', 'warn', '连续行驶 ' + (drive.durationMin / 60).toFixed(1) + ' 小时，建议每两小时休息一次。');
+  if (drivenKm(drive) >= 200) add('长途', 'neutral', '单次行驶 ' + Math.round(drivenKm(drive)) + ' km。');
+  const route = others.filter(other => sameRoute(drive, other));
+  if (route.length >= 2) {
+    const minutes = median(route.map(other => other.durationMin));
+    const difference = Math.round(drive.durationMin - minutes);
+    add('常走路线', 'neutral', '这条路线共走过 ' + (route.length + 1) + ' 次，平时约 ' + Math.round(minutes) + ' 分钟，这次'
+      + (difference ? (difference > 0 ? '多' : '少') + '用 ' + Math.abs(difference) + ' 分钟' : '差不多') + '。');
+  }
+  return insights;
+}

@@ -42,3 +42,26 @@ export function renderLegacyFallback(ctx: any, route: string): void;
 
 export function resolveRoute(rawHash?: string | null): { route: string; source: string };
 export function toCsv(rows: Array<Array<string | number | null | undefined>>): string;
+
+export interface DriveLike {
+  id: string;
+  distanceKm: number;
+  durationMin: number;
+  startSoc?: number | null;
+  endSoc?: number | null;
+  startMileage?: number | null;
+  endMileage?: number | null;
+  energyKwh?: number | null;
+  avgSpeedKmh?: number | null;
+  outsideTempAvg?: number | null;
+  startLat?: number | null;
+  startLng?: number | null;
+  endLat?: number | null;
+  endLng?: number | null;
+}
+export function distanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number;
+export function driveSpeeds(positions: Array<{ sampledAt: number; lat: number; lng: number }>): Array<{ sampledAt: number; speed: number }>;
+export function drivenKm(drive: DriveLike): number;
+export function consumption(drive: DriveLike): number | null;
+export function median(values: number[]): number;
+export function driveInsights(drive: DriveLike, drives: DriveLike[]): Array<{ label: string; tone: string; text: string }>;

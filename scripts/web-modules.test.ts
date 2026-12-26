@@ -11,7 +11,7 @@ import {
   renderLegacyFallback,
   resolveRoute,
   type ApiFetch,
- toCsv } from "../apps/web/modules/core.js";
+  consumption, driveInsights, driveSpeeds, toCsv, type DriveLike } from "../apps/web/modules/core.js";
 
 /* ---------- (a) resolveRoute ---------- */
 
@@ -444,4 +444,30 @@ test("CSV export quotes text and never lets a note run as a formula", () => {
     toCsv([["备注", "里程"], ['=HYPERLINK("x")', -1.5], ["家,公司\n第二行", null]]),
     '\ufeff备注,里程\r\n"\'=HYPERLINK(""x"")",-1.5\r\n"家,公司\n第二行",\r\n',
   );
+});
+
+/* ---------- 行程分析 ---------- */
+
+test("行程速度按相邻采样计算，重复时间的采样不产生无穷大", () => {
+  const at = (minute: number, lat: number) => ({ sampledAt: minute * 60_000, lat, lng: 121.5 });
+  // 0.01 度纬度约 1.11 km，一分钟走完约 67 km/h
+  const speeds = driveSpeeds([at(0, 31), at(1, 31.01), at(1, 31.01), at(3, 31.01)]);
+  assert.deepEqual(speeds.map(row => [row.sampledAt / 60_000, Math.round(row.speed)]), [[0.5, 67], [2, 0]]);
+});
+
+test("行程看点只和自己的历史比较，数据不足时不下结论", () => {
+  const drive = (id: string, extra: Partial<DriveLike> = {}): DriveLike => ({
+    id, distanceKm: 20, durationMin: 30, startSoc: 80, endSoc: 76, energyKwh: 3, avgSpeedKmh: 40, outsideTempAvg: 20,
+    startLat: 31, startLng: 121, endLat: 31.2, endLng: 121, ...extra,
+  });
+  const labels = (item: DriveLike, all: DriveLike[]) => driveInsights(item, all).map(row => row.label);
+  const usual = Array.from({ length: 5 }, (_, i) => drive("d" + i));
+  const costly = drive("x", { energyKwh: 4.5, outsideTempAvg: -2, durationMin: 42 });
+  assert.equal(consumption(usual[0]), 15);
+  assert.equal(consumption(drive("short", { distanceKm: 3 })), null);
+  assert.deepEqual(labels(costly, usual.slice(0, 1)), ["低温"]);
+  assert.deepEqual(labels(costly, usual), ["费电", "低温", "常走路线"]);
+  assert.match(driveInsights(costly, usual)[0].text, /高 50%，可能与低温有关/);
+  assert.match(driveInsights(costly, usual)[2].text, /共走过 6 次，平时约 30 分钟，这次多用 12 分钟/);
+  assert.deepEqual(labels(drive("eco", { energyKwh: 2, startLat: 35 }), usual), ["省电"]);
 });

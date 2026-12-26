@@ -299,6 +299,28 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .stat-stations ul { margin: 8px 0 4px; padding: 0 8px 0 12px; max-height: 216px; overflow-y: auto; list-style: none; display: grid; gap: 6px; border-left: 2px solid var(--stroke); }
 .stat-stations + button { margin-top: 14px; }
 .places-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.stat-tiles.plain { margin: 10px 0 14px; }
+.stat-tiles.plain > div { padding: 0; border: 0; background: none; }
+.stat-chart h3 { margin: 16px 0 8px; font-size: 13px; }
+.battery-change { margin: 10px 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.battery-change strong { font-size: 26px; }
+.line-chart { margin: 12px 0 0; }
+.line-plot { position: relative; height: 170px; border-block: 1px solid var(--stroke); }
+.line-plot > .stat-note { position: absolute; left: 0; top: 2px; padding-right: 4px; background: var(--card); z-index: 1; }
+.line-plot > .stat-note + .stat-note { top: auto; bottom: 2px; }
+.line-plot svg { width: 100%; height: 100%; overflow: visible; }
+.line-plot polyline { fill: none; stroke: var(--stat-charge); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.line-plot line { stroke: var(--stat-swap); stroke-width: 1; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
+.line-plot i { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--stat-charge); }
+.line-chart figcaption { display: flex; justify-content: space-between; margin-top: 6px; }
+.bar-list { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13px; }
+.bar-list li { display: grid; grid-template-columns: minmax(72px, auto) minmax(0, 1fr) minmax(56px, auto); align-items: center; gap: 10px; }
+.bar-list i { height: 8px; border-radius: 4px; background: var(--hover); overflow: hidden; }
+.bar-list b { display: block; height: 100%; border-radius: 4px; background: var(--stat-charge); }
+.bar-list small { font-size: 12px; color: var(--muted); text-align: right; }
+.hour-chart { display: grid; grid-template-columns: repeat(24, 1fr); grid-template-rows: 80px auto; gap: 4px 2px; align-items: end; font-size: 11px; color: var(--muted); }
+.hour-chart i { grid-row: 1; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--stat-charge); }
+.hour-chart span { grid-row: 2; }
 .cost-total { margin: 10px 0 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .cost-total strong { font-size: 32px; line-height: 1.2; }
 .cost-bar { display: flex; gap: 2px; height: 10px; margin-bottom: 10px; border-radius: 4px; overflow: hidden; }
