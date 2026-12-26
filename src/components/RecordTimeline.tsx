@@ -92,7 +92,8 @@ function itemSummary(item: TimelineItem): { subtitle: string; metrics: string[] 
     if (drive.distanceKm > 0) metrics.push(`${fmtNumber(drive.distanceKm, 1, " km")}`);
     if (drive.startSoc != null || drive.endSoc != null) metrics.push(`SOC ${fmtSocChange(drive.startSoc, drive.endSoc)}`);
     if (drive.energyKwh != null && drive.distanceKm > 0) metrics.push(`${fmtNumber((drive.energyKwh / drive.distanceKm) * 100, 1, " kWh/100km")}`);
-    return { subtitle: fmtDurationFromMin(item.durationMin), metrics };
+    const duration = fmtDurationFromMin(item.durationMin);
+    return { subtitle: item.subtitle ? `${item.subtitle} · ${duration}` : duration, metrics };
   }
   if (item.session) {
     const metrics: string[] = [];

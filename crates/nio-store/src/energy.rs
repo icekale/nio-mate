@@ -10,10 +10,10 @@ use nio_core::parking::ParkingRule;
 use nio_core::tariff::{normalize_tariffs, Tariff};
 use nio_core::{
     build_energy_segments, duration_min_of, effective_cost, local_day_key, match_geofence, round2,
-    session_geofence_cost, state_of_position, BuiltEnergySegment, Confidence, CostSource,
+    session_geofence_cost, state_of_position, BuiltEnergySegment, Capacity, Confidence, CostSource,
     EnergyKind, EnergySample, EnergySessionRecord, EnergySource, GeofenceRecord, SessionSource,
-    VehicleLogPosition, DEFAULT_USABLE_KWH, SHANGHAI_OFFSET_MS, SWAP_DEFAULT_WINDOW_MS,
-    SWAP_MATCH_GAP_MS, SWAP_SOC_BRACKET_MS,
+    VehicleLogPosition, SHANGHAI_OFFSET_MS, SWAP_DEFAULT_WINDOW_MS, SWAP_MATCH_GAP_MS,
+    SWAP_SOC_BRACKET_MS,
 };
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
@@ -1332,15 +1332,12 @@ impl Store {
         from: Option<i64>,
         now: i64,
     ) -> Result<EnergySyncResult> {
-        let usable_kwh = self
-            .read_usable_kwh(profile, vehicle_id)?
-            .filter(|value| value.is_finite() && *value > 0.0)
-            .unwrap_or(DEFAULT_USABLE_KWH);
+        let capacity = self.read_capacity(profile, vehicle_id)?;
         let positions = match from {
             Some(from) => load_positions_from(&self.conn, profile, vehicle_id, from)?,
             None => load_all_positions(&self.conn, profile, vehicle_id)?,
         };
-        let segments = build_energy_segments(&positions, usable_kwh);
+        let segments = build_energy_segments(&positions, capacity);
         let emit: Vec<BuiltEnergySegment> = match from {
             Some(from) => segments
                 .into_iter()
@@ -1646,10 +1643,7 @@ impl Store {
         if orders.is_empty() {
             return Ok(result);
         }
-        let usable_kwh = self
-            .read_usable_kwh(profile, vehicle_id)?
-            .filter(|value| value.is_finite() && *value > 0.0)
-            .unwrap_or(DEFAULT_USABLE_KWH);
+        let capacity = self.read_capacity(profile, vehicle_id)?;
         let fences = load_geofences(&self.conn, profile, vehicle_id)?;
         let provisional_rows = load_provisional_swaps(&self.conn, profile, vehicle_id)?;
         let mut deleted_provisional = BTreeSet::new();
@@ -1666,7 +1660,7 @@ impl Store {
                     vehicle_id,
                     raw,
                     now,
-                    usable_kwh,
+                    &capacity,
                     &fences,
                     &provisional_rows,
                     &deleted_provisional,
@@ -1716,7 +1710,7 @@ impl Store {
         vehicle_id: &str,
         raw: &Value,
         now: i64,
-        usable_kwh: f64,
+        capacity: &Capacity,
         fences: &[GeofenceRecord],
         provisional_rows: &[EnergySessionRecord],
         deleted_provisional: &BTreeSet<String>,
@@ -1892,7 +1886,7 @@ impl Store {
                 (Some(before), Some(after)) if after > before => (
                     Some(before),
                     Some(after),
-                    Some(round2(((after - before) / 100.0) * usable_kwh)),
+                    Some(round2(((after - before) / 100.0) * capacity.at(create_at))),
                 ),
                 _ => (None, None, None),
             };

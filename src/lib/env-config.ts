@@ -53,6 +53,7 @@ export type GeneralEnv = {
 
 export type MapEnv = {
   NIO_AMAP_WEB_SERVICE_KEY: string;
+  NIO_PLACE_NAMES: string;
 };
 
 export interface EnvConfigResponse {

@@ -7,6 +7,7 @@ use nio_core::{GeofenceRecord, SHANGHAI_OFFSET_MS};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+use crate::place_names::address_at;
 use crate::{Result, Store};
 
 /// Stays closer than this belong to one place; parking spots of one car park vary that much.
@@ -18,6 +19,7 @@ const HOUR_MS: i64 = 3_600_000;
 pub struct Place {
     /// Name of the geofence; other places have none.
     pub name: Option<String>,
+    pub address: Option<String>,
     pub lat: f64,
     pub lng: f64,
     pub visits: i64,
@@ -85,6 +87,7 @@ impl Store {
     pub fn place_history(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<PlaceHistory> {
         let positions = self.read_positions(profile, vehicle_id)?;
         let fences = self.list_geofences(profile, vehicle_id)?;
+        let names = self.place_names(profile, vehicle_id)?;
         let mut groups: Vec<Group> = Vec::new();
         for stay in build_stays(&positions) {
             let end = stay.end_at.unwrap_or(now).max(stay.start_at);
@@ -95,6 +98,7 @@ impl Store {
                     fence: fence.map(|fence| fence.id.clone()),
                     place: Place {
                         name: fence.map(|fence| fence.name.clone()),
+                        address: address_at(&names, lat, lng),
                         lat: fence.map_or(stay.lat, |fence| fence.lat),
                         lng: fence.map_or(stay.lng, |fence| fence.lng),
                         visits: 0,

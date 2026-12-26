@@ -6,6 +6,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 
+use crate::place_names::address_at;
 use crate::{Result, Store};
 
 /// Lower values of `defender_mode` mean that guard mode is off.
@@ -22,7 +23,7 @@ pub struct StateDetail {
     pub end_range_km: Option<f64>,
     pub lat: Option<f64>,
     pub lng: Option<f64>,
-    /// Name of the geofence.
+    /// Name of the geofence, otherwise the address.
     pub place: Option<String>,
     /// The odometer went on, so the car was driven without being seen.
     pub moved: bool,
@@ -58,6 +59,7 @@ impl Store {
         let since = states.first().map_or(i64::MAX, |state| state.start_at);
         let positions = self.read_positions_since(profile, vehicle_id, since)?;
         let fences = self.list_geofences(profile, vehicle_id)?;
+        let names = self.place_names(profile, vehicle_id)?;
         let mut stmt = self.conn.prepare(
             "SELECT sampled_at, json_extract(details, '$.defender') FROM positions
              WHERE profile = ?1 AND vehicle_id = ?2 AND sampled_at >= ?3
@@ -102,7 +104,9 @@ impl Store {
                     end_range_km: last.and_then(|pos| pos.range_km),
                     lat,
                     lng,
-                    place: match_geofence(&fences, lat, lng).map(|fence| fence.name.clone()),
+                    place: match_geofence(&fences, lat, lng)
+                        .map(|fence| fence.name.clone())
+                        .or_else(|| address_at(&names, lat, lng)),
                     moved: km(first)
                         .zip(km(last))
                         .is_some_and(|(first, last)| last > first),

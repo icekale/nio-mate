@@ -78,6 +78,17 @@ pub fn map_coords_from_gcj02(lat: f64, lng: f64) -> (f64, f64) {
     (wgs_lat, wgs_lng)
 }
 
+/// The way back, for services that expect GCJ-02.
+pub fn map_coords_to_gcj02(lat: f64, lng: f64) -> (f64, f64) {
+    let (mut gcj_lat, mut gcj_lng) = (lat, lng);
+    for _ in 0..2 {
+        let (back_lat, back_lng) = map_coords_from_gcj02(gcj_lat, gcj_lng);
+        gcj_lat += lat - back_lat;
+        gcj_lng += lng - back_lng;
+    }
+    (gcj_lat, gcj_lng)
+}
+
 fn num(value: Option<&Value>) -> Option<f64> {
     value.and_then(Value::as_f64).filter(|v| v.is_finite())
 }

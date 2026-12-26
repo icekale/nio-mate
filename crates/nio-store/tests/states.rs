@@ -1,4 +1,5 @@
-use nio_store::Store;
+use nio_store::place_names::PlaceName;
+use nio_store::{CapacityChange, CarSettingsPatch, Store};
 use serde_json::json;
 
 const NOON: i64 = 1_772_337_600_000; // 2026-03-01 12:00 in Shanghai
@@ -48,5 +49,70 @@ fn a_stay_shows_its_battery_loss_and_guard_mode_until_the_car_sets_off() {
             (Some(70.0), Some(60.0), true, None),
         ]
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn parking_spots_are_named_once_and_the_name_reaches_trips_and_stays() {
+    let (store, dir) = store("names");
+    let fence = json!({"name": "Home", "lat": 31.0, "lng": 121.5, "radiusM": 200});
+    let fence = serde_json::from_value(fence).unwrap();
+    store.create_geofence("p", "v", &fence, "g", 1).unwrap();
+    record(&store, NOON, 2.0, 31.0, 80.0, 100.0);
+    record(&store, NOON + HOUR, 1.0, 31.01, 80.0, 100.0);
+    record(&store, NOON + HOUR + 60_000, 1.0, 31.2, 75.0, 120.0);
+    record(&store, NOON + 2 * HOUR, 2.0, 31.3, 74.0, 130.0);
+    let next = |now| store.next_unnamed_place("p", "v", now).unwrap();
+    // Neither the geofence nor the points along the way are looked up.
+    let (lat, lng) = next(NOON + 3 * HOUR).unwrap();
+    assert_eq!((lat, lng), (31.3, 121.5));
+    assert_eq!(next(NOON + 30 * 24 * HOUR), None);
+    let name = "上海市嘉定区".to_string();
+    store
+        .save_place_name("p", "v", PlaceName { lat, lng, name }, NOON)
+        .unwrap();
+    assert_eq!(next(NOON + 3 * HOUR), None);
+    let drive = &store.labelled_drives("p", "v", 10).unwrap()[0];
+    assert_eq!(drive.start_place.as_deref(), Some("Home"));
+    assert_eq!(drive.end_address.as_deref(), Some("上海市嘉定区"));
+    let states = store.vehicle_state_details("p", "v").unwrap();
+    assert_eq!(states[2].place.as_deref(), Some("上海市嘉定区"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_battery_of_another_size_counts_from_the_day_it_was_fitted() {
+    let (store, dir) = store("capacity");
+    let day = 24 * HOUR;
+    for start in [NOON, NOON + 2 * day] {
+        record(&store, start, 1.0, 31.0, 80.0, 100.0);
+        record(&store, start + HOUR, 1.0, 31.2, 70.0, 130.0);
+        record(&store, start + 2 * HOUR, 3.0, 31.2, 50.0, 130.0);
+        record(&store, start + 2 * HOUR + 60_000, 3.0, 31.2, 60.0, 130.0);
+        record(&store, start + 3 * HOUR, 2.0, 31.2, 60.0, 130.0);
+    }
+    store
+        .sync_energy_from_positions("p", "v", None, NOON)
+        .unwrap();
+    let save = |from: &str| {
+        let patch = CarSettingsPatch {
+            usable_kwh: Some(Some(70.0)),
+            capacity_changes: Some(vec![CapacityChange {
+                from: from.into(),
+                usable_kwh: 100.0,
+            }]),
+            ..Default::default()
+        };
+        store.save_car_settings("p", "v", &patch, NOON)
+    };
+    assert!(save("2026-3-3").is_err());
+    save("2026-03-03").unwrap();
+    // Newest first: 10 % of 100 kWh, then 10 % of 70 kWh.
+    let drives = store.list_drives("p", "v", None).unwrap();
+    let used: Vec<_> = drives.iter().map(|drive| drive.energy_kwh).collect();
+    assert_eq!(used, [Some(10.0), Some(7.0)]);
+    let charges = store.list_energy_sessions("p", "v", None).unwrap().sessions;
+    let charged: Vec<_> = charges.iter().map(|charge| charge.energy_kwh).collect();
+    assert_eq!(charged, [Some(10.0), Some(7.0)]);
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -125,7 +125,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | `geofence_rules` | 围栏的分时电价与停车规则 | PK (`geofence_id`) | — |
 | `drive_labels` | 手动设置的行程分类与备注 | PK (`drive_id`) | — |
 | `drive_rules` | 行程自动分类规则 | PK (`profile`, `vehicle_id`) | — |
-| `vehicle_documents` | 车主为一辆车填写的内容，每项一份 JSON：`parking_spot`（车位）、`journeys`（旅途） | PK (`profile`, `vehicle_id`, `name`) | 无 |
+| `vehicle_documents` | 车主为一辆车填写的内容，每项一份 JSON：`parking_spot`（车位）、`journeys`（旅途）、`place_names`（后台查询到的停车地点名称） | PK (`profile`, `vehicle_id`, `name`) | 无 |
 | `energy_backfill_state` | 零会话 scope 的回填指纹 | PK (`profile`, `vehicle_id`) | 无 |
 
 ### 4.1 `checkin_records`
@@ -305,7 +305,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | 3 | `settings` | TEXT | NOT NULL | `CarSettings` JSON 序列化文本 |
 | 4 | `updated_at` | INTEGER | 可空 | 最后保存时间 epoch ms |
 
-语义：`CarSettings` JSON 形状为 `{ "usableKwh": number | null, "lfpBattery": boolean, "preferredRange": "rated" | "ideal", "updatedAt": number | null }`；列 `updated_at` 与 JSON 内 `updatedAt` 同步为保存时的 `Date.now()`。`readCarSettings(profile, vehicleId)` 读取时：无行或 JSON 解析失败返回兜底 `{ usableKwh: null, lfpBattery: false, preferredRange: "rated", updatedAt: null }`；`usableKwh` 仅在值为 `number` 时保留，`lfpBattery = Boolean(...)`，`preferredRange` 仅 `"ideal"` 保留否则 `"rated"`，`updatedAt` 取列值。`saveCarSettings` 先读取合并 patch，再以 `ON CONFLICT(profile, vehicle_id)` 覆盖 `settings` 与 `updated_at`。补能 / 行程在 `usableKwh` 为有限正数时用作可用电池容量，否则使用 `DEFAULT_USABLE_KWH = 75`。
+语义：`CarSettings` JSON 形状为 `{ "usableKwh": number | null, "capacityChanges": [{ "from": "YYYY-MM-DD", "usableKwh": number }], "lfpBattery": boolean, "preferredRange": "rated" | "ideal", "updatedAt": number | null }`；列 `updated_at` 与 JSON 内 `updatedAt` 同步为保存时的 `Date.now()`。`readCarSettings(profile, vehicleId)` 读取时：无行或 JSON 解析失败返回兜底 `{ usableKwh: null, lfpBattery: false, preferredRange: "rated", updatedAt: null }`；`usableKwh` 仅在值为 `number` 时保留，`lfpBattery = Boolean(...)`，`preferredRange` 仅 `"ideal"` 保留否则 `"rated"`，`updatedAt` 取列值。`saveCarSettings` 先读取合并 patch，再以 `ON CONFLICT(profile, vehicle_id)` 覆盖 `settings` 与 `updated_at`。补能 / 行程在 `usableKwh` 为有限正数时用作可用电池容量，否则使用 `DEFAULT_USABLE_KWH = 75`；`capacityChanges` 按日期升序保存，从该日（上海时区）0 点开始的行程和补能改用对应容量。两者任一变化时重算该车全部行程和补能电量。
 
 ### 4.11 `global_settings`
 

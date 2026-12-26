@@ -46,6 +46,7 @@ fn settings_round_trip_and_partial_patch() {
             "shadow",
             "v1",
             &CarSettingsPatch {
+                capacity_changes: None,
                 usable_kwh: Some(Some(82.5)),
                 lfp_battery: Some(true),
                 preferred_range: Some("ideal".into()),

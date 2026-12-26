@@ -1,6 +1,7 @@
 use crate::server::{WorkspaceHandler, WorkspaceRequest, WorkspaceResponse};
 use nio_store::{
-    CarSettingsPatch, EnergyKind, EnergyListQuery, EnergySummaryQuery, GlobalSettingsPatch, Store,
+    CapacityChange, CarSettingsPatch, EnergyKind, EnergyListQuery, EnergySummaryQuery,
+    GlobalSettingsPatch, Store,
 };
 use serde_json::{json, Value};
 use std::future::Future;
@@ -185,6 +186,17 @@ fn parse_car_patch(map: &serde_json::Map<String, Value>) -> CarSettingsPatch {
         if value.is_finite() && value > 0.0 && value < 1000.0 {
             patch.usable_kwh = Some(Some(value));
         }
+    }
+    if let Some(value) = map.get("capacityChanges") {
+        // An unreadable list becomes an invalid entry, which saving refuses.
+        let invalid = || {
+            vec![CapacityChange {
+                from: String::new(),
+                usable_kwh: 0.0,
+            }]
+        };
+        let changes = serde_json::from_value(value.clone());
+        patch.capacity_changes = Some(changes.unwrap_or_else(|_| invalid()));
     }
     if let Some(value) = map.get("lfpBattery").and_then(Value::as_bool) {
         patch.lfp_battery = Some(value);

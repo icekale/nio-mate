@@ -25,6 +25,10 @@ export interface DriveRecord {
   energyKwh: number | null;
   outsideTempAvg: number | null;
   insideTempAvg: number | null;
+  startPlace?: string | null;
+  endPlace?: string | null;
+  startAddress?: string | null;
+  endAddress?: string | null;
 }
 
 export interface EnergySessionRecord {
@@ -68,7 +72,7 @@ export interface VehicleStateRecord {
   endRangeKm: number | null;
   lat: number | null;
   lng: number | null;
-  /** 围栏名称 */
+  /** 围栏名称，没有围栏时为查询到的地名 */
   place: string | null;
   /** 停放期间里程增加，说明中间漏记了行驶 */
   moved: boolean;
@@ -154,7 +158,7 @@ export function buildTimeline(
       avgSpeedKmh: drive.avgSpeedKmh,
       maxSpeedKmh: drive.maxSpeedKmh,
       title: "驾驶",
-      subtitle: null,
+      subtitle: driveRoute(drive),
       cost: null,
       currency: "CNY",
       orderNo: null,
@@ -231,6 +235,13 @@ export function buildTimeline(
   }
   items.sort((a, b) => b.startAt - a.startAt || a.key.localeCompare(b.key));
   return items;
+}
+
+/** 行程的起点和终点，两端都没有名称时为 null */
+export function driveRoute(drive: DriveRecord): string | null {
+  const start = drive.startPlace ?? drive.startAddress;
+  const end = drive.endPlace ?? drive.endAddress;
+  return start || end ? `${start || "未知地点"} → ${end || "未知地点"}` : null;
 }
 
 /** 停放期间掉的电量（百分点）；漏记了行驶或电量反而增加时为 null */

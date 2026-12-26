@@ -54,7 +54,7 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
     if (!places) return;
     setFound(Object.fromEntries(places.flatMap((place, i) => {
       const point = gcj(place);
-      const known = getCachedGeocode(point.lat, point.lng);
+      const known = place.address ?? getCachedGeocode(point.lat, point.lng);
       return known ? [[i, known]] : [];
     })));
   }, [places]);

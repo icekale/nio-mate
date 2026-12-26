@@ -8,6 +8,30 @@ use crate::scope::canonical_profile;
 
 /// Matches `DEFAULT_USABLE_KWH` in `scripts/vehicle-log.ts`.
 pub const DEFAULT_USABLE_KWH: f64 = 75.0;
+/// Usable battery capacity over time: a swap station can hand out a pack of another size.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Capacity {
+    pub base: f64,
+    /// Start of each later capacity, in ascending order.
+    pub changes: Vec<(i64, f64)>,
+}
+
+impl Capacity {
+    pub fn at(&self, ts: i64) -> f64 {
+        let current = self.changes.iter().rev().find(|(from, _)| *from <= ts);
+        current.map_or(self.base, |(_, kwh)| *kwh)
+    }
+}
+
+impl From<f64> for Capacity {
+    fn from(base: f64) -> Self {
+        Self {
+            base,
+            changes: Vec::new(),
+        }
+    }
+}
+
 /// Two consecutive driving samples further apart than this start a new drive.
 const EDGE_GAP_MS: i64 = 2 * 60 * 60 * 1000;
 /// Legs shorter than this are treated as GPS jitter once the drive has moved.
@@ -147,7 +171,11 @@ fn avg(values: impl Iterator<Item = Option<f64>>) -> Option<f64> {
     }
 }
 
-pub fn build_drives(positions: &[VehicleLogPosition], usable_kwh: f64) -> Vec<DriveRecord> {
+pub fn build_drives(
+    positions: &[VehicleLogPosition],
+    capacity: impl Into<Capacity>,
+) -> Vec<DriveRecord> {
+    let capacity = &capacity.into();
     let mut sorted: Vec<&VehicleLogPosition> = positions.iter().collect();
     sorted.sort_by_key(|pos| pos.ts);
     let mut drives = Vec::new();
@@ -156,7 +184,7 @@ pub fn build_drives(positions: &[VehicleLogPosition], usable_kwh: f64) -> Vec<Dr
     fn flush(
         current: &mut Vec<&VehicleLogPosition>,
         drives: &mut Vec<DriveRecord>,
-        usable_kwh: f64,
+        capacity: &Capacity,
     ) {
         if current.len() >= 2 {
             let first = current[0];
@@ -191,7 +219,7 @@ pub fn build_drives(positions: &[VehicleLogPosition], usable_kwh: f64) -> Vec<Dr
                 let duration_min = std::cmp::max(1, js_round(duration_ms as f64 / 60_000.0) as i64);
                 let energy_kwh = match (first.soc, last.soc) {
                     (Some(start), Some(end)) if start > end => {
-                        Some(((start - end) / 100.0) * usable_kwh)
+                        Some(((start - end) / 100.0) * capacity.at(first.ts))
                     }
                     _ => None,
                 };
@@ -237,15 +265,15 @@ pub fn build_drives(positions: &[VehicleLogPosition], usable_kwh: f64) -> Vec<Dr
         if pos.vehicle_state == Some(1.0) {
             if let Some(prev) = current.last() {
                 if pos.ts - prev.ts > EDGE_GAP_MS {
-                    flush(&mut current, &mut drives, usable_kwh);
+                    flush(&mut current, &mut drives, capacity);
                 }
             }
             current.push(pos);
         } else if !current.is_empty() {
-            flush(&mut current, &mut drives, usable_kwh);
+            flush(&mut current, &mut drives, capacity);
         }
     }
-    flush(&mut current, &mut drives, usable_kwh);
+    flush(&mut current, &mut drives, capacity);
     drives
 }
 

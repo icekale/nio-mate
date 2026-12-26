@@ -2,6 +2,7 @@ import type { ServiceOrder } from "./change";
 
 export interface Place {
   name: string | null;
+  address: string | null;
   lat: number;
   lng: number;
   visits: number;

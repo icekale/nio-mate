@@ -1,11 +1,18 @@
 //! Settings repositories mirroring `readCarSettings` / `saveCarSettings` and
 //! `readGlobalSettings` / `saveGlobalSettings` in `scripts/vehicle-log.ts`.
 
+use nio_core::{day_bounds_from_key, Capacity, DEFAULT_USABLE_KWH, SHANGHAI_OFFSET_MS};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{Result, Store};
+
+/// Start of a `YYYY-MM-DD` day; the fixed length keeps such days in order when sorted as text.
+fn day_start(day: &str) -> Option<i64> {
+    let bounds = day_bounds_from_key(day, SHANGHAI_OFFSET_MS)?;
+    (day.len() == 10).then_some(bounds.0)
+}
 
 fn double_option<'de, D, T>(deserializer: D) -> std::result::Result<Option<Option<T>>, D::Error>
 where
@@ -27,10 +34,20 @@ pub(crate) fn js_truthy(value: &Value) -> bool {
     }
 }
 
+/// The car has had a battery of another size since this day.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapacityChange {
+    /// `YYYY-MM-DD` in China.
+    pub from: String,
+    pub usable_kwh: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CarSettings {
     pub usable_kwh: Option<f64>,
+    pub capacity_changes: Vec<CapacityChange>,
     pub lfp_battery: bool,
     pub preferred_range: String,
     pub updated_at: Option<i64>,
@@ -40,6 +57,7 @@ impl Default for CarSettings {
     fn default() -> Self {
         Self {
             usable_kwh: None,
+            capacity_changes: Vec::new(),
             lfp_battery: false,
             preferred_range: "rated".to_string(),
             updated_at: None,
@@ -52,6 +70,8 @@ impl Default for CarSettings {
 pub struct CarSettingsPatch {
     #[serde(default, deserialize_with = "double_option")]
     pub usable_kwh: Option<Option<f64>>,
+    #[serde(default)]
+    pub capacity_changes: Option<Vec<CapacityChange>>,
     #[serde(default)]
     pub lfp_battery: Option<bool>,
     #[serde(default)]
@@ -111,6 +131,10 @@ impl Store {
         };
         Ok(CarSettings {
             usable_kwh: object.get("usableKwh").and_then(Value::as_f64),
+            capacity_changes: object
+                .get("capacityChanges")
+                .and_then(|value| serde_json::from_value(value.clone()).ok())
+                .unwrap_or_default(),
             lfp_battery: object.get("lfpBattery").is_some_and(js_truthy),
             preferred_range: if object.get("preferredRange").and_then(Value::as_str)
                 == Some("ideal")
@@ -131,7 +155,23 @@ impl Store {
         now: i64,
     ) -> Result<CarSettings> {
         let existing = self.read_car_settings(profile, vehicle_id)?;
+        let mut capacity_changes = patch
+            .capacity_changes
+            .clone()
+            .unwrap_or_else(|| existing.capacity_changes.clone());
+        capacity_changes.sort_by(|a, b| a.from.cmp(&b.from));
+        let valid = |change: &CapacityChange| {
+            change.usable_kwh > 0.0
+                && change.usable_kwh < 1000.0
+                && day_start(&change.from).is_some()
+        };
+        if capacity_changes.len() > 100 || !capacity_changes.iter().all(valid) {
+            return Err(crate::StoreError::Invalid(
+                "请填写每次更换电池的日期和容量".to_string(),
+            ));
+        }
         let next = CarSettings {
+            capacity_changes,
             usable_kwh: match patch.usable_kwh {
                 Some(value) => value,
                 None => existing.usable_kwh,
@@ -152,10 +192,26 @@ impl Store {
                 settings = excluded.settings, updated_at = excluded.updated_at",
             params![profile, vehicle_id, raw, next.updated_at],
         )?;
-        if next.usable_kwh != existing.usable_kwh {
+        if (next.usable_kwh, &next.capacity_changes)
+            != (existing.usable_kwh, &existing.capacity_changes)
+        {
             self.rebuild_derived(profile, vehicle_id)?;
+            self.sync_energy_from_positions(profile, vehicle_id, None, now)?;
+            self.sync_swap_orders_from_db(profile, vehicle_id, now)?;
         }
         Ok(next)
+    }
+
+    pub(crate) fn read_capacity(&self, profile: &str, vehicle_id: &str) -> Result<Capacity> {
+        let settings = self.read_car_settings(profile, vehicle_id)?;
+        let usable = settings.usable_kwh.filter(|kwh| *kwh > 0.0);
+        let changes = settings.capacity_changes.iter();
+        Ok(Capacity {
+            base: usable.unwrap_or(DEFAULT_USABLE_KWH),
+            changes: changes
+                .filter_map(|change| Some((day_start(&change.from)?, change.usable_kwh)))
+                .collect(),
+        })
     }
 
     pub fn read_global_settings(&self) -> Result<GlobalSettings> {
