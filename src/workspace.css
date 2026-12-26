@@ -252,6 +252,7 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .statistics { display: grid; gap: 14px; --stat-charge: #00a3a3; --stat-swap: #b45309; }
 .statistics h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .stat-note { font-size: 12px; color: var(--muted); }
+.statistics > .stat-note { margin: 0; }
 .stat-tiles { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .stat-tiles > div, .stat-chart, .stat-table { background: var(--card); border: 1px solid var(--stroke); border-radius: var(--radius-card); }
 .stat-tiles > div { padding: 14px 16px; }
