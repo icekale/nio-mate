@@ -165,10 +165,9 @@ async fn cars_and_trips_reach_the_broker_until_it_is_switched_off() {
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
-            panic!(
-                "{topic} with {needle} never came: {:?}",
-                log.lock().unwrap()
-            );
+            let topics = log.lock().unwrap();
+            let topics: Vec<_> = topics.iter().map(|(at, ..)| at).collect();
+            panic!("{topic} with {needle} never came: {topics:?}");
         }
     };
     let (retained, sent) = wait(format!("nio_mate/cars/{car}/state"), "parked").await;

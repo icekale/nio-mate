@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -549,17 +549,43 @@ fn collect(
     out
 }
 
-async fn publish(client: &AsyncClient, topic: String, retain: bool, body: &Value) -> bool {
-    let bytes = match body {
-        Value::Null => Vec::new(),
-        Value::String(text) => text.clone().into_bytes(),
-        body => body.to_string().into_bytes(),
-    };
-    let sent = client.publish(topic, QoS::AtLeastOnce, retain, bytes);
-    sent.await.is_ok()
+/// The connection to one broker.
+struct Link {
+    settings: Settings,
+    client: AsyncClient,
+    online: Arc<AtomicBool>,
+    sent: AtomicU64,
+    confirmed: Arc<AtomicU64>,
+    task: tokio::task::JoinHandle<()>,
 }
 
-fn connect(settings: &Settings, data_dir: &Path) -> (AsyncClient, rumqttc::EventLoop) {
+impl Link {
+    async fn publish(&self, topic: String, retain: bool, body: &Value) {
+        let bytes = match body {
+            Value::Null => Vec::new(),
+            Value::String(text) => text.clone().into_bytes(),
+            body => body.to_string().into_bytes(),
+        };
+        let sent = self.client.publish(topic, QoS::AtLeastOnce, retain, bytes);
+        if sent.await.is_ok() {
+            self.sent.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Hanging up while confirmations are on their way can cost the broker the last messages.
+    async fn close(self) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while self.confirmed.load(Ordering::SeqCst) < self.sent.load(Ordering::SeqCst)
+            && tokio::time::Instant::now() < deadline
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let _ = self.client.disconnect().await;
+        let _ = tokio::time::timeout(Duration::from_secs(2), self.task).await;
+    }
+}
+
+fn connect(settings: Settings, data_dir: &Path) -> Link {
     // Stable, different for every installation, and says nothing about the owner.
     let own = sha256_hex(&format!("{}:{}", data_dir.display(), std::process::id()));
     let mut options = MqttOptions::new(
@@ -577,20 +603,46 @@ fn connect(settings: &Settings, data_dir: &Path) -> (AsyncClient, rumqttc::Event
     if settings.tls {
         options.set_transport(Transport::Tls(TlsConfiguration::default()));
     }
-    AsyncClient::new(options, 200)
+    let (client, mut events) = AsyncClient::new(options, 200);
+    let online = Arc::new(AtomicBool::new(false));
+    let confirmed = Arc::new(AtomicU64::new(0));
+    let (up, count) = (online.clone(), confirmed.clone());
+    let task = tokio::spawn(async move {
+        let mut warned = false;
+        loop {
+            match events.poll().await {
+                Ok(Event::Incoming(Packet::ConnAck(_))) => up.store(true, Ordering::SeqCst),
+                Ok(Event::Incoming(Packet::PubAck(_))) => {
+                    count.fetch_add(1, Ordering::SeqCst);
+                }
+                Ok(Event::Outgoing(rumqttc::Outgoing::Disconnect)) => return,
+                Ok(_) => {}
+                Err(err) => {
+                    up.store(false, Ordering::SeqCst);
+                    if !warned {
+                        eprintln!("[mqtt] 连接中断，稍后重试: {err}");
+                        warned = true;
+                    }
+                    tokio::time::sleep(Duration::from_secs(15)).await;
+                }
+            }
+        }
+    });
+    Link {
+        settings,
+        client,
+        online,
+        sent: AtomicU64::new(0),
+        confirmed,
+        task,
+    }
 }
 
 /// Runs until aborted. Reads the settings again all the time, so changes apply at once.
 pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
     let db_dir = data_dir.join("data");
-    let mut link: Option<(
-        Settings,
-        AsyncClient,
-        Arc<AtomicBool>,
-        tokio::task::JoinHandle<()>,
-    )> = None;
+    let mut link: Option<Link> = None;
     let mut feeds: BTreeMap<String, CarFeed> = BTreeMap::new();
-    let mut warned = false;
     loop {
         tokio::time::sleep(TICK).await;
         let account = {
@@ -612,58 +664,36 @@ pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
                 value.or_else(|| std::env::var(key).ok())
             })
         });
-        if link.as_ref().map(|(current, ..)| current) != settings.as_ref() {
-            if let Some((old, client, _, task)) = link.take() {
+        if link.as_ref().map(|link| &link.settings) != settings.as_ref() {
+            if let Some(old) = link.take() {
                 // Switched off or changed: take back what the broker keeps for new listeners.
                 for (id, feed) in &feeds {
                     for (topic, _) in &feed.discovery {
-                        publish(&client, topic.clone(), true, &Value::Null).await;
+                        old.publish(topic.clone(), true, &Value::Null).await;
                     }
-                    let topic = old.car_topic(id, "availability");
-                    publish(&client, topic, true, &json!("offline")).await;
+                    let topic = old.settings.car_topic(id, "availability");
+                    old.publish(topic, true, &json!("offline")).await;
                 }
-                publish(&client, old.service_topic(), true, &json!("offline")).await;
-                let _ = client.disconnect().await;
-                let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+                let topic = old.settings.service_topic();
+                old.publish(topic, true, &json!("offline")).await;
+                old.close().await;
             }
             feeds.clear();
-            if let Some(settings) = settings {
-                let (client, mut events) = connect(&settings, &data_dir);
-                let online = Arc::new(AtomicBool::new(false));
-                let up = online.clone();
-                let task = tokio::spawn(async move {
-                    loop {
-                        match events.poll().await {
-                            Ok(Event::Incoming(Packet::ConnAck(_))) => {
-                                up.store(true, Ordering::SeqCst)
-                            }
-                            Ok(Event::Outgoing(rumqttc::Outgoing::Disconnect)) => return,
-                            Ok(_) => {}
-                            Err(err) => {
-                                up.store(false, Ordering::SeqCst);
-                                if !warned {
-                                    eprintln!("[mqtt] 连接中断，稍后重试: {err}");
-                                    warned = true;
-                                }
-                                tokio::time::sleep(Duration::from_secs(15)).await;
-                            }
-                        }
-                    }
-                });
-                link = Some((settings, client, online, task));
-            }
+            link = settings.map(|settings| connect(settings, &data_dir));
             continue;
         }
-        let (Some((settings, client, online, _)), Some((profile, cars))) = (&link, account) else {
+        let (Some(link), Some((profile, cars))) = (&link, account) else {
             continue;
         };
-        if !online.load(Ordering::SeqCst) {
+        let settings = &link.settings;
+        if !link.online.load(Ordering::SeqCst) {
             // The broker may have forgotten everything by the time it is back.
             feeds.clear();
             continue;
         }
         if feeds.is_empty() {
-            publish(client, settings.service_topic(), true, &json!("online")).await;
+            link.publish(settings.service_topic(), true, &json!("online"))
+                .await;
         }
         let gone = feeds.keys().filter(|id| {
             let id = id.as_str();
@@ -675,10 +705,10 @@ pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
                 .map(|feed| feed.discovery)
                 .unwrap_or_default()
             {
-                publish(client, topic, true, &Value::Null).await;
+                link.publish(topic, true, &Value::Null).await;
             }
             let topic = settings.car_topic(&id, "availability");
-            publish(client, topic, true, &json!("offline")).await;
+            link.publish(topic, true, &json!("offline")).await;
         }
         for car in cars {
             let id = vehicle_key(&profile, &car.id);
@@ -697,7 +727,7 @@ pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
                     Some(topic) => topic.to_string(),
                     None => settings.car_topic(&id, &leaf),
                 };
-                publish(client, topic, retain, &body).await;
+                link.publish(topic, retain, &body).await;
             }
             feeds.insert(id, feed);
         }
