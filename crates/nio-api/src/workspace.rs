@@ -293,6 +293,18 @@ impl StoreWorkspace {
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
         }
+        if path == "/api/statistics" {
+            if method != "GET" {
+                return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+            }
+            let statistics = store
+                .ensure_energy_backfilled(profile, vehicle, now_ms())
+                .and_then(|_| store.vehicle_statistics(profile, vehicle));
+            return match statistics {
+                Ok(statistics) => json_response(200, json!({"ok": true, "statistics": statistics})),
+                Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
         if path == "/api/energy-summary" {
             if method != "GET" {
                 return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
