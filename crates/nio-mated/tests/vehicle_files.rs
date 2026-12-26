@@ -224,3 +224,35 @@ async fn a_backup_brings_trips_charges_and_places_to_a_new_installation() {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+fn charging_details_outlive_the_raw_snapshots() {
+    let (root, db) = temp_db();
+    {
+        // A database from before the column existed.
+        let old = Store::open_data_dir(&db).unwrap();
+        let drop = "ALTER TABLE positions DROP COLUMN details";
+        old.connection().execute_batch(drop).unwrap();
+    }
+    let store = Store::open_data_dir(&db).unwrap();
+    let payload = json!({"result_code": "success", "data": {"vehicle_id": "v1", "status": {
+        "soc_status": {"soc": 60, "remaining_range": 300, "charge_state": 1, "charging_power": 7000,
+            "charging_voltage": 381.5, "charging_current": 18.5, "sample_time": T0},
+        "exterior_status": {"mileage": 1000, "vehicle_state": 2},
+        "position_status": {"latitude": 31.2, "longitude": 121.5},
+        "offcar_mode_status": {"defender_mode": 2}
+    }}});
+    persist_vehicle(&store, &root.join("v1"), "p1", "v1", &payload, "status", T0).unwrap();
+    store
+        .prune_vehicle_snapshots(T0 + 100 * 86_400_000)
+        .unwrap();
+    let count = |sql: &str| -> i64 {
+        let db = store.connection();
+        db.query_row(sql, [], |row| row.get(0)).unwrap()
+    };
+    assert_eq!(count("SELECT COUNT(*) FROM vehicle_snapshots"), 0);
+    let kept = "SELECT COUNT(*) FROM positions WHERE json_extract(details, '$.voltage') = 381.5
+        AND json_extract(details, '$.current') = 18.5 AND json_extract(details, '$.defender') = 2";
+    assert_eq!(count(kept), 1);
+    std::fs::remove_dir_all(root).unwrap();
+}

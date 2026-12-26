@@ -392,7 +392,7 @@ impl StoreWorkspace {
             }
         }
         if path == "/api/vehicle-states" && method == "GET" {
-            return match store.list_vehicle_states(profile, vehicle, None) {
+            return match store.vehicle_state_details(profile, vehicle) {
                 Ok(states) => json_response(200, json!({"ok": true, "states": states})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };

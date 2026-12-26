@@ -111,6 +111,35 @@ pub fn reading_from_payload(payload: &Value) -> Value {
     })
 }
 
+/// Readings of one sample without a column of their own, kept for as long as the position.
+fn sample_details(payload: &Value) -> Value {
+    let read = |block: &str, key: &str| {
+        let value = payload.pointer(&format!("/data/status/{block}/{key}"));
+        value.filter(|value| value.is_number() || value.is_boolean())
+    };
+    let mut fields = vec![
+        ("defender", "offcar_mode_status", "defender_mode"),
+        ("camping", "offcar_mode_status", "camping_mode"),
+        ("pet", "offcar_mode_status", "pet_mode"),
+        ("powerHold", "offcar_mode_status", "power_hold_mode"),
+        ("climate", "hvac_status", "air_conditioner_on"),
+        ("batteryHeating", "heating_status", "btry_warm_up_sts"),
+    ];
+    if read("soc_status", "charge_state").and_then(Value::as_f64) == Some(1.0) {
+        fields.extend([
+            ("voltage", "soc_status", "charging_voltage"),
+            ("current", "soc_status", "charging_current"),
+            ("chargerType", "soc_status", "charger_type"),
+            ("minutesLeft", "soc_status", "estimate_charge_time"),
+        ]);
+    }
+    fields
+        .into_iter()
+        .filter_map(|(name, block, key)| Some((name.to_string(), read(block, key)?.clone())))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
 /// Mirrors `persistVehicle` in `scripts/fetch-vehicle.ts`: validate SOC, write
 /// `vehicle.json` / `history.json` / `last-fetch.json`, record the position/snapshot and
 /// sync energy sessions for the last 7 days.
@@ -185,6 +214,10 @@ pub fn persist_vehicle(
             outside_temp: Some(snapshot.outside_temp),
             software_version: software,
         })
+        .map_err(|e| e.to_string())?;
+    let details = sample_details(payload);
+    store
+        .record_sample_details(profile, vehicle_id, snapshot.ts, &details)
         .map_err(|e| e.to_string())?;
     store
         .record_vehicle_snapshot(

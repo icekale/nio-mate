@@ -62,6 +62,18 @@ export interface VehicleStateRecord {
   state: string;
   startAt: number;
   endAt: number | null;
+  startSoc: number | null;
+  endSoc: number | null;
+  startRangeKm: number | null;
+  endRangeKm: number | null;
+  lat: number | null;
+  lng: number | null;
+  /** 围栏名称 */
+  place: string | null;
+  /** 停放期间里程增加，说明中间漏记了行驶 */
+  moved: boolean;
+  /** null 表示没有记录 */
+  guarded: boolean | null;
 }
 
 export interface TimelineItem {
@@ -90,6 +102,7 @@ export interface TimelineItem {
   longitude: number | null;
   drive: DriveRecord | null;
   session: EnergySessionRecord | null;
+  parked: VehicleStateRecord | null;
 }
 
 interface ApiPayload<T> {
@@ -150,6 +163,7 @@ export function buildTimeline(
       longitude: drive.endLng ?? drive.startLng,
       drive,
       session: null,
+      parked: null,
     });
   }
   for (const session of sessions) {
@@ -181,6 +195,7 @@ export function buildTimeline(
       longitude: session.lng,
       drive: null,
       session,
+      parked: null,
     });
   }
   for (const state of states) {
@@ -192,29 +207,44 @@ export function buildTimeline(
       startAt: state.startAt,
       endAt: state.endAt,
       durationMin: minutesBetween(state.startAt, state.endAt),
-      startSoc: null,
-      endSoc: null,
-      startRangeKm: null,
-      endRangeKm: null,
+      startSoc: state.startSoc,
+      endSoc: state.endSoc,
+      startRangeKm: state.startRangeKm,
+      endRangeKm: state.endRangeKm,
       distanceKm: null,
       energyKwh: null,
       maxPowerW: null,
       avgSpeedKmh: null,
       maxSpeedKmh: null,
       title: "停车",
-      subtitle: null,
+      subtitle: state.place,
       cost: null,
       currency: "CNY",
       orderNo: null,
       address: null,
-      latitude: null,
-      longitude: null,
+      latitude: state.lat,
+      longitude: state.lng,
       drive: null,
       session: null,
+      parked: state,
     });
   }
   items.sort((a, b) => b.startAt - a.startAt || a.key.localeCompare(b.key));
   return items;
+}
+
+/** 停放期间掉的电量（百分点）；漏记了行驶或电量反而增加时为 null */
+export function parkedLoss(state: VehicleStateRecord): number | null {
+  if (state.moved || state.startSoc == null || state.endSoc == null) return null;
+  const loss = state.startSoc - state.endSoc;
+  return loss >= 0 ? loss : null;
+}
+
+/** 平均每天掉多少电；电量只精确到 0.5%，停不满 12 小时算不准 */
+export function parkedLossPerDay(state: VehicleStateRecord): number | null {
+  const loss = parkedLoss(state);
+  const minutes = minutesBetween(state.startAt, state.endAt);
+  return loss !== null && minutes !== null && minutes >= 12 * 60 ? loss / minutes * 1440 : null;
 }
 
 export function minutesBetween(startAt: number, endAt: number | null): number | null {
@@ -293,7 +323,7 @@ export function fmtMoney(value: number | null, currency: string): string {
 
 export function fmtSocChange(start: number | null, end: number | null): string {
   if (start == null && end == null) return "—";
-  const a = start == null ? "—" : `${Math.round(start)}%`;
-  const b = end == null ? "—" : `${Math.round(end)}%`;
-  return `${a} → ${b}`;
+  // 车辆上报的电量精确到 0.5%
+  const text = (soc: number | null) => soc == null ? "—" : `${Math.round(soc * 10) / 10}%`;
+  return `${text(start)} → ${text(end)}`;
 }

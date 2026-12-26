@@ -259,7 +259,7 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 车位 | `/api/parking-spot`（GET / PUT / DELETE） | 仅 Rust 核心 | PUT `{ spot (≤80 字), photo? (JPEG data URL，≤1.5 MB) }`；GET 返回 `spot`，车辆移动后 `moved` 为 true。 |
 | 旅途 | `/api/journeys`（GET / PUT） | 仅 Rust 核心 | `{ journeys: [{ id, name (1–40 字), from, to (YYYY-MM-DD), note (≤500 字) }] }`，PUT 整体替换，最多 500 条。行程和补能按日期从现有记录中取。 |
 | 停车费 | `/api/parking`（GET） | 仅 Rust 核心 | `{ ok: true, parking: { records, months } }`。`records` 为设置了停车规则的围栏内的停留，新的在前；`months` 为每月停车费与月租合计。统计总览的 `months[].parkingCost` 取自这里。 |
-| 车辆状态 | `/api/vehicle-states` | Rust 核心 | 读 SQLite。 |
+| 车辆状态 | `/api/vehicle-states` | Rust 核心 | 读 SQLite。每段附加首末电量与续航、坐标、`place`（围栏名）、`moved`（期间里程增加，即漏记了行驶）和 `guarded`（守卫模式是否开启过，`null` 表示没有记录）。停车的末值取到里程未变的下次起步采样。 |
 | 软件更新 | `/api/software-updates` | Rust 核心 | 读 SQLite。 |
 | 车辆设置 | `/api/car-settings` | Rust 核心 | 读写 SQLite。 |
 | 全局设置 | `/api/global-settings` | Rust 核心 | 读写 SQLite。 |

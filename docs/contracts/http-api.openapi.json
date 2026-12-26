@@ -1403,7 +1403,16 @@
           "vehicleId": { "type": "string" },
           "state": { "type": "string" },
           "startAt": { "type": "number" },
-          "endAt": { "type": ["number", "null"] }
+          "endAt": { "type": ["number", "null"] },
+          "startSoc": { "type": ["number", "null"] },
+          "endSoc": { "type": ["number", "null"] },
+          "startRangeKm": { "type": ["number", "null"] },
+          "endRangeKm": { "type": ["number", "null"] },
+          "lat": { "type": ["number", "null"] },
+          "lng": { "type": ["number", "null"] },
+          "place": { "type": ["string", "null"] },
+          "moved": { "type": "boolean" },
+          "guarded": { "type": ["boolean", "null"] }
         }
       },
       "VehicleStatesResponse": {

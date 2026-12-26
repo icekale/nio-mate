@@ -5,6 +5,8 @@ import {
   filterTimeline,
   fmtDurationFromMin,
   groupTimelineByDay,
+  parkedLoss,
+  parkedLossPerDay,
   type DriveRecord,
   type EnergySessionRecord,
   type VehicleStateRecord,
@@ -66,10 +68,11 @@ const session = (overrides: Partial<EnergySessionRecord>): EnergySessionRecord =
   ...overrides,
 });
 
-const states: VehicleStateRecord[] = [
-  { id: "st1", state: "parked", startAt: at(24, 20), endAt: at(25, 7) },
-  { id: "st2", state: "charging", startAt: at(25, 9), endAt: at(25, 10) },
-];
+const state = (overrides: Partial<VehicleStateRecord>): VehicleStateRecord => ({
+  id: "st1", state: "parked", startAt: at(24, 20), endAt: at(25, 7), startSoc: 80, endSoc: 78.5, startRangeKm: 400, endRangeKm: 392,
+  lat: 31.2, lng: 121.4, place: "家", moved: false, guarded: true, ...overrides,
+});
+const states = [state({}), state({ id: "st2", state: "charging", startAt: at(25, 9), endAt: at(25, 10) })];
 
 test("buildTimeline merges drives, energy sessions and parked states newest first", () => {
   const items = buildTimeline(
@@ -106,4 +109,12 @@ test("duration formatting handles missing and sub-minute values", () => {
   assert.equal(fmtDurationFromMin(null), "—");
   assert.equal(fmtDurationFromMin(0), "不足 1 分钟");
   assert.equal(fmtDurationFromMin(95), "1 小时 35 分");
+});
+
+test("parking loss is left out when the car was driven unseen, and per day only for long stays", () => {
+  assert.equal(parkedLoss(state({})), 1.5);
+  assert.equal(parkedLoss(state({ moved: true })), null);
+  assert.equal(parkedLoss(state({ endSoc: 85 })), null);
+  assert.equal(parkedLossPerDay(state({})), null);
+  assert.equal(parkedLossPerDay(state({ endAt: at(26, 20) })), 0.75);
 });
