@@ -338,6 +338,29 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .spot-saved img { max-width: 200px; max-height: 150px; border-radius: 8px; }
 .spot-saved p { flex: 1; margin: 0; display: grid; gap: 2px; }
 .spot-saved strong { font-size: 22px; }
+.journey-list, .journey-days, .journey-days ul { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13px; }
+.journey-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.journey-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.journey-form :is(h2, .wide) { grid-column: 1 / -1; }
+.journey-form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.journey-form :is(input, textarea) { font: inherit; font-size: 14px; color: var(--text); background: transparent; border: 1px solid var(--stroke); border-radius: 8px; padding: 6px 10px; }
+.journey-actions { display: flex; gap: 8px; }
+.journey-days { gap: 14px; margin-top: 16px; }
+.journey-days > li { padding-left: 12px; border-left: 3px solid; }
+.journey-days h3 { margin: 0; }
+.journey-days h3 small { font-weight: 400; color: var(--muted); }
+.journey-days time { display: inline-block; min-width: 52px; color: var(--muted); }
+.badge-grid { margin: 14px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 18px 12px; }
+.badge-grid li { display: grid; justify-items: center; align-content: start; gap: 2px; text-align: center; font-size: 12px; color: var(--muted); }
+.badge-grid strong { font-size: 14px; }
+.badge-grid svg { width: 52px; height: 52px; margin-bottom: 4px; fill: var(--hover); stroke: var(--muted); stroke-width: 1.5; opacity: .55; }
+.badge-grid path + path { fill: none; stroke: transparent; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.badge-grid [data-earned] svg { fill: #d99a1c; stroke: #b57a08; opacity: 1; }
+.badge-grid [data-earned] path + path { stroke: #fff; }
+.badge-grid [data-earned] strong { color: var(--text); }
+.poster > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 20px; margin-top: 12px; }
+.poster-options { display: grid; align-content: start; justify-items: start; gap: 12px; font-size: 13px; }
+.poster img { width: 100%; max-width: 360px; border-radius: 12px; box-shadow: 0 2px 14px rgb(0 0 0 / 14%); }
 .cost-total { margin: 10px 0 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .cost-total strong { font-size: 32px; line-height: 1.2; }
 .cost-bar { display: flex; gap: 2px; height: 10px; margin-bottom: 10px; border-radius: 4px; overflow: hidden; }
