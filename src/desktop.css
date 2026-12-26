@@ -47,6 +47,9 @@ html.desktop {
 .mac-toolbar span { margin-left: auto; color: var(--muted); font-size: 12px; }
 .mac-toolbar button { -webkit-app-region: no-drag; color: var(--text-2); background: transparent; border: 0; border-radius: 8px; display: grid; place-items: center; width: 32px; height: 30px; }
 .mac-toolbar button:disabled { opacity: .45; }
+.mac-toolbar .mac-tabs { display: flex; flex: none; gap: 2px; }
+.mac-toolbar .mac-tabs button { display: block; width: auto; padding: 0 10px; font-size: 13px; white-space: nowrap; }
+.mac-toolbar .mac-tabs [aria-current] { background: var(--blue-soft); color: var(--blue-strong); font-weight: 600; }
 .mac-toolbar .symbol { width: 19px; height: 19px; }
 .mac-content { flex: 1; overflow-y: auto; min-height: 0; margin-top: -54px; padding-top: 54px; scroll-padding-top: 62px; }
 .mac-content .workspace { padding-top: 24px; }

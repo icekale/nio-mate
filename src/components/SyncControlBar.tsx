@@ -190,7 +190,8 @@ export function SyncControlBar({
             <span>换电 API</span>
             <ApiStatusBadge status={changeStatus} meta={changeMeta} />
           </button>
-          {!window.nioAccount && !workspaceKey && <button
+          {/* 登录后的签到和库存提醒在「福利」里 */}
+          {!window.nioAccount && !workspaceKey && <><button
             type="button"
             role="tab"
             aria-selected={activePanel === "checkin"}
@@ -199,7 +200,7 @@ export function SyncControlBar({
           >
             <span>积分签到</span>
             <ApiStatusBadge status={checkinStatus} meta={checkinMeta} />
-          </button>}
+          </button>
           <button
             type="button"
             role="tab"
@@ -208,7 +209,7 @@ export function SyncControlBar({
             onClick={() => toggle("stock")}
           >
             库存提醒
-          </button>
+          </button></>}
         </div>
       </div>}
 

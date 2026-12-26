@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { saveFile } from "../lib/storage-files";
+import { pageLabels, type ModulePageId } from "../../apps/web/nav.js";
 
 /** 桌面端内嵌的网页版页面，文件由 scripts/build-tauri.mjs 放进 modules/ */
-export const modulePages = { drives: "行程记录", geofences: "地理围栏" } as const;
-export type ModulePageId = keyof typeof modulePages;
-
 export function ModulePage({ page, vehicleId, revision, onAccount }: {
   page: ModulePageId; vehicleId: string | null; revision: number; onAccount: () => void;
 }) {
@@ -41,6 +39,6 @@ export function ModulePage({ page, vehicleId, revision, onAccount }: {
     <p className="muted">{key ? "请从边栏选择车辆。" : "登录蔚来账号后可以使用。"}</p>
     {!key && <button className="mac-primary" onClick={onAccount}>打开蔚来账号</button>}
   </div>;
-  return <iframe ref={frame} className="module-frame" title={modulePages[page]}
+  return <iframe ref={frame} className="module-frame" title={pageLabels[page]}
     src={`/modules/index.html?desktop=1&vehicle=${encodeURIComponent(key)}#${page}`} />;
 }

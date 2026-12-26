@@ -1,0 +1,15 @@
+export type ModulePageId = "updates" | "drives" | "geofences" | "energy" | "settings";
+export type Section = "details" | "trips" | "timeline" | "places" | "journeys" | "orders" | "battery"
+  | "stats" | "trends" | "achievements" | "checkin" | "tasks" | "stock" | "sync" | "account";
+export type PageId = "home" | Section | ModulePageId;
+export interface NavGroup {
+  id: "overview" | "trips" | "energy" | "stats" | "rewards" | "settings";
+  label: string;
+  pages: PageId[];
+}
+
+export const pageLabels: Record<PageId, string>;
+export const navGroups: NavGroup[];
+export const modulePages: ModulePageId[];
+export function groupOf(page: PageId): NavGroup;
+export function pageFromHash(hash: string): Exclude<PageId, "account">;

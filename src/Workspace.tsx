@@ -17,6 +17,7 @@ import type { SyncPanelId, SyncTarget } from "./components/SyncControlBar";
 import { RecordTimeline } from "./components/RecordTimeline";
 import { fetchStatistics } from "./lib/statistics";
 import { fetchTimelineData } from "./lib/timeline";
+import { pageLabels, type Section } from "../apps/web/nav.js";
 
 const Settings = lazy(() => import("./components/ApiSettings").then(m => ({ default: m.ApiSettings })));
 const Cards = lazy(() => import("./components/DashboardCards").then(m => ({ default: m.DashboardCards })));
@@ -31,12 +32,6 @@ const Journeys = lazy(() => import("./components/JourneysPage").then(m => ({ def
 const Achievements = lazy(() => import("./components/AchievementsPage").then(m => ({ default: m.AchievementsPage })));
 const Tasks = lazy(() => import("./components/TaskPanel").then(m => ({ default: m.TaskPanel })));
 
-export const sections = {
-  details: "车辆详情", trips: "行程地图", timeline: "记录时间线", places: "地点与足迹", journeys: "旅途", stats: "统计总览", battery: "电池与续航", achievements: "成就与海报", trends: "历史趋势", orders: "服务订单",
-  checkin: "积分签到", tasks: "自动任务", sync: "同步与设置", account: "蔚来账号",
-};
-export type Section = keyof typeof sections;
-
 export const refreshActions = {
   vehicle: { label: "刷新车况", run: triggerServerFetchVehicle },
   change: { label: "刷新订单", run: triggerServerFetchChange },
@@ -44,7 +39,7 @@ export const refreshActions = {
 };
 
 export function refreshTarget(section: Section | "home"): SyncTarget | null {
-  if (section === "account" || section === "checkin" || section === "tasks") return null;
+  if (["account", "checkin", "tasks", "stock"].includes(section)) return null;
   if (section === "orders") return "change";
   if (section === "sync") return "all";
   return "vehicle";
@@ -70,7 +65,7 @@ async function readSection(section: Section) {
     section === "orders" || sync ? loadChangeFetchMeta() : null,
     details || checkin ? fetchCheckinData() : null,
     checkin ? loadCheckinFetchMeta() : null,
-    sync || details ? fetchStockWatch() : null,
+    details || section === "stock" ? fetchStockWatch() : null,
     section === "checkin" ? fetchCheckinHistory() : [],
     timeline ? fetchTimelineData() : Promise.resolve([]),
     section === "stats" ? fetchStatistics() : null,
@@ -154,25 +149,25 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
     try {
       const stock = await triggerStockWatchCheck(id);
       if (stock) setData(prev => prev && { ...prev, stock });
-      else setError("库存检查失败，请在同步与设置中查看授权。");
+      else setError("库存检查失败，请在福利的「库存提醒」中查看授权。");
     } finally { setChecking(false); }
   };
   const isOrders = section === "orders";
   const target = refreshTarget(section);
-  const initialPanel = section === "account" || section === "checkin" ? section : panel;
+  const initialPanel = section === "account" || section === "checkin" || section === "stock" ? section : panel;
   const current = position && isValidGps(position.latitude, position.longitude)
     ? { ...mapCoordsFromGcj02(position.latitude, position.longitude), ts: position.sample_time || status?.soc_status.sample_time || Date.now() } : null;
 
   return <div className={"workspace page-" + section}>
     {workspaceKey && <header className="section-actions">
-      <h1>{sections[section]}</h1>
+      <h1>{pageLabels[section]}</h1>
       {target && <button className="btn refresh" disabled={!!busy} onClick={() => void refresh(target)}>
         {busy ? "同步中…" : refreshActions[target].label}
       </button>}
     </header>}
     {error && <p className="problem" role="alert">{error}</p>}
     {!data && !error && <p className="muted" role="status">正在读取…</p>}
-    <Suspense fallback={<p className="muted" role="status">正在载入{sections[section]}…</p>}>
+    <Suspense fallback={<p className="muted" role="status">正在载入{pageLabels[section]}…</p>}>
       {section === "details" && data && (status && data.vehicle ? <>
         {workspaceKey && data.meta?.ok === false && <p className="problem">{data.meta.error}，当前显示上次采样。</p>}
         {look !== "classic" && <Hero status={status} rawStatus={data.vehicle.data.status} variant={look} power={data.power} busy={busy} onAction={action => {

@@ -1410,7 +1410,7 @@ async function renderDrivesPage(ctx, reset) {
   }
 
   const page = make('div', { class: 'page' },
-    pageHeader('行程', '查看每次行驶的距离、能耗和路线轨迹。', { onRefresh: requestRefresh, actions: [exportBtn] }),
+    pageHeader('行程记录', '查看每次行驶的距离、能耗和路线轨迹。', { onRefresh: requestRefresh, actions: [exportBtn] }),
     alertEl,
     noticeEl,
     categoryList,
@@ -2473,7 +2473,7 @@ async function renderSettingsPage(ctx) {
     make('div', { class: 'form-actions' }, globalSave));
 
   const page = make('div', { class: 'page' },
-    pageHeader('设置', '配置车辆能耗估算参数与全局显示偏好。', { onRefresh: requestRefresh }),
+    pageHeader('车辆与显示', '配置车辆能耗估算参数与全局显示偏好。', { onRefresh: requestRefresh }),
     alertEl,
     noticeEl,
     loadRow,

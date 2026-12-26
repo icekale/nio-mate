@@ -1,4 +1,5 @@
 import { renderGarage } from './garage.js';
+import { groupOf, modulePages, navGroups, pageFromHash, pageLabels } from './nav.js';
 
 const byId = id => document.getElementById(id);
 const actions = ['renew', 'verify', 'logout', 'forget'];
@@ -51,32 +52,47 @@ function stockAlerts(session) {
   }
 }
 
-const REACT_SECTIONS = new Set(['details', 'trips', 'timeline', 'places', 'journeys', 'stats', 'battery', 'achievements', 'trends', 'orders', 'checkin', 'tasks', 'sync', 'account']);
+const navLink = (page, label) => {
+  const link = document.createElement('a');
+  link.href = '#' + page;
+  link.textContent = label;
+  return link;
+};
+byId('groups').append(...navGroups.map(group => navLink(group.pages[0], group.label)));
 
-function showSection(key) {
-  const links = [...document.querySelectorAll('.sections a')];
-  const current = links.find(link => link.hash === location.hash) || links[0];
-  for (const link of links) {
-    if (current === link) link.setAttribute('aria-current', 'page');
+function markCurrent(nav, hash, value) {
+  for (const link of nav.children) {
+    if (link.hash === hash) link.setAttribute('aria-current', value);
     else link.removeAttribute('aria-current');
   }
-  const nav = current.parentElement;
+  const current = nav.querySelector('[aria-current]');
   if (nav.scrollWidth > nav.clientWidth) {
     nav.scrollLeft += current.getBoundingClientRect().left - nav.getBoundingClientRect().left
       - (nav.clientWidth - current.clientWidth) / 2;
   }
-  const home = current === links[0];
+}
+
+function showSection(key) {
+  const page = pageFromHash(location.hash);
+  const group = groupOf(page);
+  const tabs = byId('tabs');
+  if (tabs.dataset.group !== group.id) {
+    tabs.dataset.group = group.id;
+    tabs.replaceChildren(...group.pages.filter(id => id !== 'account').map(id => navLink(id, pageLabels[id])));
+  }
+  const home = page === 'home';
   const container = byId('workspace');
   byId('dashboard').classList.toggle('in-section', !home);
+  markCurrent(byId('groups'), '#' + group.pages[0], 'true');
+  markCurrent(tabs, '#' + page, 'page');
   container.hidden = home;
   if (home || !key) {
     container.replaceChildren();
   } else {
     const frame = container.firstElementChild || document.createElement('iframe');
-    frame.title = current.textContent;
-    const section = current.hash.slice(1);
-    const base = REACT_SECTIONS.has(section) ? '/react/index.html' : '/modules/index.html';
-    const url = base + '?vehicle=' + encodeURIComponent(key) + current.hash;
+    frame.title = pageLabels[page];
+    const base = modulePages.includes(page) ? '/modules/index.html' : '/react/index.html';
+    const url = base + '?vehicle=' + encodeURIComponent(key) + '#' + page;
     if (frame.getAttribute('src') !== url) frame.src = url;
     if (!frame.isConnected) container.append(frame);
   }

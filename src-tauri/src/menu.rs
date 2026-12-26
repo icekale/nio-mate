@@ -9,24 +9,54 @@ use tauri::{AppHandle, Manager};
 
 use crate::state::AppState;
 
-/// Sidebar order. The number is the ⌘ shortcut; pages added later have none, so the
-/// established ones stay.
-const PAGES: &[(&str, &str, Option<u8>)] = &[
-    ("home", "车辆概览", Some(1)),
-    ("details", "车辆详情", Some(2)),
-    ("trips", "行程地图", Some(3)),
-    ("drives", "行程记录", None),
-    ("timeline", "记录时间线", Some(4)),
-    ("places", "地点与足迹", None),
-    ("journeys", "旅途", None),
-    ("stats", "统计总览", Some(9)),
-    ("battery", "电池与续航", None),
-    ("achievements", "成就与海报", None),
-    ("trends", "历史趋势", Some(5)),
-    ("orders", "服务订单", Some(6)),
-    ("geofences", "地理围栏", None),
-    ("checkin", "积分签到", Some(7)),
-    ("tasks", "自动任务", Some(8)),
+type Page = (&'static str, &'static str, Option<u8>);
+
+/// Same groups and labels as `apps/web/nav.js`; 设置 lives in the app menu. The number is the ⌘
+/// shortcut, which stays with its page.
+const GROUPS: &[(&str, &[Page])] = &[
+    (
+        "概览",
+        &[
+            ("home", "车辆概览", Some(1)),
+            ("details", "车辆详情", Some(2)),
+            ("updates", "软件更新", None),
+        ],
+    ),
+    (
+        "行程",
+        &[
+            ("drives", "行程记录", None),
+            ("trips", "行程地图", Some(3)),
+            ("timeline", "记录时间线", Some(4)),
+            ("places", "地点与足迹", None),
+            ("geofences", "地理围栏", None),
+            ("journeys", "旅途", None),
+        ],
+    ),
+    (
+        "补能",
+        &[
+            ("orders", "服务订单", Some(6)),
+            ("energy", "能源", None),
+            ("battery", "电池与续航", None),
+        ],
+    ),
+    (
+        "统计",
+        &[
+            ("stats", "统计总览", Some(9)),
+            ("trends", "历史趋势", Some(5)),
+            ("achievements", "成就与海报", None),
+        ],
+    ),
+    (
+        "福利",
+        &[
+            ("checkin", "积分签到", Some(7)),
+            ("tasks", "自动任务", Some(8)),
+            ("stock", "库存提醒", None),
+        ],
+    ),
 ];
 
 pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
@@ -75,12 +105,16 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .item(&sidebar)
         .item(&refresh)
         .separator();
-    for (id, label, shortcut) in PAGES {
-        let mut item = MenuItemBuilder::with_id(format!("menu:{id}"), *label);
-        if let Some(number) = shortcut {
-            item = item.accelerator(format!("CmdOrCtrl+{number}"));
+    for (group, pages) in GROUPS {
+        let mut submenu = SubmenuBuilder::new(app, *group);
+        for (id, label, shortcut) in *pages {
+            let mut item = MenuItemBuilder::with_id(format!("menu:{id}"), *label);
+            if let Some(number) = shortcut {
+                item = item.accelerator(format!("CmdOrCtrl+{number}"));
+            }
+            submenu = submenu.item(&item.build(app)?);
         }
-        view = view.item(&item.build(app)?);
+        view = view.item(&submenu.build()?);
     }
     let view_menu = view.separator().fullscreen().build()?;
 
