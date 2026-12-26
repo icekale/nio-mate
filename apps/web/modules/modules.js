@@ -15,6 +15,8 @@ import {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const root = document.getElementById('root');
 const vehicleKey = new URLSearchParams(location.search).get('vehicle');
+const desktop = new URLSearchParams(location.search).has('desktop');
+if (desktop) document.documentElement.classList.add('desktop');
 const PRIMARY_ROUTES = new Set(['energy', 'drives', 'states', 'updates', 'geofences', 'settings']);
 
 const energyUi = {
@@ -1367,8 +1369,14 @@ function downloadDrives(drives) {
     rows.push([formatDateTime(drive.startAt), formatDateTime(drive.endAt), drive.startPlace, drive.endPlace, drive.distanceKm,
       drive.durationMin, drive.energyKwh, drive.startSoc, drive.endSoc, drive.category, drive.note]);
   }
-  const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' }));
-  make('a', { href: url, download: 'nio-mate-drives-' + formatShanghaiInput(Date.now()).slice(0, 10) + '.csv' }).click();
+  const file = new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' });
+  const name = 'nio-mate-drives-' + formatShanghaiInput(Date.now()).slice(0, 10) + '.csv';
+  if (desktop) {
+    notifyParent({ save: name, file });
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  make('a', { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
