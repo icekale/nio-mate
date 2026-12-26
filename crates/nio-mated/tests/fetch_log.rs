@@ -9,7 +9,6 @@ use nio_store::Store;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 fn temp_root(tag: &str) -> PathBuf {
     let root =
@@ -315,14 +314,10 @@ fn get_req(path: &str, scope: Option<WorkspaceScope>) -> WorkspaceRequest {
 }
 
 #[test]
-fn http_routes_are_served_by_rust_even_with_sidecar_configured() {
+fn http_routes_report_entries_and_schedules() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let mut f = ws_fixture("");
-        f.ws.sidecar_url = Some(format!("http://127.0.0.1:{port}"));
+        let f = ws_fixture("");
         append(&f.base, "stock_watch", "info", "库存 · 本地记录", None);
 
         let flags = nio_mated::workspace::triggers();
@@ -362,23 +357,6 @@ fn http_routes_are_served_by_rust_even_with_sidecar_configured() {
                 json!({"nextAt": null, "intervalSec": null, "detail": null})
             );
         }
-
-        // No request must have reached the configured sidecar.
-        let deadline = Instant::now() + Duration::from_millis(100);
-        let mut connected = false;
-        while Instant::now() < deadline {
-            match listener.accept() {
-                Ok(_) => {
-                    connected = true;
-                    break;
-                }
-                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(_) => break,
-            }
-        }
-        assert!(!connected, "fetch-log must not be proxied to the sidecar");
 
         flags
             .stock_watch_running

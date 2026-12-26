@@ -22,7 +22,6 @@ fn ctx_at(root: &Path, env_content: &str, docker: bool) -> QuickAuthContext {
     QuickAuthContext {
         data_dir,
         env_file: root.join("config.env"),
-        sidecar_url: None,
         docker,
         login: None,
     }
@@ -323,13 +322,12 @@ fn fixture() -> Fixture {
     let env_file = root.join("config.env");
     std::fs::write(&env_file, "NIO_CHANGE_API_MODE=raw\n").unwrap();
     let store = Store::open_file(&base.join("nio-mate.db")).unwrap();
-    let mut ws = DaemonWorkspace::new_with_data_dir(
+    let ws = DaemonWorkspace::new_with_data_dir(
         Arc::new(StoreWorkspace::new(store, "p", "v")),
         env_file.clone(),
         root.join("card-layout.json"),
         base.clone(),
     );
-    ws.sidecar_url = None;
     Fixture {
         root,
         base,
@@ -670,69 +668,8 @@ fn power_import_caps_services_sorts_desc_and_uses_shanghai_month_key() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-async fn read_http_request(socket: &mut tokio::net::TcpStream) -> (String, String) {
-    use tokio::io::AsyncReadExt;
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 4096];
-    let header_end = loop {
-        let n = socket.read(&mut chunk).await.unwrap();
-        if n == 0 {
-            break buf.len();
-        }
-        buf.extend_from_slice(&chunk[..n]);
-        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break pos + 4;
-        }
-    };
-    let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
-    let content_length = head
-        .lines()
-        .find_map(|line| {
-            let (key, value) = line.split_once(':')?;
-            if key.eq_ignore_ascii_case("content-length") {
-                value.trim().parse::<usize>().ok()
-            } else {
-                None
-            }
-        })
-        .unwrap_or(0);
-    while buf.len() < header_end + content_length {
-        let n = socket.read(&mut chunk).await.unwrap();
-        if n == 0 {
-            break;
-        }
-        buf.extend_from_slice(&chunk[..n]);
-    }
-    let body = String::from_utf8_lossy(&buf[header_end..header_end + content_length]).to_string();
-    (head, body)
-}
-
-async fn spawn_mock_sidecar(
-    responses: Vec<(u16, &'static str)>,
-) -> (String, tokio::task::JoinHandle<Vec<(String, String)>>) {
-    use tokio::io::AsyncWriteExt;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let handle = tokio::spawn(async move {
-        let mut captured = Vec::new();
-        for (status, body) in responses {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            captured.push(read_http_request(&mut socket).await);
-            let response = format!(
-                "HTTP/1.1 {status} ERR\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = socket.write_all(response.as_bytes()).await;
-        }
-        captured
-    });
-    (format!("http://127.0.0.1:{port}"), handle)
-}
-
-async fn quick_auth_http_triggers_sidecar_fetch_log_and_rust_change_run_inner() {
-    let mut f = fixture();
-    let (sidecar, mock) = spawn_mock_sidecar(vec![(200, r#"{"ok":true}"#)]).await;
-    f.ws.sidecar_url = Some(sidecar);
+async fn quick_auth_http_logs_and_runs_the_change_fetch_inner() {
+    let f = fixture();
     let token = "tok_sidecar_1234567890abc";
     let url = "https://app.nio.com/app/api/icar/v2/widget/info?sign=abc&timestamp=1750000000";
     let payload = json!({"slot": "widget", "url": url, "token": format!("Bearer {token}")});
@@ -756,11 +693,6 @@ async fn quick_auth_http_triggers_sidecar_fetch_log_and_rust_change_run_inner() 
     assert_eq!(status, 200);
     assert_eq!(body["runs"]["change"], "ok");
 
-    let sidecar_wait = tokio::time::timeout(std::time::Duration::from_millis(300), mock).await;
-    assert!(
-        sidecar_wait.is_err(),
-        "sidecar must not receive fetch-log posts"
-    );
     let entries = serde_json::from_str::<Value>(
         &std::fs::read_to_string(f.base.join("fetch-log.json")).unwrap(),
     )
@@ -781,8 +713,8 @@ async fn quick_auth_http_triggers_sidecar_fetch_log_and_rust_change_run_inner() 
 }
 
 #[test]
-fn quick_auth_http_triggers_sidecar_fetch_log_and_rust_change_run() {
+fn quick_auth_http_logs_and_runs_the_change_fetch() {
     let _guard = change_flight_lock();
     let rt = tokio::runtime::Runtime::new().unwrap();
-    rt.block_on(quick_auth_http_triggers_sidecar_fetch_log_and_rust_change_run_inner());
+    rt.block_on(quick_auth_http_logs_and_runs_the_change_fetch_inner());
 }

@@ -609,7 +609,6 @@ pub struct CheckinJob {
     /// Active-session login token; required when `active_session` is true.
     pub login: Option<SavedLogin>,
     pub renew: Option<RenewHook>,
-    pub sidecar_url: Option<String>,
     pub now: i64,
     pub submit: bool,
 }
@@ -621,7 +620,6 @@ impl CheckinJob {
         db_dir: PathBuf,
         env: BTreeMap<String, String>,
         profile: Option<String>,
-        sidecar_url: Option<String>,
         now: i64,
     ) -> Self {
         Self {
@@ -632,7 +630,6 @@ impl CheckinJob {
             profile,
             login: None,
             renew: None,
-            sidecar_url,
             now,
             submit: false,
         }

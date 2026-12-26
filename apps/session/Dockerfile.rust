@@ -1,5 +1,5 @@
-# Rust daemon image: nio-mated serves HTTP/API/static, while the Node/Chromium login sidecar
-# keeps the existing browser worker and /screen flow available.
+# Rust daemon image: nio-mated serves everything. It starts Node and Chromium only for the seconds
+# a login, a session check or a mystery box fingerprint needs a real browser.
 FROM alpine:3.23 AS browser
 RUN apk add --no-cache nodejs chromium xvfb x11vnc font-wqy-zenhei font-liberation tzdata \
     && addgroup -S -g 10001 dash \
@@ -21,7 +21,7 @@ RUN npm --prefix /ui ci --omit=dev --ignore-scripts --no-fund --no-audit
 COPY scripts/*.ts scripts/
 COPY src/lib/ src/lib/
 COPY apps/session/*.ts apps/session/
-RUN esbuild apps/session/server.ts apps/session/browser.ts apps/session/bridge.ts apps/session/protocol-login.ts apps/session/sidecar.ts --bundle --platform=node \
+RUN esbuild apps/session/server.ts apps/session/browser.ts apps/session/bridge.ts apps/session/protocol-login.ts --bundle --platform=node \
     --target=node24 --external:playwright-core --out-extension:.js=.cjs --outdir=/out
 
 WORKDIR /ui
@@ -48,5 +48,5 @@ COPY apps/web/ ./web/
 COPY --from=build /out/ ./
 COPY --from=rustbuild /src/target/release/nio-mated /app/nio-mated
 COPY --from=rustbuild /src/target/release/scope-migrate /app/scope-migrate
-ENV NIO_WEB_DIR=/app/web NIO_DATA_DIR=/data NIO_KEYS_DIR=/keys NIO_PORT=17861 NIO_SIDECAR_HTTP_URL=http://127.0.0.1:17862
-CMD ["/bin/sh", "-c", "node /app/sidecar.cjs & exec /app/nio-mated"]
+ENV NIO_WEB_DIR=/app/web NIO_DATA_DIR=/data NIO_KEYS_DIR=/keys NIO_PORT=17861
+CMD ["/app/nio-mated"]

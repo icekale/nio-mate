@@ -957,13 +957,6 @@ pub fn job_env(env_file: &Path) -> BTreeMap<String, String> {
     env
 }
 
-pub fn sidecar_url_from_env() -> Option<String> {
-    std::env::var("NIO_SIDECAR_HTTP_URL")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-}
-
 // ---------------------------------------------------------------- job / runner
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1006,7 +999,6 @@ pub struct ChangeJob {
     pub login: Option<SavedLogin>,
     /// Optional renewal provider used to refresh an expired/rejected session token.
     pub renew: Option<RenewHook>,
-    pub sidecar_url: Option<String>,
     pub now: i64,
     pub cursor_page_gap_ms: u64,
     pub max_cursor_pages: usize,
@@ -1018,7 +1010,6 @@ impl ChangeJob {
         files_dir: PathBuf,
         env: BTreeMap<String, String>,
         account: Option<ChangeAccount>,
-        sidecar_url: Option<String>,
         now: i64,
     ) -> Self {
         Self {
@@ -1028,7 +1019,6 @@ impl ChangeJob {
             account,
             login: None,
             renew: None,
-            sidecar_url,
             now,
             cursor_page_gap_ms: CURSOR_PAGE_GAP_MS,
             max_cursor_pages: CURSOR_MAX_PAGES,

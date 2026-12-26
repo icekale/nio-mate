@@ -1060,10 +1060,10 @@ pub struct WelfareJob {
     pub profile: Option<String>,
     pub login: Option<SavedLogin>,
     pub renew: Option<RenewHook>,
-    pub sidecar_url: Option<String>,
     pub now: i64,
     pub sleep: Option<SleepFn>,
     pub blackbox: Option<BlackboxFn>,
+    pub helper: crate::sidecar::SidecarRunner,
     pub pause_ms: Option<PauseFn>,
     session: Arc<Mutex<Option<SavedLogin>>>,
 }
@@ -1075,7 +1075,6 @@ impl WelfareJob {
         db_dir: PathBuf,
         env: BTreeMap<String, String>,
         profile: Option<String>,
-        sidecar_url: Option<String>,
         now: i64,
     ) -> Self {
         Self {
@@ -1086,10 +1085,10 @@ impl WelfareJob {
             profile,
             login: None,
             renew: None,
-            sidecar_url,
             now,
             sleep: None,
             blackbox: None,
+            helper: crate::sidecar::SidecarRunner::from_env(),
             pause_ms: None,
             session: Arc::new(Mutex::new(None)),
         }
@@ -2014,45 +2013,13 @@ pub async fn receive_mystery_box_prize<T: Transport>(
     })
 }
 
-async fn sidecar_blackbox(
-    sidecar_url: &str,
-    plan_id: &str,
-    channel: &str,
-) -> Result<String, String> {
-    let url = format!(
-        "{}/__internal/mystery-box-blackbox",
-        sidecar_url.trim_end_matches('/')
-    );
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(45))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|_| "未能生成同盾 Black-Box".to_string())?;
-    let response = client
-        .post(url)
-        .json(&json!({"planId": plan_id, "channel": channel}))
-        .send()
-        .await
-        .map_err(|_| "未能生成同盾 Black-Box".to_string())?;
-    let payload: Value = response.json().await.unwrap_or(Value::Null);
-    if payload.get("ok").and_then(Value::as_bool) == Some(true) {
-        let blackbox = payload
-            .get("blackbox")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        if blackbox.is_empty() {
-            return Err("未能生成同盾 Black-Box".to_string());
-        }
-        return Ok(blackbox);
-    }
-    Err(payload
-        .get("error")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .unwrap_or("未能生成同盾 Black-Box")
-        .to_string())
+/// The credential the activity page expects in its cookie, so it does not redirect to a login.
+fn access_token(job: &WelfareJob) -> Option<String> {
+    let session = job.session.lock().ok().and_then(|cell| cell.clone());
+    session
+        .or_else(|| job.login.clone())
+        .map(|login| login.token)
+        .or_else(|| crate::checkin::manual_token(&job.env))
 }
 
 async fn blackbox_for(job: &WelfareJob, plan_id: &str, attempt: i64) -> Result<String, String> {
@@ -2062,18 +2029,18 @@ async fn blackbox_for(job: &WelfareJob, plan_id: &str, attempt: i64) -> Result<S
     if let Some(manual) = env_trim(&job.env, "NIO_MYSTERY_BOX_BLACKBOX").filter(|v| !v.is_empty()) {
         return Ok(manual.to_string());
     }
-    // Node generates a fresh TrustDevice fingerprint in Electron/Playwright; the sidecar
-    // still owns that browser step, so ask it over loopback when no manual token is set.
-    let Some(base) = job
-        .sidecar_url
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    else {
-        return Err("未能生成同盾 Black-Box".to_string());
-    };
-    let channel = mystery_box_channel(&job.env);
-    sidecar_blackbox(base, plan_id, channel).await
+    // The fingerprint has to come from a real browser page, so a short-lived Node helper opens one.
+    let input = json!({
+        "action": "mystery-box-blackbox",
+        "planId": plan_id,
+        "channel": mystery_box_channel(&job.env),
+        "pageUrl": env_trim(&job.env, "NIO_MYSTERY_BOX_PAGE_URL"),
+        "token": access_token(job),
+    });
+    let helper = job.helper.clone();
+    tokio::task::spawn_blocking(move || helper.mystery_box_blackbox(&input))
+        .await
+        .map_err(|err| err.to_string())?
 }
 
 pub async fn open_mystery_box_plan<T: Transport>(

@@ -120,7 +120,6 @@ impl QuickAuthResult {
 pub struct QuickAuthContext {
     pub data_dir: PathBuf,
     pub env_file: PathBuf,
-    pub sidecar_url: Option<String>,
     pub docker: bool,
     /// Active-session login for session-authenticated change requests.
     pub login: Option<nio_auth::SavedLogin>,
@@ -1312,7 +1311,6 @@ async fn trigger_change(ctx: &QuickAuthContext) -> String {
         files_dir,
         crate::change::job_env(&ctx.env_file),
         account,
-        ctx.sidecar_url.clone(),
         crate::change::now_ms(),
     );
     job.login = ctx.login.clone();

@@ -1,6 +1,5 @@
-//! Supervises the two local backend processes used by the desktop shell:
-//! `nio-mated` (Rust HTTP server + scheduler) and the optional Node sidecar
-//! (protocol login, check-in/welfare/stock/order side features, extra APIs).
+//! Supervises `nio-mated`, the local backend of the desktop shell. The daemon starts the Node login
+//! helper itself, only while a login needs it.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -13,16 +12,13 @@ use std::thread;
 use std::time::Duration;
 
 pub const PREFERRED_PORT: u16 = 17659;
-pub const PREFERRED_SIDECAR_PORT: u16 = 17862;
 
 pub struct Supervisor {
     pub port: u16,
-    pub sidecar_port: Option<u16>,
     pub web_dir: PathBuf,
     pub mated_bin: PathBuf,
     pub node_bin: Option<PathBuf>,
     mated: Mutex<Option<Child>>,
-    sidecar: Mutex<Option<Child>>,
     quitting: Arc<AtomicBool>,
 }
 
@@ -60,7 +56,7 @@ fn current_exe_ancestors() -> Vec<PathBuf> {
 }
 
 /// Resource directory layout in a bundled `.app`:
-/// `Contents/Resources/app/web`, `Contents/Resources/app/{sidecar,protocol-login}.cjs`,
+/// `Contents/Resources/app/web`, `Contents/Resources/app/protocol-login.cjs`,
 /// `Contents/Resources/bin/{nio-mated,node}`.
 fn bundled_resources() -> Option<PathBuf> {
     if let Ok(raw) = std::env::var("NIO_DESKTOP_RESOURCES") {
@@ -157,24 +153,6 @@ fn resolve_node_bin() -> Option<PathBuf> {
     })
 }
 
-fn resolve_sidecar_script() -> Option<PathBuf> {
-    if let Ok(raw) = std::env::var("NIO_SIDECAR_SCRIPT") {
-        let path = PathBuf::from(raw);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    if let Some(resources) = bundled_resources() {
-        let path = resources.join("app/sidecar.cjs");
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    repo_root()
-        .map(|repo| repo.join("src-tauri/resources/sidecar.cjs"))
-        .filter(|p| p.is_file())
-}
-
 fn resolve_login_script() -> Option<PathBuf> {
     if let Ok(raw) = std::env::var("NIO_LOGIN_SCRIPT") {
         let path = PathBuf::from(raw);
@@ -231,47 +209,10 @@ impl Supervisor {
         let web_dir = resolve_web_dir()?;
         let mated_bin = resolve_mated_bin()?;
         let node_bin = resolve_node_bin();
-        let sidecar_script = resolve_sidecar_script();
         let login_script = resolve_login_script();
         let port = free_port(PREFERRED_PORT);
-        let sidecar_port = sidecar_script
-            .as_ref()
-            .filter(|_| node_bin.is_some())
-            .map(|_| free_port(PREFERRED_SIDECAR_PORT));
         let env_file = data_dir.join("config.env");
         let quitting = Arc::new(AtomicBool::new(false));
-
-        let mut sidecar_child = None;
-        if let (Some(node), Some(script), Some(sp)) =
-            (node_bin.as_ref(), sidecar_script.as_ref(), sidecar_port)
-        {
-            let mut cmd = Command::new(node);
-            cmd.arg(script)
-                .env("NIO_DATA_DIR", data_dir)
-                .env("NIO_KEYS_DIR", data_dir)
-                .env("NIO_SIDECAR_PORT", sp.to_string())
-                .env("NIO_SIDECAR_ENV_FILE", &env_file)
-                .env("NIO_WEB_DIR", &web_dir)
-                .env("NIO_APP_MODE", "desktop")
-                .env(
-                    "NIO_DESKTOP_NOTIFY_FILE",
-                    data_dir.join("desktop-notifications.json"),
-                )
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-            match cmd.spawn() {
-                Ok(mut child) => {
-                    if let Some(out) = child.stdout.take() {
-                        pipe_logs(out, "sidecar");
-                    }
-                    if let Some(err) = child.stderr.take() {
-                        pipe_logs(err, "sidecar:err");
-                    }
-                    sidecar_child = Some(child);
-                }
-                Err(err) => eprintln!("[desktop] 启动 Node sidecar 失败: {err}"),
-            }
-        }
 
         let mut cmd = Command::new(&mated_bin);
         cmd.env("NIO_PORT", port.to_string())
@@ -289,9 +230,6 @@ impl Supervisor {
             )
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if let Some(sp) = sidecar_port {
-            cmd.env("NIO_SIDECAR_HTTP_URL", format!("http://127.0.0.1:{sp}"));
-        }
         if let Some(script) = login_script.as_ref() {
             cmd.env("NIO_LOGIN_SCRIPT", script);
         }
@@ -311,36 +249,25 @@ impl Supervisor {
         if !wait_for_health(port) {
             let _ = mated_child.kill();
             let _ = mated_child.wait();
-            if let Some(mut child) = sidecar_child {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
             return Err(format!("nio-mated 未在端口 {port} 就绪"));
         }
         eprintln!(
-            "[desktop] nio-mated ready on http://127.0.0.1:{port} (sidecar={:?}, web={})",
-            sidecar_port,
+            "[desktop] nio-mated ready on http://127.0.0.1:{port} (web={})",
             web_dir.display()
         );
 
         Ok(Arc::new(Self {
             port,
-            sidecar_port,
             web_dir,
             mated_bin,
             node_bin,
             mated: Mutex::new(Some(mated_child)),
-            sidecar: Mutex::new(sidecar_child),
             quitting,
         }))
     }
 
     pub fn stop(&self) {
         self.quitting.store(true, Ordering::SeqCst);
-        if let Some(mut child) = self.sidecar.lock().unwrap().take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
         if let Some(mut child) = self.mated.lock().unwrap().take() {
             let _ = child.kill();
             let _ = child.wait();
