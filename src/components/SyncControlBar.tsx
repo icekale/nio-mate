@@ -5,6 +5,7 @@ import type { FetchMeta } from "../lib/storage";
 import { ApiStatusBadge } from "./ApiStatusBadge";
 import { CardLayoutSettings } from "./CardLayoutSettings";
 import { MapApiSettingsPanel } from "./MapApiSettingsPanel";
+import { MqttSettingsPanel } from "./MqttSettingsPanel";
 import { QuickAuthPanel } from "./QuickAuthPanel";
 import { StorageFilesPanel, useStorageFiles } from "./StorageFilesPanel";
 import { StockWatchLoginPanel } from "./StockWatchLoginPanel";
@@ -33,6 +34,7 @@ export type SyncPanelId =
   | "stock"
   | "log"
   | "map"
+  | "mqtt"
   | "quick"
   | null;
 
@@ -110,6 +112,13 @@ export function SyncControlBar({
             onClick={() => toggle("map")}
           >
             地图 API
+          </button>
+          <button
+            type="button"
+            className={`sync-hub-chip sync-hub-action${activePanel === "mqtt" ? " active" : ""}`}
+            onClick={() => toggle("mqtt")}
+          >
+            MQTT
           </button>
         </div>
 
@@ -223,6 +232,7 @@ export function SyncControlBar({
       {activePanel === "quick" && <QuickAuthPanel onDone={onQuickAuthDone} />}
       {activePanel === "log" && <SyncRuntimeLogPanel />}
       {activePanel === "map" && <MapApiSettingsPanel />}
+      {activePanel === "mqtt" && <MqttSettingsPanel />}
       {activePanel === "files" && (
         <StorageFilesPanel
           embedded

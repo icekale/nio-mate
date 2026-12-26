@@ -56,6 +56,16 @@ export type MapEnv = {
   NIO_PLACE_NAMES: string;
 };
 
+export type MqttEnv = {
+  NIO_MQTT_ENABLED: string;
+  NIO_MQTT_URL: string;
+  NIO_MQTT_USERNAME: string;
+  NIO_MQTT_PASSWORD: string;
+  NIO_MQTT_TOPIC_PREFIX: string;
+  NIO_MQTT_DISCOVERY_PREFIX: string;
+  NIO_MQTT_PUBLISH_SEC: string;
+};
+
 export interface EnvConfigResponse {
   ok: boolean;
   path?: string;
@@ -63,6 +73,7 @@ export interface EnvConfigResponse {
   change: ChangeEnv;
   general: GeneralEnv;
   map: MapEnv;
+  mqtt: MqttEnv;
   error?: string;
 }
 
@@ -146,6 +157,12 @@ export const MAP_API_FIELDS: EnvFieldDef[] = [
   },
 ];
 
+export const MQTT_FIELDS: EnvFieldDef[] = [
+  { key: "NIO_MQTT_URL", label: "服务器地址", hint: "例如 mqtt://192.168.1.10:1883；加密连接用 mqtts://" },
+  { key: "NIO_MQTT_USERNAME", label: "用户名（可选）" },
+  { key: "NIO_MQTT_PASSWORD", label: "密码（可选）", type: "password" },
+];
+
 /** @deprecated use VEHICLE_API_FIELDS + VEHICLE_POLL_FIELDS */
 export const VEHICLE_FIELDS: EnvFieldDef[] = [...VEHICLE_API_FIELDS, ...VEHICLE_POLL_FIELDS];
 
@@ -194,6 +211,16 @@ export async function saveChangeEnv(change: ChangeEnv): Promise<void> {
   if (!res.ok || !data.ok) {
     throw new Error(data.error ?? `保存换电配置失败 (${res.status})`);
   }
+}
+
+export async function saveMqttEnv(mqtt: Partial<MqttEnv>): Promise<void> {
+  const res = await localFetch("/api/config/mqtt", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(mqtt),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) throw new Error(data.error ?? `保存 MQTT 设置失败 (${res.status})`);
 }
 
 export async function saveMapEnv(map: MapEnv): Promise<void> {

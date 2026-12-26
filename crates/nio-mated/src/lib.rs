@@ -8,6 +8,7 @@ pub mod device_profile;
 pub mod fetch;
 pub mod fetch_log;
 pub mod login;
+pub mod mqtt;
 pub mod persist;
 pub mod place_alerts;
 pub mod quick_auth;
@@ -220,7 +221,8 @@ async fn run_work(config: DaemonConfig, state: Arc<AppState>, client: Option<Arc
             (Some(_), Err(_)) => None,
             (None, _) => fetching.then(|| {
                 let scheduler = fetch::run_scheduler(config.clone(), state.clone(), cancel.clone());
-                tokio::spawn(scheduler)
+                let publisher = mqtt::run(state.clone(), config.data_dir.clone());
+                tokio::spawn(async move { tokio::join!(scheduler, publisher).0 })
             }),
         };
         match &client {

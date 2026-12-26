@@ -221,6 +221,12 @@ NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身�
 
 macOS 版发系统通知，Docker 版需要配置 `NIO_NOTIFY_WEBHOOK`。到达和离开提醒在「地理围栏」里逐个打开。
 
+### MQTT 与 Home Assistant
+
+在 **设置 → 同步与设置 → MQTT** 填写你自己的 MQTT 服务器并开启，默认关闭。账号里的每辆车都会发布电量、续航、里程、温度、充电功率、车门锁、门盖和所在围栏，并在行程、补能、到达离开和软件更新时发送事件。Home Assistant 连接同一台服务器后会自动出现车辆。
+
+发布的内容包含车辆位置，请控制好 MQTT 服务器的访问权限。主题和字段见 [docs/contracts/mqtt.md](docs/contracts/mqtt.md)。
+
 ### 福利任务与盲盒
 
 | 变量 | 说明 |
@@ -327,6 +333,7 @@ macOS 版发系统通知，Docker 版需要配置 `NIO_NOTIFY_WEBHOOK`。到达�
 v2.0.0 之后的主要变化：
 
 - **服务端改用 Rust**：桌面端和 Docker 版共用 `nio-mated`，运行时不再需要 Node 和 Chromium，Docker 镜像约 44 MB。桌面壳从 Electron 换成 Tauri 2。
+- **MQTT**：可以把每辆车的状态和事件发布到自己的 MQTT 服务器，Home Assistant 自动识别。
 - **Mac 版连接服务器**：NAS 上运行 Docker 版时，Mac 版可以直接显示它的数据和提醒，不再重复读取蔚来。
 - **记录行程**：账号里的每辆车都会记录，不用先切换；行驶中每分钟读取一次，加入行程分类、规则、CSV 导出、速度与电量曲线。
 - **电池容量**：在「车辆与显示」填写实际容量，换过不同容量的电池可以按日期分段计算电耗。

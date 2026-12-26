@@ -186,12 +186,26 @@ const CHANGE_ENV_KEYS: &[&str] = &[
 const GENERAL_ENV_KEYS: &[&str] = &["NIO_POLL_INTERVAL", "WEB_PORT", "NIO_TRAY_DISPLAY"];
 const TRAY_ENV_KEYS: &[&str] = &["NIO_TRAY_DISPLAY"];
 const MAP_ENV_KEYS: &[&str] = &["NIO_AMAP_WEB_SERVICE_KEY", "NIO_PLACE_NAMES"];
+const MQTT_ENV_KEYS: &[&str] = &[
+    "NIO_MQTT_ENABLED",
+    "NIO_MQTT_URL",
+    "NIO_MQTT_USERNAME",
+    "NIO_MQTT_PASSWORD",
+    "NIO_MQTT_TOPIC_PREFIX",
+    "NIO_MQTT_DISCOVERY_PREFIX",
+    "NIO_MQTT_PUBLISH_SEC",
+];
 /// Just below what the server accepts as a request body.
 const MAX_BACKUP_BYTES: usize = 64_000_000;
 const MASKED: &str = "••••••••";
 
 fn masked_key(key: &str) -> bool {
+    // The address of the broker holds no secret; its password has a field of its own.
+    if key == "NIO_MQTT_URL" {
+        return false;
+    }
     [
+        "_PASSWORD",
         "_TOKEN",
         "_URL",
         "_KEY",
@@ -629,12 +643,17 @@ impl DaemonWorkspace {
                 "map".into(),
                 Value::Object(pick_section(&all, MAP_ENV_KEYS)),
             );
+            body.insert(
+                "mqtt".into(),
+                Value::Object(pick_section(&all, MQTT_ENV_KEYS)),
+            );
             return Some(json_response(200, Value::Object(body)));
         }
         let keys = match path {
             "/config/vehicle" => VEHICLE_ENV_KEYS,
             "/config/change" => CHANGE_ENV_KEYS,
             "/config/map" => MAP_ENV_KEYS,
+            "/config/mqtt" => MQTT_ENV_KEYS,
             "/config/tray" => TRAY_ENV_KEYS,
             _ => {
                 return Some(json_response(
