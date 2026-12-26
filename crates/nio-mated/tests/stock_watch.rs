@@ -87,12 +87,7 @@ fn job_with(
     env_pairs: &[(&str, &str)],
     sleeps: Option<Arc<Mutex<Vec<u64>>>>,
 ) -> StockWatchJob {
-    let mut job = StockWatchJob::new(
-        root.join("data"),
-        root.join("config.env"),
-        env(env_pairs),
-        None,
-    );
+    let mut job = StockWatchJob::new(root.join("data"), root.join("config.env"), env(env_pairs));
     if let Some(sleeps) = sleeps {
         job.sleep = Some(Arc::new(move |ms| {
             sleeps.lock().unwrap().push(ms);
@@ -938,13 +933,10 @@ fn stock_watch_routes_serve_state_check_ack_and_data_file() {
             )
         })
         .await;
-        let (sidecar_url, sidecar_reqs, sidecar_handle) =
-            spawn_server(2, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
         let env_content = format!(
             "NIO_STOCK_WATCH_URL={SWAP_URL}\nNIO_STOCK_WATCH_API_URL={api_url}/goodsDetail\nNIO_STOCK_WATCH_TOKEN=tok_fake_123\nNIO_STOCK_WATCH_COOKIE=\nNIO_STOCK_WATCH_POLL_SEC=\n"
         );
-        let mut f = ws_fixture(&env_content);
-        f.ws.sidecar_url = Some(sidecar_url);
+        let f = ws_fixture(&env_content);
 
         let res = f.ws.serve(req("GET", "/api/stock-watch", "", vec![])).await;
         assert_eq!(res.status, 200);
@@ -957,7 +949,7 @@ fn stock_watch_routes_serve_state_check_ack_and_data_file() {
         assert_eq!(body["items"][1]["id"], "drive");
         assert!(!serde_json::to_string(&body).unwrap().contains("tok_fake_123"));
 
-        // POST check?id=swap bypasses the sidecar proxy and logs to fetch-log.
+        // POST check?id=swap runs and logs to fetch-log.
         let res = f
             .ws
             .serve(req("POST", "/api/stock-watch/check", "id=swap", vec![]))
@@ -968,10 +960,6 @@ fn stock_watch_routes_serve_state_check_ack_and_data_file() {
         assert_eq!(body["items"][0]["label"], "有货");
         assert_eq!(body["items"][1]["id"], "drive");
         api_handle.await.unwrap();
-        let sidecar_wait =
-            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
-        assert!(sidecar_wait.is_err(), "sidecar must not receive fetch-log posts");
-        assert!(sidecar_reqs.lock().unwrap().is_empty());
         assert_eq!(api_reqs.lock().unwrap().len(), 1);
         let logs = read_json(&f.base.join("fetch-log.json"));
         let logs = logs.as_array().unwrap();
@@ -1254,7 +1242,6 @@ fn fetch_log_overlay_reports_stock_watch_running_and_schedule() {
         *flags.stock_watch_schedule_detail.lock().unwrap() =
             Some("换电订单 + 驾享订单".to_string());
 
-        // No sidecar: Rust handle_fetch_log.
         let res = f.ws.serve(req("GET", "/api/fetch-log", "", vec![])).await;
         assert_eq!(res.status, 200);
         let body: Value = serde_json::from_slice(&res.body).unwrap();
@@ -1265,32 +1252,14 @@ fn fetch_log_overlay_reports_stock_watch_running_and_schedule() {
         assert_eq!(body["schedule"]["stock_watch"]["detail"], "换电订单 + 驾享订单");
 
         // Sidecar configured: proxy response is patched with Rust state.
-        let (sidecar_url, sidecar_reqs, sidecar_handle) = spawn_server(1, |_, _| {
-            (
-                200,
-                json!({
-                    "ok": true,
-                    "running": {"stock_watch": false, "all": false},
-                    "schedule": {"stock_watch": {"nextAt": null, "intervalSec": null, "detail": null}},
-                    "logs": []
-                })
-                .to_string(),
-            )
-        })
-        .await;
-        let mut f2 = ws_fixture("");
+        let f2 = ws_fixture("");
         std::fs::write(
             f2.base.join("fetch-log.json"),
             json!([{"id": "1", "at": 5, "slot": "stock_watch", "level": "info", "message": "库存 · x", "detail": null}])
                 .to_string(),
         )
         .unwrap();
-        f2.ws.sidecar_url = Some(sidecar_url);
         let res = f2.ws.serve(req("GET", "/api/fetch-log", "", vec![])).await;
-        let sidecar_wait =
-            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
-        assert!(sidecar_wait.is_err(), "fetch-log must not proxy to the sidecar");
-        assert!(sidecar_reqs.lock().unwrap().is_empty());
         assert_eq!(res.status, 200);
         let body: Value = serde_json::from_slice(&res.body).unwrap();
         assert_eq!(body["running"]["stock_watch"], true);
@@ -1331,23 +1300,16 @@ fn fetch_log_detail_truncates_large_raw_response_before_internal_post() {
             )
         })
         .await;
-        let (sidecar_url, sidecar_reqs, sidecar_handle) =
-            spawn_server(2, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
         let env_content = format!(
             "NIO_STOCK_WATCH_URL={SWAP_URL}\nNIO_STOCK_WATCH_API_URL={api_url}/goodsDetail\nNIO_STOCK_WATCH_TOKEN=tok_fake_123\nNIO_STOCK_WATCH_COOKIE=\nNIO_STOCK_WATCH_POLL_SEC=\n"
         );
-        let mut f = ws_fixture(&env_content);
-        f.ws.sidecar_url = Some(sidecar_url);
+        let f = ws_fixture(&env_content);
         let res = f
             .ws
             .serve(req("POST", "/api/stock-watch/check", "id=swap", vec![]))
             .await;
         assert_eq!(res.status, 200);
         api_handle.await.unwrap();
-        let sidecar_wait =
-            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
-        assert!(sidecar_wait.is_err(), "sidecar must not receive fetch-log posts");
-        assert!(sidecar_reqs.lock().unwrap().is_empty());
         let file = f.base.join("fetch-log.json");
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(

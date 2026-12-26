@@ -157,7 +157,7 @@ fn snapshot_transport() -> MockTransport {
 fn env_job(root: &Path, envs: &[(&str, &str)], now: i64) -> WelfareJob {
     let data = root.join("data");
     std::fs::create_dir_all(&data).unwrap();
-    WelfareJob::new(data.clone(), data.clone(), data, env(envs), None, None, now)
+    WelfareJob::new(data.clone(), data.clone(), data, env(envs), None, now)
 }
 
 fn session_login() -> SavedLogin {
@@ -184,7 +184,6 @@ fn session_job(root: &Path, envs: &[(&str, &str)], now: i64) -> WelfareJob {
         root.join("data"),
         env(envs),
         Some("profile-1".to_string()),
-        None,
         now,
     );
     job.login = Some(session_login());
@@ -650,8 +649,6 @@ fn auto_compensate_and_claim_run_actions_persist_auto_and_notify() {
         std::fs::create_dir_all(&data).unwrap();
         let (notify_url, notify_reqs, notify_handle) =
             spawn_server(2, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
-        let (sidecar_url, sidecar_reqs, sidecar_handle) =
-            spawn_server(1, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
         let transport = MockTransport::new(|request, _| match request.url.path() {
             "/moat/10086/c/award_cn/reparation" => ok(json!({})),
             "/moat/10086/n/a/app/bs/csd-task/in/v2/award/receive" => ok(
@@ -679,7 +676,6 @@ fn auto_compensate_and_claim_run_actions_persist_auto_and_notify() {
             data.clone(),
             built_env,
             None,
-            Some(sidecar_url),
             now,
         );
         let snapshot = run_welfare_once_with(&job, &transport).await.unwrap();
@@ -724,13 +720,6 @@ fn auto_compensate_and_claim_run_actions_persist_auto_and_notify() {
         assert_eq!(written["snapshot"]["auto"]["failedOpens"], json!({}));
         assert_eq!(written["snapshot"]["auto"]["lastCompensateDay"], json!(day));
 
-        let sidecar_wait =
-            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
-        assert!(
-            sidecar_wait.is_err(),
-            "sidecar must not receive fetch-log posts"
-        );
-        assert!(sidecar_reqs.lock().unwrap().is_empty());
         let entries = read_json(&data.join("fetch-log.json"));
         let entries = entries.as_array().unwrap();
         assert_eq!(entries.len(), 1);
@@ -1131,7 +1120,6 @@ fn active_session_uses_login_token_renews_once_and_scopes_snapshot() {
             db_dir.clone(),
             env(&[("NIO_CHECKIN_ACCESS_TOKEN", "tok_env_should_be_ignored")]),
             Some("profile-1".to_string()),
-            None,
             now,
         );
         job.login = Some(session_login());
@@ -1194,7 +1182,6 @@ fn active_session_without_login_fails_before_request() {
             root.clone(),
             env(&[]),
             Some("profile-1".to_string()),
-            None,
             1_767_225_600_000,
         );
         let err = fetch_welfare_snapshot_with(&transport, &job, job.now)
@@ -1284,18 +1271,15 @@ fn welfare_routes_get_snapshot_and_refresh_success_error() {
         assert_eq!(body["ok"], false);
         assert_eq!(body["error"], "请先登录蔚来账号或配置签到 Token");
 
-        // Refresh with env token + loopback gateway serves Rust directly (no sidecar proxy).
+        // Refresh with env token + loopback gateway runs directly.
         let (gateway_url, gateway_reqs, gateway_handle) = spawn_server(7, |_, _| {
             (200, r#"{"result_code":"success","data":{}}"#.to_string())
         })
         .await;
-        let (sidecar_url, sidecar_reqs, sidecar_handle) =
-            spawn_server(1, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
         let env_content = format!(
             "NIO_CHECKIN_ACCESS_TOKEN=tok_welfare_1234567890\nNIO_WELFARE_GATEWAY_ORIGIN={gateway_url}\n"
         );
-        let mut f2 = ws_fixture(&env_content);
-        f2.ws.sidecar_url = Some(sidecar_url);
+        let f2 = ws_fixture(&env_content);
         let res = f2.ws.serve(post_req("/api/welfare/refresh")).await;
         assert_eq!(res.status, 200);
         let body: Value = serde_json::from_slice(&res.body).unwrap();
@@ -1304,10 +1288,6 @@ fn welfare_routes_get_snapshot_and_refresh_success_error() {
         assert!(body["welfare"]["at"].as_i64().unwrap() > 0);
         assert_eq!(body["welfare"]["auto"]["claimedRecordIds"], json!([]));
         gateway_handle.await.unwrap();
-        let sidecar_wait =
-            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
-        assert!(sidecar_wait.is_err(), "sidecar must not receive fetch-log posts");
-        assert!(sidecar_reqs.lock().unwrap().is_empty());
         let gateway_requests = gateway_reqs.lock().unwrap().clone();
         assert_eq!(gateway_requests.len(), 7);
         assert!(gateway_requests[0].starts_with("GET /moat/10086/n/c/user/checkin/info "));
@@ -1404,7 +1384,6 @@ fn trigger_welfare_without_scheduler_runs_inline() {
             &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")],
             1_767_225_600_000,
         );
-        job.sidecar_url = Some("http://127.0.0.1:1".to_string());
         job.env.insert(
             "NIO_WELFARE_GATEWAY_ORIGIN".to_string(),
             "http://127.0.0.1:1".to_string(),
@@ -1618,42 +1597,24 @@ fn active_session_refresh_route_renews_once_when_scheduler_inactive() {
 }
 
 #[test]
-fn fetch_log_is_served_by_rust_with_sidecar_configured() {
+fn fetch_log_reports_the_welfare_run() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let _guard = rt.block_on(test_lock().lock());
     let _guard = _guard;
     rt.block_on(async {
-        let (sidecar_url, sidecar_reqs, sidecar_handle) = spawn_server(1, |_, _| {
-            (
-                200,
-                json!({
-                    "ok": true, "at": 11, "logCount": 1, "logLimit": 500,
-                    "schedule": {"vehicle": {}, "change": {}, "checkin": {}, "stock_watch": {}, "welfare": {}},
-                    "running": {"all": false, "vehicle": false, "change": false, "checkin": false, "stock_watch": false, "welfare": false},
-                    "logs": [{"id": "1", "slot": "welfare", "level": "success", "message": "福利 · x"}]
-                })
-                .to_string(),
-            )
-        })
-        .await;
-        let mut f = ws_fixture("");
+        let f = ws_fixture("");
         std::fs::write(
             f.base.join("fetch-log.json"),
             json!([{"id": "1", "at": 7, "slot": "welfare", "level": "success", "message": "福利 · x", "detail": null}])
                 .to_string(),
         )
         .unwrap();
-        f.ws.sidecar_url = Some(sidecar_url);
         let flags = nio_mated::workspace::triggers();
         flags.welfare_running.store(true, Ordering::SeqCst);
         flags.welfare_next_at.store(1_234_567, Ordering::SeqCst);
         *flags.welfare_schedule_detail.lock().unwrap() =
             Some("每 30 分钟检查签到与福利任务".to_string());
         let res = f.ws.serve(get_req("/api/fetch-log")).await;
-        let sidecar_wait =
-            tokio::time::timeout(std::time::Duration::from_millis(300), sidecar_handle).await;
-        assert!(sidecar_wait.is_err(), "fetch-log must not proxy to the sidecar");
-        assert!(sidecar_reqs.lock().unwrap().is_empty());
         let body: Value = serde_json::from_slice(&res.body).unwrap();
         assert_eq!(body["ok"], true);
         assert_eq!(body["logCount"], 1);
@@ -1702,93 +1663,6 @@ fn vehicle_config_save_wakes_rust_welfare_scheduler() {
         flags.welfare_pending.lock().unwrap().clear();
         drop(f);
         drop(_guard);
-    });
-}
-
-#[test]
-fn mystery_box_blackbox_uses_sidecar_internal_route() {
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    rt.block_on(async {
-        let root = temp_root("mystery-sidecar");
-        let (sidecar_url, sidecar_reqs, sidecar_handle) = spawn_server(1, |_, _| {
-            (200, r#"{"ok":true,"blackbox":"bb-sidecar-1"}"#.to_string())
-        })
-        .await;
-        let mut job = env_job(
-            &root,
-            &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")],
-            1_767_225_600_000,
-        );
-        job.sidecar_url = Some(sidecar_url);
-        job.sleep = Some(Arc::new(|_| Box::pin(async {})));
-        let transport = MockTransport::new(|request, _| match request.url.path() {
-            "/moat/2001244/n/a/app/interact/lottery/plan_info" => ok(json!({
-                "id": "plan-1",
-                "name": "盲盒",
-                "status": 1,
-                "remain_times": 1
-            })),
-            "/moat/2001244/n/a/app/interact/mystery_box/open" => ok(json!({
-                "drawing_id": "d1",
-                "prize_id": "pz",
-                "show_name": "5 积分",
-                "prize_type": "points",
-                "issue_status": 0
-            })),
-            "/moat/2001244/n/a/app/interact/mystery_box/receive" => ok(json!({"issue_status": 1})),
-            _ => ok(json!({})),
-        });
-        let summary = open_mystery_box_plan(&transport, &job, "plan-1")
-            .await
-            .unwrap();
-        assert_eq!(summary.stopped, "done");
-        sidecar_handle.await.unwrap();
-        let sidecar_requests = sidecar_reqs.lock().unwrap().clone();
-        assert_eq!(sidecar_requests.len(), 1);
-        assert!(sidecar_requests[0].starts_with("POST /__internal/mystery-box-blackbox "));
-        let body: Value =
-            serde_json::from_str(sidecar_requests[0].split("\r\n\r\n").nth(1).unwrap()).unwrap();
-        assert_eq!(body, json!({"planId": "plan-1", "channel": "Android"}));
-        let open = transport
-            .requests()
-            .into_iter()
-            .find(|request| request.url.path() == "/moat/2001244/n/a/app/interact/mystery_box/open")
-            .unwrap();
-        assert_eq!(
-            open.headers.get("Black-Box").map(String::as_str),
-            Some("bb-sidecar-1")
-        );
-
-        let err_root = temp_root("mystery-sidecar-err");
-        let (err_url, _, err_handle) = spawn_server(1, |_, _| {
-            (
-                200,
-                r#"{"ok":false,"error":"同盾指纹生成超时"}"#.to_string(),
-            )
-        })
-        .await;
-        let mut err_job = env_job(
-            &err_root,
-            &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")],
-            1_767_225_600_000,
-        );
-        err_job.sidecar_url = Some(err_url);
-        let err_transport = MockTransport::new(|request, _| match request.url.path() {
-            "/moat/2001244/n/a/app/interact/lottery/plan_info" => ok(json!({
-                "id": "plan-1",
-                "name": "盲盒",
-                "status": 1,
-                "remain_times": 1
-            })),
-            _ => ok(json!({})),
-        });
-        let err = open_mystery_box_plan(&err_transport, &err_job, "plan-1")
-            .await
-            .unwrap_err();
-        err_handle.await.unwrap();
-        assert_eq!(err, "同盾指纹生成超时");
-        std::fs::remove_dir_all(root).unwrap();
-        std::fs::remove_dir_all(err_root).unwrap();
     });
 }
 
@@ -1854,4 +1728,61 @@ async fn spawn_server(
         captured,
         handle,
     )
+}
+
+#[tokio::test]
+async fn mystery_box_fingerprint_comes_from_a_one_shot_helper() {
+    let root = temp_root("mystery-helper");
+    let helper = root.join("helper.sh");
+    std::fs::write(
+        &helper,
+        format!(
+            "cat > '{0}/input.json'\nif grep -q plan-1 '{0}/input.json'; then echo '{{\"ok\":true,\"result\":{{\"blackbox\":\"bb-1\"}}}}'; else echo '{{\"ok\":false,\"message\":\"同盾指纹生成超时\"}}'; fi\n",
+            root.display()
+        ),
+    )
+    .unwrap();
+    let mut job = env_job(
+        &root,
+        &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")],
+        1_767_225_600_000,
+    );
+    job.sleep = Some(Arc::new(|_| Box::pin(async {})));
+    job.helper.program = "/bin/sh".into();
+    job.helper.login_script = helper;
+    let transport = MockTransport::new(|request, _| match request.url.path() {
+        "/moat/2001244/n/a/app/interact/lottery/plan_info" => ok(json!({
+            "id": "plan-1", "name": "盲盒", "status": 1, "remain_times": 1
+        })),
+        "/moat/2001244/n/a/app/interact/mystery_box/open" => ok(json!({
+            "drawing_id": "d1", "prize_id": "pz", "show_name": "5 积分",
+            "prize_type": "points", "issue_status": 0
+        })),
+        "/moat/2001244/n/a/app/interact/mystery_box/receive" => ok(json!({"issue_status": 1})),
+        _ => ok(json!({})),
+    });
+    let summary = open_mystery_box_plan(&transport, &job, "plan-1")
+        .await
+        .unwrap();
+    assert_eq!(summary.stopped, "done");
+    let open = transport
+        .requests()
+        .into_iter()
+        .find(|request| request.url.path().ends_with("/mystery_box/open"))
+        .unwrap();
+    assert_eq!(
+        open.headers.get("Black-Box").map(String::as_str),
+        Some("bb-1")
+    );
+    let input: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("input.json")).unwrap()).unwrap();
+    assert_eq!(input["action"], "mystery-box-blackbox");
+    assert_eq!(input["channel"], "Android");
+    assert_eq!(input["token"], "tok_welfare_1234567890");
+
+    let err = open_mystery_box_plan(&transport, &job, "plan-2")
+        .await
+        .unwrap_err();
+    assert_eq!(err, "同盾指纹生成超时");
+    std::fs::remove_dir_all(root).unwrap();
 }

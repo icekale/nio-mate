@@ -84,22 +84,15 @@ pub struct StockWatchJob {
     pub data_dir: PathBuf,
     pub env_file: PathBuf,
     pub env: BTreeMap<String, String>,
-    pub sidecar_url: Option<String>,
     pub sleep: Option<SleepFn>,
 }
 
 impl StockWatchJob {
-    pub fn new(
-        data_dir: PathBuf,
-        env_file: PathBuf,
-        env: BTreeMap<String, String>,
-        sidecar_url: Option<String>,
-    ) -> Self {
+    pub fn new(data_dir: PathBuf, env_file: PathBuf, env: BTreeMap<String, String>) -> Self {
         Self {
             data_dir,
             env_file,
             env,
-            sidecar_url,
             sleep: None,
         }
     }

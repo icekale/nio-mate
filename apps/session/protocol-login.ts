@@ -11,7 +11,7 @@ import {
   loginWithPassword,
   requestLoginCode,
 } from "../../scripts/nio-login.js";
-import { getLoginBlackbox } from "../../scripts/mystery-box-blackbox.js";
+import { getLoginBlackbox, getMysteryBoxBlackbox } from "../../scripts/mystery-box-blackbox.js";
 
 interface Input {
   action?: string;
@@ -24,6 +24,10 @@ interface Input {
   deviceId?: string;
   terminal?: string;
   blackbox?: string;
+  planId?: string;
+  channel?: string;
+  pageUrl?: string | null;
+  token?: string | null;
 }
 
 function deviceIdentity(input: Input): { deviceId: string; terminal: string } {
@@ -95,6 +99,12 @@ async function run(input: Input): Promise<unknown> {
   const countryCode = String(input.countryCode ?? "86");
   if (input.action === "send-code") {
     return requestLoginCode({ mobile, countryCode, captcha: input.captcha });
+  }
+  if (input.action === "mystery-box-blackbox") {
+    if (input.pageUrl) process.env.NIO_MYSTERY_BOX_PAGE_URL = input.pageUrl;
+    return { blackbox: await getMysteryBoxBlackbox({
+      planId: input.planId, channel: input.channel === "iOS" ? "iOS" : "Android", token: input.token ?? null,
+    }) };
   }
   if (input.action !== "login") throw new Error("未知操作");
   const { deviceId, terminal } = deviceIdentity(input);

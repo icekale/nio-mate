@@ -350,7 +350,6 @@ pub struct DaemonWorkspace {
     pub profiles_dir: Option<PathBuf>,
     pub card_layout_file: PathBuf,
     pub data_dir: PathBuf,
-    pub sidecar_url: Option<String>,
     pub renew_provider: Arc<Mutex<Option<RenewProvider>>>,
 }
 
@@ -576,10 +575,6 @@ impl DaemonWorkspace {
             profiles_dir: None,
             card_layout_file,
             data_dir,
-            sidecar_url: std::env::var("NIO_SIDECAR_HTTP_URL")
-                .ok()
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty()),
             renew_provider: Arc::new(Mutex::new(None)),
         }
     }
@@ -654,7 +649,6 @@ impl DaemonWorkspace {
         crate::quick_auth::QuickAuthContext {
             data_dir,
             env_file: self.env_file_for(request),
-            sidecar_url: self.sidecar_url.clone(),
             docker,
             login: request.scope.as_ref().and_then(|scope| scope.login.clone()),
         }
@@ -1286,7 +1280,6 @@ impl DaemonWorkspace {
             files_dir,
             crate::change::job_env(&self.env_file_for(request)),
             account,
-            self.sidecar_url.clone(),
             now_ms(),
         );
         job.login = login;
@@ -1320,7 +1313,6 @@ impl DaemonWorkspace {
             self.data_dir.clone(),
             crate::change::job_env(&self.env_file_for(request)),
             profile,
-            self.sidecar_url.clone(),
             now_ms(),
         );
         job.login = login;
@@ -1357,7 +1349,6 @@ impl DaemonWorkspace {
             self.data_dir.clone(),
             crate::change::job_env(&self.env_file_for(request)),
             profile,
-            self.sidecar_url.clone(),
             now_ms(),
         );
         job.login = login;
@@ -1371,7 +1362,6 @@ impl DaemonWorkspace {
             data_dir,
             self.env_file_for(request),
             crate::change::job_env(&self.env_file_for(request)),
-            self.sidecar_url.clone(),
         )
     }
 

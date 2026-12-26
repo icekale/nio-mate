@@ -17,7 +17,7 @@
 
 ## 1. 变量清单
 
-完整结构化清单见 `env.schema.json` 的 `variables`（当前 116 个主变量；别名 21 个单列于 §3）。
+完整结构化清单见 `env.schema.json` 的 `variables`（当前 114 个主变量；别名 21 个单列于 §3）。
 
 ### 1.1 vehicle（车辆与车况）
 
@@ -153,10 +153,8 @@
 | `NIO_ENV_FILE` | 否 | — | 配置文件路径覆盖；getEnvFilePath 返回 NIO_ENV_FILE ?? path.join(path.resolve(process.cwd()), "deploy", ".env")。Docker 设为 /app/deploy/.env，Electron 设为 userData/config.env。 | scripts/env-file.ts<br>scripts/stock-watch.ts<br>scripts/app-server.ts |
 | `NIO_DATA_DIR` | 否 | — | 数据根目录；缺省 path.join(NIO_PROJECT_ROOT ?? cwd, "data")；有登录会话时子目录切到 <父目录>/profiles/<profile>/<vehicleId\|account>。 | scripts/paths.ts<br>scripts/analytics-store.ts<br>scripts/app-server.ts |
 | `NIO_NODE_BIN` | 否 | — | 可选：打包 `.app` 时复制进 Resources/bin/node 的 Node 运行时路径。 | scripts/bundle-tauri-app.mjs |
-| `NIO_SIDECAR_ENV_FILE` | 否 | — | 桌面包路径覆盖：sidecar 使用的 config.env 路径。 | apps/session/sidecar.ts |
-| `NIO_WEB_DIR` | 否 | `/app/web` | 静态资源目录；Docker 为 /app/web，桌面端指向打包后的 web 资源。 | apps/session/sidecar.ts |
-| `NIO_KEYS_DIR` | 否 | `/keys` | Docker 会话密钥目录，读取 session.key 解密 /data/session.enc。 | apps/session/sidecar.ts |
-| `NIO_SIDECAR_PORT` | 否 | `17862` | Docker 内置 Node sidecar 的监听端口，仅绑定 127.0.0.1；Rust 通过 NIO_SIDECAR_HTTP_URL 代理请求。 | apps/session/sidecar.ts |
+| `NIO_WEB_DIR` | 否 | `/app/web` | 静态资源目录；Docker 为 /app/web，桌面端指向打包后的 web 资源。 | crates/nio-mated/src/lib.rs |
+| `NIO_KEYS_DIR` | 否 | `/keys` | Docker 会话密钥目录，读取 session.key 解密 /data/session.enc。 | crates/nio-mated/src/lib.rs |
 | `NIO_PROJECT_ROOT` | 否 | — | 项目根；缺省 process.cwd()；Electron 设为 app.getAppPath()。 | scripts/paths.ts<br>scripts/analytics-store.ts |
 | `NIO_USER_DATA` | 否 | — | 用户数据目录；Electron 设为 app.getPath("userData")；缺省 path.dirname(dataDir)。 | scripts/storage-files.ts |
 | `NIO_APP_MODE` | 否 | — | electron \| docker \| 未设置；由运行壳写入，不进入 /api/config。分支语义见文档 §7。 | apps/session/server.ts<br>scripts/sync-public-data.ts<br>scripts/quick-auth.ts<br>scripts/stock-watch.ts<br>scripts/app-server.ts |
