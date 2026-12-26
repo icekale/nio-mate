@@ -200,13 +200,11 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
             .or_else(|| std::env::var(key).ok())
     };
     let extra_urls = crate::vehicle_extra::extra_urls(lookup, login.vehicle_id.as_deref());
-    let scope = nio_api::WorkspaceScope {
-        profile: login.profile.clone(),
-        vehicle_id: Some(vehicle_id.clone()),
-        cars: Vec::new(),
-        login: None,
-    };
-    let extra_dir = crate::vehicle_photos::resolve_photo_data_dir(&db_dir, Some(&scope));
+    let extra_dir = crate::vehicle_extra::resolve_extra_data_dir(
+        &db_dir,
+        &login.profile,
+        login.vehicle_id.as_deref(),
+    );
     let extra_ctx = crate::vehicle_extra::ExtraContext {
         data_dir: &extra_dir,
         vehicle_id: &vehicle_id,
@@ -226,7 +224,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     .await;
     let persisted = persist::persist_vehicle(
         &store,
-        &db_dir,
+        &extra_dir,
         &login.profile,
         &vehicle_id,
         &payload,
@@ -356,7 +354,7 @@ async fn refresh_extras<T: Transport, R: Renewer>(
     let data_dir = crate::vehicle_extra::resolve_extra_data_dir(
         &db_dir,
         &login.profile,
-        Some(vehicle_id.as_str()),
+        login.vehicle_id.as_deref(),
     );
     let ctx = crate::vehicle_extra::ExtraContext {
         data_dir: &data_dir,
@@ -1122,15 +1120,15 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             continue;
         }
         let now = now_ms();
-        let (profile, identity) = {
+        let (profile, vehicle_id, identity) = {
             let core = state.core.lock().unwrap();
             core.session
                 .account()
                 .map(|account| {
                     let profile = account.login.profile.clone();
-                    let vehicle = account.login.vehicle_id.as_deref().unwrap_or("");
-                    let identity = format!("{profile}\u{0}{vehicle}");
-                    (profile, Some(identity))
+                    let vehicle = account.login.vehicle_id.clone();
+                    let identity = format!("{profile}\u{0}{}", vehicle.as_deref().unwrap_or(""));
+                    (profile, vehicle, Some(identity))
                 })
                 .unwrap_or_default()
         };
@@ -1184,7 +1182,11 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                 running.store(false, Ordering::SeqCst);
             });
         }
-        let data_dir = config.data_dir.join("data");
+        let data_dir = crate::vehicle_extra::resolve_extra_data_dir(
+            &config.data_dir.join("data"),
+            &profile,
+            vehicle_id.as_deref(),
+        );
         // Re-read config.env each time so interval changes apply without a restart.
         let info = vehicle_poll_info(
             &crate::change::job_env(&env_file_path(&config, &profile)),
@@ -1242,12 +1244,7 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                 match poll_vehicle(&config_clone, &state_clone, &transport, &mut renewer).await {
                     Ok(_) => None,
                     Err(err) => {
-                        let _ = persist::write_fetch_error(
-                            &config_clone.data_dir.join("data"),
-                            &err,
-                            "generic",
-                            now_ms(),
-                        );
+                        let _ = persist::write_fetch_error(&data_dir, &err, "generic", now_ms());
                         Some(err)
                     }
                 }

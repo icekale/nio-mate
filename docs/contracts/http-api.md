@@ -259,7 +259,7 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 卡片布局 | `/api/card-layout` | Rust 核心 | 读写 `card-layout.json`。 |
 | 配置 | `/api/config*`、`/config*` | Rust 核心 | 四段 env 与遮罩规则。 |
 | 触发 / 拉取入口 | `/trigger*`、`/api/fetch-*` | Rust 核心 | 公开 HTTP 入口由 Rust 核心拥有；对 sidecar 负责的签到 / 库存 / 福利任务，核心路由调用 sidecar 调度器 / worker，不改变 HTTP 语义。 |
-| 数据文件 | `/data/*` | Rust 核心 | 通用文件读取由核心提供；`/data/stock-watch.json` 由 Rust 核心的库存监控路由直接提供（见下）。 |
+| 数据文件 | `/data/*` | Rust 核心 | 通用文件读取由核心提供；登录后只返回当前车辆（签到 / 福利为当前账号）目录下的文件，不存在则 404；`/data/stock-watch.json` 由 Rust 核心的库存监控路由直接提供（见下）。 |
 | 静态 SPA | `/`、构建产物、`web/` 静态资源 | Rust 核心 | SPA fallback 与缓存 / CSP 规则保持。 |
 | session 路由与登录画面 | `/api/session`、`/api/{login,renew,verify,select,cancel,logout}`、`/auth/login`、`/screen` WebSocket（含 `dash_auth` / `dash_view` / `phase`） | Rust 核心 | 登录浏览器 worker（`apps/session/browser.ts` 的 Playwright / Chromium / Xvfb / x11vnc）作为内部 sidecar 保留；路由与状态机由 Rust 接管。 |
 | 福利 / 盲盒 / 活动 / Radio / 签到抓取与调度 | `/api/welfare`、`/api/welfare/refresh`（福利）；盲盒 / 活动 / Radio / 签到抓取与调度为内部任务，无独立 app-server 路由 | **Node sidecar**（Phase 4 保留，Phase 6 复审） | 与 `NIO_WELFARE_AUTO_*`、`NIO_MYSTERY_BOX_*`、`NIO_ACTIVITY_*` 等环境变量绑定；Docker 访问保持同源代理到 sidecar，Phase 6 再裁决迁 Rust 或退役。 |

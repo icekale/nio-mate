@@ -714,8 +714,8 @@ impl DaemonWorkspace {
         ))
     }
 
-    fn backup_targets(&self) -> Vec<(&'static str, PathBuf)> {
-        let data = &self.data_dir;
+    fn backup_targets(&self, request: &WorkspaceRequest) -> Vec<(&'static str, PathBuf)> {
+        let (account, data) = self.account_and_data_dirs(request);
         vec![
             ("vehicle.json", data.join("vehicle.json")),
             ("history.json", data.join("history.json")),
@@ -730,13 +730,13 @@ impl DaemonWorkspace {
                 "change-ledger-state.json",
                 data.join("change-ledger-state.json"),
             ),
-            ("checkin.json", data.join("checkin.json")),
-            ("checkin-history.json", data.join("checkin-history.json")),
+            ("checkin.json", account.join("checkin.json")),
+            ("checkin-history.json", account.join("checkin-history.json")),
             (
                 "last-fetch-checkin.json",
-                data.join("last-fetch-checkin.json"),
+                account.join("last-fetch-checkin.json"),
             ),
-            ("welfare.json", data.join("welfare.json")),
+            ("welfare.json", account.join("welfare.json")),
             ("daily.json", data.join("daily.json")),
             ("daily-history.json", data.join("daily-history.json")),
             ("journey.json", data.join("journey.json")),
@@ -753,7 +753,7 @@ impl DaemonWorkspace {
         }
         if request.method == "GET" {
             let mut files = Map::new();
-            for (name, path) in self.backup_targets() {
+            for (name, path) in self.backup_targets(request) {
                 let Ok(meta) = std::fs::metadata(&path) else {
                     continue;
                 };
@@ -797,7 +797,7 @@ impl DaemonWorkspace {
                     json!({"ok": false, "error": "备份缺少 files"}),
                 ));
             };
-            let targets = self.backup_targets();
+            let targets = self.backup_targets(request);
             let mut imported = Vec::new();
             for (name, value) in files {
                 let Some((_, path)) = targets.iter().find(|(n, _)| *n == name.as_str()) else {
@@ -869,13 +869,13 @@ impl DaemonWorkspace {
             &self.card_layout_file,
             "config",
         );
-        for (name, path) in self.backup_targets() {
+        for (name, path) in self.backup_targets(request) {
             if name == "card-layout.json" {
                 continue;
             }
             push(name, "数据文件", &path, "data");
         }
-        if let Ok(entries) = std::fs::read_dir(&self.data_dir) {
+        if let Ok(entries) = std::fs::read_dir(self.account_and_data_dirs(request).1) {
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.extension().and_then(|e| e.to_str()) == Some("json") {
@@ -1513,7 +1513,16 @@ impl DaemonWorkspace {
     }
 }
 
+/// Files Node keeps in `getAccountDir()`, shared by all vehicles of one account.
+fn is_account_file(name: &str) -> bool {
+    matches!(
+        name,
+        "checkin.json" | "checkin-history.json" | "last-fetch-checkin.json" | "welfare.json"
+    )
+}
+
 fn handle_data(
+    account_dir: &std::path::Path,
     data_dir: &std::path::Path,
     request: &WorkspaceRequest,
 ) -> Option<WorkspaceResponse> {
@@ -1530,6 +1539,22 @@ fn handle_data(
         return Some(json_response(404, json!({})));
     }
     let name = request.path.trim_start_matches("/data/");
+    if request.scope.is_some() {
+        // Signed in: only this vehicle's (or account's) own file, never another vehicle's.
+        let dir = if is_account_file(name) {
+            account_dir
+        } else {
+            data_dir
+        };
+        return Some(match std::fs::read(dir.join(name)) {
+            Ok(body) => WorkspaceResponse {
+                status: 200,
+                content_type: "application/json; charset=utf-8".to_string(),
+                body,
+            },
+            Err(_) => json_response(404, json!({})),
+        });
+    }
     if let Ok(bytes) = std::fs::read(data_dir.join(name)) {
         return Some(WorkspaceResponse {
             status: 200,
@@ -1786,7 +1811,7 @@ impl WorkspaceHandler for DaemonWorkspace {
         }
         let inner = self.inner.clone();
         let sidecar_url = self.sidecar_url.clone();
-        let data_dir = self.data_dir.clone();
+        let (account_dir, data_dir) = self.account_and_data_dirs(&request);
         Box::pin(async move {
             if let Some(response) = proxy_sidecar(sidecar_url.as_deref(), &request).await {
                 return response;
@@ -1794,7 +1819,7 @@ impl WorkspaceHandler for DaemonWorkspace {
             if let Some(response) = handle_geocode(&request).await {
                 return response;
             }
-            if let Some(response) = handle_data(&data_dir, &request) {
+            if let Some(response) = handle_data(&account_dir, &data_dir, &request) {
                 return response;
             }
             inner.serve(request).await

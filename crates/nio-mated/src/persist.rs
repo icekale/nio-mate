@@ -218,3 +218,79 @@ pub fn write_fetch_error(
 pub fn current_timestamp() -> i64 {
     now_ms()
 }
+
+const SHARED_FILES: [&str; 3] = ["vehicle.json", "history.json", "last-fetch.json"];
+
+/// Earlier builds wrote every vehicle's snapshot files into the shared data root, while the
+/// tray, logs and backups read `profiles/<profile>/<vehicle>`. Hand each sample back to the
+/// vehicle that recorded it (per the `positions` table), then move the shared originals to
+/// `shared-vehicle-backup`. Nothing is moved when no sample can be attributed.
+pub fn split_shared_vehicle_files(store: &Store, db_dir: &Path) -> Result<(), String> {
+    let read = |path: &Path| -> Option<Value> {
+        serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+    };
+    let shared_history = read_history(&db_dir.join("history.json"));
+    let shared_vehicle = read(&db_dir.join("vehicle.json"));
+    let latest = |payload: Option<&Value>| {
+        payload.and_then(|value| snapshot_from_payload(value).ok().map(|snap| snap.ts))
+    };
+    let current_ts = latest(shared_vehicle.as_ref());
+    let Some(since) = shared_history
+        .iter()
+        .map(|point| point.ts)
+        .chain(current_ts)
+        .min()
+    else {
+        return Ok(());
+    };
+    let mut attributed = false;
+    let vehicles = store
+        .sample_times_by_vehicle(since)
+        .map_err(|e| e.to_string())?;
+    for ((profile, vehicle_id), times) in vehicles {
+        let vehicle = (vehicle_id != nio_core::DEFAULT_VEHICLE).then_some(vehicle_id.as_str());
+        let dir = crate::vehicle_extra::resolve_extra_data_dir(db_dir, &profile, vehicle);
+        let own: Vec<_> = shared_history
+            .iter()
+            .filter(|point| times.contains(&point.ts))
+            .collect();
+        if !own.is_empty() {
+            let path = dir.join("history.json");
+            let merged = own.iter().fold(read_history(&path), |history, point| {
+                append_snapshot_history(&history, point, HISTORY_MAX_POINTS)
+            });
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            write_json(&path, &json!(merged))?;
+            attributed = true;
+        }
+        let (Some(payload), Some(ts)) = (shared_vehicle.as_ref(), current_ts) else {
+            continue;
+        };
+        if times.contains(&ts) {
+            if latest(read(&dir.join("vehicle.json")).as_ref()).is_none_or(|own| own < ts) {
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                write_json(&dir.join("vehicle.json"), payload)?;
+                if let Some(meta) = read(&db_dir.join("last-fetch.json")) {
+                    write_json(&dir.join("last-fetch.json"), &meta)?;
+                }
+            }
+            attributed = true;
+        }
+    }
+    if !attributed {
+        return Ok(());
+    }
+    let backup = db_dir.join("shared-vehicle-backup");
+    std::fs::create_dir_all(&backup).map_err(|e| e.to_string())?;
+    for name in SHARED_FILES {
+        let source = db_dir.join(name);
+        if source.exists() {
+            let mut target = backup.join(name);
+            if target.exists() {
+                target = backup.join(format!("{}-{name}", now_ms()));
+            }
+            std::fs::rename(source, target).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
