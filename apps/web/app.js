@@ -51,7 +51,7 @@ function stockAlerts(session) {
   }
 }
 
-const REACT_SECTIONS = new Set(['details', 'trips', 'timeline', 'stats', 'battery', 'trends', 'orders', 'checkin', 'tasks', 'sync', 'account']);
+const REACT_SECTIONS = new Set(['details', 'trips', 'timeline', 'places', 'stats', 'battery', 'trends', 'orders', 'checkin', 'tasks', 'sync', 'account']);
 
 function showSection(key) {
   const links = [...document.querySelectorAll('.sections a')];

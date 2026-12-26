@@ -63,10 +63,12 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 
 mod activity;
 mod battery;
+mod documents;
 pub mod drive_labels;
 mod energy;
 mod orders;
 pub mod parking;
+mod places;
 mod retention;
 pub mod scope_migration;
 mod settings;

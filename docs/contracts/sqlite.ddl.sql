@@ -181,6 +181,15 @@
         PRIMARY KEY (profile, vehicle_id)
       );
 
+      CREATE TABLE IF NOT EXISTS vehicle_documents (
+        profile TEXT NOT NULL,
+        vehicle_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (profile, vehicle_id, name)
+      );
+
       CREATE TABLE IF NOT EXISTS energy_backfill_state (
         profile TEXT NOT NULL,
         vehicle_id TEXT NOT NULL,

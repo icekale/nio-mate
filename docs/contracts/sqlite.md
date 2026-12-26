@@ -92,7 +92,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | 作用域形态 | 表 |
 |---|---|
 | 仅 `profile` | `checkin_records`、`orders` |
-| `profile` + `vehicle_id` | `vehicle_snapshots`、`vehicle_daily`、`positions`、`drives`、`vehicle_states`、`software_updates`、`car_settings`、`energy_sessions`、`energy_samples`、`geofences`、`energy_backfill_state` |
+| `profile` + `vehicle_id` | `vehicle_snapshots`、`vehicle_daily`、`positions`、`drives`、`vehicle_states`、`software_updates`、`car_settings`、`energy_sessions`、`energy_samples`、`geofences`、`vehicle_documents`、`energy_backfill_state` |
 | 全局（无作用域列） | `notifications`、`global_settings` |
 
 补充规则：
@@ -125,6 +125,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | `geofence_rules` | 围栏的分时电价与停车规则 | PK (`geofence_id`) | — |
 | `drive_labels` | 手动设置的行程分类与备注 | PK (`drive_id`) | — |
 | `drive_rules` | 行程自动分类规则 | PK (`profile`, `vehicle_id`) | — |
+| `vehicle_documents` | 车主为一辆车填写的内容，每项一份 JSON：`parking_spot`（车位）、`journeys`（旅途） | PK (`profile`, `vehicle_id`, `name`) | 无 |
 | `energy_backfill_state` | 零会话 scope 的回填指纹 | PK (`profile`, `vehicle_id`) | 无 |
 
 ### 4.1 `checkin_records`

@@ -1,0 +1,52 @@
+import type { ServiceOrder } from "./change";
+
+export interface Place {
+  name: string | null;
+  lat: number;
+  lng: number;
+  visits: number;
+  minutes: number;
+  idleSoc: number;
+  firstAt: number;
+  lastAt: number;
+  arrivals: number[];
+}
+export interface Route { from: number; to: number; count: number; averageKm: number; averageMinutes: number }
+export interface PlaceHistory { places: Place[]; routes: Route[] }
+export interface ParkingSpot { spot: string; photo: string | null; savedAt: number; moved: boolean }
+
+const REGION = /^(?:中国)?(北京市|天津市|上海市|重庆市|内蒙古自治区|广西壮族自治区|西藏自治区|宁夏回族自治区|新疆维吾尔自治区|香港特别行政区|澳门特别行政区|[\u4e00-\u9fa5]{2,3}省)([\u4e00-\u9fa5]{2,8}?(?:市|自治州|地区|盟))?/;
+
+/** 从完整地址里取城市；换电站的“某某方向高速服务区”这类名称没有行政区，不猜 */
+export function cityOf(address: string | null | undefined): { province: string; city: string } | null {
+  const match = address?.trim().match(REGION);
+  if (!match) return null;
+  const [, province, city] = match;
+  if (/市$|特别行政区$/.test(province)) return { province, city: province };
+  return city ? { province, city } : null;
+}
+
+/** 订单里出现过的地址 */
+export function orderAddresses(orders: ServiceOrder[]): string[] {
+  return orders.flatMap(order => {
+    const location = order.extendInfo?.expected_service_location as { poi_address?: unknown } | undefined;
+    return [order.address, order.resourceAddress, location?.poi_address].filter((text): text is string => typeof text === "string");
+  });
+}
+
+/** 去过的城市，按省归类，城市多的省在前 */
+export function visitedCities(addresses: string[]): Array<{ province: string; cities: string[] }> {
+  const provinces = new Map<string, Set<string>>();
+  for (const address of addresses) {
+    const place = cityOf(address);
+    if (place) provinces.set(place.province, (provinces.get(place.province) ?? new Set()).add(place.city));
+  }
+  return [...provinces].map(([province, cities]) => ({ province, cities: [...cities].sort() }))
+    .sort((a, b) => b.cities.length - a.cities.length || a.province.localeCompare(b.province));
+}
+
+export const durationText = (minutes: number) => minutes < 60 ? `${Math.round(minutes)} 分钟`
+  : minutes < 48 * 60 ? `${(minutes / 60).toFixed(1)} 小时` : `${(minutes / 1440).toFixed(1)} 天`;
+
+/** 停放一天平均掉多少电；停得太短算不准 */
+export const idlePerDay = (place: Place) => place.minutes >= 12 * 60 ? place.idleSoc / place.minutes * 1440 : null;

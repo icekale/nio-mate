@@ -321,6 +321,23 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .hour-chart { display: grid; grid-template-columns: repeat(24, 1fr); grid-template-rows: 80px auto; gap: 4px 2px; align-items: end; font-size: 11px; color: var(--muted); }
 .hour-chart i { grid-row: 1; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--stat-charge); }
 .hour-chart span { grid-row: 2; }
+.places-map { height: 380px; margin-top: 12px; border-radius: 10px; z-index: 0; }
+.city-list { margin: 10px 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 13px; }
+.city-list b { margin-right: 10px; }
+.place-facts { margin: 10px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; font-size: 13px; }
+.place-facts dt { font-size: 12px; color: var(--muted); }
+.place-facts dd { margin: 0; }
+.route-list { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; font-size: 13px; }
+.route-list li { display: grid; gap: 2px; }
+.route-list small { color: var(--muted); font-size: 12px; }
+.parking-spot form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.parking-spot input[type="text"] { flex: 1 1 180px; min-width: 0; font: inherit; color: var(--text); background: transparent; border: 1px solid var(--stroke); border-radius: 8px; padding: 6px 10px; }
+.parking-spot input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.parking-spot label.btn:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.spot-saved { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; }
+.spot-saved img { max-width: 200px; max-height: 150px; border-radius: 8px; }
+.spot-saved p { flex: 1; margin: 0; display: grid; gap: 2px; }
+.spot-saved strong { font-size: 22px; }
 .cost-total { margin: 10px 0 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .cost-total strong { font-size: 32px; line-height: 1.2; }
 .cost-bar { display: flex; gap: 2px; height: 10px; margin-bottom: 10px; border-radius: 4px; overflow: hidden; }

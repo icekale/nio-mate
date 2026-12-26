@@ -396,6 +396,49 @@ impl StoreWorkspace {
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
         }
+        if path == "/api/places" {
+            if method != "GET" {
+                return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+            }
+            return match store.place_history(profile, vehicle, now_ms()) {
+                Ok(history) => json_response(200, json!({"ok": true, "history": history})),
+                Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
+        if path == "/api/parking-spot" {
+            let result = match method {
+                "GET" => store.parking_spot(profile, vehicle),
+                "DELETE" => store
+                    .write_document(profile, vehicle, "parking_spot", None, now_ms())
+                    .map(|()| None),
+                "PUT" => {
+                    let input: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+                    let saved = store.save_parking_spot(
+                        profile,
+                        vehicle,
+                        input["spot"].as_str().unwrap_or(""),
+                        input["photo"].as_str(),
+                        now_ms(),
+                    );
+                    match saved {
+                        Ok(spot) => Ok(Some(spot)),
+                        Err(err) => {
+                            return json_response(
+                                400,
+                                json!({"ok": false, "error": err.to_string()}),
+                            )
+                        }
+                    }
+                }
+                _ => {
+                    return json_response(405, json!({"ok": false, "error": "method_not_allowed"}))
+                }
+            };
+            return match result {
+                Ok(spot) => json_response(200, json!({"ok": true, "spot": spot})),
+                Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
         if path == "/api/parking" {
             if method != "GET" {
                 return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));

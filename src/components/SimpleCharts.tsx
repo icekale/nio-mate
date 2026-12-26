@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
 
-/** 页面数据：`stamp` 变化时重新读取，读取期间保留旧内容 */
-export function useLoaded<T>(load: () => Promise<T>, stamp: unknown): { data: T | null; error: string } {
+/** 页面数据：`stamps` 变化时重新读取，读取期间保留旧内容 */
+export function useLoaded<T>(load: () => Promise<T>, ...stamps: unknown[]): { data: T | null; error: string } {
   const [state, setState] = useState<{ data: T | null; error: string }>({ data: null, error: "" });
   useEffect(() => {
     let current = true;
     load().then(data => { if (current) setState({ data, error: "" }); })
       .catch((err: unknown) => { if (current) setState(prev => ({ ...prev, error: err instanceof Error ? err.message : "读取失败" })); });
     return () => { current = false; };
-    // `load` 每次渲染都是新函数，只跟随 stamp
-  }, [stamp]);
+    // `load` 每次渲染都是新函数，只跟随 stamps
+  }, stamps);
   return state;
 }
 

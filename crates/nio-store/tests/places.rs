@@ -1,0 +1,85 @@
+use nio_store::Store;
+
+const NOON: i64 = 1_772_337_600_000; // 2026-03-01 12:00 in Shanghai
+const MINUTE: i64 = 60_000;
+
+fn store(name: &str) -> (Store, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("nio-places-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    (Store::open_file(&dir.join("nio-mate.db")).unwrap(), dir)
+}
+
+fn record(store: &Store, minute: i64, lat: f64, state: f64, soc: f64, mileage: f64) {
+    let position = serde_json::json!({
+        "profile": "p", "vehicleId": "v", "ts": NOON + minute * MINUTE, "lat": lat, "lng": 121.5,
+        "soc": soc, "mileage": mileage, "vehicleState": state,
+    });
+    store
+        .record_vehicle_log(&serde_json::from_value(position).unwrap())
+        .unwrap();
+}
+
+#[test]
+fn stays_are_grouped_into_places_with_the_routes_between_them() {
+    let (store, dir) = store("history");
+    let fence = serde_json::json!({"name": "Office", "lat": 31.1, "lng": 121.5, "radiusM": 300});
+    let fence = serde_json::from_value(fence).unwrap();
+    store.create_geofence("p", "v", &fence, "g", 1).unwrap();
+    // Home, office, home again a few metres further, twice.
+    for round in 0..2 {
+        let at = round * 600;
+        record(&store, at, 31.0, 2.0, 80.0, 100.0);
+        record(&store, at + 60, 31.0, 2.0, 79.0, 100.0);
+        record(&store, at + 61, 31.0, 1.0, 79.0, 100.0);
+        record(&store, at + 80, 31.1, 1.0, 75.0, 111.0);
+        record(&store, at + 81, 31.101, 2.0, 75.0, 111.0);
+        record(&store, at + 300, 31.101, 2.0, 73.0, 111.0);
+        record(&store, at + 301, 31.1, 1.0, 73.0, 111.0);
+        record(&store, at + 320, 31.001, 1.0, 69.0, 122.0);
+        record(&store, at + 321, 31.001, 2.0, 69.0, 122.0);
+    }
+    let history = store.place_history("p", "v", NOON + 1000 * MINUTE).unwrap();
+    let places: Vec<_> = history
+        .places
+        .iter()
+        .map(|place| (place.name.as_deref(), place.visits, place.idle_soc))
+        .collect();
+    // The jump back to 80 % between the rounds is charging, not a loss.
+    assert_eq!(places, [(None, 3, 2.0), (Some("Office"), 2, 4.0)]);
+    assert_eq!(history.places[1].minutes, 2 * 220);
+    assert_eq!(history.places[1].arrivals[13], 1);
+    let routes: Vec<_> = history
+        .routes
+        .iter()
+        .map(|route| (route.from, route.to, route.count, route.average_minutes))
+        .collect();
+    assert_eq!(routes, [(0, 1, 2, 19), (1, 0, 2, 19)]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_parking_spot_is_outdated_once_the_car_moves() {
+    let (store, dir) = store("spot");
+    record(&store, 0, 31.0, 2.0, 80.0, 100.0);
+    assert_eq!(store.parking_spot("p", "v").unwrap(), None);
+    assert!(store.save_parking_spot("p", "v", " ", None, NOON).is_err());
+    let script = Some("data:text/html;base64,AAAA");
+    assert!(store
+        .save_parking_spot("p", "v", "B2", script, NOON)
+        .is_err());
+    store
+        .save_parking_spot("p", "v", " B2-118 ", None, NOON + MINUTE)
+        .unwrap();
+    record(&store, 5, 31.0, 2.0, 80.0, 100.0);
+    let spot = store.parking_spot("p", "v").unwrap().unwrap();
+    assert_eq!(
+        (spot["spot"].as_str(), spot["moved"].as_bool()),
+        (Some("B2-118"), Some(false))
+    );
+    record(&store, 9, 31.1, 2.0, 78.0, 111.0);
+    assert_eq!(
+        store.parking_spot("p", "v").unwrap().unwrap()["moved"],
+        true
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

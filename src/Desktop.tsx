@@ -12,7 +12,7 @@ const pictures = import.meta.glob<string>("../apps/web/cars/*.webp", { eager: tr
 const bridge = window.nioAccount!;
 const pages = { home: "车辆概览", ...sections, ...modulePages };
 type Page = keyof typeof pages;
-const primary: Page[] = ["home", "details", "trips", "drives", "timeline", "stats", "battery", "trends", "orders", "geofences", "checkin", "tasks"];
+const primary: Page[] = ["home", "details", "trips", "drives", "timeline", "places", "stats", "battery", "trends", "orders", "geofences", "checkin", "tasks"];
 const isModule = (page: Page): page is ModulePageId => Object.hasOwn(modulePages, page);
 const glyphs = {
   sidebar: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16M5.7 8h.6m-.6 3h.6",
@@ -23,6 +23,7 @@ const glyphs = {
   geofences: "M12 21s6.5-5.7 6.5-11a6.5 6.5 0 0 0-13 0c0 5.3 6.5 11 6.5 11ZM14.5 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
   timeline: "M5 6h14M5 12h14M5 18h14M3 6h.01M3 12h.01M3 18h.01",
   stats: "M4 20V10h4v10zM10 20V4h4v16zM16 20v-7h4v7zM2 20h20",
+  places: "M3 6l6-2.5 6 2.5 6-2.5V18l-6 2.5L9 18l-6 2.5zM12 14.5s3-2.6 3-5a3 3 0 0 0-6 0c0 2.4 3 5 3 5Z",
   battery: "M3 7h15v10H3zM21 10.5v3M12 9l-3 3.5h3L9 16",
   trends: "M3 3v17h18M6 15l4-6 4 3 6-8",
   orders: "M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21zM9 8h6m-6 5h6",

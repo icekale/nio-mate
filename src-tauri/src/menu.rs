@@ -17,6 +17,7 @@ const PAGES: &[(&str, &str, Option<u8>)] = &[
     ("trips", "行程地图", Some(3)),
     ("drives", "行程记录", None),
     ("timeline", "记录时间线", Some(4)),
+    ("places", "地点与足迹", None),
     ("stats", "统计总览", Some(9)),
     ("battery", "电池与续航", None),
     ("trends", "历史趋势", Some(5)),
