@@ -6,6 +6,8 @@
 
 Accepted（已裁决），Phase 1 出口生效；legacy 文件与约定的清理在 Phase 6 执行。
 
+2026-12-26：已删除 `deploy/` 下的 fetcher、nginx、QNAP 与 `setup.sh` 文件。`scripts/fetch-all.ts --serve` 暂留，Vite 开发服务器仍依赖它。`deploy/unraid/compose.yaml` 尚未切换到 Rust 镜像。
+
 ## Context（背景）
 
 - 当前 Docker 形态并存两种拓扑：

@@ -20,9 +20,7 @@
     "fetch:serve": "tsx scripts/fetch-all.ts --watch --serve",
     "serve:api": "tsx scripts/fetch-all.ts --serve",
     "postman:env": "tsx scripts/postman-to-env.ts",
-    "postfetch": "tsx scripts/sync-public-data.ts",
-    "nas:setup": "sh deploy/setup.sh",
-    "qnap:setup": "sh deploy/qnap-setup.sh"
+    "postfetch": "tsx scripts/sync-public-data.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "~6.3.1",

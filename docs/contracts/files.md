@@ -4,6 +4,8 @@
 > 基线：`main @ 64537d9` 加本次作用域规范化改动（`scripts/scope.ts`、`scripts/paths.ts`）
 > 权威来源：`scripts/paths.ts`、`scripts/scope.ts`、`scripts/atomic-write.ts`、`scripts/storage-files.ts`、`scripts/sync-public-data.ts`、`scripts/app-server.ts`、`scripts/card-layout-api.ts`、`scripts/stock-watch.ts`、`scripts/vehicle-alerts.ts`、`scripts/auth-slots.ts`、`scripts/vehicle-photos.ts`、`scripts/analytics-store.ts`、`electron/main.ts`、`electron/nio-account.ts`、`apps/session/*`
 > 作用域语义见 [scope.md](scope.md)
+>
+> 注：文中引用的 `electron/` 源码已在 Phase 6 删除，最后一版见提交 `d881e72`；本文保留作行为基线。
 
 ## 1. 基础路径与目录布局
 

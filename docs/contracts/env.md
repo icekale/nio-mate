@@ -3,14 +3,14 @@
 > 状态：冻结（Phase 1 前置）
 > 源码基线：分支 `main`，提交 `64537d9`（`64537d9cb6c032a2a87d402ca784aaa24c8e8f52`）
 > 机器可读版本：同目录 `env.schema.json`（`version 1`）；覆盖检查：`scripts/env-contract.test.ts`
-> 范围：`scripts/`、`electron/`、`src/`、`apps/`、`deploy/` 中全部 `NIO_*` 环境变量读取、动态前缀、兼容别名、配置 API 遮罩与轮询默认值。非环境常量（如 `src/lib/power.ts` 的 `NIO_SITE_CERT` / `NIO_SITE_CERT_NOT_AFTER`）不在本契约内。
+> 范围：`scripts/`、`src/`、`apps/`、`deploy/` 中全部 `NIO_*` 环境变量读取、动态前缀、兼容别名、配置 API 遮罩与轮询默认值。非环境常量（如 `src/lib/power.ts` 的 `NIO_SITE_CERT` / `NIO_SITE_CERT_NOT_AFTER`）不在本契约内。
 
 ## 0. 约定
 
 - **读取入口**：应用代码从 `process.env` 读取（个别纯函数接收 env 对象：`poll-interval.ts`、`vehicle-alerts.ts`、`tray-panel.ts`；Electron 托盘用 `parseEnvFromFile` 直接解析 `config.env`，不写 `process.env`）。配置文件解析/回写由 `scripts/env-file.ts` 自实现，加载由 `dotenv` 负责。
 - **分组**：`vehicle` / `change` / `general` / `map` 对应 `scripts/env-file.ts` 的四段键数组，也是 `/api/config` 返回的段；`runtime`（运行/部署）与 `side-features`（侧功能扩展）不进入 `/api/config`。`WEB_PORT` 不是 `NIO_` 前缀，但属于 `general` 配置段，故一并登记。
 - **默认值**：`env.schema.json` 的 `default` 优先取 `deploy/.env.example` 的值；模板未列出的键取代码里的有效回退；两者都没有时为 `null`。模板值不总等于运行语义（例如 `NIO_CHECKIN_AUTO` 模板为 `1`，旧配置缺省时按只查询处理）。
-- **布尔约定**：仅字符串 `"1"` 开启；`"0"`、空值、未设置及其他值一律视为关闭。唯一例外是 `NIO_DISABLE_GPU`：仅 `"0"` 允许 GPU，缺省与其他值都禁用硬件加速。
+- **布尔约定**：仅字符串 `"1"` 开启；`"0"`、空值、未设置及其他值一律视为关闭。
 - **数值约定**：轮询间隔用 `parsePollSec`：`Number(value)`，非有限或 `<= 0` 回退默认，否则 `Math.max(15, Math.floor(n))`；库存监控间隔用 `parseInt` 后 `Math.max(60, n)`，非数值回退 300。
 - **空串与回退**：读取点用 `??`、`||` 或 truthy 判断，结果不同；别名表与各变量说明已逐项标明。
 - **敏感标记**：`sensitive=true` 表示值可能是凭据或匹配遮罩后缀规则；`maskedByConfigApi=true` 表示该键位于 `/api/config` 四段之一且键名匹配遮罩规则（详见 §4）。
@@ -25,28 +25,28 @@
 
 | 变量 | 敏感 | 默认 | 约束 / 说明 | 来源 |
 | --- | --- | --- | --- | --- |
-| `NIO_VEHICLE_API_URL` | 是（/api/config 遮罩） | `""`（空） | 别名 NIO_API_URL；手动模式完整请求 URL（含 sign / timestamp）；留空时走蔚来账号会话或 widget 模式。 | scripts/env-file.ts<br>scripts/nio-api.ts<br>scripts/fetch-vehicle.ts<br>scripts/quick-auth.ts<br>src/lib/api-status.ts<br>deploy/.env.example<br>electron/main.ts |
-| `NIO_VEHICLE_ACCESS_TOKEN` | 是（/api/config 遮罩） | `""`（空） | 别名 NIO_ACCESS_TOKEN、NIO_VEHICLE_AUTHORIZATION、NIO_AUTHORIZATION；Authorization Bearer Token；签到与换电在各自 Token 缺省时回退到此值。 | scripts/env-file.ts<br>scripts/nio-api.ts<br>scripts/nio-widget.ts<br>scripts/nio-checkin.ts<br>scripts/nio-change.ts<br>scripts/fetch-vehicle.ts<br>scripts/quick-auth.ts<br>src/lib/api-status.ts<br>electron/main.ts |
+| `NIO_VEHICLE_API_URL` | 是（/api/config 遮罩） | `""`（空） | 别名 NIO_API_URL；手动模式完整请求 URL（含 sign / timestamp）；留空时走蔚来账号会话或 widget 模式。 | scripts/env-file.ts<br>scripts/nio-api.ts<br>scripts/fetch-vehicle.ts<br>scripts/quick-auth.ts<br>src/lib/api-status.ts<br>deploy/.env.example |
+| `NIO_VEHICLE_ACCESS_TOKEN` | 是（/api/config 遮罩） | `""`（空） | 别名 NIO_ACCESS_TOKEN、NIO_VEHICLE_AUTHORIZATION、NIO_AUTHORIZATION；Authorization Bearer Token；签到与换电在各自 Token 缺省时回退到此值。 | scripts/env-file.ts<br>scripts/nio-api.ts<br>scripts/nio-widget.ts<br>scripts/nio-checkin.ts<br>scripts/nio-change.ts<br>scripts/fetch-vehicle.ts<br>scripts/quick-auth.ts<br>src/lib/api-status.ts |
 | `NIO_VEHICLE_USER_AGENT` | 否 | — | 别名 NIO_USER_AGENT；缺省时 nio-api / widget / 签到各用内置 UA；组件模式与 RVS 模式内置 UA 不同。 | scripts/env-file.ts<br>scripts/nio-api.ts<br>scripts/nio-widget.ts<br>scripts/nio-checkin.ts |
 | `NIO_VEHICLE_API_METHOD` | 否 | `GET` | 别名 NIO_API_METHOD；统一转大写；非 GET/HEAD 且提供 body 时自动补 Content-Type: application/json。 | scripts/env-file.ts<br>scripts/nio-api.ts |
-| `NIO_VEHICLE_POLL_DRIVING_SEC` | 否 | `900` | 最小值 15；vehicle_state === 1（行驶中）时使用。 | scripts/env-file.ts<br>scripts/poll-interval.ts<br>src/lib/poll-schedule.ts<br>deploy/.env.example<br>electron/main.ts<br>scripts/postman-to-env.ts |
-| `NIO_VEHICLE_POLL_DAY_SEC` | 否 | `1800` | 最小值 15；非行驶且本地时间 09:00–17:00（含 17:00 整分）使用。 | scripts/env-file.ts<br>scripts/poll-interval.ts<br>src/lib/poll-schedule.ts<br>deploy/.env.example<br>electron/main.ts<br>scripts/postman-to-env.ts |
-| `NIO_VEHICLE_POLL_NIGHT_SEC` | 否 | `3600` | 最小值 15；非行驶且夜间 17:01–08:59 使用。 | scripts/env-file.ts<br>scripts/poll-interval.ts<br>src/lib/poll-schedule.ts<br>deploy/.env.example<br>electron/main.ts<br>scripts/postman-to-env.ts |
-| `NIO_CHECKIN_AUTO` | 否 | `1` | 布尔：仅 "1" 开启；模板默认 1；仅 "1" 提交每日签到，缺省/旧配置按只查询状态处理。 | scripts/env-file.ts<br>scripts/fetch-checkin.ts<br>scripts/checkin-schedule.ts<br>deploy/.env.example<br>electron/main.ts |
-| `NIO_CHECKIN_RANDOM` | 否 | `0` | 布尔：仅 "1" 开启；在 09:00–22:00 内按日期稳定取随机时刻。 | scripts/env-file.ts<br>scripts/checkin-schedule.ts<br>deploy/.env.example<br>electron/main.ts |
-| `NIO_RADIO_CHECKIN_AUTO` | 否 | `0` | 布尔：仅 "1" 开启；NIO Radio 每日收听签到与日历奖励领取。 | scripts/env-file.ts<br>scripts/fetch-checkin.ts<br>deploy/.env.example<br>electron/main.ts |
-| `NIO_WELFARE_AUTO_COMPENSATE` | 否 | `0` | 布尔：仅 "1" 开启；仅在官方标记可补签时自动补签（消耗补签卡）。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example<br>electron/main.ts |
-| `NIO_WELFARE_AUTO_CLAIM` | 否 | `0` | 布尔：仅 "1" 开启；自动领取明确可领取的福利奖励。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example<br>electron/main.ts |
-| `NIO_WELFARE_AUTO_CLAIM_CENTER` | 否 | `0` | 布尔：仅 "1" 开启；自动领取任务中心与已加入社群中已达成未领取的奖励。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example<br>electron/main.ts |
-| `NIO_WELFARE_AUTO_BROWSE` | 否 | `0` | 布尔：仅 "1" 开启；自动完成浏览类任务（停留与滚动按官方规则等待后上报）。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example<br>electron/main.ts |
-| `NIO_GROUP_BOX_AUTO_RECEIVE` | 否 | `0` | 布尔：仅 "1" 开启；自动领取群聊盲盒，链接来自 NIO_GROUP_BOX_LINKS。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example<br>electron/main.ts |
+| `NIO_VEHICLE_POLL_DRIVING_SEC` | 否 | `900` | 最小值 15；vehicle_state === 1（行驶中）时使用。 | scripts/env-file.ts<br>scripts/poll-interval.ts<br>src/lib/poll-schedule.ts<br>deploy/.env.example<br>scripts/postman-to-env.ts |
+| `NIO_VEHICLE_POLL_DAY_SEC` | 否 | `1800` | 最小值 15；非行驶且本地时间 09:00–17:00（含 17:00 整分）使用。 | scripts/env-file.ts<br>scripts/poll-interval.ts<br>src/lib/poll-schedule.ts<br>deploy/.env.example<br>scripts/postman-to-env.ts |
+| `NIO_VEHICLE_POLL_NIGHT_SEC` | 否 | `3600` | 最小值 15；非行驶且夜间 17:01–08:59 使用。 | scripts/env-file.ts<br>scripts/poll-interval.ts<br>src/lib/poll-schedule.ts<br>deploy/.env.example<br>scripts/postman-to-env.ts |
+| `NIO_CHECKIN_AUTO` | 否 | `1` | 布尔：仅 "1" 开启；模板默认 1；仅 "1" 提交每日签到，缺省/旧配置按只查询状态处理。 | scripts/env-file.ts<br>scripts/fetch-checkin.ts<br>scripts/checkin-schedule.ts<br>deploy/.env.example |
+| `NIO_CHECKIN_RANDOM` | 否 | `0` | 布尔：仅 "1" 开启；在 09:00–22:00 内按日期稳定取随机时刻。 | scripts/env-file.ts<br>scripts/checkin-schedule.ts<br>deploy/.env.example |
+| `NIO_RADIO_CHECKIN_AUTO` | 否 | `0` | 布尔：仅 "1" 开启；NIO Radio 每日收听签到与日历奖励领取。 | scripts/env-file.ts<br>scripts/fetch-checkin.ts<br>deploy/.env.example |
+| `NIO_WELFARE_AUTO_COMPENSATE` | 否 | `0` | 布尔：仅 "1" 开启；仅在官方标记可补签时自动补签（消耗补签卡）。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example |
+| `NIO_WELFARE_AUTO_CLAIM` | 否 | `0` | 布尔：仅 "1" 开启；自动领取明确可领取的福利奖励。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example |
+| `NIO_WELFARE_AUTO_CLAIM_CENTER` | 否 | `0` | 布尔：仅 "1" 开启；自动领取任务中心与已加入社群中已达成未领取的奖励。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example |
+| `NIO_WELFARE_AUTO_BROWSE` | 否 | `0` | 布尔：仅 "1" 开启；自动完成浏览类任务（停留与滚动按官方规则等待后上报）。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example |
+| `NIO_GROUP_BOX_AUTO_RECEIVE` | 否 | `0` | 布尔：仅 "1" 开启；自动领取群聊盲盒，链接来自 NIO_GROUP_BOX_LINKS。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example |
 | `NIO_GROUP_BOX_LINKS` | 否 | `""`（空） | 逗号或空白分隔；支持群盲盒链接或 group_id:instance_id[:plan_id]。不匹配遮罩后缀，但内容含群/盲盒标识。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example |
-| `NIO_LANDING_BOX_AUTO_OPEN` | 否 | `0` | 布尔：仅 "1" 开启；自动打开活动落地页盲盒。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example<br>electron/main.ts |
-| `NIO_ACTIVITY_AUTO_CHECKIN` | 否 | `0` | 布尔：仅 "1" 开启；仅对已报名活动自动签到，不做活动报名。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example<br>electron/main.ts |
+| `NIO_LANDING_BOX_AUTO_OPEN` | 否 | `0` | 布尔：仅 "1" 开启；自动打开活动落地页盲盒。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example |
+| `NIO_ACTIVITY_AUTO_CHECKIN` | 否 | `0` | 布尔：仅 "1" 开启；仅对已报名活动自动签到，不做活动报名。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example |
 | `NIO_ACTIVITY_IDS` | 否 | `""`（空） | 活动集合 id，逗号或空白分隔；留空时从活动列表自动发现线上活动（前 3 页）。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example |
-| `NIO_MYSTERY_BOX_AUTO_OPEN` | 否 | `0` | 布尔：仅 "1" 开启；自动打开福利奖励里的盲盒。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example<br>electron/main.ts |
+| `NIO_MYSTERY_BOX_AUTO_OPEN` | 否 | `0` | 布尔：仅 "1" 开启；自动打开福利奖励里的盲盒。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example |
 | `NIO_MYSTERY_BOX_CHANNEL` | 否 | `Android` | 值为 iOS（忽略大小写）时用 iOS；其他值或未设置均为 Android。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example<br>src/lib/env-config.ts |
-| `NIO_MYSTERY_BOX_BLACKBOX` | 是（/api/config 遮罩） | `""`（空） | 手工固定同盾 Black-Box（会过期，仅排查/无浏览器环境用），优先级高于现场生成。 | scripts/env-file.ts<br>scripts/mystery-box-blackbox.ts<br>deploy/.env.example<br>electron/main.ts |
+| `NIO_MYSTERY_BOX_BLACKBOX` | 是（/api/config 遮罩） | `""`（空） | 手工固定同盾 Black-Box（会过期，仅排查/无浏览器环境用），优先级高于现场生成。 | scripts/env-file.ts<br>scripts/mystery-box-blackbox.ts<br>deploy/.env.example |
 | `NIO_MYSTERY_BOX_APPVER` | 否 | — | 可选，开盒请求额外附带 App 版本；H5 流程默认不带。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example |
 | `NIO_MYSTERY_BOX_DEVICE_ID` | 否 | — | 可选，开盒请求额外附带设备号；H5 流程默认不带。 | scripts/env-file.ts<br>scripts/fetch-welfare.ts<br>deploy/.env.example |
 | `NIO_NOTIFY_WEBHOOK` | 是（/api/config 遮罩） | `""`（空） | 签到、告警、福利结果推送地址；飞书/企业微信/钉钉自动匹配消息体，否则发通用 JSON。 | scripts/env-file.ts<br>scripts/notify.ts<br>deploy/.env.example |
@@ -92,7 +92,7 @@
 | `NIO_CHANGE_API_METHOD` | 否 | `POST` | 统一转大写；GET/HEAD 不带 body，其余缺省 body 为 {}。 | scripts/env-file.ts<br>scripts/fetch-change.ts |
 | `NIO_CHANGE_API_BODY` | 是（/api/config 遮罩） | `{}` | 先 trim；空串回退 {}（每次请求发送请求体前转换）。 | scripts/env-file.ts<br>scripts/fetch-change.ts |
 | `NIO_CHANGE_API_MODE` | 否 | — | 缺省或 cursor 走 App 游标翻页；raw 关闭游标且不回填；params 走旧参数分页/回填。 | scripts/env-file.ts<br>scripts/nio-change.ts<br>scripts/fetch-change.ts<br>scripts/quick-auth.ts<br>src/lib/api-status.ts |
-| `NIO_CHANGE_POLL_INTERVAL` | 否 | `86400` | 最小值 15；非空时作为换电拉取间隔；空/缺省回退 NIO_POLL_INTERVAL。 | scripts/env-file.ts<br>scripts/poll-interval.ts<br>deploy/.env.example<br>electron/main.ts<br>scripts/postman-to-env.ts |
+| `NIO_CHANGE_POLL_INTERVAL` | 否 | `86400` | 最小值 15；非空时作为换电拉取间隔；空/缺省回退 NIO_POLL_INTERVAL。 | scripts/env-file.ts<br>scripts/poll-interval.ts<br>deploy/.env.example<br>scripts/postman-to-env.ts |
 
 #### 1.2.2 换电直读变量、`NIO_CHANGE_` 动态参数与头部覆盖
 
@@ -100,7 +100,7 @@
 | --- | --- | --- | --- | --- |
 | `NIO_CHANGE_API_BASE` | 否 | `https://gateway-front-external.nio.com/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder` | 模块加载时读取一次；buildChangeUrlWithPaging 的基址，运行中修改需重启进程。 | scripts/nio-change.ts |
 | `NIO_CHANGE_API_HEADERS` | 是 | — | JSON 对象合并到换电请求头；JSON.parse 无 try/catch，非法 JSON 直接抛错。 | scripts/nio-change.ts |
-| `NIO_CHANGE_COOKIE` | 是 | — | 经动态前缀读取；经 readChangeEnv("COOKIE") 读取；Electron 首次启动会把模板占位 tgw_l7_route=你的cookie 清空。 | scripts/nio-change.ts<br>electron/main.ts |
+| `NIO_CHANGE_COOKIE` | 是 | — | 经动态前缀读取；经 readChangeEnv("COOKIE") 读取；Electron 首次启动会把模板占位 tgw_l7_route=你的cookie 清空。 | scripts/nio-change.ts |
 | `NIO_CHANGE_HASH_TYPE` | 否 | `sha256` | 经动态前缀读取；非空时 buildChangeUrl 走 params 模式，usesLedgerBackfill 也视为显式配置。 | scripts/nio-change.ts<br>scripts/fetch-change.ts<br>src/lib/api-status.ts |
 | `NIO_CHANGE_LANG` | 否 | `zh` | 经动态前缀读取 | scripts/nio-change.ts |
 | `NIO_CHANGE_REGION` | 否 | `US` | 经动态前缀读取 | scripts/nio-change.ts |
@@ -131,9 +131,9 @@
 
 | 变量 | 敏感 | 默认 | 约束 / 说明 | 来源 |
 | --- | --- | --- | --- | --- |
-| `NIO_POLL_INTERVAL` | 否 | `3600` | 最小值 15；兼容回退：仅在 NIO_CHANGE_POLL_INTERVAL 为空时作为换电间隔；缺省或非法时 getChangePollIntervalSec 回退 86400。 | scripts/env-file.ts<br>scripts/poll-interval.ts<br>deploy/.env.example<br>deploy/docker-compose.yml<br>deploy/Dockerfile.fetcher<br>scripts/postman-to-env.ts<br>src/App.tsx |
-| `NIO_TRAY_DISPLAY` | 否 | `soc,range` | 逗号分隔；合法项 soc, range, actual_range, vehicle_state, mileage, orders；未知项丢弃，全部无效回退默认。general（GET）与 tray（PUT /api/config/tray）共用此键。 | scripts/env-file.ts<br>electron/status.ts<br>src/lib/tray-display.ts<br>deploy/.env.example<br>electron/main.ts<br>src/lib/env-config.ts |
-| `WEB_PORT` | 否 | `8088` | 非 NIO_ 前缀但属于 general 配置段的唯一键；应用进程不读取，仅 docker-compose 端口映射（${WEB_PORT:-8088}:80）与部署脚本使用。 | scripts/env-file.ts<br>deploy/.env.example<br>deploy/docker-compose.yml<br>deploy/setup.sh<br>deploy/qnap-setup.sh |
+| `NIO_POLL_INTERVAL` | 否 | `3600` | 最小值 15；兼容回退：仅在 NIO_CHANGE_POLL_INTERVAL 为空时作为换电间隔；缺省或非法时 getChangePollIntervalSec 回退 86400。 | scripts/env-file.ts<br>scripts/poll-interval.ts<br>deploy/.env.example<br>scripts/postman-to-env.ts<br>src/App.tsx |
+| `NIO_TRAY_DISPLAY` | 否 | `soc,range` | 逗号分隔；合法项 soc, range, actual_range, vehicle_state, mileage, orders；未知项丢弃，全部无效回退默认。general（GET）与 tray（PUT /api/config/tray）共用此键。 | scripts/env-file.ts<br>src/lib/tray-display.ts<br>deploy/.env.example<br>src/lib/env-config.ts |
+| `WEB_PORT` | 否 | `8088` | 非 NIO_ 前缀但属于 general 配置段的唯一键；应用进程不读取，仅 docker-compose 端口映射（${WEB_PORT:-8088}:80）与部署脚本使用。 | scripts/env-file.ts<br>deploy/.env.example<br>deploy/setup.sh<br>deploy/qnap-setup.sh |
 
 ### 1.4 map（地图）
 
@@ -149,22 +149,20 @@
 
 | 变量 | 敏感 | 默认 | 约束 / 说明 | 来源 |
 | --- | --- | --- | --- | --- |
-| `NIO_ENV_FILE` | 否 | — | 配置文件路径覆盖；getEnvFilePath 返回 NIO_ENV_FILE ?? path.join(path.resolve(process.cwd()), "deploy", ".env")。Docker 设为 /app/deploy/.env，Electron 设为 userData/config.env。 | scripts/env-file.ts<br>scripts/stock-watch.ts<br>scripts/app-server.ts<br>electron/main.ts<br>deploy/docker-compose.yml |
-| `NIO_DATA_DIR` | 否 | — | 数据根目录；缺省 path.join(NIO_PROJECT_ROOT ?? cwd, "data")；有登录会话时子目录切到 <父目录>/profiles/<profile>/<vehicleId\|account>。 | scripts/paths.ts<br>scripts/analytics-store.ts<br>scripts/app-server.ts<br>electron/main.ts<br>deploy/docker-compose.yml<br>deploy/Dockerfile.fetcher |
+| `NIO_ENV_FILE` | 否 | — | 配置文件路径覆盖；getEnvFilePath 返回 NIO_ENV_FILE ?? path.join(path.resolve(process.cwd()), "deploy", ".env")。Docker 设为 /app/deploy/.env，Electron 设为 userData/config.env。 | scripts/env-file.ts<br>scripts/stock-watch.ts<br>scripts/app-server.ts |
+| `NIO_DATA_DIR` | 否 | — | 数据根目录；缺省 path.join(NIO_PROJECT_ROOT ?? cwd, "data")；有登录会话时子目录切到 <父目录>/profiles/<profile>/<vehicleId\|account>。 | scripts/paths.ts<br>scripts/analytics-store.ts<br>scripts/app-server.ts |
 | `NIO_NODE_BIN` | 否 | — | 可选：打包 `.app` 时复制进 Resources/bin/node 的 Node 运行时路径。 | scripts/bundle-tauri-app.mjs |
 | `NIO_SIDECAR_ENV_FILE` | 否 | — | 桌面包路径覆盖：sidecar 使用的 config.env 路径。 | apps/session/sidecar.ts |
-| `NIO_WEB_DIR` | 否 | `/app/web` | 静态资源目录；Docker 为 /app/web，桌面端指向打包后的 web 资源。 | apps/session/sidecar.ts<br>deploy/docker-compose.yml |
+| `NIO_WEB_DIR` | 否 | `/app/web` | 静态资源目录；Docker 为 /app/web，桌面端指向打包后的 web 资源。 | apps/session/sidecar.ts |
 | `NIO_KEYS_DIR` | 否 | `/keys` | Docker 会话密钥目录，读取 session.key 解密 /data/session.enc。 | apps/session/sidecar.ts |
 | `NIO_SIDECAR_PORT` | 否 | `17862` | Docker 内置 Node sidecar 的监听端口，仅绑定 127.0.0.1；Rust 通过 NIO_SIDECAR_HTTP_URL 代理请求。 | apps/session/sidecar.ts |
-| `NIO_PROJECT_ROOT` | 否 | — | 项目根；缺省 process.cwd()；Electron 设为 app.getAppPath()。 | scripts/paths.ts<br>scripts/analytics-store.ts<br>electron/main.ts |
-| `NIO_USER_DATA` | 否 | — | 用户数据目录；Electron 设为 app.getPath("userData")；缺省 path.dirname(dataDir)。 | scripts/storage-files.ts<br>electron/main.ts |
-| `NIO_APP_MODE` | 否 | — | electron \| docker \| 未设置；由运行壳写入，不进入 /api/config。分支语义见文档 §7。 | electron/main.ts<br>apps/session/server.ts<br>scripts/sync-public-data.ts<br>scripts/quick-auth.ts<br>scripts/stock-watch.ts<br>scripts/app-server.ts |
+| `NIO_PROJECT_ROOT` | 否 | — | 项目根；缺省 process.cwd()；Electron 设为 app.getAppPath()。 | scripts/paths.ts<br>scripts/analytics-store.ts |
+| `NIO_USER_DATA` | 否 | — | 用户数据目录；Electron 设为 app.getPath("userData")；缺省 path.dirname(dataDir)。 | scripts/storage-files.ts |
+| `NIO_APP_MODE` | 否 | — | electron \| docker \| 未设置；由运行壳写入，不进入 /api/config。分支语义见文档 §7。 | apps/session/server.ts<br>scripts/sync-public-data.ts<br>scripts/quick-auth.ts<br>scripts/stock-watch.ts<br>scripts/app-server.ts |
 | `NIO_FETCH_PORT` | 否 | `8787` | fetch-all --serve 的监听端口；Number(...) 转换，无范围校验。 | scripts/fetch-all.ts |
 | `NIO_FETCH_HOST` | 否 | `127.0.0.1` | fetch-all --serve 的绑定地址；Docker legacy 跨容器访问需设 0.0.0.0。 | scripts/fetch-all.ts |
 | `NIO_WEB_PASSWORD` | 是 | `""`（空） | trim 后非空即启用访问密码（登录页 + HMAC 签名 Cookie）；为空时仅允许 Host 127.0.0.1:17861 / localhost:17861。deploy/unraid/compose.yaml 用 ${NIO_WEB_PASSWORD:?} 强制要求。 | apps/session/server.ts<br>apps/session/compose.yaml<br>deploy/.env.example<br>deploy/unraid/compose.yaml<br>deploy/unraid/nio-mate.xml |
-| `NIO_DISABLE_GPU` | 否 | `1` | 布尔：仅 "0" 关闭（缺省开启）；例外约定：仅 "0" 允许 GPU（且不追加 --disable-gpu 等开关）；缺省与其他值都禁用硬件加速。 | electron/main.ts |
-| `NIO_DEVTOOLS` | 否 | `0` | 布尔：仅 "1" 开启；仅 !app.isPackaged 且 "1" 时自动打开 DevTools。 | electron/main.ts |
-| `NIO_SKIP_LEGACY_MIGRATION` | 否 | `0` | 布尔：仅 "1" 开启；仅 "1" 跳过从相邻 nio-dash-plus 用户目录复制旧数据。 | electron/main.ts |
+| `NIO_SKIP_LEGACY_MIGRATION` | 否 | `0` | 布尔：仅 "1" 开启；仅 "1" 跳过从相邻 nio-dash-plus 用户目录复制旧数据。 | src-tauri/src/main.rs |
 | `NIO_DESKTOP_NOTIFY_FILE` | 否 | — | 仅桌面壳设置：sidecar 将库存/车况提醒追加到该 JSON 队列，由 Tauri 轮询发送系统通知；Docker 不设置。 | scripts/desktop-notify.ts |
 | `NIO_DASH_PORT` | 否 | `17861` | 仅 deploy/unraid/compose.yaml 端口映射插值使用，应用代码不读取。 | deploy/unraid/compose.yaml |
 | `NIO_DASH_SECCOMP` | 否 | `/mnt/user/appdata/nio-mate/chromium-seccomp.json` | 仅 deploy/unraid/compose.yaml seccomp 路径插值使用，应用代码不读取。 | deploy/unraid/compose.yaml |
@@ -297,7 +295,6 @@
 | Electron 托盘读取 | `parseEnvFromFile(config.env)` 传入纯函数 | 仅文件内容 | 不修改 `process.env` |
 
 - `apps/session/workspace.ts` 在登录 profile 变化时，会从 `process.env` 删除 `VEHICLE_ENV_KEYS`、`CHANGE_ENV_KEYS`、`MAP_ENV_KEYS`、`TRAY_ENV_KEYS` 以及 `NIO_STOCK_WATCH_TOKEN`、`NIO_STOCK_WATCH_COOKIE`、`NIO_STOCK_WATCH_POLL_SEC`，随后用新 profile 的 `config.env` 重新加载。
-- `deploy/docker-compose.yml`：fetcher 使用 `env_file: .env`，显式 `environment` 为 `NIO_DATA_DIR=/data`、`NIO_POLL_INTERVAL=${NIO_POLL_INTERVAL:-3600}`、`NIO_ENV_FILE=/app/deploy/.env`，并挂载 `./.env:/app/deploy/.env`；web 为 nginx，端口 `${WEB_PORT:-8088}:80`。
 - `apps/session/compose.yaml` 固定监听 `127.0.0.1:17861` 并传入 `NIO_WEB_PASSWORD`；`deploy/unraid/compose.yaml` 使用 `NIO_DASH_PORT:-17861`、必填 `NIO_WEB_PASSWORD` 与 `NIO_DASH_SECCOMP`。
 
 ## 7. `NIO_APP_MODE` 分支
@@ -317,7 +314,7 @@
 - 校验命令（单独运行）：`node --import tsx --test scripts/env-contract.test.ts scripts/env-config-api.test.ts`；类型检查：`npm run typecheck`。
 - `scripts/env-contract.test.ts` 检查：
   1. `env.schema.json` 的必填结构（`version`、`generatedFrom`、`groups`、`variables`、`aliases`、`dynamicPrefixes`、`mask`）及字段类型；
-  2. 扫描 `scripts/`、`electron/`、`src/`、`apps/`、`deploy/` 中所有字面 `process.env.NIO_*`（排除 `*.test.ts`、`node_modules`、`dist`），每个键必须命中 `variables`、`aliases` 或 `dynamicPrefixes` 主前缀；同时扫描模板式动态前缀与 `readVehicleEnv` / `readChangeEnv` 调用后缀；
+  2. 扫描 `scripts/`、`src/`、`apps/`、`deploy/` 中所有字面 `process.env.NIO_*`（排除 `*.test.ts`、`node_modules`、`dist`），每个键必须命中 `variables`、`aliases` 或 `dynamicPrefixes` 主前缀；同时扫描模板式动态前缀与 `readVehicleEnv` / `readChangeEnv` 调用后缀；
   3. `scripts/env-file.ts` 的 `VEHICLE_ENV_KEYS` / `CHANGE_ENV_KEYS` / `GENERAL_ENV_KEYS` / `TRAY_ENV_KEYS` / `MAP_ENV_KEYS` 与 schema 的配置段成员逐键一致；
   4. `deploy/.env.example` 的所有键（含注释行里作为示例的 `NIO_ALERT_*`、`NIO_STOCK_WATCH_*` 等）与 `src/lib/env-config.ts` 的表单字段键全覆盖；
   5. 遮罩占位符、轮询下限/默认值、告警默认值与源码常量一致。

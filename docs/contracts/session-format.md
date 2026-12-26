@@ -2,6 +2,8 @@
 
 > 基线：`main @ 64537d9`（Phase 1 契约冻结）。来源实现：scripts/local-crypto.ts、scripts/nio-session.ts、apps/session/storage.ts、apps/session/account.ts、apps/session/server.ts、electron/nio-account.ts、electron/main.ts、scripts/atomic-write.ts。
 > 固定向量与行为矩阵：fixtures/session/vectors.json；对应测试：scripts/session-vectors.test.ts、scripts/local-crypto.test.ts、scripts/nio-session.test.ts、apps/session/account.test.ts。
+>
+> 注：文中引用的 `electron/` 源码已在 Phase 6 删除，最后一版见提交 `d881e72`；本文保留作行为基线。
 
 ## 1. 总览
 
