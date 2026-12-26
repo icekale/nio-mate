@@ -38,18 +38,13 @@ pub struct SavedAccount {
     pub result: AccountResult,
 }
 
-/// `nextVisit(expiresAt, now)`
+/// When to ask NIO again whether the login still works: every six hours, and on its expiry date.
 pub fn next_visit(expires_at: Option<i64>, now: i64) -> i64 {
-    let Some(expires_at) = expires_at else {
-        return now + 360 * MINUTE;
-    };
-    if now < expires_at - 10 * MINUTE {
-        return expires_at - 10 * MINUTE;
+    let regular = now + 360 * MINUTE;
+    match expires_at {
+        Some(end) if end > now => end.min(regular),
+        _ => regular,
     }
-    if now >= expires_at {
-        return now + 5 * MINUTE;
-    }
-    expires_at.min(now + 5 * MINUTE)
 }
 
 pub fn signed_in(site: &SiteLogin, now: i64) -> SavedAccount {
@@ -70,11 +65,10 @@ pub fn signed_in(site: &SiteLogin, now: i64) -> SavedAccount {
 pub fn checked(prior: &SavedAccount, site: Option<&SiteLogin>, now: i64) -> SavedAccount {
     let old = &prior.login;
     let changed = site.is_some_and(|s| s.login.token != old.token);
-    let expired = site.is_some_and(|s| s.login.expires_at.is_some_and(|e| e <= now));
     let other_user =
         site.is_some_and(|s| !old.user_id.is_empty() && s.login.user_id != old.user_id);
     let switched_without_user = changed && old.user_id.is_empty();
-    if site.is_none() || expired || other_user || switched_without_user {
+    if site.is_none() || other_user || switched_without_user {
         let mut next = prior.clone();
         next.checked_at = Some(now);
         next.result = AccountResult::Reauth;
@@ -99,6 +93,8 @@ pub fn checked(prior: &SavedAccount, site: Option<&SiteLogin>, now: i64) -> Save
     if !changed && login.expires_at.is_none() {
         login.expires_at = old.expires_at;
     }
+    // The date can be the seven days a browser keeps the cookie, so passing it proves nothing.
+    login.expires_at = login.expires_at.filter(|end| *end > now);
     if result != AccountResult::Unchanged {
         login.last_renewed_at = Some(now);
     }
