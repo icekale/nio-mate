@@ -7,7 +7,7 @@ services:
     image: nio-mate:session
     build:
       context: ../..
-      dockerfile: apps/session/Dockerfile
+      dockerfile: apps/session/Dockerfile.rust
     container_name: nio-mate
     init: true
     restart: unless-stopped
