@@ -33,7 +33,7 @@
   - `/trigger*` / `/api/fetch-*` 的 500 还带 `target`：`{ ok: false, target, error }`。
   - `/api/quick-auth` 在校验失败时可能带 `result`：`{ ok: false, error, result }`（`result` 为 `QuickAuthResult`，含 `warnings`）。
   - `/api/backup` GET 成功包是 `{ ok: true, format: "nio-mate-backup", version: 2, exportedAt, files }`；POST 成功是 `{ ok: true, imported: string[] }`。
-- 常见 `error` 取值（原文）：`not_found`、`method_not_allowed`、`forbidden`、`internal_error`、`invalid_lat_lng`、`amap_not_configured`、`amap_geocode_failed`、`unknown_angle`、`invalid_body`、`not_found`（照片等），以及中文校验文本（见各路由）。
+- 常见 `error` 取值（原文）：`not_found`、`method_not_allowed`、`forbidden`、`internal_error`、`invalid_lat_lng`、`amap_geocode_failed`、`osm_geocode_failed`、`unknown_angle`、`invalid_body`、`not_found`（照片等），以及中文校验文本（见各路由）。
 - 最外层 `try/catch`（`scripts/app-server.ts`）在未发送响应头时返回 500 `{ ok: false, error: "internal_error" }`；部分路由自行捕获并返回具体错误文本（备份、配置、布局、地理编码等）。
 
 ### 2.2 响应头
@@ -168,7 +168,7 @@
 | GET / PUT / DELETE | `/api/vehicle-photos/{angle}` | path `angle` 先按 `[a-z0-9]+` 匹配，合法值仅 `side`、`front45`、`rear45`、`front`、`rear`（匹配正则但不在五值内 → 404 `unknown_angle`；含大写 / 连字符等不匹配正则的路径落入 `/api/{path}` 兜底）；PUT 原始图片字节（PNG / JPG / WebP，按魔数识别，≤12,582,912 字节） | GET 成功：图片字节（`image/png`、`image/jpeg`、`image/webp`），`no-store`；PUT / DELETE：`{ ok: true, photos }`（同一 map） | 匹配正则但非合法 angle → 404 `{ ok: false, error: "unknown_angle" }`；GET 无图 → 404 `not_found`；PUT 非图片 → 400 `{ ok: false, error: "只支持 PNG / JPG / WebP" }`；超限 → 413 `{ ok: false, error: "图片超过 12 MB" }`；其他方法 405 `method_not_allowed`；DELETE 不存在也返回 200；文件存放在 `dataDir/vehicle-photos/<angle>.<ext>`，旧扩展名文件被替换。`?v=` / `?_=` 仅供前端缓存控制，`?vehicle=` 供 Docker 绑定校验（§4）。 |
 | GET | `/api/auth-slots` | — | `{ ok: true, slots: AuthSlot[] }`；`AuthSlot = { id, label, method, address, needsUrl, ok, kind, at }` | 200；固定顺序 `widget`、`status`、`journey`、`daily`、`change`、`checkin`（`src/lib/auth-slots.ts` 的 `AUTH_SLOTS`）；`ok` / `kind` / `at` 来自 `auth-slots.json`，无记录为 `null`。 |
 | POST | `/api/quick-auth` | body（≤1,048,576 字节）：`{ text?: string, slot?: string, url?: string, token?: string }`；`text` 优先走 HAR/URL/Token 解析（`applyQuickAuth`），否则走 `applySlotAuth` | `{ ok: true, result: QuickAuthResult, runs: { vehicle: string, change: string } }`；`QuickAuthResult = { ok, tokenUpdated, updated: string[], power: string \| null, warnings: string[] }` | 200；JSON / 超限错误 → 400 `{ ok: false, error: "请求格式不对" }`；`text` 空白且无 `slot` → 400 `{ ok: false, error: "请先选中失效的接口，再填写地址和 Bearer Token" }`；`result.ok === false` → 400 `{ ok: false, error: warnings.join("；") \|\| "没有可用的内容", result }`；成功会追加日志、依次触发 vehicle / change 拉取并返回每个 slot 的 `"ok"` 或错误文本；GET → 404。 |
-| GET | `/api/geocode/reverse` | query `lat`、`lng`（`Number(...)` 解析；缺省 `Number(null)` 为 0，源码不强制必填；非有限数无效） | `{ ok: true, provider: "amap", address: string }` | 200；非有限数 → 400 `{ ok: false, error: "invalid_lat_lng" }`；未配置 `NIO_AMAP_WEB_SERVICE_KEY`（`isAmapGeocodeConfigured`）→ 404 `{ ok: false, error: "amap_not_configured", message }`；上游无地址 / 失败 / 无法连接 → 502 `{ ok: false, error: "amap_geocode_failed", message }`。`message` 为可直接显示的原因。 |
+| GET | `/api/geocode/reverse` | query `lat`、`lng`（`Number(...)` 解析；缺省 `Number(null)` 为 0，源码不强制必填；非有限数无效） | `{ ok: true, provider: "amap" \| "osm", address: string }` | 200；非有限数 → 400 `{ ok: false, error: "invalid_lat_lng" }`；配置了 `NIO_AMAP_WEB_SERVICE_KEY` 时向高德查询，否则向 OpenStreetMap 查询；上游无地址 / 失败 / 无法连接 → 502 `{ ok: false, error: "amap_geocode_failed" \| "osm_geocode_failed", message }`。`message` 为可直接显示的原因。 |
 | GET / PUT | `/api/card-layout` | PUT body（≤65,536 字节）：任意 JSON 对象（非数组） | GET：布局对象（缺文件 / 空文件 → `{}`）；PUT：`{ ok: true }` | GET 200，解析异常 500 `{ ok: false, error }`；PUT 200，非对象 / 数组 → 400 `{ ok: false, error: "invalid_body" }`，超限 → 413 `{ ok: false, error: "请求体过大" }`，其他异常 500；其他方法 405 / 404 按兜底。文件位于 `path.join(path.dirname(dataDir), "card-layout.json")`。 |
 | GET | `/api/config`、`/config` | — | `{ ok: true, path, vehicle, change, general, map }` | 200；四段分别来自 `env-file.ts` 的 `VEHICLE_ENV_KEYS`（31 键）、`CHANGE_ENV_KEYS`（8 键）、`GENERAL_ENV_KEYS`（3 键）、`MAP_ENV_KEYS`（1 键），全部字符串；敏感键（`/_(TOKEN\|URL\|KEY\|CODE\|BODY\|MOBILEINFO\|WEBHOOK\|BLACKBOX)$/` 且非空）遮罩为 `'••••••••'`（`MASKED_CONFIG_VALUE`）；读取异常 500 `{ ok: false, error }`；该分支未命中 / 非 GET 时返回 404 `not_found`。 |
 | PUT | `/api/config/{section}`、`/config/{section}` | `{section}` 仅 `vehicle`、`change`、`tray`、`map`（`scripts/env-config-api.ts` 以字面量匹配 `/config/vehicle`、`/config/change`、`/config/tray`、`/config/map`）；body（≤262,144 字节）为该段字符串键值对象；等于遮罩占位值 `'••••••••'` 的键视为未修改 | `{ ok: true, updated: string[] }`；全为未修改的遮罩值时 `updated: []` | 200；无更新且无遮罩占位 → 400 `{ ok: false, error: "没有可更新的字段" }`；超限 → 413 `{ ok: false, error: "请求体过大" }`；其他异常 → 500 `{ ok: false, error }`；成功后写 `config.env`、重载 env；`/config/vehicle` 额外重排车辆 / 签到 / 福利调度（Docker 下 `NIO_APP_MODE === "docker"` 不立即拉取），`/config/change` 重排换电调度，并通知数据更新。该分支下未支持的方法 / 子路径（如 `PUT /config`、`GET /config/vehicle`）返回 404 `not_found`，不是 405。 |
@@ -227,13 +227,13 @@
 | 400 | 参数 / JSON / 编码校验失败；`{ ok: false, error }`（具体中文或固定 token） | 登录请求体读取 / 解析失败 → `{}`。 |
 | 401 | — | `dash_auth` 缺失或错误（`/api/*` 为 `{ error: "unauthorized" }`）；无 account / `reauth` 的代理请求 → `{}`；`/auth/login` 密码错误 → HTML 登录页。 |
 | 403 | `startAppServer` Host / Origin 不匹配，静态路径越界；`{ ok: false, error: "forbidden" }` | `localRequest`（Host / Origin / `sec-fetch-site`）失败 → `{}`；session 写路由缺少同源 `Origin` 或 `X-Dash: 1` → `{}`；代理写入 `Origin` 不匹配 → `{}`。 |
-| 404 | 未知 `/api/*`、能量会话 / 围栏 / 行程不存在、照片不存在 / 未知角度、未配置高德；`{ ok: false, error }`（`not_found` / `unknown_angle` / `amap_not_configured`） | 未知静态 / GET 写路由 → `{}`；无 account 的 renew / verify / select → `{}`；select 目标不匹配 → `{}`；未命中 `/api/*` 由代理内部返回 app-server 的 404（若有 account）或 401 `{}`（无 account）；`/data/` 非白名单 → 404 空响应。 |
+| 404 | 未知 `/api/*`、能量会话 / 围栏 / 行程不存在、照片不存在 / 未知角度；`{ ok: false, error }`（`not_found` / `unknown_angle`） | 未知静态 / GET 写路由 → `{}`；无 account 的 renew / verify / select → `{}`；select 目标不匹配 → `{}`；未命中 `/api/*` 由代理内部返回 app-server 的 404（若有 account）或 401 `{}`（无 account）；`/data/` 非白名单 → 404 空响应。 |
 | 405 | 方法不匹配（含 `/api/energy-*`、围栏、照片等）；`{ ok: false, error: "method_not_allowed" }` | 仅 `/health` 非 GET → 405 `{}`；session 写路由非 POST → 403 `{}`；静态非 GET 落入写守卫 → 403 / 409。 |
 | 409 | 仅 `POST /api/stock-watch/check` 并发检查：`{ ok: false, error: "库存检查进行中" }` | 代理写入时 `phase !== "idle"` → `{ error: "正在更新车辆，请稍后重试" }`；`X-Vehicle` 不匹配 → `{ error: "当前车辆已切换，请刷新页面" }`；session 写路由 / cancel 兜底在 `phase` 或 `workspace.busy` 忙时 → `{}`。 |
 | 413 | 库存 auth / poll-sec、配置写入、布局 PUT → `{ ok: false, error: "请求体过大" }`；照片 → `{ ok: false, error: "图片超过 12 MB" }` | —（登录 body 超限为连接销毁 + 400 `{}`）。 |
 | 429 | — | `/auth/login` 限流：HTML 登录页 + `Retry-After`。 |
 | 500 | 外层兜底 `internal_error`；路由自有 catch 可能返回具体 message / trigger 的 `{ ok: false, target, error }` | `/api/logout` 写盘失败 → `{}`；代理内部沿用 app-server 500；未捕获异常由 Node 服务器处理（框架未设置统一内部错误 JSON）。 |
-| 502 | 仅 `/api/geocode/reverse` 上游失败：`{ ok: false, error: "amap_geocode_failed" }` | 代理内部沿用。 |
+| 502 | 仅 `/api/geocode/reverse` 上游失败：`{ ok: false, error: "amap_geocode_failed" \| "osm_geocode_failed", message }` | 代理内部沿用。 |
 
 **无 SSE 决策**：契约不提供 `text/event-stream` 或 `EventSource`；需要实时性的页面继续轮询（例如 `/api/session`、`/api/fetch-log`、`/api/tray`）。WebSocket 仅 `/screen`，且只存在于 Docker 入口；其他入口不得新增 WebSocket 升级路径，除非走契约变更流程。
 
@@ -264,7 +264,7 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 补能会话 | `/api/energy-summary`、`/api/energy-sessions`、`/api/energy-sessions/{id}`、`/api/energy-sessions/{id}/cost` | Rust 核心 | 含回填与费用覆盖。 |
 | 地理围栏 | `/api/geofences`、`/api/geofences/{id}` | Rust 核心 | 含围栏 CRUD 与费用重算。 |
 | 备份 / 恢复 | `/api/backup` | Rust 核心 | 18 文件白名单与 20,000,000 字节上限。 |
-| 逆地理编码 | `/api/geocode/reverse` | Rust 核心 | 高德 Web 服务，失败映射保持 400 / 404 / 502 / 500。 |
+| 逆地理编码 | `/api/geocode/reverse` | Rust 核心 | 高德 Web 服务或 OpenStreetMap，失败映射为 400 / 502。 |
 | 卡片布局 | `/api/card-layout` | Rust 核心 | 读写 `card-layout.json`。 |
 | 配置 | `/api/config*`、`/config*` | Rust 核心 | 四段 env 与遮罩规则。 |
 | 触发 / 拉取入口 | `/trigger*`、`/api/fetch-*` | Rust 核心 | 车辆、换电、签到、福利和库存任务都由 Rust 执行。 |

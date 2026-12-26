@@ -72,8 +72,8 @@ export function MapApiSettingsPanel() {
           <form className="api-form env-config-form" onSubmit={(e) => void handleSubmit(e)}>
             {configPath && <p className="muted api-hint">写入配置文件：{configPath}</p>}
             <p className="muted api-hint">
-              地图底图不需要 Key。查询地名需要在高德开放平台（lbs.amap.com）创建应用，添加服务平台为「Web 服务」的
-              Key，填到下面；留空时只显示坐标。
+              地图和查询地名都不需要 Key：底图来自高德，地名默认向 OpenStreetMap 查询。如果已有高德开放平台的「Web 服务」
+              Key，可以填到下面，改用高德查询地名。
             </p>
             <EnvConfigForm
               fields={MAP_API_FIELDS}
