@@ -344,6 +344,7 @@ export interface AppServerOptions {
   skipChangeScheduler?: boolean;
   skipCheckinScheduler?: boolean;
   skipWelfareScheduler?: boolean;
+  skipStockWatchScheduler?: boolean;
   onDataUpdated?: () => void;
 }
 
@@ -359,7 +360,9 @@ export interface AppServerHandle {
   rescheduleWelfare: () => void;
 }
 
-const INTERNAL_LOG_BODY_BYTES = 64 * 1024;
+// 库存监控等 detail.rawResponse 最多保留 800,000 字符（fetch-log.ts MAX_RAW_JSON_CHARS），
+// UTF-8 最坏 3 字节/字符，3 MB 足以容纳 Rust 侧截断后的详情。
+const INTERNAL_LOG_BODY_BYTES = 3 * 1024 * 1024;
 const INTERNAL_BLACKBOX_BODY_BYTES = 64 * 1024;
 const LOG_SLOTS = new Set(["vehicle", "change", "checkin", "stock_watch", "welfare", "system"]);
 const LOG_LEVELS = new Set(["info", "success", "error"]);
@@ -400,7 +403,7 @@ export function createAppServices(opts: AppServerOptions) {
     ? startDailyCheckinScheduler(notify)
     : null;
 
-  const stockWatchScheduler = opts.enableScheduler
+  const stockWatchScheduler = opts.enableScheduler && !opts.skipStockWatchScheduler
     ? startStockWatchScheduler({ onComplete: notify })
     : null;
 
