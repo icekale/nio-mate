@@ -79,6 +79,7 @@ export function Statistics({ stats }: { stats: VehicleStatistics }) {
       {[null, ...years].map(value => <button key={value ?? "all"} type="button" aria-pressed={year === value}
         className={"timeline-preset" + (year === value ? " active" : "")} onClick={() => setChosen(value)}>{value ? `${value} 年` : "全部"}</button>)}
     </div>
+    <p className="stat-note">只包含当前选中的车辆。切换车辆可查看其他车的统计。</p>
     <dl className="stat-tiles">
       {tiles.map(tile => <div key={tile.label}><dt>{tile.label}</dt><dd>{tile.value}</dd><dd className="stat-note">{tile.note}</dd></div>)}
     </dl>
