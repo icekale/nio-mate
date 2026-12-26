@@ -1,4 +1,5 @@
 use nio_api::{StoreWorkspace, WorkspaceHandler, WorkspaceRequest, WorkspaceResponse};
+use nio_store::{place_names::PlaceName, Store};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
@@ -184,7 +185,7 @@ const CHANGE_ENV_KEYS: &[&str] = &[
 ];
 const GENERAL_ENV_KEYS: &[&str] = &["NIO_POLL_INTERVAL", "WEB_PORT", "NIO_TRAY_DISPLAY"];
 const TRAY_ENV_KEYS: &[&str] = &["NIO_TRAY_DISPLAY"];
-const MAP_ENV_KEYS: &[&str] = &["NIO_AMAP_WEB_SERVICE_KEY"];
+const MAP_ENV_KEYS: &[&str] = &["NIO_AMAP_WEB_SERVICE_KEY", "NIO_PLACE_NAMES"];
 /// Just below what the server accepts as a request body.
 const MAX_BACKUP_BYTES: usize = 64_000_000;
 const MASKED: &str = "••••••••";
@@ -1664,14 +1665,7 @@ async fn handle_geocode(request: &WorkspaceRequest, env_file: &Path) -> Option<W
             json!({"ok": false, "error": "invalid_lat_lng"}),
         ));
     }
-    let key = crate::change::job_env(env_file)
-        .remove("NIO_AMAP_WEB_SERVICE_KEY")
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty());
-    let (provider, answer) = match key {
-        Some(key) => ("amap", ask_gaode(&key, lat, lng).await),
-        None => ("osm", ask_openstreetmap(lat, lng).await),
-    };
+    let (provider, answer) = look_up_address(env_file, lat, lng).await;
     Some(match answer {
         Ok(address) => json_response(
             200,
@@ -1683,6 +1677,51 @@ async fn handle_geocode(request: &WorkspaceRequest, env_file: &Path) -> Option<W
         ),
     })
 }
+
+/// Coordinates are GCJ-02.
+async fn look_up_address(
+    env_file: &Path,
+    lat: f64,
+    lng: f64,
+) -> (&'static str, Result<String, &'static str>) {
+    let key = crate::change::job_env(env_file)
+        .remove("NIO_AMAP_WEB_SERVICE_KEY")
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    match key {
+        Some(key) => ("amap", ask_gaode(&key, lat, lng).await),
+        None => ("osm", ask_openstreetmap(lat, lng).await),
+    }
+}
+
+/// Looks up the name of one parking spot that has none yet; called every few minutes.
+/// After a failure the same spot is tried again the next time.
+pub(crate) async fn name_next_place(
+    store: &Store,
+    env_file: &Path,
+    profile: &str,
+    vehicle_id: &str,
+    now: i64,
+) -> nio_store::Result<()> {
+    let setting = crate::change::job_env(env_file).remove("NIO_PLACE_NAMES");
+    if setting.is_some_and(|value| value.trim() == "0") {
+        return Ok(());
+    }
+    let Some((lat, lng)) = store.next_unnamed_place(profile, vehicle_id, now)? else {
+        return Ok(());
+    };
+    let (gcj_lat, gcj_lng) = nio_fetch::map_coords_to_gcj02(lat, lng);
+    let name = match look_up_address(env_file, gcj_lat, gcj_lng).await.1 {
+        Ok(name) => name,
+        // Remembered as well, or this spot would be asked for again and again.
+        Err(GAODE_NO_NAME | OSM_NO_NAME) => String::new(),
+        Err(_) => return Ok(()),
+    };
+    store.save_place_name(profile, vehicle_id, PlaceName { lat, lng, name }, now)
+}
+
+const GAODE_NO_NAME: &str = "高德没有这个位置的地名";
+const OSM_NO_NAME: &str = "OpenStreetMap 没有这个位置的地名";
 
 async fn get_place_json(url: &str) -> Result<Value, reqwest::Error> {
     // OpenStreetMap requires the real name of the app and refuses made-up browsers.
@@ -1716,7 +1755,7 @@ async fn ask_openstreetmap(lat: f64, lng: f64) -> Result<String, &'static str> {
     let answer = get_place_json(&url).await;
     tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
     match answer {
-        Ok(body) => osm_address(&body).ok_or("OpenStreetMap 没有这个位置的地名"),
+        Ok(body) => osm_address(&body).ok_or(OSM_NO_NAME),
         Err(err) if err.is_status() => Err("OpenStreetMap 暂时拒绝了查询，请稍后重试"),
         Err(_) => Err("无法连接 OpenStreetMap，请稍后重试"),
     }
@@ -1747,7 +1786,7 @@ fn gaode_address(body: &Value) -> Result<String, &'static str> {
         let address = address.and_then(Value::as_str).map(str::trim);
         return match address.filter(|value| !value.is_empty()) {
             Some(address) => Ok(address.to_string()),
-            None => Err("高德没有这个位置的地名"),
+            None => Err(GAODE_NO_NAME),
         };
     }
     Err(match body["infocode"].as_str().unwrap_or("") {

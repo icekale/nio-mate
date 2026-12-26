@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use nio_core::scope::canonical_profile;
 use nio_core::{
     build_drives, build_software_updates, build_states, is_valid_gps, DriveRecord,
-    SoftwareUpdateRecord, VehicleLogPosition, VehicleStateRecord, DEFAULT_USABLE_KWH,
+    SoftwareUpdateRecord, VehicleLogPosition, VehicleStateRecord,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -69,6 +69,7 @@ pub mod drive_labels;
 mod energy;
 mod orders;
 pub mod parking;
+pub mod place_names;
 mod places;
 mod retention;
 pub mod scope_migration;
@@ -83,7 +84,9 @@ pub use energy::{
 };
 pub use nio_core::EnergyKind;
 pub use retention::PruneSnapshotsResult;
-pub use settings::{CarSettings, CarSettingsPatch, GlobalSettings, GlobalSettingsPatch};
+pub use settings::{
+    CapacityChange, CarSettings, CarSettingsPatch, GlobalSettings, GlobalSettingsPatch,
+};
 pub use states::StateDetail;
 
 /// One GPS-valid position inside a drive window (`getDriveDetail().positions`).
@@ -374,10 +377,7 @@ impl Store {
     ) -> Result<()> {
         let since = since.unwrap_or(i64::MIN);
         let positions = self.read_positions_since(profile, vehicle_id, since)?;
-        let usable_kwh = self
-            .read_usable_kwh(profile, vehicle_id)?
-            .unwrap_or(DEFAULT_USABLE_KWH);
-        let drives = build_drives(&positions, usable_kwh);
+        let drives = build_drives(&positions, self.read_capacity(profile, vehicle_id)?);
         let states = build_states(&positions);
         let mut updates = build_software_updates(&positions);
 
@@ -531,21 +531,6 @@ impl Store {
             positions.push(row?);
         }
         Ok(positions)
-    }
-
-    fn read_usable_kwh(&self, profile: &str, vehicle_id: &str) -> Result<Option<f64>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT settings FROM car_settings WHERE profile = ?1 AND vehicle_id = ?2")?;
-        let mut rows = stmt.query(params![profile, vehicle_id])?;
-        let Some(row) = rows.next()? else {
-            return Ok(None);
-        };
-        let raw: String = row.get(0)?;
-        let Ok(settings) = serde_json::from_str::<serde_json::Value>(&raw) else {
-            return Ok(None);
-        };
-        Ok(settings.get("usableKwh").and_then(|value| value.as_f64()))
     }
 
     /// Mirrors `listDrives(profile, vehicleId, limit = 200)`: `start_at DESC`.

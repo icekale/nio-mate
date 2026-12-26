@@ -7,6 +7,7 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+use crate::place_names::address_at;
 use crate::{Result, Store, StoreError};
 
 const MAX_RULES: usize = 50;
@@ -41,6 +42,9 @@ pub struct LabelledDrive {
     /// Names of the geofences the drive started and ended in.
     pub start_place: Option<String>,
     pub end_place: Option<String>,
+    /// Looked up on the map, for ends outside of any geofence.
+    pub start_address: Option<String>,
+    pub end_address: Option<String>,
     /// `None` when nothing applies; empty when the user chose "no category".
     pub category: Option<String>,
     /// `manual` or `rule`.
@@ -75,14 +79,16 @@ impl Store {
                 Ok((row.get(0)?, (row.get(1)?, row.get(2)?)))
             })?
             .collect::<rusqlite::Result<HashMap<String, (Option<String>, Option<String>)>>>()?;
-        let stays = if fences.is_empty() {
+        let names = self.place_names(profile, vehicle_id)?;
+        let stays = if fences.is_empty() && names.is_empty() {
             Vec::new()
         } else {
             build_stays(&self.read_positions(profile, vehicle_id)?)
         };
         // The first driving sample can be minutes away from where the car was parked, so the
         // places come from the stays around the drive.
-        let place = |lat, lng| -> Option<&GeofenceRecord> { match_geofence(&fences, lat, lng) };
+        let place = |(lat, lng)| -> Option<&GeofenceRecord> { match_geofence(&fences, lat, lng) };
+        let address = |(lat, lng)| address_at(&names, lat, lng);
         Ok(drives
             .into_iter()
             .map(|drive| {
@@ -91,14 +97,15 @@ impl Store {
                     .last()
                     .filter(|stay| stay.end_at == Some(drive.start_at));
                 let after = stays.get(next);
-                let start = match before {
-                    Some(stay) => place(Some(stay.lat), Some(stay.lng)),
-                    None => place(drive.start_lat, drive.start_lng),
+                let start_at = match before {
+                    Some(stay) => (Some(stay.lat), Some(stay.lng)),
+                    None => (drive.start_lat, drive.start_lng),
                 };
-                let end = match after {
-                    Some(stay) => place(Some(stay.lat), Some(stay.lng)),
-                    None => place(drive.end_lat, drive.end_lng),
+                let end_at = match after {
+                    Some(stay) => (Some(stay.lat), Some(stay.lng)),
+                    None => (drive.end_lat, drive.end_lng),
                 };
+                let (start, end) = (place(start_at), place(end_at));
                 let (manual, note) = labels.get(&drive.id).cloned().unwrap_or_default();
                 let rule = || {
                     let id = |fence: Option<&GeofenceRecord>| fence.map(|fence| fence.id.clone());
@@ -112,6 +119,8 @@ impl Store {
                 LabelledDrive {
                     start_place: start.map(|fence| fence.name.clone()),
                     end_place: end.map(|fence| fence.name.clone()),
+                    start_address: address(start_at),
+                    end_address: address(end_at),
                     category_source: category.as_ref().map(|(_, source)| *source),
                     category: category.map(|(name, _)| name),
                     note,

@@ -1445,17 +1445,27 @@
       },
       "CarSettings": {
         "type": "object",
-        "required": ["usableKwh", "lfpBattery", "preferredRange", "updatedAt"],
+        "required": ["usableKwh", "capacityChanges", "lfpBattery", "preferredRange", "updatedAt"],
         "properties": {
           "usableKwh": { "type": ["number", "null"] },
+          "capacityChanges": { "type": "array", "items": { "$ref": "#/components/schemas/CapacityChange" } },
           "lfpBattery": { "type": "boolean" },
           "preferredRange": { "type": "string", "enum": ["rated", "ideal"] },
           "updatedAt": { "type": ["number", "null"] }
         }
       },
+      "CapacityChange": {
+        "type": "object",
+        "required": ["from", "usableKwh"],
+        "properties": {
+          "from": { "type": "string", "format": "date" },
+          "usableKwh": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1000 }
+        }
+      },
       "CarSettingsPatch": {
         "type": "object",
         "properties": {
+          "capacityChanges": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/CapacityChange" } },
           "usableKwh": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1000 },
           "lfpBattery": { "type": "boolean" },
           "preferredRange": { "type": "string", "enum": ["rated", "ideal"] }
@@ -2202,9 +2212,10 @@
       },
       "MapConfig": {
         "type": "object",
-        "required": ["NIO_AMAP_WEB_SERVICE_KEY"],
+        "required": ["NIO_AMAP_WEB_SERVICE_KEY", "NIO_PLACE_NAMES"],
         "properties": {
-          "NIO_AMAP_WEB_SERVICE_KEY": { "type": "string" }
+          "NIO_AMAP_WEB_SERVICE_KEY": { "type": "string" },
+          "NIO_PLACE_NAMES": { "type": "string" }
         },
         "additionalProperties": false
       },

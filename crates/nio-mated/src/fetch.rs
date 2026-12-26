@@ -1089,6 +1089,7 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             let state_extra = state.clone();
             let cancel_extra = cancel.clone();
             let running = extra_running.clone();
+            let scope = vehicle_id.clone().map(|vehicle| (profile.clone(), vehicle));
             tokio::spawn(async move {
                 let _ = tokio::task::spawn_blocking(move || {
                     let Some(rt) = tokio::runtime::Builder::new_current_thread()
@@ -1111,6 +1112,17 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                             &cancel_extra,
                         )
                         .await;
+                        let Some((profile, vehicle)) = scope else {
+                            return;
+                        };
+                        if let Ok(store) = Store::open_data_dir(&config_extra.data_dir.join("data"))
+                        {
+                            let env_file = env_file_path(&config_extra, &profile);
+                            let _ = crate::workspace::name_next_place(
+                                &store, &env_file, &profile, &vehicle, now,
+                            )
+                            .await;
+                        }
                     });
                 })
                 .await;

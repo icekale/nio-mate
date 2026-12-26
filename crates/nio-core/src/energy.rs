@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::parking::ParkingRule;
 use crate::tariff::{average_price, Tariff};
 use crate::vehicle_log::{
-    haversine_meters, is_valid_gps, js_round, state_of_position, VehicleLogPosition,
+    haversine_meters, is_valid_gps, js_round, state_of_position, Capacity, VehicleLogPosition,
 };
 
 pub const CHARGE_MAX_GAP_MS: i64 = 2 * 60 * 60 * 1000;
@@ -324,8 +324,9 @@ fn build_segment(
 /// Splits sorted vehicle-log positions into charge / swap segments.
 pub fn build_energy_segments(
     positions: &[VehicleLogPosition],
-    usable_kwh: f64,
+    capacity: impl Into<Capacity>,
 ) -> Vec<BuiltEnergySegment> {
+    let capacity = &capacity.into();
     let mut sorted: Vec<&VehicleLogPosition> = positions.iter().collect();
     sorted.sort_by_key(|pos| pos.ts);
 
@@ -337,11 +338,11 @@ pub fn build_energy_segments(
         run: &mut Vec<&VehicleLogPosition>,
         run_kind: &mut Option<EnergyKind>,
         segments: &mut Vec<BuiltEnergySegment>,
-        usable_kwh: f64,
+        capacity: &Capacity,
     ) {
         if let Some(kind) = *run_kind {
             if !run.is_empty() {
-                segments.push(build_segment(run, kind, usable_kwh));
+                segments.push(build_segment(run, kind, capacity.at(run[0].ts)));
             }
         }
         run.clear();
@@ -355,7 +356,7 @@ pub fn build_energy_segments(
             _ => None,
         };
         let Some(kind) = energy_kind else {
-            flush(&mut run, &mut run_kind, &mut segments, usable_kwh);
+            flush(&mut run, &mut run_kind, &mut segments, capacity);
             continue;
         };
         if run_kind == Some(kind) && !run.is_empty() {
@@ -366,17 +367,17 @@ pub fn build_energy_segments(
                 CHARGE_MAX_GAP_MS
             };
             if pos.ts - prev.ts > max_gap {
-                flush(&mut run, &mut run_kind, &mut segments, usable_kwh);
+                flush(&mut run, &mut run_kind, &mut segments, capacity);
             }
         } else {
-            flush(&mut run, &mut run_kind, &mut segments, usable_kwh);
+            flush(&mut run, &mut run_kind, &mut segments, capacity);
         }
         if run_kind.is_none() {
             run_kind = Some(kind);
         }
         run.push(pos);
     }
-    flush(&mut run, &mut run_kind, &mut segments, usable_kwh);
+    flush(&mut run, &mut run_kind, &mut segments, capacity);
     segments
 }
 

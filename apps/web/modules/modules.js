@@ -1367,10 +1367,13 @@ function driveRulesPanel(ctx, onSaved) {
   return panel;
 }
 
+/** 围栏名称优先，其次是查询到的地名；side 为 start 或 end */
+const placeOf = (drive, side) => drive[side + 'Place'] || drive[side + 'Address'] || '';
+
 function downloadDrives(drives) {
   const rows = [['开始时间', '结束时间', '起点', '终点', '里程（km）', '时长（分钟）', '能耗（kWh，估算）', '起始电量（%）', '结束电量（%）', '分类', '备注']];
   for (const drive of drives) {
-    rows.push([formatDateTime(drive.startAt), formatDateTime(drive.endAt), drive.startPlace, drive.endPlace, drive.distanceKm,
+    rows.push([formatDateTime(drive.startAt), formatDateTime(drive.endAt), placeOf(drive, 'start'), placeOf(drive, 'end'), drive.distanceKm,
       drive.durationMin, drive.energyKwh, drive.startSoc, drive.endSoc, drive.category, drive.note]);
   }
   const file = new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' });
@@ -1439,7 +1442,7 @@ async function renderDrivesPage(ctx, reset) {
       make('span', { class: 'record-leading' }, badge(drive.category || '行程', drive.category ? 'kind-charge' : 'neutral')),
       make('span', { class: 'record-main' },
         make('strong', { class: 'record-title', text: formatDateTime(drive.startAt) }),
-        drive.startPlace || drive.endPlace ? make('span', { class: 'record-meta', text: (drive.startPlace || '其他地点') + ' → ' + (drive.endPlace || '其他地点') }) : null,
+        placeOf(drive, 'start') || placeOf(drive, 'end') ? make('span', { class: 'record-meta', text: (placeOf(drive, 'start') || '其他地点') + ' → ' + (placeOf(drive, 'end') || '其他地点') }) : null,
         drive.note ? make('span', { class: 'record-meta', text: drive.note }) : null,
         make('span', { class: 'record-meta', text: '距离 ' + formatNumber(drive.distanceKm, 1) + ' km · 时长 '
           + formatDurationMin(drive.durationMin) + ' · 能耗 ' + formatKwh(drive.energyKwh) }),
@@ -1564,6 +1567,8 @@ async function renderDrivesPage(ctx, reset) {
       makeKv([
         ['开始时间', formatDateTime(drive.startAt)],
         ['结束时间', formatDateTime(drive.endAt)],
+        ['起点', placeOf(drive, 'start') || '—'],
+        ['终点', placeOf(drive, 'end') || '—'],
         ['距离', formatNumber(drive.distanceKm, 1) + ' km'],
         ['时长', formatDurationMin(drive.durationMin)],
         ['平均速度', drive.avgSpeedKmh === null || drive.avgSpeedKmh === undefined ? '—' : formatNumber(drive.avgSpeedKmh, 1) + ' km/h'],
@@ -2430,13 +2435,28 @@ async function renderSettingsPage(ctx) {
     type: 'number', name: 'usableKwh', step: 'any', min: '0', max: '1000',
     inputmode: 'decimal', placeholder: '75',
   });
+  const changesList = make('div', { class: 'tariff-periods' });
+  const addChange = (change = {}) => {
+    const row = make('div', { class: 'tariff-period' },
+      make('input', { type: 'date', 'aria-label': '更换日期', value: change.from || '' }),
+      make('span', { text: '起' }),
+      make('input', { type: 'number', step: 'any', min: '0', max: '1000', inputmode: 'decimal', 'aria-label': '新电池可用容量（kWh）', value: change.usableKwh ?? '' }),
+      make('span', { text: 'kWh' }),
+      make('button', { type: 'button', class: 'btn ghost', text: '删除', 'aria-label': '删除更换记录', on: { click: () => row.remove() } }));
+    changesList.append(row);
+  };
   const lfpInput = make('input', { type: 'checkbox', name: 'lfpBattery' });
   const carRangeSelect = make('select', { name: 'preferredRange' },
     make('option', { value: 'rated', text: '标准续航（rated）' }),
     make('option', { value: 'ideal', text: '实际续航（ideal）' }));
   const carSave = make('button', { type: 'submit', class: 'btn primary', text: '保存车辆设置', disabled: true });
   const carForm = make('form', { class: 'settings-form', novalidate: true },
-    field('可用电池容量（kWh）', usableInput, '可选，须大于 0 且小于 1000；留空保持当前设置，默认 75 kWh。'),
+    field('可用电池容量（kWh）', usableInput, '行程电耗和充电量都按它计算，请按实际电池填写。留空保持当前设置，默认 75 kWh。'),
+    make('fieldset', { class: 'tariff-editor' },
+      make('legend', { text: '换过不同容量的电池（可选）' }),
+      make('p', { class: 'field-hint', text: '从更换日期起按新容量计算，之前的记录仍按原来的容量。同容量换电不用填写。' }),
+      changesList,
+      make('button', { type: 'button', class: 'btn', text: '添加一次更换', on: { click: () => addChange() } })),
     checkboxField('磷酸铁锂电池（LFP）', lfpInput, '用于按电池类型显示充电建议。'),
     field('默认续航显示', carRangeSelect),
     carError,
@@ -2504,6 +2524,8 @@ async function renderSettingsPage(ctx) {
   function populateCar(settings) {
     const s = settings || {};
     usableInput.value = finiteNumber(s.usableKwh) === null ? '' : String(s.usableKwh);
+    clearNode(changesList);
+    for (const change of s.capacityChanges || []) addChange(change);
     lfpInput.checked = Boolean(s.lfpBattery);
     carRangeSelect.value = s.preferredRange === 'ideal' ? 'ideal' : 'rated';
   }
@@ -2560,6 +2582,10 @@ async function renderSettingsPage(ctx) {
     carStatus.textContent = '';
     const rawUsable = usableInput.value.trim();
     const patch = {
+      capacityChanges: [...changesList.children].map(row => {
+        const [from, usableKwh] = [...row.querySelectorAll('input')].map(input => input.value);
+        return { from, usableKwh: Number(usableKwh) };
+      }),
       lfpBattery: lfpInput.checked,
       preferredRange: carRangeSelect.value === 'ideal' ? 'ideal' : 'rated',
     };
