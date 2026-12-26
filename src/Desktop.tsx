@@ -3,36 +3,24 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import type { AccountStatus, NioCar } from "./lib/nio-account";
 import { fetchVehicleData, loadFetchMeta, type FetchMeta } from "./lib/storage";
 import { chargeStateLabel, fmtTime, vehicleStateLabel, type VehicleResponse } from "./lib/vehicle";
-import { ModulePage, modulePages, type ModulePageId } from "./components/ModulePage";
-import { refreshActions, refreshTarget, sections, Workspace } from "./Workspace";
+import { ModulePage } from "./components/ModulePage";
+import { refreshActions, refreshTarget, Workspace } from "./Workspace";
+import { groupOf, modulePages, navGroups, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
 import "./workspace.css";
 import "./desktop.css";
 
 const pictures = import.meta.glob<string>("../apps/web/cars/*.webp", { eager: true, query: "?url", import: "default" });
 const bridge = window.nioAccount!;
-const pages = { home: "车辆概览", ...sections, ...modulePages };
-type Page = keyof typeof pages;
-const primary: Page[] = ["home", "details", "trips", "drives", "timeline", "places", "journeys", "stats", "battery", "achievements", "trends", "orders", "geofences", "checkin", "tasks"];
-const isModule = (page: Page): page is ModulePageId => Object.hasOwn(modulePages, page);
+const isModule = (page: Page): page is ModulePageId => modulePages.includes(page as ModulePageId);
 const glyphs = {
   sidebar: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16M5.7 8h.6m-.6 3h.6",
-  home: "M3 9h7V3H3zM14 3h7v10h-7zM3 13h7v8H3zM14 17h7v4h-7z",
+  overview: "M3 9h7V3H3zM14 3h7v10h-7zM3 13h7v8H3zM14 17h7v4h-7z",
   details: "M3 11h18v7H3zM4 11l2-6h12l2 6M5 18v2m14-2v2M6 14h2m8 0h2M2 9h2m16 0h2",
   trips: "m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16",
-  drives: "M6 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM18 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM8.5 18.5H16a3 3 0 0 0 0-6.5H8a3 3 0 0 1 0-6.5h7.5",
-  geofences: "M12 21s6.5-5.7 6.5-11a6.5 6.5 0 0 0-13 0c0 5.3 6.5 11 6.5 11ZM14.5 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
-  timeline: "M5 6h14M5 12h14M5 18h14M3 6h.01M3 12h.01M3 18h.01",
   stats: "M4 20V10h4v10zM10 20V4h4v16zM16 20v-7h4v7zM2 20h20",
-  journeys: "M4 9h16v10H4zM9 9V6.5A1.5 1.5 0 0 1 10.5 5h3A1.5 1.5 0 0 1 15 6.5V9M8 9v10m8-10v10",
-  achievements: "M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v1.5A3.5 3.5 0 0 0 7.5 11M17 6h3v1.5a3.5 3.5 0 0 1-3.5 3.5M12 14v4m-4 2h8",
-  places: "M3 6l6-2.5 6 2.5 6-2.5V18l-6 2.5L9 18l-6 2.5zM12 14.5s3-2.6 3-5a3 3 0 0 0-6 0c0 2.4 3 5 3 5Z",
-  battery: "M3 7h15v10H3zM21 10.5v3M12 9l-3 3.5h3L9 16",
-  trends: "M3 3v17h18M6 15l4-6 4 3 6-8",
-  orders: "M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21zM9 8h6m-6 5h6",
-  checkin: "M4 5h16v16H4zM8 3v4m8-4v4M4 10h16m-11 5 2 2 4-4",
-  tasks: "M5 4h14v16H5zM8 9h8m-8 4h8m-8 4h5",
-  sync: "M4 7h10m5 0h1M4 17h1m5 0h10M19 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM10 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
-  account: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM6 18c2-5 10-5 12 0",
+  energy: "M3 7h15v10H3zM21 10.5v3M12 9l-3 3.5h3L9 16",
+  rewards: "M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7c-5 0-5.5-4-3-4 2 0 3 2 3 4Zm0 0c5 0 5.5-4 3-4-2 0-3 2-3 4Z",
+  settings: "M4 7h10m5 0h1M4 17h1m5 0h10M19 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM10 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
   refresh: "M20 10a8 8 0 1 0-1 7M20 4v6h-6",
   check: "m5 12 4.5 4.5L19 7",
   next: "m9 6 6 6-6 6",
@@ -154,7 +142,7 @@ export default function Desktop() {
     return bridge.onCommand((command, selection) => {
       if (command === "sidebar") setCollapsed(hidden => !hidden);
       if (command === "refresh") void refresh();
-      if (Object.hasOwn(pages, command)) setPage(command as Page);
+      if (Object.hasOwn(pageLabels, command)) setPage(command as Page);
       if (command === "selection" && selection) {
         setError("");
         setPendingCar(null);
@@ -179,8 +167,11 @@ export default function Desktop() {
     catch { setPendingCar(null); setError("车辆切换失败，请在蔚来账号中重新读取车辆。"); }
     finally { setBusy(false); }
   };
-  const navItem = (id: Page) => <button key={id} className="side-item" aria-current={page === id ? "page" : undefined}
-    onClick={() => setPage(id)}><SymbolIcon name={id} />{pages[id]}</button>;
+  const group = groupOf(page);
+  // 「车辆与显示」目前只在网页版提供
+  const tabs = group.pages.filter(id => id !== "settings");
+  const navItem = (item: NavGroup) => <button key={item.id} className="side-item" aria-current={item === group ? "true" : undefined}
+    onClick={() => setPage(item.pages[0])}><SymbolIcon name={item.id} />{item.label}</button>;
   const warning = error || (target === "vehicle" && account?.vehicleId && meta?.error && meta.error + (data ? "，当前显示上次采样。" : ""));
   return <div className={"mac-window" + (collapsed ? " narrow" : "")}>
     {!collapsed && <aside className="sidebar">
@@ -195,13 +186,16 @@ export default function Desktop() {
         </button>)}
         {!account?.cars.length && <button className="side-item" onClick={() => setPage("account")}><SymbolIcon name="details" />连接车辆</button>}
       </nav>
-      <nav aria-label="看板"><h2>看板</h2>{primary.map(navItem)}</nav>
-      <nav className="side-bottom" aria-label="应用">{navItem("account")}{navItem("sync")}</nav>
+      <nav aria-label="看板"><h2>看板</h2>{navGroups.slice(0, -1).map(navItem)}</nav>
+      <nav className="side-bottom" aria-label="应用">{navGroups.slice(-1).map(navItem)}</nav>
     </aside>}
     <main className="mac-main">
       <header className="mac-toolbar" role="group" aria-label="工具栏">
         <button onClick={() => setCollapsed(!collapsed)} title="切换边栏 (⌥⌘S)" aria-label="切换边栏" aria-expanded={!collapsed}><SymbolIcon name="sidebar" /></button>
-        <h1>{pages[page]}</h1>
+        <h1>{group.label}</h1>
+        <nav className="mac-tabs" aria-label={group.label + "的页面"}>
+          {tabs.map(id => <button key={id} aria-current={page === id ? "page" : undefined} onClick={() => setPage(id)}>{pageLabels[id]}</button>)}
+        </nav>
         <span role="status">{busy ? "正在更新…" : page !== "home" ? activeCar?.name : meta?.ok && data ? "上次同步 " + fmtTime(meta.at) : ""}</span>
         {refreshAction && <button onClick={() => void refresh()} title={refreshAction.label + " (⌘R)"}
           aria-label={refreshAction.label} disabled={!canRefresh}><SymbolIcon name="refresh" /></button>}

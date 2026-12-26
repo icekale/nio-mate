@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { sections, Workspace, type Section } from "./Workspace";
+import { Workspace } from "./Workspace";
+import { modulePages, pageFromHash, type ModulePageId, type Section } from "../apps/web/nav.js";
 import "./styles.css";
 import "./workspace.css";
 
 function currentSection(): Section {
-  const id = location.hash.slice(1);
-  if (Object.hasOwn(sections, id) && id !== "account") return id as Section;
-  return "details";
+  const page = pageFromHash(location.hash);
+  return page === "home" || modulePages.includes(page as ModulePageId) ? "details" : page as Section;
 }
 
 function Modules() {

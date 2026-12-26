@@ -8,6 +8,7 @@
   <link rel="icon" href="/nio.svg" type="image/svg+xml">
   <link rel="preload" href="/api/session" as="fetch" crossorigin>
   <link rel="modulepreload" href="/garage.js">
+  <link rel="modulepreload" href="/nav.js">
   <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/garage.css">
@@ -70,12 +71,8 @@
           我的账号
         </button>
       </header>
-      <nav class="wrap sections" aria-label="功能">
-        <a href="#home">概览</a><a href="#energy">能源</a><a href="#drives">行程</a><a href="#states">车辆状态</a><a href="#updates">软件更新</a><a href="#geofences">地理围栏</a><a href="#settings">设置</a>
-        <a href="#details">车辆详情</a><a href="#trips">行程地图</a><a href="#timeline">记录时间线</a><a href="#places">地点与足迹</a><a href="#journeys">旅途</a><a href="#stats">统计总览</a><a href="#battery">电池与续航</a><a href="#achievements">成就与海报</a>
-        <a href="#trends">历史趋势</a><a href="#orders">服务订单</a><a href="#checkin">积分签到</a><a href="#tasks">自动任务</a>
-        <a href="#sync">同步与设置</a>
-      </nav>
+      <nav class="wrap sections" id="groups" aria-label="功能"></nav>
+      <nav class="wrap sections subsections" id="tabs" aria-label="当前功能的页面"></nav>
       <section class="wrap stage" aria-labelledby="vehicle-name">
         <div class="hero-copy">
           <h1 id="vehicle-name"></h1>

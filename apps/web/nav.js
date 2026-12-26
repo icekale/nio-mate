@@ -1,0 +1,31 @@
+/* 网页顶栏和 Mac 边栏共用的导航。每组的第一个页面是点开分组时的默认页。 */
+
+export const pageLabels = {
+  home: '车辆概览', details: '车辆详情', updates: '软件更新',
+  drives: '行程记录', trips: '行程地图', timeline: '记录时间线', places: '地点与足迹', geofences: '地理围栏', journeys: '旅途',
+  orders: '服务订单', energy: '能源', battery: '电池与续航',
+  stats: '统计总览', trends: '历史趋势', achievements: '成就与海报',
+  checkin: '积分签到', tasks: '自动任务', stock: '库存提醒',
+  sync: '同步与设置', settings: '车辆与显示', account: '蔚来账号',
+};
+
+export const navGroups = [
+  { id: 'overview', label: '概览', pages: ['home', 'details', 'updates'] },
+  { id: 'trips', label: '行程', pages: ['drives', 'trips', 'timeline', 'places', 'geofences', 'journeys'] },
+  { id: 'energy', label: '补能', pages: ['orders', 'energy', 'battery'] },
+  { id: 'stats', label: '统计', pages: ['stats', 'trends', 'achievements'] },
+  { id: 'rewards', label: '福利', pages: ['checkin', 'tasks', 'stock'] },
+  { id: 'settings', label: '设置', pages: ['sync', 'settings', 'account'] },
+];
+
+/* 由 modules/ 提供的页面，其余是 React 页面 */
+export const modulePages = ['updates', 'drives', 'geofences', 'energy', 'settings'];
+
+export const groupOf = page => navGroups.find(group => group.pages.includes(page));
+
+/* 网页地址里的页面。「车辆状态」已并入记录时间线；账号在网页版是弹窗，没有单独页面。 */
+export function pageFromHash(hash) {
+  const id = hash.replace(/^#/, '');
+  const page = id === 'states' ? 'timeline' : id;
+  return Object.hasOwn(pageLabels, page) && page !== 'account' ? page : 'home';
+}

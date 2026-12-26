@@ -131,6 +131,9 @@
 .sections a:is(:active, [aria-current]) { color: var(--brand-ink); border-color: var(--brand-pressed); }
 .sections a[aria-current] { font-weight: 600; }
 .sections a:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.sections.subsections { gap: var(--gap-xs); padding-block: 8px; }
+.subsections a { padding: 5px 12px; border: 0; border-radius: var(--corner); font-size: var(--label-size); }
+.subsections a[aria-current] { background: rgb(255 255 255 / 75%); }
 #dashboard.in-section { display: flex; flex-direction: column; height: 100dvh; }
 .in-section .showroom { background: var(--horizon); border-bottom: 1px solid var(--divider); }
 .in-section :is(.stage,.toolbar,#instruments) { display: none; }
@@ -140,6 +143,7 @@
 @media (max-width: 760px) {
   .sections { width: 100%; padding-inline: var(--gutter); gap: 21px; }
   .sections a { padding-block: 10px; min-height: 44px; }
+  .sections.subsections { padding-block: 0 6px; }
 }
 @media (hover: hover) and (pointer: fine) {
   #dashboard button:not(.primary):enabled:hover, #openings summary:hover { color: var(--focus); }
