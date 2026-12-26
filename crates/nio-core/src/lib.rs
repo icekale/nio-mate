@@ -7,6 +7,7 @@
 pub mod date;
 pub mod energy;
 pub mod scope;
+pub mod tariff;
 pub mod vehicle_log;
 
 pub use date::{
@@ -14,9 +15,9 @@ pub use date::{
 };
 pub use energy::{
     build_energy_segments, calculate_geofence_cost, duration_min_of, effective_cost,
-    match_geofence, round2, BuiltEnergySegment, Confidence, CostSource, EnergyKind, EnergySample,
-    EnergySessionRecord, EnergySource, GeofenceRecord, SessionSource, SWAP_DEFAULT_WINDOW_MS,
-    SWAP_MATCH_GAP_MS, SWAP_SOC_BRACKET_MS,
+    match_geofence, round2, session_geofence_cost, BuiltEnergySegment, Confidence, CostSource,
+    EnergyKind, EnergySample, EnergySessionRecord, EnergySource, GeofenceRecord, SessionSource,
+    SWAP_DEFAULT_WINDOW_MS, SWAP_MATCH_GAP_MS, SWAP_SOC_BRACKET_MS,
 };
 pub use scope::{canonical_profile, canonical_vehicle_id, DEFAULT_VEHICLE, LOCAL_PROFILE};
 pub use vehicle_log::{
