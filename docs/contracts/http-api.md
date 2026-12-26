@@ -248,6 +248,7 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 托盘聚合 | `/api/tray` | Rust 核心 | 聚合读取数据快照。 |
 | 统计 | `/api/analytics` | Rust 核心 | `AnalyticsSummary`。 |
 | 行程 | `/api/drives`、`/api/drives/{id}` | Rust 核心 | 读 SQLite。 |
+| 统计总览 | `/api/statistics`（GET） | 仅 Rust 核心 | 当前车辆按上海时区自然月汇总：`{ ok: true, statistics: { months, stations } }`。`months` 含充电 / 换电次数、电量与费用、行程次数 / 里程 / 时长 / 估算电耗、里程表首末读数；`stations` 为每年各换电站次数与费用。Node 服务没有该路由，不进入 OpenAPI 与影子比对。 |
 | 车辆状态 | `/api/vehicle-states` | Rust 核心 | 读 SQLite。 |
 | 软件更新 | `/api/software-updates` | Rust 核心 | 读 SQLite。 |
 | 车辆设置 | `/api/car-settings` | Rust 核心 | 读写 SQLite。 |

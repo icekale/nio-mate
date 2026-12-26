@@ -247,3 +247,58 @@ html.embedded { color-scheme: light; font-family: var(--font); }
   .workspace .timeline-row { padding: 12px; gap: 10px; }
   .workspace .timeline-detail { padding: 12px; }
 }
+
+/* 统计总览。补能配色在浅色与深色卡片上都通过了色觉差异检查 */
+.statistics { display: grid; gap: 14px; --stat-charge: #00a3a3; --stat-swap: #b45309; }
+.statistics h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.stat-note { font-size: 12px; color: var(--muted); }
+.stat-tiles { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.stat-tiles > div, .stat-chart, .stat-table { background: var(--card); border: 1px solid var(--stroke); border-radius: var(--radius-card); }
+.stat-tiles > div { padding: 14px 16px; }
+.stat-tiles dt { font-size: 12px; color: var(--muted); }
+.stat-tiles dd { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.4; }
+.stat-tiles dd.stat-note { font-size: 12px; font-weight: 400; }
+.stat-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 14px; }
+.stat-chart { margin: 0; padding: 16px; min-width: 0; }
+.stat-chart figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; }
+.stat-legend { display: flex; gap: 14px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
+.stat-legend li { display: flex; align-items: center; gap: 6px; }
+.stat-legend i { width: 10px; height: 10px; border-radius: 2px; }
+.tone-charge { background: var(--stat-charge); }
+.tone-swap { background: var(--stat-swap); }
+.tone-drive { background: var(--blue); }
+.stat-plot { position: relative; margin-top: 28px; padding-left: 44px; }
+.stat-axis { position: absolute; inset: 0 0 24px; }
+.stat-axis span { position: absolute; left: 0; right: 0; height: 0; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.stat-axis span::after { content: ""; position: absolute; left: 44px; right: 0; border-top: 1px solid var(--stroke); }
+.stat-columns { position: relative; display: flex; }
+.stat-column { position: relative; flex: 1 1 0; min-width: 0; border-radius: 6px; }
+.stat-column:hover { background: var(--hover); }
+.stat-stack { position: relative; height: 180px; display: flex; flex-direction: column-reverse; align-items: center; gap: 2px; }
+.stat-stack i { width: min(24px, 70%); min-height: 2px; flex: none; }
+.stat-stack i:last-child { border-radius: 4px 4px 0 0; }
+.stat-stack b { position: absolute; margin-bottom: 3px; padding: 0 3px; line-height: 1.2; background: var(--card); font-size: 11px; font-weight: 600; }
+.stat-label { display: block; height: 24px; line-height: 24px; text-align: center; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.stat-tip { position: absolute; z-index: 2; bottom: calc(100% - 40px); left: 50%; transform: translateX(-50%); display: none; gap: 4px; padding: 8px 12px; font-size: 12px; color: var(--muted); white-space: nowrap; pointer-events: none; background: var(--card-solid); border: 1px solid var(--stroke-strong); border-radius: 8px; box-shadow: var(--shadow); }
+.stat-column:first-child .stat-tip { left: 0; transform: none; }
+.stat-column:last-child .stat-tip { left: auto; right: 0; transform: none; }
+.stat-column:is(:hover, :focus-visible) .stat-tip { display: grid; }
+.stat-tip em { font-style: normal; }
+.stat-tip span { display: flex; align-items: center; gap: 6px; }
+.stat-tip i { width: 10px; height: 3px; border-radius: 2px; }
+.stat-tip strong { color: var(--text); }
+.stat-stations { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.stat-stations li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font-size: 13px; }
+.stat-stations span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat-stations small { font-size: 12px; color: var(--muted); }
+.stat-stations i { grid-column: 1 / -1; height: 6px; border-radius: 0 4px 4px 0; background: var(--stat-swap); }
+.stat-stations + .stat-note { margin: 12px 0 0; }
+.stat-table { padding: 12px 16px; font-size: 13px; }
+.stat-table summary { cursor: pointer; }
+.stat-table div { overflow-x: auto; }
+.stat-table table { width: 100%; margin-top: 10px; border-collapse: collapse; white-space: nowrap; }
+.stat-table :is(th, td) { padding: 6px 10px; text-align: right; font-weight: 400; border-bottom: 1px solid var(--stroke); }
+.stat-table :is(th:first-child) { text-align: left; }
+@media (prefers-color-scheme: dark) {
+  html.desktop .statistics { --stat-charge: #1fa8a3; --stat-swap: #c9742a; }
+}
