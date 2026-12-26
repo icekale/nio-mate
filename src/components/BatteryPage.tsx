@@ -1,4 +1,4 @@
-import { batteryChange, chargeHabits, getJson, rangeAt, realRange, type BatteryHistory } from "../lib/battery";
+import { batteryChange, chargeHabits, dwellAdvice, getJson, rangeAt, realRange, type BatteryHistory } from "../lib/battery";
 import { fetchVehicleData } from "../lib/storage";
 import type { DriveRecord, EnergySessionRecord } from "../lib/timeline";
 import { shanghaiToday } from "../lib/usage";
@@ -11,13 +11,14 @@ const km = (value: number) => `${number(value)} km`;
 const percent = (value: number | null) => value === null ? "—" : `${number(value)}%`;
 
 async function load() {
-  const [battery, drives, sessions, vehicle] = await Promise.all([
+  const [battery, drives, sessions, vehicle, settings] = await Promise.all([
     getJson<BatteryHistory>("/api/battery", "battery"),
     getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"),
     getJson<EnergySessionRecord[]>("/api/energy-sessions?limit=500&offset=0", "sessions"),
     fetchVehicleData(),
+    getJson<{ lfpBattery: boolean }>("/api/car-settings", "settings"),
   ]);
-  return { battery, drives, sessions, status: vehicle && extractVehicleStatus(vehicle) };
+  return { battery, drives, sessions, lfp: settings.lfpBattery, status: vehicle && extractVehicleStatus(vehicle) };
 }
 
 export function BatteryPage({ stamp }: { stamp: unknown }) {
@@ -35,7 +36,6 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
   const change = batteryChange(battery.days, swaps);
   const habits = chargeHabits(sessions);
   const dwell = battery.dwellMinutes.reduce((sum, minutes) => sum + minutes, 0);
-  const share = (from: number, to: number) => battery.dwellMinutes.slice(from, to).reduce((sum, minutes) => sum + minutes, 0) / dwell;
 
   return <div className="statistics">
     <section className="stat-chart">
@@ -69,9 +69,7 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
           <Bars rows={battery.dwellMinutes.map((minutes, i) => ({
             label: `${i * 10}–${i * 10 + 10}%`, value: `${number(minutes / dwell * 100)}%`, share: minutes / Math.max(...battery.dwellMinutes),
           })).reverse()} />
-          <p className="stat-note">{share(9, 10) > 0.3 ? `有 ${number(share(9, 10) * 100)}% 的时间电量在 90% 以上。平时充到 80–90% 对电池更友好。`
-            : share(0, 2) > 0.2 ? `有 ${number(share(0, 2) * 100)}% 的时间电量低于 20%。尽量不要长期低电量停放。`
-              : "大部分时间停留在合适的电量区间。"}</p>
+          <p className="stat-note">{dwellAdvice(battery.dwellMinutes, data.lfp)}</p>
         </> : <p className="empty-state">记录满一天后显示。</p>}
       </section>
       <section className="stat-chart">

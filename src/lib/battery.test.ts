@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { batteryChange, chargeHabits, rangeAt, realRange } from "./battery";
+import { batteryChange, chargeHabits, dwellAdvice, rangeAt, realRange } from "./battery";
 import type { DriveRecord, EnergySessionRecord } from "./timeline";
 
 const drive = (km: number, used: number, temperature: number | null) =>
@@ -30,4 +30,12 @@ test("charging habits leave unknown prices out of the average", () => {
   assert.deepEqual([habits.count, habits.fast, habits.slow, habits.energyKwh], [2, 1, 1, 80]);
   assert.equal(habits.pricePerKwh, 0.5);
   assert.deepEqual([habits.averageStart, habits.averageEnd, habits.hours[23]], [20, 80, 2]);
+});
+
+test("charging advice depends on the kind of battery", () => {
+  const high = [0, 0, 0, 0, 0, 0, 0, 30, 30, 40];
+  assert.match(dwellAdvice(high, false), /有 40% 的时间电量在 90% 以上/);
+  assert.match(dwellAdvice(high, true), /可以放心充满/);
+  assert.match(dwellAdvice([0, 0, 0, 0, 0, 50, 50, 0, 0, 0], true), /每周充满一次/);
+  assert.match(dwellAdvice([15, 15, 0, 0, 0, 0, 70, 0, 0, 0], true), /低于 20%/);
 });

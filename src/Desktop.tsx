@@ -179,8 +179,7 @@ export default function Desktop() {
     finally { setBusy(false); }
   };
   const group = groupOf(page);
-  // 「车辆与显示」目前只在网页版提供
-  const tabs = group.pages.filter(id => id !== "settings");
+  const tabs = group.pages;
   // 哪一组有问题，边栏上就在哪一组后面标出来
   const marks: Record<string, string> = {
     overview: vehicleIssues(data).join("，"),

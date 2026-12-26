@@ -56,6 +56,17 @@ export function batteryChange(days: BatteryDay[], swapDays: string[]): { since: 
   return { since: rows[0].day, first: middle(rows.slice(0, 7)), last: middle(rows.slice(-7)) };
 }
 
+/** 按电量停留时间给出的充电建议；磷酸铁锂电池需要定期充满校准电量，不怕停在高电量 */
+export function dwellAdvice(minutes: number[], lfp: boolean): string {
+  const total = minutes.reduce((sum, value) => sum + value, 0);
+  const share = (from: number, to: number) => minutes.slice(from, to).reduce((sum, value) => sum + value, 0) / total;
+  const percent = (value: number) => `${Math.round(value * 100)}%`;
+  if (share(0, 2) > 0.2) return `有 ${percent(share(0, 2))} 的时间电量低于 20%。尽量不要长期低电量停放。`;
+  if (lfp) return share(9, 10) < 0.02 ? "记录期间几乎没有充到 90% 以上。磷酸铁锂电池建议每周充满一次，让电量显示保持准确。"
+    : "磷酸铁锂电池可以放心充满，每周充满一次能让电量显示保持准确。";
+  return share(9, 10) > 0.3 ? `有 ${percent(share(9, 10))} 的时间电量在 90% 以上。平时充到 80–90% 对电池更友好。` : "大部分时间停留在合适的电量区间。";
+}
+
 export interface ChargeHabits {
   count: number;
   energyKwh: number;

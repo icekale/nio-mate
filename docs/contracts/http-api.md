@@ -264,7 +264,7 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 车辆状态 | `/api/vehicle-states` | Rust 核心 | 读 SQLite。每段附加首末电量与续航、坐标、`place`（围栏名或地名）、`moved`（期间里程增加，即漏记了行驶）和 `guarded`（守卫模式是否开启过，`null` 表示没有记录）。停车的末值取到里程未变的下次起步采样。 |
 | 软件更新 | `/api/software-updates` | Rust 核心 | 读 SQLite。 |
 | 车辆设置 | `/api/car-settings` | Rust 核心 | 读写 SQLite。 |
-| 全局设置 | `/api/global-settings` | Rust 核心 | 读写 SQLite。 |
+| 全局设置 | `/api/global-settings` | Rust 核心 | 读写 SQLite。界面不再使用，接口和已存的值保留。 |
 | 补能会话 | `/api/energy-summary`、`/api/energy-sessions`、`/api/energy-sessions/{id}`、`/api/energy-sessions/{id}/cost` | Rust 核心 | 含回填与费用覆盖。单条记录的 `samples` 在有记录时附加电池侧的 `voltage`（V）和 `current`（A）。 |
 | 地理围栏 | `/api/geofences`、`/api/geofences/{id}` | Rust 核心 | 含围栏 CRUD 与费用重算。 |
 | 备份 / 恢复 | `/api/backup` | Rust 核心 | 18 文件白名单与 20,000,000 字节上限。 |
