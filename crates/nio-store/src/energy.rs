@@ -150,7 +150,19 @@ pub struct EnergySessionList {
 #[serde(rename_all = "camelCase")]
 pub struct EnergySessionDetail {
     pub session: EnergySessionRecord,
-    pub samples: Vec<EnergySample>,
+    pub samples: Vec<SampleDetail>,
+}
+
+/// A sample with what the battery was charged with; older ones have no such readings.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SampleDetail {
+    #[serde(flatten)]
+    pub sample: EnergySample,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voltage: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -2297,6 +2309,22 @@ impl Store {
             return Ok(None);
         };
         let samples = load_samples(&self.conn, profile, vehicle_id, id)?;
+        let mut stmt = self.conn.prepare(
+            "SELECT json_extract(details, '$.voltage'), json_extract(details, '$.current')
+             FROM positions WHERE profile = ?1 AND vehicle_id = ?2 AND sampled_at = ?3
+               AND json_valid(details)",
+        )?;
+        let samples = samples.into_iter().map(|sample| {
+            let key = params![profile, vehicle_id, sample.sampled_at];
+            let found = stmt.query_row(key, |row| Ok((row.get(0)?, row.get(1)?)));
+            let (voltage, current) = found.optional()?.unwrap_or_default();
+            Ok(SampleDetail {
+                sample,
+                voltage,
+                current,
+            })
+        });
+        let samples = samples.collect::<Result<Vec<_>>>()?;
         Ok(Some(EnergySessionDetail { session, samples }))
     }
 

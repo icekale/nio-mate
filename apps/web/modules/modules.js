@@ -398,25 +398,28 @@ function buildLineChart({
   ariaLabel,
   yMaxOverride = null,
   yMin = 0,
+  xOf = sample => sample?.sampledAt,
+  xFormat = null,
+  compare = [],
 }) {
-  const points = [];
-  for (const sample of samples) {
-    const t = finiteNumber(sample?.sampledAt);
+  const pointsOf = list => list.flatMap(sample => {
+    const t = finiteNumber(xOf(sample));
     const value = finiteNumber(valueOf(sample));
-    if (t === null || value === null) continue;
-    points.push({ t, value });
-  }
+    return t === null || value === null ? [] : [{ t, value }];
+  }).sort((a, b) => a.t - b.t);
+  const points = pointsOf(samples);
   if (points.length === 0) return null;
+  const others = pointsOf(compare);
   const firstPoint = points[0];
   const lastPoint = points[points.length - 1];
   let xMin = finiteNumber(domainStart);
   let xMax = finiteNumber(domainEnd);
   if (xMin === null) xMin = firstPoint.t;
   if (xMax === null) xMax = lastPoint.t;
-  xMin = Math.min(xMin, firstPoint.t);
-  xMax = Math.max(xMax, lastPoint.t);
+  xMin = Math.min(xMin, firstPoint.t, ...others.map(point => point.t));
+  xMax = Math.max(xMax, lastPoint.t, ...others.map(point => point.t));
   if (xMax <= xMin) xMax = xMin + 1;
-  const maxValue = Math.max(...points.map(point => point.value), 0);
+  const maxValue = Math.max(...points.concat(others).map(point => point.value), 0);
   const yMax = yMaxOverride !== null ? yMaxOverride : niceChartMax(maxValue);
 
   const wrap = make('div', { class: 'chart-wrap' });
@@ -471,7 +474,8 @@ function buildLineChart({
 
     const sameDay = new Date(xMin).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
       === new Date(xMax).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
-    const axisFormat = sameDay ? shortTimeFormat : shortDateTimeFormat;
+    const timeFormat = sameDay ? shortTimeFormat : shortDateTimeFormat;
+    const axisText = xFormat || (t => timeFormat.format(new Date(t)));
     const labelPositions = narrow
       ? [{ t: xMin, anchor: 'start' }, { t: xMax, anchor: 'end' }]
       : [
@@ -483,15 +487,16 @@ function buildLineChart({
       const text = svgEl('text', {
         class: 'chart-label', x: mapX(label.t), y: height - 10, 'text-anchor': label.anchor,
       });
-      text.textContent = axisFormat.format(new Date(label.t));
+      text.textContent = axisText(label.t);
       chart.append(text);
     }
 
-    const pathData = points.map((point, index) => {
+    const pathOf = list => list.map((point, index) => {
       const command = index === 0 ? 'M' : 'L';
       return command + mapX(point.t).toFixed(2) + ' ' + mapY(point.value).toFixed(2);
     }).join(' ');
-    chart.append(svgEl('path', { class: 'chart-line', d: pathData }));
+    if (others.length) chart.append(svgEl('path', { class: 'chart-line chart-other', d: pathOf(others) }));
+    chart.append(svgEl('path', { class: 'chart-line', d: pathOf(points) }));
 
     const dotRadius = points.length > 200 ? 2.5 : 4;
     for (const point of points) {
@@ -538,6 +543,12 @@ function buildLineChart({
     });
   }
   return wrap;
+}
+
+/** 电压只在很窄的范围里变化，从 0 画起会成一条直线 */
+function spread(values) {
+  const known = values.filter(value => finiteNumber(value) !== null);
+  return { yMin: Math.floor(Math.min(...known) / 5) * 5, yMaxOverride: Math.ceil((Math.max(...known) + 0.1) / 5) * 5 };
 }
 
 function buildDriveMap(points, ariaLabel) {
@@ -1098,37 +1109,22 @@ async function renderEnergyPage(ctx, info, reset) {
         costSourceBadge(session.costSource)));
 
     const curves = make('div', { class: 'curves' });
-    const powerSamples = samples.filter(sample => finiteNumber(sample.powerW) !== null);
-    if (powerSamples.length >= 2) {
-      curves.append(make('h4', { text: '功率曲线' }));
-      const chart = buildLineChart({
-        samples: powerSamples,
-        valueOf: sample => finiteNumber(sample.powerW) === null ? null : sample.powerW / 1000,
-        domainStart: session.startAt,
-        domainEnd: session.endAt ?? energyUiEnd(samples),
-        className: 'chart-power',
-        ariaLabel: '充电功率曲线，单位千瓦',
-      });
-      if (chart) curves.append(chart);
-      curves.append(make('p', { class: 'chart-note', text: '基于采样点绘制，不是 1 Hz 连续数据。' }));
-    } else {
-      curves.append(make('h4', { text: '功率曲线' }));
-      curves.append(make('p', { class: 'status-line', text: '采样点不足，无法绘制功率曲线' }));
-      const socSamples = samples.filter(sample => finiteNumber(sample.soc) !== null);
-      if (socSamples.length >= 2) {
-        curves.append(make('h4', { text: 'SOC 曲线（估算样本）' }));
-        const socChart = buildLineChart({
-          samples: socSamples,
-          valueOf: sample => sample.soc,
-          domainStart: session.startAt,
-          domainEnd: session.endAt ?? energyUiEnd(samples),
-          className: 'chart-soc',
-          ariaLabel: 'SOC 变化曲线，单位百分比',
-          yMaxOverride: 100,
-        });
-        if (socChart) curves.append(socChart);
-      }
-    }
+    const curve = (title, unit, className, valueOf, options = {}) => {
+      const known = samples.filter(sample => finiteNumber(valueOf(sample)) !== null);
+      if (known.length < 2) return;
+      curves.append(make('h4', { text: title }), buildLineChart({
+        samples: known, valueOf, className, ariaLabel: title + '，单位 ' + unit,
+        domainStart: session.startAt, domainEnd: session.endAt ?? energyUiEnd(samples), ...options,
+      }));
+    };
+    curve('功率曲线（kW）', '千瓦', 'chart-power', sample => finiteNumber(sample.powerW) === null ? null : sample.powerW / 1000);
+    curve('电量曲线（%）', '百分比', 'chart-soc', sample => sample.soc, { yMaxOverride: 100 });
+    curve('电压曲线（V）', '伏', 'chart-soc', sample => sample.voltage, spread(samples.map(sample => sample.voltage)));
+    curve('电流曲线（A）', '安', 'chart-power', sample => sample.current);
+    curves.append(curves.childNodes.length
+      ? make('p', { class: 'chart-note', text: '每 5 分钟采样一次。电压和电流是电池一侧的读数，从 2026 年 12 月 27 日更新后的充电开始记录。' })
+      : make('p', { class: 'status-line', text: '采样点不足，无法绘制曲线。' }));
+    if (session.kind === 'charge' && samples.length >= 2) curves.append(compareCharges(session, samples));
 
     const samplesSection = make('div', { class: 'samples-section' },
       make('h4', { text: '采样明细' }));
@@ -1160,6 +1156,58 @@ async function renderEnergyPage(ctx, info, reset) {
       curves,
       samplesSection,
     );
+  }
+
+  /** 与另一次充电比较：横轴是电量，时长不同的两次也能对上 */
+  function compareCharges(session, samples) {
+    const select = make('select', { 'aria-label': '对比的充电' }, make('option', { value: '', text: '选择一次充电' }));
+    const result = make('div', {});
+    const box = make('details', { class: 'charge-compare' }, make('summary', { text: '与另一次充电对比' }),
+      make('div', { class: 'form-grid' }, field('对比的充电', select)), result);
+    box.addEventListener('toggle', async () => {
+      if (!box.open || select.options.length > 1) return;
+      try {
+        const data = await api('/api/energy-sessions?kind=charge&limit=100&offset=0');
+        const others = data.sessions.filter(other => other.id !== session.id && finiteNumber(other.maxPowerW) !== null);
+        for (const other of others) {
+          select.append(make('option', { value: other.id, text: formatDateTime(other.startAt) + ' · '
+            + [other.stationName || other.geofenceName, formatSocPair(other.startSoc, other.endSoc)].filter(Boolean).join(' · ') }));
+        }
+        if (!others.length) result.replaceChildren(statusLine('还没有其他充电记录。'));
+      } catch (error) {
+        result.replaceChildren(statusLine(errorMessage(error)));
+      }
+    });
+    select.addEventListener('change', async () => {
+      if (!select.value) { result.replaceChildren(); return; }
+      result.replaceChildren(statusLine('正在读取…'));
+      try {
+        const other = await api('/api/energy-sessions/' + encodeURIComponent(select.value));
+        const chart = buildLineChart({
+          samples, compare: other.samples, className: 'chart-power', ariaLabel: '两次充电在相同电量下的功率，单位千瓦',
+          xOf: sample => sample.soc, xFormat: soc => Math.round(soc) + '%',
+          valueOf: sample => finiteNumber(sample.powerW) === null ? null : sample.powerW / 1000,
+        });
+        const average = item => finiteNumber(item.energyKwh) !== null && item.durationMin > 0
+          ? formatNumber(item.energyKwh / item.durationMin * 60, 1) + ' kW' : '—';
+        const row = (label, read) => [{ index: 0, content: label }, { index: 1, content: read(session) }, { index: 2, content: read(other.session) }];
+        result.replaceChildren(...[
+          chart && make('h4', { text: '相同电量下的功率（kW）' }), chart,
+          chart && make('p', { class: 'chart-note', text: '实线是这次，虚线是对比的那次。' }),
+          responsiveTable([{ label: '' }, { label: '这次' }, { label: '对比' }], [
+            row('电量', item => formatSocPair(item.startSoc, item.endSoc)),
+            row('时长', item => formatDurationMin(item.durationMin)),
+            row('充入（估算）', item => formatKwh(item.energyKwh)),
+            row('平均功率', average),
+            row('最大功率', item => formatPowerW(item.maxPowerW)),
+            row('费用', item => formatCost(item.cost)),
+          ]),
+        ].filter(Boolean));
+      } catch (error) {
+        result.replaceChildren(statusLine(errorMessage(error)));
+      }
+    });
+    return box;
   }
 
   function energyUiEnd(samples) {

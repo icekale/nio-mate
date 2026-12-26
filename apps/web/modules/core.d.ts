@@ -65,3 +65,4 @@ export function drivenKm(drive: DriveLike): number;
 export function consumption(drive: DriveLike): number | null;
 export function median(values: number[]): number;
 export function driveInsights(drive: DriveLike, drives: DriveLike[]): Array<{ label: string; tone: string; text: string }>;
+export function chargeEnd(charging: boolean, minutes: number | null | undefined, sampledAt: number | null | undefined): string;

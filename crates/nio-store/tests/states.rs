@@ -116,3 +116,37 @@ fn a_battery_of_another_size_counts_from_the_day_it_was_fitted() {
     assert_eq!(charged, [Some(10.0), Some(7.0)]);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_charge_shows_voltage_and_current_where_they_were_recorded() {
+    let (store, dir) = store("curves");
+    for minute in 0..3 {
+        record(
+            &store,
+            NOON + minute * 300_000,
+            3.0,
+            31.0,
+            50.0 + minute as f64,
+            100.0,
+        );
+    }
+    let details = json!({ "voltage": 381.5, "current": 18.5 });
+    store
+        .record_sample_details("p", "v", NOON + 300_000, &details)
+        .unwrap();
+    store
+        .sync_energy_from_positions("p", "v", None, NOON)
+        .unwrap();
+    let id = &store.list_energy_sessions("p", "v", None).unwrap().sessions[0].id;
+    let charge = store.get_energy_session("p", "v", id).unwrap().unwrap();
+    let read: Vec<_> = charge
+        .samples
+        .iter()
+        .map(|s| (s.voltage, s.current))
+        .collect();
+    assert_eq!(
+        read,
+        [(None, None), (Some(381.5), Some(18.5)), (None, None)]
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

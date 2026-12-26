@@ -471,3 +471,13 @@ test("行程看点只和自己的历史比较，数据不足时不下结论", ()
   assert.match(driveInsights(costly, usual)[2].text, /共走过 6 次，平时约 30 分钟，这次多用 12 分钟/);
   assert.deepEqual(labels(drive("eco", { energyKwh: 2, startLat: 35 }), usual), ["省电"]);
 });
+
+test("the end of a charge counts from the sample and is left out without one", async () => {
+  const { chargeEnd } = await import("../apps/web/modules/core.js");
+  const sampledAt = Date.parse("2026-12-26T23:28:19+08:00");
+  assert.equal(chargeEnd(true, 291, sampledAt), "04:19，约 4 小时 51 分钟");
+  assert.equal(chargeEnd(true, 25, sampledAt), "23:53，约 25 分钟");
+  assert.equal(chargeEnd(false, 291, sampledAt), "");
+  assert.equal(chargeEnd(true, 0, sampledAt), "");
+  assert.equal(chargeEnd(true, null, sampledAt), "");
+});

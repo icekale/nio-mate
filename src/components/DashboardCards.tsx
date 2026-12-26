@@ -1,3 +1,4 @@
+import { chargeEnd } from "../../apps/web/modules/core.js";
 import { memo, useEffect, useState, type ReactNode } from "react";
 import {
   AddressPill,
@@ -485,6 +486,7 @@ export const DashboardCards = memo(function DashboardCards({
                       ? `未在充电 · 上次${chargerTypeLabel(Number(socExtra.charger_type ?? 0))}`
                       : chargerTypeLabel(Number(socExtra.charger_type ?? 0)),
                 },
+                { label: "预计充满", value: chargeEnd(s.soc_status.charge_state === 1, s.soc_status.estimate_charge_time, s.soc_status.sample_time) || "—" },
                 { label: "充电功率", value: formatChargingPowerKw(socExtra.charging_power as number | undefined) },
                 { label: "充电电流", value: `${socExtra.charging_current ?? 0} A` },
                 { label: "充电电压", value: `${socExtra.charging_voltage ?? 0} V` },

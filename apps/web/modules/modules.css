@@ -492,6 +492,8 @@ h4 { font-size: .9375rem; }
 .chart-label { fill: var(--secondary); font-family: var(--font); font-size: 12px; }
 .chart-line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .chart-dot { stroke: var(--surface); stroke-width: 1.75; }
+.chart .chart-other { stroke: var(--muted, #6b7280); stroke-width: 2; stroke-dasharray: 5 5; }
+.charge-compare summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
 .chart-power .chart-line { stroke: var(--brand-pressed); }
 .chart-power .chart-dot { fill: var(--brand); }
 .chart-soc .chart-line { stroke: #2563eb; }
