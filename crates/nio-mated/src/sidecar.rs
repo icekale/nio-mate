@@ -8,10 +8,10 @@ use std::time::Duration;
 
 #[derive(Debug, Clone)]
 pub struct SidecarRunner {
+    /// This program itself, started again with one of the names in [`crate::helper`].
     pub program: String,
-    pub bridge_script: PathBuf,
-    pub browser_script: PathBuf,
-    pub login_script: PathBuf,
+    pub visit_args: Vec<String>,
+    pub login_args: Vec<String>,
     pub runtime_dir: PathBuf,
     pub display: u32,
 }
@@ -25,10 +25,11 @@ impl SidecarRunner {
                 .unwrap_or_else(|| fallback.to_string())
         };
         Self {
-            program: env("NIO_SIDECAR_PROGRAM", "node"),
-            bridge_script: PathBuf::from(env("NIO_SIDECAR_BRIDGE", "/app/bridge.cjs")),
-            browser_script: PathBuf::from(env("NIO_SIDECAR_BROWSER", "/app/browser.cjs")),
-            login_script: PathBuf::from(env("NIO_LOGIN_SCRIPT", "/app/protocol-login.cjs")),
+            program: std::env::current_exe()
+                .map(|path| path.to_string_lossy().to_string())
+                .unwrap_or_else(|_| "nio-mated".to_string()),
+            visit_args: vec![crate::helper::VISIT.to_string()],
+            login_args: vec![crate::helper::LOGIN.to_string()],
             runtime_dir: PathBuf::from(env("NIO_SIDECAR_RUNTIME_DIR", "/tmp")),
             display: env("NIO_SIDECAR_DISPLAY", "99").parse().unwrap_or(99),
         }
@@ -57,7 +58,7 @@ impl SidecarRunner {
 
     fn run_helper(&self, input: &Value, no_answer: &str, failed: &str) -> Result<Value, String> {
         let mut spec = SidecarSpec::new(&self.program);
-        spec.args = vec![self.login_script.to_string_lossy().to_string()];
+        spec.args = self.login_args.clone();
         spec.timeout = Duration::from_secs(90);
         spec.term_grace = Duration::from_secs(4);
         spec.runtime_dir = self.runtime_dir.clone();
@@ -98,10 +99,7 @@ impl SidecarRunner {
         on_ready: Option<F>,
     ) -> Result<Option<SiteLogin>, String> {
         let mut spec = SidecarSpec::new(&self.program);
-        spec.args = vec![
-            self.bridge_script.to_string_lossy().to_string(),
-            self.browser_script.to_string_lossy().to_string(),
-        ];
+        spec.args = self.visit_args.clone();
         spec.timeout = Duration::from_secs(if renew { 60 } else { 300 });
         spec.term_grace = Duration::from_secs(4);
         spec.display = Some(self.display);

@@ -177,8 +177,7 @@ fn login_action_runs_sidecar_and_persists_session() {
     std::fs::set_permissions(&bridge, std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut sidecar = nio_mated::sidecar::SidecarRunner::from_env();
     sidecar.program = "/bin/sh".into();
-    sidecar.bridge_script = bridge;
-    sidecar.browser_script = PathBuf::from("unused");
+    sidecar.visit_args = vec![bridge.to_string_lossy().to_string()];
     let config = DaemonConfig {
         port: 17861,
         data_dir: root.join("data"),
@@ -550,7 +549,7 @@ fn protocol_login_runs_helper_and_parses_result() {
     .unwrap();
     let mut runner = nio_mated::sidecar::SidecarRunner::from_env();
     runner.program = "/bin/sh".into();
-    runner.login_script = script;
+    runner.login_args = vec![script.to_string_lossy().to_string()];
     let result = runner
         .protocol_login(&serde_json::json!({"action": "login"}))
         .unwrap();

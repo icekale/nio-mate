@@ -1,7 +1,7 @@
 //! NIO Mate desktop shell (Tauri v2).
 //!
-//! The shell supervises a local `nio-mated` HTTP server (`127.0.0.1:<port>`) and an optional
-//! Node sidecar, then loads the Vite-built React UI from that local origin. Electron-compatible
+//! The shell supervises a local `nio-mated` HTTP server (`127.0.0.1:<port>`) and then
+//! loads the Vite-built React UI from that local origin. Electron-compatible
 //! `window.nioAccount` / `window.nioTray` bridges are injected per window and backed by Tauri
 //! commands; the login window and tray panel never receive business IPC.
 

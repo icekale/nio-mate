@@ -8,6 +8,8 @@ Accepted（已裁决并冻结），Phase 1 出口生效。适用于 Phase 4 的 
 
 2026-12-26（Phase 6）：第 2 节列出的侧功能，以及配置、备份、存储文件和卡片布局路由，已全部迁入 Rust，常驻的 Node sidecar 已移除。Node 只在登录、官网会话检查和生成盲盒指纹时由 `nio-mated` 临时启动，完成后退出。以下保留原裁决内容作为记录。
 
+2026-12-26（Phase 6 收尾）：登录协议、官网会话检查和指纹采集也已迁入 Rust（`crates/nio-mated/src/login.rs`、`crates/nio-browser`）。`nio-mated` 需要浏览器时临时启动自身子进程，运行环境不再包含 Node 与 Playwright；Node 只用于构建前端。
+
 ## Context（背景）
 
 - 迁移计划 §4.2 要求给出 `app-server.ts`、`apps/session/server.ts` 与 legacy `fetch-all.ts --serve` 三套入口的逐组路由表，并标明 **Rust 冻结 / sidecar 代理 / 退役**；D3 必须在 Phase 1 出口前裁决，否则路由表无法冻结（§13）。

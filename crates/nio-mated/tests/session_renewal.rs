@@ -76,7 +76,7 @@ async fn due_session_is_renewed_and_refresh_does_not_open_the_browser() {
     .unwrap();
     let mut sidecar = nio_mated::sidecar::SidecarRunner::from_env();
     sidecar.program = "/bin/sh".into();
-    sidecar.bridge_script = bridge;
+    sidecar.visit_args = vec![bridge.to_string_lossy().to_string()];
     sidecar.runtime_dir = root.clone();
     let mut config: DaemonConfig = DaemonConfig::from_env();
     config.data_dir = root.join("data");

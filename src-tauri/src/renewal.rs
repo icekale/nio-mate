@@ -2,7 +2,6 @@
 //! `nio-account-info` cookie seeded into an isolated data store, waits for the site to
 //! rotate or extend the cookie, then applies the refreshed credential to `nio-mated`.
 //!
-//! This removes the Node/Playwright browser worker from the desktop renewal path.
 //! The login window remains the protocol-login surface; renewal reuses the POC-proven
 //! hidden WKWebView approach (30 s deadline, 8 s settle, 250 ms cookie polling).
 
