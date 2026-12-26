@@ -246,6 +246,8 @@ impl DeviceIdentity {
 pub struct LoginClient {
     http: reqwest::Client,
     gateway: String,
+    /// 随最终登录请求发送的 `Black-Box`；`None` 或不设置时不发送该头（保留旧测试/无指纹路径）。
+    blackbox: Option<String>,
 }
 
 enum Body {
@@ -265,11 +267,30 @@ impl LoginClient {
         Ok(Self {
             http,
             gateway: gateway.to_string(),
+            blackbox: None,
         })
     }
 
+    /// 给最终登录请求附上 `Black-Box`。空字符串等同不附（与 Node 版空结果容忍一致）。
+    pub fn with_blackbox(mut self, blackbox: impl Into<String>) -> Self {
+        let blackbox = blackbox.into();
+        let trimmed = blackbox.trim();
+        self.blackbox = (!trimmed.is_empty()).then(|| trimmed.to_string());
+        self
+    }
+
+    /// 纯 Rust 取一枚新的登录用同盾 Black-Box（一次轻量 GET，不启动浏览器）。
+    pub async fn fresh_login_blackbox(&self) -> Result<String, String> {
+        crate::blackbox::fetch_login_blackbox(&self.http).await
+    }
+
     /// Returns the status and the JSON answer; an answer that is not JSON counts as empty.
-    async fn send(&self, path: &str, body: Body) -> Result<(u16, Value), String> {
+    async fn send(
+        &self,
+        path: &str,
+        body: Body,
+        blackbox: Option<&str>,
+    ) -> Result<(u16, Value), String> {
         let url = format!("{}/n/a/user/access/{path}?hash_type=sha256", self.gateway);
         let request = match body {
             Body::None => self.http.get(url),
@@ -287,11 +308,14 @@ impl LoginClient {
                 )
                 .body(form),
         };
-        let request = request
+        let mut request = request
             .header("Accept", "application/json, text/plain, */*")
             .header("Accept-Language", "zh-CN,zh;q=0.9")
             .header("Origin", ORIGIN)
             .header("Referer", format!("{ORIGIN}/"));
+        if let Some(blackbox) = blackbox.map(str::trim).filter(|value| !value.is_empty()) {
+            request = request.header("Black-Box", blackbox);
+        }
         let response = request.send().await.map_err(|err| {
             eprintln!("[nio-mated] 登录请求失败: {}", err.without_url());
             "无法连接蔚来登录服务，请稍后重试".to_string()
@@ -322,7 +346,7 @@ impl LoginClient {
             set("captcha_type", kind.unwrap_or("netease".into()));
         }
         let body = Body::Json(Value::Object(payload));
-        let (status, body) = self.send("verification_code", body).await?;
+        let (status, body) = self.send("verification_code", body, None).await?;
         Ok(match text(&body["result_code"]).as_str() {
             "success" => answer(true, "success", "验证码已发送".into()),
             code @ "require_captcha" => {
@@ -348,7 +372,7 @@ impl LoginClient {
     pub async fn login(&self, input: &Value, device: &DeviceIdentity) -> Result<Value, String> {
         let (mobile, country) = account(input);
         let (path, body) = if input["mode"] == "password" {
-            let (_, answer) = self.send("encrypt_key", Body::None).await?;
+            let (_, answer) = self.send("encrypt_key", Body::None, None).await?;
             let data = &answer["data"];
             let (Some(key), Some(key_id)) = (data["key"].as_str(), data["key_id"].as_str()) else {
                 return Err(error_message("", &answer, "无法获取登录加密公钥"));
@@ -378,7 +402,7 @@ impl LoginClient {
             });
             ("app/login", Body::Json(payload))
         };
-        let (_, answer) = self.send(path, body).await?;
+        let (_, answer) = self.send(path, body, self.blackbox.as_deref()).await?;
         if answer["result_code"] != "success" {
             let code = text(&answer["result_code"]);
             return Err(error_message(&code, &answer, "登录失败"));
@@ -558,6 +582,75 @@ mod tests {
         assert_eq!(body["origin_app_id"], "10002");
         assert_eq!(body["verification_code"], "123456");
         assert_eq!(body["device_id"], "abcd-x y");
+    }
+
+    /// 手动验收：实际打一次 palm.nio.com，离线单测不跑它。
+    #[tokio::test]
+    #[ignore = "hits palm.nio.com/profile.json"]
+    async fn live_login_blackbox_is_a_fresh_26_char_value() {
+        let client = LoginClient::new(GATEWAY).unwrap();
+        let first = client.fresh_login_blackbox().await.unwrap();
+        let second = client.fresh_login_blackbox().await.unwrap();
+        assert_eq!(first.len(), 26, "{first}");
+        assert!(first.bytes().all(|b| b.is_ascii_alphanumeric()), "{first}");
+        assert_eq!(second.len(), 26, "{second}");
+        assert!(
+            second.bytes().all(|b| b.is_ascii_alphanumeric()),
+            "{second}"
+        );
+        assert_ne!(first, second);
+    }
+
+    #[tokio::test]
+    async fn blackbox_header_only_goes_on_the_final_login_request() {
+        let reference = reference();
+        let device = DeviceIdentity {
+            id: "abcd-x y".into(),
+            terminal: r#"{"name":"otherH5","model":"other"}"#.into(),
+        };
+        let signed_in = items(&reference, "logins")[0]["body"].clone();
+
+        // SMS login: the only request is the final login and it carries Black-Box.
+        let (client, seen) = gateway(vec![signed_in.clone()]).await;
+        let input = json!({"mode": "sms", "mobile": "13800000000", "code": " 123456 "});
+        assert!(client
+            .with_blackbox("bb-from-rust")
+            .login(&input, &device)
+            .await
+            .is_ok());
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].1.get("Black-Box").unwrap(), "bb-from-rust");
+
+        // Password login: encrypt_key stays clean, the final form request carries Black-Box.
+        let key = json!({"result_code": "success", "data": {"key": reference["publicKey"], "key_id": "kid"}});
+        let (client, seen) = gateway(vec![key, signed_in.clone()]).await;
+        let password = items(&reference, "passwords")[0].clone();
+        let input =
+            json!({"mode": "password", "mobile": "13800000000", "password": password["value"]});
+        assert!(client
+            .with_blackbox("bb-rust-pass")
+            .login(&input, &device)
+            .await
+            .is_ok());
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert!(
+            seen[0].1.get("Black-Box").is_none(),
+            "encrypt_key must not carry Black-Box"
+        );
+        assert_eq!(seen[1].1.get("Black-Box").unwrap(), "bb-rust-pass");
+
+        // An empty/blank fingerprint is omitted exactly like the Node helper's empty-string tolerance.
+        let (client, seen) = gateway(vec![signed_in]).await;
+        let input = json!({"mode": "sms", "mobile": "13800000000", "code": " 123456 "});
+        assert!(client
+            .with_blackbox("   ")
+            .login(&input, &device)
+            .await
+            .is_ok());
+        let seen = seen.lock().unwrap();
+        assert!(seen[0].1.get("Black-Box").is_none());
     }
 
     #[test]
