@@ -267,7 +267,7 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 车辆照片 | `/api/vehicle-photos`、`/api/vehicle-photos/{angle}` | **Node sidecar**（Phase 4 保留，Phase 6 复审） | 图片校验 / 存储；Docker 的 `?vehicle=` 绑定照片例外由 session 代理保留。 |
 | 快速更新 | `/api/quick-auth` | **Rust 核心**（Phase 6 迁移） | 解析 HAR / 槽位、改写 `config.env`、导入 `power.json`，写入 `fetch-log` 并触发换电拉取。 |
 | 认证槽位 | `/api/auth-slots` | **Rust 核心**（Phase 6 迁移） | 读取请求作用域内 `auth-slots.json` 快照。 |
-| legacy 部署 | `fetch-all.ts --serve` + nginx + QNAP 脚本 | **退役（D7）** | 不迁移、不作为等价基线；`deploy/nginx.conf`、`deploy/qnap-setup.sh`、`deploy/qnap-cron-fetch.sh` 随单服务收敛删除。 |
+| legacy 部署 | `fetch-all.ts --serve` + nginx + QNAP 脚本 | **退役（D7）** | 不迁移、不作为等价基线；`deploy/nginx.conf`、`deploy/qnap-setup.sh`、`deploy/qnap-cron-fetch.sh` 已在 Phase 6 删除。 |
 
 ## 7. 版本策略
 
@@ -275,4 +275,4 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 - **契约版本**：当前为 `1.0.0`（对应基线 `64537d9`）。破坏性变更（删改路径 / 字段 / 类型 / 状态码、改变请求体上限、守卫或 D3 / D7 归属）必须：1) 新增 ADR；2) 更新本文件、OpenAPI 与 `fixtures/shadow/` 影子测试；3) 提升契约版本并在 ADR 中记录兼容 / 迁移方案。纯增量字段或新路由可随同一变更更新文档、OpenAPI 与 `scripts/http-contract.test.ts` 并提升次版本号。
 - **自动化守卫**：`scripts/http-contract.test.ts` 解析 `scripts/app-server.ts`（含 `scripts/stock-watch-api.ts`、`scripts/vehicle-photos.ts`、`scripts/card-layout-api.ts`、`scripts/env-config-api.ts`）与 `apps/session/server.ts` 的路由字面量、前缀和路径正则，并与本清单、OpenAPI 路径 / 方法、文档中的请求体上限常量交叉校验。新增未登记的字面量路由、删除已登记路由、OpenAPI 漂移或上限常量改动都会使测试失败；此时必须在同一变更中更新契约与 ADR（如属破坏性变更）。
 - **Volatile 字段**：`at`、`exportedAt`、`createdAt`、`updatedAt`、`modifiedAt`、`mtime` 及 `fetch-log` 的运行时条目属于时钟 / 运行态数据；影子比对按 `docs/rust-tauri-migration-plan.md` §4.8 的 volatile 规则归一化后再比较。
-- **D7 legacy**：`scripts/fetch-all.ts --serve`、`deploy/nginx.conf`、`deploy/qnap-*.sh` 不在本契约的兼容承诺内，标记退役；如需临时恢复仅供排障，不作为基线或影子比对对象。
+- **D7 legacy**：`scripts/fetch-all.ts --serve`、`deploy/nginx.conf`、`deploy/qnap-*.sh` 不在本契约的兼容承诺内。`deploy/` 旧文件已删除；`--serve` 仅保留给本地前端开发使用。

@@ -116,9 +116,9 @@ docker compose -f apps/session/compose.yaml up -d --build
 
 浏览器沙箱配置来自 [Playwright 1.60.0](https://github.com/microsoft/playwright/blob/v1.60.0/utils/docker/seccomp_profile.json)（Apache-2.0），登录窗口使用 [noVNC](https://github.com/novnc/noVNC/tree/v1.6.0)（MPL-2.0）。
 
-### 原版 Web 与 NAS 部署
+### 本地前端开发
 
-桌面端与 Docker 后端共用 Rust `nio-mated`，内置官网登录与续期由桌面壳/容器提供。纯 Web 和 NAS 使用手动配置，在 `deploy/.env` 填写相应的接口和 Token。配置模板包含每日积分签到开关。
+桌面端与 Docker 后端共用 Rust `nio-mated`，内置官网登录与续期由桌面壳/容器提供。NAS 请使用上面的 Docker 方式，Unraid 见 [`deploy/unraid`](deploy/unraid/README.md)。以下步骤仅用于开发前端，在 `deploy/.env` 手动填写接口和 Token。
 
 ```bash
 npm ci
@@ -258,7 +258,7 @@ NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身�
 │   ├── hooks/          # 卡片布局
 │   └── lib/            # RVS 归一化、签到、存储、配置
 ├── scripts/            # 拉取服务、签到调度、本地 API、打包
-├── deploy/             # Docker / NAS 部署示例、.env 模板
+├── deploy/             # Unraid 部署示例、.env 模板
 └── release/            # 打包输出（不提交 Git）
 ```
 

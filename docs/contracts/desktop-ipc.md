@@ -5,6 +5,8 @@
 > 冻结对象：`window.nioAccount`、`window.nioTray`、IPC 通道与事件、主窗口、托盘与托盘面板、应用菜单与快捷键、通知与告警、`window-state.json` 多屏行为。
 > 主要依据：electron/preload.ts、electron/tray-preload.ts、electron/main.ts、electron/nio-account.ts、electron/tray.ts、electron/status.ts、electron/tray-panel.ts、scripts/tray-panel.ts、scripts/tray-panel.test.ts、src/lib/nio-account.ts、src/lib/tray-bridge.ts、src/lib/tray-panel.ts、src/lib/tray-display.ts、src/lib/window-state.ts、src/lib/window-state.test.ts、src/main.tsx、src/Desktop.tsx、src/TrayPanel.tsx、src/components/NioAccountPanel.tsx、scripts/nio-session.ts、scripts/nio-login.ts、scripts/vehicle-alerts.ts、scripts/notify.ts、scripts/app-server.ts。
 > 后续 Tauri 实现必须满足本契约，React 源码保持零 diff（见 §1、§8）。
+>
+> 注：文中引用的 `electron/` 源码已在 Phase 6 删除，最后一版见提交 `d881e72`；本文保留作行为基线。
 
 ---
 
