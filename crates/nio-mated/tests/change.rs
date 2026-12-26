@@ -1341,19 +1341,11 @@ async fn unreachable_sidecar_fetch_log_does_not_fail_change_job() {
 }
 
 #[test]
-fn config_change_save_through_sidecar_wakes_rust_change_poller() {
+fn saving_change_config_wakes_the_change_poller() {
     let _guard = flight_test_lock();
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        let (sidecar_url, captured, handle) = spawn_server(1, |_, _| {
-            (
-                200,
-                r#"{"ok":true,"updated":["NIO_CHANGE_ACCESS_TOKEN"]}"#.to_string(),
-            )
-        })
-        .await;
-        let mut f = ws_fixture("NIO_CHANGE_API_MODE=raw\n");
-        f.ws.sidecar_url = Some(sidecar_url);
+        let f = ws_fixture("NIO_CHANGE_API_MODE=raw\n");
         triggers().change.store(false, Ordering::SeqCst);
         let res =
             f.ws.serve(WorkspaceRequest {
@@ -1365,11 +1357,13 @@ fn config_change_save_through_sidecar_wakes_rust_change_poller() {
                 scope: None,
             })
             .await;
-        handle.await.unwrap();
         assert_eq!(res.status, 200);
         assert!(triggers().change.load(Ordering::SeqCst));
         triggers().change.store(false, Ordering::SeqCst);
-        assert!(request_line(&captured.lock().unwrap()[0]).starts_with("PUT /api/config/change "));
+        assert_eq!(
+            std::fs::read_to_string(&f.env_file).unwrap(),
+            "NIO_CHANGE_API_MODE=raw\nNIO_CHANGE_ACCESS_TOKEN=tok_x\n"
+        );
         drop(f);
     });
 }

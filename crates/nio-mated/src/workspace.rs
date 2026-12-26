@@ -166,6 +166,11 @@ const VEHICLE_ENV_KEYS: &[&str] = &[
     "NIO_MYSTERY_BOX_DEVICE_ID",
     "NIO_NOTIFY_WEBHOOK",
     "NIO_CHECKIN_API_URL",
+    "NIO_CHECKIN_ACCESS_TOKEN",
+    "NIO_VEHICLE_STATUS_URL",
+    "NIO_JOURNEY_API_URL",
+    "NIO_DAILY_API_URL",
+    "NIO_VEHICLE_EXTRA_TOKEN",
 ];
 const CHANGE_ENV_KEYS: &[&str] = &[
     "NIO_CHANGE_API_URL",
@@ -178,6 +183,7 @@ const CHANGE_ENV_KEYS: &[&str] = &[
     "NIO_CHANGE_POLL_INTERVAL",
 ];
 const GENERAL_ENV_KEYS: &[&str] = &["NIO_POLL_INTERVAL", "WEB_PORT", "NIO_TRAY_DISPLAY"];
+const TRAY_ENV_KEYS: &[&str] = &["NIO_TRAY_DISPLAY"];
 const MAP_ENV_KEYS: &[&str] = &[
     "NIO_AMAP_WEB_SERVICE_KEY",
     "NIO_AMAP_JS_KEY",
@@ -200,6 +206,24 @@ fn masked_key(key: &str) -> bool {
     .any(|suffix| key.ends_with(suffix))
 }
 
+/// Reverses the escaping done by [`format_env_value`].
+fn unescape_env_value(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut chars = value.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match (ch, chars.peek()) {
+            ('\\', Some('n')) => out.push('\n'),
+            ('\\', Some(next @ ('"' | '\\'))) => out.push(*next),
+            _ => {
+                out.push(ch);
+                continue;
+            }
+        }
+        chars.next();
+    }
+    out
+}
+
 pub(crate) fn parse_env_file(content: &str) -> Map<String, Value> {
     let mut out = Map::new();
     for line in content.lines() {
@@ -215,13 +239,14 @@ pub(crate) fn parse_env_file(content: &str) -> Map<String, Value> {
         }
         let key = trimmed[..eq].trim().to_string();
         let raw = trimmed[eq + 1..].trim();
-        let value = if raw.len() >= 2
-            && ((raw.starts_with('"') && raw.ends_with('"'))
-                || (raw.starts_with('\'') && raw.ends_with('\'')))
-        {
-            raw[1..raw.len() - 1].to_string()
-        } else {
-            raw.to_string()
+        let quoted = |quote: char| {
+            raw.strip_prefix(quote)
+                .and_then(|rest| rest.strip_suffix(quote))
+        };
+        let value = match (quoted('"'), quoted('\'')) {
+            (Some(inner), _) => unescape_env_value(inner),
+            (_, Some(inner)) => inner.to_string(),
+            _ => raw.to_string(),
         };
         out.insert(key, Value::String(value));
     }
@@ -246,20 +271,15 @@ fn format_env_value(value: &str) -> String {
 
 pub(crate) fn apply_env_updates(content: &str, updates: &Map<String, Value>) -> String {
     let mut seen = std::collections::BTreeSet::new();
-    let mut lines: Vec<String> = content
-        .lines()
+    // Splitting on '\n' keeps comments, blank lines and the final newline as they were.
+    let mut out = content
+        .split('\n')
         .map(|line| {
             let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with('#') {
-                return line.to_string();
-            }
-            let Some(eq) = trimmed.find('=') else {
-                return line.to_string();
+            let key = match trimmed.split_once('=') {
+                Some((key, _)) if !key.is_empty() && !trimmed.starts_with('#') => key.trim(),
+                _ => return line.to_string(),
             };
-            if eq == 0 {
-                return line.to_string();
-            }
-            let key = trimmed[..eq].trim();
             let Some(value) = updates.get(key).and_then(Value::as_str) else {
                 return line.to_string();
             };
@@ -267,25 +287,18 @@ pub(crate) fn apply_env_updates(content: &str, updates: &Map<String, Value>) -> 
             let indent = &line[..line.len() - line.trim_start().len()];
             format!("{indent}{key}={}", format_env_value(value))
         })
-        .collect();
-    let mut appended = Vec::new();
+        .collect::<Vec<_>>()
+        .join("\n");
     for (key, value) in updates {
-        if !seen.contains(key) {
-            if let Some(text) = value.as_str() {
-                appended.push(format!("{key}={}", format_env_value(text)));
-            }
+        let Some(text) = value.as_str().filter(|_| !seen.contains(key)) else {
+            continue;
+        };
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
         }
+        out.push_str(&format!("{key}={}\n", format_env_value(text)));
     }
-    if !appended.is_empty() {
-        let joined = lines.join("\n");
-        let suffix = appended.join("\n");
-        lines = vec![if joined.is_empty() {
-            format!("{suffix}\n")
-        } else {
-            format!("{joined}\n{suffix}\n")
-        }];
-    }
-    lines.join("\n")
+    out
 }
 
 fn pick_section(all: &Map<String, Value>, keys: &[&str]) -> Map<String, Value> {
@@ -350,6 +363,27 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+fn storage_label(name: &str) -> &'static str {
+    match name {
+        "vehicle.json" => "最新车况",
+        "history.json" => "位置历史",
+        "last-fetch.json" => "车辆拉取记录",
+        "change.json" => "换电订单",
+        "last-fetch-change.json" => "换电拉取记录",
+        "change-ledger.json" => "换电台账",
+        "change-ledger-state.json" => "换电台账状态",
+        "checkin.json" => "签到数据",
+        "checkin-history.json" => "签到历史",
+        "last-fetch-checkin.json" => "签到拉取记录",
+        "welfare.json" => "福利任务",
+        "daily.json" | "daily-history.json" => "每日里程",
+        "journey.json" | "journey-history.json" => "行程",
+        "power.json" => "家充数据",
+        "fetch-log.json" => "运行日志",
+        _ => "其他数据",
+    }
 }
 
 fn read_json_file(path: &Path) -> Option<Value> {
@@ -664,7 +698,7 @@ impl DaemonWorkspace {
             "/config/vehicle" => VEHICLE_ENV_KEYS,
             "/config/change" => CHANGE_ENV_KEYS,
             "/config/map" => MAP_ENV_KEYS,
-            "/config/tray" => GENERAL_ENV_KEYS,
+            "/config/tray" => TRAY_ENV_KEYS,
             _ => {
                 return Some(json_response(
                     404,
@@ -760,7 +794,7 @@ impl DaemonWorkspace {
             ("journey.json", data.join("journey.json")),
             ("journey-history.json", data.join("journey-history.json")),
             ("power.json", data.join("power.json")),
-            ("card-layout.json", self.card_layout_file.clone()),
+            ("card-layout.json", self.card_layout_path(request)),
             ("fetch-log.json", data.join("fetch-log.json")),
         ]
     }
@@ -889,14 +923,14 @@ impl DaemonWorkspace {
         push(
             "card-layout.json",
             "卡片布局",
-            &self.card_layout_file,
+            &self.card_layout_path(request),
             "config",
         );
         for (name, path) in self.backup_targets(request) {
             if name == "card-layout.json" {
                 continue;
             }
-            push(name, "数据文件", &path, "data");
+            push(name, storage_label(name), &path, "data");
         }
         if let Ok(entries) = std::fs::read_dir(self.account_and_data_dirs(request).1) {
             for entry in entries.flatten() {
@@ -915,7 +949,7 @@ impl DaemonWorkspace {
             200,
             json!({
                 "ok": true,
-                "dataDir": self.data_dir.to_string_lossy(),
+                "dataDir": self.account_and_data_dirs(request).1.to_string_lossy(),
                 "userDataDir": self.data_dir.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
                 "envFile": self.env_file_for(request).to_string_lossy(),
                 "files": files
@@ -1173,14 +1207,27 @@ impl DaemonWorkspace {
         ))
     }
 
+    /// The layout belongs to the signed-in account: `profiles/<profile>/card-layout.json`.
+    fn card_layout_path(&self, request: &WorkspaceRequest) -> PathBuf {
+        match request.scope {
+            Some(_) => self
+                .account_and_data_dirs(request)
+                .0
+                .join("card-layout.json"),
+            None => self.card_layout_file.clone(),
+        }
+    }
+
     fn handle_card_layout(&self, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
         if request.path != "/api/card-layout" {
             return None;
         }
+        let layout_file = self.card_layout_path(request);
         if request.method == "GET" {
-            let body = std::fs::read_to_string(&self.card_layout_file)
-                .ok()
-                .and_then(|text| serde_json::from_str::<Value>(text.trim()).ok())
+            // Before a first save for this account, show the layout kept beside the data root.
+            let body = [&layout_file, &self.card_layout_file]
+                .into_iter()
+                .find_map(|path| read_json_file(path))
                 .unwrap_or_else(|| json!({}));
             return Some(json_response(200, body));
         }
@@ -1203,11 +1250,11 @@ impl DaemonWorkspace {
                     json!({"ok": false, "error": "invalid_body"}),
                 ));
             }
-            if let Some(parent) = self.card_layout_file.parent() {
+            if let Some(parent) = layout_file.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
             let bytes = serde_json::to_vec(&value).unwrap_or_default();
-            if nio_auth::write_private_atomic(&self.card_layout_file, &bytes).is_err() {
+            if nio_auth::write_private_atomic(&layout_file, &bytes).is_err() {
                 return Some(json_response(
                     500,
                     json!({"ok": false, "error": "保存失败"}),
@@ -1631,7 +1678,7 @@ fn handle_data(
     }
 }
 
-async fn handle_geocode(request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
+async fn handle_geocode(request: &WorkspaceRequest, env_file: &Path) -> Option<WorkspaceResponse> {
     if request.path != "/api/geocode/reverse" || request.method != "GET" {
         return None;
     }
@@ -1659,8 +1706,8 @@ async fn handle_geocode(request: &WorkspaceRequest) -> Option<WorkspaceResponse>
             json!({"ok": false, "error": "invalid_lat_lng"}),
         ));
     }
-    let key = std::env::var("NIO_AMAP_WEB_SERVICE_KEY")
-        .ok()
+    let key = crate::change::job_env(env_file)
+        .remove("NIO_AMAP_WEB_SERVICE_KEY")
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
     let Some(key) = key else {
@@ -1713,27 +1760,6 @@ impl WorkspaceHandler for DaemonWorkspace {
         &self,
         request: WorkspaceRequest,
     ) -> Pin<Box<dyn Future<Output = WorkspaceResponse> + Send>> {
-        if self.sidecar_url.is_some() && is_sidecar_preferred(&request.path) {
-            let base = self.sidecar_url.clone();
-            let is_change_config_save = request.method == "PUT"
-                && (request.path == "/api/config/change" || request.path == "/config/change");
-            let is_vehicle_config_save = request.method == "PUT"
-                && (request.path == "/api/config/vehicle" || request.path == "/config/vehicle");
-            return Box::pin(async move {
-                let response = proxy_sidecar(base.as_deref(), &request)
-                    .await
-                    .unwrap_or_else(|| json_response(404, json!({})));
-                // The sidecar owns config.env writes; its own schedulers are disabled, so wake
-                // the Rust pollers after a successful save (Node rescheduleChange / welfare).
-                if is_change_config_save && response.status == 200 {
-                    triggers().change.store(true, Ordering::SeqCst);
-                }
-                if is_vehicle_config_save && response.status == 200 {
-                    crate::welfare::wake_welfare();
-                }
-                response
-            });
-        }
         if let Some(response) = self.handle_vehicle_photos(&request) {
             return Box::pin(async move { response });
         }
@@ -1833,13 +1859,10 @@ impl WorkspaceHandler for DaemonWorkspace {
             return Box::pin(async move { response });
         }
         let inner = self.inner.clone();
-        let sidecar_url = self.sidecar_url.clone();
+        let env_file = self.env_file_for(&request);
         let (account_dir, data_dir) = self.account_and_data_dirs(&request);
         Box::pin(async move {
-            if let Some(response) = proxy_sidecar(sidecar_url.as_deref(), &request).await {
-                return response;
-            }
-            if let Some(response) = handle_geocode(&request).await {
+            if let Some(response) = handle_geocode(&request, &env_file).await {
                 return response;
             }
             if let Some(response) = handle_data(&account_dir, &data_dir, &request) {
@@ -1847,75 +1870,6 @@ impl WorkspaceHandler for DaemonWorkspace {
             }
             inner.serve(request).await
         })
-    }
-}
-
-/// Routes that prefer the Node sidecar when it is configured (fetch tasks, logs, settings panels).
-fn is_sidecar_preferred(path: &str) -> bool {
-    path == "/api/config"
-        || path.starts_with("/api/config/")
-        || matches!(
-            path,
-            "/api/storage-files" | "/api/backup" | "/api/card-layout"
-        )
-}
-
-/// Same-origin proxy for remaining sidecar routes (config / logs / settings panels).
-async fn proxy_sidecar(
-    base: Option<&str>,
-    request: &WorkspaceRequest,
-) -> Option<WorkspaceResponse> {
-    if !is_sidecar_preferred(&request.path) {
-        return None;
-    }
-    let Some(base) = base.filter(|v| !v.trim().is_empty()) else {
-        return Some(json_response(
-            503,
-            json!({"ok": false, "error": "sidecar_unavailable"}),
-        ));
-    };
-    let mut target = format!("{}{}", base.trim_end_matches('/'), request.path);
-    if !request.query.is_empty() {
-        target.push('?');
-        target.push_str(&request.query);
-    }
-    let method = reqwest::Method::from_bytes(request.method.as_bytes()).ok()?;
-    let client = reqwest::Client::new();
-    let mut builder = client.request(method, target);
-    for (key, value) in &request.headers {
-        let lower = key.to_lowercase();
-        if matches!(lower.as_str(), "host" | "content-length" | "connection") {
-            continue;
-        }
-        builder = builder.header(key.as_str(), value.as_str());
-    }
-    if !request.body.is_empty() {
-        builder = builder.body(request.body.clone());
-    }
-    match builder.send().await {
-        Ok(response) => {
-            let status = response.status().as_u16();
-            let content_type = response
-                .headers()
-                .get("content-type")
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("application/json; charset=utf-8")
-                .to_string();
-            let body = response
-                .bytes()
-                .await
-                .map(|b| b.to_vec())
-                .unwrap_or_default();
-            Some(WorkspaceResponse {
-                status,
-                content_type,
-                body,
-            })
-        }
-        Err(err) => Some(json_response(
-            502,
-            json!({"ok": false, "error": format!("sidecar_unreachable: {err}")}),
-        )),
     }
 }
 

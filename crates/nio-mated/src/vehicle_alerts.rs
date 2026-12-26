@@ -67,32 +67,11 @@ impl AlertConfig {
 
 /// Minimal `config.env` parser (KEY=VALUE, optional quotes) for alert/webhook settings.
 pub fn read_env_file(path: &Path) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return out;
-    };
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let Some((key, raw)) = line.split_once('=') else {
-            continue;
-        };
-        let key = key.trim();
-        if key.is_empty() {
-            continue;
-        }
-        let mut value = raw.trim().to_string();
-        if value.len() >= 2
-            && ((value.starts_with('"') && value.ends_with('"'))
-                || (value.starts_with('\'') && value.ends_with('\'')))
-        {
-            value = value[1..value.len() - 1].to_string();
-        }
-        out.insert(key.to_string(), value);
-    }
-    out
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    crate::workspace::parse_env_file(&text)
+        .into_iter()
+        .filter_map(|(key, value)| Some((key, value.as_str()?.to_string())))
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq)]
