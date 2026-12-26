@@ -1,0 +1,148 @@
+//! Cars that are not selected are recorded too.
+
+use nio_fetch::{HttpRequest, HttpResponse, Transport};
+use nio_mated::fetch::{poll_car, run_scheduler, CarPoll, NoRenewer};
+use nio_mated::DaemonConfig;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+struct Widget {
+    body: Value,
+    paths: Mutex<Vec<String>>,
+}
+
+impl Transport for Widget {
+    async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+        let path = request.url.path().to_string();
+        let refused = json!({"result_code": "auth_failed"});
+        let live = path.starts_with("/api/2/rvs/");
+        let body = if live { &refused } else { &self.body };
+        self.paths.lock().unwrap().push(path);
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::to_vec(body).unwrap(),
+        })
+    }
+}
+
+/// An account with `vehicle-1` selected and `vehicle-2` next to it.
+fn two_cars(config_env: &str) -> (PathBuf, DaemonConfig, Arc<nio_api::AppState>) {
+    let root = std::env::temp_dir().join(format!("nio-cars-{}", nio_auth::random_uuid()));
+    let vectors = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/session/vectors.json"
+    );
+    let vectors: Value = serde_json::from_slice(&std::fs::read(vectors).unwrap()).unwrap();
+    let mut account = vectors["shapes"]["savedAccount"].clone();
+    account["login"]["cars"] = json!([
+        {"id": "vehicle-1", "name": "ES9"}, {"id": "vehicle-2", "name": "ET7"}
+    ]);
+    let mut account: nio_auth::SavedAccount = serde_json::from_value(account).unwrap();
+    account.login.expires_at = None;
+    let profile = account.login.profile.clone();
+    let profile_dir = root.join("data/profiles").join(&profile);
+    std::fs::create_dir_all(&profile_dir).unwrap();
+    std::fs::write(profile_dir.join("config.env"), config_env).unwrap();
+    let config = DaemonConfig {
+        port: 0,
+        data_dir: root.join("data"),
+        keys_dir: root.join("keys"),
+        web_dir: root.join("web"),
+        web_password: String::new(),
+        profile,
+        vehicle_id: "default".into(),
+        login_gateway: nio_mated::login::GATEWAY.into(),
+    };
+    let state = nio_api::build_state(
+        nio_api::SessionCore::memory(Some(account)),
+        "",
+        Arc::new(nio_api::NoWorkspace),
+        root.join("web"),
+        root.join("data/data"),
+    );
+    (root, config, state)
+}
+
+#[tokio::test]
+async fn another_car_is_stored_and_reported_without_touching_the_selected_one() {
+    let queue = std::env::temp_dir().join(format!("nio-queue-{}.json", nio_auth::random_uuid()));
+    let env = format!("NIO_DESKTOP_NOTIFY_FILE={}\n", queue.display());
+    let (root, config, state) = two_cars(&env);
+    let transport = Widget {
+        body: json!({"result_code": "success", "data": {"status": {
+            "vehicle_id": "vehicle-2",
+            "soc_status": {"soc": 15, "remaining_range": 80, "sample_time": 1_700_000_200},
+            "exterior_status": {"mileage": 20000, "vehicle_state": 1},
+            "position_status": {"latitude": 31.2, "longitude": 121.5}
+        }}}),
+        paths: Mutex::default(),
+    };
+    let mut car = CarPoll {
+        vehicle_id: Some("vehicle-2".into()),
+        log_success: true,
+        try_status: true,
+    };
+    let first = poll_car(&config, &state, &transport, &mut NoRenewer, &car).await;
+    assert!(first.unwrap().status_refused);
+    // Once refused, the live status is not asked for with every sample.
+    car.try_status = false;
+    let again = poll_car(&config, &state, &transport, &mut NoRenewer, &car).await;
+    again.unwrap();
+    let paths = transport.paths.lock().unwrap().clone();
+    let live = paths.iter().filter(|path| path.starts_with("/api/2/rvs/"));
+    assert_eq!((live.count(), paths.len()), (1, 3));
+
+    let store = nio_store::Store::open_data_dir(&root.join("data/data")).unwrap();
+    let states = |id| {
+        store
+            .list_vehicle_states(&config.profile, id, None)
+            .unwrap()
+    };
+    assert_eq!(
+        (states("vehicle-1").len(), states("vehicle-2").len()),
+        (0, 1)
+    );
+    {
+        let core = state.core.lock().unwrap();
+        assert!(core.session.verification.is_none(), "shown for vehicle-1");
+        let selected = core.session.account().unwrap().login.vehicle_id.clone();
+        assert_eq!(selected.as_deref(), Some("vehicle-1"));
+    }
+    let alerts: Value = serde_json::from_slice(&std::fs::read(&queue).unwrap()).unwrap();
+    assert_eq!(alerts[0]["title"], "ET7 · 车辆电量偏低");
+    std::fs::remove_file(queue).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Every request goes to a local port that drops the connection, so the attempts show in the logs.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_scheduler_polls_other_cars_only_while_tracking_is_on() {
+    let listener = std::net::TcpListener::bind(("localhost", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || listener.incoming().for_each(drop));
+    std::env::set_var("HTTPS_PROXY", format!("http://localhost:{port}"));
+
+    let attempts = |tracking: &'static str| async move {
+        let (root, config, state) = two_cars(&format!("NIO_DRIVE_TRACKING={tracking}\n"));
+        let cars = root.join("data/profiles").join(&config.profile);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let scheduler = tokio::spawn(run_scheduler(config, state, cancel.clone()));
+        tokio::time::sleep(Duration::from_secs(9)).await;
+        cancel.store(true, Ordering::Relaxed);
+        let _ = tokio::time::timeout(Duration::from_secs(8), scheduler).await;
+        let failed = ["vehicle-1", "vehicle-2"].map(|id| {
+            let logs = nio_mated::fetch_log::read_logs(&cars.join(id));
+            let errors = logs
+                .iter()
+                .filter(|e| e["slot"] == "vehicle" && e["level"] == "error");
+            errors.count()
+        });
+        let _ = std::fs::remove_dir_all(root);
+        failed
+    };
+    let (on, off) = tokio::join!(attempts("1"), attempts("0"));
+    assert_eq!((on, off), ([1, 1], [1, 0]));
+}

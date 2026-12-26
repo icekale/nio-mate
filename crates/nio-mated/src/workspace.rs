@@ -1694,30 +1694,34 @@ async fn look_up_address(
     }
 }
 
-/// Looks up the name of one parking spot that has none yet; called every few minutes.
+/// Looks up the name of one parking spot that has none yet, of any car; called every few minutes.
 /// After a failure the same spot is tried again the next time.
 pub(crate) async fn name_next_place(
     store: &Store,
     env_file: &Path,
     profile: &str,
-    vehicle_id: &str,
+    cars: &[String],
     now: i64,
-) -> nio_store::Result<()> {
+) {
     let setting = crate::change::job_env(env_file).remove("NIO_PLACE_NAMES");
     if setting.is_some_and(|value| value.trim() == "0") {
-        return Ok(());
+        return;
     }
-    let Some((lat, lng)) = store.next_unnamed_place(profile, vehicle_id, now)? else {
-        return Ok(());
+    let unnamed = cars.iter().find_map(|car| {
+        let place = store.next_unnamed_place(profile, car, now).ok()??;
+        Some((car, place))
+    });
+    let Some((car, (lat, lng))) = unnamed else {
+        return;
     };
     let (gcj_lat, gcj_lng) = nio_fetch::map_coords_to_gcj02(lat, lng);
     let name = match look_up_address(env_file, gcj_lat, gcj_lng).await.1 {
         Ok(name) => name,
         // Remembered as well, or this spot would be asked for again and again.
         Err(GAODE_NO_NAME | OSM_NO_NAME) => String::new(),
-        Err(_) => return Ok(()),
+        Err(_) => return,
     };
-    store.save_place_name(profile, vehicle_id, PlaceName { lat, lng, name }, now)
+    let _ = store.save_place_name(profile, car, PlaceName { lat, lng, name }, now);
 }
 
 const GAODE_NO_NAME: &str = "高德没有这个位置的地名";

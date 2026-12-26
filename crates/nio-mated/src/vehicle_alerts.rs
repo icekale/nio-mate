@@ -269,6 +269,8 @@ fn read_state(file: &Path) -> AlertState {
 pub struct DispatchOptions {
     pub desktop_notify_file: Option<PathBuf>,
     pub webhook_url: Option<String>,
+    /// Named in the title when the account has several cars.
+    pub car: Option<String>,
 }
 
 impl DispatchOptions {
@@ -288,6 +290,7 @@ impl DispatchOptions {
         Self {
             desktop_notify_file: desktop.map(PathBuf::from),
             webhook_url: webhook,
+            car: None,
         }
     }
 }
@@ -351,11 +354,15 @@ pub(crate) fn dispatch(
     now: i64,
     options: &DispatchOptions,
 ) {
+    let shown = match &options.car {
+        Some(car) => format!("{car} · {title}"),
+        None => title.to_string(),
+    };
     if let Some(queue) = options.desktop_notify_file.as_ref() {
-        enqueue_desktop_notification(queue, title, body, "vehicle", now);
+        enqueue_desktop_notification(queue, &shown, body, "vehicle", now);
     }
     if let Some(url) = options.webhook_url.as_deref() {
-        let payload = notification_payload(url, title, body, "vehicle", now);
+        let payload = notification_payload(url, &shown, body, "vehicle", now);
         post_webhook(url.to_string(), payload);
     }
     crate::fetch_log::append(
@@ -679,6 +686,7 @@ mod tests {
         let options = DispatchOptions {
             desktop_notify_file: Some(queue.clone()),
             webhook_url: None,
+            car: None,
         };
         let config = AlertConfig::default();
         let low = payload_with(10.0, 0.0, 0.0, 1.0);
