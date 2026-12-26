@@ -85,6 +85,18 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
     transport: &T,
     renewer: &mut R,
 ) -> Result<PollOutcome, String> {
+    poll_vehicle_logged(config, state, transport, renewer, true).await
+}
+
+/// `log_success = false` keeps frequent drive-tracking samples from flooding the fetch log.
+/// Failures are always logged.
+async fn poll_vehicle_logged<T: Transport, R: Renewer>(
+    config: &DaemonConfig,
+    state: &Arc<AppState>,
+    transport: &T,
+    renewer: &mut R,
+    log_success: bool,
+) -> Result<PollOutcome, String> {
     let log_dir = {
         let core = state.core.lock().unwrap();
         (matches!(core.session.phase, Phase::Idle | Phase::Verifying)
@@ -99,15 +111,16 @@ pub async fn poll_vehicle<T: Transport, R: Renewer>(
             )
         })
     };
-    if let Some(dir) = log_dir.as_deref() {
+    if let Some(dir) = log_dir.as_deref().filter(|_| log_success) {
         crate::vehicle_log::started(dir);
     }
     let result = poll_vehicle_inner(config, state, transport, renewer).await;
     if let Some(dir) = log_dir.as_deref() {
         match &result {
-            Ok((outcome, payload, url)) => {
+            Ok((outcome, payload, url)) if log_success => {
                 crate::vehicle_log::succeeded(dir, &outcome.snapshot, payload, url);
             }
+            Ok(_) => {}
             Err(message) => crate::vehicle_log::failed(dir, message),
         }
     }
@@ -284,11 +297,17 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     Ok((outcome, alert_payload, url))
 }
 
-fn read_vehicle_state(data_dir: &std::path::Path) -> Option<i64> {
+/// The last sampled vehicle state. A car that lost its signal, typically in a garage, keeps
+/// reporting its last drive, so a "driving" sample older than half an hour does not count.
+fn read_vehicle_state(data_dir: &std::path::Path, now: i64) -> Option<i64> {
     let text = std::fs::read_to_string(data_dir.join("vehicle.json")).ok()?;
     let json: Value = serde_json::from_str(&text).ok()?;
-    json.pointer("/data/status/exterior_status/vehicle_state")
-        .and_then(Value::as_i64)
+    let state = json
+        .pointer("/data/status/exterior_status/vehicle_state")
+        .and_then(Value::as_i64)?;
+    let sampled_at = persist::reading_from_payload(&json)["sampledAt"].as_i64();
+    let stale = sampled_at.is_some_and(|at| now - at > 30 * 60_000);
+    (!stale || !nio_fetch::poll::is_driving_vehicle_state(Some(state))).then_some(state)
 }
 
 fn read_fota(data_dir: &std::path::Path) -> Option<i64> {
@@ -1091,6 +1110,9 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
     let mut extra_identity: Option<String> = None;
     let mut last_extra_at: Option<i64> = None;
     let mut last_attempt_at: Option<i64> = None;
+    let mut last_logged_at: Option<i64> = None;
+    let mut last_pruned_at: Option<i64> = None;
+    let mut failures = 0u32;
     loop {
         if cancel.load(Ordering::Relaxed) {
             return;
@@ -1204,13 +1226,26 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             vehicle_id.as_deref(),
         );
         // Re-read config.env each time so interval changes apply without a restart.
-        let info = vehicle_poll_info(
-            &crate::change::job_env(&env_file_path(&config, &profile)),
-            read_vehicle_state(&data_dir),
-            read_fota(&data_dir),
-            now,
-            nio_fetch::poll::shanghai_offset(),
-        );
+        let mut poll_env = crate::change::job_env(&env_file_path(&config, &profile));
+        let poll_info = |env: &BTreeMap<String, String>| {
+            vehicle_poll_info(
+                env,
+                read_vehicle_state(&data_dir, now),
+                read_fota(&data_dir),
+                now,
+                nio_fetch::poll::shanghai_offset(),
+            )
+        };
+        let mut info = poll_info(&poll_env);
+        poll_env.insert("NIO_DRIVE_TRACKING".to_string(), "0".to_string());
+        let untracked = poll_info(&poll_env);
+        // Tracking steps back to the configured pace while NIO keeps failing.
+        if failures >= 3 {
+            info = untracked;
+        }
+        let log_success = triggered
+            || last_logged_at
+                .is_none_or(|at| now - at >= untracked.interval_sec.min(1800) as i64 * 1000);
         let interval_ms = info.interval_sec as i64 * 1000;
         let schedule_at = |next_at: i64| SlotSchedule {
             next_at: Some(next_at),
@@ -1231,8 +1266,15 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             continue;
         }
         last_attempt_at = Some(now);
+        if log_success {
+            last_logged_at = Some(now);
+        }
         set_schedule(&triggers().vehicle_schedule, schedule_at(now + interval_ms));
         triggers().vehicle_running.store(true, Ordering::SeqCst);
+        let prune = last_pruned_at.is_none_or(|at| now - at >= nio_core::DAY_MS);
+        if prune {
+            last_pruned_at = Some(now);
+        }
         let config_clone = config.clone();
         let state_clone = state.clone();
         let runner_clone = runner.clone();
@@ -1244,6 +1286,12 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             let Some(rt) = rt else {
                 return Some("车辆拉取任务启动失败".to_string());
             };
+            if prune {
+                // Raw snapshots thin out with age; positions and trips are kept.
+                if let Ok(store) = Store::open_data_dir(&config_clone.data_dir.join("data")) {
+                    let _ = store.prune_vehicle_snapshots(now);
+                }
+            }
             rt.block_on(async move {
                 let Ok(transport) = nio_fetch::ReqwestTransport::new() else {
                     return Some("HTTP 客户端初始化失败".to_string());
@@ -1257,7 +1305,15 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                     state: state_value,
                     cancel: Arc::new(AtomicBool::new(false)),
                 };
-                match poll_vehicle(&config_clone, &state_clone, &transport, &mut renewer).await {
+                match poll_vehicle_logged(
+                    &config_clone,
+                    &state_clone,
+                    &transport,
+                    &mut renewer,
+                    log_success,
+                )
+                .await
+                {
                     Ok(_) => None,
                     Err(err) => {
                         let _ = persist::write_fetch_error(&data_dir, &err, "generic", now_ms());
@@ -1268,6 +1324,10 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         })
         .await;
         triggers().vehicle_running.store(false, Ordering::SeqCst);
+        failures = match outcome {
+            Ok(None) => 0,
+            _ => failures + 1,
+        };
         if triggered {
             let flags = crate::workspace::triggers();
             let outcome = match outcome {
@@ -1302,6 +1362,27 @@ mod tests {
         std::fs::create_dir_all(root.join("keys")).unwrap();
         std::fs::create_dir_all(root.join("web")).unwrap();
         root
+    }
+
+    #[test]
+    fn a_car_that_lost_its_signal_is_not_polled_as_driving() {
+        let root = test_root("stale-driving");
+        let now = 1_800_000_000_000_i64;
+        let write = |state: i64, age_min: i64| {
+            let sample = (now - age_min * 60_000) / 1000;
+            let payload = serde_json::json!({"data": {"status": {
+                "soc_status": {"sample_time": sample},
+                "exterior_status": {"vehicle_state": state},
+            }}});
+            std::fs::write(root.join("vehicle.json"), payload.to_string()).unwrap();
+        };
+        write(1, 2);
+        assert_eq!(read_vehicle_state(&root, now), Some(1));
+        write(1, 45);
+        assert_eq!(read_vehicle_state(&root, now), None);
+        write(2, 600);
+        assert_eq!(read_vehicle_state(&root, now), Some(2));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     fn test_config(root: &Path, profile: &str, vehicle_id: &str) -> DaemonConfig {

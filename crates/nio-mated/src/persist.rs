@@ -7,6 +7,8 @@ use nio_store::Store;
 use serde_json::{json, Value};
 use std::path::Path;
 
+const HISTORY_STEP_MS: i64 = 5 * 60 * 1000;
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -131,8 +133,16 @@ pub fn persist_vehicle(
 
     write_json(&data_dir.join("vehicle.json"), payload)?;
     let history_path = data_dir.join("history.json");
-    let history =
-        append_snapshot_history(&read_history(&history_path), &snapshot, HISTORY_MAX_POINTS);
+    let mut history = read_history(&history_path);
+    // The database keeps every sample. history.json is capped by count, so while the car drives it
+    // takes one point per five minutes; otherwise dense samples would push out older days.
+    let dense = history.last().is_some_and(|last| {
+        last.vehicle_state == snapshot.vehicle_state
+            && (1..HISTORY_STEP_MS).contains(&(snapshot.ts - last.ts))
+    });
+    if !dense {
+        history = append_snapshot_history(&history, &snapshot, HISTORY_MAX_POINTS);
+    }
     write_json(
         &history_path,
         &serde_json::to_value(&history).map_err(|e| e.to_string())?,
