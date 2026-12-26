@@ -60,6 +60,11 @@ fn cached_verification(data_dir: &Path, session: &SessionCore) -> Option<serde_j
     if matches!(account.result, nio_auth::AccountResult::Reauth) {
         return None;
     }
+    let data_dir = &vehicle_extra::resolve_extra_data_dir(
+        data_dir,
+        &account.login.profile,
+        account.login.vehicle_id.as_deref(),
+    );
     let meta: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(data_dir.join("last-fetch.json")).ok()?)
             .ok()?;
@@ -89,7 +94,6 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     let session_file = config.data_dir.join("session.enc");
     let key_file = config.keys_dir.join("session.key");
     let mut session = SessionCore::open(&session_file, &key_file)?;
-    session.verification = cached_verification(&config.data_dir.join("data"), &session);
     let (profile, vehicle_id) = match session.account() {
         Some(account) if !matches!(account.result, nio_auth::AccountResult::Reauth) => (
             account.login.profile.clone(),
@@ -103,6 +107,10 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     };
     let db_dir = config.data_dir.join("data");
     let store = Store::open_data_dir(&db_dir).map_err(|e| e.to_string())?;
+    if let Err(err) = persist::split_shared_vehicle_files(&store, &db_dir) {
+        eprintln!("[nio-mated] 旧车况文件归位失败，原文件保留: {err}");
+    }
+    session.verification = cached_verification(&db_dir, &session);
     let inner = Arc::new(StoreWorkspace::new(store, profile.clone(), vehicle_id));
     let env_file = std::env::var("NIO_ENV_FILE")
         .ok()
