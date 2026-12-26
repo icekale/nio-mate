@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import {
-  axisTicks, combineStatistics, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type VehicleEntry,
+  axisTicks, combineStatistics, groupPlaces, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type VehicleEntry,
 } from "../lib/statistics";
+import { costReview } from "../lib/cost";
+import { CostReview, Places } from "./CostReview";
 import { UsageCalendar } from "./UsageCalendar";
 
-const TOP_STATIONS = 8;
 const number = (value: number, digits = 0) => value.toLocaleString("zh-CN", { maximumFractionDigits: digits });
 const times = (value: number) => `${number(value)} 次`;
 const money = (value: number) => `¥${number(value)}`;
@@ -64,7 +65,9 @@ export function Statistics({ vehicles }: { vehicles: VehicleEntry[] }) {
   const years = useMemo(() => statisticsYears(stats), [stats]);
   const [chosen, setChosen] = useState<string | null>(null);
   const year = chosen && years.includes(chosen) ? chosen : null;
-  const { buckets, total, stations } = useMemo(() => periodStatistics(stats, year), [stats, year]);
+  const { buckets, total } = useMemo(() => periodStatistics(stats, year), [stats, year]);
+  const review = useMemo(() => costReview(stats, year), [stats, year]);
+  const places = useMemo(() => groupPlaces(stats.bills.filter(bill => bill.day.startsWith(year ?? ""))), [stats, year]);
   const scope = vehicles.length > 1 && <div className="timeline-filters-row" role="group" aria-label="统计车辆">
     {[false, true].map(all => <button key={String(all)} type="button" aria-pressed={combined === all}
       className={"timeline-preset" + (combined === all ? " active" : "")} onClick={() => setCombined(all)}>
@@ -86,7 +89,6 @@ export function Statistics({ vehicles }: { vehicles: VehicleEntry[] }) {
     { label: "平均能耗", value: total.driveDistanceKm >= 1 && total.driveEnergyKwh > 0
       ? `${number(total.driveEnergyKwh / total.driveDistanceKm * 100, 1)} kWh` : "—", note: "每百公里，按电量变化估算" },
   ];
-  const most = stations[0]?.count ?? 1;
   return <div className="statistics">
     {scope}
     <div className="timeline-filters-row" role="group" aria-label="统计时间">
@@ -97,6 +99,7 @@ export function Statistics({ vehicles }: { vehicles: VehicleEntry[] }) {
       {tiles.map(tile => <div key={tile.label}><dt>{tile.label}</dt><dd>{tile.value}</dd><dd className="stat-note">{tile.note}</dd></div>)}
     </dl>
     <div className="stat-charts">
+      <CostReview review={review} />
       <ColumnChart title="补能次数" labels={labels} format={times} series={[
         { name: "换电", tone: "swap", values: buckets.map(row => row.swapCount) },
         { name: "充电", tone: "charge", values: buckets.map(row => row.chargeCount) },
@@ -108,17 +111,7 @@ export function Statistics({ vehicles }: { vehicles: VehicleEntry[] }) {
       {total.driveCount > 0 && <ColumnChart title="已记录行程（km）" labels={labels} format={km} series={[
         { name: "里程", tone: "drive", values: buckets.map(row => row.driveDistanceKm) },
       ]} />}
-      {stations.length > 0 && <section className="stat-chart">
-        <h2>常去的换电站</h2>
-        <ol className="stat-stations">
-          {stations.slice(0, TOP_STATIONS).map(station => <li key={station.name}>
-            <span>{station.name}</span><small>{times(station.count)} · {money(station.cost)}</small>
-            <i style={{ width: `${station.count / most * 100}%` }} />
-          </li>)}
-        </ol>
-        {stations.length > TOP_STATIONS && <p className="stat-note">另有 {stations.length - TOP_STATIONS} 个换电站，共 {
-          times(stations.slice(TOP_STATIONS).reduce((sum, station) => sum + station.count, 0))}。</p>}
-      </section>}
+      {places.length > 0 && <Places places={places} />}
     </div>
     {shown.length > 1 && <section className="stat-chart stat-vehicles">
       <h2>按车辆</h2>

@@ -16,7 +16,7 @@ const stats = {
     month("2026-02", { swapCount: 3, swapCost: 240, driveCount: 2, driveDistanceKm: 70, longestDriveKm: 50 }),
   ],
   days: [day("2026-02-03", 50), day("2026-02-09", 20)],
-  stations: [{ month: "2026-02", name: "甲站", count: 2, cost: 160 }, { month: "2026-02", name: "乙站", count: 1, cost: 80 }],
+  bills: ["甲站", "乙站", "甲站"].map(place => ({ day: "2026-02-03", kind: "swap" as const, place, cost: 80 })),
 };
 
 test("a review states only what the data shows and compares finished periods", () => {

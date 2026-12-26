@@ -140,8 +140,8 @@ pub fn murmur3_x64_128_hex(data: &[u8]) -> String {
     let mut h1: u64 = 0;
     let mut h2: u64 = 0;
 
-    let mut chunks = data.chunks_exact(16);
-    for chunk in &mut chunks {
+    let (chunks, tail) = data.as_chunks::<16>();
+    for chunk in chunks {
         let mut k1 = u64::from_le_bytes(chunk[0..8].try_into().expect("8 bytes"));
         let mut k2 = u64::from_le_bytes(chunk[8..16].try_into().expect("8 bytes"));
 
@@ -156,7 +156,6 @@ pub fn murmur3_x64_128_hex(data: &[u8]) -> String {
         h2 = h2.wrapping_mul(5).wrapping_add(0x3849_5ab5);
     }
 
-    let tail = chunks.remainder();
     let mut k1: u64 = 0;
     let mut k2: u64 = 0;
     for (index, &byte) in tail.iter().enumerate() {

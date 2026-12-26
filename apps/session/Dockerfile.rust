@@ -19,6 +19,7 @@ COPY crates/ crates/
 COPY src-tauri/Cargo.toml src-tauri/build.rs src-tauri/
 RUN mkdir -p src-tauri/src && touch src-tauri/src/main.rs
 COPY docs/contracts/sqlite.ddl.sql docs/contracts/sqlite.ddl.sql
+COPY fixtures/login/blackbox-template.json fixtures/login/blackbox-template.json
 RUN cargo build --release --locked -p nio-mated && cargo build --release --locked -p nio-store --bin scope-migrate
 
 FROM alpine:3.23

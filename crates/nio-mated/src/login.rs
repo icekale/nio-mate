@@ -618,7 +618,7 @@ mod tests {
             .login(&input, &device)
             .await
             .is_ok());
-        let seen = seen.lock().unwrap();
+        let seen = seen.lock().unwrap().clone();
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].1.get("Black-Box").unwrap(), "bb-from-rust");
 
@@ -633,7 +633,7 @@ mod tests {
             .login(&input, &device)
             .await
             .is_ok());
-        let seen = seen.lock().unwrap();
+        let seen = seen.lock().unwrap().clone();
         assert_eq!(seen.len(), 2);
         assert!(
             seen[0].1.get("Black-Box").is_none(),
@@ -649,7 +649,7 @@ mod tests {
             .login(&input, &device)
             .await
             .is_ok());
-        let seen = seen.lock().unwrap();
+        let seen = seen.lock().unwrap().clone();
         assert!(seen[0].1.get("Black-Box").is_none());
     }
 
