@@ -11,7 +11,6 @@ use serde_json::{json, Value};
 use crate::state::AppState;
 
 pub const HEADER_X_DASH: &str = "x-dash";
-pub const HEADER_X_VEHICLE: &str = "x-vehicle";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,8 +30,6 @@ pub struct CarStatus {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    #[serde(skip)]
-    pub key: String,
 }
 
 pub struct Translated {
@@ -96,7 +93,6 @@ pub fn translate_session(body: &Value) -> Translated {
                 id: id.to_string(),
                 name,
                 model,
-                key,
             });
         }
     }
@@ -222,28 +218,4 @@ pub async fn wait_idle(state: &AppState, timeout: Duration) -> Result<Value, Str
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-}
-
-pub async fn finish_action(
-    state: &AppState,
-    started_from: Option<Value>,
-) -> Result<AccountStatus, String> {
-    let body = wait_idle(state, Duration::from_secs(120)).await?;
-    let translated = translate_session(&body);
-    let notice = body
-        .get("notice")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    if !translated.status.logged_in && !notice.is_empty() {
-        return Err(notice);
-    }
-    if let Some(previous) = started_from {
-        // A failed re-login must surface its message even if the prior login is still stored.
-        if !notice.is_empty() && body.get("session").is_none() {
-            let _ = previous;
-            return Err(notice);
-        }
-    }
-    Ok(translated.status)
 }

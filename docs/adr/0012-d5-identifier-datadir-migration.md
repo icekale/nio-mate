@@ -1,5 +1,7 @@
 # ADR 0012：D5 Tauri identifier、userData 路径与数据目录迁移
 
+> 原型目录 `poc/tauri-poc` 已从主线移除；文中引用的原型文件见 Git 历史（提交 `b059be8`）。
+
 > 决策：D5（Tauri identifier 与 userData 路径 / Electron → Tauri 迁移） · 状态基线：`feat/tauri-poc @ 6929cbf` + Phase 2 POC 证据（round-4 更新，`generated_at_utc: 2026-12-25T03:09:36Z`；round-3 全量重跑证据保留；矩阵 PASS 19 / PENDING_USER 9 / FAIL 42 / BLOCKED 0） · 日期：2026-12-24
 
 ## Status（状态）
@@ -128,10 +130,10 @@
 - [ADR 0010：D1 Chromium sidecar 预算](0010-d1-chromium-sidecar-budget.md)
 - [ADR 0011：D4 macOS 发布打包、签名与公证](0011-d4-macos-release-packaging.md)
 - [ADR 0006：D10 备份范围](0006-d10-backup-scope.md)
-- [desktop-spec.md](../../poc/tauri-poc/notes/desktop-spec.md)（§7.1/§7.2 身份与路径、§8 D5/F7、§9.5 迁移）
+- `poc/tauri-poc/notes/desktop-spec.md`（§7.1/§7.2 身份与路径、§8 D5/F7、§9.5 迁移）
 - [files.md](../contracts/files.md)（§1 基础路径与目录布局、§8 完整 SQLite 快照与迁移回滚）
 - [session-format.md](../contracts/session-format.md)（§2 Electron envelope、§4 密钥缺失 / 损坏行为矩阵）
-- [REPORT.md](../../poc/tauri-poc/REPORT.md)（§2 固定标识、§4 D5、§7.1 未打包 / 未签名、§8 下一步）
-- [results.json](../../poc/tauri-poc/evidence/results.json)、`evidence/ui-commands.json`、`evidence/logs/ui-commands.stdout.json`（`identity_paths`）、`evidence/verification/logs/cargo-test.log`
+- `poc/tauri-poc/REPORT.md`（§2 固定标识、§4 D5、§7.1 未打包 / 未签名、§8 下一步）
+- `poc/tauri-poc/evidence/results.json`、`evidence/ui-commands.json`、`evidence/logs/ui-commands.stdout.json`（`identity_paths`）、`evidence/verification/logs/cargo-test.log`
 - [rust-tauri-migration-plan.md](../rust-tauri-migration-plan.md)（§2.3、§3.5、§5 Phase 2、§7.4 数据目录迁移、§13 D5）
 - 只读参照：`package.json`、`electron/main.ts`、`electron/nio-account.ts`、`scripts/local-crypto.ts`、`scripts/sign-mac.mjs`
