@@ -156,7 +156,7 @@ pub struct GeofenceRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parking: Option<ParkingRule>,
     /// Tell the owner when the car arrives or leaves.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub notify: bool,
     pub notes: Option<String>,
     pub created_at: i64,
