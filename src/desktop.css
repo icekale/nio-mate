@@ -151,6 +151,8 @@ html.desktop {
     --charge: #4bd1be;
   }
   .desktop .workspace .btn.primary, .mac-primary { background: var(--selection); }
+  .desktop .workspace .checkin-day.day-done { background: var(--green-soft); color: var(--green-text); }
+  .desktop .workspace .checkin-day.day-missed { background: var(--red-soft); color: var(--red-text); }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .sidebar, .title-drag, .mac-toolbar { background: var(--bg); backdrop-filter: none; }
