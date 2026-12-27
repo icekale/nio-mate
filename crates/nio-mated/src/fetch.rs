@@ -16,6 +16,11 @@ use std::time::Duration;
 /// How long to leave the live status alone after NIO refused it.
 const STATUS_RETRY_MS: i64 = 60 * 60 * 1000;
 
+/// Whether nothing says which car to read: several cars and none chosen yet.
+fn no_car_chosen(config: &DaemonConfig, selected: Option<&str>) -> bool {
+    selected.unwrap_or(&config.vehicle_id) == nio_core::DEFAULT_VEHICLE
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -651,13 +656,18 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
                 None
             }
         };
+        let missing = match &account {
+            None => "请先登录蔚来账号",
+            Some(_) => "请先选择车辆",
+        };
+        let account = account.filter(|(_, vehicle, _)| !no_car_chosen(&config, vehicle.as_deref()));
         let Some((profile, login_vehicle, login)) = account else {
             identity = None;
             last_started_at = None;
             set_schedule(&flags.change_schedule, SlotSchedule::default());
             if triggered {
                 if let Ok(mut error) = flags.change_error.lock() {
-                    *error = Some("请先登录蔚来账号".to_string());
+                    *error = Some(missing.to_string());
                 }
                 let seq = flags.change_request_seq.load(Ordering::SeqCst);
                 flags.change_done_seq.fetch_max(seq, Ordering::SeqCst);
@@ -1324,6 +1334,19 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                 .await;
                 running.store(false, Ordering::SeqCst);
             });
+        }
+        if no_car_chosen(&config, vehicle_id.as_deref()) {
+            set_schedule(&triggers().vehicle_schedule, SlotSchedule::default());
+            if triggered {
+                let flags = crate::workspace::triggers();
+                if let Ok(mut error) = flags.vehicle_error.lock() {
+                    *error = Some("请先选择车辆".to_string());
+                }
+                flags
+                    .vehicle_done_seq
+                    .fetch_max(vehicle_seq, Ordering::SeqCst);
+            }
+            continue;
         }
         let data_dir = crate::vehicle_extra::resolve_extra_data_dir(
             &config.data_dir.join("data"),

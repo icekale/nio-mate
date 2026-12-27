@@ -776,14 +776,15 @@ fn is_eligible_swap_order(order: &Value) -> bool {
     status == "100" || status == "1000" || name.contains("完成") || name.contains("已支付")
 }
 
-/// The car an order belongs to. The `default` scope is not a real car and takes every order.
-fn order_vehicle<'a>(order: &'a Value, vehicle_id: &'a str) -> &'a str {
+/// The car an order belongs to: the one it names, else `vehicle_id`. `None` while no car is
+/// chosen, because the `default` scope is not a real car.
+fn order_vehicle<'a>(order: &'a Value, vehicle_id: &'a str) -> Option<&'a str> {
     order
         .get("vehicleId")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|id| !id.is_empty() && vehicle_id != nio_core::DEFAULT_VEHICLE)
-        .unwrap_or(vehicle_id)
+        .filter(|id| !id.is_empty())
+        .or_else(|| (vehicle_id != nio_core::DEFAULT_VEHICLE).then_some(vehicle_id))
 }
 
 fn parse_order_cost(order: &Value) -> Option<f64> {
@@ -1586,8 +1587,9 @@ impl Store {
         let mut owners: BTreeMap<String, Vec<Value>> = BTreeMap::new();
         for order in self.load_profile_orders(profile)? {
             if order.get("orderType").and_then(Value::as_str) == Some("pe_shaman_change") {
-                let owner = order_vehicle(&order, vehicle_id).to_string();
-                owners.entry(owner).or_default().push(order);
+                if let Some(owner) = order_vehicle(&order, vehicle_id).map(str::to_string) {
+                    owners.entry(owner).or_default().push(order);
+                }
             }
         }
         self.reassign_foreign_swaps(profile)?;
@@ -1604,20 +1606,21 @@ impl Store {
         Ok(total)
     }
 
-    /// Earlier versions booked every order of the account on the selected car. Moves such sessions
-    /// to the car the order names, keeping costs and notes entered by hand. The battery readings
-    /// came from the wrong car, so they are dropped. Returns how many sessions were wrong.
+    /// Earlier versions booked every order of the account on the selected car, or on `default`
+    /// before one was chosen. Moves such sessions to the car the order names, keeping costs and
+    /// notes entered by hand. The battery readings came from the wrong car, so they are dropped.
+    /// Returns how many sessions were wrong.
     fn reassign_foreign_swaps(&self, profile: &str) -> Result<usize> {
         let mut stmt = self.conn.prepare(
             "SELECT s.id, s.order_no, CASE WHEN json_valid(o.json)
                     THEN CAST(json_extract(o.json, '$.vehicleId') AS TEXT) END AS owner
              FROM energy_sessions s
              JOIN orders o ON o.profile = s.profile AND o.order_no = s.order_no
-             WHERE s.profile = ?1 AND s.vehicle_id <> ?2
+             WHERE s.profile = ?1
                AND COALESCE(owner, '') <> '' AND owner <> s.vehicle_id",
         )?;
         let wrong = stmt
-            .query_map(params![profile, nio_core::DEFAULT_VEHICLE], |row| {
+            .query_map(params![profile], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             })?
             .collect::<rusqlite::Result<Vec<(String, String, String)>>>()?;

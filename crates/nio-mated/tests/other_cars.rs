@@ -119,30 +119,41 @@ async fn another_car_is_stored_and_reported_without_touching_the_selected_one() 
 
 /// Every request goes to a local port that drops the connection, so the attempts show in the logs.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_scheduler_polls_other_cars_only_while_tracking_is_on() {
+async fn the_scheduler_polls_other_cars_only_while_tracking_is_on_and_waits_for_a_chosen_car() {
     let listener = std::net::TcpListener::bind(("localhost", 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || listener.incoming().for_each(drop));
     std::env::set_var("HTTPS_PROXY", format!("http://localhost:{port}"));
 
-    let attempts = |tracking: &'static str| async move {
+    let attempts = |tracking: &'static str, chosen: bool| async move {
         let (root, config, state) = two_cars(&format!("NIO_DRIVE_TRACKING={tracking}\n"));
+        if !chosen {
+            let mut core = state.core.lock().unwrap();
+            let mut account = core.session.account().unwrap().clone();
+            account.login.vehicle_id = None;
+            core.session.persist(Some(account)).unwrap();
+        }
         let cars = root.join("data/profiles").join(&config.profile);
         let cancel = Arc::new(AtomicBool::new(false));
         let scheduler = tokio::spawn(run_scheduler(config, state, cancel.clone()));
         tokio::time::sleep(Duration::from_secs(9)).await;
         cancel.store(true, Ordering::Relaxed);
         let _ = tokio::time::timeout(Duration::from_secs(8), scheduler).await;
-        let failed = ["vehicle-1", "vehicle-2"].map(|id| {
+        let failed = ["vehicle-1", "vehicle-2", "default"].map(|id| {
             let logs = nio_mated::fetch_log::read_logs(&cars.join(id));
-            let errors = logs
-                .iter()
-                .filter(|e| e["slot"] == "vehicle" && e["level"] == "error");
+            let errors = logs.iter().filter(|e| {
+                (e["slot"] == "vehicle" && e["level"] == "error")
+                    || (id == "default" && e["slot"] == "change")
+            });
             errors.count()
         });
         let _ = std::fs::remove_dir_all(root);
         failed
     };
-    let (on, off) = tokio::join!(attempts("1"), attempts("0"));
-    assert_eq!((on, off), ([1, 1], [1, 0]));
+    let (on, off, unchosen) = tokio::join!(
+        attempts("1", true),
+        attempts("0", true),
+        attempts("0", false)
+    );
+    assert_eq!((on, off, unchosen), ([1, 1, 0], [1, 0, 0], [0, 0, 0]));
 }
