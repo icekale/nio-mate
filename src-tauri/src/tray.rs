@@ -64,9 +64,9 @@ use crate::util;
 
 pub const PANEL_LABEL: &str = "panel";
 pub const TRAY_ID: &str = "nio-tray";
-/// Panel default logical size (`electron/tray-panel.ts`: PANEL_WIDTH / DEFAULT_HEIGHT).
-pub const PANEL_WIDTH: f64 = 342.0;
-pub const PANEL_DEFAULT_HEIGHT: f64 = 470.0;
+/// Panel default logical size: as wide as a medium macOS widget; the page then sets the height.
+pub const PANEL_WIDTH: f64 = 364.0;
+pub const PANEL_DEFAULT_HEIGHT: f64 = 300.0;
 /// Gap between the tray icon bottom and the panel top, logical px (`GAP`).
 pub const PANEL_GAP: f64 = 6.0;
 /// Work-area clamp margin, logical px (`electron/tray-panel.ts`: 8).
@@ -86,7 +86,8 @@ pub const TRAY_TOOLTIP: &str = "NIO Mate";
 /// macOS menu-bar title with no data (`buildTrayTitle` default in `electron/status.ts`).
 pub const TRAY_TITLE: &str = "蔚来";
 pub const TRAY_ICON_SIZE: u32 = 18;
-pub const VIBRANCY_RADIUS: f64 = 12.0;
+/// Same corner as `#root` in `src/tray.css`.
+pub const VIBRANCY_RADIUS: f64 = 20.0;
 /// `window_vibrancy::NS_VIEW_TAG_BLUR_VIEW` (window-vibrancy 0.9.0, macos/vibrancy.rs).
 pub const VIBRANCY_VIEW_TAG: isize = 91_376_254;
 /// `NSVisualEffectMaterial::Popover` raw value.
@@ -552,9 +553,9 @@ fn ns_window_ptr(panel: &WebviewWindow) -> Result<*mut NSWindow, String> {
 /// Apply the macOS-native panel behavior (must run on the main thread):
 /// - `NSWindow.level = NSPopUpMenuWindowLevel` (101; Electron `setAlwaysOnTop(true, "pop-up-menu")`)
 /// - `collectionBehavior = CanJoinAllSpaces | FullScreenAuxiliary | IgnoresCycle`
-/// - `hasShadow = false`, `hidesOnDeactivate = false`, `movable = false`
+/// - `hasShadow = true` (follows the rounded material), `hidesOnDeactivate = false`, `movable = false`
 /// - vibrancy via `window-vibrancy` 0.9.0: `NSVisualEffectMaterial::Popover`, state
-///   `FollowsWindowActiveState`, radius 12 (requires `transparent(true)` + `macOSPrivateApi`).
+///   `FollowsWindowActiveState`, radius 20 (requires `transparent(true)` + `macOSPrivateApi`).
 pub fn apply_native_panel_behavior(
     app: &AppHandle,
     panel: &WebviewWindow,
@@ -568,7 +569,7 @@ fn apply_native_panel_behavior_inner(panel: &WebviewWindow) -> Result<NativePane
     let ns_window: &NSWindow = unsafe { &*ptr };
     ns_window.setLevel(NSPopUpMenuWindowLevel);
     ns_window.setCollectionBehavior(expected_collection_behavior());
-    ns_window.setHasShadow(false);
+    ns_window.setHasShadow(true);
     ns_window.setHidesOnDeactivate(false);
     ns_window.setMovable(false);
     let apply_result = apply_vibrancy(
@@ -1138,7 +1139,7 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
     })
 }
 
-/// Build the hidden `panel` window (342×470, frameless, transparent, always-on-top, skip-taskbar,
+/// Build the hidden `panel` window (364×300, frameless, transparent, always-on-top, skip-taskbar,
 /// non-resizable, not visible/focused initially) loading `http://127.0.0.1:<port>/panel.html`.
 /// Navigation is restricted to the exact local origin; popups are denied.
 pub fn create_panel_window(app: &AppHandle, port: u16) -> Result<WebviewWindow, String> {
@@ -1219,7 +1220,9 @@ pub fn resize_panel(window: &WebviewWindow, requested_height: f64) -> Result<(),
             break;
         }
     }
-    let height = requested_height.ceil().max(220.0).min(max_height);
+    // The page measures logical pixels, the window is sized in physical ones.
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let height = (requested_height.ceil().max(220.0) * scale).min(max_height);
     window
         .set_size(PhysicalSize::new(size.width, height.round() as u32))
         .map_err(|e| e.to_string())
@@ -1469,8 +1472,8 @@ mod tests {
 
     #[test]
     fn frozen_constants_and_native_expectations() {
-        assert_eq!(PANEL_WIDTH, 342.0);
-        assert_eq!(PANEL_DEFAULT_HEIGHT, 470.0);
+        assert_eq!(PANEL_WIDTH, 364.0);
+        assert_eq!(PANEL_DEFAULT_HEIGHT, 300.0);
         assert_eq!(PANEL_GAP, 6.0);
         assert_eq!(PANEL_MARGIN, 8.0);
         assert_eq!(PANEL_MAX_HEIGHT_FLOOR, 240.0);
@@ -1486,6 +1489,6 @@ mod tests {
         assert_eq!(panel_style, vec!["FullSizeContentView (1<<15)".to_string()]);
         assert!(style_mask_flags(NSWindowStyleMask::Titled).contains(&"Titled (1<<0)".to_string()));
         assert_eq!(VIBRANCY_MATERIAL_POPOVER, 6);
-        assert_eq!(VIBRANCY_RADIUS, 12.0);
+        assert_eq!(VIBRANCY_RADIUS, 20.0);
     }
 }

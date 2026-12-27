@@ -1241,6 +1241,17 @@
           "model": { "type": "string" }
         }
       },
+      "TrayCarReading": {
+        "type": "object",
+        "required": ["id", "at", "ok", "error", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "at": { "type": ["number", "null"] },
+          "ok": { "type": ["boolean", "null"] },
+          "error": { "type": ["string", "null"] },
+          "status": { "type": ["object", "null"], "description": "只含 soc_status、exterior_status、door_status、window_status，不含位置" }
+        }
+      },
       "TrayLogEntry": {
         "type": "object",
         "required": ["at", "slot", "level", "message"],
@@ -1253,7 +1264,7 @@
       },
       "TrayDashboard": {
         "type": "object",
-        "required": ["ok", "at", "account", "vehicle", "checkin", "poll", "schedule", "running", "logs"],
+        "required": ["ok", "at", "account", "cars", "vehicle", "checkin", "poll", "schedule", "running", "logs"],
         "properties": {
           "ok": { "const": true },
           "at": { "type": "integer" },
@@ -1268,6 +1279,7 @@
               "vehicleId": { "type": ["string", "null"] }
             }
           },
+          "cars": { "type": "array", "items": { "$ref": "#/components/schemas/TrayCarReading" } },
           "vehicle": {
             "type": "object",
             "required": ["at", "ok", "error", "soc", "range", "actualRange", "vehicleState", "chargeState", "chargingPower", "mileage", "insideTemp", "outsideTemp", "locked", "openDoors"],

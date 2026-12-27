@@ -409,6 +409,32 @@ fn number_or_null(value: Option<&Value>) -> Value {
     finite_number(value).cloned().unwrap_or(Value::Null)
 }
 
+/// What the menu-bar panel shows for one car. Leaves out the rest of the status, which includes
+/// where the car is.
+fn tray_car_reading(data_dir: &Path, id: &str) -> Value {
+    let vehicle = read_json_file(&data_dir.join("vehicle.json")).unwrap_or(Value::Null);
+    let meta = read_json_file(&data_dir.join("last-fetch.json")).unwrap_or(Value::Null);
+    let status = vehicle.pointer("/data/status").and_then(Value::as_object);
+    let shown = status.map(|status| {
+        [
+            "soc_status",
+            "exterior_status",
+            "door_status",
+            "window_status",
+        ]
+        .iter()
+        .filter_map(|key| Some((key.to_string(), status.get(*key)?.clone())))
+        .collect::<serde_json::Map<_, _>>()
+    });
+    json!({
+        "id": id,
+        "at": number_or_null(meta.get("at")),
+        "ok": meta.get("ok").and_then(Value::as_bool),
+        "error": meta.get("error").and_then(Value::as_str),
+        "status": shown,
+    })
+}
+
 /// JavaScript `Boolean(value)` for the JSON value kinds that can appear in data files.
 fn js_truthy(value: Option<&Value>) -> bool {
     match value {
@@ -1115,6 +1141,19 @@ impl DaemonWorkspace {
                 s.cars.iter().map(car).collect()
             })
             .unwrap_or_else(|| json!([]));
+        let readings: Vec<Value> = scope
+            .map(|s| {
+                let reading = |car: &nio_auth::NioCar| {
+                    let dir = crate::vehicle_extra::resolve_extra_data_dir(
+                        &self.data_dir,
+                        &s.profile,
+                        Some(&car.id),
+                    );
+                    tray_car_reading(&dir, &car.id)
+                };
+                s.cars.iter().map(reading).collect()
+            })
+            .unwrap_or_default();
         let vehicle_id = scope.and_then(|s| s.vehicle_id.clone());
         let car = vehicle_id.as_deref().and_then(|id| {
             cars.as_array().and_then(|list| {
@@ -1146,6 +1185,7 @@ impl DaemonWorkspace {
                     "cars": cars,
                     "vehicleId": vehicle_id_value,
                 },
+                "cars": readings,
                 "vehicle": {
                     "at": number_or_null(meta.get("at")),
                     "ok": meta.get("ok").and_then(Value::as_bool),
