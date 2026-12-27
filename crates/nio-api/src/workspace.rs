@@ -455,6 +455,15 @@ impl StoreWorkspace {
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
         }
+        if path == "/api/tracks" {
+            if method != "GET" {
+                return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+            }
+            return match store.track_map(profile, vehicle) {
+                Ok(map) => json_response(200, json!({"ok": true, "map": map})),
+                Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
         if path == "/api/journeys" {
             let saved = match method {
                 "GET" => store.journeys(profile, vehicle),

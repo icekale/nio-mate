@@ -78,6 +78,7 @@ pub mod scope_migration;
 mod settings;
 mod states;
 pub mod statistics;
+mod tracks;
 pub use activity::{AnalyticsSummary, CheckinHistoryRecord};
 pub use energy::{
     BackfillState, EnergyListQuery, EnergyMonthlyBucket, EnergySessionDetail, EnergySessionList,

@@ -58,6 +58,38 @@ fn stays_are_grouped_into_places_with_the_routes_between_them() {
 }
 
 #[test]
+fn the_map_holds_every_drive_and_says_which_swaps_have_no_position() {
+    let (store, dir) = store("tracks");
+    record(&store, 0, 31.0, 2.0, 80.0, 100.0);
+    record(&store, 5, 31.0, 1.0, 80.0, 100.0);
+    record(&store, 6, 31.02, 1.0, 79.0, 102.0);
+    record(&store, 7, 31.04, 2.0, 78.0, 104.0);
+    record(&store, 400, 31.5, 2.0, 78.0, 104.0);
+    for (id, lat) in [("a", Some(31.04)), ("b", None)] {
+        store
+            .connection()
+            .execute(
+                "INSERT INTO energy_sessions (id, profile, vehicle_id, kind, source, start_at,
+                    station_name, lat, lng, created_at, updated_at)
+                 VALUES (?1, 'p', 'v', 'swap', 'swap_order', 1, 'North', ?2, ?3, 0, 0)",
+                (id, lat, lat.map(|_| 121.5)),
+            )
+            .unwrap();
+    }
+    let map = store.track_map("p", "v").unwrap();
+    assert_eq!(map.tracks.len(), 1);
+    // The position long after the drive is not part of it.
+    assert_eq!(
+        map.tracks[0].points,
+        [(31.0, 121.5), (31.02, 121.5), (31.04, 121.5)]
+    );
+    let located: Vec<_> = map.stops.iter().map(|stop| stop.lat.is_some()).collect();
+    assert_eq!(located.iter().filter(|found| **found).count(), 1);
+    assert_eq!(map.stops.len(), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_parking_spot_is_outdated_once_the_car_moves() {
     let (store, dir) = store("spot");
     record(&store, 0, 31.0, 2.0, 80.0, 100.0);
