@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import {
-  axisTicks, combineStatistics, groupPlaces, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type VehicleEntry,
+  axisTicks, combineStatistics, groupPlaces, inPeriod, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type VehicleEntry,
 } from "../lib/statistics";
 import { costReview } from "../lib/cost";
+import { lastDays, shanghaiToday } from "../lib/usage";
 import { CostReview, Places } from "./CostReview";
 import { UsageCalendar } from "./UsageCalendar";
 
@@ -10,6 +11,8 @@ const number = (value: number, digits = 0) => value.toLocaleString("zh-CN", { ma
 const times = (value: number) => `${number(value)} 次`;
 const money = (value: number) => `¥${number(value)}`;
 const km = (value: number) => `${number(value)} km`;
+
+const RECENT = { "7": "近 7 天", "30": "近 30 天" };
 
 interface Series { name: string; tone: "charge" | "swap" | "drive"; values: number[] }
 
@@ -31,7 +34,7 @@ function ColumnChart({ title, labels, series, format }: {
       <div className="stat-axis" aria-hidden="true">
         {ticks.map(tick => <span key={tick} style={{ bottom: `${tick / top * 100}%` }}>{number(tick)}</span>)}
       </div>
-      <div className="stat-columns" role="group" aria-label={title}>
+      <div className={"stat-columns" + (labels.length > 12 ? " dense" : "")} role="group" aria-label={title}>
         {labels.map((label, i) => {
           const parts = series.map(item => `${item.name} ${format(item.values[i])}`);
           return <div key={label} className="stat-column" tabIndex={0} role="img" aria-label={`${label}：${parts.join("，")}`}>
@@ -41,7 +44,7 @@ function ColumnChart({ title, labels, series, format }: {
               {series.map(item => item.values[i] > 0 &&
                 <i key={item.name} className={"tone-" + item.tone} style={{ height: `${item.values[i] / top * 100}%` }} />)}
             </div>
-            <span className="stat-label">{label}</span>
+            <span className="stat-label">{labels.length <= 12 || (labels.length - 1 - i) % 5 === 0 ? label : ""}</span>
             <div className="stat-tip" aria-hidden="true">
               <em>{label}</em>
               {series.map(item => <span key={item.name}>
@@ -65,9 +68,12 @@ export function Statistics({ vehicles }: { vehicles: VehicleEntry[] }) {
   const years = useMemo(() => statisticsYears(stats), [stats]);
   const [chosen, setChosen] = useState<string | null>(null);
   const year = chosen && years.includes(chosen) ? chosen : null;
-  const { buckets, total } = useMemo(() => periodStatistics(stats, year), [stats, year]);
-  const review = useMemo(() => costReview(stats, year), [stats, year]);
-  const places = useMemo(() => groupPlaces(stats.bills.filter(bill => bill.day.startsWith(year ?? ""))), [stats, year]);
+  const recent = chosen && chosen in RECENT;
+  const today = shanghaiToday();
+  const period = useMemo(() => recent ? lastDays(Number(chosen), today) : year, [recent, chosen, year, today]);
+  const { buckets, total } = useMemo(() => periodStatistics(stats, period), [stats, period]);
+  const review = useMemo(() => costReview(stats, period), [stats, period]);
+  const places = useMemo(() => groupPlaces(stats.bills.filter(bill => inPeriod(bill.day, period))), [stats, period]);
   const scope = vehicles.length > 1 && <div className="timeline-filters-row" role="group" aria-label="统计车辆">
     {[false, true].map(all => <button key={String(all)} type="button" aria-pressed={combined === all}
       className={"timeline-preset" + (combined === all ? " active" : "")} onClick={() => setCombined(all)}>
@@ -84,7 +90,7 @@ export function Statistics({ vehicles }: { vehicles: VehicleEntry[] }) {
     { label: "充电", value: times(total.chargeCount), note: total.chargeCount ? `约 ${number(total.chargeEnergyKwh, 1)} kWh` : "暂无记录" },
     { label: "补能费用", value: money(cost), note: `换电 ${money(total.swapCost)} · 充电 ${money(total.chargeCost)}` },
     ...(total.parkingCost > 0 ? [{ label: "停车费", value: money(total.parkingCost), note: "按围栏的停车规则估算" }] : []),
-    { label: "里程增长", value: driven === null ? "—" : km(driven), note: "来自里程表，从开始使用本应用算起" },
+    ...(recent ? [] : [{ label: "里程增长", value: driven === null ? "—" : km(driven), note: "来自里程表，从开始使用本应用算起" }]),
     { label: "已记录行程", value: times(total.driveCount), note: total.driveCount ? `${km(total.driveDistanceKm)} · ${number(total.driveMinutes / 60, 1)} 小时` : "暂无记录" },
     { label: "平均能耗", value: total.driveDistanceKm >= 1 && total.driveEnergyKwh > 0
       ? `${number(total.driveEnergyKwh / total.driveDistanceKm * 100, 1)} kWh` : "—", note: "每百公里，按电量变化估算" },
@@ -92,9 +98,13 @@ export function Statistics({ vehicles }: { vehicles: VehicleEntry[] }) {
   return <div className="statistics">
     {scope}
     <div className="timeline-filters-row" role="group" aria-label="统计时间">
-      {[null, ...years].map(value => <button key={value ?? "all"} type="button" aria-pressed={year === value}
-        className={"timeline-preset" + (year === value ? " active" : "")} onClick={() => setChosen(value)}>{value ? `${value} 年` : "全部"}</button>)}
+      {[null, ...Object.keys(RECENT), ...years].map(value => {
+        const active = value === (recent ? chosen : year);
+        return <button key={value ?? "all"} type="button" aria-pressed={active} className={"timeline-preset" + (active ? " active" : "")}
+          onClick={() => setChosen(value)}>{value === null ? "全部" : RECENT[value as keyof typeof RECENT] ?? `${value} 年`}</button>;
+      })}
     </div>
+    {recent && stats.months.some(row => row.parkingCost > 0) && <p className="stat-note">停车费只按月统计，没有算进{RECENT[chosen as keyof typeof RECENT]}。</p>}
     <dl className="stat-tiles">
       {tiles.map(tile => <div key={tile.label}><dt>{tile.label}</dt><dd>{tile.value}</dd><dd className="stat-note">{tile.note}</dd></div>)}
     </dl>
@@ -116,12 +126,12 @@ export function Statistics({ vehicles }: { vehicles: VehicleEntry[] }) {
     {shown.length > 1 && <section className="stat-chart stat-vehicles">
       <h2>按车辆</h2>
       <div><table>
-        <thead><tr>{["车辆", "换电", "充电", "补能费用", "行程里程", "里程增长"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
+        <thead><tr>{["车辆", "换电", "充电", "补能费用", "行程里程", ...(recent ? [] : ["里程增长"])].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
         <tbody>{shown.map(({ name, statistics }) => {
-          const row = periodTotal(statistics, year ?? "");
+          const row = periodTotal(statistics, period ?? "");
           const growth = odometerGrowth([statistics], year ?? "");
           return <tr key={name}><th scope="row">{name}</th><td>{number(row.swapCount)}</td><td>{number(row.chargeCount)}</td>
-            <td>{money(row.swapCost + row.chargeCost)}</td><td>{km(row.driveDistanceKm)}</td><td>{growth === null ? "—" : km(growth)}</td></tr>;
+            <td>{money(row.swapCost + row.chargeCost)}</td><td>{km(row.driveDistanceKm)}</td>{!recent && <td>{growth === null ? "—" : km(growth)}</td>}</tr>;
         })}</tbody>
       </table></div>
     </section>}
@@ -129,10 +139,10 @@ export function Statistics({ vehicles }: { vehicles: VehicleEntry[] }) {
     <details className="stat-table">
       <summary>查看数据表</summary>
       <div><table>
-        <thead><tr>{[year ? "月份" : "年份", "换电", "换电费用", "充电", "充电费用", "停车费", "行程", "行程里程"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
+        <thead><tr>{[recent ? "日期" : year ? "月份" : "年份", "换电", "换电费用", "充电", "充电费用", ...(recent ? [] : ["停车费"]), "行程", "行程里程"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
         <tbody>{buckets.map(row => <tr key={row.label}>
           <th scope="row">{row.label}</th><td>{number(row.swapCount)}</td><td>{money(row.swapCost)}</td><td>{number(row.chargeCount)}</td>
-          <td>{money(row.chargeCost)}</td><td>{money(row.parkingCost)}</td><td>{number(row.driveCount)}</td><td>{km(row.driveDistanceKm)}</td>
+          <td>{money(row.chargeCost)}</td>{!recent && <td>{money(row.parkingCost)}</td>}<td>{number(row.driveCount)}</td><td>{km(row.driveDistanceKm)}</td>
         </tr>)}</tbody>
       </table></div>
     </details>

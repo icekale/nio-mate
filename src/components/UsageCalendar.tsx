@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { DayStatistics, VehicleStatistics } from "../lib/statistics";
-import { dayText, heatLevel, monthWeeks, periodReview, shanghaiToday, shiftMonth, weeksBetween } from "../lib/usage";
+import { dayText, heatLevel, monthWeeks, periodReview, shanghaiToday, shiftMonth, weekOf, weeksBetween } from "../lib/usage";
 
 const METRICS = {
   distance: { label: "行驶里程", value: (row: DayStatistics) => row.driveDistanceKm, text: (value: number) => `${Math.round(value)} km` },
@@ -38,6 +38,8 @@ export function UsageCalendar({ stats, year }: { stats: VehicleStatistics; year:
   const weeks = weeksBetween(`${year}-01-01`, `${year}-12-31`);
   const today = shanghaiToday();
   const [previous, next] = [shiftMonth(month, -1), shiftMonth(month, 1)];
+  // 没有点选日期时，看这个月最近有记录的一周
+  const week = weekOf(day ?? (today.startsWith(month) ? today : inYear.filter(row => row.day.startsWith(month)).pop()?.day ?? `${month}-01`));
 
   return <section className="stat-chart usage">
     <header>
@@ -73,9 +75,10 @@ export function UsageCalendar({ stats, year }: { stats: VehicleStatistics; year:
             </button>
             : <span key={`gap-${i}`} />)}
         </div>
-        <p className="stat-note" role="status">{day ? `${dayName(day)}：${dayText(days.get(day))}` : "点选日期查看当天记录"}</p>
+        <p className="stat-note" role="status">{day ? `${dayName(day)}：${dayText(days.get(day))}` : "点选日期查看当天和那一周的记录"}</p>
       </div>
       <div>
+        <Review title={`${dayName(week.first)} – ${dayName(week.last)}一周回顾${today >= week.first && today <= week.last ? "（至今）" : ""}`} lines={periodReview(stats, week)} />
         <Review title={`${monthName(month)}回顾${today.startsWith(month) ? "（至今）" : ""}`} lines={periodReview(stats, month)} />
         <Review title={`${year} 年回顾${today.startsWith(year) ? "（至今）" : ""}`} lines={periodReview(stats, year)} />
       </div>

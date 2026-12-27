@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { DayStatistics, MonthStatistics } from "./statistics";
-import { comparedToDate, heatLevel, monthWeeks, periodReview, shanghaiToday, shiftMonth, weeksBetween } from "./usage";
+import { comparedToDate, heatLevel, monthWeeks, periodReview, shanghaiToday, shiftMonth, weekOf, weeksBetween } from "./usage";
 
 const month = (name: string, extra: Partial<MonthStatistics>): MonthStatistics => ({
   month: name, chargeCount: 0, chargeEnergyKwh: 0, chargeCost: 0, swapCount: 0, swapCost: 0, parkingCost: 0,
@@ -9,7 +9,10 @@ const month = (name: string, extra: Partial<MonthStatistics>): MonthStatistics =
   odometerStartKm: null, odometerEndKm: null, ...extra,
 });
 const day = (name: string, driveDistanceKm: number): DayStatistics =>
-  ({ day: name, chargeCount: 0, swapCount: 0, energyCost: 0, driveCount: 1, driveDistanceKm });
+  ({
+  day: name, chargeCount: 0, chargeEnergyKwh: 0, swapCount: 0, energyCost: 0, driveCount: 1, driveDistanceKm, driveMinutes: 0, driveEnergyKwh: 0,
+  longestDriveKm: driveDistanceKm,
+});
 const stats = {
   months: [
     month("2026-01", { swapCount: 1, swapCost: 90 }),
@@ -48,6 +51,17 @@ test("没过完的月份与上个月同样长的一段相比，没有从头记�
   // 二月没有 31 日，比到二月底
   assert.equal(comparedToDate({ ...running, days: [day("2026-02-01", 10), day("2026-02-28", 10), day("2026-03-30", 5)], bills: [] }, "2026-03", "2026-03-31"),
     "比上个月同期行驶少 15 km。");
+});
+
+test("一周的回顾跨月也算在一起，与上周比较", () => {
+  const week = weekOf("2026-03-01");
+  assert.deepEqual(week, { first: "2026-02-23", last: "2026-03-01" });
+  const running = { months: [], maintenance: [], bills: [], days: [day("2026-02-16", 10), day("2026-02-22", 40), day("2026-02-23", 30), day("2026-03-01", 50)] };
+  assert.deepEqual(periodReview(running, week, "2026-03-10"), [
+    "行驶 80 km，共 2 次；最长一次 50 km。", "开得最多的一天是 3 月 1 日，50 km。", "比上周行驶多 30 km。",
+  ]);
+  // 周二只与上周一、周二相比
+  assert.equal(periodReview(running, week, "2026-02-24").pop(), "比上周同期行驶多 20 km。");
 });
 
 test("calendar weeks start on Monday and cover leap years", () => {

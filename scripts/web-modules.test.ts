@@ -11,7 +11,7 @@ import {
   renderLegacyFallback,
   resolveRoute,
   type ApiFetch,
-  consumption, driveInsights, driveSpeeds, toCsv, type DriveLike } from "../apps/web/modules/core.js";
+  consumption, driveInsights, driveSpeeds, speedShares, toCsv, type DriveLike } from "../apps/web/modules/core.js";
 
 /* ---------- (a) resolveRoute ---------- */
 
@@ -453,6 +453,14 @@ test("行程速度按相邻采样计算，重复时间的采样不产生无穷�
   // 0.01 度纬度约 1.11 km，一分钟走完约 67 km/h
   const speeds = driveSpeeds([at(0, 31), at(1, 31.01), at(1, 31.01), at(3, 31.01)]);
   assert.deepEqual(speeds.map(row => [row.sampledAt / 60_000, Math.round(row.speed)]), [[0.5, 67], [2, 0]]);
+});
+
+test("速度分布按时间计算，不按采样次数", () => {
+  const at = (minute: number, lat: number) => ({ sampledAt: minute * 60_000, lat, lng: 121 });
+  // 堵了 6 分钟，然后约 67 km/h 开了 2 分钟
+  const shares = speedShares([at(0, 31), at(6, 31), at(7, 31.01), at(8, 31.02)]);
+  assert.deepEqual(shares.map(row => [row.label, row.minutes, row.share]), [["0–20", 6, 0.75], ["40–80", 2, 0.25]]);
+  assert.deepEqual(speedShares([at(0, 31)]), []);
 });
 
 test("行程看点只和自己的历史比较，数据不足时不下结论", () => {

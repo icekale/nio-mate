@@ -21,11 +21,25 @@ export interface MonthStatistics {
 export interface DayStatistics {
   day: string;
   chargeCount: number;
+  chargeEnergyKwh: number;
   swapCount: number;
   energyCost: number;
   driveCount: number;
   driveDistanceKm: number;
+  driveMinutes: number;
+  driveEnergyKwh: number;
+  longestDriveKm: number;
 }
+
+/** 连续的若干天，包含首尾 */
+export interface Span { first: string; last: string }
+/** 一年（`2026`）、一个月（`2026-10`）、连续的若干天，或全部（null） */
+export type Period = string | Span | null;
+
+export const shiftDay = (day: string, by: number) => new Date(Date.parse(`${day}T00:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10);
+
+export const inPeriod = (day: string, period: Period) => period === null
+  || (typeof period === "string" ? day.startsWith(period) : day >= period.first && day <= period.last);
 
 export interface VehicleStatistics {
   months: MonthStatistics[];
@@ -75,7 +89,7 @@ export interface Place {
 }
 
 export interface PeriodStatistics {
-  /** 选中年份时为 12 个月，全部时为每年一格 */
+  /** 选中年份时为 12 个月，若干天时为每天一格，全部时为每年一格 */
   buckets: Array<MonthStatistics & { label: string }>;
   total: MonthStatistics;
 }
@@ -112,10 +126,14 @@ export function combineStatistics(all: VehicleStatistics[]): VehicleStatistics {
     days.set(row.day, entry ? {
       day: row.day,
       chargeCount: entry.chargeCount + row.chargeCount,
+      chargeEnergyKwh: entry.chargeEnergyKwh + row.chargeEnergyKwh,
       swapCount: entry.swapCount + row.swapCount,
       energyCost: entry.energyCost + row.energyCost,
       driveCount: entry.driveCount + row.driveCount,
       driveDistanceKm: entry.driveDistanceKm + row.driveDistanceKm,
+      driveMinutes: entry.driveMinutes + row.driveMinutes,
+      driveEnergyKwh: entry.driveEnergyKwh + row.driveEnergyKwh,
+      longestDriveKm: Math.max(entry.longestDriveKm, row.longestDriveKm),
     } : row);
   }
   return {
@@ -163,9 +181,14 @@ export function statisticsYears(stats: VehicleStatistics): string[] {
   return [...new Set(stats.months.map(row => row.month.slice(0, 4)))].sort().reverse();
 }
 
-/** `prefix` 为 `2026` 或 `2026-10` */
-export function periodTotal(stats: VehicleStatistics, prefix: string): MonthStatistics {
-  return merge(prefix, stats.months.filter(row => row.month.startsWith(prefix)));
+/** 停车费和里程表只按月统计，连续若干天的合计里没有 */
+export function periodTotal(stats: VehicleStatistics, period: string | Span): MonthStatistics {
+  if (typeof period === "string") return merge(period, stats.months.filter(row => row.month.startsWith(period)));
+  const bills = stats.bills.filter(bill => inPeriod(bill.day, period));
+  const cost = (kind: EnergyBill["kind"]) => bills.reduce((sum, bill) => sum + (bill.kind === kind ? bill.cost ?? 0 : 0), 0);
+  const days = stats.days.filter(row => inPeriod(row.day, period))
+    .map(row => ({ ...row, month: row.day, swapCost: 0, chargeCost: 0, parkingCost: 0, odometerStartKm: null, odometerEndKm: null }));
+  return { ...merge(period.first, days), swapCost: cost("swap"), chargeCost: cost("charge") };
 }
 
 /** 按地点归类，去得多的在前 */
@@ -183,18 +206,25 @@ export function groupPlaces(bills: EnergyBill[]): Place[] {
   return [...places.values()].sort((a, b) => b.count - a.count || b.cost - a.cost);
 }
 
-export function periodStatistics(stats: VehicleStatistics, year: string | null): PeriodStatistics {
+export function periodStatistics(stats: VehicleStatistics, year: Period): PeriodStatistics {
+  if (year && typeof year !== "string") {
+    const buckets: PeriodStatistics["buckets"] = [];
+    for (let day = year.first; day <= year.last; day = shiftDay(day, 1)) {
+      buckets.push({ ...periodTotal(stats, { first: day, last: day }), label: `${Number(day.slice(5, 7))}/${Number(day.slice(8))}` });
+    }
+    return { buckets, total: periodTotal(stats, year) };
+  }
   const rows = stats.months.filter(row => !year || row.month.startsWith(year));
-  const inPeriod = (prefix: string) => merge(prefix, rows.filter(row => row.month.startsWith(prefix)));
+  const bucket = (prefix: string) => merge(prefix, rows.filter(row => row.month.startsWith(prefix)));
   const years = statisticsYears(stats).map(Number);
   const buckets = year
     ? Array.from({ length: 12 }, (_, i) => ({
-      ...inPeriod(`${year}-${String(i + 1).padStart(2, "0")}`), label: `${i + 1}月`,
+      ...bucket(`${year}-${String(i + 1).padStart(2, "0")}`), label: `${i + 1}月`,
     }))
     // 中间没有记录的年份也占一格，避免看起来是连续的
     : years.length ? Array.from({ length: years[0] - years[years.length - 1] + 1 }, (_, i) => {
       const label = String(years[years.length - 1] + i);
-      return { ...inPeriod(label), label };
+      return { ...bucket(label), label };
     }) : [];
   return {
     buckets,

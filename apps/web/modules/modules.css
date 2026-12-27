@@ -593,6 +593,14 @@ html.desktop { --font: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-se
 .map-legend .legend-item { font-size: .8125rem; }
 .drive-start-swatch { background: var(--brand); border-radius: 50%; }
 .drive-end-swatch { background: var(--swap); border-radius: 50%; }
+.speed-bar { display: flex; gap: 2px; height: 12px; margin: 8px 0 10px; }
+.speed-bar i { min-width: 3px; }
+.speed-bar i:first-child { border-radius: 4px 0 0 4px; }
+.speed-bar i:last-child { border-radius: 0 4px 4px 0; }
+.speed-bar i:only-child { border-radius: 4px; }
+.speed-list { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0 0 8px; padding: 0; list-style: none; font-size: .8125rem; }
+.speed-list li { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.speed-list small { color: var(--secondary); }
 .coord-list { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; color: var(--secondary); font-size: .8125rem; overflow-wrap: anywhere; }
 
 /* ---------- Vehicle states ---------- */
