@@ -6,7 +6,11 @@ import {
   consumption,
   createApi,
   driveInsights,
+  fromWorld,
+  metersToPixels,
   routeMap,
+  tilesFor,
+  toWorld,
   sameRoute,
   driveSpeeds,
   speedShares,
@@ -2209,6 +2213,88 @@ function tariffSummary(tariffs) {
       + period.start + '–' + period.end + ' ' + formatCost(period.costPerKwh))].join('；');
 }
 
+/** 拖动地图选位置：正中的圆点就是围栏中心，圆圈是半径。选好的坐标写进输入框，改输入框时地图跟着移动 */
+function locationPicker(latInput, lngInput, radiusInput) {
+  // 还没有坐标时显示全国
+  const view = { ...toWorld(35, 105), zoom: 4 };
+  const images = new Map();
+  const tiles = make('div', { class: 'pick-tiles', 'aria-hidden': 'true' });
+  const ring = make('i', { class: 'pick-ring', 'aria-hidden': 'true' });
+  const zoomButton = (text, label, by) => make('button', { type: 'button', class: 'btn', text, 'aria-label': label, on: { click: () => zoom(by) } });
+  const map = make('div', { class: 'pick-map', tabindex: '0', role: 'group', 'aria-label': '在地图上选择围栏中心，可以拖动，或按方向键移动' },
+    tiles, ring, make('i', { class: 'pick-pin', 'aria-hidden': 'true' }),
+    make('div', { class: 'pick-zoom' }, zoomButton('+', '放大', 1), zoomButton('−', '缩小', -1)),
+    make('small', { text: '© 高德地图' }));
+
+  const draw = () => {
+    const [width, height, size] = [map.clientWidth, map.clientHeight, 256 * 2 ** view.zoom];
+    const used = new Set();
+    for (const { x, y, url } of tilesFor(view.x * size - width / 2, view.y * size - height / 2, width, height, view.zoom)) {
+      used.add(url);
+      if (!images.has(url)) {
+        images.set(url, make('img', { src: url, alt: '', draggable: 'false' }));
+        tiles.append(images.get(url));
+      }
+      images.get(url).style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
+    }
+    for (const [url, image] of images) if (!used.has(url)) { image.remove(); images.delete(url); }
+    const radius = Number(radiusInput.value);
+    const across = radius > 0 && latInput.value ? 2 * metersToPixels(radius, fromWorld(view.x, view.y).lat, view.zoom) : 0;
+    ring.style.width = ring.style.height = across + 'px';
+  };
+  const zoom = by => { view.zoom = Math.max(4, Math.min(18, view.zoom + by)); draw(); };
+  const move = (dx, dy) => {
+    const size = 256 * 2 ** view.zoom;
+    view.x += dx / size;
+    view.y += dy / size;
+    const { lat, lng } = fromWorld(view.x, view.y);
+    latInput.value = lat.toFixed(6);
+    lngInput.value = lng.toFixed(6);
+    draw();
+  };
+  const show = () => {
+    const [lat, lng] = [latInput, lngInput].map(input => input.value.trim() === '' ? NaN : Number(input.value));
+    if (!(Math.abs(lat) <= 85 && Math.abs(lng) <= 180)) return;
+    Object.assign(view, toWorld(lat, lng));
+    if (view.zoom < 10) view.zoom = 16;
+    draw();
+  };
+
+  let drag = null;
+  map.addEventListener('pointerdown', event => {
+    if (event.button || event.target.closest('button')) return;
+    drag = { x: event.clientX, y: event.clientY, moved: false };
+    map.setPointerCapture(event.pointerId);
+  });
+  map.addEventListener('pointermove', event => {
+    if (!drag) return;
+    const [dx, dy] = [drag.x - event.clientX, drag.y - event.clientY];
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    drag = { x: event.clientX, y: event.clientY, moved: true };
+    move(dx, dy);
+  });
+  map.addEventListener('pointerup', event => {
+    // 没有拖动就是点选，把点到的位置移到正中
+    if (drag && !drag.moved) {
+      const box = map.getBoundingClientRect();
+      move(event.clientX - box.left - box.width / 2, event.clientY - box.top - box.height / 2);
+    }
+    drag = null;
+  });
+  map.addEventListener('pointercancel', () => { drag = null; });
+  map.addEventListener('keydown', event => {
+    const step = { ArrowLeft: [-40, 0], ArrowRight: [40, 0], ArrowUp: [0, -40], ArrowDown: [0, 40] }[event.key];
+    if (!step || event.target !== map) return;
+    event.preventDefault();
+    move(...step);
+  });
+  for (const input of [latInput, lngInput]) input.addEventListener('input', show);
+  radiusInput.addEventListener('input', draw);
+  new ResizeObserver(draw).observe(map);
+  show();
+  return { node: map, show };
+}
+
 async function renderGeofencesPage(ctx) {
   const alertEl = alertBox();
   const noticeEl = noticeBox();
@@ -2284,7 +2370,7 @@ async function renderGeofencesPage(ctx) {
     });
     const radiusInput = make('input', {
       type: 'number', name: 'radiusM', step: 'any', required: true, inputmode: 'decimal',
-      value: fence?.radiusM ?? '', placeholder: '如 200',
+      value: fence?.radiusM ?? '200', placeholder: '如 200',
     });
     const kwhInput = make('input', {
       type: 'number', name: 'costPerKwh', step: '0.01', min: '0', max: '100000',
@@ -2302,6 +2388,7 @@ async function renderGeofencesPage(ctx) {
       name: 'notes', maxlength: '500', rows: '3', placeholder: '可选备注，最多 500 字',
     });
     notesInput.value = fence?.notes || '';
+    const picker = locationPicker(latInput, lngInput, radiusInput);
     const tariffs = tariffEditor(fence?.tariffs);
     const parking = parkingEditor(fence?.parking);
     const notifyInput = make('input', { type: 'checkbox', name: 'notify' });
@@ -2357,6 +2444,8 @@ async function renderGeofencesPage(ctx) {
         });
       } },
     },
+      picker.node,
+      make('p', { class: 'field-hint', text: '拖动或点选地图，让圆点落在围栏中心；圆圈是围栏范围。' }),
       make('div', { class: 'form-grid' },
         field('名称', nameInput),
         field('纬度（WGS-84）', latInput, '-90 到 90'),
@@ -2390,6 +2479,14 @@ async function renderGeofencesPage(ctx) {
     activeDialog = dialog;
     dialog.showModal();
     nameInput.focus();
+    // 新围栏从最近的停车地点开始选，读不到时从全国地图开始
+    if (!editing) api('/api/places').then(({ history }) => {
+      const last = history.places.reduce((latest, place) => !latest || place.lastAt > latest.lastAt ? place : latest, null);
+      if (!last || latInput.value || lngInput.value) return;
+      latInput.value = last.lat.toFixed(6);
+      lngInput.value = last.lng.toFixed(6);
+      picker.show();
+    }).catch(() => {});
   }
 
   function openDeleteDialog(fence) {

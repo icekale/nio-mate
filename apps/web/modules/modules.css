@@ -741,6 +741,16 @@ html.desktop { --font: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-se
 .modal-head h2 { margin: 0; }
 .modal-head .btn.ghost { padding-inline: 10px; }
 .dialog-form { margin-top: 14px; }
+.pick-map { position: relative; height: 240px; overflow: hidden; border: 1px solid var(--divider); border-radius: 10px; background: #f2f0ea; cursor: grab; touch-action: none; user-select: none; }
+.pick-map + .field-hint { margin: 8px 0 14px; }
+.pick-map:active { cursor: grabbing; }
+.pick-tiles img { position: absolute; top: 0; left: 0; width: 256px; height: 256px; max-width: none; pointer-events: none; }
+.pick-map :is(.pick-ring, .pick-pin) { position: absolute; top: 50%; left: 50%; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+.pick-ring { border: 2px solid #2563eb; background: rgb(37 99 235 / 14%); }
+.pick-pin { width: 14px; height: 14px; border: 3px solid #fff; background: #2563eb; box-shadow: 0 1px 4px rgb(0 0 0 / 45%); }
+.pick-zoom { position: absolute; top: 8px; right: 8px; display: grid; gap: 6px; }
+.pick-zoom .btn { width: 36px; min-height: 36px; padding: 0; font-size: 18px; }
+.pick-map small { position: absolute; right: 6px; bottom: 4px; padding: 0 4px; border-radius: 4px; color: #333; background: rgb(255 255 255 / 75%); font-size: .6875rem; }
 .dialog-form > p { margin-top: 10px; }
 .form-grid {
   display: grid;
