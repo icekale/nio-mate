@@ -220,7 +220,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 语义：
 
 - `recordVehicleLog(pos)` 将 `profile` 缺省为 `"local"`，按 `(profile, vehicle_id, sampled_at)` `INSERT OR REPLACE` 写入本行，然后立即执行 `rebuildDerived(profile, vehicle_id)`：从该作用域全部 `positions`（按 `sampled_at ASC`）重建 `drives`、`vehicle_states`、`software_updates`（先 `DELETE` 该作用域的三张派生表再 `INSERT OR REPLACE`）。因此每次新采样都会全量重建该作用域的派生表，派生表不是增量更新。
-- `stateOfPosition` 映射（优先级从高到低）：`vehicle_state = 4` → `swap`；否则 `charge_state = 1` 或 `vehicle_state = 3` → `charging`；否则 `vehicle_state = 1` → `driving`；其余 → `parked`。
+- `stateOfPosition` 映射（优先级从高到低）：`vehicle_state = 4` → `swap`；否则 `charge_state = 1`，或 `vehicle_state = 3` 且（`charging_power_w > 0` 或没有 `charge_state`）→ `charging`；否则 `vehicle_state = 1` → `driving`；其余 → `parked`。
 - GPS 有效性（`isValidGps` / `validGpsPair`）：`lat`、`lng` 均非 NULL 且有限，并且 `Math.abs(lat) >= 0.01 || Math.abs(lng) >= 0.01`；`(0, 0)` 等近零坐标视为无效。
 - 字段集合在 v1 冻结为现有列表（含 `charge_state`、`charging_power_w`），不保存速度、海拔、电压、电流、相数、充入电量等字段；`drives` 的速度由 GPS 位移与采样间隔估算。
 - 本表在 v1 **没有自动清理**（见第 6 节）。
@@ -232,8 +232,8 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | 1 | `id` | TEXT | PRIMARY KEY | `drive:${profile}:${vehicleId}:${start_at}` |
 | 2 | `profile` | TEXT | NOT NULL | canonical profile |
 | 3 | `vehicle_id` | TEXT | NOT NULL | canonical vehicle_id |
-| 4 | `start_at` | INTEGER | NOT NULL | 行程首个 driving 采样时间 |
-| 5 | `end_at` | INTEGER | NOT NULL | 行程最后一个 driving 采样时间 |
+| 4 | `start_at` | INTEGER | NOT NULL | 行程首个 driving 采样时间；行程 id 由它组成 |
+| 5 | `end_at` | INTEGER | NOT NULL | 行程后第一个停车采样的时间；它晚于最后一个 driving 采样 15 分钟以上时取后者 |
 | 6 | `start_lat` | REAL | 可空 | 首采样纬度（原值，可能为无效 GPS 坐标） |
 | 7 | `start_lng` | REAL | 可空 | 首采样经度 |
 | 8 | `end_lat` | REAL | 可空 | 末采样纬度 |
@@ -258,12 +258,13 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 
 - 按 `ts` 升序排列；只有 `vehicleState === 1` 的连续采样进入当前行程（直接判断原始码，不用 `stateOfPosition`）；任何非 `vehicleState === 1` 的采样立即 flush 当前行程。
 - 相邻 driving 采样间隔严格大于 `EDGE_GAP_MS = 2 * 60 * 60 * 1000`（7,200,000 ms，2 小时）时切分新行程；恰好 2 小时不切分。
-- flush 时行程至少要有 2 个采样；首尾采样分别作为起止边界。
-- 距离：仅在有效 GPS 点之间用 haversine 计算，地球半径 6,371,000 m；累加条件为 `meters === 0 || dist >= MIN_MOVE_METERS`（`MIN_MOVE_METERS = 80` m），即累计里程仍为 0 时当前段总是计入，此后每段位移 `>= 80` m 才累加；`distance_km = meters / 1000`，保留 2 位小数。
-- 行程接受条件：`distance_km >= 0.08`（源码字面量 `0.08` km，非命名常量）**或** `durationMs > 0`（`last.ts - first.ts`）。
+- 起止边界取行程前后紧邻的非 driving 采样，规则见 [ADR 0018](../adr/0018-trips-from-odometer.md)：间隔不超过 2 小时，或里程表之差不超过 10 km；行程前的采样还要求里程表已经增加。没有这样的采样时取首尾 driving 采样。只有 1 个 driving 采样也可以成为行程。
+- 电量和续航同样取自边界采样；边界一侧的电量显示中间补过能时，改用相邻的 driving 采样。
+- 距离：仅在有效 GPS 点之间用 haversine 计算，地球半径 6,371,000 m；累加条件为 `meters === 0 || dist >= MIN_MOVE_METERS`（`MIN_MOVE_METERS = 80` m），即累计里程仍为 0 时当前段总是计入，此后每段位移 `>= 80` m 才累加；`distance_km` 取 `meters / 1000` 与里程表之差中较大的一个，保留 2 位小数。
+- 行程接受条件：`distance_km >= 0.08`（源码字面量 `0.08` km，非命名常量）**或** 至少 2 个 driving 采样且 `durationMs > 0`（`end_at - start_at`）。
 - `duration_min = Math.max(1, Math.round(durationMs / 60000))`。
 - 耗电估算：仅当 `start.soc !== null && end.soc !== null && start.soc > end.soc` 时 `energy_kwh = round2(((start.soc - end.soc) / 100) * usableKwh)`，否则 NULL。`usableKwh` 取 `car_settings.usableKwh ?? DEFAULT_USABLE_KWH`（`rebuildDerived` 传入；缺省 75）。
-- 最大速度：遍历有效 GPS 相邻点，`dt > 0` 时取 `(dist / dt) * 3600` 的最大值，保留 1 位小数；无正值时为 NULL。平均速度：`durationMs > 0 ? round2(distance_km / (durationMs / 3600000)) : null`。
+- 最大速度：遍历有效 GPS 相邻点，`dt > 0` 时取 `(dist / dt) * 3600` 的最大值，保留 1 位小数；无正值时为 NULL。平均速度：`distance_km` 减去 `start_at` 之前和 `end_at` 之后的里程，再除以时长。最高速度不低于平均速度。只有 1 个 driving 采样时两者都为 NULL。
 - 写入：`rebuildDerived` 每个作用域全量重建时 `INSERT OR REPLACE`。
 
 ### 4.8 `vehicle_states`

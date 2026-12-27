@@ -42,9 +42,10 @@ fn reading_number(value: Option<&Value>) -> Option<f64> {
 fn reading_flag(value: Option<&Value>) -> Option<bool> {
     match value {
         Some(Value::Bool(value)) => Some(*value),
-        Some(Value::Number(value)) => match value.as_i64() {
-            Some(1) => Some(true),
-            Some(0) => Some(false),
+        // NIO sends these as 1 or as 1.0.
+        Some(Value::Number(value)) => match value.as_f64() {
+            Some(1.0) => Some(true),
+            Some(0.0) => Some(false),
             _ => None,
         },
         _ => None,

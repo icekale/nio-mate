@@ -19,7 +19,7 @@ Accepted（已裁决并落盘），Phase 1 写入契约并冻结。基线为阶�
 2. **版本**：`PRAGMA user_version = 1`，实现常量 `SCHEMA_VERSION = 1`（`scripts/analytics-store.ts`）。空库、现有 v0 `nio-mate.db`、旧 `nio-dash.db` 三个起点走幂等 v0 → v1（建表 / 校验 + 版本戳），`user_version > 1` 不降级；任何 schema 变更按 [sqlite.md](../contracts/sqlite.md) §2.3 执行（ADR + 版本递增 + 迁移 + 影子测试 + 更新契约与 DDL）。
 3. **`vehicle_states` 语义**：状态取值为 `driving` / `charging` / `parked` / `swap`，由 `stateOfPosition`（`scripts/vehicle-log.ts`）按优先级映射：
    - `vehicleState === 4` → `swap`；
-   - 否则 `chargeState === 1 || vehicleState === 3` → `charging`；
+   - 否则 `chargeState === 1 || vehicleState === 3` → `charging`（由 [ADR 0018](0018-trips-from-odometer.md) 修订）；
    - 否则 `vehicleState === 1` → `driving`；
    - 其余 → `parked`。
 

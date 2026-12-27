@@ -338,7 +338,7 @@ fn read_vehicle_state(data_dir: &std::path::Path, now: i64) -> Option<i64> {
     let json: Value = serde_json::from_str(&text).ok()?;
     let state = json
         .pointer("/data/status/exterior_status/vehicle_state")
-        .and_then(Value::as_i64)?;
+        .and_then(Value::as_f64)? as i64; // NIO sends 1.0
     let sampled_at = persist::reading_from_payload(&json)["sampledAt"].as_i64();
     let stale = sampled_at.is_some_and(|at| now - at > 30 * 60_000);
     (!stale || !nio_fetch::poll::is_driving_vehicle_state(Some(state))).then_some(state)
@@ -348,7 +348,8 @@ fn read_fota(data_dir: &std::path::Path) -> Option<i64> {
     let text = std::fs::read_to_string(data_dir.join("vehicle.json")).ok()?;
     let json: Value = serde_json::from_str(&text).ok()?;
     json.pointer("/data/status/fota_status/fota_status")
-        .and_then(Value::as_i64)
+        .and_then(Value::as_f64)
+        .map(|status| status as i64)
 }
 
 fn last_success(data_dir: &std::path::Path, name: &str) -> Option<i64> {
@@ -1401,7 +1402,7 @@ mod tests {
     fn a_car_that_lost_its_signal_is_not_polled_as_driving() {
         let root = test_root("stale-driving");
         let now = 1_800_000_000_000_i64;
-        let write = |state: i64, age_min: i64| {
+        let write = |state: f64, age_min: i64| {
             let sample = (now - age_min * 60_000) / 1000;
             let payload = serde_json::json!({"data": {"status": {
                 "soc_status": {"sample_time": sample},
@@ -1409,11 +1410,11 @@ mod tests {
             }}});
             std::fs::write(root.join("vehicle.json"), payload.to_string()).unwrap();
         };
-        write(1, 2);
+        write(1.0, 2);
         assert_eq!(read_vehicle_state(&root, now), Some(1));
-        write(1, 45);
+        write(1.0, 45);
         assert_eq!(read_vehicle_state(&root, now), None);
-        write(2, 600);
+        write(2.0, 600);
         assert_eq!(read_vehicle_state(&root, now), Some(2));
         std::fs::remove_dir_all(root).unwrap();
     }

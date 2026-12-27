@@ -24,13 +24,13 @@ fn a_drive_sampled_every_minute_is_recorded_without_flooding_history() {
 
     let drives = store.list_drives("p1", "v1", None).unwrap();
     assert_eq!(drives.len(), 1);
-    assert_eq!(drives[0].duration_min, 11);
-    assert!((12.0..12.5).contains(&drives[0].distance_km));
+    assert_eq!(drives[0].duration_min, 12);
+    assert!((14.0..14.5).contains(&drives[0].distance_km));
     let detail = store
         .get_drive_detail("p1", "v1", &drives[0].id)
         .unwrap()
         .unwrap();
-    assert_eq!(detail.positions.len(), 12);
+    assert_eq!(detail.positions.len(), 13);
 
     let history: Vec<Value> =
         serde_json::from_str(&std::fs::read_to_string(dir.join("history.json")).unwrap()).unwrap();

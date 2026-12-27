@@ -58,13 +58,13 @@ fn statistics_group_one_vehicle_by_shanghai_month() {
     assert_eq!((march.swap_count, march.swap_cost), (2, 80.0));
     assert_eq!((march.charge_count, march.charge_cost), (2, 12.5));
     assert_eq!(march.charge_energy_kwh, 41.0);
-    assert_eq!((march.drive_count, march.drive_minutes), (1, 10));
-    assert!((11.0..11.3).contains(&march.drive_distance_km));
+    assert_eq!((march.drive_count, march.drive_minutes), (1, 11));
+    assert!((13.3..13.4).contains(&march.drive_distance_km));
     assert_eq!(
         (march.odometer_start_km, march.odometer_end_km),
         (Some(1000.0), Some(1012.0))
     );
-    assert!((11.0..11.3).contains(&march.longest_drive_km));
+    assert!((13.3..13.4).contains(&march.longest_drive_km));
     let days: Vec<_> = stats
         .days
         .iter()

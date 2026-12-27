@@ -994,11 +994,13 @@ impl DaemonWorkspace {
             &env,
             exterior
                 .and_then(|e| e.get("vehicle_state"))
-                .and_then(Value::as_i64),
+                .and_then(Value::as_f64)
+                .map(|state| state as i64),
             status
                 .and_then(|s| s.get("fota_status"))
                 .and_then(|f| f.get("fota_status"))
-                .and_then(Value::as_i64),
+                .and_then(Value::as_f64)
+                .map(|status| status as i64),
             now,
             offset,
         );

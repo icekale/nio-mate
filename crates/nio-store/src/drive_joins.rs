@@ -53,7 +53,7 @@ impl Store {
         }
         let charges: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM energy_sessions WHERE profile = ?1 AND vehicle_id = ?2
-               AND start_at < ?4 AND COALESCE(end_at, start_at) > ?3",
+               AND start_at < ?4 AND COALESCE(end_at, start_at) >= ?3",
             params![profile, vehicle_id, before.end_at, start_at],
             |row| row.get(0),
         )?;

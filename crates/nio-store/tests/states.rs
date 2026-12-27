@@ -87,6 +87,7 @@ fn a_battery_of_another_size_counts_from_the_day_it_was_fitted() {
     for start in [NOON, NOON + 2 * day] {
         record(&store, start, 1.0, 31.0, 80.0, 100.0);
         record(&store, start + HOUR, 1.0, 31.2, 70.0, 130.0);
+        record(&store, start + HOUR + 60_000, 2.0, 31.2, 70.0, 130.0);
         record(&store, start + 2 * HOUR, 3.0, 31.2, 50.0, 130.0);
         record(&store, start + 2 * HOUR + 60_000, 3.0, 31.2, 60.0, 130.0);
         record(&store, start + 3 * HOUR, 2.0, 31.2, 60.0, 130.0);
@@ -181,7 +182,7 @@ fn joined_drives_stay_joined_as_new_samples_arrive_and_can_be_taken_apart() {
     let drive = &joined.drive;
     assert!(joined.joined && drives().len() == 2);
     assert_eq!((drive.start_soc, drive.end_soc), (Some(80.0), Some(71.0)));
-    assert_eq!((drive.duration_min, drive.end_mileage), (60, Some(124.0)));
+    assert_eq!((drive.duration_min, drive.end_mileage), (70, Some(124.0)));
     // 4 % and 4 % of 75 kWh; what was lost during the stop is not driving.
     assert_eq!(drive.energy_kwh, Some(6.0));
     assert!(drive.distance_km > 22.0);
@@ -189,5 +190,40 @@ fn joined_drives_stay_joined_as_new_samples_arrive_and_can_be_taken_apart() {
     assert!(store.split_drive("p", "v", &ids[2], NOON).unwrap());
     let apart: Vec<_> = drives().into_iter().map(|d| d.drive.id).collect();
     assert_eq!(apart, ids);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_car_that_only_parks_is_not_recorded_as_charging() {
+    let (store, dir) = store("parks");
+    let row = |minute: i64, state: f64, charge: f64| {
+        let position = json!({
+            "profile": "p", "vehicleId": "v", "ts": NOON + minute * 60_000, "soc": 93.5,
+            "mileage": 100.0, "vehicleState": state, "chargeState": charge, "chargingPowerW": 0.0,
+        });
+        let position = serde_json::from_value(position).unwrap();
+        store.record_vehicle_log(&position).unwrap();
+    };
+    row(0, 3.0, 0.0);
+    row(60, 2.0, 1.0);
+    // What an earlier version made of the first sample, once left alone and once with a note.
+    for (id, note) in [("old", None), ("kept", Some("note"))] {
+        let insert = "INSERT INTO energy_sessions (id, profile, vehicle_id, kind, source, start_at,
+            end_at, notes, created_at, updated_at) VALUES (?1, 'p', 'v', 'charge', 'positions', ?2, ?2, ?3, 0, 0)";
+        store
+            .connection()
+            .execute(insert, (id, NOON, note))
+            .unwrap();
+    }
+    store
+        .sync_energy_from_positions("p", "v", None, NOON)
+        .unwrap();
+    let sessions = store.list_energy_sessions("p", "v", None).unwrap().sessions;
+    let ids: Vec<_> = sessions.iter().map(|charge| charge.id.as_str()).collect();
+    let real = format!("charge:p:v:{}", NOON + HOUR);
+    assert_eq!(ids, [real.as_str(), "kept"]);
+    let states = store.list_vehicle_states("p", "v", None).unwrap();
+    let states: Vec<_> = states.iter().map(|state| state.state.as_str()).collect();
+    assert_eq!(states, ["parked", "charging"]);
     std::fs::remove_dir_all(dir).unwrap();
 }

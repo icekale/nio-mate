@@ -53,7 +53,7 @@ fn stays_are_grouped_into_places_with_the_routes_between_them() {
         .iter()
         .map(|route| (route.from, route.to, route.count, route.average_minutes))
         .collect();
-    assert_eq!(routes, [(0, 1, 2, 19), (1, 0, 2, 19)]);
+    assert_eq!(routes, [(0, 1, 2, 20), (1, 0, 2, 20)]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

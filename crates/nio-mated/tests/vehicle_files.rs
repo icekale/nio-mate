@@ -256,3 +256,18 @@ fn charging_details_outlive_the_raw_snapshots() {
     assert_eq!(count(kept), 1);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// NIO sends flags as 1.0; the web home page showed doors and windows as unknown.
+#[test]
+fn doors_reported_as_decimals_reach_the_home_page() {
+    let payload = json!({"data": {"status": {
+        "door_status": {"vehicle_lock_status": 1.0, "tailgate_ajar_status": 1.0,
+            "engine_hood_ajar_status": 0.0, "door_ajar_front_left_status": 1.0,
+            "door_ajar_front_right_status": 1, "door_ajar_rear_left_status": 0.0},
+    }}});
+    let reading = nio_mated::persist::reading_from_payload(&payload);
+    assert_eq!(reading["locked"], true);
+    assert_eq!(reading["trunkClosed"], true);
+    assert_eq!(reading["hoodClosed"], false);
+    assert_eq!(reading["doorsClosed"], json!([true, true, false, null]));
+}
