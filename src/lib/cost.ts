@@ -1,3 +1,4 @@
+import { fixedStart, fixedTotal, KIND_NAMES, type FixedCost } from "./fixed-costs";
 import { inPeriod, type EnergyBill, type Period, type VehicleStatistics } from "./statistics";
 import { shanghaiToday } from "./usage";
 
@@ -8,7 +9,7 @@ const sum = (bills: EnergyBill[]) => bills.reduce((total, bill) => total + (bill
 export interface CostReview {
   /** 没有任何已知费用时为 null，与 ¥0 不同 */
   total: number | null;
-  parts: Array<{ name: string; tone: "swap" | "charge" | "service" | "parking"; cost: number }>;
+  parts: Array<{ name: string; tone: "swap" | "charge" | "service" | "parking" | FixedCost["kind"]; cost: number }>;
   /** 没有费用记录、因而未计入合计的次数 */
   missing: number;
   /** 期间没有填写费用的维保次数，同样未计入 */
@@ -21,7 +22,7 @@ export interface CostReview {
   change: { since: string; difference: number; percent: number } | null;
 }
 
-/** 一年（`2026`）、连续若干天或全部时间（null）的实录支出；停车费只按月统计，若干天的支出里没有 */
+/** 一年（`2026`）、连续若干天或全部时间（null）的支出，固定支出按天分摊到今天；停车费只按月统计，若干天的支出里没有 */
 export function costReview(stats: VehicleStatistics, period: Period, today = shanghaiToday()): CostReview {
   const year = typeof period === "string" ? period : null;
   const span = typeof period === "string" ? { first: `${period}-01-01`, last: `${period}-12-31` } : period;
@@ -35,15 +36,22 @@ export function costReview(stats: VehicleStatistics, period: Period, today = sha
   const visits = stats.maintenance.filter(visit => inPeriod(visit.day, period));
   const priced = visits.filter(visit => visit.cost !== null);
   const service = priced.reduce((total, visit) => total + visit.cost!, 0);
+  // 固定支出不受第一次补能的日期限制，提车那天就开始算
+  const [from, to] = [span?.first ?? "0000-01-01", last];
+  const entered = stats.fixedCosts?.costs ?? [];
+  const fixed = (["battery", "insurance", "other"] as const)
+    .map(kind => ({ name: KIND_NAMES[kind], tone: kind, cost: fixedTotal(entered.filter(cost => cost.kind === kind), from, to) }));
+  const fixedCost = fixed.reduce((total, part) => total + part.cost, 0);
   const parts: CostReview["parts"] = [
+    ...fixed,
     { name: "换电", tone: "swap", cost: sum(known.filter(bill => bill.kind === "swap")) },
     { name: "充电", tone: "charge", cost: sum(known.filter(bill => bill.kind === "charge")) },
     { name: "维保", tone: "service", cost: service },
     { name: "停车", tone: "parking", cost: parking },
   ];
-  const total = known.length || priced.length || parking ? sum(known) + service + parking : null;
-  // 维保可能早于第一次补能，平均每月从最早的一笔支出算起
-  const earliest = priced.map(visit => visit.day).reduce((a, b) => a < b ? a : b, first);
+  const total = known.length || priced.length || parking || fixedCost ? sum(known) + service + parking + fixedCost : null;
+  // 维保和固定支出可能早于第一次补能，平均每月从最早的一笔支出算起
+  const earliest = [...priced.map(visit => visit.day), fixedStart(entered, from, to) ?? first].reduce((a, b) => a < b ? a : b, first);
   const days = daysBetween(earliest, last);
 
   const driven = stats.days.filter(row => row.driveCount && row.day >= first && row.day <= last);

@@ -1,3 +1,4 @@
+import { fixedTotal, type FixedCosts } from "./fixed-costs";
 import { localFetch } from "./local-api";
 
 export interface MonthStatistics {
@@ -38,6 +39,8 @@ export type Period = string | Span | null;
 
 export const shiftDay = (day: string, by: number) => new Date(Date.parse(`${day}T00:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10);
 
+const monthEnd = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10);
+
 export const inPeriod = (day: string, period: Period) => period === null
   || (typeof period === "string" ? day.startsWith(period) : day >= period.first && day <= period.last);
 
@@ -48,6 +51,8 @@ export interface VehicleStatistics {
   bills: EnergyBill[];
   /** 已完成的维保，新的在前 */
   maintenance: MaintenanceRecord[];
+  /** 车主填写的租金、保险等；旧版服务器没有 */
+  fixedCosts?: FixedCosts;
 }
 
 export interface MaintenanceRecord {
@@ -90,7 +95,7 @@ export interface Place {
 
 export interface PeriodStatistics {
   /** 选中年份时为 12 个月，若干天时为每天一格，全部时为每年一格 */
-  buckets: Array<MonthStatistics & { label: string }>;
+  buckets: Array<MonthStatistics & { label: string; fixedCost: number }>;
   total: MonthStatistics;
 }
 
@@ -142,6 +147,7 @@ export function combineStatistics(all: VehicleStatistics[]): VehicleStatistics {
     days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)),
     bills: all.flatMap(stats => stats.bills).sort((a, b) => a.day.localeCompare(b.day)),
     maintenance: all.flatMap(stats => stats.maintenance).sort((a, b) => b.day.localeCompare(a.day)),
+    fixedCosts: { pickedUp: null, costs: all.flatMap(stats => stats.fixedCosts?.costs ?? []) },
   };
 }
 
@@ -176,9 +182,14 @@ function merge(month: string, rows: MonthStatistics[]): MonthStatistics {
   };
 }
 
-/** 有数据的年份，新的在前 */
-export function statisticsYears(stats: VehicleStatistics): string[] {
-  return [...new Set(stats.months.map(row => row.month.slice(0, 4)))].sort().reverse();
+/** 有数据的年份，新的在前；给出 `today` 时也算上只有固定支出的年份 */
+export function statisticsYears(stats: VehicleStatistics, today?: string): string[] {
+  const years = new Set(stats.months.map(row => row.month.slice(0, 4)));
+  for (const cost of today ? stats.fixedCosts?.costs ?? [] : []) {
+    const last = cost.per === "once" && cost.to === null ? cost.from : cost.to ?? today!;
+    for (let year = Number(cost.from.slice(0, 4)); year <= Number((last < today! ? last : today!).slice(0, 4)); year++) years.add(String(year));
+  }
+  return [...years].sort().reverse();
 }
 
 /** 停车费和里程表只按月统计，连续若干天的合计里没有 */
@@ -206,17 +217,22 @@ export function groupPlaces(bills: EnergyBill[]): Place[] {
   return [...places.values()].sort((a, b) => b.count - a.count || b.cost - a.cost);
 }
 
-export function periodStatistics(stats: VehicleStatistics, year: Period): PeriodStatistics {
+/** `today` 是固定支出算到的那天；不给就不算固定支出 */
+export function periodStatistics(stats: VehicleStatistics, year: Period, today = ""): PeriodStatistics {
+  const fixed = (first: string, last: string) => today ? fixedTotal(stats.fixedCosts?.costs ?? [], first, last < today ? last : today) : 0;
   if (year && typeof year !== "string") {
     const buckets: PeriodStatistics["buckets"] = [];
     for (let day = year.first; day <= year.last; day = shiftDay(day, 1)) {
-      buckets.push({ ...periodTotal(stats, { first: day, last: day }), label: `${Number(day.slice(5, 7))}/${Number(day.slice(8))}` });
+      buckets.push({ ...periodTotal(stats, { first: day, last: day }), fixedCost: fixed(day, day), label: `${Number(day.slice(5, 7))}/${Number(day.slice(8))}` });
     }
     return { buckets, total: periodTotal(stats, year) };
   }
   const rows = stats.months.filter(row => !year || row.month.startsWith(year));
-  const bucket = (prefix: string) => merge(prefix, rows.filter(row => row.month.startsWith(prefix)));
-  const years = statisticsYears(stats).map(Number);
+  const bucket = (prefix: string) => ({
+    ...merge(prefix, rows.filter(row => row.month.startsWith(prefix))),
+    fixedCost: prefix.length === 4 ? fixed(`${prefix}-01-01`, `${prefix}-12-31`) : fixed(`${prefix}-01`, monthEnd(prefix)),
+  });
+  const years = statisticsYears(stats, today).map(Number);
   const buckets = year
     ? Array.from({ length: 12 }, (_, i) => ({
       ...bucket(`${year}-${String(i + 1).padStart(2, "0")}`), label: `${i + 1}月`,

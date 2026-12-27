@@ -3,8 +3,10 @@ import {
   axisTicks, combineStatistics, groupPlaces, inPeriod, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type VehicleEntry,
 } from "../lib/statistics";
 import { costReview } from "../lib/cost";
+import { fixedPerKm } from "../lib/fixed-costs";
 import { lastDays, shanghaiToday } from "../lib/usage";
 import { CostReview, Places } from "./CostReview";
+import { FixedCosts } from "./FixedCosts";
 import { UsageCalendar } from "./UsageCalendar";
 
 const number = (value: number, digits = 0) => value.toLocaleString("zh-CN", { maximumFractionDigits: digits });
@@ -14,7 +16,7 @@ const km = (value: number) => `${number(value)} km`;
 
 const RECENT = { "7": "近 7 天", "30": "近 30 天" };
 
-interface Series { name: string; tone: "charge" | "swap" | "drive"; values: number[] }
+interface Series { name: string; tone: "charge" | "swap" | "drive" | "battery"; values: number[] }
 
 function ColumnChart({ title, labels, series, format }: {
   title: string; labels: string[]; series: Series[]; format: (value: number) => string;
@@ -58,21 +60,23 @@ function ColumnChart({ title, labels, series, format }: {
   </figure>;
 }
 
-export function Statistics({ vehicles }: { vehicles: VehicleEntry[] }) {
+export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; reload: () => Promise<void> }) {
   const [combined, setCombined] = useState(false);
   const shown = useMemo(() => {
     const current = vehicles.filter(vehicle => vehicle.selected);
     return combined || !current.length ? vehicles : current;
   }, [vehicles, combined]);
   const stats = useMemo(() => combineStatistics(shown.map(vehicle => vehicle.statistics)), [shown]);
-  const years = useMemo(() => statisticsYears(stats), [stats]);
+  const today = shanghaiToday();
+  const years = useMemo(() => statisticsYears(stats, today), [stats, today]);
   const [chosen, setChosen] = useState<string | null>(null);
   const year = chosen && years.includes(chosen) ? chosen : null;
   const recent = chosen && chosen in RECENT;
-  const today = shanghaiToday();
   const period = useMemo(() => recent ? lastDays(Number(chosen), today) : year, [recent, chosen, year, today]);
-  const { buckets, total } = useMemo(() => periodStatistics(stats, period), [stats, period]);
-  const review = useMemo(() => costReview(stats, period), [stats, period]);
+  const { buckets, total } = useMemo(() => periodStatistics(stats, period, today), [stats, period, today]);
+  const review = useMemo(() => costReview(stats, period, today), [stats, period, today]);
+  const fixed = useMemo(() => fixedPerKm(shown.map(vehicle => vehicle.statistics), today), [shown, today]);
+  const current = vehicles.find(vehicle => vehicle.selected);
   const places = useMemo(() => groupPlaces(stats.bills.filter(bill => inPeriod(bill.day, period))), [stats, period]);
   const scope = vehicles.length > 1 && <div className="timeline-filters-row" role="group" aria-label="统计车辆">
     {[false, true].map(all => <button key={String(all)} type="button" aria-pressed={combined === all}
@@ -84,6 +88,7 @@ export function Statistics({ vehicles }: { vehicles: VehicleEntry[] }) {
 
   const labels = buckets.map(row => row.label);
   const cost = total.chargeCost + total.swapCost;
+  const hasFixed = buckets.some(row => row.fixedCost > 0);
   const driven = odometerGrowth(shown.map(vehicle => vehicle.statistics), year ?? "");
   const tiles = [
     { label: "换电", value: times(total.swapCount), note: total.swapCount ? `平均每次 ${money(total.swapCost / total.swapCount)}` : "暂无记录" },
@@ -109,12 +114,14 @@ export function Statistics({ vehicles }: { vehicles: VehicleEntry[] }) {
       {tiles.map(tile => <div key={tile.label}><dt>{tile.label}</dt><dd>{tile.value}</dd><dd className="stat-note">{tile.note}</dd></div>)}
     </dl>
     <div className="stat-charts">
-      <CostReview review={review} />
+      <CostReview review={review} fixed={fixed} entered={!!stats.fixedCosts?.costs.length} cars={shown.length} />
+      {current?.statistics.fixedCosts && <FixedCosts key={current.name} saved={current.statistics.fixedCosts} car={current.name} onSaved={reload} />}
       <ColumnChart title="补能次数" labels={labels} format={times} series={[
         { name: "换电", tone: "swap", values: buckets.map(row => row.swapCount) },
         { name: "充电", tone: "charge", values: buckets.map(row => row.chargeCount) },
       ]} />
-      <ColumnChart title="补能费用（元）" labels={labels} format={money} series={[
+      <ColumnChart title={hasFixed ? "固定支出与补能（元）" : "补能费用（元）"} labels={labels} format={money} series={[
+        ...(hasFixed ? [{ name: "固定支出", tone: "battery" as const, values: buckets.map(row => row.fixedCost) }] : []),
         { name: "换电", tone: "swap", values: buckets.map(row => row.swapCost) },
         { name: "充电", tone: "charge", values: buckets.map(row => row.chargeCost) },
       ]} />
@@ -139,10 +146,10 @@ export function Statistics({ vehicles }: { vehicles: VehicleEntry[] }) {
     <details className="stat-table">
       <summary>查看数据表</summary>
       <div><table>
-        <thead><tr>{[recent ? "日期" : year ? "月份" : "年份", "换电", "换电费用", "充电", "充电费用", ...(recent ? [] : ["停车费"]), "行程", "行程里程"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
+        <thead><tr>{[recent ? "日期" : year ? "月份" : "年份", "换电", "换电费用", "充电", "充电费用", ...(recent ? [] : ["停车费"]), ...(hasFixed ? ["固定支出"] : []), "行程", "行程里程"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
         <tbody>{buckets.map(row => <tr key={row.label}>
           <th scope="row">{row.label}</th><td>{number(row.swapCount)}</td><td>{money(row.swapCost)}</td><td>{number(row.chargeCount)}</td>
-          <td>{money(row.chargeCost)}</td>{!recent && <td>{money(row.parkingCost)}</td>}<td>{number(row.driveCount)}</td><td>{km(row.driveDistanceKm)}</td>
+          <td>{money(row.chargeCost)}</td>{!recent && <td>{money(row.parkingCost)}</td>}{hasFixed && <td>{money(row.fixedCost)}</td>}<td>{number(row.driveCount)}</td><td>{km(row.driveDistanceKm)}</td>
         </tr>)}</tbody>
       </table></div>
     </details>

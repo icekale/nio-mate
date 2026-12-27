@@ -612,6 +612,27 @@ impl StoreWorkspace {
                 Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
             };
         }
+        if path == "/api/fixed-costs" {
+            let costs = match method {
+                "GET" => store.fixed_costs(profile, vehicle),
+                "PUT" => {
+                    let Ok(costs) = serde_json::from_slice(&request.body) else {
+                        return json_response(
+                            400,
+                            json!({"ok": false, "error": "请求内容格式不正确"}),
+                        );
+                    };
+                    store.save_fixed_costs(profile, vehicle, costs, now_ms())
+                }
+                _ => {
+                    return json_response(405, json!({"ok": false, "error": "method_not_allowed"}))
+                }
+            };
+            return match costs {
+                Ok(costs) => json_response(200, json!({"ok": true, "fixedCosts": costs})),
+                Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
         if path == "/api/parking" {
             if method != "GET" {
                 return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));

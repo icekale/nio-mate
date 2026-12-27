@@ -197,7 +197,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
       {section === "trips" && data && <Tracks stamp={data} />}
       {section === "trips" && data && <Trips history={data.history ?? []} journeys={data.journeys} current={current} />}
       {section === "timeline" && data && <RecordTimeline items={data.timelineItems} />}
-      {section === "stats" && data?.stats && <Statistics vehicles={data.stats} />}
+      {section === "stats" && data?.stats && <Statistics vehicles={data.stats} reload={load} />}
       {section === "journeys" && data && <Journeys stamp={data} />}
       {section === "achievements" && data && <Achievements stamp={data} />}
       {section === "places" && data && <Places stamp={data} />}

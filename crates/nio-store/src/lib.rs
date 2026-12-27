@@ -68,6 +68,7 @@ pub mod documents;
 mod drive_joins;
 pub mod drive_labels;
 mod energy;
+pub mod fixed_costs;
 pub mod maintenance;
 mod orders;
 pub mod parking;

@@ -256,7 +256,7 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 }
 
 /* 统计总览。补能配色在浅色与深色卡片上都通过了色觉差异检查 */
-.statistics { display: grid; gap: 14px; --stat-charge: #00a3a3; --stat-swap: #b45309; --stat-service: #7c3aed; --stat-parking: #6b7280; }
+.statistics { display: grid; gap: 14px; --stat-charge: #00a3a3; --stat-swap: #b45309; --stat-service: #7c3aed; --stat-parking: #6b7280; --stat-battery: #2563eb; --stat-insurance: #be185d; --stat-other: #4d7c0f; }
 .statistics h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .stat-note { font-size: 12px; color: var(--muted); }
 .stat-tiles { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
@@ -275,6 +275,9 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .tone-swap { background: var(--stat-swap); }
 .tone-parking { background: var(--stat-parking); }
 .tone-service { background: var(--stat-service); }
+.tone-battery { background: var(--stat-battery); }
+.tone-insurance { background: var(--stat-insurance); }
+.tone-other { background: var(--stat-other); }
 .maintenance { margin-bottom: 14px; }
 .maintenance h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .maintenance > p { margin: 6px 0 4px; }
@@ -411,7 +414,7 @@ i.temp-inside { background: var(--temp-inside); }
 .journey-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .journey-form :is(h2, .wide) { grid-column: 1 / -1; }
 .journey-form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
-.journey-form :is(input, textarea) { font: inherit; font-size: 14px; color: var(--text); background: transparent; border: 1px solid var(--stroke); border-radius: 8px; padding: 6px 10px; }
+.journey-form :is(input, textarea, select), .picked-up input { font: inherit; font-size: 14px; color: var(--text); background: transparent; border: 1px solid var(--stroke); border-radius: 8px; padding: 6px 10px; }
 .journey-actions { display: flex; gap: 8px; }
 .journey-days { gap: 14px; margin-top: 16px; }
 .journey-days > li { padding-left: 12px; border-left: 3px solid; }
@@ -435,9 +438,23 @@ i.temp-inside { background: var(--temp-inside); }
 .cost-review .stat-legend { flex-wrap: wrap; }
 .cost-review dl { margin: 8px 0 0; font-size: 13px; }
 .cost-review dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--stroke); }
-.cost-review dt { color: var(--muted); }
+.cost-review dt { flex: none; color: var(--muted); }
 .cost-review dd { margin: 0; text-align: right; font-weight: 600; }
 .cost-review dd small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.picked-up { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0; font-size: 13px; }
+.picked-up label { display: flex; align-items: center; gap: 10px; }
+.fixed-costs ul { margin: 0 0 14px; padding: 0; list-style: none; }
+.fixed-costs li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 16px; padding: 10px 0; border-top: 1px solid var(--stroke); font-size: 13px; }
+.fixed-costs li > span:not(.journey-actions) { display: grid; gap: 2px; }
+.fixed-costs li small { font-size: 12px; color: var(--muted); }
+.fixed-costs .fixed-amount { text-align: right; font-weight: 600; }
+.fixed-costs .fixed-amount small { font-weight: 400; }
+.fixed-costs form h3, .fixed-costs form p { margin: 0; }
+.fixed-costs .journey-actions { flex-wrap: wrap; }
+@media (max-width: 620px) {
+  .fixed-costs li { grid-template-columns: minmax(0, 1fr) auto; }
+  .fixed-costs li .journey-actions { grid-column: 1 / -1; }
+}
 .usage header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
 .usage h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .usage :is(i, button)[data-level="0"] { background: var(--surface-2); }
@@ -474,7 +491,7 @@ i.temp-inside { background: var(--temp-inside); }
 .statistics th:first-child { text-align: left; }
 @media (prefers-color-scheme: dark) {
   html.desktop .temperatures { --temp-outside: #5b8def; --temp-inside: #d9772f; }
-  html.desktop .statistics { --stat-charge: #1fa8a3; --stat-swap: #c9742a; --stat-service: #8b6cf0; --stat-parking: #8b93a1; }
+  html.desktop .statistics { --stat-charge: #1fa8a3; --stat-swap: #c9742a; --stat-service: #8b6cf0; --stat-parking: #8b93a1; --stat-battery: #5b8def; --stat-insurance: #e0679f; --stat-other: #86a94a; }
 }
 
 /* 应用更新 */
