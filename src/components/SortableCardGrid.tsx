@@ -22,6 +22,8 @@ import type { CardLayoutState } from "../lib/card-layout";
 interface SortableCardGridProps {
   layout: CardLayoutState;
   onLayoutChange: (next: CardLayoutState) => void;
+  /** 暂时不显示的卡片，不影响保存的顺序和隐藏设置 */
+  collapsed?: string[];
   className?: string;
   children: (id: string, controls: CardControls) => ReactNode;
 }
@@ -67,12 +69,12 @@ function SortableItem({
   );
 }
 
-export function SortableCardGrid({ layout, onLayoutChange, className, children }: SortableCardGridProps) {
+export function SortableCardGrid({ layout, collapsed = [], onLayoutChange, className, children }: SortableCardGridProps) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const hidden = useMemo(() => new Set(layout.hidden), [layout.hidden]);
+  const hidden = useMemo(() => new Set([...layout.hidden, ...collapsed]), [layout.hidden, collapsed]);
   const visibleIds = useMemo(
     () => layout.order.filter((id) => !hidden.has(id)),
     [layout.order, hidden],

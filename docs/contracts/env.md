@@ -174,7 +174,7 @@
 | --- | --- | --- | --- | --- |
 | `NIO_ALERT_LOW_SOC` | 否 | `20` | 最小值 0；低电量提醒阈值（%）；0 关闭低电量提醒；负数或非数值回退 20。充电中（charge_state === 1）不提醒。 | crates/nio-mated/src/vehicle_alerts.rs |
 | `NIO_ALERT_COOLDOWN_MIN` | 否 | `360` | 必须 > 0 的有限数字（无整数下限，如 0.5 合法）；<=0 或非数值回退 360。 | crates/nio-mated/src/vehicle_alerts.rs |
-| `NIO_STOCK_WATCH_URL` | 是 | — | 仅覆盖「换电订单」监控商品链接；驾享订单始终用内置链接。 | crates/nio-mated/src/stock_watch.rs |
+| `NIO_STOCK_WATCH_URL` | 是 | — | 仅覆盖「换电券」监控商品链接；驾享券始终用内置链接。 | crates/nio-mated/src/stock_watch.rs |
 | `NIO_STOCK_WATCH_POLL_SEC` | 否 | `300` | 最小值 60；库存检查间隔；parseInt 后 max(60, n)，非数值回退 300；可通过 PUT /api/stock-watch/poll-sec 写回 env 文件。 | crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/stock_watch.rs |
 | `NIO_STOCK_WATCH_COOKIE` | 是 | （空） | goodsDetail 请求整段 Cookie；组装请求时先移除已有 SZCRtoken= 再附加 Token。 | crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/stock_watch.rs |
 | `NIO_STOCK_WATCH_TOKEN` | 是 | （空） | 写入 Cookie 的 SZCRtoken 值，同时作为 token 请求头发送。 | crates/nio-mated/src/stock_watch.rs |

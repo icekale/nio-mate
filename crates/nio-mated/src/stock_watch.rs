@@ -28,7 +28,7 @@ const ORIGIN: &str = "https://vtravel.link2shops.com";
 const INTER_TARGET_DELAY_MS: u64 = 2000;
 const RETRY_DELAY_MS: u64 = 3000;
 const MAX_BODY_BYTES: usize = 512 * 1024;
-const SCHEDULE_DETAIL: &str = "换电订单 + 驾享订单";
+const SCHEDULE_DETAIL: &str = "换电券 + 驾享券";
 const SWAP_TARGET_URL: &str = "https://vtravel.link2shops.com/yiyuan/#/detail?activityId=7979aea378db4b81ad4e9ab7e7511e67&goodsId=4cfd2723db544cd9b00ad7dd6a1860c1&channelId=73b34182aaed4559b56e5504801f557b&platformTp=T0098";
 const DRIVE_TARGET_URL: &str = "https://vtravel.link2shops.com/yiyuan/#/detail?activityId=5b72b19680554b599eba64602e60fe51&goodsId=e4b87b60ae004fc49dae48046269151a&channelId=73b34182aaed4559b56e5504801f557b&platformTp=T0099";
 
@@ -284,12 +284,12 @@ pub fn get_targets(env: &BTreeMap<String, String>) -> Vec<StockWatchTarget> {
     vec![
         StockWatchTarget {
             id: "swap".to_string(),
-            name: "换电订单".to_string(),
+            name: "换电券".to_string(),
             url: override_url.unwrap_or_else(|| SWAP_TARGET_URL.to_string()),
         },
         StockWatchTarget {
             id: "drive".to_string(),
-            name: "驾享订单".to_string(),
+            name: "驾享券".to_string(),
             url: DRIVE_TARGET_URL.to_string(),
         },
     ]
@@ -538,7 +538,7 @@ fn read_saved_items(
             .cloned()
             .unwrap_or_else(|| StockWatchTarget {
                 id: "swap".to_string(),
-                name: "换电订单".to_string(),
+                name: "换电券".to_string(),
                 url: SWAP_TARGET_URL.to_string(),
             });
         if let Some(normalized) = normalize_item_snapshot(&raw, &target) {

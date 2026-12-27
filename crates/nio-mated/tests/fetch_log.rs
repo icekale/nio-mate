@@ -330,7 +330,7 @@ fn http_routes_report_entries_and_schedules() {
         flags
             .stock_watch_interval_sec
             .store(180, std::sync::atomic::Ordering::SeqCst);
-        *flags.stock_watch_schedule_detail.lock().unwrap() = Some("换电订单 + 驾享订单".into());
+        *flags.stock_watch_schedule_detail.lock().unwrap() = Some("换电券 + 驾享券".into());
 
         for path in ["/api/fetch-log", "/fetch-log"] {
             let res = f.ws.serve(get_req(path, None)).await;
@@ -348,10 +348,7 @@ fn http_routes_report_entries_and_schedules() {
                 1_900_000_000_000i64
             );
             assert_eq!(body["schedule"]["stock_watch"]["intervalSec"], 180);
-            assert_eq!(
-                body["schedule"]["stock_watch"]["detail"],
-                "换电订单 + 驾享订单"
-            );
+            assert_eq!(body["schedule"]["stock_watch"]["detail"], "换电券 + 驾享券");
             assert_eq!(
                 body["schedule"]["vehicle"],
                 json!({"nextAt": null, "intervalSec": null, "detail": null})
