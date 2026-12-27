@@ -256,12 +256,14 @@ impl Client {
     }
 }
 
-/// Answers the connection settings here and hands everything about cars to the server.
+/// Answers the connection settings and updates of this app here and hands everything about cars to
+/// the server.
 async fn handle(State(client): State<Arc<Client>>, request: Request, next: Next) -> Response {
     let path = request.uri().path().to_string();
     let remote = client.remote.read().unwrap().clone();
     let own = path == ROUTE;
-    let shared = path.starts_with("/api/") || path.starts_with("/data/");
+    let shared =
+        (path.starts_with("/api/") && path != nio_api::UPDATE_ROUTE) || path.starts_with("/data/");
     if !own && (remote.is_none() || !shared) {
         return next.run(request).await;
     }

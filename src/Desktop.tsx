@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CarPicture } from "./components/CarPicture";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import type { AccountStatus, NioCar } from "./lib/nio-account";
+import { loadAppUpdate } from "./lib/app-update";
 import { fetchVehicleData, loadChangeFetchMeta, loadFetchMeta, type FetchMeta } from "./lib/storage";
 import { openings, vehicleIssues } from "./lib/vehicle-issues";
 import { chargeStateLabel, fmtTime, vehicleStateLabel, type VehicleResponse } from "./lib/vehicle";
@@ -24,6 +25,7 @@ const glyphs = {
   energy: "M3 7h15v10H3zM21 10.5v3M12 9l-3 3.5h3L9 16",
   rewards: "M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7c-5 0-5.5-4-3-4 2 0 3 2 3 4Zm0 0c5 0 5.5-4 3-4-2 0-3 2-3 4Z",
   settings: "M4 7h10m5 0h1M4 17h1m5 0h10M19 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM10 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
+  update: "M12 3v12m-5-5 5 5 5-5M4 20h16",
   refresh: "M20 10a8 8 0 1 0-1 7M20 4v6h-6",
   check: "m5 12 4.5 4.5L19 7",
   next: "m9 6 6 6-6 6",
@@ -114,9 +116,12 @@ export default function Desktop() {
   const [busy, setBusy] = useState(false);
   const [pendingCar, setPendingCar] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [newVersion, setNewVersion] = useState("");
   const request = useRef(0);
   const unreachable = useRef("");
   useEffect(() => { if (page !== "sync") setShowLog(false); }, [page]);
+  // 离开「应用更新」时也重读一次，那里可能刚查到新版本
+  useEffect(() => { loadAppUpdate().then(update => setNewVersion(update.latest?.version ?? ""), () => {}); }, [page, revision]);
   const activeCar = account?.cars.find(car => car.id === account.vehicleId);
   const shownCarId = pendingCar ?? account?.vehicleId;
   const target = isModule(page) ? null : refreshTarget(page);
@@ -216,7 +221,9 @@ export default function Desktop() {
         {!account?.cars.length && <button className="side-item" onClick={() => setPage("account")}><SymbolIcon name="details" />连接车辆</button>}
       </nav>
       <nav aria-label="看板"><h2>看板</h2>{navGroups.slice(0, -1).map(navItem)}</nav>
-      <nav className="side-bottom" aria-label="应用">{navGroups.slice(-1).map(navItem)}</nav>
+      <nav className="side-bottom" aria-label="应用">
+        {newVersion && page !== "app" && <button className="side-item" onClick={() => setPage("app")}><SymbolIcon name="update" />有新版本 v{newVersion}</button>}
+        {navGroups.slice(-1).map(navItem)}</nav>
     </aside>}
     <main className="mac-main">
       <header className="mac-toolbar" role="group" aria-label="工具栏">

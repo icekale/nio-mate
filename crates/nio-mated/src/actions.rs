@@ -52,6 +52,19 @@ impl SessionActions for DaemonActions {
         let gateway = self.config.login_gateway.clone();
         Box::pin(async move { LoginClient::new(&gateway)?.send_code(&input).await })
     }
+
+    fn app_update(
+        &self,
+        check: bool,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
+        let data_dir = self.config.data_dir.clone();
+        Box::pin(async move {
+            if check {
+                crate::updates::check(&data_dir, crate::updates::LATEST, true).await?;
+            }
+            Ok(crate::updates::status(&data_dir))
+        })
+    }
 }
 
 fn finish(state: &Arc<AppState>, notice: &str) {

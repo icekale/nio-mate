@@ -95,6 +95,17 @@ docker inspect -f '{{.State.Health.Status}}' nio-mate   # 启动约 1 分钟后�
 
 确认 Unraid 正常后，本机容器保持停止即可；需要回退时 `docker compose -f apps/session/compose.yaml start session`。
 
+## 更新到新版本
+
+用 Docker 页面安装的，点 nio-mate 图标选「强制更新」。用 Compose 启动的：
+
+```bash
+docker pull ghcr.io/icekale/nio-mate:latest
+docker tag ghcr.io/icekale/nio-mate:latest nio-mate:session
+cd /mnt/user/appdata/nio-mate/src
+NIO_WEB_PASSWORD='你的访问密码' docker compose -f deploy/unraid/compose.yaml up -d
+```
+
 ## 从旧版镜像升级
 
 旧版和新版使用相同的镜像名、端口、`data` 与 `keys` 目录，登录和历史数据会保留。升级前先备份，再更新代码和镜像：

@@ -6,7 +6,7 @@ export const pageLabels = {
   orders: '服务订单', energy: '能源', battery: '电池与续航',
   stats: '统计总览', trends: '历史趋势', achievements: '成就与海报',
   checkin: '积分签到', tasks: '自动任务', stock: '库存提醒',
-  sync: '同步与设置', settings: '车辆与电池', account: '蔚来账号',
+  sync: '同步与设置', settings: '车辆与电池', account: '蔚来账号', app: '应用更新',
 };
 
 export const navGroups = [
@@ -15,7 +15,7 @@ export const navGroups = [
   { id: 'energy', label: '补能', pages: ['orders', 'energy', 'battery'] },
   { id: 'stats', label: '统计', pages: ['stats', 'trends', 'achievements'] },
   { id: 'rewards', label: '福利', pages: ['checkin', 'tasks', 'stock'] },
-  { id: 'settings', label: '设置', pages: ['sync', 'settings', 'account'] },
+  { id: 'settings', label: '设置', pages: ['sync', 'settings', 'account', 'app'] },
 ];
 
 /* 由 modules/ 提供的页面，其余是 React 页面 */

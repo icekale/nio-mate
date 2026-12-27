@@ -63,6 +63,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let settings = MenuItemBuilder::with_id("menu:sync", "设置…")
         .accelerator("CmdOrCtrl+,")
         .build(app)?;
+    let update = MenuItemBuilder::with_id("menu:app", "检查更新…").build(app)?;
     let sidebar = MenuItemBuilder::with_id("menu:sidebar", "切换边栏")
         .accelerator("CmdOrCtrl+Alt+S")
         .build(app)?;
@@ -79,6 +80,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             version: Some(env!("CARGO_PKG_VERSION").into()),
             ..Default::default()
         }))
+        .item(&update)
         .separator()
         .item(&settings)
         .item(&autostart)

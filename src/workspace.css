@@ -455,3 +455,15 @@ i.temp-inside { background: var(--temp-inside); }
   html.desktop .temperatures { --temp-outside: #5b8def; --temp-inside: #d9772f; }
   html.desktop .statistics { --stat-charge: #1fa8a3; --stat-swap: #c9742a; --stat-service: #8b6cf0; --stat-parking: #8b93a1; }
 }
+
+/* 应用更新 */
+.app-update { display: grid; gap: 14px; max-width: 760px; }
+.app-update h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.app-update p { margin: 0; }
+.app-version { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.app-version h2 { margin-bottom: 4px; font-size: 18px; }
+.app-update :is(ol, ul) { display: grid; gap: 10px; margin: 12px 0; padding-left: 20px; font-size: 13px; line-height: 1.6; }
+.app-update li ul { gap: 6px; margin: 6px 0 0; }
+.app-update a:not(.btn) { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+.app-update a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+.app-update code { padding: 2px 6px; border-radius: 5px; background: var(--hover, rgb(20 24 32 / 6%)); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
