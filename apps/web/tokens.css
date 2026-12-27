@@ -36,3 +36,4 @@
   --caption-size: .875rem;
   --heading-size: 2rem;
 }
+@media (max-width: 1100px) { :root { --gutter: 4%; } }
