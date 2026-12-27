@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { DayStatistics, MonthStatistics } from "./statistics";
-import { heatLevel, monthWeeks, periodReview, shanghaiToday, shiftMonth, weeksBetween } from "./usage";
+import { comparedToDate, heatLevel, monthWeeks, periodReview, shanghaiToday, shiftMonth, weeksBetween } from "./usage";
 
 const month = (name: string, extra: Partial<MonthStatistics>): MonthStatistics => ({
   month: name, chargeCount: 0, chargeEnergyKwh: 0, chargeCost: 0, swapCount: 0, swapCost: 0, parkingCost: 0,
@@ -31,6 +31,23 @@ test("a review states only what the data shows and compares finished periods", (
   assert.deepEqual(periodReview(stats, "2026-01", "2026-03-05"), ["换电 1 次，花费 ¥90。"], "no earlier month to compare with");
   assert.deepEqual(periodReview(stats, "2025-12"), []);
   assert.equal(periodReview(stats, "2026", "2027-01-01")[0], "行驶 70 km，共 2 次；最长一次 50 km。");
+});
+
+test("没过完的月份与上个月同样长的一段相比，没有从头记录的不比较", () => {
+  const bill = (name: string, kind: "swap" | "charge", cost: number | null) => ({ day: name, kind, place: null, cost });
+  const running = {
+    months: [], maintenance: [],
+    days: [day("2026-01-01", 30), day("2026-01-20", 500), day("2026-02-05", 80)],
+    bills: [bill("2025-12-01", "swap", 80), bill("2026-01-05", "swap", 80), bill("2026-01-25", "swap", 80), bill("2026-02-02", "swap", 100), bill("2026-02-08", "swap", 100)],
+  };
+  assert.equal(comparedToDate(running, "2026-02", "2026-02-10"), "比上个月同期行驶多 50 km，换电多 1 次，补能花费多 ¥120。");
+  // 充电从二月才开始记录，不能说比一月多，花费也没有可比性
+  const charged = { ...running, bills: [...running.bills, bill("2026-02-09", "charge", 12)] };
+  assert.equal(comparedToDate(charged, "2026-02", "2026-02-10"), "比上个月同期行驶多 50 km，换电多 1 次。");
+  assert.equal(comparedToDate({ ...running, days: running.days.slice(1), bills: [] }, "2026-02", "2026-02-10"), null);
+  // 二月没有 31 日，比到二月底
+  assert.equal(comparedToDate({ ...running, days: [day("2026-02-01", 10), day("2026-02-28", 10), day("2026-03-30", 5)], bills: [] }, "2026-03", "2026-03-31"),
+    "比上个月同期行驶少 15 km。");
 });
 
 test("calendar weeks start on Monday and cover leap years", () => {
