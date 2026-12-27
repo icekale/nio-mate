@@ -961,17 +961,20 @@ fn mystery_box_plan_open_receive_and_blackbox_errors() {
             .unwrap();
         assert_eq!(receive.body.as_deref(), Some(r#"{"mystery_box_id":"d1"}"#));
 
-        // Without the desktop app there is no fingerprint, and the message says what to do.
+        // A failing fingerprint provider (e.g. profile.json rejects the request) surfaces its error.
         let no_bb_root = temp_root("mystery-no-bb");
-        let no_bb_job = env_job(
+        let mut no_bb_job = env_job(
             &no_bb_root,
             &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")],
             1_767_225_600_000,
         );
+        no_bb_job.blackbox = Some(Arc::new(|_, _| {
+            Box::pin(async { Err("盲盒指纹生成失败：模拟".to_string()) })
+        }));
         let err = open_mystery_box_plan(&transport, &no_bb_job, "plan-1")
             .await
             .unwrap_err();
-        assert!(err.contains("Black-Box") && err.contains("Mac"), "{err}");
+        assert!(err.contains("盲盒指纹生成失败"), "{err}");
         std::fs::remove_dir_all(root).unwrap();
         std::fs::remove_dir_all(no_bb_root).unwrap();
     });

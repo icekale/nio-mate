@@ -144,7 +144,7 @@ Docker 版部署在 NAS 上时，Mac 版可以直接显示它的数据：打开 
 - 页面、菜单栏和系统通知都来自服务器，这台 Mac 不再读取蔚来，也不再签到或执行自动任务。
 - 登录、选车和设置都作用在服务器上。Mac 只保存访问凭据，不保存密码。
 - 需要能访问服务器，在外面可以通过 Tailscale 等方式连接。
-- 自动开盲盒要用 Mac 生成的指纹。连接服务器后 Mac 不再开盲盒，服务器需要手工填写 `NIO_MYSTERY_BOX_BLACKBOX`。
+- 自动开盲盒的指纹由运行自动任务的一端自己生成：Mac 用系统 WebView，Docker 用本机设备画像在 Rust 里现算；连接服务器后由服务器生成，`NIO_MYSTERY_BOX_BLACKBOX` 只作为可选的手工覆盖。
 
 断开后恢复使用这台 Mac 自己的登录和记录。
 
@@ -237,13 +237,13 @@ macOS 版发系统通知，Docker 版需要配置 `NIO_NOTIFY_WEBHOOK`。到达�
 | `NIO_WELFARE_AUTO_BROWSE` | `1` 时自动完成浏览类任务：未领取先领取任务，按官方规则等待，再上报浏览事件；奖励仍由领奖开关领取 |
 | `NIO_MYSTERY_BOX_AUTO_OPEN` | `1` 时自动打开福利奖励里的盲盒（默认关闭） |
 | `NIO_MYSTERY_BOX_CHANNEL` | 开盒请求使用的渠道：`Android`（默认）或 `iOS` |
-| `NIO_MYSTERY_BOX_BLACKBOX` | 可选。手工填写的同盾 Black-Box，会过期。Docker 版自动开盲盒必须填写；Mac 端不填则自动生成 |
+| `NIO_MYSTERY_BOX_BLACKBOX` | 可选。手工填写的同盾 Black-Box（会过期）；不填时 Mac 端用系统 WebView、Docker 版用纯 Rust 本机画像自动生成 |
 | `NIO_MYSTERY_BOX_APPVER` / `NIO_MYSTERY_BOX_DEVICE_ID` | 可选。额外附带 App 版本与设备号；H5 流程默认不带 |
 | `NIO_LANDING_BOX_AUTO_OPEN` | `1` 时自动打开活动落地页盲盒（批量接口失败时逐个开） |
 | `NIO_GROUP_BOX_AUTO_RECEIVE` / `NIO_GROUP_BOX_LINKS` | `1` 时自动领取群聊盲盒；链接从群聊复制，逗号或换行分隔，也接受 `group_id:instance_id[:plan_id]` |
 | `NIO_ACTIVITY_AUTO_CHECKIN` / `NIO_ACTIVITY_IDS` | `1` 时对已报名活动自动签到；`NIO_ACTIVITY_IDS` 填活动集合 id（逗号分隔），留空则自动从活动列表里找线上活动 |
 
-盲盒开盒是独立接口 `POST /moat/2001244/n/a/app/interact/mystery_box/open`，请求头必须带 `Black-Box`（同盾设备指纹）。程序从福利任务里找 `award_type=lottery` 的奖励，用它的 `award_id` 作为 `plan_id`，先读 `plan_info` 确认活动进行中且还有剩余次数，再现场生成指纹开盒：Mac 端在隐藏窗口（系统自带的 WebView）里打开活动 H5，加载 `palm.nio.com/static/fm.js` 并以 `window._fmOpt = { partner: "nio", appName: "community-app-h5", fpHost: "https://palm.nio.com" }` 从回调取指纹，每个盲盒换一次新指纹；Docker 版没有浏览器，使用 `NIO_MYSTERY_BOX_BLACKBOX` 里手工填写的值。卡券、积分类奖品随后调用 `mystery_box/receive` 发放；实物（`mall` / `car_mall`）仍需在 App 里填写寄件地址。活动已结束或次数用尽时不会发请求；风控类错误换新指纹重试一次，失败后 6 小时内不再尝试同一活动。接口测绘见 [docs/nio-app-activity-survey.md](docs/nio-app-activity-survey.md)。
+盲盒开盒是独立接口 `POST /moat/2001244/n/a/app/interact/mystery_box/open`，请求头必须带 `Black-Box`（同盾设备指纹）。程序从福利任务里找 `award_type=lottery` 的奖励，用它的 `award_id` 作为 `plan_id`，先读 `plan_info` 确认活动进行中且还有剩余次数，再现场生成指纹开盒：Mac 端在隐藏窗口（系统自带的 WebView）里打开活动 H5，加载 `palm.nio.com/static/fm.js` 并以 `window._fmOpt = { partner: "nio", appName: "community-app-h5", fpHost: "https://palm.nio.com" }` 从回调取指纹，每个盲盒换一次新指纹；Docker 版不启动浏览器，使用本机随机种子派生的设备画像在 Rust 里现算字段并取新 `tokenId`；设置了 `NIO_MYSTERY_BOX_BLACKBOX` 时优先使用手工值。卡券、积分类奖品随后调用 `mystery_box/receive` 发放；实物（`mall` / `car_mall`）仍需在 App 里填写寄件地址。活动已结束或次数用尽时不会发请求；风控类错误换新指纹重试一次，失败后 6 小时内不再尝试同一活动。接口测绘见 [docs/nio-app-activity-survey.md](docs/nio-app-activity-survey.md)。
 
 每次福利检查还会只读拉取积分余额、连续签到勋章进度，以及任务中心（`resource_id=5`）和已加入社群的任务列表，显示在「自动任务」面板。
 
