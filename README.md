@@ -137,14 +137,13 @@ docker compose -f apps/session/compose.yaml up -d --build
 
 登录页和看板的设计变量集中在 `apps/web/tokens.css`。车辆配图优先使用蔚来为每辆车返回的图片，颜色和轮圈与实车一致；没有图片时使用蔚来公开的车型示意图，颜色与配置以实车为准。[官网车型图](https://www.nio.cn/) · [蔚来标志](https://www.nio.cn/cdn-static/mynio/nextjs/images/icons/nio-logo-white.svg) · [ES6 登录页背景](https://cdn-public.nio.com/www-nio-cn/admin-file-upload/2/2026-04-02/3a47c6/top-hero-mobile.jpg)
 
-#### Mac 版连接服务器
+#### Mac 版连接服务器（可选）
 
-Docker 版部署在 NAS 上时，Mac 版可以直接显示它的数据：打开 **设置 → 蔚来账号 → 连接服务器**，填写看板地址（如 `192.168.1.10:17861`）和访问密码。连接后：
+Mac 版和 Docker 版都能独立运行，互不依赖。两边同时运行时，也可以让 Mac 版直接显示 Docker 版的数据，不重复读取蔚来：打开 **设置 → 蔚来账号 → 连接服务器**，填写看板地址（如 `192.168.1.10:17861`）和访问密码。连接后：
 
 - 页面、菜单栏和系统通知都来自服务器，这台 Mac 不再读取蔚来，也不再签到或执行自动任务。
 - 登录、选车和设置都作用在服务器上。Mac 只保存访问凭据，不保存密码。
 - 需要能访问服务器，在外面可以通过 Tailscale 等方式连接。
-- 自动开盲盒要用 Mac 生成的指纹。连接服务器后 Mac 不再开盲盒，服务器需要手工填写 `NIO_MYSTERY_BOX_BLACKBOX`。
 
 断开后恢复使用这台 Mac 自己的登录和记录。
 
@@ -237,13 +236,13 @@ macOS 版发系统通知，Docker 版需要配置 `NIO_NOTIFY_WEBHOOK`。到达�
 | `NIO_WELFARE_AUTO_BROWSE` | `1` 时自动完成浏览类任务：未领取先领取任务，按官方规则等待，再上报浏览事件；奖励仍由领奖开关领取 |
 | `NIO_MYSTERY_BOX_AUTO_OPEN` | `1` 时自动打开福利奖励里的盲盒（默认关闭） |
 | `NIO_MYSTERY_BOX_CHANNEL` | 开盒请求使用的渠道：`Android`（默认）或 `iOS` |
-| `NIO_MYSTERY_BOX_BLACKBOX` | 可选。手工填写的同盾 Black-Box，会过期。Docker 版自动开盲盒必须填写；Mac 端不填则自动生成 |
+| `NIO_MYSTERY_BOX_BLACKBOX` | 可选。手工填写的同盾 Black-Box，填写后不再自动生成，会过期 |
 | `NIO_MYSTERY_BOX_APPVER` / `NIO_MYSTERY_BOX_DEVICE_ID` | 可选。额外附带 App 版本与设备号；H5 流程默认不带 |
 | `NIO_LANDING_BOX_AUTO_OPEN` | `1` 时自动打开活动落地页盲盒（批量接口失败时逐个开） |
 | `NIO_GROUP_BOX_AUTO_RECEIVE` / `NIO_GROUP_BOX_LINKS` | `1` 时自动领取群聊盲盒；链接从群聊复制，逗号或换行分隔，也接受 `group_id:instance_id[:plan_id]` |
 | `NIO_ACTIVITY_AUTO_CHECKIN` / `NIO_ACTIVITY_IDS` | `1` 时对已报名活动自动签到；`NIO_ACTIVITY_IDS` 填活动集合 id（逗号分隔），留空则自动从活动列表里找线上活动 |
 
-盲盒开盒是独立接口 `POST /moat/2001244/n/a/app/interact/mystery_box/open`，请求头必须带 `Black-Box`（同盾设备指纹）。程序从福利任务里找 `award_type=lottery` 的奖励，用它的 `award_id` 作为 `plan_id`，先读 `plan_info` 确认活动进行中且还有剩余次数，再现场生成指纹开盒：Mac 端在隐藏窗口（系统自带的 WebView）里打开活动 H5，加载 `palm.nio.com/static/fm.js` 并以 `window._fmOpt = { partner: "nio", appName: "community-app-h5", fpHost: "https://palm.nio.com" }` 从回调取指纹，每个盲盒换一次新指纹；Docker 版没有浏览器，使用 `NIO_MYSTERY_BOX_BLACKBOX` 里手工填写的值。卡券、积分类奖品随后调用 `mystery_box/receive` 发放；实物（`mall` / `car_mall`）仍需在 App 里填写寄件地址。活动已结束或次数用尽时不会发请求；风控类错误换新指纹重试一次，失败后 6 小时内不再尝试同一活动。接口测绘见 [docs/nio-app-activity-survey.md](docs/nio-app-activity-survey.md)。
+盲盒开盒是独立接口 `POST /moat/2001244/n/a/app/interact/mystery_box/open`，请求头必须带 `Black-Box`（同盾设备指纹）。程序从福利任务里找 `award_type=lottery` 的奖励，用它的 `award_id` 作为 `plan_id`，先读 `plan_info` 确认活动进行中且还有剩余次数，再现场生成指纹开盒：Mac 端在隐藏窗口（系统自带的 WebView）里打开活动 H5，加载 `palm.nio.com/static/fm.js` 并以 `window._fmOpt = { partner: "nio", appName: "community-app-h5", fpHost: "https://palm.nio.com" }` 从回调取指纹，每个盲盒换一次新指纹；Docker 版用镜像自带的无界面 Chromium 打开同一个页面，只在开盒时运行几秒，只能访问蔚来的域名，也不带登录信息。卡券、积分类奖品随后调用 `mystery_box/receive` 发放；实物（`mall` / `car_mall`）仍需在 App 里填写寄件地址。活动已结束或次数用尽时不会发请求；风控类错误换新指纹重试一次，失败后 6 小时内不再尝试同一活动。接口测绘见 [docs/nio-app-activity-survey.md](docs/nio-app-activity-survey.md)。
 
 每次福利检查还会只读拉取积分余额、连续签到勋章进度，以及任务中心（`resource_id=5`）和已加入社群的任务列表，显示在「自动任务」面板。
 
@@ -332,7 +331,7 @@ macOS 版发系统通知，Docker 版需要配置 `NIO_NOTIFY_WEBHOOK`。到达�
 
 v2.0.0 之后的主要变化：
 
-- **服务端改用 Rust**：桌面端和 Docker 版共用 `nio-mated`，运行时不再需要 Node 和 Chromium，Docker 镜像约 44 MB。桌面壳从 Electron 换成 Tauri 2。
+- **服务端改用 Rust**：桌面端和 Docker 版共用 `nio-mated`，运行时不再需要 Node；Docker 镜像里的 Chromium 只在自动开盲盒时运行几秒。桌面壳从 Electron 换成 Tauri 2。
 - **设置**：去掉从未生效的单位、主题、语言和默认续航；磷酸铁锂电池会得到对应的充电建议。Mac 版也能设置电池容量。
 - **行程详情**：路线画在高德底图上并按速度着色；同一路线的每次行程可以对比时长和电耗；中途短暂停车时可以把两段合并，也可以拆开。
 - **充电信息**：显示预计充满的时间；充电详情增加电量、电压和电流曲线，可以选另一次充电，比较相同电量下的功率。

@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod blackbox;
+pub mod browser;
 pub mod car_images;
 pub mod change;
 pub mod checkin;

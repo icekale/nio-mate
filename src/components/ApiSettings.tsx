@@ -597,10 +597,10 @@ export function ApiSettings({
                     setSaveMsgVehicle(null);
                     setVehicleDraft({ ...vehicleDraft, NIO_MYSTERY_BOX_AUTO_OPEN: e.target.checked ? "1" : "0" });
                   }} />
-                自动打开盲盒（福利奖励里的盲盒{workspaceKey ? "，需要填写 Black-Box" : "，自动生成设备指纹"}）
+                自动打开盲盒（福利奖励里的盲盒，自动生成设备指纹）
               </label>
               {workspaceKey && vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN === "1" && (
-                <label>盲盒 Black-Box（会过期，过期后需重新填写）
+                <label>盲盒 Black-Box（可选，一般留空；填写后不再自动生成，会过期）
                   <input type="text" autoComplete="off" spellCheck={false}
                     value={vehicleDraft.NIO_MYSTERY_BOX_BLACKBOX ?? ""}
                     disabled={loadingConfig || savingVehicle}

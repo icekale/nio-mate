@@ -99,13 +99,13 @@ docker tag nio-mate:session nio-mate:node-backup
 curl -L https://github.com/icekale/nio-mate/archive/refs/heads/main.tar.gz | tar -xz --strip-components=1 -C src
 ```
 
-然后重做第 3、4 步；用 Docker 页面或 `docker run` 启动的，先 `docker rm nio-mate`。新版不再使用浏览器，`--shm-size`、`--cap-add=SYS_CHROOT` 和 seccomp 参数以及 `chromium-seccomp.json` 都可以删掉。首次启动会把旧的共用车况文件归到各车目录，原文件移到 `data/data/shared-vehicle-backup/`。
+然后重做第 3、4 步；用 Docker 页面或 `docker run` 启动的，先 `docker rm nio-mate`。新版的浏览器只在自动开盲盒时运行几秒，`--shm-size`、`--cap-add=SYS_CHROOT` 和 seccomp 参数以及 `chromium-seccomp.json` 都可以删掉。首次启动会把旧的共用车况文件归到各车目录，原文件移到 `data/data/shared-vehicle-backup/`。
 
 需要回退时，删除新容器，恢复备份的 `data` 和 `keys`，再用 `nio-mate:node-backup` 镜像启动。
 
 ## 常见问题
 
 - **页面 403**：没设 `NIO_WEB_PASSWORD`，或用了非 localhost 的地址访问。
-- **自动开盲盒失败**：Docker 版不能生成盲盒指纹，需填写 `NIO_MYSTERY_BOX_BLACKBOX`，或改用 Mac 端。
+- **自动开盲盒失败**：指纹由镜像自带的浏览器生成，需要能访问 `app.nio.com` 和 `palm.nio.com`。填写过 `NIO_MYSTERY_BOX_BLACKBOX` 的请清空，它会过期，填写后不再自动生成。
 - **提示需要重新登录**：密钥和 `session.enc` 没成对恢复，或会话已过期；重新登录即可，历史数据不受影响。
 - **数据目录权限**：容器以 uid 10001 运行，`data` 和 `keys` 必须 `chown -R 10001:10001`。

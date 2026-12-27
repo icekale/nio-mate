@@ -1063,6 +1063,8 @@ pub struct WelfareJob {
     pub now: i64,
     pub sleep: Option<SleepFn>,
     pub blackbox: Option<BlackboxFn>,
+    /// Makes the fingerprints where there is no desktop app.
+    pub browser: Option<PathBuf>,
     pub pause_ms: Option<PauseFn>,
     session: Arc<Mutex<Option<SavedLogin>>>,
 }
@@ -1087,6 +1089,7 @@ impl WelfareJob {
             now,
             sleep: None,
             blackbox: None,
+            browser: crate::browser::installed(),
             pause_ms: None,
             session: Arc::new(Mutex::new(None)),
         }
@@ -2077,19 +2080,14 @@ async fn blackbox_for(job: &WelfareJob, plan_id: &str, attempt: i64) -> Result<S
     if let Some(manual) = env_trim(&job.env, "NIO_MYSTERY_BOX_BLACKBOX").filter(|v| !v.is_empty()) {
         return Ok(manual.to_string());
     }
+    let page = activity_page_url(plan_id, env_trim(&job.env, "NIO_MYSTERY_BOX_PAGE_URL"))?;
     let Some(socket) = env_trim(&job.env, "NIO_DESKTOP_FINGERPRINT_SOCKET") else {
-        return Err(
-            "Docker 版不能自动生成盲盒指纹，请在设置中填写 Black-Box，或在 Mac 端开盲盒"
-                .to_string(),
-        );
+        return match &job.browser {
+            Some(browser) => crate::browser::fingerprint(browser, &page).await,
+            None => Err("没有找到浏览器，不能生成盲盒指纹，请更新 Docker 镜像".to_string()),
+        };
     };
-    let request = json!({
-        "page": activity_page_url(
-            plan_id,
-            env_trim(&job.env, "NIO_MYSTERY_BOX_PAGE_URL"),
-        )?,
-        "token": access_token(job),
-    });
+    let request = json!({ "page": page, "token": access_token(job) });
     tokio::time::timeout(
         Duration::from_secs(90),
         ask_desktop(Path::new(socket), &request),

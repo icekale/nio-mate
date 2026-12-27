@@ -60,6 +60,7 @@ jobs:
           NIO_WEB_PASSWORD: ci-only
       - run: |
           test "$(docker exec nio-mate uname -m)" = x86_64
+          docker exec nio-mate chromium-headless-shell --version
           curl -fsS http://127.0.0.1:17861/health
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: 192.168.1.2:17861' http://127.0.0.1:17861/)" = 200
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: 192.168.1.2:17861' http://127.0.0.1:17861/api/fetch-log)" = 401

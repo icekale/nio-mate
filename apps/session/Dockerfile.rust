@@ -23,8 +23,10 @@ RUN mkdir -p src-tauri/src && touch src-tauri/src/main.rs
 COPY docs/contracts/sqlite.ddl.sql docs/contracts/sqlite.ddl.sql
 RUN cargo build --release --locked -p nio-mated && cargo build --release --locked -p nio-store --bin scope-migrate
 
+# The browser makes mystery box fingerprints; the graphics drivers it comes with are never used.
 FROM alpine:3.23
-RUN apk add --no-cache tzdata \
+RUN apk add --no-cache tzdata chromium-headless-shell \
+    && rm -rf /usr/lib/libLLVM* /usr/lib/libgallium* /usr/lib/dri /usr/lib/gbm /usr/lib/python3* \
     && addgroup -S -g 10001 dash \
     && adduser -S -u 10001 -G dash -h /home/dash dash \
     && mkdir -p /data /keys \

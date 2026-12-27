@@ -44,7 +44,7 @@
 | `NIO_ACTIVITY_IDS` | 否 | （空） | 活动集合 id，逗号或空白分隔；留空时从活动列表自动发现线上活动（前 3 页）。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/ApiSettings.tsx<br>src/lib/env-config.ts |
 | `NIO_MYSTERY_BOX_AUTO_OPEN` | 否 | `0` | 自动打开福利奖励里的盲盒。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/main.rs<br>src/components/ApiSettings.tsx<br>src/lib/env-config.ts |
 | `NIO_MYSTERY_BOX_CHANNEL` | 否 | `Android` | 值为 iOS（忽略大小写）时用 iOS；其他值或未设置均为 Android。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/ApiSettings.tsx<br>src/lib/env-config.ts |
-| `NIO_MYSTERY_BOX_BLACKBOX` | 是 | （空） | 手工填写的同盾 Black-Box（会过期）。Docker 版自动开盲盒必须填写；Mac 端不填则自动生成。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/ApiSettings.tsx<br>src/lib/env-config.ts |
+| `NIO_MYSTERY_BOX_BLACKBOX` | 是 | （空） | 手工填写的同盾 Black-Box（会过期）。不填则自动生成。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/ApiSettings.tsx<br>src/lib/env-config.ts |
 | `NIO_MYSTERY_BOX_APPVER` | 否 | — | 可选，开盒请求额外附带 App 版本；H5 流程默认不带。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_MYSTERY_BOX_DEVICE_ID` | 否 | — | 可选，开盒请求额外附带设备号；H5 流程默认不带。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_NOTIFY_WEBHOOK` | 是 | （空） | 签到、告警、福利结果推送地址；飞书/企业微信/钉钉自动匹配消息体，否则发通用 JSON。 | crates/nio-mated/src/checkin.rs<br>crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/vehicle_alerts.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/ApiSettings.tsx<br>src/lib/env-config.ts |

@@ -961,17 +961,18 @@ fn mystery_box_plan_open_receive_and_blackbox_errors() {
             .unwrap();
         assert_eq!(receive.body.as_deref(), Some(r#"{"mystery_box_id":"d1"}"#));
 
-        // Without the desktop app there is no fingerprint, and the message says what to do.
+        // Without the desktop app or a browser there is no fingerprint; the message says what to do.
         let no_bb_root = temp_root("mystery-no-bb");
-        let no_bb_job = env_job(
+        let mut no_bb_job = env_job(
             &no_bb_root,
             &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")],
             1_767_225_600_000,
         );
+        no_bb_job.browser = None;
         let err = open_mystery_box_plan(&transport, &no_bb_job, "plan-1")
             .await
             .unwrap_err();
-        assert!(err.contains("Black-Box") && err.contains("Mac"), "{err}");
+        assert!(err.contains("更新 Docker 镜像"), "{err}");
         std::fs::remove_dir_all(root).unwrap();
         std::fs::remove_dir_all(no_bb_root).unwrap();
     });
@@ -1638,6 +1639,45 @@ async fn spawn_server(
         captured,
         handle,
     )
+}
+
+#[tokio::test]
+async fn docker_opens_a_mystery_box_with_the_fingerprint_of_its_own_browser() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = temp_root("mystery-docker");
+    // Speaks just enough of the browser's protocol, and fails the first time it is started.
+    let browser = root.join("browser");
+    let script = r#"#!/bin/bash
+if [ ! -e "$0.started" ]; then : > "$0.started"; exit 1; fi
+while IFS= read -r -d '' message <&3; do
+  printf '%s\n' "$message" >> "$0.log"
+  id=${message#*\"id\":}; id=${id%%[,\}]*}
+  printf '{"method":"an event"}\0{"id":%s,"result":{"targetId":"t","sessionId":"s","result":{"value":"bb-docker"}}}\0' "$id" >&4
+done
+"#;
+    std::fs::write(&browser, script).unwrap();
+    std::fs::set_permissions(&browser, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let token = ("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890");
+    let mut job = env_job(&root, &[token], 1_767_225_600_000);
+    job.browser = Some(browser);
+    let transport = MockTransport::new(|request, _| match request.url.path() {
+        "/moat/2001244/n/a/app/interact/lottery/plan_info" => ok(json!({
+            "id": "plan-1", "name": "盲盒", "status": 1, "remain_times": 1
+        })),
+        "/moat/2001244/n/a/app/interact/mystery_box/open" => ok(json!({
+            "drawing_id": "d1", "prize_id": "pz", "show_name": "5 积分", "prize_type": "mall"
+        })),
+        _ => ok(json!({})),
+    });
+    let summary = open_mystery_box_plan(&transport, &job, "plan-1").await;
+    assert_eq!(summary.unwrap().opened.len(), 1);
+    let requests = transport.requests();
+    let open = requests.last().unwrap();
+    assert_eq!(open.headers["Black-Box"], "bb-docker");
+    let commands = std::fs::read_to_string(root.join("browser.log")).unwrap();
+    assert!(commands.contains("lottery_page?drawing_task_id=plan-1"));
+    assert!(!commands.contains("tok_welfare"), "no login in the browser");
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]

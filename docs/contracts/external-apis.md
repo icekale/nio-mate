@@ -205,10 +205,10 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 ### 3.9 第三方：同盾（palm.nio.com）与网易验证码
 
-- **同盾 Black-Box**（src-tauri/src/fingerprint.rs）：主机 `palm.nio.com`、`partner: "nio"`、盲盒 `appName: "community-app-h5"`。浏览器页面加载 `https://palm.nio.com/static/fm.js?t=<(Date.now()/36e5).toFixed(0)>`，设置 `window._fmOpt = { partner:"nio", appName, fpHost: host, success: blackbox => ... }`，由回调返回指纹字符串。
+- **同盾 Black-Box**（src-tauri/src/fingerprint.rs、crates/nio-mated/src/browser.rs）：主机 `palm.nio.com`、`partner: "nio"`、盲盒 `appName: "community-app-h5"`。浏览器页面加载 `https://palm.nio.com/static/fm.js?t=<(Date.now()/36e5).toFixed(0)>`，设置 `window._fmOpt = { partner:"nio", appName, fpHost: host, success: blackbox => ... }`，由回调返回指纹字符串。
   - 盲盒页面默认 `LOTTERY_PAGE = https://app.nio.com/app/community_app_h5/module_10018/lottery_draw/lottery_page`，附加 `is_nav_show=false`、`wv=lg` 与 `drawing_task_id=<planId>`；可用 `NIO_MYSTERY_BOX_PAGE_URL` 覆盖（覆盖后不追加默认展示参数）。
-  - 仅 Mac 端生成，登录不再附带指纹。采集前向 `.nio.com` 路径 `/` 写入安全 Cookie `nio-token-c=<token>`（`secure: true`、`sameSite: "Lax"`），避免页面跳转登录。
-  - `nio-mated` 经 `NIO_DESKTOP_FINGERPRINT_SOCKET` 向桌面壳请求，桌面壳在隐藏的系统 WebView 里打开活动页。`NIO_MYSTERY_BOX_BLACKBOX` 非空时直接使用手工值；Docker 没有手工值时返回错误。
+  - Mac 端采集前向 `.nio.com` 路径 `/` 写入安全 Cookie `nio-token-c=<token>`（`secure: true`、`sameSite: "Lax"`），避免页面跳转登录。
+  - `nio-mated` 经 `NIO_DESKTOP_FINGERPRINT_SOCKET` 向桌面壳请求，桌面壳在隐藏的系统 WebView 里打开活动页。`NIO_MYSTERY_BOX_BLACKBOX` 非空时直接使用手工值；Docker 版启动镜像自带的 `chromium-headless-shell`（只在开盒时运行，只能解析 `*.nio.com` 与 `*.nio.cn`，不写入登录 Cookie）。见 [ADR 0018](../adr/0018-docker-mystery-box-browser.md)。
 - **网易验证码**（src/components/NioAccountPanel.tsx）：脚本 `https://cstaticdun.126.net/load.min.js?t=<floor(Date.now()/60000)>`，`CAPTCHA_ID = "7dbe434c7764491daa9aea89c26f4836"`。初始化 `window.initNECaptcha({ captchaId, element: "#nio-panel-captcha", mode: "embed", width: "auto", maxWidth: "320px", protocol: "https", lang: "zh-CN", onVerify, onError })`，`onVerify` 的 `validate` 作为 ticket，随后以 `{ id: captchaId, ticket, type: "netease" }` 传回 `sendLoginCode`；网关请求字段为 `captcha_id`、`captcha_ticket`、`captcha_type`（缺省 `"netease"`）。
 
 ## 4. 通知 payload 与发送行为
