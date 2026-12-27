@@ -497,6 +497,41 @@ impl StoreWorkspace {
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
         }
+        if path == "/api/swap-archive" {
+            let now = now_ms();
+            let archive = match method {
+                "GET" => store
+                    .ensure_energy_backfilled(profile, vehicle, now)
+                    .and_then(|()| store.swap_archive(profile, vehicle)),
+                "PUT" => {
+                    let input: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+                    let point = match (&input["lat"], &input["lng"]) {
+                        (Value::Null, Value::Null) => None,
+                        (lat, lng) => match (lat.as_f64(), lng.as_f64()) {
+                            (Some(lat), Some(lng)) => Some((lat, lng)),
+                            _ => {
+                                return json_response(
+                                    400,
+                                    json!({"ok": false, "error": "请求内容格式不正确"}),
+                                )
+                            }
+                        },
+                    };
+                    let station = input["station"].as_str().unwrap_or("");
+                    if let Err(err) = store.mark_station(profile, vehicle, station, point, now) {
+                        return json_response(400, json!({"ok": false, "error": err.to_string()}));
+                    }
+                    store.swap_archive(profile, vehicle)
+                }
+                _ => {
+                    return json_response(405, json!({"ok": false, "error": "method_not_allowed"}))
+                }
+            };
+            return match archive {
+                Ok(archive) => json_response(200, json!({"ok": true, "archive": archive})),
+                Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
         if path == "/api/journeys" {
             let saved = match method {
                 "GET" => store.journeys(profile, vehicle),

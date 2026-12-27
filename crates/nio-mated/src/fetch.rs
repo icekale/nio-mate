@@ -1332,8 +1332,20 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                         if let Ok(store) = Store::open_data_dir(&config_extra.data_dir.join("data"))
                         {
                             let env_file = env_file_path(&config_extra, &profile);
+                            if !crate::workspace::place_lookups_on(&env_file) {
+                                return;
+                            }
                             crate::workspace::name_next_place(
                                 &store, &env_file, &profile, &cars, now,
+                            )
+                            .await;
+                            crate::stations::locate_stations(
+                                &transport,
+                                &store,
+                                &profile,
+                                &cars,
+                                &cancel_extra,
+                                now,
                             )
                             .await;
                         }

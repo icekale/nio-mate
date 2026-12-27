@@ -675,13 +675,12 @@ fn location_text(value: Option<&Value>) -> String {
     }
 }
 
-fn short_station_name(address: &str) -> String {
-    const SUFFIX: &str = "蔚来换电站";
-    let stripped = match address.strip_suffix(SUFFIX) {
-        Some(head) => head.trim_end(),
-        None => address,
-    };
-    stripped.trim().to_string()
+/// NIO writes `蔚来换电站` before or after the name of the same station.
+pub(crate) fn short_station_name(address: &str) -> String {
+    const LABEL: &str = "蔚来换电站";
+    let name = address.trim();
+    let name = name.strip_suffix(LABEL).unwrap_or(name);
+    name.strip_prefix(LABEL).unwrap_or(name).trim().to_string()
 }
 
 fn safe_order_location(order: &Value) -> String {

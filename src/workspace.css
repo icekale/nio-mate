@@ -382,6 +382,21 @@ i.temp-inside { background: var(--temp-inside); }
 .route-list { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; font-size: 13px; }
 .route-list li { display: grid; gap: 2px; }
 .route-list small { color: var(--muted); font-size: 12px; }
+.station-picker { position: relative; margin-bottom: 12px; }
+.station-picker > i { position: absolute; z-index: 1; top: 50%; left: 50%; width: 14px; height: 14px; box-sizing: content-box; border: 3px solid #fff; border-radius: 50%; background: #2563eb; box-shadow: 0 1px 4px rgb(0 0 0 / 45%); transform: translate(-50%, -50%); pointer-events: none; }
+.station-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.swap-log { margin: 12px 0; padding: 0; list-style: none; font-size: 13px; }
+.swap-log li { display: grid; grid-template-columns: 132px minmax(0, 1fr) 64px 104px; gap: 4px 12px; padding: 9px 0; border-top: 1px solid var(--stroke); }
+.swap-log li:first-child { border-top: 0; }
+.swap-log :is(time, small) { color: var(--muted); }
+.swap-log :is(b, small) { text-align: right; font-variant-numeric: tabular-nums; }
+.swap-log b { font-weight: 600; }
+.swap-log small { font-size: 12px; }
+@media (max-width: 620px) {
+  .swap-log li { grid-template-columns: minmax(0, 1fr) auto; }
+  .swap-log span { grid-row: 1; }
+  .swap-log b { grid-row: 1; }
+}
 .parking-spot form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .parking-spot input[type="text"] { flex: 1 1 180px; min-width: 0; font: inherit; color: var(--text); background: transparent; border: 1px solid var(--stroke); border-radius: 8px; padding: 6px 10px; }
 .parking-spot input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }

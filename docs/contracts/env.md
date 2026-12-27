@@ -125,7 +125,7 @@
 | 变量 | 敏感 | 默认 | 说明 | 读取位置 |
 | --- | --- | --- | --- | --- |
 | `NIO_AMAP_WEB_SERVICE_KEY` | 是 | （空） | 高德 Web 服务 Key，可选；填写后 /api/geocode/reverse 改用高德，否则用 OpenStreetMap。 | crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
-| `NIO_PLACE_NAMES` | 否 | `1` | 除 "0" 外均视为开启：每 10 分钟最多查询一个最近 7 天内、围栏外且还没有地名的停车地点。 | crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_PLACE_NAMES` | 否 | `1` | 除 "0" 外均视为开启：每 10 分钟最多查询一个最近 7 天内、围栏外且还没有地名的停车地点，并向蔚来充电地图查询还没有位置的换电站（只发送站名）。 | crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 
 ### 3.4.1 MQTT
 

@@ -1770,6 +1770,12 @@ async fn look_up_address(
     }
 }
 
+/// The switch for every place looked up in the background.
+pub(crate) fn place_lookups_on(env_file: &Path) -> bool {
+    let setting = crate::change::job_env(env_file).remove("NIO_PLACE_NAMES");
+    setting.is_none_or(|value| value.trim() != "0")
+}
+
 /// Looks up the name of one parking spot that has none yet, of any car; called every few minutes.
 /// After a failure the same spot is tried again the next time.
 pub(crate) async fn name_next_place(
@@ -1779,10 +1785,6 @@ pub(crate) async fn name_next_place(
     cars: &[String],
     now: i64,
 ) {
-    let setting = crate::change::job_env(env_file).remove("NIO_PLACE_NAMES");
-    if setting.is_some_and(|value| value.trim() == "0") {
-        return;
-    }
     let unnamed = cars.iter().find_map(|car| {
         let place = store.next_unnamed_place(profile, car, now).ok()??;
         Some((car, place))
