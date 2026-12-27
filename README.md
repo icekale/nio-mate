@@ -1,110 +1,153 @@
 <h1 align="center">NIO Mate</h1>
 
 <p align="center">
-  蔚来车辆看板 — 常驻 macOS 菜单栏，在一个本地应用里查看车况、电量、行程、家充与换电记录。
+  给蔚来车主的本地用车看板：自动记录行程、充电和换电，算清每一笔用车花费。<br>
+  可以装在 Mac 上，也可以用 Docker 跑在 NAS 上。
 </p>
 
 <p align="center">
   <a href="https://github.com/icekale/nio-mate/releases/latest"><b>下载</b></a>
   &nbsp;·&nbsp;
-  <a href="#首次登录"><b>首次登录</b></a>
+  <a href="#能做什么"><b>功能</b></a>
   &nbsp;·&nbsp;
-  <a href="#功能概览"><b>功能概览</b></a>
+  <a href="#安装"><b>安装</b></a>
   &nbsp;·&nbsp;
-  <a href="#开发运行"><b>自行构建</b></a>
+  <a href="docs/configuration.md"><b>配置参考</b></a>
+  &nbsp;·&nbsp;
+  <a href="#更新日志"><b>更新日志</b></a>
 </p>
 
 <p align="center">
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111827">
   <img alt="Version" src="https://img.shields.io/badge/version-2.2.0-16a34a">
-  <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2-24C8DB">
-  <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB">
+  <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
+  <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
+  <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
 </p>
 
 <p align="center">
-  <img src="docs/vehicle-hero.png" alt="蔚来车辆看板车况示意图">
+  <img src="docs/images/web-home.webp" alt="网页版首页：剩余电量、续航、车门车窗和座舱温度">
 </p>
 
-基于 [real3841/NIO-Dash](https://github.com/real3841/NIO-Dash/tree/566879f00479e66b691c6c6d5c74e066f1956651) 开发，后经重构更名 NIO Mate。应用名、配置、账号会话和历史数据均使用自己的目录。首次启动会自动从旧版 `nio-dash-plus` 目录复制配置、会话和历史数据。
+<p align="center"><sub>截图使用演示数据。网页版导航是下一版的样式，v2.2.0 的导航略有不同。</sub></p>
 
-## 首次登录
+NIO Mate 登录你自己的蔚来账号，定时读取车况，在本机整理成行程、补能、费用和电池记录。账号里有多辆车时会同时记录每一辆。它只读取车况，不提供远程控制车辆的功能。
+
+## 能做什么
+
+- **车况**：电量、续航、门窗、车锁、温度和软件版本。车况图按车型比例绘制，开着的门窗直接标出。
+- **行程**：自动记录每次行驶的路线、里程、电耗和速度，同一路线可以互相比较。支持自动分类、批量分类、导出 CSV 和 GPX。
+- **地点**：全部轨迹、常去地点、停车掉电和车位记录。地理围栏可以设置电价、停车费和到达离开提醒。
+- **补能**：充电曲线、预计充满时间、换电和服务订单、维保费用，以及满电续航的变化和充电习惯。
+- **统计**：按近 7 天、近 30 天、月或年查看里程、能耗和花费，附用车日历、同期对比、成就和年度海报。
+- **提醒**：电量偏低、未上锁、充电完成、胎压异常、到达离开围栏等。每类可以单独关闭，也可以设置免打扰时段。
+- **福利**：签到日历、每日积分签到、任务进度，以及换电券和驾享券的库存提醒。自动补签、领奖和开盲盒默认关闭。
+- **接入**：通过 MQTT 接入 Home Assistant，也可以把提醒推送到飞书、企业微信、钉钉或自定义 Webhook。
+
+能看到哪些数据取决于车型和账号权限，蔚来没有返回的项目会显示为「—」或自动收起。
+
+<p align="center">
+  <img src="docs/images/web-stats.webp" alt="统计总览：补能次数、费用、里程和能耗">
+</p>
+
+<p align="center">
+  <img src="docs/vehicle-hero.png" alt="车况图：标出开着的车门、车窗和未上锁状态">
+</p>
+
+## 选择 Mac 版还是 Docker 版
+
+两个版本功能基本相同，可以只装一个。
+
+| | Mac 版 | Docker 版 |
+|---|---|---|
+| 适合 | 平时就用 Mac，想在菜单栏随时看车况 | 有 NAS 或常开的主机，想不间断记录 |
+| 查看方式 | 应用窗口、菜单栏面板、桌面小组件 | 电脑或手机的浏览器 |
+| 提醒 | 系统通知，可加 Webhook | Webhook |
+| 记录条件 | 应用需要保持运行，Mac 睡眠时不记录 | 容器运行时一直记录 |
+
+两边都有时，Mac 版可以[连接 Docker 版](#mac-版连接服务器)，直接显示它的数据，不重复读取蔚来。
+
+## 安装
+
+### Mac 版
+
+需要 Apple Silicon 和 macOS 14 或更高版本。
+
+1. 在 [Releases](https://github.com/icekale/nio-mate/releases/latest) 下载 DMG，把应用拖到「应用程序」。
+2. 按下面的说明放行并打开应用。
+3. 进入 **设置 → 蔚来账号**，用手机号和短信验证码或密码登录。应用会自动读取车辆并开始记录。
+
+用过旧版 `nio-dash-plus` 的，首次启动会自动复制原来的配置、登录和历史数据。
 
 > [!WARNING]
-> **macOS 版没有 Apple 开发者签名，也没有经过 Apple 公证。** 下载的应用第一次打开时会被系统拦截，提示无法验证开发者或文件已损坏。请只从本仓库的 [Releases](https://github.com/icekale/nio-mate/releases) 下载，并按下面的方法放行：
+> **应用没有 Apple 开发者签名，也没有经过公证。** 第一次打开会被系统拦截，提示无法验证开发者或文件已损坏。请只从本仓库的 Releases 下载，并这样放行：
 >
-> 1. 把应用拖到「应用程序」，双击打开一次，看到提示后关闭。
+> 1. 双击打开一次，看到提示后关闭。
 > 2. 打开「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。
-> 3. 如果没有这个按钮，在终端运行 `xattr -dr com.apple.quarantine "/Applications/NIO Mate.app"` 后重新打开。
->
-> Docker 版不受影响。按[开发运行](#开发运行)自己构建的应用可以直接打开。
+> 3. 没有这个按钮时，在终端运行 `xattr -dr com.apple.quarantine "/Applications/NIO Mate.app"`，再重新打开。
 
-1. 在 Apple Silicon Mac（macOS 14 及以上）下载 [Releases](https://github.com/icekale/nio-mate/releases/latest) 里的 DMG，把应用拖到「应用程序」后打开。Docker 版见 [Docker 多车看板](#docker-多车看板)。
-2. 进入 **设置 → 蔚来账号**，在 App 内直接输入手机号和短信验证码，或使用密码登录；无需打开蔚来官网。
-3. 看板会自动读取车辆。单车账号会自动选车，多车账号可在「蔚来账号」中选择。读取失败时可点「重新读取车辆」。车辆、订单和签到分别使用账号拥有的权限。
-4. 进入 **福利 → 积分签到** 查看当天状态、调整自动签到或点「立即签到」。只有签到需求的账号也可直接使用此面板。
+### Docker 多车看板
+
+镜像支持 x86_64 和 arm64，数据和密钥分别保存在两个卷里：
+
+```bash
+docker run -d --name nio-mate --init --restart unless-stopped \
+  --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m \
+  --cap-drop=ALL --security-opt no-new-privileges:true \
+  -p 127.0.0.1:17861:17861 \
+  -v nio-mate-data:/data -v nio-mate-keys:/keys \
+  ghcr.io/icekale/nio-mate:latest
+```
+
+打开 [http://localhost:17861](http://localhost:17861/) 登录蔚来账号，在顶部切换车辆。Unraid 见[部署说明](deploy/unraid/README.md)。
+
+也可以在源码目录自己构建：`docker compose -f apps/session/compose.yaml up -d --build`，停止用 `docker compose -f apps/session/compose.yaml down`。
+
+#### 局域网访问
+
+默认只绑定 `127.0.0.1:17861`。如需在局域网访问，用 `docker run` 时改为 `-p 17861:17861` 并加上 `-e NIO_WEB_PASSWORD='你的访问密码'`；用 Compose 时把 `apps/session/compose.yaml` 的端口改为 `"0.0.0.0:17861:17861"`，并在 `.env` 设置 `NIO_WEB_PASSWORD`（建议同时放在 HTTPS 反向代理后）。未设置密码时不会改变本机访问行为；设置后所有页面和接口都需要先输入访问密码，会话以 HttpOnly Cookie 保存 30 天。同一来源地址输错 10 次后，10 分钟内不能再试。
+
+#### Mac 版连接服务器
+
+Docker 版部署在 NAS 上时，Mac 版可以直接显示它的数据：打开 **设置 → 蔚来账号 → 连接服务器**，填写看板地址（如 `192.168.1.10:17861`）和访问密码。连接后：
+
+- 页面、菜单栏和系统通知都来自服务器，这台 Mac 不再读取蔚来，也不再签到或执行自动任务。
+- 登录、选车和设置都作用在服务器上。Mac 只保存访问凭据，不保存密码。
+- 需要能访问服务器，在外面可以通过 Tailscale 等方式连接。
+
+断开后恢复使用这台 Mac 自己的登录和记录。
 
 ### 更新到新版本
 
 应用每天向 GitHub 查询一次最新版本，有新版本时提醒一次，并在 **设置 → 应用更新** 里列出更新内容和步骤，不会自动下载或安装。不想查询可以在「设置 → 同步与设置 → 提醒」里关闭。
 
-- **macOS 版**：下载新的 DMG，按 ⌘Q 退出 NIO Mate，把新应用拖到「应用程序」并选择「替换」。
+- **Mac 版**：下载新的 DMG，按 ⌘Q 退出 NIO Mate，把新应用拖到「应用程序」并选择「替换」。
 - **Docker 版**：运行 `docker pull ghcr.io/icekale/nio-mate:latest`，删除旧容器，再用原来的命令启动。
-- **Docker Compose**：在源码目录更新代码后重新运行 `docker compose -f apps/session/compose.yaml up -d --build`。Unraid 见 [`deploy/unraid`](deploy/unraid/README.md#更新到新版本)。
+- **Docker Compose**：在源码目录更新代码后重新运行 `docker compose -f apps/session/compose.yaml up -d --build`。Unraid 见[更新说明](deploy/unraid/README.md#更新到新版本)。
 
 登录、行程和设置都会保留。Docker 版不要删除存放数据和密钥的两个卷或目录。
 
-### 登录有效期
+## 数据与隐私
 
-登录信息用应用数据目录中的本地随机密钥加密保存（密钥文件仅当前用户可读），不依赖系统钥匙串，重新打包或重启应用不会弹出钥匙串授权。退出登录会删除本地授权，历史数据留在本机。
+记录、配置和登录信息都保存在你自己的设备上，本项目没有服务器，也不收集使用数据。登录信息加密保存，蔚来密码不会保存。运行时会连接这些服务：
 
-蔚来没有提供延长登录的接口，登录失效后需要重新登录。应用每 6 小时向蔚来确认一次登录是否有效，只有被蔚来拒绝时才需要重新登录；页面上的到期时间可能只是官网 Cookie 的保存期限（7 天），到了那天登录不一定失效。也可在「蔚来账号」点「检查登录」。失效时看板会提示，macOS 版同时发系统通知；配置了通知 Webhook 时也会推送。
+| 服务 | 用途 | 会发送什么 |
+|---|---|---|
+| 蔚来 | 登录、读取车况和订单、签到与福利 | 你的登录授权。开启自动开盲盒时，还会发送设备指纹 |
+| 网易易盾 | 登录时需要安全验证才会加载 | 验证操作 |
+| 高德 | 地图底图 | 正在查看的地图区域 |
+| OpenStreetMap | 把停车地点转成地名，填写高德 Key 后改用高德 | 后台自动发送停车地点的坐标，不含围栏内的停车和行驶途中的位置，可以在「地图 API」关闭。打开「车辆详情」时会另外查询车辆当前位置，不受这个开关影响 |
+| GitHub | 每天查询一次新版本 | 不含车辆和账号信息。可以在「提醒」关闭 |
+| Webhook、MQTT | 推送提醒、接入 Home Assistant，填写后才启用 | 提醒内容；MQTT 包含车辆位置 |
 
-### 每日积分签到
+登录会失效，失效后需要重新登录，已有记录不受影响。自动签到、领奖等功能会用你的账号向蔚来提交请求，请自行判断是否开启。
 
-新配置默认开启蔚来 App 每日积分签到，按本机时间 09:00 运行。应用留在菜单栏时继续运行，退出后当天晚些时候打开会补签。关闭自动签到并保存后，每日只查状态，仍可手动签到。旧配置缺少 `NIO_CHECKIN_AUTO` 时默认只查询。
+## 更多说明
 
-看板先查询当天状态，明确未签才提交。提交后以服务端确认结果为准，同一账号的多辆车共享签到记录。失败后按 5、10、20 分钟的间隔重试，当天自动尝试最多 4 次。遇到网络中断时下次先查结果。限时活动有各自的参加条件和签到页面，本版接入的是每日积分活动。
+- [使用与配置参考](docs/configuration.md)：登录有效期、签到规则、读取频率、备份与恢复、环境变量和数据文件。
+- [MQTT 主题与字段](docs/contracts/mqtt.md)
+- [Unraid 部署](deploy/unraid/README.md)
 
-## 功能概览
-
-- **常驻菜单栏。** 快速查看电量、续航和车辆状态，显示字段可自行配置。
-- **完整车辆看板。** 卡片支持拖拽、隐藏与恢复，覆盖车门、车窗、轮胎、空调、灯光和软件状态。
-- **行程与趋势。** 按天整理行驶路径、日增里程、电量、总里程与家充趋势。
-- **停车记录。** 每次停车的地点、掉了多少电和守卫模式是否开启过，显示在记录时间线。
-- **行程分类与导出。** 手动、批量或按起终点围栏自动分类，加备注，按条件导出 CSV，也可以导出 GPX 在其他地图软件里打开。
-- **统计总览。** 按年、按月或近 7 天、近 30 天查看换电、充电、费用、里程和常去的换电站，附用车日历、全年热力图和每周、月度、年度回顾。多辆车可以合计。
-- **地理围栏。** 按地点设置电费、服务费、分时电价和停车费。电价带生效日期，调价不影响旧账单。每个围栏可单独打开到达和离开提醒。
-- **行程曲线与看点。** 每段行程的速度和电量曲线、百公里电耗，以及省电、费电、低温和常走路线等提示。
-- **电池与续航。** 满电续航的变化、真实续航、电量停留区间和充电习惯。
-- **地点与足迹。** 去过的城市、常去地点和路线，并记录当前车位（可附照片）。
-- **旅途。** 按日期汇总一次出行的路线、能耗和花费，自动建议离家过夜的出行。
-- **成就与海报。** 个人纪录、里程碑和徽章，可生成年度或全部记录的分享海报。
-- **提醒。** 账号里的每辆车都会提醒，多辆车时标题带车名。电量偏低、未上锁、充电完成、胎压异常、到达和离开围栏，以及每满 1 万公里。每类可以单独关闭，也可以设置免打扰时段。
-- **家充与服务订单。** 展示家充桩状态、月度充电统计，并在本地持续补全换电与服务订单。维保可以填写费用，计入用车成本。
-- **自动同步。** 根据行驶、驻车和昼夜状态使用不同拉取间隔，每日签到独立调度。
-- **福利任务与盲盒。** 监控签到日历与积分任务，可选自动补签、自动领奖和自动开盲盒。
-- **问题可追踪。** 运行日志区分签名、Token 与网络错误，并提供对应处理入口。
-- **数据留在本机。** 配置与历史记录保存在本机数据目录，没有自己的服务器。地图底图来自高德，显示地图时高德会收到所看区域；为了显示地名，停车地点的坐标会自动发送给 OpenStreetMap，填写了高德 Key 时改为发送给高德；围栏内的停车和行驶途中的位置不发送，可在「地图 API」关闭。
-
-### 车辆看板卡片
-
-电池 · 当日里程 · 最近行程 · 充电详情 · 家充桩 · 车门 · 车窗 · 轮胎 · 软件/GPS · 特殊模式 · 车辆信息 · 行驶/泊车 · 座椅加热 · 连接状态 · 换电券 · 驾享券 · 温度/空调 · 维保 · 灯光 · 钥匙 · 特殊状态 · 行程分享 · 近车控制 · 换电订单 · 低压电瓶 · 设备 · 充电订单 · 远程操作 · 离车换电 · 储物箱 · 冰箱
-
-车况卡片右上角有 `{ }` 按钮，可查看该卡片对应的 RVS 原始 JSON。家充桩卡片里的「站点证书」可点开，查看 `*.nio.com` 证书字段（到期日、签发方、公钥与签名算法）。这是访问家充接口的网站证书，不是充电桩本身的到期日。
-
-### 服务订单卡片（4 张）
-
-订单概览 · 换电统计 · 常用换电站 · 全部订单（可折叠表格）
-
-### 智能拉取
-
-| 数据 | 策略 |
-|------|------|
-| **车辆** | 默认开启「记录行程」：账号里的每辆车都会记录，行驶中每 1 分钟、其他时间每 5 分钟读取一次，每辆车约每天 300 次。暂时不用的车可以单独暂停。关闭后只读取当前选中的车，按配置的行驶、白天（09:00–17:00）和夜间间隔读取，短途行程可能漏记 |
-| **换电** | 独立定时，默认 1 天，可选 12 小时或 6 小时；也可手动刷新。查询会按游标翻到最后一页 |
-| **签到** | 每天 09:00 检查，支持自动签到、补签和手动签到 |
-
-## 开发运行
+## 开发
 
 在本仓库根目录使用 Node.js 22 和 npm 运行以下命令。Node 只用来构建前端和运行前端测试，打包后的桌面端和 Docker 镜像都不需要它。
 
@@ -126,49 +169,6 @@ node scripts/bundle-tauri-app.mjs
 
 生成 `release/NIO Mate.app`。没有 Apple 开发者证书时使用本机 ad hoc 签名。桌面端由 Tauri 2 壳监督本地 `nio-mated` 服务，不依赖 Electron 或 Node。
 
-### Docker 多车看板
-
-直接使用发布的镜像（x86_64 和 arm64），数据保存在 `nio-mate-data` 和 `nio-mate-keys` 两个卷里：
-
-```bash
-docker run -d --name nio-mate --init --restart unless-stopped \
-  --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m \
-  --cap-drop=ALL --security-opt no-new-privileges:true \
-  -p 127.0.0.1:17861:17861 \
-  -v nio-mate-data:/data -v nio-mate-keys:/keys \
-  ghcr.io/icekale/nio-mate:latest
-```
-
-也可以在仓库根目录用 Docker Compose 自己构建：
-
-```bash
-docker compose -f apps/session/compose.yaml up -d --build
-```
-
-1. 打开 [本机看板](http://localhost:17861/)，用手机号和短信验证码，或密码登录蔚来账号。
-2. 在顶部切换车辆。首次进入默认选择列表中的第一辆车，后续按车辆标识恢复上次选择。切换时重新读取所选车辆，实时车况不可用时尝试小组件接口。多车账号仅显示能确认归属的小组件数据。
-3. 点击「刷新车况」重新读取数据。页面标注车辆采样时间，缺少采样时间时显示服务读取时间。展开「车门与车窗」可查看四个位置的明细。缺失的读数显示为「—」。
-4. 在「我的账号」查看登录状态，或点击「检查登录」。登录失效后需重新登录。
-
-服务仅绑定本机回环地址。加密会话和密钥分别存放在两个 Docker 卷中（Compose 方式是 `session-data`、`session-keys`），重建时须保留两个卷。点击「退出登录」删除保存的会话。停止服务可运行 `docker compose -f apps/session/compose.yaml down`。
-
-#### 局域网访问
-
-默认只绑定 `127.0.0.1:17861`。如需在局域网访问，用 `docker run` 时改为 `-p 17861:17861` 并加上 `-e NIO_WEB_PASSWORD='你的访问密码'`；用 Compose 时把 `apps/session/compose.yaml` 的端口改为 `"0.0.0.0:17861:17861"`，并在 `.env` 设置 `NIO_WEB_PASSWORD`（建议同时放在 HTTPS 反向代理后）。未设置密码时不会改变本机访问行为；设置后所有页面和接口都需要先输入访问密码，会话以 HttpOnly Cookie 保存 30 天。同一来源地址输错 10 次后，10 分钟内不能再试。
-
-登录页和看板的设计变量集中在 `apps/web/tokens.css`。车辆配图优先使用蔚来为每辆车返回的图片，颜色和轮圈与实车一致；没有图片时使用蔚来公开的车型示意图，颜色与配置以实车为准。[官网车型图](https://www.nio.cn/) · [蔚来标志](https://www.nio.cn/cdn-static/mynio/nextjs/images/icons/nio-logo-white.svg) · [ES6 登录页背景](https://cdn-public.nio.com/www-nio-cn/admin-file-upload/2/2026-04-02/3a47c6/top-hero-mobile.jpg)
-
-#### Mac 版连接服务器
-
-Docker 版部署在 NAS 上时，Mac 版可以直接显示它的数据：打开 **设置 → 蔚来账号 → 连接服务器**，填写看板地址（如 `192.168.1.10:17861`）和访问密码。连接后：
-
-- 页面、菜单栏和系统通知都来自服务器，这台 Mac 不再读取蔚来，也不再签到或执行自动任务。
-- 登录、选车和设置都作用在服务器上。Mac 只保存访问凭据，不保存密码。
-- 需要能访问服务器，在外面可以通过 Tailscale 等方式连接。
-- 自动开盲盒的指纹由运行自动任务的一端自己生成：Mac 用系统 WebView，Docker 用本机设备画像在 Rust 里现算；连接服务器后由服务器生成，`NIO_MYSTERY_BOX_BLACKBOX` 只作为可选的手工覆盖。
-
-断开后恢复使用这台 Mac 自己的登录和记录。
-
 ### 本地前端开发
 
 桌面端与 Docker 共用 Rust 服务 `nio-mated`。NAS 请使用上面的 Docker 方式，Unraid 见 [`deploy/unraid`](deploy/unraid/README.md)。只改前端时，先启动上面的 Docker 看板并登录，再运行：
@@ -178,148 +178,9 @@ npm ci
 npm run dev
 ```
 
-开发服务器会把 `/api` 和 `/data` 转发到 `http://localhost:17861`。后端在其他地址时设置 `NIO_DEV_BACKEND`。看板设置了访问密码时无法转发。
+开发服务器会把 `/api` 和 `/data` 转发到 `http://localhost:17861`。后端在其他地址时设置 `NIO_DEV_BACKEND`。看板设置了访问密码时无法转发。登录页和网页版的设计变量集中在 `apps/web/tokens.css`。
 
-## 配置
-
-macOS 默认将配置和数据保存在 `~/Library/Application Support/local.niomate.app/`。实际配置路径可在「数据同步 → 本地文件」查看。
-
-| 相对路径 | 用途 |
-|------|------|
-| `config.env` | 轮询间隔、签到开关和手动填写的接口配置 |
-| `nio-session.enc` | 加密的官网授权、设备标识和车辆选择 |
-| `profiles/<账号目录>/` | 账号的签到记录、卡片布局和每辆车各自的数据目录 |
-| `data/` | 手动配置模式的历史记录 |
-
-### 备份与恢复
-
-在 **数据同步 → 本地文件 → 备份与恢复**（网页版从「同步与设置」进入）导出当前车辆的数据，包括车况、订单、行程、充电、围栏与电价、旅途和车位记录。恢复时，同一条记录以备份为准，备份之后新增的行程和充电会保留；另一辆车的备份会被拒绝。
-
-备份不含登录、Token、配置密钥和车辆照片。需要整机迁移时，先停止服务，再复制整个数据目录和密钥目录，Unraid 见 [`deploy/unraid`](deploy/unraid/README.md)。
-
-### 手动配置
-
-车辆数据需要登录蔚来账号后读取。不登录时，换电订单和签到可以使用配置文件中手动填写的接口与 Token。已有手工配置可以通过 **数据同步 → 更新 Token** 或对应 API 面板维护。手动填写的 Token 保存在本机配置文件中，过期时需手动更新。
-
-### 车辆读取间隔
-
-| 变量 | 说明 |
-|------|------|
-| `NIO_VEHICLE_POLL_DRIVING_SEC` | 行驶中间隔（秒，默认 900） |
-| `NIO_VEHICLE_POLL_DAY_SEC` | 白天间隔（秒，默认 1800） |
-| `NIO_VEHICLE_POLL_NIGHT_SEC` | 夜间间隔（秒，默认 3600） |
-| `NIO_DRIVE_TRACKING` | 记录行程（默认 1；设为 0 只用上面的间隔） |
-| `NIO_PAUSED_CARS` | 暂停自动读取的车辆，在「设置 → 同步与设置 → 车辆 API」里选 |
-
-### 换电 / 订单 API
-
-| 变量 | 说明 |
-|------|------|
-| `NIO_CHANGE_API_URL` | 完整 URL（POST，含 Query Params） |
-| `NIO_CHANGE_ACCESS_TOKEN` | Authorization Token |
-| `NIO_CHANGE_POLL_INTERVAL` | 拉取间隔（秒，默认 86400） |
-
-### 签到 API
-
-| 变量 | 说明 |
-|------|------|
-| `NIO_CHECKIN_AUTO` | `1` 自动签到，`0` 或缺省时只查询 |
-| `NIO_CHECKIN_RANDOM` | `1` 时每天在 09:00–22:00 之间选一个按日期固定的随机时刻，缺省为固定 09:00 |
-| `NIO_RADIO_CHECKIN_AUTO` | `1` 时每天自动完成 NIO Radio 收听签到（接口不校验收听时长），并领取收听日历里已达成未领取的奖励 |
-| `NIO_NOTIFY_WEBHOOK` | 可选。签到与福利结果、登录失效和各种车辆提醒推送到的 Webhook（支持飞书/企业微信/钉钉机器人或任意 JSON POST 地址） |
-| `NIO_CHECKIN_API_URL` | 状态查询 GET 地址，可留空使用内置地址 |
-| `NIO_CHECKIN_ACCESS_TOKEN` | Token（可留空，沿用车辆 Token） |
-
-连接状态卡片显示 `checked_in`（今日是否签到）与 `continuous_days`（连续签到天数）。
-
-NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身目前没有积分，只累计连续天数；收听日历出现奖励时自动领取，实物奖品留给 App。
-
-### 车辆提醒
-
-| 变量 | 说明 |
-|------|------|
-| `NIO_ALERT_LOW_SOC` | 电量低于多少（%）时提醒，默认 20，`0` 关闭 |
-| `NIO_ALERT_COOLDOWN_MIN` | 同一问题一直存在时，间隔多久再次提醒（分钟，默认 360） |
-| `NIO_ALERT_OFF` | 不需要的提醒类型，在「设置 → 同步与设置 → 提醒」里选 |
-| `NIO_ALERT_QUIET` | 免打扰时段，例如 `23:00-07:00`；结束后情况还在才提醒 |
-
-macOS 版发系统通知，Docker 版需要配置 `NIO_NOTIFY_WEBHOOK`。到达和离开提醒在「地理围栏」里逐个打开。
-
-### MQTT 与 Home Assistant
-
-在 **设置 → 同步与设置 → MQTT** 填写你自己的 MQTT 服务器并开启，默认关闭。账号里的每辆车都会发布电量、续航、里程、温度、充电功率、车门锁、门盖和所在围栏，并在行程、补能、到达离开和软件更新时发送事件。Home Assistant 连接同一台服务器后会自动出现车辆。
-
-发布的内容包含车辆位置，请控制好 MQTT 服务器的访问权限。主题和字段见 [docs/contracts/mqtt.md](docs/contracts/mqtt.md)。
-
-### 福利任务与盲盒
-
-| 变量 | 说明 |
-|------|------|
-| `NIO_WELFARE_AUTO_COMPENSATE` | `1` 时仅在官方标记可补签时自动补签昨天（会消耗补签卡） |
-| `NIO_WELFARE_AUTO_CLAIM` | `1` 时自动领取明确处于「可领取」状态的福利奖励 |
-| `NIO_WELFARE_AUTO_CLAIM_CENTER` | `1` 时自动领取任务中心（`resource_id=5`）与已加入社群里「已达成未领取」的奖励；领到的盲盒交给自动开盒 |
-| `NIO_WELFARE_AUTO_BROWSE` | `1` 时自动完成浏览类任务：未领取先领取任务，按官方规则等待，再上报浏览事件；奖励仍由领奖开关领取 |
-| `NIO_MYSTERY_BOX_AUTO_OPEN` | `1` 时自动打开福利奖励里的盲盒（默认关闭） |
-| `NIO_MYSTERY_BOX_CHANNEL` | 开盒请求使用的渠道：`Android`（默认）或 `iOS` |
-| `NIO_MYSTERY_BOX_BLACKBOX` | 可选。手工填写的同盾 Black-Box（会过期）；不填时 Mac 端用系统 WebView、Docker 版用纯 Rust 本机画像自动生成 |
-| `NIO_MYSTERY_BOX_APPVER` / `NIO_MYSTERY_BOX_DEVICE_ID` | 可选。额外附带 App 版本与设备号；H5 流程默认不带 |
-| `NIO_LANDING_BOX_AUTO_OPEN` | `1` 时自动打开活动落地页盲盒（批量接口失败时逐个开） |
-| `NIO_GROUP_BOX_AUTO_RECEIVE` / `NIO_GROUP_BOX_LINKS` | `1` 时自动领取群聊盲盒；链接从群聊复制，逗号或换行分隔，也接受 `group_id:instance_id[:plan_id]` |
-| `NIO_ACTIVITY_AUTO_CHECKIN` / `NIO_ACTIVITY_IDS` | `1` 时对已报名活动自动签到；`NIO_ACTIVITY_IDS` 填活动集合 id（逗号分隔），留空则自动从活动列表里找线上活动 |
-
-盲盒开盒是独立接口 `POST /moat/2001244/n/a/app/interact/mystery_box/open`，请求头必须带 `Black-Box`（同盾设备指纹）。程序从福利任务里找 `award_type=lottery` 的奖励，用它的 `award_id` 作为 `plan_id`，先读 `plan_info` 确认活动进行中且还有剩余次数，再现场生成指纹开盒：Mac 端在隐藏窗口（系统自带的 WebView）里打开活动 H5，加载 `palm.nio.com/static/fm.js` 并以 `window._fmOpt = { partner: "nio", appName: "community-app-h5", fpHost: "https://palm.nio.com" }` 从回调取指纹，每个盲盒换一次新指纹；Docker 版不启动浏览器，使用本机随机种子派生的设备画像在 Rust 里现算字段并取新 `tokenId`；设置了 `NIO_MYSTERY_BOX_BLACKBOX` 时优先使用手工值。卡券、积分类奖品随后调用 `mystery_box/receive` 发放；实物（`mall` / `car_mall`）仍需在 App 里填写寄件地址。活动已结束或次数用尽时不会发请求；风控类错误换新指纹重试一次，失败后 6 小时内不再尝试同一活动。接口测绘见 [docs/nio-app-activity-survey.md](docs/nio-app-activity-survey.md)。
-
-每次福利检查还会只读拉取积分余额、连续签到勋章进度，以及任务中心（`resource_id=5`）和已加入社群的任务列表，显示在「自动任务」面板。
-
-浏览类任务的上报规则由官方配置决定（当前是停留 15 秒且滚到结尾），程序按规则等待后再上报，每个任务最多上报两次。群盲盒没有可用的群消息读取接口，所以需要把群聊里的盲盒链接贴进 `NIO_GROUP_BOX_LINKS`。活动报名需要选场次、票种并填写报名表单，可能占名额或付费，不做自动化，只对已报名活动自动签到。
-
-### 菜单栏显示
-
-| 变量 | 说明 |
-|------|------|
-| `NIO_TRAY_DISPLAY` | 逗号分隔：`soc` `range` `actual_range` `vehicle_state` `mileage` `orders` |
-
-## 看板操作
-
-| 操作 | 说明 |
-|------|------|
-| 拖拽排序 | 卡片右上角 ⠿ |
-| 隐藏卡片 | 卡片右上角眼睛图标 |
-| 查看 RVS JSON | 车辆卡片右上角 `{ }` |
-| 查看站点证书 | 家充桩卡片「站点证书」 |
-| 登录或重新验证 | 数据同步 → 蔚来账号 |
-| 手动更新 Token | 数据同步 →「更新 Token」，粘贴 Bearer 或 HAR。车况和换电订单会重拉；HAR 里的家充月统计会写入本地 |
-| 批量管理 | 数据同步 → 卡片管理（默认折叠） |
-| 恢复默认 | 卡片管理内「恢复默认」 |
-
-布局优先保存在账号目录的 `card-layout.json`。手动模式使用 `config.env` 所在目录，纯 Web 开发时同步写入浏览器 `localStorage` 作为备份。
-
-## 数据文件
-
-| 文件 | 内容 |
-|------|------|
-| `nio-mate.db` | 数据库：位置采样、行程、充电与换电、围栏、旅途和车位记录 |
-| `vehicle.json` | 最新车辆状态 |
-| `change.json` | 服务 / 换电订单 |
-| `checkin.json` | 签到状态 |
-| `history.json` | 位置与电量历史（最多 2000 条） |
-| `last-fetch.json` | 车辆拉取元信息 |
-| `last-fetch-change.json` | 换电拉取元信息 |
-| `last-fetch-checkin.json` | 签到拉取元信息（含 `run_day`） |
-| `fetch-log.json` | 运行日志（最多 500 条，重启后保留） |
-| `card-layout.json` | 卡片排序与隐藏状态 |
-| `power.json` | 家充桩快照与按月的每日电量。来自 HAR 导入，程序不能自行重签家充请求 |
-| `journey-history.json` | 最近行程起终点，供每日路径合并 |
-| `daily-history.json` | 按天记下的当日里程 |
-
-### 采样说明
-
-- **车况采样时间**：界面显示的 `sample_time` 来自蔚来 API，表示车端上报时刻
-- **历史记录**：每次成功拉取车辆后，按 `soc_status.sample_time` 去重写入 `history.json`
-- **页面刷新**：看板定时重读本地 JSON；后台按行驶/白天/夜间策略调 API
-- **历史趋势**：电量默认近 1 日；日增里程 / 总里程 / 家充默认近 7 或 15 日。家充标题为时长 / 次数 / 电量。点「月」查看整月，并用左右箭头切换有记录的月份
-
-## 项目结构
+### 项目结构
 
 ```
 ├── src-tauri/          # Tauri 桌面壳（菜单栏、托盘、登录、盲盒指纹）
@@ -334,21 +195,13 @@ macOS 版发系统通知，Docker 版需要配置 `NIO_NOTIFY_WEBHOOK`。到达�
 └── release/            # 打包输出（不提交 Git）
 ```
 
-## 常用命令
+## 致谢
 
-| 命令 | 说明 |
-|------|------|
-| `cargo run -p nio-mate-desktop` | 构建并启动桌面端 |
-| `node scripts/bundle-tauri-app.mjs` | 组装 `release/NIO Mate.app` |
-| `npm run build` | 仅构建前端 |
-| `npm run typecheck` | TypeScript 类型检查 |
-| `npm test` | 运行离线测试 |
-
-## 参考项目
-
+- 基于 [real3841/NIO-Dash](https://github.com/real3841/NIO-Dash/tree/566879f00479e66b691c6c6d5c74e066f1956651) 开发，后经重构更名 NIO Mate。
 - 车辆数据格式与错误分类参考 [genelee26/ha-nio](https://github.com/genelee26/ha-nio)。
 - 车辆列表与只读车况请求参考 [geek981108/hang_nio_to_death](https://github.com/geek981108/hang_nio_to_death)。
 - 官网会话与签到响应参考 [daeryou1/nio-checkin-generic](https://github.com/daeryou1/nio-checkin-generic) 和 [xubeihua/nio-loon-sign](https://github.com/xubeihua/nio-loon-sign)。
+- 车辆配图优先使用蔚来为每辆车返回的图片，颜色和轮圈与实车一致；没有图片时使用蔚来公开的车型示意图，颜色与配置以实车为准。[官网车型图](https://www.nio.cn/) · [蔚来标志](https://www.nio.cn/cdn-static/mynio/nextjs/images/icons/nio-logo-white.svg) · [ES6 登录页背景](https://cdn-public.nio.com/www-nio-cn/admin-file-upload/2/2026-04-02/3a47c6/top-hero-mobile.jpg)
 
 ## 更新日志
 
@@ -414,6 +267,9 @@ macOS 版发系统通知，Docker 版需要配置 `NIO_NOTIFY_WEBHOOK`。到达�
 - **本地会话加密**：登录会话改用应用数据目录中的本地随机密钥（AES-256-GCM）加密保存，不再依赖 macOS 钥匙串，重新打包或重启不再反复弹出授权窗口。
 - **稳定本地签名**：本地 ad-hoc 签名固定指定要求与标识，后续构建可沿用系统授权。
 - **与 Docker 版功能对齐**：接入福利任务自动补签、领奖、任务中心与社群领奖、自动浏览、盲盒与落地页开盒、群聊盲盒、活动签到和 NIO Radio 自动签到。
+
+<details>
+<summary>v1.x 更新日志</summary>
 
 ### v1.11.2
 
@@ -536,6 +392,8 @@ macOS 版发系统通知，Docker 版需要配置 `NIO_NOTIFY_WEBHOOK`。到达�
 ### v1.0.0
 
 - 初始版本：菜单栏、车辆看板、换电订单、Electron 打包
+
+</details>
 
 ## 免责声明
 
