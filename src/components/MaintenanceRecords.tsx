@@ -1,0 +1,61 @@
+import { useState, type FormEvent } from "react";
+import { localFetch } from "../lib/local-api";
+import type { MaintenanceRecord } from "../lib/statistics";
+
+const dayName = (day: string) => `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
+const title = (record: MaintenanceRecord) => record.items.join("、") || "维保";
+
+/** 当前车辆的维保记录。蔚来的订单里没有金额，由车主填写后计入用车成本 */
+export function MaintenanceRecords({ initial }: { initial: MaintenanceRecord[] }) {
+  const [records, setRecords] = useState(initial);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const edit = (record: MaintenanceRecord | null) => {
+    setEditing(record?.orderNo ?? null);
+    setText(record?.cost?.toString() ?? "");
+    setError("");
+  };
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    const cost = text.trim() === "" ? null : Number(text);
+    if (cost !== null && !(cost >= 0 && cost <= 1_000_000)) return setError("请填写 0 到 1000000 之间的数字，留空表示不清楚");
+    setBusy(true);
+    setError("");
+    try {
+      const res = await localFetch("/api/maintenance", {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderNo: editing, cost }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { records?: MaintenanceRecord[]; error?: string };
+      if (!res.ok || !body.records) throw new Error(body.error || `保存失败 (${res.status})`);
+      setRecords(body.records);
+      setEditing(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const missing = records.filter(record => record.finished && record.cost === null).length;
+  return <section className="stat-chart maintenance">
+    <h2>维保记录</h2>
+    <p className="stat-note">当前车辆 {records.length} 次。蔚来的订单里没有金额，填写后会计入「统计 → 成本回顾」{missing ? `，还有 ${missing} 次没填` : ""}。</p>
+    <ul>
+      {records.map(record => <li key={record.orderNo}>
+        <span><strong>{title(record)}</strong><small>{dayName(record.day)}{record.shop ? ` · ${record.shop}` : ""}{record.finished ? "" : ` · ${record.status}`}</small></span>
+        {editing === record.orderNo ? <form onSubmit={save}>
+          <input type="text" inputMode="decimal" autoFocus value={text} placeholder="金额（元）" disabled={busy}
+            aria-label={`${dayName(record.day)}${title(record)}的费用`} aria-invalid={!!error}
+            onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Escape") edit(null); }} />
+          <button type="submit" className="btn primary" disabled={busy}>保存</button>
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => edit(null)}>取消</button>
+          {error && <p className="problem" role="alert">{error}</p>}
+        </form> : <button type="button" className="btn ghost" aria-label={`${record.cost === null ? "填写" : "修改"}${dayName(record.day)}${title(record)}的费用`}
+          onClick={() => edit(record)}>{record.cost === null ? "填写费用" : `¥${record.cost.toLocaleString("zh-CN")}`}</button>}
+      </li>)}
+    </ul>
+  </section>;
+}

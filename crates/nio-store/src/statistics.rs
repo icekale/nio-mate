@@ -5,6 +5,7 @@ use rusqlite::params;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+use crate::maintenance::MaintenanceRecord;
 use crate::{Result, Store};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -56,6 +57,8 @@ pub struct VehicleStatistics {
     pub days: Vec<DayStatistics>,
     /// Every charge and swap, oldest first.
     pub bills: Vec<EnergyBill>,
+    /// Finished workshop visits, newest first.
+    pub maintenance: Vec<MaintenanceRecord>,
 }
 
 fn month_sql(column: &str) -> String {
@@ -183,6 +186,9 @@ impl Store {
             months.entry(month).or_default().parking_cost = cost;
         }
 
+        let mut maintenance = self.maintenance(profile, vehicle_id)?;
+        maintenance.retain(|record| record.finished);
+
         let months = months
             .into_iter()
             .map(|(month, entry)| MonthStatistics { month, ..entry })
@@ -195,6 +201,7 @@ impl Store {
             months,
             days,
             bills,
+            maintenance,
         })
     }
 }
