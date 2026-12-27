@@ -169,6 +169,37 @@ impl Store {
         Ok(true)
     }
 
+    /// Sets the category of several drives at once and keeps their notes; `None` hands them back
+    /// to the rules. Drives that no longer exist are left out. Returns how many were set.
+    pub fn save_drive_categories(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        drive_ids: &[String],
+        category: Option<&str>,
+        now: i64,
+    ) -> Result<usize> {
+        let category = category
+            .map(|text| clean(text, 20, "分类最多 20 个字"))
+            .transpose()?;
+        let tx = self.conn.unchecked_transaction()?;
+        let mut saved = 0;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO drive_labels (drive_id, profile, vehicle_id, category, updated_at)
+                 SELECT id, profile, vehicle_id, ?4, ?5 FROM drives
+                 WHERE id = ?1 AND profile = ?2 AND vehicle_id = ?3
+                 ON CONFLICT(drive_id) DO UPDATE SET
+                    category = excluded.category, updated_at = excluded.updated_at",
+            )?;
+            for id in drive_ids {
+                saved += stmt.execute(params![id, profile, vehicle_id, category, now])?;
+            }
+        }
+        tx.commit()?;
+        Ok(saved)
+    }
+
     pub fn drive_rules(&self, profile: &str, vehicle_id: &str) -> Result<Vec<DriveRule>> {
         let text: Option<String> = self
             .conn

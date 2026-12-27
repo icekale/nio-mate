@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { badges, milestones, personalRecords } from "../lib/achievements";
 import { getJson, type BatteryHistory } from "../lib/battery";
-import { drawPoster, type PosterTheme } from "../lib/poster";
+import { drawPoster, type PosterTheme } from "../../apps/web/modules/poster.js";
 import { periodTotal, statisticsYears, type VehicleStatistics } from "../lib/statistics";
 import { saveFile } from "../lib/storage-files";
 import type { DriveRecord } from "../lib/timeline";

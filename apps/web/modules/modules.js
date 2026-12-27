@@ -20,7 +20,9 @@ import {
   renderLegacyFallback,
   resolveRoute,
   toCsv,
+  toGpx,
 } from './core.js';
+import { chargePoster, drawPoster, drivePoster } from './poster.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const root = document.getElementById('root');
@@ -39,7 +41,8 @@ const energyUi = {
   offset: 0,
   selectedId: null,
 };
-const drivesUi = { selectedId: null, category: 'all', from: '', to: '' };
+/** `chosen` 为批量选择时勾选的行程 id，没有在批量选择时为 null */
+const drivesUi = { selectedId: null, category: 'all', from: '', to: '', chosen: null };
 
 let activeSeq = 0;
 let lastRawHash = null;
@@ -1116,7 +1119,17 @@ async function renderEnergyPage(ctx, info, reset) {
       make('div', { class: 'detail-head' },
         make('div', {},
           make('h3', { text: title }),
-          tags)),
+          tags),
+        session.kind === 'charge' ? make('div', { class: 'detail-actions' },
+          make('button', { type: 'button', class: 'btn', text: '分享图片', on: { click: () => openShareDialog(ctx, {
+            fileName: 'nio-mate-charge-' + fileStamp(session.startAt),
+            options: [
+              ['curve', '功率曲线', true],
+              ...(session.stationName || session.geofenceName ? [['places', '地点名称', false]] : []),
+              ...(finiteNumber(session.cost) === null ? [] : [['cost', '花费', false]]),
+            ],
+            content: chosen => chargePoster(session, samples, chosen),
+          }) } })) : null),
       make('h4', { text: '记录信息' }),
       makeKv(kvEntries),
       make('h4', { text: '费用' }),
@@ -1388,14 +1401,7 @@ function driveRulesPanel(ctx, onSaved) {
 /** 围栏名称优先，其次是查询到的地名；side 为 start 或 end */
 const placeOf = (drive, side) => drive[side + 'Place'] || drive[side + 'Address'] || '';
 
-function downloadDrives(drives) {
-  const rows = [['开始时间', '结束时间', '起点', '终点', '里程（km）', '时长（分钟）', '能耗（kWh，估算）', '起始电量（%）', '结束电量（%）', '分类', '备注']];
-  for (const drive of drives) {
-    rows.push([formatDateTime(drive.startAt), formatDateTime(drive.endAt), placeOf(drive, 'start'), placeOf(drive, 'end'), drive.distanceKm,
-      drive.durationMin, drive.energyKwh, drive.startSoc, drive.endSoc, drive.category, drive.note]);
-  }
-  const file = new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' });
-  const name = 'nio-mate-drives-' + formatShanghaiInput(Date.now()).slice(0, 10) + '.csv';
+function saveFile(name, file) {
   if (desktop) {
     notifyParent({ save: name, file });
     return;
@@ -1405,8 +1411,78 @@ function downloadDrives(drives) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+/** 分享图片的预览和保存。`content` 按勾选的选项给出图片内容，`options` 为 [名称, 说明, 默认是否勾选] */
+function openShareDialog(ctx, { fileName, options, content }) {
+  const chosen = Object.fromEntries(options.map(([key, , checked]) => [key, checked]));
+  let theme = 'light';
+  let image = null;
+  let turn = 0;
+  const preview = make('img', { alt: '分享图片预览' });
+  const alertEl = make('div', { class: 'alert', role: 'alert', hidden: true });
+  const saveBtn = make('button', { type: 'button', class: 'btn primary', text: '保存图片', disabled: true, on: { click: () => saveFile(fileName + '.png', image) } });
+  const draw = async () => {
+    const mine = ++turn;
+    try {
+      const next = await drawPoster(content(chosen), theme);
+      if (mine !== turn || !dialog.isConnected) return;
+      URL.revokeObjectURL(preview.src);
+      image = next;
+      preview.src = URL.createObjectURL(next);
+      saveBtn.disabled = false;
+      showMessage(alertEl, '');
+    } catch (error) {
+      showMessage(alertEl, errorMessage(error, '无法生成图片'));
+    }
+  };
+  const themeSelect = make('select', { on: { change: event => { theme = event.target.value; void draw(); } } },
+    make('option', { value: 'light', text: '纸感' }), make('option', { value: 'dark', text: '深空灰' }));
+  const closeBtn = make('button', { type: 'button', class: 'btn ghost', text: '关闭', 'aria-label': '关闭对话框', on: { click: () => dialog.close() } });
+  const dialog = make('dialog', { class: 'modal share-dialog', 'aria-label': '分享图片' },
+    make('div', { class: 'modal-body' },
+      make('div', { class: 'modal-head' }, make('h2', { text: '分享图片' }), closeBtn),
+      make('div', { class: 'share-layout' },
+        make('div', { class: 'share-options' },
+          field('样式', themeSelect),
+          options.map(([key, label, checked, hint]) => checkboxField(label, make('input', { type: 'checkbox', checked,
+            on: { change: event => { chosen[key] = event.target.checked; void draw(); } } }), hint)),
+          make('p', { class: 'field-hint', text: '图片不包含车牌、账号和坐标。' }),
+          alertEl, saveBtn),
+        make('div', { class: 'share-preview' }, preview))));
+  dialog.addEventListener('close', () => { turn += 1; URL.revokeObjectURL(preview.src); dialog.remove(); });
+  ctx.container.append(dialog);
+  dialog.showModal();
+  void draw();
+}
+
+function downloadDrives(drives) {
+  const rows = [['开始时间', '结束时间', '起点', '终点', '里程（km）', '时长（分钟）', '能耗（kWh，估算）', '起始电量（%）', '结束电量（%）', '分类', '备注']];
+  for (const drive of drives) {
+    rows.push([formatDateTime(drive.startAt), formatDateTime(drive.endAt), placeOf(drive, 'start'), placeOf(drive, 'end'), drive.distanceKm,
+      drive.durationMin, drive.energyKwh, drive.startSoc, drive.endSoc, drive.category, drive.note]);
+  }
+  saveFile('nio-mate-drives-' + formatShanghaiInput(Date.now()).slice(0, 10) + '.csv', new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' }));
+}
+
+/** 文件名里的时间，例如 20261227-1145 */
+const fileStamp = ts => formatShanghaiInput(ts).slice(0, 16).replace(/[-:]/g, '').replace(/\D/, '-');
+
+const validPositionsOf = positions => (Array.isArray(positions) ? positions : []).filter(position =>
+  finiteNumber(position.sampledAt) !== null && finiteNumber(position.lat) !== null && finiteNumber(position.lng) !== null);
+
+/** 返回写进文件的行程数 */
+function saveGpx(trips) {
+  const gpx = toGpx(trips.map(({ drive, positions }) => ({
+    drive, positions: validPositionsOf(positions),
+    name: [formatDateTime(drive.startAt), [placeOf(drive, 'start'), placeOf(drive, 'end')].filter(Boolean).join(' → ')].filter(Boolean).join(' '),
+  })));
+  if (!gpx) return 0;
+  const name = trips.length === 1 ? 'nio-mate-drive-' + fileStamp(trips[0].drive.startAt) : 'nio-mate-drives-' + fileStamp(Date.now()).slice(0, 8);
+  saveFile(name + '.gpx', new Blob([gpx.text], { type: 'application/gpx+xml' }));
+  return gpx.count;
+}
+
 async function renderDrivesPage(ctx, reset) {
-  if (reset) Object.assign(drivesUi, { selectedId: null, category: 'all', from: '', to: '' });
+  if (reset) Object.assign(drivesUi, { selectedId: null, category: 'all', from: '', to: '', chosen: null });
   const alertEl = alertBox();
   const noticeEl = noticeBox();
   const listStatus = make('p', { class: 'status-line', role: 'status', text: '正在加载行程…' });
@@ -1420,7 +1496,77 @@ async function renderDrivesPage(ctx, reset) {
   const fromInput = make('input', { type: 'date', name: 'from', value: drivesUi.from });
   const toInput = make('input', { type: 'date', name: 'to', value: drivesUi.to });
   const exportBtn = make('button', { type: 'button', class: 'btn', text: '导出 CSV', on: { click: () => downloadDrives(filteredDrives()) } });
+  const chooseBtn = make('button', { type: 'button', class: 'btn', on: { click: () => { drivesUi.chosen = drivesUi.chosen ? null : new Set(); renderList(); } } });
+  const batchCount = make('strong', { role: 'status' });
+  const batchAll = make('button', { type: 'button', class: 'btn', on: { click: () => {
+    const shown = filteredDrives();
+    drivesUi.chosen = new Set(drivesUi.chosen.size === shown.length ? [] : shown.map(drive => drive.id));
+    renderList();
+  } } });
+  const batchCategory = make('input', { type: 'text', maxlength: '20', list: 'drive-categories', placeholder: '如 通勤', on: { input: () => updateBatch() } });
+  const batchSave = make('button', { type: 'button', class: 'btn primary', on: { click: () => void saveBatch(batchCategory.value.trim()) } });
+  const batchAuto = make('button', { type: 'button', class: 'btn', text: '恢复自动分类', on: { click: () => void saveBatch(null) } });
+  const batchGpx = make('button', { type: 'button', class: 'btn', text: '导出 GPX', title: '文件包含准确的位置和时间', on: { click: () => void exportBatch() } });
+  const batchStatus = make('p', { class: 'form-status', role: 'status' });
+  const batchBar = make('div', { class: 'batch-bar', role: 'group', 'aria-label': '批量操作', hidden: true },
+    make('div', { class: 'batch-row' }, batchCount, batchAll),
+    make('div', { class: 'batch-row' }, field('分类', batchCategory), batchSave, batchAuto, batchGpx), batchStatus);
+  let batchBusy = false;
   const day = ts => formatShanghaiInput(ts).slice(0, 10);
+
+  function updateBatch() {
+    const { chosen } = drivesUi;
+    chooseBtn.textContent = chosen ? '完成' : '批量选择';
+    chooseBtn.disabled = batchBusy;
+    batchBar.hidden = !chosen;
+    if (!chosen) return;
+    const total = filteredDrives().length;
+    const name = batchCategory.value.trim();
+    batchCount.textContent = '已选 ' + chosen.size + ' 条';
+    batchAll.textContent = chosen.size === total ? '取消全选' : '全选 ' + total + ' 条';
+    batchSave.textContent = name ? '设为“' + name + '”' : '设置分类';
+    batchSave.disabled = batchBusy || !chosen.size || !name;
+    for (const button of [batchAuto, batchGpx]) button.disabled = batchBusy || !chosen.size;
+    for (const control of [batchAll, batchCategory]) control.disabled = batchBusy;
+  }
+
+  async function runBatch(work) {
+    batchBusy = true;
+    updateBatch();
+    try {
+      const done = await work(drives.filter(drive => drivesUi.chosen.has(drive.id)));
+      if (!ctx.alive()) return;
+      batchStatus.textContent = '';
+      showMessage(noticeEl, done);
+    } catch (error) {
+      batchStatus.textContent = errorMessage(error);
+    } finally {
+      batchBusy = false;
+      updateBatch();
+    }
+  }
+
+  /** `null` 表示交还给分类规则。备注不变 */
+  const saveBatch = category => runBatch(async chosen => {
+    const { saved } = await api('/api/drives/labels', { method: 'PUT', body: JSON.stringify({ ids: chosen.map(drive => drive.id), category }) });
+    drivesUi.chosen = null;
+    batchCategory.value = '';
+    await loadDrives();
+    return category === null ? saved + ' 条行程已恢复自动分类' : saved + ' 条行程已设为“' + category + '”';
+  });
+
+  const exportBatch = () => runBatch(async chosen => {
+    const trips = [];
+    for (let i = 0; i < chosen.length; i += 6) {
+      batchStatus.textContent = '正在读取轨迹 ' + i + ' / ' + chosen.length + '…';
+      trips.push(...await Promise.all(chosen.slice(i, i + 6).map(async drive =>
+        ({ drive, positions: (await api('/api/drives/' + encodeURIComponent(drive.id))).positions }))));
+      if (!ctx.alive()) return '';
+    }
+    const count = saveGpx(trips);
+    if (!count) return '选中的行程没有轨迹，无法导出';
+    return '已导出 ' + count + ' 条行程的 GPX，文件包含准确的位置和时间' + (count < trips.length ? '；另有 ' + (trips.length - count) + ' 条没有轨迹' : '');
+  });
 
   function filteredDrives() {
     return drives.filter(drive => (drivesUi.category === 'all' || (drive.category || '') === drivesUi.category)
@@ -1443,7 +1589,9 @@ async function renderDrivesPage(ctx, reset) {
         make('div', { class: 'panel-head' },
           make('div', {},
             make('h2', { id: 'drives-heading', text: '行程记录' }),
-            make('p', { class: 'panel-sub', text: '按开始时间倒序排列。' }))),
+            make('p', { class: 'panel-sub', text: '按开始时间倒序排列。' })),
+          chooseBtn),
+        batchBar,
         listStatus,
         listEl),
       detailEl));
@@ -1452,12 +1600,12 @@ async function renderDrivesPage(ctx, reset) {
   let detailSeq = 0;
 
   function renderRow(drive) {
-    const selected = drive.id === drivesUi.selectedId;
+    const { chosen } = drivesUi;
     const button = make('button', {
-      type: 'button', class: 'record-row drive-row', 'aria-pressed': String(selected),
+      type: 'button', class: 'record-row drive-row', 'aria-pressed': String(chosen ? chosen.has(drive.id) : drive.id === drivesUi.selectedId),
       dataset: { id: drive.id },
     },
-      make('span', { class: 'record-leading' }, badge(drive.category || '行程', drive.category ? 'kind-charge' : 'neutral')),
+      make('span', { class: 'record-leading' }, chosen ? make('i', { class: 'choose-box', 'aria-hidden': 'true' }) : null, badge(drive.category || '行程', drive.category ? 'kind-charge' : 'neutral')),
       make('span', { class: 'record-main' },
         make('strong', { class: 'record-title', text: formatDateTime(drive.startAt) }),
         placeOf(drive, 'start') || placeOf(drive, 'end') ? make('span', { class: 'record-meta', text: (placeOf(drive, 'start') || '其他地点') + ' → ' + (placeOf(drive, 'end') || '其他地点') }) : null,
@@ -1470,6 +1618,13 @@ async function renderDrivesPage(ctx, reset) {
         make('strong', { class: 'record-cost', text: formatNumber(drive.distanceKm, 1) + ' km' }),
         make('span', { class: 'inline-note', text: formatDurationMin(drive.durationMin) })));
     button.addEventListener('click', () => {
+      if (chosen) {
+        if (batchBusy) return;
+        if (!chosen.delete(drive.id)) chosen.add(drive.id);
+        button.setAttribute('aria-pressed', String(chosen.has(drive.id)));
+        updateBatch();
+        return;
+      }
       drivesUi.selectedId = drive.id;
       for (const row of listEl.querySelectorAll('.drive-row')) {
         row.setAttribute('aria-pressed', String(row.dataset.id === drive.id));
@@ -1543,9 +1698,7 @@ async function renderDrivesPage(ctx, reset) {
   function renderDriveDetail(drive, positions) {
     clearNode(detailEl);
     delete detailEl.dataset.error;
-    const validPositions = (Array.isArray(positions) ? positions : []).filter(position =>
-      finiteNumber(position.sampledAt) !== null
-      && finiteNumber(position.lat) !== null && finiteNumber(position.lng) !== null);
+    const validPositions = validPositionsOf(positions);
 
     const mapSection = make('div', { class: 'drive-map-section' });
     if (validPositions.length >= 2) {
@@ -1589,7 +1742,20 @@ async function renderDrivesPage(ctx, reset) {
       make('div', { class: 'detail-head' },
         make('div', {},
           make('h3', { text: '行程详情' }),
-          make('p', { class: 'panel-sub', text: formatDateTime(drive.startAt) + ' – ' + formatDateTime(drive.endAt) }))),
+          make('p', { class: 'panel-sub', text: formatDateTime(drive.startAt) + ' – ' + formatDateTime(drive.endAt) })),
+        make('div', { class: 'detail-actions' },
+          make('button', { type: 'button', class: 'btn', text: '分享图片', on: { click: () => openShareDialog(ctx, {
+            fileName: 'nio-mate-drive-' + fileStamp(drive.startAt),
+            options: [
+              ['curve', '速度曲线', true],
+              ['route', '路线形状', false, '没有底图，但熟悉路线的人可能认得出来。'],
+              ...(placeOf(drive, 'start') || placeOf(drive, 'end') ? [['places', '起点和终点名称', false]] : []),
+            ],
+            content: chosen => drivePoster(drive, validPositions, chosen),
+          }) } }),
+          make('button', { type: 'button', class: 'btn', text: '导出 GPX', title: '文件包含准确的位置和时间', on: { click: () => {
+            showMessage(noticeEl, saveGpx([{ drive, positions }]) ? '已导出 GPX，文件包含准确的位置和时间' : '这次行程没有轨迹，无法导出');
+          } } }))),
       renderDriveSummary(drive),
       insights.length ? make('ul', { class: 'drive-insights' }, insights.map(insight =>
         make('li', {}, badge(insight.label, INSIGHT_TONE[insight.tone]), make('span', { text: insight.text })))) : null,
@@ -1735,6 +1901,10 @@ async function renderDrivesPage(ctx, reset) {
   function renderList() {
     const shown = filteredDrives();
     exportBtn.disabled = !shown.length;
+    // 筛选后看不到的行程不再算选中
+    if (drivesUi.chosen) drivesUi.chosen = new Set(shown.filter(drive => drivesUi.chosen.has(drive.id)).map(drive => drive.id));
+    chooseBtn.hidden = !shown.length && !drivesUi.chosen;
+    updateBatch();
     clearNode(listEl);
     if (!drives.length) {
       listStatus.textContent = '暂无行程';
@@ -1758,9 +1928,6 @@ async function renderDrivesPage(ctx, reset) {
       drivesUi.selectedId = selected.id;
     }
     for (const drive of shown.slice(0, DRIVES_SHOWN)) listEl.append(renderRow(drive));
-    for (const row of listEl.querySelectorAll('.drive-row')) {
-      row.setAttribute('aria-pressed', String(row.dataset.id === drivesUi.selectedId));
-    }
     void loadDriveDetail(selected);
   }
 
@@ -2819,7 +2986,7 @@ function renderCurrent(info, { reset, notifyAccount = false, scrollToTop = false
 }
 
 function shouldDeferSampleRefresh() {
-  if (document.querySelector('dialog.modal[open]')) return true;
+  if (document.querySelector('dialog.modal[open], .batch-bar:not([hidden])')) return true;
   const active = document.activeElement;
   return Boolean(active && active !== document.body && root.contains(active)
     && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
