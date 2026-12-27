@@ -417,6 +417,53 @@ async fn account_summary_follows_request_scope_cars_and_vehicle() {
 }
 
 #[tokio::test]
+async fn every_car_of_the_account_has_its_own_reading() {
+    let f = fixture(POLL_ENV);
+    let car = |id: &str| nio_auth::NioCar {
+        id: id.into(),
+        name: id.into(),
+        model: None,
+        image: None,
+    };
+    for (id, soc) in [("v1", 47), ("v2", 88)] {
+        let dir = f.root.join("profiles/profile-a").join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("vehicle.json"),
+            json!({"data": {"status": {
+                "soc_status": {"soc": soc},
+                "position_status": {"latitude": 31.2, "longitude": 121.5},
+            }}})
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("last-fetch.json"),
+            json!({"ok": id == "v1", "at": soc, "error": null}).to_string(),
+        )
+        .unwrap();
+    }
+    let board = tray(
+        &f.ws,
+        Some(WorkspaceScope {
+            profile: "profile-a".into(),
+            vehicle_id: Some("v1".into()),
+            cars: vec![car("v1"), car("v2"), car("v3")],
+            login: None,
+        }),
+    )
+    .await;
+    assert_eq!(
+        board["cars"],
+        json!([
+            {"id": "v1", "at": 47, "ok": true, "error": null, "status": {"soc_status": {"soc": 47}}},
+            {"id": "v2", "at": 88, "ok": false, "error": null, "status": {"soc_status": {"soc": 88}}},
+            {"id": "v3", "at": null, "ok": null, "error": null, "status": null},
+        ])
+    );
+}
+
+#[tokio::test]
 async fn tray_shows_new_log_entries() {
     let f = fixture(POLL_ENV);
     // Nothing listens here: a proxied request would fail instead of returning the board.
