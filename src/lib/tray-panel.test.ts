@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { trayCarView, type TrayCarReading } from "./tray-panel";
+import { trayCars, trayCarView, widgetCars, type TrayCarReading, type TrayDashboard } from "./tray-panel";
 
 const reading = (state: number, soc: Record<string, number>, more: Record<string, unknown> = {}, ok = true) => ({
   id: "v1", at: 1, ok, error: ok ? null : "连接超时",
@@ -20,4 +20,15 @@ test("面板的每辆车先说要处理的事，平时只说车辆状态", () =>
   assert.deepEqual(lines(undefined), ["等待读取", "", ""]);
   assert.equal(trayCarView(reading(2, { soc: 14, charge_state: 0 })).low, true);
   assert.equal(trayCarView(reading(3, { soc: 14, charge_state: 1 })).low, false);
+});
+
+test("桌面小组件默认跟随当前车辆，固定的车不在账号里时也跟随", () => {
+  const cars = trayCars({ account: { cars: [{ id: "a", name: "甲", model: "ES9" }, { id: "b", name: "乙", model: "ET7" }, { id: "c", name: "丙", model: "ET7" }] } } as TrayDashboard);
+  const labels = (shown: string, current: string | null) => widgetCars(cars, shown, current).map(item => item.label);
+  assert.deepEqual(labels("current", "b"), ["乙"]);
+  assert.deepEqual(labels("a", "b"), ["ES9"]);
+  assert.deepEqual(labels("sold", "b"), ["乙"]);
+  assert.deepEqual(labels("current", null), ["ES9"]);
+  assert.deepEqual(labels("all", "b"), ["ES9", "乙", "丙"]);
+  assert.deepEqual(widgetCars([], "all", null), []);
 });

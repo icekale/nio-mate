@@ -1,4 +1,4 @@
-//! Shared desktop state: local server port, bridge event queues and the tray panel controller.
+//! Shared desktop state: local server port, bridge event queues, the tray panel and the widget.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -18,6 +18,7 @@ pub struct Inner {
 
 pub struct AppState {
     pub panel: crate::tray::PanelController,
+    pub widget: crate::widget::WidgetController,
     pub inner: Mutex<Inner>,
     pub supervisor: Mutex<Option<std::sync::Arc<crate::supervisor::Supervisor>>>,
 }
@@ -26,6 +27,7 @@ impl AppState {
     pub fn new(port: u16, web_dir: PathBuf, data_dir: PathBuf) -> Self {
         Self {
             panel: crate::tray::PanelController::new(),
+            widget: Default::default(),
             supervisor: Mutex::new(None),
             inner: Mutex::new(Inner {
                 port,
@@ -54,7 +56,9 @@ impl AppState {
         }
     }
 
+    /// For the menu-bar panel, which asks for its events; the widget is told right away.
     pub fn push_tray_event(&self, event: Value) {
+        self.widget.refresh();
         let mut inner = self.inner.lock().unwrap();
         inner.tray_events.push_back(event);
         while inner.tray_events.len() > 50 {

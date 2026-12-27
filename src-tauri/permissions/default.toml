@@ -1,5 +1,5 @@
 [default]
-description = "NIO Mate desktop bridge commands available only to the local-origin main and tray panel windows."
+description = "NIO Mate desktop bridge commands available only to the local-origin main, tray panel and widget windows."
 permissions = [
   "allow-app-info",
   "allow-bridge-poll",

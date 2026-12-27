@@ -228,7 +228,12 @@ pub async fn tray_invoke(
     payload: Option<Value>,
 ) -> Result<Value, String> {
     let state = service_state(&state).await;
-    check_window(&window, &state, &["panel"])?;
+    check_window(&window, &state, &["panel", crate::widget::LABEL])?;
+    if window.label() == crate::widget::LABEL {
+        if let Some(result) = crate::widget::invoke(&app, &window, &action, &payload) {
+            return result;
+        }
+    }
     match action.as_str() {
         "close" => {
             state.panel.hide("tray_close");
@@ -327,7 +332,7 @@ pub async fn smoke_report(
     value: Value,
 ) -> Result<(), String> {
     let state = state.inner().clone();
-    check_window(&window, &state, &["main", "panel"])?;
+    check_window(&window, &state, &["main", "panel", crate::widget::LABEL])?;
     eprintln!("[desktop-smoke] {} {}", window.label(), value);
     Ok(())
 }

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { trayCarView, trayRelativeTime, type TrayCarView, type TrayDashboard, type TrayDashboardCar } from "./lib/tray-panel";
+import { trayCars, trayRelativeTime, type TrayCar } from "./lib/tray-panel";
+import { useTray } from "./lib/use-tray";
 import type { TrayActionResult } from "./lib/tray-bridge";
 import { CarPicture } from "./components/CarPicture";
+import { CarTile, Charge, km, Line, Lock, Reading, tones } from "./components/TrayCar";
 import "./tray.css";
 
 const bridge = window.nioTray!;
@@ -12,32 +14,8 @@ function Icon({ d, spin }: { d: string; spin?: boolean }) {
 const REFRESH = "M20 10a8 8 0 1 0-1 7M20 4v6h-6";
 const QUIT = "M12 3v9M6.5 6.8a7.5 7.5 0 1 0 11 0";
 
-function Lock({ locked }: { locked: boolean }) {
-  return <svg className="tray-lock" viewBox="0 0 16 16" aria-hidden="true">
-    <rect x="3.2" y="7" width="9.6" height="6.6" rx="1.8" />
-    <path d={locked ? "M5.4 7V5.1a2.6 2.6 0 0 1 5.2 0V7" : "M5.4 7V4.6a2.6 2.6 0 0 1 5-1"} />
-  </svg>;
-}
-
-function Reading({ view }: { view: TrayCarView }) {
-  return <strong>{view.soc == null ? "—" : Math.round(view.soc)}<small>%</small></strong>;
-}
-
-function Charge({ view }: { view: TrayCarView }) {
-  return <span className="tray-bar"><i style={{ width: `${Math.max(0, Math.min(100, view.soc ?? 0))}%` }} /></span>;
-}
-
-function Line({ view, text }: { view: TrayCarView; text: string }) {
-  return <span className={"tray-line " + view.tone}>
-    {view.tone === "charge" && <svg viewBox="0 0 10 14" aria-hidden="true"><path d="M6.2 0 .8 8h3.4L3.4 14 9.2 5.6H5.6z" /></svg>}{text}
-  </span>;
-}
-
-const km = (value: number | null) => value == null ? "— km" : `${Math.round(value)} km`;
-const tones = (view: TrayCarView) => (view.low ? " low" : "") + (view.locked === false && view.tone === "warn" ? " unlocked" : "");
-
 /** 单辆：数字和车图并排 */
-function CarHero({ car, label, view }: { car: TrayDashboardCar; label: string; view: TrayCarView }) {
+function CarHero({ car, label, view }: TrayCar) {
   // 没锁车由右边的锁说明，没关的门窗在下面写全，这里不再重复
   const plain = !view.line || view.line === "未锁车" || view.line === "有门窗没关";
   return <section className={"tray-hero" + tones(view)} aria-label={label}>
@@ -54,53 +32,20 @@ function CarHero({ car, label, view }: { car: TrayDashboardCar; label: string; v
   </section>;
 }
 
-/** 全部：每辆车一列，点一辆就只看这一辆 */
-function CarTile({ car, label, view, disabled, onSelect }: {
-  car: TrayDashboardCar;
-  label: string;
-  view: TrayCarView;
-  disabled: boolean;
-  onSelect: () => void;
-}) {
-  const line = view.line || (view.actual == null ? view.state : `实际 ${km(view.actual)}`);
-  const lock = view.locked == null ? "" : view.locked ? "已上锁" : "未上锁";
-  return <button type="button" className={"tray-car" + tones(view)} title={car.name} disabled={disabled} onClick={onSelect}
-    aria-label={[label, view.soc == null ? "" : `电量 ${Math.round(view.soc)}%`, `续航 ${km(view.range)}`, lock, line].filter(Boolean).join("，")}>
-    <span className="tray-car-top"><b>{label}</b>{view.locked != null && <Lock locked={view.locked} />}</span>
-    <span className="tray-car-pic"><CarPicture car={car} small decorative /></span>
-    <span className="tray-car-num"><Reading view={view} /><span>{km(view.range)}</span></span>
-    <Charge view={view} />
-    <Line view={view} text={line} />
-  </button>;
-}
-
 const ALL_KEY = "nio-tray-all-cars";
 function savedAll(): boolean {
   try { return localStorage.getItem(ALL_KEY) === "1"; } catch { return false; }
 }
 
 export function TrayPanel() {
-  const [board, setBoard] = useState<TrayDashboard | null>(null);
-  /** 读不到数据的原因：没有登录，或服务暂时没有响应 */
-  const [problem, setProblem] = useState<"login" | "offline" | null>(null);
+  const { board, problem, now, load } = useTray(bridge);
   const [busy, setBusy] = useState<string | null>(null);
   const [all, setAll] = useState(savedAll);
   /** 正在切换过去的车，先显示它已有的读数 */
   const [switching, setSwitching] = useState<string | null>(null);
   const [toast, setToast] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
-  const [now, setNow] = useState(Date.now());
   const toastTimer = useRef<number | undefined>(undefined);
   const panel = useRef<HTMLDivElement>(null);
-
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/tray?_=${Date.now()}`);
-      if (res.status === 401) { setBoard(null); setProblem("login"); return; }
-      if (!res.ok) { setProblem("offline"); return; }
-      const data = (await res.json()) as TrayDashboard;
-      if (data.ok) { setBoard(data); setProblem(null); }
-    } catch { setProblem("offline"); }
-  }, []);
 
   const flash = useCallback((tone: "ok" | "err", text: string) => {
     setToast({ tone, text });
@@ -108,12 +53,7 @@ export function TrayPanel() {
     toastTimer.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
 
-  useEffect(() => {
-    void load();
-    const off = bridge.onRefresh(() => void load());
-    const timer = window.setInterval(() => { setNow(Date.now()); void load(); }, 30_000);
-    return () => { off(); window.clearInterval(timer); window.clearTimeout(toastTimer.current); };
-  }, [load]);
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
   // 面板一打开，系统就会让第一个按钮获得焦点；用 Tab 键操作时才画焦点框
   useEffect(() => {
@@ -154,18 +94,15 @@ export function TrayPanel() {
     try { localStorage.setItem(ALL_KEY, value ? "1" : "0"); } catch { /* 只是下次打开时不保持 */ }
   };
 
-  const cars = board?.account.cars ?? [];
-  const label = (car: TrayDashboardCar) => car.model && cars.filter(other => other.model === car.model).length === 1 ? car.model : car.name;
-  const readings = new Map(board?.cars?.map(reading => [reading.id, reading]));
-  const views = new Map(cars.map(car => [car.id, trayCarView(readings.get(car.id))]));
-  const selected = cars.find(car => car.id === (switching ?? board?.account.vehicleId));
+  const cars = trayCars(board);
+  const selected = cars.find(({ car }) => car.id === (switching ?? board?.account.vehicleId));
   const single = all && cars.length > 1 ? undefined : selected ?? (cars.length === 1 ? cars[0] : undefined);
-  const notes = (single ? [single] : cars).map(car => [car, views.get(car.id)!.note] as const).filter(([, note]) => note);
-  const choose = async (car: TrayDashboardCar) => {
+  const notes = (single ? [single] : cars).filter(({ view }) => view.note);
+  const choose = async (item: TrayCar) => {
     showAll(false);
-    if (car === selected) return;
-    setSwitching(car.id);
-    await run("car", () => bridge.selectCar(car.id), `已切换到 ${label(car)}`);
+    if (item === selected) return;
+    setSwitching(item.car.id);
+    await run("car", () => bridge.selectCar(item.car.id), `已切换到 ${item.label}`);
     setSwitching(null);
   };
   const rewards = board ? board.checkin.claimable + board.checkin.boxes : 0;
@@ -183,20 +120,20 @@ export function TrayPanel() {
   const { checkin } = board;
   return <div className="tray-panel" ref={panel}>
     {cars.length > 1 && <div className="tray-tabs" role="group" aria-label="显示哪辆车">
-      {cars.map(car => {
-        const view = views.get(car.id)!;
-        const due = single && car !== single ? view.tone === "warn" ? view.line : view.low ? "电量偏低" : "" : "";
-        return <button key={car.id} type="button" aria-pressed={car === single} disabled={busy !== null} title={due ? `${car.name}：${due}` : car.name}
-          aria-label={due ? `${label(car)}，${due}` : undefined} onClick={() => void choose(car)}><span>{label(car)}</span>{due && <i />}</button>;
+      {cars.map(item => {
+        const { car, label, view } = item;
+        const due = single && item !== single ? view.tone === "warn" ? view.line : view.low ? "电量偏低" : "" : "";
+        return <button key={car.id} type="button" aria-pressed={item === single} disabled={busy !== null} title={due ? `${car.name}：${due}` : car.name}
+          aria-label={due ? `${label}，${due}` : undefined} onClick={() => void choose(item)}><span>{label}</span>{due && <i />}</button>;
       })}
       <button type="button" aria-pressed={!single} onClick={() => showAll(true)}>全部</button>
     </div>}
-    {single ? <CarHero car={single} label={label(single)} view={views.get(single.id)!} />
+    {single ? <CarHero {...single} />
       : <section className="tray-cars" aria-label="车辆" data-count={Math.min(cars.length, 3)}>
-        {cars.map(car => <CarTile key={car.id} car={car} label={label(car)} view={views.get(car.id)!} disabled={busy !== null} onSelect={() => void choose(car)} />)}
+        {cars.map(item => <CarTile key={item.car.id} {...item} disabled={busy !== null} onSelect={() => void choose(item)} />)}
       </section>}
     {!selected && cars.length > 1 && <p className="tray-note">还没有选择车辆，点一辆设为当前车辆。</p>}
-    {notes.map(([car, note]) => <p className="tray-note" key={car.id}>{!single && <b>{label(car)}</b>}{note}</p>)}
+    {notes.map(({ car, label, view }) => <p className="tray-note" key={car.id}>{!single && <b>{label}</b>}{view.note}</p>)}
 
     <section className="tray-rows">
       <div><h2>签到</h2>
@@ -213,9 +150,9 @@ export function TrayPanel() {
     </section>
 
     <footer className="tray-foot">
-      {selected && <button className="tray-icon-btn" disabled={busy !== null} title={`刷新 ${label(selected)}`} aria-label={`刷新 ${label(selected)}`}
-        onClick={() => void run("refresh", () => bridge.refresh(), `已开始刷新 ${label(selected)}`)}><Icon d={REFRESH} spin={busy === "refresh"} /></button>}
-      <span className={toast?.tone} role="status">{toast?.text ?? (problem ? "暂时读不到新数据" : selected ? `${label(selected)} ${trayRelativeTime(readings.get(selected.id)?.at, now)}读取` : "")}</span>
+      {selected && <button className="tray-icon-btn" disabled={busy !== null} title={`刷新 ${selected.label}`} aria-label={`刷新 ${selected.label}`}
+        onClick={() => void run("refresh", () => bridge.refresh(), `已开始刷新 ${selected.label}`)}><Icon d={REFRESH} spin={busy === "refresh"} /></button>}
+      <span className={toast?.tone} role="status">{toast?.text ?? (problem ? "暂时读不到新数据" : selected ? `${selected.label} ${trayRelativeTime(selected.at, now)}读取` : "")}</span>
       <button className="tray-open" onClick={() => bridge.open()}>打开看板</button>
       {quit}
     </footer>

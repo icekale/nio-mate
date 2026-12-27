@@ -81,9 +81,9 @@ html.tray-page, html.tray-page body {
 .tray-car-pic img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; }
 .tray-car-num { display: flex; align-items: baseline; justify-content: space-between; white-space: nowrap; }
 .tray-car-num strong { font-size: 24px; line-height: 28px; font-weight: 600; letter-spacing: -.03em; }
-.tray-panel strong small { margin-left: 1px; font-size: .55em; font-weight: 500; letter-spacing: 0; color: var(--t-sub); }
+.tray-car-num small, .tray-hero-num small { margin-left: 1px; font-size: .55em; font-weight: 500; letter-spacing: 0; color: var(--t-sub); }
 .tray-car-num span { font-size: 12px; font-weight: 500; letter-spacing: -.01em; }
-.tray-panel .low :is(strong, small) { color: var(--t-bad); }
+.low :is(strong, strong small) { color: var(--t-bad); }
 .tray-bar { height: 4px; margin: 5px 0 7px; border-radius: 4px; background: var(--t-track); overflow: hidden; }
 .tray-bar i { display: block; height: 100%; border-radius: 4px; background: var(--t-ok); }
 .low .tray-bar i { background: var(--t-bad); }
@@ -91,6 +91,24 @@ html.tray-page, html.tray-page body {
 .tray-line.charge { color: var(--t-ok); }
 .tray-line.warn { color: var(--t-warn); font-weight: 600; }
 .tray-line svg { width: 7px; height: 10px; margin-right: 3px; vertical-align: -1px; fill: currentColor; }
+
+/* 桌面小组件：一辆车是系统小号的尺寸，全部车辆是中号 */
+.widget { box-sizing: border-box; display: grid; width: 170px; min-height: 170px; padding: 7px; user-select: none; font-variant-numeric: tabular-nums; }
+.widget button { border: 0; background: none; color: inherit; font: inherit; cursor: default; }
+.widget button:focus-visible { outline: none; }
+.widget .tray-car:hover:enabled { background: none; }
+.widget[data-count="2"], .widget[data-count="3"] { width: 364px; gap: 0; }
+.widget[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.widget[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.widget[data-count="1"] { height: 170px; }
+.widget[data-count="1"] .tray-car-pic { flex: 1; min-height: 0; margin: 0 0 2px; }
+.widget[data-count="1"] .tray-car-num strong { font-size: 30px; line-height: 33px; }
+.widget[data-count="1"] .tray-car-num span { font-size: 14px; }
+.widget .tray-line { margin-top: auto; }
+.widget.stale :is(.tray-car-pic, .tray-car-num, .tray-bar) { opacity: .45; }
+.widget-empty { display: grid; align-content: center; justify-items: center; gap: 4px; padding: 8px; text-align: center; }
+.widget-empty b { font-weight: 600; }
+.widget-empty span { font-size: 12px; color: var(--t-sub); }
 
 .tray-note { padding: 6px 9px 0; font-size: 12px; line-height: 17px; color: var(--t-warn); overflow-wrap: anywhere; }
 .tray-note b { margin-right: 6px; font-weight: 600; }
