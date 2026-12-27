@@ -18,6 +18,7 @@ const GROUPS: &[(&str, &[Page])] = &[
         "概览",
         &[
             ("home", "车辆概览", Some(1)),
+            ("dispatch", "车辆调度", None),
             ("details", "车辆详情", Some(2)),
             ("updates", "软件更新", None),
         ],

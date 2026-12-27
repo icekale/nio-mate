@@ -77,6 +77,16 @@ pub struct Stay {
     pub approximate: bool,
 }
 
+/// Charge lost while standing, in percentage points; charging and driving do not count.
+pub fn idle_soc(positions: &[VehicleLogPosition]) -> f64 {
+    let lost = positions.windows(2).filter_map(|pair| {
+        let standing = pair.iter().all(|pos| state_of_position(pos) == "parked");
+        let (before, after) = standing.then_some(pair[0].soc.zip(pair[1].soc))??;
+        Some((before - after).max(0.0))
+    });
+    lost.sum()
+}
+
 /// `positions` must be sorted by time.
 pub fn build_stays(positions: &[VehicleLogPosition]) -> Vec<Stay> {
     let mut stays: Vec<Stay> = Vec::new();

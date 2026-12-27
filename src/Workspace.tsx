@@ -23,6 +23,7 @@ import { pageLabels, type Section } from "../apps/web/nav.js";
 
 const Settings = lazy(() => import("./components/ApiSettings").then(m => ({ default: m.ApiSettings })));
 const Cards = lazy(() => import("./components/DashboardCards").then(m => ({ default: m.DashboardCards })));
+const DispatchView = lazy(() => import("./components/DispatchPage").then(m => ({ default: m.DispatchPage })));
 const Hero = lazy(() => import("./components/VehicleHero").then(m => ({ default: m.VehicleHero })));
 const Trips = lazy(() => import("./components/DailyPathMap").then(m => ({ default: m.DailyPathMap })));
 const Tracks = lazy(() => import("./components/TracksMap").then(m => ({ default: m.TracksMap })));
@@ -46,7 +47,7 @@ export const refreshActions = {
 };
 
 export function refreshTarget(section: Section | "home"): SyncTarget | null {
-  if (["account", "checkin", "tasks", "stock", "app"].includes(section)) return null;
+  if (["dispatch", "account", "checkin", "tasks", "stock", "app"].includes(section)) return null;
   if (section === "orders" || section === "swaps") return "change";
   if (section === "sync") return "all";
   return "vehicle";
@@ -194,6 +195,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
         <Cards data={data.vehicle} address={address} checkin={data.points} journey={data.journey} daily={data.daily}
           stockWatch={data.stock} stockWatchLoading={checking} onRefreshStockWatch={stockCheck} power={data.power} look={look} />
       </> : <p className="empty-state">{data.meta?.error || "还没有这辆车的采样，请刷新车况。"}</p>)}
+      {section === "dispatch" && data && <DispatchView stamp={data} />}
       {section === "trips" && data && <Tracks stamp={data} />}
       {section === "trips" && data && <Trips history={data.history ?? []} journeys={data.journeys} current={current} />}
       {section === "timeline" && data && <RecordTimeline items={data.timelineItems} />}

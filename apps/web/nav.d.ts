@@ -1,5 +1,5 @@
 export type ModulePageId = "updates" | "drives" | "geofences" | "energy" | "settings";
-export type Section = "details" | "trips" | "timeline" | "places" | "journeys" | "orders" | "swaps" | "battery"
+export type Section = "dispatch" | "details" | "trips" | "timeline" | "places" | "journeys" | "orders" | "swaps" | "battery"
   | "stats" | "trends" | "achievements" | "checkin" | "tasks" | "stock" | "sync" | "account" | "app";
 export type PageId = "home" | Section | ModulePageId;
 export interface NavGroup {

@@ -1,8 +1,8 @@
 //! Where the car has been standing, worked out from the recorded positions.
 
 use nio_core::energy::round2;
-use nio_core::parking::build_stays;
-use nio_core::{haversine_meters, is_valid_gps, match_geofence, state_of_position};
+use nio_core::parking::{build_stays, idle_soc};
+use nio_core::{haversine_meters, is_valid_gps, match_geofence};
 use nio_core::{GeofenceRecord, SHANGHAI_OFFSET_MS};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -119,12 +119,7 @@ impl Store {
             place.arrivals[hour as usize] += 1;
             let from = positions.partition_point(|pos| pos.ts < stay.start_at);
             let to = positions.partition_point(|pos| pos.ts <= end);
-            for pair in positions[from..to].windows(2) {
-                let standing = pair.iter().all(|pos| state_of_position(pos) == "parked");
-                if let (true, Some(before), Some(after)) = (standing, pair[0].soc, pair[1].soc) {
-                    place.idle_soc += (before - after).max(0.0);
-                }
-            }
+            place.idle_soc += idle_soc(&positions[from..to]);
         }
 
         let mut routes: BTreeMap<(usize, usize), (i64, f64, i64)> = BTreeMap::new();
