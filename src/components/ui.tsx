@@ -37,6 +37,7 @@ export function DashCard({
           <h2>{title}</h2>
         </div>
         <div className="dash-card-head-right">
+          <div className="card-tools">
           {onShowRvs && (
             <button
               type="button"
@@ -72,6 +73,7 @@ export function DashCard({
               <IconGrip />
             </button>
           )}
+          </div>
           {headerExtra}
           {badge}
         </div>

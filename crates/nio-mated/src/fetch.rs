@@ -2095,7 +2095,7 @@ mod tests {
         assert_eq!(flags.stock_watch_interval_sec.load(Ordering::SeqCst), 90);
         assert_eq!(
             flags.stock_watch_schedule_detail.lock().unwrap().as_deref(),
-            Some("换电订单 + 驾享订单")
+            Some("换电券 + 驾享券")
         );
         assert!(!crate::stock_watch::is_running());
         std::env::remove_var("NIO_APP_MODE");

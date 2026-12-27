@@ -360,7 +360,7 @@ fn check_reports_in_stock_out_of_stock_unknown_and_errors() {
             .unwrap();
         let swap = &state.items[0];
         assert_eq!(swap.id, "swap");
-        assert_eq!(swap.name, "换电订单");
+        assert_eq!(swap.name, "换电券");
         assert!(swap.ok);
         assert_eq!(swap.status, "out_of_stock");
         assert_eq!(swap.label, "商品库存不足");
@@ -401,7 +401,7 @@ fn check_reports_in_stock_out_of_stock_unknown_and_errors() {
         let queued = read_json(&queue);
         let queued = queued.as_array().unwrap();
         assert_eq!(queued.len(), 1);
-        assert_eq!(queued[0]["title"], "换电订单 有货");
+        assert_eq!(queued[0]["title"], "换电券 有货");
         assert_eq!(queued[0]["body"], "换电券 10 次 现在有货了");
         assert_eq!(queued[0]["tag"], "stock");
         assert_eq!(
@@ -648,6 +648,8 @@ fn partial_check_merges_saved_other_targets_and_placeholder() {
             .unwrap();
         assert_eq!(state.items[0].id, "swap");
         assert_eq!(state.items[1].id, "drive");
+        // 旧版本存下的名字换成现在的
+        assert_eq!(state.items[1].name, "驾享券");
         assert_eq!(state.items[1].goods_name.as_deref(), Some("驾享券"));
         assert_eq!(state.items[1].at, 111);
         assert_eq!(state.items[1].label, "有货");
@@ -690,7 +692,7 @@ fn alert_title_body_variants_and_enqueue_failure_keeps_flags() {
             .await
             .unwrap();
         let queued = read_json(&queue);
-        assert_eq!(queued[0]["title"], "换电订单 有货");
+        assert_eq!(queued[0]["title"], "换电券 有货");
         assert_eq!(queued[0]["body"], "监控的商品现在有货了");
 
         // Non-in_stock alert carries prev alert -> "库存更新" + label body.
@@ -716,7 +718,7 @@ fn alert_title_body_variants_and_enqueue_failure_keeps_flags() {
             .unwrap();
         assert!(!state.items[0].alert);
         let queued = read_json(&queue2);
-        assert_eq!(queued[0]["title"], "换电订单 库存更新");
+        assert_eq!(queued[0]["title"], "换电券 库存更新");
         assert_eq!(queued[0]["body"], "商品库存不足");
 
         // Enqueue failure keeps the alert flag pending.
@@ -968,7 +970,7 @@ fn stock_watch_routes_serve_state_check_ack_and_data_file() {
         assert_eq!(logs[0]["message"], "库存 · 开始检查…");
         assert_eq!(
             logs[1]["message"],
-            "库存 · 换电订单 有货 · 驾享订单 尚未检查"
+            "库存 · 换电券 有货 · 驾享券 尚未检查"
         );
         assert_eq!(logs[1]["detail"]["kind"], "stock_watch");
 
@@ -1153,7 +1155,7 @@ fn stock_watch_auth_and_poll_sec_routes_validate_body_and_reschedule() {
         assert_eq!(flags.stock_watch_interval_sec.load(Ordering::SeqCst), 60);
         assert_eq!(
             flags.stock_watch_schedule_detail.lock().unwrap().as_deref(),
-            Some("换电订单 + 驾享订单")
+            Some("换电券 + 驾享券")
         );
 
         let res =
@@ -1240,7 +1242,7 @@ fn fetch_log_overlay_reports_stock_watch_running_and_schedule() {
         flags.stock_watch_next_at.store(1_900_000_000_000, Ordering::SeqCst);
         flags.stock_watch_interval_sec.store(180, Ordering::SeqCst);
         *flags.stock_watch_schedule_detail.lock().unwrap() =
-            Some("换电订单 + 驾享订单".to_string());
+            Some("换电券 + 驾享券".to_string());
 
         let res = f.ws.serve(req("GET", "/api/fetch-log", "", vec![])).await;
         assert_eq!(res.status, 200);
@@ -1249,7 +1251,7 @@ fn fetch_log_overlay_reports_stock_watch_running_and_schedule() {
         assert_eq!(body["running"]["all"], true);
         assert_eq!(body["schedule"]["stock_watch"]["nextAt"], 1_900_000_000_000i64);
         assert_eq!(body["schedule"]["stock_watch"]["intervalSec"], 180);
-        assert_eq!(body["schedule"]["stock_watch"]["detail"], "换电订单 + 驾享订单");
+        assert_eq!(body["schedule"]["stock_watch"]["detail"], "换电券 + 驾享券");
 
         // Sidecar configured: proxy response is patched with Rust state.
         let f2 = ws_fixture("");

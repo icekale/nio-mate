@@ -58,7 +58,7 @@ import {
 } from "../lib/vehicle-display";
 import { VEHICLE_CARDS, cardLabel, toggleCardVisibility } from "../lib/card-layout";
 import type { CheckinData } from "../lib/checkin";
-import { getCardRvsPayload } from "../lib/card-rvs-data";
+import { getCardRvsPayload, isCardEmpty } from "../lib/card-rvs-data";
 import { stockStatusTone, type StockWatchState } from "../lib/stock-watch";
 import { placeLabel, tripTimeMs, type DailyFile, type JourneyFile } from "../lib/trip";
 import { formatDurationSec, NIO_SITE_CERT, NIO_SITE_CERT_NOT_AFTER, workStateLabel, type PowerFile } from "../lib/power";
@@ -216,6 +216,7 @@ export const DashboardCards = memo(function DashboardCards({
   const [certOpen, setCertOpen] = useState(false);
   const [boardTab, setBoardTab] = useState<BoardTab>("all");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [showEmpty, setShowEmpty] = useState(false);
 
   useEffect(() => {
     if (!expanded) return;
@@ -243,6 +244,7 @@ export const DashboardCards = memo(function DashboardCards({
     tyre: raw.tyre_status, window: raw.window_status, doors_visual: raw.door_status,
   };
   const unavailable = (id: string) => id in blocks && !blocks[id];
+  const isEmpty = (id: string) => isCardEmpty(data, id, { daily, journey, power });
   const socExtra = s.soc_status as Record<string, number | boolean>;
   const hvacExtra = s.hvac_status as Record<string, number | boolean>;
   const heatExtra = s.heating_status as Record<string, number>;
@@ -959,9 +961,9 @@ export const DashboardCards = memo(function DashboardCards({
       }
 
       case "stock_swap":
-        return renderStockCard("swap", "换电订单", chrome);
+        return renderStockCard("swap", "换电券提醒", chrome);
       case "stock_drive":
-        return renderStockCard("drive", "驾享订单", chrome);
+        return renderStockCard("drive", "驾享券提醒", chrome);
 
       default:
         return null;
@@ -1101,8 +1103,15 @@ export const DashboardCards = memo(function DashboardCards({
     }
   };
 
+  const emptyIds = layout.order.filter((id) => !layout.hidden.includes(id) && isEmpty(id));
+  const emptyNote = emptyIds.length > 0 && (
+    <p className="empty-cards">
+      <span>{emptyIds.length} 张卡片没有数据{showEmpty ? "" : "，已收起：" + emptyIds.map((id) => cardLabel(VEHICLE_CARDS, id)).join("、")}</span>
+      <button type="button" className="btn ghost" onClick={() => setShowEmpty(!showEmpty)}>{showEmpty ? "收起" : "显示"}</button>
+    </p>
+  );
   if (look === "adjust") {
-    const visible = new Set(layout.order.filter((id) => !layout.hidden.includes(id)));
+    const visible = new Set(layout.order.filter((id) => !layout.hidden.includes(id) && (showEmpty || !isEmpty(id))));
     const bigIds = layout.order.filter((id) => visible.has(id) && BIG_CARDS[id]);
     const sections = SMALL_SECTIONS.map((section) => ({
       ...section,
@@ -1180,6 +1189,7 @@ export const DashboardCards = memo(function DashboardCards({
           </div>
         ))}
 
+        {emptyNote}
         {expanded && (
           <div className="adjust-overlay" role="dialog" aria-modal="true" onClick={() => setExpanded(null)}>
             <div className="adjust-detail" onClick={(event) => event.stopPropagation()}>
@@ -1200,9 +1210,10 @@ export const DashboardCards = memo(function DashboardCards({
 
   return (
     <>
-      <SortableCardGrid layout={layout} onLayoutChange={updateLayout}>
+      <SortableCardGrid layout={layout} collapsed={showEmpty ? [] : emptyIds} onLayoutChange={updateLayout}>
         {renderCard}
       </SortableCardGrid>
+      {emptyNote}
       {rvsModal && (
         <CardRvsModal
           title={rvsModal.title}

@@ -1,6 +1,8 @@
 import type { VehicleResponse } from "./vehicle";
 import type { CheckinData } from "./checkin";
 import { extractCheckinFields } from "./checkin";
+import type { PowerFile } from "./power";
+import type { DailyFile, JourneyFile } from "./trip";
 
 /** 每张卡片对应的 RVS status 字段（及 data 顶层块） */
 const CARD_RVS_KEYS: Record<string, string[]> = {
@@ -38,6 +40,27 @@ const CARD_EXTRA_KEYS: Record<string, string[]> = {
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+}
+
+/** 这些卡片还有别的来源，对应的字段没上报时也有内容 */
+const ALWAYS_SHOWN = new Set(["battery", "charging", "software_gps", "vehicle_info", "connection"]);
+
+/** 卡片是否没有任何数据。读取出错的不算，错误要留在页面上。 */
+export function isCardEmpty(
+  data: VehicleResponse,
+  cardId: string,
+  files: { daily?: DailyFile | null; journey?: JourneyFile | null; power?: PowerFile | null } = {},
+): boolean {
+  if (cardId === "daily_mileage") return !files.daily;
+  if (cardId === "recent_journey") return !files.journey?.journey && !files.journey?.error;
+  if (cardId === "home_charger") return !files.power?.spot;
+  const keys = CARD_RVS_KEYS[cardId];
+  if (!keys || ALWAYS_SHOWN.has(cardId)) return false;
+  const status = data.data.status as unknown as Record<string, unknown>;
+  return keys.every((key) => {
+    const block = status[key];
+    return !isRecord(block) || Object.keys(block).every((name) => name === "sample_time");
+  });
 }
 
 export function getCardRvsPayload(

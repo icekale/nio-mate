@@ -198,7 +198,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 ### 3.8 库存监控（scripts/stock-watch.ts）
 
-- 默认商品：`DEFAULT_TARGETS` 中 `swap`（换电订单）与 `drive`（驾享订单），链接均为 `https://vtravel.link2shops.com/yiyuan/#/detail?activityId=...&goodsId=...&channelId=73b34182aaed4559b56e5504801f557b&platformTp=T0098|T0099`；`NIO_STOCK_WATCH_URL` 可覆盖 `swap` 链接。
+- 默认商品：`DEFAULT_TARGETS` 中 `swap`（换电券）与 `drive`（驾享券），链接均为 `https://vtravel.link2shops.com/yiyuan/#/detail?activityId=...&goodsId=...&channelId=73b34182aaed4559b56e5504801f557b&platformTp=T0098|T0099`；`NIO_STOCK_WATCH_URL` 可覆盖 `swap` 链接。
 - 查询接口：`POST https://vtravel.link2shops.com/vfuliApi/api/client/ypJyActivity/goodsDetail`，JSON 为 `{activityId, goodsId, channelId, platformTp}`（由商品链接 hash 或 search 解析）；超时 15 秒。请求头：`Content-Type: application/json`、Chrome UA、`Referer: https://vtravel.link2shops.com/yiyuan/`、`Origin: https://vtravel.link2shops.com`、`Cookie`、`token`（若配置）。
 - 认证：`NIO_STOCK_WATCH_COOKIE` 与 `NIO_STOCK_WATCH_TOKEN`。Cookie 构建时删除已有的 `SZCRtoken` 段，再以 `SZCRtoken=<NIO_STOCK_WATCH_TOKEN>` 追加；配置 Token 时同时发送 `token` 头。
 - 判定：响应数字 `code` 必须为 `0`，否则视为错误；在 `goodsMap`（或递归找到的带 `stock`/`stockStatus` 的对象）中，`stock > 0` 或 `stockStatus === 1` 即 `in_stock`；无匹配且未登录为 `unknown`（无法确认（未登录）），无匹配但已登录也为 `unknown`。响应指纹为 `JSON.stringify({id, name, stock, stockStatus, btnName, jumpBtnName, soldOutPrompt})`。`alert` 保持为真直到确认，或在新进入 `in_stock` / 指纹变化时置真。轮询间隔最小 60 秒、默认 300 秒（`NIO_STOCK_WATCH_POLL_SEC`），状态写入 `${dataDir}/stock-watch.json`。
