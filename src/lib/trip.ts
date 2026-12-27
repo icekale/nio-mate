@@ -1,3 +1,6 @@
+import { localDayKey } from "./date-utils";
+import type { DriveRecord } from "./timeline";
+
 export interface TripLocation {
   poi?: string;
   city?: string;
@@ -59,6 +62,31 @@ export function isDailyFile(raw: unknown): raw is DailyFile {
 }
 
 /** 行程接口的时间是秒，车况采样是毫秒。 */
+/** 自己记录的行程换成「当日里程」和「最近行程」卡片的数据；行程从新到旧 */
+export function recordedTrips(
+  drives: DriveRecord[],
+  mileage: number | undefined,
+  now = Date.now(),
+): { daily: DailyFile | null; journey: JourneyFile | null } {
+  const last = drives[0];
+  if (!last) return { daily: null, journey: null };
+  const today = drives.filter((drive) => localDayKey(drive.startAt) === localDayKey(now));
+  const place = (name?: string | null, address?: string | null) => ({ poi: name || address || undefined });
+  return {
+    daily: { ok: true, at: now, error: null, mileage, daily_mileage: today.reduce((sum, drive) => sum + drive.distanceKm, 0) },
+    journey: { ok: true, at: now, error: null, journey: {
+      start_time: last.startAt,
+      end_time: last.endAt,
+      trip_odometer: Math.round(last.distanceKm * 10) / 10,
+      journey_duration_by_minutes: last.durationMin,
+      avg_speed: last.avgSpeedKmh ?? undefined,
+      max_speed: last.maxSpeedKmh ?? undefined,
+      start_location: place(last.startPlace, last.startAddress),
+      end_location: place(last.endPlace, last.endAddress),
+    } },
+  };
+}
+
 export function tripTimeMs(value: number | undefined): number | null {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
   return value < 10_000_000_000 ? value * 1000 : value;

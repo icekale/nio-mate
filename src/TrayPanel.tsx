@@ -108,7 +108,7 @@ export function TrayPanel() {
   /** 账号下有多辆车时，标题变成切换入口；只有一辆就不额外占位 */
   const multiCar = account.loggedIn && account.cars.length > 1;
   const car = account.cars.find(item => item.id === account.vehicleId);
-  const state = vehicle.vehicleState == null ? "" : vehicleStateLabel(vehicle.vehicleState);
+  const state = vehicle.vehicleState == null ? "" : vehicleStateLabel(vehicle.vehicleState, vehicle.chargeState);
   const charging = vehicle.chargeState != null && vehicle.chargeState === 1;
   const socTone = vehicle.soc == null ? "" : vehicle.soc <= 20 ? "low" : vehicle.soc <= 50 ? "mid" : "high";
   const nextVehicle = schedule.vehicle.nextAt;

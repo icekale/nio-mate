@@ -271,7 +271,7 @@ export function VehicleHero({ status: s, rawStatus = s, model, power, variant = 
       tone: locked ? "ok" : "warn",
       rows: [
         ["车锁", lockLabel],
-        ["车辆", vehicleStateLabel(s.exterior_status.vehicle_state)],
+        ["车辆", vehicleStateLabel(s.exterior_status.vehicle_state, s.soc_status.charge_state)],
         ["车内设定", `${s.hvac_status.temperature}°C`],
         ["车外", `${s.hvac_status.outside_temperature}°C`],
         ["空调", s.hvac_status.air_conditioner_on ? "开启" : "关闭"],
@@ -446,7 +446,7 @@ export function VehicleHero({ status: s, rawStatus = s, model, power, variant = 
         </div>
         <div className="vehicle-hero-chips">
           <span className={`hero-chip ${locked ? "ok" : "warn"}`}>{lockLabel}</span>
-          <span className="hero-chip">{vehicleStateLabel(s.exterior_status.vehicle_state)}</span>
+          <span className="hero-chip">{vehicleStateLabel(s.exterior_status.vehicle_state, s.soc_status.charge_state)}</span>
           <span className={`hero-chip ${charging ? "ok" : ""}`}>{chargeStateLabel(s.soc_status.charge_state)}</span>
         </div>
         <div className="vehicle-hero-temps">

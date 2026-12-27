@@ -52,7 +52,7 @@ const car_id = sha256(profile + ":" + vehicleId).slice(0, 24);
 ### 1.2 不透明引用（事件 id）
 
 现有内部记录 id 含有 `profile` 与原始 `vehicleId`，**禁止直接发布**：
-- 能量会话：`charge:${profile}:${vehicleId}:${startAt}`、`swap:${profile}:${vehicleId}:...`（scripts/energy-log.ts）；
+- 能量会话：`charge:${profile}:${vehicleId}:${firstAt}`、`swap:${profile}:${vehicleId}:...`（scripts/energy-log.ts）；
 - 行程：`drive:${profile}:${vehicleId}:${startAt}`（scripts/vehicle-log.ts#buildDrives）；
 - 软件更新：`update:${profile}:${vehicleId}:${version}:${ts}`（scripts/vehicle-log.ts#buildSoftwareUpdates）。
 

@@ -104,7 +104,7 @@ function renderReadings(r) {
   get('range').parentElement.hidden = range == null;
   get('range').textContent = amount(range, '');
   get('range-label').textContent = r.range == null ? '实际续航' : '标准续航';
-  get('drive-state').textContent = [driving[r.state], r.locked == null ? '' : lock(r.locked)]
+  get('drive-state').textContent = [driving[r.state === 3 && r.charge != null && r.charge !== 1 ? 2 : r.state], r.locked == null ? '' : lock(r.locked)]
     .filter(Boolean).join('　·　');
   renderOpenings(r);
   rows('security', [['尾门', closed(r.trunkClosed)], ['前舱盖', closed(r.hoodClosed)]]);

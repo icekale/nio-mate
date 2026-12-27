@@ -125,6 +125,11 @@ async function apiList<T>(path: string, key: "drives" | "sessions" | "states"): 
   return (body[key] as T[] | undefined) ?? [];
 }
 
+/** 最近的行程，从新到旧；读不到时为空 */
+export async function fetchRecentDrives(limit: number): Promise<DriveRecord[]> {
+  return apiList<DriveRecord>(`/api/drives?limit=${limit}`, "drives").catch(() => []);
+}
+
 export async function fetchTimelineData(): Promise<TimelineItem[]> {
   const [drives, sessions, states] = await Promise.all([
     apiList<DriveRecord>("/api/drives", "drives"),

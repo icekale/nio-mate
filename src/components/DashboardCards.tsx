@@ -296,7 +296,8 @@ export const DashboardCards = memo(function DashboardCards({
     { label: "电池保温", value: onOff(heatExtra.btry_warm_up_sts) },
   ];
 
-  const vehicleReady = s.exterior_status.vehicle_state === 2;
+  const stateLabel = vehicleStateLabel(s.exterior_status.vehicle_state, s.soc_status.charge_state);
+  const vehicleReady = stateLabel === "已驻车";
   const versionRaw = s.fota_status?.current_version ?? "";
   const version = versionRaw.split("*")[1] ?? versionRaw;
   const fotaUpdating = isFotaUpdating(s.fota_status);
@@ -653,7 +654,7 @@ export const DashboardCards = memo(function DashboardCards({
             <RowItem label="车辆 ID" value={formatVehicleId(s.vehicle_id)} />
             <RowItem
               label="车辆状态"
-              value={<span className={vehicleReady ? "text-success" : ""}>{vehicleStateLabel(s.exterior_status.vehicle_state)}</span>}
+              value={<span className={vehicleReady ? "text-success" : ""}>{stateLabel}</span>}
             />
             <StatusDots
               states={[
@@ -904,7 +905,7 @@ export const DashboardCards = memo(function DashboardCards({
                   value: daily?.daily_mileage != null ? `${Math.round(daily.daily_mileage * 10) / 10} km` : "—",
                 },
                 { label: "累计", value: daily?.mileage != null ? `${daily.mileage.toLocaleString()} km` : "—" },
-                { label: "激活", value: daily?.activate_days != null ? `${daily.activate_days} 天` : "—" },
+                ...(daily?.activate_days != null ? [{ label: "激活", value: `${daily.activate_days} 天` }] : []),
               ]}
             />
           </DashCard>
@@ -944,13 +945,13 @@ export const DashboardCards = memo(function DashboardCards({
                     label: "速度",
                     value:
                       trip.avg_speed != null
-                        ? `均 ${trip.avg_speed.toFixed(1)} · 最高 ${trip.max_speed ?? "—"} km/h`
+                        ? `均 ${trip.avg_speed.toFixed(1)}${trip.max_speed != null ? ` · 最高 ${trip.max_speed}` : ""} km/h`
                         : "—",
                   },
-                  {
+                  ...(trip.rapid_acceleration != null || trip.rapid_deceleration != null || trip.rapid_swerve != null ? [{
                     label: "急加速 / 减速 / 转弯",
                     value: `${trip.rapid_acceleration ?? 0} / ${trip.rapid_deceleration ?? 0} / ${trip.rapid_swerve ?? 0}`,
-                  },
+                  }] : []),
                   { label: "起点", value: placeLabel(trip.start_location) },
                   { label: "终点", value: placeLabel(trip.end_location) },
                 ]}
@@ -1027,7 +1028,7 @@ export const DashboardCards = memo(function DashboardCards({
       }
       case "vehicle_info":
         return {
-          text: `${s.exterior_status.mileage.toLocaleString()} km · ${vehicleStateLabel(s.exterior_status.vehicle_state)}`,
+          text: `${s.exterior_status.mileage.toLocaleString()} km · ${stateLabel}`,
           tone: "",
         };
       case "charging":

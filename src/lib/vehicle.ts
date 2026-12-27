@@ -440,7 +440,9 @@ export function chargeStateLabel(state: number): string {
   return ({ 0: "未充电", 1: "充电中", 2: "充电完成", 3: "充电故障" })[state] ?? `状态 ${state}`;
 }
 
-export function vehicleStateLabel(state: number): string {
+/** 停车后蔚来有时一直返回 3，没有在充电时按已驻车显示 */
+export function vehicleStateLabel(state: number, charge?: number | null): string {
+  if (state === 3 && charge != null && charge !== 1) return "已驻车";
   return ({ 0: "未知", 1: "行驶中", 2: "已驻车", 3: "充电中", 4: "换电中" })[state] ?? `状态 ${state}`;
 }
 
