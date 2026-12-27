@@ -1,5 +1,6 @@
-import { renderGarage } from './garage.js';
-import { groupOf, modulePages, navGroups, pageFromHash, pageLabels } from './nav.js';
+import { showPage } from './frames.js';
+import { markVehicle, renderGarage } from './garage.js';
+import { groupOf, navGroups, pageFromHash, pageLabels } from './nav.js';
 
 const byId = id => document.getElementById(id);
 const actions = ['renew', 'verify', 'logout', 'forget'];
@@ -19,6 +20,10 @@ const time = (ts, fallback = '暂无') => ts ? dates.format(ts) : fallback;
 let timer;
 let sequence = 0;
 let workspaceKey = '';
+let idle = false;
+/* 点选后还没切换完成的车 */
+let wantedCar = '';
+let requestedCar = '';
 let lastUpdate;
 let loginMode = 'sms';
 let countdown = 0;
@@ -105,16 +110,8 @@ function showSection(key) {
   markCurrent(byId('groups'), '#' + group.pages[0], 'true');
   markCurrent(tabs, '#' + page, 'page');
   container.hidden = home;
-  if (home || !key) {
-    container.replaceChildren();
-  } else {
-    const frame = container.firstElementChild || document.createElement('iframe');
-    frame.title = pageLabels[page];
-    const base = modulePages.includes(page) ? '/modules/index.html' : '/react/index.html';
-    const url = base + '?vehicle=' + encodeURIComponent(key) + '#' + page;
-    if (frame.getAttribute('src') !== url) frame.src = url;
-    if (!frame.isConnected) container.append(frame);
-  }
+  if (home || !key) container.replaceChildren();
+  else showPage(container, key, page);
   workspaceKey = key;
   void updateNotice();
 }
@@ -125,8 +122,14 @@ window.addEventListener('message', event => {
   if (event.data === 'account') byId('account').showModal();
 });
 
+function wantCar(key) {
+  wantedCar = key;
+  byId('dashboard').classList.toggle('switching', Boolean(key));
+}
+
 function render({ session, phase, notice }) {
   const busy = phase !== 'idle';
+  idle = !busy;
   const active = Boolean(session && session.result !== 'reauth');
   byId('startup').hidden = true;
   byId('signin').hidden = active;
@@ -140,6 +143,7 @@ function render({ session, phase, notice }) {
     byId('native-submit').textContent = loginMode === 'sms' ? '登录' : '密码登录';
   }
   if (!active) {
+    wantCar('');
     if (workspaceKey) showSection('');
     byId('account').close();
     document.title = '蔚来账号 · NIO Mate';
@@ -150,7 +154,8 @@ function render({ session, phase, notice }) {
     byId('forget').hidden = !session;
     return;
   }
-  renderGarage(session, busy, time);
+  if (!busy && session.vehicles.find(car => car.selected)?.key === wantedCar) wantCar('');
+  renderGarage(session, busy, time, wantedCar);
   stockAlerts(session);
   if (workspaceKey !== session.workspaceKey) showSection(session.workspaceKey);
   if (!busy && lastUpdate !== session.verification?.at) {
@@ -180,7 +185,8 @@ async function sync(action, key) {
     let state;
     if (action) {
       for (const name of actions) byId(name).disabled = true;
-      for (const button of byId('vehicles').children) button.setAttribute('aria-disabled', 'true');
+      idle = false;
+      requestedCar = key || '';
       const headers = { 'X-Dash': '1' };
       if (key) headers['X-Vehicle'] = key;
       const response = await fetch('/api/' + action, { method: 'POST', headers });
@@ -195,11 +201,22 @@ async function sync(action, key) {
       state = await response.json();
     }
     if (id !== sequence) return;
-    if (conflict) state.notice = conflict;
+    if (conflict) {
+      state.notice = conflict;
+      wantCar('');
+    }
     render(state);
+    // 刚才在忙的时候点了别的车，现在切换
+    if (idle && wantedCar) {
+      if (wantedCar !== requestedCar) return void sync('select', wantedCar);
+      wantCar('');
+      markVehicle(workspaceKey);
+    }
     delay = state.phase === 'idle' ? (state.session ? 15000 : 60000) : state.phase === 'verifying' ? 140 : 650;
   } catch {
     if (id !== sequence) return;
+    wantCar('');
+    markVehicle(workspaceKey);
     const target = ['startup', 'dashboard'].find(name => !byId(name).hidden);
     const msg = byId(({ startup: 'startup', dashboard: 'message' })[target] || 'feedback');
     msg.hidden = false;
@@ -219,10 +236,11 @@ for (const name of actions) {
   };
 }
 byId('vehicles').onclick = event => {
-  const button = event.target.closest('button');
-  if (button && button.getAttribute('aria-disabled') !== 'true' && button.getAttribute('aria-pressed') !== 'true') {
-    void sync('select', button.dataset.key);
-  }
+  const key = event.target.closest('button')?.dataset.key;
+  if (!key || key === (wantedCar || workspaceKey)) return;
+  wantCar(key);
+  markVehicle(key);
+  if (idle) void sync('select', key);
 };
 function setFeedback(text, isError = false) {
   localNotice = text;

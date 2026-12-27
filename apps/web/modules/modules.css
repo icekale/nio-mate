@@ -34,7 +34,7 @@ button:disabled { cursor: wait; }
 a { color: var(--brand-ink); }
 p { margin: 0; }
 h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.35; }
-h1 { font-size: 1.75rem; letter-spacing: -.015em; }
+h1 { font-size: 1.375rem; }
 h2 { font-size: 1.125rem; }
 h3 { font-size: 1.0625rem; }
 h4 { font-size: .9375rem; }
@@ -47,16 +47,15 @@ h4 { font-size: .9375rem; }
 /* ---------- Page shell ---------- */
 
 .page {
-  width: 100%;
-  max-width: var(--page-width);
+  width: min(calc(100% - 2 * var(--gutter)), var(--page-width));
   margin-inline: auto;
-  padding: 24px 24px 40px;
+  padding: 24px 0 40px;
   display: flex;
   flex-direction: column;
   gap: var(--gap-l);
   min-width: 0;
 }
-.page.embedded { max-width: none; padding: 0; }
+.page.embedded { width: 100%; padding: 0; }
 .page-part { min-width: 0; }
 .log-page .page-part + .page-part { padding-top: var(--gap-l); border-top: 1px solid var(--divider); }
 .page-head {
@@ -540,7 +539,7 @@ h4 { font-size: .9375rem; }
 /* ---------- Desktop shell ---------- */
 
 /* 桌面端的标题在窗口工具栏里，并跟随系统的深色外观 */
-html.desktop { --font: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; --horizon: #f6f6f8; }
+html.desktop { --gutter: 24px; --font: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; --horizon: #f6f6f8; }
 .desktop .page-head h1 { display: none; }
 @media (prefers-color-scheme: dark) {
   html.desktop {
@@ -842,10 +841,9 @@ details.panel .tariff-periods { margin-top: 14px; }
 }
 
 @media (max-width: 760px) {
-  .page { padding: 16px 16px 32px; gap: var(--gap-m); }
+  .page { padding: 16px 0 32px; gap: var(--gap-m); }
   .page.embedded { padding: 0; }
   .panel { padding: 16px; }
-  h1 { font-size: 1.5rem; }
   .page-head { gap: 12px; }
   .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat-card { padding: 14px; }

@@ -31,7 +31,20 @@ let lastCar;
 let lastSample;
 let refreshFeedback;
 
-function renderVehicles(cars, busy) {
+/** 标出选中的车；点击后先标出，不等服务端回应 */
+export function markVehicle(key) {
+  const list = get('vehicles');
+  for (const button of list.children) {
+    const selected = button.dataset.key === key;
+    if (selected && list.scrollWidth > list.clientWidth && button.getAttribute('aria-pressed') !== 'true') {
+      list.scrollLeft += button.getBoundingClientRect().left - list.getBoundingClientRect().left
+        - (list.clientWidth - button.clientWidth) / 2;
+    }
+    button.setAttribute('aria-pressed', String(selected));
+  }
+}
+
+function renderVehicles(cars, shown) {
   const list = get('vehicles');
   const signature = JSON.stringify(cars.map(({ key, name, model, image, paused }) => [key, name, model, image, paused]));
   if (lastList !== signature) {
@@ -56,15 +69,7 @@ function renderVehicles(cars, busy) {
       list.append(button);
     }
   }
-  for (const [index, car] of cars.entries()) {
-    const button = list.children[index];
-    if (car.selected && list.scrollWidth > list.clientWidth && button.getAttribute('aria-pressed') !== 'true') {
-      list.scrollLeft += button.getBoundingClientRect().left - list.getBoundingClientRect().left
-        - (list.clientWidth - button.clientWidth) / 2;
-    }
-    button.setAttribute('aria-pressed', String(car.selected));
-    button.setAttribute('aria-disabled', String(busy));
-  }
+  markVehicle(shown);
 }
 
 function rows(id, entries) {
@@ -126,12 +131,12 @@ function renderReadings(r) {
   }
 }
 
-export function renderGarage(session, busy, time) {
+export function renderGarage(session, busy, time, wantedCar) {
   const cars = session.vehicles;
   const car = cars.find(item => item.selected);
   const check = session.verification;
   const data = check?.reading;
-  renderVehicles(cars, busy);
+  renderVehicles(cars, wantedCar || car?.key);
   const looks = [car?.model, car?.image].join(' ');
   if (lastCar !== car?.key || get('vehicle-art').dataset.looks !== looks) {
     lastCar = car?.key;

@@ -27,7 +27,7 @@ html.embedded, html.desktop {
   scrollbar-color: var(--stroke-strong) transparent;
 }
 html.embedded { color-scheme: light; font-family: var(--font); }
-.embedded body { background: #f8fafb; }
+.embedded body { background: var(--horizon); }
 .workspace { max-width: 1320px; margin-inline: auto; padding: 0 28px 40px; }
 .embedded .workspace { width: min(calc(100% - 2 * var(--gutter)), var(--page-width)); padding: 0 0 36px; }
 .workspace :is(button,input,select,textarea) { font-family: inherit; }
@@ -35,7 +35,8 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .workspace ::selection { background: var(--blue-soft); color: var(--text); }
 .section-actions { min-height: 54px; display: flex; align-items: center; gap: 10px; }
 .section-actions h1 { margin: 0; font-size: 21px; font-weight: 600; }
-.embedded .section-actions { min-height: 86px; }
+.embedded .section-actions { min-height: 80px; }
+.embedded .section-actions h1 { font-size: 22px; }
 .section-actions .refresh { margin-left: auto; min-width: 7em; }
 .workspace .btn { min-height: 30px; padding: 5px 13px; border-radius: 7px; font-size: 13px; font-weight: 500; background: var(--card); border: 1px solid var(--stroke); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 7%); }
 .workspace .btn.primary { color: white; background: var(--blue); border-color: transparent; }
@@ -73,6 +74,12 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .workspace .checkin-summary span { color: var(--muted); font-size: 13px; }
 .workspace .checkin-summary strong { color: var(--text); font-size: 24px; font-weight: 550; }
 .workspace.page-checkin .sync-hub-panel { max-width: 660px; }
+.embedded .workspace .sync-hub-panel:not(:has(.sync-hub-bar)) { margin-inline: 0; }
+@media (min-width: 1000px) {
+  .embedded .page-checkin .sync-hub-panel { max-width: none; }
+  .embedded .page-checkin .sync-hub-panel-body:has(.checkin-calendar) { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 0 40px; align-items: start; }
+  .embedded .page-checkin .sync-hub-panel-body > :not(.checkin-calendar, form) { grid-column: 1 / -1; }
+}
 .workspace .api-form label.row.checkin-switch { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; color: var(--text); font-size: 14px; line-height: 1.45; }
 .workspace .api-form label.row.checkin-switch > input[type=checkbox] { grid-area: 1 / 2; }
 .workspace .api-form label.row.checkin-switch > select { grid-area: 1 / 2; }
@@ -99,7 +106,6 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .problem { color: var(--red-text); background: var(--red-soft); }
 .empty-state { text-align: center; padding: 64px 24px; color: var(--muted); }
 @media (max-width: 780px) {
-  .embedded .workspace { width: 92%; }
   .embedded .section-actions { min-height: 64px; }
   .workspace .sync-hub-panel { display: block; }
   .workspace .sync-hub-bar { flex-direction: row; overflow-x: auto; flex-wrap: nowrap; border-right: none; border-bottom: 1px solid var(--stroke); }

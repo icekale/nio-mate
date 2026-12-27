@@ -9,6 +9,7 @@
   <link rel="preload" href="/api/session" as="fetch" crossorigin>
   <link rel="modulepreload" href="/garage.js">
   <link rel="modulepreload" href="/nav.js">
+  <link rel="modulepreload" href="/frames.js">
   <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/garage.css">
@@ -64,15 +65,15 @@
   <main id="dashboard" hidden>
     <div class="showroom">
       <header class="wrap topbar">
-        <div class="wordmark"><img src="/nio.svg" width="30" height="28" alt="">NIO Mate</div>
+        <a class="wordmark" href="#home" aria-label="NIO Mate 首页"><img src="/nio.svg" width="30" height="28" alt=""><span>NIO Mate</span></a>
+        <nav class="sections" id="groups" aria-label="功能"></nav>
         <nav id="vehicles" aria-label="切换车辆"></nav>
-        <button id="open-account" aria-haspopup="dialog">
+        <button id="open-account" aria-haspopup="dialog" aria-label="我的账号">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 21v-1a7.5 6 0 0 1 15 0v1"/></svg>
-          我的账号
+          <span>我的账号</span>
         </button>
       </header>
-      <nav class="wrap sections" id="groups" aria-label="功能"></nav>
-      <nav class="wrap sections subsections" id="tabs" aria-label="当前功能的页面"></nav>
+      <nav class="sections" id="tabs" aria-label="当前功能的页面"></nav>
       <section class="wrap stage" aria-labelledby="vehicle-name">
         <div class="hero-copy">
           <h1 id="vehicle-name"></h1>
