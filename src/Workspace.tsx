@@ -17,7 +17,8 @@ import { extractVehicleStatus, isValidGps } from "./lib/vehicle";
 import type { SyncPanelId, SyncTarget } from "./components/SyncControlBar";
 import { RecordTimeline } from "./components/RecordTimeline";
 import { fetchStatistics } from "./lib/statistics";
-import { fetchTimelineData } from "./lib/timeline";
+import { fetchRecentDrives, fetchTimelineData } from "./lib/timeline";
+import { recordedTrips } from "./lib/trip";
 import { pageLabels, type Section } from "../apps/web/nav.js";
 
 const Settings = lazy(() => import("./components/ApiSettings").then(m => ({ default: m.ApiSettings })));
@@ -53,7 +54,7 @@ async function readSection(section: Section) {
   const sync = section === "sync";
   const timeline = section === "timeline";
   const checkin = section === "checkin" || section === "account" || sync;
-  const [vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model] = await Promise.all([
+  const [vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model, drives] = await Promise.all([
     details || trips ? fetchVehicleData() : null,
     details || sync ? loadFetchMeta() : null,
     trips || trends ? fetchServerHistory() : null,
@@ -71,8 +72,14 @@ async function readSection(section: Section) {
     timeline ? fetchTimelineData() : Promise.resolve([]),
     section === "stats" ? fetchStatistics() : null,
     details ? fetchModelCode() : undefined,
+    details ? fetchRecentDrives(50) : [],
   ]);
-  return { vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model };
+  const recorded = recordedTrips(drives, vehicle?.data?.status?.exterior_status?.mileage);
+  return { vehicle, meta, history, journeys, days,
+    // 填写了接口时以蔚来的数据为准，读取失败也显示原因
+    journey: journey?.journey || journey?.error ? journey : recorded.journey,
+    daily: daily ?? recorded.daily,
+    power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model };
 }
 
 type Props = {

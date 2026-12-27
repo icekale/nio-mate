@@ -12,6 +12,9 @@ use crate::vehicle_log::{
 };
 
 pub const CHARGE_MAX_GAP_MS: i64 = 2 * 60 * 60 * 1000;
+/// A charging car can stay silent for hours. If it did not move and its battery rose, it went on
+/// charging for up to this long.
+pub const CHARGE_UNSEEN_GAP_MS: i64 = 12 * 60 * 60 * 1000;
 pub const SWAP_MAX_GAP_MS: i64 = 30 * 60 * 1000;
 pub const SWAP_MATCH_GAP_MS: i64 = 10 * 60 * 1000;
 pub const SWAP_SOC_BRACKET_MS: i64 = 60 * 60 * 1000;
@@ -120,6 +123,8 @@ pub struct EnergySample {
 #[serde(rename_all = "camelCase")]
 pub struct BuiltEnergySegment {
     pub kind: EnergyKind,
+    /// The first sample that shows the charge or swap; the id of the session is made of it.
+    pub first_at: i64,
     pub start_at: i64,
     pub end_at: i64,
     pub start_soc: Option<f64>,
@@ -234,17 +239,73 @@ pub fn sample_from_position(pos: &VehicleLogPosition) -> EnergySample {
     }
 }
 
+/// Battery percent gained between two samples of a car that did not move.
+fn gained_standing(from: &VehicleLogPosition, to: &VehicleLogPosition) -> Option<f64> {
+    let (before, after) = (finite_or_null(from.mileage)?, finite_or_null(to.mileage)?);
+    let gain = finite_or_null(to.soc)? - finite_or_null(from.soc)?;
+    (before > 0.0 && before == after && gain > 0.0).then_some(gain)
+}
+
+/// Whether two neighbouring charging samples belong to the same charge.
+pub fn same_charge(from: &VehicleLogPosition, to: &VehicleLogPosition) -> bool {
+    let gap = to.ts - from.ts;
+    gap <= CHARGE_MAX_GAP_MS || gap <= CHARGE_UNSEEN_GAP_MS && gained_standing(from, to).is_some()
+}
+
+/// What the battery gained between a charging sample and the resting one next to it was charged
+/// too; the power tells for how long. Returns when that part of the charge began or ended.
+fn charged_beside(
+    rest: &VehicleLogPosition,
+    seen: &VehicleLogPosition,
+    usable_kwh: f64,
+) -> Option<i64> {
+    if state_of_position(rest) == "swap" {
+        return None;
+    }
+    let starts = rest.ts < seen.ts;
+    let gain = if starts {
+        gained_standing(rest, seen)?
+    } else {
+        gained_standing(seen, rest)?
+    };
+    let gap = (rest.ts - seen.ts).abs();
+    let watts = finite_or_null(seen.charging_power_w).filter(|watts| *watts > 0.0);
+    let took = watts.map_or(gap, |watts| {
+        (gain / 100.0 * usable_kwh * 3.6e9 / watts) as i64
+    });
+    let took = took.max(60_000).min(gap);
+    Some(if starts {
+        seen.ts - took
+    } else {
+        seen.ts + took
+    })
+}
+
 fn build_segment(
     run: &[&VehicleLogPosition],
+    before: Option<&VehicleLogPosition>,
+    after: Option<&VehicleLogPosition>,
     kind: EnergyKind,
     usable_kwh: f64,
 ) -> BuiltEnergySegment {
     let first = run[0];
     let last = run[run.len() - 1];
-    let socs: Vec<Option<f64>> = run.iter().map(|p| finite_or_null(p.soc)).collect();
+    let edge = |rest: Option<_>, seen| {
+        let rest = rest.filter(|_| kind == EnergyKind::Charge)?;
+        Some((rest, charged_beside(rest, seen, usable_kwh)?))
+    };
+    let lead: Option<(&VehicleLogPosition, i64)> = edge(before, first);
+    let tail: Option<(&VehicleLogPosition, i64)> = edge(after, last);
+    let whole: Vec<&VehicleLogPosition> = lead
+        .iter()
+        .map(|(pos, _)| *pos)
+        .chain(run.iter().copied())
+        .chain(tail.iter().map(|(pos, _)| *pos))
+        .collect();
+    let socs: Vec<Option<f64>> = whole.iter().map(|p| finite_or_null(p.soc)).collect();
     let start_soc = first_finite(&socs);
     let end_soc = last_finite(&socs);
-    let ranges: Vec<Option<f64>> = run.iter().map(|p| finite_or_null(p.range_km)).collect();
+    let ranges: Vec<Option<f64>> = whole.iter().map(|p| finite_or_null(p.range_km)).collect();
     let mileages: Vec<Option<f64>> = run.iter().map(|p| finite_or_null(p.mileage)).collect();
 
     let has_soc_increase = matches!((start_soc, end_soc), (Some(start), Some(end)) if end > start);
@@ -303,8 +364,9 @@ fn build_segment(
 
     BuiltEnergySegment {
         kind,
-        start_at: first.ts,
-        end_at: last.ts,
+        first_at: first.ts,
+        start_at: lead.map_or(first.ts, |(_, at)| at),
+        end_at: tail.map_or(last.ts, |(_, at)| at),
         start_soc,
         end_soc,
         start_range_km: first_finite(&ranges),
@@ -317,7 +379,18 @@ fn build_segment(
         lat,
         lng,
         confidence,
-        samples: run.iter().map(|pos| sample_from_position(pos)).collect(),
+        samples: whole
+            .iter()
+            .map(|pos| {
+                let mut sample = sample_from_position(pos);
+                for (rest, at) in lead.iter().chain(tail.iter()) {
+                    if rest.ts == pos.ts {
+                        sample.sampled_at = *at;
+                    }
+                }
+                sample
+            })
+            .collect(),
     }
 }
 
@@ -330,55 +403,39 @@ pub fn build_energy_segments(
     let mut sorted: Vec<&VehicleLogPosition> = positions.iter().collect();
     sorted.sort_by_key(|pos| pos.ts);
 
-    let mut segments = Vec::new();
-    let mut run: Vec<&VehicleLogPosition> = Vec::new();
-    let mut run_kind: Option<EnergyKind> = None;
-
-    fn flush(
-        run: &mut Vec<&VehicleLogPosition>,
-        run_kind: &mut Option<EnergyKind>,
-        segments: &mut Vec<BuiltEnergySegment>,
-        capacity: &Capacity,
-    ) {
-        if let Some(kind) = *run_kind {
-            if !run.is_empty() {
-                segments.push(build_segment(run, kind, capacity.at(run[0].ts)));
+    // Runs of neighbouring samples, as index ranges into `sorted`.
+    let mut runs: Vec<(EnergyKind, usize, usize)> = Vec::new();
+    for (index, pos) in sorted.iter().enumerate() {
+        let kind = match state_of_position(pos) {
+            "swap" => EnergyKind::Swap,
+            "charging" => EnergyKind::Charge,
+            _ => continue,
+        };
+        if let Some((last_kind, _, end)) = runs.last_mut() {
+            if *last_kind == kind && *end == index {
+                let prev = sorted[index - 1];
+                let joined = match kind {
+                    EnergyKind::Swap => pos.ts - prev.ts <= SWAP_MAX_GAP_MS,
+                    EnergyKind::Charge => same_charge(prev, pos),
+                };
+                if joined {
+                    *end = index + 1;
+                    continue;
+                }
             }
         }
-        run.clear();
-        *run_kind = None;
+        runs.push((kind, index, index + 1));
     }
-
-    for pos in sorted {
-        let energy_kind = match state_of_position(pos) {
-            "swap" => Some(EnergyKind::Swap),
-            "charging" => Some(EnergyKind::Charge),
-            _ => None,
-        };
-        let Some(kind) = energy_kind else {
-            flush(&mut run, &mut run_kind, &mut segments, capacity);
-            continue;
-        };
-        if run_kind == Some(kind) && !run.is_empty() {
-            let prev = run[run.len() - 1];
-            let max_gap = if kind == EnergyKind::Swap {
-                SWAP_MAX_GAP_MS
-            } else {
-                CHARGE_MAX_GAP_MS
-            };
-            if pos.ts - prev.ts > max_gap {
-                flush(&mut run, &mut run_kind, &mut segments, capacity);
-            }
-        } else {
-            flush(&mut run, &mut run_kind, &mut segments, capacity);
-        }
-        if run_kind.is_none() {
-            run_kind = Some(kind);
-        }
-        run.push(pos);
-    }
-    flush(&mut run, &mut run_kind, &mut segments, capacity);
-    segments
+    runs.iter()
+        .map(|&(kind, start, end)| {
+            let before = start.checked_sub(1).map(|index| sorted[index]);
+            // A charge that follows takes what was gained in between as its own.
+            let after = sorted.get(end).copied();
+            let after = after.filter(|pos| state_of_position(pos) != "charging");
+            let usable_kwh = capacity.at(sorted[start].ts);
+            build_segment(&sorted[start..end], before, after, kind, usable_kwh)
+        })
+        .collect()
 }
 
 /// Finds the nearest geofence containing the coordinates; ties prefer the smaller
@@ -633,12 +690,12 @@ mod tests {
         assert_eq!(single[0].confidence, Confidence::Low);
         assert_eq!(single[0].samples.len(), 1);
 
-        // Exactly 2h does not split; one extra millisecond does.
+        // Without a gain exactly 2h does not split; anything longer does.
         let gaps = build_energy_segments(
             &[
                 charging(base, 20.0, 7000.0),
                 charging(base + 2 * HOUR, 40.0, 7000.0),
-                charging(base + 4 * HOUR + MIN, 60.0, 7000.0),
+                charging(base + 4 * HOUR + MIN, 40.0, 7000.0),
             ],
             DEFAULT_USABLE_KWH,
         );
@@ -646,16 +703,58 @@ mod tests {
         assert_eq!(gaps[0].end_at, base + 2 * HOUR);
         assert_eq!(gaps[1].start_at, base + 4 * HOUR + MIN);
 
+        let mut rest = pos(base + 5 * MIN, 2.0);
+        rest.soc = Some(20.0);
         let interrupted = build_energy_segments(
             &[
                 charging(base, 20.0, 7000.0),
-                pos(base + 5 * MIN, 2.0),
+                rest,
                 charging(base + 10 * MIN, 40.0, 7000.0),
             ],
             DEFAULT_USABLE_KWH,
         );
-        assert_eq!(interrupted.len(), 2);
-        assert!(interrupted.iter().all(|seg| seg.samples.len() == 1));
+        // What was gained after the sample at rest belongs to the second charge.
+        let energy: Vec<_> = interrupted.iter().map(|seg| seg.energy_kwh).collect();
+        assert_eq!(energy, [None, Some(15.0)]);
+    }
+
+    /// A sleeping Mac or a silent car leaves holes of hours in a night of charging.
+    #[test]
+    fn a_charge_counts_everything_the_battery_gained_while_the_car_stood() {
+        let base = 1_780_300_000_000;
+        let rest = |minute: i64, soc: f64| {
+            let mut p = pos(base + minute * MIN, 2.0);
+            p.soc = Some(soc);
+            p
+        };
+        let segments = build_energy_segments(
+            &[
+                rest(-60, 50.0),
+                charging(base, 51.0, 7500.0),
+                charging(base + 25 * MIN, 55.0, 7500.0),
+                charging(base + 4 * HOUR, 90.0, 5000.0),
+                rest(6 * 60, 100.0),
+            ],
+            75.0,
+        );
+        assert_eq!(segments.len(), 1);
+        let charge = &segments[0];
+        assert_eq!(
+            (charge.start_soc, charge.end_soc),
+            (Some(50.0), Some(100.0))
+        );
+        assert_eq!(charge.energy_kwh, Some(37.5));
+        // 0.75 kWh at 7.5 kW take six minutes, 7.5 kWh at 5 kW an hour and a half.
+        assert_eq!(charge.first_at, base);
+        assert_eq!(charge.start_at, base - 6 * MIN);
+        assert_eq!(charge.end_at, base + 5 * HOUR + 30 * MIN);
+
+        // The car was driven in between: two charges, and nothing is made up.
+        let mut later = charging(base + 4 * HOUR, 90.0, 5000.0);
+        later.mileage = Some(1_050.0);
+        let apart = build_energy_segments(&[charging(base, 51.0, 7500.0), later], 75.0);
+        let energy: Vec<_> = apart.iter().map(|charge| charge.energy_kwh).collect();
+        assert_eq!(energy, [None, None]);
     }
 
     #[test]

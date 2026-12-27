@@ -205,25 +205,77 @@ fn a_car_that_only_parks_is_not_recorded_as_charging() {
         store.record_vehicle_log(&position).unwrap();
     };
     row(0, 3.0, 0.0);
+    row(5, 3.0, 0.0);
     row(60, 2.0, 1.0);
-    // What an earlier version made of the first sample, once left alone and once with a note.
-    for (id, note) in [("old", None), ("kept", Some("note"))] {
+    // What an earlier version made of the first samples, once left alone and once with a note.
+    let id = |minute: i64| format!("charge:p:v:{}", NOON + minute * 60_000);
+    for (minute, note) in [(0, None), (5, Some("note"))] {
         let insert = "INSERT INTO energy_sessions (id, profile, vehicle_id, kind, source, start_at,
             end_at, notes, created_at, updated_at) VALUES (?1, 'p', 'v', 'charge', 'positions', ?2, ?2, ?3, 0, 0)";
+        let at = NOON + minute * 60_000;
         store
             .connection()
-            .execute(insert, (id, NOON, note))
+            .execute(insert, (id(minute), at, note))
             .unwrap();
     }
     store
         .sync_energy_from_positions("p", "v", None, NOON)
         .unwrap();
     let sessions = store.list_energy_sessions("p", "v", None).unwrap().sessions;
-    let ids: Vec<_> = sessions.iter().map(|charge| charge.id.as_str()).collect();
-    let real = format!("charge:p:v:{}", NOON + HOUR);
-    assert_eq!(ids, [real.as_str(), "kept"]);
+    let ids: Vec<_> = sessions.iter().map(|charge| charge.id.clone()).collect();
+    assert_eq!(ids, [id(60), id(5)]);
     let states = store.list_vehicle_states("p", "v", None).unwrap();
     let states: Vec<_> = states.iter().map(|state| state.state.as_str()).collect();
     assert_eq!(states, ["parked", "charging"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn pieces_of_one_charge_are_joined_and_keep_what_was_entered_by_hand() {
+    let (store, dir) = store("pieces");
+    let row = |minute: i64, state: f64, soc: f64, km: f64| {
+        let position = json!({
+            "profile": "p", "vehicleId": "v", "ts": NOON + minute * 60_000, "soc": soc,
+            "mileage": km, "vehicleState": 2.0, "chargeState": state, "chargingPowerW": 7000.0 * state,
+        });
+        let position = serde_json::from_value(position).unwrap();
+        store.record_vehicle_log(&position).unwrap();
+    };
+    let charge = |minute: i64| format!("charge:p:v:{}", NOON + minute * 60_000);
+    row(0, 1.0, 40.0, 100.0);
+    row(300, 1.0, 80.0, 100.0);
+    row(305, 0.0, 80.5, 100.0);
+    // The next charge begins right where this one ended.
+    row(310, 1.0, 81.0, 100.0);
+    // An earlier version cut the first charge in two; costs were entered for all three.
+    for (minute, cost, note) in [
+        (0, 5.0, Some("a")),
+        (300, 20.0, Some("b")),
+        (310, 3.0, None),
+    ] {
+        let insert = "INSERT INTO energy_sessions (id, profile, vehicle_id, kind, source, start_at,
+            end_at, manual_cost, notes, created_at, updated_at)
+            VALUES (?1, 'p', 'v', 'charge', 'positions', ?2, ?2, ?3, ?4, 0, 0)";
+        let at = NOON + minute * 60_000;
+        let values = (charge(minute), at, cost, note);
+        store.connection().execute(insert, values).unwrap();
+    }
+    for from in [Some(NOON + 300 * 60_000), None] {
+        store
+            .sync_energy_from_positions("p", "v", from, NOON)
+            .unwrap();
+        let sessions = store.list_energy_sessions("p", "v", None).unwrap().sessions;
+        let seen: Vec<_> = sessions
+            .iter()
+            .map(|s| (s.id.clone(), s.end_soc, s.cost, s.notes.as_deref()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (charge(310), Some(81.0), Some(3.0), None),
+                (charge(0), Some(80.5), Some(25.0), Some("a\nb")),
+            ]
+        );
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }

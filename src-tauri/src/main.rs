@@ -105,7 +105,9 @@ fn build_tray_title(tray: &serde_json::Value) -> String {
             }
             "vehicle_state" => {
                 if let Some(v) = state {
-                    let label = match v as i64 {
+                    // NIO may keep reporting 3 for a parked car that does not charge.
+                    let idle = v == 3.0 && num("chargeState").is_some_and(|charge| charge != 1.0);
+                    let label = match if idle { 2 } else { v as i64 } {
                         0 => "未知",
                         1 => "行驶中",
                         2 => "已驻车",

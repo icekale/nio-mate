@@ -148,7 +148,7 @@ fn charge_segments_match_ts_shadow_baseline() {
         for segment in &segments {
             let id = format!(
                 "charge:{}:{}:{}",
-                manifest.scope.profile, manifest.scope.vehicle_id, segment.start_at
+                manifest.scope.profile, manifest.scope.vehicle_id, segment.first_at
             );
             let expected_session = expected_sessions
                 .iter()
@@ -160,8 +160,9 @@ fn charge_segments_match_ts_shadow_baseline() {
             let mut projected_expected = Map::new();
             let mut projected_actual = actual_obj.clone();
             projected_actual.remove("samples");
+            projected_actual.remove("firstAt");
             for key in actual_obj.keys() {
-                if key == "samples" {
+                if key == "samples" || key == "firstAt" {
                     continue;
                 }
                 projected_expected.insert(key.clone(), expected_session[key].clone());

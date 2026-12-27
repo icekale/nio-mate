@@ -365,7 +365,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 
 ID 规则：
 
-- 位置同步充电会话：`charge:${profile}:${vehicleId}:${segment.startAt}`；
+- 位置同步充电会话：`charge:${profile}:${vehicleId}:${segment.firstAt}`，`firstAt` 是第一个充电采样的时间，可能晚于 `start_at`；
 - 位置同步临时换电会话：`swap:${profile}:${vehicleId}:pos:${segment.startAt}`；
 - 换电订单会话：`swap:${profile}:${vehicleId}:${orderNo}`。
 
@@ -377,8 +377,9 @@ ID 规则：
 
 分段、能量估算与同步：
 
-- `buildEnergySegments(positions, usableKwh = DEFAULT_USABLE_KWH)`：过滤非有限 `ts` 后按 `ts` 稳定排序；逐个用 `stateOfPosition` 取状态，只有 `charging` / `swap` 进入分段，其余状态立即 flush；运行状态切换时 flush。同一运行内相邻采样间隔**严格大于**阈值时 flush：充电 `CHARGE_MAX_GAP_MS = 2 * 60 * 60 * 1000`（2 小时，恰好 2 小时不切分），换电 `SWAP_MAX_GAP_MS = 30 * 60 * 1000`（30 分钟）。单采样也会形成一段。
-- 段字段：`startAt` / `endAt` 为首末采样 ts；`startSoc` / `endSoc` 为运行内首个 / 最后一个有限 `soc`；`startRangeKm` / `endRangeKm`、`startMileage` / `endMileage` 同理取首个 / 最后一个有限值。`lat` / `lng` 取运行内第一个有效 GPS 对的坐标（`abs(lat) >= 0.01 || abs(lng) >= 0.01` 且有限），否则均为 NULL。
+- `buildEnergySegments(positions, usableKwh = DEFAULT_USABLE_KWH)`：过滤非有限 `ts` 后按 `ts` 稳定排序；逐个用 `stateOfPosition` 取状态，只有 `charging` / `swap` 进入分段，其余状态立即 flush；运行状态切换时 flush。同一运行内相邻采样间隔**严格大于**阈值时 flush：充电 `CHARGE_MAX_GAP_MS = 2 * 60 * 60 * 1000`（2 小时，恰好 2 小时不切分；里程表没变且电量上升时放宽到 `CHARGE_UNSEEN_GAP_MS`，12 小时），换电 `SWAP_MAX_GAP_MS = 30 * 60 * 1000`（30 分钟）。单采样也会形成一段。
+- 充电段还计入紧邻的非充电采样，见 [ADR 0019](../adr/0019-charges-across-gaps.md)：里程表没变且电量上升时，`startSoc` / `endSoc` 取该采样，`startAt` / `endAt` 按充入的电量和当时的功率推算，不超出该采样的时间。
+- 段字段：其余情况 `startAt` / `endAt` 为首末采样 ts；`startSoc` / `endSoc` 为运行内首个 / 最后一个有限 `soc`；`startRangeKm` / `endRangeKm`、`startMileage` / `endMileage` 同理取首个 / 最后一个有限值。`lat` / `lng` 取运行内第一个有效 GPS 对的坐标（`abs(lat) >= 0.01 || abs(lng) >= 0.01` 且有限），否则均为 NULL。
 - 能量估算：仅当 `startSoc`、`endSoc` 均有限且 `endSoc > startSoc` 时 `energy_kwh = round2(((endSoc - startSoc) / 100) * usableKwh)`、`energy_source = "soc_delta"`；否则 `energy_kwh = NULL`、`energy_source = "none"`。**不做功率积分**；`max_power_w` 仅对 charge 段取运行内最大正 `charging_power_w`，swap 段恒为 NULL。`usableKwh` 优先 `car_settings.usableKwh`（有限且 `> 0`），否则 75。
 - 置信度：
   - charge 段：采样数 `<= 1` → `low`；`== 2` → 有 SOC 上升（`endSoc > startSoc`）则 `medium` 否则 `low`；`>= 3` → 有 SOC 上升则 `high` 否则 `medium`。
@@ -497,7 +498,7 @@ ID 规则：
 - `positions` 是车辆日志的原始事实表；`drives`、`vehicle_states`、`software_updates` 都是可由对应 `(profile, vehicle_id)` 的 `positions` 全量重建的派生数据（每次 `recordVehicleLog` 都重建），不是独立事实来源。
 - `vehicle_snapshots` 独立于 `positions`，由 `fetch-vehicle.ts` 在采样成功后分别写入；`vehicle_snapshots` 的保留策略不会触碰 `positions`。
 - `energy_sessions` / `energy_samples` 由 `positions` 与 `orders` 派生；`energy_backfill_state` 只记录零会话作用域的“上次已扫描”指纹，不替代数据本身。
-- 模板 / 测试可依赖的确定性 ID：`drive:${profile}:${vehicleId}:${startAt}`、`state:${profile}:${vehicleId}:${startAt}`、`update:${profile}:${vehicleId}:${version}:${startAt}`、`charge:${profile}:${vehicleId}:${startAt}`、`swap:${profile}:${vehicleId}:pos:${startAt}`、`swap:${profile}:${vehicleId}:${orderNo}`、`geo-${uuid}`。
+- 模板 / 测试可依赖的确定性 ID：`drive:${profile}:${vehicleId}:${startAt}`、`state:${profile}:${vehicleId}:${startAt}`、`update:${profile}:${vehicleId}:${version}:${startAt}`、`charge:${profile}:${vehicleId}:${firstAt}`、`swap:${profile}:${vehicleId}:pos:${startAt}`、`swap:${profile}:${vehicleId}:${orderNo}`、`geo-${uuid}`。
 
 ## 6. 保留策略
 

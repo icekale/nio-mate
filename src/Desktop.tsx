@@ -73,7 +73,7 @@ function VehicleOverview({ car, data, account, navigate }: {
     <section className="vehicle-scene">
       <div className="vehicle-copy">
         <h2>{car?.name || "我的车辆"}</h2>
-        <p>{[exterior?.vehicle_state == null ? "" : vehicleStateLabel(exterior.vehicle_state),
+        <p>{[exterior?.vehicle_state == null ? "" : vehicleStateLabel(exterior.vehicle_state, battery?.charge_state),
           lock === 1 ? "已锁车" : lock === 0 && !issues.length ? "未锁车" : ""].filter(Boolean).join(" · ")}</p>
         {issues.length > 0 && <button className="issues" onClick={() => navigate("details")}>
           <strong>{issues.join("，")}</strong>

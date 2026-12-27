@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use nio_core::energy::{sample_from_position, CHARGE_MAX_GAP_MS, SWAP_MAX_GAP_MS};
+use nio_core::energy::{same_charge, sample_from_position, SWAP_MAX_GAP_MS};
 use nio_core::parking::ParkingRule;
 use nio_core::tariff::{normalize_tariffs, Tariff};
 use nio_core::{
@@ -574,26 +574,25 @@ fn load_positions_from(
     let Some(pred) = position_before(conn, profile, vehicle_id, from)? else {
         return Ok(included);
     };
-    let pred_state = state_of_position(&pred);
+    // Back to the start of a running charge or swap, and one sample further: what the battery
+    // gained before the first charging sample counts too.
+    let state = state_of_position(&pred);
     let mut earliest = pred.clone();
     included.insert(0, pred);
-    if pred_state == "charging" || pred_state == "swap" {
-        let max_gap = if pred_state == "swap" {
-            SWAP_MAX_GAP_MS
-        } else {
-            CHARGE_MAX_GAP_MS
-        };
-        while let Some(prev) = position_before(conn, profile, vehicle_id, earliest.ts)? {
-            if state_of_position(&prev) != pred_state {
-                break;
-            }
-            let gap = earliest.ts - prev.ts;
-            if gap > max_gap || gap < 0 {
-                break;
-            }
-            earliest = prev.clone();
-            included.insert(0, prev);
+    if state != "charging" && state != "swap" {
+        return Ok(included);
+    }
+    while let Some(prev) = position_before(conn, profile, vehicle_id, earliest.ts)? {
+        let joined = state_of_position(&prev) == state
+            && match state {
+                "swap" => earliest.ts - prev.ts <= SWAP_MAX_GAP_MS,
+                _ => same_charge(&prev, &earliest),
+            };
+        included.insert(0, prev.clone());
+        if !joined {
+            break;
         }
+        earliest = prev;
     }
     Ok(included)
 }
@@ -1369,7 +1368,9 @@ impl Store {
                AND kind = 'charge' AND source = 'positions'
                AND manual_cost IS NULL AND notes IS NULL
                AND EXISTS (SELECT 1 FROM positions p WHERE p.profile = ?1 AND p.vehicle_id = ?2
-                   AND p.sampled_at = energy_sessions.start_at AND p.charge_state <> 1
+                   AND p.sampled_at = CAST(substr(energy_sessions.id,
+                       length('charge:' || ?1 || ':' || ?2 || ':') + 1) AS INTEGER)
+                   AND p.charge_state <> 1
                    AND COALESCE(p.charging_power_w, 0) <= 0)";
         tx.execute(
             &format!("DELETE FROM energy_samples WHERE session_id IN (SELECT id {mistaken})"),
@@ -1381,6 +1382,13 @@ impl Store {
             let mut prev_stmt = tx.prepare(
                 "SELECT manual_cost, notes, created_at FROM energy_sessions
                  WHERE id = ?1 AND profile = ?2 AND vehicle_id = ?3",
+            )?;
+            let mut pieces_stmt = tx.prepare(
+                "SELECT s.id, s.manual_cost, s.notes FROM positions p JOIN energy_sessions s
+                    ON s.id = 'charge:' || ?1 || ':' || ?2 || ':' || p.sampled_at
+                 WHERE p.profile = ?1 AND p.vehicle_id = ?2
+                   AND p.sampled_at > ?3 AND p.sampled_at <= ?4
+                 ORDER BY p.sampled_at",
             )?;
             let mut fill_order = tx.prepare(
                 "UPDATE energy_sessions SET
@@ -1419,6 +1427,8 @@ impl Store {
                     geofence_name = excluded.geofence_name,
                     order_cost = excluded.order_cost,
                     geofence_cost = excluded.geofence_cost,
+                    manual_cost = excluded.manual_cost,
+                    notes = excluded.notes,
                     cost = excluded.cost,
                     cost_source = excluded.cost_source,
                     confidence = excluded.confidence,
@@ -1488,10 +1498,10 @@ impl Store {
                 }
                 let session_id = match segment.kind {
                     EnergyKind::Charge => {
-                        format!("charge:{profile}:{vehicle_id}:{}", segment.start_at)
+                        format!("charge:{profile}:{vehicle_id}:{}", segment.first_at)
                     }
                     EnergyKind::Swap => {
-                        format!("swap:{profile}:{vehicle_id}:pos:{}", segment.start_at)
+                        format!("swap:{profile}:{vehicle_id}:pos:{}", segment.first_at)
                     }
                 };
                 let duration_min = duration_min_of(segment.start_at, Some(segment.end_at));
@@ -1504,10 +1514,33 @@ impl Store {
                         ))
                     })
                     .optional()?;
-                let (existing_manual, existing_notes, created_at) = match prev {
+                let (mut existing_manual, mut existing_notes, created_at) = match prev {
                     Some((manual, notes, created_at)) => (manual, notes, created_at),
                     None => (None, None, now),
                 };
+                // Pieces an earlier version, or an earlier sample, made of the same charge.
+                if segment.kind == EnergyKind::Charge {
+                    let pieces = pieces_stmt
+                        .query_map(
+                            params![profile, vehicle_id, segment.first_at, segment.end_at],
+                            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                        )?
+                        .collect::<rusqlite::Result<Vec<(String, Option<f64>, Option<String>)>>>(
+                        )?;
+                    for (piece, manual, notes) in pieces {
+                        if let Some(cost) = manual {
+                            existing_manual = Some(round2(existing_manual.unwrap_or(0.0) + cost));
+                        }
+                        if let Some(notes) = notes {
+                            existing_notes = Some(match existing_notes {
+                                Some(own) => format!("{own}\n{notes}"),
+                                None => notes,
+                            });
+                        }
+                        replace_samples(&tx, profile, vehicle_id, &piece, &[])?;
+                        tx.execute("DELETE FROM energy_sessions WHERE id = ?1", params![piece])?;
+                    }
+                }
                 let fence = match_geofence(&fences, segment.lat, segment.lng);
                 let geofence_cost = fence.map(|fence| {
                     session_geofence_cost(
