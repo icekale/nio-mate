@@ -174,6 +174,8 @@
 | --- | --- | --- | --- | --- |
 | `NIO_ALERT_LOW_SOC` | 否 | `20` | 最小值 0；低电量提醒阈值（%）；0 关闭低电量提醒；负数或非数值回退 20。充电中（charge_state === 1）不提醒。 | crates/nio-mated/src/vehicle_alerts.rs |
 | `NIO_ALERT_COOLDOWN_MIN` | 否 | `360` | 必须 > 0 的有限数字（无整数下限，如 0.5 合法）；<=0 或非数值回退 360。 | crates/nio-mated/src/vehicle_alerts.rs |
+| `NIO_ALERT_OFF` | 否 | （空） | 逗号分隔的提醒类型，列出的不再提醒：low_battery、unlocked、charge_complete、tyre、place、milestone、stock、rewards（签到与福利结果）。登录失效始终提醒。 | crates/nio-mated/src/alert_rules.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_ALERT_QUIET` | 否 | （空） | 免打扰时段 HH:MM-HH:MM（北京时间，可跨零点），格式不对时视为没有。时段内不判断提醒，结束后情况还在才提醒；签到与福利结果等到结束再推送；登录失效不受影响。 | crates/nio-mated/src/alert_rules.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_STOCK_WATCH_URL` | 是 | — | 仅覆盖「换电券」监控商品链接；驾享券始终用内置链接。 | crates/nio-mated/src/stock_watch.rs |
 | `NIO_STOCK_WATCH_POLL_SEC` | 否 | `300` | 最小值 60；库存检查间隔；parseInt 后 max(60, n)，非数值回退 300；可通过 PUT /api/stock-watch/poll-sec 写回 env 文件。 | crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/stock_watch.rs |
 | `NIO_STOCK_WATCH_COOKIE` | 是 | （空） | goodsDetail 请求整段 Cookie；组装请求时先移除已有 SZCRtoken= 再附加 Token。 | crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/stock_watch.rs |

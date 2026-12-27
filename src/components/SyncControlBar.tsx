@@ -4,6 +4,7 @@ import type { ApiConfigStatus } from "../lib/api-status";
 import type { FetchMeta } from "../lib/storage";
 import { ApiStatusBadge } from "./ApiStatusBadge";
 import { CardLayoutSettings } from "./CardLayoutSettings";
+import { AlertSettingsPanel } from "./AlertSettingsPanel";
 import { MapApiSettingsPanel } from "./MapApiSettingsPanel";
 import { MqttSettingsPanel } from "./MqttSettingsPanel";
 import { QuickAuthPanel } from "./QuickAuthPanel";
@@ -35,6 +36,7 @@ export type SyncPanelId =
   | "log"
   | "map"
   | "mqtt"
+  | "alerts"
   | "quick"
   | null;
 
@@ -125,6 +127,15 @@ export function SyncControlBar({
         <span className="sync-hub-divider" aria-hidden="true" />
 
         <div className="sync-hub-group" role="tablist" aria-label="本地设置">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activePanel === "alerts"}
+            className={`sync-hub-chip${activePanel === "alerts" ? " active" : ""}`}
+            onClick={() => toggle("alerts")}
+          >
+            提醒
+          </button>
           <button
             type="button"
             role="tab"
@@ -233,6 +244,7 @@ export function SyncControlBar({
       {activePanel === "log" && <SyncRuntimeLogPanel />}
       {activePanel === "map" && <MapApiSettingsPanel />}
       {activePanel === "mqtt" && <MqttSettingsPanel />}
+      {activePanel === "alerts" && <AlertSettingsPanel />}
       {activePanel === "files" && (
         <StorageFilesPanel
           embedded

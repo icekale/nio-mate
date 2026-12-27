@@ -62,7 +62,9 @@ async fn only_a_refusal_by_nio_ends_a_login() {
         "http://localhost:{}/hook",
         hook.local_addr().unwrap().port()
     );
-    std::fs::write(&env_file, format!("NIO_NOTIFY_WEBHOOK={url}\n")).unwrap();
+    // An ended login is told even with every other alert off and in the quiet hours.
+    let muted = "NIO_ALERT_OFF=rewards\nNIO_ALERT_QUIET=00:00-23:59\n";
+    std::fs::write(&env_file, format!("NIO_NOTIFY_WEBHOOK={url}\n{muted}")).unwrap();
     let notices = root.join("desktop-notifications.json");
     std::env::set_var("NIO_ENV_FILE", &env_file);
     std::env::set_var("NIO_DESKTOP_NOTIFY_FILE", &notices);

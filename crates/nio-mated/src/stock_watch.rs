@@ -922,13 +922,28 @@ fn deliver_alerts(
     env: &BTreeMap<String, String>,
     state: StockWatchState,
 ) -> Result<StockWatchState, String> {
+    let mut state = state;
+    let rules = crate::alert_rules::AlertRules::from_lookup(|key| env.get(key).cloned());
+    let quiet = rules.quiet_ms(now_ms()) > 0;
+    if quiet {
+        // Sold out again before the quiet hours end: there is nothing left to tell.
+        for item in state
+            .items
+            .iter_mut()
+            .filter(|item| item.status == "out_of_stock")
+        {
+            item.alert = false;
+        }
+        state = write_state(&job.data_dir, env, state.items)?;
+    }
     let pending: Vec<&StockWatchItemSnapshot> =
         state.items.iter().filter(|item| item.alert).collect();
-    if pending.is_empty() {
+    // In the quiet hours the other flags stay, so the first check afterwards delivers them.
+    if pending.is_empty() || quiet {
         return Ok(state);
     }
     let queue = env_trim(env, "NIO_DESKTOP_NOTIFY_FILE")
-        .filter(|v| !v.is_empty())
+        .filter(|v| !v.is_empty() && rules.wants("stock"))
         .map(PathBuf::from);
     if let Some(queue) = queue {
         for item in &pending {
