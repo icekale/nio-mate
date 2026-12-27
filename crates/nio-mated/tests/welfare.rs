@@ -639,6 +639,56 @@ fn env_token_fetch_snapshot_parses_center_and_boxes() {
 }
 
 #[test]
+fn the_check_in_history_is_filled_from_the_nio_calendar() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let root = temp_root("calendar");
+    let transport = MockTransport::new(|request, _| match request.url.path() {
+        "/moat/10086/n/c/award/task/home" => ok(json!({
+            "check_in_info": {"continuous_days": 1},
+            "calender": [
+                {"date_str": "2025-12-29", "has_checked": false},
+                {"date_str": "2025-12-30", "has_checked": true},
+                {"date_str": "2025-12-31", "has_checked": true},
+                {"date_str": "2026-01-01", "has_checked": false, "is_today": true},
+                {"date_str": "2026-01-02", "has_checked": false, "is_future": true}
+            ]
+        })),
+        _ => (snapshot_transport().handler)(request, 0),
+    });
+    // 2026-01-01 08:00 in Shanghai
+    let job = session_job(&root, &[], 1_767_225_600_000);
+    let store = Store::open_data_dir(&job.db_dir).unwrap();
+    let who = Some("profile-1");
+    // Recorded as missed before the make-up check-in, and recorded by the check-in itself.
+    store
+        .record_checkin_history(who, "2025-12-30", false, 0, "checkin_api", 1)
+        .unwrap();
+    store
+        .record_checkin_history(who, "2025-12-31", true, 2, "checkin_submit", 1)
+        .unwrap();
+
+    rt.block_on(run_welfare_once_with(&job, &transport))
+        .unwrap();
+
+    let rows: Vec<(String, bool, i64)> = store
+        .read_checkin_history(who, 10)
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.day, row.checked_in, row.continuous_days))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("2025-12-29".to_string(), false, 0),
+            ("2025-12-30".to_string(), true, 0),
+            ("2025-12-31".to_string(), true, 2),
+        ],
+        "an unfinished today and future days are not recorded"
+    );
+}
+
+#[test]
 fn auto_compensate_and_claim_run_actions_persist_auto_and_notify() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let _guard = rt.block_on(test_lock().lock());

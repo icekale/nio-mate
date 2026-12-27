@@ -91,7 +91,7 @@ export function TaskPanel({ onOpenLog }: { onOpenLog?: () => void }) {
   return <div className="task-panel">
     <div className="task-panel-head">
       <div className="task-summary">
-        <span><strong>{summary?.checkinDays ?? 0}</strong> 天签到记录</span>
+        <span><strong>{summary?.checkedInDays ?? 0}</strong> 天签到记录</span>
         <span><strong>{summary?.orders ?? 0}</strong> 条订单</span>
         <span><strong>{summary?.snapshots ?? 0}</strong> 次车况采样</span>
         <span><strong>{summary?.notifications ?? 0}</strong> 条通知</span>

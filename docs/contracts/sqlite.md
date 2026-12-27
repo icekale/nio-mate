@@ -136,10 +136,10 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | 2 | `day` | TEXT | NOT NULL, PK | 本地自然日 `YYYY-MM-DD`（`localDayKey()`，系统本地时区） |
 | 3 | `checked_in` | INTEGER | NOT NULL | 0 / 1 布尔值 |
 | 4 | `continuous_days` | INTEGER | 可空 | 连续签到天数 |
-| 5 | `source` | TEXT | 可空 | 例如 `checkin_api` / `checkin_submit` / `vehicle_widget` |
+| 5 | `source` | TEXT | 可空 | 例如 `checkin_api` / `checkin_submit` / `vehicle_widget`；`welfare_calendar` 来自蔚来签到日历 |
 | 6 | `at` | INTEGER | 可空 | 写入时刻 epoch ms |
 
-语义：`recordCheckinHistory` 将 `profile` 缺省为 `"local"`，`checked_in = checkedIn ? 1 : 0`；`ON CONFLICT(profile, day)` 更新 `checked_in`、`continuous_days`、`source`、`at`，即每 profile 每天一行。`readCheckinHistory(profileName = "local", limit = 400)` 按 `day DESC LIMIT` 后反转为升序；空值回落到 `continuousDays = 0`、`source = ""`、`at = 0`。`analyticsSummary` 统计该 profile 的总天数、`checked_in = 1` 天数与 `MAX(day)`。
+语义：`recordCheckinHistory` 将 `profile` 缺省为 `"local"`，`checked_in = checkedIn ? 1 : 0`；`ON CONFLICT(profile, day)` 更新 `checked_in`、`continuous_days`、`source`、`at`，即每 profile 每天一行。`readCheckinHistory(profileName = "local", limit = 400)` 按 `day DESC LIMIT` 后反转为升序；空值回落到 `continuousDays = 0`、`source = ""`、`at = 0`。福利检查每次用蔚来签到日历补齐最近两周（`record_checkin_calendar`，不写 `checkin-history.json`）：只新增缺少的日期，或把漏签改成已签（补签后），不改已签到的记录；今天只在已签到时写入，`continuous_days` 为 0。`analyticsSummary` 统计该 profile 的总天数、`checked_in = 1` 天数与 `MAX(day)`。
 
 ### 4.2 `orders`
 
