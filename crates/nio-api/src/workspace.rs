@@ -340,6 +340,30 @@ impl StoreWorkspace {
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
         }
+        if path == "/api/drives/labels" {
+            if method != "PUT" {
+                return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+            }
+            let input: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+            let ids = serde_json::from_value::<Vec<String>>(input["ids"].clone());
+            // A missing category must not be taken for "back to the rules".
+            let category = input
+                .get("category")
+                .filter(|v| v.is_null() || v.is_string());
+            let (Ok(ids), Some(category)) = (ids, category) else {
+                return json_response(400, json!({"ok": false, "error": "请求内容格式不正确"}));
+            };
+            return match store.save_drive_categories(
+                profile,
+                vehicle,
+                &ids,
+                category.as_str(),
+                now_ms(),
+            ) {
+                Ok(saved) => json_response(200, json!({"ok": true, "saved": saved})),
+                Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
         if path == "/api/drive-rules" {
             let saved = match method {
                 "GET" => store.drive_rules(profile, vehicle),

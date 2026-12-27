@@ -11,7 +11,7 @@ import {
   renderLegacyFallback,
   resolveRoute,
   type ApiFetch,
-  consumption, distanceKm, driveInsights, driveSpeeds, speedShares, toCsv, type DriveLike } from "../apps/web/modules/core.js";
+  consumption, distanceKm, driveInsights, driveSpeeds, speedShares, toCsv, toGpx, type DriveLike } from "../apps/web/modules/core.js";
 
 /* ---------- (a) resolveRoute ---------- */
 
@@ -510,4 +510,38 @@ test("围栏选点：地图上移动多少，坐标就移动多少，换算来�
   // 16 级地图上，向右拖过 500 米对应的像素
   const moved = fromWorld(world.x + metersToPixels(500, start.lat, 16) / (256 * 2 ** 16), world.y);
   assert.ok(Math.abs(distanceKm(start.lat, start.lng, moved.lat, moved.lng) - 0.5) < 0.01);
+});
+
+test("GPX 每次行程一条轨迹，名称转义，补上离采样较远的起终点，没有轨迹的不写入", () => {
+  const at = (minute: number, lat: number) => ({ sampledAt: Date.UTC(2026, 2, 1, 4, minute), lat, lng: 121.5 });
+  const gpx = toGpx([
+    { name: "家 & <公司>", drive: { startLat: 31, startLng: 121.5, endLat: 31.0201, endLng: 121.5 }, positions: [at(0, 31.01), at(1, 31.02)] },
+    { name: "没有轨迹", drive: { startLat: null, startLng: null }, positions: [] },
+  ])!;
+  assert.equal(gpx.count, 1);
+  assert.ok(gpx.text.includes("<name>家 &amp; &lt;公司&gt;</name>"));
+  assert.deepEqual([...gpx.text.matchAll(/<trkpt lat="([\d.]+)" lon="121.5">(<time>[^<]+<\/time>)?/g)].map(row => [row[1], row[2] ?? null]), [
+    ["31", null], ["31.01", "<time>2026-03-01T04:00:00.000Z</time>"], ["31.02", "<time>2026-03-01T04:01:00.000Z</time>"],
+  ]);
+  assert.equal(toGpx([{ name: "", drive: {}, positions: [at(0, 31)] }]), null);
+});
+
+test("分享图片默认不带地点、路线和花费，勾选后才有", async () => {
+  const { chargePoster, drivePoster } = await import("../apps/web/modules/poster.js");
+  const at = (minute: number, lat: number) => ({ sampledAt: Date.UTC(2026, 2, 1, 4, minute), lat, lng: 121.5 });
+  const drive = { startAt: Date.UTC(2026, 2, 1, 4), distanceKm: 20, durationMin: 85, startSoc: 80, endSoc: 76, energyKwh: 3, avgSpeedKmh: 40,
+    startLat: 31, startLng: 121.5, endLat: 31.02, endLng: 121.5, startPlace: "家", endAddress: "示例路 1 号" };
+  const positions = [at(0, 31), at(1, 31.005), at(2, 31.01), at(3, 31.02)];
+  const plain = drivePoster(drive, positions);
+  assert.equal(plain.title, "行驶 20 km");
+  assert.deepEqual(plain.figures.map(row => row.value), ["1 小时 25 分", "40 km/h", "80% → 76%", "15 kWh"]);
+  assert.equal(plain.curve?.points.length, 3);
+  assert.deepEqual([plain.lines, plain.path], [[], null]);
+  assert.doesNotMatch(JSON.stringify(plain), /家|示例路|31\.0|121\.5/);
+  assert.deepEqual(drivePoster(drive, positions, { places: true }).lines, ["从 家", "到 示例路 1 号"]);
+  assert.equal(drivePoster(drive, positions, { route: true }).path?.length, 4);
+
+  const charge = { startAt: Date.UTC(2026, 2, 1, 4), durationMin: 60, energyKwh: 7, startSoc: 50, endSoc: 60, maxPowerW: 7200, cost: 2.66, geofenceName: "家" };
+  assert.doesNotMatch(JSON.stringify(chargePoster(charge, [])), /家|2\.66/);
+  assert.match(JSON.stringify(chargePoster(charge, [], { cost: true, places: true })), /¥2\.66.*在 家/);
 });
