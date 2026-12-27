@@ -268,6 +268,10 @@ pub async fn tray_invoke(
             }
             Ok(json!({"ok": true}))
         }
+        "show-all" => {
+            let all = payload.as_ref().and_then(Value::as_bool) == Some(true);
+            action_result(crate::tray::save_shows_all(&state.data_dir(), all))
+        }
         "refresh" => {
             let result = bridge::post_json(&state, "/api/fetch-now", None, &[]).await;
             state.push_tray_event(json!({"type": "refresh"}));
