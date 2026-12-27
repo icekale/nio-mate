@@ -9,7 +9,7 @@ const placeCost = (place: Place) => place.missing === place.count ? "费用未�
 const dayName = (day: string) => `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
 
 export function CostReview({ review }: { review: Review }) {
-  const { total, parts, missing, perMonth, perHundredKm, highest, change } = review;
+  const { total, parts, missing, missingService, perMonth, perHundredKm, highest, change } = review;
   return <section className="stat-chart cost-review">
     <h2>成本回顾</h2>
     <p className="cost-total"><strong>{total === null ? "—" : money(total)}</strong>
@@ -25,9 +25,10 @@ export function CostReview({ review }: { review: Review }) {
         <dd>{Math.round(change.difference) === 0 ? "持平" : `${change.difference > 0 ? "多" : "少"} ${money(Math.abs(change.difference))}（${Math.abs(Math.round(change.percent))}%）`}</dd></div>}
       {perMonth !== null && <div><dt>平均每月</dt><dd>{money(perMonth)}</dd></div>}
       {perHundredKm !== null && <div><dt>每百公里补能花费</dt><dd>¥{perHundredKm.toFixed(1)}<small>从开始记录行程算起</small></dd></div>}
-      {highest && <div><dt>最贵的一次</dt><dd>{billCost(highest)}<small>{dayName(highest.day)}{highest.place ? ` · ${highest.place}` : ""}</small></dd></div>}
+      {highest && <div><dt>最贵的一次补能</dt><dd>{billCost(highest)}<small>{dayName(highest.day)}{highest.place ? ` · ${highest.place}` : ""}</small></dd></div>}
     </dl>
     {missing > 0 && <p className="stat-note">另有 {missing} 次补能没有费用记录，未计入。给地理围栏设置电价后可以自动算出。</p>}
+    {missingService > 0 && <p className="stat-note">另有 {missingService} 次维保没有填写费用，未计入。可以在「补能 → 服务订单」里填写。</p>}
   </section>;
 }
 

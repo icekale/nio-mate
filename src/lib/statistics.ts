@@ -32,6 +32,29 @@ export interface VehicleStatistics {
   days: DayStatistics[];
   /** 每次充电和换电，旧的在前 */
   bills: EnergyBill[];
+  /** 已完成的维保，新的在前 */
+  maintenance: MaintenanceRecord[];
+}
+
+export interface MaintenanceRecord {
+  orderNo: string;
+  day: string;
+  items: string[];
+  shop: string | null;
+  status: string;
+  finished: boolean;
+  /** 蔚来的订单里没有金额，由车主填写；null 表示不知道，与 ¥0 不同 */
+  cost: number | null;
+}
+
+/** 当前车辆的维保记录，新的在前；读不到时为空 */
+export async function fetchMaintenance(): Promise<MaintenanceRecord[]> {
+  try {
+    const res = await localFetch("/api/maintenance");
+    return res.ok ? ((await res.json()) as { records?: MaintenanceRecord[] }).records ?? [] : [];
+  } catch {
+    return [];
+  }
 }
 
 export interface EnergyBill {
@@ -100,6 +123,7 @@ export function combineStatistics(all: VehicleStatistics[]): VehicleStatistics {
       .map(month => ({ ...merge(month, months.filter(row => row.month === month)), odometerStartKm: null, odometerEndKm: null })),
     days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)),
     bills: all.flatMap(stats => stats.bills).sort((a, b) => a.day.localeCompare(b.day)),
+    maintenance: all.flatMap(stats => stats.maintenance).sort((a, b) => b.day.localeCompare(a.day)),
   };
 }
 

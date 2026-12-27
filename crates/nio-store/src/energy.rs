@@ -741,7 +741,7 @@ fn order_finish_raw(order: &Value) -> Option<&Value> {
         .get("finish_time")
 }
 
-fn epoch_ms(value: Option<&Value>) -> Option<i64> {
+pub(crate) fn epoch_ms(value: Option<&Value>) -> Option<i64> {
     let raw = match value? {
         Value::Number(number) => number.as_f64()?,
         Value::String(text) => {
@@ -777,7 +777,7 @@ fn is_eligible_swap_order(order: &Value) -> bool {
 
 /// The car an order belongs to: the one it names, else `vehicle_id`. `None` while no car is
 /// chosen, because the `default` scope is not a real car.
-fn order_vehicle<'a>(order: &'a Value, vehicle_id: &'a str) -> Option<&'a str> {
+pub(crate) fn order_vehicle<'a>(order: &'a Value, vehicle_id: &'a str) -> Option<&'a str> {
     order
         .get("vehicleId")
         .and_then(Value::as_str)
@@ -786,7 +786,7 @@ fn order_vehicle<'a>(order: &'a Value, vehicle_id: &'a str) -> Option<&'a str> {
         .or_else(|| (vehicle_id != nio_core::DEFAULT_VEHICLE).then_some(vehicle_id))
 }
 
-fn parse_order_cost(order: &Value) -> Option<f64> {
+pub(crate) fn parse_order_cost(order: &Value) -> Option<f64> {
     match order.get("priceCash") {
         Some(Value::String(raw)) => {
             let trimmed = raw.trim();

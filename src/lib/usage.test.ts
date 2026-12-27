@@ -17,6 +17,7 @@ const stats = {
   ],
   days: [day("2026-02-03", 50), day("2026-02-09", 20)],
   bills: ["甲站", "乙站", "甲站"].map(place => ({ day: "2026-02-03", kind: "swap" as const, place, cost: 80 })),
+  maintenance: [],
 };
 
 test("a review states only what the data shows and compares finished periods", () => {

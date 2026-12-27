@@ -22,6 +22,7 @@ const stats = {
     ...["2023-04-02", "2023-04-09", "2023-04-20"].map(day => bill(day, "A", 90)),
     bill("2025-12-30", "B", 80), bill("2026-01-05", "B", 80), bill("2026-01-20", "B", 80),
   ],
+  maintenance: [],
 };
 
 test("statistics cover every year or the twelve months of one year", () => {
@@ -48,6 +49,7 @@ test("several cars add up, except for their odometers", () => {
     months: [month("2026-01", { swapCount: 4, swapCost: 300, longestDriveKm: 90, odometerStartKm: 50_000, odometerEndKm: 50_200 })],
     days: [day],
     bills: [bill("2024-06-01", "C", 300)],
+    maintenance: [],
   };
   const both = combineStatistics([{ ...stats, days: [day] }, other]);
   assert.deepEqual(both.months.map(row => [row.month, row.swapCount]), [["2023-04", 3], ["2025-12", 1], ["2026-01", 6]]);
@@ -72,7 +74,7 @@ test("places count unknown costs apart from free visits", () => {
 
 test("the cost review compares equal periods and never treats unknown costs as zero", () => {
   const review = (bills: ReturnType<typeof bill>[], year: string | null = "2026") =>
-    costReview({ months: [month("2026-02", { parkingCost: 20 })], days: [], bills }, year, "2026-06-30");
+    costReview({ months: [month("2026-02", { parkingCost: 20 })], days: [], bills, maintenance: [] }, year, "2026-06-30");
   const last = [bill("2025-01-10", "A", 100), bill("2025-06-30", "A", 100), bill("2025-07-01", "A", 500)];
   const current = [bill("2026-01-10", "A", 90), bill("2026-03-10", "B", 210, "charge")];
 
@@ -86,7 +88,16 @@ test("the cost review compares equal periods and never treats unknown costs as z
   const unknown = review([...last, ...current, bill("2026-05-01", "C", null, "charge")]);
   assert.deepEqual([unknown.total, unknown.missing, unknown.change], [320, 1, null]);
   assert.equal(review([bill("2025-05-01", "A", 100), ...current]).change, null);
-  assert.equal(costReview({ months: [], days: [], bills: [bill("2026-05-01", "C", null)] }, "2026", "2026-06-30").total, null);
+  assert.equal(costReview({ months: [], days: [], bills: [bill("2026-05-01", "C", null)], maintenance: [] }, "2026", "2026-06-30").total, null);
+});
+
+test("只有填写了费用的维保计入成本，并说明还有几次没填", () => {
+  const visit = (day: string, cost: number | null) => ({ orderNo: day, day, items: ["保养"], shop: null, status: "服务已完成", finished: true, cost });
+  const stats = { months: [], days: [], bills: [bill("2026-01-10", "A", 100)], maintenance: [visit("2026-03-01", 900), visit("2026-02-01", null), visit("2025-05-01", 50)] };
+  const review = costReview(stats, "2026", "2026-06-30");
+  assert.deepEqual(review.parts.map(part => [part.name, part.cost]), [["换电", 100], ["维保", 900]]);
+  assert.deepEqual([review.total, review.missing, review.missingService], [1000, 0, 1]);
+  assert.equal(costReview({ ...stats, bills: [], maintenance: [visit("2026-02-01", null)] }, "2026", "2026-06-30").total, null);
 });
 
 test("the cost per distance starts with the first recorded trip", () => {
@@ -94,6 +105,7 @@ test("the cost per distance starts with the first recorded trip", () => {
   const review = (km: number, cost: number | null) => costReview({
     months: [], days: [day("2026-03-01", km), day("2026-03-02", km)],
     bills: [bill("2026-01-10", "A", 900), bill("2026-03-02", "A", cost)],
+    maintenance: [],
   }, "2026", "2026-06-30").perHundredKm;
   assert.equal(review(400, 80), 10);
   assert.equal(review(100, 80), null);

@@ -16,7 +16,7 @@ import { applyUiLook, readUiLook } from "./lib/ui-look";
 import { extractVehicleStatus, isValidGps } from "./lib/vehicle";
 import type { SyncPanelId, SyncTarget } from "./components/SyncControlBar";
 import { RecordTimeline } from "./components/RecordTimeline";
-import { fetchStatistics } from "./lib/statistics";
+import { fetchMaintenance, fetchStatistics } from "./lib/statistics";
 import { fetchRecentDrives, fetchTimelineData } from "./lib/timeline";
 import { recordedTrips } from "./lib/trip";
 import { pageLabels, type Section } from "../apps/web/nav.js";
@@ -26,6 +26,7 @@ const Cards = lazy(() => import("./components/DashboardCards").then(m => ({ defa
 const Hero = lazy(() => import("./components/VehicleHero").then(m => ({ default: m.VehicleHero })));
 const Trips = lazy(() => import("./components/DailyPathMap").then(m => ({ default: m.DailyPathMap })));
 const Orders = lazy(() => import("./components/SwapHistory").then(m => ({ default: m.SwapHistory })));
+const Maintenance = lazy(() => import("./components/MaintenanceRecords").then(m => ({ default: m.MaintenanceRecords })));
 const Statistics = lazy(() => import("./components/Statistics").then(m => ({ default: m.Statistics })));
 const Trends = lazy(() => import("./components/TrendCharts").then(m => ({ default: m.TrendCharts })));
 const Battery = lazy(() => import("./components/BatteryPage").then(m => ({ default: m.BatteryPage })));
@@ -54,7 +55,7 @@ async function readSection(section: Section) {
   const sync = section === "sync";
   const timeline = section === "timeline";
   const checkin = section === "checkin" || section === "account" || sync;
-  const [vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model, drives] = await Promise.all([
+  const [vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model, drives, maintenance] = await Promise.all([
     details || trips ? fetchVehicleData() : null,
     details || sync ? loadFetchMeta() : null,
     trips || trends ? fetchServerHistory() : null,
@@ -73,13 +74,14 @@ async function readSection(section: Section) {
     section === "stats" ? fetchStatistics() : null,
     details ? fetchModelCode() : undefined,
     details ? fetchRecentDrives(50) : [],
+    section === "orders" ? fetchMaintenance() : [],
   ]);
   const recorded = recordedTrips(drives, vehicle?.data?.status?.exterior_status?.mileage);
   return { vehicle, meta, history, journeys, days,
     // 填写了接口时以蔚来的数据为准，读取失败也显示原因
     journey: journey?.journey || journey?.error ? journey : recorded.journey,
     daily: daily ?? recorded.daily,
-    power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model };
+    power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model, maintenance };
 }
 
 type Props = {
@@ -199,6 +201,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
       {section === "tasks" && <Tasks onOpenLog={() => navigate("sync", "log")} />}
       {isOrders && data && <>
         {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}
+        {data.maintenance.length > 0 && <Maintenance initial={data.maintenance} />}
         {data.orders ? <Orders data={data.orders} /> : <p className="empty-state">{workspaceKey ? "点击“刷新订单”" : "点击工具栏的刷新按钮或按 ⌘R"}读取当前账号的服务记录。</p>}
       </>}
       {data && initialPanel && <>

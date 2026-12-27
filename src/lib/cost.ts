@@ -8,9 +8,11 @@ const sum = (bills: EnergyBill[]) => bills.reduce((total, bill) => total + (bill
 export interface CostReview {
   /** 没有任何已知费用时为 null，与 ¥0 不同 */
   total: number | null;
-  parts: Array<{ name: string; tone: "swap" | "charge" | "parking"; cost: number }>;
+  parts: Array<{ name: string; tone: "swap" | "charge" | "service" | "parking"; cost: number }>;
   /** 没有费用记录、因而未计入合计的次数 */
   missing: number;
+  /** 期间没有填写费用的维保次数，同样未计入 */
+  missingService: number;
   perMonth: number | null;
   /** 从有行程记录那天算起；里程太短时一两次补能就会左右结果，不显示 */
   perHundredKm: number | null;
@@ -28,13 +30,19 @@ export function costReview(stats: VehicleStatistics, year: string | null, today 
   const bills = inPeriod(first, last);
   const known = bills.filter(bill => bill.cost !== null);
   const parking = stats.months.filter(row => row.month.startsWith(year ?? "")).reduce((total, row) => total + row.parkingCost, 0);
+  const visits = stats.maintenance.filter(visit => visit.day.startsWith(year ?? ""));
+  const priced = visits.filter(visit => visit.cost !== null);
+  const service = priced.reduce((total, visit) => total + visit.cost!, 0);
   const parts: CostReview["parts"] = [
     { name: "换电", tone: "swap", cost: sum(known.filter(bill => bill.kind === "swap")) },
     { name: "充电", tone: "charge", cost: sum(known.filter(bill => bill.kind === "charge")) },
+    { name: "维保", tone: "service", cost: service },
     { name: "停车", tone: "parking", cost: parking },
   ];
-  const total = known.length || parking ? sum(known) + parking : null;
-  const days = daysBetween(first, last);
+  const total = known.length || priced.length || parking ? sum(known) + service + parking : null;
+  // 维保可能早于第一次补能，平均每月从最早的一笔支出算起
+  const earliest = priced.map(visit => visit.day).reduce((a, b) => a < b ? a : b, first);
+  const days = daysBetween(earliest, last);
 
   const driven = stats.days.filter(row => row.driveCount && row.day >= first && row.day <= last);
   const km = driven.reduce((sum, row) => sum + row.driveDistanceKm, 0);
@@ -52,7 +60,7 @@ export function costReview(stats: VehicleStatistics, year: string | null, today 
     }
   }
   return {
-    total, parts: parts.filter(part => part.cost > 0), missing: bills.length - known.length,
+    total, parts: parts.filter(part => part.cost > 0), missing: bills.length - known.length, missingService: visits.length - priced.length,
     perHundredKm: measurable ? sum(meanwhile) / km * 100 : null,
     perMonth: total !== null && days >= 60 ? total / (days / 30.44) : null,
     highest: known.reduce<EnergyBill | null>((best, bill) => bill.cost! > (best?.cost ?? 0) ? bill : best, null),
