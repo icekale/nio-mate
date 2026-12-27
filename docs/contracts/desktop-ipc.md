@@ -401,6 +401,8 @@ export interface TrayBridge {
 
 ---
 
+面板显示一辆还是全部车辆（Tauri 新增）：页面调用 `showAll(all)`，壳层写入 `panel.json`，打开时经 `window.nioTrayAll` 传给页面。
+
 ### 5.5 桌面小组件（Tauri 新增）
 
 窗口 `widget` 加载 `/tray.html?widget`，注入同一份 `window.nioTray`，经 `tray_invoke` 调用；只有它能用 `widget-size`、`widget-drag`、`widget-menu`。它不轮询事件，由壳层直接调用 `window.nioWidgetRefresh` 和 `window.nioWidgetShow`。开关、位置和显示哪辆车存在 `widget.json`，打开时经 `window.nioWidgetShows` 传给页面。做法和理由见 ADR 0020。

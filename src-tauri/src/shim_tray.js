@@ -46,6 +46,7 @@
     selectCar: function (id) { return action("select", id); },
     quit: function () { void action("quit"); },
     resize: function (height) { void action("resize", height); },
+    showAll: function (all) { void action("show-all", all); },
     widgetSize: function (width, height) { void action("widget-size", [width, height]); },
     widgetDrag: function () { void action("widget-drag"); },
     widgetMenu: function (choices) { void action("widget-menu", choices); },

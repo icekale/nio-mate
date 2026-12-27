@@ -32,6 +32,7 @@
 //!   modifies `lastHiddenAt`.
 //! - `hide()` is a no-op (and does not touch `lastHiddenAt`) when the panel is already hidden.
 
+use std::path::Path;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -1144,16 +1145,36 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
     })
 }
 
+/// Whether the panel shows every car. Kept in a file because the page's own storage belongs to the
+/// port, which changes when 17659 is taken.
+fn shows_all(data_dir: &Path) -> bool {
+    std::fs::read(data_dir.join("panel.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .is_some_and(|saved| saved["all"] == true)
+}
+
+pub fn save_shows_all(data_dir: &Path, all: bool) -> Result<(), String> {
+    let bytes = json!({ "all": all }).to_string();
+    nio_auth::write_private_atomic(&data_dir.join("panel.json"), bytes.as_bytes())
+        .map_err(|_| "面板设置保存失败".to_string())
+}
+
 /// Build the hidden `panel` window (364×300, frameless, transparent, always-on-top, skip-taskbar,
 /// non-resizable, not visible/focused initially) loading `http://127.0.0.1:<port>/panel.html`.
 /// Navigation is restricted to the exact local origin; popups are denied.
-pub fn create_panel_window(app: &AppHandle, port: u16) -> Result<WebviewWindow, String> {
+pub fn create_panel_window(
+    app: &AppHandle,
+    port: u16,
+    shows_all: bool,
+) -> Result<WebviewWindow, String> {
     let url: tauri::Url = format!("http://127.0.0.1:{port}/tray.html")
         .parse()
         .map_err(|e| format!("invalid panel url: {e}"))?;
     WebviewWindowBuilder::new(app, PANEL_LABEL, WebviewUrl::External(url))
         .title("NIO Mate")
         .initialization_script(include_str!("shim_tray.js"))
+        .initialization_script(format!("window.nioTrayAll = {shows_all};"))
         .inner_size(PANEL_WIDTH, PANEL_DEFAULT_HEIGHT)
         .resizable(false)
         .maximizable(false)
@@ -1185,7 +1206,7 @@ pub fn setup_tray_and_panel(
     port: u16,
 ) -> Result<(TrayInfo, NativePanelInfo), String> {
     let tray_info = setup_tray(app, state)?;
-    let panel = create_panel_window(app, port)?;
+    let panel = create_panel_window(app, port, shows_all(&state.data_dir()))?;
     let native = apply_native_panel_behavior(app, &panel)?;
     state.panel.attach_panel(panel, native.clone());
     eprintln!(
@@ -1473,6 +1494,18 @@ mod tests {
         assert!(!a.contains(101.0, 50.0));
         assert_eq!(a.right(), 100.0);
         assert_eq!(a.bottom(), 100.0);
+    }
+
+    #[test]
+    fn the_panel_shows_one_car_until_all_were_chosen() {
+        let dir = std::env::temp_dir().join(format!("nio-panel-{}", nio_auth::random_uuid()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!shows_all(&dir));
+        save_shows_all(&dir, true).unwrap();
+        assert!(shows_all(&dir));
+        save_shows_all(&dir, false).unwrap();
+        assert!(!shows_all(&dir));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
