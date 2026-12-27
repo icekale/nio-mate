@@ -5,6 +5,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/icekale/nio-mate/releases/latest"><b>下载</b></a>
+  &nbsp;·&nbsp;
   <a href="#首次登录"><b>首次登录</b></a>
   &nbsp;·&nbsp;
   <a href="#功能概览"><b>功能概览</b></a>
@@ -14,7 +16,7 @@
 
 <p align="center">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111827">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.0.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.1.0-16a34a">
   <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2-24C8DB">
   <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB">
 </p>
@@ -28,18 +30,16 @@
 ## 首次登录
 
 > [!WARNING]
-> **本仓库目前不提供安装包**，macOS 版请按[开发运行](#开发运行)自行构建，自己构建的应用可以直接打开。
->
-> **macOS 版没有 Apple 开发者签名，也没有经过 Apple 公证。** 从别的电脑拷来的 `NIO Mate.app` 第一次打开时会被系统拦截，提示无法验证开发者或文件已损坏。请只使用来源可信的文件，并按下面的方法放行：
+> **macOS 版没有 Apple 开发者签名，也没有经过 Apple 公证。** 下载的应用第一次打开时会被系统拦截，提示无法验证开发者或文件已损坏。请只从本仓库的 [Releases](https://github.com/icekale/nio-mate/releases) 下载，并按下面的方法放行：
 >
 > 1. 把应用拖到「应用程序」，双击打开一次，看到提示后关闭。
 > 2. 打开「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。
 > 3. 如果没有这个按钮，在终端运行 `xattr -dr com.apple.quarantine "/Applications/NIO Mate.app"` 后重新打开。
 >
-> Docker 版不受影响。
+> Docker 版不受影响。按[开发运行](#开发运行)自己构建的应用可以直接打开。
 
-1. 在 Apple Silicon Mac 打开构建好的 `release/NIO Mate.app`。
-2. 进入 **数据同步 → 蔚来账号**，在 App 内直接输入手机号和短信验证码，或使用密码登录；无需打开蔚来官网。
+1. 在 Apple Silicon Mac（macOS 14 及以上）下载 [Releases](https://github.com/icekale/nio-mate/releases/latest) 里的 DMG，把应用拖到「应用程序」后打开。Docker 版见 [Docker 多车看板](#docker-多车看板)。
+2. 进入 **设置 → 蔚来账号**，在 App 内直接输入手机号和短信验证码，或使用密码登录；无需打开蔚来官网。
 3. 看板会自动读取车辆。单车账号会自动选车，多车账号可在「蔚来账号」中选择。读取失败时可点「重新读取车辆」。车辆、订单和签到分别使用账号拥有的权限。
 4. 进入 **福利 → 积分签到** 查看当天状态、调整自动签到或点「立即签到」。只有签到需求的账号也可直接使用此面板。
 
@@ -118,7 +118,18 @@ node scripts/bundle-tauri-app.mjs
 
 ### Docker 多车看板
 
-在仓库根目录使用 Docker Compose 启动单账号多车看板。
+直接使用发布的镜像（x86_64 和 arm64），数据保存在 `nio-mate-data` 和 `nio-mate-keys` 两个卷里：
+
+```bash
+docker run -d --name nio-mate --init --restart unless-stopped \
+  --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m \
+  --cap-drop=ALL --security-opt no-new-privileges:true \
+  -p 127.0.0.1:17861:17861 \
+  -v nio-mate-data:/data -v nio-mate-keys:/keys \
+  ghcr.io/icekale/nio-mate:latest
+```
+
+也可以在仓库根目录用 Docker Compose 自己构建：
 
 ```bash
 docker compose -f apps/session/compose.yaml up -d --build
@@ -129,11 +140,11 @@ docker compose -f apps/session/compose.yaml up -d --build
 3. 点击「刷新车况」重新读取数据。页面标注车辆采样时间，缺少采样时间时显示服务读取时间。展开「车门与车窗」可查看四个位置的明细。缺失的读数显示为「—」。
 4. 在「我的账号」查看登录状态，或点击「检查登录」。登录失效后需重新登录。
 
-服务仅绑定本机回环地址。加密会话和密钥分别存放在 Docker 卷 `session-data`、`session-keys` 中，重建时须保留两个卷。点击「退出登录」删除保存的会话。停止服务可运行 `docker compose -f apps/session/compose.yaml down`。
+服务仅绑定本机回环地址。加密会话和密钥分别存放在两个 Docker 卷中（Compose 方式是 `session-data`、`session-keys`），重建时须保留两个卷。点击「退出登录」删除保存的会话。停止服务可运行 `docker compose -f apps/session/compose.yaml down`。
 
 #### 局域网访问
 
-默认只绑定 `127.0.0.1:17861`。如需在局域网访问，把 `apps/session/compose.yaml` 的端口改为 `"0.0.0.0:17861:17861"`，并在 `.env` 设置 `NIO_WEB_PASSWORD`（建议同时放在 HTTPS 反向代理后）。未设置密码时不会改变本机访问行为；设置后所有页面和接口都需要先输入访问密码，会话以 HttpOnly Cookie 保存 30 天。同一来源地址输错 10 次后，10 分钟内不能再试。
+默认只绑定 `127.0.0.1:17861`。如需在局域网访问，用 `docker run` 时改为 `-p 17861:17861` 并加上 `-e NIO_WEB_PASSWORD='你的访问密码'`；用 Compose 时把 `apps/session/compose.yaml` 的端口改为 `"0.0.0.0:17861:17861"`，并在 `.env` 设置 `NIO_WEB_PASSWORD`（建议同时放在 HTTPS 反向代理后）。未设置密码时不会改变本机访问行为；设置后所有页面和接口都需要先输入访问密码，会话以 HttpOnly Cookie 保存 30 天。同一来源地址输错 10 次后，10 分钟内不能再试。
 
 登录页和看板的设计变量集中在 `apps/web/tokens.css`。车辆配图优先使用蔚来为每辆车返回的图片，颜色和轮圈与实车一致；没有图片时使用蔚来公开的车型示意图，颜色与配置以实车为准。[官网车型图](https://www.nio.cn/) · [蔚来标志](https://www.nio.cn/cdn-static/mynio/nextjs/images/icons/nio-logo-white.svg) · [ES6 登录页背景](https://cdn-public.nio.com/www-nio-cn/admin-file-upload/2/2026-04-02/3a47c6/top-hero-mobile.jpg)
 
@@ -161,7 +172,7 @@ npm run dev
 
 ## 配置
 
-macOS 默认将配置和数据保存在 `~/Library/Application Support/nio-mate/`。实际配置路径可在「数据同步 → 本地文件」查看。
+macOS 默认将配置和数据保存在 `~/Library/Application Support/local.niomate.app/`。实际配置路径可在「数据同步 → 本地文件」查看。
 
 | 相对路径 | 用途 |
 |------|------|
@@ -328,9 +339,9 @@ macOS 版发系统通知，Docker 版需要配置 `NIO_NOTIFY_WEBHOOK`。到达�
 
 ## 更新日志
 
-### 未发布
+### v2.1.0
 
-v2.0.0 之后的主要变化：
+首个提供安装包的版本：Mac 版是 DMG，Docker 版是 `ghcr.io/icekale/nio-mate`。v2.0.0 之后的主要变化：
 
 - **服务端改用 Rust**：桌面端和 Docker 版共用 `nio-mated`，运行时不再需要 Node 和 Chromium，Docker 镜像约 44 MB。桌面壳从 Electron 换成 Tauri 2。
 - **设置**：去掉从未生效的单位、主题、语言和默认续航；磷酸铁锂电池会得到对应的充电建议。Mac 版也能设置电池容量。
