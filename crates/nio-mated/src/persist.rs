@@ -126,6 +126,8 @@ fn sample_details(payload: &Value) -> Value {
         ("powerHold", "offcar_mode_status", "power_hold_mode"),
         ("climate", "hvac_status", "air_conditioner_on"),
         ("batteryHeating", "heating_status", "btry_warm_up_sts"),
+        ("lvFront", "lv_batt_status", "lv_batt_soc_fr"),
+        ("lvRear", "lv_batt_status", "lv_batt_soc_re"),
     ];
     if read("soc_status", "charge_state").and_then(Value::as_f64) == Some(1.0) {
         fields.extend([

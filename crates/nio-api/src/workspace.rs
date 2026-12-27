@@ -612,6 +612,41 @@ impl StoreWorkspace {
                 Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
             };
         }
+        if path == "/api/dispatch" {
+            let settings = match method {
+                "GET" => store.dispatch_settings(),
+                "PUT" => {
+                    let Ok(settings) = serde_json::from_slice(&request.body) else {
+                        return json_response(
+                            400,
+                            json!({"ok": false, "error": "请求内容格式不正确"}),
+                        );
+                    };
+                    store.save_dispatch_settings(settings, now_ms())
+                }
+                _ => {
+                    return json_response(405, json!({"ok": false, "error": "method_not_allowed"}))
+                }
+            };
+            let settings = match settings {
+                Ok(settings) => settings,
+                Err(err) => {
+                    return json_response(400, json!({"ok": false, "error": err.to_string()}))
+                }
+            };
+            let cars = request.scope.as_ref().map_or(&[][..], |scope| &scope.cars);
+            let standing: nio_store::Result<Vec<_>> = cars
+                .iter()
+                .map(|car| store.car_standing(profile, &car.id))
+                .collect();
+            return match standing {
+                Ok(cars) => json_response(
+                    200,
+                    json!({"ok": true, "dispatch": {"settings": settings, "cars": cars}}),
+                ),
+                Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
         if path == "/api/fixed-costs" {
             let costs = match method {
                 "GET" => store.fixed_costs(profile, vehicle),

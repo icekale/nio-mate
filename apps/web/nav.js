@@ -1,7 +1,7 @@
 /* 网页顶栏和 Mac 边栏共用的导航。每组的第一个页面是点开分组时的默认页。 */
 
 export const pageLabels = {
-  home: '车辆概览', details: '车辆详情', updates: '软件更新',
+  home: '车辆概览', dispatch: '车辆调度', details: '车辆详情', updates: '软件更新',
   drives: '行程记录', trips: '行程地图', timeline: '记录时间线', places: '地点与足迹', geofences: '地理围栏', journeys: '旅途',
   orders: '服务订单', swaps: '换电档案', energy: '能源', battery: '电池与续航',
   stats: '统计总览', trends: '历史趋势', achievements: '成就与海报',
@@ -10,7 +10,7 @@ export const pageLabels = {
 };
 
 export const navGroups = [
-  { id: 'overview', label: '概览', pages: ['home', 'details', 'updates'] },
+  { id: 'overview', label: '概览', pages: ['home', 'dispatch', 'details', 'updates'] },
   { id: 'trips', label: '行程', pages: ['drives', 'trips', 'timeline', 'places', 'geofences', 'journeys'] },
   { id: 'energy', label: '补能', pages: ['orders', 'swaps', 'energy', 'battery'] },
   { id: 'stats', label: '统计', pages: ['stats', 'trends', 'achievements'] },

@@ -441,6 +441,23 @@ i.temp-inside { background: var(--temp-inside); }
 .cost-review dt { flex: none; color: var(--muted); }
 .cost-review dd { margin: 0; text-align: right; font-weight: 600; }
 .cost-review dd small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.charge-plan { margin: 12px 0 0; padding: 0; list-style: none; }
+.charge-plan li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--stroke); font-size: 14px; }
+.charge-plan span { display: grid; gap: 2px; }
+.charge-plan small, .standing small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.charge-plan em { font-style: normal; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.plan-tag { justify-self: start; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--hover); }
+.plan-tag[data-tone="now"] { color: #fff; background: #b45309; }
+.plan-tag[data-tone="next"] { color: var(--text); box-shadow: inset 0 0 0 1px #b45309; }
+.plan-tag[data-tone="charging"] { color: var(--blue-strong); background: var(--blue-soft); }
+.standing { margin: 8px 0 0; font-size: 13px; }
+.standing > div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--stroke); }
+.standing dt { flex: none; color: var(--muted); }
+.standing dd { margin: 0; text-align: right; font-weight: 600; }
+.standing dd[data-warn] { color: var(--stat-swap); }
+.standing small { display: block; }
+.dispatch .journey-form { margin-top: 12px; align-items: end; }
+.dispatch .journey-actions { align-items: center; }
 .picked-up { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0; font-size: 13px; }
 .picked-up label { display: flex; align-items: center; gap: 10px; }
 .fixed-costs ul { margin: 0 0 14px; padding: 0; list-style: none; }

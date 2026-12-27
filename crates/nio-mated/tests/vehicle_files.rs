@@ -240,7 +240,8 @@ fn charging_details_outlive_the_raw_snapshots() {
             "charging_voltage": 381.5, "charging_current": 18.5, "sample_time": T0},
         "exterior_status": {"mileage": 1000, "vehicle_state": 2},
         "position_status": {"latitude": 31.2, "longitude": 121.5},
-        "offcar_mode_status": {"defender_mode": 2}
+        "offcar_mode_status": {"defender_mode": 2},
+        "lv_batt_status": {"lv_batt_soc_fr": 88}
     }}});
     persist_vehicle(&store, &root.join("v1"), "p1", "v1", &payload, "status", T0).unwrap();
     store
@@ -252,7 +253,8 @@ fn charging_details_outlive_the_raw_snapshots() {
     };
     assert_eq!(count("SELECT COUNT(*) FROM vehicle_snapshots"), 0);
     let kept = "SELECT COUNT(*) FROM positions WHERE json_extract(details, '$.voltage') = 381.5
-        AND json_extract(details, '$.current') = 18.5 AND json_extract(details, '$.defender') = 2";
+        AND json_extract(details, '$.current') = 18.5 AND json_extract(details, '$.defender') = 2
+        AND json_extract(details, '$.lvFront') = 88";
     assert_eq!(count(kept), 1);
     std::fs::remove_dir_all(root).unwrap();
 }

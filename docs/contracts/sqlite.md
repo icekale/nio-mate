@@ -118,7 +118,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | `vehicle_states` | 由 `positions` 派生的状态段 | PK (`id`) | `vehicle_states_scope_time` (`profile`, `vehicle_id`, `start_at`) |
 | `software_updates` | 由 `positions` 派生的软件版本段 | PK (`id`) | `software_updates_scope_time` (`profile`, `vehicle_id`, `start_at`) |
 | `car_settings` | 单车设置 JSON | PK (`profile`, `vehicle_id`) | 无 |
-| `global_settings` | 全局设置键值 JSON | PK (`key`) | 无 |
+| `global_settings` | 全局设置键值 JSON；`dispatch` 为车辆调度的设置，值是一个对象，其余的值是文本 | PK (`key`) | 无 |
 | `energy_sessions` | 充电 / 换电补能会话 | PK (`id`)；部分唯一索引 `energy_sessions_order_no` | `energy_sessions_scope_time`、`energy_sessions_scope_kind_time`、`energy_sessions_order_no` |
 | `energy_samples` | 补能会话采样 | PK (`session_id`, `sampled_at`) | `energy_samples_scope_time` (`profile`, `vehicle_id`, `sampled_at`) |
 | `geofences` | 计费地理围栏 | PK (`id`) | `geofences_scope_name` (`profile`, `vehicle_id`, `name`) |
@@ -215,7 +215,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | 13 | `inside_temp` | REAL | 可空 | 车内温度 |
 | 14 | `outside_temp` | REAL | 可空 | 车外温度 |
 | 15 | `software_version` | TEXT | 可空 | `fota_status.current_version` 非空字符串，否则 NULL |
-| 16 | `details` | TEXT | 可空 | 没有单独列的读数，JSON：`defender`、`camping`、`pet`、`powerHold`、`climate`、`batteryHeating`，充电时另有 `voltage`、`current`、`chargerType`、`minutesLeft`；接口没有返回的键不写。旧库打开时自动补上该列，见 [ADR 0015](../adr/0015-sample-details.md) |
+| 16 | `details` | TEXT | 可空 | 没有单独列的读数，JSON：`defender`、`camping`、`pet`、`powerHold`、`climate`、`batteryHeating`、`lvFront`、`lvRear`（低压电瓶电量，%；启动时从还没删除的原始车况补录），充电时另有 `voltage`、`current`、`chargerType`、`minutesLeft`；接口没有返回的键不写。旧库打开时自动补上该列，见 [ADR 0015](../adr/0015-sample-details.md) |
 
 语义：
 
