@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.3.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.4.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -233,7 +233,7 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.4.0
 
 - **车辆调度**：「概览」里新增一页，几辆车一起看：今晚先充哪辆、每辆停了多久、停放期间掉了多少电、低压电瓶还有多少。家里能同时充几辆、电量多低该充、停几天算久都可以自己设置；没有家充时只提醒哪辆该去补能。
 - **低压电瓶历史**：低压电瓶的读数随每次采样长期保存，以前的读数会自动补进来。只有部分车型返回这项数据。
