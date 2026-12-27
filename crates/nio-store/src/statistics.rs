@@ -5,6 +5,7 @@ use rusqlite::params;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+use crate::fixed_costs::FixedCosts;
 use crate::maintenance::MaintenanceRecord;
 use crate::{Result, Store};
 
@@ -63,6 +64,8 @@ pub struct VehicleStatistics {
     pub bills: Vec<EnergyBill>,
     /// Finished workshop visits, newest first.
     pub maintenance: Vec<MaintenanceRecord>,
+    /// As entered; the page spreads them over the days.
+    pub fixed_costs: FixedCosts,
 }
 
 fn month_sql(column: &str) -> String {
@@ -212,6 +215,7 @@ impl Store {
             days,
             bills,
             maintenance,
+            fixed_costs: self.fixed_costs(profile, vehicle_id)?,
         })
     }
 }
