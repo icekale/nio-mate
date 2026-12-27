@@ -106,12 +106,27 @@ export function rowsFromBlock(
     .filter((x): x is { label: string; value: string } => x != null);
 }
 
+const switchLabel = (v: number) => ({ 0: "关闭", 1: "开启" })[v] ?? `状态 ${v}`;
+
+/** 蔚来没有公开这些字段的说明，数值含义不确定的只写“状态 N”“模式 N” */
+const FIELDS: Record<string, [label: string, format: (value: number) => string]> = {
+  lv_batt_soc_fr: ["前电瓶电量", (v) => `${v}%`],
+  lv_batt_soc_re: ["后电瓶电量", (v) => `${v}%`],
+  power_outlet_sts: ["车内电源插座", switchLabel],
+  fridge_on_off_sts: ["冰箱开关", switchLabel],
+  fridge_set_temp: ["设定温度", (v) => `${v}°C`],
+  fridge_mod_sts: ["冰箱模式", (v) => `模式 ${v}`],
+  fridge_door_sts: ["冰箱门", (v) => `状态 ${v}`],
+};
+
+/** 列出整组字段；还没有中文名的显示原名 */
 export function autoRows(block: StatusBlock | null, skipKeys = new Set(["sample_time"])): Array<{ label: string; value: string }> {
   if (!block) return [];
   return Object.entries(block)
     .filter(([key]) => !skipKeys.has(key))
     .map(([key, value]) => ({
-      label: key,
-      value: typeof value === "boolean" ? (value ? "是" : "否") : String(value),
+      label: FIELDS[key]?.[0] ?? key,
+      value: typeof value === "boolean" ? (value ? "是" : "否")
+        : typeof value === "number" && FIELDS[key] ? FIELDS[key][1](value) : String(value),
     }));
 }
