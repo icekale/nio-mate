@@ -1,12 +1,11 @@
 import { useState } from "react";
+import { modelCode } from "../lib/car-plan";
 import type { NioCar } from "../lib/nio-account";
 
 const pictures = import.meta.glob<string>("../../apps/web/cars/*.webp", { eager: true, query: "?url", import: "default" });
 
 function modelPicture(car?: Partial<NioCar>, small = false): string | undefined {
-  const model = [car?.model, car?.name].map(label =>
-    label?.toUpperCase().replace(/\s/g, "").replace("TOURING", "T").match(/E[SCT]\dT?/)?.[0]).find(Boolean);
-  return pictures["../../apps/web/cars/" + model + (small ? "-small" : "") + ".webp"];
+  return pictures["../../apps/web/cars/" + modelCode(car) + (small ? "-small" : "") + ".webp"];
 }
 
 /** 优先用蔚来返回的实车图（颜色、轮圈与实车一致），没有或加载失败时用车型示意图 */
