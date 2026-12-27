@@ -63,17 +63,38 @@ fn swap_orders_belong_to_the_car_they_name() {
 }
 
 #[test]
-fn the_default_scope_is_not_counted_next_to_real_cars() {
+fn orders_read_before_a_car_is_chosen_are_not_repeated() {
     let dir = std::env::temp_dir().join(format!("nio-cars-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
     store
         .record_orders_to_db("p", &[order("A1", Some("a"), 1_760_000_000)], 1)
         .unwrap();
-    // Orders synced before a car was chosen are booked on `default`.
+    let sessions = || {
+        let mut stmt = store
+            .connection()
+            .prepare("SELECT vehicle_id, notes FROM energy_sessions")
+            .unwrap();
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
+        rows.unwrap()
+            .collect::<Result<Vec<(String, Option<String>)>, _>>()
+            .unwrap()
+    };
     store.sync_swap_orders_from_db("p", "default", 1).unwrap();
-    assert_eq!(store.recorded_vehicles("p").unwrap(), ["default"]);
-    store.sync_swap_orders_from_db("p", "a", 2).unwrap();
-    assert_eq!(store.recorded_vehicles("p").unwrap(), ["a"]);
+    assert_eq!(sessions(), [("a".to_string(), None)]);
+
+    // Earlier versions left a copy behind; it goes, but not what was written on it by hand.
+    store
+        .connection()
+        .execute(
+            "INSERT INTO energy_sessions (id, profile, vehicle_id, kind, source, start_at,
+                order_no, notes, created_at, updated_at)
+             VALUES ('swap:p:default:A1', 'p', 'default', 'swap', 'swap_order', 1, 'A1',
+                'voucher', 0, 0)",
+            [],
+        )
+        .unwrap();
+    store.ensure_energy_backfilled("p", "a", 2).unwrap();
+    assert_eq!(sessions(), [("a".to_string(), Some("voucher".to_string()))]);
     std::fs::remove_dir_all(dir).unwrap();
 }
