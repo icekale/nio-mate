@@ -1,15 +1,15 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>nio-mate</Name>
-  <Repository>nio-mate:session</Repository>
-  <Registry/>
+  <Repository>ghcr.io/icekale/nio-mate:latest</Repository>
+  <Registry>https://github.com/icekale/nio-mate/pkgs/container/nio-mate</Registry>
   <Network>bridge</Network>
   <MyIP/>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
   <Support/>
   <Project/>
-  <Overview>NIO Mate（Docker 会话版）。数据与凭据在 /mnt/user/appdata/nio-mate，镜像需先在 Unraid 上构建。必须设置访问密码，否则只能从 localhost 访问。</Overview>
+  <Overview>NIO Mate（Docker 会话版）。数据与凭据在 /mnt/user/appdata/nio-mate。必须设置访问密码，否则只能从 localhost 访问。</Overview>
   <Category>Tools:</Category>
   <WebUI>http://[IP]:[PORT:17861]/</WebUI>
   <TemplateURL/>

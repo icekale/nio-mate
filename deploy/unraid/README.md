@@ -5,7 +5,6 @@
 ## 0. 前提
 
 - Unraid 6.10 及以上，x86_64。
-- 本机镜像是 arm64，Unraid 是 x86_64，所以镜像要在 Unraid 上构建（或用 `buildx --platform linux/amd64`）。
 - 访问密码是必须的：没有 `NIO_WEB_PASSWORD` 时，服务端只接受 `localhost` 的 Host。
 
 ## 1. 停掉本机容器，导出数据和凭据
@@ -38,7 +37,16 @@ cd src
 curl -L https://github.com/icekale/nio-mate/archive/refs/heads/main.tar.gz | tar -xz --strip-components=1
 ```
 
-## 3. 构建镜像
+## 3. 准备镜像
+
+下载发布的镜像，再改成下面步骤使用的名字：
+
+```bash
+docker pull ghcr.io/icekale/nio-mate:latest
+docker tag ghcr.io/icekale/nio-mate:latest nio-mate:session
+```
+
+也可以在 Unraid 上自己构建：
 
 ```bash
 cd /mnt/user/appdata/nio-mate/src
@@ -52,7 +60,7 @@ docker build -f apps/session/Dockerfile.rust -t nio-mate:session .
 ```bash
 cd /mnt/user/appdata/nio-mate/src
 NIO_WEB_PASSWORD='你的访问密码' \
-  docker compose -f deploy/unraid/compose.yaml up -d --build
+  docker compose -f deploy/unraid/compose.yaml up -d
 ```
 
 方式 B：Unraid 的 Docker 页面
@@ -89,7 +97,7 @@ docker inspect -f '{{.State.Health.Status}}' nio-mate   # 启动约 1 分钟后�
 
 ## 从旧版镜像升级
 
-旧版和新版使用相同的镜像名、端口、`data` 与 `keys` 目录，登录和历史数据会保留。升级前先备份，再更新代码并重新构建：
+旧版和新版使用相同的镜像名、端口、`data` 与 `keys` 目录，登录和历史数据会保留。升级前先备份，再更新代码和镜像：
 
 ```bash
 cd /mnt/user/appdata/nio-mate

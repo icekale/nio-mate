@@ -1,0 +1,114 @@
+name: Release
+
+# 推送 v* 标签时打包 DMG 和 Docker 镜像并发布。改动本文件或打包脚本的 PR 只试打包，不发布。
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [.github/workflows/release.yml, scripts/bundle-tauri-app.mjs, scripts/build-tauri.mjs]
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/icekale/nio-mate
+
+jobs:
+  dmg:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: 标签和版本号必须一致
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      - run: npm ci
+      - run: cargo build --release --locked -p nio-mated -p nio-mate-desktop
+      - run: node scripts/bundle-tauri-app.mjs
+      - name: 生成 DMG
+        run: |
+          codesign --verify --deep --strict "release/NIO Mate.app"
+          version=$(node -p 'require("./package.json").version')
+          mkdir dmg
+          cp -R "release/NIO Mate.app" dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "NIO Mate" -srcfolder dmg -format UDZO "NIO-Mate-$version-arm64.dmg"
+          hdiutil verify "NIO-Mate-$version-arm64.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg
+          path: "*.dmg"
+          if-no-files-found: error
+
+  docker:
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: 构建并确认能启动
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          tag="$IMAGE:$version-${{ matrix.arch }}"
+          docker build -f apps/session/Dockerfile.rust -t "$tag" \
+            --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.version="$version" \
+            --label org.opencontainers.image.licenses=AGPL-3.0-or-later .
+          docker run -d --name smoke -p 17861:17861 -e NIO_WEB_PASSWORD=ci-only "$tag"
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:17861/health
+          docker save "$tag" | gzip > "nio-mate-$version-docker-${{ matrix.arch }}.tar.gz"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: 推送镜像
+        if: github.ref_type == 'tag'
+        run: |
+          test "$TAG" = "$IMAGE:${GITHUB_REF_NAME#v}-${{ matrix.arch }}"
+          echo "${{ github.token }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$TAG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docker-${{ matrix.arch }}
+          path: "*.tar.gz"
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [dmg, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: 合并两种架构的镜像
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          echo "${{ github.token }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:$version" -t "$IMAGE:latest" \
+            "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"
+      - name: 发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          (cd assets && sha256sum -- * > ../SHA256SUMS.txt)
+          {
+            sed "s/{version}/$version/g" .github/release-notes.md
+            awk -v head="### v$version" '$0 == head { on = 1; next } on && /^### / { exit } on' README.md
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "NIO Mate $GITHUB_REF_NAME" --notes-file notes.md assets/* SHA256SUMS.txt
