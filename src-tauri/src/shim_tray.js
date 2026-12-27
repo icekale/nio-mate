@@ -16,15 +16,17 @@
   };
   var refreshListeners = new Set();
 
+  function refresh() {
+    refreshListeners.forEach(function (cb) {
+      try { cb(); } catch (e) { console.error(e); }
+    });
+  }
+
   function poll() {
     invoke("bridge_poll")
       .then(function (events) {
         (events || []).forEach(function (event) {
-          if (event && event.type === "refresh") {
-            refreshListeners.forEach(function (cb) {
-              try { cb(); } catch (e) { console.error(e); }
-            });
-          }
+          if (event && event.type === "refresh") refresh();
         });
       })
       .catch(function () {})
@@ -44,11 +46,16 @@
     selectCar: function (id) { return action("select", id); },
     quit: function () { void action("quit"); },
     resize: function (height) { void action("resize", height); },
+    widgetSize: function (width, height) { void action("widget-size", [width, height]); },
+    widgetDrag: function () { void action("widget-drag"); },
+    widgetMenu: function (choices) { void action("widget-menu", choices); },
     onRefresh: function (cb) {
       refreshListeners.add(cb);
       return function () { refreshListeners.delete(cb); };
     }
   };
   Object.defineProperty(window, "nioTray", { value: bridge, configurable: true });
-  poll();
+  // The app calls the widget; the panel asks for its events.
+  if (location.search === "?widget") window.nioWidgetRefresh = refresh;
+  else poll();
 })();

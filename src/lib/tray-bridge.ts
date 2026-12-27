@@ -15,11 +15,17 @@ export interface TrayBridge {
   quit(): void;
   resize(height: number): void;
   onRefresh(callback: () => void): () => void;
+  /** 以下只有桌面小组件使用 */
+  widgetSize(width: number, height: number): void;
+  widgetDrag(): void;
+  widgetMenu(choices: { id: string; label: string; checked: boolean }[]): void;
 }
 
 declare global {
   interface Window {
     nioTray?: TrayBridge;
+    /** 小组件右键菜单选了显示哪辆车 */
+    nioWidgetShow?: (id: string) => void;
   }
 }
 

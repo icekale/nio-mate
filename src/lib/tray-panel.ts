@@ -118,6 +118,32 @@ export interface TrayCarView {
   note: string;
 }
 
+export interface TrayCar {
+  car: TrayDashboardCar;
+  /** 车型；账号下有同款车时用车名区分 */
+  label: string;
+  view: TrayCarView;
+  /** 最近一次读取的时间 */
+  at: number | null;
+}
+
+/** 账号下的每辆车和它最近的读数 */
+export function trayCars(board: TrayDashboard | null): TrayCar[] {
+  const cars = board?.account.cars ?? [];
+  const readings = new Map(board?.cars?.map(reading => [reading.id, reading]));
+  return cars.map(car => ({
+    car, view: trayCarView(readings.get(car.id)), at: readings.get(car.id)?.at ?? null,
+    label: car.model && cars.filter(other => other.model === car.model).length === 1 ? car.model : car.name,
+  }));
+}
+
+/** 桌面小组件的选择：跟随当前车辆、全部车辆，或固定某辆车的编号 */
+export function widgetCars(cars: TrayCar[], shown: string, current: string | null): TrayCar[] {
+  if (shown === "all") return cars;
+  const one = cars.find(item => item.car.id === shown) ?? cars.find(item => item.car.id === current) ?? cars[0];
+  return one ? [one] : [];
+}
+
 /** 面板里一辆车显示什么：先说读取失败和没锁没关，再说行驶、换电、充电 */
 export function trayCarView(reading: TrayCarReading | undefined): TrayCarView {
   const status = reading?.status;

@@ -104,6 +104,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let mut view = SubmenuBuilder::new(app, "显示")
         .item(&sidebar)
         .item(&refresh)
+        .item(&crate::widget::menu_item(app)?)
         .separator();
     for (group, pages) in GROUPS {
         let mut submenu = SubmenuBuilder::new(app, *group);
@@ -147,6 +148,10 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
             }
             Err(err) => eprintln!("[desktop] autostart toggle failed: {err}"),
         }
+        return;
+    }
+    if let Some(command) = id.strip_prefix("widget:") {
+        crate::widget::handle_menu(app, command);
         return;
     }
     let Some(command) = id.strip_prefix("menu:") else {

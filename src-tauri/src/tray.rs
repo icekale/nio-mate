@@ -524,7 +524,7 @@ fn expected_collection_behavior() -> NSWindowCollectionBehavior {
         | NSWindowCollectionBehavior::IgnoresCycle
 }
 
-fn run_on_main_sync<T: Send + 'static>(
+pub(crate) fn run_on_main_sync<T: Send + 'static>(
     app: &AppHandle,
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
@@ -540,7 +540,7 @@ fn run_on_main_sync<T: Send + 'static>(
         .map_err(|e| format!("main-thread task failed: {e}"))
 }
 
-fn ns_window_ptr(panel: &WebviewWindow) -> Result<*mut NSWindow, String> {
+pub(crate) fn ns_window_ptr(panel: &WebviewWindow) -> Result<*mut NSWindow, String> {
     let ptr = panel
         .ns_window()
         .map_err(|e| format!("panel.ns_window: {e}"))? as *mut NSWindow;
@@ -996,6 +996,8 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
     .map_err(|e| format!("menu refresh item: {e}"))?;
     let open_item = MenuItem::with_id(app, MENU_OPEN_ID, "打开看板", true, None::<&str>)
         .map_err(|e| format!("menu open item: {e}"))?;
+    let widget_item =
+        crate::widget::menu_item(app).map_err(|e| format!("menu widget item: {e}"))?;
     let quit_item = MenuItem::with_id(app, MENU_QUIT_ID, MENU_LABEL_QUIT, true, None::<&str>)
         .map_err(|e| format!("menu quit item: {e}"))?;
     let menu = MenuBuilder::new(app)
@@ -1003,6 +1005,7 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
         .item(&open_item)
         .separator()
         .item(&toggle_item)
+        .item(&widget_item)
         .separator()
         .item(&quit_item)
         .build()
@@ -1057,7 +1060,8 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
                     eprintln!("[tray] menu quit -> app.exit(0)");
                     app.exit(0);
                 }
-                other => eprintln!("[tray] unhandled menu event id={other}"),
+                // Every menu of the app reports here; `menu::handle_menu_event` takes the others.
+                _ => {}
             }
         })
         .on_tray_icon_event(move |tray, event| match event {
@@ -1121,6 +1125,7 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
 
     state.panel.attach_tray(tray);
     state.panel.set_menu_toggle_item(toggle_item);
+    state.widget.add_check(widget_item);
 
     Ok(TrayInfo {
         id: TRAY_ID.to_string(),

@@ -17,6 +17,7 @@ mod state;
 mod supervisor;
 mod tray;
 mod util;
+mod widget;
 mod window_state;
 
 use std::path::{Path, PathBuf};
@@ -164,7 +165,7 @@ fn watched_files(data_dir: &Path) -> Vec<(PathBuf, std::time::SystemTime)> {
 
 /// Tells the windows to load again when a car was read or something changed, here or on the
 /// server this app is connected to, and keeps the menu-bar title current.
-fn spawn_watchers(state: Arc<AppState>, data_dir: PathBuf) {
+fn spawn_watchers(app: tauri::AppHandle, state: Arc<AppState>, data_dir: PathBuf) {
     std::thread::spawn(move || {
         let mut last = watched_files(&data_dir);
         let mut last_title = String::new();
@@ -179,6 +180,7 @@ fn spawn_watchers(state: Arc<AppState>, data_dir: PathBuf) {
                 continue;
             }
             last_refresh = Instant::now();
+            widget::keep_on_screen(&app);
             let tray = tauri::async_runtime::block_on(bridge::get_json(&state, "/api/tray"));
             let tray = tray.unwrap_or_default();
             let read = json!([tray["account"], tray["vehicle"]["at"]]);
@@ -404,6 +406,7 @@ fn main() {
                 .remote(format!("http://127.0.0.1:{port}"))
                 .window("main")
                 .window("panel")
+                .window(widget::LABEL)
                 .permission("core:default")
                 .permission("default");
             app.add_capability(capability)
@@ -421,7 +424,8 @@ fn main() {
 
             let show_handle = handle.clone();
             single_instance::listen(listener, move || show_main_window(&show_handle));
-            spawn_watchers(state.clone(), data_dir.clone());
+            widget::setup(&handle);
+            spawn_watchers(handle.clone(), state.clone(), data_dir.clone());
             match fingerprints {
                 Ok(listener) => fingerprint::listen(handle.clone(), listener),
                 Err(err) => eprintln!("[desktop] 盲盒指纹不可用: {err}"),
