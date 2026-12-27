@@ -4,23 +4,16 @@ import { useTray } from "./lib/use-tray";
 import { CarTile } from "./components/TrayCar";
 
 const bridge = window.nioTray!;
-const SHOWN_KEY = "nio-widget-shows";
-function savedShown(): string {
-  try { return localStorage.getItem(SHOWN_KEY) ?? "current"; } catch { return "current"; }
-}
 
 export function DesktopWidget() {
   const { board, problem, now } = useTray(bridge);
-  const [shown, setShown] = useState(savedShown);
+  const [shown, setShown] = useState(window.nioWidgetShows ?? "current");
   const box = useRef<HTMLDivElement>(null);
   const pressed = useRef<{ x: number; y: number } | null>(null);
   const dragged = useRef(false);
 
   useEffect(() => {
-    window.nioWidgetShow = id => {
-      setShown(id);
-      try { localStorage.setItem(SHOWN_KEY, id); } catch { /* 只是下次打开时不保持 */ }
-    };
+    window.nioWidgetShow = setShown;
     const el = box.current!;
     const observer = new ResizeObserver(() => bridge.widgetSize(el.offsetWidth, el.offsetHeight));
     observer.observe(el);

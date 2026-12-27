@@ -24,6 +24,8 @@ export interface TrayBridge {
 declare global {
   interface Window {
     nioTray?: TrayBridge;
+    /** 小组件打开时显示哪辆车，由壳层保存 */
+    nioWidgetShows?: string | null;
     /** 小组件右键菜单选了显示哪辆车 */
     nioWidgetShow?: (id: string) => void;
   }

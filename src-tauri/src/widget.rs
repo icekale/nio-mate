@@ -2,8 +2,9 @@
 //! other window. It belongs to this app instead of WidgetKit, because macOS 27 registered an
 //! ad-hoc signed widget extension but never loaded it, and this app has no Apple signature.
 //!
-//! `<data_dir>/widget.json` keeps whether it is on and where the user put it. Which car it shows
-//! is up to the page (`src/DesktopWidget.tsx`).
+//! `<data_dir>/widget.json` keeps whether it is on, where the user put it and which car it shows.
+//! The page (`src/DesktopWidget.tsx`) cannot keep that itself: its storage belongs to the port,
+//! which changes when 17659 is taken.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -37,11 +38,13 @@ extern "C" {
 /// Points in AppKit's coordinates, where y grows upwards: the left and the top edge.
 type Corner = (f64, f64);
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Saved {
     on: bool,
     corner: Option<Corner>,
+    /// `current`, `all` or the id of a car.
+    shows: Option<String>,
 }
 
 #[derive(Default)]
@@ -111,6 +114,17 @@ pub fn setup(app: &AppHandle) {
     apply(app, load(&state).on);
 }
 
+fn save_shows(state: &AppState, id: &str) {
+    let shows = Some(id.to_string());
+    save(
+        state,
+        Saved {
+            shows,
+            ..load(state)
+        },
+    );
+}
+
 fn set_on(app: &AppHandle, on: bool) {
     let state = state(app);
     save(&state, Saved { on, ..load(&state) });
@@ -121,7 +135,7 @@ fn apply(app: &AppHandle, on: bool) {
     let state = state(app);
     let open = state.widget.window.lock().unwrap().take();
     let next = match (on, open) {
-        (true, None) => create(app, state.port())
+        (true, None) => create(app, state.port(), load(&state).shows)
             .map_err(|err| eprintln!("[desktop] 桌面小组件打不开: {err}"))
             .ok(),
         (false, Some(window)) => {
@@ -138,13 +152,14 @@ fn apply(app: &AppHandle, on: bool) {
 }
 
 /// Stays hidden until the page knows its size.
-fn create(app: &AppHandle, port: u16) -> Result<WebviewWindow, String> {
+fn create(app: &AppHandle, port: u16, shows: Option<String>) -> Result<WebviewWindow, String> {
     let url: tauri::Url = format!("http://127.0.0.1:{port}/tray.html?widget")
         .parse()
         .map_err(|e| format!("invalid widget url: {e}"))?;
     let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(url))
         .title("NIO Mate 桌面小组件")
         .initialization_script(include_str!("shim_tray.js"))
+        .initialization_script(format!("window.nioWidgetShows = {};", json!(shows)))
         .inner_size(170.0, 170.0)
         .resizable(false)
         .decorations(false)
@@ -354,8 +369,11 @@ pub fn handle_menu(app: &AppHandle, command: &str) {
         "off" => set_on(app, false),
         _ => {
             if let Some(id) = command.strip_prefix("show:") {
-                let script = format!("window.nioWidgetShow({})", json!(id));
-                state(app).widget.eval(&script);
+                let state = state(app);
+                save_shows(&state, id);
+                state
+                    .widget
+                    .eval(&format!("window.nioWidgetShow({})", json!(id)));
             }
         }
     }
@@ -367,6 +385,27 @@ mod tests {
 
     fn rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
         NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
+    }
+
+    #[test]
+    fn the_chosen_car_is_kept_next_to_the_place_and_the_switch() {
+        let dir = std::env::temp_dir().join(format!("nio-widget-{}", nio_auth::random_uuid()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Written before the choice was kept here.
+        std::fs::write(
+            dir.join("widget.json"),
+            r#"{"on":true,"corner":[20.0,900.0]}"#,
+        )
+        .unwrap();
+        let state = AppState::new(0, dir.clone(), dir.clone());
+        save_shows(&state, "all");
+        let expected = Saved {
+            on: true,
+            corner: Some((20.0, 900.0)),
+            shows: Some("all".into()),
+        };
+        assert_eq!(load(&state), expected);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

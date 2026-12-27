@@ -403,7 +403,7 @@ export interface TrayBridge {
 
 ### 5.5 桌面小组件（Tauri 新增）
 
-窗口 `widget` 加载 `/tray.html?widget`，注入同一份 `window.nioTray`，经 `tray_invoke` 调用；只有它能用 `widget-size`、`widget-drag`、`widget-menu`。它不轮询事件，由壳层直接调用 `window.nioWidgetRefresh` 和 `window.nioWidgetShow`。开关和位置存在 `widget.json`。做法和理由见 ADR 0020。
+窗口 `widget` 加载 `/tray.html?widget`，注入同一份 `window.nioTray`，经 `tray_invoke` 调用；只有它能用 `widget-size`、`widget-drag`、`widget-menu`。它不轮询事件，由壳层直接调用 `window.nioWidgetRefresh` 和 `window.nioWidgetShow`。开关、位置和显示哪辆车存在 `widget.json`，打开时经 `window.nioWidgetShows` 传给页面。做法和理由见 ADR 0020。
 
 ## 6. 应用菜单、快捷键、登录项与通知点击
 
