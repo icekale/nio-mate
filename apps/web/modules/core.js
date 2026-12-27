@@ -123,6 +123,34 @@ export function toCsv(rows) {
   return '\ufeff' + rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 
+/* ---------- GPX ---------- */
+
+const FAR_KM = 0.05;
+
+/** 去掉 XML 不允许的控制字符，再转义 */
+const xml = text => String(text).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
+  .replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]);
+
+/**
+ * 若干次行程的 GPX 1.1 文件，每次行程一条轨迹，坐标为 WGS-84；没有轨迹的行程不写入，都没有时返回 null。
+ * 起点和终点取自前后的停车采样，离行驶中的采样较远时补上；它们没有准确的经过时间，所以不写时间。
+ */
+export function toGpx(trips) {
+  const tracks = trips.flatMap(({ name, drive, positions }) => {
+    const points = positions.map(({ sampledAt, lat, lng }) => ({ lat, lng, time: new Date(sampledAt).toISOString() }));
+    const ends = [{ lat: drive.startLat, lng: drive.startLng }, { lat: drive.endLat, lng: drive.endLng }];
+    const far = (end, point) => Number.isFinite(end.lat) && Number.isFinite(end.lng)
+      && (!point || distanceKm(end.lat, end.lng, point.lat, point.lng) > FAR_KM);
+    if (far(ends[0], points[0])) points.unshift(ends[0]);
+    if (far(ends[1], points[points.length - 1])) points.push(ends[1]);
+    if (points.length < 2) return [];
+    return ['<trk><name>' + xml(name) + '</name><trkseg>' + points.map(({ lat, lng, time }) =>
+      '<trkpt lat="' + lat + '" lon="' + lng + '">' + (time ? '<time>' + time + '</time>' : '') + '</trkpt>').join('') + '</trkseg></trk>'];
+  });
+  return tracks.length ? { count: tracks.length, text: '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="NIO Mate" xmlns="http://www.topografix.com/GPX/1/1">\n'
+    + tracks.join('\n') + '\n</gpx>\n' } : null;
+}
+
 /* ---------- Navigation ---------- */
 
 export function navigateTarget(target, win = globalThis.window) {

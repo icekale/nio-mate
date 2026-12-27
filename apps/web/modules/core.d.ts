@@ -41,6 +41,11 @@ export function renderDetailsPage(ctx: any): void;
 export function renderLegacyFallback(ctx: any, route: string): void;
 
 export function resolveRoute(rawHash?: string | null): { route: string; source: string };
+export function toGpx(trips: Array<{
+  name: string;
+  drive: { startLat?: number | null; startLng?: number | null; endLat?: number | null; endLng?: number | null };
+  positions: Array<{ sampledAt: number; lat: number; lng: number }>;
+}>): { count: number; text: string } | null;
 export function toCsv(rows: Array<Array<string | number | null | undefined>>): string;
 
 export interface DriveLike {

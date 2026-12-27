@@ -87,6 +87,26 @@ fn rules_label_drives_between_places_and_never_override_a_manual_choice() {
     assert!(save("v", None).unwrap());
     assert_eq!(labels()[0].2, text("All"));
     assert!(!save("other", Some("x")).unwrap());
+
+    // Several at once: notes stay, and a drive that is gone does not stop the others.
+    let mut ids: Vec<String> = store.list_drives("p", "v", None).unwrap()[1..]
+        .iter()
+        .map(|drive| drive.id.clone())
+        .collect();
+    ids.push("gone".to_string());
+    let set = |vehicle: &str, category| {
+        store
+            .save_drive_categories("p", vehicle, &ids, category, 5)
+            .unwrap()
+    };
+    assert_eq!(set("v", Some(" Trip ")), 2);
+    assert_eq!(set("other", Some("x")), 0);
+    let drives = store.labelled_drives("p", "v", 10).unwrap();
+    assert_eq!(drives[0].category, text("All"));
+    assert_eq!(drives[2].category, text("Trip"));
+    assert_eq!(drives[2].note, text("dentist"));
+    assert_eq!(set("v", None), 2);
+    assert_eq!(labels()[0].2, text("All"));
     let empty = vec![rule(None, None, false, " ")];
     assert!(store.save_drive_rules("p", "v", empty, 4).is_err());
     std::fs::remove_dir_all(dir).unwrap();

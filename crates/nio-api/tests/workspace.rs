@@ -118,6 +118,15 @@ async fn store_workspace_serves_core_routes() {
     assert_eq!(detail["drive"]["id"], drive_id);
     assert!(detail["positions"].as_array().unwrap().len() >= 2);
 
+    // Several drives at once. Leaving out the category must not clear it.
+    let label = |body: String| app.clone().oneshot(req("PUT", "/api/drives/labels", &body));
+    let res = label(format!(r#"{{"ids":["{drive_id}"],"category":"Work"}}"#));
+    assert_eq!(json_of(res.await.unwrap()).await["saved"], 1);
+    let res = label(format!(r#"{{"ids":["{drive_id}"]}}"#)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let res = app.clone().oneshot(req("GET", "/api/drives", "")).await;
+    assert_eq!(json_of(res.unwrap()).await["drives"][0]["category"], "Work");
+
     let res = app
         .clone()
         .oneshot(req("GET", "/api/vehicle-states", ""))
