@@ -130,24 +130,20 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 
 /* Check-in history calendar */
 .workspace .checkin-calendar { margin: 0 0 22px; padding: 16px; border: 1px solid var(--stroke); border-radius: var(--radius-card); background: var(--card); }
-.workspace .checkin-calendar-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.workspace .checkin-calendar > * { max-width: 420px; }
+.workspace .checkin-calendar-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; text-align: center; }
 .workspace .checkin-calendar-head h4 { margin: 0; font-size: 14px; font-weight: 600; }
-.workspace .checkin-calendar-head .muted { margin-top: 2px; }
-.workspace .checkin-legend { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; }
-.workspace .checkin-legend i { display: inline-block; width: 10px; height: 10px; margin-left: 6px; border-radius: 3px; }
-.workspace .checkin-calendar-body { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
-.workspace .checkin-weekdays { display: grid; grid-template-rows: repeat(7, 12px); gap: 4px; padding-top: 0; flex: none; }
-.workspace .checkin-weekdays span { display: flex; align-items: center; height: 12px; color: var(--muted); font-size: 10px; line-height: 1; }
-.workspace .checkin-weekdays span.strong { color: var(--text-2); }
-.workspace .checkin-grid { display: grid; grid-template-rows: repeat(7, 12px); grid-auto-flow: column; grid-auto-columns: 12px; gap: 4px; }
-.workspace .checkin-day { display: block; width: 12px; height: 12px; border-radius: 3px; background: var(--surface-2); }
-.workspace .checkin-day.day-done { background: var(--green, #22c55e); }
-.workspace .checkin-day.day-missed { background: var(--red-line, #fca5a5); }
-.workspace .checkin-day.day-future { opacity: .35; }
-.workspace .checkin-day.today { outline: 2px solid var(--blue); outline-offset: 1px; }
-.workspace .checkin-legend i.day-done { background: var(--green, #22c55e); }
-.workspace .checkin-legend i.day-missed { background: var(--red-line, #fca5a5); }
-.workspace .checkin-legend i.day-empty { background: var(--surface-2); }
+.workspace .checkin-calendar-head .muted { margin: 2px 0 0; font-size: 12px; }
+.workspace .checkin-calendar-head button:disabled { opacity: .35; cursor: default; }
+.workspace :is(.checkin-weekdays, .checkin-grid) { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; }
+.workspace .checkin-weekdays { margin-bottom: 4px; color: var(--muted); font-size: 11px; }
+.workspace .checkin-day { display: grid; align-content: center; min-height: 42px; border-radius: 8px; color: var(--muted); font-size: 13px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.workspace .checkin-day small { min-height: 13px; font-size: 10px; }
+/* 这里的卡片始终是浅色，不用会随系统深色模式变浅的 --green-text 和 --red-text */
+.workspace .checkin-day.day-done { background: #dcfce7; color: #166534; font-weight: 600; }
+.workspace .checkin-day.day-missed { background: #fee2e2; color: #991b1b; }
+.workspace .checkin-day.day-future { opacity: .5; }
+.workspace .checkin-day[aria-current] { box-shadow: inset 0 0 0 2px var(--blue); }
 
 /* Unified task panel */
 .workspace .task-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }

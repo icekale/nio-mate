@@ -2773,6 +2773,20 @@ fn env_split(env: &BTreeMap<String, String>, key: &str) -> Vec<String> {
         .collect()
 }
 
+/// NIO only returns the last two weeks, so every run keeps them. Today counts once it is checked in.
+fn record_calendar(job: &WelfareJob, calendar: &[WelfareCalendarDay], today: &str) {
+    let days: Vec<(&str, bool)> = calendar
+        .iter()
+        .filter(|item| !item.future && (item.checked || item.day.as_str() < today))
+        .map(|item| (item.day.as_str(), item.checked))
+        .collect();
+    let written = nio_store::Store::open_data_dir(&job.db_dir)
+        .and_then(|store| store.record_checkin_calendar(job.profile.as_deref(), &days, job.now));
+    if let Err(err) = written {
+        eprintln!("[welfare] 写入签到日历失败: {err}");
+    }
+}
+
 async fn perform_welfare<T: Transport>(
     transport: &T,
     job: &WelfareJob,
@@ -3241,6 +3255,7 @@ async fn perform_welfare<T: Transport>(
     }
 
     write_welfare_snapshot(&job.account_dir, &snapshot)?;
+    record_calendar(job, &snapshot.calendar, &day);
 
     let mut parts: Vec<String> = Vec::new();
     if let Some(checkin) = &snapshot.checkin {

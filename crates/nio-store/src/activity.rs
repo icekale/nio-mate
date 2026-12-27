@@ -63,6 +63,31 @@ impl Store {
         Ok(())
     }
 
+    /// Fills in days from NIO's own check-in calendar. A day already recorded as checked in stays
+    /// untouched; a missed day turns into a checked one after a make-up check-in.
+    pub fn record_checkin_calendar(
+        &self,
+        profile: Option<&str>,
+        days: &[(&str, bool)],
+        at: i64,
+    ) -> Result<()> {
+        let who = canonical_profile(profile);
+        for (day, checked_in) in days {
+            self.conn.execute(
+                "INSERT INTO checkin_records (profile, day, checked_in, continuous_days, source, at)
+                 VALUES (?1, ?2, ?3, 0, 'welfare_calendar', ?4)
+                 ON CONFLICT(profile, day) DO UPDATE SET
+                    checked_in = 1,
+                    continuous_days = 0,
+                    source = excluded.source,
+                    at = excluded.at
+                 WHERE checkin_records.checked_in = 0 AND excluded.checked_in = 1",
+                params![who, day, checked_in, at],
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn read_checkin_history(
         &self,
         profile: Option<&str>,
