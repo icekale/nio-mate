@@ -12,7 +12,7 @@ import type { CheckinData } from "./lib/checkin";
 import type { DailyFile, DailyHistory, JourneyFile, JourneyHistoryItem } from "./lib/trip";
 import type { PowerFile } from "./lib/power";
 import { saveDrawerOpen, TREND_DRAWER_KEY } from "./lib/drawer-state";
-import { reverseGeocodeCached } from "./lib/geocode-cache";
+import { knownPlaceName } from "./lib/geocode-cache";
 import { mapCoordsFromGcj02 } from "./lib/gcj02";
 import { hydrateCardLayout } from "./lib/card-layout";
 import { applyUiLook, readUiLook, type UiLook } from "./lib/ui-look";
@@ -302,7 +302,7 @@ export default function App() {
       const coordKey = `${Math.round(wgs.lat * 1000)}:${Math.round(wgs.lng * 1000)}`;
       if (coordKey !== lastCoordsRef.current) {
         lastCoordsRef.current = coordKey;
-        void reverseGeocodeCached(pos.latitude, pos.longitude).then(setAddress);
+        void knownPlaceName(pos.latitude, pos.longitude).then(setAddress);
       }
     }
 

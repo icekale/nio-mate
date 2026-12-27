@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { fetchModelCode } from "./lib/car-plan";
 import { hydrateCardLayout } from "./lib/card-layout";
 import { mapCoordsFromGcj02 } from "./lib/gcj02";
-import { reverseGeocodeCached } from "./lib/geocode-cache";
+import { knownPlaceName } from "./lib/geocode-cache";
 import { workspaceKey } from "./lib/local-api";
 import {
   fetchChangeData, fetchCheckinData, fetchDailyData, fetchDailyHistory, fetchJourneyData,
@@ -141,9 +141,9 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
   useEffect(() => {
     if (section !== "details" || lat == null || lng == null || !isValidGps(lat, lng)) return;
     let current = true;
-    void reverseGeocodeCached(lat, lng).then(label => { if (current) setAddress(label); });
+    void knownPlaceName(lat, lng).then(label => { if (current) setAddress(label); });
     return () => { current = false; };
-  }, [lat, lng, section]);
+  }, [lat, lng, section, data]);
 
   const refresh = async (target: SyncTarget) => {
     setBusy(target);
