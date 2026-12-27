@@ -368,7 +368,7 @@ async fn scoped_data_resolves_vehicle_and_account_directories() {
 
 #[tokio::test]
 async fn account_summary_follows_request_scope_cars_and_vehicle() {
-    let f = fixture(POLL_ENV);
+    let f = fixture(&format!("{POLL_ENV}\nNIO_PAUSED_CARS=v2\n"));
     let cars = vec![
         nio_auth::NioCar {
             id: "v1".into(),
@@ -399,6 +399,8 @@ async fn account_summary_follows_request_scope_cars_and_vehicle() {
     assert_eq!(board["account"]["carModel"], "2024");
     assert_eq!(board["account"]["cars"].as_array().unwrap().len(), 2);
     assert_eq!(board["account"]["cars"][1]["name"], "ET5");
+    let paused = |i: usize| board["account"]["cars"][i]["paused"].clone();
+    assert_eq!((paused(0), paused(1)), (Value::Null, json!(true)));
 
     // A vehicle switch is reflected on the next request (no startup snapshot).
     let switched = tray(

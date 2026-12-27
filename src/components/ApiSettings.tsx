@@ -40,6 +40,7 @@ import { NioAccountPanel } from "./NioAccountPanel";
 import { CapturePaste } from "./CapturePaste";
 import { EnvConfigForm } from "./EnvConfigForm";
 import type { StockWatchState } from "../lib/stock-watch";
+import { PausedCars } from "./PausedCars";
 import { SyncControlBar, type SyncPanelId, type SyncTarget } from "./SyncControlBar";
 
 export type { SyncTarget };
@@ -181,7 +182,10 @@ export function ApiSettings({
           NIO_NOTIFY_WEBHOOK: vehicleDraft.NIO_NOTIFY_WEBHOOK,
         });
       } else if (signedIn) {
-        await saveVehicleEnv(normalizeVehiclePollEnv(vehicleDraft));
+        await saveVehicleEnv({ ...normalizeVehiclePollEnv(vehicleDraft), NIO_PAUSED_CARS: vehicleDraft.NIO_PAUSED_CARS });
+        // 边栏和首页标出暂停的车
+        if (workspaceKey) parent.postMessage("refresh-state", location.origin);
+        else window.dispatchEvent(new Event("nio-cars"));
       } else {
         await saveVehicleEnv(vehicleDraft);
       }
@@ -348,6 +352,10 @@ export function ApiSettings({
                   }} />
                 记录所有车辆的行程（行驶中每 1 分钟、其他时间每 5 分钟读取一次）
               </label>
+              <PausedCars value={vehicleDraft.NIO_PAUSED_CARS} disabled={loadingConfig || savingVehicle} onChange={value => {
+                setSaveMsgVehicle(null);
+                setVehicleDraft({ ...vehicleDraft, NIO_PAUSED_CARS: value });
+              }} />
               <details open={signedIn} className="vehicle-poll-details">
                 <summary>刷新间隔（秒）</summary>
                 <EnvConfigForm

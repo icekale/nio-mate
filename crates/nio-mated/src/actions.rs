@@ -272,6 +272,10 @@ pub async fn execute_action(state: &Arc<AppState>, action: SessionAction, config
             }
             let _ = verify_and_select(state, None).await;
             let mut core = state.core.lock().unwrap();
+            // Until the next sample the pages would show the other car's reading, and a paused
+            // car gets no next sample.
+            let reading = crate::cached_verification(&config.data_dir.join("data"), &core.session);
+            core.session.verification = reading;
             core.session.finish_visit();
         }
         SessionAction::Login(input) => {

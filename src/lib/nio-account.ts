@@ -4,6 +4,8 @@ export interface NioCar {
   model?: string;
   /** 蔚来返回的实车图，由本机服务提供 */
   image?: string;
+  /** 车主暂停了这辆车的自动读取 */
+  paused?: boolean;
 }
 
 export interface AccountStatus {

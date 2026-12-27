@@ -65,6 +65,8 @@ html.desktop {
 .issues { display: block; width: 100%; margin: 12px 0 0; padding: 8px 11px; border: 0; border-radius: 9px; background: var(--amber-soft); color: var(--amber-text); font-size: 13px; line-height: 1.5; text-align: left; }
 .issues strong { display: block; font-weight: 600; }
 .issues span { font-size: 12px; }
+.issues.paused { background: var(--hover); color: var(--text-2); }
+.car-choice small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
 .mark { flex: none; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: #e08600; }
 .side-item[aria-current] .mark { background: #ffd48a; }
 .vehicle-groups dd.open { color: var(--amber-text); font-weight: 600; }

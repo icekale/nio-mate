@@ -110,6 +110,30 @@ async fn requests_follow_the_signed_in_account_and_selected_car_without_a_restar
         .join(&profile)
         .join("config.env");
     assert_eq!(shown["path"], json!(expected.to_string_lossy()));
+
+    // A paused car is marked in the list the pages show.
+    std::fs::create_dir_all(expected.parent().unwrap()).unwrap();
+    std::fs::write(&expected, "NIO_PAUSED_CARS=v2\n").unwrap();
+    {
+        let mut two = account("v1");
+        let cars = json!([{"id": "v1", "name": "A"}, {"id": "v2", "name": "B"}]);
+        two.login.cars = serde_json::from_value(cars).unwrap();
+        state
+            .core
+            .lock()
+            .unwrap()
+            .session
+            .persist(Some(two))
+            .unwrap();
+    }
+    let request = Request::builder()
+        .uri("/api/session")
+        .header("host", "localhost:17861");
+    let res = app.oneshot(request.body(Body::empty()).unwrap()).await;
+    let bytes = res.unwrap().into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    let paused = |i: usize| body["session"]["vehicles"][i]["paused"].clone();
+    assert_eq!((paused(0), paused(1)), (Value::Null, json!(true)));
     std::fs::remove_dir_all(root).unwrap();
 }
 

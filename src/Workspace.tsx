@@ -30,6 +30,7 @@ const Orders = lazy(() => import("./components/SwapHistory").then(m => ({ defaul
 const Maintenance = lazy(() => import("./components/MaintenanceRecords").then(m => ({ default: m.MaintenanceRecords })));
 const Statistics = lazy(() => import("./components/Statistics").then(m => ({ default: m.Statistics })));
 const Trends = lazy(() => import("./components/TrendCharts").then(m => ({ default: m.TrendCharts })));
+const Temperatures = lazy(() => import("./components/TemperatureHistory").then(m => ({ default: m.TemperatureHistory })));
 const Battery = lazy(() => import("./components/BatteryPage").then(m => ({ default: m.BatteryPage })));
 const Places = lazy(() => import("./components/PlacesPage").then(m => ({ default: m.PlacesPage })));
 const Journeys = lazy(() => import("./components/JourneysPage").then(m => ({ default: m.JourneysPage })));
@@ -200,6 +201,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
       {section === "places" && data && <Places stamp={data} />}
       {section === "battery" && data && <Battery stamp={data} />}
       {section === "trends" && data && <Trends history={data.history ?? []} dailyHistory={data.days} power={data.power} />}
+      {section === "trends" && data && <Temperatures stamp={data} />}
       {section === "tasks" && <Tasks onOpenLog={() => navigate("sync", "log")} />}
       {isOrders && data && <>
         {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}

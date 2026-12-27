@@ -7,6 +7,8 @@ export interface TrayDashboardCar {
   name: string;
   model?: string;
   image?: string;
+  /** 车主暂停了这辆车的自动读取 */
+  paused?: boolean;
 }
 
 /** 一辆车最近一次的读数；车况只含电量、行驶状态和门窗，不含位置 */
@@ -132,7 +134,7 @@ export function trayCars(board: TrayDashboard | null): TrayCar[] {
   const cars = board?.account.cars ?? [];
   const readings = new Map(board?.cars?.map(reading => [reading.id, reading]));
   return cars.map(car => ({
-    car, view: trayCarView(readings.get(car.id)), at: readings.get(car.id)?.at ?? null,
+    car, view: trayCarView(readings.get(car.id), car.paused), at: readings.get(car.id)?.at ?? null,
     label: car.model && cars.filter(other => other.model === car.model).length === 1 ? car.model : car.name,
   }));
 }
@@ -145,7 +147,7 @@ export function widgetCars(cars: TrayCar[], shown: string, current: string | nul
 }
 
 /** 面板里一辆车显示什么：先说读取失败和没锁没关，再说行驶、换电、充电 */
-export function trayCarView(reading: TrayCarReading | undefined): TrayCarView {
+export function trayCarView(reading: TrayCarReading | undefined, paused = false): TrayCarView {
   const status = reading?.status;
   const battery = status?.soc_status;
   const state = status?.exterior_status?.vehicle_state;
@@ -162,6 +164,8 @@ export function trayCarView(reading: TrayCarReading | undefined): TrayCarView {
     line: "", state: state == null ? "等待读取" : vehicleStateLabel(state, battery?.charge_state), locked: lock == null ? null : lock === 1,
     low: soc != null && soc <= 20 && !charging, tone: "" as TrayCarView["tone"], note: "",
   };
+  // 暂停后的读数是旧的，不据此提醒
+  if (paused) return { ...view, low: false, charging: false, power: "", locked: null, line: "已暂停记录" };
   if (reading?.ok === false) return { ...view, line: "上次读取失败", tone: "warn", note: reading.error ?? "" };
   if (unlocked || open) return { ...view, line: unlocked ? "未锁车" : "有门窗没关", tone: "warn", note: open };
   if (state === 1) return { ...view, line: "行驶中" };

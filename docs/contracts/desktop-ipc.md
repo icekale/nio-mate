@@ -35,6 +35,8 @@ export interface NioCar {
   id: string;
   name: string;
   model?: string;
+  image?: string;
+  paused?: boolean;             // 已暂停自动读取
 }
 
 export interface AccountStatus {

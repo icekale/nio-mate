@@ -137,7 +137,8 @@ function render({ session, phase, notice }) {
     lastUpdate = session.verification?.at;
     byId('workspace').firstElementChild?.contentWindow.postMessage('sample', location.origin);
   }
-  const info = notice || (phase === 'renewing' ? steps.renewing : '') || (session.verification?.stale ? '最近同步失败，当前显示上次采样' : '');
+  const info = notice || (phase === 'renewing' ? steps.renewing : '') || (session.vehicles.find(car => car.selected)?.paused ? '这辆车已暂停记录，显示的是上次采样。可以在「设置 → 同步与设置 → 车辆 API」里恢复。' : '')
+    || (session.verification?.stale ? '最近同步失败，当前显示上次采样' : '');
   byId('message').hidden = !info;
   byId('message').textContent = info;
   byId('message').classList.toggle('error', Boolean(notice));

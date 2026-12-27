@@ -181,7 +181,7 @@ fn avg(values: impl Iterator<Item = Option<f64>>) -> Option<f64> {
 }
 
 /// Kilometres on the odometer between two samples; a missing reading is stored as 0.
-fn odometer_km(from: &VehicleLogPosition, to: &VehicleLogPosition) -> Option<f64> {
+pub(crate) fn odometer_km(from: &VehicleLogPosition, to: &VehicleLogPosition) -> Option<f64> {
     let (from, to) = (from.mileage?, to.mileage?);
     (from > 0.0 && to >= from).then_some(to - from)
 }

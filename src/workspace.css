@@ -82,6 +82,8 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .workspace .checkin-switch input:checked::before { transform: translateX(14px); }
 .workspace .checkin-switch input:disabled { opacity: .65; }
 .workspace .checkin-switch small { display: block; }
+.workspace .paused-cars { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--stroke); border-radius: 10px; }
+.workspace .paused-cars legend { padding: 0 6px; font-weight: 600; }
 .workspace .api-form .quiet-hours label { display: flex; flex-direction: row; align-items: center; gap: 8px; width: auto; }
 .workspace .api-form input[type=time] { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--stroke); border-radius: 8px; padding: 6px 10px; }
 .workspace .api-form .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
@@ -338,6 +340,35 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .hour-chart { display: grid; grid-template-columns: repeat(24, 1fr); grid-template-rows: 80px auto; gap: 4px 2px; align-items: end; font-size: 11px; color: var(--muted); }
 .hour-chart i { grid-row: 1; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--stat-charge); }
 .hour-chart span { grid-row: 2; }
+.temperatures { margin-top: 14px; --temp-outside: #2563eb; --temp-inside: #c2410c; }
+.temperatures .stat-legend { margin-top: 10px; }
+.temp-chart { margin: 18px 14px 12px 40px; }
+.temp-plot { position: relative; height: 240px; touch-action: pan-y; }
+.temp-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.temp-plot :is(line, polyline) { fill: none; stroke: var(--stroke); vector-effect: non-scaling-stroke; }
+.temp-plot polyline { stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.temp-plot line.temp-cross { stroke: var(--stroke-strong); }
+polyline.temp-outside { stroke: var(--temp-outside); }
+polyline.temp-inside { stroke: var(--temp-inside); }
+i.temp-outside { background: var(--temp-outside); }
+i.temp-inside { background: var(--temp-inside); }
+.temp-plot > i { position: absolute; width: 6px; height: 6px; margin: -3px; border-radius: 50%; pointer-events: none; }
+.temp-plot > i.active { width: 10px; height: 10px; margin: -5px; box-shadow: 0 0 0 2px var(--card); }
+.temp-y, .temp-x span { position: absolute; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.temp-y { left: -40px; transform: translateY(-50%); }
+.temp-x { position: relative; height: 18px; margin-top: 8px; }
+.temp-x span { transform: translateX(-50%); }
+.temp-tip { position: absolute; z-index: 2; top: 6px; display: grid; gap: 4px; padding: 8px 12px; transform: translateX(12px); font-size: 12px; color: var(--muted); white-space: nowrap; pointer-events: none; background: var(--card-solid); border: 1px solid var(--stroke-strong); border-radius: 8px; box-shadow: var(--shadow); }
+.temp-tip.left { transform: translateX(calc(-100% - 12px)); }
+.temp-tip em { font-style: normal; }
+.temp-tip span { display: flex; align-items: center; gap: 6px; }
+.temp-tip span i { width: 10px; height: 3px; border-radius: 2px; }
+.temp-tip strong { color: var(--text); }
+.temp-table { margin-top: 12px; font-size: 13px; }
+.temp-table summary { cursor: pointer; }
+.temp-table > div { max-height: 320px; margin-top: 8px; overflow: auto; }
+.temp-table table { width: 100%; border-collapse: collapse; }
+.temperatures .temp-table :is(th, td) { padding: 7px 8px 7px 0; border-top: 1px solid var(--stroke); text-align: left; font-weight: 400; white-space: nowrap; }
 .tracks { margin-bottom: 14px; }
 .tracks .stat-legend { flex-wrap: wrap; margin-top: 10px; }
 .places-map { height: 380px; margin-top: 12px; border-radius: 10px; z-index: 0; }
@@ -425,5 +456,6 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .statistics :is(th, td) { padding: 6px 10px; text-align: right; font-weight: 400; border-bottom: 1px solid var(--stroke); }
 .statistics th:first-child { text-align: left; }
 @media (prefers-color-scheme: dark) {
+  html.desktop .temperatures { --temp-outside: #5b8def; --temp-inside: #d9772f; }
   html.desktop .statistics { --stat-charge: #1fa8a3; --stat-swap: #c9742a; --stat-service: #8b6cf0; --stat-parking: #8b93a1; }
 }

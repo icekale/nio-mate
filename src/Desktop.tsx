@@ -45,7 +45,8 @@ function VehicleOverview({ car, data, account, navigate }: {
   const exterior = status?.exterior_status;
   const value = (number: number | undefined, unit: string) => typeof number === "number" && Number.isFinite(number) ? number.toLocaleString("zh-CN") + unit : "—";
   const { doors: openDoors, windows: openWindows } = openings(data);
-  const issues = vehicleIssues(data);
+  // 暂停的车读数是旧的，不再据此提醒
+  const issues = car?.paused ? [] : vehicleIssues(data);
   const full = chargeEnd(battery?.charge_state === 1, battery?.estimate_charge_time, battery?.sample_time);
   const opened = (names: string[] | null) => !names ? "—" : names.length ? names.join("、") + "没关" : "全部关闭";
   const lock = doors?.vehicle_lock_status;
@@ -75,6 +76,10 @@ function VehicleOverview({ car, data, account, navigate }: {
         <h2>{car?.name || "我的车辆"}</h2>
         <p>{[exterior?.vehicle_state == null ? "" : vehicleStateLabel(exterior.vehicle_state, battery?.charge_state),
           lock === 1 ? "已锁车" : lock === 0 && !issues.length ? "未锁车" : ""].filter(Boolean).join(" · ")}</p>
+        {car?.paused && <button className="issues paused" onClick={() => navigate("sync")}>
+          <strong>已暂停记录</strong>
+          <span>{battery?.sample_time ? `显示的是 ${fmtTime(battery.sample_time)} 的车况，` : ""}在同步设置里恢复</span>
+        </button>}
         {issues.length > 0 && <button className="issues" onClick={() => navigate("details")}>
           <strong>{issues.join("，")}</strong>
           <span>{fmtTime(doors?.sample_time || battery?.sample_time || 0)} 的车况</span>
@@ -147,7 +152,10 @@ export default function Desktop() {
   }, [load, refreshAction, canRefresh]);
   useEffect(() => {
     void load();
-    return bridge.onDataUpdated(load);
+    const reload = () => void load();
+    window.addEventListener("nio-cars", reload);
+    const stop = bridge.onDataUpdated(load);
+    return () => { stop(); window.removeEventListener("nio-cars", reload); };
   }, [load]);
   useEffect(() => {
     return bridge.onCommand((command, selection) => {
@@ -182,7 +190,7 @@ export default function Desktop() {
   const tabs = group.pages;
   // 哪一组有问题，边栏上就在哪一组后面标出来
   const marks: Record<string, string> = {
-    overview: vehicleIssues(data).join("，"),
+    overview: activeCar?.paused ? "" : vehicleIssues(data).join("，"),
     energy: account?.loggedIn && orderMeta?.ok === false ? "订单同步失败" : "",
     settings: account && !account.loggedIn ? account.message || "需要登录" : "",
   };
@@ -202,7 +210,7 @@ export default function Desktop() {
         {account?.cars.map((car, index) => <button key={car.id} className="side-item car-choice" disabled={busy}
           title={car.name} aria-pressed={car.id === shownCarId} onClick={() => void select(car)}>
           <CarPicture car={car} small decorative fallback={<SymbolIcon name="details" />} />
-          <span>{car.name}{account.cars.filter(other => other.name === car.name).length > 1 ? " · " + (index + 1) : ""}</span>
+          <span>{car.name}{account.cars.filter(other => other.name === car.name).length > 1 ? " · " + (index + 1) : ""}{car.paused && <small>已暂停</small>}</span>
           {car.id === shownCarId && <SymbolIcon name="check" />}
         </button>)}
         {!account?.cars.length && <button className="side-item" onClick={() => setPage("account")}><SymbolIcon name="details" />连接车辆</button>}
