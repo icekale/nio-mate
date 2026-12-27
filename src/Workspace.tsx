@@ -35,6 +35,7 @@ const Battery = lazy(() => import("./components/BatteryPage").then(m => ({ defau
 const Places = lazy(() => import("./components/PlacesPage").then(m => ({ default: m.PlacesPage })));
 const Journeys = lazy(() => import("./components/JourneysPage").then(m => ({ default: m.JourneysPage })));
 const Achievements = lazy(() => import("./components/AchievementsPage").then(m => ({ default: m.AchievementsPage })));
+const AppUpdate = lazy(() => import("./components/AppUpdatePage").then(m => ({ default: m.AppUpdatePage })));
 const Tasks = lazy(() => import("./components/TaskPanel").then(m => ({ default: m.TaskPanel })));
 
 export const refreshActions = {
@@ -44,7 +45,7 @@ export const refreshActions = {
 };
 
 export function refreshTarget(section: Section | "home"): SyncTarget | null {
-  if (["account", "checkin", "tasks", "stock"].includes(section)) return null;
+  if (["account", "checkin", "tasks", "stock", "app"].includes(section)) return null;
   if (section === "orders") return "change";
   if (section === "sync") return "all";
   return "vehicle";
@@ -202,6 +203,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
       {section === "battery" && data && <Battery stamp={data} />}
       {section === "trends" && data && <Trends history={data.history ?? []} dailyHistory={data.days} power={data.power} />}
       {section === "trends" && data && <Temperatures stamp={data} />}
+      {section === "app" && <AppUpdate />}
       {section === "tasks" && <Tasks onOpenLog={() => navigate("sync", "log")} />}
       {isOrders && data && <>
         {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}

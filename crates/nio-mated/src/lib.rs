@@ -15,6 +15,7 @@ pub mod place_alerts;
 pub mod quick_auth;
 pub mod radio;
 pub mod stock_watch;
+pub mod updates;
 pub mod vehicle_alerts;
 pub mod vehicle_extra;
 pub mod vehicle_log;
@@ -199,6 +200,9 @@ pub async fn run(config: DaemonConfig) -> Result<(), String> {
         .then(|| client::Client::open(&config.data_dir, port))
         .transpose()?;
     let work = tokio::spawn(run_work(config.clone(), state.clone(), client.clone()));
+    let fetching = std::env::var("NIO_FETCH_ENABLED").ok().as_deref() != Some("0");
+    let updates =
+        fetching.then(|| tokio::spawn(updates::run(config, state.clone(), client.clone())));
     // `docker stop` sends SIGTERM, which PID 1 ignores unless it is handled.
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .map_err(|e| e.to_string())?;
@@ -211,6 +215,9 @@ pub async fn run(config: DaemonConfig) -> Result<(), String> {
         _ = terminate.recv() => Ok(()),
     };
     work.abort();
+    if let Some(updates) = updates {
+        updates.abort();
+    }
     result
 }
 

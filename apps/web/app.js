@@ -52,6 +52,25 @@ function stockAlerts(session) {
   }
 }
 
+/* 有新版本时，「设置」旁一直有圆点；首页的提示打开过一次就不再出现 */
+async function updateNotice() {
+  const response = await fetch('/api/app-update').catch(() => null);
+  if (!response?.ok) return;
+  const version = (await response.json()).update.latest?.version;
+  let seen;
+  try {
+    if (version && location.hash === '#app') localStorage.setItem('nio-seen-version', version);
+    seen = localStorage.getItem('nio-seen-version');
+  } catch { /* Without storage the notice stays. */ }
+  for (const link of document.querySelectorAll('#groups a[href="#sync"], #tabs a[href="#app"]')) {
+    link.classList.toggle('mark', Boolean(version));
+    link.title = version ? '有新版本 v' + version : '';
+  }
+  const notice = byId('update-notice');
+  notice.hidden = !version || version === seen;
+  notice.textContent = version ? '有新版本 v' + version + '，查看更新内容和步骤' : '';
+}
+
 const navLink = (page, label) => {
   const link = document.createElement('a');
   link.href = '#' + page;
@@ -97,6 +116,7 @@ function showSection(key) {
     if (!frame.isConnected) container.append(frame);
   }
   workspaceKey = key;
+  void updateNotice();
 }
 window.addEventListener('hashchange', () => showSection(workspaceKey));
 window.addEventListener('message', event => {
@@ -135,6 +155,7 @@ function render({ session, phase, notice }) {
   if (workspaceKey !== session.workspaceKey) showSection(session.workspaceKey);
   if (!busy && lastUpdate !== session.verification?.at) {
     lastUpdate = session.verification?.at;
+    void updateNotice();
     byId('workspace').firstElementChild?.contentWindow.postMessage('sample', location.origin);
   }
   const info = notice || (phase === 'renewing' ? steps.renewing : '') || (session.vehicles.find(car => car.selected)?.paused ? '这辆车已暂停记录，显示的是上次采样。可以在「设置 → 同步与设置 → 车辆 API」里恢复。' : '')

@@ -135,6 +135,7 @@ Electron `userData` 以 `app.getPath("userData")` 为准，打包后通常为 `~
 | `card-layout.json` | `getCardLayoutFile(getDataDir()) = dirname(getDataDir())/card-layout.json` | profile（无会话时 base data dir 的父目录） | 任意非数组 JSON 对象（卡片 id 排序 / 隐藏状态） | PUT 请求体最多 64 KiB（`MAX_LAYOUT_BODY_BYTES = 64 * 1024`，`scripts/card-layout-api.ts`）；GET 文件缺失返回 `{}`；`writeJsonAtomic` |
 | `config.env` | `getEnvFilePath() = NIO_ENV_FILE ?? <cwd>/deploy/.env` | 桌面全局；Docker 会话按 profile | `KEY=value` 文本；`env-file.ts` 支持单 / 双引号与转义 | 通过 `writeFileAtomic` 整体重写；`/api/config` 对敏感值返回遮罩；最新配置由 `dotenv` 载入内存 |
 | `notices.json` | Docker 版的 `<NIO_DATA_DIR>/data/notices.json` | 全局 | 与 `desktop-notifications.json` 相同，最近 50 条提醒 | 没有桌面壳时写入，供 `/api/notifications` 读取 |
+| `app-update.json` | `<NIO_DATA_DIR>/app-update.json` | 全局 | `{ checkedAt, release, told }`，上次查到的 GitHub Release；`told` 为已经提醒过的版本 | 可以删除，会重新查询；不进备份包 |
 | `server.json` | Mac 版数据目录 | 全局 | `{ url, token }`，所连接的服务器和访问凭据 | 权限 0600；断开时删除；不进备份包 |
 
 ### 3.3 Electron / Docker 用户目录文件与非 JSON 文件

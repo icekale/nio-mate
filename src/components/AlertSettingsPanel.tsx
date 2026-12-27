@@ -10,6 +10,7 @@ const KINDS = [
   { id: "milestone", label: "每满 1 万公里" },
   { id: "stock", label: "库存提醒", hint: "只在 Mac 应用发送" },
   { id: "rewards", label: "签到与福利结果", hint: "只推送到 Webhook，地址在「福利 → 积分签到」里填写" },
+  { id: "update", label: "NIO Mate 新版本", hint: "每天向 GitHub 查询一次；关闭后只在打开「应用更新」时查询" },
 ];
 const DEFAULT_QUIET = ["23:00", "07:00"];
 

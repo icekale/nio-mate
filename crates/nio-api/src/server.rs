@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 pub const AUTH_BODY_LIMIT: usize = 4096;
 /// Alerts of an installation without a desktop shell, next to the database.
 pub const NOTICES_FILE: &str = "notices.json";
+pub const UPDATE_ROUTE: &str = "/api/app-update";
 
 /// Active account/vehicle scope of the session that issued a workspace request.
 #[derive(Debug, Clone, Default)]
@@ -107,6 +108,13 @@ pub trait SessionActions: Send + Sync {
         _input: Value,
     ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
         Box::pin(async { Err("当前版本不支持协议登录".to_string()) })
+    }
+    /// The version of this program and a newer one, if any; asks for it first with `check`.
+    fn app_update(
+        &self,
+        _check: bool,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
+        Box::pin(async { Err("当前版本不支持检查更新".to_string()) })
     }
 }
 
@@ -376,6 +384,27 @@ async fn route(
         let items = text.and_then(|text| serde_json::from_str::<Vec<Value>>(&text).ok());
         let items = items.unwrap_or_default();
         return reply(StatusCode::OK, json!({"ok": true, "items": items}));
+    }
+
+    // About this program and not about a car, so no NIO login is needed either.
+    if path == UPDATE_ROUTE {
+        let check = method == Method::POST;
+        if !check && method != Method::GET {
+            return reply(StatusCode::METHOD_NOT_ALLOWED, json!({}));
+        }
+        if check && origin.is_none() {
+            return reply(StatusCode::FORBIDDEN, json!({}));
+        }
+        let Some(actions) = &state.actions else {
+            return reply(StatusCode::NOT_FOUND, json!({}));
+        };
+        return match actions.app_update(check).await {
+            Ok(update) => reply(StatusCode::OK, json!({"ok": true, "update": update})),
+            Err(error) => reply(
+                StatusCode::BAD_GATEWAY,
+                json!({"ok": false, "error": error}),
+            ),
+        };
     }
 
     if (path.starts_with("/api/") && !is_session_route(&path)) || path.starts_with("/data/") {

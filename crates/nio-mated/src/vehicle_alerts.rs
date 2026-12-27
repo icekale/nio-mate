@@ -474,7 +474,7 @@ pub fn notification_payload(url: &str, title: &str, body: &str, tag: &str, now: 
     json!({ "title": title, "body": body, "text": text, "tag": tag, "at": now })
 }
 
-fn post_webhook(url: String, payload: Value) {
+pub(crate) fn post_webhook(url: String, payload: Value) {
     // Detached thread with its own runtime so scheduled polls (which run inside a short-lived
     // current-thread runtime) do not cancel the request when poll_vehicle returns.
     std::thread::spawn(move || {
