@@ -1,36 +1,46 @@
 import { batteryChange, chargeHabits, dwellAdvice, getJson, rangeAt, realRange, type BatteryHistory } from "../lib/battery";
+import { mapCoordsFromGcj02 } from "../lib/gcj02";
+import { reachablePlaces, type PlaceHistory } from "../lib/places";
 import { fetchVehicleData } from "../lib/storage";
 import type { DriveRecord, EnergySessionRecord } from "../lib/timeline";
 import { shanghaiToday } from "../lib/usage";
-import { extractVehicleStatus } from "../lib/vehicle";
+import { extractVehicleStatus, isValidGps } from "../lib/vehicle";
 import { Bars, HourChart, LineChart, useLoaded } from "./SimpleCharts";
 
 const RECENT = 90 * 86_400_000;
+const SHOWN_PLACES = 8;
 const number = (value: number, digits = 0) => value.toLocaleString("zh-CN", { maximumFractionDigits: digits });
 const km = (value: number) => `${number(value)} km`;
 const percent = (value: number | null) => value === null ? "—" : `${number(value)}%`;
 
 async function load() {
-  const [battery, drives, sessions, vehicle, settings] = await Promise.all([
+  const [battery, drives, sessions, vehicle, settings, places] = await Promise.all([
     getJson<BatteryHistory>("/api/battery", "battery"),
     getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"),
     getJson<EnergySessionRecord[]>("/api/energy-sessions?limit=500&offset=0", "sessions"),
     fetchVehicleData(),
     getJson<{ lfpBattery: boolean }>("/api/car-settings", "settings"),
+    getJson<PlaceHistory>("/api/places", "history"),
   ]);
-  return { battery, drives, sessions, lfp: settings.lfpBattery, status: vehicle && extractVehicleStatus(vehicle) };
+  return { battery, drives, sessions, lfp: settings.lfpBattery, places, status: vehicle && extractVehicleStatus(vehicle) };
 }
 
 export function BatteryPage({ stamp }: { stamp: unknown }) {
   const { data, error } = useLoaded(load, stamp);
   if (error) return <p className="problem" role="alert">{error}</p>;
   if (!data) return <p className="muted" role="status">正在读取…</p>;
-  const { battery, drives, sessions, status } = data;
+  const { battery, drives, sessions, places, status } = data;
   const range = realRange(drives.filter(drive => drive.startAt >= Date.now() - RECENT));
   const soc = status?.soc_status?.soc;
   const temperature = status?.hvac_status?.outside_temperature;
   const reported = status?.soc_status?.remaining_range;
   const full = range && rangeAt(range, temperature);
+  // 行程还不够推算时，用车辆自己显示的实际续航
+  const shown = status?.soc_status?.remaining_actual_range;
+  const fullKm = full || (soc && shown ? shown / soc * 100 : null);
+  const position = status?.position_status;
+  const reach = soc != null && fullKm && position && isValidGps(position.latitude, position.longitude)
+    ? reachablePlaces(places, mapCoordsFromGcj02(position.latitude, position.longitude), soc, fullKm).slice(0, SHOWN_PLACES) : [];
   const swaps = sessions.filter(row => row.kind === "swap").map(row => shanghaiToday(row.startAt));
   const days = battery.days.filter(row => row.fullRangeKm !== null);
   const change = batteryChange(battery.days, swaps);
@@ -54,6 +64,13 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
       </> : <p className="empty-state">至少需要 3 次超过 10 km 的行程才能推算。继续开车后会自动出现。</p>}
     </section>
     <div className="stat-charts">
+      {reach.length > 0 && <section className="stat-chart">
+        <h2>到常去地点</h2>
+        <p className="stat-note">从现在的位置出发，按{full ? "近 90 天行程推算的真实续航" : "车辆显示的实际续航"}（满电 {km(fullKm!)}）估算。</p>
+        <ol className="route-list">{reach.map(({ place, km: distance, measured, oneWay, roundTrip }) => <li key={`${place.lat},${place.lng}`}>
+          <span>{place.name ?? place.address ?? "未命名地点"}</span>
+          <small>{measured ? "" : "约 "}{km(distance)}{measured ? "" : "（按直线估算）"} · {oneWay < 0 ? "电量不够到达" : `单程剩 ${Math.round(oneWay)}% · 往返${roundTrip < 0 ? "电量不够" : `剩 ${Math.round(roundTrip)}%`}`}</small></li>)}</ol>
+      </section>}
       <section className="stat-chart">
         <h2>电池健康</h2>
         {change ? <p className="battery-change"><strong>{km(change.last)}</strong><span className="stat-note">

@@ -45,6 +45,42 @@ export function dayText(row: DayStatistics | undefined): string {
   ].filter(Boolean).join("，");
 }
 
+/** 还没过完的一期与上一期同样长的一段相比，例如本月 1–12 日对上月 1–12 日。
+ *  行程、换电和充电开始记录的时间不同，上一期没有从头记录的不比较；有费用缺失时不比较花费 */
+export function comparedToDate(stats: VehicleStatistics, period: string, today = shanghaiToday()): string | null {
+  const isMonth = period.length === 7;
+  const before = isMonth ? shiftMonth(period, -1) : String(Number(period) - 1);
+  const firstDay = isMonth ? "-01" : "-01-01";
+  const from = before + firstDay;
+  const end = key(utc(period + firstDay) - DAY);
+  // 上个月没有这一天时比到月底
+  const same = before + today.slice(before.length);
+  const until = same < end ? same : end;
+  const both = <T extends { day: string }>(rows: T[]) =>
+    [rows.filter(row => row.day.startsWith(period) && row.day <= today), rows.filter(row => row.day >= from && row.day <= until)];
+  // 上一期的头两天之内就有记录，才算从头开始
+  const covered = (first: string | undefined) => first !== undefined && utc(first) <= utc(from) + DAY;
+  const change = (name: string, difference: number, text: (value: number) => string) =>
+    name + (Math.round(difference) ? signed(Math.round(difference), text) : "持平");
+  const parts: string[] = [];
+  if (covered(stats.days.find(row => row.driveCount > 0)?.day)) {
+    const [now, then] = both(stats.days).map(rows => rows.reduce((sum, row) => sum + row.driveDistanceKm, 0));
+    parts.push(change("行驶", now - then, value => `${number(value)} km`));
+  }
+  const known = (["swap", "charge"] as const).filter(kind => covered(stats.bills.find(bill => bill.kind === kind)?.day));
+  const [now, then] = both(stats.bills);
+  for (const kind of known) {
+    const count = (bills: typeof now) => bills.filter(bill => bill.kind === kind).length;
+    if (count(now) + count(then)) parts.push(change(kind === "swap" ? "换电" : "充电", count(now) - count(then), value => `${value} 次`));
+  }
+  const bills = [...now, ...then];
+  if (bills.length && bills.every(bill => bill.cost !== null && known.includes(bill.kind))) {
+    const cost = (list: typeof now) => list.reduce((sum, bill) => sum + bill.cost!, 0);
+    parts.push(change("补能花费", cost(now) - cost(then), value => `¥${number(value)}`));
+  }
+  return parts.length ? `比上${isMonth ? "个月" : "一年"}同期${parts.join("，")}。` : null;
+}
+
 /** 一个月（`2026-10`）或一年（`2026`）的回顾，每项一句；没有数据的项目不出现 */
 export function periodReview(stats: VehicleStatistics, period: string, today = shanghaiToday()): string[] {
   const total = periodTotal(stats, period);
@@ -77,5 +113,7 @@ export function periodReview(stats: VehicleStatistics, period: string, today = s
     ].filter(Boolean);
     lines.push(changes.length ? `比上${isMonth ? "个月" : "一年"}${changes.join("，")}。` : `与上${isMonth ? "个月" : "一年"}持平。`);
   }
+  const running = today.startsWith(period) && comparedToDate(stats, period, today);
+  if (running) lines.push(running);
   return lines;
 }

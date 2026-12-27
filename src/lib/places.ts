@@ -1,3 +1,4 @@
+import { distanceKm } from "../../apps/web/modules/core.js";
 import type { ServiceOrder } from "./change";
 
 export interface Place {
@@ -51,3 +52,25 @@ export const durationText = (minutes: number) => minutes < 60 ? `${Math.round(mi
 
 /** 停放一天平均掉多少电；停得太短算不准 */
 export const idlePerDay = (place: Place) => place.minutes >= 12 * 60 ? place.idleSoc / place.minutes * 1440 : null;
+
+/** 道路一般比直线长三成左右 */
+const DETOUR = 1.3;
+const HERE_KM = 0.3;
+
+export interface Reach { place: Place; km: number; measured: boolean; oneWay: number; roundTrip: number }
+
+/** 从现在的位置到常去地点，单程和往返后还剩多少电量（%，不够时为负数）。
+ *  走过的路用行程记录的平均里程，没走过的按直线距离估算 */
+export function reachablePlaces(history: PlaceHistory, here: { lat: number; lng: number }, soc: number, fullKm: number): Reach[] {
+  const away = history.places.map(place => distanceKm(here.lat, here.lng, place.lat, place.lng));
+  const nearest = away.indexOf(Math.min(...away));
+  const start = away[nearest] <= HERE_KM ? nearest : -1;
+  const recorded = (from: number, to: number) => history.routes.find(route => route.from === from && route.to === to && route.averageKm > 0)?.averageKm;
+  return history.places.flatMap((place, i) => {
+    if (away[i] <= HERE_KM) return [];
+    const [there, back] = [recorded(start, i), recorded(i, start)];
+    const km = there ?? back ?? away[i] * DETOUR;
+    const left = (distance: number) => soc - distance / fullKm * 100;
+    return [{ place, km, measured: there !== undefined || back !== undefined, oneWay: left(km), roundTrip: left(km + (back ?? km)) }];
+  });
+}
