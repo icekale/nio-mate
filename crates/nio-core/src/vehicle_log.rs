@@ -260,7 +260,7 @@ pub fn build_drives(
                 let unseen_km = odometer_km(start, first).unwrap_or(0.0)
                     + odometer_km(seen_end, end).unwrap_or(0.0);
                 let avg_speed = (seen_twice && duration_ms > 0)
-                    .then(|| (distance_km - unseen_km) / (duration_ms as f64 / 3_600_000.0));
+                    .then_some((distance_km - unseen_km) / (duration_ms as f64 / 3_600_000.0));
                 let max_speed = avg_speed.map(|avg| max_speed.max(avg));
                 let duration_min = std::cmp::max(1, js_round(duration_ms as f64 / 60_000.0) as i64);
                 let energy_kwh = match (full.soc, empty.soc) {
