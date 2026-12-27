@@ -14,6 +14,7 @@ pub mod persist;
 pub mod place_alerts;
 pub mod quick_auth;
 pub mod radio;
+mod stations;
 pub mod stock_watch;
 pub mod updates;
 pub mod vehicle_alerts;

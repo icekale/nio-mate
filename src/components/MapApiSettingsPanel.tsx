@@ -86,7 +86,7 @@ export function MapApiSettingsPanel() {
             <label className="row checkin-switch">
               <input type="checkbox" role="switch" checked={draft.NIO_PLACE_NAMES !== "0"} disabled={loading || saving}
                 onChange={(e) => setDraft({ ...draft, NIO_PLACE_NAMES: e.target.checked ? "1" : "0" })} />
-              自动查询停车地点的地名（停车坐标会发送给上面的地名服务，围栏内和行驶途中的不发送）
+              自动查询停车地点的地名和换电站的位置（停车坐标会发送给上面的地名服务，围栏内和行驶途中的不发送；换电站只把站名发送给蔚来充电地图）
             </label>
             <div className="row">
               <button type="submit" className="btn secondary" disabled={saving}>

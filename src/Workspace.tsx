@@ -27,6 +27,7 @@ const Hero = lazy(() => import("./components/VehicleHero").then(m => ({ default:
 const Trips = lazy(() => import("./components/DailyPathMap").then(m => ({ default: m.DailyPathMap })));
 const Tracks = lazy(() => import("./components/TracksMap").then(m => ({ default: m.TracksMap })));
 const Orders = lazy(() => import("./components/SwapHistory").then(m => ({ default: m.SwapHistory })));
+const Swaps = lazy(() => import("./components/SwapArchivePage").then(m => ({ default: m.SwapArchivePage })));
 const Maintenance = lazy(() => import("./components/MaintenanceRecords").then(m => ({ default: m.MaintenanceRecords })));
 const Statistics = lazy(() => import("./components/Statistics").then(m => ({ default: m.Statistics })));
 const Trends = lazy(() => import("./components/TrendCharts").then(m => ({ default: m.TrendCharts })));
@@ -46,7 +47,7 @@ export const refreshActions = {
 
 export function refreshTarget(section: Section | "home"): SyncTarget | null {
   if (["account", "checkin", "tasks", "stock", "app"].includes(section)) return null;
-  if (section === "orders") return "change";
+  if (section === "orders" || section === "swaps") return "change";
   if (section === "sync") return "all";
   return "vehicle";
 }
@@ -200,6 +201,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
       {section === "journeys" && data && <Journeys stamp={data} />}
       {section === "achievements" && data && <Achievements stamp={data} />}
       {section === "places" && data && <Places stamp={data} />}
+      {section === "swaps" && data && <Swaps stamp={data} />}
       {section === "battery" && data && <Battery stamp={data} />}
       {section === "trends" && data && <Trends history={data.history ?? []} dailyHistory={data.days} power={data.power} />}
       {section === "trends" && data && <Temperatures stamp={data} />}

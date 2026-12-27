@@ -196,6 +196,12 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - `amapReverseGeocode(lng, lat, key)`：GET `https://restapi.amap.com/v3/geocode/regeo`，query `key=<key>`、`location=${lng.toFixed(6)},${lat.toFixed(6)}`、`extensions=base`、`output=json`。HTTP 非 2xx 返回 `null`；仅 `status === "1"` 时取 `regeocode.formatted_address.trim()`，否则 `null`。
 - 配置键：`NIO_AMAP_WEB_SERVICE_KEY` 控制服务端逆地理编码（`isAmapGeocodeConfigured`）。未配置时由服务端请求 `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=<wgs.lat>&lon=<wgs.lng>&zoom=18&accept-language=zh-CN`，`User-Agent` 为应用名称，每秒最多一次，结果按省、市、区、街道的顺序拼接。底图固定使用高德瓦片，不需要 Key，坐标为 GCJ-02：`https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=7&x={x}&y={y}&z={z}`。服务端接口 `/api/geocode/reverse` 失败返回 502 `amap_geocode_failed` 或 `osm_geocode_failed`，带可直接显示的 `message`，成功返回 `{ok:true, provider:"amap"|"osm", address}`。
 
+### 3.7.1 蔚来充电地图（crates/nio-mated/src/stations.rs）
+
+- 换电订单只有站名。后台按站名查坐标：POST `https://gateway-front-external.nio.com/moat/2001256/pe/powermap/h5/charge-map/v2/around/keywords/search?types=&app_ver=5.2.0&channel=official&client=pc&brand=nio&hash_type=sha256`，请求体 `{"city":"全国","keywords":<站名>,"types":""}`。这是公开页面 <https://chargermap.nio.com> 自己用的接口，没有公开文档；不带登录授权，`User-Agent` 为应用名称，每秒最多一次。
+- 成功时 `result_code` 为 `success`，`data.search_results` 按类别分组。只取 `point_sub_type` 为 `PowerSwap`、站名去掉“蔚来换电站”、【】里的提示和标点后完全相同，且只有一个位置的结果；`location` 为 `经度,纬度`，GCJ-02，精确到约 100 米。
+- 查到后存在 `vehicle_documents` 的 `swap_stations`，不再查询；没有收录的 30 天后再查。请求失败时停止本轮，约 10 分钟后重试。`NIO_PLACE_NAMES=0` 时不查询。
+
 ### 3.8 库存监控（scripts/stock-watch.ts）
 
 - 默认商品：`DEFAULT_TARGETS` 中 `swap`（换电券）与 `drive`（驾享券），链接均为 `https://vtravel.link2shops.com/yiyuan/#/detail?activityId=...&goodsId=...&channelId=73b34182aaed4559b56e5504801f557b&platformTp=T0098|T0099`；`NIO_STOCK_WATCH_URL` 可覆盖 `swap` 链接。

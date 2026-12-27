@@ -78,6 +78,7 @@ pub mod scope_migration;
 mod settings;
 mod states;
 pub mod statistics;
+pub mod swap_archive;
 pub mod temperature;
 mod tracks;
 pub use activity::{AnalyticsSummary, CheckinHistoryRecord};

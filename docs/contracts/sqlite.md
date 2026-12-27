@@ -125,7 +125,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | `geofence_rules` | 围栏的分时电价与停车规则 | PK (`geofence_id`) | — |
 | `drive_labels` | 手动设置的行程分类与备注 | PK (`drive_id`) | — |
 | `drive_rules` | 行程自动分类规则 | PK (`profile`, `vehicle_id`) | — |
-| `vehicle_documents` | 车主为一辆车填写的内容，每项一份 JSON：`parking_spot`（车位）、`journeys`（旅途）、`place_names`（后台查询到的停车地点名称）、`drive_joins`（合并的行程：后一段的开始时间，重算 `drives` 时应用） | PK (`profile`, `vehicle_id`, `name`) | 无 |
+| `vehicle_documents` | 车主为一辆车填写的内容，每项一份 JSON：`parking_spot`（车位）、`journeys`（旅途）、`place_names`（后台查询到的停车地点名称）、`swap_stations`（换电站的位置，WGS-84；`manual` 为车主标的，没有坐标表示蔚来充电地图没有收录，30 天后再查）、`drive_joins`（合并的行程：后一段的开始时间，重算 `drives` 时应用） | PK (`profile`, `vehicle_id`, `name`) | 无 |
 | `energy_backfill_state` | 零会话 scope 的回填指纹 | PK (`profile`, `vehicle_id`) | 无 |
 
 ### 4.1 `checkin_records`

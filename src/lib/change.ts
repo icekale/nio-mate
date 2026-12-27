@@ -84,7 +84,7 @@ export interface ServiceSummary {
 }
 
 export function shortStationName(address: string): string {
-  return address.replace(/\s*蔚来换电站$/, "").trim();
+  return address.replace(/^\s*蔚来换电站|蔚来换电站\s*$/g, "").trim();
 }
 
 export function orderTypeLabel(order: ServiceOrder): string {
