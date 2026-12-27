@@ -294,6 +294,9 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .stat-tip { position: absolute; z-index: 2; bottom: calc(100% - 40px); left: 50%; transform: translateX(-50%); display: none; gap: 4px; padding: 8px 12px; font-size: 12px; color: var(--muted); white-space: nowrap; pointer-events: none; background: var(--card-solid); border: 1px solid var(--stroke-strong); border-radius: 8px; box-shadow: var(--shadow); }
 .stat-column:first-child .stat-tip { left: 0; transform: none; }
 .stat-column:last-child .stat-tip { left: auto; right: 0; transform: none; }
+.dense .stat-label { display: flex; justify-content: center; }
+.dense .stat-column:nth-child(-n+8) .stat-tip { left: 0; transform: none; }
+.dense .stat-column:nth-last-child(-n+8) .stat-tip { left: auto; right: 0; transform: none; }
 .stat-column:is(:hover, :focus-visible) .stat-tip { display: grid; }
 .stat-tip em { font-style: normal; }
 .stat-tip span { display: flex; align-items: center; gap: 6px; }

@@ -401,6 +401,19 @@ export const TILE_URL = 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn
 
 const SPEED_BANDS = [[20, '#dc2626', '0–20'], [40, '#ea580c', '20–40'], [80, '#ca8a04', '40–80'], [120, '#16a34a', '80–120'], [Infinity, '#2563eb', '120 以上']];
 
+/** 一次行程里各速度区间占多少时间，慢的在前；没有出现的区间不列出 */
+export function speedShares(positions) {
+  const bands = SPEED_BANDS.map(([limit, color, label]) => ({ limit, color, label, minutes: 0 }));
+  positions.slice(1).forEach((to, i) => {
+    const minutes = (to.sampledAt - positions[i].sampledAt) / 60_000;
+    if (!(minutes > 0)) return;
+    const speed = distanceKm(positions[i].lat, positions[i].lng, to.lat, to.lng) / minutes * 60;
+    bands.find(band => speed < band.limit).minutes += minutes;
+  });
+  const total = bands.reduce((sum, band) => sum + band.minutes, 0);
+  return bands.filter(band => band.minutes > 0).map(({ color, label, minutes }) => ({ color, label, minutes, share: minutes / total }));
+}
+
 /**
  * 把轨迹放到地图上：选能放下整条路线的最大缩放级别，返回底图瓦片、每段的颜色和图例。
  * 每段的速度是相邻两次采样之间的平均速度。

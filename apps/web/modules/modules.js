@@ -9,6 +9,7 @@ import {
   routeMap,
   sameRoute,
   driveSpeeds,
+  speedShares,
   make,
   pageHeader,
   renderDetailsPage,
@@ -1524,6 +1525,17 @@ async function renderDrivesPage(ctx, reset) {
         make('strong', { text: formatSocPair(drive.startSoc, drive.endSoc) })));
   }
 
+  function renderSpeedShares(positions) {
+    const shares = speedShares(positions);
+    return shares.length ? make('div', {},
+      make('div', { class: 'speed-bar', 'aria-hidden': 'true' }, shares.map(row => make('i', { style: 'background:' + row.color + ';flex-grow:' + row.share }))),
+      make('ul', { class: 'speed-list' }, shares.map(row => make('li', {},
+        make('span', { class: 'swatch', style: 'background:' + row.color }),
+        make('span', { text: row.label.replace(/^\S+/, '$& km/h') }),
+        make('strong', { text: Math.round(row.share * 100) + '%' }),
+        make('small', { text: formatDurationMin(Math.max(1, Math.round(row.minutes))) }))))) : null;
+  }
+
   function renderDriveDetail(drive, positions) {
     clearNode(detailEl);
     delete detailEl.dataset.error;
@@ -1560,6 +1572,7 @@ async function renderDrivesPage(ctx, reset) {
       curve('速度曲线', buildLineChart({
         ...span, samples: driveSpeeds(validPositions), valueOf: sample => sample.speed, className: 'chart-power', ariaLabel: '速度曲线，单位公里每小时',
       }), '相邻两次采样之间的平均速度，单位 km/h，不是瞬时车速。');
+      curve('速度分布', renderSpeedShares(validPositions), '各速度区间占行驶时间的比例，按两次采样之间的平均速度计算；采样间隔越长越粗略。');
       curve('电量曲线', buildLineChart({
         ...span, samples: validPositions, valueOf: sample => sample.soc, className: 'chart-soc', ariaLabel: '电量曲线，单位百分比', yMaxOverride: 100,
       }), '车辆上报的剩余电量，单位 %。');
@@ -1567,7 +1580,8 @@ async function renderDrivesPage(ctx, reset) {
     const insights = driveInsights(drive, drives);
     const used = consumption(drive);
 
-    detailEl.append(
+    // 没有内容的部分是 null，直接 append 会显示成文字
+    detailEl.append(...[
       make('div', { class: 'detail-head' },
         make('div', {},
           make('h3', { text: '行程详情' }),
@@ -1598,7 +1612,7 @@ async function renderDrivesPage(ctx, reset) {
         ['起点坐标（WGS-84）', formatCoord(drive.startLat, drive.startLng)],
         ['终点坐标（WGS-84）', formatCoord(drive.endLat, drive.endLng)],
       ]),
-    );
+    ].filter(Boolean));
   }
 
   /** 同一条路线的每一次，与正在看的这次放在一起比 */

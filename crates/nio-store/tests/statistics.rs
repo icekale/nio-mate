@@ -74,6 +74,16 @@ fn statistics_group_one_vehicle_by_shanghai_month() {
         days,
         [("2026-02-28", 1, 90.0, 0), ("2026-03-01", 2, 92.5, 1)]
     );
+    // All of March so far fell on one day, so both levels must agree.
+    let first = &stats.days[1];
+    assert_eq!(
+        (first.charge_energy_kwh, first.drive_minutes),
+        (march.charge_energy_kwh, march.drive_minutes)
+    );
+    assert_eq!(
+        (first.drive_energy_kwh, first.longest_drive_km),
+        (march.drive_energy_kwh, march.longest_drive_km)
+    );
     let bills: Vec<_> = stats
         .bills
         .iter()

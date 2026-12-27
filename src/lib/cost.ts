@@ -1,4 +1,4 @@
-import type { EnergyBill, VehicleStatistics } from "./statistics";
+import { inPeriod, type EnergyBill, type Period, type VehicleStatistics } from "./statistics";
 import { shanghaiToday } from "./usage";
 
 const DAY = 86_400_000;
@@ -21,16 +21,18 @@ export interface CostReview {
   change: { since: string; difference: number; percent: number } | null;
 }
 
-/** 一年（`2026`）或全部时间（null）的实录支出 */
-export function costReview(stats: VehicleStatistics, year: string | null, today = shanghaiToday()): CostReview {
-  const inPeriod = (first: string, last: string) => stats.bills.filter(bill => bill.day >= first && bill.day <= last);
+/** 一年（`2026`）、连续若干天或全部时间（null）的实录支出；停车费只按月统计，若干天的支出里没有 */
+export function costReview(stats: VehicleStatistics, period: Period, today = shanghaiToday()): CostReview {
+  const year = typeof period === "string" ? period : null;
+  const span = typeof period === "string" ? { first: `${period}-01-01`, last: `${period}-12-31` } : period;
+  const between = (first: string, last: string) => stats.bills.filter(bill => inPeriod(bill.day, { first, last }));
   const start = stats.bills[0]?.day ?? today;
-  const first = year && `${year}-01-01` > start ? `${year}-01-01` : start;
-  const last = year && `${year}-12-31` < today ? `${year}-12-31` : today;
-  const bills = inPeriod(first, last);
+  const first = span && span.first > start ? span.first : start;
+  const last = span && span.last < today ? span.last : today;
+  const bills = between(first, last);
   const known = bills.filter(bill => bill.cost !== null);
-  const parking = stats.months.filter(row => row.month.startsWith(year ?? "")).reduce((total, row) => total + row.parkingCost, 0);
-  const visits = stats.maintenance.filter(visit => visit.day.startsWith(year ?? ""));
+  const parking = stats.months.filter(row => (year || !period) && inPeriod(row.month, year)).reduce((total, row) => total + row.parkingCost, 0);
+  const visits = stats.maintenance.filter(visit => inPeriod(visit.day, period));
   const priced = visits.filter(visit => visit.cost !== null);
   const service = priced.reduce((total, visit) => total + visit.cost!, 0);
   const parts: CostReview["parts"] = [
@@ -52,7 +54,7 @@ export function costReview(stats: VehicleStatistics, year: string | null, today 
   let change: CostReview["change"] = null;
   if (year) {
     const before = String(Number(year) - 1);
-    const previous = inPeriod(`${before}-01-01`, before + last.slice(4));
+    const previous = between(`${before}-01-01`, before + last.slice(4));
     // 上一年一月之后才开始记录，或有费用缺失时，两期不能直接比较
     if (start <= `${before}-01-31` && sum(previous) > 0 && ![...bills, ...previous].some(bill => bill.cost === null)) {
       const difference = sum(bills) - sum(previous);

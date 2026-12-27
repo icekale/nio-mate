@@ -17,6 +17,7 @@ const SORTS = {
   visits: { label: "按次数", value: (place: Place) => place.visits },
   minutes: { label: "按停留", value: (place: Place) => place.minutes },
   recent: { label: "按最近", value: (place: Place) => place.lastAt },
+  loss: { label: "按掉电", value: (place: Place) => idlePerDay(place) ?? -1 },
 };
 type Sort = keyof typeof SORTS;
 /** 地址查询接口使用 GCJ-02 坐标 */
@@ -111,7 +112,7 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
             const place = places[i];
             const loss = idlePerDay(place);
             return <li key={i}><details>
-              <summary><span>{names[i]}</span><small>{place.visits} 次 · {durationText(place.minutes)}</small></summary>
+              <summary><span>{names[i]}</span><small>{sort !== "loss" ? `${place.visits} 次` : loss === null ? "停不满 12 小时，算不准" : `每天掉 ${loss.toFixed(1)}%`} · {durationText(place.minutes)}</small></summary>
               <dl className="place-facts">
                 <div><dt>平均停留</dt><dd>{durationText(place.minutes / place.visits)}</dd></div>
                 <div><dt>停放掉电</dt><dd>{loss === null ? "—" : `每天约 ${loss.toFixed(1)}%`}</dd></div>

@@ -44,10 +44,14 @@ pub struct EnergyBill {
 pub struct DayStatistics {
     pub day: String,
     pub charge_count: i64,
+    pub charge_energy_kwh: f64,
     pub swap_count: i64,
     pub energy_cost: f64,
     pub drive_count: i64,
     pub drive_distance_km: f64,
+    pub drive_minutes: i64,
+    pub drive_energy_kwh: f64,
+    pub longest_drive_km: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -132,7 +136,8 @@ impl Store {
 
         let mut days: BTreeMap<String, DayStatistics> = BTreeMap::new();
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT {}, SUM(kind = 'charge'), SUM(kind = 'swap'), COALESCE(SUM(cost), 0.0)
+            "SELECT {}, SUM(kind = 'charge'), SUM(kind = 'swap'), COALESCE(SUM(cost), 0.0),
+                    COALESCE(SUM(CASE WHEN kind = 'charge' THEN energy_kwh END), 0.0)
              FROM energy_sessions WHERE profile = ?1 AND vehicle_id = ?2 GROUP BY 1",
             day_sql("start_at")
         ))?;
@@ -142,10 +147,12 @@ impl Store {
             entry.charge_count = row.get(1)?;
             entry.swap_count = row.get(2)?;
             entry.energy_cost = round2(row.get(3)?);
+            entry.charge_energy_kwh = round2(row.get(4)?);
         }
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT {}, COUNT(*), SUM(distance_km) FROM drives
-             WHERE profile = ?1 AND vehicle_id = ?2 GROUP BY 1",
+            "SELECT {}, COUNT(*), SUM(distance_km), SUM(duration_min),
+                    COALESCE(SUM(energy_kwh), 0.0), MAX(distance_km)
+             FROM drives WHERE profile = ?1 AND vehicle_id = ?2 GROUP BY 1",
             day_sql("start_at")
         ))?;
         let mut rows = stmt.query(scope)?;
@@ -153,6 +160,9 @@ impl Store {
             let entry = days.entry(row.get(0)?).or_default();
             entry.drive_count = row.get(1)?;
             entry.drive_distance_km = round2(row.get(2)?);
+            entry.drive_minutes = row.get(3)?;
+            entry.drive_energy_kwh = round2(row.get(4)?);
+            entry.longest_drive_km = round2(row.get(5)?);
         }
 
         let mut stmt = self.conn.prepare(&format!(

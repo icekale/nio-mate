@@ -2,13 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { costReview } from "./cost";
 import {
-  axisTicks, combineStatistics, groupPlaces, nameVehicles, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type MonthStatistics,
+  axisTicks, combineStatistics, groupPlaces, nameVehicles, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type DayStatistics, type MonthStatistics,
 } from "./statistics";
 
 const month = (name: string, extra: Partial<MonthStatistics>): MonthStatistics => ({
   month: name, chargeCount: 0, chargeEnergyKwh: 0, chargeCost: 0, swapCount: 0, swapCost: 0, parkingCost: 0,
   driveCount: 0, driveDistanceKm: 0, driveMinutes: 0, driveEnergyKwh: 0, longestDriveKm: 0,
   odometerStartKm: null, odometerEndKm: null, ...extra,
+});
+const dayRow = (day: string, extra: Partial<DayStatistics>): DayStatistics => ({
+  day, chargeCount: 0, chargeEnergyKwh: 0, swapCount: 0, energyCost: 0, driveCount: 0, driveDistanceKm: 0, driveMinutes: 0, driveEnergyKwh: 0,
+  longestDriveKm: 0, ...extra,
 });
 const bill = (day: string, place: string | null, cost: number | null, kind: "swap" | "charge" = "swap") => ({ day, place, cost, kind });
 const stats = {
@@ -37,6 +41,23 @@ test("statistics cover every year or the twelve months of one year", () => {
   assert.deepEqual([year.buckets[0].label, year.buckets[0].swapCount, year.total.swapCount], ["1月", 2, 2]);
 });
 
+test("近几天的统计每天一格，只算这几天的记录，停车费不混进来", () => {
+  const recent = {
+    months: [month("2026-02", { driveCount: 9, driveDistanceKm: 900, parkingCost: 50 })], maintenance: [],
+    days: [
+      dayRow("2026-02-27", { driveCount: 1, driveDistanceKm: 500 }),
+      dayRow("2026-02-28", { driveCount: 1, driveDistanceKm: 30, driveMinutes: 40, longestDriveKm: 30 }),
+      dayRow("2026-03-02", { driveCount: 2, driveDistanceKm: 20, driveMinutes: 30, longestDriveKm: 12, swapCount: 1 }),
+    ],
+    bills: [bill("2026-02-27", "A", 500), bill("2026-03-02", "A", 80)],
+  };
+  const span = { first: "2026-02-28", last: "2026-03-02" };
+  const { buckets, total } = periodStatistics(recent, span);
+  assert.deepEqual(buckets.map(row => [row.label, row.driveDistanceKm, row.swapCost]), [["2/28", 30, 0], ["3/1", 0, 0], ["3/2", 20, 80]]);
+  assert.deepEqual([total.driveCount, total.driveMinutes, total.longestDriveKm, total.swapCost], [3, 70, 30, 80]);
+  assert.equal(costReview(recent, span, "2026-03-02").total, 80);
+});
+
 test("axis ticks are round and reach the largest value", () => {
   assert.deepEqual(axisTicks(39), [0, 10, 20, 30, 40]);
   assert.deepEqual(axisTicks(3), [0, 1, 2, 3]);
@@ -44,7 +65,7 @@ test("axis ticks are round and reach the largest value", () => {
 });
 
 test("several cars add up, except for their odometers", () => {
-  const day = { day: "2026-01-05", chargeCount: 0, swapCount: 1, energyCost: 80, driveCount: 0, driveDistanceKm: 0 };
+  const day = dayRow("2026-01-05", { swapCount: 1, energyCost: 80 });
   const other = {
     months: [month("2026-01", { swapCount: 4, swapCost: 300, longestDriveKm: 90, odometerStartKm: 50_000, odometerEndKm: 50_200 })],
     days: [day],
@@ -101,7 +122,7 @@ test("只有填写了费用的维保计入成本，并说明还有几次没填",
 });
 
 test("the cost per distance starts with the first recorded trip", () => {
-  const day = (name: string, km: number) => ({ day: name, chargeCount: 0, swapCount: 0, energyCost: 0, driveCount: 1, driveDistanceKm: km });
+  const day = (name: string, km: number) => dayRow(name, { driveCount: 1, driveDistanceKm: km });
   const review = (km: number, cost: number | null) => costReview({
     months: [], days: [day("2026-03-01", km), day("2026-03-02", km)],
     bills: [bill("2026-01-10", "A", 900), bill("2026-03-02", "A", cost)],

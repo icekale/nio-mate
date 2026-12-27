@@ -71,6 +71,7 @@ export function gcj02ToWgs84(lng: number, lat: number): { lat: number; lng: numb
 export function mapCoordsFromGcj02(lat: number, lng: number): { lat: number; lng: number };
 export function wgs84ToGcj02(lng: number, lat: number): { lat: number; lng: number };
 export const TILE_URL: string;
+export function speedShares(positions: Array<{ sampledAt: number; lat: number; lng: number }>): Array<{ color: string; label: string; minutes: number; share: number }>;
 export function routeMap(positions: Array<{ sampledAt: number; lat: number; lng: number }>, width: number, height: number, pad?: number): {
   tiles: Array<{ x: number; y: number; url: string }>;
   points: Array<{ x: number; y: number }>;
