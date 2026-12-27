@@ -414,23 +414,20 @@ export function speedShares(positions) {
   return bands.filter(band => band.minutes > 0).map(({ color, label, minutes }) => ({ color, label, minutes, share: minutes / total }));
 }
 
-/**
- * 把轨迹放到地图上：选能放下整条路线的最大缩放级别，返回底图瓦片、每段的颜色和图例。
- * 每段的速度是相邻两次采样之间的平均速度。
- */
-export function routeMap(positions, width, height, pad = 34) {
-  const world = positions.map(({ lat, lng }) => {
-    const point = wgs84ToGcj02(lng, lat);
-    const sin = Math.sin(point.lat * Math.PI / 180);
-    return { x: (point.lng + 180) / 360, y: 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI) };
-  });
-  const [xs, ys] = [world.map(p => p.x), world.map(p => p.y)];
-  const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  let zoom = 17;
-  while (zoom > 3 && ((right - left) * 256 * 2 ** zoom > width - pad * 2 || (bottom - top) * 256 * 2 ** zoom > height - pad * 2)) zoom -= 1;
-  const size = 256 * 2 ** zoom;
-  const [originX, originY] = [(left + right) / 2 * size - width / 2, (top + bottom) / 2 * size - height / 2];
-  const points = world.map(p => ({ x: p.x * size - originX, y: p.y * size - originY }));
+/** WGS-84 坐标在高德底图上的位置：整个世界的宽和高都是 1 */
+export function toWorld(lat, lng) {
+  const point = wgs84ToGcj02(lng, lat);
+  const sin = Math.sin(point.lat * RAD);
+  return { x: (point.lng + 180) / 360, y: 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI) };
+}
+
+/** `toWorld` 的反向换算 */
+export function fromWorld(x, y) {
+  return mapCoordsFromGcj02(Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) / RAD, x * 360 - 180);
+}
+
+/** 盖住一块画面的底图瓦片；`originX`、`originY` 是画面左上角在这个缩放级别的像素位置 */
+export function tilesFor(originX, originY, width, height, zoom) {
   const tiles = [];
   for (let x = Math.floor(originX / 256); x * 256 < originX + width; x += 1) {
     for (let y = Math.floor(originY / 256); y * 256 < originY + height; y += 1) {
@@ -438,6 +435,26 @@ export function routeMap(positions, width, height, pad = 34) {
         url: TILE_URL.replace('{s}', String(1 + (x + y) % 4)).replace('{x}', String(x)).replace('{y}', String(y)).replace('{z}', String(zoom)) });
     }
   }
+  return tiles;
+}
+
+/** 地面上的若干米在这个缩放级别是多少像素 */
+export const metersToPixels = (meters, lat, zoom) => meters / (40_075_017 * Math.cos(lat * RAD)) * 256 * 2 ** zoom;
+
+/**
+ * 把轨迹放到地图上：选能放下整条路线的最大缩放级别，返回底图瓦片、每段的颜色和图例。
+ * 每段的速度是相邻两次采样之间的平均速度。
+ */
+export function routeMap(positions, width, height, pad = 34) {
+  const world = positions.map(({ lat, lng }) => toWorld(lat, lng));
+  const [xs, ys] = [world.map(p => p.x), world.map(p => p.y)];
+  const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  let zoom = 17;
+  while (zoom > 3 && ((right - left) * 256 * 2 ** zoom > width - pad * 2 || (bottom - top) * 256 * 2 ** zoom > height - pad * 2)) zoom -= 1;
+  const size = 256 * 2 ** zoom;
+  const [originX, originY] = [(left + right) / 2 * size - width / 2, (top + bottom) / 2 * size - height / 2];
+  const points = world.map(p => ({ x: p.x * size - originX, y: p.y * size - originY }));
+  const tiles = tilesFor(originX, originY, width, height, zoom);
   const used = new Set();
   const segments = positions.slice(1).map((to, i) => {
     const hours = (to.sampledAt - positions[i].sampledAt) / 3600_000;

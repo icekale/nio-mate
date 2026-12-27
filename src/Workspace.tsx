@@ -25,6 +25,7 @@ const Settings = lazy(() => import("./components/ApiSettings").then(m => ({ defa
 const Cards = lazy(() => import("./components/DashboardCards").then(m => ({ default: m.DashboardCards })));
 const Hero = lazy(() => import("./components/VehicleHero").then(m => ({ default: m.VehicleHero })));
 const Trips = lazy(() => import("./components/DailyPathMap").then(m => ({ default: m.DailyPathMap })));
+const Tracks = lazy(() => import("./components/TracksMap").then(m => ({ default: m.TracksMap })));
 const Orders = lazy(() => import("./components/SwapHistory").then(m => ({ default: m.SwapHistory })));
 const Maintenance = lazy(() => import("./components/MaintenanceRecords").then(m => ({ default: m.MaintenanceRecords })));
 const Statistics = lazy(() => import("./components/Statistics").then(m => ({ default: m.Statistics })));
@@ -190,6 +191,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
         <Cards data={data.vehicle} address={address} checkin={data.points} journey={data.journey} daily={data.daily}
           stockWatch={data.stock} stockWatchLoading={checking} onRefreshStockWatch={stockCheck} power={data.power} look={look} />
       </> : <p className="empty-state">{data.meta?.error || "还没有这辆车的采样，请刷新车况。"}</p>)}
+      {section === "trips" && data && <Tracks stamp={data} />}
       {section === "trips" && data && <Trips history={data.history ?? []} journeys={data.journeys} current={current} />}
       {section === "timeline" && data && <RecordTimeline items={data.timelineItems} />}
       {section === "stats" && data?.stats && <Statistics vehicles={data.stats} />}

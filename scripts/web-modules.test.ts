@@ -11,7 +11,7 @@ import {
   renderLegacyFallback,
   resolveRoute,
   type ApiFetch,
-  consumption, driveInsights, driveSpeeds, speedShares, toCsv, type DriveLike } from "../apps/web/modules/core.js";
+  consumption, distanceKm, driveInsights, driveSpeeds, speedShares, toCsv, type DriveLike } from "../apps/web/modules/core.js";
 
 /* ---------- (a) resolveRoute ---------- */
 
@@ -499,4 +499,15 @@ test("a route fits its map and every stretch is colored by its own speed", async
   assert.notEqual(map.segments[0].color, map.segments[1].color);
   for (const { x, y } of map.points) assert.ok(x >= 0 && x <= 640 && y >= 0 && y <= 360);
   assert.ok(map.tiles.length > 0 && map.tiles.every(tile => tile.url.startsWith("https://webrd0")));
+});
+
+test("围栏选点：地图上移动多少，坐标就移动多少，换算来回不走样", async () => {
+  const { fromWorld, metersToPixels, toWorld } = await import("../apps/web/modules/core.js");
+  const start = { lat: 31.2, lng: 121.5 };
+  const world = toWorld(start.lat, start.lng);
+  const back = fromWorld(world.x, world.y);
+  assert.ok(distanceKm(start.lat, start.lng, back.lat, back.lng) < 0.002);
+  // 16 级地图上，向右拖过 500 米对应的像素
+  const moved = fromWorld(world.x + metersToPixels(500, start.lat, 16) / (256 * 2 ** 16), world.y);
+  assert.ok(Math.abs(distanceKm(start.lat, start.lng, moved.lat, moved.lng) - 0.5) < 0.01);
 });
