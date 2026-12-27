@@ -32,15 +32,10 @@ function CarHero({ car, label, view }: TrayCar) {
   </section>;
 }
 
-const ALL_KEY = "nio-tray-all-cars";
-function savedAll(): boolean {
-  try { return localStorage.getItem(ALL_KEY) === "1"; } catch { return false; }
-}
-
 export function TrayPanel() {
   const { board, problem, now, load } = useTray(bridge);
   const [busy, setBusy] = useState<string | null>(null);
-  const [all, setAll] = useState(savedAll);
+  const [all, setAll] = useState(window.nioTrayAll ?? false);
   /** 正在切换过去的车，先显示它已有的读数 */
   const [switching, setSwitching] = useState<string | null>(null);
   const [toast, setToast] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
@@ -91,7 +86,7 @@ export function TrayPanel() {
 
   const showAll = (value: boolean) => {
     setAll(value);
-    try { localStorage.setItem(ALL_KEY, value ? "1" : "0"); } catch { /* 只是下次打开时不保持 */ }
+    if (value !== all) bridge.showAll(value);
   };
 
   const cars = trayCars(board);
