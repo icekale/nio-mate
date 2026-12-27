@@ -115,8 +115,10 @@ const FIELDS: Record<string, [label: string, format: (value: number) => string]>
   power_outlet_sts: ["车内电源插座", switchLabel],
   fridge_on_off_sts: ["冰箱开关", switchLabel],
   fridge_set_temp: ["设定温度", (v) => `${v}°C`],
-  fridge_mod_sts: ["冰箱模式", (v) => `模式 ${v}`],
-  fridge_door_sts: ["冰箱门", (v) => `状态 ${v}`],
+  // 0 的名称由车主对照冰箱页面确认；ES9 共 6 种模式，其余编号还不知道名称
+  fridge_mod_sts: ["冰箱模式", (v) => ({ 0: "冷藏" })[v] ?? `模式 ${v}`],
+  // 没有官方说明：见过的采样都是 2，前后的车况是锁车停放，按关闭显示；1 是推断的，还没有见过
+  fridge_door_sts: ["冰箱门", (v) => ({ 1: "打开", 2: "关闭" })[v] ?? `状态 ${v}`],
 };
 
 /** 列出整组字段；还没有中文名的显示原名 */
