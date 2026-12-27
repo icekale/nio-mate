@@ -62,7 +62,11 @@ impl DaemonConfig {
     }
 }
 
-fn cached_verification(data_dir: &Path, session: &SessionCore) -> Option<serde_json::Value> {
+/// The last reading of the selected car, from its files.
+pub(crate) fn cached_verification(
+    data_dir: &Path,
+    session: &SessionCore,
+) -> Option<serde_json::Value> {
     let account = session.account()?;
     if matches!(account.result, nio_auth::AccountResult::Reauth) {
         return None;

@@ -32,6 +32,7 @@ pub struct CarStatus {
     pub model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    pub paused: bool,
 }
 
 pub struct Translated {
@@ -100,6 +101,7 @@ pub fn translate_session(body: &Value) -> Translated {
                 name,
                 model,
                 image,
+                paused: item.get("paused").and_then(Value::as_bool) == Some(true),
             });
         }
     }

@@ -125,8 +125,8 @@ async fn the_scheduler_polls_other_cars_only_while_tracking_is_on_and_waits_for_
     std::thread::spawn(move || listener.incoming().for_each(drop));
     std::env::set_var("HTTPS_PROXY", format!("http://localhost:{port}"));
 
-    let attempts = |tracking: &'static str, chosen: bool| async move {
-        let (root, config, state) = two_cars(&format!("NIO_DRIVE_TRACKING={tracking}\n"));
+    let attempts = |settings: &'static str, chosen: bool| async move {
+        let (root, config, state) = two_cars(settings);
         if !chosen {
             let mut core = state.core.lock().unwrap();
             let mut account = core.session.account().unwrap().clone();
@@ -150,10 +150,13 @@ async fn the_scheduler_polls_other_cars_only_while_tracking_is_on_and_waits_for_
         let _ = std::fs::remove_dir_all(root);
         failed
     };
-    let (on, off, unchosen) = tokio::join!(
-        attempts("1", true),
-        attempts("0", true),
-        attempts("0", false)
+    let (on, off, unchosen, paused, paused_selected) = tokio::join!(
+        attempts("NIO_DRIVE_TRACKING=1\n", true),
+        attempts("NIO_DRIVE_TRACKING=0\n", true),
+        attempts("NIO_DRIVE_TRACKING=0\n", false),
+        attempts("NIO_PAUSED_CARS=vehicle-2\n", true),
+        attempts("NIO_PAUSED_CARS=\"gone, vehicle-1\"\n", true)
     );
     assert_eq!((on, off, unchosen), ([1, 1, 0], [1, 0, 0], [0, 0, 0]));
+    assert_eq!((paused, paused_selected), ([1, 0, 0], [0, 1, 0]));
 }

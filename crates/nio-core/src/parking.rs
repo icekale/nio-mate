@@ -2,11 +2,16 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::vehicle_log::{haversine_meters, is_valid_gps, state_of_position, VehicleLogPosition};
+use crate::vehicle_log::{
+    haversine_meters, is_valid_gps, odometer_km, state_of_position, VehicleLogPosition,
+};
 
 const DAY_MINUTES: i64 = 1440;
 /// A parked car that turns up further away than this was driven without being seen.
 const MOVED_METERS: f64 = 200.0;
+/// The same for a car that came back: its odometer shows whole kilometres, and the last one of a
+/// drive may turn up late.
+const MOVED_KM: f64 = 1.0;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -76,6 +81,7 @@ pub struct Stay {
 pub fn build_stays(positions: &[VehicleLogPosition]) -> Vec<Stay> {
     let mut stays: Vec<Stay> = Vec::new();
     let mut last_seen = 0;
+    let mut resting: Option<&VehicleLogPosition> = None;
     let mut open = false;
     for pos in positions {
         if state_of_position(pos) == "driving" {
@@ -83,12 +89,16 @@ pub fn build_stays(positions: &[VehicleLogPosition]) -> Vec<Stay> {
                 stays.last_mut().expect("open stay").end_at = Some(pos.ts);
             }
             open = false;
+            resting = None;
             continue;
         }
         let place = is_valid_gps(pos.lat, pos.lng).then(|| (pos.lat.unwrap(), pos.lng.unwrap()));
         if let (true, Some((lat, lng))) = (open, place) {
             let stay = stays.last_mut().expect("open stay");
-            if haversine_meters(stay.lat, stay.lng, lat, lng) > MOVED_METERS {
+            let driven = resting.and_then(|before| odometer_km(before, pos));
+            if haversine_meters(stay.lat, stay.lng, lat, lng) > MOVED_METERS
+                || driven.is_some_and(|km| km > MOVED_KM)
+            {
                 stay.end_at = Some(last_seen);
                 stay.approximate = true;
                 open = false;
@@ -108,6 +118,7 @@ pub fn build_stays(positions: &[VehicleLogPosition]) -> Vec<Stay> {
             open = true;
         }
         last_seen = pos.ts;
+        resting = Some(pos);
     }
     stays
 }
@@ -149,6 +160,21 @@ mod tests {
                 (300, None, true)
             ]
         );
+    }
+
+    #[test]
+    fn a_car_that_drove_unseen_and_came_back_was_not_parked_all_the_time() {
+        let at = |minute, mileage| VehicleLogPosition {
+            mileage: Some(mileage),
+            ..pos(minute, 2.0, 31.0)
+        };
+        // One late kilometre is not a drive; the 300 km while nobody was looking are.
+        let stays = build_stays(&[at(0, 100.0), at(5, 101.0), at(90_000, 401.0)]);
+        let spans: Vec<_> = stays
+            .iter()
+            .map(|s| (s.start_at / MIN, s.end_at.map(|t| t / MIN), s.approximate))
+            .collect();
+        assert_eq!(spans, [(0, Some(5), true), (90_000, None, true)]);
     }
 
     #[test]

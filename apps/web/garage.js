@@ -33,7 +33,7 @@ let refreshFeedback;
 
 function renderVehicles(cars, busy) {
   const list = get('vehicles');
-  const signature = JSON.stringify(cars.map(({ key, name, model, image }) => [key, name, model, image]));
+  const signature = JSON.stringify(cars.map(({ key, name, model, image, paused }) => [key, name, model, image, paused]));
   if (lastList !== signature) {
     lastList = signature;
     list.replaceChildren();
@@ -50,6 +50,7 @@ function renderVehicles(cars, busy) {
       const title = same.length === 1 && car.model ? car.model : car.name;
       const duplicates = same.filter(item => item.name === car.name);
       label.textContent = duplicates.length > 1 ? title + ' · ' + (duplicates.indexOf(car) + 1) : title;
+      if (car.paused) label.textContent += ' · 已暂停';
       button.title = car.name;
       button.append(label);
       list.append(button);

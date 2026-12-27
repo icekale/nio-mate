@@ -1,0 +1,103 @@
+//! Inside and outside temperature over time.
+
+use nio_core::{local_day_key, VehicleLogPosition, DAY_MS, SHANGHAI_OFFSET_MS};
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+use crate::{Result, Store};
+
+const RECENT_DAYS: i64 = 7;
+const MINUTE_MS: i64 = 60_000;
+/// A sample speaks for the time until the next one, but not for a long silence.
+const MAX_WEIGHT_MS: i64 = 60 * MINUTE_MS;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemperatureSample {
+    pub at: i64,
+    pub outside: Option<f64>,
+    pub inside: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemperatureSpan {
+    pub low: f64,
+    pub high: f64,
+    /// Weighted by time: a moving car is sampled far more often than a parked one.
+    pub mean: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemperatureDay {
+    pub day: String,
+    pub outside: Option<TemperatureSpan>,
+    pub inside: Option<TemperatureSpan>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemperatureHistory {
+    /// Every sample of the last seven days, oldest first.
+    pub samples: Vec<TemperatureSample>,
+    /// Every recorded day, oldest first.
+    pub days: Vec<TemperatureDay>,
+}
+
+fn span(values: &[(f64, i64)]) -> Option<TemperatureSpan> {
+    let of = |pick: fn(f64, f64) -> f64| values.iter().map(|(value, _)| *value).reduce(pick);
+    let weight: i64 = values.iter().map(|(_, weight)| weight).sum();
+    let sum: f64 = values.iter().map(|(value, w)| value * *w as f64).sum();
+    Some(TemperatureSpan {
+        low: of(f64::min)?,
+        high: of(f64::max)?,
+        mean: (sum / weight as f64 * 10.0).round() / 10.0,
+    })
+}
+
+impl Store {
+    pub fn temperature_history(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        now: i64,
+    ) -> Result<TemperatureHistory> {
+        let positions = self.read_positions(profile, vehicle_id)?;
+        let known =
+            |pos: &&VehicleLogPosition| pos.outside_temp.is_some() || pos.inside_temp.is_some();
+        let positions: Vec<&VehicleLogPosition> = positions.iter().filter(known).collect();
+        type Values = Vec<(f64, i64)>;
+        let mut days: BTreeMap<String, (Values, Values)> = BTreeMap::new();
+        for (i, pos) in positions.iter().enumerate() {
+            let gap = positions
+                .get(i + 1)
+                .map_or(MINUTE_MS, |next| next.ts - pos.ts);
+            let weight = gap.clamp(MINUTE_MS, MAX_WEIGHT_MS);
+            let (outside, inside) = days
+                .entry(local_day_key(pos.ts, SHANGHAI_OFFSET_MS))
+                .or_default();
+            outside.extend(pos.outside_temp.map(|value| (value, weight)));
+            inside.extend(pos.inside_temp.map(|value| (value, weight)));
+        }
+        Ok(TemperatureHistory {
+            samples: positions
+                .iter()
+                .filter(|pos| pos.ts >= now - RECENT_DAYS * DAY_MS)
+                .map(|pos| TemperatureSample {
+                    at: pos.ts,
+                    outside: pos.outside_temp,
+                    inside: pos.inside_temp,
+                })
+                .collect(),
+            days: days
+                .into_iter()
+                .map(|(day, (outside, inside))| TemperatureDay {
+                    day,
+                    outside: span(&outside),
+                    inside: span(&inside),
+                })
+                .collect(),
+        })
+    }
+}

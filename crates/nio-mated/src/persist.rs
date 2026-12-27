@@ -189,6 +189,10 @@ pub fn persist_vehicle(
     let fota = status
         .and_then(|s| s.get("fota_status"))
         .and_then(Value::as_object);
+    // A car that does not report its temperature is not at 0 °C.
+    let hvac = status
+        .and_then(|s| s.get("hvac_status"))
+        .and_then(Value::as_object);
     let software = fota
         .and_then(|f| f.get("current_version"))
         .and_then(Value::as_str)
@@ -212,8 +216,8 @@ pub fn persist_vehicle(
             charging_power_w: soc_status
                 .and_then(|s| s.get("charging_power"))
                 .and_then(Value::as_f64),
-            inside_temp: Some(snapshot.inside_temp),
-            outside_temp: Some(snapshot.outside_temp),
+            inside_temp: reading_number(hvac.and_then(|h| h.get("temperature"))),
+            outside_temp: reading_number(hvac.and_then(|h| h.get("outside_temperature"))),
             software_version: software,
         })
         .map_err(|e| e.to_string())?;

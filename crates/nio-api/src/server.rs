@@ -58,6 +58,11 @@ impl WorkspaceResponse {
 }
 
 pub trait WorkspaceHandler: Send + Sync {
+    /// The owner does not want this car to be read on its own.
+    fn is_paused(&self, _profile: &str, _vehicle_id: &str) -> bool {
+        false
+    }
+
     fn serve(
         &self,
         request: WorkspaceRequest,
@@ -379,8 +384,7 @@ async fn route(
 
     if method == Method::GET {
         if path == "/api/session" {
-            let core = state.core.lock().unwrap();
-            return reply(StatusCode::OK, core.session.public_state());
+            return reply(StatusCode::OK, session_state(state));
         }
         if path.starts_with("/api/") {
             return reply(StatusCode::NOT_FOUND, json!({}));
@@ -462,6 +466,24 @@ async fn handle_auth_login(
         .headers_mut()
         .insert(header::LOCATION, "/".parse().unwrap());
     response
+}
+
+/// The session as the pages see it, with a mark on every paused car.
+fn session_state(state: &AppState) -> Value {
+    let (mut body, profile) = {
+        let core = state.core.lock().unwrap();
+        let account = core.session.account();
+        let profile = account.map(|account| account.login.profile.clone());
+        (core.session.public_state(), profile.unwrap_or_default())
+    };
+    let cars = body.pointer_mut("/session/vehicles");
+    for car in cars.and_then(Value::as_array_mut).into_iter().flatten() {
+        let id = car["id"].as_str().unwrap_or_default();
+        if state.workspace.is_paused(&profile, id) {
+            car["paused"] = json!(true);
+        }
+    }
+    body
 }
 
 async fn handle_workspace(
@@ -614,7 +636,6 @@ async fn handle_session_write(
     };
     let mut pending_action = None;
     let mut running = None;
-    let response_body;
     {
         let mut core = state.core.lock().unwrap();
         if core.session.phase != Phase::Idle || core.busy {
@@ -675,8 +696,8 @@ async fn handle_session_write(
         if let Some(phase) = running.filter(|_| state.actions.is_some()) {
             core.session.phase = phase;
         }
-        response_body = core.session.public_state();
     }
+    let response_body = session_state(state);
     if let (Some(actions), Some(action)) = (state.actions.clone(), pending_action) {
         let state_for_action = state.clone();
         tokio::spawn(async move {

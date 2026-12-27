@@ -148,6 +148,7 @@ const VEHICLE_ENV_KEYS: &[&str] = &[
     "NIO_VEHICLE_POLL_DAY_SEC",
     "NIO_VEHICLE_POLL_NIGHT_SEC",
     "NIO_DRIVE_TRACKING",
+    "NIO_PAUSED_CARS",
     "NIO_CHECKIN_AUTO",
     "NIO_CHECKIN_RANDOM",
     "NIO_RADIO_CHECKIN_AUTO",
@@ -1139,10 +1140,14 @@ impl DaemonWorkspace {
             .map(|s| {
                 let car = |car: &nio_auth::NioCar| {
                     let image = car.image_path(&s.profile);
-                    json!(nio_auth::NioCar {
+                    let mut entry = json!(nio_auth::NioCar {
                         image,
                         ..car.clone()
-                    })
+                    });
+                    if nio_fetch::poll::car_paused(&env, &car.id) {
+                        entry["paused"] = json!(true);
+                    }
+                    entry
                 };
                 s.cars.iter().map(car).collect()
             })
@@ -1876,6 +1881,14 @@ fn gaode_address(body: &Value) -> Result<String, &'static str> {
 }
 
 impl WorkspaceHandler for DaemonWorkspace {
+    fn is_paused(&self, profile: &str, vehicle_id: &str) -> bool {
+        let env_file = match &self.profiles_dir {
+            Some(dir) => dir.join(profile).join("config.env"),
+            None => self.env_file.clone(),
+        };
+        nio_fetch::poll::car_paused(&crate::change::job_env(&env_file), vehicle_id)
+    }
+
     fn serve(
         &self,
         request: WorkspaceRequest,

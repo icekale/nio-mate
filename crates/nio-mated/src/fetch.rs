@@ -485,7 +485,9 @@ async fn run_other_cars_scheduler(
             continue;
         }
         for car in &login.cars {
-            if login.vehicle_id.as_ref() == Some(&car.id) {
+            if login.vehicle_id.as_ref() == Some(&car.id)
+                || nio_fetch::poll::car_paused(&env, &car.id)
+            {
                 continue;
             }
             let data_dir = crate::vehicle_extra::resolve_extra_data_dir(
@@ -1289,6 +1291,11 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             last_extra_at = None;
             pace = CarPace::default();
         }
+        // Re-read config.env each time so changes apply without a restart.
+        let env = crate::change::job_env(&env_file_path(&config, &profile));
+        let paused = vehicle_id
+            .as_deref()
+            .is_some_and(|id| nio_fetch::poll::car_paused(&env, id));
         let extra_due =
             last_extra_at.is_none_or(|at| now - at >= crate::vehicle_extra::EXTRA_INTERVAL_MS);
         if extra_due && !extra_running.swap(true, Ordering::SeqCst) {
@@ -1311,15 +1318,16 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                         let Ok(transport) = nio_fetch::ReqwestTransport::new() else {
                             return;
                         };
-                        let mut renewer = NoRenewer;
-                        let _ = refresh_extras(
-                            &config_extra,
-                            &state_extra,
-                            &transport,
-                            &mut renewer,
-                            &cancel_extra,
-                        )
-                        .await;
+                        if !paused {
+                            let _ = refresh_extras(
+                                &config_extra,
+                                &state_extra,
+                                &transport,
+                                &mut NoRenewer,
+                                &cancel_extra,
+                            )
+                            .await;
+                        }
                         let (profile, cars) = naming;
                         if let Ok(store) = Store::open_data_dir(&config_extra.data_dir.join("data"))
                         {
@@ -1353,8 +1361,18 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             &profile,
             vehicle_id.as_deref(),
         );
-        // Re-read config.env each time so interval changes apply without a restart.
-        let env = crate::change::job_env(&env_file_path(&config, &profile));
+        // Asking for a refresh still reads a paused car once.
+        if paused && !triggered {
+            let detail = Some("已暂停记录".to_string());
+            set_schedule(
+                &triggers().vehicle_schedule,
+                SlotSchedule {
+                    detail,
+                    ..Default::default()
+                },
+            );
+            continue;
+        }
         let plan = pace.plan(env, &data_dir, now);
         let info = plan.info;
         let schedule_at = |next_at: i64| SlotSchedule {

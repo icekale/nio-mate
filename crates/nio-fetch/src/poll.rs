@@ -14,6 +14,12 @@ pub fn drive_tracking_enabled(env: &std::collections::BTreeMap<String, String>) 
     env.get("NIO_DRIVE_TRACKING").map(|value| value.trim()) != Some("0")
 }
 
+/// `NIO_PAUSED_CARS` lists the cars that are not read on their own, separated by commas.
+pub fn car_paused(env: &std::collections::BTreeMap<String, String>, vehicle_id: &str) -> bool {
+    env.get("NIO_PAUSED_CARS")
+        .is_some_and(|cars| cars.split(',').any(|id| id.trim() == vehicle_id))
+}
+
 pub fn parse_poll_sec(value: Option<&str>, fallback: u64) -> u64 {
     let Some(raw) = value else {
         return fallback;
