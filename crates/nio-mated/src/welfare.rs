@@ -2077,25 +2077,24 @@ async fn blackbox_for(job: &WelfareJob, plan_id: &str, attempt: i64) -> Result<S
     if let Some(manual) = env_trim(&job.env, "NIO_MYSTERY_BOX_BLACKBOX").filter(|v| !v.is_empty()) {
         return Ok(manual.to_string());
     }
-    let Some(socket) = env_trim(&job.env, "NIO_DESKTOP_FINGERPRINT_SOCKET") else {
-        return Err(
-            "Docker 版不能自动生成盲盒指纹，请在设置中填写 Black-Box，或在 Mac 端开盲盒"
-                .to_string(),
-        );
-    };
-    let request = json!({
-        "page": activity_page_url(
-            plan_id,
-            env_trim(&job.env, "NIO_MYSTERY_BOX_PAGE_URL"),
-        )?,
-        "token": access_token(job),
-    });
-    tokio::time::timeout(
-        Duration::from_secs(90),
-        ask_desktop(Path::new(socket), &request),
-    )
-    .await
-    .unwrap_or_else(|_| Err("盲盒指纹生成超时".to_string()))
+    let page = activity_page_url(plan_id, env_trim(&job.env, "NIO_MYSTERY_BOX_PAGE_URL"))?;
+    if let Some(socket) = env_trim(&job.env, "NIO_DESKTOP_FINGERPRINT_SOCKET") {
+        let request = json!({
+            "page": page,
+            "token": access_token(job),
+        });
+        return tokio::time::timeout(
+            Duration::from_secs(90),
+            ask_desktop(Path::new(socket), &request),
+        )
+        .await
+        .unwrap_or_else(|_| Err("盲盒指纹生成超时".to_string()));
+    }
+    // 没有桌面端 WebView 时（Docker/无头环境）用本安装的设备画像在 Rust 内现算，
+    // 不依赖浏览器，也不复用别人的设备模板。
+    crate::blackbox::fetch_mystery_box_blackbox(&job.data_dir, &page)
+        .await
+        .map_err(|err| format!("盲盒指纹生成失败：{err}"))
 }
 
 pub async fn open_mystery_box_plan<T: Transport>(

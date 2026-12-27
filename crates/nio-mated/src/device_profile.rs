@@ -212,9 +212,19 @@ impl DeviceProfile {
         Ok(())
     }
 
-    /// Plaintext values for the collection moment `now_ms`. All stable attributes come from the
-    /// seed; only timestamps and their base32 markers vary per request.
+    /// Plaintext values for the collection moment `now_ms` on the login page. All stable
+    /// attributes come from the seed; only timestamps and their base32 markers vary per request.
     pub fn synthesized_fields(&self, now_ms: u64) -> SyntheticFields {
+        self.synthesized_fields_for_page(now_ms, LOGIN_PAGE_ENCODED)
+    }
+
+    /// Same as [`Self::synthesized_fields`], with the page URL reported by field `d` set to the
+    /// `encodeURIComponent`-encoded activity/login page the fingerprint is collected for.
+    pub fn synthesized_fields_for_page(
+        &self,
+        now_ms: u64,
+        page_url_encoded: &str,
+    ) -> SyntheticFields {
         let marker = to_base32(now_ms);
         let screen_w = self.screen_w.to_string();
         let screen_h = self.screen_h.to_string();
@@ -301,7 +311,7 @@ impl DeviceProfile {
             "-".to_string(),
             self.d_count.to_string(),
             self.d_num9.to_string(),
-            LOGIN_PAGE_ENCODED.to_string(),
+            page_url_encoded.to_string(),
             crate::login::LOGIN_USER_AGENT.to_string(),
             "1".to_string(),
             "-".to_string(),

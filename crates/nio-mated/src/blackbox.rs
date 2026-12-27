@@ -31,7 +31,8 @@ use crate::device_profile::{DeviceProfile, SyntheticFields, SDK_VERSION_MARKER};
 
 const PROFILE_URL: &str = "https://palm.nio.com/web3_8/profile.json";
 const PARTNER: &str = "nio";
-const APP_NAME: &str = "nio_h5_login";
+const APP_NAME_LOGIN: &str = "nio_h5_login";
+const APP_NAME_MYSTERY_BOX: &str = "community-app-h5";
 const LOGIN_ORIGIN: &str = "https://www.nio.cn";
 /// Public key embedded in `fm.js`, used only to encrypt the `idf` timestamp.
 const RSA_PUBLIC_KEY_B64: &str = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCuR3+MuPOVYuAKOS6O+J/ds+JAesgyFforFupDiDBBMTItdXyMrG6gUPFxj/pT/9uQSq8Zxl7BrdiKdi0G2ppEn4Nym+VRLTv2+lNa3kvlrj25Lop7wDZkVRecK5oDvdaQHrm4KKiF7jZNbHEreWGsINLpGvzBMRNztRtOJ6+XEQIDAQAB";
@@ -384,6 +385,7 @@ fn build_profile_query(
     sealed: &SealedFields,
     token_id: &str,
     callback: &str,
+    app_name: &str,
 ) -> String {
     let values: [(&str, &str); 11] = [
         ("a", &sealed.a),
@@ -400,7 +402,7 @@ fn build_profile_query(
     ];
     let mut parts = Vec::with_capacity(15);
     parts.push(format!("partner={}", encode_component(PARTNER)));
-    parts.push(format!("app_name={}", encode_component(APP_NAME)));
+    parts.push(format!("app_name={}", encode_component(app_name)));
     parts.push(format!("token_id={}", encode_component(token_id)));
     for (key, value) in values {
         parts.push(format!("{key}={}", encode_component(value)));
@@ -428,11 +430,12 @@ fn seal_fields(
     timestamp: &str,
     now_ms: u64,
     elapsed_ms: u64,
+    page_url_encoded: &str,
 ) -> Result<(SyntheticFields, SealedFields), String> {
     let key = timestamp
         .get(..16)
         .ok_or_else(|| "同盾时间戳格式异常".to_string())?;
-    let fields = profile.synthesized_fields(now_ms);
+    let fields = profile.synthesized_fields_for_page(now_ms, page_url_encoded);
     let sealed = SealedFields {
         a: seal_sm4_cbc(&fields.a, key)?,
         b: seal_sm4_cbc(&fields.b, key)?,
@@ -452,10 +455,11 @@ fn prepare_request(
     profile: &DeviceProfile,
     now_ms: u64,
     elapsed_ms: u64,
+    page_url_encoded: &str,
 ) -> Result<(String, SyntheticFields, SealedFields), String> {
     let mut rng = rand::thread_rng();
     let timestamp = format!("{now_ms}-{:06}", rng.gen_range(0..1_000_000));
-    let (fields, sealed) = seal_fields(profile, &timestamp, now_ms, elapsed_ms)?;
+    let (fields, sealed) = seal_fields(profile, &timestamp, now_ms, elapsed_ms, page_url_encoded)?;
     Ok((timestamp, fields, sealed))
 }
 
@@ -463,15 +467,18 @@ async fn fetch_blackbox_at(
     http: &reqwest::Client,
     profile_url: &str,
     profile: &DeviceProfile,
+    app_name: &str,
+    page_url_encoded: &str,
 ) -> Result<String, String> {
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64;
     let elapsed_ms: u64 = rand::thread_rng().gen_range(900..2400);
-    let (_timestamp, fields, sealed) = prepare_request(profile, now_ms, elapsed_ms)?;
+    let (_timestamp, fields, sealed) =
+        prepare_request(profile, now_ms, elapsed_ms, page_url_encoded)?;
     let (token_id, callback) = fresh_ids();
-    let query = build_profile_query(&fields, &sealed, &token_id, &callback);
+    let query = build_profile_query(&fields, &sealed, &token_id, &callback, app_name);
     let signature = murmur3_x64_128_hex(format!("?{query}").as_bytes());
     let url = format!("{profile_url}?{query}&h={signature}");
     let response = http
@@ -500,7 +507,44 @@ pub async fn fetch_login_blackbox(
     data_dir: &Path,
 ) -> Result<String, String> {
     let profile = DeviceProfile::load_or_create(data_dir)?;
-    fetch_blackbox_at(http, PROFILE_URL, &profile).await
+    fetch_blackbox_at(
+        http,
+        PROFILE_URL,
+        &profile,
+        APP_NAME_LOGIN,
+        crate::device_profile::LOGIN_PAGE_ENCODED,
+    )
+    .await
+}
+
+async fn fetch_mystery_box_blackbox_at(
+    http: &reqwest::Client,
+    data_dir: &Path,
+    page_url: &str,
+    profile_url: &str,
+) -> Result<String, String> {
+    let profile = DeviceProfile::load_or_create(data_dir)?;
+    let page_url_encoded = encode_component(page_url);
+    fetch_blackbox_at(
+        http,
+        profile_url,
+        &profile,
+        APP_NAME_MYSTERY_BOX,
+        &page_url_encoded,
+    )
+    .await
+}
+
+/// Requests a fresh mystery-box (`community-app-h5`) Black-Box without any browser. Used by the
+/// Docker daemon when no desktop WebView socket is available.
+pub async fn fetch_mystery_box_blackbox(data_dir: &Path, page_url: &str) -> Result<String, String> {
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent(crate::login::LOGIN_USER_AGENT)
+        .build()
+        .map_err(|err| format!("无法创建盲盒指纹客户端: {err}"))?;
+    fetch_mystery_box_blackbox_at(&http, data_dir, page_url, PROFILE_URL).await
 }
 
 #[cfg(test)]
@@ -615,8 +659,22 @@ mod tests {
         let left = DeviceProfile::from_seed([3u8; 32]);
         let right = DeviceProfile::from_seed([4u8; 32]);
         let timestamp = "1798280000000-12";
-        let (lf, ls) = seal_fields(&left, timestamp, now, 1200).unwrap();
-        let (rf, rs) = seal_fields(&right, timestamp, now, 1200).unwrap();
+        let (lf, ls) = seal_fields(
+            &left,
+            timestamp,
+            now,
+            1200,
+            crate::device_profile::LOGIN_PAGE_ENCODED,
+        )
+        .unwrap();
+        let (rf, rs) = seal_fields(
+            &right,
+            timestamp,
+            now,
+            1200,
+            crate::device_profile::LOGIN_PAGE_ENCODED,
+        )
+        .unwrap();
         assert_ne!(lf.e, rf.e);
         assert_ne!(ls.a, rs.a);
         assert_ne!(ls.b, rs.b);
@@ -626,10 +684,34 @@ mod tests {
         assert_eq!(ls.idf.len(), 172);
         assert_eq!(ls.w.len(), 108);
         // Same profile + same timestamp -> identical sealed fields (RSA idf uses fresh padding).
-        let (again_fields, again) = seal_fields(&left, timestamp, now, 1200).unwrap();
+        let (again_fields, again) = seal_fields(
+            &left,
+            timestamp,
+            now,
+            1200,
+            crate::device_profile::LOGIN_PAGE_ENCODED,
+        )
+        .unwrap();
         assert_eq!(again_fields, lf);
         assert_eq!(ls.a, again.a);
         assert_eq!(ls.d, again.d);
+    }
+
+    /// Manual network acceptance test for the Docker mystery-box path.
+    #[tokio::test]
+    #[ignore = "hits palm.nio.com/profile.json"]
+    async fn live_mystery_box_blackbox_is_a_fresh_26_char_value() {
+        let dir = std::env::temp_dir().join(format!("nio-live-bb-{}", nio_auth::random_uuid()));
+        let page = "https://app.nio.com/app/community_app_h5/module_10018/lottery_draw/lottery_page?drawing_task_id=plan-1&is_nav_show=false&wv=lg";
+        let first = fetch_mystery_box_blackbox(&dir, page).await.unwrap();
+        let second = fetch_mystery_box_blackbox(&dir, page).await.unwrap();
+        for value in [&first, &second] {
+            assert_eq!(value.len(), 26, "{value}");
+            assert!(value.bytes().all(|b| b.is_ascii_alphanumeric()), "{value}");
+        }
+        assert_ne!(first, second);
+        assert!(dir.join("login-device-profile.json").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]
@@ -680,11 +762,72 @@ mod tests {
             &http,
             &format!("http://{addr}/web3_8/profile.json"),
             &profile,
+            APP_NAME_LOGIN,
+            crate::device_profile::LOGIN_PAGE_ENCODED,
         )
         .await
         .unwrap();
         assert_eq!(blackbox.len(), 26);
         assert_eq!(unsalt(&blackbox), token);
         assert!(seen.lock().unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn mystery_box_request_uses_community_app_name_and_page() {
+        use axum::extract::State;
+        use axum::http::Uri;
+        use axum::response::IntoResponse;
+        use axum::routing::get;
+        use axum::Router;
+        use std::sync::{Arc, Mutex};
+
+        type Seen = Arc<Mutex<Option<String>>>;
+        let seen: Seen = Arc::new(Mutex::new(None));
+        let token = "7WPV1700000000AbCdEfGh9".to_string();
+        let reply_token = token.clone();
+        let app = Router::new()
+            .route(
+                "/web3_8/profile.json",
+                get(|State(seen): State<Seen>, uri: Uri| async move {
+                    let query = uri.query().unwrap_or_default().to_string();
+                    *seen.lock().unwrap() = Some(query.clone());
+                    let (raw, h) = query.rsplit_once("&h=").unwrap();
+                    assert_eq!(murmur3_x64_128_hex(format!("?{raw}").as_bytes()), h);
+                    assert!(raw.contains("app_name=community-app-h5"));
+                    assert!(raw.contains("partner=nio"));
+                    for key in [
+                        "&a=", "&b=", "&c=", "&d=", "&g=", "&f=", "&e=", "&v=", "&idf=", "&w=",
+                        "&ct=",
+                    ] {
+                        assert!(raw.contains(key), "missing {key}");
+                    }
+                    let body =
+                        json!({"code":"000","result":{"tokenId":reply_token,"xxid":"x"},"desc":""});
+                    (
+                        [("content-type", "text/javascript")],
+                        format!("_cb({body})"),
+                    )
+                        .into_response()
+                }),
+            )
+            .with_state(seen.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let dir = std::env::temp_dir().join(format!("nio-bb-test-{}", nio_auth::random_uuid()));
+        let page = "https://app.nio.com/app/community_app_h5/module_10018/lottery_draw/lottery_page?drawing_task_id=plan-1&is_nav_show=false&wv=lg";
+        let blackbox = fetch_mystery_box_blackbox_at(
+            &http,
+            &dir,
+            page,
+            &format!("http://{addr}/web3_8/profile.json"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(blackbox.len(), 26);
+        assert_eq!(unsalt(&blackbox), token);
+        assert!(dir.join("login-device-profile.json").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

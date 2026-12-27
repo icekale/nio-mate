@@ -106,6 +106,6 @@ curl -L https://github.com/icekale/nio-mate/archive/refs/heads/main.tar.gz | tar
 ## 常见问题
 
 - **页面 403**：没设 `NIO_WEB_PASSWORD`，或用了非 localhost 的地址访问。
-- **自动开盲盒失败**：Docker 版不能生成盲盒指纹，需填写 `NIO_MYSTERY_BOX_BLACKBOX`，或改用 Mac 端。
+- **自动开盲盒失败**：先确认容器能访问 `palm.nio.com`，失败原因会显示在面板/日志里；Docker 版会用本机设备画像自动生成指纹，也可临时填写 `NIO_MYSTERY_BOX_BLACKBOX` 覆盖。
 - **提示需要重新登录**：密钥和 `session.enc` 没成对恢复，或会话已过期；重新登录即可，历史数据不受影响。
 - **数据目录权限**：容器以 uid 10001 运行，`data` 和 `keys` 必须 `chown -R 10001:10001`。
