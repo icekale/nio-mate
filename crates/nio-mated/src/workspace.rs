@@ -195,6 +195,7 @@ const MQTT_ENV_KEYS: &[&str] = &[
     "NIO_MQTT_DISCOVERY_PREFIX",
     "NIO_MQTT_PUBLISH_SEC",
 ];
+const ALERT_ENV_KEYS: &[&str] = &["NIO_ALERT_OFF", "NIO_ALERT_QUIET"];
 /// Just below what the server accepts as a request body.
 const MAX_BACKUP_BYTES: usize = 64_000_000;
 const MASKED: &str = "••••••••";
@@ -673,6 +674,10 @@ impl DaemonWorkspace {
                 "mqtt".into(),
                 Value::Object(pick_section(&all, MQTT_ENV_KEYS)),
             );
+            body.insert(
+                "alerts".into(),
+                Value::Object(pick_section(&all, ALERT_ENV_KEYS)),
+            );
             return Some(json_response(200, Value::Object(body)));
         }
         let keys = match path {
@@ -680,6 +685,7 @@ impl DaemonWorkspace {
             "/config/change" => CHANGE_ENV_KEYS,
             "/config/map" => MAP_ENV_KEYS,
             "/config/mqtt" => MQTT_ENV_KEYS,
+            "/config/alerts" => ALERT_ENV_KEYS,
             "/config/tray" => TRAY_ENV_KEYS,
             _ => {
                 return Some(json_response(

@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod alert_rules;
 pub mod blackbox;
 pub mod car_images;
 pub mod change;

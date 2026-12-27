@@ -71,7 +71,7 @@ async fn every_setting_in_the_contract_can_be_read_and_saved() {
         serde_json::from_str(include_str!("../../../docs/contracts/env.schema.json")).unwrap();
     let (status, config) = f.call("GET", "/api/config", Value::Null).await;
     assert_eq!(status, 200);
-    for section in ["vehicle", "change", "general", "map", "mqtt"] {
+    for section in ["vehicle", "change", "general", "map", "mqtt", "alerts"] {
         let expected: BTreeSet<&str> = schema["variables"]
             .as_array()
             .unwrap()

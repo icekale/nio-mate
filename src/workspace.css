@@ -81,6 +81,9 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .workspace .checkin-switch input:checked { background: var(--selection, var(--blue)); }
 .workspace .checkin-switch input:checked::before { transform: translateX(14px); }
 .workspace .checkin-switch input:disabled { opacity: .65; }
+.workspace .checkin-switch small { display: block; }
+.workspace .api-form .quiet-hours label { display: flex; flex-direction: row; align-items: center; gap: 8px; width: auto; }
+.workspace .api-form input[type=time] { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--stroke); border-radius: 8px; padding: 6px 10px; }
 .workspace .api-form .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .workspace .api-form label.row { flex-direction: row; align-items: center; font-weight: 500; }
 .workspace .api-form input[type=checkbox] { margin: 0; }

@@ -11,6 +11,7 @@ use std::path::Path;
 /// A car standing at the edge must not arrive and leave with every small error of its position.
 const EDGE_METERS: f64 = 50.0;
 const MILESTONE_KM: f64 = 10_000.0;
+const MILESTONE_TITLE: &str = "里程碑";
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 struct Presence {
@@ -71,7 +72,7 @@ fn update(
         let passed = (sample.mileage / MILESTONE_KM) as i64;
         if state.milestone.is_some_and(|before| passed > before) {
             let km = passed * MILESTONE_KM as i64 / 10_000;
-            events.push(("里程碑", format!("累计行驶已超过 {km} 万公里")));
+            events.push((MILESTONE_TITLE, format!("累计行驶已超过 {km} 万公里")));
         }
         state.milestone = Some(passed.max(state.milestone.unwrap_or(0)));
     }
@@ -85,6 +86,10 @@ pub fn evaluate_and_dispatch(
     now: i64,
     options: &DispatchOptions,
 ) {
+    // The state stays as it was, so the first sample after the quiet hours reports what changed.
+    if options.rules.quiet_ms(now) > 0 {
+        return;
+    }
     let file = data_dir.join("place-alerts.json");
     let mut state: State = std::fs::read(&file)
         .ok()
@@ -102,7 +107,14 @@ pub fn evaluate_and_dispatch(
         return;
     }
     for (title, body) in events {
-        dispatch(data_dir, title, &body, now, options);
+        let kind = if title == MILESTONE_TITLE {
+            "milestone"
+        } else {
+            "place"
+        };
+        if options.rules.wants(kind) {
+            dispatch(data_dir, title, &body, now, options);
+        }
     }
 }
 
@@ -119,6 +131,35 @@ mod tests {
             "lat": lat, "lng": 121.5, "insideTemp": 20, "outsideTemp": 10, "vehicleState": state,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn an_arrival_in_the_quiet_hours_is_reported_afterwards() {
+        let dir = std::env::temp_dir().join(format!("nio-places-{}", nio_auth::random_uuid()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let queue = dir.join("queue.json");
+        let mut options = DispatchOptions::from_lookup(|key| {
+            (key == "NIO_ALERT_QUIET").then(|| "23:00-07:00".to_string())
+        });
+        options.desktop_notify_file = Some(queue.clone());
+        let fence: GeofenceRecord = serde_json::from_value(serde_json::json!({
+            "id": "home", "profile": "p", "vehicleId": "v", "name": "家", "lat": 31.0, "lng": 121.5,
+            "radiusM": 200, "costPerKwh": 0, "costPerMinute": 0, "sessionFee": 0,
+            "notify": true, "notes": null, "createdAt": 0, "updatedAt": 0,
+        }))
+        .unwrap();
+        let at = |hour: i64, lat: f64| {
+            // Midnight of 2026-03-01 in Shanghai.
+            let now = 1_772_294_400_000 + hour * 3_600_000;
+            let mut sample = sample(0, lat, PARKED, 9_990.0);
+            sample.ts = now;
+            evaluate_and_dispatch(&dir, std::slice::from_ref(&fence), &sample, now, &options);
+            std::fs::read_to_string(&queue).unwrap_or_default()
+        };
+        assert_eq!(at(22, 31.5), "");
+        assert_eq!(at(26, 31.0), "", "nothing at two in the morning");
+        assert!(at(31, 31.0).contains("车辆已到达“家”"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -1019,6 +1019,15 @@ pub fn notify_webhook(
     else {
         return;
     };
+    // Without a login nothing is recorded any more, so that is always told, and at once.
+    let mut wait = 0;
+    if tag != "session" {
+        let rules = crate::alert_rules::AlertRules::from_lookup(|key| env.get(key).cloned());
+        if !rules.wants("rewards") {
+            return;
+        }
+        wait = rules.quiet_ms(now);
+    }
     let payload = crate::vehicle_alerts::notification_payload(&url, title, body, tag, now);
     let db_dir = db_dir.to_path_buf();
     let title = title.to_string();
@@ -1032,6 +1041,7 @@ pub fn notify_webhook(
             return;
         };
         rt.block_on(async move {
+            tokio::time::sleep(Duration::from_millis(wait as u64)).await;
             let Ok(client) = reqwest::Client::builder()
                 .timeout(Duration::from_secs(8))
                 .redirect(reqwest::redirect::Policy::none())

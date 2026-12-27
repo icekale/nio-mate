@@ -845,7 +845,7 @@
           "in": "path",
           "required": true,
           "description": "env-config-api 只处理 vehicle / change / tray / map（字面量分支 /config/<section>）；其他值或非 PUT 方法返回 404 not_found。",
-          "schema": { "type": "string", "enum": ["vehicle", "change", "tray", "map", "mqtt"] }
+          "schema": { "type": "string", "enum": ["vehicle", "change", "tray", "map", "mqtt", "alerts"] }
         }
       ],
       "put": {
@@ -888,7 +888,7 @@
           "in": "path",
           "required": true,
           "description": "只处理 vehicle / change / tray / map；其他值或非 PUT 方法返回 404 not_found。",
-          "schema": { "type": "string", "enum": ["vehicle", "change", "tray", "map", "mqtt"] }
+          "schema": { "type": "string", "enum": ["vehicle", "change", "tray", "map", "mqtt", "alerts"] }
         }
       ],
       "put": {
@@ -2236,6 +2236,15 @@
         },
         "additionalProperties": false
       },
+      "AlertsConfig": {
+        "type": "object",
+        "required": ["NIO_ALERT_OFF", "NIO_ALERT_QUIET"],
+        "properties": {
+          "NIO_ALERT_OFF": { "type": "string" },
+          "NIO_ALERT_QUIET": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
       "MapConfig": {
         "type": "object",
         "required": ["NIO_AMAP_WEB_SERVICE_KEY", "NIO_PLACE_NAMES"],
@@ -2247,7 +2256,7 @@
       },
       "ConfigResponse": {
         "type": "object",
-        "required": ["ok", "path", "vehicle", "change", "general", "map", "mqtt"],
+        "required": ["ok", "path", "vehicle", "change", "general", "map", "mqtt", "alerts"],
         "properties": {
           "ok": { "const": true },
           "path": { "type": "string" },
@@ -2255,7 +2264,8 @@
           "change": { "$ref": "#/components/schemas/ChangeConfig" },
           "general": { "$ref": "#/components/schemas/GeneralConfig" },
           "map": { "$ref": "#/components/schemas/MapConfig" },
-          "mqtt": { "$ref": "#/components/schemas/MqttConfig" }
+          "mqtt": { "$ref": "#/components/schemas/MqttConfig" },
+          "alerts": { "$ref": "#/components/schemas/AlertsConfig" }
         }
       },
       "ConfigSectionUpdate": {

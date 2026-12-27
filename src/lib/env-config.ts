@@ -66,6 +66,13 @@ export type MqttEnv = {
   NIO_MQTT_PUBLISH_SEC: string;
 };
 
+export type AlertEnv = {
+  /** 关掉的提醒类型，逗号分隔；没列出的都会提醒 */
+  NIO_ALERT_OFF: string;
+  /** 免打扰时段，例如 23:00-07:00；留空表示没有 */
+  NIO_ALERT_QUIET: string;
+};
+
 export interface EnvConfigResponse {
   ok: boolean;
   path?: string;
@@ -74,6 +81,7 @@ export interface EnvConfigResponse {
   general: GeneralEnv;
   map: MapEnv;
   mqtt: MqttEnv;
+  alerts: AlertEnv;
   error?: string;
 }
 
@@ -221,6 +229,16 @@ export async function saveMqttEnv(mqtt: Partial<MqttEnv>): Promise<void> {
   });
   const data = await res.json();
   if (!res.ok || !data.ok) throw new Error(data.error ?? `保存 MQTT 设置失败 (${res.status})`);
+}
+
+export async function saveAlertEnv(alerts: AlertEnv): Promise<void> {
+  const res = await localFetch("/api/config/alerts", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(alerts),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) throw new Error(data.error ?? `保存提醒设置失败 (${res.status})`);
 }
 
 export async function saveMapEnv(map: MapEnv): Promise<void> {

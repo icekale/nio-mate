@@ -1,3 +1,4 @@
+use crate::alert_rules::AlertRules;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -271,6 +272,7 @@ pub struct DispatchOptions {
     pub webhook_url: Option<String>,
     /// Named in the title when the account has several cars.
     pub car: Option<String>,
+    pub rules: AlertRules,
 }
 
 impl DispatchOptions {
@@ -291,6 +293,7 @@ impl DispatchOptions {
             desktop_notify_file: desktop.map(PathBuf::from),
             webhook_url: webhook,
             car: None,
+            rules: AlertRules::from_lookup(get),
         }
     }
 }
@@ -304,11 +307,16 @@ pub fn evaluate_and_dispatch(
     config: &AlertConfig,
     options: &DispatchOptions,
 ) -> Vec<VehicleAlert> {
+    // Nothing is evaluated in the quiet hours, so whatever is still true afterwards is reported.
+    if options.rules.quiet_ms(now) > 0 {
+        return Vec::new();
+    }
     let file = data_dir.join("vehicle-alerts.json");
     let prev = read_state(&file);
-    let candidates = status_from_payload(payload)
+    let mut candidates = status_from_payload(payload)
         .map(|status| collect_vehicle_alerts(status, config))
         .unwrap_or_default();
+    candidates.retain(|alert| options.rules.wants(alert.key));
     let active_keys: std::collections::BTreeSet<&str> =
         candidates.iter().map(|alert| alert.key).collect();
 
@@ -685,8 +693,7 @@ mod tests {
         .unwrap();
         let options = DispatchOptions {
             desktop_notify_file: Some(queue.clone()),
-            webhook_url: None,
-            car: None,
+            ..Default::default()
         };
         let config = AlertConfig::default();
         let low = payload_with(10.0, 0.0, 0.0, 1.0);
@@ -712,6 +719,30 @@ mod tests {
         assert_eq!(items.len(), 50);
         assert_eq!(items[0]["id"], 2);
         assert_eq!(items[49]["id"], 51);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn quiet_hours_put_alerts_off_and_unwanted_kinds_stay_silent() {
+        let dir = temp_dir("rules");
+        let config = AlertConfig::default();
+        let options = DispatchOptions::from_lookup(|key| match key {
+            "NIO_ALERT_OFF" => Some("low_battery,tyre".to_string()),
+            "NIO_ALERT_QUIET" => Some("23:00-07:00".to_string()),
+            _ => None,
+        });
+        // 2026-03-01 in Shanghai. The battery is low and the car is not locked.
+        let at = |hour: i64| 1_772_294_400_000 + hour * 3_600_000;
+        let payload = payload_with(10.0, 0.0, 2.0, 0.0);
+        let sent = |hour| -> Vec<&'static str> {
+            evaluate_and_dispatch(&dir, &payload, at(hour), &config, &options)
+                .iter()
+                .map(|alert| alert.key)
+                .collect()
+        };
+        assert!(sent(2).is_empty());
+        assert_eq!(sent(7), ["unlocked"]);
+        assert!(sent(8).is_empty(), "reported once");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
