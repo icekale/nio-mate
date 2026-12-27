@@ -16,7 +16,7 @@
 
 <p align="center">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111827">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.1.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.1.1-16a34a">
   <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2-24C8DB">
   <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB">
 </p>
@@ -339,7 +339,7 @@ macOS 版发系统通知，Docker 版需要配置 `NIO_NOTIFY_WEBHOOK`。到达�
 
 ## 更新日志
 
-### 未发布
+### v2.1.1
 
 - **近 7 天和近 30 天**：统计总览可以按天看最近的里程、补能和花费。停车费只按月统计，不计入。
 - **一周回顾**：在用车日历里点选日期，显示那一周的里程、补能和花费，并与上周比较。
@@ -347,6 +347,7 @@ macOS 版发系统通知，Docker 版需要配置 `NIO_NOTIFY_WEBHOOK`。到达�
 - **轨迹地图**：「行程地图」把全部行程画在一张图上，并标出有位置记录的充电和换电地点，可以只看近 30 天或今年。
 - **地图选围栏**：新建和编辑地理围栏时，直接在地图上拖动或点选位置，圆圈显示范围，不用手填坐标。
 - **修复**：行程详情没有看点或同路线记录时，不再多出“null”字样。
+- **修复**：Mac 版打开后，程序坞图标不再变成蓝色方块；系统通知改用 NIO Mate 的名义发送，不再显示为“终端”。
 
 ### v2.1.0
 

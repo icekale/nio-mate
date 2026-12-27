@@ -1,13 +1,16 @@
 [package]
 name = "nio-mate-desktop"
 description = "NIO Mate macOS desktop shell (Tauri v2): supervises nio-mated and exposes the Electron-compatible UI bridge."
-version = "2.1.0"
+version = "2.1.1"
 edition = "2021"
 rust-version = "1.95"
 license = "AGPL-3.0-or-later"
 publish = false
 
 [features]
+# Without this Tauri builds in development mode, even with --release: it replaces the Dock icon at
+# startup and sends notifications in the name of Terminal.
+default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 
 [build-dependencies]

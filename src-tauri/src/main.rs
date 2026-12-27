@@ -510,6 +510,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_app_keeps_its_own_icon_and_notification_name() {
+        assert!(!tauri::is_dev());
+    }
+
+    #[test]
     fn a_new_sample_of_any_car_is_noticed() {
         let root = std::env::temp_dir().join(format!("nio-watch-{}", std::process::id()));
         let car = root.join("profiles/account/car");
