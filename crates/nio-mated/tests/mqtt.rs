@@ -195,7 +195,7 @@ async fn cars_and_trips_reach_the_broker_until_it_is_switched_off() {
     assert!(!retained);
     assert_eq!(
         (&trip["start_soc"], &trip["end_soc"]),
-        (&json!(79.0), &json!(76.0))
+        (&json!(80.0), &json!(75.0))
     );
 
     configure("0");

@@ -1363,7 +1363,19 @@ impl Store {
         let mut charge = 0u32;
         let mut swap = 0u32;
         let mut samples_written = 0usize;
-        let mut wrote = false;
+        // Earlier versions took a car reporting 3 while parking for one that charges.
+        let mistaken = "FROM energy_sessions WHERE profile = ?1 AND vehicle_id = ?2
+               AND kind = 'charge' AND source = 'positions'
+               AND manual_cost IS NULL AND notes IS NULL
+               AND EXISTS (SELECT 1 FROM positions p WHERE p.profile = ?1 AND p.vehicle_id = ?2
+                   AND p.sampled_at = energy_sessions.start_at AND p.charge_state <> 1
+                   AND COALESCE(p.charging_power_w, 0) <= 0)";
+        tx.execute(
+            &format!("DELETE FROM energy_samples WHERE session_id IN (SELECT id {mistaken})"),
+            params![profile, vehicle_id],
+        )?;
+        let removed = tx.execute(&format!("DELETE {mistaken}"), params![profile, vehicle_id])?;
+        let mut wrote = removed > 0;
         {
             let mut prev_stmt = tx.prepare(
                 "SELECT manual_cost, notes, created_at FROM energy_sessions

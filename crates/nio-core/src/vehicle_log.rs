@@ -34,6 +34,11 @@ impl From<f64> for Capacity {
 
 /// Two consecutive driving samples further apart than this start a new drive.
 const EDGE_GAP_MS: i64 = 2 * 60 * 60 * 1000;
+/// A resting car can stay silent for hours. If it moved no further than this since its last
+/// sample, that was the beginning of the drive seen next, however long ago the sample is.
+const UNSEEN_KM: f64 = 10.0;
+/// A drive lasts until the first sample at rest, unless that one came later than this.
+const END_GAP_MS: i64 = 15 * 60 * 1000;
 /// Legs shorter than this are treated as GPS jitter once the drive has moved.
 const MIN_MOVE_METERS: f64 = 80.0;
 
@@ -132,7 +137,11 @@ pub fn state_of_position(pos: &VehicleLogPosition) -> &'static str {
     if pos.vehicle_state == Some(4.0) {
         return "swap";
     }
-    if pos.charge_state == Some(1.0) || pos.vehicle_state == Some(3.0) {
+    // Cars also report 3 for a moment when they park, without charging and without any power.
+    let powered = pos.charging_power_w.is_some_and(|watts| watts > 0.0);
+    if pos.charge_state == Some(1.0)
+        || pos.vehicle_state == Some(3.0) && (powered || pos.charge_state.is_none())
+    {
         return "charging";
     }
     if pos.vehicle_state == Some(1.0) {
@@ -171,6 +180,19 @@ fn avg(values: impl Iterator<Item = Option<f64>>) -> Option<f64> {
     }
 }
 
+/// Kilometres on the odometer between two samples; a missing reading is stored as 0.
+fn odometer_km(from: &VehicleLogPosition, to: &VehicleLogPosition) -> Option<f64> {
+    let (from, to) = (from.mileage?, to.mileage?);
+    (from > 0.0 && to >= from).then_some(to - from)
+}
+
+/// Whether nothing but the drive itself happened between two neighbouring samples.
+fn adjoins(from: &VehicleLogPosition, to: &VehicleLogPosition) -> bool {
+    to.ts - from.ts <= EDGE_GAP_MS || odometer_km(from, to).is_some_and(|km| km <= UNSEEN_KM)
+}
+
+/// A drive is a run of driving samples together with the samples at rest around it: the way to
+/// the first driving sample and from the last one counts too.
 pub fn build_drives(
     positions: &[VehicleLogPosition],
     capacity: impl Into<Capacity>,
@@ -181,17 +203,33 @@ pub fn build_drives(
     let mut drives = Vec::new();
     let mut current: Vec<&VehicleLogPosition> = Vec::new();
 
-    fn flush(
-        current: &mut Vec<&VehicleLogPosition>,
+    fn flush<'a>(
+        current: &mut Vec<&'a VehicleLogPosition>,
+        before: Option<&'a VehicleLogPosition>,
+        after: Option<&'a VehicleLogPosition>,
         drives: &mut Vec<DriveRecord>,
         capacity: &Capacity,
     ) {
-        if current.len() >= 2 {
+        if !current.is_empty() {
             let first = current[0];
             let last = current[current.len() - 1];
-            let points: Vec<&VehicleLogPosition> = current
-                .iter()
-                .copied()
+            // Without a kilometre in between, the battery loss until `first` belongs to the stay.
+            let before = before.filter(|rest| {
+                adjoins(rest, first) && odometer_km(rest, first).is_some_and(|km| km > 0.0)
+            });
+            let after = after.filter(|rest| adjoins(last, rest));
+            let start = before.unwrap_or(first);
+            let end = after.unwrap_or(last);
+            let seen_end = after
+                .filter(|rest| rest.ts - last.ts <= END_GAP_MS)
+                .unwrap_or(last);
+            // A battery fuller than next to the drive was charged or swapped, not driven.
+            let full = if start.soc < first.soc { first } else { start };
+            let empty = if end.soc > last.soc { last } else { end };
+            let points: Vec<&VehicleLogPosition> = before
+                .into_iter()
+                .chain(current.iter().copied())
+                .chain(after)
                 .filter(|p| is_valid_gps(p.lat, p.lng))
                 .collect();
             let mut meters: f64 = 0.0;
@@ -213,11 +251,19 @@ pub fn build_drives(
                     meters += dist;
                 }
             }
-            let distance_km = meters / 1000.0;
-            let duration_ms = last.ts - first.ts;
-            if distance_km >= 0.08 || duration_ms > 0 {
+            // Straight lines between samples cut the corners; the odometer only shows whole km.
+            let distance_km = (meters / 1000.0).max(odometer_km(start, end).unwrap_or(0.0));
+            let duration_ms = seen_end.ts - first.ts;
+            let seen_twice = current.len() >= 2;
+            if distance_km >= 0.08 || (seen_twice && duration_ms > 0) {
+                // One driving sample does not tell for how long the car moved.
+                let unseen_km = odometer_km(start, first).unwrap_or(0.0)
+                    + odometer_km(seen_end, end).unwrap_or(0.0);
+                let avg_speed = (seen_twice && duration_ms > 0)
+                    .then(|| (distance_km - unseen_km) / (duration_ms as f64 / 3_600_000.0));
+                let max_speed = avg_speed.map(|avg| max_speed.max(avg));
                 let duration_min = std::cmp::max(1, js_round(duration_ms as f64 / 60_000.0) as i64);
-                let energy_kwh = match (first.soc, last.soc) {
+                let energy_kwh = match (full.soc, empty.soc) {
                     (Some(start), Some(end)) if start > end => {
                         Some(((start - end) / 100.0) * capacity.at(first.ts))
                     }
@@ -229,29 +275,21 @@ pub fn build_drives(
                     profile,
                     vehicle_id: first.vehicle_id.clone(),
                     start_at: first.ts,
-                    end_at: last.ts,
-                    start_lat: first.lat,
-                    start_lng: first.lng,
-                    end_lat: last.lat,
-                    end_lng: last.lng,
+                    end_at: seen_end.ts,
+                    start_lat: start.lat,
+                    start_lng: start.lng,
+                    end_lat: end.lat,
+                    end_lng: end.lng,
                     distance_km: round_to(Some(distance_km), 2).unwrap_or(0.0),
                     duration_min,
-                    start_soc: first.soc,
-                    end_soc: last.soc,
-                    start_range_km: first.range_km,
-                    end_range_km: last.range_km,
-                    start_mileage: first.mileage,
-                    end_mileage: last.mileage,
-                    avg_speed_kmh: if duration_ms > 0 {
-                        round_to(Some(distance_km / (duration_ms as f64 / 3_600_000.0)), 2)
-                    } else {
-                        None
-                    },
-                    max_speed_kmh: if max_speed > 0.0 {
-                        round_to(Some(max_speed), 1)
-                    } else {
-                        None
-                    },
+                    start_soc: full.soc,
+                    end_soc: empty.soc,
+                    start_range_km: full.range_km,
+                    end_range_km: empty.range_km,
+                    start_mileage: start.mileage,
+                    end_mileage: end.mileage,
+                    avg_speed_kmh: round_to(avg_speed, 2),
+                    max_speed_kmh: round_to(max_speed.filter(|speed| *speed > 0.0), 1),
                     energy_kwh: round_to(energy_kwh, 2),
                     outside_temp_avg: round_to(avg(current.iter().map(|p| p.outside_temp)), 1),
                     inside_temp_avg: round_to(avg(current.iter().map(|p| p.inside_temp)), 1),
@@ -261,19 +299,21 @@ pub fn build_drives(
         current.clear();
     }
 
+    let mut before = None;
     for pos in sorted {
         if pos.vehicle_state == Some(1.0) {
             if let Some(prev) = current.last() {
                 if pos.ts - prev.ts > EDGE_GAP_MS {
-                    flush(&mut current, &mut drives, capacity);
+                    flush(&mut current, before.take(), None, &mut drives, capacity);
                 }
             }
             current.push(pos);
-        } else if !current.is_empty() {
-            flush(&mut current, &mut drives, capacity);
+        } else {
+            flush(&mut current, before, Some(pos), &mut drives, capacity);
+            before = Some(pos);
         }
     }
-    flush(&mut current, &mut drives, capacity);
+    flush(&mut current, before, None, &mut drives, capacity);
     drives
 }
 
@@ -425,7 +465,11 @@ mod tests {
             state_of_position(&pos(0, 4.0, |p| p.charge_state = Some(1.0))),
             "swap"
         );
-        assert_eq!(state_of_position(&pos(0, 3.0, |_| {})), "charging");
+        assert_eq!(state_of_position(&pos(0, 3.0, |_| {})), "parked");
+        assert_eq!(
+            state_of_position(&pos(0, 3.0, |p| p.charge_state = None)),
+            "charging"
+        );
         assert_eq!(
             state_of_position(&pos(0, 0.0, |p| p.charge_state = Some(1.0))),
             "charging"
@@ -491,5 +535,63 @@ mod tests {
         assert_eq!(drives[0].end_lat, None);
         // Only one valid point remains, so no distance can be accumulated.
         assert_eq!(drives[0].distance_km, 0.0);
+    }
+
+    /// Five minutes between samples, hours of silence before setting off, and a short hop with a
+    /// single driving sample.
+    #[test]
+    fn sparse_samples_still_add_up_to_the_odometer() {
+        let row = |minute: i64, state: f64, km: f64, soc: f64| {
+            pos(minute * 60_000, state, |p| {
+                p.lat = Some(31.2 + km * 0.006);
+                p.mileage = Some(10_000.0 + km);
+                p.soc = Some(soc);
+            })
+        };
+        let rows = [
+            row(0, 2.0, 0.0, 100.0),
+            row(200, 1.0, 1.0, 99.5),
+            row(205, 1.0, 5.0, 98.0),
+            row(220, 1.0, 16.0, 95.0),
+            row(225, 2.0, 17.0, 94.5),
+            row(230, 1.0, 18.0, 94.0),
+            row(234, 2.0, 19.0, 94.0),
+            row(300, 2.0, 19.0, 93.0),
+        ];
+        let drives = build_drives(&rows, 75.0);
+        let seen: Vec<_> = drives
+            .iter()
+            .map(|d| (d.distance_km, d.duration_min, d.start_soc, d.end_soc))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (17.0, 25, Some(100.0), Some(94.5)),
+                (2.0, 4, Some(94.5), Some(94.0)),
+            ]
+        );
+        assert_eq!(drives[1].avg_speed_kmh, None);
+    }
+
+    #[test]
+    fn a_charge_next_to_a_drive_does_not_count_as_driving() {
+        let row = |minute: i64, state: f64, km: f64, soc: f64| {
+            pos(minute * 60_000, state, |p| {
+                p.mileage = Some(1_000.0 + km);
+                p.soc = Some(soc);
+            })
+        };
+        let rows = [
+            row(0, 2.0, 0.0, 40.0),
+            row(60, 1.0, 5.0, 80.0),
+            row(70, 1.0, 15.0, 78.0),
+            row(90, 2.0, 18.0, 90.0),
+        ];
+        let drives = build_drives(&rows, 100.0);
+        assert_eq!(drives.len(), 1);
+        assert_eq!(
+            (drives[0].distance_km, drives[0].energy_kwh),
+            (18.0, Some(2.0))
+        );
     }
 }
