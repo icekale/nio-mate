@@ -271,7 +271,7 @@ export interface TrayBridge {
 - 图标：优先 `electron-dist/icons/trayTemplate.png`，其次 `electron/icons/trayTemplate.png`；均通过 `nativeImage#setTemplateImage(true)` 设为 macOS 模板图；找不到时使用内嵌 PNG data URL 并同样设为模板图。构建脚本 scripts/build-electron.mjs 会复制 electron/icons（含 `trayTemplate.png`、`trayTemplate@2x.png`）。
 - 初始化：`new Tray(icon)`，`setToolTip("NIO Mate")`，立即 `update()`，并每 **30 秒**（`setInterval(update, 30_000)`）刷新状态与菜单。`destroy()` 清除定时器并销毁 tray。
 - 状态（electron/status.ts#readTrayStatus）：
-  - 读取 envFile 中的 `NIO_TRAY_DISPLAY`（解析规则见 `src/lib/tray-display.ts#parseTrayDisplay`；默认 `soc,range`；支持 `soc`、`range`、`actual_range`、`vehicle_state`、`mileage`、`orders`；未知字段忽略；全空回退默认；无数据时标题为 `蔚来`）。
+  - 读取 envFile 中的 `NIO_TRAY_DISPLAY`（解析规则见 `src/lib/tray-display.ts#parseTrayDisplay`；默认 `soc,range`；支持 `soc`、`range`、`actual_range`、`vehicle_state`、`mileage`、`orders`；未知字段忽略；全空回退默认；无数据时标题为空，只显示图标）。
   - 读取 dataDir 下 `vehicle.json`、`last-fetch.json`、`last-fetch-change.json`、`change.json`，生成 `title` 与多行 `tooltip`（含车辆拉取/换电拉取间隔、最近成功/失败时间与错误）。
   - macOS：`tray.setTitle(status.title)`；所有平台：`tray.setToolTip(status.tooltip)`。
 - 菜单项（每次 `update()` 重建）：

@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.4.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.4.1-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -234,11 +234,11 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.4.1
 
 - **新标志**：换成自己设计的 M 形路线标志，不再使用蔚来的标志。网页、浏览器标签页、Mac 应用和菜单栏一起更换；手机把网页添加到主屏幕时也有图标了。
 - **登录页插画**：登录页的蔚来 ES6 照片换成自己画的插画。
-- **菜单栏图标更清楚**：在高清屏幕上不再发虚。
+- **菜单栏**：图标按高清屏幕重新绘制；还没有车况时只显示图标，不再显示“蔚来”两个字。
 
 ### v2.4.0
 
