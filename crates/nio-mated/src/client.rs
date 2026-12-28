@@ -4,7 +4,7 @@
 use crate::vehicle_alerts::enqueue_desktop_notification;
 use axum::body::{to_bytes, Body};
 use axum::extract::{Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
@@ -18,6 +18,19 @@ use tokio::sync::Notify;
 
 pub const ROUTE: &str = "/api/server-connection";
 const BODY_LIMIT: usize = 64 * 1024 * 1024;
+/// The server compresses and marks its answers for the page, not for this process.
+const PASSED_ON: [HeaderName; 4] = [
+    header::ACCEPT,
+    header::ACCEPT_ENCODING,
+    header::CONTENT_TYPE,
+    header::IF_NONE_MATCH,
+];
+const PASSED_BACK: [HeaderName; 4] = [
+    header::CONTENT_TYPE,
+    header::CONTENT_ENCODING,
+    header::CACHE_CONTROL,
+    header::ETAG,
+];
 const NOTICE_INTERVAL: Duration = Duration::from_secs(30);
 /// Alerts missed for longer than this, for example while the Mac slept, are old news.
 const NOTICE_MAX_AGE_MS: i64 = 12 * 60 * 60 * 1000;
@@ -171,7 +184,7 @@ impl Client {
         let mut headers = HeaderMap::new();
         for (name, value) in &parts.headers {
             let own = name.as_str().starts_with("x-");
-            if own || *name == header::ACCEPT || *name == header::CONTENT_TYPE {
+            if own || PASSED_ON.contains(name) {
                 headers.insert(name.clone(), value.clone());
             }
         }
@@ -196,7 +209,7 @@ impl Client {
             return refused(StatusCode::BAD_GATEWAY, &message);
         };
         let status = received.status();
-        let kept = [header::CONTENT_TYPE, header::CACHE_CONTROL].map(|name| {
+        let kept = PASSED_BACK.map(|name| {
             let value = received.headers().get(&name).cloned();
             (name, value)
         });

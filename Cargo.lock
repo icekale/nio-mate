@@ -2382,6 +2382,7 @@ name = "nio-api"
 version = "2.4.1"
 dependencies = [
  "axum",
+ "flate2",
  "http-body-util",
  "nio-auth",
  "nio-core",

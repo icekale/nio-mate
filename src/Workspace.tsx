@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchModelCode } from "./lib/car-plan";
 import { hydrateCardLayout } from "./lib/card-layout";
 import { mapCoordsFromGcj02 } from "./lib/gcj02";
@@ -16,29 +16,38 @@ import { applyUiLook, readUiLook } from "./lib/ui-look";
 import { extractVehicleStatus, isValidGps } from "./lib/vehicle";
 import type { SyncPanelId, SyncTarget } from "./components/SyncControlBar";
 import { RecordTimeline } from "./components/RecordTimeline";
+import { part } from "./lib/part";
 import { fetchMaintenance, fetchStatistics } from "./lib/statistics";
 import { fetchRecentDrives, fetchTimelineData } from "./lib/timeline";
 import { recordedTrips } from "./lib/trip";
 import { pageLabels, type Section } from "../apps/web/nav.js";
 
-const Settings = lazy(() => import("./components/ApiSettings").then(m => ({ default: m.ApiSettings })));
-const Cards = lazy(() => import("./components/DashboardCards").then(m => ({ default: m.DashboardCards })));
-const DispatchView = lazy(() => import("./components/DispatchPage").then(m => ({ default: m.DispatchPage })));
-const Hero = lazy(() => import("./components/VehicleHero").then(m => ({ default: m.VehicleHero })));
-const Trips = lazy(() => import("./components/DailyPathMap").then(m => ({ default: m.DailyPathMap })));
-const Tracks = lazy(() => import("./components/TracksMap").then(m => ({ default: m.TracksMap })));
-const Orders = lazy(() => import("./components/SwapHistory").then(m => ({ default: m.SwapHistory })));
-const Swaps = lazy(() => import("./components/SwapArchivePage").then(m => ({ default: m.SwapArchivePage })));
-const Maintenance = lazy(() => import("./components/MaintenanceRecords").then(m => ({ default: m.MaintenanceRecords })));
-const Statistics = lazy(() => import("./components/Statistics").then(m => ({ default: m.Statistics })));
-const Trends = lazy(() => import("./components/TrendCharts").then(m => ({ default: m.TrendCharts })));
-const Temperatures = lazy(() => import("./components/TemperatureHistory").then(m => ({ default: m.TemperatureHistory })));
-const Battery = lazy(() => import("./components/BatteryPage").then(m => ({ default: m.BatteryPage })));
-const Places = lazy(() => import("./components/PlacesPage").then(m => ({ default: m.PlacesPage })));
-const Journeys = lazy(() => import("./components/JourneysPage").then(m => ({ default: m.JourneysPage })));
-const Achievements = lazy(() => import("./components/AchievementsPage").then(m => ({ default: m.AchievementsPage })));
-const AppUpdate = lazy(() => import("./components/AppUpdatePage").then(m => ({ default: m.AppUpdatePage })));
-const Tasks = lazy(() => import("./components/TaskPanel").then(m => ({ default: m.TaskPanel })));
+const Settings = part(() => import("./components/ApiSettings").then(m => m.ApiSettings));
+const Cards = part(() => import("./components/DashboardCards").then(m => m.DashboardCards));
+const DispatchView = part(() => import("./components/DispatchPage").then(m => m.DispatchPage));
+const Hero = part(() => import("./components/VehicleHero").then(m => m.VehicleHero));
+const Trips = part(() => import("./components/DailyPathMap").then(m => m.DailyPathMap));
+const Tracks = part(() => import("./components/TracksMap").then(m => m.TracksMap));
+const Orders = part(() => import("./components/SwapHistory").then(m => m.SwapHistory));
+const Swaps = part(() => import("./components/SwapArchivePage").then(m => m.SwapArchivePage));
+const Maintenance = part(() => import("./components/MaintenanceRecords").then(m => m.MaintenanceRecords));
+const Statistics = part(() => import("./components/Statistics").then(m => m.Statistics));
+const Trends = part(() => import("./components/TrendCharts").then(m => m.TrendCharts));
+const Temperatures = part(() => import("./components/TemperatureHistory").then(m => m.TemperatureHistory));
+const Battery = part(() => import("./components/BatteryPage").then(m => m.BatteryPage));
+const Places = part(() => import("./components/PlacesPage").then(m => m.PlacesPage));
+const Journeys = part(() => import("./components/JourneysPage").then(m => m.JourneysPage));
+const Achievements = part(() => import("./components/AchievementsPage").then(m => m.AchievementsPage));
+const AppUpdate = part(() => import("./components/AppUpdatePage").then(m => m.AppUpdatePage));
+const Tasks = part(() => import("./components/TaskPanel").then(m => m.TaskPanel));
+
+/** 每个页面用到的部件，和数据同时下载 */
+const parts: Record<Section, { ready: () => Promise<void> }[]> = {
+  dispatch: [DispatchView], details: [Hero, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys],
+  orders: [Orders, Maintenance], swaps: [Swaps], battery: [Battery], stats: [Statistics], trends: [Trends, Temperatures],
+  achievements: [Achievements], checkin: [Settings], tasks: [Tasks], stock: [Settings], sync: [Settings], account: [Settings],
+  app: [AppUpdate],
+};
 
 export const refreshActions = {
   vehicle: { label: "刷新车况", run: triggerServerFetchVehicle },
@@ -108,7 +117,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
   const load = useCallback(async () => {
     const id = ++request.current;
     try {
-      const next = await readSection(section);
+      const [next] = await Promise.all([readSection(section), ...parts[section].map(item => item.ready())]);
       if (request.current === id) setData(next);
     } catch (err) {
       if (request.current === id) setError(err instanceof Error ? err.message : "本地数据读取失败");
@@ -183,54 +192,52 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
     </header>}
     {error && <p className="problem" role="alert">{error}</p>}
     {!data && !error && <p className="muted" role="status">正在读取…</p>}
-    <Suspense fallback={<p className="muted" role="status">正在载入{pageLabels[section]}…</p>}>
-      {section === "details" && data && (status && data.vehicle ? <>
-        {workspaceKey && data.meta?.ok === false && <p className="problem">{data.meta.error}，当前显示上次采样。</p>}
-        {look !== "classic" && <Hero status={status} rawStatus={data.vehicle.data.status} model={data.model} variant={look} power={data.power} busy={busy} onAction={action => {
-          if (action === "change" || action === "vehicle") void refresh(action);
-          else if (action === "token") navigate("account");
-          else if (action === "log") navigate("sync", "log");
-          else navigate("sync");
-        }} />}
-        <Cards data={data.vehicle} address={address} checkin={data.points} journey={data.journey} daily={data.daily}
-          stockWatch={data.stock} stockWatchLoading={checking} onRefreshStockWatch={stockCheck} power={data.power} look={look} />
-      </> : <p className="empty-state">{data.meta?.error || "还没有这辆车的采样，请刷新车况。"}</p>)}
-      {section === "dispatch" && data && <DispatchView stamp={data} />}
-      {section === "trips" && data && <Tracks stamp={data} />}
-      {section === "trips" && data && <Trips history={data.history ?? []} journeys={data.journeys} current={current} />}
-      {section === "timeline" && data && <RecordTimeline items={data.timelineItems} />}
-      {section === "stats" && data?.stats && <Statistics vehicles={data.stats} reload={load} />}
-      {section === "journeys" && data && <Journeys stamp={data} />}
-      {section === "achievements" && data && <Achievements stamp={data} />}
-      {section === "places" && data && <Places stamp={data} />}
-      {section === "swaps" && data && <Swaps stamp={data} />}
-      {section === "battery" && data && <Battery stamp={data} />}
-      {section === "trends" && data && <Trends history={data.history ?? []} dailyHistory={data.days} power={data.power} />}
-      {section === "trends" && data && <Temperatures stamp={data} />}
-      {section === "app" && <AppUpdate />}
-      {section === "tasks" && <Tasks onOpenLog={() => navigate("sync", "log")} />}
-      {isOrders && data && <>
-        {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}
-        {data.maintenance.length > 0 && <Maintenance initial={data.maintenance} />}
-        {data.orders ? <Orders data={data.orders} /> : <p className="empty-state">{workspaceKey ? "点击“刷新订单”" : "点击工具栏的刷新按钮或按 ⌘R"}读取当前账号的服务记录。</p>}
-      </>}
-      {data && initialPanel && <>
-        <Settings standalone={section !== "sync"} initialPanel={initialPanel} onOpenCheckin={() => navigate("checkin")}
-          vehicleMeta={data.meta} changeMeta={data.orderMeta} checkinMeta={data.pointsMeta}
-          lastSyncVehicle={data.meta?.at ?? null} lastSyncChange={data.orderMeta?.at ?? null} lastSyncCheckin={data.pointsMeta?.at}
-          checkinData={data.points} checkinHistory={data.checkinHistory} errorVehicle={null} errorChange={null} stockWatch={data.stock}
-          onTriggerCheckin={async () => { try { await triggerServerFetchCheckin(); } finally { await load(); } }}
-          onQuickAuthDone={load}
-          onStockWatchPollSecChange={async sec => {
-            const stock = await saveStockWatchPollSec(sec);
-            if (stock) setData(prev => prev && { ...prev, stock });
-          }}
-          onSaveStockWatchAuth={async auth => {
-            const stock = await saveStockWatchAuth(auth);
-            if (stock) setData(prev => prev && { ...prev, stock });
-            return !!stock;
-          }} />
-      </>}
-    </Suspense>
+    {section === "details" && data && (status && data.vehicle ? <>
+      {workspaceKey && data.meta?.ok === false && <p className="problem">{data.meta.error}，当前显示上次采样。</p>}
+      {look !== "classic" && <Hero status={status} rawStatus={data.vehicle.data.status} model={data.model} variant={look} power={data.power} busy={busy} onAction={action => {
+        if (action === "change" || action === "vehicle") void refresh(action);
+        else if (action === "token") navigate("account");
+        else if (action === "log") navigate("sync", "log");
+        else navigate("sync");
+      }} />}
+      <Cards data={data.vehicle} address={address} checkin={data.points} journey={data.journey} daily={data.daily}
+        stockWatch={data.stock} stockWatchLoading={checking} onRefreshStockWatch={stockCheck} power={data.power} look={look} />
+    </> : <p className="empty-state">{data.meta?.error || "还没有这辆车的采样，请刷新车况。"}</p>)}
+    {section === "dispatch" && data && <DispatchView stamp={data} />}
+    {section === "trips" && data && <Tracks stamp={data} />}
+    {section === "trips" && data && <Trips history={data.history ?? []} journeys={data.journeys} current={current} />}
+    {section === "timeline" && data && <RecordTimeline items={data.timelineItems} />}
+    {section === "stats" && data?.stats && <Statistics vehicles={data.stats} reload={load} />}
+    {section === "journeys" && data && <Journeys stamp={data} />}
+    {section === "achievements" && data && <Achievements stamp={data} />}
+    {section === "places" && data && <Places stamp={data} />}
+    {section === "swaps" && data && <Swaps stamp={data} />}
+    {section === "battery" && data && <Battery stamp={data} />}
+    {section === "trends" && data && <Trends history={data.history ?? []} dailyHistory={data.days} power={data.power} />}
+    {section === "trends" && data && <Temperatures stamp={data} />}
+    {section === "app" && data && <AppUpdate />}
+    {section === "tasks" && data && <Tasks onOpenLog={() => navigate("sync", "log")} />}
+    {isOrders && data && <>
+      {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}
+      {data.maintenance.length > 0 && <Maintenance initial={data.maintenance} />}
+      {data.orders ? <Orders data={data.orders} /> : <p className="empty-state">{workspaceKey ? "点击“刷新订单”" : "点击工具栏的刷新按钮或按 ⌘R"}读取当前账号的服务记录。</p>}
+    </>}
+    {data && initialPanel && <>
+      <Settings standalone={section !== "sync"} initialPanel={initialPanel} onOpenCheckin={() => navigate("checkin")}
+        vehicleMeta={data.meta} changeMeta={data.orderMeta} checkinMeta={data.pointsMeta}
+        lastSyncVehicle={data.meta?.at ?? null} lastSyncChange={data.orderMeta?.at ?? null} lastSyncCheckin={data.pointsMeta?.at}
+        checkinData={data.points} checkinHistory={data.checkinHistory} errorVehicle={null} errorChange={null} stockWatch={data.stock}
+        onTriggerCheckin={async () => { try { await triggerServerFetchCheckin(); } finally { await load(); } }}
+        onQuickAuthDone={load}
+        onStockWatchPollSecChange={async sec => {
+          const stock = await saveStockWatchPollSec(sec);
+          if (stock) setData(prev => prev && { ...prev, stock });
+        }}
+        onSaveStockWatchAuth={async auth => {
+          const stock = await saveStockWatchAuth(auth);
+          if (stock) setData(prev => prev && { ...prev, stock });
+          return !!stock;
+        }} />
+    </>}
   </div>;
 }

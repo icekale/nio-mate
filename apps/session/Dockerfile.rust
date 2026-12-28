@@ -21,7 +21,7 @@ COPY crates/ crates/
 COPY src-tauri/Cargo.toml src-tauri/build.rs src-tauri/
 RUN mkdir -p src-tauri/src && touch src-tauri/src/main.rs
 COPY docs/contracts/sqlite.ddl.sql docs/contracts/sqlite.ddl.sql
-RUN cargo build --release --locked -p nio-mated && cargo build --release --locked -p nio-store --bin scope-migrate
+RUN cargo build --release --locked -p nio-mated
 
 FROM alpine:3.23
 RUN apk add --no-cache tzdata \
@@ -34,6 +34,5 @@ USER dash
 COPY apps/web/ ./web/
 COPY --from=web /out/ ./
 COPY --from=rustbuild /src/target/release/nio-mated /app/nio-mated
-COPY --from=rustbuild /src/target/release/scope-migrate /app/scope-migrate
 ENV TZ=Asia/Shanghai NIO_WEB_DIR=/app/web NIO_DATA_DIR=/data NIO_KEYS_DIR=/keys NIO_PORT=17861
 CMD ["/app/nio-mated"]

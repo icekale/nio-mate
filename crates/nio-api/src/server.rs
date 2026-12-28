@@ -1,3 +1,4 @@
+use crate::delivery::{named_by_content, Browser, ASK_FIRST, KEEP};
 use crate::guards::{
     auth_cookie_header, cookie_header_value, local_request_for_port, login_csp, login_page,
     may_access, module_csp, page_csp, password_matches, same_origin, AuthFailures, PORT,
@@ -233,12 +234,12 @@ fn serve_static(state: &AppState, path: &str) -> Response {
                     module_csp().parse().unwrap(),
                 );
             }
-            if mime.starts_with("image/") {
-                response.headers_mut().insert(
-                    header::CACHE_CONTROL,
-                    "private, max-age=86400".parse().unwrap(),
-                );
-            }
+            let cache = if named_by_content(path) {
+                KEEP
+            } else {
+                ASK_FIRST
+            };
+            response.headers_mut().insert(header::CACHE_CONTROL, cache);
             response
         }
         Err(_) => reply(StatusCode::NOT_FOUND, json!({})),
@@ -288,6 +289,7 @@ async fn handle_request(State(state): State<Arc<AppState>>, request: Request<Bod
     let auth_required = !web_password.trim().is_empty();
     let login_view = auth_required && method == Method::GET && !url.starts_with("/api/");
     let host_header = host_of(&headers).unwrap_or("127.0.0.1:17861").to_string();
+    let browser = Browser::of(&headers);
 
     let mut response = route(
         &state,
@@ -304,7 +306,6 @@ async fn handle_request(State(state): State<Arc<AppState>>, request: Request<Bod
     )
     .await;
     let out_headers = response.headers_mut();
-    out_headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
     out_headers.insert("x-content-type-options", "nosniff".parse().unwrap());
     out_headers.insert(
         header::REFERRER_POLICY,
@@ -322,7 +323,7 @@ async fn handle_request(State(state): State<Arc<AppState>>, request: Request<Bod
             page_csp(&host_header).parse().unwrap(),
         );
     }
-    response
+    browser.deliver(response).await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -608,11 +609,17 @@ async fn handle_workspace(
         scope,
     };
     let out = state.workspace.serve(req).await;
+    let picture = method == Method::GET && out.content_type.starts_with("image/");
     let mut response = (
         StatusCode::from_u16(out.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
         out.body,
     )
         .into_response();
+    if picture {
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, ASK_FIRST);
+    }
     response
         .headers_mut()
         .insert(header::CONTENT_TYPE, out.content_type.parse().unwrap());
