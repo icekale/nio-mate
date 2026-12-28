@@ -1,6 +1,7 @@
 //! Desktop widgets: small windows that stay on the desktop, above the icons and below every other
-//! window. One shows the cars, one controls NIO Radio; each has its own switch and place. They belong to this app instead of WidgetKit, because macOS 27 registered an
-//! ad-hoc signed widget extension but never loaded it, and this app has no Apple signature.
+//! window. One shows the cars, one controls NIO Radio; each has its own switch and place. They
+//! belong to this app instead of WidgetKit, because macOS 27 registered an ad-hoc signed widget
+//! extension but never loaded it, and this app has no Apple signature.
 //!
 //! `<data_dir>/widget.json` and `radio-widget.json` keep whether it is on, where the user put it
 //! and which car it shows. The pages (`src/DesktopWidget.tsx`, `src/RadioWidget.tsx`) cannot keep
