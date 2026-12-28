@@ -1,22 +1,21 @@
-//! Shared desktop state: local server port, bridge event queues, the tray panel and the widgets.
+//! Shared desktop state: local server port, the windows, the tray panel and the widgets.
 
-use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
-use serde_json::Value;
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager};
 
 pub struct Inner {
     pub port: u16,
     pub web_dir: PathBuf,
     pub data_dir: PathBuf,
-    pub main_events: VecDeque<Value>,
-    pub tray_events: VecDeque<Value>,
     pub quitting: AtomicBool,
 }
 
 pub struct AppState {
+    pub app: OnceLock<AppHandle>,
     pub panel: crate::tray::PanelController,
     pub widget: crate::widget::WidgetController,
     pub radio_widget: crate::widget::WidgetController,
@@ -29,6 +28,7 @@ pub struct AppState {
 impl AppState {
     pub fn new(port: u16, web_dir: PathBuf, data_dir: PathBuf) -> Self {
         Self {
+            app: OnceLock::new(),
             panel: crate::tray::PanelController::new(),
             widget: Default::default(),
             radio_widget: Default::default(),
@@ -38,8 +38,6 @@ impl AppState {
                 port,
                 web_dir,
                 data_dir,
-                main_events: VecDeque::new(),
-                tray_events: VecDeque::new(),
                 quitting: AtomicBool::new(false),
             }),
         }
@@ -53,32 +51,31 @@ impl AppState {
         self.inner.lock().unwrap().data_dir.clone()
     }
 
-    pub fn push_main_event(&self, event: Value) {
-        let mut inner = self.inner.lock().unwrap();
-        inner.main_events.push_back(event);
-        while inner.main_events.len() > 200 {
-            inner.main_events.pop_front();
+    fn tell_main(&self, script: &str) {
+        if let Some(main) = self
+            .app
+            .get()
+            .and_then(|app| app.get_webview_window("main"))
+        {
+            let _ = main.eval(script);
         }
     }
 
-    /// For the menu-bar panel, which asks for its events; the widget is told right away.
-    pub fn push_tray_event(&self, event: Value) {
+    /// Every window reads its data again. They are told instead of asking, so that nothing runs
+    /// while nothing happens.
+    pub fn data_updated(&self) {
         self.widget.refresh();
-        let mut inner = self.inner.lock().unwrap();
-        inner.tray_events.push_back(event);
-        while inner.tray_events.len() > 50 {
-            inner.tray_events.pop_front();
-        }
+        self.panel
+            .eval("window.nioTrayRefresh && window.nioTrayRefresh()");
+        self.tell_main("window.nioDataUpdated && window.nioDataUpdated()");
     }
 
-    pub fn take_events(&self, scope: &str) -> Vec<Value> {
-        let mut inner = self.inner.lock().unwrap();
-        let queue = if scope == "tray" {
-            &mut inner.tray_events
-        } else {
-            &mut inner.main_events
-        };
-        queue.drain(..).collect()
+    /// The main window goes to a page, or does what a menu item says.
+    pub fn send_command(&self, command: &str) {
+        let command = json!(command);
+        self.tell_main(&format!(
+            "window.nioCommand && window.nioCommand({command})"
+        ));
     }
 
     pub fn is_quitting(&self) -> bool {

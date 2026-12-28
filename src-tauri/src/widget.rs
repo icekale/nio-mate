@@ -108,7 +108,7 @@ impl WidgetController {
     }
 
     pub fn refresh(&self) {
-        self.eval("window.nioWidgetRefresh && window.nioWidgetRefresh()");
+        self.eval("window.nioTrayRefresh && window.nioTrayRefresh()");
     }
 
     pub fn eval(&self, script: &str) {

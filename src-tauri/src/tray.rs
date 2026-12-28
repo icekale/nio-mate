@@ -1062,8 +1062,7 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
                             Ok(()) => eprintln!("[tray] refresh requested"),
                             Err(err) => eprintln!("[tray] refresh failed: {err}"),
                         }
-                        state_clone.push_tray_event(json!({"type": "refresh"}));
-                        state_clone.push_main_event(json!({"type": "dataUpdated"}));
+                        state_clone.data_updated();
                     });
                 }
                 MENU_QUIT_ID => {

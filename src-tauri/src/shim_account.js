@@ -17,25 +17,14 @@
   var commandListeners = new Set();
   var dataListeners = new Set();
 
-  function poll() {
-    invoke("bridge_poll")
-      .then(function (events) {
-        (events || []).forEach(function (event) {
-          if (!event) return;
-          if (event.type === "command" && event.payload) {
-            commandListeners.forEach(function (cb) {
-              try { cb(event.payload.command, event.payload.selection); } catch (e) { console.error(e); }
-            });
-          } else if (event.type === "dataUpdated") {
-            dataListeners.forEach(function (cb) {
-              try { cb(); } catch (e) { console.error(e); }
-            });
-          }
-        });
-      })
-      .catch(function () {})
-      .then(function () { setTimeout(poll, 300); });
+  function tell(listeners, value) {
+    listeners.forEach(function (cb) {
+      try { cb(value); } catch (e) { console.error(e); }
+    });
   }
+  // The app calls these when there is something new.
+  window.nioCommand = function (command) { tell(commandListeners, command); };
+  window.nioDataUpdated = function () { tell(dataListeners); };
 
   var bridge = {
     onCommand: function (cb) {
@@ -57,5 +46,4 @@
     radioShown: function (place, on) { return invoke("radio_shown", { place: place, on: on }); }
   };
   Object.defineProperty(window, "nioAccount", { value: bridge, configurable: true });
-  poll();
 })();
