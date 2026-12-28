@@ -1,10 +1,10 @@
-//! Desktop widget: a small window that stays on the desktop, above the icons and below every
-//! other window. It belongs to this app instead of WidgetKit, because macOS 27 registered an
+//! Desktop widgets: small windows that stay on the desktop, above the icons and below every other
+//! window. One shows the cars, one controls NIO Radio; each has its own switch and place. They belong to this app instead of WidgetKit, because macOS 27 registered an
 //! ad-hoc signed widget extension but never loaded it, and this app has no Apple signature.
 //!
-//! `<data_dir>/widget.json` keeps whether it is on, where the user put it and which car it shows.
-//! The page (`src/DesktopWidget.tsx`) cannot keep that itself: its storage belongs to the port,
-//! which changes when 17659 is taken.
+//! `<data_dir>/widget.json` and `radio-widget.json` keep whether it is on, where the user put it
+//! and which car it shows. The pages (`src/DesktopWidget.tsx`, `src/RadioWidget.tsx`) cannot keep
+//! that themselves: their storage belongs to the port, which changes when 17659 is taken.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -24,10 +24,9 @@ use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial, NSVisualEffectStat
 use crate::state::AppState;
 use crate::tray::{ns_window_ptr, run_on_main_sync, VIBRANCY_RADIUS};
 
-pub const LABEL: &str = "widget";
-const TOGGLE_ID: &str = "widget:toggle";
 /// Distance from the top left corner of the screen until the user moves the widget.
 const MARGIN: f64 = 20.0;
+const SMALL: f64 = 170.0;
 const DESKTOP_ICON_LEVEL_KEY: i32 = 18;
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -43,8 +42,56 @@ type Corner = (f64, f64);
 struct Saved {
     on: bool,
     corner: Option<Corner>,
-    /// `current`, `all` or the id of a car.
+    /// `current`, `all` or the id of a car; for the radio `player` without the list of programmes.
     shows: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kind {
+    Cars,
+    Radio,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 2] = [Kind::Cars, Kind::Radio];
+
+    /// The label of the window, and what the ids of its menu items start with.
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Cars => "widget",
+            Kind::Radio => "radio-widget",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Cars => "桌面小组件",
+            Kind::Radio => "NIO Radio 小组件",
+        }
+    }
+
+    /// The top edge until the user moves it: the radio starts below the cars.
+    fn first_top(self) -> f64 {
+        match self {
+            Kind::Cars => MARGIN,
+            Kind::Radio => MARGIN + SMALL + MARGIN,
+        }
+    }
+
+    pub fn of(label: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|kind| kind.label() == label)
+    }
+
+    fn toggle_id(self) -> String {
+        format!("{}:toggle", self.label())
+    }
+
+    fn controller(self, state: &AppState) -> &WidgetController {
+        match self {
+            Kind::Cars => &state.widget,
+            Kind::Radio => &state.radio_widget,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -63,31 +110,35 @@ impl WidgetController {
         self.eval("window.nioWidgetRefresh && window.nioWidgetRefresh()");
     }
 
-    fn eval(&self, script: &str) {
+    pub fn eval(&self, script: &str) {
         if let Some(window) = self.window.lock().unwrap().as_ref() {
             let _ = window.eval(script);
         }
     }
 }
 
-pub fn menu_item(app: &AppHandle) -> tauri::Result<CheckMenuItem<tauri::Wry>> {
-    CheckMenuItemBuilder::with_id(TOGGLE_ID, "桌面小组件").build(app)
+pub fn menu_item(app: &AppHandle, kind: Kind) -> tauri::Result<CheckMenuItem<tauri::Wry>> {
+    CheckMenuItemBuilder::with_id(kind.toggle_id(), kind.name()).build(app)
 }
 
-fn file(state: &AppState) -> PathBuf {
-    state.data_dir().join("widget.json")
+fn file(state: &AppState, kind: Kind) -> PathBuf {
+    state.data_dir().join(format!("{}.json", kind.label()))
 }
 
-fn load(state: &AppState) -> Saved {
-    std::fs::read(file(state))
+fn load(state: &AppState, kind: Kind) -> Saved {
+    std::fs::read(file(state, kind))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
 }
 
-fn save(state: &AppState, saved: Saved) {
+pub fn is_on(state: &AppState, kind: Kind) -> bool {
+    load(state, kind).on
+}
+
+fn save(state: &AppState, kind: Kind, saved: Saved) {
     let bytes = serde_json::to_vec(&saved).unwrap_or_default();
-    if nio_auth::write_private_atomic(&file(state), &bytes).is_err() {
+    if nio_auth::write_private_atomic(&file(state, kind), &bytes).is_err() {
         eprintln!("[desktop] 小组件设置保存失败");
     }
 }
@@ -106,36 +157,57 @@ pub fn setup(app: &AppHandle) {
         .flatten()
     {
         if let MenuItemKind::Submenu(menu) = item {
-            if let Some(MenuItemKind::Check(check)) = menu.get(TOGGLE_ID) {
-                state.widget.add_check(check);
+            for kind in Kind::ALL {
+                if let Some(MenuItemKind::Check(check)) = menu.get(&kind.toggle_id()) {
+                    kind.controller(&state).add_check(check);
+                }
             }
         }
     }
-    apply(app, load(&state).on);
+    for kind in Kind::ALL {
+        apply(app, kind, is_on(&state, kind));
+    }
 }
 
-fn save_shows(state: &AppState, id: &str) {
+fn save_shows(state: &AppState, kind: Kind, id: &str) {
     let shows = Some(id.to_string());
     save(
         state,
+        kind,
         Saved {
             shows,
-            ..load(state)
+            ..load(state, kind)
         },
     );
 }
 
-fn set_on(app: &AppHandle, on: bool) {
+fn show(app: &AppHandle, kind: Kind, id: &str) {
     let state = state(app);
-    save(&state, Saved { on, ..load(&state) });
-    apply(app, on);
+    save_shows(&state, kind, id);
+    let script = format!("window.nioWidgetShow({})", json!(id));
+    kind.controller(&state).eval(&script);
 }
 
-fn apply(app: &AppHandle, on: bool) {
+pub fn set_on(app: &AppHandle, kind: Kind, on: bool) {
     let state = state(app);
-    let open = state.widget.window.lock().unwrap().take();
+    let saved = Saved {
+        on,
+        ..load(&state, kind)
+    };
+    save(&state, kind, saved);
+    apply(app, kind, on);
+    if kind == Kind::Radio {
+        // The panel plays the sound, and stops once nothing is left to control it with.
+        state.panel.tell_radio(&state);
+    }
+}
+
+fn apply(app: &AppHandle, kind: Kind, on: bool) {
+    let state = state(app);
+    let controller = kind.controller(&state);
+    let open = controller.window.lock().unwrap().take();
     let next = match (on, open) {
-        (true, None) => create(app, state.port(), load(&state).shows)
+        (true, None) => create(app, kind, &state)
             .map_err(|err| eprintln!("[desktop] 桌面小组件打不开: {err}"))
             .ok(),
         (false, Some(window)) => {
@@ -145,22 +217,31 @@ fn apply(app: &AppHandle, on: bool) {
         (_, same) => same,
     };
     let shown = next.is_some();
-    *state.widget.window.lock().unwrap() = next;
-    for check in state.widget.checks.lock().unwrap().iter() {
+    *controller.window.lock().unwrap() = next;
+    for check in controller.checks.lock().unwrap().iter() {
         let _ = check.set_checked(shown);
     }
 }
 
 /// Stays hidden until the page knows its size.
-fn create(app: &AppHandle, port: u16, shows: Option<String>) -> Result<WebviewWindow, String> {
-    let url: tauri::Url = format!("http://127.0.0.1:{port}/tray.html?widget")
+fn create(app: &AppHandle, kind: Kind, state: &AppState) -> Result<WebviewWindow, String> {
+    let label = kind.label();
+    let port = state.port();
+    let shows = json!(load(state, kind).shows);
+    let mut start = format!("window.nioWidgetShows = {shows};");
+    if kind == Kind::Radio {
+        // Kept until the page takes over.
+        let now = state.radio.lock().unwrap();
+        start += &format!("window.nioRadioNow = {now}; window.nioRadioTell = now => {{ window.nioRadioNow = now; }};");
+    }
+    let url: tauri::Url = format!("http://127.0.0.1:{port}/tray.html?{label}")
         .parse()
         .map_err(|e| format!("invalid widget url: {e}"))?;
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(url))
-        .title("NIO Mate 桌面小组件")
+    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+        .title(format!("NIO Mate {}", kind.name()))
         .initialization_script(include_str!("shim_tray.js"))
-        .initialization_script(format!("window.nioWidgetShows = {};", json!(shows)))
-        .inner_size(170.0, 170.0)
+        .initialization_script(start)
+        .inner_size(SMALL, SMALL)
         .resizable(false)
         .decorations(false)
         .transparent(true)
@@ -208,9 +289,10 @@ fn overlap(a: NSRect, b: NSRect) -> f64 {
     width.max(0.0) * height.max(0.0)
 }
 
-/// Where the widget goes: at its corner, moved fully onto the screen it covers most. In the top
-/// left corner of the first screen when it has no corner yet or its screen is gone.
-fn fit(corner: Option<Corner>, size: NSSize, screens: &[NSRect]) -> NSRect {
+/// Where the widget goes: at its corner, moved fully onto the screen it covers most. At the left
+/// edge of the first screen, `top` from its upper edge, when it has no corner yet or its screen is
+/// gone.
+fn fit(corner: Option<Corner>, size: NSSize, screens: &[NSRect], top: f64) -> NSRect {
     let at = |(left, top): Corner| NSRect::new(NSPoint::new(left, top - size.height), size);
     let wanted = corner.map(at).and_then(|rect| {
         let screen = screens
@@ -240,19 +322,19 @@ fn fit(corner: Option<Corner>, size: NSSize, screens: &[NSRect]) -> NSRect {
         }
         (None, Some(first)) => at((
             first.origin.x + MARGIN,
-            first.origin.y + first.size.height - MARGIN,
+            first.origin.y + first.size.height - top,
         )),
         (None, None) => at(corner.unwrap_or_default()),
     }
 }
 
 /// Puts the widget where it belongs, in its new size if it has one, and shows it.
-fn place(app: &AppHandle, size: Option<NSSize>) -> Result<(), String> {
+fn place(app: &AppHandle, kind: Kind, size: Option<NSSize>) -> Result<(), String> {
     let state = state(app);
-    let Some(window) = state.widget.window.lock().unwrap().clone() else {
+    let Some(window) = kind.controller(&state).window.lock().unwrap().clone() else {
         return Ok(());
     };
-    let corner = load(&state).corner;
+    let corner = load(&state, kind).corner;
     run_on_main_sync(app, move || -> Result<(), String> {
         let main = MainThreadMarker::new().ok_or("not on the main thread")?;
         let ns_window: &NSWindow = unsafe { &*ns_window_ptr(&window)? };
@@ -264,7 +346,8 @@ fn place(app: &AppHandle, size: Option<NSSize>) -> Result<(), String> {
             .map(|screen| screen.visibleFrame())
             .collect();
         let frame = ns_window.frame();
-        let next = fit(corner, size.unwrap_or(frame.size), &screens);
+        let size = size.unwrap_or(frame.size);
+        let next = fit(corner, size, &screens, kind.first_top());
         if next != frame {
             ns_window.setFrame_display(next, true);
         }
@@ -282,13 +365,15 @@ fn dragging() -> bool {
 /// Back onto a screen after displays were connected, removed or changed.
 pub fn keep_on_screen(app: &AppHandle) {
     if !dragging() {
-        let _ = place(app, None);
+        for kind in Kind::ALL {
+            let _ = place(app, kind, None);
+        }
     }
 }
 
 /// macOS moves the window while the button is down and does not tell the page when it is
 /// released, so that is watched here.
-fn drag(app: &AppHandle, window: &WebviewWindow) -> Result<(), String> {
+fn drag(app: &AppHandle, kind: Kind, window: &WebviewWindow) -> Result<(), String> {
     window.start_dragging().map_err(|e| e.to_string())?;
     let app = app.clone();
     let window = window.clone();
@@ -306,12 +391,13 @@ fn drag(app: &AppHandle, window: &WebviewWindow) -> Result<(), String> {
             let corner = Some(corner);
             save(
                 &state,
+                kind,
                 Saved {
                     corner,
-                    ..load(&state)
+                    ..load(&state, kind)
                 },
             );
-            let _ = place(&app, None);
+            let _ = place(&app, kind, None);
         }
     });
     Ok(())
@@ -324,26 +410,37 @@ struct Choice {
     checked: bool,
 }
 
-fn popup(app: &AppHandle, window: &WebviewWindow, choices: Vec<Choice>) -> tauri::Result<()> {
+fn popup(
+    app: &AppHandle,
+    kind: Kind,
+    window: &WebviewWindow,
+    choices: Vec<Choice>,
+) -> tauri::Result<()> {
     let mut menu = MenuBuilder::new(app);
+    if kind == Kind::Radio {
+        menu = menu.text("radio-widget:open", "打开完整版").separator();
+    }
     for choice in &choices {
-        let item =
-            CheckMenuItemBuilder::with_id(format!("widget:show:{}", choice.id), &choice.label)
-                .checked(choice.checked)
-                .build(app)?;
+        let item = CheckMenuItemBuilder::with_id(
+            format!("{}:show:{}", kind.label(), choice.id),
+            &choice.label,
+        )
+        .checked(choice.checked)
+        .build(app)?;
         menu = menu.item(&item);
     }
     if !choices.is_empty() {
         menu = menu.separator();
     }
-    menu.text("widget:off", "移除小组件")
+    menu.text(format!("{}:off", kind.label()), "移除小组件")
         .build()?
         .popup(window.as_ref().window())
 }
 
-/// Actions only the widget page has; `None` for the ones it shares with the menu-bar panel.
+/// Actions only the widget pages have; `None` for the ones they share with the menu-bar panel.
 pub fn invoke(
     app: &AppHandle,
+    kind: Kind,
     window: &WebviewWindow,
     action: &str,
     payload: &Option<Value>,
@@ -352,28 +449,28 @@ pub fn invoke(
     let done = match action {
         "widget-size" => serde_json::from_value::<(f64, f64)>(payload)
             .map_err(|e| e.to_string())
-            .and_then(|(width, height)| place(app, Some(NSSize::new(width, height)))),
-        "widget-drag" => drag(app, window),
+            .and_then(|(width, height)| place(app, kind, Some(NSSize::new(width, height)))),
+        "widget-drag" => drag(app, kind, window),
+        "widget-show" => serde_json::from_value::<String>(payload)
+            .map(|id| show(app, kind, &id))
+            .map_err(|e| e.to_string()),
         "widget-menu" => serde_json::from_value(payload)
             .map_err(|e| e.to_string())
-            .and_then(|choices| popup(app, window, choices).map_err(|e| e.to_string())),
+            .and_then(|choices| popup(app, kind, window, choices).map_err(|e| e.to_string())),
         _ => return None,
     };
     Some(done.map(|()| json!({"ok": true})))
 }
 
-/// `command` is the id of the menu item without `widget:`.
-pub fn handle_menu(app: &AppHandle, command: &str) {
+/// `command` is the id of the menu item without the label of the widget.
+pub fn handle_menu(app: &AppHandle, kind: Kind, command: &str) {
     match command {
-        "toggle" => set_on(app, !load(&state(app)).on),
-        "off" => set_on(app, false),
+        "toggle" => set_on(app, kind, !is_on(&state(app), kind)),
+        "off" => set_on(app, kind, false),
+        "open" => crate::commands::open_radio(),
         _ => {
             if let Some(id) = command.strip_prefix("show:") {
-                let state = state(app);
-                save_shows(&state, id);
-                state
-                    .widget
-                    .eval(&format!("window.nioWidgetShow({})", json!(id)));
+                show(app, kind, id);
             }
         }
     }
@@ -398,13 +495,15 @@ mod tests {
         )
         .unwrap();
         let state = AppState::new(0, dir.clone(), dir.clone());
-        save_shows(&state, "all");
+        save_shows(&state, Kind::Cars, "all");
         let expected = Saved {
             on: true,
             corner: Some((20.0, 900.0)),
             shows: Some("all".into()),
         };
-        assert_eq!(load(&state), expected);
+        assert_eq!(load(&state, Kind::Cars), expected);
+        // The radio has its own switch and place.
+        assert_eq!(load(&state, Kind::Radio), Saved::default());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -418,23 +517,31 @@ mod tests {
         let wide = NSSize::new(364.0, 170.0);
 
         // No place yet: top left of the first screen.
-        assert_eq!(fit(None, small, &screens), rect(20.0, 685.0, 170.0, 170.0));
         assert_eq!(
-            fit(Some((1700.0, 900.0)), small, &screens),
+            fit(None, small, &screens, 20.0),
+            rect(20.0, 685.0, 170.0, 170.0)
+        );
+        assert_eq!(
+            fit(Some((1700.0, 900.0)), small, &screens, 20.0),
             rect(1700.0, 730.0, 170.0, 170.0)
         );
         // Growing keeps the top left corner, unless that would leave the screen.
         assert_eq!(
-            fit(Some((1700.0, 900.0)), wide, &screens),
+            fit(Some((1700.0, 900.0)), wide, &screens, 20.0),
             rect(1700.0, 730.0, 364.0, 170.0)
         );
         assert_eq!(
-            fit(Some((3200.0, 1100.0)), wide, &screens),
+            fit(Some((3200.0, 1100.0)), wide, &screens, 20.0),
             rect(2996.0, 885.0, 364.0, 170.0)
+        );
+        // The radio starts below the cars.
+        assert_eq!(
+            fit(None, small, &screens, Kind::Radio.first_top()),
+            rect(20.0, 495.0, 170.0, 170.0)
         );
         // The second display is gone.
         assert_eq!(
-            fit(Some((1700.0, 900.0)), small, &screens[..1]),
+            fit(Some((1700.0, 900.0)), small, &screens[..1], 20.0),
             rect(20.0, 685.0, 170.0, 170.0)
         );
     }

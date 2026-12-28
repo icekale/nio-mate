@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useState } from "react";
 import { trayCars, trayRelativeTime, widgetCars } from "./lib/tray-panel";
 import { useTray } from "./lib/use-tray";
+import { useWidget } from "./lib/use-widget";
 import { CarTile } from "./components/TrayCar";
 
 const bridge = window.nioTray!;
@@ -8,17 +9,8 @@ const bridge = window.nioTray!;
 export function DesktopWidget() {
   const { board, problem, now } = useTray(bridge);
   const [shown, setShown] = useState(window.nioWidgetShows ?? "current");
-  const box = useRef<HTMLDivElement>(null);
-  const pressed = useRef<{ x: number; y: number } | null>(null);
-  const dragged = useRef(false);
-
-  useEffect(() => {
-    window.nioWidgetShow = setShown;
-    const el = box.current!;
-    const observer = new ResizeObserver(() => bridge.widgetSize(el.offsetWidth, el.offsetHeight));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+  const widget = useWidget(bridge);
+  useEffect(() => { window.nioWidgetShow = setShown; }, []);
 
   const all = trayCars(board);
   const current = board?.account.vehicleId ?? null;
@@ -32,20 +24,9 @@ export function DesktopWidget() {
     bridge.open();
     if (id !== current) void bridge.selectCar(id);
   };
-  /** 按住移动才算拖动；窗口由系统移动，松手时页面仍会收到一次点击，要忽略 */
-  const move = (event: PointerEvent) => {
-    const from = pressed.current;
-    if (!from || Math.hypot(event.screenX - from.x, event.screenY - from.y) < 4) return;
-    pressed.current = null;
-    dragged.current = true;
-    bridge.widgetDrag();
-  };
 
-  return <div ref={box} className={"widget" + (board && problem ? " stale" : "")} data-count={Math.min(cars.length, 3)}
-    onContextMenu={event => { event.preventDefault(); menu(); }}
-    onPointerDown={event => { dragged.current = false; pressed.current = event.button === 0 ? { x: event.screenX, y: event.screenY } : null; }}
-    onClickCapture={event => { if (dragged.current) event.stopPropagation(); }}
-    onPointerMove={move} onPointerUp={() => { pressed.current = null; }}>
+  return <div {...widget} className={"widget" + (board && problem ? " stale" : "")} data-count={Math.min(cars.length, 3)}
+    onContextMenu={event => { event.preventDefault(); menu(); }}>
     {cars.map(item => <CarTile key={item.car.id} {...item} onSelect={() => open(item.car.id)}
       title={`${item.car.name}，${problem ? "暂时读不到新数据，" : ""}${trayRelativeTime(item.at, now)}读取`} />)}
     {!cars.length && (board || problem) && <button className="widget-empty" onClick={() => bridge.open(problem === "offline" ? undefined : "account")}>

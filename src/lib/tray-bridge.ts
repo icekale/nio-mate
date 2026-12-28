@@ -1,3 +1,4 @@
+import type { RadioCommand, RadioNow, RadioShown } from "./radio";
 import type { TrayDashboard } from "./tray-panel";
 
 export interface TrayActionResult {
@@ -17,10 +18,18 @@ export interface TrayBridge {
   onRefresh(callback: () => void): () => void;
   /** 记住面板显示一辆还是全部车辆 */
   showAll(all: boolean): void;
+  /** 小组件控制面板里的播放器 */
+  radio(command: RadioCommand): void;
+  /** 面板的播放器告诉小组件现在的节目 */
+  radioState(now: RadioNow): void;
+  /** 在浏览器里打开 NIO Radio 完整版 */
+  radioOpen(): void;
   /** 以下只有桌面小组件使用 */
   widgetSize(width: number, height: number): void;
   widgetDrag(): void;
   widgetMenu(choices: { id: string; label: string; checked: boolean }[]): void;
+  /** 与在右键菜单里选一项相同：由壳层记住，再调用 nioWidgetShow */
+  widgetShow(id: string): void;
 }
 
 declare global {
@@ -28,10 +37,17 @@ declare global {
     nioTray?: TrayBridge;
     /** 面板打开时是否显示全部车辆，由壳层保存 */
     nioTrayAll?: boolean;
-    /** 小组件打开时显示哪辆车，由壳层保存 */
+    /** 小组件打开时显示什么，由壳层保存：哪辆车，或电台的 list（带节目单）和 player */
     nioWidgetShows?: string | null;
-    /** 小组件右键菜单选了显示哪辆车 */
+    /** 小组件右键菜单选了显示什么 */
     nioWidgetShow?: (id: string) => void;
+    /** 电台显示在哪里，由壳层保存；改动时调用 nioRadioShow */
+    nioRadioShown?: RadioShown;
+    nioRadioShow?: (shown: RadioShown) => void;
+    nioRadioDo?: (command: RadioCommand) => void;
+    /** 小组件显示的节目；改动时调用 nioRadioTell */
+    nioRadioNow?: RadioNow | null;
+    nioRadioTell?: (now: RadioNow) => void;
   }
 }
 

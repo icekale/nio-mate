@@ -310,6 +310,7 @@ fn main() {
             commands::account_send_code,
             commands::account_native_login,
             commands::tray_invoke,
+            commands::radio_shown,
             commands::smoke_report,
         ])
         .menu(menu::build_menu)
@@ -405,7 +406,8 @@ fn main() {
                 .remote(format!("http://127.0.0.1:{port}"))
                 .window("main")
                 .window("panel")
-                .window(widget::LABEL)
+                .window(widget::Kind::Cars.label())
+                .window(widget::Kind::Radio.label())
                 .permission("core:default")
                 .permission("default");
             app.add_capability(capability)

@@ -153,6 +153,11 @@ pub fn page_csp(host_header: &str) -> String {
     )
 }
 
+/// The menu-bar panel plays NIO Radio, and its desktop widget shows the covers.
+pub fn tray_csp() -> &'static str {
+    "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.nio.com; media-src https://*.nio.com; connect-src 'self' https://gateway-front-external.nio.com"
+}
+
 pub fn module_csp() -> &'static str {
     "default-src 'self'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.is.autonavi.com; connect-src 'self'"
 }

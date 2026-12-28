@@ -1,7 +1,7 @@
 use crate::delivery::{named_by_content, Browser, ASK_FIRST, KEEP};
 use crate::guards::{
     auth_cookie_header, cookie_header_value, local_request_for_port, login_csp, login_page,
-    may_access, module_csp, page_csp, password_matches, same_origin, AuthFailures, PORT,
+    may_access, module_csp, page_csp, password_matches, same_origin, tray_csp, AuthFailures, PORT,
 };
 use crate::session::{is_session_route, Phase, SessionCore};
 use axum::body::{to_bytes, Body};
@@ -233,6 +233,11 @@ fn serve_static(state: &AppState, path: &str) -> Response {
                     header::CONTENT_SECURITY_POLICY,
                     module_csp().parse().unwrap(),
                 );
+            }
+            if path == "/tray.html" {
+                response
+                    .headers_mut()
+                    .insert(header::CONTENT_SECURITY_POLICY, tray_csp().parse().unwrap());
             }
             let cache = if named_by_content(path) {
                 KEEP

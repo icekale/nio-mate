@@ -1,3 +1,4 @@
+import type { RadioShown } from "./radio";
 export interface NioCar {
   id: string;
   name: string;
@@ -55,6 +56,8 @@ export interface AccountBridge {
   sendLoginCode(input: { mobile: string; countryCode?: string; captcha?: NioCaptcha }): Promise<NioCodeResult>;
   /** 原生登录：验证码或密码登录 */
   nativeLogin(input: NioNativeLoginInput): Promise<AccountStatus>;
+  /** NIO Radio 显示在哪里；带参数时先改再返回 */
+  radioShown(place?: keyof RadioShown, on?: boolean): Promise<RadioShown>;
 }
 
 declare global {
