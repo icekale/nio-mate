@@ -1,6 +1,6 @@
 //! Asks NIO what it calls the software versions of the cars and when it released them. The
-//! request names the car and the version, but carries no login. The release notes themselves are
-//! only served to clients with a certificate of NIO's, so they are not fetched.
+//! request names the car and the version, but carries no login. The release notes it links to are
+//! only served to clients with a certificate of NIO's; `announcements` finds the public ones.
 
 use nio_fetch::{signed_public_get, HttpRequest, Transport};
 use nio_store::releases::Package;

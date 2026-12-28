@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod alert_rules;
+mod announcements;
 pub mod blackbox;
 pub mod car_images;
 pub mod change;

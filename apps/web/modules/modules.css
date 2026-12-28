@@ -714,6 +714,8 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
 .release-note.empty { color: var(--secondary); font-size: .8125rem; }
 .release-note summary { line-height: 26px; }
 .release-note h4 { margin: 12px 0 4px; font-size: .875rem; }
+.release-note h5 { margin: 10px 0 4px; font-size: .8125rem; }
+.release-note h6 { margin: 6px 0 2px; color: var(--secondary); font-size: .75rem; }
 .release-note p { margin: 6px 0; }
 .release-note ul { margin: 4px 0; padding-left: 1.25em; list-style: disc; }
 .release-note li + li { margin-top: 4px; }

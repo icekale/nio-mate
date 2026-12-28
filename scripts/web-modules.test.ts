@@ -561,6 +561,13 @@ test("粘贴的更新内容分成标题和条目", () => {
   ]);
   assert.deepEqual(noteBlocks("本次更新带来多项优化。"), [{ kind: "text", text: "本次更新带来多项优化。" }]);
   assert.deepEqual(noteBlocks(null), []);
+  // 自动读取的公告：标题分级，标题下的说明不当成条目
+  assert.deepEqual(noteBlocks("# 智能座舱\n全维度智能\n### 新增\n• 3档跟车距离"), [
+    { kind: "heading", text: "智能座舱", level: 1 },
+    { kind: "text", text: "全维度智能" },
+    { kind: "heading", text: "新增", level: 3 },
+    { kind: "item", text: "3档跟车距离" },
+  ]);
 });
 
 test("电量最多显示一位小数，没有读数时显示横线", () => {
