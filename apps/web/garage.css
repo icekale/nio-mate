@@ -8,7 +8,8 @@
 .topbar { display: flex; align-items: center; gap: var(--gap-l); min-height: 64px; }
 .wordmark { display: flex; flex: none; align-items: center; gap: var(--gap-s); min-height: 44px; color: var(--text); font-size: 1.125rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .wordmark:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 4px; }
-.wordmark img { filter: brightness(0) saturate(100%) invert(5%) sepia(64%) saturate(1766%) hue-rotate(201deg); }
+#dashboard .logo { width: 30px; height: auto; }
+.wordmark .logo circle { fill: #e88a00; }
 #open-account { flex: none; font-size: var(--caption-size); white-space: nowrap; }
 #vehicles { display: flex; flex: 0 1 auto; gap: 2px; min-width: 0; margin-left: auto; padding: 3px; overflow-x: auto; scrollbar-width: none; border-radius: 14px; background: rgb(5 11 39 / 5%); }
 #dashboard #vehicles button { flex: none; gap: 6px; min-height: 40px; padding: 0 12px 0 8px; border-radius: 11px; font-size: var(--caption-size); }
@@ -86,7 +87,7 @@
 @media (max-width: 760px) {
   #dashboard { --title-size: 1.75rem; --metric-size: 2.25rem; }
   .topbar { flex-wrap: wrap; gap: 0 var(--gap-s); padding-top: var(--gap-xs); }
-  .wordmark img { width: 26px; height: auto; }
+  #dashboard .logo { width: 26px; }
   #vehicles { margin-left: 0; flex: 1; justify-content: safe center; background: none; padding: 0; }
   #dashboard #vehicles button { min-height: 44px; }
   #dashboard #vehicles:has(button:only-child) + #open-account { margin-left: auto; }

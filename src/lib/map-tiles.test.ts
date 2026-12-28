@@ -10,9 +10,11 @@ test("maps load without a key and put the car where NIO reported it", () => {
   // security rules, and both must allow the tiles.
   const rules = fs.readFileSync(new URL("../../crates/nio-api/src/guards.rs", import.meta.url), "utf8");
   const host = new URL(MAP_TILES.url.replace("{s}", MAP_TILES.subdomains[0])).hostname;
-  const images = rules.match(/img-src[^;]*/g) ?? [];
-  assert.ok(host.endsWith(".is.autonavi.com") && images.length === 2);
-  for (const rule of images) assert.ok(rule.includes("https://*.is.autonavi.com"), rule);
+  assert.ok(host.endsWith(".is.autonavi.com"));
+  for (const page of ["page_csp", "module_csp"]) {
+    const images = rules.split(`pub fn ${page}(`)[1]?.split("\n}\n")[0].match(/img-src[^;]*/)?.[0] ?? "";
+    assert.ok(images.includes("https://*.is.autonavi.com"), page);
+  }
 
   // NIO reports GCJ-02, the database keeps WGS-84, Gaode draws GCJ-02 again.
   const [lat, lng] = [36.651, 117.12];

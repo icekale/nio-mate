@@ -3,9 +3,11 @@
 body { margin: 0; font: var(--body-size)/1.6 var(--font); color: var(--text); background: var(--surface); }
 ::selection { background: var(--brand); color: var(--text); }
 #signin { display: grid; min-height: 100svh; grid-template-columns: 52% 1fr; }
-.scene { position: relative; background: var(--brand-ink); }
-.scene > img { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: 50% 48%; }
-.scene::after { content: ''; position: absolute; inset: 0 0 65%; background: linear-gradient(#050b2785, transparent); }
+.scene { position: relative; background: #14213d; }
+.scene > img { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; }
+.logo { flex: none; width: 31px; height: auto; }
+.logo path { fill: none; stroke: currentColor; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+.logo circle { fill: #ffad33; stroke: none; }
 .brand { position: absolute; z-index: 1; top: var(--gap-2xl); left: 7%; color: var(--surface); display: flex; align-items: center; gap: var(--gap-m); font-size: 1.25rem; font-weight: 500; }
 #panel { padding: var(--gap-2xl) 12%; text-align: left; display: grid; grid-template-rows: 1fr auto; }
 .content { width: min(100%, 385px); margin: auto; }
@@ -45,7 +47,7 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) {
   #signin { grid-template-columns: 1fr; grid-template-rows: min(48svh, 95vw) 1fr; }
   .brand { left: var(--gap-l); top: var(--gap-xl); font-size: 1.0625rem; gap: var(--gap-s); }
-  .brand img { width: 26px; height: auto; }
+  .logo { width: 26px; }
   #panel { padding: var(--gap-xl) var(--gap-xl) max(var(--gap-l), env(safe-area-inset-bottom)); }
   h1 { font-size: 1.625rem; }
   .actions { margin-top: var(--gap-xl); }

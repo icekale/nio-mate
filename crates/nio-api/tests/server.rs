@@ -257,6 +257,29 @@ async fn password_mode_gates_api_and_sets_auth_cookie() {
 
     let res = app.clone().oneshot(req("GET", "/", &[], "")).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
+    let page = body_text(res).await;
+    assert!(page.contains("访问密码"));
+
+    // The icons of that page are public, everything else still leads to the page itself.
+    for (icon, kind) in [
+        ("icon.svg", "image/svg+xml"),
+        ("apple-touch-icon.png", "image/png"),
+    ] {
+        std::fs::write(root.join("web").join(icon), "icon").unwrap();
+        assert!(page.contains(&format!("href=\"/{icon}\"")));
+        let res = app
+            .clone()
+            .oneshot(req("GET", &format!("/{icon}"), &[], ""))
+            .await
+            .unwrap();
+        assert_eq!(res.headers()[header::CONTENT_TYPE], kind);
+        assert_eq!(body_text(res).await, "icon");
+    }
+    let res = app
+        .clone()
+        .oneshot(req("GET", "/app.js", &[], ""))
+        .await
+        .unwrap();
     assert!(body_text(res).await.contains("访问密码"));
 
     let res = app
