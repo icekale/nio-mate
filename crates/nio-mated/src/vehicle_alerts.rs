@@ -3,7 +3,6 @@ use crate::push::Channel;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 /// Vehicle alert rules ported from `scripts/vehicle-alerts.ts`: low SOC, unlocked,
 /// charge complete, tyre pressure / temperature.
@@ -70,8 +69,7 @@ impl AlertConfig {
 
 /// Minimal `config.env` parser (KEY=VALUE, optional quotes) for alert/webhook settings.
 pub fn read_env_file(path: &Path) -> BTreeMap<String, String> {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
-    crate::workspace::parse_env_file(&text)
+    crate::workspace::parse_env_file(&crate::workspace::env_text(path))
         .into_iter()
         .filter_map(|(key, value)| Some((key, value.as_str()?.to_string())))
         .collect()
@@ -369,7 +367,14 @@ pub(crate) fn dispatch(
         enqueue_desktop_notification(queue, &shown, body, "vehicle", now);
     }
     let message = (shown.as_str(), body, "vehicle");
-    crate::push::post(&options.push, Duration::ZERO, message, now, |_| ());
+    crate::push::post(
+        &options.push,
+        &options.rules,
+        Some(data_dir),
+        message,
+        now,
+        || (),
+    );
     crate::fetch_log::append(
         data_dir,
         "vehicle",
@@ -388,34 +393,9 @@ pub(crate) fn enqueue_desktop_notification(
     tag: &str,
     now: i64,
 ) -> Option<i64> {
-    let lock = file.with_extension("json.lock");
-    for _ in 0..50 {
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&lock)
-        {
-            Ok(_) => {
-                let result = enqueue_desktop_notification_locked(file, title, body, tag, now);
-                let _ = std::fs::remove_file(&lock);
-                return result;
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            Err(_) => return None,
-        }
-    }
-    None
-}
-
-fn enqueue_desktop_notification_locked(
-    file: &Path,
-    title: &str,
-    body: &str,
-    tag: &str,
-    now: i64,
-) -> Option<i64> {
+    // Only this process writes the queue. A lock file would stay behind when the app is killed.
+    static QUEUE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = QUEUE.lock().unwrap_or_else(|err| err.into_inner());
     let mut queue: Vec<Value> = std::fs::read_to_string(file)
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
@@ -759,6 +739,18 @@ mod tests {
         );
         let lark = notification_payload("https://open.larksuite.cn/hook", "T", "B", "vehicle", 1);
         assert_eq!(lark["msg_type"], "text");
+    }
+
+    #[test]
+    fn a_leftover_lock_file_does_not_stop_the_notifications() {
+        let dir = temp_dir("lock");
+        let queue = dir.join("queue.json");
+        std::fs::write(dir.join("queue.json.lock"), "").unwrap();
+        for id in 1..=2 {
+            let added = enqueue_desktop_notification(&queue, "T", "B", "vehicle", 1);
+            assert_eq!(added, Some(id));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

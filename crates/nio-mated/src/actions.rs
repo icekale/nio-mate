@@ -178,13 +178,15 @@ pub fn finish_check(
         Ok(()) => finish(state, ""),
         Err(err) if err.kind == NioErrorKind::Auth => {
             finish_failed_check(state, true, "登录已失效，请重新登录", now);
-            tell_login_expired(config, profile, now);
+            let account = state.core.lock().unwrap().session.account().cloned();
+            let car = account.and_then(|account| account.login.vehicle_id);
+            tell_login_expired(config, profile, car.as_deref(), now);
         }
         Err(err) => finish_failed_check(state, false, &err.message, now),
     }
 }
 
-fn tell_login_expired(config: &DaemonConfig, profile: &str, now: i64) {
+fn tell_login_expired(config: &DaemonConfig, profile: &str, car: Option<&str>, now: i64) {
     const TITLE: &str = "蔚来登录需要重新验证";
     const BODY: &str = "登录已失效，请打开看板重新登录。";
     let env = crate::change::job_env(&crate::fetch::env_file_path(config, profile));
@@ -192,7 +194,8 @@ fn tell_login_expired(config: &DaemonConfig, profile: &str, now: i64) {
     let queue = env.get("NIO_DESKTOP_NOTIFY_FILE").map(PathBuf::from);
     let queue = queue.unwrap_or_else(|| db_dir.join(nio_api::NOTICES_FILE));
     crate::vehicle_alerts::enqueue_desktop_notification(&queue, TITLE, BODY, "session", now);
-    crate::checkin::notify_webhook(&env, &db_dir, TITLE, BODY, "session", now);
+    let (_, log_dir) = crate::fetch::account_dirs(&db_dir, profile, car);
+    crate::checkin::notify_webhook(&env, &db_dir, &log_dir, TITLE, BODY, "session", now);
 }
 
 /// Checks whether the login still works when its `nextAt` is due.

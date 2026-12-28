@@ -1007,26 +1007,26 @@ pub fn radio_checkin_auto_enabled(env: &BTreeMap<String, String>) -> bool {
 pub fn notify_webhook(
     env: &BTreeMap<String, String>,
     db_dir: &Path,
+    log_dir: &Path,
     title: &str,
     body: &str,
     tag: &str,
     now: i64,
 ) {
     // Without a login nothing is recorded any more, so that is always told, and at once.
-    let mut wait = 0;
+    let mut rules = crate::alert_rules::AlertRules::default();
     if tag != "session" {
-        let rules = crate::alert_rules::AlertRules::from_lookup(|key| env.get(key).cloned());
+        rules = crate::alert_rules::AlertRules::from_lookup(|key| env.get(key).cloned());
         if !rules.wants("rewards") {
             return;
         }
-        wait = rules.quiet_ms(now);
     }
     let channels = crate::push::channels(|key| env.get(key).cloned());
-    let wait = Duration::from_millis(wait as u64);
     let db_dir = db_dir.to_path_buf();
     let record = [tag, title, body].map(str::to_string);
-    crate::push::post(&channels, wait, (title, body, tag), now, move |taken| {
-        if let (true, Ok(store)) = (taken, Store::open_data_dir(&db_dir)) {
+    let message = (title, body, tag);
+    crate::push::post(&channels, &rules, Some(log_dir), message, now, move || {
+        if let Ok(store) = Store::open_data_dir(&db_dir) {
             let [tag, title, body] = &record;
             let _ = store.record_notification_to_db(tag, title, body, now);
         }
@@ -1090,6 +1090,7 @@ pub async fn run_radio_step_with<T: Transport>(
                 notify_webhook(
                     &job.env,
                     &job.db_dir,
+                    &job.data_dir,
                     "NIO Radio 收听签到成功",
                     &format!("连续 {} 天", result.continuous_days),
                     "checkin",
@@ -1100,6 +1101,7 @@ pub async fn run_radio_step_with<T: Transport>(
                 notify_webhook(
                     &job.env,
                     &job.db_dir,
+                    &job.data_dir,
                     "NIO Radio 奖励已领取",
                     name,
                     "checkin",
@@ -1110,6 +1112,7 @@ pub async fn run_radio_step_with<T: Transport>(
                 notify_webhook(
                     &job.env,
                     &job.db_dir,
+                    &job.data_dir,
                     "NIO Radio 自动签到失败",
                     &result.errors.join("；"),
                     "checkin",
@@ -1133,6 +1136,7 @@ pub async fn run_radio_step_with<T: Transport>(
                 notify_webhook(
                     &job.env,
                     &job.db_dir,
+                    &job.data_dir,
                     "NIO Radio 自动签到失败",
                     &message,
                     "checkin",

@@ -505,23 +505,15 @@ fn month_key(ms: i64) -> String {
 // ---------------------------------------------------------------- env handling
 
 fn read_env(env_file: &Path) -> Map<String, Value> {
-    crate::workspace::parse_env_file(&std::fs::read_to_string(env_file).unwrap_or_default())
+    crate::workspace::parse_env_file(&crate::workspace::env_text(env_file))
 }
 
-fn save_env(env_file: &Path, updates: &BTreeMap<String, String>) {
+fn save_env(env_file: &Path, updates: BTreeMap<String, String>) -> Result<(), String> {
     if updates.is_empty() {
-        return;
+        return Ok(());
     }
-    let content = std::fs::read_to_string(env_file).unwrap_or_default();
-    let map: Map<String, Value> = updates
-        .iter()
-        .map(|(k, v)| (k.clone(), Value::String(v.clone())))
-        .collect();
-    let next = crate::workspace::apply_env_updates(&content, &map);
-    if let Some(parent) = env_file.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = nio_auth::write_private_atomic(env_file, next.as_bytes());
+    let updates = updates.into_iter().map(|(k, v)| (k, Value::String(v)));
+    crate::workspace::update_env_file(env_file, &updates.collect())
 }
 
 fn checkin_token_set(current: &Map<String, Value>) -> bool {
@@ -767,7 +759,9 @@ pub fn apply_quick_auth(input: &str, ctx: &QuickAuthContext) -> QuickAuthResult 
         updated.push("换电订单改为翻到底".to_string());
     }
 
-    save_env(&ctx.env_file, &updates);
+    if let Err(error) = save_env(&ctx.env_file, updates) {
+        return QuickAuthResult::fail(vec![error]);
+    }
 
     let power = if entries.is_empty() {
         None
@@ -866,7 +860,9 @@ pub fn apply_slot_auth(
         ));
     }
 
-    save_env(&ctx.env_file, &updates);
+    if let Err(error) = save_env(&ctx.env_file, updates) {
+        return QuickAuthResult::fail(vec![error]);
+    }
 
     QuickAuthResult {
         ok: true,

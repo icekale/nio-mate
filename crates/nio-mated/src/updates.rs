@@ -146,7 +146,7 @@ pub fn tell(data_dir: &Path, options: &DispatchOptions, now: i64) {
         enqueue_desktop_notification(queue, &title, &body, "update", now);
     }
     let message = (title.as_str(), body.as_str(), "update");
-    crate::push::post(&options.push, Duration::ZERO, message, now, |_| ());
+    crate::push::post(&options.push, &options.rules, None, message, now, || ());
 }
 
 pub async fn run(config: DaemonConfig, state: Arc<AppState>, client: Option<Arc<Client>>) {

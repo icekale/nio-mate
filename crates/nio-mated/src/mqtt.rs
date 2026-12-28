@@ -1,7 +1,7 @@
 //! Publishes every car to an MQTT broker, for Home Assistant and similar tools.
 //! Topics and payloads: `docs/contracts/mqtt.md`.
 
-use crate::workspace::parse_env_file;
+use crate::workspace::{env_text, parse_env_file};
 use nio_api::AppState;
 use nio_auth::{sha256_hex, vehicle_key, NioCar};
 use nio_core::{match_geofence, state_of_position, GeofenceRecord, VehicleLogPosition};
@@ -658,7 +658,7 @@ pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
             let file = fixed.map(PathBuf::from);
             let file =
                 file.unwrap_or_else(|| data_dir.join("profiles").join(profile).join("config.env"));
-            let saved = parse_env_file(&std::fs::read_to_string(file).unwrap_or_default());
+            let saved = parse_env_file(&env_text(&file));
             Settings::from_lookup(|key| {
                 let value = saved.get(key).and_then(Value::as_str).map(str::to_string);
                 value.or_else(|| std::env::var(key).ok())
