@@ -229,9 +229,16 @@ npm run dev
 - 车辆数据格式与错误分类参考 [genelee26/ha-nio](https://github.com/genelee26/ha-nio)。
 - 车辆列表与只读车况请求参考 [geek981108/hang_nio_to_death](https://github.com/geek981108/hang_nio_to_death)。
 - 官网会话与签到响应参考 [daeryou1/nio-checkin-generic](https://github.com/daeryou1/nio-checkin-generic) 和 [xubeihua/nio-loon-sign](https://github.com/xubeihua/nio-loon-sign)。
-- 车辆配图优先使用蔚来为每辆车返回的图片，颜色和轮圈与实车一致；没有图片时使用蔚来公开的车型示意图，颜色与配置以实车为准。[官网车型图](https://www.nio.cn/) · [蔚来标志](https://www.nio.cn/cdn-static/mynio/nextjs/images/icons/nio-logo-white.svg) · [ES6 登录页背景](https://cdn-public.nio.com/www-nio-cn/admin-file-upload/2/2026-04-02/3a47c6/top-hero-mobile.jpg)
+- 车辆配图优先使用蔚来为每辆车返回的图片，颜色和轮圈与实车一致；没有图片时使用蔚来公开的车型示意图，颜色与配置以实车为准。[官网车型图](https://www.nio.cn/)
+- 应用标志和登录页插画由本项目自行绘制。
 
 ## 更新日志
+
+### 未发布
+
+- **新标志**：换成自己设计的 M 形路线标志，不再使用蔚来的标志。网页、浏览器标签页、Mac 应用和菜单栏一起更换；手机把网页添加到主屏幕时也有图标了。
+- **登录页插画**：登录页的蔚来 ES6 照片换成自己画的插画。
+- **菜单栏图标更清楚**：在高清屏幕上不再发虚。
 
 ### v2.4.0
 

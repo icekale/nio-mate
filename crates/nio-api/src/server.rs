@@ -368,6 +368,11 @@ async fn route(
         return handle_auth_login(state, client, &headers, body, web_password).await;
     }
 
+    // The password page shows them, and phones fetch the home screen icon without the cookie.
+    if method == Method::GET && matches!(path.as_str(), "/icon.svg" | "/apple-touch-icon.png") {
+        return serve_static(state, &path);
+    }
+
     let cookie = cookie_of(&headers).map(str::to_string);
     if auth_required && !may_access(cookie.as_deref(), web_password) {
         if path.starts_with("/api/") {

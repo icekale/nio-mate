@@ -86,7 +86,9 @@ pub const MENU_LABEL_QUIT: &str = "Quit";
 pub const TRAY_TOOLTIP: &str = "NIO Mate";
 /// macOS menu-bar title with no data (`buildTrayTitle` default in `electron/status.ts`).
 pub const TRAY_TITLE: &str = "蔚来";
-pub const TRAY_ICON_SIZE: u32 = 18;
+/// Two pixels per point: an icon taller than the menu bar is drawn 22 points high.
+pub const TRAY_ICON_WIDTH: u32 = 36;
+pub const TRAY_ICON_HEIGHT: u32 = 44;
 /// Same corner as `#root` in `src/tray.css`.
 pub const VIBRANCY_RADIUS: f64 = 20.0;
 /// `window_vibrancy::NS_VIEW_TAG_BLUR_VIEW` (window-vibrancy 0.9.0, macos/vibrancy.rs).
@@ -98,43 +100,40 @@ pub const VIBRANCY_MATERIAL_POPOVER: isize = 6;
 // Template icon (raw RGBA generated in code)
 // ---------------------------------------------------------------------------------------------
 
-/// 18×18 template icon: an "N" monogram. Template images use only the alpha channel on macOS
-/// (the system recolours the glyph for light/dark menu bars), so RGB is white and alpha is the
-/// glyph coverage.
-pub fn template_icon_rgba(size: u32) -> Vec<u8> {
-    let mut rgba = vec![0u8; (size as usize) * (size as usize) * 4];
-    for y in 0..size {
-        for x in 0..size {
-            let alpha = glyph_alpha(x as f32 + 0.5, y as f32 + 0.5, size as f32);
-            let idx = ((y as usize) * (size as usize) + (x as usize)) * 4;
-            rgba[idx] = 255;
-            rgba[idx + 1] = 255;
-            rgba[idx + 2] = 255;
-            rgba[idx + 3] = alpha;
+/// The logo for the menu bar. macOS only uses the alpha channel of a template image and
+/// recolours it for light and dark menu bars, so RGB is white and alpha is the coverage.
+pub fn template_icon_rgba() -> Vec<u8> {
+    let mut rgba = Vec::with_capacity((TRAY_ICON_WIDTH * TRAY_ICON_HEIGHT * 4) as usize);
+    for y in 0..TRAY_ICON_HEIGHT {
+        for x in 0..TRAY_ICON_WIDTH {
+            rgba.extend([255, 255, 255, logo_alpha(x as f32 + 0.5, y as f32 + 0.5)]);
         }
     }
     rgba
 }
 
-/// Coverage of the "N" glyph on an 18×18 design grid, scaled to `size`.
-fn glyph_alpha(px: f32, py: f32, size: f32) -> u8 {
-    let s = size / 18.0;
-    let x = px / s;
-    let y = py / s;
-    // Left and right stems.
-    let stems =
-        (3.0..=15.0).contains(&y) && ((3.0..=5.6).contains(&x) || (12.4..=15.0).contains(&x));
-    // Diagonal stroke from (5.2, 3.8) to (12.8, 14.2).
-    let (ax, ay, bx, by) = (5.2_f32, 3.8_f32, 12.8_f32, 14.2_f32);
-    let (vx, vy) = (bx - ax, by - ay);
-    let t = (((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy)).clamp(0.0, 1.0);
-    let (qx, qy) = (ax + t * vx, ay + t * vy);
-    let diagonal = (x - qx).powi(2) + (y - qy).powi(2) <= 1.3_f32.powi(2);
-    if stems || diagonal {
-        255
-    } else {
-        0
-    }
+/// Coverage of one pixel by the shapes of `apps/web/icon.svg`, in the units of that drawing.
+fn logo_alpha(px: f32, py: f32) -> u8 {
+    const PIXELS_PER_UNIT: f32 = 0.6;
+    const CENTER: (f32, f32) = (32.5, 33.8);
+    const ROUTE: [(f32, f32); 5] = [
+        (14.0, 49.0),
+        (14.0, 18.0),
+        (32.0, 37.0),
+        (50.0, 18.0),
+        (50.0, 32.0),
+    ];
+    let x = (px - TRAY_ICON_WIDTH as f32 / 2.0) / PIXELS_PER_UNIT + CENTER.0;
+    let y = (py - TRAY_ICON_HEIGHT as f32 / 2.0) / PIXELS_PER_UNIT + CENTER.1;
+    let route = ROUTE.windows(2).map(|ends| {
+        let ((ax, ay), (bx, by)) = (ends[0], ends[1]);
+        let (vx, vy) = (bx - ax, by - ay);
+        let t = (((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy)).clamp(0.0, 1.0);
+        (x - ax - t * vx).hypot(y - ay - t * vy) - 4.5
+    });
+    let dot = (x - 50.0).hypot(y - 48.5) - 5.6;
+    let outside = route.fold(dot, f32::min);
+    ((0.5 - outside * PIXELS_PER_UNIT).clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -943,7 +942,7 @@ impl PanelController {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrayInfo {
     pub id: String,
-    pub icon_size: u32,
+    pub icon_size: (u32, u32),
     pub icon_template: bool,
     pub icon_template_error: Option<String>,
     pub tooltip: String,
@@ -980,11 +979,7 @@ fn local_post(port: u16, path: &str) -> Result<(), String> {
 /// Build the menu-bar tray icon: template icon (raw RGBA), tooltip + title, right-click menu
 /// (Show/Hide Panel + Quit), left-click toggles the panel using `TrayIconEvent::Click.rect`.
 pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, String> {
-    let icon = Image::new_owned(
-        template_icon_rgba(TRAY_ICON_SIZE),
-        TRAY_ICON_SIZE,
-        TRAY_ICON_SIZE,
-    );
+    let icon = Image::new_owned(template_icon_rgba(), TRAY_ICON_WIDTH, TRAY_ICON_HEIGHT);
     let toggle_item = MenuItem::with_id(app, MENU_TOGGLE_ID, MENU_LABEL_SHOW, true, None::<&str>)
         .map_err(|e| format!("menu toggle item: {e}"))?;
     let refresh_item = MenuItem::with_id(
@@ -1130,7 +1125,7 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
 
     Ok(TrayInfo {
         id: TRAY_ID.to_string(),
-        icon_size: TRAY_ICON_SIZE,
+        icon_size: (TRAY_ICON_WIDTH, TRAY_ICON_HEIGHT),
         icon_template,
         icon_template_error,
         tooltip: TRAY_TOOLTIP.to_string(),
@@ -1282,8 +1277,9 @@ mod tests {
 
     #[test]
     fn template_icon_is_rgba_with_glyph_and_transparent_background() {
-        let rgba = template_icon_rgba(TRAY_ICON_SIZE);
-        assert_eq!(rgba.len(), (TRAY_ICON_SIZE * TRAY_ICON_SIZE * 4) as usize);
+        let rgba = template_icon_rgba();
+        let pixels = (TRAY_ICON_WIDTH * TRAY_ICON_HEIGHT) as usize;
+        assert_eq!(rgba.len(), pixels * 4);
         // Corner is transparent; RGB is white.
         assert_eq!(&rgba[0..4], &[255, 255, 255, 0]);
         let opaque = rgba
@@ -1292,8 +1288,8 @@ mod tests {
             .iter()
             .filter(|p| p[3] == 255)
             .count();
-        assert!(opaque > 30, "expected an opaque N glyph, got {opaque} px");
-        assert!(opaque < (TRAY_ICON_SIZE * TRAY_ICON_SIZE) as usize);
+        assert!(opaque > 200, "expected an opaque logo, got {opaque} px");
+        assert!(opaque < pixels / 2);
         // Every pixel is white RGB.
         assert!(rgba
             .as_chunks::<4>()

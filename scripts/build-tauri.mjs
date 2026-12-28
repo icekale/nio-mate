@@ -8,6 +8,8 @@ const resources = path.join(root, "src-tauri", "resources");
 const dist = path.join(root, "dist");
 const loginDist = path.join(root, "src-tauri", "dist");
 
+// Emptied first, or files from an earlier build end up in the app.
+fs.rmSync(resources, { recursive: true, force: true });
 fs.mkdirSync(resources, { recursive: true });
 // Always built again: pages left over from an earlier build once ended up in the app unnoticed.
 execFileSync("npx", ["vite", "build", "--logLevel", "error"], { cwd: root, stdio: "inherit" });
@@ -24,15 +26,6 @@ for (const name of ["login.html", "login.css", "login.js"]) {
   fs.copyFileSync(path.join(loginDist, name), path.join(dist, name));
 }
 const webOut = path.join(resources, "web");
-fs.rmSync(webOut, { recursive: true, force: true });
 fs.cpSync(dist, webOut, { recursive: true });
-
-// 3. Keep the native tray icon in resources for the bundler.
-const trayIconDir = path.join(resources, "icons");
-fs.mkdirSync(trayIconDir, { recursive: true });
-for (const name of ["trayTemplate.png", "trayTemplate@2x.png"]) {
-  const src = path.join(root, "src-tauri", "icons", name);
-  if (fs.existsSync(src)) fs.copyFileSync(src, path.join(trayIconDir, name));
-}
 
 console.log("Tauri resources ready:", resources);
