@@ -241,6 +241,16 @@ async fn stale_checkin_is_ignored_and_welfare_fills_fallback() {
     assert_eq!(board["checkin"]["welfareError"], "partial");
     assert_eq!(board["checkin"]["welfareAt"], now);
 
+    // Checked in elsewhere after the daily query: the later welfare check knows better.
+    std::fs::write(
+        f.base.join("checkin.json"),
+        json!({"checked_in": false, "continuous_days": 2, "run_day": today}).to_string(),
+    )
+    .unwrap();
+    let board = tray(&f.ws, no_scope()).await;
+    assert_eq!(board["checkin"]["checkedIn"], true);
+    assert_eq!(board["checkin"]["continuousDays"], 3);
+
     // Welfare recorded on another day must not count as today's checkin.
     let stale_at = now - 2 * 86_400_000;
     std::fs::remove_file(f.base.join("checkin.json")).unwrap();
