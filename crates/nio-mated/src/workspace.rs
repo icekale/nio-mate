@@ -166,7 +166,6 @@ const VEHICLE_ENV_KEYS: &[&str] = &[
     "NIO_MYSTERY_BOX_BLACKBOX",
     "NIO_MYSTERY_BOX_APPVER",
     "NIO_MYSTERY_BOX_DEVICE_ID",
-    "NIO_NOTIFY_WEBHOOK",
     "NIO_CHECKIN_API_URL",
     "NIO_CHECKIN_ACCESS_TOKEN",
     "NIO_VEHICLE_STATUS_URL",
@@ -196,7 +195,13 @@ const MQTT_ENV_KEYS: &[&str] = &[
     "NIO_MQTT_DISCOVERY_PREFIX",
     "NIO_MQTT_PUBLISH_SEC",
 ];
-const ALERT_ENV_KEYS: &[&str] = &["NIO_ALERT_OFF", "NIO_ALERT_QUIET"];
+const ALERT_ENV_KEYS: &[&str] = &[
+    "NIO_ALERT_OFF",
+    "NIO_ALERT_QUIET",
+    "NIO_NOTIFY_WEBHOOK",
+    "NIO_TELEGRAM_BOT_TOKEN",
+    "NIO_TELEGRAM_CHAT_ID",
+];
 /// Just below what the server accepts as a request body.
 const MAX_BACKUP_BYTES: usize = 64_000_000;
 const MASKED: &str = "••••••••";
@@ -1382,6 +1387,23 @@ impl DaemonWorkspace {
         (account_dir, data_dir)
     }
 
+    fn monthly_report_job(&self, request: &WorkspaceRequest) -> crate::monthly_report::Job {
+        let env = crate::change::job_env(&self.env_file_for(request));
+        let (account_dir, _) = self.account_and_data_dirs(request);
+        let scope = request.scope.clone().unwrap_or_default();
+        let cars = scope.cars.into_iter().map(|car| (car.id, car.name));
+        crate::monthly_report::Job {
+            db_dir: self.data_dir.clone(),
+            account_dir,
+            profile: scope.profile,
+            vehicle_id: scope.vehicle_id,
+            cars: cars.collect(),
+            options: crate::vehicle_alerts::DispatchOptions::from_lookup(|key| {
+                env.get(key).cloned()
+            }),
+        }
+    }
+
     fn welfare_job(&self, request: &WorkspaceRequest) -> crate::welfare::WelfareJob {
         let login = request.scope.as_ref().and_then(|scope| scope.login.clone());
         let (account_dir, data_dir) = self.account_and_data_dirs(request);
@@ -1955,6 +1977,18 @@ impl WorkspaceHandler for DaemonWorkspace {
         }
         if let Some(response) = self.handle_stock_watch(&request) {
             return Box::pin(async move { response });
+        }
+        if request.path == "/api/monthly-report" {
+            let job = self.monthly_report_job(&request);
+            return Box::pin(async move {
+                if request.method != "POST" {
+                    return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+                }
+                match crate::monthly_report::send_now(&job, now_ms()).await {
+                    Ok(body) => json_response(200, body),
+                    Err(error) => json_response(400, json!({"ok": false, "error": error})),
+                }
+            });
         }
         if request.path == "/api/welfare" || request.path == "/api/welfare/refresh" {
             let is_snapshot = request.path == "/api/welfare";

@@ -27,7 +27,6 @@ export type VehicleEnv = {
   NIO_MYSTERY_BOX_BLACKBOX: string;
   NIO_MYSTERY_BOX_APPVER: string;
   NIO_MYSTERY_BOX_DEVICE_ID: string;
-  NIO_NOTIFY_WEBHOOK: string;
   NIO_CHECKIN_API_URL: string;
   NIO_CHECKIN_ACCESS_TOKEN: string;
   NIO_VEHICLE_STATUS_URL: string;
@@ -73,6 +72,9 @@ export type AlertEnv = {
   NIO_ALERT_OFF: string;
   /** 免打扰时段，例如 23:00-07:00；留空表示没有 */
   NIO_ALERT_QUIET: string;
+  NIO_NOTIFY_WEBHOOK: string;
+  NIO_TELEGRAM_BOT_TOKEN: string;
+  NIO_TELEGRAM_CHAT_ID: string;
 };
 
 export interface EnvConfigResponse {
@@ -241,6 +243,21 @@ export async function saveAlertEnv(alerts: AlertEnv): Promise<void> {
   });
   const data = await res.json();
   if (!res.ok || !data.ok) throw new Error(data.error ?? `保存提醒设置失败 (${res.status})`);
+}
+
+export interface MonthlyReportResult {
+  report: { title: string; body: string };
+  /** 已送达和没有送达的渠道 */
+  sent: string[];
+  failed: Array<{ name: string; error: string }>;
+}
+
+/** 按已保存的设置立刻发一份本月至今的月报 */
+export async function sendMonthlyReport(): Promise<MonthlyReportResult> {
+  const res = await localFetch("/api/monthly-report", { method: "POST" });
+  const data = await res.json();
+  if (!res.ok || !data.ok) throw new Error(data.error ?? `发送失败 (${res.status})`);
+  return data;
 }
 
 export async function saveMapEnv(map: MapEnv): Promise<void> {

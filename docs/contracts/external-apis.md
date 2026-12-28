@@ -219,7 +219,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 ## 4. 通知 payload 与发送行为
 
-实现：scripts/notify.ts。配置项 `NIO_NOTIFY_WEBHOOK`（`notifyConfigured()` 判定 `trim()` 后非空）。
+实现：crates/nio-mated/src/push.rs（最初移植自 scripts/notify.ts）。Telegram：`POST https://api.telegram.org/bot<NIO_TELEGRAM_BOT_TOKEN>/sendMessage`，内容 `{ chat_id, text }`，`text` 最多 4096 字；返回 `ok: false` 或飞书、企业微信、钉钉返回非 0 的错误码都算没有送达。配置项 `NIO_NOTIFY_WEBHOOK`（`notifyConfigured()` 判定 `trim()` 后非空）。
 
 `notificationPayload(url, title, body, tag)` 先计算 `text = body ? \`${title}\n${body}\` : title`，按 URL 顺序匹配：
 

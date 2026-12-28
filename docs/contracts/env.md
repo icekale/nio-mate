@@ -11,7 +11,7 @@
 
 ## 2. 设置接口
 
-- `GET /api/config` 返回 `vehicle`、`change`、`general`、`map` 四段。`PUT /api/config/{vehicle|change|tray|map}` 只接受对应段的字段，请求体上限 256 KB。
+- `GET /api/config` 返回 `vehicle`、`change`、`general`、`map`、`mqtt`、`alerts` 六段。`PUT /api/config/{vehicle|change|tray|map|mqtt|alerts}` 只接受对应段的字段，请求体上限 256 KB。
 - 名称以 `_TOKEN`、`_URL`、`_KEY`、`_CODE`、`_BODY`、`_MOBILEINFO`、`_WEBHOOK`、`_BLACKBOX` 结尾且非空的值显示为 `••••••••`。提交该占位符表示不修改。
 
 ## 3. 变量
@@ -48,7 +48,7 @@
 | `NIO_MYSTERY_BOX_BLACKBOX` | 是 | （空） | 手工填写的同盾 Black-Box（会过期）。Docker 版自动开盲盒必须填写；Mac 端不填则自动生成。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/ApiSettings.tsx<br>src/lib/env-config.ts |
 | `NIO_MYSTERY_BOX_APPVER` | 否 | — | 可选，开盒请求额外附带 App 版本；H5 流程默认不带。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_MYSTERY_BOX_DEVICE_ID` | 否 | — | 可选，开盒请求额外附带设备号；H5 流程默认不带。 | crates/nio-mated/src/welfare.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
-| `NIO_NOTIFY_WEBHOOK` | 是 | （空） | 签到、告警、福利结果推送地址；飞书/企业微信/钉钉自动匹配消息体，否则发通用 JSON。 | crates/nio-mated/src/checkin.rs<br>crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/vehicle_alerts.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/ApiSettings.tsx<br>src/lib/env-config.ts |
+| `NIO_NOTIFY_WEBHOOK` | 是 | （空） | 签到、福利结果、各种提醒和月报的推送地址；飞书/企业微信/钉钉自动匹配消息体，否则发通用 JSON。 | crates/nio-mated/src/push.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/AlertSettingsPanel.tsx<br>src/lib/env-config.ts |
 | `NIO_CHECKIN_API_URL` | 是 | （空） | 签到状态查询 GET 地址；留空或包含 /award_cn/checkin 时用内置 DEFAULT_CHECKIN_URL。 | crates/nio-mated/src/checkin.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/api-status.ts<br>src/lib/auth-slots.ts<br>src/lib/env-config.ts |
 | `NIO_CHECKIN_ACCESS_TOKEN` | 是 | （空） | 签到 Token；缺省时依次回退 NIO_VEHICLE_ACCESS_TOKEN、NIO_ACCESS_TOKEN。 | crates/nio-mated/src/checkin.rs<br>crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/api-status.ts<br>src/lib/env-config.ts |
 | `NIO_VEHICLE_STATUS_URL` | 是 | （空） | 车况整包补充接口 URL；仅在已登录且 URL 属于当前车辆时合并。 | crates/nio-mated/src/quick_auth.rs<br>crates/nio-mated/src/vehicle_extra.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/auth-slots.ts<br>src/lib/env-config.ts |
@@ -175,8 +175,11 @@
 | --- | --- | --- | --- | --- |
 | `NIO_ALERT_LOW_SOC` | 否 | `20` | 最小值 0；低电量提醒阈值（%）；0 关闭低电量提醒；负数或非数值回退 20。充电中（charge_state === 1）不提醒。 | crates/nio-mated/src/vehicle_alerts.rs |
 | `NIO_ALERT_COOLDOWN_MIN` | 否 | `360` | 必须 > 0 的有限数字（无整数下限，如 0.5 合法）；<=0 或非数值回退 360。 | crates/nio-mated/src/vehicle_alerts.rs |
-| `NIO_ALERT_OFF` | 否 | （空） | 逗号分隔的提醒类型，列出的不再提醒：low_battery、unlocked、charge_complete、tyre、place、milestone、stock、rewards（签到与福利结果）、update（NIO Mate 新版本，关闭后也不再每天查询）。登录失效始终提醒。 | crates/nio-mated/src/alert_rules.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_ALERT_OFF` | 否 | （空） | 逗号分隔的提醒类型，列出的不再提醒：low_battery、unlocked、charge_complete、tyre、place、milestone、stock、rewards（签到与福利结果）、monthly（每月用车月报）、update（NIO Mate 新版本，关闭后也不再每天查询）。登录失效始终提醒。 | crates/nio-mated/src/alert_rules.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_ALERT_QUIET` | 否 | （空） | 免打扰时段 HH:MM-HH:MM（北京时间，可跨零点），格式不对时视为没有。时段内不判断提醒，结束后情况还在才提醒；签到与福利结果等到结束再推送；登录失效不受影响。 | crates/nio-mated/src/alert_rules.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_TELEGRAM_BOT_TOKEN` | 是 | （空） | Telegram 机器人的 Token，格式为“数字:字母”；和 NIO_TELEGRAM_CHAT_ID 都填写后，推送同时发到 Telegram。 | crates/nio-mated/src/push.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/AlertSettingsPanel.tsx<br>src/lib/env-config.ts |
+| `NIO_TELEGRAM_CHAT_ID` | 否 | （空） | 接收推送的聊天 ID；个人为正数，群组为负数，公开频道可用 @名称。 | crates/nio-mated/src/push.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/AlertSettingsPanel.tsx<br>src/lib/env-config.ts |
+| `NIO_TELEGRAM_API_ORIGIN` | 否 | `https://api.telegram.org` | Telegram Bot API 的地址；访问不了官方地址时，可以填自己的反向代理，例如 https://tg.example.com。只能在 config.env 或环境变量里设置。 | crates/nio-mated/src/push.rs |
 | `NIO_STOCK_WATCH_URL` | 是 | — | 仅覆盖「换电券」监控商品链接；驾享券始终用内置链接。 | crates/nio-mated/src/stock_watch.rs |
 | `NIO_STOCK_WATCH_POLL_SEC` | 否 | `300` | 最小值 60；库存检查间隔；parseInt 后 max(60, n)，非数值回退 300；可通过 PUT /api/stock-watch/poll-sec 写回 env 文件。 | crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/stock_watch.rs |
 | `NIO_STOCK_WATCH_COOKIE` | 是 | （空） | goodsDetail 请求整段 Cookie；组装请求时先移除已有 SZCRtoken= 再附加 Token。 | crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/stock_watch.rs |

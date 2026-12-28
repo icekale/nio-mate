@@ -357,7 +357,7 @@ fn read_fota(data_dir: &std::path::Path) -> Option<i64> {
         .map(|status| status as i64)
 }
 
-fn last_success(data_dir: &std::path::Path, name: &str) -> Option<i64> {
+pub(crate) fn last_success(data_dir: &std::path::Path, name: &str) -> Option<i64> {
     let text = std::fs::read_to_string(data_dir.join(name)).ok()?;
     let json: Value = serde_json::from_str(&text).ok()?;
     (json.get("ok") == Some(&Value::Bool(true)))
@@ -756,9 +756,9 @@ async fn run_checkin_scheduler(
     }
 }
 
-/// `getDataDir` / `getAccountDir` for the checkin scheduler: an unset `vehicle_id` resolves
+/// `getDataDir` / `getAccountDir` as (account, car): an unset `vehicle_id` resolves
 /// to the canonical `default` vehicle dir (or legacy `account`), never `config.vehicle_id`.
-fn checkin_account_dirs(
+pub(crate) fn account_dirs(
     db_dir: &std::path::Path,
     profile: &str,
     vehicle_id: Option<&str>,
@@ -814,9 +814,7 @@ async fn checkin_scheduler_tick(
             .unwrap_or_else(|| config.profile.clone());
         let env = crate::change::job_env(&env_file_path(config, &env_profile));
         let (account_dir, data_dir) = match account.as_ref() {
-            Some((profile, vehicle_id, _)) => {
-                checkin_account_dirs(&db_dir, profile, vehicle_id.as_deref())
-            }
+            Some((profile, vehicle_id, _)) => account_dirs(&db_dir, profile, vehicle_id.as_deref()),
             None => (db_dir.clone(), db_dir.clone()),
         };
         let active_session = account.is_some();
@@ -967,9 +965,7 @@ async fn welfare_scheduler_tick(
             .unwrap_or_else(|| config.profile.clone());
         let env = crate::change::job_env(&env_file_path(config, &env_profile));
         let (account_dir, data_dir) = match account.as_ref() {
-            Some((profile, vehicle_id, _)) => {
-                checkin_account_dirs(&db_dir, profile, vehicle_id.as_deref())
-            }
+            Some((profile, vehicle_id, _)) => account_dirs(&db_dir, profile, vehicle_id.as_deref()),
             None => (db_dir.clone(), db_dir.clone()),
         };
         let active_session = account.is_some();
@@ -1219,6 +1215,11 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         cancel.clone(),
     ));
     let _other_cars_scheduler = tokio::spawn(run_other_cars_scheduler(
+        config.clone(),
+        state.clone(),
+        cancel.clone(),
+    ));
+    let _monthly_report = tokio::spawn(crate::monthly_report::run(
         config.clone(),
         state.clone(),
         cancel.clone(),
@@ -1586,14 +1587,14 @@ mod tests {
         let root = test_root("dirs");
         let db_dir = root.join("data/data");
         std::fs::create_dir_all(root.join("data/profiles/p/default")).unwrap();
-        let (account, data) = checkin_account_dirs(&db_dir, "p", None);
+        let (account, data) = account_dirs(&db_dir, "p", None);
         assert_eq!(account, root.join("data/profiles/p"));
         assert_eq!(data, root.join("data/profiles/p/default"));
         std::fs::create_dir_all(root.join("data/profiles/q/account")).unwrap();
-        let (account, data) = checkin_account_dirs(&db_dir, "q", None);
+        let (account, data) = account_dirs(&db_dir, "q", None);
         assert_eq!(account, root.join("data/profiles/q"));
         assert_eq!(data, root.join("data/profiles/q/account"));
-        let (account, data) = checkin_account_dirs(&db_dir, "p", Some("vehicle-9"));
+        let (account, data) = account_dirs(&db_dir, "p", Some("vehicle-9"));
         assert_eq!(account, root.join("data/profiles/p"));
         assert_eq!(data, root.join("data/profiles/p/vehicle-9"));
         let _ = std::fs::remove_dir_all(&root);

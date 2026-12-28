@@ -60,6 +60,17 @@ pub fn day_bounds_from_key(key: &str, offset_ms: i64) -> Option<(i64, i64)> {
     Some((start, start + DAY_MS))
 }
 
+/// The month `by` months after `month`, both `YYYY-MM`.
+pub fn shift_month(month: &str, by: i64) -> Option<String> {
+    let (year, number) = month.split_once('-')?;
+    let months = year.parse::<i64>().ok()? * 12 + number.parse::<i64>().ok()? - 1 + by;
+    Some(format!(
+        "{:04}-{:02}",
+        months.div_euclid(12),
+        months.rem_euclid(12) + 1
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,256 @@
+//! The summary of one month that is sent to the owner. It leaves the house through a chat app, so
+//! it names the cars but no places.
+
+use nio_core::{day_bounds_from_key, local_day_key, shift_month, DAY_MS, SHANGHAI_OFFSET_MS};
+use rusqlite::params;
+
+use crate::statistics::{MonthStatistics, VehicleStatistics};
+use crate::{Result, Store};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonthlyReport {
+    pub title: String,
+    pub body: String,
+}
+
+/// First and last day of a month.
+fn month_days(month: &str) -> Option<(String, String)> {
+    let first = format!("{month}-01");
+    let next = format!("{}-01", shift_month(month, 1)?);
+    let (next, _) = day_bounds_from_key(&next, SHANGHAI_OFFSET_MS)?;
+    Some((first, local_day_key(next - DAY_MS, SHANGHAI_OFFSET_MS)))
+}
+
+/// Whole numbers with separators: 12,345.
+fn whole(value: f64) -> String {
+    let digits = format!("{:.0}", value.abs().round());
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+fn day_text(day: &str) -> String {
+    let number = |range| {
+        day.get(range)
+            .and_then(|text: &str| text.parse::<u32>().ok())
+    };
+    let (month, day) = (number(5..7).unwrap_or(0), number(8..10).unwrap_or(0));
+    format!("{month} 月 {day} 日")
+}
+
+/// One car in one month. The amounts are the ones of the statistics page.
+#[derive(Default)]
+struct Month {
+    row: MonthStatistics,
+    service: f64,
+    visits: usize,
+    fixed: f64,
+    /// Charges, swaps and visits without a price.
+    unpriced: usize,
+    priced: usize,
+}
+
+impl Month {
+    fn of(stats: &VehicleStatistics, month: &str, today: &str) -> Self {
+        let Some((first, end)) = month_days(month) else {
+            return Self::default();
+        };
+        let last = end.as_str().min(today);
+        let within = |day: &str| day.starts_with(month);
+        let bills = stats.bills.iter().filter(|bill| within(&bill.day));
+        let visits = stats.maintenance.iter().filter(|visit| within(&visit.day));
+        let visits: Vec<_> = visits.map(|visit| visit.cost).collect();
+        let costs: Vec<_> = bills.map(|bill| bill.cost).chain(visits.clone()).collect();
+        let row = stats.months.iter().find(|row| row.month == month);
+        let fixed = &stats.fixed_costs.costs;
+        Self {
+            row: row.cloned().unwrap_or_default(),
+            service: visits.iter().flatten().sum(),
+            visits: visits.len(),
+            fixed: fixed.iter().map(|cost| cost.between(&first, last)).sum(),
+            unpriced: costs.iter().filter(|cost| cost.is_none()).count(),
+            priced: costs.iter().flatten().count(),
+        }
+    }
+
+    fn active(&self) -> bool {
+        self.row.drive_count + self.row.swap_count + self.row.charge_count > 0 || self.visits > 0
+    }
+
+    fn has_costs(&self) -> bool {
+        self.priced > 0 || self.fixed > 0.0 || self.row.parking_cost > 0.0
+    }
+
+    fn cost(&self) -> f64 {
+        let row = &self.row;
+        row.swap_cost + row.charge_cost + row.parking_cost + self.service + self.fixed
+    }
+
+    fn details(&self, with_distance: bool) -> String {
+        let row = &self.row;
+        let price = |cost: f64| match cost > 0.0 {
+            true => format!(" ¥{}", whole(cost)),
+            false => String::new(),
+        };
+        let mut parts = Vec::new();
+        if with_distance && row.drive_count > 0 {
+            parts.push(format!("{} km", whole(row.drive_distance_km)));
+        }
+        if row.swap_count > 0 {
+            parts.push(format!(
+                "换电 {} 次{}",
+                row.swap_count,
+                price(row.swap_cost)
+            ));
+        }
+        if row.charge_count > 0 {
+            let cost = price(row.charge_cost);
+            parts.push(format!("充电 {} 次{cost}", row.charge_count));
+        }
+        if row.parking_cost > 0.0 {
+            parts.push(format!("停车{}", price(row.parking_cost)));
+        }
+        if self.visits > 0 {
+            parts.push(format!("维保 {} 次{}", self.visits, price(self.service)));
+        }
+        parts.join("，")
+    }
+}
+
+/// "比上月多开 120 km，少花 ¥85"
+fn change(distance: f64, cost: Option<f64>) -> Option<String> {
+    let word = |value: f64| if value > 0.0 { "多" } else { "少" };
+    let mut parts = Vec::new();
+    if distance.abs() >= 0.5 {
+        parts.push(format!("{}开 {} km", word(distance), whole(distance)));
+    }
+    if let Some(cost) = cost.filter(|cost| cost.abs() >= 0.5) {
+        parts.push(format!("{}花 ¥{}", word(cost), whole(cost)));
+    }
+    (!parts.is_empty()).then(|| format!("比上月{}", parts.join("，")))
+}
+
+impl Store {
+    /// First day with a reading of the car; drives and charges are only known from then on.
+    fn recorded_since(&self, profile: &str, vehicle_id: &str) -> Result<Option<String>> {
+        let first: Option<i64> = self.conn.query_row(
+            "SELECT MIN(sampled_at) FROM positions WHERE profile = ?1 AND vehicle_id = ?2",
+            params![profile, vehicle_id],
+            |row| row.get(0),
+        )?;
+        Ok(first.map(|at| local_day_key(at, SHANGHAI_OFFSET_MS)))
+    }
+
+    /// What `cars` (id and name) did and cost in `month`; `None` when nothing is known about it.
+    pub fn monthly_report(
+        &self,
+        profile: &str,
+        cars: &[(String, String)],
+        month: &str,
+        now: i64,
+    ) -> Result<Option<MonthlyReport>> {
+        let today = local_day_key(now, SHANGHAI_OFFSET_MS);
+        let days = shift_month(month, -1).and_then(|before| Some((month_days(month)?, before)));
+        let Some(((first, last), before)) = days else {
+            return Ok(None);
+        };
+        let mut known = cars.to_vec();
+        for id in self.recorded_vehicles(profile)? {
+            if !cars.iter().any(|(car, _)| *car == id) {
+                known.push((id, "其他车辆".to_string()));
+            }
+        }
+        let mut rows = Vec::new();
+        for (i, (id, name)) in known.iter().enumerate() {
+            let stats = self.vehicle_statistics(profile, id, now)?;
+            let current = Month::of(&stats, month, &today);
+            // A car that left the account only counts while it was still used.
+            if current.active() || (i < cars.len() && current.fixed > 0.0) {
+                let previous = Month::of(&stats, &before, &today);
+                rows.push((name, current, previous, self.recorded_since(profile, id)?));
+            }
+        }
+        if rows.is_empty() {
+            return Ok(None);
+        }
+
+        let sum = |pick: fn(&Month) -> f64| rows.iter().map(|row| pick(&row.1)).sum::<f64>();
+        let sum_before = |pick: fn(&Month) -> f64| rows.iter().map(|row| pick(&row.2)).sum::<f64>();
+        let distance = |month: &Month| month.row.drive_distance_km;
+        let mut lines = Vec::new();
+        let total = [
+            (sum(distance) > 0.0).then(|| format!("{} km", whole(sum(distance)))),
+            rows.iter()
+                .any(|row| row.1.has_costs())
+                .then(|| format!("花费 ¥{}", whole(sum(Month::cost)))),
+        ];
+        let total: Vec<_> = total.into_iter().flatten().collect();
+        if !total.is_empty() {
+            let cars = match rows.len() {
+                1 => String::new(),
+                2 => "两辆车共 ".to_string(),
+                count => format!("{count} 辆车共 "),
+            };
+            lines.push(format!("{cars}{}", total.join("，")));
+        }
+
+        // Compared only with a month that was recorded from its start, like on the page.
+        let start = format!("{before}-02");
+        let recorded = |since: &Option<String>| since.as_ref().is_some_and(|day| *day <= start);
+        if today > last && rows.iter().all(|row| recorded(&row.3)) {
+            let priced = rows.iter().all(|row| row.1.unpriced + row.2.unpriced == 0);
+            let cost = priced.then(|| sum(Month::cost) - sum_before(Month::cost));
+            lines.extend(change(sum(distance) - sum_before(distance), cost));
+        }
+        for (name, current, ..) in &rows {
+            let several = rows.len() > 1;
+            let details = current.details(several);
+            if !details.is_empty() {
+                lines.push(match several {
+                    true => format!("{name}：{details}"),
+                    false => details,
+                });
+            }
+        }
+        let fixed = sum(|month| month.fixed);
+        if fixed >= 0.5 {
+            lines.push(format!("固定支出 ¥{}", whole(fixed)));
+        }
+
+        // The page counts a month as complete when the first record is from its first two days.
+        let late =
+            |since: &Option<String>| since.clone().filter(|day| *day > format!("{month}-02"));
+        let mut starts: Vec<(String, Vec<&str>)> = Vec::new();
+        for (name, _, _, since) in &rows {
+            if let Some(day) = late(since) {
+                match starts.iter_mut().find(|(known, _)| *known == day) {
+                    Some((_, names)) => names.push(name),
+                    None => starts.push((day, vec![name])),
+                }
+            }
+        }
+        for (day, names) in starts {
+            let who = match names.len() == rows.len() {
+                true => String::new(),
+                false => format!("{} 的", names.join("、")),
+            };
+            let day = day_text(&day);
+            lines.push(format!("{who}里程和充电从 {day}开始记录"));
+        }
+        let unpriced: usize = rows.iter().map(|row| row.1.unpriced).sum();
+        if unpriced > 0 {
+            lines.push(format!("{unpriced} 次没有费用记录，未计入花费"));
+        }
+        let so_far = if today > last { "" } else { "（至今）" };
+        let number = first.get(5..7).and_then(|text| text.parse::<u32>().ok());
+        Ok(Some(MonthlyReport {
+            title: format!("{} 月用车月报{so_far}", number.unwrap_or(0)),
+            body: lines.join("\n"),
+        }))
+    }
+}

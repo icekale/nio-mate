@@ -179,7 +179,6 @@ export function ApiSettings({
           NIO_MYSTERY_BOX_AUTO_OPEN: vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN,
           NIO_MYSTERY_BOX_CHANNEL: vehicleDraft.NIO_MYSTERY_BOX_CHANNEL,
           NIO_MYSTERY_BOX_BLACKBOX: vehicleDraft.NIO_MYSTERY_BOX_BLACKBOX,
-          NIO_NOTIFY_WEBHOOK: vehicleDraft.NIO_NOTIFY_WEBHOOK,
         });
       } else if (signedIn) {
         await saveVehicleEnv({ ...normalizeVehiclePollEnv(vehicleDraft), NIO_PAUSED_CARS: vehicleDraft.NIO_PAUSED_CARS });
@@ -638,16 +637,7 @@ export function ApiSettings({
                   ? "每天在 09:00–22:00 之间取一个随机时刻，当天内重启不变；过了该时刻仍未签到会立即补签。"
                   : "默认每天 09:00；9 点后启动会补签，关闭自动签到后只查询状态。"}
               </p>
-              <label>通知 Webhook（可选）
-                <input type="url" inputMode="url" placeholder="飞书 / 企业微信 / 钉钉机器人或任意 JSON 地址"
-                  value={vehicleDraft.NIO_NOTIFY_WEBHOOK}
-                  disabled={loadingConfig || savingVehicle}
-                  onChange={e => {
-                    setSaveMsgVehicle(null);
-                    setVehicleDraft({ ...vehicleDraft, NIO_NOTIFY_WEBHOOK: e.target.value });
-                  }} />
-              </label>
-              <p className="muted api-hint">签到成功/连续失败、登录需要重新验证时发送通知；留空则不发送。</p>
+              <p className="muted api-hint">签到成功、连续失败和登录失效可以推送到手机，在「设置 → 同步与设置 → 提醒」里填写推送地址。</p>
               {!signedIn && <details>
                 <summary className="muted">手动配置签到接口</summary>
                 <EnvConfigForm

@@ -1002,8 +1002,8 @@ pub fn radio_checkin_auto_enabled(env: &BTreeMap<String, String>) -> bool {
     env.get("NIO_RADIO_CHECKIN_AUTO").map(String::as_str) == Some("1")
 }
 
-/// Mirrors `notifyInBackground` in `scripts/notify.ts`: webhook-only, detached, and the
-/// notification row is recorded in SQLite only after a successful POST.
+/// Push channels only, in the background; the notification is recorded in SQLite once one of them
+/// took it.
 pub fn notify_webhook(
     env: &BTreeMap<String, String>,
     db_dir: &Path,
@@ -1012,13 +1012,6 @@ pub fn notify_webhook(
     tag: &str,
     now: i64,
 ) {
-    let Some(url) = env
-        .get("NIO_NOTIFY_WEBHOOK")
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-    else {
-        return;
-    };
     // Without a login nothing is recorded any more, so that is always told, and at once.
     let mut wait = 0;
     if tag != "session" {
@@ -1028,40 +1021,15 @@ pub fn notify_webhook(
         }
         wait = rules.quiet_ms(now);
     }
-    let payload = crate::vehicle_alerts::notification_payload(&url, title, body, tag, now);
+    let channels = crate::push::channels(|key| env.get(key).cloned());
+    let wait = Duration::from_millis(wait as u64);
     let db_dir = db_dir.to_path_buf();
-    let title = title.to_string();
-    let body = body.to_string();
-    let tag = tag.to_string();
-    std::thread::spawn(move || {
-        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        else {
-            return;
-        };
-        rt.block_on(async move {
-            tokio::time::sleep(Duration::from_millis(wait as u64)).await;
-            let Ok(client) = reqwest::Client::builder()
-                .timeout(Duration::from_secs(8))
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-            else {
-                return;
-            };
-            let ok = client
-                .post(&url)
-                .json(&payload)
-                .send()
-                .await
-                .map(|response| response.status().is_success())
-                .unwrap_or(false);
-            if ok {
-                if let Ok(store) = Store::open_data_dir(&db_dir) {
-                    let _ = store.record_notification_to_db(&tag, &title, &body, now);
-                }
-            }
-        });
+    let record = [tag, title, body].map(str::to_string);
+    crate::push::post(&channels, wait, (title, body, tag), now, move |taken| {
+        if let (true, Ok(store)) = (taken, Store::open_data_dir(&db_dir)) {
+            let [tag, title, body] = &record;
+            let _ = store.record_notification_to_db(tag, title, body, now);
+        }
     });
 }
 
