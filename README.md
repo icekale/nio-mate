@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.5.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.5.1-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -235,7 +235,7 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.5.1
 
 - **更新内容自动读取**：「软件更新」自动读取蔚来 APP 里的官方更新公告，按标题和条目排好，并附原文链接，不用再复制粘贴。有些小版本蔚来没有发公告，仍可自己添加；自己写的内容优先显示，清空后恢复为官方公告。需要登录蔚来账号。
 
