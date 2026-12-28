@@ -1,4 +1,4 @@
-import { chargeEnd } from "../../apps/web/modules/core.js";
+import { chargeEnd, socText } from "../../apps/web/modules/core.js";
 import { memo, useEffect, useState, type ReactNode } from "react";
 import {
   AddressPill,
@@ -455,7 +455,7 @@ export const DashboardCards = memo(function DashboardCards({
               <div className="battery-track">
                 <div className="battery-fill" style={{ width: `${soc}%` }} />
               </div>
-              <span className="battery-pct">{soc}%</span>
+              <span className="battery-pct">{socText(soc)}%</span>
             </div>
             <RowItem label="标准续航" value={`${s.soc_status.remaining_range} km`} />
             <RowItem label="实际续航" value={`${s.soc_status.remaining_actual_range} km`} />
@@ -595,7 +595,7 @@ export const DashboardCards = memo(function DashboardCards({
             {...chrome}
           >
             <RowItem label="当前版本" value={`v${version.replace(/^v/i, "")}`} />
-            <RowItem label="零件号" value={s.fota_status.current_part_no} />
+            <RowItem label="零件号" value={s.fota_status.current_part_no || "—"} />
             <RowItem label="上一版本" value={s.fota_status.last_version?.split("*")[1] ?? s.fota_status.last_version ?? "—"} />
             {fotaUpdating && (
               <div className="fota-progress">

@@ -89,7 +89,7 @@ export function MapApiSettingsPanel() {
               自动查询停车地点的地名和换电站的位置（停车坐标会发送给上面的地名服务，围栏内和行驶途中的不发送；换电站只把站名发送给蔚来充电地图）
             </label>
             <div className="row">
-              <button type="submit" className="btn secondary" disabled={saving}>
+              <button type="submit" className="btn primary" disabled={saving}>
                 {saving ? "保存中…" : "保存地图 API"}
               </button>
             </div>

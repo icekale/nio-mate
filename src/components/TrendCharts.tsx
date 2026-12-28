@@ -613,7 +613,7 @@ function MiniChart({
                 ? values.length > 0
                   ? `${formatKm(totalDelta, true)} km`
                   : "—"
-                : `${last ?? "—"}${unit}`}
+                : `${last?.toLocaleString("zh-CN") ?? "—"}${unit}`}
         </strong>
       </div>
       {notes.length > 0 && (
@@ -631,19 +631,17 @@ function MiniChart({
             className={`mini-chart-day-btn${presetDays === d ? " active" : ""}`}
             onClick={() => applyPreset(d)}
           >
-            {d}日
+            {d} 日
           </button>
         ))}
         {monthPreset && presetDays === "month" && (
           <button
             type="button"
-            className="mini-chart-day-btn"
+            className="step-btn prev"
             onClick={() => stepMonth(-1)}
             disabled={monthKeys.indexOf(viewMonth ?? "") <= 0}
             aria-label="上个月"
-          >
-            ‹
-          </button>
+          />
         )}
         {monthPreset && (
           <button
@@ -657,36 +655,36 @@ function MiniChart({
         {monthPreset && presetDays === "month" && (
           <button
             type="button"
-            className="mini-chart-day-btn"
+            className="step-btn"
             onClick={() => stepMonth(1)}
             disabled={monthKeys.indexOf(viewMonth ?? "") < 0 || monthKeys.indexOf(viewMonth ?? "") >= monthKeys.length - 1}
             aria-label="下个月"
-          >
-            ›
-          </button>
+          />
         )}
-        <input
-          type="date"
-          className="mini-chart-date-input"
-          value={startDate}
-          min={startDate < minDate ? startDate : minDate}
-          max={endDate}
-          aria-label={`${title}开始日期`}
-          title="开始日期"
-          onChange={(e) => onStartChange(e.target.value)}
-          onFocus={() => setPresetDays(null)}
-        />
-        <input
-          type="date"
-          className="mini-chart-date-input"
-          value={endDate}
-          min={startDate}
-          max={endDate > today ? endDate : today}
-          aria-label={`${title}结束日期`}
-          title="结束日期"
-          onChange={(e) => onEndChange(e.target.value)}
-          onFocus={() => setPresetDays(null)}
-        />
+        <div className="mini-chart-dates">
+          <input
+            type="date"
+            className="mini-chart-date-input"
+            value={startDate}
+            min={startDate < minDate ? startDate : minDate}
+            max={endDate}
+            aria-label={`${title}开始日期`}
+            title="开始日期"
+            onChange={(e) => onStartChange(e.target.value)}
+            onFocus={() => setPresetDays(null)}
+          />
+          <input
+            type="date"
+            className="mini-chart-date-input"
+            value={endDate}
+            min={startDate}
+            max={endDate > today ? endDate : today}
+            aria-label={`${title}结束日期`}
+            title="结束日期"
+            onChange={(e) => onEndChange(e.target.value)}
+            onFocus={() => setPresetDays(null)}
+          />
+        </div>
       </div>
       <div className="mini-chart-stage">
         <div className="mini-chart-chart-layer">
@@ -764,7 +762,7 @@ function MiniChart({
                   ? rangeSum
                     ? `${formatDayZh(localDayKey(active.ts))} · ${active.value.toFixed(1)}${unit}`
                     : `${formatDayZh(localDayKey(active.ts))} · ${formatDeltaValue(active.value)}`
-                  : `${fmtTime(active.ts)} · ${active.value}${unit.trim()}`}
+                  : `${fmtTime(active.ts)} · ${active.value.toLocaleString("zh-CN")}${unit}`}
               </div>
             </div>
           )}

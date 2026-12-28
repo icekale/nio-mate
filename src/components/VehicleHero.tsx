@@ -1,3 +1,4 @@
+import { socText } from "../../apps/web/modules/core.js";
 import {
   useEffect,
   useRef,
@@ -430,7 +431,7 @@ export function VehicleHero({ status: s, rawStatus = s, model, power, variant = 
     <section className={`vehicle-hero${adjust ? " vehicle-hero-adjust" : ""}`}>
       <div className="vehicle-hero-stats">
         <div className="vehicle-hero-soc">
-          <span className="vehicle-hero-soc-num">{soc}</span>
+          <span className="vehicle-hero-soc-num">{socText(soc)}</span>
           <span className="vehicle-hero-soc-unit">%</span>
         </div>
         <div className="vehicle-hero-range">

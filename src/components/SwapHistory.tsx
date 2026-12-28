@@ -118,7 +118,9 @@ export function SwapHistory({ data }: Props) {
   const summary = useMemo(() => analyzeServiceOrders(data), [data]);
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [expandedNo, setExpandedNo] = useState<string | null>(null);
-  const [ordersOpen, setOrdersOpen] = useState(Boolean(window.nioAccount || workspaceKey));
+  // Mac 和网页版已有页面标题，不再套一层可以收起的外框
+  const page = Boolean(window.nioAccount || workspaceKey);
+  const [ordersOpen, setOrdersOpen] = useState(page);
 
   const filteredOrders = useMemo(() => {
     if (typeFilter === "all") return summary.orders;
@@ -232,8 +234,8 @@ export function SwapHistory({ data }: Props) {
     summary.byType.length > 0 ? summary.byType.map((t) => `${t.label} ${t.count}`).join(" · ") : "";
 
   return (
-    <section className="swap-section">
-      <button
+    <section className={page ? "swap-section swap-page" : "swap-section"}>
+      {!page && <button
         type="button"
         className={`swap-section-toggle${ordersOpen ? " open" : ""}`}
         aria-expanded={ordersOpen}
@@ -247,11 +249,11 @@ export function SwapHistory({ data }: Props) {
           </span>
         </span>
         <span className="drawer-summary-meta">{ordersOpen ? "收起" : "全部订单"}</span>
-      </button>
+      </button>}
 
       {ordersOpen && (
         <div className="swap-section-body">
-          <p className="muted swap-section-source">当前账号的订单记录</p>
+          <p className="muted swap-section-source">{page ? `当前账号共 ${summary.total} 笔订单` : "当前账号的订单记录"}</p>
 
           <SortableCardGrid
             layout={effectiveLayout}

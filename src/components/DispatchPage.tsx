@@ -1,3 +1,4 @@
+import { socText } from "../../apps/web/modules/core.js";
 import { useState, type FormEvent } from "react";
 import { chargePlan, dueBelow, lowVoltageLow, parkedLong, standingText, type Dispatch, type DispatchSettings } from "../lib/dispatch";
 import { localFetch } from "../lib/local-api";
@@ -78,7 +79,7 @@ export function DispatchPage({ stamp }: { stamp: unknown }) {
       <ol className="charge-plan">{plan.map(row => <li key={row.id}>
         <b className="plan-tag" data-tone={TONES[row.tag]}>{row.tag}</b>
         <span><strong>{row.name}</strong><small>{row.reason}</small></span>
-        <em>{row.soc === null ? "—" : `${row.soc}%`}</em></li>)}</ol>
+        <em>{row.soc === null ? "—" : `${socText(row.soc)}%`}</em></li>)}</ol>
     </section>}
     <div className="stat-charts">
       {cars.map(car => {

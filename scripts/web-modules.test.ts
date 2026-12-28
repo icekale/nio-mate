@@ -11,6 +11,7 @@ import {
   renderDetailsPage,
   renderLegacyFallback,
   resolveRoute,
+  socText,
   type ApiFetch,
   consumption, distanceKm, driveInsights, driveSpeeds, speedShares, toCsv, toGpx, type DriveLike } from "../apps/web/modules/core.js";
 
@@ -560,4 +561,8 @@ test("粘贴的更新内容分成标题和条目", () => {
   ]);
   assert.deepEqual(noteBlocks("本次更新带来多项优化。"), [{ kind: "text", text: "本次更新带来多项优化。" }]);
   assert.deepEqual(noteBlocks(null), []);
+});
+
+test("电量最多显示一位小数，没有读数时显示横线", () => {
+  assert.deepEqual([55.71, 80, 99.96, 0, null, undefined].map(socText), ["55.7", "80", "100", "0", "—", "—"]);
 });

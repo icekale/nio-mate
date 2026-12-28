@@ -92,7 +92,7 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
       <label>结束<input type="date" required value={draft.to} min={draft.from} onChange={change("to")} /></label>
       <label className="wide">备注<textarea rows={3} maxLength={500} value={draft.note} onChange={change("note")} /></label>
       {problem && <p className="problem wide" role="alert">{problem}</p>}
-      <div className="wide journey-actions"><button className="btn" disabled={busy}>保存</button>
+      <div className="wide journey-actions"><button className="btn primary" disabled={busy}>保存</button>
         <button type="button" className="btn ghost" onClick={() => { setDraft(null); setProblem(""); }}>取消</button></div>
     </form> : <div className="timeline-filters-row" role="group" aria-label="旅途">
       {journeys.map(journey => <button key={journey.id} type="button" aria-pressed={journey === current}

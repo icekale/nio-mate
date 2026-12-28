@@ -19,14 +19,14 @@ export function CheckinCalendar({ history }: { history: CheckinHistoryEntry[] })
   return (
     <section className="checkin-calendar" aria-label="签到日历">
       <header className="checkin-calendar-head">
-        <button type="button" className="timeline-preset" aria-label="上个月" disabled={month <= firstMonth}
-          onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
+        <button type="button" className="step-btn prev" aria-label="上个月" disabled={month <= firstMonth}
+          onClick={() => setMonth(shiftMonth(month, -1))} />
         <div aria-live="polite">
           <h4>{month.slice(0, 4)} 年 {Number(month.slice(5))} 月</h4>
           <p className="muted">已签到 {count("done")} 天{missed ? ` · 漏签 ${missed} 天` : ""}</p>
         </div>
-        <button type="button" className="timeline-preset" aria-label="下个月" disabled={month >= thisMonth}
-          onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
+        <button type="button" className="step-btn" aria-label="下个月" disabled={month >= thisMonth}
+          onClick={() => setMonth(shiftMonth(month, 1))} />
       </header>
       <div className="checkin-weekdays" aria-hidden="true">{WEEKDAYS.map((name) => <span key={name}>{name}</span>)}</div>
       <div className="checkin-grid" role="list">

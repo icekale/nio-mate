@@ -9,7 +9,7 @@ import { chargeStateLabel, fmtTime, vehicleStateLabel, type VehicleResponse } fr
 import { ModulePage } from "./components/ModulePage";
 import { ServerConnection } from "./components/ServerConnection";
 import { refreshActions, refreshTarget, Workspace } from "./Workspace";
-import { chargeEnd } from "../apps/web/modules/core.js";
+import { chargeEnd, socText } from "../apps/web/modules/core.js";
 import { groupOf, modulePages, navGroups, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
 import "./workspace.css";
 import "./desktop.css";
@@ -87,7 +87,7 @@ function VehicleOverview({ car, data, account, navigate }: {
           <span>{fmtTime(doors?.sample_time || battery?.sample_time || 0)} 的车况</span>
         </button>}
         {battery ? <>
-          <div className="charge"><strong>{battery.soc ?? "—"}<small>%</small></strong>
+          <div className="charge"><strong>{socText(battery.soc)}<small>%</small></strong>
             <span>{value(battery.remaining_range ?? battery.remaining_actual_range, " km")}</span></div>
           <progress max="100" value={battery.soc} aria-label="车辆电量" />
         </> : <p>等待车辆采样</p>}

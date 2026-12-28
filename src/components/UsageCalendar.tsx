@@ -62,9 +62,9 @@ export function UsageCalendar({ stats, year }: { stats: VehicleStatistics; year:
     <div className="usage-detail">
       <div>
         <div className="usage-month-head">
-          <button type="button" className="timeline-preset" disabled={!previous.startsWith(year)} aria-label="上个月" onClick={() => setMonth(previous)}>‹</button>
+          <button type="button" className="step-btn prev" disabled={!previous.startsWith(year)} aria-label="上个月" onClick={() => setMonth(previous)} />
           <h3 aria-live="polite">{monthName(month)}</h3>
-          <button type="button" className="timeline-preset" disabled={!next.startsWith(year)} aria-label="下个月" onClick={() => setMonth(next)}>›</button>
+          <button type="button" className="step-btn" disabled={!next.startsWith(year)} aria-label="下个月" onClick={() => setMonth(next)} />
         </div>
         <div className="usage-month">
           {["一", "二", "三", "四", "五", "六", "日"].map(name => <span key={name} className="stat-note">{name}</span>)}
