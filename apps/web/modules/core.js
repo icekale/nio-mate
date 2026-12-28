@@ -128,12 +128,20 @@ export function toCsv(rows) {
 const LIST_MARK = /^(?:[-*•·●▪◦‣–—]\s*|\d{1,2}(?:[、)）]\s*|[.．](?!\d)\s*)|[（(]\d{1,2}[)）]\s*)/;
 const HEADING = /^(?:#{1,6}\s+|【.{1,30}】$|[一二三四五六七八九十]{1,3}、)|[：:]$/;
 
-/** 把从手机 APP 复制来的文字分成标题和条目；没有列表符号的行，标题之下算条目，否则算正文 */
+/** 把更新内容分成标题和条目；# 的个数为标题级别。没有列表符号的行，标题之下算条目，否则算正文 */
 export function noteBlocks(text) {
   const lines = String(text ?? '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const blocks = [];
   let listed = false;
+  // 自动读取的公告已标出标题和条目，其余的行就是正文
+  const marked = lines.some(line => /^#{1,3} /.test(line)) && lines.some(line => line.startsWith('• '));
   for (const line of lines) {
+    if (marked) {
+      const [, sign, rest] = /^(#{1,3} |• )?(.*)$/.exec(line);
+      if (sign && sign !== '• ') blocks.push({ kind: 'heading', text: rest, level: sign.length - 1 });
+      else blocks.push({ kind: sign ? 'item' : 'text', text: rest });
+      continue;
+    }
     const item = line.replace(LIST_MARK, '');
     if (item !== line && item) blocks.push({ kind: 'item', text: item });
     else if (HEADING.test(line) && line.length <= 40) {

@@ -70,5 +70,19 @@ fn cars_on_one_release_share_its_note() {
     store.read_global_settings().unwrap();
     save("b", "Orion.x*3.5.5", note("", "")).unwrap();
     assert_eq!(shown("a").release.note, None);
+
+    // What NIO announced shows until the owner writes something, and again when that is deleted.
+    let by_nio = note("官方公告", "https://app.nio.com/1");
+    let announced = Some(by_nio.clone());
+    store
+        .save_announcement("Banyan 3.5.5", announced, 1)
+        .unwrap();
+    assert_eq!(shown("a").release.note, Some(by_nio.clone()));
+    assert!(shown("a").release.note_by_nio);
+    save("a", "ET7.x*3.5.5", note("我的笔记", "")).unwrap();
+    assert_eq!(shown("b").release.note, Some(note("我的笔记", "")));
+    assert!(!shown("b").release.note_by_nio);
+    save("a", "ET7.x*3.5.5", note("", "")).unwrap();
+    assert_eq!(shown("b").release.note, Some(by_nio));
     let _ = std::fs::remove_dir_all(&dir);
 }

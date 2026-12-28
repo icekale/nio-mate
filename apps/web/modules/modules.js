@@ -2147,7 +2147,7 @@ async function renderUpdatesPage(ctx, options = {}) {
       make('div', { class: 'panel-head' },
         make('div', {},
           make('h2', { text: '版本时间线' }),
-          make('p', { class: 'panel-sub', text: '新的在前。蔚来只把更新说明提供给手机 APP，可以复制过来保存，同一版本的几辆车共用一份。' }))),
+          make('p', { class: 'panel-sub', text: '新的在前。更新内容自动取自蔚来的官方公告；有些小版本没有公告，可以自己添加。同一版本的几辆车共用一份。' }))),
       listStatus,
       timelineEl));
   ctx.container.append(page);
@@ -2184,7 +2184,7 @@ async function renderUpdatesPage(ctx, options = {}) {
         make('div', { class: 'modal-head' }, make('h2', { text: nameOf(entry) + ' 的更新内容' }), closeBtn),
         make('form', { class: 'dialog-form', novalidate: true, on: { submit: save } },
           field('更新内容', textInput),
-          field('文章链接（选填）', linkInput, '没有文字时可以只填链接。两项都清空后保存，就会删除。'),
+          field('文章链接（选填）', linkInput, '没有文字时可以只填链接。两项都清空后保存，就会删除；有官方公告时恢复为公告。'),
           errorEl,
           make('div', { class: 'form-actions' }, cancelBtn, submitBtn))));
     for (const button of [closeBtn, cancelBtn]) button.addEventListener('click', () => dialog.close());
@@ -2201,20 +2201,20 @@ async function renderUpdatesPage(ctx, options = {}) {
     }
     const body = [];
     let list = null;
-    for (const { kind, text } of noteBlocks(entry.note.text)) {
+    for (const { kind, text, level } of noteBlocks(entry.note.text)) {
       if (kind === 'item') {
         if (!list) body.push(list = make('ul'));
         list.append(make('li', { text }));
       } else {
         list = null;
-        body.push(make(kind === 'heading' ? 'h4' : 'p', { text }));
+        body.push(make(kind === 'heading' ? 'h' + (3 + (level || 1)) : 'p', { text }));
       }
     }
     return make('details', { class: 'release-note', open },
       make('summary', { text: '更新内容' }),
       body,
       make('div', { class: 'release-note-foot' },
-        entry.note.link ? make('a', { href: entry.note.link, target: '_blank', rel: 'noreferrer', text: '查看原文' }) : null,
+        entry.note.link ? make('a', { href: entry.note.link, target: '_blank', rel: 'noreferrer', text: entry.noteByNio ? '查看蔚来官方公告' : '查看原文' }) : null,
         editBtn('编辑')));
   }
 

@@ -26,7 +26,8 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/moat/2001244/n/a/csd-activity/collection/list"
         | "/moat/2001244/n/a/app/interact/lottery/plan_info"
         | "/moat/2001244/n/a/app/interact/lottery/mystery_box/record_list"
-        | "/moat/2001244/app/api/mercury/v1/landing-page/boxes" => GET,
+        | "/moat/2001244/app/api/mercury/v1/landing-page/boxes"
+        | "/moat/2001244/app/bs/mix/in/user/homepage/posts" => GET,
         "/moat/10086/c/award_cn/checkin" => GET_POST,
         "/moat/10086/c/award_cn/reparation"
         | "/moat/10086/c/task_cn/award/receive"

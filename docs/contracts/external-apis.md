@@ -20,7 +20,7 @@
   1. **车辆 GET**（`method === "GET"` 且 `vehicleRoute(url)` 为真）：`https://app.nio.com` 的 `/app/api/icar/v2/switch/cars`、`/app/api/icar/v2/widget/info`；`https://icar.nio.com` 的 `/api/2/rvs/vehicle/<[\w-]+>/status`、`/api/1/vehicle/journey_merge/status`、`/api/1/vehicle/journeys/daily_data`。
   2. **网关白名单**（`url.origin === "https://gateway-front-external.nio.com"` 且方法匹配 `gatewayRoutes`）。查找前把 `url.pathname` 中连续 `/` 折叠为单个 `/`（`replace(/\/{2,}/g, "/")`），实际请求 URL 不重写。
 
-`gatewayRoutes`（共 32 条，精确路径 + 方法）：
+`gatewayRoutes`（共 33 条，精确路径 + 方法）：
 
 | 方法 | 路径 |
 |---|---|
@@ -52,6 +52,7 @@
 | POST | `/moat/2001244/n/a/app/interact/mystery_box/open` |
 | POST | `/moat/2001244/n/a/app/interact/mystery_box/receive` |
 | GET | `/moat/2001244/app/api/mercury/v1/landing-page/boxes` |
+| GET | `/moat/2001244/app/bs/mix/in/user/homepage/posts` |
 | POST | `/moat/2001244/app/api/mercury/v1/landing-page/open-box` |
 | POST | `/moat/2001244/app/api/mercury/v1/landing-page/open-box/batch` |
 | POST | `/moat/2001248/v1/in/group-mystery-box/receive` |
@@ -206,8 +207,16 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 - 车况里的 `fota_status` 只有内部版本号和零件号。后台每 10 分钟检查一次，对每辆车的当前版本和上一个版本各查询一次：GET `https://icar.nio.com/api/1/package/releasenote`，参数 `vehicle_id`、`package_part_no`、`package_global_version`，签名同 2.3，但不带登录授权，授权部分按空字符串计算。没有公开文档；三个参数都必填，`vehicle_id` 不存在时返回 `invalid_param`。
 - 成功时 `result_code` 为 `success`。`data.pretty_package_version` 为 `Cedar 2.0.0 CN`（显示时去掉 `CN`），`data.package_release_date` 为秒级时间戳，可能早于实际推送。
-- `data.package_release_note.CN` 是更新说明的下载地址，但那台服务器要求蔚来签发的客户端证书，所以不下载，由车主自己粘贴。
+- `data.package_release_note.CN` 是更新说明的下载地址，但那台服务器要求蔚来签发的客户端证书，所以不下载，改用 3.7.3 的公告。
 - 查到后存在 `vehicle_documents` 的 `releases`，不再查询；没有查到的一天后再查。请求失败时停止本轮，约 10 分钟后重试。
+
+### 3.7.3 官方更新公告（crates/nio-mated/src/announcements.rs）
+
+- 蔚来 APP 社区里，认证为“蔚来智能系统护林员”的账号（`account_id=448845749`）为多数版本发布「系统更新｜Cedar 雪松 2.0.0 发行公告」和更长的「版本说明书」。没有公开文档。
+- 文章列表：GET `https://gateway-front-external.nio.com/moat/2001244/app/bs/mix/in/user/homepage/posts?account_id=<id>&last_id=<上一页的 last_id>`，需要登录授权，未登录返回 `auth_failed`。`data.blocks[]` 的 `id` 为文章编号，`detail.title` 为标题。每秒最多一页，最多 15 页，找齐就停。
+- 正文：GET `https://gateway-front-external.nio.com/moat/10086/n/c/csd/content/detail?type=article&id=<编号>`，不带登录授权。`data.content.content[].attrs.html` 转成纯文字，标题以 `#` 开头，条目以 `•` 开头。
+- 标题第一个版本号之前的英文字母和版本号都相同才算同一版本，所以 `Cedar S 2.0.0` 不会用到 `Cedar 2.0.0`。优先发行公告；只有图片时改用版本说明书，都没有文字时只保存链接。
+- 结果存在 `global_settings` 的 `release_announcements`，找到后不再查询。没有公告的版本，发布 30 天内每天再查一次，之后每 30 天一次。请求失败时停止本轮，约 10 分钟后重试。
 
 ### 3.8 库存监控（scripts/stock-watch.ts）
 

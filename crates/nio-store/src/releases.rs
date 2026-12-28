@@ -1,8 +1,8 @@
-//! What NIO calls the software versions of a car, when it released them, and what the owner wrote
-//! down about them. The text of NIO's own release notes is only served to its app.
+//! What NIO calls the software versions of a car, when it released them, what it announced about
+//! them, and what the owner wrote down instead.
 
 use rusqlite::{params, OptionalExtension};
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -13,7 +13,11 @@ use crate::{Result, Store, StoreError};
 const DOCUMENT: &str = "releases";
 /// Kept with the global settings: cars on the same release share one note.
 const NOTES: &str = "release_notes";
+/// Kept beside them: what NIO announced about a release.
+const ANNOUNCEMENTS: &str = "release_announcements";
 const LOOK_AGAIN_MS: i64 = nio_core::DAY_MS;
+/// NIO announces a release within days. Later it hardly ever does.
+const RECENT_MS: i64 = 30 * nio_core::DAY_MS;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct SavedRelease {
@@ -32,13 +36,22 @@ pub struct ReleaseNote {
     pub link: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Announcement {
+    /// `None` when NIO had not announced the release.
+    note: Option<ReleaseNote>,
+    at: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Release {
     /// `Cedar 2.0.0`; `None` until NIO was asked.
     pub name: Option<String>,
     pub released_at: Option<i64>,
+    /// What the owner wrote, otherwise what NIO announced.
     pub note: Option<ReleaseNote>,
+    pub note_by_nio: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -78,18 +91,66 @@ impl Store {
             .unwrap_or_default())
     }
 
-    fn release_notes(&self) -> Result<BTreeMap<String, ReleaseNote>> {
+    /// Something about every release, by its name.
+    fn by_release<T: DeserializeOwned>(&self, key: &str) -> Result<BTreeMap<String, T>> {
         let text: Option<String> = self
             .conn
             .query_row(
                 "SELECT value FROM global_settings WHERE key = ?1",
-                [NOTES],
+                [key],
                 |row| row.get(0),
             )
             .optional()?;
         Ok(text
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default())
+    }
+
+    fn save_by_release<T: Serialize>(
+        &self,
+        key: &str,
+        value: &BTreeMap<String, T>,
+        now: i64,
+    ) -> Result<()> {
+        let text = serde_json::to_string(value).unwrap_or_default();
+        self.conn.execute(
+            "INSERT INTO global_settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![key, text, now],
+        )?;
+        Ok(())
+    }
+
+    /// The names of the releases of these cars to look for an announcement about: a recent
+    /// release every day, an older one every 30 days.
+    pub fn unannounced_releases(
+        &self,
+        profile: &str,
+        cars: &[String],
+        now: i64,
+    ) -> Result<Vec<String>> {
+        let known: BTreeMap<String, Announcement> = self.by_release(ANNOUNCEMENTS)?;
+        let mut names = Vec::new();
+        for car in cars {
+            for release in self.saved_releases(profile, car)? {
+                let recent = release.released_at.is_some_and(|at| now - at < RECENT_MS);
+                let pause = if recent { LOOK_AGAIN_MS } else { RECENT_MS };
+                let Some(name) = release.name else { continue };
+                let due = known
+                    .get(&name)
+                    .is_none_or(|entry| entry.note.is_none() && now - entry.at >= pause);
+                if due && !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        Ok(names)
+    }
+
+    pub fn save_announcement(&self, name: &str, note: Option<ReleaseNote>, now: i64) -> Result<()> {
+        let mut known: BTreeMap<String, Announcement> = self.by_release(ANNOUNCEMENTS)?;
+        known.insert(name.to_string(), Announcement { note, at: now });
+        self.save_by_release(ANNOUNCEMENTS, &known, now)
     }
 
     /// The current and the previous version of the car, unless NIO already answered about them.
@@ -159,14 +220,19 @@ impl Store {
 
     pub fn software_history(&self, profile: &str, vehicle_id: &str) -> Result<SoftwareHistory> {
         let saved = self.saved_releases(profile, vehicle_id)?;
-        let notes = self.release_notes()?;
+        let notes: BTreeMap<String, ReleaseNote> = self.by_release(NOTES)?;
+        let announced: BTreeMap<String, Announcement> = self.by_release(ANNOUNCEMENTS)?;
         let release = |version: &str| {
             let known = saved.iter().find(|entry| entry.version == version);
             let name = known.and_then(|entry| entry.name.clone());
             // A note may have been written before the name was known.
             let note = name.as_ref().and_then(|name| notes.get(name));
+            let own = note.or_else(|| notes.get(version));
+            let by_nio = name.as_ref().and_then(|name| announced.get(name));
+            let by_nio = by_nio.and_then(|entry| entry.note.as_ref());
             Release {
-                note: note.or_else(|| notes.get(version)).cloned(),
+                note: own.or(by_nio).cloned(),
+                note_by_nio: own.is_none() && by_nio.is_some(),
                 name,
                 released_at: known.and_then(|entry| entry.released_at),
             }
@@ -192,7 +258,8 @@ impl Store {
         })
     }
 
-    /// Keeps the note for every car on this release; an empty one is deleted.
+    /// Keeps the note for every car on this release. An empty one is deleted, which brings back
+    /// what NIO announced.
     pub fn save_release_note(
         &self,
         profile: &str,
@@ -224,7 +291,7 @@ impl Store {
         if !note.link.is_empty() && (!web || note.link.len() > 1000 || note.link.contains(odd)) {
             return invalid("链接无效，请填写 http 或 https 开头的网址");
         }
-        let mut notes = self.release_notes()?;
+        let mut notes: BTreeMap<String, ReleaseNote> = self.by_release(NOTES)?;
         notes.remove(version);
         let key = release.name.unwrap_or_else(|| version.to_string());
         if note.text.is_empty() && note.link.is_empty() {
@@ -232,12 +299,6 @@ impl Store {
         } else {
             notes.insert(key, note);
         }
-        let text = serde_json::to_string(&notes).unwrap_or_default();
-        self.conn.execute(
-            "INSERT INTO global_settings (key, value, updated_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-            params![NOTES, text, now],
-        )?;
-        Ok(())
+        self.save_by_release(NOTES, &notes, now)
     }
 }

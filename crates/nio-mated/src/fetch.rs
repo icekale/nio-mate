@@ -37,6 +37,14 @@ impl Renewer for NoRenewer {
     }
 }
 
+/// The login of this account, unless NIO asked to log in again.
+fn usable_login(state: &AppState, profile: &str) -> Option<SavedLogin> {
+    let core = state.core.lock().unwrap();
+    let account = core.session.account()?;
+    let usable = !matches!(account.result, nio_auth::AccountResult::Reauth);
+    (usable && account.login.profile == profile).then(|| account.login.clone())
+}
+
 pub(crate) fn env_file_path(config: &DaemonConfig, profile: &str) -> std::path::PathBuf {
     std::env::var("NIO_ENV_FILE")
         .ok()
@@ -1341,6 +1349,17 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                                 now,
                             )
                             .await;
+                            if let Some(login) = usable_login(&state_extra, &profile) {
+                                crate::announcements::find_announcements(
+                                    &transport,
+                                    &store,
+                                    login,
+                                    &cars,
+                                    &cancel_extra,
+                                    now,
+                                )
+                                .await;
+                            }
                             let env_file = env_file_path(&config_extra, &profile);
                             if !crate::workspace::place_lookups_on(&env_file) {
                                 return;
