@@ -12,7 +12,7 @@ pub mod tariff;
 pub mod vehicle_log;
 
 pub use date::{
-    day_bounds_from_key, local_day_key, start_of_local_day, DAY_MS, SHANGHAI_OFFSET_MS,
+    day_bounds_from_key, local_day_key, shift_month, start_of_local_day, DAY_MS, SHANGHAI_OFFSET_MS,
 };
 pub use energy::{
     build_energy_segments, calculate_geofence_cost, duration_min_of, effective_cost,

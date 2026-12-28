@@ -512,6 +512,19 @@
         }
       }
     },
+    "/api/monthly-report": {
+      "post": {
+        "tags": ["sidecar"],
+        "summary": "按已保存的提醒设置立刻发一份本月至今的月报",
+        "responses": {
+          "200": {
+            "description": "{ ok: true, report: { title, body }, sent: [渠道名], failed: [{ name, error }] }"
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
     "/api/backup": {
       "get": {
         "tags": ["backup"],
@@ -2163,7 +2176,7 @@
       },
       "VehicleConfig": {
         "type": "object",
-        "required": ["NIO_VEHICLE_API_URL", "NIO_VEHICLE_ACCESS_TOKEN", "NIO_VEHICLE_USER_AGENT", "NIO_VEHICLE_API_METHOD", "NIO_VEHICLE_POLL_DRIVING_SEC", "NIO_VEHICLE_POLL_DAY_SEC", "NIO_VEHICLE_POLL_NIGHT_SEC", "NIO_DRIVE_TRACKING", "NIO_PAUSED_CARS", "NIO_CHECKIN_AUTO", "NIO_CHECKIN_RANDOM", "NIO_RADIO_CHECKIN_AUTO", "NIO_WELFARE_AUTO_COMPENSATE", "NIO_WELFARE_AUTO_CLAIM", "NIO_WELFARE_AUTO_CLAIM_CENTER", "NIO_WELFARE_AUTO_BROWSE", "NIO_GROUP_BOX_AUTO_RECEIVE", "NIO_GROUP_BOX_LINKS", "NIO_LANDING_BOX_AUTO_OPEN", "NIO_ACTIVITY_AUTO_CHECKIN", "NIO_ACTIVITY_IDS", "NIO_MYSTERY_BOX_AUTO_OPEN", "NIO_MYSTERY_BOX_CHANNEL", "NIO_MYSTERY_BOX_BLACKBOX", "NIO_MYSTERY_BOX_APPVER", "NIO_MYSTERY_BOX_DEVICE_ID", "NIO_NOTIFY_WEBHOOK", "NIO_CHECKIN_API_URL", "NIO_CHECKIN_ACCESS_TOKEN", "NIO_VEHICLE_STATUS_URL", "NIO_JOURNEY_API_URL", "NIO_DAILY_API_URL", "NIO_VEHICLE_EXTRA_TOKEN"],
+        "required": ["NIO_VEHICLE_API_URL", "NIO_VEHICLE_ACCESS_TOKEN", "NIO_VEHICLE_USER_AGENT", "NIO_VEHICLE_API_METHOD", "NIO_VEHICLE_POLL_DRIVING_SEC", "NIO_VEHICLE_POLL_DAY_SEC", "NIO_VEHICLE_POLL_NIGHT_SEC", "NIO_DRIVE_TRACKING", "NIO_PAUSED_CARS", "NIO_CHECKIN_AUTO", "NIO_CHECKIN_RANDOM", "NIO_RADIO_CHECKIN_AUTO", "NIO_WELFARE_AUTO_COMPENSATE", "NIO_WELFARE_AUTO_CLAIM", "NIO_WELFARE_AUTO_CLAIM_CENTER", "NIO_WELFARE_AUTO_BROWSE", "NIO_GROUP_BOX_AUTO_RECEIVE", "NIO_GROUP_BOX_LINKS", "NIO_LANDING_BOX_AUTO_OPEN", "NIO_ACTIVITY_AUTO_CHECKIN", "NIO_ACTIVITY_IDS", "NIO_MYSTERY_BOX_AUTO_OPEN", "NIO_MYSTERY_BOX_CHANNEL", "NIO_MYSTERY_BOX_BLACKBOX", "NIO_MYSTERY_BOX_APPVER", "NIO_MYSTERY_BOX_DEVICE_ID", "NIO_CHECKIN_API_URL", "NIO_CHECKIN_ACCESS_TOKEN", "NIO_VEHICLE_STATUS_URL", "NIO_JOURNEY_API_URL", "NIO_DAILY_API_URL", "NIO_VEHICLE_EXTRA_TOKEN"],
         "properties": {
           "NIO_VEHICLE_API_URL": { "type": "string" },
           "NIO_VEHICLE_ACCESS_TOKEN": { "type": "string" },
@@ -2191,7 +2204,6 @@
           "NIO_MYSTERY_BOX_BLACKBOX": { "type": "string" },
           "NIO_MYSTERY_BOX_APPVER": { "type": "string" },
           "NIO_MYSTERY_BOX_DEVICE_ID": { "type": "string" },
-          "NIO_NOTIFY_WEBHOOK": { "type": "string" },
           "NIO_CHECKIN_API_URL": { "type": "string" },
           "NIO_CHECKIN_ACCESS_TOKEN": { "type": "string" },
           "NIO_VEHICLE_STATUS_URL": { "type": "string" },
@@ -2242,10 +2254,13 @@
       },
       "AlertsConfig": {
         "type": "object",
-        "required": ["NIO_ALERT_OFF", "NIO_ALERT_QUIET"],
+        "required": ["NIO_ALERT_OFF", "NIO_ALERT_QUIET", "NIO_NOTIFY_WEBHOOK", "NIO_TELEGRAM_BOT_TOKEN", "NIO_TELEGRAM_CHAT_ID"],
         "properties": {
           "NIO_ALERT_OFF": { "type": "string" },
-          "NIO_ALERT_QUIET": { "type": "string" }
+          "NIO_ALERT_QUIET": { "type": "string" },
+          "NIO_NOTIFY_WEBHOOK": { "type": "string" },
+          "NIO_TELEGRAM_BOT_TOKEN": { "type": "string" },
+          "NIO_TELEGRAM_CHAT_ID": { "type": "string" }
         },
         "additionalProperties": false
       },

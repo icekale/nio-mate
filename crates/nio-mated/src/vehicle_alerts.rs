@@ -1,7 +1,9 @@
 use crate::alert_rules::AlertRules;
+use crate::push::Channel;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Vehicle alert rules ported from `scripts/vehicle-alerts.ts`: low SOC, unlocked,
 /// charge complete, tyre pressure / temperature.
@@ -269,7 +271,7 @@ fn read_state(file: &Path) -> AlertState {
 #[derive(Debug, Clone, Default)]
 pub struct DispatchOptions {
     pub desktop_notify_file: Option<PathBuf>,
-    pub webhook_url: Option<String>,
+    pub push: Vec<Channel>,
     /// Named in the title when the account has several cars.
     pub car: Option<String>,
     pub rules: AlertRules,
@@ -286,12 +288,9 @@ impl DispatchOptions {
             .or_else(|| get("NIO_DESKTOP_NOTIFY_FILE"))
             .map(|v| v.trim().to_string())
             .filter(|v| !v.is_empty());
-        let webhook = get("NIO_NOTIFY_WEBHOOK")
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty());
         Self {
             desktop_notify_file: desktop.map(PathBuf::from),
-            webhook_url: webhook,
+            push: crate::push::channels(&get),
             car: None,
             rules: AlertRules::from_lookup(get),
         }
@@ -354,7 +353,7 @@ pub fn evaluate_and_dispatch(
     due
 }
 
-/// Sends one alert as a desktop notification and to the webhook, and notes it in the fetch log.
+/// Sends one alert as a desktop notification and to the push channels, and notes it in the fetch log.
 pub(crate) fn dispatch(
     data_dir: &Path,
     title: &str,
@@ -369,10 +368,8 @@ pub(crate) fn dispatch(
     if let Some(queue) = options.desktop_notify_file.as_ref() {
         enqueue_desktop_notification(queue, &shown, body, "vehicle", now);
     }
-    if let Some(url) = options.webhook_url.as_deref() {
-        let payload = notification_payload(url, &shown, body, "vehicle", now);
-        post_webhook(url.to_string(), payload);
-    }
+    let message = (shown.as_str(), body, "vehicle");
+    crate::push::post(&options.push, Duration::ZERO, message, now, |_| ());
     crate::fetch_log::append(
         data_dir,
         "vehicle",
@@ -472,29 +469,6 @@ pub fn notification_payload(url: &str, title: &str, body: &str, tag: &str, now: 
         return json!({ "msgtype": "text", "text": { "content": text } });
     }
     json!({ "title": title, "body": body, "text": text, "tag": tag, "at": now })
-}
-
-pub(crate) fn post_webhook(url: String, payload: Value) {
-    // Detached thread with its own runtime so scheduled polls (which run inside a short-lived
-    // current-thread runtime) do not cancel the request when poll_vehicle returns.
-    std::thread::spawn(move || {
-        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        else {
-            return;
-        };
-        rt.block_on(async move {
-            let Ok(client) = reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(8))
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-            else {
-                return;
-            };
-            let _ = client.post(&url).json(&payload).send().await;
-        });
-    });
 }
 
 #[cfg(test)]
@@ -803,34 +777,9 @@ mod tests {
         assert_eq!(config.cooldown_ms, 1_800_000);
         let options = DispatchOptions::from_lookup(lookup);
         assert_eq!(
-            options.webhook_url.as_deref(),
-            Some("https://example.com/hook")
+            options.push,
+            [Channel::Webhook("https://example.com/hook".to_string())]
         );
         std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn webhook_post_delivers_json_from_sync_context() {
-        use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            if let Ok((mut stream, _)) = listener.accept() {
-                let mut buf = [0u8; 4096];
-                let n = stream.read(&mut buf).unwrap_or(0);
-                let _ = tx.send(String::from_utf8_lossy(&buf[..n]).to_string());
-                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
-            }
-        });
-        post_webhook(
-            format!("http://{addr}/hook"),
-            json!({"title": "T", "body": "B"}),
-        );
-        let request = rx
-            .recv_timeout(std::time::Duration::from_secs(4))
-            .expect("webhook request delivered");
-        assert!(request.contains("POST /hook"));
-        assert!(request.contains("\"title\":\"T\""));
     }
 }

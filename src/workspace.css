@@ -94,6 +94,7 @@ html.embedded { color-scheme: light; font-family: var(--font); }
 .workspace .api-form .quiet-hours label { display: flex; flex-direction: row; align-items: center; gap: 8px; width: auto; }
 .workspace .api-form input[type=time] { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--stroke); border-radius: 8px; padding: 6px 10px; }
 .workspace .api-form .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.workspace .report-tried pre { margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--stroke); border-radius: 10px; font: inherit; line-height: 1.7; white-space: pre-wrap; }
 .workspace .api-form label.row { flex-direction: row; align-items: center; font-weight: 500; }
 .workspace .api-form input[type=checkbox] { margin: 0; }
 .workspace .sync-hub-panel :is(input,textarea,select) { max-width: 100%; min-width: 0; }

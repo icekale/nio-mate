@@ -1,7 +1,7 @@
 //! What a car costs whether it is driven or not: battery rent, insurance and the like. NIO's
 //! orders carry none of these amounts, so the owner enters them.
 
-use nio_core::{day_bounds_from_key, SHANGHAI_OFFSET_MS};
+use nio_core::{day_bounds_from_key, shift_month, DAY_MS, SHANGHAI_OFFSET_MS};
 use serde::{Deserialize, Serialize};
 
 use crate::{Result, Store, StoreError};
@@ -64,6 +64,47 @@ impl FixedCost {
                 .to
                 .as_ref()
                 .is_none_or(|to| valid_day(to) && *to >= self.from)
+    }
+}
+
+/// Days since 1970, for calendar sums only.
+fn day_number(day: &str) -> Option<i64> {
+    day_bounds_from_key(day, 0).map(|(start, _)| start / DAY_MS)
+}
+
+impl FixedCost {
+    /// Where its period number `period` starts: rent by calendar month, a yearly amount on every
+    /// anniversary of the first day.
+    fn period_start(&self, period: i64) -> Option<i64> {
+        if self.per == CostPer::Month {
+            return day_number(&format!("{}-01", shift_month(self.from.get(..7)?, period)?));
+        }
+        let year = self.from.get(..4)?.parse::<i64>().ok()? + period;
+        let same_day = format!("{year:04}{}", self.from.get(4..)?);
+        // 29 February continues on 1 March.
+        day_number(&same_day).or_else(|| day_number(&format!("{year:04}-03-01")))
+    }
+
+    /// The part that falls on the days `first` to `last`, by the rules of `fixedCostBetween` in
+    /// `src/lib/fixed-costs.ts`.
+    pub fn between(&self, first: &str, last: &str) -> f64 {
+        let days = (day_number(&self.from), day_number(first), day_number(last));
+        let (Some(from), Some(first), Some(last)) = days else {
+            return 0.0;
+        };
+        let to = self.to.as_deref().and_then(day_number);
+        let share = |begin: i64, end: i64, low: i64, high: i64| {
+            (end.min(high + 1) - begin.max(low)).max(0) as f64 / (end - begin) as f64
+        };
+        if self.per == CostPer::Once {
+            return self.amount * share(from, to.unwrap_or(from) + 1, first, last);
+        }
+        let (low, high) = (from.max(first), to.map_or(last, |to| to.min(last)));
+        let periods = (0..).map_while(|i| self.period_start(i).zip(self.period_start(i + 1)));
+        periods
+            .take_while(|(begin, _)| *begin <= high)
+            .map(|(begin, end)| self.amount * share(begin, end, low, high))
+            .sum()
     }
 }
 

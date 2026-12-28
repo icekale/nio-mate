@@ -71,6 +71,7 @@ pub mod drive_labels;
 mod energy;
 pub mod fixed_costs;
 pub mod maintenance;
+pub mod monthly_report;
 mod orders;
 pub mod parking;
 pub mod place_names;

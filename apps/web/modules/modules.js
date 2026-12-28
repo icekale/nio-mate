@@ -2622,7 +2622,7 @@ async function renderGeofencesPage(ctx) {
         field('服务费（元/分钟）', minuteInput, '按补能时长计费'),
         field('单次服务费（元）', feeInput, '每次补能固定收取'),
         field('备注', notesInput, '最多 500 字')),
-      checkboxField('到达和离开时提醒我', notifyInput, 'Mac 端发系统通知；填写了通知 Webhook 时同时推送。停车后立即提醒，行驶中需连续两次采样确认。'),
+      checkboxField('到达和离开时提醒我', notifyInput, 'Mac 端发系统通知；填写了推送地址时同时推送。停车后立即提醒，行驶中需连续两次采样确认。'),
       tariffs.node,
       parking.node,
       make('p', { class: 'field-hint', text: '三项费率相加；不使用某项时填 0。修改围栏后，历史记录费用会自动重算。' }),

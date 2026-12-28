@@ -4,9 +4,7 @@
 use crate::client::Client;
 use crate::fetch::env_file_path;
 use crate::persist::current_timestamp;
-use crate::vehicle_alerts::{
-    enqueue_desktop_notification, notification_payload, post_webhook, DispatchOptions,
-};
+use crate::vehicle_alerts::{enqueue_desktop_notification, DispatchOptions};
 use crate::DaemonConfig;
 use nio_api::AppState;
 use serde::{Deserialize, Serialize};
@@ -147,10 +145,8 @@ pub fn tell(data_dir: &Path, options: &DispatchOptions, now: i64) {
     if let Some(queue) = &options.desktop_notify_file {
         enqueue_desktop_notification(queue, &title, &body, "update", now);
     }
-    if let Some(url) = &options.webhook_url {
-        let payload = notification_payload(url, &title, &body, "update", now);
-        post_webhook(url.clone(), payload);
-    }
+    let message = (title.as_str(), body.as_str(), "update");
+    crate::push::post(&options.push, Duration::ZERO, message, now, |_| ());
 }
 
 pub async fn run(config: DaemonConfig, state: Arc<AppState>, client: Option<Arc<Client>>) {
