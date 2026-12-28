@@ -37,7 +37,7 @@ jobs:
           mkdir dmg
           cp -R "release/NIO Mate.app" dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname "NIO Mate" -srcfolder dmg -format UDZO "NIO-Mate-$version-arm64.dmg"
+          hdiutil create -volname "NIO Mate" -srcfolder dmg -format ULMO "NIO-Mate-$version-arm64.dmg"
           # 刚生成的文件偶尔还被系统占用，等一会儿再校验一次。
           hdiutil verify "NIO-Mate-$version-arm64.dmg" || { sleep 15; hdiutil verify "NIO-Mate-$version-arm64.dmg"; }
       - uses: actions/upload-artifact@v4

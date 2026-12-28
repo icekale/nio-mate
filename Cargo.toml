@@ -8,3 +8,15 @@ edition = "2021"
 rust-version = "1.95"
 license = "AGPL-3.0-or-later"
 publish = false
+
+# Small downloads matter more here than the last bit of speed; reading the database keeps it.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+
+[profile.release.package]
+libsqlite3-sys.opt-level = 3
+nio-store.opt-level = 3
+serde_json.opt-level = 3

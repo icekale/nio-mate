@@ -464,3 +464,73 @@ async fn no_workspace_returns_404_for_unknown_api() {
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn pages_are_sent_once_and_data_is_never_kept() {
+    let root = temp_root("delivery");
+    std::fs::create_dir_all(root.join("web/react")).unwrap();
+    let code = "console.log('NIO Mate');\n".repeat(200);
+    for name in ["app.js", "react/chunk-SX2TO4XE.js"] {
+        std::fs::write(root.join("web").join(name), &code).unwrap();
+    }
+    struct Trips;
+    impl WorkspaceHandler for Trips {
+        fn serve(
+            &self,
+            _request: WorkspaceRequest,
+        ) -> Pin<Box<dyn Future<Output = WorkspaceResponse> + Send>> {
+            let drives = vec!["示例路线"; 500];
+            Box::pin(async move { WorkspaceResponse::json(200, json!({ "drives": drives })) })
+        }
+    }
+    let state = state("secret", Arc::new(Trips), &root);
+    let token = format!("dash_auth={}", nio_auth::dash_auth_token("secret"));
+    let get = |path: &'static str, more: &[(&str, &str)]| {
+        let mut headers = vec![("accept-encoding", "gzip, br"), ("x-desktop", "1")];
+        headers.extend_from_slice(more);
+        let mut request = req("GET", path, &headers, "");
+        let host = "nas.example:17861".parse().unwrap();
+        request.headers_mut().insert(header::HOST, host);
+        let app = router(state.clone());
+        async move {
+            let response = app.oneshot(request).await.unwrap();
+            let (parts, body) = response.into_parts();
+            let text = |name| {
+                let value = parts.headers.get(name).map(|v| v.to_str().unwrap());
+                value.unwrap_or("").to_string()
+            };
+            (
+                parts.status.as_u16(),
+                text(header::CACHE_CONTROL),
+                text(header::CONTENT_ENCODING),
+                text(header::ETAG),
+                body.collect().await.unwrap().to_bytes(),
+            )
+        }
+    };
+
+    let (status, cache, coding, tag, body) = get("/app.js", &[("cookie", &token)]).await;
+    assert_eq!((status, coding.as_str()), (200, "gzip"));
+    assert_eq!(cache, "private, no-cache");
+    let mut plain = String::new();
+    let mut reader = flate2::read::GzDecoder::new(body.as_ref());
+    std::io::Read::read_to_string(&mut reader, &mut plain).unwrap();
+    assert_eq!(plain, code);
+
+    let known = [("cookie", token.as_str()), ("if-none-match", tag.as_str())];
+    let (status, .., body) = get("/app.js", &known).await;
+    assert_eq!((status, body.len()), (304, 0));
+    std::fs::write(root.join("web/app.js"), "console.log(2)").unwrap();
+    assert_eq!(get("/app.js", &known).await.0, 200, "a new version");
+    let (status, cache, .., tag, _) = get("/app.js", &known[1..]).await;
+    assert_eq!((status, cache.as_str()), (200, "no-store"));
+    assert_eq!(tag, "", "without the password it is the login page");
+
+    let (_, cache, ..) = get("/react/chunk-SX2TO4XE.js", &known[..1]).await;
+    assert!(cache.contains("immutable"));
+    let (status, cache, coding, tag, _) = get("/api/drives", &known[..1]).await;
+    assert_eq!((status, coding.as_str()), (200, "gzip"));
+    assert_eq!((cache.as_str(), tag.as_str()), ("no-store", ""));
+    let (.., coding, _, _) = get("/health", &[]).await;
+    assert_eq!(coding, "");
+}
