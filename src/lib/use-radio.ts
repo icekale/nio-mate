@@ -17,6 +17,15 @@ function mediaKeys(now: RadioNow, player: RadioPlayer) {
   session.setActionHandler("nexttrack", () => void player.run({ do: "next" }));
 }
 
+/** 关掉电台后，系统的「正在播放」里也不留 */
+function clearMediaKeys() {
+  const session = navigator.mediaSession;
+  if (!session) return;
+  session.metadata = null;
+  session.playbackState = "none";
+  for (const key of ["play", "pause", "nexttrack"] as const) session.setActionHandler(key, null);
+}
+
 /** 声音只由菜单栏面板的页面播放：面板收起后它仍在，小组件只发指令，所以不会同时响两份 */
 export function useRadio(bridge: TrayBridge) {
   const [now, setNow] = useState<RadioNow | null>(null);
@@ -37,7 +46,10 @@ export function useRadio(bridge: TrayBridge) {
   }, [bridge]);
 
   const on = shown.panel || shown.widget;
-  useEffect(() => void player.current?.show(on), [on]);
+  useEffect(() => {
+    void player.current?.show(on);
+    if (!on) clearMediaKeys();
+  }, [on]);
 
   return { now, inPanel: shown.panel, run: (command: RadioCommand) => void player.current?.run(command) };
 }

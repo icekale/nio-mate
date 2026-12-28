@@ -192,7 +192,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
   - GET `/c/task_cn/home?module_id=114&event=listen`（收听日历奖励）
   - POST `/c/task_cn/award/receive`，JSON `{task_id, event: "listen", check_day}`；`result_code` 为 `success` / `0000` 或 `data === true` 视为成功
 - **NIO Radio 节目单**（src/lib/radio.ts，只有 Mac 版的 `/tray.html` 使用）：GET `https://gateway-front-external.nio.com/moat/100914/v3/radio/list?pageSize=87`，由页面直接请求，不带登录信息，没有公开文档。
-  - 响应 `result[]`：`audioId`、`audioName`、`albumName`、`albumPic` / `audioPic`、`duration`（毫秒）、`aacPlayUrl192` / `aacPlayUrl128` / `mp3PlayUrl64`。不到 1 分钟的是台呼，不列出；`http` 地址改成 `https`。
+  - 响应 `result[]`：`audioId`、`audioName`、`albumName`、`albumPic` / `audioPic`、`duration`（毫秒）、`aacPlayUrl192` / `aacPlayUrl128` / `mp3PlayUrl64`。不到 1 分钟的是台呼，`audioType` 为 `3` 的是随机补进来的单曲（最多时有七十多首，多数是几年前的），都不列出；`http` 地址改成 `https`。
   - 打开电台时请求，之后至少间隔 30 分钟；失败时继续用上一次的节目单。
   - 音频和封面来自 `*.nio.com`；封面地址加 `?imageView2/2/w/<宽>` 取缩小的图。
 

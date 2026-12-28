@@ -2,9 +2,13 @@
 const LIST_URL = "https://gateway-front-external.nio.com/moat/100914/v3/radio/list?pageSize=87";
 /** 更短的是台呼和频道介绍 */
 const SHORTEST_MS = 60_000;
+/** 随机补进来的单曲，多数是几年前的，最多时有七十多首 */
+const SONG = 3;
 const STALE_MS = 30 * 60_000;
 /** 连着这么多条放不了就停下，不把整张节目单都试一遍 */
 const MAX_FAILURES = 3;
+/** 断网时 WebKit 不报错，只是一直等；等这么久就当作断了 */
+const PATIENCE_MS = 15_000;
 
 export interface Programme {
   id: string;
@@ -19,6 +23,7 @@ export interface Programme {
 export interface RadioNow {
   list: Programme[];
   current: Programme | null;
+  /** loading 是已经要播放，还在等声音 */
   state: "loading" | "paused" | "playing" | "failed";
   /** 已经载入，可以拖动进度 */
   loaded: boolean;
@@ -41,7 +46,7 @@ export function programmes(body: unknown): Programme[] {
   const rows = (body as { result?: unknown } | null)?.result;
   if (!Array.isArray(rows)) return [];
   return rows
-    .filter(row => !(Number(row.duration) < SHORTEST_MS))
+    .filter(row => !(Number(row.duration) < SHORTEST_MS) && row.audioType !== SONG)
     .map(row => ({
       id: String(row.audioId),
       title: String(row.audioName ?? "").trim() || "未命名节目",
@@ -75,14 +80,23 @@ export function clockText(seconds: number): string {
   return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
-type Sound = Pick<HTMLAudioElement, "src" | "currentTime" | "duration" | "error" | "play" | "pause" | "removeAttribute" | "load" | "addEventListener">;
+type Sound = Pick<HTMLAudioElement, "src" | "paused" | "currentTime" | "duration" | "play" | "pause" | "removeAttribute" | "load" | "addEventListener">;
 
 export class RadioPlayer {
   private list: Programme[] = [];
   private listedAt = 0;
+  private listing: Promise<void> | null = null;
   private current: Programme | null = null;
-  private state: RadioNow["state"] = "loading";
-  private failures = 0;
+  private now: RadioNow | null = null;
+  private state: RadioNow["state"] = "paused";
+  /** 载入后才知道长度，才能改位置 */
+  private loaded = false;
+  /** 这次从哪里开始放；断网后也用它记住听到哪里 */
+  private from = 0;
+  private broken: Programme[] = [];
+  /** 每次操作加一：等节目单时又有新操作，前一个就作废 */
+  private turn = 0;
+  private waiting: ReturnType<typeof setTimeout> | undefined;
   private on = false;
 
   constructor(
@@ -90,29 +104,42 @@ export class RadioPlayer {
     private readonly onChange: (now: RadioNow) => void,
     private readonly fetchList = fetchProgrammes,
     private readonly clock = Date.now,
+    private readonly patience = PATIENCE_MS,
   ) {
-    sound.addEventListener("playing", () => { this.failures = 0; this.set("playing"); });
+    sound.addEventListener("loadedmetadata", () => {
+      if (!sound.src) return;
+      this.loaded = true;
+      if (this.from) sound.currentTime = this.from;
+      this.set(this.state);
+    });
+    sound.addEventListener("playing", () => { if (!sound.paused) { this.broken = []; this.set("playing"); } });
     sound.addEventListener("waiting", () => { if (this.state === "playing") this.set("loading"); });
     // 播完时也会先收到一次 pause
     sound.addEventListener("pause", () => { if (this.state === "playing") this.set("paused"); });
     sound.addEventListener("seeked", () => { if (this.on) this.set(this.state); });
+    // 电脑睡眠时声音停了，时钟还在走
+    sound.addEventListener("timeupdate", () => {
+      if (this.now?.state === "playing" && Math.abs(positionOf(this.now, this.clock()) - sound.currentTime) > 2) this.set("playing");
+    });
     sound.addEventListener("ended", () => void this.next());
-    sound.addEventListener("error", () => void this.skipBroken());
+    sound.addEventListener("error", () => void this.failed());
   }
 
   async show(on: boolean) {
     if (on === this.on) return;
     this.on = on;
-    if (!on) return this.stop();
+    this.turn += 1;
+    this.drop("paused", 0);
+    if (!on) return;
     await this.refresh();
-    // 读节目单时可能已经点了播放
-    if (this.on && !this.sound.src) this.set(this.current ? "paused" : "failed");
+    if (this.on) this.set(this.current ? this.state : "failed");
   }
 
   /** 一直开着的小组件也要看到新节目 */
   async renew() {
+    if (!this.on) return;
     const before = this.list;
-    if (this.on) await this.refresh();
+    await this.refresh();
     if (this.on && this.list !== before) this.set(this.state === "failed" ? "paused" : this.state);
   }
 
@@ -128,52 +155,61 @@ export class RadioPlayer {
   }
 
   private async toggle() {
-    if (this.state === "playing") { this.sound.pause(); return; }
-    // 载入时再点一次就是先不听了
-    if (this.state === "loading" && this.sound.src) { this.sound.pause(); this.set("paused"); return; }
-    this.failures = 0;
-    if (this.sound.src && !this.sound.error) return this.start();
-    await this.refresh();
-    return this.play(this.current);
+    const turn = ++this.turn;
+    if (this.state === "playing" || this.state === "loading") {
+      this.sound.pause();
+      this.set("paused");
+      return;
+    }
+    if (this.sound.src) return this.start();
+    if (!this.current) {
+      this.set("loading");
+      await this.refresh();
+      if (turn !== this.turn) return;
+    }
+    return this.play(this.current, this.from);
   }
 
   private async next() {
     if (!this.on) return;
-    const from = this.current;
-    this.set("loading");
-    await this.refresh();
-    const at = this.list.findIndex(item => item.id === from?.id);
-    return this.play(this.list[at + 1] ?? this.list[0]);
+    this.turn += 1;
+    return this.play(this.after(this.current));
   }
 
   /** 点正在放的那条不会停，连点两下也一样 */
   private async choose(id: string) {
     const item = this.list.find(entry => entry.id === id);
     if (!item) return;
-    this.failures = 0;
-    if (item.id !== this.current?.id || !this.sound.src || this.sound.error) return this.play(item);
-    if (this.state === "paused") return this.start();
+    if (item.id !== this.current?.id) { this.turn += 1; return this.play(item); }
+    if (this.state === "paused" || this.state === "failed") return this.toggle();
   }
 
   private seek(to: number) {
-    if (!this.sound.src) return;
-    this.sound.currentTime = Math.min(Math.max(0, to), Math.max(0, this.total() - 1));
+    if (this.loaded) this.sound.currentTime = Math.min(Math.max(0, to), Math.max(0, this.total() - 1));
+  }
+
+  private after(item: Programme | null) {
+    const at = this.list.findIndex(entry => entry.id === item?.id);
+    return this.list[at + 1] ?? this.list[0] ?? null;
   }
 
   /** 节目单半小时内不重复请求；请求失败时继续用原来的 */
-  private async refresh() {
-    if (this.list.length && this.clock() - this.listedAt < STALE_MS) return;
-    try {
-      const list = await this.fetchList();
-      if (list.length) { this.list = list; this.listedAt = this.clock(); }
-    } catch { /* 没有节目单时显示放不了 */ }
-    if (!this.sound.src) this.current = this.list.find(item => item.id === this.current?.id) ?? this.list[0] ?? null;
+  private refresh() {
+    if (this.list.length && this.clock() - this.listedAt < STALE_MS) return Promise.resolve();
+    return this.listing ??= this.fetchList().then(list => {
+      if (!list.length) return;
+      this.list = list;
+      this.listedAt = this.clock();
+      if (!this.sound.src && !this.from) this.current = list.find(item => item.id === this.current?.id) ?? list[0];
+    }).catch(() => { /* 没有节目单时显示放不了 */ }).finally(() => { this.listing = null; });
   }
 
-  private async play(item?: Programme | null) {
+  private async play(item: Programme | null, from = 0) {
     if (!this.on) return;
     if (!item) { this.set("failed"); return; }
     this.current = item;
+    this.from = from;
+    this.loaded = false;
     this.sound.src = item.url;
     return this.start();
   }
@@ -184,31 +220,44 @@ export class RadioPlayer {
     await this.sound.play().catch(() => {});
   }
 
-  private async skipBroken() {
-    if (!this.on || !this.sound.src || this.state === "paused") return;
-    this.failures += 1;
-    if (this.failures < MAX_FAILURES) return this.next();
-    this.stop();
-    this.set("failed");
+  /** 听到一半断了就从原处再试一次，还不行就停在那里；一开始就放不了的换下一条 */
+  private async failed(stuck = false) {
+    if (!this.on || !this.sound.src || !this.current) return;
+    const at = this.loaded ? this.sound.currentTime : this.from;
+    if (this.state === "paused") return this.drop("paused", at);
+    if (at > this.from + 5) return this.play(this.current, at);
+    if (!at && !stuck) {
+      this.broken.push(this.current);
+      if (this.broken.length < MAX_FAILURES) return this.play(this.after(this.current));
+      this.current = this.broken[0];
+    }
+    this.drop("failed", at);
   }
 
-  private stop() {
-    this.state = "paused";
+  /** 放掉声音，记住听到哪里 */
+  private drop(state: RadioNow["state"], from: number) {
+    this.state = state;
+    this.from = from;
+    this.loaded = false;
+    this.broken = [];
     this.sound.pause();
     this.sound.removeAttribute("src");
     this.sound.load();
+    this.set(state);
   }
 
   private total() {
-    return Number.isFinite(this.sound.duration) && this.sound.src ? this.sound.duration : this.current?.seconds ?? 0;
+    return this.loaded && Number.isFinite(this.sound.duration) ? this.sound.duration : this.current?.seconds ?? 0;
   }
 
   private set(state: RadioNow["state"]) {
     this.state = state;
-    const loaded = Boolean(this.sound.src);
-    this.onChange({
-      list: this.list, current: this.current, state, loaded,
-      position: loaded ? this.sound.currentTime || 0 : 0, total: this.total(), at: this.clock(),
-    });
+    clearTimeout(this.waiting);
+    if (state === "loading" && this.sound.src) this.waiting = setTimeout(() => void this.failed(true), this.patience);
+    this.now = {
+      list: this.list, current: this.current, state, loaded: this.loaded,
+      position: this.loaded ? this.sound.currentTime : this.from, total: this.total(), at: this.clock(),
+    };
+    this.onChange(this.now);
   }
 }

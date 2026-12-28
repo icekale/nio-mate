@@ -10,7 +10,7 @@ export const GLYPHS = {
 export const Glyph = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
 
 export function PlayButton({ now, className, onClick }: { now: RadioNow | null; className: string; onClick: () => void }) {
-  const state = now?.state ?? "loading";
+  const state = now?.state ?? "paused";
   const going = state === "playing" || state === "loading";
   const label = going ? "暂停" : "播放";
   return <button type="button" className={className} title={label} aria-label={label} aria-busy={state === "loading"} onClick={onClick}><Glyph d={going ? GLYPHS.pause : GLYPHS.play} /></button>;
