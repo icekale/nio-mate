@@ -687,6 +687,18 @@ html.desktop { --gutter: 24px; --font: -apple-system, BlinkMacSystemFont, "PingF
 .update-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .update-card h3 { margin: 0; overflow-wrap: anywhere; }
 .update-card .kv { margin-top: 8px; }
+.raw-version { margin: 10px 0 0; color: var(--secondary); font-size: .75rem; overflow-wrap: anywhere; }
+.release-note { margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: var(--subtle); line-height: 1.6; overflow-wrap: anywhere; }
+.release-note.empty, .release-note-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.release-note.empty { color: var(--secondary); font-size: .875rem; }
+.release-note summary { min-height: 32px; line-height: 32px; font-weight: 600; cursor: pointer; }
+.release-note h4 { margin: 12px 0 4px; font-size: .9375rem; }
+.release-note p { margin: 6px 0; }
+.release-note ul { margin: 4px 0; padding-left: 1.25em; list-style: disc; }
+.release-note li + li { margin-top: 4px; }
+.release-note-foot { margin-top: 12px; }
+.release-note-foot .btn { margin-left: auto; }
+.field .note-input { min-height: 220px; }
 
 /* ---------- Geofences ---------- */
 

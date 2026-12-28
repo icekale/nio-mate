@@ -455,9 +455,32 @@ impl StoreWorkspace {
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
         }
-        if path == "/api/software-updates" && method == "GET" {
-            return match store.list_software_updates(profile, vehicle, None) {
-                Ok(updates) => json_response(200, json!({"ok": true, "updates": updates})),
+        if path == "/api/software-updates" {
+            match method {
+                "GET" => {}
+                "PUT" => {
+                    let input: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+                    let version = input["version"].as_str().unwrap_or("");
+                    let Ok(note) = serde_json::from_value(input["note"].clone()) else {
+                        return json_response(
+                            400,
+                            json!({"ok": false, "error": "请求内容格式不正确"}),
+                        );
+                    };
+                    let saved = store.save_release_note(profile, vehicle, version, note, now_ms());
+                    if let Err(err) = saved {
+                        return json_response(400, json!({"ok": false, "error": err.to_string()}));
+                    }
+                }
+                _ => {
+                    return json_response(405, json!({"ok": false, "error": "method_not_allowed"}))
+                }
+            }
+            return match store.software_history(profile, vehicle) {
+                Ok(history) => json_response(
+                    200,
+                    json!({"ok": true, "updates": history.updates, "earlier": history.earlier}),
+                ),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
         }

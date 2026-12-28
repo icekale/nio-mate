@@ -123,6 +123,27 @@ export function toCsv(rows) {
   return '\ufeff' + rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 
+/* ---------- 更新内容 ---------- */
+
+const LIST_MARK = /^(?:[-*•·●▪◦‣–—]\s*|\d{1,2}(?:[、)）]\s*|[.．](?!\d)\s*)|[（(]\d{1,2}[)）]\s*)/;
+const HEADING = /^(?:#{1,6}\s+|【.{1,30}】$|[一二三四五六七八九十]{1,3}、)|[：:]$/;
+
+/** 把从手机 APP 复制来的文字分成标题和条目；没有列表符号的行，标题之下算条目，否则算正文 */
+export function noteBlocks(text) {
+  const lines = String(text ?? '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const blocks = [];
+  let listed = false;
+  for (const line of lines) {
+    const item = line.replace(LIST_MARK, '');
+    if (item !== line && item) blocks.push({ kind: 'item', text: item });
+    else if (HEADING.test(line) && line.length <= 40) {
+      blocks.push({ kind: 'heading', text: line.replace(/^#{1,6}\s+/, '').replace(/^【(.+)】$/, '$1').replace(/[：:]$/, '') });
+      listed = true;
+    } else blocks.push({ kind: listed ? 'item' : 'text', text: line });
+  }
+  return blocks;
+}
+
 /* ---------- GPX ---------- */
 
 const FAR_KM = 0.05;

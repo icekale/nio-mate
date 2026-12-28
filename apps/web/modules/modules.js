@@ -15,6 +15,7 @@ import {
   driveSpeeds,
   speedShares,
   make,
+  noteBlocks,
   pageHeader,
   renderDetailsPage,
   renderLegacyFallback,
@@ -60,6 +61,12 @@ const dateTimeFormat = new Intl.DateTimeFormat('zh-CN', {
   hour: '2-digit',
   minute: '2-digit',
   hourCycle: 'h23',
+});
+const dateFormat = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
 });
 const shortTimeFormat = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
@@ -136,6 +143,11 @@ function formatDurationMin(value) {
 function formatDateTime(value) {
   const number = finiteNumber(value);
   return number === null || number <= 0 ? '—' : dateTimeFormat.format(new Date(number));
+}
+
+function formatDate(value) {
+  const number = finiteNumber(value);
+  return number === null || number <= 0 ? '—' : dateFormat.format(new Date(number));
 }
 
 function formatShortTime(value) {
@@ -2120,7 +2132,7 @@ async function renderUpdatesPage(ctx, options = {}) {
   const timelineEl = make('ol', { class: 'timeline' });
 
   const page = make('div', { class: 'page' + (embedded ? ' embedded' : '') },
-    pageHeader('软件更新', '记录车机软件版本的变更时间线。', {
+    pageHeader('软件更新', '车机升级过哪些版本，每个版本更新了什么。', {
       onRefresh: embedded ? null : requestRefresh,
       headingTag: embedded ? 'h2' : 'h1',
     }),
@@ -2131,10 +2143,87 @@ async function renderUpdatesPage(ctx, options = {}) {
       make('div', { class: 'panel-head' },
         make('div', {},
           make('h2', { text: '版本时间线' }),
-          make('p', { class: 'panel-sub', text: '按开始时间倒序排列；最新记录的结束时间为空表示当前版本。' }))),
+          make('p', { class: 'panel-sub', text: '新的在前。蔚来只把更新说明提供给手机 APP，可以复制过来保存，同一版本的几辆车共用一份。' }))),
       listStatus,
       timelineEl));
   ctx.container.append(page);
+
+  const nameOf = entry => entry.name || entry.version || '未知版本';
+
+  function openNoteDialog(entry) {
+    const linkInput = make('input', { type: 'url', maxlength: '1000', placeholder: 'https://', value: entry.note?.link || '' });
+    const textInput = make('textarea', { class: 'note-input', maxlength: '20000', rows: '12', placeholder: '把 APP 里的更新内容粘贴到这里，会按标题和条目排好。' });
+    textInput.value = entry.note?.text || '';
+    const errorEl = alertBox();
+    const cancelBtn = make('button', { type: 'button', class: 'btn', text: '取消' });
+    const submitBtn = make('button', { type: 'submit', class: 'btn primary', text: '保存' });
+    const closeBtn = make('button', { type: 'button', class: 'btn ghost', text: '关闭', 'aria-label': '关闭对话框' });
+    const save = event => {
+      event.preventDefault();
+      if (submitBtn.disabled) return;
+      submitBtn.disabled = true;
+      showMessage(errorEl, '');
+      const note = { text: textInput.value, link: linkInput.value };
+      api('/api/software-updates', { method: 'PUT', body: JSON.stringify({ version: entry.version, note }) }).then(async () => {
+        if (!ctx.alive()) return;
+        dialog.close();
+        await loadUpdates();
+        if (ctx.alive()) showMessage(noticeEl, note.text.trim() || note.link.trim() ? '已保存 ' + nameOf(entry) + ' 的更新内容' : '已清空 ' + nameOf(entry) + ' 的更新内容');
+      }).catch(error => {
+        if (!ctx.alive()) return;
+        submitBtn.disabled = false;
+        showMessage(errorEl, errorMessage(error));
+      });
+    };
+    const dialog = make('dialog', { class: 'modal', 'aria-label': nameOf(entry) + ' 的更新内容' },
+      make('div', { class: 'modal-body' },
+        make('div', { class: 'modal-head' }, make('h2', { text: nameOf(entry) + ' 的更新内容' }), closeBtn),
+        make('form', { class: 'dialog-form', novalidate: true, on: { submit: save } },
+          field('更新内容', textInput),
+          field('文章链接（选填）', linkInput, '没有文字时可以只填链接。两项都清空后保存，就会删除。'),
+          errorEl,
+          make('div', { class: 'form-actions' }, cancelBtn, submitBtn))));
+    for (const button of [closeBtn, cancelBtn]) button.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => dialog.remove());
+    ctx.container.append(dialog);
+    dialog.showModal();
+    textInput.focus();
+  }
+
+  function noteSection(entry, open) {
+    const editBtn = text => make('button', { type: 'button', class: 'btn', text, on: { click: () => openNoteDialog(entry) } });
+    if (!entry.note) {
+      return make('div', { class: 'release-note empty' }, make('span', { text: '还没有更新内容' }), editBtn('添加更新内容'));
+    }
+    const body = [];
+    let list = null;
+    for (const { kind, text } of noteBlocks(entry.note.text)) {
+      if (kind === 'item') {
+        if (!list) body.push(list = make('ul'));
+        list.append(make('li', { text }));
+      } else {
+        list = null;
+        body.push(make(kind === 'heading' ? 'h4' : 'p', { text }));
+      }
+    }
+    return make('details', { class: 'release-note', open },
+      make('summary', { text: '更新内容' }),
+      body,
+      make('div', { class: 'release-note-foot' },
+        entry.note.link ? make('a', { href: entry.note.link, target: '_blank', rel: 'noreferrer', text: '查看原文' }) : null,
+        editBtn('编辑')));
+  }
+
+  function versionCard(entry, { current = false, rows, open = false }) {
+    return make('li', { class: 'timeline-item' + (current ? ' current' : '') },
+      make('article', { class: 'update-card' },
+        make('div', { class: 'update-card-head' },
+          make('h3', { text: nameOf(entry) }),
+          current ? badge('当前版本', 'kind-charge') : null),
+        makeKv(rows),
+        noteSection(entry, open),
+        entry.name ? make('p', { class: 'raw-version', text: '完整版本号 ' + entry.version }) : null));
+  }
 
   async function loadUpdates() {
     setPageAlert(alertEl, '');
@@ -2148,36 +2237,43 @@ async function renderUpdatesPage(ctx, options = {}) {
       const data = await api('/api/software-updates');
       if (!ctx.alive()) return;
       const updates = Array.isArray(data.updates) ? data.updates : [];
-      if (!updates.length) {
+      const earlier = Array.isArray(data.earlier) ? data.earlier : [];
+      if (!updates.length && !earlier.length) {
         listStatus.textContent = '暂无软件更新记录';
         timelineEl.classList.add('is-empty');
         timelineEl.append(make('li', { class: 'timeline-empty' },
           emptyCard('还没有软件更新记录', '车辆上报新的软件版本后会显示在这里。')));
         return;
       }
-      listStatus.textContent = '共 ' + updates.length + ' 条版本记录';
-      timelineEl.classList.remove('is-empty');
+      listStatus.textContent = '共 ' + (updates.length + earlier.length) + ' 个版本';
       const sorted = [...updates].sort((a, b) => (finiteNumber(b.startAt) ?? 0) - (finiteNumber(a.startAt) ?? 0));
-      const latest = sorted.find(update => update.endAt === null || update.endAt === undefined) || sorted[0];
-      summaryEl.append(make('article', { class: 'stat-card' },
-        make('div', { class: 'stat-label', text: '当前版本' }),
-        make('strong', { class: 'stat-value version-value', text: latest.version || '—' }),
-        make('div', { class: 'stat-sub' },
-          make('span', { text: '自 ' + formatDateTime(latest.startAt) + ' 起' }))));
-      for (const update of sorted) {
-        const end = finiteNumber(update.endAt);
+      sorted.forEach((update, index) => {
         const ongoing = update.endAt === null || update.endAt === undefined;
-        const duration = ongoing || end === null ? null : Math.max(0, (end - (finiteNumber(update.startAt) ?? end)) / 60000);
-        timelineEl.append(make('li', { class: 'timeline-item' + (ongoing ? ' current' : '') },
-          make('article', { class: 'update-card' },
-            make('div', { class: 'update-card-head' },
-              make('h3', { text: update.version || '未知版本' }),
-              ongoing ? badge('当前版本', 'kind-charge') : null),
-            makeKv([
-              ['开始时间', formatDateTime(update.startAt)],
-              ['结束时间', ongoing ? '当前版本' : formatDateTime(update.endAt)],
-              ['时长', ongoing ? '—' : formatDurationMin(duration)],
-            ]))));
+        const used = formatDurationMin(((ongoing ? Date.now() : update.endAt) - update.startAt) / 60000);
+        // 最早的一条是开始记录时已有的版本，不知道是哪天装上的
+        const first = index === sorted.length - 1;
+        const started = first ? '记录开始时已是这个版本' : formatDateTime(update.startAt);
+        if (index === 0) {
+          summaryEl.append(make('article', { class: 'stat-card' },
+            make('div', { class: 'stat-label', text: '当前版本' }),
+            make('strong', { class: 'stat-value version-value', text: nameOf(update) }),
+            make('div', { class: 'stat-sub' },
+              make('span', { text: (first ? '至少已使用 ' : '已使用 ') + used }))));
+        }
+        timelineEl.append(versionCard(update, {
+          current: ongoing,
+          open: index === 0,
+          rows: [
+            ['蔚来发布', formatDate(update.releasedAt)],
+            ['换上新版', started],
+            ['使用时长', (first ? '至少 ' : '') + used],
+          ],
+        }));
+      });
+      for (const release of earlier) {
+        timelineEl.append(versionCard(release, {
+          rows: [['蔚来发布', formatDate(release.releasedAt)], ['使用时间', '早于开始记录，没有数据']],
+        }));
       }
     } catch (error) {
       if (!ctx.alive()) return;

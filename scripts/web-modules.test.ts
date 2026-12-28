@@ -7,6 +7,7 @@ import {
   extractServerMessage,
   linkCardForRoute,
   navigateTarget,
+  noteBlocks,
   renderDetailsPage,
   renderLegacyFallback,
   resolveRoute,
@@ -544,4 +545,19 @@ test("分享图片默认不带地点、路线和花费，勾选后才有", async
   const charge = { startAt: Date.UTC(2026, 2, 1, 4), durationMin: 60, energyKwh: 7, startSoc: 50, endSoc: 60, maxPowerW: 7200, cost: 2.66, geofenceName: "家" };
   assert.doesNotMatch(JSON.stringify(chargePoster(charge, [])), /家|2\.66/);
   assert.match(JSON.stringify(chargePoster(charge, [], { cost: true, places: true })), /¥2\.66.*在 家/);
+});
+
+test("粘贴的更新内容分成标题和条目", () => {
+  const text = "智能座舱：\r\n\r\n1. 新增语音打断\n2、优化 3.5 英寸屏显示\n【智能驾驶】\n领航更顺畅\n• 修复已知问题\n3.5.5 版本说明";
+  assert.deepEqual(noteBlocks(text), [
+    { kind: "heading", text: "智能座舱" },
+    { kind: "item", text: "新增语音打断" },
+    { kind: "item", text: "优化 3.5 英寸屏显示" },
+    { kind: "heading", text: "智能驾驶" },
+    { kind: "item", text: "领航更顺畅" },
+    { kind: "item", text: "修复已知问题" },
+    { kind: "item", text: "3.5.5 版本说明" },
+  ]);
+  assert.deepEqual(noteBlocks("本次更新带来多项优化。"), [{ kind: "text", text: "本次更新带来多项优化。" }]);
+  assert.deepEqual(noteBlocks(null), []);
 });
