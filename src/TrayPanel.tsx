@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trayCars, trayRelativeTime, type TrayCar } from "./lib/tray-panel";
+import { useRadio } from "./lib/use-radio";
 import { useTray } from "./lib/use-tray";
 import type { TrayActionResult } from "./lib/tray-bridge";
 import { CarPicture } from "./components/CarPicture";
+import { Glyph, GLYPHS, PlayButton, radioTitle } from "./components/RadioControls";
 import { CarTile, Charge, km, Line, Lock, Reading, tones } from "./components/TrayCar";
 import "./tray.css";
 
@@ -34,6 +36,7 @@ function CarHero({ car, label, view }: TrayCar) {
 
 export function TrayPanel() {
   const { board, problem, now, load } = useTray(bridge);
+  const radio = useRadio(bridge);
   const [busy, setBusy] = useState<string | null>(null);
   const [all, setAll] = useState(window.nioTrayAll ?? false);
   /** 正在切换过去的车，先显示它已有的读数 */
@@ -103,12 +106,21 @@ export function TrayPanel() {
   const rewards = board ? board.checkin.claimable + board.checkin.boxes : 0;
   const quit = <button className="tray-icon-btn" title="退出 NIO Mate" aria-label="退出 NIO Mate" onClick={() => bridge.quit()}><Icon d={QUIT} /></button>;
 
+  const radioRow = radio.inPanel && <div className="tray-radio"><h2>电台</h2>
+    <button type="button" className="tray-radio-title" title={`${radio.now?.current?.title || "NIO Radio"}，点按打开完整版`} onClick={() => bridge.radioOpen()}>{radioTitle(radio.now)}{radio.now?.current?.album && radio.now.state !== "failed" && <em>{radio.now.current.album}</em>}</button>
+    <div className="radio-controls">
+      <PlayButton now={radio.now} className="tray-icon-btn" onClick={() => radio.run({ do: "toggle" })} />
+      <button type="button" className="tray-icon-btn" title="下一条" aria-label="下一条" onClick={() => radio.run({ do: "next" })}><Glyph d={GLYPHS.next} /></button>
+    </div>
+  </div>;
+
   if (!board) return <div className="tray-panel" ref={panel} aria-busy={!problem}>
     {problem ? <div className="tray-empty">
       <h1>{problem === "login" ? "需要登录蔚来账号" : "暂时读不到数据"}</h1>
       <p>{problem === "login" ? "还没有登录，或登录已经失效。" : "稍后会自动重试。"}</p>
       <button className="tray-open" onClick={() => bridge.open(problem === "login" ? "account" : undefined)}>{problem === "login" ? "去登录" : "打开看板"}</button>
     </div> : <div className="tray-skeleton" />}
+    {radioRow && <section className="tray-rows">{radioRow}</section>}
     <footer className="tray-foot"><span />{quit}</footer>
   </div>;
 
@@ -142,6 +154,7 @@ export function TrayPanel() {
           <em title={checkin.welfareError ?? undefined}>{checkin.welfareError ? "上次检查失败" : trayRelativeTime(checkin.welfareAt, now)}</em></span>
         <button className="tray-link" disabled={busy !== null} onClick={() => void run("welfare", () => bridge.welfare(), "福利任务已重新检查")}>{busy === "welfare" ? "检查中…" : "检查"}</button>
       </div>
+      {radioRow}
     </section>
 
     <footer className="tray-foot">

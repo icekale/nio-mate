@@ -12,6 +12,7 @@ fn main() {
             "account_send_code",
             "account_native_login",
             "tray_invoke",
+            "radio_shown",
             "smoke_report",
         ]));
     tauri_build::try_build(attributes).expect("failed to run tauri-build");

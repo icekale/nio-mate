@@ -12,5 +12,6 @@ permissions = [
   "allow-account-send-code",
   "allow-account-native-login",
   "allow-tray-invoke",
+  "allow-radio-shown",
   "allow-smoke-report",
 ]

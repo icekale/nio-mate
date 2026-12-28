@@ -8,6 +8,7 @@ use tauri::menu::{
 use tauri::{AppHandle, Manager};
 
 use crate::state::AppState;
+use crate::widget::Kind;
 
 type Page = (&'static str, &'static str, Option<u8>);
 
@@ -108,7 +109,8 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let mut view = SubmenuBuilder::new(app, "显示")
         .item(&sidebar)
         .item(&refresh)
-        .item(&crate::widget::menu_item(app)?)
+        .item(&crate::widget::menu_item(app, Kind::Cars)?)
+        .item(&crate::widget::menu_item(app, Kind::Radio)?)
         .separator();
     for (group, pages) in GROUPS {
         let mut submenu = SubmenuBuilder::new(app, *group);
@@ -154,9 +156,11 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
         }
         return;
     }
-    if let Some(command) = id.strip_prefix("widget:") {
-        crate::widget::handle_menu(app, command);
-        return;
+    if let Some((label, command)) = id.split_once(':') {
+        if let Some(kind) = Kind::of(label) {
+            crate::widget::handle_menu(app, kind, command);
+            return;
+        }
     }
     let Some(command) = id.strip_prefix("menu:") else {
         return;

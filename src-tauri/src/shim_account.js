@@ -53,7 +53,8 @@
     select: function (id) { return invoke("account_select", { id: id }); },
     logout: function () { return invoke("account_logout"); },
     sendLoginCode: function (input) { return invoke("account_send_code", { input: input }); },
-    nativeLogin: function (input) { return invoke("account_native_login", { input: input }); }
+    nativeLogin: function (input) { return invoke("account_native_login", { input: input }); },
+    radioShown: function (place, on) { return invoke("radio_shown", { place: place, on: on }); }
   };
   Object.defineProperty(window, "nioAccount", { value: bridge, configurable: true });
   poll();

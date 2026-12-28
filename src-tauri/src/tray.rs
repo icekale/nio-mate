@@ -58,6 +58,7 @@ use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial, NSVisualEffectStat
 
 use crate::state::AppState;
 use crate::util;
+use crate::widget::Kind;
 
 // ---------------------------------------------------------------------------------------------
 // Constants (frozen POC values; Electron parity where noted)
@@ -827,6 +828,20 @@ impl PanelController {
         }
     }
 
+    /// Tells the player in the page where it can be controlled now.
+    pub fn tell_radio(&self, state: &AppState) {
+        let shown = radio_shown(state);
+        self.eval(&format!(
+            "window.nioRadioShow && window.nioRadioShow({shown})"
+        ));
+    }
+
+    pub fn eval(&self, script: &str) {
+        if let Some(window) = self.window() {
+            let _ = window.eval(script);
+        }
+    }
+
     /// Electron `hide()`: only hides (and sets `lastHiddenAt`) when the panel is currently visible.
     pub fn hide(&self, reason: &str) -> bool {
         let Some(window) = self.window() else {
@@ -990,7 +1005,9 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
     let open_item = MenuItem::with_id(app, MENU_OPEN_ID, "打开看板", true, None::<&str>)
         .map_err(|e| format!("menu open item: {e}"))?;
     let widget_item =
-        crate::widget::menu_item(app).map_err(|e| format!("menu widget item: {e}"))?;
+        crate::widget::menu_item(app, Kind::Cars).map_err(|e| format!("menu widget item: {e}"))?;
+    let radio_item = crate::widget::menu_item(app, Kind::Radio)
+        .map_err(|e| format!("menu radio widget item: {e}"))?;
     let quit_item = MenuItem::with_id(app, MENU_QUIT_ID, MENU_LABEL_QUIT, true, None::<&str>)
         .map_err(|e| format!("menu quit item: {e}"))?;
     let menu = MenuBuilder::new(app)
@@ -999,6 +1016,7 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
         .separator()
         .item(&toggle_item)
         .item(&widget_item)
+        .item(&radio_item)
         .separator()
         .item(&quit_item)
         .build()
@@ -1118,6 +1136,7 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
     state.panel.attach_tray(tray);
     state.panel.set_menu_toggle_item(toggle_item);
     state.widget.add_check(widget_item);
+    state.radio_widget.add_check(radio_item);
 
     Ok(TrayInfo {
         id: TRAY_ID.to_string(),
@@ -1135,19 +1154,38 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
     })
 }
 
-/// Whether the panel shows every car. Kept in a file because the page's own storage belongs to the
-/// port, which changes when 17659 is taken.
-fn shows_all(data_dir: &Path) -> bool {
-    std::fs::read(data_dir.join("panel.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        .is_some_and(|saved| saved["all"] == true)
+/// What the panel shows. Kept in a file because the page's own storage belongs to the port, which
+/// changes when 17659 is taken.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PanelChoices {
+    /// Every car instead of the current one.
+    pub all: bool,
+    /// The row with NIO Radio.
+    pub radio: bool,
 }
 
-pub fn save_shows_all(data_dir: &Path, all: bool) -> Result<(), String> {
-    let bytes = json!({ "all": all }).to_string();
-    nio_auth::write_private_atomic(&data_dir.join("panel.json"), bytes.as_bytes())
-        .map_err(|_| "面板设置保存失败".to_string())
+impl PanelChoices {
+    pub fn load(data_dir: &Path) -> Self {
+        std::fs::read(data_dir.join("panel.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(self, data_dir: &Path) -> Result<(), String> {
+        let bytes = serde_json::to_vec(&self).unwrap_or_default();
+        nio_auth::write_private_atomic(&data_dir.join("panel.json"), &bytes)
+            .map_err(|_| "面板设置保存失败".to_string())
+    }
+}
+
+/// Where NIO Radio can be controlled: in the panel, on the desktop, or not at all.
+pub fn radio_shown(state: &AppState) -> Value {
+    json!({
+        "panel": PanelChoices::load(&state.data_dir()).radio,
+        "widget": crate::widget::is_on(state, Kind::Radio),
+    })
 }
 
 /// Build the hidden `panel` window (364×300, frameless, transparent, always-on-top, skip-taskbar,
@@ -1156,7 +1194,8 @@ pub fn save_shows_all(data_dir: &Path, all: bool) -> Result<(), String> {
 pub fn create_panel_window(
     app: &AppHandle,
     port: u16,
-    shows_all: bool,
+    choices: PanelChoices,
+    radio: Value,
 ) -> Result<WebviewWindow, String> {
     let url: tauri::Url = format!("http://127.0.0.1:{port}/tray.html")
         .parse()
@@ -1164,7 +1203,10 @@ pub fn create_panel_window(
     WebviewWindowBuilder::new(app, PANEL_LABEL, WebviewUrl::External(url))
         .title("NIO Mate")
         .initialization_script(include_str!("shim_tray.js"))
-        .initialization_script(format!("window.nioTrayAll = {shows_all};"))
+        .initialization_script(format!(
+            "window.nioTrayAll = {}; window.nioRadioShown = {radio};",
+            choices.all
+        ))
         .inner_size(PANEL_WIDTH, PANEL_DEFAULT_HEIGHT)
         .resizable(false)
         .maximizable(false)
@@ -1196,7 +1238,8 @@ pub fn setup_tray_and_panel(
     port: u16,
 ) -> Result<(TrayInfo, NativePanelInfo), String> {
     let tray_info = setup_tray(app, state)?;
-    let panel = create_panel_window(app, port, shows_all(&state.data_dir()))?;
+    let choices = PanelChoices::load(&state.data_dir());
+    let panel = create_panel_window(app, port, choices, radio_shown(state))?;
     let native = apply_native_panel_behavior(app, &panel)?;
     state.panel.attach_panel(panel, native.clone());
     eprintln!(
@@ -1491,11 +1534,20 @@ mod tests {
     fn the_panel_shows_one_car_until_all_were_chosen() {
         let dir = std::env::temp_dir().join(format!("nio-panel-{}", nio_auth::random_uuid()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(!shows_all(&dir));
-        save_shows_all(&dir, true).unwrap();
-        assert!(shows_all(&dir));
-        save_shows_all(&dir, false).unwrap();
-        assert!(!shows_all(&dir));
+        assert_eq!(PanelChoices::load(&dir), PanelChoices::default());
+        // Written before the radio was there.
+        std::fs::write(dir.join("panel.json"), r#"{"all":true}"#).unwrap();
+        let saved = PanelChoices::load(&dir);
+        assert!(saved.all && !saved.radio);
+        // One choice leaves the other alone.
+        PanelChoices {
+            radio: true,
+            ..saved
+        }
+        .save(&dir)
+        .unwrap();
+        let saved = PanelChoices::load(&dir);
+        assert!(saved.all && saved.radio);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

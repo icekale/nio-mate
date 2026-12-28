@@ -47,16 +47,20 @@
     quit: function () { void action("quit"); },
     resize: function (height) { void action("resize", height); },
     showAll: function (all) { void action("show-all", all); },
+    radio: function (command) { void action("radio", command); },
+    radioState: function (now) { void action("radio-state", now); },
+    radioOpen: function () { void action("radio-open"); },
     widgetSize: function (width, height) { void action("widget-size", [width, height]); },
     widgetDrag: function () { void action("widget-drag"); },
     widgetMenu: function (choices) { void action("widget-menu", choices); },
+    widgetShow: function (id) { void action("widget-show", id); },
     onRefresh: function (cb) {
       refreshListeners.add(cb);
       return function () { refreshListeners.delete(cb); };
     }
   };
   Object.defineProperty(window, "nioTray", { value: bridge, configurable: true });
-  // The app calls the widget; the panel asks for its events.
-  if (location.search === "?widget") window.nioWidgetRefresh = refresh;
+  // The app calls the widgets; the panel asks for its events.
+  if (location.search) window.nioWidgetRefresh = refresh;
   else poll();
 })();

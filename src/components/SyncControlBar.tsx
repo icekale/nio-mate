@@ -8,6 +8,7 @@ import { AlertSettingsPanel } from "./AlertSettingsPanel";
 import { MapApiSettingsPanel } from "./MapApiSettingsPanel";
 import { MqttSettingsPanel } from "./MqttSettingsPanel";
 import { QuickAuthPanel } from "./QuickAuthPanel";
+import { RadioSettings } from "./RadioSettings";
 import { StorageFilesPanel, useStorageFiles } from "./StorageFilesPanel";
 import { StockWatchLoginPanel } from "./StockWatchLoginPanel";
 import { SyncRuntimeLogPanel } from "./SyncRuntimeLogPanel";
@@ -262,6 +263,7 @@ export function SyncControlBar({
           onSaved={onTraySaved}
         />
       )}
+      {activePanel === "tray" && window.nioAccount && <RadioSettings />}
       {activePanel === "cards" && <CardLayoutSettings embedded />}
       {activePanel === "look" && <LookSettings />}
     </div>

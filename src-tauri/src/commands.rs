@@ -9,6 +9,8 @@ use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWi
 
 use crate::bridge::{self, AccountStatus};
 use crate::state::AppState;
+use crate::tray::PanelChoices;
+use crate::widget::Kind;
 
 fn check_window(window: &WebviewWindow, state: &AppState, allowed: &[&str]) -> Result<(), String> {
     if !allowed.contains(&window.label()) {
@@ -228,9 +230,10 @@ pub async fn tray_invoke(
     payload: Option<Value>,
 ) -> Result<Value, String> {
     let state = service_state(&state).await;
-    check_window(&window, &state, &["panel", crate::widget::LABEL])?;
-    if window.label() == crate::widget::LABEL {
-        if let Some(result) = crate::widget::invoke(&app, &window, &action, &payload) {
+    check_window(&window, &state, &["panel", "widget", "radio-widget"])?;
+    let widget = Kind::of(window.label());
+    if let Some(kind) = widget {
+        if let Some(result) = crate::widget::invoke(&app, kind, &window, &action, &payload) {
             return result;
         }
     }
@@ -270,7 +273,37 @@ pub async fn tray_invoke(
         }
         "show-all" => {
             let all = payload.as_ref().and_then(Value::as_bool) == Some(true);
-            action_result(crate::tray::save_shows_all(&state.data_dir(), all))
+            let dir = state.data_dir();
+            let choices = PanelChoices {
+                all,
+                ..PanelChoices::load(&dir)
+            };
+            action_result(choices.save(&dir))
+        }
+        // The widget has no player of its own: the panel, which is always there, plays.
+        "radio" => {
+            let command = payload.and_then(|given| serde_json::from_value(given).ok());
+            let Some::<RadioCommand>(command) = command else {
+                return Ok(json!({"ok": false, "error": "电台操作无效"}));
+            };
+            let command = serde_json::to_string(&command).unwrap_or_default();
+            state.panel.eval(&format!(
+                "window.nioRadioDo && window.nioRadioDo({command})"
+            ));
+            Ok(json!({"ok": true}))
+        }
+        "radio-state" if widget.is_none() => {
+            let now = payload.unwrap_or_default();
+            state.radio_widget.eval(&format!(
+                "window.nioRadioTell && window.nioRadioTell({now})"
+            ));
+            *state.radio.lock().unwrap() = now;
+            Ok(json!({"ok": true}))
+        }
+        "radio-open" => {
+            state.panel.hide("radio_open");
+            open_radio();
+            Ok(json!({"ok": true}))
         }
         "refresh" => {
             let result = bridge::post_json(&state, "/api/fetch-now", None, &[]).await;
@@ -321,6 +354,57 @@ pub async fn tray_invoke(
     }
 }
 
+/// What the radio widget may ask of the player (`RadioCommand` in `src/lib/radio.ts`).
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+enum RadioCommand {
+    Toggle,
+    Next,
+    Play { id: String },
+    Seek { to: f64 },
+    Skip { by: f64 },
+}
+
+/// The full player in the browser.
+pub fn open_radio() {
+    let _ = std::process::Command::new("open")
+        .arg("https://nio.k4le.top/")
+        .spawn();
+}
+
+/// Where NIO Radio is shown; with `place` and `on` that is changed first.
+#[tauri::command]
+pub async fn radio_shown(
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    place: Option<String>,
+    on: Option<bool>,
+) -> Result<Value, String> {
+    let state = service_state(&state).await;
+    check_window(&window, &state, &["main"])?;
+    match (place.as_deref(), on) {
+        (Some("panel"), Some(radio)) => {
+            let dir = state.data_dir();
+            let choices = PanelChoices {
+                radio,
+                ..PanelChoices::load(&dir)
+            };
+            choices.save(&dir)?;
+            state.panel.tell_radio(&state);
+        }
+        (Some("widget"), Some(on)) => {
+            // On the main thread, so that the window is known before its page asks for a place.
+            let handle = app.clone();
+            crate::tray::run_on_main_sync(&app, move || {
+                crate::widget::set_on(&handle, Kind::Radio, on)
+            })?;
+        }
+        _ => {}
+    }
+    Ok(crate::tray::radio_shown(&state))
+}
+
 fn action_result(result: Result<(), String>) -> Result<Value, String> {
     Ok(match result {
         Ok(()) => json!({"ok": true}),
@@ -336,7 +420,11 @@ pub async fn smoke_report(
     value: Value,
 ) -> Result<(), String> {
     let state = state.inner().clone();
-    check_window(&window, &state, &["main", "panel", crate::widget::LABEL])?;
+    check_window(
+        &window,
+        &state,
+        &["main", "panel", "widget", "radio-widget"],
+    )?;
     eprintln!("[desktop-smoke] {} {}", window.label(), value);
     Ok(())
 }
