@@ -1,6 +1,7 @@
 import { showPage } from './frames.js';
 import { markVehicle, renderGarage } from './garage.js';
 import { groupOf, navGroups, pageFromHash, pageLabels } from './nav.js';
+import { renderRecent } from './recent.js';
 
 const byId = id => document.getElementById(id);
 const actions = ['renew', 'verify', 'logout', 'forget'];
@@ -129,7 +130,10 @@ function showSection(key) {
   workspaceKey = key;
   void updateNotice();
 }
-window.addEventListener('hashchange', () => showSection(workspaceKey));
+window.addEventListener('hashchange', () => {
+  showSection(workspaceKey);
+  renderRecent();
+});
 window.addEventListener('message', event => {
   if (event.origin !== location.origin || event.source !== byId('workspace').firstElementChild?.contentWindow) return;
   if (event.data === 'refresh-state') void sync();
@@ -170,6 +174,7 @@ function render({ session, phase, notice }) {
   }
   if (!busy && session.vehicles.find(car => car.selected)?.key === wantedCar) wantCar('');
   renderGarage(session, busy, time, wantedCar);
+  renderRecent(session);
   stockAlerts(session);
   if (workspaceKey !== session.workspaceKey) showSection(session.workspaceKey);
   if (!busy && lastUpdate !== session.verification?.at) {

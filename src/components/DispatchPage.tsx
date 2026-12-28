@@ -1,6 +1,6 @@
 import { socText } from "../../apps/web/modules/core.js";
 import { useState, type FormEvent } from "react";
-import { chargePlan, dueBelow, lowVoltageLow, parkedLong, standingText, type Dispatch, type DispatchSettings } from "../lib/dispatch";
+import { chargePlan, dueBelow, lowVoltageLow, parkedLong, planTones, standingText, type Dispatch, type DispatchSettings } from "../lib/dispatch";
 import { localFetch } from "../lib/local-api";
 import type { TrayDashboard } from "../lib/tray-panel";
 import { fmtTime } from "../lib/vehicle";
@@ -58,8 +58,6 @@ function Settings({ saved, several, onSaved }: { saved: DispatchSettings; severa
   </section>;
 }
 
-const TONES: Record<string, string> = { 先充: "now", 该补能: "now", 接着充: "next", 充电中: "charging" };
-
 export function DispatchPage({ stamp }: { stamp: unknown }) {
   const [version, setVersion] = useState(0);
   const { data, error } = useLoaded(load, stamp, version);
@@ -77,7 +75,7 @@ export function DispatchPage({ stamp }: { stamp: unknown }) {
       <p className="stat-note">{settings.homeChargers === 0 ? "没有家充，" : settings.homeChargers === null ? "还没设置家里能同时充几辆，先按 1 辆排，可以在下面修改。" : `家里能同时充 ${settings.homeChargers} 辆，`}
         电量低于 {dueBelow(settings)}% 算该{settings.homeChargers === 0 ? "补能" : "充"}。{due ? "" : "现在没有需要充的车。"}</p>
       <ol className="charge-plan">{plan.map(row => <li key={row.id}>
-        <b className="plan-tag" data-tone={TONES[row.tag]}>{row.tag}</b>
+        <b className="plan-tag" data-tone={planTones[row.tag]}>{row.tag}</b>
         <span><strong>{row.name}</strong><small>{row.reason}</small></span>
         <em>{row.soc === null ? "—" : `${socText(row.soc)}%`}</em></li>)}</ol>
     </section>}
