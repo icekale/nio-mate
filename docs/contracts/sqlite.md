@@ -118,14 +118,14 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | `vehicle_states` | 由 `positions` 派生的状态段 | PK (`id`) | `vehicle_states_scope_time` (`profile`, `vehicle_id`, `start_at`) |
 | `software_updates` | 由 `positions` 派生的软件版本段 | PK (`id`) | `software_updates_scope_time` (`profile`, `vehicle_id`, `start_at`) |
 | `car_settings` | 单车设置 JSON | PK (`profile`, `vehicle_id`) | 无 |
-| `global_settings` | 全局设置键值 JSON；`dispatch` 为车辆调度的设置，值是一个对象，其余的值是文本 | PK (`key`) | 无 |
+| `global_settings` | 全局设置键值 JSON；`dispatch` 为车辆调度的设置，`release_notes` 为车主保存的软件更新内容（以版本名称为键），这两项的值是对象，其余的值是文本 | PK (`key`) | 无 |
 | `energy_sessions` | 充电 / 换电补能会话 | PK (`id`)；部分唯一索引 `energy_sessions_order_no` | `energy_sessions_scope_time`、`energy_sessions_scope_kind_time`、`energy_sessions_order_no` |
 | `energy_samples` | 补能会话采样 | PK (`session_id`, `sampled_at`) | `energy_samples_scope_time` (`profile`, `vehicle_id`, `sampled_at`) |
 | `geofences` | 计费地理围栏 | PK (`id`) | `geofences_scope_name` (`profile`, `vehicle_id`, `name`) |
 | `geofence_rules` | 围栏的分时电价与停车规则 | PK (`geofence_id`) | — |
 | `drive_labels` | 手动设置的行程分类与备注 | PK (`drive_id`) | — |
 | `drive_rules` | 行程自动分类规则 | PK (`profile`, `vehicle_id`) | — |
-| `vehicle_documents` | 车主为一辆车填写的内容，每项一份 JSON：`parking_spot`（车位）、`journeys`（旅途）、`fixed_costs`（提车日期与固定支出）、`place_names`（后台查询到的停车地点名称）、`swap_stations`（换电站的位置，WGS-84；`manual` 为车主标的，没有坐标表示蔚来充电地图没有收录，30 天后再查）、`drive_joins`（合并的行程：后一段的开始时间，重算 `drives` 时应用） | PK (`profile`, `vehicle_id`, `name`) | 无 |
+| `vehicle_documents` | 车主为一辆车填写的内容，每项一份 JSON：`parking_spot`（车位）、`journeys`（旅途）、`fixed_costs`（提车日期与固定支出）、`place_names`（后台查询到的停车地点名称）、`swap_stations`（换电站的位置，WGS-84；`manual` 为车主标的，没有坐标表示蔚来充电地图没有收录，30 天后再查）、`releases`（软件版本的名称和发布时间；`name` 为 `null` 表示蔚来没有查到，一天后再查）、`drive_joins`（合并的行程：后一段的开始时间，重算 `drives` 时应用） | PK (`profile`, `vehicle_id`, `name`) | 无 |
 | `energy_backfill_state` | 零会话 scope 的回填指纹 | PK (`profile`, `vehicle_id`) | 无 |
 
 ### 4.1 `checkin_records`

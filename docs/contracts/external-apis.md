@@ -202,6 +202,13 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 成功时 `result_code` 为 `success`，`data.search_results` 按类别分组。只取 `point_sub_type` 为 `PowerSwap`、站名去掉“蔚来换电站”、【】里的提示和标点后完全相同，且只有一个位置的结果；`location` 为 `经度,纬度`，GCJ-02，精确到约 100 米。
 - 查到后存在 `vehicle_documents` 的 `swap_stations`，不再查询；没有收录的 30 天后再查。请求失败时停止本轮，约 10 分钟后重试。`NIO_PLACE_NAMES=0` 时不查询。
 
+### 3.7.2 软件版本名称（crates/nio-mated/src/releases.rs）
+
+- 车况里的 `fota_status` 只有内部版本号和零件号。后台每 10 分钟检查一次，对每辆车的当前版本和上一个版本各查询一次：GET `https://icar.nio.com/api/1/package/releasenote`，参数 `vehicle_id`、`package_part_no`、`package_global_version`，签名同 2.3，但不带登录授权，授权部分按空字符串计算。没有公开文档；三个参数都必填，`vehicle_id` 不存在时返回 `invalid_param`。
+- 成功时 `result_code` 为 `success`。`data.pretty_package_version` 为 `Cedar 2.0.0 CN`（显示时去掉 `CN`），`data.package_release_date` 为秒级时间戳，可能早于实际推送。
+- `data.package_release_note.CN` 是更新说明的下载地址，但那台服务器要求蔚来签发的客户端证书，所以不下载，由车主自己粘贴。
+- 查到后存在 `vehicle_documents` 的 `releases`，不再查询；没有查到的一天后再查。请求失败时停止本轮，约 10 分钟后重试。
+
 ### 3.8 库存监控（scripts/stock-watch.ts）
 
 - 默认商品：`DEFAULT_TARGETS` 中 `swap`（换电券）与 `drive`（驾享券），链接均为 `https://vtravel.link2shops.com/yiyuan/#/detail?activityId=...&goodsId=...&channelId=73b34182aaed4559b56e5504801f557b&platformTp=T0098|T0099`；`NIO_STOCK_WATCH_URL` 可覆盖 `swap` 链接。

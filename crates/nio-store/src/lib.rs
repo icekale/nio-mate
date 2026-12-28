@@ -76,6 +76,7 @@ mod orders;
 pub mod parking;
 pub mod place_names;
 mod places;
+pub mod releases;
 mod retention;
 pub mod scope_migration;
 mod settings;

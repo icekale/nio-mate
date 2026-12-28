@@ -16,6 +16,7 @@ pub mod place_alerts;
 pub mod push;
 pub mod quick_auth;
 pub mod radio;
+mod releases;
 mod stations;
 pub mod stock_watch;
 pub mod updates;

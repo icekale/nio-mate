@@ -91,6 +91,20 @@ pub fn signed_vehicle_get(
     device_id: &str,
     now_ms: i64,
 ) -> Result<Url, String> {
+    signed_get(input, &format!("Bearer {token}"), device_id, now_ms)
+}
+
+/// The same signature for a request without a login.
+pub fn signed_public_get(input: &str, now_ms: i64) -> Result<Url, String> {
+    signed_get(input, "", "nio-mate", now_ms)
+}
+
+fn signed_get(
+    input: &str,
+    authorization: &str,
+    device_id: &str,
+    now_ms: i64,
+) -> Result<Url, String> {
     let mut url = Url::parse(input).map_err(|e| e.to_string())?;
     let mut pairs: Vec<(String, String)> = url
         .query_pairs()
@@ -112,7 +126,7 @@ pub fn signed_vehicle_get(
         .collect::<Vec<_>>()
         .join("&");
     let material = format!(
-        "GET{}?{canonical}{SIGN_SECRET_SUFFIX}Bearer {token}",
+        "GET{}?{canonical}{SIGN_SECRET_SUFFIX}{authorization}",
         url.path()
     );
     let sign = md5_hex(&material);

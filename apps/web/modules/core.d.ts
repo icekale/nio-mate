@@ -64,6 +64,7 @@ export interface DriveLike {
   endLat?: number | null;
   endLng?: number | null;
 }
+export function noteBlocks(text: string | null | undefined): Array<{ kind: "heading" | "item" | "text"; text: string }>;
 export function distanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number;
 export function driveSpeeds(positions: Array<{ sampledAt: number; lat: number; lng: number }>): Array<{ sampledAt: number; speed: number }>;
 export function drivenKm(drive: DriveLike): number;
