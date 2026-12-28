@@ -22,17 +22,6 @@
     });
   }
 
-  function poll() {
-    invoke("bridge_poll")
-      .then(function (events) {
-        (events || []).forEach(function (event) {
-          if (event && event.type === "refresh") refresh();
-        });
-      })
-      .catch(function () {})
-      .then(function () { setTimeout(poll, 300); });
-  }
-
   function action(name, payload) {
     return invoke("tray_invoke", { action: name, payload: payload === undefined ? null : payload });
   }
@@ -60,7 +49,6 @@
     }
   };
   Object.defineProperty(window, "nioTray", { value: bridge, configurable: true });
-  // The app calls the widgets; the panel asks for its events.
-  if (location.search) window.nioWidgetRefresh = refresh;
-  else poll();
+  // The app calls this when there is something new.
+  window.nioTrayRefresh = refresh;
 })();

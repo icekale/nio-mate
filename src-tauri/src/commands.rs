@@ -50,21 +50,6 @@ pub async fn app_info(
     }))
 }
 
-#[tauri::command]
-pub async fn bridge_poll(
-    window: WebviewWindow,
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<Value>, String> {
-    let state = state.inner().clone();
-    check_window(&window, &state, &["main", "panel"])?;
-    let scope = if window.label() == "panel" {
-        "tray"
-    } else {
-        "main"
-    };
-    Ok(state.take_events(scope))
-}
-
 async fn service_state(state: &State<'_, Arc<AppState>>) -> Arc<AppState> {
     state.inner().clone()
 }
@@ -250,10 +235,7 @@ pub async fn tray_invoke(
                 let _ = main.set_focus();
             }
             if let Some(page) = payload.as_ref().and_then(Value::as_str) {
-                state.push_main_event(json!({
-                    "type": "command",
-                    "payload": { "command": page }
-                }));
+                state.send_command(page);
             }
             Ok(json!({"ok": true}))
         }
@@ -307,8 +289,7 @@ pub async fn tray_invoke(
         }
         "refresh" => {
             let result = bridge::post_json(&state, "/api/fetch-now", None, &[]).await;
-            state.push_tray_event(json!({"type": "refresh"}));
-            state.push_main_event(json!({"type": "dataUpdated"}));
+            state.data_updated();
             action_result(result.map(|_| ()))
         }
         "checkin" => {
@@ -319,14 +300,12 @@ pub async fn tray_invoke(
                 &[("x-nio-checkin", "submit")],
             )
             .await;
-            state.push_tray_event(json!({"type": "refresh"}));
-            state.push_main_event(json!({"type": "dataUpdated"}));
+            state.data_updated();
             action_result(result.map(|_| ()))
         }
         "welfare" => {
             let result = bridge::post_json(&state, "/api/welfare/refresh", None, &[]).await;
-            state.push_tray_event(json!({"type": "refresh"}));
-            state.push_main_event(json!({"type": "dataUpdated"}));
+            state.data_updated();
             action_result(result.map(|_| ()))
         }
         "select" => {
@@ -346,8 +325,7 @@ pub async fn tray_invoke(
                 Ok::<(), String>(())
             }
             .await;
-            state.push_tray_event(json!({"type": "refresh"}));
-            state.push_main_event(json!({"type": "dataUpdated"}));
+            state.data_updated();
             action_result(result)
         }
         other => Ok(json!({"ok": false, "error": format!("未知操作: {other}")})),

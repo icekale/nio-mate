@@ -412,9 +412,15 @@ export interface TrayBridge {
 - `radio-open`：用默认浏览器打开完整版。
 - 面板是否显示「电台」存在 `panel.json` 的 `radio`；主窗口用命令 `radio_shown(place?, on?)` 读取或修改两项（`place` 为 `panel` 或 `widget`）。
 
+有新内容时由壳层直接调用页面里的函数（Tauri 新增），页面不轮询：
+
+- `window.nioTrayRefresh()`：面板和车辆小组件重新读取数据，等同于 `nio:tray:refresh`。
+- `window.nioDataUpdated()`：主窗口重新读取数据，触发 `onDataUpdated`。
+- `window.nioCommand(command)`：主窗口打开某一页或执行菜单命令，触发 `onCommand`，等同于 `nio:command`。
+
 ### 5.5 桌面小组件（Tauri 新增）
 
-窗口 `widget` 加载 `/tray.html?widget`，注入同一份 `window.nioTray`，经 `tray_invoke` 调用；只有小组件能用 `widget-size`、`widget-drag`、`widget-menu`、`widget-show`。它不轮询事件，由壳层直接调用 `window.nioWidgetRefresh` 和 `window.nioWidgetShow`。开关、位置和显示哪辆车存在 `widget.json`，打开时经 `window.nioWidgetShows` 传给页面。做法和理由见 ADR 0020。
+窗口 `widget` 加载 `/tray.html?widget`，注入同一份 `window.nioTray`，经 `tray_invoke` 调用；只有小组件能用 `widget-size`、`widget-drag`、`widget-menu`、`widget-show`。选了显示什么时，壳层调用 `window.nioWidgetShow`。开关、位置和显示哪辆车存在 `widget.json`，打开时经 `window.nioWidgetShows` 传给页面。做法和理由见 ADR 0020。
 
 窗口 `radio-widget` 加载 `/tray.html?radio-widget`，开关和位置单独存在 `radio-widget.json`；`shows` 为 `player` 时收起节目单。它用 `radio` 控制面板里的播放器，参数为 `{do:"toggle"}`、`{do:"next"}`、`{do:"play",id}`、`{do:"seek",to}` 或 `{do:"skip",by}`（秒），其他形状返回 `ok: false`。
 

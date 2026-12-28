@@ -1,6 +1,5 @@
 //! macOS application menu with Electron-parity page shortcuts and command dispatch.
 
-use serde_json::json;
 use tauri::menu::{
     AboutMetadata, CheckMenuItemBuilder, Menu, MenuBuilder, MenuEvent, MenuItemBuilder,
     MenuItemKind, SubmenuBuilder,
@@ -168,14 +167,10 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     let Some(state) = app.try_state::<std::sync::Arc<AppState>>() else {
         return;
     };
-    let command = command.to_string();
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.show();
         let _ = main.unminimize();
         let _ = main.set_focus();
     }
-    state.push_main_event(json!({
-        "type": "command",
-        "payload": { "command": command }
-    }));
+    state.send_command(command);
 }

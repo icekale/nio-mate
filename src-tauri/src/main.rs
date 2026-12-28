@@ -182,8 +182,7 @@ fn spawn_watchers(app: tauri::AppHandle, state: Arc<AppState>, data_dir: PathBuf
             let tray = tray.unwrap_or_default();
             let read = json!([tray["account"], tray["vehicle"]["at"]]);
             if changed || read != last_read {
-                state.push_main_event(json!({ "type": "dataUpdated" }));
-                state.push_tray_event(json!({ "type": "refresh" }));
+                state.data_updated();
             }
             last_read = read;
             let title = build_tray_title(&tray);
@@ -300,7 +299,6 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
-            commands::bridge_poll,
             commands::account_status,
             commands::account_login,
             commands::account_refresh,
@@ -398,6 +396,7 @@ fn main() {
             let watched = handle.clone();
             supervisor.watch(Duration::from_secs(2), move || notify_stopped(&watched));
             let state = Arc::new(AppState::new(port, web_dir, data_dir.clone()));
+            let _ = state.app.set(handle.clone());
             *state.supervisor.lock().unwrap() = Some(supervisor);
             app.manage(state.clone());
 
