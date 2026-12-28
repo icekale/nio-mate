@@ -4,18 +4,18 @@ import type { ServiceOrder } from "./change";
 import { cityOf, idlePerDay, orderAddresses, reachablePlaces, visitedCities, type Place } from "./places";
 
 test("cities come from complete addresses only", () => {
-  assert.deepEqual(cityOf("山东省济宁市任城区某路 1 号"), { province: "山东省", city: "济宁市" });
+  assert.deepEqual(cityOf("浙江省宁波市某区某路 1 号"), { province: "浙江省", city: "宁波市" });
   assert.deepEqual(cityOf("上海市浦东新区某路"), { province: "上海市", city: "上海市" });
   assert.deepEqual(cityOf("云南省大理白族自治州大理市"), { province: "云南省", city: "大理白族自治州" });
   // 换电站名称里的方向不是去过的地方
-  assert.equal(cityOf("大庆方向G45大广高速周口东服务区"), null);
-  assert.equal(cityOf("山东省"), null);
+  assert.equal(cityOf("东城方向G0示例高速西城服务区"), null);
+  assert.equal(cityOf("浙江省"), null);
   const orders = [
-    { resourceAddress: "山东省济南市某区" }, { address: "济宁体育中心" },
-    { extendInfo: { expected_service_location: { poi_address: "江苏省苏州市某区" } } }, { address: "山东省济宁市某区" },
+    { resourceAddress: "浙江省杭州市某区" }, { address: "示例体育中心" },
+    { extendInfo: { expected_service_location: { poi_address: "江苏省苏州市某区" } } }, { address: "浙江省宁波市某区" },
   ] as unknown as ServiceOrder[];
   assert.deepEqual(visitedCities(orderAddresses(orders)), [
-    { province: "山东省", cities: ["济南市", "济宁市"].sort() }, { province: "江苏省", cities: ["苏州市"] },
+    { province: "浙江省", cities: ["杭州市", "宁波市"].sort() }, { province: "江苏省", cities: ["苏州市"] },
   ]);
 });
 

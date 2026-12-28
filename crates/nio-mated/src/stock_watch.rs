@@ -192,13 +192,7 @@ fn env_trim<'a>(env: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str>
 /// current `config.env` file contents (file wins, matching dotenv `override: true`).
 pub fn effective_env(job: &StockWatchJob) -> BTreeMap<String, String> {
     let mut env = job.env.clone();
-    if let Ok(text) = std::fs::read_to_string(&job.env_file) {
-        for (key, value) in crate::workspace::parse_env_file(&text) {
-            if let Some(text) = value.as_str() {
-                env.insert(key, text.to_string());
-            }
-        }
-    }
+    env.extend(crate::vehicle_alerts::read_env_file(&job.env_file));
     env
 }
 
@@ -625,15 +619,6 @@ pub fn ack_alert(job: &StockWatchJob, target_id: Option<&str>) -> StockWatchStat
 
 // ---------------------------------------------------------------- config.env writes
 
-fn write_env_updates(path: &Path, updates: &Map<String, Value>) -> Result<(), String> {
-    let content = std::fs::read_to_string(path).unwrap_or_default();
-    let next = crate::workspace::apply_env_updates(&content, updates);
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    nio_auth::write_private_atomic(path, next.as_bytes()).map_err(|e| e.to_string())
-}
-
 pub fn save_auth(
     job: &StockWatchJob,
     cookie: Option<&str>,
@@ -655,7 +640,7 @@ pub fn save_auth(
     if updates.is_empty() {
         return Ok(());
     }
-    write_env_updates(&job.env_file, &updates)
+    crate::workspace::update_env_file(&job.env_file, &updates)
 }
 
 pub fn save_poll_sec(job: &StockWatchJob, value: Option<&Value>) -> Result<i64, String> {
@@ -665,7 +650,7 @@ pub fn save_poll_sec(job: &StockWatchJob, value: Option<&Value>) -> Result<i64, 
         "NIO_STOCK_WATCH_POLL_SEC".to_string(),
         Value::String(normalized.to_string()),
     );
-    write_env_updates(&job.env_file, &updates)?;
+    crate::workspace::update_env_file(&job.env_file, &updates)?;
     Ok(normalized)
 }
 

@@ -289,34 +289,61 @@ fn format_env_value(value: &str) -> String {
     }
 }
 
-pub(crate) fn apply_env_updates(content: &str, updates: &Map<String, Value>) -> String {
+/// `config.env` as text, empty without one. A byte that is not UTF-8, for example from another
+/// editor, spoils only its own line.
+pub(crate) fn env_text(file: &Path) -> String {
+    let bytes = std::fs::read(file).unwrap_or_default();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// Changes these settings in `config.env`. A file that cannot be read stays as it is, because
+/// writing it again would drop all other settings.
+pub(crate) fn update_env_file(file: &Path, updates: &Map<String, Value>) -> Result<(), String> {
+    static SAVING: Mutex<()> = Mutex::new(());
+    let _turn = SAVING.lock().unwrap_or_else(|err| err.into_inner());
+    let content = match std::fs::read(file) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+            eprintln!("[nio-mated] 读取配置文件失败: {err}");
+            return Err("读不出配置文件，为了不丢失其他设置，这次没有保存".to_string());
+        }
+        content => content.unwrap_or_default(),
+    };
+    if let Some(parent) = file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    nio_auth::write_private_atomic(file, &apply_env_updates(&content, updates))
+        .map_err(|_| "保存配置失败".to_string())
+}
+
+/// All other lines, comments and blank lines stay byte for byte as they were.
+fn apply_env_updates(content: &[u8], updates: &Map<String, Value>) -> Vec<u8> {
     let mut seen = std::collections::BTreeSet::new();
-    // Splitting on '\n' keeps comments, blank lines and the final newline as they were.
     let mut out = content
-        .split('\n')
-        .map(|line| {
+        .split(|byte| *byte == b'\n')
+        .map(|bytes| {
+            let line = String::from_utf8_lossy(bytes);
             let trimmed = line.trim();
             let key = match trimmed.split_once('=') {
                 Some((key, _)) if !key.is_empty() && !trimmed.starts_with('#') => key.trim(),
-                _ => return line.to_string(),
+                _ => return bytes.to_vec(),
             };
             let Some(value) = updates.get(key).and_then(Value::as_str) else {
-                return line.to_string();
+                return bytes.to_vec();
             };
             seen.insert(key.to_string());
             let indent = &line[..line.len() - line.trim_start().len()];
-            format!("{indent}{key}={}", format_env_value(value))
+            format!("{indent}{key}={}", format_env_value(value)).into_bytes()
         })
         .collect::<Vec<_>>()
-        .join("\n");
+        .join(&b'\n');
     for (key, value) in updates {
         let Some(text) = value.as_str().filter(|_| !seen.contains(key)) else {
             continue;
         };
-        if !out.is_empty() && !out.ends_with('\n') {
-            out.push('\n');
+        if !out.is_empty() && !out.ends_with(b"\n") {
+            out.push(b'\n');
         }
-        out.push_str(&format!("{key}={}\n", format_env_value(text)));
+        out.extend(format!("{key}={}\n", format_env_value(text)).into_bytes());
     }
     out
 }
@@ -455,8 +482,7 @@ fn js_truthy(value: Option<&Value>) -> bool {
 /// Process env wins; `config.env` fills any gaps, matching the daemon's config lookup.
 fn tray_env(env_file: &Path) -> BTreeMap<String, String> {
     let mut env: BTreeMap<String, String> = std::env::vars().collect();
-    let content = std::fs::read_to_string(env_file).unwrap_or_default();
-    for (key, value) in parse_env_file(&content) {
+    for (key, value) in parse_env_file(&env_text(env_file)) {
         if let Some(text) = value.as_str() {
             env.insert(key, text.to_string());
         }
@@ -654,9 +680,8 @@ impl DaemonWorkspace {
             return None;
         }
         let env_file = self.env_file_for(request);
-        let content = std::fs::read_to_string(&env_file).unwrap_or_default();
-        let all = parse_env_file(&content);
         if path == "/config" && request.method == "GET" {
+            let all = parse_env_file(&env_text(&env_file));
             let mut body = Map::new();
             body.insert("ok".into(), json!(true));
             body.insert("path".into(), json!(env_file.to_string_lossy()));
@@ -738,15 +763,8 @@ impl DaemonWorkspace {
                 json!({"ok": false, "error": "没有可更新的字段"}),
             ));
         }
-        let next = apply_env_updates(&content, &updates);
-        if let Some(parent) = env_file.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if nio_auth::write_private_atomic(&env_file, next.as_bytes()).is_err() {
-            return Some(json_response(
-                500,
-                json!({"ok": false, "error": "保存配置失败"}),
-            ));
+        if let Err(error) = update_env_file(&env_file, &updates) {
+            return Some(json_response(500, json!({"ok": false, "error": error})));
         }
         if path == "/config/change" {
             triggers().change.store(true, Ordering::SeqCst);
@@ -2127,8 +2145,8 @@ mod place_name_tests {
     #[test]
     fn gaode_answers_become_an_address_or_a_reason() {
         let found =
-            json!({"status": "1", "regeocode": {"formatted_address": " 山东省济南市历下区 "}});
-        assert_eq!(gaode_address(&found).unwrap(), "山东省济南市历下区");
+            json!({"status": "1", "regeocode": {"formatted_address": " 浙江省杭州市示例区 "}});
+        assert_eq!(gaode_address(&found).unwrap(), "浙江省杭州市示例区");
         // Gaode sends an empty list instead of text when it knows no address.
         let nowhere = json!({"status": "1", "regeocode": {"formatted_address": []}});
         assert!(gaode_address(&nowhere)
@@ -2143,10 +2161,10 @@ mod place_name_tests {
     #[test]
     fn openstreetmap_answers_read_like_chinese_addresses() {
         let found = json!({
-            "display_name": "龙洞街道, 历下区, 济南市, 山东省, 250000, 中国",
-            "address": {"postcode": "250000", "country": "中国"}
+            "display_name": "示例街道, 示例区, 杭州市, 浙江省, 310000, 中国",
+            "address": {"postcode": "310000", "country": "中国"}
         });
-        assert_eq!(osm_address(&found).unwrap(), "山东省济南市历下区龙洞街道");
+        assert_eq!(osm_address(&found).unwrap(), "浙江省杭州市示例区示例街道");
         assert_eq!(osm_address(&json!({"error": "Unable to geocode"})), None);
     }
 }

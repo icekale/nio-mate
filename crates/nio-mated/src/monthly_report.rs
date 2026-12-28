@@ -193,17 +193,20 @@ pub async fn send_now(job: &Job, now: i64) -> Result<Value, String> {
         report = job.report(&before, now)?;
     }
     let report = report.ok_or("这个月和上个月都没有可以汇总的记录")?;
-    if let Some(queue) = desktop {
-        enqueue_desktop_notification(queue, &report.title, &report.body, TAG, now);
-    }
-    let failed = job.push(&report, |_| true, now).await;
+    let shown = desktop.is_some_and(|queue| {
+        enqueue_desktop_notification(queue, &report.title, &report.body, TAG, now).is_some()
+    });
+    let mut failed = job.push(&report, |_| true, now).await;
     let names = job.options.push.iter().map(Channel::name);
     let sent = names.filter(|name| failed.iter().all(|(known, _)| known != name));
-    let sent: Vec<_> = desktop
-        .map(|_| "系统通知")
+    let sent: Vec<_> = shown
+        .then_some("系统通知")
         .into_iter()
         .chain(sent)
         .collect();
+    if desktop.is_some() && !shown {
+        failed.push(("系统通知", "写不进数据目录，请检查磁盘空间".to_string()));
+    }
     let failed: Vec<_> = failed
         .iter()
         .map(|(name, err)| json!({ "name": name, "error": err }))

@@ -944,13 +944,7 @@ pub fn post_fetch_log(data_dir: &Path, level: &str, message: &str) {
 /// Process env with `config.env` filling/overriding gaps (same lookup order as fetch.rs).
 pub fn job_env(env_file: &Path) -> BTreeMap<String, String> {
     let mut env: BTreeMap<String, String> = std::env::vars().collect();
-    if let Ok(content) = std::fs::read_to_string(env_file) {
-        for (key, value) in crate::workspace::parse_env_file(&content) {
-            if let Some(text) = value.as_str() {
-                env.insert(key, text.to_string());
-            }
-        }
-    }
+    env.extend(crate::vehicle_alerts::read_env_file(env_file));
     env
 }
 

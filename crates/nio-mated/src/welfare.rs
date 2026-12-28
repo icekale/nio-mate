@@ -2706,7 +2706,15 @@ pub async fn fetch_online_activity_ids<T: Transport>(
 // ---------------------------------------------------------------- notifications / fetch-log
 
 fn notify(job: &WelfareJob, title: &str, body: &str) {
-    crate::checkin::notify_webhook(&job.env, &job.db_dir, title, body, "welfare", job.now);
+    crate::checkin::notify_webhook(
+        &job.env,
+        &job.db_dir,
+        &job.data_dir,
+        title,
+        body,
+        "welfare",
+        job.now,
+    );
 }
 
 pub fn post_welfare_fetch_log(data_dir: &Path, level: &str, message: &str, detail: Option<&Value>) {

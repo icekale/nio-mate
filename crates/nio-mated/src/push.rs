@@ -1,7 +1,11 @@
 //! Where messages go besides the notifications of the Mac app: a webhook and a Telegram chat.
 
+use crate::alert_rules::AlertRules;
+use crate::persist::current_timestamp;
 use crate::vehicle_alerts::notification_payload;
+use nio_core::{DAY_MS, SHANGHAI_OFFSET_MS};
 use serde_json::{json, Value};
+use std::path::Path;
 use std::time::Duration;
 
 const TELEGRAM: &str = "https://api.telegram.org";
@@ -132,40 +136,113 @@ fn refusal(answer: &Value) -> Option<String> {
         .map(|code| format!("对方没有接受：{}（{code}）", reason.unwrap_or("原因不明")))
 }
 
+/// Pauses before the channels that did not take a message are tried again.
+const PAUSES: [Duration; 4] = [
+    Duration::from_secs(60),
+    Duration::from_secs(5 * 60),
+    Duration::from_secs(15 * 60),
+    Duration::from_secs(60 * 60),
+];
+
 /// Sends to every channel on a thread of its own, because polls run inside a short-lived runtime
-/// that would cancel the request. `then` learns whether any channel took it.
+/// that would cancel the request. Waits for the end of the quiet hours in `rules`. Failures go to
+/// the fetch log in `log_dir`. `taken` is called once, when the first channel took the message.
 pub(crate) fn post(
     channels: &[Channel],
-    wait: Duration,
+    rules: &AlertRules,
+    log_dir: Option<&Path>,
     (title, body, tag): (&str, &str, &str),
     now: i64,
-    then: impl FnOnce(bool) + Send + 'static,
+    taken: impl FnOnce() + Send + 'static,
 ) {
     if channels.is_empty() {
         return;
     }
-    let channels = channels.to_vec();
-    let [title, body, tag] = [title, body, tag].map(str::to_string);
+    let (channels, rules) = (channels.to_vec(), rules.clone());
+    let log_dir = log_dir.map(Path::to_path_buf);
+    let message = [title, body, tag].map(str::to_string);
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build();
-        let Ok(runtime) = runtime else {
+        if let Ok(runtime) = runtime {
+            let log_dir = log_dir.as_deref();
+            runtime.block_on(deliver(
+                channels, &rules, log_dir, message, now, &PAUSES, taken,
+            ));
+        }
+    });
+}
+
+async fn deliver(
+    mut channels: Vec<Channel>,
+    rules: &AlertRules,
+    log_dir: Option<&Path>,
+    [title, mut body, tag]: [String; 3],
+    now: i64,
+    pauses: &[Duration],
+    taken: impl FnOnce(),
+) {
+    let began = current_timestamp();
+    let mut taken = Some(taken);
+    let log = |level: &str, message: String| {
+        eprintln!("[push] {message}");
+        let slot = match tag.as_str() {
+            "checkin" | "welfare" => tag.as_str(),
+            _ => "vehicle",
+        };
+        if let Some(dir) = log_dir {
+            crate::fetch_log::append(dir, slot, level, &message, None);
+        }
+    };
+    let mut pauses = pauses.iter();
+    let mut first = true;
+    loop {
+        // Asked again after waking up, because timers stand still while a Mac sleeps.
+        loop {
+            let quiet = rules.quiet_ms(now + current_timestamp() - began);
+            if quiet <= 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(quiet as u64)).await;
+        }
+        let mut failed = Vec::new();
+        for channel in channels {
+            match channel.send(&title, &body, &tag, now).await {
+                Ok(()) => {
+                    if let Some(taken) = taken.take() {
+                        taken();
+                    }
+                    if !first {
+                        log("info", format!("“{title}”已补发到{}", channel.name()));
+                    }
+                }
+                Err(err) => failed.push((channel, err)),
+            }
+        }
+        let pause = pauses.next().filter(|_| !failed.is_empty());
+        if first || pause.is_none() {
+            let next = pause.map_or("不再重试", |_| "稍后重试");
+            for (channel, err) in &failed {
+                let name = channel.name();
+                log("error", format!("“{title}”没有发到{name}：{err}，{next}"));
+            }
+        }
+        let Some(pause) = pause else {
             return;
         };
-        let taken = runtime.block_on(async move {
-            tokio::time::sleep(wait).await;
-            let mut taken = false;
-            for channel in &channels {
-                match channel.send(&title, &body, &tag, now).await {
-                    Ok(()) => taken = true,
-                    Err(err) => eprintln!("[push] {}：{err}", channel.name()),
-                }
-            }
-            taken
-        });
-        then(taken);
-    });
+        if first {
+            // What was true then may have changed by the time this arrives.
+            let minute = (now + SHANGHAI_OFFSET_MS).rem_euclid(DAY_MS) / 60_000;
+            let (hour, minute) = (minute / 60, minute % 60);
+            body.push_str(&format!(
+                "\n（{hour:02}:{minute:02} 的消息，当时没有发出去）"
+            ));
+        }
+        first = false;
+        channels = failed.into_iter().map(|(channel, _)| channel).collect();
+        tokio::time::sleep(*pause).await;
+    }
 }
 
 #[cfg(test)]
@@ -216,16 +293,18 @@ mod tests {
             ("NIO_TELEGRAM_API_ORIGIN", &origin),
         ]);
         let (done, finished) = std::sync::mpsc::channel();
+        let message = ("T", "B", "vehicle");
         post(
             &channels,
-            Duration::ZERO,
-            ("T", "B", "vehicle"),
+            &AlertRules::default(),
+            None,
+            message,
             1,
-            move |taken| {
-                done.send(taken).unwrap();
+            move || {
+                done.send(()).unwrap();
             },
         );
-        assert!(finished.recv_timeout(Duration::from_secs(8)).unwrap());
+        finished.recv_timeout(Duration::from_secs(8)).unwrap();
         let first = requests.recv().unwrap();
         assert!(first.starts_with("POST /hook ") && first.contains(r#""title":"T""#));
         let second = requests.recv().unwrap();
@@ -233,6 +312,55 @@ mod tests {
         assert!(second.contains(r#""chat_id":"-100200""#) && second.contains(r#""text":"T\nB""#));
         // Half of the two fields is not a chat to send to.
         assert_eq!(filled(&[("NIO_TELEGRAM_BOT_TOKEN", "123:abc")]), []);
+    }
+
+    #[tokio::test]
+    async fn a_message_that_was_not_taken_is_sent_again_and_noted_in_the_log() {
+        let dir = std::env::temp_dir().join(format!("nio-push-{}", nio_auth::random_uuid()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (origin, requests) = server("{}");
+        // Nothing listens on this port until the second attempt.
+        let later = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = later.local_addr().unwrap();
+        drop(later);
+        let channels = vec![
+            Channel::Webhook(format!("{origin}/works")),
+            Channel::Webhook(format!("http://{address}/down")),
+        ];
+        let returned = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            let (mut stream, _) = std::net::TcpListener::bind(address)
+                .unwrap()
+                .accept()
+                .unwrap();
+            let mut buf = [0u8; 4096];
+            let mut text = String::new();
+            while !text.contains('}') {
+                let n = stream.read(&mut buf).unwrap();
+                text.push_str(&String::from_utf8_lossy(&buf[..n]));
+            }
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+            text
+        });
+        let taken = std::cell::Cell::new(0);
+        let message = ["低电量", "剩 15%", "vehicle"].map(str::to_string);
+        // 07:05 in Shanghai.
+        let now = 1_772_294_400_000 + (7 * 60 + 5) * 60_000;
+        let pauses = [Duration::from_millis(900); 2];
+        let rules = AlertRules::default();
+        let log = Some(dir.as_path());
+        let count = || taken.set(taken.get() + 1);
+        deliver(channels, &rules, log, message, now, &pauses, count).await;
+
+        let late = returned.join().unwrap();
+        assert!(late.contains("剩 15%\\n（07:05 的消息，当时没有发出去）"));
+        assert_eq!(requests.try_iter().count(), 1, "not twice to the other one");
+        assert_eq!(taken.get(), 1);
+        let logged = crate::fetch_log::snapshot(&dir, Value::Null, Value::Null);
+        let line = |i: usize| logged["logs"][i]["message"].as_str().unwrap().to_string();
+        assert!(line(1).starts_with("“低电量”没有发到Webhook：") && line(1).ends_with("稍后重试"));
+        assert_eq!(line(0), "“低电量”已补发到Webhook");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

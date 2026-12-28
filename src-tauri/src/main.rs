@@ -394,6 +394,8 @@ fn main() {
             let supervisor = Supervisor::start(&data_dir)?;
             let port = supervisor.port;
             let web_dir = supervisor.web_dir.clone();
+            let watched = handle.clone();
+            supervisor.watch(Duration::from_secs(2), move || notify_stopped(&watched));
             let state = Arc::new(AppState::new(port, web_dir, data_dir.clone()));
             *state.supervisor.lock().unwrap() = Some(supervisor);
             app.manage(state.clone());
@@ -455,6 +457,17 @@ fn main() {
         RunEvent::Reopen { .. } => show_main_window(app_handle),
         _ => {}
     });
+}
+
+/// The backend keeps ending, so nothing is recorded.
+fn notify_stopped(app: &tauri::AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+    let _ = app
+        .notification()
+        .builder()
+        .title("NIO Mate 暂时没有在记录")
+        .body("后台程序多次启动失败，应用会每分钟再试一次。如果一直不恢复，请退出后重新打开。")
+        .show();
 }
 
 /// Hidden-to-tray notification (no click callback; ADR 0013 accepted degradation).

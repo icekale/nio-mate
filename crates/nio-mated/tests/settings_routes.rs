@@ -122,6 +122,32 @@ async fn quoted_values_survive_saving_and_comments_are_kept() {
 }
 
 #[tokio::test]
+async fn saving_one_setting_never_drops_the_others() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    std::fs::create_dir_all(f.env_file().parent().unwrap()).unwrap();
+    // A comment written in GBK by another editor.
+    let before = b"NIO_NOTIFY_WEBHOOK=https://example.com/hook\n# \xb1\xb8\xd7\xa2\n";
+    std::fs::write(f.env_file(), before).unwrap();
+    let quiet = json!({"NIO_ALERT_QUIET": "23:00-07:00"});
+    let (status, _) = f.call("PUT", "/api/config/alerts", quiet.clone()).await;
+    assert_eq!(status, 200);
+    let after = [before.as_slice(), b"NIO_ALERT_QUIET=23:00-07:00\n"].concat();
+    assert_eq!(std::fs::read(f.env_file()).unwrap(), after);
+    let env = nio_mated::change::job_env(&f.env_file());
+    assert_eq!(env["NIO_NOTIFY_WEBHOOK"], "https://example.com/hook");
+
+    // Without permission to read it, there is no telling what else is in there.
+    let mode = |mode| std::fs::Permissions::from_mode(mode);
+    std::fs::set_permissions(f.env_file(), mode(0o200)).unwrap();
+    let (status, answer) = f.call("PUT", "/api/config/alerts", quiet).await;
+    assert_eq!(status, 500);
+    assert!(answer["error"].as_str().unwrap().contains("没有保存"));
+    std::fs::set_permissions(f.env_file(), mode(0o600)).unwrap();
+    assert_eq!(std::fs::read(f.env_file()).unwrap(), after);
+}
+
+#[tokio::test]
 async fn card_layout_belongs_to_the_account() {
     let f = Fixture::new();
     std::fs::write(f.root.join("card-layout.json"), r#"{"order":["old"]}"#).unwrap();

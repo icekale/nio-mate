@@ -117,7 +117,7 @@ NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身�
 | `NIO_TELEGRAM_CHAT_ID` | 接收推送的 Telegram 聊天 ID |
 | `NIO_TELEGRAM_API_ORIGIN` | 可选。访问不了 Telegram 官方地址时，填自己的反向代理地址，只能写在 `config.env` 或环境变量里 |
 
-macOS 版发系统通知，Docker 版需要填写推送地址。地址在「设置 → 同步与设置 → 提醒」里填，Webhook 和 Telegram 可以只填一个，都填就都推送。到达和离开提醒在「地理围栏」里逐个打开。
+macOS 版发系统通知，Docker 版需要填写推送地址。地址在「设置 → 同步与设置 → 提醒」里填，Webhook 和 Telegram 可以只填一个，都填就都推送。没有发出去的消息在 1 分钟、5 分钟、15 分钟和 1 小时后各重试一次，失败原因记在运行日志；期间退出应用就不再补发。到达和离开提醒在「地理围栏」里逐个打开。
 
 **推送到 Telegram**：
 

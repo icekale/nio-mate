@@ -8,15 +8,17 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const PREFERRED_PORT: u16 = 17659;
 
 pub struct Supervisor {
     pub port: u16,
     pub web_dir: PathBuf,
+    data_dir: PathBuf,
+    mated_bin: PathBuf,
     mated: Mutex<Option<Child>>,
-    quitting: Arc<AtomicBool>,
+    quitting: AtomicBool,
 }
 
 fn free_port(preferred: u16) -> u16 {
@@ -152,56 +154,93 @@ fn wait_for_health(port: u16) -> bool {
 impl Supervisor {
     pub fn start(data_dir: &Path) -> Result<Arc<Self>, String> {
         fs::create_dir_all(data_dir).map_err(|e| format!("创建数据目录失败: {e}"))?;
-        let web_dir = resolve_web_dir()?;
-        let mated_bin = resolve_mated_bin()?;
-        let port = free_port(PREFERRED_PORT);
-        let env_file = data_dir.join("config.env");
-        let quitting = Arc::new(AtomicBool::new(false));
-
-        let mut cmd = Command::new(&mated_bin);
-        cmd.env("NIO_PORT", port.to_string())
-            .env("NIO_BIND_HOST", "127.0.0.1")
-            .env("NIO_DATA_DIR", data_dir)
-            .env("NIO_KEYS_DIR", data_dir)
-            .env("NIO_ENV_FILE", &env_file)
-            .env("NIO_WEB_DIR", &web_dir)
-            .env("NIO_APP_MODE", "desktop")
-            .env(
-                "NIO_DESKTOP_FINGERPRINT_SOCKET",
-                crate::fingerprint::socket_path(data_dir),
-            )
-            .env(
-                "NIO_DESKTOP_NOTIFY_FILE",
-                data_dir.join("desktop-notifications.json"),
-            )
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut mated_child = cmd
-            .spawn()
-            .map_err(|e| format!("启动 nio-mated 失败 ({}): {e}", mated_bin.display()))?;
-        if let Some(out) = mated_child.stdout.take() {
-            pipe_logs(out, "nio-mated");
-        }
-        if let Some(err) = mated_child.stderr.take() {
-            pipe_logs(err, "nio-mated:err");
-        }
-
+        let supervisor = Self {
+            port: free_port(PREFERRED_PORT),
+            web_dir: resolve_web_dir()?,
+            data_dir: data_dir.to_path_buf(),
+            mated_bin: resolve_mated_bin()?,
+            mated: Mutex::new(None),
+            quitting: AtomicBool::new(false),
+        };
+        let port = supervisor.port;
+        *supervisor.mated.lock().unwrap() = Some(supervisor.spawn()?);
         if !wait_for_health(port) {
-            let _ = mated_child.kill();
-            let _ = mated_child.wait();
+            // Dropping it ends the process.
             return Err(format!("nio-mated 未在端口 {port} 就绪"));
         }
         eprintln!(
             "[desktop] nio-mated ready on http://127.0.0.1:{port} (web={})",
-            web_dir.display()
+            supervisor.web_dir.display()
         );
+        Ok(Arc::new(supervisor))
+    }
 
-        Ok(Arc::new(Self {
-            port,
-            web_dir,
-            mated: Mutex::new(Some(mated_child)),
-            quitting,
-        }))
+    fn spawn(&self) -> Result<Child, String> {
+        let mut child = Command::new(&self.mated_bin)
+            .env("NIO_PORT", self.port.to_string())
+            .env("NIO_BIND_HOST", "127.0.0.1")
+            .env("NIO_DATA_DIR", &self.data_dir)
+            .env("NIO_KEYS_DIR", &self.data_dir)
+            .env("NIO_ENV_FILE", self.data_dir.join("config.env"))
+            .env("NIO_WEB_DIR", &self.web_dir)
+            .env("NIO_APP_MODE", "desktop")
+            .env(
+                "NIO_DESKTOP_FINGERPRINT_SOCKET",
+                crate::fingerprint::socket_path(&self.data_dir),
+            )
+            .env(
+                "NIO_DESKTOP_NOTIFY_FILE",
+                self.data_dir.join("desktop-notifications.json"),
+            )
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("启动 nio-mated 失败 ({}): {e}", self.mated_bin.display()))?;
+        if let Some(out) = child.stdout.take() {
+            pipe_logs(out, "nio-mated");
+        }
+        if let Some(err) = child.stderr.take() {
+            pipe_logs(err, "nio-mated:err");
+        }
+        Ok(child)
+    }
+
+    /// Looks every `pause` whether `nio-mated` ended on its own and starts it again on the same
+    /// port, which the windows keep using. After three starts in a row that did not last, calls
+    /// `tell` once and tries less often.
+    pub fn watch(self: &Arc<Self>, pause: Duration, tell: impl Fn() + Send + 'static) {
+        let supervisor = self.clone();
+        thread::spawn(move || {
+            let long = pause * 30;
+            let mut started = Instant::now();
+            let mut failures = 0;
+            loop {
+                thread::sleep(if failures > 3 { long } else { pause });
+                let mut mated = supervisor.mated.lock().unwrap();
+                // Asked while holding the lock, so nothing is started after `stop`.
+                if supervisor.quitting.load(Ordering::SeqCst) {
+                    return;
+                }
+                let status = mated.as_mut().map(Child::try_wait);
+                if matches!(status, Some(Ok(None))) {
+                    if started.elapsed() > long {
+                        failures = 0;
+                    }
+                    continue;
+                }
+                eprintln!("[desktop] nio-mated ended ({status:?}), starting it again");
+                *mated = supervisor
+                    .spawn()
+                    .inspect_err(|err| eprintln!("[desktop] {err}"))
+                    .ok();
+                drop(mated);
+                started = Instant::now();
+                failures += 1;
+                if failures == 4 {
+                    tell();
+                }
+            }
+        });
     }
 
     pub fn stop(&self) {
@@ -216,5 +255,66 @@ impl Supervisor {
 impl Drop for Supervisor {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// A stand-in for `nio-mated` that ends at once until its start number `lasting`.
+    fn supervisor(name: &str, lasting: usize) -> Arc<Supervisor> {
+        let dir = std::env::temp_dir().join(format!("nio-watch-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mated_bin = dir.join("mated.sh");
+        let script = format!(
+            "#!/bin/sh\necho x >> \"$NIO_DATA_DIR/starts\"\n\
+             [ $(wc -l < \"$NIO_DATA_DIR/starts\") -ge {lasting} ] && exec sleep 60\nexit 1\n"
+        );
+        fs::write(&mated_bin, script).unwrap();
+        fs::set_permissions(&mated_bin, fs::Permissions::from_mode(0o700)).unwrap();
+        Arc::new(Supervisor {
+            port: 1,
+            web_dir: dir.clone(),
+            data_dir: dir,
+            mated_bin,
+            mated: Mutex::new(None),
+            quitting: AtomicBool::new(false),
+        })
+    }
+
+    #[test]
+    fn a_dead_backend_is_started_again_and_the_owner_hears_when_that_does_not_help() {
+        let check = |name: &str, lasting: usize, expected: (bool, usize, i32)| {
+            let supervisor = supervisor(name, lasting);
+            let told = Arc::new(Mutex::new(0));
+            let count = told.clone();
+            let tell = move || *count.lock().unwrap() += 1;
+            supervisor.watch(Duration::from_millis(100), tell);
+            // Running, number of starts, times the owner was told.
+            let state = || {
+                let mut mated = supervisor.mated.lock().unwrap();
+                let status = mated.as_mut().map(Child::try_wait);
+                let starts = fs::read_to_string(supervisor.data_dir.join("starts"));
+                (
+                    matches!(status, Some(Ok(None))),
+                    starts.unwrap_or_default().lines().count(),
+                    *told.lock().unwrap(),
+                )
+            };
+            let began = Instant::now();
+            while state() != expected && began.elapsed() < Duration::from_secs(10) {
+                thread::sleep(Duration::from_millis(20));
+            }
+            thread::sleep(Duration::from_millis(300));
+            assert_eq!(state(), expected, "{name}");
+            supervisor.stop();
+            thread::sleep(Duration::from_millis(300));
+            assert!(!state().0, "stays off after quitting");
+            fs::remove_dir_all(&supervisor.data_dir).unwrap();
+        };
+        check("once", 2, (true, 2, 0));
+        check("never", 99, (false, 4, 1));
     }
 }
