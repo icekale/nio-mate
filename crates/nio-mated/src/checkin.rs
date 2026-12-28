@@ -342,6 +342,35 @@ pub fn confirmed_today(account_dir: &Path, now_ms: i64) -> bool {
         && meta.get("run_day").and_then(Value::as_str) == Some(day.as_str())
 }
 
+/// Today's check-in as last seen by either job. The daily query may have run before the owner
+/// checked in on the phone or another device; the welfare check, which runs more often, then
+/// knows better. A day never goes back to not checked in.
+pub fn todays_checkin(account_dir: &Path, now_ms: i64) -> Option<Value> {
+    let day = local_day_key(now_ms);
+    let queried = read_json_file(&account_dir.join("checkin.json"))
+        .filter(|data| data.get("run_day").and_then(Value::as_str) == Some(day.as_str()));
+    if queried
+        .as_ref()
+        .is_some_and(|data| data["checked_in"] == true)
+    {
+        return queried;
+    }
+    let welfare = crate::welfare::read_welfare_snapshot_value(account_dir)?;
+    let at = welfare["at"].as_f64().unwrap_or(0.0) as i64;
+    let seen = welfare["checkin"]["checkedIn"] == true && local_day_key(at) == day;
+    if !seen {
+        return queried;
+    }
+    Some(json!({
+        "checked_in": true,
+        "continuous_days": welfare["checkin"]["continuousDays"],
+        "run_day": day,
+        "source": "welfare",
+        "server_time": at,
+        "request_id": null,
+    }))
+}
+
 pub fn next_checkin_slot(account_dir: &Path, now_ms: i64, env: &BTreeMap<String, String>) -> i64 {
     let meta = read_checkin_meta(account_dir);
     let day = local_day_key(now_ms);

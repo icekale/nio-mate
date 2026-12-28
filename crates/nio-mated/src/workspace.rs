@@ -1061,13 +1061,8 @@ impl DaemonWorkspace {
             offset,
         );
 
-        let today = nio_core::local_day_key(now, offset);
-        let raw_checkin = read_json_file(&account_dir.join("checkin.json")).unwrap_or(Value::Null);
-        let checkin_today = raw_checkin
-            .get("run_day")
-            .and_then(Value::as_str)
-            .filter(|day| *day == today)
-            .map(|_| &raw_checkin);
+        let checkin_today = crate::checkin::todays_checkin(&account_dir, now);
+        let checkin_today = checkin_today.as_ref();
         let welfare = read_welfare_snapshot(&account_dir);
         let w_checkin = welfare
             .as_ref()
@@ -1103,18 +1098,7 @@ impl DaemonWorkspace {
             .and_then(|w| w.get("boxes"))
             .and_then(Value::as_array)
             .map_or(0, Vec::len);
-        let welfare_at_raw = welfare
-            .as_ref()
-            .and_then(|w| w.get("at"))
-            .and_then(Value::as_f64)
-            .filter(|v| v.is_finite());
-        let welfare_checked_in_today = js_truthy(w_checkin.and_then(|c| c.get("checkedIn")))
-            && welfare_at_raw
-                .is_some_and(|at| at != 0.0 && nio_core::local_day_key(at as i64, offset) == today);
-        let checked_in = match checkin_today.and_then(|c| c.get("checked_in")) {
-            Some(v) if !v.is_null() => js_truthy(Some(v)),
-            _ => welfare_checked_in_today,
-        };
+        let checked_in = js_truthy(checkin_today.and_then(|c| c.get("checked_in")));
         let continuous_days = finite_number(checkin_today.and_then(|c| c.get("continuous_days")))
             .or_else(|| finite_number(w_checkin.and_then(|c| c.get("continuousDays"))))
             .cloned()
@@ -1691,6 +1675,11 @@ fn handle_data(
         } else {
             data_dir
         };
+        if name == "checkin.json" {
+            if let Some(today) = crate::checkin::todays_checkin(dir, crate::checkin::now_ms()) {
+                return Some(json_response(200, today));
+            }
+        }
         return Some(match std::fs::read(dir.join(name)) {
             Ok(body) => WorkspaceResponse {
                 status: 200,
