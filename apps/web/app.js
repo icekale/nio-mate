@@ -30,6 +30,7 @@ let countdown = 0;
 let countdownTimer;
 let localNotice = '';
 let localError = false;
+let appVersion = '';
 const notified = new Set();
 
 function stockAlerts(session) {
@@ -57,11 +58,24 @@ function stockAlerts(session) {
   }
 }
 
+/* 首页和每个页面最下面都是同一个页脚 */
+const footer = document.querySelector('.site-footer');
+const addFooter = page => page.body.append(page.importNode(footer, true));
+function showVersion(version) {
+  appVersion = version;
+  const pages = [...byId('workspace').children].map(frame => frame.contentDocument);
+  for (const page of [document, ...pages]) {
+    for (const label of page?.querySelectorAll('.site-version') ?? []) label.textContent = 'v' + version;
+  }
+}
+
 /* 有新版本时，「设置」旁一直有圆点；首页的提示打开过一次就不再出现 */
 async function updateNotice() {
   const response = await fetch('/api/app-update').catch(() => null);
   if (!response?.ok) return;
-  const version = (await response.json()).update.latest?.version;
+  const { current, latest } = (await response.json()).update;
+  const version = latest?.version;
+  if (current !== appVersion) showVersion(current);
   let seen;
   try {
     if (version && location.hash === '#app') localStorage.setItem('nio-seen-version', version);
@@ -111,7 +125,7 @@ function showSection(key) {
   markCurrent(tabs, '#' + page, 'page');
   container.hidden = home;
   if (home || !key) container.replaceChildren();
-  else showPage(container, key, page);
+  else showPage(container, key, page, addFooter);
   workspaceKey = key;
   void updateNotice();
 }

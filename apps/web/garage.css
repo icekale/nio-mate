@@ -135,6 +135,8 @@
 #tabs a { position: relative; font-size: var(--caption-size); }
 #tabs a[aria-current]::after { content: ''; position: absolute; inset: auto 14px 0; height: 2px; border-radius: 2px; background: var(--action); }
 #dashboard.in-section { display: flex; flex-direction: column; height: 100dvh; }
+/* 登录时不显示；各个功能页的页脚在页面自己的最下面 */
+:is(#dashboard[hidden], #dashboard.in-section) ~ .site-footer { display: none; }
 .in-section .showroom { background: var(--horizon); border-bottom: 1px solid var(--divider); }
 .in-section :is(.stage,.toolbar,#instruments) { display: none; }
 #dashboard #stock-alert { background: var(--soft-accent); color: var(--brand-ink); margin: 12px auto; border-radius: var(--corner); }
