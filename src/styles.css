@@ -31,13 +31,13 @@
   --border-subtle: var(--stroke);
   --panel-elevated: var(--surface);
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px rgba(16, 24, 40, 0.06);
-  --radius-card: 20px;
   --blur: saturate(160%) blur(18px);
-  font-family: "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  font-family: var(--font);
 }
 
+/* 网页版（.embedded）始终是浅色，系统为深色时也不用下面这组颜色 */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:where(:not(.embedded)) {
     --bg: #0b0d12;
     --bg-glow: radial-gradient(1200px 560px at 50% -140px, #1e2a4a 0%, rgba(30, 42, 74, 0) 72%);
     --card: rgba(28, 31, 40, 0.72);
@@ -118,7 +118,7 @@ a {
 
 .topbar h1 {
   margin: 0;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 600;
 }
 
@@ -222,7 +222,7 @@ a {
   gap: 2px;
   padding: 10px;
   border: 1px solid var(--stroke);
-  border-radius: 12px;
+  border-radius: var(--radius-block);
   background: var(--surface);
   font-size: 12px;
 }
@@ -289,7 +289,7 @@ a {
   height: 26px;
   padding: 0;
   border: 1px solid var(--stroke);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--card);
   color: var(--muted);
   cursor: pointer;
@@ -347,7 +347,7 @@ a {
   max-height: min(85vh, 840px);
   background: var(--card-solid);
   border: 1px solid var(--stroke);
-  border-radius: 16px;
+  border-radius: var(--radius-dialog);
   box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
@@ -382,7 +382,7 @@ a {
   overflow: auto;
   font-size: 12px;
   line-height: 1.5;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--mono);
   white-space: pre-wrap;
   word-break: break-word;
   flex: 1;
@@ -446,7 +446,7 @@ a {
   -webkit-overflow-scrolling: touch;
   padding-right: 4px;
   border: 1px solid var(--stroke);
-  border-radius: 10px;
+  border-radius: var(--radius-block);
   background: var(--surface);
   padding: 8px;
 }
@@ -479,7 +479,7 @@ a {
 .runtime-log-item {
   font-size: 12px;
   line-height: 1.45;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--card);
   border: 1px solid var(--stroke);
   overflow: hidden;
@@ -611,7 +611,7 @@ a {
   overflow: auto;
   font-size: 11px;
   line-height: 1.45;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--mono);
   background: var(--surface);
   border: 1px solid var(--stroke);
   border-radius: 6px;
@@ -683,7 +683,7 @@ a {
 }
 
 .nio-account h3 {
-  font-size: 16px;
+  font-size: 15px;
   margin: 0;
 }
 
@@ -763,7 +763,7 @@ a {
   margin-top: 10px;
   padding: 14px 16px;
   border: 1px solid var(--stroke);
-  border-radius: 12px;
+  border-radius: var(--radius-block);
   background: var(--surface);
 }
 
@@ -796,7 +796,7 @@ a {
   width: 100%;
   padding: 12px 14px;
   border: 1px solid var(--stroke);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--surface);
   font-size: 15px;
   font-weight: 600;
@@ -833,8 +833,8 @@ a {
   padding: 16px;
   border: 1px solid var(--stroke);
   border-top: none;
-  border-bottom-left-radius: 14px;
-  border-bottom-right-radius: 14px;
+  border-bottom-left-radius: var(--radius-card);
+  border-bottom-right-radius: var(--radius-card);
   background: var(--surface);
 }
 
@@ -845,7 +845,7 @@ a {
 .sync-tools-panel.card-manager-panel {
   margin: 0;
   border-top: none;
-  border-radius: 0 0 14px 14px;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
 }
 
 .sync-tools-panel.tray-display-panel {
@@ -869,7 +869,7 @@ a {
   gap: 12px;
   padding: 12px 16px;
   border: 1px solid var(--stroke);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--surface);
   font-size: 15px;
   font-weight: 600;
@@ -896,13 +896,13 @@ a {
   margin: 16px 0;
   padding: 16px;
   border: 1px solid var(--stroke);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--surface);
 }
 
 .card-manager-panel h2 {
   margin: 0 0 12px;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
 }
 
@@ -915,7 +915,7 @@ a {
 .card-manager-block {
   background: var(--card);
   border: 1px solid var(--stroke);
-  border-radius: 12px;
+  border-radius: var(--radius-block);
   padding: 12px 14px;
 }
 
@@ -956,7 +956,7 @@ a {
   gap: 8px;
   padding: 8px 10px;
   border: 1px solid var(--stroke);
-  border-radius: 10px;
+  border-radius: var(--radius-block);
   background: var(--card);
 }
 
@@ -1088,7 +1088,7 @@ a {
   justify-content: center;
   width: 30px;
   height: 30px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   color: var(--tone);
   background: color-mix(in srgb, var(--tone) 14%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 22%, transparent);
@@ -1205,12 +1205,6 @@ a {
 .stock-watch-auth-field input {
   width: 100%;
   box-sizing: border-box;
-  padding: 6px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
-  background: var(--panel-elevated, rgba(255, 255, 255, 0.04));
-  color: inherit;
-  font: inherit;
 }
 
 .stock-watch-poll-row {
@@ -1228,12 +1222,6 @@ a {
 
 .stock-watch-poll-select {
   min-width: 108px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
-  background: var(--panel-elevated, rgba(255, 255, 255, 0.04));
-  color: inherit;
-  font-size: 12px;
 }
 
 .stock-watch-advanced {
@@ -1414,7 +1402,7 @@ a {
 
 .door-cell {
   height: 42px;
-  border-radius: 10px;
+  border-radius: var(--radius-block);
   display: grid;
   place-items: center;
   font-size: 11px;
@@ -1485,13 +1473,6 @@ a {
 
 .capture-paste textarea {
   width: 100%;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--stroke);
-  background: var(--card-solid);
-  color: var(--text);
-  font-size: 13px;
-  font-family: inherit;
 }
 
 .fota-progress {
@@ -1548,7 +1529,7 @@ a {
   display: block;
   width: 100%;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-block);
   background: var(--accent);
   color: #fff;
   font-size: 12px;
@@ -1612,7 +1593,7 @@ a {
   width: 100%;
   padding: 12px 16px;
   border: 1px solid var(--stroke);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--surface);
   cursor: pointer;
   text-align: left;
@@ -1646,7 +1627,7 @@ a {
   padding: 14px 16px 16px;
   border: 1px solid var(--stroke);
   border-top: none;
-  border-radius: 0 0 14px 14px;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
   background: var(--surface);
 }
 
@@ -2059,7 +2040,7 @@ a {
 
 .sync-block {
   border: 1px solid var(--stroke);
-  border-radius: 12px;
+  border-radius: var(--radius-block);
   padding: 12px 14px;
   background: var(--surface);
 }
@@ -2087,7 +2068,7 @@ a {
   height: 22px;
   border-radius: 999px;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
   flex-shrink: 0;
   border: 1px solid transparent;
@@ -2143,13 +2124,6 @@ a {
 .env-form-grid input,
 .env-form-grid textarea {
   width: 100%;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--stroke);
-  background: var(--card-solid);
-  color: var(--text);
-  font-size: 13px;
-  font-family: inherit;
 }
 
 .env-field-span2 {
@@ -2220,7 +2194,7 @@ a {
 .api-form input:not([type]) {
   width: 100%;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--stroke);
   background: var(--card-solid);
   color: var(--text);
@@ -2233,7 +2207,7 @@ a {
 }
 
 .alert {
-  border-radius: 10px;
+  border-radius: var(--radius-block);
   padding: 12px 14px;
   border: 1px solid var(--stroke);
   margin-bottom: 10px;
@@ -2334,7 +2308,7 @@ a {
 
 .auth-slot-address code {
   overflow-wrap: anywhere;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
 }
 
 .auth-slot-field {
@@ -2350,11 +2324,11 @@ a {
 .auth-slot-field input {
   width: 100%;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--stroke);
   background: var(--card-solid);
   color: var(--text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 12px;
   font-weight: 400;
   resize: vertical;
@@ -2382,16 +2356,12 @@ a {
 }
 
 .change-poll-select select {
-  padding: 4px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--stroke);
-  background: var(--card-solid);
 }
 
 .mini-chart {
   min-width: 0;
   border: 1px solid var(--stroke);
-  border-radius: 12px;
+  border-radius: var(--radius-block);
   padding: 12px;
   background: var(--surface);
 }
@@ -2459,7 +2429,7 @@ a {
   min-width: 34px;
   padding: 4px 8px;
   border: 1px solid var(--stroke);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--card);
   color: var(--muted);
   font-size: 11px;
@@ -2482,7 +2452,7 @@ a {
   min-width: 84px;
   padding: 4px 5px;
   border: 1px solid var(--stroke);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--card-solid);
   color: var(--text);
   font-size: 11px;
@@ -2554,7 +2524,7 @@ a {
 .mini-chart-svg-wrap {
   position: relative;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .mini-chart-pan-wrap {
@@ -2576,7 +2546,7 @@ a {
 
 .mini-chart-pan-icon {
   flex: 0 0 auto;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
   line-height: 1;
   user-select: none;
@@ -2613,7 +2583,7 @@ a {
 
 .mini-chart-y-label {
   fill: var(--muted, #94a3b8);
-  font-size: 8px;
+  font-size: 10px;
   font-family: inherit;
   pointer-events: none;
   user-select: none;
@@ -2627,7 +2597,7 @@ a {
   position: absolute;
   transform: translate(-50%, calc(-100% - 8px));
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: rgba(17, 24, 39, 0.92);
   color: #fff;
   font-size: 11px;
@@ -2732,7 +2702,7 @@ a {
 }
 
 .map-wrap {
-  border-radius: 12px;
+  border-radius: var(--radius-block);
   overflow: hidden;
   border: 1px solid var(--stroke);
 }
@@ -2766,7 +2736,7 @@ a {
   align-items: flex-start;
   gap: 2px;
   padding: 8px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-block);
   border: 1px solid var(--stroke);
   background: var(--surface);
   cursor: pointer;
@@ -2883,7 +2853,7 @@ a {
 
 .path-direction-arrow {
   color: var(--blue);
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1;
 }
 
@@ -2929,8 +2899,8 @@ a {
   border-top: none;
   border-top-left-radius: 0;
   border-top-right-radius: 0;
-  border-bottom-left-radius: 14px;
-  border-bottom-right-radius: 14px;
+  border-bottom-left-radius: var(--radius-card);
+  border-bottom-right-radius: var(--radius-card);
 }
 
 .tray-display-details > .card-manager-summary .drawer-summary-meta {
@@ -2957,7 +2927,7 @@ a {
   gap: 8px;
   padding: 10px 12px;
   border: 1px solid var(--stroke);
-  border-radius: 10px;
+  border-radius: var(--radius-block);
   background: var(--surface);
   cursor: pointer;
   font-size: 13px;
@@ -3009,7 +2979,7 @@ a {
   margin-bottom: 14px;
   padding: 20px 22px;
   border: 1px solid var(--stroke);
-  border-radius: 24px;
+  border-radius: var(--radius-dialog);
   background:
     radial-gradient(520px 240px at 70% 30%, color-mix(in srgb, var(--blue) 14%, transparent), transparent 70%),
     var(--card);
@@ -3019,7 +2989,7 @@ a {
 }
 
 @media (prefers-color-scheme: dark) {
-  .vehicle-hero {
+  :where(:root:not(.embedded)) .vehicle-hero {
     --hero-paint-top: #667183;
     --hero-paint: #4d5768;
     --hero-paint-edge: #2d343f;
@@ -3048,7 +3018,7 @@ a {
 
 .vehicle-hero-soc-num {
   font-size: 64px;
-  font-weight: 300;
+  font-weight: 400;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
 }
@@ -3084,7 +3054,6 @@ a {
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, #16a34a, #4ade80);
-  box-shadow: 0 0 12px rgba(74, 222, 128, 0.6);
 }
 
 .vehicle-hero-chips {
@@ -3131,8 +3100,8 @@ a {
 }
 
 .vehicle-hero-temp-num {
-  font-size: 26px;
-  font-weight: 300;
+  font-size: 22px;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 
@@ -3386,7 +3355,7 @@ a {
   width: max-content;
   padding: 10px 12px;
   border: 1px solid var(--stroke);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--card-solid);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
   font-size: 12px;
@@ -3492,7 +3461,7 @@ html.look-classic .dash-card:hover {
 }
 
 html.look-classic .btn {
-  border-radius: 10px;
+  border-radius: var(--radius-block);
 }
 
 html.look-classic .btn.primary {
@@ -3540,7 +3509,7 @@ html.look-adjust .app {
   place-items: center;
   width: 42px;
   height: 42px;
-  border-radius: 13px;
+  border-radius: var(--radius-card);
   background: var(--card);
   border: 1px solid var(--stroke);
   color: var(--text);
@@ -3558,8 +3527,8 @@ html.look-adjust .app {
 
 .adjust-title h1 {
   margin: 0;
-  font-size: 19px;
-  font-weight: 680;
+  font-size: 18px;
+  font-weight: 600;
 }
 
 .adjust-ver {
@@ -3572,7 +3541,7 @@ html.look-adjust .app {
 .adjust-title p {
   margin: 2px 0 0;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3588,7 +3557,7 @@ html.look-adjust .app {
   width: 7px;
   height: 7px;
   margin-right: 6px;
-  border-radius: 99px;
+  border-radius: 999px;
   background: #34d399;
   box-shadow: 0 0 8px #34d399;
   vertical-align: 1px;
@@ -3600,12 +3569,12 @@ html.look-adjust .app {
   gap: 8px;
   max-width: 420px;
   padding: 8px 14px;
-  border-radius: 99px;
+  border-radius: 999px;
   border: 1px solid rgba(245, 158, 11, 0.45);
   background: rgba(245, 158, 11, 0.14);
   color: #c27803;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -3617,7 +3586,7 @@ html.look-adjust .app {
   flex: 0 0 auto;
   width: 7px;
   height: 7px;
-  border-radius: 99px;
+  border-radius: 999px;
   background: #f59e0b;
   box-shadow: 0 0 8px #f59e0b;
 }
@@ -3627,7 +3596,7 @@ html.look-adjust .app {
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 99px;
+  border-radius: 999px;
   border: 1px solid var(--stroke);
   background: var(--card);
   color: var(--text-2);
@@ -3669,7 +3638,7 @@ html.look-adjust .app {
   grid-template-columns: 280px minmax(0, 1fr);
   padding: 0;
   overflow: hidden;
-  border-radius: 28px;
+  border-radius: var(--radius-dialog);
 }
 
 .vehicle-hero-adjust .vehicle-hero-stats {
@@ -3735,10 +3704,10 @@ html.look-adjust .app {
   transform: translateX(-50%);
   padding: 3px 9px;
   border: 1px solid var(--stroke);
-  border-radius: 99px;
+  border-radius: 999px;
   background: var(--card);
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.2;
   white-space: nowrap;
   pointer-events: none;
@@ -3756,7 +3725,7 @@ html.look-adjust .app {
   width: 16px;
   height: 16px;
   margin: -8px 0 0 -8px;
-  border-radius: 99px;
+  border-radius: 999px;
   border: 3px solid rgba(255, 255, 255, 0.9);
   background: var(--hero-ok);
   box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.22), 0 0 12px rgba(34, 197, 94, 0.9);
@@ -3787,7 +3756,7 @@ html.look-adjust .app {
   display: flex;
   gap: 2px;
   padding: 3px;
-  border-radius: 99px;
+  border-radius: 999px;
   background: var(--card);
   border: 1px solid var(--stroke);
   backdrop-filter: var(--blur);
@@ -3796,11 +3765,11 @@ html.look-adjust .app {
 .hero-angles button {
   padding: 4px 11px;
   border: 0;
-  border-radius: 99px;
+  border-radius: 999px;
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -3812,11 +3781,11 @@ html.look-adjust .app {
 .hero-summary {
   align-self: center;
   padding: 4px 12px;
-  border-radius: 99px;
+  border-radius: 999px;
   border: 1px solid var(--stroke);
   background: var(--card);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -3832,13 +3801,13 @@ html.look-adjust .app {
   justify-content: center;
   gap: 7px;
   padding: 10px 0;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--stroke);
   background: var(--card);
   color: var(--text-2);
   font: inherit;
-  font-size: 12.5px;
-  font-weight: 560;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -3855,7 +3824,6 @@ html.look-adjust .app {
   border-color: transparent;
   color: #fff;
   background: linear-gradient(180deg, #4d8dff, #2a64e0);
-  box-shadow: 0 0 20px rgba(70, 120, 255, 0.38);
 }
 
 .hero-action:disabled {
@@ -3864,11 +3832,11 @@ html.look-adjust .app {
 }
 
 @media (prefers-color-scheme: dark) {
-  .adjust-alert {
+  :where(:root:not(.embedded)) .adjust-alert {
     color: #fbbf4d;
   }
 
-  .hero-action.primary {
+  :where(:root:not(.embedded)) .hero-action.primary {
     background: linear-gradient(180deg, rgba(64, 112, 220, 0.45), rgba(40, 70, 150, 0.32));
     border-color: rgba(110, 160, 255, 0.55);
   }
@@ -3889,13 +3857,13 @@ html.look-adjust .app {
   align-items: center;
   gap: 6px;
   padding: 7px 14px;
-  border-radius: 99px;
+  border-radius: 999px;
   border: 1px solid var(--stroke);
   background: var(--card);
   color: var(--text-2);
   font: inherit;
-  font-size: 12.5px;
-  font-weight: 560;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -3911,12 +3879,12 @@ html.look-adjust .app {
   min-width: 17px;
   height: 17px;
   padding: 0 5px;
-  border-radius: 99px;
+  border-radius: 999px;
   background: #f59e0b;
   color: #1b1205;
   font-style: normal;
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .adjust-spacer {
@@ -3939,11 +3907,11 @@ html.look-adjust .app {
 
 .adjust-mini {
   padding: 5px 11px;
-  border-radius: 99px;
+  border-radius: 999px;
   border: 1px solid var(--stroke);
   background: var(--card);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .adjust-section {
@@ -3968,13 +3936,11 @@ html.look-adjust .app {
 .adjust-big.blue > .dash-card {
   border-color: rgba(77, 141, 255, 0.45);
   background: linear-gradient(180deg, rgba(77, 141, 255, 0.14), rgba(77, 141, 255, 0.04)), var(--card);
-  box-shadow: 0 0 28px rgba(60, 110, 240, 0.16), var(--shadow);
 }
 
 .adjust-big.warm > .dash-card {
   border-color: rgba(255, 176, 90, 0.5);
   background: linear-gradient(180deg, rgba(255, 176, 90, 0.16), rgba(255, 176, 90, 0.04)), var(--card);
-  box-shadow: 0 0 26px rgba(255, 160, 70, 0.14), var(--shadow);
 }
 
 .adjust-smalls {
@@ -3989,7 +3955,7 @@ html.look-adjust .app {
   gap: 10px;
   min-height: 60px;
   padding: 11px 12px;
-  border-radius: 18px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--stroke);
   background: var(--card);
   color: inherit;
@@ -4010,7 +3976,7 @@ html.look-adjust .app {
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 10px;
+  border-radius: var(--radius-block);
   background: var(--surface-2);
   color: var(--muted);
 }
@@ -4026,14 +3992,14 @@ html.look-adjust .app {
 }
 
 .adjust-t {
-  font-size: 12.5px;
-  font-weight: 620;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--text);
 }
 
 .adjust-s {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4042,37 +4008,31 @@ html.look-adjust .app {
 .adjust-small.blue {
   border-color: rgba(77, 141, 255, 0.45);
   background: linear-gradient(180deg, rgba(77, 141, 255, 0.14), rgba(77, 141, 255, 0.04)), var(--card);
-  box-shadow: 0 0 20px rgba(60, 110, 240, 0.14);
 }
 
 .adjust-small.blue .adjust-ic {
   background: linear-gradient(180deg, #5b9bff, #2e6ae6);
   color: #fff;
-  box-shadow: 0 0 12px rgba(80, 140, 255, 0.55);
 }
 
 .adjust-small.warm {
   border-color: rgba(255, 176, 90, 0.5);
   background: linear-gradient(180deg, rgba(255, 176, 90, 0.16), rgba(255, 176, 90, 0.04)), var(--card);
-  box-shadow: 0 0 20px rgba(255, 160, 70, 0.14);
 }
 
 .adjust-small.warm .adjust-ic {
   background: linear-gradient(180deg, #ffd08a, #f59e3b);
   color: #3a2205;
-  box-shadow: 0 0 12px rgba(255, 170, 80, 0.55);
 }
 
 .adjust-small.hot {
   border-color: rgba(255, 120, 80, 0.5);
   background: linear-gradient(180deg, rgba(255, 110, 60, 0.16), rgba(255, 110, 60, 0.04)), var(--card);
-  box-shadow: 0 0 20px rgba(255, 110, 60, 0.14);
 }
 
 .adjust-small.hot .adjust-ic {
   background: linear-gradient(180deg, #ff9a6b, #f0562a);
   color: #fff;
-  box-shadow: 0 0 12px rgba(255, 110, 60, 0.55);
 }
 
 .adjust-small.blue .adjust-s {
@@ -4088,15 +4048,15 @@ html.look-adjust .app {
 }
 
 @media (prefers-color-scheme: dark) {
-  .adjust-small.blue .adjust-s {
+  :where(:root:not(.embedded)) .adjust-small.blue .adjust-s {
     color: #a9bce4;
   }
 
-  .adjust-small.warm .adjust-s {
+  :where(:root:not(.embedded)) .adjust-small.warm .adjust-s {
     color: #d9b991;
   }
 
-  .adjust-small.hot .adjust-s {
+  :where(:root:not(.embedded)) .adjust-small.hot .adjust-s {
     color: #e3ab95;
   }
 }
@@ -4117,7 +4077,7 @@ html.look-adjust .app {
   width: min(460px, 100%);
   max-height: calc(100vh - 80px);
   overflow: auto;
-  border-radius: 22px;
+  border-radius: var(--radius-dialog);
 }
 
 .adjust-detail > .dash-card {
@@ -4132,7 +4092,7 @@ html.look-adjust .app {
   width: 28px;
   height: 28px;
   border: 0;
-  border-radius: 99px;
+  border-radius: 999px;
   background: var(--surface-2);
   color: var(--text-2);
   font-size: 18px;
@@ -4154,7 +4114,7 @@ html.look-adjust .app {
 
 .photo-settings-title {
   margin: 0 0 4px;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .photo-slots {
@@ -4168,7 +4128,7 @@ html.look-adjust .app {
   display: grid;
   gap: 6px;
   padding: 8px;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--stroke);
   background: var(--surface);
 }
@@ -4177,11 +4137,11 @@ html.look-adjust .app {
   display: grid;
   place-items: center;
   aspect-ratio: 16 / 10;
-  border-radius: 10px;
+  border-radius: var(--radius-block);
   background: #fff;
   overflow: hidden;
   color: #9ca3af;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .photo-slot-thumb img {
@@ -4241,7 +4201,7 @@ html.look-adjust .app {
   display: inline-flex;
   padding: 3px;
   gap: 2px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--surface-2, #ececf0);
   align-self: flex-start;
 }
@@ -4249,8 +4209,8 @@ html.look-adjust .app {
   border: 0;
   background: transparent;
   padding: 5px 14px;
-  border-radius: 7px;
-  font-size: 12.5px;
+  border-radius: var(--radius-control);
+  font-size: 13px;
   color: var(--muted);
   cursor: pointer;
 }
@@ -4266,7 +4226,7 @@ html.look-adjust .app {
   gap: 8px;
   padding: 0 10px;
   height: 38px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--stroke, rgb(0 0 0 / 14%));
   background: var(--surface, #fff);
 }
@@ -4278,7 +4238,7 @@ html.look-adjust .app {
   border: 0;
   outline: 0;
   background: transparent;
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--text);
   padding: 0;
 }
@@ -4287,7 +4247,7 @@ html.look-adjust .app {
   border: 0;
   background: transparent;
   color: var(--blue, #0067ca);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   padding: 4px 2px;
@@ -4297,7 +4257,7 @@ html.look-adjust .app {
 .nio-login-actions { display: flex; align-items: center; gap: 12px; }
 .nio-login-actions .btn-link {
   border: 0; background: none; padding: 0;
-  color: var(--blue, #0067ca); font-size: 12.5px; cursor: pointer;
+  color: var(--blue, #0067ca); font-size: 13px; cursor: pointer;
 }
 .nio-login-actions .btn-link:disabled { opacity: .5; }
 
@@ -4312,7 +4272,7 @@ html.look-adjust .app {
 .nio-captcha-card {
   width: min(360px, calc(100vw - 32px));
   padding: 16px;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--surface, #fff);
   box-shadow: 0 18px 50px rgb(0 0 0 / 30%);
 }

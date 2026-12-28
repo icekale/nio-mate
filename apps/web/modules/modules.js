@@ -112,12 +112,14 @@ function formatCount(value) {
 
 function formatCost(value) {
   const number = finiteNumber(value);
-  return number === null ? '—' : '¥' + formatNumber(number, 2);
+  // 有零头时写满两位，¥2,727.80 不写成 ¥2,727.8
+  return number === null ? '—' : '¥' + number.toLocaleString('zh-CN', { minimumFractionDigits: Number.isInteger(Math.round(number * 100) / 100) ? 0 : 2, maximumFractionDigits: 2 });
 }
 
 function formatKwh(value) {
   const number = finiteNumber(value);
-  return number === null ? '—' : formatNumber(number, 2) + ' kWh';
+  // 不到 1 度时多留一位，短途能耗不会变成 0
+  return number === null ? '—' : formatNumber(number, Math.abs(number) < 1 ? 2 : 1) + ' kWh';
 }
 
 function formatPercent(value) {
@@ -659,20 +661,21 @@ function renderEnergySummary(container, summary) {
     summaryStatCard({
       label: '总电量',
       value: kwh(s.energyKwh),
-      subLines: ['充电 ' + kwh(s.chargeEnergyKwh) + ' · 换电 ' + kwh(s.swapEnergyKwh)],
+      subLines: ['充电 ' + kwh(s.chargeEnergyKwh), '换电 ' + kwh(s.swapEnergyKwh)],
     }),
     summaryStatCard({
       label: '总费用',
       value: cost(s.cost),
       subLines: [
-        '均价 ' + (avg === null ? '—' : '¥' + formatNumber(avg, 2) + '/kWh'),
-        '充电 ' + cost(s.chargeCost) + ' · 换电 ' + cost(s.swapCost),
+        '均价 ' + (avg === null ? '—' : '¥' + avg.toFixed(2) + '/kWh'),
+        '充电 ' + cost(s.chargeCost),
+        '换电 ' + cost(s.swapCost),
       ],
     }),
     summaryStatCard({
       label: '总时长',
       value: duration(s.durationMin),
-      subLines: ['充电 ' + duration(s.chargeDurationMin) + ' · 换电 ' + duration(s.swapDurationMin)],
+      subLines: ['充电 ' + duration(s.chargeDurationMin), '换电 ' + duration(s.swapDurationMin)],
     }),
   );
 }
@@ -764,8 +767,8 @@ async function renderEnergyPage(ctx, info, reset) {
     make('div', { class: 'filter-row' },
       field('类型', kindGroup),
       field('开始时间', fromInput),
-      field('结束时间', toInput)),
-    make('div', { class: 'filter-actions' }, applyButton, clearButton));
+      field('结束时间', toInput),
+      make('div', { class: 'filter-actions' }, applyButton, clearButton)));
   clearButton.addEventListener('click', () => {
     energyUi.kind = 'all';
     energyUi.fromValue = '';
@@ -863,11 +866,7 @@ async function renderEnergyPage(ctx, info, reset) {
         ? ' · ' + formatDurationMin(session.durationMin) : '');
     const summaryLine = formatSocPair(session.startSoc, session.endSoc) + ' · ' + formatKwh(session.energyKwh);
     const side = make('span', { class: 'record-side' },
-      make('strong', { class: 'record-cost', text: formatCost(session.cost) }),
-      costSourceBadge(session.costSource),
-      confidenceBadge(session.confidence),
-      session.energySource === 'soc_delta' && finiteNumber(session.energyKwh) !== null
-        ? badge('估算', 'neutral') : null);
+      make('strong', { class: 'record-cost', text: formatCost(session.cost) }));
     const button = make('button', {
       type: 'button', class: 'record-row session-row', 'aria-pressed': String(selected),
       dataset: { id: session.id },
@@ -876,7 +875,12 @@ async function renderEnergyPage(ctx, info, reset) {
       make('span', { class: 'record-main' },
         make('strong', { class: 'record-title', text: title }),
         make('span', { class: 'record-meta', text: timeLine }),
-        make('span', { class: 'record-meta', text: summaryLine })),
+        make('span', { class: 'record-meta', text: summaryLine }),
+        make('span', { class: 'record-tags' },
+          costSourceBadge(session.costSource),
+          confidenceBadge(session.confidence),
+          session.energySource === 'soc_delta' && finiteNumber(session.energyKwh) !== null
+            ? badge('估算', 'neutral') : null)),
       side);
     button.addEventListener('click', () => {
       energyUi.selectedId = session.id;
@@ -884,7 +888,7 @@ async function renderEnergyPage(ctx, info, reset) {
         row.setAttribute('aria-pressed', String(row.dataset.id === session.id));
       }
       void loadDetail(session.id);
-      if (window.matchMedia('(max-width: 960px)').matches) {
+      if (window.matchMedia('(max-width: 860px)').matches) {
         const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         detailEl.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
       }
@@ -1620,12 +1624,12 @@ async function renderDrivesPage(ctx, reset) {
       make('span', { class: 'record-leading' }, chosen ? make('i', { class: 'choose-box', 'aria-hidden': 'true' }) : null, badge(drive.category || '行程', drive.category ? 'kind-charge' : 'neutral')),
       make('span', { class: 'record-main' },
         make('strong', { class: 'record-title', text: formatDateTime(drive.startAt) }),
-        placeOf(drive, 'start') || placeOf(drive, 'end') ? make('span', { class: 'record-meta', text: (placeOf(drive, 'start') || '其他地点') + ' → ' + (placeOf(drive, 'end') || '其他地点') }) : null,
+        // 坐标只在两端都没有名称时显示，完整坐标在详情里
+        make('span', { class: 'record-meta', text: placeOf(drive, 'start') || placeOf(drive, 'end')
+          ? (placeOf(drive, 'start') || '其他地点') + ' → ' + (placeOf(drive, 'end') || '其他地点')
+          : formatCoord(drive.startLat, drive.startLng) + ' → ' + formatCoord(drive.endLat, drive.endLng) }),
         drive.note ? make('span', { class: 'record-meta', text: drive.note }) : null,
-        make('span', { class: 'record-meta', text: '距离 ' + formatNumber(drive.distanceKm, 1) + ' km · 时长 '
-          + formatDurationMin(drive.durationMin) + ' · 能耗 ' + formatKwh(drive.energyKwh) }),
-        make('span', { class: 'record-meta', text: 'SOC ' + formatSocPair(drive.startSoc, drive.endSoc)
-          + ' · 起 ' + formatCoord(drive.startLat, drive.startLng) + ' · 终 ' + formatCoord(drive.endLat, drive.endLng) })),
+        make('span', { class: 'record-meta', text: '能耗 ' + formatKwh(drive.energyKwh) + ' · 电量 ' + formatSocPair(drive.startSoc, drive.endSoc) })),
       make('span', { class: 'record-side' },
         make('strong', { class: 'record-cost', text: formatNumber(drive.distanceKm, 1) + ' km' }),
         make('span', { class: 'inline-note', text: formatDurationMin(drive.durationMin) })));
@@ -1642,7 +1646,7 @@ async function renderDrivesPage(ctx, reset) {
         row.setAttribute('aria-pressed', String(row.dataset.id === drive.id));
       }
       void loadDriveDetail(drive);
-      if (window.matchMedia('(max-width: 960px)').matches) {
+      if (window.matchMedia('(max-width: 860px)').matches) {
         const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         detailEl.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
       }
@@ -2709,7 +2713,7 @@ async function renderGeofencesPage(ctx) {
     },
       picker.node,
       make('p', { class: 'field-hint', text: '拖动或点选地图，让圆点落在围栏中心；圆圈是围栏范围。' }),
-      make('div', { class: 'form-grid' },
+      make('div', { class: 'form-grid titled' },
         field('名称', nameInput),
         field('纬度（WGS-84）', latInput, '-90 到 90'),
         field('经度（WGS-84）', lngInput, '-180 到 180'),

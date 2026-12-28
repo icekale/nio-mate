@@ -209,7 +209,7 @@ export function RecordTimeline({ items }: Props) {
                     {summary.metrics.map((metric) => <span key={metric}>{metric}</span>)}
                   </span>}
                 </span>
-                <span className="timeline-chevron" aria-hidden="true">{open ? "⌃" : "›"}</span>
+                <span className="timeline-chevron" aria-hidden="true" />
               </button>
               {open && <div className="timeline-detail">
                 <dl>

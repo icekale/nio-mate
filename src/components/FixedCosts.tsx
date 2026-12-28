@@ -63,7 +63,7 @@ export function FixedCosts({ saved, car, onSaved }: { saved: Costs; car: string;
 
   return <section className="stat-chart fixed-costs">
     <h2>固定支出</h2>
-    <p className="stat-note">{car}的电池租金、保险等。订单里没有这些金额，填写后按天分摊，计入成本回顾。</p>
+    <p className="stat-note">{car}：电池租金、保险等。订单里没有这些金额，填写后按天分摊，计入成本回顾。</p>
     <form className="picked-up" onSubmit={event => { event.preventDefault(); void store({ ...saved, pickedUp: pickedUp || null }); }}>
       <label>提车日期 <input type="date" value={pickedUp} min={EARLIEST} max={shanghaiToday()} onChange={event => setPickedUp(event.target.value)} /></label>
       {pickedUp !== (saved.pickedUp ?? "") && <button className="btn primary" disabled={busy}>保存日期</button>}

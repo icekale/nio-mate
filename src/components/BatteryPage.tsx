@@ -52,7 +52,7 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
       <h2>真实续航</h2>
       {range && full ? <>
         <dl className="stat-tiles plain">
-          <div><dt>满电可行驶</dt><dd>{km(full)}</dd><dd className="stat-note">按近 90 天 {range.samples} 次行程{temperature != null ? `、当前 ${number(temperature)} °C` : ""}推算</dd></div>
+          <div><dt>满电可行驶</dt><dd>{km(full)}</dd><dd className="stat-note">按近 90 天 {range.samples} 次行程{temperature != null ? `、当前 ${number(temperature)} °C ` : " "}推算</dd></div>
           {soc != null && <div><dt>当前 {number(soc)}% 可行驶</dt><dd>{km(full * soc / 100)}</dd>
             {reported != null && reported > 0 && <dd className="stat-note">车辆显示 {km(reported)}，达成率 {number(full * soc / reported)}%</dd>}</div>}
         </dl>

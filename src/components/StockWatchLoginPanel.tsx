@@ -28,15 +28,15 @@ export function StockWatchLoginPanel({ stockWatch, onPollSecChange, onSaveAuth }
           value={stockWatch?.pollSec ?? 300}
           onChange={(e) => void onPollSecChange?.(Number(e.target.value))}
         >
+          {stockWatch && !STOCK_WATCH_POLL_OPTIONS.some((opt) => opt.sec === stockWatch.pollSec) && (
+            <option value={stockWatch.pollSec}>{formatStockWatchPollSec(stockWatch.pollSec)}</option>
+          )}
           {STOCK_WATCH_POLL_OPTIONS.map((opt) => (
             <option key={opt.sec} value={opt.sec}>
               {opt.label}
             </option>
           ))}
         </select>
-        <span className="muted">
-          当前 {stockWatch ? formatStockWatchPollSec(stockWatch.pollSec) : "—"}
-        </span>
       </div>
       <p className="muted stock-watch-hint">
         Cookie {stockWatch?.cookieConfigured ? "已配置" : "未配置"} · Token{" "}
@@ -77,7 +77,7 @@ export function StockWatchLoginPanel({ stockWatch, onPollSecChange, onSaveAuth }
       <div className="stock-watch-actions">
         <button
           type="button"
-          className="btn secondary"
+          className="btn primary"
           disabled={!cookieDraft.trim() && !tokenDraft.trim()}
           onClick={() => {
             void (async () => {

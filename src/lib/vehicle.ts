@@ -431,8 +431,8 @@ export function fullChargeRangeKm(remainingRange: number, soc: number): number |
 }
 
 export function batteryPackLabel(fullRangeKm: number): string {
-  if (fullRangeKm < 549) return "（75度电池）";
-  if (fullRangeKm > 550) return "（100度电池）";
+  if (fullRangeKm < 549) return "（75 度电池）";
+  if (fullRangeKm > 550) return "（100 度电池）";
   return "";
 }
 

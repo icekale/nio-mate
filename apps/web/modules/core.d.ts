@@ -71,6 +71,7 @@ export function drivenKm(drive: DriveLike): number;
 export function consumption(drive: DriveLike): number | null;
 export function median(values: number[]): number;
 export function driveInsights(drive: DriveLike, drives: DriveLike[]): Array<{ label: string; tone: string; text: string }>;
+export function socText(value: number | null | undefined): string;
 export function chargeEnd(charging: boolean, minutes: number | null | undefined, sampledAt: number | null | undefined): string;
 export function sameRoute(a: DriveLike, b: DriveLike): boolean;
 export function gcj02ToWgs84(lng: number, lat: number): { lat: number; lng: number };

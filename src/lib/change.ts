@@ -109,7 +109,7 @@ export function orderStatusTone(
 }
 
 export function fmtMoney(value: number): string {
-  return `¥ ${value.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `¥${value.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function fmtSwapDate(ms: number): string {

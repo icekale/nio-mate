@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; font: var(--body-size)/1.6 var(--font); color: var(--text); background: var(--surface); }
+body { margin: 0; font: var(--body-size)/1.6 var(--font); -webkit-font-smoothing: antialiased; color: var(--text); background: var(--surface); }
 ::selection { background: var(--brand); color: var(--text); }
 #signin { display: grid; min-height: 100svh; grid-template-columns: 52% 1fr; }
 .scene { position: relative; background: #14213d; }
@@ -11,23 +11,23 @@ body { margin: 0; font: var(--body-size)/1.6 var(--font); color: var(--text); ba
 .brand { position: absolute; z-index: 1; top: var(--gap-2xl); left: 7%; color: var(--surface); display: flex; align-items: center; gap: var(--gap-m); font-size: 1.25rem; font-weight: 500; }
 #panel { padding: var(--gap-2xl) 12%; text-align: left; display: grid; grid-template-rows: 1fr auto; }
 .content { width: min(100%, 385px); margin: auto; }
-h1 { margin: 0 0 var(--gap-m); font-size: var(--heading-size); font-weight: 500; line-height: 1.4; }
+h1 { margin: 0 0 var(--gap-m); font-size: var(--heading-size); font-weight: 600; line-height: 1.4; }
 p { margin: 0; color: var(--secondary); line-height: 1.8; }
 .actions { margin-top: var(--gap-2xl); display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; row-gap: var(--gap-s); }
 button { appearance: none; border: 0; font: inherit; min-height: 44px; padding: 0; background: transparent; color: var(--brand-ink); cursor: pointer; }
 button, summary, .sections a { touch-action: manipulation; }
 button:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 4px; }
-.primary { width: 100%; min-height: 52px; padding: var(--gap-s) var(--gap-l); background: var(--brand); border-radius: var(--corner); color: var(--text); font-weight: 500; }
-.primary:enabled:active { background: var(--brand-pressed); }
+.primary { width: 100%; min-height: 48px; padding: var(--gap-s) var(--gap-l); background: var(--action); border-radius: var(--corner); color: #fff; font-weight: 500; }
+.primary:enabled:active { background: var(--action-pressed); }
 button:disabled { cursor: wait; background: var(--subtle); color: var(--secondary); }
 footer { color: var(--secondary); font-size: .8125rem; text-align: center; }
 #feedback { min-height: 2.5em; margin-top: var(--gap-m); font-size: var(--caption-size); }
 .login-form { margin-top: var(--gap-xl); display: grid; gap: var(--gap-s); }
 .login-tabs { display: flex; gap: var(--gap-l); margin-bottom: var(--gap-xs); }
 .login-tabs button { min-height: 36px; padding: 0 0 6px; color: var(--secondary); border-bottom: 2px solid transparent; }
-.login-tabs button.active { color: var(--text); border-bottom-color: var(--brand); }
+.login-tabs button.active { color: var(--text); border-bottom-color: var(--action); }
 .login-field { display: flex; align-items: center; gap: var(--gap-s); min-height: 48px; padding: 0 var(--gap-m); border: 1px solid var(--divider); border-radius: var(--corner); background: var(--surface); }
-.login-field:focus-within { border-color: var(--brand); }
+.login-field:focus-within { border-color: var(--action); }
 .login-field input { flex: 1; min-width: 0; height: 44px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; }
 .login-prefix { color: var(--secondary); }
 .code-button { min-height: 36px; padding: 0 var(--gap-s); color: var(--brand-ink); white-space: nowrap; }
@@ -49,12 +49,12 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   .brand { left: var(--gap-l); top: var(--gap-xl); font-size: 1.0625rem; gap: var(--gap-s); }
   .logo { width: 26px; }
   #panel { padding: var(--gap-xl) var(--gap-xl) max(var(--gap-l), env(safe-area-inset-bottom)); }
-  h1 { font-size: 1.625rem; }
+  h1 { font-size: 1.375rem; }
   .actions { margin-top: var(--gap-xl); }
 }
 @media (hover: hover) and (pointer: fine) {
-  button:hover { color: var(--text); }
-  .primary:enabled:hover { background: var(--brand-pressed); }
+  button:not(.primary):hover { color: var(--text); }
+  .primary:enabled:hover { background: var(--action-pressed); }
 }
 @media (prefers-reduced-motion: no-preference) {
   button:not(:focus-visible) { transition: transform 140ms var(--press-ease); }

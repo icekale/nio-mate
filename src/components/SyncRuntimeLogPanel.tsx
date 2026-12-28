@@ -182,9 +182,7 @@ export function SyncRuntimeLogPanel() {
                             </span>
                             <span className="runtime-log-msg">{logMessageBody(entry.slot, entry.message)}</span>
                             {clickable && (
-                              <span className="runtime-log-chevron" aria-hidden="true">
-                                {expanded ? "▾" : "▸"}
-                              </span>
+                              <span className="runtime-log-chevron" aria-hidden="true" />
                             )}
                           </button>
                           {detail}

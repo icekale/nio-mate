@@ -369,7 +369,7 @@ export function ApiSettings({
                 开启「记录所有车辆的行程」后，比上述更长的间隔会被缩短。关闭后只读取当前选中的车，可减少对蔚来接口的请求，但短途行程可能漏记。
               </p>
               <div className="row">
-                <button type="submit" className="btn secondary" disabled={savingVehicle}>
+                <button type="submit" className="btn primary" disabled={savingVehicle}>
                   {savingVehicle ? "保存中…" : "保存车辆配置"}
                 </button>
                 <button type="button" className="btn ghost" onClick={() => void loadConfig()}>
@@ -460,7 +460,7 @@ export function ApiSettings({
                 <span className="muted">可在服务订单页手动刷新</span>
               </label>
               <div className="row">
-                <button type="submit" className="btn secondary" disabled={savingChange}>
+                <button type="submit" className="btn primary" disabled={savingChange}>
                   {savingChange ? "保存中…" : "保存换电配置"}
                 </button>
                 <button type="button" className="btn ghost" onClick={() => void loadConfig()}>

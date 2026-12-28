@@ -41,7 +41,7 @@ export function MqttSettingsPanel() {
           发布到 MQTT
         </label>
         <EnvConfigForm fields={MQTT_FIELDS} values={draft} disabled={busy} onChange={(key, value) => setDraft({ ...draft, [key]: value })} />
-        <div className="row"><button type="submit" className="btn secondary" disabled={busy}>{busy ? "保存中…" : "保存 MQTT 设置"}</button></div>
+        <div className="row"><button type="submit" className="btn primary" disabled={busy}>{busy ? "保存中…" : "保存 MQTT 设置"}</button></div>
         {message && <p className="save-hint" role="status">{message}</p>}
       </form>}
     </div>

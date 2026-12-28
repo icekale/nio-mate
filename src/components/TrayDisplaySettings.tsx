@@ -65,7 +65,7 @@ export function TrayDisplaySettings({ initialDisplay, onSaved, embedded = false 
       <p className="muted tray-display-hint">可多选，按顺序用「 · 」连接；至少保留一项</p>
 
       <div className="row">
-        <button type="button" className="btn secondary" disabled={saving} onClick={() => void handleSave()}>
+        <button type="button" className="btn primary" disabled={saving} onClick={() => void handleSave()}>
           {saving ? "保存中…" : "保存菜单栏设置"}
         </button>
       </div>

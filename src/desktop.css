@@ -12,6 +12,8 @@ html.desktop {
   --stage: linear-gradient(165deg, #e1eaf0, #f0f4f7 63%, #e2e8ed);
   --charge: #008481;
   --hover: rgb(20 24 32 / 6%);
+  --control-height: 28px;
+  --card-title-size: 14px;
   font-size: 13px;
   color-scheme: light dark;
 }
@@ -26,7 +28,7 @@ html.desktop {
 .sidebar nav.side-bottom { margin-top: auto; margin-bottom: 0; border-top: 1px solid var(--stroke); padding-top: 9px; }
 .sidebar h2 { font-size: 11px; letter-spacing: .025em; color: var(--muted); margin: 0 10px 6px; font-weight: 600; }
 .symbol { display: block; flex: none; width: 18px; height: 18px; stroke-width: 1.75; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; fill: none; }
-.side-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 10px; min-height: 34px; margin: 1px 0; background: transparent; color: var(--text); font-size: 13px; border-radius: 8px; border: 0; text-align: left; }
+.side-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 10px; min-height: 34px; margin: 1px 0; background: transparent; color: var(--text); font-size: 13px; border-radius: var(--radius-control); border: 0; text-align: left; }
 .side-item .symbol { color: var(--blue); }
 @media (hover: hover) and (pointer: fine) {
   .side-item:not([aria-current]):hover, .mac-toolbar button:enabled:hover { background: var(--hover); }
@@ -45,7 +47,7 @@ html.desktop {
 .narrow .mac-toolbar { padding-left: 92px; }
 .mac-toolbar h1 { font-size: 15px; font-weight: 600; margin: 0; white-space: nowrap; }
 .mac-toolbar span { margin-left: auto; color: var(--muted); font-size: 12px; }
-.mac-toolbar button { -webkit-app-region: no-drag; color: var(--text-2); background: transparent; border: 0; border-radius: 8px; display: grid; place-items: center; width: 32px; height: 30px; }
+.mac-toolbar button { -webkit-app-region: no-drag; color: var(--text-2); background: transparent; border: 0; border-radius: var(--radius-control); display: grid; place-items: center; width: 32px; height: 30px; }
 .mac-toolbar button:disabled { opacity: .45; }
 .mac-toolbar .mac-tabs { display: flex; flex: none; gap: 2px; }
 .mac-toolbar .mac-tabs button { display: block; width: auto; padding: 0 10px; font-size: 13px; white-space: nowrap; }
@@ -57,12 +59,12 @@ html.desktop {
 .module-frame { display: block; width: 100%; height: 100%; border: 0; }
 .module-note { padding: 28px 34px; }
 .overview { padding: 26px 34px; max-width: 1280px; margin-inline: auto; }
-.vehicle-scene { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 12px; min-height: clamp(235px, 36vh, 355px); padding: clamp(22px, 3.4vw, 42px) 1.5% clamp(22px, 3.4vw, 42px) 4.5%; background: var(--stage); border-radius: 16px; }
+.vehicle-scene { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 12px; min-height: clamp(235px, 36vh, 355px); padding: clamp(22px, 3.4vw, 42px) 1.5% clamp(22px, 3.4vw, 42px) 4.5%; background: var(--stage); border-radius: var(--radius-dialog); }
 .vehicle-copy { width: 30%; min-width: 186px; }
-.vehicle-copy h2 { font-size: clamp(23px, 2.5vw, 34px); font-weight: 600; letter-spacing: -.02em; margin: 0; line-height: 1.25; overflow-wrap: anywhere; text-wrap: balance; }
+.vehicle-copy h2 { font-size: clamp(23px, 2.5vw, 34px); font-weight: 600; letter-spacing: -.01em; margin: 0; line-height: 1.25; overflow-wrap: anywhere; text-wrap: balance; }
 .vehicle-copy p { margin: 6px 0 0; font-size: 13px; color: var(--text-2); }
 .vehicle-scene img { width: 67%; min-width: 0; object-fit: contain; aspect-ratio: 2.5; }
-.issues { display: block; width: 100%; margin: 12px 0 0; padding: 8px 11px; border: 0; border-radius: 9px; background: var(--amber-soft); color: var(--amber-text); font-size: 13px; line-height: 1.5; text-align: left; }
+.issues { display: block; width: 100%; margin: 12px 0 0; padding: 8px 11px; border: 0; border-radius: var(--radius-control); background: var(--amber-soft); color: var(--amber-text); font-size: 13px; line-height: 1.5; text-align: left; }
 .issues strong { display: block; font-weight: 600; }
 .issues span { font-size: 12px; }
 .issues.paused { background: var(--hover); color: var(--text-2); }
@@ -72,7 +74,7 @@ html.desktop {
 .vehicle-groups dd.open { color: var(--amber-text); font-weight: 600; }
 .mac-content > .problem { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .mac-content > .problem p { margin: 0; }
-.mac-content > .problem button { flex: none; min-height: 30px; padding: 4px 12px; border: 0; border-radius: 7px; background: var(--red-text); color: var(--card-solid); font-size: 13px; }
+.mac-content > .problem button { flex: none; min-height: 30px; padding: 4px 12px; border: 0; border-radius: var(--radius-control); background: var(--red-text); color: var(--card-solid); font-size: 13px; }
 .charge { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin: clamp(20px, 4vh, 42px) 0 6px; }
 .charge strong { font-size: clamp(28px, 3vw, 42px); font-weight: 500; letter-spacing: -.03em; }
 .charge small { font-size: .56em; margin-left: 2px; }
@@ -82,7 +84,7 @@ html.desktop {
 .vehicle-scene progress::-webkit-progress-value { background: var(--charge); border-radius: 5px; }
 .vehicle-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 26px; }
 .vehicle-groups h3 { margin: 0 0 9px 3px; font-size: 14px; font-weight: 600; }
-.vehicle-groups dl { background: var(--group); box-shadow: 0 0 0 1px var(--stroke), 0 1px 3px rgb(0 0 0 / 3%); border-radius: 12px; padding: 0 16px; margin: 0; }
+.vehicle-groups dl { background: var(--group); box-shadow: 0 0 0 1px var(--stroke), 0 1px 3px rgb(0 0 0 / 3%); border-radius: var(--radius-block); padding: 0 16px; margin: 0; }
 .vehicle-groups dl div { display: flex; justify-content: space-between; align-items: center; min-height: 43px; }
 .vehicle-groups dl div + div { border-top: 1px solid var(--stroke); }
 .vehicle-groups dd { margin: 0; color: var(--text-2); font-weight: 500; }
@@ -92,28 +94,23 @@ html.desktop {
 .welcome img { width: min(390px, 60%); margin-bottom: 16px; }
 .welcome h2, .welcome p { margin: 0; }
 .welcome p { color: var(--muted); }
-.mac-primary { font-size: 13px; padding: 6px 18px; background: var(--blue); color: white; border: none; border-radius: 7px; }
+.mac-primary { font-size: 13px; padding: 6px 18px; background: var(--blue); color: white; border: none; border-radius: var(--radius-control); }
 .desktop .workspace .vehicle-hero { grid-template-columns: 218px minmax(0, 1fr); }
 .desktop .workspace .vehicle-hero-adjust { grid-template-columns: 245px minmax(0, 1fr); gap: 0; }
 .desktop .workspace .vehicle-hero-adjust .vehicle-hero-stats { padding: 20px; }
-.desktop .workspace .vehicle-hero-soc-num { font-size: 42px; font-weight: 500; }
-.desktop .workspace .vehicle-hero-soc-unit { color: var(--charge); }
-.desktop .workspace .vehicle-hero-bar-fill { background: var(--charge); box-shadow: none; }
-.desktop .workspace .vehicle-hero-temp-num { font-size: 21px; font-weight: 500; }
+.desktop .workspace .vehicle-hero-soc-num { font-size: 42px; }
 .desktop .workspace .vehicle-hero-range { flex-wrap: wrap; }
 .desktop .workspace .vehicle-hero-hint { font-size: 12px; }
 .desktop .workspace .vehicle-hero-chips { gap: 4px; }
-.desktop .workspace .hero-chip { padding: 3px 7px; }
 .desktop .page-account { margin-top: 4vh; }
 .desktop .page-account .sync-hub-panel:has(.connect-art) { max-width: 660px; }
 .desktop .nio-account:has(.connect-art) { padding: 36px; }
 .desktop .nio-account:has(.connect-art) .nio-account-head { display: grid; text-align: center; justify-content: center; gap: 14px; }
 .desktop .nio-account:has(.connect-art) .row { justify-content: center; }
-.desktop .nio-account:has(.connect-art) h3 { font-size: 20px; }
+.desktop .nio-account:has(.connect-art) h3 { font-size: 18px; }
 .connect-art { display: block; width: 65%; max-width: 380px; margin: 0 auto 24px; }
-.desktop .workspace .btn { min-height: 28px; padding: 4px 12px; }
+.desktop .workspace .btn { padding-inline: 12px; }
 .desktop .workspace :is(.btn,.sync-hub-chip) { cursor: default; }
-.desktop .workspace .env-form-grid input { padding: 5px 9px; border-radius: 6px; }
 .desktop .workspace .sync-hub-panel { background: var(--card); }
 .desktop .workspace .sync-hub-bar { background: var(--bg); }
 .desktop .workspace .sync-hub-chip.active { background: var(--blue-soft); color: var(--blue-strong); }
@@ -126,7 +123,6 @@ html.desktop {
   .sidebar { width: 200px; }
   .car-choice img { width: 52px; }
   .overview { padding: 22px; }
-  .desktop .workspace .trend-grid { grid-template-columns: minmax(0,1fr); }
 }
 @media (prefers-color-scheme: dark) {
   html.desktop {
@@ -151,8 +147,6 @@ html.desktop {
     --charge: #4bd1be;
   }
   .desktop .workspace .btn.primary, .mac-primary { background: var(--selection); }
-  .desktop .workspace .checkin-day.day-done { background: var(--green-soft); color: var(--green-text); }
-  .desktop .workspace .checkin-day.day-missed { background: var(--red-soft); color: var(--red-text); }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .sidebar, .title-drag, .mac-toolbar { background: var(--bg); backdrop-filter: none; }
@@ -163,7 +157,10 @@ html.desktop {
   :is(.mac-toolbar button,.mac-primary,.more-details,.issues):enabled:active:not(:focus-visible) { transform: scale(.97); }
 }
 
-.server-connection { max-width: 660px; margin: 20px auto 0; padding: 20px 24px; border: 1px solid var(--divider, rgba(128, 128, 128, .25)); border-radius: 12px; font-size: 13px; }
-.server-connection h3 { margin: 0 0 8px; font-size: 15px; }
+.server-connection { max-width: 660px; margin: 20px auto 0; padding: 20px 24px; border: 1px solid var(--stroke); border-radius: var(--radius-card); background: var(--card); font-size: 13px; }
+.server-connection .btn { min-height: var(--control-height); padding: 3px 14px; border: 1px solid var(--stroke-strong); border-radius: var(--radius-control); background: var(--card); box-shadow: 0 1px 2px rgb(13 25 42 / 5%); }
+.server-connection .btn.primary { border-color: transparent; background: var(--selection); color: #fff; }
+.server-connection .nio-login-field { min-height: 32px; border-color: var(--stroke-strong); background: var(--card-solid); }
+.server-connection h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
 .server-connection p { margin: 0 0 14px; line-height: 1.65; }
 .server-connection .nio-login-field { flex: 1 1 200px; min-width: 0; margin: 0; }

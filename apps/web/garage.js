@@ -1,4 +1,4 @@
-import { chargeEnd } from './modules/core.js';
+import { chargeEnd, socText } from './modules/core.js';
 const get = id => document.getElementById(id);
 const models = new Set(['EC6', 'EC7', 'ES6', 'ES8', 'ES9', 'ET5', 'ET5T', 'ET7', 'ET9']);
 const positions = ['左前', '右前', '左后', '右后'];
@@ -99,19 +99,19 @@ function renderOpenings(r) {
   rows('opening-details', positions.map((label, i) => {
     const window = r.windows[i];
     const status = window == null ? '—' : window === 0 ? '已关闭' : '开启 ' + amount(window, '%');
-    return [label, '门 ' + closed(r.doorsClosed[i]) + '　窗 ' + status];
+    return [label, '门' + closed(r.doorsClosed[i]) + ' · 窗' + status];
   }));
 }
 
 function renderReadings(r) {
-  get('soc').textContent = numbers.format(r.soc);
+  get('soc').textContent = socText(r.soc);
   get('battery').value = r.soc;
   const range = r.range ?? r.actualRange;
   get('range').parentElement.hidden = range == null;
   get('range').textContent = amount(range, '');
   get('range-label').textContent = r.range == null ? '实际续航' : '标准续航';
   get('drive-state').textContent = [driving[r.state === 3 && r.charge != null && r.charge !== 1 ? 2 : r.state], r.locked == null ? '' : lock(r.locked)]
-    .filter(Boolean).join('　·　');
+    .filter(Boolean).join(' · ');
   renderOpenings(r);
   rows('security', [['尾门', closed(r.trunkClosed)], ['前舱盖', closed(r.hoodClosed)]]);
   const battery = [['充电状态', charging[r.charge] ?? '—']];

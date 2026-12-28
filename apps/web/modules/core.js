@@ -363,6 +363,9 @@ export function driveInsights(drive, drives) {
 }
 
 /** 预计什么时候充满：接口给的是充到上限还要多少分钟，从采样那一刻算起；没在充电或没有数据时为空 */
+/** 电量最多一位小数，网页、Mac 首页和车辆详情用同一种写法 */
+export const socText = value => typeof value === 'number' && Number.isFinite(value) ? String(Math.round(value * 10) / 10) : '—';
+
 export function chargeEnd(charging, minutes, sampledAt) {
   if (!charging || !(minutes > 0) || !(sampledAt > 0)) return '';
   const clock = new Date(sampledAt + minutes * 60_000).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit' });
