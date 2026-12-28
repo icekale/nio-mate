@@ -1,0 +1,149 @@
+/* 首页第二排：最近动态、本月用车、账号里的每辆车 */
+import { chargePlan, planTones, standingText } from './dispatch.js';
+import { carLabel, rows } from './garage.js';
+import { createApi, socText } from './modules/core.js';
+import { pageFromHash } from './nav.js';
+
+const DAY = 864e5;
+const dayOf = ts => new Date(ts + 288e5).toISOString().slice(0, 10);
+const shortDay = day => Number(day.slice(5, 7)) + '/' + Number(day.slice(8));
+const number = value => value.toLocaleString('zh-CN', { maximumFractionDigits: 1 });
+function money(value) {
+  const cents = Math.round(value * 100);
+  return '¥' + (cents / 100).toLocaleString('zh-CN', { minimumFractionDigits: cents % 100 ? 2 : 0 });
+}
+const join = parts => parts.filter(Boolean).join(' · ');
+
+function daysAgo(ts, now) {
+  const [day, today] = [dayOf(ts), dayOf(now)];
+  const days = Math.round((Date.parse(today) - Date.parse(day)) / DAY);
+  if (days < 7) return days <= 0 ? '今天' : days === 1 ? '昨天' : days + ' 天前';
+  return (day.slice(0, 4) === today.slice(0, 4) ? '' : day.slice(0, 4) + '/') + shortDay(day);
+}
+
+function parked(car, driving, now) {
+  if (car?.parkedSince) return join([car.place, standingText(car, now)]);
+  return driving ? '行驶中' : '还没有记录';
+}
+
+function lastDrive(drive) {
+  if (!drive) return '还没有记录';
+  const used = drive.startSoc == null || drive.endSoc == null ? 0 : drive.startSoc - drive.endSoc;
+  return join([number(drive.distanceKm) + ' km', used > 0 && '耗电 ' + number(used) + '%']);
+}
+
+function lastEnergy(session, now) {
+  if (!session) return ['上次补能', '还没有记录'];
+  const charge = session.kind === 'charge';
+  return [charge ? '上次充电' : '上次换电', join([daysAgo(session.startAt, now),
+    charge && session.energyKwh > 0 && number(session.energyKwh) + ' kWh', session.cost != null && money(session.cost)])];
+}
+
+function monthOf(stats, now) {
+  const month = dayOf(now).slice(0, 7);
+  const total = stats.months.find(row => row.month === month);
+  const bills = stats.bills.filter(bill => bill.day.startsWith(month));
+  const unknown = bills.filter(bill => bill.cost === null).length;
+  const first = stats.days.find(row => row.driveCount > 0)?.day;
+  // 行程不是从月初开始记的，标明从哪天起；换电来自订单，整月都有
+  const late = first?.startsWith(month) && Number(first.slice(8)) > 2;
+  return [
+    [late ? shortDay(first) + ' 起行驶' : '行驶里程', total?.driveCount ? number(total.driveDistanceKm) + ' km · ' + total.driveCount + ' 次' : '还没有行程'],
+    ['充电和换电', join([total?.chargeCount > 0 && '充电 ' + total.chargeCount + ' 次', total?.swapCount > 0 && '换电 ' + total.swapCount + ' 次']) || '还没有'],
+    ['补能花费', bills.length && unknown === bills.length ? '未记录'
+      : join([money((total?.chargeCost ?? 0) + (total?.swapCost ?? 0)), unknown > 0 && unknown + ' 次未记录'])],
+  ];
+}
+
+function carRows(tray, settings) {
+  const cars = tray.account.cars;
+  return chargePlan(cars, tray.cars ?? [], settings).map(row => {
+    const car = cars.find(item => item.id === row.id);
+    const idle = car.paused ? '已暂停' : '没有车况';
+    return { name: carLabel(car, cars), tag: row.tag === '不排序' ? idle : row.tag, tone: planTones[row.tag] ?? '',
+      value: row.soc === null ? '—' : join([socText(row.soc) + '%', row.km !== null && Math.round(row.km) + ' km']) };
+  });
+}
+
+/** 首页第二排要显示的文字。data 里还没读到的是 undefined，读取失败的是 null。 */
+export function recentView(session, data, now) {
+  const { dispatch, tray, drives, energy, stats } = data;
+  const read = (values, show) => values.includes(null) ? '读取失败' : values.includes(undefined) ? '…' : show();
+  const vehicles = session.vehicles;
+  const month = stats && monthOf(stats, now);
+  const wait = read([stats], () => '');
+  return {
+    latest: [
+      ['停放', read([dispatch, tray], () => parked(dispatch.cars.find(car => car.id === tray.account.vehicleId),
+        session.verification?.reading?.state === 1, now))],
+      ['上次行程', read([drives], () => lastDrive(drives[0]))],
+      energy ? lastEnergy(energy[0], now) : ['上次补能', read([energy], () => '')],
+    ],
+    month: month ?? [['行驶里程', wait], ['充电和换电', wait], ['补能花费', wait]],
+    title: '我的' + ('两三四五六七八九十'[vehicles.length - 2] ?? ' ' + vehicles.length + ' ') + '辆车',
+    cars: vehicles.length < 2 ? []
+      : dispatch && tray ? carRows(tray, dispatch.settings)
+        : vehicles.map(car => ({ name: carLabel(car, vehicles), tag: '', tone: '', value: read([dispatch, tray], () => '') })),
+  };
+}
+
+let shown;
+let data = {};
+let key = '';
+let sample;
+let loadedAt = 0;
+let request = 0;
+let drawn = '';
+
+function draw() {
+  const view = recentView(shown, data, Date.now());
+  const signature = JSON.stringify(view);
+  if (drawn === signature) return;
+  drawn = signature;
+  const get = id => document.getElementById(id);
+  rows('latest', view.latest);
+  rows('month', view.month);
+  get('cars').hidden = !view.cars.length;
+  get('cars-title').textContent = view.title;
+  rows('car-list', view.cars.map(car => [car.name, car.value]));
+  for (const [i, row] of [...get('car-list').children].entries()) {
+    const { tag, tone } = view.cars[i];
+    if (!tag) continue;
+    const label = document.createElement('span');
+    label.className = 'plan-tag';
+    label.dataset.tone = tone;
+    label.textContent = tag;
+    row.firstElementChild.after(label);
+  }
+}
+
+async function load() {
+  const id = ++request;
+  const api = createApi({ vehicleKey: key });
+  const read = (path, name) => api(path).then(body => body[name], () => null);
+  const [dispatch, tray, drives, energy, stats] = await Promise.all([
+    read('/api/dispatch', 'dispatch'), api('/api/tray').catch(() => null), read('/api/drives?limit=1', 'drives'),
+    read('/api/energy-sessions?limit=1', 'sessions'), read('/api/statistics', 'statistics'),
+  ]);
+  if (id !== request) return;
+  // 这次没读到的继续用上次的
+  for (const [name, value] of Object.entries({ dispatch, tray, drives, energy, stats })) data[name] = value ?? data[name] ?? null;
+  draw();
+}
+
+/** 换车、有新采样、从别的页面回来或过了一分钟就重新读取；不在首页时不读 */
+export function renderRecent(session = shown) {
+  shown = session;
+  if (!session?.verification?.reading) return;
+  if (pageFromHash(location.hash) !== 'home') { loadedAt = 0; return; }
+  if (key !== session.workspaceKey) {
+    key = session.workspaceKey;
+    data = {};
+    loadedAt = 0;
+  }
+  draw();
+  if (sample === session.verification.at && Date.now() - loadedAt < 60_000) return;
+  sample = session.verification.at;
+  loadedAt = Date.now();
+  void load();
+}

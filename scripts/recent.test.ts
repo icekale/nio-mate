@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { recentView } from "../apps/web/recent.js";
+
+const at = (text: string) => Date.parse(text + "+08:00");
+const now = at("2026-12-28T20:14:00");
+const car = (model: string) => ({ key: model, id: model, name: "我的" + model, model });
+const status = (soc: number, km: number, state = 2) => ({ soc_status: { soc, remaining_actual_range: km, charge_state: 0 }, exterior_status: { vehicle_state: state } });
+const session = (...models: string[]) => ({ vehicles: models.map(car), verification: { reading: { state: 2 } } });
+const data = {
+  dispatch: { settings: { homeChargers: 2, chargeBelow: null }, cars: [{ id: "ET7", parkedSince: at("2026-12-28T17:34:00"), atLeast: false, place: "家" }] },
+  tray: { account: { vehicleId: "ET7", cars: ["ES9", "ET5T", "ET7"].map(car) },
+    cars: [{ id: "ES9", status: status(40.5, 133) }, { id: "ET5T", status: status(69, 261, 1) }, { id: "ET7", status: status(92.5, 470) }] },
+  drives: [{ distanceKm: 16, startSoc: 96.5, endSoc: 93 }],
+  energy: [{ kind: "charge", startAt: at("2026-12-27T23:02:00"), energyKwh: 14, cost: 5.32 }],
+  stats: {
+    months: [{ month: "2026-12", driveCount: 4, driveDistanceKm: 35, chargeCount: 2, chargeCost: 16.53, swapCount: 0, swapCost: 0 }],
+    days: [{ day: "2026-12-27", driveCount: 2 }, { day: "2026-12-28", driveCount: 2 }],
+    bills: [{ day: "2026-12-27", kind: "charge", cost: 11.21 }, { day: "2026-12-27", kind: "charge", cost: 5.32 }],
+  },
+};
+
+test("首页第二排写出最近动态、本月用车和每辆车该不该充", () => {
+  const view = recentView(session("ES9", "ET5T", "ET7"), data, now);
+  assert.deepEqual(view.latest, [["停放", "家 · 2 小时"], ["上次行程", "16 km · 耗电 3.5%"], ["上次充电", "昨天 · 14 kWh · ¥5.32"]]);
+  assert.deepEqual(view.month, [["12/27 起行驶", "35 km · 4 次"], ["充电和换电", "充电 2 次"], ["补能花费", "¥16.53"]]);
+  assert.equal(view.title, "我的三辆车");
+  assert.deepEqual(view.cars.map(row => [row.name, row.tag, row.value].join(" ")), ["ES9 先充 40.5% · 133 km", "ET7 不急 92.5% · 470 km", "ET5T 行驶中 69% · 261 km"]);
+});
+
+test("只有一辆车不列车辆；不知道的费用不当成 ¥0，没读到的数据照实写", () => {
+  const unpriced = { ...data.stats, bills: [...data.stats.bills, { day: "2026-12-28", kind: "charge", cost: null }] };
+  const view = recentView(session("ET7"), { ...data, drives: null, energy: [], stats: unpriced }, now);
+  assert.deepEqual(view.cars, []);
+  assert.deepEqual(view.latest.slice(1), [["上次行程", "读取失败"], ["上次补能", "还没有记录"]]);
+  assert.deepEqual(view.month[2], ["补能花费", "¥16.53 · 1 次未记录"]);
+});
