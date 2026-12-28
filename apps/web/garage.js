@@ -44,6 +44,14 @@ export function markVehicle(key) {
   }
 }
 
+/** 车型能分清就用车型，同款的用车名，再重名就编号 */
+export function carLabel(car, cars) {
+  const same = cars.filter(item => item.model === car.model);
+  const duplicates = same.filter(item => item.name === car.name);
+  const title = same.length === 1 && car.model ? car.model : car.name;
+  return duplicates.length > 1 ? title + ' · ' + (duplicates.indexOf(car) + 1) : title;
+}
+
 function renderVehicles(cars, shown) {
   const list = get('vehicles');
   const signature = JSON.stringify(cars.map(({ key, name, model, image, paused }) => [key, name, model, image, paused]));
@@ -59,10 +67,7 @@ function renderVehicles(cars, shown) {
         button.append(image);
       }
       const label = document.createElement('span');
-      const same = cars.filter(item => item.model === car.model);
-      const title = same.length === 1 && car.model ? car.model : car.name;
-      const duplicates = same.filter(item => item.name === car.name);
-      label.textContent = duplicates.length > 1 ? title + ' · ' + (duplicates.indexOf(car) + 1) : title;
+      label.textContent = carLabel(car, cars);
       if (car.paused) label.textContent += ' · 已暂停';
       button.title = car.name;
       button.append(label);
@@ -72,7 +77,7 @@ function renderVehicles(cars, shown) {
   markVehicle(shown);
 }
 
-function rows(id, entries) {
+export function rows(id, entries) {
   const section = get(id);
   section.replaceChildren();
   for (const [label, value] of entries) {
