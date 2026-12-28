@@ -76,6 +76,7 @@ fn fmt_number(value: Option<f64>) -> Option<String> {
 }
 
 /// Port of `src/lib/tray-display.ts::buildTrayTitle` for the menu-bar title, from `/api/tray`.
+/// Empty without data, which leaves only the icon.
 fn build_tray_title(tray: &serde_json::Value) -> String {
     let num = |key: &str| tray["vehicle"][key].as_f64();
     let soc = num("soc");
@@ -132,11 +133,7 @@ fn build_tray_title(tray: &serde_json::Value) -> String {
             _ => {}
         }
     }
-    if parts.is_empty() {
-        "蔚来".to_string()
-    } else {
-        parts.join(" · ")
-    }
+    parts.join(" · ")
 }
 
 /// When the login, the settings and every car's latest results were last written.
@@ -516,6 +513,13 @@ mod tests {
     #[test]
     fn the_app_keeps_its_own_icon_and_notification_name() {
         assert!(!tauri::is_dev());
+    }
+
+    #[test]
+    fn the_menu_bar_shows_only_the_icon_without_data() {
+        assert_eq!(build_tray_title(&json!({})), "");
+        let tray = json!({ "vehicle": { "soc": 72, "range": 433 } });
+        assert_eq!(build_tray_title(&tray), "72% · 433km");
     }
 
     #[test]

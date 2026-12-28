@@ -84,8 +84,6 @@ pub const MENU_LABEL_SHOW: &str = "Show Panel";
 pub const MENU_LABEL_HIDE: &str = "Hide Panel";
 pub const MENU_LABEL_QUIT: &str = "Quit";
 pub const TRAY_TOOLTIP: &str = "NIO Mate";
-/// macOS menu-bar title with no data (`buildTrayTitle` default in `electron/status.ts`).
-pub const TRAY_TITLE: &str = "蔚来";
 /// Two pixels per point: an icon taller than the menu bar is drawn 22 points high.
 pub const TRAY_ICON_WIDTH: u32 = 36;
 pub const TRAY_ICON_HEIGHT: u32 = 44;
@@ -946,7 +944,6 @@ pub struct TrayInfo {
     pub icon_template: bool,
     pub icon_template_error: Option<String>,
     pub tooltip: String,
-    pub title: String,
     pub menu_toggle_id: String,
     pub menu_toggle_label: String,
     pub menu_quit_id: String,
@@ -1012,7 +1009,6 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
     let tray = TrayIconBuilder::with_id(TRAY_ID)
         .icon_templated(icon)
         .tooltip(TRAY_TOOLTIP)
-        .title(TRAY_TITLE)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .show_menu_on_right_click(true)
@@ -1129,7 +1125,6 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
         icon_template,
         icon_template_error,
         tooltip: TRAY_TOOLTIP.to_string(),
-        title: TRAY_TITLE.to_string(),
         menu_toggle_id: MENU_TOGGLE_ID.to_string(),
         menu_toggle_label,
         menu_quit_id: MENU_QUIT_ID.to_string(),
