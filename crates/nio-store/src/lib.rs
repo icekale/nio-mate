@@ -70,6 +70,7 @@ mod drive_joins;
 pub mod drive_labels;
 mod energy;
 pub mod fixed_costs;
+pub mod fuel_prices;
 pub mod maintenance;
 pub mod monthly_report;
 mod orders;

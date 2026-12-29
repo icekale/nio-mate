@@ -15,8 +15,8 @@ export interface FixedCost {
   to: string | null;
 }
 
-/** 用来对比的油车 */
-export interface Fuel { litersPer100Km: number; pricePerLiter: number }
+/** 用来对比的油车。没有填的（null）按车型和所在省份的油价自动取 */
+export interface Fuel { litersPer100Km: number | null; pricePerLiter: number | null; province: string | null }
 
 /** `fuel` 没有填写时为 null，旧版服务器没有这一项 */
 export interface FixedCosts { pickedUp: string | null; costs: FixedCost[]; fuel?: Fuel | null }

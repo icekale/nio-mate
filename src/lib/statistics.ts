@@ -53,6 +53,16 @@ export interface VehicleStatistics {
   maintenance: MaintenanceRecord[];
   /** 车主填写的租金、保险等；旧版服务器没有 */
   fixedCosts?: FixedCosts;
+  /** 所在省份的 95 号油价；旧版服务器没有 */
+  fuelPrice?: FuelPrice;
+}
+
+export interface FuelPrice {
+  /** 车主选的，没选时为常去的地方所在的省份；认不出来时为 null */
+  province: string | null;
+  provinces: string[];
+  /** `from` 起每升多少元，旧的在前 */
+  prices: Array<{ from: string; price: number }>;
 }
 
 export interface MaintenanceRecord {
@@ -101,6 +111,7 @@ export interface PeriodStatistics {
 
 export interface VehicleEntry {
   name: string;
+  model?: string | null;
   selected: boolean;
   statistics: VehicleStatistics;
 }

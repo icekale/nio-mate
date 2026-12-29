@@ -1,5 +1,6 @@
+import { modelCode } from "./car-plan";
 import { fixedStart, fixedTotal, KIND_NAMES, type FixedCost } from "./fixed-costs";
-import { inPeriod, type EnergyBill, type Period, type VehicleStatistics } from "./statistics";
+import { inPeriod, type EnergyBill, type Period, type VehicleEntry, type VehicleStatistics } from "./statistics";
 import { shanghaiToday } from "./usage";
 
 const DAY = 86_400_000;
@@ -29,9 +30,34 @@ function sinceFirstDrive(stats: VehicleStatistics, first: string, last: string) 
   const driven = stats.days.filter(row => row.driveCount && row.day >= first && row.day <= last);
   const from = driven[0]?.day ?? null;
   return {
-    from, km: driven.reduce((sum, row) => sum + row.driveDistanceKm, 0),
+    from, driven, km: driven.reduce((sum, row) => sum + row.driveDistanceKm, 0),
     bills: from === null ? [] : stats.bills.filter(bill => bill.day >= from && bill.day <= last),
   };
+}
+
+/** 每款车默认对比的同级油车和它的油耗（升/百公里），由美国环保署的综合油耗（mpg）换算，
+ *  数据取自 fueleconomy.gov：X7、X5、X6、7 系、3 系为 2026 款，X3、GLC Coupe、A4 allroad 为 2025 款 */
+const PETROL_CARS: Record<string, { name: string; liters: number }> = {
+  ES9: { name: "宝马 X7 xDrive40i", liters: 10.2 },
+  ES8: { name: "宝马 X7 xDrive40i", liters: 10.2 },
+  ES7: { name: "宝马 X5 xDrive40i", liters: 9.4 },
+  ES6: { name: "宝马 X3 xDrive30i", liters: 8.1 },
+  EC7: { name: "宝马 X6 xDrive40i", liters: 10.2 },
+  EC6: { name: "奔驰 GLC 300 Coupe", liters: 9 },
+  ET9: { name: "宝马 760i xDrive", liters: 11.8 },
+  ET7: { name: "宝马 740i xDrive", liters: 8.7 },
+  ET5T: { name: "奥迪 A4 allroad", liters: 9 },
+  ET5: { name: "宝马 330i xDrive", liters: 8.1 },
+};
+
+/** 这辆车默认对比的油车；不认识的车型没有 */
+export const petrolCar = (vehicle: Pick<VehicleEntry, "name" | "model">) =>
+  PETROL_CARS[modelCode({ name: vehicle.name, model: vehicle.model ?? undefined }) ?? ""];
+
+/** 当天每升多少元：填写过就一直用填的，否则按省份当天的油价。没有油价时为 null */
+export function petrolPrice({ fixedCosts, fuelPrice }: VehicleStatistics, day: string): number | null {
+  const prices = fuelPrice?.prices ?? [];
+  return fixedCosts?.fuel?.pricePerLiter ?? prices.filter(row => row.from <= day).at(-1)?.price ?? prices[0]?.price ?? null;
 }
 
 export interface FuelSavings {
@@ -51,17 +77,19 @@ export interface FuelSavings {
   steady: boolean;
 }
 
-/** 与填写的油车相比；没填写或没有行程的车不算，都没有时为 null */
-export function fuelSavings(all: VehicleStatistics[], period: Period, today = shanghaiToday()): FuelSavings | null {
+/** 与同级油车相比；没有油耗、油价或行程的车不算，都没有时为 null */
+export function fuelSavings(all: Array<Omit<VehicleEntry, "selected">>, period: Period, today = shanghaiToday()): FuelSavings | null {
   const span = typeof period === "string" ? { first: `${period}-01-01`, last: `${period}-12-31` } : period ?? { first: "", last: today };
   const last = span.last < today ? span.last : today;
-  const cars = all.flatMap(stats => {
+  const cars = all.flatMap(vehicle => {
+    const stats = vehicle.statistics;
     const { fuel, costs } = stats.fixedCosts ?? {};
-    const { from, km, bills } = sinceFirstDrive(stats, span.first, last);
-    if (!fuel || from === null || !km) return [];
+    const liters = fuel?.litersPer100Km ?? petrolCar(vehicle)?.liters;
+    const { from, km, bills, driven } = sinceFirstDrive(stats, span.first, last);
+    if (!liters || from === null || !km || petrolPrice(stats, last) === null) return [];
     return [{
       from, km, energy: sum(bills), missing: bills.filter(bill => bill.cost === null).length,
-      fuel: km / 100 * fuel.litersPer100Km * fuel.pricePerLiter,
+      fuel: driven.reduce((total, row) => total + row.driveDistanceKm / 100 * liters * petrolPrice(stats, row.day)!, 0),
       rent: fixedTotal((costs ?? []).filter(cost => cost.kind === "battery"), from, last),
     }];
   });

@@ -40,12 +40,15 @@ pub struct FixedCost {
     pub to: Option<String>,
 }
 
-/// The petrol car the owner compares with.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// The petrol car the owner compares with. What is left empty follows the model of the car and the
+/// petrol prices of its province.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Fuel {
-    pub liters_per_100_km: f64,
-    pub price_per_liter: f64,
+    pub liters_per_100_km: Option<f64>,
+    pub price_per_liter: Option<f64>,
+    /// Whose prices to use, when it is not the province found from the places.
+    pub province: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -79,8 +82,11 @@ impl FixedCost {
 
 impl Fuel {
     fn valid(&self) -> bool {
-        let sane = |value: f64| value > 0.0 && value <= 50.0;
-        sane(self.liters_per_100_km) && sane(self.price_per_liter)
+        let sane = |value: Option<f64>| value.is_none_or(|value| value > 0.0 && value <= 50.0);
+        let province = self.province.as_ref();
+        sane(self.liters_per_100_km)
+            && sane(self.price_per_liter)
+            && province.is_none_or(|name| (2..=8).contains(&name.chars().count()))
     }
 }
 
