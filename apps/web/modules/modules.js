@@ -22,6 +22,7 @@ import {
   resolveRoute,
   toCsv,
   toGpx,
+  updateChanges,
 } from './core.js';
 import { chargePoster, drawPoster, drivePoster } from './poster.js';
 
@@ -1795,10 +1796,23 @@ async function renderDrivesPage(ctx, reset) {
         ['里程变化', formatMileagePair(drive.startMileage, drive.endMileage)],
         ['能耗', formatKwh(drive.energyKwh)],
         ['百公里电耗', used === null ? '—' : formatNumber(used, 1) + ' kWh'],
+        ...measuredRows(drive.measured),
         ['起点坐标（WGS-84）', formatCoord(drive.startLat, drive.startLng)],
         ['终点坐标（WGS-84）', formatCoord(drive.endLat, drive.endLng)],
       ]),
     ].filter(Boolean));
+  }
+
+  /** 蔚来测得的部分；短途没有，刚开完的要等后台读取 */
+  function measuredRows(measured) {
+    if (!measured) return [];
+    const times = [['急加速', measured.accelerations], ['急减速', measured.brakings], ['急转弯', measured.turns]].filter(([, count]) => finiteNumber(count) !== null);
+    return [
+      ['蔚来测得的耗电', formatNumber(measured.kwh, 1) + ' kWh，每百公里 ' + formatNumber(measured.kwh / measured.distanceKm * 100, 1) + ' kWh'],
+      ...(finiteNumber(measured.driving) === null ? [] : [['其中行驶', formatNumber(measured.driving, 0) + '%，其余为空调、座舱和电子设备']]),
+      ...(finiteNumber(measured.recovered) === null ? [] : [['能量回收', formatNumber(measured.recovered, 0) + '%（占行驶耗电）']]),
+      ...(times.length ? [['急加速、急减速、急转弯', times.map(([, count]) => count).join('、') + ' 次']] : []),
+    ];
   }
 
   /** 同一条路线的每一次，与正在看的这次放在一起比 */
@@ -1874,7 +1888,7 @@ async function renderDrivesPage(ctx, reset) {
     try {
       const data = await api('/api/drives/' + encodeURIComponent(drive.id));
       if (!ctx.alive() || request !== detailSeq) return;
-      renderDriveDetail({ ...drive, ...data.drive }, data.positions);
+      renderDriveDetail({ ...drive, ...data.drive, measured: data.measured }, data.positions);
     } catch (error) {
       if (!ctx.alive() || request !== detailSeq) return;
       renderDriveDetailError(error, drive);
@@ -2218,13 +2232,28 @@ async function renderUpdatesPage(ctx, options = {}) {
         editBtn('编辑')));
   }
 
-  function versionCard(entry, { current = false, rows, open = false }) {
+  /** 升级前后 30 天的电耗。前后跑的路和天气不同，所以另给出相同车速下的变化 */
+  function changeSection({ before, after, sameSpeed }) {
+    const part = ({ per100, km, trips }) => formatNumber(per100, 1) + ' kWh（' + trips + ' 段行程，' + formatNumber(km, 0) + ' km）';
+    const change = Math.abs(sameSpeed ?? 0) < 1 ? '基本没有变化' : (sameSpeed > 0 ? '多用 ' : '少用 ') + formatNumber(Math.abs(sameSpeed), 0) + '%';
+    return make('div', { class: 'update-change' },
+      make('h4', { text: '升级前后的百公里电耗' }),
+      makeKv([
+        ['升级前 30 天', part(before)],
+        ['升级后 30 天', part(after)],
+        ...(sameSpeed === null ? [] : [['相同车速下行驶用电', change]]),
+      ]),
+      make('p', { class: 'chart-note', text: '数据来自蔚来的行程记录，不含 5 km 以下的行程。行驶用电不含空调和座舱设备；气温低时行驶本身也更费电，这部分没有扣除。' }));
+  }
+
+  function versionCard(entry, { current = false, rows, open = false, change }) {
     return make('li', { class: 'timeline-item' + (current ? ' current' : '') },
       make('article', { class: 'update-card' },
         make('div', { class: 'update-card-head' },
           make('h3', { text: nameOf(entry) }),
           current ? badge('当前版本', 'kind-charge') : null),
         makeKv(rows),
+        change ? changeSection(change) : null,
         noteSection(entry, open),
         entry.name ? make('p', { class: 'raw-version', text: '完整版本号 ' + entry.version }) : null));
   }
@@ -2238,8 +2267,11 @@ async function renderUpdatesPage(ctx, options = {}) {
     clearNode(timelineEl);
     clearNode(summaryEl);
     try {
-      const data = await api('/api/software-updates');
+      // 没有电耗数据时照常显示版本
+      const [data, energy] = await Promise.all([api('/api/software-updates'), api('/api/trip-energy').catch(() => null)]);
       if (!ctx.alive()) return;
+      const changes = energy?.energy ? updateChanges(energy.energy) : [];
+      const installed = version => energy?.energy?.updates.find(entry => entry.version === version)?.at;
       const updates = Array.isArray(data.updates) ? data.updates : [];
       const earlier = Array.isArray(data.earlier) ? data.earlier : [];
       if (!updates.length && !earlier.length) {
@@ -2253,24 +2285,24 @@ async function renderUpdatesPage(ctx, options = {}) {
       const sorted = [...updates].sort((a, b) => (finiteNumber(b.startAt) ?? 0) - (finiteNumber(a.startAt) ?? 0));
       sorted.forEach((update, index) => {
         const ongoing = update.endAt === null || update.endAt === undefined;
-        const used = formatDurationMin(((ongoing ? Date.now() : update.endAt) - update.startAt) / 60000);
-        // 最早的一条是开始记录时已有的版本，不知道是哪天装上的
-        const first = index === sorted.length - 1;
-        const started = first ? '记录开始时已是这个版本' : formatDateTime(update.startAt);
+        // 最早的一条是开始记录时已有的版本，车辆没有报告安装时间时，不知道是哪天装上的
+        const startAt = index === sorted.length - 1 ? installed(update.version) : update.startAt;
+        const used = formatDurationMin(((ongoing ? Date.now() : update.endAt) - (startAt ?? update.startAt)) / 60000);
         if (index === 0) {
           summaryEl.append(make('article', { class: 'stat-card' },
             make('div', { class: 'stat-label', text: '当前版本' }),
             make('strong', { class: 'stat-value version-value', text: nameOf(update) }),
             make('div', { class: 'stat-sub' },
-              make('span', { text: (first ? '至少已使用 ' : '已使用 ') + used }))));
+              make('span', { text: (startAt ? '已使用 ' : '至少已使用 ') + used }))));
         }
         timelineEl.append(versionCard(update, {
           current: ongoing,
           open: index === 0,
+          change: changes.find(entry => entry.version === update.version),
           rows: [
             ['蔚来发布', formatDate(update.releasedAt)],
-            ['换上新版', started],
-            ['使用时长', (first ? '至少 ' : '') + used],
+            ['换上新版', startAt ? formatDateTime(startAt) : '记录开始时已是这个版本'],
+            ['使用时长', (startAt ? '' : '至少 ') + used],
           ],
         }));
       });

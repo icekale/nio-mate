@@ -1,3 +1,4 @@
+import { speedBands, type TripEnergies } from "../../apps/web/modules/core.js";
 import { batteryChange, chargeHabits, dwellAdvice, getJson, rangeAt, realRange, type BatteryHistory } from "../lib/battery";
 import { mapCoordsFromGcj02 } from "../lib/gcj02";
 import { reachablePlaces, type PlaceHistory } from "../lib/places";
@@ -14,22 +15,24 @@ const km = (value: number) => `${number(value)} km`;
 const percent = (value: number | null) => value === null ? "—" : `${number(value)}%`;
 
 async function load() {
-  const [battery, drives, sessions, vehicle, settings, places] = await Promise.all([
+  const [battery, drives, sessions, vehicle, settings, places, energy] = await Promise.all([
     getJson<BatteryHistory>("/api/battery", "battery"),
     getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"),
     getJson<EnergySessionRecord[]>("/api/energy-sessions?limit=500&offset=0", "sessions"),
     fetchVehicleData(),
     getJson<{ lfpBattery: boolean }>("/api/car-settings", "settings"),
     getJson<PlaceHistory>("/api/places", "history"),
+    // 连接的服务器版本较旧时没有
+    getJson<TripEnergies>("/api/trip-energy", "energy").catch(() => null),
   ]);
-  return { battery, drives, sessions, lfp: settings.lfpBattery, places, status: vehicle && extractVehicleStatus(vehicle) };
+  return { battery, drives, sessions, speeds: speedBands(energy?.trips ?? []), lfp: settings.lfpBattery, places, status: vehicle && extractVehicleStatus(vehicle) };
 }
 
 export function BatteryPage({ stamp }: { stamp: unknown }) {
   const { data, error } = useLoaded(load, stamp);
   if (error) return <p className="problem" role="alert">{error}</p>;
   if (!data) return <p className="muted" role="status">正在读取…</p>;
-  const { battery, drives, sessions, places, status } = data;
+  const { battery, drives, sessions, places, status, speeds } = data;
   const range = realRange(drives.filter(drive => drive.startAt >= Date.now() - RECENT));
   const soc = status?.soc_status?.soc;
   const temperature = status?.hvac_status?.outside_temperature;
@@ -80,6 +83,15 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
         {days.length > 1 && <LineChart title="满电标准续航" format={km} marks={swaps} markLabel="换电"
           points={days.map(row => ({ label: row.day, value: row.fullRangeKm! }))} />}
       </section>
+      {speeds.length > 1 && <section className="stat-chart">
+        <h2>车速和电耗</h2>
+        <p className="stat-note">近 90 天，每百公里几度。</p>
+        <Bars rows={speeds.map(row => ({
+          label: row.to === null ? `${row.from} 以上` : `${row.from}–${row.to}`, value: `${number(row.per100, 1)} 度 · ${km(row.km)}`,
+          share: row.per100 / Math.max(...speeds.map(other => other.per100)),
+        }))} />
+        <p className="stat-note">单位 km/h，按约 1 公里一小段的平均速度分档，数据来自蔚来的行程记录。低速含等红灯和堵车时空调等的耗电。</p>
+      </section>}
       <section className="stat-chart">
         <h2>电量停留</h2>
         {dwell >= 24 * 60 ? <>

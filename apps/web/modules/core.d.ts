@@ -70,6 +70,34 @@ export function driveSpeeds(positions: Array<{ sampledAt: number; lat: number; l
 export function drivenKm(drive: DriveLike): number;
 export function consumption(drive: DriveLike): number | null;
 export function median(values: number[]): number;
+
+/** 蔚来测得的一段行程；太短的不读 */
+export interface TripEnergy {
+  startAt: number;
+  endAt: number;
+  distanceKm: number;
+  /** 整段用掉的度数 */
+  kwh: number;
+  /** 其中行驶占百分之几，其余是空调、座舱和电子设备 */
+  driving: number | null;
+  /** 键为每档车速的下限（km/h） */
+  speeds: Record<string, { km: number; kwh: number }>;
+}
+export interface TripEnergies {
+  trips: TripEnergy[];
+  /** 每个版本是什么时候装上的，新的在前 */
+  updates: Array<{ version: string; name: string | null; at: number }>;
+}
+export interface SpeedBand { from: number; to: number | null; km: number; per100: number }
+export interface UpdateChange {
+  version: string;
+  before: { trips: number; km: number; per100: number };
+  after: { trips: number; km: number; per100: number };
+  /** 相同车速下，行驶多用（正）或少用（负）百分之几；没有足够的相同车速时为 null */
+  sameSpeed: number | null;
+}
+export function speedBands(trips: TripEnergy[], since?: number): SpeedBand[];
+export function updateChanges(energies: TripEnergies, now?: number): UpdateChange[];
 export function driveInsights(drive: DriveLike, drives: DriveLike[]): Array<{ label: string; tone: string; text: string }>;
 export function socText(value: number | null | undefined): string;
 export function chargeEnd(charging: boolean, minutes: number | null | undefined, sampledAt: number | null | undefined): string;
