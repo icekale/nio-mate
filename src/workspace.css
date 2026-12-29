@@ -481,6 +481,7 @@ i.temp-inside { background: var(--temp-inside); }
 .swap-log :is(b, small) { text-align: right; font-variant-numeric: tabular-nums; }
 .swap-log b { font-weight: 600; }
 .swap-log small { font-size: 12px; }
+.swap-log p { grid-column: 1 / -1; margin: 0; }
 @media (max-width: 620px) {
   .swap-log li { grid-template-columns: minmax(0, 1fr) auto; }
   .swap-log span { grid-row: 1; }

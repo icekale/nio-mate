@@ -20,6 +20,7 @@ pub mod radio;
 mod releases;
 mod stations;
 pub mod stock_watch;
+mod swap_trips;
 pub mod updates;
 pub mod vehicle_alerts;
 pub mod vehicle_extra;

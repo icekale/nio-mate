@@ -6,7 +6,7 @@ import { getJson } from "../lib/battery";
 import { gcj02ToWgs84 } from "../lib/gcj02";
 import { localFetch } from "../lib/local-api";
 import { MAP_TILES, mapPoint } from "../lib/map-tiles";
-import { costOf, gapText, isLocated, longTrips, usualGap, type LocatedStation, type SwapArchive, type SwapStation } from "../lib/swap-archive";
+import { batteryStays, costOf, gapText, isLocated, longTrips, swapBill, swapBills, usualGap, type LocatedStation, type Swap, type SwapArchive, type SwapStation } from "../lib/swap-archive";
 import { shanghaiToday } from "../lib/usage";
 import { useLoaded } from "./SimpleCharts";
 
@@ -14,10 +14,22 @@ const SHOWN = 12;
 const SWAP = "#b45309";
 const CHINA: [number, number] = [35, 105];
 const money = (value: number) => `¥${value.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}`;
+const number = (value: number, digits = 1) => value.toLocaleString("zh-CN", { maximumFractionDigits: digits });
+const price = (value: number) => `¥${value.toFixed(2)}`;
 const dayName = (at: number) => {
   const [year, month, day] = shanghaiToday(at).split("-").map(Number);
   return `${year} 年 ${month} 月 ${day} 日`;
 };
+
+/** 一次换电补了多少电、每度多少钱 */
+function SwapFacts({ swap, chargePrice }: { swap: Swap; chargePrice?: number | null }) {
+  const bill = swapBill(swap, chargePrice);
+  if (!bill) return null;
+  const { before, after } = swap.reading!;
+  return <p className="stat-note">{[`${number(before.soc)}% → ${number(after.soc)}%`, `补了 ${number(bill.kwh)} 度`,
+    ...(bill.perKwh === null ? [] : [`每度 ${price(bill.perKwh)}`]),
+    ...(bill.extra === null ? [] : [`比充电${bill.extra < 0 ? "少" : "多"}花 ${money(Math.abs(bill.extra))}`])].join(" · ")}</p>;
+}
 
 function StationsMap({ stations }: { stations: LocatedStation[] }) {
   const centers = stations.map(station => mapPoint(station.lat, station.lng));
@@ -66,15 +78,17 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
   const { data, error } = useLoaded(() => getJson<SwapArchive>("/api/swap-archive", "archive"), stamp, version);
   const [allStations, setAllStations] = useState(false);
   const [allSwaps, setAllSwaps] = useState(false);
+  const [allBatteries, setAllBatteries] = useState(false);
   const [placing, setPlacing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const log = useMemo(() => (data?.swaps ?? []).map((swap, i, swaps) => ({ ...swap, gap: i > 0 ? swap.startAt - swaps[i - 1].startAt : null })).reverse(), [data]);
   const trips = useMemo(() => longTrips(data?.swaps ?? []).reverse(), [data]);
+  const batteries = useMemo(() => data ? batteryStays(data).filter(stay => stay.capacityKwh !== null || stay.consumption !== null) : [], [data]);
 
   if (error) return <p className="problem" role="alert">{error}</p>;
   if (!data) return <p className="muted" role="status">正在读取…</p>;
-  const { swaps, stations } = data;
+  const { swaps, stations, chargePrice } = data;
   if (!swaps.length) return <p className="empty-state">这辆车还没有换电记录。刷新订单后，已完成的换电会显示在这里。</p>;
 
   const located = stations.filter(isLocated);
@@ -82,6 +96,7 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
   const waiting = missing.filter(station => !station.searched).length;
   const target = stations.find(station => station.name === placing);
   const gap = usualGap(swaps);
+  const bills = swapBills(swaps, chargePrice);
   const unpriced = swaps.filter(swap => swap.cost === null).length;
 
   const place = async (station: string, point: { lat: number; lng: number } | null) => {
@@ -105,6 +120,8 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
       <div><dt>去过的站</dt><dd>{stations.length} 座</dd></div>
       <div><dt>总花费</dt><dd>{money(costOf(swaps))}</dd>{unpriced > 0 && <dd className="stat-note">另有 {unpriced} 次没有费用记录</dd>}</div>
       <div><dt>通常间隔</dt><dd>{gap === null ? "—" : gapText(gap)}</dd><dd className="stat-note">不含长途途中的换电</dd></div>
+      {bills && <div><dt>平均每度</dt><dd>{price(bills.perKwh)}</dd>
+        <dd className="stat-note">{bills.extra === null ? `${bills.count} 次共 ${number(bills.kwh, 0)} 度` : `${bills.count} 次，比充电${bills.extra < 0 ? "少" : "多"}花 ${money(Math.abs(bills.extra))}`}</dd></div>}
     </dl>
 
     <section className="stat-chart">
@@ -150,14 +167,32 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
       </section>
     </div>
 
+    {batteries.length > 0 && <section className="stat-chart">
+      <h2>每块电池</h2>
+      <p className="stat-note">从换上到下一次换电。容量按换上时的电量和度数推算；电耗来自蔚来的每日统计，含停车耗电；用了不到两天的，看开到下一座换电站的那段行程。</p>
+      <ol className="swap-log">
+        {(allBatteries ? batteries : batteries.slice(0, SHOWN)).map(stay => <li key={stay.from}>
+          <time dateTime={new Date(stay.from).toISOString()}>{dayName(stay.from)}</time>
+          <span>{[stay.capacityKwh === null ? "" : `容量约 ${number(stay.capacityKwh)} 度`,
+            stay.consumption === null ? "" : `每百公里 ${number(stay.consumption)} 度`].filter(Boolean).join(" · ")}</span>
+          <b>{stay.km === null ? "—" : `${number(stay.km, 0)} km`}</b>
+          <small>{stay.to === null ? "在用，" : "用了 "}{gapText((stay.to ?? Date.now()) - stay.from)}</small>
+        </li>)}
+      </ol>
+      {batteries.length > SHOWN && <button type="button" className="timeline-preset" aria-expanded={allBatteries} onClick={() => setAllBatteries(!allBatteries)}>
+        {allBatteries ? "收起" : `显示全部 ${batteries.length} 块`}</button>}
+    </section>}
+
     <section className="stat-chart">
       <h2>换电时间线</h2>
+      {bills && <p className="stat-note">电量取自蔚来记录的前后两段行程，更早的行程蔚来已经没有。费用只算现金，用了车主权益的那次每度会偏低{chargePrice == null ? "" : `；充电按你设的电价每度 ${price(chargePrice)}，没有算充电损耗`}。</p>}
       <ol className="swap-log">
         {(allSwaps ? log : log.slice(0, SHOWN)).map(swap => <li key={swap.startAt}>
           <time dateTime={new Date(swap.startAt).toISOString()}>{dayName(swap.startAt)}</time>
           <span>{swap.station ?? "未知站点"}</span>
           <b>{swap.cost === null ? "—" : money(swap.cost)}</b>
           <small>{swap.gap === null ? "第一次换电" : `距上次 ${gapText(swap.gap)}`}</small>
+          <SwapFacts swap={swap} chargePrice={chargePrice} />
         </li>)}
       </ol>
       {log.length > SHOWN && <button type="button" className="timeline-preset" aria-expanded={allSwaps} onClick={() => setAllSwaps(!allSwaps)}>

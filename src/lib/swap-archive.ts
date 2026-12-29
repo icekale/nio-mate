@@ -1,13 +1,20 @@
+import { shanghaiToday } from "./usage";
+
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
 /** 相邻两次不到 24 小时、连续 3 次以上算一趟长途 */
 const TRIP_SWAPS = 3;
+
+/** 某一刻的电池：电量（%）和剩余度数 */
+export interface Charge { soc: number; kwh: number }
 
 export interface Swap {
   startAt: number;
   station: string | null;
   /** null 表示不知道费用，与 ¥0 不同 */
   cost: number | null;
+  /** 换下和换上的电池，取自蔚来记录的前后两段行程；还没读到或蔚来已经没有时为 null */
+  reading?: { before: Charge; after: Charge; odometerKm: number; /** 开到换电站的那段行程 */ arrival: { km: number; kwh: number } } | null;
 }
 
 export interface SwapStation {
@@ -29,6 +36,72 @@ export interface SwapArchive {
   swaps: Swap[];
   /** 去得多的在前 */
   stations: SwapStation[];
+  /** 第一次换电那个月起，每天的里程和耗电（含停车）；旧版服务器没有 */
+  days?: Record<string, { km: number; kwh: number }>;
+  odometerKm?: number | null;
+  /** 设置了电价的地方每度多少钱，通常就是家里 */
+  chargePrice?: number | null;
+}
+
+export interface SwapBill {
+  kwh: number;
+  /** 不知道费用，或全用车主权益付（¥0）时为 null */
+  perKwh: number | null;
+  /** 比在设了电价的地方充同样的度数多花多少，同上 */
+  extra: number | null;
+}
+
+export function swapBill({ reading, cost }: Swap, chargePrice?: number | null): SwapBill | null {
+  if (!reading) return null;
+  const kwh = reading.after.kwh - reading.before.kwh;
+  return { kwh, perKwh: cost ? cost / kwh : null, extra: cost && chargePrice != null ? cost - kwh * chargePrice : null };
+}
+
+/** 有度数也有费用的换电合计；一次都没有时为 null */
+export function swapBills(swaps: Swap[], chargePrice?: number | null) {
+  const rows = swaps.flatMap(swap => {
+    const bill = swapBill(swap, chargePrice);
+    return bill && bill.perKwh !== null ? [{ ...bill, cost: swap.cost! }] : [];
+  });
+  if (!rows.length) return null;
+  const sum = (pick: (row: typeof rows[number]) => number) => rows.reduce((total, row) => total + pick(row), 0);
+  const kwh = sum(row => row.kwh);
+  return { count: rows.length, kwh, perKwh: sum(row => row.cost) / kwh, extra: chargePrice == null ? null : sum(row => row.extra!) };
+}
+
+export interface BatteryStay {
+  from: number;
+  /** null 表示还在用 */
+  to: number | null;
+  km: number | null;
+  /** 每百公里几度 */
+  consumption: number | null;
+  capacityKwh: number | null;
+}
+
+/** 换上时电量太低，1% 的误差会让容量差很多 */
+const MIN_SOC = 50;
+/** 太短的距离算不准电耗 */
+const MIN_KM = 50;
+
+/** 每次换上的电池用到下一次换电为止，新的在前。最初那块不知道从什么时候开始，不列出 */
+export function batteryStays({ swaps, days = {}, odometerKm }: SwapArchive, now = Date.now()): BatteryStay[] {
+  return swaps.map((swap, i) => {
+    const next = swaps[i + 1];
+    const { reading } = swap;
+    const end = next ? next.reading?.odometerKm : odometerKm;
+    const km = reading && end != null && end >= reading.odometerKm ? end - reading.odometerKm : null;
+    // 换电那天两块电池都用过，只取中间完整的日子；很快又换电时，看开到下一站的那段行程
+    const [first, last] = [shanghaiToday(swap.startAt), shanghaiToday(next?.startAt ?? now)];
+    const between = Object.entries(days).filter(([day]) => day > first && day < last).map(([, used]) => used);
+    const sum = (pick: (used: { km: number; kwh: number }) => number) => between.reduce((total, used) => total + pick(used), 0);
+    const whole = { km: sum(row => row.km), kwh: sum(row => row.kwh) };
+    const used = [whole, next?.reading?.arrival].find(part => part && part.km >= MIN_KM && (km === null || part.km <= km + 1));
+    return {
+      from: swap.startAt, to: next?.startAt ?? null, km, consumption: used && used.kwh > 0 ? used.kwh / used.km * 100 : null,
+      capacityKwh: reading && reading.after.soc >= MIN_SOC ? reading.after.kwh / reading.after.soc * 100 : null,
+    };
+  }).reverse();
 }
 
 export type LocatedStation = SwapStation & { lat: number; lng: number };
