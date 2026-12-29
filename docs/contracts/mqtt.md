@@ -1,6 +1,6 @@
 # MQTT 发布与 Home Assistant Discovery 契约（新设计，无 TS oracle）
 
-> 状态：**已实现**（`crates/nio-mated/src/mqtt.rs`，2026-12-27）。与最初冻结内容不同的地方见 [ADR 0017](../adr/0017-mqtt-publisher.md)，本文已按实现更新。
+> 状态：**已实现**（`crates/nio-mated/src/mqtt.rs`，2026-12-27）。与最初冻结内容不同的地方见 [ADR 0017](../adr/0017-mqtt-publisher.md) 和 [ADR 0022](../adr/0022-mqtt-coverage.md)，本文已按实现更新。
 > 基线：main @ 64537d9
 > 决策：D8（docs/rust-tauri-migration-plan.md §13）——Postgres / Grafana / Mosquitto 继续**可选、默认关闭**，外部 broker 优先；Phase 0 **不新增 MQTT TS 发布器**，MQTT 按“**新设计契约（无 TS oracle）**”冻结，并附完整 payload / HA discovery fixtures（见 §13、§4.7）。
 > 本文件是唯一设计来源，`fixtures/mqtt/state-example.json` 与 `fixtures/mqtt/discovery-example.json` 是规范样例；**任何未来实现（TS 或 Rust）必须逐字段匹配本契约与 fixtures**。
@@ -136,6 +136,7 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 | `${prefix}/cars/${car}/events/software_update` | JSON 事件（§4.6） | 1 | **false** | 新软件版本开始 / 结束时。 |
 | `${discovery_prefix}/sensor/${unique_id}/config` | JSON discovery（§5） | 1 | **true** | 连接后、availability/state 之后发布；重连或设备元数据变化时重发；移除时发空载荷清除。 |
 | `${discovery_prefix}/binary_sensor/${unique_id}/config` | JSON discovery（§5） | 1 | **true** | 同上。 |
+| `${discovery_prefix}/device_tracker/${unique_id}/config` | JSON discovery（§5） | 1 | **true** | 同上。 |
 
 主题与规则补充：
 - 所有主题均以 `/` 分层，不使用通配符字符；`car_id` 为 24 位十六进制字符串。示例订阅：`${prefix}/cars/+/state`、`${prefix}/cars/+/events/#`、`${prefix}/cars/${car}/availability`。
@@ -175,6 +176,8 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 |---|---|---|---|
 | `schema_version` | int | 否 | 固定 `1`。 |
 | `car_id` | string | 否 | §1.1。 |
+| `name` | string \| null | 是 | 车辆名称 `NioCar.name`。 |
+| `model` | string \| null | 是 | 车型 `NioCar.model`。 |
 | `published_at` | int ms | 否 | 实际发布时刻。 |
 | `sampled_at` | int ms | 否 | `VehicleSnapshot.ts`（`src/lib/vehicle.ts#snapshotFromResponse`）：有效位置采样时间（`position_status.sample_time`）否则电量采样时间（`soc_status.sample_time`），秒转毫秒；均为空时取生成时刻。现有写入链路为 `scripts/fetch-vehicle.ts#persistVehicle`。 |
 | `fetch` | object | 否 | 最近一次拉取元数据，来自 dataDir/last-fetch.json。 |
@@ -182,6 +185,9 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 | `fetch.at` | int ms \| null | 是 | 最近拉取时间。 |
 | `fetch.error` | string \| null | 是 | 最近拉取错误文本；成功为 `null`。 |
 | `state` | `"driving" \| "charging" \| "parked" \| "swap"` | 否 | `stateOfPosition`（§4.1）。 |
+| `state_since` | int ms \| null | 是 | 从什么时候开始是这个状态（`vehicle_states` 最近一条的 `start_at`）；还没有记录到时为 `null`。 |
+| `connected` | boolean \| null | 是 | `connection_status.connected`，车辆是否联网。 |
+| `awake` | boolean \| null | 是 | `connection_status.cdc_connected`，座舱是否在线。停车一段时间后为 `false`，相当于 TeslaMate 的 `asleep`。 |
 | `soc` | number \| null | 是 | `data.status.soc_status.soc`（%，0–100）。 |
 | `range_km` | number \| null | 是 | `soc_status.remaining_range`（标准续航，km）。 |
 | `actual_range_km` | number \| null | 是 | `soc_status.remaining_actual_range`（实际续航，km）。 |
@@ -189,11 +195,24 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 | `vehicle_state` | int \| null | 是 | `exterior_status.vehicle_state` 原始枚举值。 |
 | `charge_state` | int \| null | 是 | `soc_status.charge_state` 原始枚举值。 |
 | `charging_power_w` | number \| null | 是 | `soc_status.charging_power`（单位 W，如 7000 = 7 kW）。 |
+| `charging_voltage_v` | number \| null | 是 | `soc_status.charging_voltage`（V），电池一侧的直流电压，慢充时也是。 |
+| `charging_current_a` | number \| null | 是 | `soc_status.charging_current`（A），电池一侧的直流电流。 |
+| `charge_minutes_left` | number \| null | 是 | `soc_status.estimate_charge_time`（分钟）；没在充电时为 `null`。 |
+| `charge_limit_soc` | number \| null | 是 | 充到多少会停（%）：`charging_limit`，否则锁定打开（`soc_lock_status === 1`）时的 `lock_soc`，否则 `max_soc`。`lock_soc` 没有锁定时也有值，不能单独使用。 |
+| `charge_energy_added_kwh` | number \| null | 是 | 正在进行或最近一次充电充入的电量（`energy_sessions`）。 |
+| `battery_preheating` | boolean \| null | 是 | `heating_status.hv_batt_pre_sts > 0`。 |
+| `battery_warming` | boolean \| null | 是 | `heating_status.btry_warm_up_sts > 0`。 |
+| `lv_battery_front_soc` | number \| null | 是 | `lv_batt_status.lv_batt_soc_fr`（%）；只有部分车型返回。 |
+| `lv_battery_rear_soc` | number \| null | 是 | `lv_batt_status.lv_batt_soc_re`（%）；只有部分车型返回。 |
 | `inside_temp_c` | number \| null | 是 | `hvac_status.temperature`（°C）。 |
 | `outside_temp_c` | number \| null | 是 | `hvac_status.outside_temperature`（°C）。 |
 | `climate_on` | boolean \| null | 是 | `hvac_status.air_conditioner_on`；缺失为 `null`。 |
 | `locked` | boolean \| null | 是 | `door_status.vehicle_lock_status === 1` 为 `true`，`=== 0` 为 `false`，否则 `null`（同 scripts/tray-panel.ts）。 |
 | `open_doors` | int \| null | 是 | 六个门盖键（`door_ajar_front_left_status`、`door_ajar_front_right_status`、`door_ajar_rear_left_status`、`door_ajar_rear_right_status`、`engine_hood_ajar_status`、`tailgate_ajar_status`）中数值存在且 `!== 1` 的个数（同 `scripts/tray-panel.ts#buildTrayDashboard`）；`door_status` 缺失为 `null`。 |
+| `doors` | object | 否 | 逐个门盖是否打开，每项 boolean，没有上报为 `null`：`front_left`、`front_right`、`rear_left`、`rear_right`、`hood`、`trunk`、`charge_port`（`second_charge_port_ajar_status`）。 |
+| `open_windows` | int \| null | 是 | 开度大于 0 的车窗和天窗个数；一个都没有上报为 `null`。 |
+| `windows` | object | 否 | 逐个车窗的开度（%，0 为关闭），没有上报或大于 100（车辆不知道）为 `null`：`front_left`、`front_right`、`rear_left`、`rear_right`、`sunroof`。 |
+| `modes` | object | 否 | 离车模式是否打开，每项 boolean，没有上报为 `null`：`guard`（守卫，`defender_mode >= 2`）、`camping`、`pet`、`power_hold`（离车不下电）。 |
 | `latitude` | number \| null | 是 | WGS-84 纬度，来自 `VehicleSnapshot.lat`（已由 `snapshotFromResponse` 做 GCJ-02 → WGS-84）；无效 GPS 为 `null`（`isValidGps`）。 |
 | `longitude` | number \| null | 是 | WGS-84 经度，同上（`VehicleSnapshot.lng`）。 |
 | `position_at` | int ms \| null | 是 | `position_status.sample_time` 归一为毫秒（`< 1e11` 视为秒乘 1000）；缺失或 0 为 `null`。 |
@@ -202,6 +221,7 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 | `fota.status` | int \| null | 是 | `fota_status.fota_status`。 |
 | `fota.last_version` | string \| null | 是 | `fota_status.last_version` 非空字符串。 |
 | `fota.download_percent` | number \| null | 是 | `fota_status.download_percent`。 |
+| `fota.install_percent` | number \| null | 是 | `fota_status.flash_progress / 10`（蔚来按千分之几返回），只在安装时有。 |
 | `geofence` | object \| null | 是 | 当前匹配的地理围栏；无匹配或坐标无效时为 `null`。 |
 | `geofence.id` | string | 否 | 匹配围栏 `GeofenceRecord.id`（`geo-<uuid>`）。 |
 | `geofence.name` | string | 否 | 匹配围栏 `GeofenceRecord.name`。 |
@@ -354,7 +374,7 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 
 ### 5.1 主题与通用配置
 
-- 每条 discovery 主题：`${discovery_prefix}/${component}/${unique_id}/config`，其中 `component` 为 `sensor` 或 `binary_sensor`；`unique_id = nio_mate_${car_id}_${entity}`。
+- 每条 discovery 主题：`${discovery_prefix}/${component}/${unique_id}/config`，其中 `component` 为 `sensor`、`binary_sensor` 或 `device_tracker`；`unique_id = nio_mate_${car_id}_${entity}`。
 - 发布参数：QoS 1，retain **true**；重连 / 元数据变更时重发（幂等）；移除车辆时向已发布主题发空载荷（retain）以清除实体。
 - **所有实体的配置都必须包含** `unique_id`、`state_topic`、`availability`（服务与车辆两个主题）、`payload_available: "online"`、`availability_mode: "all"`、`payload_not_available: "offline"`、`value_template`、`device`；按实体类型包含 `device_class` / `unit_of_measurement` / `state_class` / `options` / `payload_on` / `payload_off`。
 - 状态主题统一为 `${prefix}/cars/${car_id}/state`；可用性主题统一为 `${prefix}/cars/${car_id}/availability`。
@@ -387,7 +407,30 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 | `charging` | binary_sensor | 充电中 | `battery_charging` | 无 | `payload_on: "ON"`、`payload_off: "OFF"` | `{{ 'ON' if value_json.state == 'charging' else 'OFF' }}` |
 | `doors_open` | binary_sensor | 门盖未关 | `door` | 无 | `payload_on: "ON"`、`payload_off: "OFF"` | `{{ none if value_json.open_doors is none else ('ON' if value_json.open_doors > 0 else 'OFF') }}` |
 
-完整 12 个实体的配置见 `fixtures/mqtt/discovery-example.json`。该文件为 **fixture 封装**（非单一 MQTT 消息）：
+以下为 ADR 0022 增加的实体，模板见样例文件。标「诊断」的 `entity_category` 为 `diagnostic`。
+
+| entity slug | component | name | 说明 |
+|---|---|---|---|
+| `location` | device_tracker | 位置 | 在地图上显示车辆并判断所在区域。没有 `state_topic`，从 `state` 载荷取经纬度作为属性；没有定位时停在上次的位置 |
+| `state_since` | sensor | 当前状态开始时间 | `timestamp` |
+| `sampled_at` | sensor | 车况时间 | `timestamp`，诊断 |
+| `charging_voltage`、`charging_current` | sensor | 充电电压、充电电流 | V、A |
+| `charge_minutes_left` | sensor | 充满还需 | min，没在充电时未知 |
+| `charge_limit` | sensor | 充电上限 | % |
+| `charge_energy_added` | sensor | 最近一次充入电量 | kWh，`total_increasing` |
+| `lv_battery_front`、`lv_battery_rear` | sensor | 前、后低压电瓶 | %，诊断；车辆没有返回时不建 |
+| `software_version`、`update_download`、`update_install` | sensor | 软件版本、升级下载进度、升级安装进度 | 诊断 |
+| `windows_open` | binary_sensor | 车窗未关 | `window` |
+| `door_front_left`、`door_front_right`、`door_rear_left`、`door_rear_right`、`hood`、`trunk` | binary_sensor | 左前门、右前门、左后门、右后门、前舱盖、尾门 | `door` |
+| `charge_port` | binary_sensor | 充电口 | `opening` |
+| `window_front_left`、`window_front_right`、`window_rear_left`、`window_rear_right`、`sunroof` | binary_sensor | 左前窗、右前窗、左后窗、右后窗、天窗 | `window` |
+| `guard_mode`、`camping_mode`、`pet_mode`、`power_hold` | binary_sensor | 守卫模式、露营模式、宠物模式、离车不下电 | `running` |
+| `climate`、`battery_preheating`、`battery_warming` | binary_sensor | 空调、电池预热、电池保温 | `running` |
+| `connected`、`awake` | binary_sensor | 车辆联网、车机在线 | `connectivity`，诊断 |
+| `update_available` | binary_sensor | 有新版本 | `update`，`fota.status > 0`，诊断 |
+| `fetch_problem` | binary_sensor | 读取异常 | `problem`，`fetch.ok` 为 `false`，诊断 |
+
+完整 49 个实体的配置见 `fixtures/mqtt/discovery-example.json`。该文件为 **fixture 封装**（非单一 MQTT 消息）：
 
 ```json
 {
@@ -404,7 +447,6 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 
 补充说明：
 - 所有 `state_topic` 使用同一 retained state；HA 订阅后会得到最新样本；若某值缺失或 `null`，模板输出空/`none`，实体显示未知，不把缺失值当成 0 或关闭。
-- 不提供 `device_tracker` 实体，避免依赖不同 HA 版本对设备跟踪模板的差异；需要地图/轨迹集成时，可在 HA / Node-RED 中直接消费 `state.latitude` / `state.longitude` 或使用 `geofence` 事件。
 - 车辆元数据（`NioCar.name` / `model`、`software_version`）变化时，应重发受影响的 discovery 配置（`sw_version` 与设备名称）。
 - availability 为 `offline` 时，HA 会将所有实体标为不可用；重新 `online` 后恢复。
 
@@ -415,7 +457,7 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 ### 6.1 Home Assistant
 
 - 在 HA 中配置 MQTT 集成指向同一个外部 broker（若使用自定义 `NIO_MQTT_DISCOVERY_PREFIX`，同步设置 HA 的 discovery prefix；默认 `homeassistant` 无需改动）。
-- 启用 `NIO_MQTT_ENABLED=1` 并连接后，HA 自动发现设备 `nio_mate_<car_id>` 及 §5.2 的 12 个实体；`NIO_MQTT_ENABLED=0` 时不产生任何实体。
+- 启用 `NIO_MQTT_ENABLED=1` 并连接后，HA 自动发现设备 `nio_mate_<car_id>` 及 §5.2 的实体；`NIO_MQTT_ENABLED=0` 时不产生任何实体。
 - 事件可直接用于自动化。示例（围栏进入）：
 
 ```yaml
@@ -470,7 +512,7 @@ automation:
 - [ ] availability / state / discovery 均 retained；所有事件均非 retained；QoS 全部为 1。
 - [ ] `state` 发布时间受 `NIO_MQTT_PUBLISH_SEC` 节流；事件即时发布。
 - [ ] state payload 与 `fixtures/mqtt/state-example.json` 字段 / 类型 / 派生规则一致；缺失值 `null`；坐标为 WGS-84；无原始 id / token。
-- [ ] discovery 主题、`unique_id`、device 块、12 个实体与 `fixtures/mqtt/discovery-example.json` 一致；`NIO_MQTT_DISCOVERY_PREFIX` 为空时不发 discovery；移除车辆时清空 retained 配置。
+- [ ] discovery 主题、`unique_id`、device 块、实体与 `fixtures/mqtt/discovery-example.json` 一致；`NIO_MQTT_DISCOVERY_PREFIX` 为空时不发 discovery；移除车辆时清空 retained 配置。
 - [ ] 事件 payload 字段、`ref()` 规则与 §4.3–§4.6 一致；`session_ref` / `drive_ref` / `update_ref` 不泄露原始 id。
 - [ ] 重连后退避重启并幂等重发 online / state / discovery；broker 不可用不影响主流程。
 - [ ] 切换车辆 / 账号时旧 `car_id` availability 置 `offline` 并清理 discovery，新 `car_id` 重新发布。
@@ -480,6 +522,6 @@ automation:
 ## 8. Fixtures 说明
 
 - `fixtures/mqtt/state-example.json`：一份 `state` 主题载荷样例（§4.2），使用合成 `car_id = 1d04e9d8e8538f999b4f3f68`、合成时间戳与合成围栏 `geo-6f5e8d2c-1a2b-4c3d-8e9f-0a1b2c3d4e5f`；字段语义对齐 `scripts/tray-panel.ts#buildTrayDashboard`，数值为合成示例（充电中、锁定、门盖关闭），并补齐位置、FOTA 与围栏字段。时间戳仅为示例。
-- `fixtures/mqtt/discovery-example.json`：§5.2 全部 12 个实体的 discovery 配置封装；所有配置使用默认 `discovery_prefix = "homeassistant"`、默认 `topic_prefix = "nio_mate"`、同一 `car_id` 与同一设备块。
+- `fixtures/mqtt/discovery-example.json`：§5.2 全部 49 个实体的 discovery 配置封装；所有配置使用默认 `discovery_prefix = "homeassistant"`、默认 `topic_prefix = "nio_mate"`、同一 `car_id` 与同一设备块。
 - 验证：两个文件必须为合法 JSON；字段集合、类型与模板需与 §4.2、§5.2 一致；未来实现必须产出等价的 MQTT 载荷（state 逐字段一致，discovery `topics` 的 key 与配置语义一致）。
 - 合成 `car_id` 复算方式：`profile = sha256("demo-user-10001")[:24] = e30fe869c1fb3f838da34042`，`car_id = sha256(profile + ":demo-vehicle-0001")[:24] = 1d04e9d8e8538f999b4f3f68`。

@@ -1,6 +1,6 @@
 //! Publishes to a minimal broker that understands just enough MQTT to write down what it gets.
 
-use nio_mated::mqtt::{discovery, run, Settings};
+use nio_mated::mqtt::{discovery, run, state_payload, Recorded, Settings};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -65,22 +65,102 @@ fn settings(extra: &[(&str, &str)]) -> Option<Settings> {
     Settings::from_lookup(|key| find(key, extra).or_else(|| find(key, &base)))
 }
 
-#[test]
-fn home_assistant_gets_the_documented_entities() {
-    let file = include_str!("../../../fixtures/mqtt/discovery-example.json");
-    let example: Value = serde_json::from_str(file).unwrap();
-    let car = nio_auth::NioCar {
+fn example(name: &str) -> Value {
+    let file = format!(
+        "{}/../../fixtures/mqtt/{name}-example.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
+}
+
+fn car() -> nio_auth::NioCar {
+    nio_auth::NioCar {
         id: "raw-id".into(),
         name: "NIO Mate ET5".into(),
         model: Some("ET5".into()),
         image: None,
+    }
+}
+
+#[test]
+fn a_reading_becomes_the_documented_state() {
+    let state = example("state");
+    let vehicle = json!({"data": {"vehicle_id": "raw-id", "status": {
+        "soc_status": {
+            "soc": 62.5, "remaining_range": 310, "remaining_actual_range": 270, "charge_state": 1,
+            "charging_power": 7000, "charging_voltage": 380.5, "charging_current": 18.4,
+            "estimate_charge_time": 263, "max_soc": 100, "charging_limit": 90, "lock_soc": 80,
+            "sample_time": 1_780_300_000_000_i64,
+        },
+        "exterior_status": {"mileage": 15871, "vehicle_state": 3},
+        "hvac_status": {"temperature": 24, "outside_temperature": 31, "air_conditioner_on": false},
+        // GCJ-02, as NIO sends it.
+        "position_status": {"latitude": 31.228463, "longitude": 121.478226, "sample_time": 1_780_299_900_000_i64},
+        "door_status": {
+            "vehicle_lock_status": 1, "door_ajar_front_left_status": 1,
+            "door_ajar_front_right_status": 1, "door_ajar_rear_left_status": 1,
+            "door_ajar_rear_right_status": 1, "engine_hood_ajar_status": 1,
+            "tailgate_ajar_status": 0, "second_charge_port_ajar_status": 0,
+        },
+        // 101: this window does not know.
+        "window_status": {
+            "win_front_left_posn": 12, "win_front_right_posn": 0, "win_rear_left_posn": 0,
+            "win_rear_right_posn": 101, "sun_roof_posn": 0,
+        },
+        "offcar_mode_status": {"defender_mode": 2, "camping_mode": 0, "pet_mode": 0, "power_hold_mode": 0},
+        "heating_status": {"hv_batt_pre_sts": 0, "btry_warm_up_sts": 1},
+        "lv_batt_status": {"lv_batt_soc_fr": 90, "lv_batt_soc_re": 97},
+        "connection_status": {"connected": true, "cdc_connected": false},
+        "fota_status": {
+            "fota_status": 4, "current_version": "2.4.0", "last_version": "2.3.5", "flash_progress": 570,
+        },
+    }}});
+    let fetch = json!({"ok": true, "at": 1_780_300_050_000_i64, "error": null});
+    let recorded = Recorded {
+        state: Some(("charging".into(), 1_780_296_400_000)),
+        charged_kwh: Some(12.4),
     };
+    let id = state["car_id"].as_str().unwrap();
+    let now = 1_780_300_060_000;
+    let mut sent = state_payload(id, &car(), &vehicle, &fetch, &[], &recorded, now).unwrap();
+    for name in ["latitude", "longitude"] {
+        let (got, wanted) = (sent[name].as_f64().unwrap(), state[name].as_f64().unwrap());
+        assert!((got - wanted).abs() < 0.0005, "{name}: {got}");
+        sent[name] = state[name].clone();
+    }
+    // No fence was given.
+    sent["geofence"] = state["geofence"].clone();
+    assert_eq!(sent, state);
+
+    // A car that says nothing about its doors does not pass for a closed one, and the time of
+    // another state is not the time of this one.
+    let quiet = json!({"data": {"status": {
+        "soc_status": {"soc": 50, "sample_time": 1_780_300_000_000_i64},
+        "exterior_status": {"vehicle_state": 2},
+    }}});
+    let sent = state_payload(id, &car(), &quiet, &fetch, &[], &recorded, now).unwrap();
+    for path in [
+        "/doors/trunk",
+        "/windows/sunroof",
+        "/open_windows",
+        "/modes/guard",
+        "/state_since",
+    ] {
+        assert_eq!(sent.pointer(path), Some(&Value::Null), "{path}");
+    }
+}
+
+#[test]
+fn home_assistant_gets_the_documented_entities() {
+    let example = example("discovery");
+    let car = car();
     let id = example["car_id"].as_str().unwrap();
-    let sent = discovery(&settings(&[]).unwrap(), &car, id, &json!("2.4.0"));
+    let state = self::example("state");
+    let sent = discovery(&settings(&[]).unwrap(), &car, id, &state);
     let sent: serde_json::Map<String, Value> = sent.into_iter().collect();
     assert_eq!(Value::Object(sent), example["topics"]);
     let quiet = settings(&[("NIO_MQTT_DISCOVERY_PREFIX", "")]).unwrap();
-    assert!(discovery(&quiet, &car, id, &Value::Null).is_empty());
+    assert!(discovery(&quiet, &car, id, &state).is_empty());
     assert!(settings(&[("NIO_MQTT_ENABLED", "true")]).is_none());
     assert!(settings(&[("NIO_MQTT_URL", "http://broker.lan")]).is_none());
 }
@@ -174,8 +254,7 @@ async fn cars_and_trips_reach_the_broker_until_it_is_switched_off() {
     let sent: Value = serde_json::from_str(&sent).unwrap();
     assert!(retained);
     assert_eq!((&sent["soc"], &sent["locked"]), (&json!(80), &json!(false)));
-    let example = include_str!("../../../fixtures/mqtt/state-example.json");
-    let example: Value = serde_json::from_str(example).unwrap();
+    let example = example("state");
     let keys = |value: &Value| {
         value
             .as_object()

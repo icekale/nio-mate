@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { autoRows } from "./vehicle-display";
+import { autoRows, chargeLimit } from "./vehicle-display";
+
+test("充电上限不显示没有打开的锁定值", () => {
+  assert.equal(chargeLimit({ max_soc: 100, lock_soc: 90, soc_lock_status: 0 }), 100);
+  assert.equal(chargeLimit({ max_soc: 100, lock_soc: 90, soc_lock_status: 1 }), 90);
+  assert.equal(chargeLimit({ max_soc: 100, charging_limit: 80, lock_soc: 0, soc_lock_status: 0 }), 80);
+  assert.equal(chargeLimit(undefined), null);
+});
 
 test("电瓶和冰箱卡片显示中文，没有中文名的字段照原样列出", () => {
   const rows = autoRows({

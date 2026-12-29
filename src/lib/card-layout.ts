@@ -21,7 +21,7 @@ export const VEHICLE_CARDS: CardDef[] = [
   { id: "battery", label: "电池", description: "电量、续航、里程" },
   { id: "daily_mileage", label: "当日里程", description: "今天行驶、累计里程、激活天数" },
   { id: "recent_journey", label: "最近行程", description: "最近一段行程的起终点和用时" },
-  { id: "charging", label: "充电详情", description: "充电功率、电流、电压、限充" },
+  { id: "charging", label: "充电详情", description: "充电功率、电流、电压、充电上限" },
   { id: "home_charger", label: "家充桩", description: "家充桩在线、枪状态、预约、上次充电" },
   { id: "doors_visual", label: "车门", description: "车门示意、上锁状态" },
   { id: "window", label: "车窗", description: "四窗开度、天窗、后视镜" },

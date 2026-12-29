@@ -1,14 +1,19 @@
 {
   "schema_version": 1,
   "car_id": "1d04e9d8e8538f999b4f3f68",
+  "name": "NIO Mate ET5",
+  "model": "ET5",
   "published_at": 1780300060000,
-  "sampled_at": 1780300000000,
+  "sampled_at": 1780299900000,
   "fetch": {
     "ok": true,
     "at": 1780300050000,
     "error": null
   },
   "state": "charging",
+  "state_since": 1780296400000,
+  "connected": true,
+  "awake": false,
   "soc": 62.5,
   "range_km": 310,
   "actual_range_km": 270,
@@ -16,19 +21,52 @@
   "vehicle_state": 3,
   "charge_state": 1,
   "charging_power_w": 7000,
+  "charging_voltage_v": 380.5,
+  "charging_current_a": 18.4,
+  "charge_minutes_left": 263.0,
+  "charge_limit_soc": 90.0,
+  "charge_energy_added_kwh": 12.4,
+  "battery_preheating": false,
+  "battery_warming": true,
+  "lv_battery_front_soc": 90,
+  "lv_battery_rear_soc": 97,
   "inside_temp_c": 24,
   "outside_temp_c": 31,
   "climate_on": false,
   "locked": true,
-  "open_doors": 0,
+  "open_doors": 1,
+  "doors": {
+    "front_left": false,
+    "front_right": false,
+    "rear_left": false,
+    "rear_right": false,
+    "hood": false,
+    "trunk": true,
+    "charge_port": true
+  },
+  "open_windows": 1,
+  "windows": {
+    "front_left": 12.0,
+    "front_right": 0.0,
+    "rear_left": 0.0,
+    "rear_right": null,
+    "sunroof": 0.0
+  },
+  "modes": {
+    "guard": true,
+    "camping": false,
+    "pet": false,
+    "power_hold": false
+  },
   "latitude": 31.2304,
   "longitude": 121.4737,
   "position_at": 1780299900000,
   "software_version": "2.4.0",
   "fota": {
-    "status": 0,
+    "status": 4,
     "last_version": "2.3.5",
-    "download_percent": null
+    "download_percent": null,
+    "install_percent": 57.0
   },
   "geofence": {
     "id": "geo-6f5e8d2c-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
