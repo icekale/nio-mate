@@ -327,3 +327,55 @@ pub fn append_snapshot_history(
     }
     next
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn onvo_status_without_tyre_window_heating_still_normalizes() {
+        let payload: Value =
+            serde_json::from_str(include_str!("../../../fixtures/onvo/status.json")).unwrap();
+        let normalized = normalize_rvs_payload(&payload);
+        let status = normalized["data"]["status"].as_object().unwrap();
+        assert!(status.get("soc_status").is_some());
+        assert!(status.get("tyre_status").is_none());
+        assert!(status.get("window_status").is_none());
+        assert!(status.get("heating_status").is_none());
+        assert!(status.get("maintain_status").is_none());
+        assert!(status.get("fota_status").is_none());
+
+        let snapshot = snapshot_from_payload(&normalized).unwrap();
+        assert_eq!(snapshot.soc, 62.0);
+        assert_eq!(snapshot.range, 520.0);
+        assert_eq!(snapshot.actual_range, 450.0);
+        assert_eq!(snapshot.mileage, 1234.5);
+        assert_eq!(snapshot.vehicle_state, Some(2.0));
+        assert!(matches_vehicle(&normalized, "onvo-veh-1", true));
+    }
+
+    #[test]
+    fn onvo_flat_rvs_fields_are_mapped_into_status() {
+        let payload = json!({
+            "result_code": "success",
+            "data": {
+                "vehicle_id": "onvo-veh-1",
+                "soc": {"soc": 50, "remaining_range": 400, "sample_time": 1767000000},
+                "exterior": {"vehicle_state": 2, "mileage": 10, "sample_time": 1767000000},
+                "position": {"latitude": 31.2304, "longitude": 121.4737, "sample_time": 1767000000},
+                "hvac": {"temperature": 20, "outside_temperature": 10, "sample_time": 1767000000},
+                "door": {"vehicle_lock_status": 1},
+                "connection": {"connected": true},
+                "special": {},
+                "offcar_mode_status": {"pet_mode": 0}
+            }
+        });
+        let normalized = normalize_rvs_payload(&payload);
+        let status = normalized["data"]["status"].as_object().unwrap();
+        assert!(status.get("soc_status").is_some());
+        assert!(status.get("door_status").is_some());
+        assert!(status.get("special_status").is_some());
+        assert_eq!(snapshot_from_payload(&normalized).unwrap().soc, 50.0);
+    }
+}
