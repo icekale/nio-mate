@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 use crate::{Result, Store, StoreError};
 
 /// Trips, vehicle states and software versions are left out: they are rebuilt from the positions.
-const TABLES: [&str; 14] = [
+const TABLES: [&str; 15] = [
     "positions",
     "vehicle_snapshots",
     "vehicle_daily",
@@ -17,6 +17,7 @@ const TABLES: [&str; 14] = [
     "geofence_rules",
     "drive_labels",
     "drive_rules",
+    "trip_energy",
     "vehicle_documents",
     "car_settings",
     "global_settings",

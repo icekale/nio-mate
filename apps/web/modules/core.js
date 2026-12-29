@@ -525,3 +525,56 @@ export function routeMap(positions, width, height, pad = 34) {
   });
   return { tiles, points, segments, legend: SPEED_BANDS.filter(band => used.has(band)).map(([, color, label]) => ({ color, label })) };
 }
+
+/* ---------- 蔚来测得的行程电耗 ---------- */
+
+const DAY_MS = 86_400_000;
+/** 一档不到这么多公里时，几次加速就会左右结果 */
+const MIN_BAND_KM = 20;
+
+/** 从 since 起不同车速的百公里电耗，慢的在前；里程太少的档不列。后台按约 1 公里一小段的平均速度分档，每档 20 km/h，最高一档不封顶 */
+export function speedBands(trips, since = Date.now() - 90 * DAY_MS) {
+  const total = new Map();
+  for (const trip of trips) {
+    if (trip.startAt < since) continue;
+    for (const [from, used] of Object.entries(trip.speeds)) {
+      const entry = total.get(Number(from)) ?? { km: 0, kwh: 0 };
+      total.set(Number(from), { km: entry.km + used.km, kwh: entry.kwh + used.kwh });
+    }
+  }
+  return [...total].filter(([, used]) => used.km >= MIN_BAND_KM).sort((a, b) => a[0] - b[0])
+    .map(([from, used]) => ({ from, to: from >= 120 ? null : from + 20, km: used.km, per100: used.kwh / used.km * 100 }));
+}
+
+/** 升级前后各看多久；至少这么多段行程、这么多公里才比较 */
+const AROUND_MS = 30 * DAY_MS;
+const MIN_TRIPS = 8;
+const MIN_TRIPS_KM = 150;
+
+function tripsSummary(trips) {
+  const km = trips.reduce((sum, trip) => sum + trip.distanceKm, 0);
+  return { trips: trips.length, km, per100: km ? trips.reduce((sum, trip) => sum + trip.kwh, 0) / km * 100 : 0 };
+}
+
+/** 只算行驶用的电：开暖风和空调的季节不同，会盖过升级带来的变化 */
+const drivingOnly = trips => trips.filter(trip => trip.driving != null).map(trip => ({
+  ...trip, speeds: Object.fromEntries(Object.entries(trip.speeds).map(([from, used]) => [from, { km: used.km, kwh: used.kwh * trip.driving / 100 }])),
+}));
+
+/** 每次升级前后 30 天的电耗，不跨到另一次升级；行程不够时不列。updates 新的在前 */
+export function updateChanges({ trips, updates }, now = Date.now()) {
+  return updates.flatMap((update, i) => {
+    const from = Math.max(update.at - AROUND_MS, updates[i + 1]?.at ?? 0);
+    const to = Math.min(update.at + AROUND_MS, updates[i - 1]?.at ?? now);
+    const old = trips.filter(trip => trip.startAt >= from && trip.endAt <= update.at);
+    const fresh = trips.filter(trip => trip.startAt >= update.at && trip.startAt < to);
+    const [before, after] = [tripsSummary(old), tripsSummary(fresh)];
+    if ([before, after].some(part => part.trips < MIN_TRIPS || part.km < MIN_TRIPS_KM)) return [];
+    // 前后跑的路不一样，所以按升级后的里程分布，比较同一档车速要用多少
+    const then = new Map(speedBands(drivingOnly(old), 0).map(band => [band.from, band.per100]));
+    const same = speedBands(drivingOnly(fresh), 0).filter(band => then.has(band.from));
+    const used = pick => same.reduce((sum, band) => sum + pick(band) * band.km, 0);
+    const enough = used(() => 1) >= after.km / 2;
+    return [{ version: update.version, before, after, sameSpeed: enough ? (used(band => band.per100) / used(band => then.get(band.from)) - 1) * 100 : null }];
+  });
+}

@@ -440,10 +440,17 @@ impl StoreWorkspace {
                     return json_response(400, json!({"ok": false, "error": "请求路径无效"}));
                 };
                 return match store.get_drive_detail(profile, vehicle, &id) {
-                    Ok(Some(detail)) => json_response(
-                        200,
-                        json!({"ok": true, "drive": detail.drive, "positions": detail.positions}),
-                    ),
+                    Ok(Some(detail)) => {
+                        let (from, to) = (detail.drive.start_at, detail.drive.end_at);
+                        let measured = store.trip_of_drive(profile, vehicle, from, to);
+                        json_response(
+                            200,
+                            json!({
+                                "ok": true, "drive": detail.drive, "positions": detail.positions,
+                                "measured": measured.unwrap_or_default(),
+                            }),
+                        )
+                    }
                     Ok(None) => not_found(),
                     Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
                 };
@@ -490,6 +497,15 @@ impl StoreWorkspace {
             }
             return match store.battery_history(profile, vehicle) {
                 Ok(battery) => json_response(200, json!({"ok": true, "battery": battery})),
+                Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
+        if path == "/api/trip-energy" {
+            if method != "GET" {
+                return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+            }
+            return match store.trip_energies(profile, vehicle) {
+                Ok(energy) => json_response(200, json!({"ok": true, "energy": energy})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
         }

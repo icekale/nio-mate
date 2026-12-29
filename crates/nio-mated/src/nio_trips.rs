@@ -1,11 +1,13 @@
-//! Reads what each swap put into the car. NIO records every trip with the energy left at its start
-//! and end; the trips before and after a swap show both batteries. The addresses are those of the
-//! trip pages in NIO's app, read with the login. Nothing about where the car went is kept.
+//! Reads the trips NIO recorded. Each has the energy left at its start and end, so the trips before
+//! and after a swap show both batteries; the speed and power along the way show what speed costs.
+//! The addresses are those of the trip pages in NIO's app, read with the login. Nothing about where
+//! the car went is kept.
 
 use nio_auth::{SavedLogin, SessionMachine};
 use nio_core::{local_day_key, DAY_MS, SHANGHAI_OFFSET_MS};
 use nio_fetch::{SessionClient, Transport};
 use nio_store::swap_readings::{Charge, DayUse, SwapReading};
+use nio_store::trip_energy::{ListedTrip, SpeedUse, TripReading};
 use nio_store::Store;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -34,8 +36,9 @@ enum Stop {
     Refused,
 }
 
-/// Newest first. A car that fails is left for the next time.
-pub(crate) async fn read_swaps(
+/// Swaps first, then the trips themselves; the newest first. A car that fails is left for the next
+/// time.
+pub(crate) async fn read_trips(
     transport: &impl Transport,
     store: &Store,
     login: SavedLogin,
@@ -79,14 +82,78 @@ async fn read_car<T: Transport>(
         let days = reader.month_use(car, &month).await?;
         let _ = store.save_month_use(profile, car, &month, days, now);
     }
+    if store.trips_refused(profile, car, now).unwrap_or(true) {
+        return Ok(());
+    }
+    for month in store
+        .unlisted_trip_months(profile, car, now)
+        .unwrap_or_default()
+    {
+        let trips = reader.month_trips(car, &month).await?;
+        let _ = store.save_trip_list(profile, car, &month, &trips, now);
+    }
+    for trip in store.unread_trips(profile, car, now).unwrap_or_default() {
+        let path = format!("{car}/journey_merge/{trip}");
+        let reading = reader.get(&path, None).await?.map(|trip| energy_of(&trip));
+        let _ = store.save_trip_reading(profile, car, &trip, reading.as_ref(), now);
+    }
     Ok(())
 }
 
-#[derive(Debug, Clone)]
-struct Trip {
-    id: String,
-    start: i64,
-    end: i64,
+/// A stretch this long evens out one push of the pedal and the braking after it.
+const STRETCH_KM: f64 = 1.0;
+const MAX_POINT_GAP_MS: i64 = 2 * MINUTE_MS;
+
+/// The track has a point about every ten seconds with the speed in km/h and the power in kW,
+/// negative while energy comes back.
+fn energy_of(trip: &Value) -> TripReading {
+    let points: Vec<_> = trip["track"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|point| {
+            let at = time_ms(&point["timestamp"])?;
+            let speed = point["speed"].as_f64().unwrap_or(0.0);
+            Some((
+                at,
+                speed,
+                point["power_consumption"].as_f64().unwrap_or(0.0),
+            ))
+        })
+        .collect();
+    let mut speeds: BTreeMap<u16, SpeedUse> = BTreeMap::new();
+    let (mut km, mut kwh, mut hours) = (0.0, 0.0, 0.0);
+    for pair in points.windows(2) {
+        let gap = pair[1].0 - pair[0].0;
+        if !(0..=MAX_POINT_GAP_MS).contains(&gap) {
+            (km, kwh, hours) = (0.0, 0.0, 0.0);
+            continue;
+        }
+        let part = gap as f64 / 3_600_000.0;
+        km += pair[0].1 * part;
+        kwh += pair[0].2 * part;
+        hours += part;
+        if km >= STRETCH_KM {
+            let band = ((km / hours / 20.0) as u16 * 20).min(120);
+            let entry = speeds.entry(band).or_default();
+            entry.km += km;
+            entry.kwh += kwh;
+            (km, kwh, hours) = (0.0, 0.0, 0.0);
+        }
+    }
+    for entry in speeds.values_mut() {
+        entry.km = (entry.km * 100.0).round() / 100.0;
+        entry.kwh = (entry.kwh * 1000.0).round() / 1000.0;
+    }
+    TripReading {
+        kwh: trip["trip_eng"].as_f64().unwrap_or(0.0),
+        driving: trip["dri_eng_pct"].as_f64(),
+        recovered: trip["reg_eng_pct"].as_f64(),
+        accelerations: trip["rapid_acceleration"].as_i64(),
+        brakings: trip["rapid_deceleration"].as_i64(),
+        turns: trip["rapid_swerve"].as_i64(),
+        speeds,
+    }
 }
 
 struct Reader<'a, T: Transport> {
@@ -94,7 +161,7 @@ struct Reader<'a, T: Transport> {
     user: String,
     cancel: &'a AtomicBool,
     left: usize,
-    trips: HashMap<(String, String), Vec<Trip>>,
+    trips: HashMap<(String, String), Vec<ListedTrip>>,
 }
 
 impl<T: Transport> Reader<'_, T> {
@@ -140,22 +207,23 @@ impl<T: Transport> Reader<'_, T> {
         }
     }
 
-    async fn month_trips(&mut self, car: &str, month: &str) -> Result<Vec<Trip>, Stop> {
+    async fn month_trips(&mut self, car: &str, month: &str) -> Result<Vec<ListedTrip>, Stop> {
         let key = (car.to_string(), month.to_string());
         if let Some(trips) = self.trips.get(&key) {
             return Ok(trips.clone());
         }
         let path = format!("{car}/journey_merge/month_journeys");
         let data = self.get(&path, Some(month)).await?.unwrap_or_default();
-        let trips: Vec<Trip> = data["detail"]
+        let trips: Vec<ListedTrip> = data["detail"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|trip| {
-                Some(Trip {
+                Some(ListedTrip {
                     id: text(&trip["journey_id"])?,
-                    start: time_ms(&trip["start_time"])?,
-                    end: time_ms(&trip["end_time"])?,
+                    start_at: time_ms(&trip["start_time"])?,
+                    end_at: time_ms(&trip["end_time"])?,
+                    distance_km: trip["trip_odometer"].as_f64().unwrap_or(0.0),
                 })
             })
             .collect();
@@ -227,12 +295,12 @@ impl<T: Transport> Reader<'_, T> {
 }
 
 /// The trip that ends at the station and the one that leaves it.
-fn around(mut trips: Vec<Trip>, start_at: i64) -> Option<(String, String)> {
-    trips.sort_by_key(|trip| trip.start);
-    let off = |trip: &Trip| (trip.end - start_at - ARRIVAL_MS).abs();
+fn around(mut trips: Vec<ListedTrip>, start_at: i64) -> Option<(String, String)> {
+    trips.sort_by_key(|trip| trip.start_at);
+    let off = |trip: &ListedTrip| (trip.end_at - start_at - ARRIVAL_MS).abs();
     let index = (0..trips.len()).min_by_key(|index| off(&trips[*index]))?;
     let (before, after) = (&trips[index], trips.get(index + 1)?);
-    (off(before) <= NEAR_MS && after.start - before.end <= DAY_MS)
+    (off(before) <= NEAR_MS && after.start_at - before.end_at <= DAY_MS)
         .then(|| (before.id.clone(), after.id.clone()))
 }
 
@@ -259,6 +327,9 @@ mod tests {
     /// 2026-10-31 23:00 in Shanghai: the car leaves the station in the next month.
     const SWAP_S: i64 = 1_793_458_800;
 
+    /// 2026-12-02 10:00 in Shanghai.
+    const LONG_S: i64 = 1_796_176_800;
+
     struct Nio(std::sync::Mutex<Vec<String>>);
 
     impl Transport for Nio {
@@ -278,6 +349,26 @@ mod tests {
                     trip("arrive", -40, 2), trip("earlier", -90, -45),
                 ]}),
                 ("month_journeys", "2026-11") => json!({"detail": [trip("leave", 70, 90)]}),
+                ("month_journeys", "2026-12") => json!({"detail": [
+                    {"journey_id": "long", "start_time": LONG_S, "end_time": LONG_S + 1200, "trip_odometer": 12.0},
+                    {"journey_id": "short", "start_time": LONG_S + 7200, "end_time": LONG_S + 7300, "trip_odometer": 1.0},
+                ]}),
+                ("long", _) => {
+                    // 5 minutes at 60 km/h and 12 kW, then 5 minutes at 36 km/h, half of it braking.
+                    let point = |i: i64| {
+                        let (speed, power) = match i {
+                            0..30 => (60.0, 12.0),
+                            _ if i % 2 == 0 => (36.0, 20.0),
+                            _ => (36.0, -8.0),
+                        };
+                        json!({"timestamp": LONG_S + i * 10, "speed": speed, "power_consumption": power, "latitude": 31.2})
+                    };
+                    json!({
+                        "trip_eng": 1.6, "dri_eng_pct": 80, "reg_eng_pct": 30, "rapid_acceleration": 2,
+                        "rapid_deceleration": 1, "rapid_swerve": 0,
+                        "track": (0..=60).map(point).collect::<Vec<_>>(),
+                    })
+                }
                 ("month_journeys", _) => return refused("invalid_param"),
                 ("arrive", _) => json!({
                     "end_soc": 12, "end_dump_energy": 11.0, "end_odo": 8000.0,
@@ -341,7 +432,7 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let now = (SWAP_S + 5 * DAY_S) * 1000;
         for now in [now, now + 1] {
-            read_swaps(&nio, &store, login.clone(), &cars, &cancel, now).await;
+            read_trips(&nio, &store, login.clone(), &cars, &cancel, now).await;
         }
 
         let archive = store.swap_archive("p", "a").unwrap();
@@ -355,9 +446,61 @@ mod tests {
         let asked = nio.0.lock().unwrap();
         // A car whose trips NIO does not show neither stops the others nor is asked again at once.
         assert_eq!(asked.iter().filter(|what| *what == "borrowed").count(), 1);
-        assert_eq!(asked.len(), 1 + 9, "each address once: {asked:?}");
+        let mut once = asked.clone();
+        once.sort();
+        once.dedup();
+        assert_eq!(once.len(), asked.len(), "each address once: {asked:?}");
         let saved = store.read_document("p", "a", "swap_readings").unwrap();
         assert!(!saved.unwrap().to_string().contains("somewhere"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_trip_shows_what_each_speed_takes_and_is_opened_once() {
+        let dir = std::env::temp_dir().join(format!("nio-trips-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let login: SavedLogin = serde_json::from_value(json!({
+            "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
+        }))
+        .unwrap();
+        let nio = Nio(Default::default());
+        let cancel = AtomicBool::new(false);
+        let now = (LONG_S + 3 * DAY_S) * 1000;
+        for now in [now, now + 1] {
+            read_trips(&nio, &store, login.clone(), &["a".into()], &cancel, now).await;
+        }
+        let trips = store.trip_energies("p", "a").unwrap().trips;
+        assert_eq!(trips.len(), 1, "too short, or NIO has nothing about it");
+        let reading = &trips[0].reading;
+        assert_eq!((reading.kwh, reading.brakings), (1.6, Some(1)));
+        assert_eq!(reading.driving, Some(80.0));
+        let per_100 = |band: u16| {
+            let used = reading.speeds[&band];
+            (used.kwh / used.km * 100.0).round()
+        };
+        // 12 kW at 60 km/h; 6 kW on average at 36 km/h.
+        assert_eq!((per_100(60), per_100(20)), (20.0, 17.0));
+        assert_eq!(reading.speeds.len(), 2);
+
+        let near = |start: i64, end: i64| {
+            let found =
+                store.trip_of_drive("p", "a", (LONG_S + start) * 1000, (LONG_S + end) * 1000);
+            found.unwrap().is_some()
+        };
+        assert!(near(60, 1260));
+        assert!(!near(60, 3000), "ended much later");
+        let asked = nio.0.lock().unwrap();
+        let opened = asked.iter().filter(|what| what.starts_with("long")).count();
+        assert_eq!(
+            (opened, asked.iter().any(|what| what.starts_with("short"))),
+            (1, false)
+        );
+        let row = "SELECT reading FROM trip_energy WHERE trip_id = 'long'";
+        let saved: String = store
+            .connection()
+            .query_row(row, [], |row| row.get(0))
+            .unwrap();
+        assert!(!saved.contains("31.2"), "no places: {saved}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

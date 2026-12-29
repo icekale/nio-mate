@@ -13,7 +13,7 @@ import {
   resolveRoute,
   socText,
   type ApiFetch,
-  consumption, distanceKm, driveInsights, driveSpeeds, speedShares, toCsv, toGpx, type DriveLike } from "../apps/web/modules/core.js";
+  consumption, distanceKm, driveInsights, driveSpeeds, speedBands, speedShares, toCsv, toGpx, updateChanges, type DriveLike, type TripEnergy } from "../apps/web/modules/core.js";
 
 /* ---------- (a) resolveRoute ---------- */
 
@@ -572,4 +572,26 @@ test("粘贴的更新内容分成标题和条目", () => {
 
 test("电量最多显示一位小数，没有读数时显示横线", () => {
   assert.deepEqual([55.71, 80, 99.96, 0, null, undefined].map(socText), ["55.7", "80", "100", "0", "—", "—"]);
+});
+
+test("升级前后按相同车速比较行驶用电，车速分档不算里程太少的", () => {
+  const DAY = 86_400_000;
+  const at = Date.parse("2026-10-01T00:00:00+08:00");
+  // 升级前多跑市区，升级后多跑快速路；同样的车速下行驶都少用一成，但开了暖风，行驶只占八成
+  const trip = (day: number, slow: number, fast: number, factor: number, driving = 100): TripEnergy => {
+    const used = factor / driving * 100;
+    const speeds = { 20: { km: slow, kwh: slow * 0.2 * used }, 80: { km: fast, kwh: fast * 0.15 * used } };
+    return { startAt: at + day * DAY, endAt: at + day * DAY + 3600_000, distanceKm: slow + fast, kwh: speeds[20].kwh + speeds[80].kwh, driving, speeds };
+  };
+  const trips = [...Array(10).keys()].flatMap(i => [trip(i + 1, 5, 25, 0.9, 80), trip(-i - 2, 25, 5, 1), trip(-i - 40, 30, 0, 3)]);
+  const updates = [{ version: "新", name: null, at }, { version: "旧", name: null, at: at - 200 * DAY }];
+  const [change, ...none] = updateChanges({ trips, updates }, at + 20 * DAY);
+  assert.deepEqual([change.version, change.before.trips, change.after.trips, none.length], ["新", 10, 10, 0]);
+  assert.ok(Math.abs(change.before.per100 - 19.1667) < 0.001 && Math.abs(change.after.per100 - 17.8125) < 0.001);
+  assert.ok(Math.abs(change.sameSpeed! + 10) < 0.001);
+  // 刚升级，行程还不够
+  assert.deepEqual(updateChanges({ trips, updates }, at + 3 * DAY), []);
+
+  const bands = speedBands([...trips, { ...trip(1, 0, 0, 1), speeds: { 120: { km: 12, kwh: 4 } } }], at);
+  assert.deepEqual(bands.map(band => [band.from, band.to, Math.round(band.km), Math.round(band.per100 * 10) / 10]), [[20, 40, 50, 22.5], [80, 100, 250, 16.9]]);
 });

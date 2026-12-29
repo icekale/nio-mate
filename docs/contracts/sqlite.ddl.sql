@@ -173,6 +173,18 @@
         updated_at INTEGER NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS trip_energy (
+        profile TEXT NOT NULL,
+        vehicle_id TEXT NOT NULL,
+        trip_id TEXT NOT NULL,
+        start_at INTEGER NOT NULL,
+        end_at INTEGER NOT NULL,
+        distance_km REAL NOT NULL,
+        reading TEXT,
+        read_at INTEGER,
+        PRIMARY KEY (profile, vehicle_id, trip_id)
+      );
+
       CREATE TABLE IF NOT EXISTS drive_rules (
         profile TEXT NOT NULL,
         vehicle_id TEXT NOT NULL,

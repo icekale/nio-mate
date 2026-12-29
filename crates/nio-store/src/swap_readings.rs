@@ -194,6 +194,11 @@ impl Store {
         self.write_readings(profile, vehicle_id, &saved, now)
     }
 
+    /// Whether NIO refused to show the trips of this car within the last day.
+    pub fn trips_refused(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<bool> {
+        Ok(self.swap_readings(profile, vehicle_id)?.resting(now))
+    }
+
     /// The car is left alone for a day.
     pub fn save_swaps_refused(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<()> {
         let mut saved = self.swap_readings(profile, vehicle_id)?;

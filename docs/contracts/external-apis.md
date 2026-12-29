@@ -224,16 +224,17 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 标题第一个版本号之前的英文字母和版本号都相同才算同一版本，所以 `Cedar S 2.0.0` 不会用到 `Cedar 2.0.0`。优先发行公告；只有图片时改用版本说明书，都没有文字时只保存链接。
 - 结果存在 `global_settings` 的 `release_announcements`，找到后不再查询。没有公告的版本，发布 30 天内每天再查一次，之后每 30 天一次。请求失败时停止本轮，约 10 分钟后重试。
 
-### 3.7.4 换电前后的电量（crates/nio-mated/src/swap_trips.rs）
+### 3.7.4 换电前后的电量和行程电耗（crates/nio-mated/src/nio_trips.rs）
 
 - 换电订单只有价钱。蔚来为每段行程记录起止时的电量和剩余度数，换电前后的两段行程就是换下和换上的电池。地址和参数取自 APP 里「旅程」网页，没有公开文档。
 - 都是 GET `https://gateway-front-external.nio.com/moat/1100461/api/1/vehicle/{车辆编号}/…`，需要登录授权，参数 `origin_app_id` 和 `token_app_id` 为登录时用的 `1100518`，`account_id` 为用户编号，另有 `lang`、`region`、`hash_type=sha256`，不用签名：
-  - `journey_merge/month_journeys?month=YYYY-MM`：当月的行程，取 `journey_id`、`start_time`、`end_time`（秒）。2023 年 12 月以前返回 `invalid_param`（`invalid month`）。
-  - `journey_merge/{journey_id}`：一段行程，取 `start_soc` / `end_soc`、`start_dump_energy` / `end_dump_energy`（度）、`start_odo`、`trip_odometer`、`trip_eng`。
+  - `journey_merge/month_journeys?month=YYYY-MM`：当月的行程，取 `journey_id`、`start_time`、`end_time`（秒）、`trip_odometer`，没有耗电。2023 年 12 月以前返回 `invalid_param`（`invalid month`）。
+  - `journey_merge/{journey_id}`：一段行程，取 `start_soc` / `end_soc`、`start_dump_energy` / `end_dump_energy`（度）、`start_odo`、`trip_odometer`、`trip_eng`（整段用掉的度数）、`dri_eng_pct`（其中行驶占百分之几，其余是空调、座舱和电子设备）、`reg_eng_pct`（回收的电占行驶耗电的百分比）、`rapid_acceleration` / `rapid_deceleration` / `rapid_swerve`（急加速、急减速、急转弯次数），以及 `track[]` 的 `timestamp`、`speed`（km/h）、`power_consumption`（功率，kW，回收时为负），约 10 秒一个点。
   - `month_detail?month=YYYY-MM`：月报，取 `daily[]` 的 `date`、`mileage`、`energy`（含停车耗电）。更早的月份也有。
 - 同一服务还有删除、合并行程等接口，登录授权只允许用于上面三个 GET。返回里的地址和轨迹不保存。
 - 下单约 2 分钟后行程结束，取结束时间最接近的一段和它的下一段；相差超过 45 分钟或停了一天以上就当作没有。结果存在 `vehicle_documents` 的 `swap_readings`，读到后不再查询；没有读到的，换电当天每小时、之后每天再查，14 天后放弃。当月的每日里程每天更新一次。
-- 每秒最多一次，每轮最多 60 次；断网或登录失效时约 10 分钟后重试，蔚来拒绝某辆车时一天后再试。已暂停记录的车不查询。
+- 行程电耗：打开 5 km 以上的行程，范围是近 90 天和每次升级前后各 30 天。每约 1 公里一小段，按平均速度归入每档 20 km/h，只保存各档的里程和度数。结果存在 `trip_energy`，每段只打开一次；当月的行程列表每 6 小时更新一次。
+- 每秒最多一次，每轮最多 60 次，换电先读；断网或登录失效时约 10 分钟后重试，蔚来拒绝某辆车时一天后再试。已暂停记录的车不查询。
 - 同一登录读不到守卫报警（`alarm_for_app`）和胎压（`/api/2/rvs/vehicle/{id}/status`），返回 `api_not_accessible`。
 
 ### 3.8 库存监控（scripts/stock-watch.ts）

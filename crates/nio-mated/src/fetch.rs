@@ -1378,7 +1378,7 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                                     now,
                                 )
                                 .await;
-                                crate::swap_trips::read_swaps(
+                                crate::nio_trips::read_trips(
                                     &transport,
                                     &store,
                                     login,

@@ -708,6 +708,7 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
 .update-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .update-card h3 { margin: 0; overflow-wrap: anywhere; }
 .update-card .kv { margin-top: 8px; }
+.update-change { margin-top: 16px; }
 .raw-version { margin: 10px 0 0; color: var(--secondary); font-size: .75rem; overflow-wrap: anywhere; }
 .release-note { margin-top: 12px; padding: 10px 14px; border-radius: var(--radius-block); background: var(--subtle); line-height: 1.6; overflow-wrap: anywhere; }
 .release-note.empty, .release-note-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
