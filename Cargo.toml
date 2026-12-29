@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/nio-core", "crates/nio-auth", "crates/nio-api", "crates/nio-fetch", "crates/nio-mated", "crates/nio-store", "crates/nio-shadow", "src-tauri"]
 
 [workspace.package]
-version = "2.5.2"
+version = "2.6.0"
 edition = "2021"
 rust-version = "1.95"
 license = "AGPL-3.0-or-later"

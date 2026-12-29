@@ -1,6 +1,8 @@
 //! Runs the real scheduler against a local proxy that drops every connection.
 //! Kept in its own test binary because it sets process-wide proxy variables.
 
+use nio_api::WorkspaceHandler;
+use nio_mated::workspace::DaemonWorkspace;
 use nio_mated::DaemonConfig;
 use serde_json::Value;
 use std::io::Read;
@@ -133,6 +135,38 @@ async fn failed_poll_waits_a_full_interval_and_is_visible_in_the_log() {
     );
     assert!(flags.change_schedule.lock().unwrap().next_at.is_some());
     assert!(flags.checkin_schedule.lock().unwrap().next_at.is_some());
+
+    // Asking for a refresh does not wait for the next look of the resting scheduler.
+    let ws = DaemonWorkspace::new_with_data_dir(
+        Arc::new(nio_api::StoreWorkspace::new(
+            nio_store::Store::open_data_dir(&root.join("data").join("data")).unwrap(),
+            "p",
+            "v",
+        )),
+        profile_dir.join("config.env"),
+        root.join("card-layout.json"),
+        root.join("data").join("data"),
+    );
+    for _ in 0..2 {
+        let before = vehicle_errors().len();
+        let asked = std::time::Instant::now();
+        let request = nio_api::WorkspaceRequest {
+            method: "POST".into(),
+            path: "/trigger/vehicle".into(),
+            query: String::new(),
+            headers: vec![],
+            body: vec![],
+            scope: None,
+        };
+        assert_eq!(ws.serve(request).await.status, 200);
+        while vehicle_errors().len() == before {
+            assert!(
+                asked.elapsed() < Duration::from_secs(3),
+                "a refresh starts at once"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
 
     cancel.store(true, Ordering::Relaxed);
     let _ = tokio::time::timeout(Duration::from_secs(3), scheduler).await;

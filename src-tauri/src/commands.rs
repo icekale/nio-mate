@@ -229,11 +229,7 @@ pub async fn tray_invoke(
         }
         "open" => {
             state.panel.hide("tray_open");
-            if let Some(main) = app.get_webview_window("main") {
-                let _ = main.show();
-                let _ = main.unminimize();
-                let _ = main.set_focus();
-            }
+            crate::show_main_window(&app);
             if let Some(page) = payload.as_ref().and_then(Value::as_str) {
                 state.send_command(page);
             }

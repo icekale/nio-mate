@@ -88,6 +88,52 @@ pub struct Triggers {
     pub stock_watch_interval_sec: AtomicI64,
     pub stock_watch_schedule_detail: Mutex<Option<String>>,
     pub scheduler_active: AtomicBool,
+    /// Ends the pause of the schedulers, so a request or a new login does not wait for it.
+    wake: tokio::sync::watch::Sender<()>,
+}
+
+impl Triggers {
+    pub fn wake(&self) {
+        self.wake.send_replace(());
+    }
+
+    pub(crate) fn pause(&self) -> Pause {
+        Pause {
+            wake: self.wake.subscribe(),
+            next_at: 0,
+        }
+    }
+}
+
+/// The rest a scheduler takes between two looks at what is due.
+pub(crate) struct Pause {
+    wake: tokio::sync::watch::Receiver<()>,
+    next_at: i64,
+}
+
+impl Pause {
+    /// Settings edited by hand are noticed within this time.
+    const LONGEST_MS: i64 = 5_000;
+
+    /// Something is due then: do not rest longer.
+    pub(crate) fn look_at(&mut self, at: i64) {
+        self.next_at = self.next_at.min(at);
+    }
+
+    /// A `wake` ends the rest, also one that came since the last look. Work that wakes the
+    /// schedulers when it ends and is due again at once still leaves a gap.
+    pub(crate) async fn rest(&mut self) {
+        let shortest = tokio::time::Instant::now() + std::time::Duration::from_millis(200);
+        let rest = (self.next_at - now_ms()).clamp(1_000, Self::LONGEST_MS) as u64;
+        self.next_at = i64::MAX;
+        let rest = std::time::Duration::from_millis(rest);
+        if tokio::time::timeout(rest, self.wake.changed())
+            .await
+            .is_ok()
+        {
+            tokio::time::sleep_until(shortest).await;
+        }
+    }
 }
 
 impl Default for Triggers {
@@ -130,6 +176,7 @@ impl Default for Triggers {
             stock_watch_interval_sec: AtomicI64::new(0),
             stock_watch_schedule_detail: Mutex::new(None),
             scheduler_active: AtomicBool::new(false),
+            wake: tokio::sync::watch::Sender::new(()),
         }
     }
 }
@@ -312,7 +359,9 @@ pub(crate) fn update_env_file(file: &Path, updates: &Map<String, Value>) -> Resu
         let _ = std::fs::create_dir_all(parent);
     }
     nio_auth::write_private_atomic(file, &apply_env_updates(&content, updates))
-        .map_err(|_| "保存配置失败".to_string())
+        .map_err(|_| "保存配置失败".to_string())?;
+    triggers().wake();
+    Ok(())
 }
 
 /// All other lines, comments and blank lines stay byte for byte as they were.
@@ -768,6 +817,7 @@ impl DaemonWorkspace {
         }
         if path == "/config/change" {
             triggers().change.store(true, Ordering::SeqCst);
+            triggers().wake();
         }
         if path == "/config/vehicle" {
             crate::welfare::wake_welfare();
@@ -1590,6 +1640,7 @@ impl DaemonWorkspace {
         let flags = triggers();
         if target == "all" || target == "vehicle" {
             flags.vehicle.store(true, Ordering::SeqCst);
+            flags.wake();
         }
         if let Some(job) = job {
             return match crate::change::trigger_change(job).await {

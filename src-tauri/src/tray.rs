@@ -549,6 +549,53 @@ pub(crate) fn ns_window_ptr(panel: &WebviewWindow) -> Result<*mut NSWindow, Stri
     Ok(ptr)
 }
 
+/// Has a window that starts hidden on screen for a moment, fully transparent and without focus.
+/// In a window that never was on screen, WebKit can keep its 60 Hz display timer running for good
+/// after any change of the page.
+pub fn show_once_unseen(app: &AppHandle, window: &WebviewWindow) {
+    let (app, window) = (app.clone(), window.clone());
+    std::thread::spawn(move || {
+        let on_window = |change: fn(&NSWindow)| {
+            let window = window.clone();
+            let _ = run_on_main_sync(&app, move || {
+                if let Ok(ptr) = ns_window_ptr(&window) {
+                    change(unsafe { &*ptr });
+                }
+            });
+        };
+        on_window(|window| {
+            if !window.isVisible() {
+                window.setAlphaValue(0.0);
+                window.orderFrontRegardless();
+            }
+        });
+        // Taking it away at once is not enough.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        on_window(|window| {
+            // Opened in the meantime, it is no longer transparent and stays.
+            if window.alphaValue() == 0.0 {
+                window.orderOut(None);
+                window.setAlphaValue(1.0);
+            }
+        });
+    });
+}
+
+/// Ends the unseen moment of a window that is being opened. Returns whether it was in one.
+pub fn end_unseen(app: &AppHandle, window: &WebviewWindow) -> bool {
+    let window = window.clone();
+    run_on_main_sync(app, move || {
+        let Ok(ptr) = ns_window_ptr(&window) else {
+            return false;
+        };
+        let window: &NSWindow = unsafe { &*ptr };
+        let unseen = window.alphaValue() == 0.0;
+        window.setAlphaValue(1.0);
+        unseen
+    })
+    .unwrap_or(false)
+}
+
 /// Apply the macOS-native panel behavior (must run on the main thread):
 /// - `NSWindow.level = NSPopUpMenuWindowLevel` (101; Electron `setAlwaysOnTop(true, "pop-up-menu")`)
 /// - `collectionBehavior = CanJoinAllSpaces | FullScreenAuxiliary | IgnoresCycle`
@@ -883,6 +930,7 @@ impl PanelController {
             .window()
             .ok_or_else(|| "panel window not attached".to_string())?;
         let record = place_panel(&window, tray_rect)?;
+        end_unseen(window.app_handle(), &window);
         if let Err(e) = window.show() {
             self.log(
                 "show_failed",
@@ -914,7 +962,8 @@ impl PanelController {
         let Some(window) = self.window() else {
             return ToggleOutcome::NoWindow;
         };
-        let visible = window.is_visible().unwrap_or(false);
+        let unseen = end_unseen(window.app_handle(), &window);
+        let visible = !unseen && window.is_visible().unwrap_or(false);
         let now = util::now_ms();
         let last_hidden = self.last_hidden_at_ms();
         match toggle_action(visible, now, last_hidden) {
@@ -1047,11 +1096,7 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
                     }
                 }
                 MENU_OPEN_ID => {
-                    if let Some(main) = app.get_webview_window("main") {
-                        let _ = main.show();
-                        let _ = main.unminimize();
-                        let _ = main.set_focus();
-                    }
+                    crate::show_main_window(app);
                     state_for_menu.panel.hide("tray_menu_open");
                 }
                 MENU_REFRESH_ID => {

@@ -42,7 +42,11 @@ impl SessionActions for DaemonActions {
         action: SessionAction,
     ) -> Pin<Box<dyn Future<Output = ()> + Send>> {
         let config = self.config.clone();
-        Box::pin(async move { execute_action(&state, action, &config).await })
+        Box::pin(async move {
+            execute_action(&state, action, &config).await;
+            // Another account or car: the schedulers look at once.
+            crate::workspace::triggers().wake();
+        })
     }
 
     fn send_code(
@@ -204,10 +208,14 @@ pub async fn run_login_check_scheduler(
     config: DaemonConfig,
     cancel: Arc<AtomicBool>,
 ) {
+    let mut pause = crate::workspace::triggers().pause();
     while !cancel.load(Ordering::Relaxed) {
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        pause.rest().await;
         let due = {
             let mut core = state.core.lock().unwrap();
+            if core.session.has_active_account() {
+                pause.look_at(core.session.account().map_or(i64::MAX, |a| a.next_at));
+            }
             let due = core.session.phase == Phase::Idle
                 && !core.busy
                 && core.session.has_active_account()
@@ -222,6 +230,7 @@ pub async fn run_login_check_scheduler(
         };
         if due {
             execute_action(&state, SessionAction::Renew, &config).await;
+            crate::workspace::triggers().wake();
         }
     }
 }

@@ -637,11 +637,12 @@ impl Drop for SchedulerActiveGuard {
 async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
     let mut identity: Option<String> = None;
     let mut last_started_at: Option<i64> = None;
+    let mut pause = triggers().pause();
     loop {
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        pause.rest().await;
         if cancel.load(Ordering::Relaxed) {
             return;
         }
@@ -707,6 +708,7 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
             .map_or(now, |at| at + interval * 1000);
         if !triggered && (!configured || now < next_at) {
             let schedule = if configured {
+                pause.look_at(next_at);
                 schedule_at(next_at)
             } else {
                 SlotSchedule::default()
@@ -738,6 +740,7 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
             let seq = flags.change_request_seq.load(Ordering::SeqCst);
             flags.change_done_seq.fetch_max(seq, Ordering::SeqCst);
             flags.change_running.store(false, Ordering::SeqCst);
+            flags.wake();
         });
     }
 }
@@ -752,15 +755,18 @@ async fn run_checkin_scheduler(
 ) {
     let mut identity: Option<String> = None;
     let mut last_run_at: Option<i64> = None;
+    let mut pause = triggers().pause();
     loop {
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        pause.rest().await;
         if cancel.load(Ordering::Relaxed) {
             return;
         }
         checkin_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        let next = triggers().checkin_schedule.lock().unwrap().next_at;
+        pause.look_at(next.unwrap_or(i64::MAX));
     }
 }
 
@@ -901,6 +907,7 @@ async fn checkin_scheduler_tick(
                 *error = result.as_ref().err().map(|err| err.message.clone());
             }
             flags.checkin_running.store(false, Ordering::SeqCst);
+            flags.wake();
             if let Some(seq) = run_seq {
                 flags.checkin_done_seq.fetch_max(seq, Ordering::SeqCst);
             }
@@ -918,15 +925,17 @@ async fn run_welfare_scheduler(
 ) {
     let mut identity: Option<String> = None;
     let mut last_run_at: Option<i64> = None;
+    let mut pause = triggers().pause();
     loop {
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        pause.rest().await;
         if cancel.load(Ordering::Relaxed) {
             return;
         }
         welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        pause.look_at(triggers().welfare_next_at.load(Ordering::SeqCst));
     }
 }
 
@@ -1054,6 +1063,7 @@ async fn welfare_scheduler_tick(
                 *error = result.as_ref().err().cloned();
             }
             flags.welfare_running.store(false, Ordering::SeqCst);
+            flags.wake();
             if let Some(seq) = run_seq {
                 flags.welfare_done_seq.fetch_max(seq, Ordering::SeqCst);
             }
@@ -1078,6 +1088,7 @@ async fn run_stock_watch_scheduler(
     cancel: Arc<AtomicBool>,
 ) {
     let _guard = StockWatchStopGuard;
+    let mut pause = triggers().pause();
     crate::workspace::triggers()
         .stock_watch_next_at
         .store(0, Ordering::SeqCst);
@@ -1089,7 +1100,8 @@ async fn run_stock_watch_scheduler(
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        pause.look_at(triggers().stock_watch_next_at.load(Ordering::SeqCst));
+        pause.rest().await;
     }
 }
 
@@ -1186,6 +1198,7 @@ async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>
             .stock_watch_next_at
             .store(now_ms() + poll_after * 1000, Ordering::SeqCst);
         flags.stock_watch_running.store(false, Ordering::SeqCst);
+        flags.wake();
         if let Some(seq) = run_seq {
             flags.stock_watch_done_seq.fetch_max(seq, Ordering::SeqCst);
         }
@@ -1237,11 +1250,12 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
     let mut last_extra_at: Option<i64> = None;
     let mut pace = CarPace::default();
     let mut last_pruned_at: Option<i64> = None;
+    let mut pause = triggers().pause();
     loop {
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        pause.rest().await;
         if cancel.load(Ordering::Relaxed) {
             return;
         }
@@ -1427,6 +1441,7 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         };
         if !triggered && now < plan.next_at {
             set_schedule(&triggers().vehicle_schedule, schedule_at(plan.next_at));
+            pause.look_at(plan.next_at);
             continue;
         }
         let next_at = now + info.interval_sec as i64 * 1000;
