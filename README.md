@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.7.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.7.1-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -237,7 +237,7 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.7.1
 
 - **省下的油费不用自己填**：对比的油车按车型自动选，如 ES9 对比宝马 X7；油价每天自动更新，按行程当天所在省份的 95 号油价算。想换油车、油价或省份，在卡片里展开「修改油耗和油价」。
 
