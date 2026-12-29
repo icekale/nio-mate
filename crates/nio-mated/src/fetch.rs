@@ -1368,6 +1368,13 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                                 now,
                             )
                             .await;
+                            crate::fuel_prices::read_fuel_prices(
+                                &transport,
+                                &store,
+                                &cancel_extra,
+                                now,
+                            )
+                            .await;
                             if let Some(login) = usable_login(&state_extra, &profile) {
                                 crate::announcements::find_announcements(
                                     &transport,

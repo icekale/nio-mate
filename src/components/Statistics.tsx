@@ -77,7 +77,7 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
   const { buckets, total } = useMemo(() => periodStatistics(stats, period, today), [stats, period, today]);
   const review = useMemo(() => costReview(stats, period, today), [stats, period, today]);
   const fixed = useMemo(() => fixedPerKm(shown.map(vehicle => vehicle.statistics), today), [shown, today]);
-  const savings = useMemo(() => fuelSavings(shown.map(vehicle => vehicle.statistics), period, today), [shown, period, today]);
+  const savings = useMemo(() => fuelSavings(shown, period, today), [shown, period, today]);
   const current = vehicles.find(vehicle => vehicle.selected);
   const places = useMemo(() => groupPlaces(stats.bills.filter(bill => inPeriod(bill.day, period))), [stats, period]);
   const scope = vehicles.length > 1 && <div className="timeline-filters-row" role="group" aria-label="统计车辆">
@@ -118,8 +118,8 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
     <div className="stat-charts">
       <CostReview review={review} fixed={fixed} entered={!!stats.fixedCosts?.costs.length} cars={shown.length} />
       {current?.statistics.fixedCosts && <FixedCosts key={current.name} saved={current.statistics.fixedCosts} car={current.name} onSaved={reload} />}
-      {current?.statistics.fixedCosts?.fuel !== undefined && <FuelSavings key={"fuel " + current.name} saved={current.statistics.fixedCosts} savings={savings}
-        car={current.name} cars={shown.length} onSaved={reload} />}
+      {current?.statistics.fixedCosts && current.statistics.fuelPrice && <FuelSavings key={"fuel " + current.name} vehicle={current}
+        saved={current.statistics.fixedCosts} prices={current.statistics.fuelPrice} savings={savings} cars={shown.length} today={today} onSaved={reload} />}
       <ColumnChart title="补能次数" labels={labels} format={times} series={[
         { name: "换电", tone: "swap", values: buckets.map(row => row.swapCount) },
         { name: "充电", tone: "charge", values: buckets.map(row => row.chargeCount) },

@@ -6,6 +6,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 use crate::fixed_costs::FixedCosts;
+use crate::fuel_prices::FuelPrice;
 use crate::maintenance::MaintenanceRecord;
 use crate::{Result, Store};
 
@@ -66,6 +67,8 @@ pub struct VehicleStatistics {
     pub maintenance: Vec<MaintenanceRecord>,
     /// As entered; the page spreads them over the days.
     pub fixed_costs: FixedCosts,
+    /// What petrol cost where the car drives.
+    pub fuel_price: FuelPrice,
 }
 
 fn month_sql(column: &str) -> String {
@@ -210,12 +213,17 @@ impl Store {
             .into_iter()
             .map(|(day, entry)| DayStatistics { day, ..entry })
             .collect();
+        let fixed_costs = self.fixed_costs(profile, vehicle_id)?;
+        let chosen = fixed_costs.fuel.as_ref();
+        let chosen = chosen.and_then(|fuel| fuel.province.as_deref());
+        let fuel_price = self.fuel_price(profile, vehicle_id, chosen)?;
         Ok(VehicleStatistics {
             months,
             days,
             bills,
             maintenance,
-            fixed_costs: self.fixed_costs(profile, vehicle_id)?,
+            fixed_costs,
+            fuel_price,
         })
     }
 }

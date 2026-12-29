@@ -118,7 +118,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | `vehicle_states` | 由 `positions` 派生的状态段 | PK (`id`) | `vehicle_states_scope_time` (`profile`, `vehicle_id`, `start_at`) |
 | `software_updates` | 由 `positions` 派生的软件版本段 | PK (`id`) | `software_updates_scope_time` (`profile`, `vehicle_id`, `start_at`) |
 | `car_settings` | 单车设置 JSON | PK (`profile`, `vehicle_id`) | 无 |
-| `global_settings` | 全局设置键值 JSON；`dispatch` 为车辆调度的设置，`release_notes` 为车主保存的软件更新内容，`release_announcements` 为自动读取的官方公告（`note` 为 `null` 表示没有找到），都以版本名称为键，这三项的值是对象，其余的值是文本 | PK (`key`) | 无 |
+| `global_settings` | 全局设置键值 JSON；`dispatch` 为车辆调度的设置，`release_notes` 为车主保存的软件更新内容，`release_announcements` 为自动读取的官方公告（`note` 为 `null` 表示没有找到），都以版本名称为键；`fuel_prices` 为各省 95 号油价 `{ nextCheckAt, prices }`，`prices` 以省份、生效日期为键。这四项的值是对象，其余的值是文本 | PK (`key`) | 无 |
 | `energy_sessions` | 充电 / 换电补能会话 | PK (`id`)；部分唯一索引 `energy_sessions_order_no` | `energy_sessions_scope_time`、`energy_sessions_scope_kind_time`、`energy_sessions_order_no` |
 | `energy_samples` | 补能会话采样 | PK (`session_id`, `sampled_at`) | `energy_samples_scope_time` (`profile`, `vehicle_id`, `sampled_at`) |
 | `geofences` | 计费地理围栏 | PK (`id`) | `geofences_scope_name` (`profile`, `vehicle_id`, `name`) |

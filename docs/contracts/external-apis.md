@@ -237,6 +237,14 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 每秒最多一次，每轮最多 60 次，换电先读；断网或登录失效时约 10 分钟后重试，蔚来拒绝某辆车时一天后再试。已暂停记录的车不查询。
 - 同一登录读不到守卫报警（`alarm_for_app`）和胎压（`/api/2/rvs/vehicle/{id}/status`），返回 `api_not_accessible`。
 
+### 3.7.5 各省油价（crates/nio-mated/src/fuel_prices.rs）
+
+- 「省下的油费」用 95 号油的省级零售价。来自东方财富网的公开油价表 <https://data.eastmoney.com/cjsj/oil_default.html>，接口没有公开文档：GET `https://datacenter-web.eastmoney.com/api/data/v1/get`，参数 `reportName=RPTA_WEB_YJ_JH`、`columns=CITYNAME,DIM_DATE,V95`、`pageSize=500`、`pageNumber`、`sortColumns=DIM_DATE,CITYNAME`、`sortTypes=-1,1`、`source=WEB`，不需要登录。
+- `result.data[]` 每行是一个省份的一次调价：`CITYNAME` 为省份简称（31 个），`DIM_DATE` 为新价生效的日期，`V95` 为每升多少元。超过最后一页时返回 `code` 9201。
+- 每次都读全国的表，请求里没有车辆和位置。省份在本机认：看近 200 段行程终点的地名以哪个省份开头，最多的就是；车主也可以自己选。
+- 每天一次，读到上次的最新调价日为止；第一次读到最早一段行程那天的油价。失败时一小时后再试，继续用已有的油价。结果存在 `global_settings` 的 `fuel_prices`。
+- 默认对比的油车和油耗写在 `src/lib/cost.ts` 的 `PETROL_CARS`，由美国环保署的综合油耗（fueleconomy.gov，`235.215 / comb08`）换算。
+
 ### 3.8 库存监控（scripts/stock-watch.ts）
 
 - 默认商品：`DEFAULT_TARGETS` 中 `swap`（换电券）与 `drive`（驾享券），链接均为 `https://vtravel.link2shops.com/yiyuan/#/detail?activityId=...&goodsId=...&channelId=73b34182aaed4559b56e5504801f557b&platformTp=T0098|T0099`；`NIO_STOCK_WATCH_URL` 可覆盖 `swap` 链接。

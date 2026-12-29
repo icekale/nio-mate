@@ -122,10 +122,8 @@ fn all_statistics(
 ) -> nio_store::Result<Vec<Value>> {
     let now = now_ms();
     store.ensure_energy_backfilled(profile, selected, now)?;
-    let mut vehicles: Vec<(String, Option<&str>)> = cars
-        .iter()
-        .map(|car| (car.id.clone(), Some(car.name.as_str())))
-        .collect();
+    let mut vehicles: Vec<(String, Option<&nio_auth::NioCar>)> =
+        cars.iter().map(|car| (car.id.clone(), Some(car))).collect();
     for id in store.recorded_vehicles(profile)? {
         if !vehicles.iter().any(|(known, _)| *known == id) {
             vehicles.push((id, None));
@@ -133,9 +131,10 @@ fn all_statistics(
     }
     vehicles
         .into_iter()
-        .map(|(id, name)| {
+        .map(|(id, car)| {
             Ok(json!({
-                "name": name,
+                "name": car.map(|car| &car.name),
+                "model": car.and_then(|car| car.model.as_ref()),
                 "selected": id == selected,
                 "statistics": store.vehicle_statistics(profile, &id, now)?,
             }))
