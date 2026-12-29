@@ -5,12 +5,14 @@ import {
 } from "../lib/history-lines";
 import { inPeriod, type VehicleStatistics } from "../lib/statistics";
 import { TREND_RANGES, trendsOf, type TrendRange, type Trends } from "../lib/trends";
+import type { TyreHistory } from "../lib/tyre";
 import { shanghaiToday } from "../lib/usage";
 import { fmtTime } from "../lib/vehicle";
 import { ColumnChart } from "./ColumnChart";
 import { HistoryChart, type HistorySeries } from "./HistoryChart";
 import { ImportCard } from "./ImportCard";
 import { useLoaded } from "./SimpleCharts";
+import { TyreChart } from "./TyreChart";
 
 const DAY = 86_400_000;
 /** 停着不动时电量几乎不变，隔得久一些也连起来 */
@@ -34,10 +36,12 @@ const reading = (value: number | null | undefined, key: Reading) => value == nul
 const lowHigh = (day: SampleDay | undefined, key: Reading) => day?.[key] ? `${reading(day[key]!.low, key)} 至 ${reading(day[key]!.high, key)}` : "—";
 
 const load = async () => {
-  const [statistics, samples] = await Promise.all([
+  const [statistics, samples, tyres] = await Promise.all([
     getJson<VehicleStatistics>("/api/statistics", "statistics"), getJson<SampleHistory>("/api/temperatures", "temperatures"),
+    // 旧版服务器没有胎压
+    getJson<TyreHistory>("/api/tyres", "tyres").catch(() => null),
   ]);
-  return { statistics, samples };
+  return { statistics, samples, tyres };
 };
 
 const Figure = ({ value, children }: { value: string; children: ReactNode }) =>
@@ -106,7 +110,7 @@ export function TrendsPage({ stamp }: { stamp: unknown }) {
   if (error) return <p className="problem" role="alert">{error}</p>;
   if (!data || !trends) return <p className="muted" role="status">正在读取…</p>;
 
-  const { statistics: stats, samples } = data;
+  const { statistics: stats, samples, tyres } = data;
   const { buckets, swaps, charges, estimated, unpriced } = trends;
   const labels = buckets.map(row => row.label);
   const ticks = buckets.map(row => row.tick);
@@ -142,6 +146,7 @@ export function TrendsPage({ stamp }: { stamp: unknown }) {
       </ColumnChart>
       <Readings title="电量" series={LEVEL} ticks={LEVELS} silence={PARKED_SILENCE} history={samples} first={first} today={today} />
       <Readings title="温度" series={TEMPERATURES} history={samples} first={first} today={today}>{days => <OutsideExtremes days={days} />}</Readings>
+      {tyres && <TyreChart history={tyres} first={first} today={today} />}
     </div>
     <details className="stat-table">
       <summary>查看数据表</summary>

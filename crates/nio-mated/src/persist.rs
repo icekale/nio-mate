@@ -129,6 +129,14 @@ fn sample_details(payload: &Value) -> Value {
         ("batteryHeating", "heating_status", "btry_warm_up_sts"),
         ("lvFront", "lv_batt_status", "lv_batt_soc_fr"),
         ("lvRear", "lv_batt_status", "lv_batt_soc_re"),
+        ("tyreFl", "tyre_status", "front_left_wheel_press_bar"),
+        ("tyreFr", "tyre_status", "front_right_wheel_press_bar"),
+        ("tyreRl", "tyre_status", "rear_left_wheel_press_bar"),
+        ("tyreRr", "tyre_status", "rear_right_wheel_press_bar"),
+        ("tyreFlTemp", "tyre_status", "front_left_wheel_temp"),
+        ("tyreFrTemp", "tyre_status", "front_right_wheel_temp"),
+        ("tyreRlTemp", "tyre_status", "rear_left_wheel_temp"),
+        ("tyreRrTemp", "tyre_status", "rear_right_wheel_temp"),
     ];
     if read("soc_status", "charge_state").and_then(Value::as_f64) == Some(1.0) {
         fields.extend([
