@@ -132,7 +132,8 @@ mod tests {
         let now = 1_760_000_000_000 + DAY_MS;
         for now in [now, now + 1] {
             let cars = ["a".to_string()];
-            crate::nio_trips::read_trips(&nio, &store, login.clone(), &cars, &cancel, now).await;
+            crate::nio_trips::read_trips(&nio, &store, login.clone(), &cars, None, &cancel, now)
+                .await;
         }
 
         let records = store.maintenance("p", "a").unwrap();

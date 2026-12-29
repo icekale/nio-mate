@@ -1,5 +1,6 @@
 //! Reads the trips NIO recorded. Each has the energy left at its start and end, so the trips before
-//! and after a swap show both batteries; the speed and power along the way show what speed costs.
+//! and after a swap show both batteries; the speed and power along the way show what speed costs,
+//! and the land under it how much the trip climbed.
 //! The addresses are those of the trip pages in NIO's app, read with the login. Nothing about where
 //! the car went is kept.
 
@@ -7,15 +8,17 @@ use nio_auth::{SavedLogin, SessionMachine};
 use nio_core::{local_day_key, DAY_MS, SHANGHAI_OFFSET_MS};
 use nio_fetch::{SessionClient, Transport};
 use nio_store::swap_readings::{Charge, DayUse, SwapReading};
-use nio_store::trip_energy::{ListedTrip, SpeedUse, TripReading};
+use nio_store::trip_energy::{Climb, ListedTrip, SpeedUse, TripReading};
 use nio_store::Store;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use url::Url;
 
 use crate::fetch::NoRenewer;
+use crate::terrain::Terrain;
 
 const BASE_URL: &str = "https://gateway-front-external.nio.com/moat/1100461/api/1/vehicle/";
 /// The number under which this login was made, see `login.rs`.
@@ -37,12 +40,14 @@ pub(crate) enum Stop {
 }
 
 /// The few workshop bills first, then swaps, then the trips themselves; the newest first. A car that
-/// fails is left for the next time.
+/// fails is left for the next time. `terrain` is where the squares of land are kept, `None` when they
+/// are not wanted.
 pub(crate) async fn read_trips(
     transport: &impl Transport,
     store: &Store,
     login: SavedLogin,
     cars: &[String],
+    terrain: Option<PathBuf>,
     cancel: &AtomicBool,
     now: i64,
 ) {
@@ -60,11 +65,13 @@ pub(crate) async fn read_trips(
         left: MAX_PER_ROUND,
         trips: HashMap::new(),
     };
+    let mut terrain = terrain.map(|dir| Terrain::new(transport, dir));
     for car in cars {
         crate::repair_bills::read_bills(&mut reader, store, &profile, car, now).await;
     }
     for car in cars {
-        if let Err(Stop::Refused) = read_car(&mut reader, store, &profile, car, now).await {
+        let read = read_car(&mut reader, &mut terrain, store, &profile, car, now);
+        if let Err(Stop::Refused) = read.await {
             let _ = store.save_swaps_refused(&profile, car, now);
         }
     }
@@ -72,6 +79,7 @@ pub(crate) async fn read_trips(
 
 async fn read_car<T: Transport>(
     reader: &mut Reader<'_, T>,
+    terrain: &mut Option<Terrain<'_, T>>,
     store: &Store,
     profile: &str,
     car: &str,
@@ -95,10 +103,30 @@ async fn read_car<T: Transport>(
         let trips = reader.month_trips(car, &month).await?;
         let _ = store.save_trip_list(profile, car, &month, &trips, now);
     }
-    for trip in store.unread_trips(profile, car, now).unwrap_or_default() {
-        let path = format!("{car}/journey_merge/{trip}");
-        let reading = reader.get(&path, None).await?.map(|trip| energy_of(&trip));
-        let _ = store.save_trip_reading(profile, car, &trip, reading.as_ref(), now);
+    let wanted = store.unread_trips(profile, car, terrain.is_some(), now);
+    for trip in wanted.unwrap_or_default() {
+        if !trip.energy && terrain.is_none() {
+            continue;
+        }
+        let path = format!("{car}/journey_merge/{}", trip.id);
+        let found = reader.get(&path, None).await?;
+        if trip.energy || found.is_none() {
+            let reading = found.as_ref().map(energy_of);
+            let _ = store.save_trip_reading(profile, car, &trip.id, reading.as_ref(), now);
+        }
+        let (Some(land), Some(found), true) = (terrain.as_mut(), found, trip.climb) else {
+            continue;
+        };
+        match climb_of(&found, land).await {
+            Ok(climb) => {
+                let _ = store.save_trip_climb(profile, car, &trip.id, climb);
+            }
+            Err(message) => {
+                eprintln!("[nio-mated] 地形数据读取失败: {message}");
+                let _ = store.save_terrain_failed(profile, car, now);
+                *terrain = None;
+            }
+        }
     }
     Ok(())
 }
@@ -156,7 +184,131 @@ fn energy_of(trip: &Value) -> TripReading {
         brakings: trip["rapid_deceleration"].as_i64(),
         turns: trip["rapid_swerve"].as_i64(),
         speeds,
+        climb: None,
     }
+}
+
+/// A place on the way: how far along in km, the height in metres and the speed in km/h.
+struct Step {
+    km: f64,
+    height: f64,
+    speed: f64,
+}
+
+/// A valley narrower than twice this is crossed on a bridge.
+const BRIDGE_KM: f64 = 0.35;
+/// Where the land lies this much above the steepest road there can be, the road is in a tunnel.
+const TUNNEL_M: f64 = 10.0;
+/// The speed this far around tells what kind of road it is.
+const ROAD_KM: f64 = 1.0;
+/// Smaller ups and downs are as likely buildings, trees and flyovers.
+const MIN_CLIMB_M: f64 = 10.0;
+
+/// `None` when the trip does not say well enough where it went.
+async fn climb_of(
+    trip: &Value,
+    terrain: &mut Terrain<'_, impl Transport>,
+) -> Result<Option<Climb>, String> {
+    let mut steps: Vec<Step> = Vec::new();
+    let mut last = None;
+    for point in trip["track"].as_array().into_iter().flatten() {
+        let (Some(lat), Some(lng)) = (point["latitude"].as_f64(), point["longitude"].as_f64())
+        else {
+            continue;
+        };
+        if lat.abs() < 0.01 && lng.abs() < 0.01 {
+            continue;
+        }
+        let (lat, lng) = nio_fetch::map_coords_from_gcj02(lat, lng);
+        let gone = last.map_or(0.0, |(from_lat, from_lng)| {
+            nio_core::haversine_meters(from_lat, from_lng, lat, lng) / 1000.0
+        });
+        last = Some((lat, lng));
+        steps.push(Step {
+            km: steps.last().map_or(0.0, |step| step.km) + gone,
+            height: terrain.height(lat, lng).await?,
+            speed: point["speed"].as_f64().unwrap_or(0.0),
+        });
+    }
+    let whole = trip["trip_odometer"].as_f64().unwrap_or(0.0);
+    let seen = steps.last().map_or(0.0, |step| step.km);
+    if seen == 0.0 || seen < whole * 0.8 {
+        return Ok(None);
+    }
+    let road = road_heights(&steps);
+    let (mut up, mut down, mut turn) = (0.0, 0.0, road[0]);
+    for height in &road {
+        let change = height - turn;
+        if change.abs() >= MIN_CLIMB_M {
+            up += change.max(0.0);
+            down -= change.min(0.0);
+            turn = *height;
+        }
+    }
+    let end = |pick: fn(f64, f64) -> f64| road.iter().copied().reduce(pick).unwrap_or(0.0);
+    Ok(Some(Climb {
+        up: up.round() as i64,
+        down: down.round() as i64,
+        lowest: end(f64::min).round() as i64,
+        highest: end(f64::max).round() as i64,
+    }))
+}
+
+/// The land is known, not the road: bridges and tunnels are taken out. The limits were chosen on
+/// mountain motorways, where the energy the car used shows how much it really climbed.
+fn road_heights(steps: &[Step]) -> Vec<f64> {
+    // The most, or the least, of what lies within `reach` km of each step.
+    let around = |values: &[f64], reach: f64, pick: fn(f64, f64) -> f64| -> Vec<f64> {
+        let (mut from, mut to) = (0, 0);
+        let near = steps.iter().map(|step| {
+            while to < steps.len() && steps[to].km <= step.km + reach {
+                to += 1;
+            }
+            while steps[from].km < step.km - reach {
+                from += 1;
+            }
+            values[from..to].iter().copied().reduce(pick).unwrap_or(0.0)
+        });
+        near.collect()
+    };
+    let land: Vec<f64> = steps.iter().map(|step| step.height).collect();
+    let filled = around(&land, BRIDGE_KM, f64::max);
+    let filled = around(&filled, BRIDGE_KM, f64::min);
+    let mut road = filled.clone();
+    // The faster the road, the flatter it is: a mountain steeper than that has a tunnel.
+    let speeds: Vec<f64> = steps.iter().map(|step| step.speed).collect();
+    let top = around(&speeds, ROAD_KM, f64::max);
+    let rise = |a: usize, b: usize| {
+        let percent = match top[a].max(top[b]) {
+            80.0.. => 3.0,
+            60.0.. => 4.0,
+            40.0.. => 6.0,
+            _ => 8.0,
+        };
+        percent * 10.0 * (steps[b].km - steps[a].km)
+    };
+    for next in 1..road.len() {
+        road[next] = road[next].min(road[next - 1] + rise(next - 1, next));
+    }
+    for next in (1..road.len()).rev() {
+        road[next - 1] = road[next - 1].min(road[next] + rise(next - 1, next));
+    }
+    // A tunnel goes straight from one end to the other.
+    let inside: Vec<bool> = (0..road.len())
+        .map(|at| filled[at] - road[at] > TUNNEL_M)
+        .collect();
+    let mut open: Option<usize> = None;
+    for end in (0..road.len()).filter(|at| !inside[*at]) {
+        if let Some(start) = open.filter(|start| start + 1 < end) {
+            let (from, to): (f64, f64) = (road[start], road[end]);
+            let length = steps[end].km - steps[start].km;
+            for at in start + 1..end {
+                road[at] = from + (to - from) * (steps[at].km - steps[start].km) / length;
+            }
+        }
+        open = Some(end);
+    }
+    road
 }
 
 pub(crate) struct Reader<'a, T: Transport> {
@@ -443,7 +595,7 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let now = (SWAP_S + 5 * DAY_S) * 1000;
         for now in [now, now + 1] {
-            read_trips(&nio, &store, login.clone(), &cars, &cancel, now).await;
+            read_trips(&nio, &store, login.clone(), &cars, None, &cancel, now).await;
         }
 
         let archive = store.swap_archive("p", "a").unwrap();
@@ -478,7 +630,8 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let now = (LONG_S + 3 * DAY_S) * 1000;
         for now in [now, now + 1] {
-            read_trips(&nio, &store, login.clone(), &["a".into()], &cancel, now).await;
+            let cars = ["a".to_string()];
+            read_trips(&nio, &store, login.clone(), &cars, None, &cancel, now).await;
         }
         let trips = store.trip_energies("p", "a").unwrap().trips;
         assert_eq!(trips.len(), 1, "too short, or NIO has nothing about it");
@@ -512,6 +665,139 @@ mod tests {
             .query_row(row, [], |row| row.get(0))
             .unwrap();
         assert!(!saved.contains("31.2"), "no places: {saved}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A road north from 36.1° N, 117.5° E, at 90 km/h with a point every ten seconds.
+    struct Hills(std::sync::Mutex<Vec<String>>);
+
+    /// The land after so many km: up 200 m, a gorge, a mountain, then down 100 m.
+    fn land(km: f64) -> f32 {
+        (match km {
+            10.0..10.4 => 50.0,
+            15.0..17.0 => 800.0,
+            _ => 100.0 + (km * 20.0).clamp(0.0, 200.0) - ((km - 20.0) * 20.0).clamp(0.0, 100.0),
+        }) as f32
+    }
+
+    /// A square of land as Copernicus writes it, only with a single small picture.
+    fn square() -> Vec<u8> {
+        use std::io::Write;
+        let mut packed = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+        for row in 0..600 {
+            let lat = 37.0 - (f64::from(row) + 0.25) / 600.0;
+            let height = land((lat - 36.1) * 111.195).to_be_bytes();
+            let mut line: Vec<u8> = height.iter().flat_map(|byte| [*byte; 600]).collect();
+            for index in (1..line.len()).rev() {
+                line[index] = line[index].wrapping_sub(line[index - 1]);
+            }
+            packed.write_all(&line).unwrap();
+        }
+        let packed = packed.finish().unwrap();
+        let tags = [
+            (256, 600),
+            (257, 600),
+            (258, 32),
+            (259, 8),
+            (317, 3),
+            (322, 600),
+            (323, 600),
+            (324, 200),
+            (325, packed.len() as u32),
+        ];
+        let mut file = b"II*\0\x08\0\0\0\0\0\x0e\0\0\0".to_vec();
+        file.extend((tags.len() as u16).to_le_bytes());
+        for (tag, value) in tags {
+            file.extend((tag as u16).to_le_bytes());
+            file.extend([4, 0, 1, 0, 0, 0]);
+            file.extend(value.to_le_bytes());
+        }
+        file.resize(200, 0);
+        file.extend(packed);
+        file
+    }
+
+    impl Transport for Hills {
+        async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+            let what = request.url.path().rsplit('/').next().unwrap().to_string();
+            self.0.lock().unwrap().push(what.clone());
+            if request.url.host_str() == Some("copernicus-dem-90m.s3.amazonaws.com") {
+                assert_eq!(request.url.query(), None);
+                assert!(!request.headers.contains_key("Authorization"));
+                return Ok(HttpResponse {
+                    status: 206,
+                    body: square(),
+                });
+            }
+            let data = match what.as_str() {
+                "month_journeys" if request.url.query().unwrap().contains("month=2026-12") => {
+                    let trip = |id: &str, from: i64| json!({"journey_id": id, "start_time": from, "end_time": from + 1200, "trip_odometer": 30.0});
+                    json!({"detail": [trip("recorded", LONG_S), trip("before_us", LONG_S - DAY_S)]})
+                }
+                "month_journeys" => return refused("invalid_param"),
+                _ => {
+                    let point = |i: i64| {
+                        let (lat, lng) =
+                            nio_fetch::map_coords_to_gcj02(36.1 + i as f64 * 0.25 / 111.195, 117.5);
+                        json!({"timestamp": LONG_S + i * 10, "speed": 90.0, "power_consumption": 15, "latitude": lat, "longitude": lng})
+                    };
+                    json!({
+                        "trip_eng": 6.0, "trip_odometer": 30.0,
+                        "track": (0..=120).map(point).collect::<Vec<_>>(),
+                    })
+                }
+            };
+            let body = json!({"result_code": "success", "data": data});
+            Ok(HttpResponse {
+                status: 200,
+                body: body.to_string().into_bytes(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_recorded_drive_shows_its_climb_without_bridges_and_tunnels() {
+        let dir = std::env::temp_dir().join(format!("nio-climb-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let (from, to) = (LONG_S * 1000, (LONG_S + 1200) * 1000);
+        store
+            .connection()
+            .execute(
+                "INSERT INTO drives (id, profile, vehicle_id, start_at, end_at, distance_km, duration_min)
+                 VALUES ('d', 'p', 'a', ?1, ?2, 30, 20)",
+                [from, to],
+            )
+            .unwrap();
+        let login: SavedLogin = serde_json::from_value(json!({
+            "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
+        }))
+        .unwrap();
+        let (nio, cars) = (Hills(Default::default()), ["a".to_string()]);
+        let cancel = AtomicBool::new(false);
+        let now = (LONG_S + 3 * DAY_S) * 1000;
+        let climb = || {
+            let trip = store.trip_of_drive("p", "a", from, to).unwrap().unwrap();
+            trip.reading.climb
+        };
+        // Switched off at first: the trips read meanwhile get it later.
+        read_trips(&nio, &store, login.clone(), &cars, None, &cancel, now).await;
+        assert_eq!(climb(), None);
+        for now in [now + 1, now + 2] {
+            let land = Some(dir.join("terrain"));
+            read_trips(&nio, &store, login.clone(), &cars, land, &cancel, now).await;
+        }
+
+        let climb = climb().unwrap();
+        let near = |value: i64, wanted: i64| (value - wanted).abs() <= 15;
+        assert!(near(climb.up, 200) && near(climb.down, 100), "{climb:?}");
+        assert!(
+            near(climb.lowest, 100) && near(climb.highest, 300),
+            "{climb:?}"
+        );
+        let asked = nio.0.lock().unwrap();
+        let times = |what: &str| asked.iter().filter(|name| name.contains(what)).count();
+        assert_eq!((times("recorded"), times("before_us")), (2, 1));
+        assert_eq!(times("N36_00_E117_00"), 1, "each square once");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

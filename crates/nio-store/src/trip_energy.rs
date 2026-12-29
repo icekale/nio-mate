@@ -1,6 +1,6 @@
 //! What NIO measured on a trip: the energy it took, how much came back while braking, and how the
 //! consumption followed the speed. Read for the trips around software updates and the recent ones.
-//! Where the car went is not kept.
+//! With how much the trip climbed, worked out from the land. Where the car went is not kept.
 
 use std::collections::BTreeMap;
 
@@ -20,6 +20,9 @@ const MIN_KM: f64 = 5.0;
 const LIST_AGAIN_MS: i64 = 6 * 60 * 60 * 1000;
 /// NIO's trips start and end within minutes of the recorded ones.
 const NEAR_MS: i64 = 10 * 60 * 1000;
+
+/// Without the squares of land there is no climb; they are asked for again after this long.
+const TERRAIN_AGAIN_MS: i64 = 60 * 60 * 1000;
 
 /// One stretch of the trip, added up by speed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -42,6 +45,25 @@ pub struct TripReading {
     pub turns: Option<i64>,
     /// By the lower end of the speed band, in steps of 20 km/h.
     pub speeds: BTreeMap<u16, SpeedUse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub climb: Option<Climb>,
+}
+
+/// In metres.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Climb {
+    pub up: i64,
+    pub down: i64,
+    pub lowest: i64,
+    pub highest: i64,
+}
+
+/// A trip to open, and what for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WantedTrip {
+    pub id: String,
+    pub energy: bool,
+    pub climb: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -229,25 +251,74 @@ impl Store {
         self.write_trip_months(profile, vehicle_id, &saved, now)
     }
 
-    /// Trips to open, newest first.
-    pub fn unread_trips(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<Vec<String>> {
+    /// Trips to open, newest first. The climb is only shown with a recorded drive, so the other
+    /// trips go without.
+    pub fn unread_trips(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        climb: bool,
+        now: i64,
+    ) -> Result<Vec<WantedTrip>> {
         let spans = self.wanted_spans(profile, vehicle_id, now)?;
+        let failed_at = self.trip_months(profile, vehicle_id)?.terrain_failed_at;
+        let climb = climb && failed_at.is_none_or(|at| now - at >= TERRAIN_AGAIN_MS);
         let mut stmt = self.conn.prepare(
-            "SELECT trip_id, start_at FROM trip_energy
-             WHERE profile = ?1 AND vehicle_id = ?2 AND read_at IS NULL AND distance_km >= ?3
+            "SELECT trip_id, start_at, read_at IS NULL AS energy,
+                    ?4 AND json_type(reading, '$.climb') IS NULL
+                    AND (read_at IS NULL OR reading IS NOT NULL)
+                    AND EXISTS (
+                      SELECT 1 FROM drives
+                      WHERE drives.profile = trip_energy.profile
+                        AND drives.vehicle_id = trip_energy.vehicle_id
+                        AND drives.start_at BETWEEN trip_energy.start_at - ?5
+                                                AND trip_energy.start_at + ?5
+                        AND ABS(drives.end_at - trip_energy.end_at) <= ?5
+                    ) AS climb
+             FROM trip_energy
+             WHERE profile = ?1 AND vehicle_id = ?2 AND distance_km >= ?3 AND (energy OR climb)
              ORDER BY start_at DESC",
         )?;
-        let rows = stmt.query_map(params![profile, vehicle_id, MIN_KM], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        let wanted = params![profile, vehicle_id, MIN_KM, climb, NEAR_MS];
+        let rows = stmt.query_map(wanted, |row| {
+            let trip = WantedTrip {
+                id: row.get(0)?,
+                energy: row.get(2)?,
+                climb: row.get(3)?,
+            };
+            Ok((trip, row.get::<_, i64>(1)?))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (id, at) = row?;
+            let (trip, at) = row?;
             if spans.iter().any(|(from, to)| (*from..=*to).contains(&at)) {
-                out.push(id);
+                out.push(trip);
             }
         }
         Ok(out)
+    }
+
+    /// `None` when the trip does not say well enough where it went; it is not opened again.
+    pub fn save_trip_climb(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        trip_id: &str,
+        climb: Option<Climb>,
+    ) -> Result<()> {
+        let text = serde_json::to_string(&climb).unwrap_or_default();
+        self.conn.execute(
+            "UPDATE trip_energy SET reading = json_set(reading, '$.climb', json(?4))
+             WHERE profile = ?1 AND vehicle_id = ?2 AND trip_id = ?3 AND reading IS NOT NULL",
+            params![profile, vehicle_id, trip_id, text],
+        )?;
+        Ok(())
+    }
+
+    pub fn save_terrain_failed(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<()> {
+        let mut saved = self.trip_months(profile, vehicle_id)?;
+        saved.terrain_failed_at = Some(now);
+        self.write_trip_months(profile, vehicle_id, &saved, now)
     }
 
     /// `None` when NIO has no such trip any more.
@@ -322,4 +393,6 @@ struct TripMonths {
     listed: BTreeMap<String, i64>,
     /// When the version of the first sample was installed.
     first_install: Option<i64>,
+    /// When the land could not be read.
+    terrain_failed_at: Option<i64>,
 }

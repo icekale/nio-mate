@@ -1803,14 +1803,16 @@ async function renderDrivesPage(ctx, reset) {
     ].filter(Boolean));
   }
 
-  /** 蔚来测得的部分；短途没有，刚开完的要等后台读取 */
+  /** 蔚来测得的部分，以及按路线和地形推算的爬升；短途没有，刚开完的要等后台读取 */
   function measuredRows(measured) {
     if (!measured) return [];
+    const { climb } = measured;
     const times = [['急加速', measured.accelerations], ['急减速', measured.brakings], ['急转弯', measured.turns]].filter(([, count]) => finiteNumber(count) !== null);
     return [
       ['蔚来测得的耗电', formatNumber(measured.kwh, 1) + ' kWh，每百公里 ' + formatNumber(measured.kwh / measured.distanceKm * 100, 1) + ' kWh'],
       ...(finiteNumber(measured.driving) === null ? [] : [['其中行驶', formatNumber(measured.driving, 0) + '%，其余为空调、座舱和电子设备']]),
       ...(finiteNumber(measured.recovered) === null ? [] : [['能量回收', formatNumber(measured.recovered, 0) + '%（占行驶耗电）']]),
+      ...(climb ? [['爬升、下降', (climb.up || climb.down ? '约 ' + climb.up + ' 米、' + climb.down + ' 米' : '起伏不到 10 米') + '（海拔 ' + climb.lowest + '–' + climb.highest + ' 米）']] : []),
       ...(times.length ? [['急加速、急减速、急转弯', times.map(([, count]) => count).join('、') + ' 次']] : []),
     ];
   }

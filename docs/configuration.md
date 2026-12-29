@@ -61,6 +61,7 @@ macOS 默认将配置和数据保存在 `~/Library/Application Support/local.nio
 | `session.enc`、`session.key` | 加密的登录会话和对应的密钥，缺一不可 |
 | `profiles/<账号目录>/` | 账号的签到记录、卡片布局和每辆车各自的数据目录 |
 | `data/` | 数据库 `nio-mate.db`，以及手动配置模式的记录 |
+| `terrain/` | 途经地区的地形数据，每块约 0.7 MB，删除后会重新下载 |
 
 ### 备份与恢复
 

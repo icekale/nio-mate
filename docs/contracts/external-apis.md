@@ -229,7 +229,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 换电订单只有价钱。蔚来为每段行程记录起止时的电量和剩余度数，换电前后的两段行程就是换下和换上的电池。地址和参数取自 APP 里「旅程」网页，没有公开文档。
 - 都是 GET `https://gateway-front-external.nio.com/moat/1100461/api/1/vehicle/{车辆编号}/…`，需要登录授权，参数 `origin_app_id` 和 `token_app_id` 为登录时用的 `1100518`，`account_id` 为用户编号，另有 `lang`、`region`、`hash_type=sha256`，不用签名：
   - `journey_merge/month_journeys?month=YYYY-MM`：当月的行程，取 `journey_id`、`start_time`、`end_time`（秒）、`trip_odometer`，没有耗电。2023 年 12 月以前返回 `invalid_param`（`invalid month`）。
-  - `journey_merge/{journey_id}`：一段行程，取 `start_soc` / `end_soc`、`start_dump_energy` / `end_dump_energy`（度）、`start_odo`、`trip_odometer`、`trip_eng`（整段用掉的度数）、`dri_eng_pct`（其中行驶占百分之几，其余是空调、座舱和电子设备）、`reg_eng_pct`（回收的电占行驶耗电的百分比）、`rapid_acceleration` / `rapid_deceleration` / `rapid_swerve`（急加速、急减速、急转弯次数），以及 `track[]` 的 `timestamp`、`speed`（km/h）、`power_consumption`（功率，kW，回收时为负），约 10 秒一个点。
+  - `journey_merge/{journey_id}`：一段行程，取 `start_soc` / `end_soc`、`start_dump_energy` / `end_dump_energy`（度）、`start_odo`、`trip_odometer`、`trip_eng`（整段用掉的度数）、`dri_eng_pct`（其中行驶占百分之几，其余是空调、座舱和电子设备）、`reg_eng_pct`（回收的电占行驶耗电的百分比）、`rapid_acceleration` / `rapid_deceleration` / `rapid_swerve`（急加速、急减速、急转弯次数），以及 `track[]` 的 `timestamp`、`speed`（km/h）、`power_consumption`（功率，kW，回收时为负）和 `latitude` / `longitude`（GCJ-02），约 10 秒一个点。
   - `month_detail?month=YYYY-MM`：月报，取 `daily[]` 的 `date`、`mileage`、`energy`（含停车耗电）。更早的月份也有。
 - 同一服务还有删除、合并行程等接口，登录授权只允许用于上面三个 GET。返回里的地址和轨迹不保存。
 - 下单约 2 分钟后行程结束，取结束时间最接近的一段和它的下一段；相差超过 45 分钟或停了一天以上就当作没有。结果存在 `vehicle_documents` 的 `swap_readings`，读到后不再查询；没有读到的，换电当天每小时、之后每天再查，14 天后放弃。当月的每日里程每天更新一次。
@@ -253,6 +253,14 @@ src/lib/nio-api-errors.ts 的错误类与映射：
   - `repair/maintenance-requirements-detail/{子订单号}/new`：取 `charge_detail` 的 `derate_amount`（权益抵扣）和 `coupon_deduction_amount`（卡券抵扣），`total` = 工时 + 物料 − 抵扣。
 - 同一服务还有修改、取消订单、确认维修和付款等接口，登录授权只允许用于上面两个 GET。
 - 只读已完成的订单，读到后不再查询；没有金额的每天再试一次，最多 14 次。先于换电和行程读取，共用每秒一次、每轮 60 次的上限。结果存在 `vehicle_documents` 的 `maintenance_bills`，车主填写的存在 `maintenance_costs`，后者优先。
+
+### 3.7.7 行程的海拔（crates/nio-mated/src/terrain.rs）
+
+- 地形数据是欧盟和欧洲空间局的 Copernicus GLO-90，放在亚马逊的公开数据里，不需要登录：GET `https://copernicus-dem-90m.s3.amazonaws.com/{名称}/{名称}.tif`，名称为 `Copernicus_DSM_COG_30_N36_00_E117_00_DEM` 这样的西南角经纬度，每块一度见方。没有陆地的一块返回 404，海拔当作 0。
+- 只取文件开头的 2 MB，用其中 600 × 600 的一层（约 185 米一格），转成分米后存在数据目录的 `terrain/`，每块只下载一次。请求只说明是哪一块，不含路线、账号和车辆信息。`NIO_PLACE_NAMES=0` 时不下载。
+- 只算本机也记录到的行程（起止都相差 10 分钟以内）。轨迹在本机转成 WGS-84 后查海拔，只保存爬升、下降、最低和最高海拔，不保存位置。轨迹短于里程的八成时不算。下载失败时一小时后再试。
+- 数据是地面的高度，不是路面的：0.7 公里以内的低谷当作桥填平；再按附近 1 公里的最高车速限制坡度（80 km/h 以上 3%，60 以上 4%，40 以上 6%，其余 8%），地面比这样的路高出 10 米以上的一段当作隧道，两端连成直线。10 米以下的起伏不计。这些数值用山区高速的真实行程试出来，让爬升和同一段的耗电最吻合。
+- 数据来源须注明：produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
 
 ### 3.8 库存监控（scripts/stock-watch.ts）
 
