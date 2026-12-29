@@ -275,6 +275,7 @@ mod tests {
                 image: None,
             }],
             vehicle_id: Some("v1".into()),
+            brand: Default::default(),
             last_renewed_at: None,
         };
         let payload = encrypt_electron(&serde_json::to_string(&login).unwrap(), &key).unwrap();

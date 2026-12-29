@@ -14,7 +14,7 @@ pub use crypto::{
 };
 pub use session::{
     connect_login, decode_uri_component, derive_profile, image_version, parse_web_login,
-    random_device_id, random_uuid, sha256_hex, vehicle_key, NioCar, SavedLogin, WebLogin,
+    random_device_id, random_uuid, sha256_hex, vehicle_key, Brand, NioCar, SavedLogin, WebLogin,
 };
 pub use session_machine::{AccountStatus, SessionMachine, BACKOFF_MS, CHECK_MS, LEAD_MS};
 pub use store::{

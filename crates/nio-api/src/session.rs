@@ -154,6 +154,7 @@ impl SessionCore {
                 "restored": self.restored,
                 "alerts": self.alerts,
                 "workspaceKey": self.workspace_key(),
+                "brand": login.brand,
                 "vehicles": self.vehicles_json(),
             })
         });

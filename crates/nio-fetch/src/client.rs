@@ -1,5 +1,5 @@
 use crate::errors::{classify_session_response, NioError, NioErrorKind};
-use crate::urls::{signed_vehicle_get, APP_VERSION};
+use crate::urls::{signed_onvo_get, signed_vehicle_get, APP_VERSION, ONVO_USER_AGENT};
 use crate::whitelist::{allowed_route, RouteKind};
 use nio_auth::{SavedLogin, SessionMachine, WebLogin};
 use serde_json::Value;
@@ -123,7 +123,16 @@ impl<T: Transport> SessionClient<'_, T> {
             "Authorization".to_string(),
             format!("Bearer {}", login.token),
         );
-        let target = if route == RouteKind::Vehicle {
+        let target = if route == RouteKind::Vehicle && login.brand == nio_auth::Brand::Onvo {
+            out.insert(
+                "Accept".to_string(),
+                "application/json,text/json,text/plain".to_string(),
+            );
+            out.insert("Accept-Language".to_string(), "zh-CN".to_string());
+            out.insert("User-Agent".to_string(), ONVO_USER_AGENT.to_string());
+            signed_onvo_get(input, &login.token, &login.device_id, now_ms)
+                .map_err(NioError::generic)?
+        } else if route == RouteKind::Vehicle {
             out.insert(
                 "Accept".to_string(),
                 "application/json,text/json,text/plain".to_string(),
