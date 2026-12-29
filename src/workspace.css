@@ -48,13 +48,10 @@ html.embedded { color-scheme: light; }
 .workspace select { appearance: none; padding-right: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5' fill='none' stroke='%237b8394' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; background-size: 14px; }
 .workspace :is(input, select, textarea)::placeholder { color: color-mix(in srgb, var(--muted) 75%, transparent); }
 /* 展开箭头全站一种，代替浏览器自带的三角 */
-.workspace :is(.vehicle-poll-details, .api-form details, .temp-table, .stat-table, .fuel-edit, .runtime-log-embedded details) > summary { width: fit-content; list-style: none; cursor: pointer; }
+.workspace :is(.vehicle-poll-details, .api-form details, .stat-table, .fuel-edit, .runtime-log-embedded details) > summary { width: fit-content; list-style: none; cursor: pointer; }
 .workspace summary::-webkit-details-marker { display: none; }
-.workspace :is(.vehicle-poll-details, .api-form details, .temp-table, .stat-table, .fuel-edit, .runtime-log-embedded details) > summary::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; display: inline-block; margin: 0 9px 2px 2px; opacity: .7; transform: rotate(-45deg); }
-.workspace :is(.vehicle-poll-details, .api-form details, .temp-table, .stat-table, .fuel-edit, .runtime-log-embedded details)[open] > summary::before { margin-bottom: 4px; transform: rotate(45deg); }
-.workspace :is(.mini-chart-date-input, .mini-chart-day-btn) { min-height: 28px; padding: 0 8px; border-color: var(--stroke); font-size: 12px; }
-.workspace .mini-chart-dates { display: flex; flex: 1 0 100%; gap: 6px; }
-.workspace .mini-chart-day-btn.active { border-color: transparent; background: var(--blue-soft); color: var(--blue-strong); font-weight: 600; }
+.workspace :is(.vehicle-poll-details, .api-form details, .stat-table, .fuel-edit, .runtime-log-embedded details) > summary::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; display: inline-block; margin: 0 9px 2px 2px; opacity: .7; transform: rotate(-45deg); }
+.workspace :is(.vehicle-poll-details, .api-form details, .stat-table, .fuel-edit, .runtime-log-embedded details)[open] > summary::before { margin-bottom: 4px; transform: rotate(45deg); }
 /* 上一月、下一月 */
 .workspace .step-btn { display: grid; flex: none; place-items: center; width: var(--control-height); height: var(--control-height); padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-2); cursor: pointer; }
 .workspace .step-btn::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; width: 7px; height: 7px; margin-left: -3px; transform: rotate(-45deg); }
@@ -64,7 +61,7 @@ html.embedded { color-scheme: light; }
 .workspace .btn.primary { color: white; background: var(--blue); border-color: transparent; }
 .workspace .btn.primary:hover:not(:disabled) { background: var(--blue); }
 .workspace .btn:disabled { cursor: default; opacity: .55; }
-.workspace :is(.dash-card,.panel,.trend-drawer,.swap-section-toggle,.vehicle-hero,.mini-chart) { background: var(--card); box-shadow: none; border: 1px solid var(--stroke); border-radius: var(--radius-card); backdrop-filter: none; }
+.workspace :is(.dash-card,.panel,.trend-drawer,.swap-section-toggle,.vehicle-hero) { background: var(--card); box-shadow: none; border: 1px solid var(--stroke); border-radius: var(--radius-card); backdrop-filter: none; }
 .workspace .dash-card:hover { transform: none; box-shadow: none; border-color: var(--stroke-strong); }
 .workspace .dash-grid { grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 14px; }
 .workspace .dash-card { min-width: 0; min-height: 0; }
@@ -163,11 +160,8 @@ html.embedded { color-scheme: light; }
   .embedded .workspace :is(.sync-hub-panel :is(input:not([type=checkbox]), select), input:is(:not([type]), [type=text], [type=password], [type=number], [type=url]), textarea) { font-size: 16px; }
   .workspace .checkin-switch { min-height: 44px; }
   .workspace .photo-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .workspace .trend-grid { grid-template-columns: minmax(0,1fr); }
-  .workspace .mini-chart { min-width: 0; }
 }
 @media (max-width: 1180px) {
-  .desktop .workspace .trend-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (hover: hover) and (pointer: fine) {
   .workspace .btn:enabled:hover { filter: brightness(.95); }
@@ -334,7 +328,7 @@ html.embedded { color-scheme: light; }
 }
 
 /* 统计总览。补能配色在浅色与深色卡片上都通过了色觉差异检查 */
-.statistics { display: grid; gap: 14px; --stat-charge: #00a3a3; --stat-swap: #b45309; --stat-service: #7c3aed; --stat-parking: #6b7280; --stat-battery: #2563eb; --stat-insurance: #be185d; --stat-other: #4d7c0f; }
+.statistics { display: grid; gap: 14px; --stat-charge: #00a3a3; --stat-swap: #b45309; --stat-service: #7c3aed; --stat-parking: #6b7280; --stat-battery: #2563eb; --stat-insurance: #be185d; --stat-other: #4d7c0f; --stat-before: #b3b8c2; --temp-outside: #2563eb; --temp-inside: #c2410c; }
 .statistics h2 { margin: 0; font-size: var(--card-title-size); font-weight: 600; }
 .stat-note { font-size: 12px; color: var(--muted); }
 .stat-notes:empty { display: none; }
@@ -378,6 +372,9 @@ html.embedded { color-scheme: light; }
 .maintenance form input { width: 120px; }
 .maintenance form .problem { flex-basis: 100%; margin: 0; padding: 0; background: none; border: 0; text-align: right; font-size: 12px; }
 .tone-drive { background: var(--blue); }
+.tone-before { background: var(--stat-before); }
+.trend-figure { margin: 6px 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.trend-figure strong { font-size: 22px; font-weight: 600; line-height: 1.4; letter-spacing: -.015em; font-variant-numeric: proportional-nums; }
 .stat-plot { position: relative; margin-top: 28px; padding-left: 44px; }
 .stat-axis { position: absolute; inset: 0 0 24px; }
 .stat-axis span { position: absolute; left: 0; right: 0; height: 0; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
@@ -387,15 +384,21 @@ html.embedded { color-scheme: light; }
 .stat-column:hover { background: var(--hover); }
 .stat-stack { position: relative; height: 180px; display: flex; flex-direction: column-reverse; align-items: center; gap: 2px; }
 .stat-stack i { width: min(24px, 70%); min-height: 2px; flex: none; }
+/* 去年同月和今年并排，中间留 2px */
+.stat-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.stat-pair i { width: min(14px, 85%); }
+.stat-pair .stat-stack:first-child { align-items: flex-end; }
+.stat-pair .stat-stack:last-child { align-items: flex-start; }
 .stat-stack i:last-child { border-radius: 4px 4px 0 0; }
 .stat-stack b { position: absolute; margin-bottom: 3px; padding: 0 3px; line-height: 1.2; background: var(--card); font-size: 11px; font-weight: 600; }
+.stat-pair b { left: calc(min(14px, 85%) / 2); transform: translateX(-50%); }
 .stat-label { display: block; height: 24px; line-height: 24px; text-align: center; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .stat-tip { position: absolute; z-index: 2; bottom: calc(100% - 40px); left: 50%; transform: translateX(-50%); display: none; gap: 4px; padding: 8px 12px; font-size: 12px; color: var(--muted); white-space: nowrap; pointer-events: none; background: var(--card-solid); border: 1px solid var(--stroke-strong); border-radius: var(--radius-control); box-shadow: var(--shadow); }
 .stat-column:first-child .stat-tip { left: 0; transform: none; }
 .stat-column:last-child .stat-tip { left: auto; right: 0; transform: none; }
 .dense .stat-label { display: flex; justify-content: center; }
-.dense .stat-column:nth-child(-n+8) .stat-tip { left: 0; transform: none; }
-.dense .stat-column:nth-last-child(-n+8) .stat-tip { left: auto; right: 0; transform: none; }
+.stat-column.from-left .stat-tip { left: 0; transform: none; }
+.stat-column.from-right .stat-tip { left: auto; right: 0; transform: none; }
 .stat-column:is(:hover, :focus-visible) .stat-tip { display: grid; }
 .stat-tip em { font-style: normal; }
 .stat-tip span { display: flex; align-items: center; gap: 6px; }
@@ -434,35 +437,29 @@ html.embedded { color-scheme: light; }
 .hour-chart { display: grid; grid-template-columns: repeat(24, 1fr); grid-template-rows: 80px auto; gap: 4px 2px; align-items: end; font-size: 11px; color: var(--muted); }
 .hour-chart i { grid-row: 1; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--stat-charge); }
 .hour-chart span { grid-row: 2; }
-.temperatures { margin-top: 14px; --temp-outside: #2563eb; --temp-inside: #c2410c; }
-.temperatures .stat-legend { margin-top: 10px; }
-.temp-chart { margin: 18px 14px 12px 40px; }
-.temp-plot { position: relative; height: 240px; touch-action: pan-y; }
-.temp-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.temp-plot :is(line, polyline) { fill: none; stroke: var(--stroke); vector-effect: non-scaling-stroke; }
-.temp-plot polyline { stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.temp-plot line.temp-cross { stroke: var(--stroke-strong); }
-polyline.temp-outside { stroke: var(--temp-outside); }
-polyline.temp-inside { stroke: var(--temp-inside); }
-i.temp-outside { background: var(--temp-outside); }
-i.temp-inside { background: var(--temp-inside); }
-.temp-plot > i { position: absolute; width: 6px; height: 6px; margin: -3px; border-radius: 50%; pointer-events: none; }
-.temp-plot > i.active { width: 10px; height: 10px; margin: -5px; box-shadow: 0 0 0 2px var(--card); }
-.temp-y, .temp-x span { position: absolute; font-size: 11px; color: var(--muted); white-space: nowrap; }
-.temp-y { left: -40px; transform: translateY(-50%); }
-.temp-x { position: relative; height: 18px; margin-top: 8px; }
-.temp-x span { transform: translateX(-50%); }
-.temp-tip { position: absolute; z-index: 2; top: 6px; display: grid; gap: 4px; padding: 8px 12px; transform: translateX(12px); font-size: 12px; color: var(--muted); white-space: nowrap; pointer-events: none; background: var(--card-solid); border: 1px solid var(--stroke-strong); border-radius: var(--radius-control); box-shadow: var(--shadow); }
-.temp-tip.left { transform: translateX(calc(-100% - 12px)); }
-.temp-tip em { font-style: normal; }
-.temp-tip span { display: flex; align-items: center; gap: 6px; }
-.temp-tip span i { width: 10px; height: 3px; border-radius: 2px; }
-.temp-tip strong { color: var(--text); }
-.temp-table { margin-top: 12px; font-size: 13px; }
-.temp-table summary { cursor: pointer; }
-.temp-table > div { max-height: 320px; margin-top: 8px; overflow: auto; }
-.temp-table table { width: 100%; border-collapse: collapse; }
-.temperatures .temp-table :is(th, td) { padding: 7px 8px 7px 0; border-top: 1px solid var(--stroke); text-align: left; font-weight: 400; white-space: nowrap; }
+.trends .stat-legend { flex-wrap: wrap; margin-top: 4px; }
+.trends .stat-chart .empty-state { padding: 40px 16px; }
+/* 随时间变化的折线，颜色由 --line 给出 */
+.history-chart { margin: 26px 0 12px 44px; }
+.history-plot { position: relative; height: 180px; touch-action: pan-y; }
+.history-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.history-plot :is(line, polyline) { fill: none; stroke: var(--stroke); vector-effect: non-scaling-stroke; }
+.history-plot polyline { stroke: var(--line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.history-plot line.history-cross { stroke: var(--stroke-strong); }
+.history-plot > i { position: absolute; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--line); pointer-events: none; }
+.history-plot > i.active { width: 10px; height: 10px; margin: -5px; box-shadow: 0 0 0 2px var(--card); }
+.history-y, .history-x span { position: absolute; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.history-y { left: -44px; transform: translateY(-50%); }
+.history-x { position: relative; height: 18px; margin-top: 8px; }
+.history-x span { transform: translateX(-50%); }
+/* 手机上放不下十二个月份，隔一个写一个 */
+@media (max-width: 520px) { .close > .stat-column:nth-last-child(even) .stat-label, .history-x.close span:nth-last-child(even) { visibility: hidden; } }
+.history-tip { position: absolute; z-index: 2; top: 6px; display: grid; gap: 4px; padding: 8px 12px; transform: translateX(12px); font-size: 12px; color: var(--muted); white-space: nowrap; pointer-events: none; background: var(--card-solid); border: 1px solid var(--stroke-strong); border-radius: var(--radius-control); box-shadow: var(--shadow); }
+.history-tip.left { transform: translateX(calc(-100% - 12px)); }
+.history-tip em { font-style: normal; }
+.history-tip span { display: flex; align-items: center; gap: 6px; }
+.history-tip span i { width: 10px; height: 3px; border-radius: 2px; background: var(--line); }
+.history-tip strong { color: var(--text); }
 .tracks { margin-bottom: 14px; }
 .tracks .stat-legend { flex-wrap: wrap; margin-top: 10px; }
 .places-map { height: 380px; margin-top: 12px; border-radius: var(--radius-block); z-index: 0; }
@@ -599,8 +596,7 @@ i.temp-inside { background: var(--temp-inside); }
 .statistics :is(th, td) { padding: 6px 10px; text-align: right; font-weight: 400; border-bottom: 1px solid var(--stroke); }
 .statistics th:first-child { text-align: left; }
 @media (prefers-color-scheme: dark) {
-  html.desktop .temperatures { --temp-outside: #5b8def; --temp-inside: #d9772f; }
-  html.desktop .statistics { --stat-charge: #1fa8a3; --stat-swap: #c9742a; --stat-service: #8b6cf0; --stat-parking: #8b93a1; --stat-battery: #5b8def; --stat-insurance: #e0679f; --stat-other: #86a94a; }
+  html.desktop .statistics { --stat-charge: #1fa8a3; --stat-swap: #c9742a; --stat-service: #8b6cf0; --stat-parking: #8b93a1; --stat-battery: #5b8def; --stat-insurance: #e0679f; --stat-other: #86a94a; --stat-before: #5b5f68; --temp-outside: #5b8def; --temp-inside: #d9772f; }
 }
 
 /* 应用更新 */
@@ -618,7 +614,7 @@ i.temp-inside { background: var(--temp-inside); }
 /* 手机上的小控件。放在最后，才能盖过前面的尺寸 */
 @media (max-width: 780px) {
   .workspace :is(.timeline-preset, .order-type-chip) { min-height: 36px; padding-inline: 11px; }
-  .workspace :is(.mini-chart-date-input, .mini-chart-day-btn, .adjust-tab, .adjust-mini) { min-height: 36px; }
+  .workspace :is(.adjust-tab, .adjust-mini) { min-height: 36px; }
   .workspace .timeline-date-field input { min-height: 36px; }
   .workspace .timeline-filters-row { gap: 6px; }
   /* 车门卡片放不下开关数量，下面的色块已经标出 */

@@ -5,7 +5,7 @@ import { mapCoordsFromGcj02 } from "./lib/gcj02";
 import { knownPlaceName } from "./lib/geocode-cache";
 import { workspaceKey } from "./lib/local-api";
 import {
-  fetchChangeData, fetchCheckinData, fetchDailyData, fetchDailyHistory, fetchJourneyData,
+  fetchChangeData, fetchCheckinData, fetchDailyData, fetchJourneyData,
   fetchJourneyHistory, fetchPowerData, fetchServerHistory, fetchVehicleData,
   loadChangeFetchMeta, loadCheckinFetchMeta, loadFetchMeta, triggerServerFetch,
   triggerServerFetchChange, triggerServerFetchCheckin, triggerServerFetchVehicle,
@@ -32,8 +32,7 @@ const Orders = part(() => import("./components/SwapHistory").then(m => m.SwapHis
 const Swaps = part(() => import("./components/SwapArchivePage").then(m => m.SwapArchivePage));
 const Maintenance = part(() => import("./components/MaintenanceRecords").then(m => m.MaintenanceRecords));
 const Statistics = part(() => import("./components/Statistics").then(m => m.Statistics));
-const Trends = part(() => import("./components/TrendCharts").then(m => m.TrendCharts));
-const Temperatures = part(() => import("./components/TemperatureHistory").then(m => m.TemperatureHistory));
+const Trends = part(() => import("./components/TrendsPage").then(m => m.TrendsPage));
 const Battery = part(() => import("./components/BatteryPage").then(m => m.BatteryPage));
 const Places = part(() => import("./components/PlacesPage").then(m => m.PlacesPage));
 const Journeys = part(() => import("./components/JourneysPage").then(m => m.JourneysPage));
@@ -44,7 +43,7 @@ const Tasks = part(() => import("./components/TaskPanel").then(m => m.TaskPanel)
 /** 每个页面用到的部件，和数据同时下载 */
 const parts: Record<Section, { ready: () => Promise<void> }[]> = {
   dispatch: [DispatchView], details: [Hero, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys],
-  orders: [Orders, Maintenance], swaps: [Swaps], battery: [Battery], stats: [Statistics], trends: [Trends, Temperatures],
+  orders: [Orders, Maintenance], swaps: [Swaps], battery: [Battery], stats: [Statistics], trends: [Trends],
   achievements: [Achievements], checkin: [Settings], tasks: [Tasks], stock: [Settings], sync: [Settings], account: [Settings],
   app: [AppUpdate],
 };
@@ -65,19 +64,17 @@ export function refreshTarget(section: Section | "home"): SyncTarget | null {
 async function readSection(section: Section) {
   const details = section === "details";
   const trips = section === "trips";
-  const trends = section === "trends";
   const sync = section === "sync";
   const timeline = section === "timeline";
   const checkin = section === "checkin" || section === "account" || sync;
-  const [vehicle, meta, history, journey, journeys, daily, days, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model, drives, maintenance] = await Promise.all([
+  const [vehicle, meta, history, journey, journeys, daily, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model, drives, maintenance] = await Promise.all([
     details || trips ? fetchVehicleData() : null,
     details || sync ? loadFetchMeta() : null,
-    trips || trends ? fetchServerHistory() : null,
+    trips ? fetchServerHistory() : null,
     details ? fetchJourneyData() : null,
     trips ? fetchJourneyHistory() : [],
     details ? fetchDailyData() : null,
-    trends ? fetchDailyHistory() : {},
-    details || trends ? fetchPowerData() : null,
+    details ? fetchPowerData() : null,
     section === "orders" ? fetchChangeData() : null,
     section === "orders" || sync ? loadChangeFetchMeta() : null,
     details || checkin ? fetchCheckinData() : null,
@@ -91,7 +88,7 @@ async function readSection(section: Section) {
     section === "orders" ? fetchMaintenance() : [],
   ]);
   const recorded = recordedTrips(drives, vehicle?.data?.status?.exterior_status?.mileage);
-  return { vehicle, meta, history, journeys, days,
+  return { vehicle, meta, history, journeys,
     // 填写了接口时以蔚来的数据为准，读取失败也显示原因
     journey: journey?.journey || journey?.error ? journey : recorded.journey,
     daily: daily ?? recorded.daily,
@@ -213,8 +210,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
     {section === "places" && data && <Places stamp={data} />}
     {section === "swaps" && data && <Swaps stamp={data} />}
     {section === "battery" && data && <Battery stamp={data} />}
-    {section === "trends" && data && <Trends history={data.history ?? []} dailyHistory={data.days} power={data.power} />}
-    {section === "trends" && data && <Temperatures stamp={data} />}
+    {section === "trends" && data && <Trends stamp={data} />}
     {section === "app" && data && <AppUpdate />}
     {section === "tasks" && data && <Tasks onOpenLog={() => navigate("sync", "log")} />}
     {isOrders && data && <>

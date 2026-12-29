@@ -1,4 +1,4 @@
-//! Inside and outside temperature over time.
+//! Inside and outside temperature and the battery level over time.
 
 use nio_core::{local_day_key, VehicleLogPosition, DAY_MS, SHANGHAI_OFFSET_MS};
 use serde::Serialize;
@@ -17,6 +17,7 @@ pub struct TemperatureSample {
     pub at: i64,
     pub outside: Option<f64>,
     pub inside: Option<f64>,
+    pub soc: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -34,6 +35,7 @@ pub struct TemperatureDay {
     pub day: String,
     pub outside: Option<TemperatureSpan>,
     pub inside: Option<TemperatureSpan>,
+    pub soc: Option<TemperatureSpan>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -64,21 +66,23 @@ impl Store {
         now: i64,
     ) -> Result<TemperatureHistory> {
         let positions = self.read_positions(profile, vehicle_id)?;
-        let known =
-            |pos: &&VehicleLogPosition| pos.outside_temp.is_some() || pos.inside_temp.is_some();
+        let known = |pos: &&VehicleLogPosition| {
+            pos.outside_temp.is_some() || pos.inside_temp.is_some() || pos.soc.is_some()
+        };
         let positions: Vec<&VehicleLogPosition> = positions.iter().filter(known).collect();
         type Values = Vec<(f64, i64)>;
-        let mut days: BTreeMap<String, (Values, Values)> = BTreeMap::new();
+        let mut days: BTreeMap<String, (Values, Values, Values)> = BTreeMap::new();
         for (i, pos) in positions.iter().enumerate() {
             let gap = positions
                 .get(i + 1)
                 .map_or(MINUTE_MS, |next| next.ts - pos.ts);
             let weight = gap.clamp(MINUTE_MS, MAX_WEIGHT_MS);
-            let (outside, inside) = days
+            let (outside, inside, soc) = days
                 .entry(local_day_key(pos.ts, SHANGHAI_OFFSET_MS))
                 .or_default();
             outside.extend(pos.outside_temp.map(|value| (value, weight)));
             inside.extend(pos.inside_temp.map(|value| (value, weight)));
+            soc.extend(pos.soc.map(|value| (value, weight)));
         }
         Ok(TemperatureHistory {
             samples: positions
@@ -88,14 +92,16 @@ impl Store {
                     at: pos.ts,
                     outside: pos.outside_temp,
                     inside: pos.inside_temp,
+                    soc: pos.soc,
                 })
                 .collect(),
             days: days
                 .into_iter()
-                .map(|(day, (outside, inside))| TemperatureDay {
+                .map(|(day, (outside, inside, soc))| TemperatureDay {
                     day,
                     outside: span(&outside),
                     inside: span(&inside),
+                    soc: span(&soc),
                 })
                 .collect(),
         })

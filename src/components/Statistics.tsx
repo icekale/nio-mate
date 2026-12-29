@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import {
-  axisTicks, combineStatistics, groupPlaces, inPeriod, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type VehicleEntry,
+  combineStatistics, groupPlaces, inPeriod, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type VehicleEntry,
 } from "../lib/statistics";
 import { costReview, fuelSavings } from "../lib/cost";
 import { fixedPerKm } from "../lib/fixed-costs";
 import { lastDays, shanghaiToday } from "../lib/usage";
+import { ColumnChart } from "./ColumnChart";
 import { CostReview, Places } from "./CostReview";
 import { FixedCosts } from "./FixedCosts";
 import { FuelSavings } from "./FuelSavings";
@@ -19,50 +20,6 @@ const km = (value: number) => `${number(value)} km`;
 const dayName = (day: string) => `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
 
 const RECENT = { "7": "近 7 天", "30": "近 30 天" };
-
-interface Series { name: string; tone: "charge" | "swap" | "drive" | "battery"; values: number[] }
-
-function ColumnChart({ title, labels, series, format }: {
-  title: string; labels: string[]; series: Series[]; format: (value: number) => string;
-}) {
-  const totals = labels.map((_, i) => series.reduce((sum, item) => sum + item.values[i], 0));
-  const ticks = axisTicks(Math.max(...totals));
-  const top = ticks[ticks.length - 1];
-  const peak = totals.indexOf(Math.max(...totals));
-  return <figure className="stat-chart">
-    <figcaption>
-      <h2>{title}</h2>
-      {series.length > 1 && <ul className="stat-legend">
-        {series.map(item => <li key={item.name}><i className={"tone-" + item.tone} />{item.name}</li>)}
-      </ul>}
-    </figcaption>
-    <div className="stat-plot">
-      <div className="stat-axis" aria-hidden="true">
-        {ticks.map(tick => <span key={tick} style={{ bottom: `${tick / top * 100}%` }}>{number(tick)}</span>)}
-      </div>
-      <div className={"stat-columns" + (labels.length > 12 ? " dense" : "")} role="group" aria-label={title}>
-        {labels.map((label, i) => {
-          const parts = series.map(item => `${item.name} ${format(item.values[i])}`);
-          return <div key={label} className="stat-column" tabIndex={0} role="img" aria-label={`${label}：${parts.join("，")}`}>
-            <div className="stat-stack">
-              {totals[i] > 0 && (labels.length <= 6 || i === peak) &&
-                <b style={{ bottom: `${totals[i] / top * 100}%` }}>{number(totals[i])}</b>}
-              {series.map(item => item.values[i] > 0 &&
-                <i key={item.name} className={"tone-" + item.tone} style={{ height: `${item.values[i] / top * 100}%` }} />)}
-            </div>
-            <span className="stat-label">{labels.length <= 12 || (labels.length - 1 - i) % 5 === 0 ? label : ""}</span>
-            <div className="stat-tip" aria-hidden="true">
-              <em>{label}</em>
-              {series.map(item => <span key={item.name}>
-                <i className={"tone-" + item.tone} /><strong>{format(item.values[i])}</strong>{item.name}
-              </span>)}
-            </div>
-          </div>;
-        })}
-      </div>
-    </div>
-  </figure>;
-}
 
 export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; reload: () => Promise<void> }) {
   const [combined, setCombined] = useState(false);

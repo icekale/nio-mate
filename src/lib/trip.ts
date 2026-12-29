@@ -50,9 +50,6 @@ export interface JourneyHistoryItem {
   end: { lat: number; lng: number; label?: string };
 }
 
-/** YYYY-MM-DD → 当天最后一次 daily_data */
-export type DailyHistory = Record<string, { daily_mileage: number; mileage?: number; at: number }>;
-
 export function isJourneyFile(raw: unknown): raw is JourneyFile {
   return Boolean(raw) && typeof raw === "object" && typeof (raw as JourneyFile).at === "number";
 }
