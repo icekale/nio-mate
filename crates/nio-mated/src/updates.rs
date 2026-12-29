@@ -56,7 +56,7 @@ fn write(data_dir: &Path, saved: &Saved) -> Result<(), String> {
     nio_auth::write_private_atomic(&file(data_dir), &bytes).map_err(|err| err.to_string())
 }
 
-fn on_mac() -> bool {
+pub(crate) fn on_mac() -> bool {
     std::env::var("NIO_APP_MODE").ok().as_deref() == Some("desktop")
 }
 

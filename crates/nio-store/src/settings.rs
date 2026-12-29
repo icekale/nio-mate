@@ -195,21 +195,33 @@ impl Store {
         if (next.usable_kwh, &next.capacity_changes)
             != (existing.usable_kwh, &existing.capacity_changes)
         {
-            self.rebuild_derived(profile, vehicle_id)?;
-            self.sync_energy_from_positions(profile, vehicle_id, None, now)?;
-            self.sync_swap_orders_from_db(profile, vehicle_id, now)?;
+            self.apply_capacity(profile, vehicle_id, now)?;
         }
         Ok(next)
     }
 
+    /// Works out again what every drive, charge and swap took.
+    pub(crate) fn apply_capacity(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<()> {
+        self.rebuild_derived(profile, vehicle_id)?;
+        self.sync_energy_from_positions(profile, vehicle_id, None, now)?;
+        self.sync_swap_orders_from_db(profile, vehicle_id, now)?;
+        Ok(())
+    }
+
+    /// What NIO's trips say about the battery; as entered for the time before the first of them.
     pub(crate) fn read_capacity(&self, profile: &str, vehicle_id: &str) -> Result<Capacity> {
         let settings = self.read_car_settings(profile, vehicle_id)?;
         let usable = settings.usable_kwh.filter(|kwh| *kwh > 0.0);
-        let changes = settings.capacity_changes.iter();
+        let measured = self.measured_capacity(profile, vehicle_id)?;
+        let first = measured.first().map_or(i64::MAX, |(from, _)| *from);
+        let entered = settings.capacity_changes.iter();
+        let entered =
+            entered.filter_map(|change| Some((day_start(&change.from)?, change.usable_kwh)));
         Ok(Capacity {
             base: usable.unwrap_or(DEFAULT_USABLE_KWH),
-            changes: changes
-                .filter_map(|change| Some((day_start(&change.from)?, change.usable_kwh)))
+            changes: entered
+                .filter(|(from, _)| *from < first)
+                .chain(measured)
                 .collect(),
         })
     }

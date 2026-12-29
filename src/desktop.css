@@ -82,6 +82,7 @@ html.desktop {
 .vehicle-scene progress { display: block; width: 100%; height: 6px; border-radius: 5px; appearance: none; overflow: hidden; }
 .vehicle-scene progress::-webkit-progress-bar { background: var(--stroke); }
 .vehicle-scene progress::-webkit-progress-value { background: var(--charge); border-radius: 5px; }
+.overview .import-card { margin-top: 20px; }
 .vehicle-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 26px; }
 .vehicle-groups h3 { margin: 0 0 9px 3px; font-size: 14px; font-weight: 600; }
 .vehicle-groups dl { background: var(--group); box-shadow: 0 0 0 1px var(--stroke), 0 1px 3px rgb(0 0 0 / 3%); border-radius: var(--radius-block); padding: 0 16px; margin: 0; }

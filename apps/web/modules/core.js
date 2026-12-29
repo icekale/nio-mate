@@ -311,6 +311,25 @@ export function driveSpeeds(positions) {
   });
 }
 
+const leftText = seconds => seconds === null ? '正在统计数量' : seconds < 60 ? '还要不到 1 分钟'
+  : '大约还要 ' + (seconds < 3570 ? Math.round(seconds / 60) + ' 分钟' : Math.round(seconds / 1800) / 2 + ' 小时');
+
+/** 首次使用时导入以前的记录：剩余时间、说明和每一步的进度；都读完了为 null */
+export function importView(progress) {
+  if (!progress) return null;
+  const { orders, months, lists, tripsRead, trips, secondsLeft, keepOpen } = progress;
+  const left = [orders, months, lists, 1];
+  const current = left.findIndex(count => count > 0);
+  return {
+    left: leftText(secondsLeft),
+    note: '已经导入的可以先看。' + (keepOpen ? 'Mac 版需要保持打开，关掉后下次接着导入。' : ''),
+    steps: ['换电、维保等订单', '每天的里程和耗电', '每段行程的时间和里程', '每段行程的耗电，并推算以前的充电'].map((name, i) => ({
+      name, state: i < current ? '已完成' : i > current ? '等待中' : i === 3 ? tripsRead.toLocaleString('zh-CN') + ' / ' + trips.toLocaleString('zh-CN') : '正在读取',
+    })),
+    share: current === 3 && trips ? tripsRead / trips : null,
+  };
+}
+
 /** 里程表读数比采样点连线更接近实际里程 */
 export function drivenKm(drive) {
   const odometer = drive.endMileage != null && drive.startMileage != null ? drive.endMileage - drive.startMileage : 0;

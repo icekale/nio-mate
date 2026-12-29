@@ -4,6 +4,8 @@ import { localFetch } from "./local-api";
 export interface MonthStatistics {
   month: string;
   chargeCount: number;
+  /** `chargeCount` 里按前后两段行程的电量推算的，没有花费；旧版服务器没有 */
+  chargeEstimatedCount?: number;
   chargeEnergyKwh: number;
   chargeCost: number;
   swapCount: number;
@@ -29,6 +31,8 @@ export interface MonthStatistics {
 export interface DayStatistics {
   day: string;
   chargeCount: number;
+  /** `chargeCount` 里按前后两段行程的电量推算的，没有花费；旧版服务器没有 */
+  chargeEstimatedCount?: number;
   chargeEnergyKwh: number;
   swapCount: number;
   energyCost: number;
@@ -56,11 +60,13 @@ export const inPeriod = (day: string, period: Period) => period === null
   || (typeof period === "string" ? day.startsWith(period) : day >= period.first && day <= period.last);
 
 export interface VehicleStatistics {
-  /** 本应用从哪天开始记录。更早的行程来自蔚来，更早的充电没有记录；旧版服务器没有 */
+  /** 本应用从哪天开始记录。更早的行程来自蔚来，更早的充电没有花费；旧版服务器没有 */
   recordedSince?: string | null;
+  /** 从哪天起知道每次充电，包括推算的；旧版服务器没有 */
+  chargesSince?: string | null;
   months: MonthStatistics[];
   days: DayStatistics[];
-  /** 每次充电和换电，旧的在前 */
+  /** 每次有记录的充电和换电，旧的在前；不含推算的充电 */
   bills: EnergyBill[];
   /** 已完成的维保，新的在前 */
   maintenance: MaintenanceRecord[];
@@ -159,6 +165,7 @@ export function combineStatistics(all: VehicleStatistics[]): VehicleStatistics {
     days.set(row.day, entry ? {
       day: row.day,
       chargeCount: entry.chargeCount + row.chargeCount,
+      chargeEstimatedCount: (entry.chargeEstimatedCount ?? 0) + (row.chargeEstimatedCount ?? 0),
       chargeEnergyKwh: entry.chargeEnergyKwh + row.chargeEnergyKwh,
       swapCount: entry.swapCount + row.swapCount,
       energyCost: entry.energyCost + row.energyCost,
@@ -174,6 +181,7 @@ export function combineStatistics(all: VehicleStatistics[]): VehicleStatistics {
   return {
     // 每辆车都开始记录之后，合计才是完整的
     recordedSince: all.flatMap(stats => stats.recordedSince ?? []).sort().pop() ?? null,
+    chargesSince: all.flatMap(stats => stats.chargesSince ?? []).sort().pop() ?? null,
     months: [...new Set(months.map(row => row.month))].sort()
       .map(month => ({ ...merge(month, months.filter(row => row.month === month)), odometerStartKm: null, odometerEndKm: null })),
     days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)),
@@ -199,6 +207,7 @@ function merge(month: string, rows: MonthStatistics[]): MonthStatistics {
   return {
     month,
     chargeCount: sum(row => row.chargeCount),
+    chargeEstimatedCount: sum(row => row.chargeEstimatedCount ?? 0),
     chargeEnergyKwh: sum(row => row.chargeEnergyKwh),
     chargeCost: sum(row => row.chargeCost),
     swapCount: sum(row => row.swapCount),

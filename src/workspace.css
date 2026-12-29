@@ -337,6 +337,9 @@ html.embedded { color-scheme: light; }
 .statistics { display: grid; gap: 14px; --stat-charge: #00a3a3; --stat-swap: #b45309; --stat-service: #7c3aed; --stat-parking: #6b7280; --stat-battery: #2563eb; --stat-insurance: #be185d; --stat-other: #4d7c0f; }
 .statistics h2 { margin: 0; font-size: var(--card-title-size); font-weight: 600; }
 .stat-note { font-size: 12px; color: var(--muted); }
+.stat-notes:empty { display: none; }
+.stat-notes p { margin: 0; }
+.stat-notes p + p { margin-top: 4px; }
 .stat-tiles { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .stat-tiles > div, .stat-chart, .stat-table { background: var(--card); border: 1px solid var(--stroke); border-radius: var(--radius-card); }
 .stat-tiles > div { padding: 14px 16px; }

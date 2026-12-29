@@ -7,6 +7,7 @@ import {
   fmtNumber,
   fmtSocChange,
   groupTimelineByDay,
+  isEstimated,
   kindLabel,
   parkedLoss,
   parkedLossPerDay,
@@ -68,6 +69,12 @@ function detailRows(item: TimelineItem): Array<[string, string]> {
     if (daily !== null) rows.push(["平均每天掉电", fmtNumber(daily, 1, "%")]);
     rows.push(["续航变化", `${fmtNumber(parked.startRangeKm, 0, " km")} → ${fmtNumber(parked.endRangeKm, 0, " km")}`]);
     if (parked.guarded !== null) rows.push(["守卫模式", parked.guarded ? "期间开启过" : "未开启"]);
+  }
+  if (item.session && isEstimated(item.session)) {
+    const session = item.session;
+    return [["上一段行程结束", new Date(item.startAt).toLocaleString("zh-CN")], ["下一段行程开始", item.endAt ? new Date(item.endAt).toLocaleString("zh-CN") : "未知"],
+      ["电量", fmtNumber(session.energyKwh, 1, " kWh")], ["电量变化", fmtSocChange(session.startSoc, session.endSoc)],
+      ["数据来源", "蔚来的行程记录。中间没开车的几次充电算作一次，没有地点和花费"]];
   }
   if (item.session) {
     const session = item.session;

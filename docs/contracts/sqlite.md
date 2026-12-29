@@ -125,8 +125,8 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | `geofence_rules` | 围栏的分时电价与停车规则 | PK (`geofence_id`) | — |
 | `drive_labels` | 手动设置的行程分类与备注 | PK (`drive_id`) | — |
 | `drive_rules` | 行程自动分类规则 | PK (`profile`, `vehicle_id`) | — |
-| `vehicle_documents` | 车主为一辆车填写的内容，每项一份 JSON：`parking_spot`（车位）、`journeys`（旅途）、`fixed_costs`（提车日期、固定支出与用来对比的油车）、`place_names`（后台查询到的停车地点名称）、`swap_stations`（换电站的位置，WGS-84；`manual` 为车主标的，没有坐标表示蔚来充电地图没有收录，30 天后再查）、`swap_readings`（换电前后的电量和度数、每天的里程和耗电，来自蔚来的行程记录，不含位置；没有读到的记下查询时间）、`trip_months`（各月的行程列表是什么时候读的，以及最早那个版本的安装时间）、`releases`（软件版本的名称和发布时间；`name` 为 `null` 表示蔚来没有查到，一天后再查）、`drive_joins`（合并的行程：后一段的开始时间，重算 `drives` 时应用） | PK (`profile`, `vehicle_id`, `name`) | 无 |
-| `trip_energy` | 蔚来的行程记录，包括本应用安装以前的：起止时间、里程，`reading` 为耗电、回收、急加速等次数和各档车速的里程与度数，以及爬升和海拔（JSON，字段见 http-api.md 的 `/api/trip-energy`），不含位置。`read_at` 为空表示没有打开（5 km 以下和较早的行程不打开）；有 `read_at` 而没有 `reading` 表示蔚来已经没有这段 | PK (`profile`, `vehicle_id`, `trip_id`) | 无 |
+| `vehicle_documents` | 车主为一辆车填写的内容，每项一份 JSON：`parking_spot`（车位）、`journeys`（旅途）、`fixed_costs`（提车日期、固定支出与用来对比的油车）、`place_names`（后台查询到的停车地点名称）、`swap_stations`（换电站的位置，WGS-84；`manual` 为车主标的，没有坐标表示蔚来充电地图没有收录，30 天后再查）、`swap_readings`（换电前后的电量和度数、每天的里程和耗电，来自蔚来的行程记录，不含位置；没有读到的记下查询时间）、`trip_months`（各月的行程列表是什么时候读的，最早那个版本的安装时间，以及以前的记录是什么时候全部读完的）、`measured_capacity`（按蔚来的读数算出的满电度数，`[[从什么时候起, 度数]]`，旧的在前）、`releases`（软件版本的名称和发布时间；`name` 为 `null` 表示蔚来没有查到，一天后再查）、`drive_joins`（合并的行程：后一段的开始时间，重算 `drives` 时应用） | PK (`profile`, `vehicle_id`, `name`) | 无 |
+| `trip_energy` | 蔚来的行程记录，包括本应用安装以前的：起止时间、里程，`reading` 为耗电、回收、急加速等次数和各档车速的里程与度数，以及爬升和海拔（JSON，字段见 http-api.md 的 `/api/trip-energy`），`start` / `end` 为起止时的电量和剩余度数 `{ soc, kwh }`，不含位置。`read_at` 为空表示还没有打开；`reading` 里没有 `start` 表示是早先版本读的，会再打开一次；有 `read_at` 而没有 `reading` 表示蔚来已经没有这段 | PK (`profile`, `vehicle_id`, `trip_id`) | 无 |
 | `energy_backfill_state` | 零会话 scope 的回填指纹 | PK (`profile`, `vehicle_id`) | 无 |
 
 ### 4.1 `checkin_records`
@@ -309,6 +309,8 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 
 语义：`CarSettings` JSON 形状为 `{ "usableKwh": number | null, "capacityChanges": [{ "from": "YYYY-MM-DD", "usableKwh": number }], "lfpBattery": boolean, "preferredRange": "rated" | "ideal", "updatedAt": number | null }`；列 `updated_at` 与 JSON 内 `updatedAt` 同步为保存时的 `Date.now()`。`readCarSettings(profile, vehicleId)` 读取时：无行或 JSON 解析失败返回兜底 `{ usableKwh: null, lfpBattery: false, preferredRange: "rated", updatedAt: null }`；`usableKwh` 仅在值为 `number` 时保留，`lfpBattery = Boolean(...)`，`preferredRange` 仅 `"ideal"` 保留否则 `"rated"`，`updatedAt` 取列值。`saveCarSettings` 先读取合并 patch，再以 `ON CONFLICT(profile, vehicle_id)` 覆盖 `settings` 与 `updated_at`。补能 / 行程在 `usableKwh` 为有限正数时用作可用电池容量，否则使用 `DEFAULT_USABLE_KWH = 75`；`capacityChanges` 按日期升序保存，从该日（上海时区）0 点开始的行程和补能改用对应容量。两者任一变化时重算该车全部行程和补能电量。
 
+电量换算成度数时，先用 `measured_capacity`；只有它最早的读数之前，才用这里填的 `usableKwh` 和 `capacityChanges`。
+
 ### 4.11 `global_settings`
 
 | # | 列 | 类型 | 约束 | 说明 |
@@ -412,7 +414,7 @@ ID 规则：
 - `recomputeEnergyCosts(scope)` 遍历该作用域全部 `energy_sessions`，按各自 `lat` / `lng` 重新匹配围栏，重算 `geofence_cost` 与生效费用，写回 `geofence_id`、`geofence_name`、`geofence_cost`、`cost`、`cost_source`、`updated_at`；`manual_cost`、`order_cost`、`notes` 等保留。触发点：围栏创建 / 更新 / 删除、位置同步 `touched`、换电订单同步 `upserted > 0`、`syncSwapOrdersFromDb` 有 upsert、`ensureEnergyBackfilled` 成功标记或有写入。
 - 手动覆写 `overrideEnergyCost(scope, id, { cost, notes? })`：`cost` 必须是 `null` 或有限数字且 `0 <= cost <= 1e9`，否则抛出 `"费用必须是非负数字"`；`notes` 省略时保留原值，`null` 清空，字符串 trim 后 `<= 500` 字符（空串存 NULL），否则抛出 `"备注过长"`。写入 `manual_cost`、`notes` 并重新匹配围栏 / 计算 `geofence_cost` 与生效费用；`manual_cost = null` 时回落到 `order > geofence > none`。手动费用与备注在位置重同步（保留既有 `manual_cost` / `notes` / `created_at`）和临时换电→订单合并中延续，不会被 `recomputeEnergyCosts` 清除。
 - 围栏 CRUD（`createGeofence` / `updateGeofence` / `deleteGeofence`，均按 `profile` + `vehicle_id` 隔离）：`id = "geo-<uuid>"`；输入校验失败抛 `"地理围栏参数无效"`——`name` trim 后 1–80 字符，`lat ∈ [-90, 90]`，`lng ∈ [-180, 180]`，`radiusM ∈ (0, 100000]`，`costPerKwh` / `costPerMinute` / `sessionFee` ∈ `[0, 100000]`（缺省 0），`notes` trim 后 `<= 500` 字符（空串存 NULL）；更新时先与现有值合并再校验；列表按 `created_at ASC, name ASC`。每次成功变更后调用 `recomputeEnergyCosts(scope)`，删除围栏会使会话回落到其他命中围栏或无围栏。
-- 查询 / 汇总：`listEnergySessions` 按 `profile + vehicle_id` 过滤，可按 `kind`、`from`（`start_at >= from`）、`to`（`start_at < to`）筛选，按 `start_at DESC, id ASC` 分页（`limit` 默认 100、限制在 1–500；`offset >= 0`）；`summarizeEnergy` 的月度桶用 `start_at + SHANGHAI_OFFSET_MS`（`SHANGHAI_OFFSET_MS = 8 * 3600 * 1000`，固定 UTC+8）的 `YYYY-MM` 分组，金额 / 能量四舍五入 2 位小数；`avgCostPerKwh = energyKwh > 0 ? round2(cost / energyKwh) : null`，币种固定 `"CNY"`。
+- 查询 / 汇总：`listEnergySessions` 按 `profile + vehicle_id` 过滤，可按 `kind`、`from`（`start_at >= from`）、`to`（`start_at < to`）筛选，按 `start_at DESC, id ASC` 分页（`limit` 默认 100、限制在 1–500；`offset >= 0`）；`summarizeEnergy` 的月度桶用 `start_at + SHANGHAI_OFFSET_MS`（`SHANGHAI_OFFSET_MS = 8 * 3600 * 1000`，固定 UTC+8）的 `YYYY-MM` 分组，金额 / 能量四舍五入 2 位小数；`avgCostPerKwh` 只用同时知道金额和电量的记录，没有时为 `null`，币种固定 `"CNY"`。
 
 ### 4.13 `energy_samples`
 

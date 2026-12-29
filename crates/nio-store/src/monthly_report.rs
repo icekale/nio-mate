@@ -57,7 +57,7 @@ struct Month {
 /// The first days for which the distance and the charges of a car are known.
 struct Since {
     driven: Option<String>,
-    recorded: Option<String>,
+    charged: Option<String>,
 }
 
 impl Month {
@@ -78,7 +78,8 @@ impl Month {
             service: visits.iter().flatten().sum(),
             visits: visits.len(),
             fixed: fixed.iter().map(|cost| cost.between(&first, last)).sum(),
-            unpriced: costs.iter().filter(|cost| cost.is_none()).count(),
+            unpriced: costs.iter().filter(|cost| cost.is_none()).count()
+                + row.map_or(0, |row| row.charge_estimated_count as usize),
             priced: costs.iter().flatten().count(),
         }
     }
@@ -171,10 +172,11 @@ impl Store {
                 let mut driven = stats.days.iter().filter(|day| day.drive_distance_km > 0.0);
                 let driven = driven.next().map(|day| day.day.clone());
                 let recorded = stats.recorded_since;
+                let charged = stats.charges_since;
                 // A car that was watched and did not move has a known distance too.
                 let since = Since {
-                    driven: driven.into_iter().chain(recorded.clone()).min(),
-                    recorded,
+                    driven: driven.into_iter().chain(recorded).min(),
+                    charged,
                 };
                 rows.push((name, current, previous, since));
             }
@@ -209,7 +211,7 @@ impl Store {
         if today > last {
             let driven = rows.iter().all(|row| covered(&row.3.driven));
             let priced = rows.iter().all(|(_, current, previous, since)| {
-                covered(&since.recorded) && current.unpriced + previous.unpriced == 0
+                covered(&since.charged) && current.unpriced + previous.unpriced == 0
             });
             let distance = driven.then(|| sum(distance) - sum_before(distance));
             let cost = priced.then(|| sum(Month::cost) - sum_before(Month::cost));
@@ -237,7 +239,7 @@ impl Store {
         };
         let mut starts: Vec<((&String, bool), Vec<&str>)> = Vec::new();
         for (name, _, _, since) in &rows {
-            let Some(day) = since.recorded.as_ref().filter(|_| late(&since.recorded)) else {
+            let Some(day) = since.charged.as_ref().filter(|_| late(&since.charged)) else {
                 continue;
             };
             let start = (day, late(&since.driven));

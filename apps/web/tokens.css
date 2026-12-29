@@ -52,6 +52,19 @@
 @media (max-width: 760px), (pointer: coarse) { :root { --control-height: 44px; } }
 @media (max-width: 1100px) { :root { --gutter: 4%; } }
 
+/* 导入以前的记录，两端的首页都有。Mac 窗口和 React 页面有自己的卡片颜色 */
+.import-card { padding: 16px 18px; border: 1px solid var(--stroke, var(--divider)); border-radius: var(--radius-card); background: var(--card, var(--surface)); color: var(--text); font-size: 13px; line-height: 1.5; }
+.import-card header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; }
+.import-card h2 { margin: 0; font-size: var(--card-title-size); font-weight: 600; }
+.import-card :is(header span, p, li span) { color: var(--muted, var(--secondary)); font-variant-numeric: tabular-nums; }
+.import-card p { margin: 2px 0 10px; }
+.import-card ol { margin: 0; padding: 0; list-style: none; }
+.import-card li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding: 7px 0; border-top: 1px solid var(--stroke, var(--divider)); }
+.import-card progress { flex-basis: 100%; width: 100%; height: 6px; margin: 4px 0 2px; border: 0; border-radius: 3px; overflow: hidden; appearance: none; background: var(--stroke, var(--divider)); }
+.import-card progress::-webkit-progress-bar { background: var(--stroke, var(--divider)); }
+.import-card progress::-webkit-progress-value { background: var(--charge, var(--action)); }
+.import-card progress::-moz-progress-bar { background: var(--charge, var(--action)); }
+
 /* 网页版的页脚。内容不满一屏时也在最下面。 */
 body:has(> .site-footer) { display: flex; flex-direction: column; min-height: 100dvh; }
 body:has(> .site-footer) > main { flex: 1 0 auto; width: 100%; }

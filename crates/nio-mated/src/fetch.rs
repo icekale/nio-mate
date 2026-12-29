@@ -1205,6 +1205,70 @@ async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>
     });
 }
 
+/// Reads what NIO recorded about the cars, round after round until nothing is left, then every ten
+/// minutes. It has a loop of its own: the first time takes hours.
+async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
+    const BROKE_OFF_MS: i64 = 60_000;
+    let mut pause = triggers().pause();
+    let mut known = None;
+    let mut next_at = 0;
+    loop {
+        pause.rest().await;
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        let account = {
+            let core = state.core.lock().unwrap();
+            let account = core.session.account();
+            account
+                .filter(|_| core.session.phase == Phase::Idle)
+                .map(|account| {
+                    let cars = account.login.cars.iter().map(|car| car.id.clone());
+                    (account.login.profile.clone(), cars.collect::<Vec<_>>())
+                })
+        };
+        let Some(account) = account else {
+            continue;
+        };
+        let now = now_ms();
+        if now < next_at && known.as_ref() == Some(&account) {
+            continue;
+        }
+        let Some(login) = usable_login(&state, &account.0) else {
+            continue;
+        };
+        known = Some(account.clone());
+        let (profile, mut cars) = account;
+        let env_file = env_file_path(&config, &profile);
+        let env = crate::change::job_env(&env_file);
+        cars.retain(|car| !nio_fetch::poll::car_paused(&env, car));
+        let terrain = crate::workspace::place_lookups_on(&env_file);
+        let terrain = terrain.then(|| config.data_dir.join("terrain"));
+        let (data_dir, cancel) = (config.data_dir.join("data"), cancel.clone());
+        let round = tokio::task::spawn_blocking(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .ok()?;
+            rt.block_on(async {
+                let transport = nio_fetch::ReqwestTransport::new().ok()?;
+                let store = Store::open_data_dir(&data_dir).ok()?;
+                let round = crate::nio_trips::read_trips(
+                    &transport, &store, login, &cars, terrain, &cancel, now,
+                );
+                Some(round.await)
+            })
+        });
+        next_at = now_ms()
+            + match round.await.ok().flatten() {
+                Some(crate::nio_trips::Next::Now) => 0,
+                Some(crate::nio_trips::Next::Soon) => BROKE_OFF_MS,
+                _ => crate::vehicle_extra::EXTRA_INTERVAL_MS,
+            };
+        pause.look_at(next_at);
+    }
+}
+
 pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
     crate::workspace::triggers()
         .scheduler_active
@@ -1241,6 +1305,11 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         cancel.clone(),
     ));
     let _monthly_report = tokio::spawn(crate::monthly_report::run(
+        config.clone(),
+        state.clone(),
+        cancel.clone(),
+    ));
+    let _trips = tokio::spawn(run_trip_scheduler(
         config.clone(),
         state.clone(),
         cancel.clone(),
@@ -1328,11 +1397,6 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             let cancel_extra = cancel.clone();
             let running = extra_running.clone();
             let naming = (profile.clone(), cars.clone());
-            let recorded: Vec<String> = cars
-                .iter()
-                .filter(|car| !nio_fetch::poll::car_paused(&env, car))
-                .cloned()
-                .collect();
             tokio::spawn(async move {
                 let _ = tokio::task::spawn_blocking(move || {
                     let Some(rt) = tokio::runtime::Builder::new_current_thread()
@@ -1381,18 +1445,8 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                                 crate::announcements::find_announcements(
                                     &transport,
                                     &store,
-                                    login.clone(),
-                                    &cars,
-                                    &cancel_extra,
-                                    now,
-                                )
-                                .await;
-                                crate::nio_trips::read_trips(
-                                    &transport,
-                                    &store,
                                     login,
-                                    &recorded,
-                                    lookups.then(|| config_extra.data_dir.join("terrain")),
+                                    &cars,
                                     &cancel_extra,
                                     now,
                                 )

@@ -1041,6 +1041,42 @@ impl DaemonWorkspace {
         ))
     }
 
+    /// How much of what NIO recorded before this app is still to be read, for all cars that are
+    /// recorded together.
+    fn import_progress(&self, request: &WorkspaceRequest) -> WorkspaceResponse {
+        if request.method != "GET" {
+            return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+        }
+        let env = crate::change::job_env(&self.env_file_for(request));
+        let scope = request.scope.clone().unwrap_or_default();
+        let cars = scope.cars.into_iter().map(|car| car.id);
+        let cars: Vec<_> = cars
+            .filter(|car| !nio_fetch::poll::car_paused(&env, car))
+            .collect();
+        // After the first login the orders come first; until then their number is unknown.
+        let ordering = triggers().change_running.load(Ordering::SeqCst);
+        let progress = Store::open_data_dir(&self.data_dir).and_then(|store| {
+            let mut progress = store.import_progress(&scope.profile, &cars, now_ms())?;
+            if let Some(progress) = progress.as_mut().filter(|_| ordering) {
+                if store.analytics_summary(&scope.profile)?.orders == 0 {
+                    progress.orders += 1;
+                }
+            }
+            Ok(progress)
+        });
+        match progress {
+            Ok(progress) => {
+                let mut progress = json!(progress);
+                if progress.is_object() {
+                    // The Mac app reads only while it runs.
+                    progress["keepOpen"] = json!(crate::updates::on_mac());
+                }
+                json_response(200, json!({"ok": true, "progress": progress}))
+            }
+            Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+        }
+    }
+
     fn handle_tray(&self, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
         if request.path != "/api/tray" || request.method != "GET" {
             return None;
@@ -2005,6 +2041,10 @@ impl WorkspaceHandler for DaemonWorkspace {
             return Box::pin(async move { response });
         }
         if let Some(response) = self.handle_tray(&request) {
+            return Box::pin(async move { response });
+        }
+        if request.path == "/api/import-progress" {
+            let response = self.import_progress(&request);
             return Box::pin(async move { response });
         }
         if let Some(response) = self.handle_card_layout(&request) {

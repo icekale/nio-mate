@@ -218,7 +218,7 @@ function formatShanghaiInput(ms) {
 
 const KIND_LABEL = { charge: '充电', swap: '换电' };
 const COST_SOURCE_LABEL = { manual: '手动', order: '订单', geofence: '围栏', none: '未计算' };
-const SESSION_SOURCE_LABEL = { positions: '遥测位置', swap_order: '换电订单', merged: '合并记录' };
+const SESSION_SOURCE_LABEL = { positions: '遥测位置', swap_order: '换电订单', merged: '合并记录', trips: '蔚来的行程记录' };
 const ENERGY_SOURCE_LABEL = { soc_delta: 'SOC 差值估算', none: '无可用电量' };
 const CONFIDENCE_LABEL = { high: '高置信度', medium: '中置信度', low: '低置信度' };
 const STATE_META = {
@@ -650,7 +650,7 @@ function renderEnergySummary(container, summary) {
     summaryStatCard({
       label: '充电次数',
       value: count(s.chargeCount),
-      subLines: ['充电电量 ' + kwh(s.chargeEnergyKwh)],
+      subLines: ['充电电量 ' + kwh(s.chargeEnergyKwh), ...(s.chargeEstimatedCount ? [count(s.chargeEstimatedCount) + ' 次为推算'] : [])],
       tone: 'charge',
     }),
     summaryStatCard({
@@ -669,14 +669,15 @@ function renderEnergySummary(container, summary) {
       value: cost(s.cost),
       subLines: [
         '均价 ' + (avg === null ? '—' : '¥' + avg.toFixed(2) + '/kWh'),
-        '充电 ' + cost(s.chargeCost),
+        '充电 ' + (s.chargeEstimatedCount && s.chargeEstimatedCount === s.chargeCount ? '没有花费记录'
+          : cost(s.chargeCost) + (s.chargeEstimatedCount ? '，不含推算的' : '')),
         '换电 ' + cost(s.swapCost),
       ],
     }),
     summaryStatCard({
       label: '总时长',
       value: duration(s.durationMin),
-      subLines: ['充电 ' + duration(s.chargeDurationMin), '换电 ' + duration(s.swapDurationMin)],
+      subLines: ['充电 ' + (s.chargeEstimatedCount && s.chargeEstimatedCount === s.chargeCount ? '没有时长记录' : duration(s.chargeDurationMin)), '换电 ' + duration(s.swapDurationMin)],
     }),
   );
 }
@@ -861,6 +862,7 @@ async function renderEnergyPage(ctx, info, reset) {
     const selected = session.id === energyUi.selectedId;
     const title = session.stationName || session.geofenceName
       || (session.kind === 'swap' ? '换电记录' : '充电记录');
+    const estimated = session.source === 'trips';
     const timeLine = formatDateTime(session.startAt) + ' – '
       + (session.endAt !== null && session.endAt !== undefined ? formatDateTime(session.endAt) : '—')
       + (session.durationMin !== null && session.durationMin !== undefined
@@ -878,10 +880,10 @@ async function renderEnergyPage(ctx, info, reset) {
         make('span', { class: 'record-meta', text: timeLine }),
         make('span', { class: 'record-meta', text: summaryLine }),
         make('span', { class: 'record-tags' },
-          costSourceBadge(session.costSource),
-          confidenceBadge(session.confidence),
-          session.energySource === 'soc_delta' && finiteNumber(session.energyKwh) !== null
-            ? badge('估算', 'neutral') : null)),
+          estimated ? badge('推算', 'neutral') : [costSourceBadge(session.costSource),
+            confidenceBadge(session.confidence),
+            session.energySource === 'soc_delta' && finiteNumber(session.energyKwh) !== null
+              ? badge('估算', 'neutral') : null])),
       side);
     button.addEventListener('click', () => {
       energyUi.selectedId = session.id;
@@ -1046,9 +1048,28 @@ async function renderEnergyPage(ctx, info, reset) {
     return form;
   }
 
+  function renderEstimatedDetail(session) {
+    detailEl.append(
+      make('div', { class: 'detail-head' }, make('div', {},
+        make('h3', { text: '充电记录' }),
+        make('div', { class: 'detail-tags' }, kindBadge('charge'), badge('推算', 'neutral')))),
+      make('p', { class: 'status-line', text: '本应用当时没有记录到这次充电。它是按前后两段行程的电量推算的：中间没开车的几次充电算作一次，准确时间、地点和花费都不知道。' }),
+      makeKv([
+        ['上一段行程结束', formatDateTime(session.startAt)],
+        ['下一段行程开始', formatDateTime(session.endAt)],
+        ['电量变化', formatSocPair(session.startSoc, session.endSoc)],
+        ['充入', formatKwh(session.energyKwh)],
+        ['数据来源', SESSION_SOURCE_LABEL.trips],
+      ]));
+  }
+
   function renderDetail(session, samples) {
     clearNode(detailEl);
     delete detailEl.dataset.error;
+    if (session.source === 'trips') {
+      renderEstimatedDetail(session);
+      return;
+    }
     const title = session.stationName || session.geofenceName
       || (session.kind === 'swap' ? '换电记录' : '充电记录');
     const tags = make('div', { class: 'detail-tags' },
@@ -1634,7 +1655,8 @@ async function renderDrivesPage(ctx, reset) {
           : formatCoord(drive.startLat, drive.startLng) + ' → ' + formatCoord(drive.endLat, drive.endLng) }),
         drive.note ? make('span', { class: 'record-meta', text: drive.note }) : null,
         make('span', { class: 'record-meta', text: !drive.fromNio ? '能耗 ' + formatKwh(drive.energyKwh) + ' · 电量 ' + formatSocPair(drive.startSoc, drive.endSoc)
-          : finiteNumber(drive.energyKwh) === null ? '没有耗电记录' : '能耗 ' + formatKwh(drive.energyKwh) })),
+          : finiteNumber(drive.energyKwh) === null ? '没有耗电记录' : '能耗 ' + formatKwh(drive.energyKwh)
+            + (finiteNumber(drive.startSoc) === null || finiteNumber(drive.endSoc) === null ? '' : ' · 电量 ' + formatSocPair(drive.startSoc, drive.endSoc)) })),
       make('span', { class: 'record-side' },
         make('strong', { class: 'record-cost', text: formatNumber(drive.distanceKm, 1) + ' km' }),
         make('span', { class: 'inline-note', text: formatDurationMin(drive.durationMin) })));
@@ -1729,7 +1751,8 @@ async function renderDrivesPage(ctx, reset) {
           ['百公里电耗', used === null ? '—' : formatNumber(used, 1) + ' kWh']]
           .map(([label, text]) => make('div', { class: 'metric' }, make('span', { class: 'metric-label', text: label }), make('strong', { text })))),
       make('p', { class: 'status-line', text: '这次行程来自蔚来的记录，本应用当时没有记录到。没有保存地点和轨迹，也不能分类和合并。' }));
-    const rows = measuredRows(drive.measured);
+    const rows = [...(finiteNumber(drive.startSoc) === null || finiteNumber(drive.endSoc) === null ? [] : [['电量变化', formatSocPair(drive.startSoc, drive.endSoc)]]),
+      ...measuredRows(drive.measured)];
     if (rows.length) detailEl.append(make('h4', { text: '行程信息' }), makeKv(rows));
   }
 
@@ -1830,7 +1853,7 @@ async function renderDrivesPage(ctx, reset) {
     const { climb } = measured;
     const times = [['急加速', measured.accelerations], ['急减速', measured.brakings], ['急转弯', measured.turns]].filter(([, count]) => finiteNumber(count) !== null);
     return [
-      ['蔚来测得的耗电', formatNumber(measured.kwh, 1) + ' kWh，每百公里 ' + formatNumber(measured.kwh / measured.distanceKm * 100, 1) + ' kWh'],
+      ['蔚来测得的耗电', formatNumber(measured.kwh, 1) + ' kWh' + (measured.distanceKm < 5 ? '' : '，每百公里 ' + formatNumber(measured.kwh / measured.distanceKm * 100, 1) + ' kWh')],
       ...(finiteNumber(measured.driving) === null ? [] : [['其中行驶', formatNumber(measured.driving, 0) + '%，其余为空调、座舱和电子设备']]),
       ...(finiteNumber(measured.recovered) === null ? [] : [['能量回收', formatNumber(measured.recovered, 0) + '%（占行驶耗电）']]),
       ...(climb ? [['爬升、下降', (climb.up || climb.down ? '约 ' + climb.up + ' 米、' + climb.down + ' 米' : '起伏不到 10 米') + '（海拔 ' + climb.lowest + '–' + climb.highest + ' 米）']] : []),
@@ -2935,6 +2958,7 @@ async function renderSettingsPage(ctx) {
     type: 'number', name: 'usableKwh', step: 'any', min: '0', max: '1000',
     inputmode: 'decimal', placeholder: '75',
   });
+  const measuredNote = make('p', { class: 'field-hint', role: 'status', hidden: true });
   const changesList = make('div', { class: 'tariff-periods' });
   const addChange = (change = {}) => {
     const row = make('div', { class: 'tariff-period' },
@@ -2948,7 +2972,8 @@ async function renderSettingsPage(ctx) {
   const lfpInput = make('input', { type: 'checkbox', name: 'lfpBattery' });
   const carSave = make('button', { type: 'submit', class: 'btn primary', text: '保存车辆设置', disabled: true });
   const carForm = make('form', { class: 'settings-form', novalidate: true },
-    field('可用电池容量（kWh）', usableInput, '行程电耗和充电量都按它计算，请按实际电池填写。留空保持当前设置，默认 75 kWh。'),
+    field('可用电池容量（kWh）', usableInput, '还没有蔚来的读数时，行程电耗和充电量按它计算。留空保持当前设置，默认 75 kWh。'),
+    measuredNote,
     make('fieldset', { class: 'tariff-editor' },
       make('legend', { text: '换过不同容量的电池（可选）' }),
       make('p', { class: 'field-hint', text: '从更换日期起按新容量计算，之前的记录仍按原来的容量。同容量换电不用填写。' }),
@@ -3000,6 +3025,9 @@ async function renderSettingsPage(ctx) {
       const carData = await api('/api/car-settings');
       if (!ctx.alive()) return false;
       populateCar(carData.settings);
+      const measured = finiteNumber(carData.measuredKwh);
+      measuredNote.hidden = measured === null;
+      measuredNote.textContent = measured === null ? '' : '蔚来读到的当前电池约 ' + formatNumber(measured, 1) + ' kWh，已用它计算；换电后会自动更新。';
       loaded = true;
       setPageAlert(alertEl, '');
       loadStatus.textContent = '';
