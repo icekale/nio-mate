@@ -41,6 +41,7 @@ async fn requests_follow_the_signed_in_account_and_selected_car_without_a_restar
         web_password: String::new(),
         profile: "default".into(),
         vehicle_id: "default".into(),
+        brand: Default::default(),
         login_gateway: nio_mated::login::GATEWAY.into(),
     };
     let state = nio_mated::build_daemon_state(&config).unwrap();
@@ -148,6 +149,7 @@ fn a_login_saved_without_car_pictures_reads_the_vehicle_list_at_startup() {
         web_password: String::new(),
         profile: "default".into(),
         vehicle_id: "default".into(),
+        brand: Default::default(),
         login_gateway: nio_mated::login::GATEWAY.into(),
     };
     let next_check = |image: Option<&str>| {

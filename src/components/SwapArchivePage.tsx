@@ -9,6 +9,7 @@ import { MAP_TILES, mapPoint } from "../lib/map-tiles";
 import { batteryStays, costOf, freeSwaps, gapText, isLocated, longTrips, swapBill, swapBills, usualGap, type LocatedStation, type Swap, type SwapArchive, type SwapStation } from "../lib/swap-archive";
 import { shanghaiToday } from "../lib/usage";
 import { useLoaded } from "./SimpleCharts";
+import { StationNow } from "./StationNow";
 
 const SHOWN = 12;
 const SWAP = "#b45309";
@@ -79,6 +80,7 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
   const [allStations, setAllStations] = useState(false);
   const [allSwaps, setAllSwaps] = useState(false);
   const [allBatteries, setAllBatteries] = useState(false);
+  const [opened, setOpened] = useState<string[]>([]);
   const [placing, setPlacing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -144,9 +146,14 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
     <div className="stat-charts">
       <section className="stat-chart">
         <h2>去过的站</h2>
+        <p className="stat-note">点开可以看这座站现在有几块可用电池、多少车在排队。</p>
         <ol className="stat-stations">
-          {(allStations ? stations : stations.slice(0, SHOWN)).map(station => <li key={station.name}><details>
+          {(allStations ? stations : stations.slice(0, SHOWN)).map(station => <li key={station.name}><details onToggle={event => {
+            const { open } = event.currentTarget;
+            setOpened(names => [...names.filter(name => name !== station.name), ...(open ? [station.name] : [])]);
+          }}>
             <summary><span>{station.name}</span><small>{station.count} 次 · {money(station.cost)}</small><i style={{ width: `${station.count / stations[0].count * 100}%` }} /></summary>
+            {opened.includes(station.name) && <StationNow station={station.name} />}
             <dl className="place-facts">
               <div><dt>第一次</dt><dd>{dayName(station.firstAt)}</dd></div>
               <div><dt>最近</dt><dd>{dayName(station.lastAt)}</dd></div>

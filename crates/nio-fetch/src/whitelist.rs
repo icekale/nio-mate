@@ -67,14 +67,38 @@ fn is_vehicle_route(url: &Url) -> bool {
     match origin.as_str() {
         "https://app.nio.com" => matches!(
             url.path(),
-            "/app/api/icar/v2/switch/cars" | "/app/api/icar/v2/widget/info"
+            "/app/api/icar/v2/switch/cars"
+                | "/app/api/icar/v2/widget/info"
+                | "/app/api/pe/v2/power/swap/battery-list"
         ),
+        "https://icar.onvo.cn" => {
+            let path = url.path();
+            if path == "/api/1/poseidon/switch/cars" {
+                true
+            } else if path.starts_with("/api/2/rvs/vehicle/") && path.ends_with("/status") {
+                let middle = &path["/api/2/rvs/vehicle/".len()..path.len() - "/status".len()];
+                !middle.is_empty()
+                    && middle
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            } else {
+                false
+            }
+        }
         "https://icar.nio.com" => {
             let path = url.path();
             if path.starts_with("/api/2/rvs/vehicle/") && path.ends_with("/status") {
                 let middle = &path["/api/2/rvs/vehicle/".len()..path.len() - "/status".len()];
                 !middle.is_empty()
                     && middle
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            } else if let Some(car) = path
+                .strip_prefix("/api/1/vehicle/")
+                .and_then(|rest| rest.strip_suffix("/alarm_for_app"))
+            {
+                !car.is_empty()
+                    && car
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
             } else {
@@ -177,6 +201,44 @@ mod tests {
             "car-1/journey_merge/trip-1/delete",
         ] {
             assert_eq!(route(path, "GET"), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn warnings_and_station_batteries_can_only_be_read() {
+        let warnings = crate::vehicle_warnings_url("car-1").unwrap();
+        let batteries = crate::station_batteries_url("PS-NIO-1", "car-1").unwrap();
+        for url in [&warnings, &batteries] {
+            assert_eq!(allowed_route(url, "GET"), Some(RouteKind::Vehicle), "{url}");
+            assert_eq!(allowed_route(url, "POST"), None, "{url}");
+        }
+        for path in ["car-1/command/lock_doors", "a/b/alarm_for_app"] {
+            let url = Url::parse(&format!("https://icar.nio.com/api/1/vehicle/{path}")).unwrap();
+            assert_eq!(allowed_route(&url, "GET"), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn onvo_vehicle_routes_are_get_only() {
+        let route = |path: &str, method: &str| {
+            let url = format!("https://icar.onvo.cn{path}");
+            allowed_route(&Url::parse(&url).unwrap(), method)
+        };
+        assert_eq!(
+            route("/api/1/poseidon/switch/cars", "GET"),
+            Some(RouteKind::Vehicle)
+        );
+        assert_eq!(
+            route("/api/2/rvs/vehicle/car-1/status", "GET"),
+            Some(RouteKind::Vehicle)
+        );
+        for path in [
+            "/api/1/poseidon/switch/cars",
+            "/api/2/rvs/vehicle/car-1/status",
+            "/api/1/poseidon/vehicle/car-1/info",
+            "/api/2/rvs/vehicle/car-1/command/lock_doors",
+        ] {
+            assert_eq!(route(path, "POST"), None, "{path}");
         }
     }
 

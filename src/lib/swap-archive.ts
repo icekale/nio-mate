@@ -33,6 +33,19 @@ export interface SwapStation {
   searched: boolean;
 }
 
+/** 一座站现在有哪些能给这辆车用的电池 */
+export interface StationLive {
+  at: number;
+  ready: number;
+  total: number;
+  /** 正在排队的车 */
+  waiting: number;
+  /** 正在导航过来的车 */
+  coming: number;
+  /** `next` 为没有可用电池时最快一块还要充多久，例如“约33分钟” */
+  kinds: Array<{ name: string; size: string; ready: number; total: number; next: string | null }>;
+}
+
 export interface SwapArchive {
   /** 旧的在前 */
   swaps: Swap[];

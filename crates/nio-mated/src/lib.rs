@@ -49,6 +49,8 @@ pub struct DaemonConfig {
     pub vehicle_id: String,
     /// Where logins are sent; tests use a local server.
     pub login_gateway: String,
+    /// NIO or ONVO (乐道).
+    pub brand: nio_auth::Brand,
 }
 
 impl DaemonConfig {
@@ -67,7 +69,18 @@ impl DaemonConfig {
             web_password: std::env::var("NIO_WEB_PASSWORD").unwrap_or_default(),
             profile: env("NIO_PROFILE", "default"),
             vehicle_id: env("NIO_VEHICLE_ID", "default"),
-            login_gateway: login::GATEWAY.to_string(),
+            brand: match env("NIO_BRAND", "nio").to_lowercase().as_str() {
+                "onvo" | "alps" | "乐道" => nio_auth::Brand::Onvo,
+                _ => nio_auth::Brand::Nio,
+            },
+            login_gateway: if matches!(
+                env("NIO_BRAND", "nio").to_lowercase().as_str(),
+                "onvo" | "alps" | "乐道"
+            ) {
+                login::ONVO_GATEWAY.to_string()
+            } else {
+                login::GATEWAY.to_string()
+            },
         }
     }
 }

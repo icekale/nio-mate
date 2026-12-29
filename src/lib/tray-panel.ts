@@ -42,6 +42,7 @@ export interface TrayDashboard {
     carModel: string | null;
     cars: TrayDashboardCar[];
     vehicleId: string | null;
+    brand?: "nio" | "onvo";
   };
   /** 连接的服务器版本较旧时没有 */
   cars?: TrayCarReading[];

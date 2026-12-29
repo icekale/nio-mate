@@ -58,6 +58,7 @@ async fn failed_poll_waits_a_full_interval_and_is_visible_in_the_log() {
         web_password: String::new(),
         profile: login.profile.clone(),
         vehicle_id: "default".into(),
+        brand: Default::default(),
         login_gateway: nio_mated::login::GATEWAY.into(),
     };
     let state = nio_api::build_state(

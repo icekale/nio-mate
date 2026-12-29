@@ -60,6 +60,7 @@ import {
 import { VEHICLE_CARDS, cardLabel, toggleCardVisibility } from "../lib/card-layout";
 import type { CheckinData } from "../lib/checkin";
 import { getCardRvsPayload, isCardEmpty } from "../lib/card-rvs-data";
+import { carWarnings } from "../lib/vehicle-issues";
 import { stockStatusTone, type StockWatchState } from "../lib/stock-watch";
 import { placeLabel, tripTimeMs, type DailyFile, type JourneyFile } from "../lib/trip";
 import { formatDurationSec, NIO_SITE_CERT, NIO_SITE_CERT_NOT_AFTER, workStateLabel, type PowerFile } from "../lib/power";
@@ -81,6 +82,8 @@ interface Props {
   power?: PowerFile | null;
   look?: UiLook;
   pollPills?: string[];
+  brand?: "nio" | "onvo";
+  model?: string;
 }
 
 type Tone = "" | "blue" | "warm" | "hot";
@@ -104,6 +107,7 @@ const SMALL_SECTIONS: Array<{ tab: Exclude<BoardTab, "all">; title: string; ids:
       "light",
       "temperature",
       "modes",
+      "warnings",
       "seat_heat",
       "exterior_detail",
       "key",
@@ -159,6 +163,7 @@ function cardIcon(id: string): ReactNode {
       return <IconWifi />;
     case "maintain":
     case "special":
+    case "warnings":
       return <IconWrench />;
     case "software_gps":
     case "box":
@@ -210,6 +215,8 @@ export const DashboardCards = memo(function DashboardCards({
   power,
   look = "new",
   pollPills = [],
+  brand = "nio",
+  model,
 }: Props) {
   const monthKeyNow = localDayKey().slice(0, 7);
   const [layout, updateLayout] = useCardLayout("vehicle", VEHICLE_CARDS);
@@ -304,7 +311,7 @@ export const DashboardCards = memo(function DashboardCards({
   const fotaUpdating = isFotaUpdating(s.fota_status);
   const fotaPercent = fotaDownloadPercent(s.fota_status);
   const fullRange = fullChargeRangeKm(s.soc_status.remaining_range, soc);
-  const fullRangeLabel = fullRange != null ? batteryPackLabel(fullRange) : "";
+  const fullRangeLabel = fullRange != null ? batteryPackLabel(fullRange, brand, model) : "";
 
   const hideCard = (id: string) => updateLayout(toggleCardVisibility(layout, id));
   const showRvs = (id: string) => {
@@ -648,6 +655,16 @@ export const DashboardCards = memo(function DashboardCards({
           </DashCard>
         );
 
+      case "warnings": {
+        const warnings = carWarnings(data) ?? [];
+        return (
+          <DashCard icon={<IconWrench />} title="车辆报警" {...chrome}>
+            {warnings.length ? warnings.map((text) => <RowItem key={text} label={text} value={<span className="text-danger">报警中</span>} />)
+              : <RowItem label="当前" value="没有报警" />}
+          </DashCard>
+        );
+      }
+
       case "vehicle_info":
         return (
           <DashCard icon={<IconCar />} title="车辆信息" {...chrome}>
@@ -698,7 +715,7 @@ export const DashboardCards = memo(function DashboardCards({
       case "connection":
         return (
           <DashCard icon={<IconWifi />} title="连接状态" {...chrome}>
-            {checkin ? (
+            {brand !== "onvo" && (checkin ? (
               <>
                 <RowItem
                   label="今日签到"
@@ -712,7 +729,7 @@ export const DashboardCards = memo(function DashboardCards({
               </>
             ) : (
               <RowItem label="今日签到" value={<span className="muted">暂无数据，请刷新车辆</span>} />
-            )}
+            ))}
             {raw.connection_status && <>
             <RowItem
               label="车辆在线"
@@ -1017,6 +1034,10 @@ export const DashboardCards = memo(function DashboardCards({
         if (defenderWarnCount > 0) return { text: `守卫告警 ${defenderWarnCount} 次`, tone: "hot" };
         return on.length ? { text: on.join(" · "), tone: "warm" } : { text: "全部关闭", tone: "" };
       }
+      case "warnings": {
+        const warnings = carWarnings(data) ?? [];
+        return { text: warnings.join(" · ") || "没有报警", tone: warnings.length ? "hot" : "" };
+      }
       case "seat_heat": {
         const on = heatItems.filter((item) => item.value !== "关闭" && item.value !== "—").map((item) => `${item.label} ${item.value}`);
         return on.length ? { text: on.slice(0, 2).join(" · "), tone: "warm" } : { text: "全部关闭", tone: "" };
@@ -1045,7 +1066,7 @@ export const DashboardCards = memo(function DashboardCards({
       case "connection":
         if (!raw.connection_status) return { text: "暂无数据", tone: "" };
         return {
-          text: `${s.connection_status.connected ? "在线" : "离线"}${checkin ? ` · 连签 ${checkin.continuous_days} 天` : ""}`,
+          text: `${s.connection_status.connected ? "在线" : "离线"}${checkin && brand !== "onvo" ? ` · 连签 ${checkin.continuous_days} 天` : ""}`,
           tone: s.connection_status.connected ? "" : "hot",
         };
       case "maintain":

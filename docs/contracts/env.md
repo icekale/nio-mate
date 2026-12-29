@@ -157,6 +157,7 @@
 | `NIO_PORT` | 否 | `17861` | nio-mated 监听端口。 | crates/nio-mated/src/lib.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_BIND_HOST` | 否 | `0.0.0.0` | nio-mated 绑定地址；桌面端固定为本机回环地址。 | crates/nio-api/src/server.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_PROFILE` | 否 | `default` | 没有登录会话时使用的账号目录名。 | crates/nio-mated/src/lib.rs |
+| `NIO_BRAND` | 否 | `nio` | 账号品牌：`nio`（蔚来，默认）或 `onvo`（乐道）；决定登录网关、签名方式和车辆接口。 | crates/nio-mated/src/lib.rs |
 | `NIO_FETCH_ENABLED` | 否 | `1` | 设为 0 时不启动任何定时任务，仅响应手动触发。 | crates/nio-mated/src/lib.rs |
 | `NIO_APP_VERSION` | 否 | — | 桌面端显示的应用版本。 | crates/nio-mated/src/change.rs |
 | `NIO_DESKTOP_DATA_DIR` | 否 | — | 覆盖桌面端数据目录，用于开发和测试。 | src-tauri/src/main.rs |
@@ -175,7 +176,7 @@
 | --- | --- | --- | --- | --- |
 | `NIO_ALERT_LOW_SOC` | 否 | `20` | 最小值 0；低电量提醒阈值（%）；0 关闭低电量提醒；负数或非数值回退 20。充电中（charge_state === 1）不提醒。 | crates/nio-mated/src/vehicle_alerts.rs |
 | `NIO_ALERT_COOLDOWN_MIN` | 否 | `360` | 必须 > 0 的有限数字（无整数下限，如 0.5 合法）；<=0 或非数值回退 360。 | crates/nio-mated/src/vehicle_alerts.rs |
-| `NIO_ALERT_OFF` | 否 | （空） | 逗号分隔的提醒类型，列出的不再提醒：low_battery、unlocked、charge_complete、tyre、place、milestone、stock、rewards（签到与福利结果）、monthly（每月用车月报）、update（NIO Mate 新版本，关闭后也不再每天查询）。登录失效始终提醒。 | crates/nio-mated/src/alert_rules.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_ALERT_OFF` | 否 | （空） | 逗号分隔的提醒类型，列出的不再提醒：low_battery、unlocked、charge_complete、tyre、warning（车辆报警）、guard（守卫模式告警）、place、milestone、stock、rewards（签到与福利结果）、monthly（每月用车月报）、update（NIO Mate 新版本，关闭后也不再每天查询）。登录失效始终提醒。 | crates/nio-mated/src/alert_rules.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_ALERT_QUIET` | 否 | （空） | 免打扰时段 HH:MM-HH:MM（北京时间，可跨零点），格式不对时视为没有。时段内不判断提醒，结束后情况还在才提醒；签到与福利结果等到结束再推送；登录失效不受影响。 | crates/nio-mated/src/alert_rules.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_TELEGRAM_BOT_TOKEN` | 是 | （空） | Telegram 机器人的 Token，格式为“数字:字母”；和 NIO_TELEGRAM_CHAT_ID 都填写后，推送同时发到 Telegram。 | crates/nio-mated/src/push.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/AlertSettingsPanel.tsx<br>src/lib/env-config.ts |
 | `NIO_TELEGRAM_CHAT_ID` | 否 | （空） | 接收推送的聊天 ID；个人为正数，群组为负数，公开频道可用 @名称。 | crates/nio-mated/src/push.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/AlertSettingsPanel.tsx<br>src/lib/env-config.ts |

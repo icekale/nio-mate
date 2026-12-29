@@ -181,8 +181,16 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
         now_ms: now,
     };
     let headers = BTreeMap::new();
-    let (mut source, url) = if car.try_status {
-        ("status", vehicle_url(&vehicle_id))
+    let onvo = login.brand == nio_auth::Brand::Onvo;
+    let status_url = |id: &str| {
+        if onvo {
+            nio_fetch::onvo_vehicle_url(id)
+        } else {
+            vehicle_url(id)
+        }
+    };
+    let (mut source, url) = if car.try_status || onvo {
+        ("status", status_url(&vehicle_id))
     } else {
         ("widget", widget_url(&vehicle_id))
     };
@@ -190,7 +198,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     let mut status_refused = false;
     let mut fetched = client.fetch(&url, "GET", &headers, None, renewer).await;
     if let Err(err) = &fetched {
-        if source == "status" && !err.message.contains("请先登录") {
+        if source == "status" && !onvo && !err.message.contains("请先登录") {
             status_refused = err.message.contains("未获授权");
             source = "widget";
             url = widget_url(&vehicle_id)
@@ -211,7 +219,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
             .and_then(Value::as_str)
             .is_some_and(|code| !code.is_empty() && code != "success" && code != "0000")
     };
-    if source == "status" && failed(&payload) {
+    if source == "status" && failed(&payload) && !onvo {
         source = "widget";
         url = widget_url(&vehicle_id)
             .map_err(|e| e.to_string())?
@@ -224,6 +232,16 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
             return Err(format!("车辆 API 失败: HTTP {}", widget_response.status));
         }
         payload = widget_payload.ok_or_else(|| "蔚来 API 不是合法 JSON".to_string())?;
+    }
+
+    // The widget brings the warnings along; the live status leaves them out.
+    if source == "status" && !onvo {
+        let current = client.machine.current().cloned();
+        let warnings = read_warnings(transport, renewer, current, &vehicle_id, now).await;
+        let data = payload.get_mut("data").and_then(Value::as_object_mut);
+        if let (Some(warnings), Some(data)) = (warnings, data) {
+            data.insert("alarm".to_string(), warnings);
+        }
     }
 
     let db_dir = config.data_dir.join("data");
@@ -342,6 +360,31 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
         status_refused,
     };
     Ok((outcome, alert_payload, url))
+}
+
+/// The warnings the car shows right now; `None` when they cannot be read, which does not fail the poll.
+/// It has a session of its own, so a refusal here does not end the login for the rest of the poll.
+async fn read_warnings<T: Transport, R: Renewer>(
+    transport: &T,
+    renewer: &mut R,
+    login: Option<SavedLogin>,
+    vehicle_id: &str,
+    now: i64,
+) -> Option<Value> {
+    let mut machine = SessionMachine::new();
+    machine.restore(Some(login?), now);
+    let mut client = SessionClient {
+        machine: &mut machine,
+        transport,
+        now_ms: now,
+    };
+    let url = nio_fetch::vehicle_warnings_url(vehicle_id).ok()?;
+    let headers = BTreeMap::new();
+    let fetched = client.fetch(url.as_str(), "GET", &headers, None, renewer);
+    let (response, payload) = fetched.await.ok()?;
+    let mut payload = payload.filter(|_| response.status < 400)?;
+    let warnings = payload.pointer_mut("/data/wti_alarm")?.take();
+    warnings.is_array().then_some(warnings)
 }
 
 /// The last sampled vehicle state. A car that lost its signal, typically in a garage, keeps
@@ -1604,6 +1647,7 @@ mod tests {
             web_password: String::new(),
             profile: profile.into(),
             vehicle_id: vehicle_id.into(),
+            brand: Default::default(),
             login_gateway: crate::login::GATEWAY.to_string(),
         }
     }

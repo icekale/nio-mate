@@ -1,14 +1,23 @@
 use nio_fetch::{HttpRequest, HttpResponse, Renewer, Transport};
 use serde_json::{json, Value};
-use std::sync::Mutex;
 
 struct MockTransport {
-    responses: Mutex<Vec<HttpResponse>>,
+    status: Value,
+    warnings: Value,
 }
 
 impl Transport for MockTransport {
-    async fn send(&self, _request: HttpRequest) -> Result<HttpResponse, String> {
-        Ok(self.responses.lock().unwrap().remove(0))
+    async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+        let warnings = request.url.path().ends_with("/alarm_for_app");
+        let body = if warnings {
+            &self.warnings
+        } else {
+            &self.status
+        };
+        Ok(HttpResponse {
+            status: 200,
+            body: serde_json::to_vec(body).unwrap(),
+        })
     }
 }
 
@@ -47,6 +56,7 @@ fn poll_vehicle_dispatches_vehicle_alerts_once_per_activation() {
         web_password: String::new(),
         profile: account.login.profile.clone(),
         vehicle_id: "vehicle-1".into(),
+        brand: Default::default(),
         login_gateway: nio_mated::login::GATEWAY.into(),
     };
     let state = nio_api::build_state(
@@ -75,15 +85,12 @@ fn poll_vehicle_dispatches_vehicle_alerts_once_per_activation() {
             }
         }
     });
-    let body = serde_json::to_vec(&payload).unwrap();
     let transport = MockTransport {
-        responses: Mutex::new(vec![
-            HttpResponse {
-                status: 200,
-                body: body.clone(),
-            },
-            HttpResponse { status: 200, body },
-        ]),
+        status: payload,
+        warnings: json!({
+            "result_code": "success",
+            "data": {"wti_alarm": [{"wti_code": "WTIL-1", "wti_info": {"app_display": "左前轮胎压力低"}}]}
+        }),
     };
     let rt = tokio::runtime::Runtime::new().unwrap();
     let mut renewer = NoRenew;
@@ -97,13 +104,15 @@ fn poll_vehicle_dispatches_vehicle_alerts_once_per_activation() {
 
     let items: Value = serde_json::from_str(&std::fs::read_to_string(&queue).unwrap()).unwrap();
     let items = items.as_array().unwrap();
-    assert_eq!(items.len(), 2);
+    assert_eq!(items.len(), 3);
     assert_eq!(items[0]["id"], 1);
     assert_eq!(items[0]["title"], "车辆电量偏低");
     assert_eq!(items[0]["body"], "当前电量 15%，实际续航 60 km");
     assert_eq!(items[0]["tag"], "vehicle");
     assert_eq!(items[1]["id"], 2);
     assert_eq!(items[1]["title"], "车辆未上锁");
+    assert_eq!(items[2]["title"], "车辆报警");
+    assert_eq!(items[2]["body"], "左前轮胎压力低");
 
     let state_json: Value = serde_json::from_str(
         &std::fs::read_to_string(

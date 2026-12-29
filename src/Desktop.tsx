@@ -11,7 +11,7 @@ import { ModulePage } from "./components/ModulePage";
 import { ServerConnection } from "./components/ServerConnection";
 import { refreshActions, refreshTarget, Workspace } from "./Workspace";
 import { chargeEnd, socText } from "../apps/web/modules/core.js";
-import { groupOf, modulePages, navGroups, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
+import { modulePages, navGroupsFor, pageAllowed, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
 import "./workspace.css";
 import "./desktop.css";
 
@@ -193,8 +193,11 @@ export default function Desktop() {
     catch { setPendingCar(null); setError("车辆切换失败，请在蔚来账号中重新读取车辆。"); }
     finally { setBusy(false); }
   };
-  const group = groupOf(page);
+  const brand = account?.brand === "onvo" ? "onvo" : "nio";
+  const groups = navGroupsFor(brand);
+  const group = groups.find(item => item.pages.includes(page)) ?? groups[0];
   const tabs = group.pages;
+  const visiblePage = pageAllowed(page, brand) ? page : "home";
   // 哪一组有问题，边栏上就在哪一组后面标出来
   const marks: Record<string, string> = {
     overview: activeCar?.paused ? "" : vehicleIssues(data).join("，"),
@@ -222,10 +225,10 @@ export default function Desktop() {
         </button>)}
         {!account?.cars.length && <button className="side-item" onClick={() => setPage("account")}><SymbolIcon name="details" />连接车辆</button>}
       </nav>
-      <nav aria-label="看板"><h2>看板</h2>{navGroups.slice(0, -1).map(navItem)}</nav>
+      <nav aria-label="看板"><h2>看板</h2>{groups.slice(0, -1).map(navItem)}</nav>
       <nav className="side-bottom" aria-label="应用">
         {newVersion && page !== "app" && <button className="side-item" onClick={() => setPage("app")}><SymbolIcon name="update" />有新版本 v{newVersion}</button>}
-        {navGroups.slice(-1).map(navItem)}</nav>
+        {groups.slice(-1).map(navItem)}</nav>
     </aside>}
     <main className="mac-main">
       <header className="mac-toolbar" role="group" aria-label="工具栏">
@@ -241,10 +244,10 @@ export default function Desktop() {
       <div className="mac-content" key={page + (account?.loggedIn ? "" : "-out")}>
         {warning && <div className="problem" role="alert"><p>{warning}</p>
           {remedy && <button onClick={() => { const log = remedy === "查看运行日志"; setShowLog(log); setPage(log ? "sync" : "account"); }}>{remedy}</button>}</div>}
-        <ErrorBoundary>{account && (page === "home"
+        <ErrorBoundary>{account && (visiblePage === "home"
           ? <VehicleOverview account={account} car={activeCar} data={data} navigate={setPage} />
-          : isModule(page) ? <ModulePage page={page} vehicleId={account.vehicleId} revision={revision} onAccount={() => setPage("account")} />
-          : <Workspace section={page} revision={revision} syncPanel={showLog ? "log" : null}
+          : isModule(visiblePage) ? <ModulePage page={visiblePage} vehicleId={account.vehicleId} revision={revision} onAccount={() => setPage("account")} />
+          : <Workspace section={visiblePage} revision={revision} syncPanel={showLog ? "log" : null}
               navigate={(next, panel) => { setShowLog(panel === "log"); setPage(next); }} />)}
           {/* 服务器连不上时读不到账号，这时也要能断开 */}
           {(page === "account" || !account) && <ServerConnection />}</ErrorBoundary>

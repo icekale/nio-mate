@@ -11,6 +11,19 @@ pub const SIGN_SECRET_SUFFIX: &str = "2bc9b00fdcf8f7ded6d77afdd7077e79";
 pub const ONVO_APP_ID: &str = "101549";
 pub const ONVO_APP_VERSION: &str = "2.11.1";
 pub const ONVO_SIGN_SECRET: &str = "f7C1a44ebddd2bf6f26Ec5cdfd40ca4e";
+pub const ONVO_USER_AGENT: &str =
+    "NioApp/2.11.1 Dalvik/2.1.0 (Linux; U; Android 16; PJD110 Build/BP2A.250605.015)";
+/// Read-only fields ONVO's app asks for; tyre and window are not in its selection.
+pub const ONVO_VEHICLE_FIELDS: [&str; 8] = [
+    "offcar_mode_status",
+    "special",
+    "connection",
+    "exterior",
+    "position",
+    "soc",
+    "hvac",
+    "door",
+];
 pub const VEHICLE_FIELDS: [&str; 17] = [
     "offcar_mode_status",
     "special",
@@ -72,6 +85,29 @@ pub fn vehicle_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
     Ok(url)
 }
 
+/// The warnings the car shows right now, such as a flat tyre; empty when all is well.
+pub fn vehicle_warnings_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
+    let mut url = Url::parse("https://icar.nio.com/api/1/vehicle/")?;
+    if let Ok(mut path) = url.path_segments_mut() {
+        path.pop_if_empty().extend([vehicle_id, "alarm_for_app"]);
+    }
+    url.query_pairs_mut()
+        .append_pair("field", "wti_alarm")
+        .append_pair("origin_app_id", LOGIN_APP_ID)
+        .append_pair("token_app_id", LOGIN_APP_ID);
+    Ok(url)
+}
+
+/// The batteries a swap station holds for one car, and who is waiting there.
+pub fn station_batteries_url(station: &str, vehicle_id: &str) -> Result<Url, url::ParseError> {
+    let mut url = Url::parse("https://app.nio.com/app/api/pe/v2/power/swap/battery-list")?;
+    url.query_pairs_mut()
+        .append_pair("parking_lot_id", station)
+        .append_pair("swap_id", station)
+        .append_pair("vehicle_id", vehicle_id);
+    Ok(url)
+}
+
 pub fn widget_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
     let mut url = Url::parse("https://app.nio.com/app/api/icar/v2/widget/info")?;
     {
@@ -82,6 +118,33 @@ pub fn widget_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
             "widget_functions",
             "rvs_set_doorlock,rvs_set_air_conditioner,rvs_set_tailgate,rvs_exe_findme",
         );
+    }
+    Ok(url)
+}
+
+/// ONVO car list: the account id is required, and the app always asks to subscribe.
+pub fn onvo_car_list_url(account_id: &str) -> Result<Url, url::ParseError> {
+    let mut url = Url::parse("https://icar.onvo.cn/api/1/poseidon/switch/cars")?;
+    {
+        let mut query = url.query_pairs_mut();
+        query.append_pair("account_id", account_id);
+        query.append_pair("subscribe_query", "true");
+    }
+    Ok(url)
+}
+
+pub fn onvo_vehicle_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
+    let encoded: String = url::form_urlencoded::byte_serialize(vehicle_id.as_bytes())
+        .collect::<String>()
+        .replace('+', "%20");
+    let mut url = Url::parse(&format!(
+        "https://icar.onvo.cn/api/2/rvs/vehicle/{encoded}/status"
+    ))?;
+    {
+        let mut query = url.query_pairs_mut();
+        for field in ONVO_VEHICLE_FIELDS {
+            query.append_pair("field", field);
+        }
     }
     Ok(url)
 }

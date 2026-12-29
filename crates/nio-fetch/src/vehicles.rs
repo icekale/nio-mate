@@ -125,7 +125,7 @@ pub fn discover_vehicles_from_payload(
             id: id.to_string(),
             name,
             model,
-            image: picture_url(car.get("image")),
+            image: picture_url(car.get("image").or_else(|| car.get("resource"))),
         });
     }
     Ok(cars)
@@ -134,6 +134,27 @@ pub fn discover_vehicles_from_payload(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn onvo_car_list_reads_vehicle_id_and_resource_image() {
+        let payload = serde_json::json!({
+            "result_code": "success",
+            "data": [{
+                "account_id": "224254513",
+                "display_name": "L90 六座版Pro",
+                "resource": "https://cdn-hydrus.nio.com/car.png",
+                "vehicle_id": "onvo-veh-1"
+            }]
+        });
+        let cars = discover_vehicles_from_payload(&payload, true, 200).unwrap();
+        assert_eq!(cars.len(), 1);
+        assert_eq!(cars[0].id, "onvo-veh-1");
+        assert_eq!(cars[0].model.as_deref(), Some("L90"));
+        assert_eq!(
+            cars[0].image.as_deref(),
+            Some("https://cdn-hydrus.nio.com/car.png")
+        );
+    }
 
     #[test]
     fn extracts_model_codes() {

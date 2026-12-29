@@ -36,6 +36,7 @@ const CARD_RVS_KEYS: Record<string, string[]> = {
 
 const CARD_EXTRA_KEYS: Record<string, string[]> = {
   vehicle_info: ["vehicle_id"],
+  warnings: ["alarm"],
 };
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -54,6 +55,7 @@ export function isCardEmpty(
   if (cardId === "daily_mileage") return !files.daily;
   if (cardId === "recent_journey") return !files.journey?.journey && !files.journey?.error;
   if (cardId === "home_charger") return !files.power?.spot;
+  if (cardId === "warnings") return !Array.isArray(data.data.alarm);
   const keys = CARD_RVS_KEYS[cardId];
   if (!keys || ALWAYS_SHOWN.has(cardId)) return false;
   const status = data.data.status as unknown as Record<string, unknown>;
