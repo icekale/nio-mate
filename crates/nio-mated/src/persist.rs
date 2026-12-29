@@ -111,6 +111,7 @@ pub fn reading_from_payload(payload: &Value) -> Value {
         "pressures": corners.iter().map(|side| {
             reading_number(tyres.and_then(|t| t.get(&format!("{side}_wheel_press_bar"))))
         }).collect::<Vec<_>>(),
+        "warnings": crate::vehicle_alerts::car_warnings(payload),
     })
 }
 

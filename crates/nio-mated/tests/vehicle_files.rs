@@ -272,6 +272,16 @@ fn doors_reported_as_decimals_reach_the_home_page() {
     assert_eq!(reading["trunkClosed"], true);
     assert_eq!(reading["hoodClosed"], false);
     assert_eq!(reading["doorsClosed"], json!([true, true, false, null]));
+    assert_eq!(reading["warnings"], json!([]));
+
+    let mut warned = payload.clone();
+    warned["data"]["alarm"] = json!([
+        {"wti_info": {"app_display": "左前轮胎压力低"}},
+        {"wti_info": {"app_display": null, "description": "制动液不足"}},
+        {"wti_info": null},
+    ]);
+    let reading = nio_mated::persist::reading_from_payload(&warned);
+    assert_eq!(reading["warnings"], json!(["左前轮胎压力低", "制动液不足"]));
 }
 
 #[test]

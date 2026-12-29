@@ -335,6 +335,12 @@ fn poll_vehicle_renews_and_persists_with_mock_transport() {
                 status: 200,
                 body: serde_json::to_vec(&payload).unwrap(),
             },
+            // The warnings are refused, which ends neither the poll nor the login.
+            HttpResponse {
+                status: 401,
+                body: serde_json::to_vec(&serde_json::json!({"result_code": "auth_failed"}))
+                    .unwrap(),
+            },
         ]),
         requests: Mutex::new(vec![]),
     };
@@ -356,7 +362,7 @@ fn poll_vehicle_renews_and_persists_with_mock_transport() {
     assert!(outcome.renewed);
     assert_eq!(outcome.source, "status");
     assert_eq!(outcome.snapshot.soc, 88.0);
-    assert_eq!(transport.requests.lock().unwrap().len(), 2);
+    assert_eq!(transport.requests.lock().unwrap().len(), 3);
     assert_eq!(
         state
             .core

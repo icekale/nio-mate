@@ -27,7 +27,7 @@ fn tyre_history_keeps_pressure_and_temperature_per_corner() {
     record(
         &store,
         0,
-        serde_json::json!({"tyreFl": 2.3, "tyreFr": 2.4, "tyreRl": 2.4, "tyreRr": 2.4, "tyreFlTemp": 7}),
+        serde_json::json!({"tyreFl": 2.3, "tyreFr": 2.4, "tyreRl": 2.4, "tyreRr": 0, "tyreFlTemp": 7}),
     );
     for minute in 60..70 {
         record(
@@ -51,5 +51,8 @@ fn tyre_history_keeps_pressure_and_temperature_per_corner() {
         (front_left.low, front_left.high, front_left.mean),
         (2.3, 2.5, 2.33)
     );
+    // The sensor that sent 0 had no reading.
+    assert_eq!(history.samples[0].press[3], None);
+    assert_eq!(history.days[1].press[3].as_ref().unwrap().low, 2.4);
     std::fs::remove_dir_all(dir).unwrap();
 }

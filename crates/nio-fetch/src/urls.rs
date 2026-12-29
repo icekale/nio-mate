@@ -85,6 +85,29 @@ pub fn vehicle_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
     Ok(url)
 }
 
+/// The warnings the car shows right now, such as a flat tyre; empty when all is well.
+pub fn vehicle_warnings_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
+    let mut url = Url::parse("https://icar.nio.com/api/1/vehicle/")?;
+    if let Ok(mut path) = url.path_segments_mut() {
+        path.pop_if_empty().extend([vehicle_id, "alarm_for_app"]);
+    }
+    url.query_pairs_mut()
+        .append_pair("field", "wti_alarm")
+        .append_pair("origin_app_id", LOGIN_APP_ID)
+        .append_pair("token_app_id", LOGIN_APP_ID);
+    Ok(url)
+}
+
+/// The batteries a swap station holds for one car, and who is waiting there.
+pub fn station_batteries_url(station: &str, vehicle_id: &str) -> Result<Url, url::ParseError> {
+    let mut url = Url::parse("https://app.nio.com/app/api/pe/v2/power/swap/battery-list")?;
+    url.query_pairs_mut()
+        .append_pair("parking_lot_id", station)
+        .append_pair("swap_id", station)
+        .append_pair("vehicle_id", vehicle_id);
+    Ok(url)
+}
+
 pub fn widget_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
     let mut url = Url::parse("https://app.nio.com/app/api/icar/v2/widget/info")?;
     {

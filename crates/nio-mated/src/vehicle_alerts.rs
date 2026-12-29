@@ -1,11 +1,12 @@
 use crate::alert_rules::AlertRules;
 use crate::push::Channel;
+use nio_core::DAY_MS;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Vehicle alert rules ported from `scripts/vehicle-alerts.ts`: low SOC, unlocked,
-/// charge complete, tyre pressure / temperature.
+/// charge complete, tyre pressure / temperature, plus what guard mode and the car itself report.
 #[derive(Debug, Clone)]
 pub struct AlertConfig {
     pub low_soc: f64,
@@ -82,6 +83,25 @@ pub struct VehicleAlert {
     pub body: String,
     /// `None` means notify once when the condition first appears.
     pub cooldown_ms: Option<i64>,
+    /// Sent again as soon as one of these is new, whatever the cooldown.
+    pub parts: Vec<String>,
+}
+
+/// The warnings the car shows right now, worded by NIO.
+pub fn car_warnings(payload: &Value) -> Vec<String> {
+    let entries = payload.pointer("/data/alarm").and_then(Value::as_array);
+    let mut texts: Vec<String> = Vec::new();
+    for entry in entries.into_iter().flatten() {
+        let text = ["app_display", "description"]
+            .iter()
+            .filter_map(|key| entry["wti_info"][key].as_str())
+            .map(str::trim)
+            .find(|text| !text.is_empty());
+        if let Some(text) = text.filter(|text| !texts.iter().any(|known| known == text)) {
+            texts.push(text.to_string());
+        }
+    }
+    texts
 }
 
 const DOOR_AJAR_KEYS: [&str; 7] = [
@@ -160,6 +180,7 @@ pub fn collect_vehicle_alerts(status: &Value, config: &AlertConfig) -> Vec<Vehic
                 title: "车辆电量偏低",
                 body,
                 cooldown_ms: Some(config.cooldown_ms),
+                parts: Vec::new(),
             });
         }
     }
@@ -175,6 +196,7 @@ pub fn collect_vehicle_alerts(status: &Value, config: &AlertConfig) -> Vec<Vehic
                 title: "车辆未上锁",
                 body: "车辆已驻车但尚未上锁，请确认后锁车".to_string(),
                 cooldown_ms: Some(config.cooldown_ms),
+                parts: Vec::new(),
             });
         }
     }
@@ -190,6 +212,7 @@ pub fn collect_vehicle_alerts(status: &Value, config: &AlertConfig) -> Vec<Vehic
             title: "充电完成",
             body,
             cooldown_ms: None,
+            parts: Vec::new(),
         });
     }
 
@@ -222,22 +245,46 @@ pub fn collect_vehicle_alerts(status: &Value, config: &AlertConfig) -> Vec<Vehic
                     js_num(config.tyre_max_temp)
                 ),
                 cooldown_ms: Some(config.cooldown_ms),
+                parts: Vec::new(),
             });
         }
+    }
+
+    // Guard mode only tells how often it was set off since it was switched on.
+    let offcar = status.get("offcar_mode_status").and_then(Value::as_object);
+    let guarding = num(offcar, "defender_mode").is_some_and(|mode| mode >= 2.0);
+    let count = num(offcar, "defender_mode_warn_count").unwrap_or(0.0) as i64;
+    if guarding && count > 0 {
+        alerts.push(VehicleAlert {
+            key: "guard",
+            title: "守卫模式告警",
+            body: format!("这次开启后已告警 {count} 次，录像请在蔚来 APP 查看"),
+            cooldown_ms: None,
+            parts: (1..=count.min(MAX_GUARD_PARTS))
+                .map(|n| n.to_string())
+                .collect(),
+        });
     }
 
     alerts
 }
 
+const MAX_GUARD_PARTS: i64 = 200;
+
 #[derive(Debug, Default)]
 struct AlertState {
     active: BTreeMap<String, bool>,
     notified_at: BTreeMap<String, i64>,
+    parts: BTreeMap<String, Vec<String>>,
 }
 
 impl AlertState {
     fn to_json(&self) -> Value {
-        json!({ "active": self.active, "notifiedAt": self.notified_at })
+        let mut value = json!({ "active": self.active, "notifiedAt": self.notified_at });
+        if !self.parts.is_empty() {
+            value["parts"] = json!(self.parts);
+        }
+        value
     }
 }
 
@@ -263,6 +310,7 @@ fn read_state(file: &Path) -> AlertState {
             }
         }
     }
+    state.parts = serde_json::from_value(raw["parts"].clone()).unwrap_or_default();
     state
 }
 
@@ -313,11 +361,34 @@ pub fn evaluate_and_dispatch(
     let mut candidates = status_from_payload(payload)
         .map(|status| collect_vehicle_alerts(status, config))
         .unwrap_or_default();
+    let warnings = car_warnings(payload);
+    if !warnings.is_empty() {
+        candidates.push(VehicleAlert {
+            key: "warning",
+            title: "车辆报警",
+            body: warnings.join("；"),
+            cooldown_ms: Some(DAY_MS),
+            parts: warnings,
+        });
+    }
     candidates.retain(|alert| options.rules.wants(alert.key));
     let active_keys: std::collections::BTreeSet<&str> =
         candidates.iter().map(|alert| alert.key).collect();
 
     let mut next = AlertState::default();
+    // Warnings that could not be read this time are not gone.
+    if payload.pointer("/data/alarm").is_none() {
+        let key = "warning";
+        next.active
+            .extend(prev.active.get(key).map(|on| (key.to_string(), *on)));
+        next.notified_at
+            .extend(prev.notified_at.get(key).map(|at| (key.to_string(), *at)));
+        next.parts.extend(
+            prev.parts
+                .get(key)
+                .map(|parts| (key.to_string(), parts.clone())),
+        );
+    }
     for (key, at) in &prev.notified_at {
         if active_keys.contains(key.as_str()) {
             next.notified_at.insert(key.clone(), *at);
@@ -330,14 +401,26 @@ pub fn evaluate_and_dispatch(
         let repeat = alert
             .cooldown_ms
             .is_some_and(|cooldown| now - last >= cooldown);
+        let known = prev.parts.get(alert.key);
+        let grown = alert
+            .parts
+            .iter()
+            .any(|part| known.is_none_or(|known| !known.contains(part)));
         next.active.insert(alert.key.to_string(), true);
-        if !was_active || repeat {
+        if !alert.parts.is_empty() {
+            next.parts
+                .insert(alert.key.to_string(), alert.parts.clone());
+        }
+        if !was_active || repeat || grown {
             next.notified_at.insert(alert.key.to_string(), now);
             due.push(alert);
         }
     }
 
-    if next.active != prev.active || next.notified_at != prev.notified_at {
+    if next.active != prev.active
+        || next.notified_at != prev.notified_at
+        || next.parts != prev.parts
+    {
         if let Ok(bytes) = serde_json::to_vec(&next.to_json()) {
             if let Err(err) = nio_auth::write_private_atomic(&file, &bytes) {
                 eprintln!("[vehicle-alerts] 写入提醒状态失败: {err}");
@@ -772,6 +855,47 @@ mod tests {
             options.push,
             [Channel::Webhook("https://example.com/hook".to_string())]
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn new_warnings_and_guard_alarms_are_reported_once_each() {
+        let dir = temp_dir("warnings");
+        let warning = |text: &str| json!({"wti_code": "WTIL-1", "wti_info": {"app_display": text}});
+        let mut payload = payload_with(80.0, 0.0, 2.0, 1.0);
+        payload["data"]["status"]["offcar_mode_status"] =
+            json!({"defender_mode": 2, "defender_mode_warn_count": 1});
+        payload["data"]["alarm"] = json!([warning("左前轮胎压力低")]);
+        let mut minute = 0;
+        let mut sent = |payload: &Value| {
+            minute += 1;
+            let (config, options) = (AlertConfig::default(), DispatchOptions::default());
+            let now = 1_700_000_000_000 + minute * 60_000;
+            evaluate_and_dispatch(&dir, payload, now, &config, &options)
+                .into_iter()
+                .map(|alert| (alert.key, alert.body))
+                .collect::<Vec<_>>()
+        };
+        let first = sent(&payload);
+        assert_eq!(first[0].0, "guard");
+        assert_eq!(first[1], ("warning", "左前轮胎压力低".to_string()));
+        assert!(sent(&payload).is_empty(), "nothing new");
+
+        // A poll that could not read the warnings does not make them new again.
+        let mut unread = payload.clone();
+        unread["data"].as_object_mut().unwrap().remove("alarm");
+        assert!(sent(&unread).is_empty());
+        assert!(sent(&payload).is_empty());
+
+        payload["data"]["alarm"] = json!([warning("左前轮胎压力低"), warning("制动液不足")]);
+        payload["data"]["status"]["offcar_mode_status"]["defender_mode_warn_count"] = json!(2);
+        let grown = sent(&payload);
+        assert_eq!(grown.len(), 2);
+        assert!(grown[0].1.contains("2 次"), "{}", grown[0].1);
+        assert_eq!(grown[1].1, "左前轮胎压力低；制动液不足");
+
+        payload["data"]["alarm"] = json!([warning("制动液不足")]);
+        assert!(sent(&payload).is_empty(), "one was cleared");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

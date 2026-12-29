@@ -58,6 +58,11 @@ fn span(values: &[(f64, i64)]) -> Option<TyreSpan> {
     })
 }
 
+/// A pressure of 0 is a sensor without a reading, not a flat tyre.
+fn pressure(details: &serde_json::Value, key: &str) -> Option<f64> {
+    number(details, key).filter(|bar| *bar > 0.0)
+}
+
 fn number(details: &serde_json::Value, key: &str) -> Option<f64> {
     details
         .get(key)
@@ -78,17 +83,17 @@ impl Store {
         let rows = stmt.query_map(params![profile, vehicle_id], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
         })?;
-        let mut samples: Vec<(i64, [Option<f64>; 4], [Option<f64>; 4])> = Vec::new();
+        let mut samples: Vec<TyreSample> = Vec::new();
         for row in rows {
             let (at, text) = row?;
             let Ok(details) = serde_json::from_str::<serde_json::Value>(&text) else {
                 continue;
             };
             let press = [
-                number(&details, "tyreFl"),
-                number(&details, "tyreFr"),
-                number(&details, "tyreRl"),
-                number(&details, "tyreRr"),
+                pressure(&details, "tyreFl"),
+                pressure(&details, "tyreFr"),
+                pressure(&details, "tyreRl"),
+                pressure(&details, "tyreRr"),
             ];
             let temp = [
                 number(&details, "tyreFlTemp"),
@@ -99,14 +104,12 @@ impl Store {
             if press.iter().all(Option::is_none) && temp.iter().all(Option::is_none) {
                 continue;
             }
-            samples.push((at, press, temp));
+            samples.push(TyreSample { at, press, temp });
         }
         type Values = Vec<(f64, i64)>;
         let mut days: BTreeMap<String, ([Values; 4], [Values; 4])> = BTreeMap::new();
-        for (i, (at, press, temp)) in samples.iter().enumerate() {
-            let gap = samples
-                .get(i + 1)
-                .map_or(MINUTE_MS, |(next, _, _)| next - at);
+        for (i, TyreSample { at, press, temp }) in samples.iter().enumerate() {
+            let gap = samples.get(i + 1).map_or(MINUTE_MS, |next| next.at - at);
             let weight = gap.clamp(MINUTE_MS, MAX_WEIGHT_MS);
             let entry = days
                 .entry(local_day_key(*at, SHANGHAI_OFFSET_MS))
@@ -120,32 +123,15 @@ impl Store {
                 }
             }
         }
+        samples.retain(|sample| sample.at >= now - RECENT_DAYS * DAY_MS);
         Ok(TyreHistory {
-            samples: samples
-                .iter()
-                .filter(|(at, _, _)| *at >= now - RECENT_DAYS * DAY_MS)
-                .map(|(at, press, temp)| TyreSample {
-                    at: *at,
-                    press: *press,
-                    temp: *temp,
-                })
-                .collect(),
+            samples,
             days: days
                 .into_iter()
                 .map(|(day, (press, temp))| TyreDay {
                     day,
-                    press: [
-                        span(&press[0]),
-                        span(&press[1]),
-                        span(&press[2]),
-                        span(&press[3]),
-                    ],
-                    temp: [
-                        span(&temp[0]),
-                        span(&temp[1]),
-                        span(&temp[2]),
-                        span(&temp[3]),
-                    ],
+                    press: press.map(|values| span(&values)),
+                    temp: temp.map(|values| span(&values)),
                 })
                 .collect(),
         })

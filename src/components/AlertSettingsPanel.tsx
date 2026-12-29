@@ -7,6 +7,8 @@ const KINDS = [
   { id: "unlocked", label: "车辆未上锁", hint: "停好后门窗已关但没锁车" },
   { id: "charge_complete", label: "充电完成" },
   { id: "tyre", label: "胎压异常", hint: "车辆上报了胎压才会提醒" },
+  { id: "warning", label: "车辆报警", hint: "车机上出现新的报警时提醒，没有解除的每天再提醒一次" },
+  { id: "guard", label: "守卫模式告警", hint: "只有次数，录像要在蔚来 APP 里看" },
   { id: "place", label: "到达和离开围栏", hint: "还要在「地理围栏」里为每个地点打开" },
   { id: "milestone", label: "每满 1 万公里" },
   { id: "stock", label: "库存提醒", hint: "只在 Mac 应用发送" },
