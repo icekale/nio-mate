@@ -1,0 +1,60 @@
+{
+  "result_code": "success",
+  "server_time": 1767000000,
+  "data": {
+    "vehicle_id": "onvo-veh-1",
+    "status": {
+      "vehicle_id": "onvo-veh-1",
+      "soc_status": {
+        "soc": 62,
+        "charge_state": 2,
+        "max_soc": 100,
+        "remaining_range": 520,
+        "remaining_actual_range": 450,
+        "charging_power": 0,
+        "charger_type": 0,
+        "sample_time": 1767000000
+      },
+      "position_status": {
+        "latitude": 31.2304,
+        "longitude": 121.4737,
+        "sample_time": 1767000000
+      },
+      "exterior_status": {
+        "vehicle_state": 2,
+        "mileage": 1234.5,
+        "vehl_mode": 0,
+        "sample_time": 1767000000
+      },
+      "hvac_status": {
+        "temperature": 22,
+        "outside_temperature": 15,
+        "air_conditioner_on": false,
+        "sample_time": 1767000000
+      },
+      "door_status": {
+        "vehicle_lock_status": 1,
+        "door_ajar_front_left_status": 0,
+        "door_ajar_front_right_status": 0,
+        "door_ajar_rear_left_status": 0,
+        "door_ajar_rear_right_status": 0,
+        "engine_hood_ajar_status": 0,
+        "tailgate_ajar_status": 0
+      },
+      "connection_status": {
+        "connected": true,
+        "cdc_connected": false,
+        "adc_connected": false,
+        "update_time": 1767000000
+      },
+      "special_status": {},
+      "offcar_mode_status": {
+        "pet_mode": 0,
+        "power_hold_mode": 0,
+        "camping_mode": 0,
+        "defender_mode": 0,
+        "remote_video": 0
+      }
+    }
+  }
+}

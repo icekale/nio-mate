@@ -292,7 +292,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - **签名**：SHA-256（`hash_type=sha256`）。原文 `METHOD + path + "?" + 按 key 排序的 "k=v" 用 & 连接（去掉 sign/sig）+ appSecret + Authorization 头`，`sign=sha256_hex(原文)`。`appSecret = f7C1a44ebddd2bf6f26Ec5cdfd40ca4e`（来自 APP 启动模块的 `AppContext.getAppSecret()`，运行时解密）。乐道没有蔚来的 `2bc9b00f…` 盐值，也不能用 MD5。
 - **车辆列表**：`GET https://icar.onvo.cn/api/1/poseidon/switch/cars`，参数 `account_id`、`subscribe_query=true` 加公共参数，签名同上。`data` 是平铺数组：`{account_id, display_name, resource（车图地址）, vehicle_order_no, data_type, order_source}`；车图在 `resource` 字段（蔚来是 `image`），域名 `cdn-hydrus.nio.com`。
 - **车型**：乐道车型为 `L60`、`L80`、`L90`（`L80` 2026 年上市），名称形如“L90 六座版Pro”。`crates/nio-fetch/src/vehicles.rs#model_from_labels` 已能识别这三个代号。
-- **车况接口**：按公开项目 `hang_nio_to_death` 的信息，乐道实时车况也是 `https://icar.onvo.cn/api/2/rvs/vehicle/<id>/status`。2026-12-30 用只有一个 L90 订单（`vehicle_order_no`，列表无 `vehicle_id`）的账号实测，带正确签名与 `origin_app_id` / `token_app_id` 均返回 `api_not_accessible`，说明该接口需要已绑定的实车；字段名待有车账号实测。
+- **车况接口**：按公开项目 `hang_nio_to_death` 的信息，乐道实时车况也是 `https://icar.onvo.cn/api/2/rvs/vehicle/<id>/status`，请求字段为 `offcar_mode_status`、`special`、`connection`、`exterior`、`position`、`soc`、`hvac`、`door`（没有蔚来的 `tyre`/`window`/`heating`）。2026-12-30 用只有一个 L90 订单（`vehicle_order_no`，列表无 `vehicle_id`）的账号实测，带正确签名与 `origin_app_id` / `token_app_id` 均返回 `api_not_accessible`，说明该接口需要已绑定的实车。响应结构按公开项目实现推测为与蔚来相同的 `data.status.*_status`，兼容解析与 fixture 见 `fixtures/onvo/status.json`；最终字段仍待实车验证。
 
 ## 4. 通知 payload 与发送行为
 
