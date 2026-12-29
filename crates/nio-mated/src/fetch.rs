@@ -1328,6 +1328,11 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             let cancel_extra = cancel.clone();
             let running = extra_running.clone();
             let naming = (profile.clone(), cars.clone());
+            let recorded: Vec<String> = cars
+                .iter()
+                .filter(|car| !nio_fetch::poll::car_paused(&env, car))
+                .cloned()
+                .collect();
             tokio::spawn(async move {
                 let _ = tokio::task::spawn_blocking(move || {
                     let Some(rt) = tokio::runtime::Builder::new_current_thread()
@@ -1367,8 +1372,17 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                                 crate::announcements::find_announcements(
                                     &transport,
                                     &store,
-                                    login,
+                                    login.clone(),
                                     &cars,
+                                    &cancel_extra,
+                                    now,
+                                )
+                                .await;
+                                crate::swap_trips::read_swaps(
+                                    &transport,
+                                    &store,
+                                    login,
+                                    &recorded,
                                     &cancel_extra,
                                     now,
                                 )

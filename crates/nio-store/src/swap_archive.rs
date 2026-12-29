@@ -1,14 +1,15 @@
 //! Every battery swap of one car and the stations it went to. NIO's orders only name the station;
 //! where it stands is looked up once, or marked by the owner, and kept with the car's records.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use nio_core::energy::round2;
 use nio_core::{is_valid_gps, DAY_MS};
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::energy::short_station_name;
+use crate::swap_readings::{DayUse, SwapReading};
 use crate::{Result, Store, StoreError};
 
 const DOCUMENT: &str = "swap_stations";
@@ -23,6 +24,8 @@ pub struct Swap {
     pub station: Option<String>,
     /// `None` while unknown, which is not the same as 0.
     pub cost: Option<f64>,
+    /// The batteries that were exchanged; empty until NIO's trips have been read.
+    pub reading: Option<SwapReading>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -48,6 +51,11 @@ pub struct SwapArchive {
     pub swaps: Vec<Swap>,
     /// Most visited first.
     pub stations: Vec<SwapStation>,
+    /// What the car used on each day since the first swap, as far as it has been read.
+    pub days: BTreeMap<String, DayUse>,
+    pub odometer_km: Option<f64>,
+    /// What a kWh costs at the places with a price of their own, such as the charger at home.
+    pub charge_price: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -152,17 +160,51 @@ impl Store {
                 station.source = Some(if entry.manual { "manual" } else { "nio" });
             }
         }
+        let readings = self.swap_readings(profile, vehicle_id)?;
         let swaps = swaps
             .into_iter()
             .map(|(start_at, station, cost)| Swap {
                 start_at,
                 station: station.map(|index| stations[index].1.name.clone()),
                 cost,
+                reading: readings.swaps.get(&start_at).and_then(|swap| swap.reading),
             })
             .collect();
+        let odometer_km = self
+            .conn
+            .query_row(
+                "SELECT mileage FROM positions
+                 WHERE profile = ?1 AND vehicle_id = ?2 AND mileage > 0
+                 ORDER BY sampled_at DESC LIMIT 1",
+                params![profile, vehicle_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        // What charging did cost; for a car that only swaps, the one price that was entered.
+        let charge_price = self.conn.query_row(
+            "SELECT COALESCE(
+                (SELECT SUM(cost) / SUM(energy_kwh) FROM energy_sessions
+                 WHERE profile = ?1 AND vehicle_id = ?2 AND kind = 'charge'
+                   AND cost_source = 'geofence' AND energy_kwh > 0),
+                (SELECT MAX(cost_per_kwh) FROM geofences
+                 WHERE profile = ?1 AND vehicle_id = ?2 AND cost_per_kwh > 0
+                 HAVING COUNT(DISTINCT cost_per_kwh) = 1))",
+            params![profile, vehicle_id],
+            |row| row.get(0),
+        )?;
         let mut stations: Vec<_> = stations.into_iter().map(|(_, station)| station).collect();
         stations.sort_by_key(|station| (-station.count, -station.last_at));
-        Ok(SwapArchive { swaps, stations })
+        Ok(SwapArchive {
+            swaps,
+            stations,
+            days: readings
+                .months
+                .into_values()
+                .flat_map(|month| month.days)
+                .collect(),
+            odometer_km,
+            charge_price,
+        })
     }
 
     fn saved_stations(&self, profile: &str, vehicle_id: &str) -> Result<Vec<SavedStation>> {

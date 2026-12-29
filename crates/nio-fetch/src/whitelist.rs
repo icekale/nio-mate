@@ -94,6 +94,25 @@ pub enum RouteKind {
     Gateway,
 }
 
+/// The trips and monthly reports of one car, as NIO's own web page reads them. Reading only:
+/// the same service also deletes and merges trips.
+fn is_trip_route(path: &str) -> bool {
+    let id = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    };
+    let Some(rest) = path.strip_prefix("/moat/1100461/api/1/vehicle/") else {
+        return false;
+    };
+    match rest.split('/').collect::<Vec<_>>()[..] {
+        [car, "month_detail"] => id(car),
+        [car, "journey_merge", trip] => id(car) && id(trip),
+        _ => false,
+    }
+}
+
 /// Returns the route kind if the URL/method may receive the NIO bearer token.
 pub fn allowed_route(url: &Url, method: &str) -> Option<RouteKind> {
     if !url.username().is_empty() || url.password().is_some() {
@@ -104,6 +123,9 @@ pub fn allowed_route(url: &Url, method: &str) -> Option<RouteKind> {
     }
     if url.origin().ascii_serialization() == GATEWAY_ORIGIN {
         let path = collapse_slashes(url.path());
+        if method == "GET" && is_trip_route(&path) {
+            return Some(RouteKind::Gateway);
+        }
         if let Some(methods) = gateway_route_methods(&path) {
             if methods.contains(&method) {
                 return Some(RouteKind::Gateway);
@@ -111,4 +133,32 @@ pub fn allowed_route(url: &Url, method: &str) -> Option<RouteKind> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trips_can_be_read_with_the_login_but_not_changed() {
+        let route = |path: &str, method: &str| {
+            let url = format!("{GATEWAY_ORIGIN}/moat/1100461/api/1/vehicle/{path}");
+            allowed_route(&Url::parse(&url).unwrap(), method)
+        };
+        for path in [
+            "car-1/month_detail?month=2026-11",
+            "car-1/journey_merge/month_journeys?month=2026-11",
+            "car-1/journey_merge/trip-1",
+        ] {
+            assert_eq!(route(path, "GET"), Some(RouteKind::Gateway), "{path}");
+            assert_eq!(route(path, "POST"), None, "{path}");
+        }
+        for path in [
+            "journey_merge/delete",
+            "car-1/command/lock_doors",
+            "car-1/journey_merge/trip-1/delete",
+        ] {
+            assert_eq!(route(path, "GET"), None, "{path}");
+        }
+    }
 }
