@@ -135,6 +135,8 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 - `CAR_LIST = https://app.nio.com/app/api/icar/v2/switch/cars`（GET，经 `fetchWithSession` 签名与鉴权）。`discoverVehicles` 要求 HTTP 成功、`result_code === "success"`；列表取 `body.data`（数组）或 `body.data.cars`；每项取 `vehicle_profile.vehicle_id || vehicle_id`，必须匹配 `/^[\w-]{1,100}$/` 并去重；名称取 `display_name || auth_display_name || model_type || "蔚来"`；车型从 `[model_type, profile.model_type, model_name, profile.model_name, name]` 拼接后大写匹配 `/E[SCTLP]\s?\d{1,2}(?:\s?TOURING|T)?/`，去空白并把 `TOURING` 写成 `T`；`image` 是按该车颜色和轮圈生成的图片地址，只接受 `https://*.nio.com`，无需登录即可下载。
 - `vehicleUrl(vehicleId)`：`https://icar.nio.com/api/2/rvs/vehicle/<encodeURIComponent(id)>/status`，重复追加 17 个 `field`：`offcar_mode_status`、`special`、`connection`、`exterior`、`position`、`soc`、`hvac`、`ac_status`、`door`、`window`、`light_status`、`tyre`、`fota`，以及原来由 widget 提供的 `heating`、`maintain`、`lv_batt`、`frdg`，再加 `origin_app_id` 和 `token_app_id`，均为登录时用的 `1100518`（常量 `LOGIN_APP_ID`）。缺这两个参数时蔚来返回 `invalid_param`（`origin_app_id mismatch`），程序退回只带 widget 接口的数据，而 widget 没有胎压、胎温。加上之后同一登录能读回整包车况，包括 `tyre_status` 四轮胎压和胎温。
+- `vehicle_warnings_url(vehicleId)`（crates/nio-fetch/src/urls.rs）：`https://icar.nio.com/api/1/vehicle/{id}/alarm_for_app`，参数 `field=wti_alarm`、`origin_app_id` 和 `token_app_id` 为 `1100518`，签名与车况相同。返回 `data.wti_alarm[]`，为车机上正在显示的报警，没有时为空数组；取 `wti_info.app_display` 和 `description`。完整车况里没有这一项，所以每次读到完整车况后再读一次，放进 `data.alarm`（widget 自带）；读取失败不影响车况和登录。乐道不读。
+- 守卫模式的告警列表和录像（`/api/2/sec/rvs/offcar/notification`）只在 `icar.nio.com:4430` 上，要用手机 APP 里的客户端证书，没有证书时返回 `ssl_cert_error`，所以只用车况里的次数 `defender_mode_warn_count`。
 - `widgetUrl(vehicleId)`：`https://app.nio.com/app/api/icar/v2/widget/info?vehicle_id=<id>&widget_size=large&widget_functions=rvs_set_doorlock,rvs_set_air_conditioner,rvs_set_tailgate,rvs_exe_findme`。
 - 车辆请求经 `fetchWithSession` 走 `signedVehicleGet`；响应检查 `result_code` / `resultCode` 为 `success` 或 `0000`。`apps/session/account.ts#verify` 依次尝试 `status` 与 `widget` 两个来源；`readVehicle` 只白名单电量（0–100 才有效）、续航、充电状态/功率、里程、内外温、空调、锁车、门盖/车窗/胎压等字段，缺失读数保持 `null`。多车时 widget 响应必须带 `vehicle_id` 且与所选车辆一致。
 - 手动模式（scripts/nio-api.ts）：无会话时可用 `NIO_VEHICLE_API_URL` / `NIO_API_URL` 指定完整 URL，或 `NIO_VEHICLE_API_MODE=widget` 走 `buildWidgetUrl`：参数与签名见 2.4，`widgetHeadersFromEnv` 生成请求头。`fetchFromApi` 要求 HTTP 成功且 `result_code` 为 `success` / `0000`（若存在），否则走 `classifyVehicleApiFailure`。
@@ -208,6 +210,8 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 换电订单只有站名。后台按站名查坐标：POST `https://gateway-front-external.nio.com/moat/2001256/pe/powermap/h5/charge-map/v2/around/keywords/search?types=&app_ver=5.2.0&channel=official&client=pc&brand=nio&hash_type=sha256`，请求体 `{"city":"全国","keywords":<站名>,"types":""}`。这是公开页面 <https://chargermap.nio.com> 自己用的接口，没有公开文档；不带登录授权，`User-Agent` 为应用名称，每秒最多一次。
 - 成功时 `result_code` 为 `success`，`data.search_results` 按类别分组。只取 `point_sub_type` 为 `PowerSwap`、站名去掉“蔚来换电站”、【】里的提示和标点后完全相同，且只有一个位置的结果；`location` 为 `经度,纬度`，GCJ-02，精确到约 100 米。
 - 查到后存在 `vehicle_documents` 的 `swap_stations`，不再查询；没有收录的 30 天后再查。请求失败时停止本轮，约 10 分钟后重试。`NIO_PLACE_NAMES=0` 时不查询。
+- 换电站现在的电池：车主在「换电档案」点开一座站时才读，不在后台读。先按站名搜索得到临时的 `id`，再 GET 同一服务的 `charge-map/v2/power-swap/detail?swap_id=<id>` 换成固定编号（`PS-NIO-…`，进程内记住），这两步不带登录；最后带登录和签名 GET `https://app.nio.com/app/api/pe/v2/power/swap/battery-list`，参数 `parking_lot_id` 和 `swap_id` 都是固定编号，另有 `vehicle_id`。
+- 返回只算适合这辆车的电池：`battery_valid_count` 可用、`battery_count` 总数（都是文字）、`wait_in_line` 排队、`nav_count` 正在前往；`battery_cap_level_sort_list[]` 按种类，`battery_tab_name` 形如 `长续 (2/3)`，其他车的电池形如 `其他 (12)`，不显示；`battery_list[]` 的 `charging_time_desc` 为还要充的分钟数或 `可用`。
 
 ### 3.7.2 软件版本名称（crates/nio-mated/src/releases.rs）
 
@@ -238,7 +242,6 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 以前的充电：后一段行程开始时的电量比前一段结束时高 3% 以上，中间没有换电、没有本应用记录的充电，就算充过一次，度数是两边剩余度数的差。读取时现算，不写进 `energy_sessions`。
 - 电池容量：剩余度数除以电量，电量 50% 以上时才用，按每次换电和每个月取中位数，存在 `vehicle_documents` 的 `measured_capacity`。变化超过 0.5 度时重算本应用记录的行程和充电。
 - 每秒最多一次，每轮最多 60 次，有没读完的就接着下一轮，读完后每 10 分钟看一次。每轮先读各车的维保费用、换电、月报和行程列表，再逐段打开行程，新的订单因此不用等。中途断网一分钟后接着读，一开始就连不上或登录失效时约 10 分钟后重试，蔚来拒绝某辆车时一天后再试。已暂停记录的车不查询。
-- 同一登录读不到守卫报警（`alarm_for_app`）和胎压（`/api/2/rvs/vehicle/{id}/status`），返回 `api_not_accessible`。
 
 ### 3.7.5 各省油价（crates/nio-mated/src/fuel_prices.rs）
 
@@ -319,7 +322,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 ### 5.2 规则
 
-输入为车况 payload，取 `payload.data.status`。提醒对象为 `{ key, title, body, cooldownMs }`：
+输入为车况 payload，取 `payload.data.status`，车辆报警取 `payload.data.alarm`。提醒对象为 `{ key, title, body, cooldownMs, parts }`，`parts` 只有 `guard` 和 `warning` 有：
 
 | key / title | 触发条件 | body 与说明 | cooldownMs |
 |---|---|---|---|
@@ -327,12 +330,15 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 | `unlocked` / `车辆未上锁` | `vehicle_lock_status === 0` 且 `exterior_status.vehicle_state` 为 `2` 或 `3`，且 7 个门盖键均未出现“非空且不等于 1”的读数 | body `车辆已驻车但尚未上锁，请确认后锁车`。门盖键：`door_ajar_front_left_status`、`door_ajar_front_right_status`、`door_ajar_rear_left_status`、`door_ajar_rear_right_status`、`engine_hood_ajar_status`、`tailgate_ajar_status`、`second_charge_port_ajar_status` | 配置 `cooldownMs` |
 | `charge_complete` / `充电完成` | `charge_state === 2` | 有 `soc` 时 `电量已充至 <fmtSoc(soc)>%`，否则 `车辆充电已完成` | `null`（仅在进入状态时触发一次） |
 | `tyre` / `胎压异常` | `tyre_status` 存在；四角任一胎压满足 `press > 0 && (press < tyreMinBar || press > tyreMaxBar)`，或胎温 `temp > tyreMaxTemp` | 每个异常项为 `<角标> <press.toFixed(1)> bar` 或 `<角标> <Math.round(temp)>°C`，用 `，` 连接；后缀 `（正常 2.2–3.4 bar，胎温 ≤ 75°C）`（数值随配置） | 配置 `cooldownMs` |
+| `guard` / `守卫模式告警` | `offcar_mode_status.defender_mode >= 2` 且 `defender_mode_warn_count > 0` | `这次开启后已告警 <N> 次，录像请在蔚来 APP 查看`；次数增加时再提醒 | `null` |
+| `warning` / `车辆报警` | `payload.data.alarm` 里有带文字的报警（`wti_info.app_display`，没有时用 `description`） | 去重后用 `；` 连接；出现新的一条时再提醒 | 24 小时 |
 
 四角映射：`front_left` 左前、`front_right` 右前、`rear_left` 左后、`rear_right` 右后；字段为 `<corner>_wheel_press_bar` 与 `<corner>_wheel_temp`。胎压 `0` / 缺失不误报。
 
 ### 5.3 冷却与状态机（`dispatchVehicleAlerts`）
 
-- 状态文件 `${dataDir}/vehicle-alerts.json`，形状 `{ active: Record<string, boolean>, notifiedAt: Record<string, number> }`；读取失败回退空状态。
+- 状态文件 `${dataDir}/vehicle-alerts.json`，形状 `{ active: Record<string, boolean>, notifiedAt: Record<string, number>, parts?: Record<string, string[]> }`；读取失败回退空状态。
+- `parts` 为上次的各条内容，这次多出一条就立即提醒，不等冷却；少了不提醒。这次没有读到 `payload.data.alarm` 时，`warning` 的状态原样保留。
 - 每次评估：`activeKeys` 为本次候选 key 集合；`notifiedAt` 只保留仍在 `activeKeys` 中的 key。对每个候选：`wasActive = prev.active[key] === true`；`last = prev.notifiedAt[key] ?? 0`；`repeat = cooldownMs !== null && now - last >= cooldownMs`；`due` 条件为 `!wasActive || repeat`。触发时写 `next.notifiedAt[key] = now`。因此条件消失后再次出现会立即提醒（旧的 `notifiedAt` 已随非活跃被丢弃）；`charge_complete` 的 `cooldownMs === null`，同一持续状态只提醒一次，条件消失再出现才再次提醒。
 - 状态与上次不同时 `writeJsonAtomic` 落盘（失败仅告警）。对每个 `due` 提醒：调用 `notifyInBackground(title, body, "vehicle")` 并 `appendFetchLog("vehicle", "info", "提醒 · " + title + "：" + body)`（各自捕获异常）；若设置了 `alertHandler`，把本次 `due` 数组交给它（失败告警）。返回 `due` 数组。
 - 测试边界见 scripts/external-contract.test.ts 与 scripts/vehicle-alerts.test.ts：`soc=20` 提醒、`21` 不提醒、充电 `charge_state=1` 抑制；胎压 `2.2`/`3.4` 不提醒，`2.19`/`3.41` 提醒，胎温 `75` 不提醒、`76` 提醒；`vehicle_state=2/3` 才触发未锁车；冷却到期或条件重建后重新提醒。

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { VehicleResponse } from "./vehicle";
-import { openings, vehicleIssues } from "./vehicle-issues";
+import { carWarnings, openings, vehicleIssues } from "./vehicle-issues";
 
 const car = (state: number, blocks: Record<string, Record<string, number>>) =>
   ({ data: { status: { exterior_status: { vehicle_state: state }, ...blocks } } }) as unknown as VehicleResponse;
@@ -18,4 +18,12 @@ test("驻车后说明未锁车、没关的门窗和电量偏低，行驶中不�
 
 test("车辆没有上报的门窗不当作已关好", () => {
   assert.deepEqual(openings(car(2, { door_status: { door_ajar_front_left_status: 1 } })), { doors: [], windows: null });
+});
+
+test("车辆报警排在最前，行驶中也提示；没有读到报警不当作没有", () => {
+  const alarm = [{ wti_info: { app_display: "左前轮胎压力低" } }, { wti_info: { app_display: null, description: "制动液不足" } }, { wti_info: { app_display: "左前轮胎压力低" } }];
+  const warned = (state: number) => { const data = car(state, careless); data.data.alarm = alarm; return data; };
+  assert.deepEqual(vehicleIssues(warned(1)), ["左前轮胎压力低", "制动液不足"]);
+  assert.deepEqual(vehicleIssues(warned(2)).slice(0, 3), ["左前轮胎压力低", "制动液不足", "未锁车"]);
+  assert.equal(carWarnings(car(2, careless)), null);
 });

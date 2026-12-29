@@ -89,6 +89,7 @@ pub mod swap_readings;
 pub mod temperature;
 mod tracks;
 pub mod trip_energy;
+pub mod tyre;
 pub use activity::{AnalyticsSummary, CheckinHistoryRecord};
 pub use energy::{
     BackfillState, EnergyListQuery, EnergyMonthlyBucket, EnergySessionDetail, EnergySessionList,

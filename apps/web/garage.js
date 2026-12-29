@@ -163,6 +163,10 @@ export function renderGarage(session, busy, time, wantedCar) {
   document.title = title + ' · NIO Mate';
   get('energy').hidden = get('drive-state').hidden = get('instruments').hidden = !data;
   get('empty').hidden = Boolean(data);
+  // 旧版服务器没有报警；暂停的车读数是旧的，不据此提示
+  const warnings = (!car?.paused && data?.warnings) || [];
+  get('car-warnings').hidden = !warnings.length;
+  get('car-warnings').textContent = warnings.length ? '车辆报警：' + warnings.join('、') : '';
   if (busy) clearTimeout(refreshFeedback);
   get('refresh-label').textContent = busy ? '正在更新…' : '刷新车况';
   get('dashboard').setAttribute('aria-busy', String(busy));

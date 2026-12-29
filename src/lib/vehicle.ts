@@ -21,7 +21,8 @@ export interface VehicleResponse {
   server_time: number;
   data: {
     checked_in?: { checked: boolean; days: number };
-    alarm: unknown[];
+    /** 车机上正在显示的报警；没有读到时缺少这一项 */
+    alarm?: Array<{ wti_info?: { app_display?: string | null; description?: string | null } | null }>;
     status: {
       hvac_status: {
         temperature: number;

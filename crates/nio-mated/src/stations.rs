@@ -1,17 +1,23 @@
 //! Finds where the swap stations of the orders stand, on NIO's public charging map
-//! (<https://chargermap.nio.com>). Only the name of the station is sent, never the login.
+//! (<https://chargermap.nio.com>). Only the name of the station is sent there, never the login.
+//! What batteries a station holds right now is read with the login, when the owner looks.
 
-use nio_fetch::{map_coords_from_gcj02, HttpRequest, Transport};
+use crate::fetch::NoRenewer;
+use nio_auth::{SavedLogin, SessionMachine};
+use nio_fetch::{map_coords_from_gcj02, HttpRequest, SessionClient, Transport};
 use nio_store::swap_archive::station_key;
 use nio_store::Store;
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 use url::Url;
 
 /// What the page itself requests; the gateway refuses it without these parameters.
 const SEARCH_URL: &str = "https://gateway-front-external.nio.com/moat/2001256/pe/powermap/h5/charge-map/v2/around/keywords/search?types=&app_ver=5.2.0&channel=official&client=pc&brand=nio&hash_type=sha256";
+const DETAIL_URL: &str = "https://gateway-front-external.nio.com/moat/2001256/pe/powermap/h5/charge-map/v2/power-swap/detail?app_ver=5.2.0&channel=official&client=pc&brand=nio&hash_type=sha256";
 const MAX_PER_ROUND: usize = 40;
 const PAUSE: Duration = Duration::from_secs(1);
 
@@ -47,6 +53,20 @@ pub(crate) async fn locate_stations(
 }
 
 async fn search(transport: &impl Transport, name: &str) -> Result<Option<(f64, f64)>, String> {
+    Ok(station_point(&search_map(transport, name).await?, name))
+}
+
+async fn search_map(transport: &impl Transport, name: &str) -> Result<Value, String> {
+    let body = json!({"city": "全国", "keywords": name, "types": ""}).to_string();
+    let url = Url::parse(SEARCH_URL).map_err(|err| err.to_string())?;
+    ask_map(transport, url, Some(body)).await
+}
+
+async fn ask_map(
+    transport: &impl Transport,
+    url: Url,
+    body: Option<String>,
+) -> Result<Value, String> {
     let headers = [
         ("Content-Type", "application/json"),
         (
@@ -56,42 +76,172 @@ async fn search(transport: &impl Transport, name: &str) -> Result<Option<(f64, f
     ];
     let response = transport
         .send(HttpRequest {
-            url: Url::parse(SEARCH_URL).map_err(|err| err.to_string())?,
-            method: "POST".to_string(),
+            url,
+            method: if body.is_some() { "POST" } else { "GET" }.to_string(),
             headers: BTreeMap::from(headers.map(|(key, value)| (key.into(), value.into()))),
-            body: Some(json!({"city": "全国", "keywords": name, "types": ""}).to_string()),
+            body,
         })
         .await?;
     let body = response.json().ok_or("not JSON")?;
     if response.status != 200 || body["result_code"] != "success" {
         return Err("refused".to_string());
     }
-    Ok(station_point(&body, name))
+    Ok(body)
 }
 
-/// WGS-84. Only the station of this very name counts, and only when there is a single one: a
-/// missing dot can be marked by hand, a wrong one goes unnoticed.
+/// WGS-84.
 fn station_point(body: &Value, name: &str) -> Option<(f64, f64)> {
+    let (lng, lat) = find_station(body, name)?["location"]
+        .as_str()?
+        .split_once(',')?;
+    Some(map_coords_from_gcj02(
+        lat.trim().parse().ok()?,
+        lng.trim().parse().ok()?,
+    ))
+}
+
+/// Only the station of this very name counts, and only when there is a single one: a missing dot
+/// can be marked by hand, a wrong one goes unnoticed.
+fn find_station<'a>(body: &'a Value, name: &str) -> Option<&'a Value> {
     let key = station_key(name);
     let groups = body["data"]["search_results"].as_object()?;
-    let mut places: Vec<&str> = groups
+    let found: Vec<&Value> = groups
         .values()
         .filter_map(Value::as_array)
         .flatten()
         .filter(|item| item["point_sub_type"] == "PowerSwap")
         .filter(|item| item["name"].as_str().is_some_and(|n| station_key(n) == key))
-        .filter_map(|item| item["location"].as_str())
+        .filter(|item| item["location"].is_string())
         .collect();
-    places.sort_unstable();
-    places.dedup();
-    let [place] = places[..] else {
-        return None;
+    let first = *found.first()?;
+    let single = found
+        .iter()
+        .all(|item| item["location"] == first["location"]);
+    single.then_some(first)
+}
+
+/// The number NIO's app knows the station by. The search only gives a passing one, which the page
+/// of the station exchanges for it.
+async fn station_number(transport: &impl Transport, name: &str) -> Result<Option<String>, String> {
+    static KNOWN: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+    let key = station_key(name);
+    if let Some(number) = KNOWN.lock().unwrap().get(&key) {
+        return Ok(Some(number.clone()));
+    }
+    let found = search_map(transport, name).await?;
+    let Some(passing) = find_station(&found, name).and_then(|item| item["id"].as_str()) else {
+        return Ok(None);
     };
-    let (lng, lat) = place.split_once(',')?;
-    Some(map_coords_from_gcj02(
-        lat.trim().parse().ok()?,
-        lng.trim().parse().ok()?,
-    ))
+    let mut url = Url::parse(DETAIL_URL).map_err(|err| err.to_string())?;
+    url.query_pairs_mut().append_pair("swap_id", passing);
+    let detail = ask_map(transport, url, None).await?;
+    let number = detail["data"]["id"].as_str().map(str::to_string);
+    if let Some(number) = &number {
+        KNOWN.lock().unwrap().insert(key, number.clone());
+    }
+    Ok(number)
+}
+
+/// The batteries of one kind that fit the car.
+#[derive(Debug, PartialEq, Serialize)]
+pub(crate) struct BatteryKind {
+    /// NIO's words, such as `长续航级` and `400V 100kWh`.
+    name: String,
+    size: String,
+    ready: i64,
+    total: i64,
+    /// While none is ready: how long the first one still charges, such as `约33分钟`.
+    next: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub(crate) struct StationLive {
+    at: i64,
+    ready: i64,
+    total: i64,
+    /// Cars in the queue, and those on their way with the station as their destination.
+    waiting: i64,
+    coming: i64,
+    kinds: Vec<BatteryKind>,
+}
+
+/// What one station holds for one car right now. The message of an error is shown to the owner.
+pub(crate) async fn station_live(
+    transport: &impl Transport,
+    login: SavedLogin,
+    vehicle_id: &str,
+    name: &str,
+    now: i64,
+) -> Result<StationLive, String> {
+    const FAILED: &str = "暂时读不到这座站的电池，请稍后再试";
+    let number = station_number(transport, name).await.map_err(|_| FAILED)?;
+    let number = number.ok_or("蔚来充电地图上没有找到这座站")?;
+    let mut machine = SessionMachine::new();
+    machine.restore(Some(login), now);
+    let mut client = SessionClient {
+        machine: &mut machine,
+        transport,
+        now_ms: now,
+    };
+    let url = nio_fetch::station_batteries_url(&number, vehicle_id).map_err(|_| FAILED)?;
+    let headers = BTreeMap::new();
+    let (_, body) = client
+        .fetch(url.as_str(), "GET", &headers, None, &mut NoRenewer)
+        .await
+        .map_err(|_| FAILED)?;
+    let body = body.filter(|body| body["result_code"] == "success");
+    Ok(body
+        .and_then(|body| read_live(&body["data"], now))
+        .ok_or(FAILED)?)
+}
+
+fn read_live(data: &Value, now: i64) -> Option<StationLive> {
+    // Some counts are numbers, others are text.
+    let count = |key: &str| {
+        let value = &data[key];
+        value.as_i64().or_else(|| value.as_str()?.parse().ok())
+    };
+    let kinds = data["battery_cap_level_sort_list"].as_array();
+    Some(StationLive {
+        at: now,
+        ready: count("battery_valid_count")?,
+        total: count("battery_count")?,
+        waiting: count("wait_in_line").unwrap_or(0),
+        coming: count("nav_count").unwrap_or(0),
+        kinds: kinds
+            .into_iter()
+            .flatten()
+            .filter_map(battery_kind)
+            .collect(),
+    })
+}
+
+/// `None` for the batteries of other cars, whose tab reads `其他 (12)` instead of `长续 (2/3)`.
+fn battery_kind(kind: &Value) -> Option<BatteryKind> {
+    let (_, counts) = kind["battery_tab_name"].as_str()?.rsplit_once('(')?;
+    let (ready, total) = counts.trim_end_matches(')').split_once('/')?;
+    let ready = ready.trim().parse().ok()?;
+    let batteries = kind["battery_list"].as_array();
+    let batteries = || batteries.into_iter().flatten();
+    let size = batteries().find_map(|battery| battery["lower_case_desc"].as_str());
+    let next = batteries()
+        .filter_map(|battery| {
+            let minutes = battery["charging_time_desc"]
+                .as_str()?
+                .parse::<i64>()
+                .ok()?;
+            Some((minutes, battery["charging_time_desc_detail"].as_str()?))
+        })
+        .min();
+    Some(BatteryKind {
+        name: kind["battery_cap_level_desc"].as_str()?.to_string(),
+        size: size.unwrap_or("").trim_matches(['(', ')']).to_string(),
+        ready,
+        total: total.trim().parse().ok()?,
+        next: next
+            .filter(|_| ready == 0)
+            .map(|(_, text)| text.to_string()),
+    })
 }
 
 #[cfg(test)]
@@ -117,5 +267,90 @@ mod tests {
         assert!((gcj_lat - 30.561).abs() < 1e-5 && (gcj_lng - 120.046).abs() < 1e-5);
         assert_eq!(station_point(&body, "东山服务区"), None, "a similar name");
         assert_eq!(station_point(&body, "万达广场"), None, "two of that name");
+    }
+
+    /// Answers like NIO and notes which requests carried the login.
+    struct Nio(Mutex<Vec<(String, bool)>>);
+
+    impl Transport for Nio {
+        async fn send(&self, request: HttpRequest) -> Result<nio_fetch::HttpResponse, String> {
+            let path = request.url.path().to_string();
+            let asked = |key: &str| {
+                let mut pairs = request.url.query_pairs();
+                pairs
+                    .find(|(k, _)| k == key)
+                    .map(|(_, value)| value.into_owned())
+            };
+            let data = if path.ends_with("/keywords/search") {
+                json!({"search_results": {"recharge|ps": [{"id": "cGFzc2luZw==", "name": "示例路 蔚来换电站",
+                    "location": "120.048,30.560", "point_sub_type": "PowerSwap"}]}})
+            } else if path.ends_with("/power-swap/detail") {
+                assert_eq!(asked("swap_id").as_deref(), Some("cGFzc2luZw=="));
+                json!({"id": "PS-NIO-1"})
+            } else {
+                assert_eq!(asked("swap_id").as_deref(), Some("PS-NIO-1"));
+                assert_eq!(asked("vehicle_id").as_deref(), Some("vehicle-1"));
+                let battery = |minutes: &str, detail: &str, size: &str| {
+                    json!({"charging_time_desc": minutes,
+                    "charging_time_desc_detail": detail, "lower_case_desc": size})
+                };
+                json!({"battery_count": "4", "battery_valid_count": "2", "nav_count": 1, "wait_in_line": 3,
+                "battery_cap_level_sort_list": [
+                    {"battery_tab_name": "长续 (0/2)", "battery_cap_level_desc": "长续航级", "battery_list": [
+                        battery("60", ">60分钟", "(400V 100kWh)"), battery("33", "约33分钟", "(400V 100kWh)")]},
+                    {"battery_tab_name": "标续 (2/2)", "battery_cap_level_desc": "标准续航级", "battery_list": [
+                        battery("可用", "可用", "(70/75kWh)")]},
+                    {"battery_tab_name": "其他 (12)", "battery_list": []},
+                ]})
+            };
+            let login = request.headers.contains_key("Authorization");
+            self.0.lock().unwrap().push((path, login));
+            let body = json!({"result_code": "success", "data": data});
+            Ok(nio_fetch::HttpResponse {
+                status: 200,
+                body: serde_json::to_vec(&body).unwrap(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_station_tells_its_batteries_and_only_that_question_carries_the_login() {
+        let vectors = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/session/vectors.json"
+        );
+        let vectors: Value = serde_json::from_slice(&std::fs::read(vectors).unwrap()).unwrap();
+        let login = &vectors["shapes"]["savedAccount"]["login"];
+        let mut login: SavedLogin = serde_json::from_value(login.clone()).unwrap();
+        login.expires_at = None;
+        let nio = Nio(Mutex::default());
+        let live = station_live(&nio, login.clone(), "vehicle-1", "示例路", 7)
+            .await
+            .unwrap();
+        assert_eq!(
+            (live.ready, live.total, live.waiting, live.coming),
+            (2, 4, 3, 1)
+        );
+        let kinds: Vec<_> = live
+            .kinds
+            .iter()
+            .map(|kind| (kind.size.as_str(), kind.ready, kind.next.as_deref()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [("400V 100kWh", 0, Some("约33分钟")), ("70/75kWh", 2, None)]
+        );
+        // The number of the station is only looked up once.
+        station_live(&nio, login, "vehicle-1", "示例路", 8)
+            .await
+            .unwrap();
+        let with_login: Vec<bool> = nio
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, login)| *login)
+            .collect();
+        assert_eq!(with_login, [false, false, true, true]);
     }
 }

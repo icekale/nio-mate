@@ -28,6 +28,7 @@ export const VEHICLE_CARDS: CardDef[] = [
   { id: "tyre", label: "轮胎", description: "四轮胎压与胎温" },
   { id: "software_gps", label: "软件版本 / GPS", description: "版本与位置" },
   { id: "modes", label: "特殊模式", description: "宠物/露营/守卫/CPD 等" },
+  { id: "warnings", label: "车辆报警", description: "车机上正在显示的报警" },
   { id: "vehicle_info", label: "车辆信息", description: "里程、ID、状态" },
   { id: "exterior_detail", label: "行驶 / 泊车", description: "驾驶模式、遥控泊车等" },
   { id: "seat_heat", label: "座椅加热", description: "方向盘/座椅/通风/预热" },

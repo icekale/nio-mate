@@ -2003,6 +2003,32 @@ fn gaode_address(body: &Value) -> Result<String, &'static str> {
     })
 }
 
+/// Asks NIO what a station the car has been to holds right now.
+async fn station_live(
+    request: &WorkspaceRequest,
+    data_dir: &Path,
+) -> Result<crate::stations::StationLive, String> {
+    let scope = request.scope.clone().unwrap_or_default();
+    let (Some(login), Some(vehicle)) = (scope.login, scope.vehicle_id) else {
+        return Err("请先登录蔚来账号".to_string());
+    };
+    if login.brand != nio_auth::Brand::Nio {
+        return Err("乐道账号还不能查询换电站".to_string());
+    }
+    let station = url::form_urlencoded::parse(request.query.as_bytes())
+        .find(|(key, _)| key == "station")
+        .map(|(_, value)| value.into_owned())
+        .unwrap_or_default();
+    let known = Store::open_data_dir(data_dir)
+        .and_then(|store| store.swap_archive(&scope.profile, &vehicle))
+        .is_ok_and(|archive| archive.stations.iter().any(|known| known.name == station));
+    if !known {
+        return Err("没有在这座站换过电".to_string());
+    }
+    let transport = nio_fetch::ReqwestTransport::new()?;
+    crate::stations::station_live(&transport, login, &vehicle, &station, now_ms()).await
+}
+
 impl WorkspaceHandler for DaemonWorkspace {
     fn is_paused(&self, profile: &str, vehicle_id: &str) -> bool {
         let env_file = match &self.profiles_dir {
@@ -2080,6 +2106,18 @@ impl WorkspaceHandler for DaemonWorkspace {
         }
         if let Some(response) = self.handle_stock_watch(&request) {
             return Box::pin(async move { response });
+        }
+        if request.path == "/api/station-live" {
+            let data_dir = self.data_dir.clone();
+            return Box::pin(async move {
+                if request.method != "GET" {
+                    return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+                }
+                match station_live(&request, &data_dir).await {
+                    Ok(live) => json_response(200, json!({"ok": true, "live": live})),
+                    Err(error) => json_response(502, json!({"ok": false, "error": error})),
+                }
+            });
         }
         if request.path == "/api/monthly-report" {
             let job = self.monthly_report_job(&request);

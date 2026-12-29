@@ -328,7 +328,7 @@ html.embedded { color-scheme: light; }
 }
 
 /* 统计总览。补能配色在浅色与深色卡片上都通过了色觉差异检查 */
-.statistics { display: grid; gap: 14px; --stat-charge: #00a3a3; --stat-swap: #b45309; --stat-service: #7c3aed; --stat-parking: #6b7280; --stat-battery: #2563eb; --stat-insurance: #be185d; --stat-other: #4d7c0f; --stat-before: #b3b8c2; --temp-outside: #2563eb; --temp-inside: #c2410c; }
+.statistics { display: grid; gap: 14px; --stat-charge: #00a3a3; --stat-swap: #b45309; --stat-service: #7c3aed; --stat-parking: #6b7280; --stat-battery: #2563eb; --stat-insurance: #be185d; --stat-other: #4d7c0f; --stat-before: #b3b8c2; --temp-outside: #2563eb; --temp-inside: #c2410c; --tyre-fl: #2563eb; --tyre-fr: #c2410c; --tyre-rl: #0f9d8a; --tyre-rr: #9333ea; }
 .statistics h2 { margin: 0; font-size: var(--card-title-size); font-weight: 600; }
 .stat-note { font-size: 12px; color: var(--muted); }
 .stat-notes:empty { display: none; }
@@ -414,6 +414,7 @@ html.embedded { color-scheme: light; }
 .stat-stations summary > i { grid-column: 1 / -1; height: 6px; border-radius: 0 4px 4px 0; background: var(--stat-swap); }
 .stat-stations ul { margin: 8px 0 4px; padding: 0 8px 0 12px; max-height: 216px; overflow-y: auto; list-style: none; display: grid; gap: 6px; border-left: 2px solid var(--stroke); }
 .stat-stations + button { margin-top: 14px; }
+.station-now .stat-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 8px 0 0; }
 .places-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .stat-tiles.plain { margin: 10px 0 14px; }
 .stat-tiles.plain > div { padding: 0; border: 0; background: none; }
@@ -596,7 +597,7 @@ html.embedded { color-scheme: light; }
 .statistics :is(th, td) { padding: 6px 10px; text-align: right; font-weight: 400; border-bottom: 1px solid var(--stroke); }
 .statistics th:first-child { text-align: left; }
 @media (prefers-color-scheme: dark) {
-  html.desktop .statistics { --stat-charge: #1fa8a3; --stat-swap: #c9742a; --stat-service: #8b6cf0; --stat-parking: #8b93a1; --stat-battery: #5b8def; --stat-insurance: #e0679f; --stat-other: #86a94a; --stat-before: #5b5f68; --temp-outside: #5b8def; --temp-inside: #d9772f; }
+  html.desktop .statistics { --stat-charge: #1fa8a3; --stat-swap: #c9742a; --stat-service: #8b6cf0; --stat-parking: #8b93a1; --stat-battery: #5b8def; --stat-insurance: #e0679f; --stat-other: #86a94a; --stat-before: #5b5f68; --temp-outside: #5b8def; --temp-inside: #d9772f; --tyre-fl: #5b8def; --tyre-fr: #d9772f; --tyre-rl: #1fa8a3; --tyre-rr: #a970f0; }
 }
 
 /* 应用更新 */

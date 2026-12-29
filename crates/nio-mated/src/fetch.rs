@@ -234,6 +234,16 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
         payload = widget_payload.ok_or_else(|| "蔚来 API 不是合法 JSON".to_string())?;
     }
 
+    // The widget brings the warnings along; the live status leaves them out.
+    if source == "status" && !onvo {
+        let current = client.machine.current().cloned();
+        let warnings = read_warnings(transport, renewer, current, &vehicle_id, now).await;
+        let data = payload.get_mut("data").and_then(Value::as_object_mut);
+        if let (Some(warnings), Some(data)) = (warnings, data) {
+            data.insert("alarm".to_string(), warnings);
+        }
+    }
+
     let db_dir = config.data_dir.join("data");
     let store = Store::open_data_dir(&db_dir).map_err(|e| e.to_string())?;
     let env_file = env_file_path(config, &login.profile);
@@ -350,6 +360,31 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
         status_refused,
     };
     Ok((outcome, alert_payload, url))
+}
+
+/// The warnings the car shows right now; `None` when they cannot be read, which does not fail the poll.
+/// It has a session of its own, so a refusal here does not end the login for the rest of the poll.
+async fn read_warnings<T: Transport, R: Renewer>(
+    transport: &T,
+    renewer: &mut R,
+    login: Option<SavedLogin>,
+    vehicle_id: &str,
+    now: i64,
+) -> Option<Value> {
+    let mut machine = SessionMachine::new();
+    machine.restore(Some(login?), now);
+    let mut client = SessionClient {
+        machine: &mut machine,
+        transport,
+        now_ms: now,
+    };
+    let url = nio_fetch::vehicle_warnings_url(vehicle_id).ok()?;
+    let headers = BTreeMap::new();
+    let fetched = client.fetch(url.as_str(), "GET", &headers, None, renewer);
+    let (response, payload) = fetched.await.ok()?;
+    let mut payload = payload.filter(|_| response.status < 400)?;
+    let warnings = payload.pointer_mut("/data/wti_alarm")?.take();
+    warnings.is_array().then_some(warnings)
 }
 
 /// The last sampled vehicle state. A car that lost its signal, typically in a garage, keeps

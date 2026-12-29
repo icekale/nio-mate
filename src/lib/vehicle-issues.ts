@@ -23,15 +23,24 @@ export function openings(data: VehicleResponse | null): Openings {
   };
 }
 
-/** 停车后需要留意的情况，按紧急程度排列；行驶和换电时不提示 */
+/** 车机上正在显示的报警，用蔚来的文字；没有读到时为 null */
+export function carWarnings(data: VehicleResponse | null): string[] | null {
+  const alarm = data?.data?.alarm;
+  if (!Array.isArray(alarm)) return null;
+  return [...new Set(alarm.flatMap(({ wti_info: info }) => info?.app_display?.trim() || info?.description?.trim() || []))];
+}
+
+/** 需要留意的情况，按紧急程度排列；行驶和换电时只说车辆报警 */
 export function vehicleIssues(data: VehicleResponse | null): string[] {
   const status = data?.data?.status;
+  const warnings = carWarnings(data) ?? [];
   const state = status?.exterior_status?.vehicle_state;
-  if (!status || (state !== 2 && state !== 3)) return [];
+  if (!status || (state !== 2 && state !== 3)) return warnings;
   const { doors, windows } = openings(data);
   const open = [...doors ?? [], ...windows ?? []];
   const { soc, charge_state } = status.soc_status ?? {};
   return [
+    ...warnings,
     status.door_status?.vehicle_lock_status === 0 ? "未锁车" : "",
     open.length ? open.join("、") + "没关" : "",
     soc != null && soc <= 20 && charge_state !== 1 ? "电量偏低" : "",
