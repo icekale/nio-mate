@@ -10,6 +10,7 @@ use nio_fetch::errors::{NioError, NioErrorKind};
 use nio_fetch::{
     discover_vehicles_from_payload, onvo_car_list_url, ReqwestTransport, CAR_LIST_URL,
 };
+use nio_store::{CarSettingsPatch, Store};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -87,6 +88,43 @@ fn finish(state: &Arc<AppState>, notice: &str) {
     core.session.finish_visit();
 }
 
+/// ONVO cars have a 60 kWh standard pack or an 85 kWh long-range pack. Until the owner
+/// enters a capacity, drives and charges need a sensible starting point: L80/L90 are 85 kWh,
+/// L60 defaults to 60 kWh. A setting the owner has saved is never overwritten.
+fn ensure_onvo_capacity(data_dir: &std::path::Path, account: &SavedAccount) {
+    if account.login.brand != nio_auth::Brand::Onvo {
+        return;
+    }
+    let Some(vehicle_id) = account.login.vehicle_id.as_deref() else {
+        return;
+    };
+    let Some(car) = account.login.cars.iter().find(|car| car.id == vehicle_id) else {
+        return;
+    };
+    let kwh = match car.model.as_deref() {
+        Some("L80") | Some("L90") => 85.0,
+        _ => 60.0,
+    };
+    let db_dir = data_dir.join("data");
+    let Ok(store) = Store::open_data_dir(&db_dir) else {
+        return;
+    };
+    let Ok(settings) = store.read_car_settings(&account.login.profile, vehicle_id) else {
+        return;
+    };
+    if settings.updated_at.is_some()
+        || settings.usable_kwh.is_some()
+        || !settings.capacity_changes.is_empty()
+    {
+        return;
+    }
+    let patch = CarSettingsPatch {
+        usable_kwh: Some(Some(kwh)),
+        ..Default::default()
+    };
+    let _ = store.save_car_settings(&account.login.profile, vehicle_id, &patch, now_ms());
+}
+
 /// Fetches the vehicle list with the current token, selects a vehicle and persists the login.
 async fn verify_and_select(state: &Arc<AppState>, selection: Option<&str>) -> Result<(), NioError> {
     let login = {
@@ -139,8 +177,10 @@ async fn verify_and_select(state: &Arc<AppState>, selection: Option<&str>) -> Re
         account.login.cars = cars;
         account.login.vehicle_id = vehicle_id;
         core.session
-            .persist(Some(account))
+            .persist(Some(account.clone()))
             .map_err(NioError::generic)?;
+        drop(core);
+        ensure_onvo_capacity(&state.data_dir, &account);
     }
     Ok(())
 }
@@ -391,5 +431,65 @@ pub async fn execute_action(state: &Arc<AppState>, action: SessionAction, config
             let answer = verify_and_select(state, None).await;
             finish_check(state, config, &prior.login.profile, answer, now);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nio_auth::{Brand, NioCar, SavedAccount, SavedLogin};
+
+    fn account(brand: Brand, model: &str) -> SavedAccount {
+        let id = "v1";
+        SavedAccount {
+            login: SavedLogin {
+                brand,
+                token: "tok-1234567890".into(),
+                expires_at: None,
+                user_id: "u1".into(),
+                partition: None,
+                device_id: "d1".into(),
+                profile: "p1".into(),
+                cars: vec![NioCar {
+                    id: id.into(),
+                    name: model.into(),
+                    model: Some(model.into()),
+                    image: None,
+                }],
+                vehicle_id: Some(id.into()),
+                last_renewed_at: None,
+            },
+            state: json!({}),
+            checked_at: None,
+            rotated_at: None,
+            extended_at: None,
+            next_at: 0,
+            result: AccountResult::Initial,
+        }
+    }
+
+    fn read_usable(root: &std::path::Path) -> Option<f64> {
+        Store::open_data_dir(&root.join("data"))
+            .unwrap()
+            .read_car_settings("p1", "v1")
+            .unwrap()
+            .usable_kwh
+    }
+
+    #[test]
+    fn onvo_capacity_defaults_by_model_without_overwriting_saved_values() {
+        let root = std::env::temp_dir().join(format!("nio-onvo-cap-{}", nio_auth::random_uuid()));
+        ensure_onvo_capacity(&root, &account(Brand::Onvo, "L90"));
+        assert_eq!(read_usable(&root), Some(85.0));
+        ensure_onvo_capacity(&root, &account(Brand::Onvo, "L60"));
+        assert_eq!(read_usable(&root), Some(85.0), "已有设置不能被覆盖");
+
+        let root2 = std::env::temp_dir().join(format!("nio-onvo-cap-{}", nio_auth::random_uuid()));
+        ensure_onvo_capacity(&root2, &account(Brand::Onvo, "L60"));
+        assert_eq!(read_usable(&root2), Some(60.0));
+
+        let root3 = std::env::temp_dir().join(format!("nio-onvo-cap-{}", nio_auth::random_uuid()));
+        ensure_onvo_capacity(&root3, &account(Brand::Nio, "ES6"));
+        assert_eq!(read_usable(&root3), None);
     }
 }
