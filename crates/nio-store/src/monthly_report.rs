@@ -2,7 +2,6 @@
 //! it names the cars but no places.
 
 use nio_core::{day_bounds_from_key, local_day_key, shift_month, DAY_MS, SHANGHAI_OFFSET_MS};
-use rusqlite::params;
 
 use crate::statistics::{MonthStatistics, VehicleStatistics};
 use crate::{Result, Store};
@@ -55,6 +54,12 @@ struct Month {
     priced: usize,
 }
 
+/// The first days for which the distance and the charges of a car are known.
+struct Since {
+    driven: Option<String>,
+    recorded: Option<String>,
+}
+
 impl Month {
     fn of(stats: &VehicleStatistics, month: &str, today: &str) -> Self {
         let Some((first, end)) = month_days(month) else {
@@ -79,7 +84,8 @@ impl Month {
     }
 
     fn active(&self) -> bool {
-        self.row.drive_count + self.row.swap_count + self.row.charge_count > 0 || self.visits > 0
+        let row = &self.row;
+        row.drive_distance_km > 0.0 || row.swap_count + row.charge_count > 0 || self.visits > 0
     }
 
     fn has_costs(&self) -> bool {
@@ -98,7 +104,7 @@ impl Month {
             false => String::new(),
         };
         let mut parts = Vec::new();
-        if with_distance && row.drive_count > 0 {
+        if with_distance && row.drive_distance_km > 0.0 {
             parts.push(format!("{} km", whole(row.drive_distance_km)));
         }
         if row.swap_count > 0 {
@@ -123,10 +129,10 @@ impl Month {
 }
 
 /// "比上月多开 120 km，少花 ¥85"
-fn change(distance: f64, cost: Option<f64>) -> Option<String> {
+fn change(distance: Option<f64>, cost: Option<f64>) -> Option<String> {
     let word = |value: f64| if value > 0.0 { "多" } else { "少" };
     let mut parts = Vec::new();
-    if distance.abs() >= 0.5 {
+    if let Some(distance) = distance.filter(|distance| distance.abs() >= 0.5) {
         parts.push(format!("{}开 {} km", word(distance), whole(distance)));
     }
     if let Some(cost) = cost.filter(|cost| cost.abs() >= 0.5) {
@@ -136,16 +142,6 @@ fn change(distance: f64, cost: Option<f64>) -> Option<String> {
 }
 
 impl Store {
-    /// First day with a reading of the car; drives and charges are only known from then on.
-    fn recorded_since(&self, profile: &str, vehicle_id: &str) -> Result<Option<String>> {
-        let first: Option<i64> = self.conn.query_row(
-            "SELECT MIN(sampled_at) FROM positions WHERE profile = ?1 AND vehicle_id = ?2",
-            params![profile, vehicle_id],
-            |row| row.get(0),
-        )?;
-        Ok(first.map(|at| local_day_key(at, SHANGHAI_OFFSET_MS)))
-    }
-
     /// What `cars` (id and name) did and cost in `month`; `None` when nothing is known about it.
     pub fn monthly_report(
         &self,
@@ -172,7 +168,15 @@ impl Store {
             // A car that left the account only counts while it was still used.
             if current.active() || (i < cars.len() && current.fixed > 0.0) {
                 let previous = Month::of(&stats, &before, &today);
-                rows.push((name, current, previous, self.recorded_since(profile, id)?));
+                let mut driven = stats.days.iter().filter(|day| day.drive_distance_km > 0.0);
+                let driven = driven.next().map(|day| day.day.clone());
+                let recorded = stats.recorded_since;
+                // A car that was watched and did not move has a known distance too.
+                let since = Since {
+                    driven: driven.into_iter().chain(recorded.clone()).min(),
+                    recorded,
+                };
+                rows.push((name, current, previous, since));
             }
         }
         if rows.is_empty() {
@@ -201,11 +205,15 @@ impl Store {
 
         // Compared only with a month that was recorded from its start, like on the page.
         let start = format!("{before}-02");
-        let recorded = |since: &Option<String>| since.as_ref().is_some_and(|day| *day <= start);
-        if today > last && rows.iter().all(|row| recorded(&row.3)) {
-            let priced = rows.iter().all(|row| row.1.unpriced + row.2.unpriced == 0);
+        let covered = |since: &Option<String>| since.as_ref().is_some_and(|day| *day <= start);
+        if today > last {
+            let driven = rows.iter().all(|row| covered(&row.3.driven));
+            let priced = rows.iter().all(|(_, current, previous, since)| {
+                covered(&since.recorded) && current.unpriced + previous.unpriced == 0
+            });
+            let distance = driven.then(|| sum(distance) - sum_before(distance));
             let cost = priced.then(|| sum(Month::cost) - sum_before(Month::cost));
-            lines.extend(change(sum(distance) - sum_before(distance), cost));
+            lines.extend(change(distance, cost));
         }
         for (name, current, ..) in &rows {
             let several = rows.len() > 1;
@@ -223,24 +231,32 @@ impl Store {
         }
 
         // The page counts a month as complete when the first record is from its first two days.
-        let late =
-            |since: &Option<String>| since.clone().filter(|day| *day > format!("{month}-02"));
-        let mut starts: Vec<(String, Vec<&str>)> = Vec::new();
+        let late = |since: &Option<String>| {
+            let start = format!("{month}-02");
+            since.as_ref().is_none_or(|day| *day > start)
+        };
+        let mut starts: Vec<((&String, bool), Vec<&str>)> = Vec::new();
         for (name, _, _, since) in &rows {
-            if let Some(day) = late(since) {
-                match starts.iter_mut().find(|(known, _)| *known == day) {
-                    Some((_, names)) => names.push(name),
-                    None => starts.push((day, vec![name])),
-                }
+            let Some(day) = since.recorded.as_ref().filter(|_| late(&since.recorded)) else {
+                continue;
+            };
+            let start = (day, late(&since.driven));
+            match starts.iter_mut().find(|(known, _)| *known == start) {
+                Some((_, names)) => names.push(name),
+                None => starts.push((start, vec![name])),
             }
         }
-        for (day, names) in starts {
+        for ((day, distance), names) in starts {
             let who = match names.len() == rows.len() {
                 true => String::new(),
                 false => format!("{} 的", names.join("、")),
             };
-            let day = day_text(&day);
-            lines.push(format!("{who}里程和充电从 {day}开始记录"));
+            let what = if distance {
+                "里程和充电"
+            } else {
+                "充电"
+            };
+            lines.push(format!("{who}{what}从 {}开始记录", day_text(day)));
         }
         let unpriced: usize = rows.iter().map(|row| row.1.unpriced).sum();
         if unpriced > 0 {

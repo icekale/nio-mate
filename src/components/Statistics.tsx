@@ -15,6 +15,8 @@ const times = (value: number) => `${number(value)} 次`;
 const money = (value: number) => `¥${number(value)}`;
 const km = (value: number) => `${number(value)} km`;
 
+const dayName = (day: string) => `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
+
 const RECENT = { "7": "近 7 天", "30": "近 30 天" };
 
 interface Series { name: string; tone: "charge" | "swap" | "drive" | "battery"; values: number[] }
@@ -92,15 +94,22 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
   const cost = total.chargeCost + total.swapCost;
   const hasFixed = buckets.some(row => row.fixedCost > 0);
   const driven = odometerGrowth(shown.map(vehicle => vehicle.statistics), year ?? "");
+  const since = stats.recordedSince;
+  const begin = typeof period === "string" ? `${period}-01-01` : period?.first ?? "";
+  const earlier = !!since && begin < since && stats.days.some(row => row.driveDistanceKm > 0 && row.day < since && inPeriod(row.day, period));
+  const measured = total.driveMeasuredKm ?? total.driveDistanceKm;
   const tiles = [
     { label: "换电", value: times(total.swapCount), note: total.swapCount ? `平均每次 ${money(total.swapCost / total.swapCount)}` : "暂无记录" },
     { label: "充电", value: times(total.chargeCount), note: total.chargeCount ? `约 ${number(total.chargeEnergyKwh, 1)} kWh` : "暂无记录" },
     { label: "补能费用", value: money(cost), note: `换电 ${money(total.swapCost)} · 充电 ${money(total.chargeCost)}` },
     ...(total.parkingCost > 0 ? [{ label: "停车费", value: money(total.parkingCost), note: "按围栏的停车规则估算" }] : []),
     ...(recent ? [] : [{ label: "里程增长", value: driven === null ? "—" : km(driven), note: "来自里程表，从开始使用本应用算起" }]),
-    { label: "已记录行程", value: times(total.driveCount), note: total.driveCount ? `${km(total.driveDistanceKm)} · ${number(total.driveMinutes / 60, 1)} 小时` : "暂无记录" },
-    { label: "平均能耗", value: total.driveDistanceKm >= 1 && total.driveEnergyKwh > 0
-      ? `${number(total.driveEnergyKwh / total.driveDistanceKm * 100, 1)} kWh` : "—", note: "每百公里，按电量变化估算" },
+    total.driveUnlistedKm
+      ? { label: "行驶里程", value: km(total.driveDistanceKm), note: `${total.driveCount ? `${times(total.driveCount)}行程，另有 ` : ""}${km(total.driveUnlistedKm)} 只有每天的里程` }
+      : { label: "行程", value: times(total.driveCount), note: total.driveCount ? `${km(total.driveDistanceKm)} · ${number(total.driveMinutes / 60, 1)} 小时` : "暂无记录" },
+    { label: "行驶电耗", value: measured >= 1 && total.driveEnergyKwh > 0 ? `${number(total.driveEnergyKwh / measured * 100, 1)} kWh` : "—",
+      note: earlier && measured >= 1 ? `每百公里，按有耗电记录的 ${km(measured)} 算` : "每百公里，按电量变化估算" },
+    ...(total.usedKm && total.usedKwh ? [{ label: "综合电耗", value: `${number(total.usedKwh / total.usedKm * 100, 1)} kWh`, note: "每百公里，含停车耗电，由蔚来统计" }] : []),
   ];
   return <div className="statistics">
     {scope}
@@ -112,6 +121,7 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
       })}
     </div>
     {recent && stats.months.some(row => row.parkingCost > 0) && <p className="stat-note">停车费只按月统计，没有算进{RECENT[chosen as keyof typeof RECENT]}。</p>}
+    {earlier && <p className="stat-note">{dayName(since)}以前的行程来自蔚来的记录。那时的充电没有记录，补能次数和花费只含换电。</p>}
     <dl className="stat-tiles">
       {tiles.map(tile => <div key={tile.label}><dt>{tile.label}</dt><dd>{tile.value}</dd><dd className="stat-note">{tile.note}</dd></div>)}
     </dl>
@@ -129,7 +139,7 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
         { name: "换电", tone: "swap", values: buckets.map(row => row.swapCost) },
         { name: "充电", tone: "charge", values: buckets.map(row => row.chargeCost) },
       ]} />
-      {total.driveCount > 0 && <ColumnChart title="已记录行程（km）" labels={labels} format={km} series={[
+      {total.driveDistanceKm > 0 && <ColumnChart title="行驶里程（km）" labels={labels} format={km} series={[
         { name: "里程", tone: "drive", values: buckets.map(row => row.driveDistanceKm) },
       ]} />}
       {places.length > 0 && <Places places={places} />}
@@ -153,7 +163,7 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
         <thead><tr>{[recent ? "日期" : year ? "月份" : "年份", "换电", "换电费用", "充电", "充电费用", ...(recent ? [] : ["停车费"]), ...(hasFixed ? ["固定支出"] : []), "行程", "行程里程"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
         <tbody>{buckets.map(row => <tr key={row.label}>
           <th scope="row">{row.label}</th><td>{number(row.swapCount)}</td><td>{money(row.swapCost)}</td><td>{number(row.chargeCount)}</td>
-          <td>{money(row.chargeCost)}</td>{!recent && <td>{money(row.parkingCost)}</td>}{hasFixed && <td>{money(row.fixedCost)}</td>}<td>{number(row.driveCount)}</td><td>{km(row.driveDistanceKm)}</td>
+          <td>{money(row.chargeCost)}</td>{!recent && <td>{money(row.parkingCost)}</td>}{hasFixed && <td>{money(row.fixedCost)}</td>}<td>{row.driveUnlistedKm && !row.driveCount ? "—" : number(row.driveCount)}</td><td>{km(row.driveDistanceKm)}</td>
         </tr>)}</tbody>
       </table></div>
     </details>

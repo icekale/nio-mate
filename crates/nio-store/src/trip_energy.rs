@@ -1,13 +1,15 @@
-//! What NIO measured on a trip: the energy it took, how much came back while braking, and how the
-//! consumption followed the speed. Read for the trips around software updates and the recent ones.
-//! With how much the trip climbed, worked out from the land. Where the car went is not kept.
+//! The trips NIO recorded, with when and how far; they reach back to before this app was installed.
+//! What NIO measured on one of them: the energy it took, how much came back while braking, and how
+//! the consumption followed the speed. Read for the trips around software updates and the recent
+//! ones. With how much the trip climbed, worked out from the land. Where the car went is not kept.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use nio_core::{local_day_key, shift_month, DAY_MS, SHANGHAI_OFFSET_MS};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use crate::statistics::month_sql;
 use crate::{Result, Store};
 
 const DOCUMENT: &str = "trip_months";
@@ -20,6 +22,11 @@ const MIN_KM: f64 = 5.0;
 const LIST_AGAIN_MS: i64 = 6 * 60 * 60 * 1000;
 /// NIO's trips start and end within minutes of the recorded ones.
 const NEAR_MS: i64 = 10 * 60 * 1000;
+
+/// Before a car stood still for so many months nobody had it yet, or NIO keeps nothing older.
+const QUIET_MONTHS: usize = 6;
+/// NIO handed over its first cars.
+const FIRST_MONTH: &str = "2018-06";
 
 /// Without the squares of land there is no climb; they are asked for again after this long.
 const TERRAIN_AGAIN_MS: i64 = 60 * 60 * 1000;
@@ -84,6 +91,22 @@ pub struct TripEnergy {
     pub reading: TripReading,
 }
 
+/// A trip that this app did not record itself: from before it was installed, or while it was off.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EarlierDrive {
+    pub id: String,
+    pub start_at: i64,
+    pub end_at: i64,
+    pub distance_km: f64,
+    pub duration_min: i64,
+    /// Only for the trips that were opened.
+    pub energy_kwh: Option<f64>,
+    pub measured: Option<TripEnergy>,
+    /// Always true; tells it from a recorded drive.
+    pub from_nio: bool,
+}
+
 /// When a version was installed. For the first one on record it comes from the car itself.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,6 +126,29 @@ pub struct TripEnergies {
 
 fn month_of(at: i64) -> String {
     local_day_key(at, SHANGHAI_OFFSET_MS)[..7].to_string()
+}
+
+/// The months still to read, newest first, going back until the car stood still for long enough, at
+/// least to `until`. `driven` says whether the car moved in a month, `None` when it was not read.
+pub(crate) fn months_back(
+    last: &str,
+    until: &str,
+    driven: impl Fn(&str) -> Option<bool>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut quiet = 0;
+    let mut current = Some(last.to_string());
+    while let Some(month) = current.filter(|month| {
+        month.as_str() >= FIRST_MONTH && (quiet < QUIET_MONTHS || month.as_str() >= until)
+    }) {
+        let known = driven(&month);
+        quiet = if known == Some(true) { 0 } else { quiet + 1 };
+        current = shift_month(&month, -1);
+        if known.is_none() {
+            out.push(month);
+        }
+    }
+    out
 }
 
 impl Store {
@@ -190,7 +236,8 @@ impl Store {
         Ok(spans)
     }
 
-    /// Months to list, newest first: those in reach that were never listed, or before they ended.
+    /// Months to list, newest first: those that were never listed, or before they ended. There can
+    /// be older ones once these are listed.
     pub fn unlisted_trip_months(
         &self,
         profile: &str,
@@ -198,29 +245,30 @@ impl Store {
         now: i64,
     ) -> Result<Vec<String>> {
         let spans = self.wanted_spans(profile, vehicle_id, now)?;
-        let saved = self.trip_months(profile, vehicle_id)?;
-        let mut months: Vec<String> = Vec::new();
-        for (from, to) in spans {
-            let first = month_of(from);
-            let mut month = Some(month_of(to));
-            while let Some(current) = month.filter(|month| *month >= first) {
-                month = shift_month(&current, -1);
-                months.push(current);
-            }
-        }
+        let until = spans.iter().map(|(from, _)| month_of(*from)).min();
+        let listed = self.trip_months(profile, vehicle_id)?.listed;
+        let driven = {
+            let mut stmt = self.conn.prepare(&format!(
+                "SELECT DISTINCT {} FROM trip_energy WHERE profile = ?1 AND vehicle_id = ?2",
+                month_sql("start_at")
+            ))?;
+            let rows = stmt.query_map(params![profile, vehicle_id], |row| row.get(0))?;
+            rows.collect::<rusqlite::Result<BTreeSet<String>>>()?
+        };
+        let known = |month: &str| listed.contains_key(month).then(|| driven.contains(month));
+        let mut months = months_back(&month_of(now), &until.unwrap_or_default(), known);
+        months.extend(listed.into_iter().filter_map(|(month, at)| {
+            // Listed at least a day after its end: nothing new will come.
+            let settled = month_of(at - DAY_MS) > month;
+            (!settled && now - at >= LIST_AGAIN_MS).then_some(month)
+        }));
         months.sort();
-        months.dedup();
         months.reverse();
-        months.retain(|month| {
-            saved.listed.get(month).is_none_or(|at| {
-                // Listed at least a day after its end: nothing new will come.
-                let settled = month_of(at - DAY_MS) > *month;
-                !settled && now - at >= LIST_AGAIN_MS
-            })
-        });
         Ok(months)
     }
 
+    /// The trips of a month. One that is gone from the list while another covers the same time was
+    /// joined or split in NIO's app.
     pub fn save_trip_list(
         &self,
         profile: &str,
@@ -230,11 +278,30 @@ impl Store {
         now: i64,
     ) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
+        let listed: Vec<_> = trips
+            .iter()
+            .map(
+                |trip| serde_json::json!({"id": trip.id, "from": trip.start_at, "to": trip.end_at}),
+            )
+            .collect();
+        tx.execute(
+            "WITH listed AS (
+               SELECT value ->> 'id' AS id, value ->> 'from' AS start_at, value ->> 'to' AS end_at
+               FROM json_each(?3)
+             )
+             DELETE FROM trip_energy
+             WHERE profile = ?1 AND vehicle_id = ?2 AND trip_id NOT IN (SELECT id FROM listed)
+               AND EXISTS (SELECT 1 FROM listed WHERE listed.start_at < trip_energy.end_at
+                                                  AND listed.end_at > trip_energy.start_at)",
+            params![profile, vehicle_id, serde_json::json!(listed).to_string()],
+        )?;
         for trip in trips {
             tx.execute(
                 "INSERT INTO trip_energy (profile, vehicle_id, trip_id, start_at, end_at, distance_km)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT(profile, vehicle_id, trip_id) DO NOTHING",
+                 ON CONFLICT(profile, vehicle_id, trip_id) DO UPDATE SET
+                   start_at = excluded.start_at, end_at = excluded.end_at,
+                   distance_km = excluded.distance_km",
                 params![
                     profile,
                     vehicle_id,
@@ -365,6 +432,55 @@ impl Store {
                 end_at: row.get(1)?,
                 distance_km: row.get(2)?,
                 reading: serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default(),
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// NIO's trips without a drive of our own at the same time, newest first. When the odometer did
+    /// not move between the drives before and after, one of them has the distance already.
+    pub fn earlier_drives(&self, profile: &str, vehicle_id: &str) -> Result<Vec<EarlierDrive>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT trip_id, start_at, end_at, distance_km, reading FROM trip_energy AS trip
+             WHERE profile = ?1 AND vehicle_id = ?2 AND distance_km > 0 AND NOT EXISTS (
+               SELECT 1 FROM drives
+               WHERE drives.profile = trip.profile AND drives.vehicle_id = trip.vehicle_id
+                 AND drives.start_at BETWEEN trip.start_at - ?3 AND trip.end_at
+                 AND drives.end_at >= trip.start_at
+             ) AND COALESCE(
+               (SELECT end_mileage FROM drives
+                WHERE drives.profile = trip.profile AND drives.vehicle_id = trip.vehicle_id
+                  AND drives.start_at < trip.start_at ORDER BY drives.start_at DESC LIMIT 1)
+               < (SELECT start_mileage FROM drives
+                  WHERE drives.profile = trip.profile AND drives.vehicle_id = trip.vehicle_id
+                    AND drives.start_at > trip.start_at ORDER BY drives.start_at LIMIT 1), 1)
+             ORDER BY start_at DESC",
+        )?;
+        let rows = stmt.query_map(params![profile, vehicle_id, DAY_MS], |row| {
+            let (start_at, end_at): (i64, i64) = (row.get(1)?, row.get(2)?);
+            let distance_km = row.get(3)?;
+            let reading = row.get::<_, Option<String>>(4)?;
+            let reading = reading.and_then(|text| serde_json::from_str::<TripReading>(&text).ok());
+            let measured = reading
+                .filter(|reading| reading.kwh > 0.0)
+                .map(|reading| TripEnergy {
+                    start_at,
+                    end_at,
+                    distance_km,
+                    reading: TripReading {
+                        speeds: BTreeMap::new(),
+                        ..reading
+                    },
+                });
+            Ok(EarlierDrive {
+                id: format!("nio-{}", row.get::<_, String>(0)?),
+                start_at,
+                end_at,
+                distance_km,
+                duration_min: ((end_at - start_at + 30_000) / 60_000).max(1),
+                energy_kwh: measured.as_ref().map(|trip| trip.reading.kwh),
+                measured,
+                from_nio: true,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

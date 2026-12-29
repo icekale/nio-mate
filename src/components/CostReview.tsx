@@ -11,7 +11,7 @@ const dayName = (day: string) => `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7
 
 /** `fixed` 按提车以来计算，不随所选时间变化；`entered` 表示填写过固定支出 */
 export function CostReview({ review, fixed, entered, cars }: { review: Review; fixed: FixedPerKm | null; entered: boolean; cars: number }) {
-  const { total, parts, missing, missingService, perMonth, perHundredKm, highest, change } = review;
+  const { total, parts, missing, missingService, perMonth, perHundredKm, drivenFrom, highest, change } = review;
   const has = (...tones: string[]) => parts.some(part => tones.includes(part.tone));
   return <section className="stat-chart cost-review">
     <h2>成本回顾</h2>
@@ -28,7 +28,7 @@ export function CostReview({ review, fixed, entered, cars }: { review: Review; f
         <dd>{Math.round(change.difference) === 0 ? "持平" : `${change.difference > 0 ? "多" : "少"} ${money(Math.abs(change.difference))}（${Math.abs(Math.round(change.percent))}%）`}</dd></div>}
       {perMonth !== null && <div><dt>平均每月</dt><dd>{money(perMonth)}</dd></div>}
       {fixed && <div><dt>每公里固定支出</dt><dd>¥{fixed.perKm.toFixed(2)}<small>提车以来，{cars > 1 ? (fixed.cars < cars ? `只含填写过的 ${fixed.cars} 辆，` : `${cars} 辆车`) : ""}总里程 {fixed.km.toLocaleString("zh-CN")} km</small></dd></div>}
-      {perHundredKm !== null ? <div><dt>每公里补能花费</dt><dd>¥{(perHundredKm / 100).toFixed(2)}<small>每百公里 ¥{perHundredKm.toFixed(1)}，从这段时间的第一次行程算起</small></dd></div>
+      {perHundredKm !== null && drivenFrom ? <div><dt>每公里补能花费</dt><dd>¥{(perHundredKm / 100).toFixed(2)}<small>每百公里 ¥{perHundredKm.toFixed(1)}，从 {dayName(drivenFrom)}的行程算起</small></dd></div>
         : fixed && <div><dt>每公里补能花费</dt><dd>—<small>行程记满 500 km、补能都有费用后显示</small></dd></div>}
       {highest && <div><dt>最贵的一次补能</dt><dd>{billCost(highest)}<small>{dayName(highest.day)}{highest.place ? ` · ${highest.place}` : ""}</small></dd></div>}
     </dl>

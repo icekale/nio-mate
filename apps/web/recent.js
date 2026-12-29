@@ -47,9 +47,12 @@ function monthOf(stats, now) {
   const first = stats.days.find(row => row.driveCount > 0)?.day;
   // 行程不是从月初开始记的，标明从哪天起；换电来自订单，整月都有
   const late = first?.startsWith(month) && Number(first.slice(8)) > 2;
+  // 以前的行程能从蔚来补上，充电不能，只从本应用开始记录那天算起
+  const since = stats.recordedSince;
+  const charged = since?.startsWith(month) && Number(since.slice(8)) > 2 ? '（' + shortDay(since) + ' 起）' : '';
   return [
     [late ? shortDay(first) + ' 起行驶' : '行驶里程', total?.driveCount ? number(total.driveDistanceKm) + ' km · ' + total.driveCount + ' 次' : '还没有行程'],
-    ['充电和换电', join([total?.chargeCount > 0 && '充电 ' + total.chargeCount + ' 次', total?.swapCount > 0 && '换电 ' + total.swapCount + ' 次']) || '还没有'],
+    ['充电和换电', join([total?.chargeCount > 0 && '充电 ' + total.chargeCount + ' 次' + charged, total?.swapCount > 0 && '换电 ' + total.swapCount + ' 次']) || '还没有'],
     ['补能花费', bills.length && unknown === bills.length ? '未记录'
       : join([money((total?.chargeCost ?? 0) + (total?.swapCost ?? 0)), unknown > 0 && unknown + ' 次未记录'])],
   ];

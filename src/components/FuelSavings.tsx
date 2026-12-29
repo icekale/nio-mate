@@ -59,7 +59,7 @@ export function FuelSavings({ vehicle, saved, prices, savings, cars, today, onSa
       </dl>
       {!savings.steady && <p className="stat-note">里程还少，一两次补能就会让结果变化很大。</p>}
       {savings.missing > 0 && <p className="stat-note">另有 {savings.missing} 次补能没有费用记录，实际省得更少。给地理围栏设置电价后可以自动算出。</p>}
-    </> : <p className="stat-note">{!missing.length ? "这段时间还没有行程。" : used && !prices.provinces.length
+    </> : <p className="stat-note">{!missing.length ? "这段时间没有能比较的行程和补能记录。" : used && !prices.provinces.length
       ? "油价还没有读到，读到后会自动算出，也可以在下面填写。" : `在下面${missing[0] === "省份" ? "选择" : "填写"}${missing.join("和")}，就能算出同样的里程省了多少。`}</p>}
     {missing.length === 0 && <p className="stat-note">{vehicle.name} 对比{fuel?.litersPer100Km || !other ? "你填写的油车" : other.name}，每百公里 {used} 升；{fuel?.pricePerLiter
       ? `油价按你填写的 ¥${perLiter}/升` : `按行程当天${prices.province}的 95 号油价，现在 ¥${perLiter}/升`}。</p>}

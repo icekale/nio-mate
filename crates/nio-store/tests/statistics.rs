@@ -1,4 +1,6 @@
 use nio_core::VehicleLogPosition;
+use nio_store::swap_readings::DayUse;
+use nio_store::trip_energy::{ListedTrip, TripReading};
 use nio_store::Store;
 
 // 2026-02-28 23:30 in Shanghai; one hour later it is March there but still February in UTC.
@@ -159,5 +161,90 @@ fn parking_is_charged_per_stay_or_as_monthly_rent() {
         .unwrap()
         .records
         .is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn trips_from_before_the_app_was_installed_count_once() {
+    let dir = std::env::temp_dir().join(format!("nio-earlier-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
+    // Recorded here: a drive of 11 km, and one of 5 km the next day.
+    for (minute, km, state) in [
+        (0, 1000.0, 2.0),
+        (1, 1001.0, 1.0),
+        (11, 1011.0, 1.0),
+        (12, 1011.0, 2.0),
+        (1440, 1011.0, 2.0),
+        (1441, 1012.0, 1.0),
+        (1446, 1016.0, 1.0),
+        (1447, 1016.0, 2.0),
+    ] {
+        let at = position("v1", FEB_NIGHT + minute * 60_000, 31.0, km, state);
+        store.record_vehicle_log(&at).unwrap();
+    }
+    let trip = |id: &str, from: i64, minutes: i64, distance_km: f64| ListedTrip {
+        id: id.into(),
+        start_at: from,
+        end_at: from + minutes * 60_000,
+        distance_km,
+    };
+    let february = [
+        trip("earlier", FEB_NIGHT - 10 * HOUR, 30, 20.0),
+        trip("unopened", FEB_NIGHT - 8 * HOUR, 10, 4.0),
+        trip("same", FEB_NIGHT, 12, 11.2),
+        // The odometer shows that one of the recorded drives has this distance.
+        trip("counted", FEB_NIGHT + 10 * HOUR, 5, 0.8),
+    ];
+    let save = |month, trips: &[ListedTrip]| {
+        let saved = store.save_trip_list("p1", "v1", month, trips, FEB_NIGHT);
+        saved.unwrap();
+    };
+    save("2026-02", &february);
+    let reading = TripReading {
+        kwh: 3.0,
+        ..Default::default()
+    };
+    let read = store.save_trip_reading("p1", "v1", "earlier", Some(&reading), 1);
+    read.unwrap();
+    // Older than the trips NIO keeps: only the distance of each day.
+    for (month, km) in [("2026-01", 50.0), ("2026-02", 24.0)] {
+        let used = DayUse { km, kwh: 10.0 };
+        let days = [(format!("{month}-28"), used)].into();
+        let saved = store.save_month_use("p1", "v1", month, days, 1);
+        saved.unwrap();
+    }
+
+    let stats = || {
+        let now = FEB_NIGHT + 48 * HOUR;
+        store.vehicle_statistics("p1", "v1", now).unwrap()
+    };
+    let before = stats();
+    assert_eq!(before.recorded_since.as_deref(), Some("2026-02-28"));
+    let months: Vec<_> = before
+        .months
+        .iter()
+        .map(|row| {
+            let unlisted = row.drive_unlisted_km;
+            (row.drive_count, row.drive_distance_km, unlisted)
+        })
+        .collect();
+    assert_eq!(months, [(0, 50.0, 50.0), (3, 35.0, 0.0), (1, 5.0, 0.0)]);
+    let row = &before.months[1];
+    assert_eq!((row.drive_energy_kwh, row.drive_measured_km), (3.0, 31.0));
+    assert_eq!((row.used_kwh, row.used_km), (10.0, 24.0));
+    let ids = |store: &Store| -> Vec<_> {
+        let drives = store.earlier_drives("p1", "v1").unwrap();
+        drives.into_iter().map(|drive| drive.id).collect()
+    };
+    assert_eq!(ids(&store), ["nio-unopened", "nio-earlier"]);
+
+    // Joined in NIO's app: the parts are gone from the list.
+    save(
+        "2026-02",
+        &[trip("joined", FEB_NIGHT - 10 * HOUR, 130, 24.0)],
+    );
+    assert_eq!(ids(&store), ["nio-joined"]);
+    assert_eq!(stats().months[1].drive_distance_km, 35.0);
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -28,6 +28,11 @@ test("首页第二排写出最近动态、本月用车和每辆车该不该充",
   assert.deepEqual(view.cars.map(row => [row.name, row.tag, row.value].join(" ")), ["ES9 先充 40.5% · 133 km", "ET7 不急 92.5% · 470 km", "ET5T 行驶中 69% · 261 km"]);
 });
 
+test("以前的行程补上后整月都有里程，充电仍标明从哪天开始记录", () => {
+  const stats = { ...data.stats, recordedSince: "2026-12-26", days: [{ day: "2026-11-30", driveCount: 1 }, ...data.stats.days] };
+  assert.deepEqual(recentView(session("ET7"), { ...data, stats }, now).month.slice(0, 2), [["行驶里程", "35 km · 4 次"], ["充电和换电", "充电 2 次（12/26 起）"]]);
+});
+
 test("只有一辆车不列车辆；不知道的费用不当成 ¥0，没读到的数据照实写", () => {
   const unpriced = { ...data.stats, bills: [...data.stats.bills, { day: "2026-12-28", kind: "charge", cost: null }] };
   const view = recentView(session("ET7"), { ...data, drives: null, energy: [], stats: unpriced }, now);

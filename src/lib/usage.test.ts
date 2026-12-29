@@ -76,3 +76,17 @@ test("calendar weeks start on Monday and cover leap years", () => {
 test("heat levels separate nothing from little", () => {
   assert.deepEqual([0, 0.1, 25, 60, 100].map(value => heatLevel(value, 100)), [0, 1, 2, 3, 4]);
 });
+
+test("最早的几个月只有每天的里程，不写成 0 次；充电没有从头记录时不比较花费", () => {
+  const old = {
+    recordedSince: "2026-02-20", bills: [], maintenance: [],
+    months: [
+      month("2026-01", { driveDistanceKm: 90, driveUnlistedKm: 90, swapCount: 1, swapCost: 80 }),
+      month("2026-02", { driveDistanceKm: 70, driveUnlistedKm: 50, driveCount: 1, longestDriveKm: 20, swapCount: 1, swapCost: 80, chargeCount: 1, chargeCost: 9 }),
+    ],
+    days: [{ ...day("2026-01-05", 90), driveCount: 0 }, { ...day("2026-02-03", 50), driveCount: 0 }, day("2026-02-21", 20)],
+  };
+  assert.equal(periodReview(old, "2026-01", "2026-03-05")[0], "行驶 90 km。");
+  const february = periodReview(old, "2026-02", "2026-03-05");
+  assert.deepEqual([february[0], february.at(-1)], ["行驶 70 km，有单次记录的 1 次；最长一次 20 km。", "比上个月行驶少 20 km。"]);
+});
