@@ -430,7 +430,15 @@ export function fullChargeRangeKm(remainingRange: number, soc: number): number |
   return Math.round((remainingRange / soc) * 100);
 }
 
-export function batteryPackLabel(fullRangeKm: number): string {
+export function batteryPackLabel(fullRangeKm: number, brand: "nio" | "onvo" = "nio", model?: string): string {
+  if (brand === "onvo") {
+    // ONVO packs are 60 kWh (standard range) and 85 kWh (long range).
+    // L60: about 525–555 km vs 700–730 km; L90 is 85 kWh only, about 605 km.
+    const code = (model ?? "").toUpperCase();
+    if (code === "L90") return "（85 度电池）";
+    if (fullRangeKm < 620) return "（60 度电池）";
+    return "（85 度电池）";
+  }
   if (fullRangeKm < 549) return "（75 度电池）";
   if (fullRangeKm > 550) return "（100 度电池）";
   return "";

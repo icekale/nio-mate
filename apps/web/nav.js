@@ -29,3 +29,15 @@ export function pageFromHash(hash) {
   const page = id === 'states' ? 'timeline' : id;
   return Object.hasOwn(pageLabels, page) && page !== 'account' ? page : 'home';
 }
+
+/* 乐道账号没有积分签到、福利任务、库存提醒和 NIO Radio。 */
+const onvoHidden = new Set(['checkin', 'tasks', 'stock']);
+export function navGroupsFor(brand) {
+  if (brand !== 'onvo') return navGroups;
+  return navGroups
+    .map(group => ({ ...group, pages: group.pages.filter(page => !onvoHidden.has(page)) }))
+    .filter(group => group.pages.length > 0);
+}
+export function pageAllowed(page, brand) {
+  return brand !== 'onvo' || !onvoHidden.has(page);
+}

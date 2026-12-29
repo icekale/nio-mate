@@ -17,6 +17,7 @@ export interface AccountStatus {
   cars: NioCar[];
   vehicleId: string | null;
   vehicleError: string;
+  brand?: "nio" | "onvo";
 }
 
 export interface NioCaptcha {

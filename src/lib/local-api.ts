@@ -8,3 +8,15 @@ export function localFetch(path: string, init?: RequestInit) {
   headers.set("X-Vehicle", workspaceKey);
   return fetch(path, { ...init, headers });
 }
+
+export type Brand = "nio" | "onvo";
+
+/** 当前登录账号的品牌；未登录或读不到时按蔚来处理。 */
+export async function fetchBrand(): Promise<Brand> {
+  try {
+    const { session } = await (await localFetch("/api/session")).json() as { session?: { brand?: string } };
+    return session?.brand === "onvo" ? "onvo" : "nio";
+  } catch {
+    return "nio";
+  }
+}

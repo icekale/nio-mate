@@ -81,6 +81,8 @@ interface Props {
   power?: PowerFile | null;
   look?: UiLook;
   pollPills?: string[];
+  brand?: "nio" | "onvo";
+  model?: string;
 }
 
 type Tone = "" | "blue" | "warm" | "hot";
@@ -210,6 +212,8 @@ export const DashboardCards = memo(function DashboardCards({
   power,
   look = "new",
   pollPills = [],
+  brand = "nio",
+  model,
 }: Props) {
   const monthKeyNow = localDayKey().slice(0, 7);
   const [layout, updateLayout] = useCardLayout("vehicle", VEHICLE_CARDS);
@@ -304,7 +308,7 @@ export const DashboardCards = memo(function DashboardCards({
   const fotaUpdating = isFotaUpdating(s.fota_status);
   const fotaPercent = fotaDownloadPercent(s.fota_status);
   const fullRange = fullChargeRangeKm(s.soc_status.remaining_range, soc);
-  const fullRangeLabel = fullRange != null ? batteryPackLabel(fullRange) : "";
+  const fullRangeLabel = fullRange != null ? batteryPackLabel(fullRange, brand, model) : "";
 
   const hideCard = (id: string) => updateLayout(toggleCardVisibility(layout, id));
   const showRvs = (id: string) => {
@@ -698,7 +702,7 @@ export const DashboardCards = memo(function DashboardCards({
       case "connection":
         return (
           <DashCard icon={<IconWifi />} title="连接状态" {...chrome}>
-            {checkin ? (
+            {brand !== "onvo" && (checkin ? (
               <>
                 <RowItem
                   label="今日签到"
@@ -712,7 +716,7 @@ export const DashboardCards = memo(function DashboardCards({
               </>
             ) : (
               <RowItem label="今日签到" value={<span className="muted">暂无数据，请刷新车辆</span>} />
-            )}
+            ))}
             {raw.connection_status && <>
             <RowItem
               label="车辆在线"
@@ -1045,7 +1049,7 @@ export const DashboardCards = memo(function DashboardCards({
       case "connection":
         if (!raw.connection_status) return { text: "暂无数据", tone: "" };
         return {
-          text: `${s.connection_status.connected ? "在线" : "离线"}${checkin ? ` · 连签 ${checkin.continuous_days} 天` : ""}`,
+          text: `${s.connection_status.connected ? "在线" : "离线"}${checkin && brand !== "onvo" ? ` · 连签 ${checkin.continuous_days} 天` : ""}`,
           tone: s.connection_status.connected ? "" : "hot",
         };
       case "maintain":

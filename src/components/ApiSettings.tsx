@@ -65,6 +65,7 @@ interface ApiSettingsProps {
   onQuickAuthDone?: () => void | Promise<void>;
   initialPanel?: SyncPanelId;
   standalone?: boolean;
+  brand?: "nio" | "onvo";
 }
 
 function metaLine(meta: FetchMeta | null | undefined): string {
@@ -95,6 +96,7 @@ export function ApiSettings({
   onQuickAuthDone,
   initialPanel = null,
   standalone = false,
+  brand = "nio",
 }: ApiSettingsProps) {
   const [account, setAccount] = useState<AccountStatus | null>(null);
   const [envConfig, setEnvConfig] = useState<EnvConfigResponse | null>(null);
@@ -262,6 +264,7 @@ export function ApiSettings({
         onStockWatchPollSecChange={onStockWatchPollSecChange}
         onSaveStockWatchAuth={onSaveStockWatchAuth}
         trayInitialDisplay={envConfig?.general.NIO_TRAY_DISPLAY || "soc,range"}
+        brand={account?.brand ?? brand}
         onQuickAuthDone={async () => {
           await loadConfig();
           await onQuickAuthDone?.();

@@ -3,7 +3,7 @@ import { fetchModelCode } from "./lib/car-plan";
 import { hydrateCardLayout } from "./lib/card-layout";
 import { mapCoordsFromGcj02 } from "./lib/gcj02";
 import { knownPlaceName } from "./lib/geocode-cache";
-import { workspaceKey } from "./lib/local-api";
+import { fetchBrand, workspaceKey } from "./lib/local-api";
 import {
   fetchChangeData, fetchCheckinData, fetchDailyData, fetchJourneyData,
   fetchJourneyHistory, fetchPowerData, fetchServerHistory, fetchVehicleData,
@@ -109,6 +109,8 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
   const [checking, setChecking] = useState(false);
   const [address, setAddress] = useState<string | null>(null);
   const [look, setLook] = useState(readUiLook);
+  const [brand, setBrand] = useState<"nio" | "onvo">("nio");
+  useEffect(() => { void fetchBrand().then(setBrand); }, []);
   const panel: SyncPanelId = section === "sync" ? syncPanel ?? "vehicle" : null;
   const request = useRef(0);
   const load = useCallback(async () => {
@@ -198,7 +200,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
         else navigate("sync");
       }} />}
       <Cards data={data.vehicle} address={address} checkin={data.points} journey={data.journey} daily={data.daily}
-        stockWatch={data.stock} stockWatchLoading={checking} onRefreshStockWatch={stockCheck} power={data.power} look={look} />
+        stockWatch={data.stock} stockWatchLoading={checking} onRefreshStockWatch={stockCheck} power={data.power} look={look} brand={brand} model={data.model} />
     </> : <p className="empty-state">{data.meta?.error || "还没有这辆车的采样，请刷新车况。"}</p>)}
     {section === "dispatch" && data && <DispatchView stamp={data} />}
     {section === "trips" && data && <Tracks stamp={data} />}
@@ -225,6 +227,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
         checkinData={data.points} checkinHistory={data.checkinHistory} errorVehicle={null} errorChange={null} stockWatch={data.stock}
         onTriggerCheckin={async () => { try { await triggerServerFetchCheckin(); } finally { await load(); } }}
         onQuickAuthDone={load}
+        brand={brand}
         onStockWatchPollSecChange={async sec => {
           const stock = await saveStockWatchPollSec(sec);
           if (stock) setData(prev => prev && { ...prev, stock });

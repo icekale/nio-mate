@@ -59,6 +59,7 @@ interface SyncControlBarProps {
   trayInitialDisplay: string;
   onTraySaved?: () => void;
   onQuickAuthDone?: () => void | Promise<void>;
+  brand?: "nio" | "onvo";
 }
 
 export function SyncControlBar({
@@ -77,6 +78,7 @@ export function SyncControlBar({
   trayInitialDisplay,
   onTraySaved,
   onQuickAuthDone,
+  brand = "nio",
 }: SyncControlBarProps) {
   const files = useStorageFiles(activePanel === "files");
 
@@ -212,7 +214,7 @@ export function SyncControlBar({
             <ApiStatusBadge status={changeStatus} meta={changeMeta} />
           </button>
           {/* 登录后的签到和库存提醒在「福利」里 */}
-          {!window.nioAccount && !workspaceKey && <><button
+          {brand !== "onvo" && !window.nioAccount && !workspaceKey && <><button
             type="button"
             role="tab"
             aria-selected={activePanel === "checkin"}
@@ -263,7 +265,7 @@ export function SyncControlBar({
           onSaved={onTraySaved}
         />
       )}
-      {activePanel === "tray" && window.nioAccount && <RadioSettings />}
+      {activePanel === "tray" && window.nioAccount && brand !== "onvo" && <RadioSettings />}
       {activePanel === "cards" && <CardLayoutSettings embedded />}
       {activePanel === "look" && <LookSettings />}
     </div>
