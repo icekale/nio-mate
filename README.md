@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.7.3-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.7.4-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -238,9 +238,9 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.7.4
 
-- **胎压和胎温**：车况请求补上登录时用的应用编号（`origin_app_id`、`token_app_id`），蔚来不再拒绝整包车况，四轮胎压和胎温重新有数据，车况图、轮胎卡片和胎压提醒都能用上。此前一直退回只带基础字段的 widget 接口，所以没有胎压。
+- **胎压和胎温重新有数据**：蔚来之前一直拒绝完整的车况，现在能读到了，车况图、轮胎卡片和胎压提醒都能用上。
 - **首次使用时把以前的记录一次导入完**：登录后连续读取，不再每 10 分钟读一小批。几辆车、几千段行程约两三个小时，只有一辆车、开得不多的更快。首页显示读到哪一步、大约还要多久，已经导入的可以先看，中断后接着读。
 - **以前的每段行程都有耗电和起止电量**，包括短途和三个月以前的。
 - **推算以前的充电**：从前后两段行程的电量推算，标「推算」，算进充电次数和度数。中间没开车的几次算作一次，没有准确时间、地点和花费。
