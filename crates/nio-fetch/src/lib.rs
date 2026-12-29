@@ -20,6 +20,7 @@ pub use poll::{
 };
 pub use urls::{
     md5_hex, signed_public_get, signed_vehicle_get, vehicle_url, widget_url, APP_VERSION,
+    LOGIN_APP_ID,
 };
 pub const CAR_LIST_URL: &str = "https://app.nio.com/app/api/icar/v2/switch/cars";
 pub use vehicle::{

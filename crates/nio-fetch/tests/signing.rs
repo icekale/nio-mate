@@ -51,11 +51,19 @@ fn vehicle_and_widget_urls_keep_expected_params() {
     assert_eq!(status.path(), "/api/2/rvs/vehicle/car-1/status");
     assert_eq!(
         status.query_pairs().filter(|(k, _)| k == "field").count(),
-        13
+        17
     );
     assert!(status
         .query_pairs()
         .any(|(k, v)| k == "field" && v == "soc"));
+    // Without the app the login was made for, NIO refuses the status pack and the car falls
+    // back to the widget, which carries no tyre readings.
+    assert!(status
+        .query_pairs()
+        .any(|(k, v)| k == "origin_app_id" && v == "1100518"));
+    assert!(status
+        .query_pairs()
+        .any(|(k, v)| k == "token_app_id" && v == "1100518"));
 
     let widget = widget_url("car-1").unwrap();
     assert_eq!(
@@ -79,6 +87,61 @@ fn vehicle_and_widget_urls_keep_expected_params() {
             .1,
         "large"
     );
+}
+
+#[test]
+fn signed_status_keeps_and_signs_the_origin_app_id() {
+    let base = vehicle_url("car-1").unwrap();
+    let url = signed_vehicle_get(
+        base.as_str(),
+        "token-alpha-123",
+        "device-alpha",
+        1_700_000_000_123,
+    )
+    .unwrap();
+    let pairs: Vec<(String, String)> = url
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    assert!(pairs
+        .iter()
+        .any(|(k, v)| k == "origin_app_id" && v == "1100518"));
+    assert!(pairs
+        .iter()
+        .any(|(k, v)| k == "token_app_id" && v == "1100518"));
+    // The signature covers them: dropping them from the material must change the sign.
+    let mut sorted = pairs
+        .iter()
+        .filter(|(k, _)| k != "sign")
+        .cloned()
+        .collect::<Vec<_>>();
+    sorted.sort_by(|(ka, va), (kb, vb)| {
+        ka.encode_utf16()
+            .cmp(kb.encode_utf16())
+            .then_with(|| va.encode_utf16().cmp(vb.encode_utf16()))
+    });
+    let canonical = sorted
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("&");
+    let material = format!(
+        "GET/api/2/rvs/vehicle/car-1/status?{canonical}2bc9b00fdcf8f7ded6d77afdd7077e79Bearer token-alpha-123"
+    );
+    let expected = md5_hex(&material);
+    let actual = pairs.iter().find(|(k, _)| k == "sign").unwrap().1.clone();
+    assert_eq!(actual, expected);
+    // The same query without the origin app params signs differently.
+    let stripped = sorted
+        .iter()
+        .filter(|(k, _)| k != "origin_app_id" && k != "token_app_id")
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("&");
+    let without = md5_hex(&format!(
+        "GET/api/2/rvs/vehicle/car-1/status?{stripped}2bc9b00fdcf8f7ded6d77afdd7077e79Bearer token-alpha-123"
+    ));
+    assert_ne!(actual, without);
 }
 
 #[test]
