@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.6.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.7.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -236,7 +236,7 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.7.0
 
 - **修正**：车机升级不再记成换电，升级时显示「升级中」。以前误记的，启动后会自动改正；手动填过费用或备注的保留。
 - **省下的油费**：在「统计 → 统计总览」填写同级油车的油耗和油价，就能看到同样的里程比开油车省了多少。每辆车分开填。
@@ -245,6 +245,7 @@ npm run dev
 - **车速和电耗**：「统计 → 电池与续航」列出近 90 天不同车速下每百公里用几度。
 - **升级前后的电耗**：「软件更新」的每个版本显示升级前后 30 天的百公里电耗，以及相同车速下行驶用电的变化，空调用电不算在内。行程不够时不显示。
 - **行程详情**：加上蔚来测得的耗电、能量回收，以及急加速、急减速和急转弯的次数。5 km 以下的行程没有。
+- 换电和电耗的旧数据在后台分批读取，更新后要过几个小时才补齐。
 
 ### v2.6.0
 
