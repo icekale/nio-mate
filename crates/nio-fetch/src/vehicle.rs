@@ -356,6 +356,23 @@ mod tests {
     }
 
     #[test]
+    fn firefly_status_without_a_status_block_is_understood() {
+        let payload: Value =
+            serde_json::from_str(include_str!("../../../fixtures/firefly/status.json")).unwrap();
+        let normalized = normalize_rvs_payload(&payload);
+        let status = &normalized["data"]["status"];
+        assert_eq!(status["tyre_status"]["front_left_wheel_press_bar"], 2.5);
+        assert_eq!(status["window_status"]["win_front_left_posn"], 0);
+
+        let snapshot = snapshot_from_payload(&normalized).unwrap();
+        assert_eq!(snapshot.ts, 1_767_000_000_000);
+        assert_eq!((snapshot.soc, snapshot.range), (66.0, 277.0));
+        assert_eq!(snapshot.actual_range, 209.0);
+        assert_eq!(snapshot.mileage, 1234.0);
+        assert!(matches_vehicle(&normalized, "firefly-veh-1", true));
+    }
+
+    #[test]
     fn onvo_flat_rvs_fields_are_mapped_into_status() {
         let payload = json!({
             "result_code": "success",

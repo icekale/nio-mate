@@ -24,6 +24,34 @@ pub const ONVO_VEHICLE_FIELDS: [&str; 8] = [
     "hvac",
     "door",
 ];
+
+/** Firefly (萤火虫) app, as seen in a public capture of its iOS widget. */
+pub const FIREFLY_APP_ID: &str = "102042";
+pub const FIREFLY_APP_VERSION: &str = "2.11.1";
+pub const FIREFLY_USER_AGENT: &str =
+    "widget_uni/2.11.1 (com.nio.fy.VehicleWidget; build:254; iOS 27.3.0) Alamofire/5.9.1";
+/// TODO: not known yet. Until it is, requests stop here instead of going out with the secret
+/// of another brand. See docs/contracts/external-apis.md section 3.11.
+pub const FIREFLY_SIGN_SECRET: Option<&str> = None;
+/// The read-only part of what Firefly's widget asks for.
+pub const FIREFLY_VEHICLE_FIELDS: [&str; 16] = [
+    "offcar_mode_status",
+    "special",
+    "connection",
+    "exterior",
+    "position",
+    "soc",
+    "hvac",
+    "door",
+    "window",
+    "light",
+    "tyre",
+    "fota",
+    "heating",
+    "maintain",
+    "lv_batt",
+    "frdg",
+];
 pub const VEHICLE_FIELDS: [&str; 17] = [
     "offcar_mode_status",
     "special",
@@ -124,7 +152,16 @@ pub fn widget_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
 
 /// ONVO car list: the account id is required, and the app always asks to subscribe.
 pub fn onvo_car_list_url(account_id: &str) -> Result<Url, url::ParseError> {
-    let mut url = Url::parse("https://icar.onvo.cn/api/1/poseidon/switch/cars")?;
+    car_list_url("https://icar.onvo.cn", account_id)
+}
+
+/// Firefly car list. The path is inferred from ONVO; its answer has not been seen.
+pub fn firefly_car_list_url(account_id: &str) -> Result<Url, url::ParseError> {
+    car_list_url("https://icar.firefly.com.cn", account_id)
+}
+
+fn car_list_url(origin: &str, account_id: &str) -> Result<Url, url::ParseError> {
+    let mut url = Url::parse(&format!("{origin}/api/1/poseidon/switch/cars"))?;
     {
         let mut query = url.query_pairs_mut();
         query.append_pair("account_id", account_id);
@@ -134,15 +171,25 @@ pub fn onvo_car_list_url(account_id: &str) -> Result<Url, url::ParseError> {
 }
 
 pub fn onvo_vehicle_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
+    status_url("https://icar.onvo.cn", vehicle_id, &ONVO_VEHICLE_FIELDS)
+}
+
+pub fn firefly_vehicle_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
+    status_url(
+        "https://icar.firefly.com.cn",
+        vehicle_id,
+        &FIREFLY_VEHICLE_FIELDS,
+    )
+}
+
+fn status_url(origin: &str, vehicle_id: &str, fields: &[&str]) -> Result<Url, url::ParseError> {
     let encoded: String = url::form_urlencoded::byte_serialize(vehicle_id.as_bytes())
         .collect::<String>()
         .replace('+', "%20");
-    let mut url = Url::parse(&format!(
-        "https://icar.onvo.cn/api/2/rvs/vehicle/{encoded}/status"
-    ))?;
+    let mut url = Url::parse(&format!("{origin}/api/2/rvs/vehicle/{encoded}/status"))?;
     {
         let mut query = url.query_pairs_mut();
-        for field in ONVO_VEHICLE_FIELDS {
+        for field in fields {
             query.append_pair("field", field);
         }
     }
@@ -196,6 +243,46 @@ pub fn signed_onvo_get(
     device_id: &str,
     now_ms: i64,
 ) -> Result<Url, String> {
+    let params = [
+        ("app_id", ONVO_APP_ID),
+        ("app_ver", ONVO_APP_VERSION),
+        ("device_id", device_id),
+        ("region", "cn"),
+        ("language", "zh-CN"),
+        ("lang", "zh-cn"),
+        ("hash_type", "sha256"),
+        ("app_channel", "tencent"),
+    ];
+    signed_sha256_get(input, token, &params, ONVO_SIGN_SECRET, now_ms)
+}
+
+/// Firefly (萤火虫) GET signing. The parameters come from a capture; the layout is ONVO's.
+pub fn signed_firefly_get(
+    input: &str,
+    token: &str,
+    device_id: &str,
+    now_ms: i64,
+) -> Result<Url, String> {
+    let secret = FIREFLY_SIGN_SECRET.ok_or("萤火虫车辆接口的签名密钥尚未取得，暂时读不到车辆")?;
+    let params = [
+        ("app_id", FIREFLY_APP_ID),
+        ("app_ver", FIREFLY_APP_VERSION),
+        ("device_id", device_id),
+        ("region", "CN"),
+        ("language", "zh-CN"),
+        ("hash_type", "sha256"),
+        ("tz_offset", "28800"),
+    ];
+    signed_sha256_get(input, token, &params, secret, now_ms)
+}
+
+fn signed_sha256_get(
+    input: &str,
+    token: &str,
+    params: &[(&str, &str)],
+    secret: &str,
+    now_ms: i64,
+) -> Result<Url, String> {
     let authorization = format!("Bearer {token}");
     let mut url = Url::parse(input).map_err(|e| e.to_string())?;
     let mut pairs: Vec<(String, String)> = url
@@ -203,14 +290,9 @@ pub fn signed_onvo_get(
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
         .collect();
     pairs.retain(|(k, _)| k != "sign");
-    set_param(&mut pairs, "app_id", ONVO_APP_ID);
-    set_param(&mut pairs, "app_ver", ONVO_APP_VERSION);
-    set_param(&mut pairs, "device_id", device_id);
-    set_param(&mut pairs, "region", "cn");
-    set_param(&mut pairs, "language", "zh-CN");
-    set_param(&mut pairs, "lang", "zh-cn");
-    set_param(&mut pairs, "hash_type", "sha256");
-    set_param(&mut pairs, "app_channel", "tencent");
+    for (key, value) in params {
+        set_param(&mut pairs, key, value);
+    }
     set_param(&mut pairs, "timestamp", &(now_ms / 1000).to_string());
 
     let mut sorted = pairs.clone();
@@ -220,10 +302,7 @@ pub fn signed_onvo_get(
         .map(|(k, v)| format!("{k}={v}"))
         .collect::<Vec<_>>()
         .join("&");
-    let material = format!(
-        "GET{}?{canonical}{ONVO_SIGN_SECRET}{authorization}",
-        url.path()
-    );
+    let material = format!("GET{}?{canonical}{secret}{authorization}", url.path());
     set_param(&mut pairs, "sign", &sha256_hex(&material));
 
     url.set_query(None);

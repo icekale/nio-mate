@@ -283,3 +283,37 @@ fn drive_tracking_shortens_long_intervals_only() {
     env.insert("NIO_DRIVE_TRACKING".into(), "0".into());
     assert_eq!(sec(&env, Some(1)), 900);
 }
+
+#[test]
+fn firefly_requests_are_never_sent_with_the_signature_of_another_brand() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let mut machine = SessionMachine::new();
+        let mut saved = machine.connect(&login(), 1_700_000_000_000);
+        saved.brand = nio_auth::Brand::Firefly;
+        machine.restore(Some(saved), 1_700_000_000_000);
+        let transport = MockTransport {
+            responses: Mutex::new(vec![]),
+            requests: Mutex::new(vec![]),
+        };
+        let mut renewer = MockRenewer {
+            result: None,
+            calls: 0,
+        };
+        let mut client = SessionClient {
+            machine: &mut machine,
+            transport: &transport,
+            now_ms: 1_700_000_000_000,
+        };
+        for url in [firefly_car_list_url("7"), firefly_vehicle_url("car-1")] {
+            let url = url.unwrap();
+            assert_eq!(url.host_str(), Some("icar.firefly.com.cn"));
+            let err = client
+                .fetch(url.as_str(), "GET", &BTreeMap::new(), None, &mut renewer)
+                .await
+                .unwrap_err();
+            assert!(err.message.contains("萤火虫"), "{}", err.message);
+        }
+        assert!(transport.requests.lock().unwrap().is_empty());
+    });
+}

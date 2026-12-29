@@ -1,3 +1,4 @@
+import { brandOf } from "../apps/web/nav.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trayCars, trayRelativeTime, type TrayCar } from "./lib/tray-panel";
 import { useRadio } from "./lib/use-radio";
@@ -103,11 +104,11 @@ export function TrayPanel() {
     await run("car", () => bridge.selectCar(item.car.id), `已切换到 ${item.label}`);
     setSwitching(null);
   };
-  const onvo = board?.account.brand === "onvo";
-  const rewards = board && !onvo ? board.checkin.claimable + board.checkin.boxes : 0;
+  const nio = brandOf(board?.account.brand) === "nio";
+  const rewards = board && nio ? board.checkin.claimable + board.checkin.boxes : 0;
   const quit = <button className="tray-icon-btn" title="退出 NIO Mate" aria-label="退出 NIO Mate" onClick={() => bridge.quit()}><Icon d={QUIT} /></button>;
 
-  const radioRow = !onvo && radio.inPanel && <div className="tray-radio"><h2>电台</h2>
+  const radioRow = nio && radio.inPanel && <div className="tray-radio"><h2>电台</h2>
     <button type="button" className="tray-radio-title" title={`${radio.now?.current?.title || "NIO Radio"}，点按打开完整版`} onClick={() => bridge.radioOpen()}>{radioTitle(radio.now)}{radio.now?.current?.album && radio.now.state !== "failed" && <em>{radio.now.current.album}</em>}</button>
     <div className="radio-controls">
       <PlayButton now={radio.now} className="tray-icon-btn" onClick={() => radio.run({ do: "toggle" })} />
@@ -143,7 +144,7 @@ export function TrayPanel() {
     {!selected && cars.length > 1 && <p className="tray-note">还没有选择车辆，点一辆设为当前车辆。</p>}
     {notes.map(({ car, label, view }) => <p className="tray-note" key={car.id}>{!single && <b>{label}</b>}{view.note}</p>)}
 
-    {!onvo && <section className="tray-rows">
+    {nio && <section className="tray-rows">
       <div><h2>签到</h2>
         <span>{checkin.checkedIn ? "今日已签" : "今日未签"}{checkin.continuousDays > 0 && <em>连续 {checkin.continuousDays} 天</em>}</span>
         {checkin.checkedIn ? checkin.credit != null && <span className="tray-end">{checkin.credit.toLocaleString("zh-CN")} 积分</span>

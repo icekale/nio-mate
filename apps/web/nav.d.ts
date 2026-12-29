@@ -14,5 +14,7 @@ export const modulePages: ModulePageId[];
 export function groupOf(page: PageId): NavGroup;
 export function pageFromHash(hash: string): Exclude<PageId, "account">;
 
+export type Brand = "nio" | "onvo" | "firefly";
+export function brandOf(value?: string): Brand;
 export function navGroupsFor(brand?: string): NavGroup[];
 export function pageAllowed(page: PageId, brand?: string): boolean;

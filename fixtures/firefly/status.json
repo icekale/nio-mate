@@ -1,0 +1,62 @@
+{
+  "result_code": "success",
+  "server_time": 1767000000,
+  "data": {
+    "vehicle_id": "firefly-veh-1",
+    "soc_status": {
+      "soc": 66.0,
+      "charge_state": 0,
+      "max_soc": 100.0,
+      "charger_type": 1,
+      "remaining_range": 277.0,
+      "remaining_actual_range": 209.0,
+      "charging_power": 0.0,
+      "sample_time": 1767000000000
+    },
+    "position_status": {
+      "longitude": 121.4737,
+      "latitude": 31.2304,
+      "sample_time": 1767000000000
+    },
+    "exterior_status": {
+      "vehicle_state": 2,
+      "mileage": 1234,
+      "vehl_mode": 4,
+      "sample_time": 1767000000000
+    },
+    "hvac_status": {
+      "temperature": 13.5,
+      "outside_temperature": 9.0,
+      "air_conditioner_on": false,
+      "sample_time": 1767000000000
+    },
+    "door_status": {
+      "door_ajar_front_left_status": 1,
+      "vehicle_lock_status": 1,
+      "sample_time": 1767000000000
+    },
+    "window_status": {
+      "win_front_left_posn": 0,
+      "sample_time": 1767000000000
+    },
+    "tyre_status": {
+      "front_left_wheel_press_bar": 2.5,
+      "front_right_wheel_press_bar": 2.6,
+      "rear_left_wheel_press_bar": 2.6,
+      "rear_right_wheel_press_bar": 2.6,
+      "sample_time": 1767000000000
+    },
+    "heating_status": {
+      "steer_wheel_heat_sts": 0,
+      "sample_time": 1767000000000
+    },
+    "connection_status": {
+      "connected": true,
+      "update_time": 1767000000000
+    },
+    "power_swap_order": {
+      "show": false
+    },
+    "special_status": {}
+  }
+}

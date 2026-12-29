@@ -1,3 +1,4 @@
+import type { Brand } from "../apps/web/nav.js";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import pkg from "../package.json";
 import { ApiSettings, type SyncTarget } from "./components/ApiSettings";
@@ -114,7 +115,7 @@ export default function App() {
   const [powerData, setPowerData] = useState<PowerFile | null>(null);
   const [checkinMeta, setCheckinMeta] = useState<FetchMeta | null>(null);
   const [uiLook, setUiLook] = useState<UiLook>(() => readUiLook());
-  const [brand, setBrand] = useState<"nio" | "onvo">("nio");
+  const [brand, setBrand] = useState<Brand>("nio");
   const [model, setModel] = useState<string | undefined>();
   const [showSettings, setShowSettings] = useState(
     () => new URLSearchParams(window.location.search).get("setup") === "1",

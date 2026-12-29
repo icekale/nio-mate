@@ -49,8 +49,17 @@ pub struct DaemonConfig {
     pub vehicle_id: String,
     /// Where logins are sent; tests use a local server.
     pub login_gateway: String,
-    /// NIO or ONVO (乐道).
+    /// NIO, ONVO (乐道) or Firefly (萤火虫).
     pub brand: nio_auth::Brand,
+}
+
+/// The brand `NIO_BRAND` names; anything unknown is NIO.
+fn brand_from_name(name: &str) -> nio_auth::Brand {
+    match name.to_lowercase().as_str() {
+        "onvo" | "alps" | "乐道" => nio_auth::Brand::Onvo,
+        "firefly" | "fy" | "萤火虫" => nio_auth::Brand::Firefly,
+        _ => nio_auth::Brand::Nio,
+    }
 }
 
 impl DaemonConfig {
@@ -61,6 +70,7 @@ impl DaemonConfig {
                 .filter(|v| !v.trim().is_empty())
                 .unwrap_or_else(|| fallback.to_string())
         };
+        let brand = brand_from_name(&env("NIO_BRAND", "nio"));
         Self {
             port: env("NIO_PORT", "17861").parse().unwrap_or(17861),
             data_dir: PathBuf::from(env("NIO_DATA_DIR", "/data")),
@@ -69,18 +79,8 @@ impl DaemonConfig {
             web_password: std::env::var("NIO_WEB_PASSWORD").unwrap_or_default(),
             profile: env("NIO_PROFILE", "default"),
             vehicle_id: env("NIO_VEHICLE_ID", "default"),
-            brand: match env("NIO_BRAND", "nio").to_lowercase().as_str() {
-                "onvo" | "alps" | "乐道" => nio_auth::Brand::Onvo,
-                _ => nio_auth::Brand::Nio,
-            },
-            login_gateway: if matches!(
-                env("NIO_BRAND", "nio").to_lowercase().as_str(),
-                "onvo" | "alps" | "乐道"
-            ) {
-                login::ONVO_GATEWAY.to_string()
-            } else {
-                login::GATEWAY.to_string()
-            },
+            brand,
+            login_gateway: login::gateway_of(brand).to_string(),
         }
     }
 }
@@ -288,4 +288,25 @@ pub fn existing_key_path(config: &DaemonConfig) -> PathBuf {
 
 pub fn data_dir_exists(dir: &Path) -> bool {
     dir.is_dir()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nio_auth::Brand;
+
+    #[test]
+    fn brand_names_choose_the_login_gateway() {
+        for (name, brand, gateway) in [
+            ("nio", Brand::Nio, "1100518"),
+            ("unknown", Brand::Nio, "1100518"),
+            ("乐道", Brand::Onvo, "1100173"),
+            ("Firefly", Brand::Firefly, "1100512"),
+            ("fy", Brand::Firefly, "1100512"),
+            ("萤火虫", Brand::Firefly, "1100512"),
+        ] {
+            assert_eq!(brand_from_name(name), brand, "{name}");
+            assert!(login::gateway_of(brand).ends_with(gateway), "{name}");
+        }
+    }
 }

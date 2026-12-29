@@ -294,6 +294,26 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - **车型**：乐道车型为 `L60`、`L80`、`L90`（`L80` 2026 年上市），名称形如“L90 六座版Pro”。`crates/nio-fetch/src/vehicles.rs#model_from_labels` 已能识别这三个代号。
 - **车况接口**：按公开项目 `hang_nio_to_death` 的信息，乐道实时车况也是 `https://icar.onvo.cn/api/2/rvs/vehicle/<id>/status`，请求字段为 `offcar_mode_status`、`special`、`connection`、`exterior`、`position`、`soc`、`hvac`、`door`（没有蔚来的 `tyre`/`window`/`heating`）。2026-12-30 用只有一个 L90 订单（`vehicle_order_no`，列表无 `vehicle_id`）的账号实测，带正确签名与 `origin_app_id` / `token_app_id` 均返回 `api_not_accessible`，说明该接口需要已绑定的实车。响应结构按公开项目实现推测为与蔚来相同的 `data.status.*_status`，兼容解析与 fixture 见 `fixtures/onvo/status.json`；最终字段仍待实车验证。
 
+### 3.11 萤火虫（Firefly，读车暂不可用）
+
+萤火虫的账号和接口也与蔚来分开，内部代号 `fy`（乐道是 `alps`）。`NIO_BRAND=firefly`（或 `fy`、`萤火虫`）只接好了登录；**车辆接口的签名密钥还没有取得**，读车辆列表和车况时在本机直接报错、不发出请求，也不会拿蔚来或乐道的密钥代签。取得密钥后填 `crates/nio-fetch/src/urls.rs#FIREFLY_SIGN_SECRET`，并用真实账号核对下面“推断”的几项。没有用萤火虫账号实测过。
+
+已确认（2026-12-30，取自官方网页登录页 `https://auth.firefly.com.cn/login` 的脚本和不带登录的请求）：
+
+- **登录**：网关 `https://gateway-front-external.nio.com/moat/1100512`，`origin_app_id=1100512`，`hash_type=sha256`，路径与乐道相同（`/n/a/user/access/verification_code`、`/n/a/user/access/h5/login`），响应同样是 `data.account_login_info`；取不到指纹时网页发送的 `Black-Box` 是 `fyhb001`。该网关的 `encrypt_key` 返回 `success`；短信登录未实测，网页没有密码登录。
+- **车辆主机**：`https://icar.firefly.com.cn`。`/api/1/poseidon/*` 与 `/api/2/rvs/*` 都有路由，未签名时返回 403 `invalid app_id, timestamp or sign`。
+
+第三方（公开项目 `vvlang/Firefly` 的脱敏抓包，未自行核对）：
+
+- **车况**：`GET /api/2/rvs/vehicle/<id>/status`，参数 `hash_type=sha256`、`app_id=102042`、`app_ver=2.11.1`、`language=zh-CN`、`region=CN`、`tz_offset=28800`、`x_city`（空）、`device_id`、`timestamp`、`sign`。响应的各段直接在 `data.*_status`，没有 `data.status` 一层，含乐道没有的 `tyre`、`window`、`heating`；`sample_time` 是毫秒。按其结构改写的 fixture 见 `fixtures/firefly/status.json`。
+- **电池**：42.1 kWh（CLTC 420 km，该项目实测可用约 39.5 kWh），2026-10 起另有 60 kWh（560 km）。未填写容量时先按 42.1 kWh 算，60 kWh 的车需要自己改。
+
+推断（照乐道的做法，待核对）：
+
+- 签名原文的拼接方式同 3.10，密钥不同。
+- 车辆列表 `GET /api/1/poseidon/switch/cars?account_id=…&subscribe_query=true`；上面的 403 只说明 `/api/1/poseidon/` 前缀存在，不能证明这个路径存在。
+- 车型名含 `firefly` 或 `萤火虫` 时记为 `Firefly`；车图接受 `*.nio.com` 与 `*.firefly.com.cn`。
+
 ## 4. 通知 payload 与发送行为
 
 实现：crates/nio-mated/src/push.rs（最初移植自 scripts/notify.ts）。Telegram：`POST https://api.telegram.org/bot<NIO_TELEGRAM_BOT_TOKEN>/sendMessage`，内容 `{ chat_id, text }`，`text` 最多 4096 字；返回 `ok: false` 或飞书、企业微信、钉钉返回非 0 的错误码都算没有送达。配置项 `NIO_NOTIFY_WEBHOOK`（`notifyConfigured()` 判定 `trim()` 后非空）。

@@ -57,6 +57,7 @@ pub enum Brand {
     #[default]
     Nio,
     Onvo,
+    Firefly,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

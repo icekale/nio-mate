@@ -181,15 +181,14 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
         now_ms: now,
     };
     let headers = BTreeMap::new();
-    let onvo = login.brand == nio_auth::Brand::Onvo;
-    let status_url = |id: &str| {
-        if onvo {
-            nio_fetch::onvo_vehicle_url(id)
-        } else {
-            vehicle_url(id)
-        }
+    let status_url = |id: &str| match login.brand {
+        nio_auth::Brand::Nio => vehicle_url(id),
+        nio_auth::Brand::Onvo => nio_fetch::onvo_vehicle_url(id),
+        nio_auth::Brand::Firefly => nio_fetch::firefly_vehicle_url(id),
     };
-    let (mut source, url) = if car.try_status || onvo {
+    // The widget and the warnings are NIO's own; the other brands have the live status only.
+    let nio = login.brand == nio_auth::Brand::Nio;
+    let (mut source, url) = if car.try_status || !nio {
         ("status", status_url(&vehicle_id))
     } else {
         ("widget", widget_url(&vehicle_id))
@@ -198,7 +197,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     let mut status_refused = false;
     let mut fetched = client.fetch(&url, "GET", &headers, None, renewer).await;
     if let Err(err) = &fetched {
-        if source == "status" && !onvo && !err.message.contains("请先登录") {
+        if source == "status" && nio && !err.message.contains("请先登录") {
             status_refused = err.message.contains("未获授权");
             source = "widget";
             url = widget_url(&vehicle_id)
@@ -219,7 +218,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
             .and_then(Value::as_str)
             .is_some_and(|code| !code.is_empty() && code != "success" && code != "0000")
     };
-    if source == "status" && failed(&payload) && !onvo {
+    if source == "status" && failed(&payload) && nio {
         source = "widget";
         url = widget_url(&vehicle_id)
             .map_err(|e| e.to_string())?
@@ -235,7 +234,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     }
 
     // The widget brings the warnings along; the live status leaves them out.
-    if source == "status" && !onvo {
+    if source == "status" && nio {
         let current = client.machine.current().cloned();
         let warnings = read_warnings(transport, renewer, current, &vehicle_id, now).await;
         let data = payload.get_mut("data").and_then(Value::as_object_mut);

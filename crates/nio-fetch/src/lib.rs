@@ -19,9 +19,10 @@ pub use poll::{
     vehicle_poll_info, vehicle_poll_reason, VehiclePollInfo,
 };
 pub use urls::{
-    md5_hex, onvo_car_list_url, onvo_vehicle_url, sha256_hex, signed_onvo_get, signed_public_get,
-    signed_vehicle_get, station_batteries_url, vehicle_url, vehicle_warnings_url, widget_url,
-    APP_VERSION, LOGIN_APP_ID, ONVO_APP_ID, ONVO_APP_VERSION, ONVO_SIGN_SECRET, ONVO_USER_AGENT,
+    firefly_car_list_url, firefly_vehicle_url, md5_hex, onvo_car_list_url, onvo_vehicle_url,
+    sha256_hex, signed_firefly_get, signed_onvo_get, signed_public_get, signed_vehicle_get,
+    station_batteries_url, vehicle_url, vehicle_warnings_url, widget_url, APP_VERSION,
+    LOGIN_APP_ID, ONVO_APP_ID, ONVO_APP_VERSION, ONVO_SIGN_SECRET, ONVO_USER_AGENT,
 };
 pub const CAR_LIST_URL: &str = "https://app.nio.com/app/api/icar/v2/switch/cars";
 pub use vehicle::{

@@ -30,14 +30,17 @@ export function pageFromHash(hash) {
   return Object.hasOwn(pageLabels, page) && page !== 'account' ? page : 'home';
 }
 
-/* 乐道账号没有积分签到、福利任务、库存提醒和 NIO Radio。 */
-const onvoHidden = new Set(['checkin', 'tasks', 'stock']);
+/* 登录账号的品牌；读不到或不认识时按蔚来处理。 */
+export const brandOf = value => (value === 'onvo' || value === 'firefly' ? value : 'nio');
+
+/* 乐道和萤火虫账号没有积分签到、福利任务、库存提醒和 NIO Radio。 */
+const nioOnly = new Set(['checkin', 'tasks', 'stock']);
 export function navGroupsFor(brand) {
-  if (brand !== 'onvo') return navGroups;
+  if (brandOf(brand) === 'nio') return navGroups;
   return navGroups
-    .map(group => ({ ...group, pages: group.pages.filter(page => !onvoHidden.has(page)) }))
+    .map(group => ({ ...group, pages: group.pages.filter(page => !nioOnly.has(page)) }))
     .filter(group => group.pages.length > 0);
 }
 export function pageAllowed(page, brand) {
-  return brand !== 'onvo' || !onvoHidden.has(page);
+  return brandOf(brand) === 'nio' || !nioOnly.has(page);
 }
