@@ -72,8 +72,10 @@ export interface MaintenanceRecord {
   shop: string | null;
   status: string;
   finished: boolean;
-  /** 蔚来的订单里没有金额，由车主填写；null 表示不知道，与 ¥0 不同 */
+  /** 车主填写的优先，没填时为蔚来账单的实付；null 表示不知道，与 ¥0 不同 */
   cost: number | null;
+  /** 蔚来的账单：实付，以及权益和卡券抵扣；没读到时为 null，旧版服务器没有 */
+  bill?: { paid: number; deducted: number } | null;
 }
 
 /** 当前车辆的维保记录，新的在前；读不到时为空 */

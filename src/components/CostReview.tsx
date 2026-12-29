@@ -35,7 +35,7 @@ export function CostReview({ review, fixed, entered, cars }: { review: Review; f
     {entered && !fixed && <p className="stat-note">填写提车日期，并且总里程超过 500 km 后，会显示每公里固定支出。</p>}
     {fixed?.late.map((row, i) => <p key={i} className="stat-note">{KIND_NAMES[row.kind]}从 {dayName(row.from)}才开始有记录，提车到那天之间的没有算进每公里固定支出。</p>)}
     {missing > 0 && <p className="stat-note">另有 {missing} 次补能没有费用记录，未计入。给地理围栏设置电价后可以自动算出。</p>}
-    {missingService > 0 && <p className="stat-note">另有 {missingService} 次维保没有填写费用，未计入。可以在「补能 → 服务订单」里填写。</p>}
+    {missingService > 0 && <p className="stat-note">另有 {missingService} 次维保没有费用，未计入。可以在「补能 → 服务订单」里填写。</p>}
   </section>;
 }
 

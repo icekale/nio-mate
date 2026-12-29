@@ -29,15 +29,15 @@ const MINUTE_MS: i64 = 60_000;
 const ARRIVAL_MS: i64 = 2 * MINUTE_MS;
 const NEAR_MS: i64 = 45 * MINUTE_MS;
 
-enum Stop {
+pub(crate) enum Stop {
     /// No connection, or enough for this round: the rest follows the next time.
     Later,
     /// NIO does not show the trips of this car, for example to someone who only drives it.
     Refused,
 }
 
-/// Swaps first, then the trips themselves; the newest first. A car that fails is left for the next
-/// time.
+/// The few workshop bills first, then swaps, then the trips themselves; the newest first. A car that
+/// fails is left for the next time.
 pub(crate) async fn read_trips(
     transport: &impl Transport,
     store: &Store,
@@ -60,6 +60,9 @@ pub(crate) async fn read_trips(
         left: MAX_PER_ROUND,
         trips: HashMap::new(),
     };
+    for car in cars {
+        crate::repair_bills::read_bills(&mut reader, store, &profile, car, now).await;
+    }
     for car in cars {
         if let Err(Stop::Refused) = read_car(&mut reader, store, &profile, car, now).await {
             let _ = store.save_swaps_refused(&profile, car, now);
@@ -156,7 +159,7 @@ fn energy_of(trip: &Value) -> TripReading {
     }
 }
 
-struct Reader<'a, T: Transport> {
+pub(crate) struct Reader<'a, T: Transport> {
     client: SessionClient<'a, T>,
     user: String,
     cancel: &'a AtomicBool,
@@ -165,8 +168,8 @@ struct Reader<'a, T: Transport> {
 }
 
 impl<T: Transport> Reader<'_, T> {
-    /// `None` when NIO has nothing at that address, such as a month too long ago.
-    async fn get(&mut self, path: &str, month: Option<&str>) -> Result<Option<Value>, Stop> {
+    /// The answer as it came, for any address read with this login.
+    pub(crate) async fn ask(&mut self, address: &str, month: Option<&str>) -> Result<Value, Stop> {
         if self.left == 0 || self.cancel.load(Ordering::Relaxed) {
             return Err(Stop::Later);
         }
@@ -174,7 +177,7 @@ impl<T: Transport> Reader<'_, T> {
             tokio::time::sleep(PAUSE).await;
         }
         self.left -= 1;
-        let mut url = Url::parse(&format!("{BASE_URL}{path}")).map_err(|_| Stop::Later)?;
+        let mut url = Url::parse(address).map_err(|_| Stop::Later)?;
         {
             let mut query = url.query_pairs_mut();
             query
@@ -195,14 +198,22 @@ impl<T: Transport> Reader<'_, T> {
             .fetch(url.as_str(), "GET", &headers, None, &mut NoRenewer)
             .await
             .map_err(|_| Stop::Later)?;
-        let mut body = body.ok_or(Stop::Later)?;
+        let body = body.ok_or(Stop::Later)?;
+        match body["result_code"].as_str() {
+            // The login has expired; it is checked elsewhere.
+            Some("auth_failed") | None => Err(Stop::Later),
+            _ => Ok(body),
+        }
+    }
+
+    /// `None` when NIO has nothing at that address, such as a month too long ago.
+    async fn get(&mut self, path: &str, month: Option<&str>) -> Result<Option<Value>, Stop> {
+        let mut body = self.ask(&format!("{BASE_URL}{path}"), month).await?;
         match body["result_code"].as_str() {
             Some("success") => Ok(Some(body["data"].take())),
             Some("resource_not_found") => Ok(None),
             // The same code also means that the login does not fit, which says nothing about the swap.
             Some("invalid_param") if body["debug_msg"] == "invalid month" => Ok(None),
-            // The login has expired; it is checked elsewhere.
-            Some("auth_failed") | None => Err(Stop::Later),
             _ => Err(Stop::Refused),
         }
     }
