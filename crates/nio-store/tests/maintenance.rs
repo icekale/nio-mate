@@ -1,3 +1,4 @@
+use nio_store::maintenance::MaintenanceBill;
 use nio_store::Store;
 use serde_json::{json, Value};
 
@@ -53,5 +54,23 @@ fn workshop_visits_keep_the_cost_entered_for_them() {
     let counted: Vec<_> = counted.iter().map(|r| (&r.order_no[..], r.cost)).collect();
     assert_eq!(counted, [("1", Some(880.5))]);
     assert_eq!(save("1", None).unwrap()[1].cost, None);
+
+    // Only finished orders are looked up; one without an amount again the next day.
+    const DAY: i64 = 86_400_000;
+    let unread = |now: i64| store.unread_bills("p", "a", now).unwrap();
+    assert_eq!(unread(DAY), ["1"]);
+    store.save_bill("p", "a", "1", None, DAY).unwrap();
+    assert!(unread(DAY + 1).is_empty());
+    assert_eq!(unread(2 * DAY), ["1"]);
+    let bill = MaintenanceBill {
+        paid: 0.0,
+        deducted: 455.5,
+    };
+    store.save_bill("p", "a", "1", Some(bill), 2 * DAY).unwrap();
+    assert!(unread(9 * DAY).is_empty());
+    let read = store.maintenance("p", "a").unwrap().remove(1);
+    assert_eq!((read.cost, read.bill), (Some(0.0), Some(bill)));
+    assert_eq!(save("1", Some(3200.0)).unwrap()[1].cost, Some(3200.0));
+    assert_eq!(save("1", None).unwrap()[1].cost, Some(0.0));
     std::fs::remove_dir_all(dir).unwrap();
 }

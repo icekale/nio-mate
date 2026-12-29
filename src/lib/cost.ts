@@ -15,7 +15,7 @@ export interface CostReview {
   parts: Array<{ name: string; tone: "swap" | "charge" | "service" | "parking" | FixedCost["kind"]; cost: number }>;
   /** 没有费用记录、因而未计入合计的次数 */
   missing: number;
-  /** 期间没有填写费用的维保次数，同样未计入 */
+  /** 期间没有费用的维保次数，同样未计入 */
   missingService: number;
   perMonth: number | null;
   /** 从有行程记录那天算起；里程太短时一两次补能就会左右结果，不显示 */
@@ -130,8 +130,8 @@ export function costReview(stats: VehicleStatistics, period: Period, today = sha
     { name: "停车", tone: "parking", cost: parking },
   ];
   const total = known.length || priced.length || parking || fixedCost ? sum(known) + service + parking + fixedCost : null;
-  // 维保和固定支出可能早于第一次补能，平均每月从最早的一笔支出算起
-  const earliest = [...priced.map(visit => visit.day), fixedStart(entered, from, to) ?? first].reduce((a, b) => a < b ? a : b, first);
+  // 维保和固定支出可能早于第一次补能，平均每月从最早的一笔支出算起；没花钱的维保不算支出
+  const earliest = [...priced.filter(visit => visit.cost! > 0).map(visit => visit.day), fixedStart(entered, from, to) ?? first].reduce((a, b) => a < b ? a : b, first);
   const days = daysBetween(earliest, last);
 
   const { km, bills: meanwhile } = sinceFirstDrive(stats, first, last);

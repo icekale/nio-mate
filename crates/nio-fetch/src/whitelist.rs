@@ -113,6 +113,24 @@ fn is_trip_route(path: &str) -> bool {
     }
 }
 
+/// One workshop order and its fees, as NIO's own web page reads them. Reading only: the same service
+/// also changes, cancels and pays orders.
+fn is_repair_route(path: &str) -> bool {
+    let number = |part: &str| {
+        part.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            && part.bytes().any(|b| b.is_ascii_digit())
+    };
+    let Some(rest) = path.strip_prefix("/moat/101684/v1/") else {
+        return false;
+    };
+    match rest.split('/').collect::<Vec<_>>()[..] {
+        ["orders", order] => number(order),
+        ["repair", "maintenance-requirements-detail", order, "new"] => number(order),
+        _ => false,
+    }
+}
+
 /// Returns the route kind if the URL/method may receive the NIO bearer token.
 pub fn allowed_route(url: &Url, method: &str) -> Option<RouteKind> {
     if !url.username().is_empty() || url.password().is_some() {
@@ -123,7 +141,7 @@ pub fn allowed_route(url: &Url, method: &str) -> Option<RouteKind> {
     }
     if url.origin().ascii_serialization() == GATEWAY_ORIGIN {
         let path = collapse_slashes(url.path());
-        if method == "GET" && is_trip_route(&path) {
+        if method == "GET" && (is_trip_route(&path) || is_repair_route(&path)) {
             return Some(RouteKind::Gateway);
         }
         if let Some(methods) = gateway_route_methods(&path) {
@@ -159,6 +177,31 @@ mod tests {
             "car-1/journey_merge/trip-1/delete",
         ] {
             assert_eq!(route(path, "GET"), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn workshop_orders_can_be_read_with_the_login_but_not_changed() {
+        let route = |path: &str, method: &str| {
+            let url = format!("{GATEWAY_ORIGIN}/moat/101684/v1/{path}");
+            allowed_route(&Url::parse(&url).unwrap(), method)
+        };
+        for path in [
+            "orders/123456",
+            "repair/maintenance-requirements-detail/MAI1/new",
+        ] {
+            assert_eq!(route(path, "GET"), Some(RouteKind::Gateway), "{path}");
+            assert_eq!(route(path, "POST"), None, "{path}");
+        }
+        for path in [
+            "orders",
+            "orders/init-infos",
+            "orders/cancel/123456",
+            "repair/maintenance/confirm",
+            "pay-order/create",
+        ] {
+            assert_eq!(route(path, "GET"), None, "{path}");
+            assert_eq!(route(path, "POST"), None, "{path}");
         }
     }
 }

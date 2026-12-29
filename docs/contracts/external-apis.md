@@ -20,7 +20,7 @@
   1. **车辆 GET**（`method === "GET"` 且 `vehicleRoute(url)` 为真）：`https://app.nio.com` 的 `/app/api/icar/v2/switch/cars`、`/app/api/icar/v2/widget/info`；`https://icar.nio.com` 的 `/api/2/rvs/vehicle/<[\w-]+>/status`、`/api/1/vehicle/journey_merge/status`、`/api/1/vehicle/journeys/daily_data`。
   2. **网关白名单**（`url.origin === "https://gateway-front-external.nio.com"` 且方法匹配 `gatewayRoutes`）。查找前把 `url.pathname` 中连续 `/` 折叠为单个 `/`（`replace(/\/{2,}/g, "/")`），实际请求 URL 不重写。
 
-另外允许读取车辆行程和月报的 3 个 GET（路径含车辆编号，见 3.7.4）。
+另外允许读取车辆行程和月报的 3 个 GET（路径含车辆编号，见 3.7.4），以及维保订单和费用明细的 2 个 GET（路径含订单号，见 3.7.6）。
 
 `gatewayRoutes`（共 33 条，精确路径 + 方法）：
 
@@ -244,6 +244,15 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 每次都读全国的表，请求里没有车辆和位置。省份在本机认：看近 200 段行程终点的地名以哪个省份开头，最多的就是；车主也可以自己选。
 - 每天一次，读到上次的最新调价日为止；第一次读到最早一段行程那天的油价。失败时一小时后再试，继续用已有的油价。结果存在 `global_settings` 的 `fuel_prices`。
 - 默认对比的油车和油耗写在 `src/lib/cost.ts` 的 `PETROL_CARS`，由美国环保署的综合油耗（fueleconomy.gov，`235.215 / comb08`）换算。
+
+### 3.7.6 维保费用（crates/nio-mated/src/repair_bills.rs）
+
+- 订单列表里没有维保金额（`total_fee` 是没填数字的模板）。地址取自 APP 里「维保」订单详情网页，没有公开文档。
+- 都是 GET `https://gateway-front-external.nio.com/moat/101684/v1/…`，登录授权和参数与 3.7.4 相同，不用签名：
+  - `orders/{订单号}`：`data[]` 中 `key` 为 `report` 的一块，取 `value.charge_datas[]` 的 `total`（实付）和 `sub_order`（子订单号）。
+  - `repair/maintenance-requirements-detail/{子订单号}/new`：取 `charge_detail` 的 `derate_amount`（权益抵扣）和 `coupon_deduction_amount`（卡券抵扣），`total` = 工时 + 物料 − 抵扣。
+- 同一服务还有修改、取消订单、确认维修和付款等接口，登录授权只允许用于上面两个 GET。
+- 只读已完成的订单，读到后不再查询；没有金额的每天再试一次，最多 14 次。先于换电和行程读取，共用每秒一次、每轮 60 次的上限。结果存在 `vehicle_documents` 的 `maintenance_bills`，车主填写的存在 `maintenance_costs`，后者优先。
 
 ### 3.8 库存监控（scripts/stock-watch.ts）
 

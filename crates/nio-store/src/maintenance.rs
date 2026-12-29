@@ -1,18 +1,36 @@
-//! Workshop visits from the service orders, with the cost the owner entered: NIO's order list does
-//! not carry the amount.
+//! Workshop visits from the service orders. The order list does not carry the amount; it is read from
+//! each order once it is finished. What the owner entered counts before it.
 
 use std::collections::BTreeMap;
 
 use nio_core::energy::round2;
-use nio_core::{local_day_key, SHANGHAI_OFFSET_MS};
-use serde::Serialize;
+use nio_core::{local_day_key, DAY_MS, SHANGHAI_OFFSET_MS};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::energy::{epoch_ms, order_vehicle, parse_order_cost};
 use crate::{Result, Store, StoreError};
 
 const DOCUMENT: &str = "maintenance_costs";
+const BILLS_DOCUMENT: &str = "maintenance_bills";
 const ORDER_TYPE: &str = "nsom_so_maintenance";
+/// An order without an amount is asked for once a day, this many times.
+const MAX_TRIES: u32 = 14;
+
+/// What NIO charged for a visit.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MaintenanceBill {
+    pub paid: f64,
+    /// Covered by the benefits and coupons that came with the car.
+    pub deducted: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+struct BillLookup {
+    bill: Option<MaintenanceBill>,
+    tries: u32,
+    at: i64,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +44,7 @@ pub struct MaintenanceRecord {
     pub finished: bool,
     /// `None` while unknown, which is not the same as 0.
     pub cost: Option<f64>,
+    pub bill: Option<MaintenanceBill>,
 }
 
 fn text(value: Option<&Value>) -> Option<String> {
@@ -37,6 +56,7 @@ impl Store {
     /// Newest first, without cancelled orders.
     pub fn maintenance(&self, profile: &str, vehicle_id: &str) -> Result<Vec<MaintenanceRecord>> {
         let entered = self.maintenance_costs(profile, vehicle_id)?;
+        let bills = self.maintenance_bills(profile, vehicle_id)?;
         let mut records = Vec::new();
         for order in self.load_profile_orders(profile)? {
             if order["orderType"] != ORDER_TYPE
@@ -64,6 +84,7 @@ impl Store {
                         .collect()
                 })
                 .unwrap_or_default();
+            let bill = bills.get(&order_no).and_then(|lookup| lookup.bill);
             records.push(MaintenanceRecord {
                 day: local_day_key(done_at.or(due_at).unwrap_or(created), SHANGHAI_OFFSET_MS),
                 items,
@@ -73,7 +94,9 @@ impl Store {
                 cost: entered
                     .get(&order_no)
                     .copied()
+                    .or(bill.map(|bill| bill.paid))
                     .or_else(|| parse_order_cost(&order).filter(|cost| *cost > 0.0)),
+                bill,
                 order_no,
             });
         }
@@ -88,7 +111,52 @@ impl Store {
             .unwrap_or_default())
     }
 
-    /// `None` clears the entered cost.
+    fn maintenance_bills(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+    ) -> Result<BTreeMap<String, BillLookup>> {
+        let saved = self.read_document(profile, vehicle_id, BILLS_DOCUMENT)?;
+        Ok(saved
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default())
+    }
+
+    /// Finished orders whose amount is unknown and was not asked for lately. Newest first.
+    pub fn unread_bills(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<Vec<String>> {
+        let saved = self.maintenance_bills(profile, vehicle_id)?;
+        let mut orders = self.maintenance(profile, vehicle_id)?;
+        orders.retain(|order| {
+            let due = |lookup: &BillLookup| {
+                lookup.bill.is_none() && lookup.tries < MAX_TRIES && now - lookup.at >= DAY_MS
+            };
+            order.finished && saved.get(&order.order_no).is_none_or(due)
+        });
+        Ok(orders.into_iter().map(|order| order.order_no).collect())
+    }
+
+    /// `None` when NIO shows no amount for the order.
+    pub fn save_bill(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        order_no: &str,
+        bill: Option<MaintenanceBill>,
+        now: i64,
+    ) -> Result<()> {
+        let mut saved = self.maintenance_bills(profile, vehicle_id)?;
+        let tries = saved.get(order_no).map_or(0, |lookup| lookup.tries) + 1;
+        let lookup = BillLookup {
+            bill,
+            tries,
+            at: now,
+        };
+        saved.insert(order_no.to_string(), lookup);
+        let value = serde_json::to_value(&saved).unwrap_or_default();
+        self.write_document(profile, vehicle_id, BILLS_DOCUMENT, Some(&value), now)
+    }
+
+    /// `None` clears the entered cost; NIO's amount counts again.
     pub fn save_maintenance_cost(
         &self,
         profile: &str,

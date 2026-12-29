@@ -112,13 +112,16 @@ test("the cost review compares equal periods and never treats unknown costs as z
   assert.equal(costReview({ months: [], days: [], bills: [bill("2026-05-01", "C", null)], maintenance: [] }, "2026", "2026-06-30").total, null);
 });
 
-test("只有填写了费用的维保计入成本，并说明还有几次没填", () => {
+test("只有知道费用的维保计入成本，并说明还有几次不知道", () => {
   const visit = (day: string, cost: number | null) => ({ orderNo: day, day, items: ["保养"], shop: null, status: "服务已完成", finished: true, cost });
   const stats = { months: [], days: [], bills: [bill("2026-01-10", "A", 100)], maintenance: [visit("2026-03-01", 900), visit("2026-02-01", null), visit("2025-05-01", 50)] };
   const review = costReview(stats, "2026", "2026-06-30");
   assert.deepEqual(review.parts.map(part => [part.name, part.cost]), [["换电", 100], ["维保", 900]]);
   assert.deepEqual([review.total, review.missing, review.missingService], [1000, 0, 1]);
   assert.equal(costReview({ ...stats, bills: [], maintenance: [visit("2026-02-01", null)] }, "2026", "2026-06-30").total, null);
+  // 早于第一次补能的免费维保不拉低平均每月
+  const monthly = (maintenance: ReturnType<typeof visit>[]) => costReview({ ...stats, maintenance }, null, "2026-06-30").perMonth;
+  assert.equal(monthly([visit("2023-04-13", 0)]), monthly([]));
 });
 
 test("the cost per distance starts with the first recorded trip", () => {
