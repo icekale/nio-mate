@@ -11,6 +11,8 @@ import type { CheckinData } from "./lib/checkin";
 import type { DailyFile, JourneyFile, JourneyHistoryItem } from "./lib/trip";
 import type { PowerFile } from "./lib/power";
 import { knownPlaceName } from "./lib/geocode-cache";
+import { fetchBrand } from "./lib/local-api";
+import { fetchModelCode } from "./lib/car-plan";
 import { mapCoordsFromGcj02 } from "./lib/gcj02";
 import { hydrateCardLayout } from "./lib/card-layout";
 import { applyUiLook, readUiLook, type UiLook } from "./lib/ui-look";
@@ -112,6 +114,8 @@ export default function App() {
   const [powerData, setPowerData] = useState<PowerFile | null>(null);
   const [checkinMeta, setCheckinMeta] = useState<FetchMeta | null>(null);
   const [uiLook, setUiLook] = useState<UiLook>(() => readUiLook());
+  const [brand, setBrand] = useState<"nio" | "onvo">("nio");
+  const [model, setModel] = useState<string | undefined>();
   const [showSettings, setShowSettings] = useState(
     () => new URLSearchParams(window.location.search).get("setup") === "1",
   );
@@ -137,6 +141,11 @@ export default function App() {
 
   useEffect(() => {
     void hydrateCardLayout();
+  }, []);
+
+  useEffect(() => {
+    void fetchBrand().then(setBrand);
+    void fetchModelCode().then(setModel);
   }, []);
 
   useEffect(() => {
@@ -513,6 +522,7 @@ export default function App() {
           </button>
         </header>
         <ApiSettings
+          brand={brand}
           initialPanel={window.nioAccount ? "account" : "vehicle"}
           checkinData={checkinData}
           checkinMeta={checkinMeta}
@@ -693,6 +703,7 @@ export default function App() {
 
       {showSettings && (
         <ApiSettings
+          brand={brand}
           key={settingsPanel ?? "none"}
           initialPanel={settingsPanel}
           lastSyncVehicle={lastSyncVehicle}
@@ -748,6 +759,8 @@ export default function App() {
         power={powerData}
         look={uiLook}
         pollPills={pollPills}
+        brand={brand}
+        model={model}
       />
 
       <Suspense fallback={<section className="panel muted">地图加载中…</section>}>

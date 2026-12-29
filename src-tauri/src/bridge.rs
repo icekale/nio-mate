@@ -22,6 +22,7 @@ pub struct AccountStatus {
     pub cars: Vec<CarStatus>,
     pub vehicle_id: Option<String>,
     pub vehicle_error: String,
+    pub brand: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -61,6 +62,7 @@ pub fn translate_session(body: &Value) -> Translated {
                 cars: Vec::new(),
                 vehicle_id: None,
                 vehicle_error: String::new(),
+                brand: "nio".into(),
             },
             keys: HashMap::new(),
         };
@@ -127,6 +129,11 @@ pub fn translate_session(body: &Value) -> Translated {
             cars,
             vehicle_id: selected,
             vehicle_error: String::new(),
+            brand: session
+                .get("brand")
+                .and_then(Value::as_str)
+                .unwrap_or("nio")
+                .to_string(),
         },
         keys,
     }

@@ -1289,6 +1289,10 @@ impl DaemonWorkspace {
                     "carModel": car_model,
                     "cars": cars,
                     "vehicleId": vehicle_id_value,
+                    "brand": scope
+                        .and_then(|s| s.login.as_ref())
+                        .map(|login| login.brand)
+                        .unwrap_or_default(),
                 },
                 "cars": readings,
                 "vehicle": {
