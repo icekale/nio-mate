@@ -44,6 +44,7 @@ import {
 } from "../lib/vehicle";
 import {
   autoRows,
+  chargeLimit,
   chargerTypeLabel,
   formatChargingPowerKw,
   maintainStatusLabel,
@@ -486,14 +487,14 @@ export const DashboardCards = memo(function DashboardCards({
                   label: "充电类型",
                   value:
                     s.soc_status.charge_state === 0
-                      ? `未在充电 · 上次${chargerTypeLabel(Number(socExtra.charger_type ?? 0))}`
+                      ? "未在充电"
                       : chargerTypeLabel(Number(socExtra.charger_type ?? 0)),
                 },
                 { label: "预计充满", value: chargeEnd(s.soc_status.charge_state === 1, s.soc_status.estimate_charge_time, s.soc_status.sample_time) || "—" },
                 { label: "充电功率", value: formatChargingPowerKw(socExtra.charging_power as number | undefined) },
                 { label: "充电电流", value: `${socExtra.charging_current ?? 0} A` },
                 { label: "充电电压", value: `${socExtra.charging_voltage ?? 0} V` },
-                { label: "限充 SOC", value: `${socExtra.lock_soc ?? "—"}%` },
+                { label: "充电上限", value: `${chargeLimit(raw.soc_status) ?? "—"}%` },
                 { label: "V2L 放电", value: onOff(socExtra.v2l_status ?? 0) },
                 { label: "换电模式", value: onOff(socExtra.pwr_swap_mod_sts ?? 0) },
                 { label: "智能充电", value: onOff(socExtra.smt_chrg ?? 0) },
@@ -1033,7 +1034,7 @@ export const DashboardCards = memo(function DashboardCards({
         };
       case "charging":
         return {
-          text: `${chargeStateLabel(s.soc_status.charge_state)} · 限充 ${socExtra.lock_soc ?? "—"}%`,
+          text: `${chargeStateLabel(s.soc_status.charge_state)} · 充到 ${chargeLimit(raw.soc_status) ?? "—"}%`,
           tone: s.soc_status.charge_state === 1 ? "blue" : "",
         };
       case "software_gps":

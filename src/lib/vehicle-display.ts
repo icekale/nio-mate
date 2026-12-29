@@ -39,13 +39,19 @@ export function windowPosLabel(pos: number): string {
   return `${Math.round(pos)}%`;
 }
 
+/** 充到多少会停。`lock_soc` 一直有值，锁定打开时才算数 */
+export function chargeLimit(soc: object | null | undefined): number | null {
+  const { charging_limit, soc_lock_status, lock_soc, max_soc } = (soc ?? {}) as Record<string, number | undefined>;
+  return charging_limit ?? (soc_lock_status === 1 ? lock_soc : undefined) ?? max_soc ?? null;
+}
+
 export function chargerTypeLabel(t: number): string {
   return (
     {
       0: "无",
       1: "交流慢充",
       2: "直流快充",
-      3: "换电",
+      3: "充电桩",
     }[t] ?? `类型 ${t}`
   );
 }

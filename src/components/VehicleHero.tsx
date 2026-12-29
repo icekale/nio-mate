@@ -10,7 +10,7 @@ import {
 import { carPlan } from "../lib/car-plan";
 import { workspaceKey } from "../lib/local-api";
 import { chargeStateLabel, fmtTime, vehicleStateLabel, type VehicleResponse } from "../lib/vehicle";
-import { formatChargingPowerKw, onOff, windowPosLabel } from "../lib/vehicle-display";
+import { chargeLimit, formatChargingPowerKw, onOff, windowPosLabel } from "../lib/vehicle-display";
 import { formatDurationSec, workStateLabel, type PowerFile } from "../lib/power";
 import { localDayKey } from "../lib/date-utils";
 import {
@@ -260,7 +260,7 @@ export function VehicleHero({ status: s, rawStatus = s, model, power, variant = 
         ["充电口", doors.second_charge_port_ajar_status == null ? "—" : portOpen ? "开启" : "关闭"],
         ["充电状态", chargeStateLabel(s.soc_status.charge_state)],
         ["功率", formatChargingPowerKw(socExtra.charging_power)],
-        ["限充", `${socExtra.lock_soc ?? "—"}%`],
+        ["充电上限", `${chargeLimit(s.soc_status) ?? "—"}%`],
       ],
     },
     {

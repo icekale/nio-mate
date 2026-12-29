@@ -132,12 +132,22 @@ fn whole(value: Option<&Value>) -> Value {
     value.map_or(Value::Null, |v| json!(v as i64))
 }
 
+/// What the database adds to a sample: since when the car is in this state, by its name, and the
+/// energy of the last charge.
+#[derive(Default)]
+pub struct Recorded {
+    pub state: Option<(String, i64)>,
+    pub charged_kwh: Option<f64>,
+}
+
 /// The state payload of one car, or `None` without a usable sample.
 pub fn state_payload(
-    car: &str,
+    id: &str,
+    car: &NioCar,
     vehicle: &Value,
     fetch: &Value,
     fences: &[GeofenceRecord],
+    recorded: &Recorded,
     now: i64,
 ) -> Option<Value> {
     let snapshot = nio_fetch::snapshot_from_payload(vehicle).ok()?;
@@ -164,24 +174,56 @@ pub fn state_payload(
         let open = |lid: &str| doors[lid].as_f64().is_some_and(|state| state != 1.0);
         lids.into_iter().filter(|lid| open(lid)).count()
     });
+    // 1 is closed for the doors; the windows say how far they are open in percent, and more than
+    // that when they do not know.
+    let ajar = |name: &str| flag(&format!("/door_status/{name}_status")).map(|state| state != 1.0);
+    let window = |name: &str| {
+        flag(&format!("/window_status/{name}_posn")).filter(|open| (0.0..=100.0).contains(open))
+    };
+    let windows = [
+        ("front_left", window("win_front_left")),
+        ("front_right", window("win_front_right")),
+        ("rear_left", window("win_rear_left")),
+        ("rear_right", window("win_rear_right")),
+        ("sunroof", window("sun_roof")),
+    ];
+    let known: Vec<f64> = windows.iter().filter_map(|(_, open)| *open).collect();
+    let open_windows = known.iter().filter(|open| **open > 0.0).count();
+    let mode = |name: &str, on: f64| {
+        flag(&format!("/offcar_mode_status/{name}_mode")).map(|value| value >= on)
+    };
+    let heating = |name: &str| flag(&format!("/heating_status/{name}_sts")).map(|on| on > 0.0);
+    let charging = flag("/soc_status/charge_state") == Some(1.0);
+    // `lock_soc` has a value all the time, but only counts while the lock is on.
+    let locked_at =
+        flag("/soc_status/lock_soc").filter(|_| flag("/soc_status/soc_lock_status") == Some(1.0));
+    let limit = flag("/soc_status/charging_limit")
+        .or(locked_at)
+        .or(flag("/soc_status/max_soc"));
+    let state = state_of_position(&position);
+    let since = recorded.state.as_ref().filter(|(name, _)| *name == state);
     let sampled = flag("/position_status/sample_time").filter(|at| *at > 0.0);
     let position_at = sampled.map(|at| if at < 1e11 { at * 1000.0 } else { at } as i64);
     let version = |path: &str| at(path).and_then(Value::as_str).filter(|v| !v.is_empty());
     let fence = match_geofence(fences, Some(snapshot.lat), Some(snapshot.lng)).filter(|_| gps);
-    Some(json!({
+    let mut out = json!({
         "schema_version": 1,
-        "car_id": car,
+        "car_id": id,
+        "name": Some(&car.name).filter(|name| !name.is_empty()),
+        "model": car.model,
         "published_at": now,
         "sampled_at": snapshot.ts,
         "fetch": {"ok": fetch["ok"], "at": fetch["at"], "error": fetch["error"]},
-        "state": state_of_position(&position),
+        "state": state,
+        "state_since": since.map(|(_, at)| at),
+        "connected": at("/connection_status/connected").and_then(Value::as_bool),
+        "awake": at("/connection_status/cdc_connected").and_then(Value::as_bool),
         "soc": number(at("/soc_status/soc")),
         "range_km": number(at("/soc_status/remaining_range")),
         "actual_range_km": number(at("/soc_status/remaining_actual_range")),
         "mileage_km": number(at("/exterior_status/mileage")),
         "vehicle_state": whole(at("/exterior_status/vehicle_state")),
         "charge_state": whole(at("/soc_status/charge_state")),
-        "charging_power_w": number(at("/soc_status/charging_power")),
         "inside_temp_c": number(at("/hvac_status/temperature")),
         "outside_temp_c": number(at("/hvac_status/outside_temperature")),
         "climate_on": at("/hvac_status/air_conditioner_on").and_then(Value::as_bool),
@@ -190,7 +232,6 @@ pub fn state_payload(
             Some(0.0) => Some(false),
             _ => None,
         },
-        "open_doors": open_doors,
         "latitude": place(snapshot.lat),
         "longitude": place(snapshot.lng),
         "position_at": position_at,
@@ -199,9 +240,52 @@ pub fn state_payload(
             "status": whole(at("/fota_status/fota_status")),
             "last_version": version("/fota_status/last_version"),
             "download_percent": number(at("/fota_status/download_percent")),
+            // Counted in thousandths.
+            "install_percent": flag("/fota_status/flash_progress").map(|done| done / 10.0),
         },
         "geofence": fence.map(|fence| json!({"id": fence.id, "name": fence.name})),
-    }))
+    });
+    // In parts: the macro only takes so many at once.
+    let charge = json!({
+        "charging_power_w": number(at("/soc_status/charging_power")),
+        "charging_voltage_v": number(at("/soc_status/charging_voltage")),
+        "charging_current_a": number(at("/soc_status/charging_current")),
+        "charge_minutes_left": flag("/soc_status/estimate_charge_time").filter(|_| charging),
+        "charge_limit_soc": limit,
+        "charge_energy_added_kwh": recorded.charged_kwh,
+        "battery_preheating": heating("hv_batt_pre"),
+        "battery_warming": heating("btry_warm_up"),
+        "lv_battery_front_soc": number(at("/lv_batt_status/lv_batt_soc_fr")),
+        "lv_battery_rear_soc": number(at("/lv_batt_status/lv_batt_soc_re")),
+    });
+    let openings = json!({
+        "open_doors": open_doors,
+        "doors": {
+            "front_left": ajar("door_ajar_front_left"),
+            "front_right": ajar("door_ajar_front_right"),
+            "rear_left": ajar("door_ajar_rear_left"),
+            "rear_right": ajar("door_ajar_rear_right"),
+            "hood": ajar("engine_hood_ajar"),
+            "trunk": ajar("tailgate_ajar"),
+            "charge_port": ajar("second_charge_port_ajar"),
+        },
+        "open_windows": (!known.is_empty()).then_some(open_windows),
+        "windows": windows.into_iter().map(|(name, open)| (name.to_string(), json!(open))).collect::<Map<_, _>>(),
+        "modes": {
+            "guard": mode("defender", 2.0),
+            "camping": mode("camping", 1.0),
+            "pet": mode("pet", 1.0),
+            "power_hold": mode("power_hold", 1.0),
+        },
+    });
+    for (name, value) in [charge, openings]
+        .iter()
+        .filter_map(Value::as_object)
+        .flatten()
+    {
+        out[name] = value.clone();
+    }
+    Some(out)
 }
 
 /// Home Assistant's description of each reading: topic and payload.
@@ -209,13 +293,16 @@ pub fn discovery(
     settings: &Settings,
     car: &NioCar,
     id: &str,
-    version: &Value,
+    state: &Value,
 ) -> Vec<(String, Value)> {
     if settings.discovery.is_empty() {
         return Vec::new();
     }
     let onoff = |test: &str, off: &str| format!("{{{{ 'ON' if {test} else {off} }}}}");
     let number = |name: &str| format!("{{{{ value_json.{name} }}}}");
+    let time = |name: &str| {
+        format!("{{{{ (value_json.{name} / 1000) | as_datetime if value_json.{name} else none }}}}")
+    };
     let sensors = [
         (
             "soc",
@@ -289,12 +376,174 @@ pub fn discovery(
             None,
             None,
         ),
+        (
+            "state_since",
+            "当前状态开始时间",
+            time("state_since"),
+            Some("timestamp"),
+            None,
+            None,
+        ),
+        (
+            "sampled_at",
+            "车况时间",
+            time("sampled_at"),
+            Some("timestamp"),
+            None,
+            None,
+        ),
+        (
+            "charging_voltage",
+            "充电电压",
+            number("charging_voltage_v"),
+            Some("voltage"),
+            Some("V"),
+            Some("measurement"),
+        ),
+        (
+            "charging_current",
+            "充电电流",
+            number("charging_current_a"),
+            Some("current"),
+            Some("A"),
+            Some("measurement"),
+        ),
+        (
+            "charge_minutes_left",
+            "充满还需",
+            number("charge_minutes_left"),
+            Some("duration"),
+            Some("min"),
+            Some("measurement"),
+        ),
+        (
+            "charge_limit",
+            "充电上限",
+            number("charge_limit_soc"),
+            None,
+            Some("%"),
+            Some("measurement"),
+        ),
+        (
+            "charge_energy_added",
+            "最近一次充入电量",
+            number("charge_energy_added_kwh"),
+            Some("energy"),
+            Some("kWh"),
+            Some("total_increasing"),
+        ),
+        (
+            "lv_battery_front",
+            "前低压电瓶",
+            number("lv_battery_front_soc"),
+            Some("battery"),
+            Some("%"),
+            Some("measurement"),
+        ),
+        (
+            "lv_battery_rear",
+            "后低压电瓶",
+            number("lv_battery_rear_soc"),
+            Some("battery"),
+            Some("%"),
+            Some("measurement"),
+        ),
+        (
+            "software_version",
+            "软件版本",
+            number("software_version"),
+            None,
+            None,
+            None,
+        ),
+        (
+            "update_download",
+            "升级下载进度",
+            number("fota.download_percent"),
+            None,
+            Some("%"),
+            Some("measurement"),
+        ),
+        (
+            "update_install",
+            "升级安装进度",
+            number("fota.install_percent"),
+            None,
+            Some("%"),
+            Some("measurement"),
+        ),
     ];
     let switches = [
         // Home Assistant reads ON of this class as "unlocked".
         ("locked", "车门锁", "lock", onoff("value_json.locked == false", "('OFF' if value_json.locked == true else none)")),
         ("charging", "充电中", "battery_charging", onoff("value_json.state == 'charging'", "'OFF'")),
         ("doors_open", "门盖未关", "door", "{{ none if value_json.open_doors is none else ('ON' if value_json.open_doors > 0 else 'OFF') }}".to_string()),
+        ("windows_open", "车窗未关", "window", "{{ none if value_json.open_windows is none else ('ON' if value_json.open_windows > 0 else 'OFF') }}".to_string()),
+        ("update_available", "有新版本", "update", "{{ none if value_json.fota.status is none else ('ON' if value_json.fota.status > 0 else 'OFF') }}".to_string()),
+        ("fetch_problem", "读取异常", "problem", onoff("value_json.fetch.ok == false", "('OFF' if value_json.fetch.ok == true else none)")),
+    ];
+    // Each of these is true, false or not known.
+    let flags = [
+        ("door_front_left", "左前门", "door", "doors.front_left"),
+        ("door_front_right", "右前门", "door", "doors.front_right"),
+        ("door_rear_left", "左后门", "door", "doors.rear_left"),
+        ("door_rear_right", "右后门", "door", "doors.rear_right"),
+        ("hood", "前舱盖", "door", "doors.hood"),
+        ("trunk", "尾门", "door", "doors.trunk"),
+        ("charge_port", "充电口", "opening", "doors.charge_port"),
+        (
+            "window_front_left",
+            "左前窗",
+            "window",
+            "windows.front_left",
+        ),
+        (
+            "window_front_right",
+            "右前窗",
+            "window",
+            "windows.front_right",
+        ),
+        ("window_rear_left", "左后窗", "window", "windows.rear_left"),
+        (
+            "window_rear_right",
+            "右后窗",
+            "window",
+            "windows.rear_right",
+        ),
+        ("sunroof", "天窗", "window", "windows.sunroof"),
+        ("guard_mode", "守卫模式", "running", "modes.guard"),
+        ("camping_mode", "露营模式", "running", "modes.camping"),
+        ("pet_mode", "宠物模式", "running", "modes.pet"),
+        ("power_hold", "离车不下电", "running", "modes.power_hold"),
+        ("climate", "空调", "running", "climate_on"),
+        (
+            "battery_preheating",
+            "电池预热",
+            "running",
+            "battery_preheating",
+        ),
+        ("battery_warming", "电池保温", "running", "battery_warming"),
+        ("connected", "车辆联网", "connectivity", "connected"),
+        ("awake", "车机在线", "connectivity", "awake"),
+    ];
+    let flags = flags.map(|(slug, name, class, field)| {
+        let value = format!("value_json.{field}");
+        let template =
+            format!("{{{{ none if {value} is none else ('ON' if {value} else 'OFF') }}}}");
+        (slug, name, class, template)
+    });
+    // About the car's systems and the reading of them, not about the car on the road.
+    let diagnostic = [
+        "sampled_at",
+        "lv_battery_front",
+        "lv_battery_rear",
+        "software_version",
+        "update_download",
+        "update_install",
+        "update_available",
+        "fetch_problem",
+        "connected",
+        "awake",
     ];
     let mut device = json!({
         "identifiers": [format!("nio_mate_{id}")],
@@ -304,8 +553,8 @@ pub fn discovery(
     if let Some(model) = &car.model {
         device["model"] = json!(model);
     }
-    if !version.is_null() {
-        device["sw_version"] = version.clone();
+    if !state["software_version"].is_null() {
+        device["sw_version"] = state["software_version"].clone();
     }
     let entity = |component: &str, slug: &str, name: &str, template: String, extra: Value| {
         let mut config = json!({
@@ -322,6 +571,9 @@ pub fn discovery(
             "value_template": template,
             "device": device,
         });
+        if diagnostic.contains(&slug) {
+            config["entity_category"] = json!("diagnostic");
+        }
         for (key, value) in extra.as_object().into_iter().flatten() {
             if !value.is_null() {
                 config[key] = value.clone();
@@ -335,16 +587,35 @@ pub fn discovery(
     };
     let mut out = Vec::new();
     for (slug, name, template, class, unit, kind) in sensors {
+        // Only some cars tell about their low-voltage batteries.
+        if slug.starts_with("lv_battery") && state[format!("{slug}_soc")].is_null() {
+            continue;
+        }
         let options = (slug == "state").then(|| json!(["driving", "charging", "parked", "swap"]));
         let extra = json!({
             "device_class": class, "unit_of_measurement": unit, "state_class": kind, "options": options,
         });
         out.push(entity("sensor", slug, name, template, extra));
     }
-    for (slug, name, class, template) in switches {
+    for (slug, name, class, template) in switches.into_iter().chain(flags) {
         let extra = json!({"device_class": class, "payload_on": "ON", "payload_off": "OFF"});
         out.push(entity("binary_sensor", slug, name, template, extra));
     }
+    // Puts the car on the map. It takes the position from the attributes and works out the zone.
+    let (topic, mut place) = entity(
+        "device_tracker",
+        "location",
+        "位置",
+        String::new(),
+        json!({"source_type": "gps"}),
+    );
+    if let Some(place) = place.as_object_mut() {
+        place.remove("state_topic");
+        place.remove("value_template");
+    }
+    place["json_attributes_topic"] = json!(settings.car_topic(id, "state"));
+    place["json_attributes_template"] = json!("{{ {'latitude': value_json.latitude, 'longitude': value_json.longitude, 'gps_accuracy': 0} | tojson if value_json.latitude is not none else '{}' }}");
+    out.push((topic, place));
     out
 }
 
@@ -528,11 +799,33 @@ fn collect(
     let vehicle = read_json(&dir.join("vehicle.json"));
     let fetch = read_json(&dir.join("last-fetch.json"));
     feed.stamp = stamp;
-    let Some(state) = state_payload(&id, &vehicle, &fetch, &fences, now) else {
+    let charge = nio_store::EnergyListQuery {
+        kind: Some(nio_core::EnergyKind::Charge),
+        limit: Some(1.0),
+        ..Default::default()
+    };
+    let states = store.list_vehicle_states(profile, &car.id, Some(1));
+    let charges = store.list_energy_sessions(profile, &car.id, Some(&charge));
+    let recorded = Recorded {
+        state: states
+            .ok()
+            .and_then(|mut states| states.pop())
+            .map(|last| (last.state, last.start_at)),
+        charged_kwh: charges
+            .ok()
+            .and_then(|list| list.sessions.first()?.energy_kwh),
+    };
+    let Some(state) = state_payload(&id, car, &vehicle, &fetch, &fences, &recorded, now) else {
         return out;
     };
     feed.published_at = now;
-    let described = discovery(settings, car, &id, &state["software_version"]);
+    let mut described = discovery(settings, car, &id, &state);
+    // What was described before stays, so that it can be taken back later.
+    for (topic, body) in &feed.discovery {
+        if !described.iter().any(|(known, _)| known == topic) {
+            described.push((topic.clone(), body.clone()));
+        }
+    }
     if described != feed.discovery {
         // Topics outside of the car's own tree are marked by a leading slash.
         out.extend(
