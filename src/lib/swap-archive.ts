@@ -13,6 +13,8 @@ export interface Swap {
   station: string | null;
   /** null 表示不知道费用，与 ¥0 不同 */
   cost: number | null;
+  /** 车主权益抵掉的钱；没有用权益时为 null，旧版服务器没有 */
+  saved?: number | null;
   /** 换下和换上的电池，取自蔚来记录的前后两段行程；还没读到或蔚来已经没有时为 null */
   reading?: { before: Charge; after: Charge; odometerKm: number; /** 开到换电站的那段行程 */ arrival: { km: number; kwh: number } } | null;
 }
@@ -45,7 +47,7 @@ export interface SwapArchive {
 
 export interface SwapBill {
   kwh: number;
-  /** 不知道费用，或全用车主权益付（¥0）时为 null */
+  /** 不知道费用，或免费（¥0）时为 null */
   perKwh: number | null;
   /** 比在设了电价的地方充同样的度数多花多少，同上 */
   extra: number | null;
@@ -113,6 +115,13 @@ export function gapText(ms: number): string {
 }
 
 export const costOf = (swaps: Swap[]) => swaps.reduce((sum, swap) => sum + (swap.cost ?? 0), 0);
+
+/** 没有花钱的换电：几次，省了多少，其中几次订单里没有原价；一次都没有时为 null */
+export function freeSwaps(swaps: Swap[]) {
+  const free = swaps.filter(swap => swap.cost === 0);
+  if (!free.length) return null;
+  return { count: free.length, saved: free.reduce((sum, swap) => sum + (swap.saved ?? 0), 0), unpriced: free.filter(swap => !swap.saved).length };
+}
 
 /** 长途途中的连续换电，旧的在前 */
 export function longTrips(swaps: Swap[]): Swap[][] {

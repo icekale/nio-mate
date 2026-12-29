@@ -8,7 +8,7 @@ use nio_core::{is_valid_gps, DAY_MS};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use crate::energy::short_station_name;
+use crate::energy::{short_station_name, swap_benefit};
 use crate::swap_readings::{DayUse, SwapReading};
 use crate::{Result, Store, StoreError};
 
@@ -24,6 +24,8 @@ pub struct Swap {
     pub station: Option<String>,
     /// `None` while unknown, which is not the same as 0.
     pub cost: Option<f64>,
+    /// What the owner's benefits covered; empty for a swap without them.
+    pub saved: Option<f64>,
     /// The batteries that were exchanged; empty until NIO's trips have been read.
     pub reading: Option<SwapReading>,
 }
@@ -93,8 +95,10 @@ pub fn station_key(name: &str) -> String {
 impl Store {
     pub fn swap_archive(&self, profile: &str, vehicle_id: &str) -> Result<SwapArchive> {
         let mut stmt = self.conn.prepare(
-            "SELECT start_at, station_name, cost, lat, lng FROM energy_sessions
-             WHERE profile = ?1 AND vehicle_id = ?2 AND kind = 'swap' ORDER BY start_at",
+            "SELECT s.start_at, s.station_name, s.cost, s.lat, s.lng, o.json
+             FROM energy_sessions s
+             LEFT JOIN orders o ON o.profile = s.profile AND o.order_no = s.order_no
+             WHERE s.profile = ?1 AND s.vehicle_id = ?2 AND s.kind = 'swap' ORDER BY s.start_at",
         )?;
         let rows = stmt.query_map(params![profile, vehicle_id], |row| {
             Ok((
@@ -102,18 +106,23 @@ impl Store {
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, Option<f64>>(2)?,
                 (row.get::<_, Option<f64>>(3)?, row.get::<_, Option<f64>>(4)?),
+                row.get::<_, Option<String>>(5)?,
             ))
         })?;
         let mut swaps = Vec::new();
         let mut stations: Vec<(String, SwapStation)> = Vec::new();
         for row in rows {
-            let (start_at, name, cost, (lat, lng)) = row?;
+            let (start_at, name, cost, (lat, lng), order) = row?;
+            // The owner may have entered a part that was paid after all.
+            let saved = order
+                .and_then(|order| swap_benefit(&serde_json::from_str(&order).ok()?))
+                .map(|price| round2((price - cost.unwrap_or(0.0)).max(0.0)));
             let name = name
                 .map(|name| short_station_name(&name))
                 .unwrap_or_default();
             let key = station_key(&name);
             if key.is_empty() {
-                swaps.push((start_at, None, cost));
+                swaps.push((start_at, None, cost, saved));
                 continue;
             }
             let index = stations.iter().position(|(known, _)| *known == key);
@@ -141,7 +150,7 @@ impl Store {
                 (station.lat, station.lng) = (lat, lng);
                 station.source = Some("recorded");
             }
-            swaps.push((start_at, Some(index), cost));
+            swaps.push((start_at, Some(index), cost, saved));
         }
         let saved: HashMap<String, SavedStation> = self
             .saved_stations(profile, vehicle_id)?
@@ -163,10 +172,11 @@ impl Store {
         let readings = self.swap_readings(profile, vehicle_id)?;
         let swaps = swaps
             .into_iter()
-            .map(|(start_at, station, cost)| Swap {
+            .map(|(start_at, station, cost, saved)| Swap {
                 start_at,
                 station: station.map(|index| stations[index].1.name.clone()),
                 cost,
+                saved,
                 reading: readings.swaps.get(&start_at).and_then(|swap| swap.reading),
             })
             .collect();

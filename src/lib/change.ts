@@ -148,6 +148,9 @@ export function orderLocation(order: ServiceOrder): string {
   return "—";
 }
 
+/** 用车主权益换电时，蔚来仍列出原价，实付是 0 */
+const swapPaid = (order: ServiceOrder) => order.isRight ? 0 : parseFloat(order.priceCash || "0");
+
 export function orderSpentAmount(order: ServiceOrder): number {
   const cash = parseFloat(order.priceCash ?? "0");
   if (cash > 0) return cash;
@@ -243,7 +246,7 @@ export function analyzeServiceOrders(response: ChangeResponse): ServiceSummary {
   const swapOrders = orders.filter((o) => o.orderType === "pe_shaman_change");
   const swapCompleted = swapOrders.filter((o) => o.orderStatus === "100");
   const swapCancelled = swapOrders.filter((o) => isCancelledOrder(o));
-  const swapSpent = swapCompleted.reduce((s, o) => s + parseFloat(o.priceCash || "0"), 0);
+  const swapSpent = swapCompleted.reduce((s, o) => s + swapPaid(o), 0);
 
   const upgradeOrders = orders.filter((o) => o.orderType === "battery_flexible_upgrade");
   const upgradeCompleted = upgradeOrders.filter((o) => isCompletedOrder(o));
@@ -263,7 +266,7 @@ export function analyzeServiceOrders(response: ChangeResponse): ServiceSummary {
     const name = shortStationName(order.resourceAddress);
     const prev = stationMap.get(name) ?? { name, count: 0, spent: 0 };
     prev.count += 1;
-    prev.spent += parseFloat(order.priceCash || "0");
+    prev.spent += swapPaid(order);
     stationMap.set(name, prev);
   }
 
