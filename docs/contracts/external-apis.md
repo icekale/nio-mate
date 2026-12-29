@@ -280,6 +280,17 @@ src/lib/nio-api-errors.ts 的错误类与映射：
   - `nio-mated` 经 `NIO_DESKTOP_FINGERPRINT_SOCKET` 向桌面壳请求，桌面壳在隐藏的系统 WebView 里打开活动页。`NIO_MYSTERY_BOX_BLACKBOX` 非空时直接使用手工值；Docker 没有手工值时返回错误。
 - **网易验证码**（src/components/NioAccountPanel.tsx）：脚本 `https://cstaticdun.126.net/load.min.js?t=<floor(Date.now()/60000)>`，`CAPTCHA_ID = "7dbe434c7764491daa9aea89c26f4836"`。初始化 `window.initNECaptcha({ captchaId, element: "#nio-panel-captcha", mode: "embed", width: "auto", maxWidth: "320px", protocol: "https", lang: "zh-CN", onVerify, onError })`，`onVerify` 的 `validate` 作为 ticket，随后以 `{ id: captchaId, ticket, type: "netease" }` 传回 `sendLoginCode`；网关请求字段为 `captcha_id`、`captcha_ticket`、`captcha_type`（缺省 `"netease"`）。
 
+### 3.10 乐道（ONVO，暂未启用）
+
+乐道是蔚来旗下品牌，APP 与蔚来同源但账号和接口分开：`app_id=101549`、`app_ver=2.11.1`，已登录的车况和车辆列表走 `icar.onvo.cn`，登录网关走 `app-alps.nio.com`（网关本身仍是 `gateway-front-external.nio.com/moat/{app_id}` 的转发目标）。以下配置在 2026-12-30 从 ONVO 安卓 2.11.1 抓包与反编译确认，并用真实账号和在线请求验证签名。
+
+- **登录（网页版可用）**：网关 `https://gateway-front-external.nio.com/moat/1100173`，`origin_app_id=1100173`，`hash_type=sha256`；接口路径与蔚来网页版相同：`/n/a/user/access/verification_code`、`/n/a/user/access/h5/login`。短信登录返回 `data.account_login_info.{access_token,refresh_token,account_id,access_expires_at,expires_at}`。
+- **APP 登录接口**（APP 走的是 101549）：`POST https://app-alps.nio.com/n/a/user/encryption/access/verification_code` 与 `/n/a/user/encryption/access/app/login`，表单 `application/x-www-form-urlencoded`，请求带 `app_ver=2.11.1&language=zh-CN&region=cn&hash_type=sha256&app_id=101549&lang=zh-cn&app_channel=tencent&device_id=…&timestamp=…&nonce=…&sign=…`，响应 `data.account_id`、`data.access_token`。
+- **签名**：SHA-256（`hash_type=sha256`）。原文 `METHOD + path + "?" + 按 key 排序的 "k=v" 用 & 连接（去掉 sign/sig）+ appSecret + Authorization 头`，`sign=sha256_hex(原文)`。`appSecret = f7C1a44ebddd2bf6f26Ec5cdfd40ca4e`（来自 APP 启动模块的 `AppContext.getAppSecret()`，运行时解密）。乐道没有蔚来的 `2bc9b00f…` 盐值，也不能用 MD5。
+- **车辆列表**：`GET https://icar.onvo.cn/api/1/poseidon/switch/cars`，参数 `account_id`、`subscribe_query=true` 加公共参数，签名同上。`data` 是平铺数组：`{account_id, display_name, resource（车图地址）, vehicle_order_no, data_type, order_source}`；车图在 `resource` 字段（蔚来是 `image`），域名 `cdn-hydrus.nio.com`。
+- **车型**：乐道车型为 `L60`、`L80`、`L90`（`L80` 2026 年上市），名称形如“L90 六座版Pro”。`crates/nio-fetch/src/vehicles.rs#model_from_labels` 已能识别这三个代号。
+- **车况接口**：按公开项目 `hang_nio_to_death` 的信息，乐道实时车况也是 `https://icar.onvo.cn/api/2/rvs/vehicle/<id>/status`。2026-12-30 用只有一个 L90 订单（`vehicle_order_no`，列表无 `vehicle_id`）的账号实测，带正确签名与 `origin_app_id` / `token_app_id` 均返回 `api_not_accessible`，说明该接口需要已绑定的实车；字段名待有车账号实测。
+
 ## 4. 通知 payload 与发送行为
 
 实现：crates/nio-mated/src/push.rs（最初移植自 scripts/notify.ts）。Telegram：`POST https://api.telegram.org/bot<NIO_TELEGRAM_BOT_TOKEN>/sendMessage`，内容 `{ chat_id, text }`，`text` 最多 4096 字；返回 `ok: false` 或飞书、企业微信、钉钉返回非 0 的错误码都算没有送达。配置项 `NIO_NOTIFY_WEBHOOK`（`notifyConfigured()` 判定 `trim()` 后非空）。

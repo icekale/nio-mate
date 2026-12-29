@@ -5,6 +5,11 @@ use url::Url;
 
 fn model_from_labels(labels: &str) -> Option<String> {
     let upper = labels.to_uppercase();
+    for onvo in ["L60", "L80", "L90"] {
+        if upper.contains(onvo) {
+            return Some(onvo.to_string());
+        }
+    }
     let bytes = upper.as_bytes();
     let mut i = 0;
     while i + 2 < bytes.len() {
@@ -137,5 +142,8 @@ mod tests {
         assert_eq!(model_from_labels("EC 6").as_deref(), Some("EC6"));
         assert_eq!(model_from_labels("ES8"), Some("ES8".to_string()));
         assert_eq!(model_from_labels("NIO"), None);
+        assert_eq!(model_from_labels("L90 六座版Pro").as_deref(), Some("L90"));
+        assert_eq!(model_from_labels("乐道 L80").as_deref(), Some("L80"));
+        assert_eq!(model_from_labels("ONVO L60").as_deref(), Some("L60"));
     }
 }
