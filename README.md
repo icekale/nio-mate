@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.7.1-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.7.2-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -238,7 +238,7 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.7.2
 
 - **维保费用不用自己填**：自动读取每次维保的实付金额和权益抵扣，以前的也会补上，并计入成本回顾。可以自己修改，例如补上另外买的轮胎。
 - **行程的爬升和下降**：5 km 以上的行程，详情里显示大约爬升、下降了多少米，以及最低和最高海拔。桥和隧道按两端拉平估算，10 米以下的起伏不算。应用已经记录到的行程会在后台补上；不需要可以在「地图 API」关闭自动查询。
