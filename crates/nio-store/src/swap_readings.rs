@@ -15,6 +15,8 @@ const DOCUMENT: &str = "swap_readings";
 const LOOK_AGAIN_MS: i64 = DAY_MS;
 /// Right after a swap the car has not driven on yet.
 const LOOK_AGAIN_SOON_MS: i64 = DAY_MS / 24;
+/// NIO makes the report of a month once it is over; until then there are no days in it.
+const REPORT_LATE_MS: i64 = 15 * DAY_MS;
 /// After this, NIO will not find the trips any more either.
 const GIVE_UP_MS: i64 = 14 * DAY_MS;
 
@@ -163,7 +165,12 @@ impl Store {
         let mut out = months_back(&month_of(now), &month_of(first_swap.unwrap_or(now)), known);
         out.extend(saved.months.iter().filter_map(|(month, entry)| {
             // Read at least a day after its end, the last trips of the month are in.
-            let settled = month_of(entry.at - DAY_MS) > *month;
+            let late = if entry.days.is_empty() {
+                REPORT_LATE_MS
+            } else {
+                DAY_MS
+            };
+            let settled = month_of(entry.at - late) > *month;
             (!settled && now - entry.at >= LOOK_AGAIN_MS).then(|| month.clone())
         }));
         out.sort();

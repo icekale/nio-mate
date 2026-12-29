@@ -17,5 +17,4 @@ export function saveDrawerOpen(key: string, open: boolean): void {
   }
 }
 
-export const TREND_DRAWER_KEY = "nio_trend_drawer_open";
 export const PATH_DRAWER_KEY = "nio_path_drawer_open";

@@ -5,13 +5,11 @@ import { DashboardCards } from "./components/DashboardCards";
 import { VehicleHero, type HeroAction } from "./components/VehicleHero";
 import type { SyncPanelId } from "./components/SyncControlBar";
 import { SwapHistory } from "./components/SwapHistory";
-import { TrendCharts } from "./components/TrendCharts";
 import { fetchEnvConfig } from "./lib/env-config";
 import type { ChangeResponse } from "./lib/change";
 import type { CheckinData } from "./lib/checkin";
-import type { DailyFile, DailyHistory, JourneyFile, JourneyHistoryItem } from "./lib/trip";
+import type { DailyFile, JourneyFile, JourneyHistoryItem } from "./lib/trip";
 import type { PowerFile } from "./lib/power";
-import { saveDrawerOpen, TREND_DRAWER_KEY } from "./lib/drawer-state";
 import { knownPlaceName } from "./lib/geocode-cache";
 import { mapCoordsFromGcj02 } from "./lib/gcj02";
 import { hydrateCardLayout } from "./lib/card-layout";
@@ -32,7 +30,6 @@ import {
   fetchChangeData,
   fetchCheckinData,
   fetchDailyData,
-  fetchDailyHistory,
   fetchJourneyData,
   fetchJourneyHistory,
   fetchPowerData,
@@ -112,7 +109,6 @@ export default function App() {
   const [journeyData, setJourneyData] = useState<JourneyFile | null>(null);
   const [dailyData, setDailyData] = useState<DailyFile | null>(null);
   const [journeyHistory, setJourneyHistory] = useState<JourneyHistoryItem[]>([]);
-  const [dailyHistory, setDailyHistory] = useState<DailyHistory>({});
   const [powerData, setPowerData] = useState<PowerFile | null>(null);
   const [checkinMeta, setCheckinMeta] = useState<FetchMeta | null>(null);
   const [uiLook, setUiLook] = useState<UiLook>(() => readUiLook());
@@ -128,7 +124,6 @@ export default function App() {
     night: 3600,
   });
   const [changePollSec, setChangePollSec] = useState(DEFAULT_CHANGE_POLL_SEC);
-  const [trendOpen, setTrendOpen] = useState(false);
   const [stockWatch, setStockWatch] = useState<StockWatchState | null>(null);
   const [stockWatchLoading, setStockWatchLoading] = useState(false);
 
@@ -230,7 +225,6 @@ export default function App() {
       journey,
       daily,
       journeys,
-      dailyDays,
       powerFile,
     ] = await Promise.all([
       fetchVehicleData(),
@@ -241,11 +235,9 @@ export default function App() {
       fetchJourneyData(),
       fetchDailyData(),
       fetchJourneyHistory(),
-      fetchDailyHistory(),
       fetchPowerData(),
     ]);
     setJourneyHistory(journeys);
-    setDailyHistory(dailyDays);
     setPowerData(powerFile);
 
     setVehicleMeta(meta);
@@ -771,19 +763,6 @@ export default function App() {
       </Suspense>
 
       {changeData && <SwapHistory data={changeData} />}
-
-      <details
-        className="trend-drawer"
-        open={trendOpen}
-        onToggle={(e) => {
-          const open = (e.currentTarget as HTMLDetailsElement).open;
-          setTrendOpen(open);
-          saveDrawerOpen(TREND_DRAWER_KEY, open);
-        }}
-      >
-        <summary>历史趋势</summary>
-        {trendOpen && <TrendCharts history={history} dailyHistory={dailyHistory} power={powerData} />}
-      </details>
     </div>
   );
 }

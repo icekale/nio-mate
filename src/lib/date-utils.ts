@@ -21,12 +21,6 @@ export function dayLabel(key: string): string {
   });
 }
 
-export function dayBoundsFromKey(key: string): { start: number; end: number } {
-  const [y, m, d] = key.split("-").map(Number);
-  const start = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
-  return { start, end: start + 24 * 60 * 60 * 1000 };
-}
-
 export function fmtClock(ts: number): string {
   return new Date(ts).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
 }

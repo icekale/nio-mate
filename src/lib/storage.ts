@@ -4,7 +4,6 @@ import {
   isDailyFile,
   isJourneyFile,
   type DailyFile,
-  type DailyHistory,
   type JourneyFile,
   type JourneyHistoryItem,
 } from "./trip";
@@ -192,17 +191,6 @@ export async function fetchJourneyHistory(): Promise<JourneyHistoryItem[]> {
     return Array.isArray(raw) ? (raw as JourneyHistoryItem[]) : [];
   } catch {
     return [];
-  }
-}
-
-export async function fetchDailyHistory(): Promise<DailyHistory> {
-  try {
-    const res = await localFetch(`/data/daily-history.json?_=${Date.now()}`);
-    if (!res.ok) return {};
-    const raw = await readJsonResponse<unknown>(res, "daily-history.json");
-    return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as DailyHistory) : {};
-  } catch {
-    return {};
   }
 }
 
