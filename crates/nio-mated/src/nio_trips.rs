@@ -13,7 +13,7 @@ use nio_store::Store;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 use url::Url;
 
@@ -24,8 +24,12 @@ const BASE_URL: &str = "https://gateway-front-external.nio.com/moat/1100461/api/
 /// The number under which this login was made, see `login.rs`.
 const APP_ID: &str = "1100518";
 const USER_AGENT: &str = "NIO-Mate (+https://github.com/icekale/nio-mate)";
-const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 1000 });
-/// A round takes about a minute, then new orders get their turn; years of trips take many rounds.
+const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 300 });
+/// After NIO turned a question down, which can mean that they came too fast.
+const SLOW_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 1000 });
+/// So many questions are asked slowly then.
+const SLOW_FOR: usize = 300;
+/// A round takes about half a minute, then new orders get their turn; years of trips take many rounds.
 const MAX_PER_ROUND: usize = 60;
 const MINUTE_MS: i64 = 60_000;
 /// The order is made while driving in: the trip ends about two minutes later.
@@ -44,7 +48,7 @@ pub(crate) enum Stop {
 pub(crate) enum Next {
     /// There is more to read.
     Now,
-    /// The connection broke off on the way.
+    /// The connection broke off on the way, or the questions came too fast.
     Soon,
     /// Everything has been read, or nothing could be.
     Later,
@@ -55,13 +59,16 @@ const MAX_REFUSED: usize = 3;
 
 /// The few workshop bills first, then swaps, months and lists of trips of every car, and at last the
 /// trips themselves; the newest first. A car that fails is left for the next time. `terrain` is where
-/// the squares of land are kept, `None` when they are not wanted.
+/// the squares of land are kept, `None` when they are not wanted. `slow` counts the questions that
+/// still have to be asked slowly, from one round to the next.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn read_trips(
     transport: &impl Transport,
     store: &Store,
     login: SavedLogin,
     cars: &[String],
     terrain: Option<PathBuf>,
+    slow: &AtomicUsize,
     cancel: &AtomicBool,
     now: i64,
 ) -> Next {
@@ -78,10 +85,12 @@ pub(crate) async fn read_trips(
         profile: &profile,
         now,
         user: login.user_id,
+        slow,
         cancel,
         left: MAX_PER_ROUND,
         answers: 0,
         broke: false,
+        too_fast: false,
         trips: HashMap::new(),
     };
     for car in cars {
@@ -106,6 +115,7 @@ pub(crate) async fn read_trips(
     }
     match reader {
         _ if cancel.load(Ordering::Relaxed) => Next::Later,
+        Reader { too_fast: true, .. } => Next::Soon,
         Reader { left: 0, .. } => Next::Now,
         Reader { broke: true, .. } if reader.answers > 0 => Next::Soon,
         _ => Next::Later,
@@ -425,21 +435,25 @@ pub(crate) struct Reader<'a, T: Transport> {
     profile: &'a str,
     now: i64,
     user: String,
+    slow: &'a AtomicUsize,
     cancel: &'a AtomicBool,
     left: usize,
     answers: usize,
     /// NIO could not be reached, or did not take the login.
     broke: bool,
+    too_fast: bool,
     trips: HashMap<(String, String), Vec<ListedTrip>>,
 }
 
 impl<T: Transport> Reader<'_, T> {
     /// The answer as it came, for any address read with this login.
     pub(crate) async fn ask(&mut self, address: &str, month: Option<&str>) -> Result<Value, Stop> {
-        if self.left == 0 || self.cancel.load(Ordering::Relaxed) {
+        if self.left == 0 || self.too_fast || self.cancel.load(Ordering::Relaxed) {
             return Err(Stop::Later);
         }
-        tokio::time::sleep(PAUSE).await;
+        let slow = self.slow.load(Ordering::Relaxed);
+        self.slow.store(slow.saturating_sub(1), Ordering::Relaxed);
+        tokio::time::sleep(if slow > 0 { SLOW_PAUSE } else { PAUSE }).await;
         self.left -= 1;
         let mut url = Url::parse(address).map_err(|_| Stop::Later)?;
         {
@@ -462,6 +476,13 @@ impl<T: Transport> Reader<'_, T> {
             .fetch(url.as_str(), "GET", &headers, None, &mut NoRenewer)
             .await;
         let body = answer.ok().and_then(|(_, body)| body).unwrap_or_default();
+        // Turned down in a hurry says nothing about the trip or the car: the round ends here, and the
+        // next one asks again, slowly.
+        if slow == 0 && !is_answer(&body) {
+            self.slow.store(SLOW_FOR, Ordering::Relaxed);
+            self.too_fast = true;
+            return Err(Stop::Later);
+        }
         match body["result_code"].as_str() {
             // The login has expired; it is checked elsewhere.
             Some("auth_failed") | None => {
@@ -480,9 +501,7 @@ impl<T: Transport> Reader<'_, T> {
         let mut body = self.ask(&format!("{BASE_URL}{path}"), month).await?;
         match body["result_code"].as_str() {
             Some("success") => Ok(Some(body["data"].take())),
-            Some("resource_not_found") => Ok(None),
-            // The same code also means that the login does not fit, which says nothing about the swap.
-            Some("invalid_param") if body["debug_msg"] == "invalid month" => Ok(None),
+            _ if is_answer(&body) => Ok(None),
             _ => Err(Stop::Refused),
         }
     }
@@ -595,6 +614,16 @@ fn text(value: &Value) -> Option<String> {
         .map(str::to_string)
         .or_else(|| value.as_i64().map(|id| id.to_string()))?;
     (!text.is_empty()).then_some(text)
+}
+
+/// What was asked for, or that NIO does not have it.
+fn is_answer(body: &Value) -> bool {
+    match body["result_code"].as_str() {
+        Some("success" | "resource_not_found") => true,
+        // The same code also means that the login does not fit, which says nothing about the swap.
+        Some("invalid_param") => body["debug_msg"] == "invalid month",
+        _ => false,
+    }
 }
 
 fn time_ms(value: &Value) -> Option<i64> {
@@ -717,10 +746,20 @@ mod tests {
         }))
         .unwrap();
         let nio = Nio(Default::default());
-        let cancel = AtomicBool::new(false);
+        let (slow, cancel) = (AtomicUsize::new(usize::MAX), AtomicBool::new(false));
         let now = (SWAP_S + 5 * DAY_S) * 1000;
         for now in [now, now + 1] {
-            read_trips(&nio, &store, login.clone(), &cars, None, &cancel, now).await;
+            read_trips(
+                &nio,
+                &store,
+                login.clone(),
+                &cars,
+                None,
+                &slow,
+                &cancel,
+                now,
+            )
+            .await;
         }
 
         let archive = store.swap_archive("p", "a").unwrap();
@@ -752,11 +791,21 @@ mod tests {
         }))
         .unwrap();
         let nio = Nio(Default::default());
-        let cancel = AtomicBool::new(false);
+        let (slow, cancel) = (AtomicUsize::new(usize::MAX), AtomicBool::new(false));
         let now = (LONG_S + 3 * DAY_S) * 1000;
         for now in [now, now + 1] {
             let cars = ["a".to_string()];
-            read_trips(&nio, &store, login.clone(), &cars, None, &cancel, now).await;
+            read_trips(
+                &nio,
+                &store,
+                login.clone(),
+                &cars,
+                None,
+                &slow,
+                &cancel,
+                now,
+            )
+            .await;
         }
         let trips = store.trip_energies("p", "a", now).unwrap().trips;
         assert_eq!(trips.len(), 1, "a short trip only counts in the totals");
@@ -793,7 +842,9 @@ mod tests {
     /// 200 short trips in December; `down` is how many answers are left before the connection breaks.
     struct Years {
         opened: std::sync::Mutex<Vec<String>>,
-        down: std::sync::atomic::AtomicUsize,
+        down: AtomicUsize,
+        /// Answers left before NIO turns everything down.
+        limit: AtomicUsize,
     }
 
     impl Transport for Years {
@@ -803,6 +854,11 @@ mod tests {
                 return Err("offline".to_string());
             }
             self.down.store(left - 1, Ordering::Relaxed);
+            let left = self.limit.load(Ordering::Relaxed);
+            if left == 0 {
+                return refused("too_many_requests");
+            }
+            self.limit.store(left - 1, Ordering::Relaxed);
             let what = request.url.path().rsplit('/').next().unwrap().to_string();
             let december = request.url.query().unwrap().contains("month=2026-12");
             let data = match what.as_str() {
@@ -845,9 +901,21 @@ mod tests {
         let nio = Years {
             opened: Default::default(),
             down: 90.into(),
+            limit: 1000.into(),
         };
-        let cancel = AtomicBool::new(false);
-        let round = || read_trips(&nio, &store, login.clone(), &cars, None, &cancel, now);
+        let (slow, cancel) = (AtomicUsize::new(usize::MAX), AtomicBool::new(false));
+        let round = || {
+            read_trips(
+                &nio,
+                &store,
+                login.clone(),
+                &cars,
+                None,
+                &slow,
+                &cancel,
+                now,
+            )
+        };
         assert!(round().await == Next::Now && round().await == Next::Soon);
         let halfway = progress().unwrap();
         assert_eq!((halfway.trips, halfway.lists), (200, 0));
@@ -866,6 +934,50 @@ mod tests {
         opened.sort();
         opened.dedup();
         assert_eq!(opened.len(), 199);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn no_trip_is_given_up_because_nio_wants_fewer_questions() {
+        let dir = std::env::temp_dir().join(format!("nio-limit-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let login: SavedLogin = serde_json::from_value(json!({
+            "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
+        }))
+        .unwrap();
+        let cars = ["a".to_string()];
+        let now = (LONG_S + 3 * DAY_S) * 1000;
+        let nio = Years {
+            opened: Default::default(),
+            down: 1000.into(),
+            limit: 40.into(),
+        };
+        let (slow, cancel) = (AtomicUsize::new(0), AtomicBool::new(false));
+        let round = || {
+            read_trips(
+                &nio,
+                &store,
+                login.clone(),
+                &cars,
+                None,
+                &slow,
+                &cancel,
+                now,
+            )
+        };
+        assert!(round().await == Next::Soon, "a break, not a day");
+        nio.limit.store(1000, Ordering::Relaxed);
+        let mut rounds = 0;
+        while round().await != Next::Later {
+            rounds += 1;
+            assert!(rounds < 10, "never ends");
+        }
+        assert_eq!(store.import_progress("p", &cars, now).unwrap(), None);
+        assert_eq!(
+            nio.opened.lock().unwrap().len(),
+            199,
+            "all but the broken one"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -974,18 +1086,38 @@ mod tests {
         }))
         .unwrap();
         let (nio, cars) = (Hills(Default::default()), ["a".to_string()]);
-        let cancel = AtomicBool::new(false);
+        let (slow, cancel) = (AtomicUsize::new(usize::MAX), AtomicBool::new(false));
         let now = (LONG_S + 3 * DAY_S) * 1000;
         let climb = || {
             let trip = store.trip_of_drive("p", "a", from, to).unwrap().unwrap();
             trip.reading.climb
         };
         // Switched off at first: the trips read meanwhile get it later.
-        read_trips(&nio, &store, login.clone(), &cars, None, &cancel, now).await;
+        read_trips(
+            &nio,
+            &store,
+            login.clone(),
+            &cars,
+            None,
+            &slow,
+            &cancel,
+            now,
+        )
+        .await;
         assert_eq!(climb(), None);
         for now in [now + 1, now + 2] {
             let land = Some(dir.join("terrain"));
-            read_trips(&nio, &store, login.clone(), &cars, land, &cancel, now).await;
+            read_trips(
+                &nio,
+                &store,
+                login.clone(),
+                &cars,
+                land,
+                &slow,
+                &cancel,
+                now,
+            )
+            .await;
         }
 
         let climb = climb().unwrap();

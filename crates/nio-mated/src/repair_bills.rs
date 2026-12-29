@@ -74,7 +74,7 @@ mod tests {
     use nio_fetch::{HttpRequest, HttpResponse, Transport};
     use nio_store::Store;
     use serde_json::json;
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
     use std::sync::Mutex;
 
     struct Nio(Mutex<Vec<String>>);
@@ -128,12 +128,21 @@ mod tests {
         }))
         .unwrap();
         let nio = Nio(Default::default());
-        let cancel = AtomicBool::new(false);
+        let (slow, cancel) = (AtomicUsize::new(usize::MAX), AtomicBool::new(false));
         let now = 1_760_000_000_000 + DAY_MS;
         for now in [now, now + 1] {
             let cars = ["a".to_string()];
-            crate::nio_trips::read_trips(&nio, &store, login.clone(), &cars, None, &cancel, now)
-                .await;
+            crate::nio_trips::read_trips(
+                &nio,
+                &store,
+                login.clone(),
+                &cars,
+                None,
+                &slow,
+                &cancel,
+                now,
+            )
+            .await;
         }
 
         let records = store.maintenance("p", "a").unwrap();
