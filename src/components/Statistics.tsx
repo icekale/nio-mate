@@ -70,7 +70,7 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
       : { label: "行程", value: times(total.driveCount), note: total.driveCount ? `${km(total.driveDistanceKm)} · ${number(total.driveMinutes / 60, 1)} 小时` : "暂无记录" },
     { label: "行驶电耗", value: measured >= 1 && total.driveEnergyKwh > 0 ? `${number(total.driveEnergyKwh / measured * 100, 1)} kWh` : "—",
       note: earlier && measured >= 1 ? `每百公里，按有耗电记录的 ${km(measured)} 算` : "每百公里，按电量变化估算" },
-    ...(total.usedKm && total.usedKwh ? [{ label: "综合电耗", value: `${number(total.usedKwh / total.usedKm * 100, 1)} kWh`, note: "每百公里，含停车耗电，由蔚来统计" }] : []),
+    ...(total.usedKm && total.usedKwh ? [{ label: "综合电耗", value: `${number(total.usedKwh / total.usedKm * 100, 1)} kWh`, note: "每百公里，含停车耗电，按每次行程前后的电量算" }] : []),
   ];
   return <div className="statistics">
     {scope}

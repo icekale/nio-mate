@@ -59,11 +59,11 @@ function Consumption({ trends }: { trends: Trends }) {
   return <section className="stat-chart">
     <h2>{daily ? "行驶电耗" : "综合电耗"}</h2>
     {known.length ? <>
-      <Figure value={energy(per100)}>每百公里，{daily ? "只算行驶时的耗电，每天开 10 km 以上才显示" : "含停车耗电，由蔚来统计"}</Figure>
+      <Figure value={energy(per100)}>每百公里，{daily ? "只算行驶时的耗电，每天开 10 km 以上才显示" : "含停车耗电，按每次行程前后的电量算"}</Figure>
       <HistoryChart title={daily ? "行驶电耗" : "综合电耗"} series={ENERGY} points={points} from={points[0].at - half} to={points[points.length - 1].at + half}
         silence={daily ? DAY_SILENCE : MONTH_SILENCE} ticks={evenTicks(known)} marks={buckets.flatMap(row => row.tick ? [{ at: dayStart(row.first), label: row.tick }] : [])} unit="" detail={point => energy(point.per100)} />
-      {!daily && buckets[buckets.length - 1].per100 === null && <p className="stat-note">本月的要等蔚来在月底之后出月报。</p>}
-    </> : <p className="empty-state">{daily ? "这段时间没有足够长的行程。" : "还没有读到蔚来的月报。"}</p>}
+      {!daily && buckets[buckets.length - 1].per100 === null && <p className="stat-note">本月还不到 100 km，或行程还没有读完。</p>}
+    </> : <p className="empty-state">{daily ? "这段时间没有足够长的行程。" : "还没有读到足够的行程。"}</p>}
   </section>;
 }
 

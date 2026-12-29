@@ -207,11 +207,7 @@ impl Store {
         Ok(SwapArchive {
             swaps,
             stations,
-            days: readings
-                .months
-                .into_values()
-                .flat_map(|month| month.days)
-                .collect(),
+            days: self.days_used(profile, vehicle_id)?,
             odometer_km,
             charge_price,
         })

@@ -230,7 +230,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 都是 GET `https://gateway-front-external.nio.com/moat/1100461/api/1/vehicle/{车辆编号}/…`，需要登录授权，参数 `origin_app_id` 和 `token_app_id` 为登录时用的 `1100518`，`account_id` 为用户编号，另有 `lang`、`region`、`hash_type=sha256`，不用签名：
   - `journey_merge/month_journeys?month=YYYY-MM`：当月的行程，取 `journey_id`、`start_time`、`end_time`（秒）、`trip_odometer`，没有耗电。2023 年 12 月以前返回 `invalid_param`（`invalid month`）。
   - `journey_merge/{journey_id}`：一段行程，取 `start_soc` / `end_soc`、`start_dump_energy` / `end_dump_energy`（度）、`start_odo`、`trip_odometer`、`trip_eng`（整段用掉的度数）、`dri_eng_pct`（其中行驶占百分之几，其余是空调、座舱和电子设备）、`reg_eng_pct`（回收的电占行驶耗电的百分比）、`rapid_acceleration` / `rapid_deceleration` / `rapid_swerve`（急加速、急减速、急转弯次数），以及 `track[]` 的 `timestamp`、`speed`（km/h）、`power_consumption`（功率，kW，回收时为负）和 `latitude` / `longitude`（GCJ-02），约 10 秒一个点。
-  - `month_detail?month=YYYY-MM`：月报，取 `daily[]` 的 `date`、`mileage`、`energy`（含停车耗电）。更早的月份也有；当月的 `daily` 是空的，月底之后才有。
+  - `month_detail?month=YYYY-MM`：月报，取 `daily[]` 的 `date`、`mileage`、`energy`（含停车耗电）。更早的月份也有；当月的 `daily` 是空的，月底之后才有。有些日子的 `energy` 比电池少掉的电多得多（2026-12 实测三辆车共 33 天多出 10 度以上，其中 32 天挨着充电或换电，有的整天没开），原因不明，所以行程读完的月份不用它。
 - 同一服务还有删除、合并行程等接口，登录授权只允许用于上面三个 GET。返回里的地址和轨迹不保存。
 - 下单约 2 分钟后行程结束，取结束时间最接近的一段和它的下一段；相差超过 45 分钟或停了一天以上就当作没有。结果存在 `vehicle_documents` 的 `swap_readings`，读到后不再查询；没有读到的，换电当天每小时、之后每天再查，14 天后放弃。当月的每日里程每天更新一次。
 - 以前的行程：从当月往前逐月列出，连续 6 个月没有行程就停，每个月读完后不再读（当月和刚结束的月份除外）。月报同样往前读，刚结束的月份还是空的时每天再读一次，直到月末后 15 天，用来补行程列表里没有的更早月份的每日里程。没有换电的车也读。
