@@ -33,7 +33,8 @@ pub struct MonthStatistics {
     /// The part of the distance that `drive_energy_kwh` is about.
     pub drive_measured_km: f64,
     pub longest_drive_km: f64,
-    /// Everything the car used, also while parked, and how far it went, as NIO counts them.
+    /// Everything the car used, also while parked, and how far it went: from the battery before and
+    /// after each trip, or as NIO counts them where the single trips have not been read.
     pub used_kwh: f64,
     pub used_km: f64,
     /// Lowest and highest odometer reading sampled in the month.
@@ -240,9 +241,6 @@ impl Store {
         let used = self.swap_readings(profile, vehicle_id)?.months;
         for (day, used) in used.into_values().flat_map(|month| month.days) {
             let month = day[..7].to_string();
-            let entry = months.entry(month.clone()).or_default();
-            entry.used_kwh += used.kwh;
-            entry.used_km += used.km;
             if used.km > 0.0 && first_trip.as_ref().is_none_or(|first| day < *first) {
                 for key in [day, month] {
                     let entry = driven.entry(key).or_default();
@@ -269,6 +267,10 @@ impl Store {
                 7 => fill!(months.entry(key).or_default()),
                 _ => fill!(days.entry(key).or_default()),
             }
+        }
+        for (day, used) in self.days_used(profile, vehicle_id)? {
+            let entry = months.entry(day[..7].to_string()).or_default();
+            (entry.used_kwh, entry.used_km) = (entry.used_kwh + used.kwh, entry.used_km + used.km);
         }
         for month in months.values_mut() {
             (month.used_kwh, month.used_km) = (round2(month.used_kwh), round2(month.used_km));

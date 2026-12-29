@@ -1,4 +1,4 @@
-use nio_store::swap_readings::Charge;
+use nio_store::swap_readings::{Charge, DayUse};
 use nio_store::trip_energy::{ListedTrip, TripReading};
 use nio_store::{EnergyListQuery, Store};
 use serde_json::json;
@@ -155,4 +155,49 @@ fn charges_are_worked_out_with_the_battery_that_nio_measured() {
     f.trips(&[(at(-5), 70.0, 60.0), (at(5), 60.0, 55.0)], 82.0);
     f.store.refresh_measured_capacity("p", "v", 2).unwrap();
     assert_eq!(charged(), Some(8.2));
+}
+
+#[test]
+fn what_a_month_took_comes_from_the_battery_not_from_nios_report() {
+    let f = Fixture::new("used");
+    let at = |hours: i64| MORNING + hours * HOUR;
+    // The report counts the charge as if the car had used it.
+    let report = DayUse {
+        km: 90.0,
+        kwh: 100.0,
+    };
+    let days = [("2026-03-01".to_string(), report)].into();
+    let saved = f.store.save_month_use("p", "v", "2026-03", days, 1);
+    saved.unwrap();
+    let used = || {
+        let stats = f.store.vehicle_statistics("p", "v", at(40)).unwrap();
+        let march = stats.months.last().unwrap();
+        (march.used_km, march.used_kwh)
+    };
+    // 20, 10 and 10 % on the way, 2 % while parked, and a charge.
+    let trips = [
+        (at(0), 90.0, 70.0),
+        (at(9), 68.0, 58.0),
+        (at(20), 90.0, 80.0),
+    ];
+    f.trips(&trips, 80.0);
+    assert_eq!(used(), (90.0, 33.6));
+    let archive = f.store.swap_archive("p", "v").unwrap();
+    let day = archive.days["2026-03-01"];
+    assert_eq!(
+        (day.km, day.kwh.round()),
+        (60.0, 26.0),
+        "of each battery too"
+    );
+
+    // A trip that has not been read yet would be missing.
+    let unread = ListedTrip {
+        id: "unread".into(),
+        start_at: at(30),
+        end_at: at(31),
+        distance_km: 30.0,
+    };
+    let saved = f.store.save_trip_list("p", "v", "2026-03", &[unread], 2);
+    saved.unwrap();
+    assert_eq!(used(), (90.0, 100.0));
 }

@@ -620,7 +620,7 @@ pub struct ImportProgress {
     pub seconds_left: Option<i64>,
 }
 
-/// A question each second, and the time NIO takes to answer.
-const SECONDS_EACH: f64 = 1.2;
+/// The pause before each question, and the time NIO takes to answer.
+const SECONDS_EACH: f64 = 0.5;
 /// Questions for a swap or a workshop visit.
 const PER_ORDER: usize = 2;

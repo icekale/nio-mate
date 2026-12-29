@@ -9,7 +9,7 @@ use nio_store::Store;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -1253,6 +1253,7 @@ async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>
 async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
     const BROKE_OFF_MS: i64 = 60_000;
     let mut pause = triggers().pause();
+    let slow = Arc::new(AtomicUsize::new(0));
     let mut known = None;
     let mut next_at = 0;
     loop {
@@ -1288,6 +1289,7 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
         let terrain = crate::workspace::place_lookups_on(&env_file);
         let terrain = terrain.then(|| config.data_dir.join("terrain"));
         let (data_dir, cancel) = (config.data_dir.join("data"), cancel.clone());
+        let slow = slow.clone();
         let round = tokio::task::spawn_blocking(move || {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -1297,7 +1299,7 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
                 let transport = nio_fetch::ReqwestTransport::new().ok()?;
                 let store = Store::open_data_dir(&data_dir).ok()?;
                 let round = crate::nio_trips::read_trips(
-                    &transport, &store, login, &cars, terrain, &cancel, now,
+                    &transport, &store, login, &cars, terrain, &slow, &cancel, now,
                 );
                 Some(round.await)
             })

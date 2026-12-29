@@ -234,14 +234,14 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 都是 GET `https://gateway-front-external.nio.com/moat/1100461/api/1/vehicle/{车辆编号}/…`，需要登录授权，参数 `origin_app_id` 和 `token_app_id` 为登录时用的 `1100518`，`account_id` 为用户编号，另有 `lang`、`region`、`hash_type=sha256`，不用签名：
   - `journey_merge/month_journeys?month=YYYY-MM`：当月的行程，取 `journey_id`、`start_time`、`end_time`（秒）、`trip_odometer`，没有耗电。2023 年 12 月以前返回 `invalid_param`（`invalid month`）。
   - `journey_merge/{journey_id}`：一段行程，取 `start_soc` / `end_soc`、`start_dump_energy` / `end_dump_energy`（度）、`start_odo`、`trip_odometer`、`trip_eng`（整段用掉的度数）、`dri_eng_pct`（其中行驶占百分之几，其余是空调、座舱和电子设备）、`reg_eng_pct`（回收的电占行驶耗电的百分比）、`rapid_acceleration` / `rapid_deceleration` / `rapid_swerve`（急加速、急减速、急转弯次数），以及 `track[]` 的 `timestamp`、`speed`（km/h）、`power_consumption`（功率，kW，回收时为负）和 `latitude` / `longitude`（GCJ-02），约 10 秒一个点。
-  - `month_detail?month=YYYY-MM`：月报，取 `daily[]` 的 `date`、`mileage`、`energy`（含停车耗电）。更早的月份也有；当月的 `daily` 是空的，月底之后才有。
+  - `month_detail?month=YYYY-MM`：月报，取 `daily[]` 的 `date`、`mileage`、`energy`（含停车耗电）。更早的月份也有；当月的 `daily` 是空的，月底之后才有。有些日子的 `energy` 比电池少掉的电多得多（2026-12 实测三辆车共 33 天多出 10 度以上，其中 32 天挨着充电或换电，有的整天没开），原因不明，所以行程读完的月份不用它。
 - 同一服务还有删除、合并行程等接口，登录授权只允许用于上面三个 GET。返回里的地址和轨迹不保存。
 - 下单约 2 分钟后行程结束，取结束时间最接近的一段和它的下一段；相差超过 45 分钟或停了一天以上就当作没有。结果存在 `vehicle_documents` 的 `swap_readings`，读到后不再查询；没有读到的，换电当天每小时、之后每天再查，14 天后放弃。当月的每日里程每天更新一次。
 - 以前的行程：从当月往前逐月列出，连续 6 个月没有行程就停，每个月读完后不再读（当月和刚结束的月份除外）。月报同样往前读，刚结束的月份还是空的时每天再读一次，直到月末后 15 天，用来补行程列表里没有的更早月份的每日里程。没有换电的车也读。
 - 行程电耗：每段行程都打开，先是近 90 天和每次升级前后 30 天里 5 km 以上的，再是其余的，都从新到旧。连续两次都打不开、而别的能打开的一段记为没有；一连三段都打不开时停下，一天后再读。每约 1 公里一小段，按平均速度归入每档 20 km/h，只保存各档的里程和度数。结果存在 `trip_energy`，每段只打开一次；早先版本打开过、没有存起止电量的会再打开一次。当月的行程列表每 6 小时更新一次。
 - 以前的充电：后一段行程开始时的电量比前一段结束时高 3% 以上，中间没有换电、没有本应用记录的充电，就算充过一次，度数是两边剩余度数的差。读取时现算，不写进 `energy_sessions`。
 - 电池容量：剩余度数除以电量，电量 50% 以上时才用，按每次换电和每个月取中位数，存在 `vehicle_documents` 的 `measured_capacity`。变化超过 0.5 度时重算本应用记录的行程和充电。
-- 每秒最多一次，每轮最多 60 次，有没读完的就接着下一轮，读完后每 10 分钟看一次。每轮先读各车的维保费用、换电、月报和行程列表，再逐段打开行程，新的订单因此不用等。中途断网一分钟后接着读，一开始就连不上或登录失效时约 10 分钟后重试，蔚来拒绝某辆车时一天后再试。已暂停记录的车不查询。
+- 每次请求前停 0.3 秒，每轮最多 60 次，有没读完的就接着下一轮，读完后每 10 分钟看一次。每轮先读各车的维保费用、换电、月报和行程列表，再逐段打开行程，新的订单因此不用等。停 0.3 秒时被蔚来拒绝或连不上，就当作请求太快：不记为没有，一分钟后从原处接着读，之后 300 次请求每次停 1 秒。放慢后中途断网也是一分钟后接着读，一开始就连不上或登录失效时约 10 分钟后重试，蔚来拒绝某辆车时一天后再试。已暂停记录的车不查询。
 
 ### 3.7.5 各省油价（crates/nio-mated/src/fuel_prices.rs）
 
@@ -258,7 +258,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
   - `orders/{订单号}`：`data[]` 中 `key` 为 `report` 的一块，取 `value.charge_datas[]` 的 `total`（实付）和 `sub_order`（子订单号）。
   - `repair/maintenance-requirements-detail/{子订单号}/new`：取 `charge_detail` 的 `derate_amount`（权益抵扣）和 `coupon_deduction_amount`（卡券抵扣），`total` = 工时 + 物料 − 抵扣。
 - 同一服务还有修改、取消订单、确认维修和付款等接口，登录授权只允许用于上面两个 GET。
-- 只读已完成的订单，读到后不再查询；没有金额的每天再试一次，最多 14 次。先于换电和行程读取，共用每秒一次、每轮 60 次的上限。结果存在 `vehicle_documents` 的 `maintenance_bills`，车主填写的存在 `maintenance_costs`，后者优先。
+- 只读已完成的订单，读到后不再查询；没有金额的每天再试一次，最多 14 次。先于换电和行程读取，共用同样的间隔和每轮 60 次的上限。结果存在 `vehicle_documents` 的 `maintenance_bills`，车主填写的存在 `maintenance_costs`，后者优先。
 
 ### 3.7.7 行程的海拔（crates/nio-mated/src/terrain.rs）
 

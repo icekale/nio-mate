@@ -1,6 +1,10 @@
 //! Charges that this app did not see: from before it was installed, or while it was off. The battery
 //! held more when a trip began than when the one before it ended, and no swap explains it. When and
 //! how often the car was plugged in between the two is unknown, as are the place and the price.
+//!
+//! The same readings show what the car used: on the trips, and while it was parked between them.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use nio_core::energy::round2;
 use nio_core::{
@@ -9,7 +13,7 @@ use nio_core::{
 };
 use rusqlite::params;
 
-use crate::swap_readings::Charge;
+use crate::swap_readings::{Charge, DayUse};
 use crate::trip_energy::{TripReading, UNREAD};
 use crate::{Result, Store};
 
@@ -25,6 +29,10 @@ struct Trip {
     id: String,
     start_at: i64,
     end_at: i64,
+    km: f64,
+    /// What NIO says it took; `None` when the trip could not be opened.
+    kwh: Option<f64>,
+    unread: bool,
     /// Both unknown until the trip has been opened.
     start: Option<Charge>,
     end: Option<Charge>,
@@ -51,18 +59,14 @@ impl Store {
         Ok(first.map(|at| local_day_key(at, SHANGHAI_OFFSET_MS)))
     }
 
-    /// Oldest first.
-    pub fn earlier_charges(
-        &self,
-        profile: &str,
-        vehicle_id: &str,
-    ) -> Result<Vec<EnergySessionRecord>> {
+    /// The trips, oldest first, and whether a charge or a swap is known to have followed each of them.
+    fn trips_and_refills(&self, profile: &str, vehicle_id: &str) -> Result<(Vec<Trip>, Vec<bool>)> {
         let scope = params![profile, vehicle_id];
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT trip_id, start_at, end_at, json_object('start', reading -> '$.start',
-                    'end', reading -> '$.end') FROM trip_energy
-             WHERE profile = ?1 AND vehicle_id = ?2 ORDER BY start_at",
-        )?;
+                    'end', reading -> '$.end'), distance_km, reading ->> '$.kwh', {UNREAD}
+             FROM trip_energy WHERE profile = ?1 AND vehicle_id = ?2 ORDER BY start_at"
+        ))?;
         let trips = stmt
             .query_map(scope, |row| {
                 let reading: String = row.get(3)?;
@@ -71,6 +75,9 @@ impl Store {
                     id: row.get(0)?,
                     start_at: row.get(1)?,
                     end_at: row.get(2)?,
+                    km: row.get(4)?,
+                    kwh: row.get(5)?,
+                    unread: row.get(6)?,
                     start: reading.start,
                     end: reading.end,
                 })
@@ -84,7 +91,6 @@ impl Store {
             .query_map(scope, |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect::<rusqlite::Result<Vec<(bool, i64, i64)>>>()?;
 
-        // Whether something is known to have happened after each trip.
         let mut explained = vec![false; trips.len()];
         for (swap, from, to) in known {
             // The trips that began before it was over; the last one of them can still have been running.
@@ -106,6 +112,54 @@ impl Store {
             }
         }
 
+        Ok((trips, explained))
+    }
+
+    /// Everything the car used on each day, also while parked. What it lost while it stood around a
+    /// charge or a swap does not show. NIO's monthly report has these numbers as well, but on some
+    /// days it is far more than the battery lost, mostly around a charge; so it only counts for the
+    /// months whose trips have not all been read.
+    pub(crate) fn days_used(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+    ) -> Result<BTreeMap<String, DayUse>> {
+        let (trips, explained) = self.trips_and_refills(profile, vehicle_id)?;
+        let day = |at: i64| local_day_key(at, SHANGHAI_OFFSET_MS);
+        let mut used: BTreeMap<String, DayUse> = BTreeMap::new();
+        for trip in &trips {
+            let levels = trip.start.zip(trip.end).map(|(from, to)| from.kwh - to.kwh);
+            if let Some(kwh) = levels.or(trip.kwh.filter(|kwh| *kwh > 0.0)) {
+                let entry = used.entry(day(trip.start_at)).or_default();
+                (entry.km, entry.kwh) = (entry.km + trip.km, entry.kwh + kwh);
+            }
+        }
+        for (pair, explained) in trips.windows(2).zip(explained) {
+            let (Some(from), Some(to)) = (pair[0].end, pair[1].start) else {
+                continue;
+            };
+            if !explained && to.soc - from.soc < MIN_GAIN {
+                used.entry(day(pair[0].end_at)).or_default().kwh += from.kwh - to.kwh;
+            }
+        }
+        let month = |day: &str| day[..7].to_string();
+        let unread = trips.iter().filter(|trip| trip.unread);
+        let unread: BTreeSet<String> = unread.map(|trip| month(&day(trip.start_at))).collect();
+        used.retain(|day, _| !unread.contains(&month(day)));
+        let read: BTreeSet<String> = used.keys().map(|day| month(day)).collect();
+        let report = self.swap_readings(profile, vehicle_id)?.months;
+        let report = report.into_values().flat_map(|month| month.days);
+        used.extend(report.filter(|(day, _)| !read.contains(&month(day))));
+        Ok(used)
+    }
+
+    /// Oldest first.
+    pub fn earlier_charges(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+    ) -> Result<Vec<EnergySessionRecord>> {
+        let (trips, explained) = self.trips_and_refills(profile, vehicle_id)?;
         let charges = trips
             .windows(2)
             .zip(explained)
