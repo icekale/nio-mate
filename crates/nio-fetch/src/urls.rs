@@ -1,9 +1,11 @@
 use md5::{Digest, Md5};
 use url::Url;
 
+/** The app the login was made for; the status pack is refused without it. */
+pub const LOGIN_APP_ID: &str = "1100518";
 pub const APP_VERSION: &str = "6.9.0";
 pub const SIGN_SECRET_SUFFIX: &str = "2bc9b00fdcf8f7ded6d77afdd7077e79";
-pub const VEHICLE_FIELDS: [&str; 13] = [
+pub const VEHICLE_FIELDS: [&str; 17] = [
     "offcar_mode_status",
     "special",
     "connection",
@@ -17,6 +19,11 @@ pub const VEHICLE_FIELDS: [&str; 13] = [
     "light_status",
     "tyre",
     "fota",
+    // Sections the widget used to supply; the status pack leaves them out unless asked.
+    "heating",
+    "maintain",
+    "lv_batt",
+    "frdg",
 ];
 
 pub fn md5_hex(input: &str) -> String {
@@ -41,6 +48,10 @@ pub fn vehicle_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
         for field in VEHICLE_FIELDS {
             query.append_pair("field", field);
         }
+        // NIO answers `origin_app_id mismatch` unless the request names the app the login
+        // came from, and falls back to the widget, which has no tyre readings.
+        query.append_pair("origin_app_id", LOGIN_APP_ID);
+        query.append_pair("token_app_id", LOGIN_APP_ID);
     }
     Ok(url)
 }
