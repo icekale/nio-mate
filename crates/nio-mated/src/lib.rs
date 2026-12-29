@@ -250,6 +250,7 @@ async fn run_work(config: DaemonConfig, state: Arc<AppState>, client: Option<Arc
             None => std::future::pending().await,
         }
         cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+        workspace::triggers().wake();
         if let Some(task) = task {
             task.abort();
             let _ = task.await;

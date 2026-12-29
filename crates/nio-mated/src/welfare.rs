@@ -2729,6 +2729,7 @@ pub fn wake_welfare() {
         pending.push_back(crate::workspace::PendingWelfare { seq });
     }
     flags.welfare.store(true, Ordering::SeqCst);
+    flags.wake();
 }
 
 // ---------------------------------------------------------------- run
@@ -3395,6 +3396,7 @@ pub async fn trigger_welfare(job: WelfareJob) -> FlightResult {
             pending.push_back(crate::workspace::PendingWelfare { seq });
         }
         flags.welfare.store(true, Ordering::SeqCst);
+        flags.wake();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
         loop {
             if flags.welfare_done_seq.load(Ordering::SeqCst) >= seq {

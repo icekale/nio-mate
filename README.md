@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.5.2-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.6.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -236,11 +236,12 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.6.0
 
 - **NIO Radio（Mac）**：在菜单栏面板和桌面上听 NIO Radio，不用登录，收起面板后继续播放。默认关闭，在「设置 → 同步与设置 → 菜单栏显示」或菜单栏图标的右键菜单里打开。
 - **NIO Radio 小组件（Mac）**：和车辆小组件分开，有封面、进度和节目单，点哪条就放哪条，随机补进来的老歌不列出；不需要节目单时可以收起，只留播放器。点封面打开完整版。
-- **空闲时更省电（Mac）**：有新读数时由应用通知窗口，窗口不再每 0.3 秒查询一次。
+- **空闲时更省电（Mac）**：有新读数时由应用通知窗口，窗口不再每 0.3 秒查询一次；没打开过的菜单栏面板不再让系统一直刷新画面。
+- **后台服务更省电**：Mac 版和 Docker 版的定时任务到点才醒，不再每秒重读设置文件；点了刷新、签到或保存设置仍会立即开始。
 
 ### v2.5.2
 

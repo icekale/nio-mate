@@ -167,10 +167,6 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     let Some(state) = app.try_state::<std::sync::Arc<AppState>>() else {
         return;
     };
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.show();
-        let _ = main.unminimize();
-        let _ = main.set_focus();
-    }
+    crate::show_main_window(app);
     state.send_command(command);
 }

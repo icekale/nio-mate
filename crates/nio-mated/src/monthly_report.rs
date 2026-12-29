@@ -256,6 +256,7 @@ pub(crate) async fn run(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<
             if tick(&job, orders_at, &mut progress, current_timestamp()).await {
                 let flags = crate::workspace::triggers();
                 flags.change.store(true, Ordering::SeqCst);
+                flags.wake();
             }
         }
         tokio::time::sleep(Duration::from_secs(60)).await;

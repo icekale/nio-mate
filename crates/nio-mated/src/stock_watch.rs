@@ -1152,6 +1152,7 @@ pub fn trigger_stock_watch(
                 });
             }
             flags.stock_watch.store(true, Ordering::SeqCst);
+            flags.wake();
             let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
             loop {
                 if flags.stock_watch_done_seq.load(Ordering::SeqCst) >= seq {

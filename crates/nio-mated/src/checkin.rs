@@ -1292,6 +1292,7 @@ pub async fn trigger_checkin(job: CheckinJob) -> FlightResult {
             pending.push_back(crate::workspace::PendingCheckin { seq, submit });
         }
         flags.checkin.store(true, Ordering::SeqCst);
+        flags.wake();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
         loop {
             if flags.checkin_done_seq.load(Ordering::SeqCst) >= seq {

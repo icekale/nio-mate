@@ -214,6 +214,7 @@ fn monitor_work_areas(app: &tauri::AppHandle) -> Vec<window_state::WorkArea> {
 
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        tray::end_unseen(app, &window);
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
@@ -421,6 +422,11 @@ fn main() {
 
             let start_hidden = std::env::args().any(|arg| arg == "--hidden");
             create_main_window(&handle, &state, !start_hidden)?;
+            for label in ["panel", "main"] {
+                if let Some(window) = handle.get_webview_window(label) {
+                    tray::show_once_unseen(&handle, &window);
+                }
+            }
 
             let show_handle = handle.clone();
             single_instance::listen(listener, move || show_main_window(&show_handle));
