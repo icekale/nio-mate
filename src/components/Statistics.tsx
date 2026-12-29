@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  combineStatistics, groupPlaces, inPeriod, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type VehicleEntry,
+  combineStatistics, driveSummary, groupPlaces, inPeriod, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type VehicleEntry,
 } from "../lib/statistics";
 import { costReview, fuelSavings } from "../lib/cost";
 import { fixedPerKm } from "../lib/fixed-costs";
@@ -38,6 +38,7 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
   const review = useMemo(() => costReview(stats, period, today), [stats, period, today]);
   const fixed = useMemo(() => fixedPerKm(shown.map(vehicle => vehicle.statistics), today), [shown, today]);
   const savings = useMemo(() => fuelSavings(shown, period, today), [shown, period, today]);
+  const drives = useMemo(() => driveSummary(shown.map(vehicle => vehicle.statistics), period, today), [shown, period, today]);
   const current = vehicles.find(vehicle => vehicle.selected);
   const places = useMemo(() => groupPlaces(stats.bills.filter(bill => inPeriod(bill.day, period))), [stats, period]);
   const scope = vehicles.length > 1 && <div className="timeline-filters-row" role="group" aria-label="统计车辆">
@@ -107,6 +108,15 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
       {total.driveDistanceKm > 0 && <ColumnChart title="行驶里程（km）" labels={labels} format={km} series={[
         { name: "里程", tone: "drive", values: buckets.map(row => row.driveDistanceKm) },
       ]} />}
+      {drives && <section className="stat-chart">
+        <h2>驾驶概况</h2>
+        <dl className="stat-tiles plain">
+          <div><dt>一次通常开</dt><dd>{number(drives.typicalKm, 1)} km</dd><dd className="stat-note">所有行程的中位数，一半比它短</dd></div>
+          <div><dt>最远一次</dt><dd>{km(drives.longestKm)}</dd></div>
+          <div><dt>平均每天</dt><dd>{number(drives.perDayKm, 1)} km</dd><dd className="stat-note">没开车的日子也算</dd></div>
+          {drives.perYearKm !== null && <div><dt>折算一年</dt><dd>{km(drives.perYearKm)}</dd><dd className="stat-note">按平均每天的里程</dd></div>}
+        </dl>
+      </section>}
       {places.length > 0 && <Places places={places} />}
     </div>
     {shown.length > 1 && <section className="stat-chart stat-vehicles">

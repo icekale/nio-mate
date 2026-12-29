@@ -6,6 +6,7 @@ use rusqlite::params;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+use crate::earlier_charges::StandingMonth;
 use crate::{Result, Store};
 
 /// Below this the reported range is too coarse to scale up to a full battery.
@@ -20,6 +21,8 @@ const MIN_MEASURED_SOC: f64 = 50.0;
 const LEAD_MS: i64 = 60 * DAY_MS;
 /// Smaller changes are not worth working everything out again.
 const SAME_KWH: f64 = 0.5;
+/// A month needs this many readings to stand for the battery; every trip gives up to two.
+const MIN_READINGS: usize = 10;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,10 +35,25 @@ pub struct BatteryDay {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CapacityMonth {
+    pub month: String,
+    /// What the battery would hold at 100 %, the median of the month.
+    pub kwh: f64,
+    /// Driven with this battery by the end of the month, as far back as NIO's trips reach.
+    pub km: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BatteryHistory {
     pub days: Vec<BatteryDay>,
     /// Minutes spent at 0–10 %, 10–20 % and so on.
     pub dwell_minutes: [i64; 10],
+    /// When the battery in the car now was put in; `None` for one that was never swapped.
+    pub swapped_at: Option<i64>,
+    /// Of that battery only: another one does not say how this one ages.
+    pub capacity: Vec<CapacityMonth>,
+    pub standing: Vec<StandingMonth>,
 }
 
 fn median(mut values: Vec<f64>) -> Option<f64> {
@@ -129,6 +147,47 @@ impl Store {
         Ok(())
     }
 
+    /// The months of the battery that was put in at `swapped_at`, oldest first.
+    fn capacity_by_month(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        swapped_at: Option<i64>,
+    ) -> Result<Vec<CapacityMonth>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT start_at, distance_km,
+                    reading ->> '$.start.soc', reading ->> '$.start.kwh',
+                    reading ->> '$.end.soc', reading ->> '$.end.kwh'
+             FROM trip_energy
+             WHERE profile = ?1 AND vehicle_id = ?2 AND start_at >= ?3 ORDER BY start_at",
+        )?;
+        let mut rows = stmt.query(params![profile, vehicle_id, swapped_at.unwrap_or(0)])?;
+        let mut months: BTreeMap<String, (f64, Vec<f64>)> = BTreeMap::new();
+        let mut driven = 0.0;
+        while let Some(row) = rows.next()? {
+            driven += row.get::<_, f64>(1)?;
+            let day = local_day_key(row.get(0)?, SHANGHAI_OFFSET_MS);
+            let (km, full) = months.entry(day[..7].to_string()).or_default();
+            *km = driven;
+            for at in [2, 4] {
+                if let (Some(soc @ MIN_MEASURED_SOC..), Some(kwh)) =
+                    (row.get(at)?, row.get::<_, Option<f64>>(at + 1)?)
+                {
+                    full.push(kwh / soc * 100.0);
+                }
+            }
+        }
+        Ok(months
+            .into_iter()
+            .filter(|(_, (_, full))| full.len() >= MIN_READINGS)
+            .filter_map(|(month, (km, full))| {
+                let kwh = round2(median(full)?);
+                let km = round2(km);
+                Some(CapacityMonth { month, kwh, km })
+            })
+            .collect())
+    }
+
     pub fn battery_history(&self, profile: &str, vehicle_id: &str) -> Result<BatteryHistory> {
         let positions = self.read_positions(profile, vehicle_id)?;
         let mut days: BTreeMap<String, (Vec<f64>, Option<f64>)> = BTreeMap::new();
@@ -150,6 +209,12 @@ impl Store {
                 dwell[((soc / 10.0) as usize).min(9)] += gap;
             }
         }
+        let swapped_at: Option<i64> = self.conn.query_row(
+            "SELECT MAX(start_at) FROM energy_sessions
+             WHERE profile = ?1 AND vehicle_id = ?2 AND kind = 'swap'",
+            params![profile, vehicle_id],
+            |row| row.get(0),
+        )?;
         Ok(BatteryHistory {
             days: days
                 .into_iter()
@@ -160,6 +225,9 @@ impl Store {
                 })
                 .collect(),
             dwell_minutes: dwell.map(|ms| ms / 60_000),
+            swapped_at,
+            capacity: self.capacity_by_month(profile, vehicle_id, swapped_at)?,
+            standing: self.standing_loss(profile, vehicle_id)?,
         })
     }
 }

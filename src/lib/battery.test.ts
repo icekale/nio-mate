@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { batteryChange, chargeHabits, dwellAdvice, rangeAt, realRange } from "./battery";
+import { batteryChange, chargeHabits, dwellAdvice, rangeAt, realRange, standingLoss } from "./battery";
 import type { DriveRecord, EnergySessionRecord } from "./timeline";
 
 const drive = (km: number, used: number, temperature: number | null) =>
@@ -38,4 +38,13 @@ test("charging advice depends on the kind of battery", () => {
   assert.match(dwellAdvice(high, true), /可以放心充满/);
   assert.match(dwellAdvice([0, 0, 0, 0, 0, 50, 50, 0, 0, 0], true), /每周充满一次/);
   assert.match(dwellAdvice([15, 15, 0, 0, 0, 0, 70, 0, 0, 0], true), /低于 20%/);
+});
+
+test("standing loss is weighted by time and leaves out months with few stays", () => {
+  const month = (name: string, stays: number, hours: number, lostSoc: number) => ({ month: name, stays, hours, lostSoc });
+  const rows = [month("2025-03", 20, 240, 50), month("2025-04", 10, 240, 5), month("2026-02", 4, 48, 20), month("2026-03", 30, 720, 60)];
+  const loss = standingLoss(rows, "2026-03-20")!;
+  assert.deepEqual(loss.months.map(row => [row.month, row.perDay]), [["2025-04", 0.5], ["2026-03", 2]]);
+  assert.equal(loss.average, 1.625);
+  assert.equal(standingLoss(rows.slice(2, 3), "2026-03-20"), null);
 });

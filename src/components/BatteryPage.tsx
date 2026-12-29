@@ -1,5 +1,5 @@
 import { speedBands, type TripEnergies } from "../../apps/web/modules/core.js";
-import { batteryChange, chargeHabits, dwellAdvice, getJson, rangeAt, realRange, type BatteryHistory } from "../lib/battery";
+import { batteryChange, chargeHabits, dwellAdvice, getJson, rangeAt, realRange, standingLoss, type BatteryHistory } from "../lib/battery";
 import { mapCoordsFromGcj02 } from "../lib/gcj02";
 import { reachablePlaces, type PlaceHistory } from "../lib/places";
 import { fetchVehicleData } from "../lib/storage";
@@ -12,6 +12,8 @@ const RECENT = 90 * 86_400_000;
 const SHOWN_PLACES = 8;
 const number = (value: number, digits = 0) => value.toLocaleString("zh-CN", { maximumFractionDigits: digits });
 const km = (value: number) => `${number(value)} km`;
+const monthName = (month: string) => `${month.slice(0, 4)} 年 ${Number(month.slice(5, 7))} 月`;
+const dayName = (day: string) => `${monthName(day)} ${Number(day.slice(8))} 日`;
 const percent = (value: number | null) => value === null ? "—" : `${number(value)}%`;
 
 async function load() {
@@ -47,6 +49,9 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
   const swaps = sessions.filter(row => row.kind === "swap").map(row => shanghaiToday(row.startAt));
   const days = battery.days.filter(row => row.fullRangeKm !== null);
   const change = batteryChange(battery.days, swaps);
+  const capacity = battery.capacity ?? [];
+  const [oldest, newest] = [capacity[0], capacity[capacity.length - 1]];
+  const standing = standingLoss(battery.standing ?? [], shanghaiToday());
   const habits = chargeHabits(sessions);
   const dwell = battery.dwellMinutes.reduce((sum, minutes) => sum + minutes, 0);
 
@@ -74,8 +79,17 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
           <span>{place.name ?? place.address ?? "未命名地点"}</span>
           <small>{measured ? "" : "约 "}{km(distance)}{measured ? "" : "（按直线估算）"} · {oneWay < 0 ? "电量不够到达" : `单程剩 ${Math.round(oneWay)}% · 往返${roundTrip < 0 ? "电量不够" : `剩 ${Math.round(roundTrip)}%`}`}</small></li>)}</ol>
       </section>}
-      <section className="stat-chart">
+      {capacity.length > 1 && <section className="stat-chart">
         <h2>电池健康</h2>
+        <p className="battery-change"><strong>{number(newest.kwh, 1)} 度</strong><span className="stat-note">
+          {monthName(newest.month)}满电能存的电；{monthName(oldest.month)}为 {number(oldest.kwh, 1)} 度，{Math.abs(newest.kwh / oldest.kwh - 1) < 0.005 ? "基本没有变化"
+            : `${newest.kwh > oldest.kwh ? "增加" : "减少"} ${number(Math.abs(newest.kwh / oldest.kwh - 1) * 100, 1)}%`}</span></p>
+        <LineChart title="满电能存的电" format={value => `${number(value, 1)} 度`}
+          points={capacity.map(row => ({ label: `${row.month} · ${km(row.km)}`, value: row.kwh }))} />
+        <p className="stat-note">{battery.swappedAt ? `只看 ${dayName(shanghaiToday(battery.swappedAt))}换上的这块电池，以前的在「换电档案」。` : ""}按每次行程前后的电量和度数推算，里程是用这块电池开过的。车辆自己的估算会上下浮动一两度，看长期的走向。</p>
+      </section>}
+      <section className="stat-chart">
+        <h2>{capacity.length > 1 ? "满电标准续航" : "电池健康"}</h2>
         {change ? <p className="battery-change"><strong>{km(change.last)}</strong><span className="stat-note">
           最近一周的满电标准续航；{change.since} 时为 {km(change.first)}，{Math.abs(change.last / change.first - 1) < 0.005 ? "基本没有变化"
             : `${change.last > change.first ? "增加" : "减少"} ${number(Math.abs(change.last / change.first - 1) * 100, 1)}%`}</span></p>
@@ -83,6 +97,15 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
         {days.length > 1 && <LineChart title="满电标准续航" format={km} marks={swaps} markLabel="换电"
           points={days.map(row => ({ label: row.day, value: row.fullRangeKm! }))} />}
       </section>
+      {standing && <section className="stat-chart">
+        <h2>停车掉电</h2>
+        <p className="battery-change"><strong>每天 {number(standing.average, 2)}%</strong><span className="stat-note">近 12 个月平均，停 10 天约掉 {number(standing.average * 10)}%</span></p>
+        <Bars rows={standing.months.map(row => ({
+          label: row.month, value: `${number(row.perDay, 2)}% · ${row.stays} 次`,
+          share: row.perDay / Math.max(...standing.months.map(other => other.perDay), 0.01),
+        })).reverse()} />
+        <p className="stat-note">只算停 6 小时以上、中间没有充电和换电的停车。守卫模式、远程开空调等用掉的电也在里面。停车不到 10 次的月份不列。</p>
+      </section>}
       {speeds.length > 1 && <section className="stat-chart">
         <h2>车速和电耗</h2>
         <p className="stat-note">近 90 天，每百公里几度。</p>
