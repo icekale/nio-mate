@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { costReview } from "./cost";
+import { costReview, fuelSavings } from "./cost";
 import { fixedCostBetween, fixedPerKm, type FixedCost, type FixedCosts } from "./fixed-costs";
-import { combineStatistics, periodStatistics, statisticsYears, type MonthStatistics } from "./statistics";
+import { combineStatistics, periodStatistics, statisticsYears, type DayStatistics, type MonthStatistics } from "./statistics";
 
 const cost = (extra: Partial<FixedCost>): FixedCost => ({ kind: "battery", name: "", amount: 700, per: "month", from: "2024-03-15", to: null, ...extra });
 const month = (name: string, odometerEndKm: number | null) => ({
@@ -51,4 +51,26 @@ test("每公里固定支出从提车算起，后来才开始填的项目会指�
   near(result.perKm, (700 * 12 + 1810) / 10_000);
   assert.deepEqual([result.km, result.cars, result.late], [10_000, 1, [{ kind: "insurance", from: "2026-01-01" }]]);
   assert.equal(fixedPerKm([car(10_000, { pickedUp: null, costs })], "2026-06-30"), null);
+});
+
+test("省下的油费只比较有行程记录之后的里程和补能，几辆车可以合计", () => {
+  const trip = (day: string, driveDistanceKm: number) => ({ day, driveCount: 1, driveDistanceKm }) as DayStatistics;
+  const bill = (day: string, price: number | null) => ({ day, kind: "charge", place: null, cost: price }) as const;
+  const fuel = { litersPer100Km: 8, pricePerLiter: 7.5 };
+  const one = {
+    ...car(10_000, { pickedUp: null, costs: [cost({ from: "2026-01-01" })], fuel }),
+    days: [trip("2026-06-10", 200), trip("2026-06-20", 400)],
+    // 第一次行程之前的补能没有对应的里程
+    bills: [bill("2026-06-01", 90), bill("2026-06-10", 30), bill("2026-06-21", 70), bill("2026-06-25", null)],
+  };
+  const all = fuelSavings([one], null, "2026-06-30")!;
+  assert.deepEqual([all.from, all.km, Math.round(all.fuel), all.energy, all.missing, all.steady], ["2026-06-10", 600, 360, 100, 1, true]);
+  near(all.rent, 700 * 21 / 30);
+  const week = fuelSavings([one], { first: "2026-06-18", last: "2026-06-24" }, "2026-06-30")!;
+  assert.deepEqual([week.from, week.km, Math.round(week.fuel), week.energy, week.steady], ["2026-06-20", 400, 240, 70, false]);
+
+  const other = { ...one, fixedCosts: { ...one.fixedCosts!, costs: [], fuel: { litersPer100Km: 10, pricePerLiter: 7.5 } } };
+  const both = fuelSavings([one, other, { ...one, fixedCosts: { ...one.fixedCosts!, fuel: null } }], null, "2026-06-30")!;
+  assert.deepEqual([both.cars, both.km, Math.round(both.fuel), both.energy, both.steady], [2, 1200, 810, 200, true]);
+  assert.equal(fuelSavings([car(10_000, { pickedUp: null, costs: [], fuel })], null, "2026-06-30"), null);
 });

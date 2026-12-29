@@ -15,7 +15,11 @@ export interface FixedCost {
   to: string | null;
 }
 
-export interface FixedCosts { pickedUp: string | null; costs: FixedCost[] }
+/** 用来对比的油车 */
+export interface Fuel { litersPer100Km: number; pricePerLiter: number }
+
+/** `fuel` 没有填写时为 null，旧版服务器没有这一项 */
+export interface FixedCosts { pickedUp: string | null; costs: FixedCost[]; fuel?: Fuel | null }
 
 export const KIND_NAMES: Record<FixedCost["kind"], string> = { battery: "电池租金", insurance: "保险", other: "其他固定支出" };
 

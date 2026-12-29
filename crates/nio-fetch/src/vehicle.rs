@@ -226,6 +226,17 @@ pub fn matches_vehicle(payload: &Value, expected: &str, require_id: bool) -> boo
     (!require_id || !ids.is_empty()) && ids.iter().all(|id| *id == expected)
 }
 
+/// Cars report vehicle state 4 both while their battery is swapped and while they install new
+/// software. `fota_status` tells them apart: 3 is about to install, 4 is installing.
+pub fn is_upgrading(payload: &Value) -> bool {
+    let read = |block: &str, key: &str| {
+        let status = status_of(payload)?;
+        num(status.get(block)?.get(key))
+    };
+    read("exterior_status", "vehicle_state") == Some(4.0)
+        && matches!(read("fota_status", "fota_status"), Some(3.0 | 4.0))
+}
+
 pub fn snapshot_from_payload(payload: &Value) -> Result<VehicleSnapshot, String> {
     let status =
         status_of(payload).ok_or_else(|| "车辆数据缺少 soc_status，无法显示电量".to_string())?;
@@ -280,7 +291,12 @@ pub fn snapshot_from_payload(payload: &Value) -> Result<VehicleSnapshot, String>
         outside_temp: hvac
             .and_then(|h| num(h.get("outside_temperature")))
             .unwrap_or(0.0),
-        vehicle_state: exterior.and_then(|e| num(e.get("vehicle_state"))),
+        // Installing software is no swap: the car stands.
+        vehicle_state: if is_upgrading(payload) {
+            Some(2.0)
+        } else {
+            exterior.and_then(|e| num(e.get("vehicle_state")))
+        },
     })
 }
 

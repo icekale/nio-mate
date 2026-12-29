@@ -49,6 +49,39 @@ impl Store {
         Ok(())
     }
 
+    /// A car installing new software reports the state of a swap, and earlier versions stored it as
+    /// one. Corrects the samples whose raw snapshot is still there, and removes the swaps made of
+    /// them unless the owner entered something. Returns the number of samples corrected.
+    pub fn separate_upgrades_from_swaps(&self) -> Result<usize> {
+        let tx = self.conn.unchecked_transaction()?;
+        // The rule of `is_upgrading` in `nio-fetch`.
+        let corrected = tx.execute(
+            "UPDATE positions SET vehicle_state = 2 FROM vehicle_snapshots s
+             WHERE positions.vehicle_state = 4
+               AND s.profile = positions.profile AND s.vehicle_id = positions.vehicle_id
+               AND s.sampled_at = positions.sampled_at
+               AND CASE WHEN json_valid(s.json)
+                   THEN json_extract(s.json, '$.data.status.fota_status.fota_status') IN (3, 4) END",
+            [],
+        )?;
+        if corrected > 0 {
+            let mistaken = "FROM energy_sessions
+                 WHERE kind = 'swap' AND source = 'positions'
+                   AND manual_cost IS NULL AND notes IS NULL
+                   AND EXISTS (SELECT 1 FROM positions p
+                       WHERE p.profile = energy_sessions.profile
+                         AND p.vehicle_id = energy_sessions.vehicle_id
+                         AND p.sampled_at = energy_sessions.start_at AND p.vehicle_state <> 4)";
+            tx.execute(
+                &format!("DELETE FROM energy_samples WHERE session_id IN (SELECT id {mistaken})"),
+                [],
+            )?;
+            tx.execute(&format!("DELETE {mistaken}"), [])?;
+        }
+        tx.commit()?;
+        Ok(corrected)
+    }
+
     /// The latest states, oldest first.
     pub fn vehicle_state_details(
         &self,

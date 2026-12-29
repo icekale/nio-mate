@@ -95,6 +95,7 @@ pub fn reading_from_payload(payload: &Value) -> Value {
         "minutesLeft": reading_number(battery.and_then(|b| b.get("estimate_charge_time"))),
         "mileage": reading_number(exterior.and_then(|e| e.get("mileage"))),
         "state": reading_number(exterior.and_then(|e| e.get("vehicle_state"))),
+        "upgrading": nio_fetch::is_upgrading(payload),
         "inside": reading_number(hvac.and_then(|h| h.get("temperature"))),
         "outside": reading_number(hvac.and_then(|h| h.get("outside_temperature"))),
         "climate": reading_flag(hvac.and_then(|h| h.get("air_conditioner_on"))),

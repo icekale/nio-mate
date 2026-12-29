@@ -76,7 +76,7 @@ function VehicleOverview({ car, data, account, navigate }: {
     <section className="vehicle-scene">
       <div className="vehicle-copy">
         <h2>{car?.name || "我的车辆"}</h2>
-        <p>{[exterior?.vehicle_state == null ? "" : vehicleStateLabel(exterior.vehicle_state, battery?.charge_state),
+        <p>{[exterior?.vehicle_state == null ? "" : vehicleStateLabel(exterior.vehicle_state, battery?.charge_state, status?.fota_status?.fota_status),
           lock === 1 ? "已锁车" : lock === 0 && !issues.length ? "未锁车" : ""].filter(Boolean).join(" · ")}</p>
         {car?.paused && <button className="issues paused" onClick={() => navigate("sync")}>
           <strong>已暂停记录</strong>

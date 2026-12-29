@@ -504,6 +504,7 @@ fn tray_car_reading(data_dir: &Path, id: &str) -> Value {
             "exterior_status",
             "door_status",
             "window_status",
+            "fota_status",
         ]
         .iter()
         .filter_map(|key| Some((key.to_string(), status.get(*key)?.clone())))

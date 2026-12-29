@@ -3,6 +3,8 @@ import { inPeriod, type EnergyBill, type Period, type VehicleStatistics } from "
 import { shanghaiToday } from "./usage";
 
 const DAY = 86_400_000;
+/** 里程太短时一两次补能就会左右结果 */
+const MIN_KM = 500;
 const daysBetween = (first: string, last: string) => (Date.parse(last) - Date.parse(first)) / DAY + 1;
 const sum = (bills: EnergyBill[]) => bills.reduce((total, bill) => total + (bill.cost ?? 0), 0);
 
@@ -20,6 +22,56 @@ export interface CostReview {
   highest: EnergyBill | null;
   /** 与等长的上一期相比；任一期不完整时为 null */
   change: { since: string; difference: number; percent: number } | null;
+}
+
+/** first–last 里从第一次行程那天起的里程和补能：更早的补能没有对应的里程 */
+function sinceFirstDrive(stats: VehicleStatistics, first: string, last: string) {
+  const driven = stats.days.filter(row => row.driveCount && row.day >= first && row.day <= last);
+  const from = driven[0]?.day ?? null;
+  return {
+    from, km: driven.reduce((sum, row) => sum + row.driveDistanceKm, 0),
+    bills: from === null ? [] : stats.bills.filter(bill => bill.day >= from && bill.day <= last),
+  };
+}
+
+export interface FuelSavings {
+  /** 几辆车时为最早的一天 */
+  from: string;
+  km: number;
+  /** 同样里程开油车的油费 */
+  fuel: number;
+  /** 同一段时间实际的补能花费 */
+  energy: number;
+  /** 没有费用记录、因而没有算进 `energy` 的补能次数 */
+  missing: number;
+  /** 同一段时间的电池租金，没有从省下的钱里扣 */
+  rent: number;
+  cars: number;
+  /** 里程够长，一两次补能不会左右结果 */
+  steady: boolean;
+}
+
+/** 与填写的油车相比；没填写或没有行程的车不算，都没有时为 null */
+export function fuelSavings(all: VehicleStatistics[], period: Period, today = shanghaiToday()): FuelSavings | null {
+  const span = typeof period === "string" ? { first: `${period}-01-01`, last: `${period}-12-31` } : period ?? { first: "", last: today };
+  const last = span.last < today ? span.last : today;
+  const cars = all.flatMap(stats => {
+    const { fuel, costs } = stats.fixedCosts ?? {};
+    const { from, km, bills } = sinceFirstDrive(stats, span.first, last);
+    if (!fuel || from === null || !km) return [];
+    return [{
+      from, km, energy: sum(bills), missing: bills.filter(bill => bill.cost === null).length,
+      fuel: km / 100 * fuel.litersPer100Km * fuel.pricePerLiter,
+      rent: fixedTotal((costs ?? []).filter(cost => cost.kind === "battery"), from, last),
+    }];
+  });
+  if (!cars.length) return null;
+  const total = (pick: (car: typeof cars[number]) => number) => cars.reduce((sum, car) => sum + pick(car), 0);
+  const km = total(car => car.km);
+  return {
+    from: cars.map(car => car.from).reduce((a, b) => a < b ? a : b), km, cars: cars.length, steady: km >= MIN_KM * cars.length,
+    fuel: total(car => car.fuel), energy: total(car => car.energy), missing: total(car => car.missing), rent: total(car => car.rent),
+  };
 }
 
 /** 一年（`2026`）、连续若干天或全部时间（null）的支出，固定支出按天分摊到今天；停车费只按月统计，若干天的支出里没有 */
@@ -54,10 +106,8 @@ export function costReview(stats: VehicleStatistics, period: Period, today = sha
   const earliest = [...priced.map(visit => visit.day), fixedStart(entered, from, to) ?? first].reduce((a, b) => a < b ? a : b, first);
   const days = daysBetween(earliest, last);
 
-  const driven = stats.days.filter(row => row.driveCount && row.day >= first && row.day <= last);
-  const km = driven.reduce((sum, row) => sum + row.driveDistanceKm, 0);
-  const meanwhile = driven.length ? bills.filter(bill => bill.day >= driven[0].day) : [];
-  const measurable = km >= 500 && meanwhile.length > 0 && meanwhile.every(bill => bill.cost !== null);
+  const { km, bills: meanwhile } = sinceFirstDrive(stats, first, last);
+  const measurable = km >= MIN_KM && meanwhile.length > 0 && meanwhile.every(bill => bill.cost !== null);
 
   let change: CostReview["change"] = null;
   if (year) {

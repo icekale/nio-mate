@@ -161,11 +161,11 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 
 - `VehicleResponse.data.status` 可能来自 RVS / widget，字段可能缺省；先经过 `src/lib/vehicle.ts#extractVehicleStatus` / `coerceVehicleStatus` 归一。
 - 规范化状态：`stateOfPosition({ vehicleState, chargeState })`（scripts/vehicle-log.ts 第 98-104 行）：
-  - `vehicle_state === 4` -> `"swap"`；
+  - `vehicle_state === 4` -> `"swap"`；安装新软件时蔚来也返回 4，此时 `fota_status` 为 3 或 4，按停车算；
   - 否则 `charge_state === 1`，或 `vehicle_state === 3` 且（`charging_power_w > 0` 或没有 `charge_state`）-> `"charging"`；
   - 否则 `vehicle_state === 1` -> `"driving"`；
   - 否则 `"parked"`。
-- `vehicle_state` 标签（仅供理解，payload 存数值）：0 未知、1 行驶中、2 已驻车、3 充电中、4 换电中（`vehicleStateLabel`）；`charge_state`：0 未充电、1 充电中、2 充电完成、3 充电故障（`chargeStateLabel`）。
+- `vehicle_state` 标签（仅供理解，payload 存数值）：0 未知、1 行驶中、2 已驻车、3 充电中、4 换电中，`fota_status` 为 3 或 4 时是升级中（`vehicleStateLabel`）；`charge_state`：0 未充电、1 充电中、2 充电完成、3 充电故障（`chargeStateLabel`）。
 
 ### 4.2 state 载荷
 
