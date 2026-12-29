@@ -830,6 +830,11 @@ pub(crate) fn parse_order_cost(order: &Value) -> Option<f64> {
     }
 }
 
+/// What the owner's benefits covered: NIO lists the price of such a swap, but charges nothing.
+pub(crate) fn swap_benefit(order: &Value) -> Option<f64> {
+    (order.get("isRight") == Some(&Value::Bool(true))).then(|| parse_order_cost(order))?
+}
+
 fn interval_gap(a_start: i64, a_end: i64, b_start: i64, b_end: i64) -> i64 {
     (a_start.max(b_start) - a_end.min(b_end)).max(0)
 }
@@ -1807,7 +1812,7 @@ impl Store {
                 Some(name)
             }
         });
-        let order_cost = parse_order_cost(raw);
+        let order_cost = swap_benefit(raw).map_or_else(|| parse_order_cost(raw), |_| Some(0.0));
         let id = format!("swap:{profile}:{vehicle_id}:{order_no}");
         let existing = load_session_by_id(&self.conn, profile, vehicle_id, &id)?;
         let existing_samples = match &existing {

@@ -63,3 +63,24 @@ fn one_station_keeps_one_place_however_it_is_spelled() {
     assert_eq!(unlocated(6), ["城北体育中心"]);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_swap_covered_by_benefits_costs_nothing_and_shows_what_it_saved() {
+    let dir = std::env::temp_dir().join(format!("nio-free-swaps-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
+    let mut free = swap("2", "万达广场", 8, "140.18");
+    free["isRight"] = json!(true);
+    free["payDesc"] = json!("¥ 140.18 + 车主权益支付");
+    let orders = [swap("1", "万达广场", 0, "90"), free];
+    store.record_orders_to_db("p", &orders, 1).unwrap();
+    store.sync_swap_orders_from_db("p", "a", 1).unwrap();
+
+    let archive = store.swap_archive("p", "a").unwrap();
+    let seen: Vec<_> = archive.swaps.iter().map(|s| (s.cost, s.saved)).collect();
+    assert_eq!(seen, [(Some(90.0), None), (Some(0.0), Some(140.18))]);
+    assert_eq!(archive.stations[0].cost, 90.0);
+    let bills = store.vehicle_statistics("p", "a", 2).unwrap().bills;
+    assert_eq!(bills.iter().filter_map(|bill| bill.cost).sum::<f64>(), 90.0);
+    std::fs::remove_dir_all(dir).unwrap();
+}

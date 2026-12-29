@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { shortStationName } from "./change";
-import { batteryStays, costOf, gapText, longTrips, swapBill, swapBills, usualGap, type Swap } from "./swap-archive";
+import { batteryStays, costOf, freeSwaps, gapText, longTrips, swapBill, swapBills, usualGap, type Swap } from "./swap-archive";
 
 const HOUR = 3600_000;
 const swaps = (...hours: number[]): Swap[] => hours.map(hour => ({ startAt: hour * HOUR, station: "站", cost: hour === 0 ? null : 90 }));
@@ -14,6 +14,14 @@ test("长途途中的连续换电算一趟，不影响平时的间隔", () => {
   assert.equal(costOf(all), 9 * 90);
   assert.equal(usualGap(swaps(5)), null);
   assert.deepEqual([gapText(20 * 60_000), gapText(5.9 * HOUR), gapText(53.4 * 24 * HOUR)], ["20 分钟", "6 小时", "53 天"]);
+});
+
+test("免费换电算出次数和省下的钱，没有原价的只算次数", () => {
+  const all = [{ cost: 90 }, { cost: 0, saved: 140.18 }, { cost: 0, saved: 82.89 }, { cost: 0, saved: null }, { cost: null }]
+    .map((swap, i) => ({ startAt: i * HOUR, station: "站", ...swap }));
+  const free = freeSwaps(all)!;
+  assert.deepEqual([free.count, free.saved.toFixed(2), free.unpriced, costOf(all)], [3, "223.07", 1, 90]);
+  assert.equal(freeSwaps(swaps(0, 1)), null);
 });
 
 test("站名去掉前后的“蔚来换电站”", () => {

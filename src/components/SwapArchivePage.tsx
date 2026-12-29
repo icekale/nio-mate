@@ -6,7 +6,7 @@ import { getJson } from "../lib/battery";
 import { gcj02ToWgs84 } from "../lib/gcj02";
 import { localFetch } from "../lib/local-api";
 import { MAP_TILES, mapPoint } from "../lib/map-tiles";
-import { batteryStays, costOf, gapText, isLocated, longTrips, swapBill, swapBills, usualGap, type LocatedStation, type Swap, type SwapArchive, type SwapStation } from "../lib/swap-archive";
+import { batteryStays, costOf, freeSwaps, gapText, isLocated, longTrips, swapBill, swapBills, usualGap, type LocatedStation, type Swap, type SwapArchive, type SwapStation } from "../lib/swap-archive";
 import { shanghaiToday } from "../lib/usage";
 import { useLoaded } from "./SimpleCharts";
 
@@ -97,6 +97,7 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
   const target = stations.find(station => station.name === placing);
   const gap = usualGap(swaps);
   const bills = swapBills(swaps, chargePrice);
+  const free = freeSwaps(swaps);
   const unpriced = swaps.filter(swap => swap.cost === null).length;
 
   const place = async (station: string, point: { lat: number; lng: number } | null) => {
@@ -119,6 +120,8 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
       <div><dt>换电</dt><dd>{swaps.length} 次</dd><dd className="stat-note">{dayName(swaps[0].startAt)}起</dd></div>
       <div><dt>去过的站</dt><dd>{stations.length} 座</dd></div>
       <div><dt>总花费</dt><dd>{money(costOf(swaps))}</dd>{unpriced > 0 && <dd className="stat-note">另有 {unpriced} 次没有费用记录</dd>}</div>
+      {free && <div><dt>免费换电</dt><dd>{free.count} 次</dd>
+        <dd className="stat-note">{[free.saved > 0 ? `省了 ${money(free.saved)}` : "", free.unpriced > 0 ? `${free.unpriced} 次订单里没有原价` : ""].filter(Boolean).join("，")}</dd></div>}
       <div><dt>通常间隔</dt><dd>{gap === null ? "—" : gapText(gap)}</dd><dd className="stat-note">不含长途途中的换电</dd></div>
       {bills && <div><dt>平均每度</dt><dd>{price(bills.perKwh)}</dd>
         <dd className="stat-note">{bills.extra === null ? `${bills.count} 次共 ${number(bills.kwh, 0)} 度` : `${bills.count} 次，比充电${bills.extra < 0 ? "少" : "多"}花 ${money(Math.abs(bills.extra))}`}</dd></div>}
@@ -185,13 +188,14 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
 
     <section className="stat-chart">
       <h2>换电时间线</h2>
-      {bills && <p className="stat-note">电量取自蔚来记录的前后两段行程，更早的行程蔚来已经没有。费用只算现金，用了车主权益的那次每度会偏低{chargePrice == null ? "" : `；充电按你设的电价每度 ${price(chargePrice)}，没有算充电损耗`}。</p>}
+      {bills && <p className="stat-note">电量取自蔚来记录的前后两段行程，更早的行程蔚来已经没有。费用只算现金，免费的几次不算每度的价钱{chargePrice == null ? "" : `；充电按你设的电价每度 ${price(chargePrice)}，没有算充电损耗`}。</p>}
       <ol className="swap-log">
         {(allSwaps ? log : log.slice(0, SHOWN)).map(swap => <li key={swap.startAt}>
           <time dateTime={new Date(swap.startAt).toISOString()}>{dayName(swap.startAt)}</time>
           <span>{swap.station ?? "未知站点"}</span>
-          <b>{swap.cost === null ? "—" : money(swap.cost)}</b>
+          <b>{swap.cost === null ? "—" : swap.cost === 0 ? "免费" : money(swap.cost)}</b>
           <small>{swap.gap === null ? "第一次换电" : `距上次 ${gapText(swap.gap)}`}</small>
+          {!!swap.saved && <p className="stat-note">用了车主权益，省了 {money(swap.saved)}</p>}
           <SwapFacts swap={swap} chargePrice={chargePrice} />
         </li>)}
       </ol>
