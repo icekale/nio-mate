@@ -44,12 +44,13 @@ export function heatLevel(value: number, max: number): number {
 
 const number = (value: number, digits = 0) => value.toLocaleString("zh-CN", { maximumFractionDigits: digits });
 const signed = (value: number, text: (value: number) => string) => (value > 0 ? "多 " : "少 ") + text(Math.abs(value));
-const active = (row: MonthStatistics) => row.driveCount + row.swapCount + row.chargeCount > 0;
+const active = (row: MonthStatistics) => row.driveDistanceKm > 0 || row.driveCount + row.swapCount + row.chargeCount > 0;
 
 export function dayText(row: DayStatistics | undefined): string {
   if (!row) return "没有记录";
   return [
-    row.driveCount ? `行驶 ${row.driveCount} 次、${number(row.driveDistanceKm, 1)} km` : "",
+    row.driveCount ? `行驶 ${row.driveCount} 次、${number(row.driveDistanceKm, 1)} km`
+      : row.driveDistanceKm ? `行驶 ${number(row.driveDistanceKm, 1)} km` : "",
     row.swapCount ? `换电 ${row.swapCount} 次` : "",
     row.chargeCount ? `充电 ${row.chargeCount} 次` : "",
     row.energyCost ? `补能 ¥${number(row.energyCost)}` : "",
@@ -85,7 +86,7 @@ export function comparedToDate(stats: VehicleStatistics, period: string | Span, 
   const change = (name: string, difference: number, text: (value: number) => string) =>
     name + (Math.round(difference) ? signed(Math.round(difference), text) : "持平");
   const parts: string[] = [];
-  if (covered(stats.days.find(row => row.driveCount > 0)?.day)) {
+  if (covered(stats.days.find(row => row.driveDistanceKm > 0)?.day)) {
     const [now, then] = both(stats.days).map(rows => rows.reduce((sum, row) => sum + row.driveDistanceKm, 0));
     parts.push(change("行驶", now - then, value => `${number(value)} km`));
   }
@@ -108,8 +109,10 @@ export function periodReview(stats: VehicleStatistics, period: string | Span, to
   const total = periodTotal(stats, period);
   if (!active(total)) return [];
   const lines: string[] = [];
-  if (total.driveCount) {
-    lines.push(`行驶 ${number(total.driveDistanceKm)} km，共 ${number(total.driveCount)} 次；最长一次 ${number(total.longestDriveKm, 1)} km。`);
+  if (total.driveDistanceKm) {
+    // 最早的几个月只有每天的里程，次数和最长一次只来自有单次记录的部分
+    lines.push(`行驶 ${number(total.driveDistanceKm)} km` + (total.driveCount
+      ? `，${total.driveUnlistedKm ? "有单次记录的" : "共"} ${number(total.driveCount)} 次；最长一次 ${number(total.longestDriveKm, 1)} km。` : "。"));
     const days = stats.days.filter(row => inPeriod(row.day, period));
     const top = days.reduce((best, row) => row.driveDistanceKm > best.driveDistanceKm ? row : best);
     lines.push(`开得最多的一天是 ${Number(top.day.slice(5, 7))} 月 ${Number(top.day.slice(8))} 日，${number(top.driveDistanceKm, 1)} km。`);
@@ -126,17 +129,22 @@ export function periodReview(stats: VehicleStatistics, period: string | Span, to
     const change = comparedToDate(stats, period, today);
     return change ? [...lines, change] : lines;
   }
-  const previous = periodTotal(stats, period.length === 7 ? shiftMonth(period, -1) : String(Number(period) - 1));
+  const before = period.length === 7 ? shiftMonth(period, -1) : String(Number(period) - 1);
+  const previous = periodTotal(stats, before);
   if (active(previous)) {
+    // 上一期的充电没有从头记录时，花费不能比较
+    const start = before + (period.length === 7 ? "-01" : "-01-01");
+    const priced = !(total.chargeCount + previous.chargeCount) || !stats.recordedSince || utc(stats.recordedSince) <= utc(start) + DAY;
     const swaps = total.swapCount - previous.swapCount;
-    const cost = Math.round(total.swapCost + total.chargeCost - previous.swapCost - previous.chargeCost);
+    const cost = priced ? Math.round(total.swapCost + total.chargeCost - previous.swapCost - previous.chargeCost) : 0;
     const changes = [
-      total.driveCount && previous.driveCount && Math.round(total.driveDistanceKm - previous.driveDistanceKm)
+      total.driveDistanceKm && previous.driveDistanceKm && Math.round(total.driveDistanceKm - previous.driveDistanceKm)
         ? `行驶${signed(total.driveDistanceKm - previous.driveDistanceKm, value => `${number(value)} km`)}` : "",
       swaps ? `换电${signed(swaps, value => `${value} 次`)}` : "",
       cost ? `补能花费${signed(cost, value => `¥${number(value)}`)}` : "",
     ].filter(Boolean);
-    lines.push(changes.length ? `比${PREVIOUS[kindOf(period)]}${changes.join("，")}。` : `与${PREVIOUS[kindOf(period)]}持平。`);
+    if (changes.length) lines.push(`比${PREVIOUS[kindOf(period)]}${changes.join("，")}。`);
+    else if (priced) lines.push(`与${PREVIOUS[kindOf(period)]}持平。`);
   }
   return lines;
 }

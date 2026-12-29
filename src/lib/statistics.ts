@@ -11,11 +11,18 @@ export interface MonthStatistics {
   parkingCost: number;
   driveCount: number;
   driveDistanceKm: number;
+  /** 其中只有每天的里程、没有单次行程的部分，只在最早的几个月；旧版服务器没有 */
+  driveUnlistedKm?: number;
   driveMinutes: number;
   driveEnergyKwh: number;
+  /** `driveEnergyKwh` 对应的里程：以前的行程只有一部分读了耗电；旧版服务器没有 */
+  driveMeasuredKm?: number;
   longestDriveKm: number;
   odometerStartKm: number | null;
   odometerEndKm: number | null;
+  /** 蔚来统计的全部耗电（含停车）和同期里程；旧版服务器没有 */
+  usedKwh?: number;
+  usedKm?: number;
 }
 
 /** 只包含有行程或补能的日期 */
@@ -27,8 +34,12 @@ export interface DayStatistics {
   energyCost: number;
   driveCount: number;
   driveDistanceKm: number;
+  /** 其中只有每天的里程、没有单次行程的部分，只在最早的几个月；旧版服务器没有 */
+  driveUnlistedKm?: number;
   driveMinutes: number;
   driveEnergyKwh: number;
+  /** `driveEnergyKwh` 对应的里程：以前的行程只有一部分读了耗电；旧版服务器没有 */
+  driveMeasuredKm?: number;
   longestDriveKm: number;
 }
 
@@ -45,6 +56,8 @@ export const inPeriod = (day: string, period: Period) => period === null
   || (typeof period === "string" ? day.startsWith(period) : day >= period.first && day <= period.last);
 
 export interface VehicleStatistics {
+  /** 本应用从哪天开始记录。更早的行程来自蔚来，更早的充电没有记录；旧版服务器没有 */
+  recordedSince?: string | null;
   months: MonthStatistics[];
   days: DayStatistics[];
   /** 每次充电和换电，旧的在前 */
@@ -134,6 +147,8 @@ export function nameVehicles(vehicles: Array<Omit<VehicleEntry, "name"> & { name
   });
 }
 
+const measuredKm = (row: MonthStatistics | DayStatistics) => row.driveMeasuredKm ?? row.driveDistanceKm;
+
 /** 多辆车合计。里程表读数不能跨车合并，里程增长用 `odometerGrowth` */
 export function combineStatistics(all: VehicleStatistics[]): VehicleStatistics {
   if (all.length === 1) return all[0];
@@ -149,12 +164,16 @@ export function combineStatistics(all: VehicleStatistics[]): VehicleStatistics {
       energyCost: entry.energyCost + row.energyCost,
       driveCount: entry.driveCount + row.driveCount,
       driveDistanceKm: entry.driveDistanceKm + row.driveDistanceKm,
+      driveUnlistedKm: (entry.driveUnlistedKm ?? 0) + (row.driveUnlistedKm ?? 0),
       driveMinutes: entry.driveMinutes + row.driveMinutes,
       driveEnergyKwh: entry.driveEnergyKwh + row.driveEnergyKwh,
+      driveMeasuredKm: measuredKm(entry) + measuredKm(row),
       longestDriveKm: Math.max(entry.longestDriveKm, row.longestDriveKm),
     } : row);
   }
   return {
+    // 每辆车都开始记录之后，合计才是完整的
+    recordedSince: all.flatMap(stats => stats.recordedSince ?? []).sort().pop() ?? null,
     months: [...new Set(months.map(row => row.month))].sort()
       .map(month => ({ ...merge(month, months.filter(row => row.month === month)), odometerStartKm: null, odometerEndKm: null })),
     days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)),
@@ -187,8 +206,12 @@ function merge(month: string, rows: MonthStatistics[]): MonthStatistics {
     parkingCost: sum(row => row.parkingCost),
     driveCount: sum(row => row.driveCount),
     driveDistanceKm: sum(row => row.driveDistanceKm),
+    driveUnlistedKm: sum(row => row.driveUnlistedKm ?? 0),
     driveMinutes: sum(row => row.driveMinutes),
     driveEnergyKwh: sum(row => row.driveEnergyKwh),
+    driveMeasuredKm: sum(measuredKm),
+    usedKwh: sum(row => row.usedKwh ?? 0),
+    usedKm: sum(row => row.usedKm ?? 0),
     longestDriveKm: Math.max(0, ...rows.map(row => row.longestDriveKm)),
     odometerStartKm: starts.length ? Math.min(...starts) : null,
     odometerEndKm: ends.length ? Math.max(...ends) : null,

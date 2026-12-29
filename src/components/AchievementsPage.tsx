@@ -4,7 +4,7 @@ import { getJson, type BatteryHistory } from "../lib/battery";
 import { drawPoster, type PosterTheme } from "../../apps/web/modules/poster.js";
 import { periodTotal, statisticsYears, type VehicleStatistics } from "../lib/statistics";
 import { saveFile } from "../lib/storage-files";
-import type { DriveRecord } from "../lib/timeline";
+import { fetchEarlierDrives, type DriveRecord } from "../lib/timeline";
 import { useLoaded } from "./SimpleCharts";
 
 const number = (value: number) => value.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
@@ -12,11 +12,11 @@ const dayName = (day: string) => day.length === 7 ? `${day.slice(0, 4)} 年 ${Nu
   : `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
 
 async function load() {
-  const [statistics, drives, battery] = await Promise.all([
-    getJson<VehicleStatistics>("/api/statistics", "statistics"), getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"),
+  const [statistics, drives, earlier, battery] = await Promise.all([
+    getJson<VehicleStatistics>("/api/statistics", "statistics"), getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"), fetchEarlierDrives(),
     getJson<BatteryHistory>("/api/battery", "battery"),
   ]);
-  return { statistics, drives, bills: statistics.bills, days: battery.days };
+  return { statistics, drives: [...drives, ...earlier], bills: statistics.bills, days: battery.days };
 }
 type Data = Awaited<ReturnType<typeof load>>;
 
@@ -36,7 +36,8 @@ function Poster({ data }: { data: Data }) {
       title: year ? `${year} 年用车回顾` : "我的用车记录",
       subtitle: `${data.bills.length || data.drives.length ? "蔚来车主" : ""} · ${dayName(new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10))}`,
       figures: [
-        ...(total.driveCount ? [{ label: "行驶里程", value: `${number(total.driveDistanceKm)} km` }, { label: "行程", value: `${number(total.driveCount)} 次` }] : []),
+        ...(total.driveDistanceKm ? [{ label: "行驶里程", value: `${number(total.driveDistanceKm)} km` }] : []),
+        ...(total.driveCount && !total.driveUnlistedKm ? [{ label: "行程", value: `${number(total.driveCount)} 次` }] : []),
         ...(total.swapCount ? [{ label: "换电", value: `${number(total.swapCount)} 次` }, { label: "到过的换电站", value: `${stations} 个` }] : []),
         ...(total.chargeCount ? [{ label: "充电", value: `${number(total.chargeCount)} 次` }] : []),
         ...(costs ? [{ label: "补能花费", value: `¥${number(total.swapCost + total.chargeCost)}` }] : []),

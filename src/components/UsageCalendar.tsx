@@ -26,7 +26,7 @@ export function UsageCalendar({ stats, year }: { stats: VehicleStatistics; year:
   const [chosenDay, setDay] = useState<string | null>(null);
   const [chosenMonth, setMonth] = useState<string | null>(null);
 
-  const metric = METRICS[chosenMetric ?? (inYear.some(row => row.driveCount) ? "distance" : "energy")];
+  const metric = METRICS[chosenMetric ?? (inYear.some(row => row.driveDistanceKm) ? "distance" : "energy")];
   const lastMonth = inYear[inYear.length - 1]?.day.slice(0, 7) ?? `${year}-01`;
   const month = chosenMonth?.startsWith(year) ? chosenMonth : lastMonth;
   const day = chosenDay?.startsWith(month) ? chosenDay : null;

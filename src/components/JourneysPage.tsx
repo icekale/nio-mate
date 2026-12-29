@@ -7,7 +7,7 @@ import { journeyDays, suggestJourneys, type Journey, type JourneyDay } from "../
 import { localFetch } from "../lib/local-api";
 import { MAP_TILES, mapPoint } from "../lib/map-tiles";
 import { durationText } from "../lib/places";
-import type { DriveRecord, EnergySessionRecord } from "../lib/timeline";
+import { fetchEarlierDrives, type DriveRecord, type EnergySessionRecord } from "../lib/timeline";
 import { shanghaiToday } from "../lib/usage";
 import { fmtClock } from "../lib/date-utils";
 import { useLoaded } from "./SimpleCharts";
@@ -19,15 +19,15 @@ const dayName = (day: string) => `${Number(day.slice(5, 7))} 月 ${Number(day.sl
 const period = (from: string, to: string) => `${from.slice(0, 4)} 年 ${dayName(from)}${to === from ? "" : ` – ${dayName(to)}`}`;
 
 async function load() {
-  const [journeys, drives, sessions] = await Promise.all([
-    getJson<Journey[]>("/api/journeys", "journeys"), getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"),
+  const [journeys, drives, earlier, sessions] = await Promise.all([
+    getJson<Journey[]>("/api/journeys", "journeys"), getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"), fetchEarlierDrives(),
     getJson<EnergySessionRecord[]>("/api/energy-sessions?limit=500&offset=0", "sessions"),
   ]);
-  return { journeys, drives, sessions };
+  return { journeys, drives: [...drives, ...earlier], sessions };
 }
 
 function JourneyMap({ days }: { days: JourneyDay[] }) {
-  const drives = days.flatMap((row, i) => row.drives.map(drive => ({ drive, day: i }))).slice(0, MAX_TRACKS);
+  const drives = days.flatMap((row, i) => row.drives.filter(drive => !drive.fromNio).map(drive => ({ drive, day: i }))).slice(0, MAX_TRACKS);
   const key = drives.map(({ drive }) => drive.id).join();
   const { data: tracks } = useLoaded(() => Promise.all(drives.map(async ({ drive, day }) => {
     const positions = await getJson<Array<{ lat: number; lng: number }>>(`/api/drives/${encodeURIComponent(drive.id)}`, "positions");

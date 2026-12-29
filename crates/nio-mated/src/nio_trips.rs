@@ -89,19 +89,33 @@ async fn read_car<T: Transport>(
         let reading = reader.swap(car, start_at).await?;
         let _ = store.save_swap_reading(profile, car, start_at, reading, now);
     }
-    for month in store.unread_months(profile, car, now).unwrap_or_default() {
-        let days = reader.month_use(car, &month).await?;
-        let _ = store.save_month_use(profile, car, &month, days, now);
+    // Each answer can show that there is more further back.
+    let later = |_| Stop::Later;
+    loop {
+        let months = store.unread_months(profile, car, now).map_err(later)?;
+        if months.is_empty() {
+            break;
+        }
+        for month in months {
+            let days = reader.month_use(car, &month).await?;
+            let saved = store.save_month_use(profile, car, &month, days, now);
+            saved.map_err(later)?;
+        }
     }
     if store.trips_refused(profile, car, now).unwrap_or(true) {
         return Ok(());
     }
-    for month in store
-        .unlisted_trip_months(profile, car, now)
-        .unwrap_or_default()
-    {
-        let trips = reader.month_trips(car, &month).await?;
-        let _ = store.save_trip_list(profile, car, &month, &trips, now);
+    loop {
+        let months = store.unlisted_trip_months(profile, car, now);
+        let months = months.map_err(later)?;
+        if months.is_empty() {
+            break;
+        }
+        for month in months {
+            let trips = reader.month_trips(car, &month).await?;
+            let saved = store.save_trip_list(profile, car, &month, &trips, now);
+            saved.map_err(later)?;
+        }
     }
     let wanted = store.unread_trips(profile, car, terrain.is_some(), now);
     for trip in wanted.unwrap_or_default() {
@@ -541,6 +555,7 @@ mod tests {
                     "start_soc": 90, "start_dump_energy": 81.0, "start_odo": 8000.0,
                     "start_location": {"address": "somewhere"},
                 }),
+                ("month_detail", month) if month < "2026-08" => json!({"daily": []}),
                 ("month_detail", month) => json!({"daily": [
                     {"date": format!("{month}-01"), "mileage": 40, "energy": 8.0},
                     {"date": format!("{month}-02"), "mileage": 0, "energy": 0},

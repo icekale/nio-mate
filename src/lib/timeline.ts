@@ -29,6 +29,8 @@ export interface DriveRecord {
   endPlace?: string | null;
   startAddress?: string | null;
   endAddress?: string | null;
+  /** 本应用没有记录到、来自蔚来的行程：没有地点、电量和轨迹 */
+  fromNio?: boolean;
 }
 
 export interface EnergySessionRecord {
@@ -128,6 +130,11 @@ async function apiList<T>(path: string, key: "drives" | "sessions" | "states"): 
 /** 最近的行程，从新到旧；读不到时为空 */
 export async function fetchRecentDrives(limit: number): Promise<DriveRecord[]> {
   return apiList<DriveRecord>(`/api/drives?limit=${limit}`, "drives").catch(() => []);
+}
+
+/** 本应用没有记录到的行程，从新到旧；旧版服务器没有，读不到时为空 */
+export async function fetchEarlierDrives(): Promise<DriveRecord[]> {
+  return apiList<DriveRecord>("/api/earlier-drives", "drives").catch(() => []);
 }
 
 export async function fetchTimelineData(): Promise<TimelineItem[]> {

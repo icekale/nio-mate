@@ -63,6 +63,7 @@ export interface DriveLike {
   startLng?: number | null;
   endLat?: number | null;
   endLng?: number | null;
+  fromNio?: boolean;
 }
 export function noteBlocks(text: string | null | undefined): Array<{ kind: "heading" | "item" | "text"; text: string; level?: number }>;
 export function distanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number;

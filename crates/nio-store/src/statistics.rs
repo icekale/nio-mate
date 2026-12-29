@@ -1,6 +1,7 @@
 //! Long-term statistics for one vehicle, grouped by Shanghai calendar month.
 
 use nio_core::energy::round2;
+use nio_core::{local_day_key, SHANGHAI_OFFSET_MS};
 use rusqlite::params;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -20,11 +21,19 @@ pub struct MonthStatistics {
     pub swap_count: i64,
     pub swap_cost: f64,
     pub parking_cost: f64,
+    /// Also the trips NIO recorded before this app did.
     pub drive_count: i64,
     pub drive_distance_km: f64,
+    /// The part of the distance without single trips: of the oldest months only each day is known.
+    pub drive_unlisted_km: f64,
     pub drive_minutes: i64,
     pub drive_energy_kwh: f64,
+    /// The part of the distance that `drive_energy_kwh` is about.
+    pub drive_measured_km: f64,
     pub longest_drive_km: f64,
+    /// Everything the car used, also while parked, and how far it went, as NIO counts them.
+    pub used_kwh: f64,
+    pub used_km: f64,
     /// Lowest and highest odometer reading sampled in the month.
     pub odometer_start_km: Option<f64>,
     pub odometer_end_km: Option<f64>,
@@ -51,14 +60,20 @@ pub struct DayStatistics {
     pub energy_cost: f64,
     pub drive_count: i64,
     pub drive_distance_km: f64,
+    /// The part of the distance without single trips: of the oldest months only each day is known.
+    pub drive_unlisted_km: f64,
     pub drive_minutes: i64,
     pub drive_energy_kwh: f64,
+    /// The part of the distance that `drive_energy_kwh` is about.
+    pub drive_measured_km: f64,
     pub longest_drive_km: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VehicleStatistics {
+    /// First day with a reading of the car; charges are only known from then on.
+    pub recorded_since: Option<String>,
     pub months: Vec<MonthStatistics>,
     pub days: Vec<DayStatistics>,
     /// Every charge and swap, oldest first.
@@ -71,7 +86,32 @@ pub struct VehicleStatistics {
     pub fuel_price: FuelPrice,
 }
 
-fn month_sql(column: &str) -> String {
+/// Drives added up.
+#[derive(Default)]
+struct Driven {
+    count: i64,
+    km: f64,
+    unlisted_km: f64,
+    minutes: i64,
+    kwh: f64,
+    measured_km: f64,
+    longest: f64,
+}
+
+impl Driven {
+    fn add(&mut self, km: f64, minutes: i64, kwh: Option<f64>) {
+        self.count += 1;
+        self.km += km;
+        self.minutes += minutes;
+        self.longest = self.longest.max(km);
+        if let Some(kwh) = kwh {
+            self.kwh += kwh;
+            self.measured_km += km;
+        }
+    }
+}
+
+pub(crate) fn month_sql(column: &str) -> String {
     format!("strftime('%Y-%m', {column} / 1000 + 28800, 'unixepoch')")
 }
 
@@ -94,6 +134,15 @@ impl Store {
             vehicles.retain(|id| id != nio_core::DEFAULT_VEHICLE);
         }
         Ok(vehicles)
+    }
+
+    fn recorded_since(&self, profile: &str, vehicle_id: &str) -> Result<Option<String>> {
+        let first: Option<i64> = self.conn.query_row(
+            "SELECT MIN(sampled_at) FROM positions WHERE profile = ?1 AND vehicle_id = ?2",
+            params![profile, vehicle_id],
+            |row| row.get(0),
+        )?;
+        Ok(first.map(|at| local_day_key(at, SHANGHAI_OFFSET_MS)))
     }
 
     pub fn vehicle_statistics(
@@ -124,22 +173,6 @@ impl Store {
             entry.swap_cost = round2(row.get(5)?);
         }
 
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT {}, COUNT(*), SUM(distance_km), SUM(duration_min),
-                    COALESCE(SUM(energy_kwh), 0.0), MAX(distance_km)
-             FROM drives WHERE profile = ?1 AND vehicle_id = ?2 GROUP BY 1",
-            month_sql("start_at")
-        ))?;
-        let mut rows = stmt.query(scope)?;
-        while let Some(row) = rows.next()? {
-            let entry = months.entry(row.get(0)?).or_default();
-            entry.drive_count = row.get(1)?;
-            entry.drive_distance_km = round2(row.get(2)?);
-            entry.drive_minutes = row.get(3)?;
-            entry.drive_energy_kwh = round2(row.get(4)?);
-            entry.longest_drive_km = round2(row.get(5)?);
-        }
-
         let mut days: BTreeMap<String, DayStatistics> = BTreeMap::new();
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {}, SUM(kind = 'charge'), SUM(kind = 'swap'), COALESCE(SUM(cost), 0.0),
@@ -155,20 +188,71 @@ impl Store {
             entry.energy_cost = round2(row.get(3)?);
             entry.charge_energy_kwh = round2(row.get(4)?);
         }
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT {}, COUNT(*), SUM(distance_km), SUM(duration_min),
-                    COALESCE(SUM(energy_kwh), 0.0), MAX(distance_km)
-             FROM drives WHERE profile = ?1 AND vehicle_id = ?2 GROUP BY 1",
-            day_sql("start_at")
-        ))?;
+
+        let mut driven: BTreeMap<String, Driven> = BTreeMap::new();
+        let mut add = |at: i64, km: f64, minutes: i64, kwh: Option<f64>| {
+            let day = local_day_key(at, SHANGHAI_OFFSET_MS);
+            let month = day[..7].to_string();
+            for key in [day, month] {
+                driven.entry(key).or_default().add(km, minutes, kwh);
+            }
+        };
+        let mut stmt = self.conn.prepare(
+            "SELECT start_at, distance_km, duration_min, energy_kwh
+             FROM drives WHERE profile = ?1 AND vehicle_id = ?2",
+        )?;
         let mut rows = stmt.query(scope)?;
         while let Some(row) = rows.next()? {
-            let entry = days.entry(row.get(0)?).or_default();
-            entry.drive_count = row.get(1)?;
-            entry.drive_distance_km = round2(row.get(2)?);
-            entry.drive_minutes = row.get(3)?;
-            entry.drive_energy_kwh = round2(row.get(4)?);
-            entry.longest_drive_km = round2(row.get(5)?);
+            // On a short drive the battery level does not change.
+            let kwh: Option<f64> = row.get(3)?;
+            let kwh = Some(kwh.unwrap_or(0.0));
+            add(row.get(0)?, row.get(1)?, row.get(2)?, kwh);
+        }
+        for trip in self.earlier_drives(profile, vehicle_id)? {
+            add(
+                trip.start_at,
+                trip.distance_km,
+                trip.duration_min,
+                trip.energy_kwh,
+            );
+        }
+        // NIO keeps single trips for three years, and the distance of each day for longer.
+        let first_trip = driven.keys().find(|key| key.len() > 7).cloned();
+        let used = self.swap_readings(profile, vehicle_id)?.months;
+        for (day, used) in used.into_values().flat_map(|month| month.days) {
+            let month = day[..7].to_string();
+            let entry = months.entry(month.clone()).or_default();
+            entry.used_kwh += used.kwh;
+            entry.used_km += used.km;
+            if used.km > 0.0 && first_trip.as_ref().is_none_or(|first| day < *first) {
+                for key in [day, month] {
+                    let entry = driven.entry(key).or_default();
+                    entry.km += used.km;
+                    entry.unlisted_km += used.km;
+                }
+            }
+        }
+        for (key, driven) in driven {
+            // Both kinds of rows have these fields.
+            macro_rules! fill {
+                ($entry:expr) => {{
+                    let entry = $entry;
+                    entry.drive_count = driven.count;
+                    entry.drive_distance_km = round2(driven.km);
+                    entry.drive_unlisted_km = round2(driven.unlisted_km);
+                    entry.drive_minutes = driven.minutes;
+                    entry.drive_energy_kwh = round2(driven.kwh);
+                    entry.drive_measured_km = round2(driven.measured_km);
+                    entry.longest_drive_km = round2(driven.longest);
+                }};
+            }
+            match key.len() {
+                7 => fill!(months.entry(key).or_default()),
+                _ => fill!(days.entry(key).or_default()),
+            }
+        }
+        for month in months.values_mut() {
+            (month.used_kwh, month.used_km) = (round2(month.used_kwh), round2(month.used_km));
         }
 
         let mut stmt = self.conn.prepare(&format!(
@@ -218,6 +302,7 @@ impl Store {
         let chosen = chosen.and_then(|fuel| fuel.province.as_deref());
         let fuel_price = self.fuel_price(profile, vehicle_id, chosen)?;
         Ok(VehicleStatistics {
+            recorded_since: self.recorded_since(profile, vehicle_id)?,
             months,
             days,
             bills,

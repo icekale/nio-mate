@@ -80,3 +80,19 @@ test("省下的油费只比较有行程记录之后的里程和补能，没填�
   const auto = { ...one, fixedCosts: { pickedUp: null, costs: [] }, fuelPrice: { province: "示例", provinces: ["示例"], prices } };
   near(fuelSavings([entry(auto, "我的ET7")], null, "2026-06-30")!.fuel, 8.7 * (2 * 7 + 4 * 8));
 });
+
+test("以前的行程没有对应的充电记录，不算进省下的油费和每公里补能花费", () => {
+  const trip = (day: string, driveDistanceKm: number) => ({ day, driveCount: 1, driveDistanceKm }) as DayStatistics;
+  const stats: VehicleStatistics = {
+    ...car(10_000, { pickedUp: null, costs: [], fuel: { litersPer100Km: 8, pricePerLiter: 7.5, province: null } }),
+    recordedSince: "2026-06-09",
+    days: [trip("2025-01-02", 9000), trip("2026-06-10", 200), trip("2026-06-20", 400)],
+    bills: [["2025-01-03", "swap", 90], ["2026-06-10", "charge", 30], ["2026-06-21", "charge", 90]]
+      .map(([day, kind, price]) => ({ day, kind, place: null, cost: price }) as VehicleStatistics["bills"][number]),
+  };
+  const savings = fuelSavings([{ name: "示例", statistics: stats }], null, "2026-06-30")!;
+  assert.deepEqual([savings.from, savings.km, savings.energy], ["2026-06-10", 600, 120]);
+  const review = costReview(stats, "2026", "2026-06-30");
+  assert.equal(review.perHundredKm, 20);
+  assert.equal(review.change, null, "去年的充电没有记录，不能说比去年多花");
+});

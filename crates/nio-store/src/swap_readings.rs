@@ -3,10 +3,11 @@
 
 use std::collections::BTreeMap;
 
-use nio_core::{day_bounds_from_key, local_day_key, shift_month, DAY_MS, SHANGHAI_OFFSET_MS};
+use nio_core::{local_day_key, DAY_MS, SHANGHAI_OFFSET_MS};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
+use crate::trip_energy::months_back;
 use crate::{Result, Store};
 
 const DOCUMENT: &str = "swap_readings";
@@ -149,34 +150,24 @@ impl Store {
         self.write_readings(profile, vehicle_id, &saved, now)
     }
 
-    /// Months since the first swap whose daily use is unknown, or was read before they were over.
+    /// Months whose daily use is unknown, or was read before they were over. There can be older ones
+    /// once these are read.
     pub fn unread_months(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<Vec<String>> {
-        let Some(first) = self.swap_starts(profile, vehicle_id)?.pop() else {
-            return Ok(Vec::new());
-        };
         let saved = self.swap_readings(profile, vehicle_id)?;
         if saved.resting(now) {
             return Ok(Vec::new());
         }
-        let saved = saved.months;
-        let month = |at: i64| local_day_key(at, SHANGHAI_OFFSET_MS)[..7].to_string();
-        let (first, last) = (month(first), month(now));
-        let mut out = Vec::new();
-        let mut current = Some(last);
-        while let Some(month) = current.filter(|month| *month >= first) {
-            let next = shift_month(&month, 1);
-            let end = next
-                .and_then(|next| day_bounds_from_key(&format!("{next}-01"), SHANGHAI_OFFSET_MS));
-            // A day later, so that the last trips of the month are in.
-            let settled = |at: i64| end.is_some_and(|(end, _)| at >= end + DAY_MS);
-            if saved
-                .get(&month)
-                .is_none_or(|entry| !settled(entry.at) && now - entry.at >= LOOK_AGAIN_MS)
-            {
-                out.push(month.clone());
-            }
-            current = shift_month(&month, -1);
-        }
+        let month_of = |at: i64| local_day_key(at, SHANGHAI_OFFSET_MS)[..7].to_string();
+        let first_swap = self.swap_starts(profile, vehicle_id)?.pop();
+        let known = |month: &str| Some(!saved.months.get(month)?.days.is_empty());
+        let mut out = months_back(&month_of(now), &month_of(first_swap.unwrap_or(now)), known);
+        out.extend(saved.months.iter().filter_map(|(month, entry)| {
+            // Read at least a day after its end, the last trips of the month are in.
+            let settled = month_of(entry.at - DAY_MS) > *month;
+            (!settled && now - entry.at >= LOOK_AGAIN_MS).then(|| month.clone())
+        }));
+        out.sort();
+        out.reverse();
         Ok(out)
     }
 
