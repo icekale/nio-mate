@@ -8,7 +8,10 @@ use std::path::Path;
 use std::time::Duration;
 
 pub const GATEWAY: &str = "https://gateway-front-external.nio.com/moat/1100518";
+pub const ONVO_GATEWAY: &str = "https://gateway-front-external.nio.com/moat/1100173";
 const ORIGIN: &str = "https://www.nio.cn";
+const ONVO_ORIGIN: &str = "https://auth.onvo.cn";
+const ONVO_APP_ID: &str = "1100173";
 pub const LOGIN_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 /// The app the credential is issued for, so that it can read the vehicle as well.
 const APP_ID: &str = "10002";
@@ -246,6 +249,7 @@ impl DeviceIdentity {
 pub struct LoginClient {
     http: reqwest::Client,
     gateway: String,
+    brand: nio_auth::Brand,
     /// 随最终登录请求发送的 `Black-Box`；`None` 或不设置时不发送该头（保留旧测试/无指纹路径）。
     blackbox: Option<String>,
 }
@@ -267,8 +271,28 @@ impl LoginClient {
         Ok(Self {
             http,
             gateway: gateway.to_string(),
+            brand: nio_auth::Brand::Nio,
             blackbox: None,
         })
+    }
+
+    pub fn with_brand(mut self, brand: nio_auth::Brand) -> Self {
+        self.brand = brand;
+        self
+    }
+
+    fn origin(&self) -> &'static str {
+        match self.brand {
+            nio_auth::Brand::Nio => ORIGIN,
+            nio_auth::Brand::Onvo => ONVO_ORIGIN,
+        }
+    }
+
+    fn app_id(&self) -> &'static str {
+        match self.brand {
+            nio_auth::Brand::Nio => APP_ID,
+            nio_auth::Brand::Onvo => ONVO_APP_ID,
+        }
     }
 
     /// 给最终登录请求附上 `Black-Box`。空字符串等同不附（与 Node 版空结果容忍一致）。
@@ -293,6 +317,7 @@ impl LoginClient {
         blackbox: Option<&str>,
     ) -> Result<(u16, Value), String> {
         let url = format!("{}/n/a/user/access/{path}?hash_type=sha256", self.gateway);
+        let origin = self.origin();
         let request = match body {
             Body::None => self.http.get(url),
             Body::Json(value) => self
@@ -312,8 +337,8 @@ impl LoginClient {
         let mut request = request
             .header("Accept", "application/json, text/plain, */*")
             .header("Accept-Language", "zh-CN,zh;q=0.9")
-            .header("Origin", ORIGIN)
-            .header("Referer", format!("{ORIGIN}/"));
+            .header("Origin", origin)
+            .header("Referer", format!("{origin}/"));
         if let Some(blackbox) = blackbox.map(str::trim).filter(|value| !value.is_empty()) {
             request = request.header("Black-Box", blackbox);
         }
@@ -380,7 +405,7 @@ impl LoginClient {
             };
             let encrypted = encrypt_password(key, &text(&input["password"]))?;
             let form = url::form_urlencoded::Serializer::new(String::new())
-                .append_pair("origin_app_id", APP_ID)
+                .append_pair("origin_app_id", self.app_id())
                 .append_pair("country_code", &country)
                 .append_pair("mobile", &mobile)
                 .append_pair("device_id", &device.id)
@@ -392,7 +417,7 @@ impl LoginClient {
             ("mobile/login", Body::Form(form))
         } else {
             let payload = json!({
-                "origin_app_id": APP_ID,
+                "origin_app_id": self.app_id(),
                 "country_code": country,
                 "mobile": mobile,
                 "device_id": device.id,
@@ -401,7 +426,11 @@ impl LoginClient {
                 "authentication_type": "mobile_verification_code",
                 "classifier": "login",
             });
-            ("app/login", Body::Json(payload))
+            let path = match self.brand {
+                nio_auth::Brand::Nio => "app/login",
+                nio_auth::Brand::Onvo => "h5/login",
+            };
+            (path, Body::Json(payload))
         };
         let (_, answer) = self.send(path, body, self.blackbox.as_deref()).await?;
         if answer["result_code"] != "success" {

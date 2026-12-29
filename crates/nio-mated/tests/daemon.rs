@@ -21,6 +21,7 @@ fn daemon_builds_router_and_serves_health_and_session() {
         web_password: String::new(),
         profile: "default".into(),
         vehicle_id: "default".into(),
+        brand: Default::default(),
         login_gateway: nio_mated::login::GATEWAY.into(),
     };
     let app = build_router(&config).unwrap();
@@ -193,6 +194,7 @@ fn a_phone_login_is_saved_encrypted() {
         web_password: String::new(),
         profile: "default".into(),
         vehicle_id: "default".into(),
+        brand: Default::default(),
         login_gateway: gateway,
     };
     let app = build_router(&config).unwrap();
@@ -298,6 +300,7 @@ fn poll_vehicle_renews_and_persists_with_mock_transport() {
         web_password: String::new(),
         profile: account.login.profile.clone(),
         vehicle_id: "vehicle-1".into(),
+        brand: Default::default(),
         login_gateway: nio_mated::login::GATEWAY.into(),
     };
     let outcome_vehicle = account.login.vehicle_id.clone();

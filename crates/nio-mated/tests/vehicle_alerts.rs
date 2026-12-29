@@ -47,6 +47,7 @@ fn poll_vehicle_dispatches_vehicle_alerts_once_per_activation() {
         web_password: String::new(),
         profile: account.login.profile.clone(),
         vehicle_id: "vehicle-1".into(),
+        brand: Default::default(),
         login_gateway: nio_mated::login::GATEWAY.into(),
     };
     let state = nio_api::build_state(

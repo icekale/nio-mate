@@ -7,7 +7,9 @@ use nio_auth::{
 };
 use nio_fetch::client::SessionClient;
 use nio_fetch::errors::{NioError, NioErrorKind};
-use nio_fetch::{discover_vehicles_from_payload, ReqwestTransport, CAR_LIST_URL};
+use nio_fetch::{
+    discover_vehicles_from_payload, onvo_car_list_url, ReqwestTransport, CAR_LIST_URL,
+};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -54,7 +56,13 @@ impl SessionActions for DaemonActions {
         input: Value,
     ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
         let gateway = self.config.login_gateway.clone();
-        Box::pin(async move { LoginClient::new(&gateway)?.send_code(&input).await })
+        let brand = self.config.brand;
+        Box::pin(async move {
+            LoginClient::new(&gateway)?
+                .with_brand(brand)
+                .send_code(&input)
+                .await
+        })
     }
 
     fn app_update(
@@ -98,8 +106,14 @@ async fn verify_and_select(state: &Arc<AppState>, selection: Option<&str>) -> Re
         now_ms: now,
     };
     let mut renewer = NoRenewer;
+    let car_list_url = match login.brand {
+        nio_auth::Brand::Nio => CAR_LIST_URL.to_string(),
+        nio_auth::Brand::Onvo => onvo_car_list_url(&login.user_id)
+            .map_err(|e| NioError::generic(e.to_string()))?
+            .to_string(),
+    };
     let (response, payload) = client
-        .fetch(CAR_LIST_URL, "GET", &BTreeMap::new(), None, &mut renewer)
+        .fetch(&car_list_url, "GET", &BTreeMap::new(), None, &mut renewer)
         .await?;
     let payload = payload.ok_or_else(|| NioError::generic("未能识别车辆列表"))?;
     let cars = discover_vehicles_from_payload(&payload, response.status < 400, response.status)?;
@@ -243,6 +257,7 @@ async fn complete_login(
     now: i64,
 ) {
     let mut next = signed_in(&site, now);
+    next.login.brand = config.brand;
     if let Some(prior) = prior.as_ref() {
         if !prior.login.user_id.is_empty() && prior.login.user_id == next.login.user_id {
             next.login.vehicle_id = prior.login.vehicle_id.clone();
@@ -269,14 +284,17 @@ async fn complete_login(
 
 async fn log_in(config: &DaemonConfig, input: &Value) -> Result<WebLogin, String> {
     let device = DeviceIdentity::load(&config.data_dir);
-    let client = LoginClient::new(&config.login_gateway)?;
-    // 每次登录现取一枚纯算指纹；取不到不阻断登录（与 Web 端空指纹容错一致）。
-    let blackbox = match client.fresh_login_blackbox(&config.data_dir).await {
-        Ok(value) => value,
-        Err(err) => {
-            eprintln!("[nio-mated] 登录设备指纹生成失败，改为无指纹登录: {err}");
-            String::new()
-        }
+    let client = LoginClient::new(&config.login_gateway)?.with_brand(config.brand);
+    let blackbox = match config.brand {
+        nio_auth::Brand::Onvo => "alpshb001".to_string(),
+        // 每次登录现取一枚纯算指纹；取不到不阻断登录（与 Web 端空指纹容错一致）。
+        nio_auth::Brand::Nio => match client.fresh_login_blackbox(&config.data_dir).await {
+            Ok(value) => value,
+            Err(err) => {
+                eprintln!("[nio-mated] 登录设备指纹生成失败，改为无指纹登录: {err}");
+                String::new()
+            }
+        },
     };
     let answer = client.with_blackbox(blackbox).login(input, &device).await?;
     serde_json::from_value(answer).map_err(|err| err.to_string())

@@ -50,9 +50,20 @@ pub struct WebLogin {
     pub partition: Option<u8>,
 }
 
+/// Which car brand's account this is. NIO is the default for logins saved before ONVO support.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Brand {
+    #[default]
+    Nio,
+    Onvo,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedLogin {
+    #[serde(default)]
+    pub brand: Brand,
     pub token: String,
     #[serde(default, deserialize_with = "optional_whole_ms")]
     pub expires_at: Option<i64>,
@@ -299,6 +310,7 @@ pub fn connect_login(
         profile,
         cars: prior.map(|c| c.cars.clone()).unwrap_or_default(),
         vehicle_id: prior.and_then(|c| c.vehicle_id.clone()),
+        brand: prior.map(|c| c.brand).unwrap_or_default(),
         last_renewed_at: prior.and_then(|c| c.last_renewed_at),
     }
 }

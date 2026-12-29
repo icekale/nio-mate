@@ -54,6 +54,7 @@ fn two_cars(config_env: &str) -> (PathBuf, DaemonConfig, Arc<nio_api::AppState>)
         web_password: String::new(),
         profile,
         vehicle_id: "default".into(),
+        brand: Default::default(),
         login_gateway: nio_mated::login::GATEWAY.into(),
     };
     let state = nio_api::build_state(

@@ -170,6 +170,7 @@ fn session_login() -> SavedLogin {
         profile: "profile-1".into(),
         cars: Vec::new(),
         vehicle_id: Some("vehicle-1".into()),
+        brand: Default::default(),
         last_renewed_at: None,
     }
 }
