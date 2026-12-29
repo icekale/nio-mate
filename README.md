@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.7.2-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.7.3-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -238,7 +238,7 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.7.3
 
 - **MQTT 和 Home Assistant 补齐读数**：每扇门窗、前舱盖、尾门、天窗、充电口、守卫和露营等模式、充电电压和电流、充满还需多久、充电上限、充入电量、低压电瓶、升级进度、当前状态开始时间等，车也能显示在 Home Assistant 的地图上。已有的主题和字段不变。
 - **修正充电上限**：没有打开锁定时，不再显示「限充 90%」，改为显示车辆真正的上限。家用桩充电时，充电类型不再显示为「换电」。
