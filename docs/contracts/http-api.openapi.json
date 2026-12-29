@@ -1543,7 +1543,7 @@
           "profile": { "type": "string" },
           "vehicleId": { "type": "string" },
           "kind": { "type": "string", "enum": ["charge", "swap"] },
-          "source": { "type": "string", "enum": ["positions", "swap_order", "merged"] },
+          "source": { "type": "string", "enum": ["positions", "swap_order", "merged", "trips"] },
           "startAt": { "type": "number" },
           "endAt": { "type": ["number", "null"] },
           "durationMin": { "type": ["number", "null"] },
@@ -1593,6 +1593,7 @@
         "properties": {
           "sessionCount": { "type": "integer" },
           "chargeCount": { "type": "integer" },
+          "chargeEstimatedCount": { "type": "integer", "description": "chargeCount 里按蔚来的行程推算的次数，没有时省略" },
           "swapCount": { "type": "integer" },
           "energyKwh": { "type": "number" },
           "chargeEnergyKwh": { "type": "number" },

@@ -7,7 +7,7 @@ import { journeyDays, suggestJourneys, type Journey, type JourneyDay } from "../
 import { localFetch } from "../lib/local-api";
 import { MAP_TILES, mapPoint } from "../lib/map-tiles";
 import { durationText } from "../lib/places";
-import { fetchEarlierDrives, type DriveRecord, type EnergySessionRecord } from "../lib/timeline";
+import { fetchEarlierDrives, fetchEnergySessions, isEstimated, type DriveRecord } from "../lib/timeline";
 import { shanghaiToday } from "../lib/usage";
 import { fmtClock } from "../lib/date-utils";
 import { useLoaded } from "./SimpleCharts";
@@ -21,7 +21,7 @@ const period = (from: string, to: string) => `${from.slice(0, 4)} 年 ${dayName(
 async function load() {
   const [journeys, drives, earlier, sessions] = await Promise.all([
     getJson<Journey[]>("/api/journeys", "journeys"), getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"), fetchEarlierDrives(),
-    getJson<EnergySessionRecord[]>("/api/energy-sessions?limit=500&offset=0", "sessions"),
+    fetchEnergySessions(),
   ]);
   return { journeys, drives: [...drives, ...earlier], sessions };
 }
@@ -111,13 +111,13 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
       {current.note && <p>{current.note}</p>}
       <dl className="stat-tiles plain">
         <div><dt>里程</dt><dd>{km(total.km)}</dd></div><div><dt>行驶时间</dt><dd>{durationText(total.minutes)}</dd></div>
-        <div><dt>补能</dt><dd>{total.energy} 次</dd><dd className="stat-note">¥{total.cost.toFixed(0)}</dd></div>
+        <div><dt>补能</dt><dd>{total.energy} 次</dd><dd className="stat-note">¥{total.cost.toFixed(0)}{days.some(row => row.sessions.some(session => session.cost === null)) && " 起"}</dd></div>
       </dl>
       {days.length ? <><JourneyMap days={days} />
         <ol className="journey-days">{days.map((row, i) => <li key={row.day} style={{ borderColor: COLORS[i % COLORS.length] }}>
           <h3>第 {i + 1} 天 · {dayName(row.day)}<small>{row.drives.length ? ` ${km(row.km)} · ${durationText(row.minutes)}` : " 没有行驶"}</small></h3>
           <ul>{[...row.drives.map(drive => ({ at: drive.startAt, text: `行驶 ${km(drive.distanceKm)}，${durationText(drive.durationMin)}` })),
-            ...row.sessions.map(session => ({ at: session.startAt, text: `${session.kind === "swap" ? "换电" : "充电"}${session.stationName || session.geofenceName ? ` · ${session.stationName || session.geofenceName}` : ""}${session.cost === null ? "" : `，¥${session.cost.toFixed(0)}`}` })),
+            ...row.sessions.map(session => ({ at: session.startAt, text: `${session.kind === "swap" ? "换电" : isEstimated(session) ? "充电（推算）" : "充电"}${session.stationName || session.geofenceName ? ` · ${session.stationName || session.geofenceName}` : ""}${session.cost === null ? "" : `，¥${session.cost.toFixed(0)}`}` })),
           ].sort((a, b) => a.at - b.at).map((entry, n) => <li key={n}><time>{fmtClock(entry.at)}</time>{entry.text}</li>)}</ul>
         </li>)}</ol></> : <p className="empty-state">这段时间没有行程或补能记录。</p>}
     </section>}

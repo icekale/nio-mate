@@ -1,7 +1,7 @@
 //! The trips NIO recorded, with when and how far; they reach back to before this app was installed.
-//! What NIO measured on one of them: the energy it took, how much came back while braking, and how
-//! the consumption followed the speed. Read for the trips around software updates and the recent
-//! ones. With how much the trip climbed, worked out from the land. Where the car went is not kept.
+//! What NIO measured on one of them: the energy it took, what the battery held before and after, how
+//! much came back while braking, and how the consumption followed the speed. With how much the trip
+//! climbed, worked out from the land. Where the car went is not kept.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,13 +10,17 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::statistics::month_sql;
+use crate::swap_readings::Charge;
 use crate::{Result, Store};
 
 const DOCUMENT: &str = "trip_months";
+/// Never opened, or before the energy in the battery was kept with it.
+pub(crate) const UNREAD: &str =
+    "(read_at IS NULL OR (reading IS NOT NULL AND json_type(reading, '$.start') IS NULL))";
 const RECENT_MS: i64 = 90 * DAY_MS;
 /// This long before and after an update.
 const AROUND_MS: i64 = 30 * DAY_MS;
-/// On a shorter trip the energy is too coarse, it comes in steps of 0.1 kWh.
+/// On a shorter trip the energy is too coarse to compare, it comes in steps of 0.1 kWh.
 const MIN_KM: f64 = 5.0;
 /// The months that have not settled are listed again after this long.
 const LIST_AGAIN_MS: i64 = 6 * 60 * 60 * 1000;
@@ -52,6 +56,10 @@ pub struct TripReading {
     pub turns: Option<i64>,
     /// By the lower end of the speed band, in steps of 20 km/h.
     pub speeds: BTreeMap<u16, SpeedUse>,
+    /// What the battery held when the trip began and ended. Trips read by an earlier version lack
+    /// both, which is not the same as `null`: those are read again.
+    pub start: Option<Charge>,
+    pub end: Option<Charge>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub climb: Option<Climb>,
 }
@@ -69,8 +77,12 @@ pub struct Climb {
 #[derive(Debug, Clone, PartialEq)]
 pub struct WantedTrip {
     pub id: String,
+    pub start_at: i64,
     pub energy: bool,
     pub climb: bool,
+    /// One of the recent trips, or near a software update: these are compared on the pages, so they
+    /// go before the many others.
+    pub first: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -102,6 +114,8 @@ pub struct EarlierDrive {
     pub duration_min: i64,
     /// Only for the trips that were opened.
     pub energy_kwh: Option<f64>,
+    pub start_soc: Option<f64>,
+    pub end_soc: Option<f64>,
     pub measured: Option<TripEnergy>,
     /// Always true; tells it from a recorded drive.
     pub from_nio: bool,
@@ -149,6 +163,21 @@ pub(crate) fn months_back(
         }
     }
     out
+}
+
+/// The times whose trips are compared with each other: lately, and around every update.
+fn compared_spans(updates: &[Installed], now: i64) -> Vec<(i64, i64)> {
+    let mut spans = vec![(now - RECENT_MS, now)];
+    spans.extend(
+        updates
+            .iter()
+            .map(|update| (update.at - AROUND_MS, (update.at + AROUND_MS).min(now))),
+    );
+    spans
+}
+
+fn within(spans: &[(i64, i64)], at: i64) -> bool {
+    spans.iter().any(|(from, to)| (*from..=*to).contains(&at))
 }
 
 impl Store {
@@ -217,15 +246,9 @@ impl Store {
         Ok(self.trip_months(profile, vehicle_id)?.first_install)
     }
 
-    /// The times worth reading: lately, and around every update.
-    fn wanted_spans(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<Vec<(i64, i64)>> {
+    /// The snapshots go after 90 days, so what the oldest one said about its version is kept.
+    fn keep_first_install(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<()> {
         let updates = self.installed_versions(profile, vehicle_id)?;
-        let mut spans = vec![(now - RECENT_MS, now)];
-        spans.extend(
-            updates
-                .iter()
-                .map(|update| (update.at - AROUND_MS, (update.at + AROUND_MS).min(now))),
-        );
         if let Some(first) = updates.last() {
             let mut saved = self.trip_months(profile, vehicle_id)?;
             if saved.first_install != Some(first.at) {
@@ -233,7 +256,7 @@ impl Store {
                 self.write_trip_months(profile, vehicle_id, &saved, now)?;
             }
         }
-        Ok(spans)
+        Ok(())
     }
 
     /// Months to list, newest first: those that were never listed, or before they ended. There can
@@ -244,7 +267,7 @@ impl Store {
         vehicle_id: &str,
         now: i64,
     ) -> Result<Vec<String>> {
-        let spans = self.wanted_spans(profile, vehicle_id, now)?;
+        let spans = compared_spans(&self.installed_versions(profile, vehicle_id)?, now);
         let until = spans.iter().map(|(from, _)| month_of(*from)).min();
         let listed = self.trip_months(profile, vehicle_id)?.listed;
         let driven = {
@@ -327,11 +350,12 @@ impl Store {
         climb: bool,
         now: i64,
     ) -> Result<Vec<WantedTrip>> {
-        let spans = self.wanted_spans(profile, vehicle_id, now)?;
+        self.keep_first_install(profile, vehicle_id, now)?;
+        let spans = compared_spans(&self.installed_versions(profile, vehicle_id)?, now);
         let failed_at = self.trip_months(profile, vehicle_id)?.terrain_failed_at;
         let climb = climb && failed_at.is_none_or(|at| now - at >= TERRAIN_AGAIN_MS);
-        let mut stmt = self.conn.prepare(
-            "SELECT trip_id, start_at, read_at IS NULL AS energy,
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT trip_id, start_at, distance_km >= ?3, {UNREAD} AS energy,
                     ?4 AND json_type(reading, '$.climb') IS NULL
                     AND (read_at IS NULL OR reading IS NOT NULL)
                     AND EXISTS (
@@ -343,26 +367,80 @@ impl Store {
                         AND ABS(drives.end_at - trip_energy.end_at) <= ?5
                     ) AS climb
              FROM trip_energy
-             WHERE profile = ?1 AND vehicle_id = ?2 AND distance_km >= ?3 AND (energy OR climb)
-             ORDER BY start_at DESC",
-        )?;
+             WHERE profile = ?1 AND vehicle_id = ?2 AND (energy OR climb)
+             ORDER BY start_at DESC"
+        ))?;
         let wanted = params![profile, vehicle_id, MIN_KM, climb, NEAR_MS];
         let rows = stmt.query_map(wanted, |row| {
-            let trip = WantedTrip {
+            let start_at = row.get(1)?;
+            let first = row.get(2)? && within(&spans, start_at);
+            Ok(WantedTrip {
                 id: row.get(0)?,
-                energy: row.get(2)?,
-                climb: row.get(3)?,
-            };
-            Ok((trip, row.get::<_, i64>(1)?))
+                start_at,
+                energy: row.get(3)?,
+                climb: first && row.get(4)?,
+                first,
+            })
         })?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (trip, at) = row?;
-            if spans.iter().any(|(from, to)| (*from..=*to).contains(&at)) {
-                out.push(trip);
+        let mut trips = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        trips.retain(|trip| trip.energy || trip.climb);
+        Ok(trips)
+    }
+
+    /// How many trips have been opened, and how many there are.
+    pub(crate) fn trips_read(&self, profile: &str, vehicle_id: &str) -> Result<(i64, i64)> {
+        Ok(self.conn.query_row(
+            &format!(
+                "SELECT COUNT(*) - COALESCE(SUM({UNREAD}), 0), COUNT(*) FROM trip_energy
+                 WHERE profile = ?1 AND vehicle_id = ?2"
+            ),
+            params![profile, vehicle_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?)
+    }
+
+    pub fn save_imported(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<()> {
+        let mut saved = self.trip_months(profile, vehicle_id)?;
+        if saved.imported_at.is_none() {
+            saved.imported_at = Some(now);
+            self.write_trip_months(profile, vehicle_id, &saved, now)?;
+        }
+        Ok(())
+    }
+
+    /// `None` once everything has been read for the first time. A car whose trips NIO does not show
+    /// does not count.
+    pub fn import_progress(
+        &self,
+        profile: &str,
+        cars: &[String],
+        now: i64,
+    ) -> Result<Option<ImportProgress>> {
+        let mut shown = Vec::new();
+        let mut running = false;
+        for car in cars {
+            if !self.trips_refused(profile, car, now)? {
+                running |= self.trip_months(profile, car)?.imported_at.is_none();
+                shown.push(car);
             }
         }
-        Ok(out)
+        if !running {
+            return Ok(None);
+        }
+        let mut out = ImportProgress::default();
+        for car in shown {
+            out.orders += self.unread_swaps(profile, car, now)?.len();
+            out.orders += self.unread_bills(profile, car, now)?.len();
+            out.months += self.unread_months(profile, car, now)?.len();
+            out.lists += self.unlisted_trip_months(profile, car, now)?.len();
+            let (read, all) = self.trips_read(profile, car)?;
+            (out.trips_read, out.trips) = (out.trips_read + read, out.trips + all);
+        }
+        if out.lists == 0 {
+            let left = (out.orders * PER_ORDER + out.months) as i64 + out.trips - out.trips_read;
+            out.seconds_left = Some((left as f64 * SECONDS_EACH).round() as i64);
+        }
+        Ok(Some(out))
     }
 
     /// `None` when the trip does not say well enough where it went; it is not opened again.
@@ -388,7 +466,8 @@ impl Store {
         self.write_trip_months(profile, vehicle_id, &saved, now)
     }
 
-    /// `None` when NIO has no such trip any more.
+    /// `None` when NIO has no such trip any more: what was read of it before stays, and it is not
+    /// opened again.
     pub fn save_trip_reading(
         &self,
         profile: &str,
@@ -399,21 +478,26 @@ impl Store {
     ) -> Result<()> {
         let text = reading.and_then(|reading| serde_json::to_string(reading).ok());
         self.conn.execute(
-            "UPDATE trip_energy SET reading = ?4, read_at = ?5
+            "UPDATE trip_energy SET read_at = ?5, reading = CASE
+               WHEN ?4 IS NULL THEN json_insert(reading, '$.start', NULL, '$.climb', NULL)
+               WHEN json_type(reading, '$.climb') IS NULL THEN ?4
+               ELSE json_set(?4, '$.climb', json(reading -> '$.climb')) END
              WHERE profile = ?1 AND vehicle_id = ?2 AND trip_id = ?3",
             params![profile, vehicle_id, trip_id, text, now],
         )?;
         Ok(())
     }
 
-    pub fn trip_energies(&self, profile: &str, vehicle_id: &str) -> Result<TripEnergies> {
-        Ok(TripEnergies {
-            trips: self.read_trips(profile, vehicle_id, i64::MIN, i64::MAX)?,
-            updates: self.installed_versions(profile, vehicle_id)?,
-        })
+    /// The trips that are compared by speed and around updates; the rest only have a total.
+    pub fn trip_energies(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<TripEnergies> {
+        let updates = self.installed_versions(profile, vehicle_id)?;
+        let spans = compared_spans(&updates, now);
+        let mut trips = self.read_trips(profile, vehicle_id, i64::MIN, i64::MAX)?;
+        trips.retain(|trip| trip.distance_km >= MIN_KM && within(&spans, trip.start_at));
+        Ok(TripEnergies { trips, updates })
     }
 
-    fn read_trips(
+    pub(crate) fn read_trips(
         &self,
         profile: &str,
         vehicle_id: &str,
@@ -461,6 +545,8 @@ impl Store {
             let distance_km = row.get(3)?;
             let reading = row.get::<_, Option<String>>(4)?;
             let reading = reading.and_then(|text| serde_json::from_str::<TripReading>(&text).ok());
+            let soc = |pick: fn(&TripReading) -> Option<Charge>| Some(pick(reading.as_ref()?)?.soc);
+            let (start_soc, end_soc) = (soc(|trip| trip.start), soc(|trip| trip.end));
             let measured = reading
                 .filter(|reading| reading.kwh > 0.0)
                 .map(|reading| TripEnergy {
@@ -479,6 +565,8 @@ impl Store {
                 distance_km,
                 duration_min: ((end_at - start_at + 30_000) / 60_000).max(1),
                 energy_kwh: measured.as_ref().map(|trip| trip.reading.kwh),
+                start_soc,
+                end_soc,
                 measured,
                 from_nio: true,
             })
@@ -497,7 +585,7 @@ impl Store {
         let near = self.read_trips(profile, vehicle_id, start_at - NEAR_MS, start_at + NEAR_MS)?;
         Ok(near
             .into_iter()
-            .filter(|trip| (trip.end_at - end_at).abs() <= NEAR_MS)
+            .filter(|trip| trip.distance_km >= MIN_KM && (trip.end_at - end_at).abs() <= NEAR_MS)
             .min_by_key(|trip| (trip.start_at - start_at).abs() + (trip.end_at - end_at).abs()))
     }
 }
@@ -511,4 +599,28 @@ struct TripMonths {
     first_install: Option<i64>,
     /// When the land could not be read.
     terrain_failed_at: Option<i64>,
+    /// When everything NIO has about the car had been read for the first time.
+    imported_at: Option<i64>,
 }
+
+/// What is left to read of the time before this app.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportProgress {
+    /// Swaps and workshop visits.
+    pub orders: usize,
+    /// Months without the distance and energy of each day.
+    pub months: usize,
+    /// Months whose trips have not been listed. There can be more behind these.
+    pub lists: usize,
+    /// Trips that have been opened, of all that are listed.
+    pub trips_read: i64,
+    pub trips: i64,
+    /// `None` while the number of trips is unknown.
+    pub seconds_left: Option<i64>,
+}
+
+/// A question each second, and the time NIO takes to answer.
+const SECONDS_EACH: f64 = 1.2;
+/// Questions for a swap or a workshop visit.
+const PER_ORDER: usize = 2;

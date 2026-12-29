@@ -503,7 +503,7 @@ impl StoreWorkspace {
             if method != "GET" {
                 return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
             }
-            return match store.trip_energies(profile, vehicle) {
+            return match store.trip_energies(profile, vehicle, now_ms()) {
                 Ok(energy) => json_response(200, json!({"ok": true, "energy": energy})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
@@ -786,10 +786,10 @@ impl StoreWorkspace {
                 kind: filters.kind,
                 from: filters.from,
                 to: filters.to,
-                limit: Some(limit as f64),
-                offset: Some(offset as f64),
+                ..Default::default()
             };
-            return match store.list_energy_sessions(profile, vehicle, Some(&query)) {
+            let (first, count) = (offset as usize, limit as usize);
+            return match store.list_energy_history(profile, vehicle, &query, count, first) {
                 Ok(result) => json_response(
                     200,
                     json!({"ok": true, "sessions": result.sessions, "total": result.total, "limit": limit, "offset": offset}),
@@ -912,8 +912,15 @@ impl StoreWorkspace {
         }
         if path == "/api/car-settings" {
             if method == "GET" {
+                let measured = store
+                    .measured_capacity(profile, vehicle)
+                    .unwrap_or_default();
+                let measured = measured.last().map(|(_, kwh)| kwh);
                 return match store.read_car_settings(profile, vehicle) {
-                    Ok(settings) => json_response(200, json!({"ok": true, "settings": settings})),
+                    Ok(settings) => json_response(
+                        200,
+                        json!({"ok": true, "settings": settings, "measuredKwh": measured}),
+                    ),
                     Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
                 };
             }

@@ -68,6 +68,7 @@ pub mod dispatch;
 pub mod documents;
 mod drive_joins;
 pub mod drive_labels;
+mod earlier_charges;
 mod energy;
 pub mod fixed_costs;
 pub mod fuel_prices;

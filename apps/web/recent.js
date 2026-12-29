@@ -1,7 +1,7 @@
 /* 首页第二排：最近动态、本月用车、账号里的每辆车 */
 import { chargePlan, planTones, standingText } from './dispatch.js';
 import { carLabel, rows } from './garage.js';
-import { createApi, socText } from './modules/core.js';
+import { createApi, importView, make, socText } from './modules/core.js';
 import { pageFromHash } from './nav.js';
 
 const DAY = 864e5;
@@ -43,17 +43,20 @@ function monthOf(stats, now) {
   const month = dayOf(now).slice(0, 7);
   const total = stats.months.find(row => row.month === month);
   const bills = stats.bills.filter(bill => bill.day.startsWith(month));
-  const unknown = bills.filter(bill => bill.cost === null).length;
+  // 按行程推算的充电不在 bills 里，也没有花费
+  const estimated = total?.chargeEstimatedCount ?? 0;
+  const count = bills.length + estimated;
+  const unknown = bills.filter(bill => bill.cost === null).length + estimated;
   const first = stats.days.find(row => row.driveCount > 0)?.day;
   // 行程不是从月初开始记的，标明从哪天起；换电来自订单，整月都有
   const late = first?.startsWith(month) && Number(first.slice(8)) > 2;
-  // 以前的行程能从蔚来补上，充电不能，只从本应用开始记录那天算起
-  const since = stats.recordedSince;
+  // 以前的充电要读完那时的行程才能推算，没读完时只从这一天算起
+  const since = stats.chargesSince ?? stats.recordedSince;
   const charged = since?.startsWith(month) && Number(since.slice(8)) > 2 ? '（' + shortDay(since) + ' 起）' : '';
   return [
     [late ? shortDay(first) + ' 起行驶' : '行驶里程', total?.driveCount ? number(total.driveDistanceKm) + ' km · ' + total.driveCount + ' 次' : '还没有行程'],
     ['充电和换电', join([total?.chargeCount > 0 && '充电 ' + total.chargeCount + ' 次' + charged, total?.swapCount > 0 && '换电 ' + total.swapCount + ' 次']) || '还没有'],
-    ['补能花费', bills.length && unknown === bills.length ? '未记录'
+    ['补能花费', count && unknown === count ? '未记录'
       : join([money((total?.chargeCost ?? 0) + (total?.swapCost ?? 0)), unknown > 0 && unknown + ' 次未记录'])],
   ];
 }
@@ -98,6 +101,18 @@ let loadedAt = 0;
 let request = 0;
 let drawn = '';
 
+function drawImport(progress) {
+  const card = document.getElementById('import');
+  const view = importView(progress);
+  card.hidden = !view;
+  card.replaceChildren(...!view ? [] : [
+    make('header', {}, make('h2', { id: 'import-title', text: '正在导入以前的记录' }), make('span', { text: view.left })),
+    make('p', { text: view.note }),
+    make('ol', {}, view.steps.map((step, i) => make('li', {}, step.name, make('span', { text: step.state }),
+      i === 3 && view.share !== null ? make('progress', { max: 1, value: view.share, 'aria-label': step.name }) : null))),
+  ]);
+}
+
 function draw() {
   const view = recentView(shown, data, Date.now());
   const signature = JSON.stringify(view);
@@ -124,11 +139,13 @@ async function load() {
   const id = ++request;
   const api = createApi({ vehicleKey: key });
   const read = (path, name) => api(path).then(body => body[name], () => null);
-  const [dispatch, tray, drives, energy, stats] = await Promise.all([
+  const [progress, dispatch, tray, drives, energy, stats] = await Promise.all([
+    api('/api/import-progress').catch(() => null),
     read('/api/dispatch', 'dispatch'), api('/api/tray').catch(() => null), read('/api/drives?limit=1', 'drives'),
     read('/api/energy-sessions?limit=1', 'sessions'), read('/api/statistics', 'statistics'),
   ]);
   if (id !== request) return;
+  if (progress) drawImport(progress.progress);
   // 这次没读到的继续用上次的
   for (const [name, value] of Object.entries({ dispatch, tray, drives, energy, stats })) data[name] = value ?? data[name] ?? null;
   draw();

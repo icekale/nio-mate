@@ -28,12 +28,13 @@ export interface CostReview {
 }
 
 /** first–last 里从第一次行程那天起的里程和补能：更早的补能没有对应的里程。
- *  本应用开始记录之前的行程不算，那时的充电没有记录，算出来会偏低 */
+ *  本应用开始记录之前的行程不算，那时的充电没有花费，算出来会偏低。`estimated` 是之后漏记、推算出来的充电 */
 function sinceFirstDrive(stats: VehicleStatistics, first: string, last: string) {
   const driven = stats.days.filter(row => row.driveCount && row.day >= first && row.day <= last && row.day >= (stats.recordedSince ?? ""));
   const from = driven[0]?.day ?? null;
   return {
     from, driven, km: driven.reduce((sum, row) => sum + row.driveDistanceKm, 0),
+    estimated: from === null ? 0 : stats.days.reduce((sum, row) => sum + (row.day >= from && row.day <= last ? row.chargeEstimatedCount ?? 0 : 0), 0),
     bills: from === null ? [] : stats.bills.filter(bill => bill.day >= from && bill.day <= last),
   };
 }
@@ -88,10 +89,10 @@ export function fuelSavings(all: Array<Omit<VehicleEntry, "selected">>, period: 
     const stats = vehicle.statistics;
     const { fuel, costs } = stats.fixedCosts ?? {};
     const liters = fuel?.litersPer100Km ?? petrolCar(vehicle)?.liters;
-    const { from, km, bills, driven } = sinceFirstDrive(stats, span.first, last);
+    const { from, km, bills, driven, estimated } = sinceFirstDrive(stats, span.first, last);
     if (!liters || from === null || !km || petrolPrice(stats, last) === null) return [];
     return [{
-      from, km, energy: sum(bills), missing: bills.filter(bill => bill.cost === null).length,
+      from, km, energy: sum(bills), missing: bills.filter(bill => bill.cost === null).length + estimated,
       fuel: driven.reduce((total, row) => total + row.driveDistanceKm / 100 * liters * petrolPrice(stats, row.day)!, 0),
       rent: fixedTotal((costs ?? []).filter(cost => cost.kind === "battery"), from, last),
     }];
@@ -137,14 +138,15 @@ export function costReview(stats: VehicleStatistics, period: Period, today = sha
   const earliest = [...priced.filter(visit => visit.cost! > 0).map(visit => visit.day), fixedStart(entered, from, to) ?? first].reduce((a, b) => a < b ? a : b, first);
   const days = daysBetween(earliest, last);
 
-  const { from: drivenFrom, km, bills: meanwhile } = sinceFirstDrive(stats, first, last);
-  const measurable = km >= MIN_KM && meanwhile.length > 0 && meanwhile.every(bill => bill.cost !== null);
+  const { from: drivenFrom, km, bills: meanwhile, estimated } = sinceFirstDrive(stats, first, last);
+  const measurable = km >= MIN_KM && !estimated && meanwhile.length > 0 && meanwhile.every(bill => bill.cost !== null);
 
   let change: CostReview["change"] = null;
   if (year) {
     const before = String(Number(year) - 1);
     const previous = between(`${before}-01-01`, before + last.slice(4));
-    const charged = [...bills, ...previous].some(bill => bill.kind === "charge");
+    const charged = [...bills, ...previous].some(bill => bill.kind === "charge")
+      || stats.months.some(row => row.chargeEstimatedCount && [year, before].includes(row.month.slice(0, 4)));
     // 上一年一月之后才开始记录，或有费用缺失时，两期不能直接比较
     if ((charged ? stats.recordedSince ?? start : start) <= `${before}-01-31` && sum(previous) > 0 && ![...bills, ...previous].some(bill => bill.cost === null)) {
       const difference = sum(bills) - sum(previous);

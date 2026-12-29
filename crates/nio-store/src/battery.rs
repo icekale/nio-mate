@@ -1,7 +1,8 @@
-//! What the recorded positions say about the battery.
+//! What the recorded positions and NIO's trips say about the battery.
 
 use nio_core::energy::round2;
-use nio_core::{local_day_key, SHANGHAI_OFFSET_MS};
+use nio_core::{local_day_key, DAY_MS, SHANGHAI_OFFSET_MS};
+use rusqlite::params;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -11,6 +12,14 @@ use crate::{Result, Store};
 const MIN_SOC: f64 = 30.0;
 /// A longer silence says nothing about where the charge level stayed.
 const MAX_GAP_MS: i64 = 6 * 60 * 60 * 1000;
+
+const DOCUMENT: &str = "measured_capacity";
+/// Below this the energy left says little about a full battery.
+const MIN_MEASURED_SOC: f64 = 50.0;
+/// Trips from before the first record count for this long; there is nothing older to work out.
+const LEAD_MS: i64 = 60 * DAY_MS;
+/// Smaller changes are not worth working everything out again.
+const SAME_KWH: f64 = 0.5;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +49,86 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
 }
 
 impl Store {
+    /// The kWh of a full battery since each of these times, oldest first; empty without readings.
+    /// It changes with a swap, and is looked at every month because a battery ages.
+    pub fn measured_capacity(&self, profile: &str, vehicle_id: &str) -> Result<Vec<(i64, f64)>> {
+        let saved = self.read_document(profile, vehicle_id, DOCUMENT)?;
+        Ok(saved
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default())
+    }
+
+    /// Looks at NIO's trips again, and works out the recorded drives and charges anew when they say
+    /// something else about the battery than before.
+    pub fn refresh_measured_capacity(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        now: i64,
+    ) -> Result<()> {
+        let scope = params![profile, vehicle_id];
+        let first: Option<i64> = self.conn.query_row(
+            "SELECT MIN(sampled_at) FROM positions WHERE profile = ?1 AND vehicle_id = ?2",
+            scope,
+            |row| row.get(0),
+        )?;
+        let Some(first) = first else { return Ok(()) };
+        // The battery at the end of a trip is the one it began with. The order of a swap is older
+        // than the end of the trip to the station.
+        let mut stmt = self.conn.prepare(
+            "SELECT start_at,
+                    (SELECT MAX(start_at) FROM energy_sessions
+                     WHERE profile = ?1 AND vehicle_id = ?2 AND kind = 'swap'
+                       AND start_at <= trip.start_at),
+                    reading ->> '$.start.soc', reading ->> '$.start.kwh',
+                    reading ->> '$.end.soc', reading ->> '$.end.kwh'
+             FROM trip_energy AS trip
+             WHERE profile = ?1 AND vehicle_id = ?2 AND start_at >= ?3 ORDER BY start_at",
+        )?;
+        let rows = stmt.query_map(params![profile, vehicle_id, first - LEAD_MS], |row| {
+            let charge = |at: usize| -> rusqlite::Result<(Option<f64>, Option<f64>)> {
+                Ok((row.get(at)?, row.get(at + 1)?))
+            };
+            Ok((row.get(0)?, row.get(1)?, [charge(2)?, charge(4)?]))
+        })?;
+        let mut batteries: BTreeMap<(Option<i64>, String), (i64, Vec<f64>)> = BTreeMap::new();
+        for row in rows {
+            let (at, swap, charges): (i64, Option<i64>, _) = row?;
+            for charge in charges {
+                if let (Some(soc @ MIN_MEASURED_SOC..), Some(kwh)) = charge {
+                    let month = local_day_key(at, SHANGHAI_OFFSET_MS)[..7].to_string();
+                    let since = swap.unwrap_or(at);
+                    let entry = batteries.entry((swap, month));
+                    let entry = entry.or_insert_with(|| (since, Vec::new()));
+                    entry.1.push(kwh / soc * 100.0);
+                }
+            }
+        }
+        let mut found: Vec<(i64, f64)> = Vec::new();
+        for ((swap, month), (since, full)) in batteries {
+            let Some(kwh) = median(full).map(|kwh| (kwh * 10.0).round() / 10.0) else {
+                continue;
+            };
+            // Later months of the same battery begin with the month.
+            let known = found.last().is_some_and(|(from, _)| Some(*from) >= swap);
+            let month = nio_core::day_bounds_from_key(&format!("{month}-01"), SHANGHAI_OFFSET_MS);
+            let from = month.filter(|_| known).map_or(since, |month| month.0);
+            found.push((from, kwh));
+        }
+        let saved = self.measured_capacity(profile, vehicle_id)?;
+        let same = saved.len() == found.len()
+            && saved
+                .iter()
+                .zip(&found)
+                .all(|(old, new)| old.0 == new.0 && (old.1 - new.1).abs() < SAME_KWH);
+        if !same {
+            let value = serde_json::to_value(&found).unwrap_or_default();
+            self.write_document(profile, vehicle_id, DOCUMENT, Some(&value), now)?;
+            self.apply_capacity(profile, vehicle_id, now)?;
+        }
+        Ok(())
+    }
+
     pub fn battery_history(&self, profile: &str, vehicle_id: &str) -> Result<BatteryHistory> {
         let positions = self.read_positions(profile, vehicle_id)?;
         let mut days: BTreeMap<String, (Vec<f64>, Option<f64>)> = BTreeMap::new();

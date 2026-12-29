@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { importView } from "../apps/web/modules/core.js";
 import { recentView } from "../apps/web/recent.js";
 
 const at = (text: string) => Date.parse(text + "+08:00");
@@ -31,6 +32,25 @@ test("首页第二排写出最近动态、本月用车和每辆车该不该充",
 test("以前的行程补上后整月都有里程，充电仍标明从哪天开始记录", () => {
   const stats = { ...data.stats, recordedSince: "2026-12-26", days: [{ day: "2026-11-30", driveCount: 1 }, ...data.stats.days] };
   assert.deepEqual(recentView(session("ET7"), { ...data, stats }, now).month.slice(0, 2), [["行驶里程", "35 km · 4 次"], ["充电和换电", "充电 2 次（12/26 起）"]]);
+});
+
+test("推算的充电算进次数，花费写明没有记录", () => {
+  const months = [{ ...data.stats.months[0], chargeCount: 5, chargeEstimatedCount: 3 }];
+  const stats = { ...data.stats, months, recordedSince: "2026-12-26", chargesSince: "2025-01-03" };
+  assert.deepEqual(recentView(session("ET7"), { ...data, stats }, now).month.slice(1), [["充电和换电", "充电 5 次"], ["补能花费", "¥16.53 · 3 次未记录"]]);
+});
+
+test("导入进度写出正在做哪一步、大约还要多久，读完后不显示", () => {
+  const progress = { orders: 0, months: 0, lists: 12, tripsRead: 0, trips: 300, secondsLeft: null, keepOpen: true };
+  const listing = importView(progress)!;
+  assert.equal(listing.left, "正在统计数量");
+  assert.match(listing.note, /保持打开/);
+  assert.deepEqual(listing.steps.map(step => step.state), ["已完成", "已完成", "正在读取", "等待中"]);
+  const reading = importView({ ...progress, lists: 0, tripsRead: 1250, trips: 5000, secondsLeft: 4500, keepOpen: false })!;
+  assert.equal(reading.left, "大约还要 1.5 小时");
+  assert.doesNotMatch(reading.note, /保持打开/);
+  assert.deepEqual([reading.steps[3].state, reading.share], ["1,250 / 5,000", 0.25]);
+  assert.equal(importView(null), null);
 });
 
 test("只有一辆车不列车辆；不知道的费用不当成 ¥0，没读到的数据照实写", () => {

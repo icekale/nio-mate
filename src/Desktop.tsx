@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CarPicture } from "./components/CarPicture";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { ImportCard } from "./components/ImportCard";
 import type { AccountStatus, NioCar } from "./lib/nio-account";
 import { loadAppUpdate } from "./lib/app-update";
 import { fetchVehicleData, loadChangeFetchMeta, loadFetchMeta, type FetchMeta } from "./lib/storage";
@@ -94,6 +95,7 @@ function VehicleOverview({ car, data, account, navigate }: {
       </div>
       <CarPicture car={car} />
     </section>
+    {account.loggedIn && <ImportCard key={account.vehicleId} />}
     <div className="vehicle-groups">
       {groups.map(group => <section key={group.name}>
         <h3>{group.name}</h3>

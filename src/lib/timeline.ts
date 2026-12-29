@@ -137,10 +137,23 @@ export async function fetchEarlierDrives(): Promise<DriveRecord[]> {
   return apiList<DriveRecord>("/api/earlier-drives", "drives").catch(() => []);
 }
 
+/** 全部充电和换电，从新到旧，包括按行程推算的充电；接口一次最多给 500 条 */
+export async function fetchEnergySessions(): Promise<EnergySessionRecord[]> {
+  const all: EnergySessionRecord[] = [];
+  for (;;) {
+    const page = await apiList<EnergySessionRecord>(`/api/energy-sessions?limit=500&offset=${all.length}`, "sessions");
+    all.push(...page);
+    if (page.length < 500) return all;
+  }
+}
+
+/** 按前后两段行程的电量推算的充电，没有准确时间、地点和花费 */
+export const isEstimated = (session: EnergySessionRecord) => session.source === "trips";
+
 export async function fetchTimelineData(): Promise<TimelineItem[]> {
   const [drives, sessions, states] = await Promise.all([
     apiList<DriveRecord>("/api/drives", "drives"),
-    apiList<EnergySessionRecord>("/api/energy-sessions?limit=500&offset=0", "sessions"),
+    fetchEnergySessions(),
     apiList<VehicleStateRecord>("/api/vehicle-states", "states"),
   ]);
   return buildTimeline(drives, sessions, states);
@@ -184,7 +197,7 @@ export function buildTimeline(
   }
   for (const session of sessions) {
     if (session.kind !== "charge" && session.kind !== "swap") continue;
-    const station = session.stationName || session.address || session.geofenceName;
+    const station = isEstimated(session) ? "按前后两段行程的电量推算" : session.stationName || session.address || session.geofenceName;
     items.push({
       key: `${session.kind}:${session.id}`,
       kind: session.kind,

@@ -74,7 +74,7 @@ test("several cars add up, except for their odometers", () => {
   };
   const both = combineStatistics([{ ...stats, days: [day] }, other]);
   assert.deepEqual(both.months.map(row => [row.month, row.swapCount]), [["2023-04", 3], ["2025-12", 1], ["2026-01", 6]]);
-  assert.deepEqual(both.days, [{ ...day, swapCount: 2, energyCost: 160, driveUnlistedKm: 0, driveMeasuredKm: 0 }]);
+  assert.deepEqual(both.days, [{ ...day, swapCount: 2, energyCost: 160, chargeEstimatedCount: 0, driveUnlistedKm: 0, driveMeasuredKm: 0 }]);
   assert.equal(both.bills[3].place, "C");
   assert.equal(periodTotal(both, "2026").odometerEndKm, null);
   assert.equal(odometerGrowth([stats, other], "2026"), 400 + 200);

@@ -69,6 +69,16 @@ export function noteBlocks(text: string | null | undefined): Array<{ kind: "head
 export function distanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number;
 export function driveSpeeds(positions: Array<{ sampledAt: number; lat: number; lng: number }>): Array<{ sampledAt: number; speed: number }>;
 export function drivenKm(drive: DriveLike): number;
+/** `/api/import-progress`：还没读的订单、月份和行程数 */
+export interface ImportProgress {
+  orders: number; months: number; lists: number; tripsRead: number; trips: number;
+  /** 行程总数还不知道时为 null */
+  secondsLeft: number | null;
+  /** 只有 Mac 版自己读取时为 true */
+  keepOpen: boolean;
+}
+export interface ImportView { left: string; note: string; steps: Array<{ name: string; state: string }>; share: number | null }
+export function importView(progress: ImportProgress | null | undefined): ImportView | null;
 export function consumption(drive: DriveLike): number | null;
 export function median(values: number[]): number;
 

@@ -40,7 +40,7 @@ function Poster({ data }: { data: Data }) {
         ...(total.driveCount && !total.driveUnlistedKm ? [{ label: "行程", value: `${number(total.driveCount)} 次` }] : []),
         ...(total.swapCount ? [{ label: "换电", value: `${number(total.swapCount)} 次` }, { label: "到过的换电站", value: `${stations} 个` }] : []),
         ...(total.chargeCount ? [{ label: "充电", value: `${number(total.chargeCount)} 次` }] : []),
-        ...(costs ? [{ label: "补能花费", value: `¥${number(total.swapCost + total.chargeCost)}` }] : []),
+        ...(costs ? [{ label: "补能花费", value: `¥${number(total.swapCost + total.chargeCost)}${total.chargeEstimatedCount ? " 起" : ""}` }] : []),
       ],
       lines: earned.slice(-5).map(badge => `获得徽章「${badge.name}」：${badge.condition}`),
     };

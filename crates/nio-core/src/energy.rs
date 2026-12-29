@@ -58,6 +58,8 @@ pub enum SessionSource {
     Positions,
     SwapOrder,
     Merged,
+    /// Worked out from the trips before and after it; never in the table.
+    Trips,
 }
 
 impl SessionSource {
@@ -66,6 +68,7 @@ impl SessionSource {
             SessionSource::Positions => "positions",
             SessionSource::SwapOrder => "swap_order",
             SessionSource::Merged => "merged",
+            SessionSource::Trips => "trips",
         }
     }
 }

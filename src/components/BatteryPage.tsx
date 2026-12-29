@@ -3,7 +3,7 @@ import { batteryChange, chargeHabits, dwellAdvice, getJson, rangeAt, realRange, 
 import { mapCoordsFromGcj02 } from "../lib/gcj02";
 import { reachablePlaces, type PlaceHistory } from "../lib/places";
 import { fetchVehicleData } from "../lib/storage";
-import type { DriveRecord, EnergySessionRecord } from "../lib/timeline";
+import { fetchEnergySessions, type DriveRecord } from "../lib/timeline";
 import { shanghaiToday } from "../lib/usage";
 import { extractVehicleStatus, isValidGps } from "../lib/vehicle";
 import { Bars, HourChart, LineChart, useLoaded } from "./SimpleCharts";
@@ -18,7 +18,7 @@ async function load() {
   const [battery, drives, sessions, vehicle, settings, places, energy] = await Promise.all([
     getJson<BatteryHistory>("/api/battery", "battery"),
     getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"),
-    getJson<EnergySessionRecord[]>("/api/energy-sessions?limit=500&offset=0", "sessions"),
+    fetchEnergySessions(),
     fetchVehicleData(),
     getJson<{ lfpBattery: boolean }>("/api/car-settings", "settings"),
     getJson<PlaceHistory>("/api/places", "history"),
@@ -105,11 +105,11 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
         <h2>充电习惯</h2>
         {habits.count ? <>
           <dl className="stat-tiles plain">
-            <div><dt>充电</dt><dd>{habits.count} 次</dd><dd className="stat-note">约 {number(habits.energyKwh, 1)} kWh · 快充 {habits.fast} · 慢充 {habits.slow}</dd></div>
+            <div><dt>充电</dt><dd>{habits.count} 次</dd><dd className="stat-note">约 {number(habits.energyKwh, 1)} kWh · 快充 {habits.fast} · 慢充 {habits.slow}{habits.estimated > 0 && ` · 按行程推算 ${habits.estimated}`}</dd></div>
             <div><dt>平均起止电量</dt><dd>{percent(habits.averageStart)} → {percent(habits.averageEnd)}</dd></div>
             <div><dt>平均电价</dt><dd>{habits.pricePerKwh === null ? "—" : `¥${habits.pricePerKwh.toFixed(2)}`}</dd><dd className="stat-note">每度，只算有费用的充电</dd></div>
           </dl>
-          <h3>开始充电的时间</h3><HourChart hours={habits.hours} label="开始充电的时间" />
+          {habits.count > habits.estimated && <><h3>开始充电的时间</h3><HourChart hours={habits.hours} label="开始充电的时间" /></>}
         </> : <p className="empty-state">还没有充电记录。换电记录在统计总览中。</p>}
       </section>
     </div>

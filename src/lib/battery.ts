@@ -1,6 +1,6 @@
 import { drivenKm, median } from "../../apps/web/modules/core.js";
 import { localFetch } from "./local-api";
-import type { DriveRecord, EnergySessionRecord } from "./timeline";
+import { isEstimated, type DriveRecord, type EnergySessionRecord } from "./timeline";
 
 export interface BatteryDay { day: string; fullRangeKm: number | null; mileage: number | null }
 export interface BatteryHistory { days: BatteryDay[]; dwellMinutes: number[] }
@@ -76,7 +76,9 @@ export interface ChargeHabits {
   averageEnd: number | null;
   /** 仅统计同时知道电量和费用的充电 */
   pricePerKwh: number | null;
-  /** 北京时间每小时开始充电的次数 */
+  /** 按前后两段行程的电量推算的次数 */
+  estimated: number;
+  /** 北京时间每小时开始充电的次数，不含推算的 */
   hours: number[];
 }
 
@@ -89,9 +91,11 @@ export function chargeHabits(sessions: EnergySessionRecord[]): ChargeHabits {
   const priced = charges.filter(row => row.cost !== null && (row.energyKwh ?? 0) > 0);
   const energy = (rows: EnergySessionRecord[]) => rows.reduce((sum, row) => sum + (row.energyKwh ?? 0), 0);
   const hours = Array<number>(24).fill(0);
-  for (const row of charges) hours[new Date(row.startAt + 8 * 3600_000).getUTCHours()] += 1;
+  const recorded = charges.filter(row => !isEstimated(row));
+  for (const row of recorded) hours[new Date(row.startAt + 8 * 3600_000).getUTCHours()] += 1;
   return {
     count: charges.length,
+    estimated: charges.length - recorded.length,
     energyKwh: energy(charges),
     fast: charges.filter(row => (row.maxPowerW ?? 0) >= 20_000).length,
     slow: charges.filter(row => (row.maxPowerW ?? 0) > 0 && row.maxPowerW! < 20_000).length,
