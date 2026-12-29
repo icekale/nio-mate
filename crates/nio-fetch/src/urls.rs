@@ -1,10 +1,16 @@
 use md5::{Digest, Md5};
+use sha2::Sha256;
 use url::Url;
 
 /** The app the login was made for; the status pack is refused without it. */
 pub const LOGIN_APP_ID: &str = "1100518";
 pub const APP_VERSION: &str = "6.9.0";
 pub const SIGN_SECRET_SUFFIX: &str = "2bc9b00fdcf8f7ded6d77afdd7077e79";
+
+/** ONVO (乐道) app: separate app id, SHA-256 signing and its own secret. */
+pub const ONVO_APP_ID: &str = "101549";
+pub const ONVO_APP_VERSION: &str = "2.11.1";
+pub const ONVO_SIGN_SECRET: &str = "f7C1a44ebddd2bf6f26Ec5cdfd40ca4e";
 pub const VEHICLE_FIELDS: [&str; 17] = [
     "offcar_mode_status",
     "special",
@@ -29,6 +35,16 @@ pub const VEHICLE_FIELDS: [&str; 17] = [
 pub fn md5_hex(input: &str) -> String {
     let digest = Md5::digest(input.as_bytes());
     let mut out = String::with_capacity(32);
+    for byte in digest {
+        use std::fmt::Write;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+pub fn sha256_hex(input: &str) -> String {
+    let digest = Sha256::digest(input.as_bytes());
+    let mut out = String::with_capacity(64);
     for byte in digest {
         use std::fmt::Write;
         let _ = write!(out, "{byte:02x}");
@@ -108,6 +124,53 @@ pub fn signed_vehicle_get(
 /// The same signature for a request without a login.
 pub fn signed_public_get(input: &str, now_ms: i64) -> Result<Url, String> {
     signed_get(input, "", "nio-mate", now_ms)
+}
+
+/// ONVO (乐道) GET signing: same shape as NIO, but SHA-256, its own app id and secret.
+pub fn signed_onvo_get(
+    input: &str,
+    token: &str,
+    device_id: &str,
+    now_ms: i64,
+) -> Result<Url, String> {
+    let authorization = format!("Bearer {token}");
+    let mut url = Url::parse(input).map_err(|e| e.to_string())?;
+    let mut pairs: Vec<(String, String)> = url
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    pairs.retain(|(k, _)| k != "sign");
+    set_param(&mut pairs, "app_id", ONVO_APP_ID);
+    set_param(&mut pairs, "app_ver", ONVO_APP_VERSION);
+    set_param(&mut pairs, "device_id", device_id);
+    set_param(&mut pairs, "region", "cn");
+    set_param(&mut pairs, "language", "zh-CN");
+    set_param(&mut pairs, "lang", "zh-cn");
+    set_param(&mut pairs, "hash_type", "sha256");
+    set_param(&mut pairs, "app_channel", "tencent");
+    set_param(&mut pairs, "timestamp", &(now_ms / 1000).to_string());
+
+    let mut sorted = pairs.clone();
+    sorted.sort_by(|(ka, va), (kb, vb)| js_cmp(ka, kb).then_with(|| js_cmp(va, vb)));
+    let canonical = sorted
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("&");
+    let material = format!(
+        "GET{}?{canonical}{ONVO_SIGN_SECRET}{authorization}",
+        url.path()
+    );
+    set_param(&mut pairs, "sign", &sha256_hex(&material));
+
+    url.set_query(None);
+    {
+        let mut query = url.query_pairs_mut();
+        for (k, v) in &pairs {
+            query.append_pair(k, v);
+        }
+    }
+    Ok(url)
 }
 
 fn signed_get(

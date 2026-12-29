@@ -19,8 +19,8 @@ pub use poll::{
     vehicle_poll_info, vehicle_poll_reason, VehiclePollInfo,
 };
 pub use urls::{
-    md5_hex, signed_public_get, signed_vehicle_get, vehicle_url, widget_url, APP_VERSION,
-    LOGIN_APP_ID,
+    md5_hex, sha256_hex, signed_onvo_get, signed_public_get, signed_vehicle_get, vehicle_url,
+    widget_url, APP_VERSION, LOGIN_APP_ID, ONVO_APP_ID, ONVO_APP_VERSION, ONVO_SIGN_SECRET,
 };
 pub const CAR_LIST_URL: &str = "https://app.nio.com/app/api/icar/v2/switch/cars";
 pub use vehicle::{

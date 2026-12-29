@@ -42,6 +42,44 @@ fn signed_vehicle_get_matches_golden_vectors() {
 }
 
 #[test]
+fn signed_onvo_get_matches_golden_vector() {
+    // Captured from the ONVO Android app (2.11.1); token and device id replaced.
+    let url = signed_onvo_get(
+        "https://icar.onvo.cn/api/1/poseidon/switch/cars?account_id=224254513&subscribe_query=true",
+        "token-onvo",
+        "device-onvo",
+        1_700_000_000_000,
+    )
+    .unwrap();
+    let sign = url
+        .query_pairs()
+        .find(|(k, _)| k == "sign")
+        .unwrap()
+        .1
+        .into_owned();
+    assert_eq!(
+        sign,
+        "aa6c6750008b19e40e05a44399edf7fc065b8869158df456296ffc10befdb35f"
+    );
+    for (k, v) in [
+        ("app_id", "101549"),
+        ("app_ver", "2.11.1"),
+        ("hash_type", "sha256"),
+        ("lang", "zh-cn"),
+        ("language", "zh-CN"),
+        ("region", "cn"),
+        ("timestamp", "1700000000"),
+        ("account_id", "224254513"),
+        ("subscribe_query", "true"),
+    ] {
+        assert!(
+            url.query_pairs().any(|(qk, qv)| qk == k && qv == v),
+            "missing {k}={v}"
+        );
+    }
+}
+
+#[test]
 fn vehicle_and_widget_urls_keep_expected_params() {
     let status = vehicle_url("car-1").unwrap();
     assert_eq!(
