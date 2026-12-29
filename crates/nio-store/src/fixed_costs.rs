@@ -40,6 +40,14 @@ pub struct FixedCost {
     pub to: Option<String>,
 }
 
+/// The petrol car the owner compares with.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fuel {
+    pub liters_per_100_km: f64,
+    pub price_per_liter: f64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FixedCosts {
@@ -47,6 +55,8 @@ pub struct FixedCosts {
     #[serde(default)]
     pub picked_up: Option<String>,
     pub costs: Vec<FixedCost>,
+    #[serde(default)]
+    pub fuel: Option<Fuel>,
 }
 
 fn valid_day(day: &str) -> bool {
@@ -64,6 +74,13 @@ impl FixedCost {
                 .to
                 .as_ref()
                 .is_none_or(|to| valid_day(to) && *to >= self.from)
+    }
+}
+
+impl Fuel {
+    fn valid(&self) -> bool {
+        let sane = |value: f64| value > 0.0 && value <= 50.0;
+        sane(self.liters_per_100_km) && sane(self.price_per_liter)
     }
 }
 
@@ -126,7 +143,8 @@ impl Store {
     ) -> Result<FixedCosts> {
         let valid = costs.costs.len() <= 200
             && costs.costs.iter().all(FixedCost::valid)
-            && costs.picked_up.as_deref().is_none_or(valid_day);
+            && costs.picked_up.as_deref().is_none_or(valid_day)
+            && costs.fuel.as_ref().is_none_or(Fuel::valid);
         if !valid {
             return Err(StoreError::Invalid("固定支出信息无效".to_string()));
         }

@@ -296,7 +296,7 @@ export const DashboardCards = memo(function DashboardCards({
     { label: "电池保温", value: onOff(heatExtra.btry_warm_up_sts) },
   ];
 
-  const stateLabel = vehicleStateLabel(s.exterior_status.vehicle_state, s.soc_status.charge_state);
+  const stateLabel = vehicleStateLabel(s.exterior_status.vehicle_state, s.soc_status.charge_state, s.fota_status?.fota_status);
   const vehicleReady = stateLabel === "已驻车";
   const versionRaw = s.fota_status?.current_version ?? "";
   const version = versionRaw.split("*")[1] ?? versionRaw;

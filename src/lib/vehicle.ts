@@ -441,7 +441,9 @@ export function chargeStateLabel(state: number): string {
 }
 
 /** 停车后蔚来有时一直返回 3，没有在充电时按已驻车显示 */
-export function vehicleStateLabel(state: number, charge?: number | null): string {
+/** 换电和安装新软件时蔚来都返回 4；`fota` 为 3（准备安装）或 4（正在安装）时是升级 */
+export function vehicleStateLabel(state: number, charge?: number | null, fota?: number | null): string {
+  if (state === 4 && (fota === 3 || fota === 4)) return "升级中";
   if (state === 3 && charge != null && charge !== 1) return "已驻车";
   return ({ 0: "未知", 1: "行驶中", 2: "已驻车", 3: "充电中", 4: "换电中" })[state] ?? `状态 ${state}`;
 }

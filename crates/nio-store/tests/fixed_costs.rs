@@ -12,7 +12,9 @@ fn entered_costs_reach_the_statistics_and_bad_ones_change_nothing() {
         store.save_fixed_costs("p", "a", costs, 1)
     };
     let rent = json!({"kind": "battery", "amount": 728, "per": "month", "from": "2024-03-15"});
-    let saved = save(json!({"pickedUp": "2024-03-15", "costs": [rent]})).unwrap();
+    let fuel = json!({"litersPer100Km": 8.5, "pricePerLiter": 7.6});
+    let saved = save(json!({"pickedUp": "2024-03-15", "costs": [rent], "fuel": fuel})).unwrap();
+    assert_eq!(serde_json::to_value(&saved).unwrap()["fuel"], fuel);
     let counted = |car| store.vehicle_statistics("p", car, 2).unwrap().fixed_costs;
     assert_eq!(counted("a"), saved);
     assert_eq!(counted("b"), FixedCosts::default(), "another car");
@@ -28,6 +30,8 @@ fn entered_costs_reach_the_statistics_and_bad_ones_change_nothing() {
     assert!(bad("to", json!("2025-03-14")), "ends before it starts");
     assert!(bad("kind", json!("other")), "needs a name");
     assert!(save(json!({"pickedUp": "2024", "costs": []})).is_err());
+    let free = json!({"litersPer100Km": 8.5, "pricePerLiter": 0});
+    assert!(save(json!({"costs": [], "fuel": free})).is_err());
     assert_eq!(counted("a"), saved);
     std::fs::remove_dir_all(dir).unwrap();
 }

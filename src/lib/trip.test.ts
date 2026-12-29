@@ -20,3 +20,7 @@ test("没有填写蔚来接口时，当日里程和最近行程来自自己的�
 test("停车后蔚来仍返回充电状态、但没有在充电时显示已驻车", () => {
   assert.deepEqual([vehicleStateLabel(3, 0), vehicleStateLabel(3, 1), vehicleStateLabel(3)], ["已驻车", "充电中", "充电中"]);
 });
+
+test("安装新软件时显示升级中，换电时仍显示换电中", () => {
+  assert.deepEqual([vehicleStateLabel(4, 0, 4), vehicleStateLabel(4, 0, 3), vehicleStateLabel(4, 0, 0), vehicleStateLabel(4)], ["升级中", "升级中", "换电中", "换电中"]);
+});

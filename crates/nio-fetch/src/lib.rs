@@ -23,9 +23,9 @@ pub use urls::{
 };
 pub const CAR_LIST_URL: &str = "https://app.nio.com/app/api/icar/v2/switch/cars";
 pub use vehicle::{
-    append_snapshot_history, gcj02_to_wgs84, map_coords_from_gcj02, map_coords_to_gcj02,
-    matches_vehicle, normalize_rvs_payload, snapshot_from_payload, snapshot_history_key,
-    VehicleSnapshot, HISTORY_MAX_POINTS,
+    append_snapshot_history, gcj02_to_wgs84, is_upgrading, map_coords_from_gcj02,
+    map_coords_to_gcj02, matches_vehicle, normalize_rvs_payload, snapshot_from_payload,
+    snapshot_history_key, VehicleSnapshot, HISTORY_MAX_POINTS,
 };
 pub use vehicles::discover_vehicles_from_payload;
 pub use whitelist::{allowed_route, gateway_route_methods, RouteKind, GATEWAY_ORIGIN};
