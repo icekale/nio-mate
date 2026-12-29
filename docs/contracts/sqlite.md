@@ -126,7 +126,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | `drive_labels` | 手动设置的行程分类与备注 | PK (`drive_id`) | — |
 | `drive_rules` | 行程自动分类规则 | PK (`profile`, `vehicle_id`) | — |
 | `vehicle_documents` | 车主为一辆车填写的内容，每项一份 JSON：`parking_spot`（车位）、`journeys`（旅途）、`fixed_costs`（提车日期、固定支出与用来对比的油车）、`place_names`（后台查询到的停车地点名称）、`swap_stations`（换电站的位置，WGS-84；`manual` 为车主标的，没有坐标表示蔚来充电地图没有收录，30 天后再查）、`swap_readings`（换电前后的电量和度数、每天的里程和耗电，来自蔚来的行程记录，不含位置；没有读到的记下查询时间）、`trip_months`（各月的行程列表是什么时候读的，以及最早那个版本的安装时间）、`releases`（软件版本的名称和发布时间；`name` 为 `null` 表示蔚来没有查到，一天后再查）、`drive_joins`（合并的行程：后一段的开始时间，重算 `drives` 时应用） | PK (`profile`, `vehicle_id`, `name`) | 无 |
-| `trip_energy` | 蔚来的行程记录：起止时间、里程，`reading` 为耗电、回收、急加速等次数和各档车速的里程与度数（JSON，字段见 http-api.md 的 `/api/trip-energy`），不含位置。`read_at` 为空表示还没打开；有 `read_at` 而没有 `reading` 表示蔚来已经没有这段 | PK (`profile`, `vehicle_id`, `trip_id`) | 无 |
+| `trip_energy` | 蔚来的行程记录：起止时间、里程，`reading` 为耗电、回收、急加速等次数和各档车速的里程与度数，以及爬升和海拔（JSON，字段见 http-api.md 的 `/api/trip-energy`），不含位置。`read_at` 为空表示还没打开；有 `read_at` 而没有 `reading` 表示蔚来已经没有这段 | PK (`profile`, `vehicle_id`, `trip_id`) | 无 |
 | `energy_backfill_state` | 零会话 scope 的回填指纹 | PK (`profile`, `vehicle_id`) | 无 |
 
 ### 4.1 `checkin_records`

@@ -23,6 +23,7 @@ mod releases;
 mod repair_bills;
 mod stations;
 pub mod stock_watch;
+mod terrain;
 pub mod updates;
 pub mod vehicle_alerts;
 pub mod vehicle_extra;

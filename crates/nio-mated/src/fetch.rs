@@ -1375,6 +1375,8 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                                 now,
                             )
                             .await;
+                            let env_file = env_file_path(&config_extra, &profile);
+                            let lookups = crate::workspace::place_lookups_on(&env_file);
                             if let Some(login) = usable_login(&state_extra, &profile) {
                                 crate::announcements::find_announcements(
                                     &transport,
@@ -1390,13 +1392,13 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                                     &store,
                                     login,
                                     &recorded,
+                                    lookups.then(|| config_extra.data_dir.join("terrain")),
                                     &cancel_extra,
                                     now,
                                 )
                                 .await;
                             }
-                            let env_file = env_file_path(&config_extra, &profile);
-                            if !crate::workspace::place_lookups_on(&env_file) {
+                            if !lookups {
                                 return;
                             }
                             crate::workspace::name_next_place(

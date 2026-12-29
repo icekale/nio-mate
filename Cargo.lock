@@ -2453,6 +2453,7 @@ version = "2.7.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "flate2",
  "http-body-util",
  "image",
  "nio-api",
