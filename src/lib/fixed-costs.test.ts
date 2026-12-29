@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { costReview, fuelSavings } from "./cost";
-import { fixedCostBetween, fixedPerKm, type FixedCost, type FixedCosts } from "./fixed-costs";
+import { fixedCostBetween, fixedPerKm, rentRuns, type FixedCost, type FixedCosts } from "./fixed-costs";
 import { combineStatistics, periodStatistics, statisticsYears, type DayStatistics, type MonthStatistics, type VehicleStatistics } from "./statistics";
 
 const cost = (extra: Partial<FixedCost>): FixedCost => ({ kind: "battery", name: "", amount: 700, per: "month", from: "2024-03-15", to: null, ...extra });
@@ -27,6 +27,16 @@ test("固定支出按天分摊，整月、整年和整段正好是填写的金�
   near(fixedCostBetween(upgrade, "2025-10-01", "2025-10-31"), 900 * 16 / 30);
   assert.equal(fixedCostBetween({ ...upgrade, to: null }, "2025-09-17", "2025-09-17"), 900);
   assert.equal(fixedCostBetween({ ...upgrade, to: null }, "2025-09-18", "2025-12-31"), 0);
+});
+
+test("蔚来的租金账单按账期分摊，金额相同的几期合成一行", () => {
+  const bill = (from: string, to: string, kind: FixedCost["bill"], amount = 1068) => cost({ per: "once", from, to, amount, bill: kind });
+  const bills = [bill("2026-05-06", "2026-06-02", "billed", 982.45), bill("2026-08-02", "2026-09-01", "billed"), bill("2026-09-02", "2026-10-01", "billed"),
+    bill("2026-10-02", "2026-11-01", "wallet"), bill("2026-11-02", "2026-12-01", "expected")];
+  assert.deepEqual(rentRuns([cost({}), ...bills]).map(run => [run.from, run.to, run.amount, run.periods, run.bill]), [
+    ["2026-11-02", "2026-12-01", 1068, 1, "expected"], ["2026-10-02", "2026-11-01", 1068, 1, "wallet"],
+    ["2026-08-02", "2026-10-01", 1068, 2, "billed"], ["2026-05-06", "2026-06-02", 982.45, 1, "billed"]]);
+  near(fixedCostBetween(bills[2], "2026-09-01", "2026-09-30"), 1068 * 29 / 30);
 });
 
 test("成本回顾计入固定支出，只算到今天，几辆车可以合计", () => {

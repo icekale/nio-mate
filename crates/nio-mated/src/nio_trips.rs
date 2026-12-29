@@ -57,10 +57,10 @@ pub(crate) enum Next {
 /// This many trips in a row that NIO does not open are no coincidence.
 const MAX_REFUSED: usize = 3;
 
-/// The few workshop bills first, then swaps, months and lists of trips of every car, and at last the
-/// trips themselves; the newest first. A car that fails is left for the next time. `terrain` is where
-/// the squares of land are kept, `None` when they are not wanted. `slow` counts the questions that
-/// still have to be asked slowly, from one round to the next.
+/// The few rent and workshop bills first, then swaps, months and lists of trips of every car, and at
+/// last the trips themselves; the newest first. A car that fails is left for the next time. `terrain`
+/// is where the squares of land are kept, `None` when they are not wanted. `slow` counts the questions
+/// that still have to be asked slowly, from one round to the next.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn read_trips(
     transport: &impl Transport,
@@ -73,6 +73,7 @@ pub(crate) async fn read_trips(
     now: i64,
 ) -> Next {
     let profile = login.profile.clone();
+    let nio = login.brand == nio_auth::Brand::Nio;
     let mut machine = SessionMachine::new();
     machine.restore(Some(login.clone()), now);
     let mut reader = Reader {
@@ -93,6 +94,9 @@ pub(crate) async fn read_trips(
         too_fast: false,
         trips: HashMap::new(),
     };
+    if nio {
+        crate::rent_bills::read_rent(&mut reader, store, &profile, now).await;
+    }
     for car in cars {
         crate::repair_bills::read_bills(&mut reader, store, &profile, car, now).await;
     }
@@ -448,6 +452,20 @@ pub(crate) struct Reader<'a, T: Transport> {
 impl<T: Transport> Reader<'_, T> {
     /// The answer as it came, for any address read with this login.
     pub(crate) async fn ask(&mut self, address: &str, month: Option<&str>) -> Result<Value, Stop> {
+        self.send(address, month, None).await
+    }
+
+    /// For the few addresses that want the question in the body.
+    pub(crate) async fn ask_with(&mut self, address: &str, body: &Value) -> Result<Value, Stop> {
+        self.send(address, None, Some(body.to_string())).await
+    }
+
+    async fn send(
+        &mut self,
+        address: &str,
+        month: Option<&str>,
+        body: Option<String>,
+    ) -> Result<Value, Stop> {
         if self.left == 0 || self.too_fast || self.cancel.load(Ordering::Relaxed) {
             return Err(Stop::Later);
         }
@@ -470,10 +488,21 @@ impl<T: Transport> Reader<'_, T> {
             }
         }
         let headers = [("Accept", "application/json"), ("User-Agent", USER_AGENT)];
-        let headers = BTreeMap::from(headers.map(|(key, value)| (key.into(), value.into())));
+        let mut headers = BTreeMap::from(headers.map(|(key, value)| (key.into(), value.into())));
+        let mut method = "GET";
+        if body.is_some() {
+            method = "POST";
+            headers.insert("Content-Type".into(), "application/json".into());
+        }
         let answer = self
             .client
-            .fetch(url.as_str(), "GET", &headers, None, &mut NoRenewer)
+            .fetch(
+                url.as_str(),
+                method,
+                &headers,
+                body.as_deref(),
+                &mut NoRenewer,
+            )
             .await;
         let body = answer.ok().and_then(|(_, body)| body).unwrap_or_default();
         // Turned down in a hurry says nothing about the trip or the car: the round ends here, and the
@@ -626,7 +655,7 @@ fn is_answer(body: &Value) -> bool {
     }
 }
 
-fn time_ms(value: &Value) -> Option<i64> {
+pub(crate) fn time_ms(value: &Value) -> Option<i64> {
     let at = value.as_i64()?;
     Some(if at < 100_000_000_000 { at * 1000 } else { at })
 }
@@ -648,7 +677,9 @@ mod tests {
 
     impl Transport for Nio {
         async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
-            assert_eq!(request.method, "GET");
+            if request.method == "POST" {
+                return no_bills();
+            }
             if request.url.path().contains("/borrowed/") {
                 self.0.lock().unwrap().push("borrowed".to_string());
                 return refused("no_permission");
@@ -707,6 +738,16 @@ mod tests {
                 body: body.to_string().into_bytes(),
             })
         }
+    }
+
+    /// The rent bills of an account without any, see `rent_bills.rs`.
+    fn no_bills() -> Result<HttpResponse, String> {
+        Ok(HttpResponse {
+            status: 200,
+            body: json!({"result_code": "success", "data": {}})
+                .to_string()
+                .into_bytes(),
+        })
     }
 
     fn refused(code: &str) -> Result<HttpResponse, String> {
@@ -849,6 +890,9 @@ mod tests {
 
     impl Transport for Years {
         async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+            if request.method == "POST" {
+                return no_bills();
+            }
             let left = self.down.load(Ordering::Relaxed);
             if left == 0 {
                 return Err("offline".to_string());

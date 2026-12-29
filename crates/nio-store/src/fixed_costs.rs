@@ -1,5 +1,5 @@
-//! What a car costs whether it is driven or not: battery rent, insurance and the like. NIO's
-//! orders carry none of these amounts, so the owner enters them.
+//! What a car costs whether it is driven or not: battery rent, insurance and the like. The rent is
+//! read from NIO's bills, see `battery_rent.rs`; the rest is entered by the owner.
 
 use nio_core::{day_bounds_from_key, shift_month, DAY_MS, SHANGHAI_OFFSET_MS};
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,17 @@ pub enum CostPer {
     Once,
 }
 
+/// Where a rent that was not entered comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BillKind {
+    Billed,
+    /// The bank takes the money, maybe another amount.
+    Wallet,
+    /// There is no bill for this period yet.
+    Expected,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FixedCost {
     pub kind: CostKind,
@@ -38,6 +49,9 @@ pub struct FixedCost {
     pub from: String,
     #[serde(default)]
     pub to: Option<String>,
+    /// Set on a rent from NIO's bills; those are never saved with the entered costs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bill: Option<BillKind>,
 }
 
 /// The petrol car the owner compares with. What is left empty follows the model of the car and the
@@ -91,7 +105,7 @@ impl Fuel {
 }
 
 /// Days since 1970, for calendar sums only.
-fn day_number(day: &str) -> Option<i64> {
+pub(crate) fn day_number(day: &str) -> Option<i64> {
     day_bounds_from_key(day, 0).map(|(start, _)| start / DAY_MS)
 }
 
@@ -132,21 +146,26 @@ impl FixedCost {
 }
 
 impl Store {
+    /// As entered, and the battery rent from NIO's bills for the days without an entered one.
     pub fn fixed_costs(&self, profile: &str, vehicle_id: &str) -> Result<FixedCosts> {
         let saved = self.read_document(profile, vehicle_id, DOCUMENT)?;
-        Ok(saved
+        let mut saved: FixedCosts = saved
             .and_then(|value| serde_json::from_value(value).ok())
-            .unwrap_or_default())
+            .unwrap_or_default();
+        let billed = self.billed_rent(profile, vehicle_id, &saved.costs)?;
+        saved.costs.extend(billed);
+        Ok(saved)
     }
 
-    /// Everything is replaced; nothing is saved when an entry is invalid.
+    /// Everything entered is replaced; nothing is saved when an entry is invalid.
     pub fn save_fixed_costs(
         &self,
         profile: &str,
         vehicle_id: &str,
-        costs: FixedCosts,
+        mut costs: FixedCosts,
         now: i64,
     ) -> Result<FixedCosts> {
+        costs.costs.retain(|cost| cost.bill.is_none());
         let valid = costs.costs.len() <= 200
             && costs.costs.iter().all(FixedCost::valid)
             && costs.picked_up.as_deref().is_none_or(valid_day)
@@ -156,6 +175,6 @@ impl Store {
         }
         let value = serde_json::to_value(&costs).unwrap_or_default();
         self.write_document(profile, vehicle_id, DOCUMENT, Some(&value), now)?;
-        Ok(costs)
+        self.fixed_costs(profile, vehicle_id)
     }
 }

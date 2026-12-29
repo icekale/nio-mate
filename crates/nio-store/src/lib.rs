@@ -64,6 +64,7 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 mod activity;
 mod backup;
 mod battery;
+pub mod battery_rent;
 pub mod dispatch;
 pub mod documents;
 mod drive_joins;
