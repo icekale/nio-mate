@@ -83,7 +83,11 @@ pub fn station_key(name: &str) -> String {
             text = format!("{before}{after}");
         }
     }
-    let text = text.replace("换电站", "").replace("蔚来", "");
+    // ONVO's stations are named `… 乐道换电站` on the public map.
+    let text = text
+        .replace("换电站", "")
+        .replace("蔚来", "")
+        .replace("乐道", "");
     let text: String = text.chars().filter(|c| c.is_alphanumeric()).collect();
     const AREA: &str = "服务区";
     match text.rfind(AREA).map(|at| text.split_at(at + AREA.len())) {

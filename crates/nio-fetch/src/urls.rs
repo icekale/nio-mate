@@ -1,4 +1,5 @@
 use md5::{Digest, Md5};
+use nio_auth::Brand;
 use sha2::Sha256;
 use url::Url;
 
@@ -172,9 +173,18 @@ pub fn onvo_vehicle_warnings_url(vehicle_id: &str) -> Result<Url, url::ParseErro
     Ok(url)
 }
 
-/// The batteries a swap station holds for one car, and who is waiting there.
-pub fn station_batteries_url(station: &str, vehicle_id: &str) -> Result<Url, url::ParseError> {
-    let mut url = Url::parse("https://app.nio.com/app/api/pe/v2/power/swap/battery-list")?;
+/// The batteries a swap station holds for one car, and who is waiting there. ONVO's app asks the
+/// same path on its own gateway.
+pub fn station_batteries_url(
+    brand: Brand,
+    station: &str,
+    vehicle_id: &str,
+) -> Result<Url, url::ParseError> {
+    let origin = match brand {
+        Brand::Onvo => "https://app-alps.nio.com",
+        _ => "https://app.nio.com",
+    };
+    let mut url = Url::parse(&format!("{origin}/app/api/pe/v2/power/swap/battery-list"))?;
     url.query_pairs_mut()
         .append_pair("parking_lot_id", station)
         .append_pair("swap_id", station)
