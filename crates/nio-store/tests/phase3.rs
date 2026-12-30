@@ -284,3 +284,75 @@ fn prune_snapshots_aggregates_old_rows_and_dedupes_mid_rows() {
     drop(store);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn raw_snapshots_that_leave_the_table_can_still_be_read() {
+    let dir = temp_dir("archive");
+    let store = Store::open_data_dir(&dir).unwrap();
+    let hour = 3_600_000_i64;
+    let first = 1_781_496_000_000_i64; // 2026-06-15 12:00 Asia/Shanghai
+    let day = local_day_key(first, SHANGHAI_OFFSET_MS);
+    let raw = |hours: i64| json!({"data": {"status": {"window_status": {"open": hours}}}});
+    let record = |hours: i64| {
+        let ts = first + hours * hour;
+        store
+            .record_vehicle_snapshot(
+                Some("p"),
+                Some("v1"),
+                ts,
+                Some(62.0),
+                Some(418.0),
+                None,
+                Some(&raw(hours)),
+            )
+            .unwrap();
+    };
+    let kept = |store: &Store| -> Vec<(i64, Option<f64>, serde_json::Value)> {
+        let rows = store.archived_snapshots("p", "v1", &day).unwrap();
+        rows.into_iter()
+            .map(|row| {
+                let json = serde_json::from_str(&row.json.unwrap()).unwrap();
+                ((row.sampled_at - first) / hour, row.range_km, json)
+            })
+            .collect()
+    };
+    (0..3).for_each(record);
+
+    // After a week only the last one of the day stays in the table, after 90 days none.
+    store.prune_vehicle_snapshots(first + 8 * DAY_MS).unwrap();
+    let expected = |hours: i64| (hours, Some(418.0), raw(hours));
+    assert_eq!(kept(&store), [expected(0), expected(1)]);
+    store.prune_vehicle_snapshots(first + 100 * DAY_MS).unwrap();
+    assert_eq!(kept(&store), [expected(0), expected(1), expected(2)]);
+
+    // The backup file has them too.
+    let backup = store.export_vehicle("p", "v1").unwrap();
+    let other_dir = temp_dir("archive-restored");
+    let restored = Store::open_data_dir(&other_dir).unwrap();
+    restored.import_vehicle("p", "v1", &backup).unwrap();
+    assert_eq!(kept(&restored), kept(&store));
+
+    // An archive that cannot be read is neither replaced nor a reason to delete.
+    store
+        .write_document(
+            "p",
+            "v1",
+            &format!("raw_snapshots/{day}"),
+            Some(&json!("?")),
+            0,
+        )
+        .unwrap();
+    record(5);
+    assert!(store.prune_vehicle_snapshots(first + 100 * DAY_MS).is_err());
+    let left: i64 = store
+        .connection()
+        .query_row("SELECT COUNT(*) FROM vehicle_snapshots", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(left, 1);
+
+    drop((store, restored));
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&other_dir);
+}
