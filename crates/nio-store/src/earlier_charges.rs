@@ -132,7 +132,7 @@ impl Store {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT trip_id, start_at, end_at, json_object('start', reading -> '$.start',
                     'end', reading -> '$.end'), distance_km, reading ->> '$.kwh', {UNREAD},
-                    json_remove(route, '$.line')
+                    json_remove(route, '$.line', '$.pace', '$.heights')
              FROM trip_energy WHERE profile = ?1 AND vehicle_id = ?2 ORDER BY start_at"
         ))?;
         let trips = stmt

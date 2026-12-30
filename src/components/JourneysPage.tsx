@@ -30,8 +30,11 @@ function JourneyMap({ days }: { days: JourneyDay[] }) {
   const drives = days.flatMap((row, i) => row.drives.filter(drive => !drive.fromNio || drive.endLat != null).map(drive => ({ drive, day: i }))).slice(0, MAX_TRACKS);
   const key = drives.map(({ drive }) => drive.id).join();
   const { data: tracks } = useLoaded(() => Promise.all(drives.map(async ({ drive, day }) => {
-    const positions = await getJson<Array<{ lat: number; lng: number }>>(`/api/drives/${encodeURIComponent(drive.id)}`, "positions");
-    return { day, id: drive.id, points: positions.map(({ lat, lng }) => mapPoint(lat, lng)) };
+    const res = await localFetch(`/api/drives/${encodeURIComponent(drive.id)}`);
+    if (!res.ok) throw new Error(`读取失败 (${res.status})`);
+    // `track` 是蔚来的轨迹，点更密；以前的行程和旧版服务器没有
+    const { positions, track } = (await res.json()) as Record<"positions" | "track", Array<{ lat: number; lng: number }> | undefined>;
+    return { day, id: drive.id, points: (track?.length ? track : positions ?? []).map(({ lat, lng }) => mapPoint(lat, lng)) };
   })), key);
   const all = tracks?.flatMap(track => track.points) ?? [];
   if (all.length < 2) return null;

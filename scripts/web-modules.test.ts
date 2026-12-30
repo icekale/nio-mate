@@ -464,6 +464,11 @@ test("速度分布按时间计算，不按采样次数", () => {
   const shares = speedShares([at(0, 31), at(6, 31), at(7, 31.01), at(8, 31.02)]);
   assert.deepEqual(shares.map(row => [row.label, row.minutes, row.share]), [["0–20", 6, 0.75], ["40–80", 2, 0.25]]);
   assert.deepEqual(speedShares([at(0, 31)]), []);
+  // 蔚来的轨迹带车速，不用按距离算
+  const measured = [[0, 50], [1, 70], [2, 10], [3, 0]].map(([minute, speed]) => ({ ...at(minute, 31), speed, height: 12 }));
+  assert.deepEqual(driveSpeeds(measured).map(row => row.speed), [50, 70, 10, 0]);
+  assert.deepEqual(speedShares(measured).map(row => [row.label, row.minutes]), [["0–20", 1], ["40–80", 2]]);
+  assert.ok(toGpx([{ name: "", drive: {}, positions: measured }])!.text.includes("<ele>12</ele>"));
 });
 
 test("行程看点只和自己的历史比较，数据不足时不下结论", () => {

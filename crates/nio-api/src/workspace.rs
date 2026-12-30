@@ -467,11 +467,13 @@ impl StoreWorkspace {
                     Ok(Some(detail)) => {
                         let (from, to) = (detail.drive.start_at, detail.drive.end_at);
                         let measured = store.trip_of_drive(profile, vehicle, from, to);
+                        let track = store.track_of_drive(profile, vehicle, &detail.drive);
                         json_response(
                             200,
                             json!({
                                 "ok": true, "drive": detail.drive, "positions": detail.positions,
                                 "measured": measured.unwrap_or_default(),
+                                "track": track.unwrap_or_default(),
                             }),
                         )
                     }

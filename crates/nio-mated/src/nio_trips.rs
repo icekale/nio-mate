@@ -8,8 +8,8 @@ use nio_auth::{SavedLogin, SessionMachine};
 use nio_core::{local_day_key, DAY_MS, SHANGHAI_OFFSET_MS};
 use nio_fetch::{SessionClient, Transport};
 use nio_store::swap_readings::{Charge, DayUse, SwapReading};
-use nio_store::trip_energy::{Climb, ListedTrip, SpeedUse, TripReading};
-use nio_store::trip_routes::TripRoute;
+use nio_store::trip_energy::{Assisted, Climb, ListedTrip, SpeedUse, TripReading};
+use nio_store::trip_routes::{Pace, TripRoute};
 use nio_store::Store;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -111,8 +111,12 @@ pub(crate) async fn read_trips(
             }
         }
     }
-    let terrain = terrain.map(|dir| Terrain::new(transport, dir));
-    open_trips(&mut reader, terrain, store, &profile, &shown, now).await;
+    open_trips(&mut reader, store, &profile, &shown, now).await;
+    let mut more = false;
+    if let Some(dir) = terrain {
+        let terrain = Terrain::new(transport, dir);
+        more = climb_trips(terrain, store, &profile, cars, cancel, now).await;
+    }
     for car in cars {
         if let Err(err) = store.refresh_measured_capacity(&profile, car, now) {
             eprintln!("[nio-mated] 电池容量更新失败: {err}");
@@ -123,6 +127,7 @@ pub(crate) async fn read_trips(
         Reader { too_fast: true, .. } => Next::Soon,
         Reader { left: 0, .. } => Next::Now,
         Reader { broke: true, .. } if reader.answers > 0 => Next::Soon,
+        _ if more => Next::Now,
         _ => Next::Later,
     }
 }
@@ -170,7 +175,6 @@ async fn read_lists<T: Transport>(
 
 async fn open_trips<T: Transport>(
     reader: &mut Reader<'_, T>,
-    mut terrain: Option<Terrain<'_, T>>,
     store: &Store,
     profile: &str,
     cars: &[&str],
@@ -178,7 +182,7 @@ async fn open_trips<T: Transport>(
 ) {
     let mut wanted = Vec::new();
     for car in cars {
-        let Ok(trips) = store.unread_trips(profile, car, terrain.is_some(), now) else {
+        let Ok(trips) = store.unread_trips(profile, car, now) else {
             return;
         };
         wanted.extend(trips.into_iter().map(|trip| (*car, trip)));
@@ -186,15 +190,12 @@ async fn open_trips<T: Transport>(
     wanted.sort_by_key(|(_, trip)| (!trip.first, std::cmp::Reverse(trip.start_at)));
     let (mut opened, mut refused) = (false, Vec::new());
     for (car, trip) in &wanted {
-        if !trip.unread && terrain.is_none() {
-            continue;
-        }
-        let mut found = reader.open(car, &trip.id).await;
+        let mut found = reader.open(car, &trip.id).await.map(drop);
         if matches!(found, Err(Stop::Refused)) {
-            found = reader.open(car, &trip.id).await;
+            found = reader.open(car, &trip.id).await.map(drop);
         }
-        let found = match found {
-            Ok(found) => found,
+        match found {
+            Ok(()) => {}
             Err(Stop::Later) => return,
             Err(Stop::Refused) => {
                 refused.push((*car, trip));
@@ -203,24 +204,11 @@ async fn open_trips<T: Transport>(
                 }
                 continue;
             }
-        };
+        }
         opened = true;
         // The others open, so it was up to these trips.
         for (car, trip) in refused.drain(..) {
             let _ = store.save_trip_reading(profile, car, &trip.id, None, now);
-        }
-        let (Some(land), Some(found), true) = (terrain.as_mut(), found, trip.climb) else {
-            continue;
-        };
-        match climb_of(&found, land).await {
-            Ok(climb) => {
-                let _ = store.save_trip_climb(profile, car, &trip.id, climb);
-            }
-            Err(message) => {
-                eprintln!("[nio-mated] 地形数据读取失败: {message}");
-                let _ = store.save_terrain_failed(profile, car, now);
-                terrain = None;
-            }
         }
     }
     let failing = refused.len() == MAX_REFUSED;
@@ -295,8 +283,26 @@ fn energy_of(trip: &Value) -> TripReading {
         start: charge_of(trip, "start").filter(measured),
         end: charge_of(trip, "end").filter(measured),
         climb: None,
+        max_speed: points.iter().map(|(_, speed, _)| *speed).reduce(f64::max),
         odometer: trip["start_odo"].as_f64().filter(|km| *km > 0.0),
+        assisted: assisted_of(trip),
     }
+}
+
+/// `None` when NIO says nothing about it, as with cars that cannot.
+fn assisted_of(trip: &Value) -> Option<Assisted> {
+    let number = |field: &str| trip[field].as_f64();
+    let assisted = Assisted {
+        assisted_km: number("np_odometer"),
+        assisted_seconds: number("np_duration"),
+        nop_km: number("nop_odometer"),
+        nop_highway_km: number("nop_freeway_odometer"),
+        nop_city_km: number("nop_urban_odometer"),
+        nop_seconds: number("nop_duration"),
+        zero_touch: trip["zero_touch"].as_bool(),
+        zero_hard_brake: trip["zero_hard_brake"].as_bool(),
+    };
+    (assisted != Assisted::default()).then_some(assisted)
 }
 
 /// NIO uses the coordinates of Chinese maps. A place without a signal comes as 0, 0.
@@ -306,17 +312,21 @@ fn place_of(point: &Value) -> Option<(f64, f64)> {
 }
 
 fn route_of(trip: &Value) -> Option<TripRoute> {
-    let points: Vec<_> = trip["track"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|point| {
-            let (lat, lng) = place_of(point)?;
-            Some((time_ms(&point["timestamp"])?, lat, lng))
-        })
-        .collect();
+    let points = trip["track"].as_array().into_iter().flatten();
+    let points = points.filter_map(|point| {
+        let (lat, lng) = place_of(point)?;
+        let number = |field: &str| point[field].as_f64().unwrap_or(0.0);
+        let pace = Pace {
+            speed: number("speed"),
+            power: number("power_consumption"),
+            assist: point["np_status"].as_i64(),
+        };
+        Some(((time_ms(&point["timestamp"])?, lat, lng), pace))
+    });
+    let (points, pace): (Vec<_>, Vec<_>) = points.unzip();
     let name = |side: &str| address_of(&trip[side]);
-    TripRoute::new(&points, name("start_location"), name("end_location"))
+    let route = TripRoute::new(&points, name("start_location"), name("end_location"))?;
+    Some(route.with_pace(&pace))
 }
 
 /// From the province down to the building or shop next to it, as the other addresses are written.
@@ -363,17 +373,59 @@ const ROAD_KM: f64 = 1.0;
 /// Smaller ups and downs are as likely buildings, trees and flyovers.
 const MIN_CLIMB_M: f64 = 10.0;
 
-/// `None` when the trip does not say well enough where it went.
-async fn climb_of(
-    trip: &Value,
-    terrain: &mut Terrain<'_, impl Transport>,
-) -> Result<Option<Climb>, String> {
-    let mut steps: Vec<Step> = Vec::new();
-    let mut last = None;
-    for point in trip["track"].as_array().into_iter().flatten() {
-        let Some((lat, lng)) = place_of(point) else {
+/// How long the land is looked up before NIO gets its turn again.
+const CLIMB_FOR: Duration = Duration::from_secs(20);
+
+/// Works out how high the road was from the routes that are saved here; NIO is not asked. `true`
+/// when there is more to do.
+async fn climb_trips(
+    mut terrain: Terrain<'_, impl Transport>,
+    store: &Store,
+    profile: &str,
+    cars: &[String],
+    cancel: &AtomicBool,
+    now: i64,
+) -> bool {
+    let begun = std::time::Instant::now();
+    for car in cars {
+        let Ok(trips) = store.trips_without_climb(profile, car, now) else {
             continue;
         };
+        for trip in trips {
+            if cancel.load(Ordering::Relaxed) || begun.elapsed() > CLIMB_FOR {
+                return true;
+            }
+            match climb_of(&trip.route, trip.distance_km, &mut terrain).await {
+                Ok(climb) => {
+                    let climb = climb
+                        .as_ref()
+                        .map(|(climb, road)| (*climb, road.as_slice()));
+                    let _ = store.save_trip_climb(profile, car, &trip.id, climb);
+                }
+                Err(message) => {
+                    eprintln!("[nio-mated] 地形数据读取失败: {message}");
+                    for car in cars {
+                        let _ = store.save_terrain_failed(profile, car, now);
+                    }
+                    return false;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// With the height of the road at each point. `None` when the route does not say well enough where
+/// the trip went.
+async fn climb_of(
+    route: &TripRoute,
+    whole: f64,
+    terrain: &mut Terrain<'_, impl Transport>,
+) -> Result<Option<(Climb, Vec<f64>)>, String> {
+    let mut steps: Vec<Step> = Vec::new();
+    let mut last = None;
+    let pace = route.pace();
+    for (index, (_, lat, lng)) in route.points().into_iter().enumerate() {
         let gone = last.map_or(0.0, |(from_lat, from_lng)| {
             nio_core::haversine_meters(from_lat, from_lng, lat, lng) / 1000.0
         });
@@ -381,10 +433,9 @@ async fn climb_of(
         steps.push(Step {
             km: steps.last().map_or(0.0, |step| step.km) + gone,
             height: terrain.height(lat, lng).await?,
-            speed: point["speed"].as_f64().unwrap_or(0.0),
+            speed: pace.get(index).map_or(0.0, |pace| pace.speed),
         });
     }
-    let whole = trip["trip_odometer"].as_f64().unwrap_or(0.0);
     let seen = steps.last().map_or(0.0, |step| step.km);
     if seen == 0.0 || seen < whole * 0.8 {
         return Ok(None);
@@ -400,12 +451,13 @@ async fn climb_of(
         }
     }
     let end = |pick: fn(f64, f64) -> f64| road.iter().copied().reduce(pick).unwrap_or(0.0);
-    Ok(Some(Climb {
+    let climb = Climb {
         up: up.round() as i64,
         down: down.round() as i64,
         lowest: end(f64::min).round() as i64,
         highest: end(f64::max).round() as i64,
-    }))
+    };
+    Ok(Some((climb, road)))
 }
 
 /// The land is known, not the road: bridges and tunnels are taken out. The limits were chosen on
@@ -741,11 +793,12 @@ mod tests {
                             _ if i % 2 == 0 => (36.0, 20.0),
                             _ => (36.0, -8.0),
                         };
-                        json!({"timestamp": LONG_S + i * 10, "speed": speed, "power_consumption": power, "latitude": 31.2, "longitude": 121.5})
+                        json!({"timestamp": LONG_S + i * 10, "speed": speed, "power_consumption": power, "np_status": 3, "latitude": 31.2, "longitude": 121.5})
                     };
                     json!({
                         "trip_eng": 1.6, "dri_eng_pct": 80, "reg_eng_pct": 30, "rapid_acceleration": 2,
                         "rapid_deceleration": 1, "rapid_swerve": 0, "start_odo": 8000.0,
+                        "np_odometer": 8.0, "nop_odometer": 6.5, "nop_duration": 390, "zero_touch": true,
                         "end_location": {"province": "上海市", "city": "上海市", "district": "某区", "poi": "某停车场"},
                         "track": (0..=60).map(point).collect::<Vec<_>>(),
                     })
@@ -896,6 +949,18 @@ mod tests {
         // 12 kW at 60 km/h; 6 kW on average at 36 km/h.
         assert_eq!((per_100(60), per_100(20)), (20.0, 17.0));
         assert_eq!(reading.speeds.len(), 2);
+        let assisted = Assisted {
+            assisted_km: Some(8.0),
+            nop_km: Some(6.5),
+            nop_seconds: Some(390.0),
+            zero_touch: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(
+            reading.assisted,
+            Some(assisted),
+            "what NIO leaves out stays unknown"
+        );
 
         let near = |start: i64, end: i64| {
             let found =
@@ -1212,8 +1277,15 @@ mod tests {
         );
         let asked = nio.0.lock().unwrap();
         let times = |what: &str| asked.iter().filter(|name| name.contains(what)).count();
-        assert_eq!((times("recorded"), times("before_us")), (2, 1));
+        assert_eq!((times("recorded"), times("before_us")), (1, 1));
         assert_eq!(times("N36_00_E117_00"), 1, "each square once");
+        // The trip from before this app has it too, and the drive the same points as NIO.
+        let way = store.earlier_positions("p", "a", "nio-before_us").unwrap();
+        let way = way.unwrap();
+        assert_eq!((way[60].speed, way[60].power), (Some(90.0), Some(15.0)));
+        assert!(way.iter().all(|point| point.height.is_some()));
+        let drive = store.list_drives("p", "a", None).unwrap().remove(0);
+        assert_eq!(store.track_of_drive("p", "a", &drive).unwrap(), way);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

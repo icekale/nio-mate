@@ -415,6 +415,8 @@ function niceChartMax(value) {
   return max * 1.15;
 }
 
+const MAX_DOTS = 60;
+
 function buildLineChart({
   samples,
   valueOf,
@@ -524,13 +526,14 @@ function buildLineChart({
     if (others.length) chart.append(svgEl('path', { class: 'chart-line chart-other', d: pathOf(others) }));
     chart.append(svgEl('path', { class: 'chart-line', d: pathOf(points) }));
 
-    const dotRadius = points.length > 200 ? 2.5 : 4;
-    for (const point of points) {
+    if (yFloor < 0) chart.append(svgEl('line', { class: 'chart-axis', x1: pad.left, y1: mapY(0), x2: w - pad.right, y2: mapY(0) }));
+    // 点很密时连成一片，只画线
+    for (const point of points.length > MAX_DOTS ? [] : points) {
       chart.append(svgEl('circle', {
         class: 'chart-dot',
         cx: mapX(point.t).toFixed(2),
         cy: mapY(point.value).toFixed(2),
-        r: dotRadius,
+        r: 4,
       }));
     }
     clearNode(wrap);
@@ -1511,6 +1514,9 @@ function downloadDrives(drives) {
 /** 文件名里的时间，例如 20261227-1145 */
 const fileStamp = ts => formatShanghaiInput(ts).slice(0, 16).replace(/[-:]/g, '').replace(/\D/, '-');
 
+/** 蔚来的轨迹约 10 秒一个点，还带车速；没有时用自己的采样 */
+const wayOf = data => data.track?.length >= 2 ? data.track : data.positions;
+
 const validPositionsOf = positions => (Array.isArray(positions) ? positions : []).filter(position =>
   finiteNumber(position.sampledAt) !== null && finiteNumber(position.lat) !== null && finiteNumber(position.lng) !== null);
 
@@ -1607,7 +1613,7 @@ async function renderDrivesPage(ctx, reset) {
     for (let i = 0; i < chosen.length; i += 6) {
       batchStatus.textContent = '正在读取轨迹 ' + i + ' / ' + chosen.length + '…';
       trips.push(...await Promise.all(chosen.slice(i, i + 6).map(async drive =>
-        ({ drive, positions: (await api('/api/drives/' + encodeURIComponent(drive.id))).positions }))));
+        ({ drive, positions: wayOf(await api('/api/drives/' + encodeURIComponent(drive.id))) }))));
       if (!ctx.alive()) return '';
     }
     const count = saveGpx(trips);
@@ -1744,8 +1750,10 @@ async function renderDrivesPage(ctx, reset) {
         make('small', { text: formatDurationMin(Math.max(1, Math.round(row.minutes))) }))))) : null;
   }
 
-  /** 路线图，以及沿途的速度和电量 */
-  function routeOf(drive, validPositions) {
+  /** 路线图，以及沿途的速度、功率、海拔和电量；`samples` 是自己的采样，只有它有电量 */
+  function routeOf(drive, validPositions, samples = []) {
+    const known = key => validPositions.filter(position => finiteNumber(position[key]) !== null);
+    const measured = known('speed').length > 0;
     const mapSection = make('div', { class: 'drive-map-section' });
     if (validPositions.length >= 2) {
       mapSection.append(make('h4', { text: '路线轨迹' }));
@@ -1758,7 +1766,7 @@ async function renderDrivesPage(ctx, reset) {
           make('span', { class: 'swatch drive-end-swatch' }), '终点'),
         map.legend.map(({ color, label }) => make('span', { class: 'legend-item' },
           make('span', { class: 'swatch', style: 'background:' + color }), label)),
-        make('span', { class: 'inline-note', text: 'km/h，两次采样之间的平均速度 · 共 ' + validPositions.length + ' 个轨迹点 · © 高德地图' })));
+        make('span', { class: 'inline-note', text: 'km/h' + (measured ? '' : '，两次采样之间的平均速度') + ' · 共 ' + validPositions.length + ' 个轨迹点 · © 高德地图' })));
     } else {
       mapSection.append(make('h4', { text: '路线轨迹' }));
       mapSection.append(make('p', { class: 'status-line', text: '轨迹采样点不足，无法绘制路线。' }));
@@ -1774,10 +1782,21 @@ async function renderDrivesPage(ctx, reset) {
       const span = { domainStart: drive.startAt, domainEnd: drive.endAt };
       curve('速度曲线', buildLineChart({
         ...span, samples: driveSpeeds(validPositions), valueOf: sample => sample.speed, className: 'chart-power', ariaLabel: '速度曲线，单位公里每小时',
-      }), '相邻两次采样之间的平均速度，单位 km/h，不是瞬时车速。');
-      curve('速度分布', renderSpeedShares(validPositions), '各速度区间占行驶时间的比例，按两次采样之间的平均速度计算；采样间隔越长越粗略。');
-      curve('电量曲线', buildLineChart({
-        ...span, samples: validPositions, valueOf: sample => sample.soc, className: 'chart-soc', ariaLabel: '电量曲线，单位百分比', yMaxOverride: 100,
+      }), measured ? '车辆的车速，单位 km/h，约 10 秒一个点，来自蔚来的行程记录。' : '相邻两次采样之间的平均速度，单位 km/h，不是瞬时车速。');
+      curve('速度分布', renderSpeedShares(validPositions), '各速度区间占行驶时间的比例' + (measured ? '。' : '，按两次采样之间的平均速度计算；采样间隔越长越粗略。'));
+      const power = known('power');
+      if (power.length > 1) curve('功率曲线', buildLineChart({
+        ...span, samples: power, valueOf: sample => sample.power, className: 'chart-power', ariaLabel: '功率曲线，单位千瓦',
+        yMin: Math.min(0, ...power.map(position => position.power)) * 1.1,
+      }), '单位 kW，低于 0 时是在回收电量。约 10 秒一个点，瞬间的峰值可能没有记到。');
+      const heights = known('height').map(position => position.height);
+      const lowest = Math.min(...heights);
+      if (heights.length > 1) curve('海拔曲线', buildLineChart({
+        ...span, samples: known('height'), valueOf: sample => sample.height, className: 'chart-soc', ariaLabel: '海拔曲线，单位米',
+        yMin: lowest - 5, yMaxOverride: Math.max(Math.max(...heights) + 5, lowest + 40),
+      }), '单位米，按路线查地形数据估算，桥和隧道按两端拉平。');
+      if (samples.length > 2) curve('电量曲线', buildLineChart({
+        ...span, samples, valueOf: sample => sample.soc, className: 'chart-soc', ariaLabel: '电量曲线，单位百分比', yMaxOverride: 100,
       }), '车辆上报的剩余电量，单位 %。');
     }
     return { mapSection, curves };
@@ -1807,7 +1826,8 @@ async function renderDrivesPage(ctx, reset) {
       const { mapSection, curves } = routeOf(drive, validPositions);
       detailEl.append(...[mapSection, curves, renderSameRoute(drive)].filter(Boolean));
     }
-    const rows = [...(placeOf(drive, 'start') || placeOf(drive, 'end') ? [['起点', placeOf(drive, 'start') || '—'], ['终点', placeOf(drive, 'end') || '—']] : []),
+    const rows = [...(finiteNumber(drive.maxSpeedKmh) === null ? [] : [['最高速度', formatNumber(drive.maxSpeedKmh, 0) + ' km/h']]),
+      ...(placeOf(drive, 'start') || placeOf(drive, 'end') ? [['起点', placeOf(drive, 'start') || '—'], ['终点', placeOf(drive, 'end') || '—']] : []),
       ...(drive.category ? [['分类', drive.category]] : []),
       ...(finiteNumber(drive.outsideTempAvg) === null ? [] : [['车外', formatNumber(drive.outsideTempAvg, 1) + ' °C（当地天气，来自 Open-Meteo）']]),
       ...(finiteNumber(drive.startSoc) === null || finiteNumber(drive.endSoc) === null ? [] : [['电量变化', formatSocPair(drive.startSoc, drive.endSoc)]]),
@@ -1815,11 +1835,13 @@ async function renderDrivesPage(ctx, reset) {
     if (rows.length) detailEl.append(make('h4', { text: '行程信息' }), makeKv(rows));
   }
 
-  function renderDriveDetail(drive, positions) {
+  function renderDriveDetail(drive, positions, samples) {
     clearNode(detailEl);
     delete detailEl.dataset.error;
     const validPositions = validPositionsOf(positions);
-    const { mapSection, curves } = routeOf(drive, validPositions);
+    const { mapSection, curves } = routeOf(drive, validPositions, validPositionsOf(samples));
+    const speeds = validPositions.map(position => finiteNumber(position.speed)).filter(speed => speed !== null);
+    const fastest = speeds.length ? Math.max(...speeds) : finiteNumber(drive.maxSpeedKmh);
     const insights = driveInsights(drive, [...drives, ...earlier]);
     const used = consumption(drive);
 
@@ -1859,7 +1881,7 @@ async function renderDrivesPage(ctx, reset) {
         ['距离', formatNumber(drive.distanceKm, 1) + ' km'],
         ['时长', formatDurationMin(drive.durationMin)],
         ['平均速度', drive.avgSpeedKmh === null || drive.avgSpeedKmh === undefined ? '—' : formatNumber(drive.avgSpeedKmh, 1) + ' km/h'],
-        ['最高速度', drive.maxSpeedKmh === null || drive.maxSpeedKmh === undefined ? '—' : formatNumber(drive.maxSpeedKmh, 1) + ' km/h'],
+        ['最高速度', fastest === null ? '—' : formatNumber(fastest, 1) + ' km/h'],
         ['SOC 变化', formatSocPair(drive.startSoc, drive.endSoc)],
         ['续航变化', formatRangePair(drive.startRangeKm, drive.endRangeKm)],
         ['里程变化', formatMileagePair(drive.startMileage, drive.endMileage)],
@@ -1967,7 +1989,7 @@ async function renderDrivesPage(ctx, reset) {
         renderEarlierDetail(drive, data.positions);
         return;
       }
-      renderDriveDetail({ ...drive, ...data.drive, measured: data.measured }, data.positions);
+      renderDriveDetail({ ...drive, ...data.drive, measured: data.measured }, wayOf(data), data.positions);
     } catch (error) {
       if (!ctx.alive() || request !== detailSeq) return;
       renderDriveDetailError(error, drive);
