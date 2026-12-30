@@ -11,12 +11,19 @@ use axum::Router;
 use nio_api::local_request_for_port;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, Semaphore};
+use tokio::task::JoinSet;
 
 pub const ROUTE: &str = "/api/server-connection";
+/// Servers on the same network as this Mac.
+const NEARBY_ROUTE: &str = "/api/server-connection/nearby";
+/// An app started from the Finder may only have 256 files and connections open.
+const ASKED_AT_ONCE: usize = 64;
+const NEARBY_WAIT: Duration = Duration::from_millis(800);
 const BODY_LIMIT: usize = 64 * 1024 * 1024;
 /// The server compresses and marks its answers for the page, not for this process.
 const PASSED_ON: [HeaderName; 4] = [
@@ -80,6 +87,36 @@ fn origin_of(input: &str) -> Option<String> {
     let url = url::Url::parse(&input).ok()?;
     let web = matches!(url.scheme(), "http" | "https") && url.host_str().is_some();
     (web && url.username().is_empty()).then(|| url.origin().ascii_serialization())
+}
+
+/// The addresses on a home network. Of a larger one only the closest 254, and none for a VPN.
+pub fn neighbours(address: Ipv4Addr, prefix: u8) -> Vec<Ipv4Addr> {
+    if !address.is_private() || prefix > 30 {
+        return Vec::new();
+    }
+    let mask = u32::MAX << (32 - u32::from(prefix.max(24)));
+    let first = u32::from(address) & mask;
+    (first + 1..first | !mask).map(Ipv4Addr::from).collect()
+}
+
+/// Asks every address. The Docker version cannot announce itself: broadcasts do not leave its
+/// bridge network.
+pub async fn find_servers(http: &reqwest::Client, hosts: Vec<Ipv4Addr>, port: u16) -> Vec<String> {
+    let turns = Arc::new(Semaphore::new(ASKED_AT_ONCE));
+    let mut asked = JoinSet::new();
+    for host in hosts {
+        let (http, turns) = (http.clone(), turns.clone());
+        asked.spawn(async move {
+            let _turn = turns.acquire().await.ok()?;
+            let url = format!("http://{host}:{port}");
+            let request = http.get(format!("{url}/health")).timeout(NEARBY_WAIT);
+            let health: Value = request.send().await.ok()?.json().await.ok()?;
+            (health["ok"] == true).then_some((host, url))
+        });
+    }
+    let mut found: Vec<_> = asked.join_all().await.into_iter().flatten().collect();
+    found.sort();
+    found.into_iter().map(|(_, url)| url).collect()
 }
 
 impl Client {
@@ -172,6 +209,22 @@ impl Client {
             (429, _) => Err("尝试次数过多，请 10 分钟后再试".to_string()),
             _ => Err(format!("{url} 不是 NIO Mate，或版本太旧")),
         }
+    }
+
+    async fn nearby(&self) -> Response {
+        let mut hosts: Vec<_> = if_addrs::get_if_addrs()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|interface| match interface.addr {
+                if_addrs::IfAddr::V4(v4) => Some(neighbours(v4.ip, v4.prefixlen)),
+                if_addrs::IfAddr::V6(_) => None,
+            })
+            .flatten()
+            .collect();
+        hosts.sort();
+        hosts.dedup();
+        let servers = find_servers(&self.http, hosts, nio_api::PORT).await;
+        answer(StatusCode::OK, json!({"ok": true, "servers": servers}))
     }
 
     async fn configure(&self, method: &Method, body: Body) -> Response {
@@ -307,7 +360,7 @@ impl Client {
 async fn handle(State(client): State<Arc<Client>>, request: Request, next: Next) -> Response {
     let path = request.uri().path().to_string();
     let remote = client.remote.read().unwrap().clone();
-    let own = path == ROUTE;
+    let own = path == ROUTE || path == NEARBY_ROUTE;
     let shared =
         (path.starts_with("/api/") && path != nio_api::UPDATE_ROUTE) || path.starts_with("/data/");
     if !own && (remote.is_none() || !shared) {
@@ -333,6 +386,7 @@ async fn handle(State(client): State<Arc<Client>>, request: Request, next: Next)
     }
     match remote {
         Some(remote) if !own => client.forward(&remote, request).await,
+        _ if path == NEARBY_ROUTE => client.nearby().await,
         _ => {
             let method = request.method().clone();
             client.configure(&method, request.into_body()).await
