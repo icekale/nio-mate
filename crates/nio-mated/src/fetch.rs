@@ -349,6 +349,11 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
             &alert_options,
         );
     }
+    let car = (login.profile.as_str(), vehicle_id.as_str());
+    let sample = &persisted.snapshot;
+    if crate::free_swaps::remind(&store, car, &alert_dir, sample, &alert_options, now) {
+        triggers().want_change(0, Some(login.account_key()));
+    }
 
     {
         let reading = serde_json::json!({

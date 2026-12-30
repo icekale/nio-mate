@@ -378,6 +378,8 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 | `guard` / `守卫模式告警` | `offcar_mode_status.defender_mode >= 2` 且 `defender_mode_warn_count > 0` | `这次开启后已告警 <N> 次，录像请在蔚来 APP 查看`；次数增加时再提醒 | `null` |
 | `warning` / `车辆报警` | `payload.data.alarm` 里有带文字的报警（`wti_info.app_display`，没有时用 `description`） | 去重后用 `；` 连接；出现新的一条时再提醒 | 24 小时 |
 
+免费换电（`free_swap`，crates/nio-mated/src/free_swaps.rs）不走上表，状态存在数据库：电量 ≤ 40%、近 3 小时开了 100 公里以上、填过权益且还有剩余次数时提醒一次，电量回到 50% 以上（换过电或充过电）后才会再提醒。有次数限制的，订单超过 1 小时没有读过就先刷新，刷新不成功时不提醒，1 小时后再试。
+
 四角映射：`front_left` 左前、`front_right` 右前、`rear_left` 左后、`rear_right` 右后；字段为 `<corner>_wheel_press_bar` 与 `<corner>_wheel_temp`。胎压 `0` / 缺失不误报。
 
 ### 5.3 冷却与状态机（`dispatchVehicleAlerts`）

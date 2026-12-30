@@ -1,3 +1,4 @@
+use nio_store::swap_perk::{PerkPer, SwapPerk};
 use nio_store::Store;
 use serde_json::{json, Value};
 
@@ -82,5 +83,63 @@ fn a_swap_covered_by_benefits_costs_nothing_and_shows_what_it_saved() {
     assert_eq!(archive.stations[0].cost, 90.0);
     let bills = store.vehicle_statistics("p", "a", 2).unwrap().bills;
     assert_eq!(bills.iter().filter_map(|bill| bill.cost).sum::<f64>(), 90.0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn free_swaps_are_counted_within_the_year_or_month_they_belong_to() {
+    let dir = std::env::temp_dir().join(format!("nio-swap-perk-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
+    // 2025-10-09 to 2026-10-10, one of them paid.
+    let orders: Vec<Value> = [
+        (0, true),
+        (223, true),
+        (300, false),
+        (365, true),
+        (366, true),
+    ]
+    .iter()
+    .map(|(day, free)| {
+        let mut order = swap(&day.to_string(), "示例服务区", *day, "100");
+        order["isRight"] = json!(free);
+        order
+    })
+    .collect();
+    store.record_orders_to_db("p", &orders, 1).unwrap();
+    store.sync_swap_orders_from_db("p", "a", 1).unwrap();
+    let now = (1_760_000_000 + 370 * DAY) * 1000;
+    let left = |count, per, from: Option<&str>| {
+        let from = from.map(str::to_string);
+        let perk = SwapPerk {
+            count,
+            per,
+            from,
+            highway_only: true,
+        };
+        store.save_swap_perk("p", "a", Some(&perk), now)?;
+        let found = store.swap_perk("p", "a", now)?.unwrap();
+        Ok::<_, nio_store::StoreError>((found.used, found.left, found.first, found.last))
+    };
+    let days = |first: &str, last: &str| (Some(first.to_string()), Some(last.to_string()));
+
+    let (first, last) = days("2026-05-20", "2027-05-19");
+    let year = left(Some(12), PerkPer::Year, Some("2025-05-20")).unwrap();
+    assert_eq!(year, (3, Some(9), first, last));
+    let (first, last) = days("2025-12-01", "2026-11-30");
+    let year = left(Some(2), PerkPer::Year, Some("2024-12-01")).unwrap();
+    assert_eq!(year, (3, Some(0), first, last));
+    let (first, last) = days("2026-10-01", "2026-10-31");
+    let month = left(Some(4), PerkPer::Month, None).unwrap();
+    assert_eq!(month, (2, Some(2), first, last));
+    assert_eq!(
+        left(None, PerkPer::Year, None).unwrap(),
+        (4, None, None, None)
+    );
+    assert!(left(Some(12), PerkPer::Year, None).is_err());
+    assert!(left(Some(0), PerkPer::Month, None).is_err());
+
+    store.save_swap_perk("p", "a", None, now).unwrap();
+    assert!(store.swap_perk("p", "a", now).unwrap().is_none());
     std::fs::remove_dir_all(dir).unwrap();
 }

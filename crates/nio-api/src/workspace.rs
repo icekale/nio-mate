@@ -605,20 +605,25 @@ impl StoreWorkspace {
                     .and_then(|()| store.swap_archive(profile, vehicle)),
                 "PUT" => {
                     let input: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+                    let malformed =
+                        || json_response(400, json!({"ok": false, "error": "请求内容格式不正确"}));
                     let point = match (&input["lat"], &input["lng"]) {
                         (Value::Null, Value::Null) => None,
                         (lat, lng) => match (lat.as_f64(), lng.as_f64()) {
                             (Some(lat), Some(lng)) => Some((lat, lng)),
-                            _ => {
-                                return json_response(
-                                    400,
-                                    json!({"ok": false, "error": "请求内容格式不正确"}),
-                                )
-                            }
+                            _ => return malformed(),
                         },
                     };
-                    let station = input["station"].as_str().unwrap_or("");
-                    if let Err(err) = store.mark_station(profile, vehicle, station, point, now) {
+                    let saved = if let Some(perk) = input.get("perk") {
+                        let Ok(perk) = serde_json::from_value::<Option<_>>(perk.clone()) else {
+                            return malformed();
+                        };
+                        store.save_swap_perk(profile, vehicle, perk.as_ref(), now)
+                    } else {
+                        let station = input["station"].as_str().unwrap_or("");
+                        store.mark_station(profile, vehicle, station, point, now)
+                    };
+                    if let Err(err) = saved {
                         return json_response(400, json!({"ok": false, "error": err.to_string()}));
                     }
                     store.swap_archive(profile, vehicle)
@@ -627,7 +632,12 @@ impl StoreWorkspace {
                     return json_response(405, json!({"ok": false, "error": "method_not_allowed"}))
                 }
             };
-            return match archive {
+            let answer = archive.and_then(|archive| {
+                let mut archive = json!(archive);
+                archive["perk"] = json!(store.swap_perk(profile, vehicle, now)?);
+                Ok(archive)
+            });
+            return match answer {
                 Ok(archive) => json_response(200, json!({"ok": true, "archive": archive})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { shortStationName } from "./change";
-import { batteryStays, costOf, freeSwaps, gapText, longTrips, swapBill, swapBills, usualGap, type Swap } from "./swap-archive";
+import { batteryStays, costOf, freeSwaps, gapText, longTrips, perkReview, swapBill, swapBills, usualGap, type Swap } from "./swap-archive";
 
 const HOUR = 3600_000;
 const swaps = (...hours: number[]): Swap[] => hours.map(hour => ({ startAt: hour * HOUR, station: "站", cost: hour === 0 ? null : 90 }));
@@ -53,4 +53,22 @@ test("每次换电算出补了几度和每度的价钱，每块电池算出里�
   assert.equal(week.km, 230); near(week.consumption!, 20); near(week.capacityKwh!, 90);
   assert.equal(hours.km, 270); near(hours.consumption!, 20);
   assert.deepEqual([first.km, first.consumption, first.capacityKwh], [null, null, null]);
+});
+
+test("免费次数：只算这一期的，标出电还多就用掉的和在市区站花的钱", () => {
+  const swap = (day: string, station: string, cost: number, saved: number | null, soc: number): Swap => ({
+    startAt: Date.parse(`${day}T10:00+08:00`), station, cost, saved,
+    reading: { before: { soc, kwh: soc }, after: { soc: 93, kwh: 93 }, odometerKm: 1, arrival: { km: 10, kwh: 2 } },
+  });
+  const swaps = [
+    swap("2026-05-19", "北京方向示例高速东山服务区", 0, 80, 70), swap("2026-05-20", "北京方向示例高速东山服务区", 0, 40, 62),
+    swap("2026-09-26", "城北体育中心", 115, null, 12), swap("2026-09-27", "南京方向示例高速西山停车区", 0, 110, 12),
+    swap("2026-09-28", "北京方向示例高速东山服务区", 60, null, 40),
+  ];
+  const perk = { count: 12, per: "year" as const, from: "2025-05-20", highwayOnly: true, first: "2026-05-20", last: "2027-05-19", used: 2, left: 10 };
+  const review = perkReview(swaps, perk);
+  assert.deepEqual([review.saved, review.early.map(row => row.saved), review.city], [150, [40], { count: 1, cost: 115 }]);
+  // 不限次数时电还多也不亏；市区也能用时不提市区站
+  const lifetime = perkReview(swaps, { ...perk, count: null, highwayOnly: false, first: null, last: null, left: null });
+  assert.deepEqual([lifetime.saved, lifetime.early, lifetime.city.count], [230, [], 0]);
 });
