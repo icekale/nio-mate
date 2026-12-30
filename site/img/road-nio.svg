@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1200">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="760" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#14213d"/><stop offset=".45" stop-color="#2b4470"/><stop offset=".78" stop-color="#8d93ab"/><stop offset="1" stop-color="#ffc98a"/></linearGradient>
+    <linearGradient id="far" x1="0" y1="470" x2="0" y2="840" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4a6089"/><stop offset="1" stop-color="#8c8fa6"/></linearGradient>
+    <linearGradient id="mid" x1="0" y1="740" x2="0" y2="960" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2f4a75"/><stop offset="1" stop-color="#3f5a85"/></linearGradient>
+    <linearGradient id="near" x1="0" y1="860" x2="0" y2="1200" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1d3156"/><stop offset="1" stop-color="#111c35"/></linearGradient>
+    <linearGradient id="road" x1="0" y1="760" x2="0" y2="1200" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffd79c"/><stop offset="1" stop-color="#ffad33"/></linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H1000V1200H0Z"/>
+  <circle cx="862" cy="598" r="54" fill="#ffad33"/>
+  <path fill="url(#far)" d="M0 735 95 655 300 490 480 668 655 480 850 706 1000 640V1200H0Z"/>
+  <path fill="url(#mid)" d="M0 810C130 735 240 720 370 765S600 855 740 790 910 745 1000 775V1200H0Z"/>
+  <path fill="url(#road)" d="M742 789C706 818 786 836 756 866 728 892 640 902 604 960L652 960C684 910 768 900 790 868 812 834 736 814 752 786Z"/>
+  <path fill="url(#near)" d="M0 915C160 860 320 860 490 905S830 950 1000 885V1200H0Z"/>
+  <path fill="url(#road)" d="M330 1200C345 1100 660 1085 660 1010 660 960 590 945 560 922L590 927C625 950 724 955 724 1015 724 1105 490 1110 505 1200Z"/>
+</svg>
