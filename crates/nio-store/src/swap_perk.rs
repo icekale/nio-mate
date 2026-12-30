@@ -1,14 +1,16 @@
-//! How many swaps NIO does not charge for. The orders only tell which swaps were free; how many
-//! there are differs from owner to owner, so the owner enters it for each car.
+//! How many swaps NIO does not charge for. It is read from the benefits in NIO's app; for a car
+//! whose benefits NIO does not count there, the owner can enter it.
 
 use nio_core::{day_bounds_from_key, local_day_key, shift_month, DAY_MS, SHANGHAI_OFFSET_MS};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 use crate::fixed_costs::valid_day;
+use crate::swap_archive::Swap;
 use crate::{Result, Store, StoreError};
 
 const DOCUMENT: &str = "swap_perk";
+const NIO_DOCUMENT: &str = "nio_perk";
 const REMINDER: &str = "swap_perk_reminder";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,12 +34,35 @@ pub struct SwapPerk {
     pub highway_only: bool,
 }
 
+/// The same as NIO counts it. Charging takes from it as well.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NioPerk {
+    /// In NIO's words, such as `全年异地加电`.
+    pub name: String,
+    /// `None` when there is no limit.
+    pub total: Option<i64>,
+    pub used: i64,
+    /// First and last day of the period, when NIO names them.
+    pub first: Option<String>,
+    pub last: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NioPerkAnswer {
+    /// When NIO was asked.
+    pub at: i64,
+    pub perk: Option<NioPerk>,
+}
+
 /// What is left of it in the current period.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PerkUse {
     #[serde(flatten)]
     pub perk: SwapPerk,
+    /// NIO's name for it; empty when the owner entered it.
+    pub name: Option<String>,
     /// First and last day of the period; without a limit there is none.
     pub first: Option<String>,
     pub last: Option<String>,
@@ -86,14 +111,73 @@ impl SwapPerk {
     }
 }
 
+/// NIO does not tell where the free swaps are valid. Clear only when all of them were on motorways
+/// while others elsewhere had to be paid.
+fn highway_only(swaps: &[Swap]) -> bool {
+    let highway = |swap: &&Swap| {
+        let name = swap.station.as_deref().unwrap_or_default();
+        name.contains("服务区") || name.contains("停车区")
+    };
+    let mut free = swaps.iter().filter(|swap| swap.saved.is_some()).peekable();
+    let mut paid = swaps.iter().filter(|swap| {
+        swap.station.is_some() && swap.saved.is_none() && swap.cost.is_some_and(|cost| cost > 0.0)
+    });
+    free.peek().is_some() && free.all(|swap| highway(&swap)) && paid.any(|swap| !highway(&swap))
+}
+
+impl NioPerkAnswer {
+    fn in_use(&self, today: &str) -> Option<&NioPerk> {
+        let perk = self.perk.as_ref()?;
+        // Until the new period has been read, the old numbers mean nothing.
+        let over = perk.last.as_deref().is_some_and(|last| last < today);
+        (!over).then_some(perk)
+    }
+}
+
 impl Store {
+    pub fn nio_perk(&self, profile: &str, vehicle_id: &str) -> Result<NioPerkAnswer> {
+        let saved = self.read_document(profile, vehicle_id, NIO_DOCUMENT)?;
+        Ok(saved
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default())
+    }
+
+    pub fn save_nio_perk(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        answer: &NioPerkAnswer,
+    ) -> Result<()> {
+        let value = serde_json::to_value(answer).unwrap_or_default();
+        self.write_document(profile, vehicle_id, NIO_DOCUMENT, Some(&value), answer.at)
+    }
+
     pub fn swap_perk(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<Option<PerkUse>> {
+        let day = |at: i64| local_day_key(at, SHANGHAI_OFFSET_MS);
+        let answer = self.nio_perk(profile, vehicle_id)?;
+        if let Some(perk) = answer.in_use(&day(now)) {
+            let swaps = self.swap_archive(profile, vehicle_id)?.swaps;
+            let since = |swap: &&Swap| swap.saved.is_some() && swap.start_at > answer.at;
+            let used = perk.used + swaps.iter().filter(since).count() as i64;
+            return Ok(Some(PerkUse {
+                perk: SwapPerk {
+                    count: perk.total,
+                    per: PerkPer::Year,
+                    from: None,
+                    highway_only: highway_only(&swaps),
+                },
+                name: Some(perk.name.clone()),
+                first: perk.first.clone(),
+                last: perk.last.clone(),
+                used,
+                left: perk.total.map(|total| (total - used).max(0)),
+            }));
+        }
         let saved = self.read_document(profile, vehicle_id, DOCUMENT)?;
         let perk = saved.and_then(|value| serde_json::from_value::<SwapPerk>(value).ok());
         let Some(perk) = perk else {
             return Ok(None);
         };
-        let day = |at: i64| local_day_key(at, SHANGHAI_OFFSET_MS);
         let period = perk.count.and_then(|_| perk.period(&day(now)));
         let swaps = self.swap_archive(profile, vehicle_id)?.swaps;
         let used = swaps
@@ -104,6 +188,7 @@ impl Store {
             })
             .count() as i64;
         Ok(Some(PerkUse {
+            name: None,
             first: period.map(|(first, _)| day(first)),
             last: period.map(|(_, next)| day(next - DAY_MS)),
             used,

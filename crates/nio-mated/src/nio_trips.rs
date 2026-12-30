@@ -26,6 +26,8 @@ const BASE_URL: &str = "https://gateway-front-external.nio.com/moat/1100461/api/
 /// The number under which this login was made, see `login.rs`.
 const APP_ID: &str = "1100518";
 const USER_AGENT: &str = "NIO-Mate (+https://github.com/icekale/nio-mate)";
+const JSON: &str = "application/json";
+const FORM: &str = "application/x-www-form-urlencoded";
 const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 300 });
 /// After NIO turned a question down, which can mean that they came too fast.
 const SLOW_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 1000 });
@@ -112,6 +114,11 @@ pub(crate) async fn read_trips(
     }
     for car in cars {
         crate::repair_bills::read_bills(&mut reader, store, &profile, car, now).await;
+    }
+    if nio {
+        for car in cars {
+            crate::free_swaps::read_perk(&mut reader, store, &profile, car, now).await;
+        }
     }
     let mut shown = Vec::new();
     for car in cars {
@@ -593,14 +600,28 @@ impl<T: Transport> Reader<'_, T> {
 
     /// For the few addresses that want the question in the body.
     pub(crate) async fn ask_with(&mut self, address: &str, body: &Value) -> Result<Value, Stop> {
-        self.send(address, None, Some(body.to_string())).await
+        let body = (JSON, body.to_string());
+        self.send(address, None, Some(body)).await
+    }
+
+    /// For the older services, which want it as the field of a form.
+    pub(crate) async fn ask_form(
+        &mut self,
+        address: &str,
+        field: &str,
+        value: &Value,
+    ) -> Result<Value, Stop> {
+        let form = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair(field, &value.to_string())
+            .finish();
+        self.send(address, None, Some((FORM, form))).await
     }
 
     async fn send(
         &mut self,
         address: &str,
         month: Option<&str>,
-        body: Option<String>,
+        body: Option<(&str, String)>,
     ) -> Result<Value, Stop> {
         if self.left == 0 || self.too_fast || self.cancel.load(Ordering::Relaxed) {
             return Err(Stop::Later);
@@ -626,9 +647,9 @@ impl<T: Transport> Reader<'_, T> {
         let headers = [("Accept", "application/json"), ("User-Agent", USER_AGENT)];
         let mut headers = BTreeMap::from(headers.map(|(key, value)| (key.into(), value.into())));
         let mut method = "GET";
-        if body.is_some() {
+        if let Some((kind, _)) = &body {
             method = "POST";
-            headers.insert("Content-Type".into(), "application/json".into());
+            headers.insert("Content-Type".into(), kind.to_string());
         }
         let answer = self
             .client
@@ -636,11 +657,17 @@ impl<T: Transport> Reader<'_, T> {
                 url.as_str(),
                 method,
                 &headers,
-                body.as_deref(),
+                body.as_ref().map(|(_, text)| text.as_str()),
                 &mut NoRenewer,
             )
             .await;
-        let body = answer.ok().and_then(|(_, body)| body).unwrap_or_default();
+        let mut body = answer.ok().and_then(|(_, body)| body).unwrap_or_default();
+        // The older services spell it differently. Their refusals are answers too: taken for a broken
+        // connection, they would keep everything after them from being read.
+        if let Some(code) = body["resultCode"].as_str().filter(|code| !code.is_empty()) {
+            let code = if code == "0000" { "success" } else { code };
+            body["result_code"] = code.into();
+        }
         // Turned down in a hurry says nothing about the trip or the car: the round ends here, and the
         // next one asks again, slowly.
         if slow == 0 && !is_answer(&body) {

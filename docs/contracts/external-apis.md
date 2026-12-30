@@ -61,6 +61,7 @@
 | POST | `/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder` |
 | POST | `/moat/2000158/v1/app/bill/list` |
 | POST | `/moat/2000158/v1/app/bill/detail` |
+| POST | `/moat/1100367/api/v1/otd/car/consumer/order/service/v3/init` |
 | GET | `/moat/1100461/api/1/vehicle/tele/achievement` |
 | GET | `/moat/1100461/api/1/vehicle/tele/achievement/detail` |
 | GET | `/moat/1100461/api/2/rvs/vehicle/smart_driving_mileage/query_statistic` |
@@ -276,6 +277,13 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 每天查一次列表，每张账单的明细只打开一次，金额变了再打开。账单属于整个账号，按 VIN 对应订单里的车，已经卖掉的车也有。结果存在 `vehicle_documents` 的 `battery_rent`（车辆为 `default`）：只保存 VIN、账期、金额和是否省钱包，不保存姓名、付款方式和发票。只对蔚来账号查询，乐道没有验证过。
 - 账单在账期结束前几天才出，还没出账单的这一期按上一期的金额算；最后一期提前结束，或过了 5 天仍没有新账单，就不再算。车主填写过租金的日期不用账单。
 
+### 3.7.6.2 免费换电次数（crates/nio-mated/src/free_swaps.rs）
+
+- 地址取自 APP 的「服务和权益」页，没有公开文档：POST `https://gateway-front-external.nio.com/moat/1100367/api/v1/otd/car/consumer/order/service/v3/init`，和服务订单（3.3）是同一个服务，只读。表单只有 `bizData`，内容为 `{"vehicleId": …}`，不需要车架号；登录授权和地址里的参数与 3.7.4 相同，不用签名。成功时 `resultCode` 为 `0000`。
+- `resultData.getConsumerInfos[]` 每项是一种权益，没有权益时为空数组。取 `useDetails[]` 中名称（`subGoodsName`，没有时用 `versionName`）含「加电」或「换电」、按次数计算或 `isUnlimited` 的一行：`total`、`usedTotal`，以及权益的 `stockBeginTime` / `stockEndTime`。家充桩等其他权益和按度数计算的不取。
+- 实测只见过一种：`全年异地加电`，每年 12 次，`useDetailDescription` 为 `每年不超过12次 已用10次`，与订单里用了车主权益的换电一致。不限次数和按月的没有见过。返回里没有写明哪里能用，所以按以前的换电推断：免费的都在服务区或停车区，且在别处付过钱时，才说只有高速站能用。
+- 每辆车每天一次，只对蔚来账号查询。读不到时继续用上次的，直到它的最后一天。
+
 ### 3.7.7 行程的海拔（crates/nio-mated/src/terrain.rs）
 
 - 地形数据是欧盟和欧洲空间局的 Copernicus GLO-90，放在亚马逊的公开数据里，不需要登录：GET `https://copernicus-dem-90m.s3.amazonaws.com/{名称}/{名称}.tif`，名称为 `Copernicus_DSM_COG_30_N36_00_E117_00_DEM` 这样的西南角经纬度，每块一度见方。没有陆地的一块返回 404，海拔当作 0。
@@ -378,7 +386,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 | `guard` / `守卫模式告警` | `offcar_mode_status.defender_mode >= 2` 且 `defender_mode_warn_count > 0` | `这次开启后已告警 <N> 次，录像请在蔚来 APP 查看`；次数增加时再提醒 | `null` |
 | `warning` / `车辆报警` | `payload.data.alarm` 里有带文字的报警（`wti_info.app_display`，没有时用 `description`） | 去重后用 `；` 连接；出现新的一条时再提醒 | 24 小时 |
 
-免费换电（`free_swap`，crates/nio-mated/src/free_swaps.rs）不走上表，状态存在数据库：电量 ≤ 40%、近 3 小时开了 100 公里以上、填过权益且还有剩余次数时提醒一次，电量回到 50% 以上（换过电或充过电）后才会再提醒。有次数限制的，订单超过 1 小时没有读过就先刷新，刷新不成功时不提醒，1 小时后再试。
+免费换电（`free_swap`，crates/nio-mated/src/free_swaps.rs）不走上表，状态存在数据库：电量 ≤ 40%、近 3 小时开了 100 公里以上、读到或填过权益且还有剩余次数时提醒一次，电量回到 50% 以上（换过电或充过电）后才会再提醒。有次数限制的，订单超过 1 小时没有读过就先刷新，刷新不成功时不提醒，1 小时后再试。
 
 四角映射：`front_left` 左前、`front_right` 右前、`rear_left` 左后、`rear_right` 右后；字段为 `<corner>_wheel_press_bar` 与 `<corner>_wheel_temp`。胎压 `0` / 缺失不误报。
 

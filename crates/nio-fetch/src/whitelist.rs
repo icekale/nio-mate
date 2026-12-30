@@ -47,7 +47,9 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder"
         // Both only read. The same service also pays bills and signs up for automatic payment.
         | "/moat/2000158/v1/app/bill/list"
-        | "/moat/2000158/v1/app/bill/detail" => POST,
+        | "/moat/2000158/v1/app/bill/detail"
+        // Only reads the benefits of a car, although it is a POST.
+        | "/moat/1100367/api/v1/otd/car/consumer/order/service/v3/init" => POST,
         _ => return None,
     })
 }
@@ -279,6 +281,13 @@ mod tests {
         ] {
             assert_eq!(route(path), None, "{path}");
         }
+        // Of the benefits only the overview.
+        let benefits = |path: &str| {
+            let url = format!("{GATEWAY_ORIGIN}/moat/1100367/api/v1/otd/car/consumer/order/{path}");
+            allowed_route(&Url::parse(&url).unwrap(), "POST")
+        };
+        assert!(benefits("service/v3/init").is_some());
+        assert!(benefits("service/v3/cancel").is_none());
     }
 
     #[test]
