@@ -74,7 +74,7 @@ fn is_vehicle_route(url: &Url) -> bool {
                 | "/app/api/icar/v2/widget/info"
                 | "/app/api/pe/v2/power/swap/battery-list"
         ),
-        "https://icar.onvo.cn" => {
+        "https://icar.onvo.cn" | "https://icar.firefly.com.cn" => {
             let path = url.path();
             if path == "/api/1/poseidon/switch/cars" {
                 true
@@ -222,26 +222,28 @@ mod tests {
     }
 
     #[test]
-    fn onvo_vehicle_routes_are_get_only() {
-        let route = |path: &str, method: &str| {
-            let url = format!("https://icar.onvo.cn{path}");
-            allowed_route(&Url::parse(&url).unwrap(), method)
-        };
-        assert_eq!(
-            route("/api/1/poseidon/switch/cars", "GET"),
-            Some(RouteKind::Vehicle)
-        );
-        assert_eq!(
-            route("/api/2/rvs/vehicle/car-1/status", "GET"),
-            Some(RouteKind::Vehicle)
-        );
-        for path in [
-            "/api/1/poseidon/switch/cars",
-            "/api/2/rvs/vehicle/car-1/status",
-            "/api/1/poseidon/vehicle/car-1/info",
-            "/api/2/rvs/vehicle/car-1/command/lock_doors",
-        ] {
-            assert_eq!(route(path, "POST"), None, "{path}");
+    fn onvo_and_firefly_vehicle_routes_are_get_only() {
+        for host in ["icar.onvo.cn", "icar.firefly.com.cn"] {
+            let route = |path: &str, method: &str| {
+                let url = format!("https://{host}{path}");
+                allowed_route(&Url::parse(&url).unwrap(), method)
+            };
+            assert_eq!(
+                route("/api/1/poseidon/switch/cars", "GET"),
+                Some(RouteKind::Vehicle)
+            );
+            assert_eq!(
+                route("/api/2/rvs/vehicle/car-1/status", "GET"),
+                Some(RouteKind::Vehicle)
+            );
+            for path in [
+                "/api/1/poseidon/switch/cars",
+                "/api/2/rvs/vehicle/car-1/status",
+                "/api/1/poseidon/vehicle/car-1/info",
+                "/api/2/rvs/vehicle/car-1/command/lock_doors",
+            ] {
+                assert_eq!(route(path, "POST"), None, "{host}{path}");
+            }
         }
     }
 

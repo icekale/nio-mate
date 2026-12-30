@@ -1,3 +1,4 @@
+import type { Brand } from "../../apps/web/nav.js";
 import type { RadioShown } from "./radio";
 export interface NioCar {
   id: string;
@@ -17,7 +18,7 @@ export interface AccountStatus {
   cars: NioCar[];
   vehicleId: string | null;
   vehicleError: string;
-  brand?: "nio" | "onvo";
+  brand?: Brand;
 }
 
 export interface NioCaptcha {

@@ -40,7 +40,8 @@ fn model_from_labels(labels: &str) -> Option<String> {
         }
         i += 1;
     }
-    None
+    // Last, so that an ES6 its owner calls 萤火虫 stays an ES6.
+    (upper.contains("FIREFLY") || upper.contains("萤火虫")).then(|| "Firefly".to_string())
 }
 
 fn string_or_empty(value: Option<&Value>) -> String {
@@ -52,10 +53,12 @@ fn string_or_empty(value: Option<&Value>) -> String {
     }
 }
 
-/// The daemon downloads this address, so only NIO's own servers count.
+/// The daemon downloads this address, so only NIO's and Firefly's own servers count.
 fn picture_url(value: Option<&Value>) -> Option<String> {
     let url = Url::parse(value?.as_str()?).ok()?;
-    let from_nio = url.scheme() == "https" && url.host_str()?.ends_with(".nio.com");
+    let host = url.host_str()?;
+    let from_nio = url.scheme() == "https"
+        && (host.ends_with(".nio.com") || host.ends_with(".firefly.com.cn"));
     from_nio.then(|| url.to_string())
 }
 
@@ -166,5 +169,9 @@ mod tests {
         assert_eq!(model_from_labels("L90 六座版Pro").as_deref(), Some("L90"));
         assert_eq!(model_from_labels("乐道 L80").as_deref(), Some("L80"));
         assert_eq!(model_from_labels("ONVO L60").as_deref(), Some("L60"));
+        for label in ["萤火虫", "firefly 自在版"] {
+            assert_eq!(model_from_labels(label).as_deref(), Some("Firefly"));
+        }
+        assert_eq!(model_from_labels("ES6 萤火虫").as_deref(), Some("ES6"));
     }
 }

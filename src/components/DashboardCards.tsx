@@ -1,3 +1,4 @@
+import type { Brand } from "../../apps/web/nav.js";
 import { chargeEnd, socText } from "../../apps/web/modules/core.js";
 import { memo, useEffect, useState, type ReactNode } from "react";
 import {
@@ -82,7 +83,7 @@ interface Props {
   power?: PowerFile | null;
   look?: UiLook;
   pollPills?: string[];
-  brand?: "nio" | "onvo";
+  brand?: Brand;
   model?: string;
 }
 
@@ -715,7 +716,7 @@ export const DashboardCards = memo(function DashboardCards({
       case "connection":
         return (
           <DashCard icon={<IconWifi />} title="连接状态" {...chrome}>
-            {brand !== "onvo" && (checkin ? (
+            {brand === "nio" && (checkin ? (
               <>
                 <RowItem
                   label="今日签到"
@@ -1066,7 +1067,7 @@ export const DashboardCards = memo(function DashboardCards({
       case "connection":
         if (!raw.connection_status) return { text: "暂无数据", tone: "" };
         return {
-          text: `${s.connection_status.connected ? "在线" : "离线"}${checkin && brand !== "onvo" ? ` · 连签 ${checkin.continuous_days} 天` : ""}`,
+          text: `${s.connection_status.connected ? "在线" : "离线"}${checkin && brand === "nio" ? ` · 连签 ${checkin.continuous_days} 天` : ""}`,
           tone: s.connection_status.connected ? "" : "hot",
         };
       case "maintain":

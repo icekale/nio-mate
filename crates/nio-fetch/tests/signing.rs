@@ -80,6 +80,48 @@ fn signed_onvo_get_matches_golden_vector() {
 }
 
 #[test]
+fn signed_firefly_get_matches_golden_vector() {
+    // Computed from the secret recovered from the Firefly Android app (2.11.0) memory;
+    // the same formula was verified against a live request with the app's token.
+    let url = signed_firefly_get(
+        "https://icar.firefly.com.cn/api/1/poseidon/switch/cars?account_id=fy-account-1&subscribe_query=true",
+        "token-fy",
+        "device-fy",
+        1_700_000_000_000,
+    )
+    .unwrap();
+    let sign = url
+        .query_pairs()
+        .find(|(k, _)| k == "sign")
+        .unwrap()
+        .1
+        .into_owned();
+    assert_eq!(
+        sign,
+        "9cce2e6205eea13dc06c8c4456527ab8e232a8939adc3bf2cc5cb363cb1776c6"
+    );
+    for (k, v) in [
+        ("app_id", "101987"),
+        ("app_ver", "2.11.0"),
+        ("app_channel", "tencent"),
+        ("hash_type", "sha256"),
+        ("lang", "zh-cn"),
+        ("language", "zh-CN"),
+        ("region", "cn"),
+        ("timestamp", "1700000000"),
+        ("account_id", "fy-account-1"),
+        ("subscribe_query", "true"),
+        ("origin_app_id", "1100512"),
+        ("token_app_id", "1100512"),
+    ] {
+        assert!(
+            url.query_pairs().any(|(qk, qv)| qk == k && qv == v),
+            "missing {k}={v}"
+        );
+    }
+}
+
+#[test]
 fn vehicle_and_widget_urls_keep_expected_params() {
     let status = vehicle_url("car-1").unwrap();
     assert_eq!(

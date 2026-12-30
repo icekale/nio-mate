@@ -1,3 +1,4 @@
+import type { Brand } from "../../apps/web/nav.js";
 import { workspaceKey } from "../lib/local-api";
 import { useEffect, useRef, useState } from "react";
 import type { ApiConfigStatus } from "../lib/api-status";
@@ -59,7 +60,7 @@ interface SyncControlBarProps {
   trayInitialDisplay: string;
   onTraySaved?: () => void;
   onQuickAuthDone?: () => void | Promise<void>;
-  brand?: "nio" | "onvo";
+  brand?: Brand;
 }
 
 export function SyncControlBar({
@@ -214,7 +215,7 @@ export function SyncControlBar({
             <ApiStatusBadge status={changeStatus} meta={changeMeta} />
           </button>
           {/* 登录后的签到和库存提醒在「福利」里 */}
-          {brand !== "onvo" && !window.nioAccount && !workspaceKey && <><button
+          {brand === "nio" && !window.nioAccount && !workspaceKey && <><button
             type="button"
             role="tab"
             aria-selected={activePanel === "checkin"}
@@ -265,7 +266,7 @@ export function SyncControlBar({
           onSaved={onTraySaved}
         />
       )}
-      {activePanel === "tray" && window.nioAccount && brand !== "onvo" && <RadioSettings />}
+      {activePanel === "tray" && window.nioAccount && brand === "nio" && <RadioSettings />}
       {activePanel === "cards" && <CardLayoutSettings embedded />}
       {activePanel === "look" && <LookSettings />}
     </div>

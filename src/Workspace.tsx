@@ -20,7 +20,7 @@ import { part } from "./lib/part";
 import { fetchMaintenance, fetchStatistics } from "./lib/statistics";
 import { fetchRecentDrives, fetchTimelineData } from "./lib/timeline";
 import { recordedTrips } from "./lib/trip";
-import { pageLabels, type Section } from "../apps/web/nav.js";
+import { pageLabels, type Brand, type Section } from "../apps/web/nav.js";
 
 const Settings = part(() => import("./components/ApiSettings").then(m => m.ApiSettings));
 const Cards = part(() => import("./components/DashboardCards").then(m => m.DashboardCards));
@@ -109,7 +109,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
   const [checking, setChecking] = useState(false);
   const [address, setAddress] = useState<string | null>(null);
   const [look, setLook] = useState(readUiLook);
-  const [brand, setBrand] = useState<"nio" | "onvo">("nio");
+  const [brand, setBrand] = useState<Brand>("nio");
   useEffect(() => { void fetchBrand().then(setBrand); }, []);
   const panel: SyncPanelId = section === "sync" ? syncPanel ?? "vehicle" : null;
   const request = useRef(0);

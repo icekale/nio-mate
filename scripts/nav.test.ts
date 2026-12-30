@@ -14,11 +14,13 @@ test("每个页面只归到一个分组，归类前的链接仍能打开", () =>
   assert.equal(pageFromHash("#unknown"), "home");
 });
 
-test("乐道账号隐藏签到、福利任务和库存提醒", () => {
-  const pages = navGroupsFor("onvo").flatMap(group => group.pages);
-  for (const page of ["checkin", "tasks", "stock"]) assert.equal(pages.includes(page as never), false, page);
-  assert.equal(pageAllowed("checkin", "onvo"), false);
-  assert.equal(pageAllowed("home", "onvo"), true);
+test("乐道和萤火虫账号隐藏签到、福利任务和库存提醒", () => {
+  for (const brand of ["onvo", "firefly"]) {
+    const pages = navGroupsFor(brand).flatMap(group => group.pages);
+    for (const page of ["checkin", "tasks", "stock"]) assert.equal(pages.includes(page as never), false, `${brand} ${page}`);
+    assert.equal(pageAllowed("checkin", brand), false);
+    assert.equal(pageAllowed("home", brand), true);
+  }
   assert.deepEqual(navGroupsFor("nio"), navGroups);
   assert.equal(pageAllowed("checkin", "nio"), true);
 });

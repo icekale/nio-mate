@@ -1,3 +1,4 @@
+import { brandOf } from "../../apps/web/nav.js";
 import connectionImage from "../../apps/web/cars/ES6.webp";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AccountStatus, NioCaptcha, NioLoginMode } from "../lib/nio-account";
@@ -102,7 +103,7 @@ export function NioAccountPanel({ status, autoCheckin, onChange, onCheckin }: Pr
   const [countdown, setCountdown] = useState(0);
   const [captcha, setCaptcha] = useState<{ id: string; forMobile: string } | null>(null);
   const account = window.nioAccount;
-  const onvo = status?.brand === "onvo";
+  const nio = brandOf(status?.brand) === "nio";
 
   useEffect(() => {
     if (countdown <= 0) return;
@@ -187,7 +188,7 @@ export function NioAccountPanel({ status, autoCheckin, onChange, onCheckin }: Pr
           ) : (
             <p className="muted">使用手机号和短信验证码，或使用密码直接登录。</p>
           )}
-          {autoCheckin && !onvo && <p className="muted">已开启每日积分签到，09:00 后登录会自动补签。</p>}
+          {autoCheckin && nio && <p className="muted">已开启每日积分签到，09:00 后登录会自动补签。</p>}
         </div>
         {loggedIn && (
           <div className="row">
@@ -249,7 +250,7 @@ export function NioAccountPanel({ status, autoCheckin, onChange, onCheckin }: Pr
             </select>
           </label>}
           <button type="button" className="btn" disabled={!!busy} onClick={() => void run("正在查询车辆…", account.vehicles)}>重新读取车辆</button>
-          {!onvo && <button type="button" className="btn ghost" disabled={!!busy} onClick={onCheckin}>每日积分签到</button>}
+          {nio && <button type="button" className="btn ghost" disabled={!!busy} onClick={onCheckin}>每日积分签到</button>}
           <button type="button" className="btn ghost" disabled={!!busy} onClick={() => void run("等待官网登录…", account.login)}>切换账号</button>
         </div>
       )}

@@ -9,9 +9,12 @@ use std::time::Duration;
 
 pub const GATEWAY: &str = "https://gateway-front-external.nio.com/moat/1100518";
 pub const ONVO_GATEWAY: &str = "https://gateway-front-external.nio.com/moat/1100173";
+pub const FIREFLY_GATEWAY: &str = "https://gateway-front-external.nio.com/moat/1100512";
 const ORIGIN: &str = "https://www.nio.cn";
 const ONVO_ORIGIN: &str = "https://auth.onvo.cn";
 const ONVO_APP_ID: &str = "1100173";
+const FIREFLY_ORIGIN: &str = "https://auth.firefly.com.cn";
+const FIREFLY_APP_ID: &str = "1100512";
 pub const LOGIN_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 /// The app the credential is issued for, so that it can read the vehicle as well.
 const APP_ID: &str = "10002";
@@ -30,6 +33,14 @@ const PEPPERS: [&str; 10] = [
     "85c9ff17d6cf46bbbea8e8671d25a944",
     "9341dc8b84bb422598a890273a28fe09",
 ];
+
+pub fn gateway_of(brand: nio_auth::Brand) -> &'static str {
+    match brand {
+        nio_auth::Brand::Nio => GATEWAY,
+        nio_auth::Brand::Onvo => ONVO_GATEWAY,
+        nio_auth::Brand::Firefly => FIREFLY_GATEWAY,
+    }
+}
 
 fn hash_password(password: &str) -> String {
     let first = password.encode_utf16().next().unwrap_or(0);
@@ -285,6 +296,7 @@ impl LoginClient {
         match self.brand {
             nio_auth::Brand::Nio => ORIGIN,
             nio_auth::Brand::Onvo => ONVO_ORIGIN,
+            nio_auth::Brand::Firefly => FIREFLY_ORIGIN,
         }
     }
 
@@ -292,6 +304,7 @@ impl LoginClient {
         match self.brand {
             nio_auth::Brand::Nio => APP_ID,
             nio_auth::Brand::Onvo => ONVO_APP_ID,
+            nio_auth::Brand::Firefly => FIREFLY_APP_ID,
         }
     }
 
@@ -428,7 +441,7 @@ impl LoginClient {
             });
             let path = match self.brand {
                 nio_auth::Brand::Nio => "app/login",
-                nio_auth::Brand::Onvo => "h5/login",
+                nio_auth::Brand::Onvo | nio_auth::Brand::Firefly => "h5/login",
             };
             (path, Body::Json(payload))
         };
@@ -612,6 +625,24 @@ mod tests {
         assert_eq!(body["origin_app_id"], "10002");
         assert_eq!(body["verification_code"], "123456");
         assert_eq!(body["device_id"], "abcd-x y");
+    }
+
+    #[tokio::test]
+    async fn firefly_logs_in_like_its_own_login_page() {
+        let signed_in = items(&reference(), "logins")[0]["body"].clone();
+        let device = DeviceIdentity {
+            id: "abcd-x".into(),
+            terminal: "{}".into(),
+        };
+        let (client, seen) = gateway(vec![signed_in]).await;
+        let input = json!({"mode": "sms", "mobile": "13800000000", "code": "123456"});
+        let client = client.with_brand(nio_auth::Brand::Firefly);
+        assert!(client.login(&input, &device).await.is_ok());
+        let seen = seen.lock().unwrap();
+        assert!(seen[0].0.contains("/n/a/user/access/h5/login?"));
+        assert_eq!(seen[0].1["Origin"], "https://auth.firefly.com.cn");
+        let body: Value = serde_json::from_str(&seen[0].2).unwrap();
+        assert_eq!(body["origin_app_id"], "1100512");
     }
 
     /// 手动验收：实际打一次 palm.nio.com，离线单测不跑它。

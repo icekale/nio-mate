@@ -1,3 +1,4 @@
+import type { Brand } from "../../apps/web/nav.js";
 import { mapCoordsFromGcj02 } from "./gcj02";
 import { normalizeRvsVehiclePayload } from "./rvs-normalize";
 
@@ -86,6 +87,7 @@ export interface VehicleResponse {
       door_status: Record<string, number>;
       tyre_status?: Record<string, number>;
       light_status?: Record<string, number>;
+      mode_status?: Record<string, unknown>;
       key_status?: Record<string, number>;
       special_status?: Record<string, unknown>;
       trip_share_status?: Record<string, number>;
@@ -431,7 +433,7 @@ export function fullChargeRangeKm(remainingRange: number, soc: number): number |
   return Math.round((remainingRange / soc) * 100);
 }
 
-export function batteryPackLabel(fullRangeKm: number, brand: "nio" | "onvo" = "nio", model?: string): string {
+export function batteryPackLabel(fullRangeKm: number, brand: Brand = "nio", model?: string): string {
   if (brand === "onvo") {
     // ONVO packs are 60 kWh (standard range) and 85 kWh (long range).
     // L60: about 525–555 km vs 700–730 km; L90 is 85 kWh only, about 605 km.
@@ -439,6 +441,10 @@ export function batteryPackLabel(fullRangeKm: number, brand: "nio" | "onvo" = "n
     if (code === "L90") return "（85 度电池）";
     if (fullRangeKm < 620) return "（60 度电池）";
     return "（85 度电池）";
+  }
+  if (brand === "firefly") {
+    // Firefly packs are 42.1 kWh (420 km CLTC) and 60 kWh (560 km CLTC); split halfway.
+    return fullRangeKm < 490 ? "（42.1 度电池）" : "（60 度电池）";
   }
   if (fullRangeKm < 549) return "（75 度电池）";
   if (fullRangeKm > 550) return "（100 度电池）";

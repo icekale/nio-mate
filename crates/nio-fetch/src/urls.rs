@@ -24,6 +24,44 @@ pub const ONVO_VEHICLE_FIELDS: [&str; 8] = [
     "hvac",
     "door",
 ];
+
+/** Firefly (萤火虫) app: its own app id, SHA-256 signing and secret. */
+pub const FIREFLY_APP_ID: &str = "101987";
+pub const FIREFLY_APP_VERSION: &str = "2.11.0";
+pub const FIREFLY_USER_AGENT: &str =
+    "Dalvik/2.1.0 (Linux; U; Android 16; PJD110 Build/BP2A.250605.015)/2.11.0-Lifestyle-Android";
+pub const FIREFLY_SIGN_SECRET: Option<&str> = Some("6306b657e9144b33c3b5b809d985a3c6");
+/// The app id the web login issues tokens for; vehicle calls must name it.
+pub const FIREFLY_LOGIN_APP_ID: &str = "1100512";
+/// The status sections the Firefly app asks for (26, from a public capture).
+pub const FIREFLY_VEHICLE_FIELDS: [&str; 26] = [
+    "offcar_mode_status",
+    "special",
+    "connection",
+    "exterior",
+    "position",
+    "soc",
+    "hvac",
+    "door",
+    "window",
+    "light",
+    "tyre",
+    "fota",
+    "heating",
+    "maintain",
+    "lv_batt",
+    "frdg",
+    "remote_operate_status",
+    "key",
+    "mix_auth",
+    "device_status",
+    "mode",
+    "power_swap_order",
+    "trip_share_status",
+    "charge_status_order",
+    "offcar_power_swap_status",
+    "nearby_car_ctrl",
+];
 pub const VEHICLE_FIELDS: [&str; 17] = [
     "offcar_mode_status",
     "special",
@@ -124,7 +162,16 @@ pub fn widget_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
 
 /// ONVO car list: the account id is required, and the app always asks to subscribe.
 pub fn onvo_car_list_url(account_id: &str) -> Result<Url, url::ParseError> {
-    let mut url = Url::parse("https://icar.onvo.cn/api/1/poseidon/switch/cars")?;
+    car_list_url("https://icar.onvo.cn", account_id)
+}
+
+/// Firefly car list, confirmed from the Android app's route table.
+pub fn firefly_car_list_url(account_id: &str) -> Result<Url, url::ParseError> {
+    car_list_url("https://icar.firefly.com.cn", account_id)
+}
+
+fn car_list_url(origin: &str, account_id: &str) -> Result<Url, url::ParseError> {
+    let mut url = Url::parse(&format!("{origin}/api/1/poseidon/switch/cars"))?;
     {
         let mut query = url.query_pairs_mut();
         query.append_pair("account_id", account_id);
@@ -134,15 +181,25 @@ pub fn onvo_car_list_url(account_id: &str) -> Result<Url, url::ParseError> {
 }
 
 pub fn onvo_vehicle_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
+    status_url("https://icar.onvo.cn", vehicle_id, &ONVO_VEHICLE_FIELDS)
+}
+
+pub fn firefly_vehicle_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
+    status_url(
+        "https://icar.firefly.com.cn",
+        vehicle_id,
+        &FIREFLY_VEHICLE_FIELDS,
+    )
+}
+
+fn status_url(origin: &str, vehicle_id: &str, fields: &[&str]) -> Result<Url, url::ParseError> {
     let encoded: String = url::form_urlencoded::byte_serialize(vehicle_id.as_bytes())
         .collect::<String>()
         .replace('+', "%20");
-    let mut url = Url::parse(&format!(
-        "https://icar.onvo.cn/api/2/rvs/vehicle/{encoded}/status"
-    ))?;
+    let mut url = Url::parse(&format!("{origin}/api/2/rvs/vehicle/{encoded}/status"))?;
     {
         let mut query = url.query_pairs_mut();
-        for field in ONVO_VEHICLE_FIELDS {
+        for field in fields {
             query.append_pair("field", field);
         }
     }
@@ -196,6 +253,51 @@ pub fn signed_onvo_get(
     device_id: &str,
     now_ms: i64,
 ) -> Result<Url, String> {
+    let params = [
+        ("app_id", ONVO_APP_ID),
+        ("app_ver", ONVO_APP_VERSION),
+        ("device_id", device_id),
+        ("region", "cn"),
+        ("language", "zh-CN"),
+        ("lang", "zh-cn"),
+        ("hash_type", "sha256"),
+        ("app_channel", "tencent"),
+    ];
+    signed_sha256_get(input, token, &params, ONVO_SIGN_SECRET, now_ms)
+}
+
+/// Firefly (萤火虫) GET signing, confirmed from the Android app and a live request.
+pub fn signed_firefly_get(
+    input: &str,
+    token: &str,
+    device_id: &str,
+    now_ms: i64,
+) -> Result<Url, String> {
+    let secret = FIREFLY_SIGN_SECRET.ok_or("萤火虫车辆接口的签名密钥尚未取得，暂时读不到车辆")?;
+    let params = [
+        ("app_id", FIREFLY_APP_ID),
+        ("app_ver", FIREFLY_APP_VERSION),
+        ("device_id", device_id),
+        ("app_channel", "tencent"),
+        ("region", "cn"),
+        ("language", "zh-CN"),
+        ("lang", "zh-cn"),
+        ("hash_type", "sha256"),
+        // The vehicle API checks the token belongs to this app id. Web login issues
+        // tokens for 1100512 while signing uses the Android app id; verified 2026-12-30.
+        ("origin_app_id", FIREFLY_LOGIN_APP_ID),
+        ("token_app_id", FIREFLY_LOGIN_APP_ID),
+    ];
+    signed_sha256_get(input, token, &params, secret, now_ms)
+}
+
+fn signed_sha256_get(
+    input: &str,
+    token: &str,
+    params: &[(&str, &str)],
+    secret: &str,
+    now_ms: i64,
+) -> Result<Url, String> {
     let authorization = format!("Bearer {token}");
     let mut url = Url::parse(input).map_err(|e| e.to_string())?;
     let mut pairs: Vec<(String, String)> = url
@@ -203,14 +305,9 @@ pub fn signed_onvo_get(
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
         .collect();
     pairs.retain(|(k, _)| k != "sign");
-    set_param(&mut pairs, "app_id", ONVO_APP_ID);
-    set_param(&mut pairs, "app_ver", ONVO_APP_VERSION);
-    set_param(&mut pairs, "device_id", device_id);
-    set_param(&mut pairs, "region", "cn");
-    set_param(&mut pairs, "language", "zh-CN");
-    set_param(&mut pairs, "lang", "zh-cn");
-    set_param(&mut pairs, "hash_type", "sha256");
-    set_param(&mut pairs, "app_channel", "tencent");
+    for (key, value) in params {
+        set_param(&mut pairs, key, value);
+    }
     set_param(&mut pairs, "timestamp", &(now_ms / 1000).to_string());
 
     let mut sorted = pairs.clone();
@@ -220,10 +317,7 @@ pub fn signed_onvo_get(
         .map(|(k, v)| format!("{k}={v}"))
         .collect::<Vec<_>>()
         .join("&");
-    let material = format!(
-        "GET{}?{canonical}{ONVO_SIGN_SECRET}{authorization}",
-        url.path()
-    );
+    let material = format!("GET{}?{canonical}{secret}{authorization}", url.path());
     set_param(&mut pairs, "sign", &sha256_hex(&material));
 
     url.set_query(None);

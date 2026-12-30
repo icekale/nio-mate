@@ -157,7 +157,7 @@
 | `NIO_PORT` | 否 | `17861` | nio-mated 监听端口。 | crates/nio-mated/src/lib.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_BIND_HOST` | 否 | `0.0.0.0` | nio-mated 绑定地址；桌面端固定为本机回环地址。 | crates/nio-api/src/server.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_PROFILE` | 否 | `default` | 没有登录会话时使用的账号目录名。 | crates/nio-mated/src/lib.rs |
-| `NIO_BRAND` | 否 | `nio` | 账号品牌：`nio`（蔚来，默认）或 `onvo`（乐道）；决定登录网关、签名方式和车辆接口。 | crates/nio-mated/src/lib.rs |
+| `NIO_BRAND` | 否 | `nio` | 账号品牌：`nio`（蔚来，默认）、`onvo`（乐道）或 `firefly`（萤火虫，目前只能登录，还读不到车辆）；决定登录网关、签名方式和车辆接口。 | crates/nio-mated/src/lib.rs |
 | `NIO_FETCH_ENABLED` | 否 | `1` | 设为 0 时不启动任何定时任务，仅响应手动触发。 | crates/nio-mated/src/lib.rs |
 | `NIO_APP_VERSION` | 否 | — | 桌面端显示的应用版本。 | crates/nio-mated/src/change.rs |
 | `NIO_DESKTOP_DATA_DIR` | 否 | — | 覆盖桌面端数据目录，用于开发和测试。 | src-tauri/src/main.rs |

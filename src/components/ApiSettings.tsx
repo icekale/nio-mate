@@ -1,3 +1,4 @@
+import type { Brand } from "../../apps/web/nav.js";
 import { workspaceKey } from "../lib/local-api";
 import { useEffect, useState } from "react";
 import type { FetchMeta } from "../lib/storage";
@@ -65,7 +66,7 @@ interface ApiSettingsProps {
   onQuickAuthDone?: () => void | Promise<void>;
   initialPanel?: SyncPanelId;
   standalone?: boolean;
-  brand?: "nio" | "onvo";
+  brand?: Brand;
 }
 
 function metaLine(meta: FetchMeta | null | undefined): string {

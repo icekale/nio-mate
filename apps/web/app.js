@@ -1,6 +1,6 @@
 import { showPage } from './frames.js';
 import { markVehicle, renderGarage } from './garage.js';
-import { groupOf, navGroups, navGroupsFor, pageAllowed, pageFromHash, pageLabels } from './nav.js';
+import { brandOf, groupOf, navGroups, navGroupsFor, pageAllowed, pageFromHash, pageLabels } from './nav.js';
 import { renderRecent } from './recent.js';
 
 const byId = id => document.getElementById(id);
@@ -154,7 +154,7 @@ function render({ session, phase, notice }) {
   const busy = phase !== 'idle';
   idle = !busy;
   const active = Boolean(session && session.result !== 'reauth');
-  const brand = session?.brand === 'onvo' ? 'onvo' : 'nio';
+  const brand = brandOf(session?.brand);
   if (brand !== navBrand) { navBrand = brand; renderNavGroups(); }
   byId('startup').hidden = true;
   byId('signin').hidden = active;
