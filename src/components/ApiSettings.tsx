@@ -181,6 +181,14 @@ export function ApiSettings({
           NIO_MYSTERY_BOX_AUTO_OPEN: vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN,
           NIO_MYSTERY_BOX_CHANNEL: vehicleDraft.NIO_MYSTERY_BOX_CHANNEL,
           NIO_MYSTERY_BOX_BLACKBOX: vehicleDraft.NIO_MYSTERY_BOX_BLACKBOX,
+          NIO_RADIO_CHECKIN_AUTO: vehicleDraft.NIO_RADIO_CHECKIN_AUTO,
+          NIO_WELFARE_AUTO_CLAIM_CENTER: vehicleDraft.NIO_WELFARE_AUTO_CLAIM_CENTER,
+          NIO_WELFARE_AUTO_BROWSE: vehicleDraft.NIO_WELFARE_AUTO_BROWSE,
+          NIO_LANDING_BOX_AUTO_OPEN: vehicleDraft.NIO_LANDING_BOX_AUTO_OPEN,
+          NIO_GROUP_BOX_AUTO_RECEIVE: vehicleDraft.NIO_GROUP_BOX_AUTO_RECEIVE,
+          NIO_GROUP_BOX_LINKS: vehicleDraft.NIO_GROUP_BOX_LINKS,
+          NIO_ACTIVITY_AUTO_CHECKIN: vehicleDraft.NIO_ACTIVITY_AUTO_CHECKIN,
+          NIO_ACTIVITY_IDS: vehicleDraft.NIO_ACTIVITY_IDS,
         });
       } else if (signedIn) {
         await saveVehicleEnv({ ...normalizeVehiclePollEnv(vehicleDraft), NIO_PAUSED_CARS: vehicleDraft.NIO_PAUSED_CARS });
