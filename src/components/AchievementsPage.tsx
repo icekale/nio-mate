@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { badges, milestones, personalRecords } from "../lib/achievements";
 import { getJson, type BatteryHistory } from "../lib/battery";
 import { drawPoster, type PosterTheme } from "../../apps/web/modules/poster.js";
+import { yearRecap } from "../lib/recap";
 import { periodTotal, statisticsYears, type VehicleStatistics } from "../lib/statistics";
 import { saveFile } from "../lib/storage-files";
 import { fetchEarlierDrives, type DriveRecord } from "../lib/timeline";
+import { ColumnChart } from "./ColumnChart";
 import { useLoaded } from "./SimpleCharts";
 
 const number = (value: number) => value.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
@@ -16,17 +18,20 @@ async function load() {
     getJson<VehicleStatistics>("/api/statistics", "statistics"), getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"), fetchEarlierDrives(),
     getJson<BatteryHistory>("/api/battery", "battery"),
   ]);
-  return { statistics, drives: [...drives, ...earlier], bills: statistics.bills, days: battery.days };
+  return { statistics, drives: [...drives, ...earlier], bills: statistics.bills, days: battery.days, capacity: battery.capacity ?? [], standing: battery.standing ?? [] };
 }
 type Data = Awaited<ReturnType<typeof load>>;
 
-function Poster({ data }: { data: Data }) {
+const MONTHS = Array.from({ length: 12 }, (_, i) => `${i + 1}月`);
+
+function YearReview({ data }: { data: Data }) {
   const years = statisticsYears(data.statistics);
-  const [year, setYear] = useState("");
+  const [year, setYear] = useState(years[0] ?? "");
   const [theme, setTheme] = useState<PosterTheme>("light");
   const [costs, setCosts] = useState(false);
   const [image, setImage] = useState<{ blob: Blob; url: string } | null>(null);
   const [error, setError] = useState("");
+  const recap = useMemo(() => year ? yearRecap(data, year) : null, [data, year]);
   const content = useMemo(() => {
     const total = periodTotal(data.statistics, year);
     const inYear = (day: string) => day.startsWith(year);
@@ -42,9 +47,10 @@ function Poster({ data }: { data: Data }) {
         ...(total.chargeCount ? [{ label: "充电", value: `${number(total.chargeCount)} 次` }] : []),
         ...(costs ? [{ label: "补能花费", value: `¥${number(total.swapCost + total.chargeCost)}${total.chargeEstimatedCount ? " 起" : ""}` }] : []),
       ],
-      lines: earned.slice(-5).map(badge => `获得徽章「${badge.name}」：${badge.condition}`),
+      bars: recap?.months.length ? { label: "每月里程", unit: "km", values: recap.months, names: MONTHS } : null,
+      lines: [...(recap?.highlights.map(row => row.poster) ?? []), ...earned.slice(recap ? -2 : -5).map(badge => `获得徽章「${badge.name}」：${badge.condition}`)],
     };
-  }, [data, year, costs]);
+  }, [data, year, costs, recap]);
   useEffect(() => {
     let current = true;
     drawPoster(content, theme).then(blob => {
@@ -57,9 +63,14 @@ function Poster({ data }: { data: Data }) {
   const choice = (label: string, active: boolean, choose: () => void) => <button key={label} type="button" aria-pressed={active}
     className={"timeline-preset" + (active ? " active" : "")} onClick={choose}>{label}</button>;
   return <section className="stat-chart poster">
-    <h2>分享海报</h2>
-    <div><div className="poster-options">
-      <div className="timeline-filters-row" role="group" aria-label="海报时间">{["", ...years].map(value => choice(value ? `${value} 年` : "全部", year === value, () => setYear(value)))}</div>
+    <header className="places-head"><h2>{year ? `${year} 年度回顾` : "我的用车记录"}</h2>
+      <div className="timeline-filters-row" role="group" aria-label="回顾时间">{[...years, ""].map(value => choice(value ? `${value} 年` : "全部", year === value, () => setYear(value)))}</div></header>
+    {recap && recap.months.length > 0 && <>
+      <dl className="recap">{recap.highlights.map(row => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd>{row.note && <dd className="stat-note">{row.note}</dd>}</div>)}</dl>
+      <ColumnChart title="每月里程" labels={MONTHS} format={value => `${number(value)} km`} series={[{ name: "里程", tone: "drive", values: recap.months }]} />
+    </>}
+    <h3>分享海报</h3>
+    <div className="poster-share"><div className="poster-options">
       <div className="timeline-filters-row" role="group" aria-label="海报样式">{choice("纸感", theme === "light", () => setTheme("light"))}{choice("深空灰", theme === "dark", () => setTheme("dark"))}</div>
       <label><input type="checkbox" checked={costs} onChange={event => setCosts(event.target.checked)} /> 显示花费</label>
       <p className="stat-note">海报不包含地点、车牌和账号信息。</p>
@@ -79,6 +90,7 @@ export function AchievementsPage({ stamp }: { stamp: unknown }) {
   const steps = milestones(data);
   if (!data.bills.length && !data.drives.length) return <p className="empty-state">有行程或补能记录后，纪录和徽章会显示在这里。</p>;
   return <div className="statistics">
+    <YearReview data={data} />
     <section className="stat-chart">
       <h2>徽章 {earned.length} / {all.length}</h2>
       <ul className="badge-grid">{[...earned, ...all.filter(badge => !badge.day)].map(badge => <li key={badge.name} data-earned={badge.day ? true : undefined}>
@@ -92,6 +104,5 @@ export function AchievementsPage({ stamp }: { stamp: unknown }) {
       {steps.length > 0 && <section className="stat-chart cost-review"><h2>里程碑</h2>
         <dl>{steps.map(row => <div key={row.label}><dt>{row.label}</dt><dd>{dayName(row.day)}</dd></div>)}</dl></section>}
     </div>
-    <Poster data={data} />
   </div>;
 }

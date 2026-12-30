@@ -27,7 +27,7 @@ pub struct DriveRule {
 }
 
 impl DriveRule {
-    fn matches(&self, start: Option<&str>, end: Option<&str>) -> bool {
+    pub(crate) fn matches(&self, start: Option<&str>, end: Option<&str>) -> bool {
         let side =
             |want: &Option<String>, place: Option<&str>| want.is_none() || want.as_deref() == place;
         (side(&self.from, start) && side(&self.to, end))

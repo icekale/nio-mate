@@ -1,6 +1,7 @@
 import { drivenKm, median } from "../../apps/web/modules/core.js";
 import { localFetch } from "./local-api";
 import { isEstimated, type DriveRecord, type EnergySessionRecord } from "./timeline";
+import { shanghaiToday } from "./usage";
 
 export interface BatteryDay { day: string; fullRangeKm: number | null; mileage: number | null }
 /** 满电能存几度，取当月的中位数；`km` 是到当月底为止用这块电池开了多少 */
@@ -27,8 +28,22 @@ export async function getJson<T>(path: string, key: string): Promise<T> {
 export interface RealRange {
   full: number;
   samples: number;
-  /** 按车外温度每 5 °C 一档，冷的在前 */
+  /** 按车外温度每 5 °C 一档，冷的在前；以前的行程没有气温，不算在里面 */
   temperatures: Array<{ from: number; full: number; samples: number }>;
+}
+
+/** 冬天是 12 月到次年 2 月，依此类推 */
+const SEASONS = ["冬天", "春天", "夏天", "秋天"];
+const YEAR = 365 * 86_400_000;
+
+/** 近一年每个季节的满电续航，现在的季节在前；不到 3 次行程的季节不列 */
+export function seasonRanges(drives: DriveRecord[], now: number): Array<{ name: string; full: number; samples: number }> {
+  const seasonOf = (at: number) => Math.floor(Number(shanghaiToday(at).slice(5, 7)) % 12 / 3);
+  const recent = drives.filter(drive => drive.startAt >= now - YEAR);
+  return SEASONS.map((_, i) => (seasonOf(now) - i + 4) % 4).flatMap(season => {
+    const range = realRange(recent.filter(drive => seasonOf(drive.startAt) === season));
+    return range ? [{ name: SEASONS[season], full: range.full, samples: range.samples }] : [];
+  });
 }
 
 /** 按实际行驶里程和电量下降推算的满电续航；样本太少时为 null */
@@ -53,11 +68,14 @@ export function realRange(drives: DriveRecord[]): RealRange | null {
   };
 }
 
-/** 当前气温下的满电续航：同一温度档有 3 次以上行程时用该档，否则用全部行程 */
-export function rangeAt(range: RealRange, temperature: number | null | undefined): number {
+/** 当前气温所在的温度档。至少 3 次，且占全部行程的三分之一以上才用：几次行程不如几十次可靠 */
+export function rangeBand(range: RealRange, temperature: number | null | undefined): RealRange["temperatures"][number] | null {
   const group = temperature == null ? undefined : range.temperatures.find(row => temperature >= row.from && temperature < row.from + 5);
-  return group && group.samples >= 3 ? group.full : range.full;
+  return group && group.samples >= 3 && group.samples * 3 >= range.samples ? group : null;
 }
+
+/** 当前气温下的满电续航；这一档的行程不够时用全部行程 */
+export const rangeAt = (range: RealRange, temperature: number | null | undefined): number => (rangeBand(range, temperature) ?? range).full;
 
 /** 最近一次换电之后的满电续航变化：开始一周与最近一周的中位数相比 */
 export function batteryChange(days: BatteryDay[], swapDays: string[]): { since: string; first: number; last: number } | null {

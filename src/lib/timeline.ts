@@ -29,7 +29,7 @@ export interface DriveRecord {
   endPlace?: string | null;
   startAddress?: string | null;
   endAddress?: string | null;
-  /** 本应用没有记录到、来自蔚来的行程：没有地点、电量和轨迹 */
+  /** 本应用没有记录到、来自蔚来的行程；路线还没有读到时没有地点 */
   fromNio?: boolean;
 }
 

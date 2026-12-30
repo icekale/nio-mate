@@ -37,6 +37,11 @@ pub struct MonthStatistics {
     /// after each trip, or as NIO counts them where the single trips have not been read.
     pub used_kwh: f64,
     pub used_km: f64,
+    /// How the car was driven, as NIO counts it, and the distance of the trips that say so.
+    pub accelerations: i64,
+    pub brakings: i64,
+    pub turns: i64,
+    pub habit_km: f64,
     /// Lowest and highest odometer reading sampled in the month.
     pub odometer_start_km: Option<f64>,
     pub odometer_end_km: Option<f64>,
@@ -282,6 +287,22 @@ impl Store {
         }
         for month in months.values_mut() {
             (month.used_kwh, month.used_km) = (round2(month.used_kwh), round2(month.used_km));
+        }
+
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {}, SUM(reading ->> '$.accelerations'), COALESCE(SUM(reading ->> '$.brakings'), 0),
+                    COALESCE(SUM(reading ->> '$.turns'), 0), SUM(distance_km)
+             FROM trip_energy WHERE profile = ?1 AND vehicle_id = ?2
+               AND reading ->> '$.accelerations' IS NOT NULL GROUP BY 1",
+            month_sql("start_at")
+        ))?;
+        let mut rows = stmt.query(scope)?;
+        while let Some(row) = rows.next()? {
+            let entry = months.entry(row.get(0)?).or_default();
+            entry.accelerations = row.get(1)?;
+            entry.brakings = row.get(2)?;
+            entry.turns = row.get(3)?;
+            entry.habit_km = round2(row.get(4)?);
         }
 
         let mut stmt = self.conn.prepare(&format!(

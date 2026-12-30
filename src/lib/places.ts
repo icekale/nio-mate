@@ -9,12 +9,19 @@ export interface Place {
   visits: number;
   minutes: number;
   idleSoc: number;
+  /** `idleSoc` 对应的停放时间；旧版服务器没有 */
+  idleMinutes?: number;
   firstAt: number;
   lastAt: number;
   arrivals: number[];
 }
 export interface Route { from: number; to: number; count: number; averageKm: number; averageMinutes: number }
-export interface PlaceHistory { places: Place[]; routes: Route[] }
+export interface PlaceHistory {
+  places: Place[];
+  routes: Route[];
+  /** 以前的行程里还没有读到路线的次数；旧版服务器没有 */
+  unmapped?: number;
+}
 export interface ParkingSpot { spot: string; photo: string | null; savedAt: number; moved: boolean }
 
 const REGION = /^(?:中国)?(北京市|天津市|上海市|重庆市|内蒙古自治区|广西壮族自治区|西藏自治区|宁夏回族自治区|新疆维吾尔自治区|香港特别行政区|澳门特别行政区|[\u4e00-\u9fa5]{2,3}省)([\u4e00-\u9fa5]{2,8}?(?:市|自治州|地区|盟))?/;
@@ -51,7 +58,10 @@ export const durationText = (minutes: number) => minutes < 60 ? `${Math.round(mi
   : minutes < 48 * 60 ? `${(minutes / 60).toFixed(1)} 小时` : `${(minutes / 1440).toFixed(1)} 天`;
 
 /** 停放一天平均掉多少电；停得太短算不准 */
-export const idlePerDay = (place: Place) => place.minutes >= 12 * 60 ? place.idleSoc / place.minutes * 1440 : null;
+export const idlePerDay = (place: Place) => {
+  const minutes = place.idleMinutes ?? place.minutes;
+  return minutes >= 12 * 60 ? place.idleSoc / minutes * 1440 : null;
+};
 
 /** 道路一般比直线长三成左右 */
 const DETOUR = 1.3;

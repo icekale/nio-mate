@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  combineStatistics, driveSummary, groupPlaces, inPeriod, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type VehicleEntry,
+  combineStatistics, driveSummary, drivingHabits, groupPlaces, inPeriod, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type VehicleEntry,
 } from "../lib/statistics";
 import { costReview, fuelSavings } from "../lib/cost";
 import { fixedPerKm } from "../lib/fixed-costs";
@@ -10,6 +10,7 @@ import { CostReview, Places } from "./CostReview";
 import { FixedCosts } from "./FixedCosts";
 import { FuelSavings } from "./FuelSavings";
 import { ImportCard } from "./ImportCard";
+import { Bars } from "./SimpleCharts";
 import { UsageCalendar } from "./UsageCalendar";
 
 const number = (value: number, digits = 0) => value.toLocaleString("zh-CN", { maximumFractionDigits: digits });
@@ -39,6 +40,8 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
   const fixed = useMemo(() => fixedPerKm(shown.map(vehicle => vehicle.statistics), today), [shown, today]);
   const savings = useMemo(() => fuelSavings(shown, period, today), [shown, period, today]);
   const drives = useMemo(() => driveSummary(shown.map(vehicle => vehicle.statistics), period, today), [shown, period, today]);
+  const habits = drivingHabits(total);
+  const habitRows = buckets.flatMap(row => { const found = drivingHabits(row); return found ? [{ label: row.label, count: found.accelerations }] : []; });
   const current = vehicles.find(vehicle => vehicle.selected);
   const places = useMemo(() => groupPlaces(stats.bills.filter(bill => inPeriod(bill.day, period))), [stats, period]);
   const scope = vehicles.length > 1 && <div className="timeline-filters-row" role="group" aria-label="统计车辆">
@@ -116,6 +119,16 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
           <div><dt>平均每天</dt><dd>{number(drives.perDayKm, 1)} km</dd><dd className="stat-note">没开车的日子也算</dd></div>
           {drives.perYearKm !== null && <div><dt>折算一年</dt><dd>{km(drives.perYearKm)}</dd><dd className="stat-note">按平均每天的里程</dd></div>}
         </dl>
+      </section>}
+      {habits && <section className="stat-chart">
+        <h2>驾驶习惯</h2>
+        <dl className="stat-tiles plain">
+          {([["急加速", habits.accelerations], ["急减速", habits.brakings], ["急转弯", habits.turns]] as const).map(([name, count]) =>
+            <div key={name}><dt>{name}</dt><dd>{number(count, 1)} 次</dd><dd className="stat-note">每百公里</dd></div>)}
+        </dl>
+        {habitRows.length > 1 && <><h3>每百公里急加速几次</h3>
+          <Bars rows={habitRows.map(row => ({ label: row.label, value: `${number(row.count, 1)} 次`, share: row.count / Math.max(...habitRows.map(other => other.count), 0.1) }))} /></>}
+        <p className="stat-note">次数由蔚来统计。不到 100 km 的{year ? "月份" : "年份"}不列。</p>
       </section>}
       {places.length > 0 && <Places places={places} />}
     </div>

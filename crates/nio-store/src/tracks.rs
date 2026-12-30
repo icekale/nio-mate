@@ -5,6 +5,7 @@ use rusqlite::params;
 use serde::Serialize;
 
 use crate::place_names::address_at;
+use crate::trip_routes::simplified;
 use crate::{Result, Store};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -39,6 +40,9 @@ fn rounded(lat: f64, lng: f64) -> (f64, f64) {
     ((lat * 1e5).round() / 1e5, (lng * 1e5).round() / 1e5)
 }
 
+/// Years of trips are on the map at once; what a line leaves out is narrower than the line itself.
+const LINE_METRES: f64 = 10.0;
+
 impl Store {
     pub fn track_map(&self, profile: &str, vehicle_id: &str) -> Result<TrackMap> {
         let positions = self.read_positions(profile, vehicle_id)?;
@@ -60,6 +64,23 @@ impl Store {
                     start_at: drive.start_at,
                     distance_km: drive.distance_km,
                     points,
+                });
+            }
+        }
+
+        let mut routes = self.trip_routes(profile, vehicle_id)?;
+        for trip in self.earlier_drives(profile, vehicle_id)? {
+            let route = trip
+                .id
+                .strip_prefix("nio-")
+                .and_then(|id| routes.remove(id));
+            let points = route.map_or(Vec::new(), |route| route.points());
+            let points: Vec<_> = points.iter().map(|(_, lat, lng)| (*lat, *lng)).collect();
+            if points.len() >= 2 {
+                tracks.push(Track {
+                    start_at: trip.start_at,
+                    distance_km: trip.distance_km,
+                    points: simplified(&points, LINE_METRES),
                 });
             }
         }

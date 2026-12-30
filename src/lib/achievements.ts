@@ -48,11 +48,13 @@ export function personalRecords({ drives, bills }: OwnerData): PersonalRecord[] 
   return records;
 }
 
-/** 里程和换电次数的整数节点，新的在前；开始记录之前越过的里程没有日期，不列出 */
-export function milestones({ bills, days }: OwnerData): Milestone[] {
+/** 里程和换电次数的整数节点，新的在前；开始记录之前的里程取自蔚来的每段行程，没有里程表读数的不算 */
+export function milestones({ drives, bills, days }: OwnerData): Milestone[] {
   const list: Milestone[] = [];
   let passed: number | null = null;
-  for (const { day, mileage } of days) {
+  const earlier = drives.filter(drive => drive.fromNio && drive.startMileage != null && drive.endMileage != null).sort((a, b) => a.startAt - b.startAt)
+    .flatMap(drive => [{ day: shanghaiToday(drive.startAt), mileage: drive.startMileage }, { day: shanghaiToday(drive.endAt), mileage: drive.endMileage }]);
+  for (const { day, mileage } of [...earlier, ...days].sort((a, b) => a.day.localeCompare(b.day))) {
     if (mileage === null) continue;
     const now = Math.floor(mileage / STEP_KM);
     if (passed !== null && now > passed) list.push({ label: `累计行驶 ${now} 万公里`, day });
