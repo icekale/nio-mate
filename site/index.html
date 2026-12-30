@@ -237,14 +237,14 @@ td.wait { color: var(--muted); }
 <section id="record"><div class="wrap">
   <div class="head">
     <h2>登录以后，它自己记</h2>
-    <p class="lead">定时读取车况，在你的设备上整理成行程、花费和电池记录。账号里有几辆车，就同时记几辆。</p>
+    <p class="lead">定时读取车况，在你的设备上整理成行程、花费和电池记录。几个账号、几辆车，都同时记。</p>
   </div>
   <article class="show" id="trip">
     <div>
       <p class="tag">行程</p>
       <h3>这趟路哪里快、哪里堵，点开就知道</h3>
       <p class="muted">路线按快慢上色，速度和电量对着时间看。同一条路线最近 10 次排在一起，哪次最省电也标出来。</p>
-      <p class="muted">安装以前约三年的行程，也会补回路线。<span class="next">随下一版发布</span></p>
+      <p class="muted">安装以前约三年的行程，也会补回路线。</p>
       <ul class="points"><li>路线上色</li><li>同路线对比</li><li>自动分类</li><li>导出 GPX</li></ul>
       <a class="go" href="guide.html#drives">查看行程功能</a>
     </div>
@@ -306,7 +306,7 @@ td.wait { color: var(--muted); }
     <p class="lead">打开就能看，不用自己填。</p>
   </div>
   <div class="grid">
-    <article class="card half"><h3>每次出门都有一行</h3><p class="muted">里程、时间、电耗和爬升自动记下。安装以前的行程，会从蔚来补回时间、里程和电耗。</p><div class="panel"><div class="trip"><div><b>家 → 公司</b><small>12/28 08:13</small></div><div class="track" role="img" aria-label="电量从 58.8% 到 55.7%"><i style="left:22.80000000000001%;width:12.4%"></i></div><div><b>15 km</b><small>2.3 kWh</small></div></div><div class="trip"><div><b>公司 → 家</b><small>12/25 19:03</small></div><div class="track" role="img" aria-label="电量从 61.8% 到 58.8%"><i style="left:35.19999999999999%;width:12.0%"></i></div><div><b>15 km</b><small>2.3 kWh</small></div></div><div class="trip"><div><b>家 → 公司</b><small>12/25 08:16</small></div><div class="track" role="img" aria-label="电量从 64.9% 到 61.8%"><i style="left:47.19999999999999%;width:12.4%"></i></div><div><b>15 km</b><small>2.3 kWh</small></div></div><div class="trip"><div><b>公司 → 家</b><small>12/24 19:12</small></div><div class="track" role="img" aria-label="电量从 68.2% 到 64.9%"><i style="left:59.60000000000002%;width:13.2%"></i></div><div><b>16 km</b><small>2.5 kWh</small></div></div><div class="trip"><div><b>家 → 公司</b><small>12/24 08:12</small></div><div class="track" role="img" aria-label="电量从 71.5% 到 68.2%"><i style="left:72.80000000000001%;width:13.2%"></i></div><div><b>16 km</b><small>2.5 kWh</small></div></div><div class="axis trip-axis"><span>电量 50%</span><span>75%</span></div></div></article>
+    <article class="card half"><h3>每次出门都有一行</h3><p class="muted">里程、时间、电耗和爬升自动记下。安装以前约三年的行程，也会从蔚来补回。</p><div class="panel"><div class="trip"><div><b>家 → 公司</b><small>12/28 08:13</small></div><div class="track" role="img" aria-label="电量从 58.8% 到 55.7%"><i style="left:22.80000000000001%;width:12.4%"></i></div><div><b>15 km</b><small>2.3 kWh</small></div></div><div class="trip"><div><b>公司 → 家</b><small>12/25 19:03</small></div><div class="track" role="img" aria-label="电量从 61.8% 到 58.8%"><i style="left:35.19999999999999%;width:12.0%"></i></div><div><b>15 km</b><small>2.3 kWh</small></div></div><div class="trip"><div><b>家 → 公司</b><small>12/25 08:16</small></div><div class="track" role="img" aria-label="电量从 64.9% 到 61.8%"><i style="left:47.19999999999999%;width:12.4%"></i></div><div><b>15 km</b><small>2.3 kWh</small></div></div><div class="trip"><div><b>公司 → 家</b><small>12/24 19:12</small></div><div class="track" role="img" aria-label="电量从 68.2% 到 64.9%"><i style="left:59.60000000000002%;width:13.2%"></i></div><div><b>16 km</b><small>2.5 kWh</small></div></div><div class="trip"><div><b>家 → 公司</b><small>12/24 08:12</small></div><div class="track" role="img" aria-label="电量从 71.5% 到 68.2%"><i style="left:72.80000000000001%;width:13.2%"></i></div><div><b>16 km</b><small>2.5 kWh</small></div></div><div class="axis trip-axis"><span>电量 50%</span><span>75%</span></div></div></article>
     <article class="card half"><h3>电池少了几度，看得见</h3><p class="muted">用每次行程前后的电量，推算满电能存几度。换过电的车，每块电池分开算。</p><div class="panel twin">
         <div><h4>满电能存</h4><span class="big">72.4 度</span> <span class="muted">比两年前少 4%</span><svg class="chart" viewBox="0 0 340 178" role="img" aria-label="满电能存的电从 75.4 度降到 72.4 度"><path d="M 8.0 34.4 L 20.5 33.4 L 32.9 39.5 L 45.4 45.6 L 57.8 46.6 L 70.3 55.8 L 82.8 57.9 L 95.2 64.0 L 107.7 69.1 L 120.2 76.2 L 132.6 79.3 L 145.1 85.4 L 157.5 88.5 L 170.0 93.6 L 182.5 101.7 L 194.9 109.9 L 207.4 110.9 L 219.8 114.0 L 232.3 121.1 L 244.8 131.3 L 257.2 134.4 L 269.7 138.4 L 282.2 145.6 L 294.6 149.7 L 307.1 157.8 L 319.5 157.8 L 332.0 163.9 L 332 176 L 8 176 Z" fill="var(--tint)"/><path d="M 8.0 34.4 L 20.5 33.4 L 32.9 39.5 L 45.4 45.6 L 57.8 46.6 L 70.3 55.8 L 82.8 57.9 L 95.2 64.0 L 107.7 69.1 L 120.2 76.2 L 132.6 79.3 L 145.1 85.4 L 157.5 88.5 L 170.0 93.6 L 182.5 101.7 L 194.9 109.9 L 207.4 110.9 L 219.8 114.0 L 232.3 121.1 L 244.8 131.3 L 257.2 134.4 L 269.7 138.4 L 282.2 145.6 L 294.6 149.7 L 307.1 157.8 L 319.5 157.8 L 332.0 163.9" fill="none" stroke="var(--charge)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="34.4" r="4.5" fill="var(--charge)"/><circle cx="332" cy="163.94" r="5" fill="var(--charge)"/><text x="8" y="23.4" font-size="13" fill="var(--muted)">75.4</text><text x="332" y="150.94" font-size="13" text-anchor="end" fill="var(--muted)">72.4</text></svg><div class="axis"><span>2024-10</span><span>2026-12</span></div></div>
         <div><h4>停着时每天掉电</h4><span class="big">0.62%</span> <span class="muted">近 12 个月平均</span><div class="cols"><div>.79<i style="height:102.7px"></i>1</div><div>.84<i style="height:109.2px"></i>2</div><div>.57<i style="height:74.1px"></i>3</div><div>.54<i style="height:70.2px"></i>4</div><div>.58<i style="height:75.39999999999999px"></i>5</div><div>.59<i style="height:76.7px"></i>6</div><div>.46<i style="height:59.800000000000004px"></i>7</div><div>.53<i style="height:68.9px"></i>8</div><div>.56<i style="height:72.80000000000001px"></i>9</div><div>.49<i style="height:63.699999999999996px"></i>10</div><div>.94<i style="height:122.19999999999999px"></i>11</div></div><div class="axis"><span>2026 年 1 月到 11 月，单位 %</span></div></div>
@@ -322,7 +322,7 @@ td.wait { color: var(--muted); }
 <section id="skins"><div class="wrap">
   <div class="head">
     <h2>开哪家的车，用哪家的颜色</h2>
-    <p class="lead">默认跟随登录的账号，也可以自己选。网页、Mac 窗口、菜单栏面板和小组件一起换。<span class="next">随下一版发布</span></p>
+    <p class="lead">默认跟着正在看的车，也可以自己选。网页、Mac 窗口、菜单栏面板和小组件一起换。</p>
     <div class="pick" role="group" aria-label="选择皮肤"><button type="button" data-pick="nio" aria-pressed="true">蔚来</button><button type="button" data-pick="onvo" aria-pressed="false">乐道</button><button type="button" data-pick="firefly" aria-pressed="false">萤火虫</button></div>
   </div>
   <div class="shots"><img class="shot" data-shot="$-web.webp" src="img/nio-web.webp" width="1920" height="1200" alt="电脑上的网页版首页，显示车辆、剩余电量和续航"><img class="phone" data-shot="$-phone.webp" src="img/nio-phone.webp" width="640" height="1385" alt="手机上的网页版首页"></div>
@@ -339,7 +339,7 @@ td.wait { color: var(--muted); }
     <tbody>
       <tr><th scope="row">蔚来<small>ES、EC、ET 系列</small></th><td data-l="登录和车辆列表">可以使用</td><td data-l="车况和行程">可以使用</td><td data-l="签到和福利">可以使用</td><td data-l="版本">当前版本</td></tr>
       <tr><th scope="row">乐道<small>L60、L80、L90</small></th><td data-l="登录和车辆列表">用真实账号试过</td><td data-l="车况和行程" class="wait">还没有实车验证</td><td data-l="签到和福利" class="wait">不提供</td><td data-l="版本">测试中</td></tr>
-      <tr><th scope="row">萤火虫<small>firefly</small></th><td data-l="登录和车辆列表">用真实账号试过</td><td data-l="车况和行程" class="wait">还没有实车验证</td><td data-l="签到和福利" class="wait">不提供</td><td data-l="版本">下一版开始测试</td></tr>
+      <tr><th scope="row">萤火虫<small>firefly</small></th><td data-l="登录和车辆列表">用真实账号试过</td><td data-l="车况和行程" class="wait">还没有实车验证</td><td data-l="签到和福利" class="wait">不提供</td><td data-l="版本">测试中</td></tr>
     </tbody>
   </table></div>
 </div></section>
@@ -364,7 +364,7 @@ td.wait { color: var(--muted); }
       <p class="muted">平时就用 Mac，想在菜单栏随时看车况。</p>
       <dl><div><dt>在哪里看</dt><dd>应用窗口、菜单栏面板、桌面小组件</dd></div><div><dt>什么时候记</dt><dd>应用开着时，Mac 睡眠时不记录</dd></div><div><dt>需要</dt><dd>Apple 芯片，macOS 14 或更高版本</dd></div></dl>
       <a class="btn" href="https://github.com/icekale/nio-mate/releases/latest">下载 Mac 版</a>
-      <p class="after">v2.7.7，7 MB。第一次打开需要手动放行，步骤见<a href="install.html#mac">安装文档</a>。</p>
+      <p class="after">v2.8.0，7 MB。第一次打开需要手动放行，步骤见<a href="install.html#mac">安装文档</a>。</p>
       <div class="mac"><img data-shot="$-mac.webp" src="img/nio-mac.webp" width="1440" height="927" loading="lazy" alt="Mac 版主窗口，边栏列出车辆和功能，右侧是电量、续航和车况"></div>
     </div>
     <div id="docker">
@@ -372,7 +372,7 @@ td.wait { color: var(--muted); }
       <p class="muted">有 NAS 或常开的主机，想不间断记录。</p>
       <dl><div><dt>在哪里看</dt><dd>电脑或手机的浏览器、<a href="#android">安卓应用</a></dd></div><div><dt>什么时候记</dt><dd>容器运行时一直记录</dd></div><div><dt>需要</dt><dd>x86_64 或 arm64，Unraid 有<a href="install.html#unraid">单独说明</a></dd></div></dl>
       <button class="btn" type="button" data-copy="cmd">复制安装命令</button>
-      <p class="after">运行后打开 localhost:17861，登录蔚来账号。</p>
+      <p class="after">运行后打开 localhost:17861，选品牌登录。</p>
       <pre id="cmd" tabindex="0" aria-label="Docker 安装命令">docker run -d --name nio-mate --init \
   --restart unless-stopped \
   --read-only \
@@ -397,10 +397,9 @@ td.wait { color: var(--muted); }
     <p class="lead">有新版本时应用会提醒，不会自动安装。<a href="https://github.com/icekale/nio-mate/releases">查看全部版本</a></p>
   </div>
   <ol class="log">
-    <li><h3>下一版<small>还没有发布</small></h3><ul><li>以前约三年的行程补回路线、起点和终点</li><li>乐道和萤火虫皮肤，默认跟随登录的账号</li><li>急加速、急减速和急转弯的次数，每年的用车回顾</li></ul></li>
+    <li><h3>v2.8.0<small>发布日期待填</small></h3><ul><li>蔚来、乐道和萤火虫的几个账号可以一起登录</li><li>给家人单独的密码，分别设置能看什么</li><li>以前约三年的行程补回路线、起点和终点</li><li>乐道和萤火虫配色，每年的用车回顾</li></ul></li>
     <li><h3>v2.7.7<small>2026 年 12 月 30 日</small></h3><ul><li>修复签到页有 6 个开关保存不上，更新后要把需要的重新打开</li></ul></li>
     <li><h3>v2.7.6<small>2026 年 12 月 30 日</small></h3><ul><li>电池租金自动从蔚来账单读取</li><li>看得到电池每个月满电能存几度</li><li>看得到停着时每天掉多少电</li></ul></li>
-    <li><h3>v2.7.5<small>2026 年 12 月 30 日</small></h3><ul><li>第一次登录后，以前的记录一次导入完</li><li>换电站现在有几块可用电池</li><li>车辆报警提醒，四个轮胎的胎压曲线</li></ul></li>
   </ol>
 </div></section>
 
@@ -424,7 +423,7 @@ td.wait { color: var(--muted); }
   <div class="head"><h2>常见问题</h2><p class="lead">更多答案见<a href="faq.html">全部问题</a>，也可以到 <a href="https://github.com/icekale/nio-mate/issues">GitHub</a> 提问。</p></div>
   <div class="card faq-card">
     <details open><summary>第一次打开被 Mac 拦住怎么办？</summary><p>应用没有 Apple 开发者签名，系统会拦一次。先双击打开并关掉提示，再到「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。</p></details>
-    <details><summary>安装以前的行程能看到吗？</summary><p>能。会从蔚来补回以前行程的时间、里程和电耗。下一版还会补回约三年内的起终点和路线。</p></details>
+    <details><summary>安装以前的行程能看到吗？</summary><p>能。会从蔚来补回约三年内的行程，有里程、电耗、起终点和路线。</p></details>
     <details><summary>有手机应用吗？</summary><p>有安卓应用，是 Docker 版的客户端，有提醒和桌面小组件。还没有安装包，目前要<a href="install.html#android">自己构建</a>。用 iPhone 的话，用浏览器打开就行，页面适配手机屏幕。</p></details>
     <details><summary>能远程开空调或开车门吗？</summary><p>不能。它只读取车况，不提供远程控制车辆的功能。</p></details>
     <details><summary>能接入 Home Assistant 吗？</summary><p>能。通过 MQTT 接入后，会自动出现电量、门窗、充电和位置等实体。</p></details>

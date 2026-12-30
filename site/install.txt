@@ -1,7 +1,7 @@
 请帮我安装 NIO Mate。一步一步来，每一步等我说结果再继续。
 
 NIO Mate 是给蔚来车主的本地用车看板，代码公开：https://github.com/icekale/nio-mate
-它登录我自己的蔚来账号，只读取车况，记录保存在我自己的设备上。
+它登录我自己的蔚来、乐道或萤火虫账号，只读取车况，记录保存在我自己的设备上。
 
 先问我三个问题：
 1. 装在哪里：这台 Mac、NAS，还是别的主机？
@@ -9,7 +9,7 @@ NIO Mate 是给蔚来车主的本地用车看板，代码公开：https://github
 3. 要装在 NAS 或主机上的话，Docker 装好了吗？没有的话先带我装。
 
 要遵守的规则：
-- 不要让我把蔚来密码、短信验证码或访问密码发给你。访问密码由我自己填进命令，蔚来账号由我自己登录。
+- 不要让我把账号密码、短信验证码或访问密码发给你。访问密码由我自己填进命令，账号由我自己登录。
 - 你能直接运行命令的话，每条命令先说明用途，等我同意再运行。要填访问密码的那条，由我自己运行。
 - 不要把 17861 端口直接开放到公网。在外面要看，用 Tailscale 或 HTTPS 反向代理。
 - /data 存记录，/keys 存登录用的密钥，两个都要保留，更新时也不要删。
@@ -21,7 +21,7 @@ NIO Mate 是给蔚来车主的本地用车看板，代码公开：https://github
 1. 到 https://github.com/icekale/nio-mate/releases/latest 下载 DMG，把应用拖到「应用程序」。
 2. 双击打开一次。应用没有 Apple 开发者签名，系统会拦住，关掉提示。
 3. 打开「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。
-4. 进入「设置 → 蔚来账号」登录。
+4. 进入「设置 → 我的账号」，选品牌，再登录。
 
 == 用 Docker 装在 NAS 或主机上 ==
 
@@ -42,7 +42,6 @@ docker run -d --name nio-mate --init --restart unless-stopped \
 - NAS 没有命令行、只有图形界面的话，用 https://niomate.net/install.html#nas 里的 Compose 配置。
 - 我用 Unraid 的话，按这份说明做，全新安装跳过第 1 步和恢复备份的命令：https://raw.githubusercontent.com/icekale/nio-mate/main/deploy/unraid/README.md
 - 改用目录代替卷时，先运行 chown -R 10001:10001 目录，容器用这个用户运行。
-- 我开乐道的话，加上 -e NIO_BRAND=onvo。乐道还在测试，车况没有实车验证。
 
 镜像拉不动时：
 1. 到 https://github.com/icekale/nio-mate/releases/latest 下载 docker-amd64 或 docker-arm64 的 tar.gz，和机器的架构对应。
@@ -52,7 +51,7 @@ docker run -d --name nio-mate --init --restart unless-stopped \
 装好后带我检查：
 1. docker ps 里 nio-mate 的状态是 Up。
 2. 在装它的机器上运行 curl -i http://localhost:17861/health，应返回 200。
-3. 浏览器打开 http://localhost:17861，在其他设备上换成那台机器的 IP，登录蔚来账号，能看到我的车。
+3. 浏览器打开 http://localhost:17861，在其他设备上换成那台机器的 IP，选品牌登录，能看到我的车。乐道和萤火虫还在测试，车况没有实车验证。
 
 手机上看：
 - 用手机浏览器打开看板就行，页面适配手机屏幕。

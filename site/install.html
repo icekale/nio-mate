@@ -64,7 +64,7 @@
       <li>在<a href="https://github.com/icekale/nio-mate/releases/latest">发布页</a>下载 DMG，把应用拖到「应用程序」。</li>
       <li>双击打开一次，看到系统提示后关掉。应用没有 Apple 开发者签名，第一次会被拦住。</li>
       <li>打开「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。</li>
-      <li>进入「设置 → 蔚来账号」登录。</li>
+      <li>进入「设置 → 我的账号」，选品牌，再登录。</li>
     </ol>
     <details><summary>找不到「仍要打开」</summary><p>确认是从上面的发布页下载的，再在终端运行这条命令，然后重新打开应用。</p><div class="code"><pre id="cmd-mac" tabindex="0" aria-label="解除拦截的命令">xattr -dr com.apple.quarantine "/Applications/NIO Mate.app"</pre><button type="button" data-copy="cmd-mac">复制命令</button></div></details>
   </div>
@@ -155,10 +155,10 @@ curl -fL --create-dirs \
 <section id="after">
   <h2>装好以后</h2>
   <ol class="steps">
-    <li class="card"><h3>登录蔚来账号</h3><p>用手机号加短信验证码，或用密码。登录后会自动找到账号里的车并开始记录。</p></li>
+    <li class="card"><h3>登录账号</h3><p>先选蔚来、乐道或萤火虫，再用手机号和短信验证码登录，蔚来账号也可以用密码。登录后会自动找到账号里的车并开始记录。</p></li>
     <li class="card"><h3>等以前的记录导入</h3><p>首页显示读到哪一步、大约还要多久。几千段行程约一个小时，已经导入的可以先看。</p></li>
   </ol>
-  <p class="after">开乐道的话，安装时多加一项环境变量 <code>NIO_BRAND=onvo</code>。乐道还在测试，车况没有实车验证。</p>
+  <p class="after">几个品牌的车、家人的车，都可以在「我的账号」里点「添加账号」加进来。乐道和萤火虫还在测试，车况没有实车验证。</p>
 </section>
 
 <section id="android">
@@ -191,7 +191,7 @@ adb install -r build/outputs/apk/release/nio-mate-android-release.apk</pre><butt
       <li>长按手机桌面空白处，在小组件里找到 NIO Mate，拖到桌面。默认跟着当前车辆，长按它可以固定某一辆。</li>
     </ol>
     <details><summary>在外面怎么连</summary><p>长按应用图标，点「外网访问」。用 Tailscale 时，服务器上要先装好 Tailscale，再在应用里登录同一个账号，选出服务器是哪台设备。有自己的 HTTPS 地址时，也可以直接填地址。在家时仍然直接连接。</p></details>
-    <p class="after">服务器是 v2.7.7 时，应用里还不能保存备份、导出文件和图片，要等下一版。先在浏览器里导出。</p>
+    <p class="after">要在应用里保存备份、导出文件和图片，服务器要是 v2.8.0 或更新的版本。</p>
   </div>
 </section>
 
@@ -200,6 +200,7 @@ adb install -r build/outputs/apk/release/nio-mate-android-release.apk</pre><butt
   <p>先按「手机也要看」装好并设了访问密码，再选一种。</p>
   <div class="tiles">
     <div class="card"><h3>Tailscale</h3><p class="muted">在 NAS 和手机上都装 Tailscale，登录同一个账号，用 NAS 的 Tailscale 地址加 <code>:17861</code> 打开。不用公网 IP。<a href="#android">安卓应用</a>已经自带，手机上不用另装。</p></div>
+    <div class="card"><h3>Cloudflare Tunnel</h3><p class="muted">得到一个 HTTPS 地址，任何浏览器都能打开，不用公网 IP。需要一个托管在 Cloudflare 的域名，步骤见<a href="https://github.com/icekale/nio-mate#外网访问">设置说明</a>。登录页会公开在互联网上，访问密码要长。</p></div>
     <div class="card"><h3>HTTPS 反向代理</h3><p class="muted">有域名和公网 IP 时用。要把访问地址原样传给看板，Nginx 加上 <code>proxy_set_header Host $http_host;</code>，否则登录时会报 403。</p></div>
   </div>
   <p class="tip">不要把 17861 端口直接开放到公网。里面有你的行程和停车地点。</p>

@@ -55,8 +55,9 @@
     <details class="item" id="android-only" data-words="手机 单独 nas"><summary>只装安卓应用，不装 Docker 版行吗？</summary><p>不行。手机息屏后系统不让应用一直运行，记不全，所以安卓应用只负责显示。记录要靠一直开着的 Docker 版。</p></details>
     <details class="item" id="android-late" data-words="手机 通知 延迟 推送 小组件"><summary>安卓应用的提醒为什么会晚？</summary><p>它约 15 分钟向服务器查一次，这是系统允许的最短间隔，手机省电时会更晚。要马上知道的，请同时填写 Telegram 或 Webhook。</p></details>
     <details class="item" id="control"><summary>能远程开空调或开车门吗？</summary><p>不能。它只读取车况，不提供远程控制车辆的功能。</p></details>
-    <details class="item" id="brands"><summary>乐道和萤火虫能用吗？</summary><p>乐道在测试。Docker 版安装时加上环境变量 <code>NIO_BRAND=onvo</code>，登录和车辆列表用真实账号试过，车况还没有实车验证。萤火虫从下一版开始测试。</p></details>
-    <details class="item" id="cars"><summary>家里有几辆车，能一起看吗？</summary><p>同一个账号里的车会同时记录，在顶部或边栏切换，也可以在<a href="guide.html#dispatch">车辆调度</a>里一起看。车在不同账号下的，要等下一版。</p></details>
+    <details class="item" id="brands"><summary>乐道和萤火虫能用吗？</summary><p>可以登录，登录时选品牌就行，还在测试。登录和车辆列表用真实账号试过，车况还没有实车验证。只有订单、还没提车的，会显示「提车后自动出现」。</p></details>
+    <details class="item" id="cars"><summary>家里有几辆车，能一起看吗？</summary><p>能。所有账号的车都在一个列表里，同时记录，在顶部或边栏切换，也可以在<a href="guide.html#dispatch">车辆调度</a>里一起看。车在不同账号或不同品牌下的，在「我的账号」里点「添加账号」。</p></details>
+    <details class="item" id="share" data-words="家人 朋友 访客 权限 密码"><summary>能给家人看，又不让他们改设置吗？</summary><p>能，Docker 版设了访问密码就可以。在「设置 → 访客」给每个人单独的密码，逐辆勾选能看的车，再选只看车况、查看全部或可操作，见<a href="guide.html#visitors">访客和权限</a>。</p></details>
     <details class="item" id="both"><summary>Mac 和 NAS 两边都装了，会重复记录吗？</summary><p>会各记各的，各自读取蔚来。让 Mac 版<a href="guide.html#server">连接服务器</a>，就只用 NAS 上的那一份。</p></details>
     <details class="item" id="silent" data-words="推送 通知 telegram 飞书"><summary>为什么收不到提醒？</summary><p>Docker 版要先填推送地址，在「设置 → 同步与设置 → 提醒」里填，可以当场发一份试试。填好了还收不到，看那一类提醒有没有关掉，是不是在免打扰时段。发送失败的原因记在「设置 → 同步与设置 → 运行日志」。</p></details>
     <details class="item" id="window" data-words="天窗 车门"><summary>车窗忘关了会提醒吗？</summary><p>现在会在首页和菜单栏面板直接标出来，不会单独推送。想要通知的话，可以接入 <a href="guide.html#ha">Home Assistant</a>，用「车窗未关」这个实体做自动化。</p></details>
@@ -66,8 +67,8 @@
 <section id="data" data-group="记录和数据">
   <h2>记录和数据</h2>
   <div class="card faq-card">
-    <details class="item" id="before" data-words="历史 导入"><summary>安装以前的行程能看到吗？</summary><p>能。登录后会从蔚来补回时间、里程和电耗，几千段行程约一个小时。现在还没有地点和路线，下一版会补回约三年内的。</p></details>
-    <details class="item" id="missed" data-words="睡眠 关机 漏记"><summary>没开机的时候开了车，会漏掉吗？</summary><p>会从蔚来补回这次行程的时间、里程和电耗，标「蔚来」，但没有路线。想记全路线，用 Docker 版让它一直开着。</p></details>
+    <details class="item" id="before" data-words="历史 导入"><summary>安装以前的行程能看到吗？</summary><p>能。登录后会从蔚来补回约三年内的行程，有时间、里程、电耗、起终点和路线，几千段行程约一个小时。更早的只有每天的里程。</p></details>
+    <details class="item" id="missed" data-words="睡眠 关机 漏记"><summary>没开机的时候开了车，会漏掉吗？</summary><p>会从蔚来补回这次行程，有时间、里程、电耗和路线，标「蔚来」。</p></details>
     <details class="item" id="drain" data-words="频率 唤醒 掉电"><summary>一直读取，会让车多耗电吗？</summary><p>它读取的是车辆上报到蔚来的车况，不向车发送指令。行驶中每 1 分钟读一次，其他时间每 5 分钟一次。我们没有专门测过它对停车掉电的影响，你可以在<a href="guide.html#battery">电池与续航</a>里看每个月的停车掉电；不放心的话，可以在「设置 → 同步与设置 → 车辆 API」里暂停某辆车。</p></details>
     <details class="item" id="dash" data-words="空白 没有数据"><summary>为什么有的数据显示「—」？</summary><p>蔚来没有返回这一项。能看到哪些取决于车型和账号权限，比如低压电瓶只有部分车型有。</p></details>
     <details class="item" id="cost" data-words="电价 价格 费用"><summary>充电为什么没有花费？</summary><p>先按你手动填的算，没有就用蔚来订单的，再没有就用<a href="guide.html#fence">地理围栏</a>里的电价，都没有就不算。在家充电的话，给家建一个围栏并填上电价。</p></details>

@@ -37,7 +37,7 @@
   <div class="pages"><a href="docs.html">快速开始</a><a href="install.html">安装</a></div>
   <p>使用</p>
   <div class="pages"><a href="guide.html" aria-current="page">功能说明</a><a href="faq.html">常见问题</a></div>
-  <div class="more"><p>本页内容</p><a href="#car">看车况</a><a href="#road">行程和地点</a><a href="#energy">补能和电池</a><a href="#stats">统计和花费</a><a href="#link">提醒、福利和接入</a><a href="#next">下一版会有的</a></div>
+  <div class="more"><p>本页内容</p><a href="#car">看车况</a><a href="#road">行程和地点</a><a href="#energy">补能和电池</a><a href="#stats">统计和花费</a><a href="#link">提醒、福利和接入</a></div>
   <div class="more"><p>参考</p><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/contracts/mqtt.md">MQTT 字段</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a></div>
 </nav>
 <main class="doc-main">
@@ -52,14 +52,14 @@
   <div><h2>行程和地点</h2><p><a href="#drives">行程记录</a><a href="#map">行程地图和时间线</a><a href="#places">地点与足迹</a><a href="#fence">地理围栏</a><a href="#journeys">旅途</a></p></div>
   <div><h2>补能和电池</h2><p><a href="#swaps">换电档案</a><a href="#charge">充电记录</a><a href="#battery">电池与续航</a><a href="#orders">服务订单</a></p></div>
   <div><h2>统计和花费</h2><p><a href="#overview">统计总览</a><a href="#trends">历史趋势</a><a href="#badges">成就与海报</a></p></div>
-  <div><h2>提醒、福利和接入</h2><p><a href="#alerts">提醒和月报</a><a href="#rewards">签到和福利</a><a href="#ha">Home Assistant</a><a href="#android">安卓应用</a><a href="#server">Mac 显示 NAS 上的记录</a><a href="#backup">备份与恢复</a></p></div>
+  <div><h2>提醒、福利和接入</h2><p><a href="#alerts">提醒和月报</a><a href="#rewards">签到和福利</a><a href="#ha">Home Assistant</a><a href="#accounts">几个账号一起登录</a><a href="#visitors">访客和权限</a><a href="#skin">三家配色</a><a href="#android">安卓应用</a><a href="#server">Mac 显示 NAS 上的记录</a><a href="#backup">备份与恢复</a></p></div>
 </section>
 
 <section id="car" data-group="看车况">
   <h2>看车况</h2>
   <article class="card item pic" id="home">
     <div><h3>车辆概览</h3><p class="path">概览 → 车辆概览</p><p>电量、续航、车锁、门窗和温度放在一页。</p>
-    <ul class="plain-list"><li>没锁车、门窗没关、电量低，会直接写出来</li><li>充电时显示预计几点充满</li><li>网页版还能看到停在哪里、上次行程和补能，以及本月用车</li><li>第一次登录后，这里显示以前的记录导入到哪一步</li></ul></div>
+    <ul class="plain-list"><li>没锁车、门窗没关、电量低，会直接写出来</li><li>充电时显示预计几点充满</li><li>网页版还能看到停在哪里、上次行程和补能，以及本月用车</li><li>网页版点一下续航，在标准续航和实估续航之间切换</li><li>第一次登录后，这里显示以前的记录导入到哪一步</li></ul></div>
     <img data-shot="$-web.webp" src="img/nio-web.webp" width="1920" height="1200" loading="lazy" alt="网页版首页：电量、续航、车身安全和座舱环境">
   </article>
   <article class="card item" id="details">
@@ -85,7 +85,7 @@
   <h2>行程和地点</h2>
   <article class="card item pic" id="drives">
     <div><h3>行程记录</h3><p class="path">行程 → 行程记录</p><p>行驶中每分钟读一次，开完自动成为一次行程。</p>
-    <ul class="plain-list"><li>点开看路线、速度、电量和爬升，路线按快慢上色</li><li>同一条路线的每一次可以互相比较</li><li>可以按地点自动分类，也可以批量分类</li><li>可以导出 CSV 和 GPX</li></ul></div>
+    <ul class="plain-list"><li>点开看路线、速度、电量和爬升，路线按快慢上色</li><li>安装以前约三年的行程也会补回，同样有路线</li><li>同一条路线的每一次可以互相比较</li><li>可以按地点自动分类，也可以批量分类</li><li>可以导出 CSV 和 GPX</li></ul></div>
     <img data-shot="$-map.webp" src="img/nio-map.webp" width="1168" height="1305" loading="lazy" alt="行程详情：里程、用时、耗电和按速度上色的路线">
   </article>
   <article class="card item" id="map">
@@ -118,7 +118,7 @@
   </article>
   <article class="card item" id="battery">
     <div><h3>电池与续航</h3><p class="path">补能 → 电池与续航</p><p>满电能存几度、能开多远，停着时掉多少电。</p>
-    <ul class="plain-list"><li>电池健康按月推算，换过电的车只看现在这块电池</li><li>列出不同气温下的续航，和不同车速下的电耗</li><li>估算到常去地点来回后，还剩多少电</li></ul></div>
+    <ul class="plain-list"><li>电池健康按月推算，换过电的车只看现在这块电池</li><li>满电能开多远按近 30 天的行程推算，列出不同气温和季节的差别</li><li>不同车速下每百公里用几度</li><li>估算到常去地点来回后，还剩多少电</li></ul></div>
   </article>
   <article class="card item" id="orders">
     <div><h3>服务订单</h3><p class="path">补能 → 服务订单</p><p>换电、维保等订单，点开看明细。</p>
@@ -130,7 +130,7 @@
   <h2>统计和花费</h2>
   <article class="card item" id="overview">
     <div><h3>统计总览</h3><p class="path">统计 → 统计总览</p><p>里程、电耗和花费，按近 7 天、近 30 天或年份看。</p>
-    <ul class="plain-list"><li>租电的车，电池租金自动从蔚来账单读取；保险要自己填</li><li>和同级别油车比，省了多少油费，油价每天自动更新</li><li>用车日历里点一天，看那一周的里程和花费</li><li>几辆车可以合在一起算</li></ul></div>
+    <ul class="plain-list"><li>租电的车，电池租金自动从蔚来账单读取；保险要自己填</li><li>和同级别油车比，省了多少油费，油价每天自动更新</li><li>用车日历里点一天，看那一周的里程和花费</li><li>驾驶习惯看每百公里急加速、急减速和急转弯几次</li><li>几辆车可以合在一起算</li></ul></div>
   </article>
   <article class="card item" id="trends">
     <div><h3>历史趋势</h3><p class="path">统计 → 历史趋势</p><p>看长期的变化，所有图表可以一起换时间范围。</p>
@@ -138,7 +138,7 @@
   </article>
   <article class="card item" id="badges">
     <div><h3>成就与海报</h3><p class="path">统计 → 成就与海报</p><p>徽章、个人纪录和每个整万公里的日期。</p>
-    <ul class="plain-list"><li>可以生成分享海报，选某一年或全部</li><li>海报不含地点、车牌和账号</li></ul></div>
+    <ul class="plain-list"><li>年度回顾看每一年的里程、开得最多的月份、到过的城市和电池变化</li><li>可以生成分享海报，选某一年或全部</li><li>海报不含地点、车牌和账号</li></ul></div>
   </article>
 </section>
 
@@ -156,12 +156,24 @@
     <div><h3>Home Assistant</h3><p class="path">设置 → 同步与设置 → MQTT</p><p>通过 MQTT 接入后，自动出现电量、门窗、充电和位置等实体。</p>
     <ul class="plain-list"><li>要有自己的 MQTT 服务器，默认关闭</li><li>发布的内容包含车辆位置，请管好服务器的访问权限</li></ul></div>
   </article>
+  <article class="card item" id="accounts" data-words="家人 乐道 萤火虫 品牌 添加账号">
+    <div><h3>几个账号一起登录</h3><p class="path">设置 → 我的账号</p><p>蔚来、乐道、萤火虫和家人的账号可以同时登录，所有的车放在一个列表里。</p>
+    <ul class="plain-list"><li>每辆车用自己账号的登录读取，同时记录</li><li>一个账号登录失效，不影响其他账号的车</li><li>签到和领奖的开关按账号分开，新加的账号默认全关</li><li>每台设备自己记住在看哪辆车，互不影响。网页版的账号在右上角</li></ul></div>
+  </article>
+  <article class="card item" id="visitors" data-words="家人 朋友 分享 密码">
+    <div><h3>访客和权限</h3><p class="path">设置 → 访客</p><p>给家人或朋友单独的密码，分别设置能看哪些车、能做什么。</p>
+    <ul class="plain-list"><li>分四级：只看车况、查看全部、可操作、管理员</li><li>只看车况的人看不到位置、行程和花费</li><li>提醒也按权限分，只收到自己能看的车</li><li>Docker 版设了访问密码才有这一页</li></ul></div>
+  </article>
+  <article class="card item" id="skin" data-words="皮肤 颜色 主题 乐道 萤火虫">
+    <div><h3>三家配色</h3><p class="path">设置 → 同步与设置 → 外观与照片</p><p>默认跟着正在看的车的品牌，也可以自己选。</p>
+    <ul class="plain-list"><li>网页版、Mac 窗口、菜单栏面板和桌面小组件一起换</li><li>每台设备各选各的</li></ul></div>
+  </article>
   <article class="card item" id="android" data-words="手机 apk 小组件 通知 tailscale">
     <div><h3>安卓应用</h3><p class="path">Docker 版的手机客户端，另外安装</p><p>看到的是服务器上的同一份记录，手机关机也不影响记录。</p>
     <ul class="plain-list"><li>服务器的提醒会发成系统通知，桌面小组件显示电量、续航和是否锁车，约 15 分钟更新一次</li><li>自带 Tailscale，在外面也能连，不占用系统 VPN。长按应用图标，点「外网访问」来设置</li><li>还没有安装包，目前要自己构建，见<a href="install.html#android">安装步骤</a></li></ul></div>
   </article>
   <article class="card item" id="server">
-    <div><h3>Mac 显示 NAS 上的记录</h3><p class="path">设置 → 蔚来账号 → 连接服务器</p><p>两边都装时，让 Mac 直接显示 Docker 版的数据。</p>
+    <div><h3>Mac 显示 NAS 上的记录</h3><p class="path">设置 → 我的账号 → 连接服务器</p><p>两边都装时，让 Mac 直接显示 Docker 版的数据。</p>
     <ul class="plain-list"><li>填看板地址和访问密码</li><li>连上后这台 Mac 不再重复读取蔚来，提醒也来自服务器</li><li>断开后恢复使用 Mac 自己的记录</li></ul></div>
   </article>
   <article class="card item" id="backup">
@@ -170,19 +182,7 @@
   </article>
 </section>
 
-<section id="next">
-  <h2>下一版会有的</h2>
-  <p>已经做好，还没有发布。</p>
-  <ul class="card plain-list">
-    <li>同时登录几个账号，蔚来、乐道和萤火虫的车放在一个列表里</li>
-    <li>给家人单独的访问密码，分别设置能看哪些车、能看多少</li>
-    <li>安装以前约三年的行程，补回起点、终点和路线</li>
-    <li>乐道和萤火虫的配色，默认跟着正在看的车</li>
-    <li>每一年的用车回顾，以及急加速、急减速和急转弯的次数</li>
-  </ul>
-</section>
-
-<p class="after">上面按 v2.7.7 写，截图使用演示数据，乐道和萤火虫的配色随下一版发布。能看到哪些数据，取决于车型和账号权限。</p>
+<p class="after">上面按 v2.8.0 写，截图使用演示数据。能看到哪些数据，取决于车型和账号权限。</p>
 <p class="turn"><a href="install.html">上一页：安装</a><a href="faq.html">下一页：常见问题</a></p>
 </main>
 </div>

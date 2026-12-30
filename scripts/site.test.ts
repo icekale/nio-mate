@@ -6,9 +6,6 @@ import { navGroups, pageLabels } from "../apps/web/nav.js";
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const names = ["index.html", "docs.html", "install.html", "guide.html", "faq.html"];
 const pages = new Map(names.map(name => [name, read(`site/${name}`)]));
-// 已发布的 v2.7.7 里的叫法，下一版改名为「我的账号」；发布后改文档，再删掉这一行
-const released = new Set(["蔚来账号"]);
-
 test("三套配色用到的图片都在", () => {
   const shots = [...pages.values()].join("").matchAll(/data-shot="([^"]+)"/g);
   const files = new Set([...shots].flatMap(([, name]) => ["nio", "onvo", "firefly"].map(skin => `img/${name.replace("$", skin)}`)));
@@ -49,6 +46,6 @@ test("功能说明里的入口和应用的菜单一致", () => {
   for (const [group, list] of paths) {
     if (!list) continue; // 只有 Mac 才有的，不在菜单里
     const pagesIn = navGroups.find(({ label }) => label === group)?.pages.map(page => pageLabels[page]) ?? [];
-    for (const page of list.split("、")) assert.ok(released.has(page) || pagesIn.includes(page), `${group} → ${page}`);
+    for (const page of list.split("、")) assert.ok(pagesIn.includes(page), `${group} → ${page}`);
   }
 });
