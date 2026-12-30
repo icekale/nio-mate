@@ -261,7 +261,7 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 托盘聚合 | `/api/tray` | Rust 核心 | 聚合读取数据快照；`display` 为 `NIO_TRAY_DISPLAY`，`orders` 为订单数，供 Mac 菜单栏标题使用。 |
 | 提醒列表 | `/api/notifications`（GET） | Rust 核心 | `{ ok: true, items: [{ id, title, body, tag, at }] }`，最近 50 条，`id` 递增。不需要蔚来登录，但需要访问密码。连接到服务器的 Mac 版读取它来发系统通知。 |
 | 连接服务器 | `/api/server-connection`（GET / PUT / DELETE） | 仅 Mac 版 | PUT `{ url, password }`；返回 `{ ok: true, url }`，`url` 为 `null` 表示使用本机数据。连接后本机服务停止读取蔚来，并把 `/api/*`、`/data/*` 转发给服务器；连不上时返回 502 和原因。见 [ADR 0016](../adr/0016-mac-client-mode.md)。 |
-| 查找服务器 | `/api/server-connection/nearby`（GET） | 仅 Mac 版 | 返回 `{ ok: true, servers }`，`servers` 是局域网里 `/health` 有正确回答的地址，如 `http://192.168.1.10:17861`。见 [ADR 0033](../adr/0033-find-server.md)。 |
+| 查找服务器 | `/api/server-connection/nearby`（GET） | 仅 Mac 版 | 返回 `{ ok: true, servers }`，`servers` 是局域网里 `/health` 有正确回答的地址，如 `http://192.168.1.10:17861`。见 [ADR 0036](../adr/0036-find-server.md)。 |
 | 应用更新 | `/api/app-update`（GET / POST） | Rust 核心 | `{ ok: true, update: { current, app, checkedAt, latest } }`。`app` 为 `mac` 或 `docker`；`latest` 为比当前新的 GitHub Release `{ version, publishedAt, notes, page, download }`，没有时为 `null`。GET 只读上次的结果，POST 先向 GitHub 查询，失败返回 502 和原因。不需要蔚来登录，但需要访问密码。Mac 版连接服务器后仍由本机回答。 |
 | 统计 | `/api/analytics` | Rust 核心 | `AnalyticsSummary`。 |
 | 行程 | `/api/drives`、`/api/drives/{id}` | Rust 核心 | 读 SQLite。 |
