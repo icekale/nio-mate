@@ -1619,9 +1619,14 @@ mod tests {
         )
         .await;
         let asked = onvo.0.lock().unwrap();
-        assert!(!asked.is_empty());
+        // The rent bills are asked on the shared bill gateway; the trips on ONVO's own.
+        let trips: Vec<&String> = asked
+            .iter()
+            .filter(|line| line.contains("/api/1/vehicle/"))
+            .collect();
+        assert!(!trips.is_empty());
         assert!(
-            asked
+            trips
                 .iter()
                 .all(|line| line.starts_with("onvo 1100173 /onvo/moat/2000563/api/1/vehicle/")),
             "{asked:?}"
