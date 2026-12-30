@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { navGroups, pageLabels } from "../apps/web/nav.js";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -32,6 +33,25 @@ test("宣传片点了才下载，可以边下边播", () => {
   // 索引在最前面，浏览器不用下载完就能开始播放
   const film = readFileSync(new URL(`../site/${file}`, import.meta.url));
   assert.equal(film.toString("latin1", 4 + film.readUInt32BE(0), 8 + film.readUInt32BE(0)), "moov");
+});
+
+test("宣传片读取中断会自己重试，一直不行就换回封面", () => {
+  let ready = () => {}, shown: unknown, plays = 0;
+  const element = (more = {}) => Object.assign(new EventTarget(), { replaceWith(next: unknown) { shown = next; }, focus() {}, load() {}, async play() { plays++; } }, more);
+  const cover = element({ href: "film.mp4" });
+  runInNewContext(read("site/site.js"), {
+    document: { documentElement: { dataset: {} }, createElement: () => element(), querySelectorAll: (what: string) => what === "[data-film]" ? [cover] : [] },
+    location: { hash: "" }, localStorage: { getItem() {}, setItem() {} }, setTimeout: (run: () => void) => run(),
+    addEventListener: (name: string, run: () => void) => { if (name === "DOMContentLoaded") ready = run; },
+  });
+  ready();
+  cover.dispatchEvent(new Event("click"));
+  const film = shown as EventTarget;
+  film.dispatchEvent(new Event("error"));
+  assert.equal(shown, film);
+  assert.equal(plays, 2);
+  for (let i = 0; i < 5 && shown === film; i++) film.dispatchEvent(new Event("error"));
+  assert.equal(shown, cover);
 });
 
 test("各页和给 AI 的安装命令与 README 一致", () => {
