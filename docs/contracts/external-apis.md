@@ -296,12 +296,12 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 ### 3.11 萤火虫（Firefly）
 
-萤火虫的账号和接口与蔚来、乐道分开，内部代号 `fy`（乐道是 `alps`）。`NIO_BRAND=firefly`（或 `fy`、`萤火虫`）。2026-12-30 从萤火虫安卓 APP 2.11.0 抓包与内存扫描取得签名密钥，并用在线请求验证了签名（无 token 时返回 `auth_failed: token is empty`，错误密钥或其他 app_id 返回 403 `sign_failed`）。**登录和车列表/车况尚未用真实萤火虫账号和实车验证**。
+萤火虫的账号和接口与蔚来、乐道分开，内部代号 `fy`（乐道是 `alps`）。`NIO_BRAND=firefly`（或 `fy`、`萤火虫`）。2026-12-30 从萤火虫安卓 APP 2.11.0 抓包与内存扫描取得签名密钥，并用真实账号和在线请求验证了网页登录与车辆列表。**车况尚未用实车验证**（测试账号只有订单、没有 `vehicle_id`）。
 
 - **APP 签名**：`app_id=101987`、`app_ver=2.11.0`、`hash_type=sha256`，UA `Dalvik/2.1.0 (Linux; U; Android 16; PJD110 Build/BP2A.250605.015)/2.11.0-Lifestyle-Android`，公共参数 `app_channel=tencent`、`lang=zh-cn`、`language=zh-CN`、`region=cn`、`device_id`、`timestamp`。原文 `METHOD + path + "?" + 按 key 排序的 "k=v" 用 & 连接（去掉 sign/sig；POST 另加 `jsonBody`）+ appSecret + Authorization 头`，`sign=sha256_hex(原文)`。`appSecret = 6306b657e9144b33c3b5b809d985a3c6`（APP 运行时内存中取得，已用抓到的 POST 请求验算）。密钥与蔚来、乐道都不同。
-- **车辆列表**：`GET https://icar.firefly.com.cn/api/1/poseidon/switch/cars?account_id=…&subscribe_query=true`，签名同上。`icar.firefly.com.cn` 路由表中确认有 `/api/1/poseidon/switch/cars`；响应字段待真实账号验证。
-- **车况**：`GET https://icar.firefly.com.cn/api/2/rvs/vehicle/<id>/status?field=…`，字段同乐道并另有 `window`、`light`、`tyre`、`fota`、`heating`、`maintain`、`lv_batt`、`frdg`。第三方抓包（公开项目 `vvlang/Firefly`，未自行核对）显示响应各段直接在 `data.*_status`，没有 `data.status` 一层，`sample_time` 是毫秒；fixture 见 `fixtures/firefly/status.json`。
-- **登录**：网关 `https://gateway-front-external.nio.com/moat/1100512`，`origin_app_id=1100512`，`hash_type=sha256`，路径 `/n/a/user/access/verification_code`、`/n/a/user/access/h5/login`，响应 `data.account_login_info`；网页取不到指纹时 `Black-Box` 为 `fyhb001`。短信登录未实测，网页没有密码登录。
+- **登录（网页版，已实测）**：网关 `https://gateway-front-external.nio.com/moat/1100512`，`origin_app_id=1100512`，`hash_type=sha256`，路径 `/n/a/user/access/verification_code`、`/n/a/user/access/h5/login`（JSON，`authentication_type=mobile_verification_code`，`Black-Box: fyhb001`）。响应 `data.account_login_info.{account_id,access_token,refresh_token,access_expires_at,…}`。网页没有密码登录。
+- **车辆列表（已实测）**：`GET https://icar.firefly.com.cn/api/1/poseidon/switch/cars?account_id=…&subscribe_query=true`，签名用 `app_id=101987`，但必须另带 `origin_app_id=1100512&token_app_id=1100512`（网页登录的 token 属于 1100512；不带或带 101987 返回 `invalid_param` / `appid_need_login`）。`data` 是平铺数组：`{account_id, display_name, resource（车图地址）, vehicle_order_no, data_type, order_source, is_founding_edition}`；车图在 `resource` 字段（`cdn-hydrus.nio.com`）。只有订单的车没有 `vehicle_id`。
+- **车况（未用实车验证）**：`GET https://icar.firefly.com.cn/api/2/rvs/vehicle/<id>/status?field=…`，字段同乐道并另有 `window`、`light`、`tyre`、`fota`、`heating`、`maintain`、`lv_batt`、`frdg`。只有订单的账号调用返回 403 `api_not_accessible`（与乐道相同）。第三方抓包（公开项目 `vvlang/Firefly`，未自行核对）显示响应各段直接在 `data.*_status`，没有 `data.status` 一层，`sample_time` 是毫秒；fixture 见 `fixtures/firefly/status.json`。
 - **电池**：42.1 kWh（CLTC 420 km，第三方实测可用约 39.5 kWh），2026-10 起另有 60 kWh（560 km）。未填写容量时先按 42.1 kWh 算，60 kWh 的车需要自己改。
 - **车型**：名称含 `firefly` 或 `萤火虫` 时记为 `Firefly`；车图接受 `*.nio.com` 与 `*.firefly.com.cn`。
 

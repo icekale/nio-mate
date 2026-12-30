@@ -31,6 +31,8 @@ pub const FIREFLY_APP_VERSION: &str = "2.11.0";
 pub const FIREFLY_USER_AGENT: &str =
     "Dalvik/2.1.0 (Linux; U; Android 16; PJD110 Build/BP2A.250605.015)/2.11.0-Lifestyle-Android";
 pub const FIREFLY_SIGN_SECRET: Option<&str> = Some("6306b657e9144b33c3b5b809d985a3c6");
+/// The app id the web login issues tokens for; vehicle calls must name it.
+pub const FIREFLY_LOGIN_APP_ID: &str = "1100512";
 /// The read-only part of what Firefly's widget asks for.
 pub const FIREFLY_VEHICLE_FIELDS: [&str; 16] = [
     "offcar_mode_status",
@@ -271,6 +273,10 @@ pub fn signed_firefly_get(
         ("language", "zh-CN"),
         ("lang", "zh-cn"),
         ("hash_type", "sha256"),
+        // The vehicle API checks the token belongs to this app id. Web login issues
+        // tokens for 1100512 while signing uses the Android app id; verified 2026-12-30.
+        ("origin_app_id", FIREFLY_LOGIN_APP_ID),
+        ("token_app_id", FIREFLY_LOGIN_APP_ID),
     ];
     signed_sha256_get(input, token, &params, secret, now_ms)
 }

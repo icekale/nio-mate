@@ -84,7 +84,7 @@ fn signed_firefly_get_matches_golden_vector() {
     // Computed from the secret recovered from the Firefly Android app (2.11.0) memory;
     // the same formula was verified against a live request with the app's token.
     let url = signed_firefly_get(
-        "https://icar.firefly.com.cn/api/1/poseidon/switch/cars?account_id=224254513&subscribe_query=true",
+        "https://icar.firefly.com.cn/api/1/poseidon/switch/cars?account_id=fy-account-1&subscribe_query=true",
         "token-fy",
         "device-fy",
         1_700_000_000_000,
@@ -98,7 +98,7 @@ fn signed_firefly_get_matches_golden_vector() {
         .into_owned();
     assert_eq!(
         sign,
-        "dee3174c8fb054a14f698d79141a61dee98cae41b474b0dbfd20efddf907190e"
+        "9cce2e6205eea13dc06c8c4456527ab8e232a8939adc3bf2cc5cb363cb1776c6"
     );
     for (k, v) in [
         ("app_id", "101987"),
@@ -109,8 +109,10 @@ fn signed_firefly_get_matches_golden_vector() {
         ("language", "zh-CN"),
         ("region", "cn"),
         ("timestamp", "1700000000"),
-        ("account_id", "224254513"),
+        ("account_id", "fy-account-1"),
         ("subscribe_query", "true"),
+        ("origin_app_id", "1100512"),
+        ("token_app_id", "1100512"),
     ] {
         assert!(
             url.query_pairs().any(|(qk, qv)| qk == k && qv == v),
