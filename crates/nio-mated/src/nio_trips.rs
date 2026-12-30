@@ -1,14 +1,15 @@
 //! Reads the trips NIO recorded. Each has the energy left at its start and end, so the trips before
 //! and after a swap show both batteries; the speed and power along the way show what speed costs,
 //! and the land under it how much the trip climbed.
-//! The addresses are those of the trip pages in NIO's app, read with the login. Nothing about where
-//! the car went is kept.
+//! The addresses are those of the trip pages in NIO's app, read with the login. Where the car went is
+//! kept in the database, like the positions this app records itself, and is sent nowhere.
 
 use nio_auth::{SavedLogin, SessionMachine};
 use nio_core::{local_day_key, DAY_MS, SHANGHAI_OFFSET_MS};
 use nio_fetch::{SessionClient, Transport};
 use nio_store::swap_readings::{Charge, DayUse, SwapReading};
 use nio_store::trip_energy::{Climb, ListedTrip, SpeedUse, TripReading};
+use nio_store::trip_routes::TripRoute;
 use nio_store::Store;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -185,7 +186,7 @@ async fn open_trips<T: Transport>(
     wanted.sort_by_key(|(_, trip)| (!trip.first, std::cmp::Reverse(trip.start_at)));
     let (mut opened, mut refused) = (false, Vec::new());
     for (car, trip) in &wanted {
-        if !trip.energy && terrain.is_none() {
+        if !trip.unread && terrain.is_none() {
             continue;
         }
         let mut found = reader.open(car, &trip.id).await;
@@ -294,7 +295,43 @@ fn energy_of(trip: &Value) -> TripReading {
         start: charge_of(trip, "start").filter(measured),
         end: charge_of(trip, "end").filter(measured),
         climb: None,
+        odometer: trip["start_odo"].as_f64().filter(|km| *km > 0.0),
     }
+}
+
+/// NIO uses the coordinates of Chinese maps. A place without a signal comes as 0, 0.
+fn place_of(point: &Value) -> Option<(f64, f64)> {
+    let (lat, lng) = (point["latitude"].as_f64()?, point["longitude"].as_f64()?);
+    (lat.abs() >= 0.01 || lng.abs() >= 0.01).then(|| nio_fetch::map_coords_from_gcj02(lat, lng))
+}
+
+fn route_of(trip: &Value) -> Option<TripRoute> {
+    let points: Vec<_> = trip["track"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|point| {
+            let (lat, lng) = place_of(point)?;
+            Some((time_ms(&point["timestamp"])?, lat, lng))
+        })
+        .collect();
+    let name = |side: &str| address_of(&trip[side]);
+    TripRoute::new(&points, name("start_location"), name("end_location"))
+}
+
+/// From the province down to the building or shop next to it, as the other addresses are written.
+fn address_of(location: &Value) -> Option<String> {
+    let text = |field: &str| location[field].as_str().map_or("", str::trim);
+    let mut address = String::new();
+    // Shanghai is both a province and a city.
+    for part in ["province", "city", "district"].map(text) {
+        if !address.ends_with(part) {
+            address.push_str(part);
+        }
+    }
+    let spot = ["poi", "address", "road_name"].map(text);
+    address.push_str(spot.into_iter().find(|name| !name.is_empty()).unwrap_or(""));
+    (!address.is_empty()).then_some(address)
 }
 
 /// What the battery held at the `start` or the `end` of the trip.
@@ -334,14 +371,9 @@ async fn climb_of(
     let mut steps: Vec<Step> = Vec::new();
     let mut last = None;
     for point in trip["track"].as_array().into_iter().flatten() {
-        let (Some(lat), Some(lng)) = (point["latitude"].as_f64(), point["longitude"].as_f64())
-        else {
+        let Some((lat, lng)) = place_of(point) else {
             continue;
         };
-        if lat.abs() < 0.01 && lng.abs() < 0.01 {
-            continue;
-        }
-        let (lat, lng) = nio_fetch::map_coords_from_gcj02(lat, lng);
         let gone = last.map_or(0.0, |(from_lat, from_lng)| {
             nio_core::haversine_meters(from_lat, from_lng, lat, lng) / 1000.0
         });
@@ -571,6 +603,9 @@ impl<T: Transport> Reader<'_, T> {
         let (store, now) = (self.store, self.now);
         let saved = store.save_trip_reading(self.profile, car, id, reading.as_ref(), now);
         saved.map_err(|_| Stop::Later)?;
+        let route = found.as_ref().and_then(route_of);
+        let saved = store.save_trip_route(self.profile, car, id, route.as_ref());
+        saved.map_err(|_| Stop::Later)?;
         Ok(found)
     }
 
@@ -706,11 +741,12 @@ mod tests {
                             _ if i % 2 == 0 => (36.0, 20.0),
                             _ => (36.0, -8.0),
                         };
-                        json!({"timestamp": LONG_S + i * 10, "speed": speed, "power_consumption": power, "latitude": 31.2})
+                        json!({"timestamp": LONG_S + i * 10, "speed": speed, "power_consumption": power, "latitude": 31.2, "longitude": 121.5})
                     };
                     json!({
                         "trip_eng": 1.6, "dri_eng_pct": 80, "reg_eng_pct": 30, "rapid_acceleration": 2,
-                        "rapid_deceleration": 1, "rapid_swerve": 0,
+                        "rapid_deceleration": 1, "rapid_swerve": 0, "start_odo": 8000.0,
+                        "end_location": {"province": "上海市", "city": "上海市", "district": "某区", "poi": "某停车场"},
                         "track": (0..=60).map(point).collect::<Vec<_>>(),
                     })
                 }
@@ -871,12 +907,15 @@ mod tests {
         let asked = nio.0.lock().unwrap();
         let times = |id: &str| asked.iter().filter(|what| what.starts_with(id)).count();
         assert_eq!((times("long"), times("short")), (1, 1));
-        let row = "SELECT reading FROM trip_energy WHERE trip_id = 'long'";
-        let saved: String = store
-            .connection()
-            .query_row(row, [], |row| row.get(0))
-            .unwrap();
-        assert!(!saved.contains("31.2"), "no places: {saved}");
+        let long = &store.earlier_drives("p", "a").unwrap()[1];
+        assert_eq!(long.end_address.as_deref(), Some("上海市某区某停车场"));
+        assert_eq!(long.start_mileage, Some(8000.0));
+        // Kept as WGS-84 like the recorded positions, some hundred metres from NIO's coordinates.
+        let off =
+            nio_core::haversine_meters(long.end_lat.unwrap(), long.end_lng.unwrap(), 31.2, 121.5);
+        assert!((300.0..800.0).contains(&off), "{off}");
+        let route = store.earlier_positions("p", "a", "nio-long").unwrap();
+        assert_eq!(route.unwrap().len(), 61);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

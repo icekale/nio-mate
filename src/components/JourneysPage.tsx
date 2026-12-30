@@ -27,7 +27,7 @@ async function load() {
 }
 
 function JourneyMap({ days }: { days: JourneyDay[] }) {
-  const drives = days.flatMap((row, i) => row.drives.filter(drive => !drive.fromNio).map(drive => ({ drive, day: i }))).slice(0, MAX_TRACKS);
+  const drives = days.flatMap((row, i) => row.drives.filter(drive => !drive.fromNio || drive.endLat != null).map(drive => ({ drive, day: i }))).slice(0, MAX_TRACKS);
   const key = drives.map(({ drive }) => drive.id).join();
   const { data: tracks } = useLoaded(() => Promise.all(drives.map(async ({ drive, day }) => {
     const positions = await getJson<Array<{ lat: number; lng: number }>>(`/api/drives/${encodeURIComponent(drive.id)}`, "positions");

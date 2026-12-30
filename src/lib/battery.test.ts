@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { batteryChange, chargeHabits, dwellAdvice, rangeAt, realRange, standingLoss } from "./battery";
+import { batteryChange, chargeHabits, dwellAdvice, rangeAt, realRange, seasonRanges, standingLoss } from "./battery";
 import type { DriveRecord, EnergySessionRecord } from "./timeline";
 
 const drive = (km: number, used: number, temperature: number | null) =>
@@ -12,7 +12,8 @@ test("the real range follows driven distance and temperature, not single short t
   assert.equal(range.samples, 4);
   assert.equal(range.full, 410);
   assert.deepEqual(range.temperatures, [{ from: -5, full: 300, samples: 1 }, { from: 20, full: 420, samples: 3 }]);
-  // 单次行程不足以代表一档气温
+  // 单次行程不足以代表一档气温，三次也比不过没有气温的几十次
+  assert.equal(rangeAt(realRange([...Array.from({ length: 20 }, () => drive(50, 10, null)), drive(42, 10, 22), drive(42, 10, 22), drive(42, 10, 22)])!, 23), 500);
   assert.deepEqual([rangeAt(range, 23), rangeAt(range, -2), rangeAt(range, null)], [420, 410, 410]);
 });
 
@@ -47,4 +48,11 @@ test("standing loss is weighted by time and leaves out months with few stays", (
   assert.deepEqual(loss.months.map(row => [row.month, row.perDay]), [["2025-04", 0.5], ["2026-03", 2]]);
   assert.equal(loss.average, 1.625);
   assert.equal(standingLoss(rows.slice(2, 3), "2026-03-20"), null);
+});
+
+test("each season of the past year has its own range, the current one first", () => {
+  const at = (month: number, used: number, year = 2026) => ({ ...drive(40, used, null), startAt: Date.UTC(year, month - 1, 15) });
+  const rows = [at(1, 12), at(2, 12), at(12, 12), at(7, 8), at(8, 8), at(7, 8), at(4, 10), at(1, 4, 2025), at(2, 4, 2025), at(2, 4, 2025)];
+  const seasons = seasonRanges(rows, Date.UTC(2026, 11, 30));
+  assert.deepEqual(seasons.map(row => [row.name, Math.round(row.full), row.samples]), [["冬天", 333, 3], ["夏天", 500, 3]]);
 });

@@ -8,14 +8,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use nio_core::energy::round2;
 use nio_core::{
-    local_day_key, Confidence, CostSource, EnergyKind, EnergySessionRecord, EnergySource,
-    SessionSource, SHANGHAI_OFFSET_MS,
+    haversine_meters, local_day_key, Confidence, CostSource, EnergyKind, EnergySessionRecord,
+    EnergySource, SessionSource, SHANGHAI_OFFSET_MS,
 };
 use rusqlite::params;
 use serde::Serialize;
 
 use crate::swap_readings::{Charge, DayUse};
 use crate::trip_energy::{TripReading, UNREAD};
+use crate::trip_routes::TripRoute;
 use crate::{Result, Store};
 
 /// While the car rests, its own estimate of the battery moves by a percent or two.
@@ -27,6 +28,8 @@ const ARRIVAL_MS: i64 = 2 * 60 * 1000;
 const NEAR_MS: i64 = 45 * 60 * 1000;
 /// In a shorter stay the battery loses less than its estimate moves by itself.
 const MIN_STAY_MS: i64 = 6 * 60 * 60 * 1000;
+/// The position takes a while to settle after the car wakes up.
+const MOVED_METERS: f64 = 1000.0;
 
 /// The longer stays that began in a month, and what the battery lost in them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -50,6 +53,26 @@ struct Trip {
     /// Both unknown until the trip has been opened.
     start: Option<Charge>,
     end: Option<Charge>,
+    /// Without the line.
+    route: Option<TripRoute>,
+}
+
+/// Where the car stood from one trip to the next.
+pub(crate) struct EarlierStay {
+    pub from: i64,
+    pub to: i64,
+    pub lat: f64,
+    pub lng: f64,
+    pub address: Option<String>,
+    /// In percentage points; `None` around a charge or a swap, and in a short stay.
+    pub lost_soc: Option<f64>,
+}
+
+/// What the battery lost between two trips, see `EarlierStay`.
+fn lost_between(before: &Trip, after: &Trip, explained: bool) -> Option<f64> {
+    let (from, to) = (before.end?.soc, after.start?.soc);
+    let long = after.start_at - before.end_at >= MIN_STAY_MS;
+    (long && !explained && to - from < MIN_GAIN).then_some(from - to)
 }
 
 impl Store {
@@ -78,13 +101,15 @@ impl Store {
         let scope = params![profile, vehicle_id];
         let mut stmt = self.conn.prepare(&format!(
             "SELECT trip_id, start_at, end_at, json_object('start', reading -> '$.start',
-                    'end', reading -> '$.end'), distance_km, reading ->> '$.kwh', {UNREAD}
+                    'end', reading -> '$.end'), distance_km, reading ->> '$.kwh', {UNREAD},
+                    json_remove(route, '$.line')
              FROM trip_energy WHERE profile = ?1 AND vehicle_id = ?2 ORDER BY start_at"
         ))?;
         let trips = stmt
             .query_map(scope, |row| {
                 let reading: String = row.get(3)?;
                 let reading: TripReading = serde_json::from_str(&reading).unwrap_or_default();
+                let route: Option<String> = row.get(7)?;
                 Ok(Trip {
                     id: row.get(0)?,
                     start_at: row.get(1)?,
@@ -94,6 +119,7 @@ impl Store {
                     unread: row.get(6)?,
                     start: reading.start,
                     end: reading.end,
+                    route: route.and_then(|text| serde_json::from_str(&text).ok()?),
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -176,18 +202,15 @@ impl Store {
         let (trips, explained) = self.trips_and_refills(profile, vehicle_id)?;
         let mut months: BTreeMap<String, StandingMonth> = BTreeMap::new();
         for (pair, explained) in trips.windows(2).zip(explained) {
-            let (Some(from), Some(to)) = (pair[0].end, pair[1].start) else {
+            let Some(lost) = lost_between(&pair[0], &pair[1], explained) else {
                 continue;
             };
             let stood = pair[1].start_at - pair[0].end_at;
-            if explained || stood < MIN_STAY_MS || to.soc - from.soc >= MIN_GAIN {
-                continue;
-            }
             let day = local_day_key(pair[0].end_at, SHANGHAI_OFFSET_MS);
             let entry = months.entry(day[..7].to_string()).or_default();
             entry.stays += 1;
             entry.hours += stood as f64 / 3_600_000.0;
-            entry.lost_soc += from.soc - to.soc;
+            entry.lost_soc += lost;
         }
         Ok(months
             .into_iter()
@@ -198,6 +221,39 @@ impl Store {
                 lost_soc: round2(sum.lost_soc),
             })
             .collect())
+    }
+
+    /// Oldest first, up to the first one that was not over at `until`.
+    pub(crate) fn earlier_stays(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        until: i64,
+    ) -> Result<Vec<EarlierStay>> {
+        let (trips, explained) = self.trips_and_refills(profile, vehicle_id)?;
+        let mut stays = Vec::new();
+        for (pair, explained) in trips.windows(2).zip(explained) {
+            let (before, after) = (&pair[0], &pair[1]);
+            if after.start_at > until {
+                break;
+            }
+            let Some(route) = &before.route else { continue };
+            let (lat, lng) = route.end;
+            // It was driven in between, and NIO has no trip of that.
+            let next = after.route.as_ref().map(|route| route.start);
+            if next.is_some_and(|(to, east)| haversine_meters(lat, lng, to, east) > MOVED_METERS) {
+                continue;
+            }
+            stays.push(EarlierStay {
+                from: before.end_at,
+                to: after.start_at.max(before.end_at),
+                lat,
+                lng,
+                address: route.to.clone(),
+                lost_soc: lost_between(before, after, explained),
+            });
+        }
+        Ok(stays)
     }
 
     /// Oldest first.

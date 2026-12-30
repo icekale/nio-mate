@@ -26,6 +26,11 @@ export interface MonthStatistics {
   /** 蔚来统计的全部耗电（含停车）和同期里程；旧版服务器没有 */
   usedKwh?: number;
   usedKm?: number;
+  /** 蔚来记下的急加速、急减速和急转弯次数，以及有这些记录的里程；旧版服务器没有 */
+  accelerations?: number;
+  brakings?: number;
+  turns?: number;
+  habitKm?: number;
 }
 
 /** 只包含有行程或补能的日期 */
@@ -224,6 +229,10 @@ function merge(month: string, rows: MonthStatistics[]): MonthStatistics {
     driveMeasuredKm: sum(measuredKm),
     usedKwh: sum(row => row.usedKwh ?? 0),
     usedKm: sum(row => row.usedKm ?? 0),
+    accelerations: sum(row => row.accelerations ?? 0),
+    brakings: sum(row => row.brakings ?? 0),
+    turns: sum(row => row.turns ?? 0),
+    habitKm: sum(row => row.habitKm ?? 0),
     longestDriveKm: Math.max(0, ...rows.map(row => row.longestDriveKm)),
     odometerStartKm: starts.length ? Math.min(...starts) : null,
     odometerEndKm: ends.length ? Math.max(...ends) : null,
@@ -271,6 +280,17 @@ export function driveSummary(all: VehicleStatistics[], period: Period, today: st
     typicalKm: median(distances), longestKm: distances.reduce((most, km) => Math.max(most, km), 0), perDayKm,
     perYearKm: cars.every(car => car.length >= MIN_YEAR_DAYS) ? perDayKm * 365 : null,
   };
+}
+
+/** 里程太短时，一两次就会左右每百公里的次数 */
+const MIN_HABIT_KM = 100;
+export interface DrivingHabits { accelerations: number; brakings: number; turns: number }
+
+/** 每百公里急加速、急减速和急转弯几次；里程太短，或蔚来没有这些记录时为 null */
+export function drivingHabits(row: MonthStatistics): DrivingHabits | null {
+  const km = row.habitKm ?? 0;
+  const per100 = (count: number | undefined) => (count ?? 0) / km * 100;
+  return km >= MIN_HABIT_KM ? { accelerations: per100(row.accelerations), brakings: per100(row.brakings), turns: per100(row.turns) } : null;
 }
 
 /** 按地点归类，去得多的在前 */

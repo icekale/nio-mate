@@ -339,7 +339,7 @@ export function drivenKm(drive) {
 /** 百公里电耗；电量只精确到 1%，太短的行程算出来没有意义 */
 export function consumption(drive) {
   const km = drivenKm(drive);
-  // 来自蔚来的行程没有电量，耗电是测得的
+  // 来自蔚来的行程，耗电是测得的
   const used = drive.fromNio ? 100 : drive.startSoc - drive.endSoc;
   return km >= 5 && used >= 2 && drive.energyKwh > 0 ? drive.energyKwh / km * 100 : null;
 }

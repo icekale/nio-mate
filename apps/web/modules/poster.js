@@ -12,6 +12,7 @@ const INNER = WIDTH - 2 * PAD;
 const FONT = '-apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
 const PATH_HEIGHT = 520;
 const CURVE_HEIGHT = 400;
+const BARS_HEIGHT = 420;
 
 const number = (value, digits = 0) => value.toLocaleString('zh-CN', { maximumFractionDigits: digits });
 const known = value => typeof value === 'number' && Number.isFinite(value);
@@ -68,12 +69,12 @@ export function chargePoster(session, samples, { curve = true, places = false, c
 }
 
 /** 生成一张 PNG；高度随内容变化 */
-export function drawPoster({ title, subtitle, figures, lines, curve, path }, theme) {
+export function drawPoster({ title, subtitle, figures, lines, curve, path, bars }, theme) {
   const colors = THEMES[theme];
   const rows = Math.ceil(figures.length / 2);
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
-  canvas.height = 420 + rows * 200 + (path ? PATH_HEIGHT : 0) + (curve ? CURVE_HEIGHT : 0) + lines.length * 62 + (lines.length ? 70 : 0) + 130;
+  canvas.height = 420 + rows * 200 + (path ? PATH_HEIGHT : 0) + (curve ? CURVE_HEIGHT : 0) + (bars ? BARS_HEIGHT : 0) + lines.length * 62 + (lines.length ? 70 : 0) + 130;
   const ctx = canvas.getContext('2d');
   /** 放不下时先缩小到 `smallest`，还放不下就截断 */
   const text = (value, x, y, size, color, { weight = 400, width = INNER, smallest = size, align = 'left' } = {}) => {
@@ -155,6 +156,24 @@ export function drawPoster({ title, subtitle, figures, lines, curve, path }, the
     rule(base);
     line(points, 6);
     top += CURVE_HEIGHT;
+  }
+
+  if (bars) {
+    const most = Math.max(...bars.values);
+    const [head, base, step] = [top + 60, top + BARS_HEIGHT - 150, INNER / bars.values.length];
+    text(bars.label, PAD, top, 32, colors.muted);
+    text('最多 ' + number(most) + ' ' + bars.unit, WIDTH - PAD, top, 32, colors.muted, { align: 'right' });
+    ctx.fillStyle = colors.accent;
+    bars.values.forEach((value, i) => {
+      if (!(value > 0)) return;
+      const height = Math.max(4, value / most * (base - head));
+      ctx.beginPath();
+      ctx.roundRect(PAD + i * step + step * 0.18, base - height, step * 0.64, height, Math.min(8, height / 2));
+      ctx.fill();
+    });
+    rule(base);
+    bars.names.forEach((name, i) => text(name, PAD + (i + 0.5) * step, base + 44, 26, colors.muted, { width: step, align: 'center' }));
+    top += BARS_HEIGHT;
   }
 
   if (lines.length) rule(top - 40);

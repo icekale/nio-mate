@@ -13,6 +13,8 @@ import { ParkingSpotCard } from "./ParkingSpotCard";
 import { HourChart, useLoaded } from "./SimpleCharts";
 
 const SHOWN = 12;
+/** 去得多的地点先标在图上，几年下来有上千个 */
+const ON_MAP = 500;
 const SORTS = {
   visits: { label: "按次数", value: (place: Place) => place.visits },
   minutes: { label: "按停留", value: (place: Place) => place.minutes },
@@ -31,13 +33,13 @@ async function load() {
 }
 
 function PlacesMap({ history, names }: { history: PlaceHistory; names: string[] }) {
-  const points = history.places.map(place => mapPoint(place.lat, place.lng));
+  const points = history.places.slice(0, ON_MAP).map(place => mapPoint(place.lat, place.lng));
   const most = history.places[0].visits;
   return <MapContainer bounds={L.latLngBounds(points).pad(0.15)} className="map places-map" scrollWheelZoom maxZoom={16}>
     <TileLayer {...MAP_TILES} />
-    {history.routes.filter(route => route.from !== route.to).slice(0, 200).map(route => <Polyline key={`${route.from}-${route.to}`}
+    {history.routes.filter(route => route.from !== route.to && points[route.from] && points[route.to]).slice(0, 200).map(route => <Polyline key={`${route.from}-${route.to}`}
       positions={[points[route.from], points[route.to]]} pathOptions={{ color: "#0891b2", weight: Math.min(6, 1 + route.count / 3), opacity: 0.45 }} />)}
-    {history.places.map((place, i) => <CircleMarker key={i} center={points[i]} radius={6 + 10 * Math.sqrt(place.visits / most)}
+    {history.places.slice(0, ON_MAP).map((place, i) => <CircleMarker key={i} center={points[i]} radius={6 + 10 * Math.sqrt(place.visits / most)}
       pathOptions={{ color: "#fff", weight: 1.5, fillColor: "#00a3a3", fillOpacity: 0.8 }}>
       <Tooltip>{names[i]} · {place.visits} 次</Tooltip></CircleMarker>)}
   </MapContainer>;
@@ -66,6 +68,7 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
   if (!data || !places) return <p className="muted" role="status">正在读取…</p>;
   const { history } = data;
   const unnamed = places.map((place, i) => ({ place, i })).filter(({ place, i }) => !place.name && !found[i]);
+  const waiting = history.unmapped ?? 0;
   const search = async () => {
     setSearching(true);
     setProblem("");
@@ -91,7 +94,8 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
       <h2>我的足迹</h2>
       <p className="stat-note">{[places.length ? `停留过 ${places.length} 个地点` : "", cityCount ? `到过 ${cities.length} 个省级地区的 ${cityCount} 个城市` : ""].filter(Boolean).join("，") || "还没有记录"}</p>
       {cities.length > 0 && <ul className="city-list">{cities.map(row => <li key={row.province}><b>{row.province}</b>{row.cities.join("、")}</li>)}</ul>}
-      {cities.length > 0 && <p className="stat-note">城市来自服务订单里的地址，以及查询过地名的停留地点。</p>}
+      {cities.length > 0 && <p className="stat-note">城市来自服务订单里的地址，以及知道地名的停留地点。</p>}
+      {waiting > 0 && <p className="stat-note" role="status">正在从蔚来读取以前的路线，还有 {waiting.toLocaleString("zh-CN")} 段行程，地点会继续增加。</p>}
       {places.length > 0 && <PlacesMap history={history} names={names} />}
     </section>
     {places.length > 0 ? <div className="stat-charts">

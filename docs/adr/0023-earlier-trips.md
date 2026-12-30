@@ -1,6 +1,6 @@
 # ADR 0023：以前的行程取自蔚来，只存时间、里程和耗电
 
-> 状态：Accepted · 日期：2026-12-29。第 4、5 条由 [ADR 0024](0024-full-import.md) 取代
+> 状态：Accepted · 日期：2026-12-29。第 2 条由 [ADR 0025](0025-earlier-routes.md) 取代，第 4、5 条由 [ADR 0024](0024-full-import.md) 取代
 
 ## 背景
 
