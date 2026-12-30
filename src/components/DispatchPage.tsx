@@ -44,7 +44,7 @@ function Settings({ saved, several, onSaved }: { saved: DispatchSettings; severa
       setMessage({ error: true, text: err instanceof Error ? err.message : "保存失败" });
     } finally { setBusy(false); }
   };
-  return <section className="stat-chart">
+  return <section className="stat-chart needs-admin">
     <h2>按自己的情况设置</h2>
     <p className="stat-note">对账号里的所有车生效。</p>
     <form className="journey-form" onSubmit={event => void submit(event)}>
@@ -64,7 +64,7 @@ export function DispatchPage({ stamp }: { stamp: unknown }) {
   if (error) return <p className="problem" role="alert">{error}</p>;
   if (!data) return <p className="muted" role="status">正在读取…</p>;
   const { dispatch: { settings, cars: standing }, cars, readings, now } = data;
-  if (!cars.length) return <p className="empty-state">登录蔚来账号后，这里会列出账号里的每辆车。</p>;
+  if (!cars.length) return <p className="empty-state">登录后，这里会列出所有账号里的车。</p>;
   const several = cars.length > 1;
   const plan = several ? chargePlan(cars, readings, settings) : [];
   const due = plan.some(row => ["先充", "接着充", "该补能"].includes(row.tag));
@@ -72,7 +72,7 @@ export function DispatchPage({ stamp }: { stamp: unknown }) {
   return <div className="statistics dispatch">
     {several && <section className="stat-chart">
       <h2>{settings.homeChargers === 0 ? "哪辆该补能" : "今晚先充哪辆"}</h2>
-      <p className="stat-note">{settings.homeChargers === 0 ? "没有家充，" : settings.homeChargers === null ? "还没设置家里能同时充几辆，先按 1 辆排，可以在下面修改。" : `家里能同时充 ${settings.homeChargers} 辆，`}
+      <p className="stat-note">{settings.homeChargers === 0 ? "没有家充，" : settings.homeChargers === null ? "还没设置家里能同时充几辆，先按 1 辆排。" : `家里能同时充 ${settings.homeChargers} 辆，`}
         电量低于 {dueBelow(settings)}% 算该{settings.homeChargers === 0 ? "补能" : "充"}。{due ? "" : "现在没有需要充的车。"}</p>
       <ol className="charge-plan">{plan.map(row => <li key={row.id}>
         <b className="plan-tag" data-tone={planTones[row.tag]}>{row.tag}</b>

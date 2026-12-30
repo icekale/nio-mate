@@ -412,6 +412,7 @@ async fn auth_slots_http_snapshot_is_scoped_and_tolerant() {
         vehicle_id: Some("v".into()),
         cars: vec![],
         login: None,
+        ..Default::default()
     });
     let (_, body) = call(&f.ws, "GET", "/api/auth-slots", "", scope).await;
     assert_eq!(body["slots"][3]["ok"], true);

@@ -25,6 +25,9 @@ button:disabled { cursor: wait; background: var(--subtle); color: var(--secondar
 footer { color: var(--secondary); font-size: .8125rem; text-align: center; }
 #feedback { min-height: 2.5em; margin-top: var(--gap-m); font-size: var(--caption-size); }
 .login-form { margin-top: var(--gap-xl); display: grid; gap: var(--gap-s); }
+.brand-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: var(--gap-s); padding: 4px; border-radius: var(--corner); background: var(--subtle); }
+.brand-tabs button { min-height: 40px; border-radius: calc(var(--corner) - 3px); color: var(--secondary); }
+.brand-tabs button[aria-checked=true] { background: var(--surface); color: var(--text); font-weight: 500; box-shadow: 0 1px 2px rgb(13 25 42 / 12%); }
 .login-tabs { display: flex; gap: var(--gap-l); margin-bottom: var(--gap-xs); }
 .login-tabs button { min-height: 36px; padding: 0 0 6px; color: var(--secondary); border-bottom: 2px solid transparent; }
 .login-tabs button.active { color: var(--text); border-bottom-color: var(--action); }

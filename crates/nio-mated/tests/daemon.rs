@@ -553,3 +553,105 @@ async fn daemon_workspace_serves_backup_storage_files_and_tray() {
     assert_eq!(body["vehicle"]["ok"], true);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn a_second_login_is_added_and_starts_without_automatic_check_ins() {
+    use serde_json::json;
+    let gateway = login_gateway();
+    std::env::set_var("HTTPS_PROXY", "http://localhost:1");
+    let root = std::env::temp_dir().join(format!("nio-second-{}", nio_auth::random_uuid()));
+    for dir in ["data", "keys", "web"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let vectors = include_str!("../../../fixtures/session/vectors.json");
+    let vectors: Value = serde_json::from_str(vectors).unwrap();
+    let mut first: nio_auth::SavedAccount =
+        serde_json::from_value(vectors["shapes"]["savedAccount"].clone()).unwrap();
+    // The gateway signs in "user-1".
+    first.login.user_id = "user-0".into();
+    first.login.profile = nio_auth::derive_profile("user-0");
+    let config = DaemonConfig {
+        port: 17861,
+        data_dir: root.join("data"),
+        keys_dir: root.join("keys"),
+        web_dir: root.join("web"),
+        web_password: String::new(),
+        profile: "default".into(),
+        vehicle_id: "default".into(),
+        brand: Default::default(),
+        login_gateway: gateway,
+    };
+    let shared = root.join("data/profiles").join(&first.login.profile);
+    std::fs::create_dir_all(&shared).unwrap();
+    let settings = "NIO_CHECKIN_AUTO=1\nNIO_VEHICLE_POLL_DAY_SEC=1234\n";
+    std::fs::write(shared.join("config.env"), settings).unwrap();
+    let store = nio_auth::DockerAccountStore::open(
+        root.join("data/session.enc"),
+        root.join("keys/session.key"),
+    )
+    .unwrap();
+    store.write(Some(&first)).unwrap();
+    let app = build_router(&config).unwrap();
+    let call = |method: &str, path: &str, headers: Vec<(&str, String)>, body: &str| {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", "127.0.0.1:17861")
+            .header("origin", "http://127.0.0.1:17861")
+            .header("x-dash", "1");
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        let request = request.body(Body::from(body.to_string())).unwrap();
+        let app = app.clone();
+        async move {
+            let bytes = app.oneshot(request).await.unwrap().into_body();
+            let bytes = bytes.collect().await.unwrap().to_bytes();
+            serde_json::from_slice::<Value>(&bytes).unwrap()
+        }
+    };
+    let input = r#"{"mode":"sms","mobile":"13800000000","code":"123456"}"#;
+    call("POST", "/api/login/native", vec![], input).await;
+    let mut body = Value::Null;
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        body = call("GET", "/api/session", vec![], "").await;
+        if body["phase"] == "idle" {
+            break;
+        }
+    }
+    let accounts = body["accounts"].as_array().unwrap();
+    assert_eq!(accounts.len(), 2, "the first login is still there");
+    let page = body["session"]["workspaceKey"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Everything but the switches of an account is shared.
+    let config_of = |i: usize| {
+        let key = accounts[i]["key"].as_str().unwrap().to_string();
+        vec![("x-vehicle", page.clone()), ("x-account", key)]
+    };
+    let shown = |body: &Value| {
+        let vehicle = &body["vehicle"];
+        ["NIO_CHECKIN_AUTO", "NIO_VEHICLE_POLL_DAY_SEC"].map(|key| vehicle[key].clone())
+    };
+    let first = call("GET", "/api/config", config_of(0), "").await;
+    assert_eq!(shown(&first), [json!("1"), json!("1234")]);
+    let second = call("GET", "/api/config", config_of(1), "").await;
+    assert_eq!(shown(&second), [json!(""), json!("1234")]);
+    let change = r#"{"NIO_CHECKIN_AUTO":"1","NIO_VEHICLE_POLL_DAY_SEC":"600"}"#;
+    call("PUT", "/api/config/vehicle", config_of(1), change).await;
+    call(
+        "PUT",
+        "/api/config/vehicle",
+        config_of(0),
+        r#"{"NIO_CHECKIN_AUTO":"0"}"#,
+    )
+    .await;
+    let first = call("GET", "/api/config", config_of(0), "").await;
+    assert_eq!(shown(&first), [json!("0"), json!("600")]);
+    let second = call("GET", "/api/config", config_of(1), "").await;
+    assert_eq!(shown(&second), [json!("1"), json!("600")]);
+    std::fs::remove_dir_all(root).unwrap();
+}

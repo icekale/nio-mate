@@ -1,4 +1,5 @@
 /* 首页第二排：最近动态、本月用车、账号里的每辆车 */
+import { may } from './access.js';
 import { chargePlan, planTones, standingText } from './dispatch.js';
 import { carLabel, rows } from './garage.js';
 import { createApi, importView, make, socText } from './modules/core.js';
@@ -139,15 +140,17 @@ async function load() {
   const id = ++request;
   const api = createApi({ vehicleKey: key });
   const read = (path, name) => api(path).then(body => body[name], () => null);
+  // 只看车况的访客没有最近动态和本月用车
+  const all = may('all');
   const [progress, dispatch, tray, drives, energy, stats] = await Promise.all([
-    api('/api/import-progress').catch(() => null),
-    read('/api/dispatch', 'dispatch'), api('/api/tray').catch(() => null), read('/api/drives?limit=1', 'drives'),
-    read('/api/energy-sessions?limit=1', 'sessions'), read('/api/statistics', 'statistics'),
+    all && api('/api/import-progress').catch(() => null),
+    read('/api/dispatch', 'dispatch'), api('/api/tray').catch(() => null), all && read('/api/drives?limit=1', 'drives'),
+    all && read('/api/energy-sessions?limit=1', 'sessions'), all && read('/api/statistics', 'statistics'),
   ]);
   if (id !== request) return;
   if (progress) drawImport(progress.progress);
   // 这次没读到的继续用上次的
-  for (const [name, value] of Object.entries({ dispatch, tray, drives, energy, stats })) data[name] = value ?? data[name] ?? null;
+  for (const [name, value] of Object.entries({ dispatch, tray, drives, energy, stats })) data[name] = (value || null) ?? data[name] ?? null;
   draw();
 }
 

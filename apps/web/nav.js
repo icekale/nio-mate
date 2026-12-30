@@ -1,4 +1,5 @@
 /* 网页顶栏和 Mac 边栏共用的导航。每组的第一个页面是点开分组时的默认页。 */
+import { reaches } from './access.js';
 
 export const pageLabels = {
   home: '车辆概览', dispatch: '车辆调度', details: '车辆详情', updates: '软件更新',
@@ -6,7 +7,7 @@ export const pageLabels = {
   orders: '服务订单', swaps: '换电档案', energy: '能源', battery: '电池与续航',
   stats: '统计总览', trends: '历史趋势', achievements: '成就与海报',
   checkin: '积分签到', tasks: '自动任务', stock: '库存提醒',
-  sync: '同步与设置', settings: '车辆与电池', account: '蔚来账号', app: '应用更新',
+  sync: '同步与设置', settings: '车辆与电池', account: '我的账号', visitors: '访客', app: '应用更新',
 };
 
 export const navGroups = [
@@ -15,7 +16,7 @@ export const navGroups = [
   { id: 'energy', label: '补能', pages: ['orders', 'swaps', 'energy', 'battery'] },
   { id: 'stats', label: '统计', pages: ['stats', 'trends', 'achievements'] },
   { id: 'rewards', label: '福利', pages: ['checkin', 'tasks', 'stock'] },
-  { id: 'settings', label: '设置', pages: ['sync', 'settings', 'account', 'app'] },
+  { id: 'settings', label: '设置', pages: ['sync', 'settings', 'account', 'visitors', 'app'] },
 ];
 
 /* 由 modules/ 提供的页面，其余是 React 页面 */
@@ -33,14 +34,28 @@ export function pageFromHash(hash) {
 /* 登录账号的品牌；读不到或不认识时按蔚来处理。 */
 export const brandOf = value => (value === 'onvo' || value === 'firefly' ? value : 'nio');
 
-/* 乐道和萤火虫账号没有积分签到、福利任务、库存提醒和 NIO Radio。 */
-const nioOnly = new Set(['checkin', 'tasks', 'stock']);
-export function navGroupsFor(brand) {
-  if (brandOf(brand) === 'nio') return navGroups;
+/* 每个页面至少要哪一级权限，没有列出的看车况就能打开。与服务器的规则对应，见 crates/nio-api/src/access.rs。 */
+const needs = {
+  dispatch: 'all', drives: 'all', trips: 'all', timeline: 'all', places: 'all', geofences: 'all', journeys: 'all',
+  orders: 'all', swaps: 'all', energy: 'all', battery: 'all', stats: 'all', trends: 'all', achievements: 'all',
+  settings: 'operate', stock: 'admin', account: 'admin', visitors: 'admin', app: 'admin',
+};
+/* 没有蔚来账号，或账号没有分享给这位访客时，没有积分签到、福利任务和库存提醒 */
+const rewardPages = new Set(['checkin', 'tasks', 'stock']);
+
+/**
+ * seen 是这台设备看到的：rewards 有没有蔚来账号，level 权限级别，guarded 有没有访问密码，
+ * desktop 是不是 Mac 应用：连接着服务器时，更新和断开连接仍是它自己的事。
+ */
+export function pageAllowed(page, { rewards = true, level = 'admin', guarded = true, desktop = false } = {}) {
+  if (desktop && (page === 'app' || page === 'account')) return true;
+  if (page === 'visitors' && !guarded) return false;
+  return reaches(level, needs[page] ?? 'status') && (rewards || !rewardPages.has(page));
+}
+export function navGroupsFor(seen) {
   return navGroups
-    .map(group => ({ ...group, pages: group.pages.filter(page => !nioOnly.has(page)) }))
+    .map(group => ({ ...group, pages: group.pages.filter(page => pageAllowed(page, seen)) }))
     .filter(group => group.pages.length > 0);
 }
-export function pageAllowed(page, brand) {
-  return brandOf(brand) === 'nio' || !nioOnly.has(page);
-}
+/* 访客的设置页只有外观 */
+export const labelOf = (page, level = 'admin') => page === 'sync' && level !== 'admin' ? '外观' : pageLabels[page];

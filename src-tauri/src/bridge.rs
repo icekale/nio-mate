@@ -23,6 +23,12 @@ pub struct AccountStatus {
     pub vehicle_id: Option<String>,
     pub vehicle_error: String,
     pub brand: String,
+    /// Every signed-in account as `/api/session` lists it; a server of an older version has none.
+    pub accounts: Value,
+    /// Check-ins and benefits belong to a NIO account, whatever car is shown.
+    pub nio: bool,
+    /// What this Mac may do on a server it is connected to; an older version does not say.
+    pub access: Value,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,6 +58,7 @@ pub fn translate_session(body: &Value) -> Translated {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let access = body.get("access").cloned().unwrap_or(Value::Null);
     let Some(session) = body.get("session").filter(|value| value.is_object()) else {
         return Translated {
             status: AccountStatus {
@@ -63,6 +70,9 @@ pub fn translate_session(body: &Value) -> Translated {
                 vehicle_id: None,
                 vehicle_error: String::new(),
                 brand: "nio".into(),
+                accounts: json!([]),
+                nio: true,
+                access,
             },
             keys: HashMap::new(),
         };
@@ -134,6 +144,18 @@ pub fn translate_session(body: &Value) -> Translated {
                 .and_then(Value::as_str)
                 .unwrap_or("nio")
                 .to_string(),
+            accounts: body.get("accounts").cloned().unwrap_or(json!([])),
+            access,
+            nio: match session.get("nioAccount") {
+                Some(account) => !account.is_null(),
+                None => {
+                    session
+                        .get("brand")
+                        .and_then(Value::as_str)
+                        .unwrap_or("nio")
+                        == "nio"
+                }
+            },
         },
         keys,
     }

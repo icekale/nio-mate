@@ -1064,6 +1064,8 @@ pub struct WelfareJob {
     pub sleep: Option<SleepFn>,
     pub blackbox: Option<BlackboxFn>,
     pub pause_ms: Option<PauseFn>,
+    /// Named in notifications when several accounts collect benefits.
+    pub account: Option<String>,
     session: Arc<Mutex<Option<SavedLogin>>>,
 }
 
@@ -1088,6 +1090,7 @@ impl WelfareJob {
             sleep: None,
             blackbox: None,
             pause_ms: None,
+            account: None,
             session: Arc::new(Mutex::new(None)),
         }
     }
@@ -2710,7 +2713,7 @@ fn notify(job: &WelfareJob, title: &str, body: &str) {
         &job.env,
         &job.db_dir,
         &job.data_dir,
-        title,
+        &crate::checkin::titled(&job.account, title),
         body,
         "welfare",
         job.now,
@@ -2722,11 +2725,11 @@ pub fn post_welfare_fetch_log(data_dir: &Path, level: &str, message: &str, detai
 }
 
 /// Fire-and-forget wake-up after a config save (Node `welfareScheduler.reschedule()`).
-pub fn wake_welfare() {
+pub fn wake_welfare(account: Option<String>) {
     let flags = crate::workspace::triggers();
     let seq = flags.welfare_request_seq.fetch_add(1, Ordering::SeqCst) + 1;
     if let Ok(mut pending) = flags.welfare_pending.lock() {
-        pending.push_back(crate::workspace::PendingWelfare { seq });
+        pending.push_back(crate::workspace::PendingWelfare { seq, account });
     }
     flags.welfare.store(true, Ordering::SeqCst);
     flags.wake();
@@ -3393,7 +3396,10 @@ pub async fn trigger_welfare(job: WelfareJob) -> FlightResult {
     if flags.scheduler_active.load(Ordering::SeqCst) {
         let seq = flags.welfare_request_seq.fetch_add(1, Ordering::SeqCst) + 1;
         if let Ok(mut pending) = flags.welfare_pending.lock() {
-            pending.push_back(crate::workspace::PendingWelfare { seq });
+            pending.push_back(crate::workspace::PendingWelfare {
+                seq,
+                account: job.profile.clone(),
+            });
         }
         flags.welfare.store(true, Ordering::SeqCst);
         flags.wake();

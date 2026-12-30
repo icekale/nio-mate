@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { part } from "./lib/part";
+import "../apps/web/access.js";
 import "../apps/web/skin.js";
 import "../apps/web/tokens.css";
 import "./styles.css";

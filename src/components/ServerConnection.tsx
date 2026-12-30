@@ -36,7 +36,7 @@ export function ServerConnection() {
   return <section className="server-connection" aria-label="连接服务器">
     <h3>连接服务器</h3>
     {server ? <>
-      <p className="muted">已连接 {server}。车况、行程和提醒都来自这台服务器，这台 Mac 不再读取蔚来。登录、选车和退出也作用在服务器上。</p>
+      <p className="muted">已连接 {server}。车况、行程和提醒都来自这台服务器，这台 Mac 不再读取蔚来。添加和退出账号也作用在服务器上，看哪辆车由这台 Mac 自己选。</p>
       <div className="row"><button type="button" className="btn" disabled={busy} onClick={() => void run(() => call("DELETE"))}>断开，改用这台 Mac 自己的数据</button></div>
     </> : <form className="server-form" onSubmit={event => { event.preventDefault(); void run(() => call("PUT", { url, password })); }}>
       <p className="muted">如果在 NAS 上运行着 Docker 版，可以让这台 Mac 直接显示它的数据，不再重复读取蔚来。这台 Mac 已有的记录会保留，断开后仍可查看。</p>

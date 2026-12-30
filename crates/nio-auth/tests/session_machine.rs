@@ -209,3 +209,31 @@ fn brand_is_saved_by_name_and_older_logins_stay_nio() {
     let older: SavedLogin = serde_json::from_value(json).unwrap();
     assert_eq!(older.brand, Brand::Nio);
 }
+
+#[test]
+fn several_logins_are_kept_and_an_older_version_still_opens_the_first() {
+    let base = std::env::temp_dir().join(format!("nio-auth-many-{}", random_uuid()));
+    std::fs::create_dir_all(&base).unwrap();
+    let open = || DockerAccountStore::open(base.join("session.enc"), base.join("session.key"));
+    let site = SiteLogin {
+        login: login(),
+        state: serde_json::json!({}),
+    };
+    let nio = signed_in(&site, 1_000_000);
+    let mut onvo = nio.clone();
+    onvo.login.brand = Brand::Onvo;
+    onvo.name = Some("家人".into());
+    // The same person has one user id with every brand.
+    assert_eq!(nio.login.profile, onvo.login.profile);
+    let key = onvo.login.account_key();
+    assert_ne!(nio.login.account_key(), key);
+
+    let both = [nio.clone(), onvo];
+    let saved = SavedAccounts::new(&both, Some(key.clone()));
+    open().unwrap().write_all(&saved).unwrap();
+    let read = open().unwrap().read_all().unwrap();
+    assert_eq!(read.current, Some(key));
+    assert_eq!(read.into_accounts(), both);
+    assert_eq!(open().unwrap().read().unwrap(), Some(nio));
+    std::fs::remove_dir_all(base).unwrap();
+}

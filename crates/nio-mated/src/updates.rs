@@ -143,7 +143,7 @@ pub fn tell(data_dir: &Path, options: &DispatchOptions, now: i64) {
     let title = format!("{name}有新版本 v{version}");
     let body = format!("打开{place}「设置 → 应用更新」，查看更新内容和步骤。");
     if let Some(queue) = &options.desktop_notify_file {
-        enqueue_desktop_notification(queue, &title, &body, "update", now);
+        enqueue_desktop_notification(queue, &title, &body, "update", None, now);
     }
     let message = (title.as_str(), body.as_str(), "update");
     crate::push::post(&options.push, &options.rules, None, message, now, || ());
@@ -151,12 +151,8 @@ pub fn tell(data_dir: &Path, options: &DispatchOptions, now: i64) {
 
 pub async fn run(config: DaemonConfig, state: Arc<AppState>, client: Option<Arc<Client>>) {
     loop {
-        let profile = {
-            let core = state.core.lock().unwrap();
-            let account = core.session.account();
-            account.map(|account| account.login.profile.clone())
-        };
-        let env_file = env_file_path(&config, profile.as_deref().unwrap_or(&config.profile));
+        let profile = crate::accounts::settings_profile(&state, &config.profile);
+        let env_file = env_file_path(&config, &profile);
         let env = crate::change::job_env(&env_file);
         let mut options = DispatchOptions::from_lookup(|key| env.get(key).cloned());
         let notices = config.data_dir.join("data").join(nio_api::NOTICES_FILE);

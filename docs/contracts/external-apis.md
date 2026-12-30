@@ -295,7 +295,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
   - `nio-mated` 经 `NIO_DESKTOP_FINGERPRINT_SOCKET` 向桌面壳请求，桌面壳在隐藏的系统 WebView 里打开活动页。`NIO_MYSTERY_BOX_BLACKBOX` 非空时直接使用手工值；Docker 没有手工值时返回错误。
 - **网易验证码**（src/components/NioAccountPanel.tsx）：脚本 `https://cstaticdun.126.net/load.min.js?t=<floor(Date.now()/60000)>`，`CAPTCHA_ID = "7dbe434c7764491daa9aea89c26f4836"`。初始化 `window.initNECaptcha({ captchaId, element: "#nio-panel-captcha", mode: "embed", width: "auto", maxWidth: "320px", protocol: "https", lang: "zh-CN", onVerify, onError })`，`onVerify` 的 `validate` 作为 ticket，随后以 `{ id: captchaId, ticket, type: "netease" }` 传回 `sendLoginCode`；网关请求字段为 `captcha_id`、`captcha_ticket`、`captcha_type`（缺省 `"netease"`）。
 
-### 3.10 乐道（ONVO，暂未启用）
+### 3.10 乐道（ONVO）
 
 乐道是蔚来旗下品牌，APP 与蔚来同源但账号和接口分开：`app_id=101549`、`app_ver=2.11.1`，已登录的车况和车辆列表走 `icar.onvo.cn`，登录网关走 `app-alps.nio.com`（网关本身仍是 `gateway-front-external.nio.com/moat/{app_id}` 的转发目标）。以下配置在 2026-12-30 从 ONVO 安卓 2.11.1 抓包与反编译确认，并用真实账号和在线请求验证签名。
 

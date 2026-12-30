@@ -1,5 +1,6 @@
 use crate::alert_rules::AlertRules;
 use crate::push::Channel;
+use nio_auth::Level;
 use nio_core::DAY_MS;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -320,6 +321,8 @@ pub struct DispatchOptions {
     pub push: Vec<Channel>,
     /// Named in the title when the account has several cars.
     pub car: Option<String>,
+    /// `vehicle_key` of the car, for the visitors who may see it.
+    pub key: Option<String>,
     pub rules: AlertRules,
 }
 
@@ -338,6 +341,7 @@ impl DispatchOptions {
             desktop_notify_file: desktop.map(PathBuf::from),
             push: crate::push::channels(&get),
             car: None,
+            key: None,
             rules: AlertRules::from_lookup(get),
         }
     }
@@ -429,16 +433,17 @@ pub fn evaluate_and_dispatch(
     }
 
     for alert in &due {
-        dispatch(data_dir, alert.title, &alert.body, now, options);
+        let about = (alert.title, alert.body.as_str(), Level::Status);
+        dispatch(data_dir, about, now, options);
     }
     due
 }
 
 /// Sends one alert as a desktop notification and to the push channels, and notes it in the fetch log.
+/// The level is the one a visitor needs to read it.
 pub(crate) fn dispatch(
     data_dir: &Path,
-    title: &str,
-    body: &str,
+    (title, body, level): (&str, &str, Level),
     now: i64,
     options: &DispatchOptions,
 ) {
@@ -447,7 +452,11 @@ pub(crate) fn dispatch(
         None => title.to_string(),
     };
     if let Some(queue) = options.desktop_notify_file.as_ref() {
-        enqueue_desktop_notification(queue, &shown, body, "vehicle", now);
+        let about = About {
+            cars: options.key.clone().into_iter().collect(),
+            level,
+        };
+        enqueue_desktop_notification(queue, &shown, body, "vehicle", Some(about), now);
     }
     let message = (shown.as_str(), body, "vehicle");
     crate::push::post(
@@ -469,11 +478,18 @@ pub(crate) fn dispatch(
 
 const MAX_DESKTOP_ITEMS: usize = 50;
 
+/// Which cars an alert is about (their `vehicle_key`), and the level a visitor needs to read it.
+pub(crate) struct About {
+    pub cars: Vec<String>,
+    pub level: Level,
+}
+
 pub(crate) fn enqueue_desktop_notification(
     file: &Path,
     title: &str,
     body: &str,
     tag: &str,
+    about: Option<About>,
     now: i64,
 ) -> Option<i64> {
     // Only this process writes the queue. A lock file would stay behind when the app is killed.
@@ -496,13 +512,18 @@ pub(crate) fn enqueue_desktop_notification(
         .max()
         .unwrap_or(0)
         + 1;
-    queue.push(json!({
+    let mut item = json!({
         "id": next_id,
         "title": title,
         "body": body,
         "tag": tag,
         "at": now,
-    }));
+    });
+    if let Some(about) = about {
+        item["cars"] = json!(about.cars);
+        item["level"] = json!(about.level);
+    }
+    queue.push(item);
     if queue.len() > MAX_DESKTOP_ITEMS {
         let drop = queue.len() - MAX_DESKTOP_ITEMS;
         queue.drain(0..drop);
@@ -830,7 +851,7 @@ mod tests {
         let queue = dir.join("queue.json");
         std::fs::write(dir.join("queue.json.lock"), "").unwrap();
         for id in 1..=2 {
-            let added = enqueue_desktop_notification(&queue, "T", "B", "vehicle", 1);
+            let added = enqueue_desktop_notification(&queue, "T", "B", "vehicle", None, 1);
             assert_eq!(added, Some(id));
         }
         std::fs::remove_dir_all(dir).unwrap();

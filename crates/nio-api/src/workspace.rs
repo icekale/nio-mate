@@ -113,30 +113,44 @@ const GEOFENCE_FIELDS: [&str; 11] = [
     "notes",
 ];
 
-/// Statistics of every car in the account's list or with records, in the list's order.
+/// Statistics of every car in the lists of the accounts or with records, in the lists' order.
 fn all_statistics(
     store: &Store,
     profile: &str,
     selected: &str,
-    cars: &[nio_auth::NioCar],
+    cars: &[(String, nio_auth::NioCar)],
+    limited: bool,
 ) -> nio_store::Result<Vec<Value>> {
     let now = now_ms();
     store.ensure_energy_backfilled(profile, selected, now)?;
-    let mut vehicles: Vec<(String, Option<&nio_auth::NioCar>)> =
-        cars.iter().map(|car| (car.id.clone(), Some(car))).collect();
-    for id in store.recorded_vehicles(profile)? {
-        if !vehicles.iter().any(|(known, _)| *known == id) {
-            vehicles.push((id, None));
+    let mut vehicles: Vec<(String, String, Option<&nio_auth::NioCar>)> = cars
+        .iter()
+        .map(|(owner, car)| (owner.clone(), car.id.clone(), Some(car)))
+        .collect();
+    let mut owners = vec![profile];
+    if limited {
+        owners.clear();
+    }
+    for (owner, _) in cars.iter().filter(|_| !limited) {
+        if !owners.contains(&owner.as_str()) {
+            owners.push(owner);
+        }
+    }
+    for owner in owners {
+        for id in store.recorded_vehicles(owner)? {
+            if !vehicles.iter().any(|(_, known, _)| *known == id) {
+                vehicles.push((owner.to_string(), id, None));
+            }
         }
     }
     vehicles
         .into_iter()
-        .map(|(id, car)| {
+        .map(|(owner, id, car)| {
             Ok(json!({
                 "name": car.map(|car| &car.name),
                 "model": car.and_then(|car| car.model.as_ref()),
-                "selected": id == selected,
-                "statistics": store.vehicle_statistics(profile, &id, now)?,
+                "selected": id == selected && owner == profile,
+                "statistics": store.vehicle_statistics(&owner, &id, now)?,
             }))
         })
         .collect()
@@ -705,10 +719,11 @@ impl StoreWorkspace {
                     return json_response(400, json!({"ok": false, "error": err.to_string()}))
                 }
             };
-            let cars = request.scope.as_ref().map_or(&[][..], |scope| &scope.cars);
+            let cars = request.scope.as_ref().map(|scope| scope.all_cars());
+            let cars = cars.unwrap_or_default();
             let standing: nio_store::Result<Vec<_>> = cars
                 .iter()
-                .map(|car| store.car_standing(profile, &car.id))
+                .map(|(owner, car)| store.car_standing(owner, &car.id))
                 .collect();
             return match standing {
                 Ok(cars) => json_response(
@@ -755,8 +770,9 @@ impl StoreWorkspace {
             let all = url::form_urlencoded::parse(request.query.as_bytes())
                 .any(|(key, value)| key == "vehicles" && value == "all");
             if all {
-                let cars = request.scope.as_ref().map_or(&[][..], |scope| &scope.cars);
-                return match all_statistics(&store, profile, vehicle, cars) {
+                let scope = request.scope.clone().unwrap_or_default();
+                let cars = scope.all_cars();
+                return match all_statistics(&store, profile, vehicle, &cars, scope.limited) {
                     Ok(vehicles) => json_response(200, json!({"ok": true, "vehicles": vehicles})),
                     Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
                 };

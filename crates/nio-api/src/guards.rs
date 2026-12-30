@@ -118,13 +118,21 @@ impl AuthFailures {
         }
     }
 
-    pub fn record_failure(&mut self, client: &str, now: i64) {
+    /// Counted before the password is checked, or many guesses sent at once would all pass.
+    pub fn record_attempt(&mut self, client: &str, now: i64) {
         self.entries.retain(|_, (_, reset_at)| *reset_at > now);
         let entry = self
             .entries
             .entry(client.to_string())
             .or_insert((0, now + AUTH_FAILURE_WINDOW_MS));
         entry.0 += 1;
+    }
+
+    /// A visitor got in: that was no guess, but earlier ones may have been for another password.
+    pub fn forgive_one(&mut self, client: &str) {
+        if let Some((count, _)) = self.entries.get_mut(client) {
+            *count = count.saturating_sub(1);
+        }
     }
 
     pub fn clear(&mut self, client: &str) {
@@ -139,7 +147,7 @@ pub fn login_page(error: &str) -> String {
         format!("<p class=\"err\" role=\"alert\">{error}</p>")
     };
     format!(
-        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>登录 · NIO Mate</title><link rel=\"icon\" href=\"/icon.svg\" type=\"image/svg+xml\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f6f8;color:#151929;font:14px -apple-system,BlinkMacSystemFont,\"PingFang SC\",sans-serif}}form{{width:min(340px,calc(100% - 32px));background:#fff;border:1px solid rgba(13,25,42,.11);border-radius:14px;padding:24px;box-shadow:0 8px 24px rgba(13,25,42,.08)}}h1{{margin:0 0 8px;font-size:18px}}p{{margin:0 0 16px;color:#5a6171;line-height:1.5}}input{{width:100%;box-sizing:border-box;height:38px;padding:0 10px;border:1px solid rgba(13,25,42,.2);border-radius:8px;font:inherit}}button{{margin-top:12px;width:100%;height:38px;border:0;border-radius:8px;background:#00676e;color:#fff;font:inherit;font-weight:600;cursor:pointer}}.err{{color:#b91c1c;margin:10px 0 0}}.hint{{font-size:12px;margin-top:14px}}</style></head>\n<body><form method=\"post\" action=\"/auth/login\"><h1>NIO Mate</h1><p>此看板已启用访问保护，请输入访问密码。</p>\n<label for=\"password\">访问密码</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" autofocus required>\n<button type=\"submit\">进入看板</button>{error_html}<p class=\"hint\">密码由部署时的 NIO_WEB_PASSWORD 指定。</p></form></body></html>"
+        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>登录 · NIO Mate</title><link rel=\"icon\" href=\"/icon.svg\" type=\"image/svg+xml\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f6f8;color:#151929;font:14px -apple-system,BlinkMacSystemFont,\"PingFang SC\",sans-serif}}form{{width:min(340px,calc(100% - 32px));background:#fff;border:1px solid rgba(13,25,42,.11);border-radius:14px;padding:24px;box-shadow:0 8px 24px rgba(13,25,42,.08)}}h1{{margin:0 0 8px;font-size:18px}}p{{margin:0 0 16px;color:#5a6171;line-height:1.5}}input{{width:100%;box-sizing:border-box;height:38px;padding:0 10px;border:1px solid rgba(13,25,42,.2);border-radius:8px;font:inherit}}button{{margin-top:12px;width:100%;height:38px;border:0;border-radius:8px;background:#00676e;color:#fff;font:inherit;font-weight:600;cursor:pointer}}.err{{color:#b91c1c;margin:10px 0 0}}.hint{{font-size:12px;margin-top:14px}}</style></head>\n<body><form method=\"post\" action=\"/auth/login\"><h1>NIO Mate</h1><p>此看板已启用访问保护，请输入访问密码。</p>\n<label for=\"password\">访问密码</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" autofocus required>\n<button type=\"submit\">进入看板</button>{error_html}<p class=\"hint\">管理员的密码是部署时设置的 NIO_WEB_PASSWORD，访客的密码请向管理员要。</p></form></body></html>"
     )
 }
 
@@ -163,8 +171,5 @@ pub fn module_csp() -> &'static str {
 }
 
 pub fn auth_cookie_header(web_password: &str) -> String {
-    format!(
-        "dash_auth={}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000",
-        dash_auth_token(web_password)
-    )
+    nio_auth::dash_auth_set_cookie(&dash_auth_token(web_password))
 }

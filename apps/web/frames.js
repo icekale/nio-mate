@@ -1,4 +1,5 @@
-import { modulePages, pageLabels } from './nav.js';
+import { readLevel } from './access.js';
+import { labelOf, modulePages } from './nav.js';
 
 /**
  * 在 container 里显示一个页面。页面分属两套程序：同一套内只换地址，换到另一套或换车时先在后台载入，
@@ -20,5 +21,5 @@ export function showPage(container, key, page, ready) {
     frame.contentWindow.location.replace(url);
   }
   frame.dataset.url = url;
-  frame.title = pageLabels[page];
+  frame.title = labelOf(page, readLevel());
 }

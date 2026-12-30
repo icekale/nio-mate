@@ -1,3 +1,4 @@
+import type { Level } from "../../apps/web/access.js";
 import type { Brand } from "../../apps/web/nav.js";
 import { chargeEnd } from "../../apps/web/modules/core.js";
 import { vehicleStateLabel, type VehicleResponse } from "./vehicle";
@@ -19,6 +20,16 @@ export interface TrayCarReading {
   ok: boolean | null;
   error: string | null;
   status: Partial<VehicleResponse["data"]["status"]> | null;
+}
+
+export interface TrayCheckin {
+  checkedIn: boolean;
+  continuousDays: number;
+  credit: number | null;
+  claimable: number;
+  boxes: number;
+  welfareAt: number | null;
+  welfareError: string | null;
 }
 
 export type TraySlotScheduleState = {
@@ -44,7 +55,11 @@ export interface TrayDashboard {
     cars: TrayDashboardCar[];
     vehicleId: string | null;
     brand?: Brand;
+    /** 有没有蔚来账号：签到和电台跟着它 */
+    nio?: boolean;
   };
+  /** 连接着服务器、用访客密码登录时的权限；管理员没有这一项 */
+  access?: Level;
   /** 连接的服务器版本较旧时没有 */
   cars?: TrayCarReading[];
   vehicle: {
@@ -63,15 +78,9 @@ export interface TrayDashboard {
     locked: boolean | null;
     openDoors: number | null;
   };
-  checkin: {
-    checkedIn: boolean;
-    continuousDays: number;
-    credit: number | null;
-    claimable: number;
-    boxes: number;
-    welfareAt: number | null;
-    welfareError: string | null;
-  };
+  checkin: TrayCheckin;
+  /** 每个蔚来账号各一份；连接的服务器版本较旧时没有 */
+  checkins?: (TrayCheckin & { account: string; title: string })[];
   poll: {
     vehicleReason: "driving" | "day" | "night" | "fota";
     vehicleReasonLabel: string;

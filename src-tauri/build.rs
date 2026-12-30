@@ -8,6 +8,7 @@ fn main() {
             "account_vehicles",
             "account_select",
             "account_logout",
+            "account_rename",
             "account_send_code",
             "account_native_login",
             "tray_invoke",

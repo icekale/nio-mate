@@ -1,3 +1,5 @@
+import type { Access } from "../../apps/web/access.js";
+import type { AccountInfo } from "../../apps/web/accounts.js";
 import type { Brand } from "../../apps/web/nav.js";
 import type { RadioShown } from "./radio";
 export interface NioCar {
@@ -19,6 +21,12 @@ export interface AccountStatus {
   vehicleId: string | null;
   vehicleError: string;
   brand?: Brand;
+  /** 每个登录着的账号；连接的服务器版本较旧时是空的 */
+  accounts?: AccountInfo[];
+  /** 有没有蔚来账号：签到、福利和库存提醒跟着它 */
+  nio?: boolean;
+  /** 连接着服务器时，这台 Mac 在服务器上的权限；连接的服务器版本较旧时没有 */
+  access?: Access | null;
 }
 
 export interface NioCaptcha {
@@ -37,6 +45,7 @@ export interface NioCodeResult {
 export type NioLoginMode = "sms" | "password";
 
 export interface NioNativeLoginInput {
+  brand?: Brand;
   mode: NioLoginMode;
   mobile: string;
   countryCode?: string;
@@ -50,12 +59,15 @@ export interface AccountBridge {
   onDataUpdated(callback: () => void): () => void;
   status(): Promise<AccountStatus>;
   login(): Promise<AccountStatus>;
-  refresh(): Promise<AccountStatus>;
+  /** 不指定账号时，是当前车辆所属的账号 */
+  refresh(account?: string): Promise<AccountStatus>;
   vehicles(): Promise<AccountStatus>;
   select(id: string): Promise<AccountStatus>;
-  logout(): Promise<AccountStatus>;
+  logout(account?: string): Promise<AccountStatus>;
+  /** 名字留空就显示品牌 */
+  rename(account: string, name: string): Promise<AccountStatus>;
   /** 原生登录：发送短信验证码 */
-  sendLoginCode(input: { mobile: string; countryCode?: string; captcha?: NioCaptcha }): Promise<NioCodeResult>;
+  sendLoginCode(input: { brand?: Brand; mobile: string; countryCode?: string; captcha?: NioCaptcha }): Promise<NioCodeResult>;
   /** 原生登录：验证码或密码登录 */
   nativeLogin(input: NioNativeLoginInput): Promise<AccountStatus>;
   /** NIO Radio 显示在哪里；带参数时先改再返回 */

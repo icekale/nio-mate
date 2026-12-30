@@ -12,6 +12,11 @@
   <main class="login-shell">
     <h1>登录 NIO 账号</h1>
     <p class="login-hint">使用手机号和短信验证码，或使用密码直接登录，无需打开蔚来官网窗口。</p>
+    <div class="login-tabs login-brands" role="radiogroup" aria-label="品牌">
+      <button type="button" class="active" data-brand="nio" role="radio" aria-checked="true">蔚来</button>
+      <button type="button" data-brand="onvo" role="radio" aria-checked="false">乐道</button>
+      <button type="button" data-brand="firefly" role="radio" aria-checked="false">萤火虫</button>
+    </div>
     <div class="login-tabs" role="tablist">
       <button type="button" id="tab-sms" class="active" role="tab" aria-selected="true">短信登录</button>
       <button type="button" id="tab-password" role="tab" aria-selected="false">密码登录</button>

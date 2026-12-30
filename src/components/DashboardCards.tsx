@@ -1,3 +1,4 @@
+import { may } from "../../apps/web/access.js";
 import type { Brand } from "../../apps/web/nav.js";
 import { chargeEnd, socText } from "../../apps/web/modules/core.js";
 import { memo, useEffect, useState, type ReactNode } from "react";
@@ -254,6 +255,8 @@ export const DashboardCards = memo(function DashboardCards({
   };
   const unavailable = (id: string) => id in blocks && !blocks[id];
   const isEmpty = (id: string) => isCardEmpty(data, id, { daily, journey, power });
+  // 这台设备没有权限看的卡片，不说成没有数据。读不到库存，就是没有蔚来账号或账号没有分享
+  const withheld = [...(may("all") ? [] : ["daily_mileage", "recent_journey", "home_charger"]), ...(stockWatch ? [] : ["stock_swap", "stock_drive"])];
   const socExtra = s.soc_status as Record<string, number | boolean>;
   const hvacExtra = s.hvac_status as Record<string, number | boolean>;
   const heatExtra = s.heating_status as Record<string, number>;
@@ -354,7 +357,7 @@ export const DashboardCards = memo(function DashboardCards({
         <div className="stock-watch-actions">
           <button
             type="button"
-            className="btn secondary"
+            className="btn secondary needs-operate"
             disabled={stockWatchLoading}
             onClick={() => onRefreshStockWatch?.(targetId)}
           >
@@ -617,11 +620,11 @@ export const DashboardCards = memo(function DashboardCards({
                 </div>
               </div>
             )}
-            <div className="card-section-divider">
+            {may("all") && <div className="card-section-divider">
               <IconGps />
               <span>GPS 位置</span>
-            </div>
-            {isValidGps(s.position_status.latitude, s.position_status.longitude) ? (
+            </div>}
+            {!may("all") ? null : isValidGps(s.position_status.latitude, s.position_status.longitude) ? (
               <>
                 <RowItem label="经度" value={s.position_status.longitude.toFixed(4)} />
                 <RowItem label="纬度" value={s.position_status.latitude.toFixed(4)} />
@@ -716,7 +719,7 @@ export const DashboardCards = memo(function DashboardCards({
       case "connection":
         return (
           <DashCard icon={<IconWifi />} title="连接状态" {...chrome}>
-            {brand === "nio" && (checkin ? (
+            {brand === "nio" && stockWatch && (checkin ? (
               <>
                 <RowItem
                   label="今日签到"
@@ -1127,7 +1130,7 @@ export const DashboardCards = memo(function DashboardCards({
     }
   };
 
-  const emptyIds = layout.order.filter((id) => !layout.hidden.includes(id) && isEmpty(id));
+  const emptyIds = layout.order.filter((id) => !layout.hidden.includes(id) && !withheld.includes(id) && isEmpty(id));
   const emptyNote = emptyIds.length > 0 && (
     <p className="empty-cards">
       <span>{emptyIds.length} 张卡片没有数据{showEmpty ? "" : "，已收起：" + emptyIds.map((id) => cardLabel(VEHICLE_CARDS, id)).join("、")}</span>
@@ -1135,7 +1138,7 @@ export const DashboardCards = memo(function DashboardCards({
     </p>
   );
   if (look === "adjust") {
-    const visible = new Set(layout.order.filter((id) => !layout.hidden.includes(id) && (showEmpty || !isEmpty(id))));
+    const visible = new Set(layout.order.filter((id) => !layout.hidden.includes(id) && !withheld.includes(id) && (showEmpty || !isEmpty(id))));
     const bigIds = layout.order.filter((id) => visible.has(id) && BIG_CARDS[id]);
     const sections = SMALL_SECTIONS.map((section) => ({
       ...section,
@@ -1234,7 +1237,7 @@ export const DashboardCards = memo(function DashboardCards({
 
   return (
     <>
-      <SortableCardGrid layout={layout} collapsed={showEmpty ? [] : emptyIds} onLayoutChange={updateLayout}>
+      <SortableCardGrid layout={layout} collapsed={showEmpty ? withheld : [...withheld, ...emptyIds]} onLayoutChange={updateLayout}>
         {renderCard}
       </SortableCardGrid>
       {emptyNote}

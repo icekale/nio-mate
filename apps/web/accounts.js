@@ -1,0 +1,68 @@
+const results = {
+  initial: '已登录',
+  rotated: '已登录',
+  extended: '已登录',
+  unchanged: '已登录',
+  retry: '暂时无法确认登录，稍后自动重试',
+  reauth: '登录已失效',
+};
+const brands = { nio: '蔚来', onvo: '乐道', firefly: '萤火虫' };
+
+/** 一个账号的说明：登录状态，和它的车 */
+export function accountLines(account, time) {
+  const lines = [];
+  const status = results[account.result] ?? results.unchanged;
+  lines.push(status + (account.checkedAt ? ' · 检查于 ' + time(account.checkedAt) : ''));
+  if (account.result !== 'reauth' && account.expiresAt) lines.push('登录到期 ' + time(account.expiresAt));
+  if (account.ordered?.length) lines.push(account.ordered.join('、') + '：提车后自动出现');
+  else if (!account.cars && account.result !== 'reauth') lines.push('这个账号下没有可以单独显示的车');
+  return lines;
+}
+
+let drawn = '';
+export function renderAccounts(list, accounts, busy, time) {
+  const signature = JSON.stringify([accounts, busy]);
+  if (drawn === signature) return;
+  drawn = signature;
+  const make = (tag, text, className) => {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  };
+  list.replaceChildren(...accounts.map(account => {
+    const item = document.createElement('li');
+    item.dataset.key = account.key;
+    const head = make('h3', account.title);
+    const about = [account.name ? brands[account.brand] : '', account.cars ? account.cars + ' 辆车' : ''].filter(Boolean).join(' · ');
+    if (about) head.append(make('small', about));
+    const buttons = document.createElement('div');
+    const again = account.result === 'reauth';
+    for (const [action, label] of [[again ? 'login' : 'renew', again ? '重新登录' : '检查登录'], ['rename', '改名'], ['logout', '退出']]) {
+      const button = make('button', label);
+      button.type = 'button';
+      button.dataset.do = action;
+      button.disabled = busy;
+      button.setAttribute('aria-label', label + '：' + account.title);
+      buttons.append(button);
+    }
+    const lines = accountLines(account, time).map(line => make('p', line, again ? 'error' : ''));
+    item.append(head, ...lines, buttons);
+    return item;
+  }));
+}
+
+export function accountActions(event, accounts, run) {
+  const button = event.target.closest('button');
+  const key = button?.closest('li')?.dataset.key;
+  const account = accounts.find(item => item.key === key);
+  if (!account) return;
+  const action = button.dataset.do;
+  if (action === 'renew') run.renew(key);
+  if (action === 'login') run.login(account);
+  if (action === 'rename') {
+    const name = prompt('给这个账号起个名字，例如“家人”。留空则显示品牌。', account.name ?? '');
+    if (name !== null) run.rename(key, name);
+  }
+  if (action === 'logout' && confirm('退出「' + account.title + '」？本机不再保存它的登录，已有的记录会保留，其他账号不受影响。')) run.logout(key);
+}

@@ -76,13 +76,21 @@
 #car-list [data-tone=now] { background: #b45309; color: #fff; }
 #car-list [data-tone=next] { background: none; box-shadow: inset 0 0 0 1px #b45309; color: var(--text); }
 #car-list [data-tone=charging] { background: var(--soft-accent); color: var(--brand-ink); }
-#account { width: min(430px, 92vw); padding: var(--gap-xl); border: none; border-radius: var(--radius-dialog); color: var(--text); box-shadow: var(--shadow); }
+#account { width: min(460px, 92vw); max-height: 88svh; overflow: auto; padding: var(--gap-xl); border: none; border-radius: var(--radius-dialog); color: var(--text); box-shadow: var(--shadow); }
 #account::backdrop { background: var(--veil); }
 #account header { display: flex; justify-content: space-between; align-items: center; }
 #account header button { width: 44px; margin-right: -10px; border-radius: var(--corner); }
 #account p { margin-top: var(--gap-s); font-size: var(--caption-size); }
 #account .actions { margin-top: var(--gap-xl); justify-content: center; column-gap: var(--gap-xl); }
-#account #logout { color: var(--error); font-size: var(--caption-size); }
+#accounts { display: grid; gap: var(--gap-s); margin: var(--gap-l) 0 0; padding: 0; list-style: none; }
+#accounts li { padding: var(--gap-m); border: 1px solid var(--divider); border-radius: var(--corner); }
+#accounts h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; font-size: var(--card-title-size); font-weight: 600; }
+#accounts small { color: var(--secondary); font-size: var(--label-size); font-weight: 400; }
+#accounts p { margin-top: 2px; font-size: var(--label-size); }
+#accounts div { display: flex; gap: var(--gap-l); margin: 2px 0 -8px; }
+#accounts button { font-size: var(--caption-size); }
+#accounts button:disabled { background: none; }
+#accounts [data-do=logout] { margin-left: auto; color: var(--error); }
 @media (max-width: 1100px) {
   #dashboard { --title-size: 2rem; --metric-size: 2.625rem; }
   .topbar { gap: var(--gap-m); }

@@ -1209,6 +1209,7 @@ fn checkin_route_with_scope_uses_scoped_dirs_and_requires_login() {
             vehicle_id: Some("vehicle-9".into()),
             cars: vec![],
             login: None,
+            ..Default::default()
         };
         let res =
             f.ws.serve(WorkspaceRequest {
@@ -1491,6 +1492,8 @@ fn radio_step_logs_fetch_log_and_sends_webhook_notifications() {
             spawn_server(2, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
         let now = 1_780_245_000_000;
         let mut job = radio_job(&root, now);
+        // One of several accounts, so the message says which.
+        job.account = Some("家人".into());
         job.env.insert("NIO_NOTIFY_WEBHOOK".into(), format!("{hook_url}/hook"));
         let transport = MockTransport::new(vec![
             http_body(
@@ -1536,12 +1539,12 @@ fn radio_step_logs_fetch_log_and_sends_webhook_notifications() {
         assert_eq!(hook_requests.len(), 2);
         assert!(hook_requests
             .iter()
-            .any(|req| req.contains(r#""title":"NIO Radio 收听签到成功""#)
+            .any(|req| req.contains(r#""title":"家人 · NIO Radio 收听签到成功""#)
                 && req.contains(r#""body":"连续 1 天""#)
                 && req.contains(r#""tag":"checkin""#)));
         assert!(hook_requests
             .iter()
-            .any(|req| req.contains(r#""title":"NIO Radio 奖励已领取""#)
+            .any(|req| req.contains(r#""title":"家人 · NIO Radio 奖励已领取""#)
                 && req.contains(r#""body":"7天奖励""#)));
 
         // Successful webhooks are recorded in SQLite.

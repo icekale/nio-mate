@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { may } from "../../apps/web/access.js";
 import { getJson } from "../lib/battery";
 import { localFetch } from "../lib/local-api";
 import type { ParkingSpot } from "../lib/places";
@@ -46,13 +47,14 @@ export function ParkingSpotCard({ stamp }: { stamp: unknown }) {
 
   return <section className="stat-chart parking-spot">
     <h2>车位</h2>
+    {!spot && !may("operate") && <p className="empty-state">还没有记下车位。</p>}
     {spot && <div className="spot-saved">
       {spot.photo && <img src={spot.photo} alt="车位照片" />}
       <p>{spot.spot && <strong>{spot.spot}</strong>}
         <span className="stat-note">{fmtTime(spot.savedAt)} 记录{spot.moved ? "。车已经开走，这是上次的车位" : ""}</span></p>
-      <button type="button" className="btn ghost" disabled={busy} onClick={() => void send({ method: "DELETE" })}>清除</button>
+      <button type="button" className="btn ghost needs-operate" disabled={busy} onClick={() => void send({ method: "DELETE" })}>清除</button>
     </div>}
-    <form onSubmit={save}>
+    <form className="needs-operate" onSubmit={save}>
       <input type="text" maxLength={80} value={text} placeholder="如 B2 层 118 号" aria-label="车位" onChange={event => setText(event.target.value)} />
       <label className="btn">{photo ? "已选照片" : "拍照或选图"}<input type="file" accept="image/*" capture="environment" onChange={event => {
         const file = event.target.files?.[0];

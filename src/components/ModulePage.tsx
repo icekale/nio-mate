@@ -36,8 +36,8 @@ export function ModulePage({ page, vehicleId, revision, onAccount }: {
 
   if (key === undefined) return <p className="muted module-note" role="status">正在读取…</p>;
   if (!key || !vehicleId) return <div className="module-note">
-    <p className="muted">{key ? "请从边栏选择车辆。" : "登录蔚来账号后可以使用。"}</p>
-    {!key && <button className="mac-primary" onClick={onAccount}>打开蔚来账号</button>}
+    <p className="muted">{key ? "请从边栏选择车辆。" : "登录后可以使用。"}</p>
+    {!key && <button className="mac-primary" onClick={onAccount}>打开我的账号</button>}
   </div>;
   return <iframe ref={frame} className="module-frame" title={pageLabels[page]}
     src={`/modules/index.html?desktop=1&vehicle=${encodeURIComponent(key)}#${page}`} />;
