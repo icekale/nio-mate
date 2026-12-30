@@ -873,6 +873,28 @@ fn concurrent_triggers_single_flight_one_request() {
 }
 
 #[test]
+fn two_accounts_at_the_same_time_each_get_their_own_orders() {
+    let _guard = flight_test_lock();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let root = temp_root("two-flights");
+        let (base, captured, handle) = spawn_server(2, |_, _| {
+            std::thread::sleep(Duration::from_millis(100));
+            (200, page(&[order("o1", 100, "done")], false, None))
+        })
+        .await;
+        let one = cursor_job(&root.join("one"), &base);
+        let other = cursor_job(&root.join("other"), &base);
+        let (first, second) = tokio::join!(run_change_once(one), run_change_once(other));
+        let both = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        assert!(both.is_ok(), "only one of them asked for its orders");
+        assert_eq!((first.unwrap().total, second.unwrap().total), (1, 1));
+        assert_eq!(captured.lock().unwrap().len(), 2);
+        std::fs::remove_dir_all(&root).unwrap();
+    });
+}
+
+#[test]
 fn concurrent_triggers_share_failure_outcome() {
     let _guard = flight_test_lock();
     let rt = tokio::runtime::Runtime::new().unwrap();

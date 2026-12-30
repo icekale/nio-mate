@@ -9,6 +9,7 @@
 | `guide.html`、`faq.html` | 文档：功能说明、常见问题，筛选按钮和数量由 `site.js` 按分组生成 |
 | `ai.html` | 文档：让 AI 带你装，也是给 AI 看的完整说明 |
 | `site.css`、`site.js` | 各页共用的配色、导航、页脚、复制按钮和选择器 |
+| `film.mp4` | 首屏下面的宣传片，点封面才下载，封面是 `img/film.webp`。原片 21 MB，没有压缩，每换一版仓库会永久多出一份；换片时文件名也要换，前面的缓存会把新旧两版混在一起。配乐是 Mixkit 的 “Classical 4”（Jonny S.），按 [Mixkit 免费许可](https://mixkit.co/license/#musicFree) 使用，不属于本仓库的 AGPL 授权 |
 
 直接打开 `index.html` 就能看，不需要本地服务器。
 

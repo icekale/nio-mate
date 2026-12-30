@@ -46,7 +46,7 @@ function Settings({ saved, several, onSaved }: { saved: DispatchSettings; severa
   };
   return <section className="stat-chart needs-admin">
     <h2>按自己的情况设置</h2>
-    <p className="stat-note">对账号里的所有车生效。</p>
+    <p className="stat-note">对账号里的所有车生效。停得久和电瓶偏低时会提醒，可以在「设置 → 同步与设置 → 提醒」关闭。</p>
     <form className="journey-form" onSubmit={event => void submit(event)}>
       {several && field("homeChargers", "家里能同时充几辆（没有家充填 0）", 0, 20, { placeholder: "还没设置" })}
       {several && field("chargeBelow", "电量低于多少该充（%）", 1, 100, { placeholder: `默认 ${dueBelow({ ...saved, chargeBelow: null })}` })}

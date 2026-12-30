@@ -1304,16 +1304,18 @@ async fn run_cursor_sync<T: Transport>(
 type FlightResult = Result<ChangeOutcome, ChangeError>;
 type FlightRx = tokio::sync::watch::Receiver<Option<FlightResult>>;
 
-fn flight_slot() -> &'static tokio::sync::Mutex<Option<FlightRx>> {
-    static FLIGHT: OnceLock<tokio::sync::Mutex<Option<FlightRx>>> = OnceLock::new();
-    FLIGHT.get_or_init(|| tokio::sync::Mutex::new(None))
+/// The runs in flight, by the folder of the account and car they are for.
+fn flights() -> &'static tokio::sync::Mutex<BTreeMap<PathBuf, FlightRx>> {
+    static FLIGHTS: OnceLock<tokio::sync::Mutex<BTreeMap<PathBuf, FlightRx>>> = OnceLock::new();
+    FLIGHTS.get_or_init(Default::default)
 }
 
-/// Coalesces concurrent change runs: a second caller awaits the in-flight run
-/// (matching Node's `withChangeLock`).
+/// Coalesces concurrent runs for the same account and car: a second caller awaits the in-flight
+/// run (matching Node's `withChangeLock`).
 pub async fn run_change_once(job: ChangeJob) -> FlightResult {
-    let mut guard = flight_slot().lock().await;
-    if let Some(mut rx) = guard.clone() {
+    let id = job.files_dir.clone();
+    let mut guard = flights().lock().await;
+    if let Some(mut rx) = guard.get(&id).cloned() {
         drop(guard);
         loop {
             if let Some(result) = rx.borrow_and_update().clone() {
@@ -1325,12 +1327,11 @@ pub async fn run_change_once(job: ChangeJob) -> FlightResult {
         }
     }
     let (tx, rx) = tokio::sync::watch::channel(None);
-    *guard = Some(rx);
+    guard.insert(id.clone(), rx);
     drop(guard);
     let result = run_change_job(job).await;
     let _ = tx.send(Some(result.clone()));
-    let mut guard = flight_slot().lock().await;
-    *guard = None;
+    flights().lock().await.remove(&id);
     result
 }
 
