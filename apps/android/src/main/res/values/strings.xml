@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NIO Mate</string>
+    <string name="connect_title">连接服务器</string>
+    <string name="connect_note">手机上显示的是 Docker 版的数据。需要先在 NAS 或常开的主机上部署 Docker 版，并设置访问密码。</string>
+    <string name="address">服务器地址</string>
+    <string name="address_example">192.168.1.10:17861</string>
+    <string name="password">访问密码</string>
+    <string name="connect">连接</string>
+    <string name="connecting">正在连接…</string>
+    <string name="guide">还没有服务器？查看部署说明</string>
+    <string name="unreachable_title">连不上服务器</string>
+    <string name="unreachable">请确认手机能访问 %1$s。在外面需要先打开 Tailscale 等连接。\n\n%2$s</string>
+    <string name="retry">重试</string>
+    <string name="change_server">更换服务器</string>
+</resources>

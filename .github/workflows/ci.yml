@@ -46,6 +46,21 @@ jobs:
       - run: cargo clippy -p nio-mate-desktop --all-targets --locked -- -D warnings
       - run: cargo test -p nio-mate-desktop --locked
 
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: ./gradlew testDebugUnitTest lintRelease assembleRelease
+
   # 在 x86_64 上按 Unraid 的 compose 构建镜像，等健康检查通过后，用局域网 Host 访问登录页。
   image:
     runs-on: ubuntu-latest

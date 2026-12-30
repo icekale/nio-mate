@@ -81,7 +81,7 @@
 #account header { display: flex; justify-content: space-between; align-items: center; }
 #account header button { width: 44px; margin-right: -10px; border-radius: var(--corner); }
 #account p { margin-top: var(--gap-s); font-size: var(--caption-size); }
-#account .actions { margin-top: var(--gap-xl); justify-content: center; }
+#account .actions { margin-top: var(--gap-xl); justify-content: center; column-gap: var(--gap-xl); }
 #account #logout { color: var(--error); font-size: var(--caption-size); }
 @media (max-width: 1100px) {
   #dashboard { --title-size: 2rem; --metric-size: 2.625rem; }

@@ -25,8 +25,10 @@ export const readChoice = () => read(CHOICE, 'auto');
 export function showSkin(choice = readChoice(), brand = read(BRAND, 'nio')) {
   const id = choice === 'auto' ? brand : choice;
   document.documentElement.dataset.skin = id;
-  // 手机浏览器状态栏的颜色
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', skins.find(skin => skin.id === id).bar);
+  // 手机浏览器和安卓应用状态栏的颜色
+  const { bar } = skins.find(skin => skin.id === id);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bar);
+  globalThis.nioApp?.setBar?.(bar);
 }
 
 export function chooseSkin(choice) {

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 与 apps/web/icon.svg 相同的图形，按自适应图标的安全区缩放 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="1.0125"
+        android:scaleY="1.0125"
+        android:translateX="21.04"
+        android:translateY="19.8">
+        <path
+            android:pathData="M14 49V18L32 37L50 18V32"
+            android:strokeWidth="9"
+            android:strokeColor="#fff"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#ffad33"
+            android:pathData="M44.4 48.5a5.6 5.6 0 1 0 11.2 0a5.6 5.6 0 1 0 -11.2 0" />
+    </group>
+</vector>

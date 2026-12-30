@@ -20,6 +20,7 @@ import {
   renderDetailsPage,
   renderLegacyFallback,
   resolveRoute,
+  saveInApp,
   toCsv,
   toGpx,
   updateChanges,
@@ -1444,6 +1445,7 @@ function saveFile(name, file) {
     notifyParent({ save: name, file });
     return;
   }
+  if (saveInApp(name, file)) return;
   const url = URL.createObjectURL(file);
   make('a', { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
