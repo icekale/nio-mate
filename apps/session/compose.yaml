@@ -28,6 +28,18 @@ services:
       interval: 1m
       timeout: 3s
       start_period: 5s
+  # 可选：用 Cloudflare Tunnel 从外网访问，见 README 的「外网访问」
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
 volumes:
   session-data:
   session-keys:

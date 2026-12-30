@@ -12,10 +12,10 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.concurrent.Executor
 
-/** 应用内的 Tailscale，见 tailnet/tailnet.go。没有打开「外网访问」时，这个库不会载入。 */
+/** 在外面连到服务器：经应用内的 Tailscale，或走外网地址，见 tailnet/tailnet.go。都没有设置时，这个库不会载入。 */
 object Tailnet {
     @JvmStatic private external fun open(dir: String, name: String): Int
-    @JvmStatic private external fun allow(server: String, device: String)
+    @JvmStatic private external fun allow(server: String, device: String, public: String)
     @JvmStatic private external fun networkChanged()
     @JvmStatic private external fun logout()
     /** 开始登录。返回失败的原因，成功时为空。 */
@@ -33,7 +33,15 @@ object Tailnet {
             WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS)
     }
 
-    fun enabled(context: Context) = context.settings().getBoolean("tailnet", false) && supported
+    /** 打开了应用内的 Tailscale。填了外网地址时不用它，但保留登录。 */
+    fun loggedIn(context: Context) = context.settings().getBoolean("tailnet", false) && supported
+
+    /** 服务器在外网的 https 地址，例如 Cloudflare Tunnel。 */
+    fun outside(context: Context): String? = context.settings().getString("outside", null)?.takeIf { supported }
+
+    fun setOutside(context: Context, address: String?) = context.settings().edit().putString("outside", address).apply()
+
+    fun enabled(context: Context) = loggedIn(context) || outside(context) != null
 
     /** 服务器在 Tailscale 里的地址；空的表示就用填的地址，null 表示还没有选过。 */
     fun device(context: Context): String? = context.settings().getString("device", null)
@@ -52,13 +60,15 @@ object Tailnet {
     fun disable(context: Context) {
         context.settings().edit().remove("tailnet").remove("device").apply()
         if (port > 0) logout()
-        useInWebView(null)
     }
 
     /** 访问服务器要经过的本机代理；没有打开外网访问时直接连接。人在外面第一次设置时，还没有服务器。 */
     @Synchronized
     fun proxy(context: Context, server: String?): Proxy {
-        if (!enabled(context)) return Proxy.NO_PROXY
+        // 选的设备和外网地址只属于现在这台服务器；正在连接另一台时不能用，不然密码会发给原来那台
+        val mine = Server.load(context)?.url == server
+        val outside = if (mine) outside(context) else null
+        if (outside == null && !loggedIn(context)) return Proxy.NO_PROXY
         if (port == 0) {
             System.loadLibrary("tailnet")
             val name = "nio-mate-" + Build.MODEL.lowercase().replace(Regex("[^a-z0-9]+"), "-")
@@ -66,9 +76,7 @@ object Tailnet {
             if (port > 0) watch(context.applicationContext)
         }
         if (port <= 0) return Proxy.NO_PROXY
-        // 选的设备只属于现在这台服务器；正在连接另一台时不能用，不然密码会发给原来那台
-        val device = if (Server.load(context)?.url == server) device(context) else null
-        allow(server.orEmpty(), device.orEmpty())
+        allow(server.orEmpty(), if (mine) device(context).orEmpty() else "", outside.orEmpty())
         return Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("127.0.0.1", port))
     }
 

@@ -324,15 +324,20 @@ async fn password_mode_gates_api_and_sets_auth_cookie() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
 
-    let attempt = |from: &str, given: &str| {
+    let send = |from: &str, visitor: Option<String>, given: &str| {
         let form = [("content-type", "application/x-www-form-urlencoded")];
         let mut request = req("POST", "/auth/login", &form, &format!("password={given}"));
+        if let Some(visitor) = visitor {
+            let headers = request.headers_mut();
+            headers.insert("cf-connecting-ip", visitor.parse().unwrap());
+        }
         let address: std::net::SocketAddr = format!("{from}:50000").parse().unwrap();
         request
             .extensions_mut()
             .insert(axum::extract::ConnectInfo(address));
         app.clone().oneshot(request)
     };
+    let attempt = |from: &str, given: &str| send(from, None, given);
     for _ in 0..10 {
         let _ = attempt("192.168.1.8", "wrong").await.unwrap();
     }
@@ -345,6 +350,22 @@ async fn password_mode_gates_api_and_sets_auth_cookie() {
         StatusCode::SEE_OTHER,
         "others can still log in"
     );
+
+    // Behind Cloudflare Tunnel everybody connects from the same address.
+    let visit = |n: usize, given: &str| send("172.17.0.1", Some(format!("203.0.113.{n}")), given);
+    for _ in 0..10 {
+        let _ = visit(1, "wrong").await.unwrap();
+    }
+    let res = visit(1, "secret-pw").await.unwrap();
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    let res = visit(2, "secret-pw").await.unwrap();
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    // Someone who can reach the port could make up a new visitor for every guess.
+    for n in 3..93 {
+        let _ = visit(n, "wrong").await.unwrap();
+    }
+    let res = visit(93, "wrong").await.unwrap();
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
     std::fs::remove_dir_all(root).unwrap();
 }
 

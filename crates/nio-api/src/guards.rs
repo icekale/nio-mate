@@ -1,8 +1,10 @@
 use nio_auth::{dash_auth_token, verify_dash_auth};
 use std::collections::HashMap;
+use std::net::IpAddr;
 
 pub const PORT: u16 = 17861;
 pub const AUTH_FAILURE_LIMIT: u32 = 10;
+pub const AUTH_FAILURE_LIMIT_ALL_VISITORS: u32 = 100;
 pub const AUTH_FAILURE_WINDOW_MS: i64 = 10 * 60_000;
 
 pub fn same_origin(host: Option<&str>, origin: Option<&str>) -> bool {
@@ -108,34 +110,58 @@ pub struct AuthFailures {
     entries: HashMap<String, (u32, i64)>,
 }
 
+/// Who is signing in: the address that connected and, behind Cloudflare Tunnel, the visitor it
+/// names. Otherwise one stranger's guesses would lock out everybody else on the tunnel.
+pub fn login_client(address: &str, visitor: Option<&str>) -> String {
+    match visitor.and_then(|visitor| visitor.trim().parse().ok()) {
+        Some(IpAddr::V4(visitor)) => format!("{address} {visitor}"),
+        // One household has a whole /64 of these to choose from.
+        Some(IpAddr::V6(visitor)) => format!("{address} {:x?}", &visitor.segments()[..4]),
+        None => address.to_string(),
+    }
+}
+
+/// Anyone could name a new visitor with every guess, so together they have a limit as well.
+fn all_visitors(client: &str) -> Option<String> {
+    client
+        .split_once(' ')
+        .map(|(address, _)| format!("{address} *"))
+}
+
 impl AuthFailures {
     pub fn retry_after(&self, client: &str, now: i64) -> Option<u64> {
-        let (count, reset_at) = self.entries.get(client)?;
-        if *reset_at > now && *count >= AUTH_FAILURE_LIMIT {
-            Some(((*reset_at - now) as u64).div_ceil(1000))
-        } else {
-            None
-        }
+        let wait = |key: &str, limit: u32| {
+            let (count, reset_at) = self.entries.get(key)?;
+            (*reset_at > now && *count >= limit).then(|| ((*reset_at - now) as u64).div_ceil(1000))
+        };
+        wait(client, AUTH_FAILURE_LIMIT)
+            .or_else(|| wait(&all_visitors(client)?, AUTH_FAILURE_LIMIT_ALL_VISITORS))
     }
 
     /// Counted before the password is checked, or many guesses sent at once would all pass.
     pub fn record_attempt(&mut self, client: &str, now: i64) {
         self.entries.retain(|_, (_, reset_at)| *reset_at > now);
-        let entry = self
-            .entries
-            .entry(client.to_string())
-            .or_insert((0, now + AUTH_FAILURE_WINDOW_MS));
-        entry.0 += 1;
+        for key in [Some(client.to_string()), all_visitors(client)] {
+            let Some(key) = key else { continue };
+            let entry = self
+                .entries
+                .entry(key)
+                .or_insert((0, now + AUTH_FAILURE_WINDOW_MS));
+            entry.0 += 1;
+        }
     }
 
     /// A visitor got in: that was no guess, but earlier ones may have been for another password.
     pub fn forgive_one(&mut self, client: &str) {
-        if let Some((count, _)) = self.entries.get_mut(client) {
-            *count = count.saturating_sub(1);
+        for key in [Some(client.to_string()), all_visitors(client)] {
+            if let Some((count, _)) = key.and_then(|key| self.entries.get_mut(&key)) {
+                *count = count.saturating_sub(1);
+            }
         }
     }
 
     pub fn clear(&mut self, client: &str) {
+        self.forgive_one(client);
         self.entries.remove(client);
     }
 }

@@ -15,8 +15,8 @@ import javax.net.ssl.SSLException
 class Server(val url: String, val token: String) {
     fun save(context: Context) {
         val edit = context.settings().edit().putString("url", url).putString("token", token)
-        // 提醒的编号和外网访问选的设备，每台服务器各算各的
-        if (load(context)?.url != url) edit.remove("seen").remove("device")
+        // 提醒的编号和外网访问的设置，每台服务器各算各的
+        if (load(context)?.url != url) edit.remove("seen").remove("device").remove("outside")
         edit.apply()
     }
 
@@ -80,10 +80,7 @@ fun connect(context: Context, address: String, password: String): Server {
         // 打开外网访问时，连不上是由应用里的代理回答的
         val problem = if (health.responseCode == 502) Tailnet.problem(context) else ""
         if (problem.isNotEmpty()) throw Refused("无法连接 $url\n$problem")
-        val answer = if (health.responseCode == 200) health.inputStream.use { it.readBytes().decodeToString() } else ""
-        if (runCatching { JSONObject(answer).getBoolean("ok") }.getOrDefault(false).not()) {
-            throw Refused("$url 不是 NIO Mate")
-        }
+        if (!isMate(health)) throw Refused("$url 不是 NIO Mate")
 
         val login = open("$url/auth/login", Tailnet.proxy(context, url))
         login.requestMethod = "POST"
@@ -102,6 +99,38 @@ fun connect(context: Context, address: String, password: String): Server {
         throw Refused("$url 的证书不受信任")
     } catch (_: IOException) {
         throw Refused("无法连接 $url，请检查地址，并确认手机能访问它")
+    }
+}
+
+private fun isMate(health: HttpURLConnection): Boolean {
+    val answer = if (health.responseCode == 200) health.inputStream.use { it.readBytes().decodeToString() } else ""
+    return runCatching { JSONObject(answer).getBoolean("ok") }.getOrDefault(false)
+}
+
+/** 填的外网地址。以后会把访问凭据发给它，所以先确认它就是这台服务器。 */
+fun outsideOf(input: String, server: Server): String {
+    val text = input.trim()
+    val url = originOf(if ("://" in text) text else "https://$text")?.takeIf { it.startsWith("https:") }
+        ?: throw Refused("外网地址要以 https:// 开头，例如 https://nio.example.com")
+    try {
+        val health = open("$url/health", Proxy.NO_PROXY)
+        if ("cloudflareaccess.com" in health.getHeaderField("Location").orEmpty()) {
+            throw Refused("这个地址开了 Cloudflare Access 登录保护，应用还不支持。请先在 Cloudflare 里关掉它")
+        }
+        when (health.responseCode) {
+            502 -> throw Refused("地址能打开，但它连不上 NIO Mate。请检查 Cloudflare 里填的服务地址")
+            530 -> throw Refused("Cloudflare 隧道没有连上，请确认服务器上的 cloudflared 在运行")
+        }
+        if (!isMate(health)) throw Refused("$url 不是 NIO Mate")
+        val session = open("$url/api/session", Proxy.NO_PROXY)
+        session.setRequestProperty("Cookie", "dash_auth=${server.token}")
+        if (session.responseCode == 401) throw Refused("这个地址是另一台 NIO Mate，或访问密码已更改")
+        if (session.responseCode != 200) throw IOException()
+        return url
+    } catch (_: SSLException) {
+        throw Refused("$url 的证书不受信任")
+    } catch (_: IOException) {
+        throw Refused("无法连接 $url，请检查地址和手机的网络")
     }
 }
 

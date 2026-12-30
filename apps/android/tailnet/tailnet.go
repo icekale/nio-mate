@@ -1,5 +1,5 @@
 // 应用内的 Tailscale。它不占用系统 VPN，只在本机开一个代理，并且只转发到用户自己的服务器：
-// 能直接连上时直连，连不上才经 Tailscale。设计见 docs/adr/0029。
+// 能直接连上时直连，连不上才经 Tailscale 或外网地址。设计见 docs/adr/0029 和 0030。
 package main
 
 import (
@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,7 +28,7 @@ import (
 const (
 	// 直连的服务器多久没有回应，就算不在同一个网络
 	directWait = 2 * time.Second
-	// 直连这么久还没有结果，就同时启动 Tailscale，在外面少等一会儿；在家用不着启动
+	// 直连这么久还没有结果，就同时启动 Tailscale 或连外网地址，在外面少等一会儿；在家用不着
 	headStart = 400 * time.Millisecond
 	readyWait = 20 * time.Second
 	// Tailscale 连上以后，服务器多久没有回应就算连不上
@@ -42,6 +43,7 @@ var (
 	errApproval = errors.New("等待管理员在 Tailscale 后台批准这台设备")
 	errOffline  = errors.New("连不上 Tailscale，请检查网络")
 	errOff      = errors.New("外网访问已关闭")
+	errGone     = errors.New("不能直连了")
 )
 
 // 只在测试时由编译参数指定
@@ -51,6 +53,7 @@ type route struct {
 	url    string // 应用里填的服务器地址
 	inside string // 在 Tailscale 里的地址和端口
 	only   bool   // 地址本身就是 Tailscale 的，不试直连：运营商的内网也用这一段地址
+	public string // 外网的 https 地址，例如 Cloudflare Tunnel。填了就不经 Tailscale
 
 	mu    sync.Mutex
 	known bool
@@ -66,6 +69,7 @@ func (r *route) forget() {
 type tailnet struct {
 	dir, name string
 	transport *http.Transport
+	public    *http.Transport // 连外网地址，照常核对证书
 	proxy     *httputil.ReverseProxy
 	used      atomic.Int64
 	busy      atomic.Int64 // 正在等服务器回答的请求
@@ -83,8 +87,14 @@ type tailnet struct {
 func newTailnet(dir, name string) *tailnet {
 	t := &tailnet{dir: dir, name: name, routes: map[string]*route{}}
 	t.transport = &http.Transport{DialContext: t.dial, DisableCompression: true, IdleConnTimeout: 30 * time.Second, MaxIdleConnsPerHost: 8}
+	t.public = &http.Transport{
+		DialContext: (&net.Dialer{Timeout: insideWait}).DialContext, TLSHandshakeTimeout: insideWait, IdleConnTimeout: 30 * time.Second,
+		ForceAttemptHTTP2: true, DisableCompression: true,
+		// 换了网络后，原来的连接可能一直没有动静
+		HTTP2: &http.HTTP2Config{SendPingTimeout: 10 * time.Second, PingTimeout: 5 * time.Second},
+	}
 	t.proxy = &httputil.ReverseProxy{
-		Transport:     t.transport,
+		Transport:     roundTripper(t.send),
 		FlushInterval: -1,
 		Rewrite:       func(r *httputil.ProxyRequest) { r.Out.URL.RawQuery = r.In.URL.RawQuery },
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
@@ -99,6 +109,71 @@ func newTailnet(dir, name string) *tailnet {
 	return t
 }
 
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func (t *tailnet) send(r *http.Request) (*http.Response, error) {
+	t.mu.Lock()
+	to := t.routes[withPort(r.URL)]
+	t.mu.Unlock()
+	if to == nil || to.public == "" {
+		return t.transport.RoundTrip(r)
+	}
+	if t.near(r.Context(), to) {
+		direct := *r
+		if r.Body != nil {
+			direct.Body = io.NopCloser(r.Body) // 没有发出去时还要用
+		}
+		response, err := t.transport.RoundTrip(&direct)
+		if !errors.Is(err, errGone) {
+			return response, err
+		}
+	}
+	response, err := t.sendPublic(r, to)
+	if r.Context().Err() != nil {
+		return response, err // 网页自己取消的，不是连不上
+	}
+	t.report(err)
+	if err != nil {
+		to.forget()
+	}
+	return response, err
+}
+
+// 网页以为自己一直在局域网地址上，服务器要看到的是外网地址，否则会当成别的网站发来的请求。
+func (t *tailnet) sendPublic(r *http.Request, to *route) (*http.Response, error) {
+	u, err := url.Parse(to.public)
+	if err != nil {
+		return nil, err
+	}
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host, r.Host = u.Scheme, u.Host, u.Host
+	r.Header.Del("Referer")
+	if r.Header.Get("Origin") == to.url {
+		r.Header.Set("Origin", to.public)
+	}
+	response, err := t.public.RoundTrip(r)
+	if err != nil {
+		return nil, fmt.Errorf("连不上外网地址 %s，请检查手机的网络", to.public)
+	}
+	// NIO Mate 自己也会回答 502，内容是 JSON，照原样交给网页
+	if strings.HasPrefix(response.Header.Get("Content-Type"), "application/json") {
+		return response, nil
+	}
+	switch response.StatusCode {
+	case http.StatusBadGateway:
+		err = errors.New("外网地址能打开，但它连不上 NIO Mate。请确认 NIO Mate 在运行，并检查 Cloudflare 里填的服务地址")
+	case 530: // Cloudflare 自己的状态码
+		err = errors.New("Cloudflare 隧道没有连上，请确认服务器上的 cloudflared 在运行")
+	}
+	if err != nil {
+		response.Body.Close()
+		return nil, err
+	}
+	return response, nil
+}
+
 func withPort(u *url.URL) string {
 	if port := u.Port(); port != "" {
 		return net.JoinHostPort(u.Hostname(), port)
@@ -111,7 +186,8 @@ func withPort(u *url.URL) string {
 
 // 打开外网访问。还没有连接服务器时 server 是空的。
 // device 是服务器在 Tailscale 里的地址；空的表示就用 server 里的地址（直接填了 Tailscale 地址，或有子网路由）。
-func (t *tailnet) allow(server, device string) {
+// public 是外网的 https 地址，没有就是空的。
+func (t *tailnet) allow(server, device, public string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.off = false
@@ -120,7 +196,7 @@ func (t *tailnet) allow(server, device string) {
 		return
 	}
 	addr := withPort(u)
-	r := &route{url: server, inside: addr}
+	r := &route{url: server, inside: addr, public: public}
 	if ip, err := netip.ParseAddr(u.Hostname()); err == nil {
 		r.only = tsaddr.IsTailscaleIP(ip)
 	}
@@ -128,7 +204,7 @@ func (t *tailnet) allow(server, device string) {
 		_, port, _ := net.SplitHostPort(addr)
 		r.inside = net.JoinHostPort(device, port)
 	}
-	if old := t.routes[addr]; old == nil || old.url != r.url || old.inside != r.inside {
+	if old := t.routes[addr]; old == nil || old.url != r.url || old.inside != r.inside || old.public != r.public {
 		t.routes[addr] = r
 		// 不再用连到原来那台设备的连接
 		t.transport.CloseIdleConnections()
@@ -264,7 +340,14 @@ func (t *tailnet) near(ctx context.Context, r *route) bool {
 		early := time.AfterFunc(headStart, func() {
 			ctx, cancel := context.WithTimeout(context.Background(), readyWait)
 			defer cancel()
-			t.ready(ctx)
+			if r.public == "" {
+				t.ready(ctx)
+			} else if request, err := http.NewRequestWithContext(ctx, http.MethodHead, r.public+"/health", nil); err == nil {
+				// 先连好，不带凭据
+				if response, err := t.public.RoundTrip(request); err == nil {
+					response.Body.Close()
+				}
+			}
 		})
 		defer early.Stop()
 		probe, cancel := context.WithTimeout(ctx, directWait)
@@ -289,6 +372,9 @@ func (t *tailnet) dial(ctx context.Context, _, addr string) (net.Conn, error) {
 			return &directConn{c, t, r}, nil
 		}
 		r.forget()
+	}
+	if r.public != "" {
+		return nil, errGone
 	}
 	c, err := t.dialInside(ctx, r)
 	if err != nil {
@@ -406,6 +492,7 @@ func (t *tailnet) networkChanged() {
 		go r.forget()
 	}
 	t.transport.CloseIdleConnections()
+	t.public.CloseIdleConnections()
 	if t.server != nil {
 		if monitor, ok := t.server.Sys().NetMon.GetOK(); ok {
 			monitor.InjectEvent()

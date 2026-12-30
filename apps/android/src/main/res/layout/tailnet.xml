@@ -30,7 +30,58 @@
                 style="@style/Note"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/tailnet_note" />
+                android:text="@string/away_note" />
+
+            <LinearLayout
+                android:id="@+id/outsides"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/Label"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:labelFor="@+id/outside"
+                    android:text="@string/outside"
+                    android:textStyle="bold" />
+
+                <TextView
+                    style="@style/Note"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/outside_note" />
+
+                <EditText
+                    android:id="@id/outside"
+                    style="@style/Field"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:autofillHints=""
+                    android:hint="@string/outside_example"
+                    android:inputType="textUri" />
+
+                <Button
+                    android:id="@+id/save"
+                    style="@style/Primary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/outside_save" />
+
+                <TextView
+                    android:id="@+id/saved"
+                    style="@style/Note"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:accessibilityLiveRegion="polite" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/Label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/tailnet"
+                android:textStyle="bold" />
 
             <TextView
                 style="@style/Note"

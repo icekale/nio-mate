@@ -95,6 +95,22 @@ docker inspect -f '{{.State.Health.Status}}' nio-mate   # 启动约 1 分钟后�
 
 确认 Unraid 正常后，本机容器保持停止即可；需要回退时 `docker compose -f apps/session/compose.yaml start session`。
 
+## 外网访问：Cloudflare Tunnel
+
+先看主 README 的[外网访问](../../README.md#外网访问)，在 Cloudflare 后台建好隧道，拿到令牌。然后在 Unraid 终端运行：
+
+```bash
+docker run -d --name cloudflared --restart unless-stopped \
+  --read-only --cap-drop=ALL --security-opt no-new-privileges:true \
+  -e TUNNEL_TOKEN='你的令牌' \
+  cloudflare/cloudflared:latest tunnel --no-autoupdate run
+docker logs cloudflared 2>&1 | grep Registered   # 有输出就是连上了
+```
+
+后台的 Service URL 填 `http://UNRAID_IP:17861`，不要填 `localhost`，那是 cloudflared 容器自己。
+
+不用时运行 `docker rm -f cloudflared`，外网地址立即失效，NIO Mate 不受影响。连不上时先确认网络允许访问外面的 7844 端口（TCP 和 UDP）。
+
 ## 更新到新版本
 
 用 Docker 页面安装的，点 nio-mate 图标选「强制更新」。用 Compose 启动的：

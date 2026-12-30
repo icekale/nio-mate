@@ -45,6 +45,8 @@ func reason(env *C.JNIEnv, err error) C.jstring {
 func Java_io_github_icekale_niomate_Tailnet_open(env *C.JNIEnv, _ C.jclass, dir, name C.jstring) C.jint {
 	home := text(env, dir)
 	os.Setenv("HOME", home)
+	// 安卓 14 起，系统证书换到了前一个目录
+	os.Setenv("SSL_CERT_DIR", "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts")
 	app = newTailnet(home, text(env, name))
 	port, err := app.listen()
 	if err != nil {
@@ -54,8 +56,8 @@ func Java_io_github_icekale_niomate_Tailnet_open(env *C.JNIEnv, _ C.jclass, dir,
 }
 
 //export Java_io_github_icekale_niomate_Tailnet_allow
-func Java_io_github_icekale_niomate_Tailnet_allow(env *C.JNIEnv, _ C.jclass, server, device C.jstring) {
-	app.allow(text(env, server), text(env, device))
+func Java_io_github_icekale_niomate_Tailnet_allow(env *C.JNIEnv, _ C.jclass, server, device, public C.jstring) {
+	app.allow(text(env, server), text(env, device), text(env, public))
 }
 
 //export Java_io_github_icekale_niomate_Tailnet_start

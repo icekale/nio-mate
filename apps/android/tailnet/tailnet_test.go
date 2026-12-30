@@ -91,7 +91,7 @@ func TestHomeAndAway(t *testing.T) {
 	}
 
 	server := "http://" + address
-	phone.allow(server, "")
+	phone.allow(server, "", "")
 	if got := post(server); got != "直连 POST /api/x?a=1;b dash_auth=1 内容" {
 		t.Fatal("在家：", got)
 	}
@@ -110,7 +110,7 @@ func TestHomeAndAway(t *testing.T) {
 	until(t, "登录地址", func() bool { return phone.status().Login != "" })
 	fake.CompleteAuth(phone.status().Login)
 	until(t, "设备列表", func() bool { return len(phone.status().Devices) == 1 })
-	phone.allow(server, phone.status().Devices[0].Address)
+	phone.allow(server, phone.status().Devices[0].Address, "")
 	if err := phone.check(server); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestHomeAndAway(t *testing.T) {
 	idleAfter = time.Minute
 	// 换成直接填 Tailscale 地址：连填的这台，不连以前选的设备
 	other := "http://" + net.JoinHostPort(phone.status().Devices[0].Address, port)
-	phone.allow(other, "100.64.99.99")
+	phone.allow(other, "100.64.99.99", "")
 	if got := post(other); !strings.HasPrefix(got, "Tailscale") {
 		t.Error("填 Tailscale 地址：", got)
 	}
@@ -140,12 +140,12 @@ func TestHomeAndAway(t *testing.T) {
 	}
 
 	// 提示要说清是哪一步不行：Tailscale 已连接，只是服务器没有回应
-	phone.allow(server, "100.64.99.99")
+	phone.allow(server, "100.64.99.99", "")
 	phone.transport.CloseIdleConnections()
 	if err := phone.check(server); err == nil || !strings.Contains(err.Error(), "访问规则") {
 		t.Error("服务器没有回应：", err)
 	}
-	phone.allow(server, phone.status().Devices[0].Address)
+	phone.allow(server, phone.status().Devices[0].Address, "")
 
 	if home, err = net.Listen("tcp", address); err != nil {
 		t.Fatal(err)
@@ -160,6 +160,94 @@ func TestHomeAndAway(t *testing.T) {
 	direct.Close()
 	phone.networkChanged()
 	until(t, "关闭后的提示", func() bool { return strings.Contains(post(server), errOff.Error()) })
-	phone.allow(server, "")
+	phone.allow(server, "", "")
 	until(t, "重新打开后的提示", func() bool { return strings.Contains(post(server), errLogin.Error()) })
+}
+
+// 填了外网地址：在家直连，出门走外网地址，都不启动 Tailscale。服务器要看到外网的地址，否则会拒绝。
+func TestPublicAddress(t *testing.T) {
+	page := func(way string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/slow" {
+				time.Sleep(500 * time.Millisecond)
+			}
+			if r.URL.Path == "/down" {
+				w.WriteHeader(530)
+				return
+			}
+			if r.URL.Path == "/failed" {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.WriteHeader(http.StatusBadGateway)
+				io.WriteString(w, `{"error":"蔚来没有回应"}`)
+				return
+			}
+			body, _ := io.ReadAll(r.Body)
+			if r.URL.Path == "/health" {
+				body = []byte(`{"ok":true}`)
+			} else {
+				fmt.Fprintf(w, "%s %s %s %s ", way, r.Host, r.Header.Get("Origin"), r.Header.Get("Cookie"))
+			}
+			w.Write(body)
+		}
+	}
+	home := httptest.NewServer(page("直连"))
+	outside := httptest.NewUnstartedServer(page("外网"))
+	outside.EnableHTTP2 = true
+	outside.StartTLS()
+	defer outside.Close()
+
+	phone := newTailnet(t.TempDir(), "phone")
+	phone.public.TLSClientConfig = outside.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	local, err := phone.listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", local))
+	browser := http.Client{Transport: &http.Transport{Proxy: func(*http.Request) (*url.URL, error) { return proxy, nil }}}
+	post := func(path string) string {
+		request, _ := http.NewRequest("POST", home.URL+path, strings.NewReader("内容"))
+		request.Header.Set("Origin", home.URL)
+		request.Header.Set("Cookie", "dash_auth=1")
+		response, err := browser.Do(request)
+		if err != nil {
+			return err.Error()
+		}
+		defer response.Body.Close()
+		body, _ := io.ReadAll(response.Body)
+		return string(body)
+	}
+
+	phone.allow(home.URL, "", outside.URL)
+	if got, want := post("/api"), "直连 "+strings.TrimPrefix(home.URL, "http://")+" "+home.URL+" dash_auth=1 内容"; got != want {
+		t.Fatal("在家：", got)
+	}
+	// 断开以后不等系统通知，正在发的内容也不能丢
+	home.Close()
+	if got, want := post("/api"), "外网 "+strings.TrimPrefix(outside.URL, "https://")+" "+outside.URL+" dash_auth=1 内容"; got != want {
+		t.Fatal("在外面：", got)
+	}
+	// 刷新页面会取消还没有回答的请求，不能因此又去试直连
+	reload, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	request, _ := http.NewRequestWithContext(reload, "GET", home.URL+"/slow", nil)
+	browser.Do(request)
+	time.Sleep(100 * time.Millisecond)
+	to := phone.routes[strings.TrimPrefix(home.URL, "http://")]
+	to.mu.Lock()
+	if !to.known || to.near {
+		t.Error("取消请求以后又去试直连")
+	}
+	to.mu.Unlock()
+	if got := post("/failed"); !strings.Contains(got, "蔚来没有回应") {
+		t.Error("服务器自己的错误：", got)
+	}
+	if got := post("/down"); !strings.Contains(got, "cloudflared") || !strings.Contains(phone.status().Problem, "cloudflared") {
+		t.Error("隧道没有连上：", got)
+	}
+	if post("/api"); phone.status().Problem != "" {
+		t.Error("恢复以后还有原来的提示")
+	}
+	if phone.server != nil {
+		t.Error("不应该启动 Tailscale")
+	}
 }

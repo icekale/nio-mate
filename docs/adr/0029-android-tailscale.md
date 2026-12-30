@@ -1,6 +1,6 @@
 # ADR 0029：安卓应用内置 Tailscale
 
-> 状态：Accepted · 日期：2026-12-30 · 修订 [ADR 0026](0026-android-client.md) 第 1、3 条
+> 状态：Accepted · 日期：2026-12-30 · 修订 [ADR 0026](0026-android-client.md) 第 1、3 条 · 另一种方式见 [ADR 0030](0030-cloudflare-tunnel.md)
 
 ## 背景
 

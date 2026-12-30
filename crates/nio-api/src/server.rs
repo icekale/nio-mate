@@ -1,8 +1,9 @@
 use crate::access::{level_for, may_hear, needs_trim, trim, Caller};
 use crate::delivery::{named_by_content, Browser, ASK_FIRST, KEEP};
 use crate::guards::{
-    auth_cookie_header, cookie_header_value, local_request_for_port, login_csp, login_page,
-    may_access, module_csp, page_csp, password_matches, same_origin, tray_csp, AuthFailures, PORT,
+    auth_cookie_header, cookie_header_value, local_request_for_port, login_client, login_csp,
+    login_page, may_access, module_csp, page_csp, password_matches, same_origin, tray_csp,
+    AuthFailures, PORT,
 };
 use crate::session::{is_session_route, Phase, SessionCore};
 use axum::body::{to_bytes, Body};
@@ -331,12 +332,12 @@ async fn handle_request(State(state): State<Arc<AppState>>, request: Request<Bod
     let path = parts.uri.path().to_string();
     let query = parts.uri.query().unwrap_or("").to_string();
     let headers = parts.headers.clone();
-    // Not from a forwarding header: anyone could send a new one with every guess.
-    let client = parts
+    let address = parts
         .extensions
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ConnectInfo(address)| address.ip().to_string())
         .unwrap_or_default();
+    let client = login_client(&address, header_str(&headers, "cf-connecting-ip"));
 
     let web_password = state.core.lock().unwrap().web_password.clone();
     let auth_required = !web_password.trim().is_empty();
