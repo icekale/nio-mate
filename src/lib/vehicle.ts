@@ -87,6 +87,7 @@ export interface VehicleResponse {
       door_status: Record<string, number>;
       tyre_status?: Record<string, number>;
       light_status?: Record<string, number>;
+      mode_status?: Record<string, unknown>;
       key_status?: Record<string, number>;
       special_status?: Record<string, unknown>;
       trip_share_status?: Record<string, number>;

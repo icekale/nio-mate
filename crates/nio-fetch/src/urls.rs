@@ -33,8 +33,8 @@ pub const FIREFLY_USER_AGENT: &str =
 pub const FIREFLY_SIGN_SECRET: Option<&str> = Some("6306b657e9144b33c3b5b809d985a3c6");
 /// The app id the web login issues tokens for; vehicle calls must name it.
 pub const FIREFLY_LOGIN_APP_ID: &str = "1100512";
-/// The read-only part of what Firefly's widget asks for.
-pub const FIREFLY_VEHICLE_FIELDS: [&str; 16] = [
+/// The status sections the Firefly app asks for (26, from a public capture).
+pub const FIREFLY_VEHICLE_FIELDS: [&str; 26] = [
     "offcar_mode_status",
     "special",
     "connection",
@@ -51,6 +51,16 @@ pub const FIREFLY_VEHICLE_FIELDS: [&str; 16] = [
     "maintain",
     "lv_batt",
     "frdg",
+    "remote_operate_status",
+    "key",
+    "mix_auth",
+    "device_status",
+    "mode",
+    "power_swap_order",
+    "trip_share_status",
+    "charge_status_order",
+    "offcar_power_swap_status",
+    "nearby_car_ctrl",
 ];
 pub const VEHICLE_FIELDS: [&str; 17] = [
     "offcar_mode_status",

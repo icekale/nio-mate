@@ -1,8 +1,104 @@
 {
   "result_code": "success",
-  "server_time": 1767000000,
+  "server_time": 1798097080,
   "data": {
-    "vehicle_id": "firefly-veh-1",
+    "hvac_status": {
+      "temperature": 13.5,
+      "outside_temperature": 9.0,
+      "air_conditioner_on": false,
+      "cbn_hi_t_dry_sts": 0,
+      "ccu_max_defrst_sts": 0,
+      "ccu_acmax_lamp_req": 0,
+      "ccu_heatg_max_lamp_req": 0,
+      "sample_time": 1798082137068
+    },
+    "power_swap_order": {
+      "show": false
+    },
+    "light_status": {
+      "head_light_on": 0,
+      "parking_light_le_ri_on": 0,
+      "day_ti_runng_li_sts": 0,
+      "sample_time": 1798082137068
+    },
+    "heating_status": {
+      "sample_time": 1798082129467,
+      "steer_wheel_heat_sts": 0,
+      "seat_heat_frnt_le_sts": 0,
+      "seat_heat_frnt_ri_sts": 0,
+      "seat_vent_frnt_le_sts": 0,
+      "seat_vent_frnt_ri_sts": 0,
+      "btry_warm_up_sts": 0
+    },
+    "position_status": {
+      "longitude": 121.4737,
+      "latitude": 31.2304,
+      "sample_time": 1798082137068
+    },
+    "mode_status": {
+      "id": "00000000000000000000000000000001",
+      "sample_time": 1798082137068
+    },
+    "connection_status": {
+      "connected": true,
+      "cdc_connected": false,
+      "adc_connected": false,
+      "update_time": 1798048329906
+    },
+    "offcar_mode_status": {
+      "pet_mode": 0,
+      "pet_mode_event_time": 946656000000,
+      "power_hold_mode": 0,
+      "power_hold_mode_event_time": 946656000000,
+      "camping_mode": 0,
+      "camping_mode_event_time": 1788618320944,
+      "camping_account_id": 100000001,
+      "defender_mode": 0,
+      "defender_mode_event_time": 1798101468284,
+      "defender_account_id": 100000001,
+      "remote_video": 1,
+      "remote_video_event_time": 1798101477587,
+      "remote_video_acc_id": 100000001,
+      "cpd_mode": 0,
+      "cpd_mode_event_time": 1798082130118,
+      "cpd_mode_ft": 0,
+      "cpd_mode_ft_event_time": 946684800000
+    },
+    "maintain_status": {
+      "maintain_status": 0
+    },
+    "key_status": {
+      "sample_time": 1798082137068
+    },
+    "window_status": {
+      "win_front_left_posn": 0,
+      "win_front_right_posn": 0,
+      "win_rear_left_posn": 0,
+      "win_rear_right_posn": 0,
+      "sun_roof_posn": 0,
+      "mirr_frnt_le_sts": 1,
+      "mirr_frnt_ri_sts": 1,
+      "sample_time": 1798082131046
+    },
+    "exterior_status": {
+      "vehicle_state": 2,
+      "mileage": 11325,
+      "ntester": false,
+      "sample_time": 1798082137068,
+      "comf_ena": 0,
+      "vehl_mode": 4,
+      "remote_park_mode": 0,
+      "prkg_actv_feature": 0,
+      "carwash_mode_sts": 0
+    },
+    "fota_status": {
+      "last_part_no": "V0084419 DC",
+      "last_version": "FY25.G1.1.DC_plfvcb*2.1.0",
+      "current_part_no": "V0084419 DE",
+      "current_version": "FY25.G1.1.DE_xdryhg*2.1.5",
+      "fota_status": 0,
+      "sample_time": 1793995607000
+    },
     "soc_status": {
       "soc": 66.0,
       "charge_state": 0,
@@ -10,53 +106,57 @@
       "charger_type": 1,
       "remaining_range": 277.0,
       "remaining_actual_range": 209.0,
+      "sample_time": 1798082137068,
+      "lock_soc": 100.0,
+      "soc_lock_status": 0,
       "charging_power": 0.0,
-      "sample_time": 1767000000000
-    },
-    "position_status": {
-      "longitude": 121.4737,
-      "latitude": 31.2304,
-      "sample_time": 1767000000000
-    },
-    "exterior_status": {
-      "vehicle_state": 2,
-      "mileage": 1234,
-      "vehl_mode": 4,
-      "sample_time": 1767000000000
-    },
-    "hvac_status": {
-      "temperature": 13.5,
-      "outside_temperature": 9.0,
-      "air_conditioner_on": false,
-      "sample_time": 1767000000000
-    },
-    "door_status": {
-      "door_ajar_front_left_status": 1,
-      "vehicle_lock_status": 1,
-      "sample_time": 1767000000000
-    },
-    "window_status": {
-      "win_front_left_posn": 0,
-      "sample_time": 1767000000000
+      "charging_current": 0.0,
+      "charging_voltage": 0.5,
+      "chrg_req": 0,
+      "pwr_swap_mod_sts": 0,
+      "charging_limit": 100,
+      "max_soc_enable_on_vehl": true,
+      "chrg_phase_disp": 1,
+      "chrgr_plugin_sts": 0,
+      "chrg_eny": 0.0,
+      "estimd_rng_chg_spd": 0,
+      "v2l_dischrg_pwr": 0.0,
+      "v2l_dischrg_voltage": 0.0,
+      "v2l_dischrg_current": 0.0,
+      "v2l_overload_sts": 0,
+      "strt_chrg_ti": 1797997140000,
+      "strt_dischrg_ti": 0,
+      "stp_chrg_ti": 1798000380000,
+      "stp_dischrg_ti": 0,
+      "v2l_dischrg_cns": 0.0,
+      "v2l_dischrg_depth": 0,
+      "v2l_dischrg_estimd_ti": 0,
+      "ac_chrg_max_crrnt_set_sts": 32,
+      "min_dischrg_soc_set_sts": 50,
+      "smt_chrg": 0
     },
     "tyre_status": {
+      "rear_right_wheel_temp": 10,
+      "rear_left_wheel_temp": 10,
+      "front_left_wheel_temp": 10,
+      "front_right_wheel_temp": 10,
+      "sample_time": 1798082137068,
       "front_left_wheel_press_bar": 2.5,
       "front_right_wheel_press_bar": 2.6,
       "rear_left_wheel_press_bar": 2.6,
-      "rear_right_wheel_press_bar": 2.6,
-      "sample_time": 1767000000000
+      "rear_right_wheel_press_bar": 2.6
     },
-    "heating_status": {
-      "steer_wheel_heat_sts": 0,
-      "sample_time": 1767000000000
-    },
-    "connection_status": {
-      "connected": true,
-      "update_time": 1767000000000
-    },
-    "power_swap_order": {
-      "show": false
-    },
-    "special_status": {}
+    "special_status": {},
+    "vehicle_id": "firefly-veh-1",
+    "door_status": {
+      "door_ajar_front_left_status": 1,
+      "door_ajar_front_right_status": 1,
+      "door_ajar_rear_left_status": 1,
+      "door_ajar_rear_right_status": 1,
+      "tailgate_ajar_status": 1,
+      "engine_hood_ajar_status": 1,
+      "vehicle_lock_status": 1,
+      "sample_time": 1798082131046
+    }
   }
 }
