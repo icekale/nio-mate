@@ -99,7 +99,7 @@ pub use energy::{
     SwapSyncResult,
 };
 pub use nio_core::EnergyKind;
-pub use retention::PruneSnapshotsResult;
+pub use retention::{PruneSnapshotsResult, RawSnapshot};
 pub use settings::{
     CapacityChange, CarSettings, CarSettingsPatch, GlobalSettings, GlobalSettingsPatch,
 };

@@ -4,7 +4,7 @@
 
 ## 背景
 
-充电电压、电流和守卫模式等读数只在 `vehicle_snapshots` 的原始 JSON 里。快照 7 天后每天只留一条，90 天后删除，之后无法补回。`positions` 不清理，但没有对应的列。
+充电电压、电流和守卫模式等读数只在 `vehicle_snapshots` 的原始 JSON 里。快照 7 天后每天只留一条，90 天后删除，之后无法补回（[ADR 0031](0031-keep-raw-snapshots.md) 起删除前先归档）。`positions` 不清理，但没有对应的列。
 
 ## 决策
 
