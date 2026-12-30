@@ -43,7 +43,7 @@ pub struct TemperatureDay {
 pub struct TemperatureHistory {
     /// Every sample of the last seven days, oldest first.
     pub samples: Vec<TemperatureSample>,
-    /// Every recorded day, oldest first.
+    /// Every recorded day, oldest first; days without a sample have the weather on the trips.
     pub days: Vec<TemperatureDay>,
 }
 
@@ -84,6 +84,16 @@ impl Store {
             inside.extend(pos.inside_temp.map(|value| (value, weight)));
             soc.extend(pos.soc.map(|value| (value, weight)));
         }
+        let mut weather: BTreeMap<String, Values> = BTreeMap::new();
+        for trip in self.earlier_drives(profile, vehicle_id)? {
+            let day = local_day_key(trip.start_at, SHANGHAI_OFFSET_MS);
+            if let Some(outside) = trip.outside_temp_avg.filter(|_| !days.contains_key(&day)) {
+                let entry = weather.entry(day).or_default();
+                entry.push((outside, trip.duration_min));
+            }
+        }
+        let weather = weather.into_iter();
+        days.extend(weather.map(|(day, outside)| (day, (outside, Vec::new(), Vec::new()))));
         Ok(TemperatureHistory {
             samples: positions
                 .iter()

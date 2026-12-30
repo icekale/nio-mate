@@ -1261,8 +1261,8 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
             let known = cars.clone();
             let env = crate::change::job_env(&env_file);
             cars.retain(|car| !nio_fetch::poll::car_paused(&env, car));
-            let terrain = crate::workspace::place_lookups_on(&env_file);
-            let terrain = terrain.then(|| config.data_dir.join("terrain"));
+            let lookups = crate::workspace::place_lookups_on(&env_file);
+            let terrain = lookups.then(|| config.data_dir.join("terrain"));
             let (data_dir, cancel) = (config.data_dir.join("data"), cancel.clone());
             let slow = slow.clone();
             let round = tokio::task::spawn_blocking(move || {
@@ -1273,10 +1273,19 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
                 rt.block_on(async {
                     let transport = nio_fetch::ReqwestTransport::new().ok()?;
                     let store = Store::open_data_dir(&data_dir).ok()?;
+                    let profile = login.profile.clone();
                     let round = crate::nio_trips::read_trips(
                         &transport, &store, login, &cars, terrain, &slow, &cancel, now,
                     );
-                    Some(round.await)
+                    let next = round.await;
+                    // All trips of a month at once, so that the month is asked for once.
+                    if lookups && next == crate::nio_trips::Next::Later {
+                        crate::weather::read_weather(
+                            &transport, &store, &profile, &cars, &cancel, now,
+                        )
+                        .await;
+                    }
+                    Some(next)
                 })
             });
             let next_at = now_ms()

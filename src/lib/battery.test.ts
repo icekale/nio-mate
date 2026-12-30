@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { batteryChange, chargeHabits, dwellAdvice, rangeAt, realRange, seasonRanges, standingLoss } from "./battery";
+import { batteryChange, chargeHabits, dwellAdvice, rangeAt, realRange, seasonRanges, standingLoss, temperatureRanges } from "./battery";
 import type { DriveRecord, EnergySessionRecord } from "./timeline";
 
 const drive = (km: number, used: number, temperature: number | null) =>
@@ -55,4 +55,11 @@ test("each season of the past year has its own range, the current one first", ()
   const rows = [at(1, 12), at(2, 12), at(12, 12), at(7, 8), at(8, 8), at(7, 8), at(4, 10), at(1, 4, 2025), at(2, 4, 2025), at(2, 4, 2025)];
   const seasons = seasonRanges(rows, Date.UTC(2026, 11, 30));
   assert.deepEqual(seasons.map(row => [row.name, Math.round(row.full), row.samples]), [["冬天", 333, 3], ["夏天", 500, 3]]);
+});
+
+test("the ranges by temperature cover the past year, not older trips or single ones", () => {
+  const now = Date.UTC(2026, 11, 30);
+  const trip = (temperature: number, used: number, daysAgo: number) => ({ ...drive(40, used, temperature), startAt: now - daysAgo * 86_400_000 });
+  const rows = [trip(-3, 10, 1), trip(-1, 10, 2), trip(-4, 10, 340), trip(22, 8, 160), trip(21, 8, 170), trip(24, 8, 180), trip(12, 9, 60), trip(-2, 4, 400), trip(-2, 4, 401)];
+  assert.deepEqual(temperatureRanges(rows, now), [{ from: -5, full: 400, samples: 3 }, { from: 20, full: 500, samples: 3 }]);
 });

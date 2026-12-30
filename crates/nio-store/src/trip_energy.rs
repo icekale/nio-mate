@@ -78,6 +78,16 @@ pub struct Climb {
     pub highest: i64,
 }
 
+/// A trip whose weather is not known yet, with where and when it began and ended.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WeatherTrip {
+    pub id: String,
+    pub start_at: i64,
+    pub end_at: i64,
+    pub start: (f64, f64),
+    pub end: (f64, f64),
+}
+
 /// A trip to open, and what for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WantedTrip {
@@ -129,6 +139,8 @@ pub struct EarlierDrive {
     pub start_lng: Option<f64>,
     pub end_lat: Option<f64>,
     pub end_lng: Option<f64>,
+    /// What the weather archive says, as the car's own reading is gone.
+    pub outside_temp_avg: Option<f64>,
     /// As NIO names the places.
     pub start_address: Option<String>,
     pub end_address: Option<String>,
@@ -487,6 +499,61 @@ impl Store {
         self.write_trip_months(profile, vehicle_id, &saved, now)
     }
 
+    /// The `earlier_drives` that went somewhere; none while the archive is left alone after a failure.
+    pub fn trips_without_weather(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        now: i64,
+    ) -> Result<Vec<WeatherTrip>> {
+        let again = self.trip_months(profile, vehicle_id)?.weather_again_at;
+        if again.is_some_and(|at| now < at) {
+            return Ok(Vec::new());
+        }
+        let trips = self.earlier_drives(profile, vehicle_id)?.into_iter();
+        Ok(trips
+            .filter(|trip| trip.outside_temp_avg.is_none())
+            .filter_map(|trip| {
+                Some(WeatherTrip {
+                    id: trip.id.strip_prefix("nio-")?.to_string(),
+                    start_at: trip.start_at,
+                    end_at: trip.end_at,
+                    start: trip.start_lat.zip(trip.start_lng)?,
+                    end: trip.end_lat.zip(trip.end_lng)?,
+                })
+            })
+            .collect())
+    }
+
+    /// In °C.
+    pub fn save_trip_weather(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        trip_id: &str,
+        outside: f64,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE trip_energy SET outside_temp = ROUND(?4, 1)
+             WHERE profile = ?1 AND vehicle_id = ?2 AND trip_id = ?3",
+            params![profile, vehicle_id, trip_id, outside],
+        )?;
+        Ok(())
+    }
+
+    /// Nothing is asked of the weather archive before `again`.
+    pub fn save_weather_again(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        again: i64,
+        now: i64,
+    ) -> Result<()> {
+        let mut saved = self.trip_months(profile, vehicle_id)?;
+        saved.weather_again_at = Some(again);
+        self.write_trip_months(profile, vehicle_id, &saved, now)
+    }
+
     /// `None` when NIO has no such trip any more: what was read of it before stays, and it is not
     /// opened again.
     pub fn save_trip_reading(
@@ -548,7 +615,8 @@ impl Store {
     /// not move between the drives before and after, one of them has the distance already.
     pub fn earlier_drives(&self, profile: &str, vehicle_id: &str) -> Result<Vec<EarlierDrive>> {
         let mut stmt = self.conn.prepare(
-            "SELECT trip_id, start_at, end_at, distance_km, reading, json_remove(route, '$.line')
+            "SELECT trip_id, start_at, end_at, distance_km, reading, json_remove(route, '$.line'),
+                    outside_temp
              FROM trip_energy AS trip
              WHERE profile = ?1 AND vehicle_id = ?2 AND distance_km > 0 AND NOT EXISTS (
                SELECT 1 FROM drives
@@ -605,6 +673,7 @@ impl Store {
                 start_lng,
                 end_lat,
                 end_lng,
+                outside_temp_avg: row.get(6)?,
                 start_address: route.as_ref().and_then(|route| route.from.clone()),
                 end_address: route.and_then(|route| route.to),
                 start_place: None,
@@ -643,6 +712,8 @@ struct TripMonths {
     first_install: Option<i64>,
     /// When the land could not be read.
     terrain_failed_at: Option<i64>,
+    /// When the weather archive may be asked again.
+    weather_again_at: Option<i64>,
     /// When everything NIO has about the car had been read for the first time.
     imported_at: Option<i64>,
 }

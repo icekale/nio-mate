@@ -280,6 +280,14 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 数据是地面的高度，不是路面的：0.7 公里以内的低谷当作桥填平；再按附近 1 公里的最高车速限制坡度（80 km/h 以上 3%，60 以上 4%，40 以上 6%，其余 8%），地面比这样的路高出 10 米以上的一段当作隧道，两端连成直线。10 米以下的起伏不计。这些数值用山区高速的真实行程试出来，让爬升和同一段的耗电最吻合。
 - 数据来源须注明：produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
 
+### 3.7.8 以前行程的气温（crates/nio-mated/src/weather.rs）
+
+- Open-Meteo 的历史天气，不需要登录：GET `https://archive-api.open-meteo.com/v1/archive`，参数 `latitude`、`longitude`（保留一位小数，约 10 公里）、`start_date`、`end_date`（总是整个月，当月到今天为止）、`hourly=temperature_2m`、`timezone=GMT`。返回 `hourly.temperature_2m[]`，每小时一个数，单位 °C，没有数据时为 `null`。不含账号、车辆、行程和准确位置。`NIO_PLACE_NAMES=0` 时不查询。
+- 只查本应用没有记录到、已经读到路线的行程，取出发地出发时和目的地到达时最接近整点的平均。等所有行程都读完才开始，每个地区每个月只问一次；三辆车约三年的行程共 277 次，约 5 分钟。每次之间停 0.3 秒（免费额度为每分钟 600 次、每天 10,000 次，仅限非商业使用）。
+- 请求失败时一小时后再试，没有数据时一天后再试；400（没有这个地点或日期）当作没有数据。查到的存进 `trip_energy` 的 `outside_temp`，不再查询。
+- 与车上的读数比较（只有 2026-12-26 至 30 日，三辆车 39 段行程）：车上中位高 1.9 °C，三分之二相差 3 °C 以内。所以同一天有车辆采样时不用天气数据。
+- 数据来源须注明：Weather data by Open-Meteo.com（CC BY 4.0）。
+
 ### 3.8 库存监控（scripts/stock-watch.ts）
 
 - 默认商品：`DEFAULT_TARGETS` 中 `swap`（换电券）与 `drive`（驾享券），链接均为 `https://vtravel.link2shops.com/yiyuan/#/detail?activityId=...&goodsId=...&channelId=73b34182aaed4559b56e5504801f557b&platformTp=T0098|T0099`；`NIO_STOCK_WATCH_URL` 可覆盖 `swap` 链接。

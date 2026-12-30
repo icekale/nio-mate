@@ -200,6 +200,7 @@ fn migrate(conn: &Connection) -> Result<()> {
         ("geofence_rules", "notify", "INTEGER NOT NULL DEFAULT 0"),
         ("positions", "details", "TEXT"),
         ("trip_energy", "route", "TEXT"),
+        ("trip_energy", "outside_temp", "REAL"),
     ] {
         let known = "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2";
         let missing =
