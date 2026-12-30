@@ -111,6 +111,11 @@ pub(crate) async fn read_trips(
             }
         }
     }
+    if nio {
+        for car in &shown {
+            crate::assisted_driving::read_use(&mut reader, store, &profile, car, now).await;
+        }
+    }
     open_trips(&mut reader, store, &profile, &shown, now).await;
     let mut more = false;
     if let Some(dir) = terrain {
@@ -620,7 +625,11 @@ impl<T: Transport> Reader<'_, T> {
     }
 
     /// Keeps the list as well.
-    async fn month_trips(&mut self, car: &str, month: &str) -> Result<Vec<ListedTrip>, Stop> {
+    pub(crate) async fn month_trips(
+        &mut self,
+        car: &str,
+        month: &str,
+    ) -> Result<Vec<ListedTrip>, Stop> {
         let key = (car.to_string(), month.to_string());
         if let Some(trips) = self.trips.get(&key) {
             return Ok(trips.clone());
@@ -648,7 +657,7 @@ impl<T: Transport> Reader<'_, T> {
     }
 
     /// One trip; what was measured on it is kept.
-    async fn open(&mut self, car: &str, id: &str) -> Result<Option<Value>, Stop> {
+    pub(crate) async fn open(&mut self, car: &str, id: &str) -> Result<Option<Value>, Stop> {
         let path = format!("{car}/journey_merge/{id}");
         let found = self.get(&path, None).await?;
         let reading = found.as_ref().map(energy_of);
@@ -1015,6 +1024,7 @@ mod tests {
                     json!({"detail": (0..200).map(trip).collect::<Vec<_>>()})
                 }
                 "month_journeys" | "month_detail" => return refused("invalid_param"),
+                "achievement" | "detail" | "query_statistic" | "query_last_range" => json!({}),
                 // One that NIO cannot show does not hold up the others.
                 "t150" => return refused("internal_error"),
                 _ => {

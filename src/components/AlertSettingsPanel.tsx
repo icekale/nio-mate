@@ -11,6 +11,7 @@ const KINDS = [
   { id: "guard", label: "守卫模式告警", hint: "只有次数，录像要在蔚来 APP 里看" },
   { id: "place", label: "到达和离开围栏", hint: "还要在「地理围栏」里为每个地点打开" },
   { id: "milestone", label: "每满 1 万公里" },
+  { id: "streak", label: "NOP+ 打卡", hint: "已经连续 2 天以上、今天开了车还没用时，傍晚提醒一次" },
   { id: "stock", label: "库存提醒", hint: "只在 Mac 应用发送" },
   { id: "monthly", label: "每月用车月报", hint: "每月 1 日上午 9 点后发送上个月的里程、补能和花费" },
   { id: "rewards", label: "签到与福利结果", hint: "只推送到手机，Mac 应用不弹通知" },

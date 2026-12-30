@@ -6,6 +6,7 @@ use rusqlite::params;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+use crate::assisted_driving::AssistedDriving;
 use crate::fixed_costs::FixedCosts;
 use crate::fuel_prices::FuelPrice;
 use crate::maintenance::MaintenanceRecord;
@@ -108,6 +109,8 @@ pub struct VehicleStatistics {
     pub fixed_costs: FixedCosts,
     /// What petrol cost where the car drives.
     pub fuel_price: FuelPrice,
+    /// Empty until NIO has told.
+    pub assisted_driving: Option<AssistedDriving>,
 }
 
 /// Drives added up.
@@ -393,6 +396,7 @@ impl Store {
         let chosen = fixed_costs.fuel.as_ref();
         let chosen = chosen.and_then(|fuel| fuel.province.as_deref());
         let fuel_price = self.fuel_price(profile, vehicle_id, chosen)?;
+        let assisted = self.assisted_driving(profile, vehicle_id)?;
         Ok(VehicleStatistics {
             recorded_since: self.recorded_since(profile, vehicle_id)?,
             charges_since: self.charges_since(profile, vehicle_id)?,
@@ -402,6 +406,7 @@ impl Store {
             maintenance,
             fixed_costs,
             fuel_price,
+            assisted_driving: Some(assisted).filter(|saved| saved.checked_at > 0),
         })
     }
 }

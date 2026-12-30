@@ -5,6 +5,11 @@
     <string name="connect_note">手机上显示的是 Docker 版的数据。需要先在 NAS 或常开的主机上部署 Docker 版，并设置访问密码。</string>
     <string name="address">服务器地址</string>
     <string name="address_example">192.168.1.10:17861</string>
+    <string name="find">在局域网里查找</string>
+    <string name="finding">正在查找…</string>
+    <string name="found">已找到服务器，请输入访问密码。</string>
+    <string name="found_many">选择服务器</string>
+    <string name="found_none">没有找到。请确认手机连着家里的 Wi-Fi，服务器设置了访问密码，端口是 17861。也可以自己填写地址。</string>
     <string name="password">访问密码</string>
     <string name="connect">连接</string>
     <string name="connecting">正在连接…</string>
