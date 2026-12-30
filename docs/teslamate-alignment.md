@@ -163,7 +163,7 @@ TeslaMate 依赖 1Hz streaming；NIO API 是签名 URL + 轮询（当前最短 1
 | MQTT、Home Assistant | 见 ADR 0017、0022 |
 
 - 推迟：快充曲线汇总和充电热力图，等记录到足够的快充再做。
-- 蔚来不提供：逐秒的车速和功率、以前的气温、以前充电的准确地点和花费。
+- 蔚来不提供：逐秒的车速和功率、以前的气温（改用当地的历史天气，见 [ADR 0031](adr/0031-earlier-weather.md)）、以前充电的准确地点和花费。
 - 不做：Grafana、PostgreSQL、TeslaFi 导入。部署变重，也不带来新数据。
 
 读数怎样变成结论：

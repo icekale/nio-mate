@@ -28,7 +28,7 @@ export async function getJson<T>(path: string, key: string): Promise<T> {
 export interface RealRange {
   full: number;
   samples: number;
-  /** 按车外温度每 5 °C 一档，冷的在前；以前的行程没有气温，不算在里面 */
+  /** 按车外温度每 5 °C 一档，冷的在前；没有气温的行程不算在里面 */
   temperatures: Array<{ from: number; full: number; samples: number }>;
 }
 
@@ -45,6 +45,10 @@ export function seasonRanges(drives: DriveRecord[], now: number): Array<{ name: 
     return range ? [{ name: SEASONS[season], full: range.full, samples: range.samples }] : [];
   });
 }
+
+/** 近一年每档气温的满电续航，冷的在前；不到 3 次行程的不列。更早的换过电池、开法也不同，混在一起会偏 */
+export const temperatureRanges = (drives: DriveRecord[], now: number): RealRange["temperatures"] =>
+  realRange(drives.filter(drive => drive.startAt >= now - YEAR))?.temperatures.filter(row => row.samples >= 3) ?? [];
 
 /** 按实际行驶里程和电量下降推算的满电续航；样本太少时为 null */
 export function realRange(drives: DriveRecord[]): RealRange | null {

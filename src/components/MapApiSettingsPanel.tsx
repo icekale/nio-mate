@@ -86,7 +86,7 @@ export function MapApiSettingsPanel() {
             <label className="row checkin-switch">
               <input type="checkbox" role="switch" checked={draft.NIO_PLACE_NAMES !== "0"} disabled={loading || saving}
                 onChange={(e) => setDraft({ ...draft, NIO_PLACE_NAMES: e.target.checked ? "1" : "0" })} />
-              自动查询停车地点的地名、换电站的位置和行程的海拔（停车坐标会发送给上面的地名服务，围栏内和行驶途中的不发送；换电站只把站名发送给蔚来充电地图；海拔在本机计算，只下载途经地区的地形数据，每块约 100 公里见方，不发送路线）
+              自动查询停车地点的地名、换电站的位置、行程的海拔和以前行程的气温（停车坐标会发送给上面的地名服务，围栏内和行驶途中的不发送；换电站只把站名发送给蔚来充电地图；海拔在本机计算，只下载途经地区的地形数据，每块约 100 公里见方，不发送路线；气温向 Open-Meteo 查询，只发送约 10 公里精度的起终点位置和月份）
             </label>
             <div className="row">
               <button type="submit" className="btn primary" disabled={saving}>

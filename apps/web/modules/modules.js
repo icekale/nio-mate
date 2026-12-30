@@ -1804,6 +1804,7 @@ async function renderDrivesPage(ctx, reset) {
     }
     const rows = [...(placeOf(drive, 'start') || placeOf(drive, 'end') ? [['起点', placeOf(drive, 'start') || '—'], ['终点', placeOf(drive, 'end') || '—']] : []),
       ...(drive.category ? [['分类', drive.category]] : []),
+      ...(finiteNumber(drive.outsideTempAvg) === null ? [] : [['车外', formatNumber(drive.outsideTempAvg, 1) + ' °C（当地天气，来自 Open-Meteo）']]),
       ...(finiteNumber(drive.startSoc) === null || finiteNumber(drive.endSoc) === null ? [] : [['电量变化', formatSocPair(drive.startSoc, drive.endSoc)]]),
       ...measuredRows(drive.measured)];
     if (rows.length) detailEl.append(make('h4', { text: '行程信息' }), makeKv(rows));

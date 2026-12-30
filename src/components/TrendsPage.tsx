@@ -33,7 +33,10 @@ const money = (value: number) => `¥${number(value)}`;
 const energy = (value: number | null) => value === null ? "—" : `${number(value, 1)} kWh`;
 const dayName = (day: string) => `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
 const reading = (value: number | null | undefined, key: Reading) => value == null ? "—" : `${number(value, 1)}${UNITS[key]}`;
-const lowHigh = (day: SampleDay | undefined, key: Reading) => day?.[key] ? `${reading(day[key]!.low, key)} 至 ${reading(day[key]!.high, key)}` : "—";
+const lowHigh = (day: SampleDay | undefined, key: Reading) => {
+  const span = day?.[key];
+  return !span ? "—" : span.low === span.high ? reading(span.low, key) : `${reading(span.low, key)} 至 ${reading(span.high, key)}`;
+};
 
 const load = async () => {
   const [statistics, samples, tyres] = await Promise.all([
@@ -115,7 +118,9 @@ export function TrendsPage({ stamp }: { stamp: unknown }) {
   const labels = buckets.map(row => row.label);
   const ticks = buckets.map(row => row.tick);
   const first = buckets[0].first;
-  const recorded = samples.days[0]?.day;
+  // 更早的日子只有当地天气
+  const recorded = samples.days.find(row => row.soc || row.inside)?.day;
+  const byWeather = !!recorded && samples.days[0].day < recorded;
   const partly = !!stats.chargesSince && first < stats.chargesSince && stats.days.some(row => row.driveDistanceKm > 0 && row.day >= first && row.day < stats.chargesSince!);
   const sampled = samples.days.filter(row => inPeriod(row.day, { first, last: today }));
   return <div className="statistics trends">
@@ -126,7 +131,8 @@ export function TrendsPage({ stamp }: { stamp: unknown }) {
     <div className="stat-notes">
       <ImportCard brief />
       {partly && <p className="stat-note">{dayName(stats.chargesSince!)}以前的充电不全。</p>}
-      {recorded && first < recorded && <p className="stat-note">电量和温度从 {dayName(recorded)}开始记录，更早的蔚来没有保存。</p>}
+      {recorded && first < recorded && <p className="stat-note">电量和{byWeather ? "车内" : ""}温度从 {dayName(recorded)}开始记录，更早的蔚来没有保存。
+        {byWeather && <>更早的车外温度是开车那几天出发地和目的地的当地天气，数据来自 <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>。</>}</p>}
     </div>
     <div className="stat-charts">
       <ColumnChart title="里程" labels={labels} ticks={ticks} format={km} series={[{ name: range === "12" ? "这一年" : "里程", tone: "drive", values: buckets.map(row => row.km) }]}
