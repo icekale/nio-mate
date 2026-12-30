@@ -93,7 +93,7 @@ fn num(value: Option<&Value>) -> Option<f64> {
     value.and_then(Value::as_f64).filter(|v| v.is_finite())
 }
 
-const RVS_FIELD_MAP: [(&str, &str); 23] = [
+const RVS_FIELD_MAP: [(&str, &str); 24] = [
     ("soc", "soc_status"),
     ("position", "position_status"),
     ("exterior", "exterior_status"),
@@ -105,6 +105,7 @@ const RVS_FIELD_MAP: [(&str, &str); 23] = [
     ("maintain", "maintain_status"),
     ("fota", "fota_status"),
     ("offcar_mode_status", "offcar_mode_status"),
+    ("mode", "mode_status"),
     ("tyre", "tyre_status"),
     ("lv_batt", "lv_batt_status"),
     ("device_status", "device_status"),
@@ -353,6 +354,36 @@ mod tests {
         assert_eq!(snapshot.mileage, 1234.5);
         assert_eq!(snapshot.vehicle_state, Some(2.0));
         assert!(matches_vehicle(&normalized, "onvo-veh-1", true));
+    }
+
+    #[test]
+    fn firefly_status_without_a_status_block_is_understood() {
+        let payload: Value =
+            serde_json::from_str(include_str!("../../../fixtures/firefly/status.json")).unwrap();
+        let normalized = normalize_rvs_payload(&payload);
+        let status = &normalized["data"]["status"];
+        assert_eq!(status["tyre_status"]["front_left_wheel_press_bar"], 2.5);
+        assert_eq!(status["window_status"]["win_front_left_posn"], 0);
+
+        assert_eq!(
+            status["mode_status"]["id"],
+            "00000000000000000000000000000001"
+        );
+        assert_eq!(status["light_status"]["head_light_on"], 0);
+        assert_eq!(status["tyre_status"]["front_left_wheel_temp"], 10);
+        assert_eq!(status["window_status"]["sun_roof_posn"], 0);
+        assert_eq!(status["fota_status"]["fota_status"], 0);
+        assert_eq!(status["maintain_status"]["maintain_status"], 0);
+        assert_eq!(status["hvac_status"]["air_conditioner_on"], false);
+        assert_eq!(status["heating_status"]["seat_heat_frnt_le_sts"], 0);
+        assert_eq!(status["offcar_mode_status"]["camping_mode"], 0);
+
+        let snapshot = snapshot_from_payload(&normalized).unwrap();
+        assert_eq!(snapshot.ts, 1_798_082_137_068);
+        assert_eq!((snapshot.soc, snapshot.range), (66.0, 277.0));
+        assert_eq!(snapshot.actual_range, 209.0);
+        assert_eq!(snapshot.mileage, 11325.0);
+        assert!(matches_vehicle(&normalized, "firefly-veh-1", true));
     }
 
     #[test]

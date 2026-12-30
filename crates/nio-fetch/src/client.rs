@@ -1,7 +1,10 @@
 use crate::errors::{classify_session_response, NioError, NioErrorKind};
-use crate::urls::{signed_onvo_get, signed_vehicle_get, APP_VERSION, ONVO_USER_AGENT};
+use crate::urls::{
+    signed_firefly_get, signed_onvo_get, signed_vehicle_get, APP_VERSION, FIREFLY_USER_AGENT,
+    ONVO_USER_AGENT,
+};
 use crate::whitelist::{allowed_route, RouteKind};
-use nio_auth::{SavedLogin, SessionMachine, WebLogin};
+use nio_auth::{Brand, SavedLogin, SessionMachine, WebLogin};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -123,15 +126,27 @@ impl<T: Transport> SessionClient<'_, T> {
             "Authorization".to_string(),
             format!("Bearer {}", login.token),
         );
-        let target = if route == RouteKind::Vehicle && login.brand == nio_auth::Brand::Onvo {
+        let (token, device) = (&login.token, &login.device_id);
+        let own_app = match login.brand {
+            _ if route != RouteKind::Vehicle => None,
+            Brand::Nio => None,
+            Brand::Onvo => Some((
+                ONVO_USER_AGENT,
+                signed_onvo_get(input, token, device, now_ms),
+            )),
+            Brand::Firefly => Some((
+                FIREFLY_USER_AGENT,
+                signed_firefly_get(input, token, device, now_ms),
+            )),
+        };
+        let target = if let Some((user_agent, signed)) = own_app {
             out.insert(
                 "Accept".to_string(),
                 "application/json,text/json,text/plain".to_string(),
             );
             out.insert("Accept-Language".to_string(), "zh-CN".to_string());
-            out.insert("User-Agent".to_string(), ONVO_USER_AGENT.to_string());
-            signed_onvo_get(input, &login.token, &login.device_id, now_ms)
-                .map_err(NioError::generic)?
+            out.insert("User-Agent".to_string(), user_agent.to_string());
+            signed.map_err(NioError::generic)?
         } else if route == RouteKind::Vehicle {
             out.insert(
                 "Accept".to_string(),

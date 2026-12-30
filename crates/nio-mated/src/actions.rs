@@ -8,7 +8,8 @@ use nio_auth::{
 use nio_fetch::client::SessionClient;
 use nio_fetch::errors::{NioError, NioErrorKind};
 use nio_fetch::{
-    discover_vehicles_from_payload, onvo_car_list_url, ReqwestTransport, CAR_LIST_URL,
+    discover_vehicles_from_payload, firefly_car_list_url, onvo_car_list_url, ReqwestTransport,
+    CAR_LIST_URL,
 };
 use nio_store::{CarSettingsPatch, Store};
 use serde_json::{json, Value};
@@ -90,9 +91,10 @@ fn finish(state: &Arc<AppState>, notice: &str) {
 
 /// ONVO cars have a 60 kWh standard pack or an 85 kWh long-range pack. Until the owner
 /// enters a capacity, drives and charges need a sensible starting point: L80/L90 are 85 kWh,
-/// L60 defaults to 60 kWh. A setting the owner has saved is never overwritten.
-fn ensure_onvo_capacity(data_dir: &std::path::Path, account: &SavedAccount) {
-    if account.login.brand != nio_auth::Brand::Onvo {
+/// L60 defaults to 60 kWh. Firefly launched with 42.1 kWh; its later 60 kWh pack cannot be told
+/// apart here. A setting the owner has saved is never overwritten.
+fn ensure_default_capacity(data_dir: &std::path::Path, account: &SavedAccount) {
+    if account.login.brand == nio_auth::Brand::Nio {
         return;
     }
     let Some(vehicle_id) = account.login.vehicle_id.as_deref() else {
@@ -102,6 +104,7 @@ fn ensure_onvo_capacity(data_dir: &std::path::Path, account: &SavedAccount) {
         return;
     };
     let kwh = match car.model.as_deref() {
+        _ if account.login.brand == nio_auth::Brand::Firefly => 42.1,
         Some("L80") | Some("L90") => 85.0,
         _ => 60.0,
     };
@@ -149,6 +152,9 @@ async fn verify_and_select(state: &Arc<AppState>, selection: Option<&str>) -> Re
         nio_auth::Brand::Onvo => onvo_car_list_url(&login.user_id)
             .map_err(|e| NioError::generic(e.to_string()))?
             .to_string(),
+        nio_auth::Brand::Firefly => firefly_car_list_url(&login.user_id)
+            .map_err(|e| NioError::generic(e.to_string()))?
+            .to_string(),
     };
     let (response, payload) = client
         .fetch(&car_list_url, "GET", &BTreeMap::new(), None, &mut renewer)
@@ -180,7 +186,7 @@ async fn verify_and_select(state: &Arc<AppState>, selection: Option<&str>) -> Re
             .persist(Some(account.clone()))
             .map_err(NioError::generic)?;
         drop(core);
-        ensure_onvo_capacity(&state.data_dir, &account);
+        ensure_default_capacity(&state.data_dir, &account);
     }
     Ok(())
 }
@@ -327,6 +333,7 @@ async fn log_in(config: &DaemonConfig, input: &Value) -> Result<WebLogin, String
     let client = LoginClient::new(&config.login_gateway)?.with_brand(config.brand);
     let blackbox = match config.brand {
         nio_auth::Brand::Onvo => "alpshb001".to_string(),
+        nio_auth::Brand::Firefly => "fyhb001".to_string(),
         // 每次登录现取一枚纯算指纹；取不到不阻断登录（与 Web 端空指纹容错一致）。
         nio_auth::Brand::Nio => match client.fresh_login_blackbox(&config.data_dir).await {
             Ok(value) => value,
@@ -477,19 +484,21 @@ mod tests {
     }
 
     #[test]
-    fn onvo_capacity_defaults_by_model_without_overwriting_saved_values() {
+    fn capacity_defaults_by_model_without_overwriting_saved_values() {
         let root = std::env::temp_dir().join(format!("nio-onvo-cap-{}", nio_auth::random_uuid()));
-        ensure_onvo_capacity(&root, &account(Brand::Onvo, "L90"));
+        ensure_default_capacity(&root, &account(Brand::Onvo, "L90"));
         assert_eq!(read_usable(&root), Some(85.0));
-        ensure_onvo_capacity(&root, &account(Brand::Onvo, "L60"));
+        ensure_default_capacity(&root, &account(Brand::Onvo, "L60"));
         assert_eq!(read_usable(&root), Some(85.0), "已有设置不能被覆盖");
 
         let root2 = std::env::temp_dir().join(format!("nio-onvo-cap-{}", nio_auth::random_uuid()));
-        ensure_onvo_capacity(&root2, &account(Brand::Onvo, "L60"));
+        ensure_default_capacity(&root2, &account(Brand::Onvo, "L60"));
         assert_eq!(read_usable(&root2), Some(60.0));
 
         let root3 = std::env::temp_dir().join(format!("nio-onvo-cap-{}", nio_auth::random_uuid()));
-        ensure_onvo_capacity(&root3, &account(Brand::Nio, "ES6"));
+        ensure_default_capacity(&root3, &account(Brand::Nio, "ES6"));
         assert_eq!(read_usable(&root3), None);
+        ensure_default_capacity(&root3, &account(Brand::Firefly, "Firefly"));
+        assert_eq!(read_usable(&root3), Some(42.1));
     }
 }

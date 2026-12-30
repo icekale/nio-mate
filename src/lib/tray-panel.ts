@@ -1,3 +1,4 @@
+import type { Brand } from "../../apps/web/nav.js";
 import { chargeEnd } from "../../apps/web/modules/core.js";
 import { vehicleStateLabel, type VehicleResponse } from "./vehicle";
 import { vehicleIssues } from "./vehicle-issues";
@@ -42,7 +43,7 @@ export interface TrayDashboard {
     carModel: string | null;
     cars: TrayDashboardCar[];
     vehicleId: string | null;
-    brand?: "nio" | "onvo";
+    brand?: Brand;
   };
   /** 连接的服务器版本较旧时没有 */
   cars?: TrayCarReading[];

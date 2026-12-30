@@ -13,6 +13,7 @@ const FIELD_MAP: Record<string, string> = {
   maintain: "maintain_status",
   fota: "fota_status",
   offcar_mode_status: "offcar_mode_status",
+  mode: "mode_status",
   tyre: "tyre_status",
   lv_batt: "lv_batt_status",
   device_status: "device_status",

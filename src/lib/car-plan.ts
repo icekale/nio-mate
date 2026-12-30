@@ -1,9 +1,9 @@
 import { localFetch, workspaceKey } from "./local-api";
 
-/** 车型代号，如 ES9、ET5T；没有单独的车型时从名称里找 */
+/** 车型代号，如 ES9、ET5T、L90；没有单独的车型时从名称里找 */
 export function modelCode(car?: { model?: string; name?: string }): string | undefined {
   return [car?.model, car?.name].map(label =>
-    label?.toUpperCase().replace(/\s/g, "").replace("TOURING", "T").match(/E[SCT]\dT?/)?.[0]).find(Boolean);
+    label?.toUpperCase().replace(/\s/g, "").replace("TOURING", "T").match(/E[SCT]\dT?|L[689]0/)?.[0]).find(Boolean);
 }
 
 /** 当前车辆的车型；读不到时为 undefined，按默认车型画 */
@@ -29,6 +29,9 @@ const SHAPES: Record<string, number[]> = {
   ET5T: [4790, 1960, 2888, .176, .265, .425, .540, .750, .905, .965, .04],
   ET7: [5101, 1987, 3060, .178, .270, .420, .530, .750, .785, .930, 0],
   ET9: [5325, 2017, 3250, .175, .245, .400, .530, .740, .800, .940, .06],
+  L60: [4828, 1930, 2950, .185, .240, .410, .535, .745, .800, .945, .04],
+  L80: [5145, 1998, 3110, .180, .262, .400, .525, .735, .925, .970, .13],
+  L90: [5145, 1998, 3110, .180, .262, .400, .525, .735, .925, .970, .13],
 };
 const SCALE = 0.0985;
 

@@ -1,6 +1,6 @@
 import { chargeEnd, socText } from './modules/core.js';
 const get = id => document.getElementById(id);
-const models = new Set(['EC6', 'EC7', 'ES6', 'ES8', 'ES9', 'ET5', 'ET5T', 'ET7', 'ET9']);
+const models = new Set(['EC6', 'EC7', 'ES6', 'ES8', 'ES9', 'ET5', 'ET5T', 'ET7', 'ET9', 'L60', 'L80', 'L90']);
 const positions = ['左前', '右前', '左后', '右后'];
 const driving = ['状态未知', '行驶中', '已驻车', '充电中', '换电中'];
 const charging = ['未充电', '充电中', '充电完成', '充电故障'];

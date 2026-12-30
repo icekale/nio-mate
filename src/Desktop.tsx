@@ -11,7 +11,7 @@ import { ModulePage } from "./components/ModulePage";
 import { ServerConnection } from "./components/ServerConnection";
 import { refreshActions, refreshTarget, Workspace } from "./Workspace";
 import { chargeEnd, socText } from "../apps/web/modules/core.js";
-import { modulePages, navGroupsFor, pageAllowed, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
+import { brandOf, modulePages, navGroupsFor, pageAllowed, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
 import "./workspace.css";
 import "./desktop.css";
 
@@ -193,7 +193,7 @@ export default function Desktop() {
     catch { setPendingCar(null); setError("车辆切换失败，请在蔚来账号中重新读取车辆。"); }
     finally { setBusy(false); }
   };
-  const brand = account?.brand === "onvo" ? "onvo" : "nio";
+  const brand = brandOf(account?.brand);
   const groups = navGroupsFor(brand);
   const group = groups.find(item => item.pages.includes(page)) ?? groups[0];
   const tabs = group.pages;

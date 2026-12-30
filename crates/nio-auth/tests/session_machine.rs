@@ -196,3 +196,16 @@ fn docker_and_electron_stores_round_trip_and_remove() {
     assert!(reopened.read().unwrap().is_none());
     std::fs::remove_dir_all(base).unwrap();
 }
+
+#[test]
+fn brand_is_saved_by_name_and_older_logins_stay_nio() {
+    let mut saved = SessionMachine::new().connect(&login(), 1_000_000);
+    saved.brand = Brand::Firefly;
+    let mut json = serde_json::to_value(&saved).unwrap();
+    assert_eq!(json["brand"], "firefly");
+    let read: SavedLogin = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(read.brand, Brand::Firefly);
+    json.as_object_mut().unwrap().remove("brand");
+    let older: SavedLogin = serde_json::from_value(json).unwrap();
+    assert_eq!(older.brand, Brand::Nio);
+}
