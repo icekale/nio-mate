@@ -15,7 +15,7 @@ pub const ONVO_SIGN_SECRET: &str = "f7C1a44ebddd2bf6f26Ec5cdfd40ca4e";
 pub const ONVO_LOGIN_APP_ID: &str = "1100173";
 pub const ONVO_USER_AGENT: &str =
     "NioApp/2.11.1 Dalvik/2.1.0 (Linux; U; Android 16; PJD110 Build/BP2A.250605.015)";
-/// Read-only fields ONVO's app asks for; tyre and window are not in its selection.
+/// Read-only fields ONVO's app asks for, known to be answered (#181).
 pub const ONVO_VEHICLE_FIELDS: [&str; 8] = [
     "offcar_mode_status",
     "special",
@@ -25,6 +25,27 @@ pub const ONVO_VEHICLE_FIELDS: [&str; 8] = [
     "soc",
     "hvac",
     "door",
+];
+/// The rest of the 24 fields ONVO's own app (2.11.1, `StatusField`) asks for on every poll, so the
+/// tyres, windows, heating, low-voltage battery and more come back too. Not yet confirmed with an
+/// ONVO car.
+pub const ONVO_EXTRA_FIELDS: [&str; 16] = [
+    "light",
+    "window",
+    "fota",
+    "maintain",
+    "heating",
+    "mix_auth",
+    "tyre",
+    "remote_operate_status",
+    "frdg",
+    "nearby_car_ctrl",
+    "key",
+    "trip_share_status",
+    "offcar_power_swap_status",
+    "power_swap_order",
+    "charge_status_order",
+    "lv_batt",
 ];
 
 /** Firefly (萤火虫) app: its own app id, SHA-256 signing and secret. */
@@ -138,6 +159,19 @@ pub fn vehicle_warnings_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
     Ok(url)
 }
 
+/// ONVO's warnings the car shows right now, the same list the ONVO app reads.
+pub fn onvo_vehicle_warnings_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
+    let mut url = Url::parse("https://icar.onvo.cn/api/1/vehicle/")?;
+    if let Ok(mut path) = url.path_segments_mut() {
+        path.pop_if_empty().extend([vehicle_id, "alarm_for_app"]);
+    }
+    url.query_pairs_mut()
+        .append_pair("field", "wti_alarm")
+        .append_pair("origin_app_id", ONVO_LOGIN_APP_ID)
+        .append_pair("token_app_id", ONVO_LOGIN_APP_ID);
+    Ok(url)
+}
+
 /// The batteries a swap station holds for one car, and who is waiting there.
 pub fn station_batteries_url(station: &str, vehicle_id: &str) -> Result<Url, url::ParseError> {
     let mut url = Url::parse("https://app.nio.com/app/api/pe/v2/power/swap/battery-list")?;
@@ -182,8 +216,13 @@ fn car_list_url(origin: &str, account_id: &str) -> Result<Url, url::ParseError> 
     Ok(url)
 }
 
-pub fn onvo_vehicle_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
-    status_url("https://icar.onvo.cn", vehicle_id, &ONVO_VEHICLE_FIELDS)
+/// `extras` asks for the tyres and windows as well.
+pub fn onvo_vehicle_url(vehicle_id: &str, extras: bool) -> Result<Url, url::ParseError> {
+    let mut fields = ONVO_VEHICLE_FIELDS.to_vec();
+    if extras {
+        fields.extend(ONVO_EXTRA_FIELDS);
+    }
+    status_url("https://icar.onvo.cn", vehicle_id, &fields)
 }
 
 pub fn firefly_vehicle_url(vehicle_id: &str) -> Result<Url, url::ParseError> {

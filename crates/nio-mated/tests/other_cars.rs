@@ -120,6 +120,116 @@ async fn another_car_is_stored_and_reported_without_touching_the_selected_one() 
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// Answers like ONVO: `Some` body for a request with the extra fields, `None` turns that request
+/// down. The warnings request is answered apart.
+struct Onvo {
+    with_tyres: Option<Value>,
+    asked_for_tyres: Mutex<Vec<bool>>,
+    asked_fields: Mutex<Vec<String>>,
+    warnings: Mutex<usize>,
+}
+
+impl Transport for Onvo {
+    async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+        let body = if request.url.path().ends_with("/alarm_for_app") {
+            *self.warnings.lock().unwrap() += 1;
+            json!({
+                "result_code": "success",
+                "data": {"wti_alarm": [{"wti_code": "WTIL-158", "wti_info": {"app_display": "左前轮胎压力低"}}]}
+            })
+            .to_string()
+        } else {
+            let fields: Vec<String> = request
+                .url
+                .query_pairs()
+                .filter(|(key, _)| key == "field")
+                .map(|(_, value)| value.into_owned())
+                .collect();
+            let tyres = fields.iter().any(|field| field == "tyre");
+            self.asked_for_tyres.lock().unwrap().push(tyres);
+            self.asked_fields.lock().unwrap().push(fields.join(","));
+            let known = include_str!("../../../fixtures/onvo/status.json");
+            match (tyres, &self.with_tyres) {
+                (false, _) => known.to_string(),
+                (true, Some(body)) => body.to_string(),
+                (true, None) => json!({"result_code": "invalid_param"}).to_string(),
+            }
+        };
+        Ok(HttpResponse {
+            status: 200,
+            body: body.into_bytes(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn an_onvo_car_shows_its_tyres_or_at_least_what_it_showed_before() {
+    let mut full: Value =
+        serde_json::from_str(include_str!("../../../fixtures/onvo/status.json")).unwrap();
+    full["data"]["status"]["tyre_status"] = json!({"front_left_wheel_press_bar": 2.5});
+    for (with_tyres, with_tyres_none, pressure, asked, warnings) in [
+        (Some(full), false, json!(2.5), vec![true, true], 2usize),
+        // Turned down once, the next poll leaves the extra fields out.
+        (None, true, Value::Null, vec![true, false, false], 2),
+    ] {
+        let (root, config, state) = two_cars("");
+        {
+            let mut core = state.core.lock().unwrap();
+            let mut account = core.session.account().unwrap().clone();
+            account.login.brand = nio_auth::Brand::Onvo;
+            account.login.cars.truncate(1);
+            account.login.cars[0].id = "onvo-veh-1".into();
+            account.login.vehicle_id = Some("onvo-veh-1".into());
+            core.session = nio_api::SessionCore::memory(Some(account));
+        }
+        let transport = Onvo {
+            with_tyres,
+            asked_for_tyres: Mutex::default(),
+            asked_fields: Mutex::default(),
+            warnings: Mutex::default(),
+        };
+        let mut car = CarPoll {
+            vehicle_id: None,
+            log_success: true,
+            try_status: true,
+        };
+        for _ in 0..2 {
+            let polled = poll_car(&config, &state, &transport, &mut NoRenewer, &car).await;
+            let polled = polled.unwrap();
+            assert_eq!(polled.snapshot.soc, 62.0);
+            car.try_status = !polled.status_refused;
+        }
+        assert_eq!(*transport.asked_for_tyres.lock().unwrap(), asked);
+        // Every field the ONVO app itself asks for, and the same eight once it said no.
+        let fields = transport.asked_fields.lock().unwrap();
+        let first: Vec<&str> = fields[0].split(',').collect();
+        assert_eq!(first.len(), 24);
+        for name in [
+            "light", "window", "fota", "maintain", "heating", "mix_auth", "tyre", "key", "lv_batt",
+        ] {
+            assert!(first.contains(&name), "{name}");
+        }
+        if with_tyres_none {
+            assert_eq!(fields[1].split(',').count(), 8);
+        }
+        assert_eq!(*transport.warnings.lock().unwrap(), warnings);
+        let dir = nio_mated::vehicle_extra::resolve_extra_data_dir(
+            &root.join("data/data"),
+            &config.profile,
+            Some("onvo-veh-1"),
+        );
+        let saved = std::fs::read(dir.join("vehicle.json")).unwrap();
+        let saved: Value = serde_json::from_slice(&saved).unwrap();
+        let tyres = &saved["data"]["status"]["tyre_status"];
+        assert_eq!(tyres["front_left_wheel_press_bar"], pressure);
+        let alarm = saved["data"]["alarm"].as_array().unwrap();
+        assert_eq!(alarm.len(), 1);
+        assert_eq!(alarm[0]["wti_code"], "WTIL-158");
+        assert_eq!(alarm[0]["wti_info"]["app_display"], "左前轮胎压力低");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
 /// Every request goes to a local port that drops the connection, so the attempts show in the logs.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_scheduler_polls_other_cars_only_while_tracking_is_on_and_waits_for_a_chosen_car() {
