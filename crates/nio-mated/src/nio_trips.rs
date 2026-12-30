@@ -119,7 +119,9 @@ pub(crate) async fn read_trips(
         too_fast: false,
         trips: HashMap::new(),
     };
-    if nio {
+    // ONVO's bill page (onvo-bill-fe, offline package 10666) reads the same 2000158 gateway with
+    // the same BaasBill type; not yet confirmed with an ONVO account.
+    if nio || brand == nio_auth::Brand::Onvo {
         crate::rent_bills::read_rent(&mut reader, store, &profile, now).await;
     }
     if nio {
