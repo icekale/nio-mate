@@ -3,7 +3,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MapContainer, Polyline, TileLayer, Tooltip } from "react-leaflet";
 import { getJson } from "../lib/battery";
-import { journeyDays, suggestJourneys, type Journey, type JourneyDay } from "../lib/journeys";
+import { journeyDays, journeyTimes, suggestJourneys, type Journey, type JourneyDay } from "../lib/journeys";
 import { localFetch } from "../lib/local-api";
 import { MAP_TILES, mapPoint } from "../lib/map-tiles";
 import { durationText } from "../lib/places";
@@ -30,8 +30,11 @@ function JourneyMap({ days }: { days: JourneyDay[] }) {
   const drives = days.flatMap((row, i) => row.drives.filter(drive => !drive.fromNio || drive.endLat != null).map(drive => ({ drive, day: i }))).slice(0, MAX_TRACKS);
   const key = drives.map(({ drive }) => drive.id).join();
   const { data: tracks } = useLoaded(() => Promise.all(drives.map(async ({ drive, day }) => {
-    const positions = await getJson<Array<{ lat: number; lng: number }>>(`/api/drives/${encodeURIComponent(drive.id)}`, "positions");
-    return { day, id: drive.id, points: positions.map(({ lat, lng }) => mapPoint(lat, lng)) };
+    const res = await localFetch(`/api/drives/${encodeURIComponent(drive.id)}`);
+    if (!res.ok) throw new Error(`读取失败 (${res.status})`);
+    // `track` 是蔚来的轨迹，点更密；以前的行程和旧版服务器没有
+    const { positions, track } = (await res.json()) as Record<"positions" | "track", Array<{ lat: number; lng: number }> | undefined>;
+    return { day, id: drive.id, points: (track?.length ? track : positions ?? []).map(({ lat, lng }) => mapPoint(lat, lng)) };
   })), key);
   const all = tracks?.flatMap(track => track.points) ?? [];
   if (all.length < 2) return null;
@@ -78,6 +81,9 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
   const change = (field: keyof Journey) => (event: { target: { value: string } }) => setDraft(prev => prev && { ...prev, [field]: event.target.value });
   const total = days.reduce((sum, row) => ({ km: sum.km + row.km, minutes: sum.minutes + row.minutes, cost: sum.cost + row.cost, energy: sum.energy + row.sessions.length }),
     { km: 0, minutes: 0, cost: 0, energy: 0 });
+  const times = journeyTimes(days);
+  const spent = times.driving + times.refilling + times.parked;
+  const shares = ([["行驶", "drive", times.driving], ["补能", "charge", times.refilling], ["停车", "parking", times.parked]] as const).filter(([, , minutes]) => Math.round(minutes) > 0);
 
   return <div className="statistics journeys">
     {suggestions.length > 0 && !draft && <section className="stat-chart">
@@ -112,7 +118,15 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
       <dl className="stat-tiles plain">
         <div><dt>里程</dt><dd>{km(total.km)}</dd></div><div><dt>行驶时间</dt><dd>{durationText(total.minutes)}</dd></div>
         <div><dt>补能</dt><dd>{total.energy} 次</dd><dd className="stat-note">¥{total.cost.toFixed(0)}{days.some(row => row.sessions.some(session => session.cost === null)) && " 起"}</dd></div>
+        {times.per100 !== null && <div><dt>行驶电耗</dt><dd>{times.per100.toFixed(1)} kWh</dd><dd className="stat-note">每百公里</dd></div>}
       </dl>
+      {shares.length > 1 && <div className="journey-times">
+        <h3>从出发到最后到达，共 {durationText(Math.round(spent))}</h3>
+        <div className="cost-bar" aria-hidden="true">{shares.map(([name, tone, minutes]) => <i key={name} className={"tone-" + tone} style={{ flexGrow: minutes }} />)}</div>
+        <ul className="stat-legend">{shares.map(([name, tone, minutes]) =>
+          <li key={name}><i className={"tone-" + tone} />{name} {durationText(Math.round(minutes))}（{Math.round(minutes / spent * 100)}%）</li>)}</ul>
+        {times.refilling > 0 && <p className="stat-note">停下补能不超过 2 小时的，整段算作补能；更久的只算记录到的充电时间。</p>}
+      </div>}
       {days.length ? <><JourneyMap days={days} />
         <ol className="journey-days">{days.map((row, i) => <li key={row.day} style={{ borderColor: COLORS[i % COLORS.length] }}>
           <h3>第 {i + 1} 天 · {dayName(row.day)}<small>{row.drives.length ? ` ${km(row.km)} · ${durationText(row.minutes)}` : " 没有行驶"}</small></h3>

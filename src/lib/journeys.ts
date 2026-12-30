@@ -39,6 +39,29 @@ export function journeyDays(journey: Pick<Journey, "from" | "to">, drives: Drive
   return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 
+/** 停下来补能，在这个时间以内整段都算补能；停得更久多半是过夜 */
+const REFILL_MIN = 120;
+
+/** 从第一次出发到最后一次到达，行驶、补能和停车各多少分钟，以及行驶电耗（kWh/100 km，没有耗电记录时为 null） */
+export function journeyTimes(days: JourneyDay[]): { driving: number; refilling: number; parked: number; per100: number | null } {
+  const drives = days.flatMap(row => row.drives).sort((a, b) => a.startAt - b.startAt);
+  const minutes = (from: number, to: number) => Math.max(0, to - from) / 60_000;
+  const measured = drives.filter(drive => !drive.fromNio || drive.energyKwh !== null);
+  const [km, kwh] = [measured.reduce((sum, drive) => sum + drivenKm(drive), 0), measured.reduce((sum, drive) => sum + (drive.energyKwh ?? 0), 0)];
+  const stops = drives.slice(1).map((next, i) => ({ until: next.startAt, minutes: minutes(drives[i].endAt, next.startAt), refilling: 0 }));
+  for (const session of days.flatMap(row => row.sessions)) {
+    // 换电订单在开进站的路上就下了，所以算在接下来的那次停车里
+    const stop = stops.find(row => row.until > session.startAt);
+    if (stop) stop.refilling = stop.minutes <= REFILL_MIN ? stop.minutes : Math.min(stop.minutes, stop.refilling + (session.durationMin ?? 0));
+  }
+  const refilling = stops.reduce((sum, stop) => sum + stop.refilling, 0);
+  return {
+    driving: drives.reduce((sum, drive) => sum + minutes(drive.startAt, drive.endAt), 0),
+    refilling, parked: stops.reduce((sum, stop) => sum + stop.minutes, 0) - refilling,
+    per100: km >= 5 && kwh > 0 ? kwh / km * 100 : null,
+  };
+}
+
 /** 离家过夜至少一晚、总里程至少 150 km 的出行；新的在前，不含已保存的 */
 export function suggestJourneys(drives: DriveRecord[], saved: Journey[]): Array<{ from: string; to: string; km: number }> {
   const sorted = drives.filter(drive => drive.endLat != null && drive.endLng != null).sort((a, b) => a.startAt - b.startAt);

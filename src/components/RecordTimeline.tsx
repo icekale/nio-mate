@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { fmtClock, localDayKey, startOfLocalDay } from "../lib/date-utils";
+import { fmtTime } from "../lib/vehicle";
 import {
   filterTimeline,
   fmtDurationFromMin,
@@ -19,6 +20,11 @@ import {
 interface Props {
   items: TimelineItem[];
 }
+
+/** 几年的记录有上万条，一次只画这么多天 */
+const DAYS_SHOWN = 30;
+/** 以前的行程缺一些读数 */
+const unknown = (value: string) => /^[—→/\s]+$/.test(value);
 
 const KIND_FILTERS: Array<{ id: TimelineFilter; label: string }> = [
   { id: "all", label: "全部" },
@@ -124,6 +130,7 @@ export function RecordTimeline({ items }: Props) {
   const [fromDay, setFromDay] = useState("");
   const [toDay, setToDay] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [days, setDays] = useState(DAYS_SHOWN);
   const counts = useMemo(() => {
     const result: Record<TimelineFilter, number> = { all: items.length, drive: 0, charge: 0, swap: 0, parked: 0 };
     for (const item of items) result[item.kind]++;
@@ -187,7 +194,7 @@ export function RecordTimeline({ items }: Props) {
 
     {items.length === 0 && <p className="empty-state">还没有记录。车辆行驶、充电或换电后，这里会按时间显示。</p>}
     {items.length > 0 && filtered.length === 0 && <p className="empty-state">没有符合当前筛选条件的记录。</p>}
-    {groups.map((group) => (
+    {groups.slice(0, days).map((group) => (
       <section key={group.day} className="timeline-day" aria-label={group.label}>
         <header className="timeline-day-head">
           <h2>{group.label}</h2>
@@ -210,7 +217,7 @@ export function RecordTimeline({ items }: Props) {
                     <strong>{kindLabel(item.kind)}</strong>
                     <span className="timeline-time">
                       {fmtClock(item.startAt)}
-                      {item.endAt ? `–${fmtClock(item.endAt)}` : item.kind === "parked" ? " · 进行中" : ""}
+                      {item.endAt ? `–${localDayKey(item.endAt) === group.day ? fmtClock(item.endAt) : fmtTime(item.endAt)}` : item.kind === "parked" ? " · 进行中" : ""}
                     </span>
                   </span>
                   {summary.subtitle && <span className="timeline-row-sub">{summary.subtitle}</span>}
@@ -222,7 +229,7 @@ export function RecordTimeline({ items }: Props) {
               </button>
               {open && <div className="timeline-detail">
                 <dl>
-                  {detailRows(item).map(([label, value]) => (
+                  {detailRows(item).filter(([, value]) => !item.drive?.fromNio && !item.id.startsWith("nio-") || !unknown(value)).map(([label, value]) => (
                     <div key={label} className="timeline-detail-row">
                       <dt>{label}</dt>
                       <dd>{value}</dd>
@@ -235,5 +242,7 @@ export function RecordTimeline({ items }: Props) {
         </ul>
       </section>
     ))}
+    {groups.length > days && <button type="button" className="timeline-preset timeline-more" onClick={() => setDays(days + DAYS_SHOWN)}>
+      显示更早的，还有 {groups.length - days} 天</button>}
   </div>;
 }

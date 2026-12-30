@@ -118,9 +118,9 @@ export function TrendsPage({ stamp }: { stamp: unknown }) {
   const labels = buckets.map(row => row.label);
   const ticks = buckets.map(row => row.tick);
   const first = buckets[0].first;
-  // 更早的日子只有当地天气
-  const recorded = samples.days.find(row => row.soc || row.inside)?.day;
-  const byWeather = !!recorded && samples.days[0].day < recorded;
+  const recorded = samples.recordedSince ?? samples.days[0]?.day;
+  const earlier = !!recorded && samples.days[0].day < recorded;
+  const byWeather = earlier && samples.days.some(row => row.day < recorded && row.outside);
   const partly = !!stats.chargesSince && first < stats.chargesSince && stats.days.some(row => row.driveDistanceKm > 0 && row.day >= first && row.day < stats.chargesSince!);
   const sampled = samples.days.filter(row => inPeriod(row.day, { first, last: today }));
   return <div className="statistics trends">
@@ -131,7 +131,8 @@ export function TrendsPage({ stamp }: { stamp: unknown }) {
     <div className="stat-notes">
       <ImportCard brief />
       {partly && <p className="stat-note">{dayName(stats.chargesSince!)}以前的充电不全。</p>}
-      {recorded && first < recorded && <p className="stat-note">电量和{byWeather ? "车内" : ""}温度从 {dayName(recorded)}开始记录，更早的蔚来没有保存。
+      {recorded && first < recorded && <p className="stat-note">{earlier ? `车辆的读数从 ${dayName(recorded)}开始记录。更早的电量按每次行程前后的读数推算，不含充电的过程；更早的车内温度蔚来没有保存。`
+        : `电量和温度从 ${dayName(recorded)}开始记录，更早的蔚来没有保存。`}
         {byWeather && <>更早的车外温度是开车那几天出发地和目的地的当地天气，数据来自 <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>。</>}</p>}
     </div>
     <div className="stat-charts">

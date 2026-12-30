@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { batteryChange, chargeHabits, dwellAdvice, rangeAt, realRange, seasonRanges, standingLoss, temperatureRanges } from "./battery";
+import { batteryChange, chargeCycles, chargeHabits, dwellAdvice, rangeAt, realRange, seasonRanges, standingLoss, temperatureRanges } from "./battery";
 import type { DriveRecord, EnergySessionRecord } from "./timeline";
 
 const drive = (km: number, used: number, temperature: number | null) =>
@@ -62,4 +62,12 @@ test("the ranges by temperature cover the past year, not older trips or single o
   const trip = (temperature: number, used: number, daysAgo: number) => ({ ...drive(40, used, temperature), startAt: now - daysAgo * 86_400_000 });
   const rows = [trip(-3, 10, 1), trip(-1, 10, 2), trip(-4, 10, 340), trip(22, 8, 160), trip(21, 8, 170), trip(24, 8, 180), trip(12, 9, 60), trip(-2, 4, 400), trip(-2, 4, 401)];
   assert.deepEqual(temperatureRanges(rows, now), [{ from: -5, full: 400, samples: 3 }, { from: 20, full: 500, samples: 3 }]);
+});
+
+test("充电循环只算现在这块电池换上以后充的电，不知道度数的另外说明", () => {
+  const session = (kind: string, startAt: number, energyKwh: number | null) => ({ kind, startAt, energyKwh }) as EnergySessionRecord;
+  const sessions = [session("charge", 10, 60), session("swap", 20, null), session("charge", 30, 50), session("charge", 40, 25), session("charge", 50, null)];
+  assert.deepEqual(chargeCycles(sessions, 75, 20), { kwh: 75, cycles: 1, count: 3, unknown: 1, since: 20 });
+  assert.deepEqual([chargeCycles(sessions, 75, null)?.kwh, chargeCycles(sessions, 75, null)?.since], [135, 10]);
+  assert.equal(chargeCycles(sessions, 75, 60), null, "换上以后没有充过电");
 });

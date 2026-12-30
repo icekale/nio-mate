@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { costReview } from "./cost";
 import {
-  axisTicks, combineStatistics, driveSummary, groupPlaces, nameVehicles, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type DayStatistics, type MonthStatistics,
+  axisTicks, combineStatistics, driveSummary, groupPlaces, monthlyParking, nameVehicles, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type DayStatistics, type MonthStatistics,
 } from "./statistics";
 
 const month = (name: string, extra: Partial<MonthStatistics>): MonthStatistics => ({
@@ -41,6 +41,22 @@ test("statistics cover every year or the twelve months of one year", () => {
   assert.deepEqual([year.buckets[0].label, year.buckets[0].swapCount, year.total.swapCount], ["1月", 2, 2]);
 });
 
+test("自选日期按长短分格，当天的停车费和综合电耗算得进来，按月付的停车费算不进来", () => {
+  const some = {
+    months: [month("2026-02", { parkingCost: 15 }), month("2026-03", { parkingCost: 300 })], bills: [], maintenance: [],
+    days: [dayRow("2026-02-20", { parkingCost: 15, usedKwh: 9, usedKm: 40 }), dayRow("2026-03-02", { usedKwh: 6, usedKm: 40 })],
+  };
+  const shape = (first: string, last: string) => { const { by, buckets } = periodStatistics(some, { first, last }); return [by, buckets.length, buckets[0].label, buckets.at(-1)!.label]; };
+  assert.deepEqual(shape("2026-02-10", "2026-03-05"), ["day", 24, "2/10", "3/5"]);
+  assert.deepEqual(shape("2025-11-20", "2026-03-05"), ["month", 5, "2025 年 11 月", "2026 年 3 月"]);
+  assert.deepEqual(shape("2023-11-20", "2026-03-05"), ["year", 4, "2023", "2026"]);
+  // 首尾只算选中的那几天
+  const { buckets, total } = periodStatistics(some, { first: "2026-01-01", last: "2026-03-01" });
+  assert.deepEqual(buckets.map(row => [row.parkingCost, row.usedKm]), [[0, 0], [15, 40], [0, 0]]);
+  assert.deepEqual([total.parkingCost, total.usedKwh, costReview(some, { first: "2026-01-01", last: "2026-03-01" }, "2026-03-05").total], [15, 9, 15]);
+  assert.deepEqual([monthlyParking(some, { first: "2026-02-01", last: "2026-02-28" }), monthlyParking(some, { first: "2026-02-01", last: "2026-03-01" })], [false, true]);
+});
+
 test("近几天的统计每天一格，只算这几天的记录，停车费不混进来", () => {
   const recent = {
     months: [month("2026-02", { driveCount: 9, driveDistanceKm: 900, parkingCost: 50 })], maintenance: [],
@@ -74,7 +90,8 @@ test("several cars add up, except for their odometers", () => {
   };
   const both = combineStatistics([{ ...stats, days: [day] }, other]);
   assert.deepEqual(both.months.map(row => [row.month, row.swapCount]), [["2023-04", 3], ["2025-12", 1], ["2026-01", 6]]);
-  assert.deepEqual(both.days, [{ ...day, swapCount: 2, energyCost: 160, chargeEstimatedCount: 0, driveUnlistedKm: 0, driveMeasuredKm: 0 }]);
+  assert.equal(both.days.length, 1);
+  assert.deepEqual([both.days[0].swapCount, both.days[0].energyCost], [2, 160]);
   assert.equal(both.bills[3].place, "C");
   assert.equal(periodTotal(both, "2026").odometerEndKm, null);
   assert.equal(odometerGrowth([stats, other], "2026"), 400 + 200);

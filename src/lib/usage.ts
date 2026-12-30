@@ -46,15 +46,18 @@ const number = (value: number, digits = 0) => value.toLocaleString("zh-CN", { ma
 const signed = (value: number, text: (value: number) => string) => (value > 0 ? "多 " : "少 ") + text(Math.abs(value));
 const active = (row: MonthStatistics) => row.driveDistanceKm > 0 || row.driveCount + row.swapCount + row.chargeCount > 0;
 
+export const NO_RECORD = "没有记录";
+
+/** 当天的行程和补能；只有停车的日子算没有记录 */
 export function dayText(row: DayStatistics | undefined): string {
-  if (!row) return "没有记录";
+  if (!row) return NO_RECORD;
   return [
     row.driveCount ? `行驶 ${row.driveCount} 次、${number(row.driveDistanceKm, 1)} km`
       : row.driveDistanceKm ? `行驶 ${number(row.driveDistanceKm, 1)} km` : "",
     row.swapCount ? `换电 ${row.swapCount} 次` : "",
     row.chargeCount ? `充电 ${row.chargeCount} 次` : "",
     row.energyCost ? `补能 ¥${number(row.energyCost)}` : "",
-  ].filter(Boolean).join("，");
+  ].filter(Boolean).join("，") || NO_RECORD;
 }
 
 /** 上一期的叫法；若干天只用于一周 */

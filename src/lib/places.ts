@@ -35,22 +35,33 @@ export function cityOf(address: string | null | undefined): { province: string; 
   return city ? { province, city } : null;
 }
 
-/** 订单里出现过的地址 */
-export function orderAddresses(orders: ServiceOrder[]): string[] {
+/** 在一个地址的第一次和最近一次 */
+export interface Stop { address: string; firstAt: number; lastAt: number }
+
+/** 订单里出现过的地址，日期为下单时间 */
+export function orderStops(orders: ServiceOrder[]): Stop[] {
   return orders.flatMap(order => {
     const location = order.extendInfo?.expected_service_location as { poi_address?: unknown } | undefined;
-    return [order.address, order.resourceAddress, location?.poi_address].filter((text): text is string => typeof text === "string");
+    return [order.address, order.resourceAddress, location?.poi_address].filter((text): text is string => typeof text === "string")
+      .map(address => ({ address, firstAt: order.createTime, lastAt: order.createTime }));
   });
 }
 
+export interface VisitedCity { name: string; firstAt: number; lastAt: number }
+
 /** 去过的城市，按省归类，城市多的省在前 */
-export function visitedCities(addresses: string[]): Array<{ province: string; cities: string[] }> {
-  const provinces = new Map<string, Set<string>>();
-  for (const address of addresses) {
+export function visitedCities(stops: Stop[]): Array<{ province: string; cities: VisitedCity[] }> {
+  const provinces = new Map<string, Map<string, VisitedCity>>();
+  for (const { address, firstAt, lastAt } of stops) {
     const place = cityOf(address);
-    if (place) provinces.set(place.province, (provinces.get(place.province) ?? new Set()).add(place.city));
+    if (!place) continue;
+    const cities = provinces.get(place.province) ?? new Map<string, VisitedCity>();
+    const known = cities.get(place.city);
+    provinces.set(place.province, cities.set(place.city, {
+      name: place.city, firstAt: Math.min(firstAt, known?.firstAt ?? firstAt), lastAt: Math.max(lastAt, known?.lastAt ?? lastAt),
+    }));
   }
-  return [...provinces].map(([province, cities]) => ({ province, cities: [...cities].sort() }))
+  return [...provinces].map(([province, cities]) => ({ province, cities: [...cities.values()].sort((a, b) => a.name < b.name ? -1 : 1) }))
     .sort((a, b) => b.cities.length - a.cities.length || a.province.localeCompare(b.province));
 }
 
