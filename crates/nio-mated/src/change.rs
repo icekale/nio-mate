@@ -418,6 +418,10 @@ pub struct OrderLedgerState {
     pub backfill_complete: bool,
     pub backfill_offset: usize,
     pub last_backfill_at: Option<i64>,
+    /// All of ONVO's own list was read once. `backfill_complete` can come from NIO's address, which
+    /// knows nothing of ONVO's orders.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_list: bool,
 }
 
 fn state_from_value(value: &Value) -> OrderLedgerState {
@@ -852,6 +856,7 @@ fn load_ledger_and_state(files_dir: &Path) -> (OrderLedger, OrderLedgerState) {
                         backfill_complete: false,
                         backfill_offset: len,
                         last_backfill_at: None,
+                        own_list: false,
                     };
                 } else if !ledger.is_empty() {
                     state.backfill_complete = true;
@@ -1208,16 +1213,25 @@ async fn onvo_page<T: Transport>(
     let (response, payload) = fetched
         .await
         .map_err(|err| ChangeError::from_nio(err, None, None))?;
-    let payload = payload.ok_or_else(|| ChangeError::generic("乐道订单不是合法 JSON"))?;
+    let unreadable = || {
+        let mut err = ChangeError::generic("乐道订单的格式无法识别");
+        err.http_status = Some(response.status);
+        err
+    };
+    let payload = payload.ok_or_else(unreadable)?;
     assert_change_payload(&payload, response.status)
         .map_err(|err| ChangeError::from_nio(err, Some(response.status), None))?;
-    let car = job.account.as_ref().map(|account| &account.vehicle_id);
-    Ok(onvo_orders(&payload, car.map_or("", String::as_str)))
+    let only = match &login.cars[..] {
+        [car] => Some(car.id.as_str()),
+        _ => None,
+    };
+    onvo_orders(&payload, only).ok_or_else(unreadable)
 }
 
 /// ONVO may write `order_no` where NIO writes `orderNo`; its own page accepts both. An order that
-/// names no car gets this one, or it would count for a NIO car of the same person.
-fn onvo_orders(payload: &Value, vehicle_id: &str) -> ChangePage {
+/// names no car is of the `only` one of the account, or it would count for a NIO car of the same
+/// person. `None` when there is no list in the answer.
+fn onvo_orders(payload: &Value, only: Option<&str>) -> Option<ChangePage> {
     let camel = |value: &Value| -> Map<String, Value> {
         let named = value.as_object().into_iter().flatten().map(|(key, value)| {
             let mut parts = key.split('_');
@@ -1234,21 +1248,20 @@ fn onvo_orders(payload: &Value, vehicle_id: &str) -> ChangePage {
     let payload = camel(payload);
     let result = payload.get("resultData").filter(|data| data.is_object());
     let result = result.map_or_else(|| payload.clone(), camel);
-    let orders = result.get("data").and_then(Value::as_array);
-    let orders = orders.into_iter().flatten().map(|order| {
+    let orders = result.get("data")?.as_array()?.iter().map(|order| {
         let mut order = camel(order);
         let named = order.get("vehicleId").and_then(Value::as_str);
-        if named.is_none_or(|id| id.trim().is_empty()) && !vehicle_id.is_empty() {
-            order.insert("vehicleId".into(), json!(vehicle_id));
+        if let Some(only) = only.filter(|_| named.is_none_or(|id| id.trim().is_empty())) {
+            order.insert("vehicleId".into(), json!(only));
         }
         Value::Object(order)
     });
-    ChangePage {
+    Some(ChangePage {
         orders: orders.collect(),
         has_more: js_truthy(result.get("hasMore")),
         cursor_time: None,
         cursor_id: None,
-    }
+    })
 }
 
 async fn run_cursor_sync<T: Transport>(
@@ -1277,15 +1290,18 @@ async fn run_cursor_sync<T: Transport>(
     let mut incomplete = false;
 
     let mut loop_result: Result<(), ChangeError> = Ok(());
-    let onvo = |login: &&SavedLogin| login.brand == nio_auth::Brand::Onvo;
-    let mut onvo = job.login.as_ref().filter(onvo);
+    let is_onvo = |login: &&SavedLogin| login.brand == nio_auth::Brand::Onvo;
+    let mut onvo = job.login.as_ref().filter(is_onvo);
+    let mut own_list = state.own_list;
+    let mut nameless = 0;
     let mut last_page = Vec::new();
     while pages < job.max_cursor_pages {
         if let Some(login) = onvo {
             let page = match onvo_page(job, transport, login, offset).await {
                 Ok(page) => page,
-                // Not yet confirmed with an ONVO account: when it is refused, ask as before.
-                Err(err) if pages == 0 => {
+                // Not yet confirmed with an ONVO account: when it is refused, ask as before. A
+                // broken connection is no refusal.
+                Err(err) if pages == 0 && err.http_status.is_some_and(|code| code < 500) => {
                     let message = format!("乐道订单读取失败，改用蔚来的地址：{}", err.message);
                     post_fetch_log(&job.files_dir, "info", &message);
                     onvo = None;
@@ -1299,10 +1315,15 @@ async fn run_cursor_sync<T: Transport>(
             pages += 1;
             fetched += page.orders.len();
             offset += page.orders.len();
-            let merged = merge_orders_into_ledger(&ledger, &page.orders);
+            // Which of several cars it was would be a guess.
+            let named = |order: &&Value| js_truthy(order.get("vehicleId"));
+            let named: Vec<_> = page.orders.iter().filter(named).cloned().collect();
+            nameless += page.orders.len() - named.len();
+            let merged = merge_orders_into_ledger(&ledger, &named);
             ledger = merged.ledger;
-            stopped_early = page.has_more && incremental && !merged.changed;
+            stopped_early = page.has_more && state.own_list && !merged.changed;
             reached_end = !page.has_more || stopped_early;
+            own_list = reached_end;
             // The same page again: the list cannot be turned this way.
             incomplete = !reached_end && (page.orders.is_empty() || page.orders == last_page);
             if reached_end || incomplete {
@@ -1369,6 +1390,7 @@ async fn run_cursor_sync<T: Transport>(
             // What is kept now looks like the end to the next run, but older orders are missing.
             let state = OrderLedgerState {
                 backfill_complete: false,
+                own_list: false,
                 ..state
             };
             let _ = persist_ledger(job, &ledger, &state);
@@ -1388,7 +1410,12 @@ async fn run_cursor_sync<T: Transport>(
     }
 
     let complete = state.backfill_complete || reached_end;
+    if nameless > 0 {
+        let message = format!("有 {nameless} 条乐道订单没写是哪辆车，没有记录");
+        post_fetch_log(&job.files_dir, "info", &message);
+    }
     let next_state = OrderLedgerState {
+        own_list,
         backfill_complete: complete,
         backfill_offset: if complete { 0 } else { state.backfill_offset },
         last_backfill_at: Some(job.now),

@@ -1,7 +1,7 @@
 //! What NIO charged for a rented battery. The bills belong to the account and name the car by its
 //! VIN, so they are kept together; the orders tell which car that is, also for one sold since.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use nio_core::energy::round2;
 use nio_core::{day_bounds_from_key, local_day_key, shift_month, DAY_MS, DEFAULT_VEHICLE};
@@ -12,7 +12,8 @@ use crate::fixed_costs::{day_number, BillKind, CostKind, CostPer, FixedCost};
 use crate::{Result, Store, StoreError};
 
 /// One person has the same profile with NIO and ONVO, but each brand has bills of its own.
-const DOCUMENTS: [(&str, &str); 2] = [("nio", "battery_rent"), ("onvo", "battery_rent_onvo")];
+/// ONVO's come first: for a day they were kept together with NIO's.
+const DOCUMENTS: [(&str, &str); 2] = [("onvo", "battery_rent_onvo"), ("nio", "battery_rent")];
 /// A bill appears a few days before its period ends; without one this long after, the rent is over.
 const LATE_DAYS: i64 = 5;
 
@@ -142,8 +143,13 @@ impl Store {
             })
             .collect();
         let mut costs = Vec::new();
+        let mut seen = BTreeSet::new();
         for saved in &saved {
-            let bills = saved.bills.values().flatten();
+            let bills = saved
+                .bills
+                .iter()
+                .filter(|(number, _)| seen.insert(*number));
+            let bills = bills.filter_map(|(_, bill)| bill.as_ref());
             let mut bills: Vec<_> = bills.filter(|bill| vins.contains(&bill.vin)).collect();
             bills.sort_by(|a, b| a.from.cmp(&b.from));
             for bill in &bills {

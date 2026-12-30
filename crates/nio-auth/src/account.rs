@@ -1,6 +1,7 @@
 use crate::session::{derive_profile, random_device_id, SavedLogin, WebLogin};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 const MINUTE: i64 = 60_000;
 
@@ -42,9 +43,9 @@ pub struct SavedAccount {
     /// Cars that are ordered but not delivered; NIO shows nothing else about them yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ordered: Vec<String>,
-    /// Since when NIO's list of cars lacks one that is kept here, see `actions.rs`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub car_missing_since: Option<i64>,
+    /// Since when NIO's list lacks a car that is kept here, by car, see `actions.rs`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub missing_cars: BTreeMap<String, i64>,
 }
 
 impl SavedAccount {
@@ -81,7 +82,7 @@ pub fn signed_in(site: &SiteLogin, now: i64) -> SavedAccount {
         result: AccountResult::Initial,
         name: None,
         ordered: Vec::new(),
-        car_missing_since: None,
+        missing_cars: BTreeMap::new(),
     }
 }
 
@@ -137,6 +138,6 @@ pub fn checked(prior: &SavedAccount, site: Option<&SiteLogin>, now: i64) -> Save
         next_at,
         name: prior.name.clone(),
         ordered: prior.ordered.clone(),
-        car_missing_since: prior.car_missing_since,
+        missing_cars: prior.missing_cars.clone(),
     }
 }
