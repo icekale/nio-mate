@@ -85,16 +85,16 @@
   <h2>行程和地点</h2>
   <article class="card item pic" id="drives">
     <div><h3>行程记录</h3><p class="path">行程 → 行程记录</p><p>行驶中每分钟读一次，开完自动成为一次行程。</p>
-    <ul class="plain-list"><li>点开看路线、速度、电量和爬升，路线按快慢上色</li><li>安装以前约三年的行程也会补回，同样有路线</li><li>同一条路线的每一次可以互相比较</li><li>可以按地点自动分类，也可以批量分类</li><li>可以导出 CSV 和 GPX</li></ul></div>
+    <ul class="plain-list"><li>点开看路线、车速、功率和海拔，路线按快慢上色</li><li>安装以前约三年的行程也会补回，同样有路线</li><li>按地名、备注、里程、车速和电耗找行程，列出合计</li><li>同一条路线的每一次可以互相比较</li><li>可以按地点自动分类，也可以批量分类</li><li>可以导出 CSV 和 GPX</li></ul></div>
     <img data-shot="$-map.webp" src="img/nio-map.webp" width="1168" height="1305" loading="lazy" alt="行程详情：里程、用时、耗电和按速度上色的路线">
   </article>
   <article class="card item" id="map">
     <div><h3>行程地图和时间线</h3><p class="path">行程 → 行程地图、记录时间线</p><p>所有行程画在一张地图上，或按时间顺序排成一列。</p>
-    <ul class="plain-list"><li>地图上标出充电和换电的地点，可以只看近 30 天或今年</li><li>时间线把驾驶、充电、换电和停车排在一起</li></ul></div>
+    <ul class="plain-list"><li>地图上标出充电和换电的地点，可以只看近 30 天或今年</li><li>时间线把驾驶、充电、换电和停车排在一起，以前的也有</li></ul></div>
   </article>
   <article class="card item" id="places">
     <div><h3>地点与足迹</h3><p class="path">行程 → 地点与足迹</p><p>常去哪里、停多久、停着时每天掉多少电。</p>
-    <ul class="plain-list"><li>常去地点可以按次数、停留、最近或掉电排序</li><li>常走的路线自动归到一起</li><li>停好车后可以记下车位，写几个字或拍张照片</li></ul></div>
+    <ul class="plain-list"><li>常去地点可以按次数、停留、最近或掉电排序</li><li>常走的路线自动归到一起</li><li>去过的每个城市，第一次和最近一次是哪天到的</li><li>停好车后可以记下车位，写几个字或拍张照片</li></ul></div>
   </article>
   <article class="card item" id="fence">
     <div><h3>地理围栏</h3><p class="path">行程 → 地理围栏</p><p>在地图上圈出家、公司等地点，告诉它这里的价格。</p>
@@ -102,7 +102,7 @@
   </article>
   <article class="card item" id="journeys">
     <div><h3>旅途</h3><p class="path">行程 → 旅途</p><p>把一次出远门的行程和补能收在一起。</p>
-    <ul class="plain-list"><li>离家过夜且超过 150 公里的出行，会自动列出来</li><li>也可以自己选日期新建</li></ul></div>
+    <ul class="plain-list"><li>离家过夜且超过 150 公里的出行，会自动列出来</li><li>也可以自己选日期新建</li><li>整段路的电耗，以及行驶、补能和停车各占多少时间</li></ul></div>
   </article>
 </section>
 
@@ -114,11 +114,11 @@
   </article>
   <article class="card item" id="charge">
     <div><h3>充电记录</h3><p class="path">补能 → 能源</p><p>每次充电的度数、花费和功率曲线。</p>
-    <ul class="plain-list"><li>可以和另一次充电对比，看相同电量下的功率</li><li>安装以前的充电是推算的，会标出「推算」。在设了电价的围栏里充的，按电价估算花费，不对可以改</li></ul></div>
+    <ul class="plain-list"><li>可以和另一次充电对比，看相同电量下的功率</li><li>充电和换电可以按类型和时间导出 CSV</li><li>安装以前的充电是推算的，会标出「推算」。在设了电价的围栏里充的，按电价估算花费，不对可以改</li></ul></div>
   </article>
   <article class="card item" id="battery">
     <div><h3>电池与续航</h3><p class="path">补能 → 电池与续航</p><p>满电能存几度、能开多远，停着时掉多少电。</p>
-    <ul class="plain-list"><li>电池健康按月推算，换过电的车只看现在这块电池</li><li>满电能开多远按近 30 天的行程推算，列出不同气温和季节的差别</li><li>不同车速下每百公里用几度</li><li>估算到常去地点来回后，还剩多少电</li></ul></div>
+    <ul class="plain-list"><li>电池健康按月推算，换过电的车只看现在这块电池</li><li>累计充入多少度，相当于充满几次</li><li>满电能开多远按近 30 天的行程推算，列出不同气温和季节的差别</li><li>不同车速下每百公里用几度</li><li>估算到常去地点来回后，还剩多少电</li></ul></div>
   </article>
   <article class="card item" id="orders">
     <div><h3>服务订单</h3><p class="path">补能 → 服务订单</p><p>换电、维保等订单，点开看明细。</p>
@@ -129,12 +129,12 @@
 <section id="stats" data-group="统计和花费">
   <h2>统计和花费</h2>
   <article class="card item" id="overview">
-    <div><h3>统计总览</h3><p class="path">统计 → 统计总览</p><p>里程、电耗和花费，按近 7 天、近 30 天或年份看。</p>
+    <div><h3>统计总览</h3><p class="path">统计 → 统计总览</p><p>里程、电耗和花费，按近 7 天、近 30 天、年份或自选日期看。</p>
     <ul class="plain-list"><li>租电的车，电池租金自动从蔚来账单读取；保险要自己填</li><li>和同级别油车比，省了多少油费，油价每天自动更新</li><li>用车日历里点一天，看那一周的里程和花费</li><li>驾驶习惯看每百公里急加速、急减速和急转弯几次</li><li>辅助驾驶用了多少公里，高速和城区 NOP+ 各多少，次日更新</li><li>几辆车可以合在一起算</li></ul></div>
   </article>
   <article class="card item" id="trends">
     <div><h3>历史趋势</h3><p class="path">统计 → 历史趋势</p><p>看长期的变化，所有图表可以一起换时间范围。</p>
-    <ul class="plain-list"><li>每个月的里程和去年同月并排</li><li>电耗、补能次数和花费</li><li>车外温度从最早的行程算起；电量、车内温度和胎压从开始使用后记录</li></ul></div>
+    <ul class="plain-list"><li>每个月的里程和去年同月并排</li><li>电耗、补能次数和花费</li><li>电量和车外温度从最早的行程算起；车内温度和胎压从开始使用后记录</li></ul></div>
   </article>
   <article class="card item" id="badges">
     <div><h3>成就与海报</h3><p class="path">统计 → 成就与海报</p><p>徽章、个人纪录和每个整万公里的日期。</p>
