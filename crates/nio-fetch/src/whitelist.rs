@@ -40,7 +40,10 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/moat/2001244/app/api/mercury/v1/landing-page/open-box"
         | "/moat/2001244/app/api/mercury/v1/landing-page/open-box/batch"
         | "/moat/2001248/v1/in/group-mystery-box/receive"
-        | "/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder" => POST,
+        | "/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder"
+        // Both only read. The same service also pays bills and signs up for automatic payment.
+        | "/moat/2000158/v1/app/bill/list"
+        | "/moat/2000158/v1/app/bill/detail" => POST,
         _ => return None,
     })
 }
@@ -241,6 +244,27 @@ mod tests {
             ] {
                 assert_eq!(route(path, "POST"), None, "{host}{path}");
             }
+        }
+    }
+
+    #[test]
+    fn bills_can_be_read_with_the_login_but_not_paid() {
+        let route = |path: &str| {
+            let url = format!("{GATEWAY_ORIGIN}/moat/2000158/v1/app/{path}");
+            allowed_route(&Url::parse(&url).unwrap(), "POST")
+        };
+        assert!(["bill/list", "bill/detail"]
+            .map(route)
+            .iter()
+            .all(Option::is_some));
+        for path in [
+            "bill/get/pay/order",
+            "bill/get/pay/link",
+            "bill/manage/prepayment",
+            "open/authorized",
+            "baas/payment-consent",
+        ] {
+            assert_eq!(route(path), None, "{path}");
         }
     }
 

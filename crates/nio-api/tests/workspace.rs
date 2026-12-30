@@ -354,3 +354,28 @@ async fn statistics_can_cover_every_car_of_the_account() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn the_battery_page_knows_a_swap_that_was_only_just_ordered() {
+    let root = temp_root();
+    let store = Store::open_file(&root.join("nio-mate.db")).unwrap();
+    let swap = serde_json::json!({
+        "orderType": "pe_shaman_change", "orderNo": "1", "vehicleId": "a", "priceCash": "90",
+        "createTime": 1_772_337_600, "orderStatus": "100", "orderStatusName": "已完成",
+        "resourceAddress": "城北体育中心",
+    });
+    store.record_orders_to_db("p", &[swap], 1).unwrap();
+    let response = StoreWorkspace::new(store, "p", "a")
+        .serve(WorkspaceRequest {
+            method: "GET".into(),
+            path: "/api/battery".into(),
+            query: String::new(),
+            headers: vec![],
+            body: vec![],
+            scope: None,
+        })
+        .await;
+    let body: Value = serde_json::from_slice(&response.body).unwrap();
+    assert!(body["battery"]["swappedAt"].is_i64(), "{body}");
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -20,6 +20,7 @@ pub mod push;
 pub mod quick_auth;
 pub mod radio;
 mod releases;
+mod rent_bills;
 mod repair_bills;
 mod stations;
 pub mod stock_watch;

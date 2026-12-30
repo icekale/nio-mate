@@ -3,7 +3,19 @@ import { localFetch } from "./local-api";
 import { isEstimated, type DriveRecord, type EnergySessionRecord } from "./timeline";
 
 export interface BatteryDay { day: string; fullRangeKm: number | null; mileage: number | null }
-export interface BatteryHistory { days: BatteryDay[]; dwellMinutes: number[] }
+/** 满电能存几度，取当月的中位数；`km` 是到当月底为止用这块电池开了多少 */
+export interface CapacityMonth { month: string; kwh: number; km: number }
+/** 当月开始的、6 小时以上的停车，不含期间充电或换电的 */
+export interface StandingMonth { month: string; stays: number; hours: number; lostSoc: number }
+export interface BatteryHistory {
+  days: BatteryDay[];
+  dwellMinutes: number[];
+  /** 现在这块电池什么时候换上的，没有换电记录为 null。以下三项旧版服务器没有 */
+  swappedAt?: number | null;
+  /** 只有现在这块电池的，旧的在前 */
+  capacity?: CapacityMonth[];
+  standing?: StandingMonth[];
+}
 
 export async function getJson<T>(path: string, key: string): Promise<T> {
   const res = await localFetch(path);
@@ -54,6 +66,18 @@ export function batteryChange(days: BatteryDay[], swapDays: string[]): { since: 
   if (rows.length < 14) return null;
   const middle = (part: BatteryDay[]) => median(part.map(row => row.fullRangeKm!));
   return { since: rows[0].day, first: middle(rows.slice(0, 7)), last: middle(rows.slice(-7)) };
+}
+
+/** 停车次数太少的月份，一两次异常就会左右结果 */
+const MIN_STAYS = 10;
+
+/** 近 12 个月停着时平均每天掉几个百分点，旧的在前；`average` 按停车时间加权。没有足够的停车时为 null */
+export function standingLoss(standing: StandingMonth[], today: string): { months: Array<{ month: string; perDay: number; stays: number }>; average: number } | null {
+  const first = `${Number(today.slice(0, 4)) - 1}${today.slice(4, 7)}`;
+  const rows = standing.filter(row => row.month > first && row.stays >= MIN_STAYS);
+  if (!rows.length) return null;
+  const perDay = (part: StandingMonth[]) => Math.max(0, part.reduce((sum, row) => sum + row.lostSoc, 0) / part.reduce((sum, row) => sum + row.hours, 0) * 24);
+  return { months: rows.map(row => ({ month: row.month, stays: row.stays, perDay: perDay([row]) })), average: perDay(rows) };
 }
 
 /** 按电量停留时间给出的充电建议；磷酸铁锂电池需要定期充满校准电量，不怕停在高电量 */

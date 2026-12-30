@@ -22,7 +22,7 @@
 
 另外允许读取车辆行程和月报的 3 个 GET（路径含车辆编号，见 3.7.4），以及维保订单和费用明细的 2 个 GET（路径含订单号，见 3.7.6）。
 
-`gatewayRoutes`（共 33 条，精确路径 + 方法）：
+`gatewayRoutes`（共 35 条，精确路径 + 方法）：
 
 | 方法 | 路径 |
 |---|---|
@@ -59,6 +59,8 @@
 | POST | `/moat/2001244/app/api/mercury/v1/landing-page/open-box/batch` |
 | POST | `/moat/2001248/v1/in/group-mystery-box/receive` |
 | POST | `/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder` |
+| POST | `/moat/2000158/v1/app/bill/list` |
+| POST | `/moat/2000158/v1/app/bill/detail` |
 
 注意：侧功能脚本还有未列入 `gatewayRoutes` 的路径，例如活动详情 `/moat/10086/n/a/csd-activity/collection/detail`（scripts/nio-activity.ts#fetchActivityRegistration 使用）；桌面有会话时经 `fetchWithSession` 会被拒绝，无会话直接请求不受此白名单约束。登录网关 `/moat/1100518/...` 也不在 `gatewayRoutes` 中，走独立请求。
 
@@ -259,6 +261,16 @@ src/lib/nio-api-errors.ts 的错误类与映射：
   - `repair/maintenance-requirements-detail/{子订单号}/new`：取 `charge_detail` 的 `derate_amount`（权益抵扣）和 `coupon_deduction_amount`（卡券抵扣），`total` = 工时 + 物料 − 抵扣。
 - 同一服务还有修改、取消订单、确认维修和付款等接口，登录授权只允许用于上面两个 GET。
 - 只读已完成的订单，读到后不再查询；没有金额的每天再试一次，最多 14 次。先于换电和行程读取，共用同样的间隔和每轮 60 次的上限。结果存在 `vehicle_documents` 的 `maintenance_bills`，车主填写的存在 `maintenance_costs`，后者优先。
+
+### 3.7.6.1 电池租金（crates/nio-mated/src/rent_bills.rs）
+
+- 地址取自 APP 里「账单」网页（`nio-bill.nio.com/module_10626`），没有公开文档。都是 POST `https://gateway-front-external.nio.com/moat/2000158/v1/app/bill/…`，只读，登录授权和地址里的参数与 3.7.4 相同，不用签名：
+  - `list`：`{ page_num, page_size, bill_type: "BaasBill" }`，取 `my_monthly_bills` 的 `total_page_num` 和 `list[]` 的 `staging_bill_no`、`bill_amount`、`bill_pay_status`（5 为已取消）、`bill_pay_status_desc`。
+  - `detail`：`{ staging_bill_no, bill_type }`，取 `blocks[]` 中 `billBasicInfo` 的 `bill_amount`（优惠后）和 `duration_info` 的 `begin_date` / `end_date`（毫秒），以及 `app_fields.vin`。
+- `bill_pay_status_desc` 含「省钱包」表示车主办了银行贷款付租金，蔚来注明以银行扣款为准，账单金额不一定是实际扣的钱。
+- 同一服务还有付款、提前还款和授权扣款等接口，登录授权只允许用于上面两个地址。
+- 每天查一次列表，每张账单的明细只打开一次，金额变了再打开。账单属于整个账号，按 VIN 对应订单里的车，已经卖掉的车也有。结果存在 `vehicle_documents` 的 `battery_rent`（车辆为 `default`）：只保存 VIN、账期、金额和是否省钱包，不保存姓名、付款方式和发票。只对蔚来账号查询，乐道没有验证过。
+- 账单在账期结束前几天才出，还没出账单的这一期按上一期的金额算；最后一期提前结束，或过了 5 天仍没有新账单，就不再算。车主填写过租金的日期不用账单。
 
 ### 3.7.7 行程的海拔（crates/nio-mated/src/terrain.rs）
 

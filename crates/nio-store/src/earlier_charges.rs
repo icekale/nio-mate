@@ -12,6 +12,7 @@ use nio_core::{
     SessionSource, SHANGHAI_OFFSET_MS,
 };
 use rusqlite::params;
+use serde::Serialize;
 
 use crate::swap_readings::{Charge, DayUse};
 use crate::trip_energy::{TripReading, UNREAD};
@@ -24,6 +25,19 @@ const MAX_KW: f64 = 500.0;
 /// The order of a swap is made while driving in: the trip ends about two minutes later.
 const ARRIVAL_MS: i64 = 2 * 60 * 1000;
 const NEAR_MS: i64 = 45 * 60 * 1000;
+/// In a shorter stay the battery loses less than its estimate moves by itself.
+const MIN_STAY_MS: i64 = 6 * 60 * 60 * 1000;
+
+/// The longer stays that began in a month, and what the battery lost in them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandingMonth {
+    pub month: String,
+    pub stays: i64,
+    pub hours: f64,
+    /// In percentage points. The energy left is no use here: it recovers a little after a drive.
+    pub lost_soc: f64,
+}
 
 struct Trip {
     id: String,
@@ -151,6 +165,39 @@ impl Store {
         let report = report.into_values().flat_map(|month| month.days);
         used.extend(report.filter(|(day, _)| !read.contains(&month(day))));
         Ok(used)
+    }
+
+    /// Oldest first. Stays with a charge or a swap do not count.
+    pub(crate) fn standing_loss(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+    ) -> Result<Vec<StandingMonth>> {
+        let (trips, explained) = self.trips_and_refills(profile, vehicle_id)?;
+        let mut months: BTreeMap<String, StandingMonth> = BTreeMap::new();
+        for (pair, explained) in trips.windows(2).zip(explained) {
+            let (Some(from), Some(to)) = (pair[0].end, pair[1].start) else {
+                continue;
+            };
+            let stood = pair[1].start_at - pair[0].end_at;
+            if explained || stood < MIN_STAY_MS || to.soc - from.soc >= MIN_GAIN {
+                continue;
+            }
+            let day = local_day_key(pair[0].end_at, SHANGHAI_OFFSET_MS);
+            let entry = months.entry(day[..7].to_string()).or_default();
+            entry.stays += 1;
+            entry.hours += stood as f64 / 3_600_000.0;
+            entry.lost_soc += from.soc - to.soc;
+        }
+        Ok(months
+            .into_iter()
+            .map(|(month, sum)| StandingMonth {
+                month,
+                stays: sum.stays,
+                hours: round2(sum.hours),
+                lost_soc: round2(sum.lost_soc),
+            })
+            .collect())
     }
 
     /// Oldest first.

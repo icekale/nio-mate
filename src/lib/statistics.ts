@@ -1,3 +1,4 @@
+import { median } from "../../apps/web/modules/core.js";
 import { fixedTotal, type FixedCosts } from "./fixed-costs";
 import { localFetch } from "./local-api";
 
@@ -45,6 +46,8 @@ export interface DayStatistics {
   /** `driveEnergyKwh` 对应的里程：以前的行程只有一部分读了耗电；旧版服务器没有 */
   driveMeasuredKm?: number;
   longestDriveKm: number;
+  /** 当天每次行程的里程；旧版服务器没有 */
+  driveDistancesKm?: number[];
 }
 
 /** 连续的若干天，包含首尾 */
@@ -245,6 +248,29 @@ export function periodTotal(stats: VehicleStatistics, period: string | Span): Mo
   const days = stats.days.filter(row => inPeriod(row.day, period))
     .map(row => ({ ...row, month: row.day, swapCost: 0, chargeCost: 0, parkingCost: 0, odometerStartKm: null, odometerEndKm: null }));
   return { ...merge(period.first, days), swapCost: cost("swap"), chargeCost: cost("charge") };
+}
+
+/** 折算一年至少要有这么多天，几天的里程说明不了什么 */
+const MIN_YEAR_DAYS = 30;
+
+/** 每次开多远、每天开多远。天数从每辆车的第一次行程算起，不开车的日子也算；没有单次行程时为 null */
+export function driveSummary(all: VehicleStatistics[], period: Period, today: string): { typicalKm: number; longestKm: number; perDayKm: number; perYearKm: number | null } | null {
+  const [from, to] = typeof period === "string" ? [`${period}-01-01`, `${period}-12-31`] : period ? [period.first, period.last] : ["", today];
+  const cars = all.flatMap(stats => {
+    const first = stats.days.find(row => row.driveDistanceKm > 0)?.day;
+    const [begin, end] = [first && first > from ? first : from, to < today ? to : today];
+    if (!first || begin > end) return [];
+    const days = stats.days.filter(row => row.day >= begin && row.day <= end);
+    const length = Math.round((Date.parse(end) - Date.parse(begin)) / 86_400_000) + 1;
+    return [{ length, perDay: days.reduce((sum, row) => sum + row.driveDistanceKm, 0) / length, distances: days.flatMap(row => row.driveDistancesKm ?? []) }];
+  });
+  const distances = cars.flatMap(car => car.distances);
+  if (!distances.length) return null;
+  const perDayKm = cars.reduce((sum, car) => sum + car.perDay, 0);
+  return {
+    typicalKm: median(distances), longestKm: distances.reduce((most, km) => Math.max(most, km), 0), perDayKm,
+    perYearKm: cars.every(car => car.length >= MIN_YEAR_DAYS) ? perDayKm * 365 : null,
+  };
 }
 
 /** 按地点归类，去得多的在前 */

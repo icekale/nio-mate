@@ -72,6 +72,8 @@ pub struct DayStatistics {
     /// The part of the distance that `drive_energy_kwh` is about.
     pub drive_measured_km: f64,
     pub longest_drive_km: f64,
+    /// Of every single drive that day, for the typical length of one.
+    pub drive_distances_km: Vec<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -103,6 +105,7 @@ struct Driven {
     kwh: f64,
     measured_km: f64,
     longest: f64,
+    distances: Vec<f64>,
 }
 
 impl Driven {
@@ -111,6 +114,7 @@ impl Driven {
         self.km += km;
         self.minutes += minutes;
         self.longest = self.longest.max(km);
+        self.distances.push((km * 10.0).round() / 10.0);
         if let Some(kwh) = kwh {
             self.kwh += kwh;
             self.measured_km += km;
@@ -265,7 +269,11 @@ impl Store {
             }
             match key.len() {
                 7 => fill!(months.entry(key).or_default()),
-                _ => fill!(days.entry(key).or_default()),
+                _ => {
+                    let entry = days.entry(key).or_default();
+                    entry.drive_distances_km = driven.distances;
+                    fill!(entry)
+                }
             }
         }
         for (day, used) in self.days_used(profile, vehicle_id)? {

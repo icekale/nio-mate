@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { costReview } from "./cost";
 import {
-  axisTicks, combineStatistics, groupPlaces, nameVehicles, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type DayStatistics, type MonthStatistics,
+  axisTicks, combineStatistics, driveSummary, groupPlaces, nameVehicles, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type DayStatistics, type MonthStatistics,
 } from "./statistics";
 
 const month = (name: string, extra: Partial<MonthStatistics>): MonthStatistics => ({
@@ -134,4 +134,13 @@ test("the cost per distance starts with the first recorded trip", () => {
   assert.equal(review(400, 80), 10);
   assert.equal(review(100, 80), null);
   assert.equal(review(400, null), null);
+});
+
+test("the drive summary counts every day since each car's first drive", () => {
+  const car = (first: string, distances: number[]) => ({ ...stats, days: [dayRow("2026-01-01", { swapCount: 1 }),
+    dayRow(first, { driveCount: distances.length, driveDistanceKm: distances.reduce((sum, km) => sum + km, 0), driveDistancesKm: distances })] });
+  const cars = [car("2026-02-01", [5, 7, 388]), car("2026-03-02", [9, 51])];
+  assert.deepEqual(driveSummary(cars, null, "2026-03-12"), { typicalKm: 9, longestKm: 388, perDayKm: 400 / 40 + 60 / 11, perYearKm: null });
+  assert.deepEqual(driveSummary([cars[0]], "2026", "2026-03-12"), { typicalKm: 7, longestKm: 388, perDayKm: 10, perYearKm: 3650 });
+  assert.equal(driveSummary(cars, { first: "2026-03-06", last: "2026-03-12" }, "2026-03-12"), null);
 });

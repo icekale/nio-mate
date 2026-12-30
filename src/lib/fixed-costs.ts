@@ -13,6 +13,8 @@ export interface FixedCost {
   from: string;
   /** null 表示一直继续 */
   to: string | null;
+  /** 来自蔚来账单的租金：已出账单、办了省钱包（以银行扣款为准）、这一期还没出账单。车主填写的没有这一项 */
+  bill?: "billed" | "wallet" | "expected";
 }
 
 /** 用来对比的油车。没有填的（null）按车型和所在省份的油价自动取 */
@@ -52,6 +54,21 @@ export const fixedTotal = (costs: FixedCost[], first: string, last: string) =>
 export function fixedStart(costs: FixedCost[], first: string, last: string): string | null {
   const days = costs.filter(cost => fixedCostBetween(cost, first, last) > 0).map(cost => cost.from > first ? cost.from : first);
   return days.length ? days.reduce((a, b) => a < b ? a : b) : null;
+}
+
+export interface RentRun { from: string; to: string; amount: number; periods: number; bill: NonNullable<FixedCost["bill"]> }
+
+/** 金额相同、前后相接的账单合成一行，新的在前 */
+export function rentRuns(costs: FixedCost[]): RentRun[] {
+  const runs: RentRun[] = [];
+  for (const { from, to, amount, bill } of costs.filter(cost => cost.bill).sort((a, b) => a.from.localeCompare(b.from))) {
+    const run = runs[runs.length - 1];
+    if (run && run.bill === bill && run.amount === amount && utc(run.to) + DAY === utc(from)) {
+      run.to = to!;
+      run.periods += 1;
+    } else runs.push({ from, to: to!, amount, periods: 1, bill: bill! });
+  }
+  return runs.reverse();
 }
 
 export interface FixedPerKm {
