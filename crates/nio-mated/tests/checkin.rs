@@ -1559,3 +1559,53 @@ fn radio_step_logs_fetch_log_and_sends_webhook_notifications() {
         drop(_guard);
     });
 }
+
+#[test]
+fn failed_radio_checkin_is_tried_again_the_same_day() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    rt.block_on(async {
+        let root = temp_root("radio-retry");
+        let hour = 3600 * 1000;
+        let (day_start, _) =
+            nio_core::day_bounds_from_key("2026-06-01", nio_core::SHANGHAI_OFFSET_MS).unwrap();
+        let at_10 = day_start + 10 * hour;
+        let mut job = radio_job(&root, at_10);
+        for key in ["NIO_CHECKIN_AUTO", "NIO_RADIO_CHECKIN_AUTO"] {
+            job.env.insert(key.into(), "1".into());
+        }
+        let due = |at: i64| should_run_checkin_now(&job.account_dir, at, &job.env);
+        // The App check-in went through.
+        persist_checkin_from_payload(
+            &job.account_dir,
+            &job.db_dir,
+            None,
+            &json!({"checked_in": true, "continuous_days": 3}),
+            "checkin_api",
+            "2026-06-01",
+            at_10,
+        );
+
+        // The Radio one did not: it comes up again after a pause, not at once.
+        let down = MockTransport::new(vec![http_body(502, "{}".into())]);
+        assert!(run_radio_step_with(&down, &job, at_10).await.is_none());
+        assert!(!due(at_10 + 60_000));
+        assert!(due(at_10 + CHECKIN_RETRY_COOLDOWN_MS));
+        // Also when NIO stays down for hours.
+        let mut at = at_10;
+        while at < day_start + 20 * hour {
+            at += hour;
+            assert!(due(at));
+            let down = MockTransport::new(vec![http_body(502, "{}".into())]);
+            assert!(run_radio_step_with(&down, &job, at).await.is_none());
+        }
+
+        // Once it went through, the rest of the day is quiet and tomorrow is due as usual.
+        let signed = json!({"result_code": "success", "data": {"checked_in": true}}).to_string();
+        let none = json!({"result_code": "success", "data": {"tasks": []}}).to_string();
+        let up = MockTransport::new(vec![http_body(200, signed), http_body(200, none)]);
+        assert!(run_radio_step_with(&up, &job, at + hour).await.is_some());
+        assert!(!due(day_start + 24 * hour - 1));
+        assert!(due(day_start + 33 * hour));
+    });
+}

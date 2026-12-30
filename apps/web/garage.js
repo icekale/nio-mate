@@ -30,6 +30,7 @@ let lastReading;
 let lastCar;
 let lastSample;
 let refreshFeedback;
+let reading;
 
 /** 标出选中的车；点击后先标出，不等服务端回应 */
 export function markVehicle(key) {
@@ -108,24 +109,53 @@ function renderOpenings(r) {
   }));
 }
 
-function renderReadings(r) {
-  get('soc').textContent = socText(r.soc);
-  get('battery').value = r.soc;
-  const range = r.range ?? r.actualRange;
-  get('range').parentElement.hidden = range == null;
-  get('range').textContent = amount(range, '');
-  get('range-label').textContent = r.range == null ? '实际续航' : '标准续航';
-  get('drive-state').textContent = [r.upgrading ? '升级中' : driving[r.state === 3 && r.charge != null && r.charge !== 1 ? 2 : r.state], r.locked == null ? '' : lock(r.locked)]
-    .filter(Boolean).join(' · ');
-  renderOpenings(r);
-  rows('security', [['尾门', closed(r.trunkClosed)], ['前舱盖', closed(r.hoodClosed)]]);
+/* 大字显示哪个续航，存在这台设备上；没选过时显示 CLTC */
+const RANGE = 'nio-home-range';
+let estimated;
+function showsEstimate() {
+  try { estimated ??= localStorage.getItem(RANGE) === 'estimated'; } catch { /* 这次打开仍然能切换 */ }
+  return estimated ?? false;
+}
+export function switchRange() {
+  estimated = !showsEstimate();
+  try { localStorage.setItem(RANGE, estimated ? 'estimated' : 'cltc'); } catch { /* 这次打开仍然生效 */ }
+  if (reading) renderBattery(reading);
+}
+
+/** 大字显示的续航和放在下面的另一个；车辆只给了一个时就显示那一个，不能切换 */
+export function rangeView(r, wantsEstimate = showsEstimate()) {
+  const both = [['CLTC 续航', r.range], ['实估续航', r.actualRange]];
+  if (wantsEstimate) both.reverse();
+  const [shown, other] = both.filter(([, km]) => km != null);
+  return { shown, other };
+}
+
+function renderBattery(r) {
+  const { shown, other } = rangeView(r);
+  const button = get('range-switch');
+  button.hidden = !shown;
+  button.disabled = !other;
+  button.title = other ? '切换到 ' + other[0] : '';
+  get('range').textContent = amount(shown?.[1], '');
+  get('range-label').textContent = shown?.[0] ?? '';
   const battery = [['充电状态', charging[r.charge] ?? '—']];
-  if (r.range != null) battery.push(['实际续航', amount(r.actualRange, ' km')]);
+  if (other) battery.push([other[0], amount(other[1], ' km')]);
   battery.push(['总里程', amount(r.mileage, ' km')]);
   if (r.charge === 1) battery.push(['充电功率', amount(r.power == null ? null : r.power / 1000, ' kW')]);
   const full = chargeEnd(r.charge === 1, r.minutesLeft, r.sampledAt);
   if (full) battery.push(['预计充满', full]);
   rows('battery-info', battery);
+}
+
+function renderReadings(r) {
+  reading = r;
+  get('soc').textContent = socText(r.soc);
+  get('battery').value = r.soc;
+  renderBattery(r);
+  get('drive-state').textContent = [r.upgrading ? '升级中' : driving[r.state === 3 && r.charge != null && r.charge !== 1 ? 2 : r.state], r.locked == null ? '' : lock(r.locked)]
+    .filter(Boolean).join(' · ');
+  renderOpenings(r);
+  rows('security', [['尾门', closed(r.trunkClosed)], ['前舱盖', closed(r.hoodClosed)]]);
   rows('cabin', [
     ['车内温度', amount(r.inside, ' °C')], ['车外温度', amount(r.outside, ' °C')],
     ['空调', r.climate == null ? '—' : r.climate ? '已开启' : '已关闭'],
