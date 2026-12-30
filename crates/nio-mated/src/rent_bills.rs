@@ -215,4 +215,41 @@ mod tests {
         assert!(!serde_json::to_string(&kept).unwrap().contains("someone"));
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    #[tokio::test]
+    async fn onvo_reads_the_same_rent_bills_with_its_own_app_id() {
+        let dir = std::env::temp_dir().join(format!("nio-rent-onvo-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let order = json!({"orderType": "nsom_so_maintenance", "orderNo": "1", "vehicleId": "a", "vinCode": "VIN-a", "createTime": 1_760_000_000});
+        store.record_orders_to_db("p", &[order], 1).unwrap();
+        let login: SavedLogin = serde_json::from_value(json!({
+            "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
+            "brand": "onvo",
+        }))
+        .unwrap();
+        let nio = Nio(Default::default());
+        let (slow, cancel) = (AtomicUsize::new(0), AtomicBool::new(false));
+        for now in [NOW, NOW + 1, NOW + DAY_MS] {
+            crate::nio_trips::read_trips(
+                &nio,
+                &store,
+                login.clone(),
+                &[],
+                None,
+                &slow,
+                &cancel,
+                now,
+            )
+            .await;
+        }
+        let asked = nio.0.lock().unwrap().clone();
+        assert_eq!(
+            asked,
+            ["list ", "detail B3", "list ", "detail B1", "list ", "list "]
+        );
+        let costs = store.fixed_costs("p", "a").unwrap().costs;
+        assert_eq!(costs.len(), 3);
+        assert_eq!(costs[0].amount, 1068.0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

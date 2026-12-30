@@ -274,7 +274,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
   - `detail`：`{ staging_bill_no, bill_type }`，取 `blocks[]` 中 `billBasicInfo` 的 `bill_amount`（优惠后）和 `duration_info` 的 `begin_date` / `end_date`（毫秒），以及 `app_fields.vin`。
 - `bill_pay_status_desc` 含「省钱包」表示车主办了银行贷款付租金，蔚来注明以银行扣款为准，账单金额不一定是实际扣的钱。
 - 同一服务还有付款、提前还款和授权扣款等接口，登录授权只允许用于上面两个地址。
-- 每天查一次列表，每张账单的明细只打开一次，金额变了再打开。账单属于整个账号，按 VIN 对应订单里的车，已经卖掉的车也有。结果存在 `vehicle_documents` 的 `battery_rent`（车辆为 `default`）：只保存 VIN、账期、金额和是否省钱包，不保存姓名、付款方式和发票。只对蔚来账号查询，乐道没有验证过。
+- 每天查一次列表，每张账单的明细只打开一次，金额变了再打开。账单属于整个账号，按 VIN 对应订单里的车，已经卖掉的车也有。结果存在 `vehicle_documents` 的 `battery_rent`（车辆为 `default`）：只保存 VIN、账期、金额和是否省钱包，不保存姓名、付款方式和发票。蔚来和乐道账号都查询（2026-12-31 起乐道也读，日历里没有实车验证）：乐道 APP 的「账单」离线包 10666（onvo-bill-fe）走同一个 `moat/2000158/v1/app/bill/…` 网关和同样的 `BaasBill` 类型，`origin_app_id`/`token_app_id` 是登录的 `1100173`，请求时网关按 `origin_app_id` 检查。免费换电次数（3.7.6.2）仍只对蔚来账号读：乐道 APP 里没有对应的「服务和权益」接口。
 - 账单在账期结束前几天才出，还没出账单的这一期按上一期的金额算；最后一期提前结束，或过了 5 天仍没有新账单，就不再算。车主填写过租金的日期不用账单。
 
 ### 3.7.6.2 免费换电次数（crates/nio-mated/src/free_swaps.rs）
