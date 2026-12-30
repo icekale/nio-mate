@@ -20,6 +20,7 @@ pub const CHECKIN_RANDOM_END_HOUR: i64 = 22;
 pub const CHECKIN_RETRY_COOLDOWN_MS: i64 = 5 * 60_000;
 pub const MAX_CHECKIN_ATTEMPTS: i64 = 4;
 pub const HISTORY_LIMIT: usize = 400;
+const RADIO_META_FILE: &str = "last-fetch-radio.json";
 
 pub const DEFAULT_CHECKIN_URL: &str = "https://gateway-front-external.nio.com/moat/10086//n/c/award/square?event=checkin&collection_id=1843940587332317185";
 pub const SUBMIT_URL: &str = "https://gateway-front-external.nio.com/moat/10086/c/award_cn/checkin";
@@ -406,12 +407,59 @@ pub fn ms_until_next_checkin_wake(
     (slot.max(retry_at) - now_ms).max(0)
 }
 
+/// The Radio check-in keeps its own record of the day: the App check-in being done says nothing
+/// about it. A failure is tried again until the day ends, as a missed day ends the streak. `None`
+/// while it is switched off.
+fn ms_until_next_radio_wake(
+    account_dir: &Path,
+    now_ms: i64,
+    env: &BTreeMap<String, String>,
+) -> Option<i64> {
+    if !radio_checkin_auto_enabled(env) {
+        return None;
+    }
+    let slot = checkin_slot_for(now_ms, env);
+    let last = read_radio_meta(account_dir, &local_day_key(now_ms));
+    let wake = if last.get("ok").and_then(Value::as_bool) == Some(true) {
+        checkin_slot_for(slot + nio_core::DAY_MS, env)
+    } else {
+        slot.max(last.get("nextRetryAt").and_then(Value::as_i64).unwrap_or(0))
+    };
+    Some((wake - now_ms).max(0))
+}
+
+/// How the Radio check-in went on `day`; null when it has not run yet.
+fn read_radio_meta(account_dir: &Path, day: &str) -> Value {
+    read_json_file(&account_dir.join(RADIO_META_FILE))
+        .filter(|meta| meta.get("run_day").and_then(Value::as_str) == Some(day))
+        .unwrap_or(Value::Null)
+}
+
+fn record_radio_run(account_dir: &Path, now: i64, error: Option<&str>) {
+    let day = local_day_key(now);
+    let meta = match error {
+        None => json!({"ok": true, "run_day": day, "at": now, "error": null}),
+        Some(_) => {
+            let last = read_radio_meta(account_dir, &day);
+            let attempts = last.get("attempts").and_then(Value::as_i64).unwrap_or(0);
+            retry_meta(&day, now, attempts, false, "radio", error)
+        }
+    };
+    let _ = write_json_atomic(&account_dir.join(RADIO_META_FILE), &meta);
+}
+
+/// Until the App or the Radio check-in is due, whichever comes first.
+fn ms_until_next_wake(account_dir: &Path, now_ms: i64, env: &BTreeMap<String, String>) -> i64 {
+    let app = ms_until_next_checkin_wake(account_dir, now_ms, env);
+    ms_until_next_radio_wake(account_dir, now_ms, env).map_or(app, |radio| radio.min(app))
+}
+
 pub fn should_run_checkin_now(
     account_dir: &Path,
     now_ms: i64,
     env: &BTreeMap<String, String>,
 ) -> bool {
-    ms_until_next_checkin_wake(account_dir, now_ms, env) == 0
+    ms_until_next_wake(account_dir, now_ms, env) == 0
 }
 
 /// Next daily run for `/api/fetch-log` and the tray (Node `startCheckinScheduler`).
@@ -421,7 +469,7 @@ pub fn checkin_schedule(
     last_run_at: Option<i64>,
     env: &BTreeMap<String, String>,
 ) -> crate::workspace::SlotSchedule {
-    let wake = now_ms + ms_until_next_checkin_wake(account_dir, now_ms, env);
+    let wake = now_ms + ms_until_next_wake(account_dir, now_ms, env);
     let next_at = last_run_at.map_or(wake, |at| wake.max(at + CHECKIN_RETRY_COOLDOWN_MS));
     let action = if checkin_auto_enabled(env) {
         "自动签到"
@@ -1098,6 +1146,9 @@ pub async fn run_radio_step_with<T: Transport>(
     };
     match crate::radio::run_radio_checkin_with(transport, job, true).await {
         Ok(result) => {
+            // Rewards that could not be claimed stay claimable and wait for tomorrow.
+            let error = (!result.checked_in).then_some("未签到");
+            record_radio_run(&job.account_dir, now, error);
             let mut parts = vec![
                 if result.checked_in {
                     if result.already_checked_in {
@@ -1146,6 +1197,7 @@ pub async fn run_radio_step_with<T: Transport>(
             } else {
                 err.message
             };
+            record_radio_run(&job.account_dir, now, Some(&message));
             post_checkin_fetch_log(
                 &job.data_dir,
                 "error",
@@ -1249,14 +1301,16 @@ pub async fn run_checkin_force(job: CheckinJob, submit: bool) -> FlightResult {
 
 /// Mirrors `runCheckinIfDue` (scheduler tick). Errors are already logged to fetch-log/meta.
 pub async fn run_checkin_if_due(job: CheckinJob) -> bool {
-    if !should_run_checkin_now(&job.account_dir, job.now, &job.env) {
+    let app_due = ms_until_next_checkin_wake(&job.account_dir, job.now, &job.env) == 0;
+    let radio_due = ms_until_next_radio_wake(&job.account_dir, job.now, &job.env) == Some(0);
+    if !app_due && !radio_due {
         return false;
     }
     if !has_checkin_login(&job.env, job.active_session()) {
         return false;
     }
-    let ran = run_checkin_once(job.clone()).await.is_ok();
-    if radio_checkin_auto_enabled(&job.env) {
+    let ran = app_due && run_checkin_once(job.clone()).await.is_ok();
+    if radio_due {
         run_radio_step_from_env(&job, job.now).await;
         return true;
     }
