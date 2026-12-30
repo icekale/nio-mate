@@ -996,6 +996,8 @@ pub struct ChangeJob {
     pub account: Option<ChangeAccount>,
     /// Active-session login token; required when `account` is `Some`.
     pub login: Option<SavedLogin>,
+    /// The car of an account that has a single one. `login` can lack cars that belong to another.
+    pub only_car: Option<String>,
     /// Optional renewal provider used to refresh an expired/rejected session token.
     pub renew: Option<RenewHook>,
     pub now: i64,
@@ -1017,6 +1019,7 @@ impl ChangeJob {
             env,
             account,
             login: None,
+            only_car: None,
             renew: None,
             now,
             cursor_page_gap_ms: CURSOR_PAGE_GAP_MS,
@@ -1221,11 +1224,7 @@ async fn onvo_page<T: Transport>(
     let payload = payload.ok_or_else(unreadable)?;
     assert_change_payload(&payload, response.status)
         .map_err(|err| ChangeError::from_nio(err, Some(response.status), None))?;
-    let only = match &login.cars[..] {
-        [car] => Some(car.id.as_str()),
-        _ => None,
-    };
-    onvo_orders(&payload, only).ok_or_else(unreadable)
+    onvo_orders(&payload, job.only_car.as_deref()).ok_or_else(unreadable)
 }
 
 /// ONVO may write `order_no` where NIO writes `orderNo`; its own page accepts both. An order that
@@ -1256,9 +1255,14 @@ fn onvo_orders(payload: &Value, only: Option<&str>) -> Option<ChangePage> {
         }
         Value::Object(order)
     });
+    let orders: Vec<_> = orders.collect();
+    let full = orders.len() >= CURSOR_PAGE_SIZE;
     Some(ChangePage {
-        orders: orders.collect(),
-        has_more: js_truthy(result.get("hasMore")),
+        orders,
+        // Without a word about it, a full page is no proof of the end.
+        has_more: result
+            .get("hasMore")
+            .map_or(full, |more| js_truthy(Some(more))),
         cursor_time: None,
         cursor_id: None,
     })

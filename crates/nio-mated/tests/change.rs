@@ -1375,29 +1375,23 @@ fn saving_change_config_wakes_the_change_poller() {
     });
 }
 
-fn onvo_login(cars: &[&str]) -> SavedLogin {
+fn onvo_job(root: &Path) -> ChangeJob {
     let mut login = session_login(None);
     login.brand = nio_auth::Brand::Onvo;
-    login.cars = cars
-        .iter()
-        .map(|id| nio_auth::NioCar {
-            id: id.to_string(),
-            name: id.to_string(),
-            model: None,
-            image: None,
-        })
-        .collect();
-    login
+    session_job(root, login, 1_767_225_600_000)
 }
 
-fn onvo_orders(numbers: std::ops::Range<usize>, more: bool) -> HttpResponse {
+fn onvo_orders(numbers: std::ops::Range<usize>, more: impl Into<Option<bool>>) -> HttpResponse {
     let order = |n: usize| {
         json!({"order_no": format!("L{n}"), "order_type": "pe_shaman_change",
             "create_time": 1_767_000_000 + n, "order_status_name": "已完成",
             "resource_address": "示例路 蔚来换电站", "vin_code": "VIN-L"})
     };
     let orders: Vec<_> = numbers.map(order).collect();
-    let list = json!({"data": orders, "has_more": more});
+    let mut list = json!({"data": orders});
+    if let Some(more) = more.into() {
+        list["has_more"] = json!(more);
+    }
     let body = json!({"result_code": "success", "result_data": list});
     http_body(200, body.to_string())
 }
@@ -1411,7 +1405,8 @@ fn no_orders() -> HttpResponse {
 #[tokio::test]
 async fn onvo_orders_come_from_its_own_list_and_none_are_left_out() {
     let root = temp_root("onvo");
-    let job = session_job(&root, onvo_login(&["vehicle-1"]), 1_767_225_600_000);
+    let mut job = onvo_job(&root);
+    job.only_car = Some("vehicle-1".into());
     // An older version found nothing at NIO's address and took that for everything.
     let state = json!({"backfillComplete": true, "backfillOffset": 0, "lastBackfillAt": 1});
     seed_ledger(&job.files_dir, state, &[]);
@@ -1458,9 +1453,10 @@ async fn onvo_orders_come_from_its_own_list_and_none_are_left_out() {
 #[tokio::test]
 async fn an_onvo_order_without_a_car_is_not_given_to_one_of_several() {
     let root = temp_root("onvo-two");
-    let login = onvo_login(&["vehicle-1", "vehicle-2"]);
-    let job = session_job(&root, login, 1_767_225_600_000);
-    let nio = MockTransport::new(vec![onvo_orders(0..3, false)]);
-    assert_eq!(run_change_job_with(&job, &nio).await.unwrap().total, 0);
+    let job = onvo_job(&root);
+    // Neither page says whether there is more; the first one is full.
+    let nio = MockTransport::new(vec![onvo_orders(0..10, None), onvo_orders(10..13, None)]);
+    let outcome = run_change_job_with(&job, &nio).await.unwrap();
+    assert_eq!((outcome.fetched, outcome.total), (13, 0));
     std::fs::remove_dir_all(&root).unwrap();
 }

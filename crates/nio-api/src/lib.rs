@@ -12,7 +12,7 @@ pub use guards::{
 pub use server::{
     body_limit, build_state, build_state_with_actions, data_file_allowed, default_port, router,
     serve, AppState, CoreState, NoWorkspace, SessionAction, SessionActions, WorkspaceHandler,
-    WorkspaceRequest, WorkspaceResponse, WorkspaceScope, NOTICES_FILE, UPDATE_ROUTE,
+    WorkspaceRequest, WorkspaceResponse, WorkspaceScope, BACKUP_ROUTE, NOTICES_FILE, UPDATE_ROUTE,
 };
 pub use session::{is_session_route, Phase, SessionCore};
 pub use workspace::StoreWorkspace;

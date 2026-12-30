@@ -988,12 +988,6 @@ impl DaemonWorkspace {
         if request.method == "GET" {
             let mut files = Map::new();
             for (name, path) in self.backup_targets(request) {
-                let Ok(meta) = std::fs::metadata(&path) else {
-                    continue;
-                };
-                if meta.len() > 20_000_000 {
-                    continue;
-                }
                 let Ok(text) = std::fs::read_to_string(&path) else {
                     continue;
                 };

@@ -240,7 +240,8 @@ pub async fn run(config: DaemonConfig) -> Result<(), String> {
         result = server => result.map_err(|e| e.to_string()),
         _ = tokio::signal::ctrl_c() => Ok(()),
         _ = terminate.recv() => Ok(()),
-        _ = app_gone(started_by), if desktop => Ok(()),
+        // At once, as when the app stops it: returning would wait for the reading in progress.
+        _ = app_gone(started_by), if desktop => std::process::exit(0),
     };
     work.abort();
     if let Some(updates) = updates {

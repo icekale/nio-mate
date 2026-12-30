@@ -193,3 +193,22 @@ async fn one_account_can_expire_be_named_or_leave_without_touching_the_others() 
     let core = pages.state.core.lock().unwrap();
     assert_eq!(core.session.settings_profile(), Some("me"));
 }
+
+#[test]
+fn a_car_missing_from_one_login_belongs_to_the_one_that_lists_it() {
+    let read_with = |first: SavedAccount, second: SavedAccount| {
+        let mut session = SessionCore::memory(None);
+        session.persist(Some(first)).unwrap();
+        session.persist(Some(second)).unwrap();
+        session.login_of_car("x").unwrap().profile
+    };
+    let mut first = account("first", Brand::Nio, &["x", "own"]);
+    let second = account("second", Brand::Nio, &["x"]);
+    assert_eq!(read_with(first.clone(), second.clone()), "first");
+    first.missing_cars.insert("x".into(), 1);
+    assert_eq!(read_with(first.clone(), second.clone()), "second");
+    // Missing from both lists: it stays where it was.
+    let mut missing = second;
+    missing.missing_cars.insert("x".into(), 1);
+    assert_eq!(read_with(first, missing), "first");
+}

@@ -830,6 +830,14 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
             }),
             now,
         );
+        job.only_car = {
+            let core = state.core.lock().unwrap();
+            let account = core.session.account_by_key(&login.account_key());
+            match account.map(|account| &account.login.cars[..]) {
+                Some([car]) => Some(car.id.clone()),
+                _ => None,
+            }
+        };
         job.login = Some(login);
         tokio::spawn(async move {
             crate::change::post_fetch_log(&job.files_dir, "info", "换电 · 开始拉取…");

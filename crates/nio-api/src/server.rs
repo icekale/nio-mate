@@ -20,7 +20,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 pub const AUTH_BODY_LIMIT: usize = 4096;
-const BACKUP_ROUTE: &str = "/api/backup";
+pub const BACKUP_ROUTE: &str = "/api/backup";
 
 /// The most a request may bring along. The backup of a car grows with the years.
 pub fn body_limit(path: &str) -> usize {

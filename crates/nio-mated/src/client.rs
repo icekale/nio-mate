@@ -24,6 +24,8 @@ const NEARBY_ROUTE: &str = "/api/server-connection/nearby";
 /// An app started from the Finder may only have 256 files and connections open.
 const ASKED_AT_ONCE: usize = 64;
 const NEARBY_WAIT: Duration = Duration::from_millis(800);
+/// A large backup takes a while over a slow connection.
+const BACKUP_WAIT: Duration = Duration::from_secs(30 * 60);
 /// The server compresses and marks its answers for the page, not for this process.
 const PASSED_ON: [HeaderName; 4] = [
     header::ACCEPT,
@@ -274,13 +276,15 @@ impl Client {
             headers.insert(header::COOKIE, cookie);
         }
         headers.insert("x-client", HeaderValue::from_static("1"));
-        let sent = self
+        let mut request = self
             .http
             .request(parts.method, format!("{}{path}", remote.url))
             .headers(headers)
-            .body(body)
-            .send()
-            .await;
+            .body(body);
+        if parts.uri.path() == nio_api::BACKUP_ROUTE {
+            request = request.timeout(BACKUP_WAIT);
+        }
+        let sent = request.send().await;
         let Ok(received) = sent else {
             let message = format!("无法连接服务器 {}", remote.url);
             return refused(StatusCode::BAD_GATEWAY, &message);
