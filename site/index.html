@@ -16,10 +16,11 @@
 .hero h1 { font-size: clamp(2rem, 3.6vw, 2.85rem); line-height: 1.28; letter-spacing: .01em; }
 .hero h1 span { display: block; }
 .hero .intro { max-width: 30em; margin-top: 20px; color: var(--hero-muted); font-size: 17px; }
-.cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+.cta { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 380px; margin-top: 30px; }
 .cta .btn { background: var(--hero-fill); color: var(--hero-on-fill); }
 .cta .btn.plain { background: none; color: var(--hero-ink); box-shadow: inset 0 0 0 1.5px currentColor; }
 .facts { margin-top: 20px; color: var(--hero-muted); font-size: 14px; }
+.facts + .facts { margin-top: 4px; }
 
 .desk { position: relative; height: 520px; border-radius: 18px; overflow: hidden; box-shadow: 0 24px 60px rgb(8 14 32 / 28%); }
 .desk .wall { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: bottom; transform: scaleX(-1); }
@@ -160,7 +161,8 @@ td.wait { color: var(--muted); }
   section { padding-top: 64px; }
 }
 @media (max-width: 600px) {
-  .cta .btn { flex: 1 1 100%; }
+  .cta { max-width: none; }
+  .cta .btn { padding-inline: 8px; }
   .trip { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; }
   .trip .track { grid-column: 1 / -1; grid-row: 2; height: 14px; }
   .trip-axis { margin-inline: 0; }
@@ -217,7 +219,9 @@ td.wait { color: var(--muted); }
           <a class="btn" href="#install">让 AI 带你装</a>
           <a class="btn plain" href="https://github.com/icekale/nio-mate/releases/latest">下载 Mac 版</a>
           <a class="btn plain" href="#docker">用 Docker 安装</a>
+          <a class="btn plain" href="https://github.com/icekale/nio-mate/releases/latest">下载安卓版</a>
         </div>
+        <p class="facts">安卓版要先装好 Docker 版才能用。</p>
         <p class="facts">免费开源。独立项目，与蔚来公司无关。</p>
       </div>
       <div>
@@ -363,7 +367,7 @@ td.wait { color: var(--muted); }
       <p class="muted">平时就用 Mac，想在菜单栏随时看车况。</p>
       <dl><div><dt>在哪里看</dt><dd>应用窗口、菜单栏面板、桌面小组件</dd></div><div><dt>什么时候记</dt><dd>应用开着时，Mac 睡眠时不记录</dd></div><div><dt>需要</dt><dd>Apple 芯片，macOS 14 或更高版本</dd></div></dl>
       <a class="btn" href="https://github.com/icekale/nio-mate/releases/latest">下载 Mac 版</a>
-      <p class="after">v2.8.0，8 MB。第一次打开需要手动放行，步骤见<a href="install.html#mac">安装文档</a>。</p>
+      <p class="after">v2.8.0，7.5 MB。第一次打开需要手动放行，步骤见<a href="install.html#mac">安装文档</a>。</p>
       <div class="mac"><img data-shot="$-mac.webp" src="img/nio-mac.webp" width="1440" height="927" loading="lazy" alt="Mac 版主窗口，边栏列出车辆和功能，右侧是电量、续航和车况"></div>
     </div>
     <div id="docker">
@@ -433,8 +437,8 @@ td.wait { color: var(--muted); }
 <section id="start"><div class="wrap">
   <div class="ai start">
     <h2>找一台设备，现在就装</h2>
-    <p>平时用 Mac 就装 Mac 版。有 NAS 或常开的主机，就装 Docker 版。</p>
-    <div class="ai-do"><a class="btn" href="#install">让 AI 带你装</a><a class="btn plain" href="https://github.com/icekale/nio-mate/releases/latest">下载 Mac 版</a><a class="btn plain" href="#docker">用 Docker 安装</a></div>
+    <p>平时用 Mac 就装 Mac 版。有 NAS 或常开的主机，就装 Docker 版，再给安卓手机装客户端。</p>
+    <div class="ai-do"><a class="btn" href="#install">让 AI 带你装</a><a class="btn plain" href="https://github.com/icekale/nio-mate/releases/latest">下载 Mac 版</a><a class="btn plain" href="#docker">用 Docker 安装</a><a class="btn plain" href="https://github.com/icekale/nio-mate/releases/latest">下载安卓版</a></div>
   </div>
 </div></section>
 </main>
