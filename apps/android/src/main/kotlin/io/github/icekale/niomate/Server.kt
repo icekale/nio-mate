@@ -2,6 +2,7 @@ package io.github.icekale.niomate
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.webkit.CookieManager
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -19,11 +20,13 @@ class Server(val url: String, val token: String) {
         edit.apply()
     }
 
-    /** 读一个接口。X-Desktop 表示不指定车辆，按服务器上选中的车回答。 */
+    /** 读一个接口。X-Desktop 表示不指定车辆；X-Client 表示按这台手机上选的车回答，它记在网页的 nio_car 里。 */
     fun get(context: Context, path: String): ByteArray {
         val connection = open(url + path, Tailnet.proxy(context, url))
-        connection.setRequestProperty("Cookie", "dash_auth=$token")
+        val car = cookieIn(CookieManager.getInstance().getCookie(url), "nio_car")
+        connection.setRequestProperty("Cookie", "dash_auth=$token" + car?.let { "; nio_car=$it" }.orEmpty())
         connection.setRequestProperty("X-Desktop", "1")
+        connection.setRequestProperty("X-Client", "1")
         when (val status = connection.responseCode) {
             200 -> return connection.inputStream.use { it.readBytes() }
             401 -> {
@@ -55,8 +58,10 @@ fun originOf(input: String): String? {
     return "$scheme://${uri.host.lowercase()}$port"
 }
 
-fun tokenIn(cookies: String?): String? =
-    cookies?.split(';')?.map(String::trim)?.find { it.startsWith("dash_auth=") }?.substringAfter('=')
+fun tokenIn(cookies: String?): String? = cookieIn(cookies, "dash_auth")
+
+private fun cookieIn(cookies: String?, name: String): String? =
+    cookies?.split(';')?.map(String::trim)?.find { it.startsWith("$name=") }?.substringAfter('=')
 
 /** 与 Mac 版连接服务器的做法相同。先确认对方是 NIO Mate，再发送密码。 */
 fun connect(context: Context, address: String, password: String): Server {
