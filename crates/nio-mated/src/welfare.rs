@@ -2727,9 +2727,13 @@ pub fn post_welfare_fetch_log(data_dir: &Path, level: &str, message: &str, detai
 /// Fire-and-forget wake-up after a config save (Node `welfareScheduler.reschedule()`).
 pub fn wake_welfare(account: Option<String>) {
     let flags = crate::workspace::triggers();
-    let seq = flags.welfare_request_seq.fetch_add(1, Ordering::SeqCst) + 1;
     if let Ok(mut pending) = flags.welfare_pending.lock() {
-        pending.push_back(crate::workspace::PendingWelfare { seq, account });
+        // A check that has not started yet reads the new settings too, so several switches in a
+        // row do not ask NIO once each.
+        if !pending.iter().any(|waiting| waiting.account == account) {
+            let seq = flags.welfare_request_seq.fetch_add(1, Ordering::SeqCst) + 1;
+            pending.push_back(crate::workspace::PendingWelfare { seq, account });
+        }
     }
     flags.welfare.store(true, Ordering::SeqCst);
     flags.wake();

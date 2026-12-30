@@ -1,10 +1,11 @@
 import type { Brand } from "../../apps/web/nav.js";
 import { may } from "../../apps/web/access.js";
 import { workspaceKey } from "../lib/local-api";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type { FetchMeta } from "../lib/storage";
 import type { CheckinData } from "../lib/checkin";
 import type { CheckinHistoryEntry } from "../lib/checkin-history";
+import { checkinSaver, type CheckinKey } from "../lib/checkin-settings";
 import { CheckinCalendar } from "./CheckinCalendar";
 import {
   CHECKIN_API_FIELDS,
@@ -46,6 +47,20 @@ import { PausedCars } from "./PausedCars";
 import { SyncControlBar, type SyncPanelId, type SyncTarget } from "./SyncControlBar";
 
 export type { SyncTarget };
+
+const CHECKIN_TEXTS: CheckinKey[] = ["NIO_GROUP_BOX_LINKS", "NIO_ACTIVITY_IDS", "NIO_MYSTERY_BOX_BLACKBOX"];
+const CHECKIN_SWITCHES: [CheckinKey, string][] = [
+  ["NIO_CHECKIN_AUTO", "每天自动完成蔚来 App 积分签到"],
+  ["NIO_CHECKIN_RANDOM", "每天随机时间签到（09:00–22:00）"],
+  ["NIO_RADIO_CHECKIN_AUTO", "每天自动完成 NIO Radio 收听签到（接口不校验收听时长；签到本身无积分，只累计连续天数）"],
+  ["NIO_WELFARE_AUTO_COMPENSATE", "自动补签昨天（仅官方标记可补签时执行，会消耗补签卡）"],
+  ["NIO_WELFARE_AUTO_CLAIM", "自动领取已达成福利奖励（仅领取“可领取”记录）"],
+  ["NIO_WELFARE_AUTO_CLAIM_CENTER", "自动领取任务中心与社群奖励（仅“已达成未领取”的记录）"],
+  ["NIO_WELFARE_AUTO_BROWSE", "自动完成浏览类任务（按官方规则等待后上报浏览，奖励由上面的领奖开关领取）"],
+  ["NIO_LANDING_BOX_AUTO_OPEN", "自动打开活动落地页盲盒"],
+  ["NIO_GROUP_BOX_AUTO_RECEIVE", "自动领取群聊盲盒（领取后交给自动开盒）"],
+  ["NIO_ACTIVITY_AUTO_CHECKIN", "自动活动签到（仅已报名活动，每天每场一次）"],
+];
 
 interface ApiSettingsProps {
   lastSyncVehicle: number | null;
@@ -113,6 +128,10 @@ export function ApiSettings({
   const [saveMsgVehicle, setSaveMsgVehicle] = useState<string | null>(null);
   const [saveMsgChange, setSaveMsgChange] = useState<string | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
+  const [checkin] = useState(() => checkinSaver(saveVehicleEnv));
+  const [checkinSaved, setCheckinSaved] = useState(false);
+  const [checkinFailed, setCheckinFailed] = useState<{ key: CheckinKey; error: string } | null>(null);
+  const [askCompensate, setAskCompensate] = useState(false);
 
   const syncPollConfig = (vehicle: VehicleEnv, changeInterval: string) => {
     onPollConfigLoaded?.(
@@ -139,6 +158,7 @@ export function ApiSettings({
           cfg.change.NIO_CHANGE_POLL_INTERVAL ||
           String(DEFAULT_CHANGE_POLL_SEC),
       };
+      checkin.loaded(vehicle);
       setVehicleDraft(vehicle);
       setChangeDraft(change);
       syncPollConfig(vehicle, change.NIO_CHANGE_POLL_INTERVAL);
@@ -176,25 +196,7 @@ export function ApiSettings({
         vehicleDraft,
         changeDraft?.NIO_CHANGE_POLL_INTERVAL ?? String(DEFAULT_CHANGE_POLL_SEC),
       );
-      if (signedIn && activePanel === "checkin") {
-        await saveVehicleEnv({
-          NIO_CHECKIN_AUTO: vehicleDraft.NIO_CHECKIN_AUTO,
-          NIO_CHECKIN_RANDOM: vehicleDraft.NIO_CHECKIN_RANDOM,
-          NIO_WELFARE_AUTO_COMPENSATE: vehicleDraft.NIO_WELFARE_AUTO_COMPENSATE,
-          NIO_WELFARE_AUTO_CLAIM: vehicleDraft.NIO_WELFARE_AUTO_CLAIM,
-          NIO_MYSTERY_BOX_AUTO_OPEN: vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN,
-          NIO_MYSTERY_BOX_CHANNEL: vehicleDraft.NIO_MYSTERY_BOX_CHANNEL,
-          NIO_MYSTERY_BOX_BLACKBOX: vehicleDraft.NIO_MYSTERY_BOX_BLACKBOX,
-          NIO_RADIO_CHECKIN_AUTO: vehicleDraft.NIO_RADIO_CHECKIN_AUTO,
-          NIO_WELFARE_AUTO_CLAIM_CENTER: vehicleDraft.NIO_WELFARE_AUTO_CLAIM_CENTER,
-          NIO_WELFARE_AUTO_BROWSE: vehicleDraft.NIO_WELFARE_AUTO_BROWSE,
-          NIO_LANDING_BOX_AUTO_OPEN: vehicleDraft.NIO_LANDING_BOX_AUTO_OPEN,
-          NIO_GROUP_BOX_AUTO_RECEIVE: vehicleDraft.NIO_GROUP_BOX_AUTO_RECEIVE,
-          NIO_GROUP_BOX_LINKS: vehicleDraft.NIO_GROUP_BOX_LINKS,
-          NIO_ACTIVITY_AUTO_CHECKIN: vehicleDraft.NIO_ACTIVITY_AUTO_CHECKIN,
-          NIO_ACTIVITY_IDS: vehicleDraft.NIO_ACTIVITY_IDS,
-        });
-      } else if (signedIn) {
+      if (signedIn) {
         await saveVehicleEnv({ ...normalizeVehiclePollEnv(vehicleDraft), NIO_PAUSED_CARS: vehicleDraft.NIO_PAUSED_CARS });
         // 边栏和首页标出暂停的车
         if (workspaceKey) parent.postMessage("refresh-state", location.origin);
@@ -202,13 +204,27 @@ export function ApiSettings({
       } else {
         await saveVehicleEnv(vehicleDraft);
       }
-      setSaveMsgVehicle(activePanel === "checkin" ? "签到配置已保存" : "配置已保存，车辆拉取计划已更新");
+      setSaveMsgVehicle(activePanel === "checkin" ? "签到接口已保存" : "配置已保存，车辆拉取计划已更新");
       await loadConfig();
     } catch (err) {
       setSaveMsgVehicle(err instanceof Error ? err.message : "保存失败");
     } finally {
       setSavingVehicle(false);
     }
+  };
+
+  /** 签到页改一项存一项 */
+  const keepCheckin = async (key: CheckinKey, value: string) => {
+    setCheckinSaved(false);
+    setCheckinFailed(null);
+    setVehicleDraft(prev => prev && { ...prev, [key]: value });
+    const kept = await checkin.keep(key, value);
+    if (!kept) return;
+    setEnvConfig(prev => prev && { ...prev, vehicle: { ...prev.vehicle, [key]: kept.value } });
+    if (kept.error === undefined) return setCheckinSaved(true);
+    setCheckinFailed({ key, error: kept.error });
+    // 开关变回原来的样子；填的内容留着，改好可以再存
+    if (!CHECKIN_TEXTS.includes(key)) setVehicleDraft(prev => prev && { ...prev, [key]: kept.value });
   };
 
   const handleSaveChange = async (e: React.FormEvent) => {
@@ -280,6 +296,45 @@ export function ApiSettings({
       return next;
     });
   };
+
+  const checkinError = (key: CheckinKey) =>
+    checkinFailed?.key === key && <p role="alert" className="nas-error">没有保存：{checkinFailed.error}</p>;
+  const checkinSwitch = (key: CheckinKey, label: string) => {
+    const compensate = key === "NIO_WELFARE_AUTO_COMPENSATE";
+    return <Fragment key={key}>
+      <label className="row checkin-switch">
+        <input type="checkbox" role="switch" checked={vehicleDraft?.[key] === "1"}
+          disabled={loadingConfig || (key === "NIO_CHECKIN_RANDOM" && vehicleDraft?.NIO_CHECKIN_AUTO !== "1")}
+          onChange={e => {
+            if (compensate) setAskCompensate(e.target.checked);
+            if (!compensate || !e.target.checked) void keepCheckin(key, e.target.checked ? "1" : "0");
+          }} />
+        {label}
+      </label>
+      {/* 保存后马上会检查，点错就用掉一张补签卡。Mac 应用不显示 confirm() 弹窗，所以在页面里问 */}
+      {compensate && askCompensate && <div className="row">
+        <span>打开后，昨天漏签的话会马上用一张补签卡。</span>
+        <button type="button" className="btn primary" onClick={() => { setAskCompensate(false); void keepCheckin(key, "1"); }}>打开</button>
+        <button type="button" className="btn ghost" onClick={() => setAskCompensate(false)}>取消</button>
+      </div>}
+      {checkinError(key)}
+    </Fragment>;
+  };
+  const checkinText = (key: CheckinKey) => ({
+    value: vehicleDraft?.[key] ?? "",
+    disabled: loadingConfig,
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      setCheckinSaved(false);
+      handleVehiclePollChange(key, e.target.value);
+    },
+    onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (e.target.value !== (envConfig?.vehicle[key] ?? "")) void keepCheckin(key, e.target.value);
+    },
+    // 按回车也保存；群盲盒链接是多行的，回车仍然换行
+    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (e.key === "Enter" && e.currentTarget instanceof HTMLInputElement) e.currentTarget.blur();
+    },
+  });
 
   return (
     <section className="panel api-panel sync-hub-panel">
@@ -521,152 +576,39 @@ export function ApiSettings({
           {checkinMeta?.ok === false && checkinData && <p className="muted">当前显示最近一次确认的签到记录。</p>}
           {checkinHistory && checkinHistory.length > 0 && <CheckinCalendar history={checkinHistory} />}
           {vehicleDraft && (
-            <form className="api-form env-config-form" onSubmit={handleSaveVehicle}>
-              <label className="row checkin-switch">
-                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_CHECKIN_AUTO === "1"}
-                  disabled={loadingConfig || savingVehicle}
-                  onChange={e => {
-                    setSaveMsgVehicle(null);
-                    setVehicleDraft({ ...vehicleDraft, NIO_CHECKIN_AUTO: e.target.checked ? "1" : "0" });
-                  }} />
-                每天自动完成蔚来 App 积分签到
-              </label>
-              <label className="row checkin-switch">
-                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_CHECKIN_RANDOM === "1"}
-                  disabled={loadingConfig || savingVehicle || vehicleDraft.NIO_CHECKIN_AUTO !== "1"}
-                  onChange={e => {
-                    setSaveMsgVehicle(null);
-                    setVehicleDraft({ ...vehicleDraft, NIO_CHECKIN_RANDOM: e.target.checked ? "1" : "0" });
-                  }} />
-                每天随机时间签到（09:00–22:00）
-              </label>
-              <label className="row checkin-switch">
-                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_RADIO_CHECKIN_AUTO === "1"}
-                  disabled={loadingConfig || savingVehicle}
-                  onChange={e => {
-                    setSaveMsgVehicle(null);
-                    setVehicleDraft({ ...vehicleDraft, NIO_RADIO_CHECKIN_AUTO: e.target.checked ? "1" : "0" });
-                  }} />
-                每天自动完成 NIO Radio 收听签到（接口不校验收听时长；签到本身无积分，只累计连续天数）
-              </label>
-              <label className="row checkin-switch">
-                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_WELFARE_AUTO_COMPENSATE === "1"}
-                  disabled={loadingConfig || savingVehicle}
-                  onChange={e => {
-                    setSaveMsgVehicle(null);
-                    setVehicleDraft({ ...vehicleDraft, NIO_WELFARE_AUTO_COMPENSATE: e.target.checked ? "1" : "0" });
-                  }} />
-                自动补签昨天（仅官方标记可补签时执行，会消耗补签卡）
-              </label>
-              <label className="row checkin-switch">
-                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_WELFARE_AUTO_CLAIM === "1"}
-                  disabled={loadingConfig || savingVehicle}
-                  onChange={e => {
-                    setSaveMsgVehicle(null);
-                    setVehicleDraft({ ...vehicleDraft, NIO_WELFARE_AUTO_CLAIM: e.target.checked ? "1" : "0" });
-                  }} />
-                自动领取已达成福利奖励（仅领取“可领取”记录）
-              </label>
-              <label className="row checkin-switch">
-                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_WELFARE_AUTO_CLAIM_CENTER === "1"}
-                  disabled={loadingConfig || savingVehicle}
-                  onChange={e => {
-                    setSaveMsgVehicle(null);
-                    setVehicleDraft({ ...vehicleDraft, NIO_WELFARE_AUTO_CLAIM_CENTER: e.target.checked ? "1" : "0" });
-                  }} />
-                自动领取任务中心与社群奖励（仅“已达成未领取”的记录）
-              </label>
-              <label className="row checkin-switch">
-                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_WELFARE_AUTO_BROWSE === "1"}
-                  disabled={loadingConfig || savingVehicle}
-                  onChange={e => {
-                    setSaveMsgVehicle(null);
-                    setVehicleDraft({ ...vehicleDraft, NIO_WELFARE_AUTO_BROWSE: e.target.checked ? "1" : "0" });
-                  }} />
-                自动完成浏览类任务（按官方规则等待后上报浏览，奖励由上面的领奖开关领取）
-              </label>
-              <label className="row checkin-switch">
-                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_LANDING_BOX_AUTO_OPEN === "1"}
-                  disabled={loadingConfig || savingVehicle}
-                  onChange={e => {
-                    setSaveMsgVehicle(null);
-                    setVehicleDraft({ ...vehicleDraft, NIO_LANDING_BOX_AUTO_OPEN: e.target.checked ? "1" : "0" });
-                  }} />
-                自动打开活动落地页盲盒
-              </label>
-              <label className="row checkin-switch">
-                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_GROUP_BOX_AUTO_RECEIVE === "1"}
-                  disabled={loadingConfig || savingVehicle}
-                  onChange={e => {
-                    setSaveMsgVehicle(null);
-                    setVehicleDraft({ ...vehicleDraft, NIO_GROUP_BOX_AUTO_RECEIVE: e.target.checked ? "1" : "0" });
-                  }} />
-                自动领取群聊盲盒（领取后交给自动开盒）
-              </label>
-              <label className="row checkin-switch">
-                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_ACTIVITY_AUTO_CHECKIN === "1"}
-                  disabled={loadingConfig || savingVehicle}
-                  onChange={e => {
-                    setSaveMsgVehicle(null);
-                    setVehicleDraft({ ...vehicleDraft, NIO_ACTIVITY_AUTO_CHECKIN: e.target.checked ? "1" : "0" });
-                  }} />
-                自动活动签到（仅已报名活动，每天每场一次）
-              </label>
+            <form className="api-form env-config-form" onSubmit={signedIn ? e => e.preventDefault() : handleSaveVehicle}>
+              {CHECKIN_SWITCHES.map(([key, label]) => checkinSwitch(key, label))}
               <details>
                 <summary className="muted">群盲盒链接与活动 id</summary>
                 <label>群盲盒链接（逗号或换行分隔，可粘贴群聊里复制的盲盒链接）
                   <textarea rows={3} placeholder="https://app.nio.com/app/community_app_h5/module_10018/lottery_draw/group_chat/receive_detail?group_id=…&mystery_box_instance_id=…&drawing_task_id=…"
-                    value={vehicleDraft.NIO_GROUP_BOX_LINKS}
-                    disabled={loadingConfig || savingVehicle}
-                    onChange={e => {
-                      setSaveMsgVehicle(null);
-                      setVehicleDraft({ ...vehicleDraft, NIO_GROUP_BOX_LINKS: e.target.value });
-                    }} />
+                    {...checkinText("NIO_GROUP_BOX_LINKS")} />
                 </label>
+                {checkinError("NIO_GROUP_BOX_LINKS")}
                 <label>活动集合 id（逗号分隔，用于自动签到）
-                  <input type="text" placeholder="138828306735201"
-                    value={vehicleDraft.NIO_ACTIVITY_IDS}
-                    disabled={loadingConfig || savingVehicle}
-                    onChange={e => {
-                      setSaveMsgVehicle(null);
-                      setVehicleDraft({ ...vehicleDraft, NIO_ACTIVITY_IDS: e.target.value });
-                    }} />
+                  <input type="text" placeholder="138828306735201" {...checkinText("NIO_ACTIVITY_IDS")} />
                 </label>
+                {checkinError("NIO_ACTIVITY_IDS")}
               </details>
-              <label className="row checkin-switch">
-                <input type="checkbox" role="switch" checked={vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN === "1"}
-                  disabled={loadingConfig || savingVehicle}
-                  onChange={e => {
-                    setSaveMsgVehicle(null);
-                    setVehicleDraft({ ...vehicleDraft, NIO_MYSTERY_BOX_AUTO_OPEN: e.target.checked ? "1" : "0" });
-                  }} />
-                自动打开盲盒（福利奖励里的盲盒，自动生成设备指纹）
-              </label>
-              {workspaceKey && vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN === "1" && (
+              {checkinSwitch("NIO_MYSTERY_BOX_AUTO_OPEN", "自动打开盲盒（福利奖励里的盲盒，自动生成设备指纹）")}
+              {workspaceKey && vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN === "1" && (<>
                 <label>盲盒 Black-Box（可选，会过期；不填自动生成）
-                  <input type="text" autoComplete="off" spellCheck={false}
-                    value={vehicleDraft.NIO_MYSTERY_BOX_BLACKBOX ?? ""}
-                    disabled={loadingConfig || savingVehicle}
-                    onChange={e => {
-                      setSaveMsgVehicle(null);
-                      setVehicleDraft({ ...vehicleDraft, NIO_MYSTERY_BOX_BLACKBOX: e.target.value });
-                    }} />
+                  <input type="text" autoComplete="off" spellCheck={false} {...checkinText("NIO_MYSTERY_BOX_BLACKBOX")} />
                 </label>
-              )}
-              {vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN === "1" && (
+                {checkinError("NIO_MYSTERY_BOX_BLACKBOX")}
+              </>)}
+              {vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN === "1" && (<>
                 <label className="row checkin-switch">
                   盲盒渠道
                   <select value={vehicleDraft.NIO_MYSTERY_BOX_CHANNEL === "iOS" ? "iOS" : "Android"}
-                    disabled={loadingConfig || savingVehicle}
-                    onChange={e => {
-                      setSaveMsgVehicle(null);
-                      setVehicleDraft({ ...vehicleDraft, NIO_MYSTERY_BOX_CHANNEL: e.target.value });
-                    }}>
+                    disabled={loadingConfig}
+                    onChange={e => void keepCheckin("NIO_MYSTERY_BOX_CHANNEL", e.target.value)}>
                     <option value="Android">Android</option>
                     <option value="iOS">iOS</option>
                   </select>
                 </label>
-              )}
+                {checkinError("NIO_MYSTERY_BOX_CHANNEL")}
+              </>)}
               <p className="muted api-hint">
                 {workspaceKey ? "按北京时间执行。" : "按本机时间执行。"}
                 {vehicleDraft.NIO_CHECKIN_RANDOM === "1" && vehicleDraft.NIO_CHECKIN_AUTO === "1"
@@ -682,15 +624,18 @@ export function ApiSettings({
                   onChange={(key, value) => setVehicleDraft({ ...vehicleDraft, [key]: value })}
                   disabled={loadingConfig || savingVehicle}
                 />
+                <div className="row">
+                  <button type="submit" className="btn primary" disabled={savingVehicle || loadingConfig}>
+                    {savingVehicle ? "保存中…" : "保存签到接口"}
+                  </button>
+                  <button type="button" className="btn ghost" onClick={() => void loadConfig()}>重新加载</button>
+                </div>
+                {saveMsgVehicle && <p role="status" className="save-hint">{saveMsgVehicle}</p>}
               </details>}
               <div className="row">
-                <button type="submit" className="btn primary" disabled={savingVehicle || loadingConfig}>
-                  {savingVehicle ? "保存中…" : "保存签到配置"}
-                </button>
                 {checkinNow}
-                {!signedIn && <button type="button" className="btn ghost" onClick={() => void loadConfig()}>重新加载</button>}
+                <span role="status" className="muted">{checkinSaved ? "已保存" : "改动会自动保存"}</span>
               </div>
-              {saveMsgVehicle && <p role="status" className="save-hint">{saveMsgVehicle}</p>}
             </form>
           )}
           {!may("admin") && may("operate") && <div className="row">{checkinNow}</div>}
