@@ -507,6 +507,11 @@ test("a route fits its map and every stretch is colored by its own speed", async
   assert.notEqual(map.segments[0].color, map.segments[1].color);
   for (const { x, y } of map.points) assert.ok(x >= 0 && x <= 640 && y >= 0 && y <= 360);
   assert.ok(map.tiles.length > 0 && map.tiles.every(tile => tile.url.startsWith("https://webrd0")));
+  // 按辅助驾驶上色：自己开，再用高速 NOP+
+  const assisted = [at(0, 31.2), { ...at(6, 31.21), assist: 0 }, { ...at(12, 31.27), assist: 3 }];
+  const nop = routeMap(assisted, 640, 360, "assist");
+  assert.deepEqual(nop.legend.map(item => item.label), ["自己开", "高速 NOP+"]);
+  assert.notEqual(nop.segments[0].color, nop.segments[1].color);
 });
 
 test("围栏选点：地图上移动多少，坐标就移动多少，换算来回不走样", async () => {
