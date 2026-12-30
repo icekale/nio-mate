@@ -79,6 +79,14 @@ pub struct DayStatistics {
     /// The part of the distance that `drive_energy_kwh` is about.
     pub drive_measured_km: f64,
     pub longest_drive_km: f64,
+    /// As in `MonthStatistics`, without what is paid by the month.
+    pub parking_cost: f64,
+    pub used_kwh: f64,
+    pub used_km: f64,
+    pub accelerations: i64,
+    pub brakings: i64,
+    pub turns: i64,
+    pub habit_km: f64,
     /// Of every single drive that day, for the typical length of one.
     pub drive_distances_km: Vec<f64>,
 }
@@ -297,6 +305,8 @@ impl Store {
         for (day, used) in self.days_used(profile, vehicle_id)? {
             let entry = months.entry(day[..7].to_string()).or_default();
             (entry.used_kwh, entry.used_km) = (entry.used_kwh + used.kwh, entry.used_km + used.km);
+            let entry = days.entry(day).or_default();
+            (entry.used_kwh, entry.used_km) = (round2(used.kwh), round2(used.km));
         }
         for month in months.values_mut() {
             (month.used_kwh, month.used_km) = (round2(month.used_kwh), round2(month.used_km));
@@ -307,15 +317,24 @@ impl Store {
                     COALESCE(SUM(reading ->> '$.turns'), 0), SUM(distance_km)
              FROM trip_energy WHERE profile = ?1 AND vehicle_id = ?2
                AND reading ->> '$.accelerations' IS NOT NULL GROUP BY 1",
-            month_sql("start_at")
+            day_sql("start_at")
         ))?;
         let mut rows = stmt.query(scope)?;
         while let Some(row) = rows.next()? {
-            let entry = months.entry(row.get(0)?).or_default();
-            entry.accelerations = row.get(1)?;
-            entry.brakings = row.get(2)?;
-            entry.turns = row.get(3)?;
-            entry.habit_km = round2(row.get(4)?);
+            let day: String = row.get(0)?;
+            let month = months.entry(day[..7].to_string()).or_default();
+            // Both kinds of rows have these fields.
+            macro_rules! add {
+                ($entry:expr) => {{
+                    let entry = $entry;
+                    entry.accelerations += row.get::<_, i64>(1)?;
+                    entry.brakings += row.get::<_, i64>(2)?;
+                    entry.turns += row.get::<_, i64>(3)?;
+                    entry.habit_km = round2(entry.habit_km + row.get::<_, f64>(4)?);
+                }};
+            }
+            add!(month);
+            add!(days.entry(day).or_default());
         }
 
         let mut stmt = self.conn.prepare(&format!(
@@ -348,8 +367,15 @@ impl Store {
         bills.append(&mut earlier_bills);
         bills.sort_by(|a, b| a.day.cmp(&b.day));
 
-        for (month, cost) in self.parking_summary(profile, vehicle_id, now)?.months {
+        let parking = self.parking_summary(profile, vehicle_id, now)?;
+        for (month, cost) in parking.months {
             months.entry(month).or_default().parking_cost = cost;
+        }
+        let fees = parking.records.iter().filter(|stay| !stay.rented);
+        for stay in fees.filter(|stay| stay.cost > 0.0) {
+            let day = local_day_key(stay.start_at, SHANGHAI_OFFSET_MS);
+            let entry = days.entry(day).or_default();
+            entry.parking_cost = round2(entry.parking_cost + stay.cost);
         }
 
         let mut maintenance = self.maintenance(profile, vehicle_id)?;

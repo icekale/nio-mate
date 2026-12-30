@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { badges, milestones, personalRecords } from "./achievements";
 import { yearRecap } from "./recap";
-import { journeyDays, suggestJourneys, type Journey } from "./journeys";
+import { journeyDays, journeyTimes, suggestJourneys, type Journey } from "./journeys";
 import type { EnergyBill, VehicleStatistics } from "./statistics";
 import type { DriveRecord, EnergySessionRecord } from "./timeline";
 
@@ -33,6 +33,16 @@ test("a journey lists its days with driving and spending", () => {
   const session = { startAt: month[7].startAt, cost: 90 } as EnergySessionRecord;
   const days = journeyDays({ from: "2026-03-05", to: "2026-03-07" }, month, [session]);
   assert.deepEqual(days.map(row => [row.day, row.drives.length, row.km, row.cost]), [["2026-03-05", 1, 220, 0], ["2026-03-06", 1, 40, 90], ["2026-03-07", 1, 230, 0]]);
+});
+
+test("旅途的时间分成行驶、补能和停车，过夜慢充只算记录到的充电时间", () => {
+  const trips = [drive(9, 33, 200, { energyKwh: 36 }), drive(10.5, 33.2, 50, { energyKwh: 9 }), drive(24, 31, 100, { fromNio: true })];
+  const swap = { kind: "swap", startAt: trips[0].endAt - 120_000, durationMin: null } as EnergySessionRecord;
+  const overnight = { kind: "charge", startAt: trips[1].endAt + 3600_000, durationMin: 300 } as EnergySessionRecord;
+  const times = (sessions: EnergySessionRecord[]) => journeyTimes(journeyDays({ from: "2026-03-01", to: "2026-03-02" }, trips, sessions));
+  assert.deepEqual(times([swap, overnight]), { driving: 180, refilling: 30 + 300, parked: 750 - 300, per100: 18 });
+  // 推算的充电不知道插了多久
+  assert.deepEqual([times([{ ...overnight, durationMin: null }]).refilling, times([{ ...overnight, durationMin: null }]).parked], [0, 780]);
 });
 
 test("records, milestones and badges carry the day they were reached", () => {

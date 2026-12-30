@@ -51,6 +51,14 @@ export interface DayStatistics {
   /** `driveEnergyKwh` 对应的里程：以前的行程只有一部分读了耗电；旧版服务器没有 */
   driveMeasuredKm?: number;
   longestDriveKm: number;
+  /** 停车费（不含按月付的）、全部耗电和驾驶习惯，见 `MonthStatistics`；旧版服务器没有 */
+  parkingCost?: number;
+  usedKwh?: number;
+  usedKm?: number;
+  accelerations?: number;
+  brakings?: number;
+  turns?: number;
+  habitKm?: number;
   /** 当天每次行程的里程；旧版服务器没有 */
   driveDistancesKm?: number[];
 }
@@ -135,8 +143,9 @@ export interface Place {
 }
 
 export interface PeriodStatistics {
-  /** 选中年份时为 12 个月，若干天时为每天一格，全部时为每年一格 */
-  buckets: Array<MonthStatistics & { label: string; fixedCost: number }>;
+  /** 选中年份时为 12 个月，全部时为每年一格；若干天时按长短每天、每月或每年一格 */
+  buckets: Array<MonthStatistics & { label: string; tick: string; fixedCost: number }>;
+  by: "day" | "month" | "year";
   total: MonthStatistics;
 }
 
@@ -176,6 +185,8 @@ export function nameVehicles(vehicles: Array<Omit<VehicleEntry, "name"> & { name
 
 const measuredKm = (row: MonthStatistics | DayStatistics) => row.driveMeasuredKm ?? row.driveDistanceKm;
 
+const DAY_EXTRAS = ["parkingCost", "usedKwh", "usedKm", "accelerations", "brakings", "turns", "habitKm"] as const;
+
 /** 多辆车合计。里程表读数不能跨车合并，里程增长用 `odometerGrowth` */
 export function combineStatistics(all: VehicleStatistics[]): VehicleStatistics {
   if (all.length === 1) return all[0];
@@ -197,6 +208,7 @@ export function combineStatistics(all: VehicleStatistics[]): VehicleStatistics {
       driveEnergyKwh: entry.driveEnergyKwh + row.driveEnergyKwh,
       driveMeasuredKm: measuredKm(entry) + measuredKm(row),
       longestDriveKm: Math.max(entry.longestDriveKm, row.longestDriveKm),
+      ...Object.fromEntries(DAY_EXTRAS.map(key => [key, (entry[key] ?? 0) + (row[key] ?? 0)])),
     } : row);
   }
   return {
@@ -262,13 +274,19 @@ export function statisticsYears(stats: VehicleStatistics, today?: string): strin
   return [...years].sort().reverse();
 }
 
-/** 停车费和里程表只按月统计，连续若干天的合计里没有 */
+/** 这几天里按月统计、分不到每一天的停车费：按月付的，或者旧版服务器给的 */
+export function monthlyParking(stats: VehicleStatistics, span: Span): boolean {
+  return stats.months.some(row => row.parkingCost > 0 && row.month >= span.first.slice(0, 7) && row.month <= span.last.slice(0, 7)
+    && row.parkingCost - stats.days.reduce((sum, day) => sum + (day.day.startsWith(row.month) ? day.parkingCost ?? 0 : 0), 0) > 0.01);
+}
+
+/** 里程表和按月付的停车费只按月统计，连续若干天的合计里没有 */
 export function periodTotal(stats: VehicleStatistics, period: string | Span): MonthStatistics {
   if (typeof period === "string") return merge(period, stats.months.filter(row => row.month.startsWith(period)));
   const bills = stats.bills.filter(bill => inPeriod(bill.day, period));
   const cost = (kind: EnergyBill["kind"]) => bills.reduce((sum, bill) => sum + (bill.kind === kind ? bill.cost ?? 0 : 0), 0);
   const days = stats.days.filter(row => inPeriod(row.day, period))
-    .map(row => ({ ...row, month: row.day, swapCost: 0, chargeCost: 0, parkingCost: 0, odometerStartKm: null, odometerEndKm: null }));
+    .map(row => ({ ...row, month: row.day, swapCost: 0, chargeCost: 0, parkingCost: row.parkingCost ?? 0, odometerStartKm: null, odometerEndKm: null }));
   return { ...merge(period.first, days), swapCost: cost("swap"), chargeCost: cost("charge") };
 }
 
@@ -321,15 +339,34 @@ export function groupPlaces(bills: EnergyBill[]): Place[] {
   return [...places.values()].sort((a, b) => b.count - a.count || b.cost - a.cost);
 }
 
+/** 最多一个月时每天一格，两年以内每月一格，更长时每年一格；首尾的月份和年份可能不完整 */
+function spanBuckets({ first, last }: Span): { by: PeriodStatistics["by"]; spans: Array<Span & { label: string; tick: string }> } {
+  const count = (Date.parse(last) - Date.parse(first)) / 86_400_000 + 1;
+  const by = count <= 31 ? "day" : last.slice(0, 7) < `${Number(first.slice(0, 4)) + 2}${first.slice(4, 7)}` ? "month" : "year";
+  const spans: Array<Span & { label: string; tick: string }> = [];
+  for (let day = first; day <= last;) {
+    const [year, month] = [day.slice(0, 4), Number(day.slice(5, 7))];
+    const end = by === "day" ? day : by === "month" ? monthEnd(day.slice(0, 7)) : `${year}-12-31`;
+    const label = by === "day" ? `${month}/${Number(day.slice(8))}` : by === "month" ? `${year} 年 ${month} 月` : year;
+    spans.push({ first: day, last: end < last ? end : last, label, tick: label });
+    day = shiftDay(end, 1);
+  }
+  if (by === "day") spans.forEach((row, i) => { row.tick = spans.length <= 12 || (spans.length - 1 - i) % 5 === 0 ? row.label : ""; });
+  // 一年以内逐月写，更长时每季写一个
+  if (by === "month") for (const row of spans) {
+    const month = Number(row.first.slice(5, 7));
+    row.tick = spans.length > 12 && (month - 1) % 3 ? "" : month === 1 && spans.length > 1 ? row.first.slice(0, 4) : `${month}月`;
+  }
+  return { by, spans };
+}
+
 /** `today` 是固定支出算到的那天；不给就不算固定支出 */
 export function periodStatistics(stats: VehicleStatistics, year: Period, today = ""): PeriodStatistics {
   const fixed = (first: string, last: string) => today ? fixedTotal(stats.fixedCosts?.costs ?? [], first, last < today ? last : today) : 0;
   if (year && typeof year !== "string") {
-    const buckets: PeriodStatistics["buckets"] = [];
-    for (let day = year.first; day <= year.last; day = shiftDay(day, 1)) {
-      buckets.push({ ...periodTotal(stats, { first: day, last: day }), fixedCost: fixed(day, day), label: `${Number(day.slice(5, 7))}/${Number(day.slice(8))}` });
-    }
-    return { buckets, total: periodTotal(stats, year) };
+    const { by, spans } = spanBuckets(year);
+    const buckets = spans.map(({ label, tick, ...span }) => ({ ...periodTotal(stats, span), fixedCost: fixed(span.first, span.last), label, tick }));
+    return { buckets, by, total: periodTotal(stats, year) };
   }
   const rows = stats.months.filter(row => !year || row.month.startsWith(year));
   const bucket = (prefix: string) => ({
@@ -337,17 +374,17 @@ export function periodStatistics(stats: VehicleStatistics, year: Period, today =
     fixedCost: prefix.length === 4 ? fixed(`${prefix}-01-01`, `${prefix}-12-31`) : fixed(`${prefix}-01`, monthEnd(prefix)),
   });
   const years = statisticsYears(stats, today).map(Number);
+  const named = <T,>(row: T, label: string) => ({ ...row, label, tick: label });
   const buckets = year
-    ? Array.from({ length: 12 }, (_, i) => ({
-      ...bucket(`${year}-${String(i + 1).padStart(2, "0")}`), label: `${i + 1}月`,
-    }))
+    ? Array.from({ length: 12 }, (_, i) => named(bucket(`${year}-${String(i + 1).padStart(2, "0")}`), `${i + 1}月`))
     // 中间没有记录的年份也占一格，避免看起来是连续的
     : years.length ? Array.from({ length: years[0] - years[years.length - 1] + 1 }, (_, i) => {
       const label = String(years[years.length - 1] + i);
-      return { ...bucket(label), label };
+      return named(bucket(label), label);
     }) : [];
   return {
     buckets,
+    by: year ? "month" : "year",
     total: merge(year ?? "all", rows),
   };
 }
