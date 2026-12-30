@@ -470,6 +470,12 @@ html.embedded { color-scheme: light; }
 .places-map { height: 380px; margin-top: 12px; border-radius: var(--radius-block); z-index: 0; }
 .city-list { margin: 10px 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 13px; }
 .city-list b { margin-right: 10px; }
+.city-dates { margin: 8px 0 12px; font-size: 13px; }
+.city-dates summary { width: fit-content; cursor: pointer; }
+.city-dates table { margin-top: 8px; border-collapse: collapse; }
+.city-dates :is(th, td) { padding: 6px 20px 6px 0; border-bottom: 1px solid var(--stroke); font-weight: 400; text-align: left; font-variant-numeric: tabular-nums; }
+.city-dates thead th { color: var(--muted); font-size: 12px; }
+.battery-cycles { margin: 10px 0 6px; font-size: 13px; }
 .place-facts { margin: 10px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; font-size: 13px; }
 .place-facts dt { font-size: 12px; color: var(--muted); }
 .place-facts dd { margin: 0; }

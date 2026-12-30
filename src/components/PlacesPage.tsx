@@ -6,8 +6,9 @@ import { getJson } from "../lib/battery";
 import { wgs84ToGcj02 } from "../lib/gcj02";
 import { getCachedGeocode, lookUpAddress } from "../lib/geocode-cache";
 import { MAP_TILES, mapPoint } from "../lib/map-tiles";
-import { durationText, idlePerDay, orderAddresses, visitedCities, type Place, type PlaceHistory } from "../lib/places";
+import { durationText, idlePerDay, orderStops, visitedCities, type Place, type PlaceHistory } from "../lib/places";
 import { fetchChangeData } from "../lib/storage";
+import { shanghaiToday } from "../lib/usage";
 import { fmtTime } from "../lib/vehicle";
 import { ParkingSpotCard } from "./ParkingSpotCard";
 import { HourChart, useLoaded } from "./SimpleCharts";
@@ -62,7 +63,8 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
     })));
   }, [places]);
   const names = useMemo(() => (places ?? []).map((place, i) => place.name ?? found[i] ?? `${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}`), [places, found]);
-  const cities = useMemo(() => visitedCities([...orderAddresses(data?.orders ?? []), ...Object.values(found)]), [data, found]);
+  const cities = useMemo(() => visitedCities([...orderStops(data?.orders ?? []),
+    ...Object.entries(found).flatMap(([i, address]) => { const place = places?.[Number(i)]; return place ? [{ address, firstAt: place.firstAt, lastAt: place.lastAt }] : []; })]), [data, places, found]);
 
   if (error) return <p className="problem" role="alert">{error}</p>;
   if (!data || !places) return <p className="muted" role="status">正在读取…</p>;
@@ -93,8 +95,17 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
     <section className="stat-chart">
       <h2>我的足迹</h2>
       <p className="stat-note">{[places.length ? `停留过 ${places.length} 个地点` : "", cityCount ? `到过 ${cities.length} 个省级地区的 ${cityCount} 个城市` : ""].filter(Boolean).join("，") || "还没有记录"}</p>
-      {cities.length > 0 && <ul className="city-list">{cities.map(row => <li key={row.province}><b>{row.province}</b>{row.cities.join("、")}</li>)}</ul>}
+      {cities.length > 0 && <ul className="city-list">{cities.map(row => <li key={row.province}><b>{row.province}</b>{row.cities.map(city => city.name).join("、")}</li>)}</ul>}
       {cities.length > 0 && <p className="stat-note">城市来自服务订单里的地址，以及知道地名的停留地点。</p>}
+      {cities.length > 0 && <details className="city-dates">
+        <summary>哪天到过这些城市</summary>
+        <table>
+          <thead><tr>{["城市", "第一次", "最近一次"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
+          <tbody>{cities.flatMap(row => row.cities).sort((a, b) => b.firstAt - a.firstAt).map(city => <tr key={city.name}>
+            <th scope="row">{city.name}</th>{[city.firstAt, city.lastAt].map((at, i) => <td key={i}>{shanghaiToday(at).replaceAll("-", "/")}</td>)}</tr>)}</tbody>
+        </table>
+        <p className="stat-note">{waiting > 0 ? "以前的行程还没读完，日期可能会变早。" : "最早到有记录的行程和订单为止。"}</p>
+      </details>}
       {waiting > 0 && <p className="stat-note" role="status">正在从蔚来读取以前的路线，还有 {waiting.toLocaleString("zh-CN")} 段行程，地点会继续增加。</p>}
       {places.length > 0 && <PlacesMap history={history} names={names} />}
     </section>
