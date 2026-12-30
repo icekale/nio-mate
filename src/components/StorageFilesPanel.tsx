@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ask } from "../lib/ask";
 import { fmtTime } from "../lib/vehicle";
 import {
   downloadBackup,
@@ -102,7 +103,9 @@ export function StorageFilesPanel({
 
   const handleRestore = async (file: File | undefined) => {
     if (!file) return;
-    if (!confirm("恢复备份会用备份里的内容覆盖当前车辆的同一条记录，备份之后新增的行程和充电会保留。不影响登录和配置 Token。确定继续？")) return;
+    // 取消以后还能再选同一个文件
+    if (fileInput.current) fileInput.current.value = "";
+    if (!await ask("恢复备份会用备份里的内容覆盖当前车辆的同一条记录，备份之后新增的行程和充电会保留。不影响登录和配置 Token。", "恢复")) return;
     setBackupBusy(true);
     setBackupMsg(null);
     try {
@@ -113,7 +116,6 @@ export function StorageFilesPanel({
       setBackupMsg(err instanceof Error ? err.message : "恢复失败");
     } finally {
       setBackupBusy(false);
-      if (fileInput.current) fileInput.current.value = "";
     }
   };
 

@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MapContainer, Polyline, TileLayer, Tooltip } from "react-leaflet";
+import { ask } from "../lib/ask";
 import { getJson } from "../lib/battery";
 import { journeyDays, journeyTimes, suggestJourneys, type Journey, type JourneyDay } from "../lib/journeys";
 import { localFetch } from "../lib/local-api";
@@ -110,8 +111,8 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
     {current && !draft && <section className="stat-chart">
       <header className="places-head"><h2>{current.name}</h2><div className="journey-actions needs-operate">
         <button type="button" className="btn" onClick={() => setDraft(current)}>编辑</button>
-        <button type="button" className="btn ghost" disabled={busy} onClick={() => {
-          if (confirm(`删除旅途“${current.name}”？行程记录不受影响。`)) void store(data.journeys.filter(journey => journey !== current), null);
+        <button type="button" className="btn ghost" disabled={busy} onClick={async () => {
+          if (await ask(`删除旅途“${current.name}”？行程记录不受影响。`, "删除")) void store(data.journeys.filter(journey => journey !== current), null);
         }}>删除</button></div></header>
       <p className="stat-note">{period(current.from, current.to)}</p>
       {current.note && <p>{current.note}</p>}

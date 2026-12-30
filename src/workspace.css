@@ -61,6 +61,10 @@ html.embedded { color-scheme: light; }
 .workspace .btn.primary { color: white; background: var(--blue); border-color: transparent; }
 .workspace .btn.primary:hover:not(:disabled) { background: var(--blue); }
 .workspace .btn:disabled { cursor: default; opacity: .55; }
+.ask-first { width: min(420px, calc(100vw - 32px)); padding: 20px; border: 0; border-radius: var(--radius-dialog); color: var(--text); background: var(--card-solid); box-shadow: var(--shadow); font-size: 14px; line-height: 1.6; }
+.ask-first::backdrop { background: var(--veil); }
+.ask-first p { margin: 0 0 18px; }
+.ask-first form { display: flex; justify-content: flex-end; gap: 8px; }
 .workspace :is(.dash-card,.panel,.trend-drawer,.swap-section-toggle,.vehicle-hero) { background: var(--card); box-shadow: none; border: 1px solid var(--stroke); border-radius: var(--radius-card); backdrop-filter: none; }
 .workspace .dash-card:hover { transform: none; box-shadow: none; border-color: var(--stroke-strong); }
 .workspace .dash-grid { grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 14px; }
