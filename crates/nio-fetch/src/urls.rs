@@ -26,9 +26,27 @@ pub const ONVO_VEHICLE_FIELDS: [&str; 8] = [
     "hvac",
     "door",
 ];
-/// The app code NIO and ONVO share asks every brand for these, and lists ONVO's own tyre warnings;
-/// not yet confirmed with an ONVO car.
-pub const ONVO_EXTRA_FIELDS: [&str; 2] = ["tyre", "window"];
+/// The rest of the 24 fields ONVO's own app (2.11.1, `StatusField`) asks for on every poll, so the
+/// tyres, windows, heating, low-voltage battery and more come back too. Not yet confirmed with an
+/// ONVO car.
+pub const ONVO_EXTRA_FIELDS: [&str; 16] = [
+    "light",
+    "window",
+    "fota",
+    "maintain",
+    "heating",
+    "mix_auth",
+    "tyre",
+    "remote_operate_status",
+    "frdg",
+    "nearby_car_ctrl",
+    "key",
+    "trip_share_status",
+    "offcar_power_swap_status",
+    "power_swap_order",
+    "charge_status_order",
+    "lv_batt",
+];
 
 /** Firefly (萤火虫) app: its own app id, SHA-256 signing and secret. */
 pub const FIREFLY_APP_ID: &str = "101987";
@@ -138,6 +156,19 @@ pub fn vehicle_warnings_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
         .append_pair("field", "wti_alarm")
         .append_pair("origin_app_id", LOGIN_APP_ID)
         .append_pair("token_app_id", LOGIN_APP_ID);
+    Ok(url)
+}
+
+/// ONVO's warnings the car shows right now, the same list the ONVO app reads.
+pub fn onvo_vehicle_warnings_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
+    let mut url = Url::parse("https://icar.onvo.cn/api/1/vehicle/")?;
+    if let Ok(mut path) = url.path_segments_mut() {
+        path.pop_if_empty().extend([vehicle_id, "alarm_for_app"]);
+    }
+    url.query_pairs_mut()
+        .append_pair("field", "wti_alarm")
+        .append_pair("origin_app_id", ONVO_LOGIN_APP_ID)
+        .append_pair("token_app_id", ONVO_LOGIN_APP_ID);
     Ok(url)
 }
 

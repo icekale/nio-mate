@@ -82,14 +82,23 @@ fn is_vehicle_route(url: &Url) -> bool {
         ),
         "https://icar.onvo.cn" | "https://icar.firefly.com.cn" => {
             let path = url.path();
-            if path == "/api/1/poseidon/switch/cars" {
-                true
-            } else if path.starts_with("/api/2/rvs/vehicle/") && path.ends_with("/status") {
-                let middle = &path["/api/2/rvs/vehicle/".len()..path.len() - "/status".len()];
-                !middle.is_empty()
-                    && middle
+            let car = |part: &str| {
+                !part.is_empty()
+                    && part
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            };
+            if path == "/api/1/poseidon/switch/cars" {
+                true
+            } else if let Some(car_id) = path
+                .strip_prefix("/api/2/rvs/vehicle/")
+                .and_then(|rest| rest.strip_suffix("/status"))
+            {
+                car(car_id)
+            } else if origin == "https://icar.onvo.cn" {
+                path.strip_prefix("/api/1/vehicle/")
+                    .and_then(|rest| rest.strip_suffix("/alarm_for_app"))
+                    .is_some_and(car)
             } else {
                 false
             }
@@ -256,10 +265,17 @@ mod tests {
                 "/api/2/rvs/vehicle/car-1/status",
                 "/api/1/poseidon/vehicle/car-1/info",
                 "/api/2/rvs/vehicle/car-1/command/lock_doors",
+                "/api/1/vehicle/car-1/alarm_for_app",
             ] {
                 assert_eq!(route(path, "POST"), None, "{host}{path}");
             }
         }
+        // Only ONVO has the warnings read; the same path on Firefly is not a known route.
+        let onvo = Url::parse("https://icar.onvo.cn/api/1/vehicle/car-1/alarm_for_app").unwrap();
+        assert_eq!(allowed_route(&onvo, "GET"), Some(RouteKind::Vehicle));
+        let firefly =
+            Url::parse("https://icar.firefly.com.cn/api/1/vehicle/car-1/alarm_for_app").unwrap();
+        assert_eq!(allowed_route(&firefly, "GET"), None);
     }
 
     #[test]

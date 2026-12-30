@@ -289,8 +289,9 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
         payload = widget_payload.ok_or_else(|| "蔚来 API 不是合法 JSON".to_string())?;
     }
 
-    // The widget brings the warnings along; the live status leaves them out.
-    if source == "status" && nio {
+    // The widget brings the warnings along; the live status leaves them out. ONVO asks for them
+    // separately too, and a refusal there is simply left out.
+    if source == "status" && (nio || login.brand == nio_auth::Brand::Onvo) {
         let current = client.machine.current().cloned();
         let warnings = read_warnings(transport, renewer, current, &vehicle_id, now).await;
         let data = payload.get_mut("data").and_then(Value::as_object_mut);
@@ -412,14 +413,19 @@ async fn read_warnings<T: Transport, R: Renewer>(
     vehicle_id: &str,
     now: i64,
 ) -> Option<Value> {
+    let login = login?;
+    let brand = login.brand;
     let mut machine = SessionMachine::new();
-    machine.restore(Some(login?), now);
+    machine.restore(Some(login), now);
     let mut client = SessionClient {
         machine: &mut machine,
         transport,
         now_ms: now,
     };
-    let url = nio_fetch::vehicle_warnings_url(vehicle_id).ok()?;
+    let url = match brand {
+        nio_auth::Brand::Onvo => nio_fetch::onvo_vehicle_warnings_url(vehicle_id).ok()?,
+        _ => nio_fetch::vehicle_warnings_url(vehicle_id).ok()?,
+    };
     let headers = BTreeMap::new();
     let fetched = client.fetch(url.as_str(), "GET", &headers, None, renewer);
     let (response, payload) = fetched.await.ok()?;
