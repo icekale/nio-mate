@@ -1,7 +1,12 @@
+import java.util.Properties
+
 plugins { id("com.android.application") version "9.5.3" }
 
 // 版本号跟随仓库，不单独维护
 val appVersion = Regex("\"version\": \"([\\d.]+)\"").find(file("../../package.json").readText())!!.groupValues[1]
+
+// 发布密钥在仓库外面，由 scripts/bundle-android.mjs 指定；平时构建没有它，用本机的调试密钥
+val releaseKey = providers.environmentVariable("NIO_ANDROID_SIGNING").orNull?.let(::file)
 
 android {
     namespace = "io.github.icekale.niomate"
@@ -17,13 +22,20 @@ android {
         ndk { abiFilters += "arm64-v8a" }
         versionCode = appVersion.split('.').fold(0) { code, part -> code * 100 + part.toInt() }
     }
+    if (releaseKey != null) signingConfigs.create("release") {
+        val key = Properties().apply { releaseKey.reader().use(::load) }
+        storeFile = releaseKey.resolveSibling(key.getProperty("storeFile"))
+        storePassword = key.getProperty("storePassword")
+        keyAlias = key.getProperty("keyAlias")
+        keyPassword = storePassword
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // 正式发布前换成长期保存的密钥；换密钥后旧版不能直接升级
-            signingConfig = signingConfigs["debug"]
+            // 两种签名的安装包不能互相升级，要先卸载
+            signingConfig = signingConfigs[if (releaseKey != null) "release" else "debug"]
         }
     }
 }
