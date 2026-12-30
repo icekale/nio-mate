@@ -1611,17 +1611,20 @@ fn vehicle_config_save_wakes_rust_welfare_scheduler() {
         let flags = nio_mated::workspace::triggers();
         flags.welfare.store(false, Ordering::SeqCst);
         flags.welfare_pending.lock().unwrap().clear();
-        let res =
-            f.ws.serve(WorkspaceRequest {
-                method: "PUT".into(),
-                path: "/api/config/vehicle".into(),
-                query: String::new(),
-                headers: vec![],
-                body: br#"{"NIO_WELFARE_AUTO_CLAIM":"1"}"#.to_vec(),
-                scope: None,
-            })
-            .await;
-        assert_eq!(res.status, 200);
+        // Each switch is saved on its own. A check that has not started covers them all.
+        for key in ["NIO_WELFARE_AUTO_CLAIM", "NIO_WELFARE_AUTO_BROWSE"] {
+            let res =
+                f.ws.serve(WorkspaceRequest {
+                    method: "PUT".into(),
+                    path: "/api/config/vehicle".into(),
+                    query: String::new(),
+                    headers: vec![],
+                    body: format!(r#"{{"{key}":"1"}}"#).into_bytes(),
+                    scope: None,
+                })
+                .await;
+            assert_eq!(res.status, 200);
+        }
         assert!(flags.welfare.load(Ordering::SeqCst));
         assert_eq!(flags.welfare_pending.lock().unwrap().len(), 1);
         flags.welfare.store(false, Ordering::SeqCst);

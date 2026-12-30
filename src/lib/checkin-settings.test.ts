@@ -1,19 +1,26 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
+import { checkinSaver } from "./checkin-settings";
 
-test("登录后，签到页的每个开关和输入框都会保存", () => {
-  const source = fs.readFileSync(new URL("../components/ApiSettings.tsx", import.meta.url), "utf8");
-  const between = (from: string, to: string) => {
-    const start = source.indexOf(from);
-    const end = source.indexOf(to, start);
-    assert.ok(start >= 0 && end > start, from);
-    return source.slice(start, end);
-  };
-  const names = (text: string, pattern: RegExp) => [...new Set([...text.matchAll(pattern)].map(match => match[1]))].sort();
-  // 手动配置接口的部分只在没有登录时显示
-  const shown = names(between('{activePanel === "checkin" && (', "手动配置签到接口"), /\.\.\.vehicleDraft, (NIO_\w+):/g);
-  const saved = names(between('if (signedIn && activePanel === "checkin") {', "} else if (signedIn)"), /(NIO_\w+): vehicleDraft\./g);
-  assert.ok(shown.length > 10);
-  assert.deepEqual(saved, shown);
+test("签到页的开关点一下就保存，没存上时变回原来的样子，连点以最后一次为准", async () => {
+  const file: Record<string, string> = { NIO_CHECKIN_AUTO: "0", NIO_ACTIVITY_IDS: "1" };
+  let offline = false;
+  const checkin = checkinSaver(async change => {
+    // 先点的反而更慢
+    await new Promise(done => setTimeout(done, change.NIO_CHECKIN_AUTO === "1" ? 20 : 0));
+    if (offline) throw new Error("连接不上");
+    Object.assign(file, change);
+  });
+  checkin.loaded(file);
+
+  assert.deepEqual(await checkin.keep("NIO_RADIO_CHECKIN_AUTO", "1"), { value: "1", error: undefined });
+  assert.deepEqual(file, { NIO_CHECKIN_AUTO: "0", NIO_ACTIVITY_IDS: "1", NIO_RADIO_CHECKIN_AUTO: "1" });
+
+  const [first, last] = await Promise.all([checkin.keep("NIO_CHECKIN_AUTO", "1"), checkin.keep("NIO_CHECKIN_AUTO", "0")]);
+  assert.equal(first, null);
+  assert.equal(last?.value, "0");
+  assert.equal(file.NIO_CHECKIN_AUTO, "0");
+
+  offline = true;
+  assert.deepEqual(await checkin.keep("NIO_RADIO_CHECKIN_AUTO", "0"), { value: "1", error: "连接不上" });
 });
