@@ -364,10 +364,10 @@ mod tests {
             let path = request.url.path().to_string();
             let query: HashMap<_, _> = request.url.query_pairs().into_owned().collect();
             let data = if path.ends_with("/keywords/search") {
-                json!({"search_results": {"recharge|ps": [{"id": "cGFzc2luZw==", "name": "示例二路 乐道换电站",
+                json!({"search_results": {"recharge|ps": [{"id": "cGFzc2luZw==", "name": "示例二路 蔚来换电站",
                     "location": "120.048,30.560", "point_sub_type": "PowerSwap"}]}})
             } else if path.ends_with("/power-swap/detail") {
-                json!({"id": "PS-ONVO-1"})
+                json!({"id": "PS-NIO-1"})
             } else {
                 self.0.lock().unwrap().push(format!(
                     "{} {} {} {} {}",

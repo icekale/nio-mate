@@ -413,6 +413,7 @@ fn payload_assertion_and_ledger_merge_dedupe_sort() {
         backfill_complete: false,
         backfill_offset: 50,
         last_backfill_at: None,
+        ..Default::default()
     };
     assert_eq!(
         ledger_sync_label(&incomplete, 12),
@@ -1372,4 +1373,96 @@ fn saving_change_config_wakes_the_change_poller() {
         );
         drop(f);
     });
+}
+
+fn onvo_job(root: &Path) -> ChangeJob {
+    let mut login = session_login(None);
+    login.brand = nio_auth::Brand::Onvo;
+    session_job(root, login, 1_767_225_600_000)
+}
+
+fn onvo_orders(numbers: std::ops::Range<usize>, more: impl Into<Option<bool>>) -> HttpResponse {
+    let order = |n: usize| {
+        json!({"order_no": format!("L{n}"), "order_type": "pe_shaman_change",
+            "create_time": 1_767_000_000 + n, "order_status_name": "已完成",
+            "resource_address": "示例路 蔚来换电站", "vehicle_id": "vehicle-1"})
+    };
+    let orders: Vec<_> = numbers.map(order).collect();
+    let list = json!({"data": orders, "has_more": more.into()});
+    let body = json!({"result_code": "success", "result_data": list});
+    http_body(200, body.to_string())
+}
+
+/// What NIO's own address answers for an ONVO account: nothing, and that this is all.
+fn no_orders() -> HttpResponse {
+    let body = json!({"resultCode": "0000", "resultData": {"data": [], "hasMore": false}});
+    http_body(200, body.to_string())
+}
+
+#[tokio::test]
+async fn onvo_orders_come_from_its_own_list_and_none_are_left_out() {
+    let root = temp_root("onvo");
+    let job = onvo_job(&root);
+    // An older version found nothing at NIO's address and took that for everything.
+    let state = json!({"backfillComplete": true, "backfillOffset": 0, "lastBackfillAt": 1});
+    seed_ledger(&job.files_dir, state, &[]);
+    let read = |answers: Vec<HttpResponse>| {
+        let nio = MockTransport::new(answers);
+        let job = &job;
+        async move {
+            let outcome = run_change_job_with(job, &nio).await;
+            let asked = nio.requests.into_inner().unwrap();
+            let part = |request: &HttpRequest| {
+                let onvo = request.url.path() == "/moat/1100023/n/a/oip/serviceOrder/getTabOrder";
+                let body: Value = serde_json::from_str(request.body.as_deref().unwrap()).unwrap();
+                onvo.then(|| body["offset"].as_i64().unwrap())
+            };
+            let asked: Vec<_> = asked.iter().map(part).collect();
+            (outcome.ok().map(|outcome| outcome.total), asked)
+        }
+    };
+    let refused = || http_body(200, json!({"result_code": "auth_failed"}).to_string());
+    let strange = json!({"result_code": "success", "data": {"list": [], "has_more": true}});
+    // Refused, or not what was expected: the address that was used before gets its turn.
+    for answer in [refused(), http_body(200, strange.to_string())] {
+        let expected = (Some(0), vec![Some(0), None]);
+        assert_eq!(read(vec![answer, no_orders()]).await, expected);
+    }
+    // Broken off after the first page, then the same page twice: that is not everything yet.
+    let first = || onvo_orders(0..10, true);
+    assert_eq!(read(vec![first()]).await, (None, vec![Some(0), Some(10)]));
+    let stuck = (Some(10), vec![Some(0), Some(10)]);
+    assert_eq!(read(vec![first(), first()]).await, stuck);
+    // No connection is no refusal, and what NIO's address says does not end the reading.
+    assert_eq!(read(vec![]).await, (None, vec![Some(0)]));
+    assert_eq!(read(vec![refused(), no_orders()]).await.0, Some(10));
+    let whole = (Some(12), vec![Some(0), Some(10)]);
+    assert_eq!(read(vec![first(), onvo_orders(10..12, false)]).await, whole);
+    assert_eq!(read(vec![first()]).await, (Some(12), vec![Some(0)]));
+
+    let store = Store::open_data_dir(&job.db_dir).unwrap();
+    let archive = store.swap_archive("profile-1", "vehicle-1").unwrap();
+    assert_eq!((archive.swaps.len(), archive.stations.len()), (12, 1));
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[tokio::test]
+async fn an_onvo_order_that_names_no_car_is_left_out() {
+    let root = temp_root("onvo-nameless");
+    let job = onvo_job(&root);
+    let nameless = || {
+        let mut answer = onvo_orders(0..3, None);
+        let text = String::from_utf8(answer.body).unwrap();
+        answer.body = text.replace("\"vehicle_id\"", "\"other\"").into_bytes();
+        answer
+    };
+    // A list that never names a car is of no use: the address that was used before gets its turn.
+    let nio = MockTransport::new(vec![nameless(), no_orders()]);
+    run_change_job_with(&job, &nio).await.unwrap();
+    assert_eq!(nio.requests.into_inner().unwrap().len(), 2);
+    // Neither page says whether there is more; the first one is full.
+    let nio = MockTransport::new(vec![onvo_orders(3..13, None), nameless()]);
+    let outcome = run_change_job_with(&job, &nio).await.unwrap();
+    assert_eq!((outcome.fetched, outcome.total), (13, 10));
+    std::fs::remove_dir_all(&root).unwrap();
 }

@@ -1,7 +1,7 @@
 //! What NIO charged for a rented battery. The bills belong to the account and name the car by its
 //! VIN, so they are kept together; the orders tell which car that is, also for one sold since.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use nio_core::energy::round2;
 use nio_core::{day_bounds_from_key, local_day_key, shift_month, DAY_MS, DEFAULT_VEHICLE};
@@ -9,9 +9,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::fixed_costs::{day_number, BillKind, CostKind, CostPer, FixedCost};
-use crate::{Result, Store};
+use crate::{Result, Store, StoreError};
 
-const DOCUMENT: &str = "battery_rent";
+/// One person has the same profile with NIO and ONVO, but each brand has bills of its own.
+/// ONVO's come first: for a day they were kept together with NIO's.
+const DOCUMENTS: [(&str, &str); 2] = [("onvo", "battery_rent_onvo"), ("nio", "battery_rent")];
 /// A bill appears a few days before its period ends; without one this long after, the rent is over.
 const LATE_DAYS: i64 = 5;
 
@@ -43,6 +45,12 @@ fn period_end(from: &str) -> Option<i64> {
     let day: i64 = from.get(8..)?.parse().ok()?;
     let same = |day: i64| day_number(&format!("{month}-{day:02}"));
     Some((day - 3..=day).rev().find_map(same)? - 1)
+}
+
+fn document(brand: &str) -> Result<&'static str> {
+    let own = DOCUMENTS.iter().find(|(name, _)| *name == brand);
+    own.map(|(_, document)| *document)
+        .ok_or_else(|| StoreError::Invalid(format!("{brand} 没有租电账单")))
 }
 
 fn day_key(number: i64) -> String {
@@ -83,16 +91,23 @@ impl RentBill {
 }
 
 impl Store {
-    pub fn rent_bills(&self, profile: &str) -> Result<RentBills> {
-        let saved = self.read_document(profile, DEFAULT_VEHICLE, DOCUMENT)?;
+    pub fn rent_bills(&self, profile: &str, brand: &str) -> Result<RentBills> {
+        let saved = self.read_document(profile, DEFAULT_VEHICLE, document(brand)?)?;
         Ok(saved
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default())
     }
 
-    pub fn save_rent_bills(&self, profile: &str, bills: &RentBills, now: i64) -> Result<()> {
+    pub fn save_rent_bills(
+        &self,
+        profile: &str,
+        brand: &str,
+        bills: &RentBills,
+        now: i64,
+    ) -> Result<()> {
         let value = serde_json::to_value(bills).unwrap_or_default();
-        self.write_document(profile, DEFAULT_VEHICLE, DOCUMENT, Some(&value), now)
+        let document = document(brand)?;
+        self.write_document(profile, DEFAULT_VEHICLE, document, Some(&value), now)
     }
 
     /// The bills of one car as costs spread over their periods, oldest first. What the owner entered
@@ -103,8 +118,12 @@ impl Store {
         vehicle_id: &str,
         entered: &[FixedCost],
     ) -> Result<Vec<FixedCost>> {
-        let saved = self.rent_bills(profile)?;
-        if saved.bills.values().all(Option::is_none) {
+        let mut saved = Vec::new();
+        for (brand, _) in DOCUMENTS {
+            saved.push(self.rent_bills(profile, brand)?);
+        }
+        let billed = |saved: &RentBills| saved.bills.values().any(Option::is_some);
+        if !saved.iter().any(billed) {
             return Ok(Vec::new());
         }
         let text = |order: &Value, field: &str| order[field].as_str().map(str::to_string);
@@ -114,9 +133,6 @@ impl Store {
             .filter(|order| order["vehicleId"] == vehicle_id)
             .filter_map(|order| text(order, "vinCode"))
             .collect();
-        let bills = saved.bills.values().flatten();
-        let mut bills: Vec<_> = bills.filter(|bill| vins.contains(&bill.vin)).collect();
-        bills.sort_by(|a, b| a.from.cmp(&b.from));
         let entered: Vec<_> = entered
             .iter()
             .filter(|cost| cost.kind == CostKind::Battery)
@@ -127,18 +143,28 @@ impl Store {
             })
             .collect();
         let mut costs = Vec::new();
-        for bill in &bills {
-            let kind = match bill.wallet {
-                true => BillKind::Wallet,
-                false => BillKind::Billed,
-            };
-            costs.extend(bill.costs(kind, &entered));
-        }
-        if let Some(next) = bills
-            .last()
-            .and_then(|last| next_bill(last, saved.checked_at))
-        {
-            costs.extend(next.costs(BillKind::Expected, &entered));
+        let mut seen = BTreeSet::new();
+        for saved in &saved {
+            let bills = saved
+                .bills
+                .iter()
+                .filter(|(number, _)| seen.insert(*number));
+            let bills = bills.filter_map(|(_, bill)| bill.as_ref());
+            let mut bills: Vec<_> = bills.filter(|bill| vins.contains(&bill.vin)).collect();
+            bills.sort_by(|a, b| a.from.cmp(&b.from));
+            for bill in &bills {
+                let kind = match bill.wallet {
+                    true => BillKind::Wallet,
+                    false => BillKind::Billed,
+                };
+                costs.extend(bill.costs(kind, &entered));
+            }
+            if let Some(next) = bills
+                .last()
+                .and_then(|last| next_bill(last, saved.checked_at))
+            {
+                costs.extend(next.costs(BillKind::Expected, &entered));
+            }
         }
         Ok(costs)
     }

@@ -285,8 +285,6 @@ const ALERT_ENV_KEYS: &[&str] = &[
     "NIO_TELEGRAM_BOT_TOKEN",
     "NIO_TELEGRAM_CHAT_ID",
 ];
-/// Just below what the server accepts as a request body.
-const MAX_BACKUP_BYTES: usize = 64_000_000;
 const MASKED: &str = "••••••••";
 
 fn masked_key(key: &str) -> bool {
@@ -990,12 +988,6 @@ impl DaemonWorkspace {
         if request.method == "GET" {
             let mut files = Map::new();
             for (name, path) in self.backup_targets(request) {
-                let Ok(meta) = std::fs::metadata(&path) else {
-                    continue;
-                };
-                if meta.len() > 20_000_000 {
-                    continue;
-                }
                 let Ok(text) = std::fs::read_to_string(&path) else {
                     continue;
                 };
@@ -1026,12 +1018,6 @@ impl DaemonWorkspace {
             ));
         }
         if request.method == "POST" {
-            if request.body.len() > MAX_BACKUP_BYTES {
-                return Some(json_response(
-                    400,
-                    json!({"ok": false, "error": "备份文件过大"}),
-                ));
-            }
             let Ok(Value::Object(body)) = serde_json::from_slice::<Value>(&request.body) else {
                 return Some(json_response(
                     400,

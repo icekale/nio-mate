@@ -122,7 +122,7 @@ pub(crate) async fn read_trips(
     // ONVO's bill page (onvo-bill-fe, offline package 10666) reads the same 2000158 gateway with
     // the same BaasBill type; not yet confirmed with an ONVO account.
     if nio || brand == nio_auth::Brand::Onvo {
-        crate::rent_bills::read_rent(&mut reader, store, &profile, now).await;
+        crate::rent_bills::read_rent(&mut reader, store, &profile, brand.as_str(), now).await;
     }
     if nio {
         for car in cars {
@@ -891,9 +891,9 @@ fn text(value: &Value) -> Option<String> {
 /// What was asked for, or that NIO does not have it.
 fn is_answer(body: &Value) -> bool {
     match body["result_code"].as_str() {
-        // `api_not_accessible` is what the gateway answers when this login may not see the car's
-        // trips; asking again right away would not change that.
-        Some("success" | "resource_not_found" | "api_not_accessible" | "permission_denied") => true,
+        // A refusal such as `api_not_accessible` is none: taken for an empty month, the month would
+        // never be asked for again.
+        Some("success" | "resource_not_found") => true,
         // The same code also means that the login does not fit, which says nothing about the swap.
         Some("invalid_param") => body["debug_msg"] == "invalid month",
         _ => false,
@@ -1635,6 +1635,88 @@ mod tests {
             .reading
             .unwrap();
         assert_eq!((reading.before.soc, reading.after.soc), (12.0, 90.0));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Turns every question about a car down until it is let in.
+    struct Gate(AtomicBool);
+
+    impl Transport for Gate {
+        async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+            if request.method == "POST" {
+                return no_bills();
+            }
+            if !self.0.load(Ordering::SeqCst) {
+                return refused("api_not_accessible");
+            }
+            let query: HashMap<_, _> = request.url.query_pairs().into_owned().collect();
+            let what = request.url.path().rsplit('/').next().unwrap();
+            let trip = |id: &str, from: i64| json!({"journey_id": id, "start_time": from, "end_time": from + 1200, "trip_odometer": 20.0});
+            let data = match (what, query.get("month").map_or("", String::as_str)) {
+                ("month_journeys", "2026-10") => json!({"detail": [trip("october", SWAP_S)]}),
+                ("month_journeys", "2026-11") => {
+                    json!({"detail": [trip("november", SWAP_S + DAY_S)]})
+                }
+                ("month_journeys", _) => json!({"detail": []}),
+                ("month_detail", _) => json!({"daily": []}),
+                _ => json!({"trip_eng": 5.0, "trip_odometer": 20.0}),
+            };
+            Ok(HttpResponse {
+                status: 200,
+                body: json!({"result_code": "success", "data": data})
+                    .to_string()
+                    .into_bytes(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn trips_are_all_read_after_nio_refused_for_a_while() {
+        let dir = std::env::temp_dir().join(format!("nio-gate-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let login: SavedLogin = serde_json::from_value(json!({
+            "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
+        }))
+        .unwrap();
+        let gate = Gate(AtomicBool::new(false));
+        let (slow, cancel) = (AtomicUsize::new(0), AtomicBool::new(false));
+        let cars = ["a".to_string()];
+        let start = (SWAP_S + 5 * DAY_S) * 1000;
+        for minute in 0..4 {
+            let now = start + minute * MINUTE_MS;
+            read_trips(
+                &gate,
+                &store,
+                login.clone(),
+                &cars,
+                None,
+                &slow,
+                &cancel,
+                now,
+            )
+            .await;
+        }
+        gate.0.store(true, Ordering::SeqCst);
+        for minute in 0..3 {
+            let now = start + 2 * DAY_MS + minute * MINUTE_MS;
+            read_trips(
+                &gate,
+                &store,
+                login.clone(),
+                &cars,
+                None,
+                &slow,
+                &cancel,
+                now,
+            )
+            .await;
+        }
+        for trip in ["october", "november"] {
+            assert!(
+                store.trip_end("p", "a", trip).unwrap().is_some(),
+                "{trip} is missing"
+            );
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

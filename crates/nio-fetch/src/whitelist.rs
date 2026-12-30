@@ -45,6 +45,8 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/moat/2001244/app/api/mercury/v1/landing-page/open-box/batch"
         | "/moat/2001248/v1/in/group-mystery-box/receive"
         | "/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder"
+        // The same list for ONVO. Next to it are addresses that remove orders.
+        | "/moat/1100023/n/a/oip/serviceOrder/getTabOrder"
         // Both only read. The same service also pays bills and signs up for automatic payment.
         | "/moat/2000158/v1/app/bill/list"
         | "/moat/2000158/v1/app/bill/detail"
@@ -338,6 +340,13 @@ mod tests {
         ] {
             assert_eq!(route(path), None, "{path}");
         }
+        // Of ONVO's orders only the list.
+        let orders = |path: &str| {
+            let url = format!("{GATEWAY_ORIGIN}/moat/1100023/n/a/oip/{path}");
+            allowed_route(&Url::parse(&url).unwrap(), "POST")
+        };
+        assert!(orders("serviceOrder/getTabOrder").is_some());
+        assert!(orders("aggr/remove").is_none());
         // Of the benefits only the overview.
         let benefits = |path: &str| {
             let url = format!("{GATEWAY_ORIGIN}/moat/1100367/api/v1/otd/car/consumer/order/{path}");

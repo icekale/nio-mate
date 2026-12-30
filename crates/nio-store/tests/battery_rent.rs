@@ -45,7 +45,7 @@ fn bills_fill_in_the_rent_until_the_owner_enters_another() {
         .map(|(i, bill)| (i.to_string(), bill))
         .collect(),
     };
-    store.save_rent_bills("p", &bills, NOW).unwrap();
+    store.save_rent_bills("p", "nio", &bills, NOW).unwrap();
     let rent = |car: &str| -> Vec<Value> {
         let costs = store.vehicle_statistics("p", car, NOW).unwrap().fixed_costs;
         let costs = costs.costs.iter();
@@ -66,6 +66,12 @@ fn bills_fill_in_the_rent_until_the_owner_enters_another() {
         "nothing is expected after it ended"
     );
     assert!(rent("own").is_empty());
+    // Found among the other brand's as well: each bill counts once.
+    store.save_rent_bills("p", "onvo", &bills, NOW).unwrap();
+    assert_eq!(rent("new").len(), 3);
+    store
+        .save_rent_bills("p", "onvo", &RentBills::default(), NOW)
+        .unwrap();
 
     // Saved from the page together with the bills: only what was entered is kept.
     let mut page = store.fixed_costs("p", "new").unwrap();
@@ -86,7 +92,7 @@ fn bills_fill_in_the_rent_until_the_owner_enters_another() {
 
     // The bill that was expected never came.
     bills.checked_at = NOW + 10 * DAY;
-    store.save_rent_bills("p", &bills, NOW).unwrap();
+    store.save_rent_bills("p", "nio", &bills, NOW).unwrap();
     assert_eq!(rent("new"), [october, november]);
     std::fs::remove_dir_all(dir).unwrap();
 }

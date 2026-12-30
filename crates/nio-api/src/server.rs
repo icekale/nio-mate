@@ -20,6 +20,16 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 pub const AUTH_BODY_LIMIT: usize = 4096;
+pub const BACKUP_ROUTE: &str = "/api/backup";
+
+/// The most a request may bring along. The backup of a car grows with the years.
+pub fn body_limit(path: &str) -> usize {
+    match path {
+        BACKUP_ROUTE => 256 * 1024 * 1024,
+        _ => 64 * 1024 * 1024,
+    }
+}
+
 /// Alerts of an installation without a desktop shell, next to the database.
 pub const NOTICES_FILE: &str = "notices.json";
 pub const UPDATE_ROUTE: &str = "/api/app-update";
@@ -901,7 +911,10 @@ async fn handle_workspace(
     if path.starts_with("/data/") && !data_file_allowed(path) {
         return reply(StatusCode::NOT_FOUND, json!({}));
     }
-    let bytes = to_bytes(body, 64 * 1024 * 1024).await.unwrap_or_default();
+    let Ok(bytes) = to_bytes(body, body_limit(path)).await else {
+        let message = json!({"ok": false, "error": "文件过大，或没有传完整"});
+        return reply(StatusCode::PAYLOAD_TOO_LARGE, message);
+    };
     let req = WorkspaceRequest {
         method: method.as_str().to_string(),
         path: path.to_string(),

@@ -3,8 +3,10 @@ use crate::login::{DeviceIdentity, LoginClient};
 use crate::DaemonConfig;
 use nio_api::{AppState, Phase, SessionAction, SessionActions};
 use nio_auth::{
-    checked, signed_in, AccountResult, Brand, SavedLogin, SessionMachine, SiteLogin, WebLogin,
+    checked, signed_in, AccountResult, Brand, NioCar, SavedLogin, SessionMachine, SiteLogin,
+    WebLogin,
 };
+use nio_core::DAY_MS;
 use nio_fetch::client::SessionClient;
 use nio_fetch::errors::{NioError, NioErrorKind};
 use nio_fetch::{
@@ -19,6 +21,8 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+
+const HOUR_MS: i64 = 60 * 60_000;
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -140,19 +144,42 @@ fn ensure_capacity_of(store: &Store, login: &SavedLogin, car: &nio_auth::NioCar)
     let _ = store.save_car_settings(&login.profile, &car.id, &patch, now_ms());
 }
 
+/// NIO can leave cars out of the list by mistake. Dropping one at once would forget which car was
+/// chosen and stop its records, so it stays until it has been missing for a day. One that another
+/// login lists goes there when it is still missing at the next check.
+fn settle_cars(
+    known: &[NioCar],
+    mut listed: Vec<NioCar>,
+    missing: &BTreeMap<String, i64>,
+    elsewhere: impl Fn(&str) -> bool,
+    now: i64,
+) -> (Vec<NioCar>, BTreeMap<String, i64>) {
+    let mut still = BTreeMap::new();
+    for car in known {
+        let since = missing.get(&car.id).copied().unwrap_or(now);
+        let stay = if elsewhere(&car.id) { HOUR_MS } else { DAY_MS };
+        if now - since < stay && !listed.iter().any(|other| other.id == car.id) {
+            still.insert(car.id.clone(), since);
+            listed.push(car.clone());
+        }
+    }
+    (listed, still)
+}
+
 /// Reads the car list of one login and keeps the car that was selected in it.
 async fn read_cars(
     state: &Arc<AppState>,
     config: &DaemonConfig,
     key: &str,
 ) -> Result<(), NioError> {
-    let login = {
+    let account = {
         let core = state.core.lock().unwrap();
-        core.session.account_by_key(key).map(|a| a.login.clone())
+        core.session.account_by_key(key).cloned()
     };
-    let Some(login) = login else {
+    let Some(account) = account else {
         return Err(NioError::auth("请先登录蔚来账号"));
     };
+    let login = account.login;
     let now = now_ms();
     let transport = ReqwestTransport::new().map_err(NioError::generic)?;
     let mut machine = SessionMachine::new();
@@ -178,6 +205,19 @@ async fn read_cars(
     let payload = payload.ok_or_else(|| NioError::generic("未能识别车辆列表"))?;
     let cars = discover_vehicles_from_payload(&payload, response.status < 400, response.status)?;
     let ordered = ordered_vehicles_from_payload(&payload);
+    let elsewhere = |car: &str| {
+        let core = state.core.lock().unwrap();
+        let mut others = core
+            .session
+            .accounts()
+            .iter()
+            .filter(|other| other.login.account_key() != key && !other.expired());
+        others.any(|other| {
+            let has = other.login.cars.iter().any(|own| own.id == car);
+            has && !other.missing_cars.contains_key(car)
+        })
+    };
+    let (cars, missing) = settle_cars(&login.cars, cars, &account.missing_cars, elsewhere, now);
     let known = |id: &String| cars.iter().any(|car| car.id == *id);
     let selected = login.vehicle_id.clone().filter(known);
     let only = (cars.len() == 1).then(|| cars[0].id.clone());
@@ -192,6 +232,7 @@ async fn read_cars(
             account.login.cars = next.cars;
             account.login.vehicle_id = vehicle_id;
             account.ordered = ordered;
+            account.missing_cars = missing;
         }
     });
     Ok(())
@@ -457,7 +498,7 @@ pub async fn execute_action(state: &Arc<AppState>, action: SessionAction, config
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nio_auth::{NioCar, SavedAccount};
+    use nio_auth::SavedAccount;
 
     fn account(brand: Brand, model: &str) -> SavedAccount {
         let id = "v1";
@@ -487,7 +528,37 @@ mod tests {
             result: AccountResult::Initial,
             name: None,
             ordered: Vec::new(),
+            missing_cars: Default::default(),
         }
+    }
+
+    #[test]
+    fn a_car_missing_from_the_list_is_kept_for_a_day() {
+        let car = |id: &str| NioCar {
+            id: id.into(),
+            name: id.into(),
+            model: None,
+            image: None,
+        };
+        let known = [car("a"), car("b")];
+        let mut missing = BTreeMap::new();
+        let mut settle = |listed: &[&str], other: &str, now| {
+            let listed = listed.iter().map(|id| car(id)).collect();
+            let (cars, still) = settle_cars(&known, listed, &missing, |id| id == other, now);
+            missing = still;
+            let ids: Vec<_> = cars.into_iter().map(|car| car.id).collect();
+            ids.concat()
+        };
+        assert_eq!(settle(&["b"], "", 5), "ba");
+        assert_eq!(settle(&["b"], "", 5 + DAY_MS - 1), "ba");
+        // `a` is gone for a day now, `b` only since this moment.
+        assert_eq!(settle(&[], "", 5 + DAY_MS), "b");
+        assert_eq!(settle(&["b", "a"], "", 6 + DAY_MS), "ba");
+        let later = 6 + 2 * DAY_MS;
+        assert_eq!(settle(&["b"], "", later), "ba", "counts anew");
+        // Another login lists it: it goes there at the next check, but not after a single slip.
+        assert_eq!(settle(&["b"], "a", later + 1), "ba");
+        assert_eq!(settle(&["b"], "a", later + HOUR_MS), "b");
     }
 
     fn read_usable(root: &std::path::Path) -> Option<f64> {

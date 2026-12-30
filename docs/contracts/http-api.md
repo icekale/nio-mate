@@ -85,7 +85,7 @@
 
 | 用途 / 路由 | 字节上限 | 源码来源 | 超限结果 |
 |---|---:|---|---|
-| 备份包导入 `POST /api/backup` | 64,000,000（v2，见 ADR 0014；下文为 v1 的 20,000,000） | `scripts/app-server.ts` 局部 `readBodyLimited` 默认 `limit = 20_000_000`（`readBackupBundle` 导出时单文件也限制 `size <= 20_000_000`） | 400 `{ ok: false, error: "备份文件过大" }` |
+| 备份包导入 `POST /api/backup` | 268,435,456（256 × 1024 × 1024，见 ADR 0014；超限返回 413 `{ ok: false, error: "文件过大，或没有传完整" }`。下文为 v1 的 20,000,000） | `scripts/app-server.ts` 局部 `readBodyLimited` 默认 `limit = 20_000_000`（`readBackupBundle` 导出时单文件也限制 `size <= 20_000_000`） | 400 `{ ok: false, error: "备份文件过大" }` |
 | 车辆照片上传 `PUT /api/vehicle-photos/{angle}` | 12,582,912（12 × 1024 × 1024） | `scripts/vehicle-photos.ts` `MAX_BYTES` | 413 `{ ok: false, error: "图片超过 12 MB" }`（`Content-Length` 预检或实际读取超限都会触发） |
 | 快速更新 `POST /api/quick-auth` | 1,048,576（1024 × 1024） | `scripts/app-server.ts` 内联 `readBodyLimited(req, 1024 * 1024)` | 400 `{ ok: false, error: "请求格式不对" }` |
 | 内部拉取日志 `POST /__internal/fetch-log`（仅 sidecar 回环，不经代理暴露） | 3,145,728（3 × 1024 × 1024） | `scripts/app-server.ts` `INTERNAL_LOG_BODY_BYTES` | 400 `{ ok: false, error: "bad_request" }` |
