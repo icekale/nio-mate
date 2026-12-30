@@ -58,6 +58,7 @@ Electron `userData` 以 `app.getPath("userData")` 为准，打包后通常为 `~
         fetch-log.json
         stock-watch.json
         vehicle-alerts.json
+        care-alerts.json
         auth-slots.json
         vehicle-photos/<angle>.<png|jpg|webp>
       default/                      # 有 profile 但未选车辆的 canonical 目录
@@ -123,6 +124,7 @@ Electron `userData` 以 `app.getPath("userData")` 为准，打包后通常为 `~
 | `fetch-log.json` | `getFetchLogFile()` | `FetchLogEntry[]`：`{ id, at, slot, level, message, detail }`；`slot` 为 `vehicle \| change \| checkin \| stock_watch \| welfare \| system`，`level` 为 `info \| success \| error` | 最多 `MAX_LOGS = 500`；详情脱敏与截断：消息与明细字符串均先经 `sanitizeLogMessage` 脱敏并截断 500 字符（`sanitizeDetailValue` 随后的 2000 字符 slice 实际不会触发）、数组 30、嵌套深度 8；原始响应超过 800,000 字符截断为 `{ _truncated, originalSizeChars, message, preview }`；400 ms 防抖 `writeFileAtomic`（紧凑 JSON） |
 | `stock-watch.json` | `getStockWatchFile()`（`scripts/stock-watch.ts`） | `StockWatchState`：`{ items: StockWatchItemSnapshot[], pollSec, cookieConfigured, tokenConfigured }`；item 字段：`id, name, ok, status, label, detectedText, evidence, responseFingerprint, goodsName, at, error, url, alert`；`status` 为 `in_stock \| out_of_stock \| unknown \| error \| disabled` | 目标固定为 `swap`、`drive` 两个（`DEFAULT_TARGETS`），无无限增长；兼容读取旧单商品格式（对象带 `url`）；`writeJsonAtomic` |
 | `vehicle-alerts.json` | `path.join(dataDir, "vehicle-alerts.json")`，`dataDir = options.dataDir ?? getDataDir()` | `{ active: Record<string, boolean>, notifiedAt: Record<string, number>, parts?: Record<string, string[]> }` | 告警键 `low_battery`、`unlocked`、`charge_complete`、`tyre`、`guard`、`warning`；状态变化时才写；`writeJsonAtomic` |
+| `care-alerts.json` | 车辆目录，`crates/nio-mated/src/care_alerts.rs` | `{ parked: [停车开始时间, 已提醒几轮] \| null, lowVoltageAt: number \| null, insurance: Record<到期日, 提醒过的最少剩余天数> }` | 停得久、低压电瓶、保险到期已经提醒到哪一步；状态变化时才写；每 10 分钟随行程读取判断一次；免打扰时段不判断 |
 | `auth-slots.json` | `path.join(getDataDir(), "auth-slots.json")` | `Partial<Record<AuthSlotId, { ok: boolean, kind: "sign" \| "auth" \| "generic" \| null, at: number }>>`；槽位 `widget / status / journey / daily / change / checkin` | 固定 6 槽；`writeJsonAtomic`，写失败不阻塞拉取 |
 
 ### 3.2 账号 / profile 级与配置
@@ -219,6 +221,7 @@ SQLite 表作用域回顾：`position` / 车辆日志 / 补能 / 围栏 / 设置
 | `card-layout.json` | profile / 账号级（无会话时 base 父目录） | `getCardLayoutFile(getDataDir())` | 是（18 项之一） | 已知清单 | 否（经 `/api/card-layout`） |
 | `stock-watch.json` | 车辆级 | `getStockWatchFile()` | 否 | 非已知清单；直接位于 dataDir 时作为“其他数据” | Docker 白名单 + `stock-watch-api.ts` GET |
 | `vehicle-alerts.json` | 车辆级 | `path.join(dataDir, "vehicle-alerts.json")` | 否 | 非已知清单；可作“其他数据” | 否（Docker 白名单不含） |
+| `care-alerts.json` | 车辆级 | `crates/nio-mated/src/care_alerts.rs` | 否 | 非已知清单；可作“其他数据” | 否 |
 | `auth-slots.json` | 车辆级 | `getDataDir()/auth-slots.json` | 否 | 非已知清单；可作“其他数据” | 否（Docker 白名单不含） |
 | `vehicle-photos/` | 车辆级 | `getDataDir()/vehicle-photos/` | 否 | 否 | 否（经 `/api/vehicle-photos`） |
 | `journey*.json`、`daily*.json`、`power.json` | 车辆级 | `paths.ts` | 是 | 非已知清单；可作“其他数据” | Docker 白名单含对应文件，`/data/*` 可读 |

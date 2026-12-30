@@ -69,6 +69,8 @@ export function FixedCosts({ saved, car, onSaved }: { saved: Costs; car: string;
   const change = (field: "name" | "amount" | "from" | "to") => (event: { target: { value: string } }) => setDraft(prev => prev && { ...prev, [field]: event.target.value });
   const running = draft?.index === null && draft.kind === "battery" && draft.per !== "once"
     && entered.find(cost => cost.kind === "battery" && cost.per !== "once" && cost.to === null && cost.from < draft.from);
+  const earlier = draft?.index === null && draft.kind === "insurance"
+    && entered.find(cost => cost.kind === "insurance" && cost.per !== "once" && cost.to === null && cost.from < draft.from);
 
   return <section className="stat-chart fixed-costs">
     <h2>固定支出</h2>
@@ -99,6 +101,8 @@ export function FixedCosts({ saved, car, onSaved }: { saved: Costs; car: string;
       <label>开始日期<input type="date" required min={EARLIEST} value={draft.from} onChange={change("from")} /></label>
       <label>结束日期（可不填）<input type="date" min={draft.from} value={draft.to} onChange={change("to")} /></label>
       <p className="stat-note wide">{draft.per === "once" ? "填了结束日期，就平摊到这段时间；不填就全部算在开始那天。" : "不填结束日期表示一直继续，只算到今天。"}
+        {draft.kind === "insurance" && (draft.to || draft.per === "year") && "到期前 30 天和 7 天各提醒一次。"}
+        {earlier && `上一期（${money(earlier.amount)}）没有结束日期，会一直算下去；换成这一期的话，请给它填上结束日期。`}
         {running && `现在的租金（${money(running.amount)}）会自动到 ${dayName(shiftDay(draft.from, -1))}为止。`}</p>
       {error && <p className="problem wide" role="alert">{error}</p>}
       <div className="wide journey-actions"><button className="btn primary" disabled={busy}>{busy ? "保存中…" : "保存"}</button>
