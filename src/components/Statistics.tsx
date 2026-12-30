@@ -151,7 +151,7 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
           <Bars rows={habitRows.map(row => ({ label: row.label, value: `${number(row.count, 1)} 次`, share: row.count / Math.max(...habitRows.map(other => other.count), 0.1) }))} /></>}
         <p className="stat-note">次数由蔚来统计。{habitRows.length > 1 && `不到 100 km 的${BUCKETS[by]}不列。`}</p>
       </section>}
-      <AssistedDriving cars={shown.map(vehicle => vehicle.statistics)} period={period} keys={buckets.map(row => row.month)} labels={labels} />
+      <AssistedDriving cars={shown.map(vehicle => vehicle.statistics)} period={period} keys={buckets.map(row => row.period)} labels={labels} ticks={ticks} />
       {places.length > 0 && <Places places={places} />}
     </div>
     {shown.length > 1 && <section className="stat-chart stat-vehicles">

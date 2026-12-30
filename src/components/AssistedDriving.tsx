@@ -1,5 +1,5 @@
 import { assistedSteps, assistedSummary, type AssistedDriving as Assisted } from "../lib/assisted";
-import type { Period, VehicleStatistics } from "../lib/statistics";
+import type { Period, Span, VehicleStatistics } from "../lib/statistics";
 import { ColumnChart, type Series } from "./ColumnChart";
 import { Bars } from "./SimpleCharts";
 
@@ -7,8 +7,8 @@ const number = (value: number, digits = 0) => value.toLocaleString("zh-CN", { ma
 const km = (value: number) => `${number(value)} km`;
 const dayName = (day: string) => `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
 
-/** 统计总览里的辅助驾驶。`keys` 是图上每一格的年份、月份或日期 */
-export function AssistedDriving({ cars, period, keys, labels }: { cars: VehicleStatistics[]; period: Period; keys: string[]; labels: string[] }) {
+/** 统计总览里的辅助驾驶。`keys` 是图上每一格的年份、月份，或若干天的起止日期 */
+export function AssistedDriving({ cars, period, keys, labels, ticks }: { cars: VehicleStatistics[]; period: Period; keys: Array<string | Span>; labels: string[]; ticks: string[] }) {
   const found = assistedSummary(cars, period, keys);
   if (!found) return null;
   const { counts, rows } = found;
@@ -19,7 +19,7 @@ export function AssistedDriving({ cars, period, keys, labels }: { cars: VehicleS
     { name: "其他", tone: "drive" as const, values: rows.map(row => Math.max(0, row.km - row.highwayKm - row.cityKm - row.unsplitKm)) },
   ].filter(item => item.values.some(value => value > 0)) : [{ name: "里程", tone: "charge", values: rows.map(row => row.km) }];
   const share = found.share === null ? "" : `占总里程 ${number(found.share * 100, 1)}%`;
-  return <ColumnChart title="辅助驾驶（km）" labels={labels} format={km} series={found.km > 0 && series.length ? series : [{ name: "里程", tone: "charge", values: labels.map(() => 0) }]}>
+  return <ColumnChart title="辅助驾驶（km）" labels={labels} ticks={ticks} format={km} series={found.km > 0 && series.length ? series : [{ name: "里程", tone: "charge", values: labels.map(() => 0) }]}>
     <dl className="stat-tiles plain">
       <div><dt>里程</dt><dd>{km(found.km)}</dd>{share && <dd className="stat-note">{share}</dd>}</div>
       <div><dt>时长</dt><dd>{number(found.hours, 1)} 小时</dd><dd className="stat-note">{number(found.days)} 天用过</dd></div>

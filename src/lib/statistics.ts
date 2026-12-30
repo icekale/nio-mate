@@ -147,7 +147,7 @@ export interface Place {
 
 export interface PeriodStatistics {
   /** 选中年份时为 12 个月，全部时为每年一格；若干天时按长短每天、每月或每年一格 */
-  buckets: Array<MonthStatistics & { label: string; tick: string; fixedCost: number }>;
+  buckets: Array<MonthStatistics & { label: string; tick: string; period: string | Span; fixedCost: number }>;
   by: "day" | "month" | "year";
   total: MonthStatistics;
 }
@@ -368,12 +368,12 @@ export function periodStatistics(stats: VehicleStatistics, year: Period, today =
   const fixed = (first: string, last: string) => today ? fixedTotal(stats.fixedCosts?.costs ?? [], first, last < today ? last : today) : 0;
   if (year && typeof year !== "string") {
     const { by, spans } = spanBuckets(year);
-    const buckets = spans.map(({ label, tick, ...span }) => ({ ...periodTotal(stats, span), fixedCost: fixed(span.first, span.last), label, tick }));
+    const buckets = spans.map(({ label, tick, ...span }) => ({ ...periodTotal(stats, span), fixedCost: fixed(span.first, span.last), label, tick, period: span }));
     return { buckets, by, total: periodTotal(stats, year) };
   }
   const rows = stats.months.filter(row => !year || row.month.startsWith(year));
   const bucket = (prefix: string) => ({
-    ...merge(prefix, rows.filter(row => row.month.startsWith(prefix))),
+    ...merge(prefix, rows.filter(row => row.month.startsWith(prefix))), period: prefix,
     fixedCost: prefix.length === 4 ? fixed(`${prefix}-01-01`, `${prefix}-12-31`) : fixed(`${prefix}-01`, monthEnd(prefix)),
   });
   const years = statisticsYears(stats, today).map(Number);
