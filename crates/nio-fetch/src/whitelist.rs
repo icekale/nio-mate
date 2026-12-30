@@ -27,7 +27,11 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/moat/2001244/n/a/app/interact/lottery/plan_info"
         | "/moat/2001244/n/a/app/interact/lottery/mystery_box/record_list"
         | "/moat/2001244/app/api/mercury/v1/landing-page/boxes"
-        | "/moat/2001244/app/bs/mix/in/user/homepage/posts" => GET,
+        | "/moat/2001244/app/bs/mix/in/user/homepage/posts"
+        | "/moat/1100461/api/1/vehicle/tele/achievement"
+        | "/moat/1100461/api/1/vehicle/tele/achievement/detail"
+        | "/moat/1100461/api/2/rvs/vehicle/smart_driving_mileage/query_statistic"
+        | "/moat/1100461/api/2/rvs/vehicle/smart_driving_mileage/query_last_range" => GET,
         "/moat/10086/c/award_cn/checkin" => GET_POST,
         "/moat/10086/c/award_cn/reparation"
         | "/moat/10086/c/task_cn/award/receive"
@@ -204,6 +208,15 @@ mod tests {
             "car-1/journey_merge/trip-1/delete",
         ] {
             assert_eq!(route(path, "GET"), None, "{path}");
+        }
+        for path in [
+            "1/vehicle/tele/achievement/detail",
+            "2/rvs/vehicle/smart_driving_mileage/query_statistic",
+        ] {
+            let url = format!("{GATEWAY_ORIGIN}/moat/1100461/api/{path}?vehicle_id=car-1");
+            let url = Url::parse(&url).unwrap();
+            assert_eq!(allowed_route(&url, "GET"), Some(RouteKind::Gateway));
+            assert_eq!(allowed_route(&url, "POST"), None);
         }
     }
 

@@ -6,6 +6,7 @@ import { yearRecap } from "../lib/recap";
 import { periodTotal, statisticsYears, unpricedCharges, type VehicleStatistics } from "../lib/statistics";
 import { saveFile } from "../lib/storage-files";
 import { fetchEarlierDrives, type DriveRecord } from "../lib/timeline";
+import { AssistedMilestones } from "./AssistedDriving";
 import { ColumnChart } from "./ColumnChart";
 import { useLoaded } from "./SimpleCharts";
 
@@ -103,6 +104,7 @@ export function AchievementsPage({ stamp }: { stamp: unknown }) {
         <dl>{records.map(row => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}<small>{dayName(row.day)}{row.note ? ` · ${row.note}` : ""}</small></dd></div>)}</dl></section>}
       {steps.length > 0 && <section className="stat-chart cost-review"><h2>里程碑</h2>
         <dl>{steps.map(row => <div key={row.label}><dt>{row.label}</dt><dd>{dayName(row.day)}</dd></div>)}</dl></section>}
+      {data.statistics.assistedDriving && <AssistedMilestones use={data.statistics.assistedDriving} />}
     </div>
   </div>;
 }

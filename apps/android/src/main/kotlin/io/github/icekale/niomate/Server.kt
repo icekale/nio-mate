@@ -102,7 +102,7 @@ fun connect(context: Context, address: String, password: String): Server {
     }
 }
 
-private fun isMate(health: HttpURLConnection): Boolean {
+fun isMate(health: HttpURLConnection): Boolean {
     val answer = if (health.responseCode == 200) health.inputStream.use { it.readBytes().decodeToString() } else ""
     return runCatching { JSONObject(answer).getBoolean("ok") }.getOrDefault(false)
 }
@@ -134,7 +134,7 @@ fun outsideOf(input: String, server: Server): String {
     }
 }
 
-private fun open(url: String, proxy: Proxy) = (URL(url).openConnection(proxy) as HttpURLConnection).apply {
+fun open(url: String, proxy: Proxy) = (URL(url).openConnection(proxy) as HttpURLConnection).apply {
     instanceFollowRedirects = false
     connectTimeout = 8_000
     // 经 Tailscale 时要先启动它

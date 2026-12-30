@@ -1,4 +1,5 @@
 import { median } from "../../apps/web/modules/core.js";
+import type { AssistedDriving } from "./assisted";
 import { fixedTotal, type FixedCosts } from "./fixed-costs";
 import { localFetch } from "./local-api";
 
@@ -82,6 +83,8 @@ export interface VehicleStatistics {
   fixedCosts?: FixedCosts;
   /** 所在省份的 95 号油价；旧版服务器没有 */
   fuelPrice?: FuelPrice;
+  /** 蔚来统计的辅助驾驶用量；还没读到时为 null，旧版服务器没有 */
+  assistedDriving?: AssistedDriving | null;
 }
 
 export interface FuelPrice {
