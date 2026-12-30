@@ -8,7 +8,7 @@ import { shanghaiToday } from "../lib/usage";
 import { extractVehicleStatus, isValidGps } from "../lib/vehicle";
 import { Bars, HourChart, LineChart, useLoaded } from "./SimpleCharts";
 
-/** 用真实行程验证过：近 30 天的中位数最接近下一次行程，时间越长越受换季影响 */
+/** 用三辆车一年的行程比较过：14 天和 30 天推算下一次行程的误差差不多，60、90 天总体更大；30 天样本更多 */
 const RECENT_DAYS = 30;
 const SHOWN_PLACES = 8;
 const number = (value: number, digits = 0) => value.toLocaleString("zh-CN", { maximumFractionDigits: digits });

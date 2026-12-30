@@ -85,8 +85,9 @@ impl TripRoute {
             }
         }
         let mut last = [0; 3];
-        values
-            .chunks_exact(3)
+        let (steps, _) = values.as_chunks::<3>();
+        steps
+            .iter()
             .map(|step| {
                 for (last, step) in last.iter_mut().zip(step) {
                     *last += step;
