@@ -93,7 +93,7 @@ impl SessionCore {
             let profile = &account.login.profile;
             seen.login.cars.retain(|car| {
                 // The other logins that can see this car do not keep its records.
-                let first = !self.moved(account, &car.id) && taken.insert(car.id.clone());
+                let first = taken.insert(car.id.clone());
                 first && rights.cars.contains(&vehicle_key(profile, &car.id))
             });
             let cars = &seen.login.cars;
@@ -143,15 +143,6 @@ impl SessionCore {
         }
     }
 
-    /// This car is missing from the list of this login, and another one has it now.
-    fn moved(&self, account: &SavedAccount, car: &str) -> bool {
-        let lists = |other: &SavedAccount| {
-            let has = other.login.cars.iter().any(|own| own.id == car);
-            has && !other.expired() && !other.missing_cars.contains_key(car)
-        };
-        account.missing_cars.contains_key(car) && self.accounts.iter().any(lists)
-    }
-
     pub fn accounts(&self) -> &[SavedAccount] {
         &self.accounts
     }
@@ -172,6 +163,14 @@ impl SessionCore {
             .or(working)
             .or(current)
             .or(self.accounts.first())
+    }
+
+    /// The car of an account that has a single one, also counting cars that another login reads.
+    pub fn only_car(&self, account_key: &str) -> Option<String> {
+        match &self.account_by_key(account_key)?.login.cars[..] {
+            [car] => Some(car.id.clone()),
+            _ => None,
+        }
     }
 
     /// What tells this account from the others: its name, or its brand with a number.
@@ -270,10 +269,9 @@ impl SessionCore {
         let mut active = Vec::new();
         for account in &self.accounts {
             let mut login = account.login.clone();
-            let elsewhere = |id: &String| taken.contains(id) || self.moved(account, id);
-            login.cars.retain(|car| !elsewhere(&car.id));
+            login.cars.retain(|car| !taken.contains(&car.id));
             let selected = login.vehicle_id.as_ref();
-            if selected.is_some_and(elsewhere) {
+            if selected.is_some_and(|id| taken.contains(id)) {
                 login.vehicle_id = login.cars.first().map(|car| car.id.clone());
             }
             taken.extend(login.cars.iter().map(|car| car.id.clone()));
@@ -373,10 +371,7 @@ impl SessionCore {
         let mut cars = Vec::new();
         for account in &self.accounts {
             let login = &account.login;
-            for car in &login.cars {
-                if self.moved(account, &car.id) || !taken.insert(&car.id) {
-                    continue;
-                }
+            for car in login.cars.iter().filter(|car| taken.insert(&car.id)) {
                 cars.push(json!({
                     "key": vehicle_key(&login.profile, &car.id),
                     "name": car.name,

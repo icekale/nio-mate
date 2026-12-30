@@ -418,7 +418,7 @@ pub struct OrderLedgerState {
     pub backfill_complete: bool,
     pub backfill_offset: usize,
     pub last_backfill_at: Option<i64>,
-    /// All of ONVO's own list was read once. `backfill_complete` can come from NIO's address, which
+    /// All of ONVO's own list was read and kept once. `backfill_complete` can come from NIO's address, which
     /// knows nothing of ONVO's orders.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub own_list: bool,
@@ -1260,9 +1260,10 @@ fn onvo_orders(payload: &Value, only: Option<&str>) -> Option<ChangePage> {
     Some(ChangePage {
         orders,
         // Without a word about it, a full page is no proof of the end.
-        has_more: result
-            .get("hasMore")
-            .map_or(full, |more| js_truthy(Some(more))),
+        has_more: match result.get("hasMore") {
+            None | Some(Value::Null) => full,
+            more => js_truthy(more),
+        },
         cursor_time: None,
         cursor_id: None,
     })
@@ -1327,7 +1328,8 @@ async fn run_cursor_sync<T: Transport>(
             ledger = merged.ledger;
             stopped_early = page.has_more && state.own_list && !merged.changed;
             reached_end = !page.has_more || stopped_early;
-            own_list = reached_end;
+            // Orders left out are looked at again, in case there is a single car by then.
+            own_list = reached_end && nameless == 0;
             // The same page again: the list cannot be turned this way.
             incomplete = !reached_end && (page.orders.is_empty() || page.orders == last_page);
             if reached_end || incomplete {

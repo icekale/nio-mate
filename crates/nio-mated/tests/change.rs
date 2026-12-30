@@ -1388,10 +1388,7 @@ fn onvo_orders(numbers: std::ops::Range<usize>, more: impl Into<Option<bool>>) -
             "resource_address": "示例路 蔚来换电站", "vin_code": "VIN-L"})
     };
     let orders: Vec<_> = numbers.map(order).collect();
-    let mut list = json!({"data": orders});
-    if let Some(more) = more.into() {
-        list["has_more"] = json!(more);
-    }
+    let list = json!({"data": orders, "has_more": more.into()});
     let body = json!({"result_code": "success", "result_data": list});
     http_body(200, body.to_string())
 }
@@ -1453,10 +1450,14 @@ async fn onvo_orders_come_from_its_own_list_and_none_are_left_out() {
 #[tokio::test]
 async fn an_onvo_order_without_a_car_is_not_given_to_one_of_several() {
     let root = temp_root("onvo-two");
-    let job = onvo_job(&root);
+    let mut job = onvo_job(&root);
     // Neither page says whether there is more; the first one is full.
-    let nio = MockTransport::new(vec![onvo_orders(0..10, None), onvo_orders(10..13, None)]);
-    let outcome = run_change_job_with(&job, &nio).await.unwrap();
+    let both = || MockTransport::new(vec![onvo_orders(0..10, None), onvo_orders(10..13, None)]);
+    let outcome = run_change_job_with(&job, &both()).await.unwrap();
     assert_eq!((outcome.fetched, outcome.total), (13, 0));
+    // The other car is gone: now it is known whose they are.
+    job.only_car = Some("vehicle-1".into());
+    let outcome = run_change_job_with(&job, &both()).await.unwrap();
+    assert_eq!((outcome.fetched, outcome.total), (13, 13));
     std::fs::remove_dir_all(&root).unwrap();
 }
