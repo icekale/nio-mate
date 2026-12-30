@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { navGroups, pageLabels } from "../apps/web/nav.js";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-const names = ["index.html", "docs.html", "install.html"];
+const names = ["index.html", "docs.html", "install.html", "guide.html", "faq.html"];
 const pages = new Map(names.map(name => [name, read(`site/${name}`)]));
-const home = pages.get("index.html")!;
+// 已发布的 v2.7.7 里的叫法，下一版改名为「我的账号」；发布后改文档，再删掉这一行
+const released = new Set(["蔚来账号"]);
 
-test("主页三套配色用到的图片都在", () => {
-  const shots = [...home.matchAll(/data-shot="([^"]+)"/g)].flatMap(([, name]) =>
-    ["nio", "onvo", "firefly"].map(skin => `img/${name.replace("$", skin)}`));
-  assert.ok(shots.length > 20);
-  for (const file of new Set(shots)) assert.ok(existsSync(new URL(`../site/${file}`, import.meta.url)), file);
+test("三套配色用到的图片都在", () => {
+  const shots = [...pages.values()].join("").matchAll(/data-shot="([^"]+)"/g);
+  const files = new Set([...shots].flatMap(([, name]) => ["nio", "onvo", "firefly"].map(skin => `img/${name.replace("$", skin)}`)));
+  assert.ok(files.size > 20);
+  for (const file of files) assert.ok(existsSync(new URL(`../site/${file}`, import.meta.url)), file);
 });
 
 test("各页的文件、链接和复制按钮都有对应的内容", () => {
@@ -38,5 +40,15 @@ test("各页和给 AI 的安装命令与 README 一致", () => {
   const compose = pages.get("install.html")!.match(/id="compose"[^>]*>([\s\S]*?)<\/pre>/)![1];
   for (const part of ["/tmp:rw,nosuid,nodev,mode=1777,size=64m", "no-new-privileges:true", "nio-mate-data:/data", "nio-mate-keys:/keys", "ghcr.io/icekale/nio-mate:latest"]) {
     assert.ok(expected.includes(part) && compose.includes(part), part);
+  }
+});
+
+test("功能说明里的入口和应用的菜单一致", () => {
+  const paths = [...pages.get("guide.html")!.matchAll(/class="path">([^<]+)</g)].map(([, path]) => path.split(" → "));
+  assert.ok(paths.length > 15);
+  for (const [group, list] of paths) {
+    if (!list) continue; // 只有 Mac 才有的，不在菜单里
+    const pagesIn = navGroups.find(({ label }) => label === group)?.pages.map(page => pageLabels[page]) ?? [];
+    for (const page of list.split("、")) assert.ok(released.has(page) || pagesIn.includes(page), `${group} → ${page}`);
   }
 });

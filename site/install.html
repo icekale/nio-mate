@@ -35,6 +35,8 @@
 <nav class="side" aria-label="文档目录">
   <p>入门</p>
   <div class="pages"><a href="docs.html">快速开始</a><a href="install.html" aria-current="page">安装</a></div>
+  <p>使用</p>
+  <div class="pages"><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a></div>
   <div class="more"><p>本页内容</p><a href="#ai">让 AI 带你装</a><a href="#self">自己装</a><a href="#after">装好以后</a><a href="#remote">在外面也能看</a><a href="#update">更新和备份</a><a href="#help">遇到问题</a></div>
   <div class="more"><p>参考</p><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/contracts/mqtt.md">MQTT 字段</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a></div>
 </nav>
@@ -188,23 +190,22 @@ docker rm -f nio-mate</pre><button type="button" data-copy="cmd-update">复制�
 
 <section id="help">
   <h2>遇到问题</h2>
-  <div class="card faq-card">
-    <details><summary>打开网页显示 403</summary><p>多半是没有设访问密码，却用了局域网地址。加上访问密码重新创建容器，或在装它的机器上打开 localhost:17861。用了反向代理的，检查有没有把访问地址原样传过去。</p></details>
-    <details><summary>镜像拉不下来</summary><p>到<a href="https://github.com/icekale/nio-mate/releases/latest">发布页</a>下载 docker-amd64 或 docker-arm64 的 tar.gz，和机器的架构对应。运行 <code>docker load -i 文件名</code>，它会显示镜像名，把命令最后一行换成这个名字。</p></details>
-    <details><summary>忘了访问密码</summary><p>删掉容器，换一个访问密码重新创建。数据卷还在，记录和蔚来登录都不受影响。</p></details>
-    <details><summary>数据目录没有权限</summary><p>用目录代替数据卷时才会遇到。容器用编号 10001 的用户运行，要能写入这两个目录。在主机上运行 <code>chown -R 10001:10001 目录</code>。</p></details>
-    <details><summary>提示需要重新登录</summary><p>蔚来的登录会失效，重新登录就行，已有记录不受影响。</p></details>
+  <div class="tiles">
+    <a class="card" href="faq.html#e403"><strong>打开网页显示 403</strong><span>没有设访问密码，或反向代理没有传对地址。</span></a>
+    <a class="card" href="faq.html#pull"><strong>镜像拉不下来</strong><span>从发布页下载镜像文件，再导入。</span></a>
+    <a class="card" href="faq.html#forgot"><strong>忘了访问密码</strong><span>换一个密码重新创建容器，记录不受影响。</span></a>
+    <a class="card" href="faq.html#perm"><strong>数据目录没有权限</strong><span>用目录代替数据卷时才会遇到。</span></a>
   </div>
-  <p class="after">还是没解决，可以到 <a href="https://github.com/icekale/nio-mate/issues">GitHub</a> 提问。</p>
+  <p class="after">更多问题见<a href="faq.html">常见问题</a>，也可以到 <a href="https://github.com/icekale/nio-mate/issues">GitHub</a> 提问。</p>
 </section>
 
-<p class="turn"><a href="docs.html">上一页：快速开始</a></p>
+<p class="turn"><a href="docs.html">上一页：快速开始</a><a href="guide.html">下一页：功能说明</a></p>
 </main>
 </div>
 
 <footer><div class="wrap">
   <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>给蔚来车主的本地用车看板，免费开源。</p></div>
-  <nav aria-label="文档"><strong>文档</strong><a href="docs.html">快速开始</a><a href="install.html">安装</a><a href="install.txt">给 AI 的说明</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a></nav>
+  <nav aria-label="文档"><strong>文档</strong><a href="docs.html">快速开始</a><a href="install.html">安装</a><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a><a href="install.txt">给 AI 的说明</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a></nav>
   <nav aria-label="项目"><strong>项目</strong><a href="https://github.com/icekale/nio-mate">源代码</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a><a href="https://github.com/icekale/nio-mate/issues">反馈问题</a></nav>
   <p class="legal">NIO Mate 是独立的开源项目，与蔚来公司及旗下的蔚来、乐道、萤火虫品牌没有隶属、授权或赞助关系，品牌和车型名称归各自所有者。代码采用 AGPL-3.0 许可，基于 <a href="https://github.com/real3841/NIO-Dash">real3841/NIO-Dash</a> 开发。</p>
 </div></footer>

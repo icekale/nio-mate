@@ -20,13 +20,45 @@ function choose(id, go) {
     const tab = part.id && document.querySelector(`.tabs a[href="#${part.id}"]`);
     if (tab) for (const a of tab.parentElement.children) { a.setAttribute('aria-current', a === tab); document.getElementById(a.hash.slice(1)).hidden = a !== tab; }
   }
-  if (go) document.getElementById(id)?.scrollIntoView();
+  const target = document.getElementById(id);
+  if (target?.closest('[hidden]')) clearFilter();
+  if (target?.tagName === 'DETAILS') target.open = true;
+  if (go) target?.scrollIntoView();
+}
+
+// 功能说明和常见问题的筛选：分类按钮和数量按页面里的分组生成。没有脚本时筛选框不显示，内容照常全部能看
+let clearFilter = () => {};
+function setUpFilter(form) {
+  const box = form.querySelector('input'), chips = form.querySelector('.chips'), index = document.querySelector('.index');
+  const groups = [...document.querySelectorAll('[data-group]')].map(part => ({ part, name: part.dataset.group, items: [...part.querySelectorAll('.item')] }));
+  const text = new Map(groups.flatMap(g => g.items.map(item => [item, `${g.name} ${item.textContent} ${item.dataset.words ?? ''}`.toLowerCase()])));
+  let picked = '';
+  const show = () => {
+    const words = box.value.toLowerCase().split(/\s+/).filter(Boolean), active = Boolean(picked || words.length);
+    let found = 0;
+    for (const { part, name, items } of groups) {
+      for (const item of items) { item.hidden = (picked && name !== picked) || !words.every(word => text.get(item).includes(word)); found += !item.hidden; }
+      part.hidden = items.every(item => item.hidden);
+    }
+    if (index) index.hidden = active;
+    for (const chip of chips.children) chip.setAttribute('aria-pressed', chip.dataset.name === picked);
+    form.querySelector('[role=status]').textContent = !active ? '' : found ? `找到 ${found} 条` : '没有找到，换个词试试。';
+  };
+  for (const [name, count] of [['', text.size], ...groups.map(g => [g.name, g.items.length])]) {
+    const chip = Object.assign(document.createElement('button'), { type: 'button', textContent: `${name || '全部'} ${count}`, onclick: () => { picked = name; show(); } });
+    chip.dataset.name = name; chips.append(chip);
+  }
+  box.addEventListener('input', show);
+  form.addEventListener('submit', e => e.preventDefault());
+  clearFilter = () => { picked = box.value = ''; show(); };
+  form.hidden = false; show();
 }
 
 addEventListener('DOMContentLoaded', () => {
   wear(start);
   document.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => wear(b.dataset.pick, true)));
   [...document.querySelectorAll('.tabs')].reverse().forEach(tabs => choose(tabs.firstElementChild.hash.slice(1))); // 先里层后外层，最后停在第一项
+  document.querySelectorAll('.filter').forEach(setUpFilter);
   if (location.hash) choose(location.hash.slice(1), true);
   document.querySelectorAll('.tabs a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); history.replaceState(null, '', a.hash); choose(a.hash.slice(1)); }));
   // 给 AI 的说明只写在 install.txt 里，页面打开时读进来

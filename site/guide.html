@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>功能说明 · NIO Mate 文档</title>
+<meta name="description" content="NIO Mate 能做什么：车况、行程、换电和充电、电池、花费统计、提醒、签到和 Home Assistant，每项都写明在哪里打开。">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://niomate.net/guide.html">
+<link rel="stylesheet" href="site.css">
+<script src="site.js"></script>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <nav class="nav" aria-label="网站导航">
+    <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
+    <a class="opt" href="index.html#record">功能</a>
+    <a class="opt" href="index.html#brands">支持车型</a>
+    <a href="install.html">安装</a>
+    <a href="docs.html">文档</a>
+    <a href="https://github.com/icekale/nio-mate">GitHub</a>
+  </nav>
+  <div class="doc-head">
+    <div>
+      <p class="crumb"><a href="index.html">首页</a> / <a href="docs.html">文档</a> / 功能说明</p>
+      <h1>功能说明</h1>
+      <p>每项功能在哪里打开、能看到什么。</p>
+    </div>
+    <div class="pick" role="group" aria-label="选择配色"><button type="button" data-pick="nio" aria-pressed="true">蔚来</button><button type="button" data-pick="onvo" aria-pressed="false">乐道</button><button type="button" data-pick="firefly" aria-pressed="false">萤火虫</button></div>
+  </div>
+</div></header>
+
+<div class="wrap doc">
+<nav class="side" aria-label="文档目录">
+  <p>入门</p>
+  <div class="pages"><a href="docs.html">快速开始</a><a href="install.html">安装</a></div>
+  <p>使用</p>
+  <div class="pages"><a href="guide.html" aria-current="page">功能说明</a><a href="faq.html">常见问题</a></div>
+  <div class="more"><p>本页内容</p><a href="#car">看车况</a><a href="#road">行程和地点</a><a href="#energy">补能和电池</a><a href="#stats">统计和花费</a><a href="#link">提醒、福利和接入</a><a href="#next">下一版会有的</a></div>
+  <div class="more"><p>参考</p><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/contracts/mqtt.md">MQTT 字段</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a></div>
+</nav>
+<main class="doc-main">
+<form class="card filter" role="search" hidden>
+  <input type="search" aria-label="搜功能，比如：电价、胎压、海报" placeholder="搜功能，比如：电价、胎压、海报" autocomplete="off">
+  <div class="chips" role="group" aria-label="分类"></div>
+  <p class="after" role="status"></p>
+</form>
+
+<section class="index card" aria-label="功能目录">
+  <div><h2>看车况</h2><p><a href="#home">车辆概览</a><a href="#details">车辆详情</a><a href="#dispatch">车辆调度</a><a href="#ota">软件更新</a><a href="#tray">菜单栏面板和桌面小组件</a></p></div>
+  <div><h2>行程和地点</h2><p><a href="#drives">行程记录</a><a href="#map">行程地图和时间线</a><a href="#places">地点与足迹</a><a href="#fence">地理围栏</a><a href="#journeys">旅途</a></p></div>
+  <div><h2>补能和电池</h2><p><a href="#swaps">换电档案</a><a href="#charge">充电记录</a><a href="#battery">电池与续航</a><a href="#orders">服务订单</a></p></div>
+  <div><h2>统计和花费</h2><p><a href="#overview">统计总览</a><a href="#trends">历史趋势</a><a href="#badges">成就与海报</a></p></div>
+  <div><h2>提醒、福利和接入</h2><p><a href="#alerts">提醒和月报</a><a href="#rewards">签到和福利</a><a href="#ha">Home Assistant</a><a href="#server">Mac 显示 NAS 上的记录</a><a href="#backup">备份与恢复</a></p></div>
+</section>
+
+<section id="car" data-group="看车况">
+  <h2>看车况</h2>
+  <article class="card item pic" id="home">
+    <div><h3>车辆概览</h3><p class="path">概览 → 车辆概览</p><p>电量、续航、车锁、门窗和温度放在一页。</p>
+    <ul class="plain-list"><li>没锁车、门窗没关、电量低，会直接写出来</li><li>充电时显示预计几点充满</li><li>网页版还能看到停在哪里、上次行程和补能，以及本月用车</li><li>第一次登录后，这里显示以前的记录导入到哪一步</li></ul></div>
+    <img data-shot="$-web.webp" src="img/nio-web.webp" width="1920" height="1200" loading="lazy" alt="网页版首页：电量、续航、车身安全和座舱环境">
+  </article>
+  <article class="card item" id="details">
+    <div><h3>车辆详情</h3><p class="path">概览 → 车辆详情</p><p>车况图按车型的比例画，开着的门窗标在对应位置。</p>
+    <ul class="plain-list"><li>下面的卡片有胎压胎温、充电、软件版本、低压电瓶等</li><li>卡片可以拖动排序，也可以隐藏</li><li>蔚来没有返回数据的卡片自动收起，页尾写明是哪几张</li></ul></div>
+  </article>
+  <article class="card item" id="dispatch">
+    <div><h3>车辆调度</h3><p class="path">概览 → 车辆调度</p><p>家里有几辆车时，看今晚先充哪一辆。</p>
+    <ul class="plain-list"><li>每辆停了多久，停着时掉了多少电，低压电瓶还有多少</li><li>家里能同时充几辆、电量多低该充、停几天算久，都可以自己设</li><li>没有家充时，只提醒哪辆该去补能</li></ul></div>
+  </article>
+  <article class="card item" id="ota">
+    <div><h3>软件更新</h3><p class="path">概览 → 软件更新</p><p>每个版本什么时候发布、什么时候装上、用了多久。</p>
+    <ul class="plain-list"><li>自动读取蔚来的官方更新公告，附原文链接</li><li>对比升级前后 30 天的百公里电耗，行程不够时不显示</li><li>有的小版本没有公告，可以自己补上</li></ul></div>
+  </article>
+  <article class="card item pic" id="tray">
+    <div><h3>菜单栏面板和桌面小组件</h3><p class="path">仅 Mac：点菜单栏图标；小组件在图标的右键菜单里打开</p><p>不用打开窗口，也能看到电量和车锁。</p>
+    <ul class="plain-list"><li>可以只看一辆车，也可以同时看全部</li><li>菜单栏上显示哪些数字，在「设置 → 同步与设置 → 菜单栏显示」里选</li><li>NIO Radio 默认关闭，也在那里打开</li></ul></div>
+    <img data-shot="$-panel.webp" src="img/nio-panel.webp" width="728" height="614" loading="lazy" alt="菜单栏面板：电量、续航、车锁、签到和福利">
+  </article>
+</section>
+
+<section id="road" data-group="行程和地点">
+  <h2>行程和地点</h2>
+  <article class="card item pic" id="drives">
+    <div><h3>行程记录</h3><p class="path">行程 → 行程记录</p><p>行驶中每分钟读一次，开完自动成为一次行程。</p>
+    <ul class="plain-list"><li>点开看路线、速度、电量和爬升，路线按快慢上色</li><li>同一条路线的每一次可以互相比较</li><li>可以按地点自动分类，也可以批量分类</li><li>可以导出 CSV 和 GPX</li></ul></div>
+    <img data-shot="$-map.webp" src="img/nio-map.webp" width="1168" height="1305" loading="lazy" alt="行程详情：里程、用时、耗电和按速度上色的路线">
+  </article>
+  <article class="card item" id="map">
+    <div><h3>行程地图和时间线</h3><p class="path">行程 → 行程地图、记录时间线</p><p>所有行程画在一张地图上，或按时间顺序排成一列。</p>
+    <ul class="plain-list"><li>地图上标出充电和换电的地点，可以只看近 30 天或今年</li><li>时间线把驾驶、充电、换电和停车排在一起</li></ul></div>
+  </article>
+  <article class="card item" id="places">
+    <div><h3>地点与足迹</h3><p class="path">行程 → 地点与足迹</p><p>常去哪里、停多久、停着时每天掉多少电。</p>
+    <ul class="plain-list"><li>常去地点可以按次数、停留、最近或掉电排序</li><li>常走的路线自动归到一起</li><li>停好车后可以记下车位，写几个字或拍张照片</li></ul></div>
+  </article>
+  <article class="card item" id="fence">
+    <div><h3>地理围栏</h3><p class="path">行程 → 地理围栏</p><p>在地图上圈出家、公司等地点，告诉它这里的价格。</p>
+    <ul class="plain-list"><li>设好电价，在圈里充电就能算出花费，支持分时电价</li><li>可以设停车费，按停留时间估算</li><li>到达和离开的提醒，在每个地点里单独打开</li></ul></div>
+  </article>
+  <article class="card item" id="journeys">
+    <div><h3>旅途</h3><p class="path">行程 → 旅途</p><p>把一次出远门的行程和补能收在一起。</p>
+    <ul class="plain-list"><li>离家过夜且超过 150 公里的出行，会自动列出来</li><li>也可以自己选日期新建</li></ul></div>
+  </article>
+</section>
+
+<section id="energy" data-group="补能和电池">
+  <h2>补能和电池</h2>
+  <article class="card item" id="swaps">
+    <div><h3>换电档案</h3><p class="path">补能 → 换电档案</p><p>每次换电补了多少度，每度多少钱。</p>
+    <ul class="plain-list"><li>免费换电用了多少次，省下多少钱</li><li>去过的换电站标在地图上，点开能看现在有几块可用电池</li><li>每块电池用了多久、跑了多少公里、每百公里几度</li><li>以前的换电也会补上，最早到 2023 年 12 月</li></ul></div>
+  </article>
+  <article class="card item" id="charge">
+    <div><h3>充电记录</h3><p class="path">补能 → 能源</p><p>每次充电的度数、花费和功率曲线。</p>
+    <ul class="plain-list"><li>可以和另一次充电对比，看相同电量下的功率</li><li>安装以前的充电是推算的，会标出「推算」</li></ul></div>
+  </article>
+  <article class="card item" id="battery">
+    <div><h3>电池与续航</h3><p class="path">补能 → 电池与续航</p><p>满电能存几度、能开多远，停着时掉多少电。</p>
+    <ul class="plain-list"><li>电池健康按月推算，换过电的车只看现在这块电池</li><li>列出不同气温下的续航，和不同车速下的电耗</li><li>估算到常去地点来回后，还剩多少电</li></ul></div>
+  </article>
+  <article class="card item" id="orders">
+    <div><h3>服务订单</h3><p class="path">补能 → 服务订单</p><p>换电、维保等订单，点开看明细。</p>
+    <ul class="plain-list"><li>维保的实付金额和权益抵扣自动读取，计入总花费</li><li>金额不对时可以自己改，也可以补上另外买的轮胎</li></ul></div>
+  </article>
+</section>
+
+<section id="stats" data-group="统计和花费">
+  <h2>统计和花费</h2>
+  <article class="card item" id="overview">
+    <div><h3>统计总览</h3><p class="path">统计 → 统计总览</p><p>里程、电耗和花费，按近 7 天、近 30 天或年份看。</p>
+    <ul class="plain-list"><li>租电的车，电池租金自动从蔚来账单读取；保险要自己填</li><li>和同级别油车比，省了多少油费，油价每天自动更新</li><li>用车日历里点一天，看那一周的里程和花费</li><li>几辆车可以合在一起算</li></ul></div>
+  </article>
+  <article class="card item" id="trends">
+    <div><h3>历史趋势</h3><p class="path">统计 → 历史趋势</p><p>看长期的变化，所有图表可以一起换时间范围。</p>
+    <ul class="plain-list"><li>每个月的里程和去年同月并排</li><li>电耗、补能次数和花费</li><li>电量、车内外温度和四个轮胎的胎压，从开始使用后记录</li></ul></div>
+  </article>
+  <article class="card item" id="badges">
+    <div><h3>成就与海报</h3><p class="path">统计 → 成就与海报</p><p>徽章、个人纪录和每个整万公里的日期。</p>
+    <ul class="plain-list"><li>可以生成分享海报，选某一年或全部</li><li>海报不含地点、车牌和账号</li></ul></div>
+  </article>
+</section>
+
+<section id="link" data-group="提醒、福利和接入">
+  <h2>提醒、福利和接入</h2>
+  <article class="card item" id="alerts" data-words="通知 推送 微信 webhook 月报">
+    <div><h3>提醒和月报</h3><p class="path">设置 → 同步与设置 → 提醒</p><p>电量低、没锁车、充电完成、胎压异常和车辆报警时告诉你。</p>
+    <ul class="plain-list"><li>Mac 版发系统通知；填了推送地址，两个版本都能发到飞书、企业微信、钉钉或 Telegram</li><li>每一类可以单独关闭，也可以设免打扰时段</li><li>每月 1 日发上个月的里程、补能和花费</li></ul></div>
+  </article>
+  <article class="card item" id="rewards" data-words="盲盒 积分">
+    <div><h3>签到和福利</h3><p class="path">福利 → 积分签到、自动任务、库存提醒</p><p>查看签到日历、积分和可以领的奖励。</p>
+    <ul class="plain-list"><li>每日签到在北京时间 9 点运行。Mac 版默认自动签到，Docker 版默认只查询</li><li>自动补签、领奖和开盲盒默认关闭</li><li>打开后会用你的账号向蔚来提交，请自己判断要不要开</li><li>换电券和驾享券的库存提醒，要另外填写登录信息</li></ul></div>
+  </article>
+  <article class="card item" id="ha" data-words="智能家居 mqtt 自动化">
+    <div><h3>Home Assistant</h3><p class="path">设置 → 同步与设置 → MQTT</p><p>通过 MQTT 接入后，自动出现电量、门窗、充电和位置等实体。</p>
+    <ul class="plain-list"><li>要有自己的 MQTT 服务器，默认关闭</li><li>发布的内容包含车辆位置，请管好服务器的访问权限</li></ul></div>
+  </article>
+  <article class="card item" id="server">
+    <div><h3>Mac 显示 NAS 上的记录</h3><p class="path">设置 → 蔚来账号 → 连接服务器</p><p>两边都装时，让 Mac 直接显示 Docker 版的数据。</p>
+    <ul class="plain-list"><li>填看板地址和访问密码</li><li>连上后这台 Mac 不再重复读取蔚来，提醒也来自服务器</li><li>断开后恢复使用 Mac 自己的记录</li></ul></div>
+  </article>
+  <article class="card item" id="backup">
+    <div><h3>备份与恢复</h3><p class="path">设置 → 同步与设置 → 本地文件</p><p>把一辆车的记录导出成一个文件。</p>
+    <ul class="plain-list"><li>包括车况、订单、行程、充电、围栏与电价、旅途和车位</li><li>不含登录信息和车辆照片</li><li>恢复时，备份之后新增的行程和充电会保留</li></ul></div>
+  </article>
+</section>
+
+<section id="next">
+  <h2>下一版会有的</h2>
+  <p>已经做好，还没有发布。</p>
+  <ul class="card plain-list">
+    <li>同时登录几个账号，蔚来、乐道和萤火虫的车放在一个列表里</li>
+    <li>给家人单独的访问密码，分别设置能看哪些车、能看多少</li>
+    <li>安装以前约三年的行程，补回起点、终点和路线</li>
+    <li>乐道和萤火虫的配色，默认跟着正在看的车</li>
+    <li>每一年的用车回顾，以及急加速、急减速和急转弯的次数</li>
+  </ul>
+</section>
+
+<p class="after">上面按 v2.7.7 写，截图使用演示数据，乐道和萤火虫的配色随下一版发布。能看到哪些数据，取决于车型和账号权限。</p>
+<p class="turn"><a href="install.html">上一页：安装</a><a href="faq.html">下一页：常见问题</a></p>
+</main>
+</div>
+
+<footer><div class="wrap">
+  <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>给蔚来车主的本地用车看板，免费开源。</p></div>
+  <nav aria-label="文档"><strong>文档</strong><a href="docs.html">快速开始</a><a href="install.html">安装</a><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a><a href="install.txt">给 AI 的说明</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a></nav>
+  <nav aria-label="项目"><strong>项目</strong><a href="https://github.com/icekale/nio-mate">源代码</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a><a href="https://github.com/icekale/nio-mate/issues">反馈问题</a></nav>
+  <p class="legal">NIO Mate 是独立的开源项目，与蔚来公司及旗下的蔚来、乐道、萤火虫品牌没有隶属、授权或赞助关系，品牌和车型名称归各自所有者。代码采用 AGPL-3.0 许可，基于 <a href="https://github.com/real3841/NIO-Dash">real3841/NIO-Dash</a> 开发。</p>
+</div></footer>
+</body>
+</html>

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>常见问题 · NIO Mate 文档</title>
+<meta name="description" content="NIO Mate 常见问题：以前的行程、提醒、费用、403、更新、数据存在哪里和账号安全。">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://niomate.net/faq.html">
+<link rel="stylesheet" href="site.css">
+<script src="site.js"></script>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <nav class="nav" aria-label="网站导航">
+    <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
+    <a class="opt" href="index.html#record">功能</a>
+    <a class="opt" href="index.html#brands">支持车型</a>
+    <a href="install.html">安装</a>
+    <a href="docs.html">文档</a>
+    <a href="https://github.com/icekale/nio-mate">GitHub</a>
+  </nav>
+  <div class="doc-head">
+    <div>
+      <p class="crumb"><a href="index.html">首页</a> / <a href="docs.html">文档</a> / 常见问题</p>
+      <h1>常见问题</h1>
+      <p>使用、记录、安装和隐私，点开看答案。</p>
+    </div>
+    <div class="pick" role="group" aria-label="选择配色"><button type="button" data-pick="nio" aria-pressed="true">蔚来</button><button type="button" data-pick="onvo" aria-pressed="false">乐道</button><button type="button" data-pick="firefly" aria-pressed="false">萤火虫</button></div>
+  </div>
+</div></header>
+
+<div class="wrap doc">
+<nav class="side" aria-label="文档目录">
+  <p>入门</p>
+  <div class="pages"><a href="docs.html">快速开始</a><a href="install.html">安装</a></div>
+  <p>使用</p>
+  <div class="pages"><a href="guide.html">功能说明</a><a href="faq.html" aria-current="page">常见问题</a></div>
+  <div class="more"><p>本页内容</p><a href="#use">使用</a><a href="#data">记录和数据</a><a href="#setup">安装和更新</a><a href="#safe">隐私和账号</a></div>
+  <div class="more"><p>参考</p><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/contracts/mqtt.md">MQTT 字段</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a></div>
+</nav>
+<main class="doc-main">
+<form class="card filter" role="search" hidden>
+  <input type="search" aria-label="搜问题，比如：403、提醒" placeholder="搜问题，比如：403、提醒" autocomplete="off">
+  <div class="chips" role="group" aria-label="分类"></div>
+  <p class="after" role="status"></p>
+</form>
+
+<section id="use" data-group="使用">
+  <h2>使用</h2>
+  <div class="card faq-card">
+    <details class="item" id="which"><summary>Mac 版和 Docker 版选哪个？</summary><p>平时就用 Mac，想在菜单栏随时看，选 Mac 版。有 NAS 或常开的主机，选 Docker 版，它一直在记，手机也能看。两个版本功能基本相同，装一个就够。</p></details>
+    <details class="item" id="phone"><summary>有手机应用吗？</summary><p>还没有可以直接下载的。装 Docker 版，用手机浏览器打开就行，页面适配手机屏幕。安卓应用已经写好，目前要自己构建。</p></details>
+    <details class="item" id="control"><summary>能远程开空调或开车门吗？</summary><p>不能。它只读取车况，不提供远程控制车辆的功能。</p></details>
+    <details class="item" id="brands"><summary>乐道和萤火虫能用吗？</summary><p>乐道在测试。Docker 版安装时加上环境变量 <code>NIO_BRAND=onvo</code>，登录和车辆列表用真实账号试过，车况还没有实车验证。萤火虫从下一版开始测试。</p></details>
+    <details class="item" id="cars"><summary>家里有几辆车，能一起看吗？</summary><p>同一个账号里的车会同时记录，在顶部或边栏切换，也可以在<a href="guide.html#dispatch">车辆调度</a>里一起看。车在不同账号下的，要等下一版。</p></details>
+    <details class="item" id="both"><summary>Mac 和 NAS 两边都装了，会重复记录吗？</summary><p>会各记各的，各自读取蔚来。让 Mac 版<a href="guide.html#server">连接服务器</a>，就只用 NAS 上的那一份。</p></details>
+    <details class="item" id="silent" data-words="推送 通知 telegram 飞书"><summary>为什么收不到提醒？</summary><p>Docker 版要先填推送地址，在「设置 → 同步与设置 → 提醒」里填，可以当场发一份试试。填好了还收不到，看那一类提醒有没有关掉，是不是在免打扰时段。发送失败的原因记在「设置 → 同步与设置 → 运行日志」。</p></details>
+    <details class="item" id="window" data-words="天窗 车门"><summary>车窗忘关了会提醒吗？</summary><p>现在会在首页和菜单栏面板直接标出来，不会单独推送。想要通知的话，可以接入 <a href="guide.html#ha">Home Assistant</a>，用「车窗未关」这个实体做自动化。</p></details>
+  </div>
+</section>
+
+<section id="data" data-group="记录和数据">
+  <h2>记录和数据</h2>
+  <div class="card faq-card">
+    <details class="item" id="before" data-words="历史 导入"><summary>安装以前的行程能看到吗？</summary><p>能。登录后会从蔚来补回时间、里程和电耗，几千段行程约一个小时。现在还没有地点和路线，下一版会补回约三年内的。</p></details>
+    <details class="item" id="missed" data-words="睡眠 关机 漏记"><summary>没开机的时候开了车，会漏掉吗？</summary><p>会从蔚来补回这次行程的时间、里程和电耗，标「蔚来」，但没有路线。想记全路线，用 Docker 版让它一直开着。</p></details>
+    <details class="item" id="drain" data-words="频率 唤醒 掉电"><summary>一直读取，会让车多耗电吗？</summary><p>它读取的是车辆上报到蔚来的车况，不向车发送指令。行驶中每 1 分钟读一次，其他时间每 5 分钟一次。我们没有专门测过它对停车掉电的影响，你可以在<a href="guide.html#battery">电池与续航</a>里看每个月的停车掉电；不放心的话，可以在「设置 → 同步与设置 → 车辆 API」里暂停某辆车。</p></details>
+    <details class="item" id="dash" data-words="空白 没有数据"><summary>为什么有的数据显示「—」？</summary><p>蔚来没有返回这一项。能看到哪些取决于车型和账号权限，比如低压电瓶只有部分车型有。</p></details>
+    <details class="item" id="cost" data-words="电价 价格 费用"><summary>充电为什么没有花费？</summary><p>先按你手动填的算，没有就用蔚来订单的，再没有就用<a href="guide.html#fence">地理围栏</a>里的电价，都没有就不算。在家充电的话，给家建一个围栏并填上电价。</p></details>
+    <details class="item" id="guess"><summary>标着「推算」的充电是什么？</summary><p>当时没有记录到，是按前后两段行程的电量差算出来的。中间没开车的几次会合成一次，准确的时间、地点和花费都不知道，所以不算进花费。</p></details>
+    <details class="item" id="health" data-words="衰减 容量"><summary>换过电池，电池健康怎么算？</summary><p>只看现在这块电池。以前每块电池用了多久、跑了多少公里，在<a href="guide.html#swaps">换电档案</a>里分开列出。</p></details>
+  </div>
+</section>
+
+<section id="setup" data-group="安装和更新">
+  <h2>安装和更新</h2>
+  <div class="card faq-card">
+    <details class="item" id="blocked" data-words="损坏 无法验证 签名"><summary>第一次打开被 Mac 拦住怎么办？</summary><p>应用没有 Apple 开发者签名，系统会拦一次。先双击打开并关掉提示，再到「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。没有这个按钮时，看<a href="install.html#mac">安装说明</a>。</p></details>
+    <details class="item" id="e403" data-words="拒绝 打不开"><summary>打开网页显示 403</summary><p>多半是没有设访问密码，却用了局域网地址。加上访问密码重新创建容器，或在装它的机器上打开 localhost:17861。用了反向代理的，检查有没有把访问地址原样传过去。</p></details>
+    <details class="item" id="pull" data-words="下载 超时"><summary>镜像拉不下来</summary><p>到<a href="https://github.com/icekale/nio-mate/releases/latest">发布页</a>下载 docker-amd64 或 docker-arm64 的 tar.gz，和机器的架构对应。运行 <code>docker load -i 文件名</code>，它会显示镜像名，把命令最后一行换成这个名字。</p></details>
+    <details class="item" id="forgot"><summary>忘了访问密码</summary><p>删掉容器，换一个访问密码重新创建。数据卷还在，记录和蔚来登录都不受影响。</p></details>
+    <details class="item" id="perm" data-words="permission chown"><summary>数据目录没有权限</summary><p>用目录代替数据卷时才会遇到。容器用编号 10001 的用户运行，要能写入这两个目录。在主机上运行 <code>chown -R 10001:10001 目录</code>。</p></details>
+    <details class="item" id="upgrade" data-words="升级"><summary>怎么更新到新版本？</summary><p>有新版本时应用会提醒，不会自动安装。各种装法的步骤见<a href="install.html#update">更新和备份</a>，登录、行程和设置都会保留。</p></details>
+    <details class="item" id="move" data-words="迁移 换电脑"><summary>怎么搬到另一台机器？</summary><p>换机器但装法不变时，两边都先停掉，再把整个数据目录复制过去：Mac 版是 <code>~/Library/Application Support/local.niomate.app/</code>，Docker 版是 <code>/data</code> 和 <code>/keys</code> 两个，要一起搬。从 Mac 版换成 Docker 版，或只想搬一辆车的记录，用<a href="guide.html#backup">备份与恢复</a>，新机器上要重新登录。</p></details>
+  </div>
+</section>
+
+<section id="safe" data-group="隐私和账号">
+  <h2>隐私和账号</h2>
+  <div class="card faq-card">
+    <details class="item" id="where"><summary>我的数据存在哪里？</summary><p>都在你自己的设备上，本项目没有服务器，也不收集使用数据。Mac 版在 <code>~/Library/Application Support/local.niomate.app/</code>，Docker 版在 <code>/data</code> 和 <code>/keys</code> 对应的卷或目录里。</p></details>
+    <details class="item" id="password"><summary>会保存我的蔚来密码吗？</summary><p>不会。只保存登录后的授权，加密存在你的设备上。</p></details>
+    <details class="item" id="location"><summary>会把我的位置发给别人吗？</summary><p>停车地点的坐标会发给 OpenStreetMap，用来换成地名，可以在「设置 → 同步与设置 → 地图 API」里关闭。看地图时，高德会收到正在看的区域。每项服务会收到什么，见<a href="https://github.com/icekale/nio-mate#数据与隐私">完整清单</a>。</p></details>
+    <details class="item" id="relogin" data-words="过期 失效"><summary>提示需要重新登录怎么办？</summary><p>蔚来的登录会失效，重新登录就行，已有记录不受影响。</p></details>
+    <details class="item" id="risk" data-words="官方 封号 风险"><summary>和蔚来公司有关系吗？</summary><p>没有，这是独立的开源项目。自动签到、领奖这类功能会用你的账号向蔚来提交请求，请自己判断要不要打开。</p></details>
+    <details class="item" id="free" data-words="收费 价格"><summary>要付费吗？</summary><p>不用。代码公开，采用 AGPL-3.0 许可，也可以自己构建。</p></details>
+  </div>
+</section>
+
+<p class="after">没有找到答案，可以到 <a href="https://github.com/icekale/nio-mate/issues">GitHub</a> 提问。</p>
+<p class="turn"><a href="guide.html">上一页：功能说明</a></p>
+</main>
+</div>
+
+<footer><div class="wrap">
+  <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>给蔚来车主的本地用车看板，免费开源。</p></div>
+  <nav aria-label="文档"><strong>文档</strong><a href="docs.html">快速开始</a><a href="install.html">安装</a><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a><a href="install.txt">给 AI 的说明</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a></nav>
+  <nav aria-label="项目"><strong>项目</strong><a href="https://github.com/icekale/nio-mate">源代码</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a><a href="https://github.com/icekale/nio-mate/issues">反馈问题</a></nav>
+  <p class="legal">NIO Mate 是独立的开源项目，与蔚来公司及旗下的蔚来、乐道、萤火虫品牌没有隶属、授权或赞助关系，品牌和车型名称归各自所有者。代码采用 AGPL-3.0 许可，基于 <a href="https://github.com/real3841/NIO-Dash">real3841/NIO-Dash</a> 开发。</p>
+</div></footer>
+</body>
+</html>
