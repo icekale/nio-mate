@@ -287,7 +287,6 @@ td.wait { color: var(--muted); }
       <p class="tag">安卓</p>
       <h3>手机上也有提醒和小组件</h3>
       <p class="muted">安卓应用连接你自己的 Docker 版，看到的是同一份记录。服务器的提醒会发成系统通知，桌面小组件显示电量、续航和是否锁车，约 15 分钟更新一次。</p>
-      <p class="muted">还没有安装包，目前要自己构建。</p>
       <ul class="points"><li>系统通知</li><li>桌面小组件</li><li>在外面也能连</li></ul>
       <a class="go" href="install.html#android">查看怎么装</a>
     </div>
@@ -385,8 +384,8 @@ td.wait { color: var(--muted); }
   ghcr.io/icekale/nio-mate:latest</pre>
     </div>
     <div class="strip">
-      <div><h3>安卓应用</h3><p class="muted">装了 Docker 版以后，可以再给手机装这个客户端。需要安卓 10 或更高版本，目前要自己构建。用 iPhone 的话，用浏览器打开就行。</p></div>
-      <a class="btn" href="install.html#android">查看步骤</a>
+      <div><h3>安卓应用</h3><p class="muted">装了 Docker 版以后，可以再给手机装这个客户端。需要安卓 10 或更高版本，安装包 6 MB，安装步骤见<a href="install.html#android">安装文档</a>。用 iPhone 的话，用浏览器打开就行。</p></div>
+      <a class="btn" href="https://github.com/icekale/nio-mate/releases/latest">下载安卓版</a>
     </div>
   </div>
 </div></section>
@@ -424,7 +423,7 @@ td.wait { color: var(--muted); }
   <div class="card faq-card">
     <details open><summary>第一次打开被 Mac 拦住怎么办？</summary><p>应用没有 Apple 开发者签名，系统会拦一次。先双击打开并关掉提示，再到「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。</p></details>
     <details><summary>安装以前的行程能看到吗？</summary><p>能。会从蔚来补回约三年内的行程，有里程、电耗、起终点和路线。</p></details>
-    <details><summary>有手机应用吗？</summary><p>有安卓应用，是 Docker 版的客户端，有提醒和桌面小组件。还没有安装包，目前要<a href="install.html#android">自己构建</a>。用 iPhone 的话，用浏览器打开就行，页面适配手机屏幕。</p></details>
+    <details><summary>有手机应用吗？</summary><p>有安卓应用，是 Docker 版的客户端，有提醒和桌面小组件。怎么下载和安装，见<a href="install.html#android">安装步骤</a>。用 iPhone 的话，用浏览器打开就行，页面适配手机屏幕。</p></details>
     <details><summary>能远程开空调或开车门吗？</summary><p>不能。它只读取车况，不提供远程控制车辆的功能。</p></details>
     <details><summary>能接入 Home Assistant 吗？</summary><p>能。通过 MQTT 接入后，会自动出现电量、门窗、充电和位置等实体。</p></details>
     <details><summary>要付费吗？</summary><p>不用。代码公开，采用 AGPL-3.0 许可，也可以自己构建。</p></details>

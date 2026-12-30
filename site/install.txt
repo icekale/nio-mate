@@ -55,7 +55,7 @@ docker run -d --name nio-mate --init --restart unless-stopped \
 
 手机上看：
 - 用手机浏览器打开看板就行，页面适配手机屏幕。
-- 我用安卓手机、又想要提醒和桌面小组件的话，还有一个安卓应用，但没有安装包，要在电脑上自己构建，步骤见 https://niomate.net/install.html#android 。先告诉我要装哪些工具，我同意再做。
+- 我用安卓手机、又想要提醒和桌面小组件的话，还有一个安卓应用。让我用手机打开 https://github.com/icekale/nio-mate/releases/latest ，下载名字以 android.apk 结尾的文件来装，要安卓 10 或更高版本。步骤见 https://niomate.net/install.html#android
 
 以后更新：docker pull ghcr.io/icekale/nio-mate:latest，再 docker rm -f nio-mate，用原来的命令重新启动。
 其他设置见 https://raw.githubusercontent.com/icekale/nio-mate/main/docs/configuration.md

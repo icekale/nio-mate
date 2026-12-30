@@ -51,7 +51,7 @@
   <h2>使用</h2>
   <div class="card faq-card">
     <details class="item" id="which"><summary>Mac 版和 Docker 版选哪个？</summary><p>平时就用 Mac，想在菜单栏随时看，选 Mac 版。有 NAS 或常开的主机，选 Docker 版，它一直在记，手机也能看。两个版本功能基本相同，装一个就够。</p></details>
-    <details class="item" id="phone" data-words="安卓 iphone 苹果 ios apk"><summary>有手机应用吗？</summary><p>有安卓应用，是 Docker 版的客户端，有提醒和桌面小组件。还没有安装包，目前要<a href="install.html#android">自己构建</a>。没有 iPhone 应用，用浏览器打开就行，页面适配手机屏幕。</p></details>
+    <details class="item" id="phone" data-words="安卓 iphone 苹果 ios apk"><summary>有手机应用吗？</summary><p>有安卓应用，是 Docker 版的客户端，有提醒和桌面小组件。怎么下载和安装，见<a href="install.html#android">安装步骤</a>。没有 iPhone 应用，用浏览器打开就行，页面适配手机屏幕。</p></details>
     <details class="item" id="android-only" data-words="手机 单独 nas"><summary>只装安卓应用，不装 Docker 版行吗？</summary><p>不行。手机息屏后系统不让应用一直运行，记不全，所以安卓应用只负责显示。记录要靠一直开着的 Docker 版。</p></details>
     <details class="item" id="android-late" data-words="手机 通知 延迟 推送 小组件"><summary>安卓应用的提醒为什么会晚？</summary><p>它约 15 分钟向服务器查一次，这是系统允许的最短间隔，手机省电时会更晚。要马上知道的，请同时填写 Telegram 或 Webhook。</p></details>
     <details class="item" id="control"><summary>能远程开空调或开车门吗？</summary><p>不能。它只读取车况，不提供远程控制车辆的功能。</p></details>
@@ -85,6 +85,8 @@
     <details class="item" id="pull" data-words="下载 超时"><summary>镜像拉不下来</summary><p>到<a href="https://github.com/icekale/nio-mate/releases/latest">发布页</a>下载 docker-amd64 或 docker-arm64 的 tar.gz，和机器的架构对应。运行 <code>docker load -i 文件名</code>，它会显示镜像名，把命令最后一行换成这个名字。</p></details>
     <details class="item" id="forgot"><summary>忘了访问密码</summary><p>删掉容器，换一个访问密码重新创建。数据卷还在，记录和蔚来登录都不受影响。</p></details>
     <details class="item" id="perm" data-words="permission chown"><summary>数据目录没有权限</summary><p>用目录代替数据卷时才会遇到。容器用编号 10001 的用户运行，要能写入这两个目录。在主机上运行 <code>chown -R 10001:10001 目录</code>。</p></details>
+    <details class="item" id="android-warn" data-words="手机 风险 未知来源 商店 apk"><summary>手机提示安装包有风险怎么办？</summary><p>应用不在应用商店里，手机会多提醒一次。先确认安装包是从<a href="https://github.com/icekale/nio-mate/releases/latest">发布页</a>下载的，再在提示里选择继续安装。</p></details>
+    <details class="item" id="android-conflict" data-words="手机 冲突 签名 不兼容 更新 apk"><summary>安卓应用提示不能更新、签名不一致？</summary><p>之前装的是自己构建的版本，签名和发布的不一样。先卸载，再装发布页里的，然后重新填服务器地址和访问密码。记录都在服务器上，不受影响。</p></details>
     <details class="item" id="upgrade" data-words="升级"><summary>怎么更新到新版本？</summary><p>有新版本时应用会提醒，不会自动安装。各种装法的步骤见<a href="install.html#update">更新和备份</a>，登录、行程和设置都会保留。</p></details>
     <details class="item" id="move" data-words="迁移 换电脑"><summary>怎么搬到另一台机器？</summary><p>换机器但装法不变时，两边都先停掉，再把整个数据目录复制过去：Mac 版是 <code>~/Library/Application Support/local.niomate.app/</code>，Docker 版是 <code>/data</code> 和 <code>/keys</code> 两个，要一起搬。从 Mac 版换成 Docker 版，或只想搬一辆车的记录，用<a href="guide.html#backup">备份与恢复</a>，新机器上要重新登录。</p></details>
   </div>
