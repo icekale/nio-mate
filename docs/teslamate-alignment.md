@@ -144,5 +144,29 @@ TeslaMate 依赖 1Hz streaming；NIO API 是签名 URL + 轮询（当前最短 1
 
 ## 8. 落地进度
 
-- 2026-12-24：阶段 1（数据底座 `040b461`）与阶段 2（统一补能会话 / 围栏 / 费用 `44b97a2`）已合入 `main`；Phase 0 收口 `7c3dbf0` 补齐复审修复与测试（27 个测试文件 / 167 个用例）。阶段 2 落盘表名为 `energy_sessions` / `energy_samples` / `geofences`（未采用 `charging_processes` / `charges` / `addresses`），`vehicle_states` 状态为 driving / charging / parked / swap。
-- 阶段 3（MQTT、Grafana、导入导出 / GPX、PWA、多语言、只读 API token 等）尚未实现；Phase 1 契约冻结按迁移计划 D8 以“新设计契约（无 TS oracle）”处理 MQTT。
+2026-12-30 按 TeslaMate 4.6.0 的仪表盘逐页核对。第 2–5 节是最初的方案，保留作记录，以本节为准。
+
+| TeslaMate | NIO Mate |
+|---|---|
+| Drives、Drive Details | 行程记录、行程地图：路线、速度和电量曲线、速度分布、爬升、能量回收、同一路线对比、导出 GPX 和 CSV |
+| Charges、Charge Details | 能源：功率、电量、电压和电流曲线，两次充电对比，分时电价。以前的充电从行程推算 |
+| Battery Health | 电池与续航：现在这块电池每月的满电度数和里程，满电标准续航 |
+| Projected Range | 电池与续航：真实续航，按气温分档 |
+| Vampire Drain | 电池与续航：每月停车掉电；单次停车在记录时间线，单个地点在地点与足迹 |
+| Efficiency | 电池与续航的车速和电耗，历史趋势的行驶电耗和综合电耗 |
+| Drive Stats | 统计总览的驾驶概况，行程详情的速度分布，地点与足迹 |
+| Charging Stats | 充电习惯、补能地点、成本回顾。没有快充曲线汇总和充电热力图 |
+| Statistics、Mileage、Charge Level、Temperatures | 统计总览、历史趋势 |
+| States、Timeline、Updates | 记录时间线、软件更新 |
+| Visited、Locations、Trip | 地点与足迹、旅途 |
+| Geo-Fences、Cost | 地理围栏：分时电价、停车费、到达和离开提醒 |
+| MQTT、Home Assistant | 见 ADR 0017、0022 |
+
+- 推迟：快充曲线汇总和充电热力图，等记录到足够的快充再做。
+- 蔚来不提供：逐秒的车速和功率、以前的气温、以前充电的准确地点和花费。
+- 不做：Grafana、PostgreSQL、TeslaFi 导入。部署变重，也不带来新数据。
+
+读数怎样变成结论：
+
+- **容量按每块电池分开算**，换电后重新开始，不把几块电池连成一条衰减曲线。用当月中位数，车辆的估算会随电量上下浮动一两度。
+- **停车掉电用电量百分比，不用度数**：停车后电池会回升，剩余度数在几小时内会变多，短时间停车算出来是负的。只算 6 小时以上的停车，再短就小于读数本身的误差。

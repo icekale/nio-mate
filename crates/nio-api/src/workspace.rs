@@ -494,7 +494,11 @@ impl StoreWorkspace {
             if method != "GET" {
                 return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
             }
-            return match store.battery_history(profile, vehicle) {
+            // A swap that is not among the records yet would mix two batteries.
+            let history = store
+                .ensure_energy_backfilled(profile, vehicle, now_ms())
+                .and_then(|()| store.battery_history(profile, vehicle));
+            return match history {
                 Ok(battery) => json_response(200, json!({"ok": true, "battery": battery})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
