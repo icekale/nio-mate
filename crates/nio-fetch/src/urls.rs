@@ -25,14 +25,12 @@ pub const ONVO_VEHICLE_FIELDS: [&str; 8] = [
     "door",
 ];
 
-/** Firefly (萤火虫) app, as seen in a public capture of its iOS widget. */
-pub const FIREFLY_APP_ID: &str = "102042";
-pub const FIREFLY_APP_VERSION: &str = "2.11.1";
+/** Firefly (萤火虫) app: its own app id, SHA-256 signing and secret. */
+pub const FIREFLY_APP_ID: &str = "101987";
+pub const FIREFLY_APP_VERSION: &str = "2.11.0";
 pub const FIREFLY_USER_AGENT: &str =
-    "widget_uni/2.11.1 (com.nio.fy.VehicleWidget; build:254; iOS 27.3.0) Alamofire/5.9.1";
-/// TODO: not known yet. Until it is, requests stop here instead of going out with the secret
-/// of another brand. See docs/contracts/external-apis.md section 3.11.
-pub const FIREFLY_SIGN_SECRET: Option<&str> = None;
+    "Dalvik/2.1.0 (Linux; U; Android 16; PJD110 Build/BP2A.250605.015)/2.11.0-Lifestyle-Android";
+pub const FIREFLY_SIGN_SECRET: Option<&str> = Some("6306b657e9144b33c3b5b809d985a3c6");
 /// The read-only part of what Firefly's widget asks for.
 pub const FIREFLY_VEHICLE_FIELDS: [&str; 16] = [
     "offcar_mode_status",
@@ -155,7 +153,7 @@ pub fn onvo_car_list_url(account_id: &str) -> Result<Url, url::ParseError> {
     car_list_url("https://icar.onvo.cn", account_id)
 }
 
-/// Firefly car list. The path is inferred from ONVO; its answer has not been seen.
+/// Firefly car list, confirmed from the Android app's route table.
 pub fn firefly_car_list_url(account_id: &str) -> Result<Url, url::ParseError> {
     car_list_url("https://icar.firefly.com.cn", account_id)
 }
@@ -256,7 +254,7 @@ pub fn signed_onvo_get(
     signed_sha256_get(input, token, &params, ONVO_SIGN_SECRET, now_ms)
 }
 
-/// Firefly (萤火虫) GET signing. The parameters come from a capture; the layout is ONVO's.
+/// Firefly (萤火虫) GET signing, confirmed from the Android app and a live request.
 pub fn signed_firefly_get(
     input: &str,
     token: &str,
@@ -268,10 +266,11 @@ pub fn signed_firefly_get(
         ("app_id", FIREFLY_APP_ID),
         ("app_ver", FIREFLY_APP_VERSION),
         ("device_id", device_id),
-        ("region", "CN"),
+        ("app_channel", "tencent"),
+        ("region", "cn"),
         ("language", "zh-CN"),
+        ("lang", "zh-cn"),
         ("hash_type", "sha256"),
-        ("tz_offset", "28800"),
     ];
     signed_sha256_get(input, token, &params, secret, now_ms)
 }

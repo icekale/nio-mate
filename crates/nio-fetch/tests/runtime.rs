@@ -285,7 +285,7 @@ fn drive_tracking_shortens_long_intervals_only() {
 }
 
 #[test]
-fn firefly_requests_are_never_sent_with_the_signature_of_another_brand() {
+fn firefly_requests_are_signed_with_its_own_app_id_and_secret() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
         let mut machine = SessionMachine::new();
@@ -293,7 +293,10 @@ fn firefly_requests_are_never_sent_with_the_signature_of_another_brand() {
         saved.brand = nio_auth::Brand::Firefly;
         machine.restore(Some(saved), 1_700_000_000_000);
         let transport = MockTransport {
-            responses: Mutex::new(vec![]),
+            responses: Mutex::new(vec![
+                response(200, json!({"result_code": "success"})),
+                response(200, json!({"result_code": "success"})),
+            ]),
             requests: Mutex::new(vec![]),
         };
         let mut renewer = MockRenewer {
@@ -308,12 +311,23 @@ fn firefly_requests_are_never_sent_with_the_signature_of_another_brand() {
         for url in [firefly_car_list_url("7"), firefly_vehicle_url("car-1")] {
             let url = url.unwrap();
             assert_eq!(url.host_str(), Some("icar.firefly.com.cn"));
-            let err = client
+            client
                 .fetch(url.as_str(), "GET", &BTreeMap::new(), None, &mut renewer)
                 .await
-                .unwrap_err();
-            assert!(err.message.contains("萤火虫"), "{}", err.message);
+                .unwrap();
         }
-        assert!(transport.requests.lock().unwrap().is_empty());
+        let requests = transport.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        for request in requests.iter() {
+            let q: std::collections::HashMap<_, _> = request.url.query_pairs().collect();
+            assert_eq!(q.get("app_id").map(|v| v.as_ref()), Some("101987"));
+            assert_eq!(q.get("app_ver").map(|v| v.as_ref()), Some("2.11.0"));
+            assert_eq!(q.get("hash_type").map(|v| v.as_ref()), Some("sha256"));
+            assert!(q.contains_key("sign"));
+            assert_eq!(
+                request.headers.get("User-Agent").map(String::as_str),
+                Some(nio_fetch::FIREFLY_USER_AGENT)
+            );
+        }
     });
 }

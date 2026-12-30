@@ -294,25 +294,16 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - **车型**：乐道车型为 `L60`、`L80`、`L90`（`L80` 2026 年上市），名称形如“L90 六座版Pro”。`crates/nio-fetch/src/vehicles.rs#model_from_labels` 已能识别这三个代号。
 - **车况接口**：按公开项目 `hang_nio_to_death` 的信息，乐道实时车况也是 `https://icar.onvo.cn/api/2/rvs/vehicle/<id>/status`，请求字段为 `offcar_mode_status`、`special`、`connection`、`exterior`、`position`、`soc`、`hvac`、`door`（没有蔚来的 `tyre`/`window`/`heating`）。2026-12-30 用只有一个 L90 订单（`vehicle_order_no`，列表无 `vehicle_id`）的账号实测，带正确签名与 `origin_app_id` / `token_app_id` 均返回 `api_not_accessible`，说明该接口需要已绑定的实车。响应结构按公开项目实现推测为与蔚来相同的 `data.status.*_status`，兼容解析与 fixture 见 `fixtures/onvo/status.json`；最终字段仍待实车验证。
 
-### 3.11 萤火虫（Firefly，读车暂不可用）
+### 3.11 萤火虫（Firefly）
 
-萤火虫的账号和接口也与蔚来分开，内部代号 `fy`（乐道是 `alps`）。`NIO_BRAND=firefly`（或 `fy`、`萤火虫`）只接好了登录；**车辆接口的签名密钥还没有取得**，读车辆列表和车况时在本机直接报错、不发出请求，也不会拿蔚来或乐道的密钥代签。取得密钥后填 `crates/nio-fetch/src/urls.rs#FIREFLY_SIGN_SECRET`，并用真实账号核对下面“推断”的几项。没有用萤火虫账号实测过。
+萤火虫的账号和接口与蔚来、乐道分开，内部代号 `fy`（乐道是 `alps`）。`NIO_BRAND=firefly`（或 `fy`、`萤火虫`）。2026-12-30 从萤火虫安卓 APP 2.11.0 抓包与内存扫描取得签名密钥，并用在线请求验证了签名（无 token 时返回 `auth_failed: token is empty`，错误密钥或其他 app_id 返回 403 `sign_failed`）。**登录和车列表/车况尚未用真实萤火虫账号和实车验证**。
 
-已确认（2026-12-30，取自官方网页登录页 `https://auth.firefly.com.cn/login` 的脚本和不带登录的请求）：
-
-- **登录**：网关 `https://gateway-front-external.nio.com/moat/1100512`，`origin_app_id=1100512`，`hash_type=sha256`，路径与乐道相同（`/n/a/user/access/verification_code`、`/n/a/user/access/h5/login`），响应同样是 `data.account_login_info`；取不到指纹时网页发送的 `Black-Box` 是 `fyhb001`。该网关的 `encrypt_key` 返回 `success`；短信登录未实测，网页没有密码登录。
-- **车辆主机**：`https://icar.firefly.com.cn`。`/api/1/poseidon/*` 与 `/api/2/rvs/*` 都有路由，未签名时返回 403 `invalid app_id, timestamp or sign`。
-
-第三方（公开项目 `vvlang/Firefly` 的脱敏抓包，未自行核对）：
-
-- **车况**：`GET /api/2/rvs/vehicle/<id>/status`，参数 `hash_type=sha256`、`app_id=102042`、`app_ver=2.11.1`、`language=zh-CN`、`region=CN`、`tz_offset=28800`、`x_city`（空）、`device_id`、`timestamp`、`sign`。响应的各段直接在 `data.*_status`，没有 `data.status` 一层，含乐道没有的 `tyre`、`window`、`heating`；`sample_time` 是毫秒。按其结构改写的 fixture 见 `fixtures/firefly/status.json`。
-- **电池**：42.1 kWh（CLTC 420 km，该项目实测可用约 39.5 kWh），2026-10 起另有 60 kWh（560 km）。未填写容量时先按 42.1 kWh 算，60 kWh 的车需要自己改。
-
-推断（照乐道的做法，待核对）：
-
-- 签名原文的拼接方式同 3.10，密钥不同。
-- 车辆列表 `GET /api/1/poseidon/switch/cars?account_id=…&subscribe_query=true`；上面的 403 只说明 `/api/1/poseidon/` 前缀存在，不能证明这个路径存在。
-- 车型名含 `firefly` 或 `萤火虫` 时记为 `Firefly`；车图接受 `*.nio.com` 与 `*.firefly.com.cn`。
+- **APP 签名**：`app_id=101987`、`app_ver=2.11.0`、`hash_type=sha256`，UA `Dalvik/2.1.0 (Linux; U; Android 16; PJD110 Build/BP2A.250605.015)/2.11.0-Lifestyle-Android`，公共参数 `app_channel=tencent`、`lang=zh-cn`、`language=zh-CN`、`region=cn`、`device_id`、`timestamp`。原文 `METHOD + path + "?" + 按 key 排序的 "k=v" 用 & 连接（去掉 sign/sig；POST 另加 `jsonBody`）+ appSecret + Authorization 头`，`sign=sha256_hex(原文)`。`appSecret = 6306b657e9144b33c3b5b809d985a3c6`（APP 运行时内存中取得，已用抓到的 POST 请求验算）。密钥与蔚来、乐道都不同。
+- **车辆列表**：`GET https://icar.firefly.com.cn/api/1/poseidon/switch/cars?account_id=…&subscribe_query=true`，签名同上。`icar.firefly.com.cn` 路由表中确认有 `/api/1/poseidon/switch/cars`；响应字段待真实账号验证。
+- **车况**：`GET https://icar.firefly.com.cn/api/2/rvs/vehicle/<id>/status?field=…`，字段同乐道并另有 `window`、`light`、`tyre`、`fota`、`heating`、`maintain`、`lv_batt`、`frdg`。第三方抓包（公开项目 `vvlang/Firefly`，未自行核对）显示响应各段直接在 `data.*_status`，没有 `data.status` 一层，`sample_time` 是毫秒；fixture 见 `fixtures/firefly/status.json`。
+- **登录**：网关 `https://gateway-front-external.nio.com/moat/1100512`，`origin_app_id=1100512`，`hash_type=sha256`，路径 `/n/a/user/access/verification_code`、`/n/a/user/access/h5/login`，响应 `data.account_login_info`；网页取不到指纹时 `Black-Box` 为 `fyhb001`。短信登录未实测，网页没有密码登录。
+- **电池**：42.1 kWh（CLTC 420 km，第三方实测可用约 39.5 kWh），2026-10 起另有 60 kWh（560 km）。未填写容量时先按 42.1 kWh 算，60 kWh 的车需要自己改。
+- **车型**：名称含 `firefly` 或 `萤火虫` 时记为 `Firefly`；车图接受 `*.nio.com` 与 `*.firefly.com.cn`。
 
 ## 4. 通知 payload 与发送行为
 
