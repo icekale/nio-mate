@@ -169,6 +169,7 @@
 | `NIO_STOCK_WATCH_API_URL` | 否 | — | 覆盖库存接口地址，用于测试。 | crates/nio-mated/src/stock_watch.rs |
 | `NIO_WELFARE_GATEWAY_ORIGIN` | 否 | — | 覆盖福利网关地址，用于测试。 | crates/nio-mated/src/welfare.rs |
 | `NIO_DESKTOP_FINGERPRINT_SOCKET` | 否 | — | 仅桌面壳设置：nio-mated 通过该套接字请求盲盒指纹。 | crates/nio-mated/src/welfare.rs<br>src-tauri/src/supervisor.rs |
+| `NIO_ANDROID_SIGNING` | 否 | — | 仅维护者打安卓安装包时使用，服务不读取。指向仓库外的 android.properties，里面是密钥文件名、别名和密码；缺省为 ~/.nio-mate-signing/android.properties。直接用 Gradle 构建时不设置，就用本机的调试密钥。 | apps/android/build.gradle.kts<br>scripts/bundle-android.mjs |
 
 ### 3.6 侧功能扩展
 
