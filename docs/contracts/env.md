@@ -125,7 +125,7 @@
 | 变量 | 敏感 | 默认 | 说明 | 读取位置 |
 | --- | --- | --- | --- | --- |
 | `NIO_AMAP_WEB_SERVICE_KEY` | 是 | （空） | 高德 Web 服务 Key，可选；填写后 /api/geocode/reverse 改用高德，否则用 OpenStreetMap。 | crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
-| `NIO_PLACE_NAMES` | 否 | `1` | 除 "0" 外均视为开启：每 10 分钟最多查询一个最近 7 天内、围栏外且还没有地名的停车地点，并向蔚来充电地图查询还没有位置的换电站（只发送站名），并下载行程途经地区的地形数据来计算爬升（只看得出是哪一块约 100 公里见方的地区）。 | crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_PLACE_NAMES` | 否 | `1` | 除 "0" 外均视为开启：每 10 分钟最多查询一个最近 7 天内、围栏外且还没有地名的停车地点，并向蔚来充电地图查询还没有位置的换电站（只发送站名），并下载行程途经地区的地形数据来计算爬升（只看得出是哪一块约 100 公里见方的地区），并向 Open-Meteo 查询以前行程的气温（只发送约 10 公里精度的起终点位置和月份）。 | crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 
 ### 3.4.1 MQTT
 
@@ -176,7 +176,7 @@
 | --- | --- | --- | --- | --- |
 | `NIO_ALERT_LOW_SOC` | 否 | `20` | 最小值 0；低电量提醒阈值（%）；0 关闭低电量提醒；负数或非数值回退 20。充电中（charge_state === 1）不提醒。 | crates/nio-mated/src/vehicle_alerts.rs |
 | `NIO_ALERT_COOLDOWN_MIN` | 否 | `360` | 必须 > 0 的有限数字（无整数下限，如 0.5 合法）；<=0 或非数值回退 360。 | crates/nio-mated/src/vehicle_alerts.rs |
-| `NIO_ALERT_OFF` | 否 | （空） | 逗号分隔的提醒类型，列出的不再提醒：low_battery、unlocked、charge_complete、tyre、warning（车辆报警）、guard（守卫模式告警）、place、milestone、stock、rewards（签到与福利结果）、monthly（每月用车月报）、update（NIO Mate 新版本，关闭后也不再每天查询）。登录失效始终提醒。 | crates/nio-mated/src/alert_rules.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
+| `NIO_ALERT_OFF` | 否 | （空） | 逗号分隔的提醒类型，列出的不再提醒：low_battery、unlocked、charge_complete、tyre、warning（车辆报警）、guard（守卫模式告警）、place、milestone、streak（NOP+ 打卡快要中断）、stock、rewards（签到与福利结果）、monthly（每月用车月报）、update（NIO Mate 新版本，关闭后也不再每天查询）。登录失效始终提醒。 | crates/nio-mated/src/alert_rules.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_ALERT_QUIET` | 否 | （空） | 免打扰时段 HH:MM-HH:MM（北京时间，可跨零点），格式不对时视为没有。时段内不判断提醒，结束后情况还在才提醒；签到与福利结果等到结束再推送；登录失效不受影响。 | crates/nio-mated/src/alert_rules.rs<br>crates/nio-mated/src/workspace.rs<br>src/lib/env-config.ts |
 | `NIO_TELEGRAM_BOT_TOKEN` | 是 | （空） | Telegram 机器人的 Token，格式为“数字:字母”；和 NIO_TELEGRAM_CHAT_ID 都填写后，推送同时发到 Telegram。 | crates/nio-mated/src/push.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/AlertSettingsPanel.tsx<br>src/lib/env-config.ts |
 | `NIO_TELEGRAM_CHAT_ID` | 否 | （空） | 接收推送的聊天 ID；个人为正数，群组为负数，公开频道可用 @名称。 | crates/nio-mated/src/push.rs<br>crates/nio-mated/src/workspace.rs<br>src/components/AlertSettingsPanel.tsx<br>src/lib/env-config.ts |

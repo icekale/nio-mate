@@ -2,13 +2,18 @@ import { useEffect, useState } from "react";
 
 const ROUTE = "/api/server-connection";
 
-async function call(method: string, input?: { url: string; password: string }): Promise<string | null> {
-  const res = await fetch(ROUTE, {
-    method, headers: { "Content-Type": "application/json" }, body: input && JSON.stringify(input),
-  });
-  const body = (await res.json().catch(() => ({}))) as { url?: string | null; error?: string };
+type Answer = { url?: string | null; servers?: string[]; error?: string };
+
+async function ask(route: string, init?: RequestInit): Promise<Answer> {
+  const res = await fetch(route, init);
+  const body = (await res.json().catch(() => ({}))) as Answer;
   if (!res.ok) throw new Error(body.error || `操作失败（${res.status}）`);
-  return body.url ?? null;
+  return body;
+}
+
+async function call(method: string, input?: { url: string; password: string }): Promise<string | null> {
+  const headers = { "Content-Type": "application/json" };
+  return (await ask(ROUTE, { method, headers, body: input && JSON.stringify(input) })).url ?? null;
 }
 
 /** Mac 版：改用 NAS 上 Docker 版的数据，这台 Mac 不再自己读取蔚来 */
@@ -18,6 +23,8 @@ export function ServerConnection() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [looking, setLooking] = useState(false);
+  const [found, setFound] = useState<string[]>();
   useEffect(() => { call("GET").then(setServer, () => {}); }, []);
   if (server === undefined) return null;
 
@@ -33,6 +40,19 @@ export function ServerConnection() {
       setBusy(false);
     }
   };
+  const look = async () => {
+    setLooking(true);
+    setError("");
+    setFound(undefined);
+    try {
+      const { servers = [] } = await ask(`${ROUTE}/nearby`);
+      setFound(servers);
+      if (servers.length === 1) setUrl(servers[0]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "查找失败，请重试");
+    }
+    setLooking(false);
+  };
   return <section className="server-connection" aria-label="连接服务器">
     <h3>连接服务器</h3>
     {server ? <>
@@ -45,6 +65,13 @@ export function ServerConnection() {
         <span className="nio-login-field"><input type="password" required value={password} disabled={busy} aria-label="访问密码" placeholder="看板的访问密码" autoComplete="off" onChange={event => setPassword(event.target.value)} /></span>
         <button type="submit" className="btn primary" disabled={busy}>{busy ? "正在连接…" : "连接"}</button>
       </div>
+      <div className="row nearby">
+        <button type="button" className="btn" disabled={busy || looking} onClick={() => void look()}>{looking ? "正在查找…" : "在局域网里查找"}</button>
+        {found && found.length > 1 && found.map(server => <button key={server} type="button" className="btn" disabled={busy} aria-pressed={server === url} onClick={() => setUrl(server)}>{server.replace("http://", "")}</button>)}
+      </div>
+      <p className="muted" role="status">{found && (found.length > 1 ? "找到多台服务器，请选择一台。"
+        : found.length ? "已找到服务器，请输入访问密码。"
+          : "没有找到。第一次查找时，macOS 会询问能否访问本地网络，允许后请再找一次。也请确认服务器和这台 Mac 在同一个局域网，设置了访问密码，端口是 17861。")}</p>
     </form>}
     {error && <p className="nas-error" role="alert">{error}</p>}
   </section>;

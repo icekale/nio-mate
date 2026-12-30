@@ -116,6 +116,28 @@ pub struct CarPoll {
     pub try_status: bool,
 }
 
+/// Where the alerts about one car go.
+fn alerts_about<F: Fn(&str) -> Option<String>>(
+    state: &AppState,
+    db_dir: &Path,
+    lookup: F,
+    profile: &str,
+    vehicle_id: &str,
+) -> crate::vehicle_alerts::DispatchOptions {
+    let mut options = crate::vehicle_alerts::DispatchOptions::from_lookup(lookup);
+    // Without a desktop shell the alerts wait here for a connected Mac app.
+    options
+        .desktop_notify_file
+        .get_or_insert_with(|| db_dir.join(nio_api::NOTICES_FILE));
+    options.key = Some(nio_auth::vehicle_key(profile, vehicle_id));
+    let garage = state.core.lock().unwrap().session.garage();
+    if garage.len() > 1 {
+        let named = garage.into_iter().find(|(_, car)| car.id == vehicle_id);
+        options.car = named.map(|(_, car)| car.name);
+    }
+    options
+}
+
 /// Polls the selected car and records the outcome in its fetch log.
 pub async fn poll_vehicle<T: Transport, R: Renewer>(
     config: &DaemonConfig,
@@ -310,17 +332,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     drop(extra_guard);
     let alert_payload = nio_fetch::normalize_rvs_payload(&payload);
     let alert_dir = extra_dir;
-    let mut alert_options = crate::vehicle_alerts::DispatchOptions::from_lookup(lookup);
-    // Without a desktop shell the alerts wait here for a connected Mac app.
-    alert_options
-        .desktop_notify_file
-        .get_or_insert_with(|| db_dir.join(nio_api::NOTICES_FILE));
-    alert_options.key = Some(nio_auth::vehicle_key(&login.profile, &vehicle_id));
-    let garage = state.core.lock().unwrap().session.garage();
-    if garage.len() > 1 {
-        let named = garage.into_iter().find(|(_, car)| car.id == vehicle_id);
-        alert_options.car = named.map(|(_, car)| car.name);
-    }
+    let alert_options = alerts_about(state, &db_dir, lookup, &login.profile, &vehicle_id);
     crate::vehicle_alerts::evaluate_and_dispatch(
         &alert_dir,
         &alert_payload,
@@ -1261,10 +1273,11 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
             let known = cars.clone();
             let env = crate::change::job_env(&env_file);
             cars.retain(|car| !nio_fetch::poll::car_paused(&env, car));
-            let terrain = crate::workspace::place_lookups_on(&env_file);
-            let terrain = terrain.then(|| config.data_dir.join("terrain"));
+            let lookups = crate::workspace::place_lookups_on(&env_file);
+            let terrain = lookups.then(|| config.data_dir.join("terrain"));
             let (data_dir, cancel) = (config.data_dir.join("data"), cancel.clone());
             let slow = slow.clone();
+            let (profile, read) = (login.profile.clone(), cars.clone());
             let round = tokio::task::spawn_blocking(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -1273,14 +1286,33 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
                 rt.block_on(async {
                     let transport = nio_fetch::ReqwestTransport::new().ok()?;
                     let store = Store::open_data_dir(&data_dir).ok()?;
+                    let profile = login.profile.clone();
                     let round = crate::nio_trips::read_trips(
                         &transport, &store, login, &cars, terrain, &slow, &cancel, now,
                     );
-                    Some(round.await)
+                    let next = round.await;
+                    // All trips of a month at once, so that the month is asked for once.
+                    if lookups && next == crate::nio_trips::Next::Later {
+                        crate::weather::read_weather(
+                            &transport, &store, &profile, &cars, &cancel, now,
+                        )
+                        .await;
+                    }
+                    Some(next)
                 })
             });
+            let round = round.await.ok().flatten();
+            let db_dir = config.data_dir.join("data");
+            if let Ok(store) = Store::open_data_dir(&db_dir) {
+                for car in &read {
+                    let lookup = |key: &str| env.get(key).cloned();
+                    let options = alerts_about(&state, &db_dir, lookup, &profile, car);
+                    let (_, dir) = account_dirs(&db_dir, &profile, Some(car));
+                    crate::assisted_driving::remind(&store, &profile, car, &dir, &options, now);
+                }
+            }
             let next_at = now_ms()
-                + match round.await.ok().flatten() {
+                + match round {
                     Some(crate::nio_trips::Next::Now) => 0,
                     Some(crate::nio_trips::Next::Soon) => BROKE_OFF_MS,
                     _ => crate::vehicle_extra::EXTRA_INTERVAL_MS,

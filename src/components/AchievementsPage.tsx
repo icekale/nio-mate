@@ -3,9 +3,10 @@ import { badges, milestones, personalRecords } from "../lib/achievements";
 import { getJson, type BatteryHistory } from "../lib/battery";
 import { drawPoster, type PosterTheme } from "../../apps/web/modules/poster.js";
 import { yearRecap } from "../lib/recap";
-import { periodTotal, statisticsYears, type VehicleStatistics } from "../lib/statistics";
+import { periodTotal, statisticsYears, unpricedCharges, type VehicleStatistics } from "../lib/statistics";
 import { saveFile } from "../lib/storage-files";
 import { fetchEarlierDrives, type DriveRecord } from "../lib/timeline";
+import { AssistedMilestones } from "./AssistedDriving";
 import { ColumnChart } from "./ColumnChart";
 import { useLoaded } from "./SimpleCharts";
 
@@ -45,7 +46,7 @@ function YearReview({ data }: { data: Data }) {
         ...(total.driveCount && !total.driveUnlistedKm ? [{ label: "行程", value: `${number(total.driveCount)} 次` }] : []),
         ...(total.swapCount ? [{ label: "换电", value: `${number(total.swapCount)} 次` }, { label: "到过的换电站", value: `${stations} 个` }] : []),
         ...(total.chargeCount ? [{ label: "充电", value: `${number(total.chargeCount)} 次` }] : []),
-        ...(costs ? [{ label: "补能花费", value: `¥${number(total.swapCost + total.chargeCost)}${total.chargeEstimatedCount ? " 起" : ""}` }] : []),
+        ...(costs ? [{ label: "补能花费", value: `¥${number(total.swapCost + total.chargeCost)}${unpricedCharges(data.statistics, year) ? " 起" : ""}` }] : []),
       ],
       bars: recap?.months.length ? { label: "每月里程", unit: "km", values: recap.months, names: MONTHS } : null,
       lines: [...(recap?.highlights.map(row => row.poster) ?? []), ...earned.slice(recap ? -2 : -5).map(badge => `获得徽章「${badge.name}」：${badge.condition}`)],
@@ -103,6 +104,7 @@ export function AchievementsPage({ stamp }: { stamp: unknown }) {
         <dl>{records.map(row => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}<small>{dayName(row.day)}{row.note ? ` · ${row.note}` : ""}</small></dd></div>)}</dl></section>}
       {steps.length > 0 && <section className="stat-chart cost-review"><h2>里程碑</h2>
         <dl>{steps.map(row => <div key={row.label}><dt>{row.label}</dt><dd>{dayName(row.day)}</dd></div>)}</dl></section>}
+      {data.statistics.assistedDriving && <AssistedMilestones use={data.statistics.assistedDriving} />}
     </div>
   </div>;
 }

@@ -39,7 +39,7 @@ export function personalRecords({ drives, bills }: OwnerData): PersonalRecord[] 
   const economical = best(drives.filter(row => consumption(row) !== null && drivenKm(row) >= 20), row => -consumption(row)!);
   add("最省电", economical, row => `${number(consumption(row)!, 1)} kWh / 100 km`);
   const cold = best(drives.filter(row => row.outsideTempAvg != null), row => -row.outsideTempAvg!);
-  add("最冷的一次", cold, row => `${row.outsideTempAvg} °C`);
+  if (cold) records.push({ label: "最冷的一次", value: `${cold.outsideTempAvg} °C`, day: shanghaiToday(cold.startAt), ...(cold.fromNio ? { note: "当地天气" } : {}) });
   const swaps = bills.filter(bill => bill.kind === "swap");
   const month = best([...groupBy(swaps, bill => bill.day.slice(0, 7))], ([, rows]) => rows.length);
   if (month) records.push({ label: "换电最多的月份", value: `${month[1].length} 次`, day: month[0] });

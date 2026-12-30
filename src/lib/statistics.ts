@@ -1,11 +1,12 @@
 import { median } from "../../apps/web/modules/core.js";
+import type { AssistedDriving } from "./assisted";
 import { fixedTotal, type FixedCosts } from "./fixed-costs";
 import { localFetch } from "./local-api";
 
 export interface MonthStatistics {
   month: string;
   chargeCount: number;
-  /** `chargeCount` 里按前后两段行程的电量推算的，没有花费；旧版服务器没有 */
+  /** `chargeCount` 里按前后两段行程的电量推算的；旧版服务器没有 */
   chargeEstimatedCount?: number;
   chargeEnergyKwh: number;
   chargeCost: number;
@@ -37,7 +38,7 @@ export interface MonthStatistics {
 export interface DayStatistics {
   day: string;
   chargeCount: number;
-  /** `chargeCount` 里按前后两段行程的电量推算的，没有花费；旧版服务器没有 */
+  /** `chargeCount` 里按前后两段行程的电量推算的；旧版服务器没有 */
   chargeEstimatedCount?: number;
   chargeEnergyKwh: number;
   swapCount: number;
@@ -68,7 +69,7 @@ export const inPeriod = (day: string, period: Period) => period === null
   || (typeof period === "string" ? day.startsWith(period) : day >= period.first && day <= period.last);
 
 export interface VehicleStatistics {
-  /** 本应用从哪天开始记录。更早的行程来自蔚来，更早的充电没有花费；旧版服务器没有 */
+  /** 本应用从哪天开始记录。更早的行程来自蔚来，更早的充电按行程推算；旧版服务器没有 */
   recordedSince?: string | null;
   /** 从哪天起知道每次充电，包括推算的；旧版服务器没有 */
   chargesSince?: string | null;
@@ -82,6 +83,8 @@ export interface VehicleStatistics {
   fixedCosts?: FixedCosts;
   /** 所在省份的 95 号油价；旧版服务器没有 */
   fuelPrice?: FuelPrice;
+  /** 蔚来统计的辅助驾驶用量；还没读到时为 null，旧版服务器没有 */
+  assistedDriving?: AssistedDriving | null;
 }
 
 export interface FuelPrice {
@@ -121,6 +124,8 @@ export interface EnergyBill {
   place: string | null;
   /** null 表示不知道费用，与 ¥0 不同 */
   cost: number | null;
+  /** 按前后两段行程的电量推算的充电，花费按围栏的电价估算；旧版服务器没有，也不列出这些充电 */
+  estimated?: boolean;
 }
 
 export interface Place {
@@ -144,6 +149,17 @@ export interface VehicleEntry {
   selected: boolean;
   statistics: VehicleStatistics;
 }
+
+/** 一段时间里没有费用记录的充电次数；旧版服务器不列出推算的充电，那些也没有费用 */
+export function unpricedCharges(stats: VehicleStatistics, period: Period): number {
+  const charges = stats.bills.filter(bill => bill.kind === "charge" && inPeriod(bill.day, period));
+  const estimated = stats.days.reduce((sum, row) => sum + (inPeriod(row.day, period) ? row.chargeEstimatedCount ?? 0 : 0), 0);
+  return charges.filter(bill => bill.cost === null).length + estimated - charges.filter(bill => bill.estimated).length;
+}
+
+/** 从哪天起知道每次充电的度数和花费：旧版服务器推算的没有花费，要从开始记录那天算起 */
+export const pricedSince = (stats: VehicleStatistics) =>
+  (stats.bills.some(bill => bill.estimated) || !stats.months.some(row => row.chargeEstimatedCount) ? stats.chargesSince : null) ?? stats.recordedSince ?? null;
 
 /** 账号下每辆车的统计；同名车辆加序号，已不在车辆列表里的车没有名称 */
 export async function fetchStatistics(): Promise<VehicleEntry[]> {

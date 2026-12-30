@@ -117,7 +117,7 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
         <ol className="journey-days">{days.map((row, i) => <li key={row.day} style={{ borderColor: COLORS[i % COLORS.length] }}>
           <h3>第 {i + 1} 天 · {dayName(row.day)}<small>{row.drives.length ? ` ${km(row.km)} · ${durationText(row.minutes)}` : " 没有行驶"}</small></h3>
           <ul>{[...row.drives.map(drive => ({ at: drive.startAt, text: `行驶 ${km(drive.distanceKm)}，${durationText(drive.durationMin)}` })),
-            ...row.sessions.map(session => ({ at: session.startAt, text: `${session.kind === "swap" ? "换电" : isEstimated(session) ? "充电（推算）" : "充电"}${session.stationName || session.geofenceName ? ` · ${session.stationName || session.geofenceName}` : ""}${session.cost === null ? "" : `，¥${session.cost.toFixed(0)}`}` })),
+            ...row.sessions.map(session => ({ at: session.startAt, text: `${session.kind === "swap" ? "换电" : isEstimated(session) ? "充电（推算）" : "充电"}${session.stationName || session.geofenceName || session.address ? ` · ${session.stationName || session.geofenceName || session.address}` : ""}${session.cost === null ? "" : `，¥${session.cost.toFixed(0)}`}` })),
           ].sort((a, b) => a.at - b.at).map((entry, n) => <li key={n}><time>{fmtClock(entry.at)}</time>{entry.text}</li>)}</ul>
         </li>)}</ol></> : <p className="empty-state">这段时间没有行程或补能记录。</p>}
     </section>}

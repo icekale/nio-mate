@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import {
-  combineStatistics, driveSummary, drivingHabits, groupPlaces, inPeriod, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type VehicleEntry,
+  combineStatistics, driveSummary, drivingHabits, groupPlaces, inPeriod, odometerGrowth, periodStatistics, periodTotal, statisticsYears, unpricedCharges, type VehicleEntry,
 } from "../lib/statistics";
 import { costReview, fuelSavings } from "../lib/cost";
 import { fixedPerKm } from "../lib/fixed-costs";
 import { lastDays, shanghaiToday } from "../lib/usage";
+import { AssistedDriving } from "./AssistedDriving";
 import { ColumnChart } from "./ColumnChart";
 import { CostReview, Places } from "./CostReview";
 import { FixedCosts } from "./FixedCosts";
@@ -60,13 +61,14 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
   const begin = typeof period === "string" ? `${period}-01-01` : period?.first ?? "";
   const earlier = !!since && begin < since && stats.days.some(row => row.driveDistanceKm > 0 && row.day < since && inPeriod(row.day, period));
   const estimated = total.chargeEstimatedCount ?? 0;
+  const unpriced = unpricedCharges(stats, period);
   // 更早的行程还没读完，或者蔚来已经没有了
   const partly = estimated && stats.chargesSince && begin < stats.chargesSince && stats.days.some(row => row.driveDistanceKm > 0 && row.day < stats.chargesSince! && inPeriod(row.day, period));
   const measured = total.driveMeasuredKm ?? total.driveDistanceKm;
   const tiles = [
     { label: "换电", value: times(total.swapCount), note: total.swapCount ? `平均每次 ${money(total.swapCost / total.swapCount)}` : "暂无记录" },
     { label: "充电", value: times(total.chargeCount), note: total.chargeCount ? `约 ${number(total.chargeEnergyKwh, 1)} kWh${estimated ? `，${number(estimated)} 次为推算` : ""}` : "暂无记录" },
-    { label: "补能费用", value: money(cost), note: `换电 ${money(total.swapCost)} · 充电 ${estimated ? estimated === total.chargeCount ? "没有花费记录" : `${money(total.chargeCost)}，另有 ${number(estimated)} 次没有记录` : money(total.chargeCost)}` },
+    { label: "补能费用", value: money(cost), note: `换电 ${money(total.swapCost)} · 充电 ${unpriced ? unpriced === total.chargeCount ? "没有花费记录" : `${money(total.chargeCost)}，另有 ${number(unpriced)} 次没有记录` : money(total.chargeCost)}` },
     ...(total.parkingCost > 0 ? [{ label: "停车费", value: money(total.parkingCost), note: "按围栏的停车规则估算" }] : []),
     ...(recent ? [] : [{ label: "里程增长", value: driven === null ? "—" : km(driven), note: "来自里程表，从开始使用本应用算起" }]),
     total.driveUnlistedKm
@@ -89,7 +91,7 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
     <div className="stat-notes">
       <ImportCard brief />
       {earlier && <p className="stat-note">{dayName(since)}以前的行程来自蔚来的记录。{estimated ? "" : "那时的充电没有记录，补能次数和花费只含换电。"}</p>}
-      {estimated > 0 && <p className="stat-note">有 {number(estimated)} 次充电是按前后两段行程的电量推算的：中间没开车的几次算作一次，没有地点和花费。{partly ? `${dayName(stats.chargesSince!)}以前的充电不全。` : ""}</p>}
+      {estimated > 0 && <p className="stat-note">有 {number(estimated)} 次充电是按前后两段行程的电量推算的：中间没开车的几次算作一次，花费按那里的围栏电价估算。{partly ? `${dayName(stats.chargesSince!)}以前的充电不全。` : ""}</p>}
     </div>
     <dl className="stat-tiles">
       {tiles.map(tile => <div key={tile.label}><dt>{tile.label}</dt><dd>{tile.value}</dd><dd className="stat-note">{tile.note}</dd></div>)}
@@ -130,6 +132,7 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
           <Bars rows={habitRows.map(row => ({ label: row.label, value: `${number(row.count, 1)} 次`, share: row.count / Math.max(...habitRows.map(other => other.count), 0.1) }))} /></>}
         <p className="stat-note">次数由蔚来统计。不到 100 km 的{year ? "月份" : "年份"}不列。</p>
       </section>}
+      <AssistedDriving cars={shown.map(vehicle => vehicle.statistics)} period={period} keys={buckets.map(row => row.month)} labels={labels} />
       {places.length > 0 && <Places places={places} />}
     </div>
     {shown.length > 1 && <section className="stat-chart stat-vehicles">

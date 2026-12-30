@@ -1,4 +1,4 @@
-import { inPeriod, shiftDay, type DayStatistics, type Span, type VehicleStatistics } from "./statistics";
+import { inPeriod, shiftDay, unpricedCharges, type DayStatistics, type Span, type VehicleStatistics } from "./statistics";
 import { lastDays, shanghaiToday, shiftMonth } from "./usage";
 
 export const TREND_RANGES = { "7": "近 7 天", "30": "近 30 天", "12": "近 12 个月", all: "全部" };
@@ -21,6 +21,8 @@ export interface TrendBucket extends Span {
   charges: number;
   /** `charges` 里推算的次数 */
   estimated: number;
+  /** 没有花费记录的次数 */
+  unpriced: number;
   swapCost: number;
   chargeCost: number;
 }
@@ -36,7 +38,7 @@ export interface Trends {
   charges: number;
   estimated: number;
   cost: number;
-  /** 没有花费记录的次数，包括推算的充电 */
+  /** 没有花费记录的次数 */
   unpriced: number;
 }
 
@@ -97,18 +99,18 @@ export function trendsOf(stats: VehicleStatistics, range: TrendRange, today = sh
     return {
       ...span, km: drivenKm(rows), before: range === "12" ? yearAgo(span) : null, per100: per100(energy),
       swaps: total(rows, row => row.swapCount), charges: total(rows, row => row.chargeCount), estimated: total(rows, row => row.chargeEstimatedCount ?? 0),
+      unpriced: bills.filter(bill => bill.kind === "swap" && bill.cost === null).length + unpricedCharges(stats, span),
       swapCost: cost("swap"), chargeCost: cost("charge"),
     };
   });
   const period = { first: all[0].first, last: today };
-  const estimated = total(buckets, row => row.estimated);
   return {
     daily, buckets,
     km: total(buckets, row => row.km),
     before: range === "all" ? null : yearAgo(period),
     per100: per100({ km: total(energies, row => row.km), kwh: total(energies, row => row.kwh) }),
-    swaps: total(buckets, row => row.swaps), charges: total(buckets, row => row.charges), estimated,
+    swaps: total(buckets, row => row.swaps), charges: total(buckets, row => row.charges), estimated: total(buckets, row => row.estimated),
     cost: total(buckets, row => row.swapCost + row.chargeCost),
-    unpriced: estimated + stats.bills.filter(bill => bill.cost === null && inPeriod(bill.day, period)).length,
+    unpriced: total(buckets, row => row.unpriced),
   };
 }

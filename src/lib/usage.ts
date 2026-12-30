@@ -1,5 +1,5 @@
 import {
-  groupPlaces, inPeriod, periodTotal, shiftDay, type DayStatistics, type MonthStatistics, type Span, type VehicleStatistics,
+  groupPlaces, inPeriod, periodTotal, pricedSince, shiftDay, unpricedCharges, type DayStatistics, type MonthStatistics, type Span, type VehicleStatistics,
 } from "./statistics";
 
 const DAY = 86_400_000;
@@ -95,11 +95,13 @@ export function comparedToDate(stats: VehicleStatistics, period: string | Span, 
   const [now, then] = both(stats.bills);
   const estimates = both(stats.days).map(rows => rows.reduce((sum, row) => sum + (row.chargeEstimatedCount ?? 0), 0));
   for (const kind of known) {
-    const count = (bills: typeof now) => bills.filter(bill => bill.kind === kind).length + (kind === "charge" ? estimates[bills === now ? 0 : 1] : 0);
+    const count = (bills: typeof now) => bills.filter(bill => bill.kind === kind && !bill.estimated).length + (kind === "charge" ? estimates[bills === now ? 0 : 1] : 0);
     if (count(now) + count(then)) parts.push(change(kind === "swap" ? "换电" : "充电", count(now) - count(then), value => `${value} 次`));
   }
   const bills = [...now, ...then];
-  if (bills.length && !estimates[0] && !estimates[1] && bills.every(bill => bill.cost !== null && known.includes(bill.kind))) {
+  // 旧版服务器不列出推算的充电，那些没有费用
+  const listed = bills.filter(bill => bill.estimated).length === estimates[0] + estimates[1];
+  if (bills.length && listed && bills.every(bill => bill.cost !== null && known.includes(bill.kind))) {
     const cost = (list: typeof now) => list.reduce((sum, bill) => sum + bill.cost!, 0);
     parts.push(change("补能花费", cost(now) - cost(then), value => `¥${number(value)}`));
   }
@@ -124,9 +126,9 @@ export function periodReview(stats: VehicleStatistics, period: string | Span, to
     lines.push(`换电 ${number(total.swapCount)} 次，花费 ¥${number(total.swapCost)}${station?.count > 1 ? `；去得最多的是${station.name}，${station.count} 次` : ""}。`);
   }
   const estimated = total.chargeEstimatedCount ?? 0;
-  const recorded = total.chargeCount - estimated;
-  if (total.chargeCount) lines.push(`充电 ${number(total.chargeCount)} 次${recorded && estimated ? `（${number(estimated)} 次为推算）` : ""}，约 ${number(total.chargeEnergyKwh, 1)} kWh，${
-    recorded ? `花费 ¥${number(total.chargeCost)}${estimated ? " 起" : ""}` : "按行程推算，没有花费记录"}。`);
+  const unpriced = unpricedCharges(stats, period);
+  if (total.chargeCount) lines.push(`充电 ${number(total.chargeCount)} 次${estimated ? estimated === total.chargeCount ? "（按行程推算）" : `（${number(estimated)} 次为推算）` : ""}，约 ${
+    number(total.chargeEnergyKwh, 1)} kWh，${unpriced < total.chargeCount ? `花费 ¥${number(total.chargeCost)}${unpriced ? " 起" : ""}` : "没有花费记录"}。`);
   if (total.parkingCost) lines.push(`停车费约 ¥${number(total.parkingCost)}。`);
 
   const running = inPeriod(today, period);
@@ -139,8 +141,8 @@ export function periodReview(stats: VehicleStatistics, period: string | Span, to
   if (active(previous)) {
     // 上一期的充电没有从头记录时，花费不能比较
     const start = before + (period.length === 7 ? "-01" : "-01-01");
-    const priced = !(total.chargeCount + previous.chargeCount) || !estimated && !previous.chargeEstimatedCount
-      && (!stats.recordedSince || utc(stats.recordedSince) <= utc(start) + DAY);
+    const since = pricedSince(stats);
+    const priced = !(total.chargeCount + previous.chargeCount) || !unpriced && !unpricedCharges(stats, before) && (!since || utc(since) <= utc(start) + DAY);
     const swaps = total.swapCount - previous.swapCount;
     const cost = priced ? Math.round(total.swapCost + total.chargeCost - previous.swapCost - previous.chargeCost) : 0;
     const changes = [

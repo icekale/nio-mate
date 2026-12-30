@@ -78,8 +78,7 @@ impl Month {
             service: visits.iter().flatten().sum(),
             visits: visits.len(),
             fixed: fixed.iter().map(|cost| cost.between(&first, last)).sum(),
-            unpriced: costs.iter().filter(|cost| cost.is_none()).count()
-                + row.map_or(0, |row| row.charge_estimated_count as usize),
+            unpriced: costs.iter().filter(|cost| cost.is_none()).count(),
             priced: costs.iter().flatten().count(),
         }
     }

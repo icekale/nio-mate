@@ -1,5 +1,5 @@
 import { speedBands, type TripEnergies } from "../../apps/web/modules/core.js";
-import { batteryChange, chargeHabits, dwellAdvice, getJson, rangeAt, rangeBand, realRange, seasonRanges, standingLoss, type BatteryHistory } from "../lib/battery";
+import { batteryChange, chargeHabits, dwellAdvice, getJson, rangeAt, rangeBand, realRange, seasonRanges, standingLoss, temperatureRanges, type BatteryHistory } from "../lib/battery";
 import { mapCoordsFromGcj02 } from "../lib/gcj02";
 import { reachablePlaces, type PlaceHistory } from "../lib/places";
 import { fetchVehicleData } from "../lib/storage";
@@ -40,6 +40,8 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
   const now = Date.now();
   const range = realRange(drives.filter(drive => drive.startAt >= now - RECENT_DAYS * 86_400_000));
   const seasons = seasonRanges(drives, now);
+  const temperatures = temperatureRanges(drives, now);
+  const byWeather = drives.some(drive => drive.fromNio && drive.outsideTempAvg != null);
   const soc = status?.soc_status?.soc;
   const temperature = status?.hvac_status?.outside_temperature;
   const reported = status?.soc_status?.remaining_range;
@@ -69,11 +71,12 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
           {soc != null && <div><dt>当前 {number(soc)}% 可行驶</dt><dd>{km(full * soc / 100)}</dd>
             {reported != null && reported > 0 && <dd className="stat-note">车辆显示 {km(reported)}，达成率 {number(full * soc / reported)}%</dd>}</div>}
         </dl>
-        {range.temperatures.length > 1 && <><h3>不同气温下的满电续航</h3>
-          <Bars rows={range.temperatures.map(row => ({
+        {temperatures.length > 1 && <><h3>不同气温下的满电续航</h3>
+          <Bars rows={temperatures.map(row => ({
             label: `${row.from} ~ ${row.from + 5} °C`, value: `${km(row.full)} · ${row.samples} 次`,
-            share: row.full / Math.max(...range.temperatures.map(other => other.full)),
-          }))} /></>}
+            share: row.full / Math.max(...temperatures.map(other => other.full)),
+          }))} />
+          <p className="stat-note">近一年 10 km 以上的行程，取中位数，不到 3 次的不列。{byWeather && <>本应用没有记录到的行程用当地天气的气温，和车上显示的可能差两三度，数据来自 <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>。</>}</p></>}
         {seasons.length > 1 && <><h3>不同季节的满电续航</h3>
           <Bars rows={seasons.map(row => ({
             label: row.name, value: `${km(row.full)} · ${row.samples} 次`, share: row.full / Math.max(...seasons.map(other => other.full)),

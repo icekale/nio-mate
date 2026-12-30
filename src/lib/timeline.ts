@@ -147,7 +147,7 @@ export async function fetchEnergySessions(): Promise<EnergySessionRecord[]> {
   }
 }
 
-/** 按前后两段行程的电量推算的充电，没有准确时间、地点和花费 */
+/** 按前后两段行程的电量推算的充电，没有准确时间；地点是前一段行程的终点，花费按那里的围栏电价估算 */
 export const isEstimated = (session: EnergySessionRecord) => session.source === "trips";
 
 export async function fetchTimelineData(): Promise<TimelineItem[]> {
@@ -197,7 +197,8 @@ export function buildTimeline(
   }
   for (const session of sessions) {
     if (session.kind !== "charge" && session.kind !== "swap") continue;
-    const station = isEstimated(session) ? "按前后两段行程的电量推算" : session.stationName || session.address || session.geofenceName;
+    const place = session.stationName || session.geofenceName || session.address;
+    const station = isEstimated(session) ? ["推算", place].filter(Boolean).join(" · ") : session.stationName || session.address || session.geofenceName;
     items.push({
       key: `${session.kind}:${session.id}`,
       kind: session.kind,
