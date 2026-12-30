@@ -7,63 +7,11 @@
 <meta name="description" content="自动记录行程、充电和换电，算清每一笔用车花费。可以装在 Mac 上，也可以用 Docker 跑在 NAS 上，记录留在你自己的设备上。免费开源。">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://niomate.net/">
+<link rel="stylesheet" href="site.css">
+<script src="site.js"></script>
 <style>
 /* 布局：首屏左边文字，右边一块 Mac 桌面，放真实的菜单栏面板和小组件；下面依次是四项记录、皮肤、品牌支持、安装、隐私、常见问题 */
-/* 只含标题用到的字；改了标题后按 site/README.md 重新生成 */
-@font-face { font-family: "RHR"; src: url("font/heading.woff2") format("woff2"); font-weight: 700; font-display: swap; }
-:root {
-  color-scheme: light;
-  --page: #f4f8fa; --card: #fff; --tint: #e4eff2; --ink: #14213d; --muted: #526075; --line: rgb(20 33 61 / 13%);
-  --accent: #00676e; --fill: #00676e; --on-fill: #fff; --dot: #e88a00;
-  --charge: #00a0a0; --swap: #b45309; --rent: #2f5fd0; --insure: #a8326f; --warn: #f59e0b; --warn-ink: #92400e;
-  --hero: linear-gradient(180deg, #d3e2ea, #f4f8fa); --hero-ink: #14213d; --hero-muted: #43516a; --hero-line: rgb(20 33 61 / 16%);
-  --hero-fill: #00676e; --hero-on-fill: #fff; --hero-dot: #e88a00;
-  --r: 14px; --r-btn: 10px; --hero-curve: 0;
-  --display: "RHR", ui-rounded, "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
-  --text: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-:root[data-skin="onvo"] {
-  --page: #fdf6ee; --tint: #ffe8da; --ink: #1c1410; --muted: #6e6058; --line: rgb(74 36 12 / 15%);
-  --accent: #c43000; --fill: #db3500; --dot: #ff3d00; --charge: #f04a12; --swap: #2b5c8a; --rent: #a07f2a; --insure: #ad0f3c;
-  --hero: linear-gradient(90deg, #8f170a, #a81f0b 46%, #c0300d 46.1%, #b3280b); --hero-ink: #fff; --hero-muted: #ffe0d0; --hero-line: rgb(255 255 255 / 28%);
-  --hero-fill: #fff; --hero-on-fill: #1c1410; --hero-dot: #ffb27d;
-  --r: 12px; --r-btn: 99px;
-}
-:root[data-skin="firefly"] {
-  --page: #ebe8fb; --tint: #dcd5fd; --ink: #16224a; --muted: #4e5478; --line: rgb(22 34 74 / 14%);
-  --accent: #5a46c2; --fill: #ebff68; --on-fill: #16224a; --dot: #7a66dd; --charge: #7a66dd; --swap: #b45309; --rent: #2d3f81; --insure: #b03a7c;
-  --hero: #1d2f71; --hero-ink: #fff; --hero-muted: #d0c7fe; --hero-line: rgb(208 199 254 / 30%);
-  --hero-fill: #ebff68; --hero-on-fill: #16224a; --hero-dot: #ebff68;
-  --r: 26px; --r-btn: 99px; --hero-curve: 1;
-}
-* { box-sizing: border-box; }
-body { margin: 0; }
-img { max-width: 100%; }
-html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
-body { background: var(--page); color: var(--ink); font: 400 16px/1.7 var(--text); -webkit-font-smoothing: antialiased; }
-.wrap { max-width: 1200px; margin-inline: auto; padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); }
-h1, h2, h3, p, dl, dd, ol, ul, figure, table { margin: 0; padding: 0; }
-h1, h2, h3 { font-family: var(--display); font-weight: 700; text-wrap: balance; }
-h2 { font-size: clamp(1.7rem, 3.2vw, 2.4rem); line-height: 1.3; }
-h3 { font-size: 1.35rem; line-height: 1.4; }
-a { color: var(--accent); text-underline-offset: 3px; }
-.muted { color: var(--muted); }
-.lead { max-width: 36em; margin-top: 10px; color: var(--muted); }
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 24px; border-radius: var(--r-btn); font: 600 16px/1.2 var(--text); text-decoration: none; }
-.btn:hover { filter: brightness(.95); }
-:is(a, button):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-.top :is(a, button):focus-visible { outline-color: var(--hero-dot); }
-
 /* 首屏 */
-.top { position: relative; background: var(--hero); color: var(--hero-ink); border-radius: 0 0 50% 50% / 0 0 calc(var(--hero-curve) * 64px) calc(var(--hero-curve) * 64px); }
-.nav { display: flex; align-items: center; gap: 28px; padding-block: 20px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; margin-right: auto; color: inherit; font-weight: 600; font-size: 18px; text-decoration: none; }
-.brand svg { width: 32px; height: 29px; }
-.brand path { fill: none; stroke: currentColor; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
-.top .brand circle { fill: var(--hero-dot); }
-.nav a:not(.brand) { color: inherit; font-size: 15px; text-decoration: none; padding-block: 8px; }
-.nav a:not(.brand):hover { text-decoration: underline; }
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 48px; align-items: center; padding-block: 28px 84px; }
 .hero h1 { font-size: clamp(2rem, 3.6vw, 2.85rem); line-height: 1.28; letter-spacing: .01em; }
 .hero h1 span { display: block; }
@@ -138,9 +86,6 @@ section { padding-block: 84px 0; }
 
 /* 皮肤 */
 .skins-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 20px; }
-.pick { display: flex; gap: 4px; padding: 4px; border-radius: 99px; background: var(--tint); }
-.pick button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 99px; background: none; color: var(--ink); font: 600 15px var(--text); cursor: pointer; }
-.pick button[aria-pressed="true"] { background: var(--card); box-shadow: 0 1px 4px rgb(0 0 0 / 14%); }
 .shots { position: relative; margin-top: 28px; padding-right: 9%; }
 .shots .shot { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--r); }
 .shots .phone { position: absolute; right: 0; bottom: -28px; width: 21%; height: auto; border: 7px solid #12182a; border-radius: 34px; box-shadow: 0 16px 44px rgb(8 14 32 / 30%); }
@@ -157,7 +102,9 @@ tbody th small { display: block; color: var(--muted); font-weight: 400; }
 td.wait { color: var(--muted); }
 
 /* 安装 */
-.where { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; margin-top: 36px; }
+#install .ai { margin-top: 32px; }
+.own { margin-top: 40px; }
+.where { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; margin-top: 18px; }
 .where > div { display: flex; flex-direction: column; min-width: 0; padding: 28px; border-radius: var(--r); background: var(--tint); }
 .where .muted { margin-top: 4px; }
 .where dl { margin-block: 16px 22px; font-size: 15px; }
@@ -169,12 +116,6 @@ td.wait { color: var(--muted); }
 .mac img { display: block; width: 100%; height: auto; border-radius: 10px; box-shadow: 0 8px 26px rgb(8 14 32 / 18%); }
 .mac::before { content: ""; position: absolute; left: 2.4%; top: 3.6%; width: 7px; height: 7px; border-radius: 50%; background: #ff5f57; box-shadow: 12px 0 #febc2e, 24px 0 #28c840; }
 .where pre { flex: 1; margin-bottom: 0; padding: 18px 20px; border-radius: calc(var(--r) * .7); background: #14213d; color: #e6ecf5; font: 13px/1.75 var(--mono); overflow-x: auto; }
-.ai { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 32px; align-items: center; margin-top: 32px; padding: 26px 28px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); }
-.ai .muted { margin-top: 4px; max-width: 44em; }
-.ai .btn { border: 0; background: var(--fill); color: var(--on-fill); cursor: pointer; }
-.ai details { grid-column: 1 / -1; min-width: 0; }
-.ai summary { padding-bottom: 0; font-size: 15px; }
-.ai pre { max-height: 380px; margin: 16px 0 0; padding: 18px 20px; overflow: auto; border-radius: calc(var(--r) * .7); background: var(--tint); font: 13px/1.75 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* 最近更新 */
 .log { margin-top: 32px; }
@@ -183,32 +124,16 @@ td.wait { color: var(--muted); }
 .log ul { padding-left: 1.1em; max-width: 46em; }
 .log ul li { padding-block: 3px; }
 .log ul li::marker { color: var(--accent); }
-.after { margin-top: 14px; font-size: 14px; color: var(--muted); }
 
-/* 隐私和页脚 */
+/* 隐私 */
 .private { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; }
 .private .rows { margin-top: 0; font-size: 15px; }
 .private .rows > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); padding-block: 13px; }
 .private .rows dt { color: var(--ink); font-weight: 600; }
 .private .rows dd { font-weight: 400; color: var(--muted); }
 .faq { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; }
-details { border-top: 1px solid var(--line); }
-summary { display: flex; justify-content: space-between; gap: 16px; padding-block: 15px; font-weight: 600; cursor: pointer; list-style: none; }
-summary::-webkit-details-marker { display: none; }
-summary::after { content: "+"; color: var(--accent); font-size: 20px; line-height: 1.3; }
-details[open] summary::after { content: "−"; }
-details p { padding-bottom: 18px; max-width: 40em; color: var(--muted); font-size: 15px; }
-code { font: .92em var(--mono); overflow-wrap: anywhere; }
-footer { margin-top: 96px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
-footer .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px 48px; padding-block: 32px 40px; }
-footer .brand { color: var(--ink); }
-footer .brand circle { fill: var(--dot); }
-footer nav { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; }
-footer nav a { color: var(--ink); padding-block: 6px; }
-footer p { grid-column: 1 / -1; max-width: 52em; }
 
 @media (max-width: 900px) {
-  :root[data-skin="onvo"] { --hero: linear-gradient(115deg, #8f170a, #bf2a0c); }
   .hero { grid-template-columns: minmax(0, 1fr); gap: 36px; padding-block: 16px 64px; }
   .record article:nth-child(n) { grid-column: 1 / -1; }
   .trip-look { grid-template: "text" "map" "curve" / minmax(0, 1fr); }
@@ -216,16 +141,13 @@ footer p { grid-column: 1 / -1; max-width: 52em; }
   section { padding-top: 64px; }
 }
 @media (max-width: 600px) {
-  .wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-  .nav { gap: 18px; }
-  .nav a.opt { display: none; }
   .cta .btn { flex: 1 1 100%; }
   .trip { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; }
   .trip .track { grid-column: 1 / -1; grid-row: 2; height: 14px; }
   .trip-axis { margin-inline: 0; }
   .twin { grid-template-columns: minmax(0, 1fr); }
   .panel { padding: 18px 16px; }
-      .where > div { padding: 22px 18px; }
+  .where > div { padding: 22px 18px; }
   .desk { height: 500px; }
   .desk .panel-shot { right: 10px; left: 10px; width: auto; }
   .desk .widget-shot { left: 14px; bottom: 14px; width: 128px; border-radius: 17px; }
@@ -235,9 +157,7 @@ footer p { grid-column: 1 / -1; max-width: 52em; }
   .shots .phone { position: static; display: block; width: 78%; margin-inline: auto; }
   .shots + .note { margin-top: 24px; }
   .alert-panel { padding: 16px 12px; }
-  .ai { grid-template-columns: minmax(0, 1fr); padding: 22px 18px; }
   .log > li { grid-template-columns: minmax(0, 1fr); }
-  .pick { width: 100%; } .pick button { flex: 1; padding: 0; }
   .private .rows > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .scroll { overflow: visible; }
   table, tbody { display: block; min-width: 0; }
@@ -246,13 +166,11 @@ footer p { grid-column: 1 / -1; max-width: 52em; }
   tbody :is(th, td) { display: flex; justify-content: space-between; gap: 16px; padding: 5px 0; border: 0; }
   tbody th { justify-content: flex-start; align-items: baseline; gap: 10px; }
   td::before { content: attr(data-l); color: var(--muted); }
-  footer .wrap { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .desk .panel-shot { animation: drop .5s cubic-bezier(.23, 1, .32, 1) both; }
   @keyframes drop { from { transform: translateY(-12px); } }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 </style>
 </head>
 <body>
@@ -267,6 +185,7 @@ footer p { grid-column: 1 / -1; max-width: 52em; }
       <a class="opt" href="#updates">更新</a>
       <a class="opt" href="#private">隐私</a>
       <a class="opt" href="#faq">常见问题</a>
+      <a href="docs.html">文档</a>
       <a href="https://github.com/icekale/nio-mate">GitHub</a>
     </nav>
     <div class="hero">
@@ -274,7 +193,8 @@ footer p { grid-column: 1 / -1; max-width: 52em; }
         <h1><span>开过的路，花过的钱，</span><span>都记在自己家里。</span></h1>
         <p class="intro">给蔚来车主的本地用车看板，乐道和萤火虫正在测试。自动记录行程、充电和换电，算清每一笔用车花费。</p>
         <div class="cta">
-          <a class="btn" href="https://github.com/icekale/nio-mate/releases/latest">下载 Mac 版</a>
+          <a class="btn" href="#install">让 AI 带你装</a>
+          <a class="btn plain" href="https://github.com/icekale/nio-mate/releases/latest">下载 Mac 版</a>
           <a class="btn plain" href="#docker">用 Docker 安装</a>
         </div>
         <p class="facts">免费开源。独立项目，与蔚来公司无关。</p>
@@ -367,20 +287,29 @@ footer p { grid-column: 1 / -1; max-width: 52em; }
 <section id="install"><div class="wrap">
   <h2>装在 Mac 上，或跑在 NAS 上</h2>
   <p class="lead">两个版本功能基本相同，装一个就够。两边都装时，Mac 版可以直接显示 NAS 上的记录。</p>
+  <div class="ai" id="ai">
+    <h3>让 AI 带你装</h3>
+    <p>把这句话发给你常用的 AI 助手。它会先问你装在哪里，再一步一步带你做。能运行命令的 AI 工具，可以在你同意后替你操作。</p>
+    <p class="prompt" id="ai-prompt">请按 https://niomate.net/install.txt 里的说明，一步一步带我安装 NIO Mate。先问我里面的三个问题，每一步等我说结果再继续。</p>
+    <div class="ai-do"><button class="btn" type="button" data-copy="ai-prompt">复制这句话</button><button class="btn plain" type="button" data-copy="ai-text">复制完整说明</button><a href="install.txt">纯文本版</a></div>
+    <p class="after">AI 打不开网址时，改用「复制完整说明」。蔚来密码、短信验证码和访问密码都不要发给 AI，说明里也写明了不许它索取。</p>
+    <details><summary>预览完整说明</summary><pre id="ai-text" data-src="install.txt" tabindex="0" aria-label="给 AI 的安装说明">没有加载出来，请直接打开 install.txt。</pre></details>
+  </div>
+  <p class="own">自己装的话，选一种。NAS 图形界面、Unraid 和外网访问见<a href="install.html">安装文档</a>。</p>
   <div class="where">
     <div>
       <h3>Mac 版</h3>
       <p class="muted">平时就用 Mac，想在菜单栏随时看车况。</p>
       <dl><div><dt>在哪里看</dt><dd>应用窗口、菜单栏面板、桌面小组件</dd></div><div><dt>什么时候记</dt><dd>应用开着时，Mac 睡眠时不记录</dd></div><div><dt>需要</dt><dd>Apple 芯片，macOS 14 或更高版本</dd></div></dl>
       <a class="btn" href="https://github.com/icekale/nio-mate/releases/latest">下载 Mac 版</a>
-      <p class="after">v2.7.6，7 MB。第一次打开需要手动放行，步骤见<a href="https://github.com/icekale/nio-mate#mac-版">安装说明</a>。</p>
+      <p class="after">v2.7.6，7 MB。第一次打开需要手动放行，步骤见<a href="install.html#mac">安装文档</a>。</p>
       <div class="mac"><img data-shot="$-mac.webp" src="img/nio-mac.webp" width="1440" height="927" loading="lazy" alt="Mac 版主窗口，边栏列出车辆和功能，右侧是电量、续航和车况"></div>
     </div>
     <div id="docker">
       <h3>Docker 版</h3>
       <p class="muted">有 NAS 或常开的主机，想不间断记录。</p>
-      <dl><div><dt>在哪里看</dt><dd>电脑或手机的浏览器</dd></div><div><dt>什么时候记</dt><dd>容器运行时一直记录</dd></div><div><dt>需要</dt><dd>x86_64 或 arm64，Unraid 有<a href="https://github.com/icekale/nio-mate/blob/main/deploy/unraid/README.md">单独说明</a></dd></div></dl>
-      <button class="btn" type="button" id="copy">复制安装命令</button>
+      <dl><div><dt>在哪里看</dt><dd>电脑或手机的浏览器</dd></div><div><dt>什么时候记</dt><dd>容器运行时一直记录</dd></div><div><dt>需要</dt><dd>x86_64 或 arm64，Unraid 有<a href="install.html#unraid">单独说明</a></dd></div></dl>
+      <button class="btn" type="button" data-copy="cmd">复制安装命令</button>
       <p class="after">运行后打开 localhost:17861，登录蔚来账号。</p>
       <pre id="cmd" tabindex="0" aria-label="Docker 安装命令">docker run -d --name nio-mate --init \
   --restart unless-stopped \
@@ -393,53 +322,6 @@ footer p { grid-column: 1 / -1; max-width: 52em; }
   -v nio-mate-keys:/keys \
   ghcr.io/icekale/nio-mate:latest</pre>
     </div>
-  </div>
-  <div class="ai" id="ai">
-    <div><h3>不熟悉 Docker？让 AI 带你装</h3><p class="muted">把这份说明粘贴给你常用的 AI 助手，它会先问你装在哪里，再一步一步带你做。说明里写明了不要向你索取账号和密码。</p></div>
-    <button class="btn" type="button" id="copy-ai">复制给 AI 的说明</button>
-    <details><summary>查看说明全文</summary><pre id="ai-text" tabindex="0" aria-label="给 AI 的安装说明">请帮我用 Docker 安装 NIO Mate。一步一步来，每一步等我说结果再继续。
-
-NIO Mate 是给蔚来车主的本地用车看板，代码公开：https://github.com/icekale/nio-mate
-它登录我自己的蔚来账号，只读取车况，记录保存在我自己的设备上。
-
-先问我三个问题：
-1. 装在哪里：这台电脑、NAS，还是别的主机？
-2. 只在装它的机器上看，还是手机和其他电脑也要看？
-3. Docker 装好了吗？没有的话先带我装。
-
-只在装它的机器上看，用这条命令：
-
-docker run -d --name nio-mate --init --restart unless-stopped \
-  --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m \
-  --cap-drop=ALL --security-opt no-new-privileges:true \
-  -p 127.0.0.1:17861:17861 \
-  -v nio-mate-data:/data -v nio-mate-keys:/keys \
-  ghcr.io/icekale/nio-mate:latest
-
-手机和其他电脑也要看（装在 NAS 上一般选这个），改两处：
-- 端口改成 -p 17861:17861
-- 加上 -e NIO_WEB_PASSWORD='访问密码'。没有设置密码时，用局域网地址打开会显示 403。
-
-要遵守的规则：
-- 不要让我把蔚来密码、短信验证码或访问密码发给你。访问密码由我自己填进命令，蔚来账号由我自己在网页里登录。
-- 不要把 17861 端口直接开放到公网。在外面要看，用 Tailscale 或 HTTPS 反向代理。
-- /data 存记录，/keys 存登录用的密钥，两个都要保留，更新时也不要删。
-- 改用目录代替卷时，先运行 chown -R 10001:10001 目录，容器用这个用户运行。
-- 我用 Unraid 的话，按这份说明做，全新安装跳过第 1 步和恢复备份的命令：https://raw.githubusercontent.com/icekale/nio-mate/main/deploy/unraid/README.md
-- 我开乐道的话，加上 -e NIO_BRAND=onvo。乐道还在测试，车况没有实车验证。
-
-镜像拉不动时：
-1. 到 https://github.com/icekale/nio-mate/releases/latest 下载 docker-amd64 或 docker-arm64 的 tar.gz，和机器的架构对应。
-2. 运行 docker load -i 文件名，记下它显示的镜像名。
-3. 把命令最后一行换成这个镜像名。
-
-装好后带我检查：
-1. docker ps 里 nio-mate 的状态是 Up。
-2. 在装它的机器上运行 curl -i http://localhost:17861/health，应返回 200。
-3. 浏览器打开 http://localhost:17861，在其他设备上换成那台机器的 IP，登录蔚来账号，能看到我的车。
-
-以后更新：docker pull ghcr.io/icekale/nio-mate:latest，再 docker rm -f nio-mate，用原来的命令重新启动。
-其他设置见 https://raw.githubusercontent.com/icekale/nio-mate/main/docs/configuration.md</pre></details>
   </div>
 </div></section>
 
@@ -484,33 +366,11 @@ docker run -d --name nio-mate --init --restart unless-stopped \
 </main>
 
 <footer><div class="wrap">
-  <a class="brand" href="#top"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
-  <nav aria-label="相关链接"><a href="https://github.com/icekale/nio-mate">源代码</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a><a href="https://github.com/icekale/nio-mate/issues">反馈问题</a></nav>
-  <p>NIO Mate 是独立的开源项目，与蔚来公司及旗下的蔚来、乐道、萤火虫品牌没有隶属、授权或赞助关系，品牌和车型名称归各自所有者。代码采用 AGPL-3.0 许可，基于 <a href="https://github.com/real3841/NIO-Dash">real3841/NIO-Dash</a> 开发。</p>
+  <div><a class="brand" href="#top"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>给蔚来车主的本地用车看板，免费开源。</p></div>
+  <nav aria-label="文档"><strong>文档</strong><a href="docs.html">快速开始</a><a href="install.html">安装</a><a href="install.txt">给 AI 的说明</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a></nav>
+  <nav aria-label="项目"><strong>项目</strong><a href="https://github.com/icekale/nio-mate">源代码</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a><a href="https://github.com/icekale/nio-mate/issues">反馈问题</a></nav>
+  <p class="legal">NIO Mate 是独立的开源项目，与蔚来公司及旗下的蔚来、乐道、萤火虫品牌没有隶属、授权或赞助关系，品牌和车型名称归各自所有者。代码采用 AGPL-3.0 许可，基于 <a href="https://github.com/real3841/NIO-Dash">real3841/NIO-Dash</a> 开发。</p>
 </div></footer>
 
-<script>
-const skins = ['nio', 'onvo', 'firefly'];
-const root = document.documentElement, $ = id => document.getElementById(id);
-function wear(skin, save) {
-  if (!skins.includes(skin)) return;
-  root.dataset.skin = skin;
-  document.querySelectorAll('[data-shot]').forEach(i => { i[i.tagName === 'SOURCE' ? 'srcset' : 'src'] = 'img/' + i.dataset.shot.replace('$', skin); });
-  document.querySelectorAll('[data-pick]').forEach(b => b.setAttribute('aria-pressed', b.dataset.pick === skin));
-  if (save) try { localStorage.setItem('skin', skin); } catch {}
-}
-document.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => wear(b.dataset.pick, true)));
-// 链接带 #onvo 或 #firefly 时直接用对应配色，方便分享给不同车主
-let start = location.hash.slice(1);
-if (!skins.includes(start)) try { start = localStorage.getItem('skin'); } catch {}
-wear(skins.includes(start) ? start : 'nio');
-addEventListener('hashchange', () => wear(location.hash.slice(1), true));
-for (const [id, text] of [['copy', 'cmd'], ['copy-ai', 'ai-text']]) $(id).addEventListener('click', async e => {
-  const button = e.currentTarget, label = button.dataset.label ??= button.textContent;
-  try { await navigator.clipboard.writeText($(text).textContent); button.textContent = '已复制'; }
-  catch { const box = $(text).closest('details'); if (box) box.open = true; getSelection().selectAllChildren($(text)); button.textContent = '已选中，请按 ⌘C 或 Ctrl+C'; }
-  setTimeout(() => { button.textContent = label; }, 2400);
-});
-</script>
 </body>
 </html>
