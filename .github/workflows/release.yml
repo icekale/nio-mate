@@ -1,6 +1,7 @@
 name: Release
 
-# 推送 v* 标签时打包 DMG 和 Docker 镜像并发布。改动本文件或打包脚本的 PR 只试打包，不发布。
+# 推送 v* 标签时打包 DMG 和 Docker 镜像，建一个草稿版本。安卓安装包的签名密钥不在 GitHub 上，
+# 要在本机打包后加进去再公开，步骤见 apps/android/README.md。改动本文件或打包脚本的 PR 只试打包。
 on:
   push:
     tags: ["v*"]
@@ -102,7 +103,7 @@ jobs:
           echo "${{ github.token }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx imagetools create -t "$IMAGE:$version" -t "$IMAGE:latest" \
             "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"
-      - name: 发布
+      - name: 建草稿版本
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -112,4 +113,4 @@ jobs:
             sed "s/{version}/$version/g" .github/release-notes.md
             awk -v head="### v$version" '$0 == head { on = 1; next } on && /^### / { exit } on' README.md
           } > notes.md
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "NIO Mate $GITHUB_REF_NAME" --notes-file notes.md assets/* SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "NIO Mate $GITHUB_REF_NAME" --notes-file notes.md assets/* SHA256SUMS.txt
