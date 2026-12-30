@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 状态栏图标：标志的单色版 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:pathData="M14 49V18L32 37L50 18V32"
+        android:strokeWidth="9"
+        android:strokeColor="#fff"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#fff"
+        android:pathData="M44.4 48.5a5.6 5.6 0 1 0 11.2 0a5.6 5.6 0 1 0 -11.2 0" />
+</vector>

@@ -18,6 +18,11 @@
         <item name="android:windowLightStatusBar">true</item>
     </style>
 
+    <style name="Overlay" parent="App">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+    </style>
+
     <style name="Title">
         <item name="android:textColor">@color/text</item>
         <item name="android:textSize">22sp</item>

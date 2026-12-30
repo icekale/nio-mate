@@ -1,6 +1,7 @@
 package io.github.icekale.niomate
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -10,8 +11,27 @@ import javax.net.ssl.SSLException
 
 /** 连接的服务器。token 是服务器登录后发的凭据，不保存密码。 */
 class Server(val url: String, val token: String) {
-    fun save(context: Context) =
-        context.settings().edit().putString("url", url).putString("token", token).apply()
+    fun save(context: Context) {
+        val edit = context.settings().edit().putString("url", url).putString("token", token)
+        // 提醒的编号每台服务器各算各的
+        if (load(context)?.url != url) edit.remove("seen")
+        edit.apply()
+    }
+
+    /** 读一个接口。X-Desktop 表示不指定车辆，按服务器上选中的车回答。 */
+    fun get(path: String): ByteArray {
+        val connection = open(url + path)
+        connection.setRequestProperty("Cookie", "dash_auth=$token")
+        connection.setRequestProperty("X-Desktop", "1")
+        when (val status = connection.responseCode) {
+            200 -> return connection.inputStream.use { it.readBytes() }
+            401 -> {
+                val locked = "unauthorized" in connection.errorStream?.use { it.readBytes().decodeToString() }.orEmpty()
+                throw Refused(if (locked) "访问密码已更改\n点按重新登录" else "需要登录蔚来账号\n点按打开")
+            }
+            else -> throw IOException("HTTP $status")
+        }
+    }
 
     companion object {
         fun load(context: Context): Server? = with(context.settings()) {
@@ -20,7 +40,7 @@ class Server(val url: String, val token: String) {
     }
 }
 
-private fun Context.settings() = getSharedPreferences("server", Context.MODE_PRIVATE)
+fun Context.settings(): SharedPreferences = getSharedPreferences("server", Context.MODE_PRIVATE)
 
 class Refused(message: String) : Exception(message)
 
