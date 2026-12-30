@@ -3,7 +3,7 @@
 use axum::body::Body;
 use axum::http::Request;
 use http_body_util::BodyExt;
-use nio_mated::client::{Client, ROUTE};
+use nio_mated::client::{find_servers, neighbours, Client, ROUTE};
 use serde_json::{json, Value};
 use std::net::SocketAddr;
 use std::path::Path;
@@ -100,5 +100,41 @@ async fn a_connected_app_shows_the_server_until_it_is_disconnected() {
     assert_eq!(send("DELETE", ROUTE, HERE, Value::Null).await.0, 200);
     let session = send("GET", "/api/session", HERE, Value::Null).await.1;
     assert!(session["session"].is_null(), "back to the Mac's own login");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn finds_the_servers_on_the_home_network() {
+    let around = |address: &str, prefix| neighbours(address.parse().unwrap(), prefix);
+    let home = around("192.168.1.60", 24);
+    assert_eq!(
+        (home.len(), home[27].to_string().as_str()),
+        (254, "192.168.1.28")
+    );
+    assert_eq!(
+        around("10.8.3.4", 8).len(),
+        254,
+        "not a whole company network"
+    );
+    assert_eq!(around("100.64.0.7", 32).len(), 0, "a VPN has no neighbours");
+
+    let root = std::env::temp_dir().join(format!("nio-nearby-{}", nio_auth::random_uuid()));
+    let server = nio_api::router(installation(&root.join("server"), "secret", false));
+    let served = server.into_make_service_with_connect_info::<SocketAddr>();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, served).await });
+    let other = axum::Router::new().fallback(|| async { "another device" });
+    let elsewhere = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let other_port = elsewhere.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(elsewhere, other).await });
+
+    let http = reqwest::Client::new();
+    let here = vec!["127.0.0.1".parse().unwrap()];
+    assert_eq!(
+        find_servers(&http, here.clone(), port).await,
+        [format!("http://127.0.0.1:{port}")]
+    );
+    assert!(find_servers(&http, here, other_port).await.is_empty());
     std::fs::remove_dir_all(root).unwrap();
 }
