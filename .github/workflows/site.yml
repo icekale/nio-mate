@@ -12,18 +12,26 @@ permissions:
 concurrency:
   group: pages
 
+# 上传和发布分成两个任务：放在一起时，发布偶尔找不到刚传完的文件（actions/deploy-pages#451）。
+# 失败后要重新运行整个流程，不要只重跑失败的任务。
 jobs:
-  deploy:
+  upload:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    needs: upload
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: site
       - id: deploy
         uses: actions/deploy-pages@v5
