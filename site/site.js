@@ -54,6 +54,15 @@ function setUpFilter(form) {
   form.hidden = false; show();
 }
 
+// 复制整段说明时，标题、编号和分行也带上；只有一句话或一条命令时原样复制
+function plain(box) {
+  const lines = [...box.querySelectorAll('h3, p, li, pre')].map(e => {
+    const list = e.parentElement, mark = e.tagName === 'H3' ? '\n## ' : e.tagName !== 'LI' ? '' : list.tagName === 'OL' ? `${[...list.children].indexOf(e) + 1}. ` : '- ';
+    return mark + e.textContent.trim();
+  });
+  return (lines.length ? lines.join('\n') : box.textContent).trim();
+}
+
 addEventListener('DOMContentLoaded', () => {
   wear(start);
   document.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => wear(b.dataset.pick, true)));
@@ -61,12 +70,9 @@ addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.filter').forEach(setUpFilter);
   if (location.hash) choose(location.hash.slice(1), true);
   document.querySelectorAll('.tabs a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); history.replaceState(null, '', a.hash); choose(a.hash.slice(1)); }));
-  // 给 AI 的说明只写在 install.txt 里，页面打开时读进来
-  document.querySelectorAll('[data-src]').forEach(async box => { try { const r = await fetch(box.dataset.src); if (r.ok) { box.textContent = await r.text(); box.dataset.ready = ''; } } catch {} });
   document.querySelectorAll('[data-copy]').forEach(button => button.addEventListener('click', async () => {
     const label = button.dataset.label ??= button.textContent, text = document.getElementById(button.dataset.copy);
-    if (text.dataset.src && !('ready' in text.dataset)) { location.href = text.dataset.src; return; }
-    try { await navigator.clipboard.writeText(text.textContent.trim()); button.textContent = '已复制'; }
+    try { await navigator.clipboard.writeText(plain(text)); button.textContent = '已复制'; }
     catch { const box = text.closest('details'); if (box) box.open = true; getSelection().selectAllChildren(text); button.textContent = '已选中，请按 ⌘C 或 Ctrl+C'; }
     setTimeout(() => { button.textContent = label; }, 2400);
   }));

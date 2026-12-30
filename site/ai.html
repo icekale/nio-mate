@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>让 AI 带你装 · NIO Mate 文档</title>
+<meta name="description" content="复制一句话发给 AI 助手，让它一步一步带你把 NIO Mate 装在 Mac、NAS 或主机上。这一页也是给 AI 看的完整说明。">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://niomate.net/ai.html">
+<link rel="stylesheet" href="site.css">
+<script src="site.js"></script>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <nav class="nav" aria-label="网站导航">
+    <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
+    <a class="opt" href="index.html#record">功能</a>
+    <a class="opt" href="index.html#brands">支持车型</a>
+    <a href="install.html">安装</a>
+    <a href="docs.html">文档</a>
+    <a href="https://github.com/icekale/nio-mate">GitHub</a>
+  </nav>
+  <div class="doc-head">
+    <div>
+      <p class="crumb"><a href="index.html">首页</a> / <a href="docs.html">文档</a> / 让 AI 带你装</p>
+      <h1>让 AI 带你装</h1>
+      <p>复制一句话发给 AI，它会先问你装在哪里，再一步一步带你做。</p>
+    </div>
+    <div class="pick" role="group" aria-label="选择配色"><button type="button" data-pick="nio" aria-pressed="true">蔚来</button><button type="button" data-pick="onvo" aria-pressed="false">乐道</button><button type="button" data-pick="firefly" aria-pressed="false">萤火虫</button></div>
+  </div>
+</div></header>
+
+<div class="wrap doc">
+<nav class="side" aria-label="文档目录">
+  <p>入门</p>
+  <div class="pages"><a href="docs.html">快速开始</a><a href="ai.html" aria-current="page">让 AI 带你装</a><a href="install.html">安装</a></div>
+  <p>使用</p>
+  <div class="pages"><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a></div>
+  <div class="more"><p>本页内容</p><a href="#ai">发给 AI 的话</a><a href="#full">给 AI 的完整说明</a><a href="#mac">装在 Mac 上</a><a href="#docker">用 Docker 装</a><a href="#check">装好后检查</a></div>
+  <div class="more"><p>参考</p><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/contracts/mqtt.md">MQTT 字段</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a></div>
+</nav>
+<main class="doc-main">
+<section>
+  <div class="ai" id="ai">
+    <h2>把这句话发给 AI</h2>
+    <p>用你平时用的 AI 助手就行。能运行命令的 AI 工具，可以在你同意后替你操作。</p>
+    <p class="prompt" id="ai-prompt">请按 https://niomate.net/ai.html 里的说明，一步一步带我安装 NIO Mate。先问我里面的三个问题，每一步等我说结果再继续。</p>
+    <div class="ai-do"><button class="btn" type="button" data-copy="ai-prompt">复制这句话</button><button class="btn plain" type="button" data-copy="ai-text">复制完整说明</button></div>
+    <p class="after">AI 打不开网址时，改用「复制完整说明」。蔚来密码、短信验证码和访问密码都不要发给 AI，说明里也写明了不许它索取。</p>
+  </div>
+</section>
+
+<section id="full">
+  <h2>给 AI 的完整说明</h2>
+  <p>AI 看到的就是下面这些，你也可以照着做。里面的「我」是你。</p>
+  <div id="ai-text">
+    <div class="card way">
+      <p>请帮我安装 NIO Mate。一步一步来，每一步等我说结果再继续。</p>
+      <p>NIO Mate 是给蔚来车主的本地用车看板，代码公开：<a href="https://github.com/icekale/nio-mate">https://github.com/icekale/nio-mate</a></p>
+      <p>它登录我自己的蔚来、乐道或萤火虫账号，只读取车况，记录保存在我自己的设备上。</p>
+    </div>
+    <div class="card way">
+      <h3>先问我三个问题</h3>
+      <ol>
+        <li>装在哪里：这台 Mac、NAS，还是别的主机？</li>
+        <li>只在装它的机器上看，还是手机和其他电脑也要看？</li>
+        <li>要装在 NAS 或主机上的话，Docker 装好了吗？没有的话先带我装。</li>
+      </ol>
+    </div>
+    <div class="card way">
+      <h3>要遵守的规则</h3>
+      <ul class="plain-list">
+        <li>不要让我把账号密码、短信验证码或访问密码发给你。访问密码由我自己填进命令，账号由我自己登录。</li>
+        <li>你能直接运行命令的话，每条命令先说明用途，等我同意再运行。要填访问密码的那条，由我自己运行。</li>
+        <li>不要把 17861 端口直接开放到公网。在外面要看，用 Tailscale 或 HTTPS 反向代理。</li>
+        <li>/data 存记录，/keys 存登录用的密钥，两个都要保留，更新时也不要删。</li>
+      </ul>
+    </div>
+    <div class="card way" id="mac">
+      <h3>装在 Mac 上</h3>
+      <p>需要 Apple 芯片和 macOS 14 或更高版本。只在这台 Mac 上看，用这个最简单。应用开着时才记录，Mac 睡眠时不记录。</p>
+      <ol>
+        <li>到 <a href="https://github.com/icekale/nio-mate/releases/latest">https://github.com/icekale/nio-mate/releases/latest</a> 下载 DMG，把应用拖到「应用程序」。</li>
+        <li>双击打开一次。应用没有 Apple 开发者签名，系统会拦住，关掉提示。</li>
+        <li>打开「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。</li>
+        <li>进入「设置 → 我的账号」，选品牌，再登录。</li>
+      </ol>
+    </div>
+    <div class="card way" id="docker">
+      <h3>用 Docker 装在 NAS 或主机上</h3>
+      <p>支持 x86_64 和 arm64。只在装它的机器上看，用这条命令：</p>
+      <div class="code"><pre id="cmd-ai" tabindex="0" aria-label="Docker 安装命令">docker run -d --name nio-mate --init --restart unless-stopped \
+  --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m \
+  --cap-drop=ALL --security-opt no-new-privileges:true \
+  -p 127.0.0.1:17861:17861 \
+  -v nio-mate-data:/data -v nio-mate-keys:/keys \
+  ghcr.io/icekale/nio-mate:latest</pre></div>
+      <p>手机和其他电脑也要看（装在 NAS 上一般选这个），改两处：</p>
+      <ul class="plain-list">
+        <li>端口改成 <code>-p 17861:17861</code></li>
+        <li>加上 <code>-e NIO_WEB_PASSWORD='访问密码'</code>。没有设置密码时，用局域网地址打开会显示 403。</li>
+      </ul>
+      <p>其他情况：</p>
+      <ul class="plain-list">
+        <li>NAS 没有命令行、只有图形界面的话，用 <a href="https://niomate.net/install.html#nas">https://niomate.net/install.html#nas</a> 里的 Compose 配置。</li>
+        <li>我用 Unraid 的话，按这份说明做，全新安装跳过第 1 步和恢复备份的命令：<a href="https://raw.githubusercontent.com/icekale/nio-mate/main/deploy/unraid/README.md">https://raw.githubusercontent.com/icekale/nio-mate/main/deploy/unraid/README.md</a></li>
+        <li>改用目录代替卷时，先运行 <code>chown -R 10001:10001 目录</code>，容器用这个用户运行。</li>
+      </ul>
+    </div>
+    <div class="card way">
+      <h3>镜像拉不动时</h3>
+      <ol>
+        <li>到 <a href="https://github.com/icekale/nio-mate/releases/latest">https://github.com/icekale/nio-mate/releases/latest</a> 下载 docker-amd64 或 docker-arm64 的 tar.gz，和机器的架构对应。</li>
+        <li>运行 <code>docker load -i 文件名</code>，记下它显示的镜像名。</li>
+        <li>把安装命令最后一行换成这个镜像名。</li>
+      </ol>
+    </div>
+    <div class="card way" id="check">
+      <h3>装好后带我检查</h3>
+      <ol>
+        <li><code>docker ps</code> 里 nio-mate 的状态是 Up。</li>
+        <li>在装它的机器上运行 <code>curl -i http://localhost:17861/health</code>，应返回 200。</li>
+        <li>浏览器打开 http://localhost:17861，在其他设备上换成那台机器的 IP，选品牌登录，能看到我的车。乐道和萤火虫还在测试，车况没有实车验证。</li>
+      </ol>
+    </div>
+    <div class="card way">
+      <h3>手机上看</h3>
+      <ul class="plain-list">
+        <li>用手机浏览器打开看板就行，页面适配手机屏幕。</li>
+        <li>我用安卓手机、又想要提醒和桌面小组件的话，还有一个安卓应用，要安卓 10 或更高版本。让我用手机打开 <a href="https://github.com/icekale/nio-mate/releases/latest">https://github.com/icekale/nio-mate/releases/latest</a> ，下载名字以 android.apk 结尾的文件来装。步骤见 <a href="https://niomate.net/install.html#android">https://niomate.net/install.html#android</a></li>
+      </ul>
+    </div>
+    <div class="card way">
+      <h3>以后更新</h3>
+      <p>先运行 <code>docker pull ghcr.io/icekale/nio-mate:latest</code>，再运行 <code>docker rm -f nio-mate</code>，用原来的命令重新启动。</p>
+      <p>其他设置见 <a href="https://raw.githubusercontent.com/icekale/nio-mate/main/docs/configuration.md">https://raw.githubusercontent.com/icekale/nio-mate/main/docs/configuration.md</a></p>
+    </div>
+  </div>
+</section>
+
+<p class="turn"><a href="docs.html">上一页：快速开始</a><a href="install.html">下一页：安装</a></p>
+</main>
+</div>
+
+<footer><div class="wrap">
+  <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>给蔚来车主的本地用车看板，免费开源。</p></div>
+  <nav aria-label="文档"><strong>文档</strong><a href="docs.html">快速开始</a><a href="install.html">安装</a><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a><a href="ai.html">让 AI 带你装</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a></nav>
+  <nav aria-label="项目"><strong>项目</strong><a href="https://github.com/icekale/nio-mate">源代码</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a><a href="https://github.com/icekale/nio-mate/issues">反馈问题</a></nav>
+  <p class="legal">NIO Mate 是独立的开源项目，与蔚来公司及旗下的蔚来、乐道、萤火虫品牌没有隶属、授权或赞助关系，品牌和车型名称归各自所有者。代码采用 AGPL-3.0 许可，基于 <a href="https://github.com/real3841/NIO-Dash">real3841/NIO-Dash</a> 开发。</p>
+</div></footer>
+</body>
+</html>
