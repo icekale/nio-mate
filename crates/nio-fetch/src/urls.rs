@@ -26,7 +26,8 @@ pub const ONVO_VEHICLE_FIELDS: [&str; 8] = [
     "hvac",
     "door",
 ];
-/// ONVO's app does not ask for these. NIO and Firefly answer them, ONVO is not known to.
+/// The app code NIO and ONVO share asks every brand for these, and lists ONVO's own tyre warnings;
+/// not yet confirmed with an ONVO car.
 pub const ONVO_EXTRA_FIELDS: [&str; 2] = ["tyre", "window"];
 
 /** Firefly (萤火虫) app: its own app id, SHA-256 signing and secret. */
