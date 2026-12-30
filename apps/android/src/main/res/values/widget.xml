@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 颜色与 Mac 小组件相同，见 src/tray.css。深色在 values-night -->
+<resources>
+    <color name="widget_surface">#fafafb</color>
+    <color name="widget_text">#1c1c1e</color>
+    <color name="widget_sub">#5f5f66</color>
+    <color name="widget_track">#e0e0e2</color>
+    <color name="widget_ok">#007a77</color>
+    <color name="widget_warn">#8f5200</color>
+    <color name="widget_bad">#c02f2f</color>
+
+    <style name="WidgetBar" parent="android:Widget.Material.ProgressBar.Horizontal">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">5dp</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:layout_marginBottom">6dp</item>
+        <item name="android:max">100</item>
+        <item name="android:progressDrawable">@drawable/widget_bar</item>
+    </style>
+
+    <style name="WidgetLine">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+</resources>

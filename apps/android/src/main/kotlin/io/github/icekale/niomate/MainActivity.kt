@@ -1,5 +1,6 @@
 package io.github.icekale.niomate
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
@@ -22,6 +23,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.TextView
 import android.window.OnBackInvokedDispatcher
+import org.json.JSONObject
 
 /** 关掉页面上最后打开的对话框；没有对话框时返回 false。页面分在外壳和内嵌的一层里。 */
 private const val CLOSE_DIALOG = """(() => {
@@ -35,7 +37,18 @@ private const val CLOSE_DIALOG = """(() => {
   }
   return false;
 })()"""
+private const val SELECT_CAR = """async id => {
+  for (let turn = 0; turn < 50; turn++) {
+    const { session } = await (await fetch('/api/session')).json();
+    const key = session?.vehicles.find(car => car.id === id)?.key;
+    const button = [...document.querySelectorAll('#vehicles button')].find(item => item.dataset.key === key);
+    if (button) return button.click();
+    await new Promise(done => setTimeout(done, 200));
+  }
+}"""
 private const val CHOOSE_FILE = 1
+private const val ASK_NOTIFY = 2
+const val CAR = "car"
 
 /** 显示服务器上的网页。车辆数据和设置都在服务器，这里只有地址和访问凭据。 */
 class MainActivity : Activity() {
@@ -75,6 +88,25 @@ class MainActivity : Activity() {
         CookieManager.getInstance()
             .setCookie(server.url, "dash_auth=${server.token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax$secure")
         web.loadUrl(server.url + "/")
+        Refresh.schedule(this)
+        if (Build.VERSION.SDK_INT >= 33 && !settings().getBoolean("asked", false)) {
+            settings().edit().putBoolean("asked", true).apply()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTIFY)
+        }
+    }
+
+    /** 应用已经打开时，又点了小组件或提醒。 */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (::web.isInitialized) selectCar()
+    }
+
+    /** 小组件固定显示某辆车时，点开后切换到它。 */
+    private fun selectCar() {
+        val car = intent.getStringExtra(CAR) ?: return
+        intent.removeExtra(CAR)
+        web.evaluateJavascript("($SELECT_CAR)(${JSONObject.quote(car)})", null)
     }
 
     override fun onStart() {
@@ -84,7 +116,10 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
-        web.onPause()
+        if (::web.isInitialized) {
+            web.onPause()
+            Refresh.now(this)
+        }
         super.onStop()
     }
 
@@ -127,6 +162,7 @@ class MainActivity : Activity() {
         override fun onPageFinished(view: WebView, url: String) {
             if (failed) return
             problem.visibility = View.GONE
+            selectCar()
             // 服务器改过密码时，会在网页里重新登录
             val token = tokenIn(CookieManager.getInstance().getCookie(server.url)) ?: return
             if (token != server.token) server = Server(server.url, token).also { it.save(this@MainActivity) }

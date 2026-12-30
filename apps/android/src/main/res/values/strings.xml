@@ -13,4 +13,9 @@
     <string name="unreachable">请确认手机能访问 %1$s。在外面需要先打开 Tailscale 等连接。\n\n%2$s</string>
     <string name="retry">重试</string>
     <string name="change_server">更换服务器</string>
+    <string name="notices">提醒</string>
+    <string name="widget_name">车况</string>
+    <string name="widget_about">电量、续航和是否锁车，约 15 分钟更新一次</string>
+    <string name="widget_choose">显示哪辆车</string>
+    <string name="widget_current">跟随当前车辆</string>
 </resources>
