@@ -10,7 +10,8 @@
     <string name="connecting">正在连接…</string>
     <string name="guide">还没有服务器？查看部署说明</string>
     <string name="unreachable_title">连不上服务器</string>
-    <string name="unreachable">请确认手机能访问 %1$s。在外面需要先打开 Tailscale 等连接。\n\n%2$s</string>
+    <string name="unreachable">请确认手机能访问 %1$s。在外面使用需要先设置外网访问。\n\n%2$s</string>
+    <string name="unreachable_away">%1$s\n\n%2$s</string>
     <string name="retry">重试</string>
     <string name="change_server">更换服务器</string>
     <string name="notices">提醒</string>
@@ -18,4 +19,27 @@
     <string name="widget_about">电量、续航和是否锁车，约 15 分钟更新一次</string>
     <string name="widget_choose">显示哪辆车</string>
     <string name="widget_current">跟随当前车辆</string>
+    <string name="away">外网访问</string>
+    <string name="tailnet_note">在外面也能连到家里的服务器。应用自带 Tailscale，不占用系统 VPN，其他 VPN 或代理应用不用关。在家时仍然直接连接。</string>
+    <string name="tailnet_need">需要一个 Tailscale 账号，并且服务器上也登录了同一个账号。这台手机会作为一台新设备出现在你的 Tailscale 里。</string>
+    <string name="tailnet_enable">打开外网访问</string>
+    <string name="tailnet_starting">正在启动…</string>
+    <string name="tailnet_login_note">请登录 Tailscale，登录后回到这里。手机浏览器打不开登录页时，可以复制链接，换个浏览器或在电脑上打开。</string>
+    <string name="tailnet_login">登录 Tailscale</string>
+    <string name="tailnet_copy">复制登录链接</string>
+    <string name="tailnet_copied">已复制</string>
+    <string name="tailnet_approval">已登录，等待管理员批准。请在 Tailscale 后台的设备列表里批准这台手机。</string>
+    <string name="tailnet_running">已登录 Tailscale</string>
+    <string name="tailnet_connect">已登录 Tailscale。请返回连接页，填写服务器的 Tailscale 地址，例如 100.64.0.1:17861</string>
+    <string name="tailnet_device">服务器是哪台设备</string>
+    <string name="tailnet_device_is">服务器：%1$s</string>
+    <string name="tailnet_same_address">就用现在填的地址（Tailscale 地址或子网路由）</string>
+    <string name="tailnet_offline">%1$s（离线）</string>
+    <string name="tailnet_check">测试连接</string>
+    <string name="tailnet_checking">正在经 Tailscale 连接服务器…</string>
+    <string name="tailnet_ok">连接成功，在外面也可以用了</string>
+    <string name="tailnet_disable">关闭并退出登录</string>
+    <string name="tailnet_disable_note">关闭后只能在家里的网络使用。这台手机会从 Tailscale 退出登录，设备记录要在 Tailscale 后台删除。</string>
+    <string name="licenses">开源许可</string>
+    <string name="tailnet_unsupported">这台手机的 Android System WebView 太旧，请先更新它。可以改用 Tailscale 应用或 HTTPS 地址。</string>
 </resources>

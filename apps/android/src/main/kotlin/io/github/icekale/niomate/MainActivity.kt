@@ -56,6 +56,8 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var problem: View
     private var failed = false
+    /** 服务器回答了 5xx。系统先报告这个，再报告页面开始载入。 */
+    private var refused = false
     private var chosen: ValueCallback<Array<Uri>>? = null
 
     override fun onCreate(state: Bundle?) {
@@ -69,7 +71,8 @@ class MainActivity : Activity() {
         setContentView(R.layout.main)
         fitBars(findViewById(R.id.bar), findViewById(R.id.content))
         problem = findViewById(R.id.problem)
-        findViewById<View>(R.id.retry).setOnClickListener { web.reload() }
+        findViewById<View>(R.id.retry).setOnClickListener { load() }
+        findViewById<View>(R.id.away).setOnClickListener { startActivity(Intent(this, TailnetActivity::class.java)) }
         findViewById<View>(R.id.change).setOnClickListener { changeServer() }
         web = findViewById(R.id.web)
         web.settings.javaScriptEnabled = true
@@ -87,12 +90,17 @@ class MainActivity : Activity() {
         val secure = if (server.url.startsWith("https:")) "; Secure" else ""
         CookieManager.getInstance()
             .setCookie(server.url, "dash_auth=${server.token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax$secure")
-        web.loadUrl(server.url + "/")
+        load()
         Refresh.schedule(this)
         if (Build.VERSION.SDK_INT >= 33 && !settings().getBoolean("asked", false)) {
             settings().edit().putBoolean("asked", true).apply()
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTIFY)
         }
+    }
+
+    /** 刚打开或关掉外网访问时，网页的代理也要换。 */
+    private fun load() = Tailnet.proxyWebView(this, server.url) {
+        if (web.url == null) web.loadUrl(server.url + "/") else web.reload()
     }
 
     /** 应用已经打开时，又点了小组件或提醒。 */
@@ -112,7 +120,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         web.onResume()
-        if (failed) web.reload()
+        if (failed) load()
     }
 
     override fun onStop() {
@@ -144,7 +152,7 @@ class MainActivity : Activity() {
 
     private fun fail(reason: String) {
         failed = true
-        findViewById<TextView>(R.id.reason).text = getString(R.string.unreachable, server.url, reason)
+        findViewById<TextView>(R.id.reason).text = getString(if (Tailnet.enabled(this)) R.string.unreachable_away else R.string.unreachable, server.url, reason)
         problem.visibility = View.VISIBLE
     }
 
@@ -156,10 +164,12 @@ class MainActivity : Activity() {
         }
 
         override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
-            failed = false
+            failed = refused
+            refused = false
         }
 
         override fun onPageFinished(view: WebView, url: String) {
+            refused = false
             if (failed) return
             problem.visibility = View.GONE
             selectCar()
@@ -173,7 +183,12 @@ class MainActivity : Activity() {
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-            if (request.isForMainFrame && response.statusCode >= 500) fail("HTTP ${response.statusCode}")
+            if (request.isForMainFrame && response.statusCode >= 500) {
+                // 502 可能是应用里的代理连不上服务器，它知道原因
+                val reason = if (response.statusCode == 502) Tailnet.problem(this@MainActivity) else ""
+                refused = true
+                fail(reason.ifEmpty { "HTTP ${response.statusCode}" })
+            }
             // 使用中改了密码：重新载入后显示登录页
             if (response.statusCode == 401 && request.url.path == "/api/session") view.reload()
         }

@@ -53,6 +53,13 @@
                 android:text="@string/retry" />
 
             <Button
+                android:id="@+id/away"
+                style="@style/Plain"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/away" />
+
+            <Button
                 android:id="@+id/change"
                 style="@style/Plain"
                 android:layout_width="match_parent"

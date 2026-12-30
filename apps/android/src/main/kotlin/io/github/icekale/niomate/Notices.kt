@@ -27,7 +27,7 @@ fun newNotices(notices: List<Notice>, seen: Long?, now: Long): List<Notice> =
 fun showNotices(context: Context, server: Server) {
     val manager = context.getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return
-    val notices = noticesIn(server.get("/api/notifications").decodeToString())
+    val notices = noticesIn(server.get(context, "/api/notifications").decodeToString())
     val settings = context.settings()
     val seen = if ("seen" in settings) settings.getLong("seen", 0) else null
     manager.createNotificationChannel(

@@ -44,7 +44,7 @@ class CarWidget : AppWidgetProvider() {
         }
 
         fun load(context: Context, server: Server) {
-            val answer = server.get("/api/tray")
+            val answer = server.get(context, "/api/tray")
             for (car in carsIn(JSONObject(answer.decodeToString()))) savePicture(context, server, car.picture ?: continue)
             file(context).writeBytes(answer)
         }
@@ -121,7 +121,7 @@ class CarWidget : AppWidgetProvider() {
             val file = pictureFile(context, path)
             if (file.exists()) return
             try {
-                file.writeBytes(server.get(path))
+                file.writeBytes(server.get(context, path))
             } catch (_: IOException) {
                 // 没有这个车型的图片时只显示文字
             }
