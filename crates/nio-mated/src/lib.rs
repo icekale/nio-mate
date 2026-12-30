@@ -2,6 +2,7 @@ mod accounts;
 pub mod actions;
 pub mod alert_rules;
 mod announcements;
+mod assisted_driving;
 pub mod blackbox;
 pub mod car_images;
 pub mod change;
