@@ -15,7 +15,7 @@ pub const ONVO_SIGN_SECRET: &str = "f7C1a44ebddd2bf6f26Ec5cdfd40ca4e";
 pub const ONVO_LOGIN_APP_ID: &str = "1100173";
 pub const ONVO_USER_AGENT: &str =
     "NioApp/2.11.1 Dalvik/2.1.0 (Linux; U; Android 16; PJD110 Build/BP2A.250605.015)";
-/// Read-only fields ONVO's app asks for; tyre and window are not in its selection.
+/// Read-only fields ONVO's app asks for, known to be answered (#181).
 pub const ONVO_VEHICLE_FIELDS: [&str; 8] = [
     "offcar_mode_status",
     "special",
@@ -26,6 +26,9 @@ pub const ONVO_VEHICLE_FIELDS: [&str; 8] = [
     "hvac",
     "door",
 ];
+/// The app code NIO and ONVO share asks every brand for these, and lists ONVO's own tyre warnings;
+/// not yet confirmed with an ONVO car.
+pub const ONVO_EXTRA_FIELDS: [&str; 2] = ["tyre", "window"];
 
 /** Firefly (萤火虫) app: its own app id, SHA-256 signing and secret. */
 pub const FIREFLY_APP_ID: &str = "101987";
@@ -182,8 +185,13 @@ fn car_list_url(origin: &str, account_id: &str) -> Result<Url, url::ParseError> 
     Ok(url)
 }
 
-pub fn onvo_vehicle_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
-    status_url("https://icar.onvo.cn", vehicle_id, &ONVO_VEHICLE_FIELDS)
+/// `extras` asks for the tyres and windows as well.
+pub fn onvo_vehicle_url(vehicle_id: &str, extras: bool) -> Result<Url, url::ParseError> {
+    let mut fields = ONVO_VEHICLE_FIELDS.to_vec();
+    if extras {
+        fields.extend(ONVO_EXTRA_FIELDS);
+    }
+    status_url("https://icar.onvo.cn", vehicle_id, &fields)
 }
 
 pub fn firefly_vehicle_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
