@@ -1,4 +1,4 @@
-# ADR 0033：在局域网里查找服务器
+# ADR 0036：在局域网里查找服务器
 
 > 状态：Accepted · 日期：2026-12-30 · 补充 [ADR 0016](0016-mac-client-mode.md) 和 [ADR 0026](0026-android-client.md)
 
