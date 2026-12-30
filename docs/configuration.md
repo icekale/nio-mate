@@ -86,14 +86,14 @@ macOS 默认将配置和数据保存在 `~/Library/Application Support/local.nio
 | `config.env` | 轮询间隔、签到开关和手动填写的接口配置 |
 | `session.enc`、`session.key` | 加密的登录会话和对应的密钥，缺一不可 |
 | `profiles/<账号目录>/` | 账号的签到记录、卡片布局和每辆车各自的数据目录 |
-| `data/` | 数据库 `nio-mate.db`，以及手动配置模式的记录 |
+| `data/` | 数据库 `nio-mate.db`，以及手动配置模式的记录。`trip-answers.db` 是蔚来返回的每段行程的完整内容，几千段约 15 MB，删除后会在后台重新读取，蔚来已经不提供的除外 |
 | `terrain/` | 途经地区的地形数据，每块约 0.7 MB，删除后会重新下载 |
 
 ### 备份与恢复
 
 在 **设置 → 同步与设置 → 本地文件 → 备份与恢复** 导出当前车辆的数据，包括车况、订单、行程、充电、围栏与电价、旅途和车位记录。恢复时，同一条记录以备份为准，备份之后新增的行程和充电会保留；另一辆车的备份会被拒绝。
 
-备份不含登录、Token、配置密钥和车辆照片。需要整机迁移时，先停止服务，再复制整个数据目录和密钥目录，Unraid 见 [`deploy/unraid`](../deploy/unraid/README.md)。
+备份不含登录、Token、配置密钥、车辆照片和 `trip-answers.db`。需要整机迁移时，先停止服务，再复制整个数据目录和密钥目录，Unraid 见 [`deploy/unraid`](../deploy/unraid/README.md)。
 
 ### 手动配置
 

@@ -234,7 +234,8 @@ pub(crate) fn simplified(points: &[(f64, f64)], metres: f64) -> Vec<(f64, f64)> 
 }
 
 impl Store {
-    /// `None` when NIO does not say where the trip went; what was known of it before stays.
+    /// `None` when NIO does not say where the trip went; what was known of it before stays. So do
+    /// the heights as long as the way is the same.
     pub fn save_trip_route(
         &self,
         profile: &str,
@@ -244,7 +245,9 @@ impl Store {
     ) -> Result<()> {
         self.conn.execute(
             "UPDATE trip_energy SET route = CASE WHEN ?4 = 'null'
-               THEN COALESCE(json_insert(route, '$.pace', ''), ?4) ELSE ?4 END
+               THEN COALESCE(json_insert(route, '$.pace', ''), ?4)
+               WHEN route ->> '$.line' = ?4 ->> '$.line' AND json_type(route, '$.heights') = 'text'
+               THEN json_set(?4, '$.heights', route ->> '$.heights') ELSE ?4 END
              WHERE profile = ?1 AND vehicle_id = ?2 AND trip_id = ?3",
             params![
                 profile,
@@ -257,7 +260,7 @@ impl Store {
     }
 
     /// How many trips still have to be opened to learn where they went.
-    pub(crate) fn unmapped_trips(&self, profile: &str, vehicle_id: &str) -> Result<i64> {
+    pub fn unmapped_trips(&self, profile: &str, vehicle_id: &str) -> Result<i64> {
         Ok(self.conn.query_row(
             &format!(
                 "SELECT COUNT(*) FROM trip_energy

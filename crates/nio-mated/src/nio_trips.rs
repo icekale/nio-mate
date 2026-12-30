@@ -8,7 +8,8 @@ use nio_auth::{SavedLogin, SessionMachine};
 use nio_core::{local_day_key, DAY_MS, SHANGHAI_OFFSET_MS};
 use nio_fetch::{SessionClient, Transport};
 use nio_store::swap_readings::{Charge, DayUse, SwapReading};
-use nio_store::trip_energy::{Assisted, Climb, ListedTrip, SpeedUse, TripReading};
+use nio_store::trip_answers::{TripAnswers, WantedTrips};
+use nio_store::trip_energy::{Assisted, Climb, ListedTrip, SpeedUse, TripReading, WantedTrip};
 use nio_store::trip_routes::{Pace, TripRoute};
 use nio_store::Store;
 use serde_json::Value;
@@ -30,6 +31,12 @@ const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 300 });
 const SLOW_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 1000 });
 /// So many questions are asked slowly then.
 const SLOW_FOR: usize = 300;
+/// Raise this when `energy_of` or `route_of` take more from an answer: the answers that are kept are
+/// gone through again then, and NIO is not asked.
+const VERSION: i64 = 1;
+/// So many answers that only have to be kept are asked for in a round, and the next one waits: years
+/// of trips take some hours, and nothing on the pages is missing meanwhile.
+const KEEP_PER_ROUND: usize = 30;
 /// A round takes about half a minute, then new orders get their turn; years of trips take many rounds.
 const MAX_PER_ROUND: usize = 60;
 const MINUTE_MS: i64 = 60_000;
@@ -51,6 +58,8 @@ pub(crate) enum Next {
     Now,
     /// The connection broke off on the way, or the questions came too fast.
     Soon,
+    /// All that the pages show has been read, but not all answers are kept yet.
+    Slowly,
     /// Everything has been read, or nothing could be.
     Later,
 }
@@ -77,6 +86,8 @@ pub(crate) async fn read_trips(
     let nio = login.brand == nio_auth::Brand::Nio;
     let mut machine = SessionMachine::new();
     machine.restore(Some(login.clone()), now);
+    let kept = TripAnswers::beside(store);
+    let kept = kept.map_err(|err| eprintln!("[nio-mated] 行程原始记录打不开，这次不保存: {err}"));
     let mut reader = Reader {
         client: SessionClient {
             machine: &mut machine,
@@ -84,6 +95,7 @@ pub(crate) async fn read_trips(
             now_ms: now,
         },
         store,
+        kept: kept.ok(),
         profile: &profile,
         now,
         user: login.user_id,
@@ -116,7 +128,10 @@ pub(crate) async fn read_trips(
             crate::assisted_driving::read_use(&mut reader, store, &profile, car, now).await;
         }
     }
-    open_trips(&mut reader, store, &profile, &shown, now).await;
+    let unkept = match open_trips(&mut reader, store, &profile, &shown, now).await {
+        Some(unkept) => keep_answers(&mut reader, unkept).await,
+        None => false,
+    };
     let mut more = false;
     if let Some(dir) = terrain {
         let terrain = Terrain::new(transport, dir);
@@ -133,6 +148,7 @@ pub(crate) async fn read_trips(
         Reader { left: 0, .. } => Next::Now,
         Reader { broke: true, .. } if reader.answers > 0 => Next::Soon,
         _ if more => Next::Now,
+        _ if unkept => Next::Slowly,
         _ => Next::Later,
     }
 }
@@ -178,19 +194,19 @@ async fn read_lists<T: Transport>(
     }
 }
 
+/// Gives back the trips whose answer only has to be kept, `None` when NIO is not to be asked now.
 async fn open_trips<T: Transport>(
     reader: &mut Reader<'_, T>,
     store: &Store,
     profile: &str,
     cars: &[&str],
     now: i64,
-) {
-    let mut wanted = Vec::new();
+) -> Option<Vec<(String, WantedTrip)>> {
+    let (mut wanted, mut unkept) = (Vec::new(), Vec::new());
     for car in cars {
-        let Ok(trips) = store.unread_trips(profile, car, now) else {
-            return;
-        };
-        wanted.extend(trips.into_iter().map(|trip| (*car, trip)));
+        let trips = reader.wanted(car).ok()?;
+        wanted.extend(trips.now.into_iter().map(|trip| (*car, trip)));
+        unkept.extend(trips.later.into_iter().map(|trip| (car.to_string(), trip)));
     }
     wanted.sort_by_key(|(_, trip)| (!trip.first, std::cmp::Reverse(trip.start_at)));
     let (mut opened, mut refused) = (false, Vec::new());
@@ -201,7 +217,7 @@ async fn open_trips<T: Transport>(
         }
         match found {
             Ok(()) => {}
-            Err(Stop::Later) => return,
+            Err(Stop::Later) => return None,
             Err(Stop::Refused) => {
                 refused.push((*car, trip));
                 if refused.len() == MAX_REFUSED {
@@ -213,13 +229,13 @@ async fn open_trips<T: Transport>(
         opened = true;
         // The others open, so it was up to these trips.
         for (car, trip) in refused.drain(..) {
-            let _ = store.save_trip_reading(profile, car, &trip.id, None, now);
+            reader.save_refused(car, &trip.id);
         }
     }
     let failing = refused.len() == MAX_REFUSED;
     for (car, trip) in refused {
         if opened {
-            let _ = store.save_trip_reading(profile, car, &trip.id, None, now);
+            reader.save_refused(car, &trip.id);
         }
         if failing || !opened {
             let _ = store.save_swaps_refused(profile, car, now);
@@ -230,6 +246,35 @@ async fn open_trips<T: Transport>(
             let _ = store.save_imported(profile, car, now);
         }
     }
+    (!failing).then_some(unkept)
+}
+
+/// Asks for a few answers only to keep them, the oldest first. A trip that NIO does not open is no
+/// reason to leave the car alone: nothing on the pages waits for it. `true` when there are more.
+async fn keep_answers<T: Transport>(
+    reader: &mut Reader<'_, T>,
+    mut unkept: Vec<(String, WantedTrip)>,
+) -> bool {
+    unkept.sort_by_key(|(_, trip)| trip.start_at);
+    let mut refused = 0;
+    for (car, trip) in unkept.iter().take(KEEP_PER_ROUND) {
+        let found = reader.open(car, &trip.id).await.map(drop);
+        let Some(kept) = &reader.kept else {
+            return false;
+        };
+        match found {
+            Ok(()) => refused = 0,
+            Err(Stop::Later) => return false,
+            Err(Stop::Refused) => {
+                let _ = kept.save_refused(reader.profile, car, &trip.id, reader.now);
+                refused += 1;
+            }
+        }
+        if refused == MAX_REFUSED {
+            return false;
+        }
+    }
+    unkept.len() > KEEP_PER_ROUND
 }
 
 /// A stretch this long evens out one push of the pedal and the braking after it.
@@ -525,6 +570,8 @@ fn road_heights(steps: &[Step]) -> Vec<f64> {
 pub(crate) struct Reader<'a, T: Transport> {
     client: SessionClient<'a, T>,
     store: &'a Store,
+    /// `None` when that database cannot be used: the trips are read all the same.
+    kept: Option<TripAnswers>,
     profile: &'a str,
     now: i64,
     user: String,
@@ -656,18 +703,66 @@ impl<T: Transport> Reader<'_, T> {
         Ok(trips)
     }
 
-    /// One trip; what was measured on it is kept.
+    fn wanted(&self, car: &str) -> nio_store::Result<WantedTrips> {
+        let (store, profile, now) = (self.store, self.profile, self.now);
+        match &self.kept {
+            Some(kept) => kept.wanted(store, profile, car, VERSION, now),
+            None => Ok(WantedTrips {
+                now: store.unread_trips(profile, car, now)?,
+                later: Vec::new(),
+            }),
+        }
+    }
+
+    /// One trip, from what is kept or from NIO; what was measured on it is saved.
     pub(crate) async fn open(&mut self, car: &str, id: &str) -> Result<Option<Value>, Stop> {
-        let path = format!("{car}/journey_merge/{id}");
-        let found = self.get(&path, None).await?;
-        let reading = found.as_ref().map(energy_of);
-        let (store, now) = (self.store, self.now);
-        let saved = store.save_trip_reading(self.profile, car, id, reading.as_ref(), now);
-        saved.map_err(|_| Stop::Later)?;
+        if self.cancel.load(Ordering::Relaxed) {
+            return Err(Stop::Later);
+        }
+        let later = |_| Stop::Later;
+        let (store, profile, now) = (self.store, self.profile, self.now);
+        let known = store.trip_end(profile, car, id).map_err(later)?;
+        let (end_at, mapped) = known.unwrap_or_default();
+        let kept = self.kept.as_ref();
+        let kept = kept.and_then(|kept| kept.answer(profile, car, id, end_at, now).ok().flatten());
+        let asked = kept.is_none();
+        let found = match kept {
+            None => {
+                let path = format!("{car}/journey_merge/{id}");
+                self.get(&path, None).await?
+            }
+            kept => kept,
+        };
         let route = found.as_ref().and_then(route_of);
-        let saved = store.save_trip_route(self.profile, car, id, route.as_ref());
-        saved.map_err(|_| Stop::Later)?;
+        // NIO leaves out the track now and then: that is no reason to forget it.
+        if found.is_none() || route.is_some() || !mapped {
+            let reading = found.as_ref().map(energy_of);
+            let saved = store.save_trip_reading(profile, car, id, reading.as_ref(), now);
+            saved.map_err(later)?;
+            let saved = store.save_trip_route(profile, car, id, route.as_ref());
+            saved.map_err(later)?;
+        }
+        if let Some(kept) = &self.kept {
+            let (answer, track) = (found.as_ref(), route.is_some());
+            let saved = match asked {
+                true => kept.save(profile, car, id, end_at, answer, track, VERSION, now),
+                false => kept.save_version(profile, car, id, VERSION),
+            };
+            if let Err(err) = saved {
+                eprintln!("[nio-mated] 行程原始记录保存失败: {err}");
+                self.kept = None;
+            }
+        }
         Ok(found)
+    }
+
+    /// NIO opens other trips, but not this one.
+    fn save_refused(&self, car: &str, id: &str) {
+        let (store, profile, now) = (self.store, self.profile, self.now);
+        let _ = store.save_trip_reading(profile, car, id, None, now);
+        if let Some(kept) = &self.kept {
+            let _ = kept.save_refused(profile, car, id, now);
+        }
     }
 
     async fn swap(&mut self, car: &str, start_at: i64) -> Result<Option<SwapReading>, Stop> {
@@ -1296,6 +1391,95 @@ mod tests {
         assert!(way.iter().all(|point| point.height.is_some()));
         let drive = store.list_drives("p", "a", None).unwrap().remove(0);
         assert_eq!(store.track_of_drive("p", "a", &drive).unwrap(), way);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Two trips of a day. Those in `.0` come without a track, `.1` counts how many were opened.
+    struct Forgetful(std::sync::Mutex<Vec<&'static str>>, AtomicUsize);
+
+    impl Transport for Forgetful {
+        async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+            let what = request.url.path().rsplit('/').next().unwrap().to_string();
+            let data = match what.as_str() {
+                "month_journeys" if request.url.query().unwrap().contains("month=2026-12") => {
+                    let trip = |id: &str, from: i64| json!({"journey_id": id, "start_time": from, "end_time": from + 600, "trip_odometer": 9.0});
+                    json!({"detail": [trip("one", LONG_S), trip("two", LONG_S + 3600)]})
+                }
+                "one" | "two" => {
+                    let bare = self.0.lock().unwrap().contains(&what.as_str());
+                    self.1.fetch_add(1, Ordering::Relaxed);
+                    let point = |i: i64| json!({"timestamp": LONG_S + i * 10, "speed": 54.0, "power_consumption": 9, "latitude": 31.2 + i as f64 * 0.001, "longitude": 121.5});
+                    let points = if bare { 0 } else { 60 };
+                    json!({"trip_eng": 1.5, "a_new_field": 7, "track": (0..points).map(point).collect::<Vec<_>>()})
+                }
+                _ => return refused("invalid_param"),
+            };
+            let body = json!({"result_code": "success", "data": data});
+            Ok(HttpResponse {
+                status: 200,
+                body: body.to_string().into_bytes(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_is_kept_whole_and_nio_is_not_asked_again() {
+        let dir = std::env::temp_dir().join(format!("nio-answers-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let login: SavedLogin = serde_json::from_value(json!({
+            "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
+        }))
+        .unwrap();
+        let nio = Forgetful(vec!["two"].into(), 0.into());
+        let (slow, cancel) = (AtomicUsize::new(usize::MAX), AtomicBool::new(false));
+        let cars = ["a".to_string()];
+        let read = async |at: i64| {
+            let before = nio.1.load(Ordering::Relaxed);
+            let login = login.clone();
+            read_trips(&nio, &store, login, &cars, None, &slow, &cancel, at).await;
+            nio.1.load(Ordering::Relaxed) - before
+        };
+        let points = |id: &str| {
+            let way = store.earlier_positions("p", "a", id).unwrap().unwrap();
+            way.iter().filter(|point| point.speed.is_some()).count()
+        };
+        let now = (LONG_S + 3 * DAY_S) * 1000;
+        assert_eq!(read(now).await, 2);
+        assert_eq!((points("nio-one"), points("nio-two")), (60, 0));
+        let kept = TripAnswers::beside(&store).unwrap();
+        let end = (LONG_S + 600) * 1000;
+        let answer = kept.answer("p", "a", "one", end, now).unwrap().unwrap();
+        assert_eq!(
+            (&answer["a_new_field"], &answer["track"][59]["speed"]),
+            (&json!(7), &json!(54.0))
+        );
+
+        // The app was updated and wants more of each trip than is in the tables.
+        let forget = "UPDATE trip_energy SET route = json_remove(route, '$.pace')";
+        store.connection().execute(forget, []).unwrap();
+        assert_eq!(read(now + MINUTE_MS).await, 0, "from what is kept");
+        assert_eq!(points("nio-one"), 60);
+
+        // NIO forgot the track of the second trip, and has it a day later. It loses that of the
+        // first one, which changes nothing here.
+        *nio.0.lock().unwrap() = vec!["one"];
+        assert_eq!(read(now + DAY_MS).await, 1);
+        assert_eq!((points("nio-one"), points("nio-two")), (60, 60));
+        assert_eq!(read(now + 2 * DAY_MS).await, 0);
+
+        // From before answers were kept: asked for once more, and what is shown stays.
+        drop(kept);
+        for file in [
+            "trip-answers.db",
+            "trip-answers.db-wal",
+            "trip-answers.db-shm",
+        ] {
+            let _ = std::fs::remove_file(dir.join(file));
+        }
+        for (day, asked) in [(3, 2), (4, 1), (5, 1), (6, 0)] {
+            assert_eq!(read(now + day * DAY_MS).await, asked, "day {day}");
+            assert_eq!((points("nio-one"), points("nio-two")), (60, 60));
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
