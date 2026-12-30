@@ -90,6 +90,7 @@ pub mod swap_readings;
 pub mod temperature;
 mod tracks;
 pub mod trip_energy;
+pub mod trip_routes;
 pub mod tyre;
 pub use activity::{AnalyticsSummary, CheckinHistoryRecord};
 pub use energy::{
@@ -198,10 +199,18 @@ fn migrate(conn: &Connection) -> Result<()> {
     for (table, column, kind) in [
         ("geofence_rules", "notify", "INTEGER NOT NULL DEFAULT 0"),
         ("positions", "details", "TEXT"),
+        ("trip_energy", "route", "TEXT"),
     ] {
         let known = "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2";
-        if conn.query_row(known, [table, column], |row| row.get::<_, i64>(0))? == 0 {
-            conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
+        let missing =
+            || conn.query_row(known, [table, column], |row| Ok(row.get::<_, i64>(0)? == 0));
+        if missing()? {
+            let added =
+                conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"));
+            // Another process may have been faster.
+            if added.is_err() && missing()? {
+                added?;
+            }
         }
     }
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;

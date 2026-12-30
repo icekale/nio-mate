@@ -1,16 +1,18 @@
 //! The trips NIO recorded, with when and how far; they reach back to before this app was installed.
 //! What NIO measured on one of them: the energy it took, what the battery held before and after, how
 //! much came back while braking, and how the consumption followed the speed. With how much the trip
-//! climbed, worked out from the land. Where the car went is not kept.
+//! climbed, worked out from the land. Where the car went is in `trip_routes`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use nio_core::energy::round2;
 use nio_core::{local_day_key, shift_month, DAY_MS, SHANGHAI_OFFSET_MS};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::statistics::month_sql;
 use crate::swap_readings::Charge;
+use crate::trip_routes::{TripRoute, UNMAPPED};
 use crate::{Result, Store};
 
 const DOCUMENT: &str = "trip_months";
@@ -62,6 +64,9 @@ pub struct TripReading {
     pub end: Option<Charge>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub climb: Option<Climb>,
+    /// In km when the trip began.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub odometer: Option<f64>,
 }
 
 /// In metres.
@@ -78,7 +83,8 @@ pub struct Climb {
 pub struct WantedTrip {
     pub id: String,
     pub start_at: i64,
-    pub energy: bool,
+    /// Never read, or before everything that is kept today.
+    pub unread: bool,
     pub climb: bool,
     /// One of the recent trips, or near a software update: these are compared on the pages, so they
     /// go before the many others.
@@ -116,6 +122,21 @@ pub struct EarlierDrive {
     pub energy_kwh: Option<f64>,
     pub start_soc: Option<f64>,
     pub end_soc: Option<f64>,
+    pub start_mileage: Option<f64>,
+    pub end_mileage: Option<f64>,
+    /// Only for the trips with a route.
+    pub start_lat: Option<f64>,
+    pub start_lng: Option<f64>,
+    pub end_lat: Option<f64>,
+    pub end_lng: Option<f64>,
+    /// As NIO names the places.
+    pub start_address: Option<String>,
+    pub end_address: Option<String>,
+    /// These four are filled in by `labelled_earlier_drives`.
+    pub start_place: Option<String>,
+    pub end_place: Option<String>,
+    pub category: Option<String>,
+    pub category_source: Option<&'static str>,
     pub measured: Option<TripEnergy>,
     /// Always true; tells it from a recorded drive.
     pub from_nio: bool,
@@ -355,7 +376,7 @@ impl Store {
         let failed_at = self.trip_months(profile, vehicle_id)?.terrain_failed_at;
         let climb = climb && failed_at.is_none_or(|at| now - at >= TERRAIN_AGAIN_MS);
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT trip_id, start_at, distance_km >= ?3, {UNREAD} AS energy,
+            "SELECT trip_id, start_at, distance_km >= ?3, ({UNREAD} OR {UNMAPPED}) AS unread,
                     ?4 AND json_type(reading, '$.climb') IS NULL
                     AND (read_at IS NULL OR reading IS NOT NULL)
                     AND EXISTS (
@@ -367,7 +388,7 @@ impl Store {
                         AND ABS(drives.end_at - trip_energy.end_at) <= ?5
                     ) AS climb
              FROM trip_energy
-             WHERE profile = ?1 AND vehicle_id = ?2 AND (energy OR climb)
+             WHERE profile = ?1 AND vehicle_id = ?2 AND (unread OR climb)
              ORDER BY start_at DESC"
         ))?;
         let wanted = params![profile, vehicle_id, MIN_KM, climb, NEAR_MS];
@@ -377,13 +398,13 @@ impl Store {
             Ok(WantedTrip {
                 id: row.get(0)?,
                 start_at,
-                energy: row.get(3)?,
+                unread: row.get(3)?,
                 climb: first && row.get(4)?,
                 first,
             })
         })?;
         let mut trips = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        trips.retain(|trip| trip.energy || trip.climb);
+        trips.retain(|trip| trip.unread || trip.climb);
         Ok(trips)
     }
 
@@ -478,7 +499,9 @@ impl Store {
     ) -> Result<()> {
         let text = reading.and_then(|reading| serde_json::to_string(reading).ok());
         self.conn.execute(
-            "UPDATE trip_energy SET read_at = ?5, reading = CASE
+            "UPDATE trip_energy SET read_at = ?5,
+               route = CASE WHEN ?4 IS NULL THEN COALESCE(route, 'null') ELSE route END,
+               reading = CASE
                WHEN ?4 IS NULL THEN json_insert(reading, '$.start', NULL, '$.climb', NULL)
                WHEN json_type(reading, '$.climb') IS NULL THEN ?4
                ELSE json_set(?4, '$.climb', json(reading -> '$.climb')) END
@@ -525,7 +548,8 @@ impl Store {
     /// not move between the drives before and after, one of them has the distance already.
     pub fn earlier_drives(&self, profile: &str, vehicle_id: &str) -> Result<Vec<EarlierDrive>> {
         let mut stmt = self.conn.prepare(
-            "SELECT trip_id, start_at, end_at, distance_km, reading FROM trip_energy AS trip
+            "SELECT trip_id, start_at, end_at, distance_km, reading, json_remove(route, '$.line')
+             FROM trip_energy AS trip
              WHERE profile = ?1 AND vehicle_id = ?2 AND distance_km > 0 AND NOT EXISTS (
                SELECT 1 FROM drives
                WHERE drives.profile = trip.profile AND drives.vehicle_id = trip.vehicle_id
@@ -542,11 +566,19 @@ impl Store {
         )?;
         let rows = stmt.query_map(params![profile, vehicle_id, DAY_MS], |row| {
             let (start_at, end_at): (i64, i64) = (row.get(1)?, row.get(2)?);
-            let distance_km = row.get(3)?;
+            let distance_km: f64 = row.get(3)?;
             let reading = row.get::<_, Option<String>>(4)?;
+            let route = row.get::<_, Option<String>>(5)?;
+            let route =
+                route.and_then(|text| serde_json::from_str::<Option<TripRoute>>(&text).ok());
+            let route = route.flatten();
+            let place = |pick: fn(&TripRoute) -> (f64, f64)| route.as_ref().map(pick).unzip();
+            let (start_lat, start_lng) = place(|route| route.start);
+            let (end_lat, end_lng) = place(|route| route.end);
             let reading = reading.and_then(|text| serde_json::from_str::<TripReading>(&text).ok());
             let soc = |pick: fn(&TripReading) -> Option<Charge>| Some(pick(reading.as_ref()?)?.soc);
             let (start_soc, end_soc) = (soc(|trip| trip.start), soc(|trip| trip.end));
+            let start_mileage = reading.as_ref().and_then(|reading| reading.odometer);
             let measured = reading
                 .filter(|reading| reading.kwh > 0.0)
                 .map(|reading| TripEnergy {
@@ -567,6 +599,18 @@ impl Store {
                 energy_kwh: measured.as_ref().map(|trip| trip.reading.kwh),
                 start_soc,
                 end_soc,
+                start_mileage,
+                end_mileage: start_mileage.map(|from| round2(from + distance_km)),
+                start_lat,
+                start_lng,
+                end_lat,
+                end_lng,
+                start_address: route.as_ref().and_then(|route| route.from.clone()),
+                end_address: route.and_then(|route| route.to),
+                start_place: None,
+                end_place: None,
+                category: None,
+                category_source: None,
                 measured,
                 from_nio: true,
             })

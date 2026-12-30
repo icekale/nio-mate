@@ -1,14 +1,15 @@
 import { speedBands, type TripEnergies } from "../../apps/web/modules/core.js";
-import { batteryChange, chargeHabits, dwellAdvice, getJson, rangeAt, realRange, standingLoss, type BatteryHistory } from "../lib/battery";
+import { batteryChange, chargeHabits, dwellAdvice, getJson, rangeAt, rangeBand, realRange, seasonRanges, standingLoss, type BatteryHistory } from "../lib/battery";
 import { mapCoordsFromGcj02 } from "../lib/gcj02";
 import { reachablePlaces, type PlaceHistory } from "../lib/places";
 import { fetchVehicleData } from "../lib/storage";
-import { fetchEnergySessions, type DriveRecord } from "../lib/timeline";
+import { fetchEarlierDrives, fetchEnergySessions, type DriveRecord } from "../lib/timeline";
 import { shanghaiToday } from "../lib/usage";
 import { extractVehicleStatus, isValidGps } from "../lib/vehicle";
 import { Bars, HourChart, LineChart, useLoaded } from "./SimpleCharts";
 
-const RECENT = 90 * 86_400_000;
+/** 用真实行程验证过：近 30 天的中位数最接近下一次行程，时间越长越受换季影响 */
+const RECENT_DAYS = 30;
 const SHOWN_PLACES = 8;
 const number = (value: number, digits = 0) => value.toLocaleString("zh-CN", { maximumFractionDigits: digits });
 const km = (value: number) => `${number(value)} km`;
@@ -17,9 +18,10 @@ const dayName = (day: string) => `${monthName(day)} ${Number(day.slice(8))} 日`
 const percent = (value: number | null) => value === null ? "—" : `${number(value)}%`;
 
 async function load() {
-  const [battery, drives, sessions, vehicle, settings, places, energy] = await Promise.all([
+  const [battery, drives, earlier, sessions, vehicle, settings, places, energy] = await Promise.all([
     getJson<BatteryHistory>("/api/battery", "battery"),
     getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"),
+    fetchEarlierDrives(),
     fetchEnergySessions(),
     fetchVehicleData(),
     getJson<{ lfpBattery: boolean }>("/api/car-settings", "settings"),
@@ -27,7 +29,7 @@ async function load() {
     // 连接的服务器版本较旧时没有
     getJson<TripEnergies>("/api/trip-energy", "energy").catch(() => null),
   ]);
-  return { battery, drives, sessions, speeds: speedBands(energy?.trips ?? []), lfp: settings.lfpBattery, places, status: vehicle && extractVehicleStatus(vehicle) };
+  return { battery, drives: [...drives, ...earlier], sessions, speeds: speedBands(energy?.trips ?? []), lfp: settings.lfpBattery, places, status: vehicle && extractVehicleStatus(vehicle) };
 }
 
 export function BatteryPage({ stamp }: { stamp: unknown }) {
@@ -35,11 +37,14 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
   if (error) return <p className="problem" role="alert">{error}</p>;
   if (!data) return <p className="muted" role="status">正在读取…</p>;
   const { battery, drives, sessions, places, status, speeds } = data;
-  const range = realRange(drives.filter(drive => drive.startAt >= Date.now() - RECENT));
+  const now = Date.now();
+  const range = realRange(drives.filter(drive => drive.startAt >= now - RECENT_DAYS * 86_400_000));
+  const seasons = seasonRanges(drives, now);
   const soc = status?.soc_status?.soc;
   const temperature = status?.hvac_status?.outside_temperature;
   const reported = status?.soc_status?.remaining_range;
   const full = range && rangeAt(range, temperature);
+  const band = range && rangeBand(range, temperature);
   // 行程还不够推算时，用车辆自己显示的实际续航
   const shown = status?.soc_status?.remaining_actual_range;
   const fullKm = full || (soc && shown ? shown / soc * 100 : null);
@@ -60,7 +65,7 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
       <h2>真实续航</h2>
       {range && full ? <>
         <dl className="stat-tiles plain">
-          <div><dt>满电可行驶</dt><dd>{km(full)}</dd><dd className="stat-note">按近 90 天 {range.samples} 次行程{temperature != null ? `、当前 ${number(temperature)} °C ` : " "}推算</dd></div>
+          <div><dt>满电可行驶</dt><dd>{km(full)}</dd><dd className="stat-note">按近 {RECENT_DAYS} 天{band ? `车外 ${band.from} ~ ${band.from + 5} °C 的 ${band.samples}` : ` ${range.samples}`} 次行程推算</dd></div>
           {soc != null && <div><dt>当前 {number(soc)}% 可行驶</dt><dd>{km(full * soc / 100)}</dd>
             {reported != null && reported > 0 && <dd className="stat-note">车辆显示 {km(reported)}，达成率 {number(full * soc / reported)}%</dd>}</div>}
         </dl>
@@ -69,12 +74,17 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
             label: `${row.from} ~ ${row.from + 5} °C`, value: `${km(row.full)} · ${row.samples} 次`,
             share: row.full / Math.max(...range.temperatures.map(other => other.full)),
           }))} /></>}
-      </> : <p className="empty-state">至少需要 3 次超过 10 km 的行程才能推算。继续开车后会自动出现。</p>}
+        {seasons.length > 1 && <><h3>不同季节的满电续航</h3>
+          <Bars rows={seasons.map(row => ({
+            label: row.name, value: `${km(row.full)} · ${row.samples} 次`, share: row.full / Math.max(...seasons.map(other => other.full)),
+          }))} />
+          <p className="stat-note">近一年 10 km 以上的行程，取中位数；冬天指 12 月到 2 月。换过容量不同的电池时，几个季节不能直接比。</p></>}
+      </> : <p className="empty-state">近 {RECENT_DAYS} 天至少需要 3 次超过 10 km 的行程才能推算。继续开车后会自动出现。</p>}
     </section>
     <div className="stat-charts">
       {reach.length > 0 && <section className="stat-chart">
         <h2>到常去地点</h2>
-        <p className="stat-note">从现在的位置出发，按{full ? "近 90 天行程推算的真实续航" : "车辆显示的实际续航"}（满电 {km(fullKm!)}）估算。</p>
+        <p className="stat-note">从现在的位置出发，按{full ? `近 ${RECENT_DAYS} 天行程推算的真实续航` : "车辆显示的实际续航"}（满电 {km(fullKm!)}）估算。</p>
         <ol className="route-list">{reach.map(({ place, km: distance, measured, oneWay, roundTrip }) => <li key={`${place.lat},${place.lng}`}>
           <span>{place.name ?? place.address ?? "未命名地点"}</span>
           <small>{measured ? "" : "约 "}{km(distance)}{measured ? "" : "（按直线估算）"} · {oneWay < 0 ? "电量不够到达" : `单程剩 ${Math.round(oneWay)}% · 往返${roundTrip < 0 ? "电量不够" : `剩 ${Math.round(roundTrip)}%`}`}</small></li>)}</ol>

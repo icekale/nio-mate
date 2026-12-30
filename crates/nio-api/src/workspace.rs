@@ -438,6 +438,17 @@ impl StoreWorkspace {
                 let Some(id) = decode_path_id(rest) else {
                     return json_response(400, json!({"ok": false, "error": "请求路径无效"}));
                 };
+                if id.starts_with("nio-") {
+                    return match store.earlier_positions(profile, vehicle, &id) {
+                        Ok(Some(positions)) => {
+                            json_response(200, json!({"ok": true, "positions": positions}))
+                        }
+                        Ok(None) => not_found(),
+                        Err(err) => {
+                            json_response(500, json!({"ok": false, "error": err.to_string()}))
+                        }
+                    };
+                }
                 return match store.get_drive_detail(profile, vehicle, &id) {
                     Ok(Some(detail)) => {
                         let (from, to) = (detail.drive.start_at, detail.drive.end_at);
@@ -516,7 +527,7 @@ impl StoreWorkspace {
             if method != "GET" {
                 return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
             }
-            return match store.earlier_drives(profile, vehicle) {
+            return match store.labelled_earlier_drives(profile, vehicle) {
                 Ok(drives) => json_response(200, json!({"ok": true, "drives": drives})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };

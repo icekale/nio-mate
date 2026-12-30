@@ -1529,7 +1529,7 @@ async function renderDrivesPage(ctx, reset) {
     statusLine('正在加载详情…'));
 
   let drives = [];
-  // 本应用没有记录到、来自蔚来的行程：没有地点、电量和轨迹，不能分类、合并和导出 GPX
+  // 本应用没有记录到、来自蔚来的行程：按规则分类，不能手动分类和合并；路线还没有读到时没有地点
   let earlier = [];
   const categoryList = make('datalist', { id: 'drive-categories' });
   const categorySelect = make('select', { name: 'category' });
@@ -1609,8 +1609,7 @@ async function renderDrivesPage(ctx, reset) {
   });
 
   function filteredDrives() {
-    const all = drivesUi.category === 'all' ? [...drives, ...earlier].sort((a, b) => b.startAt - a.startAt) : drives;
-    return all.filter(drive => (drivesUi.category === 'all' || (drive.category || '') === drivesUi.category)
+    return [...drives, ...earlier].sort((a, b) => b.startAt - a.startAt).filter(drive => (drivesUi.category === 'all' || (drive.category || '') === drivesUi.category)
       && (!drivesUi.from || day(drive.startAt) >= drivesUi.from) && (!drivesUi.to || day(drive.startAt) <= drivesUi.to));
   }
   for (const [input, key] of [[categorySelect, 'category'], [fromInput, 'from'], [toInput, 'to']]) {
@@ -1646,11 +1645,11 @@ async function renderDrivesPage(ctx, reset) {
       type: 'button', class: 'record-row drive-row', 'aria-pressed': String(chosen ? chosen.has(drive.id) : drive.id === drivesUi.selectedId),
       dataset: { id: drive.id },
     },
-      make('span', { class: 'record-leading' }, chosen ? make('i', { class: 'choose-box', 'aria-hidden': 'true' }) : null, drive.fromNio ? badge('蔚来', 'neutral') : badge(drive.category || '行程', drive.category ? 'kind-charge' : 'neutral')),
+      make('span', { class: 'record-leading' }, chosen ? make('i', { class: 'choose-box', 'aria-hidden': 'true' }) : null, badge(drive.category || (drive.fromNio ? '蔚来' : '行程'), drive.category ? 'kind-charge' : 'neutral')),
       make('span', { class: 'record-main' },
         make('strong', { class: 'record-title', text: formatDateTime(drive.startAt) }),
         // 坐标只在两端都没有名称时显示，完整坐标在详情里
-        drive.fromNio ? null : make('span', { class: 'record-meta', text: placeOf(drive, 'start') || placeOf(drive, 'end')
+        drive.fromNio && finiteNumber(drive.endLat) === null ? null : make('span', { class: 'record-meta', text: placeOf(drive, 'start') || placeOf(drive, 'end')
           ? (placeOf(drive, 'start') || '其他地点') + ' → ' + (placeOf(drive, 'end') || '其他地点')
           : formatCoord(drive.startLat, drive.startLng) + ' → ' + formatCoord(drive.endLat, drive.endLng) }),
         drive.note ? make('span', { class: 'record-meta', text: drive.note }) : null,
@@ -1738,29 +1737,8 @@ async function renderDrivesPage(ctx, reset) {
         make('small', { text: formatDurationMin(Math.max(1, Math.round(row.minutes))) }))))) : null;
   }
 
-  /** 来自蔚来的行程只有时间、里程和一部分耗电 */
-  function renderEarlierDetail(drive) {
-    const used = consumption(drive);
-    detailEl.append(
-      make('div', { class: 'detail-head' }, make('div', {},
-        make('h3', { text: '行程详情' }),
-        make('p', { class: 'panel-sub', text: formatDateTime(drive.startAt) + ' – ' + formatDateTime(drive.endAt) }))),
-      make('div', { class: 'metric-grid' },
-        [['距离', formatNumber(drive.distanceKm, 1) + ' km'], ['时长', formatDurationMin(drive.durationMin)],
-          ['平均速度', formatNumber(drive.distanceKm / drive.durationMin * 60, 0) + ' km/h'],
-          ['百公里电耗', used === null ? '—' : formatNumber(used, 1) + ' kWh']]
-          .map(([label, text]) => make('div', { class: 'metric' }, make('span', { class: 'metric-label', text: label }), make('strong', { text })))),
-      make('p', { class: 'status-line', text: '这次行程来自蔚来的记录，本应用当时没有记录到。没有保存地点和轨迹，也不能分类和合并。' }));
-    const rows = [...(finiteNumber(drive.startSoc) === null || finiteNumber(drive.endSoc) === null ? [] : [['电量变化', formatSocPair(drive.startSoc, drive.endSoc)]]),
-      ...measuredRows(drive.measured)];
-    if (rows.length) detailEl.append(make('h4', { text: '行程信息' }), makeKv(rows));
-  }
-
-  function renderDriveDetail(drive, positions) {
-    clearNode(detailEl);
-    delete detailEl.dataset.error;
-    const validPositions = validPositionsOf(positions);
-
+  /** 路线图，以及沿途的速度和电量 */
+  function routeOf(drive, validPositions) {
     const mapSection = make('div', { class: 'drive-map-section' });
     if (validPositions.length >= 2) {
       mapSection.append(make('h4', { text: '路线轨迹' }));
@@ -1795,7 +1773,46 @@ async function renderDrivesPage(ctx, reset) {
         ...span, samples: validPositions, valueOf: sample => sample.soc, className: 'chart-soc', ariaLabel: '电量曲线，单位百分比', yMaxOverride: 100,
       }), '车辆上报的剩余电量，单位 %。');
     }
-    const insights = driveInsights(drive, drives);
+    return { mapSection, curves };
+  }
+
+  /** 来自蔚来的行程 */
+  function renderEarlierDetail(drive, positions) {
+    const used = consumption(drive);
+    const validPositions = validPositionsOf(positions);
+    clearNode(detailEl);
+    detailEl.append(
+      make('div', { class: 'detail-head' }, make('div', {},
+        make('h3', { text: '行程详情' }),
+        make('p', { class: 'panel-sub', text: formatDateTime(drive.startAt) + ' – ' + formatDateTime(drive.endAt) })),
+        validPositions.length ? make('div', { class: 'detail-actions' }, make('button', { type: 'button', class: 'btn', text: '导出 GPX', title: '文件包含准确的位置和时间', on: { click: () => {
+          saveGpx([{ drive, positions }]);
+          showMessage(noticeEl, '已导出 GPX，文件包含准确的位置和时间');
+        } } })) : null),
+      make('div', { class: 'metric-grid' },
+        [['距离', formatNumber(drive.distanceKm, 1) + ' km'], ['时长', formatDurationMin(drive.durationMin)],
+          ['平均速度', formatNumber(drive.distanceKm / drive.durationMin * 60, 0) + ' km/h'],
+          ['百公里电耗', used === null ? '—' : formatNumber(used, 1) + ' kWh']]
+          .map(([label, text]) => make('div', { class: 'metric' }, make('span', { class: 'metric-label', text: label }), make('strong', { text })))),
+      make('p', { class: 'status-line', text: '这次行程来自蔚来的记录，本应用当时没有记录到。'
+        + (validPositions.length ? '分类按规则自动得出，不能手动修改。' : positions ? '蔚来没有这次行程的路线。' : '路线还没有读到。') }));
+    if (validPositions.length) {
+      const { mapSection, curves } = routeOf(drive, validPositions);
+      detailEl.append(...[mapSection, curves, renderSameRoute(drive)].filter(Boolean));
+    }
+    const rows = [...(placeOf(drive, 'start') || placeOf(drive, 'end') ? [['起点', placeOf(drive, 'start') || '—'], ['终点', placeOf(drive, 'end') || '—']] : []),
+      ...(drive.category ? [['分类', drive.category]] : []),
+      ...(finiteNumber(drive.startSoc) === null || finiteNumber(drive.endSoc) === null ? [] : [['电量变化', formatSocPair(drive.startSoc, drive.endSoc)]]),
+      ...measuredRows(drive.measured)];
+    if (rows.length) detailEl.append(make('h4', { text: '行程信息' }), makeKv(rows));
+  }
+
+  function renderDriveDetail(drive, positions) {
+    clearNode(detailEl);
+    delete detailEl.dataset.error;
+    const validPositions = validPositionsOf(positions);
+    const { mapSection, curves } = routeOf(drive, validPositions);
+    const insights = driveInsights(drive, [...drives, ...earlier]);
     const used = consumption(drive);
 
     // 没有内容的部分是 null，直接 append 会显示成文字
@@ -1863,7 +1880,7 @@ async function renderDrivesPage(ctx, reset) {
 
   /** 同一条路线的每一次，与正在看的这次放在一起比 */
   function renderSameRoute(drive) {
-    const others = drives.filter(other => other.id !== drive.id && sameRoute(drive, other));
+    const others = [...drives, ...earlier].filter(other => other.id !== drive.id && sameRoute(drive, other)).sort((a, b) => b.startAt - a.startAt);
     if (!others.length) return null;
     const rows = [drive, ...others.slice(0, 10)];
     const used = item => consumption(item);
@@ -1930,14 +1947,18 @@ async function renderDrivesPage(ctx, reset) {
     const request = ++detailSeq;
     clearNode(detailEl);
     delete detailEl.dataset.error;
-    if (drive.fromNio) {
-      renderEarlierDetail(drive);
+    if (drive.fromNio && finiteNumber(drive.endLat) === null) {
+      renderEarlierDetail(drive, null);
       return;
     }
     detailEl.append(make('h3', { text: '行程详情' }), statusLine('正在加载轨迹…'));
     try {
       const data = await api('/api/drives/' + encodeURIComponent(drive.id));
       if (!ctx.alive() || request !== detailSeq) return;
+      if (drive.fromNio) {
+        renderEarlierDetail(drive, data.positions);
+        return;
+      }
       renderDriveDetail({ ...drive, ...data.drive, measured: data.measured }, data.positions);
     } catch (error) {
       if (!ctx.alive() || request !== detailSeq) return;
@@ -1959,7 +1980,7 @@ async function renderDrivesPage(ctx, reset) {
       if (!ctx.alive()) return;
       drives = Array.isArray(data.drives) ? data.drives : [];
       earlier = Array.isArray(more.drives) ? more.drives : [];
-      const names = [...new Set(drives.map(drive => drive.category).filter(Boolean))].sort();
+      const names = [...new Set([...drives, ...earlier].map(drive => drive.category).filter(Boolean))].sort();
       categoryList.replaceChildren(...[...new Set([...DEFAULT_CATEGORIES, ...names])].map(value => make('option', { value })));
       if (drivesUi.category !== 'all' && drivesUi.category !== '' && !names.includes(drivesUi.category)) drivesUi.category = 'all';
       categorySelect.replaceChildren(make('option', { value: 'all', text: '全部' }), make('option', { value: '', text: '未分类' }),

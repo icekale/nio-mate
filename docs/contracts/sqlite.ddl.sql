@@ -182,6 +182,7 @@
         distance_km REAL NOT NULL,
         reading TEXT,
         read_at INTEGER,
+        route TEXT,
         PRIMARY KEY (profile, vehicle_id, trip_id)
       );
 

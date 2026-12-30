@@ -1,3 +1,6 @@
+use nio_store::swap_readings::Charge;
+use nio_store::trip_energy::{ListedTrip, TripReading};
+use nio_store::trip_routes::TripRoute;
 use nio_store::Store;
 
 const NOON: i64 = 1_772_337_600_000; // 2026-03-01 12:00 in Shanghai
@@ -133,5 +136,128 @@ fn journeys_need_a_name_and_real_days() {
     save(journey("Trip", "2026-10-01", "2026-10-03")).unwrap();
     assert_eq!(store.journeys("p", "v").unwrap()[0].name, "Trip");
     assert!(store.journeys("p", "other").unwrap().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn trips_from_before_the_app_show_where_they_went() {
+    let (store, dir) = store("earlier");
+    let fence = serde_json::json!({"name": "Office", "lat": 31.1, "lng": 121.5, "radiusM": 300});
+    let fence = serde_json::from_value(fence).unwrap();
+    store.create_geofence("p", "v", &fence, "g", 1).unwrap();
+    let rule = serde_json::json!([{"from": null, "to": "g", "category": "Work"}]);
+    let rules = serde_json::from_value(rule).unwrap();
+    store.save_drive_rules("p", "v", rules, 1).unwrap();
+    // To the office, ten hours there, and home again; the app only saw the car at home afterwards.
+    let (out, back) = (NOON - 2000 * MINUTE, NOON - 1380 * MINUTE);
+    let trip = |id: &str, at: i64| ListedTrip {
+        id: id.into(),
+        start_at: at,
+        end_at: at + 20 * MINUTE,
+        distance_km: 12.0,
+    };
+    let listed = [
+        trip("out", out),
+        trip("back", back),
+        trip("lost", NOON - 900 * MINUTE),
+    ];
+    store
+        .save_trip_list("p", "v", "2026-02", &listed, 1)
+        .unwrap();
+    let mut way = vec![
+        (out, 31.0, 121.5),
+        (out + 60_000, 31.05, 121.500_01),
+        (out + 1_200_000, 31.1, 121.5),
+    ];
+    for (id, soc) in [("out", 80.0), ("back", 74.0)] {
+        let charge = |soc: f64| {
+            Some(Charge {
+                soc,
+                kwh: soc * 0.8,
+            })
+        };
+        let reading = TripReading {
+            kwh: 3.2,
+            start: charge(soc),
+            end: charge(soc - 4.0),
+            accelerations: Some(1),
+            odometer: Some(1000.0),
+            ..Default::default()
+        };
+        store
+            .save_trip_reading("p", "v", id, Some(&reading), 1)
+            .unwrap();
+        let name = |name: &str| Some(name.to_string());
+        let route = TripRoute::new(&way, name("Home street"), name("Office street"));
+        assert_eq!(route.as_ref().unwrap().points(), way, "nothing is lost");
+        store.save_trip_route("p", "v", id, route.as_ref()).unwrap();
+        way = way
+            .iter()
+            .rev()
+            .zip([0, 60_000, 1_200_000])
+            .map(|((_, lat, lng), later)| (back + later, *lat, *lng))
+            .collect();
+    }
+    assert_eq!(store.place_history("p", "v", NOON).unwrap().unmapped, 1);
+    store.save_trip_reading("p", "v", "lost", None, 1).unwrap();
+    record(&store, 0, 31.0, 2.0, 70.0, 100.0);
+
+    let history = store.place_history("p", "v", NOON + 60 * MINUTE).unwrap();
+    assert_eq!(
+        history.unmapped, 0,
+        "NIO does not have the last one any more"
+    );
+    let office = history
+        .places
+        .iter()
+        .find(|place| place.name.is_some())
+        .unwrap();
+    assert_eq!(
+        (office.visits, office.minutes, office.idle_soc),
+        (1, 600, 2.0)
+    );
+    let home = history
+        .places
+        .iter()
+        .find(|place| place.name.is_none())
+        .unwrap();
+    assert_eq!((home.visits, history.places.len()), (2, 2));
+    assert_eq!(history.routes.len(), 2);
+
+    let drives = store.labelled_earlier_drives("p", "v").unwrap();
+    let shown: Vec<_> = drives
+        .iter()
+        .map(|drive| {
+            (
+                drive.category.as_deref(),
+                drive.end_place.as_deref(),
+                drive.end_mileage,
+            )
+        })
+        .collect();
+    let home = (None, None, Some(1012.0));
+    assert_eq!(
+        shown,
+        [
+            (None, None, None),
+            home,
+            (Some("Work"), Some("Office"), Some(1012.0))
+        ]
+    );
+    let detail = store
+        .earlier_positions("p", "v", "nio-out")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (detail.len(), detail[1].sampled_at, detail[1].lat),
+        (3, out + 60_000, 31.05)
+    );
+    // On the map of years a metre off the straight line does not matter.
+    let map = store.track_map("p", "v").unwrap();
+    assert_eq!(map.tracks.len(), 2);
+    assert_eq!(map.tracks[0].points, [(31.1, 121.5), (31.0, 121.5)]);
+    let stats = store.vehicle_statistics("p", "v", NOON).unwrap();
+    let february = &stats.months[0];
+    assert_eq!((february.accelerations, february.habit_km), (2, 24.0));
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -235,12 +235,12 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 换电订单只有价钱。蔚来为每段行程记录起止时的电量和剩余度数，换电前后的两段行程就是换下和换上的电池。地址和参数取自 APP 里「旅程」网页，没有公开文档。
 - 都是 GET `https://gateway-front-external.nio.com/moat/1100461/api/1/vehicle/{车辆编号}/…`，需要登录授权，参数 `origin_app_id` 和 `token_app_id` 为登录时用的 `1100518`，`account_id` 为用户编号，另有 `lang`、`region`、`hash_type=sha256`，不用签名：
   - `journey_merge/month_journeys?month=YYYY-MM`：当月的行程，取 `journey_id`、`start_time`、`end_time`（秒）、`trip_odometer`，没有耗电。2023 年 12 月以前返回 `invalid_param`（`invalid month`）。
-  - `journey_merge/{journey_id}`：一段行程，取 `start_soc` / `end_soc`、`start_dump_energy` / `end_dump_energy`（度）、`start_odo`、`trip_odometer`、`trip_eng`（整段用掉的度数）、`dri_eng_pct`（其中行驶占百分之几，其余是空调、座舱和电子设备）、`reg_eng_pct`（回收的电占行驶耗电的百分比）、`rapid_acceleration` / `rapid_deceleration` / `rapid_swerve`（急加速、急减速、急转弯次数），以及 `track[]` 的 `timestamp`、`speed`（km/h）、`power_consumption`（功率，kW，回收时为负）和 `latitude` / `longitude`（GCJ-02），约 10 秒一个点。
+  - `journey_merge/{journey_id}`：一段行程，取 `start_soc` / `end_soc`、`start_dump_energy` / `end_dump_energy`（度）、`start_odo`（开始时的里程表）、`trip_odometer`、`trip_eng`（整段用掉的度数）、`dri_eng_pct`（其中行驶占百分之几，其余是空调、座舱和电子设备）、`reg_eng_pct`（回收的电占行驶耗电的百分比）、`rapid_acceleration` / `rapid_deceleration` / `rapid_swerve`（急加速、急减速、急转弯次数），以及 `track[]` 的 `timestamp`、`speed`（km/h）、`power_consumption`（功率，kW，回收时为负）和 `latitude` / `longitude`（GCJ-02），约 10 秒一个点。
   - `month_detail?month=YYYY-MM`：月报，取 `daily[]` 的 `date`、`mileage`、`energy`（含停车耗电）。更早的月份也有；当月的 `daily` 是空的，月底之后才有。有些日子的 `energy` 比电池少掉的电多得多（2026-12 实测三辆车共 33 天多出 10 度以上，其中 32 天挨着充电或换电，有的整天没开），原因不明，所以行程读完的月份不用它。
-- 同一服务还有删除、合并行程等接口，登录授权只允许用于上面三个 GET。返回里的地址和轨迹不保存。
+- 同一服务还有删除、合并行程等接口，登录授权只允许用于上面三个 GET。行程的起终点地址和轨迹存进 `trip_energy` 的 `route`（见 ADR 0025），只留在本机。
 - 下单约 2 分钟后行程结束，取结束时间最接近的一段和它的下一段；相差超过 45 分钟或停了一天以上就当作没有。结果存在 `vehicle_documents` 的 `swap_readings`，读到后不再查询；没有读到的，换电当天每小时、之后每天再查，14 天后放弃。当月的每日里程每天更新一次。
 - 以前的行程：从当月往前逐月列出，连续 6 个月没有行程就停，每个月读完后不再读（当月和刚结束的月份除外）。月报同样往前读，刚结束的月份还是空的时每天再读一次，直到月末后 15 天，用来补行程列表里没有的更早月份的每日里程。没有换电的车也读。
-- 行程电耗：每段行程都打开，先是近 90 天和每次升级前后 30 天里 5 km 以上的，再是其余的，都从新到旧。连续两次都打不开、而别的能打开的一段记为没有；一连三段都打不开时停下，一天后再读。每约 1 公里一小段，按平均速度归入每档 20 km/h，只保存各档的里程和度数。结果存在 `trip_energy`，每段只打开一次；早先版本打开过、没有存起止电量的会再打开一次。当月的行程列表每 6 小时更新一次。
+- 行程电耗：每段行程都打开，先是近 90 天和每次升级前后 30 天里 5 km 以上的，再是其余的，都从新到旧。连续两次都打不开、而别的能打开的一段记为没有；一连三段都打不开时停下，一天后再读。每约 1 公里一小段，按平均速度归入每档 20 km/h，只保存各档的里程和度数。结果存在 `trip_energy`，每段只打开一次；早先版本打开过、没有存起止电量或路线的会再打开一次。当月的行程列表每 6 小时更新一次。
 - 以前的充电：后一段行程开始时的电量比前一段结束时高 3% 以上，中间没有换电、没有本应用记录的充电，就算充过一次，度数是两边剩余度数的差。读取时现算，不写进 `energy_sessions`。
 - 电池容量：剩余度数除以电量，电量 50% 以上时才用，按每次换电和每个月取中位数，存在 `vehicle_documents` 的 `measured_capacity`。变化超过 0.5 度时重算本应用记录的行程和充电。
 - 每次请求前停 0.3 秒，每轮最多 60 次，有没读完的就接着下一轮，读完后每 10 分钟看一次。每轮先读各车的维保费用、换电、月报和行程列表，再逐段打开行程，新的订单因此不用等。停 0.3 秒时被蔚来拒绝或连不上，就当作请求太快：不记为没有，一分钟后从原处接着读，之后 300 次请求每次停 1 秒。放慢后中途断网也是一分钟后接着读，一开始就连不上或登录失效时约 10 分钟后重试，蔚来拒绝某辆车时一天后再试。已暂停记录的车不查询。
@@ -276,7 +276,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 - 地形数据是欧盟和欧洲空间局的 Copernicus GLO-90，放在亚马逊的公开数据里，不需要登录：GET `https://copernicus-dem-90m.s3.amazonaws.com/{名称}/{名称}.tif`，名称为 `Copernicus_DSM_COG_30_N36_00_E117_00_DEM` 这样的西南角经纬度，每块一度见方。没有陆地的一块返回 404，海拔当作 0。
 - 只取文件开头的 2 MB，用其中 600 × 600 的一层（约 185 米一格），转成分米后存在数据目录的 `terrain/`，每块只下载一次。请求只说明是哪一块，不含路线、账号和车辆信息。`NIO_PLACE_NAMES=0` 时不下载。
-- 只算本机也记录到的行程（起止都相差 10 分钟以内）。轨迹在本机转成 WGS-84 后查海拔，只保存爬升、下降、最低和最高海拔，不保存位置。轨迹短于里程的八成时不算。下载失败时一小时后再试。
+- 只算本机也记录到的行程（起止都相差 10 分钟以内）。轨迹在本机转成 WGS-84 后查海拔，只保存爬升、下降、最低和最高海拔。轨迹短于里程的八成时不算。下载失败时一小时后再试。
 - 数据是地面的高度，不是路面的：0.7 公里以内的低谷当作桥填平；再按附近 1 公里的最高车速限制坡度（80 km/h 以上 3%，60 以上 4%，40 以上 6%，其余 8%），地面比这样的路高出 10 米以上的一段当作隧道，两端连成直线。10 米以下的起伏不计。这些数值用山区高速的真实行程试出来，让爬升和同一段的耗电最吻合。
 - 数据来源须注明：produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
 

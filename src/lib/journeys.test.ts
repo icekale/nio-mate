@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { badges, milestones, personalRecords } from "./achievements";
+import { yearRecap } from "./recap";
 import { journeyDays, suggestJourneys, type Journey } from "./journeys";
-import type { EnergyBill } from "./statistics";
+import type { EnergyBill, VehicleStatistics } from "./statistics";
 import type { DriveRecord, EnergySessionRecord } from "./timeline";
 
 /** `hour` 为 2026-03-01 起的北京时间小时数 */
@@ -52,4 +53,27 @@ test("records, milestones and badges carry the day they were reached", () => {
   assert.equal(earned.get("说走就走")?.day, "2026-03-05");
   assert.deepEqual([earned.get("百次换电")?.day, earned.get("百次换电")?.progress], [null, "12 / 100"]);
   assert.equal(new Map(badges({ ...data, bills: bills.filter((_, i) => i !== 6) }).map(row => [row.name, row])).get("全年无休")?.day, null);
+});
+
+test("mileage passed before the app was installed gets the day of NIO's trip", () => {
+  const nio = (hour: number, from: number, km: number) => drive(hour, 31, km, { fromNio: true, startMileage: from, endMileage: from + km });
+  const days = [{ day: "2026-03-20", mileage: 30_100, fullRangeKm: null }];
+  const data = { drives: [nio(200, 19_990, 30), nio(30, 9_990, 20), nio(1, 9_900, 90)], bills: [], days };
+  assert.deepEqual(milestones(data).map(row => [row.label, row.day]), [["累计行驶 3 万公里", "2026-03-20"], ["累计行驶 2 万公里", "2026-03-09"], ["累计行驶 1 万公里", "2026-03-02"]]);
+});
+
+test("the year in review compares with the same days of the year before and names no place on the poster", () => {
+  const day = (key: string, km: number) => ({ day: key, driveDistanceKm: km });
+  const statistics = {
+    months: [{ month: "2025-01", driveDistanceKm: 100 }, { month: "2026-03", driveDistanceKm: 490 }, { month: "2026-04", driveDistanceKm: 10 }],
+    days: [day("2025-01-05", 400), day("2025-12-31", 600), day("2026-03-05", 490), day("2026-04-02", 10)], bills: [],
+  } as unknown as VehicleStatistics;
+  const drives = month.map((row, i) => ({ ...row, endAddress: i % 2 ? "浙江省宁波市某路" : "江苏省苏州市某路" }));
+  const capacity = [{ month: "2025-11", kwh: 80, km: 1 }, { month: "2026-01", kwh: 75, km: 1 }, { month: "2026-04", kwh: 72, km: 1 }];
+  const recap = yearRecap({ statistics, drives, bills: [], days: [], capacity, standing: [] }, "2026", "2026-04-30");
+  assert.deepEqual(recap.months.slice(0, 5), [0, 0, 490, 10, 0]);
+  const shown = new Map(recap.highlights.map(row => [row.label, row.value]));
+  assert.deepEqual([...shown], [["和 2025 年比", "多 25%"], ["开得最多的月份", "3 月"], ["最远一次", "230 km"], ["开车的日子", "2 天"], ["到过的城市", "2 个"], ["电池满电能存的电", "72 度"]]);
+  assert.doesNotMatch(recap.highlights.map(row => row.poster).join(), /宁波|苏州/);
+  assert.deepEqual(yearRecap({ statistics, drives, bills: [], days: [], capacity, standing: [] }, "2024"), { months: [], highlights: [] });
 });
