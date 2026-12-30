@@ -1,11 +1,11 @@
 //! Everything that belongs on one map: the way of every drive, and where the car was charged.
 
-use nio_core::is_valid_gps;
+use nio_core::{is_valid_gps, DAY_MS};
 use rusqlite::params;
 use serde::Serialize;
 
 use crate::place_names::address_at;
-use crate::trip_routes::simplified;
+use crate::trip_routes::{simplified, trips_of};
 use crate::{Result, Store};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -47,7 +47,30 @@ impl Store {
     pub fn track_map(&self, profile: &str, vehicle_id: &str) -> Result<TrackMap> {
         let positions = self.read_positions(profile, vehicle_id)?;
         let mut tracks = Vec::new();
+        let mut routes = self.trip_routes(profile, vehicle_id)?;
+        let line = |points: &[(i64, f64, f64)]| {
+            let points: Vec<_> = points.iter().map(|(_, lat, lng)| (*lat, *lng)).collect();
+            simplified(&points, LINE_METRES)
+        };
+        let trips = self.listed_trips(profile, vehicle_id, 0, i64::MAX)?;
         for drive in self.list_drives(profile, vehicle_id, Some(100_000))? {
+            // NIO's points lie closer together.
+            let first = trips.partition_point(|trip| trip.start_at < drive.start_at - DAY_MS);
+            let last = trips.partition_point(|trip| trip.start_at <= drive.end_at);
+            let time = (drive.start_at, drive.end_at);
+            let parts = trips_of(&trips[first..last], time, drive.distance_km);
+            let parts = parts.iter().map(|trip| routes.get(&trip.id));
+            let parts: Option<Vec<_>> = parts.collect();
+            let parts = parts.unwrap_or_default().into_iter();
+            let way: Vec<_> = parts.flat_map(|route| route.points()).collect();
+            if way.len() >= 2 {
+                tracks.push(Track {
+                    start_at: drive.start_at,
+                    distance_km: drive.distance_km,
+                    points: line(&way),
+                });
+                continue;
+            }
             let from = positions.partition_point(|pos| pos.ts < drive.start_at);
             let to = positions.partition_point(|pos| pos.ts <= drive.end_at);
             // The ends come from the stops around the drive, which may lie outside its time.
@@ -68,19 +91,17 @@ impl Store {
             }
         }
 
-        let mut routes = self.trip_routes(profile, vehicle_id)?;
         for trip in self.earlier_drives(profile, vehicle_id)? {
             let route = trip
                 .id
                 .strip_prefix("nio-")
                 .and_then(|id| routes.remove(id));
             let points = route.map_or(Vec::new(), |route| route.points());
-            let points: Vec<_> = points.iter().map(|(_, lat, lng)| (*lat, *lng)).collect();
             if points.len() >= 2 {
                 tracks.push(Track {
                     start_at: trip.start_at,
                     distance_km: trip.distance_km,
-                    points: simplified(&points, LINE_METRES),
+                    points: line(&points),
                 });
             }
         }

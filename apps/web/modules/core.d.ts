@@ -41,10 +41,12 @@ export function renderDetailsPage(ctx: any): void;
 export function renderLegacyFallback(ctx: any, route: string): void;
 
 export function resolveRoute(rawHash?: string | null): { route: string; source: string };
+/** 轨迹上的一点；车速（km/h）、功率（kW）和海拔（米）只有蔚来的轨迹有 */
+export interface TrackPoint { sampledAt: number; lat: number; lng: number; speed?: number; power?: number; height?: number }
 export function toGpx(trips: Array<{
   name: string;
   drive: { startLat?: number | null; startLng?: number | null; endLat?: number | null; endLng?: number | null };
-  positions: Array<{ sampledAt: number; lat: number; lng: number }>;
+  positions: TrackPoint[];
 }>): { count: number; text: string } | null;
 export function saveInApp(name: string, file: Blob, app?: {
   beginSave(name: string, type: string): number;
@@ -72,7 +74,7 @@ export interface DriveLike {
 }
 export function noteBlocks(text: string | null | undefined): Array<{ kind: "heading" | "item" | "text"; text: string; level?: number }>;
 export function distanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number;
-export function driveSpeeds(positions: Array<{ sampledAt: number; lat: number; lng: number }>): Array<{ sampledAt: number; speed: number }>;
+export function driveSpeeds(positions: TrackPoint[]): Array<{ sampledAt: number; speed: number }>;
 export function drivenKm(drive: DriveLike): number;
 /** `/api/import-progress`：还没读的订单、月份和行程数 */
 export interface ImportProgress {
@@ -126,8 +128,8 @@ export function toWorld(lat: number, lng: number): { x: number; y: number };
 export function fromWorld(x: number, y: number): { lat: number; lng: number };
 export function tilesFor(originX: number, originY: number, width: number, height: number, zoom: number): Array<{ x: number; y: number; url: string }>;
 export function metersToPixels(meters: number, lat: number, zoom: number): number;
-export function speedShares(positions: Array<{ sampledAt: number; lat: number; lng: number }>): Array<{ color: string; label: string; minutes: number; share: number }>;
-export function routeMap(positions: Array<{ sampledAt: number; lat: number; lng: number }>, width: number, height: number, pad?: number): {
+export function speedShares(positions: TrackPoint[]): Array<{ color: string; label: string; minutes: number; share: number }>;
+export function routeMap(positions: TrackPoint[], width: number, height: number, pad?: number): {
   tiles: Array<{ x: number; y: number; url: string }>;
   points: Array<{ x: number; y: number }>;
   segments: Array<{ from: { x: number; y: number }; to: { x: number; y: number }; color: string }>;
