@@ -204,7 +204,9 @@ async fn an_onvo_car_shows_its_tyres_or_at_least_what_it_showed_before() {
         let fields = transport.asked_fields.lock().unwrap();
         let first: Vec<&str> = fields[0].split(',').collect();
         assert_eq!(first.len(), 24);
-        for name in ["light", "window", "fota", "maintain", "heating", "mix_auth", "tyre", "key", "lv_batt"] {
+        for name in [
+            "light", "window", "fota", "maintain", "heating", "mix_auth", "tyre", "key", "lv_batt",
+        ] {
             assert!(first.contains(&name), "{name}");
         }
         if with_tyres_none {
