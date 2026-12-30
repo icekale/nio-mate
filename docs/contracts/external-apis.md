@@ -22,7 +22,7 @@
 
 另外允许读取车辆行程和月报的 3 个 GET（路径含车辆编号，见 3.7.4），以及维保订单和费用明细的 2 个 GET（路径含订单号，见 3.7.6）。
 
-`gatewayRoutes`（共 35 条，精确路径 + 方法）：
+`gatewayRoutes`（共 39 条，精确路径 + 方法）：
 
 | 方法 | 路径 |
 |---|---|
@@ -61,6 +61,10 @@
 | POST | `/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder` |
 | POST | `/moat/2000158/v1/app/bill/list` |
 | POST | `/moat/2000158/v1/app/bill/detail` |
+| GET | `/moat/1100461/api/1/vehicle/tele/achievement` |
+| GET | `/moat/1100461/api/1/vehicle/tele/achievement/detail` |
+| GET | `/moat/1100461/api/2/rvs/vehicle/smart_driving_mileage/query_statistic` |
+| GET | `/moat/1100461/api/2/rvs/vehicle/smart_driving_mileage/query_last_range` |
 
 注意：侧功能脚本还有未列入 `gatewayRoutes` 的路径，例如活动详情 `/moat/10086/n/a/csd-activity/collection/detail`（scripts/nio-activity.ts#fetchActivityRegistration 使用）；桌面有会话时经 `fetchWithSession` 会被拒绝，无会话直接请求不受此白名单约束。登录网关 `/moat/1100518/...` 也不在 `gatewayRoutes` 中，走独立请求。
 
@@ -287,6 +291,16 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 请求失败时一小时后再试，没有数据时一天后再试；400（没有这个地点或日期）当作没有数据。查到的存进 `trip_energy` 的 `outside_temp`，不再查询。
 - 与车上的读数比较（只有 2026-12-26 至 30 日，三辆车 39 段行程）：车上中位高 1.9 °C，三分之二相差 3 °C 以内。所以同一天有车辆采样时不用天气数据。
 - 数据来源须注明：Weather data by Open-Meteo.com（CC BY 4.0）。
+
+### 3.7.9 辅助驾驶的用量和里程碑（crates/nio-mated/src/assisted_driving.rs）
+
+- 地址取自 APP「爱车 - 智能辅助驾驶」网页（`adop.nio.com/module_10044/user-sub-h5`），没有公开文档。都是 GET `https://gateway-front-external.nio.com/moat/1100461/api/…`，登录授权和参数与 3.7.4 相同，另加 `vehicle_id`，不用签名：
+  - `1/vehicle/tele/achievement`：取 `nop_consecutive_checkin_days`、`nop_max_consecutive_checkin_days`（连续打卡天数）。
+  - `1/vehicle/tele/achievement/detail?type=`：`nop_distance`、`nop_duration`、`zero_nop_brake_trip_count`、`zero_touch_trip_count`、`sapa_count` 各一次，取 `milestone[]` 的 `value`、`status`、`achieve_times`（秒）、`percent`（多少车主做到）和 `progress`（只在下一级上有）。
+  - `2/rvs/vehicle/smart_driving_mileage/query_statistic`：不带时间为提车至今；带 `start_time`、`end_time`（`YYYY-MM-DD HH:MM:SS`）时为那段时间。日期不存在或晚于现在时返回 `invalid_param`。取 `total_mileage`、`all_mileage`、`data_list[]` 的 `name` / `mileage`（`高速NOP+`、`城区NOP+`，2026-03-20 以前合为 `NOP+`，其余为 `NP+`），以及零介入、零重刹行程和智能泊车、一把泊入的次数。
+  - `2/rvs/vehicle/smart_driving_mileage/query_last_range?last_day_count=`：每天的 `mileage`（整公里）和 `duration`（秒）。第一次读 4000 天，以后读 60 天。
+- 蔚来次日更新，当天都是 0。每 8 小时读一次；过去的月份读一次，月底两天后不再变。结果存在 `vehicle_documents` 的 `assisted_driving`。只对蔚来账号查询。
+- 连续打卡满 2 天的车，北京时间 17–23 点每 2 小时看一次当天的行程（3.7.4）的 `nop_duration`，用过之后不再看，存在 `assisted_today`。
 
 ### 3.8 库存监控（scripts/stock-watch.ts）
 
