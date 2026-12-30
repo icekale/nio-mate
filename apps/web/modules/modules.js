@@ -27,6 +27,7 @@ import {
   toCsv,
   toGpx,
   updateChanges,
+  usedAssist,
 } from './core.js';
 import { chargePoster, drawPoster, drivePoster } from './poster.js';
 
@@ -52,7 +53,8 @@ function noDriveFilters() {
   return { category: 'all', from: '', to: '', text: '', km: ['', ''], speed: ['', ''], per100: ['', ''], pages: 1 };
 }
 /** `chosen` 为批量选择时勾选的行程 id，没有在批量选择时为 null */
-const drivesUi = { selectedId: null, chosen: null, ...noDriveFilters() };
+/** `mapBy` 是路线按什么上色，换一次行程时保留 */
+const drivesUi = { selectedId: null, chosen: null, mapBy: 'speed', ...noDriveFilters() };
 
 let activeSeq = 0;
 let lastRawHash = null;
@@ -588,9 +590,9 @@ function spread(values) {
 }
 
 /** 高德底图上的路线，按速度着色；底图加载不出来时路线仍然可见 */
-function buildDriveMap(positions, ariaLabel) {
+function buildDriveMap(positions, ariaLabel, by) {
   const [width, height] = [640, 360];
-  const { tiles, points, segments, legend } = routeMap(positions, width, height);
+  const { tiles, points, segments, legend } = routeMap(positions, width, height, by);
   const svg = svgEl('svg', { class: 'drive-map', viewBox: '0 0 ' + width + ' ' + height, role: 'img', 'aria-label': ariaLabel });
   svg.append(svgEl('rect', { class: 'drive-map-bg', width, height }));
   for (const tile of tiles) svg.append(svgEl('image', { href: tile.url, x: tile.x.toFixed(1), y: tile.y.toFixed(1), width: 256.5, height: 256.5 }));
@@ -1828,17 +1830,31 @@ async function renderDrivesPage(ctx, reset) {
     const measured = known('speed').length > 0;
     const mapSection = make('div', { class: 'drive-map-section' });
     if (validPositions.length >= 2) {
-      mapSection.append(make('h4', { text: '路线轨迹' }));
-      const map = buildDriveMap(validPositions, '行程路线图，共 ' + validPositions.length + ' 个轨迹点');
-      mapSection.append(make('div', { class: 'chart-wrap map-wrap' }, map.svg));
-      mapSection.append(make('div', { class: 'map-legend' },
-        make('span', { class: 'legend-item' },
-          make('span', { class: 'swatch drive-start-swatch' }), '起点'),
-        make('span', { class: 'legend-item' },
-          make('span', { class: 'swatch drive-end-swatch' }), '终点'),
-        map.legend.map(({ color, label }) => make('span', { class: 'legend-item' },
-          make('span', { class: 'swatch', style: 'background:' + color }), label)),
-        make('span', { class: 'inline-note', text: 'km/h' + (measured ? '' : '，两次采样之间的平均速度') + ' · 共 ' + validPositions.length + ' 个轨迹点 · © 高德地图' })));
+      const assisted = usedAssist(validPositions);
+      const drawn = make('div', {});
+      const draw = () => {
+        const by = assisted ? drivesUi.mapBy : 'speed';
+        const map = buildDriveMap(validPositions, '行程路线图，共 ' + validPositions.length + ' 个轨迹点', by);
+        const unit = by === 'assist' ? '蔚来记录的状态' : 'km/h' + (measured ? '' : '，两次采样之间的平均速度');
+        drawn.replaceChildren(make('div', { class: 'chart-wrap map-wrap' }, map.svg), make('div', { class: 'map-legend' },
+          make('span', { class: 'legend-item' },
+            make('span', { class: 'swatch drive-start-swatch' }), '起点'),
+          make('span', { class: 'legend-item' },
+            make('span', { class: 'swatch drive-end-swatch' }), '终点'),
+          map.legend.map(({ color, label }) => make('span', { class: 'legend-item' },
+            make('span', { class: 'swatch', style: 'background:' + color }), label)),
+          make('span', { class: 'inline-note', text: unit + ' · 共 ' + validPositions.length + ' 个轨迹点 · © 高德地图' })));
+      };
+      const choices = assisted ? [['speed', '车速'], ['assist', '辅助驾驶']].map(([by, text]) => make('button', {
+        type: 'button', text, 'aria-pressed': String(drivesUi.mapBy === by), on: { click: event => {
+          drivesUi.mapBy = by;
+          for (const button of choices) button.setAttribute('aria-pressed', String(button === event.currentTarget));
+          draw();
+        } },
+      })) : [];
+      draw();
+      mapSection.append(make('div', { class: 'map-head' }, make('h4', { text: '路线轨迹' }),
+        assisted ? make('div', { class: 'segmented', role: 'group', 'aria-label': '路线颜色' }, choices) : null), drawn);
     } else {
       mapSection.append(make('h4', { text: '路线轨迹' }));
       mapSection.append(make('p', { class: 'status-line', text: '轨迹采样点不足，无法绘制路线。' }));
@@ -1977,6 +1993,25 @@ async function renderDrivesPage(ctx, reset) {
       ...(finiteNumber(measured.recovered) === null ? [] : [['能量回收', formatNumber(measured.recovered, 0) + '%（占行驶耗电）']]),
       ...(climb ? [['爬升、下降', (climb.up || climb.down ? '约 ' + climb.up + ' 米、' + climb.down + ' 米' : '起伏不到 10 米') + '（海拔 ' + climb.lowest + '–' + climb.highest + ' 米）']] : []),
       ...(times.length ? [['急加速、急减速、急转弯', times.map(([, count]) => count).join('、') + ' 次']] : []),
+      ...assistedRows(measured),
+    ];
+  }
+
+  /** 蔚来统计的这次行程的辅助驾驶；没有用过时不列 */
+  function assistedRows({ assisted, distanceKm }) {
+    if (!(assisted?.assistedKm > 0 || assisted?.nopKm > 0)) return [];
+    const km = value => formatNumber(value, 1) + ' km';
+    const { nopKm = 0, nopHighwayKm: highway, nopCityKm: city, nopSeconds } = assisted;
+    // 2026-03-20 以前没有区分高速和城区，两项都是 0
+    const parts = [['高速', highway], ['城区', city]].filter(([, value]) => value >= 0.05).map(([name, value]) => name + ' ' + km(value));
+    const other = (assisted.assistedKm ?? 0) - nopKm;
+    const praise = [assisted.zeroTouch && '零介入（用 NOP+ 时没有中断）', assisted.zeroHardBrake && '零重刹（用 NOP+ 时没有重刹）'].filter(Boolean);
+    return [
+      ...(nopKm > 0 ? [['NOP+ 里程', km(nopKm) + '，占 ' + Math.min(100, Math.round(nopKm / distanceKm * 100)) + '%'
+        + (parts.length ? '（' + parts.join('，') + '）' : '')]] : []),
+      ...(nopKm > 0 && nopSeconds >= 60 ? [['NOP+ 时长', formatDurationMin(Math.round(nopSeconds / 60))]] : []),
+      ...(other >= 0.05 ? [['其他辅助驾驶', km(other)]] : []),
+      ...(nopKm > 0 && praise.length ? [['蔚来的评定', praise.join('、')]] : []),
     ];
   }
 

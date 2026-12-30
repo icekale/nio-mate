@@ -29,14 +29,14 @@ async function load() {
     // 连接的服务器版本较旧时没有
     getJson<TripEnergies>("/api/trip-energy", "energy").catch(() => null),
   ]);
-  return { battery, drives: [...drives, ...earlier], sessions, speeds: speedBands(energy?.trips ?? []), lfp: settings.lfpBattery, places, status: vehicle && extractVehicleStatus(vehicle) };
+  return { battery, drives: [...drives, ...earlier], sessions, speeds: speedBands(energy?.trips ?? []), nop: energy?.nop ?? null, lfp: settings.lfpBattery, places, status: vehicle && extractVehicleStatus(vehicle) };
 }
 
 export function BatteryPage({ stamp }: { stamp: unknown }) {
   const { data, error } = useLoaded(load, stamp);
   if (error) return <p className="problem" role="alert">{error}</p>;
   if (!data) return <p className="muted" role="status">正在读取…</p>;
-  const { battery, drives, sessions, places, status, speeds } = data;
+  const { battery, drives, sessions, places, status, speeds, nop } = data;
   const now = Date.now();
   const range = realRange(drives.filter(drive => drive.startAt >= now - RECENT_DAYS * 86_400_000));
   const seasons = seasonRanges(drives, now);
@@ -130,6 +130,12 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
           share: row.per100 / Math.max(...speeds.map(other => other.per100)),
         }))} />
         <p className="stat-note">单位 km/h，按约 1 公里一小段的平均速度分档，数据来自蔚来的行程记录。低速含等红灯和堵车时空调等的耗电。</p>
+      </section>}
+      {nop && <section className="stat-chart">
+        <h2>NOP+ 和自己开的电耗</h2>
+        <p className="battery-change"><strong>{nop.change === null ? "差别不明显" : `${nop.change < 0 ? "少" : "多"}用约 ${number(Math.abs(nop.change))}%`}</strong>
+          <span className="stat-note">{nop.change === null ? "同一段路上，两种开法的电耗分不出高低" : `同一段路上，用 NOP+ 比自己开${nop.change < 0 ? "省电" : "费电"}`}</span></p>
+        <p className="stat-note">比较了 {nop.trips} 次行程里的 {km(nop.km)} NOP+ 路段，只和同一条路、同方向、车速相差 5 km/h 以内的自己驾驶相比，误差约 ±{number(Math.max(1, nop.margin))} 个百分点。季节、天气和载重没有区分。</p>
       </section>}
       <section className="stat-chart">
         <h2>电量停留</h2>

@@ -76,6 +76,7 @@ pub mod fixed_costs;
 pub mod fuel_prices;
 pub mod maintenance;
 pub mod monthly_report;
+pub mod nop_energy;
 mod orders;
 pub mod parking;
 pub mod place_names;
@@ -127,6 +128,9 @@ pub struct DrivePositionSample {
     pub power: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<f64>,
+    /// NIO's `np_status`, see `trip_routes::Pace`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assist: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

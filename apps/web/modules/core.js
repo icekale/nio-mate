@@ -531,6 +531,14 @@ export const TILE_URL = 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn
 
 const SPEED_BANDS = [[20, '#dc2626', '0–20'], [40, '#ea580c', '20–40'], [80, '#ca8a04', '40–80'], [120, '#16a34a', '80–120'], [Infinity, '#2563eb', '120 以上']];
 
+/** 蔚来轨迹上每个点的辅助驾驶状态：0 自己开，1、2 为自适应巡航和 Pilot，3 高速 NOP+，4 城区 NOP+ */
+const ASSIST_KINDS = [['#64748b', '自己开'], ['#ca8a04', '其他辅助驾驶'], ['#2563eb', '高速 NOP+'], ['#9333ea', '城区 NOP+']]
+  .map(([color, label]) => ({ color, label }));
+const assistKind = state => ASSIST_KINDS[state === 0 ? 0 : state >= 3 ? state - 1 : 1];
+
+/** 路上有没有用过辅助驾驶 */
+export const usedAssist = positions => positions.some(position => position.assist > 0);
+
 /** 一次行程里各速度区间占多少时间，慢的在前；没有出现的区间不列出 */
 export function speedShares(positions) {
   const bands = SPEED_BANDS.map(([limit, color, label]) => ({ limit, color, label, minutes: 0 }));
@@ -572,9 +580,9 @@ export function tilesFor(originX, originY, width, height, zoom) {
 export const metersToPixels = (meters, lat, zoom) => meters / (40_075_017 * Math.cos(lat * RAD)) * 256 * 2 ** zoom;
 
 /**
- * 把轨迹放到地图上：选能放下整条路线的最大缩放级别，返回底图瓦片、每段的颜色和图例。
+ * 把轨迹放到地图上：选能放下整条路线的最大缩放级别，返回底图瓦片、每段的颜色和图例。`by` 为 assist 时按辅助驾驶上色，否则按车速。
  */
-export function routeMap(positions, width, height, pad = 34) {
+export function routeMap(positions, width, height, by = 'speed', pad = 34) {
   const world = positions.map(({ lat, lng }) => toWorld(lat, lng));
   const [xs, ys] = [world.map(p => p.x), world.map(p => p.y)];
   const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
@@ -584,14 +592,15 @@ export function routeMap(positions, width, height, pad = 34) {
   const [originX, originY] = [(left + right) / 2 * size - width / 2, (top + bottom) / 2 * size - height / 2];
   const points = world.map(p => ({ x: p.x * size - originX, y: p.y * size - originY }));
   const tiles = tilesFor(originX, originY, width, height, zoom);
+  const bands = SPEED_BANDS.map(([limit, color, label]) => ({ limit, color, label }));
   const used = new Set();
   const segments = positions.slice(1).map((to, i) => {
     const speed = speedBetween(positions[i], to);
-    const band = SPEED_BANDS.find(([limit]) => speed < limit);
+    const band = by === 'assist' ? assistKind(to.assist ?? 0) : bands.find(({ limit }) => speed < limit);
     used.add(band);
-    return { from: points[i], to: points[i + 1], color: band[1] };
+    return { from: points[i], to: points[i + 1], color: band.color };
   });
-  return { tiles, points, segments, legend: SPEED_BANDS.filter(band => used.has(band)).map(([, color, label]) => ({ color, label })) };
+  return { tiles, points, segments, legend: (by === 'assist' ? ASSIST_KINDS : bands).filter(band => used.has(band)).map(({ color, label }) => ({ color, label })) };
 }
 
 /* ---------- 蔚来测得的行程电耗 ---------- */
