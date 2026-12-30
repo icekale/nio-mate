@@ -62,6 +62,7 @@ impl From<rusqlite::Error> for StoreError {
 pub type Result<T> = std::result::Result<T, StoreError>;
 
 mod activity;
+pub mod assisted_driving;
 mod backup;
 mod battery;
 pub mod battery_rent;
