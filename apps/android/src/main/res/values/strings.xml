@@ -20,9 +20,16 @@
     <string name="widget_choose">显示哪辆车</string>
     <string name="widget_current">跟随当前车辆</string>
     <string name="away">外网访问</string>
-    <string name="tailnet_note">在外面也能连到家里的服务器。应用自带 Tailscale，不占用系统 VPN，其他 VPN 或代理应用不用关。在家时仍然直接连接。</string>
-    <string name="tailnet_need">需要一个 Tailscale 账号，并且服务器上也登录了同一个账号。这台手机会作为一台新设备出现在你的 Tailscale 里。</string>
-    <string name="tailnet_enable">打开外网访问</string>
+    <string name="away_note">在外面也能连到家里的服务器，在家时仍然直接连接。下面两种方式选一种。</string>
+    <string name="outside">外网地址</string>
+    <string name="outside_note">服务器用 Cloudflare Tunnel 等方式开通了 HTTPS 地址时，填在这里。不用时清空再保存。</string>
+    <string name="outside_example">https://nio.example.com</string>
+    <string name="outside_save">测试并保存</string>
+    <string name="outside_cleared">已清除</string>
+    <string name="tailnet">Tailscale</string>
+    <string name="tailnet_need">应用自带 Tailscale，不占用系统 VPN，其他 VPN 或代理应用不用关。需要一个 Tailscale 账号，并且服务器上也登录了同一个账号。这台手机会作为一台新设备出现在你的 Tailscale 里。</string>
+    <string name="tailnet_unused">已填外网地址，不使用 Tailscale</string>
+    <string name="tailnet_enable">使用 Tailscale</string>
     <string name="tailnet_starting">正在启动…</string>
     <string name="tailnet_login_note">请登录 Tailscale，登录后回到这里。手机浏览器打不开登录页时，可以复制链接，换个浏览器或在电脑上打开。</string>
     <string name="tailnet_login">登录 Tailscale</string>
@@ -39,7 +46,7 @@
     <string name="tailnet_checking">正在经 Tailscale 连接服务器…</string>
     <string name="tailnet_ok">连接成功，在外面也可以用了</string>
     <string name="tailnet_disable">关闭并退出登录</string>
-    <string name="tailnet_disable_note">关闭后只能在家里的网络使用。这台手机会从 Tailscale 退出登录，设备记录要在 Tailscale 后台删除。</string>
+    <string name="tailnet_disable_note">这台手机会从 Tailscale 退出登录，设备记录要在 Tailscale 后台删除。</string>
     <string name="licenses">开源许可</string>
     <string name="tailnet_unsupported">这台手机的 Android System WebView 太旧，请先更新它。可以改用 Tailscale 应用或 HTTPS 地址。</string>
 </resources>

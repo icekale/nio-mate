@@ -162,7 +162,7 @@ interface SavedAccount {
 - 下发：`POST /auth/login` 校验密码通过后返回 `303`，响应头为精确字符串：
   `Set-Cookie: dash_auth=<authToken()>; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000`
   （`Max-Age=2592000` 即 30 天；未设置 `Secure`、`Domain`）。
-- 校验：从 Cookie 头按 `/;\s*/` 拆分，寻找以 `dash_auth=` 开头的片段，取后续字符串与 `authToken()` 做等长 `timingSafeEqual`。失败时：`/api/*` 返回 `401 {error:'unauthorized'}`，其余路径返回登录页。`POST /auth/login` 按 `req.socket.remoteAddress ?? 'unknown'` 统计失败：同一来源 10 次失败（10 分钟窗口）内返回 `429` 并带 `Retry-After` 秒数；密码成功则清除失败计数；登录请求体上限 4096 字节。
+- 校验：从 Cookie 头按 `/;\s*/` 拆分，寻找以 `dash_auth=` 开头的片段，取后续字符串与 `authToken()` 做等长 `timingSafeEqual`。失败时：`/api/*` 返回 `401 {error:'unauthorized'}`，其余路径返回登录页。`POST /auth/login` 按 `req.socket.remoteAddress ?? 'unknown'` 统计失败：同一来源（经 Cloudflare Tunnel 时加上 `CF-Connecting-IP`）10 次失败（10 分钟窗口）内返回 `429` 并带 `Retry-After` 秒数；密码成功则清除失败计数；登录请求体上限 4096 字节。
 - 固定向量：fixtures/session/vectors.json `dashAuth`：secret `fixture-web-password`、message `nio-mate-web-auth-v1`、HMAC hex `bc328d92754c8d838e30097d1bb006bbb5d0808c126e2d5ad565dc0c9b80378e`。测试用 `node:crypto` 重算并断言 server.ts 中派生与 Cookie 字符串一致。
 
 ### 8.2 dash_view（登录发起者）
