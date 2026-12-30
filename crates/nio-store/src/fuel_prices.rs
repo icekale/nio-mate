@@ -79,9 +79,12 @@ impl Store {
         if now < saved.next_check_at {
             return Ok(None);
         }
-        let first: Option<i64> =
-            self.conn
-                .query_row("SELECT MIN(start_at) FROM drives", [], |row| row.get(0))?;
+        let first: Option<i64> = self.conn.query_row(
+            "SELECT MIN(start_at) FROM (SELECT start_at FROM drives
+                                        UNION ALL SELECT start_at FROM trip_energy)",
+            [],
+            |row| row.get(0),
+        )?;
         let first = local_day_key(first.unwrap_or(now), SHANGHAI_OFFSET_MS);
         // Everything up to the newest price is known, unless an older drive has turned up since.
         let days = || saved.prices.values().flat_map(BTreeMap::keys);

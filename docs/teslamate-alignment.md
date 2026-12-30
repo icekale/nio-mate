@@ -149,7 +149,7 @@ TeslaMate 依赖 1Hz streaming；NIO API 是签名 URL + 轮询（当前最短 1
 | TeslaMate | NIO Mate |
 |---|---|
 | Drives、Drive Details | 行程记录、行程地图：路线、速度和电量曲线、速度分布、爬升、能量回收、同一路线对比、导出 GPX 和 CSV |
-| Charges、Charge Details | 能源：功率、电量、电压和电流曲线，两次充电对比，分时电价。以前的充电从行程推算 |
+| Charges、Charge Details | 能源：功率、电量、电压和电流曲线，两次充电对比，分时电价。以前的充电从行程推算，地点取自路线，花费按围栏电价估算 |
 | Battery Health | 电池与续航：现在这块电池每月的满电度数和里程，满电标准续航 |
 | Projected Range | 电池与续航：真实续航，按气温分档 |
 | Vampire Drain | 电池与续航：每月停车掉电；单次停车在记录时间线，单个地点在地点与足迹 |
@@ -163,7 +163,7 @@ TeslaMate 依赖 1Hz streaming；NIO API 是签名 URL + 轮询（当前最短 1
 | MQTT、Home Assistant | 见 ADR 0017、0022 |
 
 - 推迟：快充曲线汇总和充电热力图，等记录到足够的快充再做。
-- 蔚来不提供：逐秒的车速和功率、以前的气温（改用当地的历史天气，见 [ADR 0032](adr/0032-earlier-weather.md)）、以前充电的准确地点和花费。
+- 蔚来不提供：逐秒的车速和功率、以前的气温（改用当地的历史天气，见 [ADR 0032](adr/0032-earlier-weather.md)）、以前充电的准确时间和实际花费。
 - 不做：Grafana、PostgreSQL、TeslaFi 导入。部署变重，也不带来新数据。
 
 读数怎样变成结论：

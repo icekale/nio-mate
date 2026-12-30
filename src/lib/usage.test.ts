@@ -91,7 +91,7 @@ test("最早的几个月只有每天的里程，不写成 0 次；充电没有�
   assert.deepEqual([february[0], february.at(-1)], ["行驶 70 km，有单次记录的 1 次；最长一次 20 km。", "比上个月行驶少 20 km。"]);
 });
 
-test("推算的充电算进次数，不当成没花钱，也不拿来比较花费", () => {
+test("推算的充电算进次数；不知道花费时不当成没花钱，也不拿来比较", () => {
   const charging = {
     ...stats, recordedSince: "2026-02-20", chargesSince: "2025-06-01", bills: [{ day: "2026-02-25", kind: "charge" as const, place: null, cost: 12 }],
     days: [{ ...day("2026-01-01", 40), chargeCount: 1, chargeEstimatedCount: 1 }, { ...day("2026-02-10", 40), chargeCount: 2, chargeEstimatedCount: 2 }, day("2026-02-25", 40)],
@@ -103,6 +103,17 @@ test("推算的充电算进次数，不当成没花钱，也不拿来比较花�
   const february = periodReview(charging, "2026-02", "2026-03-05");
   assert.ok(february.includes("充电 3 次（2 次为推算），约 80 kWh，花费 ¥12 起。"), february.join());
   assert.ok(february.includes("比上个月行驶多 40 km。"), february.join());
-  assert.ok(periodReview(charging, "2026-01", "2026-03-05").includes("充电 1 次，约 30 kWh，按行程推算，没有花费记录。"));
+  assert.ok(periodReview(charging, "2026-01", "2026-03-05").includes("充电 1 次（按行程推算），约 30 kWh，没有花费记录。"));
   assert.equal(comparedToDate(charging, "2026-02", "2026-02-28"), "比上个月同期行驶多 40 km，充电多 2 次。");
+
+  // 都在有电价的地方充的
+  const home = (name: string, cost: number) => ({ day: name, kind: "charge" as const, place: "家", cost, estimated: true });
+  const priced = {
+    ...charging, bills: [home("2026-01-01", 15), home("2026-02-10", 10), home("2026-02-10", 10), ...charging.bills],
+    months: [{ ...charging.months[0], chargeCost: 15 }, { ...charging.months[1], chargeCost: 32 }],
+  };
+  const review = periodReview(priced, "2026-02", "2026-03-05");
+  assert.ok(review.includes("充电 3 次（2 次为推算），约 80 kWh，花费 ¥32。"), review.join());
+  assert.ok(review.includes("比上个月行驶多 40 km，补能花费多 ¥17。"), review.join());
+  assert.equal(comparedToDate(priced, "2026-02", "2026-02-28"), "比上个月同期行驶多 40 km，充电多 2 次，补能花费多 ¥17。");
 });

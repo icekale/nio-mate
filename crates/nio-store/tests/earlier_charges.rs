@@ -1,5 +1,6 @@
 use nio_store::swap_readings::{Charge, DayUse};
 use nio_store::trip_energy::{ListedTrip, TripReading};
+use nio_store::trip_routes::TripRoute;
 use nio_store::{EnergyListQuery, Store};
 use serde_json::json;
 
@@ -113,11 +114,7 @@ fn a_gain_between_two_trips_is_a_charge_unless_a_swap_or_a_record_explains_it() 
     let stats = f.store.vehicle_statistics("p", "v", at(40)).unwrap();
     let march = stats.months.last().unwrap();
     assert_eq!((march.charge_count, march.charge_estimated_count), (2, 1));
-    assert_eq!(
-        stats.bills.len(),
-        2,
-        "nothing without a price among the bills"
-    );
+    assert_eq!(stats.bills.len(), 3);
     assert_eq!(stats.charges_since.as_deref(), Some("2026-03-01"));
     // NIO forgets a trip: what it said before still counts.
     f.store.save_trip_reading("p", "v", "t5", None, 2).unwrap();
@@ -135,6 +132,57 @@ fn a_gain_between_two_trips_is_a_charge_unless_a_swap_or_a_record_explains_it() 
         ["swap_order", "trips"],
         "newest first, after the first"
     );
+}
+
+#[test]
+fn an_earlier_charge_costs_what_the_geofence_says_until_the_owner_enters_it() {
+    let f = Fixture::new("cost");
+    let at = |hours: i64| MORNING + hours * HOUR;
+    // Charged at home, elsewhere, and once more at home after a drive that NIO does not have.
+    let trips = [
+        (at(0), 90.0, 50.0),
+        (at(12), 80.0, 40.0),
+        (at(24), 90.0, 30.0),
+        (at(36), 80.0, 70.0),
+    ];
+    f.trips(&trips, 80.0);
+    let (home, away, far) = ((31.0, 121.0), (31.0, 121.2), (31.0, 122.0));
+    let ends = [(away, home), (home, away), (away, home), (far, home)];
+    for ((at, ..), (from, to)) in trips.iter().zip(ends) {
+        let points = [(*at, from.0, from.1), (at + HOUR, to.0, to.1)];
+        let route = TripRoute::new(&points, None, Some(format!("Road {}", at / HOUR % 7)));
+        let id = format!("t{}", (at - MORNING) / HOUR);
+        let saved = f.store.save_trip_route("p", "v", &id, route.as_ref());
+        saved.unwrap();
+    }
+    let fence =
+        json!({"name": "Home", "lat": 31.0, "lng": 121.0, "radiusM": 150, "costPerKwh": 0.5});
+    let fence = serde_json::from_value(fence).unwrap();
+    f.store
+        .create_geofence("p", "v", &fence, "home", 1)
+        .unwrap();
+
+    let shown = || {
+        let charges = f.store.earlier_charges("p", "v").unwrap().into_iter();
+        let shown = charges.map(|row| (row.geofence_name, row.address.is_some(), row.cost));
+        shown.collect::<Vec<_>>()
+    };
+    let home = |cost: f64| (Some("Home".to_string()), true, Some(cost));
+    assert_eq!(
+        shown(),
+        [home(12.0), (None, true, None), (None, false, None)]
+    );
+
+    let id = f.store.earlier_charges("p", "v").unwrap()[1].id.clone();
+    let enter = |cost| {
+        let saved = f.store.override_energy_cost("p", "v", &id, cost, None, 2);
+        saved.unwrap().unwrap().cost
+    };
+    assert_eq!(enter(Some(33.0)), Some(33.0));
+    let stats = f.store.vehicle_statistics("p", "v", at(40)).unwrap();
+    let march = stats.months.last().unwrap();
+    assert_eq!((march.charge_estimated_count, march.charge_cost), (3, 45.0));
+    assert_eq!(enter(None), None);
 }
 
 #[test]

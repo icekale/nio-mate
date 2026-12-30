@@ -177,6 +177,9 @@ pub struct EnergySummaryBucket {
     /// The part of `charge_count` that was worked out from NIO's trips.
     #[serde(skip_serializing_if = "none")]
     pub charge_estimated_count: i64,
+    /// How many of those have no price, which is not the same as 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub charge_estimated_unpriced_count: Option<i64>,
     pub swap_count: i64,
     pub energy_kwh: f64,
     pub charge_energy_kwh: f64,
@@ -612,7 +615,11 @@ fn add_to_bucket(bucket: &mut EnergySummaryBucket, session: &EnergySessionRecord
     bucket.session_count += 1;
     if session.kind == EnergyKind::Charge {
         bucket.charge_count += 1;
-        bucket.charge_estimated_count += i64::from(session.source == SessionSource::Trips);
+        if session.source == SessionSource::Trips {
+            bucket.charge_estimated_count += 1;
+            *bucket.charge_estimated_unpriced_count.get_or_insert(0) +=
+                i64::from(session.cost.is_none());
+        }
     } else {
         bucket.swap_count += 1;
     }
@@ -648,6 +655,7 @@ fn round_bucket(bucket: &EnergySummaryBucket) -> EnergySummaryBucket {
         session_count: bucket.session_count,
         charge_count: bucket.charge_count,
         charge_estimated_count: bucket.charge_estimated_count,
+        charge_estimated_unpriced_count: bucket.charge_estimated_unpriced_count,
         swap_count: bucket.swap_count,
         energy_kwh: round2(bucket.energy_kwh),
         charge_energy_kwh: round2(bucket.charge_energy_kwh),
@@ -2138,7 +2146,7 @@ impl Store {
             }
         };
         let Some(existing) = load_session_by_id(&self.conn, profile, vehicle_id, id)? else {
-            return Ok(None);
+            return self.enter_charge_cost(profile, vehicle_id, id, cost, notes_value, now);
         };
         let next_notes = match notes_value {
             Some(value) => value,
@@ -2470,13 +2478,13 @@ impl Store {
         ))?;
         let rows = stmt.query_map(params_from_iter(where_params.iter()), row_to_session)?;
         let mut sessions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        sessions
+            .extend(self.estimated_within(profile, vehicle_id, query.kind, query.from, query.to)?);
         let priced = sessions
             .iter()
             .filter_map(|row| Some((row.cost?, row.energy_kwh.filter(|kwh| *kwh > 0.0)?)));
         let (priced_cost, priced_kwh) =
             priced.fold((0.0, 0.0), |(cost, kwh), row| (cost + row.0, kwh + row.1));
-        sessions
-            .extend(self.estimated_within(profile, vehicle_id, query.kind, query.from, query.to)?);
         let mut total = EnergySummaryBucket::default();
         let mut monthly: BTreeMap<String, EnergySummaryBucket> = BTreeMap::new();
         for session in &sessions {
@@ -2485,7 +2493,7 @@ impl Store {
             add_to_bucket(monthly.entry(month).or_default(), session);
         }
         let bucket = round_bucket(&total);
-        // Of what is known on both sides: most swaps have no energy, the estimated charges no cost.
+        // Of what is known on both sides: most swaps have no energy, some charges no cost.
         let avg_cost_per_kwh = if priced_kwh > 0.0 {
             Some(round2(priced_cost / priced_kwh))
         } else {
