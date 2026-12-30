@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.7.6-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.7.7-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -275,6 +275,10 @@ npm run dev
 - **乐道和萤火虫皮肤**：默认跟随正在看的车的品牌，也可以在「设置 → 同步与设置 → 外观与照片」里自己选，每台设备各选各的。网页版、登录页、Mac 主窗口、菜单栏面板和桌面小组件一起换。
 - **Mac 登录窗口**：安全验证的浮层不再一打开就挡住表单。
 - **收听签到失败会补签**：NIO Radio 收听签到没成功时，当天会自动重试，不再因为 App 签到已经完成而等到第二天。
+
+### v2.7.7
+
+- **修复签到页有 6 个开关保存不上**：NIO Radio 收听签到、领取任务中心与社群奖励、完成浏览类任务、打开活动落地页盲盒、领取群聊盲盒和活动签到，以前点「保存签到配置」后会变回关闭，现在可以正常保存。群盲盒链接和活动 id 也一样。更新后请把需要的开关重新打开，再点一次保存。
 
 ### v2.7.6
 
