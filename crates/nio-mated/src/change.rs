@@ -1291,7 +1291,18 @@ async fn run_cursor_sync<T: Transport>(
     let mut last_page = Vec::new();
     while pages < job.max_cursor_pages {
         if let Some(login) = onvo {
-            let page = match onvo_page(job, transport, login, offset).await {
+            // Which car it was would be a guess: one that was sold, or a NIO car of the same person.
+            let named = |order: &&Value| js_truthy(order.get("vehicleId"));
+            let page = onvo_page(job, transport, login, offset).await;
+            let page = page.and_then(|page| {
+                if pages > 0 || page.orders.is_empty() || page.orders.iter().any(|o| named(&o)) {
+                    return Ok(page);
+                }
+                let mut err = ChangeError::generic("乐道订单都没写是哪辆车");
+                err.http_status = Some(200);
+                Err(err)
+            });
+            let page = match page {
                 Ok(page) => page,
                 // Not yet confirmed with an ONVO account: when it is refused, ask as before. A
                 // broken connection is no refusal.
@@ -1309,8 +1320,6 @@ async fn run_cursor_sync<T: Transport>(
             pages += 1;
             fetched += page.orders.len();
             offset += page.orders.len();
-            // Which car it was would be a guess: one that was sold, or a NIO car of the same person.
-            let named = |order: &&Value| js_truthy(order.get("vehicleId"));
             let named: Vec<_> = page.orders.iter().filter(named).cloned().collect();
             nameless += page.orders.len() - named.len();
             let merged = merge_orders_into_ledger(&ledger, &named);

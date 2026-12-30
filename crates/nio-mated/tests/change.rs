@@ -1450,13 +1450,18 @@ async fn onvo_orders_come_from_its_own_list_and_none_are_left_out() {
 async fn an_onvo_order_that_names_no_car_is_left_out() {
     let root = temp_root("onvo-nameless");
     let job = onvo_job(&root);
-    let mut nameless = onvo_orders(0..3, None);
-    nameless.body = String::from_utf8(nameless.body)
-        .unwrap()
-        .replace("\"vehicle_id\"", "\"other\"")
-        .into_bytes();
+    let nameless = || {
+        let mut answer = onvo_orders(0..3, None);
+        let text = String::from_utf8(answer.body).unwrap();
+        answer.body = text.replace("\"vehicle_id\"", "\"other\"").into_bytes();
+        answer
+    };
+    // A list that never names a car is of no use: the address that was used before gets its turn.
+    let nio = MockTransport::new(vec![nameless(), no_orders()]);
+    run_change_job_with(&job, &nio).await.unwrap();
+    assert_eq!(nio.requests.into_inner().unwrap().len(), 2);
     // Neither page says whether there is more; the first one is full.
-    let nio = MockTransport::new(vec![onvo_orders(3..13, None), nameless]);
+    let nio = MockTransport::new(vec![onvo_orders(3..13, None), nameless()]);
     let outcome = run_change_job_with(&job, &nio).await.unwrap();
     assert_eq!((outcome.fetched, outcome.total), (13, 10));
     std::fs::remove_dir_all(&root).unwrap();
