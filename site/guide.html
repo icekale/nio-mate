@@ -85,7 +85,7 @@
   <h2>行程和地点</h2>
   <article class="card item pic" id="drives">
     <div><h3>行程记录</h3><p class="path">行程 → 行程记录</p><p>行驶中每分钟读一次，开完自动成为一次行程。</p>
-    <ul class="plain-list"><li>点开看路线、车速、功率和海拔，路线按快慢上色</li><li>安装以前约三年的行程也会补回，同样有路线</li><li>按地名、备注、里程、车速和电耗找行程，列出合计</li><li>同一条路线的每一次可以互相比较</li><li>可以按地点自动分类，也可以批量分类</li><li>可以导出 CSV 和 GPX</li></ul></div>
+    <ul class="plain-list"><li>点开看路线、车速、功率和海拔，路线按快慢上色</li><li>用过 NOP+ 的行程显示开了多少公里，路线可以切换成按辅助驾驶上色</li><li>安装以前约三年的行程也会补回，同样有路线</li><li>按地名、备注、里程、车速和电耗找行程，列出合计</li><li>同一条路线的每一次可以互相比较</li><li>可以按地点自动分类，也可以批量分类</li><li>可以导出 CSV 和 GPX</li></ul></div>
     <img data-shot="$-map.webp" src="img/nio-map.webp" width="1168" height="1305" loading="lazy" alt="行程详情：里程、用时、耗电和按速度上色的路线">
   </article>
   <article class="card item" id="map">
@@ -110,7 +110,7 @@
   <h2>补能和电池</h2>
   <article class="card item" id="swaps">
     <div><h3>换电档案</h3><p class="path">补能 → 换电档案</p><p>每次换电补了多少度，每度多少钱。</p>
-    <ul class="plain-list"><li>免费换电用了多少次，省下多少钱</li><li>去过的换电站标在地图上，点开能看现在有几块可用电池</li><li>每块电池用了多久、跑了多少公里、每百公里几度</li><li>以前的换电也会补上，最早到 2023 年 12 月</li></ul></div>
+    <ul class="plain-list"><li>免费换电用了几次、还剩几次、哪天到期，省下多少钱</li><li>去过的换电站标在地图上，点开能看现在有几块可用电池</li><li>每块电池用了多久、跑了多少公里、每百公里几度</li><li>以前的换电也会补上，最早到 2023 年 12 月</li></ul></div>
   </article>
   <article class="card item" id="charge">
     <div><h3>充电记录</h3><p class="path">补能 → 能源</p><p>每次充电的度数、花费和功率曲线。</p>
@@ -118,7 +118,7 @@
   </article>
   <article class="card item" id="battery">
     <div><h3>电池与续航</h3><p class="path">补能 → 电池与续航</p><p>满电能存几度、能开多远，停着时掉多少电。</p>
-    <ul class="plain-list"><li>电池健康按月推算，换过电的车只看现在这块电池</li><li>累计充入多少度，相当于充满几次</li><li>满电能开多远按近 30 天的行程推算，列出不同气温和季节的差别</li><li>不同车速下每百公里用几度</li><li>估算到常去地点来回后，还剩多少电</li></ul></div>
+    <ul class="plain-list"><li>电池健康按月推算，换过电的车只看现在这块电池</li><li>累计充入多少度，相当于充满几次</li><li>满电能开多远按近 30 天的行程推算，列出不同气温和季节的差别</li><li>不同车速下每百公里用几度</li><li>同一段路上，用 NOP+ 和自己开的电耗差多少</li><li>估算到常去地点来回后，还剩多少电</li></ul></div>
   </article>
   <article class="card item" id="orders">
     <div><h3>服务订单</h3><p class="path">补能 → 服务订单</p><p>换电、维保等订单，点开看明细。</p>
@@ -146,7 +146,7 @@
   <h2>提醒、福利和接入</h2>
   <article class="card item" id="alerts" data-words="通知 推送 微信 webhook 月报">
     <div><h3>提醒和月报</h3><p class="path">设置 → 同步与设置 → 提醒</p><p>电量低、没锁车、充电完成、胎压异常和车辆报警时告诉你。</p>
-    <ul class="plain-list"><li>Mac 版发系统通知；填了推送地址，两个版本都能发到飞书、企业微信、钉钉或 Telegram</li><li>每一类可以单独关闭，也可以设免打扰时段</li><li>每月 1 日发上个月的里程、补能和花费</li></ul></div>
+    <ul class="plain-list"><li>停太久、低压电瓶电量低、保险快到期也会提醒，天数和电量在「车辆调度」里改</li><li>Mac 版发系统通知；填了推送地址，两个版本都能发到飞书、企业微信、钉钉或 Telegram</li><li>每一类可以单独关闭，也可以设免打扰时段</li><li>每月 1 日发上个月的里程、补能和花费</li></ul></div>
   </article>
   <article class="card item" id="rewards" data-words="盲盒 积分">
     <div><h3>签到和福利</h3><p class="path">福利 → 积分签到、自动任务、库存提醒</p><p>查看签到日历、积分和可以领的奖励。</p>
@@ -182,7 +182,7 @@
   </article>
 </section>
 
-<p class="after">上面按 v2.8.1 写，截图使用演示数据。能看到哪些数据，取决于车型和账号权限。</p>
+<p class="after">上面按 v2.9.0 写，截图使用演示数据。能看到哪些数据，取决于车型和账号权限。</p>
 <p class="turn"><a href="install.html">上一页：安装</a><a href="faq.html">下一页：常见问题</a></p>
 </main>
 </div>
