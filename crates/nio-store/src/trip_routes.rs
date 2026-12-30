@@ -44,7 +44,7 @@ pub struct Pace {
     pub speed: f64,
     /// In kW, below 0 while energy comes back.
     pub power: f64,
-    /// NIO's `np_status`: 0 off, 1 cruise control, 2 Pilot, 3 NOP, 4 NOP+.
+    /// NIO's `np_status`: 0 off, 1 cruise control, 2 Pilot, 3 NOP+ on motorways, 4 in cities.
     pub assist: Option<i64>,
 }
 
@@ -172,6 +172,7 @@ impl TripRoute {
                 speed: pace.get(index).map(|pace| pace.speed),
                 power: pace.get(index).map(|pace| pace.power),
                 height: heights.get(index).map(|[metres]| *metres as f64),
+                assist: pace.get(index).and_then(|pace| pace.assist),
                 ..Default::default()
             })
             .collect()

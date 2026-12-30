@@ -42,7 +42,7 @@ export function renderLegacyFallback(ctx: any, route: string): void;
 
 export function resolveRoute(rawHash?: string | null): { route: string; source: string };
 /** 轨迹上的一点；车速（km/h）、功率（kW）和海拔（米）只有蔚来的轨迹有 */
-export interface TrackPoint { sampledAt: number; lat: number; lng: number; speed?: number; power?: number; height?: number }
+export interface TrackPoint { sampledAt: number; lat: number; lng: number; speed?: number; power?: number; height?: number; assist?: number }
 export function toGpx(trips: Array<{
   name: string;
   drive: { startLat?: number | null; startLng?: number | null; endLat?: number | null; endLng?: number | null };
@@ -117,6 +117,16 @@ export interface TripEnergies {
   trips: TripEnergy[];
   /** 每个版本是什么时候装上的，新的在前 */
   updates: Array<{ version: string; name: string | null; at: number }>;
+  /** 同一段路上用 NOP+ 和自己开的电耗差；两种都开过的路不够长时为 null，旧版服务器没有 */
+  nop?: NopEnergy | null;
+}
+export interface NopEnergy {
+  km: number;
+  trips: number;
+  /** 百分之几，低于 0 为 NOP+ 更省；看不出差别时为 null */
+  change: number | null;
+  /** 误差，百分点 */
+  margin: number;
 }
 export interface SpeedBand { from: number; to: number | null; km: number; per100: number }
 export interface UpdateChange {
@@ -141,7 +151,8 @@ export function fromWorld(x: number, y: number): { lat: number; lng: number };
 export function tilesFor(originX: number, originY: number, width: number, height: number, zoom: number): Array<{ x: number; y: number; url: string }>;
 export function metersToPixels(meters: number, lat: number, zoom: number): number;
 export function speedShares(positions: TrackPoint[]): Array<{ color: string; label: string; minutes: number; share: number }>;
-export function routeMap(positions: TrackPoint[], width: number, height: number, pad?: number): {
+export function usedAssist(positions: TrackPoint[]): boolean;
+export function routeMap(positions: TrackPoint[], width: number, height: number, by?: "speed" | "assist", pad?: number): {
   tiles: Array<{ x: number; y: number; url: string }>;
   points: Array<{ x: number; y: number }>;
   segments: Array<{ from: { x: number; y: number }; to: { x: number; y: number }; color: string }>;

@@ -10,6 +10,7 @@ use nio_core::{local_day_key, shift_month, DAY_MS, SHANGHAI_OFFSET_MS};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use crate::nop_energy::NopEnergy;
 use crate::statistics::month_sql;
 use crate::swap_readings::Charge;
 use crate::trip_routes::{TripRoute, UNMAPPED, UNPACED};
@@ -193,6 +194,8 @@ pub struct TripEnergies {
     pub trips: Vec<TripEnergy>,
     /// Newest first.
     pub updates: Vec<Installed>,
+    /// Over all trips.
+    pub nop: Option<NopEnergy>,
 }
 
 fn month_of(at: i64) -> String {
@@ -650,7 +653,12 @@ impl Store {
         let spans = compared_spans(&updates, now);
         let mut trips = self.read_trips(profile, vehicle_id, i64::MIN, i64::MAX)?;
         trips.retain(|trip| trip.distance_km >= MIN_KM && within(&spans, trip.start_at));
-        Ok(TripEnergies { trips, updates })
+        let nop = self.nop_energy(profile, vehicle_id)?;
+        Ok(TripEnergies {
+            trips,
+            updates,
+            nop,
+        })
     }
 
     pub(crate) fn read_trips(
