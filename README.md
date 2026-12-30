@@ -240,10 +240,14 @@ npm run dev
 - 车辆数据格式与错误分类参考 [genelee26/ha-nio](https://github.com/genelee26/ha-nio)。
 - 车辆列表与只读车况请求参考 [geek981108/hang_nio_to_death](https://github.com/geek981108/hang_nio_to_death)。
 - 官网会话与签到响应参考 [daeryou1/nio-checkin-generic](https://github.com/daeryou1/nio-checkin-generic) 和 [xubeihua/nio-loon-sign](https://github.com/xubeihua/nio-loon-sign)。
-- 车辆配图优先使用蔚来为每辆车返回的图片，颜色和轮圈与实车一致；没有图片时使用蔚来公开的车型示意图，颜色与配置以实车为准。[官网车型图](https://www.nio.cn/)
+- 车辆配图优先使用蔚来为每辆车返回的图片，颜色和轮圈与实车一致；没有图片时使用蔚来和乐道公开的车型示意图，颜色与配置以实车为准。官网车型图：[蔚来](https://www.nio.cn/)、[乐道](https://www.onvo.cn/)
 - 应用标志和登录页插画由本项目自行绘制。
 
 ## 更新日志
+
+### 未发布
+
+- **乐道车型**：L60、L80、L90 的车况图按各自的长宽和轴距绘制，没有实车图时显示对应车型的图片。
 
 ### v2.7.6
 

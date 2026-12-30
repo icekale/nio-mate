@@ -43,9 +43,9 @@ fn signed_vehicle_get_matches_golden_vectors() {
 
 #[test]
 fn signed_onvo_get_matches_golden_vector() {
-    // Captured from the ONVO Android app (2.11.1); token and device id replaced.
+    // The request of the ONVO Android app (2.11.1), with a made-up account, token and device.
     let url = signed_onvo_get(
-        "https://icar.onvo.cn/api/1/poseidon/switch/cars?account_id=224254513&subscribe_query=true",
+        "https://icar.onvo.cn/api/1/poseidon/switch/cars?account_id=100000001&subscribe_query=true",
         "token-onvo",
         "device-onvo",
         1_700_000_000_000,
@@ -59,7 +59,7 @@ fn signed_onvo_get_matches_golden_vector() {
         .into_owned();
     assert_eq!(
         sign,
-        "aa6c6750008b19e40e05a44399edf7fc065b8869158df456296ffc10befdb35f"
+        "7dffc9e342fb94ecf8cba5da5de780835444d36313d4afe0f605bced87213b9a"
     );
     for (k, v) in [
         ("app_id", "101549"),
@@ -69,7 +69,7 @@ fn signed_onvo_get_matches_golden_vector() {
         ("language", "zh-CN"),
         ("region", "cn"),
         ("timestamp", "1700000000"),
-        ("account_id", "224254513"),
+        ("account_id", "100000001"),
         ("subscribe_query", "true"),
     ] {
         assert!(
