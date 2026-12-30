@@ -41,13 +41,15 @@
 .desk-foot .pick button { color: var(--hero-ink); }
 .desk-foot .pick button[aria-pressed="true"] { background: #fff; color: #14213d; }
 
-/* 宣传片：先放一张封面，点了才换成视频 */
-.film { position: relative; display: block; width: 100%; max-width: 1000px; height: auto; aspect-ratio: 16 / 9; margin: 40px auto 0; border-radius: 18px; overflow: hidden; background: #0d1730; box-shadow: 0 24px 60px rgb(8 14 32 / 24%); }
+/* 宣传片：先放一张封面，点了才换成视频。手机上是竖屏版，大小以一屏放得下为准，开始播放后转动手机也保持竖屏 */
+.film { --tall: clamp(240px, (100svh - 32px) * 9 / 16, 420px); position: relative; display: block; width: 100%; max-width: 1000px; height: auto; aspect-ratio: 16 / 9; margin: 40px auto 0; border-radius: 18px; overflow: hidden; background: #0d1730; box-shadow: 0 24px 60px rgb(8 14 32 / 24%); }
+.film picture { display: contents; }
 .film img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .film span { position: absolute; left: 50%; bottom: 7%; display: flex; align-items: center; gap: 12px; padding: 13px 24px 13px 20px; border-radius: 99px; background: #fff; color: #14213d; font-weight: 600; line-height: 1.3; white-space: nowrap; transform: translateX(-50%); box-shadow: 0 6px 24px rgb(8 14 32 / 40%); }
 .film span::before { content: ""; width: 0; height: 0; border: solid transparent; border-width: 8px 0 8px 13px; border-left-color: #e88a00; }
 .film:hover span { background: #ffad33; }
 .film:hover span::before { border-left-color: #14213d; }
+.film.tall { max-width: var(--tall); aspect-ratio: 9 / 16; }
 .film + .note { margin-top: 18px; }
 
 /* 图文交替：文字和画面左右换位，画面下面的按钮切换内容 */
@@ -172,6 +174,7 @@ td.wait { color: var(--muted); }
 @media (max-width: 600px) {
   .cta { max-width: none; }
   .film { margin-top: 28px; border-radius: 12px; }
+  a.film { max-width: var(--tall); aspect-ratio: 9 / 16; }
   .film span { padding: 10px 18px 10px 15px; font-size: 14px; }
   .cta .btn { padding-inline: 8px; }
   .trip { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; }
@@ -254,7 +257,7 @@ td.wait { color: var(--muted); }
     <h2>一趟路，一年的数据</h2>
     <p class="lead">52 秒看完：这趟路哪里堵，冬天能跑多远，停着掉多少电，电池少了几度，哪个轮胎漏气。</p>
   </div>
-  <a class="film" href="film.mp4" data-film><img src="img/film.webp" width="1600" height="900" loading="lazy" alt="视频封面：续航、停车掉电、电池健康、胎压、里程、花费等十三块数据，中间是一年开过的路"><span>播放视频 · 52 秒 · 21 MB</span></a>
+  <a class="film" href="film.mp4" data-film data-tall="film-tall.mp4"><picture><source media="(max-width: 600px)" srcset="img/film-tall.webp" width="1080" height="1920"><img src="img/film.webp" width="1600" height="900" loading="lazy" alt="视频封面：续航、停车掉电、电池健康、胎压、里程、花费等十三块数据，中间是一年开过的路"></picture><span>播放视频 · 52 秒 · 约 22 MB</span></a>
   <p class="note">点了才下载，边下边播，有配乐。片中均为演示数据。</p>
 </div></section>
 <section id="record"><div class="wrap">

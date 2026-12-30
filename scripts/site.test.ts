@@ -28,30 +28,44 @@ test("各页的文件、链接和复制按钮都有对应的内容", () => {
 
 test("宣传片点了才下载，可以边下边播", () => {
   const page = pages.get("index.html")!;
-  const [, file] = page.match(/<a class="film" href="([^"]+)" data-film><img [^>]*loading="lazy"/)!;
+  const [, ...films] = page.match(/<a class="film" href="([^"]+)" data-film data-tall="([^"]+)"><picture>.*? loading="lazy"/)!;
   assert.doesNotMatch(page, /<video|autoplay|preload/);
   // 索引在最前面，浏览器不用下载完就能开始播放
-  const film = readFileSync(new URL(`../site/${file}`, import.meta.url));
-  assert.equal(film.toString("latin1", 4 + film.readUInt32BE(0), 8 + film.readUInt32BE(0)), "moov");
+  for (const name of films) {
+    const film = readFileSync(new URL(`../site/${name}`, import.meta.url));
+    assert.equal(film.toString("latin1", 4 + film.readUInt32BE(0), 8 + film.readUInt32BE(0)), "moov", name);
+  }
 });
 
-test("宣传片读取中断会自己重试，一直不行就换回封面", () => {
-  let ready = () => {}, shown: unknown, plays = 0;
-  const element = (more = {}) => Object.assign(new EventTarget(), { replaceWith(next: unknown) { shown = next; }, focus() {}, load() {}, async play() { plays++; } }, more);
-  const cover = element({ href: "film.mp4" });
+// 运行 site.js 并点一下封面，width 是屏幕宽度
+function pressCover(width: number) {
+  let ready = () => {};
+  const now: { shown?: EventTarget & { src?: string }; plays: number } = { plays: 0 };
+  const element = (more = {}) => Object.assign(new EventTarget(), { replaceWith(next: EventTarget) { now.shown = next; }, focus() {}, load() {}, async play() { now.plays++; } }, more);
+  const cover = element({ href: "film.mp4", dataset: { tall: "film-tall.mp4" } });
   runInNewContext(read("site/site.js"), {
     document: { documentElement: { dataset: {} }, createElement: () => element(), querySelectorAll: (what: string) => what === "[data-film]" ? [cover] : [] },
     location: { hash: "" }, localStorage: { getItem() {}, setItem() {} }, setTimeout: (run: () => void) => run(),
+    matchMedia: (query: string) => ({ matches: width <= Number(query.match(/max-width: (\d+)px/)![1]) }),
     addEventListener: (name: string, run: () => void) => { if (name === "DOMContentLoaded") ready = run; },
   });
   ready();
   cover.dispatchEvent(new Event("click"));
-  const film = shown as EventTarget;
+  return { now, cover, film: now.shown! };
+}
+
+test("手机上放竖屏版，其他屏幕放横屏版", () => {
+  assert.equal(pressCover(390).film.src, "film-tall.mp4");
+  assert.equal(pressCover(1280).film.src, "film.mp4");
+});
+
+test("宣传片读取中断会自己重试，一直不行就换回封面", () => {
+  const { now, cover, film } = pressCover(390);
   film.dispatchEvent(new Event("error"));
-  assert.equal(shown, film);
-  assert.equal(plays, 2);
-  for (let i = 0; i < 5 && shown === film; i++) film.dispatchEvent(new Event("error"));
-  assert.equal(shown, cover);
+  assert.equal(now.shown, film);
+  assert.equal(now.plays, 2);
+  for (let i = 0; i < 5 && now.shown === film; i++) film.dispatchEvent(new Event("error"));
+  assert.equal(now.shown, cover);
 });
 
 test("各页和给 AI 的安装命令与 README 一致", () => {
