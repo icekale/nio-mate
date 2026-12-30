@@ -2,6 +2,7 @@ import { showPage } from './frames.js';
 import { markVehicle, renderGarage } from './garage.js';
 import { brandOf, groupOf, navGroups, navGroupsFor, pageAllowed, pageFromHash, pageLabels } from './nav.js';
 import { renderRecent } from './recent.js';
+import { followBrand } from './skin.js';
 
 const byId = id => document.getElementById(id);
 const actions = ['renew', 'verify', 'logout', 'forget'];
@@ -156,6 +157,7 @@ function render({ session, phase, notice }) {
   const active = Boolean(session && session.result !== 'reauth');
   const brand = brandOf(session?.brand);
   if (brand !== navBrand) { navBrand = brand; renderNavGroups(); }
+  if (session) followBrand(brand);
   byId('startup').hidden = true;
   byId('signin').hidden = active;
   byId('dashboard').hidden = !active;

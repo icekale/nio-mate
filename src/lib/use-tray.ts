@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { brandOf } from "../../apps/web/nav.js";
+import { followBrand } from "../../apps/web/skin.js";
 import type { TrayBridge } from "./tray-bridge";
 import type { TrayDashboard } from "./tray-panel";
 
@@ -15,7 +17,11 @@ export function useTray(bridge: TrayBridge) {
       if (res.status === 401) { setBoard(null); setProblem("login"); return; }
       if (!res.ok) { setProblem("offline"); return; }
       const data = (await res.json()) as TrayDashboard;
-      if (data.ok) { setBoard(data); setProblem(null); }
+      if (data.ok) {
+        setBoard(data);
+        setProblem(null);
+        if (data.account.loggedIn) followBrand(brandOf(data.account.brand));
+      }
     } catch { setProblem("offline"); }
   }, []);
 

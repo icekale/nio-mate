@@ -186,6 +186,45 @@ html.tray-page, html.tray-page body {
 .spin { animation: tray-spin 900ms linear infinite; }
 @keyframes tray-spin { to { transform: rotate(360deg); } }
 
+/* 皮肤，颜色在 apps/web/skins.css。车在哪里，布景就画在哪里 */
+:root:is([data-skin=onvo], [data-skin=firefly]) .tray-panel .tray-open { border-radius: 99px; background: var(--k-fill); color: var(--k-on-fill); }
+:root:is([data-skin=onvo], [data-skin=firefly]) .tray-panel .tray-open:hover:enabled { background: var(--k-fill); filter: brightness(.94); }
+:root[data-skin=onvo] {
+  --t-bg: var(--k-page);
+  --t-text: var(--k-ink);
+  --t-sub: var(--k-muted);
+  --t-line: var(--k-line);
+  --t-track: var(--k-line-strong);
+  --t-fill: var(--k-tint-2);
+  --t-raised: var(--k-card);
+  --t-blue: var(--k-accent);
+  --t-ok: var(--k-accent);
+  --t-bad: var(--k-error);
+}
+[data-skin=onvo] :is(.tray-hero, .widget:has(.tray-car)) { --t-text: #fff; --t-sub: #ffe9dd; --t-track: rgb(255 255 255 / 32%); --t-ok: #fff; --t-warn: #ffe08f; --t-bad: #ffe08f; color: #fff; }
+[data-skin=onvo] .tray-hero { padding: 10px 12px 9px; border-radius: 13px; background: linear-gradient(#0000 65%, #a5240a 65.5%, #8f1c08), linear-gradient(90deg, #9a1a0c, #b3240b 39%, #ffb27e 39.2%, #ff8d50 60%, #f95417); }
+[data-skin=onvo] .widget:has(.tray-car) { border-radius: 20px; background: linear-gradient(#9a1a0c, #a9200b 22%, #ff8d50 40%, #ffb27e 47%, #b3240b 47.4%, #8f1c08); }
+[data-skin=onvo] .widget.radio-widget { --go: var(--k-charge); }
+:root[data-skin=firefly] {
+  --t-bg: var(--scene);
+  --t-text: #fff;
+  --t-sub: #cfc7ff;
+  --t-line: rgb(208 199 254 / 20%);
+  --t-track: rgb(208 199 254 / 28%);
+  --t-fill: rgb(208 199 254 / 14%);
+  --t-raised: #d0c7fe;
+  --t-blue: var(--glow);
+  --t-ok: var(--glow);
+  --t-warn: #ffc98a;
+  --t-bad: #ffb3ad;
+  color-scheme: dark;
+}
+[data-skin=firefly] :is(.tray-tabs, .tray-tabs button) { border-radius: 99px; }
+[data-skin=firefly] .tray-tabs button[aria-pressed="true"] { color: var(--night); }
+[data-skin=firefly] .tray-hero-main { background: var(--moon) 100% 0 / auto 100%; }
+[data-skin=firefly] .tray-car-pic { background: var(--moon) 50% 0 / auto 100%; }
+[data-skin=firefly] .widget.radio-widget { --go: var(--glow); }
+
 .tray-empty { display: grid; justify-items: center; gap: 4px; padding: 34px 16px 30px; text-align: center; }
 .tray-empty h1 { font-size: 15px; font-weight: 600; }
 .tray-empty p { color: var(--t-sub); }

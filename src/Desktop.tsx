@@ -12,6 +12,7 @@ import { ServerConnection } from "./components/ServerConnection";
 import { refreshActions, refreshTarget, Workspace } from "./Workspace";
 import { chargeEnd, socText } from "../apps/web/modules/core.js";
 import { brandOf, modulePages, navGroupsFor, pageAllowed, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
+import { followBrand } from "../apps/web/skin.js";
 import "./workspace.css";
 import "./desktop.css";
 
@@ -194,6 +195,7 @@ export default function Desktop() {
     finally { setBusy(false); }
   };
   const brand = brandOf(account?.brand);
+  useEffect(() => { if (account?.loggedIn) followBrand(brand); }, [account?.loggedIn, brand]);
   const groups = navGroupsFor(brand);
   const group = groups.find(item => item.pages.includes(page)) ?? groups[0];
   const tabs = group.pages;

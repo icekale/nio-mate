@@ -4,6 +4,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { DesktopWidget } from "./DesktopWidget";
 import { RadioWidget } from "./RadioWidget";
 import { TrayPanel } from "./TrayPanel";
+import "../apps/web/skins.css";
 import "./tray.css";
 
 document.documentElement.classList.add("tray-page");

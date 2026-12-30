@@ -63,7 +63,7 @@
 
 /* Mac 跟随系统的深色外观，网页版始终是浅色 */
 @media (prefers-color-scheme: dark) {
-  :root.desktop[data-skin=onvo] {
+  :root:is(.desktop, .tray-page)[data-skin=onvo] {
     --k-page: #1d1816; --k-card: #2a2320; --k-tint: #241e1b; --k-tint-2: #3b322d;
     --k-ink: #f7f0eb; --k-ink-2: #e0d5cd; --k-muted: #b8aaa0; --k-line: rgb(255 235 220 / 13%); --k-line-strong: rgb(255 235 220 / 24%);
     --k-accent: #ff9468; --k-accent-strong: #ffb596; --k-accent-soft: #4d2718; --k-charge: #ff6a35;
@@ -154,7 +154,7 @@
 [data-skin=firefly] :is(.showroom, .in-section .showroom) { background: var(--scene); border-bottom: 0; }
 [data-skin=firefly] .in-section .showroom { padding-bottom: 0; border-radius: 0; }
 [data-skin=firefly] :is(.showroom, .sidebar, .vehicle-scene) { --text: #fff; --text-2: #e4dfff; --ink-muted: #cfc7ff; --muted: #b9b4e6; --brand-ink: #fff; --error: #ffc2bb; --brand: var(--glow); --charge: var(--glow); --focus: var(--glow); --track: rgb(208 199 254 / 28%); --stroke: rgb(208 199 254 / 28%); --hover: rgb(208 199 254 / 16%); color: #fff; }
-[data-skin=firefly] .wordmark .logo circle { fill: var(--glow); }
+[data-skin=firefly] .logo circle { fill: var(--glow); }
 [data-skin=firefly] #tabs { border-top-color: rgb(208 199 254 / 18%); }
 [data-skin=firefly] #groups a { position: relative; }
 [data-skin=firefly] #groups a[aria-current] { background: none; }
@@ -207,6 +207,8 @@
 .skin-preview i:nth-child(1) { top: 14px; width: 38px; background: #151929; }
 .skin-preview i:nth-child(2) { top: 28px; width: 56px; background: #00bebe; }
 .skin-preview i:nth-child(3) { bottom: 12px; width: 44px; height: 12px; background: #00676e; }
+.skin-preview.skin-auto { background: linear-gradient(105deg, #dce8ef 36%, #e8501c 36% 65%, #243678 65%); }
+.skin-preview.skin-auto i { display: none; }
 .skin-preview.skin-onvo { background: linear-gradient(#0000 62%, #fff 62%), linear-gradient(90deg, #a81f0c 42%, #ffc496 42%, #f95417); }
 .skin-preview.skin-onvo i:nth-child(-n+2) { background: #fff; width: 32px; }
 .skin-preview.skin-onvo i:nth-child(3) { background: #ff3d00; }
@@ -230,5 +232,5 @@
   [data-skin=firefly] #groups a[aria-current]::after { bottom: -1px; }
   [data-skin=firefly] #energy { max-width: none; }
   [data-skin=firefly] .instruments { gap: 12px; padding-block: 20px; }
-  .skin-options label { width: calc((100% - 24px) / 3); }
+  .skin-options label { width: calc((100% - 12px) / 2); }
 }

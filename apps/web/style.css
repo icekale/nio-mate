@@ -5,6 +5,8 @@ body { margin: 0; font: var(--body-size)/1.6 var(--font); -webkit-font-smoothing
 #signin { display: grid; min-height: 100svh; grid-template-columns: 52% 1fr; }
 .scene { position: relative; background: #14213d; }
 .scene > img { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; }
+[data-skin=onvo] .scene > img { content: url("/road-onvo.svg"); }
+[data-skin=firefly] .scene > img { content: url("/road-firefly.svg"); }
 .logo { flex: none; width: 31px; height: auto; }
 .logo path { fill: none; stroke: currentColor; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
 .logo circle { fill: #ffad33; stroke: none; }
