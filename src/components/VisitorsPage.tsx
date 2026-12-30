@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { ask } from "../lib/ask";
 import { LEVELS, loadVisitors, removeVisitor, saveVisitor, visitorSummary, type VisitorDraft, type VisitorList } from "../lib/visitors";
 
 const NOBODY: VisitorDraft = { id: null, name: "", level: "all", cars: [], accounts: [], password: "" };
@@ -45,8 +46,8 @@ export function VisitorsPage() {
           <small>{visitorSummary(visitor, list)}</small></span>
         <span className="journey-actions">
           <button type="button" className="btn ghost" disabled={busy} aria-label={`修改 ${visitor.name}`} onClick={() => edit({ ...visitor, password: "" })}>修改</button>
-          <button type="button" className="btn ghost" disabled={busy} aria-label={`删除 ${visitor.name}`} onClick={() => {
-            if (confirm(`删除访客「${visitor.name}」？他的设备会立即退出。`)) void run(() => removeVisitor(visitor.id), `已删除 ${visitor.name}`);
+          <button type="button" className="btn ghost" disabled={busy} aria-label={`删除 ${visitor.name}`} onClick={async () => {
+            if (await ask(`删除访客「${visitor.name}」？他的设备会立即退出。`, "删除")) void run(() => removeVisitor(visitor.id), `已删除 ${visitor.name}`);
           }}>删除</button></span></li>)}</ul> : <p className="visitor-none">还没有访客，现在只有管理员能登录。</p>}
       {!draft && <div className="journey-actions"><button type="button" className="btn primary" onClick={() => edit(NOBODY)}>添加访客</button></div>}
       {!draft && error && <p className="problem" role="alert">{error}</p>}
