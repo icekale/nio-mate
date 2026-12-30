@@ -65,7 +65,7 @@ test("免费次数：只算这一期的，标出电还多就用掉的和在市�
     swap("2026-09-26", "城北体育中心", 115, null, 12), swap("2026-09-27", "南京方向示例高速西山停车区", 0, 110, 12),
     swap("2026-09-28", "北京方向示例高速东山服务区", 60, null, 40),
   ];
-  const perk = { count: 12, per: "year" as const, from: "2025-05-20", highwayOnly: true, first: "2026-05-20", last: "2027-05-19", used: 2, left: 10 };
+  const perk = { name: null, count: 12, per: "year" as const, from: "2025-05-20", highwayOnly: true, first: "2026-05-20", last: "2027-05-19", used: 2, left: 10 };
   const review = perkReview(swaps, perk);
   assert.deepEqual([review.saved, review.early.map(row => row.saved), review.city], [150, [40], { count: 1, cost: 115 }]);
   // 不限次数时电还多也不亏；市区也能用时不提市区站

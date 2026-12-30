@@ -82,7 +82,9 @@ mod tests {
     impl Transport for Nio {
         async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
             let path = request.url.path().trim_start_matches("/moat/101684/v1/");
-            let read = request.method == "GET" || path.ends_with("/v1/app/bill/list");
+            let questions = ["/v1/app/bill/list", "/order/service/v3/init"];
+            let read =
+                request.method == "GET" || questions.iter().any(|asked| path.ends_with(asked));
             assert!(read, "{path}");
             self.0.lock().unwrap().push(path.to_string());
             let report = |parts| json!([{"key": "order_base"}, {"key": "report", "value": {"charge_datas": parts}}]);
@@ -156,7 +158,11 @@ mod tests {
             .iter()
             .all(|number| of(number).cost.is_none()));
         let mut asked = nio.0.lock().unwrap().clone();
-        asked.retain(|path| !path.contains("vehicle") && !path.contains("/bill/"));
+        asked.retain(|path| {
+            !["vehicle", "/bill/", "/order/service/"]
+                .iter()
+                .any(|other| path.contains(other))
+        });
         asked.sort();
         let detail = "repair/maintenance-requirements-detail/MAI1/new";
         assert_eq!(asked, ["orders/1", "orders/2", "orders/3", detail]);

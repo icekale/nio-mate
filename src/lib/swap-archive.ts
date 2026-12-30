@@ -46,10 +46,10 @@ export interface StationLive {
   kinds: Array<{ name: string; size: string; ready: number; total: number; next: string | null }>;
 }
 
-/** 免费换电的权益，由车主填写；`count` 为 null 表示不限次数 */
+/** 免费换电的权益，自动读取，读不到时由车主填写；`count` 为 null 表示不限次数 */
 export interface SwapPerk { count: number | null; per: "year" | "month"; /** 每年从哪天算起 */ from: string | null; highwayOnly: boolean }
 /** 这一期（年或月）的首日、末日和用掉、剩下的次数；不限次数时没有首末日 */
-export interface PerkUse extends SwapPerk { first: string | null; last: string | null; used: number; left: number | null }
+export interface PerkUse extends SwapPerk { /** 蔚来的叫法，车主自己填的为 null */ name: string | null; first: string | null; last: string | null; used: number; left: number | null }
 
 export interface SwapArchive {
   /** 旧的在前 */
@@ -61,7 +61,7 @@ export interface SwapArchive {
   odometerKm?: number | null;
   /** 设置了电价的地方每度多少钱，通常就是家里 */
   chargePrice?: number | null;
-  /** 没有填写时为 null，旧版服务器没有 */
+  /** 没有读到也没有填写时为 null，旧版服务器没有 */
   perk?: PerkUse | null;
 }
 
@@ -175,6 +175,7 @@ export function perkReview(swaps: Swap[], perk: PerkUse) {
   const free = inside.filter(swap => swap.saved != null);
   const city = perk.highwayOnly ? inside.filter(swap => !!swap.cost && swap.station !== null && !onHighway(swap.station)) : [];
   return {
+    free: free.length,
     saved: free.reduce((sum, swap) => sum + swap.saved!, 0),
     early: perk.count === null ? [] : free.filter(swap => (swap.reading?.before.soc ?? 0) >= 50),
     city: { count: city.length, cost: costOf(city) },
