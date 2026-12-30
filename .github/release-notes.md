@@ -12,4 +12,6 @@ docker pull ghcr.io/icekale/nio-mate:{version}
 
 拉不动时，下载对应架构的 `nio-mate-{version}-docker-*.tar.gz`，用 `docker load -i 文件名` 导入。启动方法见 [README](https://github.com/icekale/nio-mate/blob/v{version}/README.md#docker-多车看板)，Unraid 见[部署说明](https://github.com/icekale/nio-mate/blob/v{version}/deploy/unraid/README.md)。
 
+**安卓（10 及以上，64 位）**：先部署好 Docker 版，再用手机下载 `NIO-Mate-{version}-android.apk` 安装。自己构建过的要先卸载。
+
 ## 更新内容
