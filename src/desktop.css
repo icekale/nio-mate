@@ -165,3 +165,7 @@ html.desktop {
 .server-connection h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
 .server-connection p { margin: 0 0 14px; line-height: 1.65; }
 .server-connection .nio-login-field { flex: 1 1 200px; min-width: 0; margin: 0; }
+.server-connection .nearby { margin-top: 10px; }
+.server-connection .nearby .btn[aria-pressed=true] { border-color: var(--selection); color: var(--selection); font-weight: 600; }
+.server-connection .nearby + p { margin: 10px 0 0; }
+.server-connection .nearby + p:empty { display: none; }

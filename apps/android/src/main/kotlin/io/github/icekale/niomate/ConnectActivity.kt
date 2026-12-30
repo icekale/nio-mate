@@ -1,6 +1,7 @@
 package io.github.icekale.niomate
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
@@ -23,6 +24,9 @@ class ConnectActivity : Activity() {
         if (state == null) address.setText(Server.load(this)?.url)
         findViewById<View>(R.id.guide).setOnClickListener { openOutside(GUIDE) }
         findViewById<View>(R.id.away).setOnClickListener { startActivity(Intent(this, TailnetActivity::class.java)) }
+        val find = findViewById<Button>(R.id.find)
+        find.setOnClickListener { find(find, address) }
+        if (state == null && address.text.isEmpty()) find(find, address)
         password.setOnEditorActionListener { _, _, _ -> submit.performClick() }
         submit.setOnClickListener {
             val (url, secret) = address.text.toString() to password.text.toString()
@@ -36,6 +40,28 @@ class ConnectActivity : Activity() {
                     submit.setText(R.string.connect)
                     result.onSuccess(::enter).onFailure { problem.text = (it as? Refused ?: throw it).message }
                 }
+            }
+        }
+    }
+
+    private fun find(button: Button, address: EditText) {
+        val note = findViewById<TextView>(R.id.found)
+        val before = address.text.toString()
+        button.isEnabled = false
+        button.setText(R.string.finding)
+        thread {
+            val servers = findServers(this)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                button.isEnabled = true
+                button.setText(R.string.find)
+                note.setText(if (servers.isEmpty()) R.string.found_none else R.string.found)
+                // 查找时已经自己填了，就不改
+                if (servers.isEmpty() || address.text.toString() != before) return@runOnUiThread
+                if (servers.size == 1) return@runOnUiThread address.setText(servers[0])
+                AlertDialog.Builder(this).setTitle(R.string.found_many)
+                    .setItems(servers.map { it.substringAfter("://") }.toTypedArray()) { _, which -> address.setText(servers[which]) }
+                    .show()
             }
         }
     }
