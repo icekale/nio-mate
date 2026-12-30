@@ -370,6 +370,18 @@ export function consumption(drive) {
   return km >= 5 && used >= 2 && drive.energyKwh > 0 ? drive.energyKwh / km * 100 : null;
 }
 
+/** 行程列表的筛选。`text` 里的每个词都要出现在起点、终点或备注里；数值范围为 [最小, 最大]，留空不限，没有这项数据的行程不符合 */
+export function matchesDrive(drive, { text = '', km = [], speed = [], per100 = [] }) {
+  const within = (value, [min, max]) => {
+    const [from, to] = [min, max].map(limit => limit === '' || limit == null ? null : Number(limit));
+    if (from === null && to === null) return true;
+    return value !== null && (from === null || value >= from) && (to === null || value <= to);
+  };
+  const about = [drive.startPlace, drive.startAddress, drive.endPlace, drive.endAddress, drive.note].filter(Boolean).join('\n').toLowerCase();
+  return text.toLowerCase().split(/\s+/).every(word => about.includes(word)) && within(drivenKm(drive), km)
+    && within(drive.durationMin > 0 ? drivenKm(drive) / drive.durationMin * 60 : null, speed) && within(consumption(drive), per100);
+}
+
 export function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = sorted.length >> 1;

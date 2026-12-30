@@ -14,7 +14,7 @@ import {
   saveInApp,
   socText,
   type ApiFetch,
-  consumption, distanceKm, driveInsights, driveSpeeds, speedBands, speedShares, toCsv, toGpx, updateChanges, type DriveLike, type TripEnergy } from "../apps/web/modules/core.js";
+  consumption, distanceKm, driveInsights, driveSpeeds, matchesDrive, speedBands, speedShares, toCsv, toGpx, updateChanges, type DriveLike, type TripEnergy } from "../apps/web/modules/core.js";
 
 /* ---------- (a) resolveRoute ---------- */
 
@@ -615,4 +615,17 @@ test("在安卓应用里保存大文件：分段交给应用，拼起来与原�
   assert.deepEqual(calls, [["备份.json", "application/json"], 5]);
   assert.ok(parts.length > 1 && Buffer.concat(parts).equals(bytes));
   assert.equal(saveInApp("备份.json", new Blob()), null);
+});
+
+test("行程按地点、里程、车速和电耗筛选，没有耗电记录的不算符合电耗条件", () => {
+  const drive = (id: string, distanceKm: number, durationMin: number, energyKwh: number | null, startPlace: string, endAddress: string): DriveLike =>
+    ({ id, distanceKm, durationMin, energyKwh, startPlace, endAddress, fromNio: true });
+  const drives = [drive("通勤", 20, 40, 3, "家", "上海市某区 A 园区"), drive("高速", 200, 120, 40, "公司", "杭州市某站"), drive("旧", 30, 30, null, "家", "杭州市某站")];
+  const found = (filter: Parameters<typeof matchesDrive>[1]) => drives.filter(item => matchesDrive(item, filter)).map(item => item.id);
+  assert.deepEqual(found({ text: "", km: ["", ""] }), ["通勤", "高速", "旧"]);
+  assert.deepEqual(found({ text: "家 杭州" }), ["旧"]);
+  assert.deepEqual(found({ text: "a 园" }), ["通勤"]);
+  assert.deepEqual(found({ km: ["25", "200"] }), ["高速", "旧"]);
+  assert.deepEqual(found({ speed: ["60", ""] }), ["高速", "旧"]);
+  assert.deepEqual(found({ per100: ["", "16"] }), ["通勤"]);
 });
