@@ -70,12 +70,19 @@ export interface DriveLike {
   startLng?: number | null;
   endLat?: number | null;
   endLng?: number | null;
+  startPlace?: string | null;
+  startAddress?: string | null;
+  endPlace?: string | null;
+  endAddress?: string | null;
+  note?: string | null;
   fromNio?: boolean;
 }
 export function noteBlocks(text: string | null | undefined): Array<{ kind: "heading" | "item" | "text"; text: string; level?: number }>;
 export function distanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number;
 export function driveSpeeds(positions: TrackPoint[]): Array<{ sampledAt: number; speed: number }>;
 export function drivenKm(drive: DriveLike): number;
+type Limits = Array<string | number | null>;
+export function matchesDrive(drive: DriveLike, filter: { text?: string; km?: Limits; speed?: Limits; per100?: Limits }): boolean;
 /** `/api/import-progress`：还没读的订单、月份和行程数 */
 export interface ImportProgress {
   orders: number; months: number; lists: number; tripsRead: number; trips: number;

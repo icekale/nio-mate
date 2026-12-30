@@ -6,6 +6,7 @@ import {
   consumption,
   createApi,
   driveInsights,
+  drivenKm,
   fromWorld,
   metersToPixels,
   routeMap,
@@ -15,6 +16,7 @@ import {
   driveSpeeds,
   speedShares,
   make,
+  matchesDrive,
   noteBlocks,
   pageHeader,
   renderDetailsPage,
@@ -44,8 +46,12 @@ const energyUi = {
   offset: 0,
   selectedId: null,
 };
+/** 行程列表没有筛选时的样子；`pages` 为已经列出几页 */
+function noDriveFilters() {
+  return { category: 'all', from: '', to: '', text: '', km: ['', ''], speed: ['', ''], per100: ['', ''], pages: 1 };
+}
 /** `chosen` 为批量选择时勾选的行程 id，没有在批量选择时为 null */
-const drivesUi = { selectedId: null, category: 'all', from: '', to: '', chosen: null };
+const drivesUi = { selectedId: null, chosen: null, ...noDriveFilters() };
 
 let activeSeq = 0;
 let lastRawHash = null;
@@ -1533,7 +1539,7 @@ function saveGpx(trips) {
 }
 
 async function renderDrivesPage(ctx, reset) {
-  if (reset) Object.assign(drivesUi, { selectedId: null, category: 'all', from: '', to: '', chosen: null });
+  if (reset) Object.assign(drivesUi, { selectedId: null, chosen: null, ...noDriveFilters() });
   const alertEl = alertBox();
   const noticeEl = noticeBox();
   const listStatus = make('p', { class: 'status-line', role: 'status', text: '正在加载行程…' });
@@ -1548,6 +1554,27 @@ async function renderDrivesPage(ctx, reset) {
   const categorySelect = make('select', { name: 'category' });
   const fromInput = make('input', { type: 'date', name: 'from', value: drivesUi.from });
   const toInput = make('input', { type: 'date', name: 'to', value: drivesUi.to });
+  const textInput = make('input', { type: 'search', name: 'text', list: 'drive-places', placeholder: '地名或备注', value: drivesUi.text });
+  const placeList = make('datalist', { id: 'drive-places' });
+  const limits = [['里程（km）', 'km'], ['平均车速（km/h）', 'speed'], ['百公里电耗（kWh）', 'per100']].map(([label, key]) => ({
+    label, key, inputs: ['最小', '最大'].map((side, i) => make('input', {
+      type: 'number', min: '0', step: 'any', inputmode: 'decimal', placeholder: side, 'aria-label': label + side, value: drivesUi[key][i],
+      on: { change: event => { drivesUi[key][i] = event.target.value; refilter(); } },
+    })),
+  }));
+  const clearBtn = make('button', { type: 'button', class: 'btn ghost', text: '清除条件', on: { click: () => {
+    Object.assign(drivesUi, noDriveFilters());
+    for (const [input, key] of [[categorySelect, 'category'], [fromInput, 'from'], [toInput, 'to'], [textInput, 'text']]) input.value = drivesUi[key];
+    for (const input of limits.flatMap(limit => limit.inputs)) input.value = '';
+    refilter();
+    textInput.focus();
+  } } });
+  const moreBtn = make('button', { type: 'button', class: 'btn list-more', on: { click: () => {
+    const before = listEl.childElementCount;
+    drivesUi.pages += 1;
+    showRows();
+    listEl.children[before]?.focus();
+  } } });
   const exportBtn = make('button', { type: 'button', class: 'btn', text: '导出 CSV', on: { click: () => downloadDrives(filteredDrives()) } });
   const chooseBtn = make('button', { type: 'button', class: 'btn', on: { click: () => { drivesUi.chosen = drivesUi.chosen ? null : new Set(); renderList(); } } });
   const batchCount = make('strong', { role: 'status' });
@@ -1623,19 +1650,36 @@ async function renderDrivesPage(ctx, reset) {
 
   function filteredDrives() {
     return [...drives, ...earlier].sort((a, b) => b.startAt - a.startAt).filter(drive => (drivesUi.category === 'all' || (drive.category || '') === drivesUi.category)
-      && (!drivesUi.from || day(drive.startAt) >= drivesUi.from) && (!drivesUi.to || day(drive.startAt) <= drivesUi.to));
+      && (!drivesUi.from || day(drive.startAt) >= drivesUi.from) && (!drivesUi.to || day(drive.startAt) <= drivesUi.to) && matchesDrive(drive, drivesUi));
+  }
+  function refilter() {
+    drivesUi.pages = 1;
+    renderList();
   }
   for (const [input, key] of [[categorySelect, 'category'], [fromInput, 'from'], [toInput, 'to']]) {
-    input.addEventListener('change', () => { drivesUi[key] = input.value; renderList(); });
+    input.addEventListener('change', () => { drivesUi[key] = input.value; refilter(); });
   }
+  let typing = 0;
+  textInput.addEventListener('input', () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => {
+      if (!ctx.alive()) return;
+      drivesUi.text = textInput.value.trim();
+      refilter();
+    }, 250);
+  });
 
   const page = make('div', { class: 'page' },
     pageHeader('行程记录', '查看每次行驶的距离、能耗和路线轨迹。', { onRefresh: requestRefresh, actions: [exportBtn] }),
     alertEl,
     noticeEl,
     categoryList,
-    make('section', { class: 'panel drive-filters' },
-      field('分类', categorySelect), field('开始日期', fromInput), field('结束日期', toInput)),
+    placeList,
+    make('section', { class: 'panel drive-filters', 'aria-label': '筛选行程' },
+      field('地点', textInput), field('分类', categorySelect), field('开始日期', fromInput), field('结束日期', toInput),
+      limits.map(({ label, inputs }) => make('div', { class: 'field', role: 'group', 'aria-label': label },
+        make('span', { class: 'field-label', text: label }), make('div', { class: 'limits' }, inputs[0], '–', inputs[1]))),
+      clearBtn),
     driveRulesPanel(ctx, () => loadDrives()),
     make('div', { class: 'split-layout' },
       make('section', { class: 'panel list-panel', 'aria-labelledby': 'drives-heading' },
@@ -1646,11 +1690,13 @@ async function renderDrivesPage(ctx, reset) {
           chooseBtn),
         batchBar,
         listStatus,
-        listEl),
+        listEl,
+        moreBtn),
       detailEl));
   ctx.container.append(page);
 
   let detailSeq = 0;
+  let listed = [];
 
   function renderRow(drive) {
     const { chosen } = drivesUi;
@@ -2011,6 +2057,8 @@ async function renderDrivesPage(ctx, reset) {
       drives = Array.isArray(data.drives) ? data.drives : [];
       earlier = Array.isArray(more.drives) ? more.drives : [];
       const names = [...new Set([...drives, ...earlier].map(drive => drive.category).filter(Boolean))].sort();
+      const places = new Set([...drives, ...earlier].flatMap(drive => [drive.startPlace, drive.endPlace]).filter(Boolean));
+      placeList.replaceChildren(...[...places].sort().map(value => make('option', { value })));
       categoryList.replaceChildren(...[...new Set([...DEFAULT_CATEGORIES, ...names])].map(value => make('option', { value })));
       if (drivesUi.category !== 'all' && drivesUi.category !== '' && !names.includes(drivesUi.category)) drivesUi.category = 'all';
       categorySelect.replaceChildren(make('option', { value: 'all', text: '全部' }), make('option', { value: '', text: '未分类' }),
@@ -2039,6 +2087,9 @@ async function renderDrivesPage(ctx, reset) {
     chooseBtn.hidden = !drivesUi.chosen && shown.every(drive => drive.fromNio);
     updateBatch();
     clearNode(listEl);
+    listed = shown;
+    moreBtn.hidden = true;
+    clearBtn.hidden = Object.entries(noDriveFilters()).every(([key, none]) => key === 'pages' || String(drivesUi[key]) === String(none));
     if (!drives.length && !earlier.length) {
       listStatus.textContent = '暂无行程';
       listEl.append(emptyCard('还没有行程记录', '车辆行驶并产生足够采样后，行程会显示在这里。'));
@@ -2053,15 +2104,25 @@ async function renderDrivesPage(ctx, reset) {
       return;
     }
     const distance = shown.reduce((sum, drive) => sum + (drive.distanceKm || 0), 0);
+    const used = shown.filter(drive => consumption(drive) !== null);
+    const usedKm = used.reduce((sum, drive) => sum + drivenKm(drive), 0);
     listStatus.textContent = '共 ' + shown.length + ' 条行程，' + formatNumber(distance, 1) + ' km'
-      + (shown.length > DRIVES_SHOWN ? '；只显示最近 ' + DRIVES_SHOWN + ' 条，导出包含全部' : '');
+      + (usedKm ? '，平均百公里 ' + formatNumber(used.reduce((sum, drive) => sum + drive.energyKwh, 0) / usedKm * 100, 1) + ' kWh' : '');
     let selected = shown.find(drive => drive.id === drivesUi.selectedId);
     if (!selected) {
       selected = shown[0];
       drivesUi.selectedId = selected.id;
     }
-    for (const drive of shown.slice(0, DRIVES_SHOWN)) listEl.append(renderRow(drive));
+    showRows();
     void loadDriveDetail(selected);
+  }
+
+  /** 接在已经列出的后面，一次多列一页 */
+  function showRows() {
+    listEl.append(...listed.slice(listEl.childElementCount, drivesUi.pages * DRIVES_SHOWN).map(renderRow));
+    const left = listed.length - listEl.childElementCount;
+    moreBtn.hidden = left <= 0;
+    moreBtn.textContent = '再显示 ' + Math.min(left, DRIVES_SHOWN) + ' 条（还有 ' + left + ' 条）';
   }
 
   await loadDrives();
