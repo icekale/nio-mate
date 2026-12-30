@@ -555,3 +555,23 @@ async fn pages_are_sent_once_and_data_is_never_kept() {
     let (.., coding, _, _) = get("/health", &[]).await;
     assert_eq!(coding, "");
 }
+
+#[tokio::test]
+async fn only_a_backup_may_be_large_and_too_much_is_told() {
+    let root = temp_root("large");
+    let app = router(state("", Arc::new(EchoWorkspace), &root));
+    let key = nio_api::SessionCore::memory(Some(account())).public_state(None);
+    let key = key["session"]["workspaceKey"].as_str().unwrap().to_string();
+    let origin = ("origin", "http://127.0.0.1:17861");
+    let headers = [origin, ("x-vehicle", key.as_str())];
+    let large = " ".repeat(65 * 1024 * 1024);
+    for (path, status) in [("/api/backup", 200), ("/api/drive-rules", 413)] {
+        let response = app
+            .clone()
+            .oneshot(req("POST", path, &headers, &large))
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), status, "{path}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -207,6 +207,15 @@ fn read_car_pictures_soon(session: &mut SessionCore) {
     }
 }
 
+/// Resolves when the app that started this process is gone, also when it was killed and could not
+/// stop it. Otherwise this one would go on reading and keep the port.
+async fn app_gone() {
+    let app = std::os::unix::process::parent_id();
+    while std::os::unix::process::parent_id() == app {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
+}
+
 pub async fn run(config: DaemonConfig) -> Result<(), String> {
     keep_files_private(&config.data_dir);
     let state = build_daemon_state(&config)?;
@@ -230,6 +239,7 @@ pub async fn run(config: DaemonConfig) -> Result<(), String> {
         result = server => result.map_err(|e| e.to_string()),
         _ = tokio::signal::ctrl_c() => Ok(()),
         _ = terminate.recv() => Ok(()),
+        _ = app_gone(), if desktop => Ok(()),
     };
     work.abort();
     if let Some(updates) = updates {

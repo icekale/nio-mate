@@ -3,8 +3,10 @@ use crate::login::{DeviceIdentity, LoginClient};
 use crate::DaemonConfig;
 use nio_api::{AppState, Phase, SessionAction, SessionActions};
 use nio_auth::{
-    checked, signed_in, AccountResult, Brand, SavedLogin, SessionMachine, SiteLogin, WebLogin,
+    checked, signed_in, AccountResult, Brand, NioCar, SavedLogin, SessionMachine, SiteLogin,
+    WebLogin,
 };
+use nio_core::DAY_MS;
 use nio_fetch::client::SessionClient;
 use nio_fetch::errors::{NioError, NioErrorKind};
 use nio_fetch::{
@@ -140,19 +142,38 @@ fn ensure_capacity_of(store: &Store, login: &SavedLogin, car: &nio_auth::NioCar)
     let _ = store.save_car_settings(&login.profile, &car.id, &patch, now_ms());
 }
 
+/// NIO can leave cars out of the list by mistake. Dropping one at once would forget which car was
+/// chosen and stop its records, so it stays until it has been missing for a day.
+fn settle_cars(
+    known: &[NioCar],
+    mut listed: Vec<NioCar>,
+    since: Option<i64>,
+    now: i64,
+) -> (Vec<NioCar>, Option<i64>) {
+    let gone = |car: &&NioCar| !listed.iter().any(|other| other.id == car.id);
+    let gone: Vec<_> = known.iter().filter(gone).cloned().collect();
+    let since = since.unwrap_or(now);
+    if gone.is_empty() || now - since >= DAY_MS {
+        return (listed, None);
+    }
+    listed.extend(gone);
+    (listed, Some(since))
+}
+
 /// Reads the car list of one login and keeps the car that was selected in it.
 async fn read_cars(
     state: &Arc<AppState>,
     config: &DaemonConfig,
     key: &str,
 ) -> Result<(), NioError> {
-    let login = {
+    let account = {
         let core = state.core.lock().unwrap();
-        core.session.account_by_key(key).map(|a| a.login.clone())
+        core.session.account_by_key(key).cloned()
     };
-    let Some(login) = login else {
+    let Some(account) = account else {
         return Err(NioError::auth("请先登录蔚来账号"));
     };
+    let login = account.login;
     let now = now_ms();
     let transport = ReqwestTransport::new().map_err(NioError::generic)?;
     let mut machine = SessionMachine::new();
@@ -178,6 +199,7 @@ async fn read_cars(
     let payload = payload.ok_or_else(|| NioError::generic("未能识别车辆列表"))?;
     let cars = discover_vehicles_from_payload(&payload, response.status < 400, response.status)?;
     let ordered = ordered_vehicles_from_payload(&payload);
+    let (cars, missing) = settle_cars(&login.cars, cars, account.car_missing_since, now);
     let known = |id: &String| cars.iter().any(|car| car.id == *id);
     let selected = login.vehicle_id.clone().filter(known);
     let only = (cars.len() == 1).then(|| cars[0].id.clone());
@@ -192,6 +214,7 @@ async fn read_cars(
             account.login.cars = next.cars;
             account.login.vehicle_id = vehicle_id;
             account.ordered = ordered;
+            account.car_missing_since = missing;
         }
     });
     Ok(())
@@ -457,7 +480,7 @@ pub async fn execute_action(state: &Arc<AppState>, action: SessionAction, config
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nio_auth::{NioCar, SavedAccount};
+    use nio_auth::SavedAccount;
 
     fn account(brand: Brand, model: &str) -> SavedAccount {
         let id = "v1";
@@ -487,7 +510,29 @@ mod tests {
             result: AccountResult::Initial,
             name: None,
             ordered: Vec::new(),
+            car_missing_since: None,
         }
+    }
+
+    #[test]
+    fn a_car_missing_from_the_list_is_kept_for_a_day() {
+        let car = |id: &str| NioCar {
+            id: id.into(),
+            name: id.into(),
+            model: None,
+            image: None,
+        };
+        let known = [car("a"), car("b")];
+        let settle = |listed: &[&str], since, now| {
+            let listed = listed.iter().map(|id| car(id)).collect();
+            let (cars, since) = settle_cars(&known, listed, since, now);
+            let ids: Vec<_> = cars.into_iter().map(|car| car.id).collect();
+            (ids.concat(), since)
+        };
+        assert_eq!(settle(&[], None, 5), ("ab".into(), Some(5)));
+        assert_eq!(settle(&["b"], Some(5), 6), ("ba".into(), Some(5)));
+        assert_eq!(settle(&["b", "a"], Some(5), 7), ("ba".into(), None));
+        assert_eq!(settle(&["b"], Some(5), 5 + DAY_MS), ("b".into(), None));
     }
 
     fn read_usable(root: &std::path::Path) -> Option<f64> {

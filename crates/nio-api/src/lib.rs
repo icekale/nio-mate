@@ -10,8 +10,8 @@ pub use guards::{
     module_csp, page_csp, password_matches, same_origin, tray_csp, AuthFailures, PORT,
 };
 pub use server::{
-    build_state, build_state_with_actions, data_file_allowed, default_port, router, serve,
-    AppState, CoreState, NoWorkspace, SessionAction, SessionActions, WorkspaceHandler,
+    body_limit, build_state, build_state_with_actions, data_file_allowed, default_port, router,
+    serve, AppState, CoreState, NoWorkspace, SessionAction, SessionActions, WorkspaceHandler,
     WorkspaceRequest, WorkspaceResponse, WorkspaceScope, NOTICES_FILE, UPDATE_ROUTE,
 };
 pub use session::{is_session_route, Phase, SessionCore};

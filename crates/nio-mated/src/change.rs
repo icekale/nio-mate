@@ -1,11 +1,12 @@
 //! Change-order (换电/服务订单) polling, ledger and persistence, ported from
 //! `scripts/fetch-change.ts`, `scripts/nio-change.ts` and `src/lib/orders-ledger.ts`.
 
+use crate::fetch::NoRenewer;
 use nio_auth::{SavedLogin, SessionMachine, WebLogin};
 use nio_fetch::headers::{normalize_bearer_token, sanitize_headers};
 use nio_fetch::{
     allowed_route, classify_change_api_failure, classify_session_response, HttpRequest,
-    NioErrorKind, ReqwestTransport, Transport,
+    NioErrorKind, ReqwestTransport, SessionClient, Transport, ONVO_USER_AGENT,
 };
 use nio_store::Store;
 use serde_json::{json, Map, Value};
@@ -36,6 +37,8 @@ pub const CURSOR_MAX_PAGES: usize = 200;
 pub const CURSOR_PAGE_GAP_MS: u64 = 800;
 
 const SERVICE_ORDER_URL: &str = "https://gateway-front-external.nio.com/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder";
+/// The service orders on the order page of ONVO's app (offline package 10099).
+const ONVO_ORDER_URL: &str = "https://gateway-front-external.nio.com/moat/1100023/n/a/oip/serviceOrder/getTabOrder?hash_type=sha256&lang=zh-cn&region=cn&tz_offset=28800";
 const DEFAULT_CHANGE_USER_AGENT: &str =
     "NextevCar/6.3.0 (com.do1.WeiLaiApp; build:2586; iOS 26.2.1)";
 const CURSOR_PAGING_KEYS: [&str; 5] = [
@@ -1169,6 +1172,85 @@ async fn run_change_inner<T: Transport>(
     })
 }
 
+/// One page of ONVO's own list, asked for the way its order page does.
+async fn onvo_page<T: Transport>(
+    job: &ChangeJob,
+    transport: &T,
+    login: &SavedLogin,
+    offset: usize,
+) -> Result<ChangePage, ChangeError> {
+    let mut machine = SessionMachine::new();
+    machine.restore(Some(login.clone()), job.now);
+    let mut client = SessionClient {
+        machine: &mut machine,
+        transport,
+        now_ms: job.now,
+    };
+    let headers = [
+        ("Accept", "application/json, text/plain, */*"),
+        ("Content-Type", "application/json"),
+        ("User-Agent", ONVO_USER_AGENT),
+        ("x-request-brand", "alps"),
+    ];
+    let headers = BTreeMap::from(headers.map(|(key, value)| (key.into(), value.into())));
+    let question = json!({
+        "app_version": "1.5.0", "offset": offset, "limit": CURSOR_PAGE_SIZE, "order_types": [],
+    });
+    let question = question.to_string();
+    let mut renewer = NoRenewer;
+    let fetched = client.fetch(
+        ONVO_ORDER_URL,
+        "POST",
+        &headers,
+        Some(&question),
+        &mut renewer,
+    );
+    let (response, payload) = fetched
+        .await
+        .map_err(|err| ChangeError::from_nio(err, None, None))?;
+    let payload = payload.ok_or_else(|| ChangeError::generic("乐道订单不是合法 JSON"))?;
+    assert_change_payload(&payload, response.status)
+        .map_err(|err| ChangeError::from_nio(err, Some(response.status), None))?;
+    let car = job.account.as_ref().map(|account| &account.vehicle_id);
+    Ok(onvo_orders(&payload, car.map_or("", String::as_str)))
+}
+
+/// ONVO may write `order_no` where NIO writes `orderNo`; its own page accepts both. An order that
+/// names no car gets this one, or it would count for a NIO car of the same person.
+fn onvo_orders(payload: &Value, vehicle_id: &str) -> ChangePage {
+    let camel = |value: &Value| -> Map<String, Value> {
+        let named = value.as_object().into_iter().flatten().map(|(key, value)| {
+            let mut parts = key.split('_');
+            let mut name = parts.next().unwrap_or_default().to_string();
+            for part in parts {
+                let (first, rest) = part.split_at(part.chars().next().map_or(0, char::len_utf8));
+                name.push_str(&first.to_uppercase());
+                name.push_str(rest);
+            }
+            (name, value.clone())
+        });
+        named.collect()
+    };
+    let payload = camel(payload);
+    let result = payload.get("resultData").filter(|data| data.is_object());
+    let result = result.map_or_else(|| payload.clone(), camel);
+    let orders = result.get("data").and_then(Value::as_array);
+    let orders = orders.into_iter().flatten().map(|order| {
+        let mut order = camel(order);
+        let named = order.get("vehicleId").and_then(Value::as_str);
+        if named.is_none_or(|id| id.trim().is_empty()) && !vehicle_id.is_empty() {
+            order.insert("vehicleId".into(), json!(vehicle_id));
+        }
+        Value::Object(order)
+    });
+    ChangePage {
+        orders: orders.collect(),
+        has_more: js_truthy(result.get("hasMore")),
+        cursor_time: None,
+        cursor_id: None,
+    }
+}
+
 async fn run_cursor_sync<T: Transport>(
     job: &ChangeJob,
     transport: &T,
@@ -1195,7 +1277,41 @@ async fn run_cursor_sync<T: Transport>(
     let mut incomplete = false;
 
     let mut loop_result: Result<(), ChangeError> = Ok(());
+    let onvo = |login: &&SavedLogin| login.brand == nio_auth::Brand::Onvo;
+    let mut onvo = job.login.as_ref().filter(onvo);
+    let mut last_page = Vec::new();
     while pages < job.max_cursor_pages {
+        if let Some(login) = onvo {
+            let page = match onvo_page(job, transport, login, offset).await {
+                Ok(page) => page,
+                // Not yet confirmed with an ONVO account: when it is refused, ask as before.
+                Err(err) if pages == 0 => {
+                    let message = format!("乐道订单读取失败，改用蔚来的地址：{}", err.message);
+                    post_fetch_log(&job.files_dir, "info", &message);
+                    onvo = None;
+                    continue;
+                }
+                Err(err) => {
+                    loop_result = Err(err);
+                    break;
+                }
+            };
+            pages += 1;
+            fetched += page.orders.len();
+            offset += page.orders.len();
+            let merged = merge_orders_into_ledger(&ledger, &page.orders);
+            ledger = merged.ledger;
+            stopped_early = page.has_more && incremental && !merged.changed;
+            reached_end = !page.has_more || stopped_early;
+            // The same page again: the list cannot be turned this way.
+            incomplete = !reached_end && (page.orders.is_empty() || page.orders == last_page);
+            if reached_end || incomplete {
+                break;
+            }
+            last_page = page.orders;
+            tokio::time::sleep(Duration::from_millis(job.cursor_page_gap_ms)).await;
+            continue;
+        }
         let url = build_cursor_page_url(
             &job.env,
             job.account.is_some(),
@@ -1250,6 +1366,11 @@ async fn run_cursor_sync<T: Transport>(
 
     if let Err(err) = loop_result {
         if fetched > 0 {
+            // What is kept now looks like the end to the next run, but older orders are missing.
+            let state = OrderLedgerState {
+                backfill_complete: false,
+                ..state
+            };
             let _ = persist_ledger(job, &ledger, &state);
         }
         let message = format!(

@@ -8,7 +8,7 @@ use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode}
 use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
-use nio_api::local_request_for_port;
+use nio_api::{body_limit, local_request_for_port};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::net::Ipv4Addr;
@@ -24,7 +24,6 @@ const NEARBY_ROUTE: &str = "/api/server-connection/nearby";
 /// An app started from the Finder may only have 256 files and connections open.
 const ASKED_AT_ONCE: usize = 64;
 const NEARBY_WAIT: Duration = Duration::from_millis(800);
-const BODY_LIMIT: usize = 64 * 1024 * 1024;
 /// The server compresses and marks its answers for the page, not for this process.
 const PASSED_ON: [HeaderName; 4] = [
     header::ACCEPT,
@@ -253,7 +252,7 @@ impl Client {
     async fn forward(&self, remote: &Remote, request: Request) -> Response {
         let (parts, body) = request.into_parts();
         let path = parts.uri.path_and_query().map_or("/", |path| path.as_str());
-        let Ok(body) = to_bytes(body, BODY_LIMIT).await else {
+        let Ok(body) = to_bytes(body, body_limit(parts.uri.path())).await else {
             return refused(StatusCode::PAYLOAD_TOO_LARGE, "请求内容过大");
         };
         let mut headers = HeaderMap::new();

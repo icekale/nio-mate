@@ -42,6 +42,9 @@ pub struct SavedAccount {
     /// Cars that are ordered but not delivered; NIO shows nothing else about them yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ordered: Vec<String>,
+    /// Since when NIO's list of cars lacks one that is kept here, see `actions.rs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub car_missing_since: Option<i64>,
 }
 
 impl SavedAccount {
@@ -78,6 +81,7 @@ pub fn signed_in(site: &SiteLogin, now: i64) -> SavedAccount {
         result: AccountResult::Initial,
         name: None,
         ordered: Vec::new(),
+        car_missing_since: None,
     }
 }
 
@@ -133,5 +137,6 @@ pub fn checked(prior: &SavedAccount, site: Option<&SiteLogin>, now: i64) -> Save
         next_at,
         name: prior.name.clone(),
         ordered: prior.ordered.clone(),
+        car_missing_since: prior.car_missing_since,
     }
 }

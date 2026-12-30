@@ -1373,3 +1373,50 @@ fn saving_change_config_wakes_the_change_poller() {
         drop(f);
     });
 }
+
+#[tokio::test]
+async fn onvo_orders_come_from_its_own_list_and_belong_to_the_onvo_car() {
+    let root = temp_root("onvo");
+    let page = |numbers: std::ops::Range<usize>, more: bool| {
+        let order = |n: usize| {
+            json!({"order_no": format!("L{n}"), "order_type": "pe_shaman_change",
+                "create_time": 1_767_000_000 + n, "order_status_name": "已完成",
+                "resource_address": "示例路 蔚来换电站", "vin_code": "VIN-L"})
+        };
+        let orders: Vec<_> = numbers.map(order).collect();
+        let list = json!({"data": orders, "has_more": more});
+        let body = json!({"result_code": "success", "result_data": list});
+        http_body(200, body.to_string())
+    };
+    let mut login = session_login(None);
+    login.brand = nio_auth::Brand::Onvo;
+    let job = session_job(&root, login, 1_767_225_600_000);
+
+    // An older version found nothing at NIO's address and took that for everything.
+    seed_ledger(&job.files_dir, json!({"backfillComplete": true}), &[]);
+    // Broken off after the first page: the next run goes past what it already has.
+    let broken = MockTransport::new(vec![page(0..10, true)]);
+    assert!(run_change_job_with(&job, &broken).await.is_err());
+    let nio = MockTransport::new(vec![page(0..10, true), page(10..12, false)]);
+    let outcome = run_change_job_with(&job, &nio).await.unwrap();
+    assert_eq!((outcome.pages, outcome.total), (2, 12));
+    let asked = nio.requests.into_inner().unwrap();
+    for (request, offset) in asked.iter().zip([0, 10]) {
+        let path = "/moat/1100023/n/a/oip/serviceOrder/getTabOrder";
+        assert_eq!(request.url.path(), path);
+        let body: Value = serde_json::from_str(request.body.as_deref().unwrap()).unwrap();
+        assert_eq!(body["offset"], offset);
+    }
+    let store = Store::open_data_dir(&job.db_dir).unwrap();
+    let archive = store.swap_archive("profile-1", "vehicle-1").unwrap();
+    assert_eq!((archive.swaps.len(), archive.stations.len()), (12, 1));
+
+    // Refused: the address that was used before gets its turn.
+    let refused = http_body(200, json!({"result_code": "auth_failed"}).to_string());
+    let before = json!({"resultCode": "0000", "resultData": {"data": [], "hasMore": false}});
+    let nio = MockTransport::new(vec![refused, http_body(200, before.to_string())]);
+    run_change_job_with(&job, &nio).await.unwrap();
+    let asked = nio.requests.into_inner().unwrap();
+    assert!(asked[1].url.path().starts_with("/moat/1100367/"));
+    std::fs::remove_dir_all(&root).unwrap();
+}
