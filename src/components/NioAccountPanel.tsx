@@ -2,6 +2,7 @@ import { accountLines, type AccountInfo } from "../../apps/web/accounts.js";
 import { brandOf, type Brand } from "../../apps/web/nav.js";
 import connectionImage from "../../apps/web/cars/ES6.webp";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ask } from "../lib/ask";
 import type { AccountStatus, NioCaptcha, NioLoginMode } from "../lib/nio-account";
 import { fmtTime } from "../lib/vehicle";
 
@@ -190,8 +191,8 @@ export function NioAccountPanel({ status, autoCheckin, onChange, onCheckin }: Pr
   if (!account) return null;
   const loggedIn = Boolean(status?.loggedIn);
   const accounts = status?.accounts ?? [];
-  const forget = (item: AccountInfo) => {
-    if (window.confirm(`退出「${item.title}」？本机不再保存它的登录，已有的记录会保留，其他账号不受影响。`)) {
+  const forget = async (item: AccountInfo) => {
+    if (await ask(`退出「${item.title}」？本机不再保存它的登录，已有的记录会保留，其他账号不受影响。`, "退出")) {
       void run("正在退出…", () => account.logout(item.key));
     }
   };
@@ -228,7 +229,7 @@ export function NioAccountPanel({ status, autoCheckin, onChange, onCheckin }: Pr
               {again ? <button type="button" className="btn" disabled={!!busy} onClick={() => { chooseBrand(item.brand); setAdding(loggedIn); }}>重新登录</button>
                 : <button type="button" className="btn" disabled={!!busy} onClick={() => void run("正在检查登录状态…", () => account.refresh(item.key))}>检查登录</button>}
               <button type="button" className="btn ghost" disabled={!!busy} onClick={() => setRenaming({ key: item.key, name: item.name ?? "" })}>改名</button>
-              <button type="button" className="btn ghost" disabled={!!busy} onClick={() => forget(item)}>退出</button>
+              <button type="button" className="btn ghost" disabled={!!busy} onClick={() => void forget(item)}>退出</button>
             </div>
           </li>;
         })}

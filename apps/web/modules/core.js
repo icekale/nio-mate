@@ -142,6 +142,18 @@ export function toCsv(rows) {
   return '\ufeff' + rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 
+/** 补能记录的表格，第一行是列名；`time` 把毫秒写成日期和时间 */
+export function sessionRows(sessions, time) {
+  const sources = { manual: '手动填写', order: '订单', geofence: '按围栏电价估算' };
+  return [['类型', '开始时间', '结束时间', '时长（分钟）', '地点', '起始电量（%）', '结束电量（%）', '充入电量（kWh，估算）', '费用（元）', '费用来源', '备注', '来源'],
+    ...sessions.map(session => [
+      session.kind === 'swap' ? '换电' : '充电', time(session.startAt), session.endAt == null ? '' : time(session.endAt), session.durationMin,
+      session.stationName || session.geofenceName || session.address, session.startSoc, session.endSoc, session.energyKwh,
+      session.cost, session.cost == null ? '' : sources[session.costSource], session.notes,
+      session.source === 'trips' ? '按行程推算' : session.kind === 'swap' ? '换电订单' : '本应用',
+    ])];
+}
+
 /* ---------- 更新内容 ---------- */
 
 const LIST_MARK = /^(?:[-*•·●▪◦‣–—]\s*|\d{1,2}(?:[、)）]\s*|[.．](?!\d)\s*)|[（(]\d{1,2}[)）]\s*)/;
@@ -185,15 +197,15 @@ const xml = text => String(text).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001
  */
 export function toGpx(trips) {
   const tracks = trips.flatMap(({ name, drive, positions }) => {
-    const points = positions.map(({ sampledAt, lat, lng }) => ({ lat, lng, time: new Date(sampledAt).toISOString() }));
+    const points = positions.map(({ sampledAt, lat, lng, height }) => ({ lat, lng, height, time: new Date(sampledAt).toISOString() }));
     const ends = [{ lat: drive.startLat, lng: drive.startLng }, { lat: drive.endLat, lng: drive.endLng }];
     const far = (end, point) => Number.isFinite(end.lat) && Number.isFinite(end.lng)
       && (!point || distanceKm(end.lat, end.lng, point.lat, point.lng) > FAR_KM);
     if (far(ends[0], points[0])) points.unshift(ends[0]);
     if (far(ends[1], points[points.length - 1])) points.push(ends[1]);
     if (points.length < 2) return [];
-    return ['<trk><name>' + xml(name) + '</name><trkseg>' + points.map(({ lat, lng, time }) =>
-      '<trkpt lat="' + lat + '" lon="' + lng + '">' + (time ? '<time>' + time + '</time>' : '') + '</trkpt>').join('') + '</trkseg></trk>'];
+    return ['<trk><name>' + xml(name) + '</name><trkseg>' + points.map(({ lat, lng, height, time }) =>
+      '<trkpt lat="' + lat + '" lon="' + lng + '">' + (Number.isFinite(height) ? '<ele>' + height + '</ele>' : '') + (time ? '<time>' + time + '</time>' : '') + '</trkpt>').join('') + '</trkseg></trk>'];
   });
   return tracks.length ? { count: tracks.length, text: '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="NIO Mate" xmlns="http://www.topografix.com/GPX/1/1">\n'
     + tracks.join('\n') + '\n</gpx>\n' } : null;
@@ -320,13 +332,20 @@ export function distanceKm(lat1, lng1, lat2, lng2) {
   return 12742 * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
-/** 相邻两次采样之间的平均速度（km/h），时间取两次采样的中点 */
+/** 这一段路的速度（km/h）：蔚来的轨迹有车速，自己的采样只能按距离和时间算平均 */
+function speedBetween(from, to) {
+  if (Number.isFinite(from.speed) && Number.isFinite(to.speed)) return (from.speed + to.speed) / 2;
+  const hours = (to.sampledAt - from.sampledAt) / 3600_000;
+  return hours > 0 ? distanceKm(from.lat, from.lng, to.lat, to.lng) / hours : 0;
+}
+
+/** 有车速时逐点给出，否则为相邻两次采样之间的平均速度（km/h），时间取两次采样的中点 */
 export function driveSpeeds(positions) {
+  const measured = positions.filter(position => Number.isFinite(position.speed));
+  if (measured.length) return measured.map(({ sampledAt, speed }) => ({ sampledAt, speed }));
   return positions.slice(1).flatMap((to, i) => {
     const from = positions[i];
-    const hours = (to.sampledAt - from.sampledAt) / 3600_000;
-    if (!(hours > 0)) return [];
-    return [{ sampledAt: (from.sampledAt + to.sampledAt) / 2, speed: distanceKm(from.lat, from.lng, to.lat, to.lng) / hours }];
+    return to.sampledAt > from.sampledAt ? [{ sampledAt: (from.sampledAt + to.sampledAt) / 2, speed: speedBetween(from, to) }] : [];
   });
 }
 
@@ -361,6 +380,18 @@ export function consumption(drive) {
   // 来自蔚来的行程，耗电是测得的
   const used = drive.fromNio ? 100 : drive.startSoc - drive.endSoc;
   return km >= 5 && used >= 2 && drive.energyKwh > 0 ? drive.energyKwh / km * 100 : null;
+}
+
+/** 行程列表的筛选。`text` 里的每个词都要出现在起点、终点或备注里；数值范围为 [最小, 最大]，留空不限，没有这项数据的行程不符合 */
+export function matchesDrive(drive, { text = '', km = [], speed = [], per100 = [] }) {
+  const within = (value, [min, max]) => {
+    const [from, to] = [min, max].map(limit => limit === '' || limit == null ? null : Number(limit));
+    if (from === null && to === null) return true;
+    return value !== null && (from === null || value >= from) && (to === null || value <= to);
+  };
+  const about = [drive.startPlace, drive.startAddress, drive.endPlace, drive.endAddress, drive.note].filter(Boolean).join('\n').toLowerCase();
+  return text.toLowerCase().split(/\s+/).every(word => about.includes(word)) && within(drivenKm(drive), km)
+    && within(drive.durationMin > 0 ? drivenKm(drive) / drive.durationMin * 60 : null, speed) && within(consumption(drive), per100);
 }
 
 export function median(values) {
@@ -506,7 +537,7 @@ export function speedShares(positions) {
   positions.slice(1).forEach((to, i) => {
     const minutes = (to.sampledAt - positions[i].sampledAt) / 60_000;
     if (!(minutes > 0)) return;
-    const speed = distanceKm(positions[i].lat, positions[i].lng, to.lat, to.lng) / minutes * 60;
+    const speed = speedBetween(positions[i], to);
     bands.find(band => speed < band.limit).minutes += minutes;
   });
   const total = bands.reduce((sum, band) => sum + band.minutes, 0);
@@ -542,7 +573,6 @@ export const metersToPixels = (meters, lat, zoom) => meters / (40_075_017 * Math
 
 /**
  * 把轨迹放到地图上：选能放下整条路线的最大缩放级别，返回底图瓦片、每段的颜色和图例。
- * 每段的速度是相邻两次采样之间的平均速度。
  */
 export function routeMap(positions, width, height, pad = 34) {
   const world = positions.map(({ lat, lng }) => toWorld(lat, lng));
@@ -556,8 +586,7 @@ export function routeMap(positions, width, height, pad = 34) {
   const tiles = tilesFor(originX, originY, width, height, zoom);
   const used = new Set();
   const segments = positions.slice(1).map((to, i) => {
-    const hours = (to.sampledAt - positions[i].sampledAt) / 3600_000;
-    const speed = hours > 0 ? distanceKm(positions[i].lat, positions[i].lng, to.lat, to.lng) / hours : 0;
+    const speed = speedBetween(positions[i], to);
     const band = SPEED_BANDS.find(([limit]) => speed < limit);
     used.add(band);
     return { from: points[i], to: points[i + 1], color: band[1] };

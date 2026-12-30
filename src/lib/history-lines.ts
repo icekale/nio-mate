@@ -3,7 +3,12 @@ export type Reading = "outside" | "inside" | "soc";
 export type Sample = { at: number } & Partial<Record<Reading, number | null>>;
 export interface DaySpan { low: number; high: number; mean: number }
 export type SampleDay = { day: string } & Partial<Record<Reading, DaySpan | null>>;
-export interface SampleHistory { samples: Sample[]; days: SampleDay[] }
+export interface SampleHistory {
+  samples: Sample[];
+  days: SampleDay[];
+  /** 车辆采样从哪天开始，更早的来自蔚来的行程；旧版服务器没有，也没有更早的 */
+  recordedSince?: string | null;
+}
 
 /** 折线上的一个点，每条线一个值，null 表示没有读数 */
 export type HistoryPoint<K extends string> = { at: number; label: string } & Record<K, number | null>;

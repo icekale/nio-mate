@@ -467,11 +467,13 @@ impl StoreWorkspace {
                     Ok(Some(detail)) => {
                         let (from, to) = (detail.drive.start_at, detail.drive.end_at);
                         let measured = store.trip_of_drive(profile, vehicle, from, to);
+                        let track = store.track_of_drive(profile, vehicle, &detail.drive);
                         json_response(
                             200,
                             json!({
                                 "ok": true, "drive": detail.drive, "positions": detail.positions,
                                 "measured": measured.unwrap_or_default(),
+                                "track": track.unwrap_or_default(),
                             }),
                         )
                     }
@@ -481,7 +483,20 @@ impl StoreWorkspace {
             }
         }
         if path == "/api/vehicle-states" && method == "GET" {
-            return match store.vehicle_state_details(profile, vehicle) {
+            let states = store.vehicle_state_details(profile, vehicle);
+            let earlier = query_get(&query_pairs(&request.query), "earlier") == Some("1");
+            let states = states.and_then(|mut states| {
+                if earlier {
+                    let until = states
+                        .first()
+                        .map_or(i64::MAX, |first| first.state.start_at);
+                    let mut all = store.earlier_parked(profile, vehicle, until)?;
+                    all.append(&mut states);
+                    states = all;
+                }
+                Ok(states)
+            });
+            return match states {
                 Ok(states) => json_response(200, json!({"ok": true, "states": states})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };

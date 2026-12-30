@@ -135,6 +135,44 @@ fn a_gain_between_two_trips_is_a_charge_unless_a_swap_or_a_record_explains_it() 
 }
 
 #[test]
+fn the_battery_level_before_the_first_sample_comes_from_the_trips() {
+    let f = Fixture::new("level");
+    let at = |hours: i64| MORNING + hours * HOUR;
+    f.sample(at(100), 0, 40.0);
+    // Two days at 60 %, then charged to 90 % at some time during the next.
+    let trips = [
+        (at(0), 80.0, 60.0),
+        (at(49), 58.0, 50.0),
+        (at(73), 90.0, 70.0),
+    ];
+    f.trips(&trips, 80.0);
+    let history = f.store.temperature_history("p", "v", at(100)).unwrap();
+    let days = history.days.iter().map(|day| {
+        let soc = day.soc.as_ref().unwrap();
+        (&day.day[8..], soc.high, soc.low)
+    });
+    let days: Vec<_> = days.collect();
+    assert_eq!(
+        days,
+        [
+            ("01", 80.0, 59.4),
+            ("02", 59.4, 58.4),
+            ("03", 58.4, 50.0),
+            ("04", 90.0, 70.0),
+            ("05", 40.0, 40.0),
+        ]
+    );
+    assert_eq!(history.recorded_since.as_deref(), Some("2026-03-05"));
+    let dwell = f.store.battery_history("p", "v").unwrap().dwell_minutes;
+    assert_eq!((dwell[5], dwell[8]), (49 * 60, 60));
+    let stays = f.store.earlier_parked("p", "v", at(100)).unwrap();
+    assert!(
+        stays.is_empty(),
+        "nobody knows where it stood without routes"
+    );
+}
+
+#[test]
 fn an_earlier_charge_costs_what_the_geofence_says_until_the_owner_enters_it() {
     let f = Fixture::new("cost");
     let at = |hours: i64| MORNING + hours * HOUR;

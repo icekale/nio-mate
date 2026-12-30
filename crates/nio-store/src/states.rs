@@ -32,6 +32,41 @@ pub struct StateDetail {
 }
 
 impl Store {
+    /// Where the car stood before `until`, worked out from NIO's trips, oldest first.
+    pub fn earlier_parked(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        until: i64,
+    ) -> Result<Vec<StateDetail>> {
+        let fences = self.list_geofences(profile, vehicle_id)?;
+        let stays = self.earlier_stays(profile, vehicle_id, until)?.into_iter();
+        let stays = stays.filter(|stay| stay.to > stay.from).map(|stay| {
+            let (lat, lng) = (Some(stay.lat), Some(stay.lng));
+            let fence = match_geofence(&fences, lat, lng);
+            StateDetail {
+                state: VehicleStateRecord {
+                    id: stay.id,
+                    profile: profile.to_string(),
+                    vehicle_id: vehicle_id.to_string(),
+                    state: "parked".to_string(),
+                    start_at: stay.from,
+                    end_at: Some(stay.to),
+                },
+                start_soc: stay.start_soc,
+                end_soc: stay.end_soc,
+                start_range_km: None,
+                end_range_km: None,
+                lat,
+                lng,
+                place: fence.map(|fence| fence.name.clone()).or(stay.address),
+                moved: false,
+                guarded: None,
+            }
+        });
+        Ok(stays.collect())
+    }
+
     /// Keeps readings of one sample that have no column of their own. Raw snapshots are thinned
     /// out after a week; these stay as long as the position.
     pub fn record_sample_details(

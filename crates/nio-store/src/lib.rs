@@ -107,7 +107,7 @@ pub use settings::{
 pub use states::StateDetail;
 
 /// One GPS-valid position inside a drive window (`getDriveDetail().positions`).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DrivePositionSample {
     pub sampled_at: i64,
@@ -118,6 +118,14 @@ pub struct DrivePositionSample {
     pub mileage: Option<f64>,
     pub vehicle_state: Option<f64>,
     pub charge_state: Option<f64>,
+    /// These three only on the way as NIO has it: km/h, kW (below 0 while energy comes back) and
+    /// metres above the sea.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub power: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -634,6 +642,7 @@ impl Store {
                 mileage,
                 vehicle_state,
                 charge_state,
+                ..Default::default()
             });
         }
         Ok(Some(DriveDetail { drive, positions }))

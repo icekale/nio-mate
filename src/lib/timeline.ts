@@ -151,13 +151,17 @@ export async function fetchEnergySessions(): Promise<EnergySessionRecord[]> {
 export const isEstimated = (session: EnergySessionRecord) => session.source === "trips";
 
 export async function fetchTimelineData(): Promise<TimelineItem[]> {
-  const [drives, sessions, states] = await Promise.all([
-    apiList<DriveRecord>("/api/drives", "drives"),
+  const [drives, earlier, sessions, states] = await Promise.all([
+    apiList<DriveRecord>("/api/drives?limit=100000", "drives"),
+    fetchEarlierDrives(),
     fetchEnergySessions(),
-    apiList<VehicleStateRecord>("/api/vehicle-states", "states"),
+    apiList<VehicleStateRecord>("/api/vehicle-states?earlier=1", "states"),
   ]);
-  return buildTimeline(drives, sessions, states);
+  return buildTimeline([...drives, ...earlier], sessions, states);
 }
+
+/** 以前的行程在换电站断开，这么短的停留就是换电本身 */
+const STATION_STOP = 20 * 60_000;
 
 export function buildTimeline(
   drives: DriveRecord[],
@@ -228,10 +232,18 @@ export function buildTimeline(
       parked: null,
     });
   }
+  const own = drives.filter(drive => !drive.fromNio);
+  // 以前的停车和期间推算的充电编号相同，只留充电
+  const charged = new Set(sessions.filter(isEstimated).map(session => session.id));
+  const swaps = sessions.filter(session => session.kind === "swap");
   for (const state of states) {
     if (state.state !== "parked") continue;
+    if (state.id.startsWith("nio-")) {
+      const atStation = state.endAt !== null && state.endAt - state.startAt <= STATION_STOP
+        && swaps.some(swap => swap.startAt >= state.startAt - STATION_STOP && swap.startAt <= state.endAt!);
+      if (charged.has(state.id) || atStation) continue;
     // 合并的行程包含中途的停车
-    if (drives.some(drive => state.startAt >= drive.startAt && state.endAt !== null && state.endAt <= drive.endAt)) continue;
+    } else if (own.some(drive => state.startAt >= drive.startAt && state.endAt !== null && state.endAt <= drive.endAt)) continue;
     items.push({
       key: `parked:${state.id}`,
       kind: "parked",

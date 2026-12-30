@@ -13,6 +13,8 @@ use crate::{Result, Store};
 const MIN_SOC: f64 = 30.0;
 /// A longer silence says nothing about where the charge level stayed.
 const MAX_GAP_MS: i64 = 6 * 60 * 60 * 1000;
+/// How the car is charged today, not years ago.
+const DWELL_MS: i64 = 90 * DAY_MS;
 
 const DOCUMENT: &str = "measured_capacity";
 /// Below this the energy left says little about a full battery.
@@ -47,7 +49,7 @@ pub struct CapacityMonth {
 #[serde(rename_all = "camelCase")]
 pub struct BatteryHistory {
     pub days: Vec<BatteryDay>,
-    /// Minutes spent at 0–10 %, 10–20 % and so on.
+    /// Minutes spent at 0–10 %, 10–20 % and so on, in the last 90 days.
     pub dwell_minutes: [i64; 10],
     /// When the battery in the car now was put in; `None` for one that was never swapped.
     pub swapped_at: Option<i64>,
@@ -202,11 +204,22 @@ impl Store {
             }
             *mileage = pos.mileage.filter(|km| *km > 0.0).or(*mileage);
         }
+        let levels = self.earlier_levels(profile, vehicle_id)?;
+        let last = positions.last().map(|pos| pos.ts);
+        let last = last.max(levels.last().map(|level| level.1 .0));
+        let since = last.unwrap_or(0) - DWELL_MS;
         let mut dwell = [0i64; 10];
-        for pair in positions.windows(2) {
+        for pair in positions.windows(2).filter(|pair| pair[0].ts >= since) {
             let gap = pair[1].ts - pair[0].ts;
             if let Some(soc) = pair[0].soc.filter(|_| (1..=MAX_GAP_MS).contains(&gap)) {
                 dwell[((soc / 10.0) as usize).min(9)] += gap;
+            }
+        }
+        // Before the first sample, what NIO's trips say.
+        let recorded = positions.first().map_or(i64::MAX, |pos| pos.ts);
+        for ((from, high), (to, low)) in levels {
+            if from >= since && to <= recorded {
+                dwell[(((high + low) / 20.0) as usize).min(9)] += to - from;
             }
         }
         let swapped_at: Option<i64> = self.conn.query_row(

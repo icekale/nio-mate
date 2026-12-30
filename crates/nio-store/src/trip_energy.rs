@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::statistics::month_sql;
 use crate::swap_readings::Charge;
-use crate::trip_routes::{TripRoute, UNMAPPED};
+use crate::trip_routes::{TripRoute, UNMAPPED, UNPACED};
 use crate::{Result, Store};
 
 const DOCUMENT: &str = "trip_months";
@@ -23,7 +23,7 @@ const RECENT_MS: i64 = 90 * DAY_MS;
 /// This long before and after an update.
 const AROUND_MS: i64 = 30 * DAY_MS;
 /// On a shorter trip the energy is too coarse to compare, it comes in steps of 0.1 kWh.
-const MIN_KM: f64 = 5.0;
+pub(crate) const MIN_KM: f64 = 5.0;
 /// The months that have not settled are listed again after this long.
 const LIST_AGAIN_MS: i64 = 6 * 60 * 60 * 1000;
 /// NIO's trips start and end within minutes of the recorded ones.
@@ -34,7 +34,7 @@ const QUIET_MONTHS: usize = 6;
 /// NIO handed over its first cars.
 const FIRST_MONTH: &str = "2018-06";
 
-/// Without the squares of land there is no climb; they are asked for again after this long.
+/// After a failure the squares of land are asked for again after this long.
 const TERRAIN_AGAIN_MS: i64 = 60 * 60 * 1000;
 
 /// One stretch of the trip, added up by speed.
@@ -67,6 +67,28 @@ pub struct TripReading {
     /// In km when the trip began.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub odometer: Option<f64>,
+    /// The highest speed on the way, in km/h.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_speed: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assisted: Option<Assisted>,
+}
+
+/// How far and how long the car helped to drive, as NIO counts it. What NIO does not say is `None`,
+/// which older trips have more of.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Assisted {
+    /// With NOP, or any other help with steering and speed.
+    pub assisted_km: Option<f64>,
+    pub assisted_seconds: Option<f64>,
+    pub nop_km: Option<f64>,
+    pub nop_highway_km: Option<f64>,
+    pub nop_city_km: Option<f64>,
+    pub nop_seconds: Option<f64>,
+    /// Nobody had to take over, and nobody braked hard.
+    pub zero_touch: Option<bool>,
+    pub zero_hard_brake: Option<bool>,
 }
 
 /// In metres.
@@ -88,14 +110,11 @@ pub struct WeatherTrip {
     pub end: (f64, f64),
 }
 
-/// A trip to open, and what for.
+/// A trip to open.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WantedTrip {
     pub id: String,
     pub start_at: i64,
-    /// Never read, or before everything that is kept today.
-    pub unread: bool,
-    pub climb: bool,
     /// One of the recent trips, or near a software update: these are compared on the pages, so they
     /// go before the many others.
     pub first: bool,
@@ -139,6 +158,8 @@ pub struct EarlierDrive {
     pub start_lng: Option<f64>,
     pub end_lat: Option<f64>,
     pub end_lng: Option<f64>,
+    /// Only for the trips read since the speed is kept.
+    pub max_speed_kmh: Option<f64>,
     /// What the weather archive says, as the car's own reading is gone.
     pub outside_temp_avg: Option<f64>,
     /// As NIO names the places.
@@ -374,50 +395,40 @@ impl Store {
         self.write_trip_months(profile, vehicle_id, &saved, now)
     }
 
-    /// Trips to open, newest first. The climb is only shown with a recorded drive, so the other
-    /// trips go without.
+    /// Trips to open, newest first: never read, or before everything that is kept today.
     pub fn unread_trips(
         &self,
         profile: &str,
         vehicle_id: &str,
-        climb: bool,
         now: i64,
     ) -> Result<Vec<WantedTrip>> {
         self.keep_first_install(profile, vehicle_id, now)?;
         let spans = compared_spans(&self.installed_versions(profile, vehicle_id)?, now);
-        let failed_at = self.trip_months(profile, vehicle_id)?.terrain_failed_at;
-        let climb = climb && failed_at.is_none_or(|at| now - at >= TERRAIN_AGAIN_MS);
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT trip_id, start_at, distance_km >= ?3, ({UNREAD} OR {UNMAPPED}) AS unread,
-                    ?4 AND json_type(reading, '$.climb') IS NULL
-                    AND (read_at IS NULL OR reading IS NOT NULL)
-                    AND EXISTS (
-                      SELECT 1 FROM drives
-                      WHERE drives.profile = trip_energy.profile
-                        AND drives.vehicle_id = trip_energy.vehicle_id
-                        AND drives.start_at BETWEEN trip_energy.start_at - ?5
-                                                AND trip_energy.start_at + ?5
-                        AND ABS(drives.end_at - trip_energy.end_at) <= ?5
-                    ) AS climb
-             FROM trip_energy
-             WHERE profile = ?1 AND vehicle_id = ?2 AND (unread OR climb)
+            "SELECT trip_id, start_at, distance_km >= ?3 FROM trip_energy
+             WHERE profile = ?1 AND vehicle_id = ?2 AND ({UNREAD} OR {UNMAPPED} OR {UNPACED})
              ORDER BY start_at DESC"
         ))?;
-        let wanted = params![profile, vehicle_id, MIN_KM, climb, NEAR_MS];
-        let rows = stmt.query_map(wanted, |row| {
+        let rows = stmt.query_map(params![profile, vehicle_id, MIN_KM], |row| {
             let start_at = row.get(1)?;
-            let first = row.get(2)? && within(&spans, start_at);
             Ok(WantedTrip {
                 id: row.get(0)?,
                 start_at,
-                unread: row.get(3)?,
-                climb: first && row.get(4)?,
-                first,
+                first: row.get(2)? && within(&spans, start_at),
             })
         })?;
-        let mut trips = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        trips.retain(|trip| trip.unread || trip.climb);
-        Ok(trips)
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Without the squares of land there is no climb; they are asked for again after a while.
+    pub(crate) fn terrain_failed_lately(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        now: i64,
+    ) -> Result<bool> {
+        let failed_at = self.trip_months(profile, vehicle_id)?.terrain_failed_at;
+        Ok(failed_at.is_some_and(|at| now - at < TERRAIN_AGAIN_MS))
     }
 
     /// How many trips have been opened, and how many there are.
@@ -474,23 +485,6 @@ impl Store {
             out.seconds_left = Some((left as f64 * SECONDS_EACH).round() as i64);
         }
         Ok(Some(out))
-    }
-
-    /// `None` when the trip does not say well enough where it went; it is not opened again.
-    pub fn save_trip_climb(
-        &self,
-        profile: &str,
-        vehicle_id: &str,
-        trip_id: &str,
-        climb: Option<Climb>,
-    ) -> Result<()> {
-        let text = serde_json::to_string(&climb).unwrap_or_default();
-        self.conn.execute(
-            "UPDATE trip_energy SET reading = json_set(reading, '$.climb', json(?4))
-             WHERE profile = ?1 AND vehicle_id = ?2 AND trip_id = ?3 AND reading IS NOT NULL",
-            params![profile, vehicle_id, trip_id, text],
-        )?;
-        Ok(())
     }
 
     pub fn save_terrain_failed(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<()> {
@@ -567,7 +561,8 @@ impl Store {
         let text = reading.and_then(|reading| serde_json::to_string(reading).ok());
         self.conn.execute(
             "UPDATE trip_energy SET read_at = ?5,
-               route = CASE WHEN ?4 IS NULL THEN COALESCE(route, 'null') ELSE route END,
+               route = CASE WHEN ?4 IS NULL
+                 THEN COALESCE(json_insert(route, '$.pace', ''), 'null') ELSE route END,
                reading = CASE
                WHEN ?4 IS NULL THEN json_insert(reading, '$.start', NULL, '$.climb', NULL)
                WHEN json_type(reading, '$.climb') IS NULL THEN ?4
@@ -615,7 +610,7 @@ impl Store {
     /// not move between the drives before and after, one of them has the distance already.
     pub fn earlier_drives(&self, profile: &str, vehicle_id: &str) -> Result<Vec<EarlierDrive>> {
         let mut stmt = self.conn.prepare(
-            "SELECT trip_id, start_at, end_at, distance_km, reading, json_remove(route, '$.line'),
+            "SELECT trip_id, start_at, end_at, distance_km, reading, json_remove(route, '$.line', '$.pace', '$.heights'),
                     outside_temp
              FROM trip_energy AS trip
              WHERE profile = ?1 AND vehicle_id = ?2 AND distance_km > 0 AND NOT EXISTS (
@@ -647,6 +642,7 @@ impl Store {
             let soc = |pick: fn(&TripReading) -> Option<Charge>| Some(pick(reading.as_ref()?)?.soc);
             let (start_soc, end_soc) = (soc(|trip| trip.start), soc(|trip| trip.end));
             let start_mileage = reading.as_ref().and_then(|reading| reading.odometer);
+            let max_speed_kmh = reading.as_ref().and_then(|reading| reading.max_speed);
             let measured = reading
                 .filter(|reading| reading.kwh > 0.0)
                 .map(|reading| TripEnergy {
@@ -673,6 +669,7 @@ impl Store {
                 start_lng,
                 end_lat,
                 end_lng,
+                max_speed_kmh,
                 outside_temp_avg: row.get(6)?,
                 start_address: route.as_ref().and_then(|route| route.from.clone()),
                 end_address: route.and_then(|route| route.to),

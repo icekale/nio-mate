@@ -157,7 +157,7 @@ TeslaMate 依赖 1Hz streaming；NIO API 是签名 URL + 轮询（当前最短 1
 | Drive Stats | 统计总览的驾驶概况，行程详情的速度分布，地点与足迹 |
 | Charging Stats | 充电习惯、补能地点、成本回顾。没有快充曲线汇总和充电热力图 |
 | Statistics、Mileage、Charge Level、Temperatures | 统计总览、历史趋势 |
-| States、Timeline、Updates | 记录时间线、软件更新 |
+| States、Timeline、Updates | 记录时间线（包括以前的行程和停车）、软件更新 |
 | Visited、Locations、Trip | 地点与足迹、旅途 |
 | Geo-Fences、Cost | 地理围栏：分时电价、停车费、到达和离开提醒 |
 | MQTT、Home Assistant | 见 ADR 0017、0022 |

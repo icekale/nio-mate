@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { DayStatistics, VehicleStatistics } from "../lib/statistics";
-import { dayText, heatLevel, monthWeeks, periodReview, shanghaiToday, shiftMonth, weekOf, weeksBetween } from "../lib/usage";
+import { dayText, heatLevel, NO_RECORD, monthWeeks, periodReview, shanghaiToday, shiftMonth, weekOf, weeksBetween } from "../lib/usage";
 
 const METRICS = {
   distance: { label: "行驶里程", value: (row: DayStatistics) => row.driveDistanceKm, text: (value: number) => `${Math.round(value)} km` },
@@ -21,7 +21,7 @@ function Review({ title, lines }: { title: string; lines: string[] }) {
 
 export function UsageCalendar({ stats, year }: { stats: VehicleStatistics; year: string }) {
   const days = useMemo(() => new Map(stats.days.map(row => [row.day, row])), [stats]);
-  const inYear = useMemo(() => stats.days.filter(row => row.day.startsWith(year)), [stats, year]);
+  const inYear = useMemo(() => stats.days.filter(row => row.day.startsWith(year) && dayText(row) !== NO_RECORD), [stats, year]);
   const [chosenMetric, setMetric] = useState<Metric | null>(null);
   const [chosenDay, setDay] = useState<string | null>(null);
   const [chosenMonth, setMonth] = useState<string | null>(null);

@@ -140,6 +140,11 @@ fn parking_is_charged_per_stay_or_as_monthly_rent() {
     assert_eq!(summary.months, months(&[("2026-02", 10.0)]));
     let stats = store.vehicle_statistics("p1", "v1", now).unwrap();
     assert_eq!(stats.months[0].parking_cost, 10.0);
+    let fees: Vec<_> = stats.days.iter().map(|day| day.parking_cost).collect();
+    assert_eq!(
+        (stats.days[0].day.as_str(), fees),
+        ("2026-02-28", vec![10.0])
+    );
 
     let rent = rule(serde_json::json!({"monthlyFee": 300}));
     store

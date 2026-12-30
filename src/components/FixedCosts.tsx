@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { ask } from "../lib/ask";
 import { KIND_NAMES, rentRuns, type FixedCost, type RentRun, type FixedCosts as Costs } from "../lib/fixed-costs";
 import { localFetch } from "../lib/local-api";
 import { shiftDay } from "../lib/statistics";
@@ -82,8 +83,8 @@ export function FixedCosts({ saved, car, onSaved }: { saved: Costs; car: string;
       <span className="journey-actions needs-operate">
         <button type="button" className="btn ghost" disabled={busy} aria-label={`修改${title(cost)}，${dates(cost)}`}
           onClick={() => open({ index, kind: cost.kind, name: cost.name, amount: String(cost.amount), per: cost.per, from: cost.from, to: cost.to ?? "" })}>修改</button>
-        <button type="button" className="btn ghost" disabled={busy} aria-label={`删除${title(cost)}，${dates(cost)}`} onClick={() => {
-          if (confirm(`删除“${title(cost)}”（${dates(cost)}）？`)) void store({ ...saved, costs: entered.filter((_, i) => i !== index) });
+        <button type="button" className="btn ghost" disabled={busy} aria-label={`删除${title(cost)}，${dates(cost)}`} onClick={async () => {
+          if (await ask(`删除“${title(cost)}”（${dates(cost)}）？`, "删除")) void store({ ...saved, costs: entered.filter((_, i) => i !== index) });
         }}>删除</button></span></li>)}
       {bills.map(run => <li key={run.from}>
         <span><strong>{KIND_NAMES.battery}</strong><small>{dayName(run.from)} – {dayName(run.to)}</small><small>{billNote(run)}</small></span>

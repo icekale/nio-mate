@@ -14,7 +14,7 @@ import {
   saveInApp,
   socText,
   type ApiFetch,
-  consumption, distanceKm, driveInsights, driveSpeeds, speedBands, speedShares, toCsv, toGpx, updateChanges, type DriveLike, type TripEnergy } from "../apps/web/modules/core.js";
+  consumption, distanceKm, driveInsights, driveSpeeds, matchesDrive, sessionRows, speedBands, speedShares, toCsv, toGpx, updateChanges, type DriveLike, type TripEnergy } from "../apps/web/modules/core.js";
 
 /* ---------- (a) resolveRoute ---------- */
 
@@ -464,6 +464,11 @@ test("速度分布按时间计算，不按采样次数", () => {
   const shares = speedShares([at(0, 31), at(6, 31), at(7, 31.01), at(8, 31.02)]);
   assert.deepEqual(shares.map(row => [row.label, row.minutes, row.share]), [["0–20", 6, 0.75], ["40–80", 2, 0.25]]);
   assert.deepEqual(speedShares([at(0, 31)]), []);
+  // 蔚来的轨迹带车速，不用按距离算
+  const measured = [[0, 50], [1, 70], [2, 10], [3, 0]].map(([minute, speed]) => ({ ...at(minute, 31), speed, height: 12 }));
+  assert.deepEqual(driveSpeeds(measured).map(row => row.speed), [50, 70, 10, 0]);
+  assert.deepEqual(speedShares(measured).map(row => [row.label, row.minutes]), [["0–20", 1], ["40–80", 2]]);
+  assert.ok(toGpx([{ name: "", drive: {}, positions: measured }])!.text.includes("<ele>12</ele>"));
 });
 
 test("行程看点只和自己的历史比较，数据不足时不下结论", () => {
@@ -610,4 +615,29 @@ test("在安卓应用里保存大文件：分段交给应用，拼起来与原�
   assert.deepEqual(calls, [["备份.json", "application/json"], 5]);
   assert.ok(parts.length > 1 && Buffer.concat(parts).equals(bytes));
   assert.equal(saveInApp("备份.json", new Blob()), null);
+});
+
+test("行程按地点、里程、车速和电耗筛选，没有耗电记录的不算符合电耗条件", () => {
+  const drive = (id: string, distanceKm: number, durationMin: number, energyKwh: number | null, startPlace: string, endAddress: string): DriveLike =>
+    ({ id, distanceKm, durationMin, energyKwh, startPlace, endAddress, fromNio: true });
+  const drives = [drive("通勤", 20, 40, 3, "家", "上海市某区 A 园区"), drive("高速", 200, 120, 40, "公司", "杭州市某站"), drive("旧", 30, 30, null, "家", "杭州市某站")];
+  const found = (filter: Parameters<typeof matchesDrive>[1]) => drives.filter(item => matchesDrive(item, filter)).map(item => item.id);
+  assert.deepEqual(found({ text: "", km: ["", ""] }), ["通勤", "高速", "旧"]);
+  assert.deepEqual(found({ text: "家 杭州" }), ["旧"]);
+  assert.deepEqual(found({ text: "a 园" }), ["通勤"]);
+  assert.deepEqual(found({ km: ["25", "200"] }), ["高速", "旧"]);
+  assert.deepEqual(found({ speed: ["60", ""] }), ["高速", "旧"]);
+  assert.deepEqual(found({ per100: ["", "16"] }), ["通勤"]);
+});
+
+test("补能记录导出：每行和列名对得上，不知道费用的留空而不是 0", () => {
+  const session = { endAt: null, durationMin: null, startSoc: 20, endSoc: 80, energyKwh: 45, stationName: null, geofenceName: "家", address: "某路 1 号", notes: null };
+  const [names, ...rows] = sessionRows([
+    { ...session, kind: "charge", source: "trips", startAt: 1, endAt: 2, cost: 20.5, costSource: "geofence" },
+    { ...session, kind: "swap", source: "swap_order", startAt: 3, stationName: "某换电站", cost: null, costSource: "none" },
+  ], at => "t" + at);
+  const table = rows.map(row => Object.fromEntries(names.map((name, i) => [name, row[i]])));
+  assert.ok(rows.every(row => row.length === names.length));
+  assert.deepEqual([table[0]["类型"], table[0]["地点"], table[0]["费用（元）"], table[0]["费用来源"], table[0]["来源"], table[0]["结束时间"]], ["充电", "家", 20.5, "按围栏电价估算", "按行程推算", "t2"]);
+  assert.deepEqual([table[1]["类型"], table[1]["地点"], table[1]["费用（元）"], table[1]["费用来源"], table[1]["来源"], table[1]["结束时间"]], ["换电", "某换电站", null, "", "换电订单", ""]);
 });

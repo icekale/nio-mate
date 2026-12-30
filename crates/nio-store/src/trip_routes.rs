@@ -3,16 +3,19 @@
 
 use std::collections::HashMap;
 
-use nio_core::{match_geofence, GeofenceRecord};
+use nio_core::{match_geofence, DriveRecord, GeofenceRecord, DAY_MS};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use crate::trip_energy::EarlierDrive;
+use crate::trip_energy::{Climb, EarlierDrive, ListedTrip, MIN_KM};
 use crate::{DrivePositionSample, Result, Store};
 
 /// Not opened since routes are kept. A trip that NIO no longer has, or that has none, is `null` in
 /// JSON, so that it is not asked for again.
 pub(crate) const UNMAPPED: &str = "(route IS NULL AND (read_at IS NULL OR reading IS NOT NULL))";
+/// Opened before the speed was kept with the route.
+pub(crate) const UNPACED: &str =
+    "(json_type(route) = 'object' AND json_type(route, '$.pace') IS NULL)";
 /// About a metre.
 const SCALE: f64 = 1e5;
 
@@ -22,11 +25,35 @@ pub struct TripRoute {
     pub end: (f64, f64),
     pub from: Option<String>,
     pub to: Option<String>,
-    /// Seconds, latitude and longitude of each point as the difference to the one before, written
-    /// like Google's encoded polylines: years of trips take a few megabytes. Empty where only the
-    /// ends were asked for.
+    /// Seconds, latitude and longitude of each point, see `pack`. Empty where only the ends were
+    /// asked for.
     #[serde(default)]
     line: String,
+    /// What `Pace` has at each point, power in tenths of a kW; empty when NIO does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pace: Option<String>,
+    /// Metres above the sea at each point; empty when it cannot be told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    heights: Option<String>,
+}
+
+/// How the car went at a point of the route.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Pace {
+    /// In km/h.
+    pub speed: f64,
+    /// In kW, below 0 while energy comes back.
+    pub power: f64,
+    /// NIO's `np_status`: 0 off, 1 cruise control, 2 Pilot, 3 NOP, 4 NOP+.
+    pub assist: Option<i64>,
+}
+
+/// A trip whose climb is not worked out yet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FlatTrip {
+    pub id: String,
+    pub distance_km: f64,
+    pub route: TripRoute,
 }
 
 fn push(line: &mut String, value: i64) {
@@ -36,6 +63,46 @@ fn push(line: &mut String, value: i64) {
         value >>= 5;
     }
     line.push(char::from(value as u8 + 63));
+}
+
+/// Each row as the difference to the one before, written like Google's encoded polylines: years of
+/// trips take a few megabytes.
+fn pack<const N: usize>(rows: impl Iterator<Item = [i64; N]>) -> String {
+    let mut line = String::new();
+    let mut last = [0; N];
+    for row in rows {
+        for (value, last) in row.iter().zip(last) {
+            push(&mut line, value - last);
+        }
+        last = row;
+    }
+    line
+}
+
+fn unpack<const N: usize>(line: &str) -> Vec<[i64; N]> {
+    let (mut values, mut value, mut shift) = (Vec::new(), 0i64, 0);
+    for byte in line.bytes() {
+        let part = i64::from(byte) - 63;
+        value |= (part & 31) << shift;
+        shift += 5;
+        if part < 32 {
+            values.push(if value & 1 == 1 {
+                !(value >> 1)
+            } else {
+                value >> 1
+            });
+            (value, shift) = (0, 0);
+        }
+    }
+    let mut last = [0; N];
+    let (steps, _) = values.as_chunks::<N>();
+    let rows = steps.iter().map(|step| {
+        for (last, step) in last.iter_mut().zip(step) {
+            *last += step;
+        }
+        last
+    });
+    rows.collect()
 }
 
 impl TripRoute {
@@ -50,52 +117,84 @@ impl TripRoute {
             (rounded(*lat), rounded(*lng))
         };
         let (start, end) = (place(points.first()?), place(points.last()?));
-        let mut line = String::new();
-        let mut last = [0; 3];
-        for (at, lat, lng) in points {
-            let scaled = |value: &f64| (value * SCALE).round() as i64;
-            let next = [at / 1000, scaled(lat), scaled(lng)];
-            for (next, last) in next.iter().zip(last) {
-                push(&mut line, next - last);
-            }
-            last = next;
-        }
+        let scaled = |value: &f64| (value * SCALE).round() as i64;
+        let rows = points
+            .iter()
+            .map(|(at, lat, lng)| [at / 1000, scaled(lat), scaled(lng)]);
         Some(Self {
             start,
             end,
             from,
             to,
-            line,
+            line: pack(rows),
+            pace: None,
+            heights: None,
         })
     }
 
+    /// One for each of the points.
+    pub fn with_pace(mut self, pace: &[Pace]) -> Self {
+        let rows = pace.iter().map(|pace| {
+            let tenths = (pace.power * 10.0).round() as i64;
+            [pace.speed.round() as i64, tenths, pace.assist.unwrap_or(-1)]
+        });
+        self.pace = Some(pack(rows));
+        self
+    }
+
     pub fn points(&self) -> Vec<(i64, f64, f64)> {
-        let (mut values, mut value, mut shift) = (Vec::new(), 0i64, 0);
-        for byte in self.line.bytes() {
-            let part = i64::from(byte) - 63;
-            value |= (part & 31) << shift;
-            shift += 5;
-            if part < 32 {
-                values.push(if value & 1 == 1 {
-                    !(value >> 1)
-                } else {
-                    value >> 1
-                });
-                (value, shift) = (0, 0);
-            }
-        }
-        let mut last = [0; 3];
-        let (steps, _) = values.as_chunks::<3>();
-        steps
-            .iter()
-            .map(|step| {
-                for (last, step) in last.iter_mut().zip(step) {
-                    *last += step;
-                }
-                let degrees = |value: i64| value as f64 / SCALE;
-                (last[0] * 1000, degrees(last[1]), degrees(last[2]))
+        let degrees = |value: i64| value as f64 / SCALE;
+        let rows = unpack(&self.line).into_iter();
+        rows.map(|[at, lat, lng]| (at * 1000, degrees(lat), degrees(lng)))
+            .collect()
+    }
+
+    /// As many as there are points, or none.
+    pub fn pace(&self) -> Vec<Pace> {
+        let rows = unpack(self.pace.as_deref().unwrap_or_default()).into_iter();
+        rows.map(|[speed, power, assist]| Pace {
+            speed: speed as f64,
+            power: power as f64 / 10.0,
+            assist: (assist >= 0).then_some(assist),
+        })
+        .collect()
+    }
+
+    fn samples(&self) -> Vec<DrivePositionSample> {
+        let pace = self.pace();
+        let heights: Vec<[i64; 1]> = unpack(self.heights.as_deref().unwrap_or_default());
+        let points = self.points().into_iter().enumerate();
+        points
+            .map(|(index, (sampled_at, lat, lng))| DrivePositionSample {
+                sampled_at,
+                lat,
+                lng,
+                speed: pace.get(index).map(|pace| pace.speed),
+                power: pace.get(index).map(|pace| pace.power),
+                height: heights.get(index).map(|[metres]| *metres as f64),
+                ..Default::default()
             })
             .collect()
+    }
+}
+
+/// NIO's trips that make up a drive of our own, oldest first; none when they miss a part of it.
+pub(crate) fn trips_of(
+    trips: &[ListedTrip],
+    drive: (i64, i64),
+    distance_km: f64,
+) -> Vec<&ListedTrip> {
+    let within = trips.iter().filter(|trip| {
+        let shared = trip.end_at.min(drive.1) - trip.start_at.max(drive.0);
+        shared * 2 > trip.end_at - trip.start_at
+    });
+    let within: Vec<_> = within.collect();
+    let km: f64 = within.iter().map(|trip| trip.distance_km).sum();
+    let whole = (distance_km * 0.8..=distance_km * 1.25 + 1.0).contains(&km);
+    if whole {
+        within
+    } else {
+        Vec::new()
     }
 }
 
@@ -144,7 +243,8 @@ impl Store {
         route: Option<&TripRoute>,
     ) -> Result<()> {
         self.conn.execute(
-            "UPDATE trip_energy SET route = CASE WHEN ?4 = 'null' THEN COALESCE(route, ?4) ELSE ?4 END
+            "UPDATE trip_energy SET route = CASE WHEN ?4 = 'null'
+               THEN COALESCE(json_insert(route, '$.pace', ''), ?4) ELSE ?4 END
              WHERE profile = ?1 AND vehicle_id = ?2 AND trip_id = ?3",
             params![
                 profile,
@@ -213,21 +313,110 @@ impl Store {
         Ok(route.map(|route| {
             let route =
                 route.and_then(|text| serde_json::from_str::<Option<TripRoute>>(&text).ok());
-            let points = route.flatten().map_or(Vec::new(), |route| route.points());
-            points
-                .into_iter()
-                .map(|(sampled_at, lat, lng)| DrivePositionSample {
-                    sampled_at,
-                    lat,
-                    lng,
-                    soc: None,
-                    range_km: None,
-                    mileage: None,
-                    vehicle_state: None,
-                    charge_state: None,
-                })
-                .collect()
+            route.flatten().map_or(Vec::new(), |route| route.samples())
         }))
+    }
+
+    /// The trips that began within these times, oldest first.
+    pub(crate) fn listed_trips(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        from: i64,
+        to: i64,
+    ) -> Result<Vec<ListedTrip>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT trip_id, start_at, end_at, distance_km FROM trip_energy
+             WHERE profile = ?1 AND vehicle_id = ?2 AND start_at BETWEEN ?3 AND ?4
+             ORDER BY start_at",
+        )?;
+        let rows = stmt.query_map(params![profile, vehicle_id, from, to], |row| {
+            Ok(ListedTrip {
+                id: row.get(0)?,
+                start_at: row.get(1)?,
+                end_at: row.get(2)?,
+                distance_km: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The way of a drive this app recorded, as NIO has it: every ten seconds instead of once a
+    /// minute, with the speed. Empty when it is not known.
+    pub fn track_of_drive(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        drive: &DriveRecord,
+    ) -> Result<Vec<DrivePositionSample>> {
+        let (from, to) = (drive.start_at, drive.end_at);
+        let trips = self.listed_trips(profile, vehicle_id, from - DAY_MS, to)?;
+        let mut track = Vec::new();
+        for trip in trips_of(&trips, (from, to), drive.distance_km) {
+            let id = format!("nio-{}", trip.id);
+            let part = self.earlier_positions(profile, vehicle_id, &id)?;
+            let part = part.filter(|part| !part.is_empty());
+            let Some(part) = part else {
+                return Ok(Vec::new());
+            };
+            track.extend(part);
+        }
+        Ok(track)
+    }
+
+    /// The newest first; none while the land is left alone after a failure.
+    pub fn trips_without_climb(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        now: i64,
+    ) -> Result<Vec<FlatTrip>> {
+        if self.terrain_failed_lately(profile, vehicle_id, now)? {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self.conn.prepare(
+            "SELECT trip_id, distance_km, route FROM trip_energy
+             WHERE profile = ?1 AND vehicle_id = ?2 AND distance_km >= ?3 AND reading IS NOT NULL
+               AND json_type(route, '$.pace') IS NOT NULL
+               AND json_type(route, '$.heights') IS NULL
+             ORDER BY start_at DESC",
+        )?;
+        let rows = stmt.query_map(params![profile, vehicle_id, MIN_KM], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?))
+        })?;
+        let mut trips = Vec::new();
+        for row in rows {
+            let (id, distance_km, route) = row?;
+            if let Ok(route) = serde_json::from_str(&route) {
+                trips.push(FlatTrip {
+                    id,
+                    distance_km,
+                    route,
+                });
+            }
+        }
+        Ok(trips)
+    }
+
+    /// `heights` are the metres at each point of the route. `None` when the route does not say well
+    /// enough where the trip went; it is not asked about again.
+    pub fn save_trip_climb(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        trip_id: &str,
+        climb: Option<(Climb, &[f64])>,
+    ) -> Result<()> {
+        let metres = climb.map_or(&[][..], |(_, heights)| heights).iter();
+        let heights = pack(metres.map(|height| [height.round() as i64]));
+        let climb = serde_json::to_string(&climb.map(|(climb, _)| climb)).unwrap_or_default();
+        self.conn.execute(
+            "UPDATE trip_energy SET reading = json_set(reading, '$.climb', json(?4)),
+                                    route = json_set(route, '$.heights', ?5)
+             WHERE profile = ?1 AND vehicle_id = ?2 AND trip_id = ?3",
+            params![profile, vehicle_id, trip_id, climb, heights],
+        )?;
+        Ok(())
     }
 
     /// The `earlier_drives` with the geofences at both ends, and the category the rules give them.

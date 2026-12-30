@@ -89,6 +89,18 @@ test("buildTimeline merges drives, energy sessions and parked states newest firs
   assert.equal(items.some((item) => item.id === "st2"), false);
 });
 
+test("以前的行程和停车排进时间线，充电和换电期间的停车不重复", () => {
+  const earlier = (id: string, day: number, hour: number) => ({ ...drive, id: `nio-${id}`, startAt: at(day, hour), endAt: at(day, hour + 1), fromNio: true });
+  const stay = (id: string, from: number, to: number) => state({ id: `nio-${id}`, startAt: from, endAt: to, startSoc: 60, endSoc: 59 });
+  const items = buildTimeline(
+    [drive, earlier("a", 20, 8), earlier("b", 20, 18), earlier("c", 21, 8), earlier("d", 21, 10)],
+    [session({ id: "nio-b", kind: "charge", source: "trips", startAt: at(20, 19), endAt: at(21, 8) }), session({ id: "swap", startAt: at(21, 8, 58) })],
+    [stay("a", at(20, 9), at(20, 18)), stay("b", at(20, 19), at(21, 8)), stay("c", at(21, 9), at(21, 9, 6)), stay("d", at(21, 11), at(24, 9))],
+  );
+  assert.deepEqual(items.map(item => item.id), ["d1", "nio-d", "nio-d", "swap", "nio-c", "nio-b", "nio-b", "nio-a", "nio-a"]);
+  assert.deepEqual(items.map(item => item.kind).filter(kind => kind === "parked").length, 2);
+});
+
 test("filterTimeline applies kind and inclusive local-day range", () => {
   const items = buildTimeline([drive], [session({ id: "swap1" }), session({ id: "swap2", startAt: at(23, 9) })], states);
   assert.equal(filterTimeline(items, "swap", "", "").length, 2);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ServiceOrder } from "./change";
-import { cityOf, idlePerDay, orderAddresses, reachablePlaces, visitedCities, type Place } from "./places";
+import { cityOf, idlePerDay, orderStops, reachablePlaces, visitedCities, type Place } from "./places";
 
 test("cities come from complete addresses only", () => {
   assert.deepEqual(cityOf("浙江省宁波市某区某路 1 号"), { province: "浙江省", city: "宁波市" });
@@ -11,11 +11,13 @@ test("cities come from complete addresses only", () => {
   assert.equal(cityOf("东城方向G0示例高速西城服务区"), null);
   assert.equal(cityOf("浙江省"), null);
   const orders = [
-    { resourceAddress: "浙江省杭州市某区" }, { address: "示例体育中心" },
-    { extendInfo: { expected_service_location: { poi_address: "江苏省苏州市某区" } } }, { address: "浙江省宁波市某区" },
+    { resourceAddress: "浙江省杭州市某区", createTime: 50 }, { address: "示例体育中心", createTime: 1 },
+    { extendInfo: { expected_service_location: { poi_address: "江苏省苏州市某区" } }, createTime: 30 }, { address: "浙江省宁波市某区", createTime: 20 },
   ] as unknown as ServiceOrder[];
-  assert.deepEqual(visitedCities(orderAddresses(orders)), [
-    { province: "浙江省", cities: ["杭州市", "宁波市"].sort() }, { province: "江苏省", cities: ["苏州市"] },
+  // 同一座城市的几个地点合在一起，取最早和最近的日期
+  assert.deepEqual(visitedCities([...orderStops(orders), { address: "浙江省杭州市某路", firstAt: 10, lastAt: 40 }]), [
+    { province: "浙江省", cities: [{ name: "宁波市", firstAt: 20, lastAt: 20 }, { name: "杭州市", firstAt: 10, lastAt: 50 }] },
+    { province: "江苏省", cities: [{ name: "苏州市", firstAt: 30, lastAt: 30 }] },
   ]);
 });
 
