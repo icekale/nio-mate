@@ -1594,6 +1594,7 @@
           "sessionCount": { "type": "integer" },
           "chargeCount": { "type": "integer" },
           "chargeEstimatedCount": { "type": "integer", "description": "chargeCount 里按蔚来的行程推算的次数，没有时省略" },
+          "chargeEstimatedUnpricedCount": { "type": "integer", "description": "推算的充电里没有费用的次数，没有推算的充电时省略" },
           "swapCount": { "type": "integer" },
           "energyKwh": { "type": "number" },
           "chargeEnergyKwh": { "type": "number" },

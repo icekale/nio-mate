@@ -44,8 +44,8 @@ function monthOf(stats, now) {
   const month = dayOf(now).slice(0, 7);
   const total = stats.months.find(row => row.month === month);
   const bills = stats.bills.filter(bill => bill.day.startsWith(month));
-  // 按行程推算的充电不在 bills 里，也没有花费
-  const estimated = total?.chargeEstimatedCount ?? 0;
+  // 旧版服务器不在 bills 里列出按行程推算的充电，那些没有花费
+  const estimated = (total?.chargeEstimatedCount ?? 0) - bills.filter(bill => bill.estimated).length;
   const count = bills.length + estimated;
   const unknown = bills.filter(bill => bill.cost === null).length + estimated;
   const first = stats.days.find(row => row.driveCount > 0)?.day;

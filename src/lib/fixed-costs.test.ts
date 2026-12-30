@@ -105,4 +105,16 @@ test("以前的行程没有对应的充电记录，不算进省下的油费和�
   const review = costReview(stats, "2026", "2026-06-30");
   assert.equal(review.perHundredKm, 20);
   assert.equal(review.change, null, "去年的充电没有记录，不能说比去年多花");
+
+  // 推算的充电有了花费：从知道每次充电那天算起，仍不知道的一次之后才算每公里花费
+  const charge = (day: string, cost: number | null) => ({ day, kind: "charge" as const, place: null, cost, estimated: true });
+  const earlier: VehicleStatistics = {
+    ...stats, chargesSince: "2025-01-01", bills: [charge("2025-01-02", 900), charge("2025-02-01", null), ...stats.bills.slice(1)],
+    days: [{ ...stats.days[0], chargeEstimatedCount: 1 }, { ...trip("2025-02-01", 50), chargeEstimatedCount: 1 }, ...stats.days.slice(1)],
+    months: [{ month: "2025-01", chargeEstimatedCount: 1 }, { month: "2025-02", chargeEstimatedCount: 1 }] as VehicleStatistics["months"],
+  };
+  const all = fuelSavings([{ name: "示例", statistics: earlier }], null, "2026-06-30")!;
+  assert.deepEqual([all.from, all.km, all.energy, all.missing], ["2025-01-02", 9650, 1020, 1]);
+  const whole = costReview(earlier, null, "2026-06-30");
+  assert.deepEqual([whole.drivenFrom, whole.perHundredKm, whole.missing, whole.estimated], ["2026-06-10", 20, 1, 1]);
 });

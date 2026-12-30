@@ -642,6 +642,8 @@ function renderEnergySummary(container, summary) {
   const cost = value => (finiteNumber(value) === null ? '—' : formatCost(value));
   const duration = value => (finiteNumber(value) === null ? '—' : formatDurationMin(value));
   const avg = finiteNumber(s.avgCostPerKwh);
+  // 旧版服务器推算的充电都没有花费
+  const unpriced = s.chargeEstimatedUnpricedCount ?? s.chargeEstimatedCount ?? 0;
   container.append(
     summaryStatCard({
       label: '总补能次数',
@@ -670,8 +672,7 @@ function renderEnergySummary(container, summary) {
       value: cost(s.cost),
       subLines: [
         '均价 ' + (avg === null ? '—' : '¥' + avg.toFixed(2) + '/kWh'),
-        '充电 ' + (s.chargeEstimatedCount && s.chargeEstimatedCount === s.chargeCount ? '没有花费记录'
-          : cost(s.chargeCost) + (s.chargeEstimatedCount ? '，不含推算的' : '')),
+        '充电 ' + (unpriced && unpriced === s.chargeCount ? '没有花费记录' : cost(s.chargeCost) + (unpriced ? '，另有 ' + count(unpriced) + ' 次没有花费记录' : '')),
         '换电 ' + cost(s.swapCost),
       ],
     }),
@@ -861,9 +862,9 @@ async function renderEnergyPage(ctx, info, reset) {
 
   function renderSessionRow(session) {
     const selected = session.id === energyUi.selectedId;
-    const title = session.stationName || session.geofenceName
-      || (session.kind === 'swap' ? '换电记录' : '充电记录');
     const estimated = session.source === 'trips';
+    const title = session.stationName || session.geofenceName || (estimated && session.address)
+      || (session.kind === 'swap' ? '换电记录' : '充电记录');
     const timeLine = formatDateTime(session.startAt) + ' – '
       + (session.endAt !== null && session.endAt !== undefined ? formatDateTime(session.endAt) : '—')
       + (session.durationMin !== null && session.durationMin !== undefined
@@ -881,7 +882,7 @@ async function renderEnergyPage(ctx, info, reset) {
         make('span', { class: 'record-meta', text: timeLine }),
         make('span', { class: 'record-meta', text: summaryLine }),
         make('span', { class: 'record-tags' },
-          estimated ? badge('推算', 'neutral') : [costSourceBadge(session.costSource),
+          estimated ? [badge('推算', 'neutral'), finiteNumber(session.cost) === null ? null : costSourceBadge(session.costSource)] : [costSourceBadge(session.costSource),
             confidenceBadge(session.confidence),
             session.energySource === 'soc_delta' && finiteNumber(session.energyKwh) !== null
               ? badge('估算', 'neutral') : null])),
@@ -1054,14 +1055,18 @@ async function renderEnergyPage(ctx, info, reset) {
       make('div', { class: 'detail-head' }, make('div', {},
         make('h3', { text: '充电记录' }),
         make('div', { class: 'detail-tags' }, kindBadge('charge'), badge('推算', 'neutral')))),
-      make('p', { class: 'status-line', text: '本应用当时没有记录到这次充电。它是按前后两段行程的电量推算的：中间没开车的几次充电算作一次，准确时间、地点和花费都不知道。' }),
+      make('p', { class: 'status-line', text: '本应用当时没有记录到这次充电。它是按前后两段行程的电量推算的：中间没开车的几次充电算作一次，准确时间不知道。地点是前一段行程的终点，花费按那里的围栏电价估算，可以在下面改成实际金额。' }),
       makeKv([
         ['上一段行程结束', formatDateTime(session.startAt)],
         ['下一段行程开始', formatDateTime(session.endAt)],
         ['电量变化', formatSocPair(session.startSoc, session.endSoc)],
         ['充入', formatKwh(session.energyKwh)],
+        ['地点', session.geofenceName || session.address || '—'],
+        ['地理围栏', session.geofenceName || '未匹配'],
+        ['费用', make('span', {}, formatCost(session.cost), ' ', costSourceBadge(session.costSource))],
         ['数据来源', SESSION_SOURCE_LABEL.trips],
-      ]));
+      ]),
+      renderCostForm(session));
   }
 
   function renderDetail(session, samples) {

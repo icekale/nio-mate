@@ -145,10 +145,10 @@ export function TrendsPage({ stamp }: { stamp: unknown }) {
       ]}>
         <Figure value={times(swaps + charges)}>换电 {number(swaps)}，充电 {number(charges)}{estimated > 0 && `（${number(estimated)} 次按行程推算）`}</Figure>
       </ColumnChart>
-      <ColumnChart title="补能花费（元）" labels={labels} ticks={ticks} format={money} detail={i => buckets[i].estimated ? `${buckets[i].estimated} 次推算的充电没有花费` : ""} series={[
+      <ColumnChart title="补能花费（元）" labels={labels} ticks={ticks} format={money} detail={i => buckets[i].unpriced ? `${buckets[i].unpriced} 次没有花费记录` : ""} series={[
         { name: "换电", tone: "swap", values: buckets.map(row => row.swapCost) }, { name: "充电", tone: "charge", values: buckets.map(row => row.chargeCost) },
       ]}>
-        <Figure value={money(trends.cost)}>{unpriced ? `另有 ${number(unpriced)} 次没有花费记录` : swaps + charges ? "每次都有花费记录" : "这段时间没有补能"}</Figure>
+        <Figure value={money(trends.cost)}>{unpriced ? `另有 ${number(unpriced)} 次没有花费记录` : swaps + charges ? "每次都有花费" : "这段时间没有补能"}</Figure>
       </ColumnChart>
       <Readings title="电量" series={LEVEL} ticks={LEVELS} silence={PARKED_SILENCE} history={samples} first={first} today={today} />
       <Readings title="温度" series={TEMPERATURES} history={samples} first={first} today={today}>{days => <OutsideExtremes days={days} />}</Readings>

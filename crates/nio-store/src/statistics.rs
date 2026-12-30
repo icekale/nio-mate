@@ -16,7 +16,7 @@ use crate::{Result, Store};
 pub struct MonthStatistics {
     pub month: String,
     pub charge_count: i64,
-    /// The part of `charge_count` that was worked out from NIO's trips; nobody knows what it cost.
+    /// The part of `charge_count` that was worked out from NIO's trips.
     pub charge_estimated_count: i64,
     pub charge_energy_kwh: f64,
     pub charge_cost: f64,
@@ -55,6 +55,8 @@ pub struct EnergyBill {
     pub kind: String,
     pub place: Option<String>,
     pub cost: Option<f64>,
+    /// Worked out from NIO's trips, with the price of the geofence.
+    pub estimated: bool,
 }
 
 /// Only days with a drive, a charge or a swap are listed.
@@ -63,7 +65,7 @@ pub struct EnergyBill {
 pub struct DayStatistics {
     pub day: String,
     pub charge_count: i64,
-    /// The part of `charge_count` that was worked out from NIO's trips; nobody knows what it cost.
+    /// The part of `charge_count` that was worked out from NIO's trips.
     pub charge_estimated_count: i64,
     pub charge_energy_kwh: f64,
     pub swap_count: i64,
@@ -84,13 +86,13 @@ pub struct DayStatistics {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VehicleStatistics {
-    /// First day with a reading of the car; what a charge cost is only known from then on.
+    /// First day with a reading of the car.
     pub recorded_since: Option<String>,
     /// First day from which every charge is known, recorded or worked out from NIO's trips.
     pub charges_since: Option<String>,
     pub months: Vec<MonthStatistics>,
     pub days: Vec<DayStatistics>,
-    /// Every recorded charge and swap, oldest first.
+    /// Every charge and swap, oldest first.
     pub bills: Vec<EnergyBill>,
     /// Finished workshop visits, newest first.
     pub maintenance: Vec<MaintenanceRecord>,
@@ -205,17 +207,28 @@ impl Store {
             entry.charge_energy_kwh = round2(row.get(4)?);
         }
 
+        let mut earlier_bills = Vec::new();
         for charge in self.earlier_charges(profile, vehicle_id)? {
             let day = local_day_key(charge.start_at, SHANGHAI_OFFSET_MS);
             let kwh = charge.energy_kwh.unwrap_or(0.0);
+            let cost = charge.cost.unwrap_or(0.0);
+            earlier_bills.push(EnergyBill {
+                day: day.clone(),
+                kind: "charge".to_string(),
+                place: charge.geofence_name.or(charge.address),
+                cost: charge.cost,
+                estimated: true,
+            });
             let month = months.entry(day[..7].to_string()).or_default();
             month.charge_count += 1;
             month.charge_estimated_count += 1;
             month.charge_energy_kwh = round2(month.charge_energy_kwh + kwh);
+            month.charge_cost = round2(month.charge_cost + cost);
             let day = days.entry(day).or_default();
             day.charge_count += 1;
             day.charge_estimated_count += 1;
             day.charge_energy_kwh = round2(day.charge_energy_kwh + kwh);
+            day.energy_cost = round2(day.energy_cost + cost);
         }
 
         let mut driven: BTreeMap<String, Driven> = BTreeMap::new();
@@ -328,9 +341,12 @@ impl Store {
                 kind: row.get(1)?,
                 place: row.get(2)?,
                 cost: row.get::<_, Option<f64>>(3)?.map(round2),
+                estimated: false,
             })
         })?;
-        let bills = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut bills = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        bills.append(&mut earlier_bills);
+        bills.sort_by(|a, b| a.day.cmp(&b.day));
 
         for (month, cost) in self.parking_summary(profile, vehicle_id, now)?.months {
             months.entry(month).or_default().parking_cost = cost;

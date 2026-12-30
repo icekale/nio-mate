@@ -1,24 +1,27 @@
 //! Charges that this app did not see: from before it was installed, or while it was off. The battery
 //! held more when a trip began than when the one before it ended, and no swap explains it. When and
-//! how often the car was plugged in between the two is unknown, as are the place and the price.
+//! how often the car was plugged in between the two is unknown. It stood where the first trip ended;
+//! inside a geofence with a price that says what the charge cost.
 //!
 //! The same readings show what the car used: on the trips, and while it was parked between them.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use nio_core::energy::round2;
+use nio_core::energy::{effective_cost, session_geofence_cost};
 use nio_core::{
-    haversine_meters, local_day_key, Confidence, CostSource, EnergyKind, EnergySessionRecord,
-    EnergySource, SessionSource, SHANGHAI_OFFSET_MS,
+    haversine_meters, local_day_key, match_geofence, Confidence, EnergyKind, EnergySessionRecord,
+    EnergySource, SessionSource, DAY_MS, SHANGHAI_OFFSET_MS,
 };
 use rusqlite::params;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::swap_readings::{Charge, DayUse};
 use crate::trip_energy::{TripReading, UNREAD};
 use crate::trip_routes::TripRoute;
 use crate::{Result, Store};
 
+const DOCUMENT: &str = "charge_costs";
 /// While the car rests, its own estimate of the battery moves by a percent or two.
 const MIN_GAIN: f64 = 3.0;
 /// No charger is faster; a gain like that is a swap that NIO has no order of.
@@ -30,6 +33,17 @@ const NEAR_MS: i64 = 45 * 60 * 1000;
 const MIN_STAY_MS: i64 = 6 * 60 * 60 * 1000;
 /// The position takes a while to settle after the car wakes up.
 const MOVED_METERS: f64 = 1000.0;
+/// NIO does not always name the same spot alike.
+const SAME_SPOT_METERS: f64 = 200.0;
+
+/// What the owner entered for one of the `earlier_charges`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct EnteredCost {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cost: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    notes: Option<String>,
+}
 
 /// The longer stays that began in a month, and what the battery lost in them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -73,6 +87,15 @@ fn lost_between(before: &Trip, after: &Trip, explained: bool) -> Option<f64> {
     let (from, to) = (before.end?.soc, after.start?.soc);
     let long = after.start_at - before.end_at >= MIN_STAY_MS;
     (long && !explained && to - from < MIN_GAIN).then_some(from - to)
+}
+
+/// Where the car stood between two trips; `None` when it was driven in between, and NIO has no trip
+/// of that.
+fn stood_at(before: &Trip, after: &Trip) -> Option<(f64, f64)> {
+    let (lat, lng) = before.route.as_ref()?.end;
+    let next = after.route.as_ref().map(|route| route.start);
+    let moved = next.is_some_and(|(to, east)| haversine_meters(lat, lng, to, east) > MOVED_METERS);
+    (!moved).then_some((lat, lng))
 }
 
 impl Store {
@@ -237,23 +260,63 @@ impl Store {
             if after.start_at > until {
                 break;
             }
-            let Some(route) = &before.route else { continue };
-            let (lat, lng) = route.end;
-            // It was driven in between, and NIO has no trip of that.
-            let next = after.route.as_ref().map(|route| route.start);
-            if next.is_some_and(|(to, east)| haversine_meters(lat, lng, to, east) > MOVED_METERS) {
+            let Some((lat, lng)) = stood_at(before, after) else {
                 continue;
-            }
+            };
             stays.push(EarlierStay {
                 from: before.end_at,
                 to: after.start_at.max(before.end_at),
                 lat,
                 lng,
-                address: route.to.clone(),
+                address: before.route.as_ref().and_then(|route| route.to.clone()),
                 lost_soc: lost_between(before, after, explained),
             });
         }
         Ok(stays)
+    }
+
+    fn entered_costs(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+    ) -> Result<HashMap<String, EnteredCost>> {
+        let saved = self.read_document(profile, vehicle_id, DOCUMENT)?;
+        Ok(saved
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default())
+    }
+
+    /// What one of the `earlier_charges` cost; `None` brings back the price of the geofence. Without
+    /// `notes` they stay. `None` when there is no such charge.
+    pub(crate) fn enter_charge_cost(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        id: &str,
+        cost: Option<f64>,
+        notes: Option<Option<String>>,
+        now: i64,
+    ) -> Result<Option<EnergySessionRecord>> {
+        let find = || -> Result<Option<EnergySessionRecord>> {
+            let mut charges = self.earlier_charges(profile, vehicle_id)?.into_iter();
+            Ok(charges.find(|charge| charge.id == id))
+        };
+        let Some(charge) = find()? else {
+            return Ok(None);
+        };
+        let mut saved = self.entered_costs(profile, vehicle_id)?;
+        let entry = EnteredCost {
+            cost,
+            notes: notes.unwrap_or(charge.notes),
+        };
+        if entry == EnteredCost::default() {
+            saved.remove(id);
+        } else {
+            saved.insert(id.to_string(), entry);
+        }
+        let saved = (!saved.is_empty()).then(|| serde_json::to_value(saved).unwrap_or_default());
+        self.write_document(profile, vehicle_id, DOCUMENT, saved.as_ref(), now)?;
+        find()
     }
 
     /// Oldest first.
@@ -263,6 +326,9 @@ impl Store {
         vehicle_id: &str,
     ) -> Result<Vec<EnergySessionRecord>> {
         let (trips, explained) = self.trips_and_refills(profile, vehicle_id)?;
+        let fences = self.list_geofences(profile, vehicle_id)?;
+        let mut entered = self.entered_costs(profile, vehicle_id)?;
+        let mut spots: Vec<(f64, f64, String)> = Vec::new();
         let charges = trips
             .windows(2)
             .zip(explained)
@@ -272,8 +338,36 @@ impl Store {
                 let kwh = round2(to.kwh - from.kwh);
                 let hours = (after.start_at - before.end_at) as f64 / 3_600_000.0;
                 let plausible = to.soc - from.soc >= MIN_GAIN && kwh > 0.0 && kwh <= MAX_KW * hours;
-                (plausible && !explained).then(|| EnergySessionRecord {
-                    id: format!("nio-{}", before.id),
+                if !plausible || explained {
+                    return None;
+                }
+                let (lat, lng) = stood_at(before, after).unzip();
+                let fence = match_geofence(&fences, lat, lng);
+                let address = lat.zip(lng).and_then(|(lat, lng)| {
+                    let known = spots.iter().find(|(north, east, _)| {
+                        haversine_meters(lat, lng, *north, *east) <= SAME_SPOT_METERS
+                    });
+                    if let Some((_, _, address)) = known {
+                        return Some(address.clone());
+                    }
+                    let address = before.route.as_ref()?.to.clone()?;
+                    spots.push((lat, lng, address.clone()));
+                    Some(address)
+                });
+                // Nobody knows for how long it was plugged in. The price is that of the average hour.
+                let priced = fence.filter(|fence| fence.cost_per_minute == 0.0);
+                let geofence_cost = priced.map(|fence| {
+                    let until = after.start_at.min(before.end_at + DAY_MS);
+                    session_geofence_cost(fence, Some(kwh), None, before.end_at, Some(until), &[])
+                });
+                let id = format!("nio-{}", before.id);
+                let EnteredCost {
+                    cost: manual_cost,
+                    notes,
+                } = entered.remove(&id).unwrap_or_default();
+                let (cost, cost_source) = effective_cost(manual_cost, None, geofence_cost);
+                Some(EnergySessionRecord {
+                    id,
                     profile: profile.to_string(),
                     vehicle_id: vehicle_id.to_string(),
                     kind: EnergyKind::Charge,
@@ -291,19 +385,19 @@ impl Store {
                     energy_source: EnergySource::SocDelta,
                     max_power_w: None,
                     station_name: None,
-                    address: None,
-                    lat: None,
-                    lng: None,
-                    geofence_id: None,
-                    geofence_name: None,
+                    address,
+                    lat,
+                    lng,
+                    geofence_id: fence.map(|fence| fence.id.clone()),
+                    geofence_name: fence.map(|fence| fence.name.clone()),
                     order_no: None,
                     order_cost: None,
-                    geofence_cost: None,
-                    manual_cost: None,
-                    cost: None,
-                    cost_source: CostSource::None,
+                    geofence_cost,
+                    manual_cost,
+                    cost,
+                    cost_source,
                     currency: "CNY".to_string(),
-                    notes: None,
+                    notes,
                     confidence: Confidence::Medium,
                     created_at: before.end_at,
                     updated_at: before.end_at,

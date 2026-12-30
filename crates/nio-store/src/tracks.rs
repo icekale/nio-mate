@@ -101,6 +101,15 @@ impl Store {
             })
         })?;
         let mut stops = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        let charges = self.earlier_charges(profile, vehicle_id)?.into_iter();
+        stops.extend(charges.map(|charge| EnergyStop {
+            kind: charge.kind.as_str().to_string(),
+            start_at: charge.start_at,
+            lat: charge.lat,
+            lng: charge.lng,
+            place: charge.geofence_name.or(charge.address),
+        }));
+        stops.sort_by_key(|stop| std::cmp::Reverse(stop.start_at));
         for stop in &mut stops {
             if !is_valid_gps(stop.lat, stop.lng) {
                 (stop.lat, stop.lng) = (None, None);

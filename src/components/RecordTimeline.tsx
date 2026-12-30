@@ -74,7 +74,9 @@ function detailRows(item: TimelineItem): Array<[string, string]> {
     const session = item.session;
     return [["上一段行程结束", new Date(item.startAt).toLocaleString("zh-CN")], ["下一段行程开始", item.endAt ? new Date(item.endAt).toLocaleString("zh-CN") : "未知"],
       ["电量", fmtNumber(session.energyKwh, 1, " kWh")], ["电量变化", fmtSocChange(session.startSoc, session.endSoc)],
-      ["数据来源", "蔚来的行程记录。中间没开车的几次充电算作一次，没有地点和花费"]];
+      ["地点", session.geofenceName || session.address || "—"], ["费用", fmtMoney(session.cost, session.currency || "CNY")],
+      ...(session.notes ? [["备注", session.notes] as [string, string]] : []),
+      ["数据来源", "蔚来的行程记录。中间没开车的几次充电算作一次，费用按围栏电价估算"]];
   }
   if (item.session) {
     const session = item.session;
