@@ -88,6 +88,7 @@ mod settings;
 mod states;
 pub mod statistics;
 pub mod swap_archive;
+pub mod swap_perk;
 pub mod swap_readings;
 pub mod temperature;
 mod tracks;

@@ -10,6 +10,7 @@ import { batteryStays, costOf, freeSwaps, gapText, isLocated, longTrips, swapBil
 import { shanghaiToday } from "../lib/usage";
 import { useLoaded } from "./SimpleCharts";
 import { StationNow } from "./StationNow";
+import { SwapPerk } from "./SwapPerk";
 
 const SHOWN = 12;
 const SWAP = "#b45309";
@@ -91,7 +92,9 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
   if (error) return <p className="problem" role="alert">{error}</p>;
   if (!data) return <p className="muted" role="status">正在读取…</p>;
   const { swaps, stations, chargePrice } = data;
-  if (!swaps.length) return <p className="empty-state">这辆车还没有换电记录。刷新订单后，已完成的换电会显示在这里。</p>;
+  const perk = data.perk !== undefined && <SwapPerk key={JSON.stringify(data.perk)} perk={data.perk} swaps={swaps} onSaved={() => setVersion(value => value + 1)} />;
+  if (!swaps.length) return <div className="statistics swap-archive">
+    <p className="empty-state">这辆车还没有换电记录。刷新订单后，已完成的换电会显示在这里。</p>{perk}</div>;
 
   const located = stations.filter(isLocated);
   const missing = stations.filter(station => !isLocated(station));
@@ -128,6 +131,8 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
       {bills && <div><dt>平均每度</dt><dd>{price(bills.perKwh)}</dd>
         <dd className="stat-note">{bills.extra === null ? `${bills.count} 次共 ${number(bills.kwh, 0)} 度` : `${bills.count} 次，比充电${bills.extra < 0 ? "少" : "多"}花 ${money(Math.abs(bills.extra))}`}</dd></div>}
     </dl>
+
+    {perk}
 
     <section className="stat-chart">
       <h2>{target ? "标出换电站的位置" : "换电足迹"}</h2>

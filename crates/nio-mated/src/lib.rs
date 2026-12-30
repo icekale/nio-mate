@@ -12,6 +12,7 @@ pub mod client;
 pub mod device_profile;
 pub mod fetch;
 pub mod fetch_log;
+mod free_swaps;
 mod fuel_prices;
 pub mod login;
 pub mod monthly_report;

@@ -87,7 +87,7 @@ pub struct Ending {
     pub days: i64,
 }
 
-fn valid_day(day: &str) -> bool {
+pub(crate) fn valid_day(day: &str) -> bool {
     day.len() == 10 && day >= EARLIEST && day_bounds_from_key(day, SHANGHAI_OFFSET_MS).is_some()
 }
 
