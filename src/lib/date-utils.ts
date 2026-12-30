@@ -12,9 +12,11 @@ export function localDayKey(ts = Date.now()): string {
   return `${y}-${m}-${day}`;
 }
 
+/** 不是今年的写上年份 */
 export function dayLabel(key: string): string {
   const [y, m, d] = key.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString("zh-CN", {
+    ...(y === new Date().getFullYear() ? {} : { year: "numeric" }),
     month: "long",
     day: "numeric",
     weekday: "short",

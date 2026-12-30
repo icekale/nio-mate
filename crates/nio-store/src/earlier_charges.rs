@@ -73,14 +73,21 @@ struct Trip {
 
 /// Where the car stood from one trip to the next.
 pub(crate) struct EarlierStay {
+    pub id: String,
     pub from: i64,
     pub to: i64,
     pub lat: f64,
     pub lng: f64,
     pub address: Option<String>,
+    /// What the battery held when it began and ended, in percent.
+    pub start_soc: Option<f64>,
+    pub end_soc: Option<f64>,
     /// In percentage points; `None` around a charge or a swap, and in a short stay.
     pub lost_soc: Option<f64>,
 }
+
+/// From a time and a battery level to another.
+pub(crate) type Level = ((i64, f64), (i64, f64));
 
 /// What the battery lost between two trips, see `EarlierStay`.
 fn lost_between(before: &Trip, after: &Trip, explained: bool) -> Option<f64> {
@@ -264,15 +271,38 @@ impl Store {
                 continue;
             };
             stays.push(EarlierStay {
+                id: format!("nio-{}", before.id),
                 from: before.end_at,
                 to: after.start_at.max(before.end_at),
                 lat,
                 lng,
                 address: before.route.as_ref().and_then(|route| route.to.clone()),
+                start_soc: before.end.map(|charge| charge.soc),
+                end_soc: after.start.map(|charge| charge.soc),
                 lost_soc: lost_between(before, after, explained),
             });
         }
         Ok(stays)
+    }
+
+    /// The battery level on the trips and between them, each as a straight line from one time and
+    /// percentage to the next, oldest first. When it was charged in between, only the ends are known.
+    pub(crate) fn earlier_levels(&self, profile: &str, vehicle_id: &str) -> Result<Vec<Level>> {
+        let (trips, explained) = self.trips_and_refills(profile, vehicle_id)?;
+        let mut levels = Vec::new();
+        for (index, trip) in trips.iter().enumerate() {
+            if let Some((from, to)) = trip.start.zip(trip.end) {
+                levels.push(((trip.start_at, from.soc), (trip.end_at, to.soc)));
+            }
+            let next = trips.get(index + 1).filter(|_| !explained[index]);
+            let soc = trip.end.zip(next.and_then(|next| next.start));
+            if let Some((next, (from, to))) = next.zip(soc) {
+                if (to.soc - from.soc).abs() < MIN_GAIN && next.start_at > trip.end_at {
+                    levels.push(((trip.end_at, from.soc), (next.start_at, to.soc)));
+                }
+            }
+        }
+        Ok(levels)
     }
 
     fn entered_costs(

@@ -29,6 +29,7 @@ fn a_day_is_not_judged_by_its_many_driving_samples() {
     assert_eq!(history.samples.len(), 11, "the last seven days only");
     let days: Vec<_> = history.days.iter().map(|day| day.day.as_str()).collect();
     assert_eq!(days, ["2026-02-20", "2026-03-01"]);
+    assert_eq!(history.recorded_since.as_deref(), Some("2026-02-20"));
     assert_eq!(history.days[0].inside, None);
     let outside = history.days[1].outside.as_ref().unwrap();
     assert_eq!((outside.low, outside.high, outside.mean), (0.0, 10.0, 1.4));

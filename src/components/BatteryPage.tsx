@@ -134,7 +134,7 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
           <Bars rows={battery.dwellMinutes.map((minutes, i) => ({
             label: `${i * 10}–${i * 10 + 10}%`, value: `${number(minutes / dwell * 100)}%`, share: minutes / Math.max(...battery.dwellMinutes),
           })).reverse()} />
-          <p className="stat-note">{dwellAdvice(battery.dwellMinutes, data.lfp)}</p>
+          <p className="stat-note">近 90 天。{dwellAdvice(battery.dwellMinutes, data.lfp)}</p>
         </> : <p className="empty-state">记录满一天后显示。</p>}
       </section>
       <section className="stat-chart">
