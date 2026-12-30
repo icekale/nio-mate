@@ -11,6 +11,7 @@ import {
   renderDetailsPage,
   renderLegacyFallback,
   resolveRoute,
+  saveInApp,
   socText,
   type ApiFetch,
   consumption, distanceKm, driveInsights, driveSpeeds, speedBands, speedShares, toCsv, toGpx, updateChanges, type DriveLike, type TripEnergy } from "../apps/web/modules/core.js";
@@ -594,4 +595,19 @@ test("升级前后按相同车速比较行驶用电，车速分档不算里程�
 
   const bands = speedBands([...trips, { ...trip(1, 0, 0, 1), speeds: { 120: { km: 12, kwh: 4 } } }], at);
   assert.deepEqual(bands.map(band => [band.from, band.to, Math.round(band.km), Math.round(band.per100 * 10) / 10]), [[20, 40, 50, 22.5], [80, 100, 250, 16.9]]);
+});
+
+test("在安卓应用里保存大文件：分段交给应用，拼起来与原文件相同", async () => {
+  const bytes = Uint8Array.from({ length: 1_300_001 }, (_, i) => i * 7);
+  const parts: Buffer[] = [];
+  const calls: unknown[] = [];
+  const app = {
+    beginSave: (...file: string[]) => { calls.push(file); return 5; },
+    writeSave: (id: number, base64: string) => { assert.equal(id, 5); parts.push(Buffer.from(base64, "base64")); },
+    endSave: (id: number) => { calls.push(id); },
+  };
+  await saveInApp("备份.json", new Blob([bytes], { type: "application/json" }), app);
+  assert.deepEqual(calls, [["备份.json", "application/json"], 5]);
+  assert.ok(parts.length > 1 && Buffer.concat(parts).equals(bytes));
+  assert.equal(saveInApp("备份.json", new Blob()), null);
 });

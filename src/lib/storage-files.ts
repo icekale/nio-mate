@@ -1,3 +1,4 @@
+import { saveInApp } from "../../apps/web/modules/core.js";
 import { localFetch } from "./local-api";
 export type StorageFileKind = "config" | "data";
 
@@ -46,6 +47,7 @@ export interface BackupBundle {
 }
 
 export function saveFile(name: string, file: Blob) {
+  if (saveInApp(name, file)) return;
   const url = URL.createObjectURL(file);
   const link = document.createElement("a");
   link.href = url;

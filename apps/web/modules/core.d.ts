@@ -46,6 +46,11 @@ export function toGpx(trips: Array<{
   drive: { startLat?: number | null; startLng?: number | null; endLat?: number | null; endLng?: number | null };
   positions: Array<{ sampledAt: number; lat: number; lng: number }>;
 }>): { count: number; text: string } | null;
+export function saveInApp(name: string, file: Blob, app?: {
+  beginSave(name: string, type: string): number;
+  writeSave(id: number, base64: string): void;
+  endSave(id: number): void;
+}): Promise<void> | null;
 export function toCsv(rows: Array<Array<string | number | null | undefined>>): string;
 
 export interface DriveLike {

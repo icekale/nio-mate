@@ -442,6 +442,8 @@ byId('native-login').addEventListener('submit', async event => {
 });
 byId('open-account').onclick = () => byId('account').showModal();
 byId('close-account').onclick = () => byId('account').close();
+byId('change-server').hidden = !window.nioApp?.changeServer;
+byId('change-server').onclick = () => window.nioApp.changeServer();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearTimeout(timer);
   else void sync();

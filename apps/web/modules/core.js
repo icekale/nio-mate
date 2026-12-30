@@ -111,6 +111,25 @@ export function pageHeader(title, subtitle, { onRefresh, actions = [], headingTa
     tools.childNodes.length ? tools : null);
 }
 
+/* ---------- 保存文件 ---------- */
+
+/**
+ * 安卓应用的网页组件不能下载网页自己生成的文件，由应用分段接收后保存。不在应用里时返回 null。
+ * 每段单独编码，备份有几十 MB 时也不会一次占用太多内存。
+ */
+export function saveInApp(name, file, app = globalThis.nioApp) {
+  if (!app?.beginSave) return null;
+  return (async () => {
+    const id = app.beginSave(name, file.type);
+    for (let at = 0; at < file.size; at += SAVE_PART) {
+      const bytes = new Uint8Array(await file.slice(at, at + SAVE_PART).arrayBuffer());
+      app.writeSave(id, btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join('')));
+    }
+    app.endSave(id);
+  })();
+}
+const SAVE_PART = 512 * 1024;
+
 /* ---------- CSV ---------- */
 
 /** 表格软件会执行以这些字符开头的单元格，前面加单引号按文本处理 */
