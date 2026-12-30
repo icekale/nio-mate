@@ -1,0 +1,234 @@
+/* 乐道和萤火虫两套皮肤，在各页面自己的样式之后加载；默认皮肤不用这个文件里的颜色。
+   颜色取自两家 App 的官方截图，图形都是自己画的。每套先定一组 --k- 颜色，再统一对应到各页面的变量。 */
+
+/* ---------- 乐道：橙红、奶油色、胶囊按钮 ---------- */
+:root[data-skin=onvo] {
+  --k-page: #fdf6ee;
+  --k-card: #fff;
+  --k-tint: #faf4ee;
+  --k-tint-2: #f1e8e0;
+  --k-ink: #1c1410;
+  --k-ink-2: #453932;
+  --k-muted: #6e6058;
+  --k-line: rgb(74 36 12 / 13%);
+  --k-line-strong: rgb(74 36 12 / 24%);
+  --k-accent: #c43000;
+  --k-accent-strong: #9e2700;
+  --k-accent-soft: #ffe8da;
+  --k-fill: #db3500; /* 品牌色 #ff3d00 配白字看不清，按钮用深一点的 */
+  --k-on-fill: #fff;
+  --k-charge: #f04a12;
+  --k-swap: #2b5c8a;
+  --k-swap-ink: #23496e;
+  --k-swap-soft: #e4edf6;
+  --k-error: #ad0f3c; /* 和橙红分得开 */
+  --k-side: rgb(255 246 237 / 90%);
+  --radius-card: 12px;
+  --radius-dialog: 16px;
+  --scene: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='p'%3E%3Cstop stop-color='%239a1a0c'/%3E%3Cstop offset='1' stop-color='%23bf2a0c'/%3E%3C/linearGradient%3E%3ClinearGradient id='w'%3E%3Cstop stop-color='%23ffd0a8'/%3E%3Cstop offset='.4' stop-color='%23ff9a5e'/%3E%3Cstop offset='1' stop-color='%23f95417'/%3E%3C/linearGradient%3E%3ClinearGradient id='f'%3E%3Cstop stop-color='%23941a07'/%3E%3Cstop offset='.38' stop-color='%23c0330a'/%3E%3Cstop offset='.62' stop-color='%23f26a2e'/%3E%3Cstop offset='1' stop-color='%23d9430f'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23w)' d='M0 0h100v100H0z'/%3E%3Cpath fill='url(%23p)' d='M0 0h39v100H0z'/%3E%3Cpath fill='url(%23f)' d='M0 86 39 74l61 9v17H0z'/%3E%3C/svg%3E") center / 100% 100%;
+}
+
+/* ---------- 萤火虫：夜色湖面、淡紫、萤光黄、大圆角 ---------- */
+:root[data-skin=firefly] {
+  --glow: #ebff68;
+  --night: #16224a;
+  --k-page: #ebe8fb;
+  --k-card: #fff;
+  --k-tint: #f4f3fb;
+  --k-tint-2: #e6e2f8;
+  --k-ink: #16224a;
+  --k-ink-2: #333d66;
+  --k-muted: #4e5478;
+  --k-line: rgb(22 34 74 / 11%);
+  --k-line-strong: rgb(22 34 74 / 22%);
+  --k-accent: #5a46c2;
+  --k-accent-strong: #43309f;
+  --k-accent-soft: #e2ddfe;
+  --k-fill: var(--glow);
+  --k-on-fill: var(--night);
+  --k-charge: #7a66dd;
+  --k-swap: #b45309;
+  --k-swap-ink: #92400e;
+  --k-swap-soft: #fdf0dc;
+  --k-error: #c02f3f;
+  --k-side: #1d2f71;
+  --radius-control: 12px;
+  --radius-block: 18px;
+  --radius-card: 26px;
+  --radius-dialog: 30px;
+  --font: ui-rounded, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --moon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 760 300'%3E%3Ccircle cx='520' cy='226' r='70' fill='%239a88eb'/%3E%3Ccircle cx='390' cy='150' r='146' fill='%23b6a9fb'/%3E%3Cg fill='%23ebff68'%3E%3Ccircle cx='322' cy='66' r='21'/%3E%3Ccircle cx='182' cy='92' r='5'/%3E%3Ccircle cx='212' cy='66' r='6'/%3E%3Ccircle cx='150' cy='74' r='4'/%3E%3Ccircle cx='104' cy='98' r='5.5'/%3E%3Ccircle cx='580' cy='44' r='5'/%3E%3Ccircle cx='622' cy='70' r='3.5'/%3E%3C/g%3E%3C/svg%3E") no-repeat;
+  --scene: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 520' preserveAspectRatio='xMidYMid slice'%3E%3Cpath fill='%23243678' d='M190 0C280 87 280 173 190 260S100 433 190 520H1250C1340 433 1340 347 1250 260S1160 87 1250 0Z'/%3E%3Cpath fill='%232d3f81' d='M430 0C520 87 520 173 430 260S340 433 430 520H1010C1100 433 1100 347 1010 260S920 87 1010 0Z'/%3E%3C/svg%3E") center / cover, #1d2f71;
+}
+
+/* Mac 跟随系统的深色外观，网页版始终是浅色 */
+@media (prefers-color-scheme: dark) {
+  :root.desktop[data-skin=onvo] {
+    --k-page: #1d1816; --k-card: #2a2320; --k-tint: #241e1b; --k-tint-2: #3b322d;
+    --k-ink: #f7f0eb; --k-ink-2: #e0d5cd; --k-muted: #b8aaa0; --k-line: rgb(255 235 220 / 13%); --k-line-strong: rgb(255 235 220 / 24%);
+    --k-accent: #ff9468; --k-accent-strong: #ffb596; --k-accent-soft: #4d2718; --k-charge: #ff6a35;
+    --k-swap: #5e93c4; --k-swap-ink: #a3c8ea; --k-swap-soft: #22364a; --k-error: #ff9db4; --k-side: rgb(38 30 27 / 90%); --k-select: #c43000;
+  }
+  :root.desktop[data-skin=firefly] {
+    --k-page: #111a3b; --k-card: #1c2750; --k-tint: #18224a; --k-tint-2: #2c3868;
+    --k-ink: #f4f2ff; --k-ink-2: #dcd7f7; --k-muted: #aeb0d6; --k-line: rgb(208 199 254 / 15%); --k-line-strong: rgb(208 199 254 / 28%);
+    --k-accent: #c2b6ff; --k-accent-strong: #d8d0ff; --k-accent-soft: #383a7c; --k-charge: #a896f5;
+    --k-swap: #d98a3c; --k-swap-ink: #f0b27a; --k-swap-soft: #46301c; --k-error: #ff9da6; --k-side: #121b40; --k-select: #5a46c2;
+  }
+}
+@media (prefers-contrast: more) { :root:is([data-skin=onvo], [data-skin=firefly]) { --k-line: var(--k-muted); --k-muted: var(--k-ink-2); } }
+
+/* ---------- 对应到各页面的变量 ---------- */
+:root:is([data-skin=onvo], [data-skin=firefly]) {
+  --text: var(--k-ink);
+  --secondary: var(--k-muted);
+  --ink-muted: var(--k-muted);
+  --surface: var(--k-card);
+  --subtle: var(--k-tint);
+  --divider: var(--k-line);
+  --line-strong: var(--k-line-strong);
+  --horizon: var(--k-page);
+  --track: var(--k-line-strong);
+  --brand: var(--k-charge);
+  --brand-ink: var(--k-accent);
+  --action: var(--k-accent);
+  --action-pressed: var(--k-accent-strong);
+  --soft-accent: var(--k-accent-soft);
+  --focus: var(--k-accent);
+  --error: var(--k-error);
+  --charge: var(--k-charge);
+  --charge-ink: var(--k-accent-strong);
+  --charge-soft: var(--k-accent-soft);
+  --swap: var(--k-swap);
+  --swap-ink: var(--k-swap-ink);
+  --swap-soft: var(--k-swap-soft);
+}
+/* React 页面和 Mac 窗口，--surface 在这里是浅底色 */
+:root:is([data-skin=onvo], [data-skin=firefly]):is(.embedded, .desktop):not(.modules) {
+  --bg: var(--k-page);
+  --card: var(--k-card);
+  --card-solid: var(--k-card);
+  --group: var(--k-card);
+  --surface: var(--k-tint);
+  --surface-2: var(--k-tint-2);
+  --text-2: var(--k-ink-2);
+  --muted: var(--k-muted);
+  --stroke: var(--k-line);
+  --stroke-strong: var(--k-line-strong);
+  --blue: var(--k-accent);
+  --blue-strong: var(--k-accent-strong);
+  --blue-soft: var(--k-accent-soft);
+  --selection: var(--k-select, var(--k-accent));
+  --sidebar: var(--k-side);
+  --stage: var(--scene);
+}
+/* 换电是蓝色或棕色，和它相近的分类另选颜色 */
+:root:is([data-skin=onvo], [data-skin=firefly]) .statistics { --stat-charge: var(--k-charge); --stat-swap: var(--k-swap); }
+:root[data-skin=onvo] .statistics { --stat-battery: #a07f2a; }
+:root[data-skin=firefly] .statistics { --stat-service: #0f8b8d; }
+
+/* ---------- 两套都有的造型 ---------- */
+:is([data-skin=onvo], [data-skin=firefly]) :is(.btn, .workspace .btn, .primary, .mac-primary, .server-connection .btn, .hero-action) { border-radius: 99px; }
+:is([data-skin=onvo], [data-skin=firefly]) :is(.btn.primary, .workspace .btn.primary, .desktop .workspace .btn.primary, .primary:enabled, .mac-primary, .server-connection .btn.primary) { background: var(--k-fill); border-color: transparent; color: var(--k-on-fill); }
+:is([data-skin=onvo], [data-skin=firefly]) :is(.btn.primary, .primary, .mac-primary):enabled:is(:hover, :active) { background: var(--k-fill); filter: brightness(.94); }
+:root:is([data-skin=onvo], [data-skin=firefly]) :is(.btn.ghost, .link-button) { color: var(--k-accent); }
+:is([data-skin=onvo], [data-skin=firefly]) .site-name circle, [data-skin=onvo] .wordmark .logo circle { fill: var(--k-charge); }
+
+/* ---------- 乐道的首页 ---------- */
+[data-skin=onvo] .showroom { background: var(--scene); }
+[data-skin=onvo] .in-section .showroom { background: #fff; }
+/* 顶栏是白色，通栏 */
+[data-skin=onvo] .topbar { background: #fff; box-shadow: 0 0 0 100vmax #fff; clip-path: inset(0 -100vmax); }
+[data-skin=onvo] #tabs { background: #fff; border-top-color: var(--divider); }
+[data-skin=onvo] :is(#groups, #tabs) a[aria-current] { background: none; color: var(--k-ink); }
+[data-skin=onvo] #groups a[aria-current] { color: var(--k-accent); }
+[data-skin=onvo] #tabs a[aria-current]::after { background: #ff3d00; }
+[data-skin=onvo] :is(.stage, .toolbar, .vehicle-scene) { --text: #fff; --text-2: #fff; --ink-muted: #ffe9dd; --error: #ffe08f; --track: rgb(255 255 255 / 32%); --stroke: rgb(255 255 255 / 32%); --brand: #fff; --brand-ink: #fff; --charge: #fff; --hover: rgb(255 255 255 / 18%); --focus: #fff; color: #fff; }
+/* 字留在深红的墙上，屏幕再宽也不压到浅色的墙 */
+[data-skin=onvo] .hero-copy > * { max-width: 340px; }
+[data-skin=onvo] #dashboard #verify { padding-inline: 20px; border-radius: 99px; background: #fff; color: var(--k-ink); }
+
+/* ---------- 萤火虫的首页：夜色湖面，车停在淡紫色的圆前 ---------- */
+[data-skin=firefly] body:has(> .site-footer) { background: var(--horizon); }
+[data-skin=firefly] .showroom { padding-bottom: 22px; border-radius: 0 0 50% 50% / 0 0 72px 72px; }
+[data-skin=firefly] :is(.showroom, .in-section .showroom) { background: var(--scene); border-bottom: 0; }
+[data-skin=firefly] .in-section .showroom { padding-bottom: 0; border-radius: 0; }
+[data-skin=firefly] :is(.showroom, .sidebar, .vehicle-scene) { --text: #fff; --text-2: #e4dfff; --ink-muted: #cfc7ff; --muted: #b9b4e6; --brand-ink: #fff; --error: #ffc2bb; --brand: var(--glow); --charge: var(--glow); --focus: var(--glow); --track: rgb(208 199 254 / 28%); --stroke: rgb(208 199 254 / 28%); --hover: rgb(208 199 254 / 16%); color: #fff; }
+[data-skin=firefly] .wordmark .logo circle { fill: var(--glow); }
+[data-skin=firefly] #tabs { border-top-color: rgb(208 199 254 / 18%); }
+[data-skin=firefly] #groups a { position: relative; }
+[data-skin=firefly] #groups a[aria-current] { background: none; }
+/* 当前页用一个发光的小圆点标出 */
+[data-skin=firefly] :is(#groups, #tabs) a[aria-current]::after { content: ''; position: absolute; inset: auto auto 2px 50%; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--glow); box-shadow: 0 0 10px 2px rgb(235 255 104 / 55%); }
+[data-skin=firefly] #vehicles { background: rgb(208 199 254 / 14%); border-radius: 99px; }
+[data-skin=firefly] #dashboard #vehicles button { border-radius: 99px; }
+[data-skin=firefly] #dashboard #vehicles button[aria-pressed=true] { background-color: #d0c7fe; color: var(--night); }
+[data-skin=firefly] #vehicle-art { position: relative; isolation: isolate; }
+[data-skin=firefly] #vehicle-art::before { content: ''; position: absolute; z-index: -1; inset: -14% 0 -4%; background: var(--moon) 40% 0 / auto 100%; }
+/* 说明在上，电量在黄色描边的胶囊里 */
+[data-skin=firefly] #energy { max-width: 350px; }
+[data-skin=firefly] .gauges > div { position: relative; padding-top: 1.75rem; font-size: 2.625rem; line-height: 1.4; }
+[data-skin=firefly] .gauges .caption { position: absolute; top: 0; margin: 0; line-height: 1.3; white-space: nowrap; }
+[data-skin=firefly] .gauges > div:first-child { padding-inline: 22px; color: var(--glow); }
+[data-skin=firefly] .gauges > div:first-child::before { content: ''; position: absolute; inset: 1.75rem 0 0; border: 1.5px solid var(--glow); border-radius: 99px; }
+[data-skin=firefly] #battery { height: 10px; border-radius: 99px; }
+[data-skin=firefly] :is(#battery, .vehicle-scene progress)::-webkit-progress-value { border-radius: 99px; }
+[data-skin=firefly] .toolbar { justify-content: center; gap: var(--gap-l); }
+[data-skin=firefly] #dashboard #verify { padding-inline: 22px; border-radius: 99px; background: var(--glow); color: var(--night); font-weight: 600; }
+[data-skin=firefly] .instruments { gap: 16px; padding-inline: 0; }
+[data-skin=firefly] .instruments section { padding: 22px 24px 14px; border-radius: var(--radius-card); background: var(--surface); }
+[data-skin=firefly] .instruments section:nth-child(5) { background: var(--glow); --secondary: #464e62; --brand-ink: var(--night); }
+[data-skin=firefly] .instruments section:is(#cars, :nth-child(4)) { background: #d9d1ff; --secondary: #4a4f78; }
+[data-skin=firefly] .instruments dl > div:last-child { border-bottom-color: transparent; }
+/* App 里卡片右侧的深蓝圆形箭头 */
+[data-skin=firefly] #dashboard h2 a::after { width: 26px; height: 26px; margin: -3px 0 -3px auto; border: 0; border-radius: 50%; transform: none; background: var(--night) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cpath d='M8 13h10m-4-4 4 4-4 4' fill='none' stroke='%23ebff68' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+
+/* ---------- 萤火虫的其他页面和 Mac 窗口 ---------- */
+[data-skin=firefly] ::selection { background: var(--glow); color: var(--night); }
+[data-skin=firefly] :is(.panel, .stat-card, .stat-tiles > div, .stat-chart, .stat-table, .workspace .dash-card) { border-color: transparent; box-shadow: none; }
+[data-skin=firefly] .workspace .dash-card-icon { border-radius: 50%; background: var(--night); color: var(--glow); }
+[data-skin=firefly] .workspace .vehicle-hero { --surface-2: var(--k-line-strong); border-color: transparent; background: var(--k-accent-soft); }
+[data-skin=firefly] .side-item { border-radius: 99px; }
+[data-skin=firefly] .side-item .symbol { color: #b6a9fb; }
+[data-skin=firefly] .side-item[aria-current] { background: var(--glow); color: var(--night); font-weight: 600; }
+[data-skin=firefly] .side-item[aria-current] .symbol { color: inherit; }
+[data-skin=firefly] .side-item[aria-current] .mark { background: #b45309; }
+[data-skin=firefly] .vehicle-scene { background: var(--moon) 94% 45% / auto 88%, var(--scene); }
+
+/* ---------- 选皮肤 ---------- */
+.skin-options { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 22px; padding: 0; border: 0; }
+.skin-options legend { margin-bottom: 10px; padding: 0; font-weight: 600; }
+.skin-options label { position: relative; display: grid; gap: 7px; width: 132px; font-size: 13px; text-align: center; cursor: pointer; }
+.workspace .skin-options input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.skin-preview { position: relative; display: block; height: 82px; overflow: hidden; border-radius: 14px; background: linear-gradient(174deg, #dce8ef, #f5f8fa 60%, #fff 60%); box-shadow: inset 0 0 0 1px var(--stroke-strong); }
+.skin-options input:checked + .skin-preview { outline: 2px solid var(--blue); outline-offset: 2px; }
+.skin-options input:focus-visible + .skin-preview { outline: 3px solid var(--blue); outline-offset: 3px; }
+.skin-preview i { position: absolute; left: 12px; height: 6px; border-radius: 9px; }
+.skin-preview i:nth-child(1) { top: 14px; width: 38px; background: #151929; }
+.skin-preview i:nth-child(2) { top: 28px; width: 56px; background: #00bebe; }
+.skin-preview i:nth-child(3) { bottom: 12px; width: 44px; height: 12px; background: #00676e; }
+.skin-preview.skin-onvo { background: linear-gradient(#0000 62%, #fff 62%), linear-gradient(90deg, #a81f0c 42%, #ffc496 42%, #f95417); }
+.skin-preview.skin-onvo i:nth-child(-n+2) { background: #fff; width: 32px; }
+.skin-preview.skin-onvo i:nth-child(3) { background: #ff3d00; }
+.skin-preview.skin-firefly { background: radial-gradient(circle at 72% 32%, #ebff68 4px, #b6a9fb 4.5px 19px, #0000 19.5px), radial-gradient(130% 62% at 50% 0, #243678 99%, #0000), #ebe8fb; }
+.skin-preview.skin-firefly i:nth-child(1) { background: #fff; }
+.skin-preview.skin-firefly i:nth-child(2) { background: #ebff68; width: 32px; }
+.skin-preview.skin-firefly i:nth-child(3) { background: #ebff68; }
+
+/* 没有车图时，圆画在文字右边 */
+@media (min-width: 1101px) { [data-skin=firefly] .stage:has(#vehicle-art[hidden]) { background: var(--moon) calc(100% + 60px) 40% / auto 62%; } }
+@media (min-width: 761px) and (max-width: 1100px) {
+  [data-skin=firefly] .gauges > div { font-size: 2rem; }
+  [data-skin=firefly] .gauges > div:first-child { padding-inline: 16px; }
+  [data-skin=firefly] .instruments section { padding: 18px 16px 10px; }
+}
+@media (max-width: 760px) {
+  /* 手机上文字在车的上下两边，墙和地面压深，白字才看得清 */
+  [data-skin=onvo] #dashboard:not(.in-section) .showroom { background: linear-gradient(#9a1a0c, #a9200b 46%, #ff8d50 60%, #ffb27e 64%, #b92f0a 64.2%, #8f1c08); }
+  [data-skin=firefly] .showroom { border-radius: 0 0 50% 50% / 0 0 40px 40px; }
+  [data-skin=firefly] #vehicles { background: none; }
+  [data-skin=firefly] #groups a[aria-current]::after { bottom: -1px; }
+  [data-skin=firefly] #energy { max-width: none; }
+  [data-skin=firefly] .instruments { gap: 12px; padding-block: 20px; }
+  .skin-options label { width: calc((100% - 24px) / 3); }
+}
