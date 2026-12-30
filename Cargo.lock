@@ -2490,6 +2490,8 @@ dependencies = [
 name = "nio-store"
 version = "2.7.7"
 dependencies = [
+ "base64 0.22.1",
+ "flate2",
  "nio-core",
  "rusqlite",
  "serde",

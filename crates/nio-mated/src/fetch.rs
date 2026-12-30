@@ -1579,11 +1579,14 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         if last_pruned_at.is_none_or(|at| now - at >= nio_core::DAY_MS) {
             last_pruned_at = Some(now);
             let db_dir = config.data_dir.join("data");
-            // Raw snapshots thin out with age; positions and trips are kept.
-            let _ = tokio::task::spawn_blocking(move || {
+            // Raw snapshots move to a compressed archive with age; positions and trips stay.
+            let pruned = tokio::task::spawn_blocking(move || {
                 Store::open_data_dir(&db_dir).and_then(|store| store.prune_vehicle_snapshots(now))
             })
             .await;
+            if let Ok(Err(err)) = pruned {
+                eprintln!("[nio-mated] 原始车况归档失败，没有删除: {err}");
+            }
         }
         let car = CarPoll {
             vehicle_id: None,

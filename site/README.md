@@ -6,6 +6,7 @@
 |---|---|
 | `index.html` | 主页 |
 | `docs.html`、`install.html` | 文档：快速开始、安装 |
+| `guide.html`、`faq.html` | 文档：功能说明、常见问题，筛选按钮和数量由 `site.js` 按分组生成 |
 | `install.txt` | 给 AI 的安装说明，页面里的「完整说明」也从这里读取 |
 | `site.css`、`site.js` | 各页共用的配色、导航、页脚、复制按钮和选择器 |
 
@@ -13,7 +14,7 @@
 
 - 首屏和皮肤截图有蔚来、乐道、萤火虫三套，文件名以 `nio-`、`onvo-`、`firefly-` 开头，页面里用 `$` 代表。地址后面加 `#onvo` 或 `#firefly` 直接打开对应配色。
 - 截图都用虚构的数据和路线，行程地图的底图是示意图。更换截图时不要用真实账号。
-- 安装命令、Compose 配置和给 AI 的说明要与根目录 README 一致，`scripts/site.test.ts` 会检查，也会检查页面之间的链接。
+- 安装命令、Compose 配置和给 AI 的说明要与根目录 README 一致，`scripts/site.test.ts` 会检查，也会检查页面之间的链接，以及功能说明里的入口和应用菜单。
 - `install.txt` 的网址写在复制给 AI 的那句话里，不要改名。
 
 ## 上线
@@ -26,7 +27,7 @@
 
 ## 发布新版本时
 
-更新 `index.html` 里的「最近更新」和 Mac 版的版本号，并去掉已经发布的「随下一版发布」「下一版开始测试」。菜单名和 `NIO_BRAND` 的说明改了的话，`docs.html`、`install.html` 和 `install.txt` 也要改。合并后手动运行「发布主页」。
+更新 `index.html` 里的「最近更新」和 Mac 版的版本号，并去掉已经发布的「随下一版发布」「下一版开始测试」。菜单名和 `NIO_BRAND` 的说明改了的话，`docs.html`、`install.html`、`guide.html`、`faq.html` 和 `install.txt` 也要改，功能说明的「下一版会有的」移到对应功能里。合并后手动运行「发布主页」。
 
 ## 标题字体
 

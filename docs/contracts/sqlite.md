@@ -125,7 +125,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | `geofence_rules` | 围栏的分时电价与停车规则 | PK (`geofence_id`) | — |
 | `drive_labels` | 手动设置的行程分类与备注 | PK (`drive_id`) | — |
 | `drive_rules` | 行程自动分类规则 | PK (`profile`, `vehicle_id`) | — |
-| `vehicle_documents` | 车主为一辆车填写的内容，每项一份 JSON：`parking_spot`（车位）、`journeys`（旅途）、`fixed_costs`（提车日期、固定支出与用来对比的油车）、`battery_rent`（蔚来的电池租金账单，属于整个账号，车辆为 `default`）、`place_names`（后台查询到的停车地点名称）、`swap_stations`（换电站的位置，WGS-84；`manual` 为车主标的，没有坐标表示蔚来充电地图没有收录，30 天后再查）、`swap_readings`（换电前后的电量和度数、每天的里程和耗电，来自蔚来的行程记录，不含位置；没有读到的记下查询时间）、`trip_months`（各月的行程列表是什么时候读的，最早那个版本的安装时间，以及以前的记录是什么时候全部读完的）、`measured_capacity`（按蔚来的读数算出的满电度数，`[[从什么时候起, 度数]]`，旧的在前）、`releases`（软件版本的名称和发布时间；`name` 为 `null` 表示蔚来没有查到，一天后再查）、`drive_joins`（合并的行程：后一段的开始时间，重算 `drives` 时应用） | PK (`profile`, `vehicle_id`, `name`) | 无 |
+| `vehicle_documents` | 车主为一辆车填写的内容，每项一份 JSON：`parking_spot`（车位）、`journeys`（旅途）、`fixed_costs`（提车日期、固定支出与用来对比的油车）、`battery_rent`（蔚来的电池租金账单，属于整个账号，车辆为 `default`）、`place_names`（后台查询到的停车地点名称）、`swap_stations`（换电站的位置，WGS-84；`manual` 为车主标的，没有坐标表示蔚来充电地图没有收录，30 天后再查）、`swap_readings`（换电前后的电量和度数、每天的里程和耗电，来自蔚来的行程记录，不含位置；没有读到的记下查询时间）、`trip_months`（各月的行程列表是什么时候读的，最早那个版本的安装时间，以及以前的记录是什么时候全部读完的）、`measured_capacity`（按蔚来的读数算出的满电度数，`[[从什么时候起, 度数]]`，旧的在前）、`releases`（软件版本的名称和发布时间；`name` 为 `null` 表示蔚来没有查到，一天后再查）、`drive_joins`（合并的行程：后一段的开始时间，重算 `drives` 时应用）、`raw_snapshots/YYYY-MM-DD`（离开 `vehicle_snapshots` 的原始车况，每天一份，gzip 后的 Base64，见第 6 节） | PK (`profile`, `vehicle_id`, `name`) | 无 |
 | `trip_energy` | 蔚来的行程记录，包括本应用安装以前的：起止时间、里程，`reading` 为耗电、回收、急加速等次数和各档车速的里程与度数，以及爬升和海拔（JSON，字段见 http-api.md 的 `/api/trip-energy`），`start` / `end` 为起止时的电量和剩余度数 `{ soc, kwh }`，`odometer` 为开始时的里程表读数。`route` 为起终点坐标 `start` / `end`、地址 `from` / `to` 和压缩的轨迹 `line`（WGS-84，见 ADR 0025），为空表示还没有读，`null`（JSON）表示蔚来没有。`read_at` 为空表示还没有打开；`reading` 里没有 `start` 表示是早先版本读的，会再打开一次；有 `read_at` 而没有 `reading` 表示蔚来已经没有这段。`outside_temp` 为当地天气的气温（°C，见 ADR 0032），为空表示还没有查到 | PK (`profile`, `vehicle_id`, `trip_id`) | 无 |
 | `energy_backfill_state` | 零会话 scope 的回填指纹 | PK (`profile`, `vehicle_id`) | 无 |
 
@@ -512,6 +512,8 @@ ID 规则：
 1. **超过 90 天（`sampled_at < oldCutoff`）**：按 `(profile, vehicle_id, localDayKey(sampled_at))` 分组聚合到 `vehicle_daily`（`samples` 为原始行数；`soc_min` / `soc_max` / `soc_avg` 只统计有限 `soc`，无有效值时 NULL，均值分母为有效 `soc` 行数；`range_min` / `range_max` 只统计有限 `range_km`；`mileage_max` 只统计有限 `mileage`），`INSERT OR REPLACE` 写入，然后删除这些原始快照。`aggregatedDays` 为分组数，`removedOldRows` 为删除的原始行数。
 2. **7–90 天（`sampled_at >= oldCutoff AND sampled_at < recentCutoff`）**：同一 `(profile, vehicle_id, localDayKey(sampled_at))` 只保留 `sampled_at` 最新的一条，删除更早的行；`dedupedRows` 为删除行数。恰好 90 天前的行归入本档。
 3. **最近 7 天（`sampled_at >= recentCutoff`）**：保留全部原始采样。恰好 7 天前的行保留原始数据。
+
+Rust 核心在删除前把第 1、2 档的行原样写进归档（`vehicle_documents` 的 `raw_snapshots/YYYY-MM-DD`，见 [ADR 0031](../adr/0031-keep-raw-snapshots.md)），与删除在同一个事务里；归档失败时整次回滚，不删除任何行。
 
 重复执行幂等：无新的过期行时三项计数均为 0，数据不变。`vehicle_daily.day` 使用 `localDayKey()`（系统本地时区），并非固定 UTC+8；跨时区影子测试需要固定 `TZ`。`vehicle_daily` 仅由本聚合产生；同一自然日再次聚合会覆盖该日聚合行。
 
