@@ -108,7 +108,7 @@ export function fuelSavings(all: Array<Omit<VehicleEntry, "selected">>, period: 
   };
 }
 
-/** 一年（`2026`）、连续若干天或全部时间（null）的支出，固定支出按天分摊到今天；停车费只按月统计，若干天的支出里没有 */
+/** 一年（`2026`）、连续若干天或全部时间（null）的支出，固定支出按天分摊到今天；若干天的支出里没有按月付的停车费 */
 export function costReview(stats: VehicleStatistics, period: Period, today = shanghaiToday()): CostReview {
   const year = typeof period === "string" ? period : null;
   const span = typeof period === "string" ? { first: `${period}-01-01`, last: `${period}-12-31` } : period;
@@ -118,7 +118,9 @@ export function costReview(stats: VehicleStatistics, period: Period, today = sha
   const last = span && span.last < today ? span.last : today;
   const bills = between(first, last);
   const known = bills.filter(bill => bill.cost !== null);
-  const parking = stats.months.filter(row => (year || !period) && inPeriod(row.month, year)).reduce((total, row) => total + row.parkingCost, 0);
+  const parking = period && typeof period !== "string"
+    ? stats.days.filter(row => inPeriod(row.day, period)).reduce((total, row) => total + (row.parkingCost ?? 0), 0)
+    : stats.months.filter(row => inPeriod(row.month, period)).reduce((total, row) => total + row.parkingCost, 0);
   const visits = stats.maintenance.filter(visit => inPeriod(visit.day, period));
   const priced = visits.filter(visit => visit.cost !== null);
   const service = priced.reduce((total, visit) => total + visit.cost!, 0);

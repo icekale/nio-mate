@@ -1,4 +1,4 @@
-import { inPeriod, type Period, type VehicleStatistics } from "./statistics";
+import { inPeriod, type Period, type Span, type VehicleStatistics } from "./statistics";
 
 /** 蔚来统计的辅助驾驶用量，里程为公里 */
 export interface AssistedUse {
@@ -55,8 +55,8 @@ export interface AssistedSummary {
   rows: AssistedUse[];
 }
 
-/** `keys` 是图上的每一格：年份、月份或日期。没有车读到过、或从来没有用过时为 null */
-export function assistedSummary(all: VehicleStatistics[], period: Period, keys: string[]): AssistedSummary | null {
+/** `keys` 是图上的每一格：年份、月份，或若干天的起止日期。没有车读到过、或从来没有用过时为 null */
+export function assistedSummary(all: VehicleStatistics[], period: Period, keys: Array<string | Span>): AssistedSummary | null {
   const cars = all.flatMap(stats => stats.assistedDriving ? [{ stats, use: stats.assistedDriving }] : []);
   if (!cars.some(({ use }) => use.total.km > 0 || use.total.parkings > 0)) return null;
   const days = cars.flatMap(({ use }) => Object.entries(use.days).map(([day, [km, seconds]]) => ({ day, km, seconds })));
@@ -72,8 +72,8 @@ export function assistedSummary(all: VehicleStatistics[], period: Period, keys: 
     share: driven > 0 ? Math.min(1, km / driven) : null,
     hours: shown.reduce((sum, row) => sum + row.seconds, 0) / 3600,
     days: new Set(shown.map(row => row.day)).size,
-    rows: keys.map(key => key.length > 7
-      ? { ...EMPTY, km: days.reduce((sum, row) => sum + (row.day === key ? row.km : 0), 0) }
+    rows: keys.map(key => typeof key !== "string"
+      ? { ...EMPTY, km: days.reduce((sum, row) => sum + (inPeriod(row.day, key) ? row.km : 0), 0) }
       : add(months.filter(([month]) => month.startsWith(key)).map(([, use]) => use))),
   };
 }

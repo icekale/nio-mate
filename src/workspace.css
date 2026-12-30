@@ -440,6 +440,9 @@ html.embedded { color-scheme: light; }
 .hour-chart i { grid-row: 1; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--stat-charge); }
 .hour-chart span { grid-row: 2; }
 .trends .stat-legend { flex-wrap: wrap; margin-top: 4px; }
+.journey-times { margin: 0 0 16px; }
+.journey-times h3 { margin: 0 0 8px; font-size: 13px; }
+.journey-times .stat-legend { flex-wrap: wrap; }
 .trends .stat-chart .empty-state { padding: 40px 16px; }
 /* 随时间变化的折线，颜色由 --line 给出 */
 .history-chart { margin: 26px 0 12px 44px; }
