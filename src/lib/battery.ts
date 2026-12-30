@@ -32,6 +32,17 @@ export interface RealRange {
   temperatures: Array<{ from: number; full: number; samples: number }>;
 }
 
+/** 现在这块电池换上以后（没换过电时为全部记录）充入多少度，相当于充满几次；`unknown` 为不知道度数的充电次数 */
+export function chargeCycles(sessions: EnergySessionRecord[], capacityKwh: number, swappedAt?: number | null): { kwh: number; cycles: number; count: number; unknown: number; since: number } | null {
+  const charges = sessions.filter(row => row.kind === "charge" && row.startAt >= (swappedAt ?? 0));
+  if (!charges.length || !(capacityKwh > 0)) return null;
+  const kwh = charges.reduce((sum, row) => sum + (row.energyKwh ?? 0), 0);
+  return {
+    kwh, cycles: kwh / capacityKwh, count: charges.length, unknown: charges.filter(row => row.energyKwh === null).length,
+    since: swappedAt ?? charges.reduce((first, row) => Math.min(first, row.startAt), Infinity),
+  };
+}
+
 /** 冬天是 12 月到次年 2 月，依此类推 */
 const SEASONS = ["冬天", "春天", "夏天", "秋天"];
 const YEAR = 365 * 86_400_000;

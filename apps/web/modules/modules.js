@@ -23,6 +23,7 @@ import {
   renderLegacyFallback,
   resolveRoute,
   saveInApp,
+  sessionRows,
   toCsv,
   toGpx,
   updateChanges,
@@ -798,8 +799,29 @@ async function renderEnergyPage(ctx, info, reset) {
     void loadAll({ keepSelection: false });
   });
 
+  /** 导出筛选后的全部，不只是这一页 */
+  const exportBtn = make('button', { type: 'button', class: 'btn', text: '导出 CSV', on: { click: async () => {
+    exportBtn.disabled = true;
+    try {
+      const all = [];
+      for (let total = 1; all.length < total;) {
+        const data = await api(queryPath('/api/energy-sessions', { ...energyFilterParams(), limit: 500, offset: all.length }));
+        if (!ctx.alive()) return;
+        if (!data.sessions.length) break;
+        all.push(...data.sessions);
+        total = data.total;
+      }
+      if (all.length) downloadSessions(all);
+      showMessage(noticeEl, all.length ? '已导出 ' + all.length + ' 条补能记录' : '没有符合条件的补能记录');
+    } catch (error) {
+      setPageAlert(alertEl, error);
+    } finally {
+      exportBtn.disabled = false;
+    }
+  } } });
+
   const page = make('div', { class: 'page' },
-    pageHeader('能源', '统一管理充电与换电记录、费用和月度统计。', { onRefresh: requestRefresh }),
+    pageHeader('能源', '统一管理充电与换电记录、费用和月度统计。', { onRefresh: requestRefresh, actions: [exportBtn] }),
     alertEl,
     noticeEl,
     summaryEl,
@@ -1515,6 +1537,10 @@ function downloadDrives(drives) {
       drive.durationMin, drive.energyKwh, drive.startSoc, drive.endSoc, drive.category, drive.note, drive.fromNio ? '蔚来' : '本应用']);
   }
   saveFile('nio-mate-drives-' + formatShanghaiInput(Date.now()).slice(0, 10) + '.csv', new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' }));
+}
+
+function downloadSessions(sessions) {
+  saveFile('nio-mate-energy-' + formatShanghaiInput(Date.now()).slice(0, 10) + '.csv', new Blob([toCsv(sessionRows(sessions, formatDateTime))], { type: 'text/csv;charset=utf-8' }));
 }
 
 /** 文件名里的时间，例如 20261227-1145 */

@@ -1,5 +1,5 @@
 import { speedBands, type TripEnergies } from "../../apps/web/modules/core.js";
-import { batteryChange, chargeHabits, dwellAdvice, getJson, rangeAt, rangeBand, realRange, seasonRanges, standingLoss, temperatureRanges, type BatteryHistory } from "../lib/battery";
+import { batteryChange, chargeCycles, chargeHabits, dwellAdvice, getJson, rangeAt, rangeBand, realRange, seasonRanges, standingLoss, temperatureRanges, type BatteryHistory } from "../lib/battery";
 import { mapCoordsFromGcj02 } from "../lib/gcj02";
 import { reachablePlaces, type PlaceHistory } from "../lib/places";
 import { fetchVehicleData } from "../lib/storage";
@@ -58,6 +58,7 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
   const change = batteryChange(battery.days, swaps);
   const capacity = battery.capacity ?? [];
   const [oldest, newest] = [capacity[0], capacity[capacity.length - 1]];
+  const cycles = newest && chargeCycles(sessions, newest.kwh, battery.swappedAt);
   const standing = standingLoss(battery.standing ?? [], shanghaiToday());
   const habits = chargeHabits(sessions);
   const dwell = battery.dwellMinutes.reduce((sum, minutes) => sum + minutes, 0);
@@ -99,6 +100,8 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
             : `${newest.kwh > oldest.kwh ? "增加" : "减少"} ${number(Math.abs(newest.kwh / oldest.kwh - 1) * 100, 1)}%`}</span></p>
         <LineChart title="满电能存的电" format={value => `${number(value, 1)} 度`}
           points={capacity.map(row => ({ label: `${row.month} · ${km(row.km)}`, value: row.kwh }))} />
+        {cycles && <p className="battery-cycles">{battery.swappedAt ? "换上以后" : `${dayName(shanghaiToday(cycles.since))}以来`}充电 {cycles.count} 次、充入约 {number(cycles.kwh)} 度，相当于充满 <strong>{number(cycles.cycles, 1)} 次</strong>。
+          {cycles.unknown > 0 && `其中 ${cycles.unknown} 次不知道度数，没有算进去。`}{battery.swappedAt ? "这块电池在换上之前用了多少，没有记录。" : ""}</p>}
         <p className="stat-note">{battery.swappedAt ? `只看 ${dayName(shanghaiToday(battery.swappedAt))}换上的这块电池，以前的在「换电档案」。` : ""}按每次行程前后的电量和度数推算，里程是用这块电池开过的。车辆自己的估算会上下浮动一两度，看长期的走向。</p>
       </section>}
       <section className="stat-chart">

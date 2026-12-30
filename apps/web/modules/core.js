@@ -142,6 +142,18 @@ export function toCsv(rows) {
   return '\ufeff' + rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 
+/** 补能记录的表格，第一行是列名；`time` 把毫秒写成日期和时间 */
+export function sessionRows(sessions, time) {
+  const sources = { manual: '手动填写', order: '订单', geofence: '按围栏电价估算' };
+  return [['类型', '开始时间', '结束时间', '时长（分钟）', '地点', '起始电量（%）', '结束电量（%）', '充入电量（kWh，估算）', '费用（元）', '费用来源', '备注', '来源'],
+    ...sessions.map(session => [
+      session.kind === 'swap' ? '换电' : '充电', time(session.startAt), session.endAt == null ? '' : time(session.endAt), session.durationMin,
+      session.stationName || session.geofenceName || session.address, session.startSoc, session.endSoc, session.energyKwh,
+      session.cost, session.cost == null ? '' : sources[session.costSource], session.notes,
+      session.source === 'trips' ? '按行程推算' : session.kind === 'swap' ? '换电订单' : '本应用',
+    ])];
+}
+
 /* ---------- 更新内容 ---------- */
 
 const LIST_MARK = /^(?:[-*•·●▪◦‣–—]\s*|\d{1,2}(?:[、)）]\s*|[.．](?!\d)\s*)|[（(]\d{1,2}[)）]\s*)/;

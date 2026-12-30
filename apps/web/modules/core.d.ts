@@ -53,6 +53,11 @@ export function saveInApp(name: string, file: Blob, app?: {
   writeSave(id: number, base64: string): void;
   endSave(id: number): void;
 }): Promise<void> | null;
+export interface SessionLike {
+  kind: string; source: string; startAt: number; endAt: number | null; durationMin: number | null; startSoc: number | null; endSoc: number | null;
+  energyKwh: number | null; cost: number | null; costSource: string; stationName: string | null; geofenceName: string | null; address: string | null; notes: string | null;
+}
+export function sessionRows(sessions: SessionLike[], time: (at: number) => string): Array<Array<string | number | null | undefined>>;
 export function toCsv(rows: Array<Array<string | number | null | undefined>>): string;
 
 export interface DriveLike {
