@@ -1309,6 +1309,7 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
                     let options = alerts_about(&state, &db_dir, lookup, &profile, car);
                     let (_, dir) = account_dirs(&db_dir, &profile, Some(car));
                     crate::assisted_driving::remind(&store, &profile, car, &dir, &options, now);
+                    crate::care_alerts::remind(&store, &profile, car, &dir, &options, now);
                 }
             }
             let next_at = now_ms()

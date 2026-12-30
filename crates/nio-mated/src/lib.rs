@@ -5,6 +5,7 @@ mod announcements;
 mod assisted_driving;
 pub mod blackbox;
 pub mod car_images;
+mod care_alerts;
 pub mod change;
 pub mod checkin;
 pub mod client;

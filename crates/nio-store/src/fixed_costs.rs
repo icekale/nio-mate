@@ -1,7 +1,7 @@
 //! What a car costs whether it is driven or not: battery rent, insurance and the like. The rent is
 //! read from NIO's bills, see `battery_rent.rs`; the rest is entered by the owner.
 
-use nio_core::{day_bounds_from_key, shift_month, DAY_MS, SHANGHAI_OFFSET_MS};
+use nio_core::{day_bounds_from_key, local_day_key, shift_month, DAY_MS, SHANGHAI_OFFSET_MS};
 use serde::{Deserialize, Serialize};
 
 use crate::{Result, Store, StoreError};
@@ -9,6 +9,8 @@ use crate::{Result, Store, StoreError};
 const DOCUMENT: &str = "fixed_costs";
 /// Before the first NIO was sold; stops half-typed years such as 0202.
 const EARLIEST: &str = "2014-01-01";
+/// The next insurance may begin this long before the old one ends.
+const RENEWED_DAYS: i64 = 31;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -76,6 +78,15 @@ pub struct FixedCosts {
     pub fuel: Option<Fuel>,
 }
 
+/// The end of an insurance that nothing follows yet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ending {
+    pub name: String,
+    /// Its last day, `YYYY-MM-DD`, and how many days are left; 0 on the day itself.
+    pub day: String,
+    pub days: i64,
+}
+
 fn valid_day(day: &str) -> bool {
     day.len() == 10 && day >= EARLIEST && day_bounds_from_key(day, SHANGHAI_OFFSET_MS).is_some()
 }
@@ -122,6 +133,19 @@ impl FixedCost {
         day_number(&same_day).or_else(|| day_number(&format!("{year:04}-03-01")))
     }
 
+    /// The last day it is paid for, as of `today`. Without an entered one a yearly amount runs until
+    /// the day before the next anniversary.
+    fn paid_until(&self, today: i64) -> Option<i64> {
+        if let Some(to) = &self.to {
+            return day_number(to);
+        }
+        if self.per != CostPer::Year {
+            return None;
+        }
+        let ends = (1..).map_while(|period| self.period_start(period));
+        ends.map(|next| next - 1).find(|last| *last >= today)
+    }
+
     /// The part that falls on the days `first` to `last`, by the rules of `fixedCostBetween` in
     /// `src/lib/fixed-costs.ts`.
     pub fn between(&self, first: &str, last: &str) -> f64 {
@@ -155,6 +179,45 @@ impl Store {
         let billed = self.billed_rent(profile, vehicle_id, &saved.costs)?;
         saved.costs.extend(billed);
         Ok(saved)
+    }
+
+    /// The insurances that run out from today on, the first one first. One that another entry takes
+    /// over from at about that time was renewed; others may simply run next to it.
+    pub fn insurance_endings(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        now: i64,
+    ) -> Result<Vec<Ending>> {
+        let saved = self.read_document(profile, vehicle_id, DOCUMENT)?;
+        let saved: FixedCosts = saved
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default();
+        let today = local_day_key(now, SHANGHAI_OFFSET_MS);
+        let today = day_number(&today).unwrap_or_default();
+        let insurances = saved.costs.iter();
+        let insurances = insurances.filter(|cost| cost.kind == CostKind::Insurance);
+        let known: Vec<_> = insurances
+            .filter_map(|cost| Some((cost, day_number(&cost.from)?, cost.paid_until(today)?)))
+            .collect();
+        let mut endings: Vec<_> = known
+            .iter()
+            .filter(|(cost, _, last)| {
+                let same = |other: &FixedCost| other.name.trim() == cost.name.trim();
+                let renewed = known.iter().any(|(other, start, until)| {
+                    same(other) && *start > *last - RENEWED_DAYS && *until > *last
+                });
+                *last >= today && !renewed
+            })
+            .map(|(cost, _, last)| Ending {
+                name: cost.name.clone(),
+                day: local_day_key(last * DAY_MS, 0),
+                days: last - today,
+            })
+            .collect();
+        endings.sort_by_key(|ending| ending.days);
+        endings.dedup();
+        Ok(endings)
     }
 
     /// Everything entered is replaced; nothing is saved when an entry is invalid.
