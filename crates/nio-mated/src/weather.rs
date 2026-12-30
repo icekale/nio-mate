@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use url::Url;
 
+use crate::nio_trips::Next;
+
 const ARCHIVE_URL: &str = "https://archive-api.open-meteo.com/v1/archive";
 const USER_AGENT: &str = "NIO-Mate (+https://github.com/icekale/nio-mate)";
 /// Up to 600 questions a minute are allowed; three years of trips take a few hundred.
@@ -80,6 +82,25 @@ impl<T: Transport> Weather<'_, T> {
         let hours = hours.ok_or("no temperatures")?;
         Ok(hours.iter().map(|value| value.as_f64()).collect())
     }
+}
+
+/// The cars of which it is known where all their trips went, so that a month is asked for once and
+/// not again for every trip that turns up. Speed and power, which take longer, are not needed.
+pub(crate) fn cars_to_ask_for(
+    store: &Store,
+    profile: &str,
+    cars: &[String],
+    next: Next,
+) -> Vec<String> {
+    let ready = |car: &&String| match next {
+        Next::Later | Next::Slowly => true,
+        // The connection is not good enough.
+        Next::Soon => false,
+        Next::Now => store
+            .unmapped_trips(profile, car)
+            .is_ok_and(|left| left == 0),
+    };
+    cars.iter().filter(ready).cloned().collect()
 }
 
 /// The newest trips first. When something is missing, it is asked for again later.
@@ -195,6 +216,9 @@ mod tests {
         }
         let archive = Archive(Default::default(), AtomicBool::new(true));
         let cars = ["a".to_string()];
+        // Their speed is still to be read, which the weather does not need to wait for.
+        assert_eq!(store.unread_trips("p", "a", LATE).unwrap().len(), 2);
+        assert_eq!(cars_to_ask_for(&store, "p", &cars, Next::Now), cars);
         let go = AtomicBool::new(false);
         let read = async |at: i64| {
             read_weather(&archive, &store, "p", &cars, &go, at).await;

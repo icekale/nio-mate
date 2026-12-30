@@ -90,6 +90,7 @@ pub mod swap_archive;
 pub mod swap_readings;
 pub mod temperature;
 mod tracks;
+pub mod trip_answers;
 pub mod trip_energy;
 pub mod trip_routes;
 pub mod tyre;

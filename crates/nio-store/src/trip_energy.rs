@@ -26,6 +26,9 @@ const AROUND_MS: i64 = 30 * DAY_MS;
 pub(crate) const MIN_KM: f64 = 5.0;
 /// The months that have not settled are listed again after this long.
 const LIST_AGAIN_MS: i64 = 6 * 60 * 60 * 1000;
+/// NIO lists a trip within minutes of its end. After a drive of our own the month is listed again
+/// this long after it, as long as the trip is not there.
+const LIST_AFTER_MS: [i64; 2] = [15 * 60 * 1000, 60 * 60 * 1000];
 /// NIO's trips start and end within minutes of the recorded ones.
 const NEAR_MS: i64 = 10 * 60 * 1000;
 
@@ -334,6 +337,17 @@ impl Store {
         };
         let known = |month: &str| listed.contains_key(month).then(|| driven.contains(month));
         let mut months = months_back(&month_of(now), &until.unwrap_or_default(), known);
+        for (start_at, end_at) in self.unlisted_drives(profile, vehicle_id, now)? {
+            let month = month_of(start_at);
+            // Older lists are read again anyway.
+            let listed_at = listed.get(&month).filter(|at| now - **at < LIST_AGAIN_MS);
+            let due = |wait: &i64| {
+                listed_at.is_some_and(|at| *at < end_at + wait) && end_at + wait <= now
+            };
+            if LIST_AFTER_MS.iter().any(due) && !months.contains(&month) {
+                months.push(month);
+            }
+        }
         months.extend(listed.into_iter().filter_map(|(month, at)| {
             // Listed at least a day after its end: nothing new will come.
             let settled = month_of(at - DAY_MS) > month;
@@ -342,6 +356,26 @@ impl Store {
         months.sort();
         months.reverse();
         Ok(months)
+    }
+
+    /// When the drives of the last day began and ended that NIO has no trip of yet.
+    fn unlisted_drives(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        now: i64,
+    ) -> Result<Vec<(i64, i64)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT start_at, end_at FROM drives
+             WHERE profile = ?1 AND vehicle_id = ?2 AND end_at > ?3 AND NOT EXISTS (
+               SELECT 1 FROM trip_energy AS trip
+               WHERE trip.profile = drives.profile AND trip.vehicle_id = drives.vehicle_id
+                 AND trip.start_at < drives.end_at AND trip.end_at > drives.end_at - ?4)",
+        )?;
+        let rows = stmt.query_map(params![profile, vehicle_id, now - DAY_MS, NEAR_MS], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The trips of a month. One that is gone from the list while another covers the same time was
@@ -418,6 +452,43 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The trips that NIO opened once, oldest first, with when they ended.
+    pub(crate) fn opened_trips(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+    ) -> Result<Vec<(WantedTrip, i64)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT trip_id, start_at, end_at FROM trip_energy
+             WHERE profile = ?1 AND vehicle_id = ?2 AND reading IS NOT NULL ORDER BY start_at",
+        )?;
+        let rows = stmt.query_map(params![profile, vehicle_id], |row| {
+            let trip = WantedTrip {
+                id: row.get(0)?,
+                start_at: row.get(1)?,
+                first: false,
+            };
+            Ok((trip, row.get(2)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// When the trip ended, and whether it is known where it went and how fast.
+    pub fn trip_end(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        trip_id: &str,
+    ) -> Result<Option<(i64, bool)>> {
+        let found = self.conn.query_row(
+            "SELECT end_at, COALESCE(route ->> '$.pace', '') <> '' FROM trip_energy
+             WHERE profile = ?1 AND vehicle_id = ?2 AND trip_id = ?3",
+            params![profile, vehicle_id, trip_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        );
+        Ok(found.optional()?)
     }
 
     /// Without the squares of land there is no climb; they are asked for again after a while.

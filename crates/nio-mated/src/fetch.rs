@@ -1243,7 +1243,7 @@ async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>
 /// Reads what NIO recorded about the cars, round after round until nothing is left, then every ten
 /// minutes. It has a loop of its own: the first time takes hours.
 async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
-    const BROKE_OFF_MS: i64 = 60_000;
+    const A_MINUTE_MS: i64 = 60_000;
     let mut pause = triggers().pause();
     let slow = Arc::new(AtomicUsize::new(0));
     // The cars of each account and when to read them again.
@@ -1291,8 +1291,8 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
                         &transport, &store, login, &cars, terrain, &slow, &cancel, now,
                     );
                     let next = round.await;
-                    // All trips of a month at once, so that the month is asked for once.
-                    if lookups && next == crate::nio_trips::Next::Later {
+                    if lookups {
+                        let cars = crate::weather::cars_to_ask_for(&store, &profile, &cars, next);
                         crate::weather::read_weather(
                             &transport, &store, &profile, &cars, &cancel, now,
                         )
@@ -1314,7 +1314,9 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
             let next_at = now_ms()
                 + match round {
                     Some(crate::nio_trips::Next::Now) => 0,
-                    Some(crate::nio_trips::Next::Soon) => BROKE_OFF_MS,
+                    Some(crate::nio_trips::Next::Soon | crate::nio_trips::Next::Slowly) => {
+                        A_MINUTE_MS
+                    }
                     _ => crate::vehicle_extra::EXTRA_INTERVAL_MS,
                 };
             pause.look_at(next_at);
