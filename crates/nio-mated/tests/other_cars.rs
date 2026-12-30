@@ -108,7 +108,9 @@ async fn another_car_is_stored_and_reported_without_touching_the_selected_one() 
     );
     {
         let core = state.core.lock().unwrap();
-        assert!(core.session.verification.is_none(), "shown for vehicle-1");
+        let shown = core.session.public_state(None);
+        let reading = &shown["session"]["verification"];
+        assert!(reading.is_null(), "shown for vehicle-1");
         let selected = core.session.account().unwrap().login.vehicle_id.clone();
         assert_eq!(selected.as_deref(), Some("vehicle-1"));
     }
@@ -151,13 +153,51 @@ async fn the_scheduler_polls_other_cars_only_while_tracking_is_on_and_waits_for_
         let _ = std::fs::remove_dir_all(root);
         failed
     };
-    let (on, off, unchosen, paused, paused_selected) = tokio::join!(
+    // The same person's ONVO login and a family member's: their cars and orders are read as well.
+    let more_logins = async {
+        let (root, config, state) = two_cars("NIO_DRIVE_TRACKING=1\n");
+        for (brand, profile, car) in [
+            (nio_auth::Brand::Onvo, config.profile.as_str(), "vehicle-3"),
+            (nio_auth::Brand::Nio, "family", "vehicle-4"),
+        ] {
+            let mut core = state.core.lock().unwrap();
+            let mut account = core.session.accounts()[0].clone();
+            account.login.brand = brand;
+            account.login.profile = profile.into();
+            account.login.cars.truncate(1);
+            account.login.cars[0].id = car.into();
+            account.login.vehicle_id = Some(car.into());
+            core.session.persist(Some(account)).unwrap();
+        }
+        let profiles = root.join("data/profiles");
+        let cars = [
+            profiles.join(&config.profile).join("vehicle-3"),
+            profiles.join("family/vehicle-4"),
+        ];
+        let cancel = Arc::new(AtomicBool::new(false));
+        let scheduler = tokio::spawn(run_scheduler(config, state, cancel.clone()));
+        tokio::time::sleep(Duration::from_secs(17)).await;
+        cancel.store(true, Ordering::Relaxed);
+        let _ = tokio::time::timeout(Duration::from_secs(8), scheduler).await;
+        let failed = cars.map(|dir| {
+            let logs = nio_mated::fetch_log::read_logs(&dir);
+            ["vehicle", "change"].map(|slot| {
+                let failed = |e: &&Value| e["slot"] == slot && e["level"] == "error";
+                logs.iter().filter(failed).count()
+            })
+        });
+        let _ = std::fs::remove_dir_all(root);
+        failed
+    };
+    let (on, off, unchosen, paused, paused_selected, more) = tokio::join!(
         attempts("NIO_DRIVE_TRACKING=1\n", true),
         attempts("NIO_DRIVE_TRACKING=0\n", true),
         attempts("NIO_DRIVE_TRACKING=0\n", false),
         attempts("NIO_PAUSED_CARS=vehicle-2\n", true),
-        attempts("NIO_PAUSED_CARS=\"gone, vehicle-1\"\n", true)
+        attempts("NIO_PAUSED_CARS=\"gone, vehicle-1\"\n", true),
+        more_logins
     );
+    assert_eq!(more, [[1, 1], [1, 1]]);
     assert_eq!((on, off, unchosen), ([1, 1, 0], [1, 0, 0], [0, 0, 0]));
     assert_eq!((paused, paused_selected), ([1, 0, 0], [0, 1, 0]));
 }

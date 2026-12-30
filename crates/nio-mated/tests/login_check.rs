@@ -105,14 +105,18 @@ async fn only_a_refusal_by_nio_ends_a_login() {
         account.next_at = 0;
         core.session.persist(Some(account)).unwrap();
     }
-    wait_for(|| saved(&state).login.expires_at.is_none() && idle()).await;
-    assert_eq!(saved(&state).result, nio_auth::AccountResult::Retry);
+    // The check runs in the background, so only its result says that it is over.
+    wait_for(|| {
+        let account = saved(&state);
+        account.login.expires_at.is_none() && account.result == nio_auth::AccountResult::Retry
+    })
+    .await;
     assert_eq!(saved(&state).login.token, token);
 
     // NIO refuses it: the login is over, and the page asks for a new one.
     let refused = Err(nio_fetch::errors::NioError::auth("refused"));
-    let profile = kept.login.profile.clone();
-    nio_mated::actions::finish_check(&state, &config, &profile, refused, now);
+    let key = kept.login.account_key();
+    nio_mated::actions::finish_check(&state, &config, &key, refused, now);
     assert_eq!(saved(&state).result, nio_auth::AccountResult::Reauth);
     let notice = state.core.lock().unwrap().session.notice.clone();
     assert_eq!(notice, "登录已失效，请重新登录");

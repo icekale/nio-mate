@@ -947,6 +947,7 @@ fn deliver_alerts(
                 &title,
                 &body,
                 "stock",
+                None,
                 now_ms(),
             )
             .is_none()

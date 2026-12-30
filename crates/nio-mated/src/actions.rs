@@ -1,15 +1,15 @@
-use crate::fetch::{poll_vehicle, NoRenewer};
+use crate::fetch::{poll_car, CarPoll, NoRenewer};
 use crate::login::{DeviceIdentity, LoginClient};
 use crate::DaemonConfig;
 use nio_api::{AppState, Phase, SessionAction, SessionActions};
 use nio_auth::{
-    checked, signed_in, AccountResult, SavedAccount, SessionMachine, SiteLogin, WebLogin,
+    checked, signed_in, AccountResult, Brand, SavedLogin, SessionMachine, SiteLogin, WebLogin,
 };
 use nio_fetch::client::SessionClient;
 use nio_fetch::errors::{NioError, NioErrorKind};
 use nio_fetch::{
-    discover_vehicles_from_payload, firefly_car_list_url, onvo_car_list_url, ReqwestTransport,
-    CAR_LIST_URL,
+    discover_vehicles_from_payload, firefly_car_list_url, onvo_car_list_url,
+    ordered_vehicles_from_payload, ReqwestTransport, CAR_LIST_URL,
 };
 use nio_store::{CarSettingsPatch, Store};
 use serde_json::{json, Value};
@@ -57,14 +57,12 @@ impl SessionActions for DaemonActions {
         &self,
         input: Value,
     ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
-        let gateway = self.config.login_gateway.clone();
-        let brand = self.config.brand;
-        Box::pin(async move {
-            LoginClient::new(&gateway)?
-                .with_brand(brand)
-                .send_code(&input)
-                .await
-        })
+        let client = login_client(&self.config, &input);
+        Box::pin(async move { client?.send_code(&input).await })
+    }
+
+    fn brand(&self) -> Brand {
+        self.config.brand
     }
 
     fn app_update(
@@ -81,6 +79,21 @@ impl SessionActions for DaemonActions {
     }
 }
 
+/// The brand chosen on the login page, or the one this installation starts with.
+fn brand_of(config: &DaemonConfig, input: &Value) -> Brand {
+    let chosen = input["brand"].as_str().and_then(Brand::from_name);
+    chosen.unwrap_or(config.brand)
+}
+
+fn login_client(config: &DaemonConfig, input: &Value) -> Result<LoginClient, String> {
+    let brand = brand_of(config, input);
+    let gateway = match brand == config.brand {
+        true => config.login_gateway.as_str(),
+        false => crate::login::gateway_of(brand),
+    };
+    Ok(LoginClient::new(gateway)?.with_brand(brand))
+}
+
 fn finish(state: &Arc<AppState>, notice: &str) {
     let mut core = state.core.lock().unwrap();
     if !notice.is_empty() {
@@ -93,26 +106,25 @@ fn finish(state: &Arc<AppState>, notice: &str) {
 /// enters a capacity, drives and charges need a sensible starting point: L80/L90 are 85 kWh,
 /// L60 defaults to 60 kWh. Firefly launched with 42.1 kWh; its later 60 kWh pack cannot be told
 /// apart here. A setting the owner has saved is never overwritten.
-fn ensure_default_capacity(data_dir: &std::path::Path, account: &SavedAccount) {
-    if account.login.brand == nio_auth::Brand::Nio {
+fn ensure_default_capacity(db_dir: &std::path::Path, login: &SavedLogin) {
+    if login.brand == nio_auth::Brand::Nio {
         return;
     }
-    let Some(vehicle_id) = account.login.vehicle_id.as_deref() else {
+    let Ok(store) = Store::open_data_dir(db_dir) else {
         return;
     };
-    let Some(car) = account.login.cars.iter().find(|car| car.id == vehicle_id) else {
-        return;
-    };
+    for car in &login.cars {
+        ensure_capacity_of(&store, login, car);
+    }
+}
+
+fn ensure_capacity_of(store: &Store, login: &SavedLogin, car: &nio_auth::NioCar) {
     let kwh = match car.model.as_deref() {
-        _ if account.login.brand == nio_auth::Brand::Firefly => 42.1,
+        _ if login.brand == Brand::Firefly => 42.1,
         Some("L80") | Some("L90") => 85.0,
         _ => 60.0,
     };
-    let db_dir = data_dir.join("data");
-    let Ok(store) = Store::open_data_dir(&db_dir) else {
-        return;
-    };
-    let Ok(settings) = store.read_car_settings(&account.login.profile, vehicle_id) else {
+    let Ok(settings) = store.read_car_settings(&login.profile, &car.id) else {
         return;
     };
     if settings.updated_at.is_some()
@@ -125,14 +137,18 @@ fn ensure_default_capacity(data_dir: &std::path::Path, account: &SavedAccount) {
         usable_kwh: Some(Some(kwh)),
         ..Default::default()
     };
-    let _ = store.save_car_settings(&account.login.profile, vehicle_id, &patch, now_ms());
+    let _ = store.save_car_settings(&login.profile, &car.id, &patch, now_ms());
 }
 
-/// Fetches the vehicle list with the current token, selects a vehicle and persists the login.
-async fn verify_and_select(state: &Arc<AppState>, selection: Option<&str>) -> Result<(), NioError> {
+/// Reads the car list of one login and keeps the car that was selected in it.
+async fn read_cars(
+    state: &Arc<AppState>,
+    config: &DaemonConfig,
+    key: &str,
+) -> Result<(), NioError> {
     let login = {
         let core = state.core.lock().unwrap();
-        core.session.account().map(|a| a.login.clone())
+        core.session.account_by_key(key).map(|a| a.login.clone())
     };
     let Some(login) = login else {
         return Err(NioError::auth("请先登录蔚来账号"));
@@ -148,11 +164,11 @@ async fn verify_and_select(state: &Arc<AppState>, selection: Option<&str>) -> Re
     };
     let mut renewer = NoRenewer;
     let car_list_url = match login.brand {
-        nio_auth::Brand::Nio => CAR_LIST_URL.to_string(),
-        nio_auth::Brand::Onvo => onvo_car_list_url(&login.user_id)
+        Brand::Nio => CAR_LIST_URL.to_string(),
+        Brand::Onvo => onvo_car_list_url(&login.user_id)
             .map_err(|e| NioError::generic(e.to_string()))?
             .to_string(),
-        nio_auth::Brand::Firefly => firefly_car_list_url(&login.user_id)
+        Brand::Firefly => firefly_car_list_url(&login.user_id)
             .map_err(|e| NioError::generic(e.to_string()))?
             .to_string(),
     };
@@ -161,108 +177,113 @@ async fn verify_and_select(state: &Arc<AppState>, selection: Option<&str>) -> Re
         .await?;
     let payload = payload.ok_or_else(|| NioError::generic("未能识别车辆列表"))?;
     let cars = discover_vehicles_from_payload(&payload, response.status < 400, response.status)?;
-    let wanted = selection
-        .map(str::to_string)
-        .or_else(|| login.vehicle_id.clone());
-    let vehicle_id = cars
-        .iter()
-        .find(|car| Some(&car.id) == wanted.as_ref())
-        .map(|car| car.id.clone())
-        .or_else(|| {
-            if cars.len() == 1 {
-                Some(cars[0].id.clone())
-            } else {
-                None
-            }
-        });
-    {
-        let mut core = state.core.lock().unwrap();
-        let Some(mut account) = core.session.account().cloned() else {
-            return Err(NioError::auth("请先登录蔚来账号"));
-        };
-        account.login.cars = cars;
-        account.login.vehicle_id = vehicle_id;
-        core.session
-            .persist(Some(account.clone()))
-            .map_err(NioError::generic)?;
-        drop(core);
-        ensure_default_capacity(&state.data_dir, &account);
-    }
+    let ordered = ordered_vehicles_from_payload(&payload);
+    let known = |id: &String| cars.iter().any(|car| car.id == *id);
+    let selected = login.vehicle_id.clone().filter(known);
+    let only = (cars.len() == 1).then(|| cars[0].id.clone());
+    let vehicle_id = selected.or(only);
+    let mut next = login.clone();
+    next.cars = cars;
+    ensure_default_capacity(&config.data_dir.join("data"), &next);
+    let mut core = state.core.lock().unwrap();
+    // The owner may have signed in again or out meanwhile.
+    core.session.update(key, |account| {
+        if account.login.token == login.token {
+            account.login.cars = next.cars;
+            account.login.vehicle_id = vehicle_id;
+            account.ordered = ordered;
+        }
+    });
     Ok(())
 }
 
-/// Reads the selected vehicle once. The session must not be idle, so no scheduler polls alongside.
-async fn poll_selected(state: &Arc<AppState>, config: &DaemonConfig) -> Result<(), String> {
-    let account = {
-        let mut core = state.core.lock().unwrap();
-        core.session.phase = Phase::Verifying;
-        core.session.account().cloned()
-    };
-    let Some(vehicle_id) = account.as_ref().and_then(|a| a.login.vehicle_id.clone()) else {
+/// Reads this car once. The session must not be idle, so no scheduler polls alongside.
+async fn poll_shown(
+    state: &Arc<AppState>,
+    config: &DaemonConfig,
+    vehicle_id: Option<String>,
+) -> Result<(), String> {
+    if vehicle_id.is_none() {
         return Ok(());
-    };
+    }
+    state.core.lock().unwrap().session.phase = Phase::Verifying;
     let transport = ReqwestTransport::new()?;
-    let config = DaemonConfig {
+    let car = CarPoll {
         vehicle_id,
-        ..config.clone()
+        log_success: true,
+        try_status: true,
     };
-    poll_vehicle(&config, state, &transport, &mut NoRenewer)
+    poll_car(config, state, &transport, &mut NoRenewer, &car)
         .await
         .map(|_| ())
 }
 
-/// Ends a failed login check: a rejected login waits for the user, anything else retries.
-fn finish_failed_check(state: &Arc<AppState>, denied: bool, notice: &str, now: i64) {
-    let mut core = state.core.lock().unwrap();
-    if let Some(mut account) = core.session.account().cloned() {
-        account.checked_at = Some(now);
-        if denied {
-            account.result = AccountResult::Reauth;
-            account.next_at = 0;
-            core.session.verification = None;
-        } else {
-            account.result = AccountResult::Retry;
-            account.next_at = now + 300_000;
-        }
-        let _ = core.session.persist(Some(account));
-    }
-    core.session.notice = notice.to_string();
-    core.session.finish_visit();
-}
-
-/// Applies NIO's answer to a login check. Only a refusal ends the login.
+/// Applies NIO's answer to the check of one login. Only a refusal ends it.
 pub fn finish_check(
     state: &Arc<AppState>,
     config: &DaemonConfig,
-    profile: &str,
+    key: &str,
     answer: Result<(), NioError>,
     now: i64,
 ) {
-    match answer {
-        Ok(()) => finish(state, ""),
-        Err(err) if err.kind == NioErrorKind::Auth => {
-            finish_failed_check(state, true, "登录已失效，请重新登录", now);
-            let account = state.core.lock().unwrap().session.account().cloned();
-            let car = account.and_then(|account| account.login.vehicle_id);
-            tell_login_expired(config, profile, car.as_deref(), now);
+    let Err(err) = answer else {
+        return;
+    };
+    let denied = err.kind == NioErrorKind::Auth;
+    let ended = {
+        let mut core = state.core.lock().unwrap();
+        core.session.update(key, |account| {
+            account.checked_at = Some(now);
+            if denied {
+                account.result = AccountResult::Reauth;
+                account.next_at = 0;
+            } else {
+                account.result = AccountResult::Retry;
+                account.next_at = now + 300_000;
+            }
+        });
+        // The list of accounts says which one it is as long as another one works.
+        if !core.session.has_active_account() {
+            let ended = "登录已失效，请重新登录";
+            core.session.notice = if denied { ended } else { &err.message }.to_string();
         }
-        Err(err) => finish_failed_check(state, false, &err.message, now),
+        let account = core.session.account_by_key(key).cloned();
+        account.filter(|_| denied).map(|account| {
+            let name = (core.session.accounts().len() > 1).then(|| core.session.title_of(&account));
+            let settings = core.session.settings_profile().unwrap_or_default();
+            (account.login, name, settings.to_string())
+        })
+    };
+    if let Some((login, name, settings)) = ended {
+        tell_login_expired(config, &login, name.as_deref(), &settings, now);
     }
 }
 
-fn tell_login_expired(config: &DaemonConfig, profile: &str, car: Option<&str>, now: i64) {
+fn tell_login_expired(
+    config: &DaemonConfig,
+    login: &SavedLogin,
+    name: Option<&str>,
+    settings: &str,
+    now: i64,
+) {
     const TITLE: &str = "蔚来登录需要重新验证";
+    let title = match name {
+        Some(name) => format!("「{name}」的登录需要重新验证"),
+        None => TITLE.to_string(),
+    };
     const BODY: &str = "登录已失效，请打开看板重新登录。";
-    let env = crate::change::job_env(&crate::fetch::env_file_path(config, profile));
+    let env = crate::change::job_env(&crate::fetch::env_file_path(config, settings));
     let db_dir = config.data_dir.join("data");
     let queue = env.get("NIO_DESKTOP_NOTIFY_FILE").map(PathBuf::from);
     let queue = queue.unwrap_or_else(|| db_dir.join(nio_api::NOTICES_FILE));
-    crate::vehicle_alerts::enqueue_desktop_notification(&queue, TITLE, BODY, "session", now);
-    let (_, log_dir) = crate::fetch::account_dirs(&db_dir, profile, car);
-    crate::checkin::notify_webhook(&env, &db_dir, &log_dir, TITLE, BODY, "session", now);
+    crate::vehicle_alerts::enqueue_desktop_notification(&queue, &title, BODY, "session", None, now);
+    let car = login.vehicle_id.as_deref();
+    let (_, log_dir) = crate::fetch::account_dirs(&db_dir, &login.profile, car);
+    crate::checkin::notify_webhook(&env, &db_dir, &log_dir, &title, BODY, "session", now);
 }
 
-/// Checks whether the login still works when its `nextAt` is due.
+/// Checks every login when its `nextAt` is due. It happens in the background: a brand whose servers
+/// do not answer must not hold up the others.
 pub async fn run_login_check_scheduler(
     state: Arc<AppState>,
     config: DaemonConfig,
@@ -271,27 +292,61 @@ pub async fn run_login_check_scheduler(
     let mut pause = crate::workspace::triggers().pause();
     while !cancel.load(Ordering::Relaxed) {
         pause.rest().await;
-        let due = {
-            let mut core = state.core.lock().unwrap();
-            if core.session.has_active_account() {
-                pause.look_at(core.session.account().map_or(i64::MAX, |a| a.next_at));
+        let mut due = Vec::new();
+        {
+            let core = state.core.lock().unwrap();
+            let idle = core.session.phase == Phase::Idle && !core.busy;
+            for account in core.session.accounts() {
+                if account.expired() {
+                    continue;
+                }
+                if idle && account.next_at <= now_ms() {
+                    due.push(account.login.account_key());
+                } else {
+                    pause.look_at(account.next_at);
+                }
             }
-            let due = core.session.phase == Phase::Idle
-                && !core.busy
-                && core.session.has_active_account()
-                && core
-                    .session
-                    .account()
-                    .is_some_and(|account| account.next_at <= now_ms());
-            if due {
-                core.session.phase = Phase::Renewing;
-            }
-            due
-        };
-        if due {
-            execute_action(&state, SessionAction::Renew, &config).await;
+        }
+        for key in due {
+            check_login(&state, &config, &key).await;
             crate::workspace::triggers().wake();
         }
+    }
+}
+
+/// NIO has no way to extend a login; the vehicle list tells whether it is still accepted.
+async fn check_login(state: &Arc<AppState>, config: &DaemonConfig, key: &str) {
+    let now = now_ms();
+    let token = {
+        let mut core = state.core.lock().unwrap();
+        let Some(prior) = core.session.account_by_key(key).cloned() else {
+            return;
+        };
+        let site = SiteLogin {
+            login: WebLogin {
+                token: prior.login.token.clone(),
+                expires_at: prior.login.expires_at,
+                user_id: prior.login.user_id.clone(),
+                partition: None,
+            },
+            state: prior.state.clone(),
+        };
+        let next = checked(&prior, Some(&site), now);
+        if let Err(err) = core.session.persist(Some(next)) {
+            core.session.notice = format!("无法保存会话：{err}");
+            return;
+        }
+        prior.login.token
+    };
+    let answer = read_cars(state, config, key).await;
+    let same = {
+        let core = state.core.lock().unwrap();
+        let account = core.session.account_by_key(key);
+        account.is_some_and(|account| account.login.token == token)
+    };
+    // Signed in again or out meanwhile: this answer is about the login before.
+    if same {
+        finish_check(state, config, key, answer, now);
     }
 }
 
@@ -299,18 +354,19 @@ async fn complete_login(
     state: &Arc<AppState>,
     config: &DaemonConfig,
     site: SiteLogin,
-    prior: Option<SavedAccount>,
+    brand: Brand,
     now: i64,
 ) {
     let mut next = signed_in(&site, now);
-    next.login.brand = config.brand;
-    if let Some(prior) = prior.as_ref() {
-        if !prior.login.user_id.is_empty() && prior.login.user_id == next.login.user_id {
-            next.login.vehicle_id = prior.login.vehicle_id.clone();
-        }
-    }
+    next.login.brand = brand;
+    let key = next.login.account_key();
     {
         let mut core = state.core.lock().unwrap();
+        if let Some(prior) = core.session.account_by_key(&key).cloned() {
+            next.login.vehicle_id = prior.login.vehicle_id;
+            next.login.cars = prior.login.cars;
+            next.name = prior.name;
+        }
         if let Err(err) = core.session.persist(Some(next)) {
             core.session.notice = format!("无法保存会话：{err}");
             core.session.finish_visit();
@@ -319,9 +375,10 @@ async fn complete_login(
         core.session.restored = false;
         core.session.notice.clear();
     }
-    match verify_and_select(state, None).await {
+    match read_cars(state, config, &key).await {
         Ok(()) => {
-            let _ = poll_selected(state, config).await;
+            let login = state.core.lock().unwrap().session.login_of_account(&key);
+            let _ = poll_shown(state, config, login.and_then(|login| login.vehicle_id)).await;
             finish(state, "");
         }
         Err(err) => finish(state, &err.message),
@@ -330,12 +387,12 @@ async fn complete_login(
 
 async fn log_in(config: &DaemonConfig, input: &Value) -> Result<WebLogin, String> {
     let device = DeviceIdentity::load(&config.data_dir);
-    let client = LoginClient::new(&config.login_gateway)?.with_brand(config.brand);
-    let blackbox = match config.brand {
-        nio_auth::Brand::Onvo => "alpshb001".to_string(),
-        nio_auth::Brand::Firefly => "fyhb001".to_string(),
+    let client = login_client(config, input)?;
+    let blackbox = match brand_of(config, input) {
+        Brand::Onvo => "alpshb001".to_string(),
+        Brand::Firefly => "fyhb001".to_string(),
         // 每次登录现取一枚纯算指纹；取不到不阻断登录（与 Web 端空指纹容错一致）。
-        nio_auth::Brand::Nio => match client.fresh_login_blackbox(&config.data_dir).await {
+        Brand::Nio => match client.fresh_login_blackbox(&config.data_dir).await {
             Ok(value) => value,
             Err(err) => {
                 eprintln!("[nio-mated] 登录设备指纹生成失败，改为无指纹登录: {err}");
@@ -350,53 +407,38 @@ async fn log_in(config: &DaemonConfig, input: &Value) -> Result<WebLogin, String
 pub async fn execute_action(state: &Arc<AppState>, action: SessionAction, config: &DaemonConfig) {
     let now = now_ms();
     match action {
-        SessionAction::Select(vehicle_id) => {
-            {
-                let mut core = state.core.lock().unwrap();
-                let Some(mut account) = core.session.account().cloned() else {
-                    core.session.finish_visit();
-                    return;
+        // The pages have the last reading of every car; the schedulers look at once.
+        SessionAction::Changed => {}
+        SessionAction::Login(input) => match log_in(config, &input).await {
+            Ok(login) => {
+                let site = SiteLogin {
+                    login,
+                    state: json!({"cookies": [], "origins": []}),
                 };
-                account.login.vehicle_id = Some(vehicle_id);
-                let _ = core.session.persist(Some(account));
+                complete_login(state, config, site, brand_of(config, &input), now).await;
             }
-            let _ = verify_and_select(state, None).await;
-            let mut core = state.core.lock().unwrap();
-            // Until the next sample the pages would show the other car's reading, and a paused
-            // car gets no next sample.
-            let reading = crate::cached_verification(&config.data_dir.join("data"), &core.session);
-            core.session.verification = reading;
-            core.session.finish_visit();
-        }
-        SessionAction::Login(input) => {
-            let prior = state.core.lock().unwrap().session.account().cloned();
-            match log_in(config, &input).await {
-                Ok(login) => {
-                    let site = SiteLogin {
-                        login,
-                        state: json!({"cookies": [], "origins": []}),
-                    };
-                    complete_login(state, config, site, prior, now).await;
-                }
-                Err(message) => finish(state, &message),
-            }
-        }
-        SessionAction::Verify => {
-            if let Err(err) = verify_and_select(state, None).await {
+            Err(message) => finish(state, &message),
+        },
+        SessionAction::Verify(login) => {
+            let key = login.account_key();
+            if let Err(err) = read_cars(state, config, &key).await {
                 if err.kind == NioErrorKind::Auth {
                     // The next check settles whether the login is really gone.
                     let mut core = state.core.lock().unwrap();
-                    if let Some(mut account) = core.session.account().cloned() {
-                        if account.result != AccountResult::Reauth {
+                    core.session.update(&key, |account| {
+                        if !account.expired() {
                             account.next_at = now;
-                            let _ = core.session.persist(Some(account));
                         }
-                    }
+                    });
                 }
                 finish(state, &err.message);
                 return;
             }
-            let notice = match poll_selected(state, config).await {
+            let vehicle_id = login.vehicle_id.clone().or_else(|| {
+                let core = state.core.lock().unwrap();
+                core.session.login_of_account(&key)?.vehicle_id
+            });
+            let notice = match poll_shown(state, config, vehicle_id).await {
                 Ok(()) => String::new(),
                 Err(message) => format!("车况更新失败：{message}"),
             };
@@ -404,39 +446,10 @@ pub async fn execute_action(state: &Arc<AppState>, action: SessionAction, config
             core.session.notice = notice;
             core.session.finish_visit();
         }
-        SessionAction::Renew => {
-            let prior = {
-                let mut core = state.core.lock().unwrap();
-                core.session.phase = Phase::Renewing;
-                core.session.account().cloned()
-            };
-            let Some(prior) = prior else {
-                finish(state, "");
-                return;
-            };
-            // NIO has no way to extend a login; the vehicle list tells whether it is still accepted.
-            let site = SiteLogin {
-                login: WebLogin {
-                    token: prior.login.token.clone(),
-                    expires_at: prior.login.expires_at,
-                    user_id: prior.login.user_id.clone(),
-                    partition: None,
-                },
-                state: prior.state.clone(),
-            };
-            let next = checked(&prior, Some(&site), now);
-            {
-                let mut core = state.core.lock().unwrap();
-                if let Err(err) = core.session.persist(Some(next)) {
-                    core.session.notice = format!("无法保存会话：{err}");
-                    core.session.finish_visit();
-                    return;
-                }
-                core.session.notice.clear();
-                core.session.phase = Phase::Verifying;
-            }
-            let answer = verify_and_select(state, None).await;
-            finish_check(state, config, &prior.login.profile, answer, now);
+        SessionAction::Renew(key) => {
+            state.core.lock().unwrap().session.notice.clear();
+            check_login(state, config, &key).await;
+            finish(state, "");
         }
     }
 }
@@ -444,7 +457,7 @@ pub async fn execute_action(state: &Arc<AppState>, action: SessionAction, config
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nio_auth::{Brand, NioCar, SavedAccount, SavedLogin};
+    use nio_auth::{NioCar, SavedAccount};
 
     fn account(brand: Brand, model: &str) -> SavedAccount {
         let id = "v1";
@@ -472,6 +485,8 @@ mod tests {
             extended_at: None,
             next_at: 0,
             result: AccountResult::Initial,
+            name: None,
+            ordered: Vec::new(),
         }
     }
 
@@ -486,19 +501,22 @@ mod tests {
     #[test]
     fn capacity_defaults_by_model_without_overwriting_saved_values() {
         let root = std::env::temp_dir().join(format!("nio-onvo-cap-{}", nio_auth::random_uuid()));
-        ensure_default_capacity(&root, &account(Brand::Onvo, "L90"));
+        ensure_default_capacity(&root.join("data"), &account(Brand::Onvo, "L90").login);
         assert_eq!(read_usable(&root), Some(85.0));
-        ensure_default_capacity(&root, &account(Brand::Onvo, "L60"));
+        ensure_default_capacity(&root.join("data"), &account(Brand::Onvo, "L60").login);
         assert_eq!(read_usable(&root), Some(85.0), "已有设置不能被覆盖");
 
         let root2 = std::env::temp_dir().join(format!("nio-onvo-cap-{}", nio_auth::random_uuid()));
-        ensure_default_capacity(&root2, &account(Brand::Onvo, "L60"));
+        ensure_default_capacity(&root2.join("data"), &account(Brand::Onvo, "L60").login);
         assert_eq!(read_usable(&root2), Some(60.0));
 
         let root3 = std::env::temp_dir().join(format!("nio-onvo-cap-{}", nio_auth::random_uuid()));
-        ensure_default_capacity(&root3, &account(Brand::Nio, "ES6"));
+        ensure_default_capacity(&root3.join("data"), &account(Brand::Nio, "ES6").login);
         assert_eq!(read_usable(&root3), None);
-        ensure_default_capacity(&root3, &account(Brand::Firefly, "Firefly"));
+        ensure_default_capacity(
+            &root3.join("data"),
+            &account(Brand::Firefly, "Firefly").login,
+        );
         assert_eq!(read_usable(&root3), Some(42.1));
     }
 }

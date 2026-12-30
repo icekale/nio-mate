@@ -52,6 +52,7 @@ fn job(root: &Path, settings: &[(&str, &str)]) -> Job {
     });
     options.desktop_notify_file = Some(root.join("notices.json"));
     Job {
+        account: None,
         db_dir: root.to_path_buf(),
         account_dir: root.to_path_buf(),
         profile: "p".into(),

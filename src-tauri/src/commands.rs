@@ -69,6 +69,12 @@ pub async fn account_send_code(
     bridge::post_json(&state, "/api/login/code", Some(input), &[]).await
 }
 
+/// The account a command is about; without one it is the account of the shown car.
+fn named(account: &Option<String>) -> Vec<(&str, &str)> {
+    let account = account.as_deref().map(|key| ("x-account", key));
+    account.into_iter().collect()
+}
+
 async fn wait_for_idle_note(state: &AppState) -> Result<(AccountStatus, String), String> {
     let body = bridge::wait_idle(state, Duration::from_secs(150)).await?;
     let translated = bridge::translate_session(&body);
@@ -95,9 +101,12 @@ pub async fn account_native_login(
 }
 
 #[tauri::command]
-pub async fn account_refresh(state: State<'_, Arc<AppState>>) -> Result<AccountStatus, String> {
+pub async fn account_refresh(
+    state: State<'_, Arc<AppState>>,
+    account: Option<String>,
+) -> Result<AccountStatus, String> {
     let state = service_state(&state).await;
-    bridge::post_json(&state, "/api/renew", None, &[]).await?;
+    bridge::post_json(&state, "/api/renew", None, &named(&account)).await?;
     let (status, notice) = wait_for_idle_note(&state).await?;
     if !notice.is_empty() {
         return Err(notice);
@@ -137,9 +146,24 @@ pub async fn account_select(
 }
 
 #[tauri::command]
-pub async fn account_logout(state: State<'_, Arc<AppState>>) -> Result<AccountStatus, String> {
+pub async fn account_logout(
+    state: State<'_, Arc<AppState>>,
+    account: Option<String>,
+) -> Result<AccountStatus, String> {
     let state = service_state(&state).await;
-    let body = bridge::post_json(&state, "/api/logout", None, &[]).await?;
+    let body = bridge::post_json(&state, "/api/logout", None, &named(&account)).await?;
+    Ok(bridge::translate_session(&body).status)
+}
+
+#[tauri::command]
+pub async fn account_rename(
+    state: State<'_, Arc<AppState>>,
+    account: String,
+    name: String,
+) -> Result<AccountStatus, String> {
+    let state = service_state(&state).await;
+    let (account, body) = (Some(account), json!({ "name": name }));
+    let body = bridge::post_json(&state, "/api/account-name", Some(body), &named(&account)).await?;
     Ok(bridge::translate_session(&body).status)
 }
 
@@ -204,6 +228,12 @@ pub async fn account_login(
         }
         tokio::time::sleep(Duration::from_millis(350)).await;
     }
+}
+
+/// The account a check-in is for; without one the service picks that of the shown car.
+fn named_account(payload: &Option<Value>) -> Option<(&str, &str)> {
+    let key = payload.as_ref().and_then(Value::as_str);
+    key.map(|key| ("x-account", key))
 }
 
 #[tauri::command]
@@ -289,18 +319,15 @@ pub async fn tray_invoke(
             action_result(result.map(|_| ()))
         }
         "checkin" => {
-            let result = bridge::post_json(
-                &state,
-                "/api/fetch-checkin",
-                None,
-                &[("x-nio-checkin", "submit")],
-            )
-            .await;
+            let mut headers = vec![("x-nio-checkin", "submit")];
+            headers.extend(named_account(&payload));
+            let result = bridge::post_json(&state, "/api/fetch-checkin", None, &headers).await;
             state.data_updated();
             action_result(result.map(|_| ()))
         }
         "welfare" => {
-            let result = bridge::post_json(&state, "/api/welfare/refresh", None, &[]).await;
+            let headers: Vec<_> = named_account(&payload).into_iter().collect();
+            let result = bridge::post_json(&state, "/api/welfare/refresh", None, &headers).await;
             state.data_updated();
             action_result(result.map(|_| ()))
         }

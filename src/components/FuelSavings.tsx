@@ -63,7 +63,7 @@ export function FuelSavings({ vehicle, saved, prices, savings, cars, today, onSa
       ? "油价还没有读到，读到后会自动算出，也可以在下面填写。" : `在下面${missing[0] === "省份" ? "选择" : "填写"}${missing.join("和")}，就能算出同样的里程省了多少。`}</p>}
     {missing.length === 0 && <p className="stat-note">{vehicle.name} 对比{fuel?.litersPer100Km || !other ? "你填写的油车" : other.name}，每百公里 {used} 升；{fuel?.pricePerLiter
       ? `油价按你填写的 ¥${perLiter}/升` : `按行程当天${prices.province}的 95 号油价，现在 ¥${perLiter}/升`}。</p>}
-    <details className="fuel-edit" open={missing.length > 0 || undefined}>
+    <details className="fuel-edit needs-operate" open={missing.length > 0 || undefined}>
       <summary>修改油耗和油价</summary>
       <form className="journey-form" onSubmit={submit}>
         <label>油耗（升/百公里）<input type="text" inputMode="decimal" value={liters} placeholder={other ? `默认 ${other.liters}` : "如 8.5"} onChange={event => setLiters(event.target.value)} /></label>

@@ -79,3 +79,8 @@ body:has(> .site-footer) > main { flex: 1 0 auto; width: 100%; }
 .site-version:empty { display: none; }
 .site-footer a:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
 @media (hover: hover) and (pointer: fine) { .site-footer a:hover { color: var(--brand-ink); } }
+
+/* 当前身份没有权限的内容，级别见 access.js */
+[data-access=status] .needs-all,
+:is([data-access=status], [data-access=all]) .needs-operate,
+:is([data-access=status], [data-access=all], [data-access=operate]) .needs-admin { display: none !important; }

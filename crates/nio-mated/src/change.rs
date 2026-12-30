@@ -1341,8 +1341,7 @@ pub async fn trigger_change(job: ChangeJob) -> FlightResult {
     if flags.scheduler_active.load(Ordering::SeqCst) {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(1800);
         let seq = flags.change_request_seq.fetch_add(1, Ordering::SeqCst) + 1;
-        flags.change.store(true, Ordering::SeqCst);
-        flags.wake();
+        flags.want_change(seq, job.login.map(|login| login.account_key()));
         loop {
             if flags.change_done_seq.load(Ordering::SeqCst) >= seq {
                 let error = flags.change_error.lock().ok().and_then(|err| err.clone());

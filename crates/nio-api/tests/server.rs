@@ -143,7 +143,7 @@ fn guards_match_contract() {
     assert!(!password_matches("abc", "abd"));
     let mut failures = AuthFailures::default();
     for _ in 0..10 {
-        failures.record_failure("1.2.3.4", 1_000);
+        failures.record_attempt("1.2.3.4", 1_000);
     }
     assert_eq!(failures.retry_after("1.2.3.4", 1_000), Some(600));
     assert_eq!(failures.retry_after("1.2.3.4", 601_001), None);

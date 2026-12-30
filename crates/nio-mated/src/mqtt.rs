@@ -941,8 +941,8 @@ pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
         let account = {
             let core = state.core.lock().unwrap();
             let active = core.session.has_active_account();
-            let account = core.session.account().filter(|_| active);
-            account.map(|account| (account.login.profile.clone(), account.login.cars.clone()))
+            let profile = core.session.settings_profile().filter(|_| active);
+            profile.map(|profile| (profile.to_string(), core.session.garage()))
         };
         let settings = account.as_ref().and_then(|(profile, _)| {
             let fixed = std::env::var("NIO_ENV_FILE")
@@ -975,7 +975,7 @@ pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
             link = settings.map(|settings| connect(settings, &data_dir));
             continue;
         }
-        let (Some(link), Some((profile, cars))) = (&link, account) else {
+        let (Some(link), Some((_, cars))) = (&link, account) else {
             continue;
         };
         let settings = &link.settings;
@@ -990,7 +990,9 @@ pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
         }
         let gone = feeds.keys().filter(|id| {
             let id = id.as_str();
-            !cars.iter().any(|car| vehicle_key(&profile, &car.id) == id)
+            !cars
+                .iter()
+                .any(|(profile, car)| vehicle_key(profile, &car.id) == id)
         });
         for id in gone.cloned().collect::<Vec<_>>() {
             for (topic, _) in feeds
@@ -1003,10 +1005,10 @@ pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
             let topic = settings.car_topic(&id, "availability");
             link.publish(topic, true, &json!("offline")).await;
         }
-        for car in cars {
+        for (profile, car) in cars {
             let id = vehicle_key(&profile, &car.id);
             let mut feed = feeds.remove(&id).unwrap_or_default();
-            let (settings_, db, profile_) = (settings.clone(), db_dir.clone(), profile.clone());
+            let (settings_, db, profile_) = (settings.clone(), db_dir.clone(), profile);
             let now = crate::persist::current_timestamp();
             let read = tokio::task::spawn_blocking(move || {
                 let messages = collect(&mut feed, &settings_, &db, &profile_, &car, now);

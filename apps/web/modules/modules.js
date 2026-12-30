@@ -1035,7 +1035,7 @@ async function renderEnergyPage(ctx, info, reset) {
       void submitCost(null, { successMessage: '已恢复自动计费' });
     });
 
-    const form = make('form', { class: 'cost-form', on: { submit: event => {
+    const form = make('form', { class: 'cost-form needs-operate', on: { submit: event => {
       event.preventDefault();
       saveBtn.click();
     } } },
@@ -1416,7 +1416,7 @@ function driveRulesPanel(ctx, onSaved) {
       save.disabled = false;
     }
   } } });
-  const panel = make('details', { class: 'panel' },
+  const panel = make('details', { class: 'panel needs-operate' },
     make('summary', { text: '自动分类规则' }),
     make('p', { class: 'panel-sub', text: '按起点和终点所在的地理围栏分类，对历史行程同样有效。排在前面的规则优先；手动设置的分类不会被规则改动。' }),
     rows, message,
@@ -1552,7 +1552,7 @@ async function renderDrivesPage(ctx, reset) {
   const batchStatus = make('p', { class: 'form-status', role: 'status' });
   const batchBar = make('div', { class: 'batch-bar', role: 'group', 'aria-label': '批量操作', hidden: true },
     make('div', { class: 'batch-row' }, batchCount, batchAll),
-    make('div', { class: 'batch-row' }, field('分类', batchCategory), batchSave, batchAuto, batchGpx), batchStatus);
+    make('div', { class: 'batch-row' }, make('div', { class: 'batch-row needs-operate' }, field('分类', batchCategory), batchSave, batchAuto), batchGpx), batchStatus);
   let batchBusy = false;
   const day = ts => formatShanghaiInput(ts).slice(0, 10);
 
@@ -1690,7 +1690,7 @@ async function renderDrivesPage(ctx, reset) {
     const status = make('p', { class: 'form-status', role: 'status' });
     const save = make('button', { type: 'submit', class: 'btn primary', text: '保存' });
     auto.addEventListener('change', () => { category.disabled = auto.checked; if (!auto.checked) category.focus(); });
-    return make('form', { class: 'dialog-form', on: { submit: async event => {
+    return make('form', { class: 'dialog-form needs-operate', on: { submit: async event => {
       event.preventDefault();
       save.disabled = true;
       try {
@@ -1915,7 +1915,7 @@ async function renderDrivesPage(ctx, reset) {
       }
     };
     const earlier = drives[drives.findIndex(item => item.id === drive.id) + 1];
-    return make('section', { class: 'drive-join' },
+    return make('section', { class: 'drive-join needs-operate' },
       make('h4', { text: '合并行程' }),
       make('p', { class: 'panel-sub', text: drive.joined ? '这次行程由几段合并而成，拆开后恢复原样。' : '中途短暂停车时，一次出行会被记成两段，可以合并。中间有充电或换电时不能合并。' }),
       make('div', { class: 'card-actions' },
@@ -2284,7 +2284,7 @@ async function renderUpdatesPage(ctx, options = {}) {
   }
 
   function noteSection(entry, open) {
-    const editBtn = text => make('button', { type: 'button', class: 'btn', text, on: { click: () => openNoteDialog(entry) } });
+    const editBtn = text => make('button', { type: 'button', class: 'btn needs-operate', text, on: { click: () => openNoteDialog(entry) } });
     if (!entry.note) {
       return make('div', { class: 'release-note empty' }, make('span', { text: '还没有更新内容' }), editBtn('添加更新内容'));
     }
@@ -2675,7 +2675,7 @@ async function renderGeofencesPage(ctx) {
   const listStatus = make('p', { class: 'status-line', role: 'status', text: '正在加载地理围栏…' });
   const listEl = make('div', { class: 'geofence-grid' });
   const parkingEl = make('section', { class: 'panel', hidden: true });
-  const newButton = make('button', { type: 'button', class: 'btn primary', text: '新建围栏' });
+  const newButton = make('button', { type: 'button', class: 'btn primary needs-operate', text: '新建围栏' });
   let activeDialog = null;
 
   function closeActiveDialog() {
@@ -2914,7 +2914,7 @@ async function renderGeofencesPage(ctx) {
   }
 
   function renderGeofenceCard(fence) {
-    const actions = make('div', { class: 'card-actions' });
+    const actions = make('div', { class: 'card-actions needs-operate' });
     const editBtn = make('button', { type: 'button', class: 'btn', text: '编辑' });
     const deleteBtn = make('button', { type: 'button', class: 'btn danger', text: '删除' });
     editBtn.addEventListener('click', () => openGeofenceDialog(fence));

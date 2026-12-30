@@ -72,14 +72,14 @@ export function FixedCosts({ saved, car, onSaved }: { saved: Costs; car: string;
   return <section className="stat-chart fixed-costs">
     <h2>固定支出</h2>
     <p className="stat-note">{car}：按天分摊，计入成本回顾。{bills.length ? "电池租金来自蔚来账单，每天更新；保险等要自己填写。" : "租电的车会自动读取蔚来账单里的电池租金，保险等要自己填写。"}</p>
-    <form className="picked-up" onSubmit={event => { event.preventDefault(); void store({ ...saved, pickedUp: pickedUp || null }); }}>
+    <form className="picked-up needs-operate" onSubmit={event => { event.preventDefault(); void store({ ...saved, pickedUp: pickedUp || null }); }}>
       <label>提车日期 <input type="date" value={pickedUp} min={EARLIEST} max={shanghaiToday()} onChange={event => setPickedUp(event.target.value)} /></label>
       {pickedUp !== (saved.pickedUp ?? "") && <button className="btn primary" disabled={busy}>保存日期</button>}
     </form>
     {(rows.length > 0 || bills.length > 0) && <ul>{rows.map(({ cost, index }) => <li key={index}>
       <span><strong>{title(cost)}</strong><small>{dates(cost)}</small></span>
       <span className="fixed-amount">{money(cost.amount)}<small>{PER_NAMES[cost.per]}</small></span>
-      <span className="journey-actions">
+      <span className="journey-actions needs-operate">
         <button type="button" className="btn ghost" disabled={busy} aria-label={`修改${title(cost)}，${dates(cost)}`}
           onClick={() => open({ index, kind: cost.kind, name: cost.name, amount: String(cost.amount), per: cost.per, from: cost.from, to: cost.to ?? "" })}>修改</button>
         <button type="button" className="btn ghost" disabled={busy} aria-label={`删除${title(cost)}，${dates(cost)}`} onClick={() => {
@@ -104,7 +104,7 @@ export function FixedCosts({ saved, car, onSaved }: { saved: Costs; car: string;
         <button type="button" className="btn ghost" disabled={busy} onClick={() => open(null)}>取消</button></div>
     </form> : <>
       {error && <p className="problem" role="alert">{error}</p>}
-      <div className="journey-actions">{(Object.keys(KIND_NAMES) as Array<FixedCost["kind"]>).map(kind =>
+      <div className="journey-actions needs-operate">{(Object.keys(KIND_NAMES) as Array<FixedCost["kind"]>).map(kind =>
         <button key={kind} type="button" className="btn" disabled={busy} onClick={() => add(kind)}>添加{kind === "other" ? "其他" : KIND_NAMES[kind]}</button>)}</div>
     </>}
   </section>;

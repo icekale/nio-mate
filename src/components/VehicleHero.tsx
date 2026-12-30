@@ -1,3 +1,4 @@
+import { may } from "../../apps/web/access.js";
 import { socText } from "../../apps/web/modules/core.js";
 import {
   useEffect,
@@ -47,7 +48,7 @@ const HERO_ACTIONS: Array<{ id: HeroAction; label: string; icon: ReactNode }> = 
   { id: "change", label: "刷新换电", icon: <path d="M4 7h13l-3-3M20 17H7l3 3" /> },
   {
     id: "token",
-    label: window.nioAccount || workspaceKey ? "蔚来账号" : "导入与授权",
+    label: window.nioAccount || workspaceKey ? "我的账号" : "导入与授权",
     icon: (
       <>
         <circle cx="8" cy="15" r="4" />
@@ -634,7 +635,7 @@ export function VehicleHero({ status: s, rawStatus = s, model, power, variant = 
         {adjust && <div className="hero-summary">{summary}</div>}
         {adjust && onAction && (
           <div className="hero-actions">
-            {HERO_ACTIONS.filter(action => action.id !== "vehicle" || (!window.nioAccount && !workspaceKey)).map((action) => (
+            {HERO_ACTIONS.filter(action => may(action.id === "vehicle" || action.id === "change" ? "operate" : "admin")).filter(action => action.id !== "vehicle" || (!window.nioAccount && !workspaceKey)).map((action) => (
               <button
                 key={action.id}
                 type="button"

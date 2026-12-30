@@ -1404,6 +1404,7 @@ fn welfare_routes_scope_to_account_dir_and_fetch_log_reports_running() {
                     vehicle_id: Some("vehicle-9".into()),
                     cars: vec![],
                     login: None,
+                    ..Default::default()
                 }),
             })
             .await;

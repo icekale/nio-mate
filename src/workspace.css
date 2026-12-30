@@ -631,3 +631,27 @@ html.embedded { color-scheme: light; }
   .workspace .card-tools { gap: 0; }
   .workspace .card-tool-btn { width: 36px; height: 36px; margin-block: -4px; border-color: transparent; background: none; }
 }
+
+/* 「我的账号」里的账号列表 */
+.account-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.account-list li { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--stroke, var(--divider)); border-radius: var(--radius-block); }
+.account-list h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; font-size: 14px; font-weight: 600; }
+.account-list small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.account-list p { margin: 0; font-size: 13px; }
+.account-list .row { margin-top: 4px; }
+
+.visitors { display: grid; gap: 14px; }
+.visitors > * { margin: 0; }
+.visitor-list { display: grid; margin: 12px 0; padding: 0; list-style: none; }
+.visitor-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--stroke); }
+.visitor-list li > span:first-child { flex: 1 1 220px; min-width: 0; }
+.visitor-list small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); }
+.visitor-form fieldset { display: grid; gap: 10px; margin: 4px 0; padding: 0; border: 0; }
+.visitor-form legend { padding: 0 0 8px; font-size: 13px; font-weight: 600; }
+.visitor-form fieldset p { margin: -4px 0 0; }
+.visitor-form fieldset label { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--text); }
+.visitor-form fieldset input[type] { flex: none; width: 15px; height: 15px; margin: 3px 0 0; }
+.visitor-none { margin: 14px 0; font-size: 13px; }
+.visitor-form fieldset small { display: block; font-size: 12px; color: var(--muted); }
+
+.reward-accounts { margin: 0 0 14px; align-items: center; }

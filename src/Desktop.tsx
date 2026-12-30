@@ -11,7 +11,8 @@ import { ModulePage } from "./components/ModulePage";
 import { ServerConnection } from "./components/ServerConnection";
 import { refreshActions, refreshTarget, Workspace } from "./Workspace";
 import { chargeEnd, socText } from "../apps/web/modules/core.js";
-import { brandOf, modulePages, navGroupsFor, pageAllowed, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
+import { keepLevel, may, reaches } from "../apps/web/access.js";
+import { brandOf, labelOf, modulePages, navGroupsFor, pageAllowed, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
 import { followBrand } from "../apps/web/skin.js";
 import "./workspace.css";
 import "./desktop.css";
@@ -54,12 +55,12 @@ function VehicleOverview({ car, data, account, navigate }: {
   const full = chargeEnd(battery?.charge_state === 1, battery?.estimate_charge_time, battery?.sample_time);
   const opened = (names: string[] | null) => !names ? "—" : names.length ? names.join("、") + "没关" : "全部关闭";
   const lock = doors?.vehicle_lock_status;
-  const prompt = !account.loggedIn ? "登录蔚来账号" : account.cars.length ? "请从边栏选择车辆" : "重新读取车辆";
+  const prompt = !account.loggedIn ? "登录账号" : account.cars.length ? "请从边栏选择车辆" : "重新读取车辆";
   if (!car && !status) return <div className="welcome">
     <CarPicture car={{ model: "ES6" }} />
     <h2>{prompt}</h2>
-    <p>{account.vehicleError || (account.loggedIn ? "可在蔚来账号中管理车辆和查看登录状态。" : account.message || "使用蔚来官方登录窗口连接车辆，在本机查看车况和行程。")}</p>
-    <button className="mac-primary" onClick={() => navigate("account")}>{!account.loggedIn && account.message ? "重新登录" : "打开蔚来账号"}</button>
+    <p>{account.vehicleError || (account.loggedIn ? "可在「我的账号」中管理车辆和查看登录状态。" : account.message || "登录后连接车辆，在本机查看车况和行程。")}</p>
+    <button className="mac-primary" onClick={() => navigate("account")}>{!account.loggedIn && account.message ? "重新登录" : "打开我的账号"}</button>
   </div>;
   const groups: Array<{ name: string; rows: Array<[label: string, reading: string, open?: boolean]> }> = [
     { name: "电池与续航", rows: [
@@ -96,7 +97,7 @@ function VehicleOverview({ car, data, account, navigate }: {
       </div>
       <CarPicture car={car} />
     </section>
-    {account.loggedIn && <ImportCard key={account.vehicleId} />}
+    {account.loggedIn && may("all") && <ImportCard key={account.vehicleId} />}
     <div className="vehicle-groups">
       {groups.map(group => <section key={group.name}>
         <h3>{group.name}</h3>
@@ -136,6 +137,7 @@ export default function Desktop() {
     try {
       const [next, sample, stamp, orders] = await Promise.all([selection ?? bridge.status(), fetchVehicleData(), loadFetchMeta(), loadChangeFetchMeta()]);
       if (id !== request.current) return;
+      keepLevel(next.access?.level);
       setAccount(next);
       const carId = sample?.data?.status?.vehicle_id;
       const match = !next.loggedIn || (next.vehicleId && (!carId || carId === next.vehicleId));
@@ -190,16 +192,20 @@ export default function Desktop() {
     setPendingCar(car.id);
     setBusy(true);
     setError("");
-    try { await bridge.select(car.id); }
-    catch { setPendingCar(null); setError("车辆切换失败，请在蔚来账号中重新读取车辆。"); }
-    finally { setBusy(false); }
+    try { await load(await bridge.select(car.id)); }
+    catch { setError("车辆切换失败，请在「我的账号」中重新读取车辆。"); }
+    finally { setPendingCar(null); setBusy(false); }
   };
   const brand = brandOf(account?.brand);
   useEffect(() => { if (account?.loggedIn) followBrand(brand); }, [account?.loggedIn, brand]);
-  const groups = navGroupsFor(brand);
+  const level = account?.access?.level ?? "admin";
+  const visitor = !reaches(level, "admin");
+  // 签到、福利和库存属于蔚来账号，看乐道的车时也保留
+  const seen = { rewards: account?.nio ?? brand === "nio", level, guarded: account?.access?.protected ?? false, desktop: true };
+  const groups = navGroupsFor(seen);
   const group = groups.find(item => item.pages.includes(page)) ?? groups[0];
   const tabs = group.pages;
-  const visiblePage = pageAllowed(page, brand) ? page : "home";
+  const visiblePage = pageAllowed(page, seen) ? page : "home";
   // 哪一组有问题，边栏上就在哪一组后面标出来
   const marks: Record<string, string> = {
     overview: activeCar?.paused ? "" : vehicleIssues(data).join("，"),
@@ -213,7 +219,7 @@ export default function Desktop() {
   const failed = target === "vehicle" && account?.vehicleId && meta?.error ? meta.error : "";
   const warning = error || expired || (failed && failed + (data ? "，当前显示上次采样。" : ""));
   // 提示旁边的按钮直接打开能处理它的页面
-  const remedy = error ? null : expired ? "重新登录" : /登录|会话失效/.test(failed) ? "检查登录" : "查看运行日志";
+  const remedy = error || visitor ? null : expired ? "重新登录" : /登录|会话失效/.test(failed) ? "检查登录" : "查看运行日志";
   return <div className={"mac-window" + (collapsed ? " narrow" : "")}>
     {!collapsed && <aside className="sidebar">
       <div className="title-drag" />
@@ -225,7 +231,7 @@ export default function Desktop() {
           <span>{car.name}{account.cars.filter(other => other.name === car.name).length > 1 ? " · " + (index + 1) : ""}{car.paused && <small>已暂停</small>}</span>
           {car.id === shownCarId && <SymbolIcon name="check" />}
         </button>)}
-        {!account?.cars.length && <button className="side-item" onClick={() => setPage("account")}><SymbolIcon name="details" />连接车辆</button>}
+        {!account?.cars.length && !visitor && <button className="side-item" onClick={() => setPage("account")}><SymbolIcon name="details" />连接车辆</button>}
       </nav>
       <nav aria-label="看板"><h2>看板</h2>{groups.slice(0, -1).map(navItem)}</nav>
       <nav className="side-bottom" aria-label="应用">
@@ -237,7 +243,7 @@ export default function Desktop() {
         <button onClick={() => setCollapsed(!collapsed)} title="切换边栏 (⌥⌘S)" aria-label="切换边栏" aria-expanded={!collapsed}><SymbolIcon name="sidebar" /></button>
         <h1>{group.label}</h1>
         <nav className="mac-tabs" aria-label={group.label + "的页面"}>
-          {tabs.map(id => <button key={id} aria-current={page === id ? "page" : undefined} onClick={() => setPage(id)}>{pageLabels[id]}</button>)}
+          {tabs.map(id => <button key={id} aria-current={page === id ? "page" : undefined} onClick={() => setPage(id)}>{labelOf(id, level)}</button>)}
         </nav>
         <span role="status">{busy ? "正在更新…" : page !== "home" ? activeCar?.name : meta?.ok && data ? "上次同步 " + fmtTime(meta.at) : ""}</span>
         {refreshAction && <button onClick={() => void refresh()} title={refreshAction.label + " (⌘R)"}
@@ -247,8 +253,10 @@ export default function Desktop() {
         {warning && <div className="problem" role="alert"><p>{warning}</p>
           {remedy && <button onClick={() => { const log = remedy === "查看运行日志"; setShowLog(log); setPage(log ? "sync" : "account"); }}>{remedy}</button>}</div>}
         <ErrorBoundary>{account && (visiblePage === "home"
-          ? <VehicleOverview account={account} car={activeCar} data={data} navigate={setPage} />
+          ? visitor && !account.cars.length ? <p className="empty-state">暂时没有你可以看的车，请联系管理员。</p>
+          : <VehicleOverview account={account} car={activeCar} data={data} navigate={setPage} />
           : isModule(visiblePage) ? <ModulePage page={visiblePage} vehicleId={account.vehicleId} revision={revision} onAccount={() => setPage("account")} />
+          : visitor && visiblePage === "account" ? <p className="muted module-note">{`你以「${account.access?.name}」的身份连接服务器。看哪些车、能做什么由管理员设置。`}</p>
           : <Workspace section={visiblePage} revision={revision} syncPanel={showLog ? "log" : null}
               navigate={(next, panel) => { setShowLog(panel === "log"); setPage(next); }} />)}
           {/* 服务器连不上时读不到账号，这时也要能断开 */}

@@ -1316,14 +1316,14 @@ async fn trigger_change(ctx: &QuickAuthContext) -> String {
     }
 }
 
-async fn trigger_vehicle() -> String {
+async fn trigger_vehicle(ctx: &QuickAuthContext) -> String {
     let flags = crate::workspace::triggers();
     if !flags.scheduler_active.load(Ordering::SeqCst) {
         return "车辆轮询未启动".to_string();
     }
     let seq = flags.vehicle_request_seq.fetch_add(1, Ordering::SeqCst) + 1;
-    flags.vehicle.store(true, Ordering::SeqCst);
-    flags.wake();
+    let login = ctx.login.as_ref();
+    flags.want_vehicle(login.and_then(|login| login.vehicle_id.as_deref()));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(25);
     loop {
         if flags.vehicle_done_seq.load(Ordering::SeqCst) >= seq {
@@ -1401,7 +1401,7 @@ async fn handle_quick_auth(
     let message = format!("快速更新 · {}", parts.join(" · "));
     post_fetch_log(&ctx.data_dir, &message);
 
-    let runs_vehicle = trigger_vehicle().await;
+    let runs_vehicle = trigger_vehicle(ctx).await;
     let runs_change = trigger_change(ctx).await;
 
     WorkspaceResponse::json(

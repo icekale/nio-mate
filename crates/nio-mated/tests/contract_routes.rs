@@ -36,6 +36,7 @@ async fn every_documented_operation_is_implemented() {
                 vehicle_id: Some("v1".into()),
                 cars: vec![],
                 login: None,
+                ..Default::default()
             }),
         })
     };

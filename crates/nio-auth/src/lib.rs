@@ -3,6 +3,7 @@ pub mod crypto;
 pub mod session;
 pub mod session_machine;
 pub mod store;
+pub mod visitors;
 pub mod web_auth;
 
 pub use account::{checked, next_visit, signed_in, AccountResult, SavedAccount, SiteLogin};
@@ -18,6 +19,8 @@ pub use session::{
 };
 pub use session_machine::{AccountStatus, SessionMachine, BACKOFF_MS, CHECK_MS, LEAD_MS};
 pub use store::{
-    DockerAccountStore, ElectronSessionStore, ELECTRON_SESSION_FILE, SESSION_KEY_FILE,
+    DockerAccountStore, ElectronSessionStore, SavedAccounts, ELECTRON_SESSION_FILE,
+    SESSION_KEY_FILE,
 };
+pub use visitors::{password_key, Level, Rights, Visitor, Visitors};
 pub use web_auth::{dash_auth_set_cookie, dash_auth_token, verify_dash_auth};

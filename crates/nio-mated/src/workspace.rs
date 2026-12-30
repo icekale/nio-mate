@@ -1,22 +1,34 @@
+use crate::accounts::Switches;
 use nio_api::{StoreWorkspace, WorkspaceHandler, WorkspaceRequest, WorkspaceResponse};
 use nio_store::{place_names::PlaceName, Store};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingCheckin {
     pub seq: u64,
     pub submit: bool,
+    /// Profile of the account; `None` is the one shown first.
+    pub account: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingWelfare {
     pub seq: u64,
+    pub account: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingChange {
+    /// 0 when nobody waits for it.
+    pub seq: u64,
+    /// `account_key` of the login; `None` is the one shown first.
+    pub account: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,12 +53,16 @@ pub fn set_schedule(slot: &Mutex<SlotSchedule>, next: SlotSchedule) {
 
 pub struct Triggers {
     pub vehicle: AtomicBool,
+    /// Ids of the cars to read; empty means the car shown first.
+    pub vehicle_wanted: Mutex<BTreeSet<String>>,
     pub vehicle_running: AtomicBool,
     pub vehicle_schedule: Mutex<SlotSchedule>,
     pub change_schedule: Mutex<SlotSchedule>,
     pub checkin_schedule: Mutex<SlotSchedule>,
     pub change: AtomicBool,
     pub change_running: AtomicBool,
+    /// Which account a change trigger is for, consumed one at a time.
+    pub change_pending: Mutex<VecDeque<PendingChange>>,
     pub checkin: AtomicBool,
     pub checkin_running: AtomicBool,
     /// Queued checkin triggers (seq + submit flag), consumed one at a time by the checkin
@@ -97,6 +113,24 @@ impl Triggers {
         self.wake.send_replace(());
     }
 
+    /// Asks for a new reading of this car, or of the one shown first.
+    pub fn want_vehicle(&self, vehicle_id: Option<&str>) {
+        if let (Some(id), Ok(mut wanted)) = (vehicle_id, self.vehicle_wanted.lock()) {
+            wanted.insert(id.to_string());
+        }
+        self.vehicle.store(true, Ordering::SeqCst);
+        self.wake();
+    }
+
+    /// Asks for the orders of this account, or of the one shown first.
+    pub fn want_change(&self, seq: u64, account: Option<String>) {
+        if let Ok(mut pending) = self.change_pending.lock() {
+            pending.push_back(PendingChange { seq, account });
+        }
+        self.change.store(true, Ordering::SeqCst);
+        self.wake();
+    }
+
     pub(crate) fn pause(&self) -> Pause {
         Pause {
             wake: self.wake.subscribe(),
@@ -140,12 +174,14 @@ impl Default for Triggers {
     fn default() -> Self {
         Self {
             vehicle: AtomicBool::new(false),
+            vehicle_wanted: Mutex::default(),
             vehicle_running: AtomicBool::new(false),
             vehicle_schedule: Mutex::default(),
             change_schedule: Mutex::default(),
             checkin_schedule: Mutex::default(),
             change: AtomicBool::new(false),
             change_running: AtomicBool::new(false),
+            change_pending: Mutex::default(),
             checkin: AtomicBool::new(false),
             checkin_running: AtomicBool::new(false),
             checkin_pending: Mutex::new(VecDeque::new()),
@@ -492,6 +528,78 @@ fn number_or_null(value: Option<&Value>) -> Value {
     finite_number(value).cloned().unwrap_or(Value::Null)
 }
 
+/// Today's check-in and what waits to be collected, from the files of one account.
+fn tray_checkin(account_dir: &Path, now: i64) -> Value {
+    let checkin_today = crate::checkin::todays_checkin(account_dir, now);
+    let checkin_today = checkin_today.as_ref();
+    let welfare = read_welfare_snapshot(account_dir);
+    let w_checkin = welfare
+        .as_ref()
+        .and_then(|w| w.get("checkin"))
+        .filter(|v| v.is_object());
+    let w_center = welfare
+        .as_ref()
+        .and_then(|w| w.get("center"))
+        .filter(|v| v.is_object());
+    let center_tasks = w_center
+        .and_then(|c| c.get("tasks"))
+        .and_then(Value::as_array);
+    let claimable_center = center_tasks
+        .map(|tasks| {
+            tasks
+                .iter()
+                .filter(|t| {
+                    t.get("state").and_then(Value::as_str) == Some("claimable")
+                        && t.get("id")
+                            .and_then(Value::as_str)
+                            .is_some_and(|id| !id.trim().is_empty())
+                })
+                .count()
+        })
+        .unwrap_or(0);
+    let claimable_welfare = welfare
+        .as_ref()
+        .and_then(|w| w.get("claimable"))
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let boxes = welfare
+        .as_ref()
+        .and_then(|w| w.get("boxes"))
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let checked_in = js_truthy(checkin_today.and_then(|c| c.get("checked_in")));
+    let continuous_days = finite_number(checkin_today.and_then(|c| c.get("continuous_days")))
+        .or_else(|| finite_number(w_checkin.and_then(|c| c.get("continuousDays"))))
+        .cloned()
+        .unwrap_or_else(|| json!(0));
+    let credit = numberish(w_center.and_then(|c| c.get("credit")))
+        .or_else(|| numberish(w_checkin.and_then(|c| c.get("credit"))))
+        .unwrap_or(Value::Null);
+    let welfare_at = welfare
+        .as_ref()
+        .map(|w| {
+            finite_number(w.get("at"))
+                .cloned()
+                .unwrap_or_else(|| json!(0))
+        })
+        .unwrap_or(Value::Null);
+    let welfare_error = welfare
+        .as_ref()
+        .and_then(|w| w.get("error"))
+        .and_then(Value::as_str)
+        .map(Value::from)
+        .unwrap_or(Value::Null);
+    json!({
+                    "checkedIn": checked_in,
+                    "continuousDays": continuous_days,
+                    "credit": credit,
+                    "claimable": claimable_welfare + claimable_center,
+                    "boxes": boxes,
+                    "welfareAt": welfare_at,
+                    "welfareError": welfare_error,
+    })
+}
+
 /// What the menu-bar panel shows for one car. Leaves out the rest of the status, which includes
 /// where the car is.
 fn tray_car_reading(data_dir: &Path, id: &str) -> Value {
@@ -680,11 +788,24 @@ impl DaemonWorkspace {
         self
     }
 
-    /// `config.env` of the signed-in account, the same file the pollers read.
+    /// The `config.env` that all accounts share, the same file the pollers read.
     fn env_file_for(&self, request: &WorkspaceRequest) -> PathBuf {
         match (&self.profiles_dir, request.scope.as_ref()) {
-            (Some(dir), Some(scope)) => dir.join(&scope.profile).join("config.env"),
+            (Some(dir), Some(scope)) => dir.join(scope.settings_profile()).join("config.env"),
             _ => self.env_file.clone(),
+        }
+    }
+
+    /// The settings with the switches of the NIO account this request shows.
+    fn switches_for(&self, request: &WorkspaceRequest) -> Switches {
+        let shared = self.env_file_for(request);
+        let profiles = self.data_dir.parent().map(|root| root.join("profiles"));
+        match (&request.scope, profiles) {
+            (Some(scope), Some(profiles)) => {
+                let (settings, profile) = (scope.settings_profile(), scope.nio_profile());
+                Switches::new(shared, &profiles, settings, profile)
+            }
+            _ => Switches { shared, own: None },
         }
     }
 
@@ -731,7 +852,7 @@ impl DaemonWorkspace {
         }
         let env_file = self.env_file_for(request);
         if path == "/config" && request.method == "GET" {
-            let all = parse_env_file(&env_text(&env_file));
+            let all = self.switches_for(request).saved();
             let mut body = Map::new();
             body.insert("ok".into(), json!(true));
             body.insert("path".into(), json!(env_file.to_string_lossy()));
@@ -813,20 +934,20 @@ impl DaemonWorkspace {
                 json!({"ok": false, "error": "没有可更新的字段"}),
             ));
         }
-        if let Err(error) = update_env_file(&env_file, &updates) {
+        let updated = updates.keys().cloned().collect::<Vec<_>>();
+        if let Err(error) = self.switches_for(request).save(updates) {
             return Some(json_response(500, json!({"ok": false, "error": error})));
         }
         if path == "/config/change" {
-            triggers().change.store(true, Ordering::SeqCst);
-            triggers().wake();
+            let scope = request.scope.as_ref();
+            let login = scope.and_then(|scope| scope.login.as_ref());
+            triggers().want_change(0, login.map(|login| login.account_key()));
         }
         if path == "/config/vehicle" {
-            crate::welfare::wake_welfare();
+            let scope = request.scope.as_ref();
+            crate::welfare::wake_welfare(scope.map(|scope| scope.nio_profile().to_string()));
         }
-        Some(json_response(
-            200,
-            json!({"ok": true, "updated": updates.keys().cloned().collect::<Vec<_>>()}),
-        ))
+        Some(json_response(200, json!({"ok": true, "updated": updated})))
     }
 
     fn backup_targets(&self, request: &WorkspaceRequest) -> Vec<(&'static str, PathBuf)> {
@@ -1085,14 +1206,10 @@ impl DaemonWorkspace {
         let offset = nio_fetch::poll::shanghai_offset();
         let data_dir =
             crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
-        // Node `getAccountDir()`: parent of the scoped vehicle dir while a session is active.
-        let account_dir = if request.scope.is_some() {
-            data_dir
-                .parent()
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| data_dir.clone())
-        } else {
-            data_dir.clone()
+        // The check-in is the NIO account's, also while a car of another brand is shown.
+        let account_dir = match (&request.scope, data_dir.ancestors().nth(2)) {
+            (Some(scope), Some(profiles)) => profiles.join(scope.nio_profile()),
+            _ => data_dir.clone(),
         };
         let env = tray_env(&self.env_file_for(request));
 
@@ -1148,65 +1265,17 @@ impl DaemonWorkspace {
             offset,
         );
 
-        let checkin_today = crate::checkin::todays_checkin(&account_dir, now);
-        let checkin_today = checkin_today.as_ref();
-        let welfare = read_welfare_snapshot(&account_dir);
-        let w_checkin = welfare
-            .as_ref()
-            .and_then(|w| w.get("checkin"))
-            .filter(|v| v.is_object());
-        let w_center = welfare
-            .as_ref()
-            .and_then(|w| w.get("center"))
-            .filter(|v| v.is_object());
-        let center_tasks = w_center
-            .and_then(|c| c.get("tasks"))
-            .and_then(Value::as_array);
-        let claimable_center = center_tasks
-            .map(|tasks| {
-                tasks
-                    .iter()
-                    .filter(|t| {
-                        t.get("state").and_then(Value::as_str) == Some("claimable")
-                            && t.get("id")
-                                .and_then(Value::as_str)
-                                .is_some_and(|id| !id.trim().is_empty())
-                    })
-                    .count()
+        let checkin = tray_checkin(&account_dir, now);
+        // The check-ins of all accounts, for a line each.
+        let accounts = request.scope.iter().flat_map(|s| &s.nio_accounts);
+        let checkins: Vec<_> = accounts
+            .filter_map(|(profile, key, title)| {
+                let mut line = tray_checkin(&data_dir.ancestors().nth(2)?.join(profile), now);
+                line["account"] = json!(key);
+                line["title"] = json!(title);
+                Some(line)
             })
-            .unwrap_or(0);
-        let claimable_welfare = welfare
-            .as_ref()
-            .and_then(|w| w.get("claimable"))
-            .and_then(Value::as_array)
-            .map_or(0, Vec::len);
-        let boxes = welfare
-            .as_ref()
-            .and_then(|w| w.get("boxes"))
-            .and_then(Value::as_array)
-            .map_or(0, Vec::len);
-        let checked_in = js_truthy(checkin_today.and_then(|c| c.get("checked_in")));
-        let continuous_days = finite_number(checkin_today.and_then(|c| c.get("continuous_days")))
-            .or_else(|| finite_number(w_checkin.and_then(|c| c.get("continuousDays"))))
-            .cloned()
-            .unwrap_or_else(|| json!(0));
-        let credit = numberish(w_center.and_then(|c| c.get("credit")))
-            .or_else(|| numberish(w_checkin.and_then(|c| c.get("credit"))))
-            .unwrap_or(Value::Null);
-        let welfare_at = welfare
-            .as_ref()
-            .map(|w| {
-                finite_number(w.get("at"))
-                    .cloned()
-                    .unwrap_or_else(|| json!(0))
-            })
-            .unwrap_or(Value::Null);
-        let welfare_error = welfare
-            .as_ref()
-            .and_then(|w| w.get("error"))
-            .and_then(Value::as_str)
-            .map(Value::from)
-            .unwrap_or(Value::Null);
+            .collect();
 
         let log_entries = read_json_file(&data_dir.join("fetch-log.json"))
             .and_then(|v| v.as_array().cloned())
@@ -1232,8 +1301,8 @@ impl DaemonWorkspace {
         let logged_in = scope.is_some();
         let cars = scope
             .map(|s| {
-                let car = |car: &nio_auth::NioCar| {
-                    let image = car.image_path(&s.profile);
+                let car = |(profile, car): &(String, nio_auth::NioCar)| {
+                    let image = car.image_path(profile);
                     let mut entry = json!(nio_auth::NioCar {
                         image,
                         ..car.clone()
@@ -1243,20 +1312,20 @@ impl DaemonWorkspace {
                     }
                     entry
                 };
-                s.cars.iter().map(car).collect()
+                s.all_cars().iter().map(car).collect()
             })
             .unwrap_or_else(|| json!([]));
         let readings: Vec<Value> = scope
             .map(|s| {
-                let reading = |car: &nio_auth::NioCar| {
+                let reading = |(profile, car): &(String, nio_auth::NioCar)| {
                     let dir = crate::vehicle_extra::resolve_extra_data_dir(
                         &self.data_dir,
-                        &s.profile,
+                        profile,
                         Some(&car.id),
                     );
                     tray_car_reading(&dir, &car.id)
                 };
-                s.cars.iter().map(reading).collect()
+                s.all_cars().iter().map(reading).collect()
             })
             .unwrap_or_default();
         let vehicle_id = scope.and_then(|s| s.vehicle_id.clone());
@@ -1293,6 +1362,11 @@ impl DaemonWorkspace {
                         .and_then(|s| s.login.as_ref())
                         .map(|login| login.brand)
                         .unwrap_or_default(),
+                    "nio": scope.is_none_or(|s| {
+                        let own = s.login.as_ref();
+                        let own = own.is_none_or(|l| l.brand == nio_auth::Brand::Nio);
+                        s.nio.is_some() || own && !s.limited
+                    }),
                 },
                 "cars": readings,
                 "vehicle": {
@@ -1311,15 +1385,8 @@ impl DaemonWorkspace {
                     "locked": locked,
                     "openDoors": open_doors,
                 },
-                "checkin": {
-                    "checkedIn": checked_in,
-                    "continuousDays": continuous_days,
-                    "credit": credit,
-                    "claimable": claimable_welfare + claimable_center,
-                    "boxes": boxes,
-                    "welfareAt": welfare_at,
-                    "welfareError": welfare_error,
-                },
+                "checkin": checkin,
+                "checkins": checkins,
                 "poll": {
                     "vehicleReason": poll.reason,
                     "vehicleReasonLabel": poll_label(poll.reason),
@@ -1456,11 +1523,12 @@ impl DaemonWorkspace {
             account_dir,
             data_dir,
             self.data_dir.clone(),
-            crate::change::job_env(&self.env_file_for(request)),
+            self.switches_for(request).env(),
             profile,
             now_ms(),
         );
         job.login = login;
+        job.account = request.scope.as_ref().and_then(|s| s.account_title());
         job.submit = submit;
         job
     }
@@ -1484,13 +1552,17 @@ impl DaemonWorkspace {
         let env = crate::change::job_env(&self.env_file_for(request));
         let (account_dir, _) = self.account_and_data_dirs(request);
         let scope = request.scope.clone().unwrap_or_default();
-        let cars = scope.cars.into_iter().map(|car| (car.id, car.name));
+        // One person has the same profile with every brand.
+        let cars = scope.all_cars().into_iter();
+        let cars = cars.filter(|(profile, _)| *profile == scope.profile);
+        let cars = cars.map(|(_, car)| (car.id, car.name)).collect();
         crate::monthly_report::Job {
+            account: scope.account_title(),
             db_dir: self.data_dir.clone(),
             account_dir,
             profile: scope.profile,
             vehicle_id: scope.vehicle_id,
-            cars: cars.collect(),
+            cars,
             options: crate::vehicle_alerts::DispatchOptions::from_lookup(|key| {
                 env.get(key).cloned()
             }),
@@ -1508,11 +1580,12 @@ impl DaemonWorkspace {
             account_dir,
             data_dir,
             self.data_dir.clone(),
-            crate::change::job_env(&self.env_file_for(request)),
+            self.switches_for(request).env(),
             profile,
             now_ms(),
         );
         job.login = login;
+        job.account = request.scope.as_ref().and_then(|s| s.account_title());
         job
     }
 
@@ -1677,11 +1750,11 @@ impl DaemonWorkspace {
         target: &'static str,
         job: Option<crate::change::ChangeJob>,
         checkin: Option<crate::checkin::CheckinJob>,
+        vehicle_id: Option<String>,
     ) -> WorkspaceResponse {
         let flags = triggers();
         if target == "all" || target == "vehicle" {
-            flags.vehicle.store(true, Ordering::SeqCst);
-            flags.wake();
+            flags.want_vehicle(vehicle_id.as_deref());
         }
         if let Some(job) = job {
             return match crate::change::trigger_change(job).await {
@@ -2032,9 +2105,9 @@ async fn station_live(
 }
 
 impl WorkspaceHandler for DaemonWorkspace {
-    fn is_paused(&self, profile: &str, vehicle_id: &str) -> bool {
+    fn is_paused(&self, settings: &str, vehicle_id: &str) -> bool {
         let env_file = match &self.profiles_dir {
-            Some(dir) => dir.join(profile).join("config.env"),
+            Some(dir) => dir.join(settings).join("config.env"),
             None => self.env_file.clone(),
         };
         nio_fetch::poll::car_paused(&crate::change::job_env(&env_file), vehicle_id)
@@ -2173,7 +2246,11 @@ impl WorkspaceHandler for DaemonWorkspace {
         if let Some(target) = self.trigger_target(&request) {
             let job = (target == "all" || target == "change").then(|| self.change_job(&request));
             let checkin = (target == "checkin").then(|| self.checkin_job(&request));
-            return Box::pin(async move { Self::execute_trigger(target, job, checkin).await });
+            let car = request
+                .scope
+                .as_ref()
+                .and_then(|scope| scope.vehicle_id.clone());
+            return Box::pin(async move { Self::execute_trigger(target, job, checkin, car).await });
         }
         if let Some(response) = self.handle_fetch_log(&request) {
             return Box::pin(async move { response });
@@ -2235,6 +2312,7 @@ mod checkin_job_tests {
                 vehicle_id: Some("vehicle-1".into()),
                 cars: Vec::new(),
                 login: Some(login),
+                ..Default::default()
             }),
         };
         let job = ws.checkin_job(&request);

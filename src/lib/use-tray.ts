@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { keepLevel } from "../../apps/web/access.js";
 import { brandOf } from "../../apps/web/nav.js";
 import { followBrand } from "../../apps/web/skin.js";
 import type { TrayBridge } from "./tray-bridge";
@@ -18,6 +19,7 @@ export function useTray(bridge: TrayBridge) {
       if (!res.ok) { setProblem("offline"); return; }
       const data = (await res.json()) as TrayDashboard;
       if (data.ok) {
+        keepLevel(data.access);
         setBoard(data);
         setProblem(null);
         if (data.account.loggedIn) followBrand(brandOf(data.account.brand));

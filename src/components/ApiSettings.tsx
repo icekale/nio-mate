@@ -1,4 +1,5 @@
 import type { Brand } from "../../apps/web/nav.js";
+import { may } from "../../apps/web/access.js";
 import { workspaceKey } from "../lib/local-api";
 import { useEffect, useState } from "react";
 import type { FetchMeta } from "../lib/storage";
@@ -121,6 +122,8 @@ export function ApiSettings({
   };
 
   const loadConfig = async () => {
+    // 开关和间隔对所有人生效，只有管理员能看和改
+    if (!may("admin")) return;
     setLoadingConfig(true);
     setConfigError(null);
     try {
@@ -182,6 +185,14 @@ export function ApiSettings({
           NIO_MYSTERY_BOX_AUTO_OPEN: vehicleDraft.NIO_MYSTERY_BOX_AUTO_OPEN,
           NIO_MYSTERY_BOX_CHANNEL: vehicleDraft.NIO_MYSTERY_BOX_CHANNEL,
           NIO_MYSTERY_BOX_BLACKBOX: vehicleDraft.NIO_MYSTERY_BOX_BLACKBOX,
+          NIO_RADIO_CHECKIN_AUTO: vehicleDraft.NIO_RADIO_CHECKIN_AUTO,
+          NIO_WELFARE_AUTO_CLAIM_CENTER: vehicleDraft.NIO_WELFARE_AUTO_CLAIM_CENTER,
+          NIO_WELFARE_AUTO_BROWSE: vehicleDraft.NIO_WELFARE_AUTO_BROWSE,
+          NIO_LANDING_BOX_AUTO_OPEN: vehicleDraft.NIO_LANDING_BOX_AUTO_OPEN,
+          NIO_GROUP_BOX_AUTO_RECEIVE: vehicleDraft.NIO_GROUP_BOX_AUTO_RECEIVE,
+          NIO_GROUP_BOX_LINKS: vehicleDraft.NIO_GROUP_BOX_LINKS,
+          NIO_ACTIVITY_AUTO_CHECKIN: vehicleDraft.NIO_ACTIVITY_AUTO_CHECKIN,
+          NIO_ACTIVITY_IDS: vehicleDraft.NIO_ACTIVITY_IDS,
         });
       } else if (signedIn) {
         await saveVehicleEnv({ ...normalizeVehiclePollEnv(vehicleDraft), NIO_PAUSED_CARS: vehicleDraft.NIO_PAUSED_CARS });
@@ -237,6 +248,27 @@ export function ApiSettings({
   const vehicleUsesWidget = vehicleUrl && !vehicleUrlHidden ? isWidgetVehicleUrl(vehicleUrl) : false;
   const missingCaptureFields = vehicleUrl && !vehicleUrlHidden ? missingCriticalFields(vehicleUrl) : [];
   const captureFields = vehicleUrl && !vehicleUrlHidden ? captureFieldSummary(vehicleUrl) : "";
+
+  const checkinNow = (
+    <button
+      type="button"
+      className="btn secondary"
+      disabled={checkinData?.checked_in || checkinTesting || savingVehicle || !onTriggerCheckin}
+      onClick={() => {
+        if (!onTriggerCheckin) return;
+        setCheckinTestMsg(null);
+        setCheckinTesting(true);
+        void onTriggerCheckin()
+          .then(() => setCheckinTestMsg("今日签到已确认"))
+          .catch((err) =>
+            setCheckinTestMsg(err instanceof Error ? err.message : "签到未确认"),
+          )
+          .finally(() => setCheckinTesting(false));
+      }}
+    >
+      {checkinTesting ? "签到中…" : checkinData?.checked_in ? "已签到" : "立即签到"}
+    </button>
+  );
 
   const handleVehiclePollChange = (key: string, value: string) => {
     setVehicleDraft((prev) => {
@@ -655,30 +687,14 @@ export function ApiSettings({
                 <button type="submit" className="btn primary" disabled={savingVehicle || loadingConfig}>
                   {savingVehicle ? "保存中…" : "保存签到配置"}
                 </button>
-                <button
-                  type="button"
-                  className="btn secondary"
-                  disabled={checkinData?.checked_in || checkinTesting || savingVehicle || !onTriggerCheckin}
-                  onClick={() => {
-                    if (!onTriggerCheckin) return;
-                    setCheckinTestMsg(null);
-                    setCheckinTesting(true);
-                    void onTriggerCheckin()
-                      .then(() => setCheckinTestMsg("今日签到已确认"))
-                      .catch((err) =>
-                        setCheckinTestMsg(err instanceof Error ? err.message : "签到未确认"),
-                      )
-                      .finally(() => setCheckinTesting(false));
-                  }}
-                >
-                  {checkinTesting ? "签到中…" : checkinData?.checked_in ? "已签到" : "立即签到"}
-                </button>
+                {checkinNow}
                 {!signedIn && <button type="button" className="btn ghost" onClick={() => void loadConfig()}>重新加载</button>}
               </div>
-              {checkinTestMsg && <p role="status" className={checkinTestMsg === "今日签到已确认" ? "save-hint" : "nas-error"}>{checkinTestMsg}</p>}
               {saveMsgVehicle && <p role="status" className="save-hint">{saveMsgVehicle}</p>}
             </form>
           )}
+          {!may("admin") && may("operate") && <div className="row">{checkinNow}</div>}
+          {checkinTestMsg && <p role="status" className={checkinTestMsg === "今日签到已确认" ? "save-hint" : "nas-error"}>{checkinTestMsg}</p>}
         </div>
       )}
     </section>

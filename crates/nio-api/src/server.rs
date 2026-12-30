@@ -1,3 +1,4 @@
+use crate::access::{level_for, may_hear, needs_trim, trim, Caller};
 use crate::delivery::{named_by_content, Browser, ASK_FIRST, KEEP};
 use crate::guards::{
     auth_cookie_header, cookie_header_value, local_request_for_port, login_csp, login_page,
@@ -9,7 +10,7 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
-use nio_auth::dash_auth_token;
+use nio_auth::{dash_auth_set_cookie, dash_auth_token, password_key, Level, Rights, Visitors};
 use serde_json::{json, Value};
 use std::future::Future;
 use std::net::SocketAddr;
@@ -21,6 +22,8 @@ pub const AUTH_BODY_LIMIT: usize = 4096;
 /// Alerts of an installation without a desktop shell, next to the database.
 pub const NOTICES_FILE: &str = "notices.json";
 pub const UPDATE_ROUTE: &str = "/api/app-update";
+const VISITORS_ROUTE: &str = "/api/visitors";
+const VISITORS_FILE: &str = "visitors.json";
 
 /// Active account/vehicle scope of the session that issued a workspace request.
 #[derive(Debug, Clone, Default)]
@@ -30,6 +33,42 @@ pub struct WorkspaceScope {
     pub cars: Vec<nio_auth::NioCar>,
     /// Active-session login used by session-authenticated backend requests (e.g. change sync).
     pub login: Option<nio_auth::SavedLogin>,
+    /// The cars of all accounts, each with its profile. Empty means only `cars`.
+    pub garage: Vec<(String, nio_auth::NioCar)>,
+    /// The profile whose settings all accounts share; `None` means this one.
+    pub settings: Option<String>,
+    /// The NIO account whose check-ins and benefits are shown; `None` without one.
+    pub nio: Option<String>,
+    /// Profile, key and title of each NIO account this caller sees, that one first.
+    pub nio_accounts: Vec<(String, String, String)>,
+    /// For a visitor: only the cars listed here may be shown, whatever else has records.
+    pub limited: bool,
+}
+
+impl WorkspaceScope {
+    pub fn all_cars(&self) -> Vec<(String, nio_auth::NioCar)> {
+        if self.garage.is_empty() {
+            let own = |car: &nio_auth::NioCar| (self.profile.clone(), car.clone());
+            return self.cars.iter().map(own).collect();
+        }
+        self.garage.clone()
+    }
+
+    pub fn settings_profile(&self) -> &str {
+        self.settings.as_deref().unwrap_or(&self.profile)
+    }
+
+    /// What the owner calls this account; `None` while there is only one to speak of.
+    pub fn account_title(&self) -> Option<String> {
+        let mut accounts = self.nio_accounts.iter();
+        let own = accounts.find(|(profile, _, _)| *profile == self.profile);
+        own.filter(|_| self.nio_accounts.len() > 1)
+            .map(|(_, _, title)| title.clone())
+    }
+
+    pub fn nio_profile(&self) -> &str {
+        self.nio.as_deref().unwrap_or(&self.profile)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -60,8 +99,9 @@ impl WorkspaceResponse {
 }
 
 pub trait WorkspaceHandler: Send + Sync {
-    /// The owner does not want this car to be read on its own.
-    fn is_paused(&self, _profile: &str, _vehicle_id: &str) -> bool {
+    /// The owner does not want this car to be read on its own. `settings` is the profile whose
+    /// settings all accounts share.
+    fn is_paused(&self, _settings: &str, _vehicle_id: &str) -> bool {
         false
     }
 
@@ -85,6 +125,7 @@ impl WorkspaceHandler for NoWorkspace {
 pub struct CoreState {
     pub session: SessionCore,
     pub web_password: String,
+    pub visitors: Visitors,
     pub auth_failures: AuthFailures,
     pub busy: bool,
 }
@@ -92,9 +133,12 @@ pub struct CoreState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionAction {
     Login(Value),
-    Renew,
-    Verify,
-    Select(String),
+    /// Checks the login with this account key.
+    Renew(String),
+    /// Reads the cars of this login and the one that is selected in it.
+    Verify(Box<nio_auth::SavedLogin>),
+    /// Another car or login is shown.
+    Changed,
 }
 
 /// Optional orchestrator invoked after a session write is accepted (login / verify).
@@ -109,6 +153,10 @@ pub trait SessionActions: Send + Sync {
         _input: Value,
     ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
         Box::pin(async { Err("当前版本不支持协议登录".to_string()) })
+    }
+    /// The brand the login page starts with.
+    fn brand(&self) -> nio_auth::Brand {
+        nio_auth::Brand::Nio
     }
     /// The version of this program and a newer one, if any; asks for it first with `check`.
     fn app_update(
@@ -379,12 +427,30 @@ async fn route(
         return serve_static(state, &path);
     }
 
-    let cookie = cookie_of(&headers).map(str::to_string);
-    if auth_required && !may_access(cookie.as_deref(), web_password) {
+    let Some(caller) = caller_of(state, &headers, web_password) else {
         if path.starts_with("/api/") {
             return reply(StatusCode::UNAUTHORIZED, json!({"error": "unauthorized"}));
         }
         return html(StatusCode::OK, login_page(""), login_csp());
+    };
+    if auth_required && path == "/auth/logout" && method == Method::POST {
+        let mut response = StatusCode::NO_CONTENT.into_response();
+        let cookie = "dash_auth=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0";
+        let headers = response.headers_mut();
+        headers.insert(header::SET_COOKIE, cookie.parse().unwrap());
+        return response;
+    }
+    let asks_data = path.starts_with("/api/") || path.starts_with("/data/");
+    if let Some(rights) = caller
+        .limits()
+        .filter(|_| asks_data || method != Method::GET)
+    {
+        if level_for(&method_str, &path).is_none_or(|level| rights.level < level) {
+            return refused();
+        }
+    }
+    if path == VISITORS_ROUTE || path.starts_with("/api/visitors/") {
+        return handle_visitors(state, &method, &path, &headers, body).await;
     }
 
     // Also without a NIO login: one of the alerts says that the login ended.
@@ -393,7 +459,10 @@ async fn route(
         let queue = queue.unwrap_or_else(|_| state.data_dir.join(NOTICES_FILE));
         let text = std::fs::read_to_string(queue).ok();
         let items = text.and_then(|text| serde_json::from_str::<Vec<Value>>(&text).ok());
-        let items = items.unwrap_or_default();
+        let mut items = items.unwrap_or_default();
+        if let Some(rights) = caller.limits() {
+            items.retain(|item| may_hear(rights, item));
+        }
         return reply(StatusCode::OK, json!({"ok": true, "items": items}));
     }
 
@@ -419,12 +488,24 @@ async fn route(
     }
 
     if (path.starts_with("/api/") && !is_session_route(&path)) || path.starts_with("/data/") {
-        return handle_workspace(state, &method, &path, &query, &headers, body).await;
+        return handle_workspace(state, &caller, &method, &path, &query, &headers, body).await;
     }
 
     if method == Method::GET {
         if path == "/api/session" {
-            return reply(StatusCode::OK, session_state(state));
+            let body = session_state(state, &caller, chosen_car(&headers));
+            let shown = body
+                .pointer("/session/workspaceKey")
+                .and_then(Value::as_str);
+            let shown = shown.map(str::to_string);
+            let mut response = reply(StatusCode::OK, body);
+            // From now on this browser stays with its car when another device looks at another one.
+            if remembers_car(&headers) && remembered_car(&headers).is_none() {
+                if let Some(key) = shown {
+                    remember_car(&mut response, &key);
+                }
+            }
+            return response;
         }
         if path.starts_with("/api/") {
             return reply(StatusCode::NOT_FOUND, json!({}));
@@ -435,7 +516,103 @@ async fn route(
         return serve_static(state, &path);
     }
 
-    handle_session_write(state, &method, &path, &headers, body).await
+    handle_session_write(state, &caller, &method, &path, &headers, body).await
+}
+
+/// `None` when neither the administrator's password nor one of a visitor was given.
+fn caller_of(state: &AppState, headers: &HeaderMap, web_password: &str) -> Option<Caller> {
+    let cookie = cookie_of(headers);
+    if may_access(cookie, web_password) {
+        return Some(Caller::default());
+    }
+    let token = cookie_header_value(cookie, "dash_auth")?;
+    let core = state.core.lock().unwrap();
+    let visitor = core.visitors.with_token(token)?.clone();
+    Some(Caller {
+        visitor: Some(visitor),
+    })
+}
+
+fn refused() -> Response {
+    let message = "你没有这项权限，请联系管理员";
+    reply(
+        StatusCode::FORBIDDEN,
+        json!({"ok": false, "error": message}),
+    )
+}
+
+/// Lists, adds, changes and removes the people the administrator lets in.
+async fn handle_visitors(
+    state: &Arc<AppState>,
+    method: &Method,
+    path: &str,
+    headers: &HeaderMap,
+    body: Body,
+) -> Response {
+    let failed = |message: &str| {
+        reply(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": message}),
+        )
+    };
+    let id = path.strip_prefix("/api/visitors/").map(str::to_string);
+    if method != Method::GET {
+        let origin = header_str(headers, "origin");
+        if origin.is_none() || !same_origin(host_of(headers), origin) {
+            return reply(StatusCode::FORBIDDEN, json!({}));
+        }
+        let (web_password, salt) = {
+            let core = state.core.lock().unwrap();
+            (core.web_password.clone(), core.visitors.salt().to_string())
+        };
+        // Everyone who reaches a dashboard without a password is the administrator.
+        if web_password.trim().is_empty() {
+            return failed("部署时设置了 NIO_WEB_PASSWORD，才能添加访客");
+        }
+        let saved = match (method.as_str(), &id) {
+            ("DELETE", Some(id)) => state.core.lock().unwrap().visitors.remove(id),
+            ("POST", None) | ("PUT", Some(_)) => {
+                let bytes = to_bytes(body, 64 * 1024).await.unwrap_or_default();
+                let input = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
+                let password = input["password"].as_str().unwrap_or("").to_string();
+                let Ok(rights) = serde_json::from_value::<Rights>(input) else {
+                    return failed("请求内容格式不正确");
+                };
+                if password == web_password {
+                    return failed("不能和管理员的密码相同");
+                }
+                let given = (!password.is_empty()).then_some(password);
+                let key = match given.clone() {
+                    Some(password) => derive(password, salt).await,
+                    None => String::new(),
+                };
+                let password = given.as_deref().map(|password| (password, key.as_str()));
+                let mut core = state.core.lock().unwrap();
+                core.visitors.put(id.as_deref(), rights, password)
+            }
+            _ => return reply(StatusCode::METHOD_NOT_ALLOWED, json!({})),
+        };
+        if let Err(message) = saved {
+            return failed(&message);
+        }
+    }
+    let core = state.core.lock().unwrap();
+    let visitor = |visitor: &nio_auth::Visitor| {
+        let mut shown = json!(visitor.rights);
+        shown["id"] = json!(visitor.id);
+        shown
+    };
+    let visitors: Vec<_> = core.visitors.list().iter().map(visitor).collect();
+    let (cars, accounts) = core.session.shareable();
+    reply(
+        StatusCode::OK,
+        json!({"ok": true, "visitors": visitors, "cars": cars, "accounts": accounts}),
+    )
+}
+
+async fn derive(password: String, salt: String) -> String {
+    let work = tokio::task::spawn_blocking(move || password_key(&password, &salt));
+    work.await.unwrap_or_default()
 }
 
 async fn handle_auth_login(
@@ -450,7 +627,7 @@ async fn handle_auth_login(
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
     {
-        let core = state.core.lock().unwrap();
+        let mut core = state.core.lock().unwrap();
         if let Some(retry) = core.auth_failures.retry_after(client, now) {
             let mut response = html(
                 StatusCode::TOO_MANY_REQUESTS,
@@ -462,6 +639,7 @@ async fn handle_auth_login(
                 .insert("retry-after", retry.to_string().parse().unwrap());
             return response;
         }
+        core.auth_failures.record_attempt(client, now);
     }
     let Ok(bytes) = to_bytes(body, AUTH_BODY_LIMIT).await else {
         return reply(StatusCode::BAD_REQUEST, json!({}));
@@ -483,39 +661,111 @@ async fn handle_auth_login(
             .map(|(_, v)| v.into_owned())
             .unwrap_or_default()
     };
-    if !password_matches(&password, web_password) {
-        state
-            .core
-            .lock()
-            .unwrap()
-            .auth_failures
-            .record_failure(client, now);
+    let mut cookie =
+        password_matches(&password, web_password).then(|| auth_cookie_header(web_password));
+    if cookie.is_some() {
+        state.core.lock().unwrap().auth_failures.clear(client);
+    } else {
+        let salt = {
+            let core = state.core.lock().unwrap();
+            let salt = core.visitors.salt().to_string();
+            (!core.visitors.list().is_empty()).then_some(salt)
+        };
+        if let Some(salt) = salt {
+            let key = derive(password, salt).await;
+            let mut core = state.core.lock().unwrap();
+            let visitor = core.visitors.with_key(&key);
+            cookie = visitor.map(|visitor| dash_auth_set_cookie(&visitor.token));
+            if cookie.is_some() {
+                core.auth_failures.forgive_one(client);
+            }
+        }
+    }
+    let Some(cookie) = cookie else {
         return html(
             StatusCode::UNAUTHORIZED,
             login_page("访问密码不正确"),
             login_csp(),
         );
-    }
-    state.core.lock().unwrap().auth_failures.clear(client);
+    };
     let mut response = StatusCode::SEE_OTHER.into_response();
-    response.headers_mut().insert(
-        header::SET_COOKIE,
-        auth_cookie_header(web_password).parse().unwrap(),
-    );
+    response
+        .headers_mut()
+        .insert(header::SET_COOKIE, cookie.parse().unwrap());
     response
         .headers_mut()
         .insert(header::LOCATION, "/".parse().unwrap());
     response
 }
 
-/// The session as the pages see it, with a mark on every paused car.
-fn session_state(state: &AppState) -> Value {
-    let (mut body, profile) = {
+/// Remembers which car this browser shows, so that every device can look at another one.
+const CAR_COOKIE: &str = "nio_car";
+
+/// The Mac app shows the car that is current in its own service. Connected to another NIO Mate it
+/// is one device among others.
+fn remembers_car(headers: &HeaderMap) -> bool {
+    header_str(headers, "x-desktop") != Some("1") || header_str(headers, "x-client") == Some("1")
+}
+
+fn remembered_car(headers: &HeaderMap) -> Option<&str> {
+    let key = cookie_header_value(cookie_of(headers), CAR_COOKIE);
+    key.filter(|key| !key.is_empty() && remembers_car(headers))
+}
+
+/// The car this request is about: the page says it, or the browser remembers it.
+fn chosen_car(headers: &HeaderMap) -> Option<&str> {
+    let named = header_str(headers, "x-vehicle").filter(|key| !key.is_empty());
+    named.or_else(|| remembered_car(headers))
+}
+
+fn remember_car(response: &mut Response, key: &str) {
+    let cookie = format!("{CAR_COOKIE}={key}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000");
+    if let Ok(cookie) = cookie.parse() {
+        response.headers_mut().insert(header::SET_COOKIE, cookie);
+    }
+}
+
+/// Belongs to a NIO account and not to a car.
+fn nio_account_route(path: &str) -> bool {
+    matches!(
+        path,
+        "/api/checkin-history"
+            | "/api/fetch-checkin"
+            | "/api/welfare"
+            | "/api/welfare/refresh"
+            | "/data/checkin.json"
+            | "/data/checkin-history.json"
+            | "/data/last-fetch-checkin.json"
+            | "/data/welfare.json"
+    ) || stock_route(path)
+}
+
+/// One stock watch runs for all accounts, next to the data of the car that is shown first.
+fn stock_route(path: &str) -> bool {
+    path.starts_with("/api/stock-watch") || path == "/data/stock-watch.json"
+}
+
+/// The session as the pages of this caller see it, with a mark on every paused car.
+fn session_state(state: &AppState, caller: &Caller, key: Option<&str>) -> Value {
+    let (mut body, profile, protected) = {
         let core = state.core.lock().unwrap();
-        let account = core.session.account();
-        let profile = account.map(|account| account.login.profile.clone());
-        (core.session.public_state(), profile.unwrap_or_default())
+        let profile = core.session.settings_profile().map(str::to_string);
+        let body = match caller.limits() {
+            Some(rights) => core.session.seen_by(rights).public_state(key),
+            None => core.session.public_state(key),
+        };
+        let protected = !core.web_password.trim().is_empty();
+        (body, profile.unwrap_or_default(), protected)
     };
+    let rights = caller.visitor.as_ref().map(|visitor| &visitor.rights);
+    body["access"] = json!({
+        "level": rights.map_or(Level::Admin, |rights| rights.level),
+        "name": rights.map(|rights| &rights.name),
+        // Without a password there is nobody to tell apart.
+        "protected": protected,
+    });
+    let brand = state.actions.as_ref().map(|actions| actions.brand());
+    body["loginBrand"] = json!(brand.unwrap_or_default());
     let cars = body.pointer_mut("/session/vehicles");
     for car in cars.and_then(Value::as_array_mut).into_iter().flatten() {
         let id = car["id"].as_str().unwrap_or_default();
@@ -528,32 +778,102 @@ fn session_state(state: &AppState) -> Value {
 
 async fn handle_workspace(
     state: &Arc<AppState>,
+    caller: &Caller,
     method: &Method,
     path: &str,
     query: &str,
     headers: &HeaderMap,
     body: Body,
 ) -> Response {
-    let (active, phase, key, scope) = {
+    // Pictures say in their address which car they show.
+    let pictured = (method == Method::GET)
+        .then(|| {
+            let photo = path.starts_with("/api/vehicle-photos/").then(|| {
+                url::form_urlencoded::parse(query.as_bytes())
+                    .find(|(k, _)| k == "vehicle")
+                    .map(|(_, v)| v.into_owned())
+            });
+            let picture = path.strip_prefix("/api/car-images/").map(str::to_string);
+            photo.flatten().or(picture)
+        })
+        .flatten();
+    let x_vehicle = header_str(headers, "x-vehicle").filter(|value| !value.is_empty());
+    let named = pictured.as_deref().or(x_vehicle);
+    let mut denied = false;
+    // What a visitor may see of this answer.
+    let mut limits = None;
+    let (active, phase, scope) = {
         let core = state.core.lock().unwrap();
-        let session = &core.session;
-        (
-            session.has_active_account(),
-            session.phase,
-            session.workspace_key(),
-            session.account().map(|account| WorkspaceScope {
-                profile: account.login.profile.clone(),
-                vehicle_id: account.login.vehicle_id.clone(),
-                cars: account.login.cars.clone(),
-                login: Some(account.login.clone()),
-            }),
-        )
+        let seen = caller.limits().map(|rights| core.session.seen_by(rights));
+        let session = seen.as_ref().unwrap_or(&core.session);
+        // Desktop main-window requests use the shown car implicitly; pages name theirs.
+        let login = match named {
+            Some(key) => session.login_by_key(key),
+            None if header_str(headers, "x-desktop") == Some("1") => {
+                session.shown(remembered_car(headers))
+            }
+            None => None,
+        };
+        let login = login.and_then(|login| {
+            if let Some(account) = header_str(headers, "x-account") {
+                return session.login_of_account(account);
+            }
+            if stock_route(path) {
+                let first = core.session.shown(None)?;
+                return core.session.nio_login(&first).or(Some(first));
+            }
+            match nio_account_route(path) {
+                true => session.nio_login(&login).or(Some(login)),
+                false => Some(login),
+            }
+        });
+        if let (Some(rights), Some(login)) = (caller.limits(), &login) {
+            let shared = match stock_route(path) {
+                true => !rights.accounts.is_empty(),
+                false => session.shares(&login.account_key()),
+            };
+            let of_account = nio_account_route(path) || path == "/api/analytics";
+            // Without a car the answer would be about records from before cars were told apart.
+            denied = match of_account {
+                true => !shared,
+                false => login.vehicle_id.is_none(),
+            };
+            // The panel shows the check-in of the NIO account, whatever car it is about.
+            let shared = match path {
+                "/api/tray" => session.nio_login(login).is_some(),
+                _ => shared,
+            };
+            let cars: Vec<_> = session
+                .garage()
+                .into_iter()
+                .map(|(_, car)| car.id)
+                .collect();
+            limits = Some((rights, shared, cars));
+        }
+        let scope = login.map(|login| {
+            let nio = session.nio_login(&login).map(|login| login.profile);
+            WorkspaceScope {
+                profile: login.profile.clone(),
+                vehicle_id: login.vehicle_id.clone(),
+                cars: login.cars.clone(),
+                garage: session.garage(),
+                settings: session.settings_profile().map(str::to_string),
+                nio_accounts: session.nio_accounts(nio.as_deref()),
+                nio,
+                limited: caller.limits().is_some(),
+                login: Some(login),
+            }
+        });
+        (session.has_active_account(), session.phase, scope)
     };
     if !active {
         if path.starts_with("/data/") {
             return reply(StatusCode::NOT_FOUND, json!({}));
         }
         return reply(StatusCode::UNAUTHORIZED, json!({}));
+    }
+    if denied {
+        return refused();
     }
     if method != Method::GET {
         let host = host_of(headers);
@@ -568,27 +888,10 @@ async fn handle_workspace(
             );
         }
     }
-    let x_vehicle = header_str(headers, "x-vehicle").filter(|value| !value.is_empty());
-    let bound_photo = method == Method::GET
-        && path.starts_with("/api/vehicle-photos/")
-        && url::form_urlencoded::parse(query.as_bytes())
-            .find(|(k, _)| k == "vehicle")
-            .map(|(_, v)| v.into_owned())
-            .as_deref()
-            == key.as_deref();
-    // The path of a car picture names its car, and the list shows every car of the account.
-    let bound_photo =
-        bound_photo || (method == Method::GET && path.starts_with("/api/car-images/"));
-    // Desktop main-window requests use the currently selected vehicle implicitly. Explicit
-    // X-Vehicle headers (iframe modules / after a switch) must still match the active scope.
-    if let Some(requested) = x_vehicle {
-        if Some(requested) != key.as_deref() && !bound_photo {
-            return reply(
-                StatusCode::CONFLICT,
-                json!({"error": "当前车辆已切换，请刷新页面"}),
-            );
+    if scope.is_none() {
+        if path.starts_with("/api/car-images/") {
+            return reply(StatusCode::NOT_FOUND, json!({}));
         }
-    } else if header_str(headers, "x-desktop") != Some("1") && !bound_photo {
         return reply(
             StatusCode::CONFLICT,
             json!({"error": "当前车辆已切换，请刷新页面"}),
@@ -613,7 +916,16 @@ async fn handle_workspace(
         body: bytes.to_vec(),
         scope,
     };
-    let out = state.workspace.serve(req).await;
+    let mut out = state.workspace.serve(req).await;
+    if let Some((rights, shared, cars)) = limits.filter(|_| needs_trim(path)) {
+        if out.status == 200 {
+            let Ok(mut body) = serde_json::from_slice::<Value>(&out.body) else {
+                return reply(StatusCode::NOT_FOUND, json!({}));
+            };
+            trim(path, rights, shared, &cars, &mut body);
+            out.body = body.to_string().into_bytes();
+        }
+    }
     let picture = method == Method::GET && out.content_type.starts_with("image/");
     let mut response = (
         StatusCode::from_u16(out.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
@@ -633,6 +945,7 @@ async fn handle_workspace(
 
 async fn handle_session_write(
     state: &Arc<AppState>,
+    caller: &Caller,
     method: &Method,
     path: &str,
     headers: &HeaderMap,
@@ -671,86 +984,115 @@ async fn handle_session_write(
             Err(message) => reply(StatusCode::BAD_GATEWAY, json!({"error": message})),
         };
     }
-    let native_input = if path == "/api/login/native" {
+    let input = if matches!(path, "/api/login/native" | "/api/account-name") {
         let bytes = to_bytes(body, 64 * 1024).await.unwrap_or_default();
         match serde_json::from_slice::<Value>(&bytes) {
-            Ok(value) => Some(value),
+            Ok(value) => value,
             Err(_) => return reply(StatusCode::BAD_REQUEST, json!({"error": "请求格式无效"})),
         }
     } else {
-        None
+        Value::Null
     };
-    let mut pending_action = None;
+    let failed = || reply(StatusCode::INTERNAL_SERVER_ERROR, json!({}));
+    let missing = || reply(StatusCode::NOT_FOUND, json!({}));
+    let mut chosen = chosen_car(headers).map(str::to_string);
+    let mut action = None;
     let mut running = None;
     {
         let mut core = state.core.lock().unwrap();
-        if core.session.phase != Phase::Idle || core.busy {
+        let seen = caller.limits().map(|rights| core.session.seen_by(rights));
+        // Looking at another car waits for nothing.
+        if path == "/api/select" {
+            let wanted = header_str(headers, "x-vehicle").unwrap_or("");
+            let session = seen.as_ref().unwrap_or(&core.session);
+            let Some(login) = session.login_by_key(wanted) else {
+                return missing();
+            };
+            // What a visitor looks at says nothing about where other devices should start.
+            if seen.is_none() {
+                if core.session.show_first(&login).is_err() {
+                    return failed();
+                }
+                action = Some(SessionAction::Changed);
+            }
+            chosen = Some(wanted.to_string());
+        } else if core.session.phase != Phase::Idle || core.busy {
             return reply(StatusCode::CONFLICT, json!({}));
         }
+        // The account the page means, or the one of the car it shows.
+        let session = seen.as_ref().unwrap_or(&core.session);
+        let shown = session.shown(chosen.as_deref());
+        let account = match header_str(headers, "x-account") {
+            Some(key) => core.session.account_by_key(key),
+            None => match &shown {
+                Some(login) => core.session.account_by_key(&login.account_key()),
+                None => core.session.account(),
+            },
+        };
+        let account = account.map(|account| account.login.account_key());
         match path {
+            "/api/select" => {}
             "/api/login/native" => {
                 core.session.start_login();
-                pending_action = Some(SessionAction::Login(native_input.unwrap_or(Value::Null)));
+                action = Some(SessionAction::Login(input));
             }
             "/api/logout" => {
-                if core.session.logout().is_err() {
-                    return reply(StatusCode::INTERNAL_SERVER_ERROR, json!({}));
+                let Some(account) = account else {
+                    return missing();
+                };
+                if core.session.remove(&account).is_err() {
+                    return failed();
+                }
+                core.session.notice.clear();
+                action = Some(SessionAction::Changed);
+            }
+            "/api/account-name" => {
+                let name = input["name"].as_str().unwrap_or("").trim();
+                let name: String = name.chars().take(20).collect();
+                let name = (!name.is_empty()).then_some(name);
+                let renamed = account
+                    .is_some_and(|key| core.session.update(&key, |account| account.name = name));
+                if !renamed {
+                    return missing();
                 }
             }
             "/api/renew" => {
-                if core.session.account().is_none() {
-                    return reply(StatusCode::NOT_FOUND, json!({}));
-                }
-                pending_action = Some(SessionAction::Renew);
+                let Some(account) = account else {
+                    return missing();
+                };
+                action = Some(SessionAction::Renew(account));
                 running = Some(Phase::Renewing);
             }
             "/api/verify" => {
-                if core.session.account().is_none() {
-                    return reply(StatusCode::NOT_FOUND, json!({}));
-                }
-                pending_action = Some(SessionAction::Verify);
-                running = Some(Phase::Verifying);
-            }
-            "/api/select" => {
-                let Some(account) = core.session.account() else {
-                    return reply(StatusCode::NOT_FOUND, json!({}));
+                let login = match header_str(headers, "x-account") {
+                    Some(key) if seen.is_none() => core.session.login_of_account(key),
+                    _ => shown,
                 };
-                if matches!(account.result, nio_auth::AccountResult::Reauth) {
-                    return reply(StatusCode::NOT_FOUND, json!({}));
-                }
-                let requested = header_str(headers, "x-vehicle").unwrap_or("");
-                let found =
-                    account.login.cars.iter().any(|car| {
-                        nio_auth::vehicle_key(&account.login.profile, &car.id) == requested
-                    });
-                if !found {
-                    return reply(StatusCode::NOT_FOUND, json!({}));
-                }
-                let selected = account
-                    .login
-                    .cars
-                    .iter()
-                    .find(|car| nio_auth::vehicle_key(&account.login.profile, &car.id) == requested)
-                    .map(|car| car.id.clone())
-                    .unwrap_or_default();
-                pending_action = Some(SessionAction::Select(selected));
+                let Some(login) = login else {
+                    return missing();
+                };
+                action = Some(SessionAction::Verify(Box::new(login)));
                 running = Some(Phase::Verifying);
             }
-            _ => return reply(StatusCode::NOT_FOUND, json!({})),
+            _ => return missing(),
         }
         // Claim the session before the action task starts, so nothing else can slip in between.
         if let Some(phase) = running.filter(|_| state.actions.is_some()) {
             core.session.phase = phase;
         }
     }
-    let response_body = session_state(state);
-    if let (Some(actions), Some(action)) = (state.actions.clone(), pending_action) {
+    let response_body = session_state(state, caller, chosen.as_deref());
+    if let (Some(actions), Some(action)) = (state.actions.clone(), action) {
         let state_for_action = state.clone();
         tokio::spawn(async move {
             actions.dispatch(state_for_action, action).await;
         });
     }
-    reply(StatusCode::ACCEPTED, response_body)
+    let mut response = reply(StatusCode::ACCEPTED, response_body);
+    if path == "/api/select" {
+        remember_car(&mut response, &chosen.unwrap_or_default());
+    }
+    response
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
@@ -797,6 +1139,7 @@ fn state_with_actions(
         core: Mutex::new(CoreState {
             session,
             web_password: web_password.into(),
+            visitors: Visitors::open(data_dir.as_ref().join(VISITORS_FILE)),
             auth_failures: AuthFailures::default(),
             busy: false,
         }),

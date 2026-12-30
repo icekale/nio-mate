@@ -1,6 +1,6 @@
 import type { Brand } from "./nav.js";
 
-/** auto：跟随登录账号的品牌 */
+/** auto：跟随正在看的车的品牌 */
 export type SkinChoice = "auto" | Brand;
 
 export const skins: { id: SkinChoice; label: string; bar?: string }[];

@@ -36,6 +36,24 @@ pub struct SavedAccount {
     #[serde(deserialize_with = "crate::session::whole_ms")]
     pub next_at: i64,
     pub result: AccountResult,
+    /// What the owner calls this account, for example "家人".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Cars that are ordered but not delivered; NIO shows nothing else about them yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ordered: Vec<String>,
+}
+
+impl SavedAccount {
+    /// NIO asked to log in again.
+    pub fn expired(&self) -> bool {
+        self.result == AccountResult::Reauth
+    }
+
+    /// The name given to it, or its brand.
+    pub fn title(&self) -> &str {
+        self.name.as_deref().unwrap_or(self.login.brand.label())
+    }
 }
 
 /// When to ask NIO again whether the login still works: every six hours, and on its expiry date.
@@ -58,6 +76,8 @@ pub fn signed_in(site: &SiteLogin, now: i64) -> SavedAccount {
         rotated_at: None,
         extended_at: None,
         result: AccountResult::Initial,
+        name: None,
+        ordered: Vec::new(),
     }
 }
 
@@ -111,5 +131,7 @@ pub fn checked(prior: &SavedAccount, site: Option<&SiteLogin>, now: i64) -> Save
             prior.extended_at
         },
         next_at,
+        name: prior.name.clone(),
+        ordered: prior.ordered.clone(),
     }
 }

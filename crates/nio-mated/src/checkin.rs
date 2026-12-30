@@ -640,6 +640,8 @@ pub struct CheckinJob {
     pub renew: Option<RenewHook>,
     pub now: i64,
     pub submit: bool,
+    /// Named in notifications when several accounts check in.
+    pub account: Option<String>,
 }
 
 impl CheckinJob {
@@ -661,6 +663,7 @@ impl CheckinJob {
             renew: None,
             now,
             submit: false,
+            account: None,
         }
     }
 
@@ -1031,6 +1034,14 @@ pub fn radio_checkin_auto_enabled(env: &BTreeMap<String, String>) -> bool {
     env.get("NIO_RADIO_CHECKIN_AUTO").map(String::as_str) == Some("1")
 }
 
+/// The title of a notification, with the account in front when there are several.
+pub(crate) fn titled(account: &Option<String>, title: &str) -> String {
+    match account {
+        Some(account) => format!("{account} · {title}"),
+        None => title.to_string(),
+    }
+}
+
 /// Push channels only, in the background; the notification is recorded in SQLite once one of them
 /// took it.
 pub fn notify_webhook(
@@ -1062,20 +1073,15 @@ pub fn notify_webhook(
     });
 }
 
-fn radio_notified_day() -> &'static std::sync::Mutex<String> {
-    static DAY: OnceLock<std::sync::Mutex<String>> = OnceLock::new();
-    DAY.get_or_init(|| std::sync::Mutex::new(String::new()))
-}
-
-fn mark_radio_notified(day: &str) -> bool {
-    let Ok(mut notified) = radio_notified_day().lock() else {
+/// Once a day for each account.
+fn mark_radio_notified(profile: Option<&str>, day: &str) -> bool {
+    static DAYS: std::sync::Mutex<BTreeMap<String, String>> =
+        std::sync::Mutex::new(BTreeMap::new());
+    let Ok(mut notified) = DAYS.lock() else {
         return false;
     };
-    if *notified == day {
-        return false;
-    }
-    *notified = day.to_string();
-    true
+    let account = profile.unwrap_or_default().to_string();
+    notified.insert(account, day.to_string()).as_deref() != Some(day)
 }
 
 /// Mirrors `runRadioStep` in `scripts/fetch-checkin.ts`. Never fails the caller.
@@ -1085,6 +1091,11 @@ pub async fn run_radio_step_with<T: Transport>(
     now: i64,
 ) -> Option<crate::radio::RadioRunResult> {
     let day = local_day_key(now);
+    let tell = |title: &str, body: &str| {
+        let title = titled(&job.account, title);
+        let (env, db, log) = (&job.env, &job.db_dir, &job.data_dir);
+        notify_webhook(env, db, log, &title, body, "checkin", now);
+    };
     match crate::radio::run_radio_checkin_with(transport, job, true).await {
         Ok(result) => {
             let mut parts = vec![
@@ -1116,37 +1127,16 @@ pub async fn run_radio_step_with<T: Transport>(
                 &format!("NIO Radio 收听签到 · {}", parts.join(" · ")),
             );
             if result.checked_in && !result.already_checked_in {
-                notify_webhook(
-                    &job.env,
-                    &job.db_dir,
-                    &job.data_dir,
+                tell(
                     "NIO Radio 收听签到成功",
                     &format!("连续 {} 天", result.continuous_days),
-                    "checkin",
-                    now,
                 );
             }
             for name in &result.claimed {
-                notify_webhook(
-                    &job.env,
-                    &job.db_dir,
-                    &job.data_dir,
-                    "NIO Radio 奖励已领取",
-                    name,
-                    "checkin",
-                    now,
-                );
+                tell("NIO Radio 奖励已领取", name);
             }
-            if !result.errors.is_empty() && mark_radio_notified(&day) {
-                notify_webhook(
-                    &job.env,
-                    &job.db_dir,
-                    &job.data_dir,
-                    "NIO Radio 自动签到失败",
-                    &result.errors.join("；"),
-                    "checkin",
-                    now,
-                );
+            if !result.errors.is_empty() && mark_radio_notified(job.profile.as_deref(), &day) {
+                tell("NIO Radio 自动签到失败", &result.errors.join("；"));
             }
             Some(result)
         }
@@ -1161,16 +1151,8 @@ pub async fn run_radio_step_with<T: Transport>(
                 "error",
                 &format!("NIO Radio 收听签到失败：{message}"),
             );
-            if mark_radio_notified(&day) {
-                notify_webhook(
-                    &job.env,
-                    &job.db_dir,
-                    &job.data_dir,
-                    "NIO Radio 自动签到失败",
-                    &message,
-                    "checkin",
-                    now,
-                );
+            if mark_radio_notified(job.profile.as_deref(), &day) {
+                tell("NIO Radio 自动签到失败", &message);
             }
             None
         }
@@ -1289,7 +1271,11 @@ pub async fn trigger_checkin(job: CheckinJob) -> FlightResult {
         let submit = job.submit;
         let seq = flags.checkin_request_seq.fetch_add(1, Ordering::SeqCst) + 1;
         if let Ok(mut pending) = flags.checkin_pending.lock() {
-            pending.push_back(crate::workspace::PendingCheckin { seq, submit });
+            pending.push_back(crate::workspace::PendingCheckin {
+                seq,
+                submit,
+                account: job.profile.clone(),
+            });
         }
         flags.checkin.store(true, Ordering::SeqCst);
         flags.wake();

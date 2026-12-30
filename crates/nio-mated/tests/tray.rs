@@ -343,6 +343,7 @@ async fn scoped_data_resolves_vehicle_and_account_directories() {
         vehicle_id: Some("v1".into()),
         cars: vec![],
         login: None,
+        ..Default::default()
     };
     let board = tray(&f.ws, Some(scope)).await;
     assert_eq!(board["vehicle"]["soc"], 11);
@@ -371,6 +372,7 @@ async fn scoped_data_resolves_vehicle_and_account_directories() {
         vehicle_id: None,
         cars: vec![],
         login: None,
+        ..Default::default()
     };
     let board = tray(&f.ws, Some(scope)).await;
     assert_eq!(board["vehicle"]["soc"], 22);
@@ -400,6 +402,7 @@ async fn account_summary_follows_request_scope_cars_and_vehicle() {
             vehicle_id: Some("v1".into()),
             cars: cars.clone(),
             login: None,
+            ..Default::default()
         }),
     )
     .await;
@@ -420,6 +423,7 @@ async fn account_summary_follows_request_scope_cars_and_vehicle() {
             vehicle_id: Some("v2".into()),
             cars,
             login: None,
+            ..Default::default()
         }),
     )
     .await;
@@ -462,6 +466,7 @@ async fn every_car_of_the_account_has_its_own_reading() {
             vehicle_id: Some("v1".into()),
             cars: vec![car("v1"), car("v2"), car("v3")],
             login: None,
+            ..Default::default()
         }),
     )
     .await;
@@ -485,4 +490,35 @@ async fn tray_shows_new_log_entries() {
     let board = tray(&f.ws, no_scope()).await;
     assert_eq!(board["logs"][0]["slot"], "change");
     assert_eq!(board["logs"][0]["message"], "账本 3 条");
+}
+
+#[tokio::test]
+async fn every_nio_account_has_its_own_line_for_the_check_in() {
+    let f = fixture(POLL_ENV);
+    let day = nio_core::local_day_key(nio_mated::checkin::now_ms(), nio_core::SHANGHAI_OFFSET_MS);
+    for (profile, days) in [("profile-a", 12), ("profile-b", 3)] {
+        let dir = f.root.join("profiles").join(profile);
+        std::fs::create_dir_all(dir.join("v1")).unwrap();
+        let checkin = json!({"checked_in": true, "continuous_days": days, "run_day": day});
+        std::fs::write(dir.join("checkin.json"), checkin.to_string()).unwrap();
+    }
+    let named = |profile: &str, title: &str| (profile.to_string(), title.into(), title.into());
+    let board = tray(
+        &f.ws,
+        Some(WorkspaceScope {
+            profile: "profile-a".into(),
+            vehicle_id: Some("v1".into()),
+            nio: Some("profile-a".into()),
+            nio_accounts: vec![named("profile-a", "我"), named("profile-b", "家人")],
+            ..Default::default()
+        }),
+    )
+    .await;
+    let lines = board["checkins"].as_array().unwrap().iter();
+    let lines: Vec<_> = lines.map(|l| (&l["title"], &l["continuousDays"])).collect();
+    assert_eq!(
+        lines,
+        [(&json!("我"), &json!(12)), (&json!("家人"), &json!(3))]
+    );
+    assert_eq!(board["checkin"]["continuousDays"], 12);
 }

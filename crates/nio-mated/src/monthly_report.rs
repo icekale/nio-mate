@@ -1,16 +1,19 @@
 //! Tells the owner on the first of every month what the month before was like.
 
+use crate::accounts::Logins;
 use crate::fetch::{account_dirs, env_file_path, last_success};
 use crate::persist::current_timestamp;
 use crate::push::Channel;
-use crate::vehicle_alerts::{enqueue_desktop_notification, DispatchOptions};
+use crate::vehicle_alerts::{enqueue_desktop_notification, About, DispatchOptions};
 use crate::DaemonConfig;
 use nio_api::AppState;
+use nio_auth::SavedLogin;
 use nio_core::{day_bounds_from_key, local_day_key, shift_month, SHANGHAI_OFFSET_MS};
 use nio_store::monthly_report::MonthlyReport;
 use nio_store::Store;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -41,6 +44,8 @@ pub struct Job {
     pub vehicle_id: Option<String>,
     /// Id and name of every car.
     pub cars: Vec<(String, String)>,
+    /// Named in the title when several people have a report.
+    pub account: Option<String>,
     pub options: DispatchOptions,
 }
 
@@ -60,6 +65,17 @@ struct Retry {
 }
 
 impl Job {
+    /// The report adds up these cars, so it takes the right to see each of them.
+    fn about(&self) -> About {
+        let cars = self.cars.iter();
+        About {
+            cars: cars
+                .map(|(id, _)| nio_auth::vehicle_key(&self.profile, id))
+                .collect(),
+            level: nio_auth::Level::All,
+        }
+    }
+
     fn report(&self, month: &str, now: i64) -> Result<Option<MonthlyReport>, String> {
         let store = Store::open_data_dir(&self.db_dir).map_err(|err| err.to_string())?;
         if let Some(car) = &self.vehicle_id {
@@ -67,7 +83,11 @@ impl Job {
             filled.map_err(|err| err.to_string())?;
         }
         let report = store.monthly_report(&self.profile, &self.cars, month, now);
-        report.map_err(|err| err.to_string())
+        let mut report = report.map_err(|err| err.to_string())?;
+        if let Some(report) = &mut report {
+            report.title = crate::checkin::titled(&self.account, &report.title);
+        }
+        Ok(report)
     }
 
     /// The channels that did not take it, each with the reason.
@@ -163,7 +183,14 @@ pub async fn tick(job: &Job, orders_at: i64, progress: &mut Progress, now: i64) 
         return false;
     };
     if let Some(queue) = &job.options.desktop_notify_file {
-        enqueue_desktop_notification(queue, &report.title, &report.body, TAG, now);
+        enqueue_desktop_notification(
+            queue,
+            &report.title,
+            &report.body,
+            TAG,
+            Some(job.about()),
+            now,
+        );
     }
     let failed = job.push(&report, |_| true, now).await;
     job.log("info", &format!("提醒 · {}", report.title));
@@ -194,7 +221,15 @@ pub async fn send_now(job: &Job, now: i64) -> Result<Value, String> {
     }
     let report = report.ok_or("这个月和上个月都没有可以汇总的记录")?;
     let shown = desktop.is_some_and(|queue| {
-        enqueue_desktop_notification(queue, &report.title, &report.body, TAG, now).is_some()
+        enqueue_desktop_notification(
+            queue,
+            &report.title,
+            &report.body,
+            TAG,
+            Some(job.about()),
+            now,
+        )
+        .is_some()
     });
     let mut failed = job.push(&report, |_| true, now).await;
     let names = job.options.push.iter().map(Channel::name);
@@ -220,20 +255,32 @@ pub async fn send_now(job: &Job, now: i64) -> Result<Value, String> {
 }
 
 pub(crate) async fn run(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
-    let mut progress = Progress::default();
-    let mut profile = String::new();
+    let mut progress: BTreeMap<String, Progress> = BTreeMap::new();
     while !cancel.load(Ordering::Relaxed) {
-        let login = {
-            let core = state.core.lock().unwrap();
-            core.session.account().map(|account| account.login.clone())
-        };
-        if let Some(login) = login {
-            if login.profile != profile {
-                progress = Progress::default();
-                profile = login.profile.clone();
+        let logins = Logins::of(&state);
+        let settings = logins.as_ref().map(|logins| logins.settings.clone());
+        // One person has the same profile with every brand and gets one report.
+        let mut people: Vec<SavedLogin> = Vec::new();
+        let mut all = logins.map(|logins| logins.all).unwrap_or_default();
+        // The NIO login of a person has the orders.
+        all.sort_by_key(|login| login.brand != nio_auth::Brand::Nio);
+        for login in all {
+            match people.iter_mut().find(|p| p.profile == login.profile) {
+                Some(person) => person.cars.extend(login.cars),
+                None => people.push(login),
             }
+        }
+        let several = people.len() > 1;
+        for login in people {
+            let (profile, key) = (login.profile.clone(), login.account_key());
+            let account = several.then(|| {
+                let session = &state.core.lock().unwrap().session;
+                let account = session.account_by_key(&key);
+                account.map(|account| session.title_of(account))
+            });
             let db_dir = config.data_dir.join("data");
-            let env = crate::change::job_env(&env_file_path(&config, &profile));
+            let settings = settings.as_deref().unwrap_or(&profile);
+            let env = crate::change::job_env(&env_file_path(&config, settings));
             let mut options = DispatchOptions::from_lookup(|key| env.get(key).cloned());
             // Without a desktop shell the notice waits here for a connected Mac app.
             let notices = db_dir.join(nio_api::NOTICES_FILE);
@@ -251,12 +298,12 @@ pub(crate) async fn run(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<
                 profile: profile.clone(),
                 vehicle_id: login.vehicle_id,
                 cars: cars.collect(),
+                account: account.flatten(),
                 options,
             };
-            if tick(&job, orders_at, &mut progress, current_timestamp()).await {
-                let flags = crate::workspace::triggers();
-                flags.change.store(true, Ordering::SeqCst);
-                flags.wake();
+            let progress = progress.entry(profile.clone()).or_default();
+            if tick(&job, orders_at, progress, current_timestamp()).await {
+                crate::workspace::triggers().want_change(0, Some(key));
             }
         }
         tokio::time::sleep(Duration::from_secs(60)).await;

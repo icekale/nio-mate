@@ -178,6 +178,7 @@ export const MQTT_FIELDS: EnvFieldDef[] = [
 /** @deprecated use VEHICLE_API_FIELDS + VEHICLE_POLL_FIELDS */
 export const VEHICLE_FIELDS: EnvFieldDef[] = [...VEHICLE_API_FIELDS, ...VEHICLE_POLL_FIELDS];
 
+/** 自动签到、领奖和开盒的开关按账号分开，在福利页面里是选中的账号；其他设置所有账号共用 */
 export async function fetchEnvConfig(): Promise<EnvConfigResponse> {
   const res = await localFetch("/api/config");
   const data = (await res.json()) as EnvConfigResponse;

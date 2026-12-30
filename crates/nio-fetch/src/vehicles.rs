@@ -62,6 +62,25 @@ fn picture_url(value: Option<&Value>) -> Option<String> {
     from_nio.then(|| url.to_string())
 }
 
+/// Names of the cars that are ordered but not delivered. They have an order number and no vehicle id.
+pub fn ordered_vehicles_from_payload(body: &Value) -> Vec<String> {
+    let data = body.get("data");
+    let list = data
+        .and_then(Value::as_array)
+        .or_else(|| data?.get("cars")?.as_array());
+    let id = |car: &Value| {
+        let nested = car.pointer("/vehicle_profile/vehicle_id");
+        let id = nested.or_else(|| car.get("vehicle_id"))?.as_str()?;
+        (!id.is_empty()).then_some(())
+    };
+    list.into_iter()
+        .flatten()
+        .filter(|car| id(car).is_none() && car.get("vehicle_order_no").is_some())
+        .map(|car| string_or_empty(car.get("display_name")))
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
 /// Mirrors `discoverVehicles` parsing once the HTTP response body is available.
 pub fn discover_vehicles_from_payload(
     body: &Value,

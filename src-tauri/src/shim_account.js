@@ -37,10 +37,11 @@
     },
     status: function () { return invoke("account_status"); },
     login: function () { return invoke("account_login"); },
-    refresh: function () { return invoke("account_refresh"); },
+    refresh: function (account) { return invoke("account_refresh", { account: account || null }); },
     vehicles: function () { return invoke("account_vehicles"); },
     select: function (id) { return invoke("account_select", { id: id }); },
-    logout: function () { return invoke("account_logout"); },
+    logout: function (account) { return invoke("account_logout", { account: account || null }); },
+    rename: function (account, name) { return invoke("account_rename", { account: account, name: name }); },
     sendLoginCode: function (input) { return invoke("account_send_code", { input: input }); },
     nativeLogin: function (input) { return invoke("account_native_login", { input: input }); },
     radioShown: function (place, on) { return invoke("radio_shown", { place: place, on: on }); }

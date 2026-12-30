@@ -1,4 +1,4 @@
-import { localFetch, workspaceKey } from "./local-api";
+import { localFetch, workspaceKey, rewardsNamed } from "./local-api";
 import type { ChangeResponse } from "./change";
 import {
   isDailyFile,
@@ -140,6 +140,8 @@ export async function fetchCheckinData(): Promise<CheckinData | null> {
       }
     }
 
+    // 车况里的签到状态属于车辆的账号
+    if (rewardsNamed()) return null;
     const meta = await loadFetchMeta();
     if (!meta?.ok || localDayKey(meta.at) !== localDayKey()) return null;
     const vehicleRes = await localFetch(`/data/vehicle.json?_=${Date.now()}`);
