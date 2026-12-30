@@ -75,9 +75,13 @@ addEventListener('DOMContentLoaded', () => {
     if (e.metaKey || e.ctrlKey || e.shiftKey) return;
     e.preventDefault();
     const film = Object.assign(document.createElement('video'), { className: link.className, src: link.href, controls: true, playsInline: true });
+    const play = () => film.play().catch(() => {});
+    // 线上还没有缓存时，第一次读取偶尔会中断，浏览器不会自己再读。隔一秒重试，两次都不行就换回封面
+    let retries = 2;
+    film.addEventListener('error', () => { if (retries-- > 0) setTimeout(() => { film.load(); play(); }, 1000); else film.replaceWith(link); });
     link.replaceWith(film);
     film.focus();
-    film.play();
+    play();
   }));
   document.querySelectorAll('[data-copy]').forEach(button => button.addEventListener('click', async () => {
     const label = button.dataset.label ??= button.textContent, text = document.getElementById(button.dataset.copy);
