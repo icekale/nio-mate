@@ -74,11 +74,7 @@ code { font: .92em var(--mono); overflow-wrap: anywhere; }
 .ai .btn.plain { background: none; color: var(--hero-ink); box-shadow: inset 0 0 0 1.5px currentColor; }
 .ai a:not(.btn) { color: inherit; }
 .ai .after { font-size: 14px; margin-top: 16px; }
-.ai details { margin-top: 18px; border-color: var(--hero-line); }
-.ai summary { padding-bottom: 0; font-size: 15px; }
-.ai summary::after { color: inherit; }
-.ai pre { max-height: 380px; margin: 16px 0 0; padding: 18px 20px; overflow: auto; border-radius: calc(var(--r) * .7); background: var(--card); color: var(--ink); font: 13px/1.75 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ai :is(a, button, summary, pre):focus-visible { outline-color: var(--hero-dot); }
+.ai :is(a, button):focus-visible { outline-color: var(--hero-dot); }
 .after { margin-top: 14px; font-size: 14px; color: var(--muted); }
 
 /* 文档：顶部一条标题栏，下面左边目录、右边正文 */
@@ -120,6 +116,7 @@ code { font: .92em var(--mono); overflow-wrap: anywhere; }
 .tabs a[aria-current="true"] { background: var(--card); box-shadow: 0 1px 4px rgb(0 0 0 / 14%); }
 .way { margin-top: 14px; }
 .way > * + * { margin-top: 14px; }
+.way :is(p, li) { overflow-wrap: anywhere; }
 .way ol:not(.steps) { display: grid; gap: 10px; padding-left: 1.5em; }
 .way ol:not(.steps) li::marker { color: var(--accent); font-weight: 700; }
 .doc-main .code { position: relative; margin-top: 14px; }

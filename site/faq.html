@@ -34,7 +34,7 @@
 <div class="wrap doc">
 <nav class="side" aria-label="文档目录">
   <p>入门</p>
-  <div class="pages"><a href="docs.html">快速开始</a><a href="install.html">安装</a></div>
+  <div class="pages"><a href="docs.html">快速开始</a><a href="ai.html">让 AI 带你装</a><a href="install.html">安装</a></div>
   <p>使用</p>
   <div class="pages"><a href="guide.html">功能说明</a><a href="faq.html" aria-current="page">常见问题</a></div>
   <div class="more"><p>本页内容</p><a href="#use">使用</a><a href="#data">记录和数据</a><a href="#setup">安装和更新</a><a href="#safe">隐私和账号</a></div>
@@ -55,7 +55,7 @@
     <details class="item" id="android-only" data-words="手机 单独 nas"><summary>只装安卓应用，不装 Docker 版行吗？</summary><p>不行。手机息屏后系统不让应用一直运行，记不全，所以安卓应用只负责显示。记录要靠一直开着的 Docker 版。</p></details>
     <details class="item" id="android-late" data-words="手机 通知 延迟 推送 小组件"><summary>安卓应用的提醒为什么会晚？</summary><p>它约 15 分钟向服务器查一次，这是系统允许的最短间隔，手机省电时会更晚。要马上知道的，请同时填写 Telegram 或 Webhook。</p></details>
     <details class="item" id="control"><summary>能远程开空调或开车门吗？</summary><p>不能。它只读取车况，不提供远程控制车辆的功能。</p></details>
-    <details class="item" id="brands"><summary>乐道和萤火虫能用吗？</summary><p>可以登录，登录时选品牌就行，还在测试。登录和车辆列表用真实账号试过，车况还没有实车验证。只有订单、还没提车的，会显示「提车后自动出现」。</p></details>
+    <details class="item" id="brands"><summary>乐道和萤火虫能用吗？</summary><p>可以登录，登录时选品牌就行，还在测试。乐道要用 v2.8.1 或更新的版本，一位 L80 车主已经在实车上读到车况，L60、L90 还没有实车验证。乐道的车况里没有胎压和车窗，这两项是空的；以前的行程能不能补回，还没有确认。</p><p>萤火虫的登录和车辆列表用真实账号试过，车况还没有实车验证。只有订单、还没提车的，会显示「提车后自动出现」。</p></details>
     <details class="item" id="cars"><summary>家里有几辆车，能一起看吗？</summary><p>能。所有账号的车都在一个列表里，同时记录，在顶部或边栏切换，也可以在<a href="guide.html#dispatch">车辆调度</a>里一起看。车在不同账号或不同品牌下的，在「我的账号」里点「添加账号」。</p></details>
     <details class="item" id="share" data-words="家人 朋友 访客 权限 密码"><summary>能给家人看，又不让他们改设置吗？</summary><p>能，Docker 版设了访问密码就可以。在「设置 → 访客」给每个人单独的密码，逐辆勾选能看的车，再选只看车况、查看全部或可操作，见<a href="guide.html#visitors">访客和权限</a>。</p></details>
     <details class="item" id="both"><summary>Mac 和 NAS 两边都装了，会重复记录吗？</summary><p>会各记各的，各自读取蔚来。让 Mac 版<a href="guide.html#server">连接服务器</a>，就只用 NAS 上的那一份。</p></details>
@@ -111,7 +111,7 @@
 
 <footer><div class="wrap">
   <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>给蔚来车主的本地用车看板，免费开源。</p></div>
-  <nav aria-label="文档"><strong>文档</strong><a href="docs.html">快速开始</a><a href="install.html">安装</a><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a><a href="install.txt">给 AI 的说明</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a></nav>
+  <nav aria-label="文档"><strong>文档</strong><a href="docs.html">快速开始</a><a href="install.html">安装</a><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a><a href="ai.html">让 AI 带你装</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a></nav>
   <nav aria-label="项目"><strong>项目</strong><a href="https://github.com/icekale/nio-mate">源代码</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a><a href="https://github.com/icekale/nio-mate/issues">反馈问题</a></nav>
   <p class="legal">NIO Mate 是独立的开源项目，与蔚来公司及旗下的蔚来、乐道、萤火虫品牌没有隶属、授权或赞助关系，品牌和车型名称归各自所有者。代码采用 AGPL-3.0 许可，基于 <a href="https://github.com/real3841/NIO-Dash">real3841/NIO-Dash</a> 开发。</p>
 </div></footer>

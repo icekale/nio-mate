@@ -4,7 +4,7 @@ import test from "node:test";
 import { navGroups, pageLabels } from "../apps/web/nav.js";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-const names = ["index.html", "docs.html", "install.html", "guide.html", "faq.html"];
+const names = ["index.html", "docs.html", "ai.html", "install.html", "guide.html", "faq.html"];
 const pages = new Map(names.map(name => [name, read(`site/${name}`)]));
 test("三套配色用到的图片都在", () => {
   const shots = [...pages.values()].join("").matchAll(/data-shot="([^"]+)"/g);
@@ -31,13 +31,20 @@ test("各页和给 AI 的安装命令与 README 一致", () => {
     // 局域网访问的命令只有端口和访问密码不同
     words(command.replace(/ -p 17861:17861 \\\n\s+-e NIO_WEB_PASSWORD='[^']+'/, " -p 127.0.0.1:17861:17861")));
   const [expected] = commands(read("README.md"));
-  const shown = [...pages.values(), read("site/install.txt")].flatMap(commands);
+  const shown = [...pages.values()].flatMap(commands);
   assert.equal(shown.length, 4);
   for (const command of shown) assert.equal(command, expected);
   const compose = pages.get("install.html")!.match(/id="compose"[^>]*>([\s\S]*?)<\/pre>/)![1];
   for (const part of ["/tmp:rw,nosuid,nodev,mode=1777,size=64m", "no-new-privileges:true", "nio-mate-data:/data", "nio-mate-keys:/keys", "ghcr.io/icekale/nio-mate:latest"]) {
     assert.ok(expected.includes(part) && compose.includes(part), part);
   }
+});
+
+test("各页发给 AI 的话相同，里面的网址打得开", () => {
+  const asks = [...pages.values()].flatMap(page => [...page.matchAll(/id="ai-prompt">([^<]+)</g)].map(([, ask]) => ask));
+  assert.equal(asks.length, 4);
+  assert.equal(new Set(asks).size, 1);
+  assert.ok(pages.has(asks[0].match(/https:\/\/niomate\.net\/(\S+)/)![1]));
 });
 
 test("功能说明里的入口和应用的菜单一致", () => {
