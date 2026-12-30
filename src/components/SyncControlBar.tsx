@@ -1,4 +1,5 @@
 import type { Brand } from "../../apps/web/nav.js";
+import { chooseSkin, readSkin, skins } from "../../apps/web/skin.js";
 import { workspaceKey } from "../lib/local-api";
 import { useEffect, useRef, useState } from "react";
 import type { ApiConfigStatus } from "../lib/api-status";
@@ -279,8 +280,19 @@ function LookSettings() {
     setLook(next);
     applyUiLook(next);
   };
+  const [skin, setSkin] = useState(readSkin);
   return (
     <div className="sync-hub-panel-body">
+      <fieldset className="skin-options">
+        <legend>皮肤</legend>
+        {skins.map(({ id, label }) => (
+          <label key={id}>
+            <input type="radio" name="skin" checked={skin === id} onChange={() => { setSkin(id); chooseSkin(id); }} />
+            <span className={`skin-preview skin-${id}`} aria-hidden="true"><i /><i /><i /></span>
+            {label}
+          </label>
+        ))}
+      </fieldset>
       <p className="muted">
         选择车辆详情的显示方式。紧凑视图支持分类筛选，点按卡片可展开。
       </p>
