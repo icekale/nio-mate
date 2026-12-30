@@ -61,6 +61,15 @@ addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.filter').forEach(setUpFilter);
   if (location.hash) choose(location.hash.slice(1), true);
   document.querySelectorAll('.tabs a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); history.replaceState(null, '', a.hash); choose(a.hash.slice(1)); }));
+  // 宣传片：点了封面才放进视频，打开页面时不下载；没有脚本时直接打开视频文件
+  document.querySelectorAll('[data-film]').forEach(link => link.addEventListener('click', e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    const film = Object.assign(document.createElement('video'), { className: link.className, src: link.href, controls: true, playsInline: true });
+    link.replaceWith(film);
+    film.focus();
+    film.play();
+  }));
   // 给 AI 的说明只写在 install.txt 里，页面打开时读进来
   document.querySelectorAll('[data-src]').forEach(async box => { try { const r = await fetch(box.dataset.src); if (r.ok) { box.textContent = await r.text(); box.dataset.ready = ''; } } catch {} });
   document.querySelectorAll('[data-copy]').forEach(button => button.addEventListener('click', async () => {

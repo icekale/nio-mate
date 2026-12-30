@@ -25,6 +25,15 @@ test("各页的文件、链接和复制按钮都有对应的内容", () => {
   }
 });
 
+test("宣传片点了才下载，可以边下边播", () => {
+  const page = pages.get("index.html")!;
+  const [, file] = page.match(/<a class="film" href="([^"]+)" data-film><img [^>]*loading="lazy"/)!;
+  assert.doesNotMatch(page, /<video|autoplay|preload/);
+  // 索引在最前面，浏览器不用下载完就能开始播放
+  const film = readFileSync(new URL(`../site/${file}`, import.meta.url));
+  assert.equal(film.toString("latin1", 4 + film.readUInt32BE(0), 8 + film.readUInt32BE(0)), "moov");
+});
+
 test("各页和给 AI 的安装命令与 README 一致", () => {
   const words = (text: string) => text.replace(/\\\n/g, " ").trim().split(/\s+/).sort().join(" ");
   const commands = (text: string) => [...text.matchAll(/docker run -d[\s\S]*?nio-mate:latest/g)].map(([command]) =>
