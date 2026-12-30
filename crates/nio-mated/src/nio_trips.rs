@@ -23,8 +23,13 @@ use crate::fetch::NoRenewer;
 use crate::terrain::Terrain;
 
 const BASE_URL: &str = "https://gateway-front-external.nio.com/moat/1100461/api/1/vehicle/";
+/// ONVO's own trip page: the gateway proxies this prefix to `icar.onvo.cn` and signs it itself.
+const ONVO_BASE_URL: &str =
+    "https://gateway-front-external.nio.com/onvo/moat/2000563/api/1/vehicle/";
 /// The number under which this login was made, see `login.rs`.
 const APP_ID: &str = "1100518";
+/// The app id ONVO's login issues; ONVO's gateway wants it as `origin_app_id` and `token_app_id`.
+const ONVO_APP_ID: &str = "1100173";
 const USER_AGENT: &str = "NIO-Mate (+https://github.com/icekale/nio-mate)";
 const JSON: &str = "application/json";
 const FORM: &str = "application/x-www-form-urlencoded";
@@ -85,7 +90,11 @@ pub(crate) async fn read_trips(
     now: i64,
 ) -> Next {
     let profile = login.profile.clone();
-    let nio = login.brand == nio_auth::Brand::Nio;
+    let brand = login.brand;
+    let nio = brand == nio_auth::Brand::Nio;
+    if brand == nio_auth::Brand::Firefly {
+        return Next::Later;
+    }
     let mut machine = SessionMachine::new();
     machine.restore(Some(login.clone()), now);
     let kept = TripAnswers::beside(store);
@@ -101,6 +110,7 @@ pub(crate) async fn read_trips(
         profile: &profile,
         now,
         user: login.user_id,
+        brand,
         slow,
         cancel,
         left: MAX_PER_ROUND,
@@ -112,8 +122,10 @@ pub(crate) async fn read_trips(
     if nio {
         crate::rent_bills::read_rent(&mut reader, store, &profile, now).await;
     }
-    for car in cars {
-        crate::repair_bills::read_bills(&mut reader, store, &profile, car, now).await;
+    if nio {
+        for car in cars {
+            crate::repair_bills::read_bills(&mut reader, store, &profile, car, now).await;
+        }
     }
     if nio {
         for car in cars {
@@ -582,6 +594,7 @@ pub(crate) struct Reader<'a, T: Transport> {
     profile: &'a str,
     now: i64,
     user: String,
+    brand: nio_auth::Brand,
     slow: &'a AtomicUsize,
     cancel: &'a AtomicBool,
     left: usize,
@@ -633,9 +646,14 @@ impl<T: Transport> Reader<'_, T> {
         let mut url = Url::parse(address).map_err(|_| Stop::Later)?;
         {
             let mut query = url.query_pairs_mut();
+            let app_id = if self.brand == nio_auth::Brand::Onvo {
+                ONVO_APP_ID
+            } else {
+                APP_ID
+            };
             query
-                .append_pair("origin_app_id", APP_ID)
-                .append_pair("token_app_id", APP_ID)
+                .append_pair("origin_app_id", app_id)
+                .append_pair("token_app_id", app_id)
                 .append_pair("account_id", &self.user)
                 .append_pair("lang", "zh-CN")
                 .append_pair("region", "cn")
@@ -690,7 +708,12 @@ impl<T: Transport> Reader<'_, T> {
 
     /// `None` when NIO has nothing at that address, such as a month too long ago.
     async fn get(&mut self, path: &str, month: Option<&str>) -> Result<Option<Value>, Stop> {
-        let mut body = self.ask(&format!("{BASE_URL}{path}"), month).await?;
+        let base = if self.brand == nio_auth::Brand::Onvo {
+            ONVO_BASE_URL
+        } else {
+            BASE_URL
+        };
+        let mut body = self.ask(&format!("{base}{path}"), month).await?;
         match body["result_code"].as_str() {
             Some("success") => Ok(Some(body["data"].take())),
             _ if is_answer(&body) => Ok(None),
@@ -866,7 +889,9 @@ fn text(value: &Value) -> Option<String> {
 /// What was asked for, or that NIO does not have it.
 fn is_answer(body: &Value) -> bool {
     match body["result_code"].as_str() {
-        Some("success" | "resource_not_found") => true,
+        // `api_not_accessible` is what the gateway answers when this login may not see the car's
+        // trips; asking again right away would not change that.
+        Some("success" | "resource_not_found" | "api_not_accessible" | "permission_denied") => true,
         // The same code also means that the login does not fit, which says nothing about the swap.
         Some("invalid_param") => body["debug_msg"] == "invalid month",
         _ => false,
@@ -1507,6 +1532,102 @@ mod tests {
             assert_eq!(read(now + day * DAY_MS).await, asked, "day {day}");
             assert_eq!((points("nio-one"), points("nio-two")), (60, 60));
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Answers like ONVO's trip gateway, and records the prefix and app id it was asked with.
+    struct Onvo(std::sync::Mutex<Vec<String>>);
+
+    impl Transport for Onvo {
+        async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+            let query: HashMap<_, _> = request.url.query_pairs().into_owned().collect();
+            let prefix = if request.url.path().starts_with("/onvo/moat/2000563/") {
+                "onvo"
+            } else {
+                "nio"
+            };
+            let origin = query
+                .get("origin_app_id")
+                .map_or("", String::as_str)
+                .to_string();
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("{prefix} {origin} {}", request.url.path()));
+            let what = request.url.path().rsplit('/').next().unwrap().to_string();
+            let month = query.get("month").map_or("", String::as_str);
+            let trip = |id: &str, from: i64, to: i64| json!({"journey_id": id, "start_time": SWAP_S + from * 60, "end_time": SWAP_S + to * 60});
+            let data = match (what.as_str(), month) {
+                ("month_journeys", "2026-11") => json!({"detail": [trip("leave", 70, 90)]}),
+                ("month_journeys", "2026-10") => json!({"detail": [trip("arrive", -40, 2)]}),
+                ("month_journeys", "2026-12") => json!({"detail": []}),
+                ("leave", _) => {
+                    json!({"start_soc": 90, "start_dump_energy": 81.0, "start_odo": 8000.0})
+                }
+                ("arrive", _) => {
+                    json!({"end_soc": 12, "end_dump_energy": 11.0, "end_odo": 8000.0, "trip_odometer": 200.0})
+                }
+                ("month_detail", _) => json!({"daily": []}),
+                ("month_journeys", _) => {
+                    let body =
+                        json!({"result_code": "invalid_param", "debug_msg": "invalid month"});
+                    return Ok(HttpResponse {
+                        status: 200,
+                        body: body.to_string().into_bytes(),
+                    });
+                }
+                _ => json!({}),
+            };
+            let body = json!({"result_code": "success", "data": data});
+            Ok(HttpResponse {
+                status: 200,
+                body: body.to_string().into_bytes(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn onvo_trips_are_read_through_onvo_gateway_with_its_own_app_id() {
+        let dir = std::env::temp_dir().join(format!("nio-onvo-trips-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let login: SavedLogin = serde_json::from_value(json!({
+            "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
+            "brand": "onvo",
+        }))
+        .unwrap();
+        let order = json!({
+            "orderType": "pe_shaman_change", "orderNo": "1", "vehicleId": "a", "priceCash": "105",
+            "createTime": SWAP_S, "orderStatus": "100", "orderStatusName": "已完成",
+            "resourceAddress": "城北体育中心",
+        });
+        store.record_orders_to_db("p", &[order], 1).unwrap();
+        store.sync_swap_orders_from_db("p", "a", 1).unwrap();
+        let onvo = Onvo(Default::default());
+        let (slow, cancel) = (AtomicUsize::new(usize::MAX), AtomicBool::new(false));
+        let now = (SWAP_S + 5 * DAY_S) * 1000;
+        read_trips(
+            &onvo,
+            &store,
+            login,
+            &["a".to_string()],
+            None,
+            &slow,
+            &cancel,
+            now,
+        )
+        .await;
+        let asked = onvo.0.lock().unwrap();
+        assert!(!asked.is_empty());
+        assert!(
+            asked
+                .iter()
+                .all(|line| line.starts_with("onvo 1100173 /onvo/moat/2000563/api/1/vehicle/")),
+            "{asked:?}"
+        );
+        let reading = store.swap_archive("p", "a").unwrap().swaps[0]
+            .reading
+            .unwrap();
+        assert_eq!((reading.before.soc, reading.after.soc), (12.0, 90.0));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

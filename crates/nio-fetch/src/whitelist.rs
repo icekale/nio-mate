@@ -145,7 +145,11 @@ fn is_trip_route(path: &str) -> bool {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
     };
-    let Some(rest) = path.strip_prefix("/moat/1100461/api/1/vehicle/") else {
+    // NIO's own trip page, and ONVO's, which the gateway proxies to `icar.onvo.cn`.
+    let rest = path
+        .strip_prefix("/moat/1100461/api/1/vehicle/")
+        .or_else(|| path.strip_prefix("/onvo/moat/2000563/api/1/vehicle/"));
+    let Some(rest) = rest else {
         return false;
     };
     match rest.split('/').collect::<Vec<_>>()[..] {
@@ -228,6 +232,37 @@ mod tests {
             let url = Url::parse(&url).unwrap();
             assert_eq!(allowed_route(&url, "GET"), Some(RouteKind::Gateway));
             assert_eq!(allowed_route(&url, "POST"), None);
+        }
+    }
+
+    #[test]
+    fn onvo_trips_can_be_read_but_not_changed() {
+        let route = |path: &str, method: &str| {
+            let url = format!("{GATEWAY_ORIGIN}/onvo/moat/2000563/api/1/vehicle/{path}");
+            allowed_route(&Url::parse(&url).unwrap(), method)
+        };
+        for path in [
+            "car-1/month_detail?month=2026-11",
+            "car-1/journey_merge/month_journeys?month=2026-11",
+            "car-1/journey_merge/trip-1",
+        ] {
+            assert_eq!(route(path, "GET"), Some(RouteKind::Gateway), "{path}");
+            assert_eq!(route(path, "POST"), None, "{path}");
+        }
+        for path in [
+            "journey_merge/delete",
+            "car-1/journey_merge/trip-1/delete",
+            "car-1/command/lock_doors",
+        ] {
+            assert_eq!(route(path, "GET"), None, "{path}");
+        }
+        for path in [
+            "car-1/journey_merge/delete",
+            "car-1/journey_merge/merge",
+            "car-1/journey_merge/split",
+            "car-1/journeys/set_switch",
+        ] {
+            assert_eq!(route(path, "POST"), None, "{path}");
         }
     }
 
