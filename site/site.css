@@ -108,8 +108,8 @@ code { font: .92em var(--mono); overflow-wrap: anywhere; }
 .steps p { margin-top: 4px; color: var(--muted); }
 .steps p:last-child a, .go { display: inline-block; font-weight: 600; }
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
-.tiles a { display: block; padding: 18px 22px; color: inherit; text-decoration: none; }
-.tiles a:hover { border-color: var(--accent); }
+.tiles > a { display: block; padding: 18px 22px; color: inherit; text-decoration: none; }
+.tiles > a:hover { border-color: var(--accent); }
 .tiles strong { display: block; color: var(--accent); }
 .tiles span { display: block; margin-top: 2px; color: var(--muted); font-size: 15px; }
 .plain-list { display: grid; gap: 6px; margin-top: 14px; padding-left: 1.2em; }
@@ -138,9 +138,17 @@ code { font: .92em var(--mono); overflow-wrap: anywhere; }
 .item .path + p { margin-top: 8px; }
 .item .plain-list { margin-top: 10px; color: var(--muted); }
 .item.pic { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: center; }
-.item img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: calc(var(--r) * .6); }
+.item > img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: calc(var(--r) * .6); }
 .doc-main section > .item { margin-top: 14px; }
 .doc-main .faq-card .item { margin-top: 0; }
+/* 手机外框；home-screen 是手机桌面，放通知和小组件的截图 */
+.phone { border: 7px solid #12182a; border-radius: 34px; box-shadow: 0 16px 44px rgb(8 14 32 / 24%); }
+.home-screen { position: relative; aspect-ratio: 640 / 1385; overflow: hidden; }
+.home-screen img { position: absolute; display: block; height: auto; }
+.home-screen .wall { inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: bottom; }
+.home-screen .toast { top: 5%; left: 4%; width: 92%; }
+.home-screen .tile { top: 23%; left: 6%; width: 47%; }
+.item.pic > .phone { width: 100%; max-width: 250px; margin-inline: auto; }
 .filter input { width: 100%; min-height: 48px; padding: 0 16px; border: 1px solid var(--line); border-radius: min(var(--r-btn), 14px); background: var(--page); color: var(--ink); font: 400 16px var(--text); }
 .filter input:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }

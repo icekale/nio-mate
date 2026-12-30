@@ -51,7 +51,9 @@
   <h2>使用</h2>
   <div class="card faq-card">
     <details class="item" id="which"><summary>Mac 版和 Docker 版选哪个？</summary><p>平时就用 Mac，想在菜单栏随时看，选 Mac 版。有 NAS 或常开的主机，选 Docker 版，它一直在记，手机也能看。两个版本功能基本相同，装一个就够。</p></details>
-    <details class="item" id="phone"><summary>有手机应用吗？</summary><p>还没有可以直接下载的。装 Docker 版，用手机浏览器打开就行，页面适配手机屏幕。安卓应用已经写好，目前要自己构建。</p></details>
+    <details class="item" id="phone" data-words="安卓 iphone 苹果 ios apk"><summary>有手机应用吗？</summary><p>有安卓应用，是 Docker 版的客户端，有提醒和桌面小组件。还没有安装包，目前要<a href="install.html#android">自己构建</a>。没有 iPhone 应用，用浏览器打开就行，页面适配手机屏幕。</p></details>
+    <details class="item" id="android-only" data-words="手机 单独 nas"><summary>只装安卓应用，不装 Docker 版行吗？</summary><p>不行。手机息屏后系统不让应用一直运行，记不全，所以安卓应用只负责显示。记录要靠一直开着的 Docker 版。</p></details>
+    <details class="item" id="android-late" data-words="手机 通知 延迟 推送 小组件"><summary>安卓应用的提醒为什么会晚？</summary><p>它约 15 分钟向服务器查一次，这是系统允许的最短间隔，手机省电时会更晚。要马上知道的，请同时填写 Telegram 或 Webhook。</p></details>
     <details class="item" id="control"><summary>能远程开空调或开车门吗？</summary><p>不能。它只读取车况，不提供远程控制车辆的功能。</p></details>
     <details class="item" id="brands"><summary>乐道和萤火虫能用吗？</summary><p>乐道在测试。Docker 版安装时加上环境变量 <code>NIO_BRAND=onvo</code>，登录和车辆列表用真实账号试过，车况还没有实车验证。萤火虫从下一版开始测试。</p></details>
     <details class="item" id="cars"><summary>家里有几辆车，能一起看吗？</summary><p>同一个账号里的车会同时记录，在顶部或边栏切换，也可以在<a href="guide.html#dispatch">车辆调度</a>里一起看。车在不同账号下的，要等下一版。</p></details>

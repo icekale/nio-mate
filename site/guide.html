@@ -52,7 +52,7 @@
   <div><h2>行程和地点</h2><p><a href="#drives">行程记录</a><a href="#map">行程地图和时间线</a><a href="#places">地点与足迹</a><a href="#fence">地理围栏</a><a href="#journeys">旅途</a></p></div>
   <div><h2>补能和电池</h2><p><a href="#swaps">换电档案</a><a href="#charge">充电记录</a><a href="#battery">电池与续航</a><a href="#orders">服务订单</a></p></div>
   <div><h2>统计和花费</h2><p><a href="#overview">统计总览</a><a href="#trends">历史趋势</a><a href="#badges">成就与海报</a></p></div>
-  <div><h2>提醒、福利和接入</h2><p><a href="#alerts">提醒和月报</a><a href="#rewards">签到和福利</a><a href="#ha">Home Assistant</a><a href="#server">Mac 显示 NAS 上的记录</a><a href="#backup">备份与恢复</a></p></div>
+  <div><h2>提醒、福利和接入</h2><p><a href="#alerts">提醒和月报</a><a href="#rewards">签到和福利</a><a href="#ha">Home Assistant</a><a href="#android">安卓应用</a><a href="#server">Mac 显示 NAS 上的记录</a><a href="#backup">备份与恢复</a></p></div>
 </section>
 
 <section id="car" data-group="看车况">
@@ -155,6 +155,10 @@
   <article class="card item" id="ha" data-words="智能家居 mqtt 自动化">
     <div><h3>Home Assistant</h3><p class="path">设置 → 同步与设置 → MQTT</p><p>通过 MQTT 接入后，自动出现电量、门窗、充电和位置等实体。</p>
     <ul class="plain-list"><li>要有自己的 MQTT 服务器，默认关闭</li><li>发布的内容包含车辆位置，请管好服务器的访问权限</li></ul></div>
+  </article>
+  <article class="card item" id="android" data-words="手机 apk 小组件 通知 tailscale">
+    <div><h3>安卓应用</h3><p class="path">Docker 版的手机客户端，另外安装</p><p>看到的是服务器上的同一份记录，手机关机也不影响记录。</p>
+    <ul class="plain-list"><li>服务器的提醒会发成系统通知，桌面小组件显示电量、续航和是否锁车，约 15 分钟更新一次</li><li>自带 Tailscale，在外面也能连，不占用系统 VPN。长按应用图标，点「外网访问」来设置</li><li>还没有安装包，目前要自己构建，见<a href="install.html#android">安装步骤</a></li></ul></div>
   </article>
   <article class="card item" id="server">
     <div><h3>Mac 显示 NAS 上的记录</h3><p class="path">设置 → 蔚来账号 → 连接服务器</p><p>两边都装时，让 Mac 直接显示 Docker 版的数据。</p>

@@ -37,7 +37,7 @@
   <div class="pages"><a href="docs.html">快速开始</a><a href="install.html" aria-current="page">安装</a></div>
   <p>使用</p>
   <div class="pages"><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a></div>
-  <div class="more"><p>本页内容</p><a href="#ai">让 AI 带你装</a><a href="#self">自己装</a><a href="#after">装好以后</a><a href="#remote">在外面也能看</a><a href="#update">更新和备份</a><a href="#help">遇到问题</a></div>
+  <div class="more"><p>本页内容</p><a href="#ai">让 AI 带你装</a><a href="#self">自己装</a><a href="#after">装好以后</a><a href="#android">安卓应用</a><a href="#remote">在外面也能看</a><a href="#update">更新和备份</a><a href="#help">遇到问题</a></div>
   <div class="more"><p>参考</p><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/contracts/mqtt.md">MQTT 字段</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a></div>
 </nav>
 <main class="doc-main">
@@ -161,11 +161,45 @@ curl -fL --create-dirs \
   <p class="after">开乐道的话，安装时多加一项环境变量 <code>NIO_BRAND=onvo</code>。乐道还在测试，车况没有实车验证。</p>
 </section>
 
+<section id="android">
+  <h2>安卓应用</h2>
+  <p>Docker 版的手机客户端，看到的是同一份记录。不用它也行，手机浏览器一样能看。</p>
+  <div class="card way item pic">
+    <div>
+    <p>比浏览器多了这些：</p>
+    <ul class="plain-list">
+      <li>长期保持登录，不用每次输访问密码</li>
+      <li>服务器的提醒会发成系统通知</li>
+      <li>桌面小组件显示电量、续航和是否锁车</li>
+      <li>自带 Tailscale，在外面也能连，不占用系统 VPN</li>
+    </ul>
+    <p class="after">通知和小组件约 15 分钟更新一次，手机省电时会更晚。要马上知道的，请同时填写 Telegram 或 Webhook。</p>
+    </div>
+    <div class="phone home-screen"><img class="wall" data-shot="road-$.svg" src="img/road-nio.svg" loading="lazy" alt=""><img class="toast" data-shot="$-android-note.webp" src="img/nio-android-note.webp" width="760" height="228" loading="lazy" alt="系统通知：车辆未上锁，请确认后锁车"><img class="tile" data-shot="$-android-widget.webp" src="img/nio-android-widget.webp" width="462" height="585" loading="lazy" alt="桌面小组件：剩余电量 75%，续航 450 km，未锁车"></div>
+  </div>
+  <p class="tip">还没有可以直接下载的安装包，现在要自己构建。不熟悉的话，先用手机浏览器打开看板。</p>
+  <div class="card way">
+    <h3>自己构建和安装</h3>
+    <p class="muted">手机要安卓 10 或更高版本，64 位。电脑用 Mac 或 x86_64 的 Linux，先装好 JDK 21、Go、Android SDK 36 和 NDK 28.2，并设好 <code>ANDROID_HOME</code>。手机打开 USB 调试，连上电脑。</p>
+    <div class="code"><pre id="cmd-android" tabindex="0" aria-label="构建安卓应用的命令">git clone --depth 1 https://github.com/icekale/nio-mate.git
+cd nio-mate/apps/android
+./gradlew assembleRelease
+adb install -r build/outputs/apk/release/nio-mate-android-release.apk</pre><button type="button" data-copy="cmd-android">复制命令</button></div>
+    <ol>
+      <li>打开应用，填服务器地址，例如 <code>192.168.1.10:17861</code>，再填访问密码。应用只保存访问凭据，不保存密码。</li>
+      <li>想收提醒，就在系统询问时允许通知。</li>
+      <li>长按手机桌面空白处，在小组件里找到 NIO Mate，拖到桌面。默认跟着当前车辆，长按它可以固定某一辆。</li>
+    </ol>
+    <details><summary>在外面怎么连</summary><p>长按应用图标，点「外网访问」。用 Tailscale 时，服务器上要先装好 Tailscale，再在应用里登录同一个账号，选出服务器是哪台设备。有自己的 HTTPS 地址时，也可以直接填地址。在家时仍然直接连接。</p></details>
+    <p class="after">服务器是 v2.7.7 时，应用里还不能保存备份、导出文件和图片，要等下一版。先在浏览器里导出。</p>
+  </div>
+</section>
+
 <section id="remote">
   <h2>在外面也能看</h2>
   <p>先按「手机也要看」装好并设了访问密码，再选一种。</p>
   <div class="tiles">
-    <div class="card"><h3>Tailscale</h3><p class="muted">在 NAS 和手机上都装 Tailscale，登录同一个账号，用 NAS 的 Tailscale 地址加 <code>:17861</code> 打开。不用公网 IP。</p></div>
+    <div class="card"><h3>Tailscale</h3><p class="muted">在 NAS 和手机上都装 Tailscale，登录同一个账号，用 NAS 的 Tailscale 地址加 <code>:17861</code> 打开。不用公网 IP。<a href="#android">安卓应用</a>已经自带，手机上不用另装。</p></div>
     <div class="card"><h3>HTTPS 反向代理</h3><p class="muted">有域名和公网 IP 时用。要把访问地址原样传给看板，Nginx 加上 <code>proxy_set_header Host $http_host;</code>，否则登录时会报 403。</p></div>
   </div>
   <p class="tip">不要把 17861 端口直接开放到公网。里面有你的行程和停车地点。</p>
@@ -179,6 +213,7 @@ curl -fL --create-dirs \
       <li>Mac 应用：下载新的 DMG，按 ⌘Q 退出，把新应用拖到「应用程序」并选「替换」。</li>
       <li>NAS 图形界面：在项目里拉取新镜像，再重新部署。只重启不会换成新版本。</li>
       <li>Unraid：在 Docker 页面点 nio-mate 图标，选「强制更新」。</li>
+      <li>安卓应用：更新源码，用同一台电脑重新构建再安装，设置会保留。</li>
       <li>Docker 命令：运行下面两条，再用原来的安装命令启动。</li>
     </ul>
     <div class="code"><pre id="cmd-update" tabindex="0" aria-label="更新命令">docker pull ghcr.io/icekale/nio-mate:latest
