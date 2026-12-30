@@ -52,8 +52,6 @@ pub struct WorkspaceScope {
     pub nio: Option<String>,
     /// Profile, key and title of each NIO account this caller sees, that one first.
     pub nio_accounts: Vec<(String, String, String)>,
-    /// See [`SessionCore::only_car`].
-    pub only_car: Option<String>,
     /// For a visitor: only the cars listed here may be shown, whatever else has records.
     pub limited: bool,
 }
@@ -873,7 +871,6 @@ async fn handle_workspace(
                 settings: session.settings_profile().map(str::to_string),
                 nio_accounts: session.nio_accounts(nio.as_deref()),
                 nio,
-                only_car: core.session.only_car(&login.account_key()),
                 limited: caller.limits().is_some(),
                 login: Some(login),
             }

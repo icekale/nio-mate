@@ -1482,7 +1482,6 @@ impl DaemonWorkspace {
             now_ms(),
         );
         job.login = login;
-        job.only_car = request.scope.as_ref().and_then(|s| s.only_car.clone());
         job
     }
 

@@ -165,14 +165,6 @@ impl SessionCore {
             .or(self.accounts.first())
     }
 
-    /// The car of an account that has a single one, also counting cars that another login reads.
-    pub fn only_car(&self, account_key: &str) -> Option<String> {
-        match &self.account_by_key(account_key)?.login.cars[..] {
-            [car] => Some(car.id.clone()),
-            _ => None,
-        }
-    }
-
     /// What tells this account from the others: its name, or its brand with a number.
     pub fn title_of(&self, account: &SavedAccount) -> String {
         let key = account.login.account_key();

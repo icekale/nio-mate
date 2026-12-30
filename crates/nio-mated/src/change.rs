@@ -996,8 +996,6 @@ pub struct ChangeJob {
     pub account: Option<ChangeAccount>,
     /// Active-session login token; required when `account` is `Some`.
     pub login: Option<SavedLogin>,
-    /// The car of an account that has a single one. `login` can lack cars that belong to another.
-    pub only_car: Option<String>,
     /// Optional renewal provider used to refresh an expired/rejected session token.
     pub renew: Option<RenewHook>,
     pub now: i64,
@@ -1019,7 +1017,6 @@ impl ChangeJob {
             env,
             account,
             login: None,
-            only_car: None,
             renew: None,
             now,
             cursor_page_gap_ms: CURSOR_PAGE_GAP_MS,
@@ -1224,13 +1221,12 @@ async fn onvo_page<T: Transport>(
     let payload = payload.ok_or_else(unreadable)?;
     assert_change_payload(&payload, response.status)
         .map_err(|err| ChangeError::from_nio(err, Some(response.status), None))?;
-    onvo_orders(&payload, job.only_car.as_deref()).ok_or_else(unreadable)
+    onvo_orders(&payload).ok_or_else(unreadable)
 }
 
-/// ONVO may write `order_no` where NIO writes `orderNo`; its own page accepts both. An order that
-/// names no car is of the `only` one of the account, or it would count for a NIO car of the same
-/// person. `None` when there is no list in the answer.
-fn onvo_orders(payload: &Value, only: Option<&str>) -> Option<ChangePage> {
+/// ONVO may write `order_no` where NIO writes `orderNo`; its own page accepts both. `None` when
+/// there is no list in the answer.
+fn onvo_orders(payload: &Value) -> Option<ChangePage> {
     let camel = |value: &Value| -> Map<String, Value> {
         let named = value.as_object().into_iter().flatten().map(|(key, value)| {
             let mut parts = key.split('_');
@@ -1247,15 +1243,8 @@ fn onvo_orders(payload: &Value, only: Option<&str>) -> Option<ChangePage> {
     let payload = camel(payload);
     let result = payload.get("resultData").filter(|data| data.is_object());
     let result = result.map_or_else(|| payload.clone(), camel);
-    let orders = result.get("data")?.as_array()?.iter().map(|order| {
-        let mut order = camel(order);
-        let named = order.get("vehicleId").and_then(Value::as_str);
-        if let Some(only) = only.filter(|_| named.is_none_or(|id| id.trim().is_empty())) {
-            order.insert("vehicleId".into(), json!(only));
-        }
-        Value::Object(order)
-    });
-    let orders: Vec<_> = orders.collect();
+    let orders = result.get("data")?.as_array()?.iter();
+    let orders: Vec<_> = orders.map(|order| Value::Object(camel(order))).collect();
     let full = orders.len() >= CURSOR_PAGE_SIZE;
     Some(ChangePage {
         orders,
@@ -1320,7 +1309,7 @@ async fn run_cursor_sync<T: Transport>(
             pages += 1;
             fetched += page.orders.len();
             offset += page.orders.len();
-            // Which of several cars it was would be a guess.
+            // Which car it was would be a guess: one that was sold, or a NIO car of the same person.
             let named = |order: &&Value| js_truthy(order.get("vehicleId"));
             let named: Vec<_> = page.orders.iter().filter(named).cloned().collect();
             nameless += page.orders.len() - named.len();
@@ -1328,7 +1317,7 @@ async fn run_cursor_sync<T: Transport>(
             ledger = merged.ledger;
             stopped_early = page.has_more && state.own_list && !merged.changed;
             reached_end = !page.has_more || stopped_early;
-            // Orders left out are looked at again, in case there is a single car by then.
+            // Orders left out are looked at again.
             own_list = reached_end && nameless == 0;
             // The same page again: the list cannot be turned this way.
             incomplete = !reached_end && (page.orders.is_empty() || page.orders == last_page);

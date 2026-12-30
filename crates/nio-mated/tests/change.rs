@@ -1385,7 +1385,7 @@ fn onvo_orders(numbers: std::ops::Range<usize>, more: impl Into<Option<bool>>) -
     let order = |n: usize| {
         json!({"order_no": format!("L{n}"), "order_type": "pe_shaman_change",
             "create_time": 1_767_000_000 + n, "order_status_name": "已完成",
-            "resource_address": "示例路 蔚来换电站", "vin_code": "VIN-L"})
+            "resource_address": "示例路 蔚来换电站", "vehicle_id": "vehicle-1"})
     };
     let orders: Vec<_> = numbers.map(order).collect();
     let list = json!({"data": orders, "has_more": more.into()});
@@ -1402,8 +1402,7 @@ fn no_orders() -> HttpResponse {
 #[tokio::test]
 async fn onvo_orders_come_from_its_own_list_and_none_are_left_out() {
     let root = temp_root("onvo");
-    let mut job = onvo_job(&root);
-    job.only_car = Some("vehicle-1".into());
+    let job = onvo_job(&root);
     // An older version found nothing at NIO's address and took that for everything.
     let state = json!({"backfillComplete": true, "backfillOffset": 0, "lastBackfillAt": 1});
     seed_ledger(&job.files_dir, state, &[]);
@@ -1448,16 +1447,17 @@ async fn onvo_orders_come_from_its_own_list_and_none_are_left_out() {
 }
 
 #[tokio::test]
-async fn an_onvo_order_without_a_car_is_not_given_to_one_of_several() {
-    let root = temp_root("onvo-two");
-    let mut job = onvo_job(&root);
+async fn an_onvo_order_that_names_no_car_is_left_out() {
+    let root = temp_root("onvo-nameless");
+    let job = onvo_job(&root);
+    let mut nameless = onvo_orders(0..3, None);
+    nameless.body = String::from_utf8(nameless.body)
+        .unwrap()
+        .replace("\"vehicle_id\"", "\"other\"")
+        .into_bytes();
     // Neither page says whether there is more; the first one is full.
-    let both = || MockTransport::new(vec![onvo_orders(0..10, None), onvo_orders(10..13, None)]);
-    let outcome = run_change_job_with(&job, &both()).await.unwrap();
-    assert_eq!((outcome.fetched, outcome.total), (13, 0));
-    // The other car is gone: now it is known whose they are.
-    job.only_car = Some("vehicle-1".into());
-    let outcome = run_change_job_with(&job, &both()).await.unwrap();
-    assert_eq!((outcome.fetched, outcome.total), (13, 13));
+    let nio = MockTransport::new(vec![onvo_orders(3..13, None), nameless]);
+    let outcome = run_change_job_with(&job, &nio).await.unwrap();
+    assert_eq!((outcome.fetched, outcome.total), (13, 10));
     std::fs::remove_dir_all(&root).unwrap();
 }
