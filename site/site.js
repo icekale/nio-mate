@@ -70,11 +70,12 @@ addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.filter').forEach(setUpFilter);
   if (location.hash) choose(location.hash.slice(1), true);
   document.querySelectorAll('.tabs a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); history.replaceState(null, '', a.hash); choose(a.hash.slice(1)); }));
-  // 宣传片：点了封面才放进视频，打开页面时不下载；没有脚本时直接打开视频文件
+  // 宣传片：点了封面才放进视频，打开页面时不下载，手机上放竖屏版；没有脚本时直接打开视频文件
   document.querySelectorAll('[data-film]').forEach(link => link.addEventListener('click', e => {
     if (e.metaKey || e.ctrlKey || e.shiftKey) return;
     e.preventDefault();
-    const film = Object.assign(document.createElement('video'), { className: link.className, src: link.href, controls: true, playsInline: true });
+    const tall = matchMedia('(max-width: 600px)').matches && link.dataset.tall;
+    const film = Object.assign(document.createElement('video'), { className: tall ? 'film tall' : 'film', src: tall || link.href, controls: true, playsInline: true });
     const play = () => film.play().catch(() => {});
     // 线上还没有缓存时，第一次读取偶尔会中断，浏览器不会自己再读。隔一秒重试，两次都不行就换回封面
     let retries = 2;
