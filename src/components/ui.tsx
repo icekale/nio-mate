@@ -52,7 +52,7 @@ export function DashCard({
           {onHide && (
             <button
               type="button"
-              className="card-tool-btn"
+              className="card-tool-btn needs-operate"
               onClick={onHide}
               title="隐藏此卡片"
               aria-label="隐藏此卡片"
@@ -63,7 +63,7 @@ export function DashCard({
           {dragListeners && Object.keys(dragListeners).length > 0 && (
             <button
               type="button"
-              className="card-tool-btn card-drag-btn"
+              className="card-tool-btn card-drag-btn needs-operate"
               title="拖拽排序"
               aria-label="拖拽排序"
               ref={dragHandleRef}

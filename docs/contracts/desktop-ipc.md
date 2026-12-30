@@ -248,7 +248,7 @@ export interface TrayBridge {
 | `close()` | `send` | `close` | 无 | 隐藏面板（`hide()`）。 |
 | `open(page?)` | `send` | `open` | `page?: string` | 先隐藏面板，再调用 `onShowWindow(typeof payload === "string" ? payload : undefined)`；主进程随后显示/聚焦主窗口并向其发送 `nio:command(page)`（若提供）。`TrayPanel` 登录入口使用 `open("account")`。 |
 | `refresh()` | `invoke` | `refresh` | 无 | POST `/api/fetch-now`；完成后向面板发送 `nio:tray:refresh`；返回 `TrayActionResult`。 |
-| `checkin()` | `invoke` | `checkin` | 无 | POST `/api/fetch-checkin`，请求头 `X-NIO-Checkin: submit`；完成后发送 `nio:tray:refresh`；返回 `TrayActionResult`。 |
+| `checkin(account?)` | `invoke` | `checkin` | 账号标识（可选） | POST `/api/fetch-checkin`，请求头 `X-NIO-Checkin: submit`，指定了账号时加 `X-Account`（`welfare(account?)` 相同）；完成后发送 `nio:tray:refresh`；返回 `TrayActionResult`。 |
 | `welfare()` | `invoke` | `welfare` | 无 | POST `/api/welfare/refresh`；完成后发送 `nio:tray:refresh`；返回 `TrayActionResult`。 |
 | `selectCar(id)` | `invoke` | `select` | 字符串车辆 id | 非字符串返回 `{ ok: false, error: "车辆参数无效" }`；调用主进程 `account.select(id)`；成功返回 `{ ok: true }` 并发送 `nio:tray:refresh`；失败返回 `{ ok: false, error: <err.message 或 切换车辆失败> }`。 |
 | `quit()` | `send` | `quit` | 无 | 调用 `onQuit()`：设置 `isQuitting = true` 并 `app.quit()`。 |

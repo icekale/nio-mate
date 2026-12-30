@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { may } from "../../apps/web/access.js";
 import { localFetch } from "../lib/local-api";
 import type { MaintenanceRecord } from "../lib/statistics";
 
@@ -49,7 +50,7 @@ export function MaintenanceRecords({ initial }: { initial: MaintenanceRecord[] }
   const missing = records.filter(record => record.finished && record.cost === null).length;
   return <section className="stat-chart maintenance">
     <h2>维保记录</h2>
-    <p className="stat-note">当前车辆 {records.length} 次。费用自动从蔚来读取，计入「统计 → 成本回顾」，也可以自己修改。{missing ? `还有 ${missing} 次没有读到。` : ""}</p>
+    <p className="stat-note">当前车辆 {records.length} 次。费用自动从蔚来读取，计入「统计 → 成本回顾」{may("operate") && "，也可以自己修改"}。{missing ? `还有 ${missing} 次没有读到。` : ""}</p>
     <ul>
       {records.map(record => <li key={record.orderNo}>
         <span><strong>{title(record)}</strong><small>{dayName(record.day)}{record.shop ? ` · ${record.shop}` : ""}{record.finished ? "" : ` · ${record.status}`}{billNote(record)}</small></span>
@@ -60,7 +61,7 @@ export function MaintenanceRecords({ initial }: { initial: MaintenanceRecord[] }
           <button type="submit" className="btn primary" disabled={busy}>保存</button>
           <button type="button" className="btn ghost" disabled={busy} onClick={() => edit(null)}>取消</button>
           {error && <p className="problem" role="alert">{error}</p>}
-        </form> : <button type="button" className="btn ghost" aria-label={`${record.cost === null ? "填写" : "修改"}${dayName(record.day)}${title(record)}的费用`}
+        </form> : !may("operate") ? <span>{record.cost === null ? "—" : money(record.cost)}</span> : <button type="button" className="btn ghost" aria-label={`${record.cost === null ? "填写" : "修改"}${dayName(record.day)}${title(record)}的费用`}
           onClick={() => edit(record)}>{record.cost === null ? "填写费用" : money(record.cost)}</button>}
       </li>)}
     </ul>

@@ -331,6 +331,7 @@ async fn statistics_can_cover_every_car_of_the_account() {
                 vehicle_id: Some("a".into()),
                 cars: vec![car("new", "ET5"), car("a", "ES6")],
                 login: None,
+                ..Default::default()
             }),
         })
         .await;

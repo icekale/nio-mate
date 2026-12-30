@@ -83,7 +83,7 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
     {suggestions.length > 0 && !draft && <section className="stat-chart">
       <h2>发现的出行</h2>
       <ul className="journey-list">{suggestions.map(row => <li key={row.from}><span>{period(row.from, row.to)} · {km(row.km)}</span>
-        <button type="button" className="btn" onClick={() => edit(row.from, row.to)}>保存为旅途</button></li>)}</ul>
+        <button type="button" className="btn needs-operate" onClick={() => edit(row.from, row.to)}>保存为旅途</button></li>)}</ul>
     </section>}
     {draft ? <form className="stat-chart journey-form" onSubmit={submit}>
       <h2>{data.journeys.some(journey => journey.id === draft.id) ? "编辑旅途" : "新建旅途"}</h2>
@@ -97,12 +97,12 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
     </form> : <div className="timeline-filters-row" role="group" aria-label="旅途">
       {journeys.map(journey => <button key={journey.id} type="button" aria-pressed={journey === current}
         className={"timeline-preset" + (journey === current ? " active" : "")} onClick={() => setSelected(journey.id)}>{journey.name}</button>)}
-      <button type="button" className="timeline-preset" onClick={() => edit(shanghaiToday(), shanghaiToday())}>新建旅途</button>
+      <button type="button" className="timeline-preset needs-operate" onClick={() => edit(shanghaiToday(), shanghaiToday())}>新建旅途</button>
     </div>}
     {!draft && problem && <p className="problem" role="alert">{problem}</p>}
     {!current && !draft && <p className="empty-state">还没有旅途。可以选日期新建；离家过夜且超过 150 km 的出行会自动列在这里。</p>}
     {current && !draft && <section className="stat-chart">
-      <header className="places-head"><h2>{current.name}</h2><div className="journey-actions">
+      <header className="places-head"><h2>{current.name}</h2><div className="journey-actions needs-operate">
         <button type="button" className="btn" onClick={() => setDraft(current)}>编辑</button>
         <button type="button" className="btn ghost" disabled={busy} onClick={() => {
           if (confirm(`删除旅途“${current.name}”？行程记录不受影响。`)) void store(data.journeys.filter(journey => journey !== current), null);

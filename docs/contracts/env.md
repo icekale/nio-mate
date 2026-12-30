@@ -149,7 +149,7 @@
 | `NIO_DATA_DIR` | 否 | — | 数据根目录；缺省 path.join(NIO_PROJECT_ROOT ?? cwd, "data")；有登录会话时子目录切到 <父目录>/profiles/<profile>/<vehicleId\|account>。 | crates/nio-mated/src/lib.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-store/src/lib.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_KEYS_DIR` | 否 | `/keys` | Docker 会话密钥目录，读取 session.key 解密 /data/session.enc。 | crates/nio-mated/src/lib.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_APP_MODE` | 否 | — | desktop \| docker \| 未设置；由桌面壳写入。Docker 中存在加密会话时按 docker 处理。 | crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/supervisor.rs |
-| `NIO_WEB_PASSWORD` | 是 | （空） | trim 后非空即启用访问密码（登录页 + HMAC 签名 Cookie）；为空时仅允许 Host 127.0.0.1:17861 / localhost:17861。deploy/unraid/compose.yaml 用 ${NIO_WEB_PASSWORD:?} 强制要求。 | .github/workflows/ci.yml<br>crates/nio-api/src/guards.rs<br>crates/nio-mated/src/lib.rs |
+| `NIO_WEB_PASSWORD` | 是 | （空） | 管理员的访问密码，设置后可以添加访客；trim 后非空即启用访问密码（登录页 + HMAC 签名 Cookie）；为空时仅允许 Host 127.0.0.1:17861 / localhost:17861。deploy/unraid/compose.yaml 用 ${NIO_WEB_PASSWORD:?} 强制要求。 | .github/workflows/ci.yml<br>crates/nio-api/src/guards.rs<br>crates/nio-mated/src/lib.rs |
 | `NIO_SKIP_LEGACY_MIGRATION` | 否 | `0` | 仅 "1" 跳过从相邻 nio-dash-plus 用户目录复制旧数据。 | src-tauri/src/main.rs |
 | `NIO_DESKTOP_NOTIFY_FILE` | 否 | （空） | 仅桌面壳设置：库存与车况提醒追加到该 JSON 队列，由桌面壳发送系统通知。 | crates/nio-mated/src/stock_watch.rs<br>crates/nio-mated/src/vehicle_alerts.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_DASH_PORT` | 否 | `17861` | 仅 deploy/unraid/compose.yaml 端口映射插值使用，应用代码不读取。 | deploy/unraid/compose.yaml |
@@ -157,7 +157,7 @@
 | `NIO_PORT` | 否 | `17861` | nio-mated 监听端口。 | crates/nio-mated/src/lib.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_BIND_HOST` | 否 | `0.0.0.0` | nio-mated 绑定地址；桌面端固定为本机回环地址。 | crates/nio-api/src/server.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_PROFILE` | 否 | `default` | 没有登录会话时使用的账号目录名。 | crates/nio-mated/src/lib.rs |
-| `NIO_BRAND` | 否 | `nio` | 账号品牌：`nio`（蔚来，默认）、`onvo`（乐道）或 `firefly`（萤火虫，目前只能登录，还读不到车辆）；决定登录网关、签名方式和车辆接口。 | crates/nio-mated/src/lib.rs |
+| `NIO_BRAND` | 否 | `nio` | 登录页默认的品牌：nio（蔚来）、onvo（乐道）或 firefly（萤火虫）；登录时可以改选。 | crates/nio-mated/src/lib.rs |
 | `NIO_FETCH_ENABLED` | 否 | `1` | 设为 0 时不启动任何定时任务，仅响应手动触发。 | crates/nio-mated/src/lib.rs |
 | `NIO_APP_VERSION` | 否 | — | 桌面端显示的应用版本。 | crates/nio-mated/src/change.rs |
 | `NIO_DESKTOP_DATA_DIR` | 否 | — | 覆盖桌面端数据目录，用于开发和测试。 | src-tauri/src/main.rs |

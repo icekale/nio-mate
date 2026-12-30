@@ -1,3 +1,4 @@
+mod accounts;
 pub mod actions;
 pub mod alert_rules;
 mod announcements;
@@ -35,6 +36,7 @@ pub mod workspace;
 
 use actions::DaemonActions;
 use nio_api::{build_state_with_actions, router, AppState, SessionCore, StoreWorkspace};
+use nio_auth::{Brand, SavedLogin};
 use nio_store::Store;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -51,16 +53,7 @@ pub struct DaemonConfig {
     /// Where logins are sent; tests use a local server.
     pub login_gateway: String,
     /// NIO, ONVO (乐道) or Firefly (萤火虫).
-    pub brand: nio_auth::Brand,
-}
-
-/// The brand `NIO_BRAND` names; anything unknown is NIO.
-fn brand_from_name(name: &str) -> nio_auth::Brand {
-    match name.to_lowercase().as_str() {
-        "onvo" | "alps" | "乐道" => nio_auth::Brand::Onvo,
-        "firefly" | "fy" | "萤火虫" => nio_auth::Brand::Firefly,
-        _ => nio_auth::Brand::Nio,
-    }
+    pub brand: Brand,
 }
 
 impl DaemonConfig {
@@ -71,7 +64,7 @@ impl DaemonConfig {
                 .filter(|v| !v.trim().is_empty())
                 .unwrap_or_else(|| fallback.to_string())
         };
-        let brand = brand_from_name(&env("NIO_BRAND", "nio"));
+        let brand = Brand::from_name(&env("NIO_BRAND", "nio")).unwrap_or_default();
         Self {
             port: env("NIO_PORT", "17861").parse().unwrap_or(17861),
             data_dir: PathBuf::from(env("NIO_DATA_DIR", "/data")),
@@ -86,42 +79,36 @@ impl DaemonConfig {
     }
 }
 
-/// The last reading of the selected car, from its files.
-pub(crate) fn cached_verification(
-    data_dir: &Path,
-    session: &SessionCore,
+/// The last reading of a car, from its files.
+fn cached_reading(
+    db_dir: &Path,
+    login: &SavedLogin,
+    vehicle_id: &str,
 ) -> Option<serde_json::Value> {
-    let account = session.account()?;
-    if matches!(account.result, nio_auth::AccountResult::Reauth) {
-        return None;
-    }
-    let data_dir = &vehicle_extra::resolve_extra_data_dir(
-        data_dir,
-        &account.login.profile,
-        account.login.vehicle_id.as_deref(),
-    );
-    let meta: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(data_dir.join("last-fetch.json")).ok()?)
-            .ok()?;
-    let payload: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(data_dir.join("vehicle.json")).ok()?).ok()?;
-    let source = meta
-        .get("source")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("status");
-    let at = meta
-        .get("at")
-        .and_then(serde_json::Value::as_i64)
-        .unwrap_or(0);
-    let stale = meta.get("ok").and_then(serde_json::Value::as_bool) != Some(true);
+    let dir = vehicle_extra::resolve_extra_data_dir(db_dir, &login.profile, Some(vehicle_id));
+    let read = |name: &str| -> Option<serde_json::Value> {
+        serde_json::from_str(&std::fs::read_to_string(dir.join(name)).ok()?).ok()
+    };
+    let (meta, payload) = (read("last-fetch.json")?, read("vehicle.json")?);
     Some(serde_json::json!({
         "status": "ok",
-        "at": at,
-        "source": source,
-        "stale": stale,
-        "cars": account.login.cars.len(),
+        "at": meta["at"].as_i64().unwrap_or(0),
+        "source": meta["source"].as_str().unwrap_or("status"),
+        "stale": meta["ok"].as_bool() != Some(true),
+        "cars": login.cars.len(),
         "reading": persist::reading_from_payload(&payload),
     }))
+}
+
+fn read_cached(db_dir: &Path, session: &mut SessionCore) {
+    for login in session.active_logins() {
+        let cars = login.cars.iter().map(|car| &car.id);
+        for id in cars.chain(&login.vehicle_id).cloned().collect::<Vec<_>>() {
+            if let Some(reading) = cached_reading(db_dir, &login, &id) {
+                session.set_reading(&login.profile, &id, reading);
+            }
+        }
+    }
 }
 
 /// Builds the daemon state from an existing session (if any) and the SQLite store.
@@ -130,17 +117,16 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     let key_file = config.keys_dir.join("session.key");
     let mut session = SessionCore::open(&session_file, &key_file)?;
     read_car_pictures_soon(&mut session);
-    let (profile, vehicle_id) = match session.account() {
-        Some(account) if !matches!(account.result, nio_auth::AccountResult::Reauth) => (
-            account.login.profile.clone(),
-            account
-                .login
+    let (profile, vehicle_id) = match session.shown(None) {
+        Some(login) => {
+            let car = login
                 .vehicle_id
-                .clone()
-                .unwrap_or_else(|| config.vehicle_id.clone()),
-        ),
-        _ => (config.profile.clone(), config.vehicle_id.clone()),
+                .unwrap_or_else(|| config.vehicle_id.clone());
+            (login.profile, car)
+        }
+        None => (config.profile.clone(), config.vehicle_id.clone()),
     };
+    let settings = session.settings_profile().unwrap_or(&profile).to_string();
     let db_dir = config.data_dir.join("data");
     let store = Store::open_data_dir(&db_dir).map_err(|e| e.to_string())?;
     if let Err(err) = persist::split_shared_vehicle_files(&store, &db_dir) {
@@ -155,7 +141,7 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     if let Err(err) = store.keep_low_voltage_readings() {
         eprintln!("[nio-mated] 低压电瓶读数补录失败: {err}");
     }
-    session.verification = cached_verification(&db_dir, &session);
+    read_cached(&db_dir, &mut session);
     let inner = Arc::new(StoreWorkspace::new(store, profile.clone(), vehicle_id));
     let fixed_env_file = std::env::var("NIO_ENV_FILE")
         .ok()
@@ -164,7 +150,7 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     let profiles_dir = config.data_dir.join("profiles");
     let env_file = fixed_env_file
         .clone()
-        .unwrap_or_else(|| profiles_dir.join(&profile).join("config.env"));
+        .unwrap_or_else(|| profiles_dir.join(&settings).join("config.env"));
     let workspace = Arc::new(
         workspace::DaemonWorkspace::new_with_data_dir(
             inner,
@@ -209,13 +195,11 @@ fn keep_files_private(dir: &Path) {
 /// Logins saved by older versions have no car pictures. The login check reads the vehicle list, so
 /// make it due now instead of up to six hours later.
 fn read_car_pictures_soon(session: &mut SessionCore) {
-    let Some(mut account) = session.account().cloned() else {
-        return;
-    };
-    let cars = &account.login.cars;
-    if !cars.is_empty() && cars.iter().all(|car| car.image.is_none()) {
-        account.next_at = 0;
-        let _ = session.persist(Some(account));
+    for account in session.accounts().to_vec() {
+        let cars = &account.login.cars;
+        if !cars.is_empty() && cars.iter().all(|car| car.image.is_none()) {
+            session.update(&account.login.account_key(), |account| account.next_at = 0);
+        }
     }
 }
 
@@ -294,7 +278,6 @@ pub fn data_dir_exists(dir: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nio_auth::Brand;
 
     #[test]
     fn brand_names_choose_the_login_gateway() {
@@ -306,7 +289,7 @@ mod tests {
             ("fy", Brand::Firefly, "1100512"),
             ("萤火虫", Brand::Firefly, "1100512"),
         ] {
-            assert_eq!(brand_from_name(name), brand, "{name}");
+            assert_eq!(Brand::from_name(name).unwrap_or_default(), brand, "{name}");
             assert!(login::gateway_of(brand).ends_with(gateway), "{name}");
         }
     }

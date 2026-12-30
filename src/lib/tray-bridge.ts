@@ -10,8 +10,9 @@ export interface TrayBridge {
   close(): void;
   open(page?: string): void;
   refresh(): Promise<TrayActionResult>;
-  checkin(): Promise<TrayActionResult>;
-  welfare(): Promise<TrayActionResult>;
+  /** 不指定账号时，是当前车辆对应的蔚来账号 */
+  checkin(account?: string): Promise<TrayActionResult>;
+  welfare(account?: string): Promise<TrayActionResult>;
   selectCar(id: string): Promise<TrayActionResult>;
   quit(): void;
   resize(height: number): void;

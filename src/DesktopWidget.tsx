@@ -30,7 +30,7 @@ export function DesktopWidget() {
     {cars.map(item => <CarTile key={item.car.id} {...item} onSelect={() => open(item.car.id)}
       title={`${item.car.name}，${problem ? "暂时读不到新数据，" : ""}${trayRelativeTime(item.at, now)}读取`} />)}
     {!cars.length && (board || problem) && <button className="widget-empty" onClick={() => bridge.open(problem === "offline" ? undefined : "account")}>
-      <b>{problem === "login" ? "需要登录蔚来账号" : problem ? "暂时读不到数据" : "还没有车辆"}</b>
+      <b>{problem === "login" ? "需要登录" : problem ? "暂时读不到数据" : "还没有车辆"}</b>
       <span>{problem === "offline" ? "稍后会自动重试" : "点按打开"}</span>
     </button>}
   </div>;

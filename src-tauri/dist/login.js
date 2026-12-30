@@ -1,6 +1,6 @@
 (function () {
   var CAPTCHA_SCRIPT = "https://cstaticdun.126.net/load.min.js";
-  var state = { mode: "sms", countdown: 0, captchaId: null, captchaTicket: null };
+  var state = { brand: "nio", mode: "sms", countdown: 0, captchaId: null, captchaTicket: null };
   var byId = function (id) { return document.getElementById(id); };
   var mobile = byId("mobile");
   var code = byId("code");
@@ -107,7 +107,7 @@
     var captcha = state.captchaTicket && state.captchaId
       ? { id: state.captchaId, ticket: state.captchaTicket, type: "netease" }
       : undefined;
-    post("/api/login/code", { mobile: value, countryCode: "86", captcha: captcha })
+    post("/api/login/code", { brand: state.brand, mobile: value, countryCode: "86", captcha: captcha })
       .then(function (result) {
         if (result.ok) {
           showNotice(result.message || "验证码已发送，请查收短信");
@@ -134,14 +134,27 @@
       var session = body.session;
       var loggedIn = Boolean(session && session.result !== "reauth");
       if (body.phase === "idle") {
-        if (loggedIn) { location.replace("/login.html?done=1"); return; }
+        // 可能已经有别的账号登录着，先看这次有没有报错
         if (body.notice) { throw new Error(body.notice); }
+        if (loggedIn) { location.replace("/login.html?done=1"); return; }
       }
       if (Date.now() > deadline) throw new Error("登录超时，请重试");
       return new Promise(function (resolve) { setTimeout(resolve, 400); }).then(function () { return pollSession(deadline); });
     });
   }
 
+  document.querySelector(".login-brands").onclick = function (event) {
+    var chosen = event.target.dataset.brand;
+    if (!chosen) return;
+    state.brand = chosen;
+    document.querySelectorAll(".login-brands button").forEach(function (button) {
+      button.classList.toggle("active", button.dataset.brand === chosen);
+      button.setAttribute("aria-checked", String(button.dataset.brand === chosen));
+    });
+    // 乐道和萤火虫的网页登录只有短信验证码
+    byId("tab-password").hidden = chosen !== "nio";
+    if (chosen !== "nio") setMode("sms");
+  };
   byId("tab-sms").onclick = function () { setMode("sms"); };
   byId("tab-password").onclick = function () { setMode("password"); };
   sendButton.onclick = sendCode;
@@ -156,8 +169,8 @@
     submitButton.disabled = true;
     submitButton.textContent = "正在登录…";
     var payload = state.mode === "sms"
-      ? { mode: "sms", mobile: value, countryCode: "86", code: code.value.trim() }
-      : { mode: "password", mobile: value, countryCode: "86", password: password.value };
+      ? { brand: state.brand, mode: "sms", mobile: value, countryCode: "86", code: code.value.trim() }
+      : { brand: state.brand, mode: "password", mobile: value, countryCode: "86", password: password.value };
     post("/api/login/native", payload)
       .then(function () { return pollSession(Date.now() + 120000); })
       .catch(function (err) {

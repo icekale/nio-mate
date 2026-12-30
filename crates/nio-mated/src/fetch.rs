@@ -1,3 +1,4 @@
+use crate::accounts::{Logins, Switches};
 use crate::workspace::{set_schedule, triggers, SlotSchedule};
 use crate::{persist, DaemonConfig};
 use nio_api::{AppState, Phase};
@@ -37,12 +38,40 @@ impl Renewer for NoRenewer {
     }
 }
 
-/// The login of this account, unless NIO asked to log in again.
-fn usable_login(state: &AppState, profile: &str) -> Option<SavedLogin> {
+/// The login that reads this car; `None` is the car shown first.
+fn login_to_poll(state: &AppState, vehicle_id: Option<&str>) -> Option<SavedLogin> {
     let core = state.core.lock().unwrap();
-    let account = core.session.account()?;
-    let usable = !matches!(account.result, nio_auth::AccountResult::Reauth);
-    (usable && account.login.profile == profile).then(|| account.login.clone())
+    match vehicle_id {
+        Some(id) => core.session.login_of_car(id),
+        None => core.session.shown(None),
+    }
+}
+
+/// Saves the login NIO gave out in exchange for `prior`.
+fn keep_renewed(state: &AppState, prior: &SavedLogin, renewed: SavedLogin) {
+    let mut core = state.core.lock().unwrap();
+    let kept = core.session.update(&prior.account_key(), |account| {
+        account.login = SavedLogin {
+            cars: std::mem::take(&mut account.login.cars),
+            vehicle_id: account.login.vehicle_id.take(),
+            ..renewed
+        };
+    });
+    if kept {
+        core.session.notice.clear();
+    }
+}
+
+/// The settings of one account with its own switches.
+fn account_env(config: &DaemonConfig, settings: &str, profile: &str) -> BTreeMap<String, String> {
+    let profiles = config.data_dir.join("profiles");
+    Switches::new(
+        env_file_path(config, settings),
+        &profiles,
+        settings,
+        profile,
+    )
+    .env()
 }
 
 pub(crate) fn env_file_path(config: &DaemonConfig, profile: &str) -> std::path::PathBuf {
@@ -110,22 +139,16 @@ pub async fn poll_car<T: Transport, R: Renewer>(
     car: &CarPoll,
 ) -> Result<PollOutcome, String> {
     let log_success = car.log_success;
-    let log_dir = {
-        let core = state.core.lock().unwrap();
-        (matches!(core.session.phase, Phase::Idle | Phase::Verifying)
-            && core.session.has_active_account())
-        .then(|| core.session.account())
-        .flatten()
-        .map(|account| {
-            crate::vehicle_extra::resolve_extra_data_dir(
-                &config.data_dir.join("data"),
-                &account.login.profile,
-                car.vehicle_id
-                    .as_deref()
-                    .or(account.login.vehicle_id.as_deref()),
-            )
-        })
-    };
+    let phase = state.core.lock().unwrap().session.phase;
+    let login = login_to_poll(state, car.vehicle_id.as_deref())
+        .filter(|_| matches!(phase, Phase::Idle | Phase::Verifying));
+    let log_dir = login.map(|login| {
+        crate::vehicle_extra::resolve_extra_data_dir(
+            &config.data_dir.join("data"),
+            &login.profile,
+            login.vehicle_id.as_deref(),
+        )
+    });
     if let Some(dir) = log_dir.as_deref().filter(|_| log_success) {
         crate::vehicle_log::started(dir);
     }
@@ -152,23 +175,13 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     car: &CarPoll,
 ) -> Result<(PollOutcome, Value, String), String> {
     let now = now_ms();
-    let account = {
-        let core = state.core.lock().unwrap();
-        if !matches!(core.session.phase, Phase::Idle | Phase::Verifying) {
-            return Err("正在更新车辆，请稍后重试".to_string());
-        }
-        core.session.account().cloned()
-    };
-    let Some(account) = account else {
+    let phase = state.core.lock().unwrap().session.phase;
+    if !matches!(phase, Phase::Idle | Phase::Verifying) {
+        return Err("正在更新车辆，请稍后重试".to_string());
+    }
+    let Some(login) = login_to_poll(state, car.vehicle_id.as_deref()) else {
         return Err("请先登录蔚来账号".to_string());
     };
-    if matches!(account.result, nio_auth::AccountResult::Reauth) {
-        return Err("请先登录蔚来账号".to_string());
-    }
-    let mut login = account.login.clone();
-    if car.vehicle_id.is_some() {
-        login.vehicle_id = car.vehicle_id.clone();
-    }
     let vehicle_id = login
         .vehicle_id
         .clone()
@@ -245,7 +258,8 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
 
     let db_dir = config.data_dir.join("data");
     let store = Store::open_data_dir(&db_dir).map_err(|e| e.to_string())?;
-    let env_file = env_file_path(config, &login.profile);
+    let settings = crate::accounts::settings_profile(state, &login.profile);
+    let env_file = env_file_path(config, &settings);
     let file_env = crate::vehicle_alerts::read_env_file(&env_file);
     let lookup = |key: &str| {
         file_env
@@ -301,9 +315,11 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     alert_options
         .desktop_notify_file
         .get_or_insert_with(|| db_dir.join(nio_api::NOTICES_FILE));
-    if login.cars.len() > 1 {
-        let named = login.cars.iter().find(|car| car.id == vehicle_id);
-        alert_options.car = named.map(|car| car.name.clone());
+    alert_options.key = Some(nio_auth::vehicle_key(&login.profile, &vehicle_id));
+    let garage = state.core.lock().unwrap().session.garage();
+    if garage.len() > 1 {
+        let named = garage.into_iter().find(|(_, car)| car.id == vehicle_id);
+        alert_options.car = named.map(|(_, car)| car.name);
     }
     crate::vehicle_alerts::evaluate_and_dispatch(
         &alert_dir,
@@ -323,38 +339,26 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     }
 
     {
-        // The pages show this reading for the selected car.
+        let reading = serde_json::json!({
+            "status": "ok",
+            "at": now,
+            "source": source,
+            "stale": false,
+            "cars": login.cars.len(),
+            "reading": persisted.reading,
+        });
         let mut core = state.core.lock().unwrap();
-        let selected = core.session.account().map(|a| a.login.vehicle_id.clone());
-        if selected == Some(login.vehicle_id.clone()) {
-            core.session.verification = Some(serde_json::json!({
-                "status": "ok",
-                "at": now,
-                "source": source,
-                "stale": false,
-                "cars": login.cars.len(),
-                "reading": persisted.reading,
-            }));
-        }
+        core.session
+            .set_reading(&login.profile, &vehicle_id, reading);
     }
-    let renewed = machine
-        .current()
-        .is_some_and(|current| current.token != login.token);
-    if renewed {
-        let mut next_login = machine.current().cloned().expect("checked above");
-        let mut core = state.core.lock().unwrap();
-        if let Some(mut next_account) = core.session.account().cloned() {
-            if next_account.login.profile == next_login.profile {
-                next_login.vehicle_id = next_account.login.vehicle_id.take();
-                next_account.login = next_login;
-                let _ = core.session.persist(Some(next_account));
-                core.session.notice.clear();
-            }
-        }
+    let renewed = machine.current().filter(|now| now.token != login.token);
+    let renewed = renewed.cloned();
+    if let Some(next) = renewed.clone() {
+        keep_renewed(state, &login, next);
     }
     let outcome = PollOutcome {
         snapshot: persisted.snapshot,
-        renewed,
+        renewed: renewed.is_some(),
         source,
         status_refused,
     };
@@ -508,7 +512,7 @@ impl CarPace {
     }
 }
 
-/// Records the cars of the account that are not selected, at the same pace as the selected one.
+/// Records the cars of all accounts except the one shown first, at the same pace as that one.
 /// Runs only while drive tracking is on.
 async fn run_other_cars_scheduler(
     config: DaemonConfig,
@@ -521,39 +525,37 @@ async fn run_other_cars_scheduler(
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        let login = {
-            let core = state.core.lock().unwrap();
-            let idle = core.session.phase == Phase::Idle && core.session.has_active_account();
-            let account = core.session.account().filter(|_| idle);
-            account.map(|account| account.login.clone())
-        };
-        let Some(login) = login else {
+        let Some(logins) = Logins::idle(&state) else {
             continue;
         };
-        let env = crate::change::job_env(&env_file_path(&config, &login.profile));
+        let env = crate::change::job_env(&env_file_path(&config, &logins.settings));
         if !nio_fetch::poll::drive_tracking_enabled(&env) {
             continue;
         }
-        for car in &login.cars {
-            if login.vehicle_id.as_ref() == Some(&car.id)
-                || nio_fetch::poll::car_paused(&env, &car.id)
-            {
+        let shown = logins.shown.vehicle_id.as_ref();
+        let mut cars = Vec::new();
+        for login in &logins.all {
+            for car in &login.cars {
+                cars.push((login.profile.clone(), car.id.clone()));
+            }
+        }
+        for (profile, id) in cars {
+            if shown == Some(&id) || nio_fetch::poll::car_paused(&env, &id) {
                 continue;
             }
             let data_dir = crate::vehicle_extra::resolve_extra_data_dir(
                 &config.data_dir.join("data"),
-                &login.profile,
-                Some(&car.id),
+                &profile,
+                Some(&id),
             );
-            let key = (login.profile.clone(), car.id.clone());
-            let pace = paces.entry(key).or_default();
+            let pace = paces.entry((profile, id.clone())).or_default();
             let now = now_ms();
             let plan = pace.plan(env.clone(), &data_dir, now);
             if now < plan.next_at {
                 continue;
             }
             let poll = CarPoll {
-                vehicle_id: Some(car.id.clone()),
+                vehicle_id: Some(id),
                 log_success: plan.log_success,
                 try_status: plan.try_status,
             };
@@ -571,20 +573,10 @@ async fn refresh_extras<T: Transport, R: Renewer>(
     renewer: &mut R,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
-    let account = {
-        let core = state.core.lock().unwrap();
-        if core.session.phase != Phase::Idle {
-            return Err("正在更新车辆，请稍后重试".to_string());
-        }
-        core.session.account().cloned()
+    let Some(logins) = Logins::idle(state) else {
+        return Err("没有登录，或正在更新车辆".to_string());
     };
-    let Some(account) = account else {
-        return Err("请先登录蔚来账号".to_string());
-    };
-    if matches!(account.result, nio_auth::AccountResult::Reauth) {
-        return Err("请先登录蔚来账号".to_string());
-    }
-    let login = account.login.clone();
+    let login = logins.shown;
     let vehicle_id = login
         .vehicle_id
         .clone()
@@ -597,7 +589,7 @@ async fn refresh_extras<T: Transport, R: Renewer>(
         transport,
         now_ms: now,
     };
-    let env_file = env_file_path(config, &login.profile);
+    let env_file = env_file_path(config, &logins.settings);
     let file_env = crate::vehicle_alerts::read_env_file(&env_file);
     let lookup = |key: &str| {
         file_env
@@ -644,19 +636,9 @@ async fn refresh_extras<T: Transport, R: Renewer>(
         .await;
     }
     drop(extra_guard);
-    if machine
-        .current()
-        .is_some_and(|current| current.token != login.token)
-    {
-        let next_login = machine.current().cloned().expect("checked above");
-        let mut core = state.core.lock().unwrap();
-        if let Some(mut next_account) = core.session.account().cloned() {
-            if next_account.login.profile == next_login.profile {
-                next_account.login = next_login;
-                let _ = core.session.persist(Some(next_account));
-                core.session.notice.clear();
-            }
-        }
+    let renewed = machine.current().filter(|now| now.token != login.token);
+    if let Some(next) = renewed.cloned() {
+        keep_renewed(state, &login, next);
     }
     Ok(())
 }
@@ -673,12 +655,14 @@ impl Drop for SchedulerActiveGuard {
     }
 }
 
-/// Change-order polling loop: runs concurrently with the vehicle loop and honours
-/// `triggers().change` wake-ups. Cadence mirrors `getChangePollIntervalSec`, and a restart
-/// waits out the remaining interval from `last-fetch-change.json`.
+const CHANGE_RETRY_SEC: i64 = 6 * 60 * 60;
+
+/// Change-order polling loop: runs concurrently with the vehicle loop, one account after another,
+/// and honours `triggers().change` wake-ups. Cadence mirrors `getChangePollIntervalSec`, and a
+/// restart waits out the remaining interval from `last-fetch-change.json`.
 async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
-    let mut identity: Option<String> = None;
-    let mut last_started_at: Option<i64> = None;
+    // When the orders of each account and car were last asked for.
+    let mut started: BTreeMap<String, i64> = BTreeMap::new();
     let mut pause = triggers().pause();
     loop {
         if cancel.load(Ordering::Relaxed) {
@@ -694,79 +678,110 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
         if flags.change_running.load(Ordering::SeqCst) {
             continue;
         }
-        let triggered = flags.change.swap(false, Ordering::SeqCst);
-        let account = {
-            let core = state.core.lock().unwrap();
-            if core.session.phase == Phase::Idle && core.session.has_active_account() {
-                core.session.account().map(|a| {
-                    (
-                        a.login.profile.clone(),
-                        a.login.vehicle_id.clone(),
-                        a.login.clone(),
-                    )
-                })
-            } else {
-                None
-            }
-        };
-        let missing = match &account {
+        let mut triggered = flags.change.swap(false, Ordering::SeqCst);
+        let pending = flags.change_pending.lock().unwrap().pop_front();
+        if !flags.change_pending.lock().unwrap().is_empty() {
+            flags.change.store(true, Ordering::SeqCst);
+        }
+        triggered |= pending.is_some();
+        let seq = pending.as_ref().map_or(0, |pending| pending.seq);
+        let wanted = pending.and_then(|pending| pending.account);
+        let logins = Logins::idle(&state);
+        let missing = match &logins {
             None => "请先登录蔚来账号",
             Some(_) => "请先选择车辆",
         };
-        let account = account.filter(|(_, vehicle, _)| !no_car_chosen(&config, vehicle.as_deref()));
-        let Some((profile, login_vehicle, login)) = account else {
-            identity = None;
-            last_started_at = None;
+        let shown = logins.as_ref().map(|logins| logins.shown.account_key());
+        let env = logins
+            .as_ref()
+            .map(|logins| crate::change::job_env(&env_file_path(&config, &logins.settings)));
+        let mut logins = logins.map(|logins| logins.all).unwrap_or_default();
+        logins.retain(|login| !no_car_chosen(&config, login.vehicle_id.as_deref()));
+        // One person can have several brands under one profile: the shown one comes first.
+        logins.sort_by_key(|login| Some(login.account_key()) != shown);
+        let wanted = wanted.or_else(|| Some(logins.first()?.account_key()));
+        let wanted = wanted.filter(|_| triggered);
+        if !logins
+            .iter()
+            .any(|login| Some(login.account_key()) == shown)
+        {
             set_schedule(&flags.change_schedule, SlotSchedule::default());
-            if triggered {
-                if let Ok(mut error) = flags.change_error.lock() {
-                    *error = Some(missing.to_string());
-                }
-                let seq = flags.change_request_seq.load(Ordering::SeqCst);
-                flags.change_done_seq.fetch_max(seq, Ordering::SeqCst);
+        }
+        if triggered
+            && !logins
+                .iter()
+                .any(|login| Some(login.account_key()) == wanted)
+        {
+            if let Ok(mut error) = flags.change_error.lock() {
+                *error = Some(missing.to_string());
             }
+            flags.change_done_seq.fetch_max(seq, Ordering::SeqCst);
+        }
+        let Some(env) = env else {
+            started.clear();
             continue;
         };
-        let vehicle_id = login_vehicle.unwrap_or_else(|| config.vehicle_id.clone());
-        let id = format!("{profile}\u{0}{vehicle_id}");
-        if identity.as_deref() != Some(id.as_str()) {
-            identity = Some(id);
-            last_started_at = None;
-        }
-        let db_dir = config.data_dir.join("data");
-        let files_dir =
-            crate::vehicle_extra::resolve_extra_data_dir(&db_dir, &profile, Some(&vehicle_id));
-        let env = crate::change::job_env(&env_file_path(&config, &profile));
-        let now = now_ms();
         let interval = nio_fetch::poll::change_poll_interval_sec(&env) as i64;
-        let schedule_at = |next_at: i64| SlotSchedule {
-            next_at: Some(next_at),
-            interval_sec: Some(interval),
-            detail: None,
-        };
         let configured = crate::change::change_configured(&env, true);
-        let next_at = last_success(&files_dir, "last-fetch-change.json")
-            .max(last_started_at)
-            .map_or(now, |at| at + interval * 1000);
-        if !triggered && (!configured || now < next_at) {
-            let schedule = if configured {
+        let db_dir = config.data_dir.join("data");
+        let now = now_ms();
+        let mut due: Option<(bool, String, SavedLogin, String, PathBuf)> = None;
+        for login in logins {
+            let vehicle_id = login.vehicle_id.clone();
+            let vehicle_id = vehicle_id.unwrap_or_else(|| config.vehicle_id.clone());
+            let id = format!("{}\u{0}{vehicle_id}", login.account_key());
+            let files_dir = crate::vehicle_extra::resolve_extra_data_dir(
+                &db_dir,
+                &login.profile,
+                Some(&vehicle_id),
+            );
+            // After a failure it does not take a whole day until the next try.
+            let retry = interval.min(CHANGE_RETRY_SEC);
+            let done = last_success(&files_dir, "last-fetch-change.json");
+            let next_at = done.map(|at| at + interval * 1000);
+            let tried = started.get(&id).map(|at| at + retry * 1000);
+            let next_at = next_at.max(tried).unwrap_or(now);
+            let asked = Some(login.account_key()) == wanted;
+            let start = asked || (configured && now >= next_at);
+            if configured && !start {
                 pause.look_at(next_at);
-                schedule_at(next_at)
-            } else {
-                SlotSchedule::default()
-            };
-            set_schedule(&flags.change_schedule, schedule);
-            continue;
+            }
+            if Some(login.account_key()) == shown {
+                let next_at = if start {
+                    now + interval * 1000
+                } else {
+                    next_at
+                };
+                let schedule = SlotSchedule {
+                    next_at: Some(next_at),
+                    interval_sec: Some(interval),
+                    detail: None,
+                };
+                let schedule = match configured || start {
+                    true => schedule,
+                    false => SlotSchedule::default(),
+                };
+                set_schedule(&flags.change_schedule, schedule);
+            }
+            // What someone waits for goes first, the rest at the next look.
+            if start && (due.is_none() || asked) {
+                let first = !matches!(&due, Some((true, ..)));
+                if first {
+                    due = Some((asked, id, login, vehicle_id, files_dir));
+                }
+            }
         }
-        set_schedule(&flags.change_schedule, schedule_at(now + interval * 1000));
-        last_started_at = Some(now);
+        let Some((asked, id, login, vehicle_id, files_dir)) = due else {
+            continue;
+        };
+        started.insert(id, now);
         flags.change_running.store(true, Ordering::SeqCst);
         let mut job = crate::change::ChangeJob::new(
             db_dir,
             files_dir,
             env,
             Some(crate::change::ChangeAccount {
-                profile,
+                profile: login.profile.clone(),
                 vehicle_id,
             }),
             now,
@@ -776,11 +791,12 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
             crate::change::post_fetch_log(&job.files_dir, "info", "换电 · 开始拉取…");
             let result = crate::change::run_change_once(job).await;
             let flags = crate::workspace::triggers();
-            if let Ok(mut error) = flags.change_error.lock() {
-                *error = result.as_ref().err().map(|err| err.message.clone());
+            if asked {
+                if let Ok(mut error) = flags.change_error.lock() {
+                    *error = result.as_ref().err().map(|err| err.message.clone());
+                }
+                flags.change_done_seq.fetch_max(seq, Ordering::SeqCst);
             }
-            let seq = flags.change_request_seq.load(Ordering::SeqCst);
-            flags.change_done_seq.fetch_max(seq, Ordering::SeqCst);
             flags.change_running.store(false, Ordering::SeqCst);
             flags.wake();
         });
@@ -795,8 +811,7 @@ async fn run_checkin_scheduler(
     state: Arc<AppState>,
     cancel: Arc<AtomicBool>,
 ) {
-    let mut identity: Option<String> = None;
-    let mut last_run_at: Option<i64> = None;
+    let mut last_runs = LastRuns::new();
     let mut pause = triggers().pause();
     loop {
         if cancel.load(Ordering::Relaxed) {
@@ -806,9 +821,61 @@ async fn run_checkin_scheduler(
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        checkin_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        checkin_scheduler_tick(&config, &state, &mut last_runs).await;
         let next = triggers().checkin_schedule.lock().unwrap().next_at;
         pause.look_at(next.unwrap_or(i64::MAX));
+    }
+}
+
+/// When each account last ran, by profile; `ENV_ACCOUNT` is the one from the environment.
+type LastRuns = BTreeMap<String, i64>;
+const ENV_ACCOUNT: &str = "env";
+
+/// The account a job runs for: a NIO login, or the token from the environment.
+struct JobAccount {
+    id: String,
+    /// Its name among several.
+    title: Option<String>,
+    login: Option<SavedLogin>,
+    env: BTreeMap<String, String>,
+}
+
+/// Every account that can check in and collect benefits, the shown one first. Without any login the
+/// token from the environment counts as one. Empty while someone signs in, and without a NIO login.
+fn job_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
+    let Some(logins) = Logins::idle(state) else {
+        let signed_in = state.core.lock().unwrap().session.has_active_account();
+        let settings = crate::accounts::settings_profile(state, &config.profile);
+        let env = || crate::change::job_env(&env_file_path(config, &settings));
+        let account = (!signed_in).then(|| JobAccount {
+            id: ENV_ACCOUNT.to_string(),
+            title: None,
+            login: None,
+            env: env(),
+        });
+        return account.into_iter().collect();
+    };
+    let titles = state.core.lock().unwrap().session.nio_accounts(None);
+    let title = |login: &SavedLogin| {
+        let mut titles = titles.iter().filter(|_| titles.len() > 1);
+        let own = titles.find(|(profile, _, _)| *profile == login.profile);
+        own.map(|(_, _, title)| title.clone())
+    };
+    let account = |login: SavedLogin| JobAccount {
+        id: login.profile.clone(),
+        title: title(&login),
+        env: account_env(config, &logins.settings, &login.profile),
+        login: Some(login),
+    };
+    logins.nio().into_iter().map(account).collect()
+}
+
+impl JobAccount {
+    fn dirs(&self, db_dir: &Path) -> (PathBuf, PathBuf) {
+        match &self.login {
+            Some(login) => account_dirs(db_dir, &login.profile, login.vehicle_id.as_deref()),
+            None => (db_dir.to_path_buf(), db_dir.to_path_buf()),
+        }
     }
 }
 
@@ -828,133 +895,98 @@ pub(crate) fn account_dirs(
 }
 
 /// One scheduler tick: consumes at most one queued trigger (or runs the scheduled daily
-/// checkin when due) and spawns the run. Extracted so tests can drive it deterministically.
+/// checkin of one account when due) and spawns the run. Extracted so tests can drive it
+/// deterministically.
 async fn checkin_scheduler_tick(
     config: &DaemonConfig,
     state: &Arc<AppState>,
-    identity: &mut Option<String>,
-    last_run_at: &mut Option<i64>,
+    last_runs: &mut LastRuns,
 ) {
     let db_dir = config.data_dir.join("data");
-    {
-        let flags = crate::workspace::triggers();
-        if flags.checkin_running.load(Ordering::SeqCst) {
-            return;
+    let flags = crate::workspace::triggers();
+    if flags.checkin_running.load(Ordering::SeqCst) {
+        return;
+    }
+    let pending = flags
+        .checkin_pending
+        .lock()
+        .ok()
+        .and_then(|mut queue| queue.pop_front());
+    if pending.is_some() {
+        flags.checkin.store(false, Ordering::SeqCst);
+    }
+    let accounts = job_accounts(config, state);
+    let now = now_ms();
+    let mut next_at: Option<i64> = None;
+    let mut schedule = SlotSchedule::default();
+    let mut due = None;
+    for (place, account) in accounts.into_iter().enumerate() {
+        if !crate::checkin::has_checkin_login(&account.env, account.login.is_some()) {
+            continue;
         }
-        let pending = flags
-            .checkin_pending
-            .lock()
-            .ok()
-            .and_then(|mut queue| queue.pop_front());
-        let triggered = pending.is_some();
-        if triggered {
-            flags.checkin.store(false, Ordering::SeqCst);
+        let last = last_runs.get(&account.id).copied();
+        let (account_dir, _) = account.dirs(&db_dir);
+        let own = crate::checkin::checkin_schedule(&account_dir, now, last, &account.env);
+        next_at = next_at.into_iter().chain(own.next_at).min();
+        if place == 0 {
+            schedule = own;
         }
-        let account = {
-            let core = state.core.lock().unwrap();
-            if core.session.phase == Phase::Idle && core.session.has_active_account() {
-                core.session.account().map(|a| {
-                    (
-                        a.login.profile.clone(),
-                        a.login.vehicle_id.clone(),
-                        a.login.clone(),
-                    )
-                })
-            } else {
-                None
+        let rested = last.is_none_or(|at| now - at >= crate::checkin::CHECKIN_RETRY_COOLDOWN_MS);
+        let wanted = match &pending {
+            Some(pending) => pending.account.as_ref().is_none_or(|id| *id == account.id),
+            None => {
+                rested && crate::checkin::should_run_checkin_now(&account_dir, now, &account.env)
             }
         };
-        let env_profile = account
-            .as_ref()
-            .map(|(profile, _, _)| profile.clone())
-            .unwrap_or_else(|| config.profile.clone());
-        let env = crate::change::job_env(&env_file_path(config, &env_profile));
-        let (account_dir, data_dir) = match account.as_ref() {
-            Some((profile, vehicle_id, _)) => account_dirs(&db_dir, profile, vehicle_id.as_deref()),
-            None => (db_dir.clone(), db_dir.clone()),
-        };
-        let active_session = account.is_some();
-        let id = match account.as_ref() {
-            Some((profile, vehicle_id, _)) => {
-                format!("{profile}\u{0}{}", vehicle_id.as_deref().unwrap_or(""))
-            }
-            None => "env".to_string(),
-        };
-        if identity.as_deref() != Some(id.as_str()) {
-            *identity = Some(id);
-            *last_run_at = None;
+        if wanted && due.is_none() {
+            due = Some(account);
         }
-        let now = now_ms();
-        let has_login = crate::checkin::has_checkin_login(&env, active_session);
-        let due = if triggered {
-            true
-        } else if !has_login {
-            false
-        } else {
-            let retry_floor =
-                last_run_at.is_none_or(|at| now - at >= crate::checkin::CHECKIN_RETRY_COOLDOWN_MS);
-            retry_floor && crate::checkin::should_run_checkin_now(&account_dir, now, &env)
-        };
-        let schedule = if has_login {
-            crate::checkin::checkin_schedule(&account_dir, now, *last_run_at, &env)
-        } else {
-            SlotSchedule::default()
-        };
-        set_schedule(&flags.checkin_schedule, schedule);
-        if !due {
-            return;
-        }
-        if triggered && !has_login {
+    }
+    // The page shows the plan of the first account; the scheduler looks when any is due.
+    schedule.next_at = next_at;
+    set_schedule(&flags.checkin_schedule, schedule);
+    let Some(account) = due else {
+        if let Some(pending) = pending {
             if let Ok(mut error) = flags.checkin_error.lock() {
                 *error = Some("请先登录蔚来账号或配置签到 Token".to_string());
             }
-            if let Some(pending) = pending {
-                flags
-                    .checkin_done_seq
-                    .fetch_max(pending.seq, Ordering::SeqCst);
-            }
-            return;
+            let done = &flags.checkin_done_seq;
+            done.fetch_max(pending.seq, Ordering::SeqCst);
         }
-        *last_run_at = Some(now);
-        let submit = if let Some(pending) = pending {
-            pending.submit
+        return;
+    };
+    last_runs.insert(account.id.clone(), now);
+    let triggered = pending.is_some();
+    let submit = match &pending {
+        Some(pending) => pending.submit,
+        None => crate::checkin::checkin_auto_enabled(&account.env),
+    };
+    let run_seq = pending.map(|pending| pending.seq);
+    flags.checkin_running.store(true, Ordering::SeqCst);
+    let (account_dir, data_dir) = account.dirs(&db_dir);
+    let profile = account.login.as_ref().map(|login| login.profile.clone());
+    let env = account.env;
+    let mut job = crate::checkin::CheckinJob::new(account_dir, data_dir, db_dir, env, profile, now);
+    job.login = account.login;
+    job.account = account.title;
+    job.submit = submit;
+    tokio::spawn(async move {
+        let result = if triggered {
+            crate::checkin::run_checkin_force(job, submit).await
         } else {
-            crate::checkin::checkin_auto_enabled(&env)
+            let _ = crate::checkin::run_checkin_if_due(job).await;
+            Ok(crate::checkin::CheckinOutcome::default())
         };
-        let run_seq = pending.map(|pending| pending.seq);
-        flags.checkin_running.store(true, Ordering::SeqCst);
-        let (profile, login) = match account {
-            Some((profile, _, login)) => (Some(profile), Some(login)),
-            None => (None, None),
-        };
-        let mut job = crate::checkin::CheckinJob::new(
-            account_dir,
-            data_dir,
-            db_dir.clone(),
-            env,
-            profile,
-            now,
-        );
-        job.login = login;
-        job.submit = submit;
-        tokio::spawn(async move {
-            let result = if triggered {
-                crate::checkin::run_checkin_force(job, submit).await
-            } else {
-                let _ = crate::checkin::run_checkin_if_due(job).await;
-                Ok(crate::checkin::CheckinOutcome::default())
-            };
-            let flags = crate::workspace::triggers();
-            if let Ok(mut error) = flags.checkin_error.lock() {
-                *error = result.as_ref().err().map(|err| err.message.clone());
-            }
-            flags.checkin_running.store(false, Ordering::SeqCst);
-            flags.wake();
-            if let Some(seq) = run_seq {
-                flags.checkin_done_seq.fetch_max(seq, Ordering::SeqCst);
-            }
-        });
-    }
+        let flags = crate::workspace::triggers();
+        if let Ok(mut error) = flags.checkin_error.lock() {
+            *error = result.as_ref().err().map(|err| err.message.clone());
+        }
+        flags.checkin_running.store(false, Ordering::SeqCst);
+        flags.wake();
+        if let Some(seq) = run_seq {
+            flags.checkin_done_seq.fetch_max(seq, Ordering::SeqCst);
+        }
+    });
 }
 
 /// Welfare loop: runs concurrently with the vehicle/change/checkin loops, honours
@@ -965,8 +997,7 @@ async fn run_welfare_scheduler(
     state: Arc<AppState>,
     cancel: Arc<AtomicBool>,
 ) {
-    let mut identity: Option<String> = None;
-    let mut last_run_at: Option<i64> = None;
+    let mut last_runs = LastRuns::new();
     let mut pause = triggers().pause();
     loop {
         if cancel.load(Ordering::Relaxed) {
@@ -976,141 +1007,97 @@ async fn run_welfare_scheduler(
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        welfare_scheduler_tick(&config, &state, &mut last_runs).await;
         pause.look_at(triggers().welfare_next_at.load(Ordering::SeqCst));
     }
 }
 
 /// One welfare scheduler tick: consumes at most one queued trigger (or runs the scheduled
-/// snapshot when the interval elapsed) and spawns the run.
+/// snapshot of one account when its interval elapsed) and spawns the run.
 async fn welfare_scheduler_tick(
     config: &DaemonConfig,
     state: &Arc<AppState>,
-    identity: &mut Option<String>,
-    last_run_at: &mut Option<i64>,
+    last_runs: &mut LastRuns,
 ) {
+    const INTERVAL_MS: i64 = crate::welfare::WELFARE_INTERVAL_MS;
     let db_dir = config.data_dir.join("data");
-    {
-        let flags = crate::workspace::triggers();
-        if flags.welfare_running.load(Ordering::SeqCst) {
-            return;
-        }
-        let pending = flags
-            .welfare_pending
-            .lock()
-            .ok()
-            .and_then(|mut queue| queue.pop_front());
-        let triggered = pending.is_some();
-        if triggered {
-            flags.welfare.store(false, Ordering::SeqCst);
-        }
-        let account = {
-            let core = state.core.lock().unwrap();
-            if core.session.phase == Phase::Idle && core.session.has_active_account() {
-                core.session.account().map(|a| {
-                    (
-                        a.login.profile.clone(),
-                        a.login.vehicle_id.clone(),
-                        a.login.clone(),
-                    )
-                })
-            } else {
-                None
-            }
-        };
-        let env_profile = account
-            .as_ref()
-            .map(|(profile, _, _)| profile.clone())
-            .unwrap_or_else(|| config.profile.clone());
-        let env = crate::change::job_env(&env_file_path(config, &env_profile));
-        let (account_dir, data_dir) = match account.as_ref() {
-            Some((profile, vehicle_id, _)) => account_dirs(&db_dir, profile, vehicle_id.as_deref()),
-            None => (db_dir.clone(), db_dir.clone()),
-        };
-        let active_session = account.is_some();
-        // welfare.json is account-scoped: switching vehicles must not reset the schedule.
-        let id = match account.as_ref() {
-            Some((profile, _, _)) => profile.clone(),
-            None => "env".to_string(),
-        };
-        if identity.as_deref() != Some(id.as_str()) {
-            *identity = Some(id);
-            *last_run_at = None;
-        }
-        let now = now_ms();
-        let has_login = crate::welfare::has_welfare_login(&env, active_session);
-        if let Ok(mut detail) = flags.welfare_schedule_detail.lock() {
-            *detail = Some(if has_login {
-                crate::welfare::welfare_schedule_detail(&env)
-            } else {
-                "登录后自动检查签到与福利任务".to_string()
-            });
-        }
-        let next_at = (*last_run_at).unwrap_or(now) + crate::welfare::WELFARE_INTERVAL_MS;
-        flags.welfare_next_at.store(next_at, Ordering::SeqCst);
-        let due = if triggered {
-            true
-        } else if !has_login {
-            false
-        } else {
-            last_run_at.is_none_or(|at| now - at >= crate::welfare::WELFARE_INTERVAL_MS)
-        };
-        if !due {
-            return;
-        }
-        if triggered && !has_login {
+    let flags = crate::workspace::triggers();
+    if flags.welfare_running.load(Ordering::SeqCst) {
+        return;
+    }
+    let pending = flags
+        .welfare_pending
+        .lock()
+        .ok()
+        .and_then(|mut queue| queue.pop_front());
+    if pending.is_some() {
+        flags.welfare.store(false, Ordering::SeqCst);
+    }
+    let mut accounts = job_accounts(config, state);
+    accounts
+        .retain(|account| crate::welfare::has_welfare_login(&account.env, account.login.is_some()));
+    let now = now_ms();
+    if let Ok(mut detail) = flags.welfare_schedule_detail.lock() {
+        *detail = Some(match accounts.first() {
+            Some(account) => crate::welfare::welfare_schedule_detail(&account.env),
+            None => "登录后自动检查签到与福利任务".to_string(),
+        });
+    }
+    let last = |account: &JobAccount| last_runs.get(&account.id).copied();
+    let next_at = accounts
+        .iter()
+        .map(|account| last(account).unwrap_or(now))
+        .min();
+    let next_at = next_at.unwrap_or(now) + INTERVAL_MS;
+    flags.welfare_next_at.store(next_at, Ordering::SeqCst);
+    let due = accounts.into_iter().find(|account| match &pending {
+        Some(pending) => pending.account.as_ref().is_none_or(|id| *id == account.id),
+        None => last(account).is_none_or(|at| now - at >= INTERVAL_MS),
+    });
+    let Some(account) = due else {
+        if let Some(pending) = pending {
             if let Ok(mut error) = flags.welfare_error.lock() {
                 *error = Some("请先登录蔚来账号或配置签到 Token".to_string());
             }
-            if let Some(pending) = pending {
-                flags
-                    .welfare_done_seq
-                    .fetch_max(pending.seq, Ordering::SeqCst);
-            }
-            return;
+            let done = &flags.welfare_done_seq;
+            done.fetch_max(pending.seq, Ordering::SeqCst);
         }
-        *last_run_at = Some(now);
-        let run_seq = pending.map(|pending| pending.seq);
-        flags.welfare_running.store(true, Ordering::SeqCst);
-        let (profile, login) = match account {
-            Some((profile, _, login)) => (Some(profile), Some(login)),
-            None => (None, None),
-        };
-        let mut job = crate::welfare::WelfareJob::new(
-            account_dir,
-            data_dir,
-            db_dir.clone(),
-            env,
-            profile,
-            now,
-        );
-        job.login = login;
-        tokio::spawn(async move {
-            let log_dir = job.data_dir.clone();
-            let result = crate::welfare::run_welfare_once(job).await;
-            if let Err(err) = &result {
-                crate::welfare::post_welfare_fetch_log(
-                    &log_dir,
-                    "error",
-                    &format!("福利检查失败：{err}"),
-                    Some(&serde_json::json!({
-                        "kind": "welfare",
-                        "result": "error",
-                        "reason": err,
-                    })),
-                );
-            }
-            let flags = crate::workspace::triggers();
-            if let Ok(mut error) = flags.welfare_error.lock() {
-                *error = result.as_ref().err().cloned();
-            }
-            flags.welfare_running.store(false, Ordering::SeqCst);
-            flags.wake();
-            if let Some(seq) = run_seq {
-                flags.welfare_done_seq.fetch_max(seq, Ordering::SeqCst);
-            }
-        });
-    }
+        return;
+    };
+    last_runs.insert(account.id.clone(), now);
+    let run_seq = pending.map(|pending| pending.seq);
+    flags.welfare_running.store(true, Ordering::SeqCst);
+    let (account_dir, data_dir) = account.dirs(&db_dir);
+    let profile = account.login.as_ref().map(|login| login.profile.clone());
+    let env = account.env;
+    let mut job = crate::welfare::WelfareJob::new(account_dir, data_dir, db_dir, env, profile, now);
+    job.login = account.login;
+    job.account = account.title;
+    tokio::spawn(async move {
+        let log_dir = job.data_dir.clone();
+        let result = crate::welfare::run_welfare_once(job).await;
+        if let Err(err) = &result {
+            crate::welfare::post_welfare_fetch_log(
+                &log_dir,
+                "error",
+                &format!("福利检查失败：{err}"),
+                Some(&serde_json::json!({
+                    "kind": "welfare",
+                    "result": "error",
+                    "reason": err,
+                })),
+            );
+        }
+        let flags = crate::workspace::triggers();
+        if let Ok(mut error) = flags.welfare_error.lock() {
+            *error = result.as_ref().err().cloned();
+        }
+        flags.welfare_running.store(false, Ordering::SeqCst);
+        flags.wake();
+        if let Some(seq) = run_seq {
+            flags.welfare_done_seq.fetch_max(seq, Ordering::SeqCst);
+        }
+    });
 }
 
 struct StockWatchStopGuard;
@@ -1165,20 +1152,14 @@ async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>
         return;
     }
     let db_dir = config.data_dir.join("data");
-    let account = {
+    // The same data that the page about stock asks for.
+    let account = Logins::idle(state).map(|logins| {
         let core = state.core.lock().unwrap();
-        if core.session.phase == Phase::Idle && core.session.has_active_account() {
-            core.session
-                .account()
-                .map(|a| (a.login.profile.clone(), a.login.vehicle_id.clone()))
-        } else {
-            None
-        }
-    };
-    let env_profile = account
-        .as_ref()
-        .map(|(profile, _)| profile.clone())
-        .unwrap_or_else(|| config.profile.clone());
+        let login = core.session.nio_login(&logins.shown);
+        let login = login.unwrap_or(logins.shown);
+        (login.profile, login.vehicle_id)
+    });
+    let env_profile = crate::accounts::settings_profile(state, &config.profile);
     let env_file = env_file_path(config, &env_profile);
     let env = crate::change::job_env(&env_file);
     let data_dir = match account.as_ref() {
@@ -1253,63 +1234,60 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
     const BROKE_OFF_MS: i64 = 60_000;
     let mut pause = triggers().pause();
     let slow = Arc::new(AtomicUsize::new(0));
-    let mut known = None;
-    let mut next_at = 0;
+    // The cars of each account and when to read them again.
+    let mut rounds: BTreeMap<String, (Vec<String>, i64)> = BTreeMap::new();
     loop {
         pause.rest().await;
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        let account = {
-            let core = state.core.lock().unwrap();
-            let account = core.session.account();
-            account
-                .filter(|_| core.session.phase == Phase::Idle)
-                .map(|account| {
-                    let cars = account.login.cars.iter().map(|car| car.id.clone());
-                    (account.login.profile.clone(), cars.collect::<Vec<_>>())
+        let Some(logins) = Logins::idle(&state) else {
+            continue;
+        };
+        let env_file = env_file_path(&config, &logins.settings);
+        for login in logins.all {
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
+            let key = login.account_key();
+            let mut cars: Vec<_> = login.cars.iter().map(|car| car.id.clone()).collect();
+            let now = now_ms();
+            if let Some((_, at)) = rounds.get(&key).filter(|(known, _)| *known == cars) {
+                if now < *at {
+                    pause.look_at(*at);
+                    continue;
+                }
+            }
+            let known = cars.clone();
+            let env = crate::change::job_env(&env_file);
+            cars.retain(|car| !nio_fetch::poll::car_paused(&env, car));
+            let terrain = crate::workspace::place_lookups_on(&env_file);
+            let terrain = terrain.then(|| config.data_dir.join("terrain"));
+            let (data_dir, cancel) = (config.data_dir.join("data"), cancel.clone());
+            let slow = slow.clone();
+            let round = tokio::task::spawn_blocking(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .ok()?;
+                rt.block_on(async {
+                    let transport = nio_fetch::ReqwestTransport::new().ok()?;
+                    let store = Store::open_data_dir(&data_dir).ok()?;
+                    let round = crate::nio_trips::read_trips(
+                        &transport, &store, login, &cars, terrain, &slow, &cancel, now,
+                    );
+                    Some(round.await)
                 })
-        };
-        let Some(account) = account else {
-            continue;
-        };
-        let now = now_ms();
-        if now < next_at && known.as_ref() == Some(&account) {
-            continue;
+            });
+            let next_at = now_ms()
+                + match round.await.ok().flatten() {
+                    Some(crate::nio_trips::Next::Now) => 0,
+                    Some(crate::nio_trips::Next::Soon) => BROKE_OFF_MS,
+                    _ => crate::vehicle_extra::EXTRA_INTERVAL_MS,
+                };
+            pause.look_at(next_at);
+            rounds.insert(key, (known, next_at));
         }
-        let Some(login) = usable_login(&state, &account.0) else {
-            continue;
-        };
-        known = Some(account.clone());
-        let (profile, mut cars) = account;
-        let env_file = env_file_path(&config, &profile);
-        let env = crate::change::job_env(&env_file);
-        cars.retain(|car| !nio_fetch::poll::car_paused(&env, car));
-        let terrain = crate::workspace::place_lookups_on(&env_file);
-        let terrain = terrain.then(|| config.data_dir.join("terrain"));
-        let (data_dir, cancel) = (config.data_dir.join("data"), cancel.clone());
-        let slow = slow.clone();
-        let round = tokio::task::spawn_blocking(move || {
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .ok()?;
-            rt.block_on(async {
-                let transport = nio_fetch::ReqwestTransport::new().ok()?;
-                let store = Store::open_data_dir(&data_dir).ok()?;
-                let round = crate::nio_trips::read_trips(
-                    &transport, &store, login, &cars, terrain, &slow, &cancel, now,
-                );
-                Some(round.await)
-            })
-        });
-        next_at = now_ms()
-            + match round.await.ok().flatten() {
-                Some(crate::nio_trips::Next::Now) => 0,
-                Some(crate::nio_trips::Next::Soon) => BROKE_OFF_MS,
-                _ => crate::vehicle_extra::EXTRA_INTERVAL_MS,
-            };
-        pause.look_at(next_at);
     }
 }
 
@@ -1409,26 +1387,64 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             continue;
         }
         let now = now_ms();
-        let (profile, vehicle_id, cars, identity) = {
-            let core = state.core.lock().unwrap();
-            core.session
-                .account()
-                .map(|account| {
-                    let profile = account.login.profile.clone();
-                    let vehicle = account.login.vehicle_id.clone();
-                    let identity = format!("{profile}\u{0}{}", vehicle.as_deref().unwrap_or(""));
-                    let cars = account.login.cars.iter().map(|car| car.id.clone());
-                    (profile, vehicle, cars.collect::<Vec<_>>(), Some(identity))
-                })
-                .unwrap_or_default()
+        let Some(logins) = Logins::of(&state) else {
+            continue;
         };
+        let (profile, vehicle_id) = (
+            logins.shown.profile.clone(),
+            logins.shown.vehicle_id.clone(),
+        );
+        let identity = Some(format!(
+            "{profile}\u{0}{}",
+            vehicle_id.as_deref().unwrap_or("")
+        ));
         if extra_identity != identity {
             extra_identity = identity;
             last_extra_at = None;
             pace = CarPace::default();
         }
+        // Someone looks at another car than the one shown first and asks for a new reading.
+        let mut triggered = triggered;
+        let wanted = std::mem::take(&mut *triggers().vehicle_wanted.lock().unwrap());
+        if triggered && !wanted.is_empty() {
+            triggered = false;
+            let mut failed = None;
+            for id in wanted {
+                if Some(&id) == vehicle_id.as_ref() {
+                    triggered = true;
+                    continue;
+                }
+                let Some(login) = login_to_poll(&state, Some(&id)) else {
+                    continue;
+                };
+                let data_dir = crate::vehicle_extra::resolve_extra_data_dir(
+                    &config.data_dir.join("data"),
+                    &login.profile,
+                    Some(&id),
+                );
+                let car = CarPoll {
+                    vehicle_id: Some(id),
+                    log_success: true,
+                    try_status: true,
+                };
+                triggers().vehicle_running.store(true, Ordering::SeqCst);
+                let mut once = CarPace::default();
+                let outcome = once.poll(&config, &state, car, data_dir, now).await;
+                triggers().vehicle_running.store(false, Ordering::SeqCst);
+                failed = outcome.err().or(failed);
+            }
+            if !triggered {
+                let flags = crate::workspace::triggers();
+                if let Ok(mut error) = flags.vehicle_error.lock() {
+                    *error = failed;
+                }
+                let done = &flags.vehicle_done_seq;
+                done.fetch_max(vehicle_seq, Ordering::SeqCst);
+            }
+        }
         // Re-read config.env each time so changes apply without a restart.
-        let env = crate::change::job_env(&env_file_path(&config, &profile));
+        let env_file = env_file_path(&config, &logins.settings);
+        let env = crate::change::job_env(&env_file);
         let paused = vehicle_id
             .as_deref()
             .is_some_and(|id| nio_fetch::poll::car_paused(&env, id));
@@ -1440,7 +1456,7 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             let state_extra = state.clone();
             let cancel_extra = cancel.clone();
             let running = extra_running.clone();
-            let naming = (profile.clone(), cars.clone());
+            let naming = (logins.all.clone(), env_file.clone());
             tokio::spawn(async move {
                 let _ = tokio::task::spawn_blocking(move || {
                     let Some(rt) = tokio::runtime::Builder::new_current_thread()
@@ -1464,52 +1480,35 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                             )
                             .await;
                         }
-                        let (profile, cars) = naming;
-                        if let Ok(store) = Store::open_data_dir(&config_extra.data_dir.join("data"))
-                        {
+                        let (logins, env_file) = naming;
+                        let store = Store::open_data_dir(&config_extra.data_dir.join("data"));
+                        let Ok(store) = store else {
+                            return;
+                        };
+                        let cancel = &cancel_extra;
+                        crate::fuel_prices::read_fuel_prices(&transport, &store, cancel, now).await;
+                        let lookups = crate::workspace::place_lookups_on(&env_file);
+                        for login in logins {
+                            let profile = login.profile.clone();
+                            let cars = login.cars.iter().map(|car| car.id.clone());
+                            let cars: Vec<_> = cars.collect();
                             crate::releases::name_releases(
-                                &transport,
-                                &store,
-                                &profile,
-                                &cars,
-                                &cancel_extra,
-                                now,
+                                &transport, &store, &profile, &cars, cancel, now,
                             )
                             .await;
-                            crate::fuel_prices::read_fuel_prices(
-                                &transport,
-                                &store,
-                                &cancel_extra,
-                                now,
+                            crate::announcements::find_announcements(
+                                &transport, &store, login, &cars, cancel, now,
                             )
                             .await;
-                            let env_file = env_file_path(&config_extra, &profile);
-                            let lookups = crate::workspace::place_lookups_on(&env_file);
-                            if let Some(login) = usable_login(&state_extra, &profile) {
-                                crate::announcements::find_announcements(
-                                    &transport,
-                                    &store,
-                                    login,
-                                    &cars,
-                                    &cancel_extra,
-                                    now,
-                                )
-                                .await;
-                            }
                             if !lookups {
-                                return;
+                                continue;
                             }
                             crate::workspace::name_next_place(
                                 &store, &env_file, &profile, &cars, now,
                             )
                             .await;
                             crate::stations::locate_stations(
-                                &transport,
-                                &store,
-                                &profile,
-                                &cars,
-                                &cancel_extra,
-                                now,
+                                &transport, &store, &profile, &cars, cancel, now,
                             )
                             .await;
                         }
@@ -1823,11 +1822,11 @@ mod tests {
             .push_back(PendingCheckin {
                 seq: seq1,
                 submit: false,
+                account: None,
             });
         flags.checkin.store(true, Ordering::SeqCst);
-        let mut identity = None;
-        let mut last_run_at = None;
-        checkin_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        let mut last_runs = LastRuns::new();
+        checkin_scheduler_tick(&config, &state, &mut last_runs).await;
         tokio::time::timeout(Duration::from_secs(5), first_seen.notified())
             .await
             .unwrap();
@@ -1841,9 +1840,10 @@ mod tests {
             .push_back(PendingCheckin {
                 seq: seq2,
                 submit: true,
+                account: None,
             });
         flags.checkin.store(true, Ordering::SeqCst);
-        checkin_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        checkin_scheduler_tick(&config, &state, &mut last_runs).await;
         assert!(flags.checkin_running.load(Ordering::SeqCst));
         assert_eq!(flags.checkin_done_seq.load(Ordering::SeqCst), 0);
         assert_eq!(
@@ -1873,7 +1873,7 @@ mod tests {
         );
 
         // The next tick runs the queued trigger; its GET confirms the day.
-        checkin_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        checkin_scheduler_tick(&config, &state, &mut last_runs).await;
         wait_until(|| flags.checkin_done_seq.load(Ordering::SeqCst) >= seq2).await;
         assert_eq!(flags.checkin_done_seq.load(Ordering::SeqCst), seq2);
         assert!(flags.checkin_pending.lock().unwrap().is_empty());
@@ -1918,11 +1918,14 @@ mod tests {
             .checkin_pending
             .lock()
             .unwrap()
-            .push_back(PendingCheckin { seq, submit: false });
+            .push_back(PendingCheckin {
+                seq,
+                submit: false,
+                account: None,
+            });
         flags.checkin.store(true, Ordering::SeqCst);
-        let mut identity = None;
-        let mut last_run_at = None;
-        checkin_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        let mut last_runs = LastRuns::new();
+        checkin_scheduler_tick(&config, &state, &mut last_runs).await;
         assert_eq!(flags.checkin_done_seq.load(Ordering::SeqCst), seq);
         assert_eq!(
             flags.checkin_error.lock().unwrap().as_deref(),
@@ -1960,9 +1963,8 @@ mod tests {
         );
         let trigger = tokio::spawn(crate::checkin::trigger_checkin(job));
         wait_until(|| !flags.checkin_pending.lock().unwrap().is_empty()).await;
-        let mut identity = None;
-        let mut last_run_at = None;
-        checkin_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        let mut last_runs = LastRuns::new();
+        checkin_scheduler_tick(&config, &state, &mut last_runs).await;
         let result = tokio::time::timeout(Duration::from_secs(5), trigger)
             .await
             .unwrap()
@@ -2020,11 +2022,13 @@ mod tests {
             .welfare_pending
             .lock()
             .unwrap()
-            .push_back(PendingWelfare { seq: seq1 });
+            .push_back(PendingWelfare {
+                seq: seq1,
+                account: None,
+            });
         flags.welfare.store(true, Ordering::SeqCst);
-        let mut identity = None;
-        let mut last_run_at = None;
-        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        let mut last_runs = LastRuns::new();
+        welfare_scheduler_tick(&config, &state, &mut last_runs).await;
         tokio::time::timeout(Duration::from_secs(5), first_seen.notified())
             .await
             .unwrap();
@@ -2035,9 +2039,12 @@ mod tests {
             .welfare_pending
             .lock()
             .unwrap()
-            .push_back(PendingWelfare { seq: seq2 });
+            .push_back(PendingWelfare {
+                seq: seq2,
+                account: None,
+            });
         flags.welfare.store(true, Ordering::SeqCst);
-        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        welfare_scheduler_tick(&config, &state, &mut last_runs).await;
         assert!(flags.welfare_running.load(Ordering::SeqCst));
         assert_eq!(flags.welfare_done_seq.load(Ordering::SeqCst), 0);
         assert_eq!(
@@ -2055,7 +2062,7 @@ mod tests {
             Some(seq2)
         );
 
-        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        welfare_scheduler_tick(&config, &state, &mut last_runs).await;
         wait_until(|| flags.welfare_done_seq.load(Ordering::SeqCst) >= seq2).await;
         assert_eq!(flags.welfare_done_seq.load(Ordering::SeqCst), seq2);
         assert!(flags.welfare_pending.lock().unwrap().is_empty());
@@ -2095,11 +2102,10 @@ mod tests {
             .welfare_pending
             .lock()
             .unwrap()
-            .push_back(PendingWelfare { seq });
+            .push_back(PendingWelfare { seq, account: None });
         flags.welfare.store(true, Ordering::SeqCst);
-        let mut identity = None;
-        let mut last_run_at = None;
-        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        let mut last_runs = LastRuns::new();
+        welfare_scheduler_tick(&config, &state, &mut last_runs).await;
         assert_eq!(flags.welfare_done_seq.load(Ordering::SeqCst), seq);
         assert_eq!(
             flags.welfare_error.lock().unwrap().as_deref(),
@@ -2148,9 +2154,8 @@ mod tests {
         );
         let trigger = tokio::spawn(crate::welfare::trigger_welfare(job));
         wait_until(|| !flags.welfare_pending.lock().unwrap().is_empty()).await;
-        let mut identity = None;
-        let mut last_run_at = None;
-        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        let mut last_runs = LastRuns::new();
+        welfare_scheduler_tick(&config, &state, &mut last_runs).await;
         let snapshot = tokio::time::timeout(Duration::from_secs(5), trigger)
             .await
             .unwrap()
@@ -2194,9 +2199,8 @@ mod tests {
         reset_welfare_triggers();
         let flags = triggers();
         let now = now_ms();
-        let mut identity = Some("env".to_string());
-        let mut last_run_at = Some(now);
-        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        let mut last_runs = LastRuns::from([(ENV_ACCOUNT.to_string(), now)]);
+        welfare_scheduler_tick(&config, &state, &mut last_runs).await;
         // Not due yet: no run starts, but the schedule snapshot is published.
         assert!(!flags.welfare_running.load(Ordering::SeqCst));
         assert!(flags.welfare_pending.lock().unwrap().is_empty());
@@ -2211,20 +2215,20 @@ mod tests {
         assert!(requests.lock().unwrap().is_empty());
 
         // Interval elapsed: the scheduled run starts.
-        last_run_at = Some(now - crate::welfare::WELFARE_INTERVAL_MS - 1_000);
-        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        let earlier = now - crate::welfare::WELFARE_INTERVAL_MS - 1_000;
+        last_runs.insert(ENV_ACCOUNT.to_string(), earlier);
+        welfare_scheduler_tick(&config, &state, &mut last_runs).await;
         wait_until(|| requests.lock().unwrap().len() >= 7).await;
         wait_until(|| !flags.welfare_running.load(Ordering::SeqCst)).await;
 
-        // Profile identity change resets the schedule even when it just ran.
-        identity = Some("profile-other".to_string());
-        last_run_at = Some(now_ms());
-        welfare_scheduler_tick(&config, &state, &mut identity, &mut last_run_at).await;
+        // Another account that just ran does not hold this one up.
+        last_runs = LastRuns::from([("profile-other".to_string(), now_ms())]);
+        welfare_scheduler_tick(&config, &state, &mut last_runs).await;
         wait_until(|| requests.lock().unwrap().len() >= 14).await;
         wait_until(|| !flags.welfare_running.load(Ordering::SeqCst)).await;
         server.await.unwrap();
         assert_eq!(requests.lock().unwrap().len(), 14);
-        assert_eq!(identity.as_deref(), Some("env"));
+        assert!(last_runs.contains_key(ENV_ACCOUNT));
 
         // Scheduled ticks without a login neither run nor record an error.
         let nologin_root = test_root("welfare-interval-nologin");
@@ -2235,15 +2239,8 @@ mod tests {
         );
         let nologin_config = test_config(&nologin_root, "default", "default");
         let nologin_state = crate::build_daemon_state(&nologin_config).unwrap();
-        let mut identity = None;
-        let mut last_run_at = None;
-        welfare_scheduler_tick(
-            &nologin_config,
-            &nologin_state,
-            &mut identity,
-            &mut last_run_at,
-        )
-        .await;
+        let mut last_runs = LastRuns::new();
+        welfare_scheduler_tick(&nologin_config, &nologin_state, &mut last_runs).await;
         assert!(!flags.welfare_running.load(Ordering::SeqCst));
         assert!(flags.welfare_error.lock().unwrap().is_none());
         assert_eq!(

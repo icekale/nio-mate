@@ -2,6 +2,7 @@
 //! 10,000 km.
 
 use crate::vehicle_alerts::{dispatch, DispatchOptions};
+use nio_auth::Level;
 use nio_core::{haversine_meters, GeofenceRecord};
 use nio_fetch::VehicleSnapshot;
 use serde::{Deserialize, Serialize};
@@ -107,13 +108,13 @@ pub fn evaluate_and_dispatch(
         return;
     }
     for (title, body) in events {
-        let kind = if title == MILESTONE_TITLE {
-            "milestone"
+        let (kind, level) = if title == MILESTONE_TITLE {
+            ("milestone", Level::Status)
         } else {
-            "place"
+            ("place", Level::All)
         };
         if options.rules.wants(kind) {
-            dispatch(data_dir, title, &body, now, options);
+            dispatch(data_dir, (title, &body, level), now, options);
         }
     }
 }

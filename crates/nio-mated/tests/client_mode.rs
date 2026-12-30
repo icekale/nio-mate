@@ -94,6 +94,7 @@ async fn a_connected_app_shows_the_server_until_it_is_disconnected() {
     // The connection survives a restart; only the token is kept, not the password.
     let saved = std::fs::read_to_string(root.join("mac/server.json")).unwrap();
     assert!(!saved.contains("secret"));
+    assert!(saved.contains("\"car\""), "this Mac keeps its own car");
     assert!(Client::open(&root.join("mac"), 17861).unwrap().active());
 
     assert_eq!(send("DELETE", ROUTE, HERE, Value::Null).await.0, 200);

@@ -1,22 +1,49 @@
+import type { AccountInfo } from "../../apps/web/accounts.js";
 import { brandOf, type Brand } from "../../apps/web/nav.js";
 
 /** Each embedded page stays bound to the selected vehicle, including after a switch in another tab. */
 export const workspaceKey = typeof window !== "undefined" && (location.pathname === "/modules/index.html" || location.pathname === "/react/index.html")
   ? new URLSearchParams(location.search).get("vehicle") : null;
 
+const ACCOUNT = "nio-rewards-account";
+/** 福利页面正在看的蔚来账号；没选过时跟着当前车辆 */
+export function readRewardsAccount(): string {
+  try { return localStorage.getItem(ACCOUNT) ?? ""; } catch { return ""; }
+}
+export function keepRewardsAccount(key: string) {
+  try { localStorage.setItem(ACCOUNT, key); } catch { /* 这次打开仍然生效 */ }
+}
+let rewardsAccount = "";
+/** 之后读取和操作的签到、福利都是这个账号的 */
+export const askRewardsOf = (key: string) => { rewardsAccount = key; };
+export const rewardsNamed = () => rewardsAccount !== "";
+const isReward = (path: string) => /^\/(api\/(checkin-history|fetch-checkin|fetch-log|welfare|analytics|config)|data\/(checkin|last-fetch-checkin|welfare))\b/.test(path);
+
 export function localFetch(path: string, init?: RequestInit) {
-  if (!workspaceKey) return fetch(path, init);
   const headers = new Headers(init?.headers);
-  headers.set("X-Vehicle", workspaceKey);
+  if (workspaceKey) headers.set("X-Vehicle", workspaceKey);
+  if (rewardsAccount && isReward(path) && !headers.has("X-Account")) headers.set("X-Account", rewardsAccount);
   return fetch(path, { ...init, headers });
 }
 
-/** 当前登录账号的品牌；未登录或读不到时按蔚来处理。 */
+/** 当前车辆的品牌；未登录或读不到时按蔚来处理。 */
 export async function fetchBrand(): Promise<Brand> {
   try {
     const { session } = await (await localFetch("/api/session")).json() as { session?: { brand?: string } };
     return brandOf(session?.brand);
   } catch {
     return "nio";
+  }
+}
+
+/** 登录着的蔚来账号，当前显示的排在最前；签到和福利按账号分开。连接的服务器版本较旧时没有。 */
+export async function fetchNioAccounts(): Promise<AccountInfo[]> {
+  try {
+    const { accounts = [], session } = await (await localFetch("/api/session")).json() as
+      { accounts?: AccountInfo[]; session?: { nioAccount?: string | null } };
+    return accounts.filter(account => account.brand === "nio" && account.result !== "reauth" && account.shared !== false)
+      .sort((a, b) => Number(b.key === session?.nioAccount) - Number(a.key === session?.nioAccount));
+  } catch {
+    return [];
   }
 }

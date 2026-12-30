@@ -115,7 +115,7 @@ html.tray-page, html.tray-page body {
 
 .tray-rows { margin: 8px 9px 0; }
 .tray-rows > div { display: flex; align-items: center; gap: 10px; min-height: 34px; border-top: 1px solid var(--t-line); }
-.tray-rows h2 { flex: none; font-size: 13px; font-weight: 400; color: var(--t-sub); }
+.tray-rows h2 { flex: none; max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 400; color: var(--t-sub); }
 .tray-rows span { flex: 1; min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .tray-rows em { margin-left: 8px; font-size: 12px; font-style: normal; font-weight: 400; color: var(--t-sub); }
 .tray-rows .tray-end { flex: none; font-weight: 400; color: var(--t-sub); }

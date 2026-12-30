@@ -79,6 +79,42 @@ pub struct SavedLogin {
     pub last_renewed_at: Option<i64>,
 }
 
+impl SavedLogin {
+    /// Tells the saved logins apart. One person has the same user id with every brand, so the brand
+    /// is part of it.
+    pub fn account_key(&self) -> String {
+        sha256_hex(&format!("account:{}:{}", self.brand.as_str(), self.profile))[..24].to_string()
+    }
+}
+
+impl Brand {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Nio => "nio",
+            Self::Onvo => "onvo",
+            Self::Firefly => "firefly",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Nio => "蔚来",
+            Self::Onvo => "乐道",
+            Self::Firefly => "萤火虫",
+        }
+    }
+
+    /// As in `NIO_BRAND` and on the login page.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_lowercase().as_str() {
+            "nio" | "蔚来" => Some(Self::Nio),
+            "onvo" | "alps" | "乐道" => Some(Self::Onvo),
+            "firefly" | "fy" | "萤火虫" => Some(Self::Firefly),
+            _ => None,
+        }
+    }
+}
+
 pub fn sha256_hex(input: &str) -> String {
     let digest = Sha256::digest(input.as_bytes());
     let mut out = String::with_capacity(64);

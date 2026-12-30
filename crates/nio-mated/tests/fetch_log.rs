@@ -382,6 +382,7 @@ fn http_routes_resolve_scoped_vehicle_data_dir() {
             vehicle_id: Some("vehicle-1".into()),
             cars: vec![],
             login: None,
+            ..Default::default()
         };
         let res = f.ws.serve(get_req("/api/fetch-log", Some(scope))).await;
         assert_eq!(res.status, 200);
@@ -394,6 +395,7 @@ fn http_routes_resolve_scoped_vehicle_data_dir() {
             vehicle_id: None,
             cars: vec![],
             login: None,
+            ..Default::default()
         };
         let default_dir = f.root.join("profiles/profile-1/default");
         append(

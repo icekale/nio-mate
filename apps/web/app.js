@@ -1,18 +1,22 @@
+import { keepLevel } from './access.js';
 import { showPage } from './frames.js';
 import { markVehicle, renderGarage } from './garage.js';
-import { brandOf, groupOf, navGroups, navGroupsFor, pageAllowed, pageFromHash, pageLabels } from './nav.js';
+import { brandOf, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
+import { accountActions, renderAccounts } from './accounts.js';
 import { renderRecent } from './recent.js';
 import { followBrand } from './skin.js';
 
 const byId = id => document.getElementById(id);
-const actions = ['renew', 'verify', 'logout', 'forget'];
+const actions = ['verify', 'forget'];
+const brandNames = { nio: '蔚来', onvo: '乐道', firefly: '萤火虫' };
 const steps = {
-  opening: '正在登录蔚来账号…', verifying: '正在确认账号和车辆权限…', renewing: '正在检查登录状态…',
+  opening: '正在登录…', verifying: '正在确认账号和车辆权限…', renewing: '正在检查登录状态…',
+};
+/* 与「访客」页的说明一致 */
+const levelNotes = {
+  status: '可以看车况，不含位置和行程。', all: '可以查看全部，不能修改。', operate: '可以查看和操作。', admin: '有管理员的全部权限。',
 };
 const results = {
-  initial: '登录成功。',
-  unchanged: '上次检查时登录有效。',
-  retry: '暂时无法确认登录状态，稍后自动重试。',
   reauth: '登录已失效，请重新登录。',
 };
 const dates = new Intl.DateTimeFormat('zh-CN', {
@@ -28,11 +32,15 @@ let wantedCar = '';
 let requestedCar = '';
 let lastUpdate;
 let loginMode = 'sms';
+let loginBrand = '';
+/* 已登录时再加一个账号，或让失效的账号重新登录 */
+let adding = false;
 let countdown = 0;
 let countdownTimer;
 let localNotice = '';
 let localError = false;
 let appVersion = '';
+let lastState;
 const notified = new Set();
 
 function stockAlerts(session) {
@@ -75,20 +83,21 @@ function showVersion(version) {
 async function updateNotice() {
   const response = await fetch('/api/app-update').catch(() => null);
   if (!response?.ok) return;
+  const mine = pageAllowed('app', seen);
   const { current, latest } = (await response.json()).update;
-  const version = latest?.version;
+  const version = mine && latest?.version;
   if (current !== appVersion) showVersion(current);
-  let seen;
+  let dismissed;
   try {
     if (version && location.hash === '#app') localStorage.setItem('nio-seen-version', version);
-    seen = localStorage.getItem('nio-seen-version');
+    dismissed = localStorage.getItem('nio-seen-version');
   } catch { /* Without storage the notice stays. */ }
   for (const link of document.querySelectorAll('#groups a[href="#sync"], #tabs a[href="#app"]')) {
     link.classList.toggle('mark', Boolean(version));
     link.title = version ? '有新版本 v' + version : '';
   }
   const notice = byId('update-notice');
-  notice.hidden = !version || version === seen;
+  notice.hidden = !version || version === dismissed;
   notice.textContent = version ? '有新版本 v' + version + '，查看更新内容和步骤' : '';
 }
 
@@ -98,11 +107,15 @@ const navLink = (page, label) => {
   link.textContent = label;
   return link;
 };
-let navBrand = 'nio';
-function renderNavGroups() {
-  byId('groups').replaceChildren(...navGroupsFor(navBrand).map(group => navLink(group.pages[0], group.label)));
+/* 这台设备能看到哪些页面，由会话决定 */
+let seen = {};
+function renderNavGroups(next) {
+  if (JSON.stringify(next) === JSON.stringify(seen)) return false;
+  seen = next;
+  byId('groups').replaceChildren(...navGroupsFor(seen).map(group => navLink(group.pages[0], group.label)));
+  delete byId('tabs').dataset.group;
+  return true;
 }
-renderNavGroups();
 
 function markCurrent(nav, hash, value) {
   for (const link of nav.children) {
@@ -118,12 +131,12 @@ function markCurrent(nav, hash, value) {
 
 function showSection(key) {
   let page = pageFromHash(location.hash);
-  if (!pageAllowed(page, navBrand)) page = 'home';
-  const group = groupOf(page);
+  if (!pageAllowed(page, seen)) page = 'home';
+  const group = navGroupsFor(seen).find(({ id }) => id === groupOf(page).id);
   const tabs = byId('tabs');
   if (tabs.dataset.group !== group.id) {
     tabs.dataset.group = group.id;
-    tabs.replaceChildren(...group.pages.filter(id => id !== 'account').map(id => navLink(id, pageLabels[id])));
+    tabs.replaceChildren(...group.pages.filter(id => id !== 'account').map(id => navLink(id, labelOf(id, seen.level))));
   }
   const home = page === 'home';
   const container = byId('workspace');
@@ -146,21 +159,47 @@ window.addEventListener('message', event => {
   if (event.data === 'account') byId('account').showModal();
 });
 
+/* 登录请求已经发出，处理完又没有报错，就是登录好了 */
+let submitted = false;
+const signedIn = state => submitted && !state.notice;
+
 function wantCar(key) {
   wantedCar = key;
   byId('dashboard').classList.toggle('switching', Boolean(key));
 }
 
-function render({ session, phase, notice }) {
+function render(state) {
+  // 旧版服务器只有一个账号
+  state.accounts ??= [];
+  lastState = state;
+  const { session, phase, notice } = state;
   const busy = phase !== 'idle';
   idle = !busy;
   const active = Boolean(session && session.result !== 'reauth');
-  const brand = brandOf(session?.brand);
-  if (brand !== navBrand) { navBrand = brand; renderNavGroups(); }
-  if (session) followBrand(brand);
-  byId('startup').hidden = true;
-  byId('signin').hidden = active;
-  byId('dashboard').hidden = !active;
+  const { level, name, protected: guarded } = state.access;
+  keepLevel(level);
+  // 签到、福利和库存属于蔚来账号，看乐道的车时也保留
+  const moved = renderNavGroups({ rewards: Boolean(session?.nioAccount), level, guarded });
+  if (session) followBrand(brandOf(session.brand));
+  if (!loginBrand) setBrand(state.loginBrand);
+  if (adding && !busy && signedIn(state)) closeLogin();
+  if (level !== 'admin') adding = false;
+  // 安卓应用自己保存凭据，在「更换服务器」里换身份
+  byId('leave').hidden = !guarded || Boolean(window.nioApp);
+  byId('visitor').hidden = !name;
+  byId('visitor').textContent = name ? '你以「' + name + '」的身份登录，' + levelNotes[level] : '';
+  // 访客不能登录蔚来账号，没有车时说明原因
+  const nothing = !active && level !== 'admin';
+  const signin = !nothing && (!active || adding);
+  byId('startup').hidden = !nothing;
+  if (nothing) {
+    byId('signin').hidden = byId('dashboard').hidden = true;
+    byId('startup').textContent = '暂时没有你可以看的车，请联系管理员。';
+    if (workspaceKey) showSection('');
+    return;
+  }
+  byId('signin').hidden = !signin;
+  byId('dashboard').hidden = signin;
   for (const id of actions) byId(id).disabled = busy;
   for (const el of document.querySelectorAll('#native-login input, #native-login button')) {
     if (el.id !== 'forget') el.disabled = busy;
@@ -169,23 +208,25 @@ function render({ session, phase, notice }) {
     byId('send-code').disabled = countdown > 0;
     byId('native-submit').textContent = loginMode === 'sms' ? '登录' : '密码登录';
   }
-  if (!active) {
+  byId('cancel-login').hidden = !adding;
+  if (signin) {
     wantCar('');
     if (workspaceKey) showSection('');
     byId('account').close();
-    document.title = '蔚来账号 · NIO Mate';
+    document.title = '登录 · NIO Mate';
     byId('feedback').classList.toggle('error', Boolean(notice) || localError);
     byId('feedback').textContent = notice || localNotice || steps[phase] || '';
-    byId('title').textContent = session ? '请重新登录' : '连接蔚来账号';
-    byId('hint').textContent = session ? results.reauth : '使用手机号和短信验证码，或使用密码直接登录。';
-    byId('forget').hidden = !session;
+    byId('title').textContent = adding ? '添加账号' : session ? '请重新登录' : '连接' + brandNames[loginBrand] + '账号';
+    byId('hint').textContent = adding ? '每个品牌要分别登录，手机号可以相同。' : session ? results.reauth
+      : passwordLogin() ? '使用手机号和短信验证码，或使用密码直接登录。' : '使用手机号和短信验证码登录。';
+    byId('forget').hidden = adding || !session;
     return;
   }
   if (!busy && session.vehicles.find(car => car.selected)?.key === wantedCar) wantCar('');
   renderGarage(session, busy, time, wantedCar);
   renderRecent(session);
   stockAlerts(session);
-  if (workspaceKey !== session.workspaceKey) showSection(session.workspaceKey);
+  if (moved || workspaceKey !== session.workspaceKey) showSection(session.workspaceKey);
   if (!busy && lastUpdate !== session.verification?.at) {
     lastUpdate = session.verification?.at;
     void updateNotice();
@@ -196,15 +237,11 @@ function render({ session, phase, notice }) {
   byId('message').hidden = !info;
   byId('message').textContent = info;
   byId('message').classList.toggle('error', Boolean(notice));
-  const restored = session.restored && session.verification?.status === 'ok' ? '已从本机恢复会话。' : '';
-  byId('session-hint').textContent = notice || steps[phase] || restored + (results[session.result] || results.unchanged);
-  byId('car').textContent = session.vehicles.length + ' 辆';
-  byId('expiry').textContent = time(session.expiresAt, '蔚来未提供');
-  byId('checked').textContent = time(session.checkedAt, '待检查');
-  byId('next').textContent = time(session.nextAt, '等待重新登录');
+  byId('session-hint').textContent = notice || steps[phase] || '';
+  renderAccounts(byId('accounts'), state.accounts, busy, time);
 }
 
-async function sync(action, key) {
+async function sync(action, key, account, body) {
   const id = ++sequence;
   clearTimeout(timer);
   let delay = 4000;
@@ -217,14 +254,18 @@ async function sync(action, key) {
       requestedCar = key || '';
       const headers = { 'X-Dash': '1' };
       if (key) headers['X-Vehicle'] = key;
-      const response = await fetch('/api/' + action, { method: 'POST', headers });
+      if (account) headers['X-Account'] = account;
+      const response = await fetch('/api/' + action, { method: 'POST', headers, body: body && JSON.stringify(body) });
       if (response.status === 409) conflict = '其他操作正在进行，请稍后重试。';
       else if (response.status === 404 && key) conflict = '车辆列表已更新，请重新选择。';
+      else if (response.status === 403) conflict = '你没有这项权限，请联系管理员。';
       else if (!response.ok) throw new Error();
       else state = await response.json();
     }
     if (!state?.phase) {
       const response = await fetch('/api/session');
+      // 密码已更改或访客已删除：回到输入密码的页面
+      if (response.status === 401) return void location.reload();
       if (!response.ok) throw new Error();
       state = await response.json();
     }
@@ -381,7 +422,7 @@ async function sendLoginCode(captcha) {
   byId('send-code').disabled = true;
   setFeedback('正在发送验证码…');
   try {
-    const response = await postJson('/api/login/code', { mobile, countryCode: '86', captcha });
+    const response = await postJson('/api/login/code', { brand: loginBrand, mobile, countryCode: '86', captcha });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || '获取验证码失败');
     if (result.ok) {
@@ -415,17 +456,19 @@ byId('native-login').addEventListener('submit', async event => {
   if (!/^1\d{10}$/.test(mobile)) { setFeedback('请输入正确的 11 位手机号', true); return; }
   if (loginMode === 'sms' && !/^\d{4,8}$/.test(code)) { setFeedback('请输入短信验证码', true); return; }
   if (loginMode === 'password' && !password) { setFeedback('请输入密码', true); return; }
-  setFeedback('正在登录蔚来账号…');
+  setFeedback('正在登录' + brandNames[loginBrand] + '账号…');
+  submitted = false;
   for (const el of document.querySelectorAll('#native-login input, #native-login button')) el.disabled = true;
   try {
     const response = await postJson('/api/login/native', {
-      mode: loginMode, mobile, countryCode: '86', code, password,
+      brand: loginBrand, mode: loginMode, mobile, countryCode: '86', code, password,
     });
     if (response.status === 409) { setFeedback('其他操作正在进行，请稍后重试', true); return; }
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
       throw new Error(body.error || '登录失败，请稍后重试');
     }
+    submitted = true;
     byId('code').value = '';
     byId('password').value = '';
     localNotice = '';
@@ -440,8 +483,51 @@ byId('native-login').addEventListener('submit', async event => {
     byId('send-code').disabled = countdown > 0;
   }
 });
+function setBrand(brand) {
+  loginBrand = brandOf(brand);
+  for (const button of document.querySelectorAll('.brand-tabs button')) {
+    button.setAttribute('aria-checked', String(button.dataset.brand === loginBrand));
+  }
+  // 乐道和萤火虫的网页登录只有短信验证码
+  document.querySelector('.login-tabs').hidden = !passwordLogin();
+  if (!passwordLogin() && loginMode === 'password') setLoginMode('sms');
+}
+const passwordLogin = () => loginBrand === 'nio';
+document.querySelector('.brand-tabs').onclick = event => {
+  const brand = event.target.closest('button')?.dataset.brand;
+  if (!brand) return;
+  setBrand(brand);
+  setFeedback('');
+  render(lastState);
+};
+
+function openLogin(brand) {
+  adding = true;
+  submitted = false;
+  if (brand) setBrand(brand);
+  setFeedback('');
+  render(lastState);
+  byId('mobile').focus();
+}
+function closeLogin() {
+  adding = false;
+  localNotice = '';
+}
+byId('add-account').onclick = () => openLogin();
+byId('cancel-login').onclick = () => { closeLogin(); render(lastState); };
+byId('accounts').onclick = event => accountActions(event, lastState.accounts, {
+  renew: key => void sync('renew', '', key),
+  login: account => openLogin(account.brand),
+  rename: (key, name) => void sync('account-name', '', key, { name }),
+  logout: key => void sync('logout', '', key),
+});
+
 byId('open-account').onclick = () => byId('account').showModal();
 byId('close-account').onclick = () => byId('account').close();
+byId('leave').onclick = async () => {
+  await fetch('/auth/logout', { method: 'POST' }).catch(() => {});
+  location.reload();
+};
 byId('change-server').hidden = !window.nioApp?.changeServer;
 byId('change-server').onclick = () => window.nioApp.changeServer();
 document.addEventListener('visibilitychange', () => {

@@ -74,7 +74,8 @@
   - session 写路由（`/api/{login,renew,verify,select,cancel,logout}`）：必须 `POST` + `Origin` 存在 + `sameOrigin(req)` + `X-Dash: 1`，否则 403 `{}`；除 `/api/cancel` 外还要求 `phase === 'idle' && !workspace.busy`，否则 409 `{}`。`workspace.busy` = `services?.isWriting()` 或任一拉取 / 签到 / 福利 / 库存任务运行中（`isFetchRunning().all`、`currentCheckin()`、`currentWelfare()`、`isStockWatchRunning()`）。
 - 登录限流：按 `req.socket.remoteAddress` 统计，10 次失败 / 10 分钟窗口；到达上限返回 429 HTML（登录页含错误文案）+ `Retry-After` 秒数 + 登录页 CSP。
 - `/screen` WebSocket 升级条件（见 §4）：`req.url === '/screen'`、`localRequest(req)`、`Origin` 存在且 `sameOrigin(req)`、`phase === 'login'`、`mayView(req)`、当前无其他 viewer；任一不满足则直接销毁 socket。
-- 只读 API Token：当前未实现，本契约不包含；访问控制仅上述 Host/Origin、`NIO_WEB_PASSWORD` 与 Cookie。
+- 只读 API Token：当前未实现，本契约不包含；访问控制仅上述 Host/Origin、`NIO_WEB_PASSWORD`、访客密码与 Cookie。
+- 访客（Rust 核心，见 [ADR 0028](../adr/0028-visitors.md)）：`dash_auth` 也可以是访客的随机凭据。每个请求按 `crates/nio-api/src/access.rs` 的列表检查级别，级别不够或没有列出的返回 403 `{ ok: false, error: "你没有这项权限，请联系管理员" }`。没有勾选的车按不存在处理（409，`/api/select` 为 404）。`/data/vehicle.json`、`/data/change.json`、`/api/tray`、`/api/fetch-log` 和 `/api/dispatch` 的回答按级别删减，`/api/notifications` 只返回能看的提醒。
 
 以下 `/__internal/*` 路由只存在于 Node 服务，常驻 sidecar 移除后不再被 Rust 使用。`POST /__internal/fetch-log` 由 `scripts/app-server.ts` 提供，用于追加 `fetch-log` 条目（Phase 6 起 Rust 任务直接写作用域内的 `fetch-log.json`，不再调用此路由；`{ slot, level, message, detail? }`，`detail` 为可选对象）；`POST /__internal/mystery-box-blackbox` 同样仅回环，供 Rust 福利模块请求 Node 侧生成同盾 Black-Box（`{ planId?, channel? }` → `{ ok, blackbox }` 或 `{ ok: false, error }`）；Rust 代理不转发 `/__internal/*`。
 
@@ -111,10 +112,11 @@
   - 文件 / SQLite 的 `"local"` / `"default"` / `"account"` 作用域统一规则由 SQLite 契约与 D9/Phase 1 作用域裁决继续约束；本契约冻结当前 API 的取值来源。
 - **Docker / `apps/session`**：
   - 当前车辆键 `key = vehicleKey(login, login.vehicleId ?? "account")`，定义在 `apps/session/account.ts`：`sha256(login.profile + ":" + id).digest("hex").slice(0, 24)`（`id` 为 `login.vehicleId`，为空时取字面量 `"account"`）；车辆 ID 本身不离开服务端。`publicState.session.workspaceKey` 使用同一计算。
-  - 除 session 路由外的 `/api/*` 与 `/data/*` 代理请求必须带 `X-Vehicle: <key>`；不匹配或缺失返回 409 `{ error: "当前车辆已切换，请刷新页面" }`。
-  - 例外：`GET /api/car-images/{key}` 的路径已写明车辆，不要求 `X-Vehicle`，也可以是账号下未选中的车辆。
-  - 例外：`GET /api/vehicle-photos/{angle}?vehicle=<key>`，当查询参数 `vehicle` 等于当前 `key` 时，允许不带 `X-Vehicle`（用于 `<img src>`，见 `src/lib/vehicle-photos.ts` 的 `photoUrl`）。
-  - 车辆切换：`POST /api/select` 的 `X-Vehicle` 是目标 `vehicleKey(login, car.id)`，匹配 `login.cars` 中的一辆；未匹配返回 404 `{}`。选中后 `run('verify', selected.id)` 更新当前车辆；后续 `workspaceKey` / `X-Vehicle` 期望值随之变化，旧页面会收到 409。
+  - 除 session 路由外的 `/api/*` 与 `/data/*` 请求必须带 `X-Vehicle: <key>`，可以是任何一个有效账号里的车，请求就按那个账号和那辆车处理；缺少或找不到这辆车时返回 409 `{ error: "当前车辆已切换，请刷新页面" }`。见 [ADR 0027](../adr/0027-several-accounts.md)。
+  - 签到、福利和库存提醒的路由总是按蔚来账号处理：这辆车不属于蔚来时，用显示在前的蔚来账号。
+  - `X-Account: <account key>` 可以指明另一个账号，值取自 `/api/session` 的 `accounts[].key`；例如读写某个账号的自动签到开关。
+  - 例外：`GET /api/car-images/{key}` 和 `GET /api/vehicle-photos/{angle}?vehicle=<key>` 的地址已写明车辆，不要求 `X-Vehicle`。
+  - 车辆切换：`POST /api/select` 的 `X-Vehicle` 是目标车辆，未匹配返回 404 `{}`。它立即生效，不等正在进行的读取，并设置 `nio_car` Cookie（`HttpOnly; SameSite=Lax`，一年）；每个浏览器按自己的 Cookie 显示车辆，没有 Cookie 的显示最近一次选的车。带 `X-Desktop: 1` 的请求不看也不设 Cookie，连接服务器的 Mac 版（`X-Client: 1`）除外。
   - `X-Dash: 1`：session 写路由（§4）必需的防 CSRF 头；与 `X-Vehicle` 可同时发送。`/api/session`、`/health`、静态资源不要求 `X-Vehicle`。
 
 ## 3. app-server 路由表
@@ -129,7 +131,7 @@
 | GET（不校验 method） | `/api/fetch-log`、`/fetch-log` | — | `FetchLogSnapshot`：`{ ok: true, at, logCount, logLimit: 500, schedule: { vehicle, change, checkin, stock_watch, welfare }, running: { all, vehicle, change, checkin, stock_watch, welfare }, logs: FetchLogEntry[] }` | 200；`logs` 最新在前（快照内部反转）；`no-store, no-cache, must-revalidate`。 |
 | GET（不校验 method） | `/api/storage-files` | — | `StorageFilesSnapshot`：`{ ok: true, dataDir, userDataDir, envFile, files: StorageFileEntry[] }` | 200；`StorageFileEntry = { id, label, path, kind: "config" \| "data", exists, sizeBytes, modifiedAt }`；含 `config.env`、`app.log`、`crash.log`、`card-layout.json`、已知数据文件以及数据目录内其他 `*.json`。 |
 | GET | `/api/checkin-history` | — | `{ ok: true, history: CheckinHistoryRecord[], summary: AnalyticsSummary }` | 200；`history` 每项 `{ day, checkedIn, continuousDays, source, at }`；SQLite 为空时回退读取 `checkin-history.json`（旧 snake_case 字段映射）。 |
-| GET | `/api/tray` | — | `TrayDashboard`（`ok: true`；见 OpenAPI `TrayDashboard`） | 200；聚合车辆、签到、福利、轮询与最近 4 条日志；`cars` 是账号下每辆车最近一次的读数，不含位置；`noCache`。 |
+| GET | `/api/tray` | — | `TrayDashboard`（`ok: true`；见 OpenAPI `TrayDashboard`） | 200；聚合车辆、签到、福利、轮询与最近 4 条日志；`cars` 是所有账号里每辆车最近一次的读数，不含位置；`checkin` 是当前账号的签到，`checkins` 是每个蔚来账号各一份，另有 `account` 和 `title`；用访客密码读取时有 `access`；`noCache`。 |
 | GET | `/api/analytics` | — | `{ ok: true, summary: AnalyticsSummary }` | 200；`AnalyticsSummary = { profile, checkinDays, checkedInDays, lastCheckinDay, orders, snapshots, notifications, latestSnapshotAt }`。 |
 | GET | `/api/drives` | — | `{ ok: true, drives: Drive[] }` | 200；默认最多 200 条（`listDrives` 默认值）；按 `startAt` 降序。 |
 | GET | `/api/drives/{id}` | path `id` | `{ ok: true, drive: Drive, positions: DrivePosition[], measured: TripEnergy \| null }` | 200；`measured` 为蔚来测得的同一段行程（起止都相差 10 分钟以内），字段见 `/api/trip-energy`；`DrivePosition = { sampledAt, lat, lng, soc, rangeKm, mileage, vehicleState, chargeState }`，按时间升序，跳过无效 GPS；404 `{ ok: false, error: "not_found" }`；400 路径无效；405 其他方法。 |
@@ -196,6 +198,10 @@
 | POST | `/api/verify` | 同上守卫；要求 `account` 存在 | `publicState(req)` | 202；启动 `run('verify')`；无 account → 404 `{}`；403 / 409 同上。 |
 | POST | `/api/select` | 同上守卫；要求 `account && account.result !== "reauth"`；`X-Vehicle` 必须匹配 `login.cars` 中某辆车的 `vehicleKey(login, car.id)` | `publicState(req)` | 202；启动 `run('verify', selected.id)`；不匹配 / 无 account → 404 `{}`；403 / 409 同上。 |
 | POST | `/api/cancel` | 必须 `POST` + `Origin` 同源 + `X-Dash: 1`；`mayView(req)`（`dash_view` Cookie = 当前 `owner`）且存在可取消的 worker（`cancel`） | `{}` | 202；取消当前登录 / 续期 worker；条件不满足时继续走后续门（忙 → 409 `{}`，否则 404 `{}`）。`/api/cancel` 不受 `phase` / `workspace.busy` 阻塞。 |
+| POST | `/api/account-name` | 同上守卫；`X-Account` 指明账号；body `{ name }`，最多 20 字，空字符串恢复为品牌 | `publicState(req)` | 202；没有这个账号 → 404 `{}`。`/api/renew`、`/api/verify`、`/api/logout` 也接受 `X-Account`，没有时为当前车辆所属的账号；`/api/logout` 只退出这一个账号。 |
+| GET / POST | `/api/visitors` | 仅管理员；POST 要求同源 `Origin`，body `{ name, level, cars, accounts, password }`，`level` 为 `status` / `all` / `operate` / `admin` | `{ ok: true, visitors, cars, accounts }`：访客（不含密码），以及可以勾选的车和账号 | 200；内容不对、密码重复或没有设置访问密码 → 400 `{ ok: false, error }`。 |
+| PUT / DELETE | `/api/visitors/{id}` | 同上；PUT 的 `password` 为空表示不改 | 同上 | 200；改密码或删除后，这位访客的凭据立即失效。 |
+| POST | `/auth/logout` | 启用密码且已登录 | 空 | 204，清除 `dash_auth`；凭据本身不作废。 |
 | POST | `/api/logout` | 同上守卫；不要求 `account`；先通过 `phase === "idle" && !workspace.busy` 检查 | `publicState(req)` | 202；删除 `/data/session.enc`（`save(null)`），清空验证状态 / notice / 定时器；写盘失败 → 500 `{}`；403 / 409 同上。 |
 | GET（Upgrade） | `/screen` WebSocket | 仅 `req.url === "/screen"`（无 query）；`localRequest(req)`；`Origin` 存在且 `sameOrigin(req)`；`phase === "login"`；`mayView(req)`；当前无其他 viewer | WebSocket 二进制流（noVNC） | 条件满足时与 `127.0.0.1:5900`（x11vnc）做原始 TCP splice，转发 `sec-websocket-key` / `sec-websocket-version` / `sec-websocket-protocol`；同一时间仅一个 viewer；任一条件不满足直接 `socket.destroy()`（无 HTTP 状态）。普通 HTTP `GET /screen` → 404 `{}`。 |
 | GET | 静态资源：`/`、`/tokens.css`、`/style.css`、`/garage.js`、`/garage.css`、`/nav.js`、`/app.js`、`/rfb.js`、`/road.svg`、`/road-onvo.svg`、`/road-firefly.svg`、`/skins.css`、`/skin.js`、`/icon.svg`、`/apple-touch-icon.png`、`/cars/*.webp`、`/modules/*`（js / css / png / webp / html） | 启用密码且无 `dash_auth` 时除 `GET /health` 等外的非 `/api/` GET 返回登录页 200（不返回静态文件）；未启用密码或已登录时按 `web/` 目录读取 | 文件字节（MIME 来自 `files` map / `moduleTypes`） | 200；`/modules/index.html` 使用专用 CSP（§2.2）；`image/*` 的 `Cache-Control` 被覆盖为 `private, max-age=86400`；未知路径 → 404 `{}`；静态只处理 GET（写方法落到统一写守卫，见下）。 |
@@ -215,10 +221,13 @@
 ```
 
 - `phase` 初值 `idle`；`ownLogin = Boolean(mayView(req))`。
+- `loginBrand`：登录页默认的品牌（`NIO_BRAND`）。
+- `accounts`：每个登录 `{ key, title, name, brand, result, expiresAt, checkedAt, nextAt, cars, ordered }`；`title` 为名字或品牌，`cars` 为车辆数，`ordered` 为已下单未提车的车名。
 - `session` 为 `null`（未登录）或：
   - `expiresAt`（number | null）、`checkedAt`（number | null）、`rotatedAt`（number | null）、`extendedAt`（number | null）、`nextAt`（number）、`result`（`initial | rotated | extended | unchanged | retry | reauth`）。
   - `verification`：`{ status: "ok" | "denied" | "error" | "no-cars" | "unavailable", cars?: number, stale?: boolean, source?: "widget" | "status", at: number, reading?: VehicleReading }`；`VehicleReading` 来自 `apps/session/account.ts#readVehicle`，包含 `sampledAt`、`soc`、`range`、`actualRange`、`charge`、`power`、`mileage`、`state`、`inside`、`outside`、`climate`、`locked`、`trunkClosed`、`hoodClosed`、`doorsClosed`（4 项布尔 / null）、`windows`（4 项数字 / null）、`pressures`（4 项数字 / null）、`warnings`（车机上正在显示的报警文字，没有时为空数组）。
-  - `restored`（boolean）、`workspaceKey`（当前车辆 key）、`vehicles`（`garage()`：`{ key, name, model?, image?, selected, paused? }[]`；`result === "reauth"` 时为空数组）、`alerts`（`stock-watch.json` 中 `alert === true` 的项，映射为 `{ id, name, label, at }`）。
+  - `account`（当前车辆所属账号的 key）、`brand`、`nioAccount`（签到和福利所用的蔚来账号 key，没有为 `null`）。
+  - `restored`（boolean）、`workspaceKey`（当前车辆 key）、`vehicles`（所有有效账号的车：`{ key, id, name, model?, image?, selected, paused?, account, brand }[]`；没有有效账号时为空数组）、`alerts`（`stock-watch.json` 中 `alert === true` 的项，映射为 `{ id, name, label, at }`）。
 
 ## 5. 状态码与信封对照
 

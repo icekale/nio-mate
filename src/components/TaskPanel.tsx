@@ -1,3 +1,4 @@
+import { may } from "../../apps/web/access.js";
 import { useCallback, useEffect, useState } from "react";
 import { fetchRuntimeLog, SLOT_LABELS, type FetchLogSnapshot, type FetchLogSlot } from "../lib/fetch-log";
 import { fetchAnalyticsSummary, fetchCheckinHistory, type AnalyticsSummary, type CheckinHistoryEntry } from "../lib/checkin-history";
@@ -59,7 +60,8 @@ export function TaskPanel({ onOpenLog }: { onOpenLog?: () => void }) {
       fetchCheckinHistory(),
       fetchWelfareSnapshot(),
     ]);
-    if (!next) setError("无法读取任务状态，请确认后台服务正在运行。");
+    // 只分享了账号、没有分享车的访客没有运行记录
+    if (!next) setError(may("admin") ? "无法读取任务状态，请确认后台服务正在运行。" : "");
     else { setError(""); setSnapshot(next); }
     if (stats) setSummary(stats);
     setCheckinHistory(history);
@@ -97,7 +99,7 @@ export function TaskPanel({ onOpenLog }: { onOpenLog?: () => void }) {
         <span><strong>{summary?.notifications ?? 0}</strong> 条通知</span>
       </div>
       <div className="task-actions">
-        <button type="button" className="btn ghost" onClick={() => void handleRefresh()} disabled={refreshing}>
+        <button type="button" className="btn ghost needs-operate" onClick={() => void handleRefresh()} disabled={refreshing}>
           {refreshing ? "检查中…" : "刷新"}
         </button>
         {onOpenLog && <button type="button" className="btn secondary" onClick={onOpenLog}>完整运行日志</button>}

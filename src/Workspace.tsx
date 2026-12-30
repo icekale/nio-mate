@@ -3,7 +3,7 @@ import { fetchModelCode } from "./lib/car-plan";
 import { hydrateCardLayout } from "./lib/card-layout";
 import { mapCoordsFromGcj02 } from "./lib/gcj02";
 import { knownPlaceName } from "./lib/geocode-cache";
-import { fetchBrand, workspaceKey } from "./lib/local-api";
+import { askRewardsOf, fetchBrand, fetchNioAccounts, keepRewardsAccount, readRewardsAccount, workspaceKey } from "./lib/local-api";
 import {
   fetchChangeData, fetchCheckinData, fetchDailyData, fetchJourneyData,
   fetchJourneyHistory, fetchPowerData, fetchServerHistory, fetchVehicleData,
@@ -20,7 +20,8 @@ import { part } from "./lib/part";
 import { fetchMaintenance, fetchStatistics } from "./lib/statistics";
 import { fetchRecentDrives, fetchTimelineData } from "./lib/timeline";
 import { recordedTrips } from "./lib/trip";
-import { pageLabels, type Brand, type Section } from "../apps/web/nav.js";
+import { may, readLevel } from "../apps/web/access.js";
+import { labelOf, type Brand, type Section } from "../apps/web/nav.js";
 
 const Settings = part(() => import("./components/ApiSettings").then(m => m.ApiSettings));
 const Cards = part(() => import("./components/DashboardCards").then(m => m.DashboardCards));
@@ -38,6 +39,7 @@ const Places = part(() => import("./components/PlacesPage").then(m => m.PlacesPa
 const Journeys = part(() => import("./components/JourneysPage").then(m => m.JourneysPage));
 const Achievements = part(() => import("./components/AchievementsPage").then(m => m.AchievementsPage));
 const AppUpdate = part(() => import("./components/AppUpdatePage").then(m => m.AppUpdatePage));
+const Visitors = part(() => import("./components/VisitorsPage").then(m => m.VisitorsPage));
 const Tasks = part(() => import("./components/TaskPanel").then(m => m.TaskPanel));
 
 /** 每个页面用到的部件，和数据同时下载 */
@@ -45,7 +47,7 @@ const parts: Record<Section, { ready: () => Promise<void> }[]> = {
   dispatch: [DispatchView], details: [Hero, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys],
   orders: [Orders, Maintenance], swaps: [Swaps], battery: [Battery], stats: [Statistics], trends: [Trends],
   achievements: [Achievements], checkin: [Settings], tasks: [Tasks], stock: [Settings], sync: [Settings], account: [Settings],
-  app: [AppUpdate],
+  app: [AppUpdate], visitors: [Visitors],
 };
 
 export const refreshActions = {
@@ -55,26 +57,36 @@ export const refreshActions = {
 };
 
 export function refreshTarget(section: Section | "home"): SyncTarget | null {
-  if (["dispatch", "account", "checkin", "tasks", "stock", "app"].includes(section)) return null;
+  if (["dispatch", "account", "checkin", "tasks", "stock", "app", "visitors"].includes(section) || !may("operate")) return null;
+  // 访客的设置页只有外观
+  if (section === "sync" && !may("admin")) return null;
   if (section === "orders" || section === "swaps") return "change";
   if (section === "sync") return "all";
   return "vehicle";
 }
 
 async function readSection(section: Section) {
+  // 签到和福利按账号分开，不止一个时先定下看哪一个
+  const rewards = section === "checkin" || section === "tasks";
+  const accounts = rewards ? await fetchNioAccounts() : [];
+  const saved = readRewardsAccount();
+  const account = accounts.length > 1 ? (accounts.find(({ key }) => key === saved) ?? accounts[0]).key : "";
+  askRewardsOf(account);
   const details = section === "details";
   const trips = section === "trips";
   const sync = section === "sync";
   const timeline = section === "timeline";
   const checkin = section === "checkin" || section === "account" || sync;
+  // 没有权限的内容不去问服务器
+  const all = may("all");
   const [vehicle, meta, history, journey, journeys, daily, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model, drives, maintenance] = await Promise.all([
     details || trips ? fetchVehicleData() : null,
     details || sync ? loadFetchMeta() : null,
     trips ? fetchServerHistory() : null,
-    details ? fetchJourneyData() : null,
+    details && all ? fetchJourneyData() : null,
     trips ? fetchJourneyHistory() : [],
-    details ? fetchDailyData() : null,
-    details ? fetchPowerData() : null,
+    details && all ? fetchDailyData() : null,
+    details && all ? fetchPowerData() : null,
     section === "orders" ? fetchChangeData() : null,
     section === "orders" || sync ? loadChangeFetchMeta() : null,
     details || checkin ? fetchCheckinData() : null,
@@ -84,11 +96,11 @@ async function readSection(section: Section) {
     timeline ? fetchTimelineData() : Promise.resolve([]),
     section === "stats" ? fetchStatistics() : null,
     details ? fetchModelCode() : undefined,
-    details ? fetchRecentDrives(50) : [],
+    details && all ? fetchRecentDrives(50) : [],
     section === "orders" ? fetchMaintenance() : [],
   ]);
   const recorded = recordedTrips(drives, vehicle?.data?.status?.exterior_status?.mileage);
-  return { vehicle, meta, history, journeys,
+  return { accounts, account, vehicle, meta, history, journeys,
     // 填写了接口时以蔚来的数据为准，读取失败也显示原因
     journey: journey?.journey || journey?.error ? journey : recorded.journey,
     daily: daily ?? recorded.daily,
@@ -111,7 +123,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
   const [look, setLook] = useState(readUiLook);
   const [brand, setBrand] = useState<Brand>("nio");
   useEffect(() => { void fetchBrand().then(setBrand); }, []);
-  const panel: SyncPanelId = section === "sync" ? syncPanel ?? "vehicle" : null;
+  const panel: SyncPanelId = section !== "sync" ? null : may("admin") ? syncPanel ?? "vehicle" : "look";
   const request = useRef(0);
   const load = useCallback(async () => {
     const id = ++request.current;
@@ -184,13 +196,18 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
 
   return <div className={"workspace page-" + section}>
     {workspaceKey && <header className="section-actions">
-      <h1>{pageLabels[section]}</h1>
+      <h1>{labelOf(section, readLevel())}</h1>
       {target && <button className="btn refresh" disabled={!!busy} onClick={() => void refresh(target)}>
         {busy ? "同步中…" : refreshActions[target].label}
       </button>}
     </header>}
     {error && <p className="problem" role="alert">{error}</p>}
     {!data && !error && <p className="muted" role="status">正在读取…</p>}
+    {!!data?.account && <div className="timeline-filters-row reward-accounts" role="group" aria-label="看哪个账号">
+      {data.accounts.map(({ key, title }) => <button key={key} type="button" aria-pressed={key === data.account}
+        className={"timeline-preset" + (key === data.account ? " active" : "")} onClick={() => { keepRewardsAccount(key); void load(); }}>{title}</button>)}
+      {section === "checkin" && may("admin") && <span className="stat-note">自动签到和开盒的开关每个账号各设各的，新加的账号默认全关。</span>}
+    </div>}
     {section === "details" && data && (status && data.vehicle ? <>
       {workspaceKey && data.meta?.ok === false && <p className="problem">{data.meta.error}，当前显示上次采样。</p>}
       {look !== "classic" && <Hero status={status} rawStatus={data.vehicle.data.status} model={data.model} variant={look} power={data.power} busy={busy} onAction={action => {
@@ -214,14 +231,15 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
     {section === "battery" && data && <Battery stamp={data} />}
     {section === "trends" && data && <Trends stamp={data} />}
     {section === "app" && data && <AppUpdate />}
-    {section === "tasks" && data && <Tasks onOpenLog={() => navigate("sync", "log")} />}
+    {section === "visitors" && data && <Visitors />}
+    {section === "tasks" && data && <Tasks key={data.account} onOpenLog={may("admin") ? () => navigate("sync", "log") : undefined} />}
     {isOrders && data && <>
       {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}
       {data.maintenance.length > 0 && <Maintenance initial={data.maintenance} />}
       {data.orders ? <Orders data={data.orders} /> : <p className="empty-state">{workspaceKey ? "点击“刷新订单”" : "点击工具栏的刷新按钮或按 ⌘R"}读取当前账号的服务记录。</p>}
     </>}
     {data && initialPanel && <>
-      <Settings standalone={section !== "sync"} initialPanel={initialPanel} onOpenCheckin={() => navigate("checkin")}
+      <Settings key={data.account} standalone={section !== "sync"} initialPanel={initialPanel} onOpenCheckin={() => navigate("checkin")}
         vehicleMeta={data.meta} changeMeta={data.orderMeta} checkinMeta={data.pointsMeta}
         lastSyncVehicle={data.meta?.at ?? null} lastSyncChange={data.orderMeta?.at ?? null} lastSyncCheckin={data.pointsMeta?.at}
         checkinData={data.points} checkinHistory={data.checkinHistory} errorVehicle={null} errorChange={null} stockWatch={data.stock}

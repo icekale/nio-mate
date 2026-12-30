@@ -32,6 +32,6 @@ pub use vehicle::{
     map_coords_to_gcj02, matches_vehicle, normalize_rvs_payload, snapshot_from_payload,
     snapshot_history_key, VehicleSnapshot, HISTORY_MAX_POINTS,
 };
-pub use vehicles::discover_vehicles_from_payload;
+pub use vehicles::{discover_vehicles_from_payload, ordered_vehicles_from_payload};
 pub use whitelist::{allowed_route, gateway_route_methods, RouteKind, GATEWAY_ORIGIN};
 pub use widget::{compute_widget_sign, widget_canonical_query, WidgetAlgo, WidgetParams};

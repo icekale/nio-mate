@@ -32,6 +32,7 @@ async fn get(ws: &DaemonWorkspace, path: &str, vehicle: &str) -> (u16, Value) {
         vehicle_id: Some(vehicle.into()),
         cars: vec![],
         login: None,
+        ..Default::default()
     };
     let res = ws
         .serve(WorkspaceRequest {
@@ -189,6 +190,7 @@ async fn a_backup_brings_trips_charges_and_places_to_a_new_installation() {
                 vehicle_id: Some(vehicle.into()),
                 cars: vec![],
                 login: None,
+                ..Default::default()
             }),
         })
     };

@@ -1,3 +1,4 @@
+import { may } from "../../apps/web/access.js";
 import type { Brand } from "../../apps/web/nav.js";
 import { chooseSkin, readChoice, skins } from "../../apps/web/skin.js";
 import { workspaceKey } from "../lib/local-api";
@@ -101,7 +102,7 @@ export function SyncControlBar({
 
   return (
     <div className={`sync-hub${activePanel ? " sync-hub-open" : ""}`}>
-      {!standalone && <div ref={bar} className="sync-hub-bar">
+      {!standalone && may("admin") && <div ref={bar} className="sync-hub-bar">
         <h2 className="sync-hub-title">数据同步</h2>
         <span className="sync-hub-divider" aria-hidden="true" />
 
@@ -339,7 +340,7 @@ function VehiclePhotoSettings() {
   };
 
   return (
-    <div className="photo-settings">
+    <div className="photo-settings needs-operate">
       <p className="photo-settings-title">车辆照片</p>
       <p className="muted">
         照片保存在当前车辆的数据目录。选择紧凑视图后，可在车辆详情中拖动切换角度。

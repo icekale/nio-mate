@@ -136,7 +136,7 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
         <p className="stat-note">点越大去得越多，点开可以看次数和花费。</p>
         {located.length > 0 && <StationsMap stations={located} />}
         {waiting > 0 && <p className="stat-note">{waiting} 座站还没有查询位置。后台每 10 分钟左右查询一次；在「地图 API」关闭了自动查询时不会查询。</p>}
-        {missing.length > 0 && <div className="station-missing"><span className="stat-note">没有位置的站，可以自己标：</span>
+        {missing.length > 0 && <div className="station-missing needs-operate"><span className="stat-note">没有位置的站，可以自己标：</span>
           {missing.map(station => <button key={station.name} type="button" className="timeline-preset" onClick={() => choose(station)}>{station.name}</button>)}</div>}
         {located.some(station => station.source === "nio") && <p className="stat-note">站点位置来自蔚来充电地图，误差约 100 米。</p>}
         {problem && <p className="problem" role="alert">{problem}</p>}
@@ -158,7 +158,7 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
               <div><dt>第一次</dt><dd>{dayName(station.firstAt)}</dd></div>
               <div><dt>最近</dt><dd>{dayName(station.lastAt)}</dd></div>
             </dl>
-            <div className="journey-actions">
+            <div className="journey-actions needs-operate">
               <button type="button" className="timeline-preset" onClick={() => choose(station)}>{isLocated(station) ? "修改位置" : "标出位置"}</button>
               {station.source === "manual" && <button type="button" className="timeline-preset" disabled={busy} onClick={() => void place(station.name, null)}>改回自动查询</button>}
             </div>

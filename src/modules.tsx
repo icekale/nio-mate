@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Workspace } from "./Workspace";
+import "../apps/web/access.js";
 import "../apps/web/skin.js";
 import { modulePages, pageFromHash, type ModulePageId, type Section } from "../apps/web/nav.js";
 import "./styles.css";

@@ -41,7 +41,12 @@ struct Remote {
     /// Scheme, host and port.
     url: String,
     token: String,
+    /// The car this Mac looks at; the server remembers it as a cookie of a browser.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    car: Option<String>,
 }
+
+const CAR_COOKIE: &str = "nio_car=";
 
 pub struct Client {
     file: PathBuf,
@@ -128,6 +133,19 @@ impl Client {
         Ok(())
     }
 
+    /// Not a new connection, so nothing starts over.
+    fn remember_car(&self, asked: &Remote, car: String) {
+        let mut current = self.remote.write().unwrap();
+        let Some(remote) = current.as_mut().filter(|now| now.url == asked.url) else {
+            return;
+        };
+        if remote.car.as_ref() != Some(&car) {
+            remote.car = Some(car);
+            let bytes = serde_json::to_vec(remote).unwrap_or_default();
+            let _ = nio_auth::write_private_atomic(&self.file, &bytes);
+        }
+    }
+
     /// Signs in to the other NIO Mate the way its login page does.
     async fn connect(&self, address: &str, password: &str) -> Result<Remote, String> {
         let url = origin_of(address).ok_or("服务器地址不正确，例如 192.168.1.10:17861")?;
@@ -144,7 +162,11 @@ impl Client {
             Some(value.split(';').next()?.to_string())
         });
         match (response.status().as_u16(), token) {
-            (303, Some(token)) => Ok(Remote { url, token }),
+            (303, Some(token)) => Ok(Remote {
+                url,
+                token,
+                car: None,
+            }),
             (401, _) => Err("访问密码不正确".to_string()),
             (403, _) => Err("服务器没有设置访问密码，无法从其他设备连接".to_string()),
             (429, _) => Err("尝试次数过多，请 10 分钟后再试".to_string()),
@@ -183,7 +205,7 @@ impl Client {
         };
         let mut headers = HeaderMap::new();
         for (name, value) in &parts.headers {
-            let own = name.as_str().starts_with("x-");
+            let own = name.as_str().starts_with("x-") && name != "x-client";
             if own || PASSED_ON.contains(name) {
                 headers.insert(name.clone(), value.clone());
             }
@@ -194,9 +216,12 @@ impl Client {
                 headers.insert(header::ORIGIN, origin);
             }
         }
-        if let Ok(cookie) = HeaderValue::from_str(&format!("dash_auth={}", remote.token)) {
+        let car = remote.car.as_deref().unwrap_or_default();
+        let cookie = format!("dash_auth={}; {CAR_COOKIE}{car}", remote.token);
+        if let Ok(cookie) = HeaderValue::from_str(&cookie) {
             headers.insert(header::COOKIE, cookie);
         }
+        headers.insert("x-client", HeaderValue::from_static("1"));
         let sent = self
             .http
             .request(parts.method, format!("{}{path}", remote.url))
@@ -209,6 +234,14 @@ impl Client {
             return refused(StatusCode::BAD_GATEWAY, &message);
         };
         let status = received.status();
+        let cookies = received.headers().get_all(header::SET_COOKIE);
+        let car = cookies.iter().find_map(|cookie| {
+            let value = cookie.to_str().ok()?.strip_prefix(CAR_COOKIE)?;
+            Some(value.split(';').next()?.to_string())
+        });
+        if let Some(car) = car {
+            self.remember_car(remote, car);
+        }
         let kept = PASSED_BACK.map(|name| {
             let value = received.headers().get(&name).cloned();
             (name, value)
@@ -218,7 +251,7 @@ impl Client {
         };
         // The server's own refusal; a missing NIO login is a 401 without this text.
         if status == StatusCode::UNAUTHORIZED && bytes.as_ref() == br#"{"error":"unauthorized"}"# {
-            let message = "服务器的访问密码已更改，请在「蔚来账号」重新连接";
+            let message = "访问密码已更改，或管理员取消了你的访问，请在「我的账号」重新连接";
             return refused(StatusCode::BAD_GATEWAY, message);
         }
         let mut response = (status, bytes).into_response();
@@ -251,7 +284,7 @@ impl Client {
                     if recent && seen.is_some_and(|seen| id(item) > seen) {
                         let text = |key: &str| item[key].as_str().unwrap_or("");
                         let (title, body, tag) = (text("title"), text("body"), text("tag"));
-                        enqueue_desktop_notification(&queue, title, body, tag, now);
+                        enqueue_desktop_notification(&queue, title, body, tag, None, now);
                     }
                 }
                 seen = Some(latest);

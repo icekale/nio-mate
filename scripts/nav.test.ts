@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { Level } from "../apps/web/access.js";
 import { groupOf, navGroups, navGroupsFor, pageAllowed, pageFromHash, pageLabels } from "../apps/web/nav.js";
 
 test("每个页面只归到一个分组，归类前的链接仍能打开", () => {
@@ -14,13 +15,21 @@ test("每个页面只归到一个分组，归类前的链接仍能打开", () =>
   assert.equal(pageFromHash("#unknown"), "home");
 });
 
-test("乐道和萤火虫账号隐藏签到、福利任务和库存提醒", () => {
-  for (const brand of ["onvo", "firefly"]) {
-    const pages = navGroupsFor(brand).flatMap(group => group.pages);
-    for (const page of ["checkin", "tasks", "stock"]) assert.equal(pages.includes(page as never), false, `${brand} ${page}`);
-    assert.equal(pageAllowed("checkin", brand), false);
-    assert.equal(pageAllowed("home", brand), true);
-  }
-  assert.deepEqual(navGroupsFor("nio"), navGroups);
-  assert.equal(pageAllowed("checkin", "nio"), true);
+test("没有蔚来账号时隐藏签到、福利任务和库存提醒", () => {
+  const pages = navGroupsFor({ rewards: false }).flatMap(group => group.pages);
+  for (const page of ["checkin", "tasks", "stock"]) assert.equal(pages.includes(page as never), false, page);
+  assert.deepEqual(navGroupsFor(), navGroups);
+});
+
+test("每一级访客只看到自己能打开的页面", () => {
+  const pagesOf = (level: Level) => navGroupsFor({ level }).flatMap(group => group.pages);
+  assert.deepEqual(pagesOf("status"), ["home", "details", "updates", "checkin", "tasks", "sync"]);
+  const all = pagesOf("all");
+  assert.ok(all.includes("trips") && all.includes("stats") && !all.includes("settings"));
+  assert.ok(pagesOf("operate").includes("settings"));
+  for (const page of ["visitors", "account", "app", "stock"] as const) assert.equal(pagesOf("operate").includes(page), false, page);
+  // 没有访问密码时，谁都是管理员，也就没有访客
+  assert.equal(pageAllowed("visitors", { guarded: false }), false);
+  // 连接服务器的 Mac 总能更新自己和断开连接
+  assert.ok(pageAllowed("account", { level: "status", desktop: true }));
 });

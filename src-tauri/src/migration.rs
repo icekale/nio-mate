@@ -148,6 +148,8 @@ fn convert_electron_session(source: &Path, target: &Path) -> Result<bool, String
         rotated_at: None,
         extended_at: None,
         result: AccountResult::Initial,
+        name: None,
+        ordered: Vec::new(),
     };
     let docker = DockerAccountStore::open(target.join("session.enc"), target.join("session.key"))
         .map_err(|e| format!("创建会话存储失败: {e:?}"))?;

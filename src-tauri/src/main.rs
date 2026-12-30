@@ -306,6 +306,7 @@ fn main() {
             commands::account_vehicles,
             commands::account_select,
             commands::account_logout,
+            commands::account_rename,
             commands::account_send_code,
             commands::account_native_login,
             commands::tray_invoke,
