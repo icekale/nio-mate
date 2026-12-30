@@ -1,10 +1,20 @@
 # 项目主页
 
-纯静态页面，不需要构建：直接打开 `index.html` 就能看，发布时原样上传这个目录。
+纯静态页面，不需要构建，发布时原样上传这个目录。
+
+| 文件 | 内容 |
+|---|---|
+| `index.html` | 主页 |
+| `docs.html`、`install.html` | 文档：快速开始、安装 |
+| `install.txt` | 给 AI 的安装说明，页面里的「完整说明」也从这里读取 |
+| `site.css`、`site.js` | 各页共用的配色、导航、页脚、复制按钮和选择器 |
+
+直接打开 `index.html` 就能看，但浏览器不让本地文件读取 `install.txt`。要看完整效果，在仓库根目录运行 `python3 -m http.server -d site 8000`，再打开 `http://localhost:8000`。
 
 - 首屏和皮肤截图有蔚来、乐道、萤火虫三套，文件名以 `nio-`、`onvo-`、`firefly-` 开头，页面里用 `$` 代表。地址后面加 `#onvo` 或 `#firefly` 直接打开对应配色。
 - 截图都用虚构的数据和路线，行程地图的底图是示意图。更换截图时不要用真实账号。
-- 安装命令和给 AI 的说明要与根目录 README 一致，`scripts/site.test.ts` 会检查。
+- 安装命令、Compose 配置和给 AI 的说明要与根目录 README 一致，`scripts/site.test.ts` 会检查，也会检查页面之间的链接。
+- `install.txt` 的网址写在复制给 AI 的那句话里，不要改名。
 
 ## 上线
 
@@ -16,7 +26,7 @@
 
 ## 发布新版本时
 
-更新 `index.html` 里的「最近更新」和 Mac 版的版本号，并去掉已经发布的「随下一版发布」「下一版开始测试」，合并后手动运行「发布主页」。
+更新 `index.html` 里的「最近更新」和 Mac 版的版本号，并去掉已经发布的「随下一版发布」「下一版开始测试」。菜单名和 `NIO_BRAND` 的说明改了的话，`docs.html`、`install.html` 和 `install.txt` 也要改。合并后手动运行「发布主页」。
 
 ## 标题字体
 
@@ -24,11 +34,11 @@
 
 ```bash
 python3 - ResourceHanRoundedCN-VF.otf <<'PY'
-import re, sys
+import glob, re, sys
 from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
-page = open('site/index.html', encoding='utf-8').read()
+page = ''.join(open(p, encoding='utf-8').read() for p in glob.glob('site/*.html'))
 text = ''.join(re.sub(r'<[^>]+>', '', m[1]) for m in re.findall(r'(?s)<(h[1-3])\b[^>]*>(.*?)</\1>', page))
 font = TTFont(sys.argv[1])
 cut = subset.Subsetter(subset.Options(layout_features=['kern', 'palt'], notdef_outline=True))

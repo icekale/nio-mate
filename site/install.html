@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>安装 · NIO Mate 文档</title>
+<meta name="description" content="让 AI 一步一步带你装，或自己装在 Mac、NAS、Docker 和 Unraid 上。包括外网访问、更新和常见问题。">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://niomate.net/install.html">
+<link rel="stylesheet" href="site.css">
+<script src="site.js"></script>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <nav class="nav" aria-label="网站导航">
+    <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
+    <a class="opt" href="index.html#record">功能</a>
+    <a class="opt" href="index.html#brands">支持车型</a>
+    <a href="install.html">安装</a>
+    <a href="docs.html">文档</a>
+    <a href="https://github.com/icekale/nio-mate">GitHub</a>
+  </nav>
+  <div class="doc-head">
+    <div>
+      <p class="crumb"><a href="index.html">首页</a> / <a href="docs.html">文档</a> / 安装</p>
+      <h1>安装 NIO Mate</h1>
+      <p>不熟悉命令就让 AI 带你装，想自己来就选一种方式照着做。</p>
+    </div>
+    <div class="pick" role="group" aria-label="选择配色"><button type="button" data-pick="nio" aria-pressed="true">蔚来</button><button type="button" data-pick="onvo" aria-pressed="false">乐道</button><button type="button" data-pick="firefly" aria-pressed="false">萤火虫</button></div>
+  </div>
+</div></header>
+
+<div class="wrap doc">
+<nav class="side" aria-label="文档目录">
+  <p>入门</p>
+  <div class="pages"><a href="docs.html">快速开始</a><a href="install.html" aria-current="page">安装</a></div>
+  <div class="more"><p>本页内容</p><a href="#ai">让 AI 带你装</a><a href="#self">自己装</a><a href="#after">装好以后</a><a href="#remote">在外面也能看</a><a href="#update">更新和备份</a><a href="#help">遇到问题</a></div>
+  <div class="more"><p>参考</p><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/contracts/mqtt.md">MQTT 字段</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a></div>
+</nav>
+<main class="doc-main">
+<section>
+  <div class="ai" id="ai">
+    <h2>让 AI 带你装</h2>
+    <p>把这句话发给你常用的 AI 助手。它会先问你装在哪里，再一步一步带你做。能运行命令的 AI 工具，可以在你同意后替你操作。</p>
+    <p class="prompt" id="ai-prompt">请按 https://niomate.net/install.txt 里的说明，一步一步带我安装 NIO Mate。先问我里面的三个问题，每一步等我说结果再继续。</p>
+    <div class="ai-do"><button class="btn" type="button" data-copy="ai-prompt">复制这句话</button><button class="btn plain" type="button" data-copy="ai-text">复制完整说明</button><a href="install.txt">纯文本版</a></div>
+    <p class="after">AI 打不开网址时，改用「复制完整说明」。蔚来密码、短信验证码和访问密码都不要发给 AI，说明里也写明了不许它索取。</p>
+    <details><summary>预览完整说明</summary><pre id="ai-text" data-src="install.txt" tabindex="0" aria-label="给 AI 的安装说明">没有加载出来，请直接打开 install.txt。</pre></details>
+  </div>
+</section>
+
+<section id="self">
+  <h2>自己装</h2>
+  <p>先选装在哪里。两个版本功能基本相同，装一个就够。</p>
+  <nav class="tabs" aria-label="装在哪里"><a href="#mac">Mac 应用</a><a href="#nas">NAS 图形界面</a><a href="#docker">Docker 命令</a><a href="#unraid">Unraid</a></nav>
+
+  <div class="card way" id="mac">
+    <h3>Mac 应用</h3>
+    <p class="muted">需要 Apple 芯片和 macOS 14 或更高版本。应用开着时才记录，Mac 睡眠时不记录。</p>
+    <ol>
+      <li>在<a href="https://github.com/icekale/nio-mate/releases/latest">发布页</a>下载 DMG，把应用拖到「应用程序」。</li>
+      <li>双击打开一次，看到系统提示后关掉。应用没有 Apple 开发者签名，第一次会被拦住。</li>
+      <li>打开「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。</li>
+      <li>进入「设置 → 蔚来账号」登录。</li>
+    </ol>
+    <details><summary>找不到「仍要打开」</summary><p>确认是从上面的发布页下载的，再在终端运行这条命令，然后重新打开应用。</p><div class="code"><pre id="cmd-mac" tabindex="0" aria-label="解除拦截的命令">xattr -dr com.apple.quarantine "/Applications/NIO Mate.app"</pre><button type="button" data-copy="cmd-mac">复制命令</button></div></details>
+  </div>
+
+  <div class="card way" id="nas">
+    <h3>NAS 图形界面</h3>
+    <p class="muted">适合群晖、绿联、飞牛等带 Docker 应用的 NAS，不用命令行。</p>
+    <ol>
+      <li>打开 NAS 的 Docker 应用，新建一个「项目」，有的系统叫 Compose。</li>
+      <li>粘贴下面的配置，把访问密码换成你自己的。访问密码由你自己定，打开网页时要输入，和蔚来密码无关。里面不要用 $ 和引号。</li>
+      <li>启动后，用浏览器打开 <code>http://NAS 的 IP:17861</code>。</li>
+    </ol>
+    <div class="code"><pre id="compose" tabindex="0" aria-label="Compose 配置">services:
+  nio-mate:
+    image: ghcr.io/icekale/nio-mate:latest
+    container_name: nio-mate
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,mode=1777,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "17861:17861"
+    environment:
+      NIO_WEB_PASSWORD: "换成你的访问密码"
+    volumes:
+      - nio-mate-data:/data
+      - nio-mate-keys:/keys
+
+volumes:
+  nio-mate-data:
+    name: nio-mate-data
+  nio-mate-keys:
+    name: nio-mate-keys</pre><button type="button" data-copy="compose">复制配置</button></div>
+    <p class="after">各家 NAS 的界面不一样，我们没有逐一试过。卡住时可以让 AI 对着你的界面带你做。</p>
+  </div>
+
+  <div class="card way" id="docker">
+    <h3>Docker 命令</h3>
+    <p class="muted">支持 x86_64 和 arm64。先选在哪里看。</p>
+    <nav class="tabs two" aria-label="在哪里看"><a href="#docker-lan">手机也要看</a><a href="#docker-local">只在本机看</a></nav>
+    <div id="docker-lan">
+      <p>把访问密码换成你自己的再运行。访问密码由你自己定，打开网页时要输入，和蔚来密码无关。里面不要用 $ 和引号。</p>
+      <div class="code"><pre id="cmd-lan" tabindex="0" aria-label="局域网访问的安装命令">docker run -d --name nio-mate --init --restart unless-stopped \
+  --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m \
+  --cap-drop=ALL --security-opt no-new-privileges:true \
+  -p 17861:17861 \
+  -e NIO_WEB_PASSWORD='换成你的访问密码' \
+  -v nio-mate-data:/data -v nio-mate-keys:/keys \
+  ghcr.io/icekale/nio-mate:latest</pre><button type="button" data-copy="cmd-lan">复制命令</button></div>
+      <p class="after">运行后，在手机或其他电脑上打开 <code>http://这台机器的 IP:17861</code>。</p>
+    </div>
+    <div id="docker-local">
+      <p>不用设访问密码，但别的设备打不开。</p>
+      <div class="code"><pre id="cmd-local" tabindex="0" aria-label="只在本机访问的安装命令">docker run -d --name nio-mate --init --restart unless-stopped \
+  --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m \
+  --cap-drop=ALL --security-opt no-new-privileges:true \
+  -p 127.0.0.1:17861:17861 \
+  -v nio-mate-data:/data -v nio-mate-keys:/keys \
+  ghcr.io/icekale/nio-mate:latest</pre><button type="button" data-copy="cmd-local">复制命令</button></div>
+      <p class="after">运行后打开 <code>http://localhost:17861</code>。</p>
+    </div>
+  </div>
+
+  <div class="card way" id="unraid">
+    <h3>Unraid</h3>
+    <p class="muted">需要 Unraid 6.10 或更高版本。</p>
+    <ol>
+      <li>在 Unraid 终端运行下面的命令，准备数据目录和模板。</li>
+      <li>打开 Docker 页面，点 Add Container，模板选 <code>nio-mate</code>。</li>
+      <li>填访问密码，点 Apply。</li>
+      <li>用浏览器打开 <code>http://Unraid 的 IP:17861</code>。</li>
+    </ol>
+    <div class="code"><pre id="cmd-unraid" tabindex="0" aria-label="Unraid 准备命令">cd /mnt/user/appdata
+mkdir -p nio-mate/data nio-mate/keys
+chown -R 10001:10001 nio-mate/data nio-mate/keys
+curl -fL --create-dirs \
+  -o /boot/config/plugins/dockerMan/templates-user/nio-mate.xml \
+  https://raw.githubusercontent.com/icekale/nio-mate/main/deploy/unraid/nio-mate.xml</pre><button type="button" data-copy="cmd-unraid">复制命令</button></div>
+    <p class="after">从别的机器搬数据过来，或想用 Compose，见<a href="https://github.com/icekale/nio-mate/blob/main/deploy/unraid/README.md">Unraid 部署说明</a>。</p>
+  </div>
+</section>
+
+<section id="after">
+  <h2>装好以后</h2>
+  <ol class="steps">
+    <li class="card"><h3>登录蔚来账号</h3><p>用手机号加短信验证码，或用密码。登录后会自动找到账号里的车并开始记录。</p></li>
+    <li class="card"><h3>等以前的记录导入</h3><p>首页显示读到哪一步、大约还要多久。几千段行程约一个小时，已经导入的可以先看。</p></li>
+  </ol>
+  <p class="after">开乐道的话，安装时多加一项环境变量 <code>NIO_BRAND=onvo</code>。乐道还在测试，车况没有实车验证。</p>
+</section>
+
+<section id="remote">
+  <h2>在外面也能看</h2>
+  <p>先按「手机也要看」装好并设了访问密码，再选一种。</p>
+  <div class="tiles">
+    <div class="card"><h3>Tailscale</h3><p class="muted">在 NAS 和手机上都装 Tailscale，登录同一个账号，用 NAS 的 Tailscale 地址加 <code>:17861</code> 打开。不用公网 IP。</p></div>
+    <div class="card"><h3>HTTPS 反向代理</h3><p class="muted">有域名和公网 IP 时用。要把访问地址原样传给看板，Nginx 加上 <code>proxy_set_header Host $http_host;</code>，否则登录时会报 403。</p></div>
+  </div>
+  <p class="tip">不要把 17861 端口直接开放到公网。里面有你的行程和停车地点。</p>
+</section>
+
+<section id="update">
+  <h2>更新和备份</h2>
+  <p>有新版本时应用会提醒，不会自动安装。登录、行程和设置都会保留。</p>
+  <div class="card">
+    <ul class="plain-list">
+      <li>Mac 应用：下载新的 DMG，按 ⌘Q 退出，把新应用拖到「应用程序」并选「替换」。</li>
+      <li>NAS 图形界面：在项目里拉取新镜像，再重新部署。只重启不会换成新版本。</li>
+      <li>Unraid：在 Docker 页面点 nio-mate 图标，选「强制更新」。</li>
+      <li>Docker 命令：运行下面两条，再用原来的安装命令启动。</li>
+    </ul>
+    <div class="code"><pre id="cmd-update" tabindex="0" aria-label="更新命令">docker pull ghcr.io/icekale/nio-mate:latest
+docker rm -f nio-mate</pre><button type="button" data-copy="cmd-update">复制命令</button></div>
+  </div>
+  <p class="tip">不要删除 <code>/data</code> 和 <code>/keys</code> 对应的卷或目录。前一个存记录，后一个存解开登录信息的密钥。</p>
+  <p class="after">记录可以在「设置 → 同步与设置 → 本地文件 → 备份与恢复」里导出。备份不含登录信息。</p>
+</section>
+
+<section id="help">
+  <h2>遇到问题</h2>
+  <div class="card faq-card">
+    <details><summary>打开网页显示 403</summary><p>多半是没有设访问密码，却用了局域网地址。加上访问密码重新创建容器，或在装它的机器上打开 localhost:17861。用了反向代理的，检查有没有把访问地址原样传过去。</p></details>
+    <details><summary>镜像拉不下来</summary><p>到<a href="https://github.com/icekale/nio-mate/releases/latest">发布页</a>下载 docker-amd64 或 docker-arm64 的 tar.gz，和机器的架构对应。运行 <code>docker load -i 文件名</code>，它会显示镜像名，把命令最后一行换成这个名字。</p></details>
+    <details><summary>忘了访问密码</summary><p>删掉容器，换一个访问密码重新创建。数据卷还在，记录和蔚来登录都不受影响。</p></details>
+    <details><summary>数据目录没有权限</summary><p>用目录代替数据卷时才会遇到。容器用编号 10001 的用户运行，要能写入这两个目录。在主机上运行 <code>chown -R 10001:10001 目录</code>。</p></details>
+    <details><summary>提示需要重新登录</summary><p>蔚来的登录会失效，重新登录就行，已有记录不受影响。</p></details>
+  </div>
+  <p class="after">还是没解决，可以到 <a href="https://github.com/icekale/nio-mate/issues">GitHub</a> 提问。</p>
+</section>
+
+<p class="turn"><a href="docs.html">上一页：快速开始</a></p>
+</main>
+</div>
+
+<footer><div class="wrap">
+  <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>给蔚来车主的本地用车看板，免费开源。</p></div>
+  <nav aria-label="文档"><strong>文档</strong><a href="docs.html">快速开始</a><a href="install.html">安装</a><a href="install.txt">给 AI 的说明</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a></nav>
+  <nav aria-label="项目"><strong>项目</strong><a href="https://github.com/icekale/nio-mate">源代码</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a><a href="https://github.com/icekale/nio-mate/issues">反馈问题</a></nav>
+  <p class="legal">NIO Mate 是独立的开源项目，与蔚来公司及旗下的蔚来、乐道、萤火虫品牌没有隶属、授权或赞助关系，品牌和车型名称归各自所有者。代码采用 AGPL-3.0 许可，基于 <a href="https://github.com/real3841/NIO-Dash">real3841/NIO-Dash</a> 开发。</p>
+</div></footer>
+</body>
+</html>
