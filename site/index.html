@@ -354,13 +354,13 @@ td.wait { color: var(--muted); }
 <section id="brands"><div class="wrap">
   <div class="head">
     <h2>三个品牌，支持到哪一步</h2>
-    <p class="lead">乐道和萤火虫还缺实车验证。如果你有车，愿意帮忙试一试，请到 <a href="https://github.com/icekale/nio-mate/issues">GitHub</a> 告诉我们结果。</p>
+    <p class="lead">一位乐道 L80 车主已经在实车上读到车况。L60、L90 和萤火虫还缺实车验证，如果你有车，愿意帮忙试一试，请到 <a href="https://github.com/icekale/nio-mate/issues">GitHub</a> 告诉我们结果。</p>
   </div>
   <div class="scroll"><table>
     <thead><tr><th scope="col">品牌</th><th scope="col">登录和车辆列表</th><th scope="col">车况和行程</th><th scope="col">签到和福利</th><th scope="col">版本</th></tr></thead>
     <tbody>
       <tr><th scope="row">蔚来<small>ES、EC、ET 系列</small></th><td data-l="登录和车辆列表">可以使用</td><td data-l="车况和行程">可以使用</td><td data-l="签到和福利">可以使用</td><td data-l="版本">当前版本</td></tr>
-      <tr><th scope="row">乐道<small>L60、L80、L90</small></th><td data-l="登录和车辆列表">用真实账号试过</td><td data-l="车况和行程" class="wait">还没有实车验证</td><td data-l="签到和福利" class="wait">不提供</td><td data-l="版本">测试中</td></tr>
+      <tr><th scope="row">乐道<small>L60、L80、L90</small></th><td data-l="登录和车辆列表">用真实账号试过</td><td data-l="车况和行程" class="wait">只有 L80 试过</td><td data-l="签到和福利" class="wait">不提供</td><td data-l="版本">测试中</td></tr>
       <tr><th scope="row">萤火虫<small>firefly</small></th><td data-l="登录和车辆列表">用真实账号试过</td><td data-l="车况和行程" class="wait">还没有实车验证</td><td data-l="签到和福利" class="wait">不提供</td><td data-l="版本">测试中</td></tr>
     </tbody>
   </table></div>
@@ -374,10 +374,9 @@ td.wait { color: var(--muted); }
   <div class="ai" id="ai">
     <h3>让 AI 带你装</h3>
     <p>把这句话发给你常用的 AI 助手。它会先问你装在哪里，再一步一步带你做。能运行命令的 AI 工具，可以在你同意后替你操作。</p>
-    <p class="prompt" id="ai-prompt">请按 https://niomate.net/install.txt 里的说明，一步一步带我安装 NIO Mate。先问我里面的三个问题，每一步等我说结果再继续。</p>
-    <div class="ai-do"><button class="btn" type="button" data-copy="ai-prompt">复制这句话</button><button class="btn plain" type="button" data-copy="ai-text">复制完整说明</button><a href="install.txt">纯文本版</a></div>
-    <p class="after">AI 打不开网址时，改用「复制完整说明」。蔚来密码、短信验证码和访问密码都不要发给 AI，说明里也写明了不许它索取。</p>
-    <details><summary>预览完整说明</summary><pre id="ai-text" data-src="install.txt" tabindex="0" aria-label="给 AI 的安装说明">没有加载出来，请直接打开 install.txt。</pre></details>
+    <p class="prompt" id="ai-prompt">请按 https://niomate.net/ai.html 里的说明，一步一步带我安装 NIO Mate。先问我里面的三个问题，每一步等我说结果再继续。</p>
+    <div class="ai-do"><button class="btn" type="button" data-copy="ai-prompt">复制这句话</button><a class="btn plain" href="ai.html">查看完整说明</a></div>
+    <p class="after">AI 打不开网址时，到「查看完整说明」那一页复制全文发给它。蔚来密码、短信验证码和访问密码都不要发给 AI，说明里也写明了不许它索取。</p>
   </div>
   <p class="own">自己装的话，选一种。NAS 图形界面、Unraid 和外网访问见<a href="install.html">安装文档</a>。</p>
   <div class="where">
@@ -386,7 +385,7 @@ td.wait { color: var(--muted); }
       <p class="muted">平时就用 Mac，想在菜单栏随时看车况。</p>
       <dl><div><dt>在哪里看</dt><dd>应用窗口、菜单栏面板、桌面小组件</dd></div><div><dt>什么时候记</dt><dd>应用开着时，Mac 睡眠时不记录</dd></div><div><dt>需要</dt><dd>Apple 芯片，macOS 14 或更高版本</dd></div></dl>
       <a class="btn" href="https://github.com/icekale/nio-mate/releases/latest">下载 Mac 版</a>
-      <p class="after">v2.8.0，7.5 MB。第一次打开需要手动放行，步骤见<a href="install.html#mac">安装文档</a>。</p>
+      <p class="after">v2.8.1，7.5 MB。第一次打开需要手动放行，步骤见<a href="install.html#mac">安装文档</a>。</p>
       <div class="mac"><img data-shot="$-mac.webp" src="img/nio-mac.webp" width="1440" height="927" loading="lazy" alt="Mac 版主窗口，边栏列出车辆和功能，右侧是电量、续航和车况"></div>
     </div>
     <div id="docker">
@@ -419,9 +418,9 @@ td.wait { color: var(--muted); }
     <p class="lead">有新版本时应用会提醒，不会自动安装。<a href="https://github.com/icekale/nio-mate/releases">查看全部版本</a></p>
   </div>
   <ol class="log">
+    <li><h3>v2.8.1<small>2026 年 12 月 30 日</small></h3><ul><li>修复乐道登录后读不到车辆列表和车况</li><li>停车约 15 分钟后就能看到功率和海拔曲线</li><li>以前的气温更早补上</li></ul></li>
     <li><h3>v2.8.0<small>2026 年 12 月 30 日</small></h3><ul><li>蔚来、乐道和萤火虫的几个账号可以一起登录</li><li>给家人单独的密码，分别设置能看什么</li><li>以前约三年的行程补回路线、起点和终点</li><li>乐道和萤火虫配色，每年的用车回顾</li></ul></li>
     <li><h3>v2.7.7<small>2026 年 12 月 30 日</small></h3><ul><li>修复签到页有 6 个开关保存不上，更新后要把需要的重新打开</li></ul></li>
-    <li><h3>v2.7.6<small>2026 年 12 月 30 日</small></h3><ul><li>电池租金自动从蔚来账单读取</li><li>看得到电池每个月满电能存几度</li><li>看得到停着时每天掉多少电</li></ul></li>
   </ol>
 </div></section>
 
@@ -464,7 +463,7 @@ td.wait { color: var(--muted); }
 
 <footer><div class="wrap">
   <div><a class="brand" href="#top"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>给蔚来车主的本地用车看板，免费开源。</p></div>
-  <nav aria-label="文档"><strong>文档</strong><a href="docs.html">快速开始</a><a href="install.html">安装</a><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a><a href="install.txt">给 AI 的说明</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a></nav>
+  <nav aria-label="文档"><strong>文档</strong><a href="docs.html">快速开始</a><a href="install.html">安装</a><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a><a href="ai.html">让 AI 带你装</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a></nav>
   <nav aria-label="项目"><strong>项目</strong><a href="https://github.com/icekale/nio-mate">源代码</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a><a href="https://github.com/icekale/nio-mate/issues">反馈问题</a></nav>
   <p class="legal">NIO Mate 是独立的开源项目，与蔚来公司及旗下的蔚来、乐道、萤火虫品牌没有隶属、授权或赞助关系，品牌和车型名称归各自所有者。代码采用 AGPL-3.0 许可，基于 <a href="https://github.com/real3841/NIO-Dash">real3841/NIO-Dash</a> 开发。</p>
 </div></footer>

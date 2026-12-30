@@ -7,17 +7,18 @@
 | `index.html` | 主页 |
 | `docs.html`、`install.html` | 文档：快速开始、安装 |
 | `guide.html`、`faq.html` | 文档：功能说明、常见问题，筛选按钮和数量由 `site.js` 按分组生成 |
-| `install.txt` | 给 AI 的安装说明，页面里的「完整说明」也从这里读取 |
+| `ai.html` | 文档：让 AI 带你装，也是给 AI 看的完整说明 |
 | `site.css`、`site.js` | 各页共用的配色、导航、页脚、复制按钮和选择器 |
 | `film.mp4` | 首屏下面的宣传片，点封面才下载，封面是 `img/film.webp`。原片 21 MB，没有压缩，每换一版仓库会永久多出一份；换片时文件名也要换，前面的缓存会把新旧两版混在一起。配乐是 Mixkit 的 “Classical 4”（Jonny S.），按 [Mixkit 免费许可](https://mixkit.co/license/#musicFree) 使用，不属于本仓库的 AGPL 授权 |
 
-直接打开 `index.html` 就能看，但浏览器不让本地文件读取 `install.txt`。要看完整效果，在仓库根目录运行 `python3 -m http.server -d site 8000`，再打开 `http://localhost:8000`。
+直接打开 `index.html` 就能看，不需要本地服务器。
 
 - 首屏和皮肤截图有蔚来、乐道、萤火虫三套，文件名以 `nio-`、`onvo-`、`firefly-` 开头，页面里用 `$` 代表。地址后面加 `#onvo` 或 `#firefly` 直接打开对应配色。
 - 截图都用虚构的数据和路线，行程地图的底图是示意图。更换截图时不要用真实账号。
 - `*-android-*` 是安卓应用的真实通知和小组件，在模拟器里截图后裁成透明圆角，叠在公路插画上。不要放整个手机桌面，里面有别家应用的图标。
 - 安装命令、Compose 配置和给 AI 的说明要与根目录 README 一致，`scripts/site.test.ts` 会检查，也会检查页面之间的链接，以及功能说明里的入口和应用菜单。
-- `install.txt` 的网址写在复制给 AI 的那句话里，不要改名。
+- `ai.html` 的网址写在复制给 AI 的那句话里，不要改名。说明不能靠脚本生成，AI 读网页时不运行脚本；网址要直接写出来，复制成文字后才看得到。
+- `install.txt` 是以前的地址，只留一句话指向 `ai.html`。
 
 ## 上线
 
@@ -29,7 +30,7 @@
 
 ## 发布新版本时
 
-更新 `index.html` 里的「最近更新」和 Mac 版的版本号，并去掉已经发布的「随下一版发布」「下一版开始测试」。菜单名和 `NIO_BRAND` 的说明改了的话，`docs.html`、`install.html`、`guide.html`、`faq.html` 和 `install.txt` 也要改，功能说明的「下一版会有的」移到对应功能里。合并后手动运行「发布主页」。
+更新 `index.html` 里的「最近更新」和 Mac 版的版本号，并去掉已经发布的「随下一版发布」「下一版开始测试」。菜单名和 `NIO_BRAND` 的说明改了的话，`docs.html`、`install.html`、`guide.html`、`faq.html` 和 `ai.html` 也要改，功能说明的「下一版会有的」移到对应功能里。合并后手动运行「发布主页」。
 
 ## 标题字体
 

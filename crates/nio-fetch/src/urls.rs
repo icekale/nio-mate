@@ -11,6 +11,8 @@ pub const SIGN_SECRET_SUFFIX: &str = "2bc9b00fdcf8f7ded6d77afdd7077e79";
 pub const ONVO_APP_ID: &str = "101549";
 pub const ONVO_APP_VERSION: &str = "2.11.1";
 pub const ONVO_SIGN_SECRET: &str = "f7C1a44ebddd2bf6f26Ec5cdfd40ca4e";
+/// The app id the web login issues tokens for; vehicle calls must name it.
+pub const ONVO_LOGIN_APP_ID: &str = "1100173";
 pub const ONVO_USER_AGENT: &str =
     "NioApp/2.11.1 Dalvik/2.1.0 (Linux; U; Android 16; PJD110 Build/BP2A.250605.015)";
 /// Read-only fields ONVO's app asks for; tyre and window are not in its selection.
@@ -262,6 +264,10 @@ pub fn signed_onvo_get(
         ("lang", "zh-cn"),
         ("hash_type", "sha256"),
         ("app_channel", "tencent"),
+        // Without both the answer is `origin_app_id mismatch`, as with Firefly below; an owner
+        // of an L80 found out (#181).
+        ("origin_app_id", ONVO_LOGIN_APP_ID),
+        ("token_app_id", ONVO_LOGIN_APP_ID),
     ];
     signed_sha256_get(input, token, &params, ONVO_SIGN_SECRET, now_ms)
 }

@@ -43,7 +43,8 @@ fn signed_vehicle_get_matches_golden_vectors() {
 
 #[test]
 fn signed_onvo_get_matches_golden_vector() {
-    // The request of the ONVO Android app (2.11.1), with a made-up account, token and device.
+    // The request of the ONVO Android app (2.11.1), with a made-up account, token and device, and
+    // the app id of the web login that the token is from.
     let url = signed_onvo_get(
         "https://icar.onvo.cn/api/1/poseidon/switch/cars?account_id=100000001&subscribe_query=true",
         "token-onvo",
@@ -59,7 +60,7 @@ fn signed_onvo_get_matches_golden_vector() {
         .into_owned();
     assert_eq!(
         sign,
-        "7dffc9e342fb94ecf8cba5da5de780835444d36313d4afe0f605bced87213b9a"
+        "6854f865a296e6b58d6588eeb1cd48a3f2c9b6a7bdf95e22468640e782fc83fb"
     );
     for (k, v) in [
         ("app_id", "101549"),
@@ -71,6 +72,8 @@ fn signed_onvo_get_matches_golden_vector() {
         ("timestamp", "1700000000"),
         ("account_id", "100000001"),
         ("subscribe_query", "true"),
+        ("origin_app_id", "1100173"),
+        ("token_app_id", "1100173"),
     ] {
         assert!(
             url.query_pairs().any(|(qk, qv)| qk == k && qv == v),
