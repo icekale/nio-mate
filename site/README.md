@@ -8,22 +8,15 @@
 
 ## 上线
 
-用 EdgeOne Pages（现名 EdgeOne Makers）托管，域名是 `niomate.net`。项目从 GitHub 导入本仓库，构建设置：
+放在 GitHub Pages，域名是 `niomate.net`，前面用 EdgeOne 加速。合并到 `main` 不会自动更新，要在 Actions 里手动运行「发布主页」。
 
-| 设置 | 值 |
-|---|---|
-| 生产分支 | `main` |
-| 框架预设 | 不使用框架 |
-| 根目录 | `site` |
-| 输出目录 | `./` |
-| 构建命令、安装命令 | 留空 |
-| 加速区域 | 全球可用区（不含中国大陆），域名完成备案后再改 |
-
-根目录一定要填 `site`，否则会构建应用自己的网页界面。`main` 有新提交时 EdgeOne 会自动部署，绑定域名后合并就等于公开。
+- 域名在仓库的 Settings → Pages 里设置，不需要 `CNAME` 文件。
+- EdgeOne 的源站填 `icekale.github.io`，回源协议用 HTTPS，回源 HOST 头用加速域名。HOST 用源站域名会返回 404。
+- 域名解析指向 EdgeOne，GitHub 申请不到证书，访客看到的证书由 EdgeOne 提供，所以 Pages 的 Enforce HTTPS 保持关闭。
 
 ## 发布新版本时
 
-更新 `index.html` 里的「最近更新」和 Mac 版的版本号，并去掉已经发布的「随下一版发布」「下一版开始测试」。
+更新 `index.html` 里的「最近更新」和 Mac 版的版本号，并去掉已经发布的「随下一版发布」「下一版开始测试」，合并后手动运行「发布主页」。
 
 ## 标题字体
 
