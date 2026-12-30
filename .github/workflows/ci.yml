@@ -59,6 +59,12 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/android/tailnet/go.mod
+          cache-dependency-path: apps/android/tailnet/go.sum
+      - run: go test .
+        working-directory: apps/android/tailnet
       - run: ./gradlew testDebugUnitTest lintRelease assembleRelease
 
   # 在 x86_64 上按 Unraid 的 compose 构建镜像，等健康检查通过后，用局域网 Host 访问登录页。

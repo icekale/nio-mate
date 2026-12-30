@@ -30,6 +30,11 @@ the original MIT terms:
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
 
+The Android app embeds Tailscale (https://github.com/tailscale/tailscale),
+Copyright (c) 2020 Tailscale Inc & AUTHORS, licensed under the BSD 3-Clause
+License, and the libraries it needs. Their licenses are listed in the app and in
+apps/android/src/main/res/raw/licenses.txt.
+
 NIO Mate is an independent project and is not affiliated with, endorsed by, or
 sponsored by NIO Inc., Tesla, Inc., or the TeslaMate project. When code or
 assets from TeslaMate are incorporated in the future, their NOTICE and

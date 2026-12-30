@@ -1,6 +1,6 @@
 # ADR 0026：安卓应用只做 Docker 版的客户端
 
-> 状态：Accepted · 日期：2026-12-30
+> 状态：Accepted · 日期：2026-12-30 · 第 1、3 条由 [ADR 0029](0029-android-tailscale.md) 修订
 
 ## 背景
 

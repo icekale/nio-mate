@@ -22,6 +22,7 @@ class ConnectActivity : Activity() {
         val problem = findViewById<TextView>(R.id.problem)
         if (state == null) address.setText(Server.load(this)?.url)
         findViewById<View>(R.id.guide).setOnClickListener { openOutside(GUIDE) }
+        findViewById<View>(R.id.away).setOnClickListener { startActivity(Intent(this, TailnetActivity::class.java)) }
         password.setOnEditorActionListener { _, _, _ -> submit.performClick() }
         submit.setOnClickListener {
             val (url, secret) = address.text.toString() to password.text.toString()
@@ -29,7 +30,7 @@ class ConnectActivity : Activity() {
             submit.setText(R.string.connecting)
             problem.text = ""
             thread {
-                val result = runCatching { connect(url, secret) }
+                val result = runCatching { connect(this, url, secret) }
                 runOnUiThread {
                     submit.isEnabled = true
                     submit.setText(R.string.connect)

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 长按应用图标 -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="away"
+        android:shortcutShortLabel="@string/away">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="io.github.icekale.niomate.TailnetActivity"
+            android:targetPackage="io.github.icekale.niomate" />
+    </shortcut>
+</shortcuts>
