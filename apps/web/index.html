@@ -95,7 +95,10 @@
           <div id="energy">
             <div class="gauges">
               <div><span id="soc"></span><small>%</small><span class="caption">剩余电量</span></div>
-              <div><span id="range"></span><small>km</small><span class="caption" id="range-label">标准续航</span></div>
+              <button id="range-switch" type="button">
+                <span id="range"></span><small>km</small>
+                <span class="caption"><span id="range-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16l-4-4M20 15H4l4 4"/></svg></span>
+              </button>
             </div>
             <progress id="battery" max="100" aria-label="剩余电量"></progress>
           </div>

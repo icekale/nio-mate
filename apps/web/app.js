@@ -1,6 +1,6 @@
 import { keepLevel } from './access.js';
 import { showPage } from './frames.js';
-import { markVehicle, renderGarage } from './garage.js';
+import { markVehicle, renderGarage, switchRange } from './garage.js';
 import { brandOf, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
 import { accountActions, renderAccounts } from './accounts.js';
 import { renderRecent } from './recent.js';
@@ -304,6 +304,7 @@ for (const name of actions) {
     void sync(action);
   };
 }
+byId('range-switch').onclick = switchRange;
 byId('vehicles').onclick = event => {
   const key = event.target.closest('button')?.dataset.key;
   if (!key || key === (wantedCar || workspaceKey)) return;
