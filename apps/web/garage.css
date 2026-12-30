@@ -30,6 +30,11 @@
 .gauges { display: flex; justify-content: space-between; align-items: baseline; gap: var(--gap-l); font-size: var(--metric-size); font-weight: 500; letter-spacing: -.035em; line-height: 1.15; }
 .gauges small { font-size: 1.125rem; letter-spacing: 0; margin-left: var(--gap-xs); }
 .caption { display: block; margin-top: var(--gap-xs); font-size: var(--caption-size); letter-spacing: 0; font-weight: 400; color: var(--ink-muted); }
+/* 整块都能点，数字的样子和左边的电量一样 */
+#dashboard #range-switch { display: block; color: var(--text); letter-spacing: inherit; text-align: left; white-space: nowrap; }
+#dashboard #range-switch:disabled { cursor: default; }
+#dashboard #range-switch svg { width: 14px; height: 14px; margin-left: 4px; vertical-align: -2px; }
+#range-switch:disabled svg { display: none; }
 #battery { width: 100%; height: 7px; border-radius: 4px; background: var(--track); border: none; overflow: hidden; display: block; appearance: none; margin-top: var(--gap-l); }
 #battery::-webkit-progress-bar { background: var(--track); }
 #battery::-webkit-progress-value { background: var(--brand); border-radius: 4px; }
@@ -182,6 +187,7 @@
 }
 @media (hover: hover) and (pointer: fine) {
   #dashboard button:not(.primary):enabled:hover, #openings summary:hover, #dashboard h2 a:hover { color: var(--focus); }
+  #range-switch:enabled:hover .caption { color: var(--text); }
   #account header button:hover { background: var(--soft-accent); }
   .sections a:not([aria-current]):hover, #dashboard #vehicles button[aria-pressed=false]:hover { color: var(--text); background: rgb(5 11 39 / 5%); }
 }
