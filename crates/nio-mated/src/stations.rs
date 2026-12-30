@@ -176,6 +176,7 @@ pub(crate) async fn station_live(
     const FAILED: &str = "暂时读不到这座站的电池，请稍后再试";
     let number = station_number(transport, name).await.map_err(|_| FAILED)?;
     let number = number.ok_or("蔚来充电地图上没有找到这座站")?;
+    let brand = login.brand;
     let mut machine = SessionMachine::new();
     machine.restore(Some(login), now);
     let mut client = SessionClient {
@@ -183,7 +184,7 @@ pub(crate) async fn station_live(
         transport,
         now_ms: now,
     };
-    let url = nio_fetch::station_batteries_url(&number, vehicle_id).map_err(|_| FAILED)?;
+    let url = nio_fetch::station_batteries_url(brand, &number, vehicle_id).map_err(|_| FAILED)?;
     let headers = BTreeMap::new();
     let (_, body) = client
         .fetch(url.as_str(), "GET", &headers, None, &mut NoRenewer)
@@ -247,6 +248,7 @@ fn battery_kind(kind: &Value) -> Option<BatteryKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     #[test]
     fn only_the_station_of_the_order_is_placed() {
@@ -352,5 +354,58 @@ mod tests {
             .map(|(_, login)| *login)
             .collect();
         assert_eq!(with_login, [false, false, true, true]);
+    }
+
+    /// Notes the host and query of the battery question for an ONVO login.
+    struct Onvo(Mutex<Vec<String>>);
+
+    impl Transport for Onvo {
+        async fn send(&self, request: HttpRequest) -> Result<nio_fetch::HttpResponse, String> {
+            let path = request.url.path().to_string();
+            let query: HashMap<_, _> = request.url.query_pairs().into_owned().collect();
+            let data = if path.ends_with("/keywords/search") {
+                json!({"search_results": {"recharge|ps": [{"id": "cGFzc2luZw==", "name": "示例二路 乐道换电站",
+                    "location": "120.048,30.560", "point_sub_type": "PowerSwap"}]}})
+            } else if path.ends_with("/power-swap/detail") {
+                json!({"id": "PS-ONVO-1"})
+            } else {
+                self.0.lock().unwrap().push(format!(
+                    "{} {} {} {} {}",
+                    request.url.host_str().unwrap_or(""),
+                    query.get("app_id").map_or("", String::as_str),
+                    query.get("origin_app_id").map_or("", String::as_str),
+                    query.get("token_app_id").map_or("", String::as_str),
+                    query.contains_key("sign"),
+                ));
+                json!({"battery_count": "2", "battery_valid_count": "1"})
+            };
+            let body = json!({"result_code": "success", "data": data});
+            Ok(nio_fetch::HttpResponse {
+                status: 200,
+                body: serde_json::to_vec(&body).unwrap(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn onvo_asks_its_own_gateway_with_its_own_signature() {
+        let vectors = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/session/vectors.json"
+        );
+        let vectors: Value = serde_json::from_slice(&std::fs::read(vectors).unwrap()).unwrap();
+        let mut login: SavedLogin =
+            serde_json::from_value(vectors["shapes"]["savedAccount"]["login"].clone()).unwrap();
+        login.expires_at = None;
+        login.brand = nio_auth::Brand::Onvo;
+        let onvo = Onvo(Mutex::default());
+        let live = station_live(&onvo, login, "vehicle-1", "示例二路", 7)
+            .await
+            .unwrap();
+        assert_eq!((live.ready, live.total), (1, 2));
+        assert_eq!(
+            *onvo.0.lock().unwrap(),
+            ["app-alps.nio.com 101549 1100173 1100173 true"]
+        );
     }
 }

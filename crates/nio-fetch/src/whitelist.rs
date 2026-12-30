@@ -80,6 +80,7 @@ fn is_vehicle_route(url: &Url) -> bool {
                 | "/app/api/icar/v2/widget/info"
                 | "/app/api/pe/v2/power/swap/battery-list"
         ),
+        "https://app-alps.nio.com" => url.path() == "/app/api/pe/v2/power/swap/battery-list",
         "https://icar.onvo.cn" | "https://icar.firefly.com.cn" => {
             let path = url.path();
             let car = |part: &str| {
@@ -269,11 +270,16 @@ mod tests {
     #[test]
     fn warnings_and_station_batteries_can_only_be_read() {
         let warnings = crate::vehicle_warnings_url("car-1").unwrap();
-        let batteries = crate::station_batteries_url("PS-NIO-1", "car-1").unwrap();
-        for url in [&warnings, &batteries] {
+        let batteries =
+            crate::station_batteries_url(nio_auth::Brand::Nio, "PS-NIO-1", "car-1").unwrap();
+        let onvo =
+            crate::station_batteries_url(nio_auth::Brand::Onvo, "PS-NIO-1", "car-1").unwrap();
+        for url in [&warnings, &batteries, &onvo] {
             assert_eq!(allowed_route(url, "GET"), Some(RouteKind::Vehicle), "{url}");
             assert_eq!(allowed_route(url, "POST"), None, "{url}");
         }
+        let other = Url::parse("https://app-alps.nio.com/app/api/pe/v2/power/swap/other").unwrap();
+        assert_eq!(allowed_route(&other, "GET"), None);
         for path in ["car-1/command/lock_doors", "a/b/alarm_for_app"] {
             let url = Url::parse(&format!("https://icar.nio.com/api/1/vehicle/{path}")).unwrap();
             assert_eq!(allowed_route(&url, "GET"), None, "{path}");
