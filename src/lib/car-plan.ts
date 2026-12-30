@@ -1,9 +1,11 @@
 import { localFetch, workspaceKey } from "./local-api";
 
-/** 车型代号，如 ES9、ET5T、L90；没有单独的车型时从名称里找 */
+/** 车型代号，如 ES9、ET5T、L90、Firefly；没有单独的车型时从名称里找 */
 export function modelCode(car?: { model?: string; name?: string }): string | undefined {
-  return [car?.model, car?.name].map(label =>
-    label?.toUpperCase().replace(/\s/g, "").replace("TOURING", "T").match(/E[SCT]\dT?|L[689]0/)?.[0]).find(Boolean);
+  return [car?.model, car?.name].map(label => {
+    const text = label?.toUpperCase().replace(/\s/g, "").replace("TOURING", "T") ?? "";
+    return text.match(/E[SCT]\dT?|L[689]0/)?.[0] ?? (/FIREFLY|萤火虫/.test(text) ? "Firefly" : undefined);
+  }).find(Boolean);
 }
 
 /** 当前车辆的车型；读不到时为 undefined，按默认车型画 */
@@ -32,6 +34,7 @@ const SHAPES: Record<string, number[]> = {
   L60: [4828, 1930, 2950, .185, .240, .410, .535, .745, .800, .945, .04],
   L80: [5145, 1998, 3110, .180, .262, .400, .525, .735, .925, .970, .13],
   L90: [5145, 1998, 3110, .180, .262, .400, .525, .735, .925, .970, .13],
+  Firefly: [4003, 1781, 2615, .167, .222, .417, .562, .800, .894, .948, .14],
 };
 const SCALE = 0.0985;
 
