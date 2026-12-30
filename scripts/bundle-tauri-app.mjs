@@ -50,6 +50,7 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>用来查找和连接家里的 NIO Mate 服务器。</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
 </plist>
