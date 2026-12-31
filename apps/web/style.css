@@ -10,7 +10,7 @@ body { margin: 0; font: var(--body-size)/1.6 var(--font); -webkit-font-smoothing
 .logo { flex: none; width: 31px; height: auto; }
 .logo path { fill: none; stroke: currentColor; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
 .logo circle { fill: #ffad33; stroke: none; }
-.brand { position: absolute; z-index: 1; top: var(--gap-2xl); left: 7%; color: var(--surface); display: flex; align-items: center; gap: var(--gap-m); font-size: 1.25rem; font-weight: 500; }
+.brand { position: absolute; z-index: 1; top: var(--gap-2xl); left: 7%; color: #fff; display: flex; align-items: center; gap: var(--gap-m); font-size: 1.25rem; font-weight: 500; }
 #panel { padding: var(--gap-2xl) 12%; text-align: left; display: grid; grid-template-rows: 1fr auto; }
 .content { width: min(100%, 385px); margin: auto; }
 h1 { margin: 0 0 var(--gap-m); font-size: var(--heading-size); font-weight: 600; line-height: 1.4; }
@@ -51,12 +51,22 @@ dl div { display: flex; justify-content: space-between; align-items: baseline; g
 dt { color: var(--secondary); }
 dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) {
-  #signin { grid-template-columns: 1fr; grid-template-rows: min(48svh, 95vw) 1fr; }
+  /* 插画只用剩下的高度，下面约 568px 的内容不用滑动就能看全 */
+  #signin { grid-template-columns: 1fr; grid-template-rows: clamp(120px, 100svh - 568px, 36svh) 1fr; }
   .brand { left: var(--gap-l); top: var(--gap-xl); font-size: 1.0625rem; gap: var(--gap-s); }
   .logo { width: 26px; }
   #panel { padding: var(--gap-xl) var(--gap-xl) max(var(--gap-l), env(safe-area-inset-bottom)); }
   h1 { font-size: 1.375rem; }
   .actions { margin-top: var(--gap-xl); }
+}
+/* 只有登录页跟随系统的深色外观，登录后的页面始终是浅色。乐道和萤火虫的深色在 skins.css */
+@media (prefers-color-scheme: dark) {
+  :root.signing-in { color-scheme: dark; }
+  :root.signing-in[data-skin=nio] {
+    --surface: #14171d; --text: #eef0f4; --secondary: #a9b0bd; --divider: #343a45; --subtle: #20242c;
+    --action: #007a82; --action-pressed: #00868f; --brand-ink: #6fd3d6; --error: #ff9b98; --focus: #6fd3d6;
+  }
+  .signing-in .brand-tabs button[aria-checked=true] { background: color-mix(in srgb, var(--text) 16%, var(--surface)); }
 }
 @media (hover: hover) and (pointer: fine) {
   button:not(.primary):hover { color: var(--text); }

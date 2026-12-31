@@ -4,7 +4,7 @@ import { markVehicle, renderCompanions, renderGarage, switchRange } from './gara
 import { brandOf, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
 import { accountActions, renderAccounts, taskAccounts } from './accounts.js';
 import { renderRecent } from './recent.js';
-import { followBrand } from './skin.js';
+import { dressLogin, followBrand } from './skin.js';
 
 const byId = id => document.getElementById(id);
 const brandNames = { nio: '蔚来', onvo: '乐道', firefly: '萤火虫' };
@@ -230,6 +230,7 @@ function render(state) {
   // 访客不能登录蔚来账号，没有车时说明原因
   const nothing = !active && level !== 'admin';
   const signin = !nothing && (!active || adding);
+  dressLogin(signin ? loginBrand : '');
   byId('startup').hidden = !nothing;
   if (nothing) {
     byId('signin').hidden = byId('dashboard').hidden = true;

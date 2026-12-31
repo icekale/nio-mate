@@ -61,15 +61,15 @@
   --scene: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 520' preserveAspectRatio='xMidYMid slice'%3E%3Cpath fill='%23243678' d='M190 0C280 87 280 173 190 260S100 433 190 520H1250C1340 433 1340 347 1250 260S1160 87 1250 0Z'/%3E%3Cpath fill='%232d3f81' d='M430 0C520 87 520 173 430 260S340 433 430 520H1010C1100 433 1100 347 1010 260S920 87 1010 0Z'/%3E%3C/svg%3E") center / cover, #1d2f71;
 }
 
-/* Mac 跟随系统的深色外观，网页版始终是浅色 */
+/* Mac 和登录页跟随系统的深色外观，网页版的其他页面始终是浅色 */
 @media (prefers-color-scheme: dark) {
-  :root:is(.desktop, .tray-page)[data-skin=onvo] {
+  :root:is(.desktop, .tray-page, .signing-in)[data-skin=onvo] {
     --k-page: #1d1816; --k-card: #2a2320; --k-tint: #241e1b; --k-tint-2: #3b322d;
     --k-ink: #f7f0eb; --k-ink-2: #e0d5cd; --k-muted: #b8aaa0; --k-line: rgb(255 235 220 / 13%); --k-line-strong: rgb(255 235 220 / 24%);
     --k-accent: #ff9468; --k-accent-strong: #ffb596; --k-accent-soft: #4d2718; --k-charge: #ff6a35;
     --k-swap: #5e93c4; --k-swap-ink: #a3c8ea; --k-swap-soft: #22364a; --k-error: #ff9db4; --k-side: rgb(38 30 27 / 90%); --k-select: #c43000;
   }
-  :root.desktop[data-skin=firefly] {
+  :root:is(.desktop, .signing-in)[data-skin=firefly] {
     --k-page: #111a3b; --k-card: #1c2750; --k-tint: #18224a; --k-tint-2: #2c3868;
     --k-ink: #f4f2ff; --k-ink-2: #dcd7f7; --k-muted: #aeb0d6; --k-line: rgb(208 199 254 / 15%); --k-line-strong: rgb(208 199 254 / 28%);
     --k-accent: #c2b6ff; --k-accent-strong: #d8d0ff; --k-accent-soft: #383a7c; --k-charge: #a896f5;

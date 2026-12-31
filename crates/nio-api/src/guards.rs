@@ -170,11 +170,54 @@ impl AuthFailures {
     }
 }
 
-/// The pages of somebody who is not signed in. They load nothing but the icon.
+/// The only files that somebody who is not signed in gets.
+pub fn gate_file(path: &str) -> bool {
+    matches!(path, "/icon.svg" | "/apple-touch-icon.png" | "/road.svg")
+}
+
+/// The pages of somebody who is not signed in. They look like the page that connects an account
+/// (`apps/web/style.css`) and load nothing but [`gate_file`].
 fn gate_page(title: &str, content: &str) -> String {
-    const STYLE: &str = r#"body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f6f8;color:#151929;font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}form{box-sizing:border-box;width:min(390px,calc(100% - 32px));margin:16px 0;background:#fff;border:1px solid rgba(13,25,42,.11);border-radius:14px;padding:24px;box-shadow:0 8px 24px rgba(13,25,42,.08)}h1{margin:0 0 8px;font-size:18px}p{margin:0 0 16px;color:#5a6171;line-height:1.5}input{width:100%;box-sizing:border-box;height:38px;padding:0 10px;border:1px solid rgba(13,25,42,.2);border-radius:8px;font:inherit}button{margin-top:12px;width:100%;height:38px;border:0;border-radius:8px;background:#00676e;color:#fff;font:inherit;font-weight:600;cursor:pointer}.err{color:#b91c1c;margin:10px 0 0}.hint{font-size:12px;margin-top:14px}label{display:block;margin:12px 0 6px}ul{margin:0;padding-left:20px;color:#5a6171;line-height:1.6}li{margin-top:6px;overflow-wrap:anywhere}a{color:#00676e}.warn{padding:10px 12px;border-radius:8px;background:#fdeceb;color:#b91c1c}.later{display:block;margin-top:14px;text-align:center;font-size:13px}"#;
+    const STYLE: &str = r#"
+:root{color-scheme:light;--page:#fff;--text:#151929;--soft:#5a6171;--line:#e6e8ec;--field:#fff;--action:#00676e;--press:#00545a;--link:#005e69;--bad:#c53534;--bad-soft:#fdeceb}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#14171d;--text:#eef0f4;--soft:#a9b0bd;--line:#343a45;--field:#1c2027;--action:#007a82;--press:#00868f;--link:#6fd3d6;--bad:#ff9b98;--bad-soft:#3d2224}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100svh;display:grid;grid-template-columns:52% 1fr;background:var(--page);color:var(--text);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+.scene{position:relative;background:#14213d}
+.scene img{position:absolute;width:100%;height:100%;object-fit:cover;object-position:50% 100%}
+.brand{position:absolute;top:40px;left:7%;display:flex;align-items:center;gap:15px;color:#fff;font-size:20px;font-weight:500}
+.brand svg{width:31px}
+form{width:min(385px,100% - 48px);margin:auto;padding:40px 0}
+h1{margin:0 0 12px;font-size:28px;font-weight:600;line-height:1.4}
+p{margin:0 0 16px;color:var(--soft)}
+label{display:block;margin:18px 0 6px;font-size:14px}
+input{width:100%;height:48px;padding:0 15px;border:1px solid var(--line);border-radius:10px;background:var(--field);color:inherit;font:inherit}
+input:focus{outline:0;border-color:var(--action);box-shadow:0 0 0 1px var(--action)}
+button{width:100%;min-height:48px;margin-top:20px;border:0;border-radius:10px;background:var(--action);color:#fff;font:inherit;font-weight:500;cursor:pointer}
+button:hover,button:active{background:var(--press)}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--link);outline-offset:4px}
+a{color:var(--link)}
+ul{margin:0 0 16px;padding-left:20px;color:var(--soft)}
+li{margin-top:8px;overflow-wrap:anywhere}
+.err{margin:12px 0 0;color:var(--bad)}
+.warn{padding:12px 15px;border-radius:10px;background:var(--bad-soft);color:var(--bad)}
+.hint{margin:16px 0 0;font-size:13px}
+.later{display:block;margin-top:16px;font-size:14px;text-align:center}
+details{margin-top:16px;color:var(--soft);font-size:13px}
+summary{width:fit-content;min-height:28px;color:var(--link);cursor:pointer}
+details p{margin:4px 0 0}
+code{overflow-wrap:anywhere}
+@media(max-width:760px){
+body{grid-template-columns:1fr;grid-template-rows:clamp(120px,24svh,220px) 1fr}
+.brand{top:24px;left:24px;gap:10px;font-size:17px}
+.brand svg{width:26px}
+form{margin:0 auto;padding:26px 0 24px}
+h1{margin-bottom:8px;font-size:22px}
+label{margin-top:14px}
+}"#;
+    const LOGO: &str = r##"<svg viewBox="9 13 47 42" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="50" cy="48.5" r="5.6" fill="#ffad33"/></svg>"##;
     format!(
-        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title} · NIO Mate</title><link rel=\"icon\" href=\"/icon.svg\" type=\"image/svg+xml\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n<style>{STYLE}</style></head>\n<body>{content}</body></html>"
+        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title} · NIO Mate</title><link rel=\"icon\" href=\"/icon.svg\" type=\"image/svg+xml\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n<style>{STYLE}</style></head>\n<body><div class=\"scene\"><img src=\"/road.svg\" alt=\"\"><div class=\"brand\">{LOGO}NIO Mate</div></div>\n{content}</body></html>"
     )
 }
 
@@ -188,9 +231,9 @@ fn problem(error: &str) -> String {
 pub fn login_page(error: &str) -> String {
     let error = problem(error);
     let form = format!(
-        r#"<form method="post" action="/auth/login"><h1>NIO Mate</h1><p>请输入访问密码。用谁的密码进来，就按谁的权限显示。</p>
+        r#"<form method="post" action="/auth/login"><h1>进入看板</h1><p>请输入访问密码。用谁的密码进来，就按谁的权限显示。</p>
 <label for="password">访问密码</label><input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
-<button type="submit">进入看板</button>{error}<p class="hint">家庭成员的密码请向管理员要。管理员忘了密码，把 NIO_WEB_PASSWORD 设成一个新的密码，再重新创建容器，就会改成它。</p></form>"#
+<button type="submit">进入看板</button>{error}<p class="hint">不知道密码？问问在家里安装 NIO Mate 的人。</p><details><summary>我是安装的人，忘了密码</summary><p>把容器的环境变量 <code>NIO_WEB_PASSWORD</code> 设成一个新的密码，再重新创建容器，访问密码就会改成它。记录不受影响。</p></details></form>"#
     );
     gate_page("登录", &form)
 }
