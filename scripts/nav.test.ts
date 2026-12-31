@@ -21,6 +21,11 @@ test("没有蔚来账号时隐藏签到、福利任务和库存提醒", () => {
   assert.deepEqual(navGroupsFor(), navGroups);
 });
 
+test("只有乐道账号时能看福利任务，没有签到和库存提醒", () => {
+  const rewards = navGroupsFor({ rewards: false, tasks: true }).find(group => group.id === "rewards");
+  assert.deepEqual(rewards?.pages, ["tasks"]);
+});
+
 test("每一级访客只看到自己能打开的页面", () => {
   const pagesOf = (level: Level) => navGroupsFor({ level }).flatMap(group => group.pages);
   assert.deepEqual(pagesOf("status"), ["home", "details", "updates", "checkin", "tasks", "sync"]);

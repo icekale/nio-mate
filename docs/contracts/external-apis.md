@@ -22,7 +22,7 @@
 
 另外允许读取车辆行程和月报的 3 个 GET（路径含车辆编号，见 3.7.4），以及维保订单和费用明细的 2 个 GET（路径含订单号，见 3.7.6）。
 
-`gatewayRoutes`（共 39 条，精确路径 + 方法）：
+`gatewayRoutes`（共 42 条，精确路径 + 方法）：
 
 | 方法 | 路径 |
 |---|---|
@@ -66,6 +66,8 @@
 | GET | `/moat/1100461/api/1/vehicle/tele/achievement/detail` |
 | GET | `/moat/1100461/api/2/rvs/vehicle/smart_driving_mileage/query_statistic` |
 | GET | `/moat/1100461/api/2/rvs/vehicle/smart_driving_mileage/query_last_range` |
+| GET | `/onvo/moat/2001251/n/a/csd-task/v2/in_progress/page` |
+| GET | `/onvo/moat/2001251/n/a/csd-task/v2/finished/page` |
 
 注意：侧功能脚本还有未列入 `gatewayRoutes` 的路径，例如活动详情 `/moat/10086/n/a/csd-activity/collection/detail`（scripts/nio-activity.ts#fetchActivityRegistration 使用）；桌面有会话时经 `fetchWithSession` 会被拒绝，无会话直接请求不受此白名单约束。登录网关 `/moat/1100518/...` 也不在 `gatewayRoutes` 中，走独立请求。
 
@@ -343,6 +345,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - **车辆列表**：`GET https://icar.onvo.cn/api/1/poseidon/switch/cars`，参数 `account_id`、`subscribe_query=true` 加公共参数，签名同上。请求必须带 `origin_app_id` 和 `token_app_id`，都是网页登录的 `1100173`，与签名用的 `app_id=101549` 不同；缺任何一个都返回 `invalid_param`（`origin_app_id mismatch`），车况接口也一样。`data` 是平铺数组：`{account_id, display_name, resource（车图地址）, vehicle_order_no, data_type, order_source}`；车图在 `resource` 字段（蔚来是 `image`），域名 `cdn-hydrus.nio.com`。
 - **车型**：乐道车型为 `L60`、`L80`、`L90`（`L80` 2026 年上市），名称形如“L90 六座版Pro”。`crates/nio-fetch/src/vehicles.rs#model_from_labels` 已能识别这三个代号。
 - **行程（官方记录）**：乐道 H5 行程页（离线包 10662）走 `https://gateway-front-external.nio.com/onvo/moat/2000563/api/1/vehicle/<车>/journey_merge/month_journeys?month=YYYY-MM`、`journey_merge/{journey_id}`、`month_detail`，`origin_app_id` 和 `token_app_id` 为 `1100173`；网关把它转给 `icar.onvo.cn` 并自己签名。匿名请求返回 `api_not_accessible`（不是 `PATH_NOT_ALLOWED`），说明路径在签名白名单里。2026-12-30 起程序对乐道账号用这个前缀读行程（`crates/nio-mated/src/nio_trips.rs` 的 `ONVO_BASE_URL`），GET 只读；返回结构和蔚来相同（H5 里的字段名一致）。未实车验证。`api_not_accessible`、`permission_denied` 是拒绝，不是“这个月没有行程”：当天不再问这辆车，第二天再试。乐道的维保账单（`moat/101684`）仍只对蔚来账号读；租电账单两家都读，见 3.7.6.1。
+- **福利任务（只读）**：乐道 APP 的福利中心（离线包 10116，alps-app-welfare-center）用 `https://gateway-front-external.nio.com/onvo/moat/2001251/n/a/csd-task/v2/in_progress/page` 和 `finished/page`，参数 `business_type=105`、`hash_type=sha256`，请求头只要网页登录的 `Authorization: Bearer`，网关代为签名。2026-12-31 用真实乐道账号（只有订单、没有提车）读通：进行中的 `data` 直接是数组，已结束的是 `{ has_more, items }`。字段和 `step_status` 的含义与蔚来 3.5 相同，时间是毫秒，`check_time` 为完成时间；当时没有进行中的任务，所以进行中的字段只按 APP 代码和已结束的样本推断。同一服务还能领取任务（`task/draw`）和领奖（`award/receive`），不在白名单里。APP 的原生代码里有 `/c/award_cn/checkin`，但没有找到每日签到的入口，也没有验证，所以乐道没有签到。代码在 `crates/nio-mated/src/onvo_welfare.rs`。
 - **换电站电池**：见 3.7.1 末尾，乐道账号走 `app-alps.nio.com` 的同一路径。乐道车用的也是名为 `… 蔚来换电站` 的站：2026-12-31 在公共地图上抽查 427 座，没有一座名字里带“乐道”，乐道 APP 里的站名也是这样写的。2026-12-30 前对乐道返回「乐道账号还不能查询换电站」，萤火虫仍是。未实车验证。
 - **车况接口**：按公开项目 `hang_nio_to_death` 的信息，乐道实时车况也是 `https://icar.onvo.cn/api/2/rvs/vehicle/<id>/status`，请求字段为 `offcar_mode_status`、`special`、`connection`、`exterior`、`position`、`soc`、`hvac`、`door`（那个项目没有替乐道请求 `tyre`/`window`/`heating`）。程序另外请求 `tyre` 和 `window`：蔚来安卓 APP 6.11.1 里与乐道共用的车况代码向每个品牌请求同一组 27 个字段，含这两项，还单独列了乐道的胎压报警编号；乐道会不会返回还没有实车确认，整个请求被拒绝或读不出电量时，改用原来的 8 项再问一次，之后一小时内不再带这些字段。另外 16 项（`light`、`window`、`fota`、`maintain`、`heating`、`mix_auth`、`tyre`、`remote_operate_status`、`frdg`、`nearby_car_ctrl`、`key`、`trip_share_status`、`offcar_power_swap_status`、`power_swap_order`、`charge_status_order`、`lv_batt`）出自乐道安卓 APP 2.11.1 的 `com/nio/mp/vehicle/status/StatusField` 枚举（共 24 项，含原来的 8 项），轮询（`StatusLooperImpl` → `/api/2/rvs/vehicle/{id}/status`）的字段过滤为空，即 APP 自己每轮都请求全部 24 项。2026-12-30 用只有一个 L90 订单（`vehicle_order_no`，列表无 `vehicle_id`）的账号实测，带正确签名与 `origin_app_id` / `token_app_id` 均返回 `api_not_accessible`，说明该接口需要已绑定的实车。响应结构按公开项目实现推测为与蔚来相同的 `data.status.*_status`，兼容解析与 fixture 见 `fixtures/onvo/status.json`；2026-12-30 一位 L80 车主反馈（[#181](https://github.com/icekale/nio-mate/issues/181)），补上这两个参数后车辆列表和车况都能读到；我们自己没有实车核对过每个字段。
 

@@ -2,7 +2,7 @@ import { keepLevel } from './access.js';
 import { showPage } from './frames.js';
 import { markVehicle, renderGarage, switchRange } from './garage.js';
 import { brandOf, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
-import { accountActions, renderAccounts } from './accounts.js';
+import { accountActions, renderAccounts, taskAccounts } from './accounts.js';
 import { renderRecent } from './recent.js';
 import { followBrand } from './skin.js';
 
@@ -179,7 +179,8 @@ function render(state) {
   const { level, name, protected: guarded } = state.access;
   keepLevel(level);
   // 签到、福利和库存属于蔚来账号，看乐道的车时也保留
-  const moved = renderNavGroups({ rewards: Boolean(session?.nioAccount), level, guarded });
+  const rewards = Boolean(session?.nioAccount);
+  const moved = renderNavGroups({ rewards, tasks: rewards || taskAccounts(state.accounts).length > 0, level, guarded });
   if (session) followBrand(brandOf(session.brand));
   if (!loginBrand) setBrand(state.loginBrand);
   if (adding && !busy && signedIn(state)) closeLogin();

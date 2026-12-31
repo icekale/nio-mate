@@ -3,7 +3,7 @@ import { fetchModelCode } from "./lib/car-plan";
 import { hydrateCardLayout } from "./lib/card-layout";
 import { mapCoordsFromGcj02 } from "./lib/gcj02";
 import { knownPlaceName } from "./lib/geocode-cache";
-import { askRewardsOf, fetchBrand, fetchNioAccounts, keepRewardsAccount, readRewardsAccount, workspaceKey } from "./lib/local-api";
+import { askRewardsOf, fetchBrand, fetchRewardAccounts, keepRewardsAccount, readRewardsAccount, workspaceKey } from "./lib/local-api";
 import {
   fetchChangeData, fetchCheckinData, fetchDailyData, fetchJourneyData,
   fetchJourneyHistory, fetchPowerData, fetchServerHistory, fetchVehicleData,
@@ -68,9 +68,12 @@ export function refreshTarget(section: Section | "home"): SyncTarget | null {
 async function readSection(section: Section) {
   // 签到和福利按账号分开，不止一个时先定下看哪一个
   const rewards = section === "checkin" || section === "tasks";
-  const accounts = rewards ? await fetchNioAccounts() : [];
+  const accounts = rewards ? await fetchRewardAccounts(section) : [];
   const saved = readRewardsAccount();
-  const account = accounts.length > 1 ? (accounts.find(({ key }) => key === saved) ?? accounts[0]).key : "";
+  const chosen = accounts.find(({ key }) => key === saved) ?? accounts[0];
+  const onvo = chosen?.brand === "onvo";
+  // 不指明账号时，服务器按蔚来账号回答
+  const account = accounts.length > 1 || onvo ? chosen.key : "";
   askRewardsOf(account);
   const details = section === "details";
   const trips = section === "trips";
@@ -100,7 +103,7 @@ async function readSection(section: Section) {
     section === "orders" ? fetchMaintenance() : [],
   ]);
   const recorded = recordedTrips(drives, vehicle?.data?.status?.exterior_status?.mileage);
-  return { accounts, account, vehicle, meta, history, journeys,
+  return { accounts, account, onvo, vehicle, meta, history, journeys,
     // 填写了接口时以蔚来的数据为准，读取失败也显示原因
     journey: journey?.journey || journey?.error ? journey : recorded.journey,
     daily: daily ?? recorded.daily,
@@ -203,7 +206,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
     </header>}
     {error && <p className="problem" role="alert">{error}</p>}
     {!data && !error && <p className="muted" role="status">正在读取…</p>}
-    {!!data?.account && <div className="timeline-filters-row reward-accounts" role="group" aria-label="看哪个账号">
+    {!!data && data.accounts.length > 1 && <div className="timeline-filters-row reward-accounts" role="group" aria-label="看哪个账号">
       {data.accounts.map(({ key, title }) => <button key={key} type="button" aria-pressed={key === data.account}
         className={"timeline-preset" + (key === data.account ? " active" : "")} onClick={() => { keepRewardsAccount(key); void load(); }}>{title}</button>)}
       {section === "checkin" && may("admin") && <span className="stat-note">自动签到和开盒的开关每个账号各设各的，新加的账号默认全关。</span>}
@@ -232,7 +235,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
     {section === "trends" && data && <Trends stamp={data} />}
     {section === "app" && data && <AppUpdate />}
     {section === "visitors" && data && <Visitors />}
-    {section === "tasks" && data && <Tasks key={data.account} onOpenLog={may("admin") ? () => navigate("sync", "log") : undefined} />}
+    {section === "tasks" && data && <Tasks key={data.account} onvo={data.onvo} onOpenLog={may("admin") ? () => navigate("sync", "log") : undefined} />}
     {isOrders && data && <>
       {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}
       {data.maintenance.length > 0 && <Maintenance initial={data.maintenance} />}

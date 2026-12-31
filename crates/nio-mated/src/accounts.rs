@@ -120,9 +120,13 @@ impl Logins {
 
     /// The NIO accounts, the shown one first.
     pub fn nio(&self) -> Vec<SavedLogin> {
+        self.of_brand(nio_auth::Brand::Nio)
+    }
+
+    pub fn of_brand(&self, brand: nio_auth::Brand) -> Vec<SavedLogin> {
         let shown = self.shown.account_key();
-        let nio = |login: &&SavedLogin| login.brand == nio_auth::Brand::Nio;
-        let mut logins: Vec<_> = self.all.iter().filter(nio).cloned().collect();
+        let own = |login: &&SavedLogin| login.brand == brand;
+        let mut logins: Vec<_> = self.all.iter().filter(own).cloned().collect();
         logins.sort_by_key(|login| login.account_key() != shown);
         logins
     }

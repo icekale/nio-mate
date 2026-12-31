@@ -2205,7 +2205,12 @@ impl WorkspaceHandler for DaemonWorkspace {
             let is_snapshot = request.path == "/api/welfare";
             let method = request.method.clone();
             let (account_dir, _) = self.account_and_data_dirs(&request);
-            let file_snapshot = crate::welfare::read_welfare_snapshot_value(&account_dir);
+            let login = request
+                .scope
+                .as_ref()
+                .and_then(|scope| scope.login.as_ref());
+            let brand = login.map(|login| login.brand).unwrap_or_default();
+            let file_snapshot = crate::welfare::read_welfare_snapshot_of(&account_dir, brand);
             let job = (!is_snapshot && method == "POST").then(|| self.welfare_job(&request));
             return Box::pin(async move {
                 if is_snapshot {

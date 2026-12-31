@@ -12,6 +12,7 @@ import { ServerConnection } from "./components/ServerConnection";
 import { refreshActions, refreshTarget, Workspace } from "./Workspace";
 import { chargeEnd, socText } from "../apps/web/modules/core.js";
 import { keepLevel, may, reaches } from "../apps/web/access.js";
+import { taskAccounts } from "../apps/web/accounts.js";
 import { brandOf, labelOf, modulePages, navGroupsFor, pageAllowed, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
 import { followBrand } from "../apps/web/skin.js";
 import "./workspace.css";
@@ -201,7 +202,8 @@ export default function Desktop() {
   const level = account?.access?.level ?? "admin";
   const visitor = !reaches(level, "admin");
   // 签到、福利和库存属于蔚来账号，看乐道的车时也保留
-  const seen = { rewards: account?.nio ?? brand === "nio", level, guarded: account?.access?.protected ?? false, desktop: true };
+  const rewards = account?.nio ?? brand === "nio";
+  const seen = { rewards, tasks: rewards || taskAccounts(account?.accounts ?? []).length > 0, level, guarded: account?.access?.protected ?? false, desktop: true };
   const groups = navGroupsFor(seen);
   const group = groups.find(item => item.pages.includes(page)) ?? groups[0];
   const tabs = group.pages;

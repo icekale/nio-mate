@@ -40,16 +40,17 @@ const needs = {
   orders: 'all', swaps: 'all', energy: 'all', battery: 'all', stats: 'all', trends: 'all', achievements: 'all',
   settings: 'operate', stock: 'admin', account: 'admin', visitors: 'admin', app: 'admin',
 };
-/* 没有蔚来账号，或账号没有分享给这位访客时，没有积分签到、福利任务和库存提醒 */
-const rewardPages = new Set(['checkin', 'tasks', 'stock']);
+/* 没有蔚来账号，或账号没有分享给这位访客时，没有积分签到和库存提醒；福利任务乐道账号也有 */
+const rewardPages = new Set(['checkin', 'stock']);
 
 /**
- * seen 是这台设备看到的：rewards 有没有蔚来账号，level 权限级别，guarded 有没有访问密码，
+ * seen 是这台设备看到的：rewards 有没有蔚来账号，tasks 有没有能读福利任务的账号，level 权限级别，guarded 有没有访问密码，
  * desktop 是不是 Mac 应用：连接着服务器时，更新和断开连接仍是它自己的事。
  */
-export function pageAllowed(page, { rewards = true, level = 'admin', guarded = true, desktop = false } = {}) {
+export function pageAllowed(page, { rewards = true, tasks = rewards, level = 'admin', guarded = true, desktop = false } = {}) {
   if (desktop && (page === 'app' || page === 'account')) return true;
   if (page === 'visitors' && !guarded) return false;
+  if (page === 'tasks' && !tasks) return false;
   return reaches(level, needs[page] ?? 'status') && (rewards || !rewardPages.has(page));
 }
 export function navGroupsFor(seen) {

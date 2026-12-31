@@ -23,6 +23,7 @@ export interface WelfareTask {
   awardType: string | null;
   awardId: string | null;
   recordStatus: number | null;
+  finishedAt?: number;
 }
 
 export interface WelfareBox {
@@ -126,6 +127,8 @@ export interface WelfareSnapshot {
   boxes: WelfareBox[];
   center: WelfareCenter;
   auto: WelfareAutoState;
+  /** 已结束的任务，只有乐道账号有 */
+  finished?: WelfareTask[];
 }
 
 export async function fetchWelfareSnapshot(): Promise<WelfareSnapshot | null> {
