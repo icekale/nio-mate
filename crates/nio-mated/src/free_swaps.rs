@@ -154,8 +154,8 @@ pub(crate) fn remind(
     let Ok(Some(perk)) = store.swap_perk(profile, car, now) else {
         return false;
     };
-    // Without a limit there is nothing to save for later.
-    let Some(left) = perk.left else {
+    // Without a limit, or with another benefit, there is nothing to save for later.
+    let Some(left) = perk.left.filter(|_| perk.other.is_none()) else {
         return false;
     };
     // The first also covers the other cars of the account, the second an account without orders.

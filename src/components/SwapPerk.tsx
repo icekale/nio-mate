@@ -18,6 +18,6 @@ export function SwapPerk({ perk, swaps }: { perk: PerkUse; swaps: Swap[] }) {
     </dl>
     {review.early.length > 0 && <p className="stat-note">有 {review.early.length} 次电还剩一半以上就用了免费次数：{review.early
       .map(swap => `${dayName(shanghaiToday(swap.startAt)).slice(7)}剩 ${Math.round(swap.reading!.before.soc)}%，省 ${money(swap.saved!)}`).join("；")}。平均一次能省 {money(review.saved / review.free)}，次数留到电量低时用更划算。</p>}
-    <p className="stat-note">来自蔚来 APP 的「{perk.name}」，每天更新。{perk.count !== null && "用免费次数充电也会算进去。"}</p>
+    <p className="stat-note">来自蔚来 APP 的「{perk.name}」，每天更新。{perk.count !== null && "用免费次数充电也会算进去。"}{perk.other && `最近一次换电用的是「${perk.other}」，不占这里的次数。`}</p>
   </section>;
 }

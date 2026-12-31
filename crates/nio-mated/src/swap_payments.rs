@@ -24,7 +24,6 @@ pub(crate) async fn read_payments(
     transport: &impl Transport,
     store: &Store,
     login: &SavedLogin,
-    cars: &[String],
     cancel: &AtomicBool,
     now: i64,
 ) -> bool {
@@ -36,49 +35,45 @@ pub(crate) async fn read_payments(
         transport,
         now_ms: now,
     };
-    // The orders that name no car were booked on this one.
-    let shown = login.vehicle_id.as_deref();
-    let shown = shown.unwrap_or(nio_core::DEFAULT_VEHICLE);
-    let mut left = MAX_PER_ROUND;
-    let mut in_a_row = 0;
-    for car in cars {
-        let orders = store.unread_payments(profile, car, car == shown, now);
-        let (mut saved, mut end) = (false, None);
-        for order in orders.unwrap_or_default() {
-            if left == 0 || cancel.load(Ordering::Relaxed) {
-                end = Some(true);
-                break;
-            }
-            left -= 1;
-            tokio::time::sleep(PAUSE).await;
-            let (url, headers) = (format!("{ORDER_URL}{order}"), BTreeMap::new());
-            let mut renewer = NoRenewer;
-            let answer = client.fetch(&url, "GET", &headers, None, &mut renewer);
-            // Without a connection or a valid login the rest follows the next time.
-            let Ok((_, body)) = answer.await else {
-                end = Some(false);
-                break;
-            };
-            let payment = body.and_then(|body| payment(&body["data"]));
-            in_a_row = if payment.is_some() { 0 } else { in_a_row + 1 };
-            saved |= payment.is_some();
-            let _ = store.save_payment(profile, car, &order, payment, now);
-            // One order may be odd; this many mean that NIO shows none now.
-            if in_a_row == MAX_REFUSED {
-                end = Some(false);
-                break;
-            }
+    let orders = store.unread_payments(profile, now).unwrap_or_default();
+    let mut more = orders.len() > MAX_PER_ROUND;
+    let (mut found, mut in_a_row) = (false, 0);
+    for order in orders.iter().take(MAX_PER_ROUND) {
+        if cancel.load(Ordering::Relaxed) {
+            break;
         }
-        if saved {
-            if let Err(err) = store.sync_swap_orders_from_db(profile, shown, now) {
-                eprintln!("[nio-mated] 换电费用更新失败: {err}");
-            }
-        }
-        if let Some(more) = end {
-            return more;
+        tokio::time::sleep(PAUSE).await;
+        let (url, headers) = (format!("{ORDER_URL}{order}"), BTreeMap::new());
+        let mut renewer = NoRenewer;
+        let answer = client
+            .fetch(&url, "GET", &headers, None, &mut renewer)
+            .await;
+        // Without a connection, a valid login or a working service the rest follows the next time.
+        let answer = answer.ok().filter(|(response, _)| response.status == 200);
+        let body = answer.and_then(|(_, body)| body);
+        let Some(body) = body.filter(|body| body["result_code"].is_string()) else {
+            more = false;
+            break;
+        };
+        let payment = payment(&body["data"]);
+        in_a_row = if payment.is_some() { 0 } else { in_a_row + 1 };
+        found |= payment.is_some();
+        let _ = store.save_payment(profile, order, payment, now);
+        // One order may be odd; this many mean that NIO shows none now.
+        if in_a_row == MAX_REFUSED {
+            more = false;
+            break;
         }
     }
-    false
+    if found {
+        // Books the orders of every car; the ones that name none belong to the car that is shown.
+        let shown = login.vehicle_id.as_deref();
+        let shown = shown.unwrap_or(nio_core::DEFAULT_VEHICLE);
+        if let Err(err) = store.sync_swap_orders_from_db(profile, shown, now) {
+            eprintln!("[nio-mated] 换电费用更新失败: {err}");
+        }
+    }
+    more
 }
 
 /// `None` when NIO shows no payment, or it is not settled yet.
@@ -114,17 +109,26 @@ mod tests {
     use super::*;
     use nio_fetch::{HttpRequest, HttpResponse};
     use serde_json::json;
+    use std::sync::atomic::AtomicBool;
     use std::sync::Mutex;
 
-    /// Order 2 was covered by free swaps for life, order 3 was paid, order 4 is refused.
-    struct Nio(Mutex<Vec<String>>);
+    /// Order 2 was covered by free swaps for life, order 3 was paid, the others are refused. While
+    /// `down`, there is only an error page.
+    struct Nio {
+        asked: Mutex<Vec<String>>,
+        down: AtomicBool,
+    }
 
     impl Transport for Nio {
         async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
             assert_eq!(request.method, "GET");
             let path = request.url.path();
             let order = path.strip_prefix("/app/api/pe/v1/swap/order/").unwrap();
-            self.0.lock().unwrap().push(order.to_string());
+            self.asked.lock().unwrap().push(order.to_string());
+            if self.down.load(Ordering::Relaxed) {
+                let body = b"<html>502 Bad Gateway</html>".to_vec();
+                return Ok(HttpResponse { status: 502, body });
+            }
             let page = |used: bool, paid: f64, kind: &str| {
                 json!({"result_code": "success", "data": {"is_paid": true, "is_used_right": used,
                     "origin_price": 127.89, "actual_price": paid, "bind_pay_type": {"desc": kind}}})
@@ -145,8 +149,9 @@ mod tests {
     async fn a_swap_costs_what_was_paid_for_it() {
         let dir = std::env::temp_dir().join(format!("nio-payments-{}", nio_auth::random_uuid()));
         let store = Store::open_data_dir(&dir).unwrap();
+        // Order 2 is of a car that was sold.
         let order = |number: i64| {
-            let car = if number == 3 { "" } else { "a" };
+            let car = if number == 2 { "sold" } else { "a" };
             json!({
                 "orderType": "pe_shaman_change", "orderNo": number.to_string(), "vehicleId": car,
                 "priceCash": "127.89", "createTime": 1_760_000_000 + number * 86_400,
@@ -164,20 +169,27 @@ mod tests {
             "vehicleId": "a",
         }))
         .unwrap();
-        let (nio, cancel) = (Nio(Default::default()), AtomicBool::new(false));
-        let cars = ["b".to_string(), "a".to_string()];
-        // The refused ones do not keep the others from being read, and wait until the next day.
-        for round in [now, now + 1] {
-            read_payments(&nio, &store, &login, &cars, &cancel, round).await;
+        let nio = Nio {
+            asked: Default::default(),
+            down: AtomicBool::new(true),
+        };
+        let cancel = AtomicBool::new(false);
+        read_payments(&nio, &store, &login, &cancel, now).await;
+        nio.down.store(false, Ordering::Relaxed);
+        // A refused order does not keep the others from being read, and waits until the next day.
+        for round in [now + 1, now + 2] {
+            read_payments(&nio, &store, &login, &cancel, round).await;
         }
-        assert_eq!(*nio.0.lock().unwrap(), ["4", "3", "2", "1"]);
-        // Order 3 names no car: it stays with the one that is shown.
-        assert!(store.swap_archive("p", "b").unwrap().swaps.is_empty());
-        let swaps = store.swap_archive("p", "a").unwrap().swaps;
-        let costs: Vec<_> = swaps.iter().map(|swap| (swap.cost, swap.saved)).collect();
-        let full = (Some(127.89), None);
-        assert_eq!(costs, [full, (Some(0.0), Some(127.89)), full, full]);
-        assert_eq!(swaps[1].benefit.as_deref(), Some("终身免费换电权益"));
+        assert_eq!(*nio.asked.lock().unwrap(), ["4", "4", "3", "2", "1"]);
+        let swaps = |car: &str| store.swap_archive("p", car).unwrap().swaps;
+        let costs: Vec<_> = swaps("a")
+            .iter()
+            .map(|swap| (swap.cost, swap.saved))
+            .collect();
+        assert_eq!(costs, [(Some(127.89), None); 3]);
+        let free = &swaps("sold")[0];
+        assert_eq!((free.cost, free.saved), (Some(0.0), Some(127.89)));
+        assert_eq!(free.benefit.as_deref(), Some("终身免费换电权益"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

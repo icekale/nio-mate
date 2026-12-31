@@ -108,11 +108,26 @@ async fn the_report_waits_until_it_is_known_what_the_swaps_cost() {
     let root = temp("payments");
     let job = job(&root, &[]);
     let store = Store::open_data_dir(&root).unwrap();
-    let swap = serde_json::json!({
-        "orderType": "pe_shaman_change", "orderNo": "1", "vehicleId": "a", "priceCash": "127.89",
-        "createTime": MARCH / 1000 - 3600, "orderStatus": "100", "orderStatusName": "已完成",
-    });
-    store.record_orders_to_db("p", &[swap], MARCH).unwrap();
+    let swap = |number: &str| {
+        serde_json::json!({
+            "orderType": "pe_shaman_change", "orderNo": number, "vehicleId": "a",
+            "priceCash": "127.89", "createTime": MARCH / 1000 - 3600, "orderStatus": "100",
+            "orderStatusName": "已完成",
+        })
+    };
+    let swaps = [swap("1"), swap("2")];
+    store.record_orders_to_db("p", &swaps, MARCH).unwrap();
+    let pay = |number: &str| {
+        let payment = nio_store::swap_payments::SwapPayment {
+            price: 127.89,
+            paid: 0.0,
+            benefit: Some("免费换电权益".into()),
+        };
+        store
+            .save_payment("p", number, Some(payment), MARCH)
+            .unwrap();
+    };
+    pay("1");
     let mut progress = Progress::default();
     let mut at = async |now: i64| {
         assert!(!tick(&job, i64::MAX, &mut progress, now).await);
@@ -121,14 +136,7 @@ async fn the_report_waits_until_it_is_known_what_the_swaps_cost() {
     let nine = MARCH + 9 * HOUR;
     assert_eq!(at(MARCH - 20 * 24 * HOUR).await, 0);
     assert_eq!(at(nine).await, 0);
-    let payment = nio_store::swap_payments::SwapPayment {
-        price: 127.89,
-        paid: 0.0,
-        benefit: Some("免费换电权益".into()),
-    };
-    store
-        .save_payment("p", "a", "1", Some(payment), nine)
-        .unwrap();
+    pay("2");
     assert_eq!(at(nine + MINUTE).await, 1);
     std::fs::remove_dir_all(root).unwrap();
 }

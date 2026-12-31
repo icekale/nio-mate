@@ -47,6 +47,8 @@ pub struct PerkUse {
     pub last: Option<String>,
     pub used: i64,
     pub left: Option<i64>,
+    /// Another benefit, without a number in the list, that paid for the latest swap.
+    pub other: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -110,8 +112,8 @@ impl Store {
         let answer = self.nio_perk(profile, vehicle_id)?;
         let listed = answer.in_use(&local_day_key(now, SHANGHAI_OFFSET_MS));
         let swaps = self.swap_archive(profile, vehicle_id)?.swaps;
-        let mut used = swaps.iter().rev().filter_map(|swap| swap.benefit.as_ref());
-        let for_life = used.find(|name| name.contains("终身"));
+        let latest = self.latest_benefit(profile, vehicle_id)?;
+        let for_life = latest.as_ref().filter(|name| name.contains("终身"));
         let endless = listed.filter(|perk| perk.total.is_none());
         if let Some(name) = for_life.or(endless.map(|perk| &perk.name)) {
             return Ok(Some(PerkUse {
@@ -122,6 +124,7 @@ impl Store {
                 last: None,
                 used: swaps.iter().filter(|swap| swap.saved.is_some()).count() as i64,
                 left: None,
+                other: None,
             }));
         }
         let since = |swap: &&Swap| counted(swap) && swap.start_at > answer.at;
@@ -135,6 +138,7 @@ impl Store {
                 last: perk.last.clone(),
                 used,
                 left: perk.total.map(|total| (total - used).max(0)),
+                other: latest,
             }
         }))
     }

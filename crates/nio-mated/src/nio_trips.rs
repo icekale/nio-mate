@@ -97,8 +97,8 @@ pub(crate) async fn read_trips(
     }
     let mut machine = SessionMachine::new();
     machine.restore(Some(login.clone()), now);
-    let more_payments = nio
-        && crate::swap_payments::read_payments(transport, store, &login, cars, cancel, now).await;
+    let more_payments =
+        nio && crate::swap_payments::read_payments(transport, store, &login, cancel, now).await;
     let kept = TripAnswers::beside(store);
     let kept = kept.map_err(|err| eprintln!("[nio-mated] 行程原始记录打不开，这次不保存: {err}"));
     let mut reader = Reader {

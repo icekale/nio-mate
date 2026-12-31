@@ -1721,7 +1721,7 @@ impl Store {
             return Ok(result);
         }
         let capacity = self.read_capacity(profile, vehicle_id)?;
-        let payments = self.swap_payments(profile, vehicle_id)?;
+        let payments = self.swap_payments(profile)?;
         let fences = load_geofences(&self.conn, profile, vehicle_id)?;
         let provisional_rows = load_provisional_swaps(&self.conn, profile, vehicle_id)?;
         let mut deleted_provisional = BTreeSet::new();

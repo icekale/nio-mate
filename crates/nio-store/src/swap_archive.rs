@@ -97,7 +97,7 @@ pub fn station_key(name: &str) -> String {
 
 impl Store {
     pub fn swap_archive(&self, profile: &str, vehicle_id: &str) -> Result<SwapArchive> {
-        let payments = self.swap_payments(profile, vehicle_id)?;
+        let payments = self.swap_payments(profile)?;
         let mut stmt = self.conn.prepare(
             "SELECT s.start_at, s.station_name, s.cost, s.lat, s.lng, o.json
              FROM energy_sessions s

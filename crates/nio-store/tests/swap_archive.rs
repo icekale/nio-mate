@@ -126,10 +126,7 @@ fn free_swaps_for_life_are_known_from_what_was_paid() {
     };
     assert_eq!(perk(), ("全年异地加电".to_string(), Some(11), 1));
 
-    assert_eq!(
-        store.unread_payments("p", "a", true, now).unwrap(),
-        ["4", "3", "2"]
-    );
+    assert_eq!(store.unread_payments("p", now).unwrap(), ["4", "3", "2"]);
     let pay = |number: &str, price: f64, paid: f64, benefit: Option<&str>| {
         let benefit = benefit.map(str::to_string);
         let payment = SwapPayment {
@@ -137,25 +134,19 @@ fn free_swaps_for_life_are_known_from_what_was_paid() {
             paid,
             benefit,
         };
-        store
-            .save_payment("p", "a", number, Some(payment), now)
-            .unwrap();
+        store.save_payment("p", number, Some(payment), now).unwrap();
     };
     pay("2", 120.86, 0.0, Some("终身免费换电权益"));
+    // The swap away from home was free as well.
+    assert_eq!(perk(), ("终身免费换电权益".to_string(), None, 2));
     // With a coupon.
     pay("4", 90.0, 50.0, None);
-    store.save_payment("p", "a", "3", None, now).unwrap();
+    store.save_payment("p", "3", None, now).unwrap();
     store.sync_swap_orders_from_db("p", "a", now).unwrap();
     // One without an answer is asked for again the next day.
-    assert!(store
-        .unread_payments("p", "a", true, now + 1)
-        .unwrap()
-        .is_empty());
+    assert!(store.unread_payments("p", now + 1).unwrap().is_empty());
     let tomorrow = now + DAY * 1000;
-    assert_eq!(
-        store.unread_payments("p", "a", true, tomorrow).unwrap(),
-        ["3"]
-    );
+    assert_eq!(store.unread_payments("p", tomorrow).unwrap(), ["3"]);
 
     let swaps = store.swap_archive("p", "a").unwrap().swaps;
     let seen: Vec<_> = swaps.iter().map(|s| (s.cost, s.saved)).collect();
@@ -171,13 +162,14 @@ fn free_swaps_for_life_are_known_from_what_was_paid() {
             paid(0.0)
         ]
     );
-    assert_eq!(perk(), ("终身免费换电权益".to_string(), None, 2));
+    // The benefit for life is over when later ones were paid.
+    assert_eq!(perk(), ("全年异地加电".to_string(), Some(11), 1));
     let bills = store.vehicle_statistics("p", "a", now).unwrap().bills;
     let spent: f64 = bills.iter().filter_map(|bill| bill.cost).sum();
     assert!((spent - 181.35).abs() < 0.001, "{spent}");
 
     let mut shown = orders.clone();
-    store.add_payments("p", "a", &mut shown).unwrap();
+    store.add_payments("p", &mut shown).unwrap();
     let paid = json!({"paid": 0.0, "benefit": "终身免费换电权益"});
     assert_eq!(shown[1]["payment"], paid);
     let paid = json!({"paid": 50.0, "benefit": null});

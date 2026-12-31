@@ -361,9 +361,7 @@ async fn the_order_page_shows_what_a_benefit_covered() {
         paid: 0.0,
         benefit: Some("终身免费换电权益".into()),
     };
-    store
-        .save_payment("p1", "v1", "1", Some(payment), T0)
-        .unwrap();
+    store.save_payment("p1", "1", Some(payment), T0).unwrap();
     let mut shown = change;
     shown["resultData"]["data"][0]["payment"] = json!({"paid": 0.0, "benefit": "终身免费换电权益"});
     assert_eq!(get(&ws, "/data/change.json", "v1").await, (200, shown));

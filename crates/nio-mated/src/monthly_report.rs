@@ -77,15 +77,9 @@ impl Job {
     }
 
     fn payments_missing(&self, now: i64) -> bool {
-        let Ok(store) = Store::open_data_dir(&self.db_dir) else {
-            return false;
-        };
-        let missing = |car: &String| {
-            let nameless = self.vehicle_id.as_ref() == Some(car);
-            let orders = store.unread_payments(&self.profile, car, nameless, now);
-            orders.is_ok_and(|orders| !orders.is_empty())
-        };
-        self.cars.iter().any(|(car, _)| missing(car))
+        Store::open_data_dir(&self.db_dir)
+            .and_then(|store| store.payments_missing(&self.profile, now))
+            .unwrap_or(false)
     }
 
     fn report(&self, month: &str, now: i64) -> Result<Option<MonthlyReport>, String> {

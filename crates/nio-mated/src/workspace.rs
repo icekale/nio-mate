@@ -1803,12 +1803,11 @@ fn is_account_file(name: &str) -> bool {
 
 /// The orders with what the benefits covered; `None` to send them as they are.
 fn with_payments(db_dir: &Path, request: &WorkspaceRequest, body: &[u8]) -> Option<Vec<u8>> {
-    let scope = request.scope.as_ref()?;
-    let car = scope.vehicle_id.as_deref()?;
+    let profile = &request.scope.as_ref()?.profile;
     let mut change: Value = serde_json::from_slice(body).ok()?;
     let orders = change.pointer_mut("/resultData/data")?.as_array_mut()?;
     let store = Store::open_data_dir(db_dir).ok()?;
-    store.add_payments(&scope.profile, car, orders).ok()?;
+    store.add_payments(profile, orders).ok()?;
     serde_json::to_vec(&change).ok()
 }
 

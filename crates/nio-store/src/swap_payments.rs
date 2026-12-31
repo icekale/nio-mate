@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use nio_core::DAY_MS;
+use nio_core::{DAY_MS, DEFAULT_VEHICLE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -11,8 +11,9 @@ use crate::energy::{is_eligible_swap_order, order_vehicle, parse_order_cost};
 use crate::{Result, Store};
 
 const DOCUMENT: &str = "swap_payments";
-/// An order that shows no payment is asked for again after this long.
+/// An order that shows no payment is asked for again after this long, this many times.
 const LOOK_AGAIN_MS: i64 = DAY_MS;
+const MAX_TRIES: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SwapPayment {
@@ -25,6 +26,7 @@ pub struct SwapPayment {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct PaymentLookup {
     pub(crate) payment: Option<SwapPayment>,
+    tries: u32,
     at: i64,
 }
 
@@ -61,43 +63,47 @@ pub(crate) fn swap_benefit(
 }
 
 impl Store {
-    pub(crate) fn swap_payments(&self, profile: &str, vehicle_id: &str) -> Result<SwapPayments> {
-        let saved = self.read_document(profile, vehicle_id, DOCUMENT)?;
+    /// Of the whole account, like the orders: a sold car has some, too.
+    pub(crate) fn swap_payments(&self, profile: &str) -> Result<SwapPayments> {
+        let saved = self.read_document(profile, DEFAULT_VEHICLE, DOCUMENT)?;
         Ok(saved
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default())
     }
 
     /// Orders of finished swaps with a price, of which it is not known what was paid. Newest first.
-    /// `nameless` adds the orders that name no car.
-    pub fn unread_payments(
-        &self,
-        profile: &str,
-        vehicle_id: &str,
-        nameless: bool,
-        now: i64,
-    ) -> Result<Vec<String>> {
-        let owner = if nameless {
-            vehicle_id
-        } else {
-            nio_core::DEFAULT_VEHICLE
+    pub fn unread_payments(&self, profile: &str, now: i64) -> Result<Vec<String>> {
+        let saved = self.swap_payments(profile)?;
+        let due = |number: &str| match saved.get(number) {
+            None => true,
+            Some(lookup) => {
+                let again = lookup.tries < MAX_TRIES && now - lookup.at >= LOOK_AGAIN_MS;
+                lookup.payment.is_none() && again
+            }
         };
-        let saved = self.swap_payments(profile, vehicle_id)?;
-        let mut orders = self.load_profile_orders(profile)?;
-        orders.retain(|order| {
-            is_eligible_swap_order(order)
-                && order_vehicle(order, owner) == Some(vehicle_id)
-                && !marked_free(order)
-                && parse_order_cost(order).is_some_and(|price| price > 0.0)
-        });
-        let numbers = orders.iter().filter_map(|order| order["orderNo"].as_str());
-        let due =
-            |lookup: &PaymentLookup| lookup.payment.is_none() && now - lookup.at >= LOOK_AGAIN_MS;
-        Ok(numbers
-            .filter(|number| number.bytes().all(|b| b.is_ascii_digit()))
-            .filter(|number| saved.get(*number).is_none_or(due))
-            .map(str::to_string)
-            .collect())
+        let mut unread = Vec::new();
+        for order in self.load_profile_orders(profile)? {
+            let priced = parse_order_cost(&order).is_some_and(|price| price > 0.0);
+            let Some(number) = order["orderNo"].as_str() else {
+                continue;
+            };
+            let plain = number.bytes().all(|b| b.is_ascii_digit());
+            if is_eligible_swap_order(&order)
+                && priced
+                && !marked_free(&order)
+                && plain
+                && due(number)
+            {
+                unread.push(number.to_string());
+            }
+        }
+        Ok(unread)
+    }
+
+    /// Whether some are still to be read, for an account where they can be.
+    pub fn payments_missing(&self, profile: &str, now: i64) -> Result<bool> {
+        Ok(!self.swap_payments(profile)?.is_empty()
+            && !self.unread_payments(profile, now)?.is_empty())
     }
 
     /// `None` when NIO shows no payment for the order. The costs follow with the next
@@ -105,38 +111,46 @@ impl Store {
     pub fn save_payment(
         &self,
         profile: &str,
-        vehicle_id: &str,
         order_no: &str,
         payment: Option<SwapPayment>,
         now: i64,
     ) -> Result<()> {
-        let mut saved = self.swap_payments(profile, vehicle_id)?;
-        let lookup = PaymentLookup { payment, at: now };
+        let mut saved = self.swap_payments(profile)?;
+        let tries = saved.get(order_no).map_or(0, |lookup| lookup.tries) + 1;
+        let lookup = PaymentLookup {
+            payment,
+            tries,
+            at: now,
+        };
         saved.insert(order_no.to_string(), lookup);
         let value = serde_json::to_value(&saved).unwrap_or_default();
-        self.write_document(profile, vehicle_id, DOCUMENT, Some(&value), now)
+        self.write_document(profile, DEFAULT_VEHICLE, DOCUMENT, Some(&value), now)
     }
 
     /// Adds to the orders of the list what was paid when that was less than the price.
-    pub fn add_payments(
-        &self,
-        profile: &str,
-        vehicle_id: &str,
-        orders: &mut [Value],
-    ) -> Result<()> {
-        let mut known: BTreeMap<String, SwapPayments> = BTreeMap::new();
+    pub fn add_payments(&self, profile: &str, orders: &mut [Value]) -> Result<()> {
+        let payments = self.swap_payments(profile)?;
         for order in orders {
-            let Some(car) = order_vehicle(order, vehicle_id).map(str::to_string) else {
-                continue;
-            };
-            if !known.contains_key(&car) {
-                known.insert(car.clone(), self.swap_payments(profile, &car)?);
-            }
-            let found = payment(&known[&car], order);
+            let found = payment(&payments, order);
             if let Some(payment) = found.filter(|payment| payment.price > payment.paid) {
                 order["payment"] = json!({"paid": payment.paid, "benefit": payment.benefit});
             }
         }
         Ok(())
+    }
+
+    /// The benefit the latest swap of a car was paid with; `None` for the one the list marks.
+    pub(crate) fn latest_benefit(&self, profile: &str, vehicle_id: &str) -> Result<Option<String>> {
+        let payments = self.swap_payments(profile)?;
+        let orders = self.load_profile_orders(profile)?;
+        let mut known = orders
+            .iter()
+            .filter(|order| order_vehicle(order, vehicle_id) == Some(vehicle_id))
+            .filter(|order| is_eligible_swap_order(order))
+            .map(|order| (marked_free(order), payment(&payments, order)))
+            .filter(|(marked, payment)| *marked || payment.is_some());
+        Ok(known
+            .next()
+            .and_then(|(_, payment)| payment?.benefit.clone()))
     }
 }
