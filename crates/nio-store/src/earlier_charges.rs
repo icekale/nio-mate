@@ -16,9 +16,10 @@ use nio_core::{
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
+use crate::settings::double_option;
 use crate::swap_readings::{Charge, DayUse};
-use crate::trip_energy::{TripReading, UNREAD};
-use crate::trip_routes::TripRoute;
+use crate::trip_energy::UNREAD;
+use crate::trip_routes::{route_ends, RouteEnds};
 use crate::{Result, Store};
 
 const DOCUMENT: &str = "charge_costs";
@@ -56,19 +57,38 @@ pub struct StandingMonth {
     pub lost_soc: f64,
 }
 
-struct Trip {
-    id: String,
-    start_at: i64,
-    end_at: i64,
-    km: f64,
+pub(crate) struct Trip {
+    pub id: String,
+    pub start_at: i64,
+    pub end_at: i64,
+    pub km: f64,
     /// What NIO says it took; `None` when the trip could not be opened.
-    kwh: Option<f64>,
+    pub kwh: Option<f64>,
+    /// How often the car sped up, slowed down and turned hard, when NIO says so.
+    pub habits: Option<[i64; 3]>,
     unread: bool,
     /// Both unknown until the trip has been opened.
     start: Option<Charge>,
     end: Option<Charge>,
-    /// Without the line.
-    route: Option<TripRoute>,
+    /// Only when it was asked for.
+    route: Option<RouteEnds>,
+}
+
+/// The trips, oldest first, and whether a charge or a swap is known to have followed each of them.
+pub(crate) type Trips = (Vec<Trip>, Vec<bool>);
+
+/// What is needed of every `TripReading` at once.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct TripUse {
+    kwh: Option<f64>,
+    accelerations: Option<i64>,
+    brakings: Option<i64>,
+    turns: Option<i64>,
+    /// `None` when it is missing, see `UNREAD`.
+    #[serde(deserialize_with = "double_option")]
+    start: Option<Option<Charge>>,
+    end: Option<Charge>,
 }
 
 /// Where the car stood from one trip to the next.
@@ -98,9 +118,9 @@ fn lost_between(before: &Trip, after: &Trip, explained: bool) -> Option<f64> {
 
 /// Where the car stood between two trips; `None` when it was driven in between, and NIO has no trip
 /// of that.
-fn stood_at(before: &Trip, after: &Trip) -> Option<(f64, f64)> {
-    let (lat, lng) = before.route.as_ref()?.end;
-    let next = after.route.as_ref().map(|route| route.start);
+fn stood_at(before: Option<&RouteEnds>, after: Option<&RouteEnds>) -> Option<(f64, f64)> {
+    let (lat, lng) = before?.end;
+    let next = after.map(|route| route.start);
     let moved = next.is_some_and(|(to, east)| haversine_meters(lat, lng, to, east) > MOVED_METERS);
     (!moved).then_some((lat, lng))
 }
@@ -126,30 +146,39 @@ impl Store {
         Ok(first.map(|at| local_day_key(at, SHANGHAI_OFFSET_MS)))
     }
 
-    /// The trips, oldest first, and whether a charge or a swap is known to have followed each of them.
-    fn trips_and_refills(&self, profile: &str, vehicle_id: &str) -> Result<(Vec<Trip>, Vec<bool>)> {
+    /// The routes are most of what is read, so `routes` says whether they are needed.
+    pub(crate) fn trips_and_refills(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        routes: bool,
+    ) -> Result<Trips> {
         let scope = params![profile, vehicle_id];
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT trip_id, start_at, end_at, json_object('start', reading -> '$.start',
-                    'end', reading -> '$.end'), distance_km, reading ->> '$.kwh', {UNREAD},
-                    json_remove(route, '$.line', '$.pace', '$.heights')
-             FROM trip_energy WHERE profile = ?1 AND vehicle_id = ?2 ORDER BY start_at"
+            "SELECT trip_id, start_at, end_at, distance_km, reading, read_at IS NULL, {}
+             FROM trip_energy WHERE profile = ?1 AND vehicle_id = ?2 ORDER BY start_at",
+            if routes { "route" } else { "NULL" }
         ))?;
         let trips = stmt
             .query_map(scope, |row| {
-                let reading: String = row.get(3)?;
-                let reading: TripReading = serde_json::from_str(&reading).unwrap_or_default();
-                let route: Option<String> = row.get(7)?;
+                let reading = row.get_ref(4)?.as_str_or_null()?;
+                let found: TripUse = reading
+                    .and_then(|text| serde_json::from_str(text).ok())
+                    .unwrap_or_default();
+                let often = |times: Option<i64>| times.unwrap_or(0);
                 Ok(Trip {
                     id: row.get(0)?,
                     start_at: row.get(1)?,
                     end_at: row.get(2)?,
-                    km: row.get(4)?,
-                    kwh: row.get(5)?,
-                    unread: row.get(6)?,
-                    start: reading.start,
-                    end: reading.end,
-                    route: route.and_then(|text| serde_json::from_str(&text).ok()?),
+                    km: row.get(3)?,
+                    kwh: found.kwh,
+                    habits: found
+                        .accelerations
+                        .map(|times| [times, often(found.brakings), often(found.turns)]),
+                    unread: row.get(5)? || (reading.is_some() && found.start.is_none()),
+                    start: found.start.flatten(),
+                    end: found.end,
+                    route: route_ends(row.get_ref(6)?)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -211,10 +240,19 @@ impl Store {
         profile: &str,
         vehicle_id: &str,
     ) -> Result<BTreeMap<String, DayUse>> {
-        let (trips, explained) = self.trips_and_refills(profile, vehicle_id)?;
+        let trips = self.trips_and_refills(profile, vehicle_id, false)?;
+        self.days_used_on(profile, vehicle_id, &trips)
+    }
+
+    pub(crate) fn days_used_on(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        (trips, explained): &Trips,
+    ) -> Result<BTreeMap<String, DayUse>> {
         let day = |at: i64| local_day_key(at, SHANGHAI_OFFSET_MS);
         let mut used: BTreeMap<String, DayUse> = BTreeMap::new();
-        for trip in &trips {
+        for trip in trips {
             let levels = trip.start.zip(trip.end).map(|(from, to)| from.kwh - to.kwh);
             if let Some(kwh) = levels.or(trip.kwh.filter(|kwh| *kwh > 0.0)) {
                 let entry = used.entry(day(trip.start_at)).or_default();
@@ -246,7 +284,7 @@ impl Store {
         profile: &str,
         vehicle_id: &str,
     ) -> Result<Vec<StandingMonth>> {
-        let (trips, explained) = self.trips_and_refills(profile, vehicle_id)?;
+        let (trips, explained) = self.trips_and_refills(profile, vehicle_id, false)?;
         let mut months: BTreeMap<String, StandingMonth> = BTreeMap::new();
         for (pair, explained) in trips.windows(2).zip(explained) {
             let Some(lost) = lost_between(&pair[0], &pair[1], explained) else {
@@ -277,14 +315,15 @@ impl Store {
         vehicle_id: &str,
         until: i64,
     ) -> Result<Vec<EarlierStay>> {
-        let (trips, explained) = self.trips_and_refills(profile, vehicle_id)?;
+        let (trips, explained) = self.trips_and_refills(profile, vehicle_id, true)?;
         let mut stays = Vec::new();
         for (pair, explained) in trips.windows(2).zip(explained) {
             let (before, after) = (&pair[0], &pair[1]);
             if after.start_at > until {
                 break;
             }
-            let Some((lat, lng)) = stood_at(before, after) else {
+            let stood = stood_at(before.route.as_ref(), after.route.as_ref());
+            let Some((lat, lng)) = stood else {
                 continue;
             };
             stays.push(EarlierStay {
@@ -305,7 +344,7 @@ impl Store {
     /// The battery level on the trips and between them, each as a straight line from one time and
     /// percentage to the next, oldest first. When it was charged in between, only the ends are known.
     pub(crate) fn earlier_levels(&self, profile: &str, vehicle_id: &str) -> Result<Vec<Level>> {
-        let (trips, explained) = self.trips_and_refills(profile, vehicle_id)?;
+        let (trips, explained) = self.trips_and_refills(profile, vehicle_id, false)?;
         let mut levels = Vec::new();
         for (index, trip) in trips.iter().enumerate() {
             if let Some((from, to)) = trip.start.zip(trip.end) {
@@ -372,84 +411,95 @@ impl Store {
         profile: &str,
         vehicle_id: &str,
     ) -> Result<Vec<EnergySessionRecord>> {
-        let (trips, explained) = self.trips_and_refills(profile, vehicle_id)?;
+        let trips = self.trips_and_refills(profile, vehicle_id, false)?;
+        self.charges_between(profile, vehicle_id, &trips)
+    }
+
+    pub(crate) fn charges_between(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        (trips, explained): &Trips,
+    ) -> Result<Vec<EnergySessionRecord>> {
         let fences = self.list_geofences(profile, vehicle_id)?;
         let mut entered = self.entered_costs(profile, vehicle_id)?;
         let mut spots: Vec<(f64, f64, String)> = Vec::new();
-        let charges = trips
-            .windows(2)
-            .zip(explained)
-            .filter_map(|(pair, explained)| {
-                let [before, after] = pair else { return None };
-                let (from, to) = (before.end?, after.start?);
-                let kwh = round2(to.kwh - from.kwh);
-                let hours = (after.start_at - before.end_at) as f64 / 3_600_000.0;
-                let plausible = to.soc - from.soc >= MIN_GAIN && kwh > 0.0 && kwh <= MAX_KW * hours;
-                if !plausible || explained {
-                    return None;
+        let mut charges = Vec::new();
+        for (pair, explained) in trips.windows(2).zip(explained) {
+            let (before, after) = (&pair[0], &pair[1]);
+            let (Some(from), Some(to)) = (before.end, after.start) else {
+                continue;
+            };
+            let kwh = round2(to.kwh - from.kwh);
+            let hours = (after.start_at - before.end_at) as f64 / 3_600_000.0;
+            let plausible = to.soc - from.soc >= MIN_GAIN && kwh > 0.0 && kwh <= MAX_KW * hours;
+            if !plausible || *explained {
+                continue;
+            }
+            let arrived = self.trip_ends(profile, vehicle_id, &before.id)?;
+            let left = self.trip_ends(profile, vehicle_id, &after.id)?;
+            let (lat, lng) = stood_at(arrived.as_ref(), left.as_ref()).unzip();
+            let fence = match_geofence(&fences, lat, lng);
+            let address = lat.zip(lng).and_then(|(lat, lng)| {
+                let known = spots.iter().find(|(north, east, _)| {
+                    haversine_meters(lat, lng, *north, *east) <= SAME_SPOT_METERS
+                });
+                if let Some((_, _, address)) = known {
+                    return Some(address.clone());
                 }
-                let (lat, lng) = stood_at(before, after).unzip();
-                let fence = match_geofence(&fences, lat, lng);
-                let address = lat.zip(lng).and_then(|(lat, lng)| {
-                    let known = spots.iter().find(|(north, east, _)| {
-                        haversine_meters(lat, lng, *north, *east) <= SAME_SPOT_METERS
-                    });
-                    if let Some((_, _, address)) = known {
-                        return Some(address.clone());
-                    }
-                    let address = before.route.as_ref()?.to.clone()?;
-                    spots.push((lat, lng, address.clone()));
-                    Some(address)
-                });
-                // Nobody knows for how long it was plugged in. The price is that of the average hour.
-                let priced = fence.filter(|fence| fence.cost_per_minute == 0.0);
-                let geofence_cost = priced.map(|fence| {
-                    let until = after.start_at.min(before.end_at + DAY_MS);
-                    session_geofence_cost(fence, Some(kwh), None, before.end_at, Some(until), &[])
-                });
-                let id = format!("nio-{}", before.id);
-                let EnteredCost {
-                    cost: manual_cost,
-                    notes,
-                } = entered.remove(&id).unwrap_or_default();
-                let (cost, cost_source) = effective_cost(manual_cost, None, geofence_cost);
-                Some(EnergySessionRecord {
-                    id,
-                    profile: profile.to_string(),
-                    vehicle_id: vehicle_id.to_string(),
-                    kind: EnergyKind::Charge,
-                    source: SessionSource::Trips,
-                    start_at: before.end_at,
-                    end_at: Some(after.start_at),
-                    duration_min: None,
-                    start_soc: Some(from.soc),
-                    end_soc: Some(to.soc),
-                    start_range_km: None,
-                    end_range_km: None,
-                    start_mileage: None,
-                    end_mileage: None,
-                    energy_kwh: Some(kwh),
-                    energy_source: EnergySource::SocDelta,
-                    max_power_w: None,
-                    station_name: None,
-                    address,
-                    lat,
-                    lng,
-                    geofence_id: fence.map(|fence| fence.id.clone()),
-                    geofence_name: fence.map(|fence| fence.name.clone()),
-                    order_no: None,
-                    order_cost: None,
-                    geofence_cost,
-                    manual_cost,
-                    cost,
-                    cost_source,
-                    currency: "CNY".to_string(),
-                    notes,
-                    confidence: Confidence::Medium,
-                    created_at: before.end_at,
-                    updated_at: before.end_at,
-                })
+                let address = arrived.as_ref()?.to.clone()?;
+                spots.push((lat, lng, address.clone()));
+                Some(address)
             });
-        Ok(charges.collect())
+            // Nobody knows for how long it was plugged in. The price is that of the average hour.
+            let priced = fence.filter(|fence| fence.cost_per_minute == 0.0);
+            let geofence_cost = priced.map(|fence| {
+                let until = after.start_at.min(before.end_at + DAY_MS);
+                session_geofence_cost(fence, Some(kwh), None, before.end_at, Some(until), &[])
+            });
+            let id = format!("nio-{}", before.id);
+            let EnteredCost {
+                cost: manual_cost,
+                notes,
+            } = entered.remove(&id).unwrap_or_default();
+            let (cost, cost_source) = effective_cost(manual_cost, None, geofence_cost);
+            charges.push(EnergySessionRecord {
+                id,
+                profile: profile.to_string(),
+                vehicle_id: vehicle_id.to_string(),
+                kind: EnergyKind::Charge,
+                source: SessionSource::Trips,
+                start_at: before.end_at,
+                end_at: Some(after.start_at),
+                duration_min: None,
+                start_soc: Some(from.soc),
+                end_soc: Some(to.soc),
+                start_range_km: None,
+                end_range_km: None,
+                start_mileage: None,
+                end_mileage: None,
+                energy_kwh: Some(kwh),
+                energy_source: EnergySource::SocDelta,
+                max_power_w: None,
+                station_name: None,
+                address,
+                lat,
+                lng,
+                geofence_id: fence.map(|fence| fence.id.clone()),
+                geofence_name: fence.map(|fence| fence.name.clone()),
+                order_no: None,
+                order_cost: None,
+                geofence_cost,
+                manual_cost,
+                cost,
+                cost_source,
+                currency: "CNY".to_string(),
+                notes,
+                confidence: Confidence::Medium,
+                created_at: before.end_at,
+                updated_at: before.end_at,
+            });
+        }
+        Ok(charges)
     }
 }

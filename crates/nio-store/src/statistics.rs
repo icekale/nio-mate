@@ -10,6 +10,7 @@ use crate::assisted_driving::AssistedDriving;
 use crate::fixed_costs::FixedCosts;
 use crate::fuel_prices::FuelPrice;
 use crate::maintenance::MaintenanceRecord;
+use crate::trip_energy::trip_minutes;
 use crate::{Result, Store};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -219,8 +220,10 @@ impl Store {
             entry.charge_energy_kwh = round2(row.get(4)?);
         }
 
+        // Read once for the charges, the distances, the energy and the habits.
+        let trips = self.trips_and_refills(profile, vehicle_id, false)?;
         let mut earlier_bills = Vec::new();
-        for charge in self.earlier_charges(profile, vehicle_id)? {
+        for charge in self.charges_between(profile, vehicle_id, &trips)? {
             let day = local_day_key(charge.start_at, SHANGHAI_OFFSET_MS);
             let kwh = charge.energy_kwh.unwrap_or(0.0);
             let cost = charge.cost.unwrap_or(0.0);
@@ -262,13 +265,16 @@ impl Store {
             let kwh = Some(kwh.unwrap_or(0.0));
             add(row.get(0)?, row.get(1)?, row.get(2)?, kwh);
         }
-        for trip in self.earlier_drives(profile, vehicle_id)? {
-            add(
-                trip.start_at,
-                trip.distance_km,
-                trip.duration_min,
-                trip.energy_kwh,
-            );
+        let earlier = self.earlier_ids(profile, vehicle_id)?;
+        for trip in trips
+            .0
+            .iter()
+            .rev()
+            .filter(|trip| earlier.contains(&trip.id))
+        {
+            let minutes = trip_minutes(trip.start_at, trip.end_at);
+            let kwh = trip.kwh.filter(|kwh| *kwh > 0.0);
+            add(trip.start_at, trip.km, minutes, kwh);
         }
         // NIO keeps single trips for three years, and the distance of each day for longer.
         let first_trip = driven.keys().find(|key| key.len() > 7).cloned();
@@ -306,7 +312,7 @@ impl Store {
                 }
             }
         }
-        for (day, used) in self.days_used(profile, vehicle_id)? {
+        for (day, used) in self.days_used_on(profile, vehicle_id, &trips)? {
             let entry = months.entry(day[..7].to_string()).or_default();
             (entry.used_kwh, entry.used_km) = (entry.used_kwh + used.kwh, entry.used_km + used.km);
             let entry = days.entry(day).or_default();
@@ -316,25 +322,25 @@ impl Store {
             (month.used_kwh, month.used_km) = (round2(month.used_kwh), round2(month.used_km));
         }
 
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT {}, SUM(reading ->> '$.accelerations'), COALESCE(SUM(reading ->> '$.brakings'), 0),
-                    COALESCE(SUM(reading ->> '$.turns'), 0), SUM(distance_km)
-             FROM trip_energy WHERE profile = ?1 AND vehicle_id = ?2
-               AND reading ->> '$.accelerations' IS NOT NULL GROUP BY 1",
-            day_sql("start_at")
-        ))?;
-        let mut rows = stmt.query(scope)?;
-        while let Some(row) = rows.next()? {
-            let day: String = row.get(0)?;
+        let mut habits: BTreeMap<String, ([i64; 3], f64)> = BTreeMap::new();
+        for (trip, often) in trips.0.iter().filter_map(|trip| Some((trip, trip.habits?))) {
+            let day = local_day_key(trip.start_at, SHANGHAI_OFFSET_MS);
+            let (sum, km) = habits.entry(day).or_default();
+            sum.iter_mut()
+                .zip(often)
+                .for_each(|(sum, times)| *sum += times);
+            *km += trip.km;
+        }
+        for (day, ([accelerations, brakings, turns], km)) in habits {
             let month = months.entry(day[..7].to_string()).or_default();
             // Both kinds of rows have these fields.
             macro_rules! add {
                 ($entry:expr) => {{
                     let entry = $entry;
-                    entry.accelerations += row.get::<_, i64>(1)?;
-                    entry.brakings += row.get::<_, i64>(2)?;
-                    entry.turns += row.get::<_, i64>(3)?;
-                    entry.habit_km = round2(entry.habit_km + row.get::<_, f64>(4)?);
+                    entry.accelerations += accelerations;
+                    entry.brakings += brakings;
+                    entry.turns += turns;
+                    entry.habit_km = round2(entry.habit_km + km);
                 }};
             }
             add!(month);

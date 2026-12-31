@@ -14,7 +14,9 @@ fn day_start(day: &str) -> Option<i64> {
     (day.len() == 10).then_some(bounds.0)
 }
 
-fn double_option<'de, D, T>(deserializer: D) -> std::result::Result<Option<Option<T>>, D::Error>
+pub(crate) fn double_option<'de, D, T>(
+    deserializer: D,
+) -> std::result::Result<Option<Option<T>>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
