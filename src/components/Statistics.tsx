@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  combineStatistics, driveSummary, drivingHabits, groupPlaces, inPeriod, monthlyParking, odometerGrowth, periodStatistics, periodTotal, statisticsYears, unpricedCharges, type Span, type VehicleEntry,
+  combineStatistics, countedVehicles, driveSummary, drivingHabits, groupPlaces, inPeriod, monthlyParking, odometerGrowth, periodStatistics, periodTotal, statisticsYears, unpricedCharges, type Span, type VehicleEntry,
 } from "../lib/statistics";
 import { lookingBack } from "../../apps/web/access.js";
 import { costReview, fuelSavings } from "../lib/cost";
@@ -9,6 +9,7 @@ import { lastDays, shanghaiToday } from "../lib/usage";
 import { AssistedDriving } from "./AssistedDriving";
 import { ColumnChart } from "./ColumnChart";
 import { CostReview, Places } from "./CostReview";
+import { UnlistedCars } from "./UnlistedCars";
 import { FixedCosts } from "./FixedCosts";
 import { FuelSavings } from "./FuelSavings";
 import { ImportCard } from "./ImportCard";
@@ -30,10 +31,11 @@ const BUCKETS = { day: "日期", month: "月份", year: "年份" };
 
 export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; reload: () => Promise<void> }) {
   const [combined, setCombined] = useState(false);
+  const counted = useMemo(() => countedVehicles(vehicles), [vehicles]);
   const shown = useMemo(() => {
     const current = vehicles.filter(vehicle => vehicle.selected);
-    return combined || !current.length ? vehicles : current;
-  }, [vehicles, combined]);
+    return combined || !current.length ? counted : current;
+  }, [vehicles, counted, combined]);
   const stats = useMemo(() => combineStatistics(shown.map(vehicle => vehicle.statistics)), [shown]);
   const today = shanghaiToday();
   const years = useMemo(() => statisticsYears(stats, today), [stats, today]);
@@ -59,11 +61,14 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
   const current = vehicles.find(vehicle => vehicle.selected);
   const places = useMemo(() => groupPlaces(stats.bills.filter(bill => inPeriod(bill.day, period))), [stats, period]);
   // 看老伙伴时「今天」停在它最后一天，不和现在的车合计
-  const scope = vehicles.length > 1 && !lookingBack() && <div className="timeline-filters-row" role="group" aria-label="统计车辆">
+  const unlisted = lookingBack() ? [] : vehicles.filter(vehicle => vehicle.listed === false && !vehicle.selected);
+  const extra = unlisted.filter(vehicle => !vehicle.leftOut).length;
+  const scope = !lookingBack() && <>{counted.length > 1 && <div className="timeline-filters-row" role="group" aria-label="统计车辆">
     {[false, true].map(all => <button key={String(all)} type="button" aria-pressed={combined === all}
       className={"timeline-preset" + (combined === all ? " active" : "")} onClick={() => setCombined(all)}>
-      {all ? `全部 ${vehicles.length} 辆车` : vehicles.find(vehicle => vehicle.selected)?.name ?? "当前车辆"}</button>)}
-  </div>;
+      {all ? `全部 ${counted.length} 辆车${extra ? `（含 ${extra} 辆不在账号里的）` : ""}` : vehicles.find(vehicle => vehicle.selected)?.name ?? "当前车辆"}</button>)}
+  </div>}
+    {(combined || counted.length < 2) && <UnlistedCars cars={unlisted} onSaved={reload} />}</>;
   if (!stats.months.length) return <div className="statistics">{scope}
     <p className="empty-state">还没有可以统计的记录。读取车况或订单后会显示在这里。</p></div>;
 
@@ -121,7 +126,7 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
       <CostReview review={review} fixed={fixed} entered={!!stats.fixedCosts?.costs.length} cars={shown.length} />
       {current?.statistics.fixedCosts && <FixedCosts key={current.name} saved={current.statistics.fixedCosts} car={current.name} onSaved={reload} />}
       {current?.statistics.fixedCosts && current.statistics.fuelPrice && <FuelSavings key={"fuel " + current.name} vehicle={current}
-        saved={current.statistics.fixedCosts} prices={current.statistics.fuelPrice} savings={savings} cars={shown.length} today={today} onSaved={reload} />}
+        saved={current.statistics.fixedCosts} prices={current.statistics.fuelPrice} savings={savings} today={today} onSaved={reload} />}
       <ColumnChart title="补能次数" labels={labels} ticks={ticks} format={times} series={[
         { name: "换电", tone: "swap", values: buckets.map(row => row.swapCount) },
         { name: "充电", tone: "charge", values: buckets.map(row => row.chargeCount) },

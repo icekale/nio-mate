@@ -148,7 +148,8 @@ fn statistics_of(
 }
 
 /// Every car in the lists of the accounts or with records, in the lists' order, each with what
-/// `read` finds out about it. `read` also gets the last record of a car that has left.
+/// `read` finds out about it. `read` also gets the last record of a car that has left. Such a car
+/// has a `key`, to change whether it counts in the totals: the pages leave it out when `leftOut`.
 fn every_car(
     store: &Store,
     profile: &str,
@@ -174,7 +175,9 @@ fn every_car(
     let mut left = Vec::new();
     for account in accounts {
         for (owner, id) in store.cars_of(account)? {
-            if !vehicles.iter().any(|(_, known, _)| *known == id) {
+            // Records from before a car was chosen are no car of their own.
+            let nobody = id == nio_core::DEFAULT_VEHICLE && !vehicles.is_empty();
+            if !nobody && !vehicles.iter().any(|(_, known, _)| *known == id) {
                 vehicles.push((owner, id, None));
             }
         }
@@ -190,12 +193,20 @@ fn every_car(
                 Some(car) => (Some(car.name.clone()), car.model.clone()),
                 None => store.name_of_car(&owner, &id)?,
             };
-            Ok(json!({
+            let mut entry = json!({
                 "name": name,
                 "model": model,
                 "selected": shown,
                 key: read(&owner, &id, until.or(scope.until.filter(|_| shown)))?,
-            }))
+            });
+            if car.is_none() {
+                entry["listed"] = json!(false);
+            }
+            if let Some(left) = left {
+                entry["key"] = json!(nio_auth::vehicle_key(&owner, &id));
+                entry["leftOut"] = json!(left.left_out);
+            }
+            Ok(entry)
         })
         .collect()
 }
@@ -399,7 +410,8 @@ impl StoreWorkspace {
             }
             let input: Value = serde_json::from_slice(&request.body).unwrap_or_default();
             let (name, hidden) = (input["name"].as_str(), input["hidden"].as_bool());
-            let saved = store.save_companion(profile, vehicle, name, hidden, now_ms());
+            let left_out = input["leftOut"].as_bool();
+            let saved = store.save_companion(profile, vehicle, name, hidden, left_out, now_ms());
             *self.companions.lock().unwrap() = None;
             return match saved {
                 Ok(()) => json_response(200, json!({"ok": true})),
@@ -697,7 +709,10 @@ impl StoreWorkspace {
                     let swaps = store.swap_costs(owner, id);
                     swaps.map(|swaps| json!(swaps))
                 };
-                return match every_car(&store, profile, vehicle, &scope, "swaps", read) {
+                let cars = every_car(&store, profile, vehicle, &scope, "swaps", read);
+                // It may have found a car that can be changed right away.
+                *self.companions.lock().unwrap() = None;
+                return match cars {
                     Ok(vehicles) => json_response(200, json!({"ok": true, "vehicles": vehicles})),
                     Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
                 };
@@ -894,7 +909,10 @@ impl StoreWorkspace {
             if all_vehicles(&request.query) {
                 let scope = request.scope.clone().unwrap_or_default();
                 let read = |owner: &str, id: &str, until| statistics_of(&store, owner, id, until);
-                return match every_car(&store, profile, vehicle, &scope, "statistics", read) {
+                let cars = every_car(&store, profile, vehicle, &scope, "statistics", read);
+                // It may have found a car that can be changed right away.
+                *self.companions.lock().unwrap() = None;
+                return match cars {
                     Ok(vehicles) => json_response(200, json!({"ok": true, "vehicles": vehicles})),
                     Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
                 };

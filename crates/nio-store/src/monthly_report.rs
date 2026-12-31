@@ -160,7 +160,11 @@ impl Store {
             known.push((self.keeper(profile, id)?, id.clone(), name.clone()));
         }
         for (keeper, id) in self.cars_of(profile)? {
-            if !cars.iter().any(|(car, _)| *car == id) {
+            // Records from before a car was chosen are no car of their own.
+            let nobody = id == nio_core::DEFAULT_VEHICLE && !known.is_empty();
+            let kept = self.kept_car(&keeper, &id)?;
+            let left_out = nobody || kept.is_some_and(|car| car.left_out);
+            if !left_out && !cars.iter().any(|(car, _)| *car == id) {
                 let (name, _) = self.name_of_car(&keeper, &id)?;
                 let name = name.unwrap_or_else(|| crate::companions::NAMELESS.to_string());
                 known.push((keeper, id, name));

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { costReview } from "./cost";
 import {
-  axisTicks, combineStatistics, driveSummary, groupPlaces, monthlyParking, nameVehicles, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type DayStatistics, type MonthStatistics,
+  axisTicks, combineStatistics, countedVehicles, driveSummary, groupPlaces, monthlyParking, nameVehicles, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type DayStatistics, type MonthStatistics,
 } from "./statistics";
 
 const month = (name: string, extra: Partial<MonthStatistics>): MonthStatistics => ({
@@ -103,6 +103,12 @@ test("cars with the same name stay distinguishable", () => {
   const car = (name: string | null) => ({ name, selected: false, statistics: stats });
   assert.deepEqual(nameVehicles([car("ES6"), car("ET5"), car("ES6"), car(null)]).map(row => row.name),
     ["ES6 · 1", "ET5", "ES6 · 2", "老伙伴"]);
+});
+
+test("a car that was left out is not counted, unless it is the one being looked at", () => {
+  const cars = [{ id: 1, selected: true }, { id: 2, selected: false, leftOut: false }, { id: 3, selected: false, leftOut: true }];
+  assert.deepEqual(countedVehicles(cars).map(car => car.id), [1, 2]);
+  assert.deepEqual(countedVehicles([{ id: 3, selected: true, leftOut: true }]).map(car => car.id), [3]);
 });
 
 test("places count unknown costs apart from free visits", () => {

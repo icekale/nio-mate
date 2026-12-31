@@ -26,7 +26,7 @@ export async function fetchCompanions(): Promise<Companion[]> {
 export const fetchCompanion = async () => (await fetchCompanions()).find(car => car.key === shownCompanion()) ?? null;
 
 /** 名字留空时恢复蔚来的名字 */
-export async function saveCompanion(key: string, change: { name?: string; hidden?: boolean }): Promise<void> {
+export async function saveCompanion(key: string, change: { name?: string; hidden?: boolean; leftOut?: boolean }): Promise<void> {
   const res = await localFetch("/api/companion", { method: "PUT", headers: { "Content-Type": "application/json", "X-Vehicle": key }, body: JSON.stringify(change) });
   if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error || `保存失败 (${res.status})`);
   // 切换栏跟着更新
