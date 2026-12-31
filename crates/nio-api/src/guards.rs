@@ -170,11 +170,80 @@ impl AuthFailures {
     }
 }
 
-/// The pages of somebody who is not signed in. They load nothing but the icon.
-fn gate_page(title: &str, content: &str) -> String {
-    const STYLE: &str = r#"body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f6f8;color:#151929;font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}form{box-sizing:border-box;width:min(390px,calc(100% - 32px));margin:16px 0;background:#fff;border:1px solid rgba(13,25,42,.11);border-radius:14px;padding:24px;box-shadow:0 8px 24px rgba(13,25,42,.08)}h1{margin:0 0 8px;font-size:18px}p{margin:0 0 16px;color:#5a6171;line-height:1.5}input{width:100%;box-sizing:border-box;height:38px;padding:0 10px;border:1px solid rgba(13,25,42,.2);border-radius:8px;font:inherit}button{margin-top:12px;width:100%;height:38px;border:0;border-radius:8px;background:#00676e;color:#fff;font:inherit;font-weight:600;cursor:pointer}.err{color:#b91c1c;margin:10px 0 0}.hint{font-size:12px;margin-top:14px}label{display:block;margin:12px 0 6px}ul{margin:0;padding-left:20px;color:#5a6171;line-height:1.6}li{margin-top:6px;overflow-wrap:anywhere}a{color:#00676e}.warn{padding:10px 12px;border-radius:8px;background:#fdeceb;color:#b91c1c}.later{display:block;margin-top:14px;text-align:center;font-size:13px}"#;
+/// The only files that somebody who is not signed in gets.
+pub fn gate_file(path: &str) -> bool {
+    matches!(path, "/icon.svg" | "/apple-touch-icon.png" | "/road.svg")
+}
+
+/// The pages of somebody who is not signed in. They have the picture of the page that connects an
+/// account (`apps/web/style.css`) and load nothing but [`gate_file`]. With `lock` the picture fills
+/// the page and the content is in its sky, otherwise it is next to the picture.
+fn gate_page(title: &str, lock: bool, content: &str) -> String {
+    const STYLE: &str = r#"
+:root{color-scheme:light;--page:#fff;--text:#151929;--soft:#5a6171;--line:#d9dee5;--field:#fff;--action:#00676e;--press:#00545a;--link:#005e69;--bad:#c53534;--bad-soft:#fdeceb}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#14171d;--text:#eef0f4;--soft:#a9b0bd;--line:#343a45;--field:#1c2027;--action:#007a82;--press:#00868f;--link:#6fd3d6;--bad:#ff9b98;--bad-soft:#3d2224}}
+*{box-sizing:border-box}
+body{position:relative;margin:0;min-height:100vh;min-height:100svh;display:grid;grid-template-columns:1fr clamp(440px,36vw,600px);background:var(--page);color:var(--text);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+.scene{position:relative;background:#14213d}
+.scene img{position:absolute;width:100%;height:100%;object-fit:cover;object-position:50% 100%}
+.brand{position:absolute;top:40px;left:48px;display:flex;align-items:center;gap:14px;color:#fff;font-size:20px;font-weight:500}
+.brand svg{width:31px}
+form{width:min(340px,100% - 48px);margin:auto;padding:40px 0}
+h1{margin:0 0 12px;font-size:26px;font-weight:600;line-height:1.4}
+p{margin:0 0 16px;color:var(--soft)}
+label{display:block;margin:16px 0 6px;font-size:14px}
+input{width:100%;height:48px;padding:0 15px;border:1px solid var(--line);border-radius:10px;background:var(--field);color:inherit;font:inherit}
+input:focus{outline:0;border-color:var(--action);box-shadow:0 0 0 1px var(--action)}
+button{width:100%;min-height:48px;margin-top:20px;border:0;border-radius:10px;background:var(--action);color:#fff;font:inherit;font-weight:500;cursor:pointer}
+button:hover,button:active{background:var(--press)}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--link);outline-offset:4px}
+a{color:var(--link)}
+ul{margin:0 0 16px;padding-left:20px;color:var(--soft)}
+li{margin-top:8px;overflow-wrap:anywhere}
+.err{margin:12px 0 0;color:var(--bad)}
+.warn{padding:12px 15px;border-radius:10px;background:var(--bad-soft);color:var(--bad)}
+.hint{margin:16px 0 0;font-size:13px}
+.later{display:block;margin-top:16px;font-size:14px;text-align:center}
+.lock{--link:#fff;--bad:#fff;display:block;padding-top:max(24px,47svh - 7.6em);background:#14213d;color:#fff;font-size:clamp(16px,1.6svh,22px)}
+.lock .scene{position:fixed;inset:0;height:max(100%,760px);overflow:hidden;background:linear-gradient(#0c1528,#14213d 34%)}
+.lock .scene img{top:33.4%;left:50%;width:max(100%,289svh,2197px);height:auto;transform:translateX(-50%)}
+.lock .brand{position:relative;top:0;left:0;flex-direction:column;width:fit-content;margin:0 auto;gap:.4em;font-size:1.3em;line-height:1.4}
+.lock .brand svg{width:3em}
+.lock form{position:relative;width:min(24em,100% - 48px);margin:0 auto;padding:1.9em 0 40px;text-align:center}
+.row{display:flex;padding:.34em;border-radius:.85em;background:#fff}
+.row:focus-within{box-shadow:0 0 0 4px #ffffff47}
+.row.bad{box-shadow:0 0 0 4px #ff6f61}
+.row input{flex:1;min-width:0;height:3em;padding:0 .9em;border:0;box-shadow:none;background:none;color:#14213d;font-size:max(16px,1em);color-scheme:light}
+.row input::placeholder{color:#5a6171;opacity:1}
+.row button{width:auto;min-height:0;margin:0;padding:0 1.4em;border-radius:.6em;background:#ffad33;color:#14213d;font-weight:600}
+.row button:hover,.row button:active{background:#ffbe5c}
+.line{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:0 1em;margin-top:.8em;font-size:.94em}
+.line .err{margin:0;font-weight:600}
+details[open]{flex-basis:100%}
+summary{width:fit-content;min-height:32px;margin:0 auto;padding:4px;list-style:none;text-decoration:underline;text-decoration-color:#ffffff73;text-underline-offset:4px;cursor:pointer}
+summary::-webkit-details-marker{display:none}
+details div{margin-top:4px;padding:12px 16px;border-radius:12px;background:#0d1730e6;text-align:left}
+details p{margin:0;color:#dfe5f1;overflow-wrap:anywhere}
+details p+p{margin-top:6px}
+@media(min-width:1800px) and (min-height:1100px){
+body{grid-template-columns:1fr 720px}
+body:not(.lock) :is(.brand,form){zoom:1.25}
+}
+@media(max-width:760px){
+body{grid-template-columns:1fr;grid-template-rows:clamp(120px,24svh,220px) 1fr}
+.brand{top:24px;left:24px;gap:10px;font-size:17px}
+.brand svg{width:26px}
+form{margin:0 auto;padding:26px 0 24px}
+h1{margin-bottom:8px;font-size:22px}
+label{margin-top:14px}
+.lock .scene img{transform:translateX(-50.8%)}
+}"#;
+    const LOGO: &str = r##"<svg viewBox="9 13 47 42" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="50" cy="48.5" r="5.6" fill="#ffad33"/></svg>"##;
+    let look = if lock { " class=\"lock\"" } else { "" };
+    // What browsers on phones paint above the page: the top of the sky.
+    let sky = if lock { "#0c1528" } else { "#14213d" };
     format!(
-        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title} · NIO Mate</title><link rel=\"icon\" href=\"/icon.svg\" type=\"image/svg+xml\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n<style>{STYLE}</style></head>\n<body>{content}</body></html>"
+        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"theme-color\" content=\"{sky}\"><title>{title} · NIO Mate</title><link rel=\"icon\" href=\"/icon.svg\" type=\"image/svg+xml\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n<style>{STYLE}</style></head>\n<body{look}><div class=\"scene\"><img src=\"/road.svg\" alt=\"\"></div><div class=\"brand\">{LOGO}NIO Mate</div>\n{content}</body></html>"
     )
 }
 
@@ -186,13 +255,13 @@ fn problem(error: &str) -> String {
 }
 
 pub fn login_page(error: &str) -> String {
+    let row = if error.is_empty() { "row" } else { "row bad" };
     let error = problem(error);
     let form = format!(
-        r#"<form method="post" action="/auth/login"><h1>NIO Mate</h1><p>请输入访问密码。用谁的密码进来，就按谁的权限显示。</p>
-<label for="password">访问密码</label><input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
-<button type="submit">进入看板</button>{error}<p class="hint">家庭成员的密码请向管理员要。管理员忘了密码，把 NIO_WEB_PASSWORD 设成一个新的密码，再重新创建容器，就会改成它。</p></form>"#
+        r#"<form method="post" action="/auth/login"><div class="{row}"><input id="password" name="password" type="password" placeholder="访问密码" aria-label="访问密码" autocomplete="current-password" autofocus required><button type="submit">进入</button></div>
+<div class="line">{error}<details><summary>忘了密码</summary><div><p>家庭成员：请管理员重设。</p><p>管理员：把容器的环境变量 NIO_WEB_PASSWORD 换成新密码，再重新创建容器。记录不受影响。</p></div></details></div></form>"#
     );
-    gate_page("登录", &form)
+    gate_page("登录", true, &form)
 }
 
 /// Creates the owner's account. `mounted` is false when the records would go with the container,
@@ -218,7 +287,7 @@ pub fn create_page(error: &str, name: &str, mounted: bool, optional: bool) -> St
 <label for="again">再输入一次</label><input id="again" name="again" type="password" minlength="8" autocomplete="new-password" required>
 <button type="submit">创建账户</button>{error}{later}<p class="hint">登录时只问密码。手机和 Mac 应用连接时填的「访问密码」也是它。</p><p class="hint">以前用过，现在却看到这一页？多半是容器没有挂载原来的数据目录，请先检查，不要创建。</p></form>"#
     );
-    gate_page("创建账户", &form)
+    gate_page("创建账户", false, &form)
 }
 
 /// For devices that cannot create the account.
@@ -236,7 +305,7 @@ pub fn no_account_page(recorded: bool) -> String {
     let text = format!(
         "<form><h1>还没有创建账户</h1><p>{why}下面两种办法选一种：</p><ul><li>{how}。</li><li>给容器设置环境变量 NIO_WEB_PASSWORD，再重新创建容器，它就是你的密码。</li></ul><p class=\"hint\">已有的记录不受影响。</p></form>"
     );
-    gate_page("还没有创建账户", &text)
+    gate_page("还没有创建账户", false, &text)
 }
 
 pub fn login_csp() -> &'static str {

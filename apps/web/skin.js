@@ -2,13 +2,15 @@
    同一网站的其他页面（外壳、内嵌页面、别的窗口）收到 storage 事件后一起换。 */
 export const skins = [
   { id: 'auto', label: '跟随车辆' },
-  { id: 'nio', label: '蔚来', bar: '#ffffff' },
-  { id: 'onvo', label: '乐道', bar: '#ffffff' },
-  { id: 'firefly', label: '萤火虫', bar: '#2d3f81' },
+  { id: 'nio', label: '蔚来', bar: '#ffffff', scene: '#14213d' },
+  { id: 'onvo', label: '乐道', bar: '#ffffff', scene: '#a01c08' },
+  { id: 'firefly', label: '萤火虫', bar: '#2d3f81', scene: '#16224a' },
 ];
 const CHOICE = 'nio-skin';
 /* 上次看的车的品牌，打开页面时不用等账号读完再换 */
 const BRAND = 'nio-skin-brand';
+/* 正在登录的品牌，不在登录页时是空的 */
+let login = '';
 
 function read(key, fallback) {
   try {
@@ -23,12 +25,21 @@ function keep(key, id) {
 export const readChoice = () => read(CHOICE, 'auto');
 
 export function showSkin(choice = readChoice(), brand = read(BRAND, 'nio')) {
-  const id = choice === 'auto' ? brand : choice;
+  const id = login || (choice === 'auto' ? brand : choice);
   document.documentElement.dataset.skin = id;
-  // 手机浏览器和安卓应用状态栏的颜色
-  const { bar } = skins.find(skin => skin.id === id);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bar);
-  globalThis.nioApp?.setBar?.(bar);
+  document.documentElement.classList?.toggle('signing-in', Boolean(login));
+  // 手机浏览器和安卓应用状态栏的颜色；登录页最上面是插画
+  const { bar, scene } = skins.find(skin => skin.id === id);
+  const top = login ? scene : bar;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', top);
+  globalThis.nioApp?.setBar?.(top);
+}
+
+/** 登录页跟着正在登录的品牌换插画和颜色，不改这台设备的选择；离开登录页时传空的 */
+export function dressLogin(brand) {
+  if (login === brand) return;
+  login = brand;
+  showSkin();
 }
 
 export function chooseSkin(choice) {

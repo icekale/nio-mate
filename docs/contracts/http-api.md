@@ -67,7 +67,7 @@
   - `sec-fetch-site` 只允许缺省、`none`、`same-origin`；例外：`GET /` 且 `sec-fetch-mode: navigate`。
   - `localRequest` 失败：HTTP 返回 403 `{}`；WebSocket 升级直接 `socket.destroy()`。
 - `mayAccess(req)`：未启用密码直接通过；否则要求 `dash_auth` Cookie 与 `authToken()` 长度相同且 `timingSafeEqual`。
-- 密码门（启用密码时）：除已先行处理的 `GET/POST /health`、`POST /auth/login` 与两个图标 `GET /icon.svg`、`GET /apple-touch-icon.png` 外，未通过 `mayAccess` 时：`/api/*` 返回 401 `{ error: "unauthorized" }`；其他路径返回 200 HTML 登录页（`loginPage()`，CSP 使用登录页覆盖值）。
+- 密码门（启用密码时）：除已先行处理的 `GET/POST /health`、`POST /auth/login` 与两个图标 `GET /icon.svg`、`GET /apple-touch-icon.png` 和登录页的插画 `GET /road.svg` 外，未通过 `mayAccess` 时：`/api/*` 返回 401 `{ error: "unauthorized" }`；其他路径返回 200 HTML 登录页（`loginPage()`，CSP 使用登录页覆盖值）。
 - `mayView(req)`：`dash_view` Cookie 值等于当前 `owner`（登录发起者）；用于 `/api/cancel`、`/screen` 与 `publicState.ownLogin`。
 - `sameOrigin(req)`：`Origin` 缺失视为同源（`localRequest` 中另有限制）；否则必须是 `http://<Host>` 或 `https://<Host>`。
 - **同源写检查**（两条独立路径）：

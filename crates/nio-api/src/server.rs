@@ -1,7 +1,7 @@
 use crate::access::{asks_nio, level_for, may_hear, needs_trim, of_companion, trim, Caller};
 use crate::delivery::{named_by_content, Browser, ASK_FIRST, KEEP};
 use crate::guards::{
-    cookie_header_value, create_page, home_address, home_host, local_request_for_port,
+    cookie_header_value, create_page, gate_file, home_address, home_host, local_request_for_port,
     login_client, login_csp, login_page, module_csp, no_account_page, page_csp, same_origin,
     tray_csp, AuthFailures, PORT,
 };
@@ -502,7 +502,7 @@ async fn route(
     }
 
     // The password page shows them, and phones fetch the home screen icon without the cookie.
-    if method == Method::GET && matches!(path.as_str(), "/icon.svg" | "/apple-touch-icon.png") {
+    if method == Method::GET && gate_file(&path) {
         return serve_static(state, &path);
     }
 
@@ -671,11 +671,11 @@ async fn without_account(
     let looks = method == Method::GET;
     let page = looks && !path.starts_with("/api/") && !path.starts_with("/data/");
     let creates = path == "/auth/create";
-    let icon = matches!(path, "/icon.svg" | "/apple-touch-icon.png");
-    if path == "/health" || icon && here || !page && !(creates && method == Method::POST) {
+    let file = gate_file(path);
+    if path == "/health" || file && here || !page && !(creates && method == Method::POST) {
         return Err(body);
     }
-    if icon {
+    if file {
         return Ok(serve_static(state, path));
     }
     if here && path == "/auth/later" {
@@ -1153,9 +1153,10 @@ async fn handle_auth_login(
     {
         let mut core = state.core.lock().unwrap();
         if let Some(retry) = core.auth_failures.retry_after(client, now) {
+            let minutes = retry.div_ceil(60);
             let mut response = html(
                 StatusCode::TOO_MANY_REQUESTS,
-                login_page("尝试次数过多，请稍后再试"),
+                login_page(&format!("尝试次数过多，请 {minutes} 分钟后再试")),
                 login_csp(),
             );
             response

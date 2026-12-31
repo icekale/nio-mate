@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chooseSkin, followBrand, readChoice, showSkin } from "../apps/web/skin.js";
+import { chooseSkin, dressLogin, followBrand, readChoice, showSkin } from "../apps/web/skin.js";
 
 function page(run: (shown: () => string | undefined, saved: Map<string, string>) => void) {
   const saved = new Map<string, string>();
@@ -31,4 +31,13 @@ test("自己选的皮肤下次打开仍然生效，换账号也不变；不认�
   assert.equal(shown(), "onvo");
   saved.set("nio-skin", "gone");
   assert.equal(readChoice(), "auto");
+}));
+
+test("登录页跟着正在登录的品牌换，离开后回到这台设备自己的皮肤", () => page((shown, saved) => {
+  chooseSkin("nio");
+  dressLogin("onvo");
+  assert.equal(shown(), "onvo");
+  dressLogin("");
+  assert.equal(shown(), "nio");
+  assert.equal(saved.get("nio-skin"), "nio");
 }));

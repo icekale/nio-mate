@@ -4,7 +4,7 @@ import { markVehicle, renderCompanions, renderGarage, switchRange } from './gara
 import { brandOf, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
 import { accountActions, renderAccounts, taskAccounts } from './accounts.js';
 import { renderRecent } from './recent.js';
-import { followBrand } from './skin.js';
+import { dressLogin, followBrand } from './skin.js';
 
 const byId = id => document.getElementById(id);
 const brandNames = { nio: '蔚来', onvo: '乐道', firefly: '萤火虫' };
@@ -233,6 +233,7 @@ function render(state) {
   // 访客不能登录蔚来账号，没有车时说明原因
   const nothing = !active && level !== 'admin';
   const signin = !nothing && (!active || adding);
+  dressLogin(signin ? loginBrand : '');
   byId('startup').hidden = !nothing;
   if (nothing) {
     byId('signin').hidden = byId('dashboard').hidden = true;
@@ -259,8 +260,7 @@ function render(state) {
     byId('feedback').classList.toggle('error', Boolean(notice) || localError);
     byId('feedback').textContent = notice || localNotice || steps[phase] || '';
     byId('title').textContent = adding === 'new' ? '添加账号' : (adding ? '重新登录' : '连接') + brandNames[loginBrand] + '账号';
-    byId('hint').textContent = adding === 'new' ? '每个品牌要分别登录，手机号可以相同。'
-      : passwordLogin() ? '使用手机号和短信验证码，或使用密码直接登录。' : '使用手机号和短信验证码登录。';
+    byId('hint').hidden = adding !== 'new';
     if (!appVersion) void updateNotice();
     if (lookedFor !== adding) void lookForEarlier();
     lookedFor = adding;

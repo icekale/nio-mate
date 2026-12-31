@@ -258,13 +258,14 @@ async fn password_mode_gates_api_and_sets_auth_cookie() {
     let page = body_text(res).await;
     assert!(page.contains("访问密码"));
 
-    // The icons of that page are public, everything else still leads to the page itself.
+    // The pictures of that page are public, everything else still leads to the page itself.
     for (icon, kind) in [
         ("icon.svg", "image/svg+xml"),
         ("apple-touch-icon.png", "image/png"),
+        ("road.svg", "image/svg+xml"),
     ] {
         std::fs::write(root.join("web").join(icon), "icon").unwrap();
-        assert!(page.contains(&format!("href=\"/{icon}\"")));
+        assert!(page.contains(&format!("=\"/{icon}\"")));
         let res = app
             .clone()
             .oneshot(req("GET", &format!("/{icon}"), &[], ""))
@@ -342,6 +343,8 @@ async fn password_mode_gates_api_and_sets_auth_cookie() {
     let res = attempt("192.168.1.8", "secret-pw").await.unwrap();
     assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(res.headers().contains_key("retry-after"));
+    let page = body_text(res).await;
+    assert!(page.contains("请 10 分钟后再试"), "says how long to wait");
     let res = attempt("192.168.1.9", "secret-pw").await.unwrap();
     assert_eq!(
         res.status(),
