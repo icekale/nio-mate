@@ -9,11 +9,11 @@ use nio_core::energy::{same_charge, sample_from_position, SWAP_MAX_GAP_MS};
 use nio_core::parking::ParkingRule;
 use nio_core::tariff::{normalize_tariffs, Tariff};
 use nio_core::{
-    build_energy_segments, duration_min_of, effective_cost, local_day_key, match_geofence, round2,
-    session_geofence_cost, state_of_position, BuiltEnergySegment, Capacity, Confidence, CostSource,
-    EnergyKind, EnergySample, EnergySessionRecord, EnergySource, GeofenceRecord, SessionSource,
-    VehicleLogPosition, SHANGHAI_OFFSET_MS, SWAP_DEFAULT_WINDOW_MS, SWAP_MATCH_GAP_MS,
-    SWAP_SOC_BRACKET_MS,
+    build_segments_around_swaps, duration_min_of, effective_cost, local_day_key, match_geofence,
+    round2, session_geofence_cost, state_of_position, BuiltEnergySegment, Capacity, Confidence,
+    CostSource, EnergyKind, EnergySample, EnergySessionRecord, EnergySource, GeofenceRecord,
+    SessionSource, VehicleLogPosition, SHANGHAI_OFFSET_MS, SWAP_DEFAULT_WINDOW_MS,
+    SWAP_MATCH_GAP_MS, SWAP_SOC_BRACKET_MS,
 };
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
@@ -1366,7 +1366,15 @@ impl Store {
             Some(from) => load_positions_from(&self.conn, profile, vehicle_id, from)?,
             None => load_all_positions(&self.conn, profile, vehicle_id)?,
         };
-        let segments = build_energy_segments(&positions, capacity);
+        let mut order_backed = load_order_backed_swaps(&self.conn, profile, vehicle_id)?;
+        let swaps: Vec<(i64, i64)> = order_backed
+            .iter()
+            .map(|row| {
+                let done = row.end_at.unwrap_or(row.start_at + SWAP_DEFAULT_WINDOW_MS);
+                (row.start_at, done)
+            })
+            .collect();
+        let segments = build_segments_around_swaps(&positions, capacity, &swaps);
         let emit: Vec<BuiltEnergySegment> = match from {
             Some(from) => segments
                 .into_iter()
@@ -1375,7 +1383,6 @@ impl Store {
             None => segments,
         };
         let fences = load_geofences(&self.conn, profile, vehicle_id)?;
-        let mut order_backed = load_order_backed_swaps(&self.conn, profile, vehicle_id)?;
         let tx = self.conn.unchecked_transaction()?;
         let mut charge = 0u32;
         let mut swap = 0u32;

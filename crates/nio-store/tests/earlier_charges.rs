@@ -134,6 +134,65 @@ fn a_gain_between_two_trips_is_a_charge_unless_a_swap_or_a_record_explains_it() 
     );
 }
 
+/// Next to the station the order is not made on the way: at home before setting off, or the car
+/// moves up in a queue.
+#[test]
+fn a_swap_is_where_the_battery_got_fuller_not_where_it_was_ordered() {
+    const MINUTE: i64 = 60_000;
+    let shown = |name: &str, ordered: i64, trips: &[(i64, i64, f64, f64)]| {
+        let f = Fixture::new(name);
+        let listed = trips.iter().map(|(start, end, ..)| ListedTrip {
+            id: start.to_string(),
+            start_at: MORNING + start * MINUTE,
+            end_at: MORNING + end * MINUTE,
+            distance_km: 3.0,
+        });
+        let listed: Vec<_> = listed.collect();
+        let saved = f.store.save_trip_list("p", "v", "2026-03", &listed, 1);
+        saved.unwrap();
+        for (start, _, from, to) in trips {
+            let charge = |soc: f64| Some(Charge { soc, kwh: soc });
+            let reading = TripReading {
+                start: charge(*from),
+                end: charge(*to),
+                ..Default::default()
+            };
+            let id = start.to_string();
+            let saved = f.store.save_trip_reading("p", "v", &id, Some(&reading), 1);
+            saved.unwrap();
+        }
+        let order = json!({
+            "orderType": "pe_shaman_change", "orderNo": "1", "vehicleId": "v", "priceCash": "90",
+            "createTime": (MORNING + ordered * MINUTE) / 1000, "orderStatus": "100",
+            "orderStatusName": "已完成", "resourceAddress": "城北体育中心",
+        });
+        f.store.record_orders_to_db("p", &[order], 1).unwrap();
+        f.store.sync_swap_orders_from_db("p", "v", 1).unwrap();
+        let charges = f.store.earlier_charges("p", "v").unwrap().into_iter();
+        let shown = charges.map(|charge| (charge.start_soc, charge.end_soc));
+        shown.collect::<Vec<_>>()
+    };
+    let at_home = [
+        (0, 60, 40.0, 21.0),
+        (75, 78, 21.0, 20.0),
+        (90, 93, 90.0, 89.0),
+    ];
+    assert_eq!(shown("home", 65, &at_home), []);
+    let queue = [
+        (0, 60, 40.0, 20.0),
+        (85, 87, 20.0, 20.0),
+        (100, 105, 90.0, 89.0),
+    ];
+    assert_eq!(shown("queue", 58, &queue), []);
+    // Charged at home during the night, then swapped before a long drive.
+    let both = [
+        (0, 60, 40.0, 20.0),
+        (540, 545, 60.0, 59.0),
+        (555, 600, 90.0, 70.0),
+    ];
+    assert_eq!(shown("both", 537, &both), [(Some(20.0), Some(60.0))]);
+}
+
 #[test]
 fn the_battery_level_before_the_first_sample_comes_from_the_trips() {
     let f = Fixture::new("level");

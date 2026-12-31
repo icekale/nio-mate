@@ -463,6 +463,24 @@ pub(crate) fn last_success(data_dir: &std::path::Path, name: &str) -> Option<i64
         .flatten()
 }
 
+/// When the orders of the account were last read. The first also covers the other cars of the
+/// account, the second an account without orders.
+pub(crate) fn orders_read_at(store: &Store, profile: &str, data_dir: &Path) -> Option<i64> {
+    let read_at = store.orders_read_at(profile).ok().flatten();
+    read_at.max(last_success(data_dir, "last-fetch-change.json"))
+}
+
+/// Orders are read once a day. Until then a swap that this app did not see looks like a charge: the
+/// battery is fuller on the next trip. Before the first reading there is nothing to compare with.
+fn swap_order_missing(store: &Store, profile: &str, car: &str, data_dir: &Path, now: i64) -> bool {
+    let Some(read_at) = orders_read_at(store, profile, data_dir) else {
+        return false;
+    };
+    let charges = store.earlier_charges(profile, car).unwrap_or_default();
+    let drove_on = charges.last().and_then(|charge| charge.end_at);
+    drove_on.is_some_and(|at| at > read_at && now - at < nio_core::DAY_MS)
+}
+
 /// What the polls of one car remember between runs.
 #[derive(Default)]
 struct CarPace {
@@ -1295,7 +1313,11 @@ async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>
 /// minutes. It has a loop of its own: the first time takes hours.
 async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
     const A_MINUTE_MS: i64 = 60_000;
+    /// Refused or offline, the orders are not asked for with every round.
+    const ORDERS_AGAIN_MS: i64 = 60 * A_MINUTE_MS;
     let mut pause = triggers().pause();
+    // When the orders of each account were last asked for because one seemed to be missing.
+    let mut orders_asked: BTreeMap<String, i64> = BTreeMap::new();
     let slow = Arc::new(AtomicUsize::new(0));
     // The cars of each account and when to read them again.
     let mut rounds: BTreeMap<String, (Vec<String>, i64)> = BTreeMap::new();
@@ -1329,6 +1351,7 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
             let (data_dir, cancel) = (config.data_dir.join("data"), cancel.clone());
             let slow = slow.clone();
             let (profile, read) = (login.profile.clone(), cars.clone());
+            let car_chosen = !no_car_chosen(&config, login.vehicle_id.as_deref());
             let round = tokio::task::spawn_blocking(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -1355,10 +1378,18 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
             let round = round.await.ok().flatten();
             let db_dir = config.data_dir.join("data");
             if let Ok(store) = Store::open_data_dir(&db_dir) {
+                let asked = orders_asked.get(&key).copied();
+                let mut may_ask =
+                    car_chosen && asked.is_none_or(|at| now_ms() - at >= ORDERS_AGAIN_MS);
                 for car in &read {
                     let lookup = |key: &str| env.get(key).cloned();
                     let options = alerts_about(&state, &db_dir, lookup, &profile, car);
                     let (_, dir) = account_dirs(&db_dir, &profile, Some(car));
+                    if may_ask && swap_order_missing(&store, &profile, car, &dir, now_ms()) {
+                        may_ask = false;
+                        orders_asked.insert(key.clone(), now_ms());
+                        triggers().want_change(0, Some(key.clone()));
+                    }
                     crate::assisted_driving::remind(&store, &profile, car, &dir, &options, now);
                     crate::care_alerts::remind(&store, &profile, car, &dir, &options, now);
                 }
@@ -1722,6 +1753,50 @@ mod tests {
         assert_eq!(read_vehicle_state(&root, now), None);
         write(2.0, 600);
         assert_eq!(read_vehicle_state(&root, now), Some(2));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_charge_that_may_be_a_swap_asks_for_the_orders_once() {
+        use nio_store::{swap_readings::Charge, trip_energy::ListedTrip, trip_energy::TripReading};
+        const HOUR_MS: i64 = 3_600_000;
+        let root = test_root("swap-order");
+        let store = Store::open_data_dir(&root).unwrap();
+        let start = 1_772_323_200_000_i64;
+        let trips = [(0, 40.0, 20.0), (2, 90.0, 80.0)];
+        let listed = trips.map(|(hour, ..)| ListedTrip {
+            id: hour.to_string(),
+            start_at: start + hour * HOUR_MS,
+            end_at: start + (hour + 1) * HOUR_MS,
+            distance_km: 30.0,
+        });
+        let saved = store.save_trip_list("p", "a", "2026-03", &listed, start);
+        saved.unwrap();
+        for (hour, from, to) in trips {
+            let charge = |soc: f64| Some(Charge { soc, kwh: soc });
+            let reading = TripReading {
+                start: charge(from),
+                end: charge(to),
+                ..Default::default()
+            };
+            let saved = store.save_trip_reading("p", "a", &hour.to_string(), Some(&reading), start);
+            saved.unwrap();
+        }
+        let missing = |hour: i64| {
+            let now = start + hour * HOUR_MS;
+            swap_order_missing(&store, "p", "a", &root, now)
+        };
+        assert!(!missing(4), "the first reading of the orders is due anyway");
+        let read = |hour: i64| {
+            let order = serde_json::json!({"orderNo": "1", "orderType": "other"});
+            let at = start + hour * HOUR_MS;
+            store.record_orders_to_db("p", &[order], at).unwrap();
+        };
+        read(1);
+        assert!(missing(4));
+        assert!(!missing(30), "the daily reading comes first");
+        read(4);
+        assert!(!missing(5), "read since: it was a charge");
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -437,6 +437,50 @@ fn position_sync_merges_into_overlapping_order_swap() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// The station is around the corner: the odometer, in whole kilometres, says that the car stood.
+#[test]
+fn a_charge_at_home_does_not_take_what_a_swap_brought() {
+    let dir = temp_dir("swap-near-home");
+    let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
+    let base = 1_780_000_000_000_i64;
+    let minute = 60_000;
+    let sample = |at: i64, charging: bool, soc: f64| {
+        let position = json!({
+            "profile": "p", "vehicleId": "v", "ts": base + at * minute, "lat": 31.0, "lng": 121.5,
+            "soc": soc, "mileage": 1000, "vehicleState": if charging { 3 } else { 2 },
+            "chargeState": i64::from(charging), "chargingPowerW": if charging { 7000 } else { 0 },
+        });
+        store
+            .record_vehicle_log(&serde_json::from_value(position).unwrap())
+            .unwrap();
+    };
+    sample(0, false, 20.0);
+    // Nothing was read during the swap. Plugged in at home a few minutes after it.
+    sample(128, true, 90.0);
+    sample(180, true, 98.0);
+    sample(200, false, 100.0);
+    let charges = || {
+        store
+            .sync_energy_from_positions("p", "v", Some(base), 1)
+            .unwrap();
+        let list = store.list_energy_sessions("p", "v", None).unwrap();
+        let charges = list.sessions.into_iter();
+        let charges = charges.filter(|row| row.kind == EnergyKind::Charge);
+        let charges = charges.map(|row| (row.start_soc, row.end_soc, row.energy_kwh));
+        charges.collect::<Vec<_>>()
+    };
+    assert_eq!(charges(), [(Some(20.0), Some(100.0), Some(60.0))]);
+    let order = json!({
+        "orderType": "pe_shaman_change", "orderNo": "1", "vehicleId": "v", "priceCash": "90",
+        "createTime": (base + 120 * minute) / 1000, "orderStatus": "100",
+        "orderStatusName": "已完成", "resourceAddress": "城北体育中心",
+    });
+    store.record_orders_to_db("p", &[order], 1).unwrap();
+    store.sync_swap_orders_from_db("p", "v", 1).unwrap();
+    assert_eq!(charges(), [(Some(90.0), Some(100.0), Some(7.5))]);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn older_geofence_rules_gain_the_notify_column() {
     let dir = std::env::temp_dir().join(format!("nio-store-notify-{}", std::process::id()));
