@@ -45,7 +45,7 @@ function refillText(item: TimelineItem): string {
   if (!session) return "";
   const estimated = isEstimated(session);
   const place = estimated ? session.stationName || session.geofenceName || session.address : item.subtitle;
-  return `${place ? `在${place}` : ""}${estimated ? "充过电（推算）" : kindLabel(item.kind)}`;
+  return `${place ? `在${place}${/[\w)]$/.test(place) ? " " : ""}` : ""}${estimated ? "充过电（推算）" : kindLabel(item.kind)}`;
 }
 
 /** 一条记录的标题、说明和主要数值 */
@@ -233,10 +233,8 @@ export function TimelineDay({ row, kind, most, today, tags, open, chosen, onTogg
   const marks = [...new Set(drives.flatMap(item => tags.get(item.key) ?? []))];
   const refillWord = total.swaps && total.charges ? "补能" : total.swaps ? "换电" : total.charges ? "充电" : "";
   const facts: Array<[string, string]> = [
-    ...(total.drives ? [["行驶", `${total.drives} 次，${fmtDurationFromMin(total.driveMinutes)}`] as [string, string]] : []),
-    ...(measured.length ? [["每百公里", `${used.toFixed(1)} kWh`] as [string, string]] : []),
+    ...(measured.length ? [["每百公里耗电", `${used.toFixed(1)} kWh`] as [string, string]] : []),
     ...(total.loss ? [["停放掉电", `${total.loss.toFixed(1)}%`] as [string, string]] : []),
-    ...(refills ? [["补能", refills] as [string, string]] : []),
   ];
   return <li id={`day-${row.first}`} className={"tl-day" + (open ? " open" : "")}>
     <button type="button" className="tl-head" aria-expanded={open}

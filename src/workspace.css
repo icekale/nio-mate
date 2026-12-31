@@ -354,7 +354,7 @@ html.embedded { color-scheme: light; }
 .tl-km > i { display: block; height: 4px; margin-top: 3px; border-radius: 2px; background: var(--hover); overflow: hidden; }
 .tl-km > i b { display: block; height: 100%; border-radius: 2px; background: var(--blue); }
 .tl-refill { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.tl-refill b { color: var(--tl); }
+.tl-refill b { color: color-mix(in srgb, var(--tl) 60%, var(--text)); }
 .tl-node { display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--tl) 14%, var(--card-solid)); color: var(--tl); }
 .tl-node svg { width: 62%; height: 62%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .tl-days .tl-idle { grid-template-columns: minmax(var(--tl-date), auto) minmax(0, 1fr) var(--tl-sum) 12px; min-height: 34px; padding-block: 4px; }
@@ -367,7 +367,7 @@ html.embedded { color-scheme: light; }
 .tl-body { padding: 4px 18px 14px; }
 .tl-body { display: grid; grid-template-columns: var(--tl-date) minmax(0, 1fr) calc(var(--tl-sum) + 12px + var(--tl-gap)); gap: 0 var(--tl-gap); }
 .tl-curve { position: relative; grid-column: 2; }
-.tl-curve h3 { margin: 8px 0 0; font-size: 12px; line-height: 18px; }
+.tl-days .tl-curve h3 { margin: 8px 0 0; font-size: 12px; line-height: 18px; }
 .tl-curve .history-chart { margin: 14px 0 8px; }
 .tl-curve .history-plot { height: 118px; }
 .tl-bands { position: absolute; inset: 40px 0 auto; height: 118px; }

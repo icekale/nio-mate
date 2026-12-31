@@ -35,8 +35,9 @@ test("停着时电量变多，零点的电量不估算；停车和行程的读�
 test("一天去过的地方连成一句，中间的地点不重复", () => {
   const go = (hour: number, startPlace: string, endPlace: string) => ({ ...drive(`${hour}`, at(20, hour), at(20, hour, 30), 80, 79), startPlace, endPlace });
   const places = (drives: DriveRecord[]) => dayPlaces(buildTimeline(drives, [], []).reverse());
-  assert.deepEqual(places([go(8, "家", "公司"), go(18, "公司", "家")]), ["家", "公司", "家"]);
-  assert.deepEqual(places([go(8, "家", "甲"), go(9, "甲", "乙"), go(10, "乙", "丙"), go(11, "丙", "丁"), go(12, "丁", "戊"), go(13, "戊", "家")]), ["家", "甲", "乙", "途中 2 处", "戊", "家"]);
+  assert.deepEqual(places([go(8, "家", "公司"), go(18, "公司", "上海市示例区示例路")]), ["家", "公司", "示例路"]);
+  assert.deepEqual(places([go(8, "上海市示例区示例路", "江苏省苏州市演示区演示路"), go(18, "江苏省苏州市演示区演示路", "上海市示例区示例路")]), ["上海 · 示例路", "苏州 · 演示路", "上海 · 示例路"]);
+  assert.deepEqual(places([go(8, "家", "甲"), go(9, "甲", "乙"), go(10, "乙", "丙"), go(11, "丙", "丁"), go(12, "丁", "戊"), go(13, "戊", "家")]), ["家", "甲", "乙", "途中 3 处", "家"]);
 });
 
 test("里程只算在出发的那天", () => {

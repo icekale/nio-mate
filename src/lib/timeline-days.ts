@@ -1,5 +1,6 @@
 import { clock } from "../../apps/web/access.js";
 import { localDayKey } from "./date-utils";
+import { regionOf } from "./places";
 import { shiftDay, type Span } from "./statistics";
 import { isEstimated, parkedLoss, type TimelineItem } from "./timeline";
 
@@ -146,15 +147,21 @@ export const per100 = ({ energyKwh, distanceKm }: TimelineItem) => energyKwh !==
 /** 电量只精确到 0.5%，路太短电耗不准 */
 const STEADY_KM = 15;
 
-/** 一天依次去过的地方，前一段的终点就是下一段的起点时只写一次；太多时只留头尾 */
+/** 一天依次去过的地方，不写省市区，跨了城市才写到了哪个城市。前一段的终点就是下一段的起点时只写一次；太多时只留头尾 */
 export function dayPlaces(items: TimelineItem[]): string[] {
-  const places: string[] = [];
-  for (const { drive } of items) {
-    if (!drive) continue;
-    const [start, end] = [drive.startPlace ?? drive.startAddress, drive.endPlace ?? drive.endAddress];
-    for (const place of [start, end]) if (place && place !== places[places.length - 1]) places.push(place);
-  }
-  return places.length > 6 ? [...places.slice(0, 3), `途中 ${places.length - 5} 处`, ...places.slice(-2)] : places;
+  const names = items.flatMap(({ drive }) => drive ? [drive.startPlace ?? drive.startAddress, drive.endPlace ?? drive.endAddress] : []);
+  const stops = names.filter(name => !!name).map(name => {
+    const region = regionOf(name);
+    return { city: region && (region.city ?? region.province), spot: region ? region.spot || region.district || region.city || name! : name! };
+  }).filter((stop, i, all) => !i || stop.spot !== all[i - 1].spot || stop.city !== all[i - 1].city);
+  const several = new Set(stops.flatMap(stop => stop.city ?? [])).size > 1;
+  let city: string | null = null;
+  const places = stops.map(stop => {
+    const entered = several && stop.city && stop.city !== city;
+    city = stop.city ?? city;
+    return entered && stop.spot !== stop.city ? `${stop.city} · ${stop.spot}` : stop.spot;
+  });
+  return places.length > 5 ? [...places.slice(0, 3), `途中 ${places.length - 4} 处`, places[places.length - 1]] : places;
 }
 
 /** 值得注意的行程：这段时间里最远的一次，和电耗明显高于平时的 */
