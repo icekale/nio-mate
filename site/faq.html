@@ -15,11 +15,13 @@
 <header class="top"><div class="wrap">
   <nav class="nav" aria-label="网站导航">
     <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
-    <a class="opt" href="index.html#record">功能</a>
-    <a class="opt" href="index.html#brands">支持车型</a>
+    <a href="features.html">功能</a>
+    <a href="cars.html">支持车型</a>
     <a href="install.html">安装</a>
+    <a href="updates.html">更新</a>
+    <a href="faq.html" aria-current="page">常见问题</a>
     <a href="docs.html">文档</a>
-    <a href="https://github.com/icekale/nio-mate">GitHub</a>
+    <a class="out" href="https://github.com/icekale/nio-mate" aria-label="GitHub 上的源代码"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span class="star" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1.8l3.15 6.4 7.05 1.02-5.1 4.98 1.2 7.02L12 17.9l-6.3 3.32 1.2-7.02-5.1-4.98 7.05-1.02z"/></svg></span></a>
   </nav>
   <div class="doc-head">
     <div>
@@ -60,6 +62,7 @@
     <details class="item" id="share" data-words="家人 朋友 访客 权限 密码"><summary>能给家人看，又不让他们改设置吗？</summary><p>能，Docker 版设了访问密码就可以。在「设置 → 访客」给每个人单独的密码，逐辆勾选能看的车，再选只看车况、查看全部或可操作，见<a href="guide.html#visitors">访客和权限</a>。</p></details>
     <details class="item" id="both"><summary>Mac 和 NAS 两边都装了，会重复记录吗？</summary><p>会各记各的，各自读取蔚来。让 Mac 版<a href="guide.html#server">连接服务器</a>，就只用 NAS 上的那一份。</p></details>
     <details class="item" id="silent" data-words="推送 通知 telegram 飞书"><summary>为什么收不到提醒？</summary><p>Docker 版要先填推送地址，在「设置 → 同步与设置 → 提醒」里填，可以当场发一份试试。填好了还收不到，看那一类提醒有没有关掉，是不是在免打扰时段。发送失败的原因记在「设置 → 同步与设置 → 运行日志」。</p></details>
+    <details class="item" id="ha" data-words="mqtt 智能家居 ha"><summary>能接入 Home Assistant 吗？</summary><p>能。通过 MQTT 接入后，会自动出现电量、门窗、充电和位置等实体，设置方法见<a href="guide.html#ha">功能说明</a>。</p></details>
     <details class="item" id="window" data-words="天窗 车门"><summary>车窗忘关了会提醒吗？</summary><p>现在会在首页和菜单栏面板直接标出来，不会单独推送。想要通知的话，可以接入 <a href="guide.html#ha">Home Assistant</a>，用「车窗未关」这个实体做自动化。</p></details>
   </div>
 </section>
@@ -111,8 +114,9 @@
 
 <footer><div class="wrap">
   <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>给蔚来车主的本地用车看板，免费开源。</p></div>
+  <nav aria-label="了解"><strong>了解</strong><a href="features.html">功能</a><a href="cars.html">支持车型</a><a href="updates.html">最近更新</a><a href="index.html#private">隐私</a></nav>
   <nav aria-label="文档"><strong>文档</strong><a href="docs.html">快速开始</a><a href="install.html">安装</a><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a><a href="ai.html">让 AI 带你装</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a></nav>
-  <nav aria-label="项目"><strong>项目</strong><a href="https://github.com/icekale/nio-mate">源代码</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a><a href="https://github.com/icekale/nio-mate/issues">反馈问题</a></nav>
+  <nav aria-label="项目"><strong>项目</strong><a href="https://github.com/icekale/nio-mate">源代码</a><a href="https://github.com/icekale/nio-mate/releases">全部版本</a><a href="https://github.com/icekale/nio-mate/issues">反馈问题</a></nav>
   <p class="legal">NIO Mate 是独立的开源项目，与蔚来公司及旗下的蔚来、乐道、萤火虫品牌没有隶属、授权或赞助关系，品牌和车型名称归各自所有者。代码采用 AGPL-3.0 许可，基于 <a href="https://github.com/real3841/NIO-Dash">real3841/NIO-Dash</a> 开发。</p>
 </div></footer>
 </body>
