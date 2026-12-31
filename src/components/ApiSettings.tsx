@@ -51,7 +51,7 @@ export type { SyncTarget };
 
 const CHECKIN_TEXTS: CheckinKey[] = ["NIO_GROUP_BOX_LINKS", "NIO_ACTIVITY_IDS", "NIO_MYSTERY_BOX_BLACKBOX"];
 const CHECKIN_SWITCHES: [CheckinKey, string][] = [
-  ["NIO_CHECKIN_AUTO", "每天自动完成蔚来 App 积分签到"],
+  ["NIO_CHECKIN_AUTO", "每天自动完成蔚来 App 积分签到，并领取日签卡"],
   ["NIO_CHECKIN_RANDOM", "每天随机时间签到（09:00–22:00）"],
   ["NIO_RADIO_CHECKIN_AUTO", "每天自动完成 NIO Radio 收听签到（接口不校验收听时长；签到本身无积分，只累计连续天数）"],
   ["NIO_WELFARE_AUTO_COMPENSATE", "自动补签昨天（仅官方标记可补签时执行，会消耗补签卡）"],

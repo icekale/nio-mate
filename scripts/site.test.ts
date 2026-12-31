@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { navGroups, pageLabels } from "../apps/web/nav.js";
@@ -75,6 +78,22 @@ test("主页的行程没有脚本时也能看，读数和数据一致", () => {
   assert.ok(page.includes(`class="here" cx="${x}" cy="${y}"`));
   const shown = (name: string) => page.match(new RegExp(`data-now="${name}">([^<]+)<`))![1];
   assert.deepEqual([shown("speed"), shown("km"), shown("soc")], [String(speed), km.toFixed(1), soc.toFixed(1)]);
+});
+
+test("发布时每页的样式和脚本都带同一个版本号，内容不变版本就不变", () => {
+  const stamped = () => {
+    const dir = mkdtempSync(join(tmpdir(), "nio-site-"));
+    try {
+      cpSync(new URL("../site", import.meta.url), dir, { recursive: true, filter: file => !/\.(mp4|webp)$/.test(file) });
+      execFileSync(process.execPath, [new URL("stamp-site.mjs", import.meta.url).pathname, dir]);
+      const files = names.map(name => readFileSync(join(dir, name), "utf8"));
+      assert.match(readFileSync(join(dir, "site.css"), "utf8"), /heading\.woff2\?v=[0-9a-f]{8}"/);
+      return new Set(files.map(page => ["css", "js"].map(kind => page.match(new RegExp(`site\\.${kind}\\?v=[0-9a-f]{8}"`))![0]).join(" ")));
+    } finally { rmSync(dir, { recursive: true }); }
+  };
+  const once = stamped();
+  assert.equal(once.size, 1);
+  assert.deepEqual(stamped(), once);
 });
 
 // 运行 site.js 并点一下封面，width 是屏幕宽度
