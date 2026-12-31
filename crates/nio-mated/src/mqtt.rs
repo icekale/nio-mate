@@ -205,6 +205,9 @@ pub fn state_payload(
     let sampled = flag("/position_status/sample_time").filter(|at| *at > 0.0);
     let position_at = sampled.map(|at| if at < 1e11 { at * 1000.0 } else { at } as i64);
     let version = |path: &str| at(path).and_then(Value::as_str).filter(|v| !v.is_empty());
+    let newest = version("/fota_status/current_version");
+    let step = flag("/fota_status/fota_status");
+    let running = nio_core::running_version(step, newest, version("/fota_status/last_version"));
     let fence = match_geofence(fences, Some(snapshot.lat), Some(snapshot.lng)).filter(|_| gps);
     let mut out = json!({
         "schema_version": 1,
@@ -235,10 +238,11 @@ pub fn state_payload(
         "latitude": place(snapshot.lat),
         "longitude": place(snapshot.lng),
         "position_at": position_at,
-        "software_version": version("/fota_status/current_version"),
+        "software_version": running,
         "fota": {
             "status": whole(at("/fota_status/fota_status")),
             "last_version": version("/fota_status/last_version"),
+            "new_version": newest.filter(|_| newest != running),
             "download_percent": number(at("/fota_status/download_percent")),
             // Counted in thousandths.
             "install_percent": flag("/fota_status/flash_progress").map(|done| done / 10.0),

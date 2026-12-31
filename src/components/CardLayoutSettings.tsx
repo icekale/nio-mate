@@ -124,7 +124,8 @@ function CardSectionManager({
           恢复默认
         </button>
       </div>
-      <p className="muted card-manager-hint">勾选显示卡片，拖拽调整顺序。看板中也可通过卡片右上角按钮隐藏。</p>
+      <p className="muted card-manager-hint">勾选显示卡片，拖拽调整顺序。看板中也可通过卡片右上角按钮隐藏。
+        {section === "vehicle" && "这些卡片在车辆详情的「查看全部数据」里，经典列表和紧凑视图直接列出。"}</p>
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}

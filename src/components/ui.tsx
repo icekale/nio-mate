@@ -102,16 +102,6 @@ export function StatusPill({
   return <span className={`status-pill status-pill-${tone}`}>{children}</span>;
 }
 
-export function Toggle({ on, label }: { on: boolean; label?: string }) {
-  return (
-    <span className="toggle-wrap" aria-label={label}>
-      <span className={`toggle ${on ? "toggle-on" : ""}`}>
-        <span className="toggle-knob" />
-      </span>
-    </span>
-  );
-}
-
 export function AddressPill({ children, href }: { children: ReactNode; href?: string }) {
   if (href) {
     return (
@@ -121,14 +111,4 @@ export function AddressPill({ children, href }: { children: ReactNode; href?: st
     );
   }
   return <div className="address-pill">{children}</div>;
-}
-
-export function StatusDots({ states }: { states: Array<"ok" | "warn" | "bad" | "idle"> }) {
-  return (
-    <div className="status-dots">
-      {states.map((s, i) => (
-        <span key={i} className={`status-dot status-dot-${s}`} />
-      ))}
-    </div>
-  );
 }

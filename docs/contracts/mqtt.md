@@ -216,9 +216,10 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 | `latitude` | number \| null | 是 | WGS-84 纬度，来自 `VehicleSnapshot.lat`（已由 `snapshotFromResponse` 做 GCJ-02 → WGS-84）；无效 GPS 为 `null`（`isValidGps`）。 |
 | `longitude` | number \| null | 是 | WGS-84 经度，同上（`VehicleSnapshot.lng`）。 |
 | `position_at` | int ms \| null | 是 | `position_status.sample_time` 归一为毫秒（`< 1e11` 视为秒乘 1000）；缺失或 0 为 `null`。 |
-| `software_version` | string \| null | 是 | `fota_status.current_version` 非空字符串（与 `scripts/fetch-vehicle.ts` 写入 `VehicleLogPosition.softwareVersion` 一致）。 |
+| `software_version` | string \| null | 是 | 车上正在用的版本，与写入 `positions.software_version` 的一致。平时是 `fota_status.current_version`；`fota_status` 为 6（准备下载）、7（下载）、3（等待安装）或 4（安装）时，蔚来已把新版本写进 `current_version`，车上仍是 `last_version`，所以取后者。 |
 | `fota` | object | 否 | 软件更新原始摘要；`fota_status` 缺失时内部字段均为 `null`。 |
 | `fota.status` | int \| null | 是 | `fota_status.fota_status`。 |
+| `fota.new_version` | string \| null | 是 | 还没有装好的新版本，没有时为 `null`。 |
 | `fota.last_version` | string \| null | 是 | `fota_status.last_version` 非空字符串。 |
 | `fota.download_percent` | number \| null | 是 | `fota_status.download_percent`。 |
 | `fota.install_percent` | number \| null | 是 | `fota_status.flash_progress / 10`（蔚来按千分之几返回），只在安装时有。 |
@@ -357,12 +358,12 @@ ref(internalId) = sha256(car_id + ":" + internalId).slice(0, 24)
 | `at` | int ms | `started` 为 `start_at`；`ended` 为 `end_at`。 |
 | `published_at` | int ms | 发布时刻。 |
 | `update_ref` | string | `ref(SoftwareUpdateRecord.id)`，24 位十六进制（§1.2）。 |
-| `version` | string | 观测到的 `fota_status.current_version`。 |
-| `start_at` | int ms | 首次观测到该版本的采样时间。 |
+| `version` | string | 车上正在用的版本，同 `state.software_version`。 |
+| `start_at` | int ms | 该版本装好后第一次采样的时间；下载和等待安装期间仍算上一个版本。 |
 | `end_at` | int ms \| null | 下一次版本变化时的采样时间；`started` 为 `null`。 |
 
 语义与 `buildSoftwareUpdates`（scripts/vehicle-log.ts 第 216-238 行）一致：
-- 版本来源实际链路为 `fetch-vehicle.ts` 从 `fota_status.current_version` 写入 `VehicleLogPosition.softwareVersion`；
+- 版本取自 `positions.software_version`，即 `nio_core::running_version` 得出的车上正在用的版本；
 - 采样版本与上一次版本不同即产生新记录，并给上一记录写 `endAt = 当前采样时间`；第一笔记录 `endAt = null`；
 - `started` 在新版本首次出现时发布，`ended` 在下一次版本变化时针对上一版本发布；
 - 版本为空的采样跳过，不触发事件；实时下载进度 / FOTA 状态在 `state.fota` 中体现，不单独发事件。

@@ -23,6 +23,6 @@ pub use energy::{
 pub use scope::{canonical_profile, canonical_vehicle_id, DEFAULT_VEHICLE, LOCAL_PROFILE};
 pub use vehicle_log::{
     build_drives, build_software_updates, build_states, haversine_meters, is_valid_gps,
-    merge_drives, state_of_position, Capacity, DriveRecord, SoftwareUpdateRecord,
-    VehicleLogPosition, VehicleStateRecord, DEFAULT_USABLE_KWH,
+    merge_drives, running_version, state_of_position, Capacity, DriveRecord, SoftwareUpdateRecord,
+    VehicleLogPosition, VehicleStateRecord, DEFAULT_USABLE_KWH, UPDATE_STEPS,
 };

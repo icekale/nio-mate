@@ -98,13 +98,6 @@ html.desktop {
 .welcome h2, .welcome p { margin: 0; }
 .welcome p { color: var(--muted); }
 .mac-primary { font-size: 13px; padding: 6px 18px; background: var(--blue); color: white; border: none; border-radius: var(--radius-control); }
-.desktop .workspace .vehicle-hero { grid-template-columns: 218px minmax(0, 1fr); }
-.desktop .workspace .vehicle-hero-adjust { grid-template-columns: 245px minmax(0, 1fr); gap: 0; }
-.desktop .workspace .vehicle-hero-adjust .vehicle-hero-stats { padding: 20px; }
-.desktop .workspace .vehicle-hero-soc-num { font-size: 42px; }
-.desktop .workspace .vehicle-hero-range { flex-wrap: wrap; }
-.desktop .workspace .vehicle-hero-hint { font-size: 12px; }
-.desktop .workspace .vehicle-hero-chips { gap: 4px; }
 .desktop .workspace .btn { padding-inline: 12px; }
 .desktop .workspace :is(.btn,.sync-hub-chip) { cursor: default; }
 .desktop .workspace .sync-hub-panel { background: var(--card); }

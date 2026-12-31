@@ -6,9 +6,7 @@ import {
   AddressPill,
   DashCard,
   RowItem,
-  StatusDots,
   StatusPill,
-  Toggle,
 } from "./ui";
 import {
   IconBattery,
@@ -31,10 +29,8 @@ import {
 import {
   batteryPackLabel,
   chargeStateLabel,
-  fotaDownloadPercent,
   fmtTime,
   extractVehicleStatus,
-  isFotaUpdating,
   formatVehicleId,
   fullChargeRangeKm,
   isValidGps,
@@ -48,14 +44,17 @@ import {
   autoRows,
   chargeLimit,
   chargerTypeLabel,
+  degrees,
   formatChargingPowerKw,
   maintainStatusLabel,
+  mirrorLabel,
   onOff,
   rowsFromBlock,
+  softwareState,
   statusBlock,
   str,
   tripShareLabel,
-  tyreRows,
+  tyreReadings,
   vehlModeLabel,
   windowPosLabel,
 } from "../lib/vehicle-display";
@@ -227,6 +226,7 @@ export const DashboardCards = memo(function DashboardCards({
   const [boardTab, setBoardTab] = useState<BoardTab>("all");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showEmpty, setShowEmpty] = useState(false);
+  const [justHidden, setJustHidden] = useState<string | null>(null);
 
   useEffect(() => {
     if (!expanded) return;
@@ -310,14 +310,14 @@ export const DashboardCards = memo(function DashboardCards({
 
   const stateLabel = vehicleStateLabel(s.exterior_status.vehicle_state, s.soc_status.charge_state, s.fota_status?.fota_status);
   const vehicleReady = stateLabel === "已驻车";
-  const versionRaw = s.fota_status?.current_version ?? "";
-  const version = versionRaw.split("*")[1] ?? versionRaw;
-  const fotaUpdating = isFotaUpdating(s.fota_status);
-  const fotaPercent = fotaDownloadPercent(s.fota_status);
+  const software = softwareState(s.fota_status as unknown as Record<string, unknown>);
   const fullRange = fullChargeRangeKm(s.soc_status.remaining_range, soc);
   const fullRangeLabel = fullRange != null ? batteryPackLabel(fullRange, brand, model) : "";
 
-  const hideCard = (id: string) => updateLayout(toggleCardVisibility(layout, id));
+  const hideCard = (id: string) => {
+    updateLayout(toggleCardVisibility(layout, id));
+    setJustHidden(id);
+  };
   const showRvs = (id: string) => {
     const payload = getCardRvsPayload(data, id, checkin);
     setRvsModal({
@@ -484,7 +484,7 @@ export const DashboardCards = memo(function DashboardCards({
                 )
               }
             />
-            <RowItem label="最大充电 SOC" value={`${socExtra.max_soc ?? "—"}%`} />
+            <RowItem label="充电上限" value={`${chargeLimit(raw.soc_status) ?? "—"}%`} />
           </DashCard>
         );
 
@@ -563,7 +563,7 @@ export const DashboardCards = memo(function DashboardCards({
           mirr_frnt_ri_sts: "右后视镜",
         }, (key, v) => {
           if (typeof v !== "number") return null;
-          return key.startsWith("mirr_") ? `状态码 ${v}` : windowPosLabel(v);
+          return key.startsWith("mirr_") ? mirrorLabel(v) : windowPosLabel(v);
         });
         return (
           <DashCard icon={<IconWindow />} title="车窗" {...chrome}>
@@ -573,19 +573,18 @@ export const DashboardCards = memo(function DashboardCards({
       }
 
       case "tyre": {
-        const tyre = statusBlock(s, "tyre_status");
-        const rows = tyreRows(tyre);
+        const tyres = tyreReadings(statusBlock(s, "tyre_status"));
         return (
           <DashCard icon={<IconTyre />} title="轮胎" {...chrome}>
-            {rows.length === 0 ? (
+            {tyres.every((tyre) => tyre.press === null) ? (
               <EmptyHint />
             ) : (
               <div className="tyre-grid">
-                {rows.map((row) => (
-                  <div key={row.label} className="tyre-cell">
-                    <span className="tyre-cell-label">{row.label}</span>
-                    <span className="tyre-cell-press">{row.press}</span>
-                    <span className="tyre-cell-temp">{row.temp}</span>
+                {tyres.map((tyre) => (
+                  <div key={tyre.label} className="tyre-cell">
+                    <span className="tyre-cell-label">{tyre.label}</span>
+                    <span className="tyre-cell-press">{tyre.press === null ? "—" : `${tyre.press.toFixed(1)} bar`}</span>
+                    <span className="tyre-cell-temp">{degrees(tyre.temp, "°C")}</span>
                   </div>
                 ))}
               </div>
@@ -599,24 +598,17 @@ export const DashboardCards = memo(function DashboardCards({
           <DashCard
             icon={<IconCube />}
             title="软件版本"
-            badge={
-              <StatusPill tone={fotaUpdating ? "warning" : "dark"}>
-                {fotaUpdating ? (fotaPercent != null ? `下载 ${fotaPercent}%` : "更新中") : version ? "已是最新" : "暂无版本"}
-              </StatusPill>
-            }
+            badge={software.coming && <StatusPill tone="warning">{software.coming.step}</StatusPill>}
             {...chrome}
           >
-            <RowItem label="当前版本" value={`v${version.replace(/^v/i, "")}`} />
-            <RowItem label="零件号" value={s.fota_status.current_part_no || "—"} />
-            <RowItem label="上一版本" value={s.fota_status.last_version?.split("*")[1] ?? s.fota_status.last_version ?? "—"} />
-            {fotaUpdating && (
+            <RowItem label="当前版本" value={software.running || "—"} />
+            {software.coming && <RowItem label="新版本" value={software.coming.version} />}
+            {software.before && <RowItem label="上一版本" value={software.before} />}
+            <RowItem label={software.coming ? "新版本零件号" : "零件号"} value={s.fota_status.current_part_no || "—"} />
+            {software.coming?.percent != null && (
               <div className="fota-progress">
-                <div className="fota-progress-head">
-                  <span>更新进度</span>
-                  <span>{fotaPercent != null ? `${fotaPercent}%` : "等待进度"}</span>
-                </div>
-                <div className="fota-progress-track" role="progressbar" aria-valuenow={fotaPercent ?? 0} aria-valuemin={0} aria-valuemax={100}>
-                  <div className="fota-progress-bar" style={{ width: `${fotaPercent ?? 0}%` }} />
+                <div className="fota-progress-track" role="progressbar" aria-label={software.coming.step} aria-valuenow={software.coming.percent} aria-valuemin={0} aria-valuemax={100}>
+                  <div className="fota-progress-bar" style={{ width: `${software.coming.percent}%` }} />
                 </div>
               </div>
             )}
@@ -642,13 +634,7 @@ export const DashboardCards = memo(function DashboardCards({
         return (
           <DashCard icon={<IconModes />} title="特殊模式" {...chrome}>
             {modes.map((mode) => (
-              <div
-                key={mode.label}
-                className={`row-item row-item-toggle${mode.label === "守卫模式" && defenderWarnCount > 0 ? " row-item-alert" : ""}`}
-              >
-                <span className="row-item-label">{mode.label}</span>
-                <Toggle on={mode.on} label={mode.label} />
-              </div>
+              <RowItem key={mode.label} label={mode.label} value={mode.on ? "开启" : "关闭"} />
             ))}
             {defenderWarnCount > 0 && (
               <RowItem
@@ -677,13 +663,6 @@ export const DashboardCards = memo(function DashboardCards({
             <RowItem
               label="车辆状态"
               value={<span className={vehicleReady ? "text-success" : ""}>{stateLabel}</span>}
-            />
-            <StatusDots
-              states={[
-                s.connection_status.connected ? "ok" : "bad",
-                s.soc_status.soc > 20 ? "ok" : "warn",
-                locked ? "ok" : "warn",
-              ]}
             />
           </DashCard>
         );
@@ -756,8 +735,8 @@ export const DashboardCards = memo(function DashboardCards({
       case "temperature":
         return (
           <DashCard icon={<IconTemp />} title="温度 / 空调" {...chrome}>
-            <RowItem label="车内" value={`${s.hvac_status.temperature.toFixed(1)}°C`} />
-            <RowItem label="车外" value={`${s.hvac_status.outside_temperature.toFixed(1)}°C`} />
+            <RowItem label="车内" value={degrees(s.hvac_status.temperature, "°C")} />
+            <RowItem label="车外" value={degrees(s.hvac_status.outside_temperature, "°C")} />
             <RowItem label="空调" value={s.hvac_status.air_conditioner_on ? "开启" : "关闭"} />
             <BlockRows
               rows={rowsFromBlock(hvacExtra as Record<string, unknown>, {
@@ -782,9 +761,8 @@ export const DashboardCards = memo(function DashboardCards({
             badge={<StatusPill tone={s.maintain_status.maintain_status >= 1 ? "warning" : "success"}>{maintainStatusLabel(s.maintain_status.maintain_status)}</StatusPill>}
             {...chrome}
           >
-            <RowItem label="维保状态码" value={String(s.maintain_status.maintain_status)} />
             {list.length === 0 ? (
-              <EmptyHint />
+              <RowItem label="待办" value={s.maintain_status.maintain_status >= 1 ? "有，车辆没有写明是哪项" : "没有"} />
             ) : (
               list.map((item) => (
                 <RowItem key={item.code} label={item.name} value={item.code} />
@@ -1010,14 +988,9 @@ export const DashboardCards = memo(function DashboardCards({
         return { text: "全部关闭", tone: "" };
       }
       case "tyre": {
-        const t = statusBlock(s, "tyre_status");
-        const presses = ["front_left", "front_right", "rear_left", "rear_right"].map((k) => {
-          const v = t?.[`${k}_wheel_press_bar`];
-          return typeof v === "number" ? v : null;
-        });
-        if (presses.every((p) => p == null)) return { text: "暂无数据", tone: "" };
-        const bad = presses.some((p) => p != null && (p < 2.2 || p > 3.4));
-        return { text: `${presses.map((p) => (p == null ? "—" : p.toFixed(1))).join(" / ")} bar`, tone: bad ? "hot" : "" };
+        const tyres = tyreReadings(statusBlock(s, "tyre_status"));
+        if (tyres.every((tyre) => tyre.press === null)) return { text: "暂无数据", tone: "" };
+        return { text: `${tyres.map((tyre) => tyre.press?.toFixed(1) ?? "—").join(" / ")} bar`, tone: tyres.some((tyre) => tyre.warn) ? "hot" : "" };
       }
       case "light": {
         const l = statusBlock(s, "light_status");
@@ -1030,7 +1003,7 @@ export const DashboardCards = memo(function DashboardCards({
       }
       case "temperature":
         return {
-          text: `车内 ${s.hvac_status.temperature}° · 车外 ${s.hvac_status.outside_temperature}°${s.hvac_status.air_conditioner_on ? " · 空调开" : ""}`,
+          text: `车内 ${degrees(s.hvac_status.temperature)} · 车外 ${degrees(s.hvac_status.outside_temperature)}${s.hvac_status.air_conditioner_on ? " · 空调开" : ""}`,
           tone: s.hvac_status.air_conditioner_on ? "warm" : "",
         };
       case "modes": {
@@ -1063,10 +1036,10 @@ export const DashboardCards = memo(function DashboardCards({
           tone: s.soc_status.charge_state === 1 ? "blue" : "",
         };
       case "software_gps":
-        if (!version) return { text: "暂无版本", tone: "" };
-        return fotaUpdating
-          ? { text: fotaPercent != null ? `更新中 ${fotaPercent}%` : "更新中", tone: "blue" }
-          : { text: `v${version.replace(/^v/i, "")} · 已是最新`, tone: "" };
+        if (!software.running) return { text: "暂无版本", tone: "" };
+        return software.coming
+          ? { text: `${software.running} · ${software.coming.version} ${software.coming.step}`, tone: "blue" }
+          : { text: software.running, tone: "" };
       case "connection":
         if (!raw.connection_status) return { text: "暂无数据", tone: "" };
         return {
@@ -1135,6 +1108,13 @@ export const DashboardCards = memo(function DashboardCards({
     <p className="empty-cards">
       <span>{emptyIds.length} 张卡片没有数据{showEmpty ? "" : "，已收起：" + emptyIds.map((id) => cardLabel(VEHICLE_CARDS, id)).join("、")}</span>
       <button type="button" className="btn ghost" onClick={() => setShowEmpty(!showEmpty)}>{showEmpty ? "收起" : "显示"}</button>
+    </p>
+  );
+  // 刚隐藏的可以马上放回来，以后在设置里恢复；家庭成员没有那一页，隐藏也只在这次打开时有效
+  const hiddenNote = justHidden && layout.hidden.includes(justHidden) && (
+    <p className="empty-cards" role="status">
+      <span>已隐藏「{cardLabel(VEHICLE_CARDS, justHidden)}」{may("admin") && "，以后可以在「设置 → 同步与设置 → 卡片管理」里恢复"}</span>
+      <button type="button" className="btn ghost" onClick={() => updateLayout(toggleCardVisibility(layout, justHidden))}>撤销</button>
     </p>
   );
   if (look === "adjust") {
@@ -1216,6 +1196,7 @@ export const DashboardCards = memo(function DashboardCards({
           </div>
         ))}
 
+        {hiddenNote}
         {emptyNote}
         {expanded && (
           <div className="adjust-overlay" role="dialog" aria-modal="true" onClick={() => setExpanded(null)}>
@@ -1240,6 +1221,7 @@ export const DashboardCards = memo(function DashboardCards({
       <SortableCardGrid layout={layout} collapsed={showEmpty ? withheld : [...withheld, ...emptyIds]} onLayoutChange={updateLayout}>
         {renderCard}
       </SortableCardGrid>
+      {hiddenNote}
       {emptyNote}
       {rvsModal && (
         <CardRvsModal

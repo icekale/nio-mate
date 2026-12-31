@@ -205,11 +205,14 @@ pub fn persist_vehicle(
     let hvac = status
         .and_then(|s| s.get("hvac_status"))
         .and_then(Value::as_object);
-    let software = fota
-        .and_then(|f| f.get("current_version"))
-        .and_then(Value::as_str)
-        .filter(|v| !v.is_empty())
-        .map(str::to_string);
+    let version = |key: &str| fota.and_then(|f| f.get(key)).and_then(Value::as_str);
+    let software = nio_core::running_version(
+        fota.and_then(|f| f.get("fota_status"))
+            .and_then(Value::as_f64),
+        version("current_version"),
+        version("last_version"),
+    )
+    .map(str::to_string);
     store
         .record_vehicle_log(&VehicleLogPosition {
             profile: Some(profile.to_string()),

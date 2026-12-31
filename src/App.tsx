@@ -13,7 +13,7 @@ import type { DailyFile, JourneyFile, JourneyHistoryItem } from "./lib/trip";
 import type { PowerFile } from "./lib/power";
 import { knownPlaceName } from "./lib/geocode-cache";
 import { fetchBrand } from "./lib/local-api";
-import { fetchModelCode } from "./lib/car-plan";
+import { fetchModelCode } from "./lib/car-model";
 import { mapCoordsFromGcj02 } from "./lib/gcj02";
 import { hydrateCardLayout } from "./lib/card-layout";
 import { applyUiLook, readUiLook, type UiLook } from "./lib/ui-look";
@@ -740,11 +740,10 @@ export default function App() {
 
       {uiLook !== "classic" && (
         <VehicleHero
-          status={s}
-          power={powerData}
-          variant={uiLook === "adjust" ? "adjust" : "new"}
+          data={data!}
+          car={model ? { model } : undefined}
           busy={loadingTarget}
-          onAction={onHeroAction}
+          onAction={uiLook === "adjust" ? onHeroAction : undefined}
         />
       )}
 

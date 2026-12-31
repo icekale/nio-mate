@@ -1,3 +1,4 @@
+import { updateStep } from "../../apps/web/modules/core.js";
 import type { VehicleResponse } from "./vehicle";
 
 export type StatusBlock = Record<string, unknown>;
@@ -85,14 +86,49 @@ export function tripShareLabel(s: number): string {
   return ({ 0: "关闭", 1: "开启", 2: "进行中" })[s] ?? `状态 ${s}`;
 }
 
-export function tyreRows(block: StatusBlock | null): Array<{ label: string; press: string; temp: string }> {
-  if (!block) return [];
-  return [
-    { label: "左前", press: `${num(block, "front_left_wheel_press_bar").toFixed(1)} bar`, temp: `${num(block, "front_left_wheel_temp")}°C` },
-    { label: "右前", press: `${num(block, "front_right_wheel_press_bar").toFixed(1)} bar`, temp: `${num(block, "front_right_wheel_temp")}°C` },
-    { label: "左后", press: `${num(block, "rear_left_wheel_press_bar").toFixed(1)} bar`, temp: `${num(block, "rear_left_wheel_temp")}°C` },
-    { label: "右后", press: `${num(block, "rear_right_wheel_press_bar").toFixed(1)} bar`, temp: `${num(block, "rear_right_wheel_temp")}°C` },
-  ];
+/** 温度最多一位小数；ES9 会返回 11.665751 这样的读数 */
+export const degrees = (value: number | null | undefined, unit = "°") =>
+  typeof value === "number" && Number.isFinite(value) ? `${Math.round(value * 10) / 10}${unit}` : "—";
+
+/** `low`、`high` 是胎压偏低和偏高，`hot` 是胎温偏高，`warn` 是其中任何一种 */
+export interface TyreReading { label: string; press: number | null; temp: number | null; low: boolean; high: boolean; hot: boolean; warn: boolean }
+
+/** 四个轮胎的胎压（bar）和胎温。没有上报或为 0 时是 null；界限和胎压提醒的默认值一样 */
+export function tyreReadings(block: Record<string, unknown> | null | undefined): TyreReading[] {
+  const read = (key: string) => { const value = block?.[key]; return typeof value === "number" && Number.isFinite(value) ? value : null; };
+  return ([["左前", "front_left"], ["右前", "front_right"], ["左后", "rear_left"], ["右后", "rear_right"]] as const).map(([label, side]) => {
+    const press = read(`${side}_wheel_press_bar`) || null;
+    const temp = press === null ? null : read(`${side}_wheel_temp`);
+    const [low, high, hot] = [press !== null && press < 2.2, press !== null && press > 3.4, temp !== null && temp > 75];
+    return { label, press, temp, low, high, hot, warn: low || high || hot };
+  });
+}
+
+/** 对照行驶和锁车停放时的读数得出：行驶时是 0，锁车后是 1；2 很少见，还不清楚 */
+export const mirrorLabel = (value: number) => ({ 0: "已展开", 1: "已折叠" })[value] ?? `状态 ${value}`;
+
+/** 内部版本号 `ET7.G1.F.AO.01_l5ya6u*4.0.0` 里只有最后的 4.0.0 是给人看的 */
+const versionName = (version: unknown) => typeof version === "string" ? (version.split("*").at(-1) ?? "").trim().replace(/^v/i, "") : "";
+
+export interface SoftwareState {
+  /** 正在用的版本和它之前的版本，不知道时为空 */
+  running: string;
+  before: string;
+  /** 还没有装好的新版本 */
+  coming: { version: string; step: string; percent: number | null } | null;
+}
+
+/**
+ * 车上的软件。蔚来一开始下载就把新版本写成当前版本，装好之前车上仍是 `last_version`。
+ */
+export function softwareState(fota: Record<string, unknown> | null | undefined): SoftwareState {
+  const [current, last] = [versionName(fota?.current_version), versionName(fota?.last_version)];
+  const at = num(fota ?? null, "fota_status");
+  // 安装进度是千分数
+  const done = at === 7 ? num(fota!, "download_percent", NaN) : at === 4 ? num(fota!, "flash_progress", NaN) / 10 : NaN;
+  const step = updateStep(at, done);
+  if (!step || !last || !current || last === current) return { running: current, before: last === current ? "" : last, coming: null };
+  return { running: last, before: "", coming: { version: current, step, percent: Number.isFinite(done) ? Math.max(0, Math.min(100, Math.round(done))) : null } };
 }
 
 export function rowsFromBlock(

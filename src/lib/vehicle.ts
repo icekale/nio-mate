@@ -388,19 +388,6 @@ export function formatVehicleId(id: string | undefined): string {
   return `${id.slice(0, 4)}…${id.slice(-5)}`;
 }
 
-/** 状态不是 0 表示正在 FOTA（下载或安装）。回到 0 后视为更新结束。 */
-export function isFotaUpdating(fota: { fota_status?: number } | null | undefined): boolean {
-  return typeof fota?.fota_status === "number" && fota.fota_status !== 0;
-}
-
-export function fotaDownloadPercent(
-  fota: { download_percent?: number } | null | undefined,
-): number | null {
-  const value = fota?.download_percent;
-  if (typeof value !== "number" || !Number.isFinite(value)) return null;
-  return Math.max(0, Math.min(100, Math.round(value)));
-}
-
 export function fmtTime(ms: number): string {
   if (!ms) return "—";
   return new Date(ms < 1e11 ? ms * 1000 : ms).toLocaleString("zh-CN", {

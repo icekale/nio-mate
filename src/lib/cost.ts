@@ -1,4 +1,4 @@
-import { modelCode } from "./car-plan";
+import { modelCode } from "./car-model";
 import { fixedStart, fixedTotal, KIND_NAMES, type FixedCost } from "./fixed-costs";
 import { inPeriod, pricedSince, shiftDay, unpricedCharges, type EnergyBill, type Period, type VehicleEntry, type VehicleStatistics } from "./statistics";
 import { shanghaiToday } from "./usage";

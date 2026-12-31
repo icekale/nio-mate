@@ -64,7 +64,8 @@
   "software_version": "2.4.0",
   "fota": {
     "status": 4,
-    "last_version": "2.3.5",
+    "last_version": "2.4.0",
+    "new_version": "2.5.0",
     "download_percent": null,
     "install_percent": 57.0
   },

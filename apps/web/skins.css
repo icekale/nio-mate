@@ -134,6 +134,8 @@
 :is([data-skin=onvo], [data-skin=firefly]) :is(.btn.primary, .workspace .btn.primary, .desktop .workspace .btn.primary, .primary:enabled, .mac-primary, .server-connection .btn.primary) { background: var(--k-fill); border-color: transparent; color: var(--k-on-fill); }
 :is([data-skin=onvo], [data-skin=firefly]) :is(.btn.primary, .primary, .mac-primary):enabled:is(:hover, :active) { background: var(--k-fill); filter: brightness(.94); }
 :root:is([data-skin=onvo], [data-skin=firefly]) :is(.btn.ghost, .link-button) { color: var(--k-accent); }
+/* 首页那幅风景要配白字，车辆详情的顶部只用淡色 */
+:is([data-skin=onvo], [data-skin=firefly]) .vehicle-hero { --stage: linear-gradient(180deg, var(--k-accent-soft), var(--k-page)); }
 :is([data-skin=onvo], [data-skin=firefly]) .site-name circle, [data-skin=onvo] .wordmark .logo circle { fill: var(--k-charge); }
 
 /* ---------- 乐道的首页 ---------- */
@@ -187,9 +189,9 @@
 
 /* ---------- 萤火虫的其他页面和 Mac 窗口 ---------- */
 [data-skin=firefly] ::selection { background: var(--glow); color: var(--night); }
-[data-skin=firefly] :is(.panel, .stat-card, .stat-tiles > div, .stat-chart, .stat-table, .workspace .dash-card) { border-color: transparent; box-shadow: none; }
+[data-skin=firefly] :is(.panel, .stat-card, .stat-tiles > div, .stat-chart, .stat-table, .workspace :is(.dash-card, .detail-card)) { border-color: transparent; box-shadow: none; }
 [data-skin=firefly] .workspace .dash-card-icon { border-radius: 50%; background: var(--night); color: var(--glow); }
-[data-skin=firefly] .workspace .vehicle-hero { --surface-2: var(--k-line-strong); border-color: transparent; background: var(--k-accent-soft); }
+[data-skin=firefly] .workspace .vehicle-hero { border-color: transparent; }
 [data-skin=firefly] .side-item { border-radius: 99px; }
 [data-skin=firefly] .side-item .symbol { color: #b6a9fb; }
 [data-skin=firefly] .side-item[aria-current] { background: var(--glow); color: var(--night); font-weight: 600; }

@@ -216,7 +216,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | 12 | `charging_power_w` | REAL | 可空 | 充电功率 W（`soc_status.charging_power`） |
 | 13 | `inside_temp` | REAL | 可空 | 车内温度 |
 | 14 | `outside_temp` | REAL | 可空 | 车外温度 |
-| 15 | `software_version` | TEXT | 可空 | `fota_status.current_version` 非空字符串，否则 NULL |
+| 15 | `software_version` | TEXT | 可空 | 车上正在用的版本：平时是 `fota_status.current_version`，新版本还没装好时（`fota_status` 为 3、4、6、7）是 `last_version`；没有时为 NULL。以前写成下载中的版本的采样，启动时按 `vehicle_snapshots` 里还有的原始车况改正（`Store::correct_install_times`） |
 | 16 | `details` | TEXT | 可空 | 没有单独列的读数，JSON：`defender`、`camping`、`pet`、`powerHold`、`climate`、`batteryHeating`、`lvFront`、`lvRear`（低压电瓶电量，%；启动时从还没删除的原始车况补录），充电时另有 `voltage`、`current`、`chargerType`、`minutesLeft`；接口没有返回的键不写。旧库打开时自动补上该列，见 [ADR 0015](../adr/0015-sample-details.md) |
 
 语义：
@@ -292,7 +292,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | 2 | `profile` | TEXT | NOT NULL | canonical profile |
 | 3 | `vehicle_id` | TEXT | NOT NULL | canonical vehicle_id |
 | 4 | `version` | TEXT | NOT NULL | 去空白后的软件版本 |
-| 5 | `start_at` | INTEGER | NOT NULL | 首次观测到该版本的采样 ts |
+| 5 | `start_at` | INTEGER | NOT NULL | 该版本装好后第一次采样的 ts；最早一条是开始记录的时间 |
 | 6 | `end_at` | INTEGER | 可空 | 下一次版本变化的首采样 ts；最后一次变化未再变化时为 NULL |
 
 索引：`software_updates_scope_time` ON `software_updates (profile, vehicle_id, start_at)`。

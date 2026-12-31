@@ -1473,7 +1473,19 @@
         "required": ["ok", "updates"],
         "properties": {
           "ok": { "const": true },
-          "updates": { "type": "array", "items": { "$ref": "#/components/schemas/SoftwareUpdate" } }
+          "updates": { "type": "array", "items": { "$ref": "#/components/schemas/SoftwareUpdate" } },
+          "coming": {
+            "description": "还没有装好的新版本",
+            "type": ["object", "null"],
+            "required": ["version", "step", "percent"],
+            "properties": {
+              "version": { "type": "string" },
+              "name": { "type": ["string", "null"] },
+              "releasedAt": { "type": ["number", "null"] },
+              "step": { "type": ["integer", "null"], "description": "6 准备下载、7 正在下载、3 等待安装、4 正在安装" },
+              "percent": { "type": ["number", "null"] }
+            }
+          }
         }
       },
       "CarSettings": {

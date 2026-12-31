@@ -165,6 +165,9 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     if let Err(err) = store.separate_upgrades_from_swaps() {
         eprintln!("[nio-mated] 误记为换电的升级改正失败: {err}");
     }
+    if let Err(err) = store.correct_install_times() {
+        eprintln!("[nio-mated] 车机升级时间改正失败: {err}");
+    }
     if let Err(err) = store.rebuild_all_derived() {
         eprintln!("[nio-mated] 行程重算失败，保留已有行程: {err}");
     }

@@ -384,6 +384,24 @@ pub fn build_states(positions: &[VehicleLogPosition]) -> Vec<VehicleStateRecord>
     out
 }
 
+/// The steps of an update before it is done: 6 is about to download, 7 downloading, 3 waiting to be
+/// installed, 4 installing. 0 comes after; other values have not been seen.
+pub const UPDATE_STEPS: [i64; 4] = [3, 4, 6, 7];
+
+/// The version a car runs. NIO names the new one as current as soon as its download starts, which
+/// can be a day before it is installed; until then the car still runs the last one.
+pub fn running_version<'a>(
+    step: Option<f64>,
+    current: Option<&'a str>,
+    last: Option<&'a str>,
+) -> Option<&'a str> {
+    let named = |version: Option<&'a str>| version.filter(|version| !version.trim().is_empty());
+    if step.is_some_and(|step| UPDATE_STEPS.iter().any(|known| step == *known as f64)) {
+        return named(last).or(named(current));
+    }
+    named(current)
+}
+
 pub fn build_software_updates(positions: &[VehicleLogPosition]) -> Vec<SoftwareUpdateRecord> {
     let mut sorted: Vec<&VehicleLogPosition> = positions.iter().collect();
     sorted.sort_by_key(|pos| pos.ts);
@@ -495,6 +513,23 @@ mod tests {
             pos(120_001 + EDGE_GAP_MS, 1.0, |p| p.lat = Some(31.23)),
         ];
         assert_eq!(build_drives(&split, DEFAULT_USABLE_KWH).len(), 2);
+    }
+
+    #[test]
+    fn a_car_runs_the_old_version_until_the_new_one_is_installed() {
+        let on = |step| running_version(step, Some("4.0.0"), Some("3.5.5"));
+        for step in [6.0, 7.0, 3.0, 4.0] {
+            assert_eq!(on(Some(step)), Some("3.5.5"), "step {step}");
+        }
+        assert_eq!(on(Some(0.0)), Some("4.0.0"));
+        assert_eq!(on(None), Some("4.0.0"));
+        // Nothing is known about other steps, and a car may not say what it ran before.
+        assert_eq!(on(Some(9.0)), Some("4.0.0"));
+        assert_eq!(
+            running_version(Some(7.0), Some("4.0.0"), Some(" ")),
+            Some("4.0.0")
+        );
+        assert_eq!(running_version(Some(0.0), Some(""), Some("3.5.5")), None);
     }
 
     #[test]

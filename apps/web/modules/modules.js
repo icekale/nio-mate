@@ -32,6 +32,7 @@ import {
   toCsv,
   toGpx,
   updateChanges,
+  updateStep,
 } from './core.js';
 import { chargePoster, drawPoster, drivePoster } from './poster.js';
 import { chargeView, powerBySoc, routeView } from './route-view.js';
@@ -2124,12 +2125,12 @@ async function renderUpdatesPage(ctx, options = {}) {
       make('p', { class: 'chart-note', text: '数据来自蔚来的行程记录，不含 5 km 以下的行程。行驶用电不含空调和座舱设备；气温低时行驶本身也更费电，这部分没有扣除。' }));
   }
 
-  function versionCard(entry, { current = false, rows, open = false, change }) {
+  function versionCard(entry, { current = false, step = '', rows, open = false, change }) {
     return make('li', { class: 'timeline-item' + (current ? ' current' : '') },
       make('article', { class: 'update-card' },
         make('div', { class: 'update-card-head' },
           make('h3', { text: nameOf(entry) }),
-          current ? badge('当前版本', 'kind-charge') : null),
+          current ? badge('当前版本', 'kind-charge') : step ? badge(step, 'ongoing') : null),
         makeKv(rows),
         change ? changeSection(change) : null,
         noteSection(entry, open),
@@ -2152,15 +2153,24 @@ async function renderUpdatesPage(ctx, options = {}) {
       const installed = version => energy?.energy?.updates.find(entry => entry.version === version)?.at;
       const updates = Array.isArray(data.updates) ? data.updates : [];
       const earlier = Array.isArray(data.earlier) ? data.earlier : [];
-      if (!updates.length && !earlier.length) {
+      // 离开账号的车停在最后一次采样，不再写它正在下载
+      const coming = lookingBack() ? null : data.coming ?? null;
+      if (!coming && !updates.length && !earlier.length) {
         listStatus.textContent = '暂无软件更新记录';
         timelineEl.classList.add('is-empty');
         timelineEl.append(make('li', { class: 'timeline-empty' },
           emptyCard('还没有软件更新记录', '车辆上报新的软件版本后会显示在这里。')));
         return;
       }
-      listStatus.textContent = '共 ' + (updates.length + earlier.length) + ' 个版本';
+      listStatus.textContent = '共 ' + (updates.length + earlier.length) + ' 个版本' + (coming ? '，另有 1 个还没装上' : '');
       const sorted = [...updates].sort((a, b) => (finiteNumber(b.startAt) ?? 0) - (finiteNumber(a.startAt) ?? 0));
+      if (coming) {
+        timelineEl.append(versionCard(coming, {
+          step: updateStep(coming.step, coming.percent),
+          open: true,
+          rows: [['蔚来发布', formatDate(coming.releasedAt)], ['换上新版', '还没有装上']],
+        }));
+      }
       sorted.forEach((update, index) => {
         const ongoing = update.endAt === null || update.endAt === undefined;
         // 最早的一条是开始记录时已有的版本，车辆没有报告安装时间时，不知道是哪天装上的
@@ -2175,7 +2185,7 @@ async function renderUpdatesPage(ctx, options = {}) {
         }
         timelineEl.append(versionCard(update, {
           current: ongoing,
-          open: index === 0,
+          open: index === 0 && !coming,
           change: changes.find(entry => entry.version === update.version),
           rows: [
             ['蔚来发布', formatDate(update.releasedAt)],
