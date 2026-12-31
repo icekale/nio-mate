@@ -97,6 +97,8 @@ export function TaskPanel({ onvo = false, onOpenLog }: { onvo?: boolean; onOpenL
   };
 
   const checkin = welfare?.checkin;
+  const exchangeCard = welfare?.exchangeCard;
+  const undoneBenefits = (welfare?.benefitTasks ?? []).filter((task) => task.stepStatus === 0 || task.stepStatus === 1);
   return <div className="task-panel">
     <div className="task-panel-head">
       <div className="task-summary">
@@ -160,6 +162,7 @@ export function TaskPanel({ onvo = false, onOpenLog }: { onvo?: boolean; onOpenL
         <div><dt>累计签到</dt><dd>{checkin.accumulateDays} 天</dd></div>
         <div><dt>可补签</dt><dd>{checkin.canCompensate ? "是" : "否"}</dd></div>
         <div><dt>可领奖励</dt><dd>{welfare?.claimable.length ?? 0} 项</dd></div>
+        <div><dt>兑换卡</dt><dd>{exchangeCard ? `${exchangeCard.total} 张（普通 ${exchangeCard.normal} / 特殊 ${exchangeCard.special}）` : "—"}</dd></div>
       </dl>}
       {checkinHistory.length > 0 && <CheckinCalendar history={checkinHistory} />}
       {welfare?.claimable.length ? <div className="task-welfare-block">
@@ -182,6 +185,27 @@ export function TaskPanel({ onvo = false, onOpenLog }: { onvo?: boolean; onOpenL
                 ? ` · ${task.progress.finished ?? 0}/${task.progress.total}`
                 : ""}
             </small>
+          </li>)}
+        </ul>
+      </div> : null}
+      {welfare?.squareTasks?.length ? <div className="task-welfare-block">
+        <h4>福利广场任务</h4>
+        <ul className="task-welfare-list">
+          {welfare.squareTasks.map((task) => <li key={"sq-" + task.id}>
+            <span>{task.title}</span>
+            <small className="muted">
+              {task.progress && task.progress.total != null ? `${task.progress.finished ?? 0}/${task.progress.total} · ` : ""}
+              {task.statusLabel}
+            </small>
+          </li>)}
+        </ul>
+      </div> : null}
+      {undoneBenefits.length ? <div className="task-welfare-block">
+        <h4>福利中心任务（进行中）</h4>
+        <ul className="task-welfare-list">
+          {undoneBenefits.slice(0, 10).map((task, index) => <li key={`benefit-${task.recordId ?? task.id}-${index}`}>
+            <span>{task.title}{task.reward ? " · " + task.reward : ""}</span>
+            <small className="muted">{task.statusLabel}</small>
           </li>)}
         </ul>
       </div> : null}

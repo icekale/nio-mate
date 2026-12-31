@@ -8,7 +8,9 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
     const POST: &[&str] = &["POST"];
     Some(match path {
         "/moat/10086/n/c/award/square"
+        | "/moat/10086/n/c/award/v2/square"
         | "/moat/10086/n/c/award/task/home"
+        | "/moat/10086/n/c/award/v2/task/home"
         | "/moat/10086/n/c/user/checkin/info"
         | "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/in_progress"
         | "/moat/10086/n/a/app/bs/csd-task/in/v2/completed/page"
@@ -40,10 +42,17 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/onvo/moat/2001251/n/a/csd-task/v2/finished/page"
         | "/onvo/moat/2001251/n/a/gameplay/v1/moc/arrange/detail" => GET,
         "/moat/10086/c/award_cn/checkin" => GET_POST,
+        "/moat/10086/n/a/gameplay/v1/moc/checkin_activity/reward/pending" => GET,
         "/moat/10086/c/award_cn/reparation"
         | "/moat/10086/c/task_cn/award/receive"
         | "/moat/10086/n/a/app/bs/csd-task/in/v2/award/receive"
         | "/moat/10086/n/a/app/bs/csd-task/in/v2/task/draw"
+        | "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/schedule"
+        | "/moat/10086/n/c/award/v2/checkin"
+        | "/moat/10086/n/a/award_cn/checkin/re-checkin"
+        | "/moat/10086/n/a/csd-page/recommendation/detail/area"
+        | "/moat/10086/n/a/gameplay/v1/moc/checkin_activity/card/claim"
+        | "/moat/10086/n/a/gameplay/v1/moc/checkin_activity/reward/ack"
         | "/moat/10086/n/c/app/event/sync"
         | "/moat/10086/n/a/csd-activity/checkin"
         | "/moat/2001244/n/a/gameplay/v1/moc/checkin_activity/card/claim"

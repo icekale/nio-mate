@@ -89,6 +89,32 @@ impl Transport for MockTransport {
     }
 }
 
+fn base_square_data(life_done: bool) -> Value {
+    json!({
+        "today_date": "2027-01-01",
+        "check_in_info": {"event": "checkin", "checked_in": false, "can_compensate": false, "continuous_days": 5, "accumulate_days": 40},
+        "exchange_card": {"total_count": 1, "normal_count": 1, "special_count": 0},
+        "task_page": {
+            "task_list": [
+                {
+                    "task_id": "2120120220359401473", "task_name": "连续浏览惊喜商城30天", "drawable": false,
+                    "records": [{"step_status": 1, "schedules": [{"times": 30, "finished_times": if life_done { 3 } else { 2 }, "today_check_in": life_done}]}]
+                },
+                {
+                    "task_id": "2122632689600204801", "task_name": "完成1次充电", "drawable": false,
+                    "link": "nio://service/charge_map",
+                    "records": [{"step_status": 1, "schedules": [{"times": 1, "finished_times": 0}]}]
+                },
+                {
+                    "task_id": "2138188981361782785", "task_name": "了解场站接送服务", "drawable": true,
+                    "link": "https://generallayout.nio.com/module_10111/landingPage?wv=lg&pageCode=P202611259F6B0D9B&showHeader=true",
+                    "records": []
+                }
+            ]
+        }
+    })
+}
+
 fn snapshot_transport() -> MockTransport {
     MockTransport::new(|request, _| {
         let path = request.url.path();
@@ -105,6 +131,20 @@ fn snapshot_transport() -> MockTransport {
                 "calender": [{"date_str": "2026-02-26", "has_checked": true, "is_today": true, "is_future": false, "tips": "已签"}],
                 "medal_task": [{"id": "m1", "name": "打卡", "award_name": "勋章", "threshold": 7, "remain_days": 2}]
             })),
+            "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/in_progress"
+                if query.contains("business_type=7") =>
+            {
+                ok(json!([{
+                    "id": "bt7-1", "name": "海报任务", "step_status": 0,
+                    "link": "https://app.nio.com/poster?posterId=2137918487972151298"
+                }]))
+            }
+            "/moat/10086/n/c/award/v2/square" => ok({
+                let mut data = base_square_data(false);
+                data["exchange_card"] =
+                    json!({"total_count": 3, "normal_count": 2, "special_count": 1});
+                data
+            }),
             "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/in_progress" => ok(json!({
                 "items": [{
                     "id": "t1",
@@ -619,8 +659,12 @@ fn env_token_fetch_snapshot_parses_center_and_boxes() {
         assert_eq!(snapshot.center.credit, Some(250));
         assert_eq!(snapshot.center.tasks.len(), 2);
         assert_eq!(snapshot.center.tasks[1].source, "车主群");
+        assert_eq!(snapshot.exchange_card.total, 3);
+        assert_eq!(snapshot.exchange_card.normal, 2);
+        assert_eq!(snapshot.square_tasks.len(), 3);
+        assert_eq!(snapshot.benefit_tasks.len(), 1);
         let requests = transport.requests();
-        assert_eq!(requests.len(), 8);
+        assert_eq!(requests.len(), 10);
         assert_eq!(requests[0].url.path(), "/moat/10086/n/c/user/checkin/info");
         assert_eq!(
             requests[0].headers.get("Authorization").map(String::as_str),
@@ -761,8 +805,8 @@ fn auto_compensate_and_claim_run_actions_persist_auto_and_notify() {
             claim.headers.get("Content-Type").map(String::as_str),
             Some("application/json")
         );
-        // 8 snapshot requests twice + compensate + claim.
-        assert_eq!(requests.len(), 18);
+        // 10 snapshot requests twice + compensate + claim.
+        assert_eq!(requests.len(), 22);
         let written = read_json(&root.join("welfare.json"));
         assert_eq!(
             written["snapshot"]["auto"]["claimedRecordIds"],
@@ -1196,7 +1240,7 @@ fn active_session_uses_login_token_renews_once_and_scopes_snapshot() {
         assert!(snapshot.ok);
         assert_eq!(renew_calls.load(Ordering::SeqCst), 1);
         let requests = transport.requests();
-        assert_eq!(requests.len(), 9);
+        assert_eq!(requests.len(), 11);
         assert_eq!(
             requests[0].headers.get("Authorization").map(String::as_str),
             Some("Bearer tok_session_old_1234567890")
@@ -1966,4 +2010,279 @@ async fn mystery_box_fingerprint_comes_from_the_desktop_app() {
     assert!(second["page"].as_str().unwrap().contains("plan-2"));
     std::fs::remove_file(socket).unwrap();
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn welfare_status_reads_cards_progress_and_benefit_tasks_read_only() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let root = temp_root("welfare-status-readonly");
+        let transport = MockTransport::new(|request, _| match request.url.path() {
+            "/moat/10086/n/c/award/v2/square" => ok(base_square_data(false)),
+            "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/in_progress"
+                if request.url.query().unwrap_or("").contains("business_type=7") => ok(json!([
+                    {"id": "p-1", "name": "分享海报A", "step_status": 0, "link": "https://app.nio.com/poster?posterId=2137918487972151298"},
+                    {"id": "l-0", "name": "了解场站接送服务", "step_status": 0, "link": "https://generallayout.nio.com/module_10111/landingPage?pageCode=P202611259F6B0D9B"},
+                    {"id": "l-1", "name": "了解驾享", "step_status": 1, "record_id": "rec-l1", "link": "https://generallayout.nio.com/module_10111/landingPage?pageCode=P2026101434E1472D&ruleName=r"},
+                    {"id": "sign", "name": "日签卡任务", "step_status": 2, "record_status": 0, "record_id": "rec-s1"},
+                    {"id": "sign", "name": "日签卡任务", "step_status": 2, "record_status": 0, "record_id": "rec-s2"}
+                ])),
+            "/moat/10086/n/a/app/bs/csd-task/in/v2/page" => ok(json!({"items": [], "has_more": false})),
+            "/moat/10086/n/a/csd_community/h5/community/joined" => ok(json!({"communities": []})),
+            _ => (snapshot_transport().handler)(request, 0),
+        });
+        // All auto switches are off: status must still be read, with zero write requests.
+        let job = env_job(&root, &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")], 1_767_225_600_000);
+        let snap = fetch_welfare_snapshot_with(&transport, &job, job.now).await.unwrap();
+        assert_eq!(snap.exchange_card.total, 1);
+        assert_eq!(snap.square_tasks.len(), 3);
+        assert_eq!(snap.square_tasks[0].today_done, Some(false));
+        assert_eq!(snap.square_tasks[0].progress.as_ref().unwrap().finished, Some(2));
+        assert_eq!(snap.square_tasks[0].progress.as_ref().unwrap().total, Some(30));
+        assert_eq!(snap.square_tasks[2].status_label, "可领取");
+        assert_eq!(snap.benefit_tasks.len(), 5);
+        assert_eq!(snap.benefit_tasks[3].status_label, "已达成");
+        assert!(!snap.benefit_tasks[3].claimable);
+        assert!(transport.requests().iter().all(|r| r.method == "GET"));
+        std::fs::remove_dir_all(root).unwrap();
+    });
+}
+
+#[test]
+fn welfare_auto_run_completes_benefit_events_cards_and_life_view() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    rt.block_on(async {
+        let root = temp_root("welfare-run-benefits");
+        let state = std::sync::Arc::new(Mutex::new((false, Vec::<Value>::new())));
+        let transport = MockTransport::new({
+            let state = state.clone();
+            move |request, _| {
+                let path = request.url.path();
+                let query = request.url.query().unwrap_or("");
+                let body = request.body.as_deref().unwrap_or("");
+                let body_json: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+                match path {
+                    "/moat/10086/n/c/award/v2/square" => {
+                        let life_done = state.lock().unwrap().0;
+                        ok(base_square_data(life_done))
+                    }
+                    "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/in_progress"
+                        if query.contains("business_type=7") => ok(json!([
+                            {"id": "p-1", "name": "分享海报A", "step_status": 0, "link": "https://app.nio.com/poster?posterId=2137918487972151298"},
+                            {"id": "l-0", "name": "未领落地页", "step_status": 0, "link": "https://generallayout.nio.com/module_10111/landingPage?pageCode=PAGE_ZERO"},
+                            {"id": "l-1", "name": "已领落地页", "step_status": 1, "record_id": "rec-l1", "link": "https://generallayout.nio.com/module_10111/landingPage?pageCode=PAGE_ONE&ruleName=r"},
+                            {"id": "biz", "name": "完成1次充电", "step_status": 0, "link": "nio://service/charge_map"},
+                            {"id": "sign", "name": "日签卡任务", "step_status": 2, "record_status": 0, "record_id": "rec-sign"}
+                        ])),
+                    "/moat/10086/n/a/app/bs/csd-task/in/v2/task/draw" => {
+                        let tid = body_json["task_id"].as_str().unwrap_or("").to_string();
+                        let rec = format!("rec-{tid}");
+                        ok(json!(rec))
+                    }
+                    "/moat/10086/n/c/app/event/sync" => {
+                        state.lock().unwrap().1.push(body_json.clone());
+                        ok(json!({}))
+                    }
+                    "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/schedule" => {
+                        let ids = body_json["task_record_ids"].as_array().cloned().unwrap_or_default();
+                        let events = state.lock().unwrap().1.clone();
+                        let rows: Vec<Value> = ids.iter().map(|id| {
+                            let rid = id.as_str().unwrap_or("").to_string();
+                            // Simulate server counting progress once matching event arrives.
+                            let done = if rid == "rec-p-1" {
+                                events.iter().any(|e| e["scene_code"] == "share_poster")
+                            } else if rid == "rec-l-0" || rid == "rec-l1" {
+                                events.iter().any(|e| e["scene_code"] == "general_layout")
+                            } else { false };
+                            json!({"record_id": rid, "times": 1, "finished_times": if done { 1 } else { 0 }})
+                        }).collect();
+                        ok(json!(rows))
+                    }
+                    "/moat/10086/n/a/csd-page/recommendation/detail/area" => ok(json!({
+                        "feed_list": [{"resource_id": "TG20260423000145", "resource_type": "recommend_product"}]
+                    })),
+                    "/moat/10086/c/award_cn/checkin" if body.contains("event=life_view") => {
+                        state.lock().unwrap().0 = true;
+                        ok(json!({"checked_in": true, "tip": "已连续签到 3 天"}))
+                    }
+                    "/moat/10086/n/c/award/v2/task/home" => ok(json!({
+                        "calender": [
+                            {"date_str": "2026-12-24", "display_status": "card_claimable"},
+                            {"date_str": "2026-12-25", "display_status": "card_claimable"},
+                            {"date_str": "2026-12-25", "display_status": "card_claimable"},
+                            {"date_str": "2026-12-26", "display_status": "signed_with_card"}
+                        ]
+                    })),
+                    "/moat/10086/n/a/gameplay/v1/moc/checkin_activity/card/claim" => {
+                        let date = body_json["date_str"].as_str().unwrap_or("").to_string();
+                        ok(json!({"status": "issued", "date_str": date}))
+                    }
+                    "/moat/10086/n/a/gameplay/v1/moc/checkin_activity/reward/pending" => {
+                        ok(json!({"log_ids": ["log-1", "log-2"]}))
+                    }
+                    "/moat/10086/n/a/gameplay/v1/moc/checkin_activity/reward/ack" => ok(json!({})),
+                    "/moat/10086/n/a/app/bs/csd-task/in/v2/page" => ok(json!({"items": [], "has_more": false})),
+            "/moat/10086/n/a/csd_community/h5/community/joined" => ok(json!({"communities": []})),
+            _ => (snapshot_transport().handler)(request, 0),
+                }
+            }
+        });
+        let now = 1_767_225_600_000i64; // 2026-01-01 CST? local_day_key handles month range
+        let job = env_job(
+            &root,
+            &[
+                ("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890"),
+                ("NIO_WELFARE_AUTO_BROWSE", "1"),
+                ("NIO_WELFARE_AUTO_DAILY", "1"),
+            ],
+            now,
+        );
+        let mut job = job;
+        job.sleep = Some(std::sync::Arc::new(|_| Box::pin(async {})));
+        let snap = run_welfare_once_with(&job, &transport).await.unwrap();
+        assert_eq!(snap.error, None, "unexpected errors in snapshot: {:?}", snap.error);
+
+        let reqs = transport.requests();
+        let draws: Vec<String> = reqs
+            .iter()
+            .filter(|r| r.url.path().ends_with("/task/draw"))
+            .map(|r| {
+                let v: Value = serde_json::from_str(r.body.as_deref().unwrap()).unwrap();
+                v["task_id"].as_str().unwrap().to_string()
+            })
+            .collect();
+        assert_eq!(draws, vec!["p-1".to_string(), "l-0".to_string()], "draw poster st=0 and undrawn landing st=0 only");
+
+        let scene_kinds: Vec<String> = state
+            .lock()
+            .unwrap()
+            .1
+            .iter()
+            .map(|e| e["scene_code"].as_str().unwrap_or("").to_string())
+            .collect();
+        assert_eq!(scene_kinds, vec!["share_poster", "general_layout", "general_layout"]);
+
+        // Daily point check-in is NOT submitted by welfare run.
+        assert!(!reqs.iter().any(|r| r.url.path().ends_with("/award/v2/checkin")));
+        // No award/receive for non-award_type schedule tasks.
+        assert!(!reqs.iter().any(|r| r.url.path().ends_with("/award/receive")));
+
+        // life_view form uses resource from recommendation feed.
+        let life_form = reqs
+            .iter()
+            .find(|r| r.body.as_deref().unwrap_or("").contains("event=life_view"))
+            .expect("life_view form sent");
+        assert!(life_form.body.as_deref().unwrap().contains("resource_id=TG20260423000145"));
+
+        // 2 distinct claimable cards claimed once each.
+        let card_claims: Vec<String> = reqs
+            .iter()
+            .filter(|r| r.url.path().ends_with("/card/claim"))
+            .map(|r| {
+                let v: Value = serde_json::from_str(r.body.as_deref().unwrap()).unwrap();
+                v["date_str"].as_str().unwrap().to_string()
+            })
+            .collect();
+        assert_eq!(card_claims.len(), 2);
+        assert_ne!(card_claims[0], card_claims[1]);
+
+        // Reward popup acknowledged.
+        assert!(reqs.iter().any(|r| r.url.path().ends_with("/reward/ack")));
+
+        // Final refreshed snapshot reflects life_view now checked in today.
+        assert_eq!(snap.square_tasks[0].today_done, Some(true));
+        std::fs::remove_dir_all(root).unwrap();
+    });
+}
+
+#[test]
+fn life_view_skipped_when_done_and_uncompleted_benefits_are_capped() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    rt.block_on(async {
+        // Part 1: life_view already done today -> no life_view write calls.
+        let root1 = temp_root("welfare-life-skip");
+        let transport1 = MockTransport::new(|request, _| match request.url.path() {
+            "/moat/10086/n/c/award/v2/square" => ok(base_square_data(true)),
+            "/moat/10086/n/c/award/v2/task/home" => ok(json!({"calender": []})),
+            "/moat/10086/n/a/app/bs/csd-task/in/v2/page" => {
+                ok(json!({"items": [], "has_more": false}))
+            }
+            "/moat/10086/n/a/csd_community/h5/community/joined" => ok(json!({"communities": []})),
+            _ => (snapshot_transport().handler)(request, 0),
+        });
+        let job1 = env_job(
+            &root1,
+            &[
+                ("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890"),
+                ("NIO_WELFARE_AUTO_DAILY", "1"),
+            ],
+            1_767_225_600_000,
+        );
+        run_welfare_once_with(&job1, &transport1).await.unwrap();
+        let reqs1 = transport1.requests();
+        assert!(!reqs1
+            .iter()
+            .any(|r| r.url.path() == "/moat/10086/c/award_cn/checkin"));
+        assert!(!reqs1.iter().any(|r| r.url.path().ends_with("/re-checkin")));
+        assert!(!reqs1.iter().any(|r| r.url.path().ends_with("/detail/area")));
+
+        // Part 2: benefit task never progresses -> honest error and max 2 draw attempts across 3 runs.
+        let root2 = temp_root("welfare-stuck-cap");
+        let draws = std::sync::Arc::new(AtomicUsize::new(0));
+        let transport2 = MockTransport::new({
+            let draws = draws.clone();
+            move |request, _| {
+                let path = request.url.path();
+                if path.ends_with("/task/draw") {
+                    draws.fetch_add(1, Ordering::SeqCst);
+                    return ok(json!("rec-stuck"));
+                }
+                if path == "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/in_progress"
+                    && request
+                        .url
+                        .query()
+                        .unwrap_or("")
+                        .contains("business_type=7")
+                {
+                    return ok(json!([{
+                        "id": "stuck-1", "name": "卡住的海报", "step_status": 0,
+                        "link": "https://app.nio.com/poster?posterId=2137918487972151298"
+                    }]));
+                }
+                if path.ends_with("/welfare/task/schedule") {
+                    return ok(
+                        json!([{"record_id": "rec-stuck", "times": 1, "finished_times": 0}]),
+                    );
+                }
+                if path.ends_with("/csd-task/in/v2/page") {
+                    return ok(json!({"items": [], "has_more": false}));
+                }
+                if path.ends_with("/community/joined") {
+                    return ok(json!({"communities": []}));
+                }
+                (snapshot_transport().handler)(request, 0)
+            }
+        });
+        for _ in 0..3 {
+            let job2 = env_job(
+                &root2,
+                &[
+                    ("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890"),
+                    ("NIO_WELFARE_AUTO_BROWSE", "1"),
+                ],
+                1_767_225_600_000,
+            );
+            // Avoid hitting the flight mutex leftover and reuse sleep-less job each run.
+            run_welfare_once_with(&job2, &transport2).await.unwrap();
+        }
+        assert_eq!(
+            draws.load(Ordering::SeqCst),
+            2,
+            "stuck task must not be retried forever"
+        );
+        std::fs::remove_dir_all(root1).unwrap();
+        std::fs::remove_dir_all(root2).unwrap();
+    });
 }

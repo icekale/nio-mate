@@ -219,7 +219,8 @@ macOS 版发系统通知，Docker 版需要填写推送地址。地址在「设�
 | `NIO_WELFARE_AUTO_COMPENSATE` | `1` 时仅在官方标记可补签时自动补签昨天（会消耗补签卡） |
 | `NIO_WELFARE_AUTO_CLAIM` | `1` 时自动领取明确处于「可领取」状态的福利奖励 |
 | `NIO_WELFARE_AUTO_CLAIM_CENTER` | `1` 时自动领取任务中心（`resource_id=5`）与已加入社群里「已达成未领取」的奖励；领到的盲盒交给自动开盒 |
-| `NIO_WELFARE_AUTO_BROWSE` | `1` 时自动完成浏览类任务：未领取先领取任务，按官方规则等待，再上报浏览事件；奖励仍由领奖开关领取 |
+| `NIO_WELFARE_AUTO_BROWSE` | `1` 时自动完成可纯上报的任务：文章/视频浏览（按规则等待），以及分享海报、落地页浏览（领取任务后上报对应事件并校验进度；需真实充电/升级/门店扫码的任务不尝试）；奖励仍由领奖开关领取 |
+| `NIO_WELFARE_AUTO_DAILY` | `1` 时自动完成福利广场附加项：惊喜商城 `life_view` 当日打卡（已打卡跳过）、补领本月可领日签卡、确认待发奖励弹窗 |
 | `NIO_MYSTERY_BOX_AUTO_OPEN` | `1` 时自动打开福利奖励里的盲盒（默认关闭） |
 | `NIO_MYSTERY_BOX_CHANNEL` | 开盒请求使用的渠道：`Android`（默认）或 `iOS` |
 | `NIO_MYSTERY_BOX_BLACKBOX` | 可选。手工填写的同盾 Black-Box（会过期）；不填时 Mac 端用系统 WebView、Docker 版用纯 Rust 本机画像自动生成 |

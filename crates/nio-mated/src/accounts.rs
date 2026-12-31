@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 /// These sign in, claim and open boxes for one account. An added account starts without them, also
 /// when the first one has them on.
-pub(crate) const ACCOUNT_KEYS: [&str; 18] = [
+pub(crate) const ACCOUNT_KEYS: [&str; 19] = [
     "NIO_CHECKIN_AUTO",
     "NIO_CHECKIN_RANDOM",
     "NIO_RADIO_CHECKIN_AUTO",
@@ -21,6 +21,7 @@ pub(crate) const ACCOUNT_KEYS: [&str; 18] = [
     "NIO_WELFARE_AUTO_CLAIM",
     "NIO_WELFARE_AUTO_CLAIM_CENTER",
     "NIO_WELFARE_AUTO_BROWSE",
+    "NIO_WELFARE_AUTO_DAILY",
     "NIO_GROUP_BOX_AUTO_RECEIVE",
     "NIO_GROUP_BOX_LINKS",
     "NIO_LANDING_BOX_AUTO_OPEN",
