@@ -48,10 +48,10 @@ html.embedded { color-scheme: light; }
 .workspace select { appearance: none; padding-right: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5' fill='none' stroke='%237b8394' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; background-size: 14px; }
 .workspace :is(input, select, textarea)::placeholder { color: color-mix(in srgb, var(--muted) 75%, transparent); }
 /* 展开箭头全站一种，代替浏览器自带的三角 */
-.workspace :is(.vehicle-poll-details, .api-form details, .stat-table, .fuel-edit, .runtime-log-embedded details) > summary { width: fit-content; list-style: none; cursor: pointer; }
+.workspace :is(.vehicle-poll-details, .api-form details, .stat-table, .fuel-edit, .runtime-log-embedded details, .auto-backup-restore) > summary { width: fit-content; list-style: none; cursor: pointer; }
 .workspace summary::-webkit-details-marker { display: none; }
-.workspace :is(.vehicle-poll-details, .api-form details, .stat-table, .fuel-edit, .runtime-log-embedded details) > summary::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; display: inline-block; margin: 0 9px 2px 2px; opacity: .7; transform: rotate(-45deg); }
-.workspace :is(.vehicle-poll-details, .api-form details, .stat-table, .fuel-edit, .runtime-log-embedded details)[open] > summary::before { margin-bottom: 4px; transform: rotate(45deg); }
+.workspace :is(.vehicle-poll-details, .api-form details, .stat-table, .fuel-edit, .runtime-log-embedded details, .auto-backup-restore) > summary::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; display: inline-block; margin: 0 9px 2px 2px; opacity: .7; transform: rotate(-45deg); }
+.workspace :is(.vehicle-poll-details, .api-form details, .stat-table, .fuel-edit, .runtime-log-embedded details, .auto-backup-restore)[open] > summary::before { margin-bottom: 4px; transform: rotate(45deg); }
 /* 上一月、下一月 */
 .workspace .step-btn { display: grid; flex: none; place-items: center; width: var(--control-height); height: var(--control-height); padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-2); cursor: pointer; }
 .workspace .step-btn::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; width: 7px; height: 7px; margin-left: -3px; transform: rotate(-45deg); }
@@ -249,6 +249,19 @@ html.embedded { color-scheme: light; }
 .workspace .task-foot { margin-top: 12px; font-size: 12px; }
 
 /* Backup & restore */
+.workspace .auto-backup { display: grid; gap: 14px; }
+.workspace .auto-backup > * { margin: 0; }
+.workspace .auto-backup form { display: grid; gap: 12px; padding: 0; }
+.workspace .auto-backup :is(h4, .api-hint, .problem) { margin: 0; }
+.workspace .auto-backup h4 { font-size: 14px; }
+.workspace .auto-backup .problem { padding: 10px 12px; font-size: 13px; }
+.workspace .auto-backup :is(.auto-backup-place, .auto-backup-restore) { padding-top: 14px; border-top: 1px solid var(--stroke); }
+.workspace .auto-backup-password { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.workspace .auto-backup-restore > summary { font-size: 14px; font-weight: 600; }
+.workspace .auto-backup-restore > form { padding-top: 12px; }
+.workspace.restore-page { max-width: 720px; }
+.restore-page .section-actions .btn { margin-left: auto; }
+.restore-page .panel { padding: 24px; }
 .workspace .storage-backup { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--stroke); }
 .workspace .storage-backup strong { font-size: 13px; }
 .workspace .storage-backup .muted { margin-top: 3px; font-size: 12px; }

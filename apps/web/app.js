@@ -214,6 +214,8 @@ function render(state) {
     byId('native-submit').textContent = loginMode === 'sms' ? '登录' : '密码登录';
   }
   byId('cancel-login').hidden = !adding;
+  // 已经有账号时，在「设置 → 同步与设置 → 自动备份」里恢复
+  byId('restore').hidden = adding || Boolean(session);
   if (signin) {
     wantCar('');
     if (workspaceKey) showSection('');

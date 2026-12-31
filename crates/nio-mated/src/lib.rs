@@ -3,6 +3,7 @@ pub mod actions;
 pub mod alert_rules;
 mod announcements;
 mod assisted_driving;
+pub mod auto_backup;
 pub mod blackbox;
 pub mod car_images;
 mod care_alerts;
@@ -234,6 +235,8 @@ pub async fn serve() {
 
 pub async fn run(config: DaemonConfig) -> Result<(), String> {
     let started_by = std::os::unix::process::parent_id();
+    // Before anything of the old data is opened.
+    auto_backup::finish_restore(&config)?;
     keep_files_private(&config.data_dir);
     let state = build_daemon_state(&config)?;
     let port = config.port;
@@ -279,7 +282,8 @@ async fn run_work(config: DaemonConfig, state: Arc<AppState>, client: Option<Arc
             (None, _) => fetching.then(|| {
                 let scheduler = fetch::run_scheduler(config.clone(), state.clone(), cancel.clone());
                 let publisher = mqtt::run(state.clone(), config.data_dir.clone());
-                tokio::spawn(async move { tokio::join!(scheduler, publisher).0 })
+                let backups = auto_backup::run(config.clone(), state.clone());
+                tokio::spawn(async move { tokio::join!(scheduler, publisher, backups).0 })
             }),
         };
         match &client {

@@ -82,6 +82,15 @@ impl SessionActions for DaemonActions {
             Ok(crate::updates::status(&data_dir))
         })
     }
+
+    fn auto_backup(
+        &self,
+        state: Arc<AppState>,
+        input: Option<Value>,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
+        let config = self.config.clone();
+        Box::pin(async move { crate::auto_backup::answer(&config, &state, input).await })
+    }
 }
 
 /// The brand chosen on the login page, or the one this installation starts with.
