@@ -140,6 +140,9 @@ Electron `userData` 以 `app.getPath("userData")` 为准，打包后通常为 `~
 | `config.env` | `getEnvFilePath() = NIO_ENV_FILE ?? <cwd>/deploy/.env` | 桌面全局；Docker 会话按 profile | `KEY=value` 文本；`env-file.ts` 支持单 / 双引号与转义 | 通过 `writeFileAtomic` 整体重写；`/api/config` 对敏感值返回遮罩；最新配置由 `dotenv` 载入内存 |
 | `notices.json` | Docker 版的 `<NIO_DATA_DIR>/data/notices.json` | 全局 | 与 `desktop-notifications.json` 相同，最近 50 条提醒；`cars` 和 `level` 写明关于哪些车、访客要哪一级才能看 | 没有桌面壳时写入，供 `/api/notifications` 读取 |
 | `app-update.json` | `<NIO_DATA_DIR>/app-update.json` | 全局 | `{ checkedAt, release, told }`，上次查到的 GitHub Release；`told` 为已经提醒过的版本 | 可以删除，会重新查询；不进备份包 |
+| `auto-backup.json` | `<NIO_DATA_DIR>/auto-backup.json` | 全局 | `{ own, key, folder, webdav, restored }`；`key` 由备份密码算出，用它就能打开备份；`webdav.place` 含 WebDAV 密码 | 权限 0600；不进任何备份；删除后要重新设置 |
+| `backup-work/`、`restore/` | `<NIO_DATA_DIR>/` | 全局 | 正在制作的备份；已解开、等下次启动换上的备份，有 `manifest.json` 才算完整 | 用完删除；启动时清理 |
+| `before-restore/` | `<NIO_DATA_DIR>/` | 全局 | 上次恢复之前的数据：`files/` 为数据目录里的文件，另有 `session.key`、`config.env` | 保留到下次恢复；不进任何备份 |
 | `visitors.json` | Docker 版的 `<NIO_DATA_DIR>/data/visitors.json` | 全局 | `{ salt, visitors: [{ id, name, level, cars, accounts, password, token }] }`，`password` 是 PBKDF2 散列，`token` 是浏览器保存的凭据 | 权限 0600；读不出时访客不能登录；不进备份包 |
 | `server.json` | Mac 版数据目录 | 全局 | `{ url, token }`，所连接的服务器和访问凭据 | 权限 0600；断开时删除；不进备份包 |
 

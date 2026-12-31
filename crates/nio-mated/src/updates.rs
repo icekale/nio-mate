@@ -62,7 +62,7 @@ pub(crate) fn on_mac() -> bool {
 
 /// `false` when the records are part of the container itself, so that they go when it is removed,
 /// which every update of the Docker version does.
-fn data_mounted(data_dir: &Path) -> bool {
+pub(crate) fn data_mounted(data_dir: &Path) -> bool {
     let marks = ["/.dockerenv", "/run/.containerenv"];
     if !marks.iter().any(|mark| Path::new(mark).exists()) {
         return true;

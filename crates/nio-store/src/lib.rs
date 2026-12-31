@@ -86,6 +86,7 @@ pub mod releases;
 mod retention;
 pub mod scope_migration;
 mod settings;
+pub mod snapshot;
 mod states;
 pub mod statistics;
 pub mod swap_archive;
