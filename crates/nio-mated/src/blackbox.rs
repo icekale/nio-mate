@@ -17,6 +17,7 @@
 //! No captured device fields live in the repository; only the algorithm and a per-install seed
 //! on the user's own machine.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -42,6 +43,8 @@ const RSA_PUBLIC_KEY_B64: &str = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCuR3+MuP
 const BASE62: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 const HEX: &[u8; 16] = b"0123456789abcdef";
 const SM4_IV: [u8; 16] = *b"1234567812345678";
+/// Server-issued `xxid` values per Tongdun app name, mirroring the SDK's stored cookie (`e`).
+const XXID_FILE: &str = "blackbox-xxid.json";
 
 // ---------------------------------------------------------------------------------------------
 // SM4-CBC / PKCS#7 — the `QQOOO0` seal used by `fm.js` for `w`, `ct`, `a`, `b`, `c`, `d`, `g`, `f`
@@ -356,6 +359,10 @@ fn fresh_ids() -> (String, String) {
 
 /// Parses the JSONP answer of `profile.json` and returns `result.tokenId`.
 pub fn parse_profile_response(body: &str) -> Result<String, String> {
+    parse_profile_result(body).map(|(token, _)| token)
+}
+
+fn parse_profile_result(body: &str) -> Result<(String, Option<String>), String> {
     let body = body.trim();
     let open = body
         .find('(')
@@ -375,11 +382,43 @@ pub fn parse_profile_response(body: &str) -> Result<String, String> {
             .trim()
             .to_string());
     }
-    value["result"]["tokenId"]
+    let token = value["result"]["tokenId"]
         .as_str()
         .filter(|token| !token.is_empty())
         .map(str::to_string)
-        .ok_or_else(|| "同盾 profile 未返回 tokenId".to_string())
+        .ok_or_else(|| "同盾 profile 未返回 tokenId".to_string())?;
+    let xxid = value["result"]["xxid"]
+        .as_str()
+        .map(str::to_string)
+        .filter(|value| valid_xxid(value));
+    Ok((token, xxid))
+}
+
+fn valid_xxid(value: &str) -> bool {
+    (16..=256).contains(&value.len())
+        && value.is_ascii()
+        && value.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+fn load_xxids(data_dir: &Path) -> BTreeMap<String, String> {
+    std::fs::read(data_dir.join(XXID_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn save_xxid(data_dir: &Path, app_name: &str, xxid: &str) {
+    if !valid_xxid(xxid) {
+        return;
+    }
+    let mut map = load_xxids(data_dir);
+    if map.get(app_name).map(String::as_str) == Some(xxid) {
+        return;
+    }
+    map.insert(app_name.to_string(), xxid.to_string());
+    if let Ok(bytes) = serde_json::to_vec(&map) {
+        let _ = nio_auth::write_private_atomic(&data_dir.join(XXID_FILE), &bytes);
+    }
 }
 
 /// Builds the signed query for `profile.json` from a profile, timestamp and elapsed value.
@@ -469,6 +508,7 @@ fn prepare_request(
 async fn fetch_blackbox_at(
     http: &reqwest::Client,
     profile_url: &str,
+    data_dir: &Path,
     profile: &DeviceProfile,
     (app_name, origin): (&str, &str),
     page_url_encoded: &str,
@@ -478,8 +518,16 @@ async fn fetch_blackbox_at(
         .unwrap_or_default()
         .as_millis() as u64;
     let elapsed_ms: u64 = rand::thread_rng().gen_range(900..2400);
-    let (_timestamp, fields, sealed) =
+    let (_timestamp, mut fields, sealed) =
         prepare_request(profile, now_ms, elapsed_ms, page_url_encoded)?;
+    // Like `fm.js`, carry the server-issued `xxid` back as `e` on the next request of this app.
+    if let Some(saved) = load_xxids(data_dir)
+        .get(app_name)
+        .cloned()
+        .filter(|value| valid_xxid(value))
+    {
+        fields.e = saved;
+    }
     let (token_id, callback) = fresh_ids();
     let query = build_profile_query(&fields, &sealed, &token_id, &callback, app_name);
     let signature = murmur3_x64_128_hex(format!("?{query}").as_bytes());
@@ -500,7 +548,10 @@ async fn fetch_blackbox_at(
         .text()
         .await
         .map_err(|err| format!("读取同盾 profile 响应失败: {err}"))?;
-    let token = parse_profile_response(&body)?;
+    let (token, xxid) = parse_profile_result(&body)?;
+    if let Some(xxid) = xxid.as_deref() {
+        save_xxid(data_dir, app_name, xxid);
+    }
     blackbox_from_token(&token)
 }
 
@@ -513,6 +564,7 @@ pub async fn fetch_login_blackbox(
     fetch_blackbox_at(
         http,
         PROFILE_URL,
+        data_dir,
         &profile,
         (APP_NAME_LOGIN, LOGIN_ORIGIN),
         crate::device_profile::LOGIN_PAGE_ENCODED,
@@ -533,7 +585,15 @@ async fn fetch_mystery_box_blackbox_at(
     } else {
         (APP_NAME_MYSTERY_BOX, LOGIN_ORIGIN)
     };
-    fetch_blackbox_at(http, profile_url, &profile, app, &page_url_encoded).await
+    fetch_blackbox_at(
+        http,
+        profile_url,
+        data_dir,
+        &profile,
+        app,
+        &page_url_encoded,
+    )
+    .await
 }
 
 /// Requests a fresh mystery-box (`community-app-h5`) Black-Box without any browser. Used by the
@@ -759,9 +819,11 @@ mod tests {
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let http = reqwest::Client::builder().no_proxy().build().unwrap();
         let profile = DeviceProfile::from_seed([9u8; 32]);
+        let dir = std::env::temp_dir().join(format!("nio-bb-test-{}", nio_auth::random_uuid()));
         let blackbox = fetch_blackbox_at(
             &http,
             &format!("http://{addr}/web3_8/profile.json"),
+            &dir,
             &profile,
             (APP_NAME_LOGIN, LOGIN_ORIGIN),
             crate::device_profile::LOGIN_PAGE_ENCODED,
@@ -771,6 +833,7 @@ mod tests {
         assert_eq!(blackbox.len(), 26);
         assert_eq!(unsalt(&blackbox), token);
         assert!(seen.lock().unwrap().is_some());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[tokio::test]
@@ -829,6 +892,108 @@ mod tests {
         assert_eq!(blackbox.len(), 26);
         assert_eq!(unsalt(&blackbox), token);
         assert!(dir.join("login-device-profile.json").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn onvo_app_name_and_rolling_xxid_are_kept_per_app() {
+        use axum::extract::State;
+        use axum::http::{HeaderMap, Uri};
+        use axum::response::IntoResponse;
+        use axum::routing::get;
+        use axum::Router;
+        use std::sync::{Arc, Mutex};
+
+        type Seen = Arc<Mutex<Vec<(String, String, String)>>>;
+        let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+        let app = Router::new()
+            .route(
+                "/web3_8/profile.json",
+                get(
+                    |State(seen): State<Seen>, uri: Uri, headers: HeaderMap| async move {
+                        let query = uri.query().unwrap_or_default().to_string();
+                        let referer = headers
+                            .get("referer")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or_default()
+                            .to_string();
+                        let raw_q = query.rsplit_once("&h=").unwrap().0;
+                        let pairs: Vec<(String, String)> =
+                            url::form_urlencoded::parse(raw_q.as_bytes())
+                                .into_owned()
+                                .collect();
+                        let get_pair = |k: &str| {
+                            pairs
+                                .iter()
+                                .find(|(name, _)| name == k)
+                                .map(|(_, v)| v.clone())
+                                .unwrap_or_default()
+                        };
+                        seen.lock()
+                            .unwrap()
+                            .push((get_pair("app_name"), get_pair("e"), referer));
+                        let index = seen.lock().unwrap().len();
+                        let token = format!("7WPV1700000000AbCdEfGh{index}");
+                        let xxid = format!("server-xxid-rolling-value-{index:04}-ABCDEFGHIJKLMNOP");
+                        let body =
+                            json!({"code":"000","result":{"tokenId":token,"xxid":xxid},"desc":""});
+                        (
+                            [("content-type", "text/javascript")],
+                            format!("_cb({body})"),
+                        )
+                            .into_response()
+                    },
+                ),
+            )
+            .with_state(seen.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let dir = std::env::temp_dir().join(format!("nio-bb-xxid-{}", nio_auth::random_uuid()));
+        let profile_url = format!("http://{addr}/web3_8/profile.json");
+        let onvo_page =
+            "https://app.onvo.cn/personalized_marketing/module_10014/hundred-day-marketing";
+
+        let first = fetch_mystery_box_blackbox_at(&http, &dir, onvo_page, &profile_url)
+            .await
+            .unwrap();
+        let second = fetch_mystery_box_blackbox_at(&http, &dir, onvo_page, &profile_url)
+            .await
+            .unwrap();
+        // Another app name on the same data dir keeps its own xxid, like separate site cookies.
+        let _ = fetch_mystery_box_blackbox_at(
+            &http,
+            &dir,
+            "https://app.nio.com/app/community_app_h5/module_10018/lottery_draw/lottery_page",
+            &profile_url,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(first.len(), 26);
+        assert_eq!(second.len(), 26);
+        let calls = seen.lock().unwrap().clone();
+        assert_eq!(calls[0].0, "alps-personalized-marketing-h5");
+        assert_eq!(calls[0].2, "https://app.onvo.cn/");
+        assert_ne!(calls[0].1, calls[1].1);
+        assert_eq!(
+            calls[1].1,
+            "server-xxid-rolling-value-0001-ABCDEFGHIJKLMNOP"
+        );
+        assert_eq!(calls[2].0, "community-app-h5");
+        assert_ne!(
+            calls[2].1, calls[1].1,
+            "different app names must not share xxid"
+        );
+
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(dir.join(XXID_FILE))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -1,6 +1,10 @@
-//! NIO only opens a mystery box for a request that carries the fingerprint its activity page
-//! collects on the device. `nio-mated` asks for one over a socket in the data directory; a hidden
-//! window then opens that page in the system's web view and lets NIO's own script produce it.
+//! Fingerprint acquisition for NIO and ONVO pages via the system WebView.
+//!
+//! `nio-mated` asks for one over a socket in the data directory; a hidden window opens the
+//! requested page in the system's web view and lets `fm.js` produce a Black-Box there. The
+//! script only runs on the exact host and path asked for, so a redirect to a login page never
+//! mints a fingerprint on the wrong page. The web view keeps its own user agent: the script also
+//! looks at the engine, and ONVO accepted a fingerprint made that way.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -15,30 +19,11 @@ use tauri::webview::{Cookie, NewWindowResponse, PermissionResponse};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
 const TIMEOUT: Duration = Duration::from_secs(45);
+const NIO_APP_NAME: &str = "community-app-h5";
+const ONVO_APP_NAME: &str = "alps-personalized-marketing-h5";
 /// The page hands the result over by navigating to an address only this window understands, so it
 /// needs no access to the app.
 const RESULT_SCHEME: &str = "nio-mate";
-/// The same steps as the page's own `getBlackBox()`.
-const SCRIPT: &str = r#"(function () {
-  var onvo = /(^|\.)onvo\.cn$/.test(location.hostname);
-  if (!onvo && !/(^|\.)nio\.(com|cn)$/.test(location.hostname)) return;
-  function report(value) {
-    location.href = 'nio-mate://fingerprint/?value=' + encodeURIComponent(value);
-  }
-  function run() {
-    var host = 'https://palm.nio.com';
-    window._fmOpt = {
-      partner: 'nio', appName: onvo ? 'alps-personalized-marketing-h5' : 'community-app-h5', fpHost: host,
-      success: function (blackbox) { report(String(blackbox || '')); }
-    };
-    var script = document.createElement('script');
-    script.async = true;
-    script.src = host + '/static/fm.js?t=' + (Date.now() / 36e5).toFixed(0);
-    document.head.appendChild(script);
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run);
-  else run();
-})();"#;
 
 pub fn socket_path(data_dir: &Path) -> PathBuf {
     data_dir.join("fingerprint.sock")
@@ -91,6 +76,10 @@ fn close(app: &AppHandle, label: &str) {
     }
 }
 
+fn is_onvo_host(host: &str) -> bool {
+    host == "onvo.cn" || host.ends_with(".onvo.cn")
+}
+
 fn is_nio_page(url: &Url) -> bool {
     let nio = |host: &str| {
         ["nio.com", "nio.cn", "onvo.cn"].iter().any(|site| {
@@ -101,15 +90,128 @@ fn is_nio_page(url: &Url) -> bool {
     url.scheme() == "https" && url.host_str().is_some_and(nio)
 }
 
+fn app_name_for_page(url: &Url) -> &'static str {
+    match url.host_str() {
+        Some(host) if is_onvo_host(host) => ONVO_APP_NAME,
+        _ => NIO_APP_NAME,
+    }
+}
+
+fn normalized_path(path: &str) -> &str {
+    path.trim_end_matches('/')
+}
+
+/// Navigations allowed in the fingerprint window: `about:blank` and the exact host
+/// and path we asked to open. Redirects to a login page (e.g. `auth.onvo.cn/login`) are blocked.
+fn allowed_navigation(target: &Url, page: &Url) -> bool {
+    if target.as_str() == "about:blank" {
+        return true;
+    }
+    target.scheme() == "https"
+        && target.host_str() == page.host_str()
+        && normalized_path(target.path()) == normalized_path(page.path())
+}
+
+/// `encodeURIComponent` for cookie values and JS strings.
+fn percent_encode(value: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(value.len());
+    for &byte in value.as_bytes() {
+        let literal = matches!(
+            byte,
+            b'A'..=b'Z'
+                | b'a'..=b'z'
+                | b'0'..=b'9'
+                | b'-'
+                | b'_'
+                | b'.'
+                | b'!'
+                | b'~'
+                | b'*'
+                | b'\''
+                | b'('
+                | b')'
+        );
+        if literal {
+            out.push(char::from(byte));
+        } else {
+            out.push('%');
+            out.push(char::from(HEX[usize::from(byte >> 4)]));
+            out.push(char::from(HEX[usize::from(byte & 0x0f)]));
+        }
+    }
+    out
+}
+
+fn cookies_for(page: &Url, token: &str) -> Vec<Cookie<'static>> {
+    if token.is_empty() {
+        return Vec::new();
+    }
+    // Host-only cookie on the exact page host: `cookie` crate strips a leading dot from Domain,
+    // and NSHTTPCookie treats a dot-less domain as host-only (not matching `app.*` when set to
+    // `onvo.cn` / `nio.com`). Navigation in this window is limited to `page`'s host anyway.
+    let domain = page.host_str().unwrap_or_default().to_string();
+    if page.host_str().is_some_and(is_onvo_host) {
+        // ONVO's H5 reads `JSON.parse(decodeURIComponent(alps-account-info)).access_token`
+        // and redirects to `auth.onvo.cn/login` when it is absent.
+        let value = percent_encode(&json!({ "access_token": token }).to_string());
+        return vec![Cookie::build(("alps-account-info", value))
+            .domain(domain)
+            .path("/")
+            .secure(true)
+            .build()];
+    }
+    vec![Cookie::build(("nio-token-c", token.to_string()))
+        .domain(domain)
+        .path("/")
+        .secure(true)
+        .build()]
+}
+
+/// The page-side loader, bound to one `appName` and restricted to `host` + `path` so a redirect
+/// to another page never injects a second `fm.js` or returns a fingerprint for the wrong URL.
+fn loader_script(app_name: &str, page: &Url) -> String {
+    let host = serde_json::to_string(page.host_str().unwrap_or("")).unwrap_or_default();
+    let path = serde_json::to_string(normalized_path(page.path())).unwrap_or_default();
+    let app = serde_json::to_string(app_name).unwrap_or_default();
+    format!(
+        r#"(function () {{
+  function run() {{
+    if (location.hostname !== {host}) return;
+    if (location.pathname.replace(/\/+$/, '') !== {path}) return;
+    if (window.__nioMateFpStarted) return;
+    window.__nioMateFpStarted = true;
+    var hostUrl = 'https://palm.nio.com';
+    window._fmOpt = {{
+      partner: 'nio', appName: {app}, fpHost: hostUrl,
+      success: function (blackbox) {{
+        location.href = 'nio-mate://fingerprint/?value=' + encodeURIComponent(String(blackbox || ''));
+      }}
+    }};
+    var script = document.createElement('script');
+    script.type = 'text/javascript';
+    script.async = true;
+    script.src = hostUrl + '/static/fm.js?t=' + (Date.now() / 36e5).toFixed(0);
+    (document.head || document.documentElement).appendChild(script);
+  }}
+  if (document.head) run();
+  else document.addEventListener('DOMContentLoaded', run);
+}})();"#
+    )
+}
+
 fn create(app: &AppHandle, request: &Value, label: &str) -> Result<String, String> {
     let page = request["page"]
         .as_str()
         .and_then(|page| page.parse::<Url>().ok())
         .filter(is_nio_page)
         .ok_or("盲盒页面地址无效")?;
+    let app_name = app_name_for_page(&page);
+    let script = loader_script(app_name, &page);
     let failed = |err: tauri::Error| format!("无法打开盲盒页面: {err}");
     let (sender, result) = mpsc::channel();
     let blank = "about:blank".parse().expect("valid address");
+    let nav_page = page.clone();
     let window = WebviewWindowBuilder::new(app, label, WebviewUrl::External(blank))
         .title("NIO Mate")
         .inner_size(390.0, 844.0)
@@ -117,14 +219,14 @@ fn create(app: &AppHandle, request: &Value, label: &str) -> Result<String, Strin
         .focused(false)
         .incognito(true)
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
-        .initialization_script(SCRIPT)
+        .initialization_script(script)
         .on_navigation(move |target| {
             if target.scheme() == RESULT_SCHEME {
                 let value = target.query_pairs().find(|(key, _)| key == "value");
                 let _ = sender.send(value.map(|(_, value)| value.into_owned()));
                 return false;
             }
-            is_nio_page(target) || target.as_str() == "about:blank"
+            allowed_navigation(target, &nav_page)
         })
         .on_new_window(|_url, _features| NewWindowResponse::Deny)
         .on_download(|_webview, _event| false)
@@ -132,13 +234,10 @@ fn create(app: &AppHandle, request: &Value, label: &str) -> Result<String, Strin
         .build()
         .map_err(failed)?;
     if let Some(token) = request["token"].as_str().filter(|token| !token.is_empty()) {
-        // Keeps the page from sending the visitor to a login.
-        let cookie = Cookie::build(("nio-token-c", token))
-            .domain(".nio.com")
-            .path("/")
-            .secure(true)
-            .build();
-        window.set_cookie(cookie).map_err(failed)?;
+        for cookie in cookies_for(&page, token) {
+            // Keeps the page from redirecting to a login page.
+            window.set_cookie(cookie).map_err(failed)?;
+        }
     }
     window.navigate(page).map_err(failed)?;
     match result.recv_timeout(TIMEOUT) {
@@ -163,5 +262,74 @@ mod tests {
         assert!(!ok("https://evilnio.com/"));
         assert!(!ok("https://evilonvo.cn/"));
         assert!(!ok("https://nio.com.evil.example/"));
+    }
+
+    #[test]
+    fn navigation_is_limited_to_the_requested_page() {
+        let onvo: Url =
+            "https://app.onvo.cn/personalized_marketing/module_10014/hundred-day-marketing"
+                .parse()
+                .unwrap();
+        assert!(allowed_navigation(
+            &"about:blank".parse::<Url>().unwrap(),
+            &onvo
+        ));
+        assert!(allowed_navigation(
+            &"https://app.onvo.cn/personalized_marketing/module_10014/hundred-day-marketing?from=1"
+                .parse()
+                .unwrap(),
+            &onvo
+        ));
+        // Login redirect must be blocked.
+        assert!(!allowed_navigation(
+            &"https://auth.onvo.cn/login?redirect_url=x".parse().unwrap(),
+            &onvo
+        ));
+        assert!(!allowed_navigation(
+            &"https://app.onvo.cn/other-page".parse().unwrap(),
+            &onvo
+        ));
+    }
+
+    #[test]
+    fn onvo_cookie_matches_the_h5_login_reader_and_nio_stays_unchanged() {
+        let onvo: Url =
+            "https://app.onvo.cn/personalized_marketing/module_10014/hundred-day-marketing"
+                .parse()
+                .unwrap();
+        let cookies = cookies_for(&onvo, "tok-abc+/");
+        assert_eq!(cookies.len(), 1);
+        assert_eq!(cookies[0].name(), "alps-account-info");
+        assert_eq!(cookies[0].domain(), Some("app.onvo.cn"));
+        let decoded = nio_auth::decode_uri_component(cookies[0].value()).unwrap();
+        let parsed: Value = serde_json::from_str(&decoded).unwrap();
+        assert_eq!(parsed["access_token"], "tok-abc+/");
+
+        let nio: Url = "https://app.nio.com/app/community_app_h5/x"
+            .parse()
+            .unwrap();
+        let nio_cookies = cookies_for(&nio, "nio-tok");
+        assert_eq!(nio_cookies.len(), 1);
+        assert_eq!(nio_cookies[0].name(), "nio-token-c");
+        assert_eq!(nio_cookies[0].domain(), Some("app.nio.com"));
+        assert!(cookies_for(&onvo, "").is_empty());
+    }
+
+    #[test]
+    fn loader_script_binds_app_name_and_rejects_other_pages() {
+        let onvo: Url =
+            "https://app.onvo.cn/personalized_marketing/module_10014/hundred-day-marketing"
+                .parse()
+                .unwrap();
+        let script = loader_script(app_name_for_page(&onvo), &onvo);
+        assert_eq!(app_name_for_page(&onvo), ONVO_APP_NAME);
+        assert!(script.contains("\"alps-personalized-marketing-h5\""));
+        assert!(script.contains("location.hostname !== \"app.onvo.cn\""));
+        assert!(script.contains("/personalized_marketing/module_10014/hundred-day-marketing"));
+
+        let nio: Url = "https://app.nio.com/app/community_app_h5/x"
+            .parse()
+            .unwrap();
+        assert_eq!(app_name_for_page(&nio), NIO_APP_NAME);
     }
 }

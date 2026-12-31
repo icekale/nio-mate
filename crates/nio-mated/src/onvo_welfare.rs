@@ -4,11 +4,11 @@
 
 use crate::checkin::{checkin_slot_for, local_day_key};
 use crate::welfare::{
-    build_welfare_snapshot_from_responses, env_is_one, mystery_message, needs_prize_receive,
-    normalize_auto_state, notify, page_blackbox, parse_mystery_box_prize, parse_welfare_task,
-    post_welfare_fetch_log, read_welfare_snapshot_of, request_mystery, request_welfare,
-    response_items, result_code, write_welfare_snapshot_of, OnvoDaily, WelfareAutoState,
-    WelfareJob, WelfareOpenedBox, WelfareResponses, WelfareSnapshot, WelfareTask,
+    access_token, build_welfare_snapshot_from_responses, env_is_one, mystery_message,
+    needs_prize_receive, normalize_auto_state, notify, page_blackbox, parse_mystery_box_prize,
+    parse_welfare_task, post_welfare_fetch_log, read_welfare_snapshot_of, request_mystery,
+    request_welfare, response_items, result_code, write_welfare_snapshot_of, OnvoDaily,
+    WelfareAutoState, WelfareJob, WelfareOpenedBox, WelfareResponses, WelfareSnapshot, WelfareTask,
     CLAIM_RETRY_COOLDOWN_MS, ONVO_TASK_GATEWAY,
 };
 use nio_auth::Brand;
@@ -178,7 +178,7 @@ async fn daily<T: Transport>(
     };
     let blackbox = match &job.blackbox {
         Some(provider) => provider(&plan, 0).await,
-        None => page_blackbox(job, DAILY_PAGE, None).await,
+        None => page_blackbox(job, DAILY_PAGE, access_token(job)).await,
     };
     let blackbox = match blackbox {
         Ok(blackbox) => blackbox,
@@ -260,7 +260,15 @@ async fn scratch<T: Transport>(
             request_mystery(transport, job, gateway, &path, "POST", Some(&body), headers).await?;
         match result_code(&raw).as_str() {
             "success" => Ok(raw),
-            code => Err(mystery_message(&raw, code)),
+            code => {
+                let message = mystery_message(&raw, code);
+                let detail = if code.is_empty() || message.contains(code) {
+                    message
+                } else {
+                    format!("{message}（{code}）")
+                };
+                Err(detail)
+            }
         }
     };
     let ask = json!({"plan_id": plan, "display_tag": 1, "channel_source": "iOS"});

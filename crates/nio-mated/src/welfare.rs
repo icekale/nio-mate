@@ -2076,7 +2076,7 @@ pub async fn receive_mystery_box_prize<T: Transport>(
 }
 
 /// The credential the activity page expects in its cookie, so it does not redirect to a login.
-fn access_token(job: &WelfareJob) -> Option<String> {
+pub(crate) fn access_token(job: &WelfareJob) -> Option<String> {
     let session = job.session.lock().ok().and_then(|cell| cell.clone());
     session
         .or_else(|| job.login.clone())
@@ -2146,7 +2146,8 @@ async fn blackbox_for(job: &WelfareJob, plan_id: &str, attempt: i64) -> Result<S
 }
 
 /// The fingerprint that goes with a page. The desktop app opens the page for it, with the login if
-/// there is a `token`.
+/// there is a `token`. When that fails nothing is sent, so a later check can try again: a computed
+/// fingerprint may be refused, and a refusal uses up the attempt.
 pub(crate) async fn page_blackbox(
     job: &WelfareJob,
     page: &str,
