@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.9.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.9.1-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -282,7 +282,7 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.9.1
 
 - **自动识别免费换电**：逐个读取换电订单的实付，用终身免费换电等权益、加电补贴或优惠券抵掉的不算进花费，算作省下的钱。以前只认得「异地加电」，其他的都按原价算。更新后会自动改正以前的记录，自己改过费用的不变（[#201](https://github.com/icekale/nio-mate/issues/201)）。
 - **免费次数不用再填写**：有终身免费换电的显示不限次数，其他权益按蔚来 APP 列出的显示，去掉了手动填写。
