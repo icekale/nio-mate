@@ -1,10 +1,12 @@
 export type Level = "status" | "all" | "operate" | "admin";
 export interface Access {
   level: Level;
-  /** 访客的名字；用管理员的密码登录时没有 */
+  /** 家庭成员的名字；用管理员的密码登录时没有 */
   name?: string | null;
-  /** 设置了访问密码，可以添加访客 */
+  /** 创建了账户，要登录才能看，可以添加家庭成员 */
   protected: boolean;
+  /** 只有主人才有：missing 还没有创建账户，unnamed 由 NIO_WEB_PASSWORD 创建、还没有名字 */
+  owner?: "missing" | "unnamed";
 }
 export const levels: Level[];
 export function readLevel(): Level;

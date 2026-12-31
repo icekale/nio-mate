@@ -1,5 +1,6 @@
 pub mod account;
 pub mod crypto;
+pub mod owner;
 pub mod sealed;
 pub mod session;
 pub mod session_machine;
@@ -14,6 +15,7 @@ pub use crypto::{
     load_or_create_electron_key, random_bytes, write_private_atomic, AuthError, AuthResult,
     ElectronEnvelope, KEY_LEN,
 };
+pub use owner::{check_password, new_salt, Owner, OWNER_FILE};
 pub use session::{
     connect_login, decode_uri_component, derive_profile, image_version, parse_web_login,
     random_device_id, random_uuid, sha256_hex, vehicle_key, Brand, NioCar, SavedLogin, WebLogin,
@@ -24,4 +26,4 @@ pub use store::{
     SESSION_KEY_FILE,
 };
 pub use visitors::{password_key, Level, Rights, Visitor, Visitors};
-pub use web_auth::{dash_auth_set_cookie, dash_auth_token, verify_dash_auth};
+pub use web_auth::{dash_auth_set_cookie, dash_auth_token};

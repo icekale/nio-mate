@@ -5,7 +5,7 @@
 ## 0. 前提
 
 - Unraid 6.10 及以上，x86_64。
-- 访问密码是必须的：没有 `NIO_WEB_PASSWORD` 时，服务端只接受 `localhost` 的 Host。
+- 访问密码可以在第一次打开时创建，也可以用 `NIO_WEB_PASSWORD` 先设好。搬来的数据里已经有记录时，不能从其他设备创建，要用 `NIO_WEB_PASSWORD`。v2.9.1 及以前的版本必须设置它。
 
 ## 1. 停掉本机容器，导出数据和凭据
 
@@ -140,7 +140,8 @@ curl -L https://github.com/icekale/nio-mate/archive/refs/heads/main.tar.gz | tar
 
 ## 常见问题
 
-- **页面 403**：没设 `NIO_WEB_PASSWORD`，或用了非 localhost 的地址访问。
+- **页面显示「还没有创建账户」**：里面已经有记录，或是从外网地址、域名打开的。设置 `NIO_WEB_PASSWORD` 后重新创建容器，它就是你的密码。
+- **忘记密码**：把 `NIO_WEB_PASSWORD` 换成一个新的值，重新创建容器。
 - **自动开盲盒失败**：先确认容器能访问 `palm.nio.com`，失败原因会显示在面板/日志里；Docker 版会用本机设备画像自动生成指纹，也可临时填写 `NIO_MYSTERY_BOX_BLACKBOX` 覆盖。
 - **提示需要重新登录**：密钥和 `session.enc` 没成对恢复，或会话已过期；重新登录即可，历史数据不受影响。
 - **数据目录权限**：容器以 uid 10001 运行，`data` 和 `keys` 必须 `chown -R 10001:10001`。

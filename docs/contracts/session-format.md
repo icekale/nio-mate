@@ -157,6 +157,8 @@ interface SavedAccount {
 
 ### 8.1 dash_auth（访问密码）
 
+> 以下是旧版的算法。现在凭据是 `owner.json` 里的随机值；由 `NIO_WEB_PASSWORD` 第一次创建的账户沿用这个算法，直到改密码，见 [ADR 0042](../adr/0042-owner-account.md)。
+
 - 配置：`webPassword = (process.env.NIO_WEB_PASSWORD ?? '').trim()`；`authRequired = Boolean(webPassword)`。密码为空时不校验 `dash_auth`，仅允许 `127.0.0.1:17861` / `localhost:17861` 主机且无跨源请求（见 `localRequest`）。
 - 派生：`authToken() = HMAC-SHA256(key = webPassword, message = "nio-mate-web-auth-v1").digest('hex')`，输出 64 位小写 hex。密码改变会立即使旧 Cookie 失效；无服务端注销列表。
 - 下发：`POST /auth/login` 校验密码通过后返回 `303`，响应头为精确字符串：

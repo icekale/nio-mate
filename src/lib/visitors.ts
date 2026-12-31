@@ -15,6 +15,8 @@ export interface VisitorList {
   visitors: Visitor[];
   cars: { key: string; name: string; account: string }[];
   accounts: { key: string; title: string; brand: Brand }[];
+  /** 看板的主人；mine 是不是自己，只有自己能改。旧版服务器没有 */
+  owner?: { name: string; mine: boolean };
 }
 
 export type VisitorDraft = Omit<Visitor, "id"> & { id: string | null; password: string };
@@ -23,7 +25,7 @@ export const LEVELS: { id: Level; label: string; note: string }[] = [
   { id: "status", label: "只看车况", note: "电量、续航、门窗、胎压和软件版本。没有位置、行程和花费。" },
   { id: "all", label: "查看全部", note: "再加上位置、行程、充电换电和花费，不能修改。" },
   { id: "operate", label: "可操作", note: "再加上刷新、签到，修改行程分类、围栏和费用。" },
-  { id: "admin", label: "管理员", note: "和你一样：能看到所有的车，管理账号、访客和设置。" },
+  { id: "admin", label: "管理员", note: "和你一样：能看到所有的车，管理账号、家庭成员和设置。" },
 ];
 
 const ROUTE = "/api/visitors";
@@ -40,7 +42,13 @@ export const loadVisitors = () => call(ROUTE);
 export const removeVisitor = (id: string) => call(`${ROUTE}/${id}`, "DELETE");
 export const saveVisitor = ({ id, ...draft }: VisitorDraft) => call(id ? `${ROUTE}/${id}` : ROUTE, id ? "PUT" : "POST", draft);
 
-/** 一位访客能看到什么，写成一句话 */
+/** 改主人的名字；password 留空表示不改密码 */
+export async function saveOwner(name: string, current: string, password: string): Promise<VisitorList> {
+  await call("/api/owner", "PUT", { name, current, password });
+  return loadVisitors();
+}
+
+/** 一位家庭成员能看到什么，写成一句话 */
 export function visitorSummary(visitor: Visitor, { cars, accounts }: VisitorList): string {
   if (visitor.level === "admin") return "所有的车和账号";
   const names = (list: { key: string; label: string }[], keys: string[]) =>

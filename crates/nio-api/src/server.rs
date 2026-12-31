@@ -1,9 +1,9 @@
 use crate::access::{asks_nio, level_for, may_hear, needs_trim, of_companion, trim, Caller};
 use crate::delivery::{named_by_content, Browser, ASK_FIRST, KEEP};
 use crate::guards::{
-    auth_cookie_header, cookie_header_value, local_request_for_port, login_client, login_csp,
-    login_page, may_access, module_csp, page_csp, password_matches, same_origin, tray_csp,
-    AuthFailures, PORT,
+    cookie_header_value, create_page, home_address, home_host, local_request_for_port,
+    login_client, login_csp, login_page, module_csp, no_account_page, page_csp, same_origin,
+    tray_csp, AuthFailures, PORT,
 };
 use crate::session::{is_session_route, Phase, SessionCore};
 use axum::body::{to_bytes, Body};
@@ -12,8 +12,8 @@ use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 use nio_auth::{
-    dash_auth_set_cookie, dash_auth_token, password_key, vehicle_key, Level, NioCar, Rights,
-    SavedLogin, Visitors,
+    check_password, dash_auth_set_cookie, new_salt, password_key, vehicle_key, Level, NioCar,
+    Owner, Rights, SavedLogin, Visitors,
 };
 use nio_store::companions::{Companion, NAMELESS};
 use serde_json::{json, Value};
@@ -39,6 +39,7 @@ pub fn body_limit(path: &str) -> usize {
 pub const NOTICES_FILE: &str = "notices.json";
 pub const UPDATE_ROUTE: &str = "/api/app-update";
 pub const AUTO_BACKUP_ROUTE: &str = "/api/auto-backup";
+const OWNER_ROUTE: &str = "/api/owner";
 const VISITORS_ROUTE: &str = "/api/visitors";
 const VISITORS_FILE: &str = "visitors.json";
 
@@ -131,6 +132,11 @@ pub trait WorkspaceHandler: Send + Sync {
         Vec::new()
     }
 
+    /// Whether anything is kept here that a stranger must not get to see.
+    fn has_records(&self) -> bool {
+        false
+    }
+
     fn serve(
         &self,
         request: WorkspaceRequest,
@@ -150,7 +156,7 @@ impl WorkspaceHandler for NoWorkspace {
 
 pub struct CoreState {
     pub session: SessionCore,
-    pub web_password: String,
+    pub owner: Owner,
     pub visitors: Visitors,
     pub auth_failures: AuthFailures,
     pub busy: bool,
@@ -183,6 +189,10 @@ pub trait SessionActions: Send + Sync {
     /// The brand the login page starts with.
     fn brand(&self) -> nio_auth::Brand {
         nio_auth::Brand::Nio
+    }
+    /// `false` when the records are part of the container and go with it.
+    fn data_mounted(&self) -> bool {
+        true
     }
     /// The version of this program and a newer one, if any; asks for it first with `check`.
     fn app_update(
@@ -372,9 +382,14 @@ async fn handle_request(State(state): State<Arc<AppState>>, request: Request<Bod
         .unwrap_or_default();
     let client = login_client(&address, header_str(&headers, "cf-connecting-ip"));
 
-    let web_password = state.core.lock().unwrap().web_password.clone();
-    let auth_required = !web_password.trim().is_empty();
-    let login_view = auth_required && method == Method::GET && !url.starts_with("/api/");
+    let (auth_required, creatable) = {
+        let core = state.core.lock().unwrap();
+        (core.owner.exists(), core.owner.can_be_created())
+    };
+    // Their forms are sent with an origin only when the page may say where it is, also the page that
+    // comes back after a wrong password.
+    let login_view = (auth_required || creatable)
+        && (method == Method::GET && !url.starts_with("/api/") || path.starts_with("/auth/"));
     let host_header = host_of(&headers).unwrap_or("127.0.0.1:17861").to_string();
     let browser = Browser::of(&headers);
 
@@ -388,8 +403,8 @@ async fn handle_request(State(state): State<Arc<AppState>>, request: Request<Bod
         headers,
         &client,
         body,
-        &web_password,
         auth_required,
+        creatable,
     )
     .await;
     let out_headers = response.headers_mut();
@@ -424,23 +439,35 @@ async fn route(
     headers: HeaderMap,
     client: &str,
     body: Body,
-    web_password: &str,
     auth_required: bool,
+    creatable: bool,
 ) -> Response {
     let host = host_of(&headers).map(str::to_string);
     let origin = header_str(&headers, "origin").map(str::to_string);
     let sec_fetch_mode = header_str(&headers, "sec-fetch-mode").map(str::to_string);
     let sec_fetch_site = header_str(&headers, "sec-fetch-site").map(str::to_string);
-    if !local_request_for_port(
-        host.as_deref(),
-        origin.as_deref(),
-        &method_str,
-        &url,
-        sec_fetch_mode.as_deref(),
-        sec_fetch_site.as_deref(),
-        auth_required,
-        state.listen_port.load(std::sync::atomic::Ordering::Relaxed),
-    ) {
+    let port = state.listen_port.load(std::sync::atomic::Ordering::Relaxed);
+    let accepted = |any_host: bool| {
+        local_request_for_port(
+            host.as_deref(),
+            origin.as_deref(),
+            &method_str,
+            &url,
+            sec_fetch_mode.as_deref(),
+            sec_fetch_site.as_deref(),
+            any_host,
+            port,
+        )
+    };
+    let mut body = body;
+    if creatable && accepted(true) {
+        let here = accepted(false);
+        match without_account(state, &method, &path, &headers, client, here, body).await {
+            Ok(response) => return response,
+            Err(unused) => body = unused,
+        }
+    }
+    if !accepted(auth_required) {
         return reply(StatusCode::FORBIDDEN, json!({}));
     }
 
@@ -453,7 +480,7 @@ async fn route(
     }
 
     if auth_required && path == "/auth/login" && method == Method::POST {
-        return handle_auth_login(state, client, &headers, body, web_password).await;
+        return handle_auth_login(state, client, &headers, body).await;
     }
 
     // The password page shows them, and phones fetch the home screen icon without the cookie.
@@ -461,12 +488,16 @@ async fn route(
         return serve_static(state, &path);
     }
 
-    let Some(caller) = caller_of(state, &headers, web_password) else {
+    let Some(caller) = caller_of(state, &headers) else {
         if path.starts_with("/api/") {
             return reply(StatusCode::UNAUTHORIZED, json!({"error": "unauthorized"}));
         }
         return html(StatusCode::OK, login_page(""), login_csp());
     };
+    // Left open in another tab while the account was created.
+    if path == "/auth/create" && method == Method::GET {
+        return to_start(None);
+    }
     if auth_required && path == "/auth/logout" && method == Method::POST {
         let mut response = StatusCode::NO_CONTENT.into_response();
         let cookie = "dash_auth=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0";
@@ -484,7 +515,10 @@ async fn route(
         }
     }
     if path == VISITORS_ROUTE || path.starts_with("/api/visitors/") {
-        return handle_visitors(state, &method, &path, &headers, body).await;
+        return handle_visitors(state, &caller, &method, &path, &headers, body).await;
+    }
+    if path == OWNER_ROUTE {
+        return handle_owner(state, &caller, client, &method, &headers, body).await;
     }
 
     // Also without a NIO login: one of the alerts says that the login ended.
@@ -578,14 +612,214 @@ async fn route(
     handle_session_write(state, &caller, &method, &path, &headers, body).await
 }
 
-/// `None` when neither the administrator's password nor one of a visitor was given.
-fn caller_of(state: &AppState, headers: &HeaderMap, web_password: &str) -> Option<Caller> {
-    let cookie = cookie_of(headers);
-    if may_access(cookie, web_password) {
+/// Back to the first page, after setting this cookie.
+fn to_start(cookie: Option<&str>) -> Response {
+    let mut response = StatusCode::SEE_OTHER.into_response();
+    let headers = response.headers_mut();
+    if let Some(cookie) = cookie.and_then(|cookie| cookie.parse().ok()) {
+        headers.insert(header::SET_COOKIE, cookie);
+    }
+    headers.insert(header::LOCATION, "/".parse().unwrap());
+    response
+}
+
+/// What a form of the pages before the sign-in sent.
+async fn form_of(body: Body) -> Option<impl Fn(&str) -> String> {
+    let bytes = to_bytes(body, AUTH_BODY_LIMIT).await.ok()?;
+    let fields: Vec<(String, String)> = url::form_urlencoded::parse(&bytes).into_owned().collect();
+    Some(move |name: &str| {
+        let field = fields.iter().find(|(field, _)| field == name);
+        field.map(|(_, value)| value.clone()).unwrap_or_default()
+    })
+}
+
+/// As long as nobody has created the account. This machine (`here`) may do everything, as always.
+/// From the home network the account can be created while there is nothing to see yet; nobody else
+/// gets any further. `Err` hands the request on.
+async fn without_account(
+    state: &Arc<AppState>,
+    method: &Method,
+    path: &str,
+    headers: &HeaderMap,
+    client: &str,
+    here: bool,
+    body: Body,
+) -> Result<Response, Body> {
+    const LATER_COOKIE: &str = "nio_later";
+    let looks = method == Method::GET;
+    let page = looks && !path.starts_with("/api/") && !path.starts_with("/data/");
+    let creates = path == "/auth/create";
+    let icon = matches!(path, "/icon.svg" | "/apple-touch-icon.png");
+    if path == "/health" || icon && here || !page && !(creates && method == Method::POST) {
+        return Err(body);
+    }
+    if icon {
+        return Ok(serve_static(state, path));
+    }
+    if here && path == "/auth/later" {
+        let cookie = format!("{LATER_COOKIE}=1; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000");
+        return Ok(to_start(Some(&cookie)));
+    }
+    let recorded = {
+        let core = state.core.lock().unwrap();
+        !core.session.accounts().is_empty() || !core.visitors.list().is_empty()
+    } || state.workspace.has_records();
+    let mounted = state.actions.as_ref().is_none_or(|a| a.data_mounted());
+    let create = |status: StatusCode, error: &str, name: &str| {
+        let page = create_page(error, name, mounted, here);
+        html(status, page, login_csp())
+    };
+    // A proxy hides where somebody comes from.
+    let proxied = [
+        "forwarded",
+        "x-forwarded-for",
+        "x-real-ip",
+        "cf-connecting-ip",
+    ];
+    let proxied = proxied.iter().any(|name| headers.contains_key(*name));
+    let near = client.parse().is_ok_and(home_address);
+    let at_home = near && !proxied && host_of(headers).is_some_and(home_host);
+    if !here && (recorded || !at_home) {
+        let page = no_account_page(recorded);
+        return Ok(html(StatusCode::FORBIDDEN, page, login_csp()));
+    }
+    if looks {
+        let later = cookie_header_value(cookie_of(headers), LATER_COOKIE).is_some();
+        let asked = path == "/" && !recorded && !later;
+        return match !here || creates || asked {
+            true => Ok(create(StatusCode::OK, "", "")),
+            false => Err(body),
+        };
+    }
+    // Its own page always says where it comes from.
+    if header_str(headers, "origin").is_none() {
+        return Ok(reply(StatusCode::FORBIDDEN, json!({})));
+    }
+    let Some(field) = form_of(body).await else {
+        return Ok(reply(StatusCode::BAD_REQUEST, json!({})));
+    };
+    let (name, password) = (field("name"), field("password"));
+    let same = match password == field("again") {
+        true => check_password(&password),
+        false => Err("两次输入的密码不一样".to_string()),
+    };
+    let created = match same {
+        Ok(()) => new_owner(state, &name, password).await,
+        Err(message) => Err(message),
+    };
+    Ok(match created {
+        Ok(token) => to_start(Some(&dash_auth_set_cookie(&token))),
+        Err(message) => create(StatusCode::BAD_REQUEST, &message, &name),
+    })
+}
+
+/// Creates the account and returns what its first device keeps.
+async fn new_owner(state: &AppState, name: &str, password: String) -> Result<String, String> {
+    if is_member_password(state, &password).await {
+        return Err(TAKEN.to_string());
+    }
+    let salt = new_salt();
+    let key = derive(password, salt.clone()).await;
+    let mut core = state.core.lock().unwrap();
+    core.owner.create(name, salt, key)?;
+    Ok(core.owner.token().to_string())
+}
+
+const TAKEN: &str = "这个密码已经有人在用，请换一个";
+
+/// The sign-in asks for nothing but a password, so no two people can have the same one.
+async fn is_member_password(state: &AppState, password: &str) -> bool {
+    let salt = {
+        let core = state.core.lock().unwrap();
+        if core.visitors.list().is_empty() {
+            return false;
+        }
+        core.visitors.salt().to_string()
+    };
+    let key = derive(password.to_string(), salt).await;
+    state.core.lock().unwrap().visitors.with_key(&key).is_some()
+}
+
+async fn is_owner_password(state: &AppState, password: &str) -> bool {
+    let salt = state.core.lock().unwrap().owner.salt().to_string();
+    let key = derive(password.to_string(), salt).await;
+    state.core.lock().unwrap().owner.has_key(&key)
+}
+
+/// Changes the name of the owner, and the password for whoever knows the present one.
+async fn handle_owner(
+    state: &Arc<AppState>,
+    caller: &Caller,
+    client: &str,
+    method: &Method,
+    headers: &HeaderMap,
+    body: Body,
+) -> Response {
+    let failed =
+        |status: StatusCode, message: &str| reply(status, json!({"ok": false, "error": message}));
+    if method != Method::PUT {
+        return reply(StatusCode::METHOD_NOT_ALLOWED, json!({}));
+    }
+    let origin = header_str(headers, "origin");
+    if origin.is_none() || !same_origin(host_of(headers), origin) {
+        return reply(StatusCode::FORBIDDEN, json!({}));
+    }
+    if caller.visitor.is_some() {
+        return failed(StatusCode::FORBIDDEN, "只有创建账户的人能修改");
+    }
+    let bytes = to_bytes(body, AUTH_BODY_LIMIT).await.unwrap_or_default();
+    let input = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
+    let text = |key: &str| input[key].as_str().unwrap_or("").to_string();
+    let password = text("password");
+    let mut key = None;
+    if !password.is_empty() {
+        if let Err(message) = check_password(&password) {
+            return failed(StatusCode::BAD_REQUEST, &message);
+        }
+        // Counted like a sign-in: a device left open must not become a way to guess it.
+        let now = now_ms();
+        {
+            let mut core = state.core.lock().unwrap();
+            if core.auth_failures.retry_after(client, now).is_some() {
+                return failed(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "尝试次数过多，请 10 分钟后再试",
+                );
+            }
+            core.auth_failures.record_attempt(client, now);
+        }
+        if !is_owner_password(state, &text("current")).await {
+            return failed(StatusCode::BAD_REQUEST, "当前密码不正确");
+        }
+        state.core.lock().unwrap().auth_failures.forgive_one(client);
+        if is_member_password(state, &password).await {
+            return failed(StatusCode::BAD_REQUEST, TAKEN);
+        }
+        let salt = state.core.lock().unwrap().owner.salt().to_string();
+        key = Some(derive(password, salt).await);
+    }
+    let mut core = state.core.lock().unwrap();
+    if let Err(message) = core.owner.change(&text("name"), key) {
+        return failed(StatusCode::BAD_REQUEST, &message);
+    }
+    let mut response = reply(StatusCode::OK, json!({"ok": true}));
+    // This device stays signed in, all others are asked for the new password.
+    if let Ok(cookie) = dash_auth_set_cookie(core.owner.token()).parse() {
+        response.headers_mut().insert(header::SET_COOKIE, cookie);
+    }
+    response
+}
+
+/// `None` when neither the owner's password nor one of a family member was given.
+fn caller_of(state: &AppState, headers: &HeaderMap) -> Option<Caller> {
+    let core = state.core.lock().unwrap();
+    if !core.owner.exists() {
         return Some(Caller::default());
     }
-    let token = cookie_header_value(cookie, "dash_auth")?;
-    let core = state.core.lock().unwrap();
+    let token = cookie_header_value(cookie_of(headers), "dash_auth")?;
+    if core.owner.has_token(token) {
+        return Some(Caller::default());
+    }
     let visitor = core.visitors.with_token(token)?.clone();
     Some(Caller {
         visitor: Some(visitor),
@@ -603,6 +837,7 @@ fn refused() -> Response {
 /// Lists, adds, changes and removes the people the administrator lets in.
 async fn handle_visitors(
     state: &Arc<AppState>,
+    caller: &Caller,
     method: &Method,
     path: &str,
     headers: &HeaderMap,
@@ -620,13 +855,13 @@ async fn handle_visitors(
         if origin.is_none() || !same_origin(host_of(headers), origin) {
             return reply(StatusCode::FORBIDDEN, json!({}));
         }
-        let (web_password, salt) = {
+        let (protected, salt) = {
             let core = state.core.lock().unwrap();
-            (core.web_password.clone(), core.visitors.salt().to_string())
+            (core.owner.exists(), core.visitors.salt().to_string())
         };
-        // Everyone who reaches a dashboard without a password is the administrator.
-        if web_password.trim().is_empty() {
-            return failed("部署时设置了 NIO_WEB_PASSWORD，才能添加访客");
+        // Everyone who reaches a dashboard without an account is the administrator.
+        if !protected {
+            return failed("创建账户后，才能添加家庭成员");
         }
         let saved = match (method.as_str(), &id) {
             ("DELETE", Some(id)) => state.core.lock().unwrap().visitors.remove(id),
@@ -637,7 +872,7 @@ async fn handle_visitors(
                 let Ok(rights) = serde_json::from_value::<Rights>(input) else {
                     return failed("请求内容格式不正确");
                 };
-                if password == web_password {
+                if !password.is_empty() && is_owner_password(state, &password).await {
                     return failed("不能和管理员的密码相同");
                 }
                 let given = (!password.is_empty()).then_some(password);
@@ -673,7 +908,11 @@ async fn handle_visitors(
     }));
     reply(
         StatusCode::OK,
-        json!({"ok": true, "visitors": visitors, "cars": cars, "accounts": accounts}),
+        json!({
+            "ok": true, "visitors": visitors, "cars": cars, "accounts": accounts,
+            // `mine`: only the owner can change it, an administrator among the family cannot.
+            "owner": {"name": core.owner.name(), "mine": caller.visitor.is_none()},
+        }),
     )
 }
 
@@ -682,17 +921,18 @@ async fn derive(password: String, salt: String) -> String {
     work.await.unwrap_or_default()
 }
 
+fn now_ms() -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.map_or(0, |now| now.as_millis() as i64)
+}
+
 async fn handle_auth_login(
     state: &Arc<AppState>,
     client: &str,
     headers: &HeaderMap,
     body: Body,
-    web_password: &str,
 ) -> Response {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0);
+    let now = now_ms();
     {
         let mut core = state.core.lock().unwrap();
         if let Some(retry) = core.auth_failures.retry_after(client, now) {
@@ -728,10 +968,11 @@ async fn handle_auth_login(
             .map(|(_, v)| v.into_owned())
             .unwrap_or_default()
     };
-    let mut cookie =
-        password_matches(&password, web_password).then(|| auth_cookie_header(web_password));
-    if cookie.is_some() {
-        state.core.lock().unwrap().auth_failures.clear(client);
+    let mut cookie = None;
+    if is_owner_password(state, &password).await {
+        let mut core = state.core.lock().unwrap();
+        core.auth_failures.clear(client);
+        cookie = Some(dash_auth_set_cookie(core.owner.token()));
     } else {
         let salt = {
             let core = state.core.lock().unwrap();
@@ -755,14 +996,7 @@ async fn handle_auth_login(
             login_csp(),
         );
     };
-    let mut response = StatusCode::SEE_OTHER.into_response();
-    response
-        .headers_mut()
-        .insert(header::SET_COOKIE, cookie.parse().unwrap());
-    response
-        .headers_mut()
-        .insert(header::LOCATION, "/".parse().unwrap());
-    response
+    to_start(Some(&cookie))
 }
 
 /// Remembers which car this browser shows, so that every device can look at another one.
@@ -863,23 +1097,32 @@ fn orders_of(car: &str, body: &[u8]) -> Option<Vec<u8>> {
 
 /// The session as the pages of this caller see it, with a mark on every paused car.
 fn session_state(state: &AppState, caller: &Caller, key: Option<&str>) -> Value {
-    let (mut body, profile, protected) = {
+    let (mut body, profile, protected, todo) = {
         let core = state.core.lock().unwrap();
         let profile = core.session.settings_profile().map(str::to_string);
         let body = match caller.limits() {
             Some(rights) => core.session.seen_by(rights).public_state(key),
             None => core.session.public_state(key),
         };
-        let protected = !core.web_password.trim().is_empty();
-        (body, profile.unwrap_or_default(), protected)
+        let todo = match caller.visitor {
+            None if core.owner.can_be_created() => Some("missing"),
+            None if core.owner.exists() && core.owner.name().is_empty() => Some("unnamed"),
+            _ => None,
+        };
+        (body, profile.unwrap_or_default(), core.owner.exists(), todo)
     };
     let rights = caller.visitor.as_ref().map(|visitor| &visitor.rights);
     body["access"] = json!({
         "level": rights.map_or(Level::Admin, |rights| rights.level),
         "name": rights.map(|rights| &rights.name),
-        // Without a password there is nobody to tell apart.
+        // Without an account there is nobody to tell apart.
         "protected": protected,
     });
+    // What only the owner can do: create the account, or name the one that was made from
+    // `NIO_WEB_PASSWORD`.
+    if let Some(todo) = todo {
+        body["access"]["owner"] = json!(todo);
+    }
     let brand = state.actions.as_ref().map(|actions| actions.brand());
     body["loginBrand"] = json!(brand.unwrap_or_default());
     let cars = body.pointer_mut("/session/vehicles");
@@ -1283,35 +1526,28 @@ pub fn router(state: Arc<AppState>) -> Router {
 
 pub fn build_state(
     session: SessionCore,
-    web_password: impl Into<String>,
+    owner: impl Into<Owner>,
     workspace: Arc<dyn WorkspaceHandler>,
     web_dir: impl AsRef<Path>,
     data_dir: impl AsRef<Path>,
 ) -> Arc<AppState> {
-    state_with_actions(session, web_password, workspace, None, web_dir, data_dir)
+    state_with_actions(session, owner, workspace, None, web_dir, data_dir)
 }
 
 pub fn build_state_with_actions(
     session: SessionCore,
-    web_password: impl Into<String>,
+    owner: impl Into<Owner>,
     workspace: Arc<dyn WorkspaceHandler>,
     actions: Arc<dyn SessionActions>,
     web_dir: impl AsRef<Path>,
     data_dir: impl AsRef<Path>,
 ) -> Arc<AppState> {
-    state_with_actions(
-        session,
-        web_password,
-        workspace,
-        Some(actions),
-        web_dir,
-        data_dir,
-    )
+    state_with_actions(session, owner, workspace, Some(actions), web_dir, data_dir)
 }
 
 fn state_with_actions(
     session: SessionCore,
-    web_password: impl Into<String>,
+    owner: impl Into<Owner>,
     workspace: Arc<dyn WorkspaceHandler>,
     actions: Option<Arc<dyn SessionActions>>,
     web_dir: impl AsRef<Path>,
@@ -1320,7 +1556,7 @@ fn state_with_actions(
     Arc::new(AppState {
         core: Mutex::new(CoreState {
             session,
-            web_password: web_password.into(),
+            owner: owner.into(),
             visitors: Visitors::open(data_dir.as_ref().join(VISITORS_FILE)),
             auth_failures: AuthFailures::default(),
             busy: false,
@@ -1351,10 +1587,6 @@ pub async fn serve(app: Router, state: Arc<AppState>, port: u16) -> std::io::Res
 
 pub fn default_port() -> u16 {
     PORT
-}
-
-pub fn auth_token_for(web_password: &str) -> String {
-    dash_auth_token(web_password)
 }
 
 pub fn cookie_value<'a>(cookie_header: Option<&'a str>, name: &str) -> Option<&'a str> {

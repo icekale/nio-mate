@@ -70,6 +70,10 @@ impl SessionActions for DaemonActions {
         self.config.brand
     }
 
+    fn data_mounted(&self) -> bool {
+        crate::updates::data_mounted(&self.config.data_dir)
+    }
+
     fn app_update(
         &self,
         check: bool,

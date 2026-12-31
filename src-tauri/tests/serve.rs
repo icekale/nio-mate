@@ -20,26 +20,28 @@ fn the_app_is_its_own_backend() {
         .env("NIO_ENV_FILE", dir.join("config.env"))
         .env("NIO_WEB_DIR", &dir)
         .env("NIO_APP_MODE", "desktop")
+        // Only this Mac can ask, so nobody has to sign in, whatever is set.
+        .env("NIO_WEB_PASSWORD", "only for Docker")
         .env("NIO_FETCH_ENABLED", "0")
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let health = || -> std::io::Result<String> {
+    let session = || -> std::io::Result<String> {
         let mut stream = TcpStream::connect(("127.0.0.1", port))?;
         stream.set_read_timeout(Some(Duration::from_secs(1)))?;
         write!(
             stream,
-            "GET /health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+            "GET /api/session HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
         )?;
         let mut answer = String::new();
         stream.read_to_string(&mut answer)?;
         Ok(answer)
     };
     let began = Instant::now();
-    let mut answer = health();
+    let mut answer = session();
     while answer.is_err() && began.elapsed() < Duration::from_secs(20) {
         std::thread::sleep(Duration::from_millis(50));
-        answer = health();
+        answer = session();
     }
     backend.kill().unwrap();
     backend.wait().unwrap();

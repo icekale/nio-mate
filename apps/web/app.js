@@ -11,7 +11,7 @@ const brandNames = { nio: '蔚来', onvo: '乐道', firefly: '萤火虫' };
 const steps = {
   opening: '正在登录…', verifying: '正在确认账号和车辆权限…', renewing: '正在检查登录状态…',
 };
-/* 与「访客」页的说明一致 */
+/* 与「家庭成员」页的说明一致 */
 const levelNotes = {
   status: '可以看车况，不含位置和行程。', all: '可以查看全部，不能修改。', operate: '可以查看和操作。', admin: '有管理员的全部权限。',
 };
@@ -99,6 +99,26 @@ async function updateNotice() {
   notice.hidden = !version || version === dismissed;
   notice.textContent = version ? '有新版本 v' + version + '，查看更新内容和步骤' : '';
 }
+
+/* 提醒主人创建账户，或给账户起名字。点开过一次，首页就不再提示；创建账户的按钮在「我的账号」里一直都有 */
+const ownerTasks = {
+  missing: ['/auth/create', '还没有创建账户，只能在这台机器上看。创建后，手机和其他设备才能连接'],
+  unnamed: ['#visitors', '访问密码照旧能用。现在可以给自己起个名字，也可以在页面里改密码'],
+};
+function ownerNotice(todo) {
+  let seen;
+  try { seen = localStorage.getItem('nio-seen-owner'); } catch { /* Without storage the notice stays. */ }
+  const notice = byId('owner-notice');
+  const task = ownerTasks[todo];
+  notice.hidden = !task || seen === todo;
+  byId('create-owner').hidden = todo !== 'missing';
+  if (task) [notice.href, notice.textContent] = task;
+  notice.onclick = () => {
+    try { localStorage.setItem('nio-seen-owner', todo); } catch { /* As above. */ }
+    notice.hidden = true;
+  };
+}
+byId('create-owner').onclick = () => { location.href = '/auth/create'; };
 
 const navLink = (page, label) => {
   const link = document.createElement('a');
@@ -202,6 +222,7 @@ function render(state) {
   if (!loginBrand) setBrand(state.loginBrand);
   if (adding && !busy && signedIn(state)) closeLogin();
   if (level !== 'admin') adding = '';
+  ownerNotice(state.access.owner);
   // 安卓应用自己保存凭据，在「更换服务器」里换身份
   byId('leave').hidden = !guarded || Boolean(window.nioApp);
   byId('visitor').hidden = !name;

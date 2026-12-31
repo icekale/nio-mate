@@ -43,7 +43,7 @@ pub mod workspace;
 
 use actions::DaemonActions;
 use nio_api::{build_state_with_actions, router, AppState, SessionCore, StoreWorkspace};
-use nio_auth::{Brand, SavedLogin};
+use nio_auth::{Brand, Owner, SavedLogin, OWNER_FILE};
 use nio_store::Store;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -54,6 +54,7 @@ pub struct DaemonConfig {
     pub data_dir: PathBuf,
     pub keys_dir: PathBuf,
     pub web_dir: PathBuf,
+    /// `NIO_WEB_PASSWORD`, see [`Owner::open`].
     pub web_password: String,
     pub profile: String,
     pub vehicle_id: String,
@@ -172,14 +173,13 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
         .with_profiles_dir(fixed_env_file.is_none().then_some(profiles_dir)),
     );
     let actions = Arc::new(DaemonActions::new(config));
-    let state = build_state_with_actions(
-        session,
-        config.web_password.clone(),
-        workspace,
-        actions,
-        &config.web_dir,
-        &db_dir,
-    );
+    // The Mac app answers only its own Mac, so there is nobody to sign in.
+    let owner = match updates::on_mac() {
+        true => Owner::default(),
+        false => Owner::open(config.data_dir.join(OWNER_FILE), &config.web_password),
+    };
+    let state =
+        build_state_with_actions(session, owner, workspace, actions, &config.web_dir, &db_dir);
     Ok(state)
 }
 

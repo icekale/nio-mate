@@ -1,9 +1,45 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ask } from "../lib/ask";
-import { LEVELS, loadVisitors, removeVisitor, saveVisitor, visitorSummary, type VisitorDraft, type VisitorList } from "../lib/visitors";
+import { LEVELS, loadVisitors, removeVisitor, saveOwner, saveVisitor, visitorSummary, type VisitorDraft, type VisitorList } from "../lib/visitors";
 
 const NOBODY: VisitorDraft = { id: null, name: "", level: "all", cars: [], accounts: [], password: "" };
 const toggled = (keys: string[], key: string) => keys.includes(key) ? keys.filter(item => item !== key) : [...keys, key];
+
+/** 主人自己的账户：名字和密码 */
+function OwnerCard({ owner, busy, error, onSave }: {
+  owner: NonNullable<VisitorList["owner"]>; busy: boolean; error: string; onSave: (name: string, current: string, password: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(owner.name);
+  const [current, setCurrent] = useState("");
+  const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
+  const differs = password !== again;
+  if (!owner.mine) return owner.name ? <section className="stat-chart"><h2>看板的主人</h2><p className="visitor-none">{owner.name}</p></section> : null;
+  if (!open) return <section className="stat-chart">
+    <h2>我的账户</h2>
+    <p className="stat-note">打开看板用的是这个账户，蔚来、乐道和萤火虫账号只用来读取数据。</p>
+    <ul className="visitor-list"><li><span><strong>{owner.name || "还没有起名字"}</strong></span>
+      <span className="journey-actions"><button type="button" className="btn ghost" disabled={busy} onClick={() => setOpen(true)}>改名字或密码</button></span></li></ul>
+  </section>;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!differs) onSave(name, current, password);
+  };
+  return <form className="stat-chart journey-form visitor-form" onSubmit={submit}>
+    <h2>我的账户</h2>
+    <label>名字<input type="text" required maxLength={20} autoFocus value={name} autoComplete="nickname" onChange={event => setName(event.target.value)} /></label>
+    <label>新密码（不改就留空）<input type="password" minLength={8} value={password} placeholder="至少 8 位" autoComplete="new-password" onChange={event => setPassword(event.target.value)} /></label>
+    {password && <>
+      <label>再输入一次新密码<input type="password" required value={again} autoComplete="new-password" onChange={event => setAgain(event.target.value)} /></label>
+      <label>当前密码<input type="password" required value={current} autoComplete="current-password" onChange={event => setCurrent(event.target.value)} /></label>
+      <p className="stat-note wide">改密码后，你的其他设备和手机应用要用新密码重新登录。忘记密码时，把部署设置里的 NIO_WEB_PASSWORD 换成一个新的，再重新创建容器。</p>
+    </>}
+    {(error || password && again && differs) && <p className="problem wide" role="alert">{error || "两次输入的新密码不一样"}</p>}
+    <div className="wide journey-actions"><button className="btn primary" disabled={busy || Boolean(password) && differs}>{busy ? "保存中…" : "保存"}</button>
+      <button type="button" className="btn ghost" disabled={busy} onClick={() => setOpen(false)}>取消</button></div>
+  </form>;
+}
 
 /** 管理员给别人开的访问：每人一个密码，决定能看哪些车、能做到哪一步 */
 export function VisitorsPage() {
@@ -12,6 +48,8 @@ export function VisitorsPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+  const [ownerError, setOwnerError] = useState("");
+  const [ownerSaved, setOwnerSaved] = useState(0);
   const run = async (request: () => Promise<VisitorList>, message = "") => {
     setBusy(true);
     setError("");
@@ -25,6 +63,16 @@ export function VisitorsPage() {
     } finally { setBusy(false); }
   };
   useEffect(() => { void run(loadVisitors); }, []);
+  const changeOwner = async (name: string, current: string, password: string) => {
+    setBusy(true);
+    setOwnerError("");
+    try {
+      setList(await saveOwner(name, current, password));
+      setOwnerSaved(count => count + 1);
+    } catch (err) {
+      setOwnerError(err instanceof Error ? err.message : "操作失败，请重试");
+    } finally { setBusy(false); }
+  };
 
   if (!list) return error ? <p className="problem" role="alert">{error}</p> : <p className="muted" role="status">正在读取…</p>;
   const { visitors, cars, accounts } = list;
@@ -38,23 +86,24 @@ export function VisitorsPage() {
   };
 
   return <div className="statistics visitors">
+    {list.owner && <OwnerCard key={ownerSaved} owner={list.owner} busy={busy} error={ownerError} onSave={(...change) => void changeOwner(...change)} />}
     <section className="stat-chart">
       <h2>谁能看</h2>
-      <p className="stat-note">给家人或朋友单独的密码。登录页只问密码，用哪个密码进来，就按哪个人的权限显示。新加的车和账号，要在这里勾选后访客才看得到。</p>
+      <p className="stat-note">给家人或朋友单独的密码。登录页只问密码，用哪个密码进来，就按哪个人的权限显示。新加的车和账号，要在这里勾选后他们才看得到。</p>
       {visitors.length > 0 ? <ul className="visitor-list">{visitors.map(visitor => <li key={visitor.id}>
         <span><strong>{visitor.name}</strong> <b className="plan-tag">{LEVELS.find(level => level.id === visitor.level)!.label}</b>
           <small>{visitorSummary(visitor, list)}</small></span>
         <span className="journey-actions">
           <button type="button" className="btn ghost" disabled={busy} aria-label={`修改 ${visitor.name}`} onClick={() => edit({ ...visitor, password: "" })}>修改</button>
           <button type="button" className="btn ghost" disabled={busy} aria-label={`删除 ${visitor.name}`} onClick={async () => {
-            if (await ask(`删除访客「${visitor.name}」？他的设备会立即退出。`, "删除")) void run(() => removeVisitor(visitor.id), `已删除 ${visitor.name}`);
-          }}>删除</button></span></li>)}</ul> : <p className="visitor-none">还没有访客，现在只有管理员能登录。</p>}
-      {!draft && <div className="journey-actions"><button type="button" className="btn primary" onClick={() => edit(NOBODY)}>添加访客</button></div>}
+            if (await ask(`删除「${visitor.name}」？他的设备会立即退出。`, "删除")) void run(() => removeVisitor(visitor.id), `已删除 ${visitor.name}`);
+          }}>删除</button></span></li>)}</ul> : <p className="visitor-none">还没有添加，现在只有你自己能登录。</p>}
+      {!draft && <div className="journey-actions"><button type="button" className="btn primary" onClick={() => edit(NOBODY)}>添加家庭成员</button></div>}
       {!draft && error && <p className="problem" role="alert">{error}</p>}
       {done && <p className="stat-note" role="status">{done}</p>}
     </section>
     {draft && <form className="stat-chart journey-form visitor-form" onSubmit={submit}>
-      <h2>{draft.id ? "修改访客" : "添加访客"}</h2>
+      <h2>{draft.id ? "修改家庭成员" : "添加家庭成员"}</h2>
       <label>名字<input type="text" required maxLength={20} autoFocus value={draft.name} placeholder="如 爸爸" autoComplete="off" onChange={event => change({ name: event.target.value })} /></label>
       <label>{draft.id ? "新密码（不改就留空）" : "密码"}<input type="text" required={!draft.id} minLength={6} value={draft.password} placeholder="至少 6 位，不能和别人相同"
         autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={event => change({ password: event.target.value })} /></label>
@@ -74,6 +123,6 @@ export function VisitorsPage() {
       <div className="wide journey-actions"><button className="btn primary" disabled={busy}>{busy ? "保存中…" : "保存"}</button>
         <button type="button" className="btn ghost" disabled={busy} onClick={() => edit(null)}>取消</button></div>
     </form>}
-    <p className="stat-note">管不到的地方：能打开服务器文件的人可以读到全部数据；Webhook、Telegram 和 Home Assistant 里的内容不区分访客。</p>
+    <p className="stat-note">管不到的地方：能打开服务器文件的人可以读到全部数据；Webhook、Telegram 和 Home Assistant 里的内容不区分是谁在看。</p>
   </div>;
 }

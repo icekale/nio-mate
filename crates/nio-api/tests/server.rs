@@ -139,8 +139,6 @@ fn guards_match_contract() {
         Some("cross-site"),
         true
     ));
-    assert!(password_matches("abc", "abc"));
-    assert!(!password_matches("abc", "abd"));
     let mut failures = AuthFailures::default();
     for _ in 0..10 {
         failures.record_attempt("1.2.3.4", 1_000);

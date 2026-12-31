@@ -7,7 +7,7 @@ export const pageLabels = {
   orders: '服务订单', swaps: '换电档案', energy: '能源', battery: '电池与续航',
   stats: '统计总览', trends: '历史趋势', achievements: '成就与海报',
   checkin: '积分签到', tasks: '自动任务', stock: '库存提醒',
-  sync: '同步与设置', settings: '车辆与电池', account: '我的账号', visitors: '访客', app: '应用更新',
+  sync: '同步与设置', settings: '车辆与电池', account: '我的账号', visitors: '家庭成员', app: '应用更新',
 };
 
 export const navGroups = [
@@ -46,7 +46,7 @@ const rewardPages = new Set(['checkin', 'stock']);
 const presentPages = new Set(['home', 'dispatch', 'details', 'checkin', 'tasks', 'sync']);
 
 /**
- * seen 是这台设备看到的：rewards 有没有蔚来账号，tasks 有没有能读福利任务的账号，level 权限级别，guarded 有没有访问密码，
+ * seen 是这台设备看到的：rewards 有没有蔚来账号，tasks 有没有能读福利任务的账号，level 权限级别，guarded 有没有创建账户，
  * desktop 是不是 Mac 应用：连接着服务器时，更新和断开连接仍是它自己的事；companion 正在看老伙伴，只有以前的记录。
  */
 export function pageAllowed(page, { rewards = true, tasks = rewards, level = 'admin', guarded = true, desktop = false, companion = false } = {}) {

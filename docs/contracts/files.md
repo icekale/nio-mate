@@ -143,7 +143,8 @@ Electron `userData` 以 `app.getPath("userData")` 为准，打包后通常为 `~
 | `auto-backup.json` | `<NIO_DATA_DIR>/auto-backup.json` | 全局 | `{ own, key, folder, webdav, restored }`；`key` 由备份密码算出，用它就能打开备份；`webdav.place` 含 WebDAV 密码 | 权限 0600；不进任何备份；删除后要重新设置 |
 | `backup-work/`、`restore/` | `<NIO_DATA_DIR>/` | 全局 | 正在制作的备份；已解开、等下次启动换上的备份，有 `manifest.json` 才算完整 | 用完删除；启动时清理 |
 | `before-restore/` | `<NIO_DATA_DIR>/` | 全局 | 上次恢复之前的数据：`files/` 为数据目录里的文件，另有 `session.key`、`config.env` | 保留到下次恢复；不进任何备份 |
-| `visitors.json` | Docker 版的 `<NIO_DATA_DIR>/data/visitors.json` | 全局 | `{ salt, visitors: [{ id, name, level, cars, accounts, password, token }] }`，`password` 是 PBKDF2 散列，`token` 是浏览器保存的凭据 | 权限 0600；读不出时访客不能登录；不进备份包 |
+| `owner.json` | Docker 版的 `<NIO_DATA_DIR>/owner.json` | 全局 | `{ name, salt, password, token, environment }`，`password` 和 `environment`（上次启动时的 `NIO_WEB_PASSWORD`）是 PBKDF2 散列，`token` 是浏览器保存的凭据 | 权限 0600；读不出时谁也不能登录，设置新的 `NIO_WEB_PASSWORD` 重设；不进任何备份，恢复时留在原处 |
+| `visitors.json` | Docker 版的 `<NIO_DATA_DIR>/data/visitors.json` | 全局 | `{ salt, visitors: [{ id, name, level, cars, accounts, password, token }] }`，`password` 是 PBKDF2 散列，`token` 是浏览器保存的凭据 | 权限 0600；读不出时家庭成员不能登录；不进 `/api/backup` 的单车备份，自动备份包含 |
 | `server.json` | Mac 版数据目录 | 全局 | `{ url, token }`，所连接的服务器和访问凭据 | 权限 0600；断开时删除；不进备份包 |
 
 ### 3.3 Electron / Docker 用户目录文件与非 JSON 文件

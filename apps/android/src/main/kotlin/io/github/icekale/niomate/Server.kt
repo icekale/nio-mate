@@ -75,7 +75,7 @@ fun connect(context: Context, address: String, password: String): Server {
             health = open("$url/health", Tailnet.proxy(context, url))
         }
         if (health.responseCode == 403) {
-            throw Refused("服务器没有设置访问密码，不能从手机连接。请先在服务器上设置 NIO_WEB_PASSWORD")
+            throw Refused("服务器还没有创建账户，不能从手机连接。请先用浏览器打开它创建")
         }
         // 打开外网访问时，连不上是由应用里的代理回答的
         val problem = if (health.responseCode == 502) Tailnet.problem(context) else ""
