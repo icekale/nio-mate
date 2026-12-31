@@ -622,6 +622,9 @@ html.embedded { color-scheme: light; }
 .place-list > li > .place-once { color: var(--blue); }
 .place-more { padding: 0 8px 12px; }
 .place-more > p { margin: 6px 0; }
+.station-beside { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; }
+.place-list > .picked .station-beside span { font-weight: 400; }
+.station-beside button { text-align: left; overflow-wrap: anywhere; }
 @container (max-width: 480px) { .places-explorer .parking-spot input[type="text"] { flex-basis: 100%; } }
 @container (min-width: 820px) {
   .places-explorer { grid-template: "map panel" 460px "spot panel" auto / minmax(0, 1fr) 360px; }

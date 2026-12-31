@@ -5,7 +5,7 @@ import { getJson } from "../lib/battery";
 import { fetchModelCode } from "../lib/car-plan";
 import { localFetch } from "../lib/local-api";
 import {
-  batteryKwh, kmText, minutesText, movedAway, OTHERS_KM, packOf, PACKS, planConsumption, searchKm, shownStations, STATION_KINDS, stationKey, usualConsumption, visitCounts,
+  batteryKwh, kmText, minutesText, movedAway, OTHERS_KM, packOf, PACKS, planConsumption, searchKm, shownStations, STATION_KINDS, stationKey, swapBeside, usualConsumption, visitCounts,
   type CarBattery, type FoundPlace, type MapPoint, type MapStation, type RoutePlan, type StationDetail, type StationKind,
 } from "../lib/station-map";
 import { fetchVehicleData } from "../lib/storage";
@@ -73,12 +73,13 @@ function PlaceSearch({ label, placeholder, chosen, onPick }: { label: string; pl
 }
 
 /** 点开的一座站：地址；换电站再读现在的电池 */
-function StationFacts({ id, swap, live, point, tags = [], hours }: { id: string; swap: boolean; /** 能不能读现在的电池 */ live: boolean; point: MapPoint; tags?: string[]; hours?: string | null }) {
+function StationFacts({ id, swap, live, point, tags = [], hours, beside }: { id: string; swap: boolean; /** 能不能读现在的电池 */ live: boolean; point: MapPoint; tags?: string[]; hours?: string | null; /** 旁边的换电站 */ beside?: { name: string; open: () => void } | null }) {
   const { data, error } = useLoaded(() => getJson<StationDetail>(`/api/station-map/detail?kind=${swap ? "swap" : "charge"}&id=${encodeURIComponent(id)}`, "detail"), id);
   return <div className="place-more">
     {(tags.length > 0 || hours) && <p className="stat-note">{[...tags, hours && `营业 ${hours}`].filter(Boolean).join(" · ")}</p>}
     {error ? <p className="stat-note" role="alert">{error}</p> : <p className="stat-note">{data ? data.address ?? "没有地址" : "正在读取…"}</p>}
     {swap && live && data?.number && <StationNow number={data.number} />}
+    {beside && <p className="station-beside"><span>旁边有换电站</span><button type="button" className="timeline-preset" onClick={beside.open}>{beside.name}</button></p>}
     <p><a className="btn" href={mapsUrl(point.lat, point.lng)} target="_blank" rel="noreferrer">在高德地图打开</a></p>
   </div>;
 }
@@ -180,6 +181,13 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
     setPicked(same ? null : station);
     if (!same && list) setAim({ points: [station] });
   };
+  /** 从充电站转到旁边的换电站；它被筛掉时先放开筛选 */
+  const goBeside = (swap: MapStation) => {
+    if (!kinds.has("swap")) toggle("swap");
+    if (swap.closed) setOpenOnly(false);
+    setPicked(swap);
+    setAim({ points: [swap] });
+  };
   const show = (index: number, list = plans) => { setChosen(index); setStop(-1); setAim({ points: list[index].line.map(([lat, lng]) => ({ lat, lng })) }); };
   const makePlan = async () => {
     if (!from || !to) return;
@@ -230,10 +238,12 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
         <ol className="place-list">
           {rows.map(station => {
             const open = station.id === picked?.id, visits = station.kind === "swap" ? base.visits.get(stationKey(station.name)) : undefined;
+            const swap = open && found ? swapBeside(station, found.stations) : null;
             return <li key={station.id} className={open ? "picked" : undefined}>
               <button type="button" aria-expanded={open} onClick={() => pick(station, true)}><span>{station.name}</span>
                 <small>{[STATION_KINDS[station.kind].label, kmText(station.km), visits && `去过 ${visits} 次`].filter(Boolean).join(" · ")}{station.closed && <b className="station-closed">{station.closed}</b>}</small></button>
-              {open && <StationFacts id={station.id} swap={station.kind === "swap"} live={live} point={station} tags={station.tags} hours={station.hours} />}
+              {open && <StationFacts id={station.id} swap={station.kind === "swap"} live={live} point={station} tags={station.tags} hours={station.hours}
+                beside={swap && { name: swap.name.replace(/\s*蔚来换电站$/, "") + (swap.closed ? `（${swap.closed}）` : ""), open: () => goBeside(swap) }} />}
             </li>;
           })}
           {found && !shown.length && <li className="stat-note">这个范围内没有，缩小地图后再查找一次。</li>}
