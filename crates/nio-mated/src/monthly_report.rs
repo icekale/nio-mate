@@ -265,6 +265,7 @@ pub(crate) async fn run(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<
     let mut progress: BTreeMap<String, Progress> = BTreeMap::new();
     while !cancel.load(Ordering::Relaxed) {
         let logins = Logins::of(&state);
+        let at_work = logins.as_ref().map(|logins| logins.job.clone());
         // One person has the same profile with every brand and gets one report.
         let mut people: Vec<SavedLogin> = Vec::new();
         let mut all = logins.map(|logins| logins.all).unwrap_or_default();
@@ -311,6 +312,7 @@ pub(crate) async fn run(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<
                 crate::workspace::triggers().want_change(0, Some(key));
             }
         }
+        drop(at_work);
         tokio::time::sleep(Duration::from_secs(60)).await;
     }
 }

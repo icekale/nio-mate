@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { RestorePage } from "./components/AutoBackupPanel";
+import { EarlierAccountsPage } from "./components/EarlierAccounts";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Workspace } from "./Workspace";
 import "../apps/web/access.js";
@@ -44,5 +45,6 @@ function Modules() {
 }
 
 document.documentElement.classList.add("embedded");
-createRoot(document.getElementById("root")!).render(new URLSearchParams(location.search).has("restore")
-  ? <ErrorBoundary><RestorePage /></ErrorBoundary> : <Modules />);
+const asked = new URLSearchParams(location.search);
+createRoot(document.getElementById("root")!).render(asked.has("restore") ? <ErrorBoundary><RestorePage /></ErrorBoundary>
+  : asked.has("earlier") ? <ErrorBoundary><EarlierAccountsPage /></ErrorBoundary> : <Modules />);

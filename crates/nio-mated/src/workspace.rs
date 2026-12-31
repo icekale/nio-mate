@@ -2,7 +2,7 @@ use crate::accounts::Switches;
 use nio_api::{
     StoreWorkspace, WorkspaceHandler, WorkspaceRequest, WorkspaceResponse, WorkspaceScope,
 };
-use nio_store::{place_names::PlaceName, Store};
+use nio_store::{earlier_accounts::EarlierAccount, place_names::PlaceName, Store};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::Future;
@@ -993,9 +993,7 @@ impl DaemonWorkspace {
             database["profile"].as_str()?,
             database["vehicleId"].as_str()?,
         );
-        // It becomes the name of a directory.
-        let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
-        if id.is_empty() || id == nio_core::DEFAULT_VEHICLE || !id.bytes().all(plain) {
+        if id == nio_core::DEFAULT_VEHICLE || !is_folder_name(id) {
             return None;
         }
         let cars = scope.all_cars();
@@ -2118,6 +2116,21 @@ fn gaode_address(body: &Value) -> Result<String, &'static str> {
     })
 }
 
+/// The id of a car becomes the name of a folder.
+fn is_folder_name(id: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+    !id.is_empty() && id.bytes().all(plain)
+}
+
+fn remove_folder(folder: &Path) -> Result<(), String> {
+    match std::fs::remove_dir_all(folder) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("文件夹没有删除：{err}"))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Asks NIO what a station the car has been to holds right now.
 async fn station_live(
     request: &WorkspaceRequest,
@@ -2156,6 +2169,44 @@ impl WorkspaceHandler for DaemonWorkspace {
         current: &BTreeSet<String>,
     ) -> Vec<nio_store::companions::Companion> {
         self.inner.companions(profiles, current)
+    }
+
+    fn earlier_accounts(
+        &self,
+        listed: &[(String, String)],
+        current: &BTreeSet<String>,
+    ) -> Result<Vec<EarlierAccount>, String> {
+        self.inner.earlier_accounts(listed, current)
+    }
+
+    /// The files first: the account stays in the list until everything else is gone.
+    fn delete_account(&self, account: &EarlierAccount) -> Result<(), String> {
+        let brands = account.shared.then(|| account.brands());
+        if crate::accounts::at_work(&account.profile, brands.as_ref()) {
+            return Err("刚才还在读取这个账号的数据，请过几分钟再删除".to_string());
+        }
+        let root = self.data_dir.parent().unwrap_or(&self.data_dir);
+        for profiles in [root.join("profiles"), self.data_dir.join("profiles")] {
+            let own = profiles.join(&account.profile);
+            if !account.shared {
+                remove_folder(&own)?;
+                continue;
+            }
+            for car in account.cars.iter().filter(|car| is_folder_name(&car.id)) {
+                remove_folder(&own.join(&car.id))?;
+            }
+            if account.brands().contains("onvo") {
+                let _ = std::fs::remove_file(own.join(crate::welfare::ONVO_FILE));
+            }
+        }
+        let queue = std::env::var("NIO_DESKTOP_NOTIFY_FILE").map(PathBuf::from);
+        let queue = queue.unwrap_or_else(|_| self.data_dir.join(nio_api::NOTICES_FILE));
+        let cars = account.cars.iter();
+        let cars: Vec<_> = cars
+            .map(|car| nio_auth::vehicle_key(&account.profile, &car.id))
+            .collect();
+        crate::vehicle_alerts::forget_notices(&queue, &cars)?;
+        self.inner.delete_account(account)
     }
 
     fn has_records(&self) -> bool {

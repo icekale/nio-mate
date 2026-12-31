@@ -98,6 +98,10 @@ impl TripAnswers {
         Ok(Self { conn })
     }
 
+    pub fn connection(&self) -> &Connection {
+        &self.conn
+    }
+
     /// Everything about one car for its backup, `None` when nothing is kept here.
     pub(crate) fn export(store: &Store, profile: &str, vehicle_id: &str) -> Result<Option<Value>> {
         let database = Path::new(store.conn.path().unwrap_or_default());

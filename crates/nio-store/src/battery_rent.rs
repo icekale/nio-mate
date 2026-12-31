@@ -13,7 +13,9 @@ use crate::{Result, Store, StoreError};
 
 /// One person has the same profile with NIO and ONVO, but each brand has bills of its own.
 /// ONVO's come first: for a day they were kept together with NIO's.
-const DOCUMENTS: [(&str, &str); 2] = [("onvo", "battery_rent_onvo"), ("nio", "battery_rent")];
+const DOCUMENTS: [(&str, &str); 2] = [("onvo", ONVO), ("nio", NIO)];
+pub(crate) const ONVO: &str = "battery_rent_onvo";
+pub(crate) const NIO: &str = "battery_rent";
 /// A bill appears a few days before its period ends; without one this long after, the rent is over.
 const LATE_DAYS: i64 = 5;
 

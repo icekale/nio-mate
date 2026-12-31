@@ -1009,10 +1009,12 @@ pub fn build_welfare_snapshot_from_responses(
 
 // ---------------------------------------------------------------- file persistence
 
+pub(crate) const ONVO_FILE: &str = "welfare-onvo.json";
+
 /// One person has the same directory with every brand, but each brand has tasks of its own.
 fn snapshot_file(brand: Brand) -> &'static str {
     match brand {
-        Brand::Onvo => "welfare-onvo.json",
+        Brand::Onvo => ONVO_FILE,
         _ => "welfare.json",
     }
 }
