@@ -1226,7 +1226,7 @@ fn active_session_uses_login_token_renews_once_and_scopes_snapshot() {
 
 /// One person has the same directory and switches with NIO and ONVO.
 #[test]
-fn onvo_tasks_are_only_read_and_kept_apart_from_those_of_nio() {
+fn onvo_benefits_are_only_read_with_the_switches_of_nio_and_kept_apart() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let _guard = rt.block_on(test_lock().lock());
     let f = ws_fixture("");
@@ -1255,12 +1255,13 @@ fn onvo_tasks_are_only_read_and_kept_apart_from_those_of_nio() {
         "/onvo/moat/2001251/n/a/csd-task/v2/finished/page" => {
             ok(json!({"has_more": false, "items": [task("试驾", 3)]}))
         }
+        "/onvo/moat/2001251/n/a/gameplay/v1/moc/arrange/detail" => ok(onvo_daily(false, 3)),
         other => panic!("{other}"),
     });
     rt.block_on(run_welfare_once_with(&job, &transport))
         .unwrap();
     let requests = transport.requests();
-    assert_eq!(requests.len(), 2);
+    assert_eq!(requests.len(), 3);
     assert!(requests.iter().all(|request| request.method == "GET"));
 
     let kept = std::fs::read_to_string(job.account_dir.join("welfare.json")).unwrap();
@@ -1283,7 +1284,134 @@ fn onvo_tasks_are_only_read_and_kept_apart_from_those_of_nio() {
     assert_eq!(onvo["tasks"].as_array().unwrap().len(), 2);
     assert_eq!(onvo["claimable"][0]["title"], "分享");
     assert_eq!(onvo["finished"][0]["finishedAt"], 1_756_000_000_000_i64);
+    let daily = json!({"done": false, "streak": 3, "cycle": 7, "left": 1});
+    assert_eq!(onvo["daily"], daily);
     assert_eq!(shown(session_login())["at"], 42);
+}
+
+fn onvo_daily(done: bool, days: i64) -> Value {
+    let card = json!({"id": "plan-1", "name": "每日抽奖 每日乐到", "remain_times": 1});
+    json!({
+        "checked_in": done,
+        "check_in_task_schedule": {"times": 7, "finished_times": days},
+        "cur_lottery": if done { Value::Null } else { card },
+    })
+}
+
+/// The answers of ONVO, which gives one card unless it refuses; `asked` holds what was sent to it.
+async fn onvo_day(root: &Path, now: i64, refuse: bool) -> (Value, Vec<HttpRequest>) {
+    let switches = [("NIO_ONVO_DAILY_AUTO", "1"), ("NIO_ONVO_AUTO_CLAIM", "1")];
+    let mut job = session_job(root, &switches, now);
+    job.login.as_mut().unwrap().brand = nio_auth::Brand::Onvo;
+    job.blackbox = Some(Arc::new(|_, _| {
+        Box::pin(async { Ok("made-up-box".into()) })
+    }));
+    let scratched = AtomicUsize::new(0);
+    let transport = MockTransport::new(move |request, _| {
+        let path = request.url.path().strip_prefix("/onvo/moat/2001251/n/a");
+        match path.unwrap() {
+            "/csd-task/v2/in_progress/page" => ok(json!([{
+                "id": "t1", "name": "分享海报", "award_name": "换电券", "step_status": 2,
+                "record_id": "r1", "record_status": 0,
+            }])),
+            "/csd-task/v2/finished/page" => ok(json!({"items": []})),
+            "/csd-task/v2/award/receive" => ok(json!({})),
+            "/gameplay/v1/moc/arrange/detail" => {
+                let done = scratched.load(Ordering::SeqCst) == 1;
+                ok(onvo_daily(done, i64::from(done)))
+            }
+            "/app/interact/mystery_box/open" if refuse => http_body(
+                200,
+                json!({"result_code": "risk", "message": "操作异常"}).to_string(),
+            ),
+            "/app/interact/mystery_box/open" => {
+                scratched.store(1, Ordering::SeqCst);
+                ok(json!({
+                    "prize_id": "p1", "show_name": "5幸运好礼积分", "prize_type": "credit",
+                    "mystery_box_id": "box-1",
+                }))
+            }
+            "/gameplay/v1/moc/daily_onvo/mystery_box/expose" => ok(Value::Null),
+            "/app/interact/mystery_box/receive" => ok(json!({"issue_status": 2})),
+            other => panic!("{other}"),
+        }
+    });
+    run_welfare_once_with(&job, &transport).await.unwrap();
+    let saved = read_json(&job.account_dir.join("welfare-onvo.json"))["snapshot"].take();
+    let mut asked = transport.requests();
+    asked.retain(|request| request.method == "POST");
+    (saved, asked)
+}
+
+#[test]
+fn the_onvo_card_of_the_day_is_scratched_once_and_a_refusal_ends_the_day() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let hour = 3_600_000;
+    let midnight = 1_800_028_800_000 - 8 * hour; // 2027-01-15 in Shanghai is 16:00 the day before
+    let midnight = midnight - (midnight + 8 * hour) % (24 * hour);
+    let bodies = |asked: &[HttpRequest]| -> Vec<Value> {
+        let body = |request: &HttpRequest| request.body.clone().unwrap();
+        let read = |text: String| serde_json::from_str(&text).unwrap();
+        asked.iter().map(body).map(read).collect()
+    };
+
+    let root = temp_root("onvo-card");
+    let (early, asked) = rt.block_on(onvo_day(&root, midnight + 8 * hour, false));
+    assert_eq!(early["daily"]["left"], 1);
+    assert_eq!(bodies(&asked), [json!({"completed_id": "r1"})]);
+    let (done, asked) = rt.block_on(onvo_day(&root, midnight + 10 * hour, false));
+    let card = json!({"mystery_box_id": "box-1"});
+    let open = json!({"plan_id": "plan-1", "display_tag": 1, "channel_source": "iOS"});
+    // What was claimed in the morning is not claimed again.
+    assert_eq!(bodies(&asked), [open, card.clone(), card]);
+    assert_eq!(asked[0].headers["Black-Box"], "made-up-box");
+    assert_eq!(done["daily"]["done"], true);
+    assert_eq!(done["auto"]["openedBoxes"][0]["prize"], "5幸运好礼积分");
+    assert_eq!(done["auto"]["openedBoxes"][0]["received"], true);
+
+    let root = temp_root("onvo-refused");
+    let (refused, _) = rt.block_on(onvo_day(&root, midnight + 10 * hour, true));
+    assert!(refused["error"].as_str().unwrap().contains("操作异常"));
+    let (_, asked) = rt.block_on(onvo_day(&root, midnight + 11 * hour, true));
+    assert!(asked.is_empty(), "{asked:?}");
+    let (_, asked) = rt.block_on(onvo_day(&root, midnight + 34 * hour, true));
+    assert_eq!(asked.len(), 1);
+}
+
+/// The first account keeps the settings of all; the ONVO account added later has its switches apart.
+#[test]
+fn the_switches_of_an_onvo_account_are_its_own() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let f = ws_fixture("NIO_CHECKIN_AUTO=1\n");
+    let mut login = session_login();
+    login.brand = nio_auth::Brand::Onvo;
+    login.profile = "profile-onvo".into();
+    let request = WorkspaceRequest {
+        method: "PUT".into(),
+        headers: vec![("x-account".into(), login.account_key())],
+        body: br#"{"NIO_ONVO_DAILY_AUTO":"1"}"#.to_vec(),
+        scope: Some(WorkspaceScope {
+            profile: login.profile.clone(),
+            settings: Some("profile-1".into()),
+            nio: Some("profile-1".into()),
+            login: Some(login),
+            ..Default::default()
+        }),
+        ..get_req("/api/config/vehicle")
+    };
+    let flags = nio_mated::workspace::triggers();
+    flags.welfare_pending.lock().unwrap().clear();
+    assert_eq!(rt.block_on(f.ws.serve(request)).status, 200);
+    let root = f.base.parent().unwrap();
+    let own = std::fs::read_to_string(root.join("profiles/profile-onvo/account.env")).unwrap();
+    assert!(own.contains("NIO_ONVO_DAILY_AUTO=1"), "{own}");
+    let shared = std::fs::read_to_string(root.join("config.env")).unwrap();
+    assert_eq!(shared, "NIO_CHECKIN_AUTO=1\n");
+    let woken = flags.welfare_pending.lock().unwrap().pop_front().unwrap();
+    assert_eq!(woken.account.as_deref(), Some("onvo:profile-onvo"));
+    flags.welfare.store(false, Ordering::SeqCst);
 }
 
 #[test]

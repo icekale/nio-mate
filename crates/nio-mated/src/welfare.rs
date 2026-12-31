@@ -27,7 +27,7 @@ pub const WELFARE_COLLECTION_ID: &str = "1843940587332317185";
 pub const WELFARE_BUSINESS_TYPE: &str = "5";
 pub const WELFARE_CENTER_RESOURCE_ID: &str = "5";
 const TASK_GATEWAY: &str = "/moat/10086";
-const ONVO_TASK_GATEWAY: &str = "/onvo/moat/2001251";
+pub(crate) const ONVO_TASK_GATEWAY: &str = "/onvo/moat/2001251";
 const MYSTERY_GATEWAY: &str = "/moat/2001244";
 const GROUP_GATEWAY: &str = "/moat/2001248";
 const MYSTERY_BOX_STATUS_ACTIVE: i64 = 1;
@@ -198,9 +198,26 @@ pub struct WelfareSnapshot {
     pub boxes: Vec<WelfareBox>,
     pub center: WelfareCenter,
     pub auto: WelfareAutoState,
+    /// Today's scratch card. Only ONVO has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daily: Option<OnvoDaily>,
     /// Tasks that are over. Only read for ONVO.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub finished: Vec<WelfareTask>,
+}
+
+/// ONVO's daily scratch card, which is also its daily check-in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnvoDaily {
+    pub done: bool,
+    /// Days in a row out of `cycle`, which give one more card.
+    pub streak: i64,
+    pub cycle: i64,
+    /// Cards that can still be scratched today.
+    pub left: i64,
+    #[serde(skip)]
+    pub(crate) plan: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -985,6 +1002,7 @@ pub fn build_welfare_snapshot_from_responses(
         boxes: boxes_by_plan.into_iter().map(|(_, b)| b).collect(),
         center,
         auto: WelfareAutoState::default(),
+        daily: None,
         finished: Vec::new(),
     }
 }
@@ -1074,6 +1092,7 @@ pub(crate) fn read_welfare_snapshot_of(account_dir: &Path, brand: Brand) -> Opti
     });
     if brand == Brand::Onvo {
         snapshot["finished"] = list("finished");
+        snapshot["daily"] = object.get("daily").cloned().unwrap_or_default();
     }
     Some(snapshot)
 }
@@ -1348,7 +1367,7 @@ pub(crate) async fn request_welfare<T: Transport>(
     Ok(raw)
 }
 
-async fn request_mystery<T: Transport>(
+pub(crate) async fn request_mystery<T: Transport>(
     transport: &T,
     job: &WelfareJob,
     gateway: &str,
@@ -1406,7 +1425,7 @@ async fn request_activity<T: Transport>(
     Ok(raw)
 }
 
-fn result_code(raw: &Value) -> String {
+pub(crate) fn result_code(raw: &Value) -> String {
     let map = raw.as_object();
     text(first_non_null(&[
         map.and_then(|m| m.get("result_code")),
@@ -1429,7 +1448,7 @@ fn result_message(raw: &Value, keys: &[&str], fallback: &str) -> String {
     }
 }
 
-fn mystery_message(raw: &Value, fallback: &str) -> String {
+pub(crate) fn mystery_message(raw: &Value, fallback: &str) -> String {
     result_message(
         raw,
         &["display_msg", "message", "debug_msg", "result_desc"],
@@ -2123,10 +2142,20 @@ async fn blackbox_for(job: &WelfareJob, plan_id: &str, attempt: i64) -> Result<S
         return Ok(manual.to_string());
     }
     let page = activity_page_url(plan_id, env_trim(&job.env, "NIO_MYSTERY_BOX_PAGE_URL"))?;
+    page_blackbox(job, &page, access_token(job)).await
+}
+
+/// The fingerprint that goes with a page. The desktop app opens the page for it, with the login if
+/// there is a `token`.
+pub(crate) async fn page_blackbox(
+    job: &WelfareJob,
+    page: &str,
+    token: Option<String>,
+) -> Result<String, String> {
     if let Some(socket) = env_trim(&job.env, "NIO_DESKTOP_FINGERPRINT_SOCKET") {
         let request = json!({
             "page": page,
-            "token": access_token(job),
+            "token": token,
         });
         return tokio::time::timeout(
             Duration::from_secs(90),
@@ -2137,7 +2166,7 @@ async fn blackbox_for(job: &WelfareJob, plan_id: &str, attempt: i64) -> Result<S
     }
     // 没有桌面端 WebView 时（Docker/无头环境）用本安装的设备画像在 Rust 内现算，
     // 不依赖浏览器，也不复用别人的设备模板。
-    crate::blackbox::fetch_mystery_box_blackbox(&job.data_dir, &page)
+    crate::blackbox::fetch_mystery_box_blackbox(&job.data_dir, page)
         .await
         .map_err(|err| format!("盲盒指纹生成失败：{err}"))
 }
@@ -2750,7 +2779,7 @@ pub async fn fetch_online_activity_ids<T: Transport>(
 
 // ---------------------------------------------------------------- notifications / fetch-log
 
-fn notify(job: &WelfareJob, title: &str, body: &str) {
+pub(crate) fn notify(job: &WelfareJob, title: &str, body: &str) {
     crate::checkin::notify_webhook(
         &job.env,
         &job.db_dir,

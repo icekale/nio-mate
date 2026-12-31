@@ -20,14 +20,15 @@ const TIMEOUT: Duration = Duration::from_secs(45);
 const RESULT_SCHEME: &str = "nio-mate";
 /// The same steps as the page's own `getBlackBox()`.
 const SCRIPT: &str = r#"(function () {
-  if (!/(^|\.)nio\.(com|cn)$/.test(location.hostname)) return;
+  var onvo = /(^|\.)onvo\.cn$/.test(location.hostname);
+  if (!onvo && !/(^|\.)nio\.(com|cn)$/.test(location.hostname)) return;
   function report(value) {
     location.href = 'nio-mate://fingerprint/?value=' + encodeURIComponent(value);
   }
   function run() {
     var host = 'https://palm.nio.com';
     window._fmOpt = {
-      partner: 'nio', appName: 'community-app-h5', fpHost: host,
+      partner: 'nio', appName: onvo ? 'alps-personalized-marketing-h5' : 'community-app-h5', fpHost: host,
       success: function (blackbox) { report(String(blackbox || '')); }
     };
     var script = document.createElement('script');
@@ -92,7 +93,7 @@ fn close(app: &AppHandle, label: &str) {
 
 fn is_nio_page(url: &Url) -> bool {
     let nio = |host: &str| {
-        ["nio.com", "nio.cn"].iter().any(|site| {
+        ["nio.com", "nio.cn", "onvo.cn"].iter().any(|site| {
             host.strip_suffix(site)
                 .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
         })
@@ -157,8 +158,10 @@ mod tests {
         let ok = |url: &str| is_nio_page(&url.parse().unwrap());
         assert!(ok("https://app.nio.com/x"));
         assert!(ok("https://nio.cn/"));
+        assert!(ok("https://app.onvo.cn/x"));
         assert!(!ok("http://app.nio.com/x"));
         assert!(!ok("https://evilnio.com/"));
+        assert!(!ok("https://evilonvo.cn/"));
         assert!(!ok("https://nio.com.evil.example/"));
     }
 }

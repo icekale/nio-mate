@@ -249,6 +249,8 @@ const VEHICLE_ENV_KEYS: &[&str] = &[
     "NIO_MYSTERY_BOX_BLACKBOX",
     "NIO_MYSTERY_BOX_APPVER",
     "NIO_MYSTERY_BOX_DEVICE_ID",
+    "NIO_ONVO_DAILY_AUTO",
+    "NIO_ONVO_AUTO_CLAIM",
     "NIO_CHECKIN_API_URL",
     "NIO_CHECKIN_ACCESS_TOKEN",
     "NIO_VEHICLE_STATUS_URL",
@@ -795,13 +797,25 @@ impl DaemonWorkspace {
     }
 
     /// The settings with the switches of the NIO account this request shows.
+    /// The profile whose switches a request is about: a named ONVO account's own, else the NIO
+    /// account's.
+    fn switch_owner(request: &WorkspaceRequest) -> Option<(nio_auth::Brand, &str)> {
+        let scope = request.scope.as_ref()?;
+        let mut names = request.headers.iter().map(|(name, _)| name);
+        let named = names.any(|name| name.eq_ignore_ascii_case("x-account"));
+        let brand = scope.login.as_ref().map(|login| login.brand);
+        Some(match brand.filter(|_| named) {
+            Some(nio_auth::Brand::Onvo) => (nio_auth::Brand::Onvo, scope.profile.as_str()),
+            _ => (nio_auth::Brand::Nio, scope.nio_profile()),
+        })
+    }
+
     fn switches_for(&self, request: &WorkspaceRequest) -> Switches {
         let shared = self.env_file_for(request);
         let profiles = self.data_dir.parent().map(|root| root.join("profiles"));
-        match (&request.scope, profiles) {
-            (Some(scope), Some(profiles)) => {
-                let (settings, profile) = (scope.settings_profile(), scope.nio_profile());
-                Switches::new(shared, &profiles, settings, profile)
+        match (&request.scope, Self::switch_owner(request), profiles) {
+            (Some(scope), Some((_, profile)), Some(profiles)) => {
+                Switches::new(shared, &profiles, scope.settings_profile(), profile)
             }
             _ => Switches { shared, own: None },
         }
@@ -942,8 +956,9 @@ impl DaemonWorkspace {
             triggers().want_change(0, login.map(|login| login.account_key()));
         }
         if path == "/config/vehicle" {
-            let scope = request.scope.as_ref();
-            crate::welfare::wake_welfare(scope.map(|scope| scope.nio_profile().to_string()));
+            let owner = Self::switch_owner(request);
+            let account = owner.map(|(brand, profile)| crate::welfare::run_id(brand, profile));
+            crate::welfare::wake_welfare(account);
         }
         Some(json_response(200, json!({"ok": true, "updated": updated})))
     }

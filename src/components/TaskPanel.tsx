@@ -5,6 +5,7 @@ import { fetchAnalyticsSummary, fetchCheckinHistory, type AnalyticsSummary, type
 import { fetchWelfareSnapshot, refreshWelfareSnapshot, type WelfareSnapshot } from "../lib/welfare";
 import { fmtLogTime, fmtTime } from "../lib/vehicle";
 import { CheckinCalendar } from "./CheckinCalendar";
+import { OnvoDaily } from "./OnvoDaily";
 import type { WelfareMedal } from "../lib/welfare";
 
 const CENTER_STATE_LABELS: Record<string, string> = {
@@ -35,10 +36,10 @@ const TASKS: TaskDef[] = [
   { slot: "welfare", title: "福利任务", hint: "签到日历、积分任务与可领奖励" },
   { slot: "stock_watch", title: "库存提醒", hint: "关注车型与库存变化" },
 ];
-/** 乐道没有签到和库存提醒，福利任务只读取 */
+/** 乐道的签到就是每日刮卡，没有库存提醒 */
 const ONVO_TASKS: TaskDef[] = [
   ...TASKS.slice(0, 2),
-  { slot: "welfare", title: "福利任务", hint: "进行中的任务与可领奖励" },
+  { slot: "welfare", title: "乐道福利", hint: "每日刮卡、福利任务与可领奖励" },
 ];
 
 function duration(sec: number | null): string {
@@ -129,7 +130,7 @@ export function TaskPanel({ onvo = false, onOpenLog }: { onvo?: boolean; onOpenL
           <dl className="task-meta">
             <div><dt>下次执行</dt><dd>{schedule?.nextAt ? fmtLogTime(schedule.nextAt) : "—"}</dd></div>
             <div><dt>执行间隔</dt><dd>{duration(schedule?.intervalSec ?? null)}</dd></div>
-            <div><dt>计划说明</dt><dd>{(onvo && task.slot === "welfare" ? "只读取，不领取" : schedule?.detail) || "未安排"}</dd></div>
+            <div><dt>计划说明</dt><dd>{(onvo && task.slot === "welfare" ? "每 30 分钟读取一次" : schedule?.detail) || "未安排"}</dd></div>
           </dl>
           <footer className={`task-last ${recent?.level === "error" ? "error" : recent?.level === "success" ? "success" : ""}`}>
             <span>最近状态</span>
@@ -139,13 +140,14 @@ export function TaskPanel({ onvo = false, onOpenLog }: { onvo?: boolean; onOpenL
       })}
     </div>
 
+    {onvo && <OnvoDaily welfare={welfare} />}
     <section className="task-welfare" aria-label="福利中心">
       <header className="task-welfare-head">
         <div>
           <h3>福利中心</h3>
           <p className="muted">
             {welfare?.at ? `最近检查 ${fmtTime(welfare.at)}` : onvo ? "登录后自动读取" : "登录后自动检查签到、积分任务与可领奖励"}
-            {onvo && "。领取任务、领奖和抽奖请在乐道 APP 里操作"}
+            {onvo && "。领取任务和做任务请在乐道 APP 里操作"}
           </p>
         </div>
         {checkin && <span className={`task-welfare-badge${checkin.checkedIn ? " done" : ""}`}>
@@ -205,7 +207,7 @@ export function TaskPanel({ onvo = false, onOpenLog }: { onvo?: boolean; onOpenL
           </li>)}
         </ul>
       </div> : null}
-      {welfare?.auto.openedBoxes.length ? <div className="task-welfare-block">
+      {!onvo && welfare?.auto.openedBoxes.length ? <div className="task-welfare-block">
         <h4>最近开出的奖品</h4>
         <ul className="task-welfare-list">
           {welfare.auto.openedBoxes.slice(-5).reverse().map((box, index) => <li key={`${box.planId}-${box.at}-${index}`}>
