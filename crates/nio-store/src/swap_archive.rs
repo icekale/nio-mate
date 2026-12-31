@@ -35,6 +35,14 @@ pub struct Swap {
     pub reading: Option<SwapReading>,
 }
 
+/// Of a [`Swap`], what it cost.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SwapCost {
+    pub cost: Option<f64>,
+    pub saved: Option<f64>,
+    pub benefit: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SwapStation {
@@ -227,6 +235,17 @@ impl Store {
             odometer_km,
             charge_price,
         })
+    }
+
+    /// Oldest first, like the swaps of the archive.
+    pub fn swap_costs(&self, profile: &str, vehicle_id: &str) -> Result<Vec<SwapCost>> {
+        let swaps = self.swap_archive(profile, vehicle_id)?.swaps;
+        let cost = |swap: Swap| SwapCost {
+            cost: swap.cost,
+            saved: swap.saved,
+            benefit: swap.benefit,
+        };
+        Ok(swaps.into_iter().map(cost).collect())
     }
 
     fn saved_stations(&self, profile: &str, vehicle_id: &str) -> Result<Vec<SavedStation>> {

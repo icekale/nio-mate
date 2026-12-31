@@ -6,10 +6,11 @@ import { getJson } from "../lib/battery";
 import { gcj02ToWgs84 } from "../lib/gcj02";
 import { localFetch } from "../lib/local-api";
 import { MAP_TILES, mapPoint } from "../lib/map-tiles";
-import { batteryStays, costOf, freeSwaps, gapText, isLocated, longTrips, swapBill, swapBills, usualGap, type LocatedStation, type Swap, type SwapArchive, type SwapStation } from "../lib/swap-archive";
+import { batteryStays, costOf, gapText, isLocated, longTrips, swapBill, swapBills, swapCosts, usualGap, type LocatedStation, type Swap, type SwapArchive, type SwapStation } from "../lib/swap-archive";
 import { shanghaiToday } from "../lib/usage";
 import { useLoaded } from "./SimpleCharts";
 import { StationNow } from "./StationNow";
+import { SwapCosts } from "./SwapCosts";
 import { SwapPerk } from "./SwapPerk";
 
 const SHOWN = 12;
@@ -102,8 +103,7 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
   const target = stations.find(station => station.name === placing);
   const gap = usualGap(swaps);
   const bills = swapBills(swaps, chargePrice);
-  const free = freeSwaps(swaps);
-  const unpriced = swaps.filter(swap => swap.cost === null).length;
+  const costs = swapCosts(swaps);
 
   const place = async (station: string, point: { lat: number; lng: number } | null) => {
     setBusy(true);
@@ -124,13 +124,14 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
     <dl className="stat-tiles">
       <div><dt>换电</dt><dd>{swaps.length} 次</dd><dd className="stat-note">{dayName(swaps[0].startAt)}起</dd></div>
       <div><dt>去过的站</dt><dd>{stations.length} 座</dd></div>
-      <div><dt>总花费</dt><dd>{money(costOf(swaps))}</dd>{unpriced > 0 && <dd className="stat-note">另有 {unpriced} 次没有费用记录</dd>}</div>
-      {free && <div><dt>免费换电</dt><dd>{free.count} 次</dd>
-        <dd className="stat-note">{[free.saved > 0 ? `省了 ${money(free.saved)}` : "", free.unpriced > 0 ? `${free.unpriced} 次订单里没有原价` : ""].filter(Boolean).join("，")}</dd></div>}
+      {!costs.saved && <div><dt>总花费</dt><dd>{money(costs.paid)}</dd>
+        <dd className="stat-note">{[costs.free > 0 ? `${costs.free} 次免费，订单里没有原价` : "", costs.unknown > 0 ? `另有 ${costs.unknown} 次没有费用记录` : ""].filter(Boolean).join("，")}</dd></div>}
       <div><dt>通常间隔</dt><dd>{gap === null ? "—" : gapText(gap)}</dd><dd className="stat-note">不含长途途中的换电</dd></div>
       {bills && <div><dt>平均每度</dt><dd>{price(bills.perKwh)}</dd>
         <dd className="stat-note">{bills.extra === null ? `${bills.count} 次共 ${number(bills.kwh, 0)} 度` : `${bills.count} 次，比充电${bills.extra < 0 ? "少" : "多"}花 ${money(Math.abs(bills.extra))}`}</dd></div>}
     </dl>
+
+    <SwapCosts costs={costs} stamp={data} />
 
     {perk}
 

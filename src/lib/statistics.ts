@@ -178,7 +178,7 @@ export async function fetchStatistics(): Promise<VehicleEntry[]> {
   return nameVehicles(body.vehicles ?? []);
 }
 
-export function nameVehicles(vehicles: Array<Omit<VehicleEntry, "name"> & { name: string | null }>): VehicleEntry[] {
+export function nameVehicles<T extends { name: string | null }>(vehicles: T[]): Array<T & { name: string }> {
   const names = vehicles.map(vehicle => vehicle.name?.trim() || "其他车辆");
   return vehicles.map((vehicle, i) => {
     const same = names.filter(name => name === names[i]).length > 1;
