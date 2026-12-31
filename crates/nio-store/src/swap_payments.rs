@@ -3,7 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use nio_core::{DAY_MS, DEFAULT_VEHICLE};
+use nio_core::{EnergyKind, EnergySessionRecord, DAY_MS, DEFAULT_VEHICLE};
+use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -33,6 +34,27 @@ pub(crate) struct PaymentLookup {
     pub(crate) payment: Option<SwapPayment>,
     tries: u32,
     at: i64,
+}
+
+/// Of a swap that cost less than its full price.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SwapDiscount {
+    /// The full price.
+    pub price: f64,
+    /// What covered the rest, in NIO's words. The order list does not name the benefit it marks.
+    pub covered_by: Option<String>,
+    /// Whether that was a benefit of the owner.
+    pub benefit: bool,
+}
+
+/// A session for the pages. Its costs are what was paid; the full price is only there to be shown.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PricedSession {
+    #[serde(flatten)]
+    pub session: EnergySessionRecord,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub discount: Option<SwapDiscount>,
 }
 
 /// By order number.
@@ -168,6 +190,39 @@ impl Store {
             }
         }
         Ok(())
+    }
+
+    /// Adds the full price to the swaps of which a benefit or a coupon covered some.
+    pub fn with_prices(
+        &self,
+        profile: &str,
+        sessions: Vec<EnergySessionRecord>,
+    ) -> Result<Vec<PricedSession>> {
+        let payments = self.swap_payments(profile)?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT json FROM orders WHERE profile = ?1 AND order_no = ?2")?;
+        let mut discount = |session: &EnergySessionRecord| -> Result<Option<SwapDiscount>> {
+            let swap = session.kind == EnergyKind::Swap;
+            let Some(number) = session.order_no.as_ref().filter(|_| swap) else {
+                return Ok(None);
+            };
+            let order: Option<String> = stmt
+                .query_row(params![profile, number], |row| row.get(0))
+                .optional()?;
+            let order = order.and_then(|order| serde_json::from_str(&order).ok());
+            let covered = order.and_then(|order| swap_cover(&order, &payments));
+            Ok(covered.map(|(price, covered_by, benefit)| SwapDiscount {
+                price,
+                covered_by,
+                benefit,
+            }))
+        };
+        let priced = sessions.into_iter().map(|session| {
+            let discount = discount(&session)?;
+            Ok(PricedSession { session, discount })
+        });
+        priced.collect()
     }
 
     /// The benefit that pays for the swaps of a car now, apart from the one the list marks. A swap

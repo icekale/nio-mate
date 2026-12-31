@@ -24,6 +24,7 @@ import {
   resolveRoute,
   saveInApp,
   sessionRows,
+  swapPrice,
   toCsv,
   toGpx,
   updateChanges,
@@ -847,7 +848,7 @@ async function renderEnergyPage(ctx, info, reset) {
       make('div', { class: 'panel-head' },
         make('div', {},
           make('h2', { id: 'energy-sessions-heading', text: '补能记录' }),
-          make('p', { class: 'panel-sub', text: '充电和换电均为独立类型；换电不会并入充电记录。' }))),
+          make('p', { class: 'panel-sub', text: '充电和换电均为独立类型；换电不会并入充电记录。用权益或优惠抵扣的换电显示原价，总费用只算实付。' }))),
       filterForm,
       make('div', { class: 'energy-layout' },
         make('div', { class: 'energy-list-column' },
@@ -921,8 +922,10 @@ async function renderEnergyPage(ctx, info, reset) {
       + (session.durationMin !== null && session.durationMin !== undefined
         ? ' · ' + formatDurationMin(session.durationMin) : '');
     const summaryLine = formatSocPair(session.startSoc, session.endSoc) + ' · ' + formatKwh(session.energyKwh);
+    const full = swapPrice(session, session.cost);
     const side = make('span', { class: 'record-side' },
-      make('strong', { class: 'record-cost', text: formatCost(session.cost) }));
+      make('strong', { class: 'record-cost', text: formatCost(full ? full.price : session.cost) }),
+      full && make('span', { class: 'record-meta', text: full.kind + '抵扣，实付 ' + formatCost(session.cost) }));
     const button = make('button', {
       type: 'button', class: 'record-row session-row', 'aria-pressed': String(selected),
       dataset: { id: session.id },
@@ -1158,10 +1161,13 @@ async function renderEnergyPage(ctx, info, reset) {
       kvEntries.splice(8, 0, ['换电订单号', session.orderNo || '尚未匹配订单']);
     }
 
+    const order = swapPrice(session, session.orderCost);
     const costGrid = make('div', { class: 'cost-grid' },
       make('div', { class: 'cost-cell' },
         make('span', { class: 'cost-label', text: '订单费用' }),
-        make('strong', { text: formatCost(session.orderCost) })),
+        make('strong', { text: formatCost(order ? order.price : session.orderCost) }),
+        order && make('span', { class: 'cost-label', text: order.name + '抵扣 ' + formatCost(order.saved) }),
+        order && make('span', { class: 'cost-label', text: '实付 ' + formatCost(session.orderCost) })),
       make('div', { class: 'cost-cell' },
         make('span', { class: 'cost-label', text: '围栏费用' }),
         make('strong', { text: formatCost(session.geofenceCost) })),

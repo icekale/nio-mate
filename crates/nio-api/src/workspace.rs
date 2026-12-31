@@ -930,10 +930,15 @@ impl StoreWorkspace {
                 ..Default::default()
             };
             let (first, count) = (offset as usize, limit as usize);
-            return match store.list_energy_history(profile, vehicle, &query, count, first) {
-                Ok(result) => json_response(
+            let result = store.list_energy_history(profile, vehicle, &query, count, first);
+            let result = result.and_then(|list| {
+                let sessions = store.with_prices(profile, list.sessions)?;
+                Ok((sessions, list.total))
+            });
+            return match result {
+                Ok((sessions, total)) => json_response(
                     200,
-                    json!({"ok": true, "sessions": result.sessions, "total": result.total, "limit": limit, "offset": offset}),
+                    json!({"ok": true, "sessions": sessions, "total": total, "limit": limit, "offset": offset}),
                 ),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
@@ -975,10 +980,18 @@ impl StoreWorkspace {
                 };
                 let now = now_ms();
                 let _ = store.ensure_energy_backfilled(profile, vehicle, now);
-                return match store.get_energy_session(profile, vehicle, &id) {
-                    Ok(Some(detail)) => json_response(
+                let detail = store.get_energy_session(profile, vehicle, &id);
+                let detail = detail.and_then(|detail| {
+                    let Some(detail) = detail else {
+                        return Ok(None);
+                    };
+                    let session = store.with_prices(profile, vec![detail.session])?.pop();
+                    Ok(session.map(|session| (session, detail.samples)))
+                });
+                return match detail {
+                    Ok(Some((session, samples))) => json_response(
                         200,
-                        json!({"ok": true, "session": detail.session, "samples": detail.samples}),
+                        json!({"ok": true, "session": session, "samples": samples}),
                     ),
                     Ok(None) => not_found(),
                     Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
