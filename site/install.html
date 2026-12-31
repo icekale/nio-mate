@@ -75,7 +75,7 @@
     <p class="muted">适合群晖、绿联、飞牛等带 Docker 应用的 NAS，不用命令行。</p>
     <ol>
       <li>打开 NAS 的 Docker 应用，新建一个「项目」，有的系统叫 Compose。</li>
-      <li>粘贴下面的配置，把访问密码换成你自己的。访问密码由你自己定，打开网页时要输入，和蔚来密码无关。里面不要用 $ 和引号。</li>
+      <li>粘贴下面的配置，把访问密码换成你自己的。访问密码由你自己定，打开网页时要输入，和蔚来密码无关。里面不要用 $ 和引号。也可以删掉 <code>environment</code> 那两行，第一次打开时再创建。</li>
       <li>启动后，用浏览器打开 <code>http://NAS 的 IP:17861</code>。</li>
     </ol>
     <div class="code"><pre id="compose" tabindex="0" aria-label="Compose 配置">services:
@@ -120,10 +120,10 @@ volumes:
   -e NIO_WEB_PASSWORD='换成你的访问密码' \
   -v nio-mate-data:/data -v nio-mate-keys:/keys \
   ghcr.io/icekale/nio-mate:latest</pre><button type="button" data-copy="cmd-lan">复制命令</button></div>
-      <p class="after">运行后，在手机或其他电脑上打开 <code>http://这台机器的 IP:17861</code>。</p>
+      <p class="after">运行后，在手机或其他电脑上打开 <code>http://这台机器的 IP:17861</code>。也可以去掉设访问密码的那一行，第一次打开时再创建。</p>
     </div>
     <div id="docker-local">
-      <p>不用设访问密码，但别的设备打不开。</p>
+      <p>第一次打开时可以跳过创建账户，但别的设备打不开。</p>
       <div class="code"><pre id="cmd-local" tabindex="0" aria-label="只在本机访问的安装命令">docker run -d --name nio-mate --init --restart unless-stopped \
   --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m \
   --cap-drop=ALL --security-opt no-new-privileges:true \
@@ -140,7 +140,7 @@ volumes:
     <ol>
       <li>在 Unraid 终端运行下面的命令，准备数据目录和模板。</li>
       <li>打开 Docker 页面，点 Add Container，模板选 <code>nio-mate</code>。</li>
-      <li>填访问密码，点 Apply。</li>
+      <li>填访问密码，点 Apply。也可以留空，第一次打开时再创建。</li>
       <li>用浏览器打开 <code>http://Unraid 的 IP:17861</code>。</li>
     </ol>
     <div class="code"><pre id="cmd-unraid" tabindex="0" aria-label="Unraid 准备命令">cd /mnt/user/appdata
@@ -180,7 +180,7 @@ curl -fL --create-dirs \
   </div>
   <div class="card way">
     <h3>下载和安装</h3>
-    <p class="muted">要安卓 10 或更高版本，64 位。先装好 Docker 版，并设了访问密码。</p>
+    <p class="muted">要安卓 10 或更高版本，64 位。先装好 Docker 版，并创建账户或设了访问密码。</p>
     <ol>
       <li>用手机浏览器打开<a href="https://github.com/icekale/nio-mate/releases/latest">发布页</a>，下载名字以 <code>android.apk</code> 结尾的文件。</li>
       <li>点开安装。系统询问时，允许浏览器安装应用。它不在应用商店里，有的手机还会再提醒一次。</li>
@@ -223,13 +223,13 @@ adb install -r build/outputs/apk/release/nio-mate-android-release.apk</pre><butt
 docker rm -f nio-mate</pre><button type="button" data-copy="cmd-update">复制命令</button></div>
   </div>
   <p class="tip">不要删除 <code>/data</code> 和 <code>/keys</code> 对应的卷或目录。前一个存记录，后一个存解开登录信息的密钥。</p>
-  <p class="after">记录可以在「设置 → 同步与设置 → 本地文件 → 备份与恢复」里导出。备份不含登录信息。</p>
+  <p class="after">建议在「设置 → 同步与设置 → 自动备份」里打开每日备份，存到另一块硬盘、NAS 目录或 WebDAV，换机器后在登录页就能恢复，见<a href="guide.html#backup">备份与恢复</a>。</p>
 </section>
 
 <section id="help">
   <h2>遇到问题</h2>
   <div class="tiles">
-    <a class="card" href="faq.html#e403"><strong>打开网页显示 403</strong><span>没有设访问密码，或反向代理没有传对地址。</span></a>
+    <a class="card" href="faq.html#e403"><strong>打开网页显示 403</strong><span>还没有创建账户，或反向代理没有传对地址。</span></a>
     <a class="card" href="faq.html#pull"><strong>镜像拉不下来</strong><span>从发布页下载镜像文件，再导入。</span></a>
     <a class="card" href="faq.html#forgot"><strong>忘了访问密码</strong><span>换一个密码重新创建容器，记录不受影响。</span></a>
     <a class="card" href="faq.html#perm"><strong>数据目录没有权限</strong><span>用目录代替数据卷时才会遇到。</span></a>
