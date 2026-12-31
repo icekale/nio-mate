@@ -104,6 +104,36 @@ async fn the_report_comes_once_on_the_first_after_the_orders_and_reaches_every_c
 }
 
 #[tokio::test]
+async fn the_report_waits_until_it_is_known_what_the_swaps_cost() {
+    let root = temp("payments");
+    let job = job(&root, &[]);
+    let store = Store::open_data_dir(&root).unwrap();
+    let swap = serde_json::json!({
+        "orderType": "pe_shaman_change", "orderNo": "1", "vehicleId": "a", "priceCash": "127.89",
+        "createTime": MARCH / 1000 - 3600, "orderStatus": "100", "orderStatusName": "已完成",
+    });
+    store.record_orders_to_db("p", &[swap], MARCH).unwrap();
+    let mut progress = Progress::default();
+    let mut at = async |now: i64| {
+        assert!(!tick(&job, i64::MAX, &mut progress, now).await);
+        notices(&root).len()
+    };
+    let nine = MARCH + 9 * HOUR;
+    assert_eq!(at(MARCH - 20 * 24 * HOUR).await, 0);
+    assert_eq!(at(nine).await, 0);
+    let payment = nio_store::swap_payments::SwapPayment {
+        price: 127.89,
+        paid: 0.0,
+        benefit: Some("免费换电权益".into()),
+    };
+    store
+        .save_payment("p", "a", "1", Some(payment), nine)
+        .unwrap();
+    assert_eq!(at(nine + MINUTE).await, 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn the_quiet_hours_put_off_the_report_and_its_retries() {
     let root = temp("quiet");
     let (url, requests) = webhook();

@@ -127,7 +127,7 @@ fn free_swaps_for_life_are_known_from_what_was_paid() {
     assert_eq!(perk(), ("全年异地加电".to_string(), Some(11), 1));
 
     assert_eq!(
-        store.unread_payments("p", "a", now).unwrap(),
+        store.unread_payments("p", "a", true, now).unwrap(),
         ["4", "3", "2"]
     );
     let pay = |number: &str, price: f64, paid: f64, benefit: Option<&str>| {
@@ -142,13 +142,20 @@ fn free_swaps_for_life_are_known_from_what_was_paid() {
             .unwrap();
     };
     pay("2", 120.86, 0.0, Some("终身免费换电权益"));
-    pay("4", 90.0, 90.0, None);
+    // With a coupon.
+    pay("4", 90.0, 50.0, None);
     store.save_payment("p", "a", "3", None, now).unwrap();
     store.sync_swap_orders_from_db("p", "a", now).unwrap();
     // One without an answer is asked for again the next day.
-    assert!(store.unread_payments("p", "a", now + 1).unwrap().is_empty());
+    assert!(store
+        .unread_payments("p", "a", true, now + 1)
+        .unwrap()
+        .is_empty());
     let tomorrow = now + DAY * 1000;
-    assert_eq!(store.unread_payments("p", "a", tomorrow).unwrap(), ["3"]);
+    assert_eq!(
+        store.unread_payments("p", "a", true, tomorrow).unwrap(),
+        ["3"]
+    );
 
     let swaps = store.swap_archive("p", "a").unwrap().swaps;
     let seen: Vec<_> = swaps.iter().map(|s| (s.cost, s.saved)).collect();
@@ -160,19 +167,21 @@ fn free_swaps_for_life_are_known_from_what_was_paid() {
             free(60.0),
             free(120.86),
             paid(131.35),
-            paid(90.0),
+            paid(50.0),
             paid(0.0)
         ]
     );
     assert_eq!(perk(), ("终身免费换电权益".to_string(), None, 2));
     let bills = store.vehicle_statistics("p", "a", now).unwrap().bills;
     let spent: f64 = bills.iter().filter_map(|bill| bill.cost).sum();
-    assert!((spent - 221.35).abs() < 0.001, "{spent}");
+    assert!((spent - 181.35).abs() < 0.001, "{spent}");
 
     let mut shown = orders.clone();
     store.add_payments("p", "a", &mut shown).unwrap();
     let paid = json!({"paid": 0.0, "benefit": "终身免费换电权益"});
     assert_eq!(shown[1]["payment"], paid);
-    assert_eq!((&shown[2], &shown[3]), (&orders[2], &orders[3]));
+    let paid = json!({"paid": 50.0, "benefit": null});
+    assert_eq!(shown[3]["payment"], paid);
+    assert_eq!(shown[2], orders[2]);
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -71,7 +71,7 @@ fn highway_only(swaps: &[Swap]) -> bool {
         let name = swap.station.as_deref().unwrap_or_default();
         name.contains("服务区") || name.contains("停车区")
     };
-    let mut free = swaps.iter().filter(|swap| counted(swap)).peekable();
+    let mut free = swaps.iter().filter(|swap| swap.saved.is_some()).peekable();
     let mut paid = swaps.iter().filter(|swap| {
         swap.station.is_some() && swap.saved.is_none() && swap.cost.is_some_and(|cost| cost > 0.0)
     });

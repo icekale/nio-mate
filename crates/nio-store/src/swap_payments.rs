@@ -69,17 +69,24 @@ impl Store {
     }
 
     /// Orders of finished swaps with a price, of which it is not known what was paid. Newest first.
+    /// `nameless` adds the orders that name no car.
     pub fn unread_payments(
         &self,
         profile: &str,
         vehicle_id: &str,
+        nameless: bool,
         now: i64,
     ) -> Result<Vec<String>> {
+        let owner = if nameless {
+            vehicle_id
+        } else {
+            nio_core::DEFAULT_VEHICLE
+        };
         let saved = self.swap_payments(profile, vehicle_id)?;
         let mut orders = self.load_profile_orders(profile)?;
         orders.retain(|order| {
             is_eligible_swap_order(order)
-                && order_vehicle(order, vehicle_id) == Some(vehicle_id)
+                && order_vehicle(order, owner) == Some(vehicle_id)
                 && !marked_free(order)
                 && parse_order_cost(order).is_some_and(|price| price > 0.0)
         });
@@ -87,6 +94,7 @@ impl Store {
         let due =
             |lookup: &PaymentLookup| lookup.payment.is_none() && now - lookup.at >= LOOK_AGAIN_MS;
         Ok(numbers
+            .filter(|number| number.bytes().all(|b| b.is_ascii_digit()))
             .filter(|number| saved.get(*number).is_none_or(due))
             .map(str::to_string)
             .collect())
