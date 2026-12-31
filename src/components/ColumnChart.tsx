@@ -3,14 +3,16 @@ import { axisTicks } from "../lib/statistics";
 
 const number = (value: number) => value.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
 
-export interface Series { name: string; tone: "charge" | "swap" | "drive" | "battery"; values: number[] }
+export interface Series { name: string; tone: "charge" | "swap" | "drive" | "battery" | "parking"; values: number[] }
 
 /** 堆叠的柱状图。`ticks` 是横轴上的短标签，不给就用 `labels`；`before` 是画在旁边的上一期，null 表示那时没有记录 */
-export function ColumnChart({ title, labels, ticks: shown, series, before, format, detail, children }: {
+export function ColumnChart({ title, labels, ticks: shown, series, before, format, detail, onPick, children }: {
   title: string; labels: string[]; ticks?: string[]; series: Series[]; format: (value: number) => string;
   before?: { name: string; values: Array<number | null> };
   /** 提示里附加的说明 */
   detail?: (index: number) => string;
+  /** 给出时柱子可以点 */
+  onPick?: (index: number) => void;
   children?: ReactNode;
 }) {
   const totals = labels.map((_, i) => series.reduce((sum, item) => sum + item.values[i], 0));
@@ -39,7 +41,9 @@ export function ColumnChart({ title, labels, ticks: shown, series, before, forma
           const parts = series.map(item => `${item.name} ${format(item.values[i])}`);
           // 柱子很细时，提示从半边展开，不会超出卡片
           const side = labels.length > 12 ? i < labels.length / 2 ? " from-left" : " from-right" : "";
-          return <div key={label} className={"stat-column" + side} tabIndex={0} role="img"
+          return <div key={label} className={"stat-column" + side + (onPick ? " pick" : "")} tabIndex={0} role={onPick ? "button" : "img"}
+            onClick={onPick && (() => onPick(i))}
+            onKeyDown={onPick && (event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onPick(i); } })}
             aria-label={`${label}：${[...parts, ...(then === null ? [] : [`${past!.name} ${format(then)}`]), ...(extra ? [extra] : [])].join("，")}`}>
             <div className={past ? "stat-pair" : undefined}>
               {past && <div className="stat-stack">{then !== null && then > 0 && <i className="tone-before" style={{ height: share(then) }} />}</div>}

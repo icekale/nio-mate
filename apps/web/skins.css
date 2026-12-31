@@ -126,6 +126,8 @@
 :root:is([data-skin=onvo], [data-skin=firefly]) .statistics { --stat-charge: var(--k-charge); --stat-swap: var(--k-swap); }
 :root[data-skin=onvo] .statistics { --stat-battery: #a07f2a; }
 :root[data-skin=firefly] .statistics { --stat-service: #0f8b8d; }
+/* 时间线上充电紧挨着开车，两套皮肤的主色和充电色太接近，换成青绿 */
+:root:is([data-skin=onvo], [data-skin=firefly]) .record-timeline { --stat-charge: #12a594; }
 
 /* ---------- 两套都有的造型 ---------- */
 :is([data-skin=onvo], [data-skin=firefly]) :is(.btn, .workspace .btn, .primary, .mac-primary, .server-connection .btn, .hero-action) { border-radius: 99px; }

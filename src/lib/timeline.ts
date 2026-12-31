@@ -1,5 +1,4 @@
 import { localFetch } from "./local-api";
-import { dayLabel, localDayKey } from "./date-utils";
 
 export type TimelineKind = "drive" | "charge" | "swap" | "parked";
 export type TimelineFilter = "all" | TimelineKind;
@@ -303,43 +302,6 @@ export function minutesBetween(startAt: number, endAt: number | null): number | 
   return Math.round((endAt - startAt) / 60_000);
 }
 
-export function filterTimeline(
-  items: TimelineItem[],
-  kind: TimelineFilter,
-  fromDay: string,
-  toDay: string,
-): TimelineItem[] {
-  let from = fromDay;
-  let to = toDay;
-  if (from && to && from > to) [from, to] = [to, from];
-  return items.filter((item) => {
-    if (kind !== "all" && item.kind !== kind) return false;
-    const day = localDayKey(item.startAt);
-    if (from && day < from) return false;
-    if (to && day > to) return false;
-    return true;
-  });
-}
-
-export interface TimelineDayGroup {
-  day: string;
-  label: string;
-  items: TimelineItem[];
-}
-
-export function groupTimelineByDay(items: TimelineItem[]): TimelineDayGroup[] {
-  const groups = new Map<string, TimelineItem[]>();
-  for (const item of items) {
-    const day = localDayKey(item.startAt);
-    const list = groups.get(day);
-    if (list) list.push(item);
-    else groups.set(day, [item]);
-  }
-  return [...groups.entries()]
-    .sort(([a], [b]) => b.localeCompare(a))
-    .map(([day, list]) => ({ day, label: dayLabel(day), items: list }));
-}
-
 export function kindLabel(kind: TimelineKind): string {
   switch (kind) {
     case "drive":
@@ -356,6 +318,7 @@ export function kindLabel(kind: TimelineKind): string {
 export function fmtDurationFromMin(min: number | null): string {
   if (min == null || !Number.isFinite(min) || min < 0) return "—";
   if (min < 1) return "不足 1 分钟";
+  if (min >= 48 * 60) return `${(min / 1440).toFixed(1)} 天`;
   const hours = Math.floor(min / 60);
   const minutes = Math.round(min % 60);
   if (hours === 0) return `${minutes} 分钟`;
