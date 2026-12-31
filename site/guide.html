@@ -54,7 +54,7 @@
   <div><h2>行程和地点</h2><p><a href="#drives">行程记录</a><a href="#map">行程地图和时间线</a><a href="#places">地点与足迹</a><a href="#fence">地理围栏</a><a href="#journeys">旅途</a></p></div>
   <div><h2>补能和电池</h2><p><a href="#swaps">换电档案</a><a href="#charge">充电记录</a><a href="#battery">电池与续航</a><a href="#orders">服务订单</a></p></div>
   <div><h2>统计和花费</h2><p><a href="#overview">统计总览</a><a href="#trends">历史趋势</a><a href="#badges">成就与海报</a></p></div>
-  <div><h2>提醒、福利和接入</h2><p><a href="#alerts">提醒和月报</a><a href="#rewards">签到和福利</a><a href="#ha">Home Assistant</a><a href="#accounts">几个账号一起登录</a><a href="#visitors">访客和权限</a><a href="#skin">三家配色</a><a href="#android">安卓应用</a><a href="#server">Mac 显示 NAS 上的记录</a><a href="#backup">备份与恢复</a></p></div>
+  <div><h2>提醒、福利和接入</h2><p><a href="#alerts">提醒和月报</a><a href="#rewards">签到和福利</a><a href="#ha">Home Assistant</a><a href="#accounts">几个账号一起登录</a><a href="#former">老伙伴</a><a href="#visitors">家庭成员和权限</a><a href="#skin">三家配色</a><a href="#android">安卓应用</a><a href="#server">Mac 显示 NAS 上的记录</a><a href="#backup">备份与恢复</a></p></div>
 </section>
 
 <section id="car" data-group="看车况">
@@ -87,16 +87,16 @@
   <h2>行程和地点</h2>
   <article class="card item pic" id="drives">
     <div><h3>行程记录</h3><p class="path">行程 → 行程记录</p><p>行驶中每分钟读一次，开完自动成为一次行程。</p>
-    <ul class="plain-list"><li>点开看路线、车速、功率和海拔，路线按快慢上色</li><li>用过 NOP+ 的行程显示开了多少公里，路线可以切换成按辅助驾驶上色</li><li>安装以前约三年的行程也会补回，同样有路线</li><li>按地名、备注、里程、车速和电耗找行程，列出合计</li><li>同一条路线的每一次可以互相比较</li><li>可以按地点自动分类，也可以批量分类</li><li>可以导出 CSV 和 GPX</li></ul></div>
+    <ul class="plain-list"><li>点开看路线、车速、功率和海拔，路线按快慢上色</li><li>用过 NOP+ 的行程显示开了多少公里，路线可以切换成按辅助驾驶上色</li><li>安装以前约三年的行程也会补回，同样有路线</li><li>按地名、备注、里程、车速和电耗找行程，列出合计</li><li>同一条路线的每一次可以互相比较</li><li>可以按地点自动分类，也可以批量分类</li><li>在蔚来 APP 里合并过的行程标「合集」，里程按每一天分开算</li><li>可以导出 CSV 和 GPX</li></ul></div>
     <img data-shot="$-map.webp" src="img/nio-map.webp" width="1168" height="1305" loading="lazy" alt="行程详情：里程、用时、耗电和按速度上色的路线">
   </article>
   <article class="card item" id="map">
     <div><h3>行程地图和时间线</h3><p class="path">行程 → 行程地图、记录时间线</p><p>所有行程画在一张地图上，或按时间顺序排成一列。</p>
-    <ul class="plain-list"><li>地图上标出充电和换电的地点，可以只看近 30 天或今年</li><li>时间线把驾驶、充电、换电和停车排在一起，以前的也有</li></ul></div>
+    <ul class="plain-list"><li>地图上标出充电和换电的地点，可以只看近 30 天或今年</li><li>时间线把驾驶、充电、换电和停车排在一起，以前的也有</li><li>每天有一句话的汇总，下面画出这一天什么时候开车、补能、停着</li></ul></div>
   </article>
   <article class="card item" id="places">
     <div><h3>地点与足迹</h3><p class="path">行程 → 地点与足迹</p><p>常去哪里、停多久、停着时每天掉多少电。</p>
-    <ul class="plain-list"><li>常去地点可以按次数、停留、最近或掉电排序</li><li>常走的路线自动归到一起</li><li>去过的每个城市，第一次和最近一次是哪天到的</li><li>停好车后可以记下车位，写几个字或拍张照片</li></ul></div>
+    <ul class="plain-list"><li>常去地点可以按次数、停留、最近或掉电排序</li><li>点地图上的地点或路线，列表显示它的详情，反过来也一样</li><li>常走的路线自动归到一起</li><li>去过的每个城市，第一次和最近一次是哪天到的</li><li>停好车后可以记下车位，写几个字或拍张照片</li></ul></div>
   </article>
   <article class="card item" id="fence">
     <div><h3>地理围栏</h3><p class="path">行程 → 地理围栏</p><p>在地图上圈出家、公司等地点，告诉它这里的价格。</p>
@@ -104,7 +104,7 @@
   </article>
   <article class="card item" id="journeys">
     <div><h3>旅途</h3><p class="path">行程 → 旅途</p><p>把一次出远门的行程和补能收在一起。</p>
-    <ul class="plain-list"><li>离家过夜且超过 150 公里的出行，会自动列出来</li><li>也可以自己选日期新建</li><li>整段路的电耗，以及行驶、补能和停车各占多少时间</li></ul></div>
+    <ul class="plain-list"><li>离家过夜且超过 150 公里的出行会自动列出来，名称、途经城市、里程和补能都填好</li><li>可以改名称、日期，写备注，也可以自己选日期新建</li><li>整段路的电耗，以及行驶、补能和停车各占多少时间</li></ul></div>
   </article>
 </section>
 
@@ -112,7 +112,7 @@
   <h2>补能和电池</h2>
   <article class="card item" id="swaps">
     <div><h3>换电档案</h3><p class="path">补能 → 换电档案</p><p>每次换电补了多少度，每度多少钱。</p>
-    <ul class="plain-list"><li>免费换电用了几次、还剩几次、哪天到期，省下多少钱</li><li>花费按实付算，用权益、加电补贴或优惠券抵掉的不算在内</li><li>去过的换电站标在地图上，点开能看现在有几块可用电池</li><li>每块电池用了多久、跑了多少公里、每百公里几度</li><li>以前的换电也会补上，最早到 2023 年 12 月</li></ul></div>
+    <ul class="plain-list"><li>免费换电用了几次、还剩几次、哪天到期，省下多少钱</li><li>花费按实付算，用权益、加电补贴或优惠券抵掉的不算在内，原价也会列出</li><li>去过的换电站标在地图上，点开能看现在有几块可用电池</li><li>每块电池用了多久、跑了多少公里、每百公里几度</li><li>以前的换电也会补上，最早到 2023 年 12 月</li></ul></div>
   </article>
   <article class="card item" id="charge">
     <div><h3>充电记录</h3><p class="path">补能 → 能源</p><p>每次充电的度数、花费和功率曲线。</p>
@@ -152,19 +152,23 @@
   </article>
   <article class="card item" id="rewards" data-words="盲盒 积分">
     <div><h3>签到和福利</h3><p class="path">福利 → 积分签到、自动任务、库存提醒</p><p>查看签到日历、积分和可以领的奖励。</p>
-    <ul class="plain-list"><li>每日签到在北京时间 9 点运行。Mac 版默认自动签到，Docker 版默认只查询</li><li>自动补签、领奖和开盲盒默认关闭</li><li>打开后会用你的账号向蔚来提交，请自己判断要不要开</li><li>换电券和驾享券的库存提醒，要另外填写登录信息</li><li>乐道账号只显示福利任务，领取和领奖要在乐道 APP 里操作</li></ul></div>
+    <ul class="plain-list"><li>每日签到在北京时间 9 点运行。Mac 版默认自动签到，Docker 版默认只查询</li><li>自动补签、领奖和开盲盒默认关闭</li><li>打开后会用你的账号向蔚来提交，请自己判断要不要开</li><li>换电券和驾享券的库存提醒，要另外填写登录信息</li><li>乐道账号显示福利任务和「每日乐到」刮卡，可以打开自动刮卡和自动领取，默认关闭，还在测试</li></ul></div>
   </article>
   <article class="card item" id="ha" data-words="智能家居 mqtt 自动化">
     <div><h3>Home Assistant</h3><p class="path">设置 → 同步与设置 → MQTT</p><p>通过 MQTT 接入后，自动出现电量、门窗、充电和位置等实体。</p>
     <ul class="plain-list"><li>要有自己的 MQTT 服务器，默认关闭</li><li>发布的内容包含车辆位置，请管好服务器的访问权限</li></ul></div>
   </article>
-  <article class="card item" id="accounts" data-words="家人 乐道 萤火虫 品牌 添加账号">
+  <article class="card item" id="accounts" data-words="家人 乐道 萤火虫 品牌 添加账号 退出 解除绑定">
     <div><h3>几个账号一起登录</h3><p class="path">设置 → 我的账号</p><p>蔚来、乐道、萤火虫和家人的账号可以同时登录，所有的车放在一个列表里。</p>
-    <ul class="plain-list"><li>每辆车用自己账号的登录读取，同时记录</li><li>一个账号登录失效，不影响其他账号的车</li><li>签到和领奖的开关按账号分开，新加的账号默认全关</li><li>每台设备自己记住在看哪辆车，互不影响。网页版的账号在右上角</li></ul></div>
+    <ul class="plain-list"><li>每辆车用自己账号的登录读取，同时记录</li><li>一个账号登录失效，不影响其他账号的车，它的车和记录也照常能看，只是停止更新</li><li>不想再读取的账号可以解除绑定，车和记录照常查看。重新登录同一个账号会接着记录</li><li>签到和领奖的开关按账号分开，新加的账号默认全关</li><li>每台设备自己记住在看哪辆车，互不影响。网页版的账号在右上角</li></ul></div>
   </article>
-  <article class="card item" id="visitors" data-words="家人 朋友 分享 密码">
-    <div><h3>访客和权限</h3><p class="path">设置 → 访客</p><p>给家人或朋友单独的密码，分别设置能看哪些车、能做什么。</p>
-    <ul class="plain-list"><li>分四级：只看车况、查看全部、可操作、管理员</li><li>只看车况的人看不到位置、行程和花费</li><li>提醒也按权限分，只收到自己能看的车</li><li>Docker 版设了访问密码才有这一页</li></ul></div>
+  <article class="card item" id="former" data-words="卖车 换车 旧车 卖掉">
+    <div><h3>老伙伴</h3><p class="path">设置 → 我的账号</p><p>车卖掉或换掉以后，以前的记录照常查看。</p>
+    <ul class="plain-list"><li>行程、路线、旅途、补能、统计和年度回顾都在，不再读取车况</li><li>可以改名字，也可以隐藏，记录能单独导出</li><li>车离开账号后蔚来不再提供它的行程，要在换车前装好并导入完</li></ul></div>
+  </article>
+  <article class="card item" id="visitors" data-words="家人 朋友 访客 分享 密码 账户">
+    <div><h3>家庭成员和权限</h3><p class="path">设置 → 家庭成员</p><p>给家人或朋友单独的密码，分别设置能看哪些车、能做什么。</p>
+    <ul class="plain-list"><li>分四级：只看车况、查看全部、可操作、管理员</li><li>只看车况的人看不到位置、行程和花费</li><li>提醒也按权限分，只收到自己能看的车</li><li>自己的名字和密码也在这里改</li><li>Docker 版创建账户或设了访问密码后才有这一页</li></ul></div>
   </article>
   <article class="card item" id="skin" data-words="皮肤 颜色 主题 乐道 萤火虫">
     <div><h3>三家配色</h3><p class="path">设置 → 同步与设置 → 外观与照片</p><p>默认跟着正在看的车的品牌，也可以自己选。</p>
@@ -179,12 +183,12 @@
     <ul class="plain-list"><li>点「在局域网里查找」，或自己填看板地址，再填访问密码</li><li>连上后这台 Mac 不再重复读取蔚来，提醒也来自服务器</li><li>断开后恢复使用 Mac 自己的记录</li></ul></div>
   </article>
   <article class="card item" id="backup">
-    <div><h3>备份与恢复</h3><p class="path">设置 → 同步与设置 → 本地文件</p><p>把一辆车的记录导出成一个文件。</p>
-    <ul class="plain-list"><li>包括车况、订单、行程、充电、围栏与电价、旅途和车位</li><li>不含登录信息和车辆照片</li><li>恢复时，备份之后新增的行程和充电会保留</li></ul></div>
+    <div><h3>备份与恢复</h3><p class="path">设置 → 同步与设置 → 自动备份、本地文件</p><p>每天自动备份全部数据，也可以把一辆车的记录导出成一个文件。</p>
+    <ul class="plain-list"><li>自动备份加密后存到另一块硬盘、NAS 目录或 WebDAV，各保留最近 30 份，默认关闭</li><li>换机器或重装后，在登录页选「从自动备份恢复」，登录、记录和设置都会回来</li><li>备份密码要自己记好，忘了就打不开</li><li>单辆车导出的文件不含登录信息和车辆照片，恢复时会保留备份之后新增的行程和充电</li></ul></div>
   </article>
 </section>
 
-<p class="after">上面按 v2.9.1 写，截图使用演示数据。能看到哪些数据，取决于车型和账号权限。</p>
+<p class="after">上面按 v2.10.0 写，截图使用演示数据。能看到哪些数据，取决于车型和账号权限。</p>
 <p class="turn"><a href="install.html">上一页：安装</a><a href="faq.html">下一页：常见问题</a></p>
 </main>
 </div>

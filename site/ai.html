@@ -101,7 +101,7 @@
       <p>手机和其他电脑也要看（装在 NAS 上一般选这个），改两处：</p>
       <ul class="plain-list">
         <li>端口改成 <code>-p 17861:17861</code></li>
-        <li>加上 <code>-e NIO_WEB_PASSWORD='访问密码'</code>。没有设置密码时，用局域网地址打开会显示 403。</li>
+        <li>加上 <code>-e NIO_WEB_PASSWORD='访问密码'</code>。也可以不加，全新安装后用局域网地址第一次打开时，在页面里创建账户和密码。端口会暴露到公网的机器一定要加。</li>
       </ul>
       <p>其他情况：</p>
       <ul class="plain-list">

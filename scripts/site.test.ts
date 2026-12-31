@@ -124,8 +124,6 @@ test("功能说明里的入口和应用的菜单一致", () => {
   for (const [group, list] of paths) {
     if (!list) continue; // 只有 Mac 才有的，不在菜单里
     const pagesIn = navGroups.find(({ label }) => label === group)?.pages.map(page => pageLabels[page]) ?? [];
-    // 主页写的是已经发布的 v2.9.1，那时叫「访客」。发新版改了主页后删掉
-    const now = (page: string) => page === "访客" ? "家庭成员" : page;
-    for (const page of list.split("、")) assert.ok(pagesIn.includes(now(page)), `${group} → ${page}`);
+    for (const page of list.split("、")) assert.ok(pagesIn.includes(page), `${group} → ${page}`);
   }
 });
