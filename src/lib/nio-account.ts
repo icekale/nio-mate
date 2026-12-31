@@ -13,10 +13,14 @@ export interface NioCar {
   paused?: boolean;
   /** 登录已失效，只能查看以前的记录 */
   expired?: boolean;
+  /** 主人解除了绑定，这时 expired 也是 true */
+  unbound?: boolean;
 }
 
 export interface AccountStatus {
   loggedIn: boolean;
+  /** 正在看的车，账号已解除绑定 */
+  unbound?: boolean;
   expiresAt: number | null;
   lastRenewedAt: number | null;
   message: string;
@@ -68,7 +72,8 @@ export interface AccountBridge {
   refresh(account?: string): Promise<AccountStatus>;
   vehicles(): Promise<AccountStatus>;
   select(id: string): Promise<AccountStatus>;
-  logout(account?: string): Promise<AccountStatus>;
+  /** 解除绑定，记录照常查看；forget 是从列表移除，记录不再显示 */
+  logout(account?: string, forget?: boolean): Promise<AccountStatus>;
   /** 名字留空就显示品牌 */
   rename(account: string, name: string): Promise<AccountStatus>;
   /** 原生登录：发送短信验证码 */

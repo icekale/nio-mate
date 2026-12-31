@@ -1,7 +1,9 @@
-//! Settings when several accounts are signed in: one `config.env` for all of them, and the switches
-//! that act in the name of an account apart for each.
+//! The settings belong to the owner of this installation and not to an account of a car brand, so
+//! there is one file for all of them. Only the switches that act in the name of an account are kept
+//! apart for each.
 
 use crate::workspace::{env_text, parse_env_file};
+use crate::DaemonConfig;
 use nio_api::AppState;
 use nio_auth::SavedLogin;
 use serde_json::{Map, Value};
@@ -35,20 +37,85 @@ pub(crate) fn is_account_key(key: &str) -> bool {
     ACCOUNT_KEYS.contains(&key)
 }
 
-/// Where one account keeps its switches. The account whose `config.env` all share has them there.
+/// The settings of the owner. The Mac app says where it has them.
+pub(crate) fn settings_file(data_dir: &Path) -> PathBuf {
+    fixed_file().unwrap_or_else(|| data_dir.join("settings.env"))
+}
+
+pub(crate) fn fixed_file() -> Option<PathBuf> {
+    let file = std::env::var("NIO_ENV_FILE").ok()?;
+    (!file.trim().is_empty()).then(|| PathBuf::from(file))
+}
+
+fn switches_file(profiles: &Path, profile: &str) -> PathBuf {
+    profiles.join(profile).join("account.env")
+}
+
+/// Earlier versions kept the settings with the account that was added first (`first`), in its
+/// `config.env`. Takes them over once and gives that account its switches. The old file stays, for
+/// whoever goes back to an earlier version.
+pub(crate) fn adopt_settings(config: &DaemonConfig, first: Option<&str>) -> Result<(), String> {
+    let file = settings_file(&config.data_dir);
+    if fixed_file().is_some() || file.exists() {
+        return Ok(());
+    }
+    let profiles = config.data_dir.join("profiles");
+    let first = match first {
+        Some(first) => first.to_string(),
+        // Everybody was signed out: the settings used last.
+        None => {
+            let found = std::fs::read_dir(&profiles).into_iter().flatten().flatten();
+            let found = found.filter_map(|entry| {
+                let changed = std::fs::metadata(entry.path().join("config.env")).ok()?;
+                Some((
+                    changed.modified().ok()?,
+                    entry.file_name().into_string().ok()?,
+                ))
+            });
+            match found.max() {
+                Some((_, profile)) => profile,
+                None => return Ok(()),
+            }
+        }
+    };
+    let old = match std::fs::read(profiles.join(&first).join("config.env")) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        old => old.map_err(|err| format!("读不出原来的设置：{err}"))?,
+    };
+    let failed = |err: nio_auth::AuthError| format!("设置没有搬到新的位置：{err}");
+    // Without a login the token in the settings is the account, and its switches stay with it.
+    let of_account = |line: &&[u8]| {
+        let line = String::from_utf8_lossy(line);
+        let key = line.split('=').next().unwrap_or("").trim();
+        first != config.profile && is_account_key(key)
+    };
+    let lines = old.split_inclusive(|byte| *byte == b'\n');
+    let (switches, shared): (Vec<_>, Vec<_>) = lines.partition(of_account);
+    if first != config.profile {
+        // In full, because one from the time when it was not the first account says nothing.
+        let own = switches_file(&profiles, &first);
+        nio_auth::write_private_atomic(&own, &switches.concat()).map_err(failed)?;
+    }
+    // Last, because with it the move is done.
+    nio_auth::write_private_atomic(&file, &shared.concat()).map_err(failed)
+}
+
+/// The switches of one account.
 #[derive(Debug, Clone)]
 pub(crate) struct Switches {
     pub shared: PathBuf,
-    /// `None`: they are in the shared file.
+    /// `None` without an account.
     pub own: Option<PathBuf>,
+    /// Switches in the environment, and those the Mac app starts with, are for the first account.
+    pub first: bool,
 }
 
 impl Switches {
-    pub fn new(shared: PathBuf, profiles: &Path, settings: &str, profile: &str) -> Self {
-        let own = profiles.join(profile).join("account.env");
+    pub fn new(shared: PathBuf, profiles: &Path, first: &str, profile: &str) -> Self {
         Self {
             shared,
-            own: (settings != profile).then_some(own),
+            own: Some(switches_file(profiles, profile)),
+            first: first == profile,
         }
     }
 
@@ -56,7 +123,7 @@ impl Switches {
     pub fn saved(&self) -> Map<String, Value> {
         let mut all = parse_env_file(&env_text(&self.shared));
         if let Some(own) = &self.own {
-            all.retain(|key, _| !is_account_key(key));
+            all.retain(|key, _| self.first || !is_account_key(key));
             let own = parse_env_file(&env_text(own));
             all.extend(own.into_iter().filter(|(key, _)| is_account_key(key)));
         }
@@ -67,7 +134,7 @@ impl Switches {
     pub fn env(&self) -> BTreeMap<String, String> {
         let mut env = crate::change::job_env(&self.shared);
         if let Some(own) = &self.own {
-            env.retain(|key, _| !is_account_key(key));
+            env.retain(|key, _| self.first || !is_account_key(key));
             let own = crate::vehicle_alerts::read_env_file(own);
             env.extend(own.into_iter().filter(|(key, _)| is_account_key(key)));
         }
@@ -93,12 +160,13 @@ impl Switches {
     }
 }
 
-/// The logins that work, the profile whose settings they share, and the car read first.
+/// The logins that work, and the car read first.
 #[derive(Debug, Clone)]
 pub(crate) struct Logins {
     pub all: Vec<SavedLogin>,
     pub shown: SavedLogin,
-    pub settings: String,
+    /// The profile of the account that was added first, see [`Switches`].
+    pub first: String,
 }
 
 impl Logins {
@@ -106,10 +174,10 @@ impl Logins {
     pub fn of(state: &AppState) -> Option<Self> {
         let core = state.core.lock().unwrap();
         let shown = core.session.first_working()?;
-        let settings = core.session.settings_profile();
+        let first = core.session.settings_profile();
         Some(Self {
             all: core.session.active_logins(),
-            settings: settings.unwrap_or(&shown.profile).to_string(),
+            first: first.unwrap_or(&shown.profile).to_string(),
             shown,
         })
     }
@@ -134,7 +202,7 @@ impl Logins {
     }
 }
 
-/// The profile whose settings apply right now.
+/// The profile of the account that was added first.
 pub(crate) fn settings_profile(state: &AppState, fallback: &str) -> String {
     let core = state.core.lock().unwrap();
     let profile = core.session.settings_profile();

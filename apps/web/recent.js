@@ -154,7 +154,8 @@ async function load() {
   draw();
 }
 
-/** 换车、有新采样、从别的页面回来或过了一分钟就重新读取；不在首页时不读 */
+let result;
+/** 换车、有新采样、登录状态变了、从别的页面回来或过了一分钟就重新读取；不在首页时不读 */
 export function renderRecent(session = shown) {
   shown = session;
   if (!session?.verification?.reading) return;
@@ -164,6 +165,8 @@ export function renderRecent(session = shown) {
     data = {};
     loadedAt = 0;
   }
+  if (result !== session.result) loadedAt = 0;
+  result = session.result;
   draw();
   if (sample === session.verification.at && Date.now() - loadedAt < 60_000) return;
   sample = session.verification.at;

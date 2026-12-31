@@ -941,16 +941,10 @@ pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
         let account = {
             let core = state.core.lock().unwrap();
             let active = core.session.has_active_account();
-            let profile = core.session.settings_profile().filter(|_| active);
-            profile.map(|profile| (profile.to_string(), core.session.cars_read()))
+            active.then(|| core.session.cars_read())
         };
-        let settings = account.as_ref().and_then(|(profile, _)| {
-            let fixed = std::env::var("NIO_ENV_FILE")
-                .ok()
-                .filter(|file| !file.trim().is_empty());
-            let file = fixed.map(PathBuf::from);
-            let file =
-                file.unwrap_or_else(|| data_dir.join("profiles").join(profile).join("config.env"));
+        let settings = account.as_ref().and_then(|_| {
+            let file = crate::accounts::settings_file(&data_dir);
             let saved = parse_env_file(&env_text(&file));
             Settings::from_lookup(|key| {
                 let value = saved.get(key).and_then(Value::as_str).map(str::to_string);
@@ -975,7 +969,7 @@ pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
             link = settings.map(|settings| connect(settings, &data_dir));
             continue;
         }
-        let (Some(link), Some((_, cars))) = (&link, account) else {
+        let (Some(link), Some(cars)) = (&link, account) else {
             continue;
         };
         let settings = &link.settings;

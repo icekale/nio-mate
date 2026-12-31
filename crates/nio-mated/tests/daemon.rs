@@ -653,5 +653,23 @@ async fn a_second_login_is_added_and_starts_without_automatic_check_ins() {
     assert_eq!(shown(&first), [json!("0"), json!("600")]);
     let second = call("GET", "/api/config", config_of(1), "").await;
     assert_eq!(shown(&second), [json!("1"), json!("600")]);
+
+    // Unbound and signed in again it is the same account, and its records go on.
+    let body = call("POST", "/api/logout", config_of(1), "").await;
+    assert_eq!(body["accounts"][1]["unbound"], true);
+    call("POST", "/api/login/native", vec![], input).await;
+    let mut body = Value::Null;
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        body = call("GET", "/api/session", vec![], "").await;
+        if body["phase"] == "idle" {
+            break;
+        }
+    }
+    let again = body["accounts"].as_array().unwrap();
+    assert_eq!((again.len(), &again[1]["unbound"]), (2, &json!(false)));
+    assert_eq!(again[1]["key"], accounts[1]["key"]);
+    let second = call("GET", "/api/config", config_of(1), "").await;
+    assert_eq!(shown(&second), [json!("1"), json!("600")]);
     std::fs::remove_dir_all(root).unwrap();
 }

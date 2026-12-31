@@ -6,7 +6,6 @@ use crate::fetch::env_file_path;
 use crate::persist::current_timestamp;
 use crate::vehicle_alerts::{enqueue_desktop_notification, DispatchOptions};
 use crate::DaemonConfig;
-use nio_api::AppState;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -169,10 +168,9 @@ pub fn tell(data_dir: &Path, options: &DispatchOptions, now: i64) {
     crate::push::post(&options.push, &options.rules, None, message, now, || ());
 }
 
-pub async fn run(config: DaemonConfig, state: Arc<AppState>, client: Option<Arc<Client>>) {
+pub async fn run(config: DaemonConfig, client: Option<Arc<Client>>) {
     loop {
-        let profile = crate::accounts::settings_profile(&state, &config.profile);
-        let env_file = env_file_path(&config, &profile);
+        let env_file = env_file_path(&config);
         let env = crate::change::job_env(&env_file);
         let mut options = DispatchOptions::from_lookup(|key| env.get(key).cloned());
         let notices = config.data_dir.join("data").join(nio_api::NOTICES_FILE);

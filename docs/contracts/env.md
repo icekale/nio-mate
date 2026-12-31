@@ -4,7 +4,7 @@
 
 ## 1. 配置文件与优先级
 
-- 桌面端：数据目录下的 `config.env`。Docker：`/data/profiles/<账号>/config.env`。`NIO_ENV_FILE` 可指定固定路径。
+- 桌面端：数据目录下的 `config.env`。Docker：`/data/settings.env`，各账号的签到、领奖开关在 `/data/profiles/<账号>/account.env`。`NIO_ENV_FILE` 可指定固定路径。
 - 文件中的值优先于进程环境变量。每次任务运行时重新读取，保存后无需重启。
 - 格式为 `KEY=VALUE`，忽略空行和 `#` 注释。含空白、`#`、引号、逗号或以 `{` 开头的值会加双引号，并转义 `"` 和 `\`。
 - 布尔开关仅 `1` 表示开启，另有说明的除外。轮询间隔不小于 15 秒，无效值使用默认值。
@@ -147,7 +147,7 @@
 
 | 变量 | 敏感 | 默认 | 说明 | 读取位置 |
 | --- | --- | --- | --- | --- |
-| `NIO_ENV_FILE` | 否 | — | 配置文件路径覆盖；getEnvFilePath 返回 NIO_ENV_FILE ?? path.join(path.resolve(process.cwd()), "deploy", ".env")。Docker 设为 /app/deploy/.env，Electron 设为 userData/config.env。 | crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/lib.rs<br>src-tauri/src/supervisor.rs |
+| `NIO_ENV_FILE` | 否 | — | 配置文件路径覆盖；没有设置时是 <NIO_DATA_DIR>/settings.env。桌面壳设为数据目录下的 config.env。 | crates/nio-mated/src/accounts.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_DATA_DIR` | 否 | — | 数据根目录；缺省 path.join(NIO_PROJECT_ROOT ?? cwd, "data")；有登录会话时子目录切到 <父目录>/profiles/<profile>/<vehicleId\|account>。 | crates/nio-mated/src/lib.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-store/src/lib.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_KEYS_DIR` | 否 | `/keys` | Docker 会话密钥目录，读取 session.key 解密 /data/session.enc。 | crates/nio-mated/src/lib.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_APP_MODE` | 否 | — | desktop \| docker \| 未设置；由桌面壳写入。Docker 中存在加密会话时按 docker 处理。 | crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/supervisor.rs |

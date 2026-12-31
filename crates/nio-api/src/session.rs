@@ -177,7 +177,7 @@ impl SessionCore {
         }
     }
 
-    /// The profile whose `config.env` holds the settings that all accounts share.
+    /// The profile of the account that was added first, see `nio_auth::SavedAccounts`.
     pub fn settings_profile(&self) -> Option<&str> {
         let first = self.accounts.first();
         self.settings
@@ -227,7 +227,15 @@ impl SessionCore {
         self.persist(Some(account)).is_ok()
     }
 
-    /// Forgets one login; the others stay signed in.
+    /// Stops reading an account whose records stay. Signing in again goes on with them.
+    pub fn unbind(&mut self, key: &str, now: i64) -> Result<(), String> {
+        let mut account = self.account_by_key(key).cloned().ok_or("没有这个账号")?;
+        account.unbind(now);
+        self.persist(Some(account))
+    }
+
+    /// Takes one account off the list, with its cars. The records stay on the disk and come back
+    /// when it signs in again.
     pub fn remove(&mut self, key: &str) -> Result<(), String> {
         let mut accounts = self.accounts.clone();
         accounts.retain(|account| account.login.account_key() != key);
@@ -379,8 +387,20 @@ impl SessionCore {
 
     /// The ids of the cars that are no longer read, because their login has ended.
     pub fn cars_ended(&self) -> BTreeSet<String> {
+        self.car_ids(|account| account.expired())
+    }
+
+    /// Those of [`Self::cars_ended`] whose account the owner has unbound.
+    pub fn cars_unbound(&self) -> BTreeSet<String> {
+        self.car_ids(|account| account.unbound())
+    }
+
+    fn car_ids(&self, wanted: impl Fn(&SavedAccount) -> bool) -> BTreeSet<String> {
         let mut logins = self.logins();
-        logins.retain(|login| self.ended(login));
+        logins.retain(|login| {
+            self.account_by_key(&login.account_key())
+                .is_some_and(&wanted)
+        });
         let cars = Self::cars_of(logins).into_iter();
         cars.map(|(_, car)| car.id).collect()
     }
@@ -442,6 +462,7 @@ impl SessionCore {
 
     fn vehicles_json(&self, shown: &SavedLogin) -> Vec<Value> {
         let selected = shown_key(shown);
+        let unbound = self.cars_unbound();
         let car_json = |login: &SavedLogin, car: &NioCar| {
             let key = vehicle_key(&login.profile, &car.id);
             let mut entry = json!({
@@ -463,6 +484,9 @@ impl SessionCore {
                 entry["paused"] = json!(true);
                 entry["expired"] = json!(true);
             }
+            if unbound.contains(&car.id) {
+                entry["unbound"] = json!(true);
+            }
             entry
         };
         let logins = self.logins();
@@ -478,6 +502,12 @@ impl SessionCore {
         let account_json = |account: &SavedAccount| {
             let key = account.login.account_key();
             let login = logins.iter().find(|login| login.account_key() == key);
+            let cars = login.map_or(&[][..], |login| &login.cars);
+            let others = self.accounts.iter().map(|account| &account.login);
+            let mut others = others.filter(|other| other.account_key() != key);
+            // These belong to this account and are not read by the other one either.
+            let own = |car: &NioCar| cars.iter().any(|own| own.id == car.id);
+            let overlaps = others.any(|other| other.cars.iter().any(own));
             json!({
                 "title": self.title_of(account),
                 "name": account.name,
@@ -486,7 +516,9 @@ impl SessionCore {
                 "expiresAt": account.login.expires_at,
                 "checkedAt": account.checked_at,
                 "nextAt": account.next_at,
-                "cars": login.map_or(0, |login| login.cars.len()),
+                "unbound": account.unbound(),
+                "cars": cars.len(),
+                "overlaps": overlaps,
                 "ordered": account.ordered,
                 // Whether its benefit tasks are read; check-ins and stock are NIO's alone.
                 "tasks": matches!(account.login.brand, Brand::Nio | Brand::Onvo),
@@ -512,6 +544,7 @@ impl SessionCore {
                 "extendedAt": account.extended_at,
                 "nextAt": account.next_at,
                 "result": account.result,
+                "unbound": account.unbound(),
                 "verification": self.readings.get(&key),
                 "restored": self.restored,
                 "alerts": self.alerts,

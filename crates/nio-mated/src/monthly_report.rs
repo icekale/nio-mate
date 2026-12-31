@@ -265,7 +265,6 @@ pub(crate) async fn run(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<
     let mut progress: BTreeMap<String, Progress> = BTreeMap::new();
     while !cancel.load(Ordering::Relaxed) {
         let logins = Logins::of(&state);
-        let settings = logins.as_ref().map(|logins| logins.settings.clone());
         // One person has the same profile with every brand and gets one report.
         let mut people: Vec<SavedLogin> = Vec::new();
         let mut all = logins.map(|logins| logins.all).unwrap_or_default();
@@ -286,8 +285,7 @@ pub(crate) async fn run(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<
                 account.map(|account| session.title_of(account))
             });
             let db_dir = config.data_dir.join("data");
-            let settings = settings.as_deref().unwrap_or(&profile);
-            let env = crate::change::job_env(&env_file_path(&config, settings));
+            let env = crate::change::job_env(&env_file_path(&config));
             let mut options = DispatchOptions::from_lookup(|key| env.get(key).cloned());
             // Without a desktop shell the notice waits here for a connected Mac app.
             let notices = db_dir.join(nio_api::NOTICES_FILE);

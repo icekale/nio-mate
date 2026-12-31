@@ -87,7 +87,7 @@ export function DispatchPage({ stamp }: { stamp: unknown }) {
         const level = battery && [battery.front === null ? "" : `前 ${battery.front}%`, battery.rear === null ? "" : `后 ${battery.rear}%`].filter(Boolean).join("，");
         return <section key={car.id} className="stat-chart">
           <h2>{car.name}</h2>
-          {car.paused && <p className="stat-note">{car.expired ? "登录已失效，已停止更新，下面是以前的记录。" : "已暂停自动读取，下面是暂停前的记录。"}</p>}
+          {car.paused && <p className="stat-note">{car.unbound ? "账号已解除绑定，已停止更新，下面是以前的记录。" : car.expired ? "登录已失效，已停止更新，下面是以前的记录。" : "已暂停自动读取，下面是暂停前的记录。"}</p>}
           <dl className="standing">
             <div><dt>停放时长</dt><dd data-warn={long || undefined}>{!row?.parkedSince ? "没有停放记录或正在行驶" : standingText(row, now)}
               <small>{long ? "停得比较久，建议开一开" : row?.parkedSince ? `${fmtTime(row.parkedSince)} ${row.atLeast ? "开始有记录" : "停下"}` : ""}</small></dd></div>

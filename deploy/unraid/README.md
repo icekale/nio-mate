@@ -20,7 +20,7 @@ docker run --rm -v nio-mate-session_session-keys:/from:ro -v "$HOME/nio-mate-mig
 scp ~/nio-mate-migrate/session-*.tar.gz root@UNRAID_IP:/mnt/user/appdata/nio-mate/
 ```
 
-两个包分别是加密会话（`session.enc`、历史数据、`profiles/<账号>/config.env`）和会话密钥（`session.key`），必须成对恢复。
+两个包分别是加密会话（`session.enc`、历史数据、`settings.env`）和会话密钥（`session.key`），必须成对恢复。
 
 ## 2. Unraid 上准备目录、代码和数据
 
@@ -90,7 +90,7 @@ docker inspect -f '{{.State.Health.Status}}' nio-mate   # 启动约 1 分钟后�
 ```
 
 - 浏览器打开 `http://UNRAID_IP:17861/`，输入访问密码，应直接进入已登录状态并列出车辆。
-- 「自动任务」面板里的积分、任务中心数据应正常；自动化开关随 `config.env` 一起迁移。
+- 「自动任务」面板里的积分、任务中心数据应正常；自动化开关随 `profiles/<账号>/account.env` 一起迁移。
 - 登录失效时，页面会提示重新登录，用手机号和短信验证码或密码登录即可。
 
 确认 Unraid 正常后，本机容器保持停止即可；需要回退时 `docker compose -f apps/session/compose.yaml start session`。

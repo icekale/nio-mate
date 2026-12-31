@@ -81,6 +81,7 @@ html.desktop {
 .mac-content > .problem { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .mac-content > .problem p { margin: 0; }
 .mac-content > .problem button { flex: none; min-height: 30px; padding: 4px 12px; border: 0; border-radius: var(--radius-control); background: var(--red-text); color: var(--card-solid); font-size: 13px; }
+.mac-content > .problem.quiet button { background: var(--blue); }
 .charge { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin: clamp(20px, 4vh, 42px) 0 6px; }
 .charge strong { font-size: clamp(28px, 3vw, 42px); font-weight: 500; letter-spacing: -.03em; }
 .charge small { font-size: .56em; margin-left: 2px; }

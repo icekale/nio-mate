@@ -96,7 +96,7 @@
 #accounts div { display: flex; gap: var(--gap-l); margin: 2px 0 -8px; }
 #accounts button { font-size: var(--caption-size); }
 #accounts button:disabled { background: none; }
-#accounts [data-do=logout] { margin-left: auto; color: var(--error); }
+#accounts :is([data-do=logout], [data-do=forget]) { margin-left: auto; color: var(--error); }
 #companions { margin-top: var(--gap-xl); }
 #companions h3 { margin: 0; font-size: var(--card-title-size); font-weight: 600; }
 #account #companions p { margin-top: 2px; font-size: var(--label-size); }

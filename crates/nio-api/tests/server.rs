@@ -422,7 +422,7 @@ async fn session_writes_require_origin_and_x_dash() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::ACCEPTED);
     let body = body_json(res).await;
-    assert!(body["session"].is_null());
+    assert_eq!(body["session"]["unbound"], true);
     std::fs::remove_dir_all(root).unwrap();
 }
 

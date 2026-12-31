@@ -369,7 +369,7 @@ export function ApiSettings({
         />
       )}
       {account && signedIn && activePanel === "quick" && (
-        <p className="muted">正在使用蔚来账号登录。手动填写的 Token 在退出登录后生效。</p>
+        <p className="muted">正在使用蔚来账号登录。手动填写的 Token 只在没有账号登录时使用。</p>
       )}
       {configError && account?.loggedIn !== false && (
         <div className="alert alert-danger">

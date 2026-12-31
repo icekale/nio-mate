@@ -81,7 +81,7 @@ export interface AccountBridge {
   refresh(): Promise<AccountStatus>;
   vehicles(): Promise<AccountStatus>;
   select(id: string): Promise<AccountStatus>;
-  logout(): Promise<AccountStatus>;
+  logout(account?: string, forget?: boolean): Promise<AccountStatus>;
   sendLoginCode(input: { mobile: string; countryCode?: string; captcha?: NioCaptcha }): Promise<NioCodeResult>;
   nativeLogin(input: NioNativeLoginInput): Promise<AccountStatus>;
 }
@@ -104,7 +104,7 @@ export interface AccountBridge {
 | `refresh()` | `refresh` | 无 | `AccountStatus` | 调用 `account.refresh(true)` 强制续期；成功续期时 `onChanged()` -> `nio:data-updated`。未登录也返回状态（refresh 返回 false）。 |
 | `vehicles()` | `vehicles` | 无 | `AccountStatus` | 需要已登录；重新调用 `discoverVehicles`；失败写入 `vehicleError` 但仍返回状态。 |
 | `select(id)` | `select` | 车辆原始 id（字符串） | `AccountStatus` | 需要已登录且 `id` 在已发现 `cars` 中，否则抛 `请登录后选择账号下的车辆`；切换前等待在途拉取完成。 |
-| `logout()` | `logout` | 无 | `AccountStatus` | 等待续期与在途拉取，断开会话并清空两个官网分区；不要求事先登录。 |
+| `logout(account?, forget?)` | `logout` | 账号标识；是否从列表移除 | `AccountStatus` | 解除绑定，记录照常查看；`forget` 为真时从列表移除，记录不再显示但不删除。不要求事先登录。 |
 | `sendLoginCode(input)` | `send-code` | `{ mobile, countryCode?, captcha? }` | `NioCodeResult` | 直接调用 `requestLoginCode`；**不受 `interacting` 锁影响**；不触发数据事件。 |
 | `nativeLogin(input)` | `native-login` | `NioNativeLoginInput` | `AccountStatus` | 短信或密码登录，写入 `login-device.json` 指纹与 Black-Box，注入官网 Cookie 后提交；成功后 `onChanged(status)`（携带 selection）。受 `interacting` 锁保护。 |
 | `onCommand(cb)` | 本地事件 | 无 | 取消订阅函数 | 订阅 `nio:command`，回调参数 `(command, selection?)`；返回的函数调用 `ipcRenderer.off`。 |

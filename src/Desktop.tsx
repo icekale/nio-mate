@@ -207,7 +207,7 @@ export default function Desktop() {
         setError("");
         setPendingCar(null);
         look();
-        if (!selection.loggedIn) {
+        if (!selection.loggedIn && !selection.unbound) {
           setData(null);
           setMeta(null);
           setAccount(selection);
@@ -249,7 +249,7 @@ export default function Desktop() {
   const marks: Record<string, string> = {
     overview: activeCar?.paused || companion ? "" : vehicleIssues(data).join("，"),
     energy: account?.loggedIn && orderMeta?.ok === false ? "订单同步失败" : "",
-    settings: account && !account.loggedIn ? account.message || "需要登录" : "",
+    settings: account && !account.loggedIn && !account.unbound ? account.message || "需要登录" : "",
   };
   const navItem = (item: NavGroup) => <button key={item.id} className="side-item" aria-current={item === group ? "true" : undefined}
     onClick={() => setPage(item.pages[0])}><SymbolIcon name={item.id} />{item.label}
@@ -297,7 +297,7 @@ export default function Desktop() {
           aria-label={refreshAction.label} disabled={!canRefresh}><SymbolIcon name="refresh" /></button>}
       </header>
       <div className="mac-content" key={page + companionKey + (account?.loggedIn ? "" : "-out")}>
-        {warning && <div className="problem" role="alert"><p>{warning}</p>
+        {warning && <div className={"problem" + (account?.unbound && warning === expired ? " quiet" : "")} role="alert"><p>{warning}</p>
           {remedy && <button onClick={() => { const log = remedy === "查看运行日志"; setShowLog(log); setPage(log ? "sync" : "account"); }}>{remedy}</button>}</div>}
         <ErrorBoundary>{account && (visiblePage === "home"
           ? visitor && !account.cars.length ? <p className="empty-state">暂时没有你可以看的车，请联系管理员。</p>

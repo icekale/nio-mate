@@ -53,7 +53,7 @@ pub struct WorkspaceScope {
     pub login: Option<nio_auth::SavedLogin>,
     /// The cars of all accounts, each with its profile. Empty means only `cars`.
     pub garage: Vec<(String, nio_auth::NioCar)>,
-    /// The profile whose settings all accounts share; `None` means this one.
+    /// The profile of the account that was added first; `None` means this one.
     pub settings: Option<String>,
     /// The NIO account whose check-ins and benefits are shown; `None` without one.
     pub nio: Option<String>,
@@ -65,6 +65,8 @@ pub struct WorkspaceScope {
     pub until: Option<i64>,
     /// Ids of the cars that are no longer read, because NIO no longer accepts their login.
     pub ended: BTreeSet<String>,
+    /// Those of them whose account the owner has unbound.
+    pub unbound: BTreeSet<String>,
 }
 
 impl WorkspaceScope {
@@ -121,9 +123,8 @@ impl WorkspaceResponse {
 }
 
 pub trait WorkspaceHandler: Send + Sync {
-    /// The owner does not want this car to be read on its own. `settings` is the profile whose
-    /// settings all accounts share.
-    fn is_paused(&self, _settings: &str, _vehicle_id: &str) -> bool {
+    /// The owner does not want this car to be read on its own.
+    fn is_paused(&self, _vehicle_id: &str) -> bool {
         false
     }
 
@@ -1097,9 +1098,8 @@ fn orders_of(car: &str, body: &[u8]) -> Option<Vec<u8>> {
 
 /// The session as the pages of this caller see it, with a mark on every paused car.
 fn session_state(state: &AppState, caller: &Caller, key: Option<&str>) -> Value {
-    let (mut body, profile, protected, todo) = {
+    let (mut body, protected, todo) = {
         let core = state.core.lock().unwrap();
-        let profile = core.session.settings_profile().map(str::to_string);
         let body = match caller.limits() {
             Some(rights) => core.session.seen_by(rights).public_state(key),
             None => core.session.public_state(key),
@@ -1109,7 +1109,7 @@ fn session_state(state: &AppState, caller: &Caller, key: Option<&str>) -> Value 
             None if core.owner.exists() && core.owner.name().is_empty() => Some("unnamed"),
             _ => None,
         };
-        (body, profile.unwrap_or_default(), core.owner.exists(), todo)
+        (body, core.owner.exists(), todo)
     };
     let rights = caller.visitor.as_ref().map(|visitor| &visitor.rights);
     body["access"] = json!({
@@ -1128,7 +1128,7 @@ fn session_state(state: &AppState, caller: &Caller, key: Option<&str>) -> Value 
     let cars = body.pointer_mut("/session/vehicles");
     for car in cars.and_then(Value::as_array_mut).into_iter().flatten() {
         let id = car["id"].as_str().unwrap_or_default();
-        if state.workspace.is_paused(&profile, id) {
+        if state.workspace.is_paused(id) {
             car["paused"] = json!(true);
         }
     }
@@ -1225,7 +1225,13 @@ async fn handle_workspace(
                 .collect();
             limits = Some((rights, shared, cars));
         }
-        let ended = login.as_ref().is_some_and(|login| session.ended(login));
+        let account = login.as_ref().map(SavedLogin::account_key);
+        let account = account.and_then(|key| session.account_by_key(&key));
+        let ended = account.and_then(|account| match (account.expired(), account.unbound()) {
+            (_, true) => Some("这个账号已解除绑定，重新登录后才能更新"),
+            (true, _) => Some("登录已失效，请重新登录"),
+            _ => None,
+        });
         let scope = login.map(|login| {
             let nio = session.nio_login(&login).map(|login| login.profile);
             WorkspaceScope {
@@ -1239,6 +1245,7 @@ async fn handle_workspace(
                 limited: caller.limits().is_some(),
                 until: None,
                 ended: session.cars_ended(),
+                unbound: session.cars_unbound(),
                 login: Some(login),
             }
         });
@@ -1287,9 +1294,8 @@ async fn handle_workspace(
     if denied {
         return refused();
     }
-    if ended && asks_nio(method.as_str(), path) {
-        let message = json!({"ok": false, "error": "登录已失效，请重新登录"});
-        return reply(StatusCode::UNAUTHORIZED, message);
+    if let Some(why) = ended.filter(|_| asks_nio(method.as_str(), path)) {
+        return reply(StatusCode::UNAUTHORIZED, json!({"ok": false, "error": why}));
     }
     if method != Method::GET {
         let host = host_of(headers);
@@ -1412,6 +1418,10 @@ async fn handle_session_write(
             Ok(value) => value,
             Err(_) => return reply(StatusCode::BAD_REQUEST, json!({"error": "请求格式无效"})),
         }
+    } else if path == "/api/logout" {
+        // Earlier versions of the apps send nothing.
+        let bytes = to_bytes(body, 64 * 1024).await.unwrap_or_default();
+        serde_json::from_slice::<Value>(&bytes).unwrap_or_default()
     } else {
         Value::Null
     };
@@ -1462,7 +1472,11 @@ async fn handle_session_write(
                 let Some(account) = account else {
                     return missing();
                 };
-                if core.session.remove(&account).is_err() {
+                let done = match input["forget"] == true {
+                    true => core.session.remove(&account),
+                    false => core.session.unbind(&account, now_ms()),
+                };
+                if done.is_err() {
                     return failed();
                 }
                 core.session.notice.clear();
@@ -1482,6 +1496,10 @@ async fn handle_session_write(
                 let Some(account) = account else {
                     return missing();
                 };
+                let saved = core.session.account_by_key(&account);
+                if saved.is_some_and(nio_auth::SavedAccount::unbound) {
+                    return reply(StatusCode::UNAUTHORIZED, json!({}));
+                }
                 action = Some(SessionAction::Renew(account));
                 running = Some(Phase::Renewing);
             }
