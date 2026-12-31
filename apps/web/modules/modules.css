@@ -370,9 +370,13 @@ h4 { font-size: .875rem; }
   gap: var(--gap-l);
   align-items: start;
 }
-.energy-list-column { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.energy-list-column { min-width: 0; gap: 10px; }
 .session-list,
-.record-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.record-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; overflow-y: auto; margin-inline: -4px; padding: 4px; }
+/* 记录多的列表在自己的框里滚动，页面不会越来越长；往下看详情时列表停在原处 */
+.list-panel,
+.energy-list-column { position: sticky; top: 12px; display: flex; flex-direction: column; max-height: calc(100dvh - 24px); }
+:is(.list-panel, .energy-list-column, .session-list, .record-list) > :not(.session-list, .record-list) { flex: none; }
 
 .record-row {
   appearance: none;
@@ -419,7 +423,7 @@ h4 { font-size: .875rem; }
 .pagination-info { color: var(--secondary); font-size: .8125rem; }
 .pagination-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 
-.detail-panel { min-height: 240px; min-width: 0; }
+.detail-panel { min-height: 240px; min-width: 0; scroll-margin-top: 12px; }
 .detail-head { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
 .detail-head h3 { overflow-wrap: anywhere; }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -834,7 +838,6 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
 .drive-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 12px; }
 .drive-filters .limits { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; }
 .drive-filters > .btn { justify-self: start; }
-.list-more { display: block; margin: 12px auto 0; }
 details.panel { padding-block: 13px; }
 details.panel[open] summary { margin-bottom: 10px; }
 details.panel .tariff-periods { margin-top: 14px; }
@@ -886,6 +889,10 @@ details.panel .tariff-periods { margin-top: 14px; }
 @media (max-width: 860px) {
   .energy-layout,
   .split-layout { grid-template-columns: 1fr; }
+  .list-panel,
+  .energy-list-column { position: static; max-height: none; }
+  .session-list,
+  .record-list { max-height: 65dvh; }
 }
 
 @media (max-width: 760px) {
