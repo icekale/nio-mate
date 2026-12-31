@@ -170,8 +170,9 @@
 .in-section .showroom { background: var(--horizon); border-bottom: 1px solid var(--divider); }
 .in-section :is(.stage,.toolbar,#instruments) { display: none; }
 #dashboard #stock-alert { background: var(--soft-accent); color: var(--brand-ink); margin: 12px auto; border-radius: var(--corner); }
-#update-notice { display: block; margin: 12px auto; padding: 12px 16px; border-radius: var(--corner); background: var(--soft-accent); color: var(--brand-ink); font-size: var(--caption-size); text-decoration: none; }
-:is(#update-notice[hidden], .in-section #update-notice, .in-section #import) { display: none; }
+#update-notice, .data-notice { display: block; margin: 12px auto; padding: 12px 16px; border-radius: var(--corner); background: var(--soft-accent); color: var(--brand-ink); font-size: var(--caption-size); text-decoration: none; }
+.data-notice { background: color-mix(in srgb, var(--error) 9%, var(--surface)); color: var(--error); }
+:is(#update-notice[hidden], .in-section #update-notice, .in-section .data-notice, .in-section #import) { display: none; }
 #dashboard #import { margin-block: 12px; }
 .sections a.mark::before { content: ''; order: 1; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: #e08600; }
 #workspace { flex: 1; min-height: 0; position: relative; }

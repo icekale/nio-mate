@@ -77,12 +77,13 @@ function showVersion(version) {
   }
 }
 
-/* 有新版本时，「设置」旁一直有圆点；首页的提示打开过一次就不再出现 */
+/* 有新版本时，「设置」旁一直有圆点；首页的提示打开过一次就不再出现。记录会随容器一起删除时，登录页和首页一直提示 */
 async function updateNotice() {
   const response = await fetch('/api/app-update').catch(() => null);
   if (!response?.ok) return;
   const mine = pageAllowed('app', seen);
-  const { current, latest } = (await response.json()).update;
+  const { current, latest, dataMounted } = (await response.json()).update;
+  for (const link of document.querySelectorAll('.data-notice')) link.hidden = !mine || dataMounted !== false;
   const version = mine && latest?.version;
   if (current !== appVersion) showVersion(current);
   let dismissed;
@@ -234,6 +235,7 @@ function render(state) {
     byId('title').textContent = adding === 'new' ? '添加账号' : (adding ? '重新登录' : '连接') + brandNames[loginBrand] + '账号';
     byId('hint').textContent = adding === 'new' ? '每个品牌要分别登录，手机号可以相同。'
       : passwordLogin() ? '使用手机号和短信验证码，或使用密码直接登录。' : '使用手机号和短信验证码登录。';
+    if (!appVersion) void updateNotice();
     return;
   }
   const shown = session.vehicles.find(car => car.selected);
