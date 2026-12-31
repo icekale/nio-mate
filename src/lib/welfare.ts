@@ -23,6 +23,7 @@ export interface WelfareTask {
   awardType: string | null;
   awardId: string | null;
   recordStatus: number | null;
+  link?: string;
   finishedAt?: number;
 }
 
@@ -95,6 +96,24 @@ export interface WelfareCheckin {
   tip: string | null;
 }
 
+export interface WelfareExchangeCard {
+  total: number;
+  normal: number;
+  special: number;
+}
+
+/** 福利广场主页任务及今日打卡进度（v2/square 的 task_page.task_list） */
+export interface WelfareSquareTask {
+  id: string;
+  title: string;
+  stepStatus: number | null;
+  statusLabel: string;
+  drawable: boolean;
+  progress: { finished: number | null; total: number | null } | null;
+  todayDone: boolean | null;
+  link?: string;
+}
+
 export interface WelfareCalendarDay {
   day: string;
   checked: boolean;
@@ -135,6 +154,9 @@ export interface WelfareSnapshot {
   claimable: WelfareTask[];
   boxes: WelfareBox[];
   center: WelfareCenter;
+  exchangeCard?: WelfareExchangeCard;
+  squareTasks?: WelfareSquareTask[];
+  benefitTasks?: WelfareTask[];
   auto: WelfareAutoState;
   /** 今天的刮卡，只有乐道账号有 */
   daily?: OnvoDaily | null;

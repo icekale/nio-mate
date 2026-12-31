@@ -17,6 +17,7 @@ export type VehicleEnv = {
   NIO_WELFARE_AUTO_CLAIM: string;
   NIO_WELFARE_AUTO_CLAIM_CENTER: string;
   NIO_WELFARE_AUTO_BROWSE: string;
+  NIO_WELFARE_AUTO_DAILY: string;
   NIO_GROUP_BOX_AUTO_RECEIVE: string;
   NIO_GROUP_BOX_LINKS: string;
   NIO_LANDING_BOX_AUTO_OPEN: string;

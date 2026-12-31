@@ -27,6 +27,9 @@ pub const WELFARE_COLLECTION_ID: &str = "1843940587332317185";
 pub const WELFARE_BUSINESS_TYPE: &str = "5";
 pub const WELFARE_CENTER_RESOURCE_ID: &str = "5";
 const TASK_GATEWAY: &str = "/moat/10086";
+/// Welfare square (`module_10655`) and its benefit task feed (`business_type=7`).
+const SQUARE_MOC_ID: &str = "2120113138001854466";
+const WELFARE_BENEFIT_BUSINESS_TYPE: &str = "7";
 pub(crate) const ONVO_TASK_GATEWAY: &str = "/onvo/moat/2001251";
 const MYSTERY_GATEWAY: &str = "/moat/2001244";
 const GROUP_GATEWAY: &str = "/moat/2001248";
@@ -70,6 +73,8 @@ pub struct WelfareTask {
     pub award_id: Option<String>,
     pub record_status: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<i64>,
 }
 
@@ -101,6 +106,29 @@ pub struct WelfareCheckin {
     pub accumulate_days: i64,
     pub credit: i64,
     pub tip: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WelfareExchangeCard {
+    pub total: i64,
+    pub normal: i64,
+    pub special: i64,
+}
+
+/// One task on the welfare square (`v2/square.task_page.task_list`), with today's schedule progress.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WelfareSquareTask {
+    pub id: String,
+    pub title: String,
+    pub step_status: Option<i64>,
+    pub status_label: String,
+    pub drawable: bool,
+    pub progress: Option<WelfareProgress>,
+    pub today_done: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -197,6 +225,14 @@ pub struct WelfareSnapshot {
     pub claimable: Vec<WelfareTask>,
     pub boxes: Vec<WelfareBox>,
     pub center: WelfareCenter,
+    #[serde(default)]
+    pub exchange_card: WelfareExchangeCard,
+    /// Tasks and schedule progress on the welfare square (`task_page.task_list`), read-only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub square_tasks: Vec<WelfareSquareTask>,
+    /// Welfare-center tasks from the business type 7 feed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub benefit_tasks: Vec<WelfareTask>,
     pub auto: WelfareAutoState,
     /// Today's scratch card. Only ONVO has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -410,6 +446,9 @@ pub fn auto_flags(env: &BTreeMap<String, String>) -> Vec<&'static str> {
     if env_is_one(env, "NIO_WELFARE_AUTO_BROWSE") {
         flags.push("自动浏览");
     }
+    if env_is_one(env, "NIO_WELFARE_AUTO_DAILY") {
+        flags.push("自动逛商城与补领日签卡");
+    }
     if env_is_one(env, "NIO_MYSTERY_BOX_AUTO_OPEN") {
         flags.push("自动开盒");
     }
@@ -554,6 +593,7 @@ pub fn parse_welfare_task(raw: Option<&Value>) -> Option<WelfareTask> {
     let award_type = non_empty(text(g("award_type")));
     let award_id = non_empty(text(g("award_id")));
     let record_status = int_num(first_non_null(&[g("record_status"), g("recordStatus")]));
+    let link = non_empty(text(g("link")));
     Some(WelfareTask {
         id,
         title,
@@ -568,6 +608,7 @@ pub fn parse_welfare_task(raw: Option<&Value>) -> Option<WelfareTask> {
         award_type,
         award_id,
         record_status,
+        link,
         finished_at: timestamp(g("check_time")),
     })
 }
@@ -1001,6 +1042,9 @@ pub fn build_welfare_snapshot_from_responses(
         claimable: claimable.into_iter().map(|(_, task)| task).collect(),
         boxes: boxes_by_plan.into_iter().map(|(_, b)| b).collect(),
         center,
+        exchange_card: WelfareExchangeCard::default(),
+        square_tasks: Vec::new(),
+        benefit_tasks: Vec::new(),
         auto: WelfareAutoState::default(),
         daily: None,
         finished: Vec::new(),
@@ -1080,6 +1124,17 @@ pub(crate) fn read_welfare_snapshot_of(account_dir: &Path, brand: Brand) -> Opti
     };
     let center = serde_json::to_value(normalize_welfare_center(object.get("center"))).ok()?;
     let auto = normalize_auto_value(object.get("auto"));
+    let exchange_card = object
+        .get("exchangeCard")
+        .cloned()
+        .unwrap_or_else(|| json!({"total":0,"normal":0,"special":0}));
+    let square_tasks = list("squareTasks");
+    let benefit_tasks: Vec<Value> = object
+        .get("benefitTasks")
+        .or_else(|| object.get("scriptTasks"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let mut snapshot = json!({
         "ok": ok,
         "at": at,
@@ -1090,6 +1145,9 @@ pub(crate) fn read_welfare_snapshot_of(account_dir: &Path, brand: Brand) -> Opti
         "claimable": list("claimable"),
         "boxes": list("boxes"),
         "center": center,
+        "exchangeCard": exchange_card,
+        "squareTasks": square_tasks,
+        "benefitTasks": benefit_tasks,
         "auto": auto,
     });
     if brand == Brand::Onvo {
@@ -1532,6 +1590,28 @@ pub async fn fetch_welfare_snapshot_with<T: Transport>(
         true,
     )
     .await;
+    // Read-only square summary (exchange cards + schedule tasks) and the business_type=7 feed
+    // are always loaded so the status view works even when every auto switch is off.
+    let square = request_welfare(
+        transport,
+        job,
+        &format!("/n/c/award/v2/square?moc_id={SQUARE_MOC_ID}"),
+        "GET",
+        None,
+        None,
+        true,
+    )
+    .await;
+    let benefit_feed = request_welfare(
+        transport,
+        job,
+        &format!("/n/a/app/bs/csd-task/in/v2/welfare/task/in_progress?business_type={WELFARE_BENEFIT_BUSINESS_TYPE}"),
+        "GET",
+        None,
+        None,
+        true,
+    )
+    .await;
     let center_items = fetch_task_center_items(transport, job, WELFARE_CENTER_RESOURCE_ID, 6).await;
     let joined = request_welfare(
         transport,
@@ -1576,6 +1656,12 @@ pub async fn fetch_welfare_snapshot_with<T: Transport>(
     if let Err(err) = &joined {
         errors.push(format!("社群：{err}"));
     }
+    if let Err(err) = &square {
+        errors.push(format!("兑换卡与广场任务：{err}"));
+    }
+    if let Err(err) = &benefit_feed {
+        errors.push(format!("福利中心任务：{err}"));
+    }
 
     let mut snapshot = build_welfare_snapshot_from_responses(
         &WelfareResponses {
@@ -1589,6 +1675,16 @@ pub async fn fetch_welfare_snapshot_with<T: Transport>(
         },
         now,
     );
+    if let Ok(square) = &square {
+        snapshot.exchange_card = parse_exchange_card(Some(square));
+        snapshot.square_tasks = parse_square_tasks(Some(square));
+    }
+    if let Ok(tasks) = &benefit_feed {
+        snapshot.benefit_tasks = response_items(Some(tasks))
+            .iter()
+            .filter_map(parse_benefit_task)
+            .collect();
+    }
     if !errors.is_empty() {
         snapshot.error = Some(errors.join("；"));
     }
@@ -1626,6 +1722,278 @@ pub async fn claim_welfare_reward<T: Transport>(
         true,
     )
     .await
+}
+
+fn parse_exchange_card(raw: Option<&Value>) -> WelfareExchangeCard {
+    let card = raw
+        .and_then(|value| obj(value.get("data")).or_else(|| obj(Some(value))))
+        .and_then(|map| obj(map.get("exchange_card")));
+    let read = |keys: &[&str]| {
+        keys.iter()
+            .find_map(|key| int_num(card.and_then(|m| m.get(*key))))
+            .unwrap_or(0)
+    };
+    WelfareExchangeCard {
+        total: read(&["total_count", "total"]),
+        normal: read(&["normal_count", "normal"]),
+        special: read(&["special_count", "special"]),
+    }
+}
+
+pub fn parse_square_tasks(raw: Option<&Value>) -> Vec<WelfareSquareTask> {
+    let Some(data) = raw.and_then(|value| obj(value.get("data")).or_else(|| obj(Some(value))))
+    else {
+        return Vec::new();
+    };
+    let Some(page) = obj(data.get("task_page")) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in arr(page.get("task_list")) {
+        let Some(map) = item.as_object() else {
+            continue;
+        };
+        let id = text(map.get("task_id"));
+        if id.is_empty() {
+            continue;
+        }
+        let title = {
+            let t = text(map.get("task_name"));
+            if t.is_empty() {
+                "广场任务".to_string()
+            } else {
+                t
+            }
+        };
+        let record = arr(map.get("records")).first().and_then(Value::as_object);
+        let schedule = record
+            .and_then(|rec| arr(rec.get("schedules")).first())
+            .and_then(Value::as_object);
+        let step_status = int_num(record.and_then(|m| m.get("step_status")))
+            .or_else(|| int_num(map.get("step_status")));
+        let finished = int_num(schedule.and_then(|m| m.get("finished_times")));
+        let total = int_num(schedule.and_then(|m| m.get("times")));
+        let progress = if finished.is_some() || total.is_some() {
+            Some(WelfareProgress { finished, total })
+        } else {
+            None
+        };
+        let today_done = match schedule.and_then(|m| m.get("today_check_in")) {
+            Some(Value::Bool(flag)) => Some(*flag),
+            Some(Value::Number(n)) => Some(n.as_i64() == Some(1)),
+            _ => None,
+        };
+        let drawable = boolv(map.get("drawable"));
+        let status_label = if let Some(done) = today_done {
+            if done {
+                "今日已打卡"
+            } else {
+                "今日未打卡"
+            }
+            .to_string()
+        } else if let Some(step) = step_status {
+            welfare_status_label(welfare_task_status(step)).to_string()
+        } else if drawable {
+            "可领取".to_string()
+        } else {
+            "进行中".to_string()
+        };
+        out.push(WelfareSquareTask {
+            id,
+            title,
+            step_status,
+            status_label,
+            drawable,
+            progress,
+            today_done,
+            link: non_empty(text(map.get("link"))),
+        });
+    }
+    out
+}
+
+/// Business type 7 tasks that finished without an `award_type` (e.g. sign-card schedule tasks)
+/// cannot be claimed through `award/receive` (`invalid_param`); label them as achieved, not claimable.
+fn parse_benefit_task(raw: &Value) -> Option<WelfareTask> {
+    let mut task = parse_welfare_task(Some(raw))?;
+    if task.step_status == 2 && task.award_type.is_none() {
+        task.status = "done".to_string();
+        task.status_label = "已达成".to_string();
+        task.claimable = false;
+    }
+    Some(task)
+}
+
+/// `today_check_in` on the square schedules tells whether `life_view` is already done today.
+fn life_view_done_today(tasks: &[WelfareSquareTask]) -> Option<bool> {
+    tasks.iter().find_map(|task| task.today_done)
+}
+
+async fn run_life_view<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    now: i64,
+) -> Result<(), String> {
+    let seconds = now / 1000;
+    let feed = request_welfare(
+        transport,
+        job,
+        "/n/a/csd-page/recommendation/detail/area",
+        "POST",
+        Some(
+            &json!({
+                "area_code": "common_surprise_mall_recommend",
+                "num": 4,
+                "public_features": {}
+            })
+            .to_string(),
+        ),
+        Some("application/json"),
+        true,
+    )
+    .await;
+    let first = feed
+        .as_ref()
+        .ok()
+        .and_then(|value| value.get("data"))
+        .and_then(|value| value.get("feed_list"))
+        .and_then(Value::as_array)
+        .and_then(|items| items.first())
+        .and_then(Value::as_object);
+    let resource_id = first
+        .and_then(|item| first_non_null(&[item.get("resource_id"), item.get("feed_id")]))
+        .map(|value| js_string_value(Some(value)))
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "TG20260107000200".to_string());
+    let resource_type = first
+        .and_then(|item| item.get("resource_type"))
+        .map(|value| js_string_value(Some(value)))
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "recommend_product".to_string());
+    let form = format!(
+        "event=life_view&resource_id={}&resource_type={}&report_time={seconds}",
+        encode_uri_component(&resource_id),
+        encode_uri_component(&resource_type),
+    );
+    let report = request_welfare(
+        transport,
+        job,
+        "/c/award_cn/checkin",
+        "POST",
+        Some(&form),
+        Some("application/x-www-form-urlencoded"),
+        true,
+    )
+    .await;
+    if report.is_ok() {
+        return Ok(());
+    }
+    let form_error = report.err().unwrap_or_else(|| "life_view 失败".to_string());
+    request_welfare(
+        transport,
+        job,
+        "/n/a/award_cn/checkin/re-checkin",
+        "POST",
+        Some(&json!({"event": "life_view", "anytime_list": [seconds]}).to_string()),
+        Some("application/json"),
+        true,
+    )
+    .await
+    .map(|_| ())
+    .map_err(|retry_error| format!("上报失败：{form_error}；重试通道失败：{retry_error}"))
+}
+
+async fn claim_sign_card<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    date: &str,
+) -> Result<Value, String> {
+    request_welfare(
+        transport,
+        job,
+        "/n/a/gameplay/v1/moc/checkin_activity/card/claim",
+        "POST",
+        Some(&json!({"date_str": date}).to_string()),
+        Some("application/json"),
+        true,
+    )
+    .await
+}
+
+async fn claim_claimable_sign_cards<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    now: i64,
+) -> (Vec<String>, Vec<String>) {
+    let mut actions = Vec::new();
+    let mut errors = Vec::new();
+    let day = crate::checkin::local_day_key(now);
+    let month_start = day.get(..8).unwrap_or(&day);
+    let first_day = format!("{month_start}01");
+    let path = format!(
+        "/n/c/award/v2/task/home?collection_id={WELFARE_COLLECTION_ID}&start_date={first_day}&end_date={day}"
+    );
+    let home = match request_welfare(transport, job, &path, "GET", None, None, true).await {
+        Ok(value) => value,
+        Err(err) => {
+            errors.push(format!("日签卡日历：{err}"));
+            return (actions, errors);
+        }
+    };
+    let mut claimed_dates = std::collections::BTreeSet::new();
+    for item in arr(home.get("data").and_then(|data| data.get("calender"))) {
+        let Some(map) = item.as_object() else {
+            continue;
+        };
+        if text(map.get("display_status")) != "card_claimable" {
+            continue;
+        }
+        let date = text(map.get("date_str"));
+        if date.is_empty() || !claimed_dates.insert(date.clone()) {
+            continue;
+        }
+        match claim_sign_card(transport, job, &date).await {
+            Ok(_) => actions.push(format!("补领日签卡 {date}")),
+            Err(err) => errors.push(format!("补领日签卡 {date}：{err}")),
+        }
+    }
+    (actions, errors)
+}
+
+async fn ack_pending_rewards<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+) -> Result<bool, String> {
+    let pending = request_welfare(
+        transport,
+        job,
+        "/n/a/gameplay/v1/moc/checkin_activity/reward/pending",
+        "GET",
+        None,
+        None,
+        true,
+    )
+    .await?;
+    let ids = pending
+        .get("data")
+        .and_then(|value| value.get("log_ids"))
+        .or_else(|| pending.get("log_ids"))
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    if !ids.as_array().is_some_and(|items| !items.is_empty()) {
+        return Ok(false);
+    }
+    request_welfare(
+        transport,
+        job,
+        "/n/a/gameplay/v1/moc/checkin_activity/reward/ack",
+        "POST",
+        Some(&json!({"log_ids": ids}).to_string()),
+        Some("application/json"),
+        true,
+    )
+    .await?;
+    Ok(true)
 }
 
 // ---------------------------------------------------------------- browse tasks
@@ -1719,7 +2087,17 @@ pub async fn draw_welfare_task<T: Transport>(
     job: &WelfareJob,
     task_id: &str,
 ) -> Result<(), String> {
-    request_welfare(
+    draw_welfare_task_record(transport, job, task_id)
+        .await
+        .map(|_| ())
+}
+
+async fn draw_welfare_task_record<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    task_id: &str,
+) -> Result<Option<String>, String> {
+    let raw = request_welfare(
         transport,
         job,
         "/n/a/app/bs/csd-task/in/v2/task/draw",
@@ -1728,8 +2106,208 @@ pub async fn draw_welfare_task<T: Transport>(
         Some("application/json"),
         false,
     )
-    .await
-    .map(|_| ())
+    .await?;
+    let data = raw.get("data").unwrap_or(&raw);
+    let record_id = if let Some(map) = data.as_object() {
+        first_non_null(&[
+            map.get("record_id"),
+            map.get("task_record_id"),
+            map.get("id"),
+            map.get("recordId"),
+        ])
+        .map(|value| js_string_value(Some(value)))
+        .filter(|value| !value.is_empty())
+    } else {
+        let value = js_string_value(Some(data));
+        (!value.is_empty()).then_some(value)
+    };
+    Ok(record_id)
+}
+
+async fn schedule_welfare_task<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    record_ids: &[String],
+) -> Result<Vec<Value>, String> {
+    let raw = request_welfare(
+        transport,
+        job,
+        "/n/a/app/bs/csd-task/in/v2/welfare/task/schedule",
+        "POST",
+        Some(&json!({"task_record_ids": record_ids}).to_string()),
+        Some("application/json"),
+        true,
+    )
+    .await?;
+    Ok(response_items(Some(&raw)).to_vec())
+}
+
+fn query_value(link: &str, key: &str) -> Option<String> {
+    let query = Url::parse(link)
+        .ok()
+        .and_then(|url| url.query().map(str::to_string))
+        .or_else(|| {
+            link.split_once('?')
+                .map(|(_, q)| q.split('#').next().unwrap_or("").to_string())
+        })?;
+    url::form_urlencoded::parse(query.as_bytes())
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value.into_owned())
+        .filter(|value| !value.is_empty())
+}
+
+fn safe_id(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn poster_id_from(link: &str) -> Option<String> {
+    query_value(link, "posterId").filter(|id| safe_id(id))
+}
+
+/// Landing-page browse tasks (`module_10111/landingPage` with `pageCode`) get their `ruleName`
+/// appended to `link` only after `task/draw`; undrawn (`step_status == 0`) links have `pageCode` only.
+fn landing_page_code(link: &str) -> Option<String> {
+    if !(link.contains("/landingPage") || link.contains("module_10111")) {
+        return None;
+    }
+    query_value(link, "pageCode").filter(|code| safe_id(code))
+}
+
+fn schedule_finished(rows: &[Value], record_id: Option<&str>) -> bool {
+    rows.iter().any(|row| {
+        let id_match = match record_id {
+            Some(rid) => text(row.get("record_id")) == rid,
+            None => true,
+        };
+        id_match && int_num(row.get("finished_times")).unwrap_or(0) > 0
+    })
+}
+
+async fn benefit_task_progressed<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    task: &WelfareTask,
+    record_id: Option<&str>,
+) -> bool {
+    if let Some(rid) = record_id {
+        if let Ok(rows) = schedule_welfare_task(transport, job, &[rid.to_string()]).await {
+            if schedule_finished(&rows, Some(rid)) {
+                return true;
+            }
+        }
+    }
+    // Fallback: re-read the business_type=7 feed, like checking the card on screen.
+    let path = format!(
+        "/n/a/app/bs/csd-task/in/v2/welfare/task/in_progress?business_type={WELFARE_BENEFIT_BUSINESS_TYPE}"
+    );
+    if let Ok(feed) = request_welfare(transport, job, &path, "GET", None, None, true).await {
+        for item in response_items(Some(&feed)) {
+            let id_ok = match record_id {
+                Some(rid) => text(item.get("record_id")) == rid,
+                None => text(item.get("id")) == task.id,
+            };
+            let step = int_num(item.get("step_status")).unwrap_or(0);
+            let rs = int_num(item.get("record_status"));
+            if id_ok && (step == 2 || step == 3 || rs == Some(0)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Completes the pure client-event benefit tasks verified from the official H5 (`task/draw` +
+/// `event/sync`): poster share (`share_poster`) and landing-page browse (`general_layout`).
+/// Business-event tasks (charging, battery upgrade, shop QR check-in) are never touched here.
+async fn complete_benefit_tasks<T: Transport>(
+    transport: &T,
+    job: &WelfareJob,
+    tasks: &[WelfareTask],
+    auto: &mut WelfareAutoState,
+) -> (Vec<String>, Vec<String>) {
+    let mut actions = Vec::new();
+    let mut errors = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let now = job.now;
+    for task in tasks {
+        if task.step_status != 0 && task.step_status != 1 {
+            continue;
+        }
+        if !seen.insert(task.id.clone()) {
+            continue;
+        }
+        let attempt_key = format!("benefit:{}", task.id);
+        let attempts = auto.browsed_tasks.get(&attempt_key).copied().unwrap_or(0);
+        if attempts >= 2 {
+            continue;
+        }
+        let Some(link) = task.link.as_deref() else {
+            continue;
+        };
+        let poster_id = if task.step_status == 0 {
+            poster_id_from(link)
+        } else {
+            None
+        };
+        let page_code = landing_page_code(link);
+        if poster_id.is_none() && page_code.is_none() {
+            continue;
+        }
+        *auto.browsed_tasks.entry(attempt_key).or_insert(0) += 1;
+
+        let mut record_id = task.record_id.clone();
+        if task.step_status == 0 {
+            match draw_welfare_task_record(transport, job, &task.id).await {
+                Ok(Some(drawn)) => record_id = Some(drawn),
+                Ok(None) => record_id = task.record_id.clone(),
+                Err(error) => {
+                    errors.push(format!("领取任务 {}：{error}", task.title));
+                    continue;
+                }
+            }
+        }
+
+        let reported = if let Some(poster_id) = &poster_id {
+            report_welfare_event(
+                transport,
+                job,
+                "share_poster",
+                json!({"poster_id": poster_id, "source": ""}),
+            )
+            .await
+        } else if let Some(page_code) = &page_code {
+            report_welfare_event(
+                transport,
+                job,
+                "general_layout",
+                json!({"content_id": page_code, "base_type": "cms"}),
+            )
+            .await
+        } else {
+            unreachable!()
+        };
+        if let Err(error) = reported {
+            errors.push(format!("上报任务 {}：{error}", task.title));
+            continue;
+        }
+        job.sleep()(1_200).await;
+        if benefit_task_progressed(transport, job, task, record_id.as_deref()).await {
+            let label = if poster_id.is_some() {
+                "完成分享海报"
+            } else {
+                "完成落地页浏览"
+            };
+            actions.push(format!("{label} {}", task.title));
+            auto.last_action = Some(format!("已{label} {}", task.title));
+            auto.last_action_at = Some(now);
+        } else {
+            errors.push(format!("任务 {}：已上报但进度未达成", task.title));
+        }
+    }
+    (actions, errors)
 }
 
 pub async fn report_welfare_event<T: Transport>(
@@ -2925,6 +3503,41 @@ async fn perform_welfare<T: Transport>(
         plan_set(&mut box_plans, &item.plan_id, &item.title);
     }
     let env = &job.env;
+
+    // Daily point check-in itself is owned by `checkin.rs` under `NIO_CHECKIN_AUTO`; do not
+    // submit it a second time from the welfare task run.
+
+    // Poster share & landing-page browse tasks (business_type=7 event tasks) under auto browse.
+    if env_is_one(env, "NIO_WELFARE_AUTO_BROWSE") && !snapshot.benefit_tasks.is_empty() {
+        let tasks = snapshot.benefit_tasks.clone();
+        let (completed, errors) = complete_benefit_tasks(transport, job, &tasks, &mut auto).await;
+        actions.extend(completed);
+        action_errors.extend(errors);
+    }
+
+    // life_view shopping check-in, missed daily sign-card claims, and reward popup acknowledgement.
+    if env_is_one(env, "NIO_WELFARE_AUTO_DAILY") {
+        if life_view_done_today(&snapshot.square_tasks) == Some(true) {
+            // Already checked in today: avoid redundant writes on every 30-minute tick.
+        } else {
+            match run_life_view(transport, job, now).await {
+                Ok(()) => {
+                    actions.push("完成惊喜商城浏览打卡".to_string());
+                    auto.last_action = Some("已完成惊喜商城浏览打卡".to_string());
+                    auto.last_action_at = Some(now);
+                }
+                Err(error) => action_errors.push(format!("惊喜商城浏览打卡：{error}")),
+            }
+        }
+        let (card_actions, card_errors) = claim_claimable_sign_cards(transport, job, now).await;
+        actions.extend(card_actions);
+        action_errors.extend(card_errors);
+        match ack_pending_rewards(transport, job).await {
+            Ok(true) => actions.push("确认奖励弹窗".to_string()),
+            Ok(false) => {}
+            Err(error) => action_errors.push(format!("确认奖励弹窗：{error}")),
+        }
+    }
 
     // auto browse
     if env_is_one(env, "NIO_WELFARE_AUTO_BROWSE") {
