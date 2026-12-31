@@ -798,6 +798,10 @@
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
           },
           "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "no_name：地图上没有这里的地名",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
+          },
           "500": { "$ref": "#/components/responses/InternalError" },
           "502": { "$ref": "#/components/responses/BadGateway" }
         }

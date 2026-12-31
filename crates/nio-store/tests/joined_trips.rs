@@ -1,5 +1,6 @@
 //! Trips the owner joined in NIO's app, see ADR 0045.
 
+use nio_store::place_names::PlaceName;
 use nio_store::swap_readings::Charge;
 use nio_store::trip_energy::{ListedTrip, TripReading};
 use nio_store::trip_routes::{Pace, TripRoute};
@@ -158,9 +159,58 @@ fn a_joined_trip_counts_on_the_days_it_was_driven() {
     assert_eq!(lines, [202.0, 101.0, 303.0]);
     let weather = store.trips_without_weather("p", "v", 1).unwrap();
     assert_eq!(weather, []);
-    // Home is not where the last leg began.
-    let places = store.place_history("p", "v", START + 9 * DAY).unwrap();
-    assert_eq!(places.routes, []);
+}
+
+#[test]
+fn the_stops_of_a_joined_trip_are_places_and_get_the_names_that_were_looked_up() {
+    let store = fixture("stops");
+    save(&store, "holiday", &HOLIDAY, 606.0, 180.0);
+    let now = START + 9 * DAY;
+    let places = store.place_history("p", "v", now).unwrap();
+    // Two nights after the first leg and one after the second. Where the trip ended is not known to
+    // be a stay before the car is driven again.
+    let stops: Vec<_> = places
+        .places
+        .iter()
+        .map(|place| {
+            let km = ((place.lat - 25.0) * DEGREE_KM).round();
+            (km, place.minutes, place.address.clone())
+        })
+        .collect();
+    assert_eq!(stops, [(200.0, 46 * 60, None), (300.0, 22 * 60 + 45, None)]);
+    assert_eq!(places.routes.len(), 1, "from the first stop to the second");
+    let leg = &store.earlier_drives("p", "v").unwrap()[0].legs[0];
+    let (lat, lng) = (leg.end_lat, leg.end_lng);
+
+    // Only for a place the car has been to, and an empty answer does not stand in the way.
+    let named = |lat: f64, name: &str| {
+        let name = name.to_string();
+        let place = PlaceName { lat, lng, name };
+        store.save_visited_name("p", "v", place, now).unwrap()
+    };
+    assert!(!named(lat + 0.1, "江苏省南京市示例区"));
+    assert!(named(lat, ""));
+    assert!(named(lat, "山东省济南市示例区"));
+    assert!(named(lat, "山东省济南市另一区"));
+    let places = store.place_history("p", "v", now).unwrap().places;
+    let name = Some("山东省济南市示例区");
+    assert_eq!(places[0].address.as_deref(), name);
+    assert_eq!(places[1].address, None);
+
+    let drive = store.labelled_earlier_drives("p", "v").unwrap().remove(0);
+    let ends: Vec<_> = drive
+        .legs
+        .iter()
+        .map(|leg| (leg.start_address.as_deref(), leg.end_address.as_deref()))
+        .collect();
+    let expected = [(Some("Home"), name), (name, None), (None, Some("Far away"))];
+    assert_eq!(ends, expected);
+    let stays = store.earlier_parked("p", "v", now).unwrap();
+    let stays: Vec<_> = stays
+        .iter()
+        .map(|stay| (stay.state.id.as_str(), stay.place.as_deref()))
+        .collect();
+    assert_eq!(stays, [("nio-holiday:0", name), ("nio-holiday:1", None)]);
 }
 
 #[test]

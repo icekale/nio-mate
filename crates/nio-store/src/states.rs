@@ -40,6 +40,7 @@ impl Store {
         until: i64,
     ) -> Result<Vec<StateDetail>> {
         let fences = self.list_geofences(profile, vehicle_id)?;
+        let names = self.place_names(profile, vehicle_id)?;
         let stays = self.earlier_stays(profile, vehicle_id, until)?.into_iter();
         let stays = stays.filter(|stay| stay.to > stay.from).map(|stay| {
             let (lat, lng) = (Some(stay.lat), Some(stay.lng));
@@ -59,7 +60,10 @@ impl Store {
                 end_range_km: None,
                 lat,
                 lng,
-                place: fence.map(|fence| fence.name.clone()).or(stay.address),
+                place: fence
+                    .map(|fence| fence.name.clone())
+                    .or(stay.address)
+                    .or_else(|| address_at(&names, lat, lng)),
                 moved: false,
                 guarded: None,
             }

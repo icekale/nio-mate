@@ -359,11 +359,31 @@ impl Store {
             trips, explained, ..
         } = self.trips_and_refills(profile, vehicle_id, true)?;
         let mut stays = Vec::new();
-        for (pair, explained) in trips.windows(2).zip(explained) {
-            let (before, after) = (&pair[0], &pair[1]);
-            if after.start_at > until {
-                break;
+        for (index, before) in trips.iter().enumerate() {
+            // The stops of a joined trip. NIO does not say what they are called, nor what the battery
+            // held.
+            for (stop, pair) in before.legs.windows(2).enumerate() {
+                let (from, to) = (pair[0].end_at, pair[1].start_at);
+                let ((lat, lng), next) = (pair[0].end, pair[1].start);
+                let moved = haversine_meters(lat, lng, next.0, next.1) > MOVED_METERS;
+                if to <= until && !moved {
+                    stays.push(EarlierStay {
+                        id: format!("nio-{}:{stop}", before.id),
+                        from,
+                        to,
+                        lat,
+                        lng,
+                        address: None,
+                        start_soc: None,
+                        end_soc: None,
+                        lost_soc: None,
+                    });
+                }
             }
+            let Some(after) = trips.get(index + 1).filter(|next| next.start_at <= until) else {
+                break;
+            };
+            let explained = explained[index];
             let stood = stood_at(before.route.as_ref(), after.route.as_ref());
             let Some((lat, lng)) = stood else {
                 continue;

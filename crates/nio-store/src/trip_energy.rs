@@ -213,6 +213,12 @@ pub struct EarlierLeg {
     pub start_lng: f64,
     pub end_lat: f64,
     pub end_lng: f64,
+    /// NIO names both ends of the whole trip only; the stops in between have the names that were
+    /// looked up. Filled in by `labelled_earlier_drives`, like the next two.
+    pub start_address: Option<String>,
+    pub end_address: Option<String>,
+    pub start_place: Option<String>,
+    pub end_place: Option<String>,
 }
 
 impl EarlierDrive {
@@ -236,6 +242,10 @@ impl EarlierDrive {
                     start_lng: leg.start.1,
                     end_lat: leg.end.0,
                     end_lng: leg.end.1,
+                    start_address: None,
+                    end_address: None,
+                    start_place: None,
+                    end_place: None,
                 });
             }
         }
