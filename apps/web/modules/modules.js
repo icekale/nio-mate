@@ -848,8 +848,8 @@ async function renderEnergyPage(ctx, info, reset) {
     render: renderList, row: rowParts, groupOf: session => dayKey(session.startAt).slice(0, 7),
     headOf(month) {
       const [year, number] = month.split('-').map(Number);
-      const { count, energy, cost } = months.get(month);
-      return { title: (month.slice(0, 4) === today().slice(0, 4) ? '' : year + ' 年 ') + number + ' 月', note: [count + ' 次', ...(energy ? [formatKwh(energy)] : []), formatCost(cost)].join(' · ') };
+      const { count, energy, cost, guessed } = months.get(month);
+      return { title: (month.slice(0, 4) === today().slice(0, 4) ? '' : year + ' 年 ') + number + ' 月', note: [...(guessed ? [] : [count + ' 次']), ...(energy ? [formatKwh(energy)] : []), formatCost(cost)].join(' · ') };
     },
     draw: drawSession,
     empty: () => [emptyCard('暂无详情', all.length ? '调整筛选条件后再查看。' : '充电或换电后再来查看。')],
@@ -874,15 +874,14 @@ async function renderEnergyPage(ctx, info, reset) {
 
   /** 跟着筛选条件变。只有一种时不分开写 */
   function renderTotals(sessions) {
-    const { count, energy, cost, minutes, average, charge, swap } = energyTotals(sessions);
-    const split = (read, text) => charge.count && swap.count ? '充电 ' + text(read(charge)) + ' · 换电 ' + text(read(swap)) : '';
-    const guessed = sessions.filter(session => session.source === 'trips');
+    const { count, energy, cost, minutes, average, charge, swap, guessed } = energyTotals(sessions);
+    const split = (read, text) => (charge.count || guessed) && swap.count ? '充电 ' + text(read(charge)) + ' · 换电 ' + text(read(swap)) : '';
     const unpriced = sessions.filter(session => finiteNumber(session.cost) === null).length;
     figuresEl.replaceChildren(...[
-      ['次数', formatCount(count), split(part => part.count, formatCount), guessed.length && guessed.length + ' 次是推算的'],
-      ['电量', formatKwh(energy), split(part => part.energy, formatKwh)],
-      ['费用', formatCost(cost), average === null ? '' : '均价 ¥' + average.toFixed(2) + '/kWh', split(part => part.cost, formatCost), unpriced && unpriced + ' 次没有费用记录'],
-      ['时长', minutes ? formatDurationMin(minutes) : '—', minutes ? split(part => part.minutes, formatDurationMin) : '', guessed.length && '不含推算的充电'],
+      [guessed ? '次数（不含推算）' : '次数', formatCount(count), split(part => part.count, formatCount)],
+      ['电量', formatKwh(energy), split(part => part.energy, formatKwh), guessed && '含推算的充电'],
+      ['费用', formatCost(cost), average === null ? '' : '均价 ¥' + average.toFixed(2) + '/kWh', split(part => part.cost, formatCost), unpriced && (guessed ? '有些没有费用记录' : unpriced + ' 次没有费用记录')],
+      ['时长', minutes ? formatDurationMin(minutes) : '—', minutes ? split(part => part.minutes, formatDurationMin) : '', guessed && '不含推算的充电'],
     ].map(([name, value, ...notes]) => make('div', {}, make('dt', { text: name }), make('dd', { text: value }),
       notes.filter(Boolean).map(text => make('dd', { class: 'inline-note', text })))));
   }
@@ -891,10 +890,10 @@ async function renderEnergyPage(ctx, info, reset) {
     const rows = [...months].slice(0, energyUi.months);
     if (!rows.length) return void monthlyEl.replaceChildren(emptyCard('暂无月度数据', filtering() ? '当前筛选条件下没有可汇总的月份。' : '产生补能记录后，这里会按月汇总。'));
     monthlyEl.replaceChildren(responsiveTable(
-      [{ label: '月份' }, { label: '次数', align: 'right' }, { label: '充电', align: 'right' }, { label: '换电', align: 'right' }, { label: '电量', align: 'right' }, { label: '费用', align: 'right' }],
-      rows.map(([month, { count, energy, cost, charge, swap }]) => [
+      [{ label: '月份' }, { label: rows.some(([, { guessed }]) => guessed) ? '次数（不含推算）' : '次数', align: 'right' }, { label: '充电', align: 'right' }, { label: '换电', align: 'right' }, { label: '电量', align: 'right' }, { label: '费用', align: 'right' }],
+      rows.map(([month, { count, energy, cost, charge, swap, guessed }]) => [
         { index: 0, content: month }, { index: 1, content: formatCount(count) },
-        { index: 2, content: formatCount(charge.count), className: 'num charge-text' }, { index: 3, content: formatCount(swap.count), className: 'num swap-text' },
+        { index: 2, content: guessed ? '约 ' + formatKwh(charge.energy) : formatCount(charge.count), className: 'num charge-text' }, { index: 3, content: formatCount(swap.count), className: 'num swap-text' },
         { index: 4, content: formatKwh(energy) }, { index: 5, content: formatCost(cost) },
       ]), true),
     ...(rows.length < months.size ? [make('button', { type: 'button', class: 'btn', text: '列出全部 ' + months.size + ' 个月', on: { click: () => { energyUi.months = Infinity; renderMonthly(); } } })] : []));
