@@ -868,7 +868,7 @@ async function renderEnergyPage(ctx, info, reset) {
     make('section', { class: 'panel energy-months', 'aria-labelledby': 'energy-monthly-heading' },
       make('div', { class: 'panel-head' }, make('h2', { id: 'energy-monthly-heading', text: '月度明细' })),
       monthlyEl,
-      make('p', { class: 'chart-note', text: '均价只算电量和费用都知道的充电和换电，免费换电按 0 元算。用权益或优惠抵扣的换电，列表里写原价，合计只算实付。月份按北京时间。' }))));
+      make('p', { class: 'chart-note', text: '按行程推算的充电不算次数，有推算的月份，充电一列写度数。均价只算电量和费用都知道的充电和换电，免费换电按 0 元算。用权益或优惠抵扣的换电，列表里写原价，合计只算实付。月份按北京时间。' }))));
 
   /* ---------- 汇总 ---------- */
 
@@ -890,10 +890,10 @@ async function renderEnergyPage(ctx, info, reset) {
     const rows = [...months].slice(0, energyUi.months);
     if (!rows.length) return void monthlyEl.replaceChildren(emptyCard('暂无月度数据', filtering() ? '当前筛选条件下没有可汇总的月份。' : '产生补能记录后，这里会按月汇总。'));
     monthlyEl.replaceChildren(responsiveTable(
-      [{ label: '月份' }, { label: rows.some(([, { guessed }]) => guessed) ? '次数（不含推算）' : '次数', align: 'right' }, { label: '充电', align: 'right' }, { label: '换电', align: 'right' }, { label: '电量', align: 'right' }, { label: '费用', align: 'right' }],
+      [{ label: '月份' }, { label: '次数', align: 'right' }, { label: '充电', align: 'right' }, { label: '换电', align: 'right' }, { label: '电量', align: 'right' }, { label: '费用', align: 'right' }],
       rows.map(([month, { count, energy, cost, charge, swap, guessed }]) => [
         { index: 0, content: month }, { index: 1, content: formatCount(count) },
-        { index: 2, content: guessed ? '约 ' + formatKwh(charge.energy) : formatCount(charge.count), className: 'num charge-text' }, { index: 3, content: formatCount(swap.count), className: 'num swap-text' },
+        { index: 2, content: guessed ? '约 ' + formatNumber(charge.energy, 0) + ' 度' : formatCount(charge.count), className: 'num charge-text' }, { index: 3, content: formatCount(swap.count), className: 'num swap-text' },
         { index: 4, content: formatKwh(energy) }, { index: 5, content: formatCost(cost) },
       ]), true),
     ...(rows.length < months.size ? [make('button', { type: 'button', class: 'btn', text: '列出全部 ' + months.size + ' 个月', on: { click: () => { energyUi.months = Infinity; renderMonthly(); } } })] : []));
