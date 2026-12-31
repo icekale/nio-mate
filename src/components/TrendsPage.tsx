@@ -115,7 +115,7 @@ export function TrendsPage({ stamp }: { stamp: unknown }) {
   if (!data || !trends) return <p className="muted" role="status">正在读取…</p>;
 
   const { statistics: stats, samples, tyres } = data;
-  const { buckets, swaps, charges, estimated, unpriced } = trends;
+  const { buckets, swaps, charges, chargeKwh, estimated, unpriced } = trends;
   const labels = buckets.map(row => row.label);
   const ticks = buckets.map(row => row.tick);
   const first = buckets[0].first;
@@ -142,15 +142,15 @@ export function TrendsPage({ stamp }: { stamp: unknown }) {
         <Figure value={km(trends.km)}>{range === "all" ? `从 ${buckets[0].label}开始` : TREND_RANGES[range]}{yearChange(trends)}</Figure>
       </ColumnChart>
       <Consumption trends={trends} />
-      <ColumnChart title="补能次数" labels={labels} ticks={ticks} format={times} detail={i => buckets[i].estimated ? `充电有 ${buckets[i].estimated} 次为推算` : ""} series={[
+      <ColumnChart title="补能次数" labels={labels} ticks={ticks} format={times} detail={i => buckets[i].estimated ? `含推算共充约 ${number(buckets[i].chargeKwh)} kWh` : ""} series={[
         { name: "换电", tone: "swap", values: buckets.map(row => row.swaps) }, { name: "充电", tone: "charge", values: buckets.map(row => row.charges) },
       ]}>
-        <Figure value={times(swaps + charges)}>换电 {number(swaps)}，充电 {number(charges)}{estimated > 0 && `（${number(estimated)} 次按行程推算）`}</Figure>
+        <Figure value={times(swaps + charges)}>换电 {number(swaps)}，充电 {number(charges)}{estimated > 0 && `；加上按行程推算的，共充约 ${number(chargeKwh)} kWh`}</Figure>
       </ColumnChart>
-      <ColumnChart title="补能花费（元）" labels={labels} ticks={ticks} format={money} detail={i => buckets[i].unpriced ? `${buckets[i].unpriced} 次没有花费记录` : ""} series={[
+      <ColumnChart title="补能花费（元）" labels={labels} ticks={ticks} format={money} detail={i => buckets[i].unpriced ? "有些没有花费记录" : ""} series={[
         { name: "换电", tone: "swap", values: buckets.map(row => row.swapCost) }, { name: "充电", tone: "charge", values: buckets.map(row => row.chargeCost) },
       ]}>
-        <Figure value={money(trends.cost)}>{unpriced ? `另有 ${number(unpriced)} 次没有花费记录` : swaps + charges ? "每次都有花费" : "这段时间没有补能"}</Figure>
+        <Figure value={money(trends.cost)}>{unpriced ? "有些补能没有花费记录" : swaps + charges + estimated ? "每次都有花费" : "这段时间没有补能"}</Figure>
       </ColumnChart>
       <Readings title="电量" series={LEVEL} ticks={LEVELS} silence={PARKED_SILENCE} history={samples} first={first} today={today} />
       <Readings title="温度" series={TEMPERATURES} history={samples} first={first} today={today}>{days => <OutsideExtremes days={days} />}</Readings>
@@ -161,7 +161,7 @@ export function TrendsPage({ stamp }: { stamp: unknown }) {
       <div><table>
         <thead><tr>{[trends.daily ? "日期" : "月份", "里程", ...(range === "12" ? ["去年同月"] : []), "每百公里电耗", "换电", "充电", "补能花费"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
         <tbody>{[...buckets].reverse().map(row => <tr key={row.label}><th scope="row">{row.label}</th><td>{km(row.km)}</td>
-          {range === "12" && <td>{row.before === null ? "—" : km(row.before)}</td>}<td>{energy(row.per100)}</td><td>{number(row.swaps)}</td><td>{number(row.charges)}</td>
+          {range === "12" && <td>{row.before === null ? "—" : km(row.before)}</td>}<td>{energy(row.per100)}</td><td>{number(row.swaps)}</td><td>{row.estimated ? `约 ${number(row.chargeKwh)} kWh` : `${number(row.charges)} 次`}</td>
           <td>{money(row.swapCost + row.chargeCost)}</td></tr>)}</tbody>
       </table></div>
     </details>

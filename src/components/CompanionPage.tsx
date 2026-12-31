@@ -3,7 +3,7 @@ import { ownLevel, reaches } from "../../apps/web/access.js";
 import { ask } from "../lib/ask";
 import { getJson } from "../lib/battery";
 import { fetchCompanion, saveCompanion } from "../lib/companions";
-import { periodTotal, type VehicleStatistics } from "../lib/statistics";
+import { chargeText, periodTotal, type VehicleStatistics } from "../lib/statistics";
 import { downloadBackup } from "../lib/storage-files";
 import { shanghaiToday } from "../lib/usage";
 import { CarPicture } from "./CarPicture";
@@ -58,7 +58,7 @@ export function CompanionPage({ stamp }: { stamp: unknown }) {
   const days = Math.max(1, Math.round((car.lastAt - car.firstAt) / DAY));
   const figures = [
     ["一起走过", total.driveDistanceKm > 0 && `${number(total.driveDistanceKm)} km`], ["行程", total.driveCount > 0 && `${number(total.driveCount)} 次`],
-    ["换电", total.swapCount > 0 && `${number(total.swapCount)} 次`], ["充电", total.chargeCount > 0 && `${number(total.chargeCount)} 次`],
+    ["换电", total.swapCount > 0 && `${number(total.swapCount)} 次`], ["充电", chargeText(total)],
   ].filter((row): row is [string, string] => !!row[1]);
 
   return <div className="statistics"><section className="stat-chart companion">

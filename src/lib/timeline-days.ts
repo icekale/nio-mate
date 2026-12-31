@@ -102,7 +102,10 @@ export interface Totals {
   km: number;
   drives: number;
   driveMinutes: number;
+  /** 不含推算的 */
   charges: number;
+  /** 推算的充电有几度；没有时为 0 */
+  estimatedKwh: number;
   swaps: number;
   cost: number;
   /** 没有花费记录的补能次数 */
@@ -112,7 +115,7 @@ export interface Totals {
 }
 
 export function totalsOf(items: TimelineItem[]): Totals {
-  const total: Totals = { km: 0, drives: 0, driveMinutes: 0, charges: 0, swaps: 0, cost: 0, unpriced: 0, loss: 0 };
+  const total: Totals = { km: 0, drives: 0, driveMinutes: 0, charges: 0, estimatedKwh: 0, swaps: 0, cost: 0, unpriced: 0, loss: 0 };
   for (const item of items) {
     if (item.kind === "drive") {
       total.drives += 1;
@@ -120,7 +123,8 @@ export function totalsOf(items: TimelineItem[]): Totals {
       total.driveMinutes += item.durationMin ?? 0;
     } else if (item.parked) total.loss += parkedLoss(item.parked) ?? 0;
     else {
-      total[item.kind === "swap" ? "swaps" : "charges"] += 1;
+      if (item.session && isEstimated(item.session)) total.estimatedKwh += item.energyKwh ?? 0;
+      else total[item.kind === "swap" ? "swaps" : "charges"] += 1;
       total.cost += item.cost ?? 0;
       total.unpriced += item.cost === null ? 1 : 0;
     }

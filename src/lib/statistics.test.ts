@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { costReview } from "./cost";
 import {
-  axisTicks, combineStatistics, countedVehicles, driveSummary, groupPlaces, monthlyParking, nameVehicles, odometerGrowth, periodStatistics, periodTotal, statisticsYears, type DayStatistics, type MonthStatistics,
+  axisTicks, chargeText, combineStatistics, countedVehicles, driveSummary, groupPlaces, monthlyParking, nameVehicles, odometerGrowth, periodStatistics, periodTotal, recordedCharges, statisticsYears, type DayStatistics, type MonthStatistics,
 } from "./statistics";
 
 const month = (name: string, extra: Partial<MonthStatistics>): MonthStatistics => ({
@@ -114,6 +114,17 @@ test("a car that was left out is not counted, unless it is the one being looked 
 test("places count unknown costs apart from free visits", () => {
   const places = groupPlaces([bill("2026-01-01", "A", 0), bill("2026-01-02", "A", null, "charge"), bill("2026-01-03", null, 50)]);
   assert.deepEqual(places.map(row => [row.name, row.count, row.cost, row.missing]), [["A", 2, 0, 1], ["未记录地点", 1, 50, 0]]);
+  // 推算的充电有花费和记录，不算次数
+  const [home] = groupPlaces([bill("2026-01-01", "家", 12, "charge"), { ...bill("2026-01-02", "家", 20, "charge"), estimated: true }]);
+  assert.deepEqual([home.count, home.cost, home.bills.length], [1, 32, 2]);
+});
+
+test("charges worked out from trips give an amount, not a number of times", () => {
+  const row = { chargeCount: 200, chargeEstimatedCount: 0, chargeEnergyKwh: 10_600.1 };
+  assert.deepEqual([chargeText(row), recordedCharges(row)], ["200 次", 200]);
+  const estimated = { ...row, chargeEstimatedCount: 198 };
+  assert.deepEqual([chargeText(estimated), recordedCharges(estimated)], ["约 10,600 kWh", 2]);
+  assert.equal(chargeText({ ...row, chargeCount: 0, chargeEnergyKwh: 0 }), "");
 });
 
 test("the cost review compares equal periods and never treats unknown costs as zero", () => {

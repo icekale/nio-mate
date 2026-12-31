@@ -67,7 +67,8 @@ test("the ranges by temperature cover the past year, not older trips or single o
 test("充电循环只算现在这块电池换上以后充的电，不知道度数的另外说明", () => {
   const session = (kind: string, startAt: number, energyKwh: number | null) => ({ kind, startAt, energyKwh }) as EnergySessionRecord;
   const sessions = [session("charge", 10, 60), session("swap", 20, null), session("charge", 30, 50), session("charge", 40, 25), session("charge", 50, null)];
-  assert.deepEqual(chargeCycles(sessions, 75, 20), { kwh: 75, cycles: 1, count: 3, unknown: 1, since: 20 });
+  assert.deepEqual(chargeCycles(sessions, 75, 20), { kwh: 75, cycles: 1, count: 3, estimated: 0, unknown: 1, since: 20 });
   assert.deepEqual([chargeCycles(sessions, 75, null)?.kwh, chargeCycles(sessions, 75, null)?.since], [135, 10]);
+  assert.equal(chargeCycles([...sessions, { ...session("charge", 55, 10), source: "trips" } as EnergySessionRecord], 75, 20)?.estimated, 1);
   assert.equal(chargeCycles(sessions, 75, 60), null, "换上以后没有充过电");
 });
