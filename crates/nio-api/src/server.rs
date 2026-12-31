@@ -1,4 +1,4 @@
-use crate::access::{level_for, may_hear, needs_trim, of_companion, trim, Caller};
+use crate::access::{asks_nio, level_for, may_hear, needs_trim, of_companion, trim, Caller};
 use crate::delivery::{named_by_content, Browser, ASK_FIRST, KEEP};
 use crate::guards::{
     auth_cookie_header, cookie_header_value, local_request_for_port, login_client, login_csp,
@@ -62,6 +62,8 @@ pub struct WorkspaceScope {
     pub limited: bool,
     /// The car has left the account: the time of its last record, where everything about it ends.
     pub until: Option<i64>,
+    /// Ids of the cars that are no longer read, because NIO no longer accepts their login.
+    pub ended: BTreeSet<String>,
 }
 
 impl WorkspaceScope {
@@ -817,7 +819,7 @@ fn companions_for(state: &AppState, caller: &Caller) -> Vec<(Companion, SavedLog
         let core = state.core.lock().unwrap();
         let cars = core.session.accounts().iter();
         let cars = cars.flat_map(|account| account.login.cars.iter().map(|car| car.id.clone()));
-        (core.session.active_logins(), cars.collect::<BTreeSet<_>>())
+        (core.session.logins(), cars.collect::<BTreeSet<_>>())
     };
     let mut profiles: Vec<_> = logins.iter().map(|login| login.profile.clone()).collect();
     profiles.sort();
@@ -931,7 +933,7 @@ async fn handle_workspace(
     let mut denied = false;
     // What a visitor may see of this answer.
     let mut limits = None;
-    let (active, phase, scope) = {
+    let (signed_in, ended, phase, scope) = {
         let core = state.core.lock().unwrap();
         let seen = caller.limits().map(|rights| core.session.seen_by(rights));
         let session = seen.as_ref().unwrap_or(&core.session);
@@ -948,7 +950,8 @@ async fn handle_workspace(
                 return session.login_of_account(account);
             }
             if stock_route(path) {
-                let first = core.session.shown(None)?;
+                let first = core.session.first_working();
+                let first = first.or_else(|| core.session.shown(None))?;
                 return core.session.nio_login(&first).or(Some(first));
             }
             match nio_account_route(path) {
@@ -979,6 +982,7 @@ async fn handle_workspace(
                 .collect();
             limits = Some((rights, shared, cars));
         }
+        let ended = login.as_ref().is_some_and(|login| session.ended(login));
         let scope = login.map(|login| {
             let nio = session.nio_login(&login).map(|login| login.profile);
             WorkspaceScope {
@@ -991,15 +995,19 @@ async fn handle_workspace(
                 nio,
                 limited: caller.limits().is_some(),
                 until: None,
+                ended: session.cars_ended(),
                 login: Some(login),
             }
         });
-        (session.has_active_account(), session.phase, scope)
+        let signed_in = !session.accounts().is_empty();
+        (signed_in, ended, session.phase, scope)
     };
-    let companion = named.filter(|_| active && scope.is_none()).and_then(|key| {
-        let mut cars = companions_for(state, caller).into_iter();
-        cars.find(|(car, _)| vehicle_key(&car.profile, &car.id) == key)
-    });
+    let companion = named
+        .filter(|_| signed_in && scope.is_none())
+        .and_then(|key| {
+            let mut cars = companions_for(state, caller).into_iter();
+            cars.find(|(car, _)| vehicle_key(&car.profile, &car.id) == key)
+        });
     if companion.is_some() && !of_companion(method.as_str(), path) {
         return match path.starts_with("/data/") {
             true => reply(StatusCode::NOT_FOUND, json!({})),
@@ -1027,7 +1035,7 @@ async fn handle_workspace(
             ..Default::default()
         }
     }));
-    if !active {
+    if !signed_in {
         if path.starts_with("/data/") {
             return reply(StatusCode::NOT_FOUND, json!({}));
         }
@@ -1035,6 +1043,10 @@ async fn handle_workspace(
     }
     if denied {
         return refused();
+    }
+    if ended && asks_nio(method.as_str(), path) {
+        let message = json!({"ok": false, "error": "登录已失效，请重新登录"});
+        return reply(StatusCode::UNAUTHORIZED, message);
     }
     if method != Method::GET {
         let host = host_of(headers);
@@ -1238,6 +1250,9 @@ async fn handle_session_write(
                 let Some(login) = login else {
                     return missing();
                 };
+                if session.ended(&login) {
+                    return reply(StatusCode::UNAUTHORIZED, json!({}));
+                }
                 action = Some(SessionAction::Verify(Box::new(login)));
                 running = Some(Phase::Verifying);
             }

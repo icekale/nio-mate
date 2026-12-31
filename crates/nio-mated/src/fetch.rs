@@ -38,12 +38,12 @@ impl Renewer for NoRenewer {
     }
 }
 
-/// The login that reads this car; `None` is the car shown first.
+/// The login that reads this car; `None` is the car read first.
 fn login_to_poll(state: &AppState, vehicle_id: Option<&str>) -> Option<SavedLogin> {
     let core = state.core.lock().unwrap();
     match vehicle_id {
         Some(id) => core.session.login_of_car(id),
-        None => core.session.shown(None),
+        None => core.session.first_working(),
     }
 }
 

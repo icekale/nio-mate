@@ -108,7 +108,7 @@ fn cached_reading(
 }
 
 fn read_cached(db_dir: &Path, session: &mut SessionCore) {
-    for login in session.active_logins() {
+    for login in session.logins() {
         let cars = login.cars.iter().map(|car| &car.id);
         for id in cars.chain(&login.vehicle_id).cloned().collect::<Vec<_>>() {
             if let Some(reading) = cached_reading(db_dir, &login, &id) {

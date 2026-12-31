@@ -113,13 +113,12 @@ async fn only_a_refusal_by_nio_ends_a_login() {
     .await;
     assert_eq!(saved(&state).login.token, token);
 
-    // NIO refuses it: the login is over, and the page asks for a new one.
+    // NIO refuses it: the login is over, nothing reads the car any more, and the page says so.
     let refused = Err(nio_fetch::errors::NioError::auth("refused"));
     let key = kept.login.account_key();
     nio_mated::actions::finish_check(&state, &config, &key, refused, now);
     assert_eq!(saved(&state).result, nio_auth::AccountResult::Reauth);
-    let notice = state.core.lock().unwrap().session.notice.clone();
-    assert_eq!(notice, "登录已失效，请重新登录");
+    assert!(state.core.lock().unwrap().session.cars_read().is_empty());
     wait_for(|| notices.exists() && hook.accept().is_ok()).await;
     let queued = std::fs::read_to_string(&notices).unwrap();
     assert!(queued.contains("蔚来登录需要重新验证"));

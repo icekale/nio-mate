@@ -1253,7 +1253,8 @@
           "name": { "type": "string" },
           "model": { "type": "string" },
           "image": { "type": "string" },
-          "paused": { "const": true }
+          "paused": { "const": true, "description": "不再自动读取：车主暂停了，或登录已失效" },
+          "expired": { "const": true, "description": "登录已失效，只能查看以前的记录" }
         }
       },
       "TrayCarReading": {

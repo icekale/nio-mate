@@ -165,6 +165,32 @@ async fn cars_of_every_account_are_in_one_list_and_each_device_looks_at_its_own(
 }
 
 #[tokio::test]
+async fn the_records_stay_open_after_the_login_has_ended_but_not_after_signing_out() {
+    let mut ended = account("me", Brand::Nio, &["es9"]);
+    ended.result = nio_auth::AccountResult::Reauth;
+    let pages = Pages::new(vec![ended]);
+    let (_, body, _) = pages.ask("GET", "/api/session", &[], "").await;
+    let car = &body["session"]["vehicles"][0];
+    assert_eq!((&car["id"], &car["expired"]), (&json!("es9"), &json!(true)));
+
+    let key = vehicle_key("me", "es9");
+    let es9 = [("x-vehicle", key.as_str())];
+    let (status, body, _) = pages.ask("GET", "/api/drives", &es9, "").await;
+    assert_eq!((status, &body["car"]), (StatusCode::OK, &json!("es9")));
+    // Notes and names are kept here too; only what NIO has to answer is refused.
+    let (status, ..) = pages.ask("PUT", "/api/drives/labels", &es9, "{}").await;
+    assert_eq!(status, StatusCode::OK);
+    for path in ["/api/fetch-now", "/api/verify"] {
+        let (status, ..) = pages.ask("POST", path, &es9, "").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+    }
+
+    pages.ask("POST", "/api/logout", &es9, "").await;
+    let (status, ..) = pages.ask("GET", "/api/drives", &es9, "").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn one_account_can_expire_be_named_or_leave_without_touching_the_others() {
     let mut onvo = account("me", Brand::Onvo, &["l90"]);
     onvo.result = nio_auth::AccountResult::Reauth;
@@ -174,7 +200,13 @@ async fn one_account_can_expire_be_named_or_leave_without_touching_the_others() 
     assert_eq!(results, [json!("reauth"), json!("initial")]);
     // The one that works is shown, not a page that asks to sign in.
     assert_eq!(body["session"]["result"], "initial");
-    assert_eq!(body["session"]["vehicles"][0]["id"], "et5");
+    let cars = body["session"]["vehicles"].as_array().unwrap();
+    let shown: Vec<_> = cars
+        .iter()
+        .map(|car| (&car["id"], &car["selected"]))
+        .collect();
+    let expected = [("l90", false), ("et5", true)].map(|(id, on)| (json!(id), json!(on)));
+    assert_eq!(shown, expected.each_ref().map(|(id, on)| (id, on)));
 
     let key = body["accounts"][1]["key"].as_str().unwrap().to_string();
     let named = [("x-account", key.as_str())];

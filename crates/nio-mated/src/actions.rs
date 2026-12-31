@@ -313,10 +313,9 @@ pub fn finish_check(
                 account.next_at = now + 300_000;
             }
         });
-        // The list of accounts says which one it is as long as another one works.
-        if !core.session.has_active_account() {
-            let ended = "登录已失效，请重新登录";
-            core.session.notice = if denied { ended } else { &err.message }.to_string();
+        if denied {
+            // The pages say so next to the records; what led here explains nothing more.
+            core.session.notice.clear();
         }
         let account = core.session.account_by_key(key).cloned();
         account.filter(|_| denied).map(|account| {
@@ -438,7 +437,16 @@ async fn complete_login(
             next.login.cars = prior.login.cars;
             next.name = prior.name;
         }
-        if let Err(err) = core.session.persist(Some(next)) {
+        // Someone who signs in with another account wants to see that one, not records that stopped.
+        let stopped = core.session.shown(None);
+        let stopped = stopped.filter(|login| login.account_key() != key);
+        let instead = stopped.is_some_and(|login| core.session.ended(&login));
+        let login = next.login.clone();
+        let mut saved = core.session.persist(Some(next));
+        if instead && saved.is_ok() {
+            saved = core.session.show_first(&login);
+        }
+        if let Err(err) = saved {
             core.session.notice = format!("无法保存会话：{err}");
             core.session.finish_visit();
             return;

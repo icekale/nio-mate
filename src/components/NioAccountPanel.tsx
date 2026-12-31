@@ -189,8 +189,9 @@ export function NioAccountPanel({ status, autoCheckin, onChange, onCheckin }: Pr
   };
 
   if (!account) return null;
-  const loggedIn = Boolean(status?.loggedIn);
   const accounts = status?.accounts ?? [];
+  // 正在看的车登录失效了，别的账号还能用时，仍然可以管理账号
+  const loggedIn = Boolean(status?.loggedIn) || accounts.some(item => item.result !== "reauth");
   const forget = async (item: AccountInfo) => {
     if (await ask(`退出「${item.title}」？本机不再保存它的登录，已有的记录会保留，其他账号不受影响。`, "退出")) {
       void run("正在退出…", () => account.logout(item.key));

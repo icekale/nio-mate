@@ -243,6 +243,7 @@ async function triggerServerFetchTarget(target: FetchTarget): Promise<void> {
       `无法连接拉取服务（${path}）。本地开发请另开终端运行 npm run serve:api；NAS 请确认 nio-fetcher 容器在运行。`,
     );
   }
+  if (res.status === 401) throw new Error("登录已失效，请重新登录");
   if (!res.ok) {
     let detail = "";
     try {

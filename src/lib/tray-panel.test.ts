@@ -20,8 +20,9 @@ test("面板的每辆车先说要处理的事，平时只说车辆状态", () =>
   assert.deepEqual(lines(undefined), ["等待读取", "", ""]);
   assert.equal(trayCarView(reading(2, { soc: 14, charge_state: 0 })).low, true);
   // 暂停的车只剩旧读数，不能再说没锁车或电量低
-  const paused = trayCarView(reading(2, { soc: 14, charge_state: 0 }, left), true);
+  const paused = trayCarView(reading(2, { soc: 14, charge_state: 0 }, left), { paused: true });
   assert.deepEqual([paused.line, paused.tone, paused.note, paused.low, paused.locked], ["已暂停记录", "", "", false, null]);
+  assert.equal(trayCarView(reading(2, { soc: 14, charge_state: 0 }, left), { paused: true, expired: true }).line, "已停止更新");
   assert.equal(trayCarView(reading(3, { soc: 14, charge_state: 1 })).low, false);
 });
 

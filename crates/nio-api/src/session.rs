@@ -113,13 +113,14 @@ impl SessionCore {
                 accounts.push(seen);
             }
         }
-        let with_car =
-            |account: &&SavedAccount| !account.expired() && account.login.vehicle_id.is_some();
-        let current = accounts
-            .iter()
-            .filter(with_car)
+        let with_car = || {
+            let accounts = accounts.iter();
+            accounts.filter(|account| account.login.vehicle_id.is_some())
+        };
+        let current = with_car()
             .find(|account| Some(account.login.account_key()) == self.current)
-            .or(accounts.iter().find(with_car))
+            .or(with_car().find(|account| !account.expired()))
+            .or(with_car().next())
             .map(|account| account.login.account_key());
         let operates = rights.level >= nio_auth::Level::Operate;
         Self {
@@ -153,16 +154,13 @@ impl SessionCore {
             .find(|account| account.login.account_key() == key)
     }
 
-    /// The login that is shown without a choice: the current one, unless only another still works.
+    /// The login that is shown without a choice: the one chosen last, also after it has ended,
+    /// because its records can still be looked at. Before any choice it is one that works.
     pub fn account(&self) -> Option<&SavedAccount> {
         let current = self.current.as_deref();
         let current = current.and_then(|key| self.account_by_key(key));
         let working = self.accounts.iter().find(|account| !account.expired());
-        current
-            .filter(|account| !account.expired())
-            .or(working)
-            .or(current)
-            .or(self.accounts.first())
+        current.or(working).or(self.accounts.first())
     }
 
     /// What tells this account from the others: its name, or its brand with a number.
@@ -253,12 +251,12 @@ impl SessionCore {
         self.accounts.iter().any(|account| !account.expired())
     }
 
-    /// The logins that work, each with the cars that are read with it. A car that two logins can see
-    /// belongs to the one added first, also while that one has expired, so that its records stay in
-    /// one place.
-    pub fn active_logins(&self) -> Vec<SavedLogin> {
+    /// Every login with the cars whose records belong to it, also one that has ended: the records
+    /// are here and do not need NIO. A car that two logins can see belongs to the one added first,
+    /// so that its records stay in one place.
+    pub fn logins(&self) -> Vec<SavedLogin> {
         let mut taken = BTreeSet::new();
-        let mut active = Vec::new();
+        let mut logins = Vec::new();
         for account in &self.accounts {
             let mut login = account.login.clone();
             login.cars.retain(|car| !taken.contains(&car.id));
@@ -267,18 +265,32 @@ impl SessionCore {
                 login.vehicle_id = login.cars.first().map(|car| car.id.clone());
             }
             taken.extend(login.cars.iter().map(|car| car.id.clone()));
-            if !account.expired() {
-                active.push(login);
-            }
+            logins.push(login);
         }
-        active
+        logins
     }
 
-    /// The login that reads this car, with the car selected.
-    fn login_where(&self, wanted: impl Fn(&SavedLogin) -> bool) -> Option<SavedLogin> {
+    /// Those of [`Self::logins`] that NIO still accepts. Only these can read anything new.
+    pub fn active_logins(&self) -> Vec<SavedLogin> {
+        let mut logins = self.logins();
+        logins.retain(|login| !self.ended(login));
+        logins
+    }
+
+    /// Whether NIO no longer accepts this login.
+    pub fn ended(&self, login: &SavedLogin) -> bool {
+        let account = self.account_by_key(&login.account_key());
+        account.is_some_and(SavedAccount::expired)
+    }
+
+    /// The one of these logins that this car belongs to, with the car selected.
+    fn login_where(
+        &self,
+        logins: Vec<SavedLogin>,
+        wanted: impl Fn(&SavedLogin) -> bool,
+    ) -> Option<SavedLogin> {
         let named = |login: &SavedLogin| self.shared.is_none() || login.vehicle_id.is_some();
-        let logins = self.active_logins().into_iter().filter(named);
-        logins.into_iter().find_map(|login| {
+        logins.into_iter().filter(named).find_map(|login| {
             if wanted(&login) {
                 return Some(login);
             }
@@ -291,24 +303,34 @@ impl SessionCore {
     }
 
     pub fn login_by_key(&self, key: &str) -> Option<SavedLogin> {
-        self.login_where(|login| shown_key(login) == key)
+        self.login_where(self.logins(), |login| shown_key(login) == key)
     }
 
+    /// The login that reads this car.
     pub fn login_of_car(&self, vehicle_id: &str) -> Option<SavedLogin> {
-        self.login_where(|login| login.vehicle_id.as_deref() == Some(vehicle_id))
+        self.login_where(self.active_logins(), |login| {
+            login.vehicle_id.as_deref() == Some(vehicle_id)
+        })
     }
 
     pub fn login_of_account(&self, key: &str) -> Option<SavedLogin> {
-        let mut logins = self.active_logins().into_iter();
+        let mut logins = self.logins().into_iter();
         logins.find(|login| login.account_key() == key)
+    }
+
+    /// The login whose car is read first: the current one if it works, else the first that does.
+    pub fn first_working(&self) -> Option<SavedLogin> {
+        let mut logins = self.active_logins();
+        let current = |login: &SavedLogin| Some(login.account_key()) == self.current;
+        let place = logins.iter().position(current).unwrap_or(0);
+        (place < logins.len()).then(|| logins.swap_remove(place))
     }
 
     /// The car a device chose, or the one shown without a choice.
     pub fn shown(&self, key: Option<&str>) -> Option<SavedLogin> {
         let chosen = key.and_then(|key| self.login_by_key(key));
         chosen.or_else(|| {
-            let account = self.account().filter(|account| !account.expired())?;
-            let login = self.login_of_account(&account.login.account_key());
+            let login = self.login_of_account(&self.account()?.login.account_key());
             login.filter(|login| self.shared.is_none() || login.vehicle_id.is_some())
         })
     }
@@ -319,18 +341,20 @@ impl SessionCore {
     }
 
     /// Check-ins, benefits and stock exist only for NIO accounts, so another brand's car does not
-    /// hide them. `None` without such an account, or when none is shared with this visitor.
+    /// hide them. `None` without such an account, or when none is shared with this visitor. One
+    /// that works goes before one that has ended.
     pub fn nio_login(&self, login: &SavedLogin) -> Option<SavedLogin> {
         let fits =
             |login: &SavedLogin| login.brand == Brand::Nio && self.shares(&login.account_key());
         if fits(login) {
             return Some(login.clone());
         }
-        self.active_logins().into_iter().find(fits)
+        let logins = self.active_logins().into_iter().chain(self.logins());
+        logins.into_iter().find(fits)
     }
 
-    /// The NIO accounts whose check-ins are shown, `first` ahead: profile, key and what the pages
-    /// call them.
+    /// The working NIO accounts, whose check-ins are shown, `first` ahead: profile, key and what the
+    /// pages call them.
     pub fn nio_accounts(&self, first: Option<&str>) -> Vec<(String, String, String)> {
         let shown = |login: &SavedLogin| {
             let key = login.account_key();
@@ -343,10 +367,27 @@ impl SessionCore {
         accounts
     }
 
-    /// Every car that is read, with the profile its records belong to.
+    /// Every car, with the profile its records belong to.
     pub fn garage(&self) -> Vec<(String, NioCar)> {
-        let logins = self.active_logins().into_iter();
+        Self::cars_of(self.logins())
+    }
+
+    /// Those of [`Self::garage`] that are read.
+    pub fn cars_read(&self) -> Vec<(String, NioCar)> {
+        Self::cars_of(self.active_logins())
+    }
+
+    /// The ids of the cars that are no longer read, because their login has ended.
+    pub fn cars_ended(&self) -> BTreeSet<String> {
+        let mut logins = self.logins();
+        logins.retain(|login| self.ended(login));
+        let cars = Self::cars_of(logins).into_iter();
+        cars.map(|(_, car)| car.id).collect()
+    }
+
+    fn cars_of(logins: Vec<SavedLogin>) -> Vec<(String, NioCar)> {
         logins
+            .into_iter()
             .flat_map(|login| {
                 let profile = login.profile;
                 login
@@ -417,9 +458,14 @@ impl SessionCore {
             if let Some(image) = car.image_path(&login.profile) {
                 entry["image"] = json!(image);
             }
+            if self.ended(login) {
+                // Nothing reads it, so it counts as paused for whoever does not know `expired`.
+                entry["paused"] = json!(true);
+                entry["expired"] = json!(true);
+            }
             entry
         };
-        let logins = self.active_logins();
+        let logins = self.logins();
         let cars = logins.iter().flat_map(|login| {
             let car_json = &car_json;
             login.cars.iter().map(move |car| car_json(login, car))
@@ -428,10 +474,10 @@ impl SessionCore {
     }
 
     fn accounts_json(&self) -> Vec<Value> {
-        let active = self.active_logins();
+        let logins = self.logins();
         let account_json = |account: &SavedAccount| {
             let key = account.login.account_key();
-            let login = active.iter().find(|login| login.account_key() == key);
+            let login = logins.iter().find(|login| login.account_key() == key);
             json!({
                 "title": self.title_of(account),
                 "name": account.name,
@@ -455,17 +501,11 @@ impl SessionCore {
     /// What the pages see of the logins. `key` is the car this device chose.
     pub fn public_state(&self, key: Option<&str>) -> Value {
         let shown = self.shown(key);
-        let account = match &shown {
-            Some(login) => self.account_by_key(&login.account_key()),
-            // A visitor cannot sign in to NIO, so there is nothing to show.
-            None => self.account().filter(|_| self.shared.is_none()),
-        };
-        let session = account.map(|account| {
-            let login = shown.as_ref().unwrap_or(&account.login);
+        let session = shown.as_ref().and_then(|login| {
+            let account = self.account_by_key(&login.account_key())?;
             let key = shown_key(login);
-            let vehicles = shown.as_ref().map(|login| self.vehicles_json(login));
-            let nio = shown.as_ref().and_then(|login| self.nio_login(login));
-            json!({
+            let nio = self.nio_login(login);
+            Some(json!({
                 "expiresAt": login.expires_at,
                 "checkedAt": account.checked_at,
                 "rotatedAt": account.rotated_at,
@@ -478,9 +518,9 @@ impl SessionCore {
                 "brand": login.brand,
                 "account": login.account_key(),
                 "nioAccount": nio.map(|login| login.account_key()),
-                "vehicles": vehicles.unwrap_or_default(),
+                "vehicles": self.vehicles_json(login),
                 "workspaceKey": key,
-            })
+            }))
         });
         json!({
             "phase": self.phase.as_str(),

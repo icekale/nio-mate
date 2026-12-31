@@ -26,7 +26,7 @@ fun carsIn(tray: JSONObject): List<Car> {
         val model = car.text("model")
         val label = if (model != null && cars.count { it.text("model") == model } == 1) model else car.getString("name")
         val picture = car.text("image") ?: model?.let { "/cars/$it.webp" }
-        carFrom(car.getString("id"), label, picture, readings[car.getString("id")], car.optBoolean("paused"))
+        carFrom(car.getString("id"), label, picture, readings[car.getString("id")], car.optBoolean("paused"), car.optBoolean("expired"))
     }
 }
 
@@ -37,7 +37,7 @@ fun pickCar(tray: JSONObject, chosen: String?): Car? {
     return cars.find { it.id == chosen } ?: cars.find { it.id == current } ?: cars.firstOrNull()
 }
 
-private fun carFrom(id: String, label: String, picture: String?, reading: JSONObject?, paused: Boolean): Car {
+private fun carFrom(id: String, label: String, picture: String?, reading: JSONObject?, paused: Boolean, expired: Boolean): Car {
     val status = reading?.optJSONObject("status")
     fun number(block: String, key: String): Double? = status?.optJSONObject(block)?.optDouble(key)?.takeUnless(Double::isNaN)
     val soc = number("soc_status", "soc")
@@ -49,7 +49,8 @@ private fun carFrom(id: String, label: String, picture: String?, reading: JSONOb
         WINDOWS.any { key -> number("window_status", key)?.let { it > 0 && it <= 100 } ?: false }
     val actual = number("soc_status", "remaining_actual_range")
     val (line, tone) = when {
-        // 暂停后的读数是旧的，不据此提醒
+        // 不再读取以后，读数是旧的，不据此提醒
+        expired -> "已停止更新" to Tone.PLAIN
         paused -> "已暂停记录" to Tone.PLAIN
         reading?.opt("ok") == false -> "上次读取失败" to Tone.WARN
         parked && locked == false -> "未锁车" to Tone.WARN
