@@ -29,7 +29,7 @@ jobs:
         if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
       - run: npm ci
-      - run: cargo build --release --locked -p nio-mated -p nio-mate-desktop
+      - run: cargo build --release --locked -p nio-mate-desktop
       - run: node scripts/bundle-tauri-app.mjs
       - name: 生成 DMG
         run: |

@@ -296,6 +296,9 @@ fn create_main_window(app: &tauri::AppHandle, state: &AppState, show: bool) -> R
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some(supervisor::SERVE) {
+        return nio_mated::serve();
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![

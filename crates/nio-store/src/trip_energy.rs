@@ -3,7 +3,7 @@
 //! much came back while braking, and how the consumption followed the speed. With how much the trip
 //! climbed, worked out from the land. Where the car went is in `trip_routes`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use nio_core::energy::round2;
 use nio_core::{local_day_key, shift_month, DAY_MS, SHANGHAI_OFFSET_MS};
@@ -13,13 +13,26 @@ use serde::{Deserialize, Serialize};
 use crate::nop_energy::NopEnergy;
 use crate::statistics::month_sql;
 use crate::swap_readings::Charge;
-use crate::trip_routes::{TripRoute, UNMAPPED, UNPACED};
+use crate::trip_routes::{route_ends, RouteEnds, UNMAPPED, UNPACED};
 use crate::{Result, Store};
 
 const DOCUMENT: &str = "trip_months";
 /// Never opened, or before the energy in the battery was kept with it.
 pub(crate) const UNREAD: &str =
     "(read_at IS NULL OR (reading IS NOT NULL AND json_type(reading, '$.start') IS NULL))";
+/// The trips in `earlier_drives`, of the profile ?1 and the vehicle ?2; ?3 is a day.
+const EARLIER: &str = "profile = ?1 AND vehicle_id = ?2 AND distance_km > 0 AND NOT EXISTS (
+       SELECT 1 FROM drives
+       WHERE drives.profile = trip.profile AND drives.vehicle_id = trip.vehicle_id
+         AND drives.start_at BETWEEN trip.start_at - ?3 AND trip.end_at
+         AND drives.end_at >= trip.start_at
+     ) AND COALESCE(
+       (SELECT end_mileage FROM drives
+        WHERE drives.profile = trip.profile AND drives.vehicle_id = trip.vehicle_id
+          AND drives.start_at < trip.start_at ORDER BY drives.start_at DESC LIMIT 1)
+       < (SELECT start_mileage FROM drives
+          WHERE drives.profile = trip.profile AND drives.vehicle_id = trip.vehicle_id
+            AND drives.start_at > trip.start_at ORDER BY drives.start_at LIMIT 1), 1)";
 const RECENT_MS: i64 = 90 * DAY_MS;
 /// This long before and after an update.
 const AROUND_MS: i64 = 30 * DAY_MS;
@@ -238,6 +251,10 @@ fn compared_spans(updates: &[Installed], now: i64) -> Vec<(i64, i64)> {
 
 fn within(spans: &[(i64, i64)], at: i64) -> bool {
     spans.iter().any(|(from, to)| (*from..=*to).contains(&at))
+}
+
+pub(crate) fn trip_minutes(start_at: i64, end_at: i64) -> i64 {
+    ((end_at - start_at + 30_000) / 60_000).max(1)
 }
 
 impl Store {
@@ -685,36 +702,28 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Which trips are `earlier_drives`.
+    pub(crate) fn earlier_ids(&self, profile: &str, vehicle_id: &str) -> Result<HashSet<String>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT trip_id FROM trip_energy AS trip WHERE {EARLIER}"
+        ))?;
+        let rows = stmt.query_map(params![profile, vehicle_id, DAY_MS], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// NIO's trips without a drive of our own at the same time, newest first. When the odometer did
     /// not move between the drives before and after, one of them has the distance already.
     pub fn earlier_drives(&self, profile: &str, vehicle_id: &str) -> Result<Vec<EarlierDrive>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT trip_id, start_at, end_at, distance_km, reading, json_remove(route, '$.line', '$.pace', '$.heights'),
-                    outside_temp
-             FROM trip_energy AS trip
-             WHERE profile = ?1 AND vehicle_id = ?2 AND distance_km > 0 AND NOT EXISTS (
-               SELECT 1 FROM drives
-               WHERE drives.profile = trip.profile AND drives.vehicle_id = trip.vehicle_id
-                 AND drives.start_at BETWEEN trip.start_at - ?3 AND trip.end_at
-                 AND drives.end_at >= trip.start_at
-             ) AND COALESCE(
-               (SELECT end_mileage FROM drives
-                WHERE drives.profile = trip.profile AND drives.vehicle_id = trip.vehicle_id
-                  AND drives.start_at < trip.start_at ORDER BY drives.start_at DESC LIMIT 1)
-               < (SELECT start_mileage FROM drives
-                  WHERE drives.profile = trip.profile AND drives.vehicle_id = trip.vehicle_id
-                    AND drives.start_at > trip.start_at ORDER BY drives.start_at LIMIT 1), 1)
-             ORDER BY start_at DESC",
-        )?;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT trip_id, start_at, end_at, distance_km, reading, route, outside_temp
+             FROM trip_energy AS trip WHERE {EARLIER} ORDER BY start_at DESC"
+        ))?;
         let rows = stmt.query_map(params![profile, vehicle_id, DAY_MS], |row| {
             let (start_at, end_at): (i64, i64) = (row.get(1)?, row.get(2)?);
             let distance_km: f64 = row.get(3)?;
             let reading = row.get::<_, Option<String>>(4)?;
-            let route = row.get::<_, Option<String>>(5)?;
-            let route =
-                route.and_then(|text| serde_json::from_str::<Option<TripRoute>>(&text).ok());
-            let route = route.flatten();
-            let place = |pick: fn(&TripRoute) -> (f64, f64)| route.as_ref().map(pick).unzip();
+            let route = route_ends(row.get_ref(5)?)?;
+            let place = |pick: fn(&RouteEnds) -> (f64, f64)| route.as_ref().map(pick).unzip();
             let (start_lat, start_lng) = place(|route| route.start);
             let (end_lat, end_lng) = place(|route| route.end);
             let reading = reading.and_then(|text| serde_json::from_str::<TripReading>(&text).ok());
@@ -738,7 +747,7 @@ impl Store {
                 start_at,
                 end_at,
                 distance_km,
-                duration_min: ((end_at - start_at + 30_000) / 60_000).max(1),
+                duration_min: trip_minutes(start_at, end_at),
                 energy_kwh: measured.as_ref().map(|trip| trip.reading.kwh),
                 start_soc,
                 end_soc,
