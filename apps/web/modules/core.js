@@ -142,6 +142,13 @@ export function toCsv(rows) {
   return '\ufeff' + rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 
+/** 换电的原价和抵扣，`paid` 是付了多少。没有抵扣，或自己填的费用不低于原价时为 null */
+export function swapPrice({ discount }, paid) {
+  if (!discount || typeof paid !== 'number' || paid >= discount.price) return null;
+  const kind = discount.benefit ? '权益' : '优惠';
+  return { price: discount.price, saved: discount.price - paid, kind, name: discount.coveredBy || (discount.benefit ? '车主权益' : kind) };
+}
+
 /** 补能记录的表格，第一行是列名；`time` 把毫秒写成日期和时间 */
 export function sessionRows(sessions, time) {
   const sources = { manual: '手动填写', order: '订单', geofence: '按围栏电价估算' };

@@ -397,3 +397,66 @@ async fn the_battery_page_knows_a_swap_that_was_only_just_ordered() {
     assert!(body["battery"]["swappedAt"].is_i64(), "{body}");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn a_swap_covered_by_a_benefit_shows_its_full_price_but_is_not_counted_as_spent() {
+    let root = temp_root();
+    let store = Store::open_file(&root.join("nio-mate.db")).unwrap();
+    let swap = |number: &str, price: &str| {
+        serde_json::json!({
+            "orderType": "pe_shaman_change", "orderNo": number, "vehicleId": "a",
+            "priceCash": price, "createTime": 1_772_337_600, "orderStatus": "100",
+            "orderStatusName": "已完成", "resourceAddress": "城北体育中心",
+        })
+    };
+    let orders = [swap("1", "127.89"), swap("2", "90"), swap("3", "80")];
+    store.record_orders_to_db("p", &orders, 1).unwrap();
+    for (number, paid, by, benefit) in [
+        ("1", 0.0, "终身免费换电权益", true),
+        ("2", 50.0, "加电补贴", false),
+    ] {
+        let payment = nio_store::swap_payments::SwapPayment {
+            paid,
+            covered_by: Some(by.into()),
+            benefit,
+        };
+        store.save_payment("p", number, Some(payment), 1).unwrap();
+    }
+    let handler = StoreWorkspace::new(store, "p", "a");
+    let ask = |path: &str| {
+        let answer = handler.serve(WorkspaceRequest {
+            method: "GET".into(),
+            path: path.into(),
+            query: String::new(),
+            headers: vec![],
+            body: vec![],
+            scope: None,
+        });
+        async move { serde_json::from_slice::<Value>(&answer.await.body).unwrap() }
+    };
+    let list = ask("/api/energy-sessions").await;
+    let sessions = list["sessions"].as_array().unwrap();
+    let seen: Vec<_> = sessions
+        .iter()
+        .map(|s| (&s["cost"], &s["discount"]))
+        .collect();
+    let covered = |price: f64, by: &str, benefit: bool| serde_json::json!({"price": price, "coveredBy": by, "benefit": benefit});
+    let (free, partly) = (
+        covered(127.89, "终身免费换电权益", true),
+        covered(90.0, "加电补贴", false),
+    );
+    let paid = [0.0, 50.0, 80.0].map(Value::from);
+    assert_eq!(
+        seen,
+        [
+            (&paid[0], &free),
+            (&paid[1], &partly),
+            (&paid[2], &Value::Null)
+        ]
+    );
+    let one = ask("/api/energy-sessions/swap:p:a:1").await;
+    assert_eq!(one["session"]["discount"], free);
+    let summary = ask("/api/energy-summary").await;
+    assert_eq!(summary["summary"]["swapCost"], 130.0);
+    std::fs::remove_dir_all(root).unwrap();
+}
