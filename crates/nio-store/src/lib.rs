@@ -12,7 +12,8 @@ use nio_core::{
     build_drives, build_software_updates, build_states, is_valid_gps, merge_drives, DriveRecord,
     SoftwareUpdateRecord, VehicleLogPosition, VehicleStateRecord,
 };
-use rusqlite::{params, Connection, OptionalExtension};
+pub use rusqlite::Connection;
+use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 
 /// Persisted in `PRAGMA user_version` (frozen schema v1).
@@ -71,6 +72,7 @@ pub mod dispatch;
 pub mod documents;
 mod drive_joins;
 pub mod drive_labels;
+pub mod earlier_accounts;
 mod earlier_charges;
 mod energy;
 pub mod fixed_costs;

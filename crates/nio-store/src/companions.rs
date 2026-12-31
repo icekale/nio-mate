@@ -26,15 +26,15 @@ pub struct ListedCar {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct Kept {
-    brand: Option<String>,
-    name: Option<String>,
-    model: Option<String>,
-    image: Option<String>,
+pub(crate) struct Kept {
+    pub brand: Option<String>,
+    pub name: Option<String>,
+    pub model: Option<String>,
+    pub image: Option<String>,
     /// Since when the account does not list it. Signing out leaves this empty: the car is still
     /// there, only nobody looks.
-    left_at: Option<i64>,
-    given_name: Option<String>,
+    pub left_at: Option<i64>,
+    pub given_name: Option<String>,
     hidden: bool,
 }
 
@@ -74,7 +74,7 @@ impl FixedCosts {
 }
 
 impl Store {
-    fn kept_car(&self, profile: &str, vehicle_id: &str) -> Result<Option<Kept>> {
+    pub(crate) fn kept_car(&self, profile: &str, vehicle_id: &str) -> Result<Option<Kept>> {
         let saved = self.read_document(profile, vehicle_id, DOCUMENT)?;
         Ok(saved.and_then(|value| serde_json::from_value(value).ok()))
     }

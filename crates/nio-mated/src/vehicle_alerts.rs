@@ -484,6 +484,30 @@ pub(crate) struct About {
     pub level: Level,
 }
 
+/// Only this process writes the queue. A lock file would stay behind when the app is killed.
+static QUEUE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Takes the notices about these cars (their `vehicle_key`) and no others out of the queue.
+pub(crate) fn forget_notices(file: &Path, cars: &[String]) -> Result<(), String> {
+    let _turn = QUEUE.lock().unwrap_or_else(|err| err.into_inner());
+    let queue = std::fs::read(file).ok();
+    let Some(mut queue) = queue.and_then(|text| serde_json::from_slice::<Vec<Value>>(&text).ok())
+    else {
+        return Ok(());
+    };
+    let before = queue.len();
+    queue.retain(|item| {
+        let mut about = item["cars"].as_array().into_iter().flatten().peekable();
+        let other = |car: &Value| !cars.iter().any(|gone| car == gone);
+        about.peek().is_none() || about.any(other)
+    });
+    if queue.len() == before {
+        return Ok(());
+    }
+    let bytes = serde_json::to_vec(&queue).unwrap_or_default();
+    nio_auth::write_private_atomic(file, &bytes).map_err(|err| err.to_string())
+}
+
 pub(crate) fn enqueue_desktop_notification(
     file: &Path,
     title: &str,
@@ -492,8 +516,6 @@ pub(crate) fn enqueue_desktop_notification(
     about: Option<About>,
     now: i64,
 ) -> Option<i64> {
-    // Only this process writes the queue. A lock file would stay behind when the app is killed.
-    static QUEUE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _turn = QUEUE.lock().unwrap_or_else(|err| err.into_inner());
     let mut queue: Vec<Value> = std::fs::read_to_string(file)
         .ok()

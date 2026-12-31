@@ -1,4 +1,4 @@
-use crate::accounts::{Logins, Switches};
+use crate::accounts::{AtWork, Logins, Switches};
 use crate::workspace::{set_schedule, triggers, SlotSchedule};
 use crate::{persist, DaemonConfig};
 use nio_api::{AppState, Phase};
@@ -744,6 +744,7 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
         let env = logins
             .as_ref()
             .map(|_| crate::change::job_env(&env_file_path(&config)));
+        let at_work = logins.as_ref().map(|logins| logins.job.clone());
         let mut logins = logins.map(|logins| logins.all).unwrap_or_default();
         logins.retain(|login| !no_car_chosen(&config, login.vehicle_id.as_deref()));
         // One person can have several brands under one profile: the shown one comes first.
@@ -837,6 +838,7 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
         );
         job.login = Some(login);
         tokio::spawn(async move {
+            let _at_work = at_work;
             crate::change::post_fetch_log(&job.files_dir, "info", "换电 · 开始拉取…");
             let result = crate::change::run_change_once(job).await;
             let flags = crate::workspace::triggers();
@@ -887,6 +889,7 @@ struct JobAccount {
     title: Option<String>,
     login: Option<SavedLogin>,
     env: BTreeMap<String, String>,
+    at_work: Option<AtWork>,
 }
 
 /// Every account that can check in and collect benefits, the shown one first. Without any login the
@@ -900,6 +903,7 @@ fn job_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
             title: None,
             login: None,
             env: env(),
+            at_work: None,
         });
         return account.into_iter().collect();
     };
@@ -914,6 +918,7 @@ fn job_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
         title: title(&login),
         env: account_env(config, &logins.first, &login.profile),
         login: Some(login),
+        at_work: Some(logins.job.clone()),
     };
     logins.nio().into_iter().map(account).collect()
 }
@@ -928,6 +933,7 @@ fn onvo_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
         title: None,
         env: account_env(config, &logins.first, &login.profile),
         login: Some(login),
+        at_work: Some(logins.job.clone()),
     };
     let own = logins.of_brand(nio_auth::Brand::Onvo).into_iter();
     own.map(account).collect()
@@ -1033,7 +1039,9 @@ async fn checkin_scheduler_tick(
     job.login = account.login;
     job.account = account.title;
     job.submit = submit;
+    let at_work = account.at_work;
     tokio::spawn(async move {
+        let _at_work = at_work;
         let result = if triggered {
             crate::checkin::run_checkin_force(job, submit).await
         } else {
@@ -1140,7 +1148,9 @@ async fn welfare_scheduler_tick(
     let mut job = crate::welfare::WelfareJob::new(account_dir, data_dir, db_dir, env, profile, now);
     job.login = account.login;
     job.account = account.title;
+    let at_work = account.at_work;
     tokio::spawn(async move {
+        let _at_work = at_work;
         let log_dir = job.data_dir.clone();
         let result = crate::welfare::run_welfare_once(job).await;
         if let Err(err) = &result {
@@ -1220,7 +1230,9 @@ async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>
     }
     let db_dir = config.data_dir.join("data");
     // The same data that the page about stock asks for.
-    let account = Logins::idle(state).map(|logins| {
+    let logins = Logins::idle(state);
+    let at_work = logins.as_ref().map(|logins| logins.job.clone());
+    let account = logins.map(|logins| {
         let core = state.core.lock().unwrap();
         let login = core.session.nio_login(&logins.shown);
         let login = login.unwrap_or(logins.shown);
@@ -1272,6 +1284,7 @@ async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>
     let run_seq = pending.map(|p| p.seq);
     let job = crate::stock_watch::StockWatchJob::new(data_dir, env_file, env);
     tokio::spawn(async move {
+        let _at_work = at_work;
         let result =
             crate::stock_watch::run_stock_watch_check(&job, target_id.as_deref(), true).await;
         let flags = crate::workspace::triggers();
@@ -1559,7 +1572,9 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             let cancel_extra = cancel.clone();
             let running = extra_running.clone();
             let naming = (logins.all.clone(), env_file.clone());
+            let at_work = logins.job.clone();
             tokio::spawn(async move {
+                let _at_work = at_work;
                 let _ = tokio::task::spawn_blocking(move || {
                     let Some(rt) = tokio::runtime::Builder::new_current_thread()
                         .enable_all()

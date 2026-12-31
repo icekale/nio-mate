@@ -447,6 +447,10 @@ impl SessionCore {
         self.readings.insert(key, reading);
     }
 
+    pub fn forget_reading(&mut self, profile: &str, vehicle_id: &str) {
+        self.readings.remove(&vehicle_key(profile, vehicle_id));
+    }
+
     pub fn reading(&self, profile: &str, vehicle_id: &str) -> Option<&Value> {
         self.readings.get(&vehicle_key(profile, vehicle_id))
     }

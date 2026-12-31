@@ -5,10 +5,11 @@
 use crate::workspace::{env_text, parse_env_file};
 use crate::DaemonConfig;
 use nio_api::AppState;
-use nio_auth::SavedLogin;
+use nio_auth::{Brand, SavedLogin};
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
 
 /// These sign in, claim and open boxes for one account. An added account starts without them, also
 /// when the first one has them on.
@@ -160,6 +161,26 @@ impl Switches {
     }
 }
 
+/// The profiles and brands each job took its logins of. A job goes on with them when an account is
+/// taken off the list meanwhile, and would bring back what is deleted then.
+static AT_WORK: Mutex<Vec<Weak<People>>> = Mutex::new(Vec::new());
+
+type People = Vec<(String, Brand)>;
+/// Whoever has this may write about them.
+pub(crate) type AtWork = Arc<People>;
+
+/// Whether a job may still write about this person, or about these brands of theirs.
+pub(crate) fn at_work(profile: &str, brands: Option<&BTreeSet<&str>>) -> bool {
+    let mut jobs = AT_WORK.lock().unwrap_or_else(|err| err.into_inner());
+    jobs.retain(|job| job.strong_count() > 0);
+    let about = |(own, brand): &(String, Brand)| {
+        own == profile && brands.is_none_or(|brands| brands.contains(brand.as_str()))
+    };
+    jobs.iter()
+        .filter_map(Weak::upgrade)
+        .any(|job| job.iter().any(about))
+}
+
 /// The logins that work, and the car read first.
 #[derive(Debug, Clone)]
 pub(crate) struct Logins {
@@ -167,6 +188,8 @@ pub(crate) struct Logins {
     pub shown: SavedLogin,
     /// The profile of the account that was added first, see [`Switches`].
     pub first: String,
+    /// To be kept as long as anything is written about them, see [`at_work`].
+    pub job: AtWork,
 }
 
 impl Logins {
@@ -175,8 +198,15 @@ impl Logins {
         let core = state.core.lock().unwrap();
         let shown = core.session.first_working()?;
         let first = core.session.settings_profile();
+        let all = core.session.active_logins();
+        let job = all.iter().map(|login| (login.profile.clone(), login.brand));
+        let job = Arc::new(job.collect());
+        let mut jobs = AT_WORK.lock().unwrap_or_else(|err| err.into_inner());
+        jobs.retain(|job| job.strong_count() > 0);
+        jobs.push(Arc::downgrade(&job));
         Some(Self {
-            all: core.session.active_logins(),
+            job,
+            all,
             first: first.unwrap_or(&shown.profile).to_string(),
             shown,
         })
@@ -207,4 +237,22 @@ pub(crate) fn settings_profile(state: &AppState, fallback: &str) -> String {
     let core = state.core.lock().unwrap();
     let profile = core.session.settings_profile();
     profile.unwrap_or(fallback).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_account_is_at_work_until_the_last_job_that_took_it_is_done() {
+        // An import that began before the account was signed out would bring deleted records back.
+        let job: AtWork = Arc::new(vec![("me".into(), Brand::Onvo)]);
+        AT_WORK.lock().unwrap().push(Arc::downgrade(&job));
+        let still = job.clone();
+        drop(job);
+        assert!(at_work("me", None) && at_work("me", Some(&BTreeSet::from(["onvo"]))));
+        assert!(!at_work("me", Some(&BTreeSet::from(["nio"]))) && !at_work("you", None));
+        drop(still);
+        assert!(!at_work("me", None));
+    }
 }

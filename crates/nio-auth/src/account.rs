@@ -1,4 +1,4 @@
-use crate::session::{derive_profile, random_device_id, SavedLogin, WebLogin};
+use crate::session::{derive_profile, random_device_id, Brand, NioCar, SavedLogin, WebLogin};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -70,6 +70,34 @@ impl SavedAccount {
         self.result = AccountResult::Reauth;
         self.next_at = 0;
         self.unbound_at = self.unbound_at.or(Some(now));
+    }
+
+    /// An account whose records are here and whose login is not, as after [`Self::unbind`].
+    pub fn without_login(brand: Brand, profile: &str, cars: Vec<NioCar>, now: i64) -> Self {
+        Self {
+            login: SavedLogin {
+                brand,
+                token: String::new(),
+                expires_at: None,
+                user_id: String::new(),
+                partition: None,
+                device_id: String::new(),
+                profile: profile.to_string(),
+                vehicle_id: cars.first().map(|car| car.id.clone()),
+                cars,
+                last_renewed_at: None,
+            },
+            state: Value::Null,
+            checked_at: None,
+            rotated_at: None,
+            extended_at: None,
+            next_at: 0,
+            result: AccountResult::Reauth,
+            name: None,
+            ordered: Vec::new(),
+            missing_cars: BTreeMap::new(),
+            unbound_at: Some(now),
+        }
     }
 
     /// NIO asked to log in again.

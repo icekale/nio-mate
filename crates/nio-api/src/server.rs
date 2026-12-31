@@ -12,10 +12,11 @@ use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 use nio_auth::{
-    check_password, dash_auth_set_cookie, new_salt, password_key, vehicle_key, Level, NioCar,
-    Owner, Rights, SavedLogin, Visitors,
+    check_password, dash_auth_set_cookie, new_salt, password_key, vehicle_key, Brand, Level,
+    NioCar, Owner, Rights, SavedAccount, SavedLogin, Visitors,
 };
 use nio_store::companions::{Companion, NAMELESS};
+use nio_store::earlier_accounts::{EarlierAccount, EarlierCar};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -39,6 +40,7 @@ pub fn body_limit(path: &str) -> usize {
 pub const NOTICES_FILE: &str = "notices.json";
 pub const UPDATE_ROUTE: &str = "/api/app-update";
 pub const AUTO_BACKUP_ROUTE: &str = "/api/auto-backup";
+const EARLIER_ROUTE: &str = "/api/earlier-accounts";
 const OWNER_ROUTE: &str = "/api/owner";
 const VISITORS_ROUTE: &str = "/api/visitors";
 const VISITORS_FILE: &str = "visitors.json";
@@ -131,6 +133,21 @@ pub trait WorkspaceHandler: Send + Sync {
     /// The cars with records that have left these accounts; `current` are the ones they list.
     fn companions(&self, _profiles: &[String], _current: &BTreeSet<String>) -> Vec<Companion> {
         Vec::new()
+    }
+
+    /// The accounts with records that are not listed; `listed` are the profile and brand of those
+    /// that are, and `current` their cars.
+    fn earlier_accounts(
+        &self,
+        _listed: &[(String, String)],
+        _current: &BTreeSet<String>,
+    ) -> Result<Vec<EarlierAccount>, String> {
+        Ok(Vec::new())
+    }
+
+    /// Deletes everything kept about one of them. Can take seconds.
+    fn delete_account(&self, _account: &EarlierAccount) -> Result<(), String> {
+        Err("当前版本不支持删除记录".to_string())
     }
 
     /// Whether anything is kept here that a stranger must not get to see.
@@ -518,6 +535,10 @@ async fn route(
     if path == VISITORS_ROUTE || path.starts_with("/api/visitors/") {
         return handle_visitors(state, &caller, &method, &path, &headers, body).await;
     }
+    // Also without a login: all accounts may be earlier ones.
+    if path == EARLIER_ROUTE || path.starts_with("/api/earlier-accounts/") {
+        return handle_earlier(state, &caller, &method, &path, &headers, body).await;
+    }
     if path == OWNER_ROUTE {
         return handle_owner(state, &caller, client, &method, &headers, body).await;
     }
@@ -809,6 +830,201 @@ async fn handle_owner(
         response.headers_mut().insert(header::SET_COOKIE, cookie);
     }
     response
+}
+
+fn earlier_accounts(state: &AppState) -> Result<Vec<EarlierAccount>, String> {
+    let (listed, current) = {
+        let core = state.core.lock().unwrap();
+        let logins = core.session.accounts().iter().map(|account| &account.login);
+        let cars = logins.clone().flat_map(|login| &login.cars);
+        let current = cars.map(|car| car.id.clone()).collect();
+        let listed = logins.map(|login| (login.profile.clone(), login.brand.as_str().to_string()));
+        (listed.collect::<Vec<_>>(), current)
+    };
+    state.workspace.earlier_accounts(&listed, &current)
+}
+
+fn earlier_key(account: &EarlierAccount) -> String {
+    vehicle_key(&account.profile, "account")
+}
+
+/// The accounts that are listed again with it: one for each brand of its cars.
+fn accounts_again(
+    account: &EarlierAccount,
+    chosen: Option<Brand>,
+) -> Result<Vec<SavedAccount>, &'static str> {
+    let brand_of = |car: &EarlierCar| car.brand.as_deref().and_then(Brand::from_name);
+    let mut brands: Vec<(Brand, Vec<NioCar>)> = Vec::new();
+    // A car that had left is a former car as soon as an account of this person is listed, and so is
+    // one nothing is known about.
+    for car in account
+        .cars
+        .iter()
+        .filter(|car| !car.left && !car.elsewhere)
+    {
+        let Some(brand) = brand_of(car) else {
+            continue;
+        };
+        let car = NioCar {
+            id: car.id.clone(),
+            name: car.name.clone().unwrap_or_else(|| NAMELESS.to_string()),
+            model: car.model.clone(),
+            image: car.image.clone(),
+        };
+        match brands.iter_mut().find(|(known, _)| *known == brand) {
+            Some((_, cars)) => cars.push(car),
+            None => brands.push((brand, vec![car])),
+        }
+    }
+    if brands.is_empty() {
+        let known = account.cars.iter().find_map(brand_of);
+        let brand = known.or(chosen).ok_or("请选择这是哪个品牌的账号")?;
+        brands.push((brand, Vec::new()));
+    }
+    let again =
+        |(brand, cars)| SavedAccount::without_login(brand, &account.profile, cars, now_ms());
+    Ok(brands.into_iter().map(again).collect())
+}
+
+/// Whether someone signed in with it since it was found.
+fn listed_again(session: &SessionCore, account: &EarlierAccount) -> bool {
+    let mut logins = session.accounts().iter().map(|account| &account.login);
+    logins.any(|login| {
+        let brand = !account.shared || account.brands().contains(login.brand.as_str());
+        login.profile == account.profile && brand
+    })
+}
+
+async fn delete_earlier(state: Arc<AppState>, account: EarlierAccount) -> Result<(), String> {
+    let (work, gone) = (state.clone(), account.clone());
+    let deleted = tokio::task::spawn_blocking(move || work.workspace.delete_account(&gone)).await;
+    let mut core = state.core.lock().unwrap();
+    core.busy = false;
+    let deleted = deleted.unwrap_or_else(|err| Err(err.to_string()));
+    if deleted.is_ok() {
+        for car in &account.cars {
+            core.session.forget_reading(&account.profile, &car.id);
+        }
+    }
+    deleted
+}
+
+/// Accounts that were signed out or taken off the list: shows their records again or deletes them.
+async fn handle_earlier(
+    state: &Arc<AppState>,
+    caller: &Caller,
+    method: &Method,
+    path: &str,
+    headers: &HeaderMap,
+    body: Body,
+) -> Response {
+    let failed =
+        |status: StatusCode, message: &str| reply(status, json!({"ok": false, "error": message}));
+    if caller.visitor.is_some() {
+        return failed(StatusCode::FORBIDDEN, "只有看板的主人能管理以前账号的记录");
+    }
+    let key = path.strip_prefix("/api/earlier-accounts/");
+    if method != Method::GET {
+        let origin = header_str(headers, "origin");
+        if origin.is_none() || !same_origin(host_of(headers), origin) {
+            return reply(StatusCode::FORBIDDEN, json!({}));
+        }
+        {
+            let core = state.core.lock().unwrap();
+            if core.session.phase != Phase::Idle || core.busy {
+                return failed(StatusCode::CONFLICT, "正在更新车辆，请稍后重试");
+            }
+        }
+        let found = match earlier_accounts(state) {
+            Ok(found) => found,
+            Err(err) => return failed(StatusCode::INTERNAL_SERVER_ERROR, &err),
+        };
+        let account = found
+            .into_iter()
+            .find(|a| Some(earlier_key(a).as_str()) == key);
+        let Some(account) = account else {
+            return failed(StatusCode::NOT_FOUND, "这个账号已经不在这里了，请刷新页面");
+        };
+        match *method {
+            Method::POST => {
+                let bytes = to_bytes(body, AUTH_BODY_LIMIT).await.unwrap_or_default();
+                let input = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
+                let chosen = input["brand"].as_str().and_then(Brand::from_name);
+                let again = match accounts_again(&account, chosen) {
+                    Ok(again) => again,
+                    Err(message) => return failed(StatusCode::BAD_REQUEST, message),
+                };
+                let mut core = state.core.lock().unwrap();
+                for account in again {
+                    // Signed in meanwhile.
+                    if core
+                        .session
+                        .account_by_key(&account.login.account_key())
+                        .is_some()
+                    {
+                        continue;
+                    }
+                    if let Err(err) = core.session.persist(Some(account)) {
+                        return failed(StatusCode::INTERNAL_SERVER_ERROR, &err);
+                    }
+                }
+            }
+            Method::DELETE => {
+                {
+                    // Nobody signs in again with this account in the meantime.
+                    let mut core = state.core.lock().unwrap();
+                    let idle = core.session.phase == Phase::Idle && !core.busy;
+                    if !idle || listed_again(&core.session, &account) {
+                        return failed(StatusCode::CONFLICT, "正在更新车辆，请稍后重试");
+                    }
+                    core.busy = true;
+                }
+                // Goes on when the page is closed.
+                let deleted = tokio::spawn(delete_earlier(state.clone(), account)).await;
+                if let Err(err) = deleted.unwrap_or_else(|err| Err(err.to_string())) {
+                    return failed(StatusCode::INTERNAL_SERVER_ERROR, &err);
+                }
+            }
+            _ => return reply(StatusCode::METHOD_NOT_ALLOWED, json!({})),
+        }
+        if let Some(actions) = state.actions.clone() {
+            actions
+                .dispatch(state.clone(), SessionAction::Changed)
+                .await;
+        }
+    }
+    let accounts = match earlier_accounts(state) {
+        Ok(accounts) => accounts,
+        Err(err) => return failed(StatusCode::INTERNAL_SERVER_ERROR, &err),
+    };
+    let car = |account: &EarlierAccount, car: &EarlierCar| {
+        json!({
+            "key": vehicle_key(&account.profile, &car.id),
+            "name": car.name,
+            "model": car.model,
+            "brand": car.brand,
+            "left": car.left,
+            "elsewhere": car.elsewhere,
+            "trips": car.trips,
+            "firstAt": car.first_at,
+            "lastAt": car.last_at,
+        })
+    };
+    let account = |account: &EarlierAccount| {
+        let cars = account.cars.iter().map(|item| car(account, item));
+        json!({
+            "key": earlier_key(account),
+            "brands": account.brands(),
+            "cars": cars.collect::<Vec<_>>(),
+            "checkins": account.checkins,
+            "orders": account.orders,
+            "shared": account.shared,
+            // The others have no page: their car is shown with the account that lists it now.
+            "showable": account.cars.iter().any(|car| !car.elsewhere),
+        })
+    };
+    let accounts: Vec<_> = accounts.iter().map(account).collect();
+    reply(StatusCode::OK, json!({"ok": true, "accounts": accounts}))
 }
 
 /// `None` when neither the owner's password nor one of a family member was given.

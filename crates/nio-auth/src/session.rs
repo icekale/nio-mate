@@ -134,6 +134,17 @@ pub fn derive_profile(user_id: &str) -> String {
     }
 }
 
+/// Whether [`derive_profile`] made this. Without a login the token in the settings reads under other
+/// names, which belong to no account.
+pub fn is_account_profile(profile: &str) -> bool {
+    let hex = |text: &str| text.bytes().all(|b| b.is_ascii_hexdigit());
+    match profile.len() {
+        24 => hex(profile),
+        36 => profile.split('-').count() == 5 && hex(&profile.replace('-', "")),
+        _ => false,
+    }
+}
+
 pub fn vehicle_key(profile: &str, vehicle_id: &str) -> String {
     sha256_hex(&format!("{profile}:{vehicle_id}"))[..24].to_string()
 }

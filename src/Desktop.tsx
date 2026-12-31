@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CarPicture } from "./components/CarPicture";
 import { CompanionList } from "./components/CompanionList";
+import { EarlierAccounts } from "./components/EarlierAccounts";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ImportCard } from "./components/ImportCard";
 import type { AccountStatus, NioCar } from "./lib/nio-account";
@@ -307,6 +308,7 @@ export default function Desktop() {
           : <Workspace section={visiblePage} revision={revision} syncPanel={showLog ? "log" : null}
               navigate={(next, panel) => { setShowLog(panel === "log"); setPage(next); }} />)}
           {page === "account" && !companion && <CompanionList cars={(account?.companions ?? []).filter(car => !car.hidden)} onLook={car => { setError(""); look(car); setPage("companion"); }} />}
+          {page === "account" && !companion && !visitor && account && <div className="workspace earlier-card"><EarlierAccounts stamp={account.accounts} /></div>}
           {/* 服务器连不上时读不到账号，这时也要能断开 */}
           {(page === "account" || !account) && <ServerConnection />}</ErrorBoundary>
       </div>

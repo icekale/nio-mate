@@ -1,6 +1,7 @@
 use crate::access::COMPANION_ROUTE;
 use crate::server::{WorkspaceHandler, WorkspaceRequest, WorkspaceResponse, WorkspaceScope};
 use nio_store::companions::Companion;
+use nio_store::earlier_accounts::EarlierAccount;
 use nio_store::{
     CapacityChange, CarSettingsPatch, EnergyKind, EnergyListQuery, EnergySummaryQuery,
     GlobalSettingsPatch, Store,
@@ -1161,6 +1162,24 @@ impl WorkspaceHandler for StoreWorkspace {
             cars: cars.clone(),
         });
         cars
+    }
+
+    fn earlier_accounts(
+        &self,
+        listed: &[(String, String)],
+        current: &BTreeSet<String>,
+    ) -> Result<Vec<EarlierAccount>, String> {
+        let found = self.store.lock().unwrap().earlier_accounts(listed, current);
+        let mut found = found.map_err(|err| err.to_string())?;
+        found.retain(|account| nio_auth::is_account_profile(&account.profile));
+        Ok(found)
+    }
+
+    fn delete_account(&self, account: &EarlierAccount) -> Result<(), String> {
+        let store = self.store.lock().unwrap();
+        let deleted = store.delete_account(account);
+        *self.companions.lock().unwrap() = None;
+        deleted.map_err(|err| format!("记录没有删除完，请重试：{err}"))
     }
 
     fn serve(
