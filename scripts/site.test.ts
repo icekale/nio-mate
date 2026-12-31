@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { navGroups, pageLabels } from "../apps/web/nav.js";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-const names = ["index.html", "docs.html", "ai.html", "install.html", "guide.html", "faq.html"];
+const names = ["index.html", "features.html", "cars.html", "updates.html", "docs.html", "ai.html", "install.html", "guide.html", "faq.html"];
 const pages = new Map(names.map(name => [name, read(`site/${name}`)]));
 test("三套配色用到的图片都在", () => {
   const shots = [...pages.values()].join("").matchAll(/data-shot="([^"]+)"/g);
@@ -24,6 +24,28 @@ test("各页的文件、链接和复制按钮都有对应的内容", () => {
     }
     for (const [, id] of page.matchAll(/data-copy="([^"]+)"/g)) assert.ok(page.includes(`id="${id}"`), `${name}: ${id}`);
   }
+});
+
+test("各页的导航和页尾相同，标出当前页", () => {
+  const part = (page: string, tag: RegExp) => page.match(tag)![0].replace(/ aria-current="page"/, "").replace(/\n\s*/g, "");
+  const home = pages.get("index.html")!;
+  for (const [name, page] of pages) {
+    for (const tag of [/<nav class="nav"[\s\S]*?<\/nav>/, /<footer>[\s\S]*?<\/footer>/]) assert.equal(part(page, tag), part(home, tag), name);
+    const here = { "guide.html": "docs.html", "ai.html": "docs.html" }[name] ?? name;
+    assert.equal(page.match(/<nav class="nav"[\s\S]*? href="([^"]+)" aria-current="page"[\s\S]*?<\/nav>/)?.[1], name === "index.html" ? undefined : here, name);
+  }
+});
+
+test("以前发出去的主页链接转到现在的页面", () => {
+  const script = pages.get("index.html")!.match(/<script>([\s\S]*?)<\/script>/)![1];
+  const open = (hash: string) => { let to = ""; runInNewContext(script, { location: { hash, replace(next: string) { to = next; } } }); return to; };
+  // 拆页以前主页上的全部位置，首屏、宣传片、隐私和配色还在主页
+  for (const id of ["record", "trip", "trip-speed", "cost", "cost-swaps", "mac-look", "mac-look-calm", "android", "android-app", "also", "skins", "brands", "install", "ai", "docker", "updates", "faq"]) {
+    const [file, at] = open(`#${id}`).split("#");
+    assert.ok(pages.has(file) && file !== "index.html", id);
+    if (at) assert.ok(pages.get(file)!.includes(`id="${at}"`), id);
+  }
+  for (const id of ["", "#film", "#private", "#onvo", "#firefly"]) assert.equal(open(id), "");
 });
 
 test("宣传片点了才下载，可以边下边播", () => {
@@ -75,7 +97,7 @@ test("各页和给 AI 的安装命令与 README 一致", () => {
     words(command.replace(/ -p 17861:17861 \\\n\s+-e NIO_WEB_PASSWORD='[^']+'/, " -p 127.0.0.1:17861:17861")));
   const [expected] = commands(read("README.md"));
   const shown = [...pages.values()].flatMap(commands);
-  assert.equal(shown.length, 4);
+  assert.equal(shown.length, 3);
   for (const command of shown) assert.equal(command, expected);
   const compose = pages.get("install.html")!.match(/id="compose"[^>]*>([\s\S]*?)<\/pre>/)![1];
   for (const part of ["/tmp:rw,nosuid,nodev,mode=1777,size=64m", "no-new-privileges:true", "nio-mate-data:/data", "nio-mate-keys:/keys", "ghcr.io/icekale/nio-mate:latest"]) {
@@ -85,7 +107,7 @@ test("各页和给 AI 的安装命令与 README 一致", () => {
 
 test("各页发给 AI 的话相同，里面的网址打得开", () => {
   const asks = [...pages.values()].flatMap(page => [...page.matchAll(/id="ai-prompt">([^<]+)</g)].map(([, ask]) => ask));
-  assert.equal(asks.length, 4);
+  assert.equal(asks.length, 3);
   assert.equal(new Set(asks).size, 1);
   assert.ok(pages.has(asks[0].match(/https:\/\/niomate\.net\/(\S+)/)![1]));
 });

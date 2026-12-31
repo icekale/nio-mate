@@ -1,4 +1,4 @@
-/* 主页和文档共用：三家配色、导航、AI 安装卡片、文档布局、页脚。每家一组变量，换配色只换变量 */
+/* 各页共用：三家配色、导航、AI 安装卡片、文档布局、页脚。每家一组变量，换配色只换变量 */
 /* 只含标题用到的字；改了标题后按 site/README.md 重新生成 */
 @font-face { font-family: "RHR"; src: url("font/heading.woff2") format("woff2"); font-weight: 700; font-display: swap; }
 :root {
@@ -52,8 +52,9 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .brand svg { width: 32px; height: 29px; }
 .brand path { fill: none; stroke: currentColor; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
 .top .brand circle { fill: var(--hero-dot); }
-.nav a:not(.brand) { color: inherit; font-size: 15px; text-decoration: none; padding-block: 8px; }
+.nav a:not(.brand) { color: inherit; font-size: 15px; white-space: nowrap; text-decoration: none; padding-block: 8px; }
 .nav a:not(.brand):hover { text-decoration: underline; }
+.nav a[aria-current] { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 7px; }
 .pick { display: flex; gap: 4px; padding: 4px; border-radius: 99px; background: var(--tint); }
 .pick button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 99px; background: none; color: var(--ink); font: 600 15px var(--text); cursor: pointer; }
 .pick button[aria-pressed="true"] { background: var(--card); box-shadow: 0 1px 4px rgb(0 0 0 / 14%); }
@@ -77,11 +78,24 @@ code { font: .92em var(--mono); overflow-wrap: anywhere; }
 .ai :is(a, button):focus-visible { outline-color: var(--hero-dot); }
 .after { margin-top: 14px; font-size: 14px; color: var(--muted); }
 
+/* 主页、功能、支持车型和更新：通栏的一段一段 */
+.page > section { padding-top: 84px; }
+.top:has(.doc-head) + .page > section:first-child { padding-top: 48px; }
+.head { max-width: 46em; margin-inline: auto; text-align: center; }
+.head .lead { max-width: 44em; margin-inline: auto; text-wrap: balance; }
+.note { margin-top: 28px; color: var(--muted); font-size: 13px; text-align: center; }
+.more-link { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 32px; }
+.btn.line { color: var(--accent); box-shadow: inset 0 0 0 1.5px currentColor; }
+.btn.main { background: var(--fill); color: var(--on-fill); }
+.glass { border-radius: 16px; overflow: hidden; background: rgb(247 248 250 / 76%); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: 0 10px 34px rgb(8 14 32 / 34%); }
+:root:is([data-skin="onvo"], [data-skin="firefly"]) .glass { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.glass img { display: block; width: 100%; height: auto; }
+
 /* 文档：顶部一条标题栏，下面左边目录、右边正文 */
 .doc-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 20px 32px; padding-block: 20px 44px; }
 .crumb { font-size: 14px; color: var(--hero-muted); }
-.crumb a { color: inherit; }
 .doc-head h1 { margin-top: 10px; font-size: clamp(2rem, 3.4vw, 2.6rem); line-height: 1.3; }
+.doc-head p a { color: inherit; }
 .doc-head h1 + p { margin-top: 6px; max-width: 34em; color: var(--hero-muted); }
 .doc { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 56px; padding-block: 44px 0; }
 .side { position: sticky; top: 28px; align-self: start; font-size: 15px; }
@@ -163,7 +177,7 @@ code { font: .92em var(--mono); overflow-wrap: anywhere; }
 .turn { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 52px; padding-top: 20px; border-top: 1px solid var(--line); font-weight: 600; }
 
 footer { margin-top: 96px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
-footer .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 24px 72px; padding-block: 36px 40px; }
+footer .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 24px 64px; padding-block: 36px 40px; }
 footer .brand { color: var(--ink); }
 footer .brand circle { fill: var(--dot); }
 footer .brand + p { margin-top: 8px; max-width: 26em; }
@@ -172,8 +186,17 @@ footer nav a { display: block; padding-block: 5px; color: inherit; text-decorati
 footer nav a:hover { color: var(--ink); text-decoration: underline; }
 footer .legal { grid-column: 1 / -1; padding: 20px min(18%, 220px) 0 0; border-top: 1px solid var(--line); }
 
+/* 窄屏：标志和 GitHub 一行，各页链接在下面一行全部露出来 */
+@media (max-width: 760px) {
+  .nav { flex-wrap: wrap; justify-content: space-between; gap: 0 10px; padding-block: 12px; }
+  .nav a:not(.brand) { padding-block: 11px; font-size: 14px; }
+  .nav .out { order: 1; }
+  .nav::after { content: ""; order: 2; flex-basis: 100%; }
+  .nav a:not(.brand, .out) { order: 3; }
+}
 @media (max-width: 900px) {
   :root[data-skin="onvo"] { --hero: linear-gradient(115deg, #8f170a, #bf2a0c); }
+  .page > section { padding-top: 64px; }
   .doc { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 24px; }
   .side { position: static; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
   .side .pages { display: contents; }
@@ -183,8 +206,6 @@ footer .legal { grid-column: 1 / -1; padding: 20px min(18%, 220px) 0 0; border-t
 }
 @media (max-width: 600px) {
   .wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-  .nav { gap: 18px; }
-  .nav a.opt { display: none; }
   .pick { width: 100%; } .pick button { flex: 1; padding: 0; }
   .ai { padding: 24px 18px; }
   .ai .btn { flex: 1 1 100%; }
@@ -195,7 +216,7 @@ footer .legal { grid-column: 1 / -1; padding: 20px min(18%, 220px) 0 0; border-t
   .tiles, .index, .item.pic { grid-template-columns: minmax(0, 1fr); }
   .tabs:not(.two) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .code button { width: 100%; }
-  footer .wrap { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+  footer .wrap { grid-template-columns: repeat(3, auto); gap: 28px 16px; }
   footer .wrap > div { grid-column: 1 / -1; }
   footer .legal { padding-right: 0; }
 }

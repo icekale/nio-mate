@@ -15,11 +15,13 @@
 <header class="top"><div class="wrap">
   <nav class="nav" aria-label="网站导航">
     <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
-    <a class="opt" href="index.html#record">功能</a>
-    <a class="opt" href="index.html#brands">支持车型</a>
-    <a href="install.html">安装</a>
+    <a href="features.html">功能</a>
+    <a href="cars.html">支持车型</a>
+    <a href="install.html" aria-current="page">安装</a>
+    <a href="updates.html">更新</a>
+    <a href="faq.html">常见问题</a>
     <a href="docs.html">文档</a>
-    <a href="https://github.com/icekale/nio-mate">GitHub</a>
+    <a class="out" href="https://github.com/icekale/nio-mate">GitHub</a>
   </nav>
   <div class="doc-head">
     <div>
@@ -53,7 +55,7 @@
 
 <section id="self">
   <h2>自己装</h2>
-  <p>先选装在哪里。两个版本功能基本相同，装一个就够。</p>
+  <p>先选装在哪里。两个版本功能基本相同，装一个就够，拿不准看<a href="faq.html#which">选哪个</a>。</p>
   <nav class="tabs" aria-label="装在哪里"><a href="#mac">Mac 应用</a><a href="#nas">NAS 图形界面</a><a href="#docker">Docker 命令</a><a href="#unraid">Unraid</a></nav>
 
   <div class="card way" id="mac">
@@ -157,7 +159,7 @@ curl -fL --create-dirs \
     <li class="card"><h3>登录账号</h3><p>先选蔚来、乐道或萤火虫，再用手机号和短信验证码登录，蔚来账号也可以用密码。登录后会自动找到账号里的车并开始记录。</p></li>
     <li class="card"><h3>等以前的记录导入</h3><p>首页显示读到哪一步、大约还要多久。几千段行程约一个小时，已经导入的可以先看。</p></li>
   </ol>
-  <p class="after">几个品牌的车、家人的车，都可以在「我的账号」里点「添加账号」加进来。乐道和萤火虫还在测试，哪些车型试过见<a href="index.html#brands">支持车型</a>。</p>
+  <p class="after">几个品牌的车、家人的车，都可以在「我的账号」里点「添加账号」加进来。乐道和萤火虫还在测试，哪些车型试过见<a href="cars.html">支持车型</a>。</p>
 </section>
 
 <section id="android">
@@ -241,8 +243,9 @@ docker rm -f nio-mate</pre><button type="button" data-copy="cmd-update">复制�
 
 <footer><div class="wrap">
   <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>给蔚来车主的本地用车看板，免费开源。</p></div>
+  <nav aria-label="了解"><strong>了解</strong><a href="features.html">功能</a><a href="cars.html">支持车型</a><a href="updates.html">最近更新</a><a href="index.html#private">隐私</a></nav>
   <nav aria-label="文档"><strong>文档</strong><a href="docs.html">快速开始</a><a href="install.html">安装</a><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a><a href="ai.html">让 AI 带你装</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a></nav>
-  <nav aria-label="项目"><strong>项目</strong><a href="https://github.com/icekale/nio-mate">源代码</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a><a href="https://github.com/icekale/nio-mate/issues">反馈问题</a></nav>
+  <nav aria-label="项目"><strong>项目</strong><a href="https://github.com/icekale/nio-mate">源代码</a><a href="https://github.com/icekale/nio-mate/releases">全部版本</a><a href="https://github.com/icekale/nio-mate/issues">反馈问题</a></nav>
   <p class="legal">NIO Mate 是独立的开源项目，与蔚来公司及旗下的蔚来、乐道、萤火虫品牌没有隶属、授权或赞助关系，品牌和车型名称归各自所有者。代码采用 AGPL-3.0 许可，基于 <a href="https://github.com/real3841/NIO-Dash">real3841/NIO-Dash</a> 开发。</p>
 </div></footer>
 </body>
