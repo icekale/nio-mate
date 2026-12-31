@@ -21,11 +21,12 @@ export interface VisitorList {
 
 export type VisitorDraft = Omit<Visitor, "id"> & { id: string | null; password: string };
 
-export const LEVELS: { id: Level; label: string; note: string }[] = [
-  { id: "status", label: "只看车况", note: "电量、续航、门窗、胎压和软件版本。没有位置、行程和花费。" },
-  { id: "all", label: "查看全部", note: "再加上位置、行程、充电换电和花费，不能修改。" },
-  { id: "operate", label: "可操作", note: "再加上刷新、签到，修改行程分类、围栏和费用。" },
-  { id: "admin", label: "管理员", note: "和你一样：能看到所有的车，管理账号、家庭成员和设置。" },
+/** note 写给管理员选，own 写给本人看 */
+export const LEVELS: { id: Level; label: string; note: string; own: string }[] = [
+  { id: "status", label: "只看车况", note: "电量、续航、门窗、胎压和软件版本。没有位置、行程和花费。", own: "可以看车况，不含位置、行程和花费。" },
+  { id: "all", label: "查看全部", note: "再加上位置、行程、充电换电和花费，不能修改。", own: "可以查看全部，不能修改。" },
+  { id: "operate", label: "可操作", note: "再加上刷新、签到，修改行程分类、围栏和费用。", own: "可以查看和操作。" },
+  { id: "admin", label: "管理员", note: "和你一样：能看到所有的车，管理账号、家庭成员和设置。", own: "有管理员的全部权限。" },
 ];
 
 const ROUTE = "/api/visitors";

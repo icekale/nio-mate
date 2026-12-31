@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchModelCode } from "./lib/car-plan";
+import type { Companion } from "./lib/companions";
 import { hydrateCardLayout } from "./lib/card-layout";
 import { mapCoordsFromGcj02 } from "./lib/gcj02";
 import { knownPlaceName } from "./lib/geocode-cache";
@@ -40,15 +41,15 @@ const Places = part(() => import("./components/PlacesPage").then(m => m.PlacesPa
 const Journeys = part(() => import("./components/JourneysPage").then(m => m.JourneysPage));
 const Achievements = part(() => import("./components/AchievementsPage").then(m => m.AchievementsPage));
 const AppUpdate = part(() => import("./components/AppUpdatePage").then(m => m.AppUpdatePage));
-const Visitors = part(() => import("./components/VisitorsPage").then(m => m.VisitorsPage));
+const Account = part(() => import("./components/AccountPage").then(m => m.AccountPage));
 const Tasks = part(() => import("./components/TaskPanel").then(m => m.TaskPanel));
 
 /** 每个页面用到的部件，和数据同时下载 */
 const parts: Record<Section, { ready: () => Promise<void> }[]> = {
   companion: [CompanionView], dispatch: [DispatchView], details: [Hero, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys],
   orders: [Orders, Maintenance], swaps: [Swaps], battery: [Battery], stats: [Statistics], trends: [Trends],
-  achievements: [Achievements], checkin: [Settings], tasks: [Tasks], stock: [Settings], sync: [Settings], account: [Settings],
-  app: [AppUpdate], visitors: [Visitors],
+  achievements: [Achievements], checkin: [Settings], tasks: [Tasks], stock: [Settings], sync: [Settings], account: [Account],
+  app: [AppUpdate],
 };
 
 export const refreshActions = {
@@ -58,7 +59,7 @@ export const refreshActions = {
 };
 
 export function refreshTarget(section: Section | "home"): SyncTarget | null {
-  if (["dispatch", "account", "checkin", "tasks", "stock", "app", "visitors"].includes(section) || !may("operate")) return null;
+  if (["dispatch", "account", "checkin", "tasks", "stock", "app"].includes(section) || !may("operate")) return null;
   // 访客的设置页只有外观
   if (section === "sync" && !may("admin")) return null;
   if (section === "orders" || section === "swaps") return "change";
@@ -80,7 +81,7 @@ async function readSection(section: Section) {
   const trips = section === "trips";
   const sync = section === "sync";
   const timeline = section === "timeline";
-  const checkin = section === "checkin" || section === "account" || sync;
+  const checkin = section === "checkin" || sync;
   // 没有权限的内容不去问服务器
   const all = may("all");
   const [vehicle, meta, history, journey, journeys, daily, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model, drives, maintenance] = await Promise.all([
@@ -116,9 +117,11 @@ type Props = {
   navigate: (section: Section, panel?: SyncPanelId) => void;
   syncPanel?: SyncPanelId;
   revision?: number;
+  /** Mac 应用打开一位老伙伴；网页版交给外壳 */
+  onLook?: (car: Companion) => void;
 };
 
-export function Workspace({ section, navigate, revision, syncPanel }: Props) {
+export function Workspace({ section, navigate, revision, syncPanel, onLook }: Props) {
   const [data, setData] = useState<Awaited<ReturnType<typeof readSection>>>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<SyncTarget | null>(null);
@@ -194,7 +197,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
   };
   const isOrders = section === "orders";
   const target = refreshTarget(section);
-  const initialPanel = section === "account" || section === "checkin" || section === "stock" ? section : panel;
+  const initialPanel = section === "checkin" || section === "stock" ? section : panel;
   const current = position && isValidGps(position.latitude, position.longitude)
     ? { ...mapCoordsFromGcj02(position.latitude, position.longitude), ts: position.sample_time || status?.soc_status.sample_time || Date.now() } : null;
 
@@ -236,7 +239,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
     {section === "battery" && data && <Battery stamp={data} />}
     {section === "trends" && data && <Trends stamp={data} />}
     {section === "app" && data && <AppUpdate />}
-    {section === "visitors" && data && <Visitors />}
+    {section === "account" && data && <Account stamp={data} onLook={onLook ?? (car => parent.postMessage({ companion: car.key }, location.origin))} />}
     {section === "tasks" && data && <Tasks key={data.account} onvo={data.onvo} onOpenLog={may("admin") ? () => navigate("sync", "log") : undefined} />}
     {isOrders && data && <>
       {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}
@@ -244,7 +247,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
       {data.orders ? <Orders data={data.orders} /> : <p className="empty-state">{workspaceKey ? "点击“刷新订单”" : "点击工具栏的刷新按钮或按 ⌘R"}读取当前账号的服务记录。</p>}
     </>}
     {data && initialPanel && <>
-      <Settings key={data.account} standalone={section !== "sync"} initialPanel={initialPanel} onOpenCheckin={() => navigate("checkin")}
+      <Settings key={data.account} standalone={section !== "sync"} initialPanel={initialPanel}
         vehicleMeta={data.meta} changeMeta={data.orderMeta} checkinMeta={data.pointsMeta}
         lastSyncVehicle={data.meta?.at ?? null} lastSyncChange={data.orderMeta?.at ?? null} lastSyncCheckin={data.pointsMeta?.at}
         checkinData={data.points} checkinHistory={data.checkinHistory} errorVehicle={null} errorChange={null} stockWatch={data.stock}
