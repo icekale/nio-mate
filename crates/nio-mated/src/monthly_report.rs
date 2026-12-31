@@ -76,9 +76,9 @@ impl Job {
         }
     }
 
-    fn payments_missing(&self, now: i64) -> bool {
+    fn payments_missing(&self) -> bool {
         Store::open_data_dir(&self.db_dir)
-            .and_then(|store| store.payments_missing(&self.profile, now))
+            .and_then(|store| store.payments_missing(&self.profile))
             .unwrap_or(false)
     }
 
@@ -167,7 +167,7 @@ pub async fn tick(job: &Job, orders_at: i64, progress: &mut Progress, now: i64) 
     }
     let ended = day_bounds_from_key(&format!("{current}-01"), SHANGHAI_OFFSET_MS);
     let orders_missing = ended.is_some_and(|(ended, _)| orders_at < ended);
-    if orders_missing || job.payments_missing(now) {
+    if orders_missing || job.payments_missing() {
         let first = progress.waiting_since.is_none();
         let since = *progress.waiting_since.get_or_insert(now);
         if now - since < ORDERS_WAIT_MS {

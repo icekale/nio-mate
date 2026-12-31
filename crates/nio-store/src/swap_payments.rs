@@ -14,6 +14,8 @@ const DOCUMENT: &str = "swap_payments";
 /// An order that shows no payment is asked for again after this long, this many times.
 const LOOK_AGAIN_MS: i64 = DAY_MS;
 const MAX_TRIES: u32 = 5;
+/// The same after an error page, which may be an outage.
+const AFTER_ERROR_MS: i64 = DAY_MS / 24;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SwapPayment {
@@ -77,39 +79,43 @@ impl Store {
             .unwrap_or_default())
     }
 
-    /// Orders of finished swaps with a price, of which it is not known what was paid. Newest first.
-    pub fn unread_payments(&self, profile: &str, now: i64) -> Result<Vec<String>> {
-        let saved = self.swap_payments(profile)?;
-        let due = |number: &str| match saved.get(number) {
-            None => true,
-            Some(lookup) => {
-                let again = lookup.tries < MAX_TRIES && now - lookup.at >= LOOK_AGAIN_MS;
-                lookup.payment.is_none() && again
-            }
-        };
-        let mut unread = Vec::new();
-        for order in self.load_profile_orders(profile)? {
-            let priced = parse_order_cost(&order).is_some_and(|price| price > 0.0);
-            let Some(number) = order["orderNo"].as_str() else {
-                continue;
-            };
-            let plain = number.bytes().all(|b| b.is_ascii_digit());
-            if is_eligible_swap_order(&order)
-                && priced
-                && !marked_free(&order)
-                && plain
-                && due(number)
-            {
-                unread.push(number.to_string());
-            }
-        }
-        Ok(unread)
+    /// The orders that are worth asking about: finished swaps with a price that the list does not
+    /// mark. Newest first.
+    fn priced_swaps(&self, profile: &str) -> Result<Vec<String>> {
+        let orders = self.load_profile_orders(profile)?;
+        let numbers = orders.iter().filter_map(|order| {
+            let priced = parse_order_cost(order).is_some_and(|price| price > 0.0);
+            let asked = priced && is_eligible_swap_order(order) && !marked_free(order);
+            order["orderNo"].as_str().filter(|_| asked)
+        });
+        Ok(numbers
+            .filter(|number| number.bytes().all(|b| b.is_ascii_digit()))
+            .map(str::to_string)
+            .collect())
     }
 
-    /// Whether some are still to be read, for an account where they can be.
-    pub fn payments_missing(&self, profile: &str, now: i64) -> Result<bool> {
-        Ok(!self.swap_payments(profile)?.is_empty()
-            && !self.unread_payments(profile, now)?.is_empty())
+    /// Those of which it is not known what was paid, unless they were asked about lately.
+    pub fn unread_payments(&self, profile: &str, now: i64) -> Result<Vec<String>> {
+        let saved = self.swap_payments(profile)?;
+        let mut orders = self.priced_swaps(profile)?;
+        orders.retain(|number| {
+            saved.get(number).is_none_or(|lookup| {
+                let pause = match lookup.tries {
+                    0 => AFTER_ERROR_MS,
+                    _ => LOOK_AGAIN_MS,
+                };
+                let again = lookup.tries < MAX_TRIES && now - lookup.at >= pause;
+                lookup.payment.is_none() && again
+            })
+        });
+        Ok(orders)
+    }
+
+    /// Whether NIO has not answered about some yet, for an account where it is asked.
+    pub fn payments_missing(&self, profile: &str) -> Result<bool> {
+        let saved = self.swap_payments(profile)?;
+        let unanswered = |number: &String| saved.get(number).is_none_or(|lookup| lookup.tries == 0);
+        Ok(!saved.is_empty() && self.priced_swaps(profile)?.iter().any(unanswered))
     }
 
     /// `None` when NIO shows no payment for the order. The costs follow with the next
@@ -121,8 +127,26 @@ impl Store {
         payment: Option<SwapPayment>,
         now: i64,
     ) -> Result<()> {
-        let mut saved = self.swap_payments(profile)?;
+        let saved = self.swap_payments(profile)?;
         let tries = saved.get(order_no).map_or(0, |lookup| lookup.tries) + 1;
+        self.save_lookup(profile, order_no, (payment, tries), now)
+    }
+
+    /// There was only an error page: that is no answer.
+    pub fn save_payment_failed(&self, profile: &str, order_no: &str, now: i64) -> Result<()> {
+        let saved = self.swap_payments(profile)?;
+        let tries = saved.get(order_no).map_or(0, |lookup| lookup.tries);
+        self.save_lookup(profile, order_no, (None, tries), now)
+    }
+
+    fn save_lookup(
+        &self,
+        profile: &str,
+        order_no: &str,
+        (payment, tries): (Option<SwapPayment>, u32),
+        now: i64,
+    ) -> Result<()> {
+        let mut saved = self.swap_payments(profile)?;
         let lookup = PaymentLookup {
             payment,
             tries,

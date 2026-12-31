@@ -136,8 +136,11 @@ async fn the_report_waits_until_it_is_known_what_the_swaps_cost() {
     let nine = MARCH + 9 * HOUR;
     assert_eq!(at(MARCH - 20 * 24 * HOUR).await, 0);
     assert_eq!(at(nine).await, 0);
+    // An error page is no answer.
+    store.save_payment_failed("p", "2", nine).unwrap();
+    assert_eq!(at(nine + MINUTE).await, 0);
     pay("2");
-    assert_eq!(at(nine + MINUTE).await, 1);
+    assert_eq!(at(nine + 2 * MINUTE).await, 1);
     std::fs::remove_dir_all(root).unwrap();
 }
 

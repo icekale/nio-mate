@@ -37,7 +37,7 @@ pub(crate) async fn read_payments(
     };
     let orders = store.unread_payments(profile, now).unwrap_or_default();
     let mut more = orders.len() > MAX_PER_ROUND;
-    let (mut found, mut in_a_row, mut broken) = (false, 0, Vec::new());
+    let (mut found, mut in_a_row) = (false, 0);
     for order in orders.iter().take(MAX_PER_ROUND) {
         if cancel.load(Ordering::Relaxed) {
             break;
@@ -55,20 +55,12 @@ pub(crate) async fn read_payments(
         };
         let body = body.filter(|body| response.status == 200 && body["result_code"].is_string());
         let payment = body.as_ref().and_then(|body| payment(&body["data"]));
-        if payment.is_some() {
-            (found, in_a_row) = (true, 0);
-            // The service works, so the error pages were up to these orders.
-            for order in broken.drain(..) {
-                let _ = store.save_payment(profile, order, None, now);
-            }
-        } else {
-            in_a_row += 1;
-        }
-        if body.is_some() || matches!(response.status, 400 | 404) {
-            let _ = store.save_payment(profile, order, payment, now);
-        } else {
-            broken.push(order);
-        }
+        in_a_row = if payment.is_some() { 0 } else { in_a_row + 1 };
+        found |= payment.is_some();
+        let _ = match body {
+            Some(_) => store.save_payment(profile, order, payment, now),
+            None => store.save_payment_failed(profile, order, now),
+        };
         // One order may be odd; this many mean that NIO shows none now.
         if in_a_row == MAX_REFUSED {
             more = false;
@@ -188,13 +180,15 @@ mod tests {
         let cancel = AtomicBool::new(false);
         read_payments(&nio, &store, &login, &cancel, now).await;
         nio.down.store(false, Ordering::Relaxed);
-        // The odd orders do not keep the others from being read, and wait until the next day.
-        for round in [now + 1, now + 2] {
+        // The ones that got an error page wait for an hour, and do not hold up the others.
+        assert!(store.payments_missing("p").unwrap());
+        let hour = nio_core::DAY_MS / 24;
+        for round in [now + 1, now + 2, now + hour, now + hour + 1] {
             read_payments(&nio, &store, &login, &cancel, round).await;
         }
         assert_eq!(
             *nio.asked.lock().unwrap(),
-            ["5", "4", "3", "5", "4", "3", "2", "1"]
+            ["5", "4", "3", "2", "1", "5", "4", "3"]
         );
         let swaps = |car: &str| store.swap_archive("p", car).unwrap().swaps;
         let costs: Vec<_> = swaps("a")
