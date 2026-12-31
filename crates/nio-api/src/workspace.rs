@@ -614,15 +614,8 @@ impl StoreWorkspace {
                             _ => return malformed(),
                         },
                     };
-                    let saved = if let Some(perk) = input.get("perk") {
-                        let Ok(perk) = serde_json::from_value::<Option<_>>(perk.clone()) else {
-                            return malformed();
-                        };
-                        store.save_swap_perk(profile, vehicle, perk.as_ref(), now)
-                    } else {
-                        let station = input["station"].as_str().unwrap_or("");
-                        store.mark_station(profile, vehicle, station, point, now)
-                    };
+                    let station = input["station"].as_str().unwrap_or("");
+                    let saved = store.mark_station(profile, vehicle, station, point, now);
                     if let Err(err) = saved {
                         return json_response(400, json!({"ok": false, "error": err.to_string()}));
                     }

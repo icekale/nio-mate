@@ -24,8 +24,8 @@ const TAG: &str = "monthly";
 const HOUR_MS: i64 = 60 * 60 * 1000;
 /// Nine in the morning in China.
 const SEND_AT_MS: i64 = 9 * HOUR_MS;
-/// Orders are fetched once a day, so the last swaps of the month may still be missing at nine. The
-/// report does not wait longer than this for them.
+/// Orders are fetched once a day, so the last swaps of the month may still be missing at nine, and
+/// what was paid for them is read after that. The report does not wait longer than this for them.
 const ORDERS_WAIT_MS: i64 = HOUR_MS / 2;
 const RETRIES: u32 = 24;
 
@@ -74,6 +74,12 @@ impl Job {
                 .collect(),
             level: nio_auth::Level::All,
         }
+    }
+
+    fn payments_missing(&self) -> bool {
+        Store::open_data_dir(&self.db_dir)
+            .and_then(|store| store.payments_missing(&self.profile))
+            .unwrap_or(false)
     }
 
     fn report(&self, month: &str, now: i64) -> Result<Option<MonthlyReport>, String> {
@@ -160,11 +166,12 @@ pub async fn tick(job: &Job, orders_at: i64, progress: &mut Progress, now: i64) 
         return false;
     }
     let ended = day_bounds_from_key(&format!("{current}-01"), SHANGHAI_OFFSET_MS);
-    if ended.is_some_and(|(ended, _)| orders_at < ended) {
+    let orders_missing = ended.is_some_and(|(ended, _)| orders_at < ended);
+    if orders_missing || job.payments_missing() {
         let first = progress.waiting_since.is_none();
         let since = *progress.waiting_since.get_or_insert(now);
         if now - since < ORDERS_WAIT_MS {
-            return first;
+            return first && orders_missing;
         }
     }
     progress.waiting_since = None;

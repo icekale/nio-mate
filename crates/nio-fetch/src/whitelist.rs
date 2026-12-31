@@ -79,12 +79,18 @@ fn collapse_slashes(path: &str) -> String {
 fn is_vehicle_route(url: &Url) -> bool {
     let origin = url.origin().ascii_serialization();
     match origin.as_str() {
-        "https://app.nio.com" => matches!(
-            url.path(),
-            "/app/api/icar/v2/switch/cars"
-                | "/app/api/icar/v2/widget/info"
-                | "/app/api/pe/v2/power/swap/battery-list"
-        ),
+        "https://app.nio.com" => {
+            let path = url.path();
+            // One swap order. The same service also starts and pays swaps.
+            let order = path.strip_prefix("/app/api/pe/v1/swap/order/");
+            order.is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+                || matches!(
+                    path,
+                    "/app/api/icar/v2/switch/cars"
+                        | "/app/api/icar/v2/widget/info"
+                        | "/app/api/pe/v2/power/swap/battery-list"
+                )
+        }
         "https://app-alps.nio.com" => url.path() == "/app/api/pe/v2/power/swap/battery-list",
         "https://icar.onvo.cn" | "https://icar.firefly.com.cn" => {
             let path = url.path();
@@ -372,6 +378,25 @@ mod tests {
         };
         assert!(benefits("service/v3/init").is_some());
         assert!(benefits("service/v3/cancel").is_none());
+    }
+
+    #[test]
+    fn a_swap_order_can_be_read_with_the_login_but_not_changed() {
+        let route = |path: &str, method: &str| {
+            let url = format!("https://app.nio.com/app/api/pe/v1/swap{path}");
+            allowed_route(&Url::parse(&url).unwrap(), method)
+        };
+        assert_eq!(route("/order/123456", "GET"), Some(RouteKind::Vehicle));
+        for (path, method) in [
+            ("/order/123456", "POST"),
+            ("/order/123456/pay", "GET"),
+            ("/order/", "GET"),
+            ("/order/discounts-price", "GET"),
+            ("/scan", "GET"),
+            ("", "POST"),
+        ] {
+            assert_eq!(route(path, method), None, "{method} {path}");
+        }
     }
 
     #[test]

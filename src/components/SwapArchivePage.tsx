@@ -92,7 +92,7 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
   if (error) return <p className="problem" role="alert">{error}</p>;
   if (!data) return <p className="muted" role="status">正在读取…</p>;
   const { swaps, stations, chargePrice } = data;
-  const perk = data.perk !== undefined && <SwapPerk key={JSON.stringify(data.perk)} perk={data.perk} swaps={swaps} onSaved={() => setVersion(value => value + 1)} />;
+  const perk = data.perk && <SwapPerk perk={data.perk} swaps={swaps} />;
   if (!swaps.length) return <div className="statistics swap-archive">
     <p className="empty-state">这辆车还没有换电记录。刷新订单后，已完成的换电会显示在这里。</p>{perk}</div>;
 
@@ -207,7 +207,7 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
           <span>{swap.station ?? "未知站点"}</span>
           <b>{swap.cost === null ? "—" : swap.cost === 0 ? "免费" : money(swap.cost)}</b>
           <small>{swap.gap === null ? "第一次换电" : `距上次 ${gapText(swap.gap)}`}</small>
-          {!!swap.saved && <p className="stat-note">用了车主权益，省了 {money(swap.saved)}</p>}
+          {!!swap.saved && <p className="stat-note">用了{swap.coveredBy ?? "车主权益"}，省了 {money(swap.saved)}</p>}
           <SwapFacts swap={swap} chargePrice={chargePrice} />
         </li>)}
       </ol>

@@ -51,13 +51,31 @@ pub(crate) async fn read_perk<T: Transport>(
     let _ = store.save_nio_perk(profile, car, &NioPerkAnswer { at: now, perk });
 }
 
-/// The benefit that is counted in swaps, or has no limit. The others are such as a home charger.
+/// The benefit that is counted in swaps, or has no limit. The others are such as a home charger. Free
+/// swaps for life carry no numbers; NIO's app shows them next to the ones away from home.
 fn perk(data: &Value) -> Option<NioPerk> {
     let benefits = data["getConsumerInfos"].as_array()?;
     let mut perks = benefits.iter().flat_map(|benefit| {
         let rows = benefit["useDetails"].as_array().into_iter().flatten();
         rows.filter_map(move |row| counted(benefit, row))
     });
+    let for_life = |name: &Value| {
+        let name = name.as_str().unwrap_or_default().trim();
+        (name.contains("终身") && name.contains("换电")).then(|| name.to_string())
+    };
+    if let Some(name) = benefits.iter().find_map(|benefit| {
+        let rows = benefit["useDetails"].as_array().into_iter().flatten();
+        let mut names = rows.map(|row| &row["subGoodsName"]);
+        for_life(&benefit["versionName"]).or_else(|| names.find_map(for_life))
+    }) {
+        return Some(NioPerk {
+            name,
+            total: None,
+            used: 0,
+            first: None,
+            last: None,
+        });
+    }
     let first = perks.next()?;
     let left = |perk: &NioPerk| perk.total.is_none_or(|total| total > perk.used);
     match left(&first) {
@@ -95,13 +113,10 @@ fn counted(benefit: &Value, row: &Value) -> Option<NioPerk> {
     })
 }
 
-fn message(perk: &PerkUse, soc: f64) -> (String, String) {
-    let title = match perk.left {
-        Some(left) => format!("免费换电还剩 {left} 次"),
-        None => "可以免费换电".to_string(),
-    };
+fn message(perk: &PerkUse, left: i64, soc: f64) -> (String, String) {
+    let title = format!("免费换电还剩 {left} 次");
     let mut body = format!("电量 {}%。", soc.round());
-    body.push_str(if perk.perk.highway_only {
+    body.push_str(if perk.highway_only {
         "免费的只能在高速服务区用，下高速去市区的站要付钱"
     } else {
         "这次可以用车主权益"
@@ -139,10 +154,14 @@ pub(crate) fn remind(
     let Ok(Some(perk)) = store.swap_perk(profile, car, now) else {
         return false;
     };
+    // Without a limit, or with another benefit, there is nothing to save for later.
+    let Some(left) = perk.left.filter(|_| perk.other.is_none()) else {
+        return false;
+    };
     // The first also covers the other cars of the account, the second an account without orders.
     let read_at = store.orders_read_at(profile).ok().flatten();
     let read_at = read_at.max(last_success(data_dir, "last-fetch-change.json"));
-    if perk.left.is_some() && read_at.is_none_or(|at| now - at > ORDERS_FRESH_MS) {
+    if read_at.is_none_or(|at| now - at > ORDERS_FRESH_MS) {
         // Refused or offline: a wrong number is worse than none.
         if now - reminder.asked_at < ORDERS_FRESH_MS {
             return false;
@@ -152,7 +171,7 @@ pub(crate) fn remind(
             .save_perk_reminder(profile, car, &reminder, now)
             .is_ok();
     }
-    if perk.left == Some(0) {
+    if left == 0 {
         return false;
     }
     reminder.told = true;
@@ -161,7 +180,7 @@ pub(crate) fn remind(
         .save_perk_reminder(profile, car, &reminder, now)
         .is_ok()
     {
-        let (title, body) = message(&perk, sample.soc);
+        let (title, body) = message(&perk, left, sample.soc);
         dispatch(data_dir, (&title, &body, Level::All), now, options);
     }
     false
@@ -170,7 +189,6 @@ pub(crate) fn remind(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nio_store::swap_perk::{PerkPer, SwapPerk};
     use serde_json::json;
 
     const MINUTE_MS: i64 = 60_000;
@@ -195,17 +213,19 @@ mod tests {
             "createTime": START / 1000 - 86_400, "orderStatus": "100", "orderStatusName": "已完成",
             "resourceAddress": "示例高速东山服务区", "isRight": true,
         });
-        let orders = [order];
+        // Paid in the city, so the free ones are known to be for the motorways only.
+        let mut city = order.clone();
+        city["orderNo"] = json!("2");
+        city["resourceAddress"] = json!("示例体育中心");
+        city["isRight"] = json!(false);
+        let orders = [order, city];
         let day = START - 24 * HOUR_MS;
         store.record_orders_to_db("p", &orders, day).unwrap();
         store.sync_swap_orders_from_db("p", "a", day).unwrap();
-        let perk = SwapPerk {
-            count,
-            per: PerkPer::Year,
-            from: Some("2026-05-20".to_string()),
-            highway_only: true,
-        };
-        store.save_swap_perk("p", "a", Some(&perk), day).unwrap();
+        let away = json!({"at": day, "perk": {"name": "全年异地加电", "total": count, "used": 1,
+            "first": "2026-05-20", "last": "2027-05-19"}});
+        let away = serde_json::from_value(away).unwrap();
+        store.save_nio_perk("p", "a", &away).unwrap();
         let queue = dir.join("queue.json");
         let lookup = |key: &str| (key == "NIO_ALERT_OFF").then(|| off.to_string());
         let mut options = DispatchOptions::from_lookup(lookup);
@@ -241,7 +261,7 @@ mod tests {
         assert_eq!(text.matches("免费换电还剩 11 次").count(), 1, "{text}");
         assert!(text.contains("电量 38%。免费的只能在高速服务区用"));
         assert!(text.contains("2027/05/19 到期"));
-        assert!(sent(None, 200.0, "").contains("可以免费换电"));
+        assert_eq!(sent(None, 200.0, ""), "", "no limit");
         assert_eq!(sent(Some(1), 200.0, ""), "", "used up");
         assert_eq!(sent(Some(12), 60.0, ""), "", "in the city");
         assert_eq!(sent(Some(12), 200.0, "free_swap"), "", "switched off");
@@ -281,6 +301,17 @@ mod tests {
                 body: body.to_string().into_bytes(),
             })
         }
+    }
+
+    #[test]
+    fn free_swaps_for_life_come_before_the_ones_away_from_home() {
+        let away = json!({"versionName": "异地加电权益", "useDetails": [{"subGoodsName": "全年异地加电",
+            "isUnlimited": false, "total": 12, "usedTotal": 0, "useDetailDescription": "已用0次"}]});
+        let found = |benefits: Value| perk(&json!({"getConsumerInfos": benefits})).unwrap();
+        let for_life = json!({"versionName": "终身免费换电", "useDetails": null});
+        let both = found(json!([away, for_life]));
+        assert_eq!((both.name.as_str(), both.total), ("终身免费换电", None));
+        assert_eq!(found(json!([away])).total, Some(12));
     }
 
     #[tokio::test]
@@ -343,10 +374,10 @@ mod tests {
             .unwrap();
         let found = |now: i64| store.swap_perk("p", "a", now).unwrap();
         let perk = found(START).unwrap();
-        assert_eq!(perk.name.as_deref(), Some("全年异地加电"));
+        assert_eq!(perk.name, "全年异地加电");
         assert_eq!((perk.used, perk.left), (3, Some(9)));
         assert_eq!(perk.last.as_deref(), Some("2027-05-19"));
-        assert!(!perk.perk.highway_only, "not clear yet");
+        assert!(!perk.highway_only, "not clear yet");
 
         // Swaps after NIO was asked: a free one, and one in the city that was paid.
         save(&[
@@ -355,7 +386,7 @@ mod tests {
         ]);
         let perk = found(START + 6 * HOUR_MS).unwrap();
         assert_eq!((perk.used, perk.left), (4, Some(8)));
-        assert!(perk.perk.highway_only);
+        assert!(perk.highway_only);
         assert!(found(START + 300 * DAY_MS).is_none(), "the year is over");
         std::fs::remove_dir_all(dir).unwrap();
     }
