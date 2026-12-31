@@ -9,7 +9,7 @@
   <Privileged>false</Privileged>
   <Support/>
   <Project/>
-  <Overview>NIO Mate（Docker 会话版）。数据与凭据在 /mnt/user/appdata/nio-mate。必须设置访问密码，否则只能从 localhost 访问。</Overview>
+  <Overview>NIO Mate（Docker 会话版）。数据与凭据在 /mnt/user/appdata/nio-mate。第一次打开时创建账户，也可以先填访问密码。</Overview>
   <Category>Tools:</Category>
   <WebUI>http://[IP]:[PORT:17861]/</WebUI>
   <TemplateURL/>
@@ -24,5 +24,5 @@
   <Config Name="WebUI Port" Target="17861" Default="17861" Mode="tcp" Description="看板端口" Type="Port" Display="always" Required="true" Mask="false">17861</Config>
   <Config Name="Data" Target="/data" Default="/mnt/user/appdata/nio-mate/data" Mode="rw" Description="会话、历史与配置" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/nio-mate/data</Config>
   <Config Name="Keys" Target="/keys" Default="/mnt/user/appdata/nio-mate/keys" Mode="rw" Description="会话密钥" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/nio-mate/keys</Config>
-  <Config Name="Web Password" Target="NIO_WEB_PASSWORD" Default="" Mode="" Description="访问密码（必填）" Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="Web Password" Target="NIO_WEB_PASSWORD" Default="" Mode="" Description="访问密码。可以留空，第一次打开时创建账户；忘记密码时换一个新的值。v2.9.1 及以前必填" Type="Variable" Display="always" Required="false" Mask="true"/>
 </Container>

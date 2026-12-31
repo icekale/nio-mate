@@ -9,6 +9,11 @@ rust-version = "1.95"
 license = "AGPL-3.0-or-later"
 publish = false
 
+# Passwords are hashed many times over, which takes far too long in tests without this.
+[profile.dev.package]
+nio-auth.opt-level = 3
+sha2.opt-level = 3
+
 # Small downloads matter more here than the last bit of speed; reading the database keeps it.
 [profile.release]
 opt-level = "s"

@@ -91,6 +91,12 @@ async fn a_connected_app_shows_the_server_until_it_is_disconnected() {
     );
     assert_eq!(send("POST", "/api/logout", HERE, Value::Null).await.0, 202);
 
+    // A new password signs out the other devices, not the one it was changed on.
+    let change = json!({"name": "me", "current": "secret", "password": "a new secret"});
+    assert_eq!(send("PUT", "/api/owner", HERE, change).await.0, 200);
+    let session = send("GET", "/api/session", HERE, Value::Null).await;
+    assert_eq!(session.0, 200, "{}", session.1);
+
     // The connection survives a restart; only the token is kept, not the password.
     let saved = std::fs::read_to_string(root.join("mac/server.json")).unwrap();
     assert!(!saved.contains("secret"));

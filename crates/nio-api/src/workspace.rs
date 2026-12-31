@@ -1122,6 +1122,12 @@ impl StoreWorkspace {
 }
 
 impl WorkspaceHandler for StoreWorkspace {
+    fn has_records(&self) -> bool {
+        let found = self.store.lock().unwrap().has_records();
+        // What cannot be read may well be something.
+        found.unwrap_or(true)
+    }
+
     fn companions(&self, profiles: &[String], current: &BTreeSet<String>) -> Vec<Companion> {
         let now = now_ms();
         let fresh = |known: &Known| {

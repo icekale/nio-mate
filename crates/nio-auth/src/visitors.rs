@@ -1,4 +1,4 @@
-//! People the administrator lets in, each with a password of their own.
+//! People the owner lets in, each with a password of their own. The pages call them family members.
 
 use crate::crypto::{random_bytes, write_private_atomic};
 use crate::web_auth::constant_time_eq;
@@ -64,8 +64,20 @@ pub struct Visitors {
     saved: Saved,
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+pub(crate) fn random_token() -> String {
+    hex(&random_bytes::<32>())
+}
+
+pub(crate) fn clean_name(name: &str) -> Result<String, String> {
+    let name: String = name.trim().chars().take(20).collect();
+    match name.is_empty() {
+        true => Err("请填写名字".to_string()),
+        false => Ok(name),
+    }
 }
 
 /// Takes tens of milliseconds on purpose, so call it off the async threads.
@@ -81,7 +93,7 @@ impl Visitors {
     pub fn open(file: PathBuf) -> Self {
         let mut saved = match std::fs::read(&file) {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|err| {
-                eprintln!("[visitors] 读取访客失败，访客暂时不能登录: {err}");
+                eprintln!("[visitors] 读取家庭成员失败，他们暂时不能登录: {err}");
                 Saved::default()
             }),
             Err(_) => Saved::default(),
@@ -129,10 +141,7 @@ impl Visitors {
         mut rights: Rights,
         password: Option<(&str, &str)>,
     ) -> Result<(), String> {
-        rights.name = rights.name.trim().chars().take(20).collect();
-        if rights.name.is_empty() {
-            return Err("请填写名字".to_string());
-        }
+        rights.name = clean_name(&rights.name)?;
         if rights.level < Level::Admin && rights.cars.is_empty() {
             return Err("请至少勾选一辆车".to_string());
         }
@@ -148,27 +157,26 @@ impl Visitors {
             }
         }
         let mut visitors = self.saved.visitors.clone();
-        let token = || hex(&random_bytes::<32>());
         match id {
             Some(id) => {
                 let visitor = visitors.iter_mut().find(|visitor| visitor.id == id);
-                let visitor = visitor.ok_or("这个访客已经删除")?;
+                let visitor = visitor.ok_or("这位家庭成员已经删除")?;
                 visitor.rights = rights;
                 if let Some((_, key)) = password {
                     visitor.password = key.to_string();
-                    visitor.token = token();
+                    visitor.token = random_token();
                 }
             }
             None => {
                 let (_, key) = password.ok_or("请填写密码")?;
                 if visitors.len() >= MAX_VISITORS {
-                    return Err(format!("最多 {MAX_VISITORS} 位访客"));
+                    return Err(format!("最多 {MAX_VISITORS} 位家庭成员"));
                 }
                 visitors.push(Visitor {
                     id: hex(&random_bytes::<8>()),
                     rights,
                     password: key.to_string(),
-                    token: token(),
+                    token: random_token(),
                 });
             }
         }

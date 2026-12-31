@@ -181,6 +181,8 @@ async fn a_new_installation_gets_everything_back() {
     );
     put(&nas, "data/terrain/N36.bin", "downloaded again");
     let old = Installation::start(&nas, false).await;
+    // Nobody could sign in to the new installation with the account of the old one.
+    put(&nas, "data/owner.json", "of the old one");
 
     let webdav = json!({"kind": "webdav", "url": url, "user": "me", "password": "secret"});
     let with = |place: &Value, more: Value| {
@@ -276,6 +278,7 @@ async fn a_new_installation_gets_everything_back() {
     let key = |root: &Path| std::fs::read(root.join("keys/session.key")).unwrap();
     assert_eq!(key(&mac), key(&nas));
     assert!(!mac.join("data/terrain").exists());
+    assert!(!mac.join("data/owner.json").exists());
     assert!(mac
         .join("data/before-restore/files/data/nio-mate.db")
         .exists());

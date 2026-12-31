@@ -86,6 +86,17 @@ jobs:
           curl -fsS http://127.0.0.1:17861/health
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: 192.168.1.2:17861' http://127.0.0.1:17861/)" = 200
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: 192.168.1.2:17861' http://127.0.0.1:17861/api/fetch-log)" = 401
+      # 没有设密码的全新容器：局域网先创建账户，之后要登录；域名不能创建。
+      - run: |
+          docker run -d --name fresh -p 127.0.0.1:17863:17861 nio-mate:session
+          page() { curl -s --retry 20 --retry-delay 1 --retry-all-errors -H "Host: $1" http://127.0.0.1:17863/; }
+          page 192.168.1.2:17861 | grep 'action="/auth/create"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: nio.example.com' http://127.0.0.1:17863/)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: 192.168.1.2:17861' http://127.0.0.1:17863/api/auto-backup)" = 403
+          curl -s -i -H 'Host: 192.168.1.2:17861' -H 'Origin: http://192.168.1.2:17861' -d 'name=ci&password=ci-only-1&again=ci-only-1' http://127.0.0.1:17863/auth/create | grep -i '^set-cookie: dash_auth='
+          docker restart fresh
+          page 192.168.1.2:17861 | grep 'action="/auth/login"'
+          page localhost:17861 | grep 'action="/auth/login"'
       # 没有挂载 /data 时要提醒；README「把记录存到容器外」的命令要能把记录搬到卷里。
       - run: |
           ask() { curl -fsS --retry 20 --retry-delay 1 --retry-all-errors -H 'Host: localhost:17861' http://127.0.0.1:17862/api/app-update; }
@@ -100,4 +111,4 @@ jobs:
           ask | grep '"dataMounted":true'
           docker exec moved sh -c 'cat /data/data/mark /keys/mark && test -w /data/data/nio-mate.db'
       - if: failure()
-        run: docker logs nio-mate; docker logs loose; docker logs moved
+        run: docker logs nio-mate; docker logs fresh; docker logs loose; docker logs moved

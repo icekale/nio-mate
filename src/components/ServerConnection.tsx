@@ -71,7 +71,7 @@ export function ServerConnection() {
       </div>
       <p className="muted" role="status">{found && (found.length > 1 ? "找到多台服务器，请选择一台。"
         : found.length ? "已找到服务器，请输入访问密码。"
-          : "没有找到。第一次查找时，macOS 会询问能否访问本地网络，允许后请再找一次。也请确认服务器和这台 Mac 在同一个局域网，设置了访问密码，端口是 17861。")}</p>
+          : "没有找到。第一次查找时，macOS 会询问能否访问本地网络，允许后请再找一次。也请确认服务器和这台 Mac 在同一个局域网，创建了账户，端口是 17861。")}</p>
     </form>}
     {error && <p className="nas-error" role="alert">{error}</p>}
   </section>;

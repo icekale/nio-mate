@@ -2177,6 +2177,13 @@ impl WorkspaceHandler for DaemonWorkspace {
         self.inner.companions(profiles, current)
     }
 
+    fn has_records(&self) -> bool {
+        // Settings can hold passwords and tokens before there is any record.
+        let root = self.data_dir.parent().unwrap_or(&self.data_dir);
+        let set_up = [root.join("profiles"), root.join(crate::auto_backup::FILE)];
+        set_up.iter().any(|path| path.exists()) || self.inner.has_records()
+    }
+
     fn serve(
         &self,
         request: WorkspaceRequest,

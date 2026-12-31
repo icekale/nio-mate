@@ -158,13 +158,6 @@ fn dash_auth_and_cookies_match_vectors() {
             .unwrap()
             .replace("<authToken()>", &token)
     );
-    assert!(verify_dash_auth(
-        Some(&format!("foo=1; dash_auth={token}; x=2")),
-        secret
-    ));
-    assert!(!verify_dash_auth(Some("dash_auth=wrong"), secret));
-    assert!(!verify_dash_auth(None, secret));
-    assert!(verify_dash_auth(None, "  "));
 }
 
 #[test]
