@@ -84,9 +84,14 @@ html.embedded { color-scheme: light; }
 .workspace .toggle-knob { top: 2px; left: 2px; }
 .workspace .toggle-on .toggle-knob { transform: translateX(14px); }
 @media (hover: hover) and (pointer: fine) {
-  /* 卡片工具悬停才出现，不占标题的位置 */
-  .workspace .dash-card .card-tools { position: absolute; z-index: 1; top: 14px; right: 14px; padding-left: 8px; background: var(--card-solid); }
-  .workspace .adjust-detail .card-tools { right: 50px; }
+  /* 卡片工具悬停才出现，排在标签左边；平时不占位置，出现后放不下时缩短标题 */
+  .workspace .dash-card:not(:hover) .card-tools:not(:focus-within) { position: absolute; }
+  .workspace .dash-card-head-right { flex: none; }
+  .workspace .dash-card-title { min-width: 0; }
+  .workspace .dash-card-icon { flex: none; }
+  .workspace .dash-card-title h2 { overflow: hidden; text-overflow: ellipsis; }
+  /* 车门卡片放不下开关数量，下面的色块已经标出 */
+  .workspace [data-card=doors_visual] .dash-card:is(:hover, :focus-within) .door-summary { display: none; }
 }
 .workspace .vehicle-hero-soc-num { font-size: 52px; font-weight: 500; letter-spacing: -.035em; }
 .workspace .vehicle-hero-soc-unit { font-size: 18px; font-weight: 500; color: var(--muted); }
