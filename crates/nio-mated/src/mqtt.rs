@@ -942,7 +942,7 @@ pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
             let core = state.core.lock().unwrap();
             let active = core.session.has_active_account();
             let profile = core.session.settings_profile().filter(|_| active);
-            profile.map(|profile| (profile.to_string(), core.session.garage()))
+            profile.map(|profile| (profile.to_string(), core.session.cars_read()))
         };
         let settings = account.as_ref().and_then(|(profile, _)| {
             let fixed = std::env::var("NIO_ENV_FILE")

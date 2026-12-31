@@ -244,7 +244,7 @@ export function ApiSettings({
     }
   };
 
-  const signedIn = Boolean(account?.loggedIn || workspaceKey);
+  const signedIn = Boolean(account?.loggedIn || account?.accounts?.length || workspaceKey);
   const vehicleStatus = resolveApiStatus(
     vehicleMeta,
     Boolean(account?.vehicleId || workspaceKey) || isVehicleApiConfigured(vehicleDraft),
@@ -368,7 +368,7 @@ export function ApiSettings({
           onCheckin={onOpenCheckin ?? (() => setActivePanel("checkin"))}
         />
       )}
-      {account?.loggedIn && activePanel === "quick" && (
+      {account && signedIn && activePanel === "quick" && (
         <p className="muted">正在使用蔚来账号登录。手动填写的 Token 在退出登录后生效。</p>
       )}
       {configError && account?.loggedIn !== false && (

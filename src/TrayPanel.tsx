@@ -106,8 +106,8 @@ export function TrayPanel() {
     setSwitching(null);
   };
   const nio = board?.account.nio ?? brandOf(board?.account.brand) === "nio";
-  // 旧版服务器只有一份，没有写是哪个账号
-  const checkins = !board ? [] : board.checkins?.length ? board.checkins : [{ ...board.checkin, account: undefined, title: "签到" }];
+  // 旧版服务器只有一份，没有写是哪个账号；登录都失效后一份也没有
+  const checkins = !board ? [] : board.checkins ?? [{ ...board.checkin, account: undefined, title: "签到" }];
   const rewards = checkins.reduce((sum, own) => sum + own.claimable + own.boxes, 0);
   const quit = <button className="tray-icon-btn" title="退出 NIO Mate" aria-label="退出 NIO Mate" onClick={() => bridge.quit()}><Icon d={QUIT} /></button>;
 
@@ -155,25 +155,27 @@ export function TrayPanel() {
         {cars.map(item => <CarTile key={item.car.id} {...item} disabled={busy !== null} onSelect={() => void choose(item)} />)}
       </section>}
     {!selected && cars.length > 1 && <p className="tray-note">还没有选择车辆，点一辆设为当前车辆。</p>}
+    {cars.some(({ car }) => car.expired) && <p className="tray-note">登录已失效，已停止更新。
+      {may("admin") && <button className="tray-link" onClick={() => bridge.open("account")}>重新登录</button>}</p>}
     {notes.map(({ car, label, view }) => <p className="tray-note" key={car.id}>{!single && <b>{label}</b>}{view.note}</p>)}
 
-    {nio && <section className="tray-rows">
+    {(checkins.length > 0 && nio || radioRow) && <section className="tray-rows">
       {checkins.map(own => <div key={own.account}><h2 title={own.title}>{several ? own.title : "签到"}</h2>
         <span>{own.checkedIn ? "今日已签" : "今日未签"}{own.continuousDays > 0 && <em>连续 {own.continuousDays} 天</em>}</span>
         {own.checkedIn ? own.credit != null && <span className="tray-end">{own.credit.toLocaleString("zh-CN")} 积分</span>
           : may("operate") && <button className="tray-link" disabled={busy !== null} aria-label={several ? `${own.title}立即签到` : undefined}
             onClick={() => void run("checkin" + own.account, () => bridge.checkin(own.account), "签到状态已更新")}>{busy === "checkin" + own.account ? "签到中…" : "立即签到"}</button>}
       </div>)}
-      <div><h2>福利</h2>
+      {checkins.length > 0 && <div><h2>福利</h2>
         <span className={rewards ? "tray-due" : undefined} title={due}>{due || "暂无待领"}
           <em title={failed?.welfareError ?? undefined}>{failed ? "上次检查失败" : trayRelativeTime(checkins[0].welfareAt, now)}</em></span>
         {may("operate") && <button className="tray-link" disabled={busy !== null} onClick={() => void run("welfare", checkAll, "福利任务已重新检查")}>{busy === "welfare" ? "检查中…" : "检查"}</button>}
-      </div>
+      </div>}
       {radioRow}
     </section>}
 
     <footer className="tray-foot">
-      {selected && may("operate") && <button className="tray-icon-btn" disabled={busy !== null} title={`刷新 ${selected.label}`} aria-label={`刷新 ${selected.label}`}
+      {selected && !selected.car.expired && may("operate") && <button className="tray-icon-btn" disabled={busy !== null} title={`刷新 ${selected.label}`} aria-label={`刷新 ${selected.label}`}
         onClick={() => void run("refresh", () => bridge.refresh(), `已开始刷新 ${selected.label}`)}><Icon d={REFRESH} spin={busy === "refresh"} /></button>}
       <span className={toast?.tone} role="status">{toast?.text ?? (problem ? "暂时读不到新数据" : selected ? `${selected.label} ${trayRelativeTime(selected.at, now)}读取` : "")}</span>
       <button className="tray-open" onClick={() => bridge.open()}>打开看板</button>

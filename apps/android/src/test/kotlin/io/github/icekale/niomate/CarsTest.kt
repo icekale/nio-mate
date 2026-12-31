@@ -26,6 +26,7 @@ class CarsTest {
         assertEquals("行驶中", line(tray(status(1, lock = 0))))
         assertEquals("上次读取失败", line(tray(status(2), ok = false)))
         assertEquals("已暂停记录", line(tray(status(2, lock = 0), more = ""","paused":true""")))
+        assertEquals("已停止更新", line(tray(status(2, lock = 0), more = ""","paused":true,"expired":true""")))
     }
 
     @Test

@@ -143,6 +143,19 @@ pub fn of_companion(method: &str, path: &str) -> bool {
     method == "GET" && (records || looks)
 }
 
+/// What only NIO can answer, with a login it still accepts. Everything else is kept here.
+pub fn asks_nio(method: &str, path: &str) -> bool {
+    let reads = matches!(
+        path,
+        "/api/fetch-change"
+            | "/api/fetch-checkin"
+            | "/api/fetch-now"
+            | "/api/fetch-vehicle"
+            | "/api/welfare/refresh"
+    );
+    path == "/api/station-live" || method == "POST" && reads
+}
+
 /// The parts of a car's report that say nothing about where it is.
 const PLACELESS: [&str; 14] = [
     "vehicle_id",
