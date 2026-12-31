@@ -97,7 +97,8 @@ pub(crate) fn cars_to_ask_for(
         // The connection is not good enough.
         Next::Soon => false,
         Next::Now => store
-            .unmapped_trips(profile, car)
+            .keeper(profile, car)
+            .and_then(|keeper| store.unmapped_trips(&keeper, car))
             .is_ok_and(|left| left == 0),
     };
     cars.iter().filter(ready).cloned().collect()
@@ -118,7 +119,10 @@ pub(crate) async fn read_weather(
         months: HashMap::new(),
     };
     for car in cars {
-        let Ok(trips) = store.trips_without_weather(profile, car, now) else {
+        let Ok(keeper) = store.keeper(profile, car) else {
+            continue;
+        };
+        let Ok(trips) = store.trips_without_weather(&keeper, car, now) else {
             continue;
         };
         let mut unknown = false;
@@ -135,7 +139,9 @@ pub(crate) async fn read_weather(
                 Err(message) => {
                     eprintln!("[nio-mated] 历史天气读取失败: {message}");
                     for car in cars {
-                        let _ = store.save_weather_again(profile, car, now + HOUR_MS, now);
+                        if let Ok(keeper) = store.keeper(profile, car) {
+                            let _ = store.save_weather_again(&keeper, car, now + HOUR_MS, now);
+                        }
                     }
                     return;
                 }
@@ -145,10 +151,10 @@ pub(crate) async fn read_weather(
                 continue;
             }
             let mean = known.iter().sum::<f64>() / known.len() as f64;
-            let _ = store.save_trip_weather(profile, car, &trip.id, mean);
+            let _ = store.save_trip_weather(&keeper, car, &trip.id, mean);
         }
         if unknown {
-            let _ = store.save_weather_again(profile, car, now + DAY_MS, now);
+            let _ = store.save_weather_again(&keeper, car, now + DAY_MS, now);
         }
     }
 }

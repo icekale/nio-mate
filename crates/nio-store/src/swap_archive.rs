@@ -110,7 +110,7 @@ pub fn station_key(name: &str) -> String {
 
 impl Store {
     pub fn swap_archive(&self, profile: &str, vehicle_id: &str) -> Result<SwapArchive> {
-        let payments = self.swap_payments(profile)?;
+        let payments = self.known_payments(profile)?;
         let rows = self.archived_swaps(profile, vehicle_id)?;
         let trips = self.trips_and_refills(profile, vehicle_id, false)?;
         let days = self.days_used_on(profile, vehicle_id, &trips)?;

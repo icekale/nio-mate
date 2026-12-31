@@ -15,5 +15,5 @@ pub use server::{
     WorkspaceRequest, WorkspaceResponse, WorkspaceScope, AUTO_BACKUP_ROUTE, BACKUP_ROUTE,
     NOTICES_FILE, UPDATE_ROUTE,
 };
-pub use session::{is_session_route, Phase, SessionCore};
+pub use session::{is_session_route, Keepers, Phase, SessionCore, SettleKeepers};
 pub use workspace::StoreWorkspace;

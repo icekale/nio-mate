@@ -47,6 +47,14 @@ fn login_to_poll(state: &AppState, vehicle_id: Option<&str>) -> Option<SavedLogi
     }
 }
 
+/// The profile that has the records of the car this login has selected.
+fn keeper_of(state: &AppState, login: &SavedLogin) -> String {
+    let core = state.core.lock().unwrap();
+    let car = login.vehicle_id.as_deref();
+    let keeper = car.map(|car| core.session.keeper(&login.profile, car));
+    keeper.unwrap_or(&login.profile).to_string()
+}
+
 /// Saves the login NIO gave out in exchange for `prior`.
 fn keep_renewed(state: &AppState, prior: &SavedLogin, renewed: SavedLogin) {
     let mut core = state.core.lock().unwrap();
@@ -156,7 +164,7 @@ pub async fn poll_car<T: Transport, R: Renewer>(
     let log_dir = login.map(|login| {
         crate::vehicle_extra::resolve_extra_data_dir(
             &config.data_dir.join("data"),
-            &login.profile,
+            &keeper_of(state, &login),
             login.vehicle_id.as_deref(),
         )
     });
@@ -193,6 +201,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     let Some(login) = login_to_poll(state, car.vehicle_id.as_deref()) else {
         return Err("请先登录蔚来账号".to_string());
     };
+    let keeper = keeper_of(state, &login);
     let vehicle_id = login
         .vehicle_id
         .clone()
@@ -299,11 +308,8 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
             .or_else(|| std::env::var(key).ok())
     };
     let extra_urls = crate::vehicle_extra::extra_urls(lookup, login.vehicle_id.as_deref());
-    let extra_dir = crate::vehicle_extra::resolve_extra_data_dir(
-        &db_dir,
-        &login.profile,
-        login.vehicle_id.as_deref(),
-    );
+    let extra_dir =
+        crate::vehicle_extra::resolve_extra_data_dir(&db_dir, &keeper, login.vehicle_id.as_deref());
     let extra_ctx = crate::vehicle_extra::ExtraContext {
         data_dir: &extra_dir,
         vehicle_id: &vehicle_id,
@@ -324,7 +330,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     let persisted = persist::persist_vehicle(
         &store,
         &extra_dir,
-        &login.profile,
+        &keeper,
         &vehicle_id,
         &payload,
         source,
@@ -341,7 +347,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
     drop(extra_guard);
     let alert_payload = nio_fetch::normalize_rvs_payload(&payload);
     let alert_dir = extra_dir;
-    let alert_options = alerts_about(state, &db_dir, lookup, &login.profile, &vehicle_id);
+    let alert_options = alerts_about(state, &db_dir, lookup, &keeper, &vehicle_id);
     crate::vehicle_alerts::evaluate_and_dispatch(
         &alert_dir,
         &alert_payload,
@@ -349,7 +355,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
         &crate::vehicle_alerts::AlertConfig::from_lookup(lookup),
         &alert_options,
     );
-    if let Ok(fences) = store.list_geofences(&login.profile, &vehicle_id) {
+    if let Ok(fences) = store.list_geofences(&keeper, &vehicle_id) {
         crate::place_alerts::evaluate_and_dispatch(
             &alert_dir,
             &fences,
@@ -358,9 +364,19 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
             &alert_options,
         );
     }
-    let car = (login.profile.as_str(), vehicle_id.as_str());
+    let car = (keeper.as_str(), vehicle_id.as_str());
+    let (_, orders_dir) = account_dirs(&db_dir, &login.profile, login.vehicle_id.as_deref());
+    let account = (login.profile.as_str(), orders_dir.as_path());
     let sample = &persisted.snapshot;
-    if crate::free_swaps::remind(&store, car, &alert_dir, sample, &alert_options, now) {
+    if crate::free_swaps::remind(
+        &store,
+        car,
+        account,
+        &alert_dir,
+        sample,
+        &alert_options,
+        now,
+    ) {
         triggers().want_change(0, Some(login.account_key()));
     }
 
@@ -374,8 +390,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
             "reading": persisted.reading,
         });
         let mut core = state.core.lock().unwrap();
-        core.session
-            .set_reading(&login.profile, &vehicle_id, reading);
+        core.session.set_reading(&keeper, &vehicle_id, reading);
     }
     let renewed = machine.current().filter(|now| now.token != login.token);
     let renewed = renewed.cloned();
@@ -452,15 +467,20 @@ pub(crate) fn last_success(data_dir: &std::path::Path, name: &str) -> Option<i64
 
 /// When the orders of the account were last read. The first also covers the other cars of the
 /// account, the second an account without orders.
-pub(crate) fn orders_read_at(store: &Store, profile: &str, data_dir: &Path) -> Option<i64> {
+pub(crate) fn orders_read_at(store: &Store, profile: &str, orders_dir: &Path) -> Option<i64> {
     let read_at = store.orders_read_at(profile).ok().flatten();
-    read_at.max(last_success(data_dir, "last-fetch-change.json"))
+    read_at.max(last_success(orders_dir, "last-fetch-change.json"))
 }
 
 /// Orders are read once a day. Until then a swap that this app did not see looks like a charge: the
 /// battery is fuller on the next trip. Before the first reading there is nothing to compare with.
-fn swap_order_missing(store: &Store, profile: &str, car: &str, data_dir: &Path, now: i64) -> bool {
-    let Some(read_at) = orders_read_at(store, profile, data_dir) else {
+fn swap_order_missing(
+    store: &Store,
+    (profile, car): (&str, &str),
+    (account, orders_dir): (&str, &Path),
+    now: i64,
+) -> bool {
+    let Some(read_at) = orders_read_at(store, account, orders_dir) else {
         return false;
     };
     let charges = store.earlier_charges(profile, car).unwrap_or_default();
@@ -582,13 +602,8 @@ async fn run_other_cars_scheduler(
             continue;
         }
         let shown = logins.shown.vehicle_id.as_ref();
-        let mut cars = Vec::new();
-        for login in &logins.all {
-            for car in &login.cars {
-                cars.push((login.profile.clone(), car.id.clone()));
-            }
-        }
-        for (profile, id) in cars {
+        let cars = state.core.lock().unwrap().session.cars_read();
+        for (profile, id) in cars.into_iter().map(|(keeper, car)| (keeper, car.id)) {
             if shown == Some(&id) || nio_fetch::poll::car_paused(&env, &id) {
                 continue;
             }
@@ -625,6 +640,7 @@ async fn refresh_extras<T: Transport, R: Renewer>(
     let Some(logins) = Logins::idle(state) else {
         return Err("没有登录，或正在更新车辆".to_string());
     };
+    let keeper = logins.keeper(&logins.shown).to_string();
     let login = logins.shown;
     let vehicle_id = login
         .vehicle_id
@@ -651,11 +667,8 @@ async fn refresh_extras<T: Transport, R: Renewer>(
         return Ok(());
     }
     let db_dir = config.data_dir.join("data");
-    let data_dir = crate::vehicle_extra::resolve_extra_data_dir(
-        &db_dir,
-        &login.profile,
-        login.vehicle_id.as_deref(),
-    );
+    let data_dir =
+        crate::vehicle_extra::resolve_extra_data_dir(&db_dir, &keeper, login.vehicle_id.as_deref());
     let ctx = crate::vehicle_extra::ExtraContext {
         data_dir: &data_dir,
         vehicle_id: &vehicle_id,
@@ -825,6 +838,7 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
             continue;
         };
         started.insert(id, now);
+        let job_car = vehicle_id.clone();
         flags.change_running.store(true, Ordering::SeqCst);
         let mut job = crate::change::ChangeJob::new(
             db_dir,
@@ -836,10 +850,11 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
             }),
             now,
         );
+        job.log_dir = account_dirs(&job.db_dir, &keeper_of(&state, &login), Some(&job_car)).1;
         job.login = Some(login);
         tokio::spawn(async move {
             let _at_work = at_work;
-            crate::change::post_fetch_log(&job.files_dir, "info", "换电 · 开始拉取…");
+            crate::change::post_fetch_log(&job.log_dir, "info", "换电 · 开始拉取…");
             let result = crate::change::run_change_once(job).await;
             let flags = crate::workspace::triggers();
             if asked {
@@ -888,6 +903,8 @@ struct JobAccount {
     /// Its name among several.
     title: Option<String>,
     login: Option<SavedLogin>,
+    /// Where the records of the car are that this login has selected, and with them the log.
+    keeper: String,
     env: BTreeMap<String, String>,
     at_work: Option<AtWork>,
 }
@@ -902,6 +919,7 @@ fn job_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
             id: ENV_ACCOUNT.to_string(),
             title: None,
             login: None,
+            keeper: String::new(),
             env: env(),
             at_work: None,
         });
@@ -917,6 +935,7 @@ fn job_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
         id: login.profile.clone(),
         title: title(&login),
         env: account_env(config, &logins.first, &login.profile),
+        keeper: logins.keeper(&login).to_string(),
         login: Some(login),
         at_work: Some(logins.job.clone()),
     };
@@ -932,6 +951,7 @@ fn onvo_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
         id: crate::welfare::run_id(login.brand, &login.profile),
         title: None,
         env: account_env(config, &logins.first, &login.profile),
+        keeper: logins.keeper(&login).to_string(),
         login: Some(login),
         at_work: Some(logins.job.clone()),
     };
@@ -942,7 +962,11 @@ fn onvo_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
 impl JobAccount {
     fn dirs(&self, db_dir: &Path) -> (PathBuf, PathBuf) {
         match &self.login {
-            Some(login) => account_dirs(db_dir, &login.profile, login.vehicle_id.as_deref()),
+            Some(login) => {
+                let car = login.vehicle_id.as_deref();
+                let (account_dir, _) = account_dirs(db_dir, &login.profile, car);
+                (account_dir, account_dirs(db_dir, &self.keeper, car).1)
+            }
             None => (db_dir.to_path_buf(), db_dir.to_path_buf()),
         }
     }
@@ -1236,7 +1260,10 @@ async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>
         let core = state.core.lock().unwrap();
         let login = core.session.nio_login(&logins.shown);
         let login = login.unwrap_or(logins.shown);
-        (login.profile, login.vehicle_id)
+        let car = login.vehicle_id.as_deref();
+        let keeper = car.map(|car| core.session.keeper(&login.profile, car));
+        let keeper = keeper.unwrap_or(&login.profile).to_string();
+        (keeper, login.vehicle_id)
     });
     let env_file = env_file_path(config);
     let env = crate::change::job_env(&env_file);
@@ -1389,15 +1416,20 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
                     car_chosen && asked.is_none_or(|at| now_ms() - at >= ORDERS_AGAIN_MS);
                 for car in &read {
                     let lookup = |key: &str| env.get(key).cloned();
-                    let options = alerts_about(&state, &db_dir, lookup, &profile, car);
-                    let (_, dir) = account_dirs(&db_dir, &profile, Some(car));
-                    if may_ask && swap_order_missing(&store, &profile, car, &dir, now_ms()) {
+                    let Ok(keeper) = store.keeper(&profile, car) else {
+                        continue;
+                    };
+                    let options = alerts_about(&state, &db_dir, lookup, &keeper, car);
+                    let (_, dir) = account_dirs(&db_dir, &keeper, Some(car));
+                    let (_, orders_dir) = account_dirs(&db_dir, &profile, Some(car));
+                    let account = (profile.as_str(), orders_dir.as_path());
+                    if may_ask && swap_order_missing(&store, (&keeper, car), account, now_ms()) {
                         may_ask = false;
                         orders_asked.insert(key.clone(), now_ms());
                         triggers().want_change(0, Some(key.clone()));
                     }
-                    crate::assisted_driving::remind(&store, &profile, car, &dir, &options, now);
-                    crate::care_alerts::remind(&store, &profile, car, &dir, &options, now);
+                    crate::assisted_driving::remind(&store, &keeper, car, &dir, &options, now);
+                    crate::care_alerts::remind(&store, &keeper, car, &dir, &options, now);
                 }
             }
             let next_at = now_ms()
@@ -1514,7 +1546,7 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             continue;
         };
         let (profile, vehicle_id) = (
-            logins.shown.profile.clone(),
+            logins.keeper(&logins.shown).to_string(),
             logins.shown.vehicle_id.clone(),
         );
         let identity = Some(format!(
@@ -1542,7 +1574,7 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
                 };
                 let data_dir = crate::vehicle_extra::resolve_extra_data_dir(
                     &config.data_dir.join("data"),
-                    &login.profile,
+                    &keeper_of(&state, &login),
                     Some(&id),
                 );
                 let car = CarPoll {
@@ -1792,7 +1824,7 @@ mod tests {
         }
         let missing = |hour: i64| {
             let now = start + hour * HOUR_MS;
-            swap_order_missing(&store, "p", "a", &root, now)
+            swap_order_missing(&store, ("p", "a"), ("p", &root), now)
         };
         assert!(!missing(4), "the first reading of the orders is due anyway");
         let read = |hour: i64| {

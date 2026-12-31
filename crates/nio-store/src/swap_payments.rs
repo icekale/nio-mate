@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use nio_core::{EnergyKind, EnergySessionRecord, DAY_MS, DEFAULT_VEHICLE};
-use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -129,6 +129,18 @@ impl Store {
         Ok(saved
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default())
+    }
+
+    /// Of every account, because the car may have been in another one when a swap was paid. The numbers
+    /// of the orders do not repeat.
+    pub(crate) fn known_payments(&self, profile: &str) -> Result<SwapPayments> {
+        let mut all = SwapPayments::new();
+        for payments in self.account_documents::<SwapPayments>(profile, DOCUMENT)? {
+            for (number, lookup) in payments {
+                all.entry(number).or_insert(lookup);
+            }
+        }
+        Ok(all)
     }
 
     /// All finished swaps, including free swaps and those of former cars. Newest first.
@@ -265,7 +277,7 @@ impl Store {
 
     /// Adds to the orders of the list what was paid when that was less than the price.
     pub fn add_payments(&self, profile: &str, orders: &mut [Value]) -> Result<()> {
-        let payments = self.swap_payments(profile)?;
+        let payments = self.known_payments(profile)?;
         for order in orders {
             let price = parse_order_cost(order).unwrap_or(0.0);
             let found = payment(&payments, order);
@@ -282,18 +294,14 @@ impl Store {
         profile: &str,
         sessions: Vec<EnergySessionRecord>,
     ) -> Result<Vec<PricedSession>> {
-        let payments = self.swap_payments(profile)?;
-        let mut stmt = self
-            .conn
-            .prepare("SELECT json FROM orders WHERE profile = ?1 AND order_no = ?2")?;
-        let mut discount = |session: &EnergySessionRecord| -> Result<Option<SwapDiscount>> {
+        let payments = self.known_payments(profile)?;
+        let accounts = self.order_accounts(profile)?;
+        let discount = |session: &EnergySessionRecord| -> Result<Option<SwapDiscount>> {
             let swap = session.kind == EnergyKind::Swap;
             let Some(number) = session.order_no.as_ref().filter(|_| swap) else {
                 return Ok(None);
             };
-            let order: Option<String> = stmt
-                .query_row(params![profile, number], |row| row.get(0))
-                .optional()?;
+            let order = self.order_of(&accounts, number)?;
             let order = order.and_then(|order| serde_json::from_str(&order).ok());
             let covered = order.and_then(|order| swap_cover(&order, &payments));
             Ok(covered.map(|(price, covered_by, benefit)| SwapDiscount {
@@ -312,8 +320,8 @@ impl Store {
     /// The benefit that pays for the swaps of a car now, apart from the one the list marks. A swap
     /// that was paid in full ends it; one with the marked benefit or a coupon says nothing about it.
     pub(crate) fn latest_benefit(&self, profile: &str, vehicle_id: &str) -> Result<Option<String>> {
-        let payments = self.swap_payments(profile)?;
-        let orders = self.load_profile_orders(profile)?;
+        let payments = self.known_payments(profile)?;
+        let orders = self.orders_for_car(profile, vehicle_id)?;
         let mut telling = orders
             .iter()
             .filter(|order| order_vehicle(order, vehicle_id) == Some(vehicle_id))

@@ -161,20 +161,36 @@ impl Switches {
     }
 }
 
-/// The profiles and brands each job took its logins of. A job goes on with them when an account is
-/// taken off the list meanwhile, and would bring back what is deleted then.
+/// The accounts each job took its logins of, and where it writes the records of their cars. A job
+/// goes on with them when an account is taken off the list meanwhile, and would bring back what is
+/// deleted then.
 static AT_WORK: Mutex<Vec<Weak<People>>> = Mutex::new(Vec::new());
 
-type People = Vec<(String, Brand)>;
+#[derive(Debug)]
+pub(crate) struct Person {
+    profile: String,
+    brand: Brand,
+    /// Only the records of this car.
+    car: Option<String>,
+}
+
+type People = Vec<Person>;
 /// Whoever has this may write about them.
 pub(crate) type AtWork = Arc<People>;
 
-/// Whether a job may still write about this person, or about these brands of theirs.
-pub(crate) fn at_work(profile: &str, brands: Option<&BTreeSet<&str>>) -> bool {
+/// Whether a job may still write about this person, or about these brands of theirs. What it writes
+/// about the cars in `spared` does no harm.
+pub(crate) fn at_work(
+    profile: &str,
+    brands: Option<&BTreeSet<&str>>,
+    spared: &BTreeSet<String>,
+) -> bool {
     let mut jobs = AT_WORK.lock().unwrap_or_else(|err| err.into_inner());
     jobs.retain(|job| job.strong_count() > 0);
-    let about = |(own, brand): &(String, Brand)| {
-        own == profile && brands.is_none_or(|brands| brands.contains(brand.as_str()))
+    let about = |person: &Person| {
+        person.profile == profile
+            && brands.is_none_or(|brands| brands.contains(person.brand.as_str()))
+            && !person.car.as_ref().is_some_and(|car| spared.contains(car))
     };
     jobs.iter()
         .filter_map(Weak::upgrade)
@@ -188,6 +204,8 @@ pub(crate) struct Logins {
     pub shown: SavedLogin,
     /// The profile of the account that was added first, see [`Switches`].
     pub first: String,
+    /// Where the records of the cars are.
+    keepers: nio_api::Keepers,
     /// To be kept as long as anything is written about them, see [`at_work`].
     pub job: AtWork,
 }
@@ -199,13 +217,28 @@ impl Logins {
         let shown = core.session.first_working()?;
         let first = core.session.settings_profile();
         let all = core.session.active_logins();
-        let job = all.iter().map(|login| (login.profile.clone(), login.brand));
-        let job = Arc::new(job.collect());
+        let keepers = core.session.keepers().clone();
+        let mut job = People::new();
+        for login in &all {
+            let person = |profile: &String, car: Option<&String>| Person {
+                profile: profile.clone(),
+                brand: login.brand,
+                car: car.cloned(),
+            };
+            job.push(person(&login.profile, None));
+            let kept = login.cars.iter().filter_map(|car| {
+                let keeper = keepers.get(&car.id)?;
+                (*keeper != login.profile).then(|| person(keeper, Some(&car.id)))
+            });
+            job.extend(kept);
+        }
+        let job = Arc::new(job);
         let mut jobs = AT_WORK.lock().unwrap_or_else(|err| err.into_inner());
         jobs.retain(|job| job.strong_count() > 0);
         jobs.push(Arc::downgrade(&job));
         Some(Self {
             job,
+            keepers,
             all,
             first: first.unwrap_or(&shown.profile).to_string(),
             shown,
@@ -216,6 +249,13 @@ impl Logins {
     pub fn idle(state: &AppState) -> Option<Self> {
         let idle = state.core.lock().unwrap().session.phase == nio_api::Phase::Idle;
         idle.then(|| Self::of(state)).flatten()
+    }
+
+    /// The profile that has the records of the car this login has selected.
+    pub fn keeper<'a>(&'a self, login: &'a SavedLogin) -> &'a str {
+        let car = login.vehicle_id.as_ref();
+        let keeper = car.and_then(|car| self.keepers.get(car));
+        keeper.unwrap_or(&login.profile)
     }
 
     /// The NIO accounts, the shown one first.
@@ -246,12 +286,27 @@ mod tests {
     #[test]
     fn an_account_is_at_work_until_the_last_job_that_took_it_is_done() {
         // An import that began before the account was signed out would bring deleted records back.
-        let job: AtWork = Arc::new(vec![("me".into(), Brand::Onvo)]);
+        let person = |profile: &str, car: Option<&str>| Person {
+            profile: profile.into(),
+            brand: Brand::Onvo,
+            car: car.map(str::to_string),
+        };
+        // It also writes about a car whose records are with someone else.
+        let job: AtWork = Arc::new(vec![person("me", None), person("ex", Some("l90"))]);
+        let none = BTreeSet::new();
+        let at_work =
+            |profile: &str, brands: Option<&BTreeSet<&str>>| at_work(profile, brands, &none);
         AT_WORK.lock().unwrap().push(Arc::downgrade(&job));
         let still = job.clone();
         drop(job);
         assert!(at_work("me", None) && at_work("me", Some(&BTreeSet::from(["onvo"]))));
         assert!(!at_work("me", Some(&BTreeSet::from(["nio"]))) && !at_work("you", None));
+        assert!(at_work("ex", None));
+        assert!(!super::at_work(
+            "ex",
+            None,
+            &BTreeSet::from(["l90".to_string()])
+        ));
         drop(still);
         assert!(!at_work("me", None));
     }

@@ -6,6 +6,7 @@ use std::path::Path;
 use nio_core::scope::LEGACY_VEHICLE_DIR;
 use nio_core::DEFAULT_VEHICLE;
 use rusqlite::{params, Connection};
+use serde_json::json;
 
 use crate::companions::Kept;
 use crate::trip_answers::{self, TripAnswers};
@@ -25,7 +26,8 @@ pub struct EarlierCar {
     pub image: Option<String>,
     /// The account did not list it any more when it was read last.
     pub left: bool,
-    /// Another account lists it now and goes on with records of its own.
+    /// Another account lists it now and has records of its own. These are from before the records of
+    /// a car stayed in one place.
     pub elsewhere: bool,
     pub trips: usize,
     pub first_at: i64,
@@ -42,6 +44,9 @@ pub struct EarlierAccount {
     pub orders: i64,
     /// Another account of the same person is listed: what does not belong to a car stays with it.
     pub shared: bool,
+    /// The cars that belong to an account in the list now. What is kept here about them is still
+    /// needed there: it is not deleted with this account.
+    pub in_use: BTreeSet<String>,
 }
 
 impl EarlierAccount {
@@ -68,25 +73,52 @@ fn owned_tables(conn: &Connection) -> Result<Vec<(String, bool)>> {
     Ok(tables.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Deletes the rows of this person, or only those of `cars`. The pages they were on are
-/// overwritten, so that nothing of it can be found in the file.
-fn delete_rows(conn: &Connection, profile: &str, cars: Option<&[String]>) -> Result<()> {
+/// What to delete of a person.
+struct Doomed<'a> {
+    profile: &'a str,
+    /// `None` is everything.
+    cars: Option<&'a [String]>,
+    /// The records of these cars stay.
+    kept: &'a BTreeSet<String>,
+    /// The orders for these cars stay, and with them what was paid.
+    in_use: &'a BTreeSet<String>,
+}
+
+/// Deletes these rows. The pages they were on are overwritten, so that nothing of it can be found in
+/// the file.
+fn delete_rows(conn: &Connection, doomed: &Doomed) -> Result<()> {
+    let list = |cars: &BTreeSet<String>| json!(cars).to_string();
+    let (kept, in_use) = (list(doomed.kept), list(doomed.in_use));
+    let bills = json!([
+        battery_rent::NIO,
+        battery_rent::ONVO,
+        swap_payments::DOCUMENT
+    ])
+    .to_string();
     conn.query_row("PRAGMA secure_delete = ON", [], |_| Ok(()))?;
     let tx = conn.unchecked_transaction()?;
     for (table, by_car) in owned_tables(&tx)? {
-        let Some(cars) = cars else {
-            let sql = format!("DELETE FROM {table} WHERE profile = ?1");
-            tx.execute(&sql, [profile])?;
-            continue;
+        let (car, kept) = match table.as_str() {
+            "orders" => ("COALESCE(TRIM(json ->> '$.vehicleId'), '')", &in_use),
+            _ if by_car => ("vehicle_id", &kept),
+            _ if doomed.cars.is_some() => continue,
+            _ => ("''", &kept),
         };
-        let car = match table.as_str() {
-            "orders" => "json ->> '$.vehicleId'",
-            _ if by_car => "vehicle_id",
-            _ => continue,
-        };
-        let sql = format!("DELETE FROM {table} WHERE profile = ?1 AND {car} = ?2");
-        for id in cars {
-            tx.execute(&sql, [profile, id])?;
+        let mut sql = format!(
+            "DELETE FROM {table} WHERE profile = ?1
+               AND {car} NOT IN (SELECT value FROM json_each(?2))"
+        );
+        if let Some(cars) = doomed.cars {
+            sql.push_str(&format!(" AND {car} IN (SELECT value FROM json_each(?3))"));
+            tx.execute(&sql, params![doomed.profile, kept, json!(cars).to_string()])?;
+        } else if table == "vehicle_documents" && !doomed.in_use.is_empty() {
+            // The bills are kept for the whole account and name its cars.
+            sql.push_str(
+                " AND NOT (vehicle_id = ?3 AND name IN (SELECT value FROM json_each(?4)))",
+            );
+            tx.execute(&sql, params![doomed.profile, kept, DEFAULT_VEHICLE, bills])?;
+        } else {
+            tx.execute(&sql, params![doomed.profile, kept])?;
         }
     }
     tx.commit()?;
@@ -135,6 +167,16 @@ impl Store {
         })
     }
 
+    /// Whether anything about this car is under this profile.
+    fn keeps(&self, profile: &str, id: &str) -> Result<bool> {
+        let recorded = self.recorded_vehicles(profile)?.iter().any(|own| own == id);
+        let sql = "SELECT EXISTS (SELECT 1 FROM orders WHERE profile = ?1
+                     AND TRIM(json ->> '$.vehicleId') = ?2)
+                   OR EXISTS (SELECT 1 FROM vehicle_documents WHERE profile = ?1 AND vehicle_id = ?2)
+                   OR EXISTS (SELECT 1 FROM record_keepers WHERE profile = ?1 AND vehicle_id = ?2)";
+        Ok(recorded || self.conn.query_row(sql, [profile, id], |row| row.get(0))?)
+    }
+
     /// Whoever has records that no listed account shows. `listed` are the profile and brand of the
     /// accounts, `current` the cars in them.
     pub fn earlier_accounts(
@@ -143,13 +185,21 @@ impl Store {
         current: &BTreeSet<String>,
     ) -> Result<Vec<EarlierAccount>> {
         let mut found = Vec::new();
+        let profiles: BTreeSet<_> = listed.iter().map(|(own, _)| own.as_str()).collect();
         for profile in self.recorded_profiles()? {
             let brands = listed.iter().filter(|(own, _)| *own == profile);
             let brands: BTreeSet<_> = brands.map(|(_, brand)| brand.as_str()).collect();
             let shared = !brands.is_empty();
+            let mut in_use = self.cars_elsewhere(&profile, &profiles)?;
+            if !shared {
+                in_use.extend(current.iter().cloned());
+            }
             let mut cars = Vec::new();
             for id in self.recorded_vehicles(&profile)? {
                 if id == DEFAULT_VEHICLE || id == LEGACY_VEHICLE_DIR {
+                    continue;
+                }
+                if in_use.contains(&id) && self.keeper(&profile, &id)? == profile {
                     continue;
                 }
                 let elsewhere = current.contains(&id);
@@ -165,13 +215,25 @@ impl Store {
                 continue;
             }
             cars.sort_by_key(|car| std::cmp::Reverse(car.last_at));
-            let count = |table: &str| {
-                let sql = format!("SELECT COUNT(*) FROM {table} WHERE profile = ?1");
-                self.conn.query_row(&sql, [&profile], |row| row.get(0))
-            };
+            let sql = "SELECT COUNT(*) FROM checkin_records WHERE profile = ?1";
+            let checkins = self.conn.query_row(sql, [&profile], |row| row.get(0))?;
+            let sql = "SELECT COUNT(*) FROM orders WHERE profile = ?1
+                AND COALESCE(TRIM(json ->> '$.vehicleId'), '') NOT IN (SELECT value FROM json_each(?2))";
+            let spared = json!(in_use).to_string();
+            let orders = self
+                .conn
+                .query_row(sql, [&profile, &spared], |row| row.get(0))?;
+            // Only what belongs to the cars of others is left of it.
+            let needed = in_use
+                .iter()
+                .any(|id| self.keeps(&profile, id).unwrap_or(true));
+            if needed && cars.is_empty() && checkins + orders == 0 {
+                continue;
+            }
             found.push(EarlierAccount {
-                checkins: count("checkin_records")?,
-                orders: count("orders")?,
+                checkins,
+                orders,
+                in_use,
                 profile,
                 cars,
                 shared,
@@ -213,19 +275,27 @@ impl Store {
     /// Deletes everything about such an account, here and in the databases beside this one.
     pub fn delete_account(&self, account: &EarlierAccount) -> Result<()> {
         let ids: Vec<_> = account.cars.iter().map(|car| car.id.clone()).collect();
-        let cars = account.shared.then_some(ids.as_slice());
+        // An older copy of the records of such a car is listed and goes.
+        let mut kept = account.in_use.clone();
+        kept.retain(|id| !ids.contains(id));
+        let doomed = Doomed {
+            profile: &account.profile,
+            cars: account.shared.then_some(ids.as_slice()),
+            kept: &kept,
+            in_use: &account.in_use,
+        };
         let database = Path::new(self.conn.path().unwrap_or_default());
         if database.with_file_name(trip_answers::FILE).exists() {
-            delete_rows(&TripAnswers::beside(self)?.conn, &account.profile, cars)?;
+            delete_rows(&TripAnswers::beside(self)?.conn, &doomed)?;
         }
         let first = database.with_file_name(FIRST_DATABASE);
         if first.exists() {
-            delete_rows(&Connection::open(first)?, &account.profile, cars)?;
+            delete_rows(&Connection::open(first)?, &doomed)?;
         }
         if account.shared {
             self.delete_brand_documents(account, &ids)?;
         }
         // Last, because it is what the list is made from: whatever fails can be tried again.
-        delete_rows(&self.conn, &account.profile, cars)
+        delete_rows(&self.conn, &doomed)
     }
 }

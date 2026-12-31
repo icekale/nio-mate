@@ -70,10 +70,17 @@ impl Job {
         let cars = self.cars.iter();
         About {
             cars: cars
-                .map(|(id, _)| nio_auth::vehicle_key(&self.profile, id))
+                .map(|(id, _)| nio_auth::vehicle_key(&self.keeper(id), id))
                 .collect(),
             level: nio_auth::Level::All,
         }
+    }
+
+    /// Where the records of this car are.
+    fn keeper(&self, car: &str) -> String {
+        let store = Store::open_data_dir(&self.db_dir);
+        let keeper = store.and_then(|store| store.keeper(&self.profile, car));
+        keeper.unwrap_or_else(|_| self.profile.clone())
     }
 
     fn payments_missing(&self) -> bool {
@@ -85,7 +92,7 @@ impl Job {
     fn report(&self, month: &str, now: i64) -> Result<Option<MonthlyReport>, String> {
         let store = Store::open_data_dir(&self.db_dir).map_err(|err| err.to_string())?;
         if let Some(car) = &self.vehicle_id {
-            let filled = store.ensure_energy_backfilled(&self.profile, car, now);
+            let filled = store.ensure_energy_backfilled(&self.keeper(car), car, now);
             filled.map_err(|err| err.to_string())?;
         }
         let report = store.monthly_report(&self.profile, &self.cars, month, now);
@@ -116,7 +123,8 @@ impl Job {
 
     fn log(&self, level: &str, message: &str) {
         let car = self.vehicle_id.as_deref();
-        let (_, dir) = account_dirs(&self.db_dir, &self.profile, car);
+        let keeper = car.map_or(self.profile.clone(), |car| self.keeper(car));
+        let (_, dir) = account_dirs(&self.db_dir, &keeper, car);
         crate::fetch_log::append(&dir, "vehicle", level, message, None);
     }
 }

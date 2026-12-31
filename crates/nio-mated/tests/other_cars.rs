@@ -311,3 +311,82 @@ async fn the_scheduler_polls_other_cars_only_while_tracking_is_on_and_waits_for_
     assert_eq!((on, off, unchosen), ([1, 1, 0], [1, 0, 0], [0, 0, 0]));
     assert_eq!((paused, paused_selected), ([1, 0, 0], [0, 1, 0]));
 }
+
+#[tokio::test]
+async fn a_car_handed_to_another_account_goes_on_with_its_trips_and_files() {
+    let root = std::env::temp_dir().join(format!("nio-handed-{}", nio_auth::random_uuid()));
+    let vectors = include_str!("../../../fixtures/session/vectors.json");
+    let vectors: Value = serde_json::from_str(vectors).unwrap();
+    let account = |profile: &str, cars: Value| -> nio_auth::SavedAccount {
+        let mut saved = vectors["shapes"]["savedAccount"].clone();
+        saved["login"]["profile"] = json!(profile);
+        saved["login"]["userId"] = json!(profile);
+        saved["login"]["vehicleId"] = cars[0]["id"].clone();
+        saved["login"]["cars"] = cars;
+        saved["login"]["expiresAt"] = Value::Null;
+        serde_json::from_value(saved).unwrap()
+    };
+    let config = DaemonConfig {
+        port: 0,
+        data_dir: root.join("data"),
+        keys_dir: root.join("keys"),
+        web_dir: root.join("web"),
+        web_password: String::new(),
+        profile: "default".into(),
+        vehicle_id: "default".into(),
+        brand: Default::default(),
+        login_gateway: nio_mated::login::GATEWAY.into(),
+    };
+    let es6 = json!([{"id": "es6", "name": "ES6"}]);
+    let state = nio_mated::build_daemon_state(&config).unwrap();
+    let persist = |account| {
+        let mut core = state.core.lock().unwrap();
+        core.session.persist(Some(account)).unwrap();
+    };
+    let poll = async |at: i64, soc: i64| {
+        let transport = Widget {
+            body: json!({"result_code": "success", "data": {"status": {
+                "vehicle_id": "es6",
+                "soc_status": {"soc": soc, "remaining_range": 300, "sample_time": at},
+                "exterior_status": {"mileage": 20000, "vehicle_state": 2},
+                "position_status": {"latitude": 31.2, "longitude": 121.5}
+            }}}),
+            paths: Mutex::default(),
+        };
+        let car = CarPoll {
+            vehicle_id: Some("es6".into()),
+            log_success: true,
+            try_status: true,
+        };
+        let polled = poll_car(&config, &state, &transport, &mut NoRenewer, &car).await;
+        polled.unwrap();
+    };
+    persist(account("me", es6.clone()));
+    poll(1_790_000_000, 80).await;
+
+    // NIO lists it for the family now, and not for me any more.
+    persist(account("me", json!([])));
+    persist(account("family", es6));
+    poll(1_790_000_600, 70).await;
+
+    let store = nio_store::Store::open_data_dir(&root.join("data/data")).unwrap();
+    let samples = |profile: &str| -> i64 {
+        let sql = "SELECT COUNT(*) FROM positions WHERE profile = ?1 AND vehicle_id = 'es6'";
+        let rows = store
+            .connection()
+            .query_row(sql, [profile], |row| row.get(0));
+        rows.unwrap()
+    };
+    assert_eq!((samples("me"), samples("family")), (2, 0));
+    let profiles = root.join("data/profiles");
+    assert!(profiles.join("me/es6/vehicle.json").exists());
+    assert!(!profiles.join("family/es6/vehicle.json").exists());
+    let core = state.core.lock().unwrap();
+    let shown = core
+        .session
+        .public_state(Some(&nio_auth::vehicle_key("me", "es6")));
+    let reading = &shown["session"]["verification"]["reading"];
+    assert_eq!(reading["soc"], 70.0, "{shown}");
+    drop(core);
+    std::fs::remove_dir_all(root).unwrap();
+}

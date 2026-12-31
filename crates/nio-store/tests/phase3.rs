@@ -326,10 +326,12 @@ fn raw_snapshots_that_leave_the_table_can_still_be_read() {
     assert_eq!(kept(&store), [expected(0), expected(1), expected(2)]);
 
     // The backup file has them too.
-    let backup = store.export_vehicle("p", "v1").unwrap();
+    let backup = store.export_vehicle("p", "p", "v1").unwrap();
     let other_dir = temp_dir("archive-restored");
     let restored = Store::open_data_dir(&other_dir).unwrap();
-    restored.import_vehicle("p", "v1", &backup, None).unwrap();
+    restored
+        .import_vehicle("p", "p", "v1", &backup, None)
+        .unwrap();
     assert_eq!(kept(&restored), kept(&store));
 
     // An archive that cannot be read is neither replaced nor a reason to delete.

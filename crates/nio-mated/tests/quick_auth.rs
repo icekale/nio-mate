@@ -20,6 +20,7 @@ fn ctx_at(root: &Path, env_content: &str, docker: bool) -> QuickAuthContext {
     std::fs::create_dir_all(&data_dir).unwrap();
     std::fs::write(root.join("config.env"), env_content).unwrap();
     QuickAuthContext {
+        orders_dir: data_dir.clone(),
         data_dir,
         env_file: root.join("config.env"),
         docker,

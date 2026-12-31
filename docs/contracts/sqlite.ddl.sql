@@ -204,6 +204,11 @@
         PRIMARY KEY (profile, vehicle_id, name)
       );
 
+      CREATE TABLE IF NOT EXISTS record_keepers (
+        vehicle_id TEXT PRIMARY KEY, profile TEXT NOT NULL, account TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS energy_backfill_state (
         profile TEXT NOT NULL,
         vehicle_id TEXT NOT NULL,

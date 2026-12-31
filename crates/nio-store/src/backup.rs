@@ -46,6 +46,11 @@ fn columns(conn: &Connection, table: &str) -> Result<(Vec<String>, Vec<String>)>
         .partition(|name| name == "profile" || name == "vehicle_id"))
 }
 
+/// These belong to the account that made them, not to where the records of the car are.
+const OF_ACCOUNT: [&str; 2] = ["checkin_records", "orders"];
+/// The names of rows that begin with whose they are, as in `charge:<profile>:<vehicle>:<time>`.
+const NAMES: [&str; 3] = ["id", "session_id", "drive_id"];
+
 fn owner_values(owner: &[String], profile: &str, vehicle_id: &str) -> Vec<SqlValue> {
     let value = |name: &String| {
         if name == "profile" {
@@ -61,19 +66,33 @@ fn owner_values(owner: &[String], profile: &str, vehicle_id: &str) -> Vec<SqlVal
 }
 
 impl Store {
-    pub fn export_vehicle(&self, profile: &str, vehicle_id: &str) -> Result<Value> {
+    /// `account` is the one that reads the car, `profile` where its records are.
+    pub fn export_vehicle(&self, profile: &str, account: &str, vehicle_id: &str) -> Result<Value> {
         // One read transaction, so that all tables show the same moment.
         let tx = self.conn.unchecked_transaction()?;
         let mut tables = Map::new();
         for table in TABLES {
-            let (owner, columns) = columns(&tx, table)?;
+            let (mut owner, columns) = columns(&tx, table)?;
             let mut sql = format!("SELECT {} FROM {table} WHERE 1", columns.join(", "));
-            for name in &owner {
-                sql.push_str(&format!(" AND {name} = ?"));
+            if table == "orders" {
+                // With those that other accounts made for this car.
+                sql.push_str(
+                    " AND (profile = ? OR json_valid(json) AND TRIM(json ->> '$.vehicleId') = ?)",
+                );
+                owner.push("vehicle_id".to_string());
+            } else {
+                for name in &owner {
+                    sql.push_str(&format!(" AND {name} = ?"));
+                }
             }
             let mut stmt = tx.prepare(&sql)?;
+            let whose = if OF_ACCOUNT.contains(&table) {
+                account
+            } else {
+                profile
+            };
             let mut found =
-                stmt.query(params_from_iter(owner_values(&owner, profile, vehicle_id)))?;
+                stmt.query(params_from_iter(owner_values(&owner, whose, vehicle_id)))?;
             let mut rows = Vec::new();
             while let Some(row) = found.next()? {
                 let mut out = Vec::with_capacity(columns.len());
@@ -94,25 +113,36 @@ impl Store {
         if let Some(answers) = TripAnswers::export(self, profile, vehicle_id)? {
             tables.insert(ANSWERS.to_string(), answers);
         }
-        Ok(json!({"profile": profile, "vehicleId": vehicle_id, "tables": tables}))
+        Ok(json!({
+            "profile": profile, "account": account, "vehicleId": vehicle_id, "tables": tables,
+        }))
     }
 
     /// Adds the rows of a backup and replaces those with the same key. Newer records stay.
     /// Writes everything or nothing. `left_at` is for a car that is not in the account any more: only
     /// what is about this car is taken then, because its backup may be years old, and it is listed
     /// among the former cars.
+    ///
+    /// The car may have been in another account then. What is not about the car stays with that one.
     pub fn import_vehicle(
         &self,
         profile: &str,
+        account: &str,
         vehicle_id: &str,
         backup: &Value,
         left_at: Option<i64>,
     ) -> Result<()> {
-        if backup["profile"] != profile || backup["vehicleId"] != vehicle_id {
+        let Some(before) = backup["profile"]
+            .as_str()
+            .filter(|_| backup["vehicleId"] == vehicle_id)
+        else {
             return Err(StoreError::Invalid(
                 "这份备份属于另一辆车，请先登录它的账号，车还在账号里时再切换到它".to_string(),
             ));
-        }
+        };
+        let made_by = backup["account"].as_str().unwrap_or(before);
+        let car_only = left_at.is_some() || made_by != account;
+        let named = [before, profile].map(|profile| format!(":{profile}:{vehicle_id}:"));
         let answers = backup["tables"].get(ANSWERS);
         let kept = answers.map(|_| TripAnswers::beside(self)).transpose()?;
         let kept_tx = kept.as_ref().map(|kept| kept.conn.unchecked_transaction());
@@ -123,7 +153,7 @@ impl Store {
         }
         let tx = self.conn.unchecked_transaction()?;
         for table in TABLES {
-            if left_at.is_some() && SHARED.contains(&table) {
+            if car_only && SHARED.contains(&table) {
                 continue;
             }
             let Some(saved) = backup["tables"].get(table) else {
@@ -149,7 +179,7 @@ impl Store {
             ))?;
             // The orders of the whole account are in one table.
             let order = names.iter().position(|name| *name == "json");
-            let order = order.filter(|_| left_at.is_some() && table == "orders");
+            let order = order.filter(|_| car_only && table == "orders");
             for row in saved["rows"].as_array().ok_or_else(invalid)? {
                 let row = row.as_array().filter(|row| row.len() == names.len());
                 let row = row.ok_or_else(invalid)?;
@@ -160,9 +190,18 @@ impl Store {
                         continue;
                     }
                 }
-                let mut values = owner_values(&owner, profile, vehicle_id);
-                for value in row {
+                let whose = match table {
+                    // They stay with whoever ordered.
+                    "orders" => made_by,
+                    "checkin_records" => account,
+                    _ => profile,
+                };
+                let mut values = owner_values(&owner, whose, vehicle_id);
+                for (name, value) in names.iter().zip(row) {
                     values.push(match value {
+                        Value::String(id) if NAMES.contains(name) => {
+                            SqlValue::Text(id.replacen(&named[0], &named[1], 1))
+                        }
                         Value::Null => SqlValue::Null,
                         Value::String(text) => SqlValue::Text(text.clone()),
                         Value::Number(number) => match number.as_i64() {

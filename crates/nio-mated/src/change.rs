@@ -991,7 +991,10 @@ impl std::fmt::Debug for RenewHook {
 #[derive(Debug, Clone)]
 pub struct ChangeJob {
     pub db_dir: PathBuf,
+    /// The orders are those of an account, so this is its own folder.
     pub files_dir: PathBuf,
+    /// Next to the records of the car, where the pages look for it.
+    pub log_dir: PathBuf,
     pub env: BTreeMap<String, String>,
     pub account: Option<ChangeAccount>,
     /// Active-session login token; required when `account` is `Some`.
@@ -1013,6 +1016,7 @@ impl ChangeJob {
     ) -> Self {
         Self {
             db_dir,
+            log_dir: files_dir.clone(),
             files_dir,
             env,
             account,
@@ -1048,12 +1052,8 @@ pub async fn run_change_job_with<T: Transport>(
     match run_change_inner(job, transport).await {
         Ok(outcome) => Ok(outcome),
         Err(err) => {
-            post_fetch_log(
-                &job.files_dir,
-                "error",
-                &format!("拉取失败：{}", err.message),
-            );
-            record_auth_slot(&job.files_dir, false, Some(&err), job.now);
+            post_fetch_log(&job.log_dir, "error", &format!("拉取失败：{}", err.message));
+            record_auth_slot(&job.log_dir, false, Some(&err), job.now);
             // Node `writeMeta` uses `extractErrorKind(err)` (plain errors stay generic);
             // only auth-slots.json refines the kind via `kindOf`.
             let _ = write_meta(
@@ -1088,11 +1088,7 @@ async fn run_change_inner<T: Transport>(
                 "未配置换电 API，且 data/change.json 不存在",
             ));
         }
-        post_fetch_log(
-            &job.files_dir,
-            "info",
-            "未配置换电 API，保留当前 change.json",
-        );
+        post_fetch_log(&job.log_dir, "info", "未配置换电 API，保留当前 change.json");
         write_meta(&job.files_dir, true, None, None, job.now)?;
         return Ok(ChangeOutcome {
             skipped: true,
@@ -1109,7 +1105,7 @@ async fn run_change_inner<T: Transport>(
                 let total = ledger.len();
                 let recorded = persist_ledger(job, &ledger, &state)?;
                 write_meta(&job.files_dir, true, None, None, now)?;
-                post_fetch_log(&job.files_dir, "info", &summarize_ledger(&state, total, 0));
+                post_fetch_log(&job.log_dir, "info", &summarize_ledger(&state, total, 0));
                 return Ok(ChangeOutcome {
                     total,
                     throttled: true,
@@ -1160,11 +1156,11 @@ async fn run_change_inner<T: Transport>(
     }
 
     let recorded = persist_ledger(job, &ledger, &state)?;
-    record_auth_slot(&job.files_dir, true, None, now);
+    record_auth_slot(&job.log_dir, true, None, now);
     write_meta(&job.files_dir, true, None, None, now)?;
     let total = ledger.len();
     post_fetch_log(
-        &job.files_dir,
+        &job.log_dir,
         "success",
         &summarize_ledger(&state, total, orders.len()),
     );
@@ -1308,7 +1304,7 @@ async fn run_cursor_sync<T: Transport>(
                 // broken connection is no refusal.
                 Err(err) if pages == 0 && err.http_status.is_some_and(|code| code < 500) => {
                     let message = format!("乐道订单读取失败，改用蔚来的地址：{}", err.message);
-                    post_fetch_log(&job.files_dir, "info", &message);
+                    post_fetch_log(&job.log_dir, "info", &message);
                     onvo = None;
                     continue;
                 }
@@ -1416,7 +1412,7 @@ async fn run_cursor_sync<T: Transport>(
     let complete = state.backfill_complete || reached_end;
     if nameless > 0 {
         let message = format!("有 {nameless} 条乐道订单没写是哪辆车，没有记录");
-        post_fetch_log(&job.files_dir, "info", &message);
+        post_fetch_log(&job.log_dir, "info", &message);
     }
     let next_state = OrderLedgerState {
         own_list,
@@ -1425,7 +1421,7 @@ async fn run_cursor_sync<T: Transport>(
         last_backfill_at: Some(job.now),
     };
     let recorded = persist_ledger(job, &ledger, &next_state)?;
-    record_auth_slot(&job.files_dir, true, None, job.now);
+    record_auth_slot(&job.log_dir, true, None, job.now);
     write_meta(&job.files_dir, true, None, None, job.now)?;
     let total = ledger.len();
     let tail = if incomplete {
@@ -1438,7 +1434,7 @@ async fn run_cursor_sync<T: Transport>(
         " · 已到 200 页上限"
     };
     post_fetch_log(
-        &job.files_dir,
+        &job.log_dir,
         "success",
         &format!("翻到 {pages} 页 · 本次 {fetched} 条 · 账本 {total} 条{tail}"),
     );
