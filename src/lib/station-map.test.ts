@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { batteryKwh, kmText, minutesText, movedAway, packOf, planConsumption, searchKm, shownStations, stationKey, usualConsumption, visitCounts, type MapStation } from "./station-map";
+import { batteryKwh, kmText, minutesText, movedAway, packOf, planConsumption, searchKm, shownStations, stationKey, swapBeside, usualConsumption, visitCounts, type MapStation } from "./station-map";
 import type { DriveRecord } from "./timeline";
 
 test("看得见多大就查多大，其他品牌只查附近", () => {
@@ -31,6 +31,18 @@ test("按种类和能不能用筛选", () => {
   const all = [station("swap", null), station("swap", "维护中"), station("other", null)];
   assert.equal(shownStations(all, new Set(["swap"]), false).length, 2);
   assert.deepEqual(shownStations(all, new Set(["swap", "other"]), true), [all[0], all[2]]);
+});
+
+test("充电站旁边的换电站，服务区只算同一个方向的", () => {
+  const station = (name: string, kind: MapStation["kind"], lat = 30) => ({ name, kind, lat, lng: 120 }) as MapStation;
+  const charge = station("示例市创意园 蔚来超充站", "nio"), beside = station("示例市创意园 蔚来换电站", "swap", 30.001), far = station("示例市体育中心 蔚来换电站", "swap", 30.004);
+  assert.equal(swapBeside(charge, [far, station("示例市北门 蔚来换电站", "swap", 30.002), beside, charge]), beside);
+  assert.equal(swapBeside(charge, [charge, far, station("别的 充电站", "other")]), null);
+  assert.equal(swapBeside(beside, [beside, charge, station("另一座 蔚来换电站", "swap")]), null);
+  const across = station("【涵洞互通】上海方向G1示例高速东山服务区 蔚来换电站", "swap"), same = station("北京方向G1示例高速东山服务区 蔚来换电站", "swap", 30.002);
+  assert.equal(swapBeside(station("北京方向 G1示例高速东山服务区 蔚来超充站", "nio"), [across, same]), same);
+  assert.equal(swapBeside(station("G1示例高速东山服务区北京方向 蔚来超充站", "nio"), [across]), null);
+  assert.equal(swapBeside(station("G1示例高速东山服务区 蔚来超充站", "nio"), [across]), across);
 });
 
 test("长途够多时只按长途的电耗，合并行程不算", () => {
