@@ -1317,6 +1317,14 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
     // When the orders of each account were last asked for because one seemed to be missing.
     let mut orders_asked: BTreeMap<String, i64> = BTreeMap::new();
     let slow = Arc::new(AtomicUsize::new(0));
+    // Saved by an earlier version; also of the cars and accounts that are not read any more.
+    let db_dir = config.data_dir.join("data");
+    let split = tokio::task::spawn_blocking(move || {
+        Store::open_data_dir(&db_dir).and_then(|store| store.split_joined_trips())
+    });
+    if let Ok(Err(err)) = split.await {
+        eprintln!("[nio-mated] 合并过的行程没有拆开: {err}");
+    }
     // The cars of each account and when to read them again.
     let mut rounds: BTreeMap<String, (Vec<String>, i64)> = BTreeMap::new();
     loop {

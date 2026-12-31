@@ -282,16 +282,22 @@ impl Store {
             let kwh = Some(kwh.unwrap_or(0.0));
             add(row.get(0)?, row.get(1)?, row.get(2)?, kwh);
         }
-        let earlier = self.earlier_ids(profile, vehicle_id)?;
-        for trip in history
-            .trips
-            .iter()
-            .rev()
-            .filter(|trip| earlier.contains(&trip.id))
-        {
-            let minutes = trip_minutes(trip.start_at, trip.end_at);
-            let kwh = trip.kwh.filter(|kwh| *kwh > 0.0);
-            add(trip.start_at, trip.km, minutes, kwh);
+        let earlier = self.earlier_legs(profile, vehicle_id)?;
+        for trip in history.trips.iter().rev() {
+            let Some(starts) = earlier.get(&trip.id) else {
+                continue;
+            };
+            for leg in trip.legs.iter().rev() {
+                if starts.contains(&leg.start_at) {
+                    let minutes = trip_minutes(leg.start_at, leg.end_at);
+                    add(leg.start_at, leg.km, minutes, leg.kwh);
+                }
+            }
+            if trip.legs.is_empty() {
+                let minutes = trip_minutes(trip.start_at, trip.end_at);
+                let kwh = trip.kwh.filter(|kwh| *kwh > 0.0);
+                add(trip.start_at, trip.km, minutes, kwh);
+            }
         }
         // NIO keeps single trips for three years, and the distance of each day for longer.
         let first_trip = driven.keys().find(|key| key.len() > 7).cloned();
@@ -345,12 +351,22 @@ impl Store {
             .iter()
             .filter_map(|trip| Some((trip, trip.habits?)))
         {
-            let day = local_day_key(trip.start_at, SHANGHAI_OFFSET_MS);
-            let (sum, km) = habits.entry(day).or_default();
-            sum.iter_mut()
-                .zip(often)
-                .for_each(|(sum, times)| *sum += times);
-            *km += trip.km;
+            // NIO only has the sum of a joined trip: every leg gets its share.
+            let legs = trip.legs.iter().map(|leg| (leg.start_at, leg.km));
+            let whole = trip.legs.is_empty().then_some((trip.start_at, trip.km));
+            let (mut gone, mut given) = (0.0, [0; 3]);
+            for (at, leg_km) in legs.chain(whole) {
+                gone += leg_km;
+                let share = if trip.km > 0.0 { gone / trip.km } else { 1.0 };
+                let day = local_day_key(at, SHANGHAI_OFFSET_MS);
+                let (sum, km) = habits.entry(day).or_default();
+                for index in 0..3 {
+                    let until = (often[index] as f64 * share).round() as i64;
+                    sum[index] += until - given[index];
+                    given[index] = until;
+                }
+                *km += leg_km;
+            }
         }
         for (day, ([accelerations, brakings, turns], km)) in habits {
             let month = months.entry(day[..7].to_string()).or_default();

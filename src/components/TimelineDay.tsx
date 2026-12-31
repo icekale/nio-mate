@@ -51,6 +51,7 @@ function detailRows(item: TimelineItem): Array<[string, string]> {
     rows.push(["车外 / 车内温度", `${fmtNumber(drive.outsideTempAvg, 1, "°")} / ${fmtNumber(drive.insideTempAvg, 1, "°")}`]);
     rows.push(["起点坐标", drive.startLat != null && drive.startLng != null ? `${drive.startLat.toFixed(5)}, ${drive.startLng.toFixed(5)}` : "—"]);
     rows.push(["终点坐标", drive.endLat != null && drive.endLng != null ? `${drive.endLat.toFixed(5)}, ${drive.endLng.toFixed(5)}` : "—"]);
+    if (drive.tripId) rows.push(["数据来源", "蔚来 APP 里合并过的行程，这一段的里程和能耗按轨迹估算"]);
   }
   if (item.parked) {
     const parked = item.parked;

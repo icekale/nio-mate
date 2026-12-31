@@ -93,16 +93,18 @@ impl Store {
             |row| row.get(0),
         )?;
         let Some(first) = first else { return Ok(()) };
-        // The battery at the end of a trip is the one it began with. The order of a swap is older
-        // than the end of the trip to the station.
+        // The battery at the end of a trip is the one it began with, unless trips were joined over a
+        // swap. The order of a swap is older than the end of the trip to the station.
         let mut stmt = self.conn.prepare(
             "SELECT start_at,
                     (SELECT MAX(start_at) FROM energy_sessions
                      WHERE profile = ?1 AND vehicle_id = ?2 AND kind = 'swap'
                        AND start_at <= trip.start_at),
                     reading ->> '$.start.soc', reading ->> '$.start.kwh',
-                    reading ->> '$.end.soc', reading ->> '$.end.kwh'
-             FROM trip_energy AS trip
+                    CASE WHEN joined THEN NULL ELSE reading ->> '$.end.soc' END,
+                    reading ->> '$.end.kwh'
+             FROM (SELECT *, COALESCE(json_array_length(reading, '$.legs'), 0) > 0 AS joined
+                   FROM trip_energy) AS trip
              WHERE profile = ?1 AND vehicle_id = ?2 AND start_at >= ?3 ORDER BY start_at",
         )?;
         let rows = stmt.query_map(params![profile, vehicle_id, first - LEAD_MS], |row| {

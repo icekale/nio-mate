@@ -77,6 +77,7 @@ mod earlier_charges;
 mod energy;
 pub mod fixed_costs;
 pub mod fuel_prices;
+pub mod joined_trips;
 pub mod maintenance;
 pub mod monthly_report;
 pub mod nop_energy;

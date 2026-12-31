@@ -36,7 +36,8 @@ export function personalRecords({ drives, bills }: OwnerData): PersonalRecord[] 
   const day = best([...groupBy(drives, row => shanghaiToday(row.startAt))], ([, rows]) => rows.reduce((sum, row) => sum + drivenKm(row), 0));
   if (day) records.push({ label: "单日最远", value: `${number(day[1].reduce((sum, row) => sum + drivenKm(row), 0), 1)} km`, day: day[0], note: `${day[1].length} 次行程` });
   add("开得最久", best(drives, row => row.durationMin), row => `${Math.floor(row.durationMin / 60)} 小时 ${row.durationMin % 60} 分`);
-  const economical = best(drives.filter(row => consumption(row) !== null && drivenKm(row) >= 20), row => -consumption(row)!);
+  // 合并行程里每段的耗电是分摊出来的，不能当纪录
+  const economical = best(drives.filter(row => !row.tripId && consumption(row) !== null && drivenKm(row) >= 20), row => -consumption(row)!);
   add("最省电", economical, row => `${number(consumption(row)!, 1)} kWh / 100 km`);
   const cold = best(drives.filter(row => row.outsideTempAvg != null), row => -row.outsideTempAvg!);
   if (cold) records.push({ label: "最冷的一次", value: `${cold.outsideTempAvg} °C`, day: shanghaiToday(cold.startAt), ...(cold.fromNio ? { note: "当地天气" } : {}) });
@@ -118,6 +119,6 @@ export function badges({ drives, bills }: OwnerData): Badge[] {
   trip("早起的人", "清晨 5–7 点出发", drive => [5, 6].includes(hourOf(drive.startAt)));
   trip("冰雪奇缘", "在 -10 °C 以下行驶", drive => drive.outsideTempAvg != null && drive.outsideTempAvg <= -10);
   trip("不惧酷暑", "在 38 °C 以上行驶", drive => drive.outsideTempAvg != null && drive.outsideTempAvg >= 38);
-  trip("黄金右脚", "20 km 以上的行程，电耗低于 12 kWh / 100 km", drive => drivenKm(drive) >= 20 && (consumption(drive) ?? 99) < 12);
+  trip("黄金右脚", "20 km 以上的行程，电耗低于 12 kWh / 100 km", drive => !drive.tripId && drivenKm(drive) >= 20 && (consumption(drive) ?? 99) < 12);
   return list;
 }

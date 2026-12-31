@@ -4,7 +4,7 @@ import { badges, milestones, personalRecords } from "./achievements";
 import { yearRecap } from "./recap";
 import { arrivedAt, citiesOnTheWay, findJourneys, journeyDays, journeyName, journeyTimes, type Journey } from "./journeys";
 import type { EnergyBill, VehicleStatistics } from "./statistics";
-import type { DriveRecord, EnergySessionRecord } from "./timeline";
+import { legsOf, type DriveRecord, type EnergySessionRecord } from "./timeline";
 
 /** `hour` 为 2026-03-01 起的北京时间小时数 */
 const drive = (hour: number, endLat: number, km: number, extra: Partial<DriveRecord> = {}): DriveRecord => {
@@ -78,6 +78,27 @@ test("records, milestones and badges carry the day they were reached", () => {
   assert.equal(earned.get("说走就走")?.day, "2026-03-05");
   assert.deepEqual([earned.get("百次换电")?.day, earned.get("百次换电")?.progress], [null, "12 / 100"]);
   assert.equal(new Map(badges({ ...data, bills: bills.filter((_, i) => i !== 6) }).map(row => [row.name, row])).get("全年无休")?.day, null);
+});
+
+test("蔚来 APP 里合并过的行程按每一段算纪录、徽章和旅途", () => {
+  const leg = (hour: number, endLat: number, km: number, from: number) => {
+    const { startAt, endAt, durationMin, distanceKm, endLng } = drive(hour, endLat, km);
+    return { startAt, endAt, durationMin, distanceKm, endLat, endLng, energyKwh: km * 0.05, startMileage: from, endMileage: from + km, startLat: 31, startLng: 121 };
+  };
+  const legs = [leg(4 * 24 + 9, 33, 220, 9_700), leg(5 * 24 + 10, 33.2, 40, 9_920), leg(6 * 24 + 15, 31, 230, 9_960)];
+  const whole = drive(4 * 24 + 9, 31, 490, {
+    id: "nio-1", fromNio: true, legs, endAt: legs[2].endAt, startAddress: HOME, endAddress: HOME, startSoc: 90, endSoc: 50, energyKwh: 24.5, startMileage: 9_700, endMileage: 10_190,
+  });
+  const drives = legsOf([...month.filter((_, i) => i < 6 || i > 8), whole]);
+  assert.deepEqual(drives.filter(row => row.tripId).map(row => [row.id, row.tripId, row.startAddress, row.endAddress, row.startSoc]),
+    [["nio-1:2", "nio-1", null, HOME, null], ["nio-1:1", "nio-1", null, null, null], ["nio-1:0", "nio-1", HOME, null, null]]);
+  const records = new Map(personalRecords({ drives, bills: [], days: [] }).map(row => [row.label, row]));
+  assert.deepEqual([records.get("单次最远")?.value, records.get("单日最远")?.value, records.get("开得最久")?.value], ["230 km", "230 km", "1 小时 0 分"]);
+  assert.equal(records.has("最省电"), false, "每段的耗电是分摊出来的");
+  assert.deepEqual(milestones({ drives, bills: [], days: [] }), [{ label: "累计行驶 1 万公里", day: "2026-03-07" }]);
+  const earned = new Map(badges({ drives, bills: [], days: [] }).map(row => [row.name, row.day]));
+  assert.deepEqual([earned.get("日行五百"), earned.get("黄金右脚"), earned.get("说走就走")], [null, null, "2026-03-05"]);
+  assert.deepEqual(findJourneys(drives, []).map(row => [row.from, row.to]), [["2026-03-05", "2026-03-07"]]);
 });
 
 test("mileage passed before the app was installed gets the day of NIO's trip", () => {

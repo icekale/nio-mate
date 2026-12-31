@@ -184,6 +184,8 @@ impl Store {
         if let Some(tx) = kept_tx {
             tx.commit()?;
         }
+        // The backup may be from before joined trips were taken apart.
+        self.split_joined_trips()?;
         self.rebuild_derived(profile, vehicle_id)
     }
 }

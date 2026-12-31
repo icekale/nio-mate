@@ -627,6 +627,8 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
 .drive-segment { stroke-width: 5; stroke-linecap: round; }
 .link-button { padding: 4px 0; border: 0; background: none; color: var(--action); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .same-route .badge { margin-left: 6px; }
+.trip-legs { margin: 14px 0; }
+.trip-legs[open] > summary { margin-bottom: 10px; }
 .drive-line { stroke: var(--brand-pressed); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .drive-start { fill: var(--brand); stroke: var(--surface); stroke-width: 2; }
 .drive-end { fill: var(--swap); stroke: var(--surface); stroke-width: 2; }

@@ -468,6 +468,9 @@ test("速度分布按时间计算，不按采样次数", () => {
   const measured = [[0, 50], [1, 70], [2, 10], [3, 0]].map(([minute, speed]) => ({ ...at(minute, 31), speed, height: 12 }));
   assert.deepEqual(driveSpeeds(measured).map(row => row.speed), [50, 70, 10, 0]);
   assert.deepEqual(speedShares(measured).map(row => [row.label, row.minutes]), [["0–20", 1], ["40–80", 2]]);
+  // 合并过的行程，过夜的时间不算；没有信号但在往前开的要算
+  const night = [[0, 31, 90], [1, 31.01, 90], [600, 31.01, 90], [601, 31.02, 90], [641, 31.42, 90]].map(([minute, lat, speed]) => ({ ...at(minute, lat), speed }));
+  assert.deepEqual(speedShares(night).map(row => [row.label, row.minutes]), [["80–120", 42]]);
   assert.ok(toGpx([{ name: "", drive: {}, positions: measured }])!.text.includes("<ele>12</ele>"));
 });
 

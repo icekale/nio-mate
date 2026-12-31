@@ -85,6 +85,7 @@ export interface DriveLike {
   endAddress?: string | null;
   note?: string | null;
   fromNio?: boolean;
+  legs?: unknown[];
 }
 export function noteBlocks(text: string | null | undefined): Array<{ kind: "heading" | "item" | "text"; text: string; level?: number }>;
 export function distanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number;
