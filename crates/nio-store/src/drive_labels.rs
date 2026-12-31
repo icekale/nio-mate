@@ -2,13 +2,15 @@
 //! read, so they also cover older drives, and a category set by hand always wins.
 
 use nio_core::parking::build_stays;
-use nio_core::{match_geofence, DriveRecord, GeofenceRecord};
+use nio_core::{match_geofence, DriveRecord, GeofenceRecord, DAY_MS};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use crate::drive_joins::inside;
 use crate::place_names::address_at;
+use crate::trip_energy::ListedTrip;
+use crate::trip_routes::trips_of;
 use crate::{Result, Store, StoreError};
 
 const MAX_RULES: usize = 50;
@@ -84,6 +86,8 @@ impl Store {
             .collect::<rusqlite::Result<HashMap<String, (Option<String>, Option<String>)>>>()?;
         let names = self.place_names(profile, vehicle_id)?;
         let joins = self.drive_joins(profile, vehicle_id)?;
+        let oldest = drives.iter().map(|drive| drive.start_at).min();
+        let trips = self.named_trips(profile, vehicle_id, oldest.unwrap_or(i64::MAX) - DAY_MS)?;
         let stays = if fences.is_empty() && names.is_empty() {
             Vec::new()
         } else {
@@ -119,12 +123,24 @@ impl Store {
                         .find(|rule| rule.matches(start.as_deref(), end.as_deref()))
                         .map(|rule| (rule.category.clone(), "rule"))
                 };
+                // NIO names the building or the shop, the map service only the road.
+                let first = trips
+                    .0
+                    .partition_point(|trip| trip.start_at < drive.start_at - DAY_MS);
+                let last = trips
+                    .0
+                    .partition_point(|trip| trip.start_at <= drive.end_at);
+                let time = (drive.start_at, drive.end_at);
+                let parts = trips_of(&trips.0[first..last], time, drive.distance_km);
+                let named = |trip: Option<&&ListedTrip>| trips.1.get(&trip?.id);
+                let from = named(parts.first()).and_then(|ends| ends.0.clone());
+                let to = named(parts.last()).and_then(|ends| ends.1.clone());
                 let category = manual.map(|name| (name, "manual")).or_else(rule);
                 LabelledDrive {
                     start_place: start.map(|fence| fence.name.clone()),
                     end_place: end.map(|fence| fence.name.clone()),
-                    start_address: address(start_at),
-                    end_address: address(end_at),
+                    start_address: from.or_else(|| address(start_at)),
+                    end_address: to.or_else(|| address(end_at)),
                     category_source: category.as_ref().map(|(_, source)| *source),
                     category: category.map(|(name, _)| name),
                     note,

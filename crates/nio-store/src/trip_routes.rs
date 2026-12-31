@@ -37,6 +37,9 @@ pub struct TripRoute {
     heights: Option<String>,
 }
 
+/// By the id of the trip, the names of where it began and ended.
+pub(crate) type TripEnds = HashMap<String, (Option<String>, Option<String>)>;
+
 /// How the car went at a point of the route.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Pace {
@@ -343,6 +346,28 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The trips that began since `from`, oldest first, and what NIO calls both ends of each.
+    pub(crate) fn named_trips(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        from: i64,
+    ) -> Result<(Vec<ListedTrip>, TripEnds)> {
+        let mut stmt = self.conn.prepare(
+            "SELECT trip_id, route ->> '$.from', route ->> '$.to' FROM trip_energy
+             WHERE profile = ?1 AND vehicle_id = ?2 AND start_at >= ?3
+               AND json_type(route) = 'object'",
+        )?;
+        let rows = stmt.query_map(params![profile, vehicle_id, from], |row| {
+            Ok((row.get(0)?, (row.get(1)?, row.get(2)?)))
+        })?;
+        let ends = rows.collect::<rusqlite::Result<_>>()?;
+        Ok((
+            self.listed_trips(profile, vehicle_id, from, i64::MAX)?,
+            ends,
+        ))
     }
 
     /// The way of a drive this app recorded, as NIO has it: every ten seconds instead of once a

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { badges, milestones, personalRecords } from "./achievements";
 import { yearRecap } from "./recap";
-import { journeyDays, journeyTimes, suggestJourneys, type Journey } from "./journeys";
+import { arrivedAt, citiesOnTheWay, findJourneys, journeyDays, journeyName, journeyTimes, type Journey } from "./journeys";
 import type { EnergyBill, VehicleStatistics } from "./statistics";
 import type { DriveRecord, EnergySessionRecord } from "./timeline";
 
@@ -22,11 +22,26 @@ const month = [
   ...[7, 8].flatMap(day => [drive(day * 24 + 8, 31.05, 8), drive(day * 24 + 18, 31, 8)]),
 ];
 
-test("nights far from home become a suggested journey", () => {
-  assert.deepEqual(suggestJourneys(month, []), [{ from: "2026-03-05", to: "2026-03-07", km: 490 }]);
+const HOME = "江苏省苏州市某区某小区";
+/** 在外面的两晚分别住在两个地方 */
+const named = (first: string, second: string) => month.map((row, i) => ({
+  ...row, startAddress: i === 7 ? first : i === 8 ? second : HOME, endAddress: i === 6 ? first : i === 7 ? second : HOME,
+}));
+
+test("离家过夜的出行自动成为旅途，名称和途经的城市取自蔚来给的地名", () => {
+  const drives = named("浙江省宁波市某区某酒店", "海南省海南省直辖县琼中黎族苗族自治县某酒店");
+  assert.deepEqual(findJourneys(drives, []), [{ id: "auto-2026-03-05", name: "海南琼中", from: "2026-03-05", to: "2026-03-07", note: "" }]);
+  assert.deepEqual(citiesOnTheWay(journeyDays({ from: "2026-03-05", to: "2026-03-07" }, drives, [])), ["宁波", "琼中"]);
+  assert.deepEqual([arrivedAt(drives[6]), arrivedAt(drives[7])], ["宁波 · 某酒店", "琼中 · 某酒店"]);
+  assert.equal(arrivedAt({ ...month[6], endAddress: "广东省东莞市某某小区" }), "东莞 · 某某小区");
+  // 同一个市里写区县；没有地名时用日期
+  assert.equal(findJourneys(named("江苏省苏州市昆山市某路", "江苏省苏州市昆山市某路"), [])[0].name, "昆山");
+  assert.equal(findJourneys(month, [])[0].name, "3 月 5 日出行");
+  // 自己添加时不填名称，当天来回的取最远的地方
+  assert.equal(journeyName({ from: "2026-03-05", to: "2026-03-05" }, drives), "宁波");
   const saved: Journey = { id: "a", name: "x", from: "2026-03-07", to: "2026-03-07", note: "" };
-  assert.deepEqual(suggestJourneys(month, [saved]), []);
-  assert.deepEqual(suggestJourneys(month.slice(0, 2), []), []);
+  assert.deepEqual(findJourneys(drives, [saved]), []);
+  assert.deepEqual(findJourneys(drives.slice(0, 2), []), []);
 });
 
 test("a journey lists its days with driving and spending", () => {

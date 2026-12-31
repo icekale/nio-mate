@@ -512,8 +512,8 @@ html.embedded { color-scheme: light; }
 .spot-saved img { max-width: 200px; max-height: 150px; border-radius: var(--radius-control); }
 .spot-saved p { flex: 1; margin: 0; display: grid; gap: 2px; }
 .spot-saved strong { font-size: 22px; }
-.journey-list, .journey-days, .journey-days ul { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13px; }
-.journey-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.journey-days, .journey-days ul { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13px; }
+.journeys .timeline-preset small { margin-left: 6px; font-size: 11px; font-weight: 400; }
 .journey-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .journey-form :is(h2, .wide) { grid-column: 1 / -1; }
 .journey-form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }

@@ -1,4 +1,7 @@
 use nio_store::drive_labels::DriveRule;
+use nio_store::place_names::PlaceName;
+use nio_store::trip_energy::ListedTrip;
+use nio_store::trip_routes::TripRoute;
 use nio_store::Store;
 use serde_json::json;
 
@@ -109,5 +112,55 @@ fn rules_label_drives_between_places_and_never_override_a_manual_choice() {
     assert_eq!(labels()[0].2, text("All"));
     let empty = vec![rule(None, None, false, " ")];
     assert!(store.save_drive_rules("p", "v", empty, 4).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_recorded_drive_ends_where_nio_says_it_did() {
+    let dir = std::env::temp_dir().join(format!("nio-named-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
+    let minute = |minute: i64| minute * 60_000 + 1;
+    let samples = [
+        (0, 2.0, HOME, 100.0),
+        (5, 1.0, 31.25, 105.0),
+        (20, 1.0, 31.39, 121.0),
+        (21, 2.0, OFFICE, 122.0),
+    ];
+    for (at, state, lat, mileage) in samples {
+        let sample = serde_json::from_value(json!({
+            "profile": "p", "vehicleId": "v", "ts": minute(at), "lat": lat, "lng": 121.5,
+            "mileage": mileage, "vehicleState": state,
+        }));
+        store.record_vehicle_log(&sample.unwrap()).unwrap();
+    }
+    let place = PlaceName {
+        lat: OFFICE,
+        lng: 121.5,
+        name: "Some road".into(),
+    };
+    store.save_place_name("p", "v", place, 1).unwrap();
+    let ends = || {
+        let drive = store.labelled_drives("p", "v", 10).unwrap().remove(0);
+        (drive.start_address, drive.end_address)
+    };
+    let text = |value: &str| Some(value.to_string());
+    assert_eq!(ends(), (None, text("Some road")));
+
+    let trip = ListedTrip {
+        id: "t".into(),
+        start_at: minute(1),
+        end_at: minute(20),
+        distance_km: 22.0,
+    };
+    store
+        .save_trip_list("p", "v", "1970-01", &[trip], 1)
+        .unwrap();
+    let way = [(minute(1), HOME, 121.5), (minute(20), OFFICE, 121.5)];
+    let route = TripRoute::new(&way, text("Home tower"), text("Office tower"));
+    store
+        .save_trip_route("p", "v", "t", route.as_ref())
+        .unwrap();
+    assert_eq!(ends(), (text("Home tower"), text("Office tower")));
     std::fs::remove_dir_all(dir).unwrap();
 }
