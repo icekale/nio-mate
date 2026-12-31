@@ -21,6 +21,7 @@ export function createApi(options?: {
 
 export function appendChildren(node: any, children: any): any;
 export function make(tag: string, props?: Record<string, any>, ...children: any[]): any;
+export function svgEl(tag: string, attrs?: Record<string, any>, ...children: any[]): any;
 export function pageHeader(
   title: string,
   subtitle?: string,
@@ -157,9 +158,20 @@ export function tilesFor(originX: number, originY: number, width: number, height
 export function metersToPixels(meters: number, lat: number, zoom: number): number;
 export function speedShares(positions: TrackPoint[]): Array<{ color: string; label: string; minutes: number; share: number }>;
 export function usedAssist(positions: TrackPoint[]): boolean;
-export function routeMap(positions: TrackPoint[], width: number, height: number, by?: "speed" | "assist", pad?: number): {
-  tiles: Array<{ x: number; y: number; url: string }>;
-  points: Array<{ x: number; y: number }>;
-  segments: Array<{ from: { x: number; y: number }; to: { x: number; y: number }; color: string }>;
+export function fitView(world: Array<{ x: number; y: number }>, width: number, height: number, pad?: number): { x: number; y: number; zoom: number };
+export function routeColors(positions: TrackPoint[], by?: "speed" | "assist"): {
+  runs: Array<{ color: string; from: number; to: number }>;
   legend: Array<{ color: string; label: string }>;
 };
+export interface DriveAxis { stretches: Array<{ from: number; to: number }>; at(time: number): number; time(at: number): number }
+export function driveAxis(positions: TrackPoint[], startAt: number, endAt: number): DriveAxis;
+export function nearestIndex(list: Array<{ sampledAt: number }>, time: number): number;
+export function axisTicks(low: number, high: number): number[];
+
+/** 行政区都是短名；`spot` 是行政区后面的地点名 */
+export interface Region { province: string; city: string | null; district: string | null; spot: string }
+export function cityOf(address: string | null | undefined): { province: string; city: string } | null;
+export function regionOf(address: string | null | undefined): Region | null;
+export function driveEnds(drive: Pick<DriveLike, "startPlace" | "startAddress" | "endPlace" | "endAddress">): [string, string] | null;
+export function recentDates(range: string, day: string): { from: string; to: string };
+export function dayTitle(day: string, today: string, thisYear?: string): string;

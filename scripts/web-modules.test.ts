@@ -14,7 +14,7 @@ import {
   saveInApp,
   socText,
   type ApiFetch,
-  consumption, distanceKm, driveInsights, driveSpeeds, matchesDrive, sessionRows, speedBands, speedShares, toCsv, toGpx, updateChanges, type DriveLike, type TripEnergy } from "../apps/web/modules/core.js";
+  axisTicks, consumption, dayTitle, distanceKm, driveAxis, driveEnds, driveInsights, driveSpeeds, fitView, matchesDrive, nearestIndex, recentDates, routeColors, sessionRows, speedBands, speedShares, toCsv, toGpx, toWorld, updateChanges, type DriveLike, type TripEnergy } from "../apps/web/modules/core.js";
 
 /* ---------- (a) resolveRoute ---------- */
 
@@ -501,24 +501,67 @@ test("the end of a charge counts from the sample and is left out without one", a
   assert.equal(chargeEnd(true, null, sampledAt), "");
 });
 
-test("a route fits its map and every stretch is colored by its own speed", async () => {
-  const { routeMap } = await import("../apps/web/modules/core.js");
+test("a route fits its map and every stretch is colored by its own speed", () => {
   const at = (minute: number, lat: number) => ({ sampledAt: minute * 60_000, lat, lng: 121.5 });
   // 约 11 km/h，然后约 67 km/h
-  const map = routeMap([at(0, 31.2), at(6, 31.21), at(12, 31.27)], 640, 360);
-  assert.deepEqual(map.legend.map(item => item.label), ["0–20", "40–80"]);
-  assert.notEqual(map.segments[0].color, map.segments[1].color);
-  for (const { x, y } of map.points) assert.ok(x >= 0 && x <= 640 && y >= 0 && y <= 360);
-  assert.ok(map.tiles.length > 0 && map.tiles.every(tile => tile.url.startsWith("https://webrd0")));
+  const way = [at(0, 31.2), at(6, 31.21), at(12, 31.27), at(18, 31.33)];
+  const world = way.map(({ lat, lng }) => toWorld(lat, lng));
+  const view = fitView(world, 640, 360);
+  for (const point of world) {
+    const [x, y] = [(point.x - view.x) * 256 * 2 ** view.zoom + 320, (point.y - view.y) * 256 * 2 ** view.zoom + 180];
+    assert.ok(x >= 34 && x <= 606 && y >= 34 && y <= 326);
+  }
+  // 速度相同的连续几段合成一条
+  const { runs, legend } = routeColors(way);
+  assert.deepEqual(legend.map(item => item.label), ["0–20", "40–80"]);
+  assert.deepEqual(runs.map(({ from, to }) => [from, to]), [[0, 1], [1, 3]]);
+  assert.notEqual(runs[0].color, runs[1].color);
   // 按辅助驾驶上色：自己开，再用高速 NOP+
-  const assisted = [at(0, 31.2), { ...at(6, 31.21), assist: 0 }, { ...at(12, 31.27), assist: 3 }];
-  const nop = routeMap(assisted, 640, 360, "assist");
+  const nop = routeColors([at(0, 31.2), { ...at(6, 31.21), assist: 0 }, { ...at(12, 31.27), assist: 3 }], "assist");
   assert.deepEqual(nop.legend.map(item => item.label), ["自己开", "高速 NOP+"]);
-  assert.notEqual(nop.segments[0].color, nop.segments[1].color);
+  assert.equal(nop.runs.length, 2);
+});
+
+test("曲线的横轴跳过中途停着的时间，位置和时间来回换算不变", () => {
+  const at = (minute: number, lat: number) => ({ sampledAt: minute * 60_000, lat, lng: 121 });
+  // 开 10 分钟，停一夜，再开 30 分钟
+  const axis = driveAxis([at(0, 31), at(10, 31.1), at(600, 31.1), at(630, 31.4)], 0, 630 * 60_000);
+  assert.equal(axis.stretches.length, 2);
+  assert.deepEqual([0, 10, 300, 600, 630].map(minute => axis.at(minute * 60_000)), [0, 0.25, 0.25, 0.25, 1]);
+  assert.deepEqual([0, 0.125, 0.5, 1].map(place => axis.time(place) / 60_000), [0, 5, 610, 630]);
+  // 隧道里没有信号但在往前开的不算停车
+  assert.equal(driveAxis([at(0, 31), at(40, 31.5)], 0, 40 * 60_000).stretches.length, 1);
+  const list = [at(0, 31), at(1, 31), at(5, 31)];
+  assert.deepEqual([-1, 0.4, 0.6, 2.9, 3.1, 9].map(minute => nearestIndex(list, minute * 60_000)), [0, 0, 1, 1, 2, 2]);
+  assert.equal(nearestIndex(list.slice(0, 1), 9), 0);
+});
+
+test("纵轴刻度整齐，最低和最高的读数都在里面", () => {
+  for (const [low, high] of [[0, 60], [-51, 39], [8, 48], [70.7, 74.7], [0, 1], [-3, 180], [12, 2400], [5, 5]]) {
+    const ticks = axisTicks(low, high);
+    assert.ok(ticks[0] <= low && ticks[ticks.length - 1] >= high && ticks.length >= 3 && ticks.length <= 4, `${low}–${high}: ${ticks}`);
+  }
+  assert.deepEqual([axisTicks(0, 60), axisTicks(-51, 39), axisTicks(0, 132)], [[0, 30, 60], [-60, 0, 60], [0, 50, 100, 150]]);
+});
+
+test("行程标题不写省市区，跨城市时带上城市，围栏名称优先", () => {
+  assert.equal(driveEnds({}), null);
+  assert.deepEqual(driveEnds({ startPlace: "家", startAddress: "上海市示例区示例路 1 号", endAddress: "上海市样本区样本公园东门" }), ["家", "样本公园东门"]);
+  assert.deepEqual(driveEnds({ startAddress: "上海市示例区示例路 1 号", endAddress: "浙江省杭州市示例区示例商场" }), ["上海 · 示例路 1 号", "杭州 · 示例商场"]);
+  assert.deepEqual(driveEnds({ endAddress: "某某方向示例服务区" }), ["其他地点", "某某方向示例服务区"]);
+});
+
+test("快捷日期包括今天，列表的日期标题写今天、昨天和往年", () => {
+  assert.deepEqual(recentDates("7", "2026-01-03"), { from: "2025-12-28", to: "" });
+  assert.deepEqual(recentDates("year", "2026-12-31"), { from: "2026-01-01", to: "" });
+  assert.deepEqual(recentDates("", "2026-12-31"), { from: "", to: "" });
+  assert.equal(dayTitle("2026-12-31", "2026-12-31"), "今天 · 12 月 31 日 周四");
+  assert.equal(dayTitle("2025-12-31", "2026-01-01"), "昨天 · 2025 年 12 月 31 日 周三");
+  assert.equal(dayTitle("2026-12-29", ""), "2026 年 12 月 29 日 周二");
 });
 
 test("围栏选点：地图上移动多少，坐标就移动多少，换算来回不走样", async () => {
-  const { fromWorld, metersToPixels, toWorld } = await import("../apps/web/modules/core.js");
+  const { fromWorld, metersToPixels } = await import("../apps/web/modules/core.js");
   const start = { lat: 31.2, lng: 121.5 };
   const world = toWorld(start.lat, start.lng);
   const back = fromWorld(world.x, world.y);

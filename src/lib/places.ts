@@ -1,6 +1,9 @@
-import { distanceKm } from "../../apps/web/modules/core.js";
+import { cityOf, distanceKm, regionOf } from "../../apps/web/modules/core.js";
 import type { ServiceOrder } from "./change";
 import type { Track } from "./tracks";
+
+export { cityOf, regionOf };
+export type { Region } from "../../apps/web/modules/core.js";
 
 export interface Place {
   name: string | null;
@@ -24,48 +27,6 @@ export interface PlaceHistory {
   unmapped?: number;
 }
 export interface ParkingSpot { spot: string; photo: string | null; savedAt: number; moved: boolean }
-
-const REGION = /^(?:中国)?(北京市|天津市|上海市|重庆市|内蒙古自治区|广西壮族自治区|西藏自治区|宁夏回族自治区|新疆维吾尔自治区|香港特别行政区|澳门特别行政区|[\u4e00-\u9fa5]{2,3}省)([\u4e00-\u9fa5]{2,8}?(?:市|自治州|地区|盟))?/;
-
-/** 从完整地址里取城市；换电站的“某某方向高速服务区”这类名称没有行政区，不猜 */
-export function cityOf(address: string | null | undefined): { province: string; city: string } | null {
-  const match = address?.trim().match(REGION);
-  if (!match) return null;
-  const [, province, city] = match;
-  if (/市$|特别行政区$/.test(province)) return { province, city: province };
-  return city ? { province, city } : null;
-}
-
-/** 不归任何市管的县，蔚来写成“海南省海南省直辖县琼中黎族苗族自治县” */
-const DIRECT = /^([\u4e00-\u9fa5]{2,3}省)\1?省?直辖县(?:级行政区划)?/;
-const DISTRICT = /^(?:[\u4e00-\u9fa5]{1,4}?[县区市旗]|[\u4e00-\u9fa5]{1,14}?自治[县旗])/;
-/** 东莞等市不设区，后面直接是地点名 */
-const NOT_DISTRICT = /(?:[小园社校景务厂院]区|[超夜]市)$/;
-const PEOPLES = /(?:(?:土家|布依|哈尼|傈僳|景颇|朝鲜|蒙古|仡佬|仫佬|毛南|撒拉|保安|东乡|裕固|达斡尔|鄂温克|拉祜|纳西|普米|独龙|布朗|塔吉克|锡伯|各|[壮回藏苗彝侗瑶白傣黎羌满畲土水佤怒])族|蒙古|哈萨克|柯尔克孜)+(?=自治[州县旗]$)/;
-
-/** “宁波市”叫“宁波”，“琼中黎族苗族自治县”叫“琼中”；“雄县”去掉后只剩一个字，不去 */
-function shortName(name: string): string {
-  const short = name.replace(PEOPLES, "").replace(/(?:特别行政区|(?:壮族|回族|维吾尔)?自治区|自治[州县旗]|地区|[省市盟县区旗])$/, "");
-  return short.length > 1 ? short : name;
-}
-
-/** 行政区都是短名；`spot` 是行政区后面的地点名 */
-export interface Region { province: string; city: string | null; district: string | null; spot: string }
-
-/** 把“省、市、区县、地点”连着写的地址拆开 */
-export function regionOf(address: string | null | undefined): Region | null {
-  const text = address?.trim().replace(/^中国/, "") ?? "";
-  const match = text.match(REGION);
-  if (!match) return null;
-  const [, province, found] = match;
-  const direct = text.match(DIRECT)?.[0];
-  const own = /市$|特别行政区$/.test(province);
-  const city = direct ? null : own ? province : found ?? null;
-  const rest = text.slice(direct?.length ?? (own ? province.length : match[0].length));
-  const first = rest.match(DISTRICT)?.[0];
-  const district = first && !NOT_DISTRICT.test(first) ? first : null;
-  return { province: shortName(province), city: city && shortName(city), district: district && shortName(district), spot: rest.slice(district?.length ?? 0) };
-}
 
 /** “城市 · 地点”，拆不开时原样返回 */
 export function shortAddress(address: string): string {
