@@ -160,6 +160,7 @@ function showSection(key) {
   const home = page === 'home';
   const container = byId('workspace');
   byId('dashboard').classList.toggle('in-section', !home);
+  byId('dashboard').classList.remove('full');
   markCurrent(byId('groups'), '#' + group.pages[0], 'true');
   markCurrent(tabs, '#' + page, 'page');
   container.hidden = home;
@@ -176,6 +177,8 @@ window.addEventListener('message', event => {
   if (event.origin !== location.origin || event.source !== byId('workspace').firstElementChild?.contentWindow) return;
   if (event.data === 'refresh-state') void sync();
   if (event.data === 'account') byId('open-account').click();
+  // 手机上整屏看一次行程
+  if (typeof event.data?.full === 'boolean') byId('dashboard').classList.toggle('full', event.data.full);
 });
 
 /* 登录请求已经发出，处理完又没有报错，就是登录好了 */

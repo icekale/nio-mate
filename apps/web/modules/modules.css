@@ -430,7 +430,7 @@ h4 { font-size: .875rem; }
 .batch-bar { display: grid; gap: 10px; margin-bottom: 12px; padding: 12px; border: 1px solid var(--divider); border-radius: var(--radius-block); background: var(--subtle); }
 .batch-bar[hidden] { display: none; }
 .batch-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
-.batch-row:first-child { align-items: center; justify-content: space-between; }
+.batch-bar > .batch-row:first-child { align-items: center; justify-content: space-between; }
 .batch-row .field { flex: 1 1 140px; }
 .batch-bar .form-status:empty { display: none; }
 .choose-box { flex: none; width: 18px; height: 18px; margin: 1px 8px 0 0; border: 1.5px solid var(--track); border-radius: 5px; background: var(--surface); }
@@ -591,60 +591,167 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
   .desktop .btn.danger { border-color: rgb(255 157 148 / 40%); }
   .desktop .form-status { color: #6fd8b0; }
   .desktop .btn.danger:hover:not(:disabled) { background: #46292a; }
+  .desktop .curve.power { --line: #f0844c; }
+  .desktop .curve.height { --line: #a3b1c6; }
+  .desktop .curve.soc { --line: #6ea8ff; }
+  .desktop .drive-end-swatch { background: #c2703a; }
 }
 
 /* ---------- Drives ---------- */
 
 .split-layout {
   display: grid;
-  grid-template-columns: minmax(0, .94fr) minmax(0, 1.06fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
   gap: var(--gap-l);
   align-items: start;
 }
 .list-panel { min-width: 0; }
-.drive-insights { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: .8125rem; line-height: 1.5; }
-.drive-insights li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; }
-.metric-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.5fr); gap: 8px; }
-.metric {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px;
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-block);
-  background: var(--subtle);
-  font-variant-numeric: tabular-nums;
-}
-.metric-label { color: var(--secondary); font-size: .75rem; }
-.metric strong { font-size: .9375rem; font-weight: 600; overflow-wrap: anywhere; }
-.drive-map-section { margin-top: 4px; }
-.map-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 8px; }
-.map-wrap { padding: 6px; }
-.drive-map { display: block; width: 100%; height: auto; border-radius: var(--radius-control); overflow: hidden; }
-.drive-map-bg { fill: var(--horizon); }
-.drive-casing { fill: none; stroke: #fff; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
-.drive-segment { stroke-width: 5; stroke-linecap: round; }
 .link-button { padding: 4px 0; border: 0; background: none; color: var(--action); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+
+/* 筛选只占一行，少用的收在「更多」里 */
+.drive-filters { display: grid; gap: 14px; padding: 12px 14px; }
+.filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.filter-bar .field { flex: 0 0 9.5em; }
+.filter-bar .field:first-child { flex: 1 1 220px; }
+.btn[aria-expanded]::after { content: ''; width: 5px; height: 5px; margin: -4px 0 0 2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; opacity: .7; transform: rotate(45deg); }
+.btn[aria-expanded="true"]::after { margin-top: 3px; transform: rotate(-135deg); }
+.btn.on { border-color: var(--action); color: var(--action); }
+.filter-dates { display: flex; flex-wrap: wrap; gap: 12px; }
+.filter-dates .field { flex: 0 1 200px; }
+.filter-more { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--divider); }
+.filter-limits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.limits { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; }
+.drive-rules[open] > summary { margin-bottom: 6px; }
+.drive-rules .tariff-periods { margin-top: 12px; }
+.tariff-period input[type="text"] { width: 8em; }
+
+/* 按天分组的列表：日期只写一次，滚动时留在最上面 */
+.drives-page .list-panel { padding: 14px 10px 6px; }
+.drives-page .list-panel .panel-head { align-items: center; flex-wrap: nowrap; margin: 0; padding: 0 6px 10px; }
+.drives-page .list-panel .status-line { word-break: keep-all; }
+.drives-page .batch-bar { margin-inline: 6px; }
+.trip-list { display: block; margin: 0; padding: 0 0 8px; border-top: 1px solid var(--divider); }
+.drives-page .list-panel > .trip-list { margin-top: 0; }
+.trip-list > .empty-card { margin: 12px 6px; }
+.trip-day-head { position: sticky; z-index: 1; top: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 10px 5px; background: var(--surface); color: var(--secondary); font-size: .8125rem; font-weight: 600; }
+.trip-day-head small { font-weight: 400; white-space: nowrap; }
+.drive-row {
+  appearance: none;
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px 12px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  /* 不被上面固定的日期盖住 */
+  scroll-margin-top: 36px;
+}
+.drive-row + .drive-row::before { content: ''; position: absolute; inset: 0 10px auto; height: 1px; background: var(--divider); }
+.drive-row:focus-visible { outline-offset: -2px; }
+.drive-row[aria-pressed="true"] { background: var(--soft-accent); }
+.drive-row[aria-pressed="true"]::after { content: ''; position: absolute; inset: 9px auto 9px 0; width: 3px; border-radius: 2px; background: var(--action); }
+.drive-row[aria-pressed="true"]::before, .drive-row[aria-pressed="true"] + .drive-row::before { display: none; }
+.drive-row .record-main { flex: 1; gap: 1px; }
+.trip-line { display: flex; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.trip-line .badge { flex: none; min-height: 18px; padding-block: 0; }
+.drive-row .choose-box { margin-right: 0; }
+.trip-line .record-meta { word-break: keep-all; }
+.trip-note { color: var(--text); }
+
+/* 详情 */
+.trip-bar { display: none; }
+.trip-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+.trip-body > * { min-width: 0; }
+.trip-body > :empty { display: none; }
+.detail-panel .trip-body h4 { margin: 0 0 8px; }
+.trip-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
+.trip-head > div:first-child { flex: 1 1 220px; min-width: 0; }
+.trip-head h2 { font-size: 1.125rem; overflow-wrap: anywhere; }
+.trip-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 14px; margin: 0; }
+.trip-metrics dt { color: var(--secondary); font-size: .75rem; }
+.trip-metrics dd { margin: 0; font-size: 1.125rem; font-weight: 600; line-height: 1.4; letter-spacing: -.01em; white-space: nowrap; }
+.trip-metrics small { color: var(--secondary); font-size: .8125rem; font-weight: 400; letter-spacing: 0; }
+.trip-label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 9em) auto; align-items: end; gap: 6px 10px; padding: 12px 14px; border-radius: var(--radius-block); background: var(--subtle); }
+.trip-label .field { gap: 4px; }
+.trip-label-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 14px; }
+.trip-label-foot .check-field { padding: 2px 0; }
+.trip-label-foot .check-copy { flex-flow: row wrap; align-items: baseline; gap: 0 10px; }
+.trip-label-foot .form-status { margin-left: auto; }
+.trip-source { display: flex; align-items: flex-start; gap: 8px; color: var(--secondary); font-size: .8125rem; }
+.drive-insights { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: .8125rem; line-height: 1.5; }
+.drive-insights li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; }
 .same-route .badge { margin-left: 6px; }
-.trip-legs { margin: 14px 0; }
+.same-route td { vertical-align: middle; }
+.same-route .link-button { padding: 0; }
+.same-route > .btn { margin-top: 10px; }
 .trip-legs[open] > summary { margin-bottom: 10px; }
-.drive-line { stroke: var(--brand-pressed); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-.drive-start { fill: var(--brand); stroke: var(--surface); stroke-width: 2; }
-.drive-end { fill: var(--swap); stroke: var(--surface); stroke-width: 2; }
-.map-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 8px; font-size: .8125rem; }
+.drive-join .detail-actions { margin-top: 10px; }
+.drive-join .form-status:empty { display: none; }
+
+/* 路线图。高度和加载时一样，换行程时下面的内容不会跳 */
+.route-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.map-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.detail-panel .map-head h4 { margin: 0; }
+.route-map { position: relative; height: clamp(240px, 42vh, 400px); overflow: hidden; border: 1px solid var(--divider); border-radius: var(--radius-block); background: #f2f0ea; cursor: grab; touch-action: pan-x pan-y; user-select: none; -webkit-user-select: none; }
+.route-map:active { cursor: grabbing; }
+.route-waiting { display: grid; place-items: center; height: clamp(240px, 42vh, 400px); border-radius: var(--radius-block); background: var(--subtle); }
+.map-tiles img { position: absolute; top: 0; left: 0; width: 256px; height: 256px; max-width: none; pointer-events: none; transform-origin: 0 0; }
+.map-lines { position: absolute; z-index: 2; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.map-lines polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.drive-casing { stroke: #fff; stroke-width: 9; opacity: .9; }
+.drive-run { stroke-width: 5; }
+.drive-start, .drive-end, .drive-dot { stroke: #fff; stroke-width: 2; }
+.drive-start, .drive-start-swatch { fill: #00a3a3; background: #00a3a3; }
+.drive-end, .drive-end-swatch { fill: #92400e; background: #92400e; }
+.drive-dot { fill: #111827; stroke-width: 3; }
+.route-map > :is(.map-readout, .map-tools, .map-hint, small) { position: absolute; z-index: 3; }
+.map-readout { top: 8px; left: 8px; max-width: calc(100% - 64px); padding: 4px 10px; border-radius: 7px; background: rgb(17 24 39 / 86%); color: #fff; font-size: .8125rem; font-weight: 500; pointer-events: none; }
+.map-tools { top: 8px; right: 8px; display: grid; justify-items: end; gap: 6px; }
+.map-tools .btn { width: 34px; min-height: 34px; padding: 0; border-color: rgb(13 25 42 / 16%); background: #fff; color: #151929; font-size: 18px; }
+.map-tools .btn:last-child { width: auto; padding-inline: 10px; font-size: .8125rem; }
+.map-hint { inset: 0; display: grid; place-items: center; background: rgb(17 24 39 / 45%); color: #fff; font-size: .9375rem; font-weight: 500; opacity: 0; pointer-events: none; transition: opacity .2s; }
+.route-map.hinting .map-hint { opacity: 1; }
+.route-map > small { right: 6px; bottom: 4px; padding: 0 4px; border-radius: 4px; color: #333; background: rgb(255 255 255 / 75%); font-size: .75rem; pointer-events: none; }
+.map-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
 .map-legend .legend-item { font-size: .8125rem; }
-.drive-start-swatch { background: var(--brand); border-radius: 50%; }
-.drive-end-swatch { background: var(--swap); border-radius: 50%; }
-.speed-bar { display: flex; gap: 2px; height: 12px; margin: 8px 0 10px; }
+.drive-start-swatch, .drive-end-swatch { border-radius: 50%; }
+
+/* 沿途曲线，上下对齐，共用一条时间轴 */
+.route-curves { position: relative; border-radius: var(--radius-control); cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.curve { --line: var(--brand-pressed); }
+.curve.power { --line: #c2410c; }
+.curve.height { --line: #64748b; }
+.curve.soc { --line: #2563eb; }
+.curve + .curve { margin-top: 4px; }
+.curve-head { position: relative; z-index: 1; display: flex; align-items: baseline; gap: 6px; padding: 2px 8px 2px 40px; font-size: .8125rem; }
+.curve-head .inline-note { font-size: .75rem; }
+.curve-value { margin-left: auto; color: var(--secondary); font-size: .75rem; }
+.curve-value.now { color: var(--text); font-size: .8125rem; font-weight: 600; }
+.curve-plot, .curve-times { display: block; overflow: visible; }
+.curve-grid { stroke: var(--divider); }
+.curve-grid.zero { stroke: var(--track); }
+.curve-break { stroke: var(--track); stroke-dasharray: 2 3; }
+.curve-tick { fill: var(--secondary); font: 11px var(--font); }
+.curve-line { fill: none; stroke: var(--line); stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+.curve-area { fill: var(--line); opacity: .1; }
+.curve-dot { fill: var(--line); stroke: var(--surface); stroke-width: 2; }
+.curve-cursor { position: absolute; top: 22px; bottom: 18px; left: 0; width: 1px; background: color-mix(in srgb, var(--text) 45%, transparent); pointer-events: none; }
+.curve-cursor span { position: absolute; top: 100%; left: 0; padding: 0 7px; border-radius: 5px; background: var(--text); color: var(--surface); font: 500 11px/18px var(--font); white-space: nowrap; }
+
+.speed-bar { display: flex; gap: 2px; height: 10px; margin: 0 0 10px; }
 .speed-bar i { min-width: 3px; }
 .speed-bar i:first-child { border-radius: 4px 0 0 4px; }
 .speed-bar i:last-child { border-radius: 0 4px 4px 0; }
 .speed-bar i:only-child { border-radius: 4px; }
-.speed-list { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0 0 8px; padding: 0; list-style: none; font-size: .8125rem; }
+.speed-list { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; padding: 0; list-style: none; font-size: .8125rem; }
 .speed-list li { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
 .speed-list small { color: var(--secondary); }
-.coord-list { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; color: var(--secondary); font-size: .8125rem; overflow-wrap: anywhere; }
 
 /* ---------- Vehicle states ---------- */
 
@@ -833,18 +940,6 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
 .fatal-card h1 { font-size: 1.375rem; }
 .fatal-card p { color: var(--secondary); }
 
-/* ---------- Hover / motion ---------- */
-
-/* ---------- Drives ---------- */
-
-.drive-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 12px; }
-.drive-filters .limits { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; }
-.drive-filters > .btn { justify-self: start; }
-details.panel { padding-block: 13px; }
-details.panel[open] summary { margin-bottom: 10px; }
-details.panel .tariff-periods { margin-top: 14px; }
-.tariff-period input[type="text"] { width: 8em; }
-
 /* ---------- Tariff editor ---------- */
 
 .tariff-editor { min-width: 0; margin: 0; padding: 16px; border: 1px solid var(--divider); border-radius: var(--radius-card); display: grid; gap: 12px; justify-items: start; }
@@ -858,12 +953,16 @@ details.panel .tariff-periods { margin-top: 14px; }
 .tariff-period input[type="number"] { width: 5.5em; }
 .tariff-period .btn { padding-inline: 8px; }
 
+/* ---------- Hover / motion ---------- */
+
 @media (hover: hover) and (pointer: fine) {
   .btn:hover:not(:disabled) { border-color: var(--track); background: var(--subtle); }
   .btn.primary:hover:not(:disabled) { background: var(--action-pressed); border-color: var(--action-pressed); }
   .btn.danger:hover:not(:disabled) { background: #fef2f2; }
   .btn.ghost:hover:not(:disabled) { background: var(--soft-accent); border-color: transparent; }
   .record-row:hover { border-color: var(--track); }
+  .drive-row:hover:not([aria-pressed="true"]) { background: var(--subtle); }
+  .map-tools .btn:hover:not(:disabled) { background: #f1f4f6; }
   .record-row[aria-pressed="true"]:hover { border-color: var(--action); background: var(--soft-accent); }
   .segmented button:hover:not(:disabled):not([aria-pressed="true"]) { color: var(--text); }
   .link-list a.btn:hover { text-decoration: none; }
@@ -871,9 +970,9 @@ details.panel .tariff-periods { margin-top: 14px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
+    animation: none !important;
+    /* 只把时长改得很短时，每次改样式都要晚一拍才生效，刚撑高的详情还滚不到顶部 */
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }
@@ -885,7 +984,7 @@ details.panel .tariff-periods { margin-top: 14px; }
   .summary-grid:has(> :nth-child(6):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 1100px) {
-  .metric-grid, .cost-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cost-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* 与 modules.js 里点选后滚动到详情的宽度相同 */
 @media (max-width: 860px) {
@@ -893,8 +992,15 @@ details.panel .tariff-periods { margin-top: 14px; }
   .split-layout { grid-template-columns: 1fr; }
   .list-panel,
   .energy-list-column { position: static; max-height: none; }
-  .session-list,
-  .record-list { max-height: 65dvh; }
+  .session-list { max-height: 65dvh; }
+  /* 手机上列表随整页滚动，点开一条后整屏看详情 */
+  .trip-list { overflow: visible; }
+  .drives-page .drive-detail { display: none; }
+  .drives-page.trip-open { padding-top: 0; }
+  .drives-page.trip-open > :not(.split-layout), .drives-page.trip-open .list-panel { display: none; }
+  .drives-page.trip-open .drive-detail { display: block; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .trip-open .trip-bar { position: sticky; z-index: 5; top: 0; display: flex; gap: 8px; margin: 0 calc(-1 * (100vw - 100%) / 2) 14px; padding: 8px calc((100vw - 100%) / 2); padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 1px solid var(--divider); background: var(--horizon); }
+  .trip-bar .btn:first-child { margin: 0 auto 0 -10px; padding-inline: 10px; font-size: .9375rem; }
 }
 
 @media (max-width: 760px) {
@@ -908,7 +1014,23 @@ details.panel .tariff-periods { margin-top: 14px; }
   .filter-row .field { flex: 1 1 100%; }
   /* iOS 会放大字号小于 16px 的输入框 */
   html:not(.desktop) .field :is(input, select, textarea) { font-size: 1rem; }
-  .drive-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .drives-page :is(.page-head, .page-tools) { flex-wrap: nowrap; }
+  .drives-page .page-tools { flex: none; gap: 8px; }
+  .filter-bar > .btn.ghost { flex-basis: 100%; }
+  .filter-bar .field { flex: 1 1 0; }
+  .filter-bar .field:first-child { flex-basis: 100%; }
+  .filter-dates .field { flex: 1 1 0; }
+  .filter-limits { grid-template-columns: 1fr; }
+  .drives-page .panel.drive-filters { padding: 12px; }
+  .drives-page .list-panel { padding: 12px 8px 4px; }
+  .trip-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(max-content, 1fr); gap: 12px 10px; }
+  .trip-metrics dd { font-size: 1rem; }
+  .trip-metrics small { font-size: .75rem; }
+  .trip-label { grid-template-columns: minmax(0, 1fr) auto; background: var(--surface); }
+  .trip-label .field:first-child { grid-column: 1 / -1; }
+  .map-tools .btn { width: 40px; min-height: 40px; }
+  .data-table.slim :is(th, td) { padding: 9px 4px; }
+  .same-route .link-button { min-height: 28px; }
   .filter-row .field:first-child { flex: 1 1 100%; }
   .segmented { display: flex; width: 100%; }
   .segmented button { flex: 1; }
@@ -920,20 +1042,18 @@ details.panel .tariff-periods { margin-top: 14px; }
   .modal-head .btn.ghost { padding-inline: 8px; }
 
   .table-wrap { overflow: visible; }
-  .data-table,
-  .data-table tbody,
-  .data-table tr,
-  .data-table td { display: block; width: 100%; }
-  .data-table thead { display: none; }
-  .data-table tr {
+  .data-table:not(.slim) :is(tbody, tr, td),
+  .data-table:not(.slim) { display: block; width: 100%; }
+  .data-table:not(.slim) thead { display: none; }
+  .data-table:not(.slim) tr {
     margin-bottom: 8px;
     padding: 8px 12px;
     border: 1px solid var(--divider);
     border-radius: var(--radius-block);
     background: var(--surface);
   }
-  .data-table tr:last-child { margin-bottom: 0; }
-  .data-table td {
+  .data-table:not(.slim) tr:last-child { margin-bottom: 0; }
+  .data-table:not(.slim) td {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
@@ -942,7 +1062,7 @@ details.panel .tariff-periods { margin-top: 14px; }
     border: 0;
     text-align: right;
   }
-  .data-table td::before {
+  .data-table:not(.slim) td::before {
     content: attr(data-label);
     flex: none;
     color: var(--secondary);
