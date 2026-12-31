@@ -65,6 +65,18 @@ test("宣传片点了才下载，可以边下边播", () => {
   }
 });
 
+test("主页的行程没有脚本时也能看，读数和数据一致", () => {
+  const page = pages.get("index.html")!;
+  const points: number[][] = JSON.parse(page.match(/data-points='([^']+)'/)![1]);
+  assert.equal(points.length, 40);
+  for (let i = 1; i < points.length; i++) assert.ok(points[i][3] > points[i - 1][3] && points[i][4] <= points[i - 1][4], `${i}`);
+  const input = page.match(/<input type="range" min="0" max="39" value="(\d+)"[^>]* hidden>/)!;
+  const [x, y, speed, km, soc] = points[Number(input[1])];
+  assert.ok(page.includes(`class="here" cx="${x}" cy="${y}"`));
+  const shown = (name: string) => page.match(new RegExp(`data-now="${name}">([^<]+)<`))![1];
+  assert.deepEqual([shown("speed"), shown("km"), shown("soc")], [String(speed), km.toFixed(1), soc.toFixed(1)]);
+});
+
 // 运行 site.js 并点一下封面，width 是屏幕宽度
 function pressCover(width: number) {
   let ready = () => {};
