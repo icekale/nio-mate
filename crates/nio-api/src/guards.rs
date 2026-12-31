@@ -172,52 +172,58 @@ impl AuthFailures {
 
 /// The only files that somebody who is not signed in gets.
 pub fn gate_file(path: &str) -> bool {
-    matches!(path, "/icon.svg" | "/apple-touch-icon.png" | "/road.svg")
+    matches!(path, "/icon.svg" | "/apple-touch-icon.png")
 }
 
-/// The pages of somebody who is not signed in. They look like the page that connects an account
-/// (`apps/web/style.css`) and load nothing but [`gate_file`].
+/// The pages of somebody who is not signed in: the top bar and the background of the home page
+/// (`apps/web/garage.css`), with the heading where the name of the car is after signing in.
 fn gate_page(title: &str, content: &str) -> String {
     const STYLE: &str = r#"
-:root{color-scheme:light;--page:#fff;--text:#151929;--soft:#5a6171;--line:#e6e8ec;--field:#fff;--action:#00676e;--press:#00545a;--link:#005e69;--bad:#c53534;--bad-soft:#fdeceb}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#14171d;--text:#eef0f4;--soft:#a9b0bd;--line:#343a45;--field:#1c2027;--action:#007a82;--press:#00868f;--link:#6fd3d6;--bad:#ff9b98;--bad-soft:#3d2224}}
+:root{color-scheme:light;--sky:#dce8ef;--horizon:#f5f8fa;--floor:#e6ecef;--text:#151929;--soft:#526075;--line:#c3d1da;--field:#fff;--action:#00676e;--press:#00545a;--link:#005e69;--bad:#c53534;--dot:#e88a00}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--sky:#1b2530;--horizon:#14181e;--floor:#101318;--text:#eef0f4;--soft:#a3adbb;--line:#3a4450;--field:#1a2027;--action:#007a82;--press:#00868f;--link:#6fd3d6;--bad:#ff9b98;--dot:#ffad33}}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;min-height:100svh;display:grid;grid-template-columns:52% 1fr;background:var(--page);color:var(--text);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
-.scene{position:relative;background:#14213d}
-.scene img{position:absolute;width:100%;height:100%;object-fit:cover;object-position:50% 100%}
-.brand{position:absolute;top:40px;left:7%;display:flex;align-items:center;gap:15px;color:#fff;font-size:20px;font-weight:500}
-.brand svg{width:31px}
-form{width:min(385px,100% - 48px);margin:auto;padding:40px 0}
-h1{margin:0 0 12px;font-size:28px;font-weight:600;line-height:1.4}
+body{margin:0;min-height:100vh;min-height:100svh;padding-bottom:30px;background:var(--horizon) linear-gradient(174deg,var(--sky),var(--horizon) 66%,var(--floor));color:var(--text);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+header,form{width:min(88%,1280px);margin:0 auto}
+header{display:flex;align-items:center;gap:10px;height:64px;font-size:18px;font-weight:600}
+header svg{width:30px}
+form{padding:44px 10px 0}
+form>*{max-width:340px}
+.gate{padding-top:116px}
+h1{margin:0 0 14px;font-size:36px;font-weight:600;letter-spacing:-.01em;line-height:1.4}
 p{margin:0 0 16px;color:var(--soft)}
-label{display:block;margin:18px 0 6px;font-size:14px}
-input{width:100%;height:48px;padding:0 15px;border:1px solid var(--line);border-radius:10px;background:var(--field);color:inherit;font:inherit}
+label{display:block}
+form>label{margin:16px 0 6px;font-size:14px}
+input{display:block;width:100%;height:48px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--field);color:inherit;font:inherit}
 input:focus{outline:0;border-color:var(--action);box-shadow:0 0 0 1px var(--action)}
-button{width:100%;min-height:48px;margin-top:20px;border:0;border-radius:10px;background:var(--action);color:#fff;font:inherit;font-weight:500;cursor:pointer}
+button{flex:none;min-height:48px;margin-top:20px;padding:0 24px;border:0;border-radius:10px;background:var(--action);color:#fff;font:inherit;font-weight:500;cursor:pointer}
 button:hover,button:active{background:var(--press)}
 button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--link);outline-offset:4px}
+.row{display:flex;gap:8px}
+.row input{min-width:0}
+.row button{margin:0}
 a{color:var(--link)}
 ul{margin:0 0 16px;padding-left:20px;color:var(--soft)}
 li{margin-top:8px;overflow-wrap:anywhere}
 .err{margin:12px 0 0;color:var(--bad)}
-.warn{padding:12px 15px;border-radius:10px;background:var(--bad-soft);color:var(--bad)}
+.warn{color:var(--bad)}
 .hint{margin:16px 0 0;font-size:13px}
-.later{display:block;margin-top:16px;font-size:14px;text-align:center}
-details{margin-top:16px;color:var(--soft);font-size:13px}
-summary{width:fit-content;min-height:28px;color:var(--link);cursor:pointer}
-details p{margin:4px 0 0}
-code{overflow-wrap:anywhere}
+.later{display:block;margin-top:16px;font-size:14px}
+details{margin-top:12px;color:var(--soft);font-size:14px}
+summary{width:fit-content;min-height:30px;list-style:none;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px;cursor:pointer}
+summary::-webkit-details-marker{display:none}
+details p{margin:4px 0 0;overflow-wrap:anywhere}
+@media(max-width:1100px){header,form{width:92%}}
 @media(max-width:760px){
-body{grid-template-columns:1fr;grid-template-rows:clamp(120px,24svh,220px) 1fr}
-.brand{top:24px;left:24px;gap:10px;font-size:17px}
-.brand svg{width:26px}
-form{margin:0 auto;padding:26px 0 24px}
-h1{margin-bottom:8px;font-size:22px}
-label{margin-top:14px}
+header{height:56px}
+header svg{width:26px}
+form{padding:20px 0 0}
+form>*{max-width:none}
+.gate{padding-top:88px}
+h1{font-size:28px}
 }"#;
-    const LOGO: &str = r##"<svg viewBox="9 13 47 42" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="50" cy="48.5" r="5.6" fill="#ffad33"/></svg>"##;
+    const LOGO: &str = r##"<svg viewBox="9 13 47 42" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="50" cy="48.5" r="5.6" fill="var(--dot)"/></svg>"##;
     format!(
-        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title} · NIO Mate</title><link rel=\"icon\" href=\"/icon.svg\" type=\"image/svg+xml\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n<style>{STYLE}</style></head>\n<body><div class=\"scene\"><img src=\"/road.svg\" alt=\"\"><div class=\"brand\">{LOGO}NIO Mate</div></div>\n{content}</body></html>"
+        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title} · NIO Mate</title><link rel=\"icon\" href=\"/icon.svg\" type=\"image/svg+xml\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n<style>{STYLE}</style></head>\n<body><header>{LOGO}NIO Mate</header>\n{content}</body></html>"
     )
 }
 
@@ -231,9 +237,9 @@ fn problem(error: &str) -> String {
 pub fn login_page(error: &str) -> String {
     let error = problem(error);
     let form = format!(
-        r#"<form method="post" action="/auth/login"><h1>进入看板</h1><p>请输入访问密码。用谁的密码进来，就按谁的权限显示。</p>
-<label for="password">访问密码</label><input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
-<button type="submit">进入看板</button>{error}<p class="hint">不知道密码？问问在家里安装 NIO Mate 的人。</p><details><summary>我是安装的人，忘了密码</summary><p>把容器的环境变量 <code>NIO_WEB_PASSWORD</code> 设成一个新的密码，再重新创建容器，访问密码就会改成它。记录不受影响。</p></details></form>"#
+        r#"<form class="gate" method="post" action="/auth/login"><h1><label for="password">访问密码</label></h1>
+<div class="row"><input id="password" name="password" type="password" autocomplete="current-password" autofocus required><button type="submit">进入</button></div>{error}
+<details><summary>忘了密码</summary><p>家庭成员：请管理员重设。</p><p>管理员：把容器的环境变量 NIO_WEB_PASSWORD 换成新密码，再重新创建容器。记录不受影响。</p></details></form>"#
     );
     gate_page("登录", &form)
 }
