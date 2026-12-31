@@ -188,7 +188,11 @@ async fn a_backup_brings_trips_charges_and_places_to_a_new_installation() {
             scope: Some(WorkspaceScope {
                 profile: "p1".into(),
                 vehicle_id: Some(vehicle.into()),
-                cars: vec![],
+                // Both are in the account, so neither is taken for a car that was sold.
+                cars: serde_json::from_value(json!([
+                    {"id": "v1", "name": "A"}, {"id": "v2", "name": "B"}
+                ]))
+                .unwrap(),
                 login: None,
                 ..Default::default()
             }),

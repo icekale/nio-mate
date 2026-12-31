@@ -84,6 +84,16 @@ impl Store {
         self.write_document(profile, vehicle_id, DOCUMENT, Some(&value), now)
     }
 
+    /// The backup of a car may be from when it still was in the account.
+    pub(crate) fn mark_left(&self, profile: &str, vehicle_id: &str, at: i64) -> Result<()> {
+        let kept = self.kept_car(profile, vehicle_id)?;
+        let Some(mut car) = kept.filter(|car| car.left_at.is_none()) else {
+            return Ok(());
+        };
+        car.left_at = Some(at);
+        self.keep_car(profile, vehicle_id, &car, at)
+    }
+
     /// Keeps how the listed cars are called and look. `complete` says that NIO just gave this list
     /// for the account of `brand`, so a car it does not name has left.
     pub fn remember_cars(

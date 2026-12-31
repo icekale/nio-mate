@@ -1,5 +1,5 @@
 import { saveInApp } from "../../apps/web/modules/core.js";
-import { localFetch } from "./local-api";
+import { localFetch, workspaceKey } from "./local-api";
 export type StorageFileKind = "config" | "data";
 
 export interface StorageFileEntry {
@@ -56,6 +56,7 @@ export function saveFile(name: string, file: Blob) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+/** 当前车辆的备份；正在看老伙伴时是它的 */
 export async function downloadBackup(): Promise<number> {
   const res = await localFetch("/api/backup");
   const data = (await res.json()) as BackupBundle;
@@ -66,7 +67,8 @@ export async function downloadBackup(): Promise<number> {
   return Object.keys(data.files ?? {}).length;
 }
 
-export async function restoreBackup(file: File): Promise<string[]> {
+/** `companion` 表示这辆车已经不在账号里，记录放到了老伙伴 */
+export async function restoreBackup(file: File): Promise<{ imported: string[]; companion: boolean }> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(await file.text());
@@ -78,7 +80,12 @@ export async function restoreBackup(file: File): Promise<string[]> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(parsed),
   });
-  const data = (await res.json()) as { ok?: boolean; imported?: string[]; error?: string };
+  const data = (await res.json()) as { ok?: boolean; imported?: string[]; companion?: boolean; error?: string };
   if (!res.ok || !data.ok) throw new Error(data.error ?? `恢复失败 (${res.status})`);
-  return data.imported ?? [];
+  if (data.companion) {
+    // 车辆列表里多了一位老伙伴
+    if (workspaceKey) parent.postMessage("refresh-state", location.origin);
+    else window.dispatchEvent(new Event("nio-cars"));
+  }
+  return { imported: data.imported ?? [], companion: data.companion === true };
 }

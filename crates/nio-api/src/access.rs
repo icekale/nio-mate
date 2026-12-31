@@ -137,7 +137,12 @@ pub fn of_companion(method: &str, path: &str) -> bool {
         && !matches!(path, "/api/import-progress" | "/api/station-live");
     let looks = matches!(
         path,
-        "/api/car-settings" | "/api/card-layout" | "/api/global-settings" | "/api/software-updates"
+        // The backup only for the administrator, like that of every car.
+        "/api/backup"
+            | "/api/car-settings"
+            | "/api/card-layout"
+            | "/api/global-settings"
+            | "/api/software-updates"
     );
     let looks = looks || path.starts_with("/api/car-images/");
     method == "GET" && (records || looks)

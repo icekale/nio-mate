@@ -4,6 +4,7 @@ use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{params_from_iter, Connection};
 use serde_json::{json, Map, Value};
 
+use crate::trip_answers::TripAnswers;
 use crate::{Result, Store, StoreError};
 
 /// Trips, vehicle states and software versions are left out: they are rebuilt from the positions.
@@ -24,6 +25,11 @@ const TABLES: [&str; 15] = [
     "checkin_records",
     "orders",
 ];
+
+/// These hold what belongs to the whole account or to this installation, not to one car.
+const SHARED: [&str; 2] = ["checkin_records", "global_settings"];
+/// What NIO answered about the trips, from the database beside this one, see [`TripAnswers`].
+const ANSWERS: &str = "answers";
 
 fn invalid() -> StoreError {
     StoreError::Invalid("备份里的数据库内容无效，没有恢复任何数据".to_string())
@@ -85,19 +91,41 @@ impl Store {
                 tables.insert(table.to_string(), json!({"columns": columns, "rows": rows}));
             }
         }
+        if let Some(answers) = TripAnswers::export(self, profile, vehicle_id)? {
+            tables.insert(ANSWERS.to_string(), answers);
+        }
         Ok(json!({"profile": profile, "vehicleId": vehicle_id, "tables": tables}))
     }
 
     /// Adds the rows of a backup and replaces those with the same key. Newer records stay.
-    /// Writes everything or nothing.
-    pub fn import_vehicle(&self, profile: &str, vehicle_id: &str, backup: &Value) -> Result<()> {
+    /// Writes everything or nothing. `left_at` is for a car that is not in the account any more: only
+    /// what is about this car is taken then, because its backup may be years old, and it is listed
+    /// among the former cars.
+    pub fn import_vehicle(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        backup: &Value,
+        left_at: Option<i64>,
+    ) -> Result<()> {
         if backup["profile"] != profile || backup["vehicleId"] != vehicle_id {
             return Err(StoreError::Invalid(
-                "这份备份属于另一辆车，请先切换到对应的账号和车辆".to_string(),
+                "这份备份属于另一辆车，请先登录它的账号，车还在账号里时再切换到它".to_string(),
             ));
+        }
+        let answers = backup["tables"].get(ANSWERS);
+        let kept = answers.map(|_| TripAnswers::beside(self)).transpose()?;
+        let kept_tx = kept.as_ref().map(|kept| kept.conn.unchecked_transaction());
+        let kept_tx = kept_tx.transpose()?;
+        if let (Some(kept), Some(answers)) = (&kept, answers) {
+            let read = kept.import(profile, vehicle_id, answers)?;
+            read.ok_or_else(invalid)?;
         }
         let tx = self.conn.unchecked_transaction()?;
         for table in TABLES {
+            if left_at.is_some() && SHARED.contains(&table) {
+                continue;
+            }
             let Some(saved) = backup["tables"].get(table) else {
                 continue;
             };
@@ -119,10 +147,21 @@ impl Store {
                 all.join(", "),
                 vec!["?"; all.len()].join(", "),
             ))?;
+            // The orders of the whole account are in one table.
+            let order = names.iter().position(|name| *name == "json");
+            let order = order.filter(|_| left_at.is_some() && table == "orders");
             for row in saved["rows"].as_array().ok_or_else(invalid)? {
                 let row = row.as_array().filter(|row| row.len() == names.len());
+                let row = row.ok_or_else(invalid)?;
+                if let Some(index) = order {
+                    let order: Value = serde_json::from_str(row[index].as_str().unwrap_or(""))
+                        .map_err(|_| invalid())?;
+                    if order["vehicleId"].as_str() != Some(vehicle_id) {
+                        continue;
+                    }
+                }
                 let mut values = owner_values(&owner, profile, vehicle_id);
-                for value in row.ok_or_else(invalid)? {
+                for value in row {
                     values.push(match value {
                         Value::Null => SqlValue::Null,
                         Value::String(text) => SqlValue::Text(text.clone()),
@@ -138,7 +177,13 @@ impl Store {
                     .map_err(|_| invalid())?;
             }
         }
+        if let Some(at) = left_at {
+            self.mark_left(profile, vehicle_id, at)?;
+        }
         tx.commit()?;
+        if let Some(tx) = kept_tx {
+            tx.commit()?;
+        }
         self.rebuild_derived(profile, vehicle_id)
     }
 }

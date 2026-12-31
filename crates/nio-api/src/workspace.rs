@@ -358,10 +358,18 @@ impl StoreWorkspace {
         self.store.lock().unwrap().export_vehicle(profile, vehicle)
     }
 
-    pub fn restore(&self, request: &WorkspaceRequest, database: &Value) -> nio_store::Result<()> {
+    /// `left_at` is for a car that is not in the account any more.
+    pub fn restore(
+        &self,
+        request: &WorkspaceRequest,
+        database: &Value,
+        left_at: Option<i64>,
+    ) -> nio_store::Result<()> {
         let (profile, vehicle) = self.owner(request);
         let store = self.store.lock().unwrap();
-        store.import_vehicle(profile, vehicle, database)
+        store.import_vehicle(profile, vehicle, database, left_at)?;
+        *self.companions.lock().unwrap() = None;
+        Ok(())
     }
 
     fn serve_sync(&self, request: WorkspaceRequest) -> WorkspaceResponse {
