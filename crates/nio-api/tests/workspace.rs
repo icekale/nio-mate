@@ -364,6 +364,10 @@ async fn statistics_and_swap_costs_can_cover_every_car_of_the_account() {
         entry(Some("ES6"), true, 2),
         entry(None, false, 1),
     ];
+    // Not in the account, so the pages can say so and leave it out.
+    cars[2]["listed"] = false.into();
+    cars[2]["key"] = nio_auth::vehicle_key("p", "sold").into();
+    cars[2]["leftOut"] = false.into();
     let costs = ask("/api/swap-archive", false).await;
     assert_eq!(costs["vehicles"], Value::from(cars.clone()));
     // A visitor only sees the cars that were shared.

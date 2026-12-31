@@ -206,3 +206,56 @@ async fn a_visitor_sees_a_sold_car_only_when_it_is_shared() {
         assert_eq!(status, StatusCode::FORBIDDEN, "{name}");
     }
 }
+
+#[tokio::test]
+async fn a_car_that_is_not_in_the_account_can_be_left_out_of_the_totals() {
+    let pages = Pages::new();
+    let me = pages.sign_in(ADMIN).await;
+    let all = "/api/statistics?vehicles=all";
+    let (_, body) = pages.ask(&me, "GET", all, "es9", Value::Null).await;
+    let cars = body["vehicles"].as_array().unwrap();
+    assert_eq!(cars.len(), 2);
+    assert_eq!(
+        (&cars[0]["listed"], &cars[0]["key"]),
+        (&Value::Null, &Value::Null)
+    );
+    let key = json!(vehicle_key("me", "es8"));
+    assert_eq!((&cars[1]["listed"], &cars[1]["key"]), (&json!(false), &key));
+    assert_eq!(cars[1]["leftOut"], false);
+
+    for (change, expected) in [
+        (json!({"leftOut": true}), true),
+        // The other settings do not touch it.
+        (json!({"name": "我的 ES8", "hidden": true}), true),
+        (json!({"leftOut": false}), false),
+    ] {
+        let (status, _) = pages
+            .ask(&me, "PUT", "/api/companion", "es8", change.clone())
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        for path in [all, "/api/swap-archive?vehicles=all"] {
+            let (_, body) = pages.ask(&me, "GET", path, "es9", Value::Null).await;
+            assert_eq!(body["vehicles"][1]["leftOut"], expected, "{path} {change}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_car_found_a_moment_ago_can_be_left_out_at_once() {
+    let pages = Pages::new();
+    let me = pages.sign_in(ADMIN).await;
+    assert_eq!(pages.companions(&me).await.len(), 1);
+    // An order for somebody else's car arrives after the page asked which cars there are.
+    let store = Store::open_file(&pages.root.join("nio-mate.db")).unwrap();
+    let sql = "INSERT INTO energy_sessions (id, profile, vehicle_id, kind, source, start_at, cost,
+            created_at, updated_at) VALUES ('f', 'me', 'friend', 'swap', 'swap_order', ?1, 80, 0, 0)";
+    store.connection().execute(sql, [AT]).unwrap();
+    let all = "/api/statistics?vehicles=all";
+    let (_, body) = pages.ask(&me, "GET", all, "es9", Value::Null).await;
+    assert_eq!(body["vehicles"].as_array().unwrap().len(), 3);
+    let change = json!({"leftOut": true});
+    let (status, _) = pages
+        .ask(&me, "PUT", "/api/companion", "friend", change)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}

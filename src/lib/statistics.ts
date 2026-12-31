@@ -156,8 +156,17 @@ export interface VehicleEntry {
   name: string;
   model?: string | null;
   selected: boolean;
+  /** false 表示有记录、但不在账号里的车；旧版服务器没有 */
+  listed?: boolean;
+  /** 不在账号里的车才有，用来改是否计入合计 */
+  key?: string;
+  /** 车主不让它计入合计 */
+  leftOut?: boolean;
   statistics: VehicleStatistics;
 }
+
+/** 计入合计的车；正在看的那辆总是算 */
+export const countedVehicles = <T extends { selected?: boolean; leftOut?: boolean }>(vehicles: T[]) => vehicles.filter(car => car.selected || !car.leftOut);
 
 /** 一段时间里没有费用记录的充电次数；旧版服务器不列出推算的充电，那些也没有费用 */
 export function unpricedCharges(stats: VehicleStatistics, period: Period): number {

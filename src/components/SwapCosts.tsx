@@ -1,5 +1,5 @@
 import { localFetch } from "../lib/local-api";
-import { nameVehicles } from "../lib/statistics";
+import { countedVehicles, nameVehicles } from "../lib/statistics";
 import { swapCosts, type SwapCost } from "../lib/swap-archive";
 import { useLoaded } from "./SimpleCharts";
 
@@ -14,8 +14,8 @@ const share = (part: number, whole: number) => `${part < whole ? Math.min(99, Ma
 async function fetchCars(): Promise<Array<{ name: string; costs: Costs }>> {
   const res = await localFetch("/api/swap-archive?vehicles=all");
   if (!res.ok) throw new Error(`无法读取其他车辆 (${res.status})`);
-  const body = (await res.json()) as { vehicles?: Array<{ name: string | null; swaps: SwapCost[] }> };
-  return nameVehicles(body.vehicles ?? []).filter(car => car.swaps.length > 0).map(car => ({ name: car.name, costs: swapCosts(car.swaps) }));
+  const body = (await res.json()) as { vehicles?: Array<{ name: string | null; selected?: boolean; leftOut?: boolean; swaps: SwapCost[] }> };
+  return countedVehicles(nameVehicles(body.vehicles ?? [])).filter(car => car.swaps.length > 0).map(car => ({ name: car.name, costs: swapCosts(car.swaps) }));
 }
 
 /** 换电原价多少，权益和优惠券省了多少，自己付了多少 */

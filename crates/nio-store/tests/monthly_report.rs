@@ -138,3 +138,21 @@ fn fixed_costs_are_spread_like_on_the_page() {
     near(upgrade.clone(), "2025-09-17", "2025-09-17", 900.0);
     near(upgrade, "2025-09-18", "2025-12-31", 0.0);
 }
+
+#[test]
+fn a_car_left_out_of_the_totals_is_not_in_the_report() {
+    let f = Fixture::new("left-out");
+    for car in ["a", "other"] {
+        f.energy(car, "swap", FEB + 9 * HOUR, Some(80.0));
+    }
+    let body = || f.report(&[("a", "ES8")], "2026-02", MAR).unwrap().1;
+    assert!(body().contains("老伙伴"), "{}", body());
+    let leave_out = |out| {
+        let store = &f.store;
+        store.save_companion("p", "other", None, None, Some(out), MAR)
+    };
+    leave_out(true).unwrap();
+    assert!(!body().contains("老伙伴"), "{}", body());
+    leave_out(false).unwrap();
+    assert!(body().contains("老伙伴"), "{}", body());
+}
