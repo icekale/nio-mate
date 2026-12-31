@@ -1896,7 +1896,7 @@ async fn mystery_box_fingerprint_comes_from_the_desktop_app() {
     let socket = PathBuf::from(format!("/tmp/nio-fp-{}.sock", std::process::id()));
     let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     let desktop = std::thread::spawn(move || {
-        let answers = [r#"{"blackbox":"bb-1"}"#, r#"{"error":"盲盒指纹生成超时"}"#];
+        let answers = [r#"{"blackbox":"bb-1"}"#, r#"{"blackbox":"bb-2"}"#];
         answers.map(|answer| {
             let (mut stream, _) = listener.accept().unwrap();
             let mut line = String::new();
@@ -1939,12 +1939,28 @@ async fn mystery_box_fingerprint_comes_from_the_desktop_app() {
         Some("bb-1")
     );
 
-    let err = open_mystery_box_plan(&transport, &job, "plan-2")
+    // A second box asks the desktop socket again for a fresh fingerprint.
+    let second_summary = open_mystery_box_plan(&transport, &job, "plan-2")
         .await
-        .unwrap_err();
-    assert_eq!(err, "盲盒指纹生成超时");
+        .unwrap();
+    assert_eq!(second_summary.stopped, "done");
+    let opens: Vec<_> = transport
+        .requests()
+        .into_iter()
+        .filter(|request| request.url.path().ends_with("/mystery_box/open"))
+        .collect();
+    assert_eq!(
+        opens
+            .last()
+            .unwrap()
+            .headers
+            .get("Black-Box")
+            .map(String::as_str),
+        Some("bb-2")
+    );
     let [first, second] = desktop.join().unwrap();
     assert_eq!(first["token"], "tok_welfare_1234567890");
+    assert_eq!(first["user_agent"], nio_mated::login::LOGIN_USER_AGENT);
     let page = first["page"].as_str().unwrap();
     assert!(page.ends_with("/lottery_page?drawing_task_id=plan-1&is_nav_show=false&wv=lg"));
     assert!(second["page"].as_str().unwrap().contains("plan-2"));

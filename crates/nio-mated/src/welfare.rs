@@ -2076,7 +2076,7 @@ pub async fn receive_mystery_box_prize<T: Transport>(
 }
 
 /// The credential the activity page expects in its cookie, so it does not redirect to a login.
-fn access_token(job: &WelfareJob) -> Option<String> {
+pub(crate) fn access_token(job: &WelfareJob) -> Option<String> {
     let session = job.session.lock().ok().and_then(|cell| cell.clone());
     session
         .or_else(|| job.login.clone())
@@ -2146,29 +2146,58 @@ async fn blackbox_for(job: &WelfareJob, plan_id: &str, attempt: i64) -> Result<S
 }
 
 /// The fingerprint that goes with a page. The desktop app opens the page for it, with the login if
-/// there is a `token`.
+/// there is a `token`. When the desktop WebView fails or times out, falls back to the pure-Rust
+/// generator on this install's device profile.
 pub(crate) async fn page_blackbox(
     job: &WelfareJob,
     page: &str,
     token: Option<String>,
 ) -> Result<String, String> {
+    page_blackbox_with(job, page, token, |data_dir, page| async move {
+        crate::blackbox::fetch_mystery_box_blackbox(&data_dir, &page)
+            .await
+            .map_err(|err| format!("盲盒指纹生成失败：{err}"))
+    })
+    .await
+}
+
+async fn page_blackbox_with<F, Fut>(
+    job: &WelfareJob,
+    page: &str,
+    token: Option<String>,
+    pure: F,
+) -> Result<String, String>
+where
+    F: FnOnce(PathBuf, String) -> Fut,
+    Fut: std::future::Future<Output = Result<String, String>>,
+{
+    if let Some(manual) = env_trim(&job.env, "NIO_MYSTERY_BOX_BLACKBOX").filter(|v| !v.is_empty()) {
+        return Ok(manual.to_string());
+    }
     if let Some(socket) = env_trim(&job.env, "NIO_DESKTOP_FINGERPRINT_SOCKET") {
         let request = json!({
             "page": page,
             "token": token,
+            "user_agent": crate::login::LOGIN_USER_AGENT,
         });
-        return tokio::time::timeout(
+        let desktop = tokio::time::timeout(
             Duration::from_secs(90),
             ask_desktop(Path::new(socket), &request),
         )
         .await
         .unwrap_or_else(|_| Err("盲盒指纹生成超时".to_string()));
+        match desktop {
+            Ok(blackbox) => return Ok(blackbox),
+            Err(desktop_err) => {
+                return pure(job.data_dir.clone(), page.to_string())
+                    .await
+                    .map_err(|pure_err| format!("桌面指纹失败（{desktop_err}）；{pure_err}"));
+            }
+        }
     }
     // 没有桌面端 WebView 时（Docker/无头环境）用本安装的设备画像在 Rust 内现算，
     // 不依赖浏览器，也不复用别人的设备模板。
-    crate::blackbox::fetch_mystery_box_blackbox(&job.data_dir, page)
-        .await
-        .map_err(|err| format!("盲盒指纹生成失败：{err}"))
+    pure(job.data_dir.clone(), page.to_string()).await
 }
 
 pub async fn open_mystery_box_plan<T: Transport>(
@@ -3508,4 +3537,103 @@ pub async fn trigger_welfare(job: WelfareJob) -> FlightResult {
     }
     flags.welfare.store(false, Ordering::SeqCst);
     run_welfare_once(job).await
+}
+
+#[cfg(test)]
+mod page_blackbox_tests {
+    use super::*;
+
+    fn test_job(env: BTreeMap<String, String>, data_dir: PathBuf) -> WelfareJob {
+        WelfareJob::new(
+            data_dir.clone(),
+            data_dir,
+            PathBuf::from("/tmp"),
+            env,
+            None,
+            1_700_000_000_000,
+        )
+    }
+
+    #[tokio::test]
+    async fn manual_override_wins_for_any_page() {
+        let env = BTreeMap::from([(
+            "NIO_MYSTERY_BOX_BLACKBOX".to_string(),
+            "manual-box".to_string(),
+        )]);
+        let job = test_job(env, PathBuf::from("/tmp/nio-pb-manual"));
+        let got = page_blackbox_with(&job, "https://app.onvo.cn/x", None, |_, _| async {
+            Err("pure should not run".to_string())
+        })
+        .await
+        .unwrap();
+        assert_eq!(got, "manual-box");
+    }
+
+    #[tokio::test]
+    async fn desktop_socket_failure_falls_back_to_pure() {
+        let missing =
+            std::env::temp_dir().join(format!("nio-missing-sock-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&missing);
+        let env = BTreeMap::from([(
+            "NIO_DESKTOP_FINGERPRINT_SOCKET".to_string(),
+            missing.to_string_lossy().to_string(),
+        )]);
+        let job = test_job(env, PathBuf::from("/tmp/nio-pb-fallback"));
+        let page = "https://app.onvo.cn/personalized_marketing/module_10014/hundred-day-marketing";
+        let got = page_blackbox_with(&job, page, Some("tok".into()), |_, seen_page| async move {
+            assert_eq!(seen_page, page);
+            Ok("pure-onvo-box".to_string())
+        })
+        .await
+        .unwrap();
+        assert_eq!(got, "pure-onvo-box");
+
+        // When both fail, the error names both reasons.
+        let err = page_blackbox_with(&job, page, None, |_, _| async {
+            Err("盲盒指纹生成失败：模拟同盾失败".to_string())
+        })
+        .await
+        .unwrap_err();
+        assert!(
+            err.contains("桌面指纹失败") && err.contains("模拟同盾失败"),
+            "{err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn desktop_request_carries_user_agent_and_token() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let sock = std::env::temp_dir().join(format!("nio-pb-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&sock);
+        let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (reader, mut writer) = stream.into_split();
+            let mut line = String::new();
+            BufReader::new(reader).read_line(&mut line).await.unwrap();
+            writer
+                .write_all(b"{\"blackbox\":\"desktop-box\"}\n")
+                .await
+                .unwrap();
+            serde_json::from_str::<Value>(&line).unwrap()
+        });
+        let env = BTreeMap::from([(
+            "NIO_DESKTOP_FINGERPRINT_SOCKET".to_string(),
+            sock.to_string_lossy().to_string(),
+        )]);
+        let job = test_job(env, PathBuf::from("/tmp/nio-pb-ua"));
+        let got = page_blackbox_with(
+            &job,
+            "https://app.onvo.cn/personalized_marketing/module_10014/hundred-day-marketing",
+            Some("onvo-token".into()),
+            |_, _| async { Err("pure should not run".to_string()) },
+        )
+        .await
+        .unwrap();
+        let request = server.await.unwrap();
+        assert_eq!(got, "desktop-box");
+        assert_eq!(request["token"], "onvo-token");
+        assert_eq!(request["user_agent"], crate::login::LOGIN_USER_AGENT);
+        let _ = std::fs::remove_file(sock);
+    }
 }
