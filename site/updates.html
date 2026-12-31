@@ -14,6 +14,8 @@
 .log > li:first-child { padding-top: 0; border-top: 0; }
 .log > li { display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: 8px 32px; padding-block: 22px; border-top: 1px solid var(--line); list-style: none; }
 .log h3 small { display: block; color: var(--muted); font: 400 14px/1.6 var(--text); }
+.log h3 + a { font-size: 14px; }
+.doc-head p a { overflow-wrap: anywhere; }
 .log ul { padding-left: 1.1em; max-width: 46em; }
 .log ul li { padding-block: 3px; }
 .log ul li::marker { color: var(--accent); }
@@ -34,13 +36,13 @@
     <a href="updates.html" aria-current="page">更新</a>
     <a href="faq.html">常见问题</a>
     <a href="docs.html">文档</a>
-    <a class="out" href="https://github.com/icekale/nio-mate">GitHub</a>
+    <a class="out" href="https://github.com/icekale/nio-mate" aria-label="GitHub 上的源代码"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
   </nav>
   <div class="doc-head">
     <div>
       <p class="crumb"><a href="index.html">首页</a> / 更新</p>
       <h1>最近更新</h1>
-      <p>有新版本时应用会提醒，不会自动安装。怎么更新，见<a href="install.html#update">更新和备份</a>。</p>
+      <p>有新版本时应用会提醒，不会自动安装。怎么更新，见<a href="install.html#update">更新和备份</a>。<br>全部版本和安装包：<a href="https://github.com/icekale/nio-mate/releases">github.com/icekale/nio-mate/releases</a></p>
     </div>
     <div class="pick" role="group" aria-label="选择配色"><button type="button" data-pick="nio" aria-pressed="true">蔚来</button><button type="button" data-pick="onvo" aria-pressed="false">乐道</button><button type="button" data-pick="firefly" aria-pressed="false">萤火虫</button></div>
   </div>
@@ -49,14 +51,14 @@
 <main class="page">
 <section><div class="wrap">
   <ol class="log">
-    <li><h3>v2.9.1<small>2026 年 12 月 31 日</small></h3><ul><li>自动识别用权益、加电补贴或优惠券抵掉的换电，花费按实付算</li><li>行程和补能的列表在自己的框里滚动，页面不再越拉越长</li><li>登录乐道账号后能看到福利任务，只读取，不会替你领</li></ul></li>
-    <li><h3>v2.9.0<small>2026 年 12 月 31 日</small></h3><ul><li>行程里能看哪一段用了 NOP+，以及 NOP+ 省不省电</li><li>免费换电还剩几次，哪天到期</li><li>停太久、低压电瓶电量低、保险快到期时提醒</li><li>乐道尝试读取更多车况、官方行程、换电订单和电池租金，还没有实车确认</li></ul></li>
-    <li><h3>v2.8.1<small>2026 年 12 月 30 日</small></h3><ul><li>修复乐道登录后读不到车辆列表和车况</li><li>停车约 15 分钟后就能看到功率和海拔曲线</li><li>以前的气温更早补上</li></ul></li>
-    <li><h3>v2.8.0<small>2026 年 12 月 30 日</small></h3><ul><li>蔚来、乐道和萤火虫的几个账号可以一起登录</li><li>给家人单独的密码，分别设置能看什么</li><li>以前约三年的行程补回路线、起点和终点</li><li>安卓应用提供安装包，有提醒和桌面小组件</li><li>乐道和萤火虫配色，每年的用车回顾</li></ul></li>
-    <li><h3>v2.7.7<small>2026 年 12 月 30 日</small></h3><ul><li>修复签到页有 6 个开关保存不上，更新后要把需要的重新打开</li></ul></li>
-    <li><h3>v2.7.6<small>2026 年 12 月 30 日</small></h3><ul><li>电池租金自动从蔚来账单读取</li><li>看得到电池每个月满电能存几度</li><li>看得到停着时每天掉多少电</li></ul></li>
-    <li><h3>v2.7.5<small>2026 年 12 月 30 日</small></h3><ul><li>第一次登录后，以前的记录一次导入完</li><li>换电站现在有几块可用电池</li><li>车辆报警提醒，四个轮胎的胎压曲线</li></ul></li>
-    <li><h3>v2.7.3<small>2026 年 12 月 29 日</small></h3><ul><li>Home Assistant 能看到每扇门窗、充电和各种模式</li><li>补回安装以前的行程</li><li>含停车耗电的百公里电耗</li></ul></li>
+    <li><div><h3>v2.9.1<small>2026 年 12 月 31 日</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.9.1">GitHub 发布页</a></div><ul><li>自动识别用权益、加电补贴或优惠券抵掉的换电，花费按实付算</li><li>行程和补能的列表在自己的框里滚动，页面不再越拉越长</li><li>登录乐道账号后能看到福利任务，只读取，不会替你领</li></ul></li>
+    <li><div><h3>v2.9.0<small>2026 年 12 月 31 日</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.9.0">GitHub 发布页</a></div><ul><li>行程里能看哪一段用了 NOP+，以及 NOP+ 省不省电</li><li>免费换电还剩几次，哪天到期</li><li>停太久、低压电瓶电量低、保险快到期时提醒</li><li>乐道尝试读取更多车况、官方行程、换电订单和电池租金，还没有实车确认</li></ul></li>
+    <li><div><h3>v2.8.1<small>2026 年 12 月 30 日</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.8.1">GitHub 发布页</a></div><ul><li>修复乐道登录后读不到车辆列表和车况</li><li>停车约 15 分钟后就能看到功率和海拔曲线</li><li>以前的气温更早补上</li></ul></li>
+    <li><div><h3>v2.8.0<small>2026 年 12 月 30 日</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.8.0">GitHub 发布页</a></div><ul><li>蔚来、乐道和萤火虫的几个账号可以一起登录</li><li>给家人单独的密码，分别设置能看什么</li><li>以前约三年的行程补回路线、起点和终点</li><li>安卓应用提供安装包，有提醒和桌面小组件</li><li>乐道和萤火虫配色，每年的用车回顾</li></ul></li>
+    <li><div><h3>v2.7.7<small>2026 年 12 月 30 日</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.7.7">GitHub 发布页</a></div><ul><li>修复签到页有 6 个开关保存不上，更新后要把需要的重新打开</li></ul></li>
+    <li><div><h3>v2.7.6<small>2026 年 12 月 30 日</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.7.6">GitHub 发布页</a></div><ul><li>电池租金自动从蔚来账单读取</li><li>看得到电池每个月满电能存几度</li><li>看得到停着时每天掉多少电</li></ul></li>
+    <li><div><h3>v2.7.5<small>2026 年 12 月 30 日</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.7.5">GitHub 发布页</a></div><ul><li>第一次登录后，以前的记录一次导入完</li><li>换电站现在有几块可用电池</li><li>车辆报警提醒，四个轮胎的胎压曲线</li></ul></li>
+    <li><div><h3>v2.7.3<small>2026 年 12 月 29 日</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.7.3">GitHub 发布页</a></div><ul><li>Home Assistant 能看到每扇门窗、充电和各种模式</li><li>补回安装以前的行程</li><li>含停车耗电的百公里电耗</li></ul></li>
   </ol>
   <p class="more-link"><a class="btn line" href="https://github.com/icekale/nio-mate/releases">查看全部版本</a></p>
 </div></section>

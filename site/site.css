@@ -54,6 +54,10 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .top .brand circle { fill: var(--hero-dot); }
 .nav a:not(.brand) { color: inherit; font-size: 15px; white-space: nowrap; text-decoration: none; padding-block: 8px; }
 .nav a:not(.brand):hover { text-decoration: underline; }
+/* GitHub 只放图标，四周留白让手指好点，图标本身仍和右边对齐 */
+.nav a.out { display: flex; margin-inline: -12px; padding: 11px 12px; color: var(--hero-muted); transition: color .2s; }
+.nav a.out:hover { color: var(--hero-ink); }
+.out svg { width: 19px; height: 19px; fill: currentColor; }
 .nav a[aria-current] { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 7px; }
 .pick { display: flex; gap: 4px; padding: 4px; border-radius: 99px; background: var(--tint); }
 .pick button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 99px; background: none; color: var(--ink); font: 600 15px var(--text); cursor: pointer; }
@@ -190,7 +194,7 @@ footer .legal { grid-column: 1 / -1; padding: 20px min(18%, 220px) 0 0; border-t
 @media (max-width: 760px) {
   .nav { flex-wrap: wrap; justify-content: space-between; gap: 0 10px; padding-block: 12px; }
   .nav a:not(.brand) { padding-block: 11px; font-size: 14px; }
-  .nav .out { order: 1; }
+  .nav a.out { order: 1; padding-block: 13px; }
   .nav::after { content: ""; order: 2; flex-basis: 100%; }
   .nav a:not(.brand, .out) { order: 3; }
 }

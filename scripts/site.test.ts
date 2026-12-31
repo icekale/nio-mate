@@ -48,6 +48,12 @@ test("以前发出去的主页链接转到现在的页面", () => {
   for (const id of ["", "#film", "#private", "#onvo", "#firefly"]) assert.equal(open(id), "");
 });
 
+test("更新页每个版本都链接到自己的发布页", () => {
+  const versions = [...pages.get("updates.html")!.matchAll(/<h3>(v[\d.]+)<small>.*?<\/h3>(.*?)<ul>/g)];
+  assert.ok(versions.length > 5);
+  for (const [, version, link] of versions) assert.ok(link.includes(`href="https://github.com/icekale/nio-mate/releases/tag/${version}"`), version);
+});
+
 test("宣传片点了才下载，可以边下边播", () => {
   const page = pages.get("index.html")!;
   const [, ...films] = page.match(/<a class="film" href="([^"]+)" data-film data-tall="([^"]+)"><picture>.*? loading="lazy"/)!;

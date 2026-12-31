@@ -33,7 +33,7 @@
 
 ## 发布新版本时
 
-在 `updates.html` 最上面加一条，乐道和萤火虫的进展有变化时改 `cars.html`。菜单名和 `NIO_BRAND` 的说明改了的话，`docs.html`、`install.html`、`guide.html`、`faq.html` 和 `ai.html` 也要改，功能说明的「下一版会有的」移到对应功能里。合并后手动运行「发布主页」。
+在 `updates.html` 最上面加一条，链接到这一版的发布页，乐道和萤火虫的进展有变化时改 `cars.html`。菜单名和 `NIO_BRAND` 的说明改了的话，`docs.html`、`install.html`、`guide.html`、`faq.html` 和 `ai.html` 也要改，功能说明的「下一版会有的」移到对应功能里。合并后手动运行「发布主页」。
 
 ## 标题字体
 
