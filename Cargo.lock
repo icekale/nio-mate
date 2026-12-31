@@ -2446,6 +2446,7 @@ name = "nio-mate-desktop"
 version = "2.9.1"
 dependencies = [
  "nio-auth",
+ "nio-mated",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",

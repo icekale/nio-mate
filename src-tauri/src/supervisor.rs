@@ -1,4 +1,5 @@
-//! Supervises `nio-mated`, the local backend of the desktop shell.
+//! Supervises `nio-mated`, the local backend of the desktop shell. It is part of the same program and
+//! runs as a process of its own, so that neither takes the other down.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -11,6 +12,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub const PREFERRED_PORT: u16 = 17659;
+/// Started with this argument, the app is `nio-mated` instead.
+pub const SERVE: &str = "--serve";
 
 pub struct Supervisor {
     pub port: u16,
@@ -46,8 +49,7 @@ fn current_exe_ancestors() -> Vec<PathBuf> {
     out
 }
 
-/// Resource directory layout in a bundled `.app`:
-/// `Contents/Resources/app/web`, `Contents/Resources/bin/nio-mated`.
+/// A bundled `.app` has the pages in `Contents/Resources/app/web`.
 fn bundled_resources() -> Option<PathBuf> {
     if let Ok(raw) = std::env::var("NIO_DESKTOP_RESOURCES") {
         let path = PathBuf::from(raw);
@@ -57,9 +59,7 @@ fn bundled_resources() -> Option<PathBuf> {
     }
     for ancestor in current_exe_ancestors() {
         let resources = ancestor.join("Resources");
-        if resources.join("app/web/index.html").is_file()
-            || resources.join("bin/nio-mated").is_file()
-        {
+        if resources.join("app/web/index.html").is_file() {
             return Some(resources);
         }
     }
@@ -102,21 +102,7 @@ fn resolve_mated_bin() -> Result<PathBuf, String> {
             return Ok(path);
         }
     }
-    if let Some(resources) = bundled_resources() {
-        let path = resources.join("bin/nio-mated");
-        if path.is_file() {
-            return Ok(path);
-        }
-    }
-    if let Some(repo) = repo_root() {
-        for profile in ["debug", "release"] {
-            let path = repo.join("target").join(profile).join("nio-mated");
-            if path.is_file() {
-                return Ok(path);
-            }
-        }
-    }
-    Err("找不到 nio-mated 可执行文件，请先运行 cargo build -p nio-mated".into())
+    std::env::current_exe().map_err(|e| format!("无法确定应用路径：{e}"))
 }
 
 fn pipe_logs<R: Read + Send + 'static>(reader: R, label: &'static str) {
@@ -177,6 +163,7 @@ impl Supervisor {
 
     fn spawn(&self) -> Result<Child, String> {
         let mut child = Command::new(&self.mated_bin)
+            .arg(SERVE)
             .env("NIO_PORT", self.port.to_string())
             .env("NIO_BIND_HOST", "127.0.0.1")
             .env("NIO_DATA_DIR", &self.data_dir)

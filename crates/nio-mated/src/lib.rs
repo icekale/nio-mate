@@ -222,6 +222,16 @@ async fn app_gone(app: u32) {
     }
 }
 
+/// The whole program. The Docker image runs it as `nio-mated`; the Mac app starts itself a second
+/// time for it, so that both share one file.
+#[tokio::main]
+pub async fn serve() {
+    if let Err(err) = run(DaemonConfig::from_env()).await {
+        eprintln!("[nio-mated] {err}");
+        std::process::exit(1);
+    }
+}
+
 pub async fn run(config: DaemonConfig) -> Result<(), String> {
     let started_by = std::os::unix::process::parent_id();
     keep_files_private(&config.data_dir);

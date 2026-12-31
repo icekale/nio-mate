@@ -14,20 +14,17 @@ const appResources = path.join(resources, "app");
 const version = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
 
 const mainBin = path.join(root, "target", "release", "nio-mate-desktop");
-const matedBin = path.join(root, "target", "release", "nio-mated");
-if (!fs.existsSync(mainBin) || !fs.existsSync(matedBin)) {
-  console.error("缺少 release 二进制：请先运行 cargo build --release -p nio-mated -p nio-mate-desktop");
+if (!fs.existsSync(mainBin)) {
+  console.error("缺少 release 二进制：请先运行 cargo build --release -p nio-mate-desktop");
   process.exit(1);
 }
 
 fs.rmSync(appDir, { recursive: true, force: true });
 fs.mkdirSync(macos, { recursive: true });
-fs.mkdirSync(path.join(resources, "bin"), { recursive: true });
+fs.mkdirSync(resources, { recursive: true });
 
 fs.copyFileSync(mainBin, path.join(macos, appName));
 fs.chmodSync(path.join(macos, appName), 0o755);
-fs.copyFileSync(matedBin, path.join(resources, "bin", "nio-mated"));
-fs.chmodSync(path.join(resources, "bin", "nio-mated"), 0o755);
 
 // Stage the web assets built by scripts/build-tauri.mjs.
 execFileSync(process.execPath, [path.join(root, "scripts", "build-tauri.mjs")], { stdio: "inherit" });

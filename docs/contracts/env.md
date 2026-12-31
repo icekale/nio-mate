@@ -167,7 +167,7 @@
 | `NIO_DESKTOP_SMOKE` | 否 | — | 桌面端冒烟测试开关。 | src-tauri/src/commands.rs<br>src-tauri/src/main.rs |
 | `NIO_DESKTOP_SMOKE_REFRESH` | 否 | — | 桌面端冒烟测试时额外触发一次刷新。 | src-tauri/src/main.rs |
 | `NIO_LEGACY_USER_DATA` | 否 | — | 覆盖旧版数据目录位置，用于迁移测试。 | src-tauri/src/migration.rs |
-| `NIO_MATED_BIN` | 否 | — | 覆盖桌面端启动的 nio-mated 路径。 | src-tauri/src/supervisor.rs |
+| `NIO_MATED_BIN` | 否 | — | 覆盖桌面端启动的后台服务，默认是应用自己。 | src-tauri/src/supervisor.rs |
 | `NIO_STOCK_WATCH_API_URL` | 否 | — | 覆盖库存接口地址，用于测试。 | crates/nio-mated/src/stock_watch.rs |
 | `NIO_WELFARE_GATEWAY_ORIGIN` | 否 | — | 覆盖福利网关地址，用于测试。 | crates/nio-mated/src/welfare.rs |
 | `NIO_DESKTOP_FINGERPRINT_SOCKET` | 否 | — | 仅桌面壳设置：nio-mated 通过该套接字请求盲盒指纹。 | crates/nio-mated/src/welfare.rs<br>src-tauri/src/supervisor.rs |
