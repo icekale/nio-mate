@@ -3,6 +3,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { CircleMarker, MapContainer, Popup, TileLayer, useMapEvents } from "react-leaflet";
 import { clock, lookingBack } from "../../apps/web/access.js";
+import { energySourceLabel } from "../../apps/web/modules/core.js";
 import { getJson } from "../lib/battery";
 import { gcj02ToWgs84 } from "../lib/gcj02";
 import { localFetch } from "../lib/local-api";
@@ -29,10 +30,17 @@ const dayName = (at: number) => {
 function SwapFacts({ swap, chargePrice }: { swap: Swap; chargePrice?: number | null }) {
   const bill = swapBill(swap, chargePrice);
   if (!bill) return null;
-  const { before, after } = swap.reading!;
-  return <p className="stat-note">{[`${number(before.soc)}% → ${number(after.soc)}%`, `补了 ${number(bill.kwh)} 度`,
-    ...(bill.perKwh === null ? [] : [`每度 ${price(bill.perKwh)}`]),
-    ...(bill.extra === null ? [] : [`比充电${bill.extra < 0 ? "少" : "多"}花 ${money(Math.abs(bill.extra))}`])].join(" · ")}</p>;
+  const facts: string[] = [];
+  if (swap.reading) {
+    const { before, after } = swap.reading;
+    facts.push(`${number(before.soc)}% → ${number(after.soc)}%`);
+  }
+  const change = bill.kwh === 0 ? "电量没变" : `${bill.kwh < 0 ? "少了" : "补了"} ${number(Math.abs(bill.kwh), 2)} 度`;
+  const source = energySourceLabel(swap);
+  facts.push(source ? `${change}（${source}）` : change);
+  if (bill.perKwh != null && bill.perKwh > 0) facts.push(`每度 ${price(bill.perKwh)}`);
+  if (bill.extra != null) facts.push(`比充电${bill.extra < 0 ? "少" : "多"}花 ${money(Math.abs(bill.extra))}`);
+  return <p className="stat-note">{facts.join(" · ")}</p>;
 }
 
 function StationsMap({ stations }: { stations: LocatedStation[] }) {
@@ -202,7 +210,7 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
 
     <section className="stat-chart">
       <h2>换电时间线</h2>
-      {bills && <p className="stat-note">电量取自蔚来记录的前后两段行程，更早的行程蔚来已经没有。费用只算现金，免费的几次不算每度的价钱{chargePrice == null ? "" : `；充电按你设的电价每度 ${price(chargePrice)}，没有算充电损耗`}。</p>}
+      {bills && <p className="stat-note">新增电量优先取换电订单，缺失时依次用行程记录和车况估算。均价只计电量增加且费用已知的换电，免费按 ¥0 计。{chargePrice == null ? "" : `充电按你设的电价每度 ${price(chargePrice)}，没有算充电损耗。`}</p>}
       <ol className="swap-log">
         {(allSwaps ? log : log.slice(0, SHOWN)).map(swap => <li key={swap.startAt}>
           <time dateTime={new Date(swap.startAt).toISOString()}>{dayName(swap.startAt)}</time>

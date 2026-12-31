@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::{Result, Store};
 
-fn order_no_text(value: &Value) -> Option<String> {
+pub(crate) fn order_no_text(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),
         Value::Number(number) => Some(number.to_string()),

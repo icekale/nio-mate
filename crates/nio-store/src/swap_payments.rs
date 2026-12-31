@@ -1,15 +1,16 @@
-//! What each swap really cost. The order list only carries the full price, and of the benefits it
-//! marks the ones away from home; the page of an order shows what was paid and with which benefit.
+//! The added kWh and actual payment are on the same order page. The list only carries the full
+//! price, and of the benefits it marks the ones away from home.
 
 use std::collections::BTreeMap;
 
 use nio_core::{EnergyKind, EnergySessionRecord, DAY_MS, DEFAULT_VEHICLE};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::energy::{is_eligible_swap_order, order_vehicle, parse_order_cost};
-use crate::{Result, Store};
+use crate::orders::order_no_text;
+use crate::{Result, Store, StoreError};
 
 pub(crate) const DOCUMENT: &str = "swap_payments";
 /// An order that shows no payment is asked for again after this long, this many times.
@@ -29,11 +30,30 @@ pub struct SwapPayment {
     pub benefit: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+enum OrderEnergy {
+    /// Earlier versions read only the payment, even if they exhausted their retries.
+    #[default]
+    Unread,
+    /// NIO refused the request or returned an error page. Observe the usual retry delay.
+    Retry,
+    /// A readable order can omit the figure, or report zero or a net loss.
+    Read(Option<f64>),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct PaymentLookup {
-    pub(crate) payment: Option<SwapPayment>,
+    payment: Option<SwapPayment>,
+    #[serde(default)]
+    energy: OrderEnergy,
     tries: u32,
     at: i64,
+}
+
+pub struct WantedSwap {
+    pub number: String,
+    /// Only ask for a payment when the list does not already settle it.
+    pub read_payment: bool,
 }
 
 /// Of a swap that cost less than its full price.
@@ -61,7 +81,17 @@ pub struct PricedSession {
 pub(crate) type SwapPayments = BTreeMap<String, PaymentLookup>;
 
 fn payment<'a>(payments: &'a SwapPayments, order: &Value) -> Option<&'a SwapPayment> {
-    payments.get(order["orderNo"].as_str()?)?.payment.as_ref()
+    payments
+        .get(&order_no_text(&order["orderNo"])?)?
+        .payment
+        .as_ref()
+}
+
+pub(crate) fn order_energy(payments: &SwapPayments, number: Option<&str>) -> Option<f64> {
+    match payments.get(number?)?.energy {
+        OrderEnergy::Read(kwh) => kwh,
+        _ => None,
+    }
 }
 
 /// The list marks these itself: it names the full price, but NIO charged nothing.
@@ -101,34 +131,47 @@ impl Store {
             .unwrap_or_default())
     }
 
-    /// The orders that are worth asking about: finished swaps with a price that the list does not
-    /// mark. Newest first.
-    fn priced_swaps(&self, profile: &str) -> Result<Vec<String>> {
+    /// All finished swaps, including free swaps and those of former cars. Newest first.
+    fn swap_orders(&self, profile: &str) -> Result<Vec<WantedSwap>> {
         let orders = self.load_profile_orders(profile)?;
-        let numbers = orders.iter().filter_map(|order| {
-            let priced = parse_order_cost(order).is_some_and(|price| price > 0.0);
-            let asked = priced && is_eligible_swap_order(order) && !marked_free(order);
-            order["orderNo"].as_str().filter(|_| asked)
+        let swaps = orders.iter().filter_map(|order| {
+            let number = order_no_text(&order["orderNo"])?;
+            if !is_eligible_swap_order(order)
+                || number.is_empty()
+                || !number.bytes().all(|b| b.is_ascii_digit())
+            {
+                return None;
+            }
+            let read_payment =
+                !marked_free(order) && parse_order_cost(order).is_some_and(|price| price > 0.0);
+            Some(WantedSwap {
+                number,
+                read_payment,
+            })
         });
-        Ok(numbers
-            .filter(|number| number.bytes().all(|b| b.is_ascii_digit()))
-            .map(str::to_string)
-            .collect())
+        Ok(swaps.collect())
     }
 
-    /// Those of which it is not known what was paid, unless they were asked about lately.
-    pub fn unread_payments(&self, profile: &str, now: i64) -> Result<Vec<String>> {
+    /// A successful lookup settles the kWh even when the payment still needs another try.
+    pub fn unread_swap_details(&self, profile: &str, now: i64) -> Result<Vec<WantedSwap>> {
         let saved = self.swap_payments(profile)?;
-        let mut orders = self.priced_swaps(profile)?;
-        orders.retain(|number| {
-            saved.get(number).is_none_or(|lookup| {
-                let pause = match lookup.tries {
-                    0 => AFTER_ERROR_MS,
-                    _ => LOOK_AGAIN_MS,
-                };
-                let again = lookup.tries < MAX_TRIES && now - lookup.at >= pause;
-                lookup.payment.is_none() && again
-            })
+        let mut orders = self.swap_orders(profile)?;
+        orders.retain_mut(|order| {
+            let Some(lookup) = saved.get(&order.number) else {
+                return true;
+            };
+            order.read_payment &= lookup.payment.is_none();
+            if lookup.energy == OrderEnergy::Unread {
+                return true;
+            }
+            let pause = if lookup.tries == 0 {
+                AFTER_ERROR_MS
+            } else {
+                LOOK_AGAIN_MS
+            };
+            (order.read_payment || lookup.energy == OrderEnergy::Retry)
+                && lookup.tries < MAX_TRIES
+                && now - lookup.at >= pause
         });
         Ok(orders)
     }
@@ -136,8 +179,13 @@ impl Store {
     /// Whether NIO has not answered about some yet, for an account where it is asked.
     pub fn payments_missing(&self, profile: &str) -> Result<bool> {
         let saved = self.swap_payments(profile)?;
-        let unanswered = |number: &String| saved.get(number).is_none_or(|lookup| lookup.tries == 0);
-        Ok(!saved.is_empty() && self.priced_swaps(profile)?.iter().any(unanswered))
+        let unanswered = |order: &WantedSwap| {
+            order.read_payment
+                && saved
+                    .get(&order.number)
+                    .is_none_or(|lookup| lookup.payment.is_none() && lookup.tries == 0)
+        };
+        Ok(!saved.is_empty() && self.swap_orders(profile)?.iter().any(unanswered))
     }
 
     /// `None` when NIO shows no payment for the order. The costs follow with the next
@@ -149,34 +197,70 @@ impl Store {
         payment: Option<SwapPayment>,
         now: i64,
     ) -> Result<()> {
-        let saved = self.swap_payments(profile)?;
-        let tries = saved.get(order_no).map_or(0, |lookup| lookup.tries) + 1;
-        self.save_lookup(profile, order_no, (payment, tries), now)
+        let energy = if payment.is_some() {
+            OrderEnergy::Unread
+        } else {
+            OrderEnergy::Retry
+        };
+        self.save_lookup(profile, order_no, payment, energy, true, now)
+    }
+
+    /// NIO returned the order. The payment and the kWh can each be absent independently.
+    pub fn save_swap_detail(
+        &self,
+        profile: &str,
+        order_no: &str,
+        payment: Option<SwapPayment>,
+        energy_kwh: Option<f64>,
+        now: i64,
+    ) -> Result<()> {
+        self.save_lookup(
+            profile,
+            order_no,
+            payment,
+            OrderEnergy::Read(energy_kwh),
+            true,
+            now,
+        )
     }
 
     /// There was only an error page: that is no answer.
     pub fn save_payment_failed(&self, profile: &str, order_no: &str, now: i64) -> Result<()> {
-        let saved = self.swap_payments(profile)?;
-        let tries = saved.get(order_no).map_or(0, |lookup| lookup.tries);
-        self.save_lookup(profile, order_no, (None, tries), now)
+        self.save_lookup(profile, order_no, None, OrderEnergy::Retry, false, now)
     }
 
     fn save_lookup(
         &self,
         profile: &str,
         order_no: &str,
-        (payment, tries): (Option<SwapPayment>, u32),
+        payment: Option<SwapPayment>,
+        energy: OrderEnergy,
+        answered: bool,
         now: i64,
     ) -> Result<()> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let mut saved = self.swap_payments(profile)?;
-        let lookup = PaymentLookup {
-            payment,
-            tries,
-            at: now,
-        };
-        saved.insert(order_no.to_string(), lookup);
-        let value = serde_json::to_value(&saved).unwrap_or_default();
-        self.write_document(profile, DEFAULT_VEHICLE, DOCUMENT, Some(&value), now)
+        let lookup = saved.entry(order_no.to_string()).or_default();
+        // A failed backfill needs its own retry window. A successful one doesn't restart
+        // payment retries for an old order that had already used them all.
+        if lookup.energy == OrderEnergy::Unread && energy == OrderEnergy::Retry {
+            lookup.tries = 0;
+        }
+        lookup.tries = lookup.tries.saturating_add(u32::from(answered));
+        lookup.at = now;
+        if payment.is_some() {
+            lookup.payment = payment;
+        }
+        if !matches!(lookup.energy, OrderEnergy::Read(_))
+            || matches!(energy, OrderEnergy::Read(Some(_)))
+        {
+            lookup.energy = energy;
+        }
+        let value =
+            serde_json::to_value(&saved).map_err(|err| StoreError::Invalid(err.to_string()))?;
+        self.write_document(profile, DEFAULT_VEHICLE, DOCUMENT, Some(&value), now)?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Adds to the orders of the list what was paid when that was less than the price.

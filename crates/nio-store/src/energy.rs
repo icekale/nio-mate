@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::earlier_charges::MIN_GAIN;
-use crate::swap_payments::{swap_cost, SwapPayments};
+use crate::swap_payments::{order_energy, swap_cost, SwapPayments};
 use crate::swap_readings::SwapReading;
 use crate::{Result, Store, StoreError};
 
@@ -626,7 +626,11 @@ fn add_to_bucket(bucket: &mut EnergySummaryBucket, session: &EnergySessionRecord
     } else {
         bucket.swap_count += 1;
     }
-    if let Some(energy) = session.energy_kwh {
+    // A swap can return a less charged battery. Keep the signed figure on the record only.
+    if let Some(energy) = session
+        .energy_kwh
+        .filter(|kwh| session.kind == EnergyKind::Charge || *kwh > 0.0)
+    {
         bucket.energy_kwh += energy;
         if session.kind == EnergyKind::Charge {
             bucket.charge_energy_kwh += energy;
@@ -2515,24 +2519,60 @@ impl Store {
         }
         let readings = self.swap_batteries(profile, vehicle_id, starts, local)?;
         let capacity = self.read_capacity(profile, vehicle_id)?;
+        let payments = self.swap_payments(profile)?;
         for row in sessions
             .iter_mut()
             .filter(|row| row.kind == EnergyKind::Swap)
         {
-            let has_finish = order_row_has_finish(row);
-            if let Some(reading) = readings.get(&row.start_at) {
-                row.start_soc = Some(reading.before.soc);
-                row.end_soc = Some(reading.after.soc);
-                row.energy_kwh = Some(reading.gained_kwh());
-                row.energy_source = EnergySource::Trips;
-            } else {
-                sampled_swap(&self.conn, row, &capacity)?;
-            }
-            if row.order_no.is_some() {
-                row.confidence = swap_confidence(has_finish, row.energy_kwh.is_some());
-            }
+            self.fill_swap_reading(row, readings.get(&row.start_at), &payments, &capacity)?;
         }
         Ok(())
+    }
+
+    /// Both energy history and the archive show the order's added kWh. The two actual
+    /// battery levels still come from the trips or, failing that, the car's samples.
+    pub(crate) fn fill_swap_reading(
+        &self,
+        row: &mut EnergySessionRecord,
+        reading: Option<&SwapReading>,
+        payments: &SwapPayments,
+        capacity: &Capacity,
+    ) -> Result<()> {
+        let has_finish = order_row_has_finish(row);
+        if let Some(reading) = reading {
+            row.start_soc = Some(reading.before.soc);
+            row.end_soc = Some(reading.after.soc);
+            row.energy_kwh = Some(reading.gained_kwh());
+            row.energy_source = EnergySource::Trips;
+        } else {
+            sampled_swap(&self.conn, row, capacity)?;
+        }
+        if let Some(kwh) = order_energy(payments, row.order_no.as_deref()) {
+            row.energy_kwh = Some(kwh);
+            row.energy_source = EnergySource::Order;
+        }
+        if row.order_no.is_some() {
+            row.confidence = swap_confidence(has_finish, row.energy_kwh.is_some());
+        }
+        Ok(())
+    }
+
+    /// Oldest first, with the order list entry describing any discount.
+    pub(crate) fn archived_swaps(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+    ) -> Result<Vec<(EnergySessionRecord, Option<String>)>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {SESSION_COLUMNS},
+                (SELECT json FROM orders WHERE profile = s.profile AND order_no = s.order_no) AS order_json
+             FROM energy_sessions s
+             WHERE s.profile = ?1 AND s.vehicle_id = ?2 AND s.kind = 'swap' ORDER BY s.start_at"
+        ))?;
+        let rows = stmt.query_map(params![profile, vehicle_id], |row| {
+            Ok((row_to_session(row)?, row.get("order_json")?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn get_energy_session(

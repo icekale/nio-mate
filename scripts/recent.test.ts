@@ -26,6 +26,10 @@ test("首页第二排写出最近动态、本月用车和每辆车该不该充",
   assert.deepEqual(view.latest, [["停放", "家 · 2 小时"], ["上次行程", "16 km · 耗电 3.5%"], ["上次充电", "昨天 · 14 kWh · ¥5.32"]]);
   const energy = [{ kind: "swap", startAt: now, energyKwh: 42.5, cost: 0 }];
   assert.deepEqual(recentView(session("ET7"), { ...data, energy }, now).latest[2], ["上次换电", "今天 · 42.5 kWh · ¥0"]);
+  for (const energyKwh of [0, -1.3]) {
+    const order = { ...energy[0], energyKwh, energySource: "order" };
+    assert.deepEqual(recentView(session("ET7"), { ...data, energy: [order] }, now).latest[2], ["上次换电", "今天 · " + energyKwh + " kWh · ¥0"]);
+  }
   assert.deepEqual(view.month, [["12/27 起行驶", "35 km · 4 次"], ["充电和换电", "充电 2 次"], ["补能花费", "¥16.53"]]);
   assert.equal(view.title, "我的三辆车");
   assert.deepEqual(view.cars.map(row => [row.name, row.tag, row.value].join(" ")), ["ES9 先充 40.5% · 133 km", "ET7 不急 92.5% · 470 km", "ET5T 行驶中 69% · 261 km"]);

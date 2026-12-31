@@ -1556,7 +1556,7 @@
           "startMileage": { "type": ["number", "null"] },
           "endMileage": { "type": ["number", "null"] },
           "energyKwh": { "type": ["number", "null"] },
-          "energySource": { "type": "string", "enum": ["soc_delta", "none"] },
+          "energySource": { "type": "string", "enum": ["soc_delta", "trips", "order", "none"] },
           "maxPowerW": { "type": ["number", "null"] },
           "stationName": { "type": ["string", "null"] },
           "address": { "type": ["string", "null"] },

@@ -151,6 +151,7 @@ export function swapPrice({ discount }, paid) {
 
 /** 推算的充电用 source 标明行程来源，换电由 energySource 标明电量依据。 */
 export function energySourceLabel({ source, energySource }) {
+  if (energySource === 'order') return '蔚来换电订单';
   if (source === 'trips' || energySource === 'trips') return '蔚来行程记录';
   if (energySource === 'soc_delta') return 'SOC 差值估算';
   return energySource === 'none' ? '' : energySource || '';

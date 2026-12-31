@@ -20,6 +20,9 @@ export interface Swap {
   coveredBy?: string | null;
   /** 抵扣用的是车主权益，不是优惠券或加电补贴；旧版服务器没有 */
   benefit?: boolean;
+  /** 订单的新增电量，缺失时用行程或车况。旧版服务器只有 reading */
+  energyKwh?: number | null;
+  energySource?: string;
   /** 换下和换上的电池，取自蔚来记录的前后两段行程；还没读到或蔚来已经没有时为 null */
   reading?: { before: Charge; after: Charge; odometerKm: number; /** 开到换电站的那段行程 */ arrival: { km: number; kwh: number } } | null;
 }
@@ -70,19 +73,20 @@ export interface SwapArchive {
 
 export interface SwapBill {
   kwh: number;
-  /** 不知道费用，或免费（¥0）时为 null */
+  /** 不知道费用或电量没有增加时为 null，免费时为 0 */
   perKwh: number | null;
   /** 比在设了电价的地方充同样的度数多花多少，同上 */
   extra: number | null;
 }
 
-export function swapBill({ reading, cost }: Swap, chargePrice?: number | null): SwapBill | null {
-  if (!reading) return null;
-  const kwh = reading.after.kwh - reading.before.kwh;
-  return { kwh, perKwh: cost ? cost / kwh : null, extra: cost && chargePrice != null ? cost - kwh * chargePrice : null };
+export function swapBill({ energyKwh, reading, cost }: Swap, chargePrice?: number | null): SwapBill | null {
+  const kwh = energyKwh === undefined && reading ? reading.after.kwh - reading.before.kwh : energyKwh;
+  if (kwh == null) return null;
+  if (cost == null || kwh <= 0) return { kwh, perKwh: null, extra: null };
+  return { kwh, perKwh: cost / kwh, extra: chargePrice == null ? null : cost - kwh * chargePrice };
 }
 
-/** 有度数也有费用的换电合计；一次都没有时为 null */
+/** 电量增加且费用已知的换电合计，含免费换电。一次都没有时为 null */
 export function swapBills(swaps: Swap[], chargePrice?: number | null) {
   const rows = swaps.flatMap(swap => {
     const bill = swapBill(swap, chargePrice);

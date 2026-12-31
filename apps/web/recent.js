@@ -36,8 +36,9 @@ function lastDrive(drive) {
 function lastEnergy(session, now) {
   if (!session) return ['上次补能', '还没有记录'];
   const charge = session.kind === 'charge';
+  const hasEnergy = session.energySource === 'order' ? session.energyKwh != null : session.energyKwh > 0;
   return [charge ? '上次充电' : '上次换电', join([daysAgo(session.startAt, now),
-    session.energyKwh > 0 && number(session.energyKwh) + ' kWh', session.cost != null && money(session.cost)])];
+    hasEnergy && number(session.energyKwh) + ' kWh', session.cost != null && money(session.cost)])];
 }
 
 function monthOf(stats, now) {
