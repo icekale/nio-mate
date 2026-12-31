@@ -49,6 +49,11 @@ impl Place {
                 std::fs::write(&probe, b"")
                     .map_err(|err| format!("不能写入这个目录：{}", reason(&err)))?;
                 let _ = std::fs::remove_file(probe);
+                if !crate::updates::data_mounted(path) {
+                    let message =
+                        "这个目录在容器里面，更新容器时会一起删掉。请先把 NAS 的目录挂载进来";
+                    return Err(message.to_string());
+                }
                 Ok(())
             }
             Self::Webdav { .. } => Dav::new(self)?.make_folder().await,

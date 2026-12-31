@@ -33,6 +33,7 @@
       <div class="content" id="summary">
         <h1 id="title">连接蔚来账号</h1>
         <p id="hint">使用手机号和短信验证码，或使用密码直接登录。</p>
+        <a class="data-notice" href="https://github.com/icekale/nio-mate#把记录存到容器外" target="_blank" rel="noopener" hidden>容器没有挂载 /data，删除或更新容器时，记录和登录都会丢失。请先<u>按说明设置</u>，再登录</a>
         <form id="native-login" class="login-form" novalidate>
           <div class="brand-tabs" role="radiogroup" aria-label="品牌">
             <button type="button" role="radio" data-brand="nio" aria-checked="true">蔚来</button>
@@ -115,6 +116,7 @@
         </button>
       </div>
     </div>
+    <a class="wrap data-notice" href="https://github.com/icekale/nio-mate#把记录存到容器外" target="_blank" rel="noopener" hidden>记录只存在容器里，删除或更新容器就会丢失。先不要删除容器，<u>查看怎么保存</u></a>
     <a id="update-notice" class="wrap" href="#app" hidden></a>
     <button id="stock-alert" class="wrap needs-operate" hidden></button>
     <p class="wrap" id="message" role="status" hidden></p>
