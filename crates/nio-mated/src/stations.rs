@@ -148,12 +148,14 @@ async fn station_number(transport: &impl Transport, name: &str) -> Result<Option
     Ok(number)
 }
 
-/// The batteries of one kind that fit the car.
+/// The batteries of one kind.
 #[derive(Debug, PartialEq, Serialize)]
 pub(crate) struct BatteryKind {
     /// NIO's words, such as `长续航级` and `400V 100kWh`.
     name: String,
     size: String,
+    /// Whether the car that was asked for can use them.
+    fits: bool,
     ready: i64,
     total: i64,
     /// While none is ready: how long the first one still charges, such as `约33分钟`.
@@ -163,12 +165,16 @@ pub(crate) struct BatteryKind {
 #[derive(Debug, PartialEq, Serialize)]
 pub(crate) struct StationLive {
     at: i64,
+    /// Only the batteries that fit the car.
     ready: i64,
     total: i64,
     /// Cars in the queue, and those on their way with the station as their destination.
     waiting: i64,
     coming: i64,
+    /// Those that fit the car first.
     kinds: Vec<BatteryKind>,
+    /// How many batteries are of a kind that is not known.
+    unnamed: i64,
 }
 
 const FAILED: &str = "暂时读不到这座站的电池，请稍后再试";
@@ -226,19 +232,77 @@ fn read_live(data: &Value, now: i64) -> Option<StationLive> {
         let value = &data[key];
         value.as_i64().or_else(|| value.as_str()?.parse().ok())
     };
-    let kinds = data["battery_cap_level_sort_list"].as_array();
+    let tabs = data["battery_cap_level_sort_list"].as_array();
+    let tabs = || tabs.into_iter().flatten();
+    let mut kinds: Vec<_> = tabs().filter_map(battery_kind).collect();
+    let mut unnamed = 0;
+    for (count, batteries) in tabs().filter_map(other_batteries) {
+        let others = other_kinds(batteries);
+        let known: i64 = others.iter().map(|kind| kind.total).sum();
+        unnamed += (count - known).max(0);
+        kinds.extend(others);
+    }
     Some(StationLive {
         at: now,
         ready: count("battery_valid_count")?,
         total: count("battery_count")?,
         waiting: count("wait_in_line").unwrap_or(0),
         coming: count("nav_count").unwrap_or(0),
-        kinds: kinds
-            .into_iter()
-            .flatten()
-            .filter_map(battery_kind)
-            .collect(),
+        kinds,
+        unnamed,
     })
+}
+
+/// What the numbers in `battery_cap_series` stand for. 0, 2, 3 and 8 were seen in real answers next
+/// to these words. The others follow the table for `batteryPackageType` in the trade-in page of
+/// NIO's app, which agrees on those four; no real answer has confirmed them yet.
+const SERIES: [(&[i64], &str, &str); 9] = [
+    (&[0, 3], "标准续航级", "70/75kWh"),
+    (&[2], "长续航级", "400V 100kWh"),
+    (&[8], "长续航级", "900V 102kWh"),
+    (&[4], "超长续航级", "150kWh"),
+    (&[6], "乐道标准续航级", "60kWh"),
+    (&[9], "乐道长续航级", "85kWh"),
+    (&[1], "", "84kWh"),
+    (&[5], "", "50kWh"),
+    (&[7], "", "42kWh"),
+];
+
+/// The tab of the batteries for other cars, such as `其他 (12)`: how many, and each of them.
+fn other_batteries(tab: &Value) -> Option<(i64, &[Value])> {
+    let (_, count) = tab["battery_tab_name"].as_str()?.rsplit_once('(')?;
+    let count = count.trim_end_matches(')').trim().parse().ok()?;
+    let batteries = tab["battery_list"].as_array();
+    Some((count, batteries.map_or(&[], Vec::as_slice)))
+}
+
+/// NIO leaves the words out for these (`其他电池`), but still tells the number of the kind. Should
+/// it name the size after all, that counts.
+fn other_kinds(batteries: &[Value]) -> Vec<BatteryKind> {
+    let kind = |(series, name, size): &(&[i64], &str, &str)| {
+        let of_kind = batteries.iter().filter(|battery| {
+            let written = battery["lower_case_desc"].as_str().unwrap_or("");
+            match written.trim_matches(['(', ')']) {
+                "" => battery["battery_cap_series"]
+                    .as_i64()
+                    .is_some_and(|number| series.contains(&number)),
+                written => written == *size,
+            }
+        });
+        // 4 is a charged one: all that NIO calls `可用` have it.
+        let ready =
+            |battery: &&Value| battery["status"] == 4 && battery["battery_occupied"] != true;
+        BatteryKind {
+            name: name.to_string(),
+            size: size.to_string(),
+            fits: false,
+            ready: of_kind.clone().filter(ready).count() as i64,
+            total: of_kind.count() as i64,
+            next: None,
+        }
+    };
+    let kinds = SERIES.iter().map(kind);
+    kinds.filter(|kind| kind.total > 0).collect()
 }
 
 /// `None` for the batteries of other cars, whose tab reads `其他 (12)` instead of `长续 (2/3)`.
@@ -261,6 +325,7 @@ fn battery_kind(kind: &Value) -> Option<BatteryKind> {
     Some(BatteryKind {
         name: kind["battery_cap_level_desc"].as_str()?.to_string(),
         size: size.unwrap_or("").trim_matches(['(', ')']).to_string(),
+        fits: true,
         ready,
         total: total.trim().parse().ok()?,
         next: next
@@ -320,13 +385,19 @@ mod tests {
                     json!({"charging_time_desc": minutes,
                     "charging_time_desc_detail": detail, "lower_case_desc": size})
                 };
+                let other = |series: i64, status: i64, taken: bool| {
+                    json!({"battery_cap_level": 999, "battery_cap_series": series, "lower_case_desc": "",
+                    "battery_cap_series_desc": "其他电池", "status": status, "battery_occupied": taken})
+                };
                 json!({"battery_count": "4", "battery_valid_count": "2", "nav_count": 1, "wait_in_line": 3,
                 "battery_cap_level_sort_list": [
                     {"battery_tab_name": "长续 (0/2)", "battery_cap_level_desc": "长续航级", "battery_list": [
                         battery("60", ">60分钟", "(400V 100kWh)"), battery("33", "约33分钟", "(400V 100kWh)")]},
                     {"battery_tab_name": "标续 (2/2)", "battery_cap_level_desc": "标准续航级", "battery_list": [
                         battery("可用", "可用", "(70/75kWh)")]},
-                    {"battery_tab_name": "其他 (12)", "battery_list": []},
+                    {"battery_tab_name": "其他 (8)", "battery_list": [
+                        other(9, 4, false), other(6, 4, false), other(6, 1, false), other(8, 4, true),
+                        other(3, 4, false), other(0, 4, false), other(77, 4, false)]},
                 ]})
             };
             let login = request.headers.contains_key("Authorization");
@@ -360,11 +431,38 @@ mod tests {
         let kinds: Vec<_> = live
             .kinds
             .iter()
+            .filter(|kind| kind.fits)
             .map(|kind| (kind.size.as_str(), kind.ready, kind.next.as_deref()))
             .collect();
         assert_eq!(
             kinds,
             [("400V 100kWh", 0, Some("约33分钟")), ("70/75kWh", 2, None)]
+        );
+        let others: Vec<_> = live
+            .kinds
+            .iter()
+            .filter(|kind| !kind.fits)
+            .map(|kind| {
+                (
+                    kind.name.as_str(),
+                    kind.size.as_str(),
+                    kind.ready,
+                    kind.total,
+                )
+            })
+            .collect();
+        assert_eq!(
+            others,
+            [
+                ("标准续航级", "70/75kWh", 2, 2),
+                ("长续航级", "900V 102kWh", 0, 1),
+                ("乐道标准续航级", "60kWh", 1, 2),
+                ("乐道长续航级", "85kWh", 1, 1),
+            ]
+        );
+        assert_eq!(
+            live.unnamed, 2,
+            "an unknown number, and one that is not listed"
         );
         // The number of the station is only looked up once.
         station_live(&nio, login, "vehicle-1", "示例路", 8)

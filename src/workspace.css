@@ -637,6 +637,7 @@ html.embedded { color-scheme: light; }
 .stations-source { margin: 0; line-height: 1.6; }
 .stations .station-now li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; font-size: 13px; }
 .stations .station-now li span { font-weight: 400; }
+.station-now h4 { margin: 10px 0 0; color: var(--muted); font-size: 12px; font-weight: 500; }
 .stations .station-now .place-facts { grid-template-columns: repeat(3, auto); }
 .stations .stat-legend i { border-radius: 50%; }
 .map-again { position: absolute; z-index: 1; top: 10px; left: 50%; min-height: 32px; padding: 0 16px; transform: translateX(-50%); border: 0; border-radius: 999px; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 25%); color: #005e69; font-size: 13px; font-weight: 600; cursor: pointer; }
