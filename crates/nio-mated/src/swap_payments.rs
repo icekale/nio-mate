@@ -1,5 +1,4 @@
-//! Reads what each battery swap cost from its page in NIO's app. The order list names the full price
-//! even when a benefit such as free swaps for life covered it.
+//! Reads the added kWh and payment together from each swap's page in NIO's app.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,7 +19,7 @@ const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 500 });
 
 /// With a session of its own, so a refusal here does not keep the trips from being read. `true` when
 /// there are more to read right away.
-pub(crate) async fn read_payments(
+pub(crate) async fn read_swap_details(
     transport: &impl Transport,
     store: &Store,
     login: &SavedLogin,
@@ -35,15 +34,16 @@ pub(crate) async fn read_payments(
         transport,
         now_ms: now,
     };
-    let orders = store.unread_payments(profile, now).unwrap_or_default();
+    let orders = store.unread_swap_details(profile, now).unwrap_or_default();
     let mut more = orders.len() > MAX_PER_ROUND;
-    let (mut found, mut in_a_row) = (false, 0);
+    let (mut new_payments, mut in_a_row) = (false, 0);
     for order in orders.iter().take(MAX_PER_ROUND) {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
         tokio::time::sleep(PAUSE).await;
-        let (url, headers) = (format!("{ORDER_URL}{order}"), BTreeMap::new());
+        let number = &order.number;
+        let (url, headers) = (format!("{ORDER_URL}{number}"), BTreeMap::new());
         let mut renewer = NoRenewer;
         let answer = client
             .fetch(&url, "GET", &headers, None, &mut renewer)
@@ -54,20 +54,40 @@ pub(crate) async fn read_payments(
             break;
         };
         let body = body.filter(|body| response.status == 200 && body["result_code"].is_string());
-        let payment = body.as_ref().and_then(|body| payment(&body["data"]));
-        in_a_row = if payment.is_some() { 0 } else { in_a_row + 1 };
-        found |= payment.is_some();
-        let _ = match body {
-            Some(_) => store.save_payment(profile, order, payment, now),
-            None => store.save_payment_failed(profile, order, now),
+        let saved = match body {
+            Some(body) if body["result_code"] == "success" && body["data"].is_object() => {
+                let data = &body["data"];
+                // Marked benefits and zero-price orders already have a cost in the list.
+                let paid = if order.read_payment {
+                    payment(data)
+                } else {
+                    None
+                };
+                new_payments |= paid.is_some();
+                in_a_row = 0;
+                store.save_swap_detail(profile, number, paid, added_kwh(data), now)
+            }
+            refused => {
+                in_a_row += 1;
+                if refused.is_some() {
+                    store.save_payment(profile, number, None, now)
+                } else {
+                    store.save_payment_failed(profile, number, now)
+                }
+            }
         };
+        if let Err(err) = saved {
+            eprintln!("[nio-mated] 换电订单详情保存失败: {err}");
+            more = false;
+            break;
+        }
         // One order may be odd; this many mean that NIO shows none now.
         if in_a_row == MAX_REFUSED {
             more = false;
             break;
         }
     }
-    if found {
+    if new_payments {
         // Books the orders of every car; the ones that name none belong to the car that is shown.
         let shown = login.vehicle_id.as_deref();
         let shown = shown.unwrap_or(nio_core::DEFAULT_VEHICLE);
@@ -76,6 +96,15 @@ pub(crate) async fn read_payments(
         }
     }
     more
+}
+
+/// The order's 新增电量 is signed. A replacement can have less energy than the old battery.
+fn added_kwh(order: &Value) -> Option<f64> {
+    let energy = &order["energy"];
+    let kwh = energy
+        .as_f64()
+        .or_else(|| energy.as_str()?.trim().parse().ok())?;
+    (-200.0..=200.0).contains(&kwh).then_some(kwh)
 }
 
 /// `None` when NIO shows no payment, or it is not settled yet.
@@ -111,7 +140,7 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::sync::Mutex;
 
-    /// Order 2 was covered by free swaps for life, order 3 partly by a coupon and the subsidy, the
+    /// Orders 2 and 3 have payments, 6 through 10 are used to backfill kWh alone, the
     /// others are refused. Order 5, and while `down` every order, gets an error page.
     struct Nio {
         asked: Mutex<Vec<String>>,
@@ -131,11 +160,17 @@ mod tests {
             let page = |used: bool, paid: f64, kind: &str, subsidy: Option<&str>| {
                 json!({"result_code": "success", "data": {"is_paid": true, "is_used_right": used,
                     "actual_price": paid, "bind_pay_type": {"desc": kind},
-                    "power_bonus_paid": subsidy}})
+                    "power_bonus_paid": subsidy, "energy": 51.2}})
             };
             let body = match order {
                 "2" => page(true, 0.0, "终身免费换电权益", None),
                 "3" => page(false, 27.89, "5元优惠券", Some("95.00")),
+                "6" => json!({"result_code": "success", "data": {"energy": "60.5"}}),
+                "7" => json!({"result_code": "success", "data": {"energy": 40,
+                    "is_paid": true, "actual_price": 0, "is_used_right": true}}),
+                "8" => json!({"result_code": "success", "data": {"energy": 0}}),
+                "9" => json!({"result_code": "success", "data": {"energy": -1.3}}),
+                "10" => json!({"result_code": "success", "data": {"energy": 20, "is_paid": false}}),
                 _ => json!({"result_code": "api_not_accessible"}),
             };
             Ok(HttpResponse {
@@ -178,13 +213,13 @@ mod tests {
             down: AtomicBool::new(true),
         };
         let cancel = AtomicBool::new(false);
-        read_payments(&nio, &store, &login, &cancel, now).await;
+        read_swap_details(&nio, &store, &login, &cancel, now).await;
         nio.down.store(false, Ordering::Relaxed);
         // The ones that got an error page wait for an hour, and do not hold up the others.
         assert!(store.payments_missing("p").unwrap());
         let hour = nio_core::DAY_MS / 24;
         for round in [now + 1, now + 2, now + hour, now + hour + 1] {
-            read_payments(&nio, &store, &login, &cancel, round).await;
+            read_swap_details(&nio, &store, &login, &cancel, round).await;
         }
         assert_eq!(
             *nio.asked.lock().unwrap(),
@@ -198,11 +233,80 @@ mod tests {
         let full = (Some(127.89), None);
         assert_eq!(costs, [full, (Some(27.89), Some(100.0)), full, full]);
         let partly = &swaps("a")[1];
+        assert_eq!(partly.energy_kwh, Some(51.2));
         assert_eq!(partly.covered_by.as_deref(), Some("5元优惠券、加电补贴"));
         let free = &swaps("sold")[0];
         assert_eq!((free.cost, free.saved), (Some(0.0), Some(127.89)));
         assert_eq!(free.covered_by.as_deref(), Some("终身免费换电权益"));
         assert!(free.benefit && !partly.benefit);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn backfill_includes_sold_cars_and_free_swaps_without_replacing_payments() {
+        let dir = std::env::temp_dir().join(format!("nio-order-kwh-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let now = 1_761_000_000_000;
+        let orders: Vec<_> = (6..=10)
+            .map(|number: i64| {
+                json!({
+                    "orderType": "pe_shaman_change", "orderNo": number, "orderStatus": "100",
+                    "vehicleId": if number == 6 { "sold" } else { "a" },
+                    "priceCash": if matches!(number, 8 | 9) { 0 } else { 30 },
+                    "createTime": 1_760_000_000 + number * 86_400, "isRight": number == 7,
+                })
+            })
+            .collect();
+        // Before kWh was kept, the payment for 6 was found and 10 used up all retries.
+        let legacy = json!({
+            "6": {"payment": {"paid": 10, "covered_by": "优惠券", "benefit": false}, "tries": 1, "at": now},
+            "10": {"payment": null, "tries": 5, "at": now},
+        });
+        store
+            .write_document(
+                "p",
+                nio_core::DEFAULT_VEHICLE,
+                "swap_payments",
+                Some(&legacy),
+                now,
+            )
+            .unwrap();
+        for profile in ["p", "another"] {
+            store.record_orders_to_db(profile, &orders, now).unwrap();
+            store.sync_swap_orders_from_db(profile, "a", now).unwrap();
+        }
+        let login: SavedLogin = serde_json::from_value(json!({
+            "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [], "vehicleId": "a",
+        })).unwrap();
+        let nio = Nio {
+            asked: Default::default(),
+            down: AtomicBool::new(false),
+        };
+        let cancel = AtomicBool::new(false);
+        read_swap_details(&nio, &store, &login, &cancel, now).await;
+        // A late error cannot undo a successful lookup, even if it arrives after a restart.
+        drop(store);
+        let store = Store::open_data_dir(&dir).unwrap();
+        store.save_payment_failed("p", "6", now + 1).unwrap();
+        read_swap_details(&nio, &store, &login, &cancel, now + 2 * nio_core::DAY_MS).await;
+        assert_eq!(*nio.asked.lock().unwrap(), ["10", "9", "8", "7", "6"]);
+        let sold = &store.swap_archive("p", "sold").unwrap().swaps[0];
+        assert_eq!(
+            (sold.energy_kwh, sold.cost, sold.saved),
+            (Some(60.5), Some(10.0), Some(20.0))
+        );
+        assert_eq!(sold.covered_by.as_deref(), Some("优惠券"));
+        assert!(store.swap_archive("another", "sold").unwrap().swaps[0]
+            .energy_kwh
+            .is_none());
+        let swaps = store.swap_archive("p", "a").unwrap().swaps;
+        assert!(swaps[0].benefit && swaps[0].covered_by.is_none());
+        let gains: Vec<_> = swaps.iter().map(|s| s.energy_kwh).collect();
+        assert_eq!(gains, [Some(40.0), Some(0.0), Some(-1.3), Some(20.0)]);
+        let summary = store.summarize_energy("p", "a", None).unwrap();
+        assert_eq!(summary.bucket.swap_count, 4);
+        assert_eq!(summary.bucket.swap_energy_kwh, 60.0);
+        assert_eq!(summary.avg_cost_per_kwh, Some(0.5));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

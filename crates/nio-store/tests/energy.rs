@@ -509,6 +509,36 @@ fn a_swap_waits_for_a_real_rise_even_when_the_order_was_already_synced() {
     assert_eq!(get("next").energy_kwh, Some(45.0));
     let summary = store.summarize_energy("p", "v", None).unwrap();
     assert_eq!(summary.bucket.swap_energy_kwh, 92.25);
+
+    // The order can report no gain even when the sampled SOC rose. Only an absent
+    // figure falls back to the estimate, and the SOC still comes from the car.
+    for (number, kwh) in [
+        ("queue", Some(-1.3)),
+        ("finished", Some(0.0)),
+        ("next", None),
+    ] {
+        store
+            .save_swap_detail("p", number, None, kwh, at(400))
+            .unwrap();
+    }
+    let archive = store.swap_archive("p", "v").unwrap();
+    for (number, index, kwh, soc) in [("queue", 0, -1.3, 15.0), ("finished", 1, 0.0, 80.0)] {
+        let row = get(number);
+        let swap = &archive.swaps[index];
+        assert_eq!((row.energy_kwh, row.end_soc), (Some(kwh), Some(soc)));
+        assert_eq!(row.energy_source, nio_core::EnergySource::Order);
+        assert_eq!(swap.energy_kwh, row.energy_kwh);
+        assert_eq!(swap.energy_source, row.energy_source);
+        assert!(swap.reading.is_none());
+    }
+    assert_eq!(
+        archive.swaps[4].energy_source,
+        nio_core::EnergySource::SocDelta
+    );
+    assert_eq!(archive.swaps[4].energy_kwh, Some(45.0));
+    let summary = store.summarize_energy("p", "v", None).unwrap();
+    assert_eq!(summary.bucket.swap_energy_kwh, 45.0);
+    assert_eq!(summary.avg_cost_per_kwh, Some(0.2));
     let recorded = store.list_energy_sessions("p", "v", None).unwrap();
     let raw = recorded
         .sessions

@@ -60,7 +60,7 @@ export interface SessionLike {
 /** 换电只付了一部分或没有付钱时的原价和抵扣 */
 export interface SwapDiscount { price: number; coveredBy: string | null; benefit: boolean }
 export function swapPrice(session: { discount?: SwapDiscount }, paid: number | null): { price: number; saved: number; kind: string; name: string } | null;
-export function energySourceLabel(session: Pick<SessionLike, "source" | "energySource">): string;
+export function energySourceLabel(session: Partial<Pick<SessionLike, "source" | "energySource">>): string;
 export function sessionRows(sessions: SessionLike[], time: (at: number) => string): Array<Array<string | number | null | undefined>>;
 export function toCsv(rows: Array<Array<string | number | null | undefined>>): string;
 

@@ -525,5 +525,40 @@ async fn energy_uses_the_archived_swap_reading_and_counts_free_swaps_in_the_aver
         assert_eq!(swap["endSoc"], 87.0);
         assert_eq!(swap["energyKwh"], 15.0);
     }
+
+    // The order arrives later, with a different gain. The other swap has no trips at all.
+    let store = Store::open_file(&root.join("nio-mate.db")).unwrap();
+    store
+        .save_swap_detail(PROFILE, "1", None, Some(18.0), at)
+        .unwrap();
+    store
+        .save_swap_detail(PROFILE, "2", None, Some(62.0), at)
+        .unwrap();
+    drop(store);
+    let list = ask("GET", "/api/energy-sessions?kind=swap", "").await;
+    let one = ask("GET", "/api/energy-sessions/free", "").await;
+    assert_eq!(one["session"]["cost"], 10.0);
+    let edit = ask("PUT", "/api/energy-sessions/free/cost", r#"{"cost":0}"#).await;
+    let archive = ask("GET", "/api/swap-archive", "").await;
+    let swaps = &archive["archive"]["swaps"];
+    for swap in [&list["sessions"][0], &one["session"], &edit["session"]] {
+        assert_eq!(swap["energySource"], "order");
+        assert_eq!(swap["energyKwh"], 18.0);
+        assert_eq!(swap["startSoc"], 96.0);
+        assert_eq!(swap["endSoc"], 87.0);
+    }
+    assert_eq!(swaps[1]["reading"], serde_json::json!(reading));
+    assert_eq!(swaps[1]["energyKwh"], 18.0);
+    assert_eq!(swaps[1]["energySource"], "order");
+    assert!(swaps[0]["reading"].is_null());
+    for swap in [&swaps[0], &list["sessions"][1]] {
+        assert_eq!(swap["energyKwh"], 62.0);
+        assert_eq!(swap["energySource"], "order");
+    }
+    let summary = ask("GET", "/api/energy-summary?kind=swap", "").await;
+    let total = &summary["summary"];
+    assert_eq!(total["monthly"][0]["swapEnergyKwh"], 80.0);
+    assert_eq!(total["energyKwh"], 80.0);
+    assert_eq!(total["avgCostPerKwh"], 1.0);
     std::fs::remove_dir_all(root).unwrap();
 }

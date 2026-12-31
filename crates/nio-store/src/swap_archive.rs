@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use nio_core::energy::round2;
-use nio_core::{is_valid_gps, DAY_MS};
+use nio_core::{is_valid_gps, EnergySource, DAY_MS};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +31,9 @@ pub struct Swap {
     pub covered_by: Option<String>,
     /// Whether that was a benefit of the owner, not a coupon or the like.
     pub benefit: bool,
+    /// Added kWh as shown in energy history, even when the trips are missing.
+    pub energy_kwh: Option<f64>,
+    pub energy_source: EnergySource,
     /// The batteries that were exchanged; empty until NIO's trips have been read.
     pub reading: Option<SwapReading>,
 }
@@ -108,25 +111,18 @@ pub fn station_key(name: &str) -> String {
 impl Store {
     pub fn swap_archive(&self, profile: &str, vehicle_id: &str) -> Result<SwapArchive> {
         let payments = self.swap_payments(profile)?;
-        let mut stmt = self.conn.prepare(
-            "SELECT s.start_at, s.station_name, s.cost, s.lat, s.lng, o.json
-             FROM energy_sessions s
-             LEFT JOIN orders o ON o.profile = s.profile AND o.order_no = s.order_no
-             WHERE s.profile = ?1 AND s.vehicle_id = ?2 AND s.kind = 'swap' ORDER BY s.start_at",
-        )?;
-        let rows = stmt.query_map(params![profile, vehicle_id], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, Option<String>>(1)?,
-                row.get::<_, Option<f64>>(2)?,
-                (row.get::<_, Option<f64>>(3)?, row.get::<_, Option<f64>>(4)?),
-                row.get::<_, Option<String>>(5)?,
-            ))
-        })?;
+        let rows = self.archived_swaps(profile, vehicle_id)?;
+        let trips = self.trips_and_refills(profile, vehicle_id, false)?;
+        let days = self.days_used_on(profile, vehicle_id, &trips)?;
+        let starts = rows.iter().map(|(row, _)| row.start_at);
+        let readings = self.swap_batteries(profile, vehicle_id, starts, Some(trips.swaps))?;
+        let capacity = self.read_capacity(profile, vehicle_id)?;
         let mut swaps = Vec::new();
         let mut stations: Vec<(String, SwapStation)> = Vec::new();
-        for row in rows {
-            let (start_at, name, cost, (lat, lng), order) = row?;
+        for (mut row, order) in rows {
+            let (start_at, cost, lat, lng) = (row.start_at, row.cost, row.lat, row.lng);
+            let reading = readings.get(&start_at);
+            self.fill_swap_reading(&mut row, reading, &payments, &capacity)?;
             // The owner may have entered a part that was paid after all.
             let covered =
                 order.and_then(|order| swap_cover(&serde_json::from_str(&order).ok()?, &payments));
@@ -137,12 +133,24 @@ impl Store {
                 }
                 None => (None, None, false),
             };
-            let name = name
+            let swap = Swap {
+                start_at,
+                station: None,
+                cost,
+                saved,
+                covered_by,
+                benefit,
+                energy_kwh: row.energy_kwh,
+                energy_source: row.energy_source,
+                reading: reading.copied(),
+            };
+            let name = row
+                .station_name
                 .map(|name| short_station_name(&name))
                 .unwrap_or_default();
             let key = station_key(&name);
             if key.is_empty() {
-                swaps.push((start_at, None, cost, saved, covered_by, benefit));
+                swaps.push((swap, None));
                 continue;
             }
             let index = stations.iter().position(|(known, _)| *known == key);
@@ -170,7 +178,7 @@ impl Store {
                 (station.lat, station.lng) = (lat, lng);
                 station.source = Some("recorded");
             }
-            swaps.push((start_at, Some(index), cost, saved, covered_by, benefit));
+            swaps.push((swap, Some(index)));
         }
         let saved: HashMap<String, SavedStation> = self
             .saved_stations(profile, vehicle_id)?
@@ -189,23 +197,12 @@ impl Store {
                 station.source = Some(if entry.manual { "manual" } else { "nio" });
             }
         }
-        let trips = self.trips_and_refills(profile, vehicle_id, false)?;
-        let days = self.days_used_on(profile, vehicle_id, &trips)?;
-        let starts = swaps.iter().map(|swap| swap.0);
-        let readings = self.swap_batteries(profile, vehicle_id, starts, Some(trips.swaps))?;
         let swaps = swaps
             .into_iter()
-            .map(
-                |(start_at, station, cost, saved, covered_by, benefit)| Swap {
-                    start_at,
-                    station: station.map(|index| stations[index].1.name.clone()),
-                    cost,
-                    saved,
-                    covered_by,
-                    benefit,
-                    reading: readings.get(&start_at).copied(),
-                },
-            )
+            .map(|(mut swap, station)| {
+                swap.station = station.map(|index| stations[index].1.name.clone());
+                swap
+            })
             .collect();
         let odometer_km = self
             .conn

@@ -1,5 +1,5 @@
-//! What the battery held before and after each swap, and what the car used in between. NIO's orders
-//! only carry the price; the trips that end at and start from the station carry the rest.
+//! What the battery held before and after each swap, and what the car used in between. The order
+//! gives a change in kWh, but only the trips at the station describe the two batteries.
 
 use std::collections::BTreeMap;
 

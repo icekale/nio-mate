@@ -48,7 +48,7 @@ test("每次换电算出补了几度和每度的价钱，每块电池算出里�
   const bill = swapBill(swaps[1], 0.5)!;
   near(bill.kwh, 72); near(bill.perKwh!, 1.75); near(bill.extra!, 90);
   assert.deepEqual([swapBill(swaps[0]), swapBill(swaps[2], 0.5)!.perKwh, swapBill(swaps[2], 0.5)!.extra], [null, null, null]);
-  assert.equal(swapBill({ ...swaps[1], cost: 0 }, 0.5)!.perKwh, null);
+  assert.equal(swapBill({ ...swaps[1], cost: 0 }, 0.5)!.perKwh, 0);
   // 不知道费用的那次不算进平均
   const all = swapBills(swaps, 0.5)!;
   assert.equal(all.count, 2); near(all.perKwh, 180 / 126); near(all.extra!, 117);
@@ -59,6 +59,19 @@ test("每次换电算出补了几度和每度的价钱，每块电池算出里�
   assert.equal(week.km, 230); near(week.consumption!, 20); near(week.capacityKwh!, 90);
   assert.equal(hours.km, 270); near(hours.consumption!, 20);
   assert.deepEqual([first.km, first.consumption, first.capacityKwh], [null, null, null]);
+});
+
+test("换电均价含只有订单的免费换电，订单的零度或负数保留在单笔记录里", () => {
+  const free: Swap = { startAt: 1, station: null, cost: 0, energyKwh: 60, energySource: "order" };
+  const paid: Swap = { ...free, startAt: 2, cost: 20, energyKwh: 40,
+    reading: { before: { soc: 50, kwh: 45 }, after: { soc: 90, kwh: 81 }, odometerKm: 500, arrival: { km: 15, kwh: 3 } } };
+  const losses = [0, -1.3].map(energyKwh => ({ ...paid, energyKwh }));
+  assert.deepEqual(swapBill(free, 0.5), { kwh: 60, perKwh: 0, extra: -30 });
+  assert.deepEqual(swapBill(paid, 0.5), { kwh: 40, perKwh: 0.5, extra: 0 });
+  for (const swap of losses) assert.deepEqual(swapBill(swap, 0.5), { kwh: swap.energyKwh, perKwh: null, extra: null });
+  assert.equal(swapBills(losses), null);
+  assert.deepEqual(swapBills([free, paid, ...losses, { ...free, cost: null }], 0.5), { count: 2, kwh: 100, perKwh: 0.2, extra: -30 });
+  assert.equal(batteryStays({ swaps: [paid], stations: [] })[0].capacityKwh, 90);
 });
 
 test("免费次数：只算这一期的，标出电还多就用掉的和在市区站花的钱", () => {

@@ -129,23 +129,38 @@ fn free_swaps_for_life_are_known_from_what_was_paid() {
     };
     assert_eq!(perk(), ("全年异地加电".to_string(), Some(11), 1));
 
-    assert_eq!(store.unread_payments("p", now).unwrap(), ["4", "3", "2"]);
+    let wanted = |at| store.unread_swap_details("p", at).unwrap();
+    let numbers = |at| {
+        wanted(at)
+            .into_iter()
+            .map(|order| order.number)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(numbers(now), ["7", "6", "4", "3", "2", "1"]);
+    for order in wanted(now).into_iter().filter(|order| !order.read_payment) {
+        store
+            .save_swap_detail("p", &order.number, None, Some(50.0), now)
+            .unwrap();
+    }
+    assert_eq!(numbers(now), ["4", "3", "2"]);
     let pay = |number: &str, paid: f64, by: Option<&str>, benefit: bool| {
         let payment = SwapPayment {
             paid,
             covered_by: by.map(str::to_string),
             benefit,
         };
-        store.save_payment("p", number, Some(payment), now).unwrap();
+        store
+            .save_swap_detail("p", number, Some(payment), Some(60.0), now)
+            .unwrap();
     };
     pay("2", 0.0, Some("终身免费换电权益"), true);
     pay("4", 50.0, Some("加电补贴"), false);
     store.save_payment("p", "3", None, now).unwrap();
     store.sync_swap_orders_from_db("p", "a", now).unwrap();
     // One without an answer is asked for again the next day.
-    assert!(store.unread_payments("p", now + 1).unwrap().is_empty());
+    assert!(wanted(now + 1).is_empty());
     let tomorrow = now + DAY * 1000;
-    assert_eq!(store.unread_payments("p", tomorrow).unwrap(), ["3"]);
+    assert_eq!(numbers(tomorrow), ["3"]);
 
     let swaps = store.swap_archive("p", "a").unwrap().swaps;
     let seen: Vec<_> = swaps.iter().map(|s| (s.cost, s.saved)).collect();
