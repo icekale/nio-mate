@@ -105,11 +105,7 @@ async fn requests_follow_the_signed_in_account_and_selected_car_without_a_restar
 
     // Settings are saved where the pollers read them.
     let shown = get("/api/config", "v1").await;
-    let expected = root
-        .join("data")
-        .join("profiles")
-        .join(&profile)
-        .join("config.env");
+    let expected = root.join("data").join("settings.env");
     assert_eq!(shown["path"], json!(expected.to_string_lossy()));
 
     // A paused car is marked in the list the pages show.

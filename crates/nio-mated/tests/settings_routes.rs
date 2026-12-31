@@ -24,11 +24,10 @@ impl Fixture {
                 "p1",
                 "v1",
             )),
-            root.join("config.env"),
+            root.join("settings.env"),
             root.join("card-layout.json"),
             db,
-        )
-        .with_profiles_dir(Some(root.join("profiles")));
+        );
         Self { root, ws }
     }
 
@@ -55,7 +54,7 @@ impl Fixture {
     }
 
     fn env_file(&self) -> PathBuf {
-        self.root.join("profiles/p1/config.env")
+        self.root.join("settings.env")
     }
 }
 

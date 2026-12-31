@@ -134,7 +134,10 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
         }
         None => (config.profile.clone(), config.vehicle_id.clone()),
     };
-    let settings = session.settings_profile().unwrap_or(&profile).to_string();
+    // Recording goes on without them; the next start tries again.
+    if let Err(err) = accounts::adopt_settings(config, session.settings_profile()) {
+        eprintln!("[nio-mated] {err}");
+    }
     let db_dir = config.data_dir.join("data");
     let store = Store::open_data_dir(&db_dir).map_err(|e| e.to_string())?;
     if let Err(err) = persist::split_shared_vehicle_files(&store, &db_dir) {
@@ -155,23 +158,12 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     }
     read_cached(&db_dir, &mut session);
     let inner = Arc::new(StoreWorkspace::new(store, profile.clone(), vehicle_id));
-    let fixed_env_file = std::env::var("NIO_ENV_FILE")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .map(PathBuf::from);
-    let profiles_dir = config.data_dir.join("profiles");
-    let env_file = fixed_env_file
-        .clone()
-        .unwrap_or_else(|| profiles_dir.join(&settings).join("config.env"));
-    let workspace = Arc::new(
-        workspace::DaemonWorkspace::new_with_data_dir(
-            inner,
-            env_file,
-            config.data_dir.join("card-layout.json"),
-            db_dir.clone(),
-        )
-        .with_profiles_dir(fixed_env_file.is_none().then_some(profiles_dir)),
-    );
+    let workspace = Arc::new(workspace::DaemonWorkspace::new_with_data_dir(
+        inner,
+        accounts::settings_file(&config.data_dir),
+        config.data_dir.join("card-layout.json"),
+        db_dir.clone(),
+    ));
     let actions = Arc::new(DaemonActions::new(config));
     // The Mac app answers only its own Mac, so there is nobody to sign in.
     let owner = match updates::on_mac() {
@@ -247,8 +239,7 @@ pub async fn run(config: DaemonConfig) -> Result<(), String> {
         .transpose()?;
     let work = tokio::spawn(run_work(config.clone(), state.clone(), client.clone()));
     let fetching = std::env::var("NIO_FETCH_ENABLED").ok().as_deref() != Some("0");
-    let updates =
-        fetching.then(|| tokio::spawn(updates::run(config, state.clone(), client.clone())));
+    let updates = fetching.then(|| tokio::spawn(updates::run(config, client.clone())));
     // `docker stop` sends SIGTERM, which PID 1 ignores unless it is handled.
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .map_err(|e| e.to_string())?;

@@ -1,6 +1,6 @@
 # ADR 0041：登录失效后照常查看记录
 
-> 状态：Accepted · 日期：2026-12-31。补充 [ADR 0027](0027-several-accounts.md)、[ADR 0039](0039-old-companions.md)
+> 状态：Accepted · 日期：2026-12-31。补充 [ADR 0027](0027-several-accounts.md)、[ADR 0039](0039-old-companions.md)。主动退出的规则见 [ADR 0043](0043-unbind-accounts.md)
 
 ## 背景
 

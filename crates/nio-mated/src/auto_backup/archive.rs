@@ -26,7 +26,7 @@ pub struct Manifest {
     pub format: u32,
     pub version: String,
     pub at: i64,
-    /// The account whose settings all others share.
+    /// The account that was added first; versions before `settings.env` have the settings with it.
     pub profile: String,
     /// Where the shared settings are in this backup: Docker and the Mac app keep them apart.
     pub settings: Option<String>,
@@ -291,7 +291,7 @@ pub fn finish_restore(config: &DaemonConfig) -> Result<Option<Manifest>, String>
     };
     let manifest: Manifest = serde_json::from_slice(&bytes).map_err(|err| err.to_string())?;
     let before = config.data_dir.join(BEFORE);
-    let env_file = crate::fetch::env_file_path(config, &manifest.profile);
+    let env_file = crate::fetch::env_file_path(config);
     let key_file = config.keys_dir.join(KEY);
 
     let (begun, cleared) = (ready.join("begun"), ready.join("cleared"));
@@ -327,7 +327,13 @@ pub fn finish_restore(config: &DaemonConfig) -> Result<Option<Manifest>, String>
     if let Ok(key) = fs::read(ready.join(KEY)) {
         nio_auth::write_private_atomic(&key_file, &key).map_err(|err| err.to_string())?;
     }
-    if let Some(settings) = &manifest.settings {
+    // Those of a version that kept them with an account go back there, and the start that follows
+    // takes them over, see `adopt_settings`.
+    let settings = manifest.settings.as_ref();
+    let own = |settings: &&String| {
+        crate::accounts::fixed_file().is_some() || !settings.starts_with("profiles/")
+    };
+    if let Some(settings) = settings.filter(own) {
         let from = staged.join(settings);
         if let Ok(bytes) = fs::read(&from) {
             nio_auth::write_private_atomic(&env_file, &bytes).map_err(|err| err.to_string())?;

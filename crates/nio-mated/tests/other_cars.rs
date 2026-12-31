@@ -45,7 +45,7 @@ fn two_cars(config_env: &str) -> (PathBuf, DaemonConfig, Arc<nio_api::AppState>)
     let profile = account.login.profile.clone();
     let profile_dir = root.join("data/profiles").join(&profile);
     std::fs::create_dir_all(&profile_dir).unwrap();
-    std::fs::write(profile_dir.join("config.env"), config_env).unwrap();
+    std::fs::write(root.join("data/settings.env"), config_env).unwrap();
     let config = DaemonConfig {
         port: 0,
         data_dir: root.join("data"),

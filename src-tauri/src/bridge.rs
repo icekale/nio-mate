@@ -16,6 +16,8 @@ pub const HEADER_X_DASH: &str = "x-dash";
 #[serde(rename_all = "camelCase")]
 pub struct AccountStatus {
     pub logged_in: bool,
+    /// The owner has unbound the account of the shown car.
+    pub unbound: bool,
     pub expires_at: Option<i64>,
     pub last_renewed_at: Option<i64>,
     pub message: String,
@@ -44,6 +46,8 @@ pub struct CarStatus {
     pub paused: bool,
     /// Its login has ended: only its records can be looked at.
     pub expired: bool,
+    /// The owner has unbound its account; `expired` is set then too.
+    pub unbound: bool,
 }
 
 pub struct Translated {
@@ -67,6 +71,7 @@ pub fn translate_session(body: &Value) -> Translated {
         return Translated {
             status: AccountStatus {
                 logged_in: false,
+                unbound: false,
                 expires_at: None,
                 last_renewed_at: None,
                 message: notice,
@@ -120,10 +125,14 @@ pub fn translate_session(body: &Value) -> Translated {
                 image,
                 paused: item.get("paused").and_then(Value::as_bool) == Some(true),
                 expired: item.get("expired").and_then(Value::as_bool) == Some(true),
+                unbound: item.get("unbound").and_then(Value::as_bool) == Some(true),
             });
         }
     }
-    let message = if notice.is_empty() && result == "reauth" {
+    let unbound = session.get("unbound").and_then(Value::as_bool) == Some(true);
+    let message = if notice.is_empty() && unbound {
+        "这个账号已解除绑定，已停止更新，以前的记录照常查看".to_string()
+    } else if notice.is_empty() && result == "reauth" {
         "登录已失效，已停止更新，请重新登录".to_string()
     } else if notice.is_empty() && phase == "renewing" {
         "正在更新会话…".to_string()
@@ -139,6 +148,7 @@ pub fn translate_session(body: &Value) -> Translated {
         status: AccountStatus {
             // A login that NIO refused has to be replaced, so the pages offer the login form.
             logged_in: result != "reauth",
+            unbound,
             expires_at: session.get("expiresAt").and_then(Value::as_i64),
             last_renewed_at,
             message,
@@ -284,6 +294,10 @@ mod tests {
         assert!(!refused.logged_in);
         assert_eq!(refused.message, "登录已失效，已停止更新，请重新登录");
         assert!(refused.cars[0].expired, "the car stays, with its records");
+        // Who unbound the account does not want to be asked to sign in again.
+        let unbound = json!({ "session": { "result": "reauth", "unbound": true, "vehicles": [] } });
+        let unbound = translate_session(&unbound).status;
+        assert!(unbound.unbound && !unbound.message.contains("登录"));
         // Being offline is not a refusal.
         assert!(session("retry", "").logged_in);
     }

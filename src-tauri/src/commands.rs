@@ -149,9 +149,11 @@ pub async fn account_select(
 pub async fn account_logout(
     state: State<'_, Arc<AppState>>,
     account: Option<String>,
+    forget: Option<bool>,
 ) -> Result<AccountStatus, String> {
     let state = service_state(&state).await;
-    let body = bridge::post_json(&state, "/api/logout", None, &named(&account)).await?;
+    let (account, body) = (named(&account), json!({ "forget": forget == Some(true) }));
+    let body = bridge::post_json(&state, "/api/logout", Some(body), &account).await?;
     Ok(bridge::translate_session(&body).status)
 }
 

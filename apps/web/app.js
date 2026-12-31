@@ -276,7 +276,7 @@ function render(state) {
   }
   const ended = !companion && !notice && !busy && session.result === 'reauth';
   const info = notice || (companion ? '' : (phase === 'renewing' ? steps.renewing : '')
-    || (session.result === 'reauth' ? '登录已失效，已停止更新，以前的记录照常查看。' + (level === 'admin' ? '' : '请联系管理员重新登录。') : '')
+    || (session.unbound ? '这个账号已解除绑定，已停止更新，以前的记录照常查看。' : session.result === 'reauth' ? '登录已失效，已停止更新，以前的记录照常查看。' + (level === 'admin' ? '' : '请联系管理员重新登录。') : '')
     || (shown?.paused ? '这辆车已暂停记录，显示的是上次采样。可以在「设置 → 同步与设置 → 车辆 API」里恢复。' : '')
     || (session.verification?.stale ? '最近同步失败，当前显示上次采样' : ''));
   showMessage(info, Boolean(notice), ended && level === 'admin' ? session.brand : '');
@@ -571,7 +571,7 @@ byId('accounts').onclick = event => accountActions(event, lastState.accounts, {
   renew: key => void sync('renew', '', key),
   login: account => openLogin(account.brand),
   rename: (key, name) => void sync('account-name', '', key, { name }),
-  logout: key => void sync('logout', '', key),
+  logout: (key, forget) => void sync('logout', '', key, { forget }),
 });
 
 byId('open-account').onclick = () => byId('account').showModal();

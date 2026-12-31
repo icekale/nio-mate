@@ -465,7 +465,7 @@ async fn make(
 ) -> Result<(PathBuf, u64), String> {
     let work = archive::work_dir(config)?;
     let profile = crate::accounts::settings_profile(state, &config.profile);
-    let env_file = env_file_path(config, &profile);
+    let env_file = env_file_path(config);
     let config = config.clone();
     let made = off_thread(move || {
         let file = work.join("backup");
@@ -501,7 +501,7 @@ fn is_due(target: &Target, now: i64) -> bool {
 }
 
 /// One message when it has not worked for a day, and again every week.
-fn tell(config: &DaemonConfig, state: &AppState, now: i64) {
+fn tell(config: &DaemonConfig, now: i64) {
     let late = |target: &Target| {
         target.on
             && target.failing_since > 0
@@ -516,8 +516,7 @@ fn tell(config: &DaemonConfig, state: &AppState, now: i64) {
     if late.is_empty() {
         return;
     }
-    let profile = crate::accounts::settings_profile(state, &config.profile);
-    let env = crate::change::job_env(&env_file_path(config, &profile));
+    let env = crate::change::job_env(&env_file_path(config));
     let mut options = DispatchOptions::from_lookup(|key| env.get(key).cloned());
     if !options.rules.wants("backup") || options.rules.quiet_ms(now) > 0 {
         return;
@@ -567,7 +566,7 @@ pub(crate) async fn run(config: DaemonConfig, state: Arc<AppState>) {
                 back_up(&config, &state, &due, turn).await;
             }
         }
-        tell(&config, &state, now);
+        tell(&config, now);
         tokio::time::sleep(TICK).await;
     }
 }

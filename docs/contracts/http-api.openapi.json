@@ -1254,7 +1254,8 @@
           "model": { "type": "string" },
           "image": { "type": "string" },
           "paused": { "const": true, "description": "不再自动读取：车主暂停了，或登录已失效" },
-          "expired": { "const": true, "description": "登录已失效，只能查看以前的记录" }
+          "expired": { "const": true, "description": "登录已失效，只能查看以前的记录" },
+          "unbound": { "const": true, "description": "账号已解除绑定；expired 同时为 true" }
         }
       },
       "TrayCarReading": {
