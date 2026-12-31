@@ -58,25 +58,25 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .nav a.out { position: relative; display: flex; margin-inline: -12px; padding: 11px 12px; color: var(--hero-muted); transition: color .2s; }
 .nav a.out:hover { color: var(--hero-ink); }
 .out > svg { width: 19px; height: 19px; fill: currentColor; }
-/* 鼠标放上去或用键盘选中时，一颗星从图标里跳出来，落进「点颗星」。星星平时就停在落点，动画只管怎么跳过来 */
-.star { --from: 54px, -34px; --top: 26px, -52px; position: absolute; z-index: 5; top: calc(100% - 4px); right: 4px; display: flex; align-items: center; gap: 7px; padding: 7px 14px 7px 11px; border-radius: 99px; background: #fff; color: #14213d; font-size: 14px; font-weight: 600; line-height: 1.4; box-shadow: 0 6px 22px rgb(8 14 32 / 26%); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s, visibility .15s; }
-.star svg { width: 18px; height: 18px; fill: #f5a300; }
-.star::before { content: ""; position: absolute; left: 18px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%; color: #f5a300; box-shadow: 0 -21px, 15px -15px, 21px 0, 15px 15px, 0 21px, -15px 15px, -21px 0, -15px -15px; opacity: 0; }
-.out:focus-visible .star { opacity: 1; visibility: visible; }
-@media (hover: hover) { .out:hover .star { opacity: 1; visibility: visible; } }
+/* 鼠标放上去或用键盘选中时，一颗星从图标里跳出来，翻一圈落在右上角，图标跟着弹一下。星星平时就停在落点，动画只管怎么跳过来 */
+.star { position: absolute; top: calc(50% - 21px); right: 1px; width: 16px; height: 16px; pointer-events: none; opacity: 0; transform: scale(.3); transition: opacity .15s, transform .15s; }
+.star svg { display: block; width: 100%; height: 100%; fill: #ffab0f; }
+.star::before { content: ""; position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px; border-radius: 50%; color: #ffab0f; box-shadow: 0 -15px, 11px -11px, 15px 0, 11px 11px, 0 15px, -11px 11px, -15px 0, -11px -11px; opacity: 0; }
+.out:focus-visible .star { opacity: 1; transform: none; }
+@media (hover: hover) { .out:hover .star { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: no-preference) {
-  .out:is(:hover, :focus-visible) > svg { animation: nudge .45s ease-out; }
-  .out:is(:hover, :focus-visible) .star svg { animation: hop .7s both; }
-  .out:is(:hover, :focus-visible) .star::before { animation: spark .5s .46s ease-out; }
-  @keyframes nudge { 30% { transform: scale(.82); } 65% { transform: scale(1.12); } }
+  .out:is(:hover, :focus-visible) > svg { animation: nudge .8s; }
+  .out:is(:hover, :focus-visible) .star { transition: none; }
+  .out:is(:hover, :focus-visible) .star svg { animation: hop .8s; }
+  .out:is(:hover, :focus-visible) .star::before { animation: spark .45s .5s ease-out; }
+  @keyframes nudge { 12% { transform: scale(1.12, .78); } 28% { transform: scale(.94, 1.12); } 44%, 60% { transform: none; } 68% { transform: translate(-1px, 2px) scale(1.05, .92); } 84% { transform: translateY(-1px); } }
   @keyframes hop {
-    0% { transform: translate(var(--from)) rotate(-150deg) scale(.2); animation-timing-function: cubic-bezier(.2, .7, .4, 1); }
-    42% { transform: translate(var(--top)) rotate(-50deg) scale(1.5); animation-timing-function: cubic-bezier(.5, 0, .9, .6); }
-    68% { transform: translateY(3px) scale(1.25, .85); }
-    84% { transform: translateY(-3px) scale(.95, 1.1); }
-    100% { transform: none; }
+    0%, 10% { transform: translate(-12px, 12px) rotate(-360deg) scale(0); animation-timing-function: cubic-bezier(.15, .7, .4, 1); }
+    42% { transform: translate(-5px, -10px) rotate(-130deg) scale(1.45); animation-timing-function: cubic-bezier(.55, 0, .9, .6); }
+    64% { transform: translateY(2px) scale(1.25, .8); }
+    82% { transform: translateY(-3px) scale(.94, 1.08); }
   }
-  @keyframes spark { from { opacity: 1; transform: scale(.25); } to { opacity: 0; transform: scale(1); } }
+  @keyframes spark { from { opacity: 1; transform: scale(.4); } to { opacity: 0; } }
 }
 .nav a[aria-current] { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 7px; }
 .pick { display: flex; gap: 4px; padding: 4px; border-radius: 99px; background: var(--tint); }
@@ -215,7 +215,6 @@ footer .legal { grid-column: 1 / -1; padding: 20px min(18%, 220px) 0 0; border-t
   .nav { flex-wrap: wrap; justify-content: space-between; gap: 0 10px; padding-block: 12px; }
   .nav a:not(.brand) { padding-block: 11px; font-size: 14px; }
   .nav a.out { order: 1; padding-block: 13px; }
-  .star { --from: 88px, 0px; --top: 46px, -15px; top: 5px; right: calc(100% - 4px); }
   .nav::after { content: ""; order: 2; flex-basis: 100%; }
   .nav a:not(.brand, .out) { order: 3; }
 }
