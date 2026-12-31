@@ -175,12 +175,15 @@ window.addEventListener('hashchange', () => {
 window.addEventListener('message', event => {
   if (event.origin !== location.origin || event.source !== byId('workspace').firstElementChild?.contentWindow) return;
   if (event.data === 'refresh-state') void sync();
-  if (event.data === 'account') byId('account').showModal();
+  if (event.data === 'account') byId('open-account').click();
 });
 
 /* 登录请求已经发出，处理完又没有报错，就是登录好了 */
 let submitted = false;
 const signedIn = state => submitted && !state.notice;
+
+/* 登录页打开后问过一次有没有以前账号的记录；离开登录页后再打开时重新问 */
+let lookedFor = null;
 
 function wantCar(key) {
   wantedCar = key;
@@ -259,8 +262,11 @@ function render(state) {
     byId('title').textContent = adding === 'new' ? '添加账号' : (adding ? '重新登录' : '连接') + brandNames[loginBrand] + '账号';
     byId('hint').hidden = adding !== 'new';
     if (!appVersion) void updateNotice();
+    if (lookedFor !== adding) void lookForEarlier();
+    lookedFor = adding;
     return;
   }
+  lookedFor = null;
   const shown = session.vehicles.find(car => car.selected);
   if (!busy && shown?.key === wantedCar) wantCar('');
   renderGarage(session, busy, time, wantedCar, companion);
@@ -574,7 +580,16 @@ byId('accounts').onclick = event => accountActions(event, lastState.accounts, {
   logout: (key, forget) => void sync('logout', '', key, { forget }),
 });
 
-byId('open-account').onclick = () => byId('account').showModal();
+/* 退出或移除过的账号还有记录时，登录页和「我的账号」给出入口；不是主人时服务器不回答 */
+async function lookForEarlier() {
+  const response = await fetch('/api/earlier-accounts').catch(() => null);
+  const { accounts = [] } = response?.ok ? await response.json() : {};
+  for (const link of document.querySelectorAll('.earlier-link')) link.hidden = !accounts.length;
+}
+byId('open-account').onclick = () => {
+  byId('account').showModal();
+  void lookForEarlier();
+};
 byId('close-account').onclick = () => byId('account').close();
 byId('leave').onclick = async () => {
   await fetch('/auth/logout', { method: 'POST' }).catch(() => {});

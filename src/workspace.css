@@ -264,6 +264,15 @@ html.embedded { color-scheme: light; }
 .workspace.restore-page { max-width: 720px; }
 .restore-page .section-actions .btn { margin-left: auto; }
 .restore-page .panel { padding: 24px; }
+.restore-page .panel:has(.earlier-accounts) { padding-bottom: 10px; }
+.earlier-accounts :is(h3, p, ul) { margin: 0; }
+.earlier-accounts ul { display: grid; margin-top: 12px; padding: 0; list-style: none; }
+.earlier-accounts li { display: grid; gap: 10px; padding: 14px 0; border-top: 1px solid var(--stroke); }
+.earlier-accounts li small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); }
+.earlier-accounts .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.earlier-accounts .row label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.earlier-accounts > .problem { margin-top: 12px; padding: 10px 12px; font-size: 13px; }
+.earlier-accounts > [role=status] { margin: 12px 0; }
 .workspace .storage-backup { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--stroke); }
 .workspace .storage-backup strong { font-size: 13px; }
 .workspace .storage-backup .muted { margin-top: 3px; font-size: 12px; }

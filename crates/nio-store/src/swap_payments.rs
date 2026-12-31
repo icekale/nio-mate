@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use crate::energy::{is_eligible_swap_order, order_vehicle, parse_order_cost};
 use crate::{Result, Store};
 
-const DOCUMENT: &str = "swap_payments";
+pub(crate) const DOCUMENT: &str = "swap_payments";
 /// An order that shows no payment is asked for again after this long, this many times.
 const LOOK_AGAIN_MS: i64 = DAY_MS;
 const MAX_TRIES: u32 = 5;

@@ -25,7 +25,7 @@ export function accountLines(account, time) {
 
 /** 解除绑定和从列表移除之前要问的话 */
 export function leaveQuestion({ title, unbound, overlaps }) {
-  if (unbound) return '把「' + title + '」从列表移除？它的车和记录不再显示，但不会删除，重新登录同一个账号后会再出现。';
+  if (unbound) return '把「' + title + '」从列表移除？它的车和记录不再显示，但不会删除，之后可以在「以前账号的记录」里重新显示或删除。';
   return '解除绑定「' + title + '」？会删除这里保存的登录，不再读取车况和签到。车和以前的记录照常查看，重新登录同一个账号会接着记录。'
     + (overlaps ? '它的车在另一个账号里也有，解除后不会自动改由那个账号读取。' : '');
 }
