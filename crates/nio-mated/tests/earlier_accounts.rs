@@ -73,6 +73,59 @@ impl Installation {
         (status, serde_json::from_slice(&bytes).unwrap_or_default())
     }
 
+    /// Unbinds an account and takes it off the list, as the owner does it.
+    async fn forget(&self, user: &str) {
+        let (_, session) = self.ask("GET", "/api/session", "", Value::Null).await;
+        let key = account(user, "nio", "").login.account_key();
+        assert!(session["accounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["key"] == key));
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/logout")
+            .header("host", "127.0.0.1:17861")
+            .header("origin", "http://127.0.0.1:17861")
+            .header("x-dash", "1")
+            .header("x-account", key)
+            .body(Body::from(json!({"forget": true}).to_string()))
+            .unwrap();
+        let answer = self.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(answer.status().as_u16(), 202);
+    }
+
+    /// Everything kept about one car, wherever it is.
+    fn about(&self, car: &str) -> Vec<(String, String)> {
+        let answers = TripAnswers::beside(&self.store).unwrap();
+        let mut found = Vec::new();
+        for conn in [self.store.connection(), answers.connection()] {
+            for (table, columns) in tables(conn) {
+                let by_car = columns.iter().any(|(name, _)| name == "vehicle_id");
+                let whose = match by_car {
+                    true => "vehicle_id",
+                    false if table == "orders" => "json ->> '$.vehicleId'",
+                    false => continue,
+                };
+                let all: Vec<_> = columns
+                    .iter()
+                    .map(|(name, _)| format!("quote({name})"))
+                    .collect();
+                let sql = format!(
+                    "SELECT {} FROM {table} WHERE {whose} = ?1",
+                    all.join(" || ',' || ")
+                );
+                let mut stmt = conn.prepare(&sql).unwrap();
+                let rows = stmt
+                    .query_map([car], |row| row.get::<_, String>(0))
+                    .unwrap();
+                found.extend(rows.map(|row| (table.clone(), row.unwrap())));
+            }
+        }
+        found.sort();
+        found
+    }
+
     async fn earlier(&self) -> Vec<Value> {
         let (status, body) = self
             .ask("GET", "/api/earlier-accounts", "", Value::Null)
@@ -126,7 +179,7 @@ fn fill(data: &Path, store: &Store, user: &str, brand: &str, car: &str) {
     for conn in [store.connection(), answers.connection()] {
         for (table, columns) in tables(conn) {
             let values = columns.iter().map(|(name, kind)| match name.as_str() {
-                "profile" => format!("'{profile}'"),
+                "profile" | "account" => format!("'{profile}'"),
                 "vehicle_id" => format!("'{car}'"),
                 "json" => format!("'{{\"vehicleId\":\"{car}\"}}'"),
                 "kind" => "'charge'".to_string(),
@@ -140,7 +193,12 @@ fn fill(data: &Path, store: &Store, user: &str, brand: &str, car: &str) {
                 _ => "1".to_string(),
             });
             let values: Vec<_> = values.collect();
-            let sql = format!("INSERT INTO {table} VALUES ({})", values.join(", "));
+            // The service has settled where the records of a listed car are when it started.
+            let how = match table.as_str() {
+                "record_keepers" => "INSERT OR IGNORE",
+                _ => "INSERT",
+            };
+            let sql = format!("{how} INTO {table} VALUES ({})", values.join(", "));
             conn.execute(&sql, []).unwrap();
         }
     }
@@ -260,4 +318,115 @@ async fn records_of_an_earlier_account_can_be_seen_again() {
     assert_eq!(body["session"]["companions"][0]["key"], former);
     let unbound = body["accounts"].as_array().unwrap().iter();
     assert_eq!(unbound.filter(|a| a["unbound"] == true).count(), 2);
+}
+
+/// The ES9 was in the account of `ex` first and is in the one of `me` now; its records stayed where
+/// they were. `ex` also had an ET5 of its own.
+fn handed_on() -> Installation {
+    let mut ex = account("ex", "nio", "es9");
+    ex.login.cars = serde_json::from_value(json!([
+        {"id": "es9", "name": "es9"}, {"id": "et5", "name": "et5"}
+    ]))
+    .unwrap();
+    Installation::new(&[ex, account("me", "nio", "es9")], |data, store| {
+        fill(data, store, "ex", "nio", "et5");
+        store
+            .connection()
+            .execute("DELETE FROM checkin_records", [])
+            .unwrap();
+        store
+            .connection()
+            .execute("DELETE FROM orders", [])
+            .unwrap();
+        fill(data, store, "ex", "nio", "es9");
+        let order = r#"{"vehicleId":"et5"}"#;
+        let row = (derive_profile("ex"), "et5-order", order);
+        let sql = "INSERT INTO orders VALUES (?1, ?2, 1, ?3, 1)";
+        store.connection().execute(sql, row).unwrap();
+        for bills in ["battery_rent", "swap_payments"] {
+            let bills_of = derive_profile("ex");
+            store
+                .write_document(&bills_of, "default", bills, Some(&json!({})), AT)
+                .unwrap();
+        }
+    })
+}
+
+#[tokio::test]
+async fn deleting_an_earlier_account_spares_the_car_another_account_goes_on_with() {
+    let place = handed_on();
+    let ex = derive_profile("ex");
+    let key = vehicle_key(&ex, "es9");
+    let (_, body) = place.ask("GET", "/api/drives", &key, Value::Null).await;
+    assert_eq!(body["drives"].as_array().unwrap().len(), 1);
+    place.forget("ex").await;
+
+    // The car is still there under the same key, with all its trips.
+    let (_, session) = place.ask("GET", "/api/session", "", Value::Null).await;
+    let cars = session["session"]["vehicles"].as_array().unwrap();
+    assert_eq!(cars.len(), 1);
+    assert_eq!(
+        (&cars[0]["id"], &cars[0]["key"]),
+        (&json!("es9"), &json!(key))
+    );
+
+    // It is not among what can be deleted.
+    let earlier = place.earlier().await;
+    assert_eq!(earlier.len(), 1);
+    let listed = earlier[0]["cars"].as_array().unwrap().iter();
+    let listed: Vec<_> = listed.map(|car| car["name"].as_str().unwrap()).collect();
+    assert_eq!(listed, ["ex 的 et5"]);
+
+    let before = place.about("es9");
+    assert!(before.len() > 18, "{before:?}");
+    assert!(!place.about("et5").is_empty());
+    let path = format!(
+        "/api/earlier-accounts/{}",
+        earlier[0]["key"].as_str().unwrap()
+    );
+    let (status, body) = place.ask("DELETE", &path, "", Value::Null).await;
+    assert_eq!((status, &body["accounts"]), (200, &json!([])));
+
+    // Not a single row of the ES9 is gone, nor its files, nor the bills that name it.
+    assert_eq!(place.about("es9"), before);
+    let own = place.root.join("data/profiles").join(&ex);
+    assert!(own.join("es9/vehicle-photos/left.jpg").exists());
+    for bills in ["battery_rent", "swap_payments"] {
+        let kept = place.store.read_document(&ex, "default", bills).unwrap();
+        assert!(kept.is_some(), "{bills}");
+    }
+    let (status, body) = place.ask("GET", "/api/drives", &key, Value::Null).await;
+    assert_eq!((status, body["drives"].as_array().unwrap().len()), (200, 1));
+
+    // Everything else of that account is gone.
+    assert!(place.about("et5").is_empty());
+    assert!(!own.join("et5").exists() && !own.join("card-layout.json").exists());
+    let sql = "SELECT COUNT(*) FROM checkin_records WHERE profile = ?1";
+    let rows = place
+        .store
+        .connection()
+        .query_row(sql, [&ex], |row| row.get(0));
+    assert_eq!(rows, Ok(0));
+}
+
+#[tokio::test]
+async fn the_records_can_be_deleted_once_no_account_has_the_car_any_more() {
+    let place = handed_on();
+    place.forget("ex").await;
+    place.forget("me").await;
+    let earlier = place.earlier().await;
+    let holds = |account: &&Value| {
+        let mut cars = account["cars"].as_array().unwrap().iter();
+        cars.any(|car| car["name"] == "ex 的 es9")
+    };
+    let with_es9 = earlier.iter().find(holds).expect("found with its records");
+    let path = format!(
+        "/api/earlier-accounts/{}",
+        with_es9["key"].as_str().unwrap()
+    );
+    let (status, _) = place.ask("DELETE", &path, "", Value::Null).await;
+    assert_eq!(status, 200);
+    assert!(place.about("es9").is_empty());
+    let own = place.root.join("data/profiles").join(derive_profile("ex"));
+    assert!(!own.exists());
 }

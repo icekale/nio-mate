@@ -15,10 +15,15 @@ pub(crate) async fn read_bills<T: Transport>(
     reader: &mut Reader<'_, T>,
     store: &Store,
     profile: &str,
+    account: &str,
     car: &str,
     now: i64,
 ) {
     for order in store.unread_bills(profile, car, now).unwrap_or_default() {
+        // From another account that had this car; NIO shows it to that one alone.
+        if !store.has_order(account, &order).unwrap_or(false) {
+            continue;
+        }
         let Ok(bill) = bill(reader, &order).await else {
             return;
         };

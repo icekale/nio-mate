@@ -155,17 +155,20 @@ impl Store {
         let Some(((first, last), before)) = days else {
             return Ok(None);
         };
-        let mut known = cars.to_vec();
-        for id in self.recorded_vehicles(profile)? {
+        let mut known = Vec::new();
+        for (id, name) in cars {
+            known.push((self.keeper(profile, id)?, id.clone(), name.clone()));
+        }
+        for (keeper, id) in self.cars_of(profile)? {
             if !cars.iter().any(|(car, _)| *car == id) {
-                let (name, _) = self.name_of_car(profile, &id)?;
+                let (name, _) = self.name_of_car(&keeper, &id)?;
                 let name = name.unwrap_or_else(|| crate::companions::NAMELESS.to_string());
-                known.push((id, name));
+                known.push((keeper, id, name));
             }
         }
         let mut rows = Vec::new();
-        for (i, (id, name)) in known.iter().enumerate() {
-            let stats = self.vehicle_statistics(profile, id, now)?;
+        for (i, (keeper, id, name)) in known.iter().enumerate() {
+            let stats = self.vehicle_statistics(keeper, id, now)?;
             let current = Month::of(&stats, month, &today);
             // A car that left the account only counts while it was still used.
             if current.active() || (i < cars.len() && current.fixed > 0.0) {

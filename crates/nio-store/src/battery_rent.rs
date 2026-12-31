@@ -120,16 +120,17 @@ impl Store {
         vehicle_id: &str,
         entered: &[FixedCost],
     ) -> Result<Vec<FixedCost>> {
+        // The bills of a brand from every account: the car may have been in another one before.
         let mut saved = Vec::new();
-        for (brand, _) in DOCUMENTS {
-            saved.push(self.rent_bills(profile, brand)?);
+        for (_, document) in DOCUMENTS {
+            saved.push(self.account_documents::<RentBills>(profile, document)?);
         }
         let billed = |saved: &RentBills| saved.bills.values().any(Option::is_some);
-        if !saved.iter().any(billed) {
+        if !saved.iter().flatten().any(billed) {
             return Ok(Vec::new());
         }
         let text = |order: &Value, field: &str| order[field].as_str().map(str::to_string);
-        let orders = self.load_profile_orders(profile)?;
+        let orders = self.orders_for_car(profile, vehicle_id)?;
         let vins: Vec<_> = orders
             .iter()
             .filter(|order| order["vehicleId"] == vehicle_id)
@@ -146,15 +147,16 @@ impl Store {
             .collect();
         let mut costs = Vec::new();
         let mut seen = BTreeSet::new();
-        for saved in &saved {
-            let bills = saved
-                .bills
-                .iter()
-                .filter(|(number, _)| seen.insert(*number));
-            let bills = bills.filter_map(|(_, bill)| bill.as_ref());
-            let mut bills: Vec<_> = bills.filter(|bill| vins.contains(&bill.vin)).collect();
-            bills.sort_by(|a, b| a.from.cmp(&b.from));
-            for bill in &bills {
+        for accounts in &saved {
+            let bills = accounts.iter().flat_map(|saved| {
+                let bills = saved.bills.iter();
+                bills.map(|(number, bill)| (number, bill, saved.checked_at))
+            });
+            let bills = bills.filter(|(number, ..)| seen.insert(*number));
+            let bills = bills.filter_map(|(_, bill, at)| Some((bill.as_ref()?, at)));
+            let mut bills: Vec<_> = bills.filter(|(bill, _)| vins.contains(&bill.vin)).collect();
+            bills.sort_by(|(a, _), (b, _)| a.from.cmp(&b.from));
+            for (bill, _) in &bills {
                 let kind = match bill.wallet {
                     true => BillKind::Wallet,
                     false => BillKind::Billed,
@@ -163,7 +165,7 @@ impl Store {
             }
             if let Some(next) = bills
                 .last()
-                .and_then(|last| next_bill(last, saved.checked_at))
+                .and_then(|(last, checked_at)| next_bill(last, *checked_at))
             {
                 costs.extend(next.costs(BillKind::Expected, &entered));
             }

@@ -698,16 +698,17 @@ impl Store {
         let mut shown = Vec::new();
         let mut running = false;
         for car in cars {
+            let profile = &self.keeper(profile, car)?;
             if !self.trips_refused(profile, car, now)? {
                 running |= self.trip_months(profile, car)?.imported_at.is_none();
-                shown.push(car);
+                shown.push((profile.clone(), car));
             }
         }
         if !running {
             return Ok(None);
         }
         let mut out = ImportProgress::default();
-        for car in shown {
+        for (profile, car) in &shown {
             out.orders += self.unread_swaps(profile, car, now)?.len();
             out.orders += self.unread_bills(profile, car, now)?.len();
             out.months += self.unread_months(profile, car, now)?.len();

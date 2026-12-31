@@ -119,6 +119,8 @@ impl QuickAuthResult {
 /// Request-scoped context: scoped data dir for `power.json`, `config.env` and sidecar hooks.
 pub struct QuickAuthContext {
     pub data_dir: PathBuf,
+    /// The folder with the orders of the account; the same unless the records of the car are elsewhere.
+    pub orders_dir: PathBuf,
     pub env_file: PathBuf,
     pub docker: bool,
     /// Active-session login for session-authenticated change requests.
@@ -1299,7 +1301,7 @@ fn change_db_dir(files_dir: &Path, scoped: bool) -> PathBuf {
 }
 
 async fn trigger_change(ctx: &QuickAuthContext) -> String {
-    let files_dir = ctx.data_dir.clone();
+    let files_dir = ctx.orders_dir.clone();
     let account = change_account_from_dir(&files_dir);
     let db_dir = change_db_dir(&files_dir, account.is_some());
     let mut job = crate::change::ChangeJob::new(
@@ -1309,6 +1311,7 @@ async fn trigger_change(ctx: &QuickAuthContext) -> String {
         account,
         crate::change::now_ms(),
     );
+    job.log_dir = ctx.data_dir.clone();
     job.login = ctx.login.clone();
     match crate::change::trigger_change(job).await {
         Ok(_) => "ok".to_string(),

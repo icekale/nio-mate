@@ -1708,8 +1708,9 @@ impl Store {
         })
     }
 
-    /// Turns the profile's battery swap orders into sessions of the car each order names. Orders
-    /// without a car count for `vehicle_id`.
+    /// Turns the battery swap orders of this account into sessions of the car each order names, next
+    /// to the other records of that car. Orders without a car count for `vehicle_id`. When the
+    /// records of that car are here, the orders of other accounts for it are booked as well.
     pub fn sync_swap_orders_from_db(
         &self,
         profile: &str,
@@ -1724,12 +1725,23 @@ impl Store {
                 }
             }
         }
+        if self.keeper(profile, vehicle_id)? == profile {
+            let mut others = self.orders_elsewhere(profile, vehicle_id)?;
+            others.retain(|order| order["orderType"] == "pe_shaman_change");
+            if !others.is_empty() {
+                owners
+                    .entry(vehicle_id.to_string())
+                    .or_default()
+                    .extend(others);
+            }
+        }
         self.reassign_foreign_swaps(profile)?;
         let mut total = SwapSyncResult::default();
         for (owner, orders) in &owners {
-            let result = self.sync_swap_orders_tx(profile, owner, orders, now)?;
+            let keeper = self.keeper(profile, owner)?;
+            let result = self.sync_swap_orders_tx(&keeper, owner, orders, now)?;
             if result.upserted > 0 {
-                self.recompute_energy_costs(profile, owner, now)?;
+                self.recompute_energy_costs(&keeper, owner, now)?;
             }
             total.upserted += result.upserted;
             total.merged += result.merged;
@@ -1803,7 +1815,7 @@ impl Store {
             return Ok(result);
         }
         let capacity = self.read_capacity(profile, vehicle_id)?;
-        let payments = self.swap_payments(profile)?;
+        let payments = self.known_payments(profile)?;
         let fences = load_geofences(&self.conn, profile, vehicle_id)?;
         let provisional_rows = load_provisional_swaps(&self.conn, profile, vehicle_id)?;
         let mut deleted_provisional = BTreeSet::new();
@@ -2519,7 +2531,7 @@ impl Store {
         }
         let readings = self.swap_batteries(profile, vehicle_id, starts, local)?;
         let capacity = self.read_capacity(profile, vehicle_id)?;
-        let payments = self.swap_payments(profile)?;
+        let payments = self.known_payments(profile)?;
         for row in sessions
             .iter_mut()
             .filter(|row| row.kind == EnergyKind::Swap)
@@ -2572,7 +2584,20 @@ impl Store {
         let rows = stmt.query_map(params![profile, vehicle_id], |row| {
             Ok((row_to_session(row)?, row.get("order_json")?))
         })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut swaps: Vec<(EnergySessionRecord, Option<String>)> =
+            rows.collect::<rusqlite::Result<_>>()?;
+        let mut accounts = None;
+        for (swap, order) in swaps.iter_mut().filter(|(_, order)| order.is_none()) {
+            let Some(number) = &swap.order_no else {
+                continue;
+            };
+            let accounts = match &accounts {
+                Some(accounts) => accounts,
+                None => accounts.insert(self.order_accounts(profile)?),
+            };
+            *order = self.order_of(accounts, number)?;
+        }
+        Ok(swaps)
     }
 
     pub fn get_energy_session(

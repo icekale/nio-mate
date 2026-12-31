@@ -42,11 +42,13 @@ pub mod welfare;
 pub mod workspace;
 
 use actions::DaemonActions;
-use nio_api::{build_state_with_actions, router, AppState, SessionCore, StoreWorkspace};
+use nio_api::{
+    build_state_with_actions, router, AppState, SessionCore, SettleKeepers, StoreWorkspace,
+};
 use nio_auth::{Brand, Owner, SavedLogin, OWNER_FILE};
 use nio_store::Store;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone)]
 pub struct DaemonConfig {
@@ -90,10 +92,11 @@ impl DaemonConfig {
 /// The last reading of a car, from its files.
 fn cached_reading(
     db_dir: &Path,
+    keeper: &str,
     login: &SavedLogin,
     vehicle_id: &str,
 ) -> Option<serde_json::Value> {
-    let dir = vehicle_extra::resolve_extra_data_dir(db_dir, &login.profile, Some(vehicle_id));
+    let dir = vehicle_extra::resolve_extra_data_dir(db_dir, keeper, Some(vehicle_id));
     let read = |name: &str| -> Option<serde_json::Value> {
         serde_json::from_str(&std::fs::read_to_string(dir.join(name)).ok()?).ok()
     };
@@ -112,11 +115,24 @@ fn read_cached(db_dir: &Path, session: &mut SessionCore) {
     for login in session.logins() {
         let cars = login.cars.iter().map(|car| &car.id);
         for id in cars.chain(&login.vehicle_id).cloned().collect::<Vec<_>>() {
-            if let Some(reading) = cached_reading(db_dir, &login, &id) {
-                session.set_reading(&login.profile, &id, reading);
+            let keeper = session.keeper(&login.profile, &id).to_string();
+            if let Some(reading) = cached_reading(db_dir, &keeper, &login, &id) {
+                session.set_reading(&keeper, &id, reading);
             }
         }
     }
+}
+
+/// Where the records of a car are is kept in the database next to them. With a connection of its own:
+/// the session must not wait until a page has its answer.
+fn keepers_in(db_dir: &Path) -> Result<SettleKeepers, String> {
+    let store = Store::open_data_dir(db_dir).map_err(|err| err.to_string())?;
+    let store = Mutex::new(store);
+    Ok(Arc::new(move |profiles, listed, readers| {
+        let store = store.lock().unwrap_or_else(|err| err.into_inner());
+        let settled = store.settle_keepers(profiles, listed, readers, change::now_ms());
+        settled.map_err(|err| err.to_string())
+    }))
 }
 
 /// Builds the daemon state from an existing session (if any) and the SQLite store.
@@ -125,21 +141,22 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     let key_file = config.keys_dir.join("session.key");
     let mut session = SessionCore::open(&session_file, &key_file)?;
     read_car_pictures_soon(&mut session);
-    let (profile, vehicle_id) = match session.shown(None) {
-        Some(login) => {
-            let car = login
-                .vehicle_id
-                .unwrap_or_else(|| config.vehicle_id.clone());
-            (login.profile, car)
-        }
-        None => (config.profile.clone(), config.vehicle_id.clone()),
-    };
     // Recording goes on without them; the next start tries again.
     if let Err(err) = accounts::adopt_settings(config, session.settings_profile()) {
         eprintln!("[nio-mated] {err}");
     }
     let db_dir = config.data_dir.join("data");
     let store = Store::open_data_dir(&db_dir).map_err(|e| e.to_string())?;
+    session.keep_records_with(keepers_in(&db_dir)?);
+    let (profile, vehicle_id) = match session.shown(None) {
+        Some(login) => {
+            let car = login
+                .vehicle_id
+                .unwrap_or_else(|| config.vehicle_id.clone());
+            (session.keeper(&login.profile, &car).to_string(), car)
+        }
+        None => (config.profile.clone(), config.vehicle_id.clone()),
+    };
     if let Err(err) = persist::split_shared_vehicle_files(&store, &db_dir) {
         eprintln!("[nio-mated] 旧车况文件归位失败，原文件保留: {err}");
     }

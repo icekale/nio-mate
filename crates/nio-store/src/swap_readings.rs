@@ -233,8 +233,10 @@ impl Store {
         now: i64,
     ) -> Result<()> {
         let mut saved = self.swap_readings(profile, vehicle_id)?;
-        let entry = MonthUse { days, at: now };
-        saved.months.insert(month.to_string(), entry);
+        // In the month in which the car moves to another account, each may see its own days only.
+        let entry = saved.months.entry(month.to_string()).or_default();
+        entry.days.extend(days);
+        entry.at = now;
         self.write_readings(profile, vehicle_id, &saved, now)
     }
 

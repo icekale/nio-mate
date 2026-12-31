@@ -40,7 +40,10 @@ pub(crate) struct Kept {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Companion {
+    /// Where its records are.
     pub profile: String,
+    /// The account it was in last.
+    pub account: String,
     pub id: String,
     /// The name its owner gave it here, or else the one from NIO. `None` for a car that had left
     /// before this app was there.
@@ -98,13 +101,14 @@ impl Store {
     /// for the account of `brand`, so a car it does not name has left.
     pub fn remember_cars(
         &self,
-        profile: &str,
+        account: &str,
         brand: &str,
         listed: &[ListedCar],
         complete: bool,
         now: i64,
     ) -> Result<()> {
         for car in listed {
+            let profile = &self.keeper(account, &car.id)?;
             let before = self.kept_car(profile, &car.id)?;
             let old = before.clone().unwrap_or_default();
             let next = Kept {
@@ -124,20 +128,25 @@ impl Store {
         if !complete {
             return Ok(());
         }
-        let mut stmt = self
-            .conn
-            .prepare("SELECT vehicle_id FROM vehicle_documents WHERE profile = ?1 AND name = ?2")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT d.profile, d.vehicle_id FROM vehicle_documents AS d
+             LEFT JOIN record_keepers AS k ON k.vehicle_id = d.vehicle_id
+             WHERE COALESCE(k.account, d.profile) = ?1 AND d.profile = COALESCE(k.profile, d.profile)
+               AND d.name = ?2",
+        )?;
         let known = stmt
-            .query_map(params![profile, DOCUMENT], |row| row.get(0))?
-            .collect::<rusqlite::Result<Vec<String>>>()?;
-        for id in known {
-            let Some(mut car) = self.kept_car(profile, &id)? else {
+            .query_map(params![account, DOCUMENT], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+        for (profile, id) in known {
+            let Some(mut car) = self.kept_car(&profile, &id)? else {
                 continue;
             };
             let gone = !listed.iter().any(|listed| listed.id == id);
             if gone && car.left_at.is_none() && car.brand.as_deref() == Some(brand) {
                 car.left_at = Some(now);
-                self.keep_car(profile, &id, &car, now)?;
+                self.keep_car(&profile, &id, &car, now)?;
             }
         }
         Ok(())
@@ -153,8 +162,11 @@ impl Store {
                     WHERE profile = ?1 AND vehicle_id = ?2
                 UNION ALL SELECT MIN(start_at), MAX(end_at) FROM trip_energy
                     WHERE profile = ?1 AND vehicle_id = ?2
-                UNION ALL SELECT MIN(created_at), MAX(created_at) FROM orders
-                    WHERE profile = ?1 AND json ->> '$.vehicleId' = ?2)",
+                UNION ALL SELECT MIN(at), MAX(at) FROM (
+                    -- NIO counts the time of an order in seconds.
+                    SELECT CASE WHEN created_at < 100000000000 THEN created_at * 1000
+                        ELSE created_at END AS at FROM orders
+                    WHERE profile = ?1 AND json ->> '$.vehicleId' = ?2))",
             params![profile, vehicle_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
@@ -163,23 +175,24 @@ impl Store {
 
     /// The cars of this account with records that are not among `current`, the one that was there
     /// last first.
-    pub fn companions(&self, profile: &str, current: &BTreeSet<String>) -> Result<Vec<Companion>> {
+    pub fn companions(&self, account: &str, current: &BTreeSet<String>) -> Result<Vec<Companion>> {
         let mut found = Vec::new();
-        for id in self.recorded_vehicles(profile)? {
+        for (keeper, id) in self.cars_of(account)? {
             if id == DEFAULT_VEHICLE || current.contains(&id) {
                 continue;
             }
-            let kept = self.kept_car(profile, &id)?;
+            let kept = self.kept_car(&keeper, &id)?;
             // Its account was signed out here; the car has not left it.
             if kept.as_ref().is_some_and(|car| car.left_at.is_none()) {
                 continue;
             }
-            let Some((first_at, last_at)) = self.record_span(profile, &id)? else {
+            let Some((first_at, last_at)) = self.record_span(&keeper, &id)? else {
                 continue;
             };
             let kept = kept.unwrap_or_default();
             found.push(Companion {
-                profile: profile.to_string(),
+                profile: keeper,
+                account: account.to_string(),
                 id,
                 name: kept.given_name.or(kept.name),
                 model: kept.model,

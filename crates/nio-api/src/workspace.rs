@@ -163,32 +163,28 @@ fn every_car(
         .iter()
         .map(|(owner, car)| (owner.clone(), car.id.clone(), Some(car)))
         .collect();
-    let mut owners = vec![profile];
-    if limited {
-        owners.clear();
+    let current: BTreeSet<_> = cars.iter().map(|(_, car)| car.id.clone()).collect();
+    let mut accounts = vec![scope.account_profile()];
+    accounts.extend(scope.accounts.iter().map(String::as_str));
+    if scope.accounts.is_empty() {
+        accounts.extend(cars.iter().map(|(owner, _)| owner.as_str()));
     }
-    for (owner, _) in cars.iter().filter(|_| !limited) {
-        if !owners.contains(&owner.as_str()) {
-            owners.push(owner);
-        }
-    }
-    for owner in owners {
-        for id in store.recorded_vehicles(owner)? {
+    let mut seen = BTreeSet::new();
+    accounts.retain(|account| !limited && seen.insert(*account));
+    let mut left = Vec::new();
+    for account in accounts {
+        for (owner, id) in store.cars_of(account)? {
             if !vehicles.iter().any(|(_, known, _)| *known == id) {
-                vehicles.push((owner.to_string(), id, None));
+                vehicles.push((owner, id, None));
             }
         }
+        left.extend(store.companions(account, &current)?);
     }
-    let current: BTreeSet<_> = cars.iter().map(|(_, car)| car.id.clone()).collect();
     vehicles
         .into_iter()
         .map(|(owner, id, car)| {
             let shown = id == selected && owner == profile;
-            let left = match car {
-                Some(_) => Vec::new(),
-                None => store.companions(&owner, &current)?,
-            };
-            let left = left.iter().find(|left| left.id == id);
+            let left = left.iter().find(|left| car.is_none() && left.id == id);
             let until = left.map(|car| car.last_at);
             let (name, model) = match car {
                 Some(car) => (Some(car.name.clone()), car.model.clone()),
@@ -353,10 +349,24 @@ impl StoreWorkspace {
         }
     }
 
+    fn account<'a>(request: &'a WorkspaceRequest, profile: &'a str) -> &'a str {
+        let scope = request.scope.as_ref();
+        scope.map_or(profile, |scope| match scope.account_profile() {
+            "" => profile,
+            account => account,
+        })
+    }
+
+    /// Where the records of a car are, for the account that has it.
+    pub fn keeper(&self, account: &str, vehicle_id: &str) -> nio_store::Result<String> {
+        self.store.lock().unwrap().keeper(account, vehicle_id)
+    }
+
     /// The selected car's part of the database.
     pub fn backup(&self, request: &WorkspaceRequest) -> nio_store::Result<Value> {
         let (profile, vehicle) = self.owner(request);
-        self.store.lock().unwrap().export_vehicle(profile, vehicle)
+        let store = self.store.lock().unwrap();
+        store.export_vehicle(profile, Self::account(request, profile), vehicle)
     }
 
     /// `left_at` is for a car that is not in the account any more.
@@ -368,7 +378,8 @@ impl StoreWorkspace {
     ) -> nio_store::Result<()> {
         let (profile, vehicle) = self.owner(request);
         let store = self.store.lock().unwrap();
-        store.import_vehicle(profile, vehicle, database, left_at)?;
+        let account = Self::account(request, profile);
+        store.import_vehicle(profile, account, vehicle, database, left_at)?;
         *self.companions.lock().unwrap() = None;
         Ok(())
     }
@@ -395,16 +406,17 @@ impl StoreWorkspace {
                 Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
             };
         }
+        let account = Self::account(&request, profile);
         if path == "/api/analytics" && method == "GET" {
-            return match store.analytics_summary(profile) {
+            return match store.analytics_summary(account) {
                 Ok(summary) => json_response(200, json!({"ok": true, "summary": summary})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
         }
         if path == "/api/checkin-history" && method == "GET" {
             return match (
-                store.read_checkin_history(Some(profile), 365),
-                store.analytics_summary(profile),
+                store.read_checkin_history(Some(account), 365),
+                store.analytics_summary(account),
             ) {
                 (Ok(history), Ok(summary)) => json_response(
                     200,

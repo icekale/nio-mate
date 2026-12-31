@@ -37,6 +37,26 @@ impl Store {
         Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
     }
 
+    /// What every account has in a document that is kept for the whole account, `first` ahead.
+    pub(crate) fn account_documents<T: serde::de::DeserializeOwned>(
+        &self,
+        first: &str,
+        name: &str,
+    ) -> Result<Vec<T>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT json FROM vehicle_documents WHERE vehicle_id = ?1 AND name = ?2
+             ORDER BY profile <> ?3, profile",
+        )?;
+        let found = stmt.query_map([nio_core::DEFAULT_VEHICLE, name, first], |row| {
+            row.get::<_, String>(0)
+        })?;
+        let mut all = Vec::new();
+        for text in found {
+            all.extend(serde_json::from_str(&text?).ok());
+        }
+        Ok(all)
+    }
+
     /// `None` deletes the document.
     pub fn write_document(
         &self,

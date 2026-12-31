@@ -132,7 +132,7 @@ impl Store {
         let known: BTreeMap<String, Announcement> = self.by_release(ANNOUNCEMENTS)?;
         let mut names = Vec::new();
         for car in cars {
-            for release in self.saved_releases(profile, car)? {
+            for release in self.saved_releases(&self.keeper(profile, car)?, car)? {
                 let recent = release.released_at.is_some_and(|at| now - at < RECENT_MS);
                 let pause = if recent { LOOK_AGAIN_MS } else { RECENT_MS };
                 let Some(name) = release.name else { continue };

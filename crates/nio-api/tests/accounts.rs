@@ -253,3 +253,72 @@ async fn one_account_can_expire_be_named_or_leave_without_touching_the_others() 
     let core = pages.state.core.lock().unwrap();
     assert_eq!(core.session.settings_profile(), Some("me"));
 }
+
+/// Settles it as the database does: whoever is listed with a car first keeps its records for good.
+fn keep_records(pages: &Pages) {
+    let known = std::sync::Mutex::new(Keepers::new());
+    let settle: SettleKeepers = Arc::new(move |_, listed, _| {
+        let mut known = known.lock().unwrap();
+        for (profile, car) in listed {
+            known.entry(car.clone()).or_insert(profile.clone());
+        }
+        Ok(known.clone())
+    });
+    let mut core = pages.state.core.lock().unwrap();
+    core.session.keep_records_with(settle);
+}
+
+#[tokio::test]
+async fn a_car_goes_on_with_another_account_that_has_it_and_keeps_its_records_and_key() {
+    let mine = account("me", Brand::Nio, &["es6"]);
+    let family = account("family", Brand::Nio, &["es6"]);
+    let (me, other) = (mine.login.account_key(), family.login.account_key());
+    let pages = Pages::new(vec![mine, family]);
+    keep_records(&pages);
+    let key = vehicle_key("me", "es6");
+    let reader = || {
+        let core = pages.state.core.lock().unwrap();
+        let login = core.session.login_of_car("es6");
+        login.map(|login| login.account_key())
+    };
+    assert_eq!(reader(), Some(me.clone()), "added first");
+
+    // Its login ends: the car is not paused, and everything about it is where it was.
+    let end = |ended: bool| {
+        let mut core = pages.state.core.lock().unwrap();
+        core.session.update(&me, |account| {
+            account.result = match ended {
+                true => nio_auth::AccountResult::Reauth,
+                false => nio_auth::AccountResult::Initial,
+            };
+        });
+    };
+    end(true);
+    assert_eq!(reader(), Some(other.clone()));
+    let (_, body, _) = pages.ask("GET", "/api/session", &[], "").await;
+    let cars = body["session"]["vehicles"].as_array().unwrap();
+    assert_eq!(cars.len(), 1);
+    assert_eq!(
+        (&cars[0]["key"], &cars[0]["expired"]),
+        (&json!(key), &Value::Null)
+    );
+    assert_eq!(cars[0]["account"], other);
+    let es6 = [("x-vehicle", key.as_str())];
+    let (status, body, _) = pages.ask("GET", "/api/drives", &es6, "").await;
+    assert_eq!((status, &body["profile"]), (StatusCode::OK, &json!("me")));
+    // A member of the family who may see the car still does.
+    let rights: nio_auth::Rights = serde_json::from_value(json!({
+        "name": "妈妈", "level": "all", "cars": [key], "accounts": [],
+    }))
+    .unwrap();
+    {
+        let core = pages.state.core.lock().unwrap();
+        let seen = core.session.seen_by(&rights);
+        assert_eq!(seen.garage().len(), 1);
+        assert!(seen.login_by_key(&key).is_some());
+    }
+
+    // Signed in again, the first one reads it as before.
+    end(false);
+    assert_eq!(reader(), Some(me));
+}

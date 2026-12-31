@@ -296,9 +296,11 @@ mod tests {
             (Some(60.5), Some(10.0), Some(20.0))
         );
         assert_eq!(sold.covered_by.as_deref(), Some("优惠券"));
-        assert!(store.swap_archive("another", "sold").unwrap().swaps[0]
-            .energy_kwh
-            .is_none());
+        // The same order: whoever asked, it is known what the car got. NIO tells each account itself.
+        let seen = store.swap_archive("another", "sold").unwrap();
+        assert_eq!(seen.swaps[0].energy_kwh, Some(60.5));
+        let unread = store.unread_swap_details("another", now).unwrap();
+        assert_eq!(unread.len(), 5);
         let swaps = store.swap_archive("p", "a").unwrap().swaps;
         assert!(swaps[0].benefit && swaps[0].covered_by.is_none());
         let gains: Vec<_> = swaps.iter().map(|s| s.energy_kwh).collect();

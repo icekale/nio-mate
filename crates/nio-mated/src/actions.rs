@@ -142,7 +142,10 @@ fn ensure_capacity_of(store: &Store, login: &SavedLogin, car: &nio_auth::NioCar)
         Some("L80") | Some("L90") => 85.0,
         _ => 60.0,
     };
-    let Ok(settings) = store.read_car_settings(&login.profile, &car.id) else {
+    let Ok(keeper) = store.keeper(&login.profile, &car.id) else {
+        return;
+    };
+    let Ok(settings) = store.read_car_settings(&keeper, &car.id) else {
         return;
     };
     if settings.updated_at.is_some()
@@ -155,7 +158,7 @@ fn ensure_capacity_of(store: &Store, login: &SavedLogin, car: &nio_auth::NioCar)
         usable_kwh: Some(Some(kwh)),
         ..Default::default()
     };
-    let _ = store.save_car_settings(&login.profile, &car.id, &patch, now_ms());
+    let _ = store.save_car_settings(&keeper, &car.id, &patch, now_ms());
 }
 
 /// Keeps what the cars of this login are called and look like, for when they are sold. `complete`
@@ -324,15 +327,24 @@ pub fn finish_check(
         let account = core.session.account_by_key(key).cloned();
         account.filter(|_| denied).map(|account| {
             let name = (core.session.accounts().len() > 1).then(|| core.session.title_of(&account));
-            (account.login, name)
+            let car = account.login.vehicle_id.as_deref();
+            let keeper = car.map(|car| core.session.keeper(&account.login.profile, car));
+            let keeper = keeper.unwrap_or(&account.login.profile).to_string();
+            (account.login, name, keeper)
         })
     };
-    if let Some((login, name)) = ended {
-        tell_login_expired(config, &login, name.as_deref(), now);
+    if let Some((login, name, keeper)) = ended {
+        tell_login_expired(config, &login, &keeper, name.as_deref(), now);
     }
 }
 
-fn tell_login_expired(config: &DaemonConfig, login: &SavedLogin, name: Option<&str>, now: i64) {
+fn tell_login_expired(
+    config: &DaemonConfig,
+    login: &SavedLogin,
+    keeper: &str,
+    name: Option<&str>,
+    now: i64,
+) {
     const TITLE: &str = "蔚来登录需要重新验证";
     let title = match name {
         Some(name) => format!("「{name}」的登录需要重新验证"),
@@ -345,7 +357,7 @@ fn tell_login_expired(config: &DaemonConfig, login: &SavedLogin, name: Option<&s
     let queue = queue.unwrap_or_else(|| db_dir.join(nio_api::NOTICES_FILE));
     crate::vehicle_alerts::enqueue_desktop_notification(&queue, &title, BODY, "session", None, now);
     let car = login.vehicle_id.as_deref();
-    let (_, log_dir) = crate::fetch::account_dirs(&db_dir, &login.profile, car);
+    let (_, log_dir) = crate::fetch::account_dirs(&db_dir, keeper, car);
     crate::checkin::notify_webhook(&env, &db_dir, &log_dir, &title, BODY, "session", now);
 }
 

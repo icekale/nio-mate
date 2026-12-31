@@ -48,7 +48,14 @@ const VISITORS_FILE: &str = "visitors.json";
 /// Active account/vehicle scope of the session that issued a workspace request.
 #[derive(Debug, Clone, Default)]
 pub struct WorkspaceScope {
+    /// Where the records of the car are.
     pub profile: String,
+    /// The profile of the account that reads the car, when its records are not with that one.
+    pub account: Option<String>,
+    /// The profiles of all accounts this caller sees.
+    pub accounts: Vec<String>,
+    /// The cars that this person's accounts read, whatever the brand.
+    pub own_cars: Vec<nio_auth::NioCar>,
     pub vehicle_id: Option<String>,
     pub cars: Vec<nio_auth::NioCar>,
     /// Active-session login used by session-authenticated backend requests (e.g. change sync).
@@ -80,20 +87,25 @@ impl WorkspaceScope {
         self.garage.clone()
     }
 
+    /// What belongs to an account and not to a car is with this one: orders, check-ins, the layout.
+    pub fn account_profile(&self) -> &str {
+        self.account.as_deref().unwrap_or(&self.profile)
+    }
+
     pub fn settings_profile(&self) -> &str {
-        self.settings.as_deref().unwrap_or(&self.profile)
+        self.settings.as_deref().unwrap_or(self.account_profile())
     }
 
     /// What the owner calls this account; `None` while there is only one to speak of.
     pub fn account_title(&self) -> Option<String> {
         let mut accounts = self.nio_accounts.iter();
-        let own = accounts.find(|(profile, _, _)| *profile == self.profile);
+        let own = accounts.find(|(profile, _, _)| profile == self.account_profile());
         own.filter(|_| self.nio_accounts.len() > 1)
             .map(|(_, _, title)| title.clone())
     }
 
     pub fn nio_profile(&self) -> &str {
-        self.nio.as_deref().unwrap_or(&self.profile)
+        self.nio.as_deref().unwrap_or(self.account_profile())
     }
 }
 
@@ -1285,7 +1297,7 @@ fn companions_for(state: &AppState, caller: &Caller) -> Vec<(Companion, SavedLog
     let cars = state.workspace.companions(&profiles, &current).into_iter();
     cars.filter(seen)
         .filter_map(|car| {
-            let mut own = logins.iter().filter(|login| login.profile == car.profile);
+            let mut own = logins.iter().filter(|login| login.profile == car.account);
             let brand = |login: &&SavedLogin| car.brand.as_deref() == Some(login.brand.as_str());
             let login = own.clone().find(brand).or(own.next())?.clone();
             Some((car, login))
@@ -1451,8 +1463,16 @@ async fn handle_workspace(
         });
         let scope = login.map(|login| {
             let nio = session.nio_login(&login).map(|login| login.profile);
+            let car = login.vehicle_id.as_deref();
+            let keeper = car.map_or(login.profile.as_str(), |car| {
+                session.keeper(&login.profile, car)
+            });
+            let accounts = session.accounts().iter();
             WorkspaceScope {
-                profile: login.profile.clone(),
+                profile: keeper.to_string(),
+                account: Some(login.profile.clone()),
+                accounts: accounts.map(|a| a.login.profile.clone()).collect(),
+                own_cars: session.cars_of_person(&login.profile),
                 vehicle_id: login.vehicle_id.clone(),
                 cars: login.cars.clone(),
                 garage: session.garage(),
@@ -1492,6 +1512,7 @@ async fn handle_workspace(
         garage.push((car.profile.clone(), listed_car(&car)));
         WorkspaceScope {
             profile: car.profile.clone(),
+            account: Some(car.account.clone()),
             vehicle_id: Some(car.id.clone()),
             cars: vec![listed_car(&car)],
             garage,

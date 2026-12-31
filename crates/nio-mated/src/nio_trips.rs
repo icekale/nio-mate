@@ -123,42 +123,50 @@ pub(crate) async fn read_trips(
     if nio || brand == nio_auth::Brand::Onvo {
         crate::rent_bills::read_rent(&mut reader, store, &profile, brand.as_str(), now).await;
     }
-    if nio {
-        for car in cars {
-            crate::repair_bills::read_bills(&mut reader, store, &profile, car, now).await;
+    // From here on about single cars, whose records may be with another account.
+    let mut keepers = Vec::new();
+    for car in cars {
+        match store.keeper(&profile, car) {
+            Ok(keeper) => keepers.push((keeper, car.as_str())),
+            Err(_) => return Next::Later,
         }
     }
     if nio {
-        for car in cars {
-            crate::free_swaps::read_perk(&mut reader, store, &profile, car, now).await;
+        for (keeper, car) in &keepers {
+            crate::repair_bills::read_bills(&mut reader, store, keeper, &profile, car, now).await;
+        }
+    }
+    if nio {
+        for (keeper, car) in &keepers {
+            crate::free_swaps::read_perk(&mut reader, store, keeper, car, now).await;
         }
     }
     let mut shown = Vec::new();
-    for car in cars {
-        match read_lists(&mut reader, store, &profile, car, now).await {
-            Ok(true) => shown.push(car.as_str()),
+    for (keeper, car) in &keepers {
+        match read_lists(&mut reader, store, keeper, car, now).await {
+            Ok(true) => shown.push((keeper.as_str(), *car)),
             Ok(false) | Err(Stop::Later) => {}
             Err(Stop::Refused) => {
-                let _ = store.save_swaps_refused(&profile, car, now);
+                let _ = store.save_swaps_refused(keeper, car, now);
             }
         }
     }
     if nio {
-        for car in &shown {
-            crate::assisted_driving::read_use(&mut reader, store, &profile, car, now).await;
+        for (keeper, car) in &shown {
+            crate::assisted_driving::read_use(&mut reader, store, keeper, car, now).await;
         }
     }
-    let unkept = match open_trips(&mut reader, store, &profile, &shown, now).await {
+    let unkept = match open_trips(&mut reader, store, &shown, now).await {
         Some(unkept) => keep_answers(&mut reader, unkept).await,
         None => false,
     };
     let mut more = false;
     if let Some(dir) = terrain {
         let terrain = Terrain::new(transport, dir);
-        more = climb_trips(terrain, store, &profile, cars, cancel, now).await;
+        more = climb_trips(terrain, store, &keepers, cancel, now).await;
     }
-    for car in cars {
-        if let Err(err) = store.refresh_measured_capacity(&profile, car, now) {
+    for (keeper, car) in &keepers {
+        if let Err(err) = store.refresh_measured_capacity(keeper, car, now) {
             eprintln!("[nio-mated] 电池容量更新失败: {err}");
         }
     }
@@ -218,12 +226,11 @@ async fn read_lists<T: Transport>(
 async fn open_trips<T: Transport>(
     reader: &mut Reader<'_, T>,
     store: &Store,
-    profile: &str,
-    cars: &[&str],
+    cars: &[(&str, &str)],
     now: i64,
 ) -> Option<Vec<(String, WantedTrip)>> {
     let (mut wanted, mut unkept) = (Vec::new(), Vec::new());
-    for car in cars {
+    for (_, car) in cars {
         let trips = reader.wanted(car).ok()?;
         wanted.extend(trips.now.into_iter().map(|trip| (*car, trip)));
         unkept.extend(trips.later.into_iter().map(|trip| (car.to_string(), trip)));
@@ -258,12 +265,12 @@ async fn open_trips<T: Transport>(
             reader.save_refused(car, &trip.id);
         }
         if failing || !opened {
-            let _ = store.save_swaps_refused(profile, car, now);
+            let _ = store.save_swaps_refused(&reader.keeper(car), car, now);
         }
     }
     if !failing {
-        for car in cars {
-            let _ = store.save_imported(profile, car, now);
+        for (keeper, car) in cars {
+            let _ = store.save_imported(keeper, car, now);
         }
     }
     (!failing).then_some(unkept)
@@ -286,7 +293,7 @@ async fn keep_answers<T: Transport>(
             Ok(()) => refused = 0,
             Err(Stop::Later) => return false,
             Err(Stop::Refused) => {
-                let _ = kept.save_refused(reader.profile, car, &trip.id, reader.now);
+                let _ = kept.save_refused(&reader.keeper(car), car, &trip.id, reader.now);
                 refused += 1;
             }
         }
@@ -446,13 +453,12 @@ const CLIMB_FOR: Duration = Duration::from_secs(20);
 async fn climb_trips(
     mut terrain: Terrain<'_, impl Transport>,
     store: &Store,
-    profile: &str,
-    cars: &[String],
+    cars: &[(String, &str)],
     cancel: &AtomicBool,
     now: i64,
 ) -> bool {
     let begun = std::time::Instant::now();
-    for car in cars {
+    for (profile, car) in cars {
         let Ok(trips) = store.trips_without_climb(profile, car, now) else {
             continue;
         };
@@ -469,7 +475,7 @@ async fn climb_trips(
                 }
                 Err(message) => {
                     eprintln!("[nio-mated] 地形数据读取失败: {message}");
-                    for car in cars {
+                    for (profile, car) in cars {
                         let _ = store.save_terrain_failed(profile, car, now);
                     }
                     return false;
@@ -587,6 +593,7 @@ pub(crate) struct Reader<'a, T: Transport> {
     store: &'a Store,
     /// `None` when that database cannot be used: the trips are read all the same.
     kept: Option<TripAnswers>,
+    /// Of the account that asks.
     profile: &'a str,
     now: i64,
     user: String,
@@ -602,6 +609,12 @@ pub(crate) struct Reader<'a, T: Transport> {
 }
 
 impl<T: Transport> Reader<'_, T> {
+    /// The profile that has the records of this car.
+    fn keeper(&self, car: &str) -> String {
+        let keeper = self.store.keeper(self.profile, car);
+        keeper.unwrap_or_else(|_| self.profile.to_string())
+    }
+
     /// The answer as it came, for any address read with this login.
     pub(crate) async fn ask(&mut self, address: &str, month: Option<&str>) -> Result<Value, Stop> {
         self.send(address, month, None).await
@@ -743,14 +756,14 @@ impl<T: Transport> Reader<'_, T> {
             })
             .collect();
         let (store, now) = (self.store, self.now);
-        let saved = store.save_trip_list(self.profile, car, month, &trips, now);
+        let saved = store.save_trip_list(&self.keeper(car), car, month, &trips, now);
         saved.map_err(|_| Stop::Later)?;
         self.trips.insert(key, trips.clone());
         Ok(trips)
     }
 
     fn wanted(&self, car: &str) -> nio_store::Result<WantedTrips> {
-        let (store, profile, now) = (self.store, self.profile, self.now);
+        let (store, profile, now) = (self.store, &self.keeper(car), self.now);
         match &self.kept {
             Some(kept) => kept.wanted(store, profile, car, VERSION, now),
             None => Ok(WantedTrips {
@@ -766,7 +779,7 @@ impl<T: Transport> Reader<'_, T> {
             return Err(Stop::Later);
         }
         let later = |_| Stop::Later;
-        let (store, profile, now) = (self.store, self.profile, self.now);
+        let (store, profile, now) = (self.store, &self.keeper(car), self.now);
         let known = store.trip_end(profile, car, id).map_err(later)?;
         let (end_at, mapped) = known.unwrap_or_default();
         let kept = self.kept.as_ref();
@@ -804,7 +817,7 @@ impl<T: Transport> Reader<'_, T> {
 
     /// NIO opens other trips, but not this one.
     fn save_refused(&self, car: &str, id: &str) {
-        let (store, profile, now) = (self.store, self.profile, self.now);
+        let (store, profile, now) = (self.store, &self.keeper(car), self.now);
         let _ = store.save_trip_reading(profile, car, id, None, now);
         if let Some(kept) = &self.kept {
             let _ = kept.save_refused(profile, car, id, now);

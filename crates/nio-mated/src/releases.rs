@@ -26,6 +26,9 @@ pub(crate) async fn name_releases(
 ) {
     let mut asked = false;
     for car in cars {
+        let Ok(profile) = &store.keeper(profile, car) else {
+            continue;
+        };
         for package in store
             .unknown_releases(profile, car, now)
             .unwrap_or_default()

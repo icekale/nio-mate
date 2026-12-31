@@ -790,7 +790,7 @@ impl DaemonWorkspace {
         let named = names.any(|name| name.eq_ignore_ascii_case("x-account"));
         let brand = scope.login.as_ref().map(|login| login.brand);
         Some(match brand.filter(|_| named) {
-            Some(nio_auth::Brand::Onvo) => (nio_auth::Brand::Onvo, scope.profile.as_str()),
+            Some(nio_auth::Brand::Onvo) => (nio_auth::Brand::Onvo, scope.account_profile()),
             _ => (nio_auth::Brand::Nio, scope.nio_profile()),
         })
     }
@@ -836,6 +836,7 @@ impl DaemonWorkspace {
                 .is_some_and(|root| root.join("session.enc").exists());
         crate::quick_auth::QuickAuthContext {
             data_dir,
+            orders_dir: self.orders_dir(request),
             env_file: self.env_file.clone(),
             docker,
             login: request.scope.as_ref().and_then(|scope| scope.login.clone()),
@@ -954,19 +955,20 @@ impl DaemonWorkspace {
 
     fn backup_targets(&self, request: &WorkspaceRequest) -> Vec<(&'static str, PathBuf)> {
         let (account, data) = self.account_and_data_dirs(request);
+        let orders = self.orders_dir(request);
         vec![
             ("vehicle.json", data.join("vehicle.json")),
             ("history.json", data.join("history.json")),
             ("last-fetch.json", data.join("last-fetch.json")),
-            ("change.json", data.join("change.json")),
+            ("change.json", orders.join("change.json")),
             (
                 "last-fetch-change.json",
-                data.join("last-fetch-change.json"),
+                orders.join("last-fetch-change.json"),
             ),
-            ("change-ledger.json", data.join("change-ledger.json")),
+            ("change-ledger.json", orders.join("change-ledger.json")),
             (
                 "change-ledger-state.json",
-                data.join("change-ledger-state.json"),
+                orders.join("change-ledger-state.json"),
             ),
             ("checkin.json", account.join("checkin.json")),
             ("checkin-history.json", account.join("checkin-history.json")),
@@ -987,10 +989,11 @@ impl DaemonWorkspace {
 
     /// The car a backup is about, when it belongs to an account shown here that does not have it any
     /// more. It cannot be chosen before its records are back, so the file says where they go.
-    fn former_car(request: &WorkspaceRequest, database: &Value) -> Option<WorkspaceScope> {
+    fn former_car(&self, request: &WorkspaceRequest, database: &Value) -> Option<WorkspaceScope> {
         let scope = request.scope.as_ref()?;
+        let profile = database["account"].as_str();
         let (profile, id) = (
-            database["profile"].as_str()?,
+            profile.or(database["profile"].as_str())?,
             database["vehicleId"].as_str()?,
         );
         if id == nio_core::DEFAULT_VEHICLE || !is_folder_name(id) {
@@ -998,9 +1001,16 @@ impl DaemonWorkspace {
         }
         let cars = scope.all_cars();
         let own = scope.vehicle_id.as_deref() == Some(id) || cars.iter().any(|(_, c)| c.id == id);
-        let known = scope.profile == profile || cars.iter().any(|(p, _)| p == profile);
+        let known = scope.profile == profile
+            || scope.account_profile() == profile
+            || scope.accounts.iter().any(|own| own == profile)
+            || cars.iter().any(|(p, _)| p == profile);
         (known && !own).then(|| WorkspaceScope {
-            profile: profile.to_string(),
+            profile: self
+                .inner
+                .keeper(profile, id)
+                .unwrap_or_else(|_| profile.to_string()),
+            account: Some(profile.to_string()),
             vehicle_id: Some(id.to_string()),
             ..Default::default()
         })
@@ -1057,7 +1067,7 @@ impl DaemonWorkspace {
             };
             // First, because it checks whose backup this is. Files of version 1 have no database.
             let database = body.get("database").filter(|value| value.is_object());
-            let former = database.and_then(|database| Self::former_car(request, database));
+            let former = database.and_then(|database| self.former_car(request, database));
             let companion = former.is_some();
             let owner = WorkspaceRequest {
                 body: Vec::new(),
@@ -1077,6 +1087,16 @@ impl DaemonWorkspace {
                 }
             }
             let mut targets = self.backup_targets(&owner);
+            // Whose orders and check-ins it has; the account may have been another one then.
+            let of = database.map(|database| match &database["account"] {
+                Value::Null => database["profile"].as_str(),
+                account => account.as_str(),
+            });
+            let own = request.scope.as_ref().map(|scope| scope.account_profile());
+            if !companion && of.is_some_and(|of| own.is_some_and(|own| of != Some(own))) {
+                let (_, car) = self.account_and_data_dirs(&owner);
+                targets.retain(|(name, path)| path.starts_with(&car) && !is_order_file(name));
+            }
             if companion {
                 // The check-ins and the layout of the account go on without this car.
                 let (_, own) = self.account_and_data_dirs(&owner);
@@ -1192,16 +1212,16 @@ impl DaemonWorkspace {
         }
         let env = crate::change::job_env(&self.env_file);
         let scope = request.scope.clone().unwrap_or_default();
-        let cars = scope.cars.into_iter().map(|car| car.id);
+        let cars = scope.cars.iter().map(|car| car.id.clone());
         let cars: Vec<_> = cars
             .filter(|car| !nio_fetch::poll::car_paused(&env, car) && !scope.ended.contains(car))
             .collect();
         // After the first login the orders come first; until then their number is unknown.
         let ordering = triggers().change_running.load(Ordering::SeqCst);
         let progress = Store::open_data_dir(&self.data_dir).and_then(|store| {
-            let mut progress = store.import_progress(&scope.profile, &cars, now_ms())?;
+            let mut progress = store.import_progress(scope.account_profile(), &cars, now_ms())?;
             if let Some(progress) = progress.as_mut().filter(|_| ordering) {
-                if store.analytics_summary(&scope.profile)?.orders == 0 {
+                if store.analytics_summary(scope.account_profile())?.orders == 0 {
                     progress.orders += 1;
                 }
             }
@@ -1438,7 +1458,7 @@ impl DaemonWorkspace {
                 },
                 "logs": logs,
                 "display": env.get("NIO_TRAY_DISPLAY"),
-                "orders": read_json_file(&data_dir.join("change.json")).and_then(|change| {
+                "orders": read_json_file(&self.orders_dir(request).join("change.json")).and_then(|change| {
                     change.pointer("/resultData/data")?.as_array().map(Vec::len)
                 }),
             }),
@@ -1504,13 +1524,12 @@ impl DaemonWorkspace {
     }
 
     fn change_job(&self, request: &WorkspaceRequest) -> crate::change::ChangeJob {
-        let files_dir =
-            crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
+        let files_dir = self.orders_dir(request);
         let account = request
             .scope
             .as_ref()
             .map(|scope| crate::change::ChangeAccount {
-                profile: nio_core::canonical_profile(Some(scope.profile.as_str())).to_string(),
+                profile: nio_core::canonical_profile(Some(scope.account_profile())).to_string(),
                 vehicle_id: scope
                     .vehicle_id
                     .clone()
@@ -1525,27 +1544,18 @@ impl DaemonWorkspace {
             account,
             now_ms(),
         );
+        job.log_dir = self.account_and_data_dirs(request).1;
         job.login = login;
         job
     }
 
     fn checkin_job(&self, request: &WorkspaceRequest) -> crate::checkin::CheckinJob {
         let login = request.scope.as_ref().and_then(|scope| scope.login.clone());
-        let data_dir =
-            crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
-        // Node `getAccountDir()`: parent of the vehicle data dir when a session is active.
-        let account_dir = if request.scope.is_some() {
-            data_dir
-                .parent()
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| data_dir.clone())
-        } else {
-            data_dir.clone()
-        };
+        let (account_dir, data_dir) = self.account_and_data_dirs(request);
         let profile = request
             .scope
             .as_ref()
-            .map(|scope| nio_core::canonical_profile(Some(scope.profile.as_str())).to_string());
+            .map(|scope| nio_core::canonical_profile(Some(scope.account_profile())).to_string());
         let submit = request.headers.iter().any(|(key, value)| {
             key.eq_ignore_ascii_case("x-nio-checkin") && value.trim() == "submit"
         });
@@ -1563,34 +1573,41 @@ impl DaemonWorkspace {
         job
     }
 
+    /// The folder of the account and the one with the records of the car. The first is not always
+    /// around the second: the records stay where they are when another account goes on with the car.
     fn account_and_data_dirs(&self, request: &WorkspaceRequest) -> (PathBuf, PathBuf) {
         let data_dir =
             crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
-        // Node `getAccountDir()`: parent of the vehicle data dir when a session is active.
-        let account_dir = if request.scope.is_some() {
-            data_dir
-                .parent()
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| data_dir.clone())
-        } else {
-            data_dir.clone()
+        let account_dir = match (&request.scope, self.orders_dir(request).parent()) {
+            (Some(_), Some(account_dir)) => account_dir.to_path_buf(),
+            _ => data_dir.clone(),
         };
         (account_dir, data_dir)
+    }
+
+    /// The orders are read for a car, but they are those of the account.
+    fn orders_dir(&self, request: &WorkspaceRequest) -> PathBuf {
+        let Some(scope) = &request.scope else {
+            return self.data_dir.clone();
+        };
+        let car = scope.vehicle_id.as_deref();
+        crate::vehicle_extra::resolve_extra_data_dir(&self.data_dir, scope.account_profile(), car)
     }
 
     fn monthly_report_job(&self, request: &WorkspaceRequest) -> crate::monthly_report::Job {
         let env = crate::change::job_env(&self.env_file);
         let (account_dir, _) = self.account_and_data_dirs(request);
         let scope = request.scope.clone().unwrap_or_default();
-        // One person has the same profile with every brand.
-        let cars = scope.all_cars().into_iter();
-        let cars = cars.filter(|(profile, _)| *profile == scope.profile);
-        let cars = cars.map(|(_, car)| (car.id, car.name)).collect();
+        let own = match scope.own_cars.is_empty() {
+            true => scope.cars.clone(),
+            false => scope.own_cars.clone(),
+        };
+        let cars = own.into_iter().map(|car| (car.id, car.name)).collect();
         crate::monthly_report::Job {
             account: scope.account_title(),
             db_dir: self.data_dir.clone(),
             account_dir,
-            profile: scope.profile,
+            profile: scope.account_profile().to_string(),
             vehicle_id: scope.vehicle_id,
             cars,
             options: crate::vehicle_alerts::DispatchOptions::from_lookup(|key| {
@@ -1605,7 +1622,7 @@ impl DaemonWorkspace {
         let profile = request
             .scope
             .as_ref()
-            .map(|scope| nio_core::canonical_profile(Some(scope.profile.as_str())).to_string());
+            .map(|scope| nio_core::canonical_profile(Some(scope.account_profile())).to_string());
         let mut job = crate::welfare::WelfareJob::new(
             account_dir,
             data_dir,
@@ -1845,19 +1862,47 @@ fn is_account_file(name: &str) -> bool {
     )
 }
 
-/// The orders with what the benefits covered; `None` to send them as they are.
+/// Kept for the account that ordered, see `ChangeJob::files_dir`.
+fn is_order_file(name: &str) -> bool {
+    matches!(
+        name,
+        "change.json"
+            | "last-fetch-change.json"
+            | "change-ledger.json"
+            | "change-ledger-state.json"
+    )
+}
+
+/// The orders with those that other accounts made for this car and with what the benefits covered;
+/// `None` to send them as they are.
 fn with_payments(db_dir: &Path, request: &WorkspaceRequest, body: &[u8]) -> Option<Vec<u8>> {
-    let profile = &request.scope.as_ref()?.profile;
+    let scope = request.scope.as_ref()?;
+    let account = scope.account_profile();
     let mut change: Value = serde_json::from_slice(body).ok()?;
     let orders = change.pointer_mut("/resultData/data")?.as_array_mut()?;
     let store = Store::open_data_dir(db_dir).ok()?;
-    store.add_payments(profile, orders).ok()?;
+    if let Some(car) = &scope.vehicle_id {
+        for order in store.orders_elsewhere(account, car).ok()? {
+            if !orders.iter().any(|own| own["orderNo"] == order["orderNo"]) {
+                orders.push(order);
+            }
+        }
+    }
+    store.add_payments(account, orders).ok()?;
+    let count = orders.len();
+    if change
+        .pointer("/resultData/total")
+        .is_some_and(Value::is_number)
+    {
+        change["resultData"]["total"] = json!(count);
+    }
     serde_json::to_vec(&change).ok()
 }
 
 fn handle_data(
     account_dir: &std::path::Path,
     data_dir: &std::path::Path,
+    orders_dir: &std::path::Path,
     request: &WorkspaceRequest,
 ) -> Option<WorkspaceResponse> {
     if !request.path.starts_with("/data/") {
@@ -1877,6 +1922,8 @@ fn handle_data(
         // Signed in: only this vehicle's (or account's) own file, never another vehicle's.
         let dir = if is_account_file(name) {
             account_dir
+        } else if is_order_file(name) {
+            orders_dir
         } else {
             data_dir
         };
@@ -2053,10 +2100,11 @@ pub(crate) async fn name_next_place(
     now: i64,
 ) {
     let unnamed = cars.iter().find_map(|car| {
-        let place = store.next_unnamed_place(profile, car, now).ok()??;
-        Some((car, place))
+        let keeper = store.keeper(profile, car).ok()?;
+        let place = store.next_unnamed_place(&keeper, car, now).ok()??;
+        Some((keeper, car, place))
     });
-    let Some((car, (lat, lng))) = unnamed else {
+    let Some((keeper, car, (lat, lng))) = unnamed else {
         return;
     };
     let (gcj_lat, gcj_lng) = nio_fetch::map_coords_to_gcj02(lat, lng);
@@ -2066,7 +2114,7 @@ pub(crate) async fn name_next_place(
         Err(GAODE_NO_NAME | OSM_NO_NAME) => String::new(),
         Err(_) => return,
     };
-    let _ = store.save_place_name(profile, car, PlaceName { lat, lng, name }, now);
+    let _ = store.save_place_name(&keeper, car, PlaceName { lat, lng, name }, now);
 }
 
 const GAODE_NO_NAME: &str = "高德没有这个位置的地名";
@@ -2164,6 +2212,32 @@ fn remove_folder(folder: &Path) -> Result<(), String> {
     }
 }
 
+/// Removes this folder. What another account needs of it stays: the folders of these cars.
+fn empty_folder(folder: &Path, cars: &BTreeSet<String>) -> Result<(), String> {
+    if !cars
+        .iter()
+        .any(|car| is_folder_name(car) && folder.join(car).exists())
+    {
+        return remove_folder(folder);
+    }
+    let failed = |err: std::io::Error| format!("文件夹没有删除：{err}");
+    for entry in std::fs::read_dir(folder).map_err(failed)? {
+        let entry = entry.map_err(failed)?;
+        if entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| cars.contains(name))
+        {
+            continue;
+        }
+        match entry.file_type().map_err(failed)?.is_dir() {
+            true => remove_folder(&entry.path())?,
+            false => std::fs::remove_file(entry.path()).map_err(failed)?,
+        }
+    }
+    Ok(())
+}
+
 /// Asks NIO what a station the car has been to holds right now.
 async fn station_live(
     request: &WorkspaceRequest,
@@ -2215,14 +2289,22 @@ impl WorkspaceHandler for DaemonWorkspace {
     /// The files first: the account stays in the list until everything else is gone.
     fn delete_account(&self, account: &EarlierAccount) -> Result<(), String> {
         let brands = account.shared.then(|| account.brands());
-        if crate::accounts::at_work(&account.profile, brands.as_ref()) {
+        // An older copy of the records of a car in use is listed and goes.
+        let listed = |id: &String| account.cars.iter().any(|car| car.id == *id);
+        let spared: BTreeSet<_> = account
+            .in_use
+            .iter()
+            .filter(|id| !listed(id))
+            .cloned()
+            .collect();
+        if crate::accounts::at_work(&account.profile, brands.as_ref(), &spared) {
             return Err("刚才还在读取这个账号的数据，请过几分钟再删除".to_string());
         }
         let root = self.data_dir.parent().unwrap_or(&self.data_dir);
         for profiles in [root.join("profiles"), self.data_dir.join("profiles")] {
             let own = profiles.join(&account.profile);
             if !account.shared {
-                remove_folder(&own)?;
+                empty_folder(&own, &spared)?;
                 continue;
             }
             for car in account.cars.iter().filter(|car| is_folder_name(&car.id)) {
@@ -2403,12 +2485,14 @@ impl WorkspaceHandler for DaemonWorkspace {
         let inner = self.inner.clone();
         let env_file = self.env_file.clone();
         let (account_dir, data_dir) = self.account_and_data_dirs(&request);
+        let orders_dir = self.orders_dir(&request);
         let db_dir = self.data_dir.clone();
         Box::pin(async move {
             if let Some(response) = handle_geocode(&request, &env_file, &db_dir).await {
                 return response;
             }
-            if let Some(mut response) = handle_data(&account_dir, &data_dir, &request) {
+            if let Some(mut response) = handle_data(&account_dir, &data_dir, &orders_dir, &request)
+            {
                 if request.path == "/data/change.json" && response.status == 200 {
                     if let Some(body) = with_payments(&db_dir, &request, &response.body) {
                         response.body = body;

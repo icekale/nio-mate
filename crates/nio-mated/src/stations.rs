@@ -33,6 +33,9 @@ pub(crate) async fn locate_stations(
 ) {
     let mut asked = 0;
     for car in cars {
+        let Ok(profile) = &store.keeper(profile, car) else {
+            continue;
+        };
         for name in store
             .unlocated_stations(profile, car, now)
             .unwrap_or_default()

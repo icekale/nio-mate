@@ -58,7 +58,7 @@ impl Store {
         let entered = self.maintenance_costs(profile, vehicle_id)?;
         let bills = self.maintenance_bills(profile, vehicle_id)?;
         let mut records = Vec::new();
-        for order in self.load_profile_orders(profile)? {
+        for order in self.orders_for_car(profile, vehicle_id)? {
             if order["orderType"] != ORDER_TYPE
                 || order_vehicle(&order, vehicle_id) != Some(vehicle_id)
             {

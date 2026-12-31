@@ -131,6 +131,7 @@ fn message(perk: &PerkUse, left: i64, soc: f64) -> (String, String) {
 pub(crate) fn remind(
     store: &Store,
     (profile, car): (&str, &str),
+    (account, orders_dir): (&str, &Path),
     data_dir: &Path,
     sample: &VehicleSnapshot,
     options: &DispatchOptions,
@@ -158,7 +159,7 @@ pub(crate) fn remind(
     let Some(left) = perk.left.filter(|_| perk.other.is_none()) else {
         return false;
     };
-    let read_at = orders_read_at(store, profile, data_dir);
+    let read_at = orders_read_at(store, account, orders_dir);
     if read_at.is_none_or(|at| now - at > ORDERS_FRESH_MS) {
         // Refused or offline: a wrong number is worse than none.
         if now - reminder.asked_at < ORDERS_FRESH_MS {
@@ -239,7 +240,7 @@ mod tests {
             });
             let position = serde_json::from_value(position).unwrap();
             store.record_vehicle_log(&position).unwrap();
-            if remind(&store, ("p", "a"), &dir, &now, &options, at) {
+            if remind(&store, ("p", "a"), ("p", &dir), &dir, &now, &options, at) {
                 asked += 1;
                 store.record_orders_to_db("p", &orders, at).unwrap();
             }
