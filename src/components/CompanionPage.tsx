@@ -4,6 +4,7 @@ import { ask } from "../lib/ask";
 import { getJson } from "../lib/battery";
 import { fetchCompanion, saveCompanion } from "../lib/companions";
 import { periodTotal, type VehicleStatistics } from "../lib/statistics";
+import { downloadBackup } from "../lib/storage-files";
 import { shanghaiToday } from "../lib/usage";
 import { CarPicture } from "./CarPicture";
 import { useLoaded } from "./SimpleCharts";
@@ -24,6 +25,7 @@ export function CompanionPage({ stamp }: { stamp: unknown }) {
   const [name, setName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const [exported, setExported] = useState(false);
   if (error) return <p className="problem" role="alert">{error}</p>;
   if (!data) return <p className="muted" role="status">正在读取…</p>;
   const { car, total } = data;
@@ -38,6 +40,17 @@ export function CompanionPage({ stamp }: { stamp: unknown }) {
       setSaved(count => count + 1);
     } catch (err) {
       setProblem(err instanceof Error ? err.message : "保存失败");
+    } finally { setBusy(false); }
+  };
+  const backup = async () => {
+    setBusy(true);
+    setProblem("");
+    setExported(false);
+    try {
+      await downloadBackup();
+      setExported(true);
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : "导出失败");
     } finally { setBusy(false); }
   };
   const mayChange = reaches(ownLevel(), "operate");
@@ -63,11 +76,13 @@ export function CompanionPage({ stamp }: { stamp: unknown }) {
       {total.driveCount === 0 && <p className="stat-note">没有它的行程：车离开账号以后，蔚来不再提供它的行程，只有离开之前导入的才会留下。</p>}
       <p className="stat-note">这辆车已经不在账号里，不再读取车况，也不会提醒。以前的记录都保存在本机，从导航进入各个页面查看。</p>
       {problem && <p className="problem" role="alert">{problem}</p>}
-      {mayChange && !naming && <div className="journey-actions">
-        <button type="button" className="btn" disabled={busy} onClick={() => setName(car.name ?? "")}>改名字</button>
-        <button type="button" className="btn ghost" disabled={busy} onClick={async () => {
+      {exported && <p className="stat-note" role="status">已导出。在「设置 → 同步与设置 → 本地文件」里恢复。</p>}
+      {mayChange && <div className="journey-actions">
+        {!naming && <button type="button" className="btn" disabled={busy} onClick={() => setName(car.name ?? "")}>改名字</button>}
+        {ownLevel() === "admin" && <button type="button" className="btn" disabled={busy} onClick={() => void backup()}>导出备份</button>}
+        {!naming && <button type="button" className="btn ghost" disabled={busy} onClick={async () => {
           if (await ask("不在车辆列表里显示这位老伙伴？记录都会保留，统计的「全部车辆」仍然算它。可以在「设置 → 同步与设置 → 车辆 API」里重新显示。", "隐藏")) void save({ hidden: true });
-        }}>隐藏</button></div>}
+        }}>隐藏</button>}</div>}
     </div>
   </section></div>;
 }

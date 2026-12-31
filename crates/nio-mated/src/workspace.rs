@@ -1,5 +1,7 @@
 use crate::accounts::Switches;
-use nio_api::{StoreWorkspace, WorkspaceHandler, WorkspaceRequest, WorkspaceResponse};
+use nio_api::{
+    StoreWorkspace, WorkspaceHandler, WorkspaceRequest, WorkspaceResponse, WorkspaceScope,
+};
 use nio_store::{place_names::PlaceName, Store};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -996,6 +998,29 @@ impl DaemonWorkspace {
         ]
     }
 
+    /// The car a backup is about, when it belongs to an account shown here that does not have it any
+    /// more. It cannot be chosen before its records are back, so the file says where they go.
+    fn former_car(request: &WorkspaceRequest, database: &Value) -> Option<WorkspaceScope> {
+        let scope = request.scope.as_ref()?;
+        let (profile, id) = (
+            database["profile"].as_str()?,
+            database["vehicleId"].as_str()?,
+        );
+        // It becomes the name of a directory.
+        let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+        if id.is_empty() || id == nio_core::DEFAULT_VEHICLE || !id.bytes().all(plain) {
+            return None;
+        }
+        let cars = scope.all_cars();
+        let own = scope.vehicle_id.as_deref() == Some(id) || cars.iter().any(|(_, c)| c.id == id);
+        let known = scope.profile == profile || cars.iter().any(|(p, _)| p == profile);
+        (known && !own).then(|| WorkspaceScope {
+            profile: profile.to_string(),
+            vehicle_id: Some(id.to_string()),
+            ..Default::default()
+        })
+    }
+
     fn handle_backup(&self, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
         if request.path != "/api/backup" {
             return None;
@@ -1047,15 +1072,31 @@ impl DaemonWorkspace {
             };
             // First, because it checks whose backup this is. Files of version 1 have no database.
             let database = body.get("database").filter(|value| value.is_object());
+            let former = database.and_then(|database| Self::former_car(request, database));
+            let companion = former.is_some();
+            let owner = WorkspaceRequest {
+                body: Vec::new(),
+                scope: former.or(request.scope.clone()),
+                method: request.method.clone(),
+                path: request.path.clone(),
+                query: String::new(),
+                headers: Vec::new(),
+            };
             if let Some(database) = database {
-                if let Err(err) = self.inner.restore(request, database) {
+                let left_at = companion.then(now_ms);
+                if let Err(err) = self.inner.restore(&owner, database, left_at) {
                     return Some(json_response(
                         400,
                         json!({"ok": false, "error": err.to_string()}),
                     ));
                 }
             }
-            let targets = self.backup_targets(request);
+            let mut targets = self.backup_targets(&owner);
+            if companion {
+                // The check-ins and the layout of the account go on without this car.
+                let (_, own) = self.account_and_data_dirs(&owner);
+                targets.retain(|(_, path)| path.starts_with(&own));
+            }
             let mut imported = Vec::new();
             for (name, value) in files {
                 let Some((_, path)) = targets.iter().find(|(n, _)| *n == name.as_str()) else {
@@ -1083,7 +1124,7 @@ impl DaemonWorkspace {
             }
             return Some(json_response(
                 200,
-                json!({"ok": true, "imported": imported}),
+                json!({"ok": true, "imported": imported, "companion": companion}),
             ));
         }
         None
@@ -2307,7 +2348,6 @@ impl WorkspaceHandler for DaemonWorkspace {
 #[cfg(test)]
 mod checkin_job_tests {
     use super::*;
-    use nio_api::WorkspaceScope;
     use nio_auth::SavedLogin;
     use nio_store::Store;
 

@@ -1,15 +1,16 @@
 //! What NIO answered about each trip, whole and compressed, see ADR 0037. The tables only have what
 //! is shown today; whatever a later version shows as well is worked out from here, without asking
-//! again. In a database of its own beside the others: it is large, hardly changes once it is
-//! filled, and can be read again, so it need not be in every backup.
+//! again. In a database of its own beside the others: it is large and hardly changes once it is
+//! filled. The backup of a car has it, because NIO shows nothing about a car that was sold.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::Path;
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use nio_core::DAY_MS;
 use rusqlite::{params, Connection, OptionalExtension};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::trip_energy::WantedTrip;
 use crate::{Result, Store, StoreError};
@@ -63,8 +64,13 @@ pub struct WantedTrips {
 }
 
 pub struct TripAnswers {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
+
+/// Of a row in a backup; the answer is compressed and in Base64.
+const COLUMNS: [&str; 7] = [
+    "trip_id", "end_at", "read_at", "tries", "version", "track", "answer",
+];
 
 fn pack(answer: &Value) -> Result<Vec<u8>> {
     let text = serde_json::to_vec(answer).map_err(|err| StoreError::Invalid(err.to_string()))?;
@@ -90,6 +96,79 @@ impl TripAnswers {
         crate::configure(&conn)?;
         conn.execute_batch(DDL)?;
         Ok(Self { conn })
+    }
+
+    /// Everything about one car for its backup, `None` when nothing is kept here.
+    pub(crate) fn export(store: &Store, profile: &str, vehicle_id: &str) -> Result<Option<Value>> {
+        let database = Path::new(store.conn.path().unwrap_or_default());
+        if !database.with_file_name(FILE).exists() {
+            return Ok(None);
+        }
+        let kept = Self::beside(store)?;
+        let mut stmt = kept.conn.prepare(&format!(
+            "SELECT {} FROM answers WHERE profile = ?1 AND vehicle_id = ?2",
+            COLUMNS.join(", ")
+        ))?;
+        let rows = stmt.query_map(params![profile, vehicle_id], |row| {
+            let number = |index| row.get::<_, i64>(index);
+            let answer: Option<Vec<u8>> = row.get(6)?;
+            Ok(json!([
+                row.get::<_, String>(0)?,
+                number(1)?,
+                number(2)?,
+                number(3)?,
+                number(4)?,
+                number(5)?,
+                answer.map(|packed| STANDARD.encode(packed)),
+            ]))
+        })?;
+        let rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok((!rows.is_empty()).then(|| json!({"columns": COLUMNS, "rows": rows})))
+    }
+
+    /// Adds what a backup has. Of two answers about a trip the one with the track stays, then the
+    /// one read last. `None` when the backup is damaged.
+    pub(crate) fn import(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        saved: &Value,
+    ) -> Result<Option<()>> {
+        if saved["columns"] != json!(COLUMNS) {
+            return Ok(None);
+        }
+        // What the pages show comes from the backup now, so it may lack what a later version of the
+        // program had taken from the answer that stays.
+        let mut older = self.conn.prepare(
+            "UPDATE answers SET version = MIN(version, ?4)
+             WHERE profile = ?1 AND vehicle_id = ?2 AND trip_id = ?3",
+        )?;
+        let mut insert = self.conn.prepare(
+            "INSERT INTO answers VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT DO UPDATE SET end_at = ?4, read_at = ?5, tries = ?6, version = ?7,
+               track = ?8, answer = ?9
+             WHERE (?8, ?5) > (answers.track, answers.read_at)",
+        )?;
+        for row in saved["rows"].as_array().into_iter().flatten() {
+            let numbers: Option<Vec<i64>> = (1..6).map(|index| row[index].as_i64()).collect();
+            let packed = match &row[6] {
+                Value::Null => Some(None),
+                Value::String(text) => STANDARD.decode(text).ok().map(Some),
+                _ => None,
+            };
+            let (Some(trip), Some(numbers), Some(packed)) = (row[0].as_str(), numbers, packed)
+            else {
+                return Ok(None);
+            };
+            let [end_at, read_at, tries, version, track] = numbers[..] else {
+                return Ok(None);
+            };
+            older.execute(params![profile, vehicle_id, trip, version])?;
+            insert.execute(params![
+                profile, vehicle_id, trip, end_at, read_at, tries, version, track, packed
+            ])?;
+        }
+        Ok(Some(()))
     }
 
     fn kept(&self, profile: &str, vehicle_id: &str) -> Result<HashMap<String, Kept>> {

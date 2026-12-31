@@ -156,7 +156,7 @@ Electron `userData` 以 `app.getPath("userData")` 为准，打包后通常为 `~
 | `session.key` | Electron `<userData>/session.key`；Docker `/keys/session.key` | 桌面：32 字节随机密钥的 base64 文本（`scripts/local-crypto.ts`）；Docker：32 字节原始密钥（`apps/session/storage.ts`） | 桌面 `loadOrCreateLocalKey` 缺失或长度不对时会生成新密钥并覆盖（`0600`）；Docker `AccountStore` 仅在密钥与 `session.enc` 都不存在时创建（`flag: "wx", mode: 0o600`），若密文存在而密钥缺失或长度不是 32 字节则抛错，不静默重建。备份 / 回滚必须与密文成对保存 |
 | `app.log`、`crash.log` | `getStorageFilesSnapshot` 按 `NIO_USER_DATA \|\| dirname(dataDir)` 列出 | 仅作为配置类文件展示（`app.log` 应用诊断日志、`crash.log` 崩溃日志（旧））；仓库内未发现写入点 | 不在 `/api/backup`；不算数据文件 |
 | `nio-mate.db`（+ `-wal` / `-shm`） | `<NIO_DATA_DIR>/nio-mate.db`（缺省 `<projectRoot>/data/nio-mate.db`） | SQLite（Node 22 `node:sqlite`）；连接 pragma：`journal_mode = WAL`、`synchronous = NORMAL`、`foreign_keys = ON`、`busy_timeout = 5000`；`PRAGMA user_version = 1`；15 张表：`checkin_records`、`orders`、`vehicle_snapshots`、`vehicle_daily`、`notifications`、`positions`、`drives`、`vehicle_states`、`software_updates`、`car_settings`、`global_settings`、`energy_sessions`、`energy_samples`、`geofences`、`energy_backfill_state`（完整定义见 `scripts/analytics-store.ts`） | 全部 `CREATE TABLE IF NOT EXISTS`；`user_version = 1`（幂等 v0 → v1：建表 / 校验 + 版本戳，`> 1` 不降级）；不在 v1 JSON 备份；完整快照流程见 §8 |
-| `trip-answers.db`（+ `-wal` / `-shm`） | 与 `nio-mate.db` 同目录 | SQLite，仅 Rust 核心；一张表 `answers`：键为 `profile`、`vehicle_id`、`trip_id`，`answer` 为蔚来 `journey_merge/{id}` 的 `data`（JSON，gzip），另有 `end_at`、`read_at`、`track`（有没有轨迹）、`tries`（连续几次没有轨迹）、`version`（取数程序的版本）。见 ADR 0037 | `0600`；不在 `/api/backup`；缺失时重新向蔚来读取 |
+| `trip-answers.db`（+ `-wal` / `-shm`） | 与 `nio-mate.db` 同目录 | SQLite，仅 Rust 核心；一张表 `answers`：键为 `profile`、`vehicle_id`、`trip_id`，`answer` 为蔚来 `journey_merge/{id}` 的 `data`（JSON，gzip），另有 `end_at`、`read_at`、`track`（有没有轨迹）、`tries`（连续几次没有轨迹）、`version`（取数程序的版本）。见 ADR 0037 | `0600`；当前车辆的行在 `/api/backup` 的 `database.tables.answers` 里；缺失时重新向蔚来读取，卖掉的车读不回来 |
 | `vehicle-photos/<angle>.<ext>` | `<getDataDir()>/vehicle-photos/` | 5 个角度 `side / front45 / rear45 / front / rear`；首字节嗅探 PNG / JPG / WebP；见 §5 | 非原子写；不在任何备份白名单；不在 `/api/storage-files` 已知列表 |
 | `*.tmp` | 各原子写目标旁 | 临时文件：`<file>.<pid>.<timestamp>.tmp`（`atomic-write.ts`）、`<file>.<pid>.<random>.tmp`（备份恢复）、`session.enc.tmp`（Docker） | 正常 rename 后消失；异常残留不参与读取（`storage-files.ts` 只扫描 `.json`，不列 `.tmp`），清理责任目前未集中实现 |
 
@@ -233,7 +233,7 @@ SQLite 表作用域回顾：`position` / 车辆日志 / 补能 / 围栏 / 设置
 
 ## 7. 备份包（`/api/backup`）与 D10 裁决
 
-> 现行格式是 v2：在下述 v1 内容之外增加 `database`，请求体上限改为 256 MB，导出时不再跳过超过 20 MB 的文件，见 [ADR 0014](../adr/0014-backup-v2-database.md)。
+> 现行格式是 v2：在下述 v1 内容之外增加 `database`（含行程原文），老伙伴也能导出和恢复，请求体上限改为 256 MB，导出时不再跳过超过 20 MB 的文件，见 [ADR 0014](../adr/0014-backup-v2-database.md)。
 
 ### 7.1 包格式与端点
 

@@ -138,7 +138,7 @@ async fn a_sold_car_keeps_its_records_and_can_only_be_looked_at() {
         ("PUT", "/api/drives/labels"),
         ("PUT", "/api/car-settings"),
         ("GET", "/api/station-live"),
-        ("GET", "/api/backup"),
+        ("POST", "/api/backup"),
         ("GET", "/api/tray"),
     ] {
         let (status, _) = pages.ask(&me, method, path, "es8", json!({})).await;
@@ -190,6 +190,10 @@ async fn a_visitor_sees_a_sold_car_only_when_it_is_shared() {
             .ask(&who, "GET", "/api/drives", "es8", Value::Null)
             .await;
         assert_eq!(status == StatusCode::OK, expected == 1, "{name}");
+        let (status, _) = pages
+            .ask(&who, "GET", "/api/backup", "es8", Value::Null)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{name}");
         let (status, _) = pages
             .ask(
                 &who,

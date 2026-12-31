@@ -105,12 +105,12 @@ export function StorageFilesPanel({
     if (!file) return;
     // 取消以后还能再选同一个文件
     if (fileInput.current) fileInput.current.value = "";
-    if (!await ask("恢复备份会用备份里的内容覆盖当前车辆的同一条记录，备份之后新增的行程和充电会保留。不影响登录和配置 Token。", "恢复")) return;
+    if (!await ask("恢复备份会用备份里的内容覆盖同一条记录，备份之后新增的行程和充电会保留。不影响登录和配置 Token。", "恢复")) return;
     setBackupBusy(true);
     setBackupMsg(null);
     try {
-      const imported = await restoreBackup(file);
-      setBackupMsg(`已恢复 ${imported.length} 个数据文件，刷新页面后生效`);
+      const { imported, companion } = await restoreBackup(file);
+      setBackupMsg(companion ? "已恢复。这辆车不在账号里，在车辆列表的「老伙伴」里查看" : `已恢复数据库和 ${imported.length} 个数据文件，刷新页面后生效`);
       onReload();
     } catch (err) {
       setBackupMsg(err instanceof Error ? err.message : "恢复失败");
@@ -124,7 +124,7 @@ export function StorageFilesPanel({
       <div className="storage-backup">
         <div>
           <strong>备份与恢复</strong>
-          <p className="muted">导出当前车辆的车况、订单、行程、充电、围栏与电价、旅途和车位记录，或从备份文件恢复。不包含登录、Token、配置密钥和车辆照片。</p>
+          <p className="muted">导出当前车辆的车况、订单、行程、充电、围栏与电价、旅途和车位记录，或从备份文件恢复。已经卖掉的车也在这里恢复，会放到「老伙伴」。不包含登录、Token、配置密钥和车辆照片。</p>
         </div>
         <div className="storage-backup-actions">
           <button type="button" className="btn secondary" disabled={backupBusy} onClick={() => void handleExport()}>
