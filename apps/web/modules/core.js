@@ -168,16 +168,19 @@ export function energySourceLabel({ source, energySource }) {
 
 /**
  * 几次补能合计多少，充电和换电各多少。换来的电池比原来的少时，电量不倒扣；
+ * 推算的充电不算次数（中间没开车的几次会合成一次），只算电量和费用，有几条在 `guessed`。
  * 均价 `average` 只算电量和费用都知道的，免费的按 0 元算，一次也没有时为 null。
  */
 export function energyTotals(sessions) {
   const part = () => ({ count: 0, energy: 0, cost: 0, minutes: 0 });
-  const total = { ...part(), charge: part(), swap: part(), average: null };
+  const total = { ...part(), charge: part(), swap: part(), guessed: 0, average: null };
   let [paid, kwh] = [0, 0];
-  for (const { kind, energyKwh, cost, durationMin } of sessions) {
+  for (const { kind, energyKwh, cost, durationMin, source } of sessions) {
+    const guess = source === 'trips';
+    if (guess) total.guessed += 1;
     const energy = kind === 'charge' || energyKwh > 0 ? energyKwh ?? 0 : 0;
     for (const sum of [total, total[kind === 'charge' ? 'charge' : 'swap']]) {
-      sum.count += 1;
+      sum.count += guess ? 0 : 1;
       sum.energy += energy;
       sum.cost += cost ?? 0;
       sum.minutes += durationMin ?? 0;

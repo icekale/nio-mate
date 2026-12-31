@@ -692,6 +692,8 @@ test("补能合计：换来的电池少了电不倒扣，不知道费用的不�
   assert.equal(total.average, 10 / 70);
   assert.equal(energyTotals([session("charge", 40, null)]).average, null);
   assert.equal(energyTotals([]).count, 0);
+  const withGuess = energyTotals([session("charge", 20, 10), { ...session("charge", 60, 30), source: "trips" }]);
+  assert.deepEqual([withGuess.count, withGuess.charge.count, withGuess.guessed, withGuess.energy, withGuess.cost, withGuess.average], [1, 1, 1, 80, 40, 0.5], "推算的只算电量和费用");
 });
 
 test("只有一段的横轴，两头以外的时间落在边上", () => {

@@ -63,7 +63,7 @@ export interface SwapDiscount { price: number; coveredBy: string | null; benefit
 export function swapPrice(session: { discount?: SwapDiscount }, paid: number | null): { price: number; saved: number; kind: string; name: string } | null;
 export function energySourceLabel(session: Partial<Pick<SessionLike, "source" | "energySource">>): string;
 export interface EnergyPart { count: number; energy: number; cost: number; minutes: number }
-export function energyTotals(sessions: Array<Pick<SessionLike, "kind" | "energyKwh" | "cost" | "durationMin">>): EnergyPart & { charge: EnergyPart; swap: EnergyPart; average: number | null };
+export function energyTotals(sessions: Array<Pick<SessionLike, "kind" | "energyKwh" | "cost" | "durationMin"> & { source?: string }>): EnergyPart & { charge: EnergyPart; swap: EnergyPart; guessed: number; average: number | null };
 export function sessionRows(sessions: SessionLike[], time: (at: number) => string): Array<Array<string | number | null | undefined>>;
 export function toCsv(rows: Array<Array<string | number | null | undefined>>): string;
 

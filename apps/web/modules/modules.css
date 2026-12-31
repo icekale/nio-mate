@@ -957,3 +957,5 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
   .state-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .update-summary { grid-template-columns: 1fr; }
 }
+.energy-months td, .energy-months th { white-space: nowrap; }
+@media (max-width: 480px) { .energy-months td, .energy-months th { padding-left: 3px; padding-right: 3px; font-size: 12px; } }
