@@ -1,6 +1,6 @@
 import { keepLevel } from './access.js';
 import { showPage } from './frames.js';
-import { markVehicle, renderGarage, switchRange } from './garage.js';
+import { markVehicle, renderCompanions, renderGarage, switchRange } from './garage.js';
 import { brandOf, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
 import { accountActions, renderAccounts, taskAccounts } from './accounts.js';
 import { renderRecent } from './recent.js';
@@ -282,6 +282,7 @@ function render(state) {
   showMessage(info, Boolean(notice), ended && level === 'admin' ? session.brand : '');
   byId('session-hint').textContent = notice || steps[phase] || '';
   renderAccounts(byId('accounts'), state.accounts, busy, time);
+  renderCompanions((session.companions ?? []).filter(car => !car.hidden));
 }
 
 async function sync(action, key, account, body) {
@@ -342,16 +343,24 @@ async function sync(action, key, account, body) {
 
 byId('verify').onclick = () => void sync('verify');
 byId('range-switch').onclick = switchRange;
+/* 看一位老伙伴的记录；不是老伙伴就什么都不做 */
+function lookBack(key) {
+  const former = lastState.session.companions?.find(car => car.key === key);
+  if (!former) return false;
+  companion = former;
+  wantCar('');
+  render(lastState);
+  return true;
+}
+byId('companion-list').onclick = event => {
+  const key = event.target.closest('button')?.dataset.key;
+  if (key && lookBack(key)) byId('account').close();
+};
 byId('vehicles').onclick = event => {
   const key = event.target.closest('button')?.dataset.key;
   if (!key || key === (wantedCar || workspaceKey)) return;
-  const former = lastState.session.companions?.find(car => car.key === key);
-  companion = former ?? null;
-  if (former) {
-    wantCar('');
-    render(lastState);
-    return;
-  }
+  if (lookBack(key)) return;
+  companion = null;
   wantCar(key);
   markVehicle(key);
   if (idle) void sync('select', key);

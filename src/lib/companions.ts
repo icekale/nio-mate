@@ -15,6 +15,8 @@ export interface Companion {
   lastAt: number;
 }
 
+export const monthName = (at: number) => new Date(at + 288e5).toISOString().slice(0, 7).replace("-", "/");
+
 export async function fetchCompanions(): Promise<Companion[]> {
   const res = await localFetch("/api/session");
   if (!res.ok) throw new Error(`无法读取车辆 (${res.status})`);

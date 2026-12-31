@@ -83,7 +83,7 @@ export async function restoreBackup(file: File): Promise<{ imported: string[]; c
   const data = (await res.json()) as { ok?: boolean; imported?: string[]; companion?: boolean; error?: string };
   if (!res.ok || !data.ok) throw new Error(data.error ?? `恢复失败 (${res.status})`);
   if (data.companion) {
-    // 车辆列表里多了一位老伙伴
+    // 「我的账号」里多了一位老伙伴
     if (workspaceKey) parent.postMessage("refresh-state", location.origin);
     else window.dispatchEvent(new Event("nio-cars"));
   }
