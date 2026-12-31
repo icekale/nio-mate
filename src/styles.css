@@ -1756,6 +1756,34 @@ a {
   background: var(--surface);
 }
 
+.order-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.order-open::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 4px 3px 8px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  opacity: 0.6;
+  transform: rotate(45deg);
+}
+
+.order-open[aria-expanded="true"]::after {
+  margin-bottom: 0;
+  transform: rotate(-135deg);
+}
+
 .swap-table-detail-row td {
   background: var(--surface);
   padding-top: 0;
@@ -1830,6 +1858,82 @@ a {
 .swap-table-price {
   white-space: nowrap;
   font-weight: 500;
+}
+
+/* 手机上放不下五列：第一行地点和金额，第二行时间、类型和状态 */
+@media (max-width: 640px) {
+  .swap-table,
+  .swap-table tbody,
+  .swap-table-detail-row,
+  .swap-table-detail-row td {
+    display: block;
+  }
+
+  .swap-table thead {
+    display: none;
+  }
+
+  /* 键盘选中的框不被切掉 */
+  .swap-table-wrap {
+    overflow: visible;
+  }
+
+  .swap-table-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 8px;
+    padding: 11px 2px;
+    border-top: 1px solid var(--stroke);
+  }
+
+  .swap-table .swap-table-row td {
+    padding: 0;
+    border: 0;
+  }
+
+  .swap-table-row .swap-table-station {
+    order: 1;
+    flex: 1 1 45%;
+    max-width: none;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .swap-table-row .swap-table-price {
+    order: 2;
+    max-width: 45%;
+    margin-left: auto;
+    text-align: right;
+    white-space: normal;
+  }
+
+  .swap-table-row .swap-table-time {
+    order: 4;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  /* 金额后面换行 */
+  .swap-table-row::before {
+    content: "";
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .swap-table-row .swap-table-type {
+    order: 5;
+  }
+
+  .swap-table-row .swap-table-status {
+    order: 6;
+  }
+
+  .swap-table .swap-table-detail-row td {
+    padding: 0 10px;
+    border: 0;
+    border-radius: 8px;
+  }
 }
 
 .trend-drawer {
@@ -2564,8 +2668,7 @@ a {
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
 }
 
-.path-empty,
-.path-hint {
+.path-empty {
   margin: 0;
   font-size: 13px;
 }

@@ -166,6 +166,28 @@ export function energySourceLabel({ source, energySource }) {
   return energySource === 'none' ? '' : energySource || '';
 }
 
+/**
+ * 几次补能合计多少，充电和换电各多少。换来的电池比原来的少时，电量不倒扣；
+ * 均价 `average` 只算电量和费用都知道的，免费的按 0 元算，一次也没有时为 null。
+ */
+export function energyTotals(sessions) {
+  const part = () => ({ count: 0, energy: 0, cost: 0, minutes: 0 });
+  const total = { ...part(), charge: part(), swap: part(), average: null };
+  let [paid, kwh] = [0, 0];
+  for (const { kind, energyKwh, cost, durationMin } of sessions) {
+    const energy = kind === 'charge' || energyKwh > 0 ? energyKwh ?? 0 : 0;
+    for (const sum of [total, total[kind === 'charge' ? 'charge' : 'swap']]) {
+      sum.count += 1;
+      sum.energy += energy;
+      sum.cost += cost ?? 0;
+      sum.minutes += durationMin ?? 0;
+    }
+    if (typeof cost === 'number' && energyKwh > 0) { paid += cost; kwh += energyKwh; }
+  }
+  if (kwh > 0) total.average = paid / kwh;
+  return total;
+}
+
 /** 补能记录的表格，第一行是列名；`time` 把毫秒写成日期和时间 */
 export function sessionRows(sessions, time) {
   const sources = { manual: '手动填写', order: '订单', geofence: '按围栏电价估算' };
@@ -386,6 +408,12 @@ export function regionOf(address) {
   const first = rest.match(DISTRICT)?.[0];
   const district = first && !NOT_DISTRICT.test(first) ? first : null;
   return { province: shortName(province), city: city && shortName(city), district: district && shortName(district), spot: rest.slice(district?.length ?? 0) };
+}
+
+/** “城市 · 地点”，拆不开时原样返回 */
+export function shortAddress(address) {
+  const place = regionOf(address);
+  return place ? [place.city ?? place.district, place.spot || (place.city && place.district)].filter(Boolean).join(' · ') : address;
 }
 
 /**
@@ -659,6 +687,11 @@ export function driveAxis(positions, startAt, endAt) {
     stretches.push({ from: to.sampledAt, to: 0 });
   });
   stretches[stretches.length - 1].to = Math.max(endAt, positions[positions.length - 1].sampledAt);
+  return axisOf(stretches);
+}
+
+/** 几段时间接成的横轴 */
+export function axisOf(stretches) {
   const total = stretches.reduce((sum, { from, to }) => sum + to - from, 0) || 1;
   return {
     stretches,

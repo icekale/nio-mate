@@ -10,6 +10,7 @@ import {
   driveInsights,
   drivenKm,
   energySourceLabel,
+  energyTotals,
   fromWorld,
   metersToPixels,
   tilesFor,
@@ -25,6 +26,7 @@ import {
   resolveRoute,
   saveInApp,
   sessionRows,
+  shortAddress,
   svgEl,
   swapPrice,
   toCsv,
@@ -32,7 +34,7 @@ import {
   updateChanges,
 } from './core.js';
 import { chargePoster, drawPoster, drivePoster } from './poster.js';
-import { routeView } from './route-view.js';
+import { chargeView, powerBySoc, routeView } from './route-view.js';
 import { clock, lookingBack, may } from '../access.js';
 
 const root = document.getElementById('root');
@@ -41,17 +43,12 @@ const desktop = new URLSearchParams(location.search).has('desktop');
 if (desktop) document.documentElement.classList.add('desktop');
 const PRIMARY_ROUTES = new Set(['energy', 'drives', 'states', 'updates', 'geofences', 'settings']);
 
-const energyUi = {
-  kind: 'all',
-  fromValue: '',
-  toValue: '',
-  fromMs: null,
-  toMs: null,
-  limit: 100,
-  offset: 0,
-  selectedId: null,
-  scrolled: 0,
-};
+/** 补能记录没有筛选时的样子，各项同下 */
+function noEnergyFilters() {
+  return { kind: 'all', range: '', from: '', to: '', text: '', pages: 1, scrolled: 0 };
+}
+/** `months` 为月度明细列出几个月；`notes` 为手机上展开了汇总的说明；`drafts` 是没有保存的费用和备注 */
+const energyUi = { selectedId: null, months: 12, notes: false, open: false, listAt: 0, drafts: new Map(), ...noEnergyFilters() };
 /** 行程列表没有筛选时的样子；`range` 是快捷的时间范围，只有自选日期时用 `from` 和 `to`；`pages` 为已经列出几页，`scrolled` 为列表滚到哪里 */
 function noDriveFilters() {
   return { category: 'all', range: '', from: '', to: '', text: '', km: ['', ''], speed: ['', ''], per100: ['', ''], pages: 1, scrolled: 0 };
@@ -88,14 +85,6 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', {
 });
 const shortTimeFormat = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-const shortDateTimeFormat = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai',
-  month: '2-digit',
-  day: '2-digit',
   hour: '2-digit',
   minute: '2-digit',
   hourCycle: 'h23',
@@ -178,6 +167,9 @@ function formatShortTime(value) {
 /** 东八区的日期，例如 2026-12-27 */
 const dayKey = ts => new Date(ts + 8 * 3600_000).toISOString().slice(0, 10);
 
+/** 几项事实写成一行，每一项里面不换行 */
+const factLine = facts => facts.map(text => text.replaceAll(' ', '\u00a0')).join('\u00a0· ');
+
 /** 每天开了几次、多少公里 */
 function dayTotals(drives) {
   const days = new Map();
@@ -201,6 +193,12 @@ function formatSocPair(startSoc, endSoc) {
   return formatPercent(startSoc) + ' → ' + formatPercent(endSoc);
 }
 
+/** 详情里的电量，两头都不知道时写一杠 */
+function socMetric({ startSoc, endSoc }) {
+  if (finiteNumber(startSoc) === null && finiteNumber(endSoc) === null) return ['电量', '—'];
+  return ['电量', formatNumber(startSoc, 1) + ' → ' + formatNumber(endSoc, 1), '%'];
+}
+
 function formatRangePair(startRange, endRange) {
   const start = finiteNumber(startRange);
   const end = finiteNumber(endRange);
@@ -218,16 +216,6 @@ function formatMileagePair(startMileage, endMileage) {
 function formatPowerW(value) {
   const number = finiteNumber(value);
   return number === null ? '—' : formatNumber(number / 1000, 2) + ' kW';
-}
-
-function parseShanghaiDateTime(value) {
-  const text = String(value || '').trim();
-  if (!text) return null;
-  let iso = text;
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(iso)) iso += ':00';
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(iso)) return Number.NaN;
-  const ms = Date.parse(iso + '+08:00');
-  return Number.isFinite(ms) ? ms : Number.NaN;
 }
 
 function formatShanghaiInput(ms) {
@@ -249,7 +237,6 @@ function formatShanghaiInput(ms) {
 /* ---------- Labels ---------- */
 
 const KIND_LABEL = { charge: '充电', swap: '换电' };
-const COST_SOURCE_LABEL = { manual: '手动', order: '订单', geofence: '围栏', none: '未计算' };
 const SESSION_SOURCE_LABEL = { positions: '遥测位置', swap_order: '换电订单', merged: '合并记录', trips: '蔚来的行程记录' };
 const CONFIDENCE_LABEL = { high: '高置信度', medium: '中置信度', low: '低置信度' };
 const STATE_META = {
@@ -262,10 +249,6 @@ const STATE_ORDER = ['parked', 'driving', 'charging', 'swap'];
 
 function kindLabel(kind) {
   return KIND_LABEL[kind] || String(kind || '记录');
-}
-
-function costSourceLabel(source) {
-  return COST_SOURCE_LABEL[source] || '未计算';
 }
 
 function stateMeta(state) {
@@ -343,12 +326,6 @@ function kindBadge(kind) {
 function confidenceBadge(confidence) {
   const tone = confidence === 'low' ? 'warn' : confidence === 'medium' ? 'medium' : 'neutral';
   return badge(CONFIDENCE_LABEL[confidence] || '置信度未知', tone);
-}
-
-function costSourceBadge(source) {
-  const tone = source === 'manual' ? 'manual' : source === 'order' ? 'order'
-    : source === 'geofence' ? 'geofence' : 'neutral';
-  return badge(costSourceLabel(source), tone);
 }
 
 function field(labelText, control, hint) {
@@ -435,1002 +412,775 @@ function requestRefresh() {
   refreshCurrentView();
 }
 
-function queryPath(base, params) {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value === null || value === undefined || value === '') continue;
-    search.set(key, String(value));
-  }
-  const query = search.toString();
-  return query ? base + '?' + query : base;
+/* ---------- 列表和详情 ---------- */
+
+/** 快捷的时间范围 */
+const RANGES = [['', '全部时间'], ['7', '近 7 天'], ['30', '近 30 天'], ['year', '今年'], ['custom', '自选日期']];
+/** 一次列出多少条 */
+const SHOWN = 200;
+
+/** 今天的日期；看老伙伴时没有今天 */
+const today = () => lookingBack() ? '' : dayKey(clock());
+
+/** 几点到几点，跨过零点时写明 */
+function timeSpan({ startAt, endAt }) {
+  if (finiteNumber(endAt) === null) return formatShortTime(startAt) + ' 开始';
+  const nights = Math.round((Date.parse(dayKey(endAt)) - Date.parse(dayKey(startAt))) / 86_400_000);
+  const [, month, date] = dayKey(endAt).split('-').map(Number);
+  return formatShortTime(startAt) + '–' + (nights === 1 ? '次日 ' : nights ? month + ' 月 ' + date + ' 日 ' : '') + formatShortTime(endAt);
 }
 
-/* ---------- Charts ---------- */
-
-function niceChartMax(value) {
-  const max = finiteNumber(value);
-  if (max === null || max <= 0) return 1;
-  return max * 1.15;
+/** 按快捷的时间范围或自选日期筛选 */
+function inDates(ui) {
+  const { from, to } = ui.range === 'custom' ? ui : recentDates(ui.range, dayKey(clock()));
+  return ({ startAt }) => (!from || dayKey(startAt) >= from) && (!to || dayKey(startAt) <= to);
 }
 
-const MAX_DOTS = 60;
+/** 一条记录最重要的几个数字，每项是名称、数字和单位 */
+const metricList = figures => make('dl', { class: 'detail-metrics' }, figures.map(([name, value, unit]) =>
+  make('div', {}, make('dt', { text: name }), make('dd', {}, value, unit ? make('small', { text: ' ' + unit }) : null))));
 
-function buildLineChart({
-  samples,
-  valueOf,
-  domainStart,
-  domainEnd,
-  className,
-  ariaLabel,
-  yMaxOverride = null,
-  yMin = 0,
-  xOf = sample => sample?.sampledAt,
-  xFormat = null,
-  compare = [],
-}) {
-  const pointsOf = list => list.flatMap(sample => {
-    const t = finiteNumber(xOf(sample));
-    const value = finiteNumber(valueOf(sample));
-    return t === null || value === null ? [] : [{ t, value }];
-  }).sort((a, b) => a.t - b.t);
-  const points = pointsOf(samples);
-  if (points.length === 0) return null;
-  const others = pointsOf(compare);
-  const firstPoint = points[0];
-  const lastPoint = points[points.length - 1];
-  let xMin = finiteNumber(domainStart);
-  let xMax = finiteNumber(domainEnd);
-  if (xMin === null) xMin = firstPoint.t;
-  if (xMax === null) xMax = lastPoint.t;
-  xMin = Math.min(xMin, firstPoint.t, ...others.map(point => point.t));
-  xMax = Math.max(xMax, lastPoint.t, ...others.map(point => point.t));
-  if (xMax <= xMin) xMax = xMin + 1;
-  const maxValue = Math.max(...points.concat(others).map(point => point.value), 0);
-  const yMax = yMaxOverride !== null ? yMaxOverride : niceChartMax(maxValue);
+/**
+ * 列表和详情并排的页面。列表分组，快到底时接着列，上下方向键换一条；手机上列表随整页滚动，点一条后整屏看详情。
+ * 车况更新后自己重新读取，只改有变化的部分：列表停在原处，曲线、地图和没有保存的内容都不动。
+ *
+ * `ui` 在离开页面后仍然保留：选中的 `selectedId`，列了几页 `pages`，列表滚到哪里 `scrolled`，手机上是否正在看详情 `open`，打开前页面滚到哪里 `listAt`。
+ * `page` 是各个页面不同的部分：
+ * - `noun` 是记录的名称，`path` 是读取一条详情的接口；
+ * - `read()` 重新读取，有变化时返回 true，`all()` 给出读到的全部；
+ * - `render()` 筛选后交给 `list()` 列出，`first()` 是没有选中时先看的一条；
+ * - `row(item)` 是一行的内容，`groupOf(item)` 是它属于哪一组，`headOf(group)` 是组名和合计；
+ * - `draw(item)` 写出详情，返回要放进去的 `nodes`、写结果的 `notice`，以及读取中、读到后和失败时怎么显示：`wait()`、`fill(data)`、`fail(card)`。没有可读的内容时 `none` 为 true；
+ * - `empty()` 是没有可看的记录时详情里写什么；
+ * - `pick(item, row)` 在批量选择时代替打开详情；`bare(item)` 和 `form(item)` 用来只更新表单。
+ */
+function recordBrowser(ctx, ui, page) {
+  const alertEl = alertBox();
+  const statusEl = make('p', { class: 'status-line', role: 'status' });
+  const listEl = make('div', { class: 'record-list' });
+  const bodyEl = make('div', { class: 'detail-body' }, statusLine('正在加载详情…'));
+  const stepButton = (text, by) => make('button', { type: 'button', class: 'btn', text, on: { click: () => {
+    const next = listed[place() + by];
+    if (!next) return;
+    select(next);
+    window.scrollTo(0, 0);
+  } } });
+  const backBtn = make('button', { type: 'button', class: 'btn ghost', text: '‹ ' + page.noun + '列表', on: { click: () => close() } });
+  const [newerBtn, olderBtn] = [stepButton('上一条', -1), stepButton('下一条', 1)];
+  const detailEl = make('aside', { class: 'panel detail-panel', 'aria-label': page.noun + '详情' },
+    make('div', { class: 'detail-bar' }, backBtn, newerBtn, olderBtn), bodyEl);
+  const layout = make('div', { class: 'split-layout' },
+    make('section', { class: 'panel list-panel', 'aria-label': page.noun + '列表' },
+      make('div', { class: 'panel-head' }, statusEl, page.listTools ?? null), page.listBar ?? null, listEl),
+    detailEl);
 
-  const wrap = make('div', { class: 'chart-wrap' });
-  let renderedWidth = 0;
+  /* 列表 */
 
-  function renderChart(width) {
-    // 1 SVG 单位 = 1 CSS 像素，避免窄屏下 viewBox 缩放导致坐标文字过小。
-    const w = Math.max(240, Math.round(width));
-    const narrow = w < 420;
-    const height = narrow ? 210 : 230;
-    const pad = { left: narrow ? 46 : 52, right: narrow ? 14 : 18, top: 14, bottom: 32 };
-    const plotW = w - pad.left - pad.right;
-    const plotH = height - pad.top - pad.bottom;
-    const yFloor = yMin;
-    const ySpan = Math.max(0.0001, yMax - yFloor);
-    const mapX = t => pad.left + ((t - xMin) / (xMax - xMin)) * plotW;
-    const mapY = value => pad.top + plotH - ((Math.max(yFloor, value) - yFloor) / ySpan) * plotH;
+  let listed = [];
+  let rows = 0;
+  let listedOn = '';
+  const place = () => listed.findIndex(item => item.id === ui.selectedId);
+  const rowOf = id => [...listEl.querySelectorAll('.record-row')].find(row => row.dataset.id === id);
+  keepScroll(listEl, ui);
 
-    const chart = svgEl('svg', {
-      class: 'chart ' + (className || ''),
-      viewBox: '0 0 ' + w + ' ' + height,
-      width: w,
-      height,
-      role: 'img',
-      'aria-label': ariaLabel,
-      preserveAspectRatio: 'xMidYMid meet',
-    });
-
-    const ticks = [0, 0.5, 1];
-    for (const ratio of ticks) {
-      const value = yFloor + ySpan * ratio;
-      const y = mapY(value);
-      chart.append(svgEl('line', {
-        class: 'chart-grid',
-        x1: pad.left, y1: y, x2: w - pad.right, y2: y,
-      }));
-      const label = svgEl('text', {
-        class: 'chart-label', x: pad.left - 8, y: y + 4, 'text-anchor': 'end',
-      });
-      label.textContent = formatNumber(value, 1);
-      chart.append(label);
-    }
-
-    chart.append(svgEl('line', {
-      class: 'chart-axis',
-      x1: pad.left, y1: pad.top + plotH, x2: w - pad.right, y2: pad.top + plotH,
-    }));
-    chart.append(svgEl('line', {
-      class: 'chart-axis',
-      x1: pad.left, y1: pad.top, x2: pad.left, y2: pad.top + plotH,
-    }));
-
-    const sameDay = new Date(xMin).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
-      === new Date(xMax).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
-    const timeFormat = sameDay ? shortTimeFormat : shortDateTimeFormat;
-    const axisText = xFormat || (t => timeFormat.format(new Date(t)));
-    const labelPositions = narrow
-      ? [{ t: xMin, anchor: 'start' }, { t: xMax, anchor: 'end' }]
-      : [
-        { t: xMin, anchor: 'start' },
-        { t: xMin + (xMax - xMin) / 2, anchor: 'middle' },
-        { t: xMax, anchor: 'end' },
-      ];
-    for (const label of labelPositions) {
-      const text = svgEl('text', {
-        class: 'chart-label', x: mapX(label.t), y: height - 10, 'text-anchor': label.anchor,
-      });
-      text.textContent = axisText(label.t);
-      chart.append(text);
-    }
-
-    const pathOf = list => list.map((point, index) => {
-      const command = index === 0 ? 'M' : 'L';
-      return command + mapX(point.t).toFixed(2) + ' ' + mapY(point.value).toFixed(2);
-    }).join(' ');
-    if (others.length) chart.append(svgEl('path', { class: 'chart-line chart-other', d: pathOf(others) }));
-    chart.append(svgEl('path', { class: 'chart-line', d: pathOf(points) }));
-
-    if (yFloor < 0) chart.append(svgEl('line', { class: 'chart-axis', x1: pad.left, y1: mapY(0), x2: w - pad.right, y2: mapY(0) }));
-    // 点很密时连成一片，只画线
-    for (const point of points.length > MAX_DOTS ? [] : points) {
-      chart.append(svgEl('circle', {
-        class: 'chart-dot',
-        cx: mapX(point.t).toFixed(2),
-        cy: mapY(point.value).toFixed(2),
-        r: 4,
-      }));
-    }
-    clearNode(wrap);
-    wrap.append(chart);
-    renderedWidth = w;
-  }
-
-  function measuredChartWidth() {
-    const style = getComputedStyle(wrap);
-    const paddingX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
-    const inner = wrap.clientWidth - paddingX;
-    return inner > 0 ? inner : 0;
-  }
-
-  function updateChart(force) {
-    const available = measuredChartWidth();
-    const width = available > 0 ? available : 640;
-    if (!force && Math.abs(width - renderedWidth) < 2) return;
-    renderChart(width);
-  }
-
-  renderChart(640);
-  if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(() => {
-      if (!wrap.isConnected) {
-        observer.disconnect();
-        return;
+  /** 接在已经列出的后面，一次多列一页；同一组的放在一起 */
+  function showRows() {
+    for (const item of listed.slice(rows, ui.pages * SHOWN)) {
+      const group = page.groupOf(item);
+      if (listEl.lastElementChild?.dataset.group !== group) {
+        const { title, note } = page.headOf(group);
+        listEl.append(make('section', { class: 'record-group', dataset: { group }, 'aria-label': title },
+          make('h2', { class: 'record-group-head' }, make('span', { text: title }), make('small', { text: note }))));
       }
-      updateChart(false);
-    });
-    observer.observe(wrap);
+      listEl.lastElementChild.append(make('button', {
+        type: 'button', class: 'record-row', tabindex: '-1', 'aria-pressed': String(ui.chosen ? ui.chosen.has(item.id) : item.id === ui.selectedId), dataset: { id: item.id },
+      }, page.row(item)));
+      rows += 1;
+    }
+    markRow();
   }
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(() => {
-      if (wrap.isConnected) updateChart(false);
-    });
+  /** 离底部不到一屏时接着列。手机上整页一起滚动 */
+  function showMore() {
+    if (!ctx.alive()) return void window.removeEventListener('scroll', showMore);
+    const box = narrow.matches ? document.documentElement : listEl;
+    if (rows >= listed.length || opened() || box.scrollTop + 2 * box.clientHeight < box.scrollHeight) return;
+    ui.pages += 1;
+    showRows();
   }
-  return wrap;
-}
+  listEl.addEventListener('scroll', showMore, { passive: true });
+  window.addEventListener('scroll', showMore, { passive: true });
 
-/** 电压只在很窄的范围里变化，从 0 画起会成一条直线 */
-function spread(values) {
-  const known = values.filter(value => finiteNumber(value) !== null);
-  return { yMin: Math.floor(Math.min(...known) / 5) * 5, yMaxOverride: Math.ceil((Math.max(...known) + 0.1) / 5) * 5 };
+  /** 标出正在看的一条。按 Tab 只停在它上面，上下方向键换行 */
+  function markRow() {
+    const items = [...listEl.querySelectorAll('.record-row')];
+    const current = items.find(row => row.dataset.id === ui.selectedId) ?? items[0];
+    for (const row of items) {
+      row.tabIndex = row === current ? 0 : -1;
+      if (!ui.chosen) row.setAttribute('aria-pressed', String(row.dataset.id === ui.selectedId));
+    }
+  }
+
+  /** 列出这些记录；一条也没有时显示 `none` */
+  function list(items, none) {
+    const focused = listEl.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+    listed = items;
+    listedOn = today();
+    rows = 0;
+    // 清空时撑住原来的高度，页面不会跳
+    listEl.style.minHeight = listEl.offsetHeight + 'px';
+    clearNode(listEl);
+    if (items.length) {
+      // 正在看的一条在后面几页时，也要列出来
+      ui.pages = Math.max(ui.pages, Math.ceil((place() + 1) / SHOWN));
+      showRows();
+    } else listEl.append(none);
+    listEl.style.minHeight = '';
+    listEl.scrollTop = ui.scrolled;
+    if (focused) rowOf(focused)?.focus({ preventScroll: true });
+    updateBar();
+  }
+
+  /** 从列表里换一条看 */
+  function select(item, { reveal = false } = {}) {
+    ui.selectedId = item.id;
+    if (place() >= rows) {
+      ui.pages = Math.ceil((place() + 1) / SHOWN);
+      showRows();
+    } else markRow();
+    if (!narrow.matches) rowOf(item.id)?.scrollIntoView({ block: 'nearest' });
+    updateBar();
+    const ready = show(item);
+    if (reveal && !narrow.matches) revealDetail(detailEl, ready);
+    if (ui.open && history.state?.record) history.replaceState({ record: item.id }, '');
+  }
+  function updateBar() {
+    const at = place();
+    newerBtn.disabled = at <= 0;
+    olderBtn.disabled = at < 0 || at >= listed.length - 1;
+  }
+
+  listEl.addEventListener('click', event => {
+    const row = event.target.closest('.record-row');
+    const item = row && listed.find(({ id }) => id === row.dataset.id);
+    if (!item) return;
+    if (ui.chosen) return void page.pick(item, row);
+    // Safari 点按钮不给焦点，方向键就不起作用
+    row.focus({ preventScroll: true });
+    select(item, { reveal: true });
+    if (narrow.matches) open();
+  });
+  let turning = 0;
+  listEl.addEventListener('keydown', event => {
+    const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    const row = event.target.closest('.record-row');
+    if (!by || !row || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    const next = listed[listed.findIndex(({ id }) => id === row.dataset.id) + by];
+    if (!next) return;
+    if (!rowOf(next.id)) { ui.pages += 1; showRows(); }
+    rowOf(next.id).focus();
+    if (ui.chosen || narrow.matches) return;
+    ui.selectedId = next.id;
+    markRow();
+    updateBar();
+    // 按住方向键时，停下来再读取详情
+    clearTimeout(turning);
+    turning = setTimeout(() => { if (ctx.alive() && ui.selectedId === next.id) show(next); }, 160);
+  });
+
+  /* 手机上整屏看详情 */
+
+  const opened = () => ui.open && narrow.matches;
+  function showOpen() {
+    layout.parentElement.classList.toggle('detail-open', opened());
+    // 网页版的外壳收起导航
+    notifyParent({ full: opened() });
+  }
+  /** Mac 应用没有后退，只有网页和安卓应用记一条历史，按系统的返回也回到列表 */
+  function open() {
+    if (!ui.open) {
+      ui.listAt = window.scrollY;
+      if (!desktop) {
+        history.scrollRestoration = 'manual';
+        history.pushState({ record: ui.selectedId }, '');
+      }
+    }
+    ui.open = true;
+    showOpen();
+    window.scrollTo(0, 0);
+    backBtn.focus({ preventScroll: true });
+  }
+  function close() {
+    if (history.state?.record) history.back();
+    else leave();
+  }
+  function leave() {
+    ui.open = false;
+    showOpen();
+    if (!narrow.matches) return;
+    window.scrollTo(0, ui.listAt);
+    const row = rowOf(ui.selectedId);
+    row?.focus({ preventScroll: true });
+    // 看过上一条、下一条以后，列表跟到那一条
+    if (row) { const { top, bottom } = row.getBoundingClientRect(); if (top < 0 || bottom > window.innerHeight) row.scrollIntoView({ block: 'center' }); }
+  }
+  function onBack() {
+    if (!ctx.alive()) return void window.removeEventListener('popstate', onBack);
+    const item = page.all().find(({ id }) => id === history.state?.record);
+    if (!item) { if (ui.open) leave(); return; }
+    ui.open = true;
+    select(item);
+    showOpen();
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('popstate', onBack);
+  layout.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.defaultPrevented && !event.target.closest('input, select, textarea') && opened()) close();
+  });
+  function onWidth() {
+    if (!ctx.alive()) return void narrow.removeEventListener('change', onWidth);
+    showOpen();
+    keepSelected();
+    markRow();
+    void showSelected();
+  }
+  narrow.addEventListener('change', onWidth);
+
+  /* 详情 */
+
+  let turn = 0;
+  /** 正在显示的详情：`item` 是哪一条，`data` 和 `text` 是读到的内容，其余见 `draw` */
+  let detail = null;
+
+  function showNothing(cards) {
+    turn += 1;
+    detail = null;
+    bodyEl.replaceChildren(...cards);
+  }
+  /** 先用列表里的内容写出标题和数字，其余读到后再补上，换一条时页面不会空一下。`known` 是已经读到的 */
+  function show(item, known) {
+    const mine = ++turn;
+    const drawn = page.draw(item);
+    detail = { item, data: null, text: '', ...known, ...drawn };
+    // 没有内容的部分是 null，直接放进去会显示成文字
+    bodyEl.replaceChildren(...drawn.nodes.filter(Boolean));
+    if (drawn.none || known) {
+      drawn.fill(known?.data ?? null);
+      return Promise.resolve();
+    }
+    const load = async () => {
+      drawn.wait();
+      try {
+        const data = await api(page.path + encodeURIComponent(item.id));
+        if (!ctx.alive() || mine !== turn) return;
+        Object.assign(detail, { data, text: JSON.stringify(data) });
+        drawn.fill(data);
+      } catch (error) {
+        if (ctx.alive() && mine === turn) drawn.fail(retryCard('没有读到', errorMessage(error), () => void load()));
+      }
+    };
+    return load();
+  }
+  /** 显示选中的一条；手机上没有打开详情时不读取 */
+  function showSelected() {
+    if (narrow.matches && !ui.open) return showNothing([]);
+    if (detail?.item.id === ui.selectedId) return undefined;
+    const item = page.all().find(({ id }) => id === ui.selectedId);
+    return item ? show(item) : showNothing(page.empty());
+  }
+
+  /* 读取 */
+
+  /** 选中的一条已经不在时选第一条；手机上先不选，点了才看 */
+  function keepSelected(among = page.all()) {
+    if (!among.some(item => item.id === ui.selectedId)) ui.selectedId = narrow.matches ? null : page.first()?.id ?? null;
+  }
+
+  let loaded = false;
+  async function load() {
+    setPageAlert(alertEl, '');
+    statusEl.textContent = '正在加载' + page.noun + '…';
+    clearNode(listEl);
+    try {
+      await page.read();
+      if (!ctx.alive()) return;
+      loaded = true;
+      // 手机上刷新网页后，回到刚才看的那一条
+      if (!desktop && narrow.matches && page.all().some(({ id }) => id === history.state?.record)) Object.assign(ui, { selectedId: history.state.record, open: true, listAt: 0 });
+      keepSelected();
+      page.render();
+      showOpen();
+      await showSelected();
+    } catch (error) {
+      if (!ctx.alive()) return;
+      setPageAlert(alertEl, error);
+      statusEl.textContent = '加载失败';
+      listEl.replaceChildren(retryCard('无法加载' + page.noun, errorMessage(error), () => void load()));
+      showNothing([retryCard('无法加载' + page.noun + '详情', '请重试。', () => void load())]);
+    }
+  }
+
+  /** `asked` 为用户点了刷新或刚保存，读取失败时要说明 */
+  async function refresh(asked = false) {
+    if (!loaded) return load();
+    try {
+      const changed = await page.read();
+      if (!ctx.alive()) return;
+      setPageAlert(alertEl, '');
+      if (changed || listedOn !== today()) {
+        keepSelected();
+        page.render();
+      }
+      const item = page.all().find(({ id }) => id === ui.selectedId);
+      if (!detail || detail.item.id !== item?.id) {
+        detail = null;
+        return void await showSelected();
+      }
+      if (JSON.stringify(item) !== JSON.stringify(detail.item)) {
+        if (page.bare && page.bare(item) === page.bare(detail.item)) {
+          detail.form.replaceChildren(...[page.form(item)].filter(Boolean));
+          detail.item = item;
+        } else await show(item, detail.data ? { data: detail.data, text: detail.text } : undefined);
+      }
+      // 刚结束的记录，有些内容要过一会儿才有
+      if (!detail.text) return;
+      const mine = turn;
+      const data = await api(page.path + encodeURIComponent(item.id));
+      const text = JSON.stringify(data);
+      if (!ctx.alive() || mine !== turn || text === detail.text) return;
+      Object.assign(detail, { data, text });
+      detail.fill(data);
+    } catch (error) {
+      if (ctx.alive() && asked) setPageAlert(alertEl, error);
+    }
+  }
+  refreshPage = refresh;
+
+  /** 换了筛选条件：从头列出，选中的一条不在里面时换成第一条 */
+  function refilter() {
+    Object.assign(ui, { pages: 1, scrolled: 0 });
+    page.render();
+    listEl.scrollTop = 0;
+    if (ui.chosen) return;
+    keepSelected(listed);
+    markRow();
+    void showSelected();
+  }
+
+  return { alertEl, statusEl, layout, list, select, load, refresh, refilter, tell: message => showMessage(detail?.notice, message) };
 }
 
 /* ---------- Energy page ---------- */
 
-function parseFilterValues(fromValue, toValue) {
-  const fromMs = fromValue ? parseShanghaiDateTime(fromValue) : null;
-  const toMs = toValue ? parseShanghaiDateTime(toValue) : null;
-  if (Number.isNaN(fromMs) || Number.isNaN(toMs)) return { error: '时间格式无效' };
-  if (fromMs !== null && toMs !== null && toMs <= fromMs) return { error: '结束时间必须晚于开始时间' };
-  return { fromMs, toMs };
-}
+/** 一次补能在哪里：换电站和围栏的名称优先，其次是短地址 */
+const sessionTitle = session => session.stationName || session.geofenceName || (session.address && shortAddress(session.address)) || kindLabel(session.kind) + '记录';
 
-function parseEnergyFilters() {
-  return parseFilterValues(energyUi.fromValue, energyUi.toValue);
-}
-
-function hasEnergyFilter(fromMs, toMs) {
-  return energyUi.kind !== 'all' || fromMs !== null || toMs !== null;
-}
-
-function energyFilterParams() {
-  const parsed = parseEnergyFilters();
-  if (parsed.error) return {};
-  const params = {};
-  if (energyUi.kind !== 'all') params.kind = energyUi.kind;
-  if (parsed.fromMs !== null) params.from = parsed.fromMs;
-  if (parsed.toMs !== null) params.to = parsed.toMs;
-  return params;
-}
-
-function summaryStatCard({ label, value, subLines = [], tone = '' }) {
-  const card = make('article', { class: 'stat-card' + (tone ? ' ' + tone : '') },
-    make('div', { class: 'stat-label', text: label }),
-    make('strong', { class: 'stat-value', text: value }));
-  if (subLines.length) {
-    const sub = make('div', { class: 'stat-sub' });
-    for (const line of subLines) sub.append(make('span', { text: line }));
-    card.append(sub);
-  }
-  return card;
-}
-
-function renderEnergySummary(container, summary) {
-  clearNode(container);
-  const s = summary || {};
-  const count = value => (finiteNumber(value) === null ? '—' : formatCount(value));
-  const kwh = value => (finiteNumber(value) === null ? '—' : formatKwh(value));
-  const cost = value => (finiteNumber(value) === null ? '—' : formatCost(value));
-  const duration = value => (finiteNumber(value) === null ? '—' : formatDurationMin(value));
-  const avg = finiteNumber(s.avgCostPerKwh);
-  // 旧版服务器推算的充电都没有花费
-  const unpriced = s.chargeEstimatedUnpricedCount ?? s.chargeEstimatedCount ?? 0;
-  container.append(
-    summaryStatCard({
-      label: '总补能次数',
-      value: count(s.sessionCount),
-      subLines: ['充电 ' + count(s.chargeCount) + ' 次 · 换电 ' + count(s.swapCount) + ' 次'],
-    }),
-    summaryStatCard({
-      label: '充电次数',
-      value: count(s.chargeCount),
-      subLines: ['充电电量 ' + kwh(s.chargeEnergyKwh), ...(s.chargeEstimatedCount ? [count(s.chargeEstimatedCount) + ' 次为推算'] : [])],
-      tone: 'charge',
-    }),
-    summaryStatCard({
-      label: '换电次数',
-      value: count(s.swapCount),
-      subLines: ['换电电量 ' + kwh(s.swapEnergyKwh)],
-      tone: 'swap',
-    }),
-    summaryStatCard({
-      label: '总电量',
-      value: kwh(s.energyKwh),
-      subLines: ['充电 ' + kwh(s.chargeEnergyKwh), '换电 ' + kwh(s.swapEnergyKwh)],
-    }),
-    summaryStatCard({
-      label: '总费用',
-      value: cost(s.cost),
-      subLines: [
-        '均价 ' + (avg === null ? '—' : '¥' + avg.toFixed(2) + '/kWh'),
-        '充电 ' + (unpriced && unpriced === s.chargeCount ? '没有花费记录' : cost(s.chargeCost) + (unpriced ? '，另有 ' + count(unpriced) + ' 次没有花费记录' : '')),
-        '换电 ' + cost(s.swapCost),
-      ],
-    }),
-    summaryStatCard({
-      label: '总时长',
-      value: duration(s.durationMin),
-      subLines: ['充电 ' + (s.chargeEstimatedCount && s.chargeEstimatedCount === s.chargeCount ? '没有时长记录' : duration(s.chargeDurationMin)), '换电 ' + duration(s.swapDurationMin)],
-    }),
-  );
-}
-
-function placeholderEnergySummary(container) {
-  const labels = ['总补能次数', '充电次数', '换电次数', '总电量', '总费用', '总时长'];
-  clearNode(container);
-  for (const label of labels) {
-    container.append(summaryStatCard({ label, value: '—' }));
-  }
-}
-
+/** 补能记录：左边按月分组，右边是费用、曲线和依据 */
 async function renderEnergyPage(ctx, info, reset) {
-  if (reset) {
-    energyUi.kind = info.source === 'orders' ? 'swap' : 'all';
-    energyUi.fromValue = '';
-    energyUi.toValue = '';
-    energyUi.fromMs = null;
-    energyUi.toMs = null;
-    energyUi.offset = 0;
-    energyUi.selectedId = null;
-  }
-  if (!energyUi.fromValue && energyUi.fromMs !== null) energyUi.fromValue = formatShanghaiInput(energyUi.fromMs);
-  if (!energyUi.toValue && energyUi.toMs !== null) energyUi.toValue = formatShanghaiInput(energyUi.toMs);
-
-  const alertEl = alertBox();
+  if (reset) Object.assign(energyUi, { selectedId: null, open: false, months: 12, ...noEnergyFilters() }, info.source === 'orders' ? { kind: 'swap' } : null);
   const noticeEl = noticeBox();
-  const summaryEl = make('section', { class: 'summary-grid', 'aria-label': '能源汇总' });
-  placeholderEnergySummary(summaryEl);
+  let all = [];
 
-  const listStatus = make('p', { class: 'status-line', role: 'status', text: '正在加载补能记录…' });
-  const listEl = make('div', { class: 'session-list' });
-  const paginationEl = make('div', { class: 'pagination' });
-  const detailEl = make('aside', { class: 'panel detail-panel', 'aria-label': '补能详情' },
-    statusLine('正在加载详情…'));
-  const monthlyBody = make('div', { class: 'monthly-body' });
-  const monthlyNote = make('p', { class: 'panel-sub', text: '按 Asia/Shanghai 月统计' });
+  /* ---------- 筛选 ---------- */
 
-  const fromInput = make('input', {
-    type: 'datetime-local', name: 'from', step: '60', value: energyUi.fromValue,
-  });
-  const toInput = make('input', {
-    type: 'datetime-local', name: 'to', step: '60', value: energyUi.toValue,
-  });
-  const kindButtons = [];
-  const kindGroup = make('div', { class: 'segmented', role: 'group', 'aria-label': '能源类型筛选' });
-  for (const [value, label] of [['all', '全部'], ['charge', '充电'], ['swap', '换电']]) {
-    const button = make('button', {
-      type: 'button', 'aria-pressed': String(energyUi.kind === value),
-      dataset: { kind: value }, text: label,
-    });
-    button.addEventListener('click', () => {
-      if (energyUi.kind === value) return;
-      energyUi.kind = value;
-      energyUi.offset = 0;
-      energyUi.selectedId = null;
-      updateKindButtons();
-      void loadFiltered({ keepSelection: false });
-    });
-    kindButtons.push(button);
-    kindGroup.append(button);
+  const placeList = make('datalist', { id: 'energy-places' });
+  const textInput = make('input', { type: 'search', name: 'text', list: 'energy-places', placeholder: '搜索地点或备注', 'aria-label': '搜索地点或备注', value: energyUi.text });
+  const rangeSelect = make('select', { name: 'range', 'aria-label': '时间', value: energyUi.range }, RANGES.map(([value, text]) => make('option', { value, text })));
+  const [fromInput, toInput] = ['from', 'to'].map(name => make('input', { type: 'date', name, value: energyUi[name] }));
+  const kinds = [['all', '全部'], ['charge', '充电'], ['swap', '换电']].map(([kind, text]) => make('button', {
+    type: 'button', text, dataset: { kind }, on: { click: () => { if (energyUi.kind !== kind) { energyUi.kind = kind; records.refilter(); } } },
+  }));
+  const clearFilters = () => {
+    Object.assign(energyUi, noEnergyFilters());
+    for (const input of [rangeSelect, textInput, fromInput, toInput]) input.value = '';
+    records.refilter();
+  };
+  const clearBtn = make('button', { type: 'button', class: 'btn ghost', text: '清除条件', on: { click: () => { clearFilters(); textInput.focus(); } } });
+  const datesEl = make('div', { class: 'filter-dates' }, field('开始日期', fromInput), field('结束日期', toInput));
+  const filtering = () => ['kind', 'range', 'from', 'to', 'text'].some(key => energyUi[key] !== noEnergyFilters()[key]);
+
+  function showFilters() {
+    for (const button of kinds) button.setAttribute('aria-pressed', String(button.dataset.kind === energyUi.kind));
+    datesEl.hidden = energyUi.range !== 'custom';
+    clearBtn.hidden = !filtering();
   }
-  function updateKindButtons() {
-    for (const button of kindButtons) {
-      button.setAttribute('aria-pressed', String(button.dataset.kind === energyUi.kind));
-    }
+  function filteredSessions() {
+    const [dated, words] = [inDates(energyUi), energyUi.text.toLowerCase().split(/\s+/)];
+    return all.filter(session => {
+      if (!dated(session) || (energyUi.kind !== 'all' && session.kind !== energyUi.kind)) return false;
+      const about = [session.stationName, session.geofenceName, session.address, session.notes].filter(Boolean).join('\n').toLowerCase();
+      return words.every(word => about.includes(word));
+    });
   }
-  const applyButton = make('button', { type: 'submit', class: 'btn primary', text: '应用筛选' });
-  const clearButton = make('button', { type: 'button', class: 'btn', text: '清除筛选' });
-  const filterForm = make('form', { class: 'filters', on: { submit: event => {
-    event.preventDefault();
-    const nextFromValue = fromInput.value;
-    const nextToValue = toInput.value;
-    const parsed = parseFilterValues(nextFromValue, nextToValue);
-    if (parsed.error) {
-      setPageAlert(alertEl, parsed.error);
-      return;
-    }
-    setPageAlert(alertEl, '');
-    showMessage(noticeEl, '');
-    energyUi.fromValue = nextFromValue;
-    energyUi.toValue = nextToValue;
-    energyUi.fromMs = parsed.fromMs;
-    energyUi.toMs = parsed.toMs;
-    energyUi.offset = 0;
-    energyUi.selectedId = null;
-    void loadFiltered({ keepSelection: false });
-  } } },
-    make('div', { class: 'filter-row' },
-      field('类型', kindGroup),
-      field('开始时间', fromInput),
-      field('结束时间', toInput),
-      make('div', { class: 'filter-actions' }, applyButton, clearButton)));
-  clearButton.addEventListener('click', () => {
-    energyUi.kind = 'all';
-    energyUi.fromValue = '';
-    energyUi.toValue = '';
-    energyUi.fromMs = null;
-    energyUi.toMs = null;
-    energyUi.offset = 0;
-    energyUi.selectedId = null;
-    fromInput.value = '';
-    toInput.value = '';
-    updateKindButtons();
-    setPageAlert(alertEl, '');
-    showMessage(noticeEl, '');
-    void loadAll({ keepSelection: false });
+  for (const input of [rangeSelect, fromInput, toInput]) input.addEventListener('change', () => { energyUi[input.name] = input.value; records.refilter(); });
+  let typing = 0;
+  textInput.addEventListener('input', () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => {
+      if (!ctx.alive()) return;
+      energyUi.text = textInput.value.trim();
+      records.refilter();
+    }, 250);
   });
 
-  /** 导出筛选后的全部，不只是这一页 */
-  const exportBtn = make('button', { type: 'button', class: 'btn', text: '导出 CSV', on: { click: async () => {
-    exportBtn.disabled = true;
-    try {
-      const all = [];
-      for (let total = 1; all.length < total;) {
-        const data = await api(queryPath('/api/energy-sessions', { ...energyFilterParams(), limit: 500, offset: all.length }));
-        if (!ctx.alive()) return;
-        if (!data.sessions.length) break;
-        all.push(...data.sessions);
-        total = data.total;
-      }
-      if (all.length) downloadSessions(all);
-      showMessage(noticeEl, all.length ? '已导出 ' + all.length + ' 条补能记录' : '没有符合条件的补能记录');
-    } catch (error) {
-      setPageAlert(alertEl, error);
-    } finally {
-      exportBtn.disabled = false;
-    }
+  /* ---------- 页面 ---------- */
+
+  /** 导出筛选后的全部 */
+  const exportBtn = make('button', { type: 'button', class: 'btn', text: '导出 CSV', on: { click: () => {
+    const shown = filteredSessions();
+    downloadSessions(shown);
+    showMessage(noticeEl, '已导出 ' + shown.length + ' 条补能记录');
   } } });
-
-  const page = make('div', { class: 'page' },
-    pageHeader('能源', '均价只计电量和费用都已知的充电和换电，免费换电按 0 元计。', { onRefresh: requestRefresh, actions: [exportBtn] }),
-    alertEl,
-    noticeEl,
-    summaryEl,
-    make('section', { class: 'panel', 'aria-labelledby': 'energy-sessions-heading' },
-      make('div', { class: 'panel-head' },
-        make('div', {},
-          make('h2', { id: 'energy-sessions-heading', text: '补能记录' }),
-          make('p', { class: 'panel-sub', text: '用权益或优惠抵扣的换电显示原价，总费用只算实付。' }))),
-      filterForm,
-      make('div', { class: 'energy-layout' },
-        make('div', { class: 'energy-list-column' },
-          listStatus,
-          listEl,
-          paginationEl),
-        detailEl)),
-    make('section', { class: 'panel', 'aria-labelledby': 'energy-monthly-heading' },
-      make('div', { class: 'panel-head' },
-        make('div', {},
-          make('h2', { id: 'energy-monthly-heading', text: '月度明细' }), monthlyNote)),
-      monthlyBody));
-  ctx.container.append(page);
-
-  let unfilteredSummary = null;
-  let detailSeq = 0;
-  let detailReady;
-  keepScroll(listEl, energyUi);
-  let loadingSeq = 0;
-
-  function setFilterBusy(busy) {
-    for (const button of kindButtons) button.disabled = busy;
-    applyButton.disabled = busy;
-    clearButton.disabled = busy;
-    fromInput.disabled = busy;
-    toInput.disabled = busy;
-  }
-
-  function selectedSessionId(sessions, keepSelection) {
-    if (keepSelection && energyUi.selectedId && sessions.some(session => session.id === energyUi.selectedId)) {
-      return energyUi.selectedId;
-    }
-    return sessions.length ? sessions[0].id : null;
-  }
-
-  function renderPagination(total, limit, offset) {
-    clearNode(paginationEl);
-    if (!total) return;
-    const start = Math.min(total, offset + 1);
-    const end = Math.min(total, offset + limit);
-    const prev = make('button', { type: 'button', class: 'btn', text: '上一页', disabled: offset <= 0 });
-    const next = make('button', {
-      type: 'button', class: 'btn', text: '下一页',
-      disabled: offset + limit >= total,
-    });
-    prev.addEventListener('click', () => {
-      if (energyUi.offset <= 0) return;
-      energyUi.offset = Math.max(0, energyUi.offset - energyUi.limit);
-      energyUi.selectedId = null;
-      void loadFiltered({ keepSelection: false });
-    });
-    next.addEventListener('click', () => {
-      if (energyUi.offset + energyUi.limit >= total) return;
-      energyUi.offset += energyUi.limit;
-      energyUi.selectedId = null;
-      void loadFiltered({ keepSelection: false });
-    });
-    paginationEl.append(
-      make('span', { class: 'pagination-info', text: '第 ' + start + '–' + end + ' 条，共 ' + total + ' 条' }),
-      make('div', { class: 'pagination-actions' }, prev, next),
-    );
-  }
-
-  function renderSessionRow(session) {
-    const selected = session.id === energyUi.selectedId;
-    const estimated = session.source === 'trips';
-    const title = session.stationName || session.geofenceName || (estimated && session.address)
-      || (session.kind === 'swap' ? '换电记录' : '充电记录');
-    const timeLine = formatDateTime(session.startAt) + ' – '
-      + (session.endAt !== null && session.endAt !== undefined ? formatDateTime(session.endAt) : '—')
-      + (session.durationMin !== null && session.durationMin !== undefined
-        ? ' · ' + formatDurationMin(session.durationMin) : '');
-    const hasEnergy = finiteNumber(session.energyKwh) !== null;
-    const energy = session.kind === 'swap' && !hasEnergy ? '电量未知' : formatKwh(session.energyKwh);
-    const summaryLine = formatSocPair(session.startSoc, session.endSoc) + ' · ' + energy;
-    const energyLabel = session.energySource === 'soc_delta' ? '估算' : energySourceLabel(session);
-    const full = swapPrice(session, session.cost);
-    const side = make('span', { class: 'record-side' },
-      make('strong', { class: 'record-cost', text: formatCost(full ? full.price : session.cost) }),
-      full && make('span', { class: 'record-meta', text: full.kind + '抵扣，实付 ' + formatCost(session.cost) }));
-    const button = make('button', {
-      type: 'button', class: 'record-row session-row', 'aria-pressed': String(selected),
-      dataset: { id: session.id },
+  const figuresEl = make('dl', {});
+  // 手机上先只列四个数字，免得记录被挤到第二屏
+  const notesBtn = make('button', { type: 'button', class: 'link-button', on: { click: () => { energyUi.notes = !energyUi.notes; showNotes(); } } });
+  const totalsEl = make('section', { class: 'panel energy-totals', 'aria-label': '能源汇总' }, figuresEl, notesBtn);
+  const showNotes = () => {
+    totalsEl.classList.toggle('noted', energyUi.notes);
+    notesBtn.setAttribute('aria-expanded', String(energyUi.notes));
+    notesBtn.textContent = energyUi.notes ? '收起说明' : '充电和换电各多少';
+  };
+  showNotes();
+  const monthlyEl = make('div', {});
+  let months = new Map();
+  const records = recordBrowser(ctx, energyUi, {
+    noun: '补能记录', path: '/api/energy-sessions/', read: readSessions, all: () => all, first: () => filteredSessions()[0],
+    render: renderList, row: rowParts, groupOf: session => dayKey(session.startAt).slice(0, 7),
+    headOf(month) {
+      const [year, number] = month.split('-').map(Number);
+      const { count, energy, cost } = months.get(month);
+      return { title: (month.slice(0, 4) === today().slice(0, 4) ? '' : year + ' 年 ') + number + ' 月', note: [count + ' 次', ...(energy ? [formatKwh(energy)] : []), formatCost(cost)].join(' · ') };
     },
-      make('span', { class: 'record-leading' }, kindBadge(session.kind)),
+    draw: drawSession,
+    empty: () => [emptyCard('暂无详情', all.length ? '调整筛选条件后再查看。' : '充电或换电后再来查看。')],
+  });
+  ctx.container.append(make('div', { class: 'page records-page' },
+    pageHeader('能源', '每次充电和换电的电量和费用。', { onRefresh: () => { notifyParent('refresh-state'); void records.refresh(true); }, actions: [exportBtn] }),
+    records.alertEl,
+    noticeEl,
+    placeList,
+    make('section', { class: 'panel record-filters', 'aria-label': '筛选补能记录' },
+      make('div', { class: 'filter-bar' }, [textInput, rangeSelect].map(control => make('div', { class: 'field' }, control)),
+        make('div', { class: 'segmented', role: 'group', 'aria-label': '类型' }, kinds), clearBtn),
+      datesEl),
+    totalsEl,
+    records.layout,
+    make('section', { class: 'panel energy-months', 'aria-labelledby': 'energy-monthly-heading' },
+      make('div', { class: 'panel-head' }, make('h2', { id: 'energy-monthly-heading', text: '月度明细' })),
+      monthlyEl,
+      make('p', { class: 'chart-note', text: '均价只算电量和费用都知道的充电和换电，免费换电按 0 元算。用权益或优惠抵扣的换电，列表里写原价，合计只算实付。月份按北京时间。' }))));
+
+  /* ---------- 汇总 ---------- */
+
+  /** 跟着筛选条件变。只有一种时不分开写 */
+  function renderTotals(sessions) {
+    const { count, energy, cost, minutes, average, charge, swap } = energyTotals(sessions);
+    const split = (read, text) => charge.count && swap.count ? '充电 ' + text(read(charge)) + ' · 换电 ' + text(read(swap)) : '';
+    const guessed = sessions.filter(session => session.source === 'trips');
+    const unpriced = sessions.filter(session => finiteNumber(session.cost) === null).length;
+    figuresEl.replaceChildren(...[
+      ['次数', formatCount(count), split(part => part.count, formatCount), guessed.length && guessed.length + ' 次是推算的'],
+      ['电量', formatKwh(energy), split(part => part.energy, formatKwh)],
+      ['费用', formatCost(cost), average === null ? '' : '均价 ¥' + average.toFixed(2) + '/kWh', split(part => part.cost, formatCost), unpriced && unpriced + ' 次没有费用记录'],
+      ['时长', minutes ? formatDurationMin(minutes) : '—', minutes ? split(part => part.minutes, formatDurationMin) : '', guessed.length && '不含推算的充电'],
+    ].map(([name, value, ...notes]) => make('div', {}, make('dt', { text: name }), make('dd', { text: value }),
+      notes.filter(Boolean).map(text => make('dd', { class: 'inline-note', text })))));
+  }
+
+  function renderMonthly() {
+    const rows = [...months].slice(0, energyUi.months);
+    if (!rows.length) return void monthlyEl.replaceChildren(emptyCard('暂无月度数据', filtering() ? '当前筛选条件下没有可汇总的月份。' : '产生补能记录后，这里会按月汇总。'));
+    monthlyEl.replaceChildren(responsiveTable(
+      [{ label: '月份' }, { label: '次数', align: 'right' }, { label: '充电', align: 'right' }, { label: '换电', align: 'right' }, { label: '电量', align: 'right' }, { label: '费用', align: 'right' }],
+      rows.map(([month, { count, energy, cost, charge, swap }]) => [
+        { index: 0, content: month }, { index: 1, content: formatCount(count) },
+        { index: 2, content: formatCount(charge.count), className: 'num charge-text' }, { index: 3, content: formatCount(swap.count), className: 'num swap-text' },
+        { index: 4, content: formatKwh(energy) }, { index: 5, content: formatCost(cost) },
+      ]), true),
+    ...(rows.length < months.size ? [make('button', { type: 'button', class: 'btn', text: '列出全部 ' + months.size + ' 个月', on: { click: () => { energyUi.months = Infinity; renderMonthly(); } } })] : []));
+  }
+
+  /* ---------- 列表 ---------- */
+
+  function rowParts(session) {
+    const guessed = session.source === 'trips';
+    const full = swapPrice(session, session.cost);
+    const facts = [
+      Number(dayKey(session.startAt).slice(8)) + ' 日 ' + timeSpan(session) + (guessed ? ' 之间' : ''),
+      ...(finiteNumber(session.durationMin) === null ? [] : [formatDurationMin(session.durationMin)]),
+      finiteNumber(session.energyKwh) === null ? '电量未知' : formatKwh(session.energyKwh),
+      ...(finiteNumber(session.startSoc) === null || finiteNumber(session.endSoc) === null ? [] : [formatNumber(session.startSoc, 0) + '% → ' + formatNumber(session.endSoc, 0) + '%']),
+    ];
+    const tag = guessed ? '推算' : session.confidence === 'low' ? CONFIDENCE_LABEL.low : '';
+    return [
+      kindBadge(session.kind),
       make('span', { class: 'record-main' },
-        make('strong', { class: 'record-title', text: title }),
-        make('span', { class: 'record-meta', text: timeLine }),
-        make('span', { class: 'record-meta', text: summaryLine }),
-        make('span', { class: 'record-tags' },
-          estimated ? [badge('推算', 'neutral'), finiteNumber(session.cost) === null ? null : costSourceBadge(session.costSource)] : [costSourceBadge(session.costSource),
-            confidenceBadge(session.confidence),
-            hasEnergy && energyLabel ? badge(energyLabel) : null])),
-      side);
-    button.addEventListener('click', () => {
-      energyUi.selectedId = session.id;
-      for (const row of listEl.querySelectorAll('.session-row')) {
-        row.setAttribute('aria-pressed', String(row.dataset.id === session.id));
+        make('span', { class: 'record-line' },
+          make('strong', { class: 'record-title', text: sessionTitle(session) }),
+          finiteNumber(session.cost) === null ? make('span', { class: 'record-side none', text: '没有费用记录' }) : make('strong', { class: 'record-side', text: formatCost(full ? full.price : session.cost) })),
+        make('span', { class: 'record-line' },
+          make('span', { class: 'record-meta', text: factLine(facts) }),
+          tag ? badge(tag, guessed ? 'neutral' : 'warn') : null),
+        full ? make('span', { class: 'record-meta', text: full.kind + '抵扣，实付 ' + formatCost(session.cost) }) : null,
+        session.notes ? make('span', { class: 'record-meta record-note', text: session.notes }) : null),
+    ];
+  }
+
+  function renderList() {
+    const shown = filteredSessions();
+    exportBtn.disabled = !shown.length;
+    showFilters();
+    const groups = new Map();
+    for (const session of shown) {
+      const month = dayKey(session.startAt).slice(0, 7);
+      if (!groups.has(month)) groups.set(month, []);
+      groups.get(month).push(session);
+    }
+    months = new Map([...groups].map(([month, sessions]) => [month, energyTotals(sessions)]));
+    renderTotals(shown);
+    renderMonthly();
+    records.statusEl.textContent = shown.length ? '共 ' + shown.length + ' 条' : all.length ? '没有符合条件的记录' : '暂无记录';
+    records.list(shown, all.length ? retryCard('没有符合条件的补能记录', '', clearFilters, '清除条件') : emptyCard('还没有补能记录', '车辆充电或换电后，记录会显示在这里。'));
+  }
+
+  /* ---------- 详情 ---------- */
+
+  function drawSession(session) {
+    const guessed = session.source === 'trips';
+    const charge = session.kind === 'charge';
+    const notice = noticeBox();
+    const form = make('div', { class: 'detail-form' }, renderCostForm(session));
+    const curves = make('div', { class: 'charge-curves' });
+    const energy = finiteNumber(session.energyKwh);
+    const full = swapPrice(session, session.cost);
+    const average = charge && energy !== null && session.durationMin > 0 ? energy / session.durationMin * 60 : null;
+    const shareBtn = charge && !guessed ? make('button', { type: 'button', class: 'btn', text: '分享图片', disabled: true }) : null;
+    const nodes = [
+      make('div', { class: 'detail-head' },
+        make('div', {},
+          make('h2', { text: sessionTitle(session) }),
+          make('p', { class: 'panel-sub', text: dayTitle(dayKey(session.startAt), '') + ' ' + timeSpan(session) + (guessed ? ' 之间' : '') }),
+          make('div', { class: 'detail-tags' }, kindBadge(session.kind), guessed ? badge('推算') : confidenceBadge(session.confidence),
+            charge ? null : badge(session.orderNo ? '换电订单' : '位置估算', session.orderNo ? 'order' : 'warn'))),
+        shareBtn ? make('div', { class: 'detail-actions' }, shareBtn) : null),
+      notice,
+      guessed ? make('p', { class: 'detail-source', text: '本应用当时没有记录到这次充电。它是按前后两段行程的电量推算的：中间没开车的几次充电算作一次，准确时间不知道。地点是前一段行程的终点，费用按那里的围栏电价估算，可以改成实际金额。' }) : null,
+      metricList([
+        [(charge ? '充入' : '增加') + (session.energySource === 'soc_delta' && energy !== null ? '（估算）' : ''), formatKwh(energy).replace(' kWh', ''), energy === null ? '' : 'kWh'],
+        [full ? '实付' : '费用', formatCost(session.cost)],
+        // 手机上第三列能撑开，长的放在那里
+        socMetric(session),
+        ...(full ? [['原价', formatCost(full.price)]] : []),
+        ...(average === null ? [] : [['平均功率', formatNumber(average, 1), 'kW']]),
+        ...(session.maxPowerW > 0 ? [['最大功率', formatNumber(session.maxPowerW / 1000, 1), 'kW']] : []),
+        ...(guessed ? [] : [['时长', formatDurationMin(session.durationMin)]]),
+      ]),
+      form,
+      costSources(session),
+      guessed ? null : curves,
+      make('div', {}, make('h4', { text: '记录信息' }), makeKv(infoOf(session))),
+    ];
+    if (compare?.id !== session.id) compare = null;
+
+    const fill = data => {
+      if (!data) return;
+      const samples = Array.isArray(data.samples) ? data.samples : [];
+      if (shareBtn) {
+        shareBtn.disabled = false;
+        shareBtn.onclick = () => openShareDialog(ctx, {
+          fileName: 'nio-mate-charge-' + fileStamp(session.startAt),
+          options: [
+            ['curve', '功率曲线', true],
+            ...(session.stationName || session.geofenceName ? [['places', '地点名称', false]] : []),
+            ...(finiteNumber(session.cost) === null ? [] : [['cost', '花费', false]]),
+          ],
+          content: chosen => chargePoster(session, samples, chosen),
+        });
       }
-      revealDetail(detailEl, loadDetail(session.id));
-    });
-    return button;
+      const drawn = chargeView({ samples, startAt: session.startAt, endAt: session.endAt, charge });
+      const unfolded = curves.querySelector('.charge-samples')?.open;
+      if (charge && drawn) {
+        if (compare) Object.assign(compare, { session, samples });
+        else compare = compareCharges(session, samples);
+      }
+      curves.replaceChildren(...[
+        drawn ? make('h4', { text: charge ? '充电曲线' : '换电前后' }) : null,
+        drawn ?? (charge ? statusLine('采样点不足，无法绘制曲线。') : null),
+        charge && drawn ? compare.node : null,
+        samples.length ? samplesTable(samples, unfolded) : null,
+      ].filter(Boolean));
+    };
+    return {
+      nodes, notice, form, fill, none: guessed,
+      wait: () => { if (charge) curves.replaceChildren(make('h4', { text: '充电曲线' }), make('div', { class: 'curves-waiting' }, statusLine('正在加载曲线…'))); },
+      fail: card => curves.replaceChildren(card),
+    };
   }
 
-  function renderSessionList(sessions, total, limit, offset, keepSelection) {
-    clearNode(listEl);
-    renderPagination(total, limit, offset);
-    if (!sessions.length) {
-      const active = hasEnergyFilter(energyUi.fromMs, energyUi.toMs);
-      listEl.append(emptyCard(
-        active ? '当前筛选条件下没有补能记录' : '还没有补能记录',
-        active ? '试试清除筛选或调整时间范围。' : '车辆充电或换电后，记录会显示在这里。',
-      ));
-      energyUi.selectedId = null;
-      clearNode(detailEl);
-      detailEl.append(emptyCard('暂无详情', '选择一条补能记录查看详情。'));
-      return;
+  /** 上面已经写过的数字不再重复 */
+  function infoOf(session) {
+    if (session.source === 'trips') {
+      return [
+        ['上一段行程结束', formatDateTime(session.startAt)], ['下一段行程开始', formatDateTime(session.endAt)],
+        ...(session.address ? [['地址', session.address]] : []),
+        ['地理围栏', session.geofenceName || '未匹配'], ['数据来源', SESSION_SOURCE_LABEL.trips],
+      ];
     }
-    for (const session of sessions) listEl.append(renderSessionRow(session));
-    listEl.scrollTop = energyUi.scrolled;
-    const id = selectedSessionId(sessions, keepSelection);
-    energyUi.selectedId = id;
-    for (const row of listEl.querySelectorAll('.session-row')) {
-      row.setAttribute('aria-pressed', String(row.dataset.id === id));
-    }
-    if (id) detailReady = loadDetail(id);
+    const pair = (from, to) => finiteNumber(from) !== null || finiteNumber(to) !== null;
+    return [
+      ['开始时间', formatDateTime(session.startAt)], ['结束时间', formatDateTime(session.endAt)],
+      ...(pair(session.startRangeKm, session.endRangeKm) ? [['续航变化', formatRangePair(session.startRangeKm, session.endRangeKm)]] : []),
+      ...(pair(session.startMileage, session.endMileage) ? [['里程变化', formatMileagePair(session.startMileage, session.endMileage)]] : []),
+      ...(session.kind === 'swap' || session.orderNo ? [['换电订单号', session.orderNo || '尚未匹配订单']] : []),
+      ['数据来源', SESSION_SOURCE_LABEL[session.source] || session.source || '—'],
+      ...(energySourceLabel(session) ? [['电量依据', energySourceLabel(session)]] : []),
+      ...(session.address && session.address !== sessionTitle(session) ? [['地址', session.address]] : []),
+      ...(pair(session.lat, session.lng) ? [['坐标（WGS-84）', formatCoord(session.lat, session.lng)]] : []),
+      ['地理围栏', session.geofenceName || (session.geofenceId ? '已匹配围栏' : '未匹配')],
+    ];
   }
 
-  function renderMonthly(summary) {
-    const rows = Array.isArray(summary?.monthly) ? summary.monthly : [];
-    clearNode(monthlyBody);
-    if (!rows.length) {
-      monthlyBody.append(emptyCard('暂无月度数据', hasEnergyFilter(energyUi.fromMs, energyUi.toMs)
-        ? '当前筛选条件下没有可汇总的月份。' : '产生补能记录后，这里会按月汇总。'));
-      return;
-    }
-    monthlyBody.append(responsiveTable(
-      [
-        { label: '月份' }, { label: '总次数', align: 'right' }, { label: '充电', align: 'right' },
-        { label: '换电', align: 'right' }, { label: '电量', align: 'right' }, { label: '费用', align: 'right' },
-      ],
-      rows.map(row => ([
-        { index: 0, content: row.month },
-        { index: 1, content: formatCount(row.sessionCount) },
-        { index: 2, content: formatCount(row.chargeCount), className: 'num charge-text' },
-        { index: 3, content: formatCount(row.swapCount), className: 'num swap-text' },
-        { index: 4, content: formatKwh(row.energyKwh) },
-        { index: 5, content: formatCost(row.cost) },
-      ])),
-    ));
-  }
-
+  /** 费用和备注一起保存；费用留空就是自动计算 */
   function renderCostForm(session) {
-    const formAlert = make('div', { class: 'alert', role: 'alert', hidden: true });
-    const formStatus = make('p', { class: 'form-status', role: 'status' });
-    const costInput = make('input', {
-      type: 'number', name: 'cost', min: '0', max: '1000000000', step: '0.01',
-      inputmode: 'decimal', required: true,
-      value: finiteNumber(session.manualCost) !== null ? String(session.manualCost) : '',
-      placeholder: finiteNumber(session.manualCost) === null && finiteNumber(session.cost) !== null
-        ? '自动计算 ' + formatCost(session.cost) : '输入手动费用',
-    });
-    const notesInput = make('textarea', {
-      name: 'notes', maxlength: '500', rows: '2', placeholder: '可选备注，最多 500 字',
-    });
-    notesInput.value = session.notes || '';
-    const saveBtn = make('button', { type: 'submit', class: 'btn primary', text: '保存费用' });
-    const autoBtn = make('button', { type: 'button', class: 'btn', text: '恢复自动' });
-    let busy = false;
-
-    function setBusy(next) {
-      busy = next;
-      saveBtn.disabled = next;
-      autoBtn.disabled = next;
-      costInput.disabled = next;
-      notesInput.disabled = next;
-      saveBtn.textContent = next ? '保存中…' : '保存费用';
-    }
-
-    function readNotes() {
-      const raw = notesInput.value;
-      if (raw.length > 500) return { error: '备注过长' };
-      const trimmed = raw.trim();
-      return { value: trimmed ? trimmed : null };
-    }
-
-    async function submitCost(cost, { successMessage }) {
-      if (busy) return;
-      const notes = readNotes();
-      if (notes.error) {
-        showMessage(formAlert, notes.error);
-        formStatus.textContent = '';
-        return;
-      }
-      showMessage(formAlert, '');
-      formStatus.textContent = '';
-      setBusy(true);
+    if (!may('operate')) return session.notes ? make('p', { class: 'detail-source', text: session.notes }) : null;
+    const saved = { cost: finiteNumber(session.manualCost) === null ? '' : String(session.manualCost), notes: session.notes || '' };
+    // 没有保存的修改一直留着，车况更新、换一条看再回来都还在
+    const draft = energyUi.drafts.get(session.id) ?? saved;
+    const automatic = finiteNumber(session.orderCost) ?? finiteNumber(session.geofenceCost);
+    const cost = make('input', { type: 'number', name: 'cost', min: '0', max: '1000000000', step: '0.01', inputmode: 'decimal', value: draft.cost, placeholder: automatic === null ? '没有自动算出' : '自动 ' + formatCost(automatic) });
+    // 以前写的备注可能有几行
+    const notes = make('textarea', { name: 'notes', rows: '1', maxlength: '500', placeholder: '最多 500 字' });
+    notes.value = draft.notes;
+    const status = make('span', { class: 'form-status', role: 'status' });
+    const save = make('button', { type: 'submit', class: 'btn primary', text: '保存' });
+    const autoBtn = make('button', { type: 'button', class: 'link-button', text: '恢复自动计算', on: { click: () => { cost.value = ''; update(); cost.focus(); } } });
+    const update = () => {
+      const changed = !cost.validity.valid || cost.value.trim() !== saved.cost || notes.value.trim() !== saved.notes.trim();
+      save.disabled = !changed;
+      status.textContent = changed ? '还没有保存' : '';
+      autoBtn.hidden = !cost.value;
+      if (changed) energyUi.drafts.set(session.id, { cost: cost.value, notes: notes.value });
+      else energyUi.drafts.delete(session.id);
+    };
+    for (const input of [cost, notes]) input.addEventListener('input', update);
+    update();
+    const form = make('form', { class: 'label-form needs-operate', on: { submit: async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      save.disabled = true;
+      status.textContent = '正在保存…';
       try {
         await api('/api/energy-sessions/' + encodeURIComponent(session.id) + '/cost', {
-          method: 'PUT',
-          body: JSON.stringify({ cost, notes: notes.value }),
+          method: 'PUT', body: JSON.stringify({ cost: cost.value.trim() === '' ? null : Number(cost.value), notes: notes.value.trim() || null }),
         });
+        energyUi.drafts.delete(session.id);
         if (!ctx.alive()) return;
         notifyParent('refresh-state');
-        const reloaded = await loadAll({ keepSelection: true });
-        if (!ctx.alive()) return;
-        if (!reloaded.ok) {
-          showMessage(noticeEl, successMessage + '，但列表刷新失败，请点击列表中的“重试”。');
-          return;
-        }
-        showMessage(noticeEl, successMessage);
+        await records.refresh(true);
+        // 保存好了但列表没有重新读到
+        if (form.isConnected) { Object.assign(saved, { cost: cost.value.trim(), notes: notes.value.trim() }); update(); }
+        records.tell('费用和备注已保存');
       } catch (error) {
-        if (!ctx.alive()) return;
-        showMessage(formAlert, error instanceof Error ? error.message : '保存费用失败');
-        formStatus.textContent = '';
-      } finally {
-        if (ctx.alive()) setBusy(false);
+        status.textContent = errorMessage(error);
+        save.disabled = false;
       }
-    }
-
-    saveBtn.addEventListener('click', event => {
-      event.preventDefault();
-      const raw = costInput.value.trim();
-      if (raw === '') {
-        showMessage(formAlert, '请输入费用，或点击“恢复自动”清除手动费用');
-        formStatus.textContent = '';
-        return;
-      }
-      const value = Number(raw);
-      if (!Number.isFinite(value) || value < 0 || value > 1e9) {
-        showMessage(formAlert, '费用必须是非负数字');
-        formStatus.textContent = '';
-        return;
-      }
-      void submitCost(value, { successMessage: '费用已保存' });
-    });
-    autoBtn.addEventListener('click', () => {
-      void submitCost(null, { successMessage: '已恢复自动计费' });
-    });
-
-    const form = make('form', { class: 'cost-form needs-operate', on: { submit: event => {
-      event.preventDefault();
-      saveBtn.click();
     } } },
-      make('h4', { text: '编辑费用' }),
-      make('div', { class: 'field-row' },
-        field('手动费用（CNY）', costInput, '留空不能保存；点击“恢复自动”可清除手动费用。'),
-        field('备注', notesInput, '最多 500 字。')),
-      formAlert,
-      formStatus,
-      make('div', { class: 'form-actions' }, saveBtn, autoBtn));
+      field('备注', notes), field('实际费用（元）', cost), save,
+      make('div', { class: 'label-foot' }, make('span', { class: 'field-hint', text: '费用留空时自动计算。' }), autoBtn, status));
     return form;
   }
 
-  function renderEstimatedDetail(session) {
-    detailEl.append(
-      make('div', { class: 'detail-head' }, make('div', {},
-        make('h3', { text: '充电记录' }),
-        make('div', { class: 'detail-tags' }, kindBadge('charge'), badge('推算', 'neutral')))),
-      make('p', { class: 'status-line', text: '本应用当时没有记录到这次充电。它是按前后两段行程的电量推算的：中间没开车的几次充电算作一次，准确时间不知道。地点是前一段行程的终点，花费按那里的围栏电价估算，可以在下面改成实际金额。' }),
-      makeKv([
-        ['上一段行程结束', formatDateTime(session.startAt)],
-        ['下一段行程开始', formatDateTime(session.endAt)],
-        ['电量变化', formatSocPair(session.startSoc, session.endSoc)],
-        ['充入', formatKwh(session.energyKwh)],
-        ['地点', session.geofenceName || session.address || '—'],
-        ['地理围栏', session.geofenceName || '未匹配'],
-        ['费用', make('span', {}, formatCost(session.cost), ' ', costSourceBadge(session.costSource))],
-        ['数据来源', SESSION_SOURCE_LABEL.trips],
-      ]),
-      renderCostForm(session));
+  /** 费用从哪里来：手动、订单、围栏，用的是第一个有的 */
+  function costSources(session) {
+    const order = swapPrice(session, session.orderCost);
+    const rows = [['manual', '手动填写', session.manualCost], ['order', '换电订单', session.orderCost], ['geofence', '围栏电价', session.geofenceCost]];
+    return make('details', { class: 'cost-sources' },
+      make('summary', { text: finiteNumber(session.cost) === null ? '费用来源：没有' : '费用来源：' + rows.find(([source]) => source === session.costSource)?.[1] }),
+      responsiveTable([{ label: '来源' }, { label: '金额', align: 'right' }], rows.map(([source, name, cost]) => [
+        { index: 0, content: make('span', {}, name, source === session.costSource ? badge('在用', 'ongoing') : null) },
+        { index: 1, content: source === 'order' && order ? formatCost(order.price) + '，' + order.name + '抵扣 ' + formatCost(order.saved) + '，实付 ' + formatCost(session.orderCost) : formatCost(cost) },
+      ]), true),
+      make('p', { class: 'chart-note', text: '几个都有时，手动填写的优先，其次是订单，最后是围栏电价。0 元表示已知免费。' }));
   }
 
-  function renderDetail(session, samples) {
-    clearNode(detailEl);
-    delete detailEl.dataset.error;
-    if (session.source === 'trips') {
-      renderEstimatedDetail(session);
-      return;
-    }
-    const title = session.stationName || session.geofenceName
-      || (session.kind === 'swap' ? '换电记录' : '充电记录');
-    const tags = make('div', { class: 'detail-tags' },
-      kindBadge(session.kind),
-      confidenceBadge(session.confidence),
-      session.energySource === 'soc_delta' && finiteNumber(session.energyKwh) !== null
-        ? badge('估算电量', 'neutral') : null,
-      session.kind === 'swap'
-        ? badge(session.orderNo ? '换电订单' : '位置估算', session.orderNo ? 'order' : 'warn') : null);
-
-    const kvEntries = [
-      ['开始时间', formatDateTime(session.startAt)],
-      ['结束时间', formatDateTime(session.endAt)],
-      ['时长', formatDurationMin(session.durationMin)],
-      ['SOC 变化', formatSocPair(session.startSoc, session.endSoc)],
-      ['续航变化', formatRangePair(session.startRangeKm, session.endRangeKm)],
-      ['里程变化', formatMileagePair(session.startMileage, session.endMileage)],
-      ['电量', finiteNumber(session.energyKwh) === null ? '未知' : formatKwh(session.energyKwh)],
-      ['最大功率', formatPowerW(session.maxPowerW)],
-      ['数据来源', SESSION_SOURCE_LABEL[session.source] || session.source || '—'],
-      ['电量依据', energySourceLabel(session) || null],
-      ['站点', session.stationName || '—'],
-      ['地址', session.address || '—'],
-      ['坐标（WGS-84）', formatCoord(session.lat, session.lng)],
-      ['地理围栏', session.geofenceName || (session.geofenceId ? '已匹配围栏' : '未匹配')],
-    ];
-    if (session.kind === 'swap' || session.orderNo) {
-      kvEntries.splice(8, 0, ['换电订单号', session.orderNo || '尚未匹配订单']);
-    }
-
-    const order = swapPrice(session, session.orderCost);
-    const costGrid = make('div', { class: 'cost-grid' },
-      make('div', { class: 'cost-cell' },
-        make('span', { class: 'cost-label', text: '订单费用' }),
-        make('strong', { text: formatCost(order ? order.price : session.orderCost) }),
-        order && make('span', { class: 'cost-label', text: order.name + '抵扣 ' + formatCost(order.saved) }),
-        order && make('span', { class: 'cost-label', text: '实付 ' + formatCost(session.orderCost) })),
-      make('div', { class: 'cost-cell' },
-        make('span', { class: 'cost-label', text: '围栏费用' }),
-        make('strong', { text: formatCost(session.geofenceCost) })),
-      make('div', { class: 'cost-cell' },
-        make('span', { class: 'cost-label', text: '手动费用' }),
-        make('strong', { text: formatCost(session.manualCost) })),
-      make('div', { class: 'cost-cell effective' },
-        make('span', { class: 'cost-label', text: '生效费用' }),
-        make('strong', { text: formatCost(session.cost) }),
-        costSourceBadge(session.costSource)));
-
-    const curves = make('div', { class: 'curves' });
-    const curve = (title, unit, className, valueOf, options = {}) => {
-      const known = samples.filter(sample => finiteNumber(valueOf(sample)) !== null);
-      if (known.length < 2) return;
-      curves.append(make('h4', { text: title }), buildLineChart({
-        samples: known, valueOf, className, ariaLabel: title + '，单位 ' + unit,
-        domainStart: session.startAt, domainEnd: session.endAt ?? energyUiEnd(samples), ...options,
-      }));
-    };
-    curve('功率曲线（kW）', '千瓦', 'chart-power', sample => finiteNumber(sample.powerW) === null ? null : sample.powerW / 1000);
-    curve('电量曲线（%）', '百分比', 'chart-soc', sample => sample.soc, { yMaxOverride: 100 });
-    curve('电压曲线（V）', '伏', 'chart-soc', sample => sample.voltage, spread(samples.map(sample => sample.voltage)));
-    curve('电流曲线（A）', '安', 'chart-power', sample => sample.current);
-    curves.append(curves.childNodes.length
-      ? make('p', { class: 'chart-note', text: '每 5 分钟采样一次。电压和电流是电池一侧的读数，从 2026 年 12 月 27 日更新后的充电开始记录。' })
-      : make('p', { class: 'status-line', text: '采样点不足，无法绘制曲线。' }));
-    if (session.kind === 'charge' && samples.length >= 2) curves.append(compareCharges(session, samples));
-
-    const samplesSection = make('div', { class: 'samples-section' },
-      make('h4', { text: '采样明细' }));
-    if (samples.length) {
-      samplesSection.append(responsiveTable(
-        [{ label: '采样时间' }, { label: '功率', align: 'right' }, { label: 'SOC', align: 'right' }, { label: '续航', align: 'right' }],
-        samples.map(sample => ([
+  function samplesTable(samples, open = false) {
+    const box = make('details', { class: 'charge-samples' }, make('summary', { text: '采样明细，共 ' + samples.length + ' 条' }));
+    box.addEventListener('toggle', () => {
+      if (!box.open || box.children.length > 1) return;
+      box.append(responsiveTable([{ label: '采样时间' }, { label: '功率', align: 'right' }, { label: '电量', align: 'right' }, { label: '续航', align: 'right' }],
+        samples.map(sample => [
           { index: 0, content: formatDateTime(sample.sampledAt) },
           { index: 1, content: formatPowerW(sample.powerW) },
           { index: 2, content: formatPercent(sample.soc) },
           { index: 3, content: finiteNumber(sample.rangeKm) === null ? '—' : formatNumber(sample.rangeKm, 1) + ' km' },
-        ])),
-      ));
-    } else {
-      samplesSection.append(make('p', { class: 'status-line', text: '无采样明细' }));
-    }
-
-    detailEl.append(
-      make('div', { class: 'detail-head' },
-        make('div', {},
-          make('h3', { text: title }),
-          tags),
-        session.kind === 'charge' ? make('div', { class: 'detail-actions' },
-          make('button', { type: 'button', class: 'btn', text: '分享图片', on: { click: () => openShareDialog(ctx, {
-            fileName: 'nio-mate-charge-' + fileStamp(session.startAt),
-            options: [
-              ['curve', '功率曲线', true],
-              ...(session.stationName || session.geofenceName ? [['places', '地点名称', false]] : []),
-              ...(finiteNumber(session.cost) === null ? [] : [['cost', '花费', false]]),
-            ],
-            content: chosen => chargePoster(session, samples, chosen),
-          }) } })) : null),
-      make('h4', { text: '记录信息' }),
-      makeKv(kvEntries),
-      make('h4', { text: '费用' }),
-      make('p', { class: 'panel-sub', text: '生效规则：手动费用 > 订单费用 > 围栏费用 > 未计算。0 表示已知免费。' }),
-      costGrid,
-      renderCostForm(session),
-      curves,
-      samplesSection,
-    );
+        ]), true));
+    });
+    box.open = open;
+    return box;
   }
 
+  /** 正在看的充电和它的对比，车况更新时留着选好的那一次 */
+  let compare = null;
   /** 与另一次充电比较：横轴是电量，时长不同的两次也能对上 */
   function compareCharges(session, samples) {
-    const select = make('select', { 'aria-label': '对比的充电' }, make('option', { value: '', text: '选择一次充电' }));
+    const now = { id: session.id, session, samples };
+    const others = all.filter(other => other.kind === 'charge' && other.id !== session.id && finiteNumber(other.maxPowerW) !== null).slice(0, 100);
+    const select = make('select', { 'aria-label': '对比的充电' }, make('option', { value: '', text: '选择一次充电' }),
+      others.map(other => make('option', { value: other.id, text: formatDateTime(other.startAt) + ' · ' + sessionTitle(other) + ' · ' + formatSocPair(other.startSoc, other.endSoc) })));
     const result = make('div', {});
-    const box = make('details', { class: 'charge-compare' }, make('summary', { text: '与另一次充电对比' }),
-      make('div', { class: 'form-grid' }, field('对比的充电', select)), result);
-    box.addEventListener('toggle', async () => {
-      if (!box.open || select.options.length > 1) return;
-      try {
-        const data = await api('/api/energy-sessions?kind=charge&limit=100&offset=0');
-        const others = data.sessions.filter(other => other.id !== session.id && finiteNumber(other.maxPowerW) !== null);
-        for (const other of others) {
-          select.append(make('option', { value: other.id, text: formatDateTime(other.startAt) + ' · '
-            + [other.stationName || other.geofenceName, formatSocPair(other.startSoc, other.endSoc)].filter(Boolean).join(' · ') }));
-        }
-        if (!others.length) result.replaceChildren(statusLine('还没有其他充电记录。'));
-      } catch (error) {
-        result.replaceChildren(statusLine(errorMessage(error)));
-      }
-    });
     select.addEventListener('change', async () => {
-      if (!select.value) { result.replaceChildren(); return; }
+      if (!select.value) return void result.replaceChildren();
       result.replaceChildren(statusLine('正在读取…'));
       try {
         const other = await api('/api/energy-sessions/' + encodeURIComponent(select.value));
-        const chart = buildLineChart({
-          samples, compare: other.samples, className: 'chart-power', ariaLabel: '两次充电在相同电量下的功率，单位千瓦',
-          xOf: sample => sample.soc, xFormat: soc => Math.round(soc) + '%',
-          valueOf: sample => finiteNumber(sample.powerW) === null ? null : sample.powerW / 1000,
-        });
-        const average = item => finiteNumber(item.energyKwh) !== null && item.durationMin > 0
-          ? formatNumber(item.energyKwh / item.durationMin * 60, 1) + ' kW' : '—';
-        const row = (label, read) => [{ index: 0, content: label }, { index: 1, content: read(session) }, { index: 2, content: read(other.session) }];
+        const chart = powerBySoc(now.samples, other.samples);
+        const average = item => finiteNumber(item.energyKwh) !== null && item.durationMin > 0 ? formatNumber(item.energyKwh / item.durationMin * 60, 1) + ' kW' : '—';
+        const row = (label, read) => [{ index: 0, content: label }, { index: 1, content: read(now.session) }, { index: 2, content: read(other.session) }];
         result.replaceChildren(...[
           chart && make('h4', { text: '相同电量下的功率（kW）' }), chart,
           chart && make('p', { class: 'chart-note', text: '实线是这次，虚线是对比的那次。' }),
-          responsiveTable([{ label: '' }, { label: '这次' }, { label: '对比' }], [
+          responsiveTable([{ label: '' }, { label: '这次', align: 'right' }, { label: '对比', align: 'right' }], [
             row('电量', item => formatSocPair(item.startSoc, item.endSoc)),
             row('时长', item => formatDurationMin(item.durationMin)),
             row('充入（估算）', item => formatKwh(item.energyKwh)),
             row('平均功率', average),
             row('最大功率', item => formatPowerW(item.maxPowerW)),
             row('费用', item => formatCost(item.cost)),
-          ]),
+          ], true),
         ].filter(Boolean));
       } catch (error) {
         result.replaceChildren(statusLine(errorMessage(error)));
       }
     });
-    return box;
+    now.node = make('details', { class: 'charge-compare' }, make('summary', { text: '与另一次充电对比' }), others.length ? field('对比的充电', select) : statusLine('还没有其他充电记录。'), result);
+    return now;
   }
 
-  function energyUiEnd(samples) {
-    const times = samples.map(sample => finiteNumber(sample.sampledAt)).filter(value => value !== null);
-    return times.length ? Math.max(...times) : null;
-  }
+  /* ---------- 读取 ---------- */
 
-  function renderDetailError(error, fallbackId) {
-    clearNode(detailEl);
-    detailEl.dataset.error = '1';
-    detailEl.append(
-      make('h3', { text: '无法读取详情' }),
-      make('div', { class: 'alert', role: 'alert', text: error instanceof Error ? error.message : '加载详情失败' }),
-      make('div', { class: 'form-actions' },
-        make('button', {
-          type: 'button', class: 'btn', text: '重试',
-          on: { click: () => void loadDetail(fallbackId) },
-        })));
-  }
-
-  async function loadDetail(id) {
-    const request = ++detailSeq;
-    clearNode(detailEl);
-    delete detailEl.dataset.error;
-    detailEl.append(make('h3', { text: '补能详情' }), statusLine('正在加载详情…'));
-    try {
-      const data = await api('/api/energy-sessions/' + encodeURIComponent(id));
-      if (!ctx.alive() || request !== detailSeq || energyUi.selectedId !== id) return;
-      renderDetail(data.session, Array.isArray(data.samples) ? data.samples : []);
-    } catch (error) {
-      if (!ctx.alive() || request !== detailSeq) return;
-      renderDetailError(error, id);
+  /** 上一次读到的内容，用来判断有没有变 */
+  let listText = '';
+  async function readSessions() {
+    const sessions = [];
+    for (let total = 1; sessions.length < total;) {
+      const page = await api('/api/energy-sessions?limit=500&offset=' + sessions.length);
+      if (!page.sessions.length) break;
+      sessions.push(...page.sessions);
+      total = page.total;
     }
+    const text = JSON.stringify(sessions);
+    if (!ctx.alive() || text === listText) return false;
+    listText = text;
+    all = sessions;
+    placeList.replaceChildren(...[...new Set(all.map(session => session.stationName || session.geofenceName).filter(Boolean))].sort().map(value => make('option', { value })));
+    return true;
   }
 
-  function renderEnergyLoadError(error, retry) {
-    setPageAlert(alertEl, error);
-    listStatus.textContent = '加载失败';
-    clearNode(listEl);
-    clearNode(paginationEl);
-    listEl.append(retryCard('无法加载补能记录', errorMessage(error), retry));
-    clearNode(detailEl);
-    delete detailEl.dataset.error;
-    detailEl.append(retryCard('无法加载详情', '补能记录加载失败，请重试。', retry));
-    clearNode(monthlyBody);
-    monthlyBody.append(emptyCard('无法加载月度数据', '补能记录加载失败，请重试。'));
-  }
-
-  async function loadFiltered({ keepSelection }) {
-    const request = ++loadingSeq;
-    if (!keepSelection) energyUi.scrolled = 0;
-    const parsed = parseEnergyFilters();
-    if (parsed.error) {
-      setPageAlert(alertEl, parsed.error);
-      setFilterBusy(false);
-      return { ok: false, error: new Error(parsed.error) };
-    }
-    energyUi.fromMs = parsed.fromMs;
-    energyUi.toMs = parsed.toMs;
-    setFilterBusy(true);
-    listStatus.textContent = '正在加载补能记录…';
-    listStatus.hidden = false;
-    clearNode(listEl);
-    clearNode(paginationEl);
-    clearNode(detailEl);
-    delete detailEl.dataset.error;
-    detailEl.append(statusLine('正在加载详情…'));
-    clearNode(monthlyBody);
-    setPageAlert(alertEl, '');
-    try {
-      const params = energyFilterParams();
-      const filtered = hasEnergyFilter(parsed.fromMs, parsed.toMs);
-      const listQuery = queryPath('/api/energy-sessions', {
-        ...params, limit: energyUi.limit, offset: energyUi.offset,
-      });
-      const summaryPromise = filtered
-        ? api(queryPath('/api/energy-summary', params))
-        : Promise.resolve(unfilteredSummary ? { summary: unfilteredSummary } : api('/api/energy-summary'));
-      const [listData, summaryData] = await Promise.all([
-        api(listQuery),
-        summaryPromise,
-      ]);
-      if (!ctx.alive() || request !== loadingSeq) return { ok: true };
-      if (filtered) {
-        renderMonthly(summaryData.summary);
-        monthlyNote.textContent = '当前筛选 · 按 Asia/Shanghai 月统计';
-      } else {
-        const summary = summaryData.summary;
-        renderMonthly(summary);
-        monthlyNote.textContent = '全部记录 · 按 Asia/Shanghai 月统计';
-      }
-      const sessions = Array.isArray(listData.sessions) ? listData.sessions : [];
-      const total = finiteNumber(listData.total) ?? sessions.length;
-      const limit = finiteNumber(listData.limit) ?? energyUi.limit;
-      const offset = finiteNumber(listData.offset) ?? energyUi.offset;
-      if (!sessions.length && total > 0 && offset >= total) {
-        energyUi.offset = Math.max(0, Math.floor((total - 1) / energyUi.limit) * energyUi.limit);
-        setFilterBusy(false);
-        return loadFiltered({ keepSelection });
-      }
-      listStatus.textContent = total ? '共 ' + total + ' 条记录' : '暂无记录';
-      renderSessionList(sessions, total, limit, offset, keepSelection);
-      return { ok: true };
-    } catch (error) {
-      if (!ctx.alive() || request !== loadingSeq) return { ok: false, error };
-      renderEnergyLoadError(error, () => { void loadFiltered({ keepSelection }); });
-      return { ok: false, error };
-    } finally {
-      if (ctx.alive() && request === loadingSeq) setFilterBusy(false);
-    }
-  }
-
-  async function loadAll({ keepSelection }) {
-    const request = ++loadingSeq;
-    setFilterBusy(true);
-    showMessage(noticeEl, '');
-    setPageAlert(alertEl, '');
-    listStatus.textContent = '正在加载补能记录…';
-    listStatus.hidden = false;
-    clearNode(listEl);
-    clearNode(paginationEl);
-    clearNode(detailEl);
-    delete detailEl.dataset.error;
-    detailEl.append(statusLine('正在加载详情…'));
-    clearNode(monthlyBody);
-    try {
-      const summaryData = await api('/api/energy-summary');
-      if (!ctx.alive() || request !== loadingSeq) return { ok: true };
-      unfilteredSummary = summaryData.summary;
-      renderEnergySummary(summaryEl, unfilteredSummary);
-    } catch (error) {
-      if (!ctx.alive() || request !== loadingSeq) return { ok: false, error };
-      unfilteredSummary = null;
-      placeholderEnergySummary(summaryEl);
-      renderEnergyLoadError(error, () => { void loadAll({ keepSelection: false }); });
-      setFilterBusy(false);
-      return { ok: false, error };
-    }
-    setFilterBusy(false);
-    return loadFiltered({ keepSelection });
-  }
-
-  await loadAll({ keepSelection: !reset });
-  await detailReady;
+  await records.load();
 }
 
 /* ---------- Drives page ---------- */
 
-const DRIVES_SHOWN = 200;
 const DEFAULT_CATEGORIES = ['工作', '个人'];
 const INSIGHT_TONE = { good: 'ongoing', warn: 'warn', neutral: 'neutral' };
 
@@ -1584,10 +1334,7 @@ function saveGpx(trips) {
 
 async function renderDrivesPage(ctx, reset) {
   if (reset) Object.assign(drivesUi, { selectedId: null, chosen: null, open: false, more: false, ...noDriveFilters() });
-  const alertEl = alertBox();
   const noticeEl = noticeBox();
-  const listStatus = make('p', { class: 'status-line', role: 'status', text: '正在加载行程…' });
-  const listEl = make('div', { class: 'record-list trip-list' });
 
   let drives = [];
   // 本应用没有记录到、来自蔚来的行程：按规则分类，不能手动分类和合并；路线还没有读到时没有地点
@@ -1601,14 +1348,14 @@ async function renderDrivesPage(ctx, reset) {
   const placeList = make('datalist', { id: 'drive-places' });
   const textInput = make('input', { type: 'search', name: 'text', list: 'drive-places', placeholder: '搜索地名或备注', 'aria-label': '搜索地名或备注', value: drivesUi.text });
   const rangeSelect = make('select', { name: 'range', 'aria-label': '时间', value: drivesUi.range },
-    [['', '全部时间'], ['7', '近 7 天'], ['30', '近 30 天'], ['year', '今年'], ['custom', '自选日期']].map(([value, text]) => make('option', { value, text })));
+    RANGES.map(([value, text]) => make('option', { value, text })));
   const categorySelect = make('select', { name: 'category', 'aria-label': '分类' });
   const fromInput = make('input', { type: 'date', name: 'from', value: drivesUi.from });
   const toInput = make('input', { type: 'date', name: 'to', value: drivesUi.to });
   const limits = [['里程（km）', 'km'], ['平均车速（km/h）', 'speed'], ['百公里电耗（kWh）', 'per100']].map(([label, key]) => ({
     label, key, inputs: ['最小', '最大'].map((side, i) => make('input', {
       type: 'number', min: '0', step: 'any', inputmode: 'decimal', placeholder: side, 'aria-label': label + side, value: drivesUi[key][i],
-      on: { change: event => { drivesUi[key][i] = event.target.value; refilter(); } },
+      on: { change: event => { drivesUi[key][i] = event.target.value; records.refilter(); } },
     })),
   }));
   const filtering = () => Object.entries(noDriveFilters()).some(([key, none]) => key !== 'pages' && key !== 'scrolled' && String(drivesUi[key]) !== String(none));
@@ -1616,7 +1363,7 @@ async function renderDrivesPage(ctx, reset) {
     Object.assign(drivesUi, noDriveFilters());
     for (const [input, key] of [[rangeSelect, 'range'], [categorySelect, 'category'], [fromInput, 'from'], [toInput, 'to'], [textInput, 'text']]) input.value = drivesUi[key];
     for (const input of limits.flatMap(limit => limit.inputs)) input.value = '';
-    refilter();
+    records.refilter();
   };
   const clearBtn = make('button', { type: 'button', class: 'btn ghost', text: '清除条件', on: { click: () => { clearFilters(); textInput.focus(); } } });
   const moreBtn = make('button', { type: 'button', class: 'btn', 'aria-expanded': 'false', 'aria-controls': 'drive-more', on: { click: () => { drivesUi.more = !drivesUi.more; showFilters(); } } });
@@ -1624,7 +1371,7 @@ async function renderDrivesPage(ctx, reset) {
   const moreEl = make('div', { class: 'filter-more', id: 'drive-more' },
     make('div', { class: 'filter-limits' }, limits.map(({ label, inputs }) => make('div', { class: 'field', role: 'group', 'aria-label': label },
       make('span', { class: 'field-label', text: label }), make('div', { class: 'limits' }, inputs[0], '–', inputs[1])))),
-    driveRulesPanel(ctx, () => refresh()));
+    driveRulesPanel(ctx, () => records.refresh()));
 
   function showFilters() {
     const count = limits.filter(({ key }) => drivesUi[key].some(value => value !== '')).length;
@@ -1636,21 +1383,11 @@ async function renderDrivesPage(ctx, reset) {
     clearBtn.hidden = !filtering();
   }
   function filteredDrives() {
-    const { from, to } = drivesUi.range === 'custom' ? drivesUi : recentDates(drivesUi.range, dayKey(clock()));
-    return all.filter(drive => (drivesUi.category === 'all' || (drive.category || '') === drivesUi.category)
-      && (!from || dayKey(drive.startAt) >= from) && (!to || dayKey(drive.startAt) <= to) && matchesDrive(drive, drivesUi));
-  }
-  function refilter() {
-    Object.assign(drivesUi, { pages: 1, scrolled: 0 });
-    renderList();
-    listEl.scrollTop = 0;
-    if (drivesUi.chosen) return;
-    keepSelected(listed);
-    markRow();
-    void showSelected();
+    const dated = inDates(drivesUi);
+    return all.filter(drive => (drivesUi.category === 'all' || (drive.category || '') === drivesUi.category) && dated(drive) && matchesDrive(drive, drivesUi));
   }
   for (const [input, key] of [[rangeSelect, 'range'], [categorySelect, 'category'], [fromInput, 'from'], [toInput, 'to']]) {
-    input.addEventListener('change', () => { drivesUi[key] = input.value; refilter(); });
+    input.addEventListener('change', () => { drivesUi[key] = input.value; records.refilter(); });
   }
   let typing = 0;
   textInput.addEventListener('input', () => {
@@ -1658,7 +1395,7 @@ async function renderDrivesPage(ctx, reset) {
     typing = setTimeout(() => {
       if (!ctx.alive()) return;
       drivesUi.text = textInput.value.trim();
-      refilter();
+      records.refilter();
     }, 250);
   });
 
@@ -1720,7 +1457,7 @@ async function renderDrivesPage(ctx, reset) {
     drivesUi.chosen = null;
     batchCategory.value = '';
     renderList();
-    await refresh(true);
+    await records.refresh(true);
     return category === null ? saved + ' 条行程已恢复自动分类' : saved + ' 条行程已设为“' + category + '”';
   });
 
@@ -1739,49 +1476,41 @@ async function renderDrivesPage(ctx, reset) {
 
   /* ---------- 页面 ---------- */
 
-  const stepButton = (text, by) => make('button', { type: 'button', class: 'btn', text, on: { click: () => {
-    const next = listed[place() + by];
-    if (!next) return;
-    select(next);
-    window.scrollTo(0, 0);
-  } } });
-  const backBtn = make('button', { type: 'button', class: 'btn ghost', text: '‹ 行程列表', on: { click: () => closeTrip() } });
-  const [newerBtn, olderBtn] = [stepButton('上一条', -1), stepButton('下一条', 1)];
-  const bodyEl = make('div', { class: 'trip-body' }, statusLine('正在加载详情…'));
-  const detailEl = make('aside', { class: 'panel detail-panel drive-detail', 'aria-label': '行程详情' },
-    make('div', { class: 'trip-bar' }, backBtn, newerBtn, olderBtn), bodyEl);
-  const page = make('div', { class: 'page drives-page' },
-    pageHeader('行程记录', '查看每次行驶的距离、能耗和路线轨迹。', { onRefresh: () => { notifyParent('refresh-state'); void refresh(true); }, actions: [exportBtn] }),
-    alertEl,
+  let totals = new Map();
+  const records = recordBrowser(ctx, drivesUi, {
+    noun: '行程', path: '/api/drives/', read: readLists, all: () => all, first: () => filteredDrives()[0],
+    render: renderList, row: rowParts, groupOf: drive => dayKey(drive.startAt),
+    headOf(day) {
+      const { count, km } = totals.get(day) ?? { count: 0, km: 0 };
+      return { title: dayTitle(day, today()), note: count + ' 次 · ' + formatNumber(km, 1) + ' km' };
+    },
+    draw: drawDrive, form: renderLabelForm, bare: drive => JSON.stringify({ ...drive, category: null, categorySource: null, note: null }),
+    empty: () => lookingBack() && !all.length ? [] : [emptyCard('暂无行程详情', all.length ? '调整筛选条件后再查看。' : '完成一次行驶后再来查看路线。')],
+    pick(drive, row) {
+      if (batchBusy) return;
+      const { chosen } = drivesUi;
+      if (!chosen.delete(drive.id)) chosen.add(drive.id);
+      row.setAttribute('aria-pressed', String(chosen.has(drive.id)));
+      updateBatch();
+    },
+    listTools: chooseBtn, listBar: batchBar,
+  });
+  ctx.container.append(make('div', { class: 'page records-page' },
+    pageHeader('行程记录', '查看每次行驶的距离、能耗和路线轨迹。', { onRefresh: () => { notifyParent('refresh-state'); void records.refresh(true); }, actions: [exportBtn] }),
+    records.alertEl,
     noticeEl,
     categoryList,
     placeList,
-    make('section', { class: 'panel drive-filters', 'aria-label': '筛选行程' },
+    make('section', { class: 'panel record-filters', 'aria-label': '筛选行程' },
       make('div', { class: 'filter-bar' }, [textInput, rangeSelect, categorySelect].map(control => make('div', { class: 'field' }, control)), moreBtn, clearBtn),
       datesEl, moreEl),
-    make('div', { class: 'split-layout' },
-      make('section', { class: 'panel list-panel', 'aria-label': '行程列表' },
-        make('div', { class: 'panel-head' }, listStatus, chooseBtn),
-        batchBar,
-        listEl),
-      detailEl));
+    records.layout));
   showFilters();
   updateBatch();
-  ctx.container.append(page);
 
   /* ---------- 列表 ---------- */
 
-  let listed = [];
-  let totals = new Map();
-  let rows = 0;
-  const place = () => listed.findIndex(drive => drive.id === drivesUi.selectedId);
-  const rowOf = id => [...listEl.querySelectorAll('.drive-row')].find(row => row.dataset.id === id);
-  const today = () => lookingBack() ? '' : dayKey(clock());
-  let listedOn = '';
-  keepScroll(listEl, drivesUi);
-
-  function renderRow(drive) {
-    const { chosen } = drivesUi;
+  function rowParts(drive) {
     const ends = driveEnds(drive);
     const located = finiteNumber(drive.startLat) !== null && finiteNumber(drive.endLat) !== null;
     const tag = drive.category || (drive.legs ? '合集' : '');
@@ -1791,246 +1520,59 @@ async function renderDrivesPage(ctx, reset) {
       formatDurationMin(drive.durationMin),
       finiteNumber(drive.energyKwh) === null ? '没有耗电记录' : formatKwh(drive.energyKwh),
       ...(finiteNumber(drive.startSoc) === null || finiteNumber(drive.endSoc) === null ? [] : ['电量 ' + formatSocPair(drive.startSoc, drive.endSoc)]),
-    ].map(text => text.replaceAll(' ', '\u00a0')).join(' · ');
-    return make('button', { type: 'button', class: 'drive-row', tabindex: '-1', 'aria-pressed': String(chosen ? chosen.has(drive.id) : drive.id === drivesUi.selectedId), dataset: { id: drive.id } },
-      chosen ? make('i', { class: 'choose-box', 'aria-hidden': 'true' }) : null,
+    ];
+    return [
+      drivesUi.chosen ? make('i', { class: 'choose-box', 'aria-hidden': 'true' }) : null,
       make('span', { class: 'record-main' },
-        make('span', { class: 'trip-line' },
+        make('span', { class: 'record-line' },
           make('strong', { class: 'record-title', text: ends ? ends.join(' → ') : formatShortTime(drive.startAt) + ' 的行程' }),
-          make('strong', { class: 'record-cost', text: formatNumber(drive.distanceKm, 1) + ' km' })),
-        make('span', { class: 'trip-line' },
-          make('span', { class: 'record-meta', text: facts }),
+          make('strong', { class: 'record-side', text: formatNumber(drive.distanceKm, 1) + ' km' })),
+        make('span', { class: 'record-line' },
+          make('span', { class: 'record-meta', text: factLine(facts) }),
           tag ? badge(tag, drive.category ? 'kind-charge' : 'neutral') : null),
         // 坐标只在两端都没有名称时显示
         !ends && located ? make('span', { class: 'record-meta', text: formatCoord(drive.startLat, drive.startLng) + ' → ' + formatCoord(drive.endLat, drive.endLng) }) : null,
-        drive.note ? make('span', { class: 'record-meta trip-note', text: drive.note }) : null));
-  }
-
-  /** 接在已经列出的后面，一次多列一页；同一天的放在一起 */
-  function showRows() {
-    for (const drive of listed.slice(rows, drivesUi.pages * DRIVES_SHOWN)) {
-      const day = dayKey(drive.startAt);
-      if (listEl.lastElementChild?.dataset.day !== day) {
-        const { count, km } = totals.get(day) ?? { count: 0, km: 0 };
-        const title = dayTitle(day, listedOn);
-        listEl.append(make('section', { class: 'trip-day', dataset: { day }, 'aria-label': title },
-          make('h2', { class: 'trip-day-head' }, make('span', { text: title }), make('small', { text: count + ' 次 · ' + formatNumber(km, 1) + ' km' }))));
-      }
-      listEl.lastElementChild.append(renderRow(drive));
-      rows += 1;
-    }
-    markRow();
-  }
-  /** 离底部不到一屏时接着列。手机上整页一起滚动 */
-  function showMore() {
-    if (!ctx.alive()) return void window.removeEventListener('scroll', showMore);
-    const box = narrow.matches ? document.documentElement : listEl;
-    if (rows >= listed.length || page.classList.contains('trip-open') || box.scrollTop + 2 * box.clientHeight < box.scrollHeight) return;
-    drivesUi.pages += 1;
-    showRows();
-  }
-  listEl.addEventListener('scroll', showMore, { passive: true });
-  window.addEventListener('scroll', showMore, { passive: true });
-
-  /** 标出正在看的一条。按 Tab 只停在它上面，上下方向键换行 */
-  function markRow() {
-    const { chosen, selectedId } = drivesUi;
-    const items = [...listEl.querySelectorAll('.drive-row')];
-    const current = items.find(row => row.dataset.id === selectedId) ?? items[0];
-    for (const row of items) {
-      row.tabIndex = row === current ? 0 : -1;
-      if (!chosen) row.setAttribute('aria-pressed', String(row.dataset.id === selectedId));
-    }
+        drive.note ? make('span', { class: 'record-meta record-note', text: drive.note }) : null),
+    ];
   }
 
   function renderList() {
     // 批量操作时只列出能选的
     const shown = filteredDrives().filter(drive => !drivesUi.chosen || !drive.fromNio);
-    const focused = listEl.contains(document.activeElement) ? document.activeElement.dataset.id : null;
     exportBtn.disabled = !shown.length;
     // 筛选后看不到的行程不再算选中
     if (drivesUi.chosen) drivesUi.chosen = new Set(shown.filter(drive => drivesUi.chosen.has(drive.id)).map(drive => drive.id));
     chooseBtn.hidden = !drivesUi.chosen && shown.every(drive => drive.fromNio);
     updateBatch();
     showFilters();
-    listed = shown;
-    listedOn = today();
     totals = dayTotals(shown);
-    rows = 0;
-    // 清空时撑住原来的高度，页面不会跳
-    listEl.style.minHeight = listEl.offsetHeight + 'px';
-    clearNode(listEl);
+    let none = null;
     if (!all.length) {
-      listStatus.textContent = '暂无行程';
-      listEl.append(lookingBack() ? emptyCard('没有它的行程', '车离开账号以后，蔚来不再提供它的行程，只有离开之前导入的才会留下。')
-        : emptyCard('还没有行程记录', '车辆行驶并产生足够采样后，行程会显示在这里。'));
+      records.statusEl.textContent = '暂无行程';
+      none = lookingBack() ? emptyCard('没有它的行程', '车离开账号以后，蔚来不再提供它的行程，只有离开之前导入的才会留下。')
+        : emptyCard('还没有行程记录', '车辆行驶并产生足够采样后，行程会显示在这里。');
     } else if (!shown.length) {
-      listStatus.textContent = '没有符合条件的行程';
-      listEl.append(retryCard(drivesUi.chosen ? '没有可以批量选择的行程' : '没有符合条件的行程', drivesUi.chosen ? '来自蔚来的行程不能手动分类。' : '', filtering() ? clearFilters : null, '清除条件'));
+      records.statusEl.textContent = '没有符合条件的行程';
+      none = retryCard(drivesUi.chosen ? '没有可以批量选择的行程' : '没有符合条件的行程', drivesUi.chosen ? '来自蔚来的行程不能手动分类。' : '', filtering() ? clearFilters : null, '清除条件');
     } else {
       const distance = shown.reduce((sum, drive) => sum + (drive.distanceKm || 0), 0);
       const used = shown.filter(drive => consumption(drive) !== null);
       const usedKm = used.reduce((sum, drive) => sum + drivenKm(drive), 0);
-      listStatus.textContent = '共 ' + shown.length + ' 条，' + formatNumber(distance, 1) + ' km'
+      records.statusEl.textContent = '共 ' + shown.length + ' 条，' + formatNumber(distance, 1) + ' km'
         + (usedKm ? '，平均百公里 ' + formatNumber(used.reduce((sum, drive) => sum + drive.energyKwh, 0) / usedKm * 100, 1) + ' kWh' : '');
-      // 正在看的一条在后面几页时，也要列出来
-      drivesUi.pages = Math.max(drivesUi.pages, Math.ceil((place() + 1) / DRIVES_SHOWN));
-      showRows();
     }
-    listEl.style.minHeight = '';
-    listEl.scrollTop = drivesUi.scrolled;
-    if (focused) rowOf(focused)?.focus({ preventScroll: true });
-    updateBar();
+    records.list(shown, none);
   }
-
-  /** 从列表里换一条看 */
-  function select(drive, { reveal = false } = {}) {
-    drivesUi.selectedId = drive.id;
-    if (place() >= rows) {
-      drivesUi.pages = Math.ceil((place() + 1) / DRIVES_SHOWN);
-      showRows();
-    } else markRow();
-    if (!narrow.matches) rowOf(drive.id)?.scrollIntoView({ block: 'nearest' });
-    updateBar();
-    const ready = showDetail(drive);
-    if (reveal && !narrow.matches) revealDetail(detailEl, ready);
-    if (drivesUi.open && history.state?.trip) history.replaceState({ trip: drive.id }, '');
-  }
-  function updateBar() {
-    const at = place();
-    newerBtn.disabled = at <= 0;
-    olderBtn.disabled = at < 0 || at >= listed.length - 1;
-  }
-
-  listEl.addEventListener('click', event => {
-    const row = event.target.closest('.drive-row');
-    const drive = row && listed.find(item => item.id === row.dataset.id);
-    if (!drive) return;
-    const { chosen } = drivesUi;
-    if (chosen) {
-      if (batchBusy) return;
-      if (!chosen.delete(drive.id)) chosen.add(drive.id);
-      row.setAttribute('aria-pressed', String(chosen.has(drive.id)));
-      updateBatch();
-      return;
-    }
-    // Safari 点按钮不给焦点，方向键就不起作用
-    row.focus({ preventScroll: true });
-    select(drive, { reveal: true });
-    if (narrow.matches) openTrip();
-  });
-  let turning = 0;
-  listEl.addEventListener('keydown', event => {
-    const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    const row = event.target.closest('.drive-row');
-    if (!by || !row || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-    event.preventDefault();
-    const next = listed[listed.findIndex(drive => drive.id === row.dataset.id) + by];
-    if (!next) return;
-    if (!rowOf(next.id)) { drivesUi.pages += 1; showRows(); }
-    rowOf(next.id).focus();
-    if (drivesUi.chosen || narrow.matches) return;
-    drivesUi.selectedId = next.id;
-    markRow();
-    updateBar();
-    // 按住方向键时，停下来再读取详情
-    clearTimeout(turning);
-    turning = setTimeout(() => { if (ctx.alive() && drivesUi.selectedId === next.id) showDetail(next); }, 160);
-  });
-
-  /* ---------- 手机上整屏看详情 ---------- */
-
-  function showOpen() {
-    const full = drivesUi.open && narrow.matches;
-    page.classList.toggle('trip-open', full);
-    // 网页版的外壳收起导航
-    notifyParent({ full });
-  }
-  /** Mac 应用没有后退，只有网页和安卓应用记一条历史，按系统的返回也回到列表 */
-  function openTrip() {
-    if (!drivesUi.open) {
-      drivesUi.listAt = window.scrollY;
-      if (!desktop) {
-        history.scrollRestoration = 'manual';
-        history.pushState({ trip: drivesUi.selectedId }, '');
-      }
-    }
-    drivesUi.open = true;
-    showOpen();
-    window.scrollTo(0, 0);
-    backBtn.focus({ preventScroll: true });
-  }
-  function closeTrip() {
-    if (history.state?.trip) history.back();
-    else leaveTrip();
-  }
-  function leaveTrip() {
-    drivesUi.open = false;
-    showOpen();
-    if (!narrow.matches) return;
-    window.scrollTo(0, drivesUi.listAt);
-    const row = rowOf(drivesUi.selectedId);
-    row?.focus({ preventScroll: true });
-    // 看过上一条、下一条以后，列表跟到那一条
-    if (row) { const { top, bottom } = row.getBoundingClientRect(); if (top < 0 || bottom > window.innerHeight) row.scrollIntoView({ block: 'center' }); }
-  }
-  function onBack() {
-    if (!ctx.alive()) return void window.removeEventListener('popstate', onBack);
-    const drive = all.find(item => item.id === history.state?.trip);
-    if (!drive) { if (drivesUi.open) leaveTrip(); return; }
-    drivesUi.open = true;
-    select(drive);
-    showOpen();
-    window.scrollTo(0, 0);
-  }
-  window.addEventListener('popstate', onBack);
-  page.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !event.defaultPrevented && !event.target.closest('dialog, input, select') && page.classList.contains('trip-open')) closeTrip();
-  });
-  function onWidth() {
-    if (!ctx.alive()) return void narrow.removeEventListener('change', onWidth);
-    showOpen();
-    keepSelected();
-    markRow();
-    void showSelected();
-  }
-  narrow.addEventListener('change', onWidth);
 
   /* ---------- 详情 ---------- */
 
-  let detailSeq = 0;
-  /** 正在显示的详情：哪一条、读到的轨迹、可以单独更新的部分 */
-  let detail = null;
-
-  function showEmptyDetail(...cards) {
-    detailSeq += 1;
-    detail = null;
-    bodyEl.replaceChildren(...cards);
-  }
-  /** 显示选中的一条；手机上没有打开详情时不读取 */
-  function showSelected() {
-    if (narrow.matches && !drivesUi.open) return showEmptyDetail();
-    if (detail?.drive.id === drivesUi.selectedId) return undefined;
-    const drive = all.find(item => item.id === drivesUi.selectedId);
-    if (drive) return showDetail(drive);
-    return showEmptyDetail(...(lookingBack() && !all.length ? [] : [emptyCard('暂无行程详情', all.length ? '调整筛选条件后再查看。' : '完成一次行驶后再来查看路线。')]));
-  }
-  const tell = message => showMessage(detail?.notice, message);
-
-  /** 几点到几点，跨过零点时写明 */
-  function timeSpan(drive) {
-    const nights = Math.round((Date.parse(dayKey(drive.endAt)) - Date.parse(dayKey(drive.startAt))) / 86_400_000);
-    const [, month, date] = dayKey(drive.endAt).split('-').map(Number);
-    return formatShortTime(drive.startAt) + '–' + (nights === 1 ? '次日 ' : nights ? month + ' 月 ' + date + ' 日 ' : '') + formatShortTime(drive.endAt);
-  }
-
   function renderLabelForm(drive) {
     if (drive.fromNio) {
-      return make('p', { class: 'trip-source' }, drive.category ? badge(drive.category, 'kind-charge') : null,
+      return make('p', { class: 'detail-source' }, drive.category ? badge(drive.category, 'kind-charge') : null,
         make('span', { text: '来自蔚来的记录，本应用当时没有记录到。分类按规则自动得出，不能手动修改。' }));
     }
     if (!may('operate')) {
-      return drive.category || drive.note ? make('p', { class: 'trip-source' }, drive.category ? badge(drive.category, 'kind-charge') : null, drive.note ? make('span', { text: drive.note }) : null) : null;
+      return drive.category || drive.note ? make('p', { class: 'detail-source' }, drive.category ? badge(drive.category, 'kind-charge') : null, drive.note ? make('span', { text: drive.note }) : null) : null;
     }
     const saved = { auto: drive.categorySource !== 'manual', category: drive.category || '', note: drive.note || '' };
     // 没有保存的修改一直留着，车况更新、换一条看再回来都还在
@@ -2055,7 +1597,7 @@ async function renderDrivesPage(ctx, reset) {
       if (!auto.checked) category.focus();
     });
     update();
-    const form = make('form', { class: 'trip-label needs-operate', on: { submit: async event => {
+    const form = make('form', { class: 'label-form needs-operate', on: { submit: async event => {
       event.preventDefault();
       if (save.disabled) return;
       save.disabled = true;
@@ -2066,26 +1608,24 @@ async function renderDrivesPage(ctx, reset) {
         });
         drivesUi.drafts.delete(drive.id);
         if (!ctx.alive()) return;
-        await refresh(true);
+        await records.refresh(true);
         // 保存好了但列表没有重新读到
         if (form.isConnected) { Object.assign(saved, { auto: auto.checked, category: category.value.trim(), note: note.value.trim() }); update(); }
-        tell('备注和分类已保存');
+        records.tell('备注和分类已保存');
       } catch (error) {
         status.textContent = errorMessage(error);
         save.disabled = false;
       }
     } } },
       field('备注', note), field('分类', category), save,
-      make('div', { class: 'trip-label-foot' }, checkboxField('按规则自动分类', auto, drive.categorySource === 'rule' ? '规则结果：' + drive.category : ''), status));
+      make('div', { class: 'label-foot' }, checkboxField('按规则自动分类', auto, drive.categorySource === 'rule' ? '规则结果：' + drive.category : ''), status));
     return form;
   }
 
-  /** 先用列表里的数据写出标题、数字和备注，轨迹读到后再补上，换行程时页面不会空一下 */
-  function showDetail(drive) {
-    const request = ++detailSeq;
+  function drawDrive(drive) {
     const ends = driveEnds(drive);
     const notice = noticeBox();
-    const label = make('div', { class: 'trip-labels' }, renderLabelForm(drive));
+    const form = make('div', { class: 'detail-form' }, renderLabelForm(drive));
     const route = make('div', { class: 'trip-route' });
     const info = make('div', { class: 'trip-info' });
     const gpxBtn = make('button', { type: 'button', class: 'btn', text: '导出 GPX', title: '文件包含准确的位置和时间', disabled: true });
@@ -2093,20 +1633,18 @@ async function renderDrivesPage(ctx, reset) {
     const insights = drive.fromNio ? [] : driveInsights(drive, all);
     const used = consumption(drive);
     const speed = drive.avgSpeedKmh ?? (drive.durationMin > 0 ? drive.distanceKm / drive.durationMin * 60 : null);
-    detail = { drive, label, notice, text: '' };
-    // 没有内容的部分是 null，直接放进去会显示成文字
-    bodyEl.replaceChildren(...[
-      make('div', { class: 'trip-head' },
+    const nodes = [
+      make('div', { class: 'detail-head' },
         make('div', {},
           make('h2', { text: ends ? ends.join(' → ') : formatShortTime(drive.startAt) + ' 的行程' }),
           make('p', { class: 'panel-sub', text: dayTitle(dayKey(drive.startAt), '') + ' ' + timeSpan(drive) })),
         make('div', { class: 'detail-actions' }, shareBtn, gpxBtn)),
       notice,
-      make('dl', { class: 'trip-metrics' }, [
-        ['里程', formatNumber(drive.distanceKm, 1), 'km'], [drive.legs ? '行驶时间' : '时长', formatDurationMin(drive.durationMin), ''], ['平均车速', formatNumber(speed, 0), 'km/h'],
-        ['能耗', formatKwh(drive.energyKwh).replace(' kWh', ''), finiteNumber(drive.energyKwh) === null ? '' : 'kWh'], ['百公里电耗', used === null ? '—' : formatNumber(used, 1), used === null ? '' : 'kWh'], ['电量', ...(finiteNumber(drive.startSoc) === null && finiteNumber(drive.endSoc) === null ? ['—', ''] : [formatNumber(drive.startSoc, 1) + ' → ' + formatNumber(drive.endSoc, 1), '%'])],
-      ].map(([name, value, unit]) => make('div', {}, make('dt', { text: name }), make('dd', {}, value, unit ? make('small', { text: ' ' + unit }) : null)))),
-      label,
+      metricList([
+        ['里程', formatNumber(drive.distanceKm, 1), 'km'], [drive.legs ? '行驶时间' : '时长', formatDurationMin(drive.durationMin)], ['平均车速', formatNumber(speed, 0), 'km/h'],
+        ['能耗', formatKwh(drive.energyKwh).replace(' kWh', ''), finiteNumber(drive.energyKwh) === null ? '' : 'kWh'], ['百公里电耗', used === null ? '—' : formatNumber(used, 1), used === null ? '' : 'kWh'], socMetric(drive),
+      ]),
+      form,
       insights.length ? make('ul', { class: 'drive-insights' }, insights.map(insight =>
         make('li', {}, badge(insight.label, INSIGHT_TONE[insight.tone]), make('span', { text: insight.text })))) : null,
       route,
@@ -2114,7 +1652,7 @@ async function renderDrivesPage(ctx, reset) {
       renderSameRoute(drive),
       drive.fromNio ? null : renderJoin(drive),
       info,
-    ].filter(Boolean));
+    ];
 
     const fill = data => {
       let positions = drive.fromNio ? data?.positions : wayOf(data);
@@ -2123,7 +1661,7 @@ async function renderDrivesPage(ctx, reset) {
       positions = validPositionsOf(positions);
       if (positions.length) {
         gpxBtn.disabled = false;
-        gpxBtn.onclick = () => tell(saveGpx([{ drive, positions }]) ? '已导出 GPX，文件包含准确的位置和时间' : '这次行程没有轨迹，无法导出');
+        gpxBtn.onclick = () => records.tell(saveGpx([{ drive, positions }]) ? '已导出 GPX，文件包含准确的位置和时间' : '这次行程没有轨迹，无法导出');
       }
       if (shareBtn) {
         shareBtn.disabled = false;
@@ -2149,24 +1687,15 @@ async function renderDrivesPage(ctx, reset) {
       const measured = drive.fromNio ? drive.measured : data.measured;
       info.replaceChildren(...infoOf({ ...drive, measured }, ends, positions));
     };
-    if (drive.fromNio && finiteNumber(drive.endLat) === null) {
-      fill(null);
-      return Promise.resolve();
-    }
-    const load = async () => {
-      route.replaceChildren(make('h4', { text: '路线轨迹' }), make('div', { class: 'route-waiting' }, statusLine('正在加载轨迹…')));
-      try {
-        const data = await api('/api/drives/' + encodeURIComponent(drive.id));
-        if (!ctx.alive() || request !== detailSeq) return;
-        detail.text = JSON.stringify(data);
-        fill(data);
-      } catch (error) {
-        if (!ctx.alive() || request !== detailSeq) return;
-        route.replaceChildren(make('h4', { text: '路线轨迹' }), retryCard('无法加载轨迹', errorMessage(error), () => void load()));
+    return {
+      nodes, notice, form, fill,
+      none: drive.fromNio && finiteNumber(drive.endLat) === null,
+      wait: () => route.replaceChildren(make('h4', { text: '路线轨迹' }), make('div', { class: 'route-waiting' }, statusLine('正在加载轨迹…'))),
+      fail(card) {
+        route.replaceChildren(make('h4', { text: '路线轨迹' }), card);
         info.replaceChildren(...infoOf(drive, ends, []));
-      }
+      },
     };
-    return load();
   }
 
   /** 上面已经写过的数字不再重复 */
@@ -2250,7 +1779,7 @@ async function renderDrivesPage(ctx, reset) {
       table.replaceChildren(responsiveTable([{ label: '出发' }, { label: '时长', align: 'right' }, { label: '百公里电耗', align: 'right' }, { label: '车外', align: 'right' }],
         items.map(item => [
           { index: 0, content: item === drive ? make('strong', { text: formatDateTime(item.startAt) + '（这次）' })
-            : make('button', { type: 'button', class: 'link-button', text: formatDateTime(item.startAt), on: { click: () => { select(item, { reveal: true }); if (narrow.matches) window.scrollTo(0, 0); } } }) },
+            : make('button', { type: 'button', class: 'link-button', text: formatDateTime(item.startAt), on: { click: () => { records.select(item, { reveal: true }); if (narrow.matches) window.scrollTo(0, 0); } } }) },
           { index: 1, content: formatDurationMin(item.durationMin) },
           { index: 2, content: used(item) === Infinity ? '—' : make('span', {}, formatNumber(used(item), 1) + ' kWh', item === best ? badge('最省', 'ongoing') : null) },
           { index: 3, content: finiteNumber(item.outsideTempAvg) === null ? '—' : formatNumber(item.outsideTempAvg, 1) + ' °C' },
@@ -2270,8 +1799,8 @@ async function renderDrivesPage(ctx, reset) {
         const result = await api('/api/drives/' + encodeURIComponent(drive.id) + '/join', { method });
         if (!ctx.alive()) return;
         drivesUi.selectedId = result.id;
-        await refresh(true);
-        tell(done);
+        await records.refresh(true);
+        records.tell(done);
       } catch (error) {
         status.textContent = errorMessage(error);
       }
@@ -2310,66 +1839,8 @@ async function renderDrivesPage(ctx, reset) {
     categorySelect.value = drivesUi.category;
     return true;
   }
-  /** 选中的一条已经不在时选第一条；手机上先不选，点了才看 */
-  function keepSelected(among = all) {
-    if (among.some(drive => drive.id === drivesUi.selectedId)) return;
-    drivesUi.selectedId = narrow.matches ? null : filteredDrives()[0]?.id ?? null;
-  }
 
-  async function loadDrives() {
-    setPageAlert(alertEl, '');
-    listStatus.textContent = '正在加载行程…';
-    clearNode(listEl);
-    try {
-      await readLists();
-      if (!ctx.alive()) return;
-      // 手机上刷新网页后，回到刚才看的那一条
-      if (!desktop && narrow.matches && all.some(drive => drive.id === history.state?.trip)) Object.assign(drivesUi, { selectedId: history.state.trip, open: true, listAt: 0 });
-      keepSelected();
-      renderList();
-      showOpen();
-      await showSelected();
-    } catch (error) {
-      if (!ctx.alive()) return;
-      setPageAlert(alertEl, error);
-      listStatus.textContent = '加载失败';
-      listEl.replaceChildren(retryCard('无法加载行程', errorMessage(error), () => void loadDrives()));
-      showEmptyDetail(retryCard('无法加载行程详情', '请重试加载行程记录。', () => void loadDrives()));
-    }
-  }
-
-  const withoutLabel = drive => JSON.stringify({ ...drive, category: null, categorySource: null, note: null });
-  /** 车况更新或保存以后重新读取，只改有变化的部分：列表停在原处，地图和正在填写的内容都不动 */
-  async function refresh(asked = false) {
-    if (!listText) return loadDrives();
-    try {
-      const changed = await readLists();
-      if (!ctx.alive()) return;
-      setPageAlert(alertEl, '');
-      if (changed || listedOn !== today()) {
-        keepSelected();
-        renderList();
-      }
-      if (!detail) return void await showSelected();
-      const drive = all.find(item => item.id === drivesUi.selectedId);
-      if (!drive || drive.id !== detail.drive.id || withoutLabel(drive) !== withoutLabel(detail.drive)) {
-        detail = null;
-        return void await showSelected();
-      }
-      if (JSON.stringify(drive) !== JSON.stringify(detail.drive)) detail.label.replaceChildren(...[renderLabelForm(drive)].filter(Boolean));
-      detail.drive = drive;
-      // 刚开完的行程，蔚来测得的部分和轨迹要过一会儿才有
-      if (!detail.text) return;
-      const request = detailSeq;
-      const data = await api('/api/drives/' + encodeURIComponent(drive.id));
-      if (ctx.alive() && request === detailSeq && JSON.stringify(data) !== detail.text) await showDetail(drive);
-    } catch (error) {
-      if (ctx.alive() && asked) setPageAlert(alertEl, error);
-    }
-  }
-  refreshPage = refresh;
-
-  await loadDrives();
+  await records.load();
 }
 
 /* ---------- States page ---------- */

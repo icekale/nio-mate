@@ -258,7 +258,8 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
 
   const dailyPaths = useMemo(() => {
     if (!open) return [];
-    return buildDailyPaths(journeys?.length ? [...history, ...journeySnapshots(journeys)] : history);
+    // 只列开过车的日子
+    return buildDailyPaths(journeys?.length ? [...history, ...journeySnapshots(journeys)] : history).filter((path) => path.trips.length > 0);
   }, [history, journeys, open]);
 
   const activeDay = selectedDay ?? dailyPaths[0]?.day ?? null;
@@ -307,7 +308,7 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
 
   const summaryMeta =
     dailyPaths.length === 0
-      ? "暂无位置历史"
+      ? "最近没有行驶"
       : activePath
         ? `${dailyPaths.length} 天 · ${activePath.label} · ${activePath.trips.length} 段 · ${formatDistance(activePath.distanceKm)}`
         : `${dailyPaths.length} 天记录`;
@@ -342,7 +343,7 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
 
       {open && dailyPaths.length === 0 && (
         <p className="muted path-empty">
-          暂无可用位置。收到连续的行驶位置采样后，这里会显示当天的轨迹。
+          最近几天没有记录到行驶。开车后，当天的路径会画在这里；更早的路线在「行程记录」里看。
         </p>
       )}
 
@@ -366,11 +367,7 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
             ))}
           </div>
 
-          {activePath && activePath.trips.length === 0 && (
-            <p className="muted path-hint">当天没有识别到行驶段（需 vehicle_state=1 的连续采样，或明显位移）</p>
-          )}
-
-          {activePath && activePath.trips.length > 0 && (
+          {activePath && (
             <>
               <div className="path-trip-tabs" role="tablist" aria-label="选择行程段">
                 {activePath.trips.map((trip, i) => {
