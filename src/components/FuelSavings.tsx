@@ -5,11 +5,12 @@ import { localFetch } from "../lib/local-api";
 import type { FuelPrice, VehicleEntry } from "../lib/statistics";
 
 const money = (value: number) => `¥${value.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}`;
+const distance = (km: number) => `${km.toLocaleString("zh-CN", { maximumFractionDigits: 0 })} km`;
 const dayName = (day: string) => `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
 
 /** 同样的里程开油车要多少油费。对比的车按车型、油价按省份自动取，车主可以改，每辆车分开 */
-export function FuelSavings({ vehicle, saved, prices, savings, cars, today, onSaved }: {
-  vehicle: VehicleEntry; saved: FixedCosts; prices: FuelPrice; savings: Savings | null; cars: number; today: string; onSaved: () => Promise<void>;
+export function FuelSavings({ vehicle, saved, prices, savings, today, onSaved }: {
+  vehicle: VehicleEntry; saved: FixedCosts; prices: FuelPrice; savings: Savings | null; today: string; onSaved: () => Promise<void>;
 }) {
   const { fuel } = saved;
   const [liters, setLiters] = useState(String(fuel?.litersPer100Km ?? ""));
@@ -50,19 +51,20 @@ export function FuelSavings({ vehicle, saved, prices, savings, cars, today, onSa
     <h2>省下的油费</h2>
     {savings ? <>
       <p className="cost-total"><strong>{money(Math.abs(less))}</strong>
-        <span className="stat-note">{less < 0 ? "比开油车多花" : "比开油车少花"}，从 {dayName(savings.from)}的行程算起{cars > savings.cars ? `，只含能算出油费的 ${savings.cars} 辆车` : ""}</span></p>
+        <span className="stat-note">{less < 0 ? "比开油车多花" : "比开油车少花"}，从 {dayName(savings.from)}的行程算起{savings.cars.length > 1 ? `，${savings.cars.length} 辆车合计` : ""}{savings.left.length ? `，不含${savings.left.map(name => `「${name}」`).join("")}，还不知道它对比的油耗或油价` : ""}</span></p>
       <dl>
-        <div><dt>同样里程的油费</dt><dd>{money(savings.fuel)}<small>{savings.km.toLocaleString("zh-CN", { maximumFractionDigits: 0 })} km</small></dd></div>
+        <div><dt>同样里程的油费</dt><dd>{money(savings.fuel)}<small>{distance(savings.km)}</small>{savings.cars.length > 1 && savings.cars.map(car => <small key={car.name}>{car.name} {distance(car.km)}</small>)}</dd></div>
         <div><dt>实际补能花费</dt><dd>{money(savings.energy)}</dd></div>
         {savings.steady && <div><dt>每百公里</dt><dd>{less < 0 ? "多花" : "省"} ¥{(Math.abs(less) / savings.km * 100).toFixed(1)}</dd></div>}
         {savings.rent > 0 && <div><dt>同期电池租金</dt><dd>{money(savings.rent)}<small>没有从省下的钱里扣</small></dd></div>}
       </dl>
       {!savings.steady && <p className="stat-note">里程还少，一两次补能就会让结果变化很大。</p>}
+      {savings.unlistedKm > 0 && <p className="stat-note">其中最早的 {distance(savings.unlistedKm)} 只有每天的里程，那时的充电没有记录，花费只含换电，实际省得更少。</p>}
       {savings.missing > 0 && <p className="stat-note">另有 {savings.missing} 次补能没有费用记录，实际省得更少。给地理围栏设置电价后可以自动算出。</p>}
     </> : <p className="stat-note">{!missing.length ? "这段时间没有能比较的行程和补能记录。" : used && !prices.provinces.length
       ? "油价还没有读到，读到后会自动算出，也可以在下面填写。" : `在下面${missing[0] === "省份" ? "选择" : "填写"}${missing.join("和")}，就能算出同样的里程省了多少。`}</p>}
     {missing.length === 0 && <p className="stat-note">{vehicle.name} 对比{fuel?.litersPer100Km || !other ? "你填写的油车" : other.name}，每百公里 {used} 升；{fuel?.pricePerLiter
-      ? `油价按你填写的 ¥${perLiter}/升` : `按行程当天${prices.province}的 95 号油价，现在 ¥${perLiter}/升`}。</p>}
+      ? `油价按你填写的 ¥${perLiter}/升` : `按行程当天${prices.province}的 95 号油价，现在 ¥${perLiter}/升`}。{savings && savings.cars.length > 1 ? "其他车按各自的油耗和油价算，切换到那辆车可以修改。" : ""}</p>}
     <details className="fuel-edit needs-operate" open={missing.length > 0 || undefined}>
       <summary>修改油耗和油价</summary>
       <form className="journey-form" onSubmit={submit}>

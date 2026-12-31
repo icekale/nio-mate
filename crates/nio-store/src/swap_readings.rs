@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::trip_energy::months_back;
 use crate::{Result, Store};
 
-const DOCUMENT: &str = "swap_readings";
+pub(crate) const DOCUMENT: &str = "swap_readings";
 /// Anything that may still change is read again after this long.
 const LOOK_AGAIN_MS: i64 = DAY_MS;
 /// Right after a swap the car has not driven on yet.
