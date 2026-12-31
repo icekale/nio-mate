@@ -1252,10 +1252,6 @@ a {
   text-align: right;
 }
 
-.row-item-toggle .row-item-label {
-  color: var(--text);
-}
-
 .status-pill {
   display: inline-flex;
   align-items: center;
@@ -1328,38 +1324,6 @@ a {
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;
-}
-
-.toggle-wrap {
-  display: inline-flex;
-}
-
-.toggle {
-  width: 42px;
-  height: 24px;
-  border-radius: 999px;
-  background: var(--stroke-strong);
-  position: relative;
-  transition: background 0.15s ease;
-}
-
-.toggle-on {
-  background: var(--accent);
-}
-
-.toggle-knob {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #fff;
-  transition: transform 0.15s ease;
-}
-
-.toggle-on .toggle-knob {
-  transform: translateX(18px);
 }
 
 .door-summary {
@@ -1456,13 +1420,6 @@ a {
   margin: 4px 0 8px;
 }
 
-.fota-progress-head {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--muted);
-}
-
 .fota-progress-track {
   height: 8px;
   border-radius: 999px;
@@ -1519,40 +1476,6 @@ a {
 .text-danger {
   color: var(--red-text);
   font-weight: 600;
-}
-
-.row-item-alert .row-item-label {
-  color: var(--red-text);
-  font-weight: 600;
-}
-
-.status-dots {
-  display: flex;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 8px;
-}
-
-.status-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-}
-
-.status-dot-ok {
-  background: var(--green);
-}
-
-.status-dot-warn {
-  background: var(--yellow);
-}
-
-.status-dot-bad {
-  background: var(--red);
-}
-
-.status-dot-idle {
-  background: var(--stroke-strong);
 }
 
 .swap-section {
@@ -2737,459 +2660,278 @@ a {
   }
 }
 
+/* 「车辆详情」顶部：读数在左、车在右，下面一排是锁、门窗、胎压、温度和报警。
+   按自己的宽度排，Mac 窗口左边有侧栏，不能看窗口有多宽 */
 .vehicle-hero {
-  --hero-paint-top: #fdfdfe;
-  --hero-paint: #edf0f4;
-  --hero-paint-edge: #b9c2ce;
-  --hero-line: #a5afbd;
-  --hero-glass: #26303d;
-  --hero-glass-light: #55657a;
-  --hero-gap: #26303d;
-  --hero-tyre: #20262f;
-  --hero-shadow: rgb(20 30 45 / 15%);
-  --hero-note: #92400e;
-  --hero-ok: #22c55e;
-  --hero-warn: #f59e0b;
-  --hero-idle: #94a3b8;
-  display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
-  gap: 18px;
-  align-items: center;
+  container-type: inline-size;
   margin-bottom: 14px;
-  padding: 20px 22px;
+  overflow: hidden;
   border: 1px solid var(--stroke);
-  border-radius: var(--radius-dialog);
-  background:
-    radial-gradient(520px 240px at 70% 30%, color-mix(in srgb, var(--blue) 14%, transparent), transparent 70%),
-    var(--card);
-  box-shadow: var(--shadow);
-  -webkit-backdrop-filter: var(--blur);
-  backdrop-filter: var(--blur);
+  border-radius: var(--radius-card);
+  background: var(--stage, var(--card));
 }
 
-@media (prefers-color-scheme: dark) {
-  :where(:root:not(.embedded)) .vehicle-hero {
-    --hero-paint-top: #667183;
-    --hero-paint: #4d5768;
-    --hero-paint-edge: #2d343f;
-    --hero-line: #8792a3;
-    --hero-glass: #0d1218;
-    --hero-glass-light: #27313e;
-    --hero-gap: #0d1218;
-    --hero-tyre: #07090c;
-    --hero-shadow: rgb(0 0 0 / 34%);
-    --hero-note: #fcd34d;
-  }
+.vehicle-hero p {
+  margin: 0;
 }
 
-.vehicle-hero-stats {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.hero-top {
+  display: grid;
+  grid-template-columns: minmax(250px, 4fr) minmax(0, 7fr);
+  align-items: center;
+  gap: 0 20px;
+  padding: 22px 34px 6px;
 }
 
-.vehicle-hero-soc {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  line-height: 1;
-}
-
-.vehicle-hero-soc-num {
-  font-size: 64px;
-  font-weight: 400;
-  letter-spacing: -0.03em;
+.hero-soc b {
+  font-size: 52px;
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
 
-.vehicle-hero-soc-unit {
-  font-size: 22px;
-  font-weight: 600;
-  color: var(--hero-ok);
+.hero-soc small {
+  margin-left: 4px;
+  font-size: 18px;
 }
 
-.vehicle-hero-range {
+/* 底色有深有浅，次要的字按正文颜色调淡 */
+.hero-soc small,
+.hero-range,
+.hero-state {
+  color: color-mix(in srgb, var(--text) 72%, transparent);
+}
+
+.vehicle-hero .hero-range {
   display: flex;
-  gap: 14px;
-  font-size: 12px;
-  color: var(--muted);
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  margin-top: 6px;
+  font-size: 13px;
 }
 
-.vehicle-hero-range strong {
+.hero-range strong {
+  color: var(--text);
   font-size: 18px;
   font-weight: 600;
-  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
-.vehicle-hero-bar {
+.hero-bar {
   height: 6px;
-  border-radius: 999px;
-  background: var(--surface-2);
+  margin: 14px 0;
+  border-radius: 3px;
+  background: var(--stroke-strong);
   overflow: hidden;
 }
 
-.vehicle-hero-bar-fill {
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #16a34a, #4ade80);
-}
-
-.vehicle-hero-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.hero-chip {
-  padding: 4px 10px;
-  border: 1px solid var(--stroke);
-  border-radius: 999px;
-  background: var(--surface);
-  font-size: 12px;
-  color: var(--text-2);
-}
-
-.hero-chip.ok {
-  border-color: var(--green-line);
-  background: var(--green-soft);
-  color: var(--green-text);
-}
-
-.hero-chip.warn {
-  border-color: var(--amber-line);
-  background: var(--amber-soft);
-  color: var(--amber-text);
-}
-
-.vehicle-hero-temps {
-  display: flex;
-  gap: 18px;
-}
-
-.vehicle-hero-temps > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.vehicle-hero-temps .muted {
-  margin: 0;
-  font-size: 11px;
-}
-
-.vehicle-hero-temp-num {
-  font-size: 22px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-
-.vehicle-hero-hint {
-  margin: 0;
-  font-size: 11px;
-}
-
-.vehicle-hero-stage {
-  position: relative;
-}
-
-.vehicle-hero-svg {
+.hero-bar i {
   display: block;
-  width: 100%;
-  height: auto;
-  overflow: visible;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--charge, var(--green));
 }
 
-.hero-body {
-  fill: url(#hero-paint);
-  stroke: var(--hero-line);
-  stroke-width: 1.2;
-}
-
-.hero-roof {
-  fill: var(--hero-paint-top);
-  stroke: var(--hero-line);
-  stroke-width: 0.8;
-}
-
-.hero-glass,
-.hero-window {
-  fill: url(#hero-glass);
-}
-
-.hero-window.open {
-  fill: var(--hero-warn);
-}
-
-.hero-lidar {
-  fill: var(--hero-gap);
-}
-
-.hero-panel,
-.hero-door {
-  fill: transparent;
-  stroke: var(--hero-line);
-  stroke-width: 1;
-}
-
-.hero-panel.open {
-  fill: color-mix(in srgb, var(--hero-warn) 26%, transparent);
-  stroke: var(--hero-warn);
-  stroke-width: 2;
-}
-
-.hero-door.open {
-  fill: var(--hero-gap);
-}
-
-.hero-leaf {
-  fill: var(--hero-warn);
-}
-
-.hero-mirror {
-  fill: var(--hero-paint);
-  stroke: var(--hero-line);
-}
-
-.hero-crease,
-.hero-handle,
-.hero-tread {
-  fill: none;
-  stroke: var(--hero-line);
-  stroke-linecap: round;
-  opacity: 0.6;
-}
-
-.hero-handle {
-  stroke-width: 1.6;
-}
-
-.hero-tyre {
-  fill: var(--hero-tyre);
-}
-
-.hero-tread {
-  stroke-width: 5;
-  stroke-linecap: butt;
-  stroke-dasharray: 1.5 4;
-  opacity: 0.35;
-}
-
-.hero-lock {
-  color: #e6ebf2;
-  fill: currentColor;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.hero-lock.open {
-  color: #fcd34d;
-}
-
-.hero-lock path {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.6;
-  stroke-linecap: round;
-}
-
-.hero-note {
-  fill: var(--hero-note);
+.hero-state {
   font-size: 13px;
-  font-weight: 600;
-}
-
-/* 图随窗口缩小，字要相应放大才看得清 */
-@media (max-width: 1040px) {
-  .hero-lock,
-  .hero-note {
-    font-size: 15px;
-  }
-}
-
-@media (max-width: 560px) {
-  .hero-lock,
-  .hero-note {
-    font-size: 23px;
-  }
-}
-
-.hero-light {
-  fill: none;
-  stroke: var(--hero-idle);
-  stroke-width: 4;
-  stroke-linecap: round;
-}
-
-.hero-light.on {
-  stroke: #fbbf24;
-}
-
-.hero-light-hit {
-  fill: none;
-  stroke: transparent;
-  stroke-width: 22;
-}
-
-.hero-taillight {
-  fill: none;
-  stroke: #a94a53;
-  stroke-width: 3;
-  stroke-linecap: round;
-  opacity: 0.6;
-}
-
-.hero-port {
-  fill: var(--hero-paint);
-  stroke: var(--hero-line);
-  stroke-width: 1.6;
-}
-
-.hero-port.open {
-  fill: var(--hero-warn);
-  stroke: var(--hero-warn);
-}
-
-.hero-port.live {
-  fill: var(--hero-ok);
-  stroke: var(--hero-ok);
-}
-
-.hero-charger {
-  fill: var(--hero-paint);
-  stroke: var(--hero-line);
-}
-
-.hero-charger-face {
-  fill: url(#hero-glass);
-}
-
-.hero-charger-bolt {
-  fill: #e6ebf2;
-}
-
-.hero-charger-led {
-  stroke: var(--hero-idle);
-  stroke-width: 4;
-  stroke-linecap: round;
-}
-
-.hero-charger-led.on {
-  stroke: var(--hero-ok);
-}
-
-.hero-cable {
-  fill: none;
-  stroke: var(--hero-idle);
-  stroke-width: 4;
-  stroke-linecap: round;
-}
-
-.hero-cable.live {
-  stroke: var(--hero-ok);
-  stroke-dasharray: 8 8;
-  animation: hero-flow 0.8s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hero-cable.live {
-    animation: none;
-  }
-}
-
-@keyframes hero-flow {
-  to {
-    stroke-dashoffset: -16;
-  }
-}
-
-.hero-spot {
-  cursor: pointer;
-  outline: none;
-  transition: filter 0.15s;
-}
-
-.hero-spot.tone-warn .hero-tyre {
-  fill: var(--hero-warn);
-}
-
-.hero-spot.tone-ok .hero-tyre {
-  stroke: color-mix(in srgb, var(--hero-ok) 55%, transparent);
-}
-
-.hero-spot:is(:hover, :focus-visible, .active) :is(.hero-door, .hero-panel, .hero-window, .hero-tyre, .hero-roof, .hero-port, .hero-charger) {
-  stroke: var(--blue);
-  stroke-width: 2.4;
-}
-
-.hero-spot:is(:hover, :focus-visible, .active) .hero-light {
-  stroke-width: 6;
-}
-
-.hero-tip {
-  position: absolute;
-  z-index: 5;
-  min-width: 180px;
-  max-width: 340px;
-  width: max-content;
-  padding: 10px 12px;
-  border: 1px solid var(--stroke);
-  border-radius: var(--radius-card);
-  background: var(--card-solid);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
-  font-size: 12px;
-  pointer-events: none;
-}
-
-.hero-tip.above {
-  transform: translate(-50%, calc(-100% - 14px));
-}
-
-.hero-tip.below {
-  transform: translate(-50%, 14px);
-}
-
-.hero-tip.above.end {
-  transform: translate(calc(-100% + 28px), calc(-100% - 14px));
-}
-
-.hero-tip.below.end {
-  transform: translate(calc(-100% + 28px), 14px);
-}
-
-.hero-tip.corner {
-  left: 12px;
-  top: 12px;
-  transform: none;
-}
-
-.hero-tip-title {
-  margin: 0 0 6px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.hero-tip-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 14px;
   line-height: 1.7;
 }
 
-.hero-tip-row span:first-child {
-  flex: 0 0 auto;
+.hero-state > * {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.hero-state a {
+  color: var(--blue-strong);
+  text-decoration: none;
+}
+
+.hero-state a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.hero-picture {
+  display: grid;
+  justify-items: center;
+}
+
+.hero-picture > img {
+  width: min(100%, 520px);
+  height: auto;
+  aspect-ratio: 2.5;
+  object-fit: contain;
+}
+
+/* 不认识的车型没有图片 */
+.hero-picture:empty {
+  display: none;
+}
+
+.hero-top:has(.hero-picture:empty) {
+  grid-template-columns: minmax(0, 1fr);
+  padding-bottom: 22px;
+}
+
+/* 车主自己上传的照片，大小不一 */
+.hero-photo {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 200px;
+}
+
+.hero-photo img {
+  max-width: 100%;
+  max-height: 300px;
+  user-select: none;
+}
+
+.hero-photo.several {
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.hero-photo.several:active {
+  cursor: grabbing;
+}
+
+.hero-angles {
+  display: flex;
+  gap: 2px;
+  margin: 2px 0 8px;
+  padding: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+}
+
+.hero-angles button {
+  min-height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
   color: var(--muted);
-  white-space: nowrap;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }
 
-.hero-tip-row span:last-child {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
+.hero-angles button[aria-pressed="true"] {
+  background: var(--blue-soft);
+  color: var(--blue-strong);
+  font-weight: 600;
 }
 
-@media (max-width: 980px) {
-  .vehicle-hero {
-    grid-template-columns: 1fr;
+.hero-facts,
+.hero-actions {
+  display: grid;
+  margin: 0;
+  border-top: 1px solid var(--stroke);
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+}
+
+.hero-facts {
+  grid-template-columns: 1fr 1.25fr 1.35fr 1.1fr 0.8fr;
+}
+
+.hero-facts > div {
+  min-width: 0;
+  padding: 13px 20px 14px;
+}
+
+.hero-facts > div + div {
+  border-left: 1px solid var(--stroke);
+}
+
+.hero-facts > div:first-child {
+  padding-left: 34px;
+}
+
+.hero-facts dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.hero-facts dd {
+  margin: 3px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.hero-facts .warn {
+  background: var(--amber-soft);
+}
+
+.hero-facts .warn dd {
+  color: var(--amber-text);
+}
+
+.hero-actions {
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 8px;
+  padding: 10px 14px;
+}
+
+@container (max-width: 640px) {
+  .hero-top,
+  .hero-top:has(.hero-picture:empty) {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 18px 18px 10px;
+  }
+
+  .hero-picture > img {
+    width: 88%;
+    margin-top: 4px;
+  }
+
+  .hero-photo {
+    min-height: 0;
+    margin-top: 6px;
+  }
+
+  .hero-photo img {
+    max-height: 200px;
+  }
+
+  .hero-facts {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .hero-facts > div,
+  .hero-facts > div:first-child {
+    padding: 11px 18px;
+  }
+
+  .hero-facts > div:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .hero-facts > div:nth-child(n + 3) {
+    border-top: 1px solid var(--stroke);
+  }
+
+  .hero-facts > div:last-child {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .hero-facts > div:last-child dd {
+    margin: 0;
+    text-align: right;
+  }
+
+  .hero-actions {
+    grid-auto-flow: row;
+    grid-template-columns: 1fr 1fr;
   }
 }
 
@@ -3409,169 +3151,6 @@ html.look-adjust .app {
   to {
     transform: rotate(360deg);
   }
-}
-
-/* 顶部车况区 */
-
-.vehicle-hero-adjust {
-  grid-template-columns: 280px minmax(0, 1fr);
-  padding: 0;
-  overflow: hidden;
-  border-radius: var(--radius-dialog);
-}
-
-.vehicle-hero-adjust .vehicle-hero-stats {
-  padding: 24px 26px;
-}
-
-.vehicle-hero-adjust .vehicle-hero-stage {
-  position: relative;
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 18px 16px;
-  border-left: 1px solid var(--stroke);
-  background:
-    radial-gradient(420px 220px at 78% 48%, rgba(255, 176, 90, 0.12), transparent 70%),
-    linear-gradient(180deg, rgba(127, 127, 127, 0.03), rgba(127, 127, 127, 0.08));
-}
-
-.hero-canvas {
-  position: relative;
-}
-
-.hero-canvas.photo {
-  padding-top: 26px;
-  cursor: grab;
-  touch-action: pan-y;
-  outline: none;
-}
-
-.hero-canvas.photo:focus-visible {
-  outline: none;
-}
-
-.hero-canvas.photo.dragging {
-  cursor: grabbing;
-}
-
-.hero-photo {
-  position: relative;
-  width: min(100%, 640px);
-  margin: 0 auto;
-}
-
-.hero-photo img {
-  display: block;
-  width: 100%;
-  height: auto;
-  user-select: none;
-  filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.22));
-  transition: transform 0.16s ease, opacity 0.16s ease;
-}
-
-.hero-canvas.dragging .hero-photo img {
-  transform: scale(0.995);
-}
-
-.hero-drag-hint {
-  position: absolute;
-  left: 50%;
-  bottom: 2px;
-  z-index: 2;
-  transform: translateX(-50%);
-  padding: 3px 9px;
-  border: 1px solid var(--stroke);
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.2;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0.72;
-}
-
-.hero-canvas.photo:focus-visible .hero-drag-hint {
-  color: var(--text);
-  box-shadow: 0 0 0 2px var(--accent);
-  opacity: 1;
-}
-
-.hero-dot {
-  position: absolute;
-  width: 16px;
-  height: 16px;
-  margin: -8px 0 0 -8px;
-  border-radius: 999px;
-  border: 3px solid rgba(255, 255, 255, 0.9);
-  background: var(--hero-ok);
-  box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.22), 0 0 12px rgba(34, 197, 94, 0.9);
-  cursor: pointer;
-  transition: transform 0.15s ease;
-}
-
-.hero-dot.tone-warn {
-  background: var(--hero-warn);
-  box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.25), 0 0 12px rgba(245, 158, 11, 0.9);
-}
-
-.hero-dot.tone-idle {
-  background: var(--hero-idle);
-  box-shadow: 0 0 0 6px rgba(148, 163, 184, 0.2);
-}
-
-.hero-dot:hover,
-.hero-dot.active {
-  transform: scale(1.25);
-}
-
-.hero-angles {
-  position: absolute;
-  top: 14px;
-  right: 16px;
-  z-index: 3;
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--card);
-  border: 1px solid var(--stroke);
-  backdrop-filter: var(--blur);
-}
-
-.hero-angles button {
-  padding: 4px 11px;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.hero-angles button.active {
-  background: var(--text);
-  color: var(--card-solid);
-}
-
-.hero-summary {
-  align-self: center;
-  padding: 4px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--stroke);
-  background: var(--card);
-  color: var(--muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.hero-actions {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
 }
 
 .hero-action {
@@ -3954,15 +3533,6 @@ html.look-adjust .app {
 }
 
 @media (max-width: 980px) {
-  .vehicle-hero-adjust {
-    grid-template-columns: 1fr;
-  }
-
-  .vehicle-hero-adjust .vehicle-hero-stage {
-    border-left: 0;
-    border-top: 1px solid var(--stroke);
-  }
-
   .photo-slots {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

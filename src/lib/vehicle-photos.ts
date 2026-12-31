@@ -12,51 +12,6 @@ export const PHOTO_ANGLES = [
 export type PhotoAngle = (typeof PHOTO_ANGLES)[number]["id"];
 export type PhotoMap = Record<PhotoAngle, number | null>;
 
-/** 热点在照片里的位置（百分比）。按官网配置器同款构图估的，别的构图会偏一点 */
-export const PHOTO_SPOTS: Record<PhotoAngle, Record<string, [number, number]>> = {
-  side: {
-    lights: [6, 47],
-    hood: [22, 43],
-    tyre_fl: [19.5, 66],
-    door_fl: [49, 46],
-    door_rl: [67, 45],
-    port: [83, 43],
-    tyre_rl: [78, 66],
-    cabin: [55, 27],
-  },
-  front45: {
-    lights: [35, 49],
-    hood: [30, 43],
-    tyre_fl: [46, 68],
-    door_fl: [64, 45],
-    door_rl: [78, 43],
-    port: [84, 41],
-    tyre_rl: [82, 62],
-    cabin: [55, 27],
-  },
-  rear45: {
-    tail: [17, 47],
-    tyre_rr: [37, 67],
-    door_rr: [51, 45],
-    door_fr: [66, 45],
-    tyre_fr: [85, 64],
-    cabin: [50, 27],
-  },
-  front: {
-    lights: [34, 49],
-    hood: [50, 43],
-    tyre_fr: [31, 78],
-    tyre_fl: [69, 78],
-    cabin: [50, 30],
-  },
-  rear: {
-    tail: [62, 40],
-    tyre_rl: [35, 70],
-    tyre_rr: [73, 67],
-    cabin: [60, 30],
-  },
-};
-
 const EVENT = "nio-vehicle-photos";
 
 export async function fetchVehiclePhotos(): Promise<PhotoMap | null> {

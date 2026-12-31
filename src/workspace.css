@@ -26,7 +26,7 @@ html.embedded, html.desktop {
   font-variant-numeric: tabular-nums;
   scrollbar-color: var(--stroke-strong) transparent;
 }
-html.embedded { color-scheme: light; }
+html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky), var(--horizon) 62%, var(--floor)); }
 .embedded body { background: var(--horizon); }
 .workspace { max-width: 1320px; margin-inline: auto; padding: 0 28px 40px; }
 .embedded .workspace { width: min(calc(100% - 2 * var(--gutter)), var(--page-width)); padding: 0 0 36px; }
@@ -65,7 +65,7 @@ html.embedded { color-scheme: light; }
 .ask-first::backdrop { background: var(--veil); }
 .ask-first p { margin: 0 0 18px; }
 .ask-first form { display: flex; justify-content: flex-end; gap: 8px; }
-.workspace :is(.dash-card,.panel,.trend-drawer,.swap-section-toggle,.vehicle-hero) { background: var(--card); box-shadow: none; border: 1px solid var(--stroke); border-radius: var(--radius-card); backdrop-filter: none; }
+.workspace :is(.dash-card,.detail-card,.panel,.trend-drawer,.swap-section-toggle) { background: var(--card); box-shadow: none; border: 1px solid var(--stroke); border-radius: var(--radius-card); backdrop-filter: none; }
 .workspace .dash-card:hover { transform: none; box-shadow: none; border-color: var(--stroke-strong); }
 .workspace .dash-grid { grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 14px; }
 .workspace .dash-card { min-width: 0; min-height: 0; }
@@ -76,13 +76,10 @@ html.embedded { color-scheme: light; }
 .workspace .row-item-label { flex: none; }
 .workspace .row-item-value { min-width: 0; overflow-wrap: anywhere; }
 .workspace .status-pill { padding: 2px 9px; }
-.workspace :is(.status-pill-dark, .toggle-on) { background: var(--selection, var(--blue)); }
+.workspace .status-pill-dark { background: var(--selection, var(--blue)); }
 .workspace .address-pill { background: var(--blue-soft); color: var(--blue-strong); }
 .workspace .battery-fill, .workspace .fota-progress-bar { background: var(--charge); }
 .workspace .battery-track { height: 6px; }
-.workspace .toggle { width: 36px; height: 22px; }
-.workspace .toggle-knob { top: 2px; left: 2px; }
-.workspace .toggle-on .toggle-knob { transform: translateX(14px); }
 @media (hover: hover) and (pointer: fine) {
   /* 卡片工具悬停才出现，排在标签左边；平时不占位置，出现后放不下时缩短标题 */
   .workspace .dash-card:not(:hover) .card-tools:not(:focus-within) { position: absolute; }
@@ -93,13 +90,6 @@ html.embedded { color-scheme: light; }
   /* 车门卡片放不下开关数量，下面的色块已经标出 */
   .workspace [data-card=doors_visual] .dash-card:is(:hover, :focus-within) .door-summary { display: none; }
 }
-.workspace .vehicle-hero-soc-num { font-size: 52px; font-weight: 500; letter-spacing: -.035em; }
-.workspace .vehicle-hero-soc-unit { font-size: 18px; font-weight: 500; color: var(--muted); }
-.workspace .vehicle-hero-bar-fill { background: var(--charge); box-shadow: none; }
-.workspace .vehicle-hero-temp-num { font-size: 22px; font-weight: 500; }
-.workspace .hero-chip { padding: 3px 9px; border-color: transparent; background: var(--hover); }
-.workspace .hero-chip.ok { background: var(--green-soft); }
-.workspace .hero-chip.warn { background: var(--amber-soft); }
 .workspace .door-cell { height: 38px; border-color: transparent; font-weight: 500; }
 .workspace .sync-hub-panel { padding: 0; display: grid; grid-template-columns: 176px minmax(0, 1fr); align-items: start; overflow: hidden; }
 .workspace .sync-hub { display: contents; }
@@ -177,6 +167,7 @@ html.embedded { color-scheme: light; }
 @media (hover: hover) and (pointer: fine) {
   .workspace .btn:enabled:hover { filter: brightness(.95); }
   .workspace .sync-hub-chip:not(.active):hover { background: var(--hover); }
+  .detail-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .workspace :is(.btn,.card-tool-btn,.hero-action):not(:focus-visible), .workspace .checkin-switch input:not(:focus-visible)::before { transition: transform 140ms var(--press-ease); }
@@ -184,7 +175,6 @@ html.embedded { color-scheme: light; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  .workspace .hero-canvas.dragging .hero-photo img { transform: none; }
 }
 
 /* Check-in history calendar */
@@ -206,6 +196,34 @@ html.embedded { color-scheme: light; }
 .workspace .swap-page .swap-section-body { padding: 0; border: 0; background: none; }
 .workspace .swap-page .order-table-section { margin-top: 14px; padding: 16px; border: 1px solid var(--stroke); border-radius: var(--radius-card); background: var(--card); }
 .workspace .swap-grid .dash-card { min-height: 0; }
+
+/* 「车辆详情」的概要卡片，每张最多四五行；全部读数收在下面 */
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 14px; }
+.detail-card { min-width: 0; padding: 16px 18px 9px; }
+.detail-card header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.detail-card h2 { margin: 0; font-size: var(--card-title-size); line-height: 20px; }
+.detail-card dl { margin: 0; }
+.detail-card dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 9px 0; }
+.detail-card dl > div + div { border-top: 1px solid var(--stroke); }
+.detail-card dt { flex: none; max-width: 65%; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.detail-card dd { min-width: 0; margin: 0; font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+.detail-card dd a { color: var(--blue); }
+.detail-card .warn dd { color: var(--amber-text); }
+.detail-card .detail-tyres { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 6px 0 9px; }
+.detail-card .detail-tyres > div { display: block; min-width: 0; padding: 11px 13px; border: 0; border-radius: var(--radius-block); background: var(--surface); }
+.detail-card .detail-tyres dt { max-width: none; }
+.detail-card .detail-tyres dd { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 2px; }
+.detail-card .detail-tyres b { font-size: 15px; }
+.detail-card .detail-tyres small { color: var(--muted); font-size: 13px; }
+.detail-card .detail-tyres .warn { background: var(--amber-soft); }
+.detail-card .detail-tyres .warn small { color: inherit; }
+/* 按钮按手指的大小算，行高仍按文字算 */
+.detail-link { display: inline-flex; flex: none; align-items: center; min-height: var(--control-height); margin-block: calc((20px - var(--control-height)) / 2); padding: 0 0 0 12px; border: 0; background: none; color: var(--blue); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.detail-link::after { content: ""; width: 5px; height: 5px; margin: 0 2px 0 6px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+.detail-link[aria-expanded]::after { margin-bottom: 3px; transform: rotate(135deg); }
+.detail-link[aria-expanded=true]::after { margin-bottom: -3px; transform: rotate(-45deg); }
+.all-readings { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 4px 14px; font-size: 13px; }
+.all-readings p { margin: 0; }
 
 /* 紧凑视图 */
 .workspace :is(.adjust-tab, .adjust-mini) { min-height: 28px; padding: 2px 12px; font-size: 12px; }
@@ -815,7 +833,9 @@ html.embedded { color-scheme: light; }
 /* 手机上的小控件。放在最后，才能盖过前面的尺寸 */
 @media (max-width: 780px) {
   .workspace :is(.timeline-preset, .order-type-chip) { min-height: 36px; padding-inline: 11px; }
-  .workspace :is(.adjust-tab, .adjust-mini) { min-height: 36px; }
+  .workspace :is(.adjust-tab, .adjust-mini, .hero-angles button) { min-height: 36px; }
+  /* 不改变行距，只让手指好点 */
+  .hero-state a { padding-block: 9px; margin-block: -9px; }
   .places-view button { min-height: 36px; }
   .map-again { min-height: 40px; }
   .workspace .timeline-date-field input { min-height: 36px; }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchModelCode } from "./lib/car-plan";
+import { fetchCurrentCar, modelCode } from "./lib/car-model";
 import type { Companion } from "./lib/companions";
 import { hydrateCardLayout } from "./lib/card-layout";
+import { detailGroups } from "./lib/details";
 import { mapCoordsFromGcj02 } from "./lib/gcj02";
 import { knownPlaceName } from "./lib/geocode-cache";
 import { askRewardsOf, fetchBrand, fetchRewardAccounts, keepRewardsAccount, readRewardsAccount, workspaceKey } from "./lib/local-api";
@@ -14,7 +15,7 @@ import {
 import { fetchStockWatch, saveStockWatchAuth, saveStockWatchPollSec, triggerStockWatchCheck } from "./lib/stock-watch";
 import { fetchCheckinHistory } from "./lib/checkin-history";
 import { applyUiLook, readUiLook } from "./lib/ui-look";
-import { extractVehicleStatus, isValidGps } from "./lib/vehicle";
+import { extractVehicleStatus, isValidGps, mapsUrl } from "./lib/vehicle";
 import type { SyncPanelId, SyncTarget } from "./components/SyncControlBar";
 import { RecordTimeline } from "./components/RecordTimeline";
 import { part } from "./lib/part";
@@ -22,13 +23,14 @@ import { fetchMaintenance, fetchStatistics } from "./lib/statistics";
 import { fetchRecentDrives, fetchTimelineData } from "./lib/timeline";
 import { recordedTrips } from "./lib/trip";
 import { may, readLevel } from "../apps/web/access.js";
-import { labelOf, type Brand, type Section } from "../apps/web/nav.js";
+import { labelOf, pageAllowed, type Brand, type PageId, type Section } from "../apps/web/nav.js";
 
 const Settings = part(() => import("./components/ApiSettings").then(m => m.ApiSettings));
 const Cards = part(() => import("./components/DashboardCards").then(m => m.DashboardCards));
 const CompanionView = part(() => import("./components/CompanionPage").then(m => m.CompanionPage));
 const DispatchView = part(() => import("./components/DispatchPage").then(m => m.DispatchPage));
 const Hero = part(() => import("./components/VehicleHero").then(m => m.VehicleHero));
+const Details = part(() => import("./components/DetailCards").then(m => m.DetailCards));
 const Trips = part(() => import("./components/DailyPathMap").then(m => m.DailyPathMap));
 const Tracks = part(() => import("./components/TracksMap").then(m => m.TracksMap));
 const Orders = part(() => import("./components/SwapHistory").then(m => m.SwapHistory));
@@ -47,7 +49,7 @@ const Tasks = part(() => import("./components/TaskPanel").then(m => m.TaskPanel)
 
 /** 每个页面用到的部件，和数据同时下载 */
 const parts: Record<Section, { ready: () => Promise<void> }[]> = {
-  companion: [CompanionView], dispatch: [DispatchView], details: [Hero, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys],
+  companion: [CompanionView], dispatch: [DispatchView], details: [Hero, Details, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys],
   orders: [Orders, Maintenance], stations: [Stations], swaps: [Swaps], battery: [Battery], stats: [Statistics], trends: [Trends],
   achievements: [Achievements], checkin: [Settings], tasks: [Tasks], stock: [Settings], sync: [Settings], account: [Account],
   app: [AppUpdate],
@@ -85,7 +87,7 @@ async function readSection(section: Section) {
   const checkin = section === "checkin" || sync;
   // 没有权限的内容不去问服务器
   const all = may("all");
-  const [vehicle, meta, history, journey, journeys, daily, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model, drives, maintenance] = await Promise.all([
+  const [vehicle, meta, history, journey, journeys, daily, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, car, drives, maintenance] = await Promise.all([
     details || trips ? fetchVehicleData() : null,
     details || sync ? loadFetchMeta() : null,
     trips ? fetchServerHistory() : null,
@@ -101,7 +103,7 @@ async function readSection(section: Section) {
     section === "checkin" ? fetchCheckinHistory() : [],
     timeline ? fetchTimelineData() : Promise.resolve([]),
     section === "stats" ? fetchStatistics() : null,
-    details ? fetchModelCode() : undefined,
+    details ? fetchCurrentCar() : undefined,
     details && all ? fetchRecentDrives(50) : [],
     section === "orders" ? fetchMaintenance() : [],
   ]);
@@ -110,12 +112,12 @@ async function readSection(section: Section) {
     // 填写了接口时以蔚来的数据为准，读取失败也显示原因
     journey: journey?.journey || journey?.error ? journey : recorded.journey,
     daily: daily ?? recorded.daily,
-    power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, model, maintenance };
+    power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, car, maintenance };
 }
 
 type Props = {
   section: Section;
-  navigate: (section: Section, panel?: SyncPanelId) => void;
+  navigate: (page: PageId, panel?: SyncPanelId) => void;
   syncPanel?: SyncPanelId;
   revision?: number;
   /** Mac 应用打开一位老伙伴；网页版交给外壳 */
@@ -127,8 +129,9 @@ export function Workspace({ section, navigate, revision, syncPanel, onLook }: Pr
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<SyncTarget | null>(null);
   const [checking, setChecking] = useState(false);
-  const [address, setAddress] = useState<string | null>(null);
+  const [named, setNamed] = useState<{ at: string; name: string }>();
   const [look, setLook] = useState(readUiLook);
+  const [showAll, setShowAll] = useState(false);
   const [brand, setBrand] = useState<Brand>("nio");
   useEffect(() => { void fetchBrand().then(setBrand); }, []);
   const panel: SyncPanelId = section !== "sync" ? null : may("admin") ? syncPanel ?? "vehicle" : "look";
@@ -168,12 +171,19 @@ export function Workspace({ section, navigate, revision, syncPanel, onLook }: Pr
   const position = status?.position_status;
   const lat = position?.latitude;
   const lng = position?.longitude;
+  const visible = section === "details" && may("all") && lat != null && lng != null && isValidGps(lat, lng);
+  const here = `${lat},${lng}`;
+  // 名称和坐标一起记，换一辆车看时不会写成上一辆的地点
+  const address = named?.at === here ? named.name : null;
   useEffect(() => {
-    if (section !== "details" || lat == null || lng == null || !isValidGps(lat, lng)) return;
+    // 有名称以后，车没动就不再问：每次都要读整份停车记录
+    if (!visible || address) return;
     let current = true;
-    void knownPlaceName(lat, lng).then(label => { if (current) setAddress(label); });
+    void knownPlaceName(lat, lng).then(name => { if (current && name) setNamed({ at: here, name }); });
     return () => { current = false; };
-  }, [lat, lng, section, data]);
+  }, [lat, lng, here, visible, address, data]);
+  const parked = [2, 3].includes(status?.exterior_status.vehicle_state ?? 0);
+  const place = visible ? { name: parked ? address : null, href: mapsUrl(lat, lng) } : null;
 
   const refresh = async (target: SyncTarget) => {
     setBusy(target);
@@ -218,14 +228,24 @@ export function Workspace({ section, navigate, revision, syncPanel, onLook }: Pr
     </div>}
     {section === "details" && data && (status && data.vehicle ? <>
       {workspaceKey && data.meta?.ok === false && <p className="problem">{data.meta.error}，当前显示上次采样。</p>}
-      {look !== "classic" && <Hero status={status} rawStatus={data.vehicle.data.status} model={data.model} variant={look} power={data.power} busy={busy} onAction={action => {
+      {look !== "classic" && <Hero data={data.vehicle} car={data.car} place={place} busy={busy} onAction={look !== "adjust" ? undefined : action => {
         if (action === "change" || action === "vehicle") void refresh(action);
         else if (action === "token") navigate("account");
         else if (action === "log") navigate("sync", "log");
         else navigate("sync");
       }} />}
-      <Cards data={data.vehicle} address={address} checkin={data.points} journey={data.journey} daily={data.daily}
-        stockWatch={data.stock} stockWatchLoading={checking} onRefreshStockWatch={stockCheck} power={data.power} look={look} brand={brand} model={data.model} />
+      {look === "new" && <>
+        <Details navigate={navigate} tyres={status.tyre_status} allowed={page => pageAllowed(page, { level: readLevel() })} groups={detailGroups({
+          data: data.vehicle, power: data.power, stock: data.stock, brand, model: modelCode(data.car),
+          trip: data.journey?.journey, tripError: data.journey?.error, today: data.daily?.daily_mileage,
+        })} />
+        <div className="all-readings">
+          <p className="muted">其余读数，包括充电电流电压、零件号和还不清楚含义的字段</p>
+          <button type="button" className="detail-link" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "收起" : "查看全部数据"}</button>
+        </div>
+      </>}
+      {(look !== "new" || showAll) && <Cards data={data.vehicle} address={address} checkin={data.points} journey={data.journey} daily={data.daily}
+        stockWatch={data.stock} stockWatchLoading={checking} onRefreshStockWatch={stockCheck} power={data.power} look={look} brand={brand} model={modelCode(data.car)} />}
     </> : <p className="empty-state">{data.meta?.error || "还没有这辆车的采样，请刷新车况。"}</p>)}
     {section === "companion" && data && <CompanionView stamp={data} />}
     {section === "dispatch" && data && <DispatchView stamp={data} />}

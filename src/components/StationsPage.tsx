@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import type { Brand } from "../../apps/web/nav.js";
 import { socText } from "../../apps/web/modules/core.js";
 import { getJson } from "../lib/battery";
-import { fetchModelCode } from "../lib/car-plan";
+import { fetchModelCode } from "../lib/car-model";
 import { localFetch } from "../lib/local-api";
 import {
   batteryKwh, kmText, minutesText, movedAway, OTHERS_KM, packOf, PACKS, planConsumption, searchKm, shownStations, STATION_KINDS, stationKey, swapBeside, usualConsumption, visitCounts,

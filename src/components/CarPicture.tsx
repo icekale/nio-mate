@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { modelCode } from "../lib/car-plan";
+import { modelCode } from "../lib/car-model";
 import type { NioCar } from "../lib/nio-account";
 
 /** 网页版不用 Vite 打包，图片在 /cars/ 下，不认识的车型会加载失败 */
@@ -18,11 +18,11 @@ export function CarPicture({ car, small, decorative, fallback = null }: {
   decorative?: boolean;
   fallback?: React.ReactNode;
 }) {
-  const [failed, setFailed] = useState<string>();
-  const own = car?.image && car.image !== failed ? car.image + (small ? "&size=small" : "") : undefined;
-  const src = own ?? modelPicture(car, small);
+  const [failed, setFailed] = useState<string[]>([]);
+  const own = car?.image && car.image + (small ? "&size=small" : "");
+  const src = [own, modelPicture(car, small)].find(address => address && !failed.includes(address));
   if (!src) return fallback;
-  const label = (car?.model || car?.name) + (own ? " 外观图" : " 车型示意图");
+  const label = (car?.model || car?.name) + (src === own ? " 外观图" : " 车型示意图");
   return <img key={src} src={src} fetchPriority={small ? "auto" : "high"} draggable={false}
-    alt={decorative ? "" : label} onError={() => own && setFailed(car?.image)} />;
+    alt={decorative ? "" : label} onError={() => setFailed(list => [...list, src])} />;
 }
