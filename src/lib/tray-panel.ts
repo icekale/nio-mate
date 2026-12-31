@@ -13,6 +13,8 @@ export interface TrayDashboardCar {
   paused?: boolean;
   /** 登录已失效，只能查看以前的记录 */
   expired?: boolean;
+  /** 主人解除了绑定，这时 expired 也是 true */
+  unbound?: boolean;
 }
 
 /** 一辆车最近一次的读数；车况只含电量、行驶状态和门窗，不含位置 */

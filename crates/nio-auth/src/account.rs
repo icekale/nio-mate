@@ -46,9 +46,32 @@ pub struct SavedAccount {
     /// Since when NIO's list lacks a car that is kept here, by car, see `actions.rs`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub missing_cars: BTreeMap<String, i64>,
+    /// Since when the owner does not want it to be read any more. `result` is `Reauth` then too, so
+    /// that versions that do not know this treat it as a login that has ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unbound_at: Option<i64>,
 }
 
 impl SavedAccount {
+    pub fn unbound(&self) -> bool {
+        self.unbound_at.is_some()
+    }
+
+    /// Forgets everything that opens this account at the brand. Its name and its cars stay, because
+    /// the records belong to them and can still be looked at.
+    pub fn unbind(&mut self, now: i64) {
+        let login = &mut self.login;
+        login.token.clear();
+        login.user_id.clear();
+        login.device_id.clear();
+        login.partition = None;
+        login.expires_at = None;
+        self.state = Value::Null;
+        self.result = AccountResult::Reauth;
+        self.next_at = 0;
+        self.unbound_at = self.unbound_at.or(Some(now));
+    }
+
     /// NIO asked to log in again.
     pub fn expired(&self) -> bool {
         self.result == AccountResult::Reauth
@@ -83,6 +106,7 @@ pub fn signed_in(site: &SiteLogin, now: i64) -> SavedAccount {
         name: None,
         ordered: Vec::new(),
         missing_cars: BTreeMap::new(),
+        unbound_at: None,
     }
 }
 
@@ -139,5 +163,6 @@ pub fn checked(prior: &SavedAccount, site: Option<&SiteLogin>, now: i64) -> Save
         name: prior.name.clone(),
         ordered: prior.ordered.clone(),
         missing_cars: prior.missing_cars.clone(),
+        unbound_at: prior.unbound_at,
     }
 }

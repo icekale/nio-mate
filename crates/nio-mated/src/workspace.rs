@@ -456,8 +456,6 @@ fn pick_section(all: &Map<String, Value>, keys: &[&str]) -> Map<String, Value> {
 pub struct DaemonWorkspace {
     pub inner: Arc<StoreWorkspace>,
     pub env_file: PathBuf,
-    /// Set when `config.env` lives in each profile's directory rather than at a fixed path.
-    pub profiles_dir: Option<PathBuf>,
     pub card_layout_file: PathBuf,
     pub data_dir: PathBuf,
 }
@@ -769,7 +767,7 @@ impl DaemonWorkspace {
         Self::new_with_data_dir(inner, env_file, card_layout_file, data_dir)
     }
 
-    /// Desktop layout keeps `config.env` at the user-data root instead of `profiles/<profile>/`.
+    /// `env_file` has the settings of the owner, see `accounts.rs`.
     pub fn new_with_data_dir(
         inner: Arc<StoreWorkspace>,
         env_file: PathBuf,
@@ -779,26 +777,11 @@ impl DaemonWorkspace {
         Self {
             inner,
             env_file,
-            profiles_dir: None,
             card_layout_file,
             data_dir,
         }
     }
 
-    pub fn with_profiles_dir(mut self, dir: Option<PathBuf>) -> Self {
-        self.profiles_dir = dir;
-        self
-    }
-
-    /// The `config.env` that all accounts share, the same file the pollers read.
-    fn env_file_for(&self, request: &WorkspaceRequest) -> PathBuf {
-        match (&self.profiles_dir, request.scope.as_ref()) {
-            (Some(dir), Some(scope)) => dir.join(scope.settings_profile()).join("config.env"),
-            _ => self.env_file.clone(),
-        }
-    }
-
-    /// The settings with the switches of the NIO account this request shows.
     /// The profile whose switches a request is about: a named ONVO account's own, else the NIO
     /// account's.
     fn switch_owner(request: &WorkspaceRequest) -> Option<(nio_auth::Brand, &str)> {
@@ -813,13 +796,17 @@ impl DaemonWorkspace {
     }
 
     fn switches_for(&self, request: &WorkspaceRequest) -> Switches {
-        let shared = self.env_file_for(request);
+        let shared = self.env_file.clone();
         let profiles = self.data_dir.parent().map(|root| root.join("profiles"));
         match (&request.scope, Self::switch_owner(request), profiles) {
             (Some(scope), Some((_, profile)), Some(profiles)) => {
                 Switches::new(shared, &profiles, scope.settings_profile(), profile)
             }
-            _ => Switches { shared, own: None },
+            _ => Switches {
+                shared,
+                own: None,
+                first: true,
+            },
         }
     }
 
@@ -849,7 +836,7 @@ impl DaemonWorkspace {
                 .is_some_and(|root| root.join("session.enc").exists());
         crate::quick_auth::QuickAuthContext {
             data_dir,
-            env_file: self.env_file_for(request),
+            env_file: self.env_file.clone(),
             docker,
             login: request.scope.as_ref().and_then(|scope| scope.login.clone()),
         }
@@ -864,7 +851,7 @@ impl DaemonWorkspace {
         if path != "/config" && !path.starts_with("/config/") {
             return None;
         }
-        let env_file = self.env_file_for(request);
+        let env_file = self.env_file.clone();
         if path == "/config" && request.method == "GET" {
             let all = self.switches_for(request).saved();
             let mut body = Map::new();
@@ -1161,12 +1148,7 @@ impl DaemonWorkspace {
                 "modifiedAt": modified_at
             }));
         };
-        push(
-            "config.env",
-            "主配置",
-            &self.env_file_for(request),
-            "config",
-        );
+        push("config.env", "主配置", &self.env_file, "config");
         push(
             "card-layout.json",
             "卡片布局",
@@ -1198,7 +1180,7 @@ impl DaemonWorkspace {
                 "ok": true,
                 "dataDir": self.account_and_data_dirs(request).1.to_string_lossy(),
                 "userDataDir": self.data_dir.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
-                "envFile": self.env_file_for(request).to_string_lossy(),
+                "envFile": self.env_file.to_string_lossy(),
                 "files": files
             }),
         ))
@@ -1210,7 +1192,7 @@ impl DaemonWorkspace {
         if request.method != "GET" {
             return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
         }
-        let env = crate::change::job_env(&self.env_file_for(request));
+        let env = crate::change::job_env(&self.env_file);
         let scope = request.scope.clone().unwrap_or_default();
         let cars = scope.cars.into_iter().map(|car| car.id);
         let cars: Vec<_> = cars
@@ -1253,7 +1235,7 @@ impl DaemonWorkspace {
             (Some(scope), Some(profiles)) => profiles.join(scope.nio_profile()),
             _ => data_dir.clone(),
         };
-        let env = tray_env(&self.env_file_for(request));
+        let env = tray_env(&self.env_file);
 
         let vehicle = read_json_file(&data_dir.join("vehicle.json")).unwrap_or(Value::Null);
         let meta = read_json_file(&data_dir.join("last-fetch.json")).unwrap_or(Value::Null);
@@ -1352,6 +1334,9 @@ impl DaemonWorkspace {
                     let ended = s.ended.contains(&car.id);
                     if ended {
                         entry["expired"] = json!(true);
+                    }
+                    if s.unbound.contains(&car.id) {
+                        entry["unbound"] = json!(true);
                     }
                     // Older apps know only this mark for a car that nothing reads.
                     if ended || nio_fetch::poll::car_paused(&env, &car.id) {
@@ -1538,7 +1523,7 @@ impl DaemonWorkspace {
         let mut job = crate::change::ChangeJob::new(
             self.data_dir.clone(),
             files_dir,
-            crate::change::job_env(&self.env_file_for(request)),
+            crate::change::job_env(&self.env_file),
             account,
             now_ms(),
         );
@@ -1596,7 +1581,7 @@ impl DaemonWorkspace {
     }
 
     fn monthly_report_job(&self, request: &WorkspaceRequest) -> crate::monthly_report::Job {
-        let env = crate::change::job_env(&self.env_file_for(request));
+        let env = crate::change::job_env(&self.env_file);
         let (account_dir, _) = self.account_and_data_dirs(request);
         let scope = request.scope.clone().unwrap_or_default();
         // One person has the same profile with every brand.
@@ -1640,8 +1625,8 @@ impl DaemonWorkspace {
         let (_, data_dir) = self.account_and_data_dirs(request);
         crate::stock_watch::StockWatchJob::new(
             data_dir,
-            self.env_file_for(request),
-            crate::change::job_env(&self.env_file_for(request)),
+            self.env_file.clone(),
+            crate::change::job_env(&self.env_file),
         )
     }
 
@@ -2161,12 +2146,8 @@ async fn station_live(
 }
 
 impl WorkspaceHandler for DaemonWorkspace {
-    fn is_paused(&self, settings: &str, vehicle_id: &str) -> bool {
-        let env_file = match &self.profiles_dir {
-            Some(dir) => dir.join(settings).join("config.env"),
-            None => self.env_file.clone(),
-        };
-        nio_fetch::poll::car_paused(&crate::change::job_env(&env_file), vehicle_id)
+    fn is_paused(&self, vehicle_id: &str) -> bool {
+        nio_fetch::poll::car_paused(&crate::change::job_env(&self.env_file), vehicle_id)
     }
 
     fn companions(
@@ -2180,7 +2161,11 @@ impl WorkspaceHandler for DaemonWorkspace {
     fn has_records(&self) -> bool {
         // Settings can hold passwords and tokens before there is any record.
         let root = self.data_dir.parent().unwrap_or(&self.data_dir);
-        let set_up = [root.join("profiles"), root.join(crate::auto_backup::FILE)];
+        let set_up = [
+            root.join("profiles"),
+            root.join(crate::auto_backup::FILE),
+            self.env_file.clone(),
+        ];
         set_up.iter().any(|path| path.exists()) || self.inner.has_records()
     }
 
@@ -2332,7 +2317,7 @@ impl WorkspaceHandler for DaemonWorkspace {
             return Box::pin(async move { response });
         }
         let inner = self.inner.clone();
-        let env_file = self.env_file_for(&request);
+        let env_file = self.env_file.clone();
         let (account_dir, data_dir) = self.account_and_data_dirs(&request);
         let db_dir = self.data_dir.clone();
         Box::pin(async move {

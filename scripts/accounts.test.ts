@@ -10,3 +10,7 @@ test("只有订单的账号说明提车后出现，不当成出错", () => {
     ["已登录 · 检查于 12/30 10:00", "L90 六座版Pro：提车后自动出现"]);
   assert.deepEqual(accountLines({ ...account, result: "reauth", ordered: [] }, time), ["登录已失效"]);
 });
+
+test("解除绑定的账号写明记录还能看，不说成登录失效", () => {
+  assert.deepEqual(accountLines({ ...account, result: "reauth", unbound: true, cars: 1, checkedAt: 1 }, time), ["已解除绑定，停止更新，记录照常查看"]);
+});

@@ -22,8 +22,9 @@ pub struct SavedAccounts {
     /// `account_key` of the login whose car is shown first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current: Option<String>,
-    /// The profile whose `config.env` holds the settings that all accounts share. It stays the same
-    /// when that account is signed out while others are left.
+    /// The profile of the account that was added first. Versions before `settings.env` keep the
+    /// settings of all accounts with it. It stays the same when that account goes while others are
+    /// left.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<String>,
 }

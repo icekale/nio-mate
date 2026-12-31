@@ -51,6 +51,10 @@ fn login_to_poll(state: &AppState, vehicle_id: Option<&str>) -> Option<SavedLogi
 fn keep_renewed(state: &AppState, prior: &SavedLogin, renewed: SavedLogin) {
     let mut core = state.core.lock().unwrap();
     let kept = core.session.update(&prior.account_key(), |account| {
+        // Unbound or signed in again meanwhile.
+        if account.login.token != prior.token {
+            return;
+        }
         account.login = SavedLogin {
             cars: std::mem::take(&mut account.login.cars),
             vehicle_id: account.login.vehicle_id.take(),
@@ -63,29 +67,13 @@ fn keep_renewed(state: &AppState, prior: &SavedLogin, renewed: SavedLogin) {
 }
 
 /// The settings of one account with its own switches.
-fn account_env(config: &DaemonConfig, settings: &str, profile: &str) -> BTreeMap<String, String> {
+fn account_env(config: &DaemonConfig, first: &str, profile: &str) -> BTreeMap<String, String> {
     let profiles = config.data_dir.join("profiles");
-    Switches::new(
-        env_file_path(config, settings),
-        &profiles,
-        settings,
-        profile,
-    )
-    .env()
+    Switches::new(env_file_path(config), &profiles, first, profile).env()
 }
 
-pub(crate) fn env_file_path(config: &DaemonConfig, profile: &str) -> std::path::PathBuf {
-    std::env::var("NIO_ENV_FILE")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            config
-                .data_dir
-                .join("profiles")
-                .join(profile)
-                .join("config.env")
-        })
+pub(crate) fn env_file_path(config: &DaemonConfig) -> std::path::PathBuf {
+    crate::accounts::settings_file(&config.data_dir)
 }
 
 pub struct MockRenewer(pub Option<WebLogin>);
@@ -302,8 +290,7 @@ async fn poll_vehicle_inner<T: Transport, R: Renewer>(
 
     let db_dir = config.data_dir.join("data");
     let store = Store::open_data_dir(&db_dir).map_err(|e| e.to_string())?;
-    let settings = crate::accounts::settings_profile(state, &login.profile);
-    let env_file = env_file_path(config, &settings);
+    let env_file = env_file_path(config);
     let file_env = crate::vehicle_alerts::read_env_file(&env_file);
     let lookup = |key: &str| {
         file_env
@@ -590,7 +577,7 @@ async fn run_other_cars_scheduler(
         let Some(logins) = Logins::idle(&state) else {
             continue;
         };
-        let env = crate::change::job_env(&env_file_path(&config, &logins.settings));
+        let env = crate::change::job_env(&env_file_path(&config));
         if !nio_fetch::poll::drive_tracking_enabled(&env) {
             continue;
         }
@@ -651,7 +638,7 @@ async fn refresh_extras<T: Transport, R: Renewer>(
         transport,
         now_ms: now,
     };
-    let env_file = env_file_path(config, &logins.settings);
+    let env_file = env_file_path(config);
     let file_env = crate::vehicle_alerts::read_env_file(&env_file);
     let lookup = |key: &str| {
         file_env
@@ -756,7 +743,7 @@ async fn run_change_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel
         let shown = logins.as_ref().map(|logins| logins.shown.account_key());
         let env = logins
             .as_ref()
-            .map(|logins| crate::change::job_env(&env_file_path(&config, &logins.settings)));
+            .map(|_| crate::change::job_env(&env_file_path(&config)));
         let mut logins = logins.map(|logins| logins.all).unwrap_or_default();
         logins.retain(|login| !no_car_chosen(&config, login.vehicle_id.as_deref()));
         // One person can have several brands under one profile: the shown one comes first.
@@ -907,8 +894,7 @@ struct JobAccount {
 fn job_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
     let Some(logins) = Logins::idle(state) else {
         let signed_in = state.core.lock().unwrap().session.has_active_account();
-        let settings = crate::accounts::settings_profile(state, &config.profile);
-        let env = || crate::change::job_env(&env_file_path(config, &settings));
+        let env = || crate::change::job_env(&env_file_path(config));
         let account = (!signed_in).then(|| JobAccount {
             id: ENV_ACCOUNT.to_string(),
             title: None,
@@ -926,7 +912,7 @@ fn job_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
     let account = |login: SavedLogin| JobAccount {
         id: login.profile.clone(),
         title: title(&login),
-        env: account_env(config, &logins.settings, &login.profile),
+        env: account_env(config, &logins.first, &login.profile),
         login: Some(login),
     };
     logins.nio().into_iter().map(account).collect()
@@ -940,7 +926,7 @@ fn onvo_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
     let account = |login: SavedLogin| JobAccount {
         id: crate::welfare::run_id(login.brand, &login.profile),
         title: None,
-        env: account_env(config, &logins.settings, &login.profile),
+        env: account_env(config, &logins.first, &login.profile),
         login: Some(login),
     };
     let own = logins.of_brand(nio_auth::Brand::Onvo).into_iter();
@@ -1240,8 +1226,7 @@ async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>
         let login = login.unwrap_or(logins.shown);
         (login.profile, login.vehicle_id)
     });
-    let env_profile = crate::accounts::settings_profile(state, &config.profile);
-    let env_file = env_file_path(config, &env_profile);
+    let env_file = env_file_path(config);
     let env = crate::change::job_env(&env_file);
     let data_dir = match account.as_ref() {
         Some((profile, vehicle_id)) => {
@@ -1329,7 +1314,7 @@ async fn run_trip_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: 
         let Some(logins) = Logins::idle(&state) else {
             continue;
         };
-        let env_file = env_file_path(&config, &logins.settings);
+        let env_file = env_file_path(&config);
         for login in logins.all {
             if cancel.load(Ordering::Relaxed) {
                 return;
@@ -1560,7 +1545,7 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
             }
         }
         // Re-read config.env each time so changes apply without a restart.
-        let env_file = env_file_path(&config, &logins.settings);
+        let env_file = env_file_path(&config);
         let env = crate::change::job_env(&env_file);
         let paused = vehicle_id
             .as_deref()
@@ -2576,7 +2561,7 @@ mod tests {
         reset_stock_watch_triggers();
         let flags = triggers();
         flags.scheduler_active.store(true, Ordering::SeqCst);
-        let env_file = root.join("data/profiles/default/config.env");
+        let env_file = root.join("data/settings.env");
         let job = crate::stock_watch::StockWatchJob::new(
             root.join("data/data"),
             env_file.clone(),

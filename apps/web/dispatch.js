@@ -42,7 +42,7 @@ export function chargePlan(cars, readings, settings) {
   return [...plan,
     ...charging.map(row => result(row, '充电中', row.minutes > 0 ? '约 ' + waitText(row.minutes) + '后充满' : '还不知道多久充满')),
     ...known.filter(row => row.car.paused || row.soc === null)
-      .map(row => result({ ...row, soc: null, km: null }, '不排序', row.car.expired ? '登录已失效，读数是旧的' : row.car.paused ? '已暂停自动读取，读数是旧的' : '还没有车况'))];
+      .map(row => result({ ...row, soc: null, km: null }, '不排序', row.car.unbound ? '已解除绑定，读数是旧的' : row.car.expired ? '登录已失效，读数是旧的' : row.car.paused ? '已暂停自动读取，读数是旧的' : '还没有车况'))];
 }
 
 export function standingText(car, now) {

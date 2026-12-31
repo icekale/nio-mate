@@ -40,7 +40,7 @@
     refresh: function (account) { return invoke("account_refresh", { account: account || null }); },
     vehicles: function () { return invoke("account_vehicles"); },
     select: function (id) { return invoke("account_select", { id: id }); },
-    logout: function (account) { return invoke("account_logout", { account: account || null }); },
+    logout: function (account, forget) { return invoke("account_logout", { account: account || null, forget: Boolean(forget) }); },
     rename: function (account, name) { return invoke("account_rename", { account: account, name: name }); },
     sendLoginCode: function (input) { return invoke("account_send_code", { input: input }); },
     nativeLogin: function (input) { return invoke("account_native_login", { input: input }); },

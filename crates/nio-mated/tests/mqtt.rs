@@ -191,7 +191,7 @@ async fn cars_and_trips_reach_the_broker_until_it_is_switched_off() {
         let text = format!(
             "NIO_MQTT_ENABLED={enabled}\nNIO_MQTT_URL=mqtt://127.0.0.1:{port}\nNIO_MQTT_PUBLISH_SEC=10\n"
         );
-        std::fs::write(own.join("config.env"), text).unwrap();
+        std::fs::write(data.join("settings.env"), text).unwrap();
     };
     configure("1");
     let store = nio_store::Store::open_data_dir(&data.join("data")).unwrap();

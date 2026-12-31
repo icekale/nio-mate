@@ -1,4 +1,4 @@
-import { accountLines, type AccountInfo } from "../../apps/web/accounts.js";
+import { accountLines, leaveQuestion, type AccountInfo } from "../../apps/web/accounts.js";
 import { brandOf, type Brand } from "../../apps/web/nav.js";
 import connectionImage from "../../apps/web/cars/ES6.webp";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -193,9 +193,8 @@ export function NioAccountPanel({ status, autoCheckin, onChange, onCheckin }: Pr
   // 正在看的车登录失效了，别的账号还能用时，仍然可以管理账号
   const loggedIn = Boolean(status?.loggedIn) || accounts.some(item => item.result !== "reauth");
   const forget = async (item: AccountInfo) => {
-    if (await ask(`退出「${item.title}」？本机不再保存它的登录，已有的记录会保留，其他账号不受影响。`, "退出")) {
-      void run("正在退出…", () => account.logout(item.key));
-    }
+    const label = item.unbound ? "从列表移除" : "解除绑定";
+    if (await ask(leaveQuestion(item), label)) void run(`正在${label}…`, () => account.logout(item.key, item.unbound));
   };
   const form = !loggedIn || adding;
 
@@ -204,7 +203,7 @@ export function NioAccountPanel({ status, autoCheckin, onChange, onCheckin }: Pr
       {status && !loggedIn && !accounts.length && <img className="connect-art" alt="蔚来 ES6 车型示意图" src={connectionImage} />}
       <div className="nio-account-head">
         <div>
-          <h3>{adding ? "添加账号" : !accounts.length ? "登录账号" : loggedIn ? "我的账号" : "请重新登录"}</h3>
+          <h3>{adding ? "添加账号" : loggedIn ? "我的账号" : accounts.every(item => item.unbound) ? "登录账号" : "请重新登录"}</h3>
           {form ? <p className="muted">{adding ? "每个品牌要分别登录，手机号可以相同。" : brand === "nio" ? "使用手机号和短信验证码，或使用密码直接登录。" : "使用手机号和短信验证码登录。"}</p>
             : autoCheckin && nio && <p className="muted">已开启每日积分签到，09:00 后登录会自动补签。</p>}
         </div>
@@ -225,12 +224,12 @@ export function NioAccountPanel({ status, autoCheckin, onChange, onCheckin }: Pr
               <button type="submit" className="btn" disabled={!!busy}>保存</button>
               <button type="button" className="btn ghost" onClick={() => setRenaming(null)}>取消</button>
             </form> : <h4>{item.title}<small>{[item.name ? BRANDS[item.brand] : "", item.cars ? `${item.cars} 辆车` : ""].filter(Boolean).join(" · ")}</small></h4>}
-            {accountLines(item, fmtTime).map(line => <p key={line} className={again ? "nas-error" : "muted"}>{line}</p>)}
+            {accountLines(item, fmtTime).map(line => <p key={line} className={again && !item.unbound ? "nas-error" : "muted"}>{line}</p>)}
             <div className="row">
               {again ? <button type="button" className="btn" disabled={!!busy} onClick={() => { chooseBrand(item.brand); setAdding(loggedIn); }}>重新登录</button>
                 : <button type="button" className="btn" disabled={!!busy} onClick={() => void run("正在检查登录状态…", () => account.refresh(item.key))}>检查登录</button>}
               <button type="button" className="btn ghost" disabled={!!busy} onClick={() => setRenaming({ key: item.key, name: item.name ?? "" })}>改名</button>
-              <button type="button" className="btn ghost" disabled={!!busy} onClick={() => void forget(item)}>退出</button>
+              <button type="button" className="btn ghost" disabled={!!busy} onClick={() => void forget(item)}>{item.unbound ? "从列表移除" : "解除绑定"}</button>
             </div>
           </li>;
         })}

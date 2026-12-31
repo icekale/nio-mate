@@ -27,7 +27,8 @@ Electron `userData` 以 `app.getPath("userData")` 为准，打包后通常为 `~
 ```
 <base 父目录>/                      # Electron: <userData>；Docker 会话: /data；CLI: <projectRoot>
   data/                             # 无会话 base data dir；Electron SQLite 位于 <userData>/data/nio-mate.db
-  config.env                        # Electron 全局配置；Docker 会话按 profile；CLI 缺省为 <cwd>/deploy/.env
+  config.env                        # 桌面全局配置；CLI 缺省为 <cwd>/deploy/.env
+  settings.env                      # Docker 会话的全局配置
   nio-session.enc                   # Electron 会话密文（Docker: /data/session.enc）
   session.key                       # Electron 密钥（Docker: /keys/session.key）
   login-device.json                 # Electron 设备标识
@@ -35,8 +36,8 @@ Electron `userData` 以 `app.getPath("userData")` 为准，打包后通常为 `~
   card-layout.json                  # 无会话时的卡片布局（有会话时在 profiles/<profile>/）
   profiles/
     <profile>/
-      config.env                    # Docker 会话的 profile 配置；所有账号共用第一个账号的
-      account.env                   # 后加的账号自己的签到、领奖和开盒开关
+      config.env                    # 旧版 Docker 会话的配置，已搬到 settings.env，留给退回旧版时用
+      account.env                   # 这个账号的签到、领奖和开盒开关
       card-layout.json              # getCardLayoutFile(getDataDir())，profile 级、各车共享
       checkin.json                  # 账号级（getAccountDir）
       checkin-history.json
@@ -71,7 +72,7 @@ Electron `userData` 以 `app.getPath("userData")` 为准，打包后通常为 `~
 
 - 车辆级：`getDataDir()` 下的文件（上表 `vehicle.json` 至 `auth-slots.json`、`vehicle-photos/`）。
 - 账号 / profile 级：`getAccountDir()` 下的 `checkin.json`、`last-fetch-checkin.json`、`checkin-history.json`、`welfare.json`；以及 `getCardLayoutFile(getDataDir()) = dirname(getDataDir())/card-layout.json`（无会话时位于 base data dir 的父目录）。同 profile 多车共享。
-- 全局 / 设备级：`config.env`（桌面全局；Docker 按 profile）、会话密钥、`window-state.json`、`login-device.json`、SQLite 文件本身。
+- 全局 / 设备级：`config.env`（桌面）或 `settings.env`（Docker）、会话密钥、`window-state.json`、`login-device.json`、SQLite 文件本身。
 - SQLite 文件固定为 `<NIO_DATA_DIR>/nio-mate.db`（无 `NIO_DATA_DIR` 时为 `<projectRoot>/data/nio-mate.db`），不随 profile / vehicle 分目录，作用域写在行内（`profile` / `vehicle_id`）。
 
 ### 1.3 旧版目录迁移
@@ -137,7 +138,7 @@ Electron `userData` 以 `app.getPath("userData")` 为准，打包后通常为 `~
 | `welfare-onvo.json` | 账号目录，与 `welfare.json` 同级 | profile | 乐道账号的福利任务，结构同 `welfare.json`，另有 `finished[]`（已结束的任务）和 `daily`（今天的刮卡）；`auto.openedBoxes` 为刮到的卡，`auto.failedOpens.daily` 为当天被拒绝的时间。同一个人的蔚来和乐道账号共用一个目录，所以分开存；没有列入备份，下次检查会重新读取 |
 | `welfare.json` | `getWelfareFile()`（`getAccountDir()`） | profile | `{ snapshot: WelfareSnapshot }`；`WelfareSnapshot` 字段：`ok, at, error, checkin, calendar[], tasks[], claimable[], boxes[], center, auto`（定义见 `scripts/nio-welfare.ts`） | `auto.openedBoxes` 最多 50、`auto.receivedGroupBoxes` 最多 100；读取兼容外层包裹或直接快照；`writeJsonAtomic` |
 | `card-layout.json` | `getCardLayoutFile(getDataDir()) = dirname(getDataDir())/card-layout.json` | profile（无会话时 base data dir 的父目录） | 任意非数组 JSON 对象（卡片 id 排序 / 隐藏状态） | PUT 请求体最多 64 KiB（`MAX_LAYOUT_BODY_BYTES = 64 * 1024`，`scripts/card-layout-api.ts`）；GET 文件缺失返回 `{}`；`writeJsonAtomic` |
-| `config.env` | `getEnvFilePath() = NIO_ENV_FILE ?? <cwd>/deploy/.env` | 桌面全局；Docker 会话按 profile | `KEY=value` 文本；`env-file.ts` 支持单 / 双引号与转义 | 通过 `writeFileAtomic` 整体重写；`/api/config` 对敏感值返回遮罩；最新配置由 `dotenv` 载入内存 |
+| `config.env`（桌面）、`settings.env`（Docker） | `NIO_ENV_FILE`，没有时是 `<NIO_DATA_DIR>/settings.env` | 全局 | `KEY=value` 文本，支持单 / 双引号与转义 | 整体原子重写，其他行原样保留；`/api/config` 对敏感值返回遮罩；`settings.env` 第一次启动时从第一个账号的 `config.env` 复制，见 [ADR 0043](../adr/0043-unbind-accounts.md) |
 | `notices.json` | Docker 版的 `<NIO_DATA_DIR>/data/notices.json` | 全局 | 与 `desktop-notifications.json` 相同，最近 50 条提醒；`cars` 和 `level` 写明关于哪些车、访客要哪一级才能看 | 没有桌面壳时写入，供 `/api/notifications` 读取 |
 | `app-update.json` | `<NIO_DATA_DIR>/app-update.json` | 全局 | `{ checkedAt, release, told }`，上次查到的 GitHub Release；`told` 为已经提醒过的版本 | 可以删除，会重新查询；不进备份包 |
 | `auto-backup.json` | `<NIO_DATA_DIR>/auto-backup.json` | 全局 | `{ own, key, folder, webdav, restored }`；`key` 由备份密码算出，用它就能打开备份；`webdav.place` 含 WebDAV 密码 | 权限 0600；不进任何备份；删除后要重新设置 |

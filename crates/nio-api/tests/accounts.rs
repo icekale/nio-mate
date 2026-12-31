@@ -165,8 +165,9 @@ async fn cars_of_every_account_are_in_one_list_and_each_device_looks_at_its_own(
 }
 
 #[tokio::test]
-async fn the_records_stay_open_after_the_login_has_ended_but_not_after_signing_out() {
+async fn the_records_stay_open_after_the_login_has_ended_or_the_account_was_unbound() {
     let mut ended = account("me", Brand::Nio, &["es9"]);
+    let (token, user) = (ended.login.token.clone(), ended.login.user_id.clone());
     ended.result = nio_auth::AccountResult::Reauth;
     let pages = Pages::new(vec![ended]);
     let (_, body, _) = pages.ask("GET", "/api/session", &[], "").await;
@@ -185,7 +186,29 @@ async fn the_records_stay_open_after_the_login_has_ended_but_not_after_signing_o
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
     }
 
-    pages.ask("POST", "/api/logout", &es9, "").await;
+    // An older app sends no body. The login is gone from the disk, the car and its records stay.
+    let (_, body, _) = pages.ask("POST", "/api/logout", &es9, "").await;
+    assert_eq!(body["session"]["unbound"], true);
+    let car = &body["session"]["vehicles"][0];
+    assert_eq!((&car["id"], &car["unbound"]), (&json!("es9"), &json!(true)));
+    let saved = json!(pages.state.core.lock().unwrap().session.accounts()).to_string();
+    assert!(!saved.contains(&token) && !saved.contains(&user), "{saved}");
+    let (status, ..) = pages.ask("GET", "/api/drives", &es9, "").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body, _) = pages.ask("POST", "/api/fetch-now", &es9, "").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(body["error"].as_str().unwrap().contains("解除绑定"));
+    let (status, ..) = pages.ask("POST", "/api/renew", &es9, "").await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "there is nothing to check"
+    );
+
+    // Taken off the list, nothing of it is shown any more.
+    pages
+        .ask("POST", "/api/logout", &es9, r#"{"forget":true}"#)
+        .await;
     let (status, ..) = pages.ask("GET", "/api/drives", &es9, "").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
@@ -217,7 +240,12 @@ async fn one_account_can_expire_be_named_or_leave_without_touching_the_others() 
 
     let expired = body["accounts"][0]["key"].as_str().unwrap().to_string();
     let (_, body, _) = pages
-        .ask("POST", "/api/logout", &[("x-account", &expired)], "")
+        .ask(
+            "POST",
+            "/api/logout",
+            &[("x-account", &expired)],
+            r#"{"forget":true}"#,
+        )
         .await;
     assert_eq!(body["accounts"].as_array().unwrap().len(), 1);
     assert_eq!(body["session"]["vehicles"][0]["id"], "et5");

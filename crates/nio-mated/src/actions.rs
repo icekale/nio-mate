@@ -324,29 +324,22 @@ pub fn finish_check(
         let account = core.session.account_by_key(key).cloned();
         account.filter(|_| denied).map(|account| {
             let name = (core.session.accounts().len() > 1).then(|| core.session.title_of(&account));
-            let settings = core.session.settings_profile().unwrap_or_default();
-            (account.login, name, settings.to_string())
+            (account.login, name)
         })
     };
-    if let Some((login, name, settings)) = ended {
-        tell_login_expired(config, &login, name.as_deref(), &settings, now);
+    if let Some((login, name)) = ended {
+        tell_login_expired(config, &login, name.as_deref(), now);
     }
 }
 
-fn tell_login_expired(
-    config: &DaemonConfig,
-    login: &SavedLogin,
-    name: Option<&str>,
-    settings: &str,
-    now: i64,
-) {
+fn tell_login_expired(config: &DaemonConfig, login: &SavedLogin, name: Option<&str>, now: i64) {
     const TITLE: &str = "蔚来登录需要重新验证";
     let title = match name {
         Some(name) => format!("「{name}」的登录需要重新验证"),
         None => TITLE.to_string(),
     };
     const BODY: &str = "登录已失效，请打开看板重新登录。";
-    let env = crate::change::job_env(&crate::fetch::env_file_path(config, settings));
+    let env = crate::change::job_env(&crate::fetch::env_file_path(config));
     let db_dir = config.data_dir.join("data");
     let queue = env.get("NIO_DESKTOP_NOTIFY_FILE").map(PathBuf::from);
     let queue = queue.unwrap_or_else(|| db_dir.join(nio_api::NOTICES_FILE));
@@ -393,7 +386,9 @@ async fn check_login(state: &Arc<AppState>, config: &DaemonConfig, key: &str) {
     let now = now_ms();
     let token = {
         let mut core = state.core.lock().unwrap();
-        let Some(prior) = core.session.account_by_key(key).cloned() else {
+        let prior = core.session.account_by_key(key).cloned();
+        // Unbound since it was due: there is no login left to check.
+        let Some(prior) = prior.filter(|prior| !prior.unbound()) else {
             return;
         };
         let site = SiteLogin {
@@ -571,6 +566,7 @@ mod tests {
             name: None,
             ordered: Vec::new(),
             missing_cars: Default::default(),
+            unbound_at: None,
         }
     }
 

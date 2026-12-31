@@ -155,7 +155,7 @@ export function TrayPanel() {
         {cars.map(item => <CarTile key={item.car.id} {...item} disabled={busy !== null} onSelect={() => void choose(item)} />)}
       </section>}
     {!selected && cars.length > 1 && <p className="tray-note">还没有选择车辆，点一辆设为当前车辆。</p>}
-    {cars.some(({ car }) => car.expired) && <p className="tray-note">登录已失效，已停止更新。
+    {cars.some(({ car }) => car.expired && !car.unbound) && <p className="tray-note">登录已失效，已停止更新。
       {may("admin") && <button className="tray-link" onClick={() => bridge.open("account")}>重新登录</button>}</p>}
     {notes.map(({ car, label, view }) => <p className="tray-note" key={car.id}>{!single && <b>{label}</b>}{view.note}</p>)}
 

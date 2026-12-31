@@ -46,7 +46,7 @@ async fn failed_poll_waits_a_full_interval_and_is_visible_in_the_log() {
     let profile_dir = root.join("data").join("profiles").join(&login.profile);
     std::fs::create_dir_all(&profile_dir).unwrap();
     std::fs::write(
-        profile_dir.join("config.env"),
+        root.join("data/settings.env"),
         "NIO_DRIVE_TRACKING=0\nNIO_VEHICLE_POLL_DAY_SEC=1234\nNIO_VEHICLE_POLL_NIGHT_SEC=1234\n",
     )
     .unwrap();
@@ -127,7 +127,7 @@ async fn failed_poll_waits_a_full_interval_and_is_visible_in_the_log() {
     assert_eq!(
         vehicle.interval_sec,
         Some(1234),
-        "config.env interval applies"
+        "the interval in the settings applies"
     );
     let wait = vehicle.next_at.unwrap() - nio_mated::persist::current_timestamp();
     assert!(
@@ -144,7 +144,7 @@ async fn failed_poll_waits_a_full_interval_and_is_visible_in_the_log() {
             "p",
             "v",
         )),
-        profile_dir.join("config.env"),
+        root.join("data/settings.env"),
         root.join("card-layout.json"),
         root.join("data").join("data"),
     );

@@ -145,12 +145,15 @@ fn watched_files(data_dir: &Path) -> Vec<(PathBuf, std::time::SystemTime)> {
             .flatten()
             .map(|entry| entry.path())
     };
-    let cars = children(data_dir.join("profiles")).flat_map(children);
+    let profiles = data_dir.join("profiles");
+    let switches = children(profiles.clone()).map(|profile| profile.join("account.env"));
+    let cars = children(profiles).flat_map(children);
     let mut files: Vec<_> = cars
         .flat_map(|car| {
             ["last-fetch.json", "vehicle.json", "last-fetch-change.json"].map(|name| car.join(name))
         })
         .chain(["session.enc", "config.env"].map(|name| data_dir.join(name)))
+        .chain(switches)
         .filter_map(|path| {
             let modified = std::fs::metadata(&path).ok()?.modified().ok()?;
             Some((path, modified))
