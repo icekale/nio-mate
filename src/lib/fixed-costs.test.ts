@@ -82,7 +82,7 @@ test("省下的油费只比较有行程记录之后的里程和补能，没填�
 
   const other = { ...one, fixedCosts: { ...one.fixedCosts!, costs: [], fuel: { ...fuel, litersPer100Km: 10 } } };
   const both = fuelSavings([one, other, { ...one, fixedCosts: { ...one.fixedCosts!, fuel: null } }].map(stats => entry(stats)), null, "2026-06-30")!;
-  assert.deepEqual([both.cars, both.km, Math.round(both.fuel), both.energy, both.steady], [2, 1200, 810, 200, true]);
+  assert.deepEqual([both.cars.length, both.km, Math.round(both.fuel), both.energy, both.steady, both.left], [2, 1200, 810, 200, true, ["示例"]]);
   assert.equal(fuelSavings([entry(car(10_000, { pickedUp: null, costs: [], fuel }))], null, "2026-06-30"), null);
 
   // 什么都没填：ET7 按默认油车的 8.7 升，6 月 15 日起油价涨到 8 元
@@ -117,4 +117,28 @@ test("以前的行程没有对应的充电记录，不算进省下的油费和�
   assert.deepEqual([all.from, all.km, all.energy, all.missing], ["2025-01-02", 9650, 1020, 1]);
   const whole = costReview(earlier, null, "2026-06-30");
   assert.deepEqual([whole.drivenFrom, whole.perHundredKm, whole.missing, whole.estimated], ["2026-06-10", 20, 1, 1]);
+});
+
+test("只有每天里程的日子也算省下的油费，和行驶里程对得上", () => {
+  const fuel = { litersPer100Km: 10, pricePerLiter: 8, province: null };
+  const row = (day: string, driveCount: number, driveDistanceKm: number) =>
+    ({ day, driveCount, driveDistanceKm, driveUnlistedKm: driveCount ? 0 : driveDistanceKm }) as DayStatistics;
+  const older: VehicleStatistics = {
+    ...car(null, { pickedUp: null, costs: [], fuel }), recordedSince: "2026-06-01", chargesSince: "2024-01-01",
+    days: [row("2023-05-01", 0, 3000), row("2024-01-01", 1, 500), row("2026-06-10", 1, 200)],
+    bills: [["2023-04-01", 70], ["2023-06-01", 50], ["2024-02-01", 30]].map(([day, cost]) => ({ day: String(day), kind: "swap", place: null, cost: Number(cost) })),
+  };
+  const newer = { ...older, chargesSince: "2026-03-14", days: [row("2026-03-14", 1, 1000)], bills: [] };
+  const entries = [{ name: "ET7", statistics: older }, { name: "ES8", statistics: newer }];
+  const both = fuelSavings(entries, null, "2026-06-30")!;
+  assert.deepEqual([both.from, both.km, both.unlistedKm, both.fuel, both.energy, both.cars, both.left],
+    ["2023-05-01", 4700, 3000, 3760, 80, [{ name: "ET7", km: 3700 }, { name: "ES8", km: 1000 }], []]);
+  assert.equal(both.km, combineStatistics([older, newer]).days.reduce((sum, day) => sum + day.driveDistanceKm, 0));
+  assert.equal(fuelSavings(entries, "2023", "2026-06-30")!.km, 3000);
+  // 每公里补能花费仍不算：那时的充电没有记录
+  assert.equal(costReview(older, null, "2026-06-30").drivenFrom, "2024-01-01");
+
+  // 中间的行程还没读完，先不算更早的
+  const reading = fuelSavings([{ name: "ET7", statistics: { ...older, chargesSince: "2026-06-01" } }], null, "2026-06-30")!;
+  assert.deepEqual([reading.from, reading.km, reading.unlistedKm], ["2026-06-10", 200, 0]);
 });

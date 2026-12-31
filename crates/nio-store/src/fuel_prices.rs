@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::place_names::address_at;
+use crate::swap_readings::DOCUMENT as SWAP_READINGS;
 use crate::{Result, Store};
 
 /// Kept with the global settings: the cars share it.
@@ -86,6 +87,16 @@ impl Store {
             |row| row.get(0),
         )?;
         let first = local_day_key(first.unwrap_or(now), SHANGHAI_OFFSET_MS);
+        // Of the oldest days only the distance is known, see `vehicle_statistics`.
+        let unlisted: Option<String> = self.conn.query_row(
+            "SELECT MIN(day.key) FROM vehicle_documents AS doc,
+                    json_each(CASE WHEN json_valid(doc.json) THEN doc.json ELSE '{}' END, '$.months') AS month,
+                    json_each(month.value, '$.days') AS day
+             WHERE doc.name = ?1 AND json_extract(day.value, '$.km') > 0",
+            [SWAP_READINGS],
+            |row| row.get(0),
+        )?;
+        let first = unlisted.map_or(first.clone(), |day| day.min(first));
         // Everything up to the newest price is known, unless an older drive has turned up since.
         let days = || saved.prices.values().flat_map(BTreeMap::keys);
         let complete = days().min().is_some_and(|oldest| *oldest <= first);

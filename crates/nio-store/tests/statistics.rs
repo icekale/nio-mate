@@ -226,6 +226,9 @@ fn trips_from_before_the_app_was_installed_count_once() {
     };
     let before = stats();
     assert_eq!(before.recorded_since.as_deref(), Some("2026-02-28"));
+    // Petrol prices are needed for those days too.
+    let wanted = store.fuel_prices_wanted(FEB_NIGHT).unwrap();
+    assert_eq!(wanted.as_deref(), Some("2026-01-28"));
     let months: Vec<_> = before
         .months
         .iter()

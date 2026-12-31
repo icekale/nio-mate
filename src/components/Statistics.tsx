@@ -121,7 +121,7 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
       <CostReview review={review} fixed={fixed} entered={!!stats.fixedCosts?.costs.length} cars={shown.length} />
       {current?.statistics.fixedCosts && <FixedCosts key={current.name} saved={current.statistics.fixedCosts} car={current.name} onSaved={reload} />}
       {current?.statistics.fixedCosts && current.statistics.fuelPrice && <FuelSavings key={"fuel " + current.name} vehicle={current}
-        saved={current.statistics.fixedCosts} prices={current.statistics.fuelPrice} savings={savings} cars={shown.length} today={today} onSaved={reload} />}
+        saved={current.statistics.fixedCosts} prices={current.statistics.fuelPrice} savings={savings} today={today} onSaved={reload} />}
       <ColumnChart title="补能次数" labels={labels} ticks={ticks} format={times} series={[
         { name: "换电", tone: "swap", values: buckets.map(row => row.swapCount) },
         { name: "充电", tone: "charge", values: buckets.map(row => row.chargeCount) },
