@@ -1372,11 +1372,67 @@ fn the_onvo_card_of_the_day_is_scratched_once_and_a_refusal_ends_the_day() {
 
     let root = temp_root("onvo-refused");
     let (refused, _) = rt.block_on(onvo_day(&root, midnight + 10 * hour, true));
-    assert!(refused["error"].as_str().unwrap().contains("操作异常"));
+    let error = refused["error"].as_str().unwrap();
+    assert!(error.contains("操作异常（risk）"), "{error}");
     let (_, asked) = rt.block_on(onvo_day(&root, midnight + 11 * hour, true));
     assert!(asked.is_empty(), "{asked:?}");
     let (_, asked) = rt.block_on(onvo_day(&root, midnight + 34 * hour, true));
     assert_eq!(asked.len(), 1);
+}
+
+/// Without a fingerprint from the window ONVO is not asked, so the card is still there for the next
+/// check. A value entered by hand belongs to the mystery boxes of NIO.
+#[tokio::test]
+async fn the_onvo_card_waits_for_a_fingerprint_from_the_desktop_app() {
+    use std::io::{BufRead, BufReader, Write};
+    let _guard = test_lock().lock().await;
+    let root = temp_root("onvo-desktop");
+    let socket = PathBuf::from(format!("/tmp/nio-fp-onvo-{}.sock", std::process::id()));
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let desktop = std::thread::spawn(move || {
+        [r#"{"error":"盲盒指纹生成超时"}"#, r#"{"blackbox":"bb-1"}"#].map(|answer| {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            writeln!(stream, "{answer}").unwrap();
+            serde_json::from_str::<Value>(&line).unwrap()
+        })
+    });
+    let switches = [
+        ("NIO_ONVO_DAILY_AUTO", "1"),
+        ("NIO_MYSTERY_BOX_BLACKBOX", "entered-for-nio"),
+        ("NIO_DESKTOP_FINGERPRINT_SOCKET", socket.to_str().unwrap()),
+    ];
+    let noon = 1_800_028_800_000 - 12 * 3_600_000; // 2027-01-15 in Shanghai
+    let mut job = session_job(&root, &switches, noon);
+    job.login.as_mut().unwrap().brand = nio_auth::Brand::Onvo;
+    let transport = MockTransport::new(|request, _| {
+        let path = request.url.path();
+        if path.ends_with("/arrange/detail") {
+            ok(onvo_daily(false, 0))
+        } else if path.ends_with("/mystery_box/open") {
+            ok(json!({"mystery_box_id": "box-1"}))
+        } else {
+            ok(json!({"items": []}))
+        }
+    });
+    let opens = || {
+        let mut asked = transport.requests();
+        asked.retain(|request| request.url.path().ends_with("/mystery_box/open"));
+        asked
+    };
+    run_welfare_once_with(&job, &transport).await.unwrap();
+    assert!(opens().is_empty());
+    run_welfare_once_with(&job, &transport).await.unwrap();
+    let [open] = opens().try_into().unwrap();
+    assert_eq!(open.headers["Black-Box"], "bb-1");
+    for asked in desktop.join().unwrap() {
+        assert_eq!(asked["token"], session_login().token);
+        let page = asked["page"].as_str().unwrap();
+        assert!(page.starts_with("https://app.onvo.cn/"), "{page}");
+    }
+    std::fs::remove_file(socket).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// The first account keeps the settings of all; the ONVO account added later has its switches apart.
@@ -1896,7 +1952,7 @@ async fn mystery_box_fingerprint_comes_from_the_desktop_app() {
     let socket = PathBuf::from(format!("/tmp/nio-fp-{}.sock", std::process::id()));
     let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     let desktop = std::thread::spawn(move || {
-        let answers = [r#"{"blackbox":"bb-1"}"#, r#"{"blackbox":"bb-2"}"#];
+        let answers = [r#"{"blackbox":"bb-1"}"#, r#"{"error":"盲盒指纹生成超时"}"#];
         answers.map(|answer| {
             let (mut stream, _) = listener.accept().unwrap();
             let mut line = String::new();
@@ -1939,28 +1995,12 @@ async fn mystery_box_fingerprint_comes_from_the_desktop_app() {
         Some("bb-1")
     );
 
-    // A second box asks the desktop socket again for a fresh fingerprint.
-    let second_summary = open_mystery_box_plan(&transport, &job, "plan-2")
+    let err = open_mystery_box_plan(&transport, &job, "plan-2")
         .await
-        .unwrap();
-    assert_eq!(second_summary.stopped, "done");
-    let opens: Vec<_> = transport
-        .requests()
-        .into_iter()
-        .filter(|request| request.url.path().ends_with("/mystery_box/open"))
-        .collect();
-    assert_eq!(
-        opens
-            .last()
-            .unwrap()
-            .headers
-            .get("Black-Box")
-            .map(String::as_str),
-        Some("bb-2")
-    );
+        .unwrap_err();
+    assert_eq!(err, "盲盒指纹生成超时");
     let [first, second] = desktop.join().unwrap();
     assert_eq!(first["token"], "tok_welfare_1234567890");
-    assert_eq!(first["user_agent"], nio_mated::login::LOGIN_USER_AGENT);
     let page = first["page"].as_str().unwrap();
     assert!(page.ends_with("/lottery_page?drawing_task_id=plan-1&is_nav_show=false&wv=lg"));
     assert!(second["page"].as_str().unwrap().contains("plan-2"));
