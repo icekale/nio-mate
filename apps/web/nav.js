@@ -4,7 +4,7 @@ import { reaches } from './access.js';
 export const pageLabels = {
   home: '车辆概览', companion: '老伙伴', dispatch: '车辆调度', details: '车辆详情', updates: '软件更新',
   drives: '行程记录', trips: '行程地图', timeline: '记录时间线', places: '地点与足迹', geofences: '地理围栏', journeys: '旅途',
-  orders: '服务订单', swaps: '换电档案', energy: '能源', battery: '电池与续航',
+  stations: '加电地图', orders: '服务订单', swaps: '换电档案', energy: '能源', battery: '电池与续航',
   stats: '统计总览', trends: '历史趋势', achievements: '成就与海报',
   checkin: '积分签到', tasks: '自动任务', stock: '库存提醒',
   sync: '同步与设置', settings: '车辆与电池', account: '我的账号', visitors: '家庭成员', app: '应用更新',
@@ -13,7 +13,7 @@ export const pageLabels = {
 export const navGroups = [
   { id: 'overview', label: '概览', pages: ['home', 'companion', 'dispatch', 'details', 'updates'] },
   { id: 'trips', label: '行程', pages: ['drives', 'trips', 'timeline', 'places', 'geofences', 'journeys'] },
-  { id: 'energy', label: '补能', pages: ['orders', 'swaps', 'energy', 'battery'] },
+  { id: 'energy', label: '补能', pages: ['orders', 'stations', 'swaps', 'energy', 'battery'] },
   { id: 'stats', label: '统计', pages: ['stats', 'trends', 'achievements'] },
   { id: 'rewards', label: '福利', pages: ['checkin', 'tasks', 'stock'] },
   { id: 'settings', label: '设置', pages: ['sync', 'settings', 'account', 'visitors', 'app'] },
@@ -37,13 +37,13 @@ export const brandOf = value => (value === 'onvo' || value === 'firefly' ? value
 /* 每个页面至少要哪一级权限，没有列出的看车况就能打开。与服务器的规则对应，见 crates/nio-api/src/access.rs。 */
 const needs = {
   dispatch: 'all', drives: 'all', trips: 'all', timeline: 'all', places: 'all', geofences: 'all', journeys: 'all',
-  orders: 'all', swaps: 'all', energy: 'all', battery: 'all', stats: 'all', trends: 'all', achievements: 'all',
+  orders: 'all', stations: 'all', swaps: 'all', energy: 'all', battery: 'all', stats: 'all', trends: 'all', achievements: 'all',
   settings: 'operate', stock: 'admin', account: 'admin', visitors: 'admin', app: 'admin',
 };
 /* 没有蔚来账号，或账号没有分享给这位访客时，没有积分签到和库存提醒；福利任务乐道账号也有 */
 const rewardPages = new Set(['checkin', 'stock']);
 /* 看现在的情况或要去问蔚来的页面，老伙伴没有 */
-const presentPages = new Set(['home', 'dispatch', 'details', 'checkin', 'tasks', 'sync']);
+const presentPages = new Set(['home', 'dispatch', 'details', 'stations', 'checkin', 'tasks', 'sync']);
 
 /**
  * seen 是这台设备看到的：rewards 有没有蔚来账号，tasks 有没有能读福利任务的账号，level 权限级别，guarded 有没有创建账户，

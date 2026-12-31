@@ -30,7 +30,7 @@ test("看老伙伴时只有以前的记录，没有要看现在情况的页面",
   const pages = navGroupsFor({ companion: true }).flatMap(group => group.pages);
   assert.equal(pages[0], "companion");
   for (const page of ["drives", "trips", "timeline", "journeys", "orders", "swaps", "stats", "achievements"] as const) assert.ok(pages.includes(page), page);
-  for (const page of ["home", "dispatch", "details", "checkin", "tasks", "sync", "settings", "account"] as const) assert.equal(pages.includes(page), false, page);
+  for (const page of ["home", "dispatch", "details", "stations", "checkin", "tasks", "sync", "settings", "account"] as const) assert.equal(pages.includes(page), false, page);
   assert.equal(pageAllowed("companion"), false, "现在的车没有这个页面");
 });
 

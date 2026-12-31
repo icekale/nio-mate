@@ -72,7 +72,11 @@ pub fn level_for(method: &str, path: &str) -> Option<Level> {
                 | "/api/parking"
                 | "/api/parking-spot"
                 | "/api/places"
+                | "/api/route-plan"
                 | "/api/station-live"
+                | "/api/station-map"
+                | "/api/station-map/detail"
+                | "/api/station-map/search"
                 | "/api/statistics"
                 | "/api/swap-archive"
                 | "/api/temperatures"
@@ -134,7 +138,15 @@ pub fn of_companion(method: &str, path: &str) -> bool {
         return method == "PUT";
     }
     let records = level_for(method, path) == Some(Level::All)
-        && !matches!(path, "/api/import-progress" | "/api/station-live");
+        && !matches!(
+            path,
+            "/api/import-progress"
+                | "/api/route-plan"
+                | "/api/station-live"
+                | "/api/station-map"
+                | "/api/station-map/detail"
+                | "/api/station-map/search"
+        );
     let looks = matches!(
         path,
         // The backup only for the administrator, like that of every car.
