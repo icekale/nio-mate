@@ -299,7 +299,7 @@ fn editing_or_deleting_a_geofence_reprices_the_sessions_inside_it() {
 }
 
 #[tokio::test]
-async fn statistics_can_cover_every_car_of_the_account() {
+async fn statistics_and_swap_costs_can_cover_every_car_of_the_account() {
     let root = temp_root();
     let store = Store::open_file(&root.join("nio-mate.db")).unwrap();
     for (id, vehicle) in [("1", "a"), ("2", "a"), ("3", "sold")] {
@@ -319,10 +319,10 @@ async fn statistics_can_cover_every_car_of_the_account() {
         image: None,
     };
     let handler = StoreWorkspace::new(store, "p", "a");
-    let response = handler
-        .serve(WorkspaceRequest {
+    let ask = |path: &str, limited: bool| {
+        let answer = handler.serve(WorkspaceRequest {
             method: "GET".into(),
-            path: "/api/statistics".into(),
+            path: path.into(),
             query: "vehicles=all".into(),
             headers: vec![],
             body: vec![],
@@ -330,12 +330,13 @@ async fn statistics_can_cover_every_car_of_the_account() {
                 profile: "p".into(),
                 vehicle_id: Some("a".into()),
                 cars: vec![car("new", "ET5"), car("a", "ES6")],
-                login: None,
+                limited,
                 ..Default::default()
             }),
-        })
-        .await;
-    let body: Value = serde_json::from_slice(&response.body).unwrap();
+        });
+        async move { serde_json::from_slice::<Value>(&answer.await.body).unwrap() }
+    };
+    let body = ask("/api/statistics", false).await;
     let vehicles: Vec<_> = body["vehicles"]
         .as_array()
         .unwrap()
@@ -353,6 +354,22 @@ async fn statistics_can_cover_every_car_of_the_account() {
             (None, false, Some(1)),
         ]
     );
+    let swap = serde_json::json!({"cost": 80.0, "saved": null, "benefit": false});
+    let entry = |name: Option<&str>, selected: bool, count: usize| {
+        let swaps = vec![swap.clone(); count];
+        serde_json::json!({"name": name, "model": null, "selected": selected, "swaps": swaps})
+    };
+    let mut cars = vec![
+        entry(Some("ET5"), false, 0),
+        entry(Some("ES6"), true, 2),
+        entry(None, false, 1),
+    ];
+    let costs = ask("/api/swap-archive", false).await;
+    assert_eq!(costs["vehicles"], Value::from(cars.clone()));
+    // A visitor only sees the cars that were shared.
+    cars.pop();
+    let costs = ask("/api/swap-archive", true).await;
+    assert_eq!(costs["vehicles"], Value::from(cars));
     std::fs::remove_dir_all(root).unwrap();
 }
 

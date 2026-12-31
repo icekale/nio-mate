@@ -138,11 +138,20 @@ export function gapText(ms: number): string {
 
 export const costOf = (swaps: Swap[]) => swaps.reduce((sum, swap) => sum + (swap.cost ?? 0), 0);
 
-/** 没有花钱的换电：几次，省了多少，其中几次订单里没有原价；一次都没有时为 null */
-export function freeSwaps(swaps: Swap[]) {
-  const free = swaps.filter(swap => swap.cost === 0);
-  if (!free.length) return null;
-  return { count: free.length, saved: free.reduce((sum, swap) => sum + (swap.saved ?? 0), 0), unpriced: free.filter(swap => !swap.saved).length };
+export type SwapCost = Pick<Swap, "cost" | "saved" | "benefit">;
+
+/** 换电的账：原价 `full` = 自费 `paid` + 省下的 `saved`；省下的分成车主权益 `benefit` 和优惠券、补贴 `coupon`。不知道费用的只记次数 */
+export function swapCosts(swaps: SwapCost[]) {
+  const known = swaps.filter(swap => swap.cost !== null);
+  const free = known.filter(swap => swap.cost === 0);
+  const cents = (pick: (swap: SwapCost) => number) => Math.round(known.reduce((sum, swap) => sum + pick(swap), 0) * 100);
+  const paid = cents(swap => swap.cost!);
+  const benefit = cents(swap => swap.benefit === false ? 0 : swap.saved ?? 0);
+  const coupon = cents(swap => swap.benefit === false ? swap.saved ?? 0 : 0);
+  return {
+    count: swaps.length, paid: paid / 100, benefit: benefit / 100, coupon: coupon / 100, saved: (benefit + coupon) / 100, full: (paid + benefit + coupon) / 100,
+    free: free.length, /** 免费，但订单里没有原价，不知道省了多少 */ unpriced: free.filter(swap => !swap.saved).length, unknown: swaps.length - known.length,
+  };
 }
 
 /** 长途途中的连续换电，旧的在前 */

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { analyzeServiceOrders, orderAmount, shortStationName, type ChangeResponse, type ServiceOrder } from "./change";
-import { batteryStays, costOf, freeSwaps, gapText, longTrips, perkReview, swapBill, swapBills, usualGap, type Swap } from "./swap-archive";
+import { batteryStays, costOf, gapText, longTrips, perkReview, swapBill, swapBills, swapCosts, usualGap, type Swap } from "./swap-archive";
 
 const HOUR = 3600_000;
 const swaps = (...hours: number[]): Swap[] => hours.map(hour => ({ startAt: hour * HOUR, station: "站", cost: hour === 0 ? null : 90 }));
@@ -16,12 +16,10 @@ test("长途途中的连续换电算一趟，不影响平时的间隔", () => {
   assert.deepEqual([gapText(20 * 60_000), gapText(5.9 * HOUR), gapText(53.4 * 24 * HOUR)], ["20 分钟", "6 小时", "53 天"]);
 });
 
-test("免费换电算出次数和省下的钱，没有原价的只算次数", () => {
-  const all = [{ cost: 90 }, { cost: 0, saved: 140.18 }, { cost: 0, saved: 82.89 }, { cost: 0, saved: null }, { cost: null }]
-    .map((swap, i) => ({ startAt: i * HOUR, station: "站", ...swap }));
-  const free = freeSwaps(all)!;
-  assert.deepEqual([free.count, free.saved.toFixed(2), free.unpriced, costOf(all)], [3, "223.07", 1, 90]);
-  assert.equal(freeSwaps(swaps(0, 1)), null);
+test("换电的账：原价等于自费加省下的，省下的分成车主权益和优惠券、补贴", () => {
+  const costs = swapCosts([{ cost: 90 }, { cost: 0, saved: 140.18, benefit: true }, { cost: 0, saved: 82.89 }, { cost: 27.89, saved: 100, benefit: false },
+    { cost: 0, saved: null, benefit: false }, { cost: null }]);
+  assert.deepEqual(costs, { count: 6, full: 440.96, paid: 117.89, saved: 323.07, benefit: 223.07, coupon: 100, free: 3, unpriced: 1, unknown: 1 });
 });
 
 test("服务订单：用权益的换电按实付算，仍能看到原价", () => {

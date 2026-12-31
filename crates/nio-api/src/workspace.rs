@@ -1,4 +1,4 @@
-use crate::server::{WorkspaceHandler, WorkspaceRequest, WorkspaceResponse};
+use crate::server::{WorkspaceHandler, WorkspaceRequest, WorkspaceResponse, WorkspaceScope};
 use nio_store::{
     CapacityChange, CarSettingsPatch, EnergyKind, EnergyListQuery, EnergySummaryQuery,
     GlobalSettingsPatch, Store,
@@ -32,6 +32,10 @@ fn query_get<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
         .iter()
         .find(|(k, _)| k == key)
         .map(|(_, v)| v.as_str())
+}
+
+fn all_vehicles(query: &str) -> bool {
+    query_get(&query_pairs(query), "vehicles") == Some("all")
 }
 
 fn parse_epoch_param(raw: Option<&str>) -> Result<Option<f64>, ()> {
@@ -113,16 +117,18 @@ const GEOFENCE_FIELDS: [&str; 11] = [
     "notes",
 ];
 
-/// Statistics of every car in the lists of the accounts or with records, in the lists' order.
-fn all_statistics(
+/// Every car in the lists of the accounts or with records, in the lists' order, each with what
+/// `read` finds out about it.
+fn every_car(
     store: &Store,
     profile: &str,
     selected: &str,
-    cars: &[(String, nio_auth::NioCar)],
-    limited: bool,
+    scope: &WorkspaceScope,
+    key: &str,
+    read: impl Fn(&str, &str) -> nio_store::Result<Value>,
 ) -> nio_store::Result<Vec<Value>> {
-    let now = now_ms();
-    store.ensure_energy_backfilled(profile, selected, now)?;
+    store.ensure_energy_backfilled(profile, selected, now_ms())?;
+    let (cars, limited) = (scope.all_cars(), scope.limited);
     let mut vehicles: Vec<(String, String, Option<&nio_auth::NioCar>)> = cars
         .iter()
         .map(|(owner, car)| (owner.clone(), car.id.clone(), Some(car)))
@@ -150,7 +156,7 @@ fn all_statistics(
                 "name": car.map(|car| &car.name),
                 "model": car.and_then(|car| car.model.as_ref()),
                 "selected": id == selected && owner == profile,
-                "statistics": store.vehicle_statistics(&owner, &id, now)?,
+                key: read(&owner, &id)?,
             }))
         })
         .collect()
@@ -598,6 +604,17 @@ impl StoreWorkspace {
             };
         }
         if path == "/api/swap-archive" {
+            if method == "GET" && all_vehicles(&request.query) {
+                let scope = request.scope.clone().unwrap_or_default();
+                let read = |owner: &str, id: &str| {
+                    let swaps = store.swap_costs(owner, id);
+                    swaps.map(|swaps| json!(swaps))
+                };
+                return match every_car(&store, profile, vehicle, &scope, "swaps", read) {
+                    Ok(vehicles) => json_response(200, json!({"ok": true, "vehicles": vehicles})),
+                    Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+                };
+            }
             let now = now_ms();
             let archive = match method {
                 "GET" => store
@@ -785,12 +802,14 @@ impl StoreWorkspace {
             if method != "GET" {
                 return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
             }
-            let all = url::form_urlencoded::parse(request.query.as_bytes())
-                .any(|(key, value)| key == "vehicles" && value == "all");
-            if all {
+            if all_vehicles(&request.query) {
                 let scope = request.scope.clone().unwrap_or_default();
-                let cars = scope.all_cars();
-                return match all_statistics(&store, profile, vehicle, &cars, scope.limited) {
+                let now = now_ms();
+                let read = |owner: &str, id: &str| {
+                    let statistics = store.vehicle_statistics(owner, id, now);
+                    statistics.map(|statistics| json!(statistics))
+                };
+                return match every_car(&store, profile, vehicle, &scope, "statistics", read) {
                     Ok(vehicles) => json_response(200, json!({"ok": true, "vehicles": vehicles})),
                     Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
                 };
