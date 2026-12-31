@@ -37,7 +37,7 @@ pub(crate) async fn read_payments(
     };
     let orders = store.unread_payments(profile, now).unwrap_or_default();
     let mut more = orders.len() > MAX_PER_ROUND;
-    let (mut found, mut in_a_row) = (false, 0);
+    let (mut found, mut in_a_row, mut broken) = (false, 0, Vec::new());
     for order in orders.iter().take(MAX_PER_ROUND) {
         if cancel.load(Ordering::Relaxed) {
             break;
@@ -48,17 +48,27 @@ pub(crate) async fn read_payments(
         let answer = client
             .fetch(&url, "GET", &headers, None, &mut renewer)
             .await;
-        // Without a connection, a valid login or a working service the rest follows the next time.
-        let answer = answer.ok().filter(|(response, _)| response.status == 200);
-        let body = answer.and_then(|(_, body)| body);
-        let Some(body) = body.filter(|body| body["result_code"].is_string()) else {
+        // Without a connection or a valid login the rest follows the next time.
+        let Ok((response, body)) = answer else {
             more = false;
             break;
         };
-        let payment = payment(&body["data"]);
-        in_a_row = if payment.is_some() { 0 } else { in_a_row + 1 };
-        found |= payment.is_some();
-        let _ = store.save_payment(profile, order, payment, now);
+        let body = body.filter(|body| response.status == 200 && body["result_code"].is_string());
+        let payment = body.as_ref().and_then(|body| payment(&body["data"]));
+        if payment.is_some() {
+            (found, in_a_row) = (true, 0);
+            // The service works, so the error pages were up to these orders.
+            for order in broken.drain(..) {
+                let _ = store.save_payment(profile, order, None, now);
+            }
+        } else {
+            in_a_row += 1;
+        }
+        if body.is_some() || matches!(response.status, 400 | 404) {
+            let _ = store.save_payment(profile, order, payment, now);
+        } else {
+            broken.push(order);
+        }
         // One order may be odd; this many mean that NIO shows none now.
         if in_a_row == MAX_REFUSED {
             more = false;
@@ -110,7 +120,7 @@ mod tests {
     use std::sync::Mutex;
 
     /// Order 2 was covered by free swaps for life, order 3 partly by a coupon and the subsidy, the
-    /// others are refused. While `down`, there is only an error page.
+    /// others are refused. Order 5, and while `down` every order, gets an error page.
     struct Nio {
         asked: Mutex<Vec<String>>,
         down: AtomicBool,
@@ -122,7 +132,7 @@ mod tests {
             let path = request.url.path();
             let order = path.strip_prefix("/app/api/pe/v1/swap/order/").unwrap();
             self.asked.lock().unwrap().push(order.to_string());
-            if self.down.load(Ordering::Relaxed) {
+            if order == "5" || self.down.load(Ordering::Relaxed) {
                 let body = b"<html>502 Bad Gateway</html>".to_vec();
                 return Ok(HttpResponse { status: 502, body });
             }
@@ -159,7 +169,11 @@ mod tests {
         };
         let now = 1_761_000_000_000;
         store
-            .record_orders_to_db("p", &[order(1), order(2), order(3), order(4)], now)
+            .record_orders_to_db(
+                "p",
+                &[order(1), order(2), order(3), order(4), order(5)],
+                now,
+            )
             .unwrap();
         store.sync_swap_orders_from_db("p", "a", now).unwrap();
         let login: SavedLogin = serde_json::from_value(json!({
@@ -174,18 +188,21 @@ mod tests {
         let cancel = AtomicBool::new(false);
         read_payments(&nio, &store, &login, &cancel, now).await;
         nio.down.store(false, Ordering::Relaxed);
-        // A refused order does not keep the others from being read, and waits until the next day.
+        // The odd orders do not keep the others from being read, and wait until the next day.
         for round in [now + 1, now + 2] {
             read_payments(&nio, &store, &login, &cancel, round).await;
         }
-        assert_eq!(*nio.asked.lock().unwrap(), ["4", "4", "3", "2", "1"]);
+        assert_eq!(
+            *nio.asked.lock().unwrap(),
+            ["5", "4", "3", "5", "4", "3", "2", "1"]
+        );
         let swaps = |car: &str| store.swap_archive("p", car).unwrap().swaps;
         let costs: Vec<_> = swaps("a")
             .iter()
             .map(|swap| (swap.cost, swap.saved))
             .collect();
         let full = (Some(127.89), None);
-        assert_eq!(costs, [full, (Some(27.89), Some(100.0)), full]);
+        assert_eq!(costs, [full, (Some(27.89), Some(100.0)), full, full]);
         let partly = &swaps("a")[1];
         assert_eq!(partly.covered_by.as_deref(), Some("5元优惠券、加电补贴"));
         let free = &swaps("sold")[0];

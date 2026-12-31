@@ -146,19 +146,18 @@ impl Store {
         Ok(())
     }
 
-    /// The benefit the latest swap of a car was paid with; `None` for the one the list marks.
+    /// The benefit that pays for the swaps of a car now, apart from the one the list marks. A swap
+    /// that was paid in full ends it; one with the marked benefit or a coupon says nothing about it.
     pub(crate) fn latest_benefit(&self, profile: &str, vehicle_id: &str) -> Result<Option<String>> {
         let payments = self.swap_payments(profile)?;
         let orders = self.load_profile_orders(profile)?;
-        let mut known = orders
+        let mut telling = orders
             .iter()
             .filter(|order| order_vehicle(order, vehicle_id) == Some(vehicle_id))
-            .filter(|order| is_eligible_swap_order(order))
-            .map(|order| (marked_free(order), payment(&payments, order)))
-            .filter(|(marked, payment)| *marked || payment.is_some());
-        let latest = known.next().and_then(|(_, payment)| payment);
-        Ok(latest
-            .filter(|payment| payment.benefit)
+            .filter_map(|order| payment(&payments, order))
+            .filter(|payment| payment.benefit || payment.covered_by.is_none());
+        Ok(telling
+            .next()
             .and_then(|payment| payment.covered_by.clone()))
     }
 }

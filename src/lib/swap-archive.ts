@@ -51,7 +51,7 @@ export interface StationLive {
 }
 
 /** 免费换电的权益，`count` 为 null 表示不限次数；还有这一期的首日、末日和用掉、剩下的次数，不限次数时没有首末日 */
-export interface PerkUse { /** 蔚来的叫法 */ name: string; count: number | null; highwayOnly: boolean; first: string | null; last: string | null; used: number; left: number | null; /** 最近一次换电用的是另一种没有列出次数的权益 */ other?: string | null }
+export interface PerkUse { /** 蔚来的叫法 */ name: string; count: number | null; highwayOnly: boolean; first: string | null; last: string | null; used: number; left: number | null; /** 最近还在用的另一种没有列出次数的权益 */ other?: string | null }
 
 export interface SwapArchive {
   /** 旧的在前 */

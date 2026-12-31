@@ -47,7 +47,7 @@ pub struct PerkUse {
     pub last: Option<String>,
     pub used: i64,
     pub left: Option<i64>,
-    /// Another benefit, without a number in the list, that paid for the latest swap.
+    /// Another benefit, without a number in the list, that pays for swaps now.
     pub other: Option<String>,
 }
 
@@ -73,7 +73,7 @@ fn highway_only(swaps: &[Swap]) -> bool {
         let name = swap.station.as_deref().unwrap_or_default();
         name.contains("服务区") || name.contains("停车区")
     };
-    let mut free = swaps.iter().filter(|swap| swap.benefit).peekable();
+    let mut free = swaps.iter().filter(|swap| counted(swap)).peekable();
     let mut paid = swaps.iter().filter(|swap| {
         swap.station.is_some() && swap.saved.is_none() && swap.cost.is_some_and(|cost| cost > 0.0)
     });
@@ -133,7 +133,7 @@ impl Store {
             PerkUse {
                 name: perk.name.clone(),
                 count: perk.total,
-                highway_only: highway_only(&swaps),
+                highway_only: latest.is_none() && highway_only(&swaps),
                 first: perk.first.clone(),
                 last: perk.last.clone(),
                 used,

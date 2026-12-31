@@ -95,6 +95,8 @@ fn free_swaps_for_life_are_known_from_what_was_paid() {
     let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
     let mut listed = swap("1", "示例服务区", 0, "60");
     listed["isRight"] = json!(true);
+    let mut later = swap("7", "示例服务区", 12, "70");
+    later["isRight"] = json!(true);
     let mut cancelled = swap("5", "万达广场", 9, "100");
     cancelled["orderStatusName"] = json!("已取消");
     let orders = [
@@ -104,6 +106,7 @@ fn free_swaps_for_life_are_known_from_what_was_paid() {
         swap("4", "万达广场", 3, "90"),
         cancelled,
         swap("6", "万达广场", 10, "0"),
+        later,
     ];
     store.record_orders_to_db("p", &orders, 1).unwrap();
     store.sync_swap_orders_from_db("p", "a", 1).unwrap();
@@ -127,18 +130,16 @@ fn free_swaps_for_life_are_known_from_what_was_paid() {
     assert_eq!(perk(), ("全年异地加电".to_string(), Some(11), 1));
 
     assert_eq!(store.unread_payments("p", now).unwrap(), ["4", "3", "2"]);
-    let pay = |number: &str, paid: f64, by: &str, benefit: bool| {
+    let pay = |number: &str, paid: f64, by: Option<&str>, benefit: bool| {
         let payment = SwapPayment {
             paid,
-            covered_by: Some(by.to_string()),
+            covered_by: by.map(str::to_string),
             benefit,
         };
         store.save_payment("p", number, Some(payment), now).unwrap();
     };
-    pay("2", 0.0, "终身免费换电权益", true);
-    // The swap away from home was free as well.
-    assert_eq!(perk(), ("终身免费换电权益".to_string(), None, 2));
-    pay("4", 50.0, "加电补贴", false);
+    pay("2", 0.0, Some("终身免费换电权益"), true);
+    pay("4", 50.0, Some("加电补贴"), false);
     store.save_payment("p", "3", None, now).unwrap();
     store.sync_swap_orders_from_db("p", "a", now).unwrap();
     // One without an answer is asked for again the next day.
@@ -157,10 +158,13 @@ fn free_swaps_for_life_are_known_from_what_was_paid() {
             free(120.86),
             paid(131.35),
             (Some(50.0), Some(40.0)),
-            paid(0.0)
+            paid(0.0),
+            free(70.0),
         ]
     );
-    // The benefit for life is over when later ones were paid.
+    // The later ones, with the subsidy and the benefit away from home, do not end it.
+    assert_eq!(perk(), ("终身免费换电权益".to_string(), None, 3));
+    pay("3", 131.35, None, false);
     assert_eq!(perk(), ("全年异地加电".to_string(), Some(11), 1));
     let bills = store.vehicle_statistics("p", "a", now).unwrap().bills;
     let spent: f64 = bills.iter().filter_map(|bill| bill.cost).sum();
