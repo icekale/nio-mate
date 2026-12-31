@@ -28,6 +28,7 @@ pub mod radio;
 mod releases;
 mod rent_bills;
 mod repair_bills;
+pub mod sign_card;
 mod station_map;
 mod stations;
 pub mod stock_watch;

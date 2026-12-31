@@ -139,7 +139,7 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
         <dl className="stat-tiles plain">
           <div><dt>一次通常开</dt><dd>{number(drives.typicalKm, 1)} km</dd><dd className="stat-note">所有行程的中位数，一半比它短</dd></div>
           <div><dt>最远一次</dt><dd>{km(drives.longestKm)}</dd></div>
-          <div><dt>平均每天</dt><dd>{number(drives.perDayKm, 1)} km</dd><dd className="stat-note">没开车的日子也算</dd></div>
+          <div><dt>平均每天</dt><dd>{number(drives.perDayKm, 1)} km</dd><dd className="stat-note">{shown.length > 1 ? "几辆车合计，" : ""}没开车的日子也算</dd></div>
           {drives.perYearKm !== null && <div><dt>折算一年</dt><dd>{km(drives.perYearKm)}</dd><dd className="stat-note">按平均每天的里程</dd></div>}
         </dl>
       </section>}

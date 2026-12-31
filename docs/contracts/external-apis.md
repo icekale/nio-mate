@@ -167,6 +167,13 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 查询：`DEFAULT_CHECKIN_URL = https://gateway-front-external.nio.com/moat/10086//n/c/award/square?event=checkin&collection_id=1843940587332317185`（注意源码中的双斜杠，白名单查询时折叠）。GET，超时 15 秒，`redirect: "error"`。`result_code` / `resultCode` 须为 `success` 或 `0000`；`normalizeCheckinPayload` 要求响应可提取 `checked_in`（否则抛错），输出 `checked_in, continuous_days, server_time, request_id`。
 - 提交：`SUBMIT_URL = https://gateway-front-external.nio.com/moat/10086/c/award_cn/checkin`，POST 时查询串追加 `app_id=10086` 与秒级 `timestamp`；`Content-Type: application/x-www-form-urlencoded`，body 固定 `event=checkin`。默认 UA 为 `NIO_CHECKIN_USER_AGENT` 或 iOS NIOApp UA。`credit_limit_reached` 原样返回供复查；`already_checked_in` / `repeat_checkin` 归一为 `checked_in: true`。
 - 配置解析 `loadCheckinFetchConfig()`：有 `activeSession()` 时返回默认 URL 与 `Accept`/默认 UA（Authorization 由 `fetchWithSession` 注入）；否则读取手动 Token（`NIO_CHECKIN_ACCESS_TOKEN`、`NIO_VEHICLE_ACCESS_TOKEN`、`NIO_ACCESS_TOKEN` 依次回退），支持 `NIO_CHECKIN_API_URL`（若包含 `/award_cn/checkin` 则忽略）、`NIO_CHECKIN_API_HEADERS`（JSON 合并）、`NIO_CHECKIN_USER_AGENT` / `NIO_VEHICLE_USER_AGENT`，Authorization 经 `normalizeBearerToken` 归一。
+- **日签卡**（crates/nio-mated/src/sign_card.rs）：APP 的新版福利中心（离线包 10655，nio-app-community-base-h5）在签到后另外领卡。前缀 `https://gateway-front-external.nio.com/moat/2001244`，带网页登录的 Bearer，网关代为签名，代码里没有用设备指纹。接口和字段取自 2026-12-16 之后的页面代码，匿名请求确认路径存在（返回 `auth_failed`），**还没有用真实账号领过**：
+  - GET `/n/c/csd-config/config?key=nio-community-h5.nio-community-h5.new-checkin-activity&biz_code=nio-h5-cn`：页面设置，`common.moc_id` 是活动编号（2026-12-31 为 `2120113138001854466`），不登录也能读；读不到时用代码里的这个编号
+  - GET `/n/c/award/v2/square?moc_id=<活动编号>`：`calender[]`（蔚来的拼写）每天一项，含 `date_str`、`is_today`、`card`、`display_status`：`signed_with_card` 已有卡、`card_claimable` 已签到但卡没领（页面写「卡片未送达」「手动领取」）、`signed_no_card` 已签到没有卡、`re_signable` 可补签、`today_unsigned`、`unsigned`、`future`；`today_card_popup` 表示今天的卡还没弹出过
+  - POST `/n/a/gameplay/v1/moc/checkin_activity/card/claim`，JSON `{date_str}`：领一天的卡，返回 `status`（`issued` / `already_issued`）和 `card`（`slogan`、`name`、`image`）
+  - POST `/n/a/gameplay/v1/moc/checkin_activity/card/ack`，JSON `{date_str}`：卡片弹窗显示过，之后 APP 不再弹
+  - 同一页的补签 `/n/c/award/v2/re-checkin` 会用掉补签卡，兑换 `/n/a/gameplay/v1/brick/prize/exchange` 会用掉兑换卡，都不在允许的地址里
+  - 当天结果单独记在账号目录的 `last-fetch-sign-card.json`，重试间隔和签到相同
 
 ### 3.5 福利中心（scripts/nio-welfare.ts）
 
