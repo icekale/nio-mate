@@ -14,7 +14,7 @@ import {
   saveInApp,
   socText,
   type ApiFetch,
-  axisTicks, consumption, dayTitle, distanceKm, driveAxis, driveEnds, driveInsights, driveSpeeds, fitView, matchesDrive, nearestIndex, recentDates, routeColors, sessionRows, speedBands, speedShares, toCsv, toGpx, toWorld, updateChanges, type DriveLike, type TripEnergy } from "../apps/web/modules/core.js";
+  axisOf, axisTicks, consumption, dayTitle, distanceKm, driveAxis, driveEnds, energyTotals, shortAddress, driveInsights, driveSpeeds, fitView, matchesDrive, nearestIndex, recentDates, routeColors, sessionRows, speedBands, speedShares, toCsv, toGpx, toWorld, updateChanges, type DriveLike, type TripEnergy } from "../apps/web/modules/core.js";
 
 /* ---------- (a) resolveRoute ---------- */
 
@@ -679,6 +679,30 @@ test("行程按地点、里程、车速和电耗筛选，没有耗电记录的�
   assert.deepEqual(found({ km: ["25", "200"] }), ["高速", "旧"]);
   assert.deepEqual(found({ speed: ["60", ""] }), ["高速", "旧"]);
   assert.deepEqual(found({ per100: ["", "16"] }), ["通勤"]);
+});
+
+test("补能合计：换来的电池少了电不倒扣，不知道费用的不算进均价，免费的按 0 元", () => {
+  const session = (kind: string, energyKwh: number | null, cost: number | null, durationMin: number | null = null) => ({ kind, energyKwh, cost, durationMin });
+  const total = energyTotals([
+    session("charge", 20, 10, 60), session("charge", 40, null), session("swap", 50, 0, 5), session("swap", -1.5, 30, 5), session("swap", null, 90),
+  ]);
+  assert.deepEqual([total.count, total.energy, total.cost, total.minutes], [5, 110, 130, 70]);
+  assert.deepEqual(total.charge, { count: 2, energy: 60, cost: 10, minutes: 60 });
+  assert.deepEqual(total.swap, { count: 3, energy: 50, cost: 120, minutes: 10 });
+  assert.equal(total.average, 10 / 70);
+  assert.equal(energyTotals([session("charge", 40, null)]).average, null);
+  assert.equal(energyTotals([]).count, 0);
+});
+
+test("只有一段的横轴，两头以外的时间落在边上", () => {
+  const axis = axisOf([{ from: 100, to: 300 }]);
+  assert.deepEqual([50, 100, 200, 300, 400].map(time => axis.at(time)), [0, 0, 0.5, 1, 1]);
+  assert.deepEqual([0, 0.5, 1].map(place => axis.time(place)), [100, 200, 300]);
+});
+
+test("短地址写城市和地点，拆不开时原样返回", () => {
+  assert.equal(shortAddress("江苏省苏州市示例区示例路 1 号"), "苏州 · 示例路 1 号");
+  assert.equal(shortAddress("某某方向示例服务区"), "某某方向示例服务区");
 });
 
 test("补能记录导出：每行和列名对得上，不知道费用的留空而不是 0", () => {

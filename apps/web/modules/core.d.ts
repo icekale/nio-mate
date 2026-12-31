@@ -62,6 +62,8 @@ export interface SessionLike {
 export interface SwapDiscount { price: number; coveredBy: string | null; benefit: boolean }
 export function swapPrice(session: { discount?: SwapDiscount }, paid: number | null): { price: number; saved: number; kind: string; name: string } | null;
 export function energySourceLabel(session: Partial<Pick<SessionLike, "source" | "energySource">>): string;
+export interface EnergyPart { count: number; energy: number; cost: number; minutes: number }
+export function energyTotals(sessions: Array<Pick<SessionLike, "kind" | "energyKwh" | "cost" | "durationMin">>): EnergyPart & { charge: EnergyPart; swap: EnergyPart; average: number | null };
 export function sessionRows(sessions: SessionLike[], time: (at: number) => string): Array<Array<string | number | null | undefined>>;
 export function toCsv(rows: Array<Array<string | number | null | undefined>>): string;
 
@@ -164,6 +166,7 @@ export function routeColors(positions: TrackPoint[], by?: "speed" | "assist"): {
   legend: Array<{ color: string; label: string }>;
 };
 export interface DriveAxis { stretches: Array<{ from: number; to: number }>; at(time: number): number; time(at: number): number }
+export function axisOf(stretches: DriveAxis["stretches"]): DriveAxis;
 export function driveAxis(positions: TrackPoint[], startAt: number, endAt: number): DriveAxis;
 export function nearestIndex(list: Array<{ sampledAt: number }>, time: number): number;
 export function axisTicks(low: number, high: number): number[];
@@ -172,6 +175,7 @@ export function axisTicks(low: number, high: number): number[];
 export interface Region { province: string; city: string | null; district: string | null; spot: string }
 export function cityOf(address: string | null | undefined): { province: string; city: string } | null;
 export function regionOf(address: string | null | undefined): Region | null;
+export function shortAddress(address: string): string;
 export function driveEnds(drive: Pick<DriveLike, "startPlace" | "startAddress" | "endPlace" | "endAddress">): [string, string] | null;
 export function recentDates(range: string, day: string): { from: string; to: string };
 export function dayTitle(day: string, today: string, thisYear?: string): string;

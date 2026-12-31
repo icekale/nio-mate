@@ -1,8 +1,8 @@
-import { cityOf, distanceKm, regionOf } from "../../apps/web/modules/core.js";
+import { cityOf, distanceKm, regionOf, shortAddress } from "../../apps/web/modules/core.js";
 import type { ServiceOrder } from "./change";
 import type { Track } from "./tracks";
 
-export { cityOf, regionOf };
+export { cityOf, regionOf, shortAddress };
 export type { Region } from "../../apps/web/modules/core.js";
 
 export interface Place {
@@ -27,12 +27,6 @@ export interface PlaceHistory {
   unmapped?: number;
 }
 export interface ParkingSpot { spot: string; photo: string | null; savedAt: number; moved: boolean }
-
-/** “城市 · 地点”，拆不开时原样返回 */
-export function shortAddress(address: string): string {
-  const place = regionOf(address);
-  return place ? [place.city ?? place.district, place.spot || (place.city && place.district)].filter(Boolean).join(" · ") : address;
-}
 
 /** 在一个地址的第一次和最近一次 */
 export interface Stop { address: string; firstAt: number; lastAt: number }

@@ -75,15 +75,20 @@ function OrderTableSection({
               return (
                 <Fragment key={order.orderNo}>
                   <tr
-                    className="swap-table-row-clickable"
-                    onClick={() => setExpandedNo(expanded ? null : order.orderNo)}
+                    className={details.length > 0 ? "swap-table-row swap-table-row-clickable" : "swap-table-row"}
+                    onClick={details.length > 0 ? () => setExpandedNo(expanded ? null : order.orderNo) : undefined}
                   >
-                    <td>{fmtSwapDate(order.createTime)}</td>
-                    <td>
+                    <td className="swap-table-time">{fmtSwapDate(order.createTime)}</td>
+                    <td className="swap-table-type">
                       <StatusPill tone="neutral">{orderTypeLabel(order)}</StatusPill>
                     </td>
-                    <td className="swap-table-station">{orderLocation(order)}</td>
-                    <td>
+                    <td className="swap-table-station">
+                      {/* 整行都能点；按钮给键盘和读屏软件用，点它时由这一行处理 */}
+                      {details.length > 0
+                        ? <button type="button" className="order-open" aria-expanded={expanded}>{orderLocation(order)}</button>
+                        : orderLocation(order)}
+                    </td>
+                    <td className="swap-table-status">
                       <StatusPill tone={orderStatusTone(order)}>{order.orderStatusName}</StatusPill>
                     </td>
                     <td className="swap-table-price">{orderAmount(order)}</td>
@@ -108,7 +113,7 @@ function OrderTableSection({
           </tbody>
         </table>
       </div>
-      <p className="muted swap-table-hint">点击行可展开更多订单详情</p>
+      <p className="muted swap-table-hint">点一笔订单，可以看订单号、费用明细等详情</p>
     </div>
   );
 }
