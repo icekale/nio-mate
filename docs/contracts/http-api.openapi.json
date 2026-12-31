@@ -1844,7 +1844,8 @@
           },
           "awardType": { "type": ["string", "null"] },
           "awardId": { "type": ["string", "null"] },
-          "recordStatus": { "type": ["number", "null"] }
+          "recordStatus": { "type": ["number", "null"] },
+          "finishedAt": { "type": "number", "description": "完成时间，没有时省略" }
         }
       },
       "WelfareBox": {
@@ -1952,7 +1953,8 @@
           "claimable": { "type": "array", "items": { "$ref": "#/components/schemas/WelfareTask" } },
           "boxes": { "type": "array", "items": { "$ref": "#/components/schemas/WelfareBox" } },
           "center": { "$ref": "#/components/schemas/WelfareCenter" },
-          "auto": { "$ref": "#/components/schemas/WelfareAutoState" }
+          "auto": { "$ref": "#/components/schemas/WelfareAutoState" },
+          "finished": { "type": "array", "description": "已结束的任务，只有乐道账号有", "items": { "$ref": "#/components/schemas/WelfareTask" } }
         }
       },
       "WelfareResponse": {

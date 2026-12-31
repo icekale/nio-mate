@@ -8,6 +8,10 @@ const results = {
 };
 const brands = { nio: '蔚来', onvo: '乐道', firefly: '萤火虫' };
 
+/** 登录有效、能看它福利任务的账号；旧版服务器只有蔚来的 */
+export const taskAccounts = accounts => accounts.filter(account =>
+  (account.tasks ?? account.brand === 'nio') && account.result !== 'reauth' && account.shared !== false);
+
 /** 一个账号的说明：登录状态，和它的车 */
 export function accountLines(account, time) {
   const lines = [];

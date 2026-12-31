@@ -20,6 +20,7 @@ export type Brand = "nio" | "onvo" | "firefly";
 export function brandOf(value?: string): Brand;
 export interface Seen {
   rewards?: boolean;
+  tasks?: boolean;
   level?: Level;
   guarded?: boolean;
   desktop?: boolean;

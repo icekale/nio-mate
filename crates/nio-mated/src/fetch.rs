@@ -914,6 +914,18 @@ fn job_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
     logins.nio().into_iter().map(account).collect()
 }
 
+/// The ONVO accounts. Their benefit tasks are only read, so no switch applies to them.
+fn onvo_accounts(state: &AppState) -> Vec<JobAccount> {
+    let logins = Logins::idle(state).map(|logins| logins.of_brand(nio_auth::Brand::Onvo));
+    let account = |login: SavedLogin| JobAccount {
+        id: crate::welfare::run_id(login.brand, &login.profile),
+        title: None,
+        env: BTreeMap::new(),
+        login: Some(login),
+    };
+    logins.into_iter().flatten().map(account).collect()
+}
+
 impl JobAccount {
     fn dirs(&self, db_dir: &Path) -> (PathBuf, PathBuf) {
         match &self.login {
@@ -1080,11 +1092,15 @@ async fn welfare_scheduler_tick(
     let mut accounts = job_accounts(config, state);
     accounts
         .retain(|account| crate::welfare::has_welfare_login(&account.env, account.login.is_some()));
+    let detail = accounts.first();
+    let detail = detail.map(|account| crate::welfare::welfare_schedule_detail(&account.env));
+    accounts.extend(onvo_accounts(state));
     let now = now_ms();
-    if let Ok(mut detail) = flags.welfare_schedule_detail.lock() {
-        *detail = Some(match accounts.first() {
-            Some(account) => crate::welfare::welfare_schedule_detail(&account.env),
-            None => "登录后自动检查签到与福利任务".to_string(),
+    if let Ok(mut shown) = flags.welfare_schedule_detail.lock() {
+        *shown = Some(match (detail, accounts.is_empty()) {
+            (Some(detail), _) => detail,
+            (None, false) => "每 30 分钟读取乐道福利任务".to_string(),
+            (None, true) => "登录后自动检查签到与福利任务".to_string(),
         });
     }
     let last = |account: &JobAccount| last_runs.get(&account.id).copied();

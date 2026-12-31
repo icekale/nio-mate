@@ -31,7 +31,10 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/moat/1100461/api/1/vehicle/tele/achievement"
         | "/moat/1100461/api/1/vehicle/tele/achievement/detail"
         | "/moat/1100461/api/2/rvs/vehicle/smart_driving_mileage/query_statistic"
-        | "/moat/1100461/api/2/rvs/vehicle/smart_driving_mileage/query_last_range" => GET,
+        | "/moat/1100461/api/2/rvs/vehicle/smart_driving_mileage/query_last_range"
+        // ONVO's benefit tasks. The same service also accepts tasks and claims rewards.
+        | "/onvo/moat/2001251/n/a/csd-task/v2/in_progress/page"
+        | "/onvo/moat/2001251/n/a/csd-task/v2/finished/page" => GET,
         "/moat/10086/c/award_cn/checkin" => GET_POST,
         "/moat/10086/c/award_cn/reparation"
         | "/moat/10086/c/task_cn/award/receive"
@@ -285,6 +288,21 @@ mod tests {
         for path in ["car-1/command/lock_doors", "a/b/alarm_for_app"] {
             let url = Url::parse(&format!("https://icar.nio.com/api/1/vehicle/{path}")).unwrap();
             assert_eq!(allowed_route(&url, "GET"), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn onvo_benefit_tasks_can_be_read_but_not_claimed() {
+        let route = |path: &str, method: &str| {
+            let url = format!("{GATEWAY_ORIGIN}/onvo/moat/2001251/n/a/csd-task/v2/{path}");
+            allowed_route(&Url::parse(&url).unwrap(), method)
+        };
+        for list in ["in_progress/page", "finished/page"] {
+            assert_eq!(route(list, "GET"), Some(RouteKind::Gateway), "{list}");
+            assert_eq!(route(list, "POST"), None, "{list}");
+        }
+        for act in ["task/draw", "award/receive"] {
+            assert_eq!(route(act, "POST"), None, "{act}");
         }
     }
 

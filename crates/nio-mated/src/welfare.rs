@@ -3,7 +3,7 @@
 //! `scripts/nio-mystery-box.ts` and `scripts/nio-activity.ts`.
 
 use crate::checkin::{now_ms, read_json_file, write_json_atomic};
-use nio_auth::{SavedLogin, SessionMachine};
+use nio_auth::{Brand, SavedLogin, SessionMachine};
 use nio_fetch::{allowed_route, classify_session_response, HttpRequest, NioErrorKind, Transport};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -26,6 +26,8 @@ pub const GATEWAY_ORIGIN: &str = "https://gateway-front-external.nio.com";
 pub const WELFARE_COLLECTION_ID: &str = "1843940587332317185";
 pub const WELFARE_BUSINESS_TYPE: &str = "5";
 pub const WELFARE_CENTER_RESOURCE_ID: &str = "5";
+const TASK_GATEWAY: &str = "/moat/10086";
+const ONVO_TASK_GATEWAY: &str = "/onvo/moat/2001251";
 const MYSTERY_GATEWAY: &str = "/moat/2001244";
 const GROUP_GATEWAY: &str = "/moat/2001248";
 const MYSTERY_BOX_STATUS_ACTIVE: i64 = 1;
@@ -67,6 +69,8 @@ pub struct WelfareTask {
     pub award_type: Option<String>,
     pub award_id: Option<String>,
     pub record_status: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -194,6 +198,9 @@ pub struct WelfareSnapshot {
     pub boxes: Vec<WelfareBox>,
     pub center: WelfareCenter,
     pub auto: WelfareAutoState,
+    /// Tasks that are over. Only read for ONVO.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub finished: Vec<WelfareTask>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -544,6 +551,7 @@ pub fn parse_welfare_task(raw: Option<&Value>) -> Option<WelfareTask> {
         award_type,
         award_id,
         record_status,
+        finished_at: timestamp(g("check_time")),
     })
 }
 
@@ -818,7 +826,7 @@ pub fn normalize_auto_state(value: Option<&Value>) -> WelfareAutoState {
     serde_json::from_value(normalize_auto_value(value)).unwrap_or_default()
 }
 
-fn response_items(value: Option<&Value>) -> &[Value] {
+pub(crate) fn response_items(value: Option<&Value>) -> &[Value] {
     if let Some(items) = value.and_then(Value::as_array) {
         return items;
     }
@@ -977,25 +985,46 @@ pub fn build_welfare_snapshot_from_responses(
         boxes: boxes_by_plan.into_iter().map(|(_, b)| b).collect(),
         center,
         auto: WelfareAutoState::default(),
+        finished: Vec::new(),
     }
 }
 
 // ---------------------------------------------------------------- file persistence
 
+/// One person has the same directory with every brand, but each brand has tasks of its own.
+fn snapshot_file(brand: Brand) -> &'static str {
+    match brand {
+        Brand::Onvo => "welfare-onvo.json",
+        _ => "welfare.json",
+    }
+}
+
 pub fn write_welfare_snapshot(
     account_dir: &Path,
     snapshot: &WelfareSnapshot,
 ) -> Result<(), String> {
+    write_welfare_snapshot_of(account_dir, Brand::Nio, snapshot)
+}
+
+pub(crate) fn write_welfare_snapshot_of(
+    account_dir: &Path,
+    brand: Brand,
+    snapshot: &WelfareSnapshot,
+) -> Result<(), String> {
     let value = serde_json::to_value(snapshot).map_err(|e| e.to_string())?;
     write_json_atomic(
-        &account_dir.join("welfare.json"),
+        &account_dir.join(snapshot_file(brand)),
         &json!({ "snapshot": value }),
     )
 }
 
 /// Mirrors `readWelfareSnapshot` in `scripts/fetch-welfare.ts` (accepts `{snapshot}` or bare snapshot).
 pub fn read_welfare_snapshot_value(account_dir: &Path) -> Option<Value> {
-    let value = read_json_file(&account_dir.join("welfare.json"))?;
+    read_welfare_snapshot_of(account_dir, Brand::Nio)
+}
+
+pub(crate) fn read_welfare_snapshot_of(account_dir: &Path, brand: Brand) -> Option<Value> {
+    let value = read_json_file(&account_dir.join(snapshot_file(brand)))?;
     let raw = match &value {
         Value::Object(map) if map.contains_key("snapshot") => {
             map.get("snapshot").unwrap_or(&Value::Null)
@@ -1031,7 +1060,7 @@ pub fn read_welfare_snapshot_value(account_dir: &Path) -> Option<Value> {
     };
     let center = serde_json::to_value(normalize_welfare_center(object.get("center"))).ok()?;
     let auto = normalize_auto_value(object.get("auto"));
-    Some(json!({
+    let mut snapshot = json!({
         "ok": ok,
         "at": at,
         "error": error,
@@ -1042,7 +1071,11 @@ pub fn read_welfare_snapshot_value(account_dir: &Path) -> Option<Value> {
         "boxes": list("boxes"),
         "center": center,
         "auto": auto,
-    }))
+    });
+    if brand == Brand::Onvo {
+        snapshot["finished"] = list("finished");
+    }
+    Some(snapshot)
 }
 
 pub fn read_welfare_snapshot_typed(account_dir: &Path) -> Option<WelfareSnapshot> {
@@ -1097,6 +1130,11 @@ impl WelfareJob {
 
     pub fn active_session(&self) -> bool {
         self.profile.is_some()
+    }
+
+    pub(crate) fn brand(&self) -> Brand {
+        let login = self.login.as_ref();
+        login.map(|login| login.brand).unwrap_or_default()
     }
 
     fn sleep(&self) -> SleepFn {
@@ -1257,7 +1295,7 @@ pub(crate) async fn send_welfare_request<T: Transport>(
 
 // ---------------------------------------------------------------- gateway requests
 
-async fn request_welfare<T: Transport>(
+pub(crate) async fn request_welfare<T: Transport>(
     transport: &T,
     job: &WelfareJob,
     path: &str,
@@ -1266,7 +1304,11 @@ async fn request_welfare<T: Transport>(
     content_type: Option<&str>,
     gateway_params: bool,
 ) -> Result<Value, String> {
-    let mut url = Url::parse(&format!("{}/moat/10086{}", gateway_origin(&job.env), path))
+    let gateway = match job.brand() {
+        Brand::Onvo => ONVO_TASK_GATEWAY,
+        _ => TASK_GATEWAY,
+    };
+    let mut url = Url::parse(&format!("{}{gateway}{path}", gateway_origin(&job.env)))
         .map_err(|e| e.to_string())?;
     if method == "POST" && gateway_params {
         url.query_pairs_mut()
@@ -3379,7 +3421,10 @@ pub async fn run_welfare_once_with<T: Transport>(job: &WelfareJob, transport: &T
     let (tx, rx) = tokio::sync::watch::channel(None);
     *guard = Some(rx);
     drop(guard);
-    let result = perform_welfare(transport, job).await;
+    let result = match job.brand() {
+        Brand::Onvo => crate::onvo_welfare::check(transport, job).await,
+        _ => perform_welfare(transport, job).await,
+    };
     let _ = tx.send(Some(result.clone()));
     let mut guard = flight_slot().lock().await;
     *guard = None;
@@ -3393,6 +3438,14 @@ pub async fn run_welfare_once(job: WelfareJob) -> FlightResult {
     }
 }
 
+/// What the scheduler calls an account. One person has the same profile with every brand.
+pub(crate) fn run_id(brand: Brand, profile: &str) -> String {
+    match brand {
+        Brand::Onvo => format!("onvo:{profile}"),
+        _ => profile.to_string(),
+    }
+}
+
 /// Trigger the Rust welfare poller: with an active scheduler queue a wake-up and await the
 /// outcome; otherwise (tests / no scheduler) run inline.
 pub async fn trigger_welfare(job: WelfareJob) -> FlightResult {
@@ -3402,7 +3455,7 @@ pub async fn trigger_welfare(job: WelfareJob) -> FlightResult {
         if let Ok(mut pending) = flags.welfare_pending.lock() {
             pending.push_back(crate::workspace::PendingWelfare {
                 seq,
-                account: job.profile.clone(),
+                account: job.profile.as_ref().map(|id| run_id(job.brand(), id)),
             });
         }
         flags.welfare.store(true, Ordering::SeqCst);
@@ -3414,7 +3467,8 @@ pub async fn trigger_welfare(job: WelfareJob) -> FlightResult {
                 if let Some(message) = error {
                     return Err(message);
                 }
-                return read_welfare_snapshot_typed(&job.account_dir)
+                return read_welfare_snapshot_of(&job.account_dir, job.brand())
+                    .and_then(|value| serde_json::from_value(value).ok())
                     .ok_or_else(|| "福利检查失败".to_string());
             }
             if tokio::time::Instant::now() >= deadline {
