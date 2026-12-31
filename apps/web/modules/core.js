@@ -95,6 +95,15 @@ export function make(tag, props = {}, ...children) {
   return node;
 }
 
+export function svgEl(tag, attrs = {}, ...children) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === null || value === undefined || value === false) continue;
+    node.setAttribute(key, String(value));
+  }
+  return appendChildren(node, children);
+}
+
 export function pageHeader(title, subtitle, { onRefresh, actions = [], headingTag = 'h1' } = {}) {
   const tools = make('div', { class: 'page-tools' });
   if (onRefresh) {
@@ -338,6 +347,82 @@ export function resolveRoute(rawHash) {
   }
 }
 
+/* ---------- 地名 ---------- */
+
+const REGION = /^(?:中国)?(北京市|天津市|上海市|重庆市|内蒙古自治区|广西壮族自治区|西藏自治区|宁夏回族自治区|新疆维吾尔自治区|香港特别行政区|澳门特别行政区|[\u4e00-\u9fa5]{2,3}省)([\u4e00-\u9fa5]{2,8}?(?:市|自治州|地区|盟))?/;
+
+/** 从完整地址里取城市；换电站的“某某方向高速服务区”这类名称没有行政区，不猜 */
+export function cityOf(address) {
+  const match = address?.trim().match(REGION);
+  if (!match) return null;
+  const [, province, city] = match;
+  if (/市$|特别行政区$/.test(province)) return { province, city: province };
+  return city ? { province, city } : null;
+}
+
+/** 不归任何市管的县，蔚来写成“海南省海南省直辖县琼中黎族苗族自治县” */
+const DIRECT = /^([\u4e00-\u9fa5]{2,3}省)\1?省?直辖县(?:级行政区划)?/;
+const DISTRICT = /^(?:[\u4e00-\u9fa5]{1,4}?[县区市旗]|[\u4e00-\u9fa5]{1,14}?自治[县旗])/;
+/** 东莞等市不设区，后面直接是地点名 */
+const NOT_DISTRICT = /(?:[小园社校景务厂院]区|[超夜]市)$/;
+const PEOPLES = /(?:(?:土家|布依|哈尼|傈僳|景颇|朝鲜|蒙古|仡佬|仫佬|毛南|撒拉|保安|东乡|裕固|达斡尔|鄂温克|拉祜|纳西|普米|独龙|布朗|塔吉克|锡伯|各|[壮回藏苗彝侗瑶白傣黎羌满畲土水佤怒])族|蒙古|哈萨克|柯尔克孜)+(?=自治[州县旗]$)/;
+
+/** “宁波市”叫“宁波”，“琼中黎族苗族自治县”叫“琼中”；“雄县”去掉后只剩一个字，不去 */
+function shortName(name) {
+  const short = name.replace(PEOPLES, '').replace(/(?:特别行政区|(?:壮族|回族|维吾尔)?自治区|自治[州县旗]|地区|[省市盟县区旗])$/, '');
+  return short.length > 1 ? short : name;
+}
+
+/** 把“省、市、区县、地点”连着写的地址拆开。行政区都是短名；`spot` 是行政区后面的地点名 */
+export function regionOf(address) {
+  const text = address?.trim().replace(/^中国/, '') ?? '';
+  const match = text.match(REGION);
+  if (!match) return null;
+  const [, province, found] = match;
+  const direct = text.match(DIRECT)?.[0];
+  const own = /市$|特别行政区$/.test(province);
+  const city = direct ? null : own ? province : found ?? null;
+  const rest = text.slice(direct?.length ?? (own ? province.length : match[0].length));
+  const first = rest.match(DISTRICT)?.[0];
+  const district = first && !NOT_DISTRICT.test(first) ? first : null;
+  return { province: shortName(province), city: city && shortName(city), district: district && shortName(district), spot: rest.slice(district?.length ?? 0) };
+}
+
+/**
+ * 一次行程起点和终点的短名，两端都没有名称时为 null。围栏名称优先，其次是查询到的地名。
+ * 不写省市区；两端不在一个城市，或不知道另一端在哪里时带上城市。
+ */
+export function driveEnds(drive) {
+  const ends = ['start', 'end'].map(side => ({ place: drive[side + 'Place'] || '', address: drive[side + 'Address'] || '' }));
+  if (!ends.some(({ place, address }) => place || address)) return null;
+  const cities = ends.map(({ place, address }) => { const region = regionOf(address) ?? regionOf(place); return region && (region.city ?? region.province); });
+  return ends.map(({ place, address }, i) => {
+    const name = place || address;
+    const region = regionOf(name);
+    if (!region) return name || '其他地点';
+    const spot = region.spot || region.district || region.city || name;
+    return cities[0] === cities[1] || spot === cities[i] ? spot : cities[i] + ' · ' + spot;
+  });
+}
+
+/* ---------- 日期 ---------- */
+
+const dayAt = day => Date.parse(day + 'T00:00:00Z');
+const shiftDay = (day, by) => new Date(dayAt(day) + by * 86_400_000).toISOString().slice(0, 10);
+
+/** 快捷选项对应的日期，`day` 是今天（2026-12-31）；近 7 天包括今天。没有这个选项时不限 */
+export function recentDates(range, day) {
+  if (range === 'year') return { from: day.slice(0, 4) + '-01-01', to: '' };
+  return { from: Number(range) > 0 ? shiftDay(day, 1 - Number(range)) : '', to: '' };
+}
+
+/** “12 月 31 日 周四”，不是今年的带上年份；`today` 为空时不写今天、昨天 */
+export function dayTitle(day, today, thisYear = today.slice(0, 4)) {
+  const [year, month, date] = day.split('-').map(Number);
+  const near = !today ? '' : day === today ? '今天 · ' : day === shiftDay(today, -1) ? '昨天 · ' : '';
+  return near + (String(year) === thisYear ? '' : year + ' 年 ') + month + ' 月 ' + date + ' 日 周' + '日一二三四五六'[new Date(dayAt(day)).getUTCDay()];
+}
+
 /* ---------- 行程分析 ---------- */
 
 const RAD = Math.PI / 180;
@@ -557,14 +642,76 @@ const assistKind = state => ASSIST_KINDS[state === 0 ? 0 : state >= 3 ? state - 
 /** 路上有没有用过辅助驾驶 */
 export const usedAssist = positions => positions.some(position => position.assist > 0);
 
+/** 合并过的行程，中途停着的时间不算行驶；停车前后的点可能还带着车速，所以按距离判断 */
+function stoodBetween(from, to) {
+  const minutes = (to.sampledAt - from.sampledAt) / 60_000;
+  return minutes >= 30 && distanceKm(from.lat, from.lng, to.lat, to.lng) / minutes * 60 < 10;
+}
+
+/**
+ * 曲线的横轴：中途停着的时间不占位置。`stretches` 是每一段开车的起止时间，`at` 把时间换成 0 到 1 的位置，`time` 反过来。
+ */
+export function driveAxis(positions, startAt, endAt) {
+  const stretches = [{ from: Math.min(startAt, positions[0].sampledAt), to: 0 }];
+  positions.slice(1).forEach((to, i) => {
+    if (!stoodBetween(positions[i], to)) return;
+    stretches[stretches.length - 1].to = positions[i].sampledAt;
+    stretches.push({ from: to.sampledAt, to: 0 });
+  });
+  stretches[stretches.length - 1].to = Math.max(endAt, positions[positions.length - 1].sampledAt);
+  const total = stretches.reduce((sum, { from, to }) => sum + to - from, 0) || 1;
+  return {
+    stretches,
+    at(time) {
+      let before = 0;
+      for (const { from, to } of stretches) {
+        if (time <= to) return (before + Math.max(0, time - from)) / total;
+        before += to - from;
+      }
+      return 1;
+    },
+    time(at) {
+      let left = Math.max(0, at) * total;
+      for (const { from, to } of stretches) {
+        if (left <= to - from) return from + left;
+        left -= to - from;
+      }
+      return stretches[stretches.length - 1].to;
+    },
+  };
+}
+
+/** 时间离 `time` 最近的是第几个；`list` 按时间排好 */
+export function nearestIndex(list, time) {
+  let [low, high] = [0, list.length - 1];
+  while (high - low > 1) {
+    const middle = (low + high) >> 1;
+    if (list[middle].sampledAt <= time) low = middle;
+    else high = middle;
+  }
+  return high > low && list[high].sampledAt - time < time - list[low].sampledAt ? high : low;
+}
+
+/** 纵轴的刻度：两到三格整齐的数值，最低和最高的读数都在里面，留空最少的一种 */
+export function axisTicks(low, high) {
+  const unit = 10 ** Math.floor(Math.log10((high - low) / 3 || 1));
+  let best = null;
+  for (const times of [1, 2, 2.5, 3, 4, 5, 6, 10, 20]) {
+    const step = times * unit;
+    const from = Math.floor(low / step + 1e-9);
+    const count = Math.max(2, Math.ceil(high / step - 1e-9) - from);
+    if (count <= 3 && (!best || count * step < best.count * best.step + 1e-9)) best = { step, from, count };
+  }
+  return Array.from({ length: best.count + 1 }, (_, i) => Number(((best.from + i) * best.step).toFixed(6)));
+}
+
 /** 一次行程里各速度区间占多少时间，慢的在前；没有出现的区间不列出 */
 export function speedShares(positions) {
   const bands = SPEED_BANDS.map(([limit, color, label]) => ({ limit, color, label, minutes: 0 }));
   positions.slice(1).forEach((to, i) => {
     const minutes = (to.sampledAt - positions[i].sampledAt) / 60_000;
     if (!(minutes > 0)) return;
-    // 合并过的行程，中途停着的时间不算行驶；停车前后的点可能还带着车速，所以按距离判断
-    if (minutes >= 30 && distanceKm(positions[i].lat, positions[i].lng, to.lat, to.lng) / minutes * 60 < 10) return;
+    if (stoodBetween(positions[i], to)) return;
     const speed = speedBetween(positions[i], to);
     bands.find(band => speed < band.limit).minutes += minutes;
   });
@@ -599,28 +746,31 @@ export function tilesFor(originX, originY, width, height, zoom) {
 /** 地面上的若干米在这个缩放级别是多少像素 */
 export const metersToPixels = (meters, lat, zoom) => meters / (40_075_017 * Math.cos(lat * RAD)) * 256 * 2 ** zoom;
 
-/**
- * 把轨迹放到地图上：选能放下整条路线的最大缩放级别，返回底图瓦片、每段的颜色和图例。`by` 为 assist 时按辅助驾驶上色，否则按车速。
- */
-export function routeMap(positions, width, height, by = 'speed', pad = 34) {
-  const world = positions.map(({ lat, lng }) => toWorld(lat, lng));
+/** 放得下整条路线的位置和最大缩放级别；`world` 是 `toWorld` 的结果，`pad` 是四周留的空 */
+export function fitView(world, width, height, pad = 34) {
   const [xs, ys] = [world.map(p => p.x), world.map(p => p.y)];
   const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   let zoom = 17;
   while (zoom > 3 && ((right - left) * 256 * 2 ** zoom > width - pad * 2 || (bottom - top) * 256 * 2 ** zoom > height - pad * 2)) zoom -= 1;
-  const size = 256 * 2 ** zoom;
-  const [originX, originY] = [(left + right) / 2 * size - width / 2, (top + bottom) / 2 * size - height / 2];
-  const points = world.map(p => ({ x: p.x * size - originX, y: p.y * size - originY }));
-  const tiles = tilesFor(originX, originY, width, height, zoom);
-  const bands = SPEED_BANDS.map(([limit, color, label]) => ({ limit, color, label }));
+  return { x: (left + right) / 2, y: (top + bottom) / 2, zoom };
+}
+
+/**
+ * 路线怎么上色：颜色相同的连续几段合成一条，`from`、`to` 是轨迹点的序号；图例只列出现过的。`by` 为 assist 时按辅助驾驶，否则按车速。
+ */
+export function routeColors(positions, by = 'speed') {
+  const kinds = by === 'assist' ? ASSIST_KINDS : SPEED_BANDS.map(([limit, color, label]) => ({ limit, color, label }));
   const used = new Set();
-  const segments = positions.slice(1).map((to, i) => {
+  const runs = [];
+  positions.slice(1).forEach((to, i) => {
     const speed = speedBetween(positions[i], to);
-    const band = by === 'assist' ? assistKind(to.assist ?? 0) : bands.find(({ limit }) => speed < limit);
-    used.add(band);
-    return { from: points[i], to: points[i + 1], color: band.color };
+    const kind = by === 'assist' ? assistKind(to.assist ?? 0) : kinds.find(({ limit }) => speed < limit);
+    used.add(kind);
+    const last = runs[runs.length - 1];
+    if (last?.color === kind.color) last.to = i + 1;
+    else runs.push({ color: kind.color, from: i, to: i + 1 });
   });
-  return { tiles, points, segments, legend: (by === 'assist' ? ASSIST_KINDS : bands).filter(band => used.has(band)).map(({ color, label }) => ({ color, label })) };
+  return { runs, legend: kinds.filter(kind => used.has(kind)).map(({ color, label }) => ({ color, label })) };
 }
 
 /* ---------- 蔚来测得的行程电耗 ---------- */
