@@ -112,7 +112,7 @@ fn a_reading_becomes_the_documented_state() {
         "lv_batt_status": {"lv_batt_soc_fr": 90, "lv_batt_soc_re": 97},
         "connection_status": {"connected": true, "cdc_connected": false},
         "fota_status": {
-            "fota_status": 4, "current_version": "2.4.0", "last_version": "2.3.5", "flash_progress": 570,
+            "fota_status": 4, "current_version": "2.5.0", "last_version": "2.4.0", "flash_progress": 570,
         },
     }}});
     let fetch = json!({"ok": true, "at": 1_780_300_050_000_i64, "error": null});

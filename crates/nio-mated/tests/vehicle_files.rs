@@ -340,6 +340,75 @@ fn installing_software_is_not_a_swap_and_the_ones_recorded_as_one_go() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn a_new_version_counts_from_its_installation_also_in_older_records() {
+    let (root, db) = temp_db();
+    let store = Store::open_data_dir(&db).unwrap();
+    let dir = root.join("car");
+    let minute = |minute: i64| T0 + minute * 60_000;
+    let read = |at: i64, step: i64, current: &str, last: &str| {
+        let payload = json!({"result_code": "success", "data": {"vehicle_id": "v1", "status": {
+            "vehicle_id": "v1",
+            "soc_status": {"soc": 60, "remaining_range": 400, "sample_time": minute(at)},
+            "exterior_status": {"mileage": 1000 + at, "vehicle_state": 2},
+            "fota_status": {
+                "fota_status": step, "current_version": current, "last_version": last,
+                "download_percent": 42, "flash_progress": 570,
+            }
+        }}});
+        persist_vehicle(&store, &dir, "p1", "v1", &payload, "status", minute(at)).unwrap();
+    };
+    let history = || store.software_history("p1", "v1").unwrap();
+    let versions = || -> Vec<(String, i64)> {
+        let updates = history().updates.into_iter();
+        updates
+            .map(|entry| (entry.update.version, (entry.update.start_at - T0) / 60_000))
+            .collect()
+    };
+    let coming = || {
+        history()
+            .coming
+            .map(|next| (next.version, next.step, next.percent))
+    };
+    let installed = [("x*4.0.0".to_string(), 220), ("x*3.5.5".to_string(), 0)];
+    let new = |step, percent| Some(("x*4.0.0".to_string(), Some(step), percent));
+
+    read(0, 0, "x*3.5.5", "x*3.5.0");
+    assert_eq!(coming(), None);
+    read(10, 6, "x*4.0.0", "x*3.5.5");
+    assert_eq!(coming(), new(6, None));
+    read(20, 7, "x*4.0.0", "x*3.5.5");
+    assert_eq!(coming(), new(7, Some(42.0)));
+    read(100, 3, "x*4.0.0", "x*3.5.5");
+    read(200, 4, "x*4.0.0", "x*3.5.5");
+    assert_eq!(coming(), new(4, Some(57.0)));
+    assert_eq!(versions(), installed[1..]);
+    // The owner can already write down what is new.
+    let note = nio_store::releases::ReleaseNote {
+        text: "新功能".into(),
+        link: String::new(),
+    };
+    store
+        .save_release_note("p1", "v1", "x*4.0.0", note, 1)
+        .unwrap();
+    read(220, 0, "x*4.0.0", "x*3.5.5");
+    assert_eq!((versions(), coming()), (installed.to_vec(), None));
+
+    // What an earlier version of the app left behind. One of the snapshots was thinned out since.
+    let conn = store.connection();
+    let sql = "UPDATE positions SET software_version = 'x*4.0.0' WHERE sampled_at >= ?1";
+    conn.execute(sql, [minute(10)]).unwrap();
+    let sql = "DELETE FROM vehicle_snapshots WHERE sampled_at = ?1";
+    conn.execute(sql, [minute(20)]).unwrap();
+    store.rebuild_all_derived().unwrap();
+    assert_eq!(versions()[0], ("x*4.0.0".to_string(), 10));
+    assert_eq!(store.correct_install_times().unwrap(), 4);
+    store.rebuild_all_derived().unwrap();
+    assert_eq!(versions(), installed);
+    assert_eq!(store.correct_install_times().unwrap(), 0);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[tokio::test]
 async fn the_order_page_shows_what_a_benefit_covered() {
     let (root, db) = temp_db();

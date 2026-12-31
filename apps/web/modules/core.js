@@ -834,6 +834,12 @@ const AROUND_MS = 30 * DAY_MS;
 const MIN_TRIPS = 8;
 const MIN_TRIPS_KM = 150;
 
+/** 还没装好的新版本走到哪一步，步骤与 nio-core 的 UPDATE_STEPS 相同；`done` 是这一步的百分比。没有在升级时为空 */
+export function updateStep(step, done) {
+  const name = { 3: '等待安装', 4: '正在安装', 6: '准备下载', 7: '正在下载' }[step] ?? '';
+  return name && Number.isFinite(done) ? name + ' ' + Math.max(0, Math.min(100, Math.round(done))) + '%' : name;
+}
+
 function tripsSummary(trips) {
   const km = trips.reduce((sum, trip) => sum + trip.distanceKm, 0);
   return { trips: trips.length, km, per100: km ? trips.reduce((sum, trip) => sum + trip.kwh, 0) / km * 100 : 0 };

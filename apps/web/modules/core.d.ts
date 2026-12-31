@@ -146,6 +146,7 @@ export interface UpdateChange {
 }
 export function speedBands(trips: TripEnergy[], since?: number): SpeedBand[];
 export function updateChanges(energies: TripEnergies, now?: number): UpdateChange[];
+export function updateStep(step: number | null | undefined, done?: number | null): string;
 export function driveInsights(drive: DriveLike, drives: DriveLike[]): Array<{ label: string; tone: string; text: string }>;
 export function socText(value: number | null | undefined): string;
 export function chargeEnd(charging: boolean, minutes: number | null | undefined, sampledAt: number | null | undefined): string;

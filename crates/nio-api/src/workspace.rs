@@ -629,7 +629,10 @@ impl StoreWorkspace {
                     }
                     json_response(
                         200,
-                        json!({"ok": true, "updates": history.updates, "earlier": history.earlier}),
+                        json!({
+                            "ok": true, "coming": history.coming,
+                            "updates": history.updates, "earlier": history.earlier,
+                        }),
                     )
                 }
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
