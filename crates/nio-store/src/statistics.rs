@@ -238,9 +238,9 @@ impl Store {
         }
 
         // Read once for the charges, the distances, the energy and the habits.
-        let trips = self.trips_and_refills(profile, vehicle_id, false)?;
+        let history = self.trips_and_refills(profile, vehicle_id, false)?;
         let mut earlier_bills = Vec::new();
-        for charge in self.charges_between(profile, vehicle_id, &trips)? {
+        for charge in self.charges_between(profile, vehicle_id, &history)? {
             let day = local_day_key(charge.start_at, SHANGHAI_OFFSET_MS);
             let kwh = charge.energy_kwh.unwrap_or(0.0);
             let cost = charge.cost.unwrap_or(0.0);
@@ -283,8 +283,8 @@ impl Store {
             add(row.get(0)?, row.get(1)?, row.get(2)?, kwh);
         }
         let earlier = self.earlier_ids(profile, vehicle_id)?;
-        for trip in trips
-            .0
+        for trip in history
+            .trips
             .iter()
             .rev()
             .filter(|trip| earlier.contains(&trip.id))
@@ -329,7 +329,7 @@ impl Store {
                 }
             }
         }
-        for (day, used) in self.days_used_on(profile, vehicle_id, &trips)? {
+        for (day, used) in self.days_used_on(profile, vehicle_id, &history)? {
             let entry = months.entry(day[..7].to_string()).or_default();
             (entry.used_kwh, entry.used_km) = (entry.used_kwh + used.kwh, entry.used_km + used.km);
             let entry = days.entry(day).or_default();
@@ -340,7 +340,11 @@ impl Store {
         }
 
         let mut habits: BTreeMap<String, ([i64; 3], f64)> = BTreeMap::new();
-        for (trip, often) in trips.0.iter().filter_map(|trip| Some((trip, trip.habits?))) {
+        for (trip, often) in history
+            .trips
+            .iter()
+            .filter_map(|trip| Some((trip, trip.habits?)))
+        {
             let day = local_day_key(trip.start_at, SHANGHAI_OFFSET_MS);
             let (sum, km) = habits.entry(day).or_default();
             sum.iter_mut()

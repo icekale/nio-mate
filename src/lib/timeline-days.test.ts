@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildTimeline, type DriveRecord, type VehicleStateRecord } from "./timeline";
+import { buildTimeline, type DriveRecord, type EnergySessionRecord, type VehicleStateRecord } from "./timeline";
 import { dayCurve, dayPlaces, dayRows, itemsByDay, itemsWithin, placeOf, totalsOf } from "./timeline-days";
 
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
@@ -30,6 +30,18 @@ test("停着时电量变多，零点的电量不估算；停车和行程的读�
   const charged = buildTimeline([drive("a", at(20, 8), at(20, 9), 80, 30), drive("b", at(21, 8), at(21, 9), 90, 86)], [], [stay("p", at(20, 9), at(21, 8), 30, 88)]);
   const [next, first] = dayRows(charged, { first: "2026-12-20", last: "2026-12-21" }, at(21, 9));
   assert.deepEqual([first, next].map(row => dayCurve(row).map(point => point.soc)), [[80, 30], [90, 86]]);
+});
+
+test("开到换电站前就下了单，曲线上的新电池读数从换好开走时开始", () => {
+  const drives = [drive("a", at(20, 8), at(20, 9, 2), 28, 12), drive("b", at(20, 9, 7), at(20, 10), 90, 80)];
+  const swap = { id: "s", kind: "swap", source: "swap_order", energySource: "trips", startAt: at(20, 9), endAt: null,
+    startSoc: 12, endSoc: 90, energyKwh: 58.6 } as EnergySessionRecord;
+  const [row] = dayRows(buildTimeline(drives, [swap], []), { first: "2026-12-20", last: "2026-12-20" }, at(20, 11));
+  assert.deepEqual(dayCurve(row).map(point => point.soc), [28, 12, 12, 90, 80]);
+  assert.equal(row.stretches.find(({ item }) => item.kind === "swap")?.item.endSoc, 90);
+  const finished = { ...swap, endAt: at(20, 9, 6) };
+  const [known] = dayRows(buildTimeline([], [finished], []), { first: row.first, last: row.last });
+  assert.deepEqual(dayCurve(known).map(point => [point.at, point.soc]), [[swap.startAt, 12], [finished.endAt, 90]]);
 });
 
 test("一天去过的地方连成一句，中间的地点不重复", () => {

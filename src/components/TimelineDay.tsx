@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { lookingBack } from "../../apps/web/access.js";
+import { energySourceLabel } from "../../apps/web/modules/core.js";
 import { dayLabel, fmtClock, localDayKey } from "../lib/date-utils";
 import {
   fmtDurationFromMin, fmtMoney, fmtNumber, fmtSocChange, isEstimated, kindLabel, minutesBetween, parkedLoss, parkedLossPerDay,
@@ -72,7 +73,9 @@ function detailRows(item: TimelineItem): Array<[string, string]> {
   }
   if (item.session) {
     const session = item.session;
-    rows.push(["电量", fmtNumber(session.energyKwh, 2, " kWh")]);
+    rows.push(["电量", session.energyKwh == null ? "未知" : fmtNumber(session.energyKwh, 2, " kWh")]);
+    const basis = item.kind === "swap" && energySourceLabel(session);
+    if (basis) rows.push(["电量依据", basis]);
     rows.push(["SOC / 续航", `${fmtSocChange(session.startSoc, session.endSoc)} · ${fmtNumber(session.startRangeKm, 0, " km")} → ${fmtNumber(session.endRangeKm, 0, " km")}`]);
     rows.push(["最大功率", session.maxPowerW != null ? fmtNumber(session.maxPowerW / 1000, 1, " kW") : "—"]);
     rows.push(["费用", fmtMoney(session.cost, session.currency || "CNY")]);
@@ -98,7 +101,10 @@ function itemSummary(item: TimelineItem): { subtitle: string; metrics: string[] 
   }
   if (item.session) {
     const metrics: string[] = [];
-    if (item.energyKwh != null) metrics.push(fmtNumber(item.energyKwh, 1, " kWh"));
+    if (item.energyKwh != null) {
+      const basis = item.kind === "swap" && energySourceLabel(item.session);
+      metrics.push(fmtNumber(item.energyKwh, 1, " kWh") + (basis ? `（${basis}）` : ""));
+    } else if (item.kind === "swap") metrics.push("电量未知");
     if (item.startSoc != null || item.endSoc != null) metrics.push(`SOC ${fmtSocChange(item.startSoc, item.endSoc)}`);
     if (item.maxPowerW != null) metrics.push(fmtNumber(item.maxPowerW / 1000, 1, " kW"));
     if (item.cost != null) metrics.push(fmtMoney(item.cost, item.currency));

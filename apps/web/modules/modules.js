@@ -7,6 +7,7 @@ import {
   createApi,
   driveInsights,
   drivenKm,
+  energySourceLabel,
   fromWorld,
   metersToPixels,
   routeMap,
@@ -232,7 +233,6 @@ function formatShanghaiInput(ms) {
 const KIND_LABEL = { charge: '充电', swap: '换电' };
 const COST_SOURCE_LABEL = { manual: '手动', order: '订单', geofence: '围栏', none: '未计算' };
 const SESSION_SOURCE_LABEL = { positions: '遥测位置', swap_order: '换电订单', merged: '合并记录', trips: '蔚来的行程记录' };
-const ENERGY_SOURCE_LABEL = { soc_delta: 'SOC 差值估算', none: '无可用电量' };
 const CONFIDENCE_LABEL = { high: '高置信度', medium: '中置信度', low: '低置信度' };
 const STATE_META = {
   parked: { label: '驻车', className: 'state-parked' },
@@ -840,7 +840,7 @@ async function renderEnergyPage(ctx, info, reset) {
   } } });
 
   const page = make('div', { class: 'page' },
-    pageHeader('能源', '统一管理充电与换电记录、费用和月度统计。', { onRefresh: requestRefresh, actions: [exportBtn] }),
+    pageHeader('能源', '均价只计电量和费用都已知的充电和换电，免费换电按 0 元计。', { onRefresh: requestRefresh, actions: [exportBtn] }),
     alertEl,
     noticeEl,
     summaryEl,
@@ -848,7 +848,7 @@ async function renderEnergyPage(ctx, info, reset) {
       make('div', { class: 'panel-head' },
         make('div', {},
           make('h2', { id: 'energy-sessions-heading', text: '补能记录' }),
-          make('p', { class: 'panel-sub', text: '充电和换电均为独立类型；换电不会并入充电记录。用权益或优惠抵扣的换电显示原价，总费用只算实付。' }))),
+          make('p', { class: 'panel-sub', text: '用权益或优惠抵扣的换电显示原价，总费用只算实付。' }))),
       filterForm,
       make('div', { class: 'energy-layout' },
         make('div', { class: 'energy-list-column' },
@@ -921,7 +921,10 @@ async function renderEnergyPage(ctx, info, reset) {
       + (session.endAt !== null && session.endAt !== undefined ? formatDateTime(session.endAt) : '—')
       + (session.durationMin !== null && session.durationMin !== undefined
         ? ' · ' + formatDurationMin(session.durationMin) : '');
-    const summaryLine = formatSocPair(session.startSoc, session.endSoc) + ' · ' + formatKwh(session.energyKwh);
+    const hasEnergy = finiteNumber(session.energyKwh) !== null;
+    const energy = session.kind === 'swap' && !hasEnergy ? '电量未知' : formatKwh(session.energyKwh);
+    const summaryLine = formatSocPair(session.startSoc, session.endSoc) + ' · ' + energy;
+    const energyLabel = session.energySource === 'soc_delta' ? '估算' : energySourceLabel(session);
     const full = swapPrice(session, session.cost);
     const side = make('span', { class: 'record-side' },
       make('strong', { class: 'record-cost', text: formatCost(full ? full.price : session.cost) }),
@@ -938,8 +941,7 @@ async function renderEnergyPage(ctx, info, reset) {
         make('span', { class: 'record-tags' },
           estimated ? [badge('推算', 'neutral'), finiteNumber(session.cost) === null ? null : costSourceBadge(session.costSource)] : [costSourceBadge(session.costSource),
             confidenceBadge(session.confidence),
-            session.energySource === 'soc_delta' && finiteNumber(session.energyKwh) !== null
-              ? badge('估算', 'neutral') : null])),
+            hasEnergy && energyLabel ? badge(energyLabel) : null])),
       side);
     button.addEventListener('click', () => {
       energyUi.selectedId = session.id;
@@ -1144,14 +1146,10 @@ async function renderEnergyPage(ctx, info, reset) {
       ['SOC 变化', formatSocPair(session.startSoc, session.endSoc)],
       ['续航变化', formatRangePair(session.startRangeKm, session.endRangeKm)],
       ['里程变化', formatMileagePair(session.startMileage, session.endMileage)],
-      ['电量', make('span', {}, formatKwh(session.energyKwh),
-        finiteNumber(session.energyKwh) === null
-          ? make('span', { class: 'inline-note', text: ' 未知' })
-          : (session.energySource === 'soc_delta'
-            ? make('span', { class: 'inline-note', text: ' 估算' }) : null))],
+      ['电量', finiteNumber(session.energyKwh) === null ? '未知' : formatKwh(session.energyKwh)],
       ['最大功率', formatPowerW(session.maxPowerW)],
       ['数据来源', SESSION_SOURCE_LABEL[session.source] || session.source || '—'],
-      ['电量依据', ENERGY_SOURCE_LABEL[session.energySource] || session.energySource || '—'],
+      ['电量依据', energySourceLabel(session) || null],
       ['站点', session.stationName || '—'],
       ['地址', session.address || '—'],
       ['坐标（WGS-84）', formatCoord(session.lat, session.lng)],

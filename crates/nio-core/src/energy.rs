@@ -40,6 +40,8 @@ impl EnergyKind {
 #[serde(rename_all = "snake_case")]
 pub enum EnergySource {
     SocDelta,
+    /// The difference in remaining kWh between both batteries. Only used when reading a swap.
+    Trips,
     None,
 }
 
@@ -47,6 +49,7 @@ impl EnergySource {
     pub fn as_str(self) -> &'static str {
         match self {
             EnergySource::SocDelta => "soc_delta",
+            EnergySource::Trips => "trips",
             EnergySource::None => "none",
         }
     }

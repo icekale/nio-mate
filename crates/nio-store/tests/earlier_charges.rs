@@ -139,7 +139,8 @@ fn a_gain_between_two_trips_is_a_charge_unless_a_swap_or_a_record_explains_it() 
 #[test]
 fn a_swap_is_where_the_battery_got_fuller_not_where_it_was_ordered() {
     const MINUTE: i64 = 60_000;
-    let shown = |name: &str, ordered: i64, trips: &[(i64, i64, f64, f64)]| {
+    let charge = |soc| Charge { soc, kwh: soc };
+    let swapped = |name: &str, ordered: i64, trips: &[(i64, i64, f64, f64)]| {
         let f = Fixture::new(name);
         let listed = trips.iter().map(|(start, end, ..)| ListedTrip {
             id: start.to_string(),
@@ -150,11 +151,12 @@ fn a_swap_is_where_the_battery_got_fuller_not_where_it_was_ordered() {
         let listed: Vec<_> = listed.collect();
         let saved = f.store.save_trip_list("p", "v", "2026-03", &listed, 1);
         saved.unwrap();
-        for (start, _, from, to) in trips {
-            let charge = |soc: f64| Some(Charge { soc, kwh: soc });
+        for (index, (start, _, from, to)) in trips.iter().enumerate() {
             let reading = TripReading {
-                start: charge(*from),
-                end: charge(*to),
+                start: Some(charge(*from)),
+                end: Some(charge(*to)),
+                kwh: from - to,
+                odometer: Some(1000.0 + index as f64 * 3.0),
                 ..Default::default()
             };
             let id = start.to_string();
@@ -168,6 +170,9 @@ fn a_swap_is_where_the_battery_got_fuller_not_where_it_was_ordered() {
         });
         f.store.record_orders_to_db("p", &[order], 1).unwrap();
         f.store.sync_swap_orders_from_db("p", "v", 1).unwrap();
+        f
+    };
+    let shown = |f: &Fixture| {
         let charges = f.store.earlier_charges("p", "v").unwrap().into_iter();
         let shown = charges.map(|charge| (charge.start_soc, charge.end_soc));
         shown.collect::<Vec<_>>()
@@ -177,20 +182,48 @@ fn a_swap_is_where_the_battery_got_fuller_not_where_it_was_ordered() {
         (75, 78, 21.0, 20.0),
         (90, 93, 90.0, 89.0),
     ];
-    assert_eq!(shown("home", 65, &at_home), []);
+    assert_eq!(shown(&swapped("home", 65, &at_home)), []);
     let queue = [
         (0, 60, 40.0, 20.0),
-        (85, 87, 20.0, 20.0),
-        (100, 105, 90.0, 89.0),
+        (85, 87, 20.1, 19.1),
+        (100, 105, 90.1, 89.0),
     ];
-    assert_eq!(shown("queue", 58, &queue), []);
+    let ordered = 58;
+    let f = swapped("queue", ordered, &queue);
+    // The old archive stopped at the first stay, where the car gained just 0.1 kWh.
+    let at = MORNING + ordered * MINUTE;
+    let old = json!({"swaps": {(at.to_string()): {"at": 1, "reading": {
+        "before": charge(20.0), "after": charge(20.1), "odometerKm": 1003.0,
+    }}}});
+    f.store
+        .write_document("p", "v", "swap_readings", Some(&old), 1)
+        .unwrap();
+    let archive = f.store.swap_archive("p", "v").unwrap();
+    let reading = archive.swaps[0].reading.unwrap();
+    assert_eq!(
+        (reading.before, reading.after),
+        (charge(19.1), charge(90.1))
+    );
+    assert_eq!((reading.arrival.km, reading.arrival.kwh), (3.0, 1.0));
+    assert_eq!(reading.odometer_km, 1006.0);
+    let all = EnergyListQuery::default();
+    let history = f.store.list_energy_history("p", "v", &all, 10, 0).unwrap();
+    assert_eq!(history.total, 1, "the swap is counted only once");
+    let swap = &history.sessions[0];
+    assert_eq!((swap.start_soc, swap.end_soc), (Some(19.1), Some(90.1)));
+    assert_eq!(swap.energy_kwh, Some(71.0));
+    assert_eq!(swap.energy_source, nio_core::EnergySource::Trips);
+    assert_eq!(shown(&f), []);
     // Charged at home during the night, then swapped before a long drive.
     let both = [
         (0, 60, 40.0, 20.0),
         (540, 545, 60.0, 59.0),
         (555, 600, 90.0, 70.0),
     ];
-    assert_eq!(shown("both", 537, &both), [(Some(20.0), Some(60.0))]);
+    assert_eq!(
+        shown(&swapped("both", 537, &both)),
+        [(Some(20.0), Some(60.0))]
+    );
 }
 
 #[test]
