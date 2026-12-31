@@ -15,6 +15,8 @@ import { useLoaded } from "./SimpleCharts";
 
 const COLORS = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#b45309"];
 const MAX_TRACKS = 80;
+/** 先列出最近几段旅途 */
+const LISTED = 8;
 const km = (value: number) => `${value.toLocaleString("zh-CN", { maximumFractionDigits: 0 })} km`;
 const dayName = (day: string) => `${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
 const period = (from: string, to: string) => `${from.slice(0, 4)} 年 ${dayName(from)}${to === from ? "" : ` – ${dayName(to)}`}`;
@@ -61,6 +63,7 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
   const [version, setVersion] = useState(0);
   const { data, error } = useLoaded(load, stamp, version);
   const [selected, setSelected] = useState<string | null>(null);
+  const [listAll, setListAll] = useState(false);
   const [draft, setDraft] = useState<Journey | null>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -117,8 +120,9 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
       <div className="wide journey-actions"><button className="btn primary" disabled={busy}>保存</button>
         <button type="button" className="btn ghost" onClick={() => { setDraft(null); setProblem(""); }}>取消</button></div>
     </form> : <div className="timeline-filters-row" role="group" aria-label="旅途">
-      {journeys.map(journey => <button key={journey.id} type="button" aria-pressed={journey === current}
+      {journeys.filter((journey, i) => listAll || i < LISTED || journey === current).map(journey => <button key={journey.id} type="button" aria-pressed={journey === current}
         className={"timeline-preset" + (journey === current ? " active" : "")} onClick={() => setSelected(journey.id)}>{journey.name}<small>{journey.from.replaceAll("-0", "-").replaceAll("-", ".")}</small></button>)}
+      {journeys.length > LISTED && <button type="button" className="timeline-preset" aria-expanded={listAll} onClick={() => setListAll(!listAll)}>{listAll ? "收起" : `全部 ${journeys.length} 段`}</button>}
       <button type="button" className="timeline-preset needs-operate" onClick={() => setDraft({ id: newId(), name: "", from: shanghaiToday(), to: shanghaiToday(), note: "" })}>按日期添加</button>
     </div>}
     {!draft && problem && <p className="problem" role="alert">{problem}</p>}

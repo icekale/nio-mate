@@ -1,6 +1,7 @@
-/* 一次行程的路线图和沿途曲线。指着曲线或路线上的一点，两边同时标出那一刻，并写出读数。 */
+/* 一次行程的路线图和沿途曲线，以及充电曲线。指着曲线或路线上的一点，两边同时标出那一刻，并写出读数。 */
 
 import {
+  axisOf,
   axisTicks,
   distanceKm,
   driveAxis,
@@ -236,7 +237,7 @@ function drawMap(positions, onPoint) {
 }
 
 /** 上下排列、共用一条时间轴的曲线。`onTime` 收到指着的时间，离开时为 null */
-function drawCurves(rows, axis, { onTime, onKey }) {
+function drawCurves(rows, axis, { label: name, onTime, onKey }) {
   const caption = make('span');
   const cursor = make('i', { class: 'curve-cursor', 'aria-hidden': 'true', hidden: true }, caption);
   const times = svgEl('svg', { class: 'curve-times', 'aria-hidden': 'true', height: 18 });
@@ -247,7 +248,7 @@ function drawCurves(rows, axis, { onTime, onKey }) {
     const svg = svgEl('svg', { class: 'curve-plot', 'aria-hidden': 'true', height: row.height });
     return { row, value, dot, svg, node: make('div', { class: 'curve ' + row.tone }, make('div', { class: 'curve-head' }, make('strong', { text: row.title }), make('span', { class: 'inline-note', text: row.unit }), value), svg) };
   });
-  const node = make('div', { class: 'route-curves', role: 'slider', tabindex: '0', 'aria-label': '沿途读数，左右方向键移动' }, parts.map(part => part.node), times, cursor);
+  const node = make('div', { class: 'route-curves', role: 'slider', tabindex: '0', 'aria-label': name + '，左右方向键移动' }, parts.map(part => part.node), times, cursor);
 
   let inner = 0;
   const xOf = time => LEFT + axis.at(time) * inner;
@@ -343,23 +344,107 @@ function shareBar(positions) {
 }
 const minutesText = minutes => { const total = Math.max(1, Math.round(minutes)); return total < 60 ? total + ' 分钟' : Math.floor(total / 60) + ' 小时' + (total % 60 ? ' ' + total % 60 + ' 分钟' : ''); };
 
+const listOf = (from, key) => from.filter(sample => known(sample[key])).map(sample => ({ sampledAt: sample.sampledAt, value: sample[key] }));
+/** 收集曲线：读数不到 `least` 个的不画。刻度 `ticks` 和没有指着时写什么 `idle` 按最低和最高的读数算 */
+function collect() {
+  const rows = [];
+  return { rows, add(list, least, row) {
+    if (list.length < least) return;
+    const values = list.map(({ value }) => value);
+    const [low, high] = [Math.min(...values), Math.max(...values)];
+    rows.push({ list, text: value => number(value) + ' ' + row.unit, ...row, ticks: row.ticks(low, high), idle: row.idle(low, high) });
+  } };
+}
+const ends = list => [list[0], list[list.length - 1]].map(({ value }) => number(value, 1) + '%').join(' → ');
+
 /** 有哪几条曲线：没有数据的不画。`samples` 是自己的采样，只有它有电量 */
 function curveRows(positions, samples) {
-  const listOf = (from, key) => from.filter(sample => known(sample[key])).map(sample => ({ sampledAt: sample.sampledAt, value: sample[key] }));
-  const range = list => { const values = list.map(({ value }) => value); return [Math.min(...values), Math.max(...values)]; };
-  const rows = [];
-  const add = (list, least, row) => {
-    if (list.length < least) return;
-    const [low, high] = range(list);
-    rows.push({ list, text: value => number(value, 0) + ' ' + row.unit, ...row, ticks: row.ticks(low, high), idle: row.idle(low, high) });
-  };
+  const { rows, add } = collect();
   add(listOf(driveSpeeds(positions), 'speed'), 2, { title: '车速', unit: 'km/h', tone: 'speed', height: 96, ticks: (_, high) => axisTicks(0, high), idle: (_, high) => '最高 ' + number(high) });
   add(listOf(positions, 'power'), 2, { title: '功率', unit: 'kW', tone: 'power', height: 88, ticks: (low, high) => axisTicks(Math.min(0, low), Math.max(1, high)), idle: (low, high) => '最高 ' + number(high) + (low < 0 ? '，回收最高 ' + number(-low) : '') });
   add(listOf(positions, 'height'), 2, { title: '海拔', unit: '米', tone: 'height', height: 68, ticks: (low, high) => axisTicks(low, Math.max(high, low + 40)), idle: (low, high) => number(low) + '–' + number(high) });
-  add(listOf(samples, 'soc'), 3, { title: '电量', unit: '%', tone: 'soc', height: 68, ticks: (low, high) => axisTicks(Math.max(0, Math.min(low, high - 4)), high), idle: () => '', text: value => number(value, 1) + '%' });
-  const soc = rows.find(row => row.tone === 'soc');
-  if (soc) soc.idle = [soc.list[0], soc.list[soc.list.length - 1]].map(({ value }) => number(value, 1) + '%').join(' → ');
+  const soc = listOf(samples, 'soc');
+  add(soc, 3, { title: '电量', unit: '%', tone: 'soc', height: 68, ticks: (low, high) => axisTicks(Math.max(0, Math.min(low, high - 4)), high), idle: () => ends(soc), text: value => number(value, 1) + '%' });
   return rows;
+}
+
+/** 一次充电的功率、电量、电压和电流，共用一条时间轴；换电只画电量。采样不够画时为 null */
+export function chargeView({ samples, startAt, endAt, charge }) {
+  if (samples.length < 2) return null;
+  const { rows, add } = collect();
+  const power = samples.map(sample => ({ ...sample, kw: known(sample.powerW) ? sample.powerW / 1000 : null }));
+  const [first, last] = [samples[0].sampledAt, samples[samples.length - 1].sampledAt];
+  const soc = listOf(samples, 'soc');
+  if (charge) add(listOf(power, 'kw'), 2, { title: '功率', unit: 'kW', tone: 'charge', height: 110, ticks: (_, high) => axisTicks(0, Math.max(1, high)), idle: (_, high) => '最高 ' + number(high, 1) + ' kW', text: value => number(value, 1) + ' kW' });
+  add(soc, 2, { title: '电量', unit: '%', tone: 'soc', height: 88, ticks: () => [0, 50, 100], idle: () => ends(soc), text: value => number(value, 1) + '%' });
+  // 电压只在很窄的范围里变化，从 0 画起会成一条直线
+  if (charge) add(listOf(samples, 'voltage'), 2, { title: '电压', unit: 'V', tone: 'height', height: 68, ticks: (low, high) => axisTicks(low, Math.max(high, low + 10)), idle: (low, high) => number(low) + '–' + number(high) + ' V' });
+  if (charge) add(listOf(samples, 'current'), 2, { title: '电流', unit: 'A', tone: 'power', height: 68, ticks: (low, high) => axisTicks(Math.min(0, low), Math.max(1, high)), idle: (low, high) => '最高 ' + number(Math.max(high, -low)) + ' A' });
+  if (!rows.length) return null;
+
+  const from = Math.min(startAt, first);
+  const axis = axisOf([{ from, to: Math.max(endAt ?? 0, last) }]);
+  let point = null;
+  const show = index => {
+    if (index === point) return;
+    point = index;
+    if (index === null) return void curves.show(null);
+    const time = samples[index].sampledAt;
+    const texts = rows.map(row => row.text(row.list[nearestIndex(row.list, time)].value));
+    const minutes = Math.max(0, Math.round((time - from) / 60_000));
+    const moment = clockText(time) + (charge && minutes ? ' · 已充 ' + minutesText(minutes) : '');
+    curves.show(time, texts, moment);
+    curves.node.setAttribute('aria-valuenow', index);
+    curves.node.setAttribute('aria-valuetext', [moment, ...rows.map((row, i) => row.title + ' ' + texts[i])].join('，'));
+  };
+  const curves = drawCurves(rows, axis, {
+    label: charge ? '充电曲线' : '换电前后的电量', onTime: time => show(time === null ? null : nearestIndex(samples, time)), onKey: keysOf(() => point, samples.length - 1, show),
+  });
+  describe(curves.node, samples.length - 1);
+  return make('div', {}, curves.node, make('p', { class: 'chart-note', text: '每 5 分钟采样一次。' + (!charge ? '' : rows.some(row => row.title === '电压') ? '电压和电流是电池一侧的读数。' : '电压和电流从 2026 年 12 月 27 日更新后的充电开始记录。') }));
+}
+
+/** 两次充电在相同电量下的功率，横轴是电量。有一次采样不够时为 null */
+export function powerBySoc(samples, others) {
+  const [now, other] = [samples, others].map(list => list.filter(sample => known(sample.soc) && known(sample.powerW)).map(({ soc, powerW }) => ({ x: soc, y: powerW / 1000 })).sort((a, b) => a.x - b.x));
+  if (now.length < 2 || other.length < 2) return null;
+  const all = [...now, ...other];
+  const [low, high] = [Math.min(...all.map(({ x }) => x)), Math.max(...all.map(({ x }) => x))];
+  const ticks = axisTicks(0, Math.max(1, ...all.map(({ y }) => y)));
+  const [height, top] = [150, ticks[ticks.length - 1]];
+  const svg = svgEl('svg', { class: 'curve-plot', role: 'img', 'aria-label': '两次充电在相同电量下的功率，单位千瓦', height: height + 18 });
+  const node = make('div', { class: 'curve charge power-by-soc' }, svg);
+  const draw = () => {
+    const width = node.clientWidth;
+    if (!width) return;
+    const x = value => LEFT + (value - low) / (high - low || 1) * (width - LEFT - RIGHT), y = value => 5 + (1 - value / top) * (height - 10);
+    const label = (left, bottom, text, anchor) => { const item = svgEl('text', { class: 'curve-tick', x: left, y: bottom, 'text-anchor': anchor }); item.textContent = text; return item; };
+    const line = (points, name) => svgEl('path', { class: name, d: 'M' + points.map(point => x(point.x).toFixed(1) + ' ' + y(point.y).toFixed(1)).join('L') });
+    svg.setAttribute('width', width);
+    svg.replaceChildren(
+      ...ticks.flatMap(tick => [svgEl('line', { class: 'curve-grid', x1: LEFT, x2: width - RIGHT, y1: y(tick), y2: y(tick) }), label(LEFT - 8, y(tick) + 3.5, number(tick, 1), 'end')]),
+      ...[0, 0.5, 1].map(at => label(LEFT + at * (width - LEFT - RIGHT), height + 13, number(low + at * (high - low)) + '%', ['start', 'middle', 'end'][at * 2])),
+      line(other, 'curve-line other'), line(now, 'curve-line'));
+  };
+  new ResizeObserver(draw).observe(node);
+  return node;
+}
+
+/** 左右方向键在 0 到 `last` 之间移动，Escape 放开 */
+function keysOf(at, last, show) {
+  const step = Math.max(1, Math.round(last / 60));
+  return key => {
+    const point = at();
+    if (key === 'Escape' && point !== null) { show(null); return true; }
+    const to = { ArrowLeft: (point ?? step) - step, ArrowRight: (point ?? -step) + step, Home: 0, End: last }[key];
+    if (to === undefined) return false;
+    show(clamp(to, 0, last));
+    return true;
+  };
+}
+/** 读屏软件读到的范围 */
+function describe(node, last) {
+  for (const [name, value] of [['aria-valuemin', 0], ['aria-valuemax', last], ['aria-valuenow', 0], ['aria-valuetext', '还没有选时刻']]) node?.setAttribute(name, value);
 }
 
 /**
@@ -395,19 +480,12 @@ export function routeView({ positions, samples = [], startAt, endAt, distance, b
     curves?.node.setAttribute('aria-valuetext', [when, '已开 ' + drivenAt(index), ...rows.map((row, i) => row.title + ' ' + texts[i])].join('，'));
   };
   const map = drawMap(positions, show);
-  const last = positions.length - 1;
-  const step = Math.max(1, Math.round(last / 60));
   const curves = rows.length ? drawCurves(rows, axis, {
+    label: '沿途读数',
     onTime: time => show(time === null ? null : nearestIndex(positions, time)),
-    onKey(key) {
-      if (key === 'Escape' && point !== null) { show(null); return true; }
-      const to = { ArrowLeft: (point ?? step) - step, ArrowRight: (point ?? -step) + step, Home: 0, End: last }[key];
-      if (to === undefined) return false;
-      show(clamp(to, 0, last));
-      return true;
-    },
+    onKey: keysOf(() => point, positions.length - 1, show),
   }) : null;
-  for (const [name, value] of [['aria-valuemin', 0], ['aria-valuemax', last], ['aria-valuenow', 0], ['aria-valuetext', '还没有选时刻']]) curves?.node.setAttribute(name, value);
+  describe(curves?.node, positions.length - 1);
 
   const legend = make('div', { class: 'map-legend' });
   const paint = kind => {
