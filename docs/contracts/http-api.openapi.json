@@ -1564,6 +1564,16 @@
           "geofenceName": { "type": ["string", "null"] },
           "orderNo": { "type": ["string", "null"] },
           "orderCost": { "type": ["number", "null"] },
+          "discount": {
+            "type": "object",
+            "description": "Only of a swap that cost less than its full price; orderCost and cost are what was paid.",
+            "required": ["price", "coveredBy", "benefit"],
+            "properties": {
+              "price": { "type": "number" },
+              "coveredBy": { "type": ["string", "null"] },
+              "benefit": { "type": "boolean" }
+            }
+          },
           "geofenceCost": { "type": ["number", "null"] },
           "manualCost": { "type": ["number", "null"] },
           "cost": { "type": ["number", "null"] },
