@@ -1,4 +1,4 @@
-import type { AccountInfo } from "../../apps/web/accounts.js";
+import { taskAccounts, type AccountInfo } from "../../apps/web/accounts.js";
 import { brandOf, type Brand } from "../../apps/web/nav.js";
 
 /** Each embedded page stays bound to the selected vehicle, including after a switch in another tab. */
@@ -6,7 +6,7 @@ export const workspaceKey = typeof window !== "undefined" && (location.pathname 
   ? new URLSearchParams(location.search).get("vehicle") : null;
 
 const ACCOUNT = "nio-rewards-account";
-/** 福利页面正在看的蔚来账号；没选过时跟着当前车辆 */
+/** 福利页面正在看的账号；没选过时跟着当前车辆 */
 export function readRewardsAccount(): string {
   try { return localStorage.getItem(ACCOUNT) ?? ""; } catch { return ""; }
 }
@@ -36,12 +36,12 @@ export async function fetchBrand(): Promise<Brand> {
   }
 }
 
-/** 登录着的蔚来账号，当前显示的排在最前；签到和福利按账号分开。连接的服务器版本较旧时没有。 */
-export async function fetchNioAccounts(): Promise<AccountInfo[]> {
+/** 登录着的、有签到或福利任务的账号，当前显示的排在最前；签到只有蔚来有。连接的服务器版本较旧时没有。 */
+export async function fetchRewardAccounts(page: "checkin" | "tasks"): Promise<AccountInfo[]> {
   try {
     const { accounts = [], session } = await (await localFetch("/api/session")).json() as
       { accounts?: AccountInfo[]; session?: { nioAccount?: string | null } };
-    return accounts.filter(account => account.brand === "nio" && account.result !== "reauth" && account.shared !== false)
+    return taskAccounts(accounts).filter(account => page === "tasks" || account.brand === "nio")
       .sort((a, b) => Number(b.key === session?.nioAccount) - Number(a.key === session?.nioAccount));
   } catch {
     return [];

@@ -442,6 +442,8 @@ impl SessionCore {
                 "nextAt": account.next_at,
                 "cars": login.map_or(0, |login| login.cars.len()),
                 "ordered": account.ordered,
+                // Whether its benefit tasks are read; check-ins and stock are NIO's alone.
+                "tasks": matches!(account.login.brand, Brand::Nio | Brand::Onvo),
                 // Whether this caller may see its points and benefits.
                 "shared": self.shares(&key),
                 "key": key,

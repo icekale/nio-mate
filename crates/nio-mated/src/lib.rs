@@ -18,6 +18,7 @@ pub mod login;
 pub mod monthly_report;
 pub mod mqtt;
 mod nio_trips;
+mod onvo_welfare;
 pub mod persist;
 pub mod place_alerts;
 pub mod push;

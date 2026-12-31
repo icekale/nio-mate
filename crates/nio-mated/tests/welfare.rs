@@ -1224,6 +1224,68 @@ fn active_session_uses_login_token_renews_once_and_scopes_snapshot() {
     });
 }
 
+/// One person has the same directory and switches with NIO and ONVO.
+#[test]
+fn onvo_tasks_are_only_read_and_kept_apart_from_those_of_nio() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let f = ws_fixture("");
+    let now = 1_800_000_000_000;
+    let switches = [
+        ("NIO_WELFARE_AUTO_CLAIM", "1"),
+        ("NIO_WELFARE_AUTO_BROWSE", "1"),
+        ("NIO_MYSTERY_BOX_AUTO_OPEN", "1"),
+    ];
+    let mut job = session_job(f.base.parent().unwrap(), &switches, now);
+    job.login.as_mut().unwrap().brand = nio_auth::Brand::Onvo;
+    let of_nio = json!({"snapshot": {"ok": true, "at": 42, "center": {}, "auto": {}}}).to_string();
+    std::fs::write(job.account_dir.join("welfare.json"), &of_nio).unwrap();
+
+    let task = move |id: &str, step: i64| {
+        json!({
+            "id": id, "name": id, "award_name": "盲盒", "award_type": "lottery", "award_id": "plan-1",
+            "record_id": format!("r-{id}"), "record_status": 0, "step_status": step,
+            "check_time": 1_756_000_000_000_i64, "expire_time": now + 1000,
+        })
+    };
+    let transport = MockTransport::new(move |request, _| match request.url.path() {
+        "/onvo/moat/2001251/n/a/csd-task/v2/in_progress/page" => {
+            ok(json!([task("浏览", 1), task("分享", 2)]))
+        }
+        "/onvo/moat/2001251/n/a/csd-task/v2/finished/page" => {
+            ok(json!({"has_more": false, "items": [task("试驾", 3)]}))
+        }
+        other => panic!("{other}"),
+    });
+    rt.block_on(run_welfare_once_with(&job, &transport))
+        .unwrap();
+    let requests = transport.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(requests.iter().all(|request| request.method == "GET"));
+
+    let kept = std::fs::read_to_string(job.account_dir.join("welfare.json")).unwrap();
+    assert_eq!(kept, of_nio);
+    let shown = |login: SavedLogin| {
+        let scope = WorkspaceScope {
+            profile: login.profile.clone(),
+            vehicle_id: login.vehicle_id.clone(),
+            login: Some(login),
+            ..Default::default()
+        };
+        let request = WorkspaceRequest {
+            scope: Some(scope),
+            ..get_req("/api/welfare")
+        };
+        let answer = rt.block_on(f.ws.serve(request));
+        serde_json::from_slice::<Value>(&answer.body).unwrap()["welfare"].take()
+    };
+    let onvo = shown(job.login.clone().unwrap());
+    assert_eq!(onvo["tasks"].as_array().unwrap().len(), 2);
+    assert_eq!(onvo["claimable"][0]["title"], "分享");
+    assert_eq!(onvo["finished"][0]["finishedAt"], 1_756_000_000_000_i64);
+    assert_eq!(shown(session_login())["at"], 42);
+}
+
 #[test]
 fn active_session_without_login_fails_before_request() {
     let rt = tokio::runtime::Runtime::new().unwrap();
