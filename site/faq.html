@@ -59,7 +59,7 @@
     <details class="item" id="control"><summary>能远程开空调或开车门吗？</summary><p>不能。它只读取车况，不提供远程控制车辆的功能。</p></details>
     <details class="item" id="brands"><summary>乐道和萤火虫能用吗？</summary><p>可以登录，登录时选品牌就行，还在测试。乐道要用 v2.8.1 或更新的版本，一位 L80 车主已经在实车上读到车况，L60、L90 还没有实车验证。v2.9.0 起会尝试读取乐道的胎压、车窗、座椅加热、软件更新、维修保养和低压电瓶，以及车辆报警、官方行程、换电和服务订单、电池租金。这些都还没有在乐道实车上确认，读不到就照旧。</p><p>萤火虫的登录和车辆列表用真实账号试过，车况还没有实车验证。只有订单、还没提车的，会显示「提车后自动出现」。</p></details>
     <details class="item" id="cars"><summary>家里有几辆车，能一起看吗？</summary><p>能。所有账号的车都在一个列表里，同时记录，在顶部或边栏切换，也可以在<a href="guide.html#dispatch">车辆调度</a>里一起看。车在不同账号或不同品牌下的，在「我的账号」里点「添加账号」。</p></details>
-    <details class="item" id="share" data-words="家人 朋友 访客 权限 密码"><summary>能给家人看，又不让他们改设置吗？</summary><p>能，Docker 版设了访问密码就可以。在「设置 → 访客」给每个人单独的密码，逐辆勾选能看的车，再选只看车况、查看全部或可操作，见<a href="guide.html#visitors">访客和权限</a>。</p></details>
+    <details class="item" id="share" data-words="家人 朋友 访客 权限 密码"><summary>能给家人看，又不让他们改设置吗？</summary><p>能，Docker 版创建账户或设了访问密码就可以。在「设置 → 家庭成员」给每个人单独的密码，逐辆勾选能看的车，再选只看车况、查看全部或可操作，见<a href="guide.html#visitors">家庭成员和权限</a>。</p></details>
     <details class="item" id="both"><summary>Mac 和 NAS 两边都装了，会重复记录吗？</summary><p>会各记各的，各自读取蔚来。让 Mac 版<a href="guide.html#server">连接服务器</a>，就只用 NAS 上的那一份。</p></details>
     <details class="item" id="silent" data-words="推送 通知 telegram 飞书"><summary>为什么收不到提醒？</summary><p>Docker 版要先填推送地址，在「设置 → 同步与设置 → 提醒」里填，可以当场发一份试试。填好了还收不到，看那一类提醒有没有关掉，是不是在免打扰时段。发送失败的原因记在「设置 → 同步与设置 → 运行日志」。</p></details>
     <details class="item" id="ha" data-words="mqtt 智能家居 ha"><summary>能接入 Home Assistant 吗？</summary><p>能。通过 MQTT 接入后，会自动出现电量、门窗、充电和位置等实体，设置方法见<a href="guide.html#ha">功能说明</a>。</p></details>
@@ -71,6 +71,7 @@
   <h2>记录和数据</h2>
   <div class="card faq-card">
     <details class="item" id="before" data-words="历史 导入"><summary>安装以前的行程能看到吗？</summary><p>能。登录后会从蔚来补回约三年内的行程，有时间、里程、电耗、起终点和路线，几千段行程约一个小时。更早的只有每天的里程。</p></details>
+    <details class="item" id="sold" data-words="卖车 换车 旧车 老伙伴 退出 解除绑定"><summary>车卖了，以前的记录还能看吗？</summary><p>能。车从账号里消失后会移到「我的账号」的<a href="guide.html#former">老伙伴</a>里，行程、路线、补能和统计照常查看。车离开账号后，蔚来不再提供它的行程，所以要在卖车前装好并导入完。</p></details>
     <details class="item" id="missed" data-words="睡眠 关机 漏记"><summary>没开机的时候开了车，会漏掉吗？</summary><p>会从蔚来补回这次行程，有时间、里程、电耗和路线，标「蔚来」。</p></details>
     <details class="item" id="drain" data-words="频率 唤醒 掉电"><summary>一直读取，会让车多耗电吗？</summary><p>它读取的是车辆上报到蔚来的车况，不向车发送指令。行驶中每 1 分钟读一次，其他时间每 5 分钟一次。我们没有专门测过它对停车掉电的影响，你可以在<a href="guide.html#battery">电池与续航</a>里看每个月的停车掉电；不放心的话，可以在「设置 → 同步与设置 → 车辆 API」里暂停某辆车。</p></details>
     <details class="item" id="dash" data-words="空白 没有数据"><summary>为什么有的数据显示「—」？</summary><p>蔚来没有返回这一项。能看到哪些取决于车型和账号权限，比如低压电瓶只有部分车型有。</p></details>
@@ -84,14 +85,14 @@
   <h2>安装和更新</h2>
   <div class="card faq-card">
     <details class="item" id="blocked" data-words="损坏 无法验证 签名"><summary>第一次打开被 Mac 拦住怎么办？</summary><p>应用没有 Apple 开发者签名，系统会拦一次。先双击打开并关掉提示，再到「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。没有这个按钮时，看<a href="install.html#mac">安装说明</a>。</p></details>
-    <details class="item" id="e403" data-words="拒绝 打不开"><summary>打开网页显示 403</summary><p>多半是没有设访问密码，却用了局域网地址。加上访问密码重新创建容器，或在装它的机器上打开 localhost:17861。用了反向代理的，检查有没有把访问地址原样传过去。</p></details>
+    <details class="item" id="e403" data-words="拒绝 打不开"><summary>打开网页显示 403</summary><p>v2.10.0 起，全新安装的用局域网地址打开会先让你创建账户。从域名或反向代理第一次打开时不能创建，请先用局域网地址创建。以前没有设访问密码的，在装它的机器上打开 localhost:17861，点「我的账号 → 给看板设置密码」。用了反向代理的，检查有没有把访问地址原样传过去。</p></details>
     <details class="item" id="pull" data-words="下载 超时"><summary>镜像拉不下来</summary><p>到<a href="https://github.com/icekale/nio-mate/releases/latest">发布页</a>下载 docker-amd64 或 docker-arm64 的 tar.gz，和机器的架构对应。运行 <code>docker load -i 文件名</code>，它会显示镜像名，把命令最后一行换成这个名字。</p></details>
-    <details class="item" id="forgot"><summary>忘了访问密码</summary><p>删掉容器，换一个访问密码重新创建。数据卷还在，记录和蔚来登录都不受影响。</p></details>
+    <details class="item" id="forgot"><summary>忘了访问密码</summary><p>删掉容器，把 <code>NIO_WEB_PASSWORD</code> 换成一个和原来不同的密码重新创建，登录密码就改成它。数据卷还在，记录和蔚来登录都不受影响。</p></details>
     <details class="item" id="perm" data-words="permission chown"><summary>数据目录没有权限</summary><p>用目录代替数据卷时才会遇到。容器用编号 10001 的用户运行，要能写入这两个目录。在主机上运行 <code>chown -R 10001:10001 目录</code>。</p></details>
     <details class="item" id="android-warn" data-words="手机 风险 未知来源 商店 apk"><summary>手机提示安装包有风险怎么办？</summary><p>应用不在应用商店里，手机会多提醒一次。先确认安装包是从<a href="https://github.com/icekale/nio-mate/releases/latest">发布页</a>下载的，再在提示里选择继续安装。</p></details>
     <details class="item" id="android-conflict" data-words="手机 冲突 签名 不兼容 更新 apk"><summary>安卓应用提示不能更新、签名不一致？</summary><p>之前装的是自己构建的版本，签名和发布的不一样。先卸载，再装发布页里的，然后重新填服务器地址和访问密码。记录都在服务器上，不受影响。</p></details>
     <details class="item" id="upgrade" data-words="升级"><summary>怎么更新到新版本？</summary><p>有新版本时应用会提醒，不会自动安装。各种装法的步骤见<a href="install.html#update">更新和备份</a>，登录、行程和设置都会保留。</p></details>
-    <details class="item" id="move" data-words="迁移 换电脑"><summary>怎么搬到另一台机器？</summary><p>换机器但装法不变时，两边都先停掉，再把整个数据目录复制过去：Mac 版是 <code>~/Library/Application Support/local.niomate.app/</code>，Docker 版是 <code>/data</code> 和 <code>/keys</code> 两个，要一起搬。从 Mac 版换成 Docker 版，或只想搬一辆车的记录，用<a href="guide.html#backup">备份与恢复</a>，新机器上要重新登录。</p></details>
+    <details class="item" id="move" data-words="迁移 换电脑"><summary>怎么搬到另一台机器？</summary><p>打开过<a href="guide.html#backup">自动备份</a>的，在新机器的登录页选「从自动备份恢复」，登录、记录和设置都会回来，Mac 版和 Docker 版可以互相恢复。原来的设备要先停掉。</p><p>没有打开过的，换机器但装法不变时，两边都先停掉，再把整个数据目录复制过去：Mac 版是 <code>~/Library/Application Support/local.niomate.app/</code>，Docker 版是 <code>/data</code> 和 <code>/keys</code> 两个，要一起搬。只想搬一辆车的记录，在<a href="guide.html#backup">备份与恢复</a>里导出，新机器上要重新登录。</p></details>
   </div>
 </section>
 
