@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildTimeline, type DriveRecord, type VehicleStateRecord } from "./timeline";
-import { dayCurve, dayRows, itemsByDay, itemsWithin, placeOf, totalsOf } from "./timeline-days";
+import { dayCurve, dayPlaces, dayRows, itemsByDay, itemsWithin, placeOf, totalsOf } from "./timeline-days";
 
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
 const drive = (id: string, startAt: number, endAt: number, startSoc: number, endSoc: number) =>
@@ -30,6 +30,13 @@ test("停着时电量变多，零点的电量不估算；停车和行程的读�
   const charged = buildTimeline([drive("a", at(20, 8), at(20, 9), 80, 30), drive("b", at(21, 8), at(21, 9), 90, 86)], [], [stay("p", at(20, 9), at(21, 8), 30, 88)]);
   const [next, first] = dayRows(charged, { first: "2026-12-20", last: "2026-12-21" }, at(21, 9));
   assert.deepEqual([first, next].map(row => dayCurve(row).map(point => point.soc)), [[80, 30], [90, 86]]);
+});
+
+test("一天去过的地方连成一句，中间的地点不重复", () => {
+  const go = (hour: number, startPlace: string, endPlace: string) => ({ ...drive(`${hour}`, at(20, hour), at(20, hour, 30), 80, 79), startPlace, endPlace });
+  const places = (drives: DriveRecord[]) => dayPlaces(buildTimeline(drives, [], []).reverse());
+  assert.deepEqual(places([go(8, "家", "公司"), go(18, "公司", "家")]), ["家", "公司", "家"]);
+  assert.deepEqual(places([go(8, "家", "甲"), go(9, "甲", "乙"), go(10, "乙", "丙"), go(11, "丙", "丁"), go(12, "丁", "戊"), go(13, "戊", "家")]), ["家", "甲", "乙", "途中 2 处", "戊", "家"]);
 });
 
 test("里程只算在出发的那天", () => {

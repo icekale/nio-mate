@@ -6,7 +6,7 @@ import {
   driveRoute, fmtDurationFromMin, fmtMoney, fmtNumber, fmtSocChange, isEstimated, kindLabel, minutesBetween, parkedLoss, parkedLossPerDay,
   type TimelineFilter, type TimelineItem, type TimelineKind,
 } from "../lib/timeline";
-import { dayCurve, per100, placeOf, socTicks, standing, totalsOf, type DayRow } from "../lib/timeline-days";
+import { dayCurve, dayPlaces, per100, placeOf, socTicks, standing, totalsOf, type DayRow } from "../lib/timeline-days";
 import { fmtTime } from "../lib/vehicle";
 import { HistoryChart } from "./HistoryChart";
 
@@ -39,6 +39,15 @@ function timeText({ startAt, endAt, kind }: TimelineItem): string {
   return `${start}–${from === to ? "" : to === shiftDay(from, 1) ? "次日 " : ""}${from === to || to === shiftDay(from, 1) ? fmtClock(endAt) : fmtTime(endAt)}`;
 }
 
+/** 在哪里补能 */
+function refillText(item: TimelineItem): string {
+  const { session } = item;
+  if (!session) return "";
+  const estimated = isEstimated(session);
+  const place = estimated ? session.stationName || session.geofenceName || session.address : item.subtitle;
+  return `${place ? `在${place}` : ""}${estimated ? "充过电（推算）" : kindLabel(item.kind)}`;
+}
+
 /** 一条记录的标题、说明和主要数值 */
 function summary(item: TimelineItem): { title: string; note: string; value: string } {
   const join = (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(" · ");
@@ -50,11 +59,10 @@ function summary(item: TimelineItem): { title: string; note: string; value: stri
   if (item.session) {
     const { session } = item;
     const estimated = isEstimated(session);
-    const place = estimated ? session.stationName || session.geofenceName || session.address : item.subtitle;
     const energy = item.energyKwh !== null && fmtNumber(item.energyKwh, 1, " kWh");
-    return { title: place || kindLabel(item.kind), value: item.cost !== null ? fmtMoney(item.cost, item.currency) : energy || "",
-      note: join(kindLabel(item.kind) + (estimated ? "（推算）" : ""), !estimated && item.durationMin !== null && fmtDurationFromMin(item.durationMin),
-        item.cost !== null && energy, item.maxPowerW !== null && `最高 ${fmtNumber(item.maxPowerW / 1000, 1, " kW")}`) };
+    return { title: refillText(item), value: item.cost !== null ? fmtMoney(item.cost, item.currency) : energy || "",
+      note: join(!estimated && item.durationMin !== null && fmtDurationFromMin(item.durationMin),
+        item.cost !== null && energy && `充入 ${energy}`, item.maxPowerW !== null && `最高 ${fmtNumber(item.maxPowerW / 1000, 1, " kW")}`) };
   }
   const loss = item.parked && parkedLoss(item.parked);
   return { title: item.subtitle ? `停在${item.subtitle}` : "停车", value: loss ? `掉电 ${loss.toFixed(1)}%` : "",
@@ -108,7 +116,7 @@ function Battery({ item }: { item: TimelineItem }) {
   if (startSoc === null || endSoc === null) return <span className="tl-battery" />;
   const [low, high] = [Math.min(startSoc, endSoc), Math.max(startSoc, endSoc)];
   return <span className="tl-battery"><i aria-hidden="true"><b style={{ width: `${low}%` }} /><b className="moved" style={{ width: `${high - low}%` }} /></i>
-    <small>{fmtSocChange(startSoc, endSoc)}</small></span>;
+    <small>电量 {fmtSocChange(startSoc, endSoc)}</small></span>;
 }
 
 function Blocks({ row, kind, pointed }: { row: DayRow; kind: TimelineFilter; pointed: string | null }) {
@@ -158,7 +166,7 @@ function Curve({ row, kind, pointed }: { row: DayRow; kind: TimelineFilter; poin
   const points = dayCurve(row);
   if (points.length < 2) return null;
   const names = { start: "开始", end: "结束", cut: "" };
-  return <div className="tl-curve"><div className="tl-bands" aria-hidden="true"><Blocks row={row} kind={kind} pointed={pointed} /></div>
+  return <div className="tl-curve"><h3>当天的电量</h3><div className="tl-bands" aria-hidden="true"><Blocks row={row} kind={kind} pointed={pointed} /></div>
     <HistoryChart title="当天的电量" from={row.from} to={row.to} silence={row.to - row.from} unit="%" ticks={socTicks(points)}
       marks={HOURS.map(hour => ({ at: row.from + hour / 24 * (row.to - row.from), label: `${hour}:00` }))} series={[{ key: "soc", name: "电量", color: "var(--text-2)" }]} detail={point => `${fmtNumber(point.soc, 1)}%`}
       points={points.map(({ at, item, edge, soc }) => ({ at, soc, label: `${at === row.to ? "24:00" : fmtClock(at)} ${edge === "cut" ? kindLabel(item.kind) + "中，估算" : kindLabel(item.kind) + names[edge]}` }))} />
@@ -213,6 +221,17 @@ export function TimelineDay({ row, kind, most, today, tags, open, chosen, onTogg
   const used = measured.reduce((sum, item) => sum + item.energyKwh!, 0) / measured.reduce((sum, item) => sum + item.distanceKm!, 0) * 100;
   const refills = [total.swaps && `换电 ${total.swaps} 次`, total.charges && `充电 ${total.charges} 次`].filter(Boolean).join("，");
   const name = lookingBack() ? weekday(row.first) : row.first === today ? "今天" : row.first === shiftDay(today, -1) ? "昨天" : weekday(row.first);
+  const places = dayPlaces(started);
+  const parkedAt = started.find(item => item.parked && item.subtitle)?.subtitle;
+  const headline = places.length ? places.join(" → ") : drives.length ? `开车 ${drives.length} 次` : parkedAt ? `停在${parkedAt}，没有开车` : "没有开车";
+  const last = drives[drives.length - 1];
+  const story = [
+    drives.length > 0 && `${fmtClock(drives[0].startAt)} 出发，${last.endAt ? `${localDayKey(last.endAt) === row.first ? "" : "次日 "}${fmtClock(last.endAt)} 停好` : ""}`,
+    drives.length > 0 && `开车 ${drives.length} 次共 ${fmtDurationFromMin(Math.round(total.driveMinutes))}`,
+    ...started.filter(item => item.session).slice(0, 3).map(item => isEstimated(item.session!) ? refillText(item) : `${fmtClock(item.startAt)} ${refillText(item)}`),
+  ].filter(Boolean).join(" · ");
+  const marks = [...new Set(drives.flatMap(item => tags.get(item.key) ?? []))];
+  const refillWord = total.swaps && total.charges ? "补能" : total.swaps ? "换电" : total.charges ? "充电" : "";
   const facts: Array<[string, string]> = [
     ...(total.drives ? [["行驶", `${total.drives} 次，${fmtDurationFromMin(total.driveMinutes)}`] as [string, string]] : []),
     ...(measured.length ? [["每百公里", `${used.toFixed(1)} kWh`] as [string, string]] : []),
@@ -224,6 +243,7 @@ export function TimelineDay({ row, kind, most, today, tags, open, chosen, onTogg
       aria-label={`${Number(row.first.slice(5, 7))} 月 ${Number(row.first.slice(8))} 日${name}，${total.drives ? `行驶 ${km(total.km)} km` : "没有行程"}${refills ? `，${refills}` : ""}`}
       onClick={onToggle}>
       <span className={"tl-date" + (/[六日]/.test(weekday(row.first)) ? " weekend" : "")}><b>{Number(row.first.slice(8))}</b><small>{name}</small></span>
+      <span className="tl-say"><strong>{headline}{marks.map(mark => <em key={mark}>{mark}</em>)}</strong>{story && <small>{story}</small>}</span>
       <Strip row={row} kind={kind} pointed={pointed?.key ?? null} onPoint={setPointed} onPick={item => {
         if (!events.includes(item) || open && chosen === item.key) return false;
         onChoose(item.key);
@@ -232,8 +252,7 @@ export function TimelineDay({ row, kind, most, today, tags, open, chosen, onTogg
       }} />
       <span className="tl-sum">
         <span className="tl-km">{total.km > 0 ? <><b>{km(total.km)}</b> km</> : <small>没有行程</small>}<i aria-hidden="true"><b style={{ width: `${most ? total.km / most * 100 : 0}%` }} /></i></span>
-        <span className="tl-refill">{total.swaps > 0 && <span className="tl-swap"><KindIcon kind="swap" /></span>}{total.charges > 0 && <span className="tl-charge"><KindIcon kind="charge" /></span>}
-          {total.cost > 0 ? fmtMoney(total.cost, "CNY") : ""}</span>
+        <span className={"tl-refill " + (total.swaps ? "tl-swap" : "tl-charge")}>{refillWord && <><b>{refillWord}</b> {total.cost > 0 ? fmtMoney(total.cost, "CNY") : ""}</>}</span>
       </span>
       <span className="timeline-chevron" aria-hidden="true" />
     </button>

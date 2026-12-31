@@ -146,6 +146,17 @@ export const per100 = ({ energyKwh, distanceKm }: TimelineItem) => energyKwh !==
 /** 电量只精确到 0.5%，路太短电耗不准 */
 const STEADY_KM = 15;
 
+/** 一天依次去过的地方，前一段的终点就是下一段的起点时只写一次；太多时只留头尾 */
+export function dayPlaces(items: TimelineItem[]): string[] {
+  const places: string[] = [];
+  for (const { drive } of items) {
+    if (!drive) continue;
+    const [start, end] = [drive.startPlace ?? drive.startAddress, drive.endPlace ?? drive.endAddress];
+    for (const place of [start, end]) if (place && place !== places[places.length - 1]) places.push(place);
+  }
+  return places.length > 6 ? [...places.slice(0, 3), `途中 ${places.length - 5} 处`, ...places.slice(-2)] : places;
+}
+
 /** 值得注意的行程：这段时间里最远的一次，和电耗明显高于平时的 */
 export function driveTags(items: TimelineItem[]): Map<string, string> {
   const drives = items.filter(item => item.kind === "drive");

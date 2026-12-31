@@ -141,6 +141,9 @@ export function RecordTimeline({ items }: { items: TimelineItem[] }) {
       <p className="stat-note">{by === "day" ? "点一根柱子，跳到那一天" : by === "month" ? "点一根柱子，看那个月的每一天" : "点一根柱子，看那一年的每个月"}</p>
     </ColumnChart>}
     {!rows.length && <p className="empty-state">这段时间没有{kind === "all" ? "" : kindLabel(kind)}记录。</p>}
+    {visible.length > 0 && <div className="tl-legend"><h2>每天的用车</h2>
+      <ul className="stat-legend">{KINDS.map(value => <li key={value}><i className={`tl-key tl-${value}${value === "parked" ? " line" : ""}`} />{kindLabel(value)}</li>)}</ul>
+      <p className="stat-note">横条从左到右是 0 点到 24 点，点开看当天的每条记录</p></div>}
     {visible.length > 0 && <ol className="stat-chart tl-days">{visible.map((row, i) => {
       const month = row.last.slice(0, 7);
       const sum = months.get(month);
