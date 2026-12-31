@@ -19,6 +19,7 @@ const KINDS = [
   { id: "stock", label: "库存提醒", hint: "只在 Mac 应用发送" },
   { id: "monthly", label: "每月用车月报", hint: "每月 1 日上午 9 点后发送上个月的里程、补能和花费" },
   { id: "rewards", label: "签到与福利结果", hint: "只推送到手机，Mac 应用不弹通知" },
+  { id: "backup", label: "自动备份没有成功", hint: "连续一天不成功时提醒，之后每周一次" },
   { id: "update", label: "NIO Mate 新版本", hint: "每天向 GitHub 查询一次；关闭后只在打开「应用更新」时查询" },
 ];
 const DEFAULT_QUIET = ["23:00", "07:00"];

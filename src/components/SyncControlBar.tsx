@@ -8,6 +8,7 @@ import type { FetchMeta } from "../lib/storage";
 import { ApiStatusBadge } from "./ApiStatusBadge";
 import { CardLayoutSettings } from "./CardLayoutSettings";
 import { AlertSettingsPanel } from "./AlertSettingsPanel";
+import { AutoBackupPanel } from "./AutoBackupPanel";
 import { MapApiSettingsPanel } from "./MapApiSettingsPanel";
 import { MqttSettingsPanel } from "./MqttSettingsPanel";
 import { QuickAuthPanel } from "./QuickAuthPanel";
@@ -30,6 +31,7 @@ import {
 export type SyncPanelId =
   | "account"
   | "files"
+  | "backup"
   | "tray"
   | "cards"
   | "look"
@@ -152,6 +154,15 @@ export function SyncControlBar({
           >
             本地文件
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activePanel === "backup"}
+            className={`sync-hub-chip${activePanel === "backup" ? " active" : ""}`}
+            onClick={() => toggle("backup")}
+          >
+            自动备份
+          </button>
           {window.nioAccount && (
             <button
               type="button"
@@ -251,6 +262,7 @@ export function SyncControlBar({
       {activePanel === "map" && <MapApiSettingsPanel />}
       {activePanel === "mqtt" && <MqttSettingsPanel />}
       {activePanel === "alerts" && <AlertSettingsPanel />}
+      {activePanel === "backup" && <AutoBackupPanel />}
       {activePanel === "files" && (
         <StorageFilesPanel
           embedded

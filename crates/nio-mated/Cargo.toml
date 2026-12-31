@@ -16,6 +16,8 @@ nio-store = { path = "../nio-store" }
 axum = "0.8"
 base64 = "0.22"
 flate2 = "1"
+quick-xml = "0.42"
+tar = { version = "0.4", default-features = false }
 if-addrs = "0.13"
 rand = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }

@@ -1,5 +1,6 @@
 pub mod account;
 pub mod crypto;
+pub mod sealed;
 pub mod session;
 pub mod session_machine;
 pub mod store;

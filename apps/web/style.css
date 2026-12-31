@@ -24,6 +24,7 @@ button:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 4px;
 button:disabled { cursor: wait; background: var(--subtle); color: var(--secondary); }
 footer { color: var(--secondary); font-size: .8125rem; text-align: center; }
 #feedback { min-height: 2.5em; margin-top: var(--gap-m); font-size: var(--caption-size); }
+.restore-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--brand-ink); font-size: var(--caption-size); }
 .login-form { margin-top: var(--gap-xl); display: grid; gap: var(--gap-s); }
 .brand-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: var(--gap-s); padding: 4px; border-radius: var(--corner); background: var(--subtle); }
 .brand-tabs button { min-height: 40px; border-radius: calc(var(--corner) - 3px); color: var(--secondary); }

@@ -38,6 +38,7 @@ pub fn body_limit(path: &str) -> usize {
 /// Alerts of an installation without a desktop shell, next to the database.
 pub const NOTICES_FILE: &str = "notices.json";
 pub const UPDATE_ROUTE: &str = "/api/app-update";
+pub const AUTO_BACKUP_ROUTE: &str = "/api/auto-backup";
 const VISITORS_ROUTE: &str = "/api/visitors";
 const VISITORS_FILE: &str = "visitors.json";
 
@@ -189,6 +190,14 @@ pub trait SessionActions: Send + Sync {
         _check: bool,
     ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
         Box::pin(async { Err("当前版本不支持检查更新".to_string()) })
+    }
+    /// The automatic backup of everything; without `input` only how it stands.
+    fn auto_backup(
+        &self,
+        _state: Arc<AppState>,
+        _input: Option<Value>,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
+        Box::pin(async { Err("当前版本不支持自动备份".to_string()) })
     }
 }
 
@@ -507,6 +516,31 @@ async fn route(
             Ok(update) => reply(StatusCode::OK, json!({"ok": true, "update": update})),
             Err(error) => reply(
                 StatusCode::BAD_GATEWAY,
+                json!({"ok": false, "error": error}),
+            ),
+        };
+    }
+
+    // A new installation has no login yet when it gets its data back.
+    if path == AUTO_BACKUP_ROUTE {
+        let input = match method {
+            Method::GET => None,
+            Method::POST => {
+                if origin.is_none() || !same_origin(host.as_deref(), origin.as_deref()) {
+                    return reply(StatusCode::FORBIDDEN, json!({}));
+                }
+                let bytes = to_bytes(body, 64 * 1024).await.unwrap_or_default();
+                Some(serde_json::from_slice(&bytes).unwrap_or_default())
+            }
+            _ => return reply(StatusCode::METHOD_NOT_ALLOWED, json!({})),
+        };
+        let Some(actions) = &state.actions else {
+            return reply(StatusCode::NOT_FOUND, json!({}));
+        };
+        return match actions.auto_backup(state.clone(), input).await {
+            Ok(backup) => reply(StatusCode::OK, json!({"ok": true, "backup": backup})),
+            Err(error) => reply(
+                StatusCode::BAD_REQUEST,
                 json!({"ok": false, "error": error}),
             ),
         };
