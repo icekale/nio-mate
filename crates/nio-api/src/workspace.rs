@@ -276,6 +276,7 @@ fn parse_global_patch(map: &serde_json::Map<String, Value>) -> GlobalSettingsPat
     patch.unit_of_temperature = text("unitOfTemperature", &["C", "F"]);
     patch.preferred_range = text("preferredRange", &["rated", "ideal"]);
     patch.theme_mode = text("themeMode", &["light", "system", "dark"]);
+    patch.estimated_charges = text("estimatedCharges", &["counted", "left_out"]);
     if let Some(language) = map.get("language").and_then(Value::as_str) {
         let trimmed = language.trim();
         if !trimmed.is_empty() {

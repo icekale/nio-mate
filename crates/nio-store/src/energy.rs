@@ -183,6 +183,9 @@ pub struct EnergySummaryBucket {
     /// How many of those have no price, which is not the same as 0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub charge_estimated_unpriced_count: Option<i64>,
+    /// Those the owner does not want counted; they are in none of the other figures.
+    #[serde(skip_serializing_if = "none")]
+    pub charge_left_out_count: i64,
     pub swap_count: i64,
     pub energy_kwh: f64,
     pub charge_energy_kwh: f64,
@@ -663,6 +666,7 @@ fn round_bucket(bucket: &EnergySummaryBucket) -> EnergySummaryBucket {
         charge_count: bucket.charge_count,
         charge_estimated_count: bucket.charge_estimated_count,
         charge_estimated_unpriced_count: bucket.charge_estimated_unpriced_count,
+        charge_left_out_count: bucket.charge_left_out_count,
         swap_count: bucket.swap_count,
         energy_kwh: round2(bucket.energy_kwh),
         charge_energy_kwh: round2(bucket.charge_energy_kwh),
@@ -2647,15 +2651,22 @@ impl Store {
         query: Option<&EnergySummaryQuery>,
     ) -> Result<EnergySummary> {
         let query = query.cloned().unwrap_or_default();
-        let sessions = self
+        let mut sessions = self
             .energy_history(profile, vehicle_id, &query, None)?
             .sessions;
+        let found = sessions.len();
+        if !self.counts_estimated_charges()? {
+            sessions.retain(|row| row.source != SessionSource::Trips);
+        }
         let priced = sessions
             .iter()
             .filter_map(|row| Some((row.cost?, row.energy_kwh.filter(|kwh| *kwh > 0.0)?)));
         let (priced_cost, priced_kwh) =
             priced.fold((0.0, 0.0), |(cost, kwh), row| (cost + row.0, kwh + row.1));
-        let mut total = EnergySummaryBucket::default();
+        let mut total = EnergySummaryBucket {
+            charge_left_out_count: (found - sessions.len()) as i64,
+            ..Default::default()
+        };
         let mut monthly: BTreeMap<String, EnergySummaryBucket> = BTreeMap::new();
         for session in &sessions {
             let month = month_key(session.start_at);

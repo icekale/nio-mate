@@ -677,7 +677,8 @@ function renderEnergySummary(container, summary) {
     summaryStatCard({
       label: '充电次数',
       value: count(s.chargeCount),
-      subLines: ['充电电量 ' + kwh(s.chargeEnergyKwh), ...(s.chargeEstimatedCount ? [count(s.chargeEstimatedCount) + ' 次为推算'] : [])],
+      subLines: ['充电电量 ' + kwh(s.chargeEnergyKwh), ...(s.chargeEstimatedCount ? [count(s.chargeEstimatedCount) + ' 次为推算'] : []),
+        ...(s.chargeLeftOutCount ? ['另有 ' + count(s.chargeLeftOutCount) + ' 次推算的没有算'] : [])],
       tone: 'charge',
     }),
     summaryStatCard({

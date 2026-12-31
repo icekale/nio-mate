@@ -131,7 +131,7 @@ export function TrendsPage({ stamp }: { stamp: unknown }) {
     </div>
     <div className="stat-notes">
       <ImportCard brief />
-      {partly && <p className="stat-note">{dayName(stats.chargesSince!)}以前的充电不全。</p>}
+      {partly && <p className="stat-note">{dayName(stats.chargesSince!)}以前的充电不全{stats.leftOut?.days.some(day => day >= first) && "，按行程推算的没有算进来"}。</p>}
       {recorded && first < recorded && <p className="stat-note">{earlier ? `车辆的读数从 ${dayName(recorded)}开始记录。更早的电量按每次行程前后的读数推算，不含充电的过程；更早的车内温度蔚来没有保存。`
         : `电量和温度从 ${dayName(recorded)}开始记录，更早的蔚来没有保存。`}
         {byWeather && <>更早的车外温度是开车那几天出发地和目的地的当地天气，数据来自 <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>。</>}</p>}

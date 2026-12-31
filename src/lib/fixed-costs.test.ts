@@ -116,6 +116,11 @@ test("以前的行程没有对应的充电记录，不算进省下的油费和�
   const all = fuelSavings([{ name: "示例", statistics: earlier }], null, "2026-06-30")!;
   assert.deepEqual([all.from, all.km, all.energy, all.missing], ["2025-01-02", 9650, 1020, 1]);
   const whole = costReview(earlier, null, "2026-06-30");
+  // 有推算的充电没有算进来时，只剩换电，不和去年比较
+  const swap = (day: string, cost: number) => ({ day, kind: "swap" as const, place: null, cost });
+  const swapsOnly: VehicleStatistics = { ...stats, bills: [swap("2025-01-03", 90), swap("2026-01-03", 50)] };
+  assert.equal(costReview(swapsOnly, "2026", "2026-06-30").change?.difference, -40);
+  assert.equal(costReview({ ...swapsOnly, leftOut: { since: "2025-01-01", days: ["2025-03-01"] } }, "2026", "2026-06-30").change, null);
   assert.deepEqual([whole.drivenFrom, whole.perHundredKm, whole.missing, whole.estimated], ["2026-06-10", 20, 1, 1]);
 });
 
@@ -137,6 +142,12 @@ test("只有每天里程的日子也算省下的油费，和行驶里程对得�
   assert.equal(fuelSavings(entries, "2023", "2026-06-30")!.km, 3000);
   // 每公里补能花费仍不算：那时的充电没有记录
   assert.equal(costReview(older, null, "2026-06-30").drivenFrom, "2024-01-01");
+
+  // 选了不算推算的充电：里程不变，说明有几次没有算
+  const recorded = { ...newer, chargesSince: "2026-06-01", leftOut: { since: "2026-03-14", days: ["2026-03-14", "2026-04-02"] } };
+  const without = fuelSavings([entries[0], { name: "ES8", statistics: recorded }], null, "2026-06-30")!;
+  assert.deepEqual([without.km, without.leftOut, both.leftOut], [4700, 2, 0]);
+  assert.deepEqual(combineStatistics([older, recorded]).leftOut, recorded.leftOut);
 
   // 中间的行程还没读完，先不算更早的
   const reading = fuelSavings([{ name: "ET7", statistics: { ...older, chargesSince: "2026-06-01" } }], null, "2026-06-30")!;

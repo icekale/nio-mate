@@ -4,7 +4,7 @@ import { batteryChange, chargeCycles, chargeHabits, dwellAdvice, getJson, rangeA
 import { mapCoordsFromGcj02 } from "../lib/gcj02";
 import { reachablePlaces, type PlaceHistory } from "../lib/places";
 import { fetchVehicleData } from "../lib/storage";
-import { fetchEarlierDrives, fetchEnergySessions, type DriveRecord } from "../lib/timeline";
+import { fetchEarlierDrives, fetchEnergySessions, isEstimated, type DriveRecord } from "../lib/timeline";
 import { shanghaiToday } from "../lib/usage";
 import { extractVehicleStatus, isValidGps } from "../lib/vehicle";
 import { Bars, HourChart, LineChart, useLoaded } from "./SimpleCharts";
@@ -19,7 +19,7 @@ const dayName = (day: string) => `${monthName(day)} ${Number(day.slice(8))} 日`
 const percent = (value: number | null) => value === null ? "—" : `${number(value)}%`;
 
 async function load() {
-  const [battery, drives, earlier, sessions, vehicle, settings, places, energy] = await Promise.all([
+  const [battery, drives, earlier, all, vehicle, settings, places, energy, choices] = await Promise.all([
     getJson<BatteryHistory>("/api/battery", "battery"),
     getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"),
     fetchEarlierDrives(),
@@ -29,15 +29,18 @@ async function load() {
     getJson<PlaceHistory>("/api/places", "history"),
     // 连接的服务器版本较旧时没有
     getJson<TripEnergies>("/api/trip-energy", "energy").catch(() => null),
+    getJson<{ estimatedCharges?: string }>("/api/global-settings", "settings").catch(() => null),
   ]);
-  return { battery, drives: [...drives, ...earlier], sessions, speeds: speedBands(energy?.trips ?? []), nop: energy?.nop ?? null, lfp: settings.lfpBattery, places, status: vehicle && extractVehicleStatus(vehicle) };
+  // 车主可以选不算推算的充电，见统计总览
+  const counted = choices?.estimatedCharges === "left_out" ? all.filter(row => !isEstimated(row)) : all;
+  return { battery, drives: [...drives, ...earlier], sessions: counted, leftOut: all.length - counted.length, speeds: speedBands(energy?.trips ?? []), nop: energy?.nop ?? null, lfp: settings.lfpBattery, places, status: vehicle && extractVehicleStatus(vehicle) };
 }
 
 export function BatteryPage({ stamp }: { stamp: unknown }) {
   const { data, error } = useLoaded(load, stamp);
   if (error) return <p className="problem" role="alert">{error}</p>;
   if (!data) return <p className="muted" role="status">正在读取…</p>;
-  const { battery, drives, sessions, places, status, speeds, nop } = data;
+  const { battery, drives, sessions, leftOut, places, status, speeds, nop } = data;
   const now = clock();
   const range = realRange(drives.filter(drive => drive.startAt >= now - RECENT_DAYS * 86_400_000));
   const seasons = seasonRanges(drives, now);
@@ -102,7 +105,7 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
         <LineChart title="满电能存的电" format={value => `${number(value, 1)} 度`}
           points={capacity.map(row => ({ label: `${row.month} · ${km(row.km)}`, value: row.kwh }))} />
         {cycles && <p className="battery-cycles">{battery.swappedAt ? "换上以后" : `${dayName(shanghaiToday(cycles.since))}以来`}充电 {cycles.count} 次、充入约 {number(cycles.kwh)} 度，相当于充满 <strong>{number(cycles.cycles, 1)} 次</strong>。
-          {cycles.unknown > 0 && `其中 ${cycles.unknown} 次不知道度数，没有算进去。`}{battery.swappedAt ? "这块电池在换上之前用了多少，没有记录。" : ""}</p>}
+          {cycles.unknown > 0 && `其中 ${cycles.unknown} 次不知道度数，没有算进去。`}{leftOut > 0 && "不含推算的充电。"}{battery.swappedAt ? "这块电池在换上之前用了多少，没有记录。" : ""}</p>}
         <p className="stat-note">{battery.swappedAt ? `只看 ${dayName(shanghaiToday(battery.swappedAt))}换上的这块电池，以前的在「换电档案」。` : ""}按每次行程前后的电量和度数推算，里程是用这块电池开过的。车辆自己的估算会上下浮动一两度，看长期的走向。</p>
       </section>}
       <section className="stat-chart">
@@ -156,7 +159,8 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
             <div><dt>平均电价</dt><dd>{habits.pricePerKwh === null ? "—" : `¥${habits.pricePerKwh.toFixed(2)}`}</dd><dd className="stat-note">每度，只算有费用的充电</dd></div>
           </dl>
           {habits.count > habits.estimated && <><h3>开始充电的时间</h3><HourChart hours={habits.hours} label="开始充电的时间" /></>}
-        </> : <p className="empty-state">还没有充电记录。换电记录在统计总览中。</p>}
+          {leftOut > 0 && <p className="stat-note">另有 {number(leftOut)} 次推算的充电没有算进来。</p>}
+        </> : <p className="empty-state">{leftOut > 0 && `${number(leftOut)} 次推算的充电没有算进来。`}还没有充电记录。换电记录在统计总览中。</p>}
       </section>
     </div>
   </div>;

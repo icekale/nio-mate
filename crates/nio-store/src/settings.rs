@@ -8,6 +8,8 @@ use serde_json::Value;
 
 use crate::{Result, Store};
 
+const ESTIMATED_CHARGES: &str = "estimatedCharges";
+
 /// Start of a `YYYY-MM-DD` day; the fixed length keeps such days in order when sorted as text.
 fn day_start(day: &str) -> Option<i64> {
     let bounds = day_bounds_from_key(day, SHANGHAI_OFFSET_MS)?;
@@ -88,6 +90,8 @@ pub struct GlobalSettings {
     pub preferred_range: String,
     pub theme_mode: String,
     pub language: String,
+    /// Whether the statistics count the charges worked out from trips: `counted` or `left_out`.
+    pub estimated_charges: String,
 }
 
 impl Default for GlobalSettings {
@@ -98,6 +102,7 @@ impl Default for GlobalSettings {
             preferred_range: "rated".to_string(),
             theme_mode: "system".to_string(),
             language: "zh".to_string(),
+            estimated_charges: "counted".to_string(),
         }
     }
 }
@@ -110,6 +115,7 @@ pub struct GlobalSettingsPatch {
     pub preferred_range: Option<String>,
     pub theme_mode: Option<String>,
     pub language: Option<String>,
+    pub estimated_charges: Option<String>,
 }
 
 impl Store {
@@ -228,6 +234,16 @@ impl Store {
         })
     }
 
+    /// Without reading the other settings: some of them are large tables.
+    pub(crate) fn counts_estimated_charges(&self) -> Result<bool> {
+        let sql = "SELECT value FROM global_settings WHERE key = ?1";
+        let found = self
+            .conn
+            .query_row(sql, [ESTIMATED_CHARGES], |row| row.get(0));
+        let found: Option<String> = found.optional()?;
+        Ok(found.is_none_or(|value| value != "\"left_out\""))
+    }
+
     pub fn read_global_settings(&self) -> Result<GlobalSettings> {
         let mut out = GlobalSettings::default();
         let mut stmt = self
@@ -250,6 +266,7 @@ impl Store {
                 "preferredRange" => out.preferred_range = text.to_string(),
                 "themeMode" => out.theme_mode = text.to_string(),
                 "language" => out.language = text.to_string(),
+                ESTIMATED_CHARGES => out.estimated_charges = text.to_string(),
                 _ => {}
             }
         }
@@ -277,12 +294,16 @@ impl Store {
         if let Some(value) = &patch.language {
             next.language = value.clone();
         }
+        if let Some(value) = &patch.estimated_charges {
+            next.estimated_charges = value.clone();
+        }
         let entries = [
             ("unitOfLength", &next.unit_of_length),
             ("unitOfTemperature", &next.unit_of_temperature),
             ("preferredRange", &next.preferred_range),
             ("themeMode", &next.theme_mode),
             ("language", &next.language),
+            (ESTIMATED_CHARGES, &next.estimated_charges),
         ];
         let tx = self.conn.unchecked_transaction()?;
         {

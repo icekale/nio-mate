@@ -1,6 +1,6 @@
 import { clock } from "../../apps/web/access.js";
 import {
-  groupPlaces, inPeriod, periodTotal, pricedSince, shiftDay, unpricedCharges, type DayStatistics, type MonthStatistics, type Span, type VehicleStatistics,
+  groupPlaces, inPeriod, periodTotal, pricedSince, shiftDay, leftOutCharges, unpricedCharges, type DayStatistics, type MonthStatistics, type Span, type VehicleStatistics,
 } from "./statistics";
 
 const DAY = 86_400_000;
@@ -105,7 +105,7 @@ export function comparedToDate(stats: VehicleStatistics, period: string | Span, 
   const bills = [...now, ...then];
   // 旧版服务器不列出推算的充电，那些没有费用
   const listed = bills.filter(bill => bill.estimated).length === estimates[0] + estimates[1];
-  if (bills.length && listed && bills.every(bill => bill.cost !== null && known.includes(bill.kind))) {
+  if (bills.length && listed && !leftOutCharges(stats, { first: from, last: today }) && bills.every(bill => bill.cost !== null && known.includes(bill.kind))) {
     const cost = (list: typeof now) => list.reduce((sum, bill) => sum + bill.cost!, 0);
     parts.push(change("补能花费", cost(now) - cost(then), value => `¥${number(value)}`));
   }
@@ -146,7 +146,8 @@ export function periodReview(stats: VehicleStatistics, period: string | Span, to
     // 上一期的充电没有从头记录时，花费不能比较
     const start = before + (period.length === 7 ? "-01" : "-01-01");
     const since = pricedSince(stats);
-    const priced = !(total.chargeCount + previous.chargeCount) || !unpriced && !unpricedCharges(stats, before) && (!since || utc(since) <= utc(start) + DAY);
+    const left = leftOutCharges(stats, before) + leftOutCharges(stats, period);
+    const priced = !left && !(total.chargeCount + previous.chargeCount) || !left && !unpriced && !unpricedCharges(stats, before) && (!since || utc(since) <= utc(start) + DAY);
     const swaps = total.swapCount - previous.swapCount;
     const cost = priced ? Math.round(total.swapCost + total.chargeCost - previous.swapCost - previous.chargeCost) : 0;
     const changes = [

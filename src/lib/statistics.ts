@@ -76,11 +76,15 @@ const monthEnd = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)),
 export const inPeriod = (day: string, period: Period) => period === null
   || (typeof period === "string" ? day.startsWith(period) : day >= period.first && day <= period.last);
 
+export interface LeftOut { since: string | null; days: string[] }
+
 export interface VehicleStatistics {
   /** 本应用从哪天开始记录。更早的行程来自蔚来，更早的充电按行程推算；旧版服务器没有 */
   recordedSince?: string | null;
   /** 从哪天起知道每次充电，包括推算的；旧版服务器没有 */
   chargesSince?: string | null;
+  /** 车主选了不算推算的充电时：没有算的每次在哪天，以及算上时的 `chargesSince`；算进统计时没有 */
+  leftOut?: LeftOut;
   months: MonthStatistics[];
   days: DayStatistics[];
   /** 每次有记录的充电和换电，旧的在前；不含推算的充电 */
@@ -166,6 +170,9 @@ export function unpricedCharges(stats: VehicleStatistics, period: Period): numbe
   return charges.filter(bill => bill.cost === null).length + estimated - charges.filter(bill => bill.estimated).length;
 }
 
+/** 车主选了不算进统计的推算充电有几次；有的话，这段时间的花费不能和别的时间比较 */
+export const leftOutCharges = (stats: VehicleStatistics, period: Period) => stats.leftOut?.days.filter(day => inPeriod(day, period)).length ?? 0;
+
 /** 从哪天起知道每次充电的度数和花费：旧版服务器推算的没有花费，要从开始记录那天算起 */
 export const pricedSince = (stats: VehicleStatistics) =>
   (stats.bills.some(bill => bill.estimated) || !stats.months.some(row => row.chargeEstimatedCount) ? stats.chargesSince : null) ?? stats.recordedSince ?? null;
@@ -184,6 +191,17 @@ export function nameVehicles<T extends { name: string | null }>(vehicles: T[]): 
     const same = names.filter(name => name === names[i]).length > 1;
     return { ...vehicle, name: names[i] + (same ? ` · ${names.slice(0, i + 1).filter(name => name === names[i]).length}` : "") };
   });
+}
+
+/** 推算的充电算不算进统计，对所有的车有效。推算的记录本身不变，随时可以改回来 */
+export async function countEstimatedCharges(counted: boolean) {
+  const estimatedCharges = counted ? "counted" : "left_out";
+  const res = await localFetch("/api/global-settings", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ estimatedCharges }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { error?: string; settings?: { estimatedCharges?: string } };
+  if (!res.ok) throw new Error(body.error || `保存失败 (${res.status})`);
+  if (body.settings?.estimatedCharges !== estimatedCharges) throw new Error("连接的服务器版本较旧，更新后才能修改");
 }
 
 const measuredKm = (row: MonthStatistics | DayStatistics) => row.driveMeasuredKm ?? row.driveDistanceKm;
@@ -214,10 +232,12 @@ export function combineStatistics(all: VehicleStatistics[]): VehicleStatistics {
       ...Object.fromEntries(DAY_EXTRAS.map(key => [key, (entry[key] ?? 0) + (row[key] ?? 0)])),
     } : row);
   }
+  const leftOut = all.flatMap(stats => stats.leftOut ?? []);
   return {
     // 每辆车都开始记录之后，合计才是完整的
     recordedSince: all.flatMap(stats => stats.recordedSince ?? []).sort().pop() ?? null,
     chargesSince: all.flatMap(stats => stats.chargesSince ?? []).sort().pop() ?? null,
+    ...(leftOut.length ? { leftOut: { since: leftOut.flatMap(row => row.since ?? []).sort().pop() ?? null, days: leftOut.flatMap(row => row.days) } } : {}),
     months: [...new Set(months.map(row => row.month))].sort()
       .map(month => ({ ...merge(month, months.filter(row => row.month === month)), odometerStartKm: null, odometerEndKm: null })),
     days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)),

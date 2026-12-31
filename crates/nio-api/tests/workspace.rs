@@ -190,7 +190,7 @@ async fn store_workspace_serves_core_routes() {
         .oneshot(req(
             "PUT",
             "/api/global-settings",
-            r#"{"unitOfLength":"mi","themeMode":"dark"}"#,
+            r#"{"unitOfLength":"mi","themeMode":"dark","estimatedCharges":"left_out"}"#,
         ))
         .await
         .unwrap();
@@ -198,6 +198,7 @@ async fn store_workspace_serves_core_routes() {
     let body = json_of(res).await;
     assert_eq!(body["settings"]["unitOfLength"], "mi");
     assert_eq!(body["settings"]["themeMode"], "dark");
+    assert_eq!(body["settings"]["estimatedCharges"], "left_out");
 
     let res = app
         .clone()

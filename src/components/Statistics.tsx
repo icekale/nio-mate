@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  combineStatistics, driveSummary, drivingHabits, groupPlaces, inPeriod, monthlyParking, odometerGrowth, periodStatistics, periodTotal, statisticsYears, unpricedCharges, type Span, type VehicleEntry,
+  combineStatistics, driveSummary, drivingHabits, groupPlaces, inPeriod, leftOutCharges, monthlyParking, odometerGrowth, periodStatistics, periodTotal, statisticsYears, unpricedCharges, type Span, type VehicleEntry,
 } from "../lib/statistics";
 import { lookingBack } from "../../apps/web/access.js";
 import { costReview, fuelSavings } from "../lib/cost";
@@ -9,6 +9,7 @@ import { lastDays, shanghaiToday } from "../lib/usage";
 import { AssistedDriving } from "./AssistedDriving";
 import { ColumnChart } from "./ColumnChart";
 import { CostReview, Places } from "./CostReview";
+import { EstimatedCharges } from "./EstimatedCharges";
 import { FixedCosts } from "./FixedCosts";
 import { FuelSavings } from "./FuelSavings";
 import { ImportCard } from "./ImportCard";
@@ -76,13 +77,14 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
   const begin = typeof period === "string" ? `${period}-01-01` : period?.first ?? "";
   const earlier = !!since && begin < since && stats.days.some(row => row.driveDistanceKm > 0 && row.day < since && inPeriod(row.day, period));
   const estimated = total.chargeEstimatedCount ?? 0;
+  const leftOut = leftOutCharges(stats, period);
   const unpriced = unpricedCharges(stats, period);
   // 更早的行程还没读完，或者蔚来已经没有了
   const partly = estimated && stats.chargesSince && begin < stats.chargesSince && stats.days.some(row => row.driveDistanceKm > 0 && row.day < stats.chargesSince! && inPeriod(row.day, period));
   const measured = total.driveMeasuredKm ?? total.driveDistanceKm;
   const tiles = [
     { label: "换电", value: times(total.swapCount), note: total.swapCount ? `平均每次 ${money(total.swapCost / total.swapCount)}` : "暂无记录" },
-    { label: "充电", value: times(total.chargeCount), note: total.chargeCount ? `约 ${number(total.chargeEnergyKwh, 1)} kWh${estimated ? `，${number(estimated)} 次为推算` : ""}` : "暂无记录" },
+    { label: "充电", value: times(total.chargeCount), note: total.chargeCount ? `约 ${number(total.chargeEnergyKwh, 1)} kWh${estimated ? `，${number(estimated)} 次为推算` : ""}` : leftOut ? `另有 ${number(leftOut)} 次推算的没有算` : "暂无记录" },
     { label: "补能费用", value: money(cost), note: `换电 ${money(total.swapCost)} · 充电 ${unpriced ? unpriced === total.chargeCount ? "没有花费记录" : `${money(total.chargeCost)}，另有 ${number(unpriced)} 次没有记录` : money(total.chargeCost)}` },
     ...(total.parkingCost > 0 ? [{ label: "停车费", value: money(total.parkingCost), note: "按围栏的停车规则估算" }] : []),
     ...(span ? [] : [{ label: "里程增长", value: driven === null ? "—" : km(driven), note: "来自里程表，从开始使用本应用算起" }]),
@@ -111,8 +113,9 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
     {span && monthlyParking(stats, span) && <p className="stat-note">按月统计的停车费分不到每一天，没有算进去。</p>}
     <div className="stat-notes">
       <ImportCard brief />
-      {earlier && <p className="stat-note">{dayName(since)}以前的行程来自蔚来的记录。{estimated ? "" : "那时的充电没有记录，补能次数和花费只含换电。"}</p>}
-      {estimated > 0 && <p className="stat-note">有 {number(estimated)} 次充电是按前后两段行程的电量推算的：中间没开车的几次算作一次，花费按那里的围栏电价估算。{partly ? `${dayName(stats.chargesSince!)}以前的充电不全。` : ""}</p>}
+      {earlier && <p className="stat-note">{dayName(since)}以前的行程来自蔚来的记录。{estimated || leftOut ? "" : "那时的充电没有记录，补能次数和花费只含换电。"}</p>}
+      {estimated > 0 && <p className="stat-note">有 {number(estimated)} 次充电是按前后两段行程的电量推算的：中间没开车的几次算作一次，花费按那里的围栏电价估算。{partly ? `${dayName(stats.chargesSince!)}以前的充电不全。` : ""}{!lookingBack() && <EstimatedCharges counted onSaved={reload} />}</p>}
+      {leftOut > 0 && <p className="stat-note">另有 {number(leftOut)} 次按行程的电量推算的充电没有算进统计，充电次数、度数和花费只含本应用记录到的。{!lookingBack() && <EstimatedCharges counted={false} onSaved={reload} />}</p>}
     </div>
     <dl className="stat-tiles">
       {tiles.map(tile => <div key={tile.label}><dt>{tile.label}</dt><dd>{tile.value}</dd><dd className="stat-note">{tile.note}</dd></div>)}

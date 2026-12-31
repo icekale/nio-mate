@@ -1,6 +1,6 @@
 import { modelCode } from "./car-plan";
 import { fixedStart, fixedTotal, KIND_NAMES, type FixedCost } from "./fixed-costs";
-import { inPeriod, pricedSince, shiftDay, unpricedCharges, type EnergyBill, type Period, type VehicleEntry, type VehicleStatistics } from "./statistics";
+import { inPeriod, leftOutCharges, pricedSince, shiftDay, unpricedCharges, type EnergyBill, type Period, type VehicleEntry, type VehicleStatistics } from "./statistics";
 import { shanghaiToday } from "./usage";
 
 const DAY = 86_400_000;
@@ -31,9 +31,10 @@ export interface CostReview {
 
 /** first–last 里从第一次行程那天起的里程和补能：更早的补能没有对应的里程。
  *  还不知道每次充电时的行程不算，算出来会偏低。`missing` 是没有费用的补能次数。
- *  `unlisted` 时也算只有每天里程的日子，那时的充电没有记录；中间的行程还没读完时先不算，免得缺一段 */
+ *  `unlisted` 时也算只有每天里程的日子，那时的充电没有记录；中间的行程还没读完时先不算，免得缺一段；
+ *  车主选了不算推算的充电时也不缩短里程，只说明有几次没有算 */
 function sinceFirstDrive(stats: VehicleStatistics, first: string, last: string, unlisted = false) {
-  const priced = pricedSince(stats) ?? "";
+  const priced = (unlisted && stats.leftOut?.since) || pricedSince(stats) || "";
   const whole = unlisted && !stats.days.some(row => row.driveCount && row.day < priced);
   const driven = stats.days.filter(row => row.day >= first && row.day <= last && (row.driveCount ? row.day >= priced : whole && row.driveUnlistedKm));
   const from = driven[0]?.day ?? null;
@@ -81,6 +82,8 @@ export interface FuelSavings {
   energy: number;
   /** 没有费用记录、因而没有算进 `energy` 的补能次数 */
   missing: number;
+  /** 车主选了不算进统计的推算充电次数，同样没有算进 `energy` */
+  leftOut: number;
   /** 同一段时间的电池租金，没有从省下的钱里扣 */
   rent: number;
   cars: Array<{ name: string; km: number }>;
@@ -106,7 +109,8 @@ export function fuelSavings(all: Array<Omit<VehicleEntry, "selected">>, period: 
       return [];
     }
     return [{
-      name: vehicle.name, from, km, missing, unlistedKm: driven.reduce((total, row) => total + (row.driveUnlistedKm ?? 0), 0), energy: sum(bills),
+      name: vehicle.name, from, km, missing, leftOut: leftOutCharges(stats, { first: from, last }),
+      unlistedKm: driven.reduce((total, row) => total + (row.driveUnlistedKm ?? 0), 0), energy: sum(bills),
       fuel: driven.reduce((total, row) => total + row.driveDistanceKm / 100 * liters * petrolPrice(stats, row.day)!, 0),
       rent: fixedTotal((costs ?? []).filter(cost => cost.kind === "battery"), from, last),
     }];
@@ -116,7 +120,7 @@ export function fuelSavings(all: Array<Omit<VehicleEntry, "selected">>, period: 
   const km = total(car => car.km);
   return {
     from: cars.map(car => car.from).reduce((a, b) => a < b ? a : b), km, unlistedKm: total(car => car.unlistedKm), cars: cars.map(({ name, km }) => ({ name, km })), left, steady: km >= MIN_KM * cars.length,
-    fuel: total(car => car.fuel), energy: total(car => car.energy), missing: total(car => car.missing), rent: total(car => car.rent),
+    fuel: total(car => car.fuel), energy: total(car => car.energy), missing: total(car => car.missing), leftOut: total(car => car.leftOut), rent: total(car => car.rent),
   };
 }
 
@@ -166,7 +170,8 @@ export function costReview(stats: VehicleStatistics, period: Period, today = sha
     const charged = [...bills, ...previous].some(bill => bill.kind === "charge")
       || stats.months.some(row => row.chargeEstimatedCount && [year, before].includes(row.month.slice(0, 4)));
     // 上一年一月之后才知道每次充电，或有费用缺失时，两期不能直接比较
-    if ((charged ? pricedSince(stats) ?? start : start) <= `${before}-01-31` && sum(previous) > 0 && ![...bills, ...previous].some(bill => bill.cost === null)) {
+    if ((charged ? pricedSince(stats) ?? start : start) <= `${before}-01-31` && sum(previous) > 0 && ![...bills, ...previous].some(bill => bill.cost === null)
+      && !leftOutCharges(stats, { first: `${before}-01-01`, last })) {
       const difference = sum(bills) - sum(previous);
       change = { since: last === today ? "去年同期" : "上一年", difference, percent: difference / sum(previous) * 100 };
     }

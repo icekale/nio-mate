@@ -1520,7 +1520,8 @@
           "unitOfTemperature": { "type": "string", "enum": ["C", "F"] },
           "preferredRange": { "type": "string", "enum": ["rated", "ideal"] },
           "themeMode": { "type": "string", "enum": ["light", "system", "dark"] },
-          "language": { "type": "string" }
+          "language": { "type": "string" },
+          "estimatedCharges": { "type": "string", "enum": ["counted", "left_out"], "description": "推算的充电算不算进统计" }
         }
       },
       "GlobalSettingsPatch": {
@@ -1530,7 +1531,8 @@
           "unitOfTemperature": { "type": "string", "enum": ["C", "F"] },
           "preferredRange": { "type": "string", "enum": ["rated", "ideal"] },
           "themeMode": { "type": "string", "enum": ["light", "system", "dark"] },
-          "language": { "type": "string", "description": "去空白后非空才写入" }
+          "language": { "type": "string", "description": "去空白后非空才写入" },
+          "estimatedCharges": { "type": "string", "enum": ["counted", "left_out"], "description": "推算的充电算不算进统计" }
         }
       },
       "GlobalSettingsResponse": {
@@ -1611,6 +1613,7 @@
           "chargeCount": { "type": "integer" },
           "chargeEstimatedCount": { "type": "integer", "description": "chargeCount 里按蔚来的行程推算的次数，没有时省略" },
           "chargeEstimatedUnpricedCount": { "type": "integer", "description": "推算的充电里没有费用的次数，没有推算的充电时省略" },
+          "chargeLeftOutCount": { "type": "integer", "description": "车主选了不算进统计的推算充电次数，其他数字都不含它们；只在合计里有，没有时省略" },
           "swapCount": { "type": "integer" },
           "energyKwh": { "type": "number" },
           "chargeEnergyKwh": { "type": "number" },

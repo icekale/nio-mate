@@ -1,7 +1,7 @@
 use nio_store::swap_readings::{Charge, DayUse};
 use nio_store::trip_energy::{ListedTrip, TripReading};
 use nio_store::trip_routes::TripRoute;
-use nio_store::{EnergyListQuery, Store};
+use nio_store::{EnergyListQuery, EnergySummaryBucket, GlobalSettingsPatch, Store};
 use serde_json::json;
 
 const HOUR: i64 = 3_600_000;
@@ -132,6 +132,32 @@ fn a_gain_between_two_trips_is_a_charge_unless_a_swap_or_a_record_explains_it() 
         ["swap_order", "trips"],
         "newest first, after the first"
     );
+
+    // The owner wants only recorded charges in the statistics. The list still has all of them.
+    let summary = || f.store.summarize_energy("p", "v", None).unwrap().bucket;
+    let counts = |row: &EnergySummaryBucket| (row.charge_count, row.charge_left_out_count);
+    assert_eq!(counts(&summary()), (2, 0));
+    let choose = |value: &str| {
+        let patch = GlobalSettingsPatch {
+            estimated_charges: Some(value.to_string()),
+            ..Default::default()
+        };
+        f.store.save_global_settings(&patch, 3).unwrap();
+    };
+    choose("left_out");
+    assert_eq!(counts(&summary()), (1, 1));
+    let without = f.store.vehicle_statistics("p", "v", at(40)).unwrap();
+    let march = without.months.last().unwrap();
+    assert_eq!((march.charge_count, march.charge_estimated_count), (1, 0));
+    assert_eq!(without.bills.len(), 2);
+    assert_eq!(without.charges_since, without.recorded_since);
+    let left_out = without.left_out.unwrap();
+    assert_eq!(left_out.since, stats.charges_since);
+    assert_eq!(left_out.days, ["2026-03-01"]);
+    let list = f.store.list_energy_history("p", "v", &all, 9, 0).unwrap();
+    assert_eq!(list.total, 3);
+    choose("counted");
+    assert_eq!(f.store.vehicle_statistics("p", "v", at(40)).unwrap(), stats);
 }
 
 /// Next to the station the order is not made on the way: at home before setting off, or the car

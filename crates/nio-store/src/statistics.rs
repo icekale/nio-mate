@@ -93,6 +93,15 @@ pub struct DayStatistics {
     pub drive_distances_km: Vec<f64>,
 }
 
+/// The charges worked out from NIO's trips, when the owner does not want them counted.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LeftOut {
+    /// What `charges_since` would be with them.
+    pub since: Option<String>,
+    /// The day of each.
+    pub days: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VehicleStatistics {
@@ -100,6 +109,8 @@ pub struct VehicleStatistics {
     pub recorded_since: Option<String>,
     /// First day from which every charge is known, recorded or worked out from NIO's trips.
     pub charges_since: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<LeftOut>,
     pub months: Vec<MonthStatistics>,
     pub days: Vec<DayStatistics>,
     /// Every charge and swap, oldest first.
@@ -240,8 +251,14 @@ impl Store {
         // Read once for the charges, the distances, the energy and the habits.
         let history = self.trips_and_refills(profile, vehicle_id, false)?;
         let mut earlier_bills = Vec::new();
+        let counted = self.counts_estimated_charges()?;
+        let mut left_out = Vec::new();
         for charge in self.charges_between(profile, vehicle_id, &history)? {
             let day = local_day_key(charge.start_at, SHANGHAI_OFFSET_MS);
+            if !counted {
+                left_out.push(day);
+                continue;
+            }
             let kwh = charge.energy_kwh.unwrap_or(0.0);
             let cost = charge.cost.unwrap_or(0.0);
             earlier_bills.push(EnergyBill {
@@ -441,9 +458,19 @@ impl Store {
         let chosen = chosen.and_then(|fuel| fuel.province.as_deref());
         let fuel_price = self.fuel_price(profile, vehicle_id, chosen)?;
         let assisted = self.assisted_driving(profile, vehicle_id)?;
+        let recorded_since = self.recorded_since(profile, vehicle_id)?;
+        let since = self.charges_since(profile, vehicle_id)?;
+        let (charges_since, left_out) = match counted {
+            true => (since, None),
+            false => {
+                let days = left_out;
+                (recorded_since.clone(), Some(LeftOut { since, days }))
+            }
+        };
         Ok(VehicleStatistics {
-            recorded_since: self.recorded_since(profile, vehicle_id)?,
-            charges_since: self.charges_since(profile, vehicle_id)?,
+            recorded_since,
+            charges_since,
+            left_out,
             months,
             days,
             bills,

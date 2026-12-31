@@ -320,7 +320,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | 2 | `value` | TEXT | NOT NULL | JSON 序列化值 |
 | 3 | `updated_at` | INTEGER | 可空 | 保存时间 epoch ms |
 
-语义：v1 键集合与默认值由 `GLOBAL_DEFAULTS` 固定：`unitOfLength: "km"`（类型域 `km` / `mi`）、`unitOfTemperature: "C"`（`C` / `F`）、`preferredRange: "rated"`（`rated` / `ideal`）、`themeMode: "system"`（`light` / `system` / `dark`）、`language: "zh"`（字符串）。`readGlobalSettings()` 从默认可变拷贝开始，读取全部行，仅当 `key` 存在于默认键集合时 `JSON.parse(value)` 覆盖；某个值 JSON 损坏会触发 `query` 兜底返回全默认值并 `warnOnce("read-global-settings")`。`saveGlobalSettings(patch)` 合并后把默认键集合内所有已定义值以相同 `updated_at = Date.now()` 逐行 upsert。无 profile / vehicle 作用域。
+语义：v1 键集合与默认值由 `GLOBAL_DEFAULTS` 固定：`unitOfLength: "km"`（类型域 `km` / `mi`）、`unitOfTemperature: "C"`（`C` / `F`）、`preferredRange: "rated"`（`rated` / `ideal`）、`themeMode: "system"`（`light` / `system` / `dark`）、`language: "zh"`（字符串）。后来新增 `estimatedCharges: "counted"`（`counted` / `left_out`，推算的充电算不算进统计）。`readGlobalSettings()` 从默认可变拷贝开始，读取全部行，仅当 `key` 存在于默认键集合时 `JSON.parse(value)` 覆盖；某个值 JSON 损坏会触发 `query` 兜底返回全默认值并 `warnOnce("read-global-settings")`。`saveGlobalSettings(patch)` 合并后把默认键集合内所有已定义值以相同 `updated_at = Date.now()` 逐行 upsert。无 profile / vehicle 作用域。
 
 ### 4.12 `energy_sessions`
 
