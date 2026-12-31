@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use nio_core::{match_geofence, DriveRecord, GeofenceRecord, DAY_MS};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, types::ValueRef, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::trip_energy::{Climb, EarlierDrive, ListedTrip, MIN_KM};
@@ -35,6 +35,21 @@ pub struct TripRoute {
     /// Metres above the sea at each point; empty when it cannot be told.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     heights: Option<String>,
+}
+
+/// The ends of a `TripRoute`, read without the rest: that is nearly all of what is saved.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct RouteEnds {
+    pub start: (f64, f64),
+    pub end: (f64, f64),
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+/// From the column `route`; `None` as well when the trip has none.
+pub(crate) fn route_ends(saved: ValueRef) -> rusqlite::Result<Option<RouteEnds>> {
+    let text = saved.as_str_or_null()?;
+    Ok(text.and_then(|text| serde_json::from_str::<Option<RouteEnds>>(text).ok()?))
 }
 
 /// By the id of the trip, the names of where it began and ended.
@@ -273,6 +288,23 @@ impl Store {
             params![profile, vehicle_id],
             |row| row.get(0),
         )?)
+    }
+
+    /// Where one trip began and ended.
+    pub(crate) fn trip_ends(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        trip_id: &str,
+    ) -> Result<Option<RouteEnds>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT route FROM trip_energy
+             WHERE profile = ?1 AND vehicle_id = ?2 AND trip_id = ?3",
+        )?;
+        let ends = stmt.query_row(params![profile, vehicle_id, trip_id], |row| {
+            route_ends(row.get_ref(0)?)
+        });
+        Ok(ends.optional()?.flatten())
     }
 
     /// By the number of the trip.
