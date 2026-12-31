@@ -151,7 +151,7 @@
 | `NIO_DATA_DIR` | 否 | — | 数据根目录；缺省 path.join(NIO_PROJECT_ROOT ?? cwd, "data")；有登录会话时子目录切到 <父目录>/profiles/<profile>/<vehicleId\|account>。 | crates/nio-mated/src/lib.rs<br>crates/nio-mated/src/quick_auth.rs<br>crates/nio-store/src/lib.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_KEYS_DIR` | 否 | `/keys` | Docker 会话密钥目录，读取 session.key 解密 /data/session.enc。 | crates/nio-mated/src/lib.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_APP_MODE` | 否 | — | desktop \| docker \| 未设置；由桌面壳写入。Docker 中存在加密会话时按 docker 处理。 | crates/nio-mated/src/fetch.rs<br>crates/nio-mated/src/workspace.rs<br>src-tauri/src/supervisor.rs |
-| `NIO_WEB_PASSWORD` | 是 | （空） | 管理员的访问密码，设置后可以添加访客；trim 后非空即启用访问密码（登录页 + HMAC 签名 Cookie）；为空时仅允许 Host 127.0.0.1:17861 / localhost:17861。deploy/unraid/compose.yaml 用 ${NIO_WEB_PASSWORD:?} 强制要求。 | .github/workflows/ci.yml<br>crates/nio-api/src/guards.rs<br>crates/nio-mated/src/lib.rs |
+| `NIO_WEB_PASSWORD` | 是 | （空） | 管理员的访问密码。第一次出现时用它创建账户 owner.json，已登录的设备不掉线；以后值改变时重设密码，值不变时不起作用。为空且没有账户时，本机 localhost 照常使用，局域网只能在没有任何记录时创建账户。桌面版忽略。见 ADR 0042。 | .github/workflows/ci.yml<br>crates/nio-api/src/guards.rs<br>crates/nio-mated/src/lib.rs |
 | `NIO_SKIP_LEGACY_MIGRATION` | 否 | `0` | 仅 "1" 跳过从相邻 nio-dash-plus 用户目录复制旧数据。 | src-tauri/src/main.rs |
 | `NIO_DESKTOP_NOTIFY_FILE` | 否 | （空） | 仅桌面壳设置：库存与车况提醒追加到该 JSON 队列，由桌面壳发送系统通知。 | crates/nio-mated/src/stock_watch.rs<br>crates/nio-mated/src/vehicle_alerts.rs<br>src-tauri/src/supervisor.rs |
 | `NIO_DASH_PORT` | 否 | `17861` | 仅 deploy/unraid/compose.yaml 端口映射插值使用，应用代码不读取。 | deploy/unraid/compose.yaml |

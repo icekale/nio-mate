@@ -16,8 +16,8 @@ services:
     ports:
       - "${NIO_DASH_PORT:-17861}:17861"
     environment:
-      # 从局域网访问必须设置访问密码：没有密码时服务端只接受 localhost 的 Host。
-      NIO_WEB_PASSWORD: ${NIO_WEB_PASSWORD:?请设置 NIO_WEB_PASSWORD}
+      # 可以留空，第一次从局域网打开时创建账户。填了就是账户的密码；以后换一个值会重设密码。
+      NIO_WEB_PASSWORD: ${NIO_WEB_PASSWORD:-}
     read_only: true
     tmpfs:
       - /tmp:rw,nosuid,nodev,mode=1777,size=64m

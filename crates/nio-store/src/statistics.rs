@@ -150,6 +150,23 @@ fn day_sql(column: &str) -> String {
 }
 
 impl Store {
+    /// Whether anything about any car or account is kept here.
+    pub fn has_records(&self) -> Result<bool> {
+        let tables = [
+            "positions",
+            "vehicle_snapshots",
+            "vehicle_documents",
+            "energy_sessions",
+            "trip_energy",
+            "orders",
+            "checkin_records",
+            "geofences",
+        ];
+        let any = tables.map(|table| format!("EXISTS (SELECT 1 FROM {table})"));
+        let sql = format!("SELECT {}", any.join(" OR "));
+        Ok(self.conn.query_row(&sql, [], |row| row.get(0))?)
+    }
+
     /// Cars of this account with any records. The `default` scope is not a real car, so it only
     /// counts when there is no other.
     pub fn recorded_vehicles(&self, profile: &str) -> Result<Vec<String>> {

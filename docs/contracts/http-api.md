@@ -59,7 +59,8 @@
 - 静态文件路径解析后必须位于 `staticDir` 下（`path.resolve(filePath).startsWith(path.resolve(staticDir) + path.sep)`），否则 403 `{ ok: false, error: "forbidden" }`。
 
 **Docker session（`apps/session/server.ts`）**
-- `NIO_WEB_PASSWORD` 去空白后非空即 `authRequired = true`。
+- Rust 核心：有 `owner.json` 即 `authRequired = true`，`NIO_WEB_PASSWORD` 只用来创建账户和重设密码，见 [ADR 0042](../adr/0042-owner-account.md)。旧版：`NIO_WEB_PASSWORD` 去空白后非空即 `authRequired = true`。
+- 没有账户时（桌面版除外）：`Host` 为本机时照常使用；其他地址的 `/api/*`、`/data/*` 一律 403 `{}`，页面是创建账户页（200，仅限局域网且没有任何记录）或说明页（403）。
 - `localRequest(req)`（HTTP 与 WebSocket 共用）：
   - 未启用密码时：Host 必须是 `127.0.0.1:17861` 或 `localhost:17861`；若带 `Origin`，必须是 `http://<Host>`。
   - 启用密码时：必须有 Host；`sameOrigin(req)` 要求 `Origin` 缺省，或等于 `http://<Host>` / `https://<Host>`。
@@ -75,7 +76,7 @@
 - 登录限流：按 `req.socket.remoteAddress` 统计，10 次失败 / 10 分钟窗口；请求带 `CF-Connecting-IP`（Cloudflare Tunnel）时按「连接地址 + 该访客地址」统计，IPv6 取 /64，同一连接地址的这类请求合计 100 次（Rust 核心，见 [ADR 0030](../adr/0030-cloudflare-tunnel.md)）；到达上限返回 429 HTML（登录页含错误文案）+ `Retry-After` 秒数 + 登录页 CSP。
 - `/screen` WebSocket 升级条件（见 §4）：`req.url === '/screen'`、`localRequest(req)`、`Origin` 存在且 `sameOrigin(req)`、`phase === 'login'`、`mayView(req)`、当前无其他 viewer；任一不满足则直接销毁 socket。
 - 只读 API Token：当前未实现，本契约不包含；访问控制仅上述 Host/Origin、`NIO_WEB_PASSWORD`、访客密码与 Cookie。
-- 访客（Rust 核心，见 [ADR 0028](../adr/0028-visitors.md)）：`dash_auth` 也可以是访客的随机凭据。每个请求按 `crates/nio-api/src/access.rs` 的列表检查级别，级别不够或没有列出的返回 403 `{ ok: false, error: "你没有这项权限，请联系管理员" }`。没有勾选的车按不存在处理（409，`/api/select` 为 404）。`/data/vehicle.json`、`/data/change.json`、`/api/tray`、`/api/fetch-log` 和 `/api/dispatch` 的回答按级别删减，`/api/notifications` 只返回能看的提醒。
+- 家庭成员（以前叫访客，Rust 核心，见 [ADR 0028](../adr/0028-visitors.md)）：`dash_auth` 也可以是他们的随机凭据。每个请求按 `crates/nio-api/src/access.rs` 的列表检查级别，级别不够或没有列出的返回 403 `{ ok: false, error: "你没有这项权限，请联系管理员" }`。没有勾选的车按不存在处理（409，`/api/select` 为 404）。`/data/vehicle.json`、`/data/change.json`、`/api/tray`、`/api/fetch-log` 和 `/api/dispatch` 的回答按级别删减，`/api/notifications` 只返回能看的提醒。
 
 以下 `/__internal/*` 路由只存在于 Node 服务，常驻 sidecar 移除后不再被 Rust 使用。`POST /__internal/fetch-log` 由 `scripts/app-server.ts` 提供，用于追加 `fetch-log` 条目（Phase 6 起 Rust 任务直接写作用域内的 `fetch-log.json`，不再调用此路由；`{ slot, level, message, detail? }`，`detail` 为可选对象）；`POST /__internal/mystery-box-blackbox` 同样仅回环，供 Rust 福利模块请求 Node 侧生成同盾 Black-Box（`{ planId?, channel? }` → `{ ok, blackbox }` 或 `{ ok: false, error }`）；Rust 代理不转发 `/__internal/*`。
 
@@ -191,6 +192,8 @@
 |---|---|---|---|---|
 | GET | `/health` | 先过 `localRequest`；在密码门之前处理 | `{ ok: true }` | 200；非 GET → 405 `{}`。Compose healthcheck 使用 `GET /health`（不带 Cookie）。 |
 | GET | `/auth/login` | 启用 `NIO_WEB_PASSWORD` 且未通过 `mayAccess` 时，作为普通非 `/api/` 页面渲染登录表单 | HTML 登录页（`loginPage()`） | 200（仅未通过密码门时）；启用密码且已登录、或未启用密码时落入静态查询 → 404 `{}`。 |
+| GET / POST | `/auth/create` | 仅在没有账户时；本机，或没有任何记录时的局域网（来源和 `Host` 都是私有地址，没有反向代理的请求头）；POST 必须带同源 `Origin`，表单 `name`、`password`（至少 8 位）、`again` | HTML；POST 成功后 303 + `Set-Cookie: dash_auth=...` + `Location: /` | 200 / 303；内容不对 400，不允许创建 403，都是 HTML。已有账户时 GET 为 303 到 `/`。 |
+| GET | `/auth/later` | 仅在没有账户时，仅本机 | 303 + `Set-Cookie: nio_later=1` | 以后打开首页不再先显示创建页。 |
 | POST | `/auth/login` | `NIO_WEB_PASSWORD` 必须非空；限流 10 次 / 10 分钟 / 来源（见 §登录限流）；body ≤4,096 字节；`Content-Type` 含 `application/json` 时取 `{password}`，否则按表单 `password` 解析 | 成功：303 空 body + `Set-Cookie: dash_auth=...` + `Location: /`；失败：HTML 登录页 | 303 成功；401（密码错误，HTML，累计失败）；429（超限，HTML + `Retry-After` 秒数）；`readRequestBody` 错误 / 解析异常 → 400 `{}`（超限会销毁连接）；`localRequest`（Host / 不匹配的 Origin / `sec-fetch-site`）失败 → 403 `{}`。启用密码时允许请求不带 Origin。未启用 `NIO_WEB_PASSWORD` 时该分支不生效，请求落入统一写守卫（缺少同源 Origin 或 `X-Dash: 1` → 403 `{}`，否则 404 `{}`）。 |
 | GET | `/api/session` | 无 `X-Vehicle` 要求；启用密码时需 `dash_auth` | `publicState(req)`（见下） | 200；启用密码且 `mayAccess` 失败 → 401 `{ error: "unauthorized" }`。 |
 | POST | `/api/login` | 必须 `POST` + `Origin` 同源 + `X-Dash: 1`；`phase === "idle" && !workspace.busy`；可在无 account 时调用（用于重新登录） | `publicState(req)` | 202；同时设置 `dash_view` Cookie 并启动 `run('login')`；403（守卫不满足）；409 `{}`（忙 / 非 idle）。 |
@@ -199,7 +202,8 @@
 | POST | `/api/select` | 同上守卫；要求有 account，登录已失效的车也能选；`X-Vehicle` 必须匹配 `login.cars` 中某辆车的 `vehicleKey(login, car.id)` | `publicState(req)` | 202；启动 `run('verify', selected.id)`；不匹配 / 无 account → 404 `{}`；403 / 409 同上。 |
 | POST | `/api/cancel` | 必须 `POST` + `Origin` 同源 + `X-Dash: 1`；`mayView(req)`（`dash_view` Cookie = 当前 `owner`）且存在可取消的 worker（`cancel`） | `{}` | 202；取消当前登录 / 续期 worker；条件不满足时继续走后续门（忙 → 409 `{}`，否则 404 `{}`）。`/api/cancel` 不受 `phase` / `workspace.busy` 阻塞。 |
 | POST | `/api/account-name` | 同上守卫；`X-Account` 指明账号；body `{ name }`，最多 20 字，空字符串恢复为品牌 | `publicState(req)` | 202；没有这个账号 → 404 `{}`。`/api/renew`、`/api/verify`、`/api/logout` 也接受 `X-Account`，没有时为当前车辆所属的账号；`/api/logout` 只退出这一个账号。 |
-| GET / POST | `/api/visitors` | 仅管理员；POST 要求同源 `Origin`，body `{ name, level, cars, accounts, password }`，`level` 为 `status` / `all` / `operate` / `admin` | `{ ok: true, visitors, cars, accounts }`：访客（不含密码），以及可以勾选的车和账号 | 200；内容不对、密码重复或没有设置访问密码 → 400 `{ ok: false, error }`。 |
+| PUT | `/api/owner` | 仅主人本人；同源 `Origin`；body `{ name, password?, current? }`，改密码时 `current` 是现在的密码 | `{ ok: true }` + 新的 `Set-Cookie: dash_auth=...` | 200；内容不对或当前密码不正确 400，家庭成员 403，尝试过多 429。改密码后其他设备的凭据失效。 |
+| GET / POST | `/api/visitors` | 仅管理员；POST 要求同源 `Origin`，body `{ name, level, cars, accounts, password }`，`level` 为 `status` / `all` / `operate` / `admin` | `{ ok: true, visitors, cars, accounts, owner: { name, mine } }`：家庭成员（不含密码），以及可以勾选的车和账号 | 200；内容不对、密码重复或没有创建账户 → 400 `{ ok: false, error }`。 |
 | PUT / DELETE | `/api/visitors/{id}` | 同上；PUT 的 `password` 为空表示不改 | 同上 | 200；改密码或删除后，这位访客的凭据立即失效。 |
 | PUT | `/api/companion` | 要求同源 `Origin`；`X-Vehicle` 指明一位老伙伴；body `{ name?, hidden? }`，名字最多 20 字，空字符串恢复为蔚来的名字 | `{ ok: true }` | 200；还在账号里的车 → 404，名字太长 → 400。老伙伴是已不在账号里、还有记录的车，由 `/api/session` 的 `session.companions` 列出，最后有记录的在前：`{ key, name, model, image, brand, hidden, firstAt, lastAt }`。它们不在 `vehicles` 里，不能用 `/api/select` 选中；页面用 `X-Vehicle` 指明，只能读取以前的记录，其他请求返回 403（`/data/` 下的文件 404），见 [ADR 0039](../adr/0039-old-companions.md)。 |
 | POST | `/auth/logout` | 启用密码且已登录 | 空 | 204，清除 `dash_auth`；凭据本身不作废。 |

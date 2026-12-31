@@ -55,6 +55,18 @@ struct Remote {
 }
 
 const CAR_COOKIE: &str = "nio_car=";
+const TOKEN_COOKIE: &str = "dash_auth=";
+
+/// What the server asks to keep under this name.
+fn cookie_from(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .find_map(|cookie| {
+            let value = cookie.to_str().ok()?.strip_prefix(name)?;
+            Some(value.split(';').next()?.to_string())
+        })
+}
 
 pub struct Client {
     file: PathBuf,
@@ -171,14 +183,19 @@ impl Client {
         Ok(())
     }
 
-    /// Not a new connection, so nothing starts over.
-    fn remember_car(&self, asked: &Remote, car: String) {
+    /// Not a new connection, so nothing starts over. The token is a new one after the password was
+    /// changed from here.
+    fn remember(&self, asked: &Remote, car: Option<String>, token: Option<String>) {
         let mut current = self.remote.write().unwrap();
         let Some(remote) = current.as_mut().filter(|now| now.url == asked.url) else {
             return;
         };
-        if remote.car.as_ref() != Some(&car) {
-            remote.car = Some(car);
+        let before = remote.clone();
+        remote.car = car.or(remote.car.take());
+        if let Some(token) = token.filter(|token| !token.is_empty()) {
+            remote.token = token;
+        }
+        if *remote != before {
             let bytes = serde_json::to_vec(remote).unwrap_or_default();
             let _ = nio_auth::write_private_atomic(&self.file, &bytes);
         }
@@ -194,11 +211,7 @@ impl Client {
             .send()
             .await
             .map_err(|_| format!("无法连接 {url}，请检查地址，并确认这台 Mac 能访问它"))?;
-        let cookies = response.headers().get_all(header::SET_COOKIE);
-        let token = cookies.iter().find_map(|cookie| {
-            let value = cookie.to_str().ok()?.strip_prefix("dash_auth=")?;
-            Some(value.split(';').next()?.to_string())
-        });
+        let token = cookie_from(response.headers(), TOKEN_COOKIE);
         match (response.status().as_u16(), token) {
             (303, Some(token)) => Ok(Remote {
                 url,
@@ -206,7 +219,7 @@ impl Client {
                 car: None,
             }),
             (401, _) => Err("访问密码不正确".to_string()),
-            (403, _) => Err("服务器没有设置访问密码，无法从其他设备连接".to_string()),
+            (403, _) => Err("服务器还没有创建账户，请先用浏览器打开它创建".to_string()),
             (429, _) => Err("尝试次数过多，请 10 分钟后再试".to_string()),
             _ => Err(format!("{url} 不是 NIO Mate，或版本太旧")),
         }
@@ -271,7 +284,7 @@ impl Client {
             }
         }
         let car = remote.car.as_deref().unwrap_or_default();
-        let cookie = format!("dash_auth={}; {CAR_COOKIE}{car}", remote.token);
+        let cookie = format!("{TOKEN_COOKIE}{}; {CAR_COOKIE}{car}", remote.token);
         if let Ok(cookie) = HeaderValue::from_str(&cookie) {
             headers.insert(header::COOKIE, cookie);
         }
@@ -290,14 +303,9 @@ impl Client {
             return refused(StatusCode::BAD_GATEWAY, &message);
         };
         let status = received.status();
-        let cookies = received.headers().get_all(header::SET_COOKIE);
-        let car = cookies.iter().find_map(|cookie| {
-            let value = cookie.to_str().ok()?.strip_prefix(CAR_COOKIE)?;
-            Some(value.split(';').next()?.to_string())
-        });
-        if let Some(car) = car {
-            self.remember_car(remote, car);
-        }
+        let car = cookie_from(received.headers(), CAR_COOKIE);
+        let token = cookie_from(received.headers(), TOKEN_COOKIE);
+        self.remember(remote, car, token);
         let kept = PASSED_BACK.map(|name| {
             let value = received.headers().get(&name).cloned();
             (name, value)
@@ -351,7 +359,7 @@ impl Client {
 
     async fn notices(&self, remote: &Remote) -> Option<Vec<Value>> {
         let request = self.http.get(format!("{}/api/notifications", remote.url));
-        let cookie = format!("dash_auth={}", remote.token);
+        let cookie = format!("{TOKEN_COOKIE}{}", remote.token);
         let response = request.header(header::COOKIE, cookie).send().await.ok()?;
         let body: Value = response.error_for_status().ok()?.json().await.ok()?;
         body["items"].as_array().cloned()

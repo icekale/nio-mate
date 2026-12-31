@@ -34,14 +34,14 @@ test("看老伙伴时只有以前的记录，没有要看现在情况的页面",
   assert.equal(pageAllowed("companion"), false, "现在的车没有这个页面");
 });
 
-test("每一级访客只看到自己能打开的页面", () => {
+test("每一级家庭成员只看到自己能打开的页面", () => {
   const pagesOf = (level: Level) => navGroupsFor({ level }).flatMap(group => group.pages);
   assert.deepEqual(pagesOf("status"), ["home", "details", "updates", "checkin", "tasks", "sync"]);
   const all = pagesOf("all");
   assert.ok(all.includes("trips") && all.includes("stats") && !all.includes("settings"));
   assert.ok(pagesOf("operate").includes("settings"));
   for (const page of ["visitors", "account", "app", "stock"] as const) assert.equal(pagesOf("operate").includes(page), false, page);
-  // 没有访问密码时，谁都是管理员，也就没有访客
+  // 没有创建账户时，谁都是管理员，也就没有家庭成员
   assert.equal(pageAllowed("visitors", { guarded: false }), false);
   // 连接服务器的 Mac 总能更新自己和断开连接
   assert.ok(pageAllowed("account", { level: "status", desktop: true }));
