@@ -255,6 +255,21 @@ pub fn same_charge(from: &VehicleLogPosition, to: &VehicleLogPosition) -> bool {
     gap <= CHARGE_MAX_GAP_MS || gap <= CHARGE_UNSEEN_GAP_MS && gained_standing(from, to).is_some()
 }
 
+/// Whether the battery was swapped between two samples. The odometer shows whole kilometres: a car
+/// that went to a station around the corner seems to have stood still.
+fn swapped_between(
+    swaps: &[(i64, i64)],
+    from: &VehicleLogPosition,
+    to: &VehicleLogPosition,
+) -> bool {
+    // Often nobody knows when it was done. A car that charges already has the new battery.
+    let charging = state_of_position(from) == "charging";
+    swaps.iter().any(|(ordered, done)| {
+        let latest = if charging { ordered } else { done };
+        *ordered <= to.ts && *latest >= from.ts
+    })
+}
+
 /// What the battery gained between a charging sample and the resting one next to it was charged
 /// too; the power tells for how long. Returns when that part of the charge began or ended.
 fn charged_beside(
@@ -402,6 +417,16 @@ pub fn build_energy_segments(
     positions: &[VehicleLogPosition],
     capacity: impl Into<Capacity>,
 ) -> Vec<BuiltEnergySegment> {
+    build_segments_around_swaps(positions, capacity, &[])
+}
+
+/// The same when it is known from orders when the battery was swapped, each from the order until it
+/// was done: what the battery gained by that was not charged.
+pub fn build_segments_around_swaps(
+    positions: &[VehicleLogPosition],
+    capacity: impl Into<Capacity>,
+    swaps: &[(i64, i64)],
+) -> Vec<BuiltEnergySegment> {
     let capacity = &capacity.into();
     let mut sorted: Vec<&VehicleLogPosition> = positions.iter().collect();
     sorted.sort_by_key(|pos| pos.ts);
@@ -419,7 +444,9 @@ pub fn build_energy_segments(
                 let prev = sorted[index - 1];
                 let joined = match kind {
                     EnergyKind::Swap => pos.ts - prev.ts <= SWAP_MAX_GAP_MS,
-                    EnergyKind::Charge => same_charge(prev, pos),
+                    EnergyKind::Charge => {
+                        same_charge(prev, pos) && !swapped_between(swaps, prev, pos)
+                    }
                 };
                 if joined {
                     *end = index + 1;
@@ -432,9 +459,11 @@ pub fn build_energy_segments(
     runs.iter()
         .map(|&(kind, start, end)| {
             let before = start.checked_sub(1).map(|index| sorted[index]);
+            let before = before.filter(|pos| !swapped_between(swaps, pos, sorted[start]));
             // A charge that follows takes what was gained in between as its own.
             let after = sorted.get(end).copied();
             let after = after.filter(|pos| state_of_position(pos) != "charging");
+            let after = after.filter(|pos| !swapped_between(swaps, sorted[end - 1], pos));
             let usable_kwh = capacity.at(sorted[start].ts);
             build_segment(&sorted[start..end], before, after, kind, usable_kwh)
         })

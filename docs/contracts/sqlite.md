@@ -381,7 +381,7 @@ ID 规则：
 分段、能量估算与同步：
 
 - `buildEnergySegments(positions, usableKwh = DEFAULT_USABLE_KWH)`：过滤非有限 `ts` 后按 `ts` 稳定排序；逐个用 `stateOfPosition` 取状态，只有 `charging` / `swap` 进入分段，其余状态立即 flush；运行状态切换时 flush。同一运行内相邻采样间隔**严格大于**阈值时 flush：充电 `CHARGE_MAX_GAP_MS = 2 * 60 * 60 * 1000`（2 小时，恰好 2 小时不切分；里程表没变且电量上升时放宽到 `CHARGE_UNSEEN_GAP_MS`，12 小时），换电 `SWAP_MAX_GAP_MS = 30 * 60 * 1000`（30 分钟）。单采样也会形成一段。
-- 充电段还计入紧邻的非充电采样，见 [ADR 0019](../adr/0019-charges-across-gaps.md)：里程表没变且电量上升时，`startSoc` / `endSoc` 取该采样，`startAt` / `endAt` 按充入的电量和当时的功率推算，不超出该采样的时间。
+- 充电段还计入紧邻的非充电采样，见 [ADR 0019](../adr/0019-charges-across-gaps.md)：里程表没变且电量上升时，`startSoc` / `endSoc` 取该采样，`startAt` / `endAt` 按充入的电量和当时的功率推算，不超出该采样的时间。两个采样之间有换电订单（从下单到完成，没有完成时间时按 10 分钟）时，中间增加的电量是换电带来的，不算充入，前后也不算同一次充电。
 - 段字段：其余情况 `startAt` / `endAt` 为首末采样 ts；`startSoc` / `endSoc` 为运行内首个 / 最后一个有限 `soc`；`startRangeKm` / `endRangeKm`、`startMileage` / `endMileage` 同理取首个 / 最后一个有限值。`lat` / `lng` 取运行内第一个有效 GPS 对的坐标（`abs(lat) >= 0.01 || abs(lng) >= 0.01` 且有限），否则均为 NULL。
 - 能量估算：仅当 `startSoc`、`endSoc` 均有限且 `endSoc > startSoc` 时 `energy_kwh = round2(((endSoc - startSoc) / 100) * usableKwh)`、`energy_source = "soc_delta"`；否则 `energy_kwh = NULL`、`energy_source = "none"`。**不做功率积分**；`max_power_w` 仅对 charge 段取运行内最大正 `charging_power_w`，swap 段恒为 NULL。`usableKwh` 优先 `car_settings.usableKwh`（有限且 `> 0`），否则 75。
 - 置信度：

@@ -2,7 +2,7 @@
 //! are left while there is still time to choose where to swap: many of them are only valid at the
 //! stations along the motorways.
 
-use crate::fetch::last_success;
+use crate::fetch::orders_read_at;
 use crate::nio_trips::{Reader, Stop};
 use crate::vehicle_alerts::{dispatch, DispatchOptions};
 use nio_auth::Level;
@@ -158,9 +158,7 @@ pub(crate) fn remind(
     let Some(left) = perk.left.filter(|_| perk.other.is_none()) else {
         return false;
     };
-    // The first also covers the other cars of the account, the second an account without orders.
-    let read_at = store.orders_read_at(profile).ok().flatten();
-    let read_at = read_at.max(last_success(data_dir, "last-fetch-change.json"));
+    let read_at = orders_read_at(store, profile, data_dir);
     if read_at.is_none_or(|at| now - at > ORDERS_FRESH_MS) {
         // Refused or offline: a wrong number is worse than none.
         if now - reminder.asked_at < ORDERS_FRESH_MS {

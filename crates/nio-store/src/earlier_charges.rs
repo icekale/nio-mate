@@ -163,6 +163,23 @@ impl Store {
 
         let mut explained = vec![false; trips.len()];
         for (swap, from, to) in known {
+            if swap {
+                // Ordered at home, or with a wait at the station, the nearest stay can be another
+                // one. It was swapped where the battery got fuller.
+                let arrived = from + ARRIVAL_MS;
+                let first = trips.partition_point(|trip| trip.end_at < arrived - NEAR_MS);
+                let last = trips.partition_point(|trip| trip.end_at <= arrived + NEAR_MS);
+                let fuller = |index: &usize| {
+                    let next = trips.get(index + 1).filter(|next| next.start_at > from);
+                    let levels = trips[*index].end.zip(next.and_then(|next| next.start));
+                    levels.is_some_and(|(before, after)| after.soc - before.soc >= MIN_GAIN)
+                };
+                let off = |index: &usize| (trips[*index].end_at - arrived).abs();
+                if let Some(index) = (first..last).filter(fuller).min_by_key(off) {
+                    explained[index] = true;
+                    continue;
+                }
+            }
             // The trips that began before it was over; the last one of them can still have been running.
             let after = trips.partition_point(|trip| trip.start_at <= to);
             for index in (0..after).rev() {
