@@ -32,6 +32,7 @@ const Hero = part(() => import("./components/VehicleHero").then(m => m.VehicleHe
 const Trips = part(() => import("./components/DailyPathMap").then(m => m.DailyPathMap));
 const Tracks = part(() => import("./components/TracksMap").then(m => m.TracksMap));
 const Orders = part(() => import("./components/SwapHistory").then(m => m.SwapHistory));
+const Stations = part(() => import("./components/StationsPage").then(m => m.StationsPage));
 const Swaps = part(() => import("./components/SwapArchivePage").then(m => m.SwapArchivePage));
 const Maintenance = part(() => import("./components/MaintenanceRecords").then(m => m.MaintenanceRecords));
 const Statistics = part(() => import("./components/Statistics").then(m => m.Statistics));
@@ -47,7 +48,7 @@ const Tasks = part(() => import("./components/TaskPanel").then(m => m.TaskPanel)
 /** 每个页面用到的部件，和数据同时下载 */
 const parts: Record<Section, { ready: () => Promise<void> }[]> = {
   companion: [CompanionView], dispatch: [DispatchView], details: [Hero, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys],
-  orders: [Orders, Maintenance], swaps: [Swaps], battery: [Battery], stats: [Statistics], trends: [Trends],
+  orders: [Orders, Maintenance], stations: [Stations], swaps: [Swaps], battery: [Battery], stats: [Statistics], trends: [Trends],
   achievements: [Achievements], checkin: [Settings], tasks: [Tasks], stock: [Settings], sync: [Settings], account: [Account],
   app: [AppUpdate],
 };
@@ -235,6 +236,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onLook }: Pr
     {section === "journeys" && data && <Journeys stamp={data} />}
     {section === "achievements" && data && <Achievements stamp={data} />}
     {section === "places" && data && <Places stamp={data} />}
+    {section === "stations" && data && <Stations brand={brand} stamp={data} />}
     {section === "swaps" && data && <Swaps stamp={data} />}
     {section === "battery" && data && <Battery stamp={data} />}
     {section === "trends" && data && <Trends stamp={data} />}

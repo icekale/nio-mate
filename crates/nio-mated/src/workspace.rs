@@ -2238,7 +2238,8 @@ fn empty_folder(folder: &Path, cars: &BTreeSet<String>) -> Result<(), String> {
     Ok(())
 }
 
-/// Asks NIO what a station the car has been to holds right now.
+/// Asks NIO what a station holds right now: one the car has been to, by its name, or any other by
+/// its number on the map.
 async fn station_live(
     request: &WorkspaceRequest,
     data_dir: &Path,
@@ -2251,10 +2252,26 @@ async fn station_live(
         nio_auth::Brand::Nio | nio_auth::Brand::Onvo => {}
         nio_auth::Brand::Firefly => return Err("萤火虫账号还不能查询换电站".to_string()),
     }
-    let station = url::form_urlencoded::parse(request.query.as_bytes())
-        .find(|(key, _)| key == "station")
-        .map(|(_, value)| value.into_owned())
-        .unwrap_or_default();
+    let asked = |name: &str| {
+        url::form_urlencoded::parse(request.query.as_bytes())
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    if let Some(number) = asked("number") {
+        if !crate::stations::is_swap_number(&number) {
+            return Err("没有指明是哪座站".to_string());
+        }
+        let transport = nio_fetch::ReqwestTransport::new()?;
+        return crate::stations::numbered_station_live(
+            &transport,
+            login,
+            &vehicle,
+            &number,
+            now_ms(),
+        )
+        .await;
+    }
+    let station = asked("station").unwrap_or_default();
     let known = Store::open_data_dir(data_dir)
         .and_then(|store| store.swap_archive(&scope.profile, &vehicle))
         .is_ok_and(|archive| archive.stations.iter().any(|known| known.name == station));
@@ -2413,6 +2430,26 @@ impl WorkspaceHandler for DaemonWorkspace {
                 match station_live(&request, &data_dir).await {
                     Ok(live) => json_response(200, json!({"ok": true, "live": live})),
                     Err(error) => json_response(502, json!({"ok": false, "error": error})),
+                }
+            });
+        }
+        if crate::station_map::PATHS.contains(&request.path.as_str()) {
+            return Box::pin(async move {
+                if request.method != "GET" {
+                    return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+                }
+                let transport = match nio_fetch::ReqwestTransport::new() {
+                    Ok(transport) => transport,
+                    Err(error) => return json_response(500, json!({"ok": false, "error": error})),
+                };
+                match crate::station_map::answer(&transport, &request.path, &request.query).await {
+                    Ok(mut body) => {
+                        body["ok"] = json!(true);
+                        json_response(200, body)
+                    }
+                    Err((status, error)) => {
+                        json_response(status, json!({"ok": false, "error": error}))
+                    }
                 }
             });
         }

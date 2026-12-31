@@ -65,7 +65,7 @@ async fn search_map(transport: &impl Transport, name: &str) -> Result<Value, Str
     ask_map(transport, url, Some(body)).await
 }
 
-async fn ask_map(
+pub(crate) async fn ask_map(
     transport: &impl Transport,
     url: Url,
     body: Option<String>,
@@ -87,7 +87,10 @@ async fn ask_map(
         .await?;
     let body = response.json().ok_or("not JSON")?;
     if response.status != 200 || body["result_code"] != "success" {
-        return Err("refused".to_string());
+        return Err(body["result_code"]
+            .as_str()
+            .unwrap_or("refused")
+            .to_string());
     }
     Ok(body)
 }
@@ -168,6 +171,8 @@ pub(crate) struct StationLive {
     kinds: Vec<BatteryKind>,
 }
 
+const FAILED: &str = "暂时读不到这座站的电池，请稍后再试";
+
 /// What one station holds for one car right now. The message of an error is shown to the owner.
 pub(crate) async fn station_live(
     transport: &impl Transport,
@@ -176,9 +181,25 @@ pub(crate) async fn station_live(
     name: &str,
     now: i64,
 ) -> Result<StationLive, String> {
-    const FAILED: &str = "暂时读不到这座站的电池，请稍后再试";
     let number = station_number(transport, name).await.map_err(|_| FAILED)?;
     let number = number.ok_or("蔚来充电地图上没有找到这座站")?;
+    numbered_station_live(transport, login, vehicle_id, &number, now).await
+}
+
+/// Such as `PS-NIO-3e2a8c1b-0f9d4e77`.
+pub(crate) fn is_swap_number(number: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
+    number.starts_with("PS-") && number.len() <= 64 && number.bytes().all(plain)
+}
+
+/// The same for a station whose number is known already.
+pub(crate) async fn numbered_station_live(
+    transport: &impl Transport,
+    login: SavedLogin,
+    vehicle_id: &str,
+    number: &str,
+    now: i64,
+) -> Result<StationLive, String> {
     let brand = login.brand;
     let mut machine = SessionMachine::new();
     machine.restore(Some(login), now);
@@ -187,7 +208,7 @@ pub(crate) async fn station_live(
         transport,
         now_ms: now,
     };
-    let url = nio_fetch::station_batteries_url(brand, &number, vehicle_id).map_err(|_| FAILED)?;
+    let url = nio_fetch::station_batteries_url(brand, number, vehicle_id).map_err(|_| FAILED)?;
     let headers = BTreeMap::new();
     let (_, body) = client
         .fetch(url.as_str(), "GET", &headers, None, &mut NoRenewer)
