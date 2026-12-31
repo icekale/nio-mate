@@ -79,6 +79,25 @@ export function shownStations(stations: MapStation[], kinds: ReadonlySet<Station
   return stations.filter(station => kinds.has(station.kind) && !(openOnly && station.closed));
 }
 
+/** 在同一个地方才算“旁边”；公开地图的位置只精确到约 100 米 */
+const BESIDE_KM = 0.3;
+/** 高速服务区在哪个方向，两种写法：“上海方向G42…服务区”和“G15…服务区海口方向” */
+function roadSide(name: string): string | null {
+  const text = name.replace(/【[^】]*】|\s/g, "");
+  return (/^([^方]{1,6})方向/.exec(text) ?? /服务区([^方]{1,6})方向/.exec(text))?.[1] ?? null;
+}
+
+/** 充电站旁边最近的换电站。服务区对面方向的不算，开车过不去 */
+export function swapBeside(station: MapStation, stations: MapStation[]): MapStation | null {
+  if (station.kind === "swap") return null;
+  const side = roadSide(station.name);
+  const near = stations.flatMap(swap => {
+    const km = distanceKm(station.lat, station.lng, swap.lat, swap.lng), other = roadSide(swap.name);
+    return swap.kind !== "swap" || km > BESIDE_KM || (side && other && side !== other) ? [] : [{ swap, km }];
+  });
+  return near.sort((a, b) => a.km - b.km)[0]?.swap ?? null;
+}
+
 const LONG_KM = 30;
 /** 规划长途用的电耗：有 3 次以上 30 公里以上的行程就只看这些，按里程加权；没有合适的行程时为 null */
 export function usualConsumption(drives: DriveRecord[]): number | null {
