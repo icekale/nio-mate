@@ -275,7 +275,7 @@ impl Store {
                 serde_json::to_string(&route).unwrap_or_default()
             ],
         )?;
-        Ok(())
+        self.split_trip(profile, vehicle_id, trip_id)
     }
 
     /// How many trips still have to be opened to learn where they went.

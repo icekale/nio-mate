@@ -417,8 +417,9 @@ export function median(values) {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-/** 起点和终点都在 500 米以内 */
+/** 起点和终点都在 500 米以内；合并过的行程绕了很多地方，不算同一条路线 */
 export function sameRoute(a, b) {
+  if (a.legs || b.legs) return false;
   const near = (lat1, lng1, lat2, lng2) => [lat1, lng1, lat2, lng2].every(Number.isFinite) && distanceKm(lat1, lng1, lat2, lng2) <= 0.5;
   return near(a.startLat, a.startLng, b.startLat, b.startLng) && near(a.endLat, a.endLng, b.endLat, b.endLng);
 }
@@ -562,6 +563,8 @@ export function speedShares(positions) {
   positions.slice(1).forEach((to, i) => {
     const minutes = (to.sampledAt - positions[i].sampledAt) / 60_000;
     if (!(minutes > 0)) return;
+    // 合并过的行程，中途停着的时间不算行驶；停车前后的点可能还带着车速，所以按距离判断
+    if (minutes >= 30 && distanceKm(positions[i].lat, positions[i].lng, to.lat, to.lng) / minutes * 60 < 10) return;
     const speed = speedBetween(positions[i], to);
     bands.find(band => speed < band.limit).minutes += minutes;
   });

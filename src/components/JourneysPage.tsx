@@ -30,16 +30,27 @@ async function load() {
 function JourneyMap({ days }: { days: JourneyDay[] }) {
   const drives = days.flatMap((row, i) => row.drives.filter(drive => !drive.fromNio || drive.endLat != null).map(drive => ({ drive, day: i }))).slice(0, MAX_TRACKS);
   const key = drives.map(({ drive }) => drive.id).join();
-  const { data: tracks } = useLoaded(() => Promise.all(drives.map(async ({ drive, day }) => {
-    const res = await localFetch(`/api/drives/${encodeURIComponent(drive.id)}`);
-    if (!res.ok) throw new Error(`读取失败 (${res.status})`);
-    // `track` 是蔚来的轨迹，点更密；以前的行程和旧版服务器没有
-    const { positions, track } = (await res.json()) as Record<"positions" | "track", Array<{ lat: number; lng: number }> | undefined>;
-    return { day, id: drive.id, points: (track?.length ? track : positions ?? []).map(({ lat, lng }) => mapPoint(lat, lng)) };
-  })), key);
+  const { data: tracks } = useLoaded(() => {
+    const read = async (id: string) => {
+      const res = await localFetch(`/api/drives/${encodeURIComponent(id)}`);
+      if (!res.ok) throw new Error(`读取失败 (${res.status})`);
+      // `track` 是蔚来的轨迹，点更密；以前的行程和旧版服务器没有
+      const { positions, track } = (await res.json()) as Record<"positions" | "track", Array<{ sampledAt: number; lat: number; lng: number }> | undefined>;
+      return track?.length ? track : positions ?? [];
+    };
+    // 合并行程的几段在同一条轨迹里，只读一次
+    const ways = new Map(drives.map(({ drive }) => drive.tripId ?? drive.id).map(id => [id, null as ReturnType<typeof read> | null]));
+    for (const id of ways.keys()) ways.set(id, read(id));
+    return Promise.all(drives.map(async ({ drive, day }) => {
+      const way = await ways.get(drive.tripId ?? drive.id)!;
+      const own = drive.tripId ? way.filter(({ sampledAt }) => sampledAt >= drive.startAt && sampledAt <= drive.endAt) : way;
+      return { day, id: drive.id, points: own.map(({ lat, lng }) => mapPoint(lat, lng)) };
+    }));
+  }, key);
   const all = tracks?.flatMap(track => track.points) ?? [];
   if (all.length < 2) return null;
-  return <MapContainer key={key} bounds={L.latLngBounds(all).pad(0.1)} className="map places-map" scrollWheelZoom>
+  // 换一段旅途时，先前的轨迹还在，等新的读到了再重新定范围
+  return <MapContainer key={tracks!.map(track => track.id).join()} bounds={L.latLngBounds(all).pad(0.1)} className="map places-map" scrollWheelZoom>
     <TileLayer {...MAP_TILES} />
     {tracks!.map(track => <Polyline key={track.id} positions={track.points} pathOptions={{ color: COLORS[track.day % COLORS.length], weight: 4, opacity: 0.8 }}>
       <Tooltip sticky>第 {track.day + 1} 天</Tooltip></Polyline>)}

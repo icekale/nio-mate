@@ -1754,7 +1754,7 @@ async function renderDrivesPage(ctx, reset) {
       type: 'button', class: 'record-row drive-row', 'aria-pressed': String(chosen ? chosen.has(drive.id) : drive.id === drivesUi.selectedId),
       dataset: { id: drive.id },
     },
-      make('span', { class: 'record-leading' }, chosen ? make('i', { class: 'choose-box', 'aria-hidden': 'true' }) : null, badge(drive.category || (drive.fromNio ? '蔚来' : '行程'), drive.category ? 'kind-charge' : 'neutral')),
+      make('span', { class: 'record-leading' }, chosen ? make('i', { class: 'choose-box', 'aria-hidden': 'true' }) : null, badge(drive.category || (drive.legs ? '合集' : drive.fromNio ? '蔚来' : '行程'), drive.category ? 'kind-charge' : 'neutral')),
       make('span', { class: 'record-main' },
         make('strong', { class: 'record-title', text: formatDateTime(drive.startAt) }),
         // 坐标只在两端都没有名称时显示，完整坐标在详情里
@@ -1762,6 +1762,7 @@ async function renderDrivesPage(ctx, reset) {
           ? (placeOf(drive, 'start') || '其他地点') + ' → ' + (placeOf(drive, 'end') || '其他地点')
           : formatCoord(drive.startLat, drive.startLng) + ' → ' + formatCoord(drive.endLat, drive.endLng) }),
         drive.note ? make('span', { class: 'record-meta', text: drive.note }) : null,
+        drive.legs ? make('span', { class: 'record-meta', text: '合并的行程，到 ' + formatDateTime(drive.endAt) + '，共 ' + drive.legs.length + ' 段' }) : null,
         make('span', { class: 'record-meta', text: !drive.fromNio ? '能耗 ' + formatKwh(drive.energyKwh) + ' · 电量 ' + formatSocPair(drive.startSoc, drive.endSoc)
           : finiteNumber(drive.energyKwh) === null ? '没有耗电记录' : '能耗 ' + formatKwh(drive.energyKwh)
             + (finiteNumber(drive.startSoc) === null || finiteNumber(drive.endSoc) === null ? '' : ' · 电量 ' + formatSocPair(drive.startSoc, drive.endSoc)) })),
@@ -1911,6 +1912,8 @@ async function renderDrivesPage(ctx, reset) {
   /** 来自蔚来的行程 */
   function renderEarlierDetail(drive, positions) {
     const used = consumption(drive);
+    // 合并过的行程，只画本应用没有记录到的几段
+    if (drive.legs) positions = positions?.filter(({ sampledAt }) => drive.legs.some(leg => sampledAt >= leg.startAt && sampledAt <= leg.endAt));
     const validPositions = validPositionsOf(positions);
     clearNode(detailEl);
     detailEl.append(
@@ -1922,7 +1925,7 @@ async function renderDrivesPage(ctx, reset) {
           showMessage(noticeEl, '已导出 GPX，文件包含准确的位置和时间');
         } } })) : null),
       make('div', { class: 'metric-grid' },
-        [['距离', formatNumber(drive.distanceKm, 1) + ' km'], ['时长', formatDurationMin(drive.durationMin)],
+        [['距离', formatNumber(drive.distanceKm, 1) + ' km'], [drive.legs ? '行驶时间' : '时长', formatDurationMin(drive.durationMin)],
           ['平均速度', formatNumber(drive.distanceKm / drive.durationMin * 60, 0) + ' km/h'],
           ['百公里电耗', used === null ? '—' : formatNumber(used, 1) + ' kWh']]
           .map(([label, text]) => make('div', { class: 'metric' }, make('span', { class: 'metric-label', text: label }), make('strong', { text })))),
@@ -1930,7 +1933,7 @@ async function renderDrivesPage(ctx, reset) {
         + (validPositions.length ? '分类按规则自动得出，不能手动修改。' : positions ? '蔚来没有这次行程的路线。' : '路线还没有读到。') }));
     if (validPositions.length) {
       const { mapSection, curves } = routeOf(drive, validPositions);
-      detailEl.append(...[mapSection, curves, renderSameRoute(drive)].filter(Boolean));
+      detailEl.append(...[mapSection, renderLegs(drive), curves, renderSameRoute(drive)].filter(Boolean));
     }
     const rows = [...(finiteNumber(drive.maxSpeedKmh) === null ? [] : [['最高速度', formatNumber(drive.maxSpeedKmh, 0) + ' km/h']]),
       ...(placeOf(drive, 'start') || placeOf(drive, 'end') ? [['起点', placeOf(drive, 'start') || '—'], ['终点', placeOf(drive, 'end') || '—']] : []),
@@ -2031,6 +2034,21 @@ async function renderDrivesPage(ctx, reset) {
       ...(other >= 0.05 ? [['其他辅助驾驶', km(other)]] : []),
       ...(nopKm > 0 && praise.length ? [['蔚来的评定', praise.join('、')]] : []),
     ];
+  }
+
+  /** 合并过的行程，每一段什么时候开、开了多远 */
+  function renderLegs(drive) {
+    if (!drive.legs) return null;
+    return make('details', { class: 'trip-legs' },
+      make('summary', { text: '合集，共 ' + drive.legs.length + ' 段' }),
+      responsiveTable([{ label: '出发' }, { label: '里程', align: 'right' }, { label: '时长', align: 'right' }, { label: '能耗', align: 'right' }],
+        drive.legs.map(leg => [
+          { index: 0, content: formatDateTime(leg.startAt) },
+          { index: 1, content: formatNumber(leg.distanceKm, 1) + ' km' },
+          { index: 2, content: formatDurationMin(leg.durationMin) },
+          { index: 3, content: formatKwh(leg.energyKwh) },
+        ])),
+      make('p', { class: 'chart-note', text: '这条行程在蔚来 APP 里合并过。这里按中途停车 30 分钟以上拆开，统计、纪录和旅途都按每一段算。蔚来只给合计，每段的里程和能耗是按轨迹估算的。' }));
   }
 
   /** 同一条路线的每一次，与正在看的这次放在一起比 */

@@ -183,6 +183,14 @@ impl Store {
             );
         }
         for trip in self.earlier_drives(profile, vehicle_id)? {
+            for leg in &trip.legs {
+                let start = (Some(leg.start_lat), Some(leg.start_lng));
+                let end = (Some(leg.end_lat), Some(leg.end_lng));
+                driven(start, end, leg.distance_km, leg.duration_min);
+            }
+            if !trip.legs.is_empty() {
+                continue;
+            }
             let start = (trip.start_lat, trip.start_lng);
             driven(
                 start,

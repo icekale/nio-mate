@@ -7,9 +7,10 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use nio_core::energy::round2;
 use nio_core::{local_day_key, shift_month, DAY_MS, SHANGHAI_OFFSET_MS};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
+use crate::joined_trips::Leg;
 use crate::nop_energy::NopEnergy;
 use crate::statistics::month_sql;
 use crate::swap_readings::Charge;
@@ -21,7 +22,8 @@ const DOCUMENT: &str = "trip_months";
 pub(crate) const UNREAD: &str =
     "(read_at IS NULL OR (reading IS NOT NULL AND json_type(reading, '$.start') IS NULL))";
 /// The trips in `earlier_drives`, of the profile ?1 and the vehicle ?2; ?3 is a day.
-const EARLIER: &str = "profile = ?1 AND vehicle_id = ?2 AND distance_km > 0 AND NOT EXISTS (
+pub(crate) const EARLIER: &str =
+    "profile = ?1 AND vehicle_id = ?2 AND distance_km > 0 AND NOT EXISTS (
        SELECT 1 FROM drives
        WHERE drives.profile = trip.profile AND drives.vehicle_id = trip.vehicle_id
          AND drives.start_at BETWEEN trip.start_at - ?3 AND trip.end_at
@@ -190,6 +192,138 @@ pub struct EarlierDrive {
     pub measured: Option<TripEnergy>,
     /// Always true; tells it from a recorded drive.
     pub from_nio: bool,
+    /// Oldest first, only when the owner joined several in NIO's app and without those this app
+    /// recorded itself. The numbers above are their sum.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub legs: Vec<EarlierLeg>,
+}
+
+/// One drive of a joined trip, with the names an `EarlierDrive` has.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EarlierLeg {
+    pub start_at: i64,
+    pub end_at: i64,
+    pub distance_km: f64,
+    pub duration_min: i64,
+    pub energy_kwh: Option<f64>,
+    pub start_mileage: Option<f64>,
+    pub end_mileage: Option<f64>,
+    pub start_lat: f64,
+    pub start_lng: f64,
+    pub end_lat: f64,
+    pub end_lng: f64,
+}
+
+impl EarlierDrive {
+    /// Leaves only the legs that began at `starts`: this app recorded the others itself.
+    fn keep_legs(&mut self, all: &[Leg], starts: &[i64]) {
+        let mut mileage = self.start_mileage;
+        let mut legs = Vec::new();
+        for leg in all {
+            let from = mileage;
+            mileage = from.map(|from| round2(from + leg.km));
+            if starts.contains(&leg.start_at) {
+                legs.push(EarlierLeg {
+                    start_at: leg.start_at,
+                    end_at: leg.end_at,
+                    distance_km: leg.km,
+                    duration_min: trip_minutes(leg.start_at, leg.end_at),
+                    energy_kwh: leg.kwh,
+                    start_mileage: from,
+                    end_mileage: mileage,
+                    start_lat: leg.start.0,
+                    start_lng: leg.start.1,
+                    end_lat: leg.end.0,
+                    end_lng: leg.end.1,
+                });
+            }
+        }
+        let (Some(first), Some(last)) = (legs.first(), legs.last()) else {
+            return;
+        };
+        // Of the first and the last day only.
+        self.outside_temp_avg = None;
+        self.duration_min = legs.iter().map(|leg| leg.duration_min).sum();
+        if legs.len() < all.len() {
+            self.distance_km = round2(legs.iter().map(|leg| leg.distance_km).sum());
+            self.energy_kwh = legs.iter().map(|leg| leg.energy_kwh).sum();
+            self.energy_kwh = self.energy_kwh.map(round2);
+            self.start_mileage = first.start_mileage;
+            // The legs in between are not in the distance.
+            self.end_mileage = None;
+            // What NIO measured is about all of them.
+            self.measured = None;
+            self.max_speed_kmh = None;
+            if first.start_at > self.start_at {
+                (self.start_soc, self.start_address) = (None, None);
+                self.start_at = first.start_at;
+                self.start_lat = Some(first.start_lat);
+                self.start_lng = Some(first.start_lng);
+            }
+            if last.end_at < self.end_at {
+                (self.end_soc, self.end_address) = (None, None);
+                self.end_at = last.end_at;
+                self.end_lat = Some(last.end_lat);
+                self.end_lng = Some(last.end_lng);
+            }
+        }
+        self.legs = legs;
+    }
+}
+
+/// From a row of `earlier_drives`.
+fn earlier_drive(row: &Row) -> rusqlite::Result<EarlierDrive> {
+    let (start_at, end_at): (i64, i64) = (row.get(1)?, row.get(2)?);
+    let distance_km: f64 = row.get(3)?;
+    let reading = row.get::<_, Option<String>>(4)?;
+    let route = route_ends(row.get_ref(5)?)?;
+    let place = |pick: fn(&RouteEnds) -> (f64, f64)| route.as_ref().map(pick).unzip();
+    let (start_lat, start_lng) = place(|route| route.start);
+    let (end_lat, end_lng) = place(|route| route.end);
+    let reading = reading.and_then(|text| serde_json::from_str::<TripReading>(&text).ok());
+    let soc = |pick: fn(&TripReading) -> Option<Charge>| Some(pick(reading.as_ref()?)?.soc);
+    let (start_soc, end_soc) = (soc(|trip| trip.start), soc(|trip| trip.end));
+    let start_mileage = reading.as_ref().and_then(|reading| reading.odometer);
+    let max_speed_kmh = reading.as_ref().and_then(|reading| reading.max_speed);
+    let measured = reading
+        .filter(|reading| reading.kwh > 0.0)
+        .map(|reading| TripEnergy {
+            start_at,
+            end_at,
+            distance_km,
+            reading: TripReading {
+                speeds: BTreeMap::new(),
+                ..reading
+            },
+        });
+    Ok(EarlierDrive {
+        id: format!("nio-{}", row.get::<_, String>(0)?),
+        start_at,
+        end_at,
+        distance_km,
+        duration_min: trip_minutes(start_at, end_at),
+        energy_kwh: measured.as_ref().map(|trip| trip.reading.kwh),
+        start_soc,
+        end_soc,
+        start_mileage,
+        end_mileage: start_mileage.map(|from| round2(from + distance_km)),
+        start_lat,
+        start_lng,
+        end_lat,
+        end_lng,
+        max_speed_kmh,
+        outside_temp_avg: row.get(6)?,
+        start_address: route.as_ref().and_then(|route| route.from.clone()),
+        end_address: route.and_then(|route| route.to),
+        start_place: None,
+        end_place: None,
+        category: None,
+        category_source: None,
+        measured,
+        from_nio: true,
+        legs: Vec::new(),
+    })
 }
 
 /// When a version was installed. For the first one on record it comes from the car itself.
@@ -597,7 +731,8 @@ impl Store {
         }
         let trips = self.earlier_drives(profile, vehicle_id)?.into_iter();
         Ok(trips
-            .filter(|trip| trip.outside_temp_avg.is_none())
+            // The weather at both ends says nothing about the days between them.
+            .filter(|trip| trip.outside_temp_avg.is_none() && trip.legs.is_empty())
             .filter_map(|trip| {
                 Some(WeatherTrip {
                     id: trip.id.strip_prefix("nio-")?.to_string(),
@@ -704,72 +839,33 @@ impl Store {
 
     /// Which trips are `earlier_drives`.
     pub(crate) fn earlier_ids(&self, profile: &str, vehicle_id: &str) -> Result<HashSet<String>> {
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT trip_id FROM trip_energy AS trip WHERE {EARLIER}"
-        ))?;
-        let rows = stmt.query_map(params![profile, vehicle_id, DAY_MS], |row| row.get(0))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        Ok(self
+            .earlier_legs(profile, vehicle_id)?
+            .into_keys()
+            .collect())
     }
 
-    /// NIO's trips without a drive of our own at the same time, newest first. When the odometer did
-    /// not move between the drives before and after, one of them has the distance already.
+    /// NIO's trips that this app did not record itself, newest first, see `earlier_legs`.
     pub fn earlier_drives(&self, profile: &str, vehicle_id: &str) -> Result<Vec<EarlierDrive>> {
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT trip_id, start_at, end_at, distance_km, reading, route, outside_temp
-             FROM trip_energy AS trip WHERE {EARLIER} ORDER BY start_at DESC"
-        ))?;
-        let rows = stmt.query_map(params![profile, vehicle_id, DAY_MS], |row| {
-            let (start_at, end_at): (i64, i64) = (row.get(1)?, row.get(2)?);
-            let distance_km: f64 = row.get(3)?;
-            let reading = row.get::<_, Option<String>>(4)?;
-            let route = route_ends(row.get_ref(5)?)?;
-            let place = |pick: fn(&RouteEnds) -> (f64, f64)| route.as_ref().map(pick).unzip();
-            let (start_lat, start_lng) = place(|route| route.start);
-            let (end_lat, end_lng) = place(|route| route.end);
-            let reading = reading.and_then(|text| serde_json::from_str::<TripReading>(&text).ok());
-            let soc = |pick: fn(&TripReading) -> Option<Charge>| Some(pick(reading.as_ref()?)?.soc);
-            let (start_soc, end_soc) = (soc(|trip| trip.start), soc(|trip| trip.end));
-            let start_mileage = reading.as_ref().and_then(|reading| reading.odometer);
-            let max_speed_kmh = reading.as_ref().and_then(|reading| reading.max_speed);
-            let measured = reading
-                .filter(|reading| reading.kwh > 0.0)
-                .map(|reading| TripEnergy {
-                    start_at,
-                    end_at,
-                    distance_km,
-                    reading: TripReading {
-                        speeds: BTreeMap::new(),
-                        ..reading
-                    },
-                });
-            Ok(EarlierDrive {
-                id: format!("nio-{}", row.get::<_, String>(0)?),
-                start_at,
-                end_at,
-                distance_km,
-                duration_min: trip_minutes(start_at, end_at),
-                energy_kwh: measured.as_ref().map(|trip| trip.reading.kwh),
-                start_soc,
-                end_soc,
-                start_mileage,
-                end_mileage: start_mileage.map(|from| round2(from + distance_km)),
-                start_lat,
-                start_lng,
-                end_lat,
-                end_lng,
-                max_speed_kmh,
-                outside_temp_avg: row.get(6)?,
-                start_address: route.as_ref().and_then(|route| route.from.clone()),
-                end_address: route.and_then(|route| route.to),
-                start_place: None,
-                end_place: None,
-                category: None,
-                category_source: None,
-                measured,
-                from_nio: true,
-            })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let missing = self.earlier_legs(profile, vehicle_id)?;
+        let mut stmt = self.conn.prepare(
+            "SELECT trip_id, start_at, end_at, distance_km, reading, route, outside_temp,
+                    reading -> '$.legs'
+             FROM trip_energy WHERE profile = ?1 AND vehicle_id = ?2 ORDER BY start_at DESC",
+        )?;
+        let mut rows = stmt.query(params![profile, vehicle_id])?;
+        let mut drives = Vec::new();
+        while let Some(row) = rows.next()? {
+            let Some(starts) = missing.get(&row.get::<_, String>(0)?) else {
+                continue;
+            };
+            let mut drive = earlier_drive(row)?;
+            let legs = row.get::<_, Option<String>>(7)?;
+            let legs = legs.and_then(|text| serde_json::from_str::<Vec<Leg>>(&text).ok());
+            drive.keep_legs(&legs.unwrap_or_default(), starts);
+            drives.push(drive);
+        }
+        Ok(drives)
     }
 
     /// NIO's record of a drive, when both began and ended at about the same time.

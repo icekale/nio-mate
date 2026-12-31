@@ -97,12 +97,28 @@ impl Store {
                 .strip_prefix("nio-")
                 .and_then(|id| routes.remove(id));
             let points = route.map_or(Vec::new(), |route| route.points());
-            if points.len() >= 2 {
-                tracks.push(Track {
-                    start_at: trip.start_at,
-                    distance_km: trip.distance_km,
-                    points: line(&points),
-                });
+            let legs = trip.legs.iter();
+            let mut parts: Vec<_> = legs
+                .map(|leg| (leg.start_at, leg.end_at, leg.distance_km))
+                .collect();
+            if parts.is_empty() {
+                parts.push((trip.start_at, trip.end_at, trip.distance_km));
+            }
+            for (start_at, end_at, distance_km) in parts {
+                let points = if !trip.legs.is_empty() {
+                    let from = points.partition_point(|point| point.0 < start_at);
+                    let to = points.partition_point(|point| point.0 <= end_at);
+                    &points[from..to.max(from)]
+                } else {
+                    &points[..]
+                };
+                if points.len() >= 2 {
+                    tracks.push(Track {
+                        start_at,
+                        distance_km,
+                        points: line(points),
+                    });
+                }
             }
         }
 

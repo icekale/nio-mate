@@ -170,7 +170,7 @@ export function dayPlaces(items: TimelineItem[]): string[] {
 export function driveTags(items: TimelineItem[]): Map<string, string> {
   const drives = items.filter(item => item.kind === "drive");
   const tags = new Map<string, string>();
-  const steady = drives.filter(item => (item.distanceKm ?? 0) >= STEADY_KM && per100(item));
+  const steady = drives.filter(item => (item.distanceKm ?? 0) >= STEADY_KM && per100(item) && !item.drive?.tripId);
   if (steady.length >= 10) {
     const usual = steady.map(item => per100(item)!).sort((a, b) => a - b)[Math.floor(steady.length / 2)];
     for (const item of steady) if (per100(item)! >= usual * 1.3) tags.set(item.key, "电耗比平时高");

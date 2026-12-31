@@ -30,7 +30,14 @@ export interface DriveRecord {
   endAddress?: string | null;
   /** 本应用没有记录到、来自蔚来的行程；路线还没有读到时没有地点 */
   fromNio?: boolean;
+  /** 在蔚来 APP 里合并过的行程，按中途停车分成的每一段，旧的在前；旧版服务器没有 */
+  legs?: DriveLeg[];
+  /** 合并行程的其中一段：整条行程的编号，用来读轨迹。里程和耗电是按轨迹分摊的 */
+  tripId?: string;
 }
+
+export type DriveLeg = Pick<DriveRecord, "startAt" | "endAt" | "distanceKm" | "durationMin" | "energyKwh" | "startMileage" | "endMileage"
+  | "startLat" | "startLng" | "endLat" | "endLng">;
 
 export interface EnergySessionRecord {
   id: string;
@@ -131,9 +138,18 @@ export async function fetchRecentDrives(limit: number): Promise<DriveRecord[]> {
   return apiList<DriveRecord>(`/api/drives?limit=${limit}`, "drives").catch(() => []);
 }
 
-/** 本应用没有记录到的行程，从新到旧；旧版服务器没有，读不到时为空 */
+/** 合并过的行程换成其中的每一段，从新到旧。蔚来只给整条的起终点地名和电量，中途的不知道 */
+export function legsOf(drives: DriveRecord[]): DriveRecord[] {
+  return drives.flatMap(({ legs, ...drive }) => !legs?.length ? [drive] : legs.map((leg, i) => ({
+    ...drive, ...leg, id: `${drive.id}:${i}`, tripId: drive.id,
+    ...(i > 0 && { startPlace: null, startAddress: null }), ...(i < legs.length - 1 && { endPlace: null, endAddress: null }),
+    startSoc: null, endSoc: null, maxSpeedKmh: null,
+  }))).sort((a, b) => b.startAt - a.startAt);
+}
+
+/** 本应用没有记录到的行程，从新到旧，合并过的已经拆开；旧版服务器没有，读不到时为空 */
 export async function fetchEarlierDrives(): Promise<DriveRecord[]> {
-  return apiList<DriveRecord>("/api/earlier-drives", "drives").catch(() => []);
+  return apiList<DriveRecord>("/api/earlier-drives", "drives").then(legsOf, () => []);
 }
 
 /** 全部充电和换电，从新到旧，包括按行程推算的充电；接口一次最多给 500 条 */

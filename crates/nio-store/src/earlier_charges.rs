@@ -16,6 +16,7 @@ use nio_core::{
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
+use crate::joined_trips::Leg;
 use crate::settings::double_option;
 use crate::swap_readings::{swap_arrival_offset, Charge, DayUse, SwapReading, ARRIVAL_MS, NEAR_MS};
 use crate::trip_energy::UNREAD;
@@ -70,6 +71,8 @@ pub(crate) struct Trip {
     odometer: Option<f64>,
     /// Only when it was asked for.
     route: Option<RouteEnds>,
+    /// Oldest first, only of a trip the owner joined in NIO's app.
+    pub legs: Vec<Leg>,
 }
 
 pub(crate) struct Trips {
@@ -94,6 +97,7 @@ struct TripUse {
     #[serde(deserialize_with = "double_option")]
     start: Option<Option<Charge>>,
     end: Option<Charge>,
+    legs: Vec<Leg>,
 }
 
 /// An older trip without an odometer can still rule out an inferred charge. Prefer a measured
@@ -212,6 +216,7 @@ impl Store {
                     end: found.end,
                     odometer: found.odometer,
                     route: route_ends(row.get_ref(6)?)?,
+                    legs: found.legs,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -276,6 +281,16 @@ impl Store {
         let day = |at: i64| local_day_key(at, SHANGHAI_OFFSET_MS);
         let mut used: BTreeMap<String, DayUse> = BTreeMap::new();
         for trip in trips {
+            // The battery was charged or swapped on the way, so its levels say nothing.
+            for leg in &trip.legs {
+                if let Some(kwh) = leg.kwh {
+                    let entry = used.entry(day(leg.start_at)).or_default();
+                    (entry.km, entry.kwh) = (entry.km + leg.km, entry.kwh + kwh);
+                }
+            }
+            if !trip.legs.is_empty() {
+                continue;
+            }
             let levels = trip.start.zip(trip.end).map(|(from, to)| from.kwh - to.kwh);
             if let Some(kwh) = levels.or(trip.kwh.filter(|kwh| *kwh > 0.0)) {
                 let entry = used.entry(day(trip.start_at)).or_default();
@@ -376,7 +391,8 @@ impl Store {
         } = self.trips_and_refills(profile, vehicle_id, false)?;
         let mut levels = Vec::new();
         for (index, trip) in trips.iter().enumerate() {
-            if let Some((from, to)) = trip.start.zip(trip.end) {
+            let level = trip.start.zip(trip.end);
+            if let Some((from, to)) = level.filter(|_| trip.legs.is_empty()) {
                 levels.push(((trip.start_at, from.soc), (trip.end_at, to.soc)));
             }
             let next = trips.get(index + 1).filter(|_| !explained[index]);
