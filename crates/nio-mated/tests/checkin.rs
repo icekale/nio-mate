@@ -5,12 +5,13 @@ use nio_fetch::{HttpRequest, HttpResponse, Transport};
 use nio_mated::checkin::{
     assert_checkin_payload, checkin_slot_for, confirmed_today, extract_checkin_fields,
     has_checkin_login, load_checkin_fetch_config, local_day_key, ms_until_next_checkin_wake,
-    next_checkin_slot, normalize_checkin_payload, persist_checkin_from_payload, run_checkin_force,
-    run_checkin_if_due, run_checkin_job_with, run_checkin_once, run_radio_step_with,
-    should_run_checkin_now, CheckinJob, RenewHook, CHECKIN_HOUR, CHECKIN_RETRY_COOLDOWN_MS,
-    DEFAULT_CHECKIN_URL, DEFAULT_USER_AGENT, HISTORY_LIMIT, SUBMIT_URL,
+    next_checkin_slot, normalize_checkin_payload, persist_checkin_from_payload, run_card_step_with,
+    run_checkin_force, run_checkin_if_due, run_checkin_job_with, run_checkin_once,
+    run_radio_step_with, should_run_checkin_now, CheckinJob, RenewHook, CHECKIN_HOUR,
+    CHECKIN_RETRY_COOLDOWN_MS, DEFAULT_CHECKIN_URL, DEFAULT_USER_AGENT, HISTORY_LIMIT, SUBMIT_URL,
 };
 use nio_mated::radio::{parse_radio_checkin, parse_radio_rewards, run_radio_checkin_with, GATEWAY};
+use nio_mated::sign_card::GATEWAY as SIGN_CARD_GATEWAY;
 use nio_mated::workspace::DaemonWorkspace;
 use nio_store::Store;
 use serde_json::{json, Value};
@@ -1586,6 +1587,13 @@ fn failed_radio_checkin_is_tried_again_the_same_day() {
             at_10,
         );
 
+        // So did its card.
+        std::fs::write(
+            job.account_dir.join("last-fetch-sign-card.json"),
+            json!({"ok": true, "run_day": "2026-06-01"}).to_string(),
+        )
+        .unwrap();
+
         // The Radio one did not: it comes up again after a pause, not at once.
         let down = MockTransport::new(vec![http_body(502, "{}".into())]);
         assert!(run_radio_step_with(&down, &job, at_10).await.is_none());
@@ -1607,5 +1615,152 @@ fn failed_radio_checkin_is_tried_again_the_same_day() {
         assert!(run_radio_step_with(&up, &job, at + hour).await.is_some());
         assert!(!due(day_start + 24 * hour - 1));
         assert!(due(day_start + 33 * hour));
+    });
+}
+
+// ---------------------------------------------------------------- card of the day
+
+fn card_data(data: Value) -> HttpResponse {
+    http_body(
+        200,
+        json!({"result_code": "success", "data": data}).to_string(),
+    )
+}
+
+#[test]
+fn the_card_of_the_day_is_fetched_once_after_the_check_in() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    rt.block_on(async {
+        let root = temp_root("sign-card");
+        let hour = 3600 * 1000;
+        let (day_start, _) =
+            nio_core::day_bounds_from_key("2026-06-02", nio_core::SHANGHAI_OFFSET_MS).unwrap();
+        let at_10 = day_start + 10 * hour;
+        let mut job = radio_job(&root, at_10);
+        job.env.insert("NIO_CHECKIN_AUTO".into(), "1".into());
+        let due = |at: i64| should_run_checkin_now(&job.account_dir, at, &job.env);
+        let requests = |transport: &MockTransport| {
+            let sent = transport.requests.lock().unwrap();
+            let line = |r: &HttpRequest| {
+                let path = r.url.as_str().strip_prefix(SIGN_CARD_GATEWAY).unwrap();
+                format!("{} {path} {}", r.method, r.body.as_deref().unwrap_or("-"))
+            };
+            sent.iter().map(line).collect::<Vec<_>>()
+        };
+
+        // Not checked in yet: nothing is asked for.
+        let quiet = MockTransport::new(vec![]);
+        run_card_step_with(&quiet, &job, at_10).await;
+        assert!(quiet.requests.lock().unwrap().is_empty());
+
+        persist_checkin_from_payload(
+            &job.account_dir,
+            &job.db_dir,
+            None,
+            &json!({"checked_in": true, "continuous_days": 13}),
+            "checkin_submit",
+            "2026-06-02",
+            at_10,
+        );
+        assert!(due(at_10));
+
+        // NIO is down. The check-in stays done and only the card comes up again.
+        let down = MockTransport::new(vec![
+            http_body(502, "{}".into()),
+            http_body(502, "{}".into()),
+        ]);
+        run_card_step_with(&down, &job, at_10).await;
+        assert!(confirmed_today(&job.account_dir, at_10));
+        assert!(!due(at_10 + 60_000));
+        let again = at_10 + CHECKIN_RETRY_COOLDOWN_MS;
+        assert!(due(again));
+
+        // Yesterday's card was left behind as well. A day without a check-in is not touched.
+        let config = json!({"common": {"moc_id": "77"}}).to_string();
+        let up = MockTransport::new(vec![
+            card_data(json!(config)),
+            card_data(json!({"calender": [
+                {"date_str": "2026-05-31", "display_status": "re_signable"},
+                {"date_str": "2026-06-01", "display_status": "card_claimable"},
+                {"date_str": "2026-06-02", "display_status": "card_claimable", "is_today": true},
+                {"date_str": "2026-06-03", "display_status": "future"},
+            ]})),
+            card_data(json!({"status": "issued", "card": {"slogan": "昨天的卡"}})),
+            card_data(json!({"status": "issued", "card": {"slogan": "今天的卡"}})),
+            card_data(Value::Null),
+        ]);
+        run_card_step_with(&up, &job, again).await;
+        let sent = requests(&up);
+        assert_eq!(sent[1], "GET /n/c/award/v2/square?moc_id=77 -");
+        let card = "/n/a/gameplay/v1/moc/checkin_activity/card";
+        assert_eq!(
+            sent[2..],
+            [
+                format!("POST {card}/claim {}", r#"{"date_str":"2026-06-01"}"#),
+                format!("POST {card}/claim {}", r#"{"date_str":"2026-06-02"}"#),
+                format!("POST {card}/ack {}", r#"{"date_str":"2026-06-02"}"#),
+            ]
+        );
+        let log = read_json(&job.data_dir.join("fetch-log.json"));
+        let told = |text: &str| {
+            let entries = log.as_array().unwrap().iter();
+            entries.filter(|e| e["message"] == text).count()
+        };
+        assert_eq!(told("日签卡已领取 · 昨天的卡、今天的卡"), 1);
+
+        // The rest of the day is quiet, also when the check-in is asked for by hand.
+        assert!(!due(day_start + 24 * hour - 1));
+        let quiet = MockTransport::new(vec![]);
+        run_card_step_with(&quiet, &job, again + hour).await;
+        assert!(quiet.requests.lock().unwrap().is_empty());
+        assert!(due(day_start + 33 * hour));
+    });
+}
+
+#[test]
+fn a_card_that_cannot_be_fetched_is_not_asked_for_all_day() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    rt.block_on(async {
+        let hour = 3600 * 1000;
+        let (day_start, _) =
+            nio_core::day_bounds_from_key("2026-06-02", nio_core::SHANGHAI_OFFSET_MS).unwrap();
+        let at_10 = day_start + 10 * hour;
+        let checked_in = |tag: &str| {
+            let mut job = radio_job(&temp_root(tag), at_10);
+            job.env.insert("NIO_CHECKIN_AUTO".into(), "1".into());
+            let payload = json!({"checked_in": true, "continuous_days": 1});
+            let (dir, db, day) = (&job.account_dir, &job.db_dir, "2026-06-02");
+            persist_checkin_from_payload(dir, db, None, &payload, "checkin_api", day, at_10);
+            job
+        };
+        let page = |status: &str| {
+            let day = json!({"date_str": "2026-06-02", "display_status": status});
+            MockTransport::new(vec![
+                card_data(json!({"common": {"moc_id": "77"}})),
+                card_data(json!({"calender": [day]})),
+                http_body(200, json!({"result_code": "server_error"}).to_string()),
+            ])
+        };
+
+        let job = checked_in("sign-card-refused");
+        let due = |at: i64| should_run_checkin_now(&job.account_dir, at, &job.env);
+        for turn in 0..4 {
+            let at = at_10 + turn * hour;
+            assert!(due(at));
+            run_card_step_with(&page("card_claimable"), &job, at).await;
+        }
+        assert!(!due(day_start + 24 * hour - 1));
+
+        // NIO gives no card for that day: nothing to try again.
+        let job = checked_in("sign-card-none");
+        run_card_step_with(&page("signed_no_card"), &job, at_10).await;
+        assert!(!should_run_checkin_now(
+            &job.account_dir,
+            at_10 + hour,
+            &job.env
+        ));
+        assert!(!job.data_dir.join("fetch-log.json").exists());
     });
 }

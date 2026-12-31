@@ -24,6 +24,9 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/moat/10086/n/a/csd_community/h5/community/joined"
         | "/moat/10086/c/task_cn/home"
         | "/moat/2001244/n/a/csd-activity/collection/list"
+        // The check-in page with the card of each day.
+        | "/moat/2001244/n/c/csd-config/config"
+        | "/moat/2001244/n/c/award/v2/square"
         | "/moat/2001244/n/a/app/interact/lottery/plan_info"
         | "/moat/2001244/n/a/app/interact/lottery/mystery_box/record_list"
         | "/moat/2001244/app/api/mercury/v1/landing-page/boxes"
@@ -43,6 +46,8 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/moat/10086/n/a/app/bs/csd-task/in/v2/task/draw"
         | "/moat/10086/n/c/app/event/sync"
         | "/moat/10086/n/a/csd-activity/checkin"
+        | "/moat/2001244/n/a/gameplay/v1/moc/checkin_activity/card/claim"
+        | "/moat/2001244/n/a/gameplay/v1/moc/checkin_activity/card/ack"
         | "/moat/2001244/n/a/app/interact/mystery_box/open"
         | "/moat/2001244/n/a/app/interact/mystery_box/receive"
         | "/moat/2001244/app/api/mercury/v1/landing-page/open-box"
@@ -299,6 +304,26 @@ mod tests {
         for path in ["car-1/command/lock_doors", "a/b/alarm_for_app"] {
             let url = Url::parse(&format!("https://icar.nio.com/api/1/vehicle/{path}")).unwrap();
             assert_eq!(allowed_route(&url, "GET"), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn check_in_cards_can_be_claimed_but_nothing_exchanged() {
+        let route = |path: &str, method: &str| {
+            let url = format!("{GATEWAY_ORIGIN}/moat/2001244/n/{path}");
+            allowed_route(&Url::parse(&url).unwrap(), method)
+        };
+        assert!(route("c/award/v2/square?moc_id=1", "GET").is_some());
+        for card in ["claim", "ack"] {
+            let path = format!("a/gameplay/v1/moc/checkin_activity/card/{card}");
+            assert!(route(&path, "POST").is_some(), "{card}");
+        }
+        // A make-up check-in and the exchange use something up.
+        for path in [
+            "c/award/v2/re-checkin",
+            "a/gameplay/v1/brick/prize/exchange",
+        ] {
+            assert_eq!(route(path, "POST"), None, "{path}");
         }
     }
 
