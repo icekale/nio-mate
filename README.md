@@ -196,6 +196,30 @@ Docker 版部署在 NAS 上时，Mac 版可以直接显示它的数据：打开 
 
 登录、行程和设置都会保留。Docker 版不要删除存放数据和密钥的两个卷或目录。
 
+#### 把记录存到容器外
+
+页面提示没有挂载 `/data`，或记录只存在容器里，是因为启动容器时漏了 `/data`。登录、行程和设置都在容器里，删除或更新容器就会丢失。
+
+刚装好、还没登录过的，删除容器，用[上面的命令](#docker-多车看板)重新启动即可。已经有记录的，**先不要删除容器**，把记录复制到两个卷里：
+
+1. 运行 `docker volume ls`。已经有 `nio-mate-data` 或 `nio-mate-keys` 的，里面可能是以前的记录，下面的命令要换成别的卷名。
+2. 停止容器并复制，旧容器改名留着：
+
+   ```bash
+   docker pull ghcr.io/icekale/nio-mate:latest
+   docker stop nio-mate
+   docker cp nio-mate:/data/. - | docker run --rm -i -v nio-mate-data:/data ghcr.io/icekale/nio-mate:latest tar -xC /data
+   docker cp nio-mate:/keys/. - | docker run --rm -i -v nio-mate-keys:/keys ghcr.io/icekale/nio-mate:latest tar -xC /keys
+   docker rename nio-mate nio-mate-old
+   ```
+
+   两条 `docker cp` 有报错的，先不要继续。
+
+3. 用原来的命令重新启动，加上 `-v nio-mate-data:/data -v nio-mate-keys:/keys`。用 Compose 的，照[安装说明](https://niomate.net/install.html#nas)里的配置加上这两个卷；它启动时会直接替换旧容器。
+4. 打开看板，确认提示消失、登录和行程都在，再运行 `docker rm nio-mate-old`。
+
+NAS 只有图形界面时，先在「设置 → 同步与设置 → 本地文件 → 备份与恢复」给每辆车导出一份备份，再把 `/data` 和 `/keys` 都映射到 NAS 的目录或卷，重新创建容器，登录后逐辆恢复。
+
 ## 数据与隐私
 
 记录、行驶路线、配置和登录信息都保存在你自己的设备上，本项目没有服务器，也不收集使用数据。登录信息加密保存，蔚来密码不会保存。运行时会连接这些服务：
@@ -284,6 +308,7 @@ npm run dev
 
 ### 未发布
 
+- **Docker 没有挂载 `/data` 时提醒**：启动容器时漏了 `/data`，更新或删除容器就会丢失全部记录，又要从头导入。现在登录页、首页和「应用更新」会提示，并说明怎么把已有的记录存到容器外。
 - **老伙伴**：车卖掉或换掉、从账号里消失以后，会移到车辆列表的「老伙伴」一栏，保留名字、车型和图片。行程、路线、旅途、充电换电、统计和年度回顾照常查看，不再读取车况，也不会提醒；可以改名字，也可以隐藏。车离开账号后蔚来不再提供它的行程，所以要在换车前装好并导入完；更早换掉的车只有订单、换电和电池租金的记录，名字要自己填。
 - **统计打开更快**：以前每辆车的行程要从头读四遍，现在只读一遍，几年的记录也不用多等。结果和以前一样。
 - **Mac 应用更小**：后台服务和界面合成一个程序文件，应用从约 20 MB 减到 18 MB。两者仍分开运行，后台出错会自动重启。
