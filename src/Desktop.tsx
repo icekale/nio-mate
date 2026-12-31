@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CarPicture } from "./components/CarPicture";
-import { CompanionList } from "./components/CompanionList";
-import { EarlierAccounts } from "./components/EarlierAccounts";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ImportCard } from "./components/ImportCard";
 import type { AccountStatus, NioCar } from "./lib/nio-account";
@@ -241,7 +239,7 @@ export default function Desktop() {
   const companions = nameVehicles((account?.companions ?? []).filter(car => !car.hidden));
   const companion = companions.find(car => car.key === companionKey);
   const listed = shownCompanions(account?.cars ?? [], companions, companionKey);
-  const seen = companion ? { companion: true } : { rewards, tasks: rewards || taskAccounts(account?.accounts ?? []).length > 0, level, guarded: account?.access?.protected ?? false, desktop: true };
+  const seen = companion ? { companion: true } : { rewards, tasks: rewards || taskAccounts(account?.accounts ?? []).length > 0, level, desktop: true };
   const groups = navGroupsFor(seen);
   const group = groups.find(item => item.pages.includes(page)) ?? groups[0];
   const tabs = group.pages;
@@ -304,13 +302,11 @@ export default function Desktop() {
           ? visitor && !account.cars.length ? <p className="empty-state">暂时没有你可以看的车，请联系管理员。</p>
           : <VehicleOverview account={account} car={activeCar} data={data} navigate={setPage} />
           : isModule(visiblePage) ? <ModulePage page={visiblePage} vehicleId={account.vehicleId} companion={companion} revision={revision} onAccount={() => setPage("account")} />
-          : visitor && visiblePage === "account" ? <p className="muted module-note">{`你以「${account.access?.name}」的身份连接服务器。看哪些车、能做什么由管理员设置。`}</p>
           : <Workspace section={visiblePage} revision={revision} syncPanel={showLog ? "log" : null}
-              navigate={(next, panel) => { setShowLog(panel === "log"); setPage(next); }} />)}
-          {page === "account" && !companion && <CompanionList cars={(account?.companions ?? []).filter(car => !car.hidden)} onLook={car => { setError(""); look(car); setPage("companion"); }} />}
-          {page === "account" && !companion && !visitor && account && <div className="workspace earlier-card"><EarlierAccounts stamp={account.accounts} /></div>}
+              navigate={(next, panel) => { setShowLog(panel === "log"); setPage(next); }}
+              onLook={car => { setError(""); look(car); setPage("companion"); }} />)}
           {/* 服务器连不上时读不到账号，这时也要能断开 */}
-          {(page === "account" || !account) && <ServerConnection />}</ErrorBoundary>
+          {!account && <div className="workspace"><ServerConnection /></div>}</ErrorBoundary>
       </div>
     </main>
   </div>;

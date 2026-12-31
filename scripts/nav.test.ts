@@ -11,6 +11,7 @@ test("每个页面只归到一个分组，归类前的链接仍能打开", () =>
   for (const page of before) assert.equal(pageFromHash("#" + page), page);
   assert.equal(pageFromHash("#states"), "timeline");
   assert.equal(groupOf(pageFromHash("#states")).label, "行程");
+  assert.equal(pageFromHash("#visitors"), "account", "家庭成员并入了我的账号");
   assert.equal(pageFromHash(""), "home");
   assert.equal(pageFromHash("#unknown"), "home");
 });
@@ -36,13 +37,12 @@ test("看老伙伴时只有以前的记录，没有要看现在情况的页面",
 
 test("每一级家庭成员只看到自己能打开的页面", () => {
   const pagesOf = (level: Level) => navGroupsFor({ level }).flatMap(group => group.pages);
-  assert.deepEqual(pagesOf("status"), ["home", "details", "updates", "checkin", "tasks", "sync"]);
+  assert.deepEqual(pagesOf("status"), ["home", "details", "updates", "checkin", "tasks", "sync", "account"]);
   const all = pagesOf("all");
   assert.ok(all.includes("trips") && all.includes("stats") && !all.includes("settings"));
   assert.ok(pagesOf("operate").includes("settings"));
-  for (const page of ["visitors", "account", "app", "stock"] as const) assert.equal(pagesOf("operate").includes(page), false, page);
-  // 没有创建账户时，谁都是管理员，也就没有家庭成员
-  assert.equal(pageAllowed("visitors", { guarded: false }), false);
-  // 连接服务器的 Mac 总能更新自己和断开连接
-  assert.ok(pageAllowed("account", { level: "status", desktop: true }));
+  for (const page of ["app", "stock"] as const) assert.equal(pagesOf("operate").includes(page), false, page);
+  // 每个人都能看自己的身份、退出看板；连接服务器的 Mac 还要能更新自己
+  assert.ok(pageAllowed("account", { level: "status" }));
+  assert.ok(pageAllowed("app", { level: "status", desktop: true }));
 });

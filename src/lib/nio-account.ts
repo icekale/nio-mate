@@ -15,6 +15,8 @@ export interface NioCar {
   expired?: boolean;
   /** 主人解除了绑定，这时 expired 也是 true */
   unbound?: boolean;
+  /** 由哪个账号读取；连接的服务器版本较旧时没有 */
+  account?: string | null;
 }
 
 export interface AccountStatus {
@@ -55,6 +57,8 @@ export type NioLoginMode = "sms" | "password";
 
 export interface NioNativeLoginInput {
   brand?: Brand;
+  /** 要重新登录的账号；手机号属于别的账号时不保存。不写就是添加账号 */
+  account?: string;
   mode: NioLoginMode;
   mobile: string;
   countryCode?: string;

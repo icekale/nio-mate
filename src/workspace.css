@@ -813,16 +813,40 @@ html.embedded { color-scheme: light; }
   .workspace .card-tool-btn { width: 36px; height: 36px; margin-block: -4px; border-color: transparent; background: none; }
 }
 
-/* 「我的账号」里的账号列表 */
-.account-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
-.account-list li { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--stroke, var(--divider)); border-radius: var(--radius-block); }
-.account-list h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; font-size: 14px; font-weight: 600; }
+/* 「我的账号」：自己的账户、车企账号和它们的车、家庭成员 */
+.desktop .account-page { max-width: 760px; margin-inline: auto; }
+.account-page > * { margin: 0; }
+.account-page .stat-chart { padding: 20px 24px; font-size: 13px; line-height: 1.6; }
+.account-page :is(h2, h3, p) { margin: 0; }
+.account-page h2 + p { margin-top: 4px; }
+.account-page .stat-chart > :last-child { margin-bottom: 0; }
+.account-page .visitor-list li { padding-bottom: 0; }
+.account-page .visitor-list li > span:first-child { flex-basis: 140px; }
+.account-page .stat-chart > .journey-actions { margin-top: 14px; }
+.account-page .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nio-account-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 12px 16px; padding: 0; }
+.nio-account-head > div { flex: 1 1 260px; min-width: 0; }
+.nio-account > .row { padding-top: 16px; border-top: 1px solid var(--stroke); }
+.nio-account > [role=status]:not(:empty) { margin-top: 12px; }
+.connect-art { margin: 8px auto 20px; text-align: center; }
+.connect-art img { width: 65%; max-width: 380px; }
+.account-list { display: grid; margin: 16px 0 0; padding: 0; list-style: none; }
+.account-list > li { display: grid; gap: 4px; padding: 16px 0; border-top: 1px solid var(--stroke); }
+.account-list h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 14px; font-weight: 600; }
 .account-list small { color: var(--muted); font-size: 12px; font-weight: 400; }
-.account-list p { margin: 0; font-size: 13px; }
-.account-list .row { margin-top: 4px; }
+.account-list > li > .row { margin-top: 8px; }
+.account-cars { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 6px 0 0; padding: 0; list-style: none; }
+.account-cars li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.account-cars img { width: 56px; height: 26px; object-fit: contain; }
+.companion-list button { width: 100%; margin-top: 10px; }
+.companion-list button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; border: 1px solid var(--stroke); border-radius: var(--radius-control); background: transparent; color: inherit; font: inherit; text-align: left; }
+.companion-list img { width: 48px; height: 22px; object-fit: contain; }
+.companion-list small { margin-left: auto; color: var(--muted); }
+.server-connection .row { margin-top: 12px; }
+.server-connection .nio-login-field { flex: 1 1 200px; min-width: 0; margin: 0; }
+.server-connection .nearby .btn[aria-pressed=true] { border-color: var(--selection); color: var(--selection); font-weight: 600; }
+.server-connection .nearby + p:not(:empty) { margin-top: 10px; }
 
-.visitors { display: grid; gap: 14px; }
-.visitors > * { margin: 0; }
 .visitor-list { display: grid; margin: 12px 0; padding: 0; list-style: none; }
 .visitor-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--stroke); }
 .visitor-list li > span:first-child { flex: 1 1 220px; min-width: 0; }
