@@ -363,7 +363,7 @@ td.wait { color: var(--muted); }
     <thead><tr><th scope="col">品牌</th><th scope="col">登录和车辆列表</th><th scope="col">车况和行程</th><th scope="col">签到和福利</th><th scope="col">版本</th></tr></thead>
     <tbody>
       <tr><th scope="row">蔚来<small>ES、EC、ET 系列</small></th><td data-l="登录和车辆列表">可以使用</td><td data-l="车况和行程">可以使用</td><td data-l="签到和福利">可以使用</td><td data-l="版本">当前版本</td></tr>
-      <tr><th scope="row">乐道<small>L60、L80、L90</small></th><td data-l="登录和车辆列表">用真实账号试过</td><td data-l="车况和行程" class="wait">只有 L80 试过</td><td data-l="签到和福利" class="wait">不提供</td><td data-l="版本">测试中</td></tr>
+      <tr><th scope="row">乐道<small>L60、L80、L90</small></th><td data-l="登录和车辆列表">用真实账号试过</td><td data-l="车况和行程" class="wait">只有 L80 试过</td><td data-l="签到和福利" class="wait">只能看福利任务</td><td data-l="版本">测试中</td></tr>
       <tr><th scope="row">萤火虫<small>firefly</small></th><td data-l="登录和车辆列表">用真实账号试过</td><td data-l="车况和行程" class="wait">还没有实车验证</td><td data-l="签到和福利" class="wait">不提供</td><td data-l="版本">测试中</td></tr>
     </tbody>
   </table></div>
@@ -388,7 +388,7 @@ td.wait { color: var(--muted); }
       <p class="muted">平时就用 Mac，想在菜单栏随时看车况。</p>
       <dl><div><dt>在哪里看</dt><dd>应用窗口、菜单栏面板、桌面小组件</dd></div><div><dt>什么时候记</dt><dd>应用开着时，Mac 睡眠时不记录</dd></div><div><dt>需要</dt><dd>Apple 芯片，macOS 14 或更高版本</dd></div></dl>
       <a class="btn" href="https://github.com/icekale/nio-mate/releases/latest">下载 Mac 版</a>
-      <p class="after">v2.9.0，7.5 MB。第一次打开需要手动放行，步骤见<a href="install.html#mac">安装文档</a>。</p>
+      <p class="after">v2.9.1，7.5 MB。第一次打开需要手动放行，步骤见<a href="install.html#mac">安装文档</a>。</p>
       <div class="mac"><img data-shot="$-mac.webp" src="img/nio-mac.webp" width="1440" height="927" loading="lazy" alt="Mac 版主窗口，边栏列出车辆和功能，右侧是电量、续航和车况"></div>
     </div>
     <div id="docker">
@@ -421,9 +421,9 @@ td.wait { color: var(--muted); }
     <p class="lead">有新版本时应用会提醒，不会自动安装。<a href="https://github.com/icekale/nio-mate/releases">查看全部版本</a></p>
   </div>
   <ol class="log">
+    <li><h3>v2.9.1<small>2026 年 12 月 31 日</small></h3><ul><li>自动识别用权益、加电补贴或优惠券抵掉的换电，花费按实付算</li><li>行程和补能的列表在自己的框里滚动，页面不再越拉越长</li><li>登录乐道账号后能看到福利任务，只读取，不会替你领</li></ul></li>
     <li><h3>v2.9.0<small>2026 年 12 月 31 日</small></h3><ul><li>行程里能看哪一段用了 NOP+，以及 NOP+ 省不省电</li><li>免费换电还剩几次，哪天到期</li><li>停太久、低压电瓶电量低、保险快到期时提醒</li><li>乐道尝试读取更多车况、官方行程、换电订单和电池租金，还没有实车确认</li></ul></li>
     <li><h3>v2.8.1<small>2026 年 12 月 30 日</small></h3><ul><li>修复乐道登录后读不到车辆列表和车况</li><li>停车约 15 分钟后就能看到功率和海拔曲线</li><li>以前的气温更早补上</li></ul></li>
-    <li><h3>v2.8.0<small>2026 年 12 月 30 日</small></h3><ul><li>蔚来、乐道和萤火虫的几个账号可以一起登录</li><li>给家人单独的密码，分别设置能看什么</li><li>以前约三年的行程补回路线、起点和终点</li><li>乐道和萤火虫配色，每年的用车回顾</li></ul></li>
   </ol>
 </div></section>
 
