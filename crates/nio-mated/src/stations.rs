@@ -255,7 +255,8 @@ fn read_live(data: &Value, now: i64) -> Option<StationLive> {
 
 /// What the numbers in `battery_cap_series` stand for. 0, 2, 3 and 8 were seen in real answers next
 /// to these words. The others follow the table for `batteryPackageType` in the trade-in page of
-/// NIO's app, which agrees on those four; no real answer has confirmed them yet.
+/// NIO's app, which agrees on those four. For 6 and 9 an owner compared the counts with the app; 1,
+/// 4, 5 and 7 are not confirmed yet.
 const SERIES: [(&[i64], &str, &str); 9] = [
     (&[0, 3], "标准续航级", "70/75kWh"),
     (&[2], "长续航级", "400V 100kWh"),
