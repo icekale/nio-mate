@@ -36,6 +36,8 @@ pub(crate) struct Kept {
     pub left_at: Option<i64>,
     pub given_name: Option<String>,
     hidden: bool,
+    /// Not part of the totals of all cars, as long as the account does not list it.
+    pub left_out: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -53,6 +55,8 @@ pub struct Companion {
     pub brand: Option<String>,
     /// Not offered for choosing. It still counts in the totals of all cars.
     pub hidden: bool,
+    /// Its owner does not want it in those totals.
+    pub left_out: bool,
     /// Its first and last record.
     pub first_at: i64,
     pub last_at: i64,
@@ -120,6 +124,7 @@ impl Store {
                 left_at: None,
                 given_name: old.given_name,
                 hidden: old.hidden,
+                left_out: old.left_out,
             };
             if before.as_ref() != Some(&next) {
                 self.keep_car(profile, &car.id, &next, now)?;
@@ -199,6 +204,7 @@ impl Store {
                 image: kept.image,
                 brand: kept.brand,
                 hidden: kept.hidden,
+                left_out: kept.left_out,
                 first_at,
                 last_at,
             });
@@ -224,6 +230,7 @@ impl Store {
         vehicle_id: &str,
         name: Option<&str>,
         hidden: Option<bool>,
+        left_out: Option<bool>,
         now: i64,
     ) -> Result<()> {
         // One that was never listed has left as well.
@@ -238,6 +245,7 @@ impl Store {
             car.given_name = (!name.is_empty()).then(|| name.to_string());
         }
         car.hidden = hidden.unwrap_or(car.hidden);
+        car.left_out = left_out.unwrap_or(car.left_out);
         self.keep_car(profile, vehicle_id, &car, now)
     }
 }
