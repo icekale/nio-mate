@@ -893,7 +893,7 @@ async function renderEnergyPage(ctx, info, reset) {
       [{ label: '月份' }, { label: '次数', align: 'right' }, { label: '充电', align: 'right' }, { label: '换电', align: 'right' }, { label: '电量', align: 'right' }, { label: '费用', align: 'right' }],
       rows.map(([month, { count, energy, cost, charge, swap, guessed }]) => [
         { index: 0, content: month }, { index: 1, content: formatCount(count) },
-        { index: 2, content: guessed ? '约 ' + formatNumber(charge.energy, 0) + ' 度' : formatCount(charge.count), className: 'num charge-text' }, { index: 3, content: formatCount(swap.count), className: 'num swap-text' },
+        { index: 2, content: guessed ? '约\u00a0' + formatNumber(charge.energy, 0) + ' 度' : formatCount(charge.count), className: 'num charge-text' }, { index: 3, content: formatCount(swap.count), className: 'num swap-text' },
         { index: 4, content: formatKwh(energy) }, { index: 5, content: formatCost(cost) },
       ]), true),
     ...(rows.length < months.size ? [make('button', { type: 'button', class: 'btn', text: '列出全部 ' + months.size + ' 个月', on: { click: () => { energyUi.months = Infinity; renderMonthly(); } } })] : []));

@@ -959,3 +959,6 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
 }
 .energy-months td, .energy-months th { white-space: nowrap; }
 @media (max-width: 480px) { .energy-months td, .energy-months th { padding-left: 3px; padding-right: 3px; font-size: 12px; } }
+/* 更窄的手机排不下，单位可以换到下一行，数字和月份不断开 */
+@media (max-width: 389px) { .energy-months :is(th, td):not(:first-child) { white-space: normal; overflow-wrap: normal; word-break: keep-all; }
+  .energy-months .data-table.slim :is(th, td) { padding-inline: 2px; } }
