@@ -6,7 +6,7 @@ import { fmtDurationFromMin, kindLabel, type TimelineFilter, type TimelineItem, 
 import { dayRows, driveTags, itemsByDay, itemsWithin, totalsOf, type Totals } from "../lib/timeline-days";
 import { lastDays } from "../lib/usage";
 import { ColumnChart, type Series } from "./ColumnChart";
-import { HourAxis, TimelineDay } from "./TimelineDay";
+import { TimelineDay } from "./TimelineDay";
 
 /** 几年的记录有上千天，一次只画这么多行 */
 const ROWS_SHOWN = 31;
@@ -37,6 +37,8 @@ export function RecordTimeline({ items }: { items: TimelineItem[] }) {
   const [dates, setDates] = useState<Span>(() => lastDays(30, today));
   // 正在输入的日期可能还不完整，这时仍按上一次完整的算
   const [custom, setCustom] = useState(dates);
+  /** 是否列出每条记录；单独收起或展开的几天记在 toggled */
+  const [listed, setListed] = useState(true);
   const [toggled, setToggled] = useState<Map<string, boolean>>(new Map());
   const [chosen, setChosen] = useState<string | null>(null);
   const [shown, setShown] = useState(ROWS_SHOWN);
@@ -57,10 +59,6 @@ export function RecordTimeline({ items }: { items: TimelineItem[] }) {
     || !row.stay && row.stretches.some(({ item, start }) => item.kind === kind && start >= row.from)), [items, span, kind]);
   const { by, spans } = useMemo(() => spanBuckets(span), [span]);
   const buckets = useMemo(() => spans.map(bucket => totalsOf(itemsWithin(days, bucket))), [days, spans]);
-  const months = useMemo(() => {
-    const names = new Set([...days.keys()].map(day => day.slice(0, 7)));
-    return new Map([...names].map(month => [month, totalsOf(itemsWithin(days, { first: `${month}-01`, last: `${month}-31` }))]));
-  }, [days]);
   const tags = useMemo(() => driveTags(within), [within]);
   const total = useMemo(() => totalsOf(within), [within]);
   // 前面同样长的一段，那时已经有记录才比
@@ -69,11 +67,10 @@ export function RecordTimeline({ items }: { items: TimelineItem[] }) {
     if (!(count > 1) || oldest > shiftDay(span.first, -count)) return null;
     return totalsOf(itemsWithin(days, { first: shiftDay(span.first, -count), last: shiftDay(span.first, -1) }));
   }, [days, range, span, oldest]);
-  const most = useMemo(() => [...days].reduce((high, [day, list]) => day >= span.first && day <= span.last ? Math.max(high, totalsOf(list).km) : high, 0), [days, span]);
 
   useEffect(() => {
     if (!target) return;
-    document.getElementById(`day-${target}`)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    document.getElementById(`day-${target}`)?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     setTarget(null);
   }, [target]);
 
@@ -83,9 +80,7 @@ export function RecordTimeline({ items }: { items: TimelineItem[] }) {
     setDates(next);
     if (next.first && next.first <= next.last && next.last <= today) setCustom(next);
   };
-  // 最近有记录的一天先打开
-  const latest = rows.find(row => !row.stay)?.first;
-  const isOpen = (day: string) => toggled.get(day) ?? day === latest;
+  const isOpen = (day: string) => toggled.get(day) ?? listed;
   const pick = (index: number) => {
     const bucket = spans[index];
     if (by !== "day") {
@@ -141,18 +136,11 @@ export function RecordTimeline({ items }: { items: TimelineItem[] }) {
       <p className="stat-note">{by === "day" ? "点一根柱子，跳到那一天" : by === "month" ? "点一根柱子，看那个月的每一天" : "点一根柱子，看那一年的每个月"}</p>
     </ColumnChart>}
     {!rows.length && <p className="empty-state">这段时间没有{kind === "all" ? "" : kindLabel(kind)}记录。</p>}
-    {visible.length > 0 && <div className="tl-legend"><h2>每天的用车</h2>
+    {visible.length > 0 && <div className="tl-legend"><h2>每天的记录</h2>
       <ul className="stat-legend">{KINDS.map(value => <li key={value}><i className={`tl-key tl-${value}${value === "parked" ? " line" : ""}`} />{kindLabel(value)}</li>)}</ul>
-      <p className="stat-note">横条从左到右是 0 点到 24 点，点开看当天的每条记录</p></div>}
-    {visible.length > 0 && <ol className="stat-chart tl-days">{visible.map((row, i) => {
-      const month = row.last.slice(0, 7);
-      const sum = months.get(month);
-      return [i === 0 || visible[i - 1].last.slice(0, 7) !== month ? <li key={month} className="tl-month">
-        <h2>{month.slice(0, 4) !== today.slice(0, 4) && <small>{month.slice(0, 4)} 年</small>}{Number(month.slice(5))} 月</h2><HourAxis />
-        {sum && <span className="stat-note">{[`全月 ${number(sum.km)} km`, refillText(sum)].filter(Boolean).join(" · ")}</span>}</li> : null,
-      <TimelineDay key={row.last} row={row} kind={kind} most={most} today={today} tags={tags} open={isOpen(row.first)} chosen={chosen}
-        onToggle={() => setToggled(new Map(toggled).set(row.first, !isOpen(row.first)))} onChoose={setChosen} />];
-    })}</ol>}
+      <button type="button" className="timeline-preset" aria-pressed={!listed} onClick={() => { setListed(!listed); setToggled(new Map()); setChosen(null); }}>{listed ? "只看每天的汇总" : "列出每条记录"}</button></div>}
+    {visible.map(row => <TimelineDay key={row.last} row={row} kind={kind} today={today} tags={tags} open={isOpen(row.first)} chosen={chosen}
+      onToggle={() => setToggled(new Map(toggled).set(row.first, !isOpen(row.first)))} onChoose={setChosen} />)}
     {rows.length > shown && <button type="button" className="timeline-preset timeline-more" onClick={() => setShown(shown + ROWS_SHOWN)}>显示更早的</button>}
   </div>;
 }

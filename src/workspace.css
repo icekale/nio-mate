@@ -299,48 +299,33 @@ html.embedded { color-scheme: light; }
 .workspace .timeline-date-field { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .workspace .timeline-date-field input { min-height: 28px; padding: 0 8px; font-size: 12px; }
 
-/* 记录时间线。日期、24 小时、合计三列对齐，打开的一天里电量曲线用同一条时间轴 */
-.tl-days { --tl-date: 58px; --tl-sum: 190px; --tl-gap: 16px; }
+/* 记录时间线。每天先是一句话和 24 小时横条，下面是每条记录的卡片 */
 .record-timeline .stat-stack { height: 130px; }
 .record-timeline figure > .stat-note { margin: -18px 0 0; text-align: right; }
 .tl-key { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 3px; background: var(--tl); }
-.tl-legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin: 4px 4px -4px; }
+.tl-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 4px 4px -4px; }
 .tl-legend .tl-key { margin: 0; background: var(--tl); }
 .tl-legend .tl-key.line { width: 14px; height: 4px; }
-.tl-legend p { margin: 0 0 0 auto; }
+.tl-legend > button { margin-left: auto; }
 .tl-drive { --tl: var(--blue); }
 .tl-charge { --tl: var(--stat-charge); }
 .tl-swap { --tl: var(--stat-swap); }
 .tl-parked { --tl: var(--stat-parking); }
-.record-timeline .tl-days { padding: 4px 0 6px; list-style: none; }
-.tl-days > li + li:not(.tl-month) { border-top: 1px solid var(--stroke); }
-.tl-days > .tl-month + li { border-top: 0; }
-.tl-days :is(.tl-month, .tl-head, .tl-idle) { display: grid; grid-template-columns: var(--tl-date) minmax(0, 1fr) var(--tl-sum) 12px; align-items: center; gap: var(--tl-gap); padding: 0 18px; }
-.tl-days .tl-month { padding-block: 12px 8px; }
-.tl-month:not(:first-child) { margin-top: 6px; border-top: 1px solid var(--stroke-strong); }
-.tl-month h2 { font-size: 14px; line-height: 1.3; white-space: nowrap; }
-.tl-month h2 small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
-.tl-month .stat-note { grid-column: 3 / -1; font-variant-numeric: tabular-nums; }
-.tl-axis { position: relative; height: 14px; font-size: 11px; line-height: 14px; color: var(--muted); }
-.tl-axis span { position: absolute; transform: translateX(-50%); }
-.tl-axis span:first-child { transform: none; }
-.tl-axis span:last-child { transform: translateX(-100%); }
-.workspace .tl-head { width: 100%; row-gap: 7px; padding-block: 11px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.workspace .tl-head:hover { background: var(--hover); }
-.workspace .tl-head:focus-visible { outline-offset: -2px; }
-.tl-head .tl-date { grid-row: 1 / 3; align-self: start; }
-.tl-say { grid-area: 1 / 2; min-width: 0; display: grid; gap: 2px; }
-.tl-say strong { font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
-.tl-say small { color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.tl-head .tl-strip { grid-area: 2 / 2; }
-.tl-head .tl-sum { grid-area: 1 / 3 / 3 / 4; }
-.tl-head > .timeline-chevron { grid-area: 1 / 4 / 3 / 5; }
-.tl-date { display: flex; align-items: baseline; gap: 7px; white-space: nowrap; }
-.tl-date b { min-width: 1.2em; font-size: 16px; font-variant-numeric: tabular-nums; }
-.tl-date small { color: var(--muted); }
-.tl-date.weekend small { color: var(--blue-strong); }
+.tl-day { display: grid; gap: 8px; scroll-margin-top: 12px; }
+.tl-day > header { display: grid; gap: 4px; padding: 6px 4px 2px; }
+.workspace .tl-title { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 12px; align-items: baseline; gap: 2px 14px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tl-title b { font-size: 14px; white-space: nowrap; }
+.tl-title strong { font-size: 13px; font-weight: 500; color: var(--text-2); overflow-wrap: anywhere; }
+.tl-title span { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tl-day p { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.tl-day p, .tl-idle p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.6; font-variant-numeric: tabular-nums; }
+.workspace .tl-link { padding: 0; border: 0; background: none; color: var(--blue-strong); font: inherit; font-weight: 500; cursor: pointer; }
+.workspace .tl-link:hover { text-decoration: underline; }
+.tl-tag { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 99px; background: var(--amber-soft); color: var(--amber-text); font-size: 11px; font-style: normal; font-weight: 500; line-height: 18px; white-space: nowrap; }
+.tl-idle { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 8px 4px; }
+.tl-idle h2 { margin: 0; font-size: 14px; }
 /* 停车是细线，开车和补能是粗块 */
-.tl-strip { position: relative; display: block; height: 18px; border-radius: 5px; background: linear-gradient(var(--stroke) 0 0) 25% 0 / 1px 100% no-repeat, linear-gradient(var(--stroke) 0 0) 50% 0 / 1px 100% no-repeat, linear-gradient(var(--stroke) 0 0) 75% 0 / 1px 100% no-repeat, var(--hover); touch-action: pan-y; }
+.tl-strip { position: relative; display: block; height: 18px; margin-top: 4px; cursor: pointer; border-radius: 5px; background: linear-gradient(var(--stroke) 0 0) 25% 0 / 1px 100% no-repeat, linear-gradient(var(--stroke) 0 0) 50% 0 / 1px 100% no-repeat, linear-gradient(var(--stroke) 0 0) 75% 0 / 1px 100% no-repeat, var(--surface-2); touch-action: pan-y; }
 .tl-block { position: absolute; top: 2px; bottom: 2px; min-width: 4px; border-radius: 3px; background: var(--tl); transition: opacity .15s; }
 .tl-block.tl-swap { min-width: 5px; }
 .tl-block.standing { top: 50%; bottom: auto; min-width: 0; height: 4px; margin-top: -2px; border-radius: 2px; background: color-mix(in srgb, var(--stat-parking) 45%, transparent); }
@@ -349,97 +334,49 @@ html.embedded { color-scheme: light; }
 .tl-tip { position: absolute; z-index: 3; bottom: calc(100% + 6px); display: grid; gap: 2px; padding: 8px 12px; transform: translateX(-20px); font-size: 12px; color: var(--muted); white-space: nowrap; pointer-events: none; background: var(--card-solid); border: 1px solid var(--stroke-strong); border-radius: var(--radius-control); box-shadow: var(--shadow); }
 .tl-tip.left { transform: translateX(calc(-100% + 20px)); }
 .tl-tip strong { max-width: 320px; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
-.tl-sum { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.tl-km > b { color: var(--text); font-size: 15px; }
-.tl-km > i { display: block; height: 4px; margin-top: 3px; border-radius: 2px; background: var(--hover); overflow: hidden; }
-.tl-km > i b { display: block; height: 100%; border-radius: 2px; background: var(--blue); }
-.tl-refill { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.tl-refill b { color: color-mix(in srgb, var(--tl) 60%, var(--text)); }
-.tl-node { display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--tl) 14%, var(--card-solid)); color: var(--tl); }
-.tl-node svg { width: 62%; height: 62%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.tl-days .tl-idle { grid-template-columns: minmax(var(--tl-date), auto) minmax(0, 1fr) var(--tl-sum) 12px; min-height: 34px; padding-block: 4px; }
-.tl-idle .tl-date b { font-size: 13px; font-weight: 500; color: var(--muted); }
-.tl-rest { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); }
-.tl-rest::after { content: ""; flex: 1; border-top: 2px dotted var(--stroke-strong); }
-.tl-idle .tl-sum { grid-column: 3 / -1; display: block; }
-.tl-days > li:last-child { border-radius: 0 0 calc(var(--radius-card) - 6px) calc(var(--radius-card) - 6px); }
-.tl-day.open { background: color-mix(in srgb, var(--hover) 45%, transparent); }
-.tl-body { padding: 4px 18px 14px; }
-.tl-body { display: grid; grid-template-columns: var(--tl-date) minmax(0, 1fr) calc(var(--tl-sum) + 12px + var(--tl-gap)); gap: 0 var(--tl-gap); }
-.tl-curve { position: relative; grid-column: 2; }
-.tl-days .tl-curve h3 { margin: 8px 0 0; font-size: 12px; line-height: 18px; }
-.tl-curve .history-chart { margin: 14px 0 8px; }
+.tl-axis { position: relative; display: block; height: 14px; font-size: 11px; line-height: 14px; color: var(--muted); }
+.tl-axis span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
+.tl-axis span:first-child { transform: none; }
+.tl-axis span:last-child { transform: translateX(-100%); }
+/* 打开曲线时横条让出纵轴的位置，两边的时间对齐 */
+.tl-curve { position: relative; padding-left: 44px; }
+.tl-day > header:has(.tl-curve) .tl-strip { margin-left: 44px; }
+.tl-curve .history-chart { margin: 14px 0 6px; }
 .tl-curve .history-plot { height: 118px; }
-.tl-bands { position: absolute; inset: 40px 0 auto; height: 118px; }
+.tl-bands { position: absolute; inset: 14px 0 auto 44px; height: 118px; }
 .tl-bands .tl-block { inset-block: 0; border-radius: 0; opacity: .2; }
 .tl-bands .tl-block.standing { display: none; }
 .tl-bands .tl-block.faded { opacity: .06; }
-.tl-facts { grid-column: 3; align-self: start; margin: 14px 0 0; display: grid; gap: 6px; font-size: 12px; }
-.tl-facts div { display: flex; justify-content: space-between; gap: 10px; }
-.tl-facts dt { color: var(--muted); }
-.tl-facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-.tl-events { grid-column: 1 / -1; margin: 8px 0 0; padding: 0; list-style: none; border: 1px solid var(--stroke); border-radius: var(--radius-block); background: var(--card-solid); overflow: hidden; }
-.workspace .tl-event > button { width: 100%; min-height: 50px; display: grid; grid-template-columns: 104px 28px minmax(0, 1fr) 172px 92px 12px; align-items: center; gap: 12px; padding: 7px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow: hidden; }
-.workspace .tl-event > button:hover { background: var(--hover); }
-.workspace .tl-event > button:focus-visible { outline-offset: -2px; }
-.tl-event time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-/* 圆点之间的连线把一天串起来 */
-.tl-node { position: relative; width: 28px; height: 28px; }
-.tl-node::before, .tl-node::after { content: ""; position: absolute; left: 50%; width: 2px; height: 200px; margin-left: -1px; background: var(--stroke-strong); }
-.tl-node::before { bottom: 100%; }
-.tl-node::after { top: 100%; }
-.tl-event:first-child .tl-node::before, .tl-event:last-child .tl-node::after { display: none; }
-.tl-what { min-width: 0; display: grid; gap: 1px; }
-.tl-what strong { font-size: 13px; overflow-wrap: anywhere; }
-.tl-what small { color: var(--muted); }
-.tl-event.tl-parked .tl-what strong { font-weight: 400; color: var(--text-2); }
-:is(.tl-what, .tl-say) em { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 99px; background: var(--amber-soft); color: var(--amber-text); font-size: 11px; font-style: normal; font-weight: 500; line-height: 18px; white-space: nowrap; }
-.tl-battery { display: grid; gap: 3px; }
-.tl-battery i { display: flex; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
-.tl-battery i b { background: color-mix(in srgb, var(--tl) 32%, transparent); }
-.tl-battery i .moved { min-width: 2px; background: var(--tl); }
-.tl-battery small { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.tl-value { font-size: 13px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tl-event.tl-parked .tl-value { font-weight: 400; color: var(--muted); }
-.workspace .timeline-chevron { color: var(--muted); }
-.workspace .timeline-chevron::before { content: ""; display: block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-.workspace .open > button > .timeline-chevron::before { transform: rotate(45deg); }
+.workspace .timeline-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.workspace .timeline-item { background: var(--card); border: 1px solid var(--stroke); border-radius: var(--radius-card); overflow: hidden; }
+.workspace .timeline-row { width: 100%; display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.workspace .timeline-row:hover { background: var(--hover); }
+.workspace .timeline-badge { flex: none; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-block); font-size: 13px; font-weight: 600; background: var(--blue-soft); color: var(--blue-strong); }
+.workspace .timeline-charge .timeline-badge { background: var(--green-soft); color: var(--green-text); }
+.workspace .timeline-swap .timeline-badge { background: var(--amber-soft); color: var(--amber-text); }
+.workspace .timeline-parked .timeline-badge { background: var(--hover); color: var(--muted); }
+.workspace .timeline-row-main { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.workspace .timeline-row-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.workspace .timeline-row-top strong { font-size: 14px; }
+.workspace .timeline-time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.workspace .timeline-row-sub { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.workspace .timeline-metrics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.workspace .timeline-metrics span { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--hover); font-variant-numeric: tabular-nums; }
+.workspace .timeline-chevron { flex: none; align-self: center; margin-right: 4px; color: var(--muted); }
+.workspace .timeline-chevron::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; display: block; width: 6px; height: 6px; transform: rotate(-45deg); }
+.workspace .timeline-item.open .timeline-chevron::before { transform: rotate(45deg); }
 .workspace .timeline-detail { border-top: 1px solid var(--stroke); padding: 12px 16px 14px; background: color-mix(in srgb, var(--card) 88%, var(--hover)); }
 .workspace .timeline-detail dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 18px; }
 .workspace .timeline-detail-row { display: grid; gap: 2px; min-width: 0; }
 .workspace .timeline-detail-row dt { font-size: 11px; color: var(--muted); }
 .workspace .timeline-detail-row dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-/* 手机和窄窗口 */
-@container (max-width: 700px) {
-  .tl-days { --tl-date: 34px; --tl-sum: 74px; --tl-gap: 10px; }
-  .tl-legend p { margin: 0; }
-  .tl-days :is(.tl-month, .tl-head, .tl-idle) { grid-template-columns: var(--tl-date) minmax(0, 1fr) var(--tl-sum); padding-inline: 12px; }
-  .tl-say { grid-column: 2 / 4; }
-  .tl-head .tl-sum { grid-area: 2 / 3; }
-  .tl-head :is(.tl-strip, .tl-sum) { align-self: start; }
-  .tl-days :is(.tl-head > .timeline-chevron, .tl-refill:empty) { display: none; }
-  .tl-month h2 { grid-area: 1 / 1 / 2 / -1; }
-  .tl-month h2 small { display: inline; margin-right: 6px; }
-  .tl-month .tl-axis { grid-column: 2; }
-  .tl-month .stat-note { grid-area: 1 / 1 / 2 / -1; justify-self: end; }
-  .tl-date { display: grid; gap: 0; }
-  .tl-days .tl-idle { grid-template-columns: auto minmax(0, 1fr); }
-  .tl-idle .tl-date { display: flex; gap: 7px; }
-  .tl-idle .tl-sum { grid-column: 1 / -1; }
-  .tl-sum { grid-template-columns: 1fr; gap: 3px; }
-  .tl-refill { font-size: 11px; }
-  .tl-body { grid-template-columns: var(--tl-date) minmax(0, 1fr) var(--tl-sum); padding-inline: 12px; }
-  .tl-facts { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 20px; margin-top: 6px; }
-  .workspace .tl-event > button { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 12px; }
-  .tl-event time { grid-area: 1 / 2; }
-  .tl-node { grid-area: 1 / 1 / 4 / 2; align-self: start; }
-  .tl-what { grid-area: 2 / 2 / 3 / 4; }
-  .tl-battery { grid-area: 3 / 2 / 4 / 4; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
-  .tl-battery:empty { display: none; }
-  .tl-value { grid-area: 1 / 3; }
-  .tl-event .timeline-chevron { display: none; }
+.workspace .open > header .timeline-chevron::before { transform: rotate(45deg); }
+@media (max-width: 640px) {
+  .workspace .timeline-row { padding: 12px; gap: 10px; }
   .workspace .timeline-detail { padding: 12px; }
   .workspace .timeline-detail dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workspace .tl-title { grid-template-columns: minmax(0, 1fr) auto 12px; }
+  .tl-title strong { grid-area: 2 / 1 / 3 / -1; }
 }
 
 /* 统计总览。补能配色在浅色与深色卡片上都通过了色觉差异检查 */
