@@ -4,10 +4,11 @@ import type { StationLive } from "../lib/swap-archive";
 import { fmtTime } from "../lib/vehicle";
 import { useLoaded } from "./SimpleCharts";
 
-/** 一座站现在的电池和排队，打开时读一次 */
-export function StationNow({ station }: { station: string }) {
+/** 一座站现在的电池和排队，打开时读一次。换过电的站用站名，地图上的站用编号 */
+export function StationNow({ station, number }: { station?: string; number?: string }) {
+  const query = number ? `number=${encodeURIComponent(number)}` : `station=${encodeURIComponent(station ?? "")}`;
   const [asked, setAsked] = useState(0);
-  const { data, error } = useLoaded(() => getJson<StationLive>(`/api/station-live?station=${encodeURIComponent(station)}`, "live"), station, asked);
+  const { data, error } = useLoaded(() => getJson<StationLive>(`/api/station-live?${query}`, "live"), query, asked);
   if (!data && !error) return <p className="stat-note" role="status">正在读取现在的电池…</p>;
   return <div className="station-now">
     {error ? <p className="problem" role="alert">{error}</p> : data && <>

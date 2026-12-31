@@ -235,6 +235,14 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 换电站现在的电池：车主在「换电档案」点开一座站时才读，不在后台读。先按站名搜索得到临时的 `id`，再 GET 同一服务的 `charge-map/v2/power-swap/detail?swap_id=<id>` 换成固定编号（`PS-NIO-…`，进程内记住），这两步不带登录；最后带登录和签名 GET `https://app.nio.com/app/api/pe/v2/power/swap/battery-list`，参数 `parking_lot_id` 和 `swap_id` 都是固定编号，另有 `vehicle_id`。乐道账号（2026-12-30 起，未实车验证）走 `https://app-alps.nio.com/app/api/pe/v2/power/swap/battery-list`，同样的参数和乐道签名（`station_batteries_url(brand, …)`）；搜索和详情两步仍用公共的蔚来充电地图（`brand=nio`），站名比较时去掉“乐道”。
 - 返回只算适合这辆车的电池：`battery_valid_count` 可用、`battery_count` 总数（都是文字）、`wait_in_line` 排队、`nav_count` 正在前往；`battery_cap_level_sort_list[]` 按种类，`battery_tab_name` 形如 `长续 (2/3)`，其他车的电池形如 `其他 (12)`，不显示；`battery_list[]` 的 `charging_time_desc` 为还要充的分钟数或 `可用`。
 
+- **加电地图和长途规划**（crates/nio-mated/src/station_map.rs）：同一服务，不带登录授权，打开页面或车主点按钮时才请求。2026-12-31 实测。
+  - `POST charge-map/v2/around?map_level=&latitude=&longitude=&distance=`，请求体 `{"filter_request":{"recharge|ps":null,"recharge|cs":null}}`，不写要哪几类时返回空列表。`map_level` 为 14 以上才有其他品牌的站，10 时只有换电站和蔚来充电站。每次回答都多带一座很远、没有 `crow_flight_distance` 的站，要去掉。`brand=onvo` 返回 `internal_error`，所以乐道也用 `brand=nio`。
+  - `GET charge-map/v2/charge-station/detail?group_id=` 和 `power-swap/detail?swap_id=`：地址和固定编号。没有空闲桩数。
+  - `POST charge-map/v1/power/suggest`，请求体 `{"city":"全国","keywords":<地名>}`，取 `data.pois[]`。
+  - `POST charge-map/v2/energy-plan/multi`，请求体 `{orig, orig_poi_name, dest, dest_poi_name, avg_kilo_energy, full_battery_cap, model_type}`，位置为 `经度,纬度`。`full_battery_cap` 必须是整数，否则 `invalid_parameter`；70、75、85、100、102 这类在售的度数才会安排换电，73、84、91、95、97 只安排充电，所以页面用标称度数，并把电耗按“标称 ÷ 实际能用”调高。出发电量固定为 80%，试过几种参数名都不起作用。
+  - 连续请求多时偶尔返回 `client_is_denied`，过一会儿再请求就正常；没有查到限制的规则。
+- 没有采用的：`app.nio.com` 的 `/app/api/pe/v6/power/around` 有空闲桩数，但回答是加密的，要用 APP 里的密钥解开，不放进公开仓库；腾讯位置服务要用别人的 Key，也不采用。
+
 ### 3.7.2 软件版本名称（crates/nio-mated/src/releases.rs）
 
 - 车况里的 `fota_status` 只有内部版本号和零件号。后台每 10 分钟检查一次，对每辆车的当前版本和上一个版本各查询一次：GET `https://icar.nio.com/api/1/package/releasenote`，参数 `vehicle_id`、`package_part_no`、`package_global_version`，签名同 2.3，但不带登录授权，授权部分按空字符串计算。没有公开文档；三个参数都必填，`vehicle_id` 不存在时返回 `invalid_param`。

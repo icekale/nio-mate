@@ -496,7 +496,7 @@ html.embedded { color-scheme: light; }
 .stat-stations details[open] summary span { white-space: normal; }
 .stat-stations small { font-size: 12px; color: var(--muted); }
 .stat-stations summary > i { grid-column: 1 / -1; height: 6px; border-radius: 0 4px 4px 0; background: var(--stat-swap); }
-.stat-stations ul { margin: 8px 0 4px; padding: 0 8px 0 12px; max-height: 216px; overflow-y: auto; list-style: none; display: grid; gap: 6px; border-left: 2px solid var(--stroke); }
+.stat-stations ul, .stations .station-now ul { margin: 8px 0 4px; padding: 0 8px 0 12px; max-height: 216px; overflow-y: auto; list-style: none; display: grid; gap: 6px; border-left: 2px solid var(--stroke); }
 .stat-stations + button { margin-top: 14px; }
 .station-now .stat-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 8px 0 0; }
 .places-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
@@ -631,6 +631,41 @@ html.embedded { color-scheme: light; }
   .places-map-box .places-map { height: 100%; }
   .places-explorer .place-list { flex: 1; max-height: none; min-height: 0; }
 }
+/* 加电地图：沿用地点与足迹的排法 */
+.places-explorer.stations { margin-top: 0; }
+.stations .stat-legend { flex-wrap: wrap; }
+.stations-source { margin: 0; line-height: 1.6; }
+.stations .station-now li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; font-size: 13px; }
+.stations .station-now li span { font-weight: 400; }
+.stations .station-now .place-facts { grid-template-columns: repeat(3, auto); }
+.stations .stat-legend i { border-radius: 50%; }
+.map-again { position: absolute; z-index: 1; top: 10px; left: 50%; min-height: 32px; padding: 0 16px; transform: translateX(-50%); border: 0; border-radius: 999px; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 25%); color: #005e69; font-size: 13px; font-weight: 600; cursor: pointer; }
+.stations .places-panel > p, .plan-panel > p { margin: 0; }
+.stations .places-panel > .problem, .plan-panel > .problem { padding: 10px 12px; font-size: 13px; }
+.place-search > p { margin: 6px 0 0; }
+.place-found { max-height: 220px; margin: 6px 0 0; padding: 0; overflow-y: auto; list-style: none; border: 1px solid var(--stroke); border-radius: var(--radius-control); }
+.place-found li + li { border-top: 1px solid var(--stroke); }
+.place-found button { display: grid; gap: 2px; width: 100%; padding: 8px 10px; border: 0; background: transparent; box-shadow: none; color: var(--text); font-size: 13px; text-align: left; cursor: pointer; }
+.place-found button:hover { background: var(--hover); }
+.place-found small { color: var(--muted); font-size: 12px; }
+.station-closed { margin-left: 8px; color: var(--red-text); font-weight: 500; }
+.plan-panel { display: grid; align-content: start; gap: 10px; min-height: 0; }
+.plan-panel > * { min-width: 0; }
+.plan-form { display: grid; gap: 8px; font-size: 13px; }
+.plan-form > div { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.plan-form > div > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.plan-form > form:not(.place-search) { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 8px; }
+.plan-form label { display: grid; gap: 4px; min-width: 0; font-size: 12px; color: var(--muted); }
+.plan-form label :is(input, select) { width: 100%; min-width: 0; }
+.plan-form > p { margin: 0; }
+.plan-panel .place-facts { grid-template-columns: 1fr 1fr; margin: 0; }
+@container (min-width: 820px) {
+  .places-explorer.stations { grid-template: "map panel" 560px "spot panel" auto "source source" auto / minmax(0, 1fr) 380px; }
+  .stations > .stations-source { grid-area: source; }
+  .stations .plan-panel { flex: 1; overflow-y: auto; }
+  .stations .plan-panel .place-list { overflow: visible; }
+}
+@container (max-width: 819px) { .plan-panel .place-list { max-height: none; } }
 .journey-days, .journey-days ul { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13px; }
 .journeys .timeline-preset small { margin-left: 6px; font-size: 11px; font-weight: 400; }
 .journey-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
@@ -773,6 +808,7 @@ html.embedded { color-scheme: light; }
   .workspace :is(.timeline-preset, .order-type-chip) { min-height: 36px; padding-inline: 11px; }
   .workspace :is(.adjust-tab, .adjust-mini) { min-height: 36px; }
   .places-view button { min-height: 36px; }
+  .map-again { min-height: 40px; }
   .workspace .timeline-date-field input { min-height: 36px; }
   .workspace .timeline-filters-row { gap: 6px; }
   /* 车门卡片放不下开关数量，下面的色块已经标出 */

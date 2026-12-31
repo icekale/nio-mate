@@ -138,6 +138,8 @@ async fn a_sold_car_keeps_its_records_and_can_only_be_looked_at() {
         ("PUT", "/api/drives/labels"),
         ("PUT", "/api/car-settings"),
         ("GET", "/api/station-live"),
+        ("GET", "/api/station-map"),
+        ("GET", "/api/route-plan"),
         ("POST", "/api/backup"),
         ("GET", "/api/tray"),
     ] {
