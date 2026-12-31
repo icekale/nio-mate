@@ -138,6 +138,7 @@ export interface EnergyBill {
 
 export interface Place {
   name: string;
+  /** 不含推算的充电 */
   count: number;
   cost: number;
   /** 其中没有费用记录的次数 */
@@ -193,6 +194,17 @@ export function nameVehicles<T extends { name: string | null }>(vehicles: T[]): 
     const same = names.filter(name => name === names[i]).length > 1;
     return { ...vehicle, name: names[i] + (same ? ` · ${names.slice(0, i + 1).filter(name => name === names[i]).length}` : "") };
   });
+}
+
+type Charged = Pick<DayStatistics, "chargeCount" | "chargeEstimatedCount" | "chargeEnergyKwh">;
+
+/** 本应用记录到的充电次数。推算的不算：中间没开车的几次会合成一次，每次充多少也不知道，只有总度数可信 */
+export const recordedCharges = (row: Charged) => row.chargeCount - (row.chargeEstimatedCount ?? 0);
+
+/** 充电的合计：每次都有记录时写次数，有推算的只写度数；没有充电时为空 */
+export function chargeText(row: Charged): string {
+  if (!row.chargeCount) return "";
+  return row.chargeEstimatedCount ? `约 ${row.chargeEnergyKwh.toLocaleString("zh-CN", { maximumFractionDigits: 0 })} kWh` : `${row.chargeCount.toLocaleString("zh-CN")} 次`;
 }
 
 const measuredKm = (row: MonthStatistics | DayStatistics) => row.driveMeasuredKm ?? row.driveDistanceKm;
@@ -340,7 +352,7 @@ export function groupPlaces(bills: EnergyBill[]): Place[] {
   for (const bill of bills) {
     const name = bill.place ?? "未记录地点";
     const place = places.get(name) ?? { name, count: 0, cost: 0, missing: 0, bills: [] };
-    place.count += 1;
+    place.count += bill.estimated ? 0 : 1;
     place.cost += bill.cost ?? 0;
     place.missing += bill.cost === null ? 1 : 0;
     place.bills.push(bill);

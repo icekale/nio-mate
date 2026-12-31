@@ -18,7 +18,7 @@ const stats: VehicleStatistics = {
     day("2026-03-05", { driveDistanceKm: 100, driveCount: 1 }),
     // 去年这时本月还没过完，之后的不算同期
     day("2026-03-25", { driveDistanceKm: 900, driveCount: 3 }),
-    day("2027-02-08", { driveDistanceKm: 200, driveCount: 2, chargeCount: 2, chargeEstimatedCount: 2 }),
+    day("2027-02-08", { driveDistanceKm: 200, driveCount: 2, chargeCount: 2, chargeEstimatedCount: 2, chargeEnergyKwh: 90 }),
     day("2027-03-08", { driveDistanceKm: 4, driveCount: 1, driveEnergyKwh: 3, driveMeasuredKm: 4 }),
     day("2027-03-09", { driveDistanceKm: 50, driveCount: 2, driveEnergyKwh: 9, driveMeasuredKm: 45, swapCount: 1, chargeCount: 1, energyCost: 80 }),
   ],
@@ -34,7 +34,7 @@ test("近 12 个月逐月和去年同月比，本月只比到同一天", () => {
   assert.deepEqual([february.km, february.before, february.per100], [200, 300, 25]);
   assert.deepEqual([march.km, march.before, march.per100], [54, 100, null], "本月的月报还没出");
   assert.deepEqual([year.km, year.before], [254, 400]);
-  assert.deepEqual([year.charges, year.estimated, year.cost, year.unpriced], [3, 2, 80, 3]);
+  assert.deepEqual([year.charges, year.chargeKwh, year.estimated, year.cost, year.unpriced], [1, 90, 2, 80, 3]);
   // 那时还没有从头记录
   assert.equal(trendsOf(stats, "12", "2026-03-10").before, null);
   assert.equal(trendsOf(stats, "all", "2027-03-10").buckets.length, 25);

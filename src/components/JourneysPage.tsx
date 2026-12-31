@@ -103,8 +103,9 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
   };
   const cities = citiesOnTheWay(days);
   const change = (field: keyof Journey) => (event: { target: { value: string } }) => setDraft(prev => prev && { ...prev, [field]: event.target.value });
-  const total = days.reduce((sum, row) => ({ km: sum.km + row.km, minutes: sum.minutes + row.minutes, cost: sum.cost + row.cost, energy: sum.energy + row.sessions.length }),
-    { km: 0, minutes: 0, cost: 0, energy: 0 });
+  const total = days.reduce((sum, row) => ({ km: sum.km + row.km, minutes: sum.minutes + row.minutes, cost: sum.cost + row.cost, energy: sum.energy + row.sessions.filter(session => !isEstimated(session)).length,
+    estimated: sum.estimated + row.sessions.filter(isEstimated).reduce((kwh, session) => kwh + (session.energyKwh ?? 0), 0) }),
+    { km: 0, minutes: 0, cost: 0, energy: 0, estimated: 0 });
   const times = journeyTimes(days);
   const spent = times.driving + times.refilling + times.parked;
   const shares = ([["行驶", "drive", times.driving], ["补能", "charge", times.refilling], ["停车", "parking", times.parked]] as const).filter(([, , minutes]) => Math.round(minutes) > 0);
@@ -136,7 +137,7 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
       {current.note && <p>{current.note}</p>}
       <dl className="stat-tiles plain">
         <div><dt>里程</dt><dd>{km(total.km)}</dd></div><div><dt>行驶时间</dt><dd>{durationText(total.minutes)}</dd></div>
-        <div><dt>补能</dt><dd>{total.energy} 次</dd><dd className="stat-note">¥{total.cost.toFixed(0)}{days.some(row => row.sessions.some(session => session.cost === null)) && " 起"}</dd></div>
+        <div><dt>补能</dt><dd>{total.energy} 次</dd><dd className="stat-note">¥{total.cost.toFixed(0)}{days.some(row => row.sessions.some(session => session.cost === null)) && " 起"}{total.estimated > 0 && `，推算充了约 ${total.estimated.toFixed(0)} kWh`}</dd></div>
         {times.per100 !== null && <div><dt>行驶电耗</dt><dd>{times.per100.toFixed(1)} kWh</dd><dd className="stat-note">每百公里</dd></div>}
       </dl>
       {shares.length > 1 && <div className="journey-times">

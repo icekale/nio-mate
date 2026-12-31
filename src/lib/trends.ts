@@ -1,4 +1,4 @@
-import { inPeriod, shiftDay, unpricedCharges, type DayStatistics, type Span, type VehicleStatistics } from "./statistics";
+import { inPeriod, recordedCharges, shiftDay, unpricedCharges, type DayStatistics, type Span, type VehicleStatistics } from "./statistics";
 import { lastDays, shanghaiToday, shiftMonth } from "./usage";
 
 export const TREND_RANGES = { "7": "近 7 天", "30": "近 30 天", "12": "近 12 个月", all: "全部" };
@@ -18,8 +18,11 @@ export interface TrendBucket extends Span {
   /** 每百公里几度：按天时是行驶电耗，按月时是含停车的综合电耗；没有数据或里程太短时为 null */
   per100: number | null;
   swaps: number;
+  /** 不含推算的 */
   charges: number;
-  /** `charges` 里推算的次数 */
+  /** 全部充电的度数 */
+  chargeKwh: number;
+  /** 推算的次数，不显示，只用来说明 */
   estimated: number;
   /** 没有花费记录的次数 */
   unpriced: number;
@@ -36,6 +39,7 @@ export interface Trends {
   per100: number | null;
   swaps: number;
   charges: number;
+  chargeKwh: number;
   estimated: number;
   cost: number;
   /** 没有花费记录的次数 */
@@ -98,7 +102,7 @@ export function trendsOf(stats: VehicleStatistics, range: TrendRange, today = sh
     energies.push(energy);
     return {
       ...span, km: drivenKm(rows), before: range === "12" ? yearAgo(span) : null, per100: per100(energy),
-      swaps: total(rows, row => row.swapCount), charges: total(rows, row => row.chargeCount), estimated: total(rows, row => row.chargeEstimatedCount ?? 0),
+      swaps: total(rows, row => row.swapCount), charges: total(rows, recordedCharges), chargeKwh: total(rows, row => row.chargeEnergyKwh), estimated: total(rows, row => row.chargeEstimatedCount ?? 0),
       unpriced: bills.filter(bill => bill.kind === "swap" && bill.cost === null).length + unpricedCharges(stats, span),
       swapCost: cost("swap"), chargeCost: cost("charge"),
     };
@@ -109,7 +113,7 @@ export function trendsOf(stats: VehicleStatistics, range: TrendRange, today = sh
     km: total(buckets, row => row.km),
     before: range === "all" ? null : yearAgo(period),
     per100: per100({ km: total(energies, row => row.km), kwh: total(energies, row => row.kwh) }),
-    swaps: total(buckets, row => row.swaps), charges: total(buckets, row => row.charges), estimated: total(buckets, row => row.estimated),
+    swaps: total(buckets, row => row.swaps), charges: total(buckets, row => row.charges), chargeKwh: total(buckets, row => row.chargeKwh), estimated: total(buckets, row => row.estimated),
     cost: total(buckets, row => row.swapCost + row.chargeCost),
     unpriced: total(buckets, row => row.unpriced),
   };

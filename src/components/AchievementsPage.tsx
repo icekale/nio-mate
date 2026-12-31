@@ -3,7 +3,7 @@ import { badges, milestones, personalRecords } from "../lib/achievements";
 import { getJson, type BatteryHistory } from "../lib/battery";
 import { drawPoster, type PosterTheme } from "../../apps/web/modules/poster.js";
 import { yearRecap } from "../lib/recap";
-import { periodTotal, statisticsYears, unpricedCharges, type VehicleStatistics } from "../lib/statistics";
+import { chargeText, periodTotal, statisticsYears, unpricedCharges, type VehicleStatistics } from "../lib/statistics";
 import { saveFile } from "../lib/storage-files";
 import { fetchEarlierDrives, type DriveRecord } from "../lib/timeline";
 import { AssistedMilestones } from "./AssistedDriving";
@@ -45,7 +45,7 @@ function YearReview({ data }: { data: Data }) {
         ...(total.driveDistanceKm ? [{ label: "行驶里程", value: `${number(total.driveDistanceKm)} km` }] : []),
         ...(total.driveCount && !total.driveUnlistedKm ? [{ label: "行程", value: `${number(total.driveCount)} 次` }] : []),
         ...(total.swapCount ? [{ label: "换电", value: `${number(total.swapCount)} 次` }, { label: "到过的换电站", value: `${stations} 个` }] : []),
-        ...(total.chargeCount ? [{ label: "充电", value: `${number(total.chargeCount)} 次` }] : []),
+        ...(total.chargeCount ? [{ label: "充电", value: chargeText(total) }] : []),
         ...(costs ? [{ label: "补能花费", value: `¥${number(total.swapCost + total.chargeCost)}${unpricedCharges(data.statistics, year) ? " 起" : ""}` }] : []),
       ],
       bars: recap?.months.length ? { label: "每月里程", unit: "km", values: recap.months, names: MONTHS } : null,

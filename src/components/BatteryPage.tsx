@@ -101,7 +101,7 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
             : `${newest.kwh > oldest.kwh ? "增加" : "减少"} ${number(Math.abs(newest.kwh / oldest.kwh - 1) * 100, 1)}%`}</span></p>
         <LineChart title="满电能存的电" format={value => `${number(value, 1)} 度`}
           points={capacity.map(row => ({ label: `${row.month} · ${km(row.km)}`, value: row.kwh }))} />
-        {cycles && <p className="battery-cycles">{battery.swappedAt ? "换上以后" : `${dayName(shanghaiToday(cycles.since))}以来`}充电 {cycles.count} 次、充入约 {number(cycles.kwh)} 度，相当于充满 <strong>{number(cycles.cycles, 1)} 次</strong>。
+        {cycles && <p className="battery-cycles">{battery.swappedAt ? "换上以后" : `${dayName(shanghaiToday(cycles.since))}以来`}{cycles.estimated ? "" : `充电 ${cycles.count} 次、`}充入约 {number(cycles.kwh)} 度，相当于充满 <strong>{number(cycles.cycles, 1)} 次</strong>。
           {cycles.unknown > 0 && `其中 ${cycles.unknown} 次不知道度数，没有算进去。`}{battery.swappedAt ? "这块电池在换上之前用了多少，没有记录。" : ""}</p>}
         <p className="stat-note">{battery.swappedAt ? `只看 ${dayName(shanghaiToday(battery.swappedAt))}换上的这块电池，以前的在「换电档案」。` : ""}按每次行程前后的电量和度数推算，里程是用这块电池开过的。车辆自己的估算会上下浮动一两度，看长期的走向。</p>
       </section>}
@@ -151,7 +151,8 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
         <h2>充电习惯</h2>
         {habits.count ? <>
           <dl className="stat-tiles plain">
-            <div><dt>充电</dt><dd>{habits.count} 次</dd><dd className="stat-note">约 {number(habits.energyKwh, 1)} kWh · 快充 {habits.fast} · 慢充 {habits.slow}{habits.estimated > 0 && ` · 按行程推算 ${habits.estimated}`}</dd></div>
+            <div><dt>充电</dt><dd>{habits.estimated ? `${number(habits.energyKwh)} kWh` : `${habits.count} 次`}</dd><dd className="stat-note">{habits.estimated
+              ? `含按行程推算的${habits.count > habits.estimated ? `；记录到 ${habits.count - habits.estimated} 次` : ""}` : `约 ${number(habits.energyKwh, 1)} kWh`}{habits.count > habits.estimated && ` · 快充 ${habits.fast} · 慢充 ${habits.slow}`}</dd></div>
             <div><dt>平均起止电量</dt><dd>{percent(habits.averageStart)} → {percent(habits.averageEnd)}</dd></div>
             <div><dt>平均电价</dt><dd>{habits.pricePerKwh === null ? "—" : `¥${habits.pricePerKwh.toFixed(2)}`}</dd><dd className="stat-note">每度，只算有费用的充电</dd></div>
           </dl>

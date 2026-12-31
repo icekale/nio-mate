@@ -26,7 +26,7 @@ const CHARTS: Record<TimelineFilter, { title: string; name: string; tone: Series
   parked: { title: "停放掉电合计（%）", name: "掉电", tone: "parking", value: total => total.loss, format: value => `${number(value, 1)}%` },
 };
 
-const refillText = (total: Totals) => [total.swaps && `换电 ${times(total.swaps)}`, total.charges && `充电 ${times(total.charges)}`].filter(Boolean).join(" · ");
+const refillText = (total: Totals) => [total.swaps && `换电 ${times(total.swaps)}`, total.charges && `充电 ${times(total.charges)}`, total.estimatedKwh && `推算充了约 ${number(total.estimatedKwh)} kWh`].filter(Boolean).join(" · ");
 
 export function RecordTimeline({ items }: { items: TimelineItem[] }) {
   // 看老伙伴时停在它最后一条记录那天
@@ -102,6 +102,7 @@ export function RecordTimeline({ items }: { items: TimelineItem[] }) {
   const values = buckets.map(chart.value);
   const visible = rows.slice(0, shown);
   const refills = total.swaps + total.charges;
+  const refilled = refills > 0 || total.estimatedKwh > 0;
   const change = (now: number, then: number | undefined, text: (value: number) => string) => {
     if (then === undefined) return "";
     const by = Math.round(now) - Math.round(then);
@@ -111,8 +112,8 @@ export function RecordTimeline({ items }: { items: TimelineItem[] }) {
     { label: "行驶", value: `${number(total.km)} km`, note: (total.drives ? times(total.drives) : "没有行程") + change(total.km, before?.km, value => `${number(value)} km`) },
     { label: "开车时间", value: total.driveMinutes < 600 ? fmtDurationFromMin(Math.round(total.driveMinutes)) : `${number(total.driveMinutes / 60)} 小时`, note: total.drives ? `平均每次 ${fmtDurationFromMin(Math.round(total.driveMinutes / total.drives))}` : "没有行程" },
     { label: "补能", value: times(refills), note: refillText(total) || "没有补能" },
-    { label: "补能花费", value: refills && total.unpriced === refills ? "—" : `¥${number(total.cost)}`,
-      note: total.unpriced ? `${times(total.unpriced)}没有花费记录` : (refills ? `平均每次 ¥${number(total.cost / refills)}` : "没有补能") + (before?.unpriced || total.unpriced ? "" : change(total.cost, before?.cost, value => `¥${number(value)}`)) },
+    { label: "补能花费", value: refilled && total.unpriced > 0 && !total.cost ? "—" : `¥${number(total.cost)}`,
+      note: total.unpriced ? "有些补能没有花费记录" : (refilled && total.estimatedKwh ? "含推算的充电" : refills ? `平均每次 ¥${number(total.cost / refills)}` : "没有补能") + (before?.unpriced || total.unpriced ? "" : change(total.cost, before?.cost, value => `¥${number(value)}`)) },
   ];
   return <div className="statistics record-timeline">
     <div className="timeline-filters-row" role="group" aria-label="日期范围">

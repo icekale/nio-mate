@@ -40,14 +40,14 @@ test("以前的行程补上后整月都有里程，充电仍标明从哪天开�
   assert.deepEqual(recentView(session("ET7"), { ...data, stats }, now).month.slice(0, 2), [["行驶里程", "35 km · 4 次"], ["充电和换电", "充电 2 次（12/26 起）"]]);
 });
 
-test("推算的充电算进次数，花费写明没有记录", () => {
-  const months = [{ ...data.stats.months[0], chargeCount: 5, chargeEstimatedCount: 3 }];
+test("有推算的充电时写度数不写次数，花费写明有些没有记录", () => {
+  const months = [{ ...data.stats.months[0], chargeCount: 5, chargeEstimatedCount: 3, chargeEnergyKwh: 180.4 }];
   const stats = { ...data.stats, months, recordedSince: "2026-12-26", chargesSince: "2025-01-03" };
-  assert.deepEqual(recentView(session("ET7"), { ...data, stats }, now).month.slice(1), [["充电和换电", "充电 5 次"], ["补能花费", "¥16.53 · 3 次未记录"]]);
+  assert.deepEqual(recentView(session("ET7"), { ...data, stats }, now).month.slice(1), [["充电和换电", "充电 约 180 kWh"], ["补能花费", "¥16.53 · 有些未记录"]]);
   // 新版服务器把推算的也列在 bills 里，不能算两遍
   const guessed = [15, 20, null].map(cost => ({ day: "2026-12-20", kind: "charge", cost, estimated: true }));
   const listed = { ...stats, months: [{ ...months[0], chargeCost: 51.53 }], bills: [...stats.bills, ...guessed] };
-  assert.deepEqual(recentView(session("ET7"), { ...data, stats: listed }, now).month[2], ["补能花费", "¥51.53 · 1 次未记录"]);
+  assert.deepEqual(recentView(session("ET7"), { ...data, stats: listed }, now).month[2], ["补能花费", "¥51.53 · 有些未记录"]);
 });
 
 test("导入进度写出正在做哪一步、大约还要多久，读完后不显示", () => {

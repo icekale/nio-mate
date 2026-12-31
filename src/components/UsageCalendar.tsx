@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import { lookingBack } from "../../apps/web/access.js";
-import type { DayStatistics, VehicleStatistics } from "../lib/statistics";
+import { recordedCharges, type DayStatistics, type VehicleStatistics } from "../lib/statistics";
 import { dayText, heatLevel, NO_RECORD, monthWeeks, periodReview, shanghaiToday, shiftMonth, weekOf, weeksBetween } from "../lib/usage";
 
 const METRICS = {
   distance: { label: "行驶里程", value: (row: DayStatistics) => row.driveDistanceKm, text: (value: number) => `${Math.round(value)} km` },
-  energy: { label: "补能次数", value: (row: DayStatistics) => row.swapCount + row.chargeCount, text: (value: number) => `${value} 次` },
+  energy: { label: "补能次数", value: (row: DayStatistics) => row.swapCount + recordedCharges(row), text: (value: number) => `${value} 次` },
   cost: { label: "补能费用", value: (row: DayStatistics) => row.energyCost, text: (value: number) => `¥${Math.round(value)}` },
 };
 type Metric = keyof typeof METRICS;

@@ -116,7 +116,11 @@ impl Month {
         }
         if row.charge_count > 0 {
             let cost = price(row.charge_cost);
-            parts.push(format!("充电 {} 次{cost}", row.charge_count));
+            // How often it was plugged in is only known of the recorded ones.
+            parts.push(match row.charge_estimated_count {
+                0 => format!("充电 {} 次{cost}", row.charge_count),
+                _ => format!("充电约 {} kWh{cost}", whole(row.charge_energy_kwh)),
+            });
         }
         if row.parking_cost > 0.0 {
             parts.push(format!("停车{}", price(row.parking_cost)));
@@ -270,7 +274,11 @@ impl Store {
         }
         let unpriced: usize = rows.iter().map(|row| row.1.unpriced).sum();
         if unpriced > 0 {
-            lines.push(format!("{unpriced} 次没有费用记录，未计入花费"));
+            let estimated = rows.iter().any(|row| row.1.row.charge_estimated_count > 0);
+            lines.push(match estimated {
+                true => "有些补能没有费用记录，未计入花费".to_string(),
+                false => format!("{unpriced} 次没有费用记录，未计入花费"),
+            });
         }
         let so_far = if today > last { "" } else { "（至今）" };
         let number = first.get(5..7).and_then(|text| text.parse::<u32>().ok());

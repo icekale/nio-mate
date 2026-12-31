@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ownLevel, reaches } from "../../apps/web/access.js";
 import { saveCompanion } from "../lib/companions";
-import { periodTotal, type VehicleEntry } from "../lib/statistics";
+import { chargeText, periodTotal, type VehicleEntry } from "../lib/statistics";
 
 const number = (value: number) => value.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
 const month = (day: string) => day.slice(0, 7).replace("-", "/");
@@ -11,7 +11,7 @@ function about({ statistics }: VehicleEntry): string {
   const total = periodTotal(statistics, "");
   const [first, last] = [statistics.days[0], statistics.days.at(-1)].map(row => row && month(row.day));
   return [
-    total.swapCount > 0 && `换电 ${number(total.swapCount)} 次`, total.chargeCount > 0 && `充电 ${number(total.chargeCount)} 次`,
+    total.swapCount > 0 && `换电 ${number(total.swapCount)} 次`, total.chargeCount > 0 && `充电 ${chargeText(total)}`,
     total.driveDistanceKm > 0 ? `${number(total.driveDistanceKm)} km` : "没有行程", first && (first === last ? first : `${first} – ${last}`),
   ].filter(Boolean).join("，");
 }

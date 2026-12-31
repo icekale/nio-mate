@@ -6,7 +6,7 @@ import type { EnergyBill, Place } from "../lib/statistics";
 const TOP_PLACES = 8;
 const money = (value: number) => `¥${value.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}`;
 const billCost = (bill: EnergyBill) => bill.cost === null ? "费用未记录" : `${bill.estimated ? "约 " : ""}¥${bill.cost.toLocaleString("zh-CN")}`;
-const placeCost = (place: Place) => place.missing === place.count ? "费用未记录" : money(place.cost) + (place.missing ? " 起" : "");
+const placeCost = (place: Place) => place.missing === place.bills.length ? "费用未记录" : money(place.cost) + (place.missing ? " 起" : "");
 const dayName = (day: string) => `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
 
 /** `fixed` 按提车以来计算，不随所选时间变化；`entered` 表示填写过固定支出 */
@@ -34,8 +34,8 @@ export function CostReview({ review, fixed, entered, cars }: { review: Review; f
     </dl>
     {entered && !fixed && <p className="stat-note">填写提车日期，并且总里程超过 500 km 后，会显示每公里固定支出。</p>}
     {fixed?.late.map((row, i) => <p key={i} className="stat-note">{KIND_NAMES[row.kind]}从 {dayName(row.from)}才开始有记录，提车到那天之间的没有算进每公里固定支出。</p>)}
-    {estimated > 0 && <p className="stat-note">其中 {estimated} 次充电是按以前的行程推算的，花费按围栏现在的电价估算。当时电价不同的，在围栏的「分时电价」里加一版旧电价就会重算。</p>}
-    {missing > 0 && <p className="stat-note">另有 {missing} 次补能没有费用记录，未计入。给地理围栏设置电价后可以自动算出。</p>}
+    {estimated > 0 && <p className="stat-note">其中有些充电是按以前的行程推算的，花费按围栏现在的电价估算。当时电价不同的，在围栏的「分时电价」里加一版旧电价就会重算。</p>}
+    {missing > 0 && <p className="stat-note">有些补能没有费用记录，未计入。给地理围栏设置电价后可以自动算出。</p>}
     {missingService > 0 && <p className="stat-note">另有 {missingService} 次维保没有费用，未计入。可以在「补能 → 服务订单」里填写。</p>}
   </section>;
 }
@@ -58,10 +58,10 @@ export function Places({ places }: { places: Place[] }) {
     <ol className="stat-stations">
       {shown.map(place => <li key={place.name}>
         <details>
-          <summary><span>{place.name}</span><small>{place.count} 次 · {placeCost(place)}</small>
+          <summary><span>{place.name}</span><small>{place.count > 0 && `${place.count} 次 · `}{placeCost(place)}</small>
             <i style={{ width: `${value(place) / most * 100}%` }} /></summary>
           <ul tabIndex={0} aria-label={`${place.name}的记录`}>{[...place.bills].reverse().map((bill, i) => <li key={i}>
-            <span>{dayName(bill.day)}{bill.kind === "charge" ? " 充电" : " 换电"}</span><small>{billCost(bill)}</small></li>)}</ul>
+            <span>{dayName(bill.day)}{bill.estimated ? " 充电（推算）" : bill.kind === "charge" ? " 充电" : " 换电"}</span><small>{billCost(bill)}</small></li>)}</ul>
         </details>
       </li>)}
     </ol>

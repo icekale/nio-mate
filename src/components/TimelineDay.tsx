@@ -224,7 +224,8 @@ export function TimelineDay({ row, kind, today, tags, open, chosen, onToggle, on
     ...started.filter(item => item.session).slice(0, 3).map(item => isEstimated(item.session!) ? refillText(item) : `${fmtClock(item.startAt)} ${refillText(item)}`),
   ].filter(Boolean).join(" · ");
   const marks = open ? [] : [...new Set(drives.flatMap(item => tags.get(item.key) ?? []))];
-  const refill = total.swaps && total.charges ? "补能" : total.swaps ? "换电" : total.charges ? "充电" : "";
+  const charged = total.charges > 0 || total.estimatedKwh > 0;
+  const refill = total.swaps && charged ? "补能" : total.swaps ? "换电" : charged ? "充电" : "";
   const sums = [total.km > 0 && `${km(total.km)} km`, refill && total.cost > 0 && `${refill} ${fmtMoney(total.cost, "CNY")}`, `${cards.length} 项`].filter(Boolean).join(" · ");
   return <section id={`day-${row.first}`} className={"tl-day" + (open ? " open" : "")} aria-label={dayLabel(row.first)}>
     <header>
