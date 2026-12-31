@@ -555,10 +555,51 @@ html.embedded { color-scheme: light; }
 .parking-spot input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .parking-spot label.btn { display: inline-flex; align-items: center; }
 .parking-spot label.btn:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
-.spot-saved { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; }
-.spot-saved img { max-width: 200px; max-height: 150px; border-radius: var(--radius-control); }
-.spot-saved p { flex: 1; margin: 0; display: grid; gap: 2px; }
-.spot-saved strong { font-size: 22px; }
+.parking-spot > img { display: block; max-width: 200px; max-height: 150px; margin-top: 10px; border-radius: var(--radius-control); }
+.spot-saved { display: flex; align-items: center; gap: 8px 12px; }
+.spot-saved h2, .spot-saved .btn { flex: none; }
+.spot-saved p { flex: 1; min-width: 0; margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.spot-saved strong { font-size: 18px; }
+
+/* 地点与足迹：左边地图、右边列表，窄了改成上下 */
+.places-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.places-explorer { display: grid; gap: 14px; margin-top: 12px; }
+.places-explorer > * { min-width: 0; }
+.places .stat-chart > :last-child { margin-bottom: 0; }
+.places-map-box { position: relative; scroll-margin-top: 10px; }
+/* 键盘移到圆点上时会显示名称，不用再画方框 */
+.places-map-box path:focus { outline: 0; }
+.places-map-box .places-map { height: 280px; margin: 0; }
+.places-view { position: absolute; z-index: 1; top: 10px; right: 10px; display: flex; padding: 2px; border-radius: var(--radius-control); background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 25%); }
+.places-view button { min-height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: #353b49; font-size: 12px; font-weight: 500; cursor: pointer; }
+.places-view button[aria-pressed="true"] { background: #e4f5f4; color: #005e69; }
+.places-below > p { margin: 0 0 10px; }
+.places-panel { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.places-find { display: flex; gap: 8px; }
+.places-find input { flex: 1; min-width: 0; }
+.place-list { position: relative; max-height: 60dvh; margin: 0; padding: 0; overflow-y: auto; list-style: none; border-top: 1px solid var(--stroke); }
+.place-list > li { border-bottom: 1px solid var(--stroke); }
+.place-list > li.stat-note { padding: 14px 8px; border: 0; }
+.place-list > li > button { display: grid; gap: 2px; width: 100%; padding: 9px 8px; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--text); font-size: 13px; line-height: 1.45; text-align: left; cursor: pointer; }
+.place-list > li > button:hover { background: var(--hover); }
+.place-list > li > button:focus-visible { outline-offset: -2px; }
+.place-list > li > button > * { min-width: 0; overflow-wrap: anywhere; }
+.place-list small { color: var(--muted); font-size: 12px; }
+.place-list > .picked { background: var(--blue-soft); }
+.place-list > .picked > button:hover { background: transparent; }
+.place-list > .picked span { font-weight: 600; }
+.place-list > li > .place-once { color: var(--blue); }
+.place-more { padding: 0 8px 12px; }
+.place-more > p { margin: 6px 0; }
+@container (max-width: 480px) { .places-explorer .parking-spot input[type="text"] { flex-basis: 100%; } }
+@container (min-width: 820px) {
+  .places-explorer { grid-template: "map panel" 460px "spot panel" auto / minmax(0, 1fr) 360px; }
+  .places-explorer > .places-map-box { grid-area: map; }
+  .places-explorer > .places-below { grid-area: spot; }
+  .places-explorer > .places-panel { grid-area: panel; height: 0; min-height: 100%; }
+  .places-map-box .places-map { height: 100%; }
+  .places-explorer .place-list { flex: 1; max-height: none; min-height: 0; }
+}
 .journey-days, .journey-days ul { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13px; }
 .journeys .timeline-preset small { margin-left: 6px; font-size: 11px; font-weight: 400; }
 .journey-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
@@ -700,6 +741,7 @@ html.embedded { color-scheme: light; }
 @media (max-width: 780px) {
   .workspace :is(.timeline-preset, .order-type-chip) { min-height: 36px; padding-inline: 11px; }
   .workspace :is(.adjust-tab, .adjust-mini) { min-height: 36px; }
+  .places-view button { min-height: 36px; }
   .workspace .timeline-date-field input { min-height: 36px; }
   .workspace .timeline-filters-row { gap: 6px; }
   /* 车门卡片放不下开关数量，下面的色块已经标出 */

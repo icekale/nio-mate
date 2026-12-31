@@ -1,55 +1,171 @@
-import { useEffect, useMemo, useState } from "react";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
-import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip } from "react-leaflet";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getJson } from "../lib/battery";
+import { fmtSwapDate } from "../lib/change";
 import { wgs84ToGcj02 } from "../lib/gcj02";
 import { getCachedGeocode, lookUpAddress } from "../lib/geocode-cache";
-import { MAP_TILES, mapPoint } from "../lib/map-tiles";
-import { durationText, idlePerDay, orderStops, visitedCities, type Place, type PlaceHistory } from "../lib/places";
+import {
+  durationText, idlePerDay, listPlaces, listRoutes, mainRoutes, orderStops, PLACE_SORTS, placeKey, routeWays, shortAddress, usualPlaces, visitedCities,
+  type Place, type PlaceHistory, type PlaceSort,
+} from "../lib/places";
 import { fetchChangeData } from "../lib/storage";
+import type { TrackMap } from "../lib/tracks";
 import { shanghaiToday } from "../lib/usage";
-import { fmtTime } from "../lib/vehicle";
 import { ParkingSpotCard } from "./ParkingSpotCard";
+import { PlacesMap, type Aim, type Lit } from "./PlacesMap";
 import { HourChart, useLoaded } from "./SimpleCharts";
 
-const SHOWN = 12;
-/** 去得多的地点先标在图上，几年下来有上千个 */
-const ON_MAP = 500;
-const SORTS = {
-  visits: { label: "按次数", value: (place: Place) => place.visits },
-  minutes: { label: "按停留", value: (place: Place) => place.minutes },
-  recent: { label: "按最近", value: (place: Place) => place.lastAt },
-  loss: { label: "按掉电", value: (place: Place) => idlePerDay(place) ?? -1 },
-};
-type Sort = keyof typeof SORTS;
+/** 选中一个地点时最多画几条路线，家里通往几十个地方 */
+const ROUTES_OF_PLACE = 12;
+const ROUTES_ON_MAP = 100;
+type Tab = "places" | "routes";
+/** 选中的一个地点，或一条路线的起点和终点 */
+type Picked = string[];
 /** 地址查询接口使用 GCJ-02 坐标 */
 const gcj = (place: Place) => wgs84ToGcj02(place.lng, place.lat);
+const pointOf = (place: Place): [number, number] => [place.lat, place.lng];
+const NO_WAYS = new Map<number, Array<[number, number]>>();
+const dayText = (at: number) => shanghaiToday(at).replaceAll("-", "/");
 
 async function load() {
-  const [history, orders] = await Promise.all([
+  const [history, orders, car] = await Promise.all([
     getJson<PlaceHistory>("/api/places", "history"), fetchChangeData(),
+    getJson<{ workspaceKey?: string } | null>("/api/session", "session").then(session => session?.workspaceKey, () => undefined),
   ]);
-  return { history, orders: orders?.resultData?.data ?? [] };
+  return { history, orders: orders?.resultData?.data ?? [], car };
 }
 
-function PlacesMap({ history, names }: { history: PlaceHistory; names: string[] }) {
-  const points = history.places.slice(0, ON_MAP).map(place => mapPoint(place.lat, place.lng));
-  const most = history.places[0].visits;
-  return <MapContainer bounds={L.latLngBounds(points).pad(0.15)} className="map places-map" scrollWheelZoom maxZoom={16}>
-    <TileLayer {...MAP_TILES} />
-    {history.routes.filter(route => route.from !== route.to && points[route.from] && points[route.to]).slice(0, 200).map(route => <Polyline key={`${route.from}-${route.to}`}
-      positions={[points[route.from], points[route.to]]} pathOptions={{ color: "#0891b2", weight: Math.min(6, 1 + route.count / 3), opacity: 0.45 }} />)}
-    {history.places.slice(0, ON_MAP).map((place, i) => <CircleMarker key={i} center={points[i]} radius={6 + 10 * Math.sqrt(place.visits / most)}
-      pathOptions={{ color: "#fff", weight: 1.5, fillColor: "#00a3a3", fillOpacity: 0.8 }}>
-      <Tooltip>{names[i]} · {place.visits} 次</Tooltip></CircleMarker>)}
-  </MapContainer>;
+function PlaceFacts({ place, address, title }: { place: Place; address: string | undefined; title: string }) {
+  const loss = idlePerDay(place);
+  return <div className="place-more">
+    {address && address !== title && <p className="stat-note">{address}</p>}
+    <dl className="place-facts">
+      <div><dt>平均停留</dt><dd>{durationText(place.minutes / place.visits)}</dd></div>
+      <div><dt>停放掉电</dt><dd>{loss === null ? "停不满 12 小时，算不准" : `每天约 ${loss.toFixed(1)}%`}</dd></div>
+      <div><dt>第一次</dt><dd>{fmtSwapDate(place.firstAt)}</dd></div>
+      <div><dt>最近</dt><dd>{fmtSwapDate(place.lastAt)}</dd></div>
+    </dl>
+    <p className="stat-note">到达时间</p><HourChart hours={place.arrivals} label="到达时间" />
+    {!place.name && <p className="stat-note">在「地理围栏」中为它新建围栏，可以命名、计费和提醒。坐标 {place.lat.toFixed(5)}, {place.lng.toFixed(5)}</p>}
+  </div>;
+}
+
+/** 地图和列表：在哪一边点，另一边跟着变 */
+function Explorer({ history, found, stamp }: { history: PlaceHistory; found: Record<number, string>; stamp: unknown }) {
+  const { places, routes } = history;
+  const [tab, setTab] = useState<Tab>("places");
+  const [sort, setSort] = useState<PlaceSort>("visits");
+  const [query, setQuery] = useState("");
+  const [once, setOnce] = useState(false);
+  const [picked, setPicked] = useState<Picked>([]);
+  const usual = useMemo(() => usualPlaces(places), [places]);
+  const [view, setView] = useState<"usual" | "all" | null>("usual");
+  const [aim, setAim] = useState<Aim | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const main = useMemo(() => mainRoutes(routes), [routes]);
+  // 几年的轨迹有两兆多，多了行程才重新读，不跟着每分钟的刷新
+  const tracks = useLoaded(() => getJson<TrackMap>("/api/tracks", "map"), routes.reduce((sum, item) => sum + item.count, 0));
+  const ways = useMemo(() => tracks.data && routeWays(places, routes, tracks.data.tracks), [places, routes, tracks.data]);
+  const names = useMemo(() => places.map((place, i) => place.name ?? (found[i] ? shortAddress(found[i]) : `${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}`)), [places, found]);
+  const texts = useMemo(() => names.map((name, i) => `${name} ${found[i] ?? ""}`), [names, found]);
+  const shown = useMemo(() => tab === "places" ? listPlaces(places, texts, sort, query) : listRoutes(routes, texts, query), [tab, places, routes, texts, sort, query]);
+
+  // 每分钟会重新读取，位置可能变化，所以记住的是坐标
+  const chosen = picked.map(key => places.findIndex(place => placeKey(place) === key));
+  const route = chosen.length === 2 ? routes.findIndex(({ from, to }) => from === chosen[0] && to === chosen[1]) : -1;
+  const place = chosen.length === 1 ? chosen[0] : -1;
+  const lit = useMemo((): Lit | null => {
+    if (route >= 0) return { places: new Set([routes[route].from, routes[route].to]), routes: new Set([route]) };
+    if (place >= 0) {
+      const touches = (i: number) => routes[i].from !== routes[i].to && (routes[i].from === place || routes[i].to === place);
+      const often = main.filter(touches).slice(0, ROUTES_OF_PLACE);
+      const own = often.length ? often : routes.map((_, i) => i).filter(touches).slice(0, ROUTES_OF_PLACE);
+      return { places: new Set([place, ...own.flatMap(i => [routes[i].from, routes[i].to])]), routes: new Set(own) };
+    }
+    if (!query.trim()) return null;
+    return tab === "places" ? { places: new Set(shown.often), routes: new Set() }
+      : { places: new Set(shown.often.flatMap(i => [routes[i].from, routes[i].to])), routes: new Set(shown.often) };
+  }, [place, route, routes, main, query, tab, shown]);
+
+  // 选中后地图和这一项都要看得见：列表滚到这一项，手机上再让地图回到屏幕顶端
+  useEffect(() => {
+    const row = box.current?.querySelector<HTMLElement>(".place-list > .picked"), list = row?.parentElement;
+    if (!row || !list) return;
+    if (row.offsetTop < list.scrollTop || row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop;
+    const map = box.current!.firstElementChild!, stacked = list.getBoundingClientRect().top > map.getBoundingClientRect().bottom;
+    map.scrollIntoView({ block: stacked ? "start" : "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [picked]);
+  const pick = (next: Picked, from: "list" | "map") => {
+    const same = next.join() === picked.join();
+    setPicked(same ? [] : next);
+    if (same) return;
+    if (from === "list") {
+      setView(null);
+      const ends = next.map(key => places.findIndex(item => placeKey(item) === key));
+      const way = next.length === 2 ? ways?.get(routes.findIndex(item => item.from === ends[0] && item.to === ends[1])) : undefined;
+      setAim({ points: [...ends.map(i => pointOf(places[i])), ...way ?? []] });
+      return;
+    }
+    // 地图上点到的可能不在列表里：换到对应的一栏，去掉搜索，展开收起的部分
+    const rare = next.length === 1 ? places.find(item => placeKey(item) === next[0])?.visits === 1
+      : routes.some(item => item.count === 1 && placeKey(places[item.from]) === next[0] && placeKey(places[item.to]) === next[1]);
+    setTab(next.length === 1 ? "places" : "routes");
+    setQuery("");
+    if (rare) setOnce(true);
+  };
+  const routeKeys = (i: number) => [placeKey(places[routes[i].from]), placeKey(places[routes[i].to])];
+  const look = (to: "usual" | "all") => { setView(to); setPicked([]); setAim({ points: (to === "usual" ? usual : places).map(pointOf) }); };
+  // 轨迹读到以前不画线，免得先出现直线再变
+  const drawn = ways ? (lit ? [...lit.routes] : main).slice(0, ROUTES_ON_MAP) : [];
+  const rowNote = (item: Place) => {
+    const loss = idlePerDay(item);
+    return [`${item.visits} 次`, `共 ${durationText(item.minutes)}`,
+      sort === "loss" ? loss === null ? "掉电算不准" : `每天掉 ${loss.toFixed(1)}%` : `最近 ${dayText(item.lastAt)}`].join(" · ");
+  };
+  const rows = once ? [...shown.often, ...shown.once] : shown.often;
+  const word = tab === "places" ? "个只去过一次的地点" : "条只走过一次的路线";
+
+  return <div className="places-explorer" ref={box}>
+    <div className="places-map-box">
+      <PlacesMap places={places} routes={routes} ways={ways ?? NO_WAYS} drawn={drawn} names={names} start={usual} aim={aim} lit={lit} picked={chosen.filter(i => i >= 0)}
+        onPlace={i => pick([placeKey(places[i])], "map")} onRoute={i => pick(routeKeys(i), "map")} onDrag={() => setView(null)} onEmpty={() => setPicked([])} />
+      {usual.length < places.length && <div className="places-view" role="group" aria-label="地图范围">
+        {(["usual", "all"] as const).map(key => <button key={key} type="button" aria-pressed={view === key} onClick={() => look(key)}>{key === "usual" ? "常去" : "全部"}</button>)}
+      </div>}
+    </div>
+    <div className="places-below">
+      {tracks.error ? <p className="stat-note" role="status">读不到行程的轨迹，地图上暂时没有路线。</p>
+        : drawn.some(i => !ways?.has(i)) && <p className="stat-note">虚线：没有这条路线的轨迹，只连起点和终点。</p>}
+      <ParkingSpotCard stamp={stamp} />
+    </div>
+    <div className="places-panel">
+      <div className="timeline-filters-row" role="group" aria-label="列表内容">
+        {([["places", "常去地点"], ["routes", "常走路线"]] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={tab === key}
+          className={"timeline-preset" + (tab === key ? " active" : "")} onClick={() => { setTab(key); setPicked([]); setOnce(false); }}>{label}</button>)}
+      </div>
+      <div className="places-find">
+        <input type="search" value={query} placeholder="搜索地名" aria-label="搜索地名" onChange={event => { setQuery(event.target.value); setPicked([]); }} />
+        {tab === "places" && <select value={sort} aria-label="地点排序" onChange={event => setSort(event.target.value as PlaceSort)}>
+          {(Object.keys(PLACE_SORTS) as PlaceSort[]).map(key => <option key={key} value={key}>{PLACE_SORTS[key].label}</option>)}
+        </select>}
+      </div>
+      <ol className="place-list">
+        {tab === "places" ? rows.map(i => <li key={placeKey(places[i])} className={i === place ? "picked" : undefined}>
+          <button type="button" aria-expanded={i === place} onClick={() => pick([placeKey(places[i])], "list")}><span>{names[i]}</span><small>{rowNote(places[i])}</small></button>
+          {i === place && <PlaceFacts place={places[i]} address={found[i]} title={names[i]} />}
+        </li>) : rows.map(i => <li key={routeKeys(i).join()} className={i === route ? "picked" : undefined}>
+          <button type="button" aria-pressed={i === route} onClick={() => pick(routeKeys(i), "list")}><span>{names[routes[i].from]} → {names[routes[i].to]}</span>
+            <small>{routes[i].count} 次 · 平均 {routes[i].averageKm.toFixed(1)} km · {routes[i].averageMinutes} 分钟</small></button>
+        </li>)}
+        {rows.length === 0 && <li className="stat-note">{query.trim() ? "没有找到，换个地名试试。" : "还没有行程记录。"}</li>}
+        {shown.once.length > 0 && <li><button type="button" className="place-once" aria-expanded={once} onClick={() => setOnce(!once)}>
+          {once ? `收起 ${shown.once.length} ${word}` : `还有 ${shown.once.length} ${word}`}</button></li>}
+      </ol>
+    </div>
+  </div>;
 }
 
 export function PlacesPage({ stamp }: { stamp: unknown }) {
   const { data, error } = useLoaded(load, stamp);
-  const [sort, setSort] = useState<Sort>("visits");
-  const [all, setAll] = useState(false);
   const [found, setFound] = useState<Record<number, string>>({});
   const [searching, setSearching] = useState(false);
   const [problem, setProblem] = useState("");
@@ -62,7 +178,6 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
       return known ? [[i, known]] : [];
     })));
   }, [places]);
-  const names = useMemo(() => (places ?? []).map((place, i) => place.name ?? found[i] ?? `${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}`), [places, found]);
   const cities = useMemo(() => visitedCities([...orderStops(data?.orders ?? []),
     ...Object.entries(found).flatMap(([i, address]) => { const place = places?.[Number(i)]; return place ? [{ address, firstAt: place.firstAt, lastAt: place.lastAt }] : []; })]), [data, places, found]);
 
@@ -87,67 +202,33 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
     }
     setSearching(false);
   };
-  const order = places.map((_, i) => i).sort((a, b) => SORTS[sort].value(places[b]) - SORTS[sort].value(places[a]));
   const cityCount = cities.reduce((sum, row) => sum + row.cities.length, 0);
 
-  return <div className="statistics">
-    <ParkingSpotCard stamp={stamp} />
+  return <div className="statistics places">
     <section className="stat-chart">
-      <h2>我的足迹</h2>
-      <p className="stat-note">{[places.length ? `停留过 ${places.length} 个地点` : "", cityCount ? `到过 ${cities.length} 个省级地区的 ${cityCount} 个城市` : ""].filter(Boolean).join("，") || "还没有记录"}</p>
-      {cities.length > 0 && <ul className="city-list">{cities.map(row => <li key={row.province}><b>{row.province}</b>{row.cities.map(city => city.name).join("、")}</li>)}</ul>}
-      {cities.length > 0 && <p className="stat-note">城市来自服务订单里的地址，以及知道地名的停留地点。</p>}
-      {cities.length > 0 && <details className="city-dates">
+      <header className="places-title"><h2>我的足迹</h2>{places.length > 0 && <span className="stat-note">停留过 {places.length} 个地点</span>}</header>
+      {places.length > 0 ? <Explorer key={data.car /* Mac 应用换车时页面不重建，地图和选中的地点要从头来 */} history={history} found={found} stamp={stamp} />
+        : <><ParkingSpotCard stamp={stamp} /><p className="empty-state">记录到停车后，常去地点会显示在这里。</p></>}
+      {waiting > 0 && <p className="stat-note" role="status">正在从蔚来读取以前的路线，还有 {waiting.toLocaleString("zh-CN")} 段行程，地点会继续增加。</p>}
+      {unnamed.length > 0 && <p className="stat-note"><button type="button" className="timeline-preset" disabled={searching} onClick={() => void search()}>
+        {searching ? "正在查询…" : `查询 ${Math.min(30, unnamed.length)} 个地点的地名`}</button> 会把这些坐标发送给 OpenStreetMap；填写了高德 Key 时发送给高德。</p>}
+      {problem && <p className="problem" role="alert">{problem}</p>}
+      {Object.keys(found).length > 0 && <p className="stat-note">地名数据：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap 贡献者</a>，或高德地图</p>}
+    </section>
+    {cities.length > 0 && <section className="stat-chart">
+      <header className="places-title"><h2>到过的城市</h2><span className="stat-note">{cities.length} 个省级地区的 {cityCount} 个城市</span></header>
+      {/* 直辖市的省和市同名，只写一次 */}
+      <ul className="city-list">{cities.map(row => <li key={row.province}><b>{row.province}</b>{row.cities.filter(city => city.name !== row.province).map(city => city.name).join("、")}</li>)}</ul>
+      <p className="stat-note">城市来自服务订单里的地址，以及知道地名的停留地点。</p>
+      <details className="city-dates">
         <summary>哪天到过这些城市</summary>
         <table>
           <thead><tr>{["城市", "第一次", "最近一次"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
           <tbody>{cities.flatMap(row => row.cities).sort((a, b) => b.firstAt - a.firstAt).map(city => <tr key={city.name}>
-            <th scope="row">{city.name}</th>{[city.firstAt, city.lastAt].map((at, i) => <td key={i}>{shanghaiToday(at).replaceAll("-", "/")}</td>)}</tr>)}</tbody>
+            <th scope="row">{city.name}</th>{[city.firstAt, city.lastAt].map((at, i) => <td key={i}>{dayText(at)}</td>)}</tr>)}</tbody>
         </table>
         <p className="stat-note">{waiting > 0 ? "以前的行程还没读完，日期可能会变早。" : "最早到有记录的行程和订单为止。"}</p>
-      </details>}
-      {waiting > 0 && <p className="stat-note" role="status">正在从蔚来读取以前的路线，还有 {waiting.toLocaleString("zh-CN")} 段行程，地点会继续增加。</p>}
-      {places.length > 0 && <PlacesMap history={history} names={names} />}
-    </section>
-    {places.length > 0 ? <div className="stat-charts">
-      <section className="stat-chart">
-        <header className="places-head">
-          <h2>常去地点</h2>
-          <div className="timeline-filters-row" role="group" aria-label="地点排序">
-            {(Object.keys(SORTS) as Sort[]).map(key => <button key={key} type="button" aria-pressed={sort === key}
-              className={"timeline-preset" + (sort === key ? " active" : "")} onClick={() => setSort(key)}>{SORTS[key].label}</button>)}
-          </div>
-        </header>
-        {unnamed.length > 0 && <p className="stat-note"><button type="button" className="timeline-preset" disabled={searching} onClick={() => void search()}>
-          {searching ? "正在查询…" : `查询 ${Math.min(30, unnamed.length)} 个地点的地名`}</button> 会把这些坐标发送给 OpenStreetMap；填写了高德 Key 时发送给高德。</p>}
-        {problem && <p className="problem" role="alert">{problem}</p>}
-        {Object.keys(found).length > 0 && <p className="stat-note">地名数据：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap 贡献者</a>，或高德地图</p>}
-        <ol className="stat-stations">
-          {(all ? order : order.slice(0, SHOWN)).map(i => {
-            const place = places[i];
-            const loss = idlePerDay(place);
-            return <li key={i}><details>
-              <summary><span>{names[i]}</span><small>{sort !== "loss" ? `${place.visits} 次` : loss === null ? "停不满 12 小时，算不准" : `每天掉 ${loss.toFixed(1)}%`} · {durationText(place.minutes)}</small></summary>
-              <dl className="place-facts">
-                <div><dt>平均停留</dt><dd>{durationText(place.minutes / place.visits)}</dd></div>
-                <div><dt>停放掉电</dt><dd>{loss === null ? "—" : `每天约 ${loss.toFixed(1)}%`}</dd></div>
-                <div><dt>第一次</dt><dd>{fmtTime(place.firstAt)}</dd></div>
-                <div><dt>最近</dt><dd>{fmtTime(place.lastAt)}</dd></div>
-              </dl>
-              <p className="stat-note">到达时间</p><HourChart hours={place.arrivals} label="到达时间" />
-              {!place.name && <p className="stat-note">在「地理围栏」中为它新建围栏，可以命名、计费和提醒。坐标 {place.lat.toFixed(5)}, {place.lng.toFixed(5)}</p>}
-            </details></li>;
-          })}
-        </ol>
-        {places.length > SHOWN && <button type="button" className="timeline-preset" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "收起" : `显示全部 ${places.length} 个地点`}</button>}
-      </section>
-      <section className="stat-chart">
-        <h2>常走路线</h2>
-        {history.routes.length ? <ol className="route-list">{history.routes.slice(0, 10).map(route => <li key={`${route.from}-${route.to}`}>
-          <span>{names[route.from]} → {names[route.to]}</span>
-          <small>{route.count} 次 · 平均 {route.averageKm.toFixed(1)} km · {route.averageMinutes} 分钟</small></li>)}</ol>
-          : <p className="empty-state">还没有行程记录。</p>}
-      </section>
-    </div> : <p className="empty-state">记录到停车后，常去地点会显示在这里。</p>}
+      </details>
+    </section>}
   </div>;
 }
