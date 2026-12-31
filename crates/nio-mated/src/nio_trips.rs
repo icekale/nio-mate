@@ -7,13 +7,13 @@
 use nio_auth::{SavedLogin, SessionMachine};
 use nio_core::{local_day_key, DAY_MS, SHANGHAI_OFFSET_MS};
 use nio_fetch::{SessionClient, Transport};
-use nio_store::swap_readings::{Charge, DayUse, SwapReading};
+use nio_store::swap_readings::{swap_arrival_offset, Charge, DayUse, SwapReading};
 use nio_store::trip_answers::{TripAnswers, WantedTrips};
 use nio_store::trip_energy::{Assisted, Climb, ListedTrip, SpeedUse, TripReading, WantedTrip};
 use nio_store::trip_routes::{Pace, TripRoute};
 use nio_store::Store;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{hash_map::Entry, BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -47,9 +47,6 @@ const KEEP_PER_ROUND: usize = 30;
 /// A round takes about half a minute, then new orders get their turn; years of trips take many rounds.
 const MAX_PER_ROUND: usize = 60;
 const MINUTE_MS: i64 = 60_000;
-/// The order is made while driving in: the trip ends about two minutes later.
-const ARRIVAL_MS: i64 = 2 * MINUTE_MS;
-const NEAR_MS: i64 = 45 * MINUTE_MS;
 
 pub(crate) enum Stop {
     /// No connection, or enough for this round: the rest follows the next time.
@@ -353,8 +350,8 @@ fn energy_of(trip: &Value) -> TripReading {
         brakings: trip["rapid_deceleration"].as_i64(),
         turns: trip["rapid_swerve"].as_i64(),
         speeds,
-        start: charge_of(trip, "start").filter(measured),
-        end: charge_of(trip, "end").filter(measured),
+        start: charge_of(trip, "start").filter(Charge::measured),
+        end: charge_of(trip, "end").filter(Charge::measured),
         climb: None,
         max_speed: points.iter().map(|(_, speed, _)| *speed).reduce(f64::max),
         odometer: trip["start_odo"].as_f64().filter(|km| *km > 0.0),
@@ -423,11 +420,6 @@ fn charge_of(trip: &Value, side: &str) -> Option<Charge> {
         soc: trip[format!("{side}_soc")].as_f64()?,
         kwh: trip[format!("{side}_dump_energy")].as_f64()?,
     })
-}
-
-/// A missing reading comes as 0.
-fn measured(charge: &Charge) -> bool {
-    charge.soc > 0.0 && charge.soc <= 100.0 && charge.kwh > 0.0 && charge.kwh <= 200.0
 }
 
 /// A place on the way: how far along in km, the height in metres and the speed in km/h.
@@ -827,27 +819,29 @@ impl<T: Transport> Reader<'_, T> {
                 trips.extend(self.month_trips(car, &month(near)).await?);
             }
         }
-        let Some((before, after)) = around(trips, start_at) else {
-            return Ok(None);
-        };
-        let before = self.open(car, &before).await?;
-        let after = self.open(car, &after).await?;
-        let (Some(before), Some(after)) = (before, after) else {
-            return Ok(None);
-        };
-        let arrival = DayUse {
-            km: before["trip_odometer"].as_f64().unwrap_or(0.0),
-            kwh: before["trip_eng"].as_f64().unwrap_or(0.0),
-        };
-        Ok(charge_of(&before, "end")
-            .zip(charge_of(&after, "start"))
-            .zip(after["start_odo"].as_f64())
-            .map(|((before, after), odometer_km)| SwapReading {
-                before,
-                after,
-                odometer_km,
-                arrival,
-            }))
+        trips.sort_by_key(|trip| trip.start_at);
+        let mut candidates: Vec<_> = trips
+            .array_windows::<2>()
+            .filter_map(|[before, after]| {
+                let offset = swap_arrival_offset(start_at, before.end_at, after.start_at)?;
+                Some((offset, before.id.as_str(), after.id.as_str()))
+            })
+            .collect();
+        candidates.sort_by_key(|(offset, _, _)| *offset);
+
+        // A move in the queue ends one stay and begins the next. Open that trip only once.
+        let mut opened = HashMap::new();
+        for (_, before, after) in candidates {
+            for id in [before, after] {
+                if let Entry::Vacant(entry) = opened.entry(id) {
+                    entry.insert(self.open(car, id).await?.unwrap_or_default());
+                }
+            }
+            if let Some(reading) = swap_reading(&opened[before], &opened[after]) {
+                return Ok(Some(reading));
+            }
+        }
+        Ok(None)
     }
 
     async fn month_use(
@@ -872,14 +866,18 @@ impl<T: Transport> Reader<'_, T> {
     }
 }
 
-/// The trip that ends at the station and the one that leaves it.
-fn around(mut trips: Vec<ListedTrip>, start_at: i64) -> Option<(String, String)> {
-    trips.sort_by_key(|trip| trip.start_at);
-    let off = |trip: &ListedTrip| (trip.end_at - start_at - ARRIVAL_MS).abs();
-    let index = (0..trips.len()).min_by_key(|index| off(&trips[*index]))?;
-    let (before, after) = (&trips[index], trips.get(index + 1)?);
-    (off(before) <= NEAR_MS && after.start_at - before.end_at <= DAY_MS)
-        .then(|| (before.id.clone(), after.id.clone()))
+/// What changed while the car stood between two trips.
+fn swap_reading(before: &Value, after: &Value) -> Option<SwapReading> {
+    let reading = SwapReading {
+        before: charge_of(before, "end")?,
+        after: charge_of(after, "start")?,
+        odometer_km: after["start_odo"].as_f64()?,
+        arrival: DayUse {
+            km: before["trip_odometer"].as_f64().unwrap_or(0.0),
+            kwh: before["trip_eng"].as_f64().unwrap_or(0.0),
+        },
+    };
+    reading.plausible().then_some(reading)
 }
 
 fn text(value: &Value) -> Option<String> {
@@ -938,7 +936,7 @@ mod tests {
             let trip = |id: &str, from: i64, to: i64| json!({"journey_id": id, "start_time": SWAP_S + from * 60, "end_time": SWAP_S + to * 60});
             let data = match (what.as_str(), month) {
                 ("month_journeys", "2026-10") => json!({"detail": [
-                    trip("arrive", -40, 2), trip("earlier", -90, -45),
+                    trip("move", 8, 9), trip("arrive", -40, 2), trip("earlier", -90, -45),
                 ]}),
                 ("month_journeys", "2026-11") => json!({"detail": [trip("leave", 70, 90)]}),
                 ("month_journeys", "2026-12") => json!({"detail": [
@@ -970,8 +968,14 @@ mod tests {
                     "end_soc": 12, "end_dump_energy": 11.0, "end_odo": 8000.0,
                     "trip_odometer": 200.0, "trip_eng": 50.0,
                 }),
+                // The nearest stop was in the queue. The battery gained only 0.1 kWh there.
+                ("move", _) => json!({
+                    "start_soc": 12, "start_dump_energy": 11.1, "start_odo": 8000.0,
+                    "end_soc": 11, "end_dump_energy": 10.8, "end_odo": 8000.2,
+                    "trip_odometer": 0.2, "trip_eng": 0.3,
+                }),
                 ("leave", _) => json!({
-                    "start_soc": 90, "start_dump_energy": 81.0, "start_odo": 8000.0,
+                    "start_soc": 90, "start_dump_energy": 81.0, "start_odo": 8000.2,
                     "start_location": {"address": "somewhere"},
                 }),
                 ("month_detail", month) if month < "2026-08" => json!({"daily": []}),
@@ -1055,9 +1059,12 @@ mod tests {
         let archive = store.swap_archive("p", "a").unwrap();
         assert_eq!(archive.swaps[0].reading, None);
         let reading = archive.swaps[1].reading.unwrap();
-        assert_eq!((reading.before.soc, reading.before.kwh), (12.0, 11.0));
+        let saved = store.swap_readings("p", "a").unwrap();
+        assert_eq!(saved.swaps[&(SWAP_S * 1000)].reading, Some(reading));
+        assert_eq!((reading.before.soc, reading.before.kwh), (11.0, 10.8));
         assert_eq!((reading.after.soc, reading.after.kwh), (90.0, 81.0));
-        assert_eq!((reading.odometer_km, reading.arrival.km), (8000.0, 200.0));
+        assert_eq!(reading.odometer_km, 8000.2);
+        assert_eq!(reading.arrival, DayUse { km: 0.2, kwh: 0.3 });
         assert_eq!(archive.days.len(), 4, "one day of August to November");
         assert_eq!(archive.days["2026-11-01"].km, 40.0);
         let asked = nio.0.lock().unwrap();

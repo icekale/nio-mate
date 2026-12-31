@@ -72,7 +72,9 @@ export interface CurvePoint { at: number; item: TimelineItem; edge: "start" | "e
 /** 一天的电量变化，取每条记录开始和结束时的读数。跨零点的记录按比例估算零点的值；停着时电量变多，不知道是几点充的，不估算 */
 export function dayCurve({ stretches, from, to }: DayRow): CurvePoint[] {
   const points = stretches.flatMap(({ item, start, end }) => {
-    const { startSoc, endSoc } = item;
+    const { startSoc } = item;
+    // 只有下单时间时，车可能还在去换电站的路上。新电池的电量由下一段行程的起点给出。
+    const endSoc = item.kind === "swap" && item.endAt === null ? null : item.endSoc;
     const cut = (at: number): CurvePoint[] => startSoc === null || endSoc === null || end <= start || standing(item) && endSoc > startSoc ? []
       : [{ at, item, edge: "cut", soc: startSoc + (endSoc - startSoc) * (at - start) / (end - start) }];
     return [

@@ -189,7 +189,10 @@ impl Store {
                 station.source = Some(if entry.manual { "manual" } else { "nio" });
             }
         }
-        let readings = self.swap_readings(profile, vehicle_id)?;
+        let trips = self.trips_and_refills(profile, vehicle_id, false)?;
+        let days = self.days_used_on(profile, vehicle_id, &trips)?;
+        let starts = swaps.iter().map(|swap| swap.0);
+        let readings = self.swap_batteries(profile, vehicle_id, starts, Some(trips.swaps))?;
         let swaps = swaps
             .into_iter()
             .map(
@@ -200,7 +203,7 @@ impl Store {
                     saved,
                     covered_by,
                     benefit,
-                    reading: readings.swaps.get(&start_at).and_then(|swap| swap.reading),
+                    reading: readings.get(&start_at).copied(),
                 },
             )
             .collect();
@@ -231,7 +234,7 @@ impl Store {
         Ok(SwapArchive {
             swaps,
             stations,
-            days: self.days_used(profile, vehicle_id)?,
+            days,
             odometer_km,
             charge_price,
         })

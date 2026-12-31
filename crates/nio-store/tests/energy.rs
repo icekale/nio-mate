@@ -437,6 +437,92 @@ fn position_sync_merges_into_overlapping_order_swap() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_swap_waits_for_a_real_rise_even_when_the_order_was_already_synced() {
+    let dir = temp_dir("swap-queue");
+    let store = Store::open_data_dir(&dir).unwrap();
+    let at = |minute: i64| 1_780_000_000_000_i64 + minute * 60_000;
+    let sample = |minute, soc: f64, state: i64| {
+        let position = json!({
+            "profile": "p", "vehicleId": "v", "ts": at(minute), "soc": soc,
+            "vehicleState": state, "chargeState": i64::from(state == 3),
+        });
+        store
+            .record_vehicle_log(&serde_json::from_value(position).unwrap())
+            .unwrap();
+    };
+    let order = |number: &str, minute| {
+        json!({
+            "orderType": "pe_shaman_change", "orderNo": number, "vehicleId": "v",
+            "createTime": at(minute), "orderStatus": "100", "priceCash": "9",
+        })
+    };
+    let mut finished = order("finished", 120);
+    finished["extendInfo"] = json!({"order_finish_info": {"finish_time": at(130)}});
+    let orders = [
+        order("queue", 0),
+        finished,
+        order("flat", 240),
+        order("missing", 360),
+        order("next", 380),
+    ];
+    sample(-1, 12.0, 1);
+    sample(1, 12.0, 2);
+    // The first observation after the missing swap actually belongs to the next order.
+    sample(359, 20.0, 1);
+    sample(386, 80.0, 2);
+    store.record_orders_to_db("p", &orders, 1).unwrap();
+    store.sync_swap_orders_from_db("p", "v", 1).unwrap();
+    let get = |number| {
+        let id = format!("swap:p:v:{number}");
+        store
+            .get_energy_session("p", "v", &id)
+            .unwrap()
+            .unwrap()
+            .session
+    };
+    sample(3, 14.0, 4);
+    let waiting = get("queue");
+    assert_eq!(
+        (waiting.start_soc, waiting.end_soc, waiting.energy_kwh),
+        (Some(12.0), None, None)
+    );
+    sample(6, 15.0, 2);
+    sample(7, 16.0, 1);
+    let swapped = get("queue");
+    assert_eq!(
+        (swapped.end_at, swapped.end_soc, swapped.energy_kwh),
+        (None, Some(15.0), Some(2.25))
+    );
+    assert_eq!(swapped.energy_source, nio_core::EnergySource::SocDelta);
+
+    sample(120, 20.0, 2);
+    sample(125, 60.0, 4);
+    sample(130, 80.0, 2);
+    assert_eq!(get("finished").end_soc, Some(80.0));
+    // The rise during the subsequent charge belongs to that charge alone.
+    sample(240, 40.0, 2);
+    sample(250, 40.0, 3);
+    sample(260, 60.0, 3);
+    assert_eq!(get("flat").end_soc, None);
+    assert_eq!(get("missing").end_soc, None);
+    assert_eq!(get("next").energy_kwh, Some(45.0));
+    let summary = store.summarize_energy("p", "v", None).unwrap();
+    assert_eq!(summary.bucket.swap_energy_kwh, 92.25);
+    let recorded = store.list_energy_sessions("p", "v", None).unwrap();
+    let raw = recorded
+        .sessions
+        .iter()
+        .find(|row| row.id == swapped.id)
+        .unwrap();
+    assert_eq!(
+        (raw.end_soc, raw.energy_kwh),
+        (Some(12.0), None),
+        "as seen by MQTT"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
 /// The station is around the corner: the odometer, in whole kilometres, says that the car stood.
 #[test]
 fn a_charge_at_home_does_not_take_what_a_swap_brought() {

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use nio_core::{local_day_key, DAY_MS, SHANGHAI_OFFSET_MS};
+use nio_core::{local_day_key, round2, DAY_MS, SHANGHAI_OFFSET_MS};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +19,17 @@ const LOOK_AGAIN_SOON_MS: i64 = DAY_MS / 24;
 const REPORT_LATE_MS: i64 = 15 * DAY_MS;
 /// After this, NIO will not find the trips any more either.
 const GIVE_UP_MS: i64 = 14 * DAY_MS;
+/// Usually the car is still driving in when the order is made.
+pub(crate) const ARRIVAL_MS: i64 = 2 * 60_000;
+pub(crate) const NEAR_MS: i64 = 45 * 60_000;
+
+/// How close a stay between consecutive trips is to the expected arrival at the station, in ms.
+pub fn swap_arrival_offset(start_at: i64, arrival_at: i64, departure_at: i64) -> Option<u64> {
+    let off = arrival_at.abs_diff(start_at.saturating_add(ARRIVAL_MS));
+    let stay = departure_at.checked_sub(arrival_at)?;
+    (off <= NEAR_MS as u64 && departure_at > start_at && (0..=DAY_MS).contains(&stay))
+        .then_some(off)
+}
 
 /// The battery at one moment, as the car reports it with a trip.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -26,6 +37,13 @@ const GIVE_UP_MS: i64 = 14 * DAY_MS;
 pub struct Charge {
     pub soc: f64,
     pub kwh: f64,
+}
+
+impl Charge {
+    /// NIO reports 0 for a missing reading.
+    pub fn measured(&self) -> bool {
+        self.soc > 0.0 && self.soc <= 100.0 && self.kwh > 0.0 && self.kwh <= 200.0
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -80,14 +98,15 @@ pub struct SwapLookup {
 }
 
 impl SwapReading {
-    /// The figures have to describe a swap; a trip far away or a gap in the data does not.
-    fn plausible(&self) -> bool {
-        let charge = |charge: &Charge| {
-            (0.0..=100.0).contains(&charge.soc) && (0.0..=200.0).contains(&charge.kwh)
-        };
-        charge(&self.before)
-            && charge(&self.after)
-            && self.after.kwh > self.before.kwh
+    pub(crate) fn gained_kwh(&self) -> f64 {
+        round2(self.after.kwh - self.before.kwh)
+    }
+
+    /// While queuing the estimate can move a little. A larger pack can have a lower SOC.
+    pub fn plausible(&self) -> bool {
+        self.before.measured()
+            && self.after.measured()
+            && self.gained_kwh() >= 3.0
             && self.odometer_km > 0.0
     }
 }
@@ -98,6 +117,32 @@ impl Store {
         Ok(saved
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default())
+    }
+
+    /// Older lookups could stop at a short move in the queue. Fill gaps from the trips already
+    /// on disk, reusing the pass made for daily use or earlier charges when available.
+    pub(crate) fn swap_batteries(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        mut starts: impl Iterator<Item = i64>,
+        local: Option<BTreeMap<i64, SwapReading>>,
+    ) -> Result<BTreeMap<i64, SwapReading>> {
+        let saved = self.swap_readings(profile, vehicle_id)?.swaps;
+        let mut readings: BTreeMap<_, _> = saved
+            .into_iter()
+            .filter_map(|(at, swap)| Some((at, swap.reading.filter(SwapReading::plausible)?)))
+            .collect();
+        if starts.any(|at| !readings.contains_key(&at)) {
+            let local = match local {
+                Some(local) => local,
+                None => self.trips_and_refills(profile, vehicle_id, false)?.swaps,
+            };
+            for (at, reading) in local {
+                readings.entry(at).or_insert(reading);
+            }
+        }
+        Ok(readings)
     }
 
     fn swap_starts(&self, profile: &str, vehicle_id: &str) -> Result<Vec<i64>> {
@@ -120,8 +165,9 @@ impl Store {
         starts.retain(|start| match saved.get(start) {
             None => true,
             Some(SwapLookup {
-                reading: Some(_), ..
-            }) => false,
+                reading: Some(reading),
+                ..
+            }) => !reading.plausible(),
             Some(lookup) => {
                 let fresh = now - start < DAY_MS;
                 let pause = if fresh {

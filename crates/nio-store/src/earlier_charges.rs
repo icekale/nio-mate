@@ -17,19 +17,16 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 use crate::settings::double_option;
-use crate::swap_readings::{Charge, DayUse};
+use crate::swap_readings::{swap_arrival_offset, Charge, DayUse, SwapReading, ARRIVAL_MS, NEAR_MS};
 use crate::trip_energy::UNREAD;
 use crate::trip_routes::{route_ends, RouteEnds};
 use crate::{Result, Store};
 
 const DOCUMENT: &str = "charge_costs";
 /// While the car rests, its own estimate of the battery moves by a percent or two.
-const MIN_GAIN: f64 = 3.0;
+pub(crate) const MIN_GAIN: f64 = 3.0;
 /// No charger is faster; a gain like that is a swap that NIO has no order of.
 const MAX_KW: f64 = 500.0;
-/// The order of a swap is made while driving in: the trip ends about two minutes later.
-const ARRIVAL_MS: i64 = 2 * 60 * 1000;
-const NEAR_MS: i64 = 45 * 60 * 1000;
 /// In a shorter stay the battery loses less than its estimate moves by itself.
 const MIN_STAY_MS: i64 = 6 * 60 * 60 * 1000;
 /// The position takes a while to settle after the car wakes up.
@@ -70,18 +67,26 @@ pub(crate) struct Trip {
     /// Both unknown until the trip has been opened.
     start: Option<Charge>,
     end: Option<Charge>,
+    odometer: Option<f64>,
     /// Only when it was asked for.
     route: Option<RouteEnds>,
 }
 
-/// The trips, oldest first, and whether a charge or a swap is known to have followed each of them.
-pub(crate) type Trips = (Vec<Trip>, Vec<bool>);
+pub(crate) struct Trips {
+    /// Oldest first, including trips whose readings are missing.
+    pub trips: Vec<Trip>,
+    /// Whether a charge or a swap is known to have followed each trip.
+    explained: Vec<bool>,
+    /// What the two trips around each swap say about the batteries, by order time.
+    pub swaps: BTreeMap<i64, SwapReading>,
+}
 
 /// What is needed of every `TripReading` at once.
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct TripUse {
     kwh: Option<f64>,
+    odometer: Option<f64>,
     accelerations: Option<i64>,
     brakings: Option<i64>,
     turns: Option<i64>,
@@ -89,6 +94,33 @@ struct TripUse {
     #[serde(deserialize_with = "double_option")]
     start: Option<Option<Charge>>,
     end: Option<Charge>,
+}
+
+/// An older trip without an odometer can still rule out an inferred charge. Prefer a measured
+/// gain in kWh over a rise in SOC, which can also happen when the pack size changes.
+fn swap_after(trips: &[Trip], at: i64) -> Option<(usize, Option<SwapReading>)> {
+    let arrived = at + ARRIVAL_MS;
+    let first = trips.partition_point(|trip| trip.end_at < arrived - NEAR_MS);
+    let last = trips.partition_point(|trip| trip.end_at <= arrived + NEAR_MS);
+    let candidates = (first..last).filter_map(|index| {
+        let (before, after) = (&trips[index], trips.get(index + 1)?);
+        let off = swap_arrival_offset(at, before.end_at, after.start_at)?;
+        let reading = SwapReading {
+            before: before.end?,
+            after: after.start?,
+            odometer_km: after.odometer.unwrap_or_default(),
+            arrival: DayUse {
+                km: before.km,
+                kwh: before.kwh.unwrap_or_default(),
+            },
+        };
+        let rose = reading.after.soc - reading.before.soc >= MIN_GAIN;
+        let reading = reading.plausible().then_some(reading);
+        (rose || reading.is_some()).then_some((index, reading, off))
+    });
+    candidates
+        .min_by_key(|(_, reading, off)| (reading.is_none(), *off))
+        .map(|(index, reading, _)| (index, reading))
 }
 
 /// Where the car stood from one trip to the next.
@@ -178,6 +210,7 @@ impl Store {
                     unread: row.get(5)? || (reading.is_some() && found.start.is_none()),
                     start: found.start.flatten(),
                     end: found.end,
+                    odometer: found.odometer,
                     route: route_ends(row.get_ref(6)?)?,
                 })
             })?
@@ -191,20 +224,13 @@ impl Store {
             .collect::<rusqlite::Result<Vec<(bool, i64, i64)>>>()?;
 
         let mut explained = vec![false; trips.len()];
+        let mut swaps = BTreeMap::new();
         for (swap, from, to) in known {
             if swap {
-                // Ordered at home, or with a wait at the station, the nearest stay can be another
-                // one. It was swapped where the battery got fuller.
-                let arrived = from + ARRIVAL_MS;
-                let first = trips.partition_point(|trip| trip.end_at < arrived - NEAR_MS);
-                let last = trips.partition_point(|trip| trip.end_at <= arrived + NEAR_MS);
-                let fuller = |index: &usize| {
-                    let next = trips.get(index + 1).filter(|next| next.start_at > from);
-                    let levels = trips[*index].end.zip(next.and_then(|next| next.start));
-                    levels.is_some_and(|(before, after)| after.soc - before.soc >= MIN_GAIN)
-                };
-                let off = |index: &usize| (trips[*index].end_at - arrived).abs();
-                if let Some(index) = (first..last).filter(fuller).min_by_key(off) {
+                if let Some((index, reading)) = swap_after(&trips, from) {
+                    if let Some(reading) = reading {
+                        swaps.insert(from, reading);
+                    }
                     explained[index] = true;
                     continue;
                 }
@@ -228,27 +254,24 @@ impl Store {
             }
         }
 
-        Ok((trips, explained))
+        Ok(Trips {
+            trips,
+            explained,
+            swaps,
+        })
     }
 
     /// Everything the car used on each day, also while parked. What it lost while it stood around a
     /// charge or a swap does not show. NIO's monthly report has these numbers as well, but on some
     /// days it is far more than the battery lost, mostly around a charge; so it only counts for the
     /// months whose trips have not all been read.
-    pub(crate) fn days_used(
-        &self,
-        profile: &str,
-        vehicle_id: &str,
-    ) -> Result<BTreeMap<String, DayUse>> {
-        let trips = self.trips_and_refills(profile, vehicle_id, false)?;
-        self.days_used_on(profile, vehicle_id, &trips)
-    }
-
     pub(crate) fn days_used_on(
         &self,
         profile: &str,
         vehicle_id: &str,
-        (trips, explained): &Trips,
+        Trips {
+            trips, explained, ..
+        }: &Trips,
     ) -> Result<BTreeMap<String, DayUse>> {
         let day = |at: i64| local_day_key(at, SHANGHAI_OFFSET_MS);
         let mut used: BTreeMap<String, DayUse> = BTreeMap::new();
@@ -284,7 +307,9 @@ impl Store {
         profile: &str,
         vehicle_id: &str,
     ) -> Result<Vec<StandingMonth>> {
-        let (trips, explained) = self.trips_and_refills(profile, vehicle_id, false)?;
+        let Trips {
+            trips, explained, ..
+        } = self.trips_and_refills(profile, vehicle_id, false)?;
         let mut months: BTreeMap<String, StandingMonth> = BTreeMap::new();
         for (pair, explained) in trips.windows(2).zip(explained) {
             let Some(lost) = lost_between(&pair[0], &pair[1], explained) else {
@@ -315,7 +340,9 @@ impl Store {
         vehicle_id: &str,
         until: i64,
     ) -> Result<Vec<EarlierStay>> {
-        let (trips, explained) = self.trips_and_refills(profile, vehicle_id, true)?;
+        let Trips {
+            trips, explained, ..
+        } = self.trips_and_refills(profile, vehicle_id, true)?;
         let mut stays = Vec::new();
         for (pair, explained) in trips.windows(2).zip(explained) {
             let (before, after) = (&pair[0], &pair[1]);
@@ -344,7 +371,9 @@ impl Store {
     /// The battery level on the trips and between them, each as a straight line from one time and
     /// percentage to the next, oldest first. When it was charged in between, only the ends are known.
     pub(crate) fn earlier_levels(&self, profile: &str, vehicle_id: &str) -> Result<Vec<Level>> {
-        let (trips, explained) = self.trips_and_refills(profile, vehicle_id, false)?;
+        let Trips {
+            trips, explained, ..
+        } = self.trips_and_refills(profile, vehicle_id, false)?;
         let mut levels = Vec::new();
         for (index, trip) in trips.iter().enumerate() {
             if let Some((from, to)) = trip.start.zip(trip.end) {
@@ -419,7 +448,9 @@ impl Store {
         &self,
         profile: &str,
         vehicle_id: &str,
-        (trips, explained): &Trips,
+        Trips {
+            trips, explained, ..
+        }: &Trips,
     ) -> Result<Vec<EnergySessionRecord>> {
         let fences = self.list_geofences(profile, vehicle_id)?;
         let mut entered = self.entered_costs(profile, vehicle_id)?;

@@ -460,3 +460,70 @@ async fn a_swap_covered_by_a_benefit_shows_its_full_price_but_is_not_counted_as_
     assert_eq!(summary["summary"]["swapCost"], 130.0);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn energy_uses_the_archived_swap_reading_and_counts_free_swaps_in_the_average() {
+    use nio_store::swap_readings::{Charge, SwapReading};
+
+    let (app, root) = app_with_store();
+    let store = Store::open_file(&root.join("nio-mate.db")).unwrap();
+    let at = 1_780_000_000_000_i64;
+    // Both samples of the free swap were taken while waiting in line.
+    store
+        .connection()
+        .execute(
+            "INSERT INTO energy_sessions (id, profile, vehicle_id, kind, source, start_at,
+                start_soc, end_soc, energy_kwh, cost, order_no, created_at, updated_at) VALUES
+             ('free', ?1, ?2, 'swap', 'swap_order', ?3, 95, 95, NULL, 0, '1', 0, 0),
+             ('unknown', ?1, ?2, 'swap', 'swap_order', ?3 - 86400000, NULL, NULL, NULL, 80, '2', 0, 0),
+             ('charge', ?1, ?2, 'charge', 'positions', ?3 - 172800000, 30, 55, 25, 20, NULL, 0, 0)",
+            (PROFILE, VEHICLE, at),
+        )
+        .unwrap();
+    // The larger battery holds more energy at a lower percentage.
+    let reading = SwapReading {
+        before: Charge {
+            soc: 96.0,
+            kwh: 72.0,
+        },
+        after: Charge {
+            soc: 87.0,
+            kwh: 87.0,
+        },
+        odometer_km: 5000.0,
+        arrival: Default::default(),
+    };
+    store
+        .save_swap_reading(PROFILE, VEHICLE, at, Some(reading), at)
+        .unwrap();
+    drop(store);
+
+    let ask = |method, path, body| {
+        let response = app.clone().oneshot(req(method, path, body));
+        async move { json_of(response.await.unwrap()).await }
+    };
+    let list = ask("GET", "/api/energy-sessions", "").await;
+    let one = ask("GET", "/api/energy-sessions/free", "").await;
+    let summary = ask("GET", "/api/energy-summary", "").await;
+    let total = &summary["summary"];
+    assert_eq!(total["monthly"][0]["swapEnergyKwh"], 15.0);
+    assert_eq!(total["energyKwh"], 40.0);
+    assert_eq!(total["cost"], 100.0);
+    // Only the free swap and the charge have both figures: (0 + 20) / (15 + 25).
+    assert_eq!(total["avgCostPerKwh"], 0.5);
+    let swaps = ask("GET", "/api/energy-summary?kind=swap", "").await;
+    assert_eq!(swaps["summary"]["avgCostPerKwh"], 0.0);
+
+    let edit = ask("PUT", "/api/energy-sessions/free/cost", r#"{"cost":10}"#).await;
+    assert_eq!(edit["session"]["cost"], 10.0);
+    let edited = ask("GET", "/api/energy-summary", "").await;
+    assert_eq!(edited["summary"]["avgCostPerKwh"], 0.75);
+    for swap in [&list["sessions"][0], &one["session"], &edit["session"]] {
+        assert_eq!(swap["source"], "swap_order");
+        assert_eq!(swap["energySource"], "trips");
+        assert_eq!(swap["startSoc"], 96.0);
+        assert_eq!(swap["endSoc"], 87.0);
+        assert_eq!(swap["energyKwh"], 15.0);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

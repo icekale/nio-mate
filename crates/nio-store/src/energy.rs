@@ -20,7 +20,9 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::earlier_charges::MIN_GAIN;
 use crate::swap_payments::{swap_cost, SwapPayments};
+use crate::swap_readings::SwapReading;
 use crate::{Result, Store, StoreError};
 
 const GEOFENCE_ERROR: &str = "地理围栏参数无效";
@@ -1150,6 +1152,75 @@ fn load_positions_range(
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+/// The first sample after the order can still be in the queue. A later charge can only tell
+/// us the level it started at, never what was gained while plugged in.
+fn sampled_swap(
+    conn: &Connection,
+    row: &mut EnergySessionRecord,
+    capacity: &Capacity,
+) -> Result<()> {
+    let valid = |soc: &f64| (0.0..=100.0).contains(soc);
+    let start = row.start_soc.filter(valid);
+    let end = row.end_soc.filter(valid);
+    let at = row.start_at;
+    let lower = at - SWAP_SOC_BRACKET_MS;
+    let upper = row.end_at.unwrap_or(at + SWAP_DEFAULT_WINDOW_MS) + SWAP_SOC_BRACKET_MS;
+    let (profile, vehicle) = (&row.profile, &row.vehicle_id);
+    // Stop at the next charge or swap, even when the original sync saw its higher SOC.
+    let next: Option<i64> = conn.query_row(
+        "SELECT MIN(start_at) FROM energy_sessions
+         WHERE profile = ?1 AND vehicle_id = ?2 AND start_at > ?3 AND start_at < ?4",
+        params![profile, vehicle, at, upper],
+        |row| row.get(0),
+    )?;
+    if next.is_none()
+        && start
+            .zip(end)
+            .is_some_and(|(before, after)| after - before >= MIN_GAIN)
+        && row.energy_kwh.is_some_and(|kwh| kwh > 0.0)
+    {
+        return Ok(());
+    }
+
+    let upper = next.unwrap_or(upper);
+    let positions = load_positions_range(conn, profile, vehicle, lower, upper)?;
+    let until = positions
+        .iter()
+        .find(|pos| pos.ts > at && state_of_position(pos) == "charging")
+        .map_or(upper, |pos| pos.ts);
+    let saved = load_samples(conn, profile, vehicle, &row.id)?;
+    let latest: Vec<_> = positions.iter().map(sample_from_position).collect();
+    let samples = merge_energy_samples(&saved, &latest);
+    let mut levels = samples.iter().filter_map(|sample| {
+        let soc = sample.soc.filter(valid)?;
+        (lower..=until)
+            .contains(&sample.sampled_at)
+            .then_some((sample.sampled_at, soc))
+    });
+    let before = levels
+        .clone()
+        .rfind(|(ts, _)| *ts <= at)
+        .map(|(_, soc)| soc)
+        .or(start);
+    let done = row.end_at.unwrap_or(at);
+    let after = before.and_then(|before| {
+        levels.find_map(|(ts, soc)| {
+            (ts > at && ts >= done && soc - before >= MIN_GAIN).then_some(soc)
+        })
+    });
+    row.start_soc = before;
+    row.end_soc = after;
+    row.energy_kwh = before
+        .zip(after)
+        .map(|(before, after)| round2((after - before) / 100.0 * capacity.at(at)));
+    row.energy_source = if row.energy_kwh.is_some() {
+        EnergySource::SocDelta
+    } else {
+        EnergySource::None
+    };
+    Ok(())
+}
+
 struct SwapApplyOutcome {
     merged_provisional: Option<String>,
 }
@@ -2191,7 +2262,9 @@ impl Store {
                 vehicle_id,
             ],
         )?;
-        load_session_by_id(&self.conn, profile, vehicle_id, id)
+        let mut session = load_session_by_id(&self.conn, profile, vehicle_id, id)?;
+        self.fill_swap_readings(profile, vehicle_id, session.as_mut_slice(), None)?;
+        Ok(session)
     }
 
     pub fn read_energy_backfill_state(
@@ -2376,42 +2449,90 @@ impl Store {
         limit: usize,
         offset: usize,
     ) -> Result<EnergySessionList> {
+        let filter = EnergySummaryQuery {
+            kind: query.kind,
+            from: query.from,
+            to: query.to,
+        };
+        self.energy_history(profile, vehicle_id, &filter, Some((offset, limit)))
+    }
+
+    fn energy_history(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        query: &EnergySummaryQuery,
+        page: Option<(usize, usize)>,
+    ) -> Result<EnergySessionList> {
+        let kind = query.kind;
+        let from = query.from.filter(|value| value.is_finite());
+        let to = query.to.filter(|value| value.is_finite());
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {SESSION_COLUMNS} FROM energy_sessions
              WHERE profile = ?1 AND vehicle_id = ?2 AND (?3 IS NULL OR kind = ?3)
                AND (?4 IS NULL OR start_at >= ?4) AND (?5 IS NULL OR start_at < ?5)"
         ))?;
-        let kind = query.kind.map(EnergyKind::as_str);
         let rows = stmt.query_map(
-            params![profile, vehicle_id, kind, query.from, query.to],
+            params![profile, vehicle_id, kind.map(EnergyKind::as_str), from, to],
             row_to_session,
         )?;
         let mut sessions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        sessions
-            .extend(self.estimated_within(profile, vehicle_id, query.kind, query.from, query.to)?);
-        sessions.sort_by(|a, b| b.start_at.cmp(&a.start_at).then_with(|| a.id.cmp(&b.id)));
+        let mut local = None;
+        if kind != Some(EnergyKind::Swap) {
+            let trips = self.trips_and_refills(profile, vehicle_id, false)?;
+            let charges = self.charges_between(profile, vehicle_id, &trips)?;
+            sessions.extend(charges.into_iter().filter(|charge| {
+                let at = charge.start_at as f64;
+                from.is_none_or(|from| at >= from) && to.is_none_or(|to| at < to)
+            }));
+            local = Some(trips.swaps);
+        }
         let total = sessions.len() as i64;
-        let sessions = sessions.into_iter().skip(offset).take(limit).collect();
+        if let Some((offset, limit)) = page {
+            sessions.sort_by(|a, b| b.start_at.cmp(&a.start_at).then_with(|| a.id.cmp(&b.id)));
+            sessions = sessions.into_iter().skip(offset).take(limit).collect();
+        }
+        self.fill_swap_readings(profile, vehicle_id, &mut sessions, local)?;
         Ok(EnergySessionList { sessions, total })
     }
 
-    fn estimated_within(
+    /// Only the history shown to the owner is enriched. Recorded sessions still drive pricing
+    /// and MQTT, even when NIO supplies the trips much later.
+    fn fill_swap_readings(
         &self,
         profile: &str,
         vehicle_id: &str,
-        kind: Option<EnergyKind>,
-        from: Option<f64>,
-        to: Option<f64>,
-    ) -> Result<Vec<EnergySessionRecord>> {
-        if kind == Some(EnergyKind::Swap) {
-            return Ok(Vec::new());
+        sessions: &mut [EnergySessionRecord],
+        local: Option<BTreeMap<i64, SwapReading>>,
+    ) -> Result<()> {
+        let mut starts = sessions
+            .iter()
+            .filter(|row| row.kind == EnergyKind::Swap)
+            .map(|row| row.start_at)
+            .peekable();
+        if starts.peek().is_none() {
+            return Ok(());
         }
-        let mut charges = self.earlier_charges(profile, vehicle_id)?;
-        charges.retain(|charge| {
-            let at = charge.start_at as f64;
-            from.is_none_or(|from| at >= from) && to.is_none_or(|to| at < to)
-        });
-        Ok(charges)
+        let readings = self.swap_batteries(profile, vehicle_id, starts, local)?;
+        let capacity = self.read_capacity(profile, vehicle_id)?;
+        for row in sessions
+            .iter_mut()
+            .filter(|row| row.kind == EnergyKind::Swap)
+        {
+            let has_finish = order_row_has_finish(row);
+            if let Some(reading) = readings.get(&row.start_at) {
+                row.start_soc = Some(reading.before.soc);
+                row.end_soc = Some(reading.after.soc);
+                row.energy_kwh = Some(reading.gained_kwh());
+                row.energy_source = EnergySource::Trips;
+            } else {
+                sampled_swap(&self.conn, row, &capacity)?;
+            }
+            if row.order_no.is_some() {
+                row.confidence = swap_confidence(has_finish, row.energy_kwh.is_some());
+            }
+        }
+        Ok(())
     }
 
     pub fn get_energy_session(
@@ -2420,14 +2541,7 @@ impl Store {
         vehicle_id: &str,
         id: &str,
     ) -> Result<Option<EnergySessionDetail>> {
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT {SESSION_COLUMNS} FROM energy_sessions
-             WHERE id = ?1 AND profile = ?2 AND vehicle_id = ?3"
-        ))?;
-        let session = stmt
-            .query_row(params![id, profile, vehicle_id], row_to_session)
-            .optional()?;
-        let Some(session) = session else {
+        let Some(mut session) = load_session_by_id(&self.conn, profile, vehicle_id, id)? else {
             let mut estimated = self.earlier_charges(profile, vehicle_id)?.into_iter();
             let found = estimated.find(|charge| charge.id == id);
             return Ok(found.map(|session| EnergySessionDetail {
@@ -2435,6 +2549,12 @@ impl Store {
                 samples: Vec::new(),
             }));
         };
+        self.fill_swap_readings(
+            profile,
+            vehicle_id,
+            std::slice::from_mut(&mut session),
+            None,
+        )?;
         let samples = load_samples(&self.conn, profile, vehicle_id, id)?;
         let mut stmt = self.conn.prepare(
             "SELECT json_extract(details, '$.voltage'), json_extract(details, '$.current')
@@ -2462,30 +2582,9 @@ impl Store {
         query: Option<&EnergySummaryQuery>,
     ) -> Result<EnergySummary> {
         let query = query.cloned().unwrap_or_default();
-        let mut where_sql = String::from("profile = ? AND vehicle_id = ?");
-        let mut where_params = vec![
-            SqlValue::Text(profile.to_string()),
-            SqlValue::Text(vehicle_id.to_string()),
-        ];
-        if let Some(kind) = query.kind {
-            where_sql.push_str(" AND kind = ?");
-            where_params.push(SqlValue::Text(kind.as_str().to_string()));
-        }
-        if let Some(from) = query.from.filter(|value| value.is_finite()) {
-            where_sql.push_str(" AND start_at >= ?");
-            where_params.push(SqlValue::Real(from));
-        }
-        if let Some(to) = query.to.filter(|value| value.is_finite()) {
-            where_sql.push_str(" AND start_at < ?");
-            where_params.push(SqlValue::Real(to));
-        }
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT {SESSION_COLUMNS} FROM energy_sessions WHERE {where_sql}"
-        ))?;
-        let rows = stmt.query_map(params_from_iter(where_params.iter()), row_to_session)?;
-        let mut sessions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        sessions
-            .extend(self.estimated_within(profile, vehicle_id, query.kind, query.from, query.to)?);
+        let sessions = self
+            .energy_history(profile, vehicle_id, &query, None)?
+            .sessions;
         let priced = sessions
             .iter()
             .filter_map(|row| Some((row.cost?, row.energy_kwh.filter(|kwh| *kwh > 0.0)?)));
@@ -2499,7 +2598,7 @@ impl Store {
             add_to_bucket(monthly.entry(month).or_default(), session);
         }
         let bucket = round_bucket(&total);
-        // Of what is known on both sides: most swaps have no energy, some charges no cost.
+        // A free swap contributes its full gain and zero cost. Both figures must be known.
         let avg_cost_per_kwh = if priced_kwh > 0.0 {
             Some(round2(priced_cost / priced_kwh))
         } else {
