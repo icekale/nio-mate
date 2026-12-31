@@ -16,6 +16,8 @@
 #dashboard #vehicles button[aria-pressed=false] { color: var(--ink-muted); }
 #dashboard #vehicles button[aria-pressed=true] { background-color: var(--surface); box-shadow: 0 1px 3px rgb(5 11 39 / 14%); font-weight: 600; }
 #vehicles button:focus-visible { outline-offset: -2px; }
+/* 老伙伴排在现在的车后面 */
+#vehicles small { flex: none; align-self: center; margin-left: 6px; padding: 0 4px 0 11px; border-left: 1px solid var(--divider); color: var(--ink-muted); font-size: var(--label-size); white-space: nowrap; }
 #vehicles:has(button:only-child) { display: none; }
 #vehicles:has(button:only-child) + #open-account { margin-left: auto; }
 #vehicles img { width: 52px; height: 24px; object-fit: contain; }

@@ -179,7 +179,7 @@ export async function fetchStatistics(): Promise<VehicleEntry[]> {
 }
 
 export function nameVehicles<T extends { name: string | null }>(vehicles: T[]): Array<T & { name: string }> {
-  const names = vehicles.map(vehicle => vehicle.name?.trim() || "其他车辆");
+  const names = vehicles.map(vehicle => vehicle.name?.trim() || "老伙伴");
   return vehicles.map((vehicle, i) => {
     const same = names.filter(name => name === names[i]).length > 1;
     return { ...vehicle, name: names[i] + (same ? ` · ${names.slice(0, i + 1).filter(name => name === names[i]).length}` : "") };

@@ -1,15 +1,29 @@
+use crate::access::COMPANION_ROUTE;
 use crate::server::{WorkspaceHandler, WorkspaceRequest, WorkspaceResponse, WorkspaceScope};
+use nio_store::companions::Companion;
 use nio_store::{
     CapacityChange, CarSettingsPatch, EnergyKind, EnergyListQuery, EnergySummaryQuery,
     GlobalSettingsPatch, Store,
 };
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
 
+/// The pages ask for the session every few seconds; years of records are not searched each time.
+const COMPANIONS_KEPT_MS: i64 = 60_000;
+
+struct Known {
+    profiles: Vec<String>,
+    current: BTreeSet<String>,
+    at: i64,
+    cars: Vec<Companion>,
+}
+
 pub struct StoreWorkspace {
     store: Mutex<Store>,
+    companions: Mutex<Option<Known>>,
     profile: String,
     vehicle_id: String,
 }
@@ -117,15 +131,30 @@ const GEOFENCE_FIELDS: [&str; 11] = [
     "notes",
 ];
 
+/// The statistics of a car. One that has left the account costs nothing after its last record.
+fn statistics_of(
+    store: &Store,
+    profile: &str,
+    vehicle_id: &str,
+    until: Option<i64>,
+) -> nio_store::Result<Value> {
+    let now = until.unwrap_or_else(now_ms);
+    let mut statistics = store.vehicle_statistics(profile, vehicle_id, now)?;
+    if let Some(until) = until {
+        statistics.fixed_costs.end_at(until);
+    }
+    Ok(json!(statistics))
+}
+
 /// Every car in the lists of the accounts or with records, in the lists' order, each with what
-/// `read` finds out about it.
+/// `read` finds out about it. `read` also gets the last record of a car that has left.
 fn every_car(
     store: &Store,
     profile: &str,
     selected: &str,
     scope: &WorkspaceScope,
     key: &str,
-    read: impl Fn(&str, &str) -> nio_store::Result<Value>,
+    read: impl Fn(&str, &str, Option<i64>) -> nio_store::Result<Value>,
 ) -> nio_store::Result<Vec<Value>> {
     store.ensure_energy_backfilled(profile, selected, now_ms())?;
     let (cars, limited) = (scope.all_cars(), scope.limited);
@@ -149,14 +178,26 @@ fn every_car(
             }
         }
     }
+    let current: BTreeSet<_> = cars.iter().map(|(_, car)| car.id.clone()).collect();
     vehicles
         .into_iter()
         .map(|(owner, id, car)| {
+            let shown = id == selected && owner == profile;
+            let left = match car {
+                Some(_) => Vec::new(),
+                None => store.companions(&owner, &current)?,
+            };
+            let left = left.iter().find(|left| left.id == id);
+            let until = left.map(|car| car.last_at);
+            let (name, model) = match car {
+                Some(car) => (Some(car.name.clone()), car.model.clone()),
+                None => store.name_of_car(&owner, &id)?,
+            };
             Ok(json!({
-                "name": car.map(|car| &car.name),
-                "model": car.and_then(|car| car.model.as_ref()),
-                "selected": id == selected && owner == profile,
-                key: read(&owner, &id)?,
+                "name": name,
+                "model": model,
+                "selected": shown,
+                key: read(&owner, &id, until.or(scope.until.filter(|_| shown)))?,
             }))
         })
         .collect()
@@ -289,6 +330,7 @@ impl StoreWorkspace {
     pub fn new(store: Store, profile: impl Into<String>, vehicle_id: impl Into<String>) -> Self {
         Self {
             store: Mutex::new(store),
+            companions: Mutex::new(None),
             profile: profile.into(),
             vehicle_id: vehicle_id.into(),
         }
@@ -327,7 +369,23 @@ impl StoreWorkspace {
         let method = request.method.as_str();
         let store = self.store.lock().unwrap();
         let (profile, vehicle) = self.owner(&request);
+        let until = request.scope.as_ref().and_then(|scope| scope.until);
+        // Time stands still for a car that has left the account.
+        let today = until.unwrap_or_else(now_ms);
 
+        if path == COMPANION_ROUTE {
+            if method != "PUT" || until.is_none() {
+                return not_found();
+            }
+            let input: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+            let (name, hidden) = (input["name"].as_str(), input["hidden"].as_bool());
+            let saved = store.save_companion(profile, vehicle, name, hidden, now_ms());
+            *self.companions.lock().unwrap() = None;
+            return match saved {
+                Ok(()) => json_response(200, json!({"ok": true})),
+                Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
         if path == "/api/analytics" && method == "GET" {
             return match store.analytics_summary(profile) {
                 Ok(summary) => json_response(200, json!({"ok": true, "summary": summary})),
@@ -500,6 +558,9 @@ impl StoreWorkspace {
                     all.append(&mut states);
                     states = all;
                 }
+                if let Some(last) = states.last_mut() {
+                    last.state.end_at = last.state.end_at.or(until);
+                }
                 Ok(states)
             });
             return match states {
@@ -529,10 +590,15 @@ impl StoreWorkspace {
                 }
             }
             return match store.software_history(profile, vehicle) {
-                Ok(history) => json_response(
-                    200,
-                    json!({"ok": true, "updates": history.updates, "earlier": history.earlier}),
-                ),
+                Ok(mut history) => {
+                    for entry in &mut history.updates {
+                        entry.update.end_at = entry.update.end_at.or(until);
+                    }
+                    json_response(
+                        200,
+                        json!({"ok": true, "updates": history.updates, "earlier": history.earlier}),
+                    )
+                }
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
         }
@@ -553,7 +619,7 @@ impl StoreWorkspace {
             if method != "GET" {
                 return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
             }
-            return match store.trip_energies(profile, vehicle, now_ms()) {
+            return match store.trip_energies(profile, vehicle, today) {
                 Ok(energy) => json_response(200, json!({"ok": true, "energy": energy})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
@@ -571,7 +637,7 @@ impl StoreWorkspace {
             if method != "GET" {
                 return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
             }
-            return match store.place_history(profile, vehicle, now_ms()) {
+            return match store.place_history(profile, vehicle, today) {
                 Ok(history) => json_response(200, json!({"ok": true, "history": history})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
@@ -580,7 +646,7 @@ impl StoreWorkspace {
             if method != "GET" {
                 return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
             }
-            return match store.temperature_history(profile, vehicle, now_ms()) {
+            return match store.temperature_history(profile, vehicle, today) {
                 Ok(history) => json_response(200, json!({"ok": true, "temperatures": history})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
@@ -589,7 +655,7 @@ impl StoreWorkspace {
             if method != "GET" {
                 return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
             }
-            return match store.tyre_history(profile, vehicle, now_ms()) {
+            return match store.tyre_history(profile, vehicle, today) {
                 Ok(history) => json_response(200, json!({"ok": true, "tyres": history})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
@@ -606,7 +672,7 @@ impl StoreWorkspace {
         if path == "/api/swap-archive" {
             if method == "GET" && all_vehicles(&request.query) {
                 let scope = request.scope.clone().unwrap_or_default();
-                let read = |owner: &str, id: &str| {
+                let read = |owner: &str, id: &str, _| {
                     let swaps = store.swap_costs(owner, id);
                     swaps.map(|swaps| json!(swaps))
                 };
@@ -644,7 +710,9 @@ impl StoreWorkspace {
             };
             let answer = archive.and_then(|archive| {
                 let mut archive = json!(archive);
-                archive["perk"] = json!(store.swap_perk(profile, vehicle, now)?);
+                if until.is_none() {
+                    archive["perk"] = json!(store.swap_perk(profile, vehicle, now)?);
+                }
                 Ok(archive)
             });
             return match answer {
@@ -793,7 +861,7 @@ impl StoreWorkspace {
             if method != "GET" {
                 return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
             }
-            return match store.parking_summary(profile, vehicle, now_ms()) {
+            return match store.parking_summary(profile, vehicle, today) {
                 Ok(parking) => json_response(200, json!({"ok": true, "parking": parking})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
@@ -804,11 +872,7 @@ impl StoreWorkspace {
             }
             if all_vehicles(&request.query) {
                 let scope = request.scope.clone().unwrap_or_default();
-                let now = now_ms();
-                let read = |owner: &str, id: &str| {
-                    let statistics = store.vehicle_statistics(owner, id, now);
-                    statistics.map(|statistics| json!(statistics))
-                };
+                let read = |owner: &str, id: &str, until| statistics_of(&store, owner, id, until);
                 return match every_car(&store, profile, vehicle, &scope, "statistics", read) {
                     Ok(vehicles) => json_response(200, json!({"ok": true, "vehicles": vehicles})),
                     Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
@@ -816,7 +880,7 @@ impl StoreWorkspace {
             }
             let statistics = store
                 .ensure_energy_backfilled(profile, vehicle, now_ms())
-                .and_then(|_| store.vehicle_statistics(profile, vehicle, now_ms()));
+                .and_then(|_| statistics_of(&store, profile, vehicle, until));
             return match statistics {
                 Ok(statistics) => json_response(200, json!({"ok": true, "statistics": statistics})),
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
@@ -1037,6 +1101,41 @@ impl StoreWorkspace {
 }
 
 impl WorkspaceHandler for StoreWorkspace {
+    fn companions(&self, profiles: &[String], current: &BTreeSet<String>) -> Vec<Companion> {
+        let now = now_ms();
+        let fresh = |known: &Known| {
+            let age = now - known.at;
+            known.profiles == profiles
+                && known.current == *current
+                && (0..COMPANIONS_KEPT_MS).contains(&age)
+        };
+        if let Some(known) = self.companions.lock().unwrap().as_ref() {
+            if fresh(known) {
+                return known.cars.clone();
+            }
+        }
+        // Always the store first, as when a name is saved: the other way round both could wait.
+        let store = self.store.lock().unwrap();
+        let cars = profiles.iter().map(|profile| {
+            let profile = nio_core::canonical_profile(Some(profile.as_str()));
+            store.companions(profile, current)
+        });
+        let cars = match cars.collect::<nio_store::Result<Vec<_>>>() {
+            Ok(cars) => cars.concat(),
+            Err(err) => {
+                eprintln!("[nio-api] 老伙伴读取失败: {err}");
+                return Vec::new();
+            }
+        };
+        *self.companions.lock().unwrap() = Some(Known {
+            profiles: profiles.to_vec(),
+            current: current.clone(),
+            at: now,
+            cars: cars.clone(),
+        });
+        cars
+    }
+
     fn serve(
         &self,
         request: WorkspaceRequest,

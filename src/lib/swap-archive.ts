@@ -1,3 +1,4 @@
+import { clock } from "../../apps/web/access.js";
 import { shanghaiToday } from "./usage";
 
 const HOUR = 3600_000;
@@ -109,7 +110,7 @@ const MIN_SOC = 50;
 const MIN_KM = 50;
 
 /** 每次换上的电池用到下一次换电为止，新的在前。最初那块不知道从什么时候开始，不列出 */
-export function batteryStays({ swaps, days = {}, odometerKm }: SwapArchive, now = Date.now()): BatteryStay[] {
+export function batteryStays({ swaps, days = {}, odometerKm }: SwapArchive, now = clock()): BatteryStay[] {
   return swaps.map((swap, i) => {
     const next = swaps[i + 1];
     const { reading } = swap;

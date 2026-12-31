@@ -43,6 +43,7 @@ import { NioAccountPanel } from "./NioAccountPanel";
 import { CapturePaste } from "./CapturePaste";
 import { EnvConfigForm } from "./EnvConfigForm";
 import type { StockWatchState } from "../lib/stock-watch";
+import { HiddenCompanions } from "./HiddenCompanions";
 import { PausedCars } from "./PausedCars";
 import { SyncControlBar, type SyncPanelId, type SyncTarget } from "./SyncControlBar";
 
@@ -446,6 +447,7 @@ export function ApiSettings({
                 setSaveMsgVehicle(null);
                 setVehicleDraft({ ...vehicleDraft, NIO_PAUSED_CARS: value });
               }} />
+              <HiddenCompanions />
               <details open={signedIn} className="vehicle-poll-details">
                 <summary>刷新间隔（秒）</summary>
                 <EnvConfigForm

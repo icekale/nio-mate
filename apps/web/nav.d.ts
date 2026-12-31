@@ -1,7 +1,7 @@
 import type { Level } from "./access.js";
 
 export type ModulePageId = "updates" | "drives" | "geofences" | "energy" | "settings";
-export type Section = "dispatch" | "details" | "trips" | "timeline" | "places" | "journeys" | "orders" | "swaps" | "battery"
+export type Section = "companion" | "dispatch" | "details" | "trips" | "timeline" | "places" | "journeys" | "orders" | "swaps" | "battery"
   | "stats" | "trends" | "achievements" | "checkin" | "tasks" | "stock" | "sync" | "account" | "visitors" | "app";
 export type PageId = "home" | Section | ModulePageId;
 export interface NavGroup {
@@ -24,6 +24,8 @@ export interface Seen {
   level?: Level;
   guarded?: boolean;
   desktop?: boolean;
+  /** 正在看老伙伴 */
+  companion?: boolean;
 }
 export function navGroupsFor(seen?: Seen): NavGroup[];
 export function pageAllowed(page: PageId, seen?: Seen): boolean;

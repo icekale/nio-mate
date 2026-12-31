@@ -30,6 +30,8 @@ let idle = false;
 /* 点选后还没切换完成的车 */
 let wantedCar = '';
 let requestedCar = '';
+/* 正在看的老伙伴。只在这个页面里切换，不告诉服务器，其他设备和自动读取都不受影响 */
+let companion = null;
 let lastUpdate;
 let loginMode = 'sms';
 let loginBrand = '';
@@ -131,7 +133,7 @@ function markCurrent(nav, hash, value) {
 
 function showSection(key) {
   let page = pageFromHash(location.hash);
-  if (!pageAllowed(page, seen)) page = 'home';
+  if (!pageAllowed(page, seen)) page = companion ? 'companion' : 'home';
   const group = navGroupsFor(seen).find(({ id }) => id === groupOf(page).id);
   const tabs = byId('tabs');
   if (tabs.dataset.group !== group.id) {
@@ -145,13 +147,13 @@ function showSection(key) {
   markCurrent(tabs, '#' + page, 'page');
   container.hidden = home;
   if (home || !key) container.replaceChildren();
-  else showPage(container, key, page, addFooter);
+  else showPage(container, key, page, addFooter, companion?.lastAt);
   workspaceKey = key;
   void updateNotice();
 }
 window.addEventListener('hashchange', () => {
   showSection(workspaceKey);
-  renderRecent();
+  if (!companion) renderRecent();
 });
 window.addEventListener('message', event => {
   if (event.origin !== location.origin || event.source !== byId('workspace').firstElementChild?.contentWindow) return;
@@ -180,8 +182,10 @@ function render(state) {
   keepLevel(level);
   // 签到、福利和库存属于蔚来账号，看乐道的车时也保留
   const rewards = Boolean(session?.nioAccount);
-  const moved = renderNavGroups({ rewards, tasks: rewards || taskAccounts(state.accounts).length > 0, level, guarded });
-  if (session) followBrand(brandOf(session.brand));
+  // 隐藏了，或又回到账号里，就回到现在的车
+  companion = active && companion && session.companions?.find(car => car.key === companion.key && !car.hidden) || null;
+  const moved = renderNavGroups(companion ? { companion: true } : { rewards, tasks: rewards || taskAccounts(state.accounts).length > 0, level, guarded });
+  if (session) followBrand(brandOf(companion?.brand ?? session.brand));
   if (!loginBrand) setBrand(state.loginBrand);
   if (adding && !busy && signedIn(state)) closeLogin();
   if (level !== 'admin') adding = false;
@@ -224,17 +228,19 @@ function render(state) {
     return;
   }
   if (!busy && session.vehicles.find(car => car.selected)?.key === wantedCar) wantCar('');
-  renderGarage(session, busy, time, wantedCar);
-  renderRecent(session);
+  renderGarage(session, busy, time, wantedCar, companion);
+  if (companion) document.title = (companion.name || '老伙伴') + ' · NIO Mate';
+  else renderRecent(session);
   stockAlerts(session);
-  if (moved || workspaceKey !== session.workspaceKey) showSection(session.workspaceKey);
+  const key = companion?.key ?? session.workspaceKey;
+  if (moved || workspaceKey !== key) showSection(key);
   if (!busy && lastUpdate !== session.verification?.at) {
     lastUpdate = session.verification?.at;
     void updateNotice();
-    byId('workspace').firstElementChild?.contentWindow.postMessage('sample', location.origin);
+    if (!companion) byId('workspace').firstElementChild?.contentWindow.postMessage('sample', location.origin);
   }
-  const info = notice || (phase === 'renewing' ? steps.renewing : '') || (session.vehicles.find(car => car.selected)?.paused ? '这辆车已暂停记录，显示的是上次采样。可以在「设置 → 同步与设置 → 车辆 API」里恢复。' : '')
-    || (session.verification?.stale ? '最近同步失败，当前显示上次采样' : '');
+  const info = notice || (companion ? '' : (phase === 'renewing' ? steps.renewing : '') || (session.vehicles.find(car => car.selected)?.paused ? '这辆车已暂停记录，显示的是上次采样。可以在「设置 → 同步与设置 → 车辆 API」里恢复。' : '')
+    || (session.verification?.stale ? '最近同步失败，当前显示上次采样' : ''));
   byId('message').hidden = !info;
   byId('message').textContent = info;
   byId('message').classList.toggle('error', Boolean(notice));
@@ -309,6 +315,13 @@ byId('range-switch').onclick = switchRange;
 byId('vehicles').onclick = event => {
   const key = event.target.closest('button')?.dataset.key;
   if (!key || key === (wantedCar || workspaceKey)) return;
+  const former = lastState.session.companions?.find(car => car.key === key);
+  companion = former ?? null;
+  if (former) {
+    wantCar('');
+    render(lastState);
+    return;
+  }
   wantCar(key);
   markVehicle(key);
   if (idle) void sync('select', key);

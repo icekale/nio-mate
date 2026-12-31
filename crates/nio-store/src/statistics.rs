@@ -154,7 +154,8 @@ impl Store {
     pub fn recorded_vehicles(&self, profile: &str) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare(
             "SELECT vehicle_id FROM energy_sessions WHERE profile = ?1
-             UNION SELECT vehicle_id FROM positions WHERE profile = ?1",
+             UNION SELECT vehicle_id FROM positions WHERE profile = ?1
+             UNION SELECT vehicle_id FROM trip_energy WHERE profile = ?1",
         )?;
         let mut vehicles = stmt
             .query_map(params![profile], |row| row.get(0))?

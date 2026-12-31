@@ -2123,6 +2123,14 @@ impl WorkspaceHandler for DaemonWorkspace {
         nio_fetch::poll::car_paused(&crate::change::job_env(&env_file), vehicle_id)
     }
 
+    fn companions(
+        &self,
+        profiles: &[String],
+        current: &BTreeSet<String>,
+    ) -> Vec<nio_store::companions::Companion> {
+        self.inner.companions(profiles, current)
+    }
+
     fn serve(
         &self,
         request: WorkspaceRequest,

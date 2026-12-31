@@ -25,6 +25,7 @@ import { labelOf, type Brand, type Section } from "../apps/web/nav.js";
 
 const Settings = part(() => import("./components/ApiSettings").then(m => m.ApiSettings));
 const Cards = part(() => import("./components/DashboardCards").then(m => m.DashboardCards));
+const CompanionView = part(() => import("./components/CompanionPage").then(m => m.CompanionPage));
 const DispatchView = part(() => import("./components/DispatchPage").then(m => m.DispatchPage));
 const Hero = part(() => import("./components/VehicleHero").then(m => m.VehicleHero));
 const Trips = part(() => import("./components/DailyPathMap").then(m => m.DailyPathMap));
@@ -44,7 +45,7 @@ const Tasks = part(() => import("./components/TaskPanel").then(m => m.TaskPanel)
 
 /** 每个页面用到的部件，和数据同时下载 */
 const parts: Record<Section, { ready: () => Promise<void> }[]> = {
-  dispatch: [DispatchView], details: [Hero, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys],
+  companion: [CompanionView], dispatch: [DispatchView], details: [Hero, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys],
   orders: [Orders, Maintenance], swaps: [Swaps], battery: [Battery], stats: [Statistics], trends: [Trends],
   achievements: [Achievements], checkin: [Settings], tasks: [Tasks], stock: [Settings], sync: [Settings], account: [Settings],
   app: [AppUpdate], visitors: [Visitors],
@@ -222,6 +223,7 @@ export function Workspace({ section, navigate, revision, syncPanel }: Props) {
       <Cards data={data.vehicle} address={address} checkin={data.points} journey={data.journey} daily={data.daily}
         stockWatch={data.stock} stockWatchLoading={checking} onRefreshStockWatch={stockCheck} power={data.power} look={look} brand={brand} model={data.model} />
     </> : <p className="empty-state">{data.meta?.error || "还没有这辆车的采样，请刷新车况。"}</p>)}
+    {section === "companion" && data && <CompanionView stamp={data} />}
     {section === "dispatch" && data && <DispatchView stamp={data} />}
     {section === "trips" && data && <Tracks stamp={data} />}
     {section === "trips" && data && <Trips history={data.history ?? []} journeys={data.journeys} current={current} />}

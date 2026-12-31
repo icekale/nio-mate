@@ -2,7 +2,7 @@
 import { reaches } from './access.js';
 
 export const pageLabels = {
-  home: '车辆概览', dispatch: '车辆调度', details: '车辆详情', updates: '软件更新',
+  home: '车辆概览', companion: '老伙伴', dispatch: '车辆调度', details: '车辆详情', updates: '软件更新',
   drives: '行程记录', trips: '行程地图', timeline: '记录时间线', places: '地点与足迹', geofences: '地理围栏', journeys: '旅途',
   orders: '服务订单', swaps: '换电档案', energy: '能源', battery: '电池与续航',
   stats: '统计总览', trends: '历史趋势', achievements: '成就与海报',
@@ -11,7 +11,7 @@ export const pageLabels = {
 };
 
 export const navGroups = [
-  { id: 'overview', label: '概览', pages: ['home', 'dispatch', 'details', 'updates'] },
+  { id: 'overview', label: '概览', pages: ['home', 'companion', 'dispatch', 'details', 'updates'] },
   { id: 'trips', label: '行程', pages: ['drives', 'trips', 'timeline', 'places', 'geofences', 'journeys'] },
   { id: 'energy', label: '补能', pages: ['orders', 'swaps', 'energy', 'battery'] },
   { id: 'stats', label: '统计', pages: ['stats', 'trends', 'achievements'] },
@@ -42,12 +42,16 @@ const needs = {
 };
 /* 没有蔚来账号，或账号没有分享给这位访客时，没有积分签到和库存提醒；福利任务乐道账号也有 */
 const rewardPages = new Set(['checkin', 'stock']);
+/* 看现在的情况或要去问蔚来的页面，老伙伴没有 */
+const presentPages = new Set(['home', 'dispatch', 'details', 'checkin', 'tasks', 'sync']);
 
 /**
  * seen 是这台设备看到的：rewards 有没有蔚来账号，tasks 有没有能读福利任务的账号，level 权限级别，guarded 有没有访问密码，
- * desktop 是不是 Mac 应用：连接着服务器时，更新和断开连接仍是它自己的事。
+ * desktop 是不是 Mac 应用：连接着服务器时，更新和断开连接仍是它自己的事；companion 正在看老伙伴，只有以前的记录。
  */
-export function pageAllowed(page, { rewards = true, tasks = rewards, level = 'admin', guarded = true, desktop = false } = {}) {
+export function pageAllowed(page, { rewards = true, tasks = rewards, level = 'admin', guarded = true, desktop = false, companion = false } = {}) {
+  if (companion) return !presentPages.has(page) && reaches('all', needs[page] ?? 'status');
+  if (page === 'companion') return false;
   if (desktop && (page === 'app' || page === 'account')) return true;
   if (page === 'visitors' && !guarded) return false;
   if (page === 'tasks' && !tasks) return false;

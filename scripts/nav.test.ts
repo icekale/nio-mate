@@ -18,12 +18,20 @@ test("每个页面只归到一个分组，归类前的链接仍能打开", () =>
 test("没有蔚来账号时隐藏签到、福利任务和库存提醒", () => {
   const pages = navGroupsFor({ rewards: false }).flatMap(group => group.pages);
   for (const page of ["checkin", "tasks", "stock"]) assert.equal(pages.includes(page as never), false, page);
-  assert.deepEqual(navGroupsFor(), navGroups);
+  assert.deepEqual(navGroupsFor().flatMap(group => group.pages), navGroups.flatMap(group => group.pages).filter(page => page !== "companion"));
 });
 
 test("只有乐道账号时能看福利任务，没有签到和库存提醒", () => {
   const rewards = navGroupsFor({ rewards: false, tasks: true }).find(group => group.id === "rewards");
   assert.deepEqual(rewards?.pages, ["tasks"]);
+});
+
+test("看老伙伴时只有以前的记录，没有要看现在情况的页面", () => {
+  const pages = navGroupsFor({ companion: true }).flatMap(group => group.pages);
+  assert.equal(pages[0], "companion");
+  for (const page of ["drives", "trips", "timeline", "journeys", "orders", "swaps", "stats", "achievements"] as const) assert.ok(pages.includes(page), page);
+  for (const page of ["home", "dispatch", "details", "checkin", "tasks", "sync", "settings", "account"] as const) assert.equal(pages.includes(page), false, page);
+  assert.equal(pageAllowed("companion"), false, "现在的车没有这个页面");
 });
 
 test("每一级访客只看到自己能打开的页面", () => {

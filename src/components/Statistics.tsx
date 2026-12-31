@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import {
   combineStatistics, driveSummary, drivingHabits, groupPlaces, inPeriod, monthlyParking, odometerGrowth, periodStatistics, periodTotal, statisticsYears, unpricedCharges, type Span, type VehicleEntry,
 } from "../lib/statistics";
+import { lookingBack } from "../../apps/web/access.js";
 import { costReview, fuelSavings } from "../lib/cost";
 import { fixedPerKm } from "../lib/fixed-costs";
 import { lastDays, shanghaiToday } from "../lib/usage";
@@ -57,7 +58,8 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
   const habitRows = by === "day" ? [] : buckets.flatMap(row => { const found = drivingHabits(row); return found ? [{ label: row.label, count: found.accelerations }] : []; });
   const current = vehicles.find(vehicle => vehicle.selected);
   const places = useMemo(() => groupPlaces(stats.bills.filter(bill => inPeriod(bill.day, period))), [stats, period]);
-  const scope = vehicles.length > 1 && <div className="timeline-filters-row" role="group" aria-label="统计车辆">
+  // 看老伙伴时「今天」停在它最后一天，不和现在的车合计
+  const scope = vehicles.length > 1 && !lookingBack() && <div className="timeline-filters-row" role="group" aria-label="统计车辆">
     {[false, true].map(all => <button key={String(all)} type="button" aria-pressed={combined === all}
       className={"timeline-preset" + (combined === all ? " active" : "")} onClick={() => setCombined(all)}>
       {all ? `全部 ${vehicles.length} 辆车` : vehicles.find(vehicle => vehicle.selected)?.name ?? "当前车辆"}</button>)}
