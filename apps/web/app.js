@@ -257,8 +257,7 @@ function render(state) {
     byId('feedback').classList.toggle('error', Boolean(notice) || localError);
     byId('feedback').textContent = notice || localNotice || steps[phase] || '';
     byId('title').textContent = adding === 'new' ? '添加账号' : (adding ? '重新登录' : '连接') + brandNames[loginBrand] + '账号';
-    byId('hint').textContent = adding === 'new' ? '每个品牌要分别登录，手机号可以相同。'
-      : passwordLogin() ? '使用手机号和短信验证码，或使用密码直接登录。' : '使用手机号和短信验证码登录。';
+    byId('hint').hidden = adding !== 'new';
     if (!appVersion) void updateNotice();
     return;
   }

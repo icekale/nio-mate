@@ -343,6 +343,8 @@ async fn password_mode_gates_api_and_sets_auth_cookie() {
     let res = attempt("192.168.1.8", "secret-pw").await.unwrap();
     assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(res.headers().contains_key("retry-after"));
+    let page = body_text(res).await;
+    assert!(page.contains("请 10 分钟后再试"), "says how long to wait");
     let res = attempt("192.168.1.9", "secret-pw").await.unwrap();
     assert_eq!(
         res.status(),

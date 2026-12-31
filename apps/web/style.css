@@ -24,7 +24,7 @@ button:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 4px;
 .primary:enabled:active { background: var(--action-pressed); }
 button:disabled { cursor: wait; background: var(--subtle); color: var(--secondary); }
 footer { color: var(--secondary); font-size: .8125rem; text-align: center; }
-#feedback { min-height: 2.5em; margin-top: var(--gap-m); font-size: var(--caption-size); }
+#feedback { min-height: 1.8em; margin-top: var(--gap-s); font-size: var(--caption-size); }
 .restore-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--brand-ink); font-size: var(--caption-size); }
 .login-form { margin-top: var(--gap-xl); display: grid; gap: var(--gap-s); }
 .brand-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: var(--gap-s); padding: 4px; border-radius: var(--corner); background: var(--subtle); }
@@ -35,7 +35,7 @@ footer { color: var(--secondary); font-size: .8125rem; text-align: center; }
 .login-tabs button.active { color: var(--text); border-bottom-color: var(--action); }
 .login-field { display: flex; align-items: center; gap: var(--gap-s); min-height: 48px; padding: 0 var(--gap-m); border: 1px solid var(--divider); border-radius: var(--corner); background: var(--surface); }
 .login-field:focus-within { border-color: var(--action); }
-.login-field input { flex: 1; min-width: 0; height: 44px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; }
+.login-field input { flex: 1; min-width: 0; height: 44px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; }
 .login-prefix { color: var(--secondary); }
 .code-button { min-height: 36px; padding: 0 var(--gap-s); color: var(--brand-ink); white-space: nowrap; }
 .code-button:disabled { background: transparent; }
@@ -51,9 +51,14 @@ dl { font-size: var(--caption-size); margin-top: var(--gap-xl); }
 dl div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--gap-s); padding-block: var(--gap-s); border-bottom: 1px solid var(--divider); }
 dt { color: var(--secondary); }
 dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+/* 大屏幕上表单和标志一起放大，和 guards.rs 里的几个页面一样 */
+@media (min-width: 1800px) and (min-height: 1100px) {
+  #signin { grid-template-columns: 1fr 720px; }
+  .scene .brand, .content, #panel > footer { zoom: 1.25; }
+}
 @media (max-width: 760px) {
-  /* 插画只用剩下的高度，下面约 568px 的内容不用滑动就能看全 */
-  #signin { grid-template-columns: 1fr; grid-template-rows: clamp(120px, 100svh - 568px, 36svh) 1fr; }
+  /* 插画只用剩下的高度，下面最多约 570px 的内容（两个链接都有时）不用滑动就能看全 */
+  #signin { grid-template-columns: 1fr; grid-template-rows: clamp(120px, 100svh - 570px, 36svh) 1fr; }
   .brand { left: var(--gap-l); top: var(--gap-xl); font-size: 1.0625rem; gap: var(--gap-s); }
   .logo { width: 26px; }
   #panel { padding: var(--gap-xl) var(--gap-xl) max(var(--gap-l), env(safe-area-inset-bottom)); }

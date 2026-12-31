@@ -225,6 +225,10 @@ summary::-webkit-details-marker{display:none}
 details div{margin-top:4px;padding:12px 16px;border-radius:12px;background:#0d1730e6;text-align:left}
 details p{margin:0;color:#dfe5f1;overflow-wrap:anywhere}
 details p+p{margin-top:6px}
+@media(min-width:1800px) and (min-height:1100px){
+body{grid-template-columns:1fr 720px}
+body:not(.lock) :is(.brand,form){zoom:1.25}
+}
 @media(max-width:760px){
 body{grid-template-columns:1fr;grid-template-rows:clamp(120px,24svh,220px) 1fr}
 .brand{top:24px;left:24px;gap:10px;font-size:17px}
@@ -236,8 +240,10 @@ label{margin-top:14px}
 }"#;
     const LOGO: &str = r##"<svg viewBox="9 13 47 42" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="50" cy="48.5" r="5.6" fill="#ffad33"/></svg>"##;
     let look = if lock { " class=\"lock\"" } else { "" };
+    // What browsers on phones paint above the page: the top of the sky.
+    let sky = if lock { "#0c1528" } else { "#14213d" };
     format!(
-        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title} · NIO Mate</title><link rel=\"icon\" href=\"/icon.svg\" type=\"image/svg+xml\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n<style>{STYLE}</style></head>\n<body{look}><div class=\"scene\"><img src=\"/road.svg\" alt=\"\"></div><div class=\"brand\">{LOGO}NIO Mate</div>\n{content}</body></html>"
+        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"theme-color\" content=\"{sky}\"><title>{title} · NIO Mate</title><link rel=\"icon\" href=\"/icon.svg\" type=\"image/svg+xml\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n<style>{STYLE}</style></head>\n<body{look}><div class=\"scene\"><img src=\"/road.svg\" alt=\"\"></div><div class=\"brand\">{LOGO}NIO Mate</div>\n{content}</body></html>"
     )
 }
 

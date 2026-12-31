@@ -937,9 +937,10 @@ async fn handle_auth_login(
     {
         let mut core = state.core.lock().unwrap();
         if let Some(retry) = core.auth_failures.retry_after(client, now) {
+            let minutes = retry.div_ceil(60);
             let mut response = html(
                 StatusCode::TOO_MANY_REQUESTS,
-                login_page("尝试次数过多，请稍后再试"),
+                login_page(&format!("尝试次数过多，请 {minutes} 分钟后再试")),
                 login_csp(),
             );
             response
