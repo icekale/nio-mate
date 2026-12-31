@@ -4,10 +4,10 @@ import "leaflet/dist/leaflet.css";
 import { MapContainer, Polyline, TileLayer, Tooltip } from "react-leaflet";
 import { ask } from "../lib/ask";
 import { getJson } from "../lib/battery";
-import { journeyDays, journeyTimes, suggestJourneys, type Journey, type JourneyDay } from "../lib/journeys";
+import { arrivedAt, citiesOnTheWay, findJourneys, isAuto, journeyDays, journeyName, journeyTimes, outsideRange, type Journey, type JourneyDay } from "../lib/journeys";
 import { localFetch } from "../lib/local-api";
 import { MAP_TILES, mapPoint } from "../lib/map-tiles";
-import { durationText } from "../lib/places";
+import { durationText, shortAddress } from "../lib/places";
 import { fetchEarlierDrives, fetchEnergySessions, isEstimated, type DriveRecord } from "../lib/timeline";
 import { shanghaiToday } from "../lib/usage";
 import { fmtClock } from "../lib/date-utils";
@@ -53,8 +53,7 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
   const [draft, setDraft] = useState<Journey | null>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
-  const suggestions = useMemo(() => data ? suggestJourneys(data.drives, data.journeys).slice(0, 5) : [], [data]);
-  const journeys = useMemo(() => [...data?.journeys ?? []].sort((a, b) => b.from.localeCompare(a.from)), [data]);
+  const journeys = useMemo(() => data ? [...data.journeys, ...findJourneys(data.drives, data.journeys)].sort((a, b) => b.from.localeCompare(a.from)) : [], [data]);
   const current = journeys.find(journey => journey.id === selected) ?? journeys[0];
   const days = useMemo(() => data && current ? journeyDays(current, data.drives, data.sessions) : [], [data, current]);
 
@@ -74,11 +73,21 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
       setProblem(err instanceof Error ? err.message : "保存失败");
     } finally { setBusy(false); }
   };
-  const edit = (from: string, to: string) => setDraft({ id: crypto.randomUUID?.() ?? `j${Date.now()}`, name: "", from, to, note: "" });
+  const newId = () => crypto.randomUUID?.() ?? `j${Date.now()}`;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (draft) void store([...data.journeys.filter(journey => journey.id !== draft.id), { ...draft, name: draft.name.trim() }], draft.id);
+    if (!draft) return;
+    // 自动认出的改过以后才保存，从此以保存的为准
+    const id = isAuto(draft) ? newId() : draft.id;
+    void store([...data.journeys.filter(journey => journey.id !== id), { ...draft, id, name: draft.name.trim() || journeyName(draft, data.drives) }], id);
   };
+  const remove = async (journey: Journey) => {
+    const others = data.journeys.filter(row => row !== journey);
+    const found = findJourneys(data.drives, others).some(row => row.from <= journey.to && row.to >= journey.from);
+    const text = found ? `删除你给“${journey.name}”填的名称、日期和备注？删除后按行程自动填写。` : `删除旅途“${journey.name}”？行程记录不受影响。`;
+    if (await ask(text, "删除")) void store(others, null);
+  };
+  const cities = citiesOnTheWay(days);
   const change = (field: keyof Journey) => (event: { target: { value: string } }) => setDraft(prev => prev && { ...prev, [field]: event.target.value });
   const total = days.reduce((sum, row) => ({ km: sum.km + row.km, minutes: sum.minutes + row.minutes, cost: sum.cost + row.cost, energy: sum.energy + row.sessions.length }),
     { km: 0, minutes: 0, cost: 0, energy: 0 });
@@ -87,14 +96,9 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
   const shares = ([["行驶", "drive", times.driving], ["补能", "charge", times.refilling], ["停车", "parking", times.parked]] as const).filter(([, , minutes]) => Math.round(minutes) > 0);
 
   return <div className="statistics journeys">
-    {suggestions.length > 0 && !draft && <section className="stat-chart">
-      <h2>发现的出行</h2>
-      <ul className="journey-list">{suggestions.map(row => <li key={row.from}><span>{period(row.from, row.to)} · {km(row.km)}</span>
-        <button type="button" className="btn needs-operate" onClick={() => edit(row.from, row.to)}>保存为旅途</button></li>)}</ul>
-    </section>}
     {draft ? <form className="stat-chart journey-form" onSubmit={submit}>
-      <h2>{data.journeys.some(journey => journey.id === draft.id) ? "编辑旅途" : "新建旅途"}</h2>
-      <label>名称<input type="text" required maxLength={40} value={draft.name} placeholder="如 国庆自驾" onChange={change("name")} /></label>
+      <h2>{journeys.some(journey => journey.id === draft.id) ? "编辑旅途" : "添加旅途"}</h2>
+      <label>名称<input type="text" maxLength={40} value={draft.name} placeholder="不填时用目的地命名" onChange={change("name")} /></label>
       <label>开始<input type="date" required value={draft.from} max={draft.to} onChange={change("from")} /></label>
       <label>结束<input type="date" required value={draft.to} min={draft.from} onChange={change("to")} /></label>
       <label className="wide">备注<textarea rows={3} maxLength={500} value={draft.note} onChange={change("note")} /></label>
@@ -103,18 +107,17 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
         <button type="button" className="btn ghost" onClick={() => { setDraft(null); setProblem(""); }}>取消</button></div>
     </form> : <div className="timeline-filters-row" role="group" aria-label="旅途">
       {journeys.map(journey => <button key={journey.id} type="button" aria-pressed={journey === current}
-        className={"timeline-preset" + (journey === current ? " active" : "")} onClick={() => setSelected(journey.id)}>{journey.name}</button>)}
-      <button type="button" className="timeline-preset needs-operate" onClick={() => edit(shanghaiToday(), shanghaiToday())}>新建旅途</button>
+        className={"timeline-preset" + (journey === current ? " active" : "")} onClick={() => setSelected(journey.id)}>{journey.name}<small>{journey.from.replaceAll("-0", "-").replaceAll("-", ".")}</small></button>)}
+      <button type="button" className="timeline-preset needs-operate" onClick={() => setDraft({ id: newId(), name: "", from: shanghaiToday(), to: shanghaiToday(), note: "" })}>按日期添加</button>
     </div>}
     {!draft && problem && <p className="problem" role="alert">{problem}</p>}
-    {!current && !draft && <p className="empty-state">还没有旅途。可以选日期新建；离家过夜且超过 150 km 的出行会自动列在这里。</p>}
+    {!current && !draft && <p className="empty-state">还没有旅途。离家过夜且超过 150 km 的出行会自动列在这里，不用填写。</p>}
     {current && !draft && <section className="stat-chart">
       <header className="places-head"><h2>{current.name}</h2><div className="journey-actions needs-operate">
         <button type="button" className="btn" onClick={() => setDraft(current)}>编辑</button>
-        <button type="button" className="btn ghost" disabled={busy} onClick={async () => {
-          if (await ask(`删除旅途“${current.name}”？行程记录不受影响。`, "删除")) void store(data.journeys.filter(journey => journey !== current), null);
-        }}>删除</button></div></header>
-      <p className="stat-note">{period(current.from, current.to)}</p>
+        {!isAuto(current) && <button type="button" className="btn ghost" disabled={busy} onClick={() => void remove(current)}>删除</button>}</div></header>
+      <p className="stat-note">{[period(current.from, current.to), outsideRange(days.flatMap(row => row.drives))].filter(Boolean).join(" · ")}</p>
+      {cities.length > 0 && <p>途经 {cities.join("、")}</p>}
       {current.note && <p>{current.note}</p>}
       <dl className="stat-tiles plain">
         <div><dt>里程</dt><dd>{km(total.km)}</dd></div><div><dt>行驶时间</dt><dd>{durationText(total.minutes)}</dd></div>
@@ -130,9 +133,9 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
       </div>}
       {days.length ? <><JourneyMap days={days} />
         <ol className="journey-days">{days.map((row, i) => <li key={row.day} style={{ borderColor: COLORS[i % COLORS.length] }}>
-          <h3>第 {i + 1} 天 · {dayName(row.day)}<small>{row.drives.length ? ` ${km(row.km)} · ${durationText(row.minutes)}` : " 没有行驶"}</small></h3>
-          <ul>{[...row.drives.map(drive => ({ at: drive.startAt, text: `行驶 ${km(drive.distanceKm)}，${durationText(drive.durationMin)}` })),
-            ...row.sessions.map(session => ({ at: session.startAt, text: `${session.kind === "swap" ? "换电" : isEstimated(session) ? "充电（推算）" : "充电"}${session.stationName || session.geofenceName || session.address ? ` · ${session.stationName || session.geofenceName || session.address}` : ""}${session.cost === null ? "" : `，¥${session.cost.toFixed(0)}`}` })),
+          <h3>第 {i + 1} 天 · {dayName(row.day)}<small>{row.drives.length ? ` ${[km(row.km), durationText(row.minutes), outsideRange(row.drives)].filter(Boolean).join(" · ")}` : " 没有行驶"}</small></h3>
+          <ul>{[...row.drives.map(drive => ({ at: drive.startAt, text: `行驶 ${km(drive.distanceKm)}，${durationText(drive.durationMin)}${arrivedAt(drive) ? `，到 ${arrivedAt(drive)}` : ""}` })),
+            ...row.sessions.map(session => ({ at: session.startAt, text: `${session.kind === "swap" ? "换电" : isEstimated(session) ? "充电（推算）" : "充电"}${session.stationName || session.geofenceName || session.address ? ` · ${session.stationName || session.geofenceName || shortAddress(session.address!)}` : ""}${session.cost === null ? "" : `，¥${session.cost.toFixed(0)}`}` })),
           ].sort((a, b) => a.at - b.at).map((entry, n) => <li key={n}><time>{fmtClock(entry.at)}</time>{entry.text}</li>)}</ul>
         </li>)}</ol></> : <p className="empty-state">这段时间没有行程或补能记录。</p>}
     </section>}
