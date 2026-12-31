@@ -2,9 +2,8 @@
 //!
 //! `nio-mated` asks for one over a socket in the data directory; a hidden window opens the
 //! requested page in the system's web view and lets `fm.js` produce a Black-Box there. The
-//! script only runs on the exact host and path asked for, so a redirect to a login page never
-//! mints a fingerprint on the wrong page. The web view keeps its own user agent: the script also
-//! looks at the engine, and ONVO accepted a fingerprint made that way.
+//! script only runs on the exact host and path asked for (so a redirect to a login page never
+//! mints a fingerprint on the wrong page), and `nio-mated` falls back to pure Rust on error.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -19,6 +18,9 @@ use tauri::webview::{Cookie, NewWindowResponse, PermissionResponse};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
 const TIMEOUT: Duration = Duration::from_secs(45);
+/// Same desktop Chrome UA as `nio_mated::login::LOGIN_USER_AGENT`, so the UA inside Black-Box
+/// matches the `User-Agent` of the API call that carries it.
+const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const NIO_APP_NAME: &str = "community-app-h5";
 const ONVO_APP_NAME: &str = "alps-personalized-marketing-h5";
 /// The page hands the result over by navigating to an address only this window understands, so it
@@ -101,7 +103,7 @@ fn normalized_path(path: &str) -> &str {
     path.trim_end_matches('/')
 }
 
-/// Navigations allowed in the fingerprint window: `about:blank` and the exact host
+/// Main-frame navigations allowed in the fingerprint window: `about:blank` and the exact host
 /// and path we asked to open. Redirects to a login page (e.g. `auth.onvo.cn/login`) are blocked.
 fn allowed_navigation(target: &Url, page: &Url) -> bool {
     if target.as_str() == "about:blank" {
@@ -207,6 +209,11 @@ fn create(app: &AppHandle, request: &Value, label: &str) -> Result<String, Strin
         .filter(is_nio_page)
         .ok_or("盲盒页面地址无效")?;
     let app_name = app_name_for_page(&page);
+    let user_agent = request["user_agent"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(DEFAULT_USER_AGENT);
     let script = loader_script(app_name, &page);
     let failed = |err: tauri::Error| format!("无法打开盲盒页面: {err}");
     let (sender, result) = mpsc::channel();
@@ -215,6 +222,7 @@ fn create(app: &AppHandle, request: &Value, label: &str) -> Result<String, Strin
     let window = WebviewWindowBuilder::new(app, label, WebviewUrl::External(blank))
         .title("NIO Mate")
         .inner_size(390.0, 844.0)
+        .user_agent(user_agent)
         .visible(false)
         .focused(false)
         .incognito(true)
