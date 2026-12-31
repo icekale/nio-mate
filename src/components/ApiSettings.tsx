@@ -39,7 +39,6 @@ import {
   resolveCheckinApiStatus,
 } from "../lib/api-status";
 import type { AccountStatus } from "../lib/nio-account";
-import { NioAccountPanel } from "./NioAccountPanel";
 import { CapturePaste } from "./CapturePaste";
 import { EnvConfigForm } from "./EnvConfigForm";
 import type { StockWatchState } from "../lib/stock-watch";
@@ -75,7 +74,6 @@ interface ApiSettingsProps {
   errorVehicle: string | null;
   errorChange: string | null;
   onPollConfigLoaded?: (vehicleEnv: VehiclePollEnv, changeSec: number) => void;
-  onOpenCheckin?: () => void;
   onTriggerCheckin?: () => Promise<void>;
   stockWatch?: StockWatchState | null;
   onStockWatchPollSecChange?: (pollSec: number) => void | Promise<void>;
@@ -106,7 +104,6 @@ export function ApiSettings({
   errorVehicle,
   errorChange,
   onPollConfigLoaded,
-  onOpenCheckin,
   onTriggerCheckin,
   stockWatch,
   onStockWatchPollSecChange,
@@ -173,18 +170,13 @@ export function ApiSettings({
   useEffect(() => {
     void loadConfig();
     if (!initialPanel && new URLSearchParams(window.location.search).get("setup") === "1") {
-      setActivePanel(window.nioAccount ? "account" : "vehicle");
+      setActivePanel("vehicle");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    if (!window.nioAccount) return;
-    const load = () => window.nioAccount?.status().then(setAccount).catch(() => setConfigError("无法读取登录状态"));
-    void load();
-    if (activePanel !== "account") return;
-    const timer = setInterval(load, 15_000);
-    return () => clearInterval(timer);
+    window.nioAccount?.status().then(setAccount).catch(() => setConfigError("无法读取登录状态"));
   }, [activePanel]);
 
   const handleSaveVehicle = async (e: React.FormEvent) => {
@@ -360,14 +352,6 @@ export function ApiSettings({
         }}
       />
 
-      {activePanel === "account" && (
-        <NioAccountPanel
-          status={account}
-          autoCheckin={envConfig?.vehicle.NIO_CHECKIN_AUTO === "1"}
-          onChange={setAccount}
-          onCheckin={onOpenCheckin ?? (() => setActivePanel("checkin"))}
-        />
-      )}
       {account && signedIn && activePanel === "quick" && (
         <p className="muted">正在使用蔚来账号登录。手动填写的 Token 只在没有账号登录时使用。</p>
       )}

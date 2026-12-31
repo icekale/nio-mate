@@ -38,13 +38,6 @@ html.desktop {
 .side-item[aria-current] { color: #fff; background: var(--selection); font-weight: 500; }
 .side-item[aria-current] .symbol { color: inherit; }
 .sidebar h2.companions { margin-top: 14px; }
-.companion-list { display: grid; gap: 6px; max-width: 660px; margin: 20px auto 0; padding: 20px 24px; border: 1px solid var(--stroke); border-radius: var(--radius-card); background: var(--card); font-size: 13px; }
-.companion-list h3, .companion-list p { margin: 0; }
-.earlier-card:empty { display: none; }
-.mac-content .earlier-card { min-height: 0; max-width: 660px; margin: 20px auto 0; padding: 20px 24px 6px; border: 1px solid var(--stroke); border-radius: var(--radius-card); background: var(--card); font-size: 13px; }
-.companion-list button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; border: 1px solid var(--stroke); border-radius: var(--radius-control); background: transparent; color: inherit; font: inherit; text-align: left; }
-.companion-list img { width: 48px; height: 22px; object-fit: contain; }
-.companion-list small { margin-left: auto; color: var(--muted); }
 .car-choice { min-height: 44px; padding-block: 5px; }
 .car-choice img { width: 65px; height: 29px; object-fit: contain; }
 .car-choice span, .mac-toolbar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -112,13 +105,6 @@ html.desktop {
 .desktop .workspace .vehicle-hero-range { flex-wrap: wrap; }
 .desktop .workspace .vehicle-hero-hint { font-size: 12px; }
 .desktop .workspace .vehicle-hero-chips { gap: 4px; }
-.desktop .page-account { margin-top: 4vh; }
-.desktop .page-account .sync-hub-panel:has(.connect-art) { max-width: 660px; }
-.desktop .nio-account:has(.connect-art) { padding: 36px; }
-.desktop .nio-account:has(.connect-art) .nio-account-head { display: grid; text-align: center; justify-content: center; gap: 14px; }
-.desktop .nio-account:has(.connect-art) .row { justify-content: center; }
-.desktop .nio-account:has(.connect-art) h3 { font-size: 18px; }
-.connect-art { display: block; width: 65%; max-width: 380px; margin: 0 auto 24px; }
 .desktop .workspace .btn { padding-inline: 12px; }
 .desktop .workspace :is(.btn,.sync-hub-chip) { cursor: default; }
 .desktop .workspace .sync-hub-panel { background: var(--card); }
@@ -126,9 +112,6 @@ html.desktop {
 .desktop .workspace .sync-hub-chip.active { background: var(--blue-soft); color: var(--blue-strong); }
 .desktop .workspace .sync-hub-chip { min-height: 30px; }
 .desktop .workspace .sync-hub-panel-body { font-size: 13px; }
-.desktop .workspace .nio-account-head { flex-wrap: wrap; }
-.desktop .workspace .nio-account h3 { margin-top: 0; }
-.desktop .workspace .nio-account p { line-height: 1.65; }
 @media (max-width: 1040px) {
   .sidebar { width: 200px; }
   .car-choice img { width: 52px; }
@@ -166,15 +149,3 @@ html.desktop {
   :is(.mac-toolbar button,.mac-primary,.more-details,.issues):not(:focus-visible) { transition: transform 140ms var(--press-ease); }
   :is(.mac-toolbar button,.mac-primary,.more-details,.issues):enabled:active:not(:focus-visible) { transform: scale(.97); }
 }
-
-.server-connection { max-width: 660px; margin: 20px auto 0; padding: 20px 24px; border: 1px solid var(--stroke); border-radius: var(--radius-card); background: var(--card); font-size: 13px; }
-.server-connection .btn { min-height: var(--control-height); padding: 3px 14px; border: 1px solid var(--stroke-strong); border-radius: var(--radius-control); background: var(--card); box-shadow: 0 1px 2px rgb(13 25 42 / 5%); }
-.server-connection .btn.primary { border-color: transparent; background: var(--selection); color: #fff; }
-.server-connection .nio-login-field { min-height: 32px; border-color: var(--stroke-strong); background: var(--card-solid); }
-.server-connection h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
-.server-connection p { margin: 0 0 14px; line-height: 1.65; }
-.server-connection .nio-login-field { flex: 1 1 200px; min-width: 0; margin: 0; }
-.server-connection .nearby { margin-top: 10px; }
-.server-connection .nearby .btn[aria-pressed=true] { border-color: var(--selection); color: var(--selection); font-weight: 600; }
-.server-connection .nearby + p { margin: 10px 0 0; }
-.server-connection .nearby + p:empty { display: none; }

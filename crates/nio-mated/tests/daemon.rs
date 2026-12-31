@@ -610,16 +610,34 @@ async fn a_second_login_is_added_and_starts_without_automatic_check_ins() {
             serde_json::from_slice::<Value>(&bytes).unwrap()
         }
     };
-    let input = r#"{"mode":"sms","mobile":"13800000000","code":"123456"}"#;
-    call("POST", "/api/login/native", vec![], input).await;
-    let mut body = Value::Null;
-    for _ in 0..100 {
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        body = call("GET", "/api/session", vec![], "").await;
-        if body["phase"] == "idle" {
-            break;
+    let input = json!({"mode": "sms", "mobile": "13800000000", "code": "123456"});
+    // The answer once the login is through; `account` is the one to sign in again.
+    let sign_in = |account: Option<&Value>| {
+        let mut input = input.clone();
+        if let Some(account) = account {
+            input["account"] = account.clone();
         }
-    }
+        let call = &call;
+        async move {
+            call("POST", "/api/login/native", vec![], &input.to_string()).await;
+            let mut body = Value::Null;
+            for _ in 0..100 {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                body = call("GET", "/api/session", vec![], "").await;
+                if body["phase"] == "idle" {
+                    break;
+                }
+            }
+            body
+        }
+    };
+    // Signing in again with somebody else's number adds nothing.
+    let before = call("GET", "/api/session", vec![], "").await["accounts"].clone();
+    let body = sign_in(Some(&before[0]["key"])).await;
+    assert_eq!(body["accounts"], before);
+    assert!(body["notice"].as_str().unwrap().contains("不是「蔚来」"));
+
+    let body = sign_in(None).await;
     let accounts = body["accounts"].as_array().unwrap();
     assert_eq!(accounts.len(), 2, "the first login is still there");
     let page = body["session"]["workspaceKey"]
@@ -657,15 +675,7 @@ async fn a_second_login_is_added_and_starts_without_automatic_check_ins() {
     // Unbound and signed in again it is the same account, and its records go on.
     let body = call("POST", "/api/logout", config_of(1), "").await;
     assert_eq!(body["accounts"][1]["unbound"], true);
-    call("POST", "/api/login/native", vec![], input).await;
-    let mut body = Value::Null;
-    for _ in 0..100 {
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        body = call("GET", "/api/session", vec![], "").await;
-        if body["phase"] == "idle" {
-            break;
-        }
-    }
+    let body = sign_in(Some(&accounts[1]["key"])).await;
     let again = body["accounts"].as_array().unwrap();
     assert_eq!((again.len(), &again[1]["unbound"]), (2, &json!(false)));
     assert_eq!(again[1]["key"], accounts[1]["key"]);

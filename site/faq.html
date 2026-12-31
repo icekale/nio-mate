@@ -58,7 +58,7 @@
     <details class="item" id="control"><summary>能远程开空调或开车门吗？</summary><p>不能。它只读取车况，不提供远程控制车辆的功能。</p></details>
     <details class="item" id="brands"><summary>乐道和萤火虫能用吗？</summary><p>可以登录，登录时选品牌就行，还在测试。乐道要用 v2.8.1 或更新的版本，一位 L80 车主已经在实车上读到车况，L60、L90 还没有实车验证。v2.9.0 起会尝试读取乐道的胎压、车窗、座椅加热、软件更新、维修保养和低压电瓶，以及车辆报警、官方行程、换电和服务订单、电池租金。这些都还没有在乐道实车上确认，读不到就照旧。</p><p>萤火虫的登录和车辆列表用真实账号试过，车况还没有实车验证。只有订单、还没提车的，会显示「提车后自动出现」。</p></details>
     <details class="item" id="cars"><summary>家里有几辆车，能一起看吗？</summary><p>能。所有账号的车都在一个列表里，同时记录，在顶部或边栏切换，也可以在<a href="guide.html#dispatch">车辆调度</a>里一起看。车在不同账号或不同品牌下的，在「我的账号」里点「添加账号」。</p></details>
-    <details class="item" id="share" data-words="家人 朋友 访客 权限 密码"><summary>能给家人看，又不让他们改设置吗？</summary><p>能，Docker 版创建账户或设了访问密码就可以。在「设置 → 家庭成员」给每个人单独的密码，逐辆勾选能看的车，再选只看车况、查看全部或可操作，见<a href="guide.html#visitors">家庭成员和权限</a>。</p></details>
+    <details class="item" id="share" data-words="家人 朋友 访客 权限 密码"><summary>能给家人看，又不让他们改设置吗？</summary><p>能，Docker 版创建账户或设了访问密码就可以。在「设置 → 我的账号」的「家庭成员」（v2.10.0 是「设置 → 家庭成员」）给每个人单独的密码，逐辆勾选能看的车，再选只看车况、查看全部或可操作，见<a href="guide.html#visitors">家庭成员和权限</a>。</p></details>
     <details class="item" id="both"><summary>Mac 和 NAS 两边都装了，会重复记录吗？</summary><p>会各记各的，各自读取蔚来。让 Mac 版<a href="guide.html#server">连接服务器</a>，就只用 NAS 上的那一份。</p></details>
     <details class="item" id="silent" data-words="推送 通知 telegram 飞书"><summary>为什么收不到提醒？</summary><p>Docker 版要先填推送地址，在「设置 → 同步与设置 → 提醒」里填，可以当场发一份试试。填好了还收不到，看那一类提醒有没有关掉，是不是在免打扰时段。发送失败的原因记在「设置 → 同步与设置 → 运行日志」。</p></details>
     <details class="item" id="ha" data-words="mqtt 智能家居 ha"><summary>能接入 Home Assistant 吗？</summary><p>能。通过 MQTT 接入后，会自动出现电量、门窗、充电和位置等实体，设置方法见<a href="guide.html#ha">功能说明</a>。</p></details>

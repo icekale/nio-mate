@@ -39,8 +39,7 @@ function Modules() {
     syncPanel={showLog ? "log" : null}
     navigate={(page, panel) => {
       setShowLog(panel === "log");
-      if (page === "account") parent.postMessage("account", location.origin);
-      else parent.location.hash = page;
+      parent.location.hash = page;
     }} /></ErrorBoundary>;
 }
 

@@ -673,32 +673,6 @@ a {
   gap: 6px;
 }
 
-.nio-account-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 6px 0;
-}
-
-.nio-account h3 {
-  font-size: 15px;
-  margin: 0;
-}
-
-.nio-account p {
-  margin: 6px 0 0;
-  line-height: 1.6;
-  font-size: 13px;
-}
-
-.nio-account > .row {
-  border-top: 1px solid var(--stroke);
-  margin-top: 12px;
-  padding-top: 12px;
-}
-
 .sync-hub-chip {
   flex: 0 0 auto;
   display: inline-flex;
