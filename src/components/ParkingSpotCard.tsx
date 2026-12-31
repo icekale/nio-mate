@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from "react";
-import { may } from "../../apps/web/access.js";
 import { getJson } from "../lib/battery";
 import { localFetch } from "../lib/local-api";
 import type { ParkingSpot } from "../lib/places";
@@ -21,6 +20,7 @@ async function shrink(file: File): Promise<string> {
 
 export function ParkingSpotCard({ stamp }: { stamp: unknown }) {
   const [version, setVersion] = useState(0);
+  const [editing, setEditing] = useState(false);
   const { data: spot } = useLoaded(() => getJson<ParkingSpot | null>("/api/parking-spot", "spot"), stamp, version);
   const [text, setText] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
@@ -35,6 +35,7 @@ export function ParkingSpotCard({ stamp }: { stamp: unknown }) {
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "保存失败");
       setText("");
       setPhoto(null);
+      setEditing(false);
       setVersion(value => value + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存失败");
@@ -45,24 +46,24 @@ export function ParkingSpotCard({ stamp }: { stamp: unknown }) {
     void send({ method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ spot: text, photo }) });
   };
 
-  return <section className="stat-chart parking-spot">
-    <h2>车位</h2>
-    {!spot && !may("operate") && <p className="empty-state">还没有记下车位。</p>}
-    {spot && <div className="spot-saved">
-      {spot.photo && <img src={spot.photo} alt="车位照片" />}
-      <p>{spot.spot && <strong>{spot.spot}</strong>}
-        <span className="stat-note">{fmtTime(spot.savedAt)} 记录{spot.moved ? "。车已经开走，这是上次的车位" : ""}</span></p>
-      <button type="button" className="btn ghost needs-operate" disabled={busy} onClick={() => void send({ method: "DELETE" })}>清除</button>
-    </div>}
-    <form className="needs-operate" onSubmit={save}>
+  return <section className="parking-spot" aria-label="车位">
+    <div className="spot-saved">
+      <h2>车位</h2>
+      <p>{spot?.spot && <strong>{spot.spot}</strong>}
+        <span className="stat-note">{spot ? `${fmtTime(spot.savedAt)} 记录${spot.moved ? "。车已经开走，这是上次的车位" : ""}` : "还没有记下"}</span></p>
+      {spot && <button type="button" className="btn ghost needs-operate" disabled={busy} onClick={() => void send({ method: "DELETE" })}>清除</button>}
+      <button type="button" className="btn needs-operate" aria-expanded={editing} onClick={() => setEditing(!editing)}>{editing ? "取消" : spot ? "更新" : "记下车位"}</button>
+    </div>
+    {spot?.photo && <img src={spot.photo} alt="车位照片" />}
+    {editing && <form className="needs-operate" onSubmit={save}>
       <input type="text" maxLength={80} value={text} placeholder="如 B2 层 118 号" aria-label="车位" onChange={event => setText(event.target.value)} />
       <label className="btn">{photo ? "已选照片" : "拍照或选图"}<input type="file" accept="image/*" capture="environment" onChange={event => {
         const file = event.target.files?.[0];
         event.target.value = "";
         if (file) shrink(file).then(setPhoto, () => setError("无法读取这张照片"));
       }} /></label>
-      <button className="btn" disabled={busy || (!text.trim() && !photo)}>记下车位</button>
-    </form>
+      <button className="btn" disabled={busy || (!text.trim() && !photo)}>保存</button>
+    </form>}
     {error && <p className="problem" role="alert">{error}</p>}
   </section>;
 }
