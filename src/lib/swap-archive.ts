@@ -41,7 +41,7 @@ export interface SwapStation {
   searched: boolean;
 }
 
-/** 一座站现在有哪些能给这辆车用的电池 */
+/** 一座站现在有哪些电池；`ready`、`total` 只算能给这辆车用的 */
 export interface StationLive {
   at: number;
   ready: number;
@@ -51,7 +51,9 @@ export interface StationLive {
   /** 正在导航过来的车 */
   coming: number;
   /** `next` 为没有可用电池时最快一块还要充多久，例如“约33分钟” */
-  kinds: Array<{ name: string; size: string; ready: number; total: number; next: string | null }>;
+  kinds: Array<{ name: string; size: string; ready: number; total: number; next: string | null; /** 能给这辆车用；旧版服务器没有，那时全都能用 */ fits?: boolean }>;
+  /** 蔚来没有写明型号的有几块；旧版服务器没有 */
+  unnamed?: number;
 }
 
 /** 免费换电的权益，`count` 为 null 表示不限次数；还有这一期的首日、末日和用掉、剩下的次数，不限次数时没有首末日 */
