@@ -10,7 +10,7 @@
 
 - 所有账号的车在一个列表里，每辆车用自己账号的登录读取。两个账号都能看到的车归先添加的账号，只记录一次；那个账号的登录失效时，这辆车要等它重新登录后才继续记录。
 - 自动签到、领奖和开盲盒的开关按账号分开，新加的账号默认全关，保存在 `profiles/<账号>/account.env`。其他设置所有账号共用，保存在第一个账号的 `config.env`；Mac 版在应用数据目录的 `config.env`。
-- 签到和库存提醒只有蔚来账号有，登录了蔚来就一直显示，看乐道的车时也在。福利任务蔚来和乐道账号都有，乐道的只读取，自动领奖和开盲盒的开关对它不起作用。
+- 签到和库存提醒只有蔚来账号有，登录了蔚来就一直显示，看乐道的车时也在。福利任务蔚来和乐道账号都有。乐道的每日刮卡和领奖有自己的两个开关，蔚来的自动领奖和开盲盒开关对它不起作用。
 - 看哪辆车由每台设备自己记住。网页版没有选过车的设备，显示最近一次选的车。
 
 ### 访客与权限
@@ -183,6 +183,8 @@ macOS 版发系统通知，Docker 版需要填写推送地址。地址在「设�
 | `NIO_MYSTERY_BOX_APPVER` / `NIO_MYSTERY_BOX_DEVICE_ID` | 可选。额外附带 App 版本与设备号；H5 流程默认不带 |
 | `NIO_LANDING_BOX_AUTO_OPEN` | `1` 时自动打开活动落地页盲盒（批量接口失败时逐个开） |
 | `NIO_GROUP_BOX_AUTO_RECEIVE` / `NIO_GROUP_BOX_LINKS` | `1` 时自动领取群聊盲盒；链接从群聊复制，逗号或换行分隔，也接受 `group_id:instance_id[:plan_id]` |
+| `NIO_ONVO_DAILY_AUTO` | 乐道账号专用。`1` 时每天 9 点后自动刮乐道 APP「每日乐到」的卡并领取奖品，刮卡就算签到。每次检查最多刮一张；乐道拒绝后当天不再尝试 |
+| `NIO_ONVO_AUTO_CLAIM` | 乐道账号专用。`1` 时自动领取乐道福利中心里可领取的奖励，还没有用真实奖励验证 |
 | `NIO_ACTIVITY_AUTO_CHECKIN` / `NIO_ACTIVITY_IDS` | `1` 时对已报名活动自动签到；`NIO_ACTIVITY_IDS` 填活动集合 id（逗号分隔），留空则自动从活动列表里找线上活动 |
 
 盲盒开盒是独立接口 `POST /moat/2001244/n/a/app/interact/mystery_box/open`，请求头必须带 `Black-Box`（同盾设备指纹）。程序从福利任务里找 `award_type=lottery` 的奖励，用它的 `award_id` 作为 `plan_id`，先读 `plan_info` 确认活动进行中且还有剩余次数，再现场生成指纹开盒：Mac 端在隐藏窗口（系统自带的 WebView）里打开活动 H5，加载 `palm.nio.com/static/fm.js` 并以 `window._fmOpt = { partner: "nio", appName: "community-app-h5", fpHost: "https://palm.nio.com" }` 从回调取指纹，每个盲盒换一次新指纹；Docker 版不启动浏览器，使用本机随机种子派生的设备画像在 Rust 里现算字段并取新 `tokenId`；设置了 `NIO_MYSTERY_BOX_BLACKBOX` 时优先使用手工值。Mac 版连接服务器后，指纹由服务器生成。卡券、积分类奖品随后调用 `mystery_box/receive` 发放；实物（`mall` / `car_mall`）仍需在 App 里填写寄件地址。活动已结束或次数用尽时不会发请求；风控类错误换新指纹重试一次，失败后 6 小时内不再尝试同一活动。接口测绘见 [nio-app-activity-survey.md](nio-app-activity-survey.md)。

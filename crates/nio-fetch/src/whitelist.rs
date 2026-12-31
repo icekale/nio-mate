@@ -32,9 +32,10 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/moat/1100461/api/1/vehicle/tele/achievement/detail"
         | "/moat/1100461/api/2/rvs/vehicle/smart_driving_mileage/query_statistic"
         | "/moat/1100461/api/2/rvs/vehicle/smart_driving_mileage/query_last_range"
-        // ONVO's benefit tasks. The same service also accepts tasks and claims rewards.
+        // ONVO's benefit tasks and its scratch card of the day.
         | "/onvo/moat/2001251/n/a/csd-task/v2/in_progress/page"
-        | "/onvo/moat/2001251/n/a/csd-task/v2/finished/page" => GET,
+        | "/onvo/moat/2001251/n/a/csd-task/v2/finished/page"
+        | "/onvo/moat/2001251/n/a/gameplay/v1/moc/arrange/detail" => GET,
         "/moat/10086/c/award_cn/checkin" => GET_POST,
         "/moat/10086/c/award_cn/reparation"
         | "/moat/10086/c/task_cn/award/receive"
@@ -47,6 +48,10 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/moat/2001244/app/api/mercury/v1/landing-page/open-box"
         | "/moat/2001244/app/api/mercury/v1/landing-page/open-box/batch"
         | "/moat/2001248/v1/in/group-mystery-box/receive"
+        | "/onvo/moat/2001251/n/a/csd-task/v2/award/receive"
+        | "/onvo/moat/2001251/n/a/app/interact/mystery_box/open"
+        | "/onvo/moat/2001251/n/a/app/interact/mystery_box/receive"
+        | "/onvo/moat/2001251/n/a/gameplay/v1/moc/daily_onvo/mystery_box/expose"
         | "/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder"
         // The same list for ONVO. Next to it are addresses that remove orders.
         | "/moat/1100023/n/a/oip/serviceOrder/getTabOrder"
@@ -298,7 +303,7 @@ mod tests {
     }
 
     #[test]
-    fn onvo_benefit_tasks_can_be_read_but_not_claimed() {
+    fn onvo_benefits_can_be_claimed_but_no_task_accepted() {
         let route = |path: &str, method: &str| {
             let url = format!("{GATEWAY_ORIGIN}/onvo/moat/2001251/n/a/csd-task/v2/{path}");
             allowed_route(&Url::parse(&url).unwrap(), method)
@@ -307,9 +312,9 @@ mod tests {
             assert_eq!(route(list, "GET"), Some(RouteKind::Gateway), "{list}");
             assert_eq!(route(list, "POST"), None, "{list}");
         }
-        for act in ["task/draw", "award/receive"] {
-            assert_eq!(route(act, "POST"), None, "{act}");
-        }
+        assert_eq!(route("award/receive", "POST"), Some(RouteKind::Gateway));
+        assert_eq!(route("award/receive", "GET"), None);
+        assert_eq!(route("task/draw", "POST"), None);
     }
 
     #[test]

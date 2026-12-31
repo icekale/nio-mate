@@ -16,7 +16,9 @@ export type CheckinKey =
   | "NIO_ACTIVITY_IDS"
   | "NIO_MYSTERY_BOX_AUTO_OPEN"
   | "NIO_MYSTERY_BOX_CHANNEL"
-  | "NIO_MYSTERY_BOX_BLACKBOX";
+  | "NIO_MYSTERY_BOX_BLACKBOX"
+  | "NIO_ONVO_DAILY_AUTO"
+  | "NIO_ONVO_AUTO_CLAIM";
 
 /** 按点击的先后一项一项保存，连点时以最后一次为准 */
 export function checkinSaver(save: (change: Partial<VehicleEnv>) => Promise<void>) {

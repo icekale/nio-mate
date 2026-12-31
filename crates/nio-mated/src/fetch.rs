@@ -914,16 +914,19 @@ fn job_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
     logins.nio().into_iter().map(account).collect()
 }
 
-/// The ONVO accounts. Their benefit tasks are only read, so no switch applies to them.
-fn onvo_accounts(state: &AppState) -> Vec<JobAccount> {
-    let logins = Logins::idle(state).map(|logins| logins.of_brand(nio_auth::Brand::Onvo));
+/// The ONVO accounts, for the benefits alone.
+fn onvo_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
+    let Some(logins) = Logins::idle(state) else {
+        return Vec::new();
+    };
     let account = |login: SavedLogin| JobAccount {
         id: crate::welfare::run_id(login.brand, &login.profile),
         title: None,
-        env: BTreeMap::new(),
+        env: account_env(config, &logins.settings, &login.profile),
         login: Some(login),
     };
-    logins.into_iter().flatten().map(account).collect()
+    let own = logins.of_brand(nio_auth::Brand::Onvo).into_iter();
+    own.map(account).collect()
 }
 
 impl JobAccount {
@@ -1094,7 +1097,7 @@ async fn welfare_scheduler_tick(
         .retain(|account| crate::welfare::has_welfare_login(&account.env, account.login.is_some()));
     let detail = accounts.first();
     let detail = detail.map(|account| crate::welfare::welfare_schedule_detail(&account.env));
-    accounts.extend(onvo_accounts(state));
+    accounts.extend(onvo_accounts(config, state));
     let now = now_ms();
     if let Ok(mut shown) = flags.welfare_schedule_detail.lock() {
         *shown = Some(match (detail, accounts.is_empty()) {

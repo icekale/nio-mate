@@ -33,6 +33,9 @@ const PROFILE_URL: &str = "https://palm.nio.com/web3_8/profile.json";
 const PARTNER: &str = "nio";
 const APP_NAME_LOGIN: &str = "nio_h5_login";
 const APP_NAME_MYSTERY_BOX: &str = "community-app-h5";
+/// ONVO's daily card is on a page of its own app.
+const APP_NAME_ONVO_CARD: &str = "alps-personalized-marketing-h5";
+const ONVO_CARD_ORIGIN: &str = "https://app.onvo.cn";
 const LOGIN_ORIGIN: &str = "https://www.nio.cn";
 /// Public key embedded in `fm.js`, used only to encrypt the `idf` timestamp.
 const RSA_PUBLIC_KEY_B64: &str = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCuR3+MuPOVYuAKOS6O+J/ds+JAesgyFforFupDiDBBMTItdXyMrG6gUPFxj/pT/9uQSq8Zxl7BrdiKdi0G2ppEn4Nym+VRLTv2+lNa3kvlrj25Lop7wDZkVRecK5oDvdaQHrm4KKiF7jZNbHEreWGsINLpGvzBMRNztRtOJ6+XEQIDAQAB";
@@ -467,7 +470,7 @@ async fn fetch_blackbox_at(
     http: &reqwest::Client,
     profile_url: &str,
     profile: &DeviceProfile,
-    app_name: &str,
+    (app_name, origin): (&str, &str),
     page_url_encoded: &str,
 ) -> Result<String, String> {
     let now_ms = SystemTime::now()
@@ -484,7 +487,7 @@ async fn fetch_blackbox_at(
     let response = http
         .get(url)
         .header("Accept", "*/*")
-        .header("Referer", format!("{LOGIN_ORIGIN}/"))
+        .header("Referer", format!("{origin}/"))
         .timeout(Duration::from_secs(8))
         .send()
         .await
@@ -511,7 +514,7 @@ pub async fn fetch_login_blackbox(
         http,
         PROFILE_URL,
         &profile,
-        APP_NAME_LOGIN,
+        (APP_NAME_LOGIN, LOGIN_ORIGIN),
         crate::device_profile::LOGIN_PAGE_ENCODED,
     )
     .await
@@ -525,14 +528,12 @@ async fn fetch_mystery_box_blackbox_at(
 ) -> Result<String, String> {
     let profile = DeviceProfile::load_or_create(data_dir)?;
     let page_url_encoded = encode_component(page_url);
-    fetch_blackbox_at(
-        http,
-        profile_url,
-        &profile,
-        APP_NAME_MYSTERY_BOX,
-        &page_url_encoded,
-    )
-    .await
+    let app = if page_url.starts_with(ONVO_CARD_ORIGIN) {
+        (APP_NAME_ONVO_CARD, ONVO_CARD_ORIGIN)
+    } else {
+        (APP_NAME_MYSTERY_BOX, LOGIN_ORIGIN)
+    };
+    fetch_blackbox_at(http, profile_url, &profile, app, &page_url_encoded).await
 }
 
 /// Requests a fresh mystery-box (`community-app-h5`) Black-Box without any browser. Used by the
@@ -762,7 +763,7 @@ mod tests {
             &http,
             &format!("http://{addr}/web3_8/profile.json"),
             &profile,
-            APP_NAME_LOGIN,
+            (APP_NAME_LOGIN, LOGIN_ORIGIN),
             crate::device_profile::LOGIN_PAGE_ENCODED,
         )
         .await

@@ -159,7 +159,7 @@
 
 | 方法 | 路径 / 别名 | 查询 / 请求体 | 响应 JSON | 状态码与要点 |
 |---|---|---|---|---|
-| GET | `/api/welfare` | — | `{ ok: true, welfare: WelfareSnapshot \| null }` | 200；读取 `welfare.json` 中 `snapshot`（无文件或格式不符为 `null`）；`X-Account` 指明乐道账号时读 `welfare-onvo.json`，另有 `finished`；字段见 OpenAPI `WelfareSnapshot`。 |
+| GET | `/api/welfare` | — | `{ ok: true, welfare: WelfareSnapshot \| null }` | 200；读取 `welfare.json` 中 `snapshot`（无文件或格式不符为 `null`）；`X-Account` 指明乐道账号时读 `welfare-onvo.json`，另有 `finished` 和 `daily`；字段见 OpenAPI `WelfareSnapshot`。 |
 | POST | `/api/welfare/refresh` | — | `{ ok: true, welfare: WelfareSnapshot }` | 200；调用 `runWelfareOnce()` 并 `notify()`；失败 400 `{ ok: false, error }`（错误文本或 `福利检查失败`）。 |
 | GET | `/api/backup` | — | `{ ok: true, format: "nio-mate-backup", version: 2, exportedAt, files }` | 200；18 个白名单文件（见下）；每个文件存在且 ≤20,000,000 字节才读取并 `JSON.parse`，失败跳过。 |
 | POST | `/api/backup` | body（≤20,000,000 字节）：`{ files: Record<string, unknown> }`（备份包格式） | `{ ok: true, imported: string[] }` | 200；只恢复白名单内、值为对象（`fetch-log.json` 必须是数组）的条目，原子写回对应文件；未识别 / 空值跳过；无任何可恢复项 → 400 `{ ok: false, error: "备份中没有可恢复的数据" }`；`files` 缺失 / 非对象 → 400 `{ ok: false, error: "备份缺少 files" }`；整体非对象 → `备份格式不正确`；JSON / 大小错误 → 400 对应 message；其他方法 405。 |

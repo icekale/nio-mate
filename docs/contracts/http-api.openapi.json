@@ -1954,6 +1954,7 @@
           "boxes": { "type": "array", "items": { "$ref": "#/components/schemas/WelfareBox" } },
           "center": { "$ref": "#/components/schemas/WelfareCenter" },
           "auto": { "$ref": "#/components/schemas/WelfareAutoState" },
+          "daily": { "type": ["object", "null"], "description": "今天的刮卡（每日乐到），只有乐道账号有；left 为还能刮几张", "properties": { "done": { "type": "boolean" }, "streak": { "type": "number" }, "cycle": { "type": "number" }, "left": { "type": "number" } } },
           "finished": { "type": "array", "description": "已结束的任务，只有乐道账号有", "items": { "$ref": "#/components/schemas/WelfareTask" } }
         }
       },
@@ -2180,7 +2181,7 @@
       },
       "VehicleConfig": {
         "type": "object",
-        "required": ["NIO_VEHICLE_API_URL", "NIO_VEHICLE_ACCESS_TOKEN", "NIO_VEHICLE_USER_AGENT", "NIO_VEHICLE_API_METHOD", "NIO_VEHICLE_POLL_DRIVING_SEC", "NIO_VEHICLE_POLL_DAY_SEC", "NIO_VEHICLE_POLL_NIGHT_SEC", "NIO_DRIVE_TRACKING", "NIO_PAUSED_CARS", "NIO_CHECKIN_AUTO", "NIO_CHECKIN_RANDOM", "NIO_RADIO_CHECKIN_AUTO", "NIO_WELFARE_AUTO_COMPENSATE", "NIO_WELFARE_AUTO_CLAIM", "NIO_WELFARE_AUTO_CLAIM_CENTER", "NIO_WELFARE_AUTO_BROWSE", "NIO_GROUP_BOX_AUTO_RECEIVE", "NIO_GROUP_BOX_LINKS", "NIO_LANDING_BOX_AUTO_OPEN", "NIO_ACTIVITY_AUTO_CHECKIN", "NIO_ACTIVITY_IDS", "NIO_MYSTERY_BOX_AUTO_OPEN", "NIO_MYSTERY_BOX_CHANNEL", "NIO_MYSTERY_BOX_BLACKBOX", "NIO_MYSTERY_BOX_APPVER", "NIO_MYSTERY_BOX_DEVICE_ID", "NIO_CHECKIN_API_URL", "NIO_CHECKIN_ACCESS_TOKEN", "NIO_VEHICLE_STATUS_URL", "NIO_JOURNEY_API_URL", "NIO_DAILY_API_URL", "NIO_VEHICLE_EXTRA_TOKEN"],
+        "required": ["NIO_VEHICLE_API_URL", "NIO_VEHICLE_ACCESS_TOKEN", "NIO_VEHICLE_USER_AGENT", "NIO_VEHICLE_API_METHOD", "NIO_VEHICLE_POLL_DRIVING_SEC", "NIO_VEHICLE_POLL_DAY_SEC", "NIO_VEHICLE_POLL_NIGHT_SEC", "NIO_DRIVE_TRACKING", "NIO_PAUSED_CARS", "NIO_CHECKIN_AUTO", "NIO_CHECKIN_RANDOM", "NIO_RADIO_CHECKIN_AUTO", "NIO_WELFARE_AUTO_COMPENSATE", "NIO_WELFARE_AUTO_CLAIM", "NIO_WELFARE_AUTO_CLAIM_CENTER", "NIO_WELFARE_AUTO_BROWSE", "NIO_GROUP_BOX_AUTO_RECEIVE", "NIO_GROUP_BOX_LINKS", "NIO_LANDING_BOX_AUTO_OPEN", "NIO_ACTIVITY_AUTO_CHECKIN", "NIO_ACTIVITY_IDS", "NIO_MYSTERY_BOX_AUTO_OPEN", "NIO_MYSTERY_BOX_CHANNEL", "NIO_MYSTERY_BOX_BLACKBOX", "NIO_MYSTERY_BOX_APPVER", "NIO_MYSTERY_BOX_DEVICE_ID", "NIO_ONVO_DAILY_AUTO", "NIO_ONVO_AUTO_CLAIM", "NIO_CHECKIN_API_URL", "NIO_CHECKIN_ACCESS_TOKEN", "NIO_VEHICLE_STATUS_URL", "NIO_JOURNEY_API_URL", "NIO_DAILY_API_URL", "NIO_VEHICLE_EXTRA_TOKEN"],
         "properties": {
           "NIO_VEHICLE_API_URL": { "type": "string" },
           "NIO_VEHICLE_ACCESS_TOKEN": { "type": "string" },
@@ -2208,6 +2209,8 @@
           "NIO_MYSTERY_BOX_BLACKBOX": { "type": "string" },
           "NIO_MYSTERY_BOX_APPVER": { "type": "string" },
           "NIO_MYSTERY_BOX_DEVICE_ID": { "type": "string" },
+          "NIO_ONVO_DAILY_AUTO": { "type": "string" },
+          "NIO_ONVO_AUTO_CLAIM": { "type": "string" },
           "NIO_CHECKIN_API_URL": { "type": "string" },
           "NIO_CHECKIN_ACCESS_TOKEN": { "type": "string" },
           "NIO_VEHICLE_STATUS_URL": { "type": "string" },

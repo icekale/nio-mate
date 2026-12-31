@@ -116,6 +116,15 @@ export interface WelfareAutoState {
   checkedInActivities: Record<string, string>;
 }
 
+/** 乐道 APP 的「每日乐到」：每天刮一张卡，刮了就算签到 */
+export interface OnvoDaily {
+  done: boolean;
+  /** 这一轮连续了几天，满 cycle 天多一次机会 */
+  streak: number;
+  cycle: number;
+  left: number;
+}
+
 export interface WelfareSnapshot {
   ok: boolean;
   at: number;
@@ -127,6 +136,8 @@ export interface WelfareSnapshot {
   boxes: WelfareBox[];
   center: WelfareCenter;
   auto: WelfareAutoState;
+  /** 今天的刮卡，只有乐道账号有 */
+  daily?: OnvoDaily | null;
   /** 已结束的任务，只有乐道账号有 */
   finished?: WelfareTask[];
 }

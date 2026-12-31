@@ -27,6 +27,9 @@ export type VehicleEnv = {
   NIO_MYSTERY_BOX_BLACKBOX: string;
   NIO_MYSTERY_BOX_APPVER: string;
   NIO_MYSTERY_BOX_DEVICE_ID: string;
+  /** 乐道账号的每日刮卡和领奖 */
+  NIO_ONVO_DAILY_AUTO: string;
+  NIO_ONVO_AUTO_CLAIM: string;
   NIO_CHECKIN_API_URL: string;
   NIO_CHECKIN_ACCESS_TOKEN: string;
   NIO_VEHICLE_STATUS_URL: string;

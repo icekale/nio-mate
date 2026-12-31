@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 /// These sign in, claim and open boxes for one account. An added account starts without them, also
 /// when the first one has them on.
-pub(crate) const ACCOUNT_KEYS: [&str; 16] = [
+pub(crate) const ACCOUNT_KEYS: [&str; 18] = [
     "NIO_CHECKIN_AUTO",
     "NIO_CHECKIN_RANDOM",
     "NIO_RADIO_CHECKIN_AUTO",
@@ -27,6 +27,8 @@ pub(crate) const ACCOUNT_KEYS: [&str; 16] = [
     "NIO_MYSTERY_BOX_CHANNEL",
     "NIO_MYSTERY_BOX_BLACKBOX",
     "NIO_MYSTERY_BOX_DEVICE_ID",
+    "NIO_ONVO_DAILY_AUTO",
+    "NIO_ONVO_AUTO_CLAIM",
 ];
 
 pub(crate) fn is_account_key(key: &str) -> bool {
