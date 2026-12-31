@@ -100,7 +100,7 @@ impl Places {
         &mut self,
         lat: f64,
         lng: f64,
-        address: Option<String>,
+        mut address: Option<String>,
         from: i64,
         to: i64,
     ) -> &mut Place {
@@ -111,7 +111,7 @@ impl Places {
                 fence: fence.map(|fence| fence.id.clone()),
                 place: Place {
                     name: fence.map(|fence| fence.name.clone()),
-                    address: address_at(&self.names, some_lat, some_lng).or(address),
+                    address: address_at(&self.names, some_lat, some_lng).or(address.take()),
                     lat: fence.map_or(lat, |fence| fence.lat),
                     lng: fence.map_or(lng, |fence| fence.lng),
                     visits: 0,
@@ -126,6 +126,8 @@ impl Places {
             self.groups.len() - 1
         });
         let place = &mut self.groups[index].place;
+        // The first time may have been a stop of a joined trip, which has no name.
+        place.address = place.address.take().or(address);
         place.visits += 1;
         place.minutes += (to - from) / 60_000;
         place.last_at = to;

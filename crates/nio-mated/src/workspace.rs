@@ -1947,7 +1947,13 @@ fn handle_data(
     }
 }
 
-async fn handle_geocode(request: &WorkspaceRequest, env_file: &Path) -> Option<WorkspaceResponse> {
+/// The name of a place. Where the car has stood it is kept with its records, so that nobody has to
+/// ask for it again.
+async fn handle_geocode(
+    request: &WorkspaceRequest,
+    env_file: &Path,
+    db_dir: &Path,
+) -> Option<WorkspaceResponse> {
     if request.path != "/api/geocode/reverse" || request.method != "GET" {
         return None;
     }
@@ -1976,16 +1982,43 @@ async fn handle_geocode(request: &WorkspaceRequest, env_file: &Path) -> Option<W
         ));
     }
     let (provider, answer) = look_up_address(env_file, lat, lng).await;
+    if let (Ok(name), Some(scope)) = (&answer, &request.scope) {
+        if let Err(err) = keep_name(scope, db_dir, (lat, lng), name) {
+            eprintln!("[nio-mated] 地名保存失败: {err}");
+        }
+    }
     Some(match answer {
         Ok(address) => json_response(
             200,
             json!({"ok": true, "provider": provider, "address": address}),
+        ),
+        // An answer as well: the next place can be asked for.
+        Err(message @ (GAODE_NO_NAME | OSM_NO_NAME)) => json_response(
+            404,
+            json!({"ok": false, "error": "no_name", "message": message}),
         ),
         Err(message) => json_response(
             502,
             json!({"ok": false, "error": format!("{provider}_geocode_failed"), "message": message}),
         ),
     })
+}
+
+/// Coordinates are GCJ-02. Only for a place where the chosen car has stood.
+fn keep_name(
+    scope: &nio_api::server::WorkspaceScope,
+    db_dir: &Path,
+    (lat, lng): (f64, f64),
+    name: &str,
+) -> nio_store::Result<()> {
+    if let Some(car) = &scope.vehicle_id {
+        let (lat, lng) = nio_fetch::map_coords_from_gcj02(lat, lng);
+        let name = name.to_string();
+        let place = PlaceName { lat, lng, name };
+        let store = Store::open_data_dir(db_dir)?;
+        store.save_visited_name(&scope.profile, car, place, now_ms())?;
+    }
+    Ok(())
 }
 
 /// Coordinates are GCJ-02.
@@ -2372,7 +2405,7 @@ impl WorkspaceHandler for DaemonWorkspace {
         let (account_dir, data_dir) = self.account_and_data_dirs(&request);
         let db_dir = self.data_dir.clone();
         Box::pin(async move {
-            if let Some(response) = handle_geocode(&request, &env_file).await {
+            if let Some(response) = handle_geocode(&request, &env_file, &db_dir).await {
                 return response;
             }
             if let Some(mut response) = handle_data(&account_dir, &data_dir, &request) {
@@ -2487,5 +2520,54 @@ mod place_name_tests {
         });
         assert_eq!(osm_address(&found).unwrap(), "浙江省杭州市示例区示例街道");
         assert_eq!(osm_address(&json!({"error": "Unable to geocode"})), None);
+    }
+
+    #[tokio::test]
+    async fn a_place_without_coordinates_is_not_asked_about() {
+        let dir = std::env::temp_dir().join(format!("nio-geocode-{}", nio_auth::random_uuid()));
+        let ask = |query: &str| WorkspaceRequest {
+            method: "GET".into(),
+            path: "/api/geocode/reverse".into(),
+            query: query.into(),
+            headers: Vec::new(),
+            body: Vec::new(),
+            scope: None,
+        };
+        for query in ["", "lat=31.2", "lat=NaN&lng=121"] {
+            let answer = handle_geocode(&ask(query), &dir.join("config.env"), &dir).await;
+            assert_eq!(answer.unwrap().status, 400, "{query}");
+        }
+        assert!(!dir.exists(), "nothing is written");
+    }
+
+    #[test]
+    fn a_name_that_was_asked_for_stays_with_the_car_that_stood_there() {
+        let dir = std::env::temp_dir().join(format!("nio-keep-name-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        for (ts, state) in [(1, 2), (2, 2), (3, 1)] {
+            let position = json!({
+                "profile": "p", "vehicleId": "a", "ts": 1_790_000_000_000_i64 + ts * 3_600_000,
+                "lat": 36.6, "lng": 117.0, "soc": 60, "mileage": 1000, "vehicleState": state,
+            });
+            let position = serde_json::from_value(position).unwrap();
+            store.record_vehicle_log(&position).unwrap();
+        }
+        let scope = |car: &str| nio_api::server::WorkspaceScope {
+            profile: "p".into(),
+            vehicle_id: Some(car.into()),
+            ..Default::default()
+        };
+        // The page asks with the coordinates of Chinese maps.
+        let here = nio_fetch::map_coords_to_gcj02(36.6, 117.0);
+        keep_name(&scope("a"), &dir, here, "山东省济南市示例区").unwrap();
+        keep_name(&scope("b"), &dir, here, "山东省济南市示例区").unwrap();
+        let elsewhere = (here.0 + 0.1, here.1);
+        keep_name(&scope("a"), &dir, elsewhere, "山东省德州市示例县").unwrap();
+        let places = store.place_history("p", "a", now_ms()).unwrap().places;
+        assert_eq!(places[0].address.as_deref(), Some("山东省济南市示例区"));
+        let kept = |car| store.read_document("p", car, "place_names").unwrap();
+        assert_eq!(kept("a").unwrap().as_array().unwrap().len(), 1);
+        assert_eq!(kept("b"), None);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

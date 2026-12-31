@@ -37,7 +37,7 @@ export interface DriveRecord {
 }
 
 export type DriveLeg = Pick<DriveRecord, "startAt" | "endAt" | "distanceKm" | "durationMin" | "energyKwh" | "startMileage" | "endMileage"
-  | "startLat" | "startLng" | "endLat" | "endLng">;
+  | "startLat" | "startLng" | "endLat" | "endLng" | "startPlace" | "endPlace" | "startAddress" | "endAddress">;
 
 export interface EnergySessionRecord {
   id: string;
@@ -138,11 +138,10 @@ export async function fetchRecentDrives(limit: number): Promise<DriveRecord[]> {
   return apiList<DriveRecord>(`/api/drives?limit=${limit}`, "drives").catch(() => []);
 }
 
-/** 合并过的行程换成其中的每一段，从新到旧。蔚来只给整条的起终点地名和电量，中途的不知道 */
+/** 合并过的行程换成其中的每一段，从新到旧。蔚来只给整条的电量，中途的不知道；中途的地名要在「地点与足迹」查过才有 */
 export function legsOf(drives: DriveRecord[]): DriveRecord[] {
   return drives.flatMap(({ legs, ...drive }) => !legs?.length ? [drive] : legs.map((leg, i) => ({
-    ...drive, ...leg, id: `${drive.id}:${i}`, tripId: drive.id,
-    ...(i > 0 && { startPlace: null, startAddress: null }), ...(i < legs.length - 1 && { endPlace: null, endAddress: null }),
+    ...drive, startPlace: null, startAddress: null, endPlace: null, endAddress: null, ...leg, id: `${drive.id}:${i}`, tripId: drive.id,
     startSoc: null, endSoc: null, maxSpeedKmh: null,
   }))).sort((a, b) => b.startAt - a.startAt);
 }

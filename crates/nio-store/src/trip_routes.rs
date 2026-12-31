@@ -7,6 +7,7 @@ use nio_core::{match_geofence, DriveRecord, GeofenceRecord, DAY_MS};
 use rusqlite::{params, types::ValueRef, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use crate::place_names::address_at;
 use crate::trip_energy::{Climb, EarlierDrive, ListedTrip, MIN_KM};
 use crate::{DrivePositionSample, Result, Store};
 
@@ -488,6 +489,7 @@ impl Store {
     ) -> Result<Vec<EarlierDrive>> {
         let fences = self.list_geofences(profile, vehicle_id)?;
         let rules = self.drive_rules(profile, vehicle_id)?;
+        let names = self.place_names(profile, vehicle_id)?;
         let mut drives = self.earlier_drives(profile, vehicle_id)?;
         for drive in drives.iter_mut().filter(|drive| drive.end_lat.is_some()) {
             let start = match_geofence(&fences, drive.start_lat, drive.start_lng);
@@ -501,6 +503,24 @@ impl Store {
             drive.end_place = end.map(|fence| fence.name.clone());
             drive.category = rule.map(|rule| rule.category.clone());
             drive.category_source = rule.map(|_| "rule");
+            let fence =
+                |lat, lng| Some(match_geofence(&fences, Some(lat), Some(lng))?.name.clone());
+            let name = |lat, lng| address_at(&names, Some(lat), Some(lng));
+            for leg in &mut drive.legs {
+                leg.start_place = fence(leg.start_lat, leg.start_lng);
+                leg.end_place = fence(leg.end_lat, leg.end_lng);
+                leg.start_address = name(leg.start_lat, leg.start_lng);
+                leg.end_address = name(leg.end_lat, leg.end_lng);
+            }
+            // At both ends NIO's name says more, unless this app recorded the leg there itself.
+            if let Some(first) = drive.legs.first_mut() {
+                let known = drive.start_address.take().or(first.start_address.take());
+                (drive.start_address, first.start_address) = (known.clone(), known);
+            }
+            if let Some(last) = drive.legs.last_mut() {
+                let known = drive.end_address.take().or(last.end_address.take());
+                (drive.end_address, last.end_address) = (known.clone(), known);
+            }
         }
         Ok(drives)
     }

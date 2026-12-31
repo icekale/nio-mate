@@ -167,6 +167,8 @@ function Explorer({ history, found, stamp }: { history: PlaceHistory; found: Rec
 export function PlacesPage({ stamp }: { stamp: unknown }) {
   const { data, error } = useLoaded(load, stamp);
   const [found, setFound] = useState<Record<number, string>>({});
+  /** 这次打开页面后查过的；地图上没有地名的也算，不再重复查 */
+  const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const [searching, setSearching] = useState(false);
   const [problem, setProblem] = useState("");
   const places = data?.history.places;
@@ -184,7 +186,8 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
   if (error) return <p className="problem" role="alert">{error}</p>;
   if (!data || !places) return <p className="muted" role="status">正在读取…</p>;
   const { history } = data;
-  const unnamed = places.map((place, i) => ({ place, i })).filter(({ place, i }) => !place.name && !found[i]);
+  // 以前查到的只存在这个浏览器里，再查一次就和记录存在一起，年度回顾和旅途也能用
+  const unnamed = places.map((place, i) => ({ place, i })).filter(({ place }) => !place.name && !place.address && !asked.has(placeKey(place)));
   const waiting = history.unmapped ?? 0;
   const search = async () => {
     setSearching(true);
@@ -193,7 +196,8 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
       for (const { place, i } of unnamed.slice(0, 30)) {
         const point = gcj(place);
         const label = await lookUpAddress(point.lat, point.lng);
-        setFound(prev => ({ ...prev, [i]: label }));
+        if (label) setFound(prev => ({ ...prev, [i]: label }));
+        setAsked(prev => new Set(prev).add(placeKey(place)));
         // 高德限制每秒的查询次数；OpenStreetMap 由后台控制为每秒一次
         await new Promise(resolve => setTimeout(resolve, 400));
       }
@@ -211,7 +215,7 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
         : <><ParkingSpotCard stamp={stamp} /><p className="empty-state">记录到停车后，常去地点会显示在这里。</p></>}
       {waiting > 0 && <p className="stat-note" role="status">正在从蔚来读取以前的路线，还有 {waiting.toLocaleString("zh-CN")} 段行程，地点会继续增加。</p>}
       {unnamed.length > 0 && <p className="stat-note"><button type="button" className="timeline-preset" disabled={searching} onClick={() => void search()}>
-        {searching ? "正在查询…" : `查询 ${Math.min(30, unnamed.length)} 个地点的地名`}</button> 会把这些坐标发送给 OpenStreetMap；填写了高德 Key 时发送给高德。</p>}
+        {searching ? "正在查询…" : `查询 ${Math.min(30, unnamed.length)} 个地点的地名`}</button> 会把这些坐标发送给 OpenStreetMap；填写了高德 Key 时发送给高德。在蔚来 APP 里合并过的行程，中途停留的地点要查过才知道是哪个城市。</p>}
       {problem && <p className="problem" role="alert">{problem}</p>}
       {Object.keys(found).length > 0 && <p className="stat-note">地名数据：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap 贡献者</a>，或高德地图</p>}
     </section>

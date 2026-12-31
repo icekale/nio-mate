@@ -4,6 +4,7 @@ use nio_core::parking::build_stays;
 use nio_core::{haversine_meters, is_valid_gps, match_geofence, DAY_MS};
 use serde::{Deserialize, Serialize};
 
+use crate::places::Place;
 use crate::{Result, Store};
 
 const DOCUMENT: &str = "place_names";
@@ -78,11 +79,35 @@ impl Store {
         now: i64,
     ) -> Result<()> {
         let mut names = self.place_names(profile, vehicle_id)?;
-        if nearest(&names, Some(place.lat), Some(place.lng)).is_some() {
-            return Ok(());
+        match nearest(&names, Some(place.lat), Some(place.lng)).cloned() {
+            // Nobody knew a name for this spot before.
+            Some(known) if known.name.is_empty() && !place.name.is_empty() => {
+                names.retain(|name| *name != known);
+            }
+            Some(_) => return Ok(()),
+            None => {}
         }
         names.push(place);
         let value = serde_json::to_value(&names).unwrap_or_default();
         self.write_document(profile, vehicle_id, DOCUMENT, Some(&value), now)
+    }
+
+    /// Keeps a name the owner asked for, if this car has stood there: `false` when it has not.
+    pub fn save_visited_name(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        place: PlaceName,
+        now: i64,
+    ) -> Result<bool> {
+        let places = self.place_history(profile, vehicle_id, now)?.places;
+        let here = |known: &Place| {
+            haversine_meters(known.lat, known.lng, place.lat, place.lng) <= SAME_PLACE_METERS
+        };
+        let visited = places.iter().any(here);
+        if visited {
+            self.save_place_name(profile, vehicle_id, place, now)?;
+        }
+        Ok(visited)
     }
 }

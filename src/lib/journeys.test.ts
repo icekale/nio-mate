@@ -85,7 +85,7 @@ test("蔚来 APP 里合并过的行程按每一段算纪录、徽章和旅途", 
     const { startAt, endAt, durationMin, distanceKm, endLng } = drive(hour, endLat, km);
     return { startAt, endAt, durationMin, distanceKm, endLat, endLng, energyKwh: km * 0.05, startMileage: from, endMileage: from + km, startLat: 31, startLng: 121 };
   };
-  const legs = [leg(4 * 24 + 9, 33, 220, 9_700), leg(5 * 24 + 10, 33.2, 40, 9_920), leg(6 * 24 + 15, 31, 230, 9_960)];
+  const legs = [{ ...leg(4 * 24 + 9, 33, 220, 9_700), startAddress: HOME }, leg(5 * 24 + 10, 33.2, 40, 9_920), { ...leg(6 * 24 + 15, 31, 230, 9_960), endAddress: HOME }];
   const whole = drive(4 * 24 + 9, 31, 490, {
     id: "nio-1", fromNio: true, legs, endAt: legs[2].endAt, startAddress: HOME, endAddress: HOME, startSoc: 90, endSoc: 50, energyKwh: 24.5, startMileage: 9_700, endMileage: 10_190,
   });
@@ -99,6 +99,12 @@ test("蔚来 APP 里合并过的行程按每一段算纪录、徽章和旅途", 
   const earned = new Map(badges({ drives, bills: [], days: [] }).map(row => [row.name, row.day]));
   assert.deepEqual([earned.get("日行五百"), earned.get("黄金右脚"), earned.get("说走就走")], [null, null, "2026-03-05"]);
   assert.deepEqual(findJourneys(drives, []).map(row => [row.from, row.to]), [["2026-03-05", "2026-03-07"]]);
+  // 中途的地名查过以后，旅途和年度回顾都能用
+  const hotel = "浙江省宁波市某区某酒店";
+  const looked = legsOf([...month.filter((_, i) => i < 6 || i > 8),
+    { ...whole, legs: [{ ...legs[0], startAddress: HOME, endAddress: hotel }, { ...legs[1], endAddress: hotel }, { ...legs[2], endAddress: HOME }] }]);
+  assert.equal(findJourneys(looked, [])[0].name, "宁波");
+  assert.deepEqual(citiesOnTheWay(journeyDays({ from: "2026-03-05", to: "2026-03-07" }, looked, [])), ["宁波"]);
 });
 
 test("mileage passed before the app was installed gets the day of NIO's trip", () => {
