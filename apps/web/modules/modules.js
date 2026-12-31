@@ -47,10 +47,11 @@ const energyUi = {
   limit: 100,
   offset: 0,
   selectedId: null,
+  scrolled: 0,
 };
-/** 行程列表没有筛选时的样子；`pages` 为已经列出几页 */
+/** 行程列表没有筛选时的样子；`pages` 为已经列出几页，`scrolled` 为列表滚到哪里 */
 function noDriveFilters() {
-  return { category: 'all', from: '', to: '', text: '', km: ['', ''], speed: ['', ''], per100: ['', ''], pages: 1 };
+  return { category: 'all', from: '', to: '', text: '', km: ['', ''], speed: ['', ''], per100: ['', ''], pages: 1, scrolled: 0 };
 }
 /** `chosen` 为批量选择时勾选的行程 id，没有在批量选择时为 null */
 /** `mapBy` 是路线按什么上色，换一次行程时保留 */
@@ -261,6 +262,20 @@ function svgEl(tag, attrs = {}, ...children) {
   }
   appendChildren(node, children);
   return node;
+}
+
+/** 记下列表滚到哪里，重新读取后放回去。清空和移走时浏览器也会报告滚动，不算 */
+function keepScroll(listEl, ui) {
+  listEl.addEventListener('scroll', () => { if (listEl.isConnected && listEl.firstChild) ui.scrolled = listEl.scrollTop; }, { passive: true });
+}
+
+/** 详情在列表下方，或者它的开头已经滚出屏幕时，点选后滚到开头。读取中内容很短，先撑满一屏才滚得到 */
+function revealDetail(detailEl, ready) {
+  if (!window.matchMedia('(max-width: 860px)').matches && detailEl.getBoundingClientRect().top >= 0) return;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  detailEl.style.minHeight = '100dvh';
+  detailEl.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+  void ready.finally(() => { detailEl.style.minHeight = ''; });
 }
 
 function clearNode(node) {
@@ -848,6 +863,8 @@ async function renderEnergyPage(ctx, info, reset) {
 
   let unfilteredSummary = null;
   let detailSeq = 0;
+  let detailReady;
+  keepScroll(listEl, energyUi);
   let loadingSeq = 0;
 
   function setFilterBusy(busy) {
@@ -925,11 +942,7 @@ async function renderEnergyPage(ctx, info, reset) {
       for (const row of listEl.querySelectorAll('.session-row')) {
         row.setAttribute('aria-pressed', String(row.dataset.id === session.id));
       }
-      void loadDetail(session.id);
-      if (window.matchMedia('(max-width: 860px)').matches) {
-        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        detailEl.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
-      }
+      revealDetail(detailEl, loadDetail(session.id));
     });
     return button;
   }
@@ -949,12 +962,13 @@ async function renderEnergyPage(ctx, info, reset) {
       return;
     }
     for (const session of sessions) listEl.append(renderSessionRow(session));
+    listEl.scrollTop = energyUi.scrolled;
     const id = selectedSessionId(sessions, keepSelection);
     energyUi.selectedId = id;
     for (const row of listEl.querySelectorAll('.session-row')) {
       row.setAttribute('aria-pressed', String(row.dataset.id === id));
     }
-    if (id) void loadDetail(id);
+    if (id) detailReady = loadDetail(id);
   }
 
   function renderMonthly(summary) {
@@ -1318,6 +1332,7 @@ async function renderEnergyPage(ctx, info, reset) {
 
   async function loadFiltered({ keepSelection }) {
     const request = ++loadingSeq;
+    if (!keepSelection) energyUi.scrolled = 0;
     const parsed = parseEnergyFilters();
     if (parsed.error) {
       setPageAlert(alertEl, parsed.error);
@@ -1410,6 +1425,7 @@ async function renderEnergyPage(ctx, info, reset) {
   }
 
   await loadAll({ keepSelection: !reset });
+  await detailReady;
 }
 
 /* ---------- Drives page ---------- */
@@ -1597,12 +1613,6 @@ async function renderDrivesPage(ctx, reset) {
     refilter();
     textInput.focus();
   } } });
-  const moreBtn = make('button', { type: 'button', class: 'btn list-more', on: { click: () => {
-    const before = listEl.childElementCount;
-    drivesUi.pages += 1;
-    showRows();
-    listEl.children[before]?.focus();
-  } } });
   const exportBtn = make('button', { type: 'button', class: 'btn', text: '导出 CSV', on: { click: () => downloadDrives(filteredDrives()) } });
   const chooseBtn = make('button', { type: 'button', class: 'btn', on: { click: () => { drivesUi.chosen = drivesUi.chosen ? null : new Set(); renderList(); } } });
   const batchCount = make('strong', { role: 'status' });
@@ -1681,7 +1691,7 @@ async function renderDrivesPage(ctx, reset) {
       && (!drivesUi.from || day(drive.startAt) >= drivesUi.from) && (!drivesUi.to || day(drive.startAt) <= drivesUi.to) && matchesDrive(drive, drivesUi));
   }
   function refilter() {
-    drivesUi.pages = 1;
+    Object.assign(drivesUi, { pages: 1, scrolled: 0 });
     renderList();
   }
   for (const [input, key] of [[categorySelect, 'category'], [fromInput, 'from'], [toInput, 'to']]) {
@@ -1718,13 +1728,20 @@ async function renderDrivesPage(ctx, reset) {
           chooseBtn),
         batchBar,
         listStatus,
-        listEl,
-        moreBtn),
+        listEl),
       detailEl));
   ctx.container.append(page);
 
   let detailSeq = 0;
+  let detailReady;
   let listed = [];
+  keepScroll(listEl, drivesUi);
+  // 离底部不到一屏时接着列
+  listEl.addEventListener('scroll', () => {
+    if (listEl.childElementCount >= listed.length || listEl.scrollTop + 2 * listEl.clientHeight < listEl.scrollHeight) return;
+    drivesUi.pages += 1;
+    showRows();
+  }, { passive: true });
 
   function renderRow(drive) {
     const { chosen } = drivesUi;
@@ -1758,11 +1775,7 @@ async function renderDrivesPage(ctx, reset) {
       for (const row of listEl.querySelectorAll('.drive-row')) {
         row.setAttribute('aria-pressed', String(row.dataset.id === drive.id));
       }
-      void loadDriveDetail(drive);
-      if (window.matchMedia('(max-width: 860px)').matches) {
-        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        detailEl.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
-      }
+      revealDetail(detailEl, loadDriveDetail(drive));
     });
     return button;
   }
@@ -2027,7 +2040,7 @@ async function renderDrivesPage(ctx, reset) {
       responsiveTable([{ label: '出发' }, { label: '时长', align: 'right' }, { label: '百公里电耗', align: 'right' }, { label: '车外', align: 'right' }],
         rows.map(item => [
           { index: 0, content: item === drive ? make('strong', { text: formatDateTime(item.startAt) + '（这次）' })
-            : make('button', { type: 'button', class: 'link-button', text: formatDateTime(item.startAt), on: { click: () => { drivesUi.selectedId = item.id; renderList(); } } }) },
+            : make('button', { type: 'button', class: 'link-button', text: formatDateTime(item.startAt), on: { click: () => { drivesUi.selectedId = item.id; renderList(); revealDetail(detailEl, detailReady); } } }) },
           { index: 1, content: formatDurationMin(item.durationMin) },
           { index: 2, content: used(item) === null ? '—' : make('span', {}, formatNumber(used(item), 1) + ' kWh', used(item) === best ? badge('最省', 'ongoing') : null) },
           { index: 3, content: finiteNumber(item.outsideTempAvg) === null ? '—' : formatNumber(item.outsideTempAvg, 1) + ' °C' },
@@ -2149,8 +2162,7 @@ async function renderDrivesPage(ctx, reset) {
     updateBatch();
     clearNode(listEl);
     listed = shown;
-    moreBtn.hidden = true;
-    clearBtn.hidden = Object.entries(noDriveFilters()).every(([key, none]) => key === 'pages' || String(drivesUi[key]) === String(none));
+    clearBtn.hidden = Object.entries(noDriveFilters()).every(([key, none]) => key === 'pages' || key === 'scrolled' || String(drivesUi[key]) === String(none));
     if (!drives.length && !earlier.length) {
       listStatus.textContent = '暂无行程';
       listEl.append(emptyCard('还没有行程记录', '车辆行驶并产生足够采样后，行程会显示在这里。'));
@@ -2175,18 +2187,17 @@ async function renderDrivesPage(ctx, reset) {
       drivesUi.selectedId = selected.id;
     }
     showRows();
-    void loadDriveDetail(selected);
+    listEl.scrollTop = drivesUi.scrolled;
+    detailReady = loadDriveDetail(selected);
   }
 
   /** 接在已经列出的后面，一次多列一页 */
   function showRows() {
     listEl.append(...listed.slice(listEl.childElementCount, drivesUi.pages * DRIVES_SHOWN).map(renderRow));
-    const left = listed.length - listEl.childElementCount;
-    moreBtn.hidden = left <= 0;
-    moreBtn.textContent = '再显示 ' + Math.min(left, DRIVES_SHOWN) + ' 条（还有 ' + left + ' 条）';
   }
 
   await loadDrives();
+  await detailReady;
 }
 
 /* ---------- States page ---------- */
@@ -3333,17 +3344,21 @@ function renderCurrent(info, { reset, notifyAccount = false, scrollToTop = false
     source: info.source,
   };
   if (info.route === 'account' && notifyAccount) notifyParent('account');
+  // 重新读取时先撑住原来的高度，内容清空后页面不会跳回顶部
+  root.style.minHeight = scrollToTop ? '' : root.offsetHeight + 'px';
   root.replaceChildren();
   if (scrollToTop) window.scrollTo(0, 0);
+  const release = () => { if (ctx.alive()) root.style.minHeight = ''; };
   let result;
   try {
     result = dispatchPage(info, ctx, reset);
   } catch (error) {
     renderCrash(ctx, error);
-    return;
   }
   if (result && typeof result.catch === 'function') {
-    result.catch(error => renderCrash(ctx, error));
+    result.catch(error => renderCrash(ctx, error)).finally(release);
+  } else {
+    release();
   }
 }
 
