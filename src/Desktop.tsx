@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CarPicture } from "./components/CarPicture";
+import { CompanionList } from "./components/CompanionList";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ImportCard } from "./components/ImportCard";
 import type { AccountStatus, NioCar } from "./lib/nio-account";
@@ -14,6 +15,7 @@ import { ModulePage } from "./components/ModulePage";
 import { ServerConnection } from "./components/ServerConnection";
 import { refreshActions, refreshTarget, Workspace } from "./Workspace";
 import { chargeEnd, socText } from "../apps/web/modules/core.js";
+import { shownCompanions } from "../apps/web/garage.js";
 import { keepLevel, lookBack, may, reaches } from "../apps/web/access.js";
 import { taskAccounts } from "../apps/web/accounts.js";
 import { brandOf, labelOf, modulePages, navGroupsFor, pageAllowed, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
@@ -237,6 +239,7 @@ export default function Desktop() {
   const rewards = account?.nio ?? brand === "nio";
   const companions = nameVehicles((account?.companions ?? []).filter(car => !car.hidden));
   const companion = companions.find(car => car.key === companionKey);
+  const listed = shownCompanions(account?.cars ?? [], companions, companionKey);
   const seen = companion ? { companion: true } : { rewards, tasks: rewards || taskAccounts(account?.accounts ?? []).length > 0, level, guarded: account?.access?.protected ?? false, desktop: true };
   const groups = navGroupsFor(seen);
   const group = groups.find(item => item.pages.includes(page)) ?? groups[0];
@@ -268,8 +271,8 @@ export default function Desktop() {
           <span>{car.name}{account.cars.filter(other => other.name === car.name).length > 1 ? " · " + (index + 1) : ""}{car.paused && <small>{car.expired ? "已停止更新" : "已暂停"}</small>}</span>
           {!companion && car.id === shownCarId && <SymbolIcon name="check" />}
         </button>)}
-        {companions.length > 0 && <h2 className="companions">老伙伴</h2>}
-        {companions.map(car => <button key={car.key} className="side-item car-choice" disabled={busy} title={car.name} aria-pressed={car === companion}
+        {listed.length > 0 && <h2 className="companions">老伙伴</h2>}
+        {listed.map(car => <button key={car.key} className="side-item car-choice" disabled={busy} title={car.name} aria-pressed={car === companion}
           onClick={() => { setError(""); look(car); }}>
           <CarPicture car={{ name: car.name, model: car.model ?? undefined, image: car.image ?? undefined }} small decorative fallback={<SymbolIcon name="details" />} />
           <span>{car.name}</span>
@@ -303,6 +306,7 @@ export default function Desktop() {
           : visitor && visiblePage === "account" ? <p className="muted module-note">{`你以「${account.access?.name}」的身份连接服务器。看哪些车、能做什么由管理员设置。`}</p>
           : <Workspace section={visiblePage} revision={revision} syncPanel={showLog ? "log" : null}
               navigate={(next, panel) => { setShowLog(panel === "log"); setPage(next); }} />)}
+          {page === "account" && !companion && <CompanionList cars={(account?.companions ?? []).filter(car => !car.hidden)} onLook={car => { setError(""); look(car); setPage("companion"); }} />}
           {/* 服务器连不上时读不到账号，这时也要能断开 */}
           {(page === "account" || !account) && <ServerConnection />}</ErrorBoundary>
       </div>

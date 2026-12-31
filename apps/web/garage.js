@@ -53,42 +53,67 @@ export function carLabel(car, cars) {
   return duplicates.length > 1 ? title + ' · ' + (duplicates.indexOf(car) + 1) : title;
 }
 
-/** 老伙伴在切换栏里的名字。自己起的名字里有车型时，按那个车型配图 */
+/** 老伙伴的名字，没起名的就叫老伙伴 */
 export function companionLabel(car, cars) {
-  if (!car.name && !car.model) return '未命名';
-  return carLabel(car, cars.filter(item => item.name || item.model));
+  const named = cars.map(item => ({ ...item, name: item.name || '老伙伴' }));
+  return carLabel(named[cars.indexOf(car)], named);
 }
+/* 自己起的名字里有车型时，按那个车型配图 */
 const modelIn = name => name?.toUpperCase().match(/E[SCT]\dT?|L[689]0/)?.[0];
+const drawCompanion = car => drawCar({ ...car, model: car.model ?? modelIn(car.name) }, true, broken => broken.remove());
+
+/** 切换栏里的老伙伴：平时不列，正在看的那位才出现，方便切回来；账号下没有车了就都列出来 */
+export const shownCompanions = (cars, companions, key) => (cars.length ? companions.filter(car => car.key === key) : companions);
 
 function renderVehicles(cars, companions, shown) {
   const list = get('vehicles');
-  const signature = JSON.stringify([...cars, null, ...companions].map(car => car && [car.key, car.name, car.model, car.image, car.paused, car.expired]));
+  const former = shownCompanions(cars, companions, shown);
+  const signature = JSON.stringify([...cars, null, ...former].map(car => car && [car.key, car.name, car.model, car.image, car.paused, car.expired]));
   if (lastList !== signature) {
     lastList = signature;
     list.replaceChildren();
-    for (const car of [...cars, ...companions]) {
-      const former = companions.includes(car);
-      if (former && car === companions[0]) {
-        const heading = document.createElement('small');
-        heading.textContent = '老伙伴';
-        list.append(heading);
-      }
+    for (const car of [...cars, ...former]) {
+      const old = former.includes(car);
       const button = document.createElement('button');
       button.dataset.key = car.key;
-      const image = drawCar(former ? { ...car, model: car.model ?? modelIn(car.name) } : car, true, broken => broken.remove());
+      if (old) button.className = 'former';
+      const image = old ? drawCompanion(car) : drawCar(car, true, broken => broken.remove());
       if (image) {
         image.alt = '';
         button.append(image);
       }
       const label = document.createElement('span');
-      label.textContent = former ? companionLabel(car, companions) : carLabel(car, cars);
+      label.textContent = old ? companionLabel(car, companions) : carLabel(car, cars);
       if (car.paused) label.textContent += car.expired ? ' · 已停止更新' : ' · 已暂停';
-      button.title = former ? '老伙伴' + (car.name ? '：' + car.name : '') : car.name;
+      button.title = old ? '老伙伴' + (car.name ? '：' + car.name : '') : car.name;
       button.append(label);
       list.append(button);
     }
   }
   markVehicle(shown);
+}
+
+const month = at => new Date(at + 288e5).toISOString().slice(0, 7).replace('-', '/');
+let lastFormer = '';
+/** 「我的账号」里的老伙伴，点一位就去看它的记录 */
+export function renderCompanions(companions) {
+  const signature = JSON.stringify(companions.map(car => [car.key, car.name, car.model, car.image, car.firstAt, car.lastAt]));
+  if (lastFormer === signature) return;
+  lastFormer = signature;
+  get('companions').hidden = !companions.length;
+  get('companion-list').replaceChildren(...companions.map(car => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.key = car.key;
+    const image = drawCompanion(car);
+    if (image) image.alt = '';
+    const label = document.createElement('span');
+    label.textContent = car.name ? companionLabel(car, companions) : '还没起名字';
+    const time = document.createElement('small');
+    time.textContent = month(car.firstAt) + ' – ' + month(car.lastAt);
+    button.append(...[image, label, time].filter(Boolean));
+    return button;
+  }));
 }
 
 export function rows(id, entries) {
@@ -219,7 +244,7 @@ export function renderGarage(session, busy, time, wantedCar, companion) {
     lastReading = undefined;
     get('sample').textContent = '';
     const former = !car && session.companions?.some(item => !item.hidden);
-    const missing = former ? '账号下现在没有车，以前的记录在上面的「老伙伴」里。' : check?.status === 'no-cars' ? '当前账号下没有可用车辆。' : car?.expired ? '还没有保存过这辆车的车况。' : '暂时无法读取车况，请刷新或切换车辆。';
+    const missing = former ? '账号下现在没有车，点上面的车名看以前的记录。' : check?.status === 'no-cars' ? '当前账号下没有可用车辆。' : car?.expired ? '还没有保存过这辆车的车况。' : '暂时无法读取车况，请刷新或切换车辆。';
     get('empty').textContent = busy ? '正在读取车辆…' : missing;
     return;
   }

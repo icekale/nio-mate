@@ -38,6 +38,11 @@ html.desktop {
 .side-item[aria-current] { color: #fff; background: var(--selection); font-weight: 500; }
 .side-item[aria-current] .symbol { color: inherit; }
 .sidebar h2.companions { margin-top: 14px; }
+.companion-list { display: grid; gap: 6px; max-width: 660px; margin: 20px auto 0; padding: 20px 24px; border: 1px solid var(--stroke); border-radius: var(--radius-card); background: var(--card); font-size: 13px; }
+.companion-list h3, .companion-list p { margin: 0; }
+.companion-list button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; border: 1px solid var(--stroke); border-radius: var(--radius-control); background: transparent; color: inherit; font: inherit; text-align: left; }
+.companion-list img { width: 48px; height: 22px; object-fit: contain; }
+.companion-list small { margin-left: auto; color: var(--muted); }
 .car-choice { min-height: 44px; padding-block: 5px; }
 .car-choice img { width: 65px; height: 29px; object-fit: contain; }
 .car-choice span, .mac-toolbar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

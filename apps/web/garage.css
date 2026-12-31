@@ -16,10 +16,8 @@
 #dashboard #vehicles button[aria-pressed=false] { color: var(--ink-muted); }
 #dashboard #vehicles button[aria-pressed=true] { background-color: var(--surface); box-shadow: 0 1px 3px rgb(5 11 39 / 14%); font-weight: 600; }
 #vehicles button:focus-visible { outline-offset: -2px; }
-/* 老伙伴排在现在的车后面 */
-#vehicles small { flex: none; align-self: center; margin-left: 6px; padding: 0 4px 0 11px; border-left: 1px solid var(--divider); color: var(--ink-muted); font-size: var(--label-size); white-space: nowrap; }
-#vehicles:has(button:only-child) { display: none; }
-#vehicles:has(button:only-child) + #open-account { margin-left: auto; }
+#vehicles:has(button:only-child:not(.former)) { display: none; }
+#vehicles:has(button:only-child:not(.former)) + #open-account { margin-left: auto; }
 #vehicles img { width: 52px; height: 24px; object-fit: contain; }
 #vehicles span { max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stage { display: grid; grid-template-columns: minmax(310px, 32%) minmax(0, 1fr); align-items: center; min-height: 325px; padding-block: var(--gap-2xl) var(--gap-l); }
@@ -99,6 +97,14 @@
 #accounts button { font-size: var(--caption-size); }
 #accounts button:disabled { background: none; }
 #accounts [data-do=logout] { margin-left: auto; color: var(--error); }
+#companions { margin-top: var(--gap-xl); }
+#companions h3 { margin: 0; font-size: var(--card-title-size); font-weight: 600; }
+#account #companions p { margin-top: 2px; font-size: var(--label-size); }
+#companion-list { display: grid; gap: 6px; margin-top: var(--gap-s); }
+#dashboard #companion-list button { justify-content: flex-start; min-height: 48px; padding: 0 var(--gap-m); border: 1px solid var(--divider); border-radius: var(--corner); font-size: var(--caption-size); }
+#companion-list img { width: 52px; height: 24px; object-fit: contain; }
+#companion-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#companion-list small { flex: none; margin-left: auto; color: var(--secondary); font-size: var(--label-size); font-weight: 400; }
 @media (max-width: 1100px) {
   #dashboard { --title-size: 2rem; --metric-size: 2.625rem; }
   .topbar { gap: var(--gap-m); }
@@ -117,7 +123,7 @@
   .topbar { flex-wrap: wrap; gap: 0 var(--gap-s); padding-top: var(--gap-xs); }
   #dashboard .logo { width: 26px; }
   #vehicles { margin-left: 0; flex: 1; justify-content: safe center; background: none; padding: 0; }
-  #dashboard #vehicles:has(button:only-child) + #open-account { margin-left: auto; }
+  #dashboard #vehicles:has(button:only-child:not(.former)) + #open-account { margin-left: auto; }
   .stage { display: flex; flex-direction: column; min-height: 260px; padding: var(--gap-xl) 0 var(--gap-m); }
   .hero-copy { display: contents; }
   .hero-copy h1 { text-align: center; margin: 0; }

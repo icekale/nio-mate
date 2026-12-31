@@ -3,7 +3,7 @@ import { fetchCompanions, saveCompanion } from "../lib/companions";
 import { nameVehicles } from "../lib/statistics";
 import { useLoaded } from "./SimpleCharts";
 
-/** 隐藏了的老伙伴，可以重新列在车辆切换栏里。没有时不显示 */
+/** 隐藏了的老伙伴，可以重新列在「我的账号」里。没有时不显示 */
 export function HiddenCompanions() {
   const [saved, setSaved] = useState(0);
   const { data } = useLoaded(fetchCompanions, saved);

@@ -110,7 +110,7 @@ export function StorageFilesPanel({
     setBackupMsg(null);
     try {
       const { imported, companion } = await restoreBackup(file);
-      setBackupMsg(companion ? "已恢复。这辆车不在账号里，在车辆列表的「老伙伴」里查看" : `已恢复数据库和 ${imported.length} 个数据文件，刷新页面后生效`);
+      setBackupMsg(companion ? "已恢复。这辆车不在账号里，在「我的账号」的「老伙伴」里查看" : `已恢复数据库和 ${imported.length} 个数据文件，刷新页面后生效`);
       onReload();
     } catch (err) {
       setBackupMsg(err instanceof Error ? err.message : "恢复失败");
