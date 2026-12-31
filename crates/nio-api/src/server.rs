@@ -1,4 +1,4 @@
-use crate::access::{level_for, may_hear, needs_trim, trim, Caller};
+use crate::access::{level_for, may_hear, needs_trim, of_companion, trim, Caller};
 use crate::delivery::{named_by_content, Browser, ASK_FIRST, KEEP};
 use crate::guards::{
     auth_cookie_header, cookie_header_value, local_request_for_port, login_client, login_csp,
@@ -11,8 +11,13 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
-use nio_auth::{dash_auth_set_cookie, dash_auth_token, password_key, Level, Rights, Visitors};
+use nio_auth::{
+    dash_auth_set_cookie, dash_auth_token, password_key, vehicle_key, Level, NioCar, Rights,
+    SavedLogin, Visitors,
+};
+use nio_store::companions::{Companion, NAMELESS};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -54,6 +59,8 @@ pub struct WorkspaceScope {
     pub nio_accounts: Vec<(String, String, String)>,
     /// For a visitor: only the cars listed here may be shown, whatever else has records.
     pub limited: bool,
+    /// The car has left the account: the time of its last record, where everything about it ends.
+    pub until: Option<i64>,
 }
 
 impl WorkspaceScope {
@@ -114,6 +121,11 @@ pub trait WorkspaceHandler: Send + Sync {
     /// settings all accounts share.
     fn is_paused(&self, _settings: &str, _vehicle_id: &str) -> bool {
         false
+    }
+
+    /// The cars with records that have left these accounts; `current` are the ones they list.
+    fn companions(&self, _profiles: &[String], _current: &BTreeSet<String>) -> Vec<Companion> {
+        Vec::new()
     }
 
     fn serve(
@@ -607,6 +619,7 @@ async fn handle_visitors(
             return failed(&message);
         }
     }
+    let companions = companions_for(state, &Caller::default());
     let core = state.core.lock().unwrap();
     let visitor = |visitor: &nio_auth::Visitor| {
         let mut shown = json!(visitor.rights);
@@ -614,7 +627,14 @@ async fn handle_visitors(
         shown
     };
     let visitors: Vec<_> = core.visitors.list().iter().map(visitor).collect();
-    let (cars, accounts) = core.session.shareable();
+    let (mut cars, accounts) = core.session.shareable();
+    cars.extend(companions.iter().filter(|(car, _)| !car.hidden).map(|(car, login)| {
+        json!({
+            "key": vehicle_key(&car.profile, &car.id),
+            "name": car.name.as_ref().map_or(NAMELESS.into(), |name| format!("{name}（{NAMELESS}）")),
+            "account": login.account_key(),
+        })
+    }));
     reply(
         StatusCode::OK,
         json!({"ok": true, "visitors": visitors, "cars": cars, "accounts": accounts}),
@@ -756,6 +776,55 @@ fn stock_route(path: &str) -> bool {
     path.starts_with("/api/stock-watch") || path == "/data/stock-watch.json"
 }
 
+/// The cars that have left the accounts, as far as this caller may see them, each with the login its
+/// records belong to. Reads the database, so not to be called with the session locked.
+fn companions_for(state: &AppState, caller: &Caller) -> Vec<(Companion, SavedLogin)> {
+    let (logins, current) = {
+        let core = state.core.lock().unwrap();
+        let cars = core.session.accounts().iter();
+        let cars = cars.flat_map(|account| account.login.cars.iter().map(|car| car.id.clone()));
+        (core.session.active_logins(), cars.collect::<BTreeSet<_>>())
+    };
+    let mut profiles: Vec<_> = logins.iter().map(|login| login.profile.clone()).collect();
+    profiles.sort();
+    profiles.dedup();
+    let seen = |car: &Companion| {
+        caller.limits().is_none_or(|rights| {
+            let key = vehicle_key(&car.profile, &car.id);
+            rights.level >= Level::All && rights.cars.contains(&key)
+        })
+    };
+    let cars = state.workspace.companions(&profiles, &current).into_iter();
+    cars.filter(seen)
+        .filter_map(|car| {
+            let mut own = logins.iter().filter(|login| login.profile == car.profile);
+            let brand = |login: &&SavedLogin| car.brand.as_deref() == Some(login.brand.as_str());
+            let login = own.clone().find(brand).or(own.next())?.clone();
+            Some((car, login))
+        })
+        .collect()
+}
+
+fn listed_car(car: &Companion) -> NioCar {
+    NioCar {
+        id: car.id.clone(),
+        name: car.name.clone().unwrap_or_else(|| NAMELESS.to_string()),
+        model: car.model.clone(),
+        image: car.image.clone(),
+    }
+}
+
+/// Only what belongs to this car is left of the orders of the whole account.
+fn orders_of(car: &str, body: &[u8]) -> Option<Vec<u8>> {
+    let mut change: Value = serde_json::from_slice(body).ok()?;
+    let result = change.get_mut("resultData")?;
+    let orders = result.get_mut("data")?.as_array_mut()?;
+    orders.retain(|order| order["vehicleId"].as_str().map(str::trim) == Some(car));
+    let count = orders.len();
+    result["total"] = json!(count);
+    serde_json::to_vec(&change).ok()
+}
+
 /// The session as the pages of this caller see it, with a mark on every paused car.
 fn session_state(state: &AppState, caller: &Caller, key: Option<&str>) -> Value {
     let (mut body, profile, protected) = {
@@ -783,6 +852,21 @@ fn session_state(state: &AppState, caller: &Caller, key: Option<&str>) -> Value 
         if state.workspace.is_paused(&profile, id) {
             car["paused"] = json!(true);
         }
+    }
+    if body["session"].is_object() {
+        let cars = companions_for(state, caller).into_iter().map(|(car, _)| {
+            json!({
+                "key": vehicle_key(&car.profile, &car.id),
+                "name": car.name,
+                "model": car.model,
+                "image": listed_car(&car).image_path(&car.profile),
+                "brand": car.brand,
+                "hidden": car.hidden,
+                "firstAt": car.first_at,
+                "lastAt": car.last_at,
+            })
+        });
+        body["session"]["companions"] = cars.collect();
     }
     body
 }
@@ -872,11 +956,43 @@ async fn handle_workspace(
                 nio_accounts: session.nio_accounts(nio.as_deref()),
                 nio,
                 limited: caller.limits().is_some(),
+                until: None,
                 login: Some(login),
             }
         });
         (session.has_active_account(), session.phase, scope)
     };
+    let companion = named.filter(|_| active && scope.is_none()).and_then(|key| {
+        let mut cars = companions_for(state, caller).into_iter();
+        cars.find(|(car, _)| vehicle_key(&car.profile, &car.id) == key)
+    });
+    if companion.is_some() && !of_companion(method.as_str(), path) {
+        return match path.starts_with("/data/") {
+            true => reply(StatusCode::NOT_FOUND, json!({})),
+            false => reply(
+                StatusCode::FORBIDDEN,
+                json!({"ok": false, "error": "这辆车已经不在账号里，只能查看以前的记录"}),
+            ),
+        };
+    }
+    let companion_id = companion.as_ref().map(|(car, _)| car.id.clone());
+    let scope = scope.or(companion.map(|(car, login)| {
+        let core = state.core.lock().unwrap();
+        let seen = caller.limits().map(|rights| core.session.seen_by(rights));
+        let mut garage = seen.as_ref().unwrap_or(&core.session).garage();
+        garage.push((car.profile.clone(), listed_car(&car)));
+        WorkspaceScope {
+            profile: car.profile.clone(),
+            vehicle_id: Some(car.id.clone()),
+            cars: vec![listed_car(&car)],
+            garage,
+            settings: core.session.settings_profile().map(str::to_string),
+            limited: caller.limits().is_some(),
+            until: Some(car.last_at),
+            login: Some(login),
+            ..Default::default()
+        }
+    }));
     if !active {
         if path.starts_with("/data/") {
             return reply(StatusCode::NOT_FOUND, json!({}));
@@ -931,6 +1047,9 @@ async fn handle_workspace(
         scope,
     };
     let mut out = state.workspace.serve(req).await;
+    if let Some(car) = companion_id.filter(|_| path == "/data/change.json" && out.status == 200) {
+        out.body = orders_of(&car, &out.body).unwrap_or_else(|| b"{}".to_vec());
+    }
     if let Some((rights, shared, cars)) = limits.filter(|_| needs_trim(path)) {
         if out.status == 200 {
             let Ok(mut body) = serde_json::from_slice::<Value>(&out.body) else {

@@ -35,7 +35,7 @@ let reading;
 /** 标出选中的车；点击后先标出，不等服务端回应 */
 export function markVehicle(key) {
   const list = get('vehicles');
-  for (const button of list.children) {
+  for (const button of list.querySelectorAll('button')) {
     const selected = button.dataset.key === key;
     if (selected && list.scrollWidth > list.clientWidth && button.getAttribute('aria-pressed') !== 'true') {
       list.scrollLeft += button.getBoundingClientRect().left - list.getBoundingClientRect().left
@@ -53,24 +53,37 @@ export function carLabel(car, cars) {
   return duplicates.length > 1 ? title + ' · ' + (duplicates.indexOf(car) + 1) : title;
 }
 
-function renderVehicles(cars, shown) {
+/** 老伙伴在切换栏里的名字。自己起的名字里有车型时，按那个车型配图 */
+export function companionLabel(car, cars) {
+  if (!car.name && !car.model) return '未命名';
+  return carLabel(car, cars.filter(item => item.name || item.model));
+}
+const modelIn = name => name?.toUpperCase().match(/E[SCT]\dT?|L[689]0/)?.[0];
+
+function renderVehicles(cars, companions, shown) {
   const list = get('vehicles');
-  const signature = JSON.stringify(cars.map(({ key, name, model, image, paused }) => [key, name, model, image, paused]));
+  const signature = JSON.stringify([...cars, null, ...companions].map(car => car && [car.key, car.name, car.model, car.image, car.paused]));
   if (lastList !== signature) {
     lastList = signature;
     list.replaceChildren();
-    for (const car of cars) {
+    for (const car of [...cars, ...companions]) {
+      const former = companions.includes(car);
+      if (former && car === companions[0]) {
+        const heading = document.createElement('small');
+        heading.textContent = '老伙伴';
+        list.append(heading);
+      }
       const button = document.createElement('button');
       button.dataset.key = car.key;
-      const image = drawCar(car, true, broken => broken.remove());
+      const image = drawCar(former ? { ...car, model: car.model ?? modelIn(car.name) } : car, true, broken => broken.remove());
       if (image) {
         image.alt = '';
         button.append(image);
       }
       const label = document.createElement('span');
-      label.textContent = carLabel(car, cars);
+      label.textContent = former ? companionLabel(car, companions) : carLabel(car, cars);
       if (car.paused) label.textContent += ' · 已暂停';
-      button.title = car.name;
+      button.title = former ? '老伙伴' + (car.name ? '：' + car.name : '') : car.name;
       button.append(label);
       list.append(button);
     }
@@ -166,12 +179,12 @@ function renderReadings(r) {
   }
 }
 
-export function renderGarage(session, busy, time, wantedCar) {
+export function renderGarage(session, busy, time, wantedCar, companion) {
   const cars = session.vehicles;
   const car = cars.find(item => item.selected);
   const check = session.verification;
   const data = check?.reading;
-  renderVehicles(cars, wantedCar || car?.key);
+  renderVehicles(cars, (session.companions ?? []).filter(item => !item.hidden), wantedCar || companion?.key || car?.key);
   const looks = [car?.model, car?.image].join(' ');
   if (lastCar !== car?.key || get('vehicle-art').dataset.looks !== looks) {
     lastCar = car?.key;

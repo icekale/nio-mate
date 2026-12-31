@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { clock } from "../../apps/web/access.js";
 import { fmtClock, localDayKey, startOfLocalDay } from "../lib/date-utils";
 import { fmtTime } from "../lib/vehicle";
 import {
@@ -42,7 +43,7 @@ const KIND_BADGE: Record<TimelineKind, string> = {
 };
 
 function dayKeyDaysAgo(days: number): string {
-  return localDayKey(startOfLocalDay() - days * 24 * 60 * 60 * 1000);
+  return localDayKey(startOfLocalDay(clock()) - days * 24 * 60 * 60 * 1000);
 }
 
 function detailRows(item: TimelineItem): Array<[string, string]> {

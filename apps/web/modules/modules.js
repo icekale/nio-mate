@@ -30,6 +30,7 @@ import {
   usedAssist,
 } from './core.js';
 import { chargePoster, drawPoster, drivePoster } from './poster.js';
+import { lookingBack } from '../access.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const root = document.getElementById('root');
@@ -2165,9 +2166,10 @@ async function renderDrivesPage(ctx, reset) {
     clearBtn.hidden = Object.entries(noDriveFilters()).every(([key, none]) => key === 'pages' || key === 'scrolled' || String(drivesUi[key]) === String(none));
     if (!drives.length && !earlier.length) {
       listStatus.textContent = '暂无行程';
-      listEl.append(emptyCard('还没有行程记录', '车辆行驶并产生足够采样后，行程会显示在这里。'));
+      listEl.append(lookingBack() ? emptyCard('没有它的行程', '车离开账号以后，蔚来不再提供它的行程，只有离开之前导入的才会留下。')
+        : emptyCard('还没有行程记录', '车辆行驶并产生足够采样后，行程会显示在这里。'));
       clearNode(detailEl);
-      detailEl.append(emptyCard('暂无行程详情', '完成一次行驶后再来查看路线。'));
+      if (!lookingBack()) detailEl.append(emptyCard('暂无行程详情', '完成一次行驶后再来查看路线。'));
       return;
     }
     if (!shown.length) {
@@ -2526,7 +2528,7 @@ async function renderUpdatesPage(ctx, options = {}) {
         const used = formatDurationMin(((ongoing ? Date.now() : update.endAt) - (startAt ?? update.startAt)) / 60000);
         if (index === 0) {
           summaryEl.append(make('article', { class: 'stat-card' },
-            make('div', { class: 'stat-label', text: '当前版本' }),
+            make('div', { class: 'stat-label', text: lookingBack() ? '最后的版本' : '当前版本' }),
             make('strong', { class: 'stat-value version-value', text: nameOf(update) }),
             make('div', { class: 'stat-sub' },
               make('span', { text: (startAt ? '已使用 ' : '至少已使用 ') + used }))));

@@ -158,7 +158,9 @@ impl Store {
         let mut known = cars.to_vec();
         for id in self.recorded_vehicles(profile)? {
             if !cars.iter().any(|(car, _)| *car == id) {
-                known.push((id, "其他车辆".to_string()));
+                let (name, _) = self.name_of_car(profile, &id)?;
+                let name = name.unwrap_or_else(|| crate::companions::NAMELESS.to_string());
+                known.push((id, name));
             }
         }
         let mut rows = Vec::new();

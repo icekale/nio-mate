@@ -1,3 +1,4 @@
+import { clock } from "../../apps/web/access.js";
 import {
   groupPlaces, inPeriod, periodTotal, pricedSince, shiftDay, unpricedCharges, type DayStatistics, type MonthStatistics, type Span, type VehicleStatistics,
 } from "./statistics";
@@ -8,7 +9,7 @@ const DAY = 86_400_000;
 const utc = (day: string) => Date.parse(`${day}T00:00:00Z`);
 const key = (ts: number) => new Date(ts).toISOString().slice(0, 10);
 
-export const shanghaiToday = (now = Date.now()) => key(now + 8 * 3600_000);
+export const shanghaiToday = (now = clock()) => key(now + 8 * 3600_000);
 
 /** 从周一开始的若干周，首尾补 null */
 export function weeksBetween(first: string, last: string): Array<Array<string | null>> {

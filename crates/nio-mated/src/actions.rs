@@ -13,6 +13,7 @@ use nio_fetch::{
     discover_vehicles_from_payload, firefly_car_list_url, onvo_car_list_url,
     ordered_vehicles_from_payload, ReqwestTransport, CAR_LIST_URL,
 };
+use nio_store::companions::ListedCar;
 use nio_store::{CarSettingsPatch, Store};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -144,6 +145,22 @@ fn ensure_capacity_of(store: &Store, login: &SavedLogin, car: &nio_auth::NioCar)
     let _ = store.save_car_settings(&login.profile, &car.id, &patch, now_ms());
 }
 
+/// Keeps what the cars of this login are called and look like, for when they are sold. `complete`
+/// says that NIO just gave the list.
+pub(crate) fn remember_cars(store: &Store, login: &SavedLogin, complete: bool, now: i64) {
+    let listed = |car: &NioCar| ListedCar {
+        id: car.id.clone(),
+        name: car.name.clone(),
+        model: car.model.clone(),
+        image: car.image.clone(),
+    };
+    let cars: Vec<_> = login.cars.iter().map(listed).collect();
+    let brand = login.brand.as_str();
+    if let Err(err) = store.remember_cars(&login.profile, brand, &cars, complete, now) {
+        eprintln!("[nio-mated] 车辆名称保存失败: {err}");
+    }
+}
+
 /// NIO can leave cars out of the list by mistake. Dropping one at once would forget which car was
 /// chosen and stop its records, so it stays until it has been missing for a day. One that another
 /// login lists goes there when it is still missing at the next check.
@@ -224,7 +241,11 @@ async fn read_cars(
     let vehicle_id = selected.or(only);
     let mut next = login.clone();
     next.cars = cars;
-    ensure_default_capacity(&config.data_dir.join("data"), &next);
+    let db_dir = config.data_dir.join("data");
+    ensure_default_capacity(&db_dir, &next);
+    if let Ok(store) = Store::open_data_dir(&db_dir) {
+        remember_cars(&store, &next, true, now);
+    }
     let mut core = state.core.lock().unwrap();
     // The owner may have signed in again or out meanwhile.
     core.session.update(key, |account| {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { CircleMarker, MapContainer, Popup, TileLayer, useMapEvents } from "react-leaflet";
+import { clock, lookingBack } from "../../apps/web/access.js";
 import { getJson } from "../lib/battery";
 import { gcj02ToWgs84 } from "../lib/gcj02";
 import { localFetch } from "../lib/local-api";
@@ -95,7 +96,7 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
   const { swaps, stations, chargePrice } = data;
   const perk = data.perk && <SwapPerk perk={data.perk} swaps={swaps} />;
   if (!swaps.length) return <div className="statistics swap-archive">
-    <p className="empty-state">这辆车还没有换电记录。刷新订单后，已完成的换电会显示在这里。</p>{perk}</div>;
+    <p className="empty-state">{lookingBack() ? "没有它的换电记录。" : "这辆车还没有换电记录。刷新订单后，已完成的换电会显示在这里。"}</p>{perk}</div>;
 
   const located = stations.filter(isLocated);
   const missing = stations.filter(station => !isLocated(station));
@@ -152,14 +153,14 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
     <div className="stat-charts">
       <section className="stat-chart">
         <h2>去过的站</h2>
-        <p className="stat-note">点开可以看这座站现在有几块可用电池、多少车在排队。</p>
+        {!lookingBack() && <p className="stat-note">点开可以看这座站现在有几块可用电池、多少车在排队。</p>}
         <ol className="stat-stations">
           {(allStations ? stations : stations.slice(0, SHOWN)).map(station => <li key={station.name}><details onToggle={event => {
             const { open } = event.currentTarget;
             setOpened(names => [...names.filter(name => name !== station.name), ...(open ? [station.name] : [])]);
           }}>
             <summary><span>{station.name}</span><small>{station.count} 次 · {money(station.cost)}</small><i style={{ width: `${station.count / stations[0].count * 100}%` }} /></summary>
-            {opened.includes(station.name) && <StationNow station={station.name} />}
+            {opened.includes(station.name) && !lookingBack() && <StationNow station={station.name} />}
             <dl className="place-facts">
               <div><dt>第一次</dt><dd>{dayName(station.firstAt)}</dd></div>
               <div><dt>最近</dt><dd>{dayName(station.lastAt)}</dd></div>
@@ -192,7 +193,7 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
           <span>{[stay.capacityKwh === null ? "" : `容量约 ${number(stay.capacityKwh)} 度`,
             stay.consumption === null ? "" : `每百公里 ${number(stay.consumption)} 度`].filter(Boolean).join(" · ")}</span>
           <b>{stay.km === null ? "—" : `${number(stay.km, 0)} km`}</b>
-          <small>{stay.to === null ? "在用，" : "用了 "}{gapText((stay.to ?? Date.now()) - stay.from)}</small>
+          <small>{stay.to === null && !lookingBack() ? "在用，" : "用了 "}{gapText((stay.to ?? clock()) - stay.from)}</small>
         </li>)}
       </ol>
       {batteries.length > SHOWN && <button type="button" className="timeline-preset" aria-expanded={allBatteries} onClick={() => setAllBatteries(!allBatteries)}>

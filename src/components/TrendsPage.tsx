@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { clock } from "../../apps/web/access.js";
 import { getJson } from "../lib/battery";
 import {
   DAY_SILENCE, dayPoints, dayStart, evenTicks, extremes, type HistoryPoint, type Reading, type SampleDay, type SampleHistory,
@@ -79,7 +80,7 @@ function Readings<K extends Reading>({ title, series, ticks, silence, history, f
   title: string; series: Array<HistorySeries<K>>; ticks?: number[]; silence?: number; history: SampleHistory; first: string; today: string;
   children?: (days: SampleDay[], daily: boolean) => ReactNode;
 }) {
-  const daily = first < shanghaiToday(Date.now() - 6 * DAY);
+  const daily = first < shanghaiToday(clock() - 6 * DAY);
   const has = (row: Partial<Record<Reading, unknown>>) => series.some(({ key }) => row[key] != null);
   const days = history.days.filter(row => row.day >= first && row.day <= today && has(row));
   const points: Array<HistoryPoint<Reading>> = daily ? dayPoints(days) : history.samples.filter(row => row.at >= dayStart(first) && has(row))
@@ -91,7 +92,7 @@ function Readings<K extends Reading>({ title, series, ticks, silence, history, f
     {last ? <>
       <ul className="stat-legend">{series.map(({ key, name, color }) => <li key={key}><i style={{ background: color }} />{name}{daily ? "（每日平均）" : `，最近 ${reading(last[key], key)}`}</li>)}</ul>
       <HistoryChart title={title} series={series} points={points} silence={daily ? DAY_SILENCE : silence}
-        from={daily ? points[0].at - DAY / 2 : Math.min(points[0].at, Date.now() - DAY)} to={daily ? last.at + DAY / 2 : Date.now()}
+        from={daily ? points[0].at - DAY / 2 : Math.min(points[0].at, clock() - DAY)} to={daily ? last.at + DAY / 2 : clock()}
         ticks={ticks ?? evenTicks(points.flatMap(point => series.flatMap(({ key }) => point[key] ?? [])))} unit={UNITS[series[0].key].trim().slice(0, 1)}
         detail={(point, key) => daily ? lowHigh(byLabel.get(point.label), key) : reading(point[key], key)} />
       {children?.(days, daily)}

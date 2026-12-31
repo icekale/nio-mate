@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { lookingBack } from "../../apps/web/access.js";
 import type { DayStatistics, VehicleStatistics } from "../lib/statistics";
 import { dayText, heatLevel, NO_RECORD, monthWeeks, periodReview, shanghaiToday, shiftMonth, weekOf, weeksBetween } from "../lib/usage";
 
@@ -37,6 +38,7 @@ export function UsageCalendar({ stats, year }: { stats: VehicleStatistics; year:
   const max = Math.max(0, ...inYear.map(metric.value));
   const weeks = weeksBetween(`${year}-01-01`, `${year}-12-31`);
   const today = shanghaiToday();
+  const soFar = lookingBack() ? "" : "（至今）";
   const [previous, next] = [shiftMonth(month, -1), shiftMonth(month, 1)];
   // 没有点选日期时，看这个月最近有记录的一周
   const week = weekOf(day ?? (today.startsWith(month) ? today : inYear.filter(row => row.day.startsWith(month)).pop()?.day ?? `${month}-01`));
@@ -78,9 +80,9 @@ export function UsageCalendar({ stats, year }: { stats: VehicleStatistics; year:
         <p className="stat-note" role="status">{day ? `${dayName(day)}：${dayText(days.get(day))}` : "点选日期查看当天和那一周的记录"}</p>
       </div>
       <div>
-        <Review title={`${dayName(week.first)} – ${dayName(week.last)}一周回顾${today >= week.first && today <= week.last ? "（至今）" : ""}`} lines={periodReview(stats, week)} />
-        <Review title={`${monthName(month)}回顾${today.startsWith(month) ? "（至今）" : ""}`} lines={periodReview(stats, month)} />
-        <Review title={`${year} 年回顾${today.startsWith(year) ? "（至今）" : ""}`} lines={periodReview(stats, year)} />
+        <Review title={`${dayName(week.first)} – ${dayName(week.last)}一周回顾${today >= week.first && today <= week.last ? soFar : ""}`} lines={periodReview(stats, week)} />
+        <Review title={`${monthName(month)}回顾${today.startsWith(month) ? soFar : ""}`} lines={periodReview(stats, month)} />
+        <Review title={`${year} 年回顾${today.startsWith(year) ? soFar : ""}`} lines={periodReview(stats, year)} />
       </div>
     </div>
   </section>;

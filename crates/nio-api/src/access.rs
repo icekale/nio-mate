@@ -4,6 +4,9 @@
 use nio_auth::{Level, Rights, Visitor};
 use serde_json::{json, Value};
 
+/// Names, hides and shows again a car that has left the account.
+pub const COMPANION_ROUTE: &str = "/api/companion";
+
 /// Who sent a request: the administrator, or somebody the administrator let in.
 #[derive(Debug, Clone, Default)]
 pub struct Caller {
@@ -98,6 +101,7 @@ pub fn level_for(method: &str, path: &str) -> Option<Level> {
         path,
         "/api/car-settings"
             | "/api/card-layout"
+            | "/api/companion"
             | "/api/drive-rules"
             | "/api/fetch-change"
             | "/api/fetch-checkin"
@@ -121,6 +125,22 @@ pub fn level_for(method: &str, path: &str) -> Option<Level> {
         "/api/vehicle-photos/",
     ]);
     (writes && operate).then_some(Level::Operate)
+}
+
+/// What can be asked about a car that has left the account: its records. Nothing about how it is
+/// now, nothing NIO would have to answer, and no changes besides its name.
+pub fn of_companion(method: &str, path: &str) -> bool {
+    if path == COMPANION_ROUTE {
+        return method == "PUT";
+    }
+    let records = level_for(method, path) == Some(Level::All)
+        && !matches!(path, "/api/import-progress" | "/api/station-live");
+    let looks = matches!(
+        path,
+        "/api/car-settings" | "/api/card-layout" | "/api/global-settings" | "/api/software-updates"
+    );
+    let looks = looks || path.starts_with("/api/car-images/");
+    method == "GET" && (records || looks)
 }
 
 /// The parts of a car's report that say nothing about where it is.
