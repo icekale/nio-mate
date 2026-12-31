@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { lookingBack } from "../../apps/web/access.js";
 import { importView, type ImportProgress } from "../../apps/web/modules/core.js";
 import { getJson } from "../lib/battery";
 
@@ -8,6 +9,8 @@ const AGAIN_MS = 60_000;
 export function ImportCard({ brief }: { brief?: boolean }) {
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   useEffect(() => {
+    // 老伙伴不会再有新的记录
+    if (lookingBack()) return;
     let timer = 0;
     let current = true;
     // 旧版服务器没有这个接口；读不到时留着上次的

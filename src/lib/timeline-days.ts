@@ -1,3 +1,4 @@
+import { clock } from "../../apps/web/access.js";
 import { localDayKey } from "./date-utils";
 import { shiftDay, type Span } from "./statistics";
 import { isEstimated, parkedLoss, type TimelineItem } from "./timeline";
@@ -30,7 +31,7 @@ export const standing = (item: TimelineItem) => item.kind === "parked" || (!!ite
 const SEEN = 12 * 3600_000;
 
 /** `items` 从新到旧；返回的行也从新到旧。跨过零点的记录在经过的每一天都有 */
-export function dayRows(items: TimelineItem[], { first, last }: Span, now = Date.now()): DayRow[] {
+export function dayRows(items: TimelineItem[], { first, last }: Span, now = clock()): DayRow[] {
   const days = new Map<string, Stretch[]>();
   // 没有结束时间的停车一直到下一次开车，后面没开过车就是到现在
   let driven = now;

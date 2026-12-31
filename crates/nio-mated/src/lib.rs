@@ -147,6 +147,10 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     if let Err(err) = store.keep_low_voltage_readings() {
         eprintln!("[nio-mated] 低压电瓶读数补录失败: {err}");
     }
+    // Also before the first check of the login, so that a car sold today keeps its name.
+    for account in session.accounts() {
+        actions::remember_cars(&store, &account.login, false, change::now_ms());
+    }
     read_cached(&db_dir, &mut session);
     let inner = Arc::new(StoreWorkspace::new(store, profile.clone(), vehicle_id));
     let fixed_env_file = std::env::var("NIO_ENV_FILE")

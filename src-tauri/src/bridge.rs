@@ -20,6 +20,8 @@ pub struct AccountStatus {
     pub last_renewed_at: Option<i64>,
     pub message: String,
     pub cars: Vec<CarStatus>,
+    /// Cars that have left the account, as `/api/session` lists them.
+    pub companions: Value,
     pub vehicle_id: Option<String>,
     pub vehicle_error: String,
     pub brand: String,
@@ -67,6 +69,7 @@ pub fn translate_session(body: &Value) -> Translated {
                 last_renewed_at: None,
                 message: notice,
                 cars: Vec::new(),
+                companions: json!([]),
                 vehicle_id: None,
                 vehicle_error: String::new(),
                 brand: "nio".into(),
@@ -137,6 +140,7 @@ pub fn translate_session(body: &Value) -> Translated {
             last_renewed_at,
             message,
             cars,
+            companions: session.get("companions").cloned().unwrap_or(json!([])),
             vehicle_id: selected,
             vehicle_error: String::new(),
             brand: session

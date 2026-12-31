@@ -1,3 +1,4 @@
+import { clock } from "../../apps/web/access.js";
 import { speedBands, type TripEnergies } from "../../apps/web/modules/core.js";
 import { batteryChange, chargeCycles, chargeHabits, dwellAdvice, getJson, rangeAt, rangeBand, realRange, seasonRanges, standingLoss, temperatureRanges, type BatteryHistory } from "../lib/battery";
 import { mapCoordsFromGcj02 } from "../lib/gcj02";
@@ -37,7 +38,7 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
   if (error) return <p className="problem" role="alert">{error}</p>;
   if (!data) return <p className="muted" role="status">正在读取…</p>;
   const { battery, drives, sessions, places, status, speeds, nop } = data;
-  const now = Date.now();
+  const now = clock();
   const range = realRange(drives.filter(drive => drive.startAt >= now - RECENT_DAYS * 86_400_000));
   const seasons = seasonRanges(drives, now);
   const temperatures = temperatureRanges(drives, now);

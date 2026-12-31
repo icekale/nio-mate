@@ -1,6 +1,7 @@
 import type { Access } from "../../apps/web/access.js";
 import type { AccountInfo } from "../../apps/web/accounts.js";
 import type { Brand } from "../../apps/web/nav.js";
+import type { Companion } from "./companions";
 import type { RadioShown } from "./radio";
 export interface NioCar {
   id: string;
@@ -18,6 +19,8 @@ export interface AccountStatus {
   lastRenewedAt: number | null;
   message: string;
   cars: NioCar[];
+  /** 连接的服务器版本较旧时没有 */
+  companions?: Companion[];
   vehicleId: string | null;
   vehicleError: string;
   brand?: Brand;

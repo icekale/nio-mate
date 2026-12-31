@@ -37,6 +37,7 @@ html.desktop {
 .side-item:enabled:active, .mac-toolbar button:enabled:active { box-shadow: inset 0 0 0 100px var(--hover); }
 .side-item[aria-current] { color: #fff; background: var(--selection); font-weight: 500; }
 .side-item[aria-current] .symbol { color: inherit; }
+.sidebar h2.companions { margin-top: 14px; }
 .car-choice { min-height: 44px; padding-block: 5px; }
 .car-choice img { width: 65px; height: 29px; object-fit: contain; }
 .car-choice span, .mac-toolbar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

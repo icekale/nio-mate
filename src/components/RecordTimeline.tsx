@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { clock, lookingBack } from "../../apps/web/access.js";
 import { localDayKey } from "../lib/date-utils";
 import { shiftDay, spanBuckets, type Span } from "../lib/statistics";
 import { fmtDurationFromMin, kindLabel, type TimelineFilter, type TimelineItem, type TimelineKind } from "../lib/timeline";
@@ -28,7 +29,9 @@ const CHARTS: Record<TimelineFilter, { title: string; name: string; tone: Series
 const refillText = (total: Totals) => [total.swaps && `换电 ${times(total.swaps)}`, total.charges && `充电 ${times(total.charges)}`].filter(Boolean).join(" · ");
 
 export function RecordTimeline({ items }: { items: TimelineItem[] }) {
-  const today = localDayKey();
+  // 看老伙伴时停在它最后一条记录那天
+  const today = localDayKey(clock());
+  const past = lookingBack();
   const [kind, setKind] = useState<TimelineFilter>("all");
   const [picked, setPicked] = useState<string | null>(null);
   const [dates, setDates] = useState<Span>(() => lastDays(30, today));
@@ -119,7 +122,7 @@ export function RecordTimeline({ items }: { items: TimelineItem[] }) {
   return <div className="statistics record-timeline">
     <div className="timeline-filters-row" role="group" aria-label="日期范围">
       {RANGES.map(([value, label]) => <button key={value} type="button" aria-pressed={range === value}
-        className={"timeline-preset" + (range === value ? " active" : "")} onClick={() => view(value)}>{label}</button>)}
+        className={"timeline-preset" + (range === value ? " active" : "")} onClick={() => view(value)}>{!past ? label : value === "1" ? "最后一天" : label.replace("近", "最后")}</button>)}
       {range === "custom" && <>
         <label className="timeline-date-field"><span>从</span>
           <input type="date" value={dates.first} max={dates.last || today} onChange={event => setDate("first", event.target.value)} /></label>

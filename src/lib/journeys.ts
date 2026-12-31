@@ -1,3 +1,4 @@
+import { clock } from "../../apps/web/access.js";
 import { distanceKm, drivenKm } from "../../apps/web/modules/core.js";
 import { regionOf, shortAddress, type Region } from "./places";
 import type { DriveRecord, EnergySessionRecord } from "./timeline";
@@ -103,7 +104,7 @@ function nameOf(place: Stay | undefined, home: Stay | undefined, from: string): 
 }
 
 /** 这几天的旅途叫什么：在外面住得最多的地方，当天来回的取最远的地方，不知道地名时用日期 */
-export function journeyName(span: Pick<Journey, "from" | "to">, drives: DriveRecord[], now = Date.now()): string {
+export function journeyName(span: Pick<Journey, "from" | "to">, drives: DriveRecord[], now = clock()): string {
   const nights = nightsOf(drives, now);
   const home = mostNights(nights);
   if (!home) return nameOf(undefined, home, span.from);
@@ -114,7 +115,7 @@ export function journeyName(span: Pick<Journey, "from" | "to">, drives: DriveRec
 }
 
 /** 离家过夜至少一晚、总里程至少 150 km 的出行；新的在前，不含和已保存的重叠的 */
-export function findJourneys(drives: DriveRecord[], saved: Journey[], now = Date.now()): Journey[] {
+export function findJourneys(drives: DriveRecord[], saved: Journey[], now = clock()): Journey[] {
   const nights = nightsOf(drives, now);
   const home = mostNights(nights);
   if (!home || nights.length < 5) return [];

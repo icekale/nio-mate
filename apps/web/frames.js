@@ -4,10 +4,10 @@ import { labelOf, modulePages } from './nav.js';
 /**
  * 在 container 里显示一个页面。页面分属两套程序：同一套内只换地址，换到另一套或换车时先在后台载入，
  * 载入好再替换，中间不闪白。换地址用 replace，不多记一条历史，后退一次就回到上一个页面。
- * 页面载入好以后交给 ready，外壳在里面加上页脚。
+ * 页面载入好以后交给 ready，外壳在里面加上页脚。until 只有老伙伴才有，见 access.js。
  */
-export function showPage(container, key, page, ready) {
-  const base = (modulePages.includes(page) ? '/modules/index.html' : '/react/index.html') + '?vehicle=' + encodeURIComponent(key);
+export function showPage(container, key, page, ready, until) {
+  const base = (modulePages.includes(page) ? '/modules/index.html' : '/react/index.html') + '?vehicle=' + encodeURIComponent(key) + (until ? '&until=' + until : '');
   const url = base + '#' + page;
   for (const other of [...container.children].slice(1)) if (other.dataset.base !== base) other.remove();
   let frame = [...container.children].find(item => item.dataset.base === base);

@@ -102,7 +102,7 @@ test("several cars add up, except for their odometers", () => {
 test("cars with the same name stay distinguishable", () => {
   const car = (name: string | null) => ({ name, selected: false, statistics: stats });
   assert.deepEqual(nameVehicles([car("ES6"), car("ET5"), car("ES6"), car(null)]).map(row => row.name),
-    ["ES6 · 1", "ET5", "ES6 · 2", "其他车辆"]);
+    ["ES6 · 1", "ET5", "ES6 · 2", "老伙伴"]);
 });
 
 test("places count unknown costs apart from free visits", () => {

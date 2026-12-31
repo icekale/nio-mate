@@ -2,10 +2,13 @@ import { useState } from "react";
 import { modelCode } from "../lib/car-plan";
 import type { NioCar } from "../lib/nio-account";
 
-const pictures = import.meta.glob<string>("../../apps/web/cars/*.webp", { eager: true, query: "?url", import: "default" });
+/** 网页版不用 Vite 打包，图片在 /cars/ 下，不认识的车型会加载失败 */
+const pictures = import.meta.env ? import.meta.glob<string>("../../apps/web/cars/*.webp", { eager: true, query: "?url", import: "default" }) : null;
 
 function modelPicture(car?: Partial<NioCar>, small = false): string | undefined {
-  return pictures["../../apps/web/cars/" + modelCode(car) + (small ? "-small" : "") + ".webp"];
+  const code = modelCode(car);
+  const name = code + (small ? "-small" : "") + ".webp";
+  return pictures ? pictures["../../apps/web/cars/" + name] : code && "/cars/" + name;
 }
 
 /** 优先用蔚来返回的实车图（颜色、轮圈与实车一致），没有或加载失败时用车型示意图 */

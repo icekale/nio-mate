@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import type { Companion } from "../lib/companions";
 import { saveFile } from "../lib/storage-files";
 import { pageLabels, type ModulePageId } from "../../apps/web/nav.js";
 
 /** 桌面端内嵌的网页版页面，文件由 scripts/build-tauri.mjs 放进 modules/ */
-export function ModulePage({ page, vehicleId, revision, onAccount }: {
-  page: ModulePageId; vehicleId: string | null; revision: number; onAccount: () => void;
+export function ModulePage({ page, vehicleId, companion, revision, onAccount }: {
+  page: ModulePageId; vehicleId: string | null; companion?: Companion; revision: number; onAccount: () => void;
 }) {
-  const [key, setKey] = useState<string | null>();
+  const [current, setKey] = useState<string | null>();
+  const key = companion?.key ?? current;
   const frame = useRef<HTMLIFrameElement>(null);
 
   // 页面请求必须带上当前车辆的标识，切换车辆后重新读取
@@ -35,10 +37,10 @@ export function ModulePage({ page, vehicleId, revision, onAccount }: {
   }, []);
 
   if (key === undefined) return <p className="muted module-note" role="status">正在读取…</p>;
-  if (!key || !vehicleId) return <div className="module-note">
+  if (!key || (!vehicleId && !companion)) return <div className="module-note">
     <p className="muted">{key ? "请从边栏选择车辆。" : "登录后可以使用。"}</p>
     {!key && <button className="mac-primary" onClick={onAccount}>打开我的账号</button>}
   </div>;
   return <iframe ref={frame} className="module-frame" title={pageLabels[page]}
-    src={`/modules/index.html?desktop=1&vehicle=${encodeURIComponent(key)}#${page}`} />;
+    src={`/modules/index.html?desktop=1&vehicle=${encodeURIComponent(key)}${companion ? `&until=${companion.lastAt}` : ""}#${page}`} />;
 }

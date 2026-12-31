@@ -5,6 +5,11 @@ import { brandOf, type Brand } from "../../apps/web/nav.js";
 export const workspaceKey = typeof window !== "undefined" && (location.pathname === "/modules/index.html" || location.pathname === "/react/index.html")
   ? new URLSearchParams(location.search).get("vehicle") : null;
 
+/** Mac 应用的主窗口正在看的老伙伴；其他时候不指明车辆，由服务回答当前的车 */
+let companionKey = "";
+export const lookAtCompanion = (key: string) => { companionKey = key; };
+export const shownCompanion = () => workspaceKey ?? companionKey;
+
 const ACCOUNT = "nio-rewards-account";
 /** 福利页面正在看的账号；没选过时跟着当前车辆 */
 export function readRewardsAccount(): string {
@@ -21,7 +26,7 @@ const isReward = (path: string) => /^\/(api\/(checkin-history|fetch-checkin|fetc
 
 export function localFetch(path: string, init?: RequestInit) {
   const headers = new Headers(init?.headers);
-  if (workspaceKey) headers.set("X-Vehicle", workspaceKey);
+  if (shownCompanion() && !headers.has("X-Vehicle")) headers.set("X-Vehicle", shownCompanion());
   if (rewardsAccount && isReward(path) && !headers.has("X-Account")) headers.set("X-Account", rewardsAccount);
   return fetch(path, { ...init, headers });
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { clock, lookingBack } from "../../apps/web/access.js";
 import { fmtClock, localDayKey } from "../lib/date-utils";
 import { shiftDay } from "../lib/statistics";
 import {
@@ -57,7 +58,7 @@ function summary(item: TimelineItem): { title: string; note: string; value: stri
   }
   const loss = item.parked && parkedLoss(item.parked);
   return { title: item.subtitle ? `停在${item.subtitle}` : "停车", value: loss ? `掉电 ${loss.toFixed(1)}%` : "",
-    note: item.endAt ? fmtDurationFromMin(item.durationMin) : `到现在 ${fmtDurationFromMin(minutesBetween(item.startAt, Date.now()))}` };
+    note: item.endAt ? fmtDurationFromMin(item.durationMin) : `到现在 ${fmtDurationFromMin(minutesBetween(item.startAt, clock()))}` };
 }
 
 function detailRows(item: TimelineItem): Array<[string, string]> {
@@ -198,8 +199,8 @@ export function TimelineDay({ row, kind, most, today, tags, open, chosen, onTogg
     const loss = item.parked && parkedLoss(item.parked);
     return <li id={`day-${row.first}`} className="tl-day tl-idle">
       <span className="tl-date"><b>{days > 1 ? `${shortDay(row.first)}–${row.first.slice(0, 7) === row.last.slice(0, 7) ? Number(row.last.slice(8)) : shortDay(row.last)}` : Number(row.first.slice(8))}</b>
-        <small>{days > 1 ? `${days} 天` : row.last === today ? "今天" : weekday(row.first)}</small></span>
-      <span className="tl-rest"><span>{item.parked && item.subtitle ? `停在${item.subtitle}，` : ""}{item.parked?.moved ? "期间有没记录到的行驶" : row.first === today ? "今天还没有开车" : "没有开车"}</span></span>
+        <small>{days > 1 ? `${days} 天` : row.last === today && !lookingBack() ? "今天" : weekday(row.first)}</small></span>
+      <span className="tl-rest"><span>{item.parked && item.subtitle ? `停在${item.subtitle}，` : ""}{item.parked?.moved ? "期间有没记录到的行驶" : row.first === today && !lookingBack() ? "今天还没有开车" : "没有开车"}</span></span>
       <span className="tl-sum"><small>这次共停 {fmtDurationFromMin(minutesBetween(start, end))}{loss ? `，掉电 ${loss.toFixed(1)}%` : ""}{item.session ? "，期间充过电（推算）" : ""}</small></span>
     </li>;
   }
@@ -211,7 +212,7 @@ export function TimelineDay({ row, kind, most, today, tags, open, chosen, onTogg
   const measured = drives.filter(item => per100(item) !== null);
   const used = measured.reduce((sum, item) => sum + item.energyKwh!, 0) / measured.reduce((sum, item) => sum + item.distanceKm!, 0) * 100;
   const refills = [total.swaps && `换电 ${total.swaps} 次`, total.charges && `充电 ${total.charges} 次`].filter(Boolean).join("，");
-  const name = row.first === today ? "今天" : row.first === shiftDay(today, -1) ? "昨天" : weekday(row.first);
+  const name = lookingBack() ? weekday(row.first) : row.first === today ? "今天" : row.first === shiftDay(today, -1) ? "昨天" : weekday(row.first);
   const facts: Array<[string, string]> = [
     ...(total.drives ? [["行驶", `${total.drives} 次，${fmtDurationFromMin(total.driveMinutes)}`] as [string, string]] : []),
     ...(measured.length ? [["每百公里", `${used.toFixed(1)} kWh`] as [string, string]] : []),
