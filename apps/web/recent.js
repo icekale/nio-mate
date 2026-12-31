@@ -66,7 +66,7 @@ function carRows(tray, settings) {
   const cars = tray.account.cars;
   return chargePlan(cars, tray.cars ?? [], settings).map(row => {
     const car = cars.find(item => item.id === row.id);
-    const idle = car.paused ? '已暂停' : '没有车况';
+    const idle = car.expired ? '已停止更新' : car.paused ? '已暂停' : '没有车况';
     return { name: carLabel(car, cars), tag: row.tag === '不排序' ? idle : row.tag, tone: planTones[row.tag] ?? '',
       value: row.soc === null ? '—' : join([socText(row.soc) + '%', row.km !== null && Math.round(row.km) + ' km']) };
   });

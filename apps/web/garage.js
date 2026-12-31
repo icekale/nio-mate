@@ -62,7 +62,7 @@ const modelIn = name => name?.toUpperCase().match(/E[SCT]\dT?|L[689]0/)?.[0];
 
 function renderVehicles(cars, companions, shown) {
   const list = get('vehicles');
-  const signature = JSON.stringify([...cars, null, ...companions].map(car => car && [car.key, car.name, car.model, car.image, car.paused]));
+  const signature = JSON.stringify([...cars, null, ...companions].map(car => car && [car.key, car.name, car.model, car.image, car.paused, car.expired]));
   if (lastList !== signature) {
     lastList = signature;
     list.replaceChildren();
@@ -82,7 +82,7 @@ function renderVehicles(cars, companions, shown) {
       }
       const label = document.createElement('span');
       label.textContent = former ? companionLabel(car, companions) : carLabel(car, cars);
-      if (car.paused) label.textContent += ' · 已暂停';
+      if (car.paused) label.textContent += car.expired ? ' · 已停止更新' : ' · 已暂停';
       button.title = former ? '老伙伴' + (car.name ? '：' + car.name : '') : car.name;
       button.append(label);
       list.append(button);
@@ -213,14 +213,17 @@ export function renderGarage(session, busy, time, wantedCar, companion) {
   if (busy) clearTimeout(refreshFeedback);
   get('refresh-label').textContent = busy ? '正在更新…' : '刷新车况';
   get('dashboard').setAttribute('aria-busy', String(busy));
+  // 登录失效后读不到新的车况
+  get('verify').hidden = session.result === 'reauth';
   if (!data) {
     lastReading = undefined;
     get('sample').textContent = '';
-    const missing = check?.status === 'no-cars' ? '当前账号下没有可用车辆。' : '暂时无法读取车况，请刷新或切换车辆。';
+    const former = !car && session.companions?.some(item => !item.hidden);
+    const missing = former ? '账号下现在没有车，以前的记录在上面的「老伙伴」里。' : check?.status === 'no-cars' ? '当前账号下没有可用车辆。' : car?.expired ? '还没有保存过这辆车的车况。' : '暂时无法读取车况，请刷新或切换车辆。';
     get('empty').textContent = busy ? '正在读取车辆…' : missing;
     return;
   }
-  const source = check.stale ? '上次车况' : check.source === 'widget' ? '小组件' : '实时车况';
+  const source = check.stale || car.expired ? '上次车况' : check.source === 'widget' ? '小组件' : '实时车况';
   const stamp = data.sampledAt ? '采样于 ' + time(data.sampledAt) : (check.stale ? '更新失败于 ' : '读取于 ') + time(check.at);
   get('sample').textContent = source + ' · ' + stamp;
   const signature = car.key + ':' + check.at;

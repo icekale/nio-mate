@@ -1173,7 +1173,7 @@ impl DaemonWorkspace {
         let scope = request.scope.clone().unwrap_or_default();
         let cars = scope.cars.into_iter().map(|car| car.id);
         let cars: Vec<_> = cars
-            .filter(|car| !nio_fetch::poll::car_paused(&env, car))
+            .filter(|car| !nio_fetch::poll::car_paused(&env, car) && !scope.ended.contains(car))
             .collect();
         // After the first login the orders come first; until then their number is unknown.
         let ordering = triggers().change_running.load(Ordering::SeqCst);
@@ -1308,7 +1308,12 @@ impl DaemonWorkspace {
                         image,
                         ..car.clone()
                     });
-                    if nio_fetch::poll::car_paused(&env, &car.id) {
+                    let ended = s.ended.contains(&car.id);
+                    if ended {
+                        entry["expired"] = json!(true);
+                    }
+                    // Older apps know only this mark for a car that nothing reads.
+                    if ended || nio_fetch::poll::car_paused(&env, &car.id) {
                         entry["paused"] = json!(true);
                     }
                     entry

@@ -54,7 +54,7 @@ function VehicleOverview({ car, data, account, navigate }: {
   const exterior = status?.exterior_status;
   const value = (number: number | undefined, unit: string) => typeof number === "number" && Number.isFinite(number) ? number.toLocaleString("zh-CN") + unit : "—";
   const { doors: openDoors, windows: openWindows } = openings(data);
-  // 暂停的车读数是旧的，不再据此提醒
+  // 不再读取的车读数是旧的，不再据此提醒
   const issues = car?.paused ? [] : vehicleIssues(data);
   const full = chargeEnd(battery?.charge_state === 1, battery?.estimate_charge_time, battery?.sample_time);
   const opened = (names: string[] | null) => !names ? "—" : names.length ? names.join("、") + "没关" : "全部关闭";
@@ -85,7 +85,7 @@ function VehicleOverview({ car, data, account, navigate }: {
         <h2>{car?.name || "我的车辆"}</h2>
         <p>{[exterior?.vehicle_state == null ? "" : vehicleStateLabel(exterior.vehicle_state, battery?.charge_state, status?.fota_status?.fota_status),
           lock === 1 ? "已锁车" : lock === 0 && !issues.length ? "未锁车" : ""].filter(Boolean).join(" · ")}</p>
-        {car?.paused && <button className="issues paused" onClick={() => navigate("sync")}>
+        {car?.paused && !car.expired && <button className="issues paused" onClick={() => navigate("sync")}>
           <strong>已暂停记录</strong>
           <span>{battery?.sample_time ? `显示的是 ${fmtTime(battery.sample_time)} 的车况，` : ""}在同步设置里恢复</span>
         </button>}
@@ -136,7 +136,7 @@ export default function Desktop() {
   const shownCarId = pendingCar ?? account?.vehicleId;
   const target = isModule(page) ? null : refreshTarget(page);
   const refreshAction = target && refreshActions[target];
-  const canRefresh = !busy && (target !== "vehicle" || !!activeCar || !!data);
+  const canRefresh = !busy && !activeCar?.expired && (target !== "vehicle" || !!activeCar || !!data);
   const look = useCallback((car?: Companion) => {
     lookAtCompanion(car?.key ?? "");
     lookBack(car?.lastAt ?? 0);
@@ -229,7 +229,8 @@ export default function Desktop() {
     finally { setPendingCar(null); setBusy(false); }
   };
   const brand = brandOf(account?.companions?.find(car => car.key === companionKey)?.brand ?? account?.brand);
-  useEffect(() => { if (account?.loggedIn) followBrand(brand); }, [account?.loggedIn, brand]);
+  const known = Boolean(account?.loggedIn || account?.cars.length);
+  useEffect(() => { if (known) followBrand(brand); }, [known, brand]);
   const level = account?.access?.level ?? "admin";
   const visitor = !reaches(level, "admin");
   // 签到、福利和库存属于蔚来账号，看乐道的车时也保留
@@ -250,7 +251,8 @@ export default function Desktop() {
   const navItem = (item: NavGroup) => <button key={item.id} className="side-item" aria-current={item === group ? "true" : undefined}
     onClick={() => setPage(item.pages[0])}><SymbolIcon name={item.id} />{item.label}
     {marks[item.id] && <i className="mark" role="img" aria-label={marks[item.id]} title={marks[item.id]} />}</button>;
-  const expired = account && !account.loggedIn && page !== "home" && page !== "account" ? account.message : "";
+  // 没有车时首页自己写了原因
+  const expired = account && !account.loggedIn && page !== "account" && (page !== "home" || account.cars.length) ? account.message : "";
   const failed = target === "vehicle" && account?.vehicleId && meta?.error ? meta.error : "";
   const warning = error || expired || (failed && failed + (data ? "，当前显示上次采样。" : ""));
   // 提示旁边的按钮直接打开能处理它的页面
@@ -263,7 +265,7 @@ export default function Desktop() {
         {account?.cars.map((car, index) => <button key={car.id} className="side-item car-choice" disabled={busy}
           title={car.name} aria-pressed={!companion && car.id === shownCarId} onClick={() => void select(car)}>
           <CarPicture car={car} small decorative fallback={<SymbolIcon name="details" />} />
-          <span>{car.name}{account.cars.filter(other => other.name === car.name).length > 1 ? " · " + (index + 1) : ""}{car.paused && <small>已暂停</small>}</span>
+          <span>{car.name}{account.cars.filter(other => other.name === car.name).length > 1 ? " · " + (index + 1) : ""}{car.paused && <small>{car.expired ? "已停止更新" : "已暂停"}</small>}</span>
           {!companion && car.id === shownCarId && <SymbolIcon name="check" />}
         </button>)}
         {companions.length > 0 && <h2 className="companions">老伙伴</h2>}

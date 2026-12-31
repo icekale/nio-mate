@@ -54,6 +54,7 @@
 #verify:disabled svg { animation: rotate 750ms linear infinite; }
 @keyframes rotate { to { transform: rotate(1turn); } }
 #message { margin-top: var(--gap-l); font-size: var(--caption-size); }
+#dashboard #message button { color: var(--brand-ink); }
 .instruments { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: var(--gap-xl) var(--gap-s) var(--gap-2xl); gap: var(--gap-2xl) 6%; }
 #dashboard h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; font-size: 1.125rem; }
 #dashboard h2 svg { color: var(--brand-ink); }

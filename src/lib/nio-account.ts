@@ -9,8 +9,10 @@ export interface NioCar {
   model?: string;
   /** 蔚来返回的实车图，由本机服务提供 */
   image?: string;
-  /** 车主暂停了这辆车的自动读取 */
+  /** 不再自动读取：车主暂停了，或登录已失效 */
   paused?: boolean;
+  /** 登录已失效，只能查看以前的记录 */
+  expired?: boolean;
 }
 
 export interface AccountStatus {

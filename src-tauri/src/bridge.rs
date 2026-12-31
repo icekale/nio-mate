@@ -42,6 +42,8 @@ pub struct CarStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
     pub paused: bool,
+    /// Its login has ended: only its records can be looked at.
+    pub expired: bool,
 }
 
 pub struct Translated {
@@ -117,11 +119,12 @@ pub fn translate_session(body: &Value) -> Translated {
                 model,
                 image,
                 paused: item.get("paused").and_then(Value::as_bool) == Some(true),
+                expired: item.get("expired").and_then(Value::as_bool) == Some(true),
             });
         }
     }
     let message = if notice.is_empty() && result == "reauth" {
-        "登录已过期，请重新登录".to_string()
+        "登录已失效，已停止更新，请重新登录".to_string()
     } else if notice.is_empty() && phase == "renewing" {
         "正在更新会话…".to_string()
     } else {
@@ -273,13 +276,14 @@ mod tests {
         let session = |result: &str, notice: &str| {
             translate_session(&json!({
                 "phase": "idle", "notice": notice,
-                "session": { "result": result, "vehicles": [] },
+                "session": { "result": result, "vehicles": [{ "id": "v1", "expired": result == "reauth" }] },
             }))
             .status
         };
-        let refused = session("reauth", "登录已失效，请重新登录");
+        let refused = session("reauth", "");
         assert!(!refused.logged_in);
-        assert_eq!(refused.message, "登录已失效，请重新登录");
+        assert_eq!(refused.message, "登录已失效，已停止更新，请重新登录");
+        assert!(refused.cars[0].expired, "the car stays, with its records");
         // Being offline is not a refusal.
         assert!(session("retry", "").logged_in);
     }

@@ -93,7 +93,7 @@ impl Switches {
     }
 }
 
-/// The logins that work, the profile whose settings they share, and the car shown first.
+/// The logins that work, the profile whose settings they share, and the car read first.
 #[derive(Debug, Clone)]
 pub(crate) struct Logins {
     pub all: Vec<SavedLogin>,
@@ -105,7 +105,7 @@ impl Logins {
     /// `None` without a login that works.
     pub fn of(state: &AppState) -> Option<Self> {
         let core = state.core.lock().unwrap();
-        let shown = core.session.shown(None)?;
+        let shown = core.session.first_working()?;
         let settings = core.session.settings_profile();
         Some(Self {
             all: core.session.active_logins(),
