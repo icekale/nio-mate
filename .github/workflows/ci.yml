@@ -86,5 +86,18 @@ jobs:
           curl -fsS http://127.0.0.1:17861/health
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: 192.168.1.2:17861' http://127.0.0.1:17861/)" = 200
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: 192.168.1.2:17861' http://127.0.0.1:17861/api/fetch-log)" = 401
+      # 没有挂载 /data 时要提醒；README「把记录存到容器外」的命令要能把记录搬到卷里。
+      - run: |
+          ask() { curl -fsS --retry 20 --retry-delay 1 --retry-all-errors -H 'Host: localhost:17861' http://127.0.0.1:17862/api/app-update; }
+          docker run -d --name loose -p 127.0.0.1:17862:17861 nio-mate:session
+          ask | grep '"dataMounted":false'
+          docker exec loose sh -c 'echo kept > /data/data/mark && echo kept > /keys/mark'
+          docker stop loose
+          for part in data keys; do
+            docker cp "loose:/$part/." - | docker run --rm -i -v "loose-$part:/$part" nio-mate:session tar -xC "/$part"
+          done
+          docker run -d --name moved -p 127.0.0.1:17862:17861 -v loose-data:/data -v loose-keys:/keys nio-mate:session
+          ask | grep '"dataMounted":true'
+          docker exec moved sh -c 'cat /data/data/mark /keys/mark && test -w /data/data/nio-mate.db'
       - if: failure()
-        run: docker logs nio-mate
+        run: docker logs nio-mate; docker logs loose; docker logs moved

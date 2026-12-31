@@ -4,6 +4,7 @@ import { fmtTime } from "../lib/vehicle";
 
 const FRESH = 10 * 60_000;
 const README = "https://github.com/icekale/nio-mate#更新到新版本";
+const KEEP_DATA = "https://github.com/icekale/nio-mate#把记录存到容器外";
 
 function MacSteps({ download, page }: { download: string | null; page: string }) {
   return <ol>
@@ -49,6 +50,9 @@ export function AppUpdatePage() {
   const notes = latest ? releaseNotes(latest.notes) : [];
   return <div className="app-update">
     {error && <p className="problem" role="alert">{error}</p>}
+    {update?.dataMounted === false && <p className="problem" role="alert">
+      记录只存在容器里，删除或更新容器就会丢失。先不要更新，按<a href={KEEP_DATA} target="_blank" rel="noreferrer">说明</a>把记录存到容器外，同时会换成新版本。
+    </p>}
     {update && <section className="stat-chart app-version">
       <div role="status">
         <h2>{latest ? `有新版本 v${latest.version}` : busy ? "正在检查更新…" : update.checkedAt ? "已是最新版本" : "还没有检查过更新"}</h2>
@@ -58,11 +62,11 @@ export function AppUpdatePage() {
       <button type="button" className="btn" disabled={busy} onClick={() => void check()}>{busy ? "检查中…" : "检查更新"}</button>
     </section>}
     {update && latest && <>
-      <section className="stat-chart app-steps">
+      {update.dataMounted !== false && <section className="stat-chart app-steps">
         <h2>怎么更新</h2>
         {update.app === "mac" ? <MacSteps download={latest.download} page={latest.page} /> : <DockerSteps />}
         <p className="stat-note">{update.app === "mac" ? "登录、行程和设置不在应用里，替换后都会保留。" : "登录、行程和设置在 data 和 keys 两个目录（或卷）里，更新后都会保留，不要删除它们。"}</p>
-      </section>
+      </section>}
       <section className="stat-chart app-notes">
         <h2>更新内容</h2>
         {notes.length > 0 && <ul>{notes.map((note, i) => <li key={i}>{note.title && <strong>{note.title}：</strong>}{note.text}</li>)}</ul>}

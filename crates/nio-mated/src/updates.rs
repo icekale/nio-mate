@@ -60,6 +60,25 @@ pub(crate) fn on_mac() -> bool {
     std::env::var("NIO_APP_MODE").ok().as_deref() == Some("desktop")
 }
 
+/// `false` when the records are part of the container itself, so that they go when it is removed,
+/// which every update of the Docker version does.
+fn data_mounted(data_dir: &Path) -> bool {
+    let marks = ["/.dockerenv", "/run/.containerenv"];
+    if !marks.iter().any(|mark| Path::new(mark).exists()) {
+        return true;
+    }
+    let dir = data_dir.canonicalize();
+    let dir = dir.unwrap_or_else(|_| data_dir.to_path_buf());
+    // Without the list nothing is known, and nobody is alarmed.
+    std::fs::read_to_string("/proc/self/mountinfo").map_or(true, |list| is_mounted(&list, &dir))
+}
+
+/// The fifth field of each line is where something is mounted; `/` is the container itself.
+fn is_mounted(list: &str, dir: &Path) -> bool {
+    let mut places = list.lines().filter_map(|line| line.split(' ').nth(4));
+    places.any(|place| place != "/" && dir.starts_with(place))
+}
+
 fn numbers(version: &str) -> Option<[u64; 3]> {
     let parts: Option<Vec<u64>> = version.split('.').map(|part| part.parse().ok()).collect();
     parts?.try_into().ok()
@@ -94,6 +113,7 @@ pub fn status(data_dir: &Path) -> Value {
     json!({
         "current": CURRENT,
         "app": if on_mac() { "mac" } else { "docker" },
+        "dataMounted": data_mounted(data_dir),
         "checkedAt": saved.checked_at,
         "latest": is_newer(&saved.release.version).then_some(saved.release),
     })
@@ -170,5 +190,23 @@ pub async fn run(config: DaemonConfig, state: Arc<AppState>, client: Option<Arc<
             }
         }
         tokio::time::sleep(TICK).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn records_inside_the_container_are_noticed() {
+        let own = "835 254 0:48 / / rw,relatime - overlay overlay rw\n\
+                   837 835 0:1897 / /proc rw,nosuid - proc proc rw\n\
+                   1584 835 0:47 /keys /keys rw,noatime - ext4 /dev/sda1 rw\n";
+        let data = "1578 835 0:47 /volumes/nio-mate-data/_data /data rw - ext4 /dev/sda1 rw\n";
+        assert!(!is_mounted(own, Path::new("/data")));
+        assert!(is_mounted(&format!("{own}{data}"), Path::new("/data")));
+        // Another folder that only begins with the same letters.
+        let other = data.replace(" /data ", " /data-old ");
+        assert!(!is_mounted(&format!("{own}{other}"), Path::new("/data")));
     }
 }
