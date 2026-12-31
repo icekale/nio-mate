@@ -29,7 +29,6 @@ import {
 } from "../lib/vehicle-photos";
 
 export type SyncPanelId =
-  | "account"
   | "files"
   | "backup"
   | "tray"

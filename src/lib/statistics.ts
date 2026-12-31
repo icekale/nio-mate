@@ -296,23 +296,21 @@ export function periodTotal(stats: VehicleStatistics, period: string | Span): Mo
 /** 折算一年至少要有这么多天，几天的里程说明不了什么 */
 const MIN_YEAR_DAYS = 30;
 
-/** 每次开多远、每天开多远。天数从每辆车的第一次行程算起，不开车的日子也算；没有单次行程时为 null */
+/** 每次开多远、每天开多远。天数从第一次行程算起，不开车的日子也算；没有单次行程时为 null。
+ *  几辆车合计时用同一段天数，不把各车的平均相加：先后开的两辆车会被当成一直同时在开 */
 export function driveSummary(all: VehicleStatistics[], period: Period, today: string): { typicalKm: number; longestKm: number; perDayKm: number; perYearKm: number | null } | null {
   const [from, to] = typeof period === "string" ? [`${period}-01-01`, `${period}-12-31`] : period ? [period.first, period.last] : ["", today];
-  const cars = all.flatMap(stats => {
-    const first = stats.days.find(row => row.driveDistanceKm > 0)?.day;
-    const [begin, end] = [first && first > from ? first : from, to < today ? to : today];
-    if (!first || begin > end) return [];
-    const days = stats.days.filter(row => row.day >= begin && row.day <= end);
-    const length = Math.round((Date.parse(end) - Date.parse(begin)) / 86_400_000) + 1;
-    return [{ length, perDay: days.reduce((sum, row) => sum + row.driveDistanceKm, 0) / length, distances: days.flatMap(row => row.driveDistancesKm ?? []) }];
-  });
-  const distances = cars.flatMap(car => car.distances);
+  const first = all.flatMap(stats => stats.days.find(row => row.driveDistanceKm > 0)?.day ?? []).sort()[0];
+  if (!first) return null;
+  const [begin, end] = [first > from ? first : from, to < today ? to : today];
+  const days = all.flatMap(stats => stats.days.filter(row => row.day >= begin && row.day <= end));
+  const distances = days.flatMap(row => row.driveDistancesKm ?? []);
   if (!distances.length) return null;
-  const perDayKm = cars.reduce((sum, car) => sum + car.perDay, 0);
+  const length = Math.round((Date.parse(end) - Date.parse(begin)) / 86_400_000) + 1;
+  const perDayKm = days.reduce((sum, row) => sum + row.driveDistanceKm, 0) / length;
   return {
     typicalKm: median(distances), longestKm: distances.reduce((most, km) => Math.max(most, km), 0), perDayKm,
-    perYearKm: cars.every(car => car.length >= MIN_YEAR_DAYS) ? perDayKm * 365 : null,
+    perYearKm: length >= MIN_YEAR_DAYS ? perDayKm * 365 : null,
   };
 }
 

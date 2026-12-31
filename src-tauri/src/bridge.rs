@@ -48,6 +48,8 @@ pub struct CarStatus {
     pub expired: bool,
     /// The owner has unbound its account; `expired` is set then too.
     pub unbound: bool,
+    /// The key of the account that reads it.
+    pub account: Option<String>,
 }
 
 pub struct Translated {
@@ -126,6 +128,10 @@ pub fn translate_session(body: &Value) -> Translated {
                 paused: item.get("paused").and_then(Value::as_bool) == Some(true),
                 expired: item.get("expired").and_then(Value::as_bool) == Some(true),
                 unbound: item.get("unbound").and_then(Value::as_bool) == Some(true),
+                account: item
+                    .get("account")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
             });
         }
     }

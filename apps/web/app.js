@@ -1,8 +1,8 @@
 import { keepLevel } from './access.js';
 import { showPage } from './frames.js';
-import { markVehicle, renderCompanions, renderGarage, switchRange } from './garage.js';
+import { markVehicle, renderGarage, switchRange } from './garage.js';
 import { brandOf, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
-import { accountActions, renderAccounts, taskAccounts } from './accounts.js';
+import { taskAccounts } from './accounts.js';
 import { renderRecent } from './recent.js';
 import { dressLogin, followBrand } from './skin.js';
 
@@ -10,10 +10,6 @@ const byId = id => document.getElementById(id);
 const brandNames = { nio: '蔚来', onvo: '乐道', firefly: '萤火虫' };
 const steps = {
   opening: '正在登录…', verifying: '正在确认账号和车辆权限…', renewing: '正在检查登录状态…',
-};
-/* 与「家庭成员」页的说明一致 */
-const levelNotes = {
-  status: '可以看车况，不含位置和行程。', all: '可以查看全部，不能修改。', operate: '可以查看和操作。', admin: '有管理员的全部权限。',
 };
 const dates = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -31,8 +27,8 @@ let companion = null;
 let lastUpdate;
 let loginMode = 'sms';
 let loginBrand = '';
-/* 已登录时再加一个账号（new），或让失效的账号重新登录（again） */
-let adding = '';
+/* 已登录时再加一个账号（'new'），或让一个账号重新登录（那个账号） */
+let adding = null;
 let countdown = 0;
 let countdownTimer;
 let localNotice = '';
@@ -100,10 +96,10 @@ async function updateNotice() {
   notice.textContent = version ? '有新版本 v' + version + '，查看更新内容和步骤' : '';
 }
 
-/* 提醒主人创建账户，或给账户起名字。点开过一次，首页就不再提示；创建账户的按钮在「我的账号」里一直都有 */
+/* 提醒主人创建账户，或给账户起名字。点开过一次，首页就不再提示；创建账户的按钮在「我的账号」页一直都有 */
 const ownerTasks = {
   missing: ['/auth/create', '还没有创建账户，只能在这台机器上看。创建后，手机和其他设备才能连接'],
-  unnamed: ['#visitors', '访问密码照旧能用。现在可以给自己起个名字，也可以在页面里改密码'],
+  unnamed: ['#account', '访问密码照旧能用。现在可以给自己起个名字，也可以在页面里改密码'],
 };
 function ownerNotice(todo) {
   let seen;
@@ -111,14 +107,12 @@ function ownerNotice(todo) {
   const notice = byId('owner-notice');
   const task = ownerTasks[todo];
   notice.hidden = !task || seen === todo;
-  byId('create-owner').hidden = todo !== 'missing';
   if (task) [notice.href, notice.textContent] = task;
   notice.onclick = () => {
     try { localStorage.setItem('nio-seen-owner', todo); } catch { /* As above. */ }
     notice.hidden = true;
   };
 }
-byId('create-owner').onclick = () => { location.href = '/auth/create'; };
 
 const navLink = (page, label) => {
   const link = document.createElement('a');
@@ -155,7 +149,7 @@ function showSection(key) {
   const tabs = byId('tabs');
   if (tabs.dataset.group !== group.id) {
     tabs.dataset.group = group.id;
-    tabs.replaceChildren(...group.pages.filter(id => id !== 'account').map(id => navLink(id, labelOf(id, seen.level))));
+    tabs.replaceChildren(...group.pages.map(id => navLink(id, labelOf(id, seen.level))));
   }
   const home = page === 'home';
   const container = byId('workspace');
@@ -176,7 +170,10 @@ window.addEventListener('hashchange', () => {
 window.addEventListener('message', event => {
   if (event.origin !== location.origin || event.source !== byId('workspace').firstElementChild?.contentWindow) return;
   if (event.data === 'refresh-state') void sync();
-  if (event.data === 'account') byId('open-account').click();
+  if (event.data === 'account') location.hash = 'account';
+  // 「我的账号」页：登录在这里做，老伙伴也由这里打开
+  if (typeof event.data?.login === 'string') openLogin(lastState.accounts.find(account => account.key === event.data.login));
+  if (event.data?.companion) lookBack(event.data.companion);
   // 手机上整屏看一次行程
   if (typeof event.data?.full === 'boolean') byId('dashboard').classList.toggle('full', event.data.full);
 });
@@ -194,18 +191,18 @@ function wantCar(key) {
 }
 
 /* 登录失效时后面带一个按钮；文字没变就不重画，免得正要点的按钮被换掉 */
-function showMessage(text, isError, brand) {
+function showMessage(text, isError, account) {
   const node = byId('message');
   const again = '重新登录';
   node.hidden = !text;
   node.classList.toggle('error', isError);
-  if (node.textContent === text + (brand ? again : '')) return;
+  if (node.textContent === text + (account ? again : '')) return;
   node.textContent = text;
-  if (!brand) return;
+  if (!account) return;
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = again;
-  button.onclick = () => openLogin(brand);
+  button.onclick = () => openLogin(account);
   node.append(button);
 }
 
@@ -217,22 +214,18 @@ function render(state) {
   const busy = phase !== 'idle';
   idle = !busy;
   const active = Boolean(session);
-  const { level, name, protected: guarded } = state.access;
+  const { level } = state.access;
   keepLevel(level);
   // 签到、福利和库存属于蔚来账号，看乐道的车时也保留
   const rewards = Boolean(session?.nioAccount);
   // 隐藏了，或又回到账号里，就回到现在的车
   companion = active && companion && session.companions?.find(car => car.key === companion.key && !car.hidden) || null;
-  const moved = renderNavGroups(companion ? { companion: true } : { rewards, tasks: rewards || taskAccounts(state.accounts).length > 0, level, guarded });
+  const moved = renderNavGroups(companion ? { companion: true } : { rewards, tasks: rewards || taskAccounts(state.accounts).length > 0, level });
   if (session) followBrand(brandOf(companion?.brand ?? session.brand));
   if (!loginBrand) setBrand(state.loginBrand);
   if (adding && !busy && signedIn(state)) closeLogin();
-  if (level !== 'admin') adding = '';
+  if (level !== 'admin') adding = null;
   ownerNotice(state.access.owner);
-  // 安卓应用自己保存凭据，在「更换服务器」里换身份
-  byId('leave').hidden = !guarded || Boolean(window.nioApp);
-  byId('visitor').hidden = !name;
-  byId('visitor').textContent = name ? '你以「' + name + '」的身份登录，' + levelNotes[level] : '';
   // 访客不能登录蔚来账号，没有车时说明原因
   const nothing = !active && level !== 'admin';
   const signin = !nothing && (!active || adding);
@@ -254,16 +247,18 @@ function render(state) {
   }
   byId('cancel-login').hidden = !adding;
   // 已经有账号时，在「设置 → 同步与设置 → 自动备份」里恢复
-  byId('restore').hidden = adding || Boolean(session);
+  byId('restore').hidden = Boolean(adding || session);
   if (signin) {
     wantCar('');
     if (workspaceKey) showSection('');
-    byId('account').close();
     document.title = '登录 · NIO Mate';
     byId('feedback').classList.toggle('error', Boolean(notice) || localError);
     byId('feedback').textContent = notice || localNotice || steps[phase] || '';
-    byId('title').textContent = adding === 'new' ? '添加账号' : (adding ? '重新登录' : '连接') + brandNames[loginBrand] + '账号';
-    byId('hint').hidden = adding !== 'new';
+    const again = adding && adding !== 'new';
+    byId('title').textContent = again ? '重新登录「' + adding.title + '」' : adding ? '添加账号' : '连接' + brandNames[loginBrand] + '账号';
+    byId('hint').hidden = !adding;
+    byId('hint').textContent = again ? '用这个账号原来的手机号。换成别的手机号不会保存，也不会多出一个账号。' : '每个品牌要分别登录，手机号可以相同。';
+    document.querySelector('.brand-tabs').hidden = again;
     if (!appVersion) void updateNotice();
     if (lookedFor !== adding) void lookForEarlier();
     lookedFor = adding;
@@ -288,13 +283,10 @@ function render(state) {
     || (session.unbound ? '这个账号已解除绑定，已停止更新，以前的记录照常查看。' : session.result === 'reauth' ? '登录已失效，已停止更新，以前的记录照常查看。' + (level === 'admin' ? '' : '请联系管理员重新登录。') : '')
     || (shown?.paused ? '这辆车已暂停记录，显示的是上次采样。可以在「设置 → 同步与设置 → 车辆 API」里恢复。' : '')
     || (session.verification?.stale ? '最近同步失败，当前显示上次采样' : ''));
-  showMessage(info, Boolean(notice), ended && level === 'admin' ? session.brand : '');
-  byId('session-hint').textContent = notice || steps[phase] || '';
-  renderAccounts(byId('accounts'), state.accounts, busy, time);
-  renderCompanions((session.companions ?? []).filter(car => !car.hidden));
+  showMessage(info, Boolean(notice), ended && level === 'admin' ? state.accounts.find(account => account.key === session.account) : null);
 }
 
-async function sync(action, key, account, body) {
+async function sync(action, key) {
   const id = ++sequence;
   clearTimeout(timer);
   let delay = 4000;
@@ -307,8 +299,7 @@ async function sync(action, key, account, body) {
       requestedCar = key || '';
       const headers = { 'X-Dash': '1' };
       if (key) headers['X-Vehicle'] = key;
-      if (account) headers['X-Account'] = account;
-      const response = await fetch('/api/' + action, { method: 'POST', headers, body: body && JSON.stringify(body) });
+      const response = await fetch('/api/' + action, { method: 'POST', headers });
       if (response.status === 409) conflict = '其他操作正在进行，请稍后重试。';
       else if (response.status === 404 && key) conflict = '车辆列表已更新，请重新选择。';
       else if (response.status === 403) conflict = '你没有这项权限，请联系管理员。';
@@ -344,7 +335,6 @@ async function sync(action, key, account, body) {
     msg.hidden = false;
     msg.textContent = '服务连接失败，正在重试…';
     msg.classList.add('error');
-    if (byId('account').open) byId('session-hint').textContent = msg.textContent;
   } finally {
     if (id === sequence && !document.hidden) timer = setTimeout(() => sync(), delay);
   }
@@ -358,12 +348,17 @@ function lookBack(key) {
   if (!former) return false;
   companion = former;
   wantCar('');
+  // 从「我的账号」打开时停在它的页面；切回现在的车就到首页
+  if (pageFromHash(location.hash) === 'account') location.hash = 'companion';
   render(lastState);
   return true;
 }
-byId('companion-list').onclick = event => {
-  const key = event.target.closest('button')?.dataset.key;
-  if (key && lookBack(key)) byId('account').close();
+/* 看老伙伴时没有这一页，先回到现在的车 */
+byId('open-account').onclick = () => {
+  if (!companion) return;
+  companion = null;
+  location.hash = 'account';
+  render(lastState);
 };
 byId('vehicles').onclick = event => {
   const key = event.target.closest('button')?.dataset.key;
@@ -524,7 +519,7 @@ byId('native-login').addEventListener('submit', async event => {
   for (const el of document.querySelectorAll('#native-login input, #native-login button')) el.disabled = true;
   try {
     const response = await postJson('/api/login/native', {
-      brand: loginBrand, mode: loginMode, mobile, countryCode: '86', code, password,
+      brand: loginBrand, account: adding?.key, mode: loginMode, mobile, countryCode: '86', code, password,
     });
     if (response.status === 409) { setFeedback('其他操作正在进行，请稍后重试', true); return; }
     if (!response.ok) {
@@ -562,44 +557,28 @@ document.querySelector('.brand-tabs').onclick = event => {
   render(lastState);
 };
 
-function openLogin(brand) {
-  adding = brand ? 'again' : 'new';
+/* 不指明账号就是再加一个 */
+function openLogin(account) {
+  adding = account ?? 'new';
   submitted = false;
-  if (brand) setBrand(brand);
+  if (account) setBrand(account.brand);
+  byId('mobile').value = '';
   setFeedback('');
   render(lastState);
   byId('mobile').focus();
 }
 function closeLogin() {
-  adding = '';
+  adding = null;
   localNotice = '';
 }
-byId('add-account').onclick = () => openLogin();
 byId('cancel-login').onclick = () => { closeLogin(); render(lastState); };
-byId('accounts').onclick = event => accountActions(event, lastState.accounts, {
-  renew: key => void sync('renew', '', key),
-  login: account => openLogin(account.brand),
-  rename: (key, name) => void sync('account-name', '', key, { name }),
-  logout: (key, forget) => void sync('logout', '', key, { forget }),
-});
 
-/* 退出或移除过的账号还有记录时，登录页和「我的账号」给出入口；不是主人时服务器不回答 */
+/* 退出或移除过的账号还有记录时，登录页给出入口；不是主人时服务器不回答 */
 async function lookForEarlier() {
   const response = await fetch('/api/earlier-accounts').catch(() => null);
   const { accounts = [] } = response?.ok ? await response.json() : {};
   for (const link of document.querySelectorAll('.earlier-link')) link.hidden = !accounts.length;
 }
-byId('open-account').onclick = () => {
-  byId('account').showModal();
-  void lookForEarlier();
-};
-byId('close-account').onclick = () => byId('account').close();
-byId('leave').onclick = async () => {
-  await fetch('/auth/logout', { method: 'POST' }).catch(() => {});
-  location.reload();
-};
-byId('change-server').hidden = !window.nioApp?.changeServer;
-byId('change-server').onclick = () => window.nioApp.changeServer();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearTimeout(timer);
   else void sync();

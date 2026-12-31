@@ -6,7 +6,7 @@ import { accountName, BRANDS, carLine, carName, changeEarlier, deleteQuestion, e
 const messageOf = (err: unknown) => err instanceof Error ? err.message : "操作失败，请重试";
 
 /** 以前退出或移除的账号，记录还在：由主人决定显示还是删除。没有时不显示 */
-export function EarlierAccounts({ stamp, page = false }: { stamp?: unknown; page?: boolean }) {
+export function EarlierAccounts({ stamp, page = false, onChange }: { stamp?: unknown; page?: boolean; onChange?: () => void }) {
   const [accounts, setAccounts] = useState<EarlierAccount[] | null>(null);
   const [brands, setBrands] = useState<Record<string, Brand>>({});
   const [busy, setBusy] = useState("");
@@ -22,13 +22,14 @@ export function EarlierAccounts({ stamp, page = false }: { stamp?: unknown; page
     setDone("");
     try {
       setAccounts(await changeEarlier(account.key, what, brands[account.key]));
+      onChange?.();
       setDone(what === "delete" ? `已删除「${accountName(account)}」的记录。` : `「${accountName(account)}」的记录可以看了，账号写着「已解除绑定」，不会更新。`);
     } catch (err) { setError(messageOf(err)); }
     finally { setBusy(""); }
   };
   if (!accounts?.length && !done && !error) return page && accounts ? <p className="empty-state">没有以前账号的记录。</p> : null;
-  return <section className="earlier-accounts" aria-label="以前账号的记录">
-    {!page && <h3>以前账号的记录</h3>}
+  return <section className={"earlier-accounts" + (page ? "" : " stat-chart")} aria-label="以前账号的记录">
+    {!page && <h2>以前账号的记录</h2>}
     {accounts && accounts.length > 0 && <p className="muted">这些账号已经退出或移除，记录还保存在这里，平时不显示。可以重新显示，不用登录；也可以删除。</p>}
     <ul>{accounts?.map(account => <li key={account.key}>
       {account.cars.map(car => <p key={car.key}><strong>{carName(car)}</strong><small>{carLine(car)}</small></p>)}
@@ -49,7 +50,7 @@ export function EarlierAccounts({ stamp, page = false }: { stamp?: unknown; page
   </section>;
 }
 
-/** 网页版从登录页和「我的账号」打开，还没有登录时也能用 */
+/** 网页版从登录页打开，还没有登录时也能用 */
 export function EarlierAccountsPage() {
   return <div className="workspace restore-page">
     <header className="section-actions"><h1>以前账号的记录</h1><a className="btn ghost" href="/">返回</a></header>

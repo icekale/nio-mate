@@ -436,6 +436,7 @@ async fn complete_login(
     config: &DaemonConfig,
     site: SiteLogin,
     brand: Brand,
+    wanted: Option<&str>,
     now: i64,
 ) {
     let mut next = signed_in(&site, now);
@@ -443,6 +444,18 @@ async fn complete_login(
     let key = next.login.account_key();
     {
         let mut core = state.core.lock().unwrap();
+        // A mistyped number would add an account nobody asked for.
+        if let Some(wanted) = wanted.filter(|wanted| *wanted != key) {
+            let account = core.session.account_by_key(wanted);
+            let title = account.map_or("原来的账号".into(), |account| {
+                core.session.title_of(account)
+            });
+            core.session.notice = format!(
+                "这个手机号登录的不是「{title}」，没有改动。请检查手机号；要加的是另一个账号，请用「添加账号」。"
+            );
+            core.session.finish_visit();
+            return;
+        }
         if let Some(prior) = core.session.account_by_key(&key).cloned() {
             next.login.vehicle_id = prior.login.vehicle_id;
             next.login.cars = prior.login.cars;
@@ -505,7 +518,9 @@ pub async fn execute_action(state: &Arc<AppState>, action: SessionAction, config
                     login,
                     state: json!({"cookies": [], "origins": []}),
                 };
-                complete_login(state, config, site, brand_of(config, &input), now).await;
+                let brand = brand_of(config, &input);
+                let wanted = input["account"].as_str();
+                complete_login(state, config, site, brand, wanted, now).await;
             }
             Err(message) => finish(state, &message),
         },

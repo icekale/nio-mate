@@ -93,29 +93,6 @@ function renderVehicles(cars, companions, shown) {
   markVehicle(shown);
 }
 
-const month = at => new Date(at + 288e5).toISOString().slice(0, 7).replace('-', '/');
-let lastFormer = '';
-/** 「我的账号」里的老伙伴，点一位就去看它的记录 */
-export function renderCompanions(companions) {
-  const signature = JSON.stringify(companions.map(car => [car.key, car.name, car.model, car.image, car.firstAt, car.lastAt]));
-  if (lastFormer === signature) return;
-  lastFormer = signature;
-  get('companions').hidden = !companions.length;
-  get('companion-list').replaceChildren(...companions.map(car => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.dataset.key = car.key;
-    const image = drawCompanion(car);
-    if (image) image.alt = '';
-    const label = document.createElement('span');
-    label.textContent = car.name ? companionLabel(car, companions) : '还没起名字';
-    const time = document.createElement('small');
-    time.textContent = month(car.firstAt) + ' – ' + month(car.lastAt);
-    button.append(...[image, label, time].filter(Boolean));
-    return button;
-  }));
-}
-
 export function rows(id, entries) {
   const section = get(id);
   section.replaceChildren();

@@ -21,6 +21,7 @@ pub const CHECKIN_RETRY_COOLDOWN_MS: i64 = 5 * 60_000;
 pub const MAX_CHECKIN_ATTEMPTS: i64 = 4;
 pub const HISTORY_LIMIT: usize = 400;
 const RADIO_META_FILE: &str = "last-fetch-radio.json";
+const CARD_META_FILE: &str = "last-fetch-sign-card.json";
 
 pub const DEFAULT_CHECKIN_URL: &str = "https://gateway-front-external.nio.com/moat/10086//n/c/award/square?event=checkin&collection_id=1843940587332317185";
 pub const SUBMIT_URL: &str = "https://gateway-front-external.nio.com/moat/10086/c/award_cn/checkin";
@@ -419,7 +420,7 @@ fn ms_until_next_radio_wake(
         return None;
     }
     let slot = checkin_slot_for(now_ms, env);
-    let last = read_radio_meta(account_dir, &local_day_key(now_ms));
+    let last = read_day_meta(account_dir, RADIO_META_FILE, &local_day_key(now_ms));
     let wake = if last.get("ok").and_then(Value::as_bool) == Some(true) {
         checkin_slot_for(slot + nio_core::DAY_MS, env)
     } else {
@@ -428,30 +429,55 @@ fn ms_until_next_radio_wake(
     Some((wake - now_ms).max(0))
 }
 
-/// How the Radio check-in went on `day`; null when it has not run yet.
-fn read_radio_meta(account_dir: &Path, day: &str) -> Value {
-    read_json_file(&account_dir.join(RADIO_META_FILE))
+/// Today's card comes with the automatic check-in, once that is confirmed. A card that cannot be
+/// fetched after a few tries is still there tomorrow, when it is asked for again.
+fn ms_until_next_card_wake(
+    account_dir: &Path,
+    now_ms: i64,
+    env: &BTreeMap<String, String>,
+) -> Option<i64> {
+    if !checkin_auto_enabled(env) || !card_missing(account_dir, now_ms) {
+        return None;
+    }
+    let last = read_day_meta(account_dir, CARD_META_FILE, &local_day_key(now_ms));
+    if last["attempts"].as_i64().unwrap_or(0) >= MAX_CHECKIN_ATTEMPTS {
+        return None;
+    }
+    let slot = checkin_slot_for(now_ms, env);
+    let wake = slot.max(last["nextRetryAt"].as_i64().unwrap_or(0));
+    Some((wake - now_ms).max(0))
+}
+
+/// How the Radio check-in or the card went on `day`; null when it has not run yet.
+fn read_day_meta(account_dir: &Path, file: &str, day: &str) -> Value {
+    read_json_file(&account_dir.join(file))
         .filter(|meta| meta.get("run_day").and_then(Value::as_str) == Some(day))
         .unwrap_or(Value::Null)
 }
 
 fn record_radio_run(account_dir: &Path, now: i64, error: Option<&str>) {
+    record_day_run(account_dir, RADIO_META_FILE, "radio", now, error);
+}
+
+fn record_day_run(account_dir: &Path, file: &str, source: &str, now: i64, error: Option<&str>) {
     let day = local_day_key(now);
     let meta = match error {
         None => json!({"ok": true, "run_day": day, "at": now, "error": null}),
         Some(_) => {
-            let last = read_radio_meta(account_dir, &day);
+            let last = read_day_meta(account_dir, file, &day);
             let attempts = last.get("attempts").and_then(Value::as_i64).unwrap_or(0);
-            retry_meta(&day, now, attempts, false, "radio", error)
+            retry_meta(&day, now, attempts, false, source, error)
         }
     };
-    let _ = write_json_atomic(&account_dir.join(RADIO_META_FILE), &meta);
+    let _ = write_json_atomic(&account_dir.join(file), &meta);
 }
 
-/// Until the App or the Radio check-in is due, whichever comes first.
+/// Until the App check-in, its card or the Radio check-in is due, whichever comes first.
 fn ms_until_next_wake(account_dir: &Path, now_ms: i64, env: &BTreeMap<String, String>) -> i64 {
     let app = ms_until_next_checkin_wake(account_dir, now_ms, env);
-    ms_until_next_radio_wake(account_dir, now_ms, env).map_or(app, |radio| radio.min(app))
+    let radio = ms_until_next_radio_wake(account_dir, now_ms, env);
+    let card = ms_until_next_card_wake(account_dir, now_ms, env);
+    radio.into_iter().chain(card).fold(app, i64::min)
 }
 
 pub fn should_run_checkin_now(
@@ -1229,6 +1255,53 @@ async fn run_radio_step_from_env(job: &CheckinJob, now: i64) {
     }
 }
 
+/// Whether today is checked in and its card has not been fetched yet.
+fn card_missing(account_dir: &Path, now: i64) -> bool {
+    confirmed_today(account_dir, now)
+        && read_day_meta(account_dir, CARD_META_FILE, &local_day_key(now))["ok"] != true
+}
+
+/// Fetches the card that comes with today's check-in, once a day. Never fails the caller: the
+/// check-in itself is done by then.
+pub async fn run_card_step_with<T: Transport>(transport: &T, job: &CheckinJob, now: i64) {
+    if !card_missing(&job.account_dir, now) {
+        return;
+    }
+    let day = local_day_key(now);
+    let (claimed, error) = match crate::sign_card::claim_sign_cards_with(transport, job, &day).await
+    {
+        Ok(cards) => {
+            let missing = || "今天的日签卡还没有发放".to_string();
+            let error = match cards.errors.is_empty() {
+                true => (!cards.today).then(missing),
+                false => Some(cards.errors.join("；")),
+            };
+            (cards.claimed, error)
+        }
+        Err(err) => (Vec::new(), Some(err.message)),
+    };
+    let file = CARD_META_FILE;
+    record_day_run(&job.account_dir, file, "sign_card", now, error.as_deref());
+    if !claimed.is_empty() {
+        let message = format!("日签卡已领取 · {}", claimed.join("、"));
+        post_checkin_fetch_log(&job.data_dir, "success", &message);
+    }
+    if let Some(error) = error {
+        post_checkin_fetch_log(&job.data_dir, "error", &format!("日签卡没有领到：{error}"));
+    }
+}
+
+async fn run_card_step(job: &CheckinJob, now: i64) {
+    if !card_missing(&job.account_dir, now) {
+        return;
+    }
+    if let Ok(transport) = nio_fetch::ReqwestTransport::new() {
+        // NIO needs a moment to hand out the card; its app waits about as long.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        run_card_step_with(&transport, job, now).await;
+    }
+}
+
 // ---------------------------------------------------------------- single-flight / triggers
 
 type FlightResult = Result<CheckinOutcome, CheckinError>;
@@ -1293,6 +1366,9 @@ pub async fn run_checkin_force(job: CheckinJob, submit: bool) -> FlightResult {
         run_job.submit = true;
         run_checkin_once(run_job).await
     };
+    if result.is_ok() && (job.active_session() || checkin_auto_enabled(&job.env)) {
+        run_card_step(&job, now).await;
+    }
     if result.is_ok() && radio_checkin_auto_enabled(&job.env) {
         run_radio_step_from_env(&job, now).await;
     }
@@ -1303,13 +1379,18 @@ pub async fn run_checkin_force(job: CheckinJob, submit: bool) -> FlightResult {
 pub async fn run_checkin_if_due(job: CheckinJob) -> bool {
     let app_due = ms_until_next_checkin_wake(&job.account_dir, job.now, &job.env) == 0;
     let radio_due = ms_until_next_radio_wake(&job.account_dir, job.now, &job.env) == Some(0);
-    if !app_due && !radio_due {
+    let card_due = || ms_until_next_card_wake(&job.account_dir, job.now, &job.env) == Some(0);
+    if !app_due && !radio_due && !card_due() {
         return false;
     }
     if !has_checkin_login(&job.env, job.active_session()) {
         return false;
     }
     let ran = app_due && run_checkin_once(job.clone()).await.is_ok();
+    // Asked again, as the check-in above is what makes the card available.
+    if card_due() {
+        run_card_step(&job, job.now).await;
+    }
     if radio_due {
         run_radio_step_from_env(&job, job.now).await;
         return true;

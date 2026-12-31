@@ -4,7 +4,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `index.html` | 主页：首屏、宣传片、四个主要功能、隐私和安装按钮 |
+| `index.html` | 主页：首屏、宣传片、可以拖动的行程、花费、提醒、隐私和安装入口 |
 | `features.html`、`cars.html`、`updates.html` | 功能、支持车型、更新 |
 | `docs.html`、`install.html` | 文档：快速开始、安装 |
 | `guide.html`、`faq.html` | 文档：功能说明、常见问题，筛选按钮和数量由 `site.js` 按分组生成 |
@@ -17,6 +17,8 @@
 - 导航和页尾在每个页面里各写一份，改的时候九个页面一起改，`scripts/site.test.ts` 会检查有没有漏。
 - 主页以前是一整页，发出去的 `#install`、`#faq` 这类链接由 `index.html` 开头的一小段脚本转到现在的页面，不要删。
 - 首屏和皮肤截图有蔚来、乐道、萤火虫三套，文件名以 `nio-`、`onvo-`、`firefly-` 开头，页面里用 `$` 代表。地址后面加 `#onvo` 或 `#firefly` 直接打开对应配色。
+- 主页可以拖动的行程是虚构的，底图是 `img/trip-map.svg`，每分钟一个点写在 `data-points` 里，依次是地图上的横纵坐标、车速、里程和电量，路线和曲线与它一致，改的时候要一起改。
+- 标题直接写这一段讲什么，不写口号。有先后的才编号，成组的入口用一行一条的列表，不做成一格格卡片。
 - 截图都用虚构的数据和路线，行程地图的底图是示意图。更换截图时不要用真实账号。
 - `*-android-*` 是安卓应用的真实通知和小组件，在模拟器里截图后裁成透明圆角，叠在公路插画上。不要放整个手机桌面，里面有别家应用的图标。
 - 安装命令、Compose 配置和给 AI 的说明要与根目录 README 一致，`scripts/site.test.ts` 会检查，也会检查页面之间的链接，以及功能说明里的入口和应用菜单。
@@ -27,13 +29,14 @@
 
 放在 GitHub Pages，域名是 `niomate.net`，前面用 EdgeOne 加速。合并到 `main` 不会自动更新，要在 Actions 里手动运行「发布主页」。
 
+- 发布时 `scripts/stamp-site.mjs` 会给 `site.css`、`site.js` 和标题字体的地址加上版本号，免得刚发布时旧页面配上缓存里的新样式。仓库里的页面不带版本号。
 - 域名在仓库的 Settings → Pages 里设置，不需要 `CNAME` 文件。
 - EdgeOne 的源站填 `icekale.github.io`，回源协议用 HTTPS，回源 HOST 头用加速域名。HOST 用源站域名会返回 404。
 - 域名解析指向 EdgeOne，GitHub 申请不到证书，访客看到的证书由 EdgeOne 提供，所以 Pages 的 Enforce HTTPS 保持关闭。
 
 ## 发布新版本时
 
-在 `updates.html` 最上面加一条，链接到这一版的发布页，乐道和萤火虫的进展有变化时改 `cars.html`。菜单名和 `NIO_BRAND` 的说明改了的话，`docs.html`、`install.html`、`guide.html`、`faq.html` 和 `ai.html` 也要改，功能说明的「下一版会有的」移到对应功能里。合并后手动运行「发布主页」。
+在 `updates.html` 最上面加一条，链接到这一版的发布页，乐道和萤火虫的进展有变化时改 `cars.html`。菜单名和 `NIO_BRAND` 的说明改了的话，`docs.html`、`install.html`、`guide.html`、`faq.html` 和 `ai.html` 也要改，功能说明的「下一版会有的」移到对应功能里。主页行程下面那句“下一版起像这样连在一起”，发布带联动的版本后删掉。合并后手动运行「发布主页」。
 
 ## 标题字体
 

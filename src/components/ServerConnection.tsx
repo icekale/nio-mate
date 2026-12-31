@@ -53,8 +53,8 @@ export function ServerConnection() {
     }
     setLooking(false);
   };
-  return <section className="server-connection" aria-label="连接服务器">
-    <h3>连接服务器</h3>
+  return <section className="stat-chart server-connection" aria-label="连接服务器">
+    <h2>连接服务器</h2>
     {server ? <>
       <p className="muted">已连接 {server}。车况、行程和提醒都来自这台服务器，这台 Mac 不再读取蔚来。添加账号和解除绑定也作用在服务器上，看哪辆车由这台 Mac 自己选。</p>
       <div className="row"><button type="button" className="btn" disabled={busy} onClick={() => void run(() => call("DELETE"))}>断开，改用这台 Mac 自己的数据</button></div>

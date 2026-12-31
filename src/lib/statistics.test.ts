@@ -153,11 +153,15 @@ test("the cost per distance starts with the first recorded trip", () => {
   assert.equal(review(400, null), null);
 });
 
-test("the drive summary counts every day since each car's first drive", () => {
+test("the drive summary counts every day since the first drive", () => {
   const car = (first: string, distances: number[]) => ({ ...stats, days: [dayRow("2026-01-01", { swapCount: 1 }),
     dayRow(first, { driveCount: distances.length, driveDistanceKm: distances.reduce((sum, km) => sum + km, 0), driveDistancesKm: distances })] });
   const cars = [car("2026-02-01", [5, 7, 388]), car("2026-03-02", [9, 51])];
-  assert.deepEqual(driveSummary(cars, null, "2026-03-12"), { typicalKm: 9, longestKm: 388, perDayKm: 400 / 40 + 60 / 11, perYearKm: null });
+  assert.deepEqual(driveSummary(cars, null, "2026-03-12"), { typicalKm: 9, longestKm: 388, perDayKm: 460 / 40, perYearKm: 460 / 40 * 365 });
+  assert.equal(driveSummary([cars[1]], null, "2026-03-12")?.perYearKm, null);
   assert.deepEqual(driveSummary([cars[0]], "2026", "2026-03-12"), { typicalKm: 7, longestKm: 388, perDayKm: 10, perYearKm: 3650 });
   assert.equal(driveSummary(cars, { first: "2026-03-06", last: "2026-03-12" }, "2026-03-12"), null);
+  // 换车：旧车开了 300 天，新车接着开 65 天，合计还是一年的里程
+  const replaced = [car("2025-01-01", [30_000]), car("2025-10-28", [6_500])];
+  assert.equal(driveSummary(replaced, null, "2025-12-31")?.perYearKm, 36_500);
 });

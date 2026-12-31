@@ -2,7 +2,7 @@ import type { Level } from "./access.js";
 
 export type ModulePageId = "updates" | "drives" | "geofences" | "energy" | "settings";
 export type Section = "companion" | "dispatch" | "details" | "trips" | "timeline" | "places" | "journeys" | "orders" | "swaps" | "battery"
-  | "stats" | "trends" | "achievements" | "checkin" | "tasks" | "stock" | "sync" | "account" | "visitors" | "app";
+  | "stats" | "trends" | "achievements" | "checkin" | "tasks" | "stock" | "sync" | "account" | "app";
 export type PageId = "home" | Section | ModulePageId;
 export interface NavGroup {
   id: "overview" | "trips" | "energy" | "stats" | "rewards" | "settings";
@@ -14,7 +14,7 @@ export const pageLabels: Record<PageId, string>;
 export const navGroups: NavGroup[];
 export const modulePages: ModulePageId[];
 export function groupOf(page: PageId): NavGroup;
-export function pageFromHash(hash: string): Exclude<PageId, "account">;
+export function pageFromHash(hash: string): PageId;
 
 export type Brand = "nio" | "onvo" | "firefly";
 export function brandOf(value?: string): Brand;
@@ -22,7 +22,6 @@ export interface Seen {
   rewards?: boolean;
   tasks?: boolean;
   level?: Level;
-  guarded?: boolean;
   desktop?: boolean;
   /** 正在看老伙伴 */
   companion?: boolean;

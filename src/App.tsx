@@ -524,7 +524,7 @@ export default function App() {
         </header>
         <ApiSettings
           brand={brand}
-          initialPanel={window.nioAccount ? "account" : "vehicle"}
+          initialPanel="vehicle"
           checkinData={checkinData}
           checkinMeta={checkinMeta}
           onTriggerCheckin={submitCheckin}
@@ -572,7 +572,7 @@ export default function App() {
   const onHeroAction = (action: HeroAction) => {
     if (action === "vehicle") void refresh("vehicle", true);
     else if (action === "change") void refresh("change", true);
-    else if (action === "token") openSettings(window.nioAccount ? "account" : "quick");
+    else if (action === "token") openSettings("quick");
     else if (action === "log") openSettings("log");
     else if (showSettings && settingsPanel === null) setShowSettings(false);
     else openSettings(null);
@@ -616,7 +616,7 @@ export default function App() {
               type="button"
               className="adjust-alert"
               title={fetchProblems.join("\n")}
-              onClick={() => openSettings(authProblem ? (window.nioAccount ? "account" : "quick") : "log")}
+              onClick={() => openSettings(authProblem ? "quick" : "log")}
             >
               <i />
               {authProblem ? "接口签名或登录失效 · 查看设置" : `${fetchProblems[0]} · 查看日志`}

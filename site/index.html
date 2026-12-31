@@ -16,107 +16,122 @@ if (moved) location.replace(moved);
 </script>
 <script src="site.js"></script>
 <style>
-/* 布局：首屏左边文字，右边一块 Mac 桌面，放真实的菜单栏面板和小组件；下面依次是宣传片、四个主要功能、隐私、安装按钮。各项内容在 features、cars、updates 等页 */
+/* 首屏左边文字，右边一块 Mac 桌面；下面是宣传片、可以拖动的行程、花费账单、提醒、隐私和安装。各项内容在 features、cars、updates 等页 */
 /* 首屏 */
-.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 48px; align-items: center; padding-block: 28px 84px; }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 56px; align-items: center; padding-block: 28px 84px; }
 .hero h1 { font-size: clamp(2rem, 3.6vw, 2.85rem); line-height: 1.28; letter-spacing: .01em; }
 .hero h1 span { display: block; }
 .hero .intro { max-width: 30em; margin-top: 20px; color: var(--hero-muted); font-size: 17px; }
 .hero .intro a { color: inherit; }
-.cta { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 380px; margin-top: 30px; }
-.cta .btn { background: var(--hero-fill); color: var(--hero-on-fill); }
-.cta .btn.plain { background: none; color: var(--hero-ink); box-shadow: inset 0 0 0 1.5px currentColor; }
-.facts { margin-top: 20px; color: var(--hero-muted); font-size: 14px; }
-.facts + .facts { margin-top: 4px; }
-
-.desk { position: relative; height: 520px; border-radius: 18px; overflow: hidden; box-shadow: 0 24px 60px rgb(8 14 32 / 28%); }
+.hero .btn { margin-top: 30px; background: var(--hero-fill); color: var(--hero-on-fill); }
+.self { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 14px; color: var(--hero-muted); font-size: 15px; }
+.self a { padding-block: 9px; color: var(--hero-ink); font-weight: 600; }
+.self + p { color: var(--hero-muted); font-size: 14px; }
+.desk { position: relative; height: 520px; border-radius: 14px; overflow: hidden; box-shadow: 0 24px 60px rgb(8 14 32 / 28%); }
 .desk .wall { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: bottom; transform: scaleX(-1); }
 :root[data-skin="firefly"] .menubar { background: #1b2857; }
 .menubar { position: absolute; inset: 0 0 auto; display: flex; justify-content: flex-end; align-items: center; gap: 18px; height: 30px; padding-inline: 16px; background: rgb(10 16 34 / 38%); color: #fff; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.menubar span { display: inline-flex; align-items: center; gap: 6px; }
-.menubar .on { margin-right: 150px; padding: 1px 8px; border-radius: 5px; background: rgb(255 255 255 / 24%); }
+.menubar button { position: relative; display: inline-flex; align-items: center; gap: 6px; margin-right: 150px; padding: 1px 8px; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; line-height: 22px; cursor: pointer; }
+.menubar button::after { content: ""; position: absolute; inset: -8px -10px; }
+.menubar button:hover, .menubar button[aria-expanded="true"] { background: rgb(255 255 255 / 24%); }
 .menubar svg { width: 17px; height: 16px; }
 .menubar path { fill: none; stroke: #fff; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
 .menubar circle { fill: #fff; }
-.desk .panel-shot { position: absolute; top: 38px; right: 20px; width: 364px; }
+.desk .panel-shot { position: absolute; top: 38px; right: 20px; width: 364px; transform-origin: 40% 0; }
+.desk .panel-shot.shut { visibility: hidden; opacity: 0; }
 .desk .widget-shot { position: absolute; left: 24px; bottom: 24px; width: 170px; border-radius: 22px; }
-.desk-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-top: 18px; color: var(--hero-muted); font-size: 13px; }
-.desk-foot .pick { background: rgb(127 140 170 / 22%); }
-.desk-foot .pick button { color: var(--hero-ink); }
-.desk-foot .pick button[aria-pressed="true"] { background: #fff; color: #14213d; }
+.desk-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 20px; margin-top: 10px; color: var(--hero-muted); font-size: 13px; }
+.desk-foot .pick { color: var(--hero-ink); }
 
 /* 宣传片：先放一张封面，点了才换成视频。手机上是竖屏版，大小以一屏放得下为准，开始播放后转动手机也保持竖屏 */
-.film { --tall: clamp(240px, (100svh - 32px) * 9 / 16, 420px); position: relative; display: block; width: 100%; max-width: 1000px; height: auto; aspect-ratio: 16 / 9; margin: 40px auto 0; border-radius: 18px; overflow: hidden; background: #0d1730; box-shadow: 0 24px 60px rgb(8 14 32 / 24%); }
+.film { --tall: clamp(240px, (100svh - 32px) * 9 / 16, 420px); position: relative; display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; margin-top: 28px; border-radius: 14px; overflow: hidden; background: #0d1730; }
 .film picture { display: contents; }
 .film img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.film span { position: absolute; left: 50%; bottom: 7%; display: flex; align-items: center; gap: 12px; padding: 13px 24px 13px 20px; border-radius: 99px; background: #fff; color: #14213d; font-weight: 600; line-height: 1.3; white-space: nowrap; transform: translateX(-50%); box-shadow: 0 6px 24px rgb(8 14 32 / 40%); }
+.film span { position: absolute; left: 28px; bottom: 28px; display: flex; align-items: center; gap: 12px; padding: 13px 22px 13px 18px; border-radius: var(--r-btn); background: #fff; color: #14213d; font-weight: 600; line-height: 1.3; white-space: nowrap; }
 .film span::before { content: ""; width: 0; height: 0; border: solid transparent; border-width: 8px 0 8px 13px; border-left-color: #e88a00; }
 .film:hover span { background: #ffad33; }
 .film:hover span::before { border-left-color: #14213d; }
 .film.tall { max-width: var(--tall); aspect-ratio: 9 / 16; }
-.film + .note { margin-top: 18px; }
 
-/* 四个主要功能：上面一张画面，下面一句话，点开到功能页 */
-.peeks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 44px 32px; margin-top: 44px; }
-.peek { display: block; color: inherit; text-decoration: none; }
-.peek h3 { margin-top: 20px; }
-.peek p { margin-top: 4px; color: var(--muted); }
-.peek .go { margin-top: 6px; color: var(--accent); }
-.peek:hover .go { text-decoration: underline; }
-.art { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: var(--tint); }
-.peek:hover .art { border-color: var(--accent); }
-.art img { display: block; height: auto; }
-.art .wall { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: bottom; }
-/* 只露出截图里的地图 */
-.art.map img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 78%; }
-/* 费用按应用里「成本回顾」的样子画，数字和统计截图一致 */
-.bill { display: grid; gap: 10px; width: 80%; padding: 24px 26px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); color: var(--muted); font-size: 14px; line-height: 1.4; font-variant-numeric: tabular-nums; }
-.bill b { color: var(--ink); font-size: 15px; }
-.bill strong { margin-right: 6px; color: var(--ink); font-size: 34px; line-height: 1.15; }
-.share { display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; }
-.key { display: grid; grid-template-columns: repeat(2, auto); justify-content: start; gap: 6px 24px; white-space: nowrap; }
-.key span::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 8px; border-radius: 3px; background: var(--c); }
-.art .glass { position: relative; width: 60%; }
-.art .tile { position: absolute; left: 7%; top: 14%; width: 33%; }
-.art .toast { position: absolute; right: 6%; top: 14%; width: 50%; }
+/* 行程：地图、读数和速度曲线说的是同一刻，拖动或把鼠标移到地图、曲线上都会一起变 */
+.ride { margin-top: 28px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); --a: #dc2626; --b: #ea580c; --c: #ca8a04; --d: #16a34a; }
+.ride .a { stroke: var(--a); } .ride .b { stroke: var(--b); } .ride .c { stroke: var(--c); } .ride .d { stroke: var(--d); }
+.ride-map svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.ride-map .line { fill: none; stroke-width: 4.4; stroke-linejoin: round; }
+.ride-map .end { fill: #fff; stroke: #14213d; stroke-width: 2.4; }
+.ride-map .here { fill: #14213d; stroke: #fff; stroke-width: 3; }
+.ride-now { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; padding: 22px 26px 6px; font-variant-numeric: tabular-nums; }
+.ride-now dt { color: var(--muted); font-size: 14px; }
+.ride-now dd { font-size: 30px; font-weight: 600; line-height: 1.25; }
+.ride-now small { color: var(--muted); font-size: 15px; font-weight: 400; }
+.ride-speed { padding: 14px 26px 16px; }
+.plot { position: relative; height: 128px; margin-inline: 8px; cursor: ew-resize; touch-action: pan-y; }
+.plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.plot path { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.plot .grid { stroke: var(--line); stroke-width: 1; }
+.plot span { position: absolute; left: 0; color: var(--muted); font-size: 12px; line-height: 1; transform: translateY(-130%); pointer-events: none; }
+.plot .now { position: absolute; top: 0; bottom: -10px; width: 2px; margin-left: -1px; background: var(--ink); }
+.ride input { display: block; width: 100%; height: 28px; margin: 0; accent-color: var(--accent); cursor: ew-resize; }
+.ride input:focus-visible { outline: 3px solid var(--accent); outline-offset: 0; border-radius: 6px; }
+.ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; }
+
+/* 花费：一张账单 */
+.money { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px 72px; align-items: start; }
+.sum { margin-top: 24px; font-size: clamp(2.6rem, 5.4vw, 4rem); font-weight: 600; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.share { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; }
+.bill { width: 100%; margin-top: 14px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.bill :is(th, td) { padding-block: 14px; border-top: 1px solid var(--line); text-align: left; vertical-align: baseline; font-weight: 400; }
+.bill tr:first-child > * { border-top: 0; }
+.bill th { width: 8em; font-weight: 600; white-space: nowrap; }
+.bill th::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 10px; border-radius: 3px; background: var(--c); }
+.bill td { color: var(--muted); }
+.bill td:last-child { color: var(--ink); font-size: 18px; font-weight: 600; text-align: right; white-space: nowrap; }
+
+/* 提醒：左边 Mac 桌面，右边手机 */
+.tell { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 3fr); gap: 28px 40px; margin-top: 28px; }
+.tell figure { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.tell figcaption { margin-top: 14px; color: var(--muted); }
+.scene { position: relative; display: grid; place-items: center; min-height: 420px; border-radius: 14px; overflow: hidden; }
+.scene .wall { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: bottom; }
+.scene .glass { position: relative; width: min(82%, 440px); }
+.tell .phone { width: 100%; max-width: 280px; margin-inline: auto; box-shadow: none; }
 
 /* 隐私 */
-.private { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; }
-.rows { font-size: 15px; }
+.private { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px 72px; }
 .rows > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 16px; padding-block: 13px; border-top: 1px solid var(--line); }
+.rows > div:first-child { padding-top: 6px; border-top: 0; }
 .rows dt { font-weight: 600; }
 .rows dd { color: var(--muted); }
-.private .note { text-align: left; }
-
-/* 安装按钮 */
-.start { padding-block: 52px; text-align: center; }
-.ai.start p { margin-inline: auto; }
-.start .ai-do { justify-content: center; margin-top: 26px; }
 
 @media (max-width: 900px) {
-  .hero { grid-template-columns: minmax(0, 1fr); gap: 36px; padding-block: 16px 64px; }
-  .private { grid-template-columns: minmax(0, 1fr); }
+  .hero { grid-template-columns: minmax(0, 1fr); gap: 36px; padding-block: 16px 56px; }
+  .private, .money { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
-  .cta { max-width: none; }
-  .film { margin-top: 28px; border-radius: 12px; }
-  a.film { max-width: var(--tall); aspect-ratio: 9 / 16; }
-  .film span { padding: 10px 18px 10px 15px; font-size: 14px; }
-  .cta .btn { padding-inline: 8px; }
+  .film { border-radius: 10px; }
+  a.film { max-width: var(--tall); aspect-ratio: 9 / 16; margin-inline: auto; }
+  .film.tall { margin-inline: auto; }
+  .film span { left: 16px; bottom: 16px; padding: 10px 16px 10px 14px; font-size: 14px; }
   .desk { height: 500px; }
   .desk .panel-shot { right: 10px; left: 10px; width: auto; }
   .desk .widget-shot { left: 14px; bottom: 14px; width: 128px; border-radius: 17px; }
-  .menubar .on { margin-right: 60px; }
-  .peeks { grid-template-columns: minmax(0, 1fr); gap: 36px; }
-  .bill { width: 90%; padding: 16px 18px; gap: 8px; font-size: 13px; }
-  .bill strong { font-size: 28px; }
-  .key { gap: 4px 12px; font-size: 12px; }
-  .key span::before { margin-right: 6px; }
+  .menubar button { margin-right: 60px; }
+  .ride-now { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; padding: 16px 16px 4px; }
+  .ride-now dd { font-size: 24px; }
+  .ride-speed { padding: 14px 8px 14px; }
+  .ends { padding-inline: 8px; }
+  .bill tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-block: 12px; border-top: 1px solid var(--line); }
+  .bill tr:first-child { border-top: 0; }
+  .bill :is(th, td) { padding: 0; border: 0; }
+  .bill td:nth-child(2) { grid-row: 2; padding-left: 21px; font-size: 15px; }
+  .tell { grid-template-columns: minmax(0, 1fr); }
+  .scene { min-height: 340px; }
+  .scene .glass { width: 88%; }
   .rows > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .desk .panel-shot { animation: drop .5s cubic-bezier(.23, 1, .32, 1) both; }
-  @keyframes drop { from { transform: translateY(-12px); } }
+  .desk .panel-shot { transition: opacity .16s, transform .22s cubic-bezier(.23, 1, .32, 1), visibility .16s; }
+  .desk .panel-shot.shut { transform: translateY(-8px) scale(.98); }
 }
 </style>
 </head>
@@ -137,23 +152,18 @@ if (moved) location.replace(moved);
       <div>
         <h1><span>开过的路，花过的钱，</span><span>都记在自己家里。</span></h1>
         <p class="intro">给蔚来车主的本地用车看板，<a href="cars.html">乐道和萤火虫正在测试</a>。自动记录行程、充电和换电，算清每一笔用车花费。</p>
-        <div class="cta">
-          <a class="btn" href="ai.html">让 AI 带你装</a>
-          <a class="btn plain" href="https://github.com/icekale/nio-mate/releases/latest">下载 Mac 版</a>
-          <a class="btn plain" href="install.html#docker">用 Docker 安装</a>
-          <a class="btn plain" href="https://github.com/icekale/nio-mate/releases/latest">下载安卓版</a>
-        </div>
-        <p class="facts">安卓版要先装好 Docker 版才能用。</p>
-        <p class="facts">免费开源。独立项目，与蔚来公司无关。</p>
+        <a class="btn" href="ai.html">让 AI 带你装</a>
+        <p class="self"><span style="padding-block:9px">自己装</span><a href="https://github.com/icekale/nio-mate/releases/latest">Mac 版</a><a href="install.html#docker">Docker 版</a><a href="install.html#android">安卓版</a></p>
+        <p>免费开源，和蔚来公司无关。</p>
       </div>
       <div>
         <div class="desk">
           <img class="wall" data-shot="road-$.svg" src="img/road-nio.svg" alt="">
-          <div class="menubar" aria-hidden="true"><span class="on"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>75%</span><span>周三 11:54</span></div>
-          <div class="glass panel-shot"><img data-shot="$-panel.webp" src="img/nio-panel.webp" alt="菜单栏面板：剩余电量 75%，续航 450 km，已驻车，已上锁"></div>
+          <div class="menubar"><button type="button" data-panel="panel" aria-controls="panel" aria-expanded="true" aria-label="打开或收起菜单栏面板"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>75%</button><span aria-hidden="true">周三 11:54</span></div>
+          <div class="glass panel-shot" id="panel"><img data-shot="$-panel.webp" src="img/nio-panel.webp" alt="菜单栏面板：剩余电量 75%，续航 450 km，已驻车，已上锁"></div>
           <div class="glass widget-shot"><img data-shot="$-widget.webp" src="img/nio-widget.webp" alt="桌面小组件：剩余电量 75%，续航 450 km"></div>
         </div>
-        <div class="desk-foot"><div class="pick" role="group" aria-label="选择配色"><button type="button" data-pick="nio" aria-pressed="true">蔚来</button><button type="button" data-pick="onvo" aria-pressed="false">乐道</button><button type="button" data-pick="firefly" aria-pressed="false">萤火虫</button></div><span>应用界面截图，演示数据，桌面为示意</span></div>
+        <div class="desk-foot"><div class="pick" role="group" aria-label="选择配色"><button type="button" data-pick="nio" aria-pressed="true">蔚来</button><button type="button" data-pick="onvo" aria-pressed="false">乐道</button><button type="button" data-pick="firefly" aria-pressed="false">萤火虫</button></div><span>演示数据，桌面为示意。菜单栏图标可以点</span></div>
       </div>
     </div>
   </div>
@@ -162,26 +172,58 @@ if (moved) location.replace(moved);
 <main class="page">
 <section id="film"><div class="wrap">
   <div class="head">
-    <h2>一趟路，一年的数据</h2>
-    <p class="lead">52 秒看完：这趟路哪里堵，冬天能跑多远，停着掉多少电，电池少了几度，哪个轮胎漏气。</p>
+    <h2>52 秒的介绍视频</h2>
+    <p class="lead">一趟路的车速，冬天的续航，停车掉的电，电池每年少几度，还有慢慢漏气的那个轮胎。</p>
   </div>
   <a class="film" href="film.mp4" data-film data-tall="film-tall.mp4"><picture><source media="(max-width: 600px)" srcset="img/film-tall.webp" width="1080" height="1920"><img src="img/film.webp" width="1600" height="900" loading="lazy" alt="视频封面：续航、停车掉电、电池健康、胎压、里程、花费等十三块数据，中间是一年开过的路"></picture><span>播放视频 · 52 秒 · 约 22 MB</span></a>
-  <p class="note">点了才下载，边下边播，有配乐。片中均为演示数据。</p>
+  <p class="note">点了才下载，有配乐，片中都是演示数据。</p>
 </div></section>
 
-<section id="features"><div class="wrap">
+<section id="ride-demo"><div class="wrap">
   <div class="head">
-    <h2>登录以后，它自己记</h2>
-    <p class="lead">定时读取车况，在你的设备上整理成行程、花费和电池记录。几个账号、几辆车，都同时记。</p>
+    <h2>每次行程都有路线和车速</h2>
+    <p class="lead">开完自动记下，不用按开始和结束。安装以前约三年的行程，也会从蔚来补回来。拖动下面的滑块，看这 39 分钟怎么开的。</p>
   </div>
-  <div class="peeks">
-    <a class="peek" href="features.html#trip"><span class="art map"><img data-shot="$-map.webp" src="img/nio-map.webp" width="1168" height="1305" loading="lazy" alt=""></span><h3>这趟路哪里快、哪里堵，点开就知道</h3><p>路线按快慢上色。安装以前约三年的行程，也会补回路线。</p><span class="go">查看行程</span></a>
-    <a class="peek" href="features.html#cost"><span class="art" aria-hidden="true"><span class="bill"><b>成本回顾</b><span><strong>¥16,536</strong> 2026 年</span><span class="share"><i style="flex:53;background:var(--rent)"></i><i style="flex:31;background:var(--insure)"></i><i style="flex:15;background:var(--swap)"></i><i style="flex:1;background:var(--charge)"></i></span><span class="key"><span style="--c:var(--rent)">电池租金 ¥8,713</span><span style="--c:var(--insure)">保险 ¥5,186</span><span style="--c:var(--swap)">换电 ¥2,453</span><span style="--c:var(--charge)">充电 ¥185</span></span></span></span><h3>今年用车花了多少</h3><p>电池租金、保险、换电和充电算在一起，还能看省了多少油费。</p><span class="go">查看花费</span></a>
-    <a class="peek" href="features.html#mac-look"><span class="art"><img class="wall" data-shot="road-$.svg" src="img/road-nio.svg" loading="lazy" alt=""><span class="glass"><img data-shot="$-alarm.webp" src="img/nio-alarm.webp" width="728" height="660" loading="lazy" alt=""></span></span><h3>门没关、没锁车，抬眼就看到</h3><p>Mac 菜单栏面板直接标出来，没锁车还会发通知。</p><span class="go">查看 Mac 版</span></a>
-    <a class="peek" href="features.html#android"><span class="art"><img class="wall" data-shot="road-$.svg" src="img/road-nio.svg" loading="lazy" alt=""><img class="tile" data-shot="$-android-widget.webp" src="img/nio-android-widget.webp" width="462" height="585" loading="lazy" alt=""><img class="toast" data-shot="$-android-note.webp" src="img/nio-android-note.webp" width="760" height="228" loading="lazy" alt=""></span><h3>手机上也有提醒和小组件</h3><p>安卓应用连接你自己的 Docker 版，看到的是同一份记录。</p><span class="go">查看安卓应用</span></a>
+  <!-- trip:start 虚构的行程，每个点是地图位置、车速、里程和电量 -->
+  <div class="ride" id="ride" data-points='[[567.1,38.8,17,0,86],[563.3,36.8,17,0.3,85.9],[557.5,33.5,26,0.7,85.9],[550.4,30.1,31,1.2,85.8],[545,28.7,22,1.6,85.7],[537.1,31.4,34,2.2,85.6],[532.1,36.8,29,2.6,85.5],[525.9,44.3,38,3.3,85.3],[516.3,51.1,47,4.1,85.2],[501.2,56.5,63,5.1,85],[480.9,54.2,82,6.5,84.7],[459.6,41.6,97,8.1,84.4],[434.4,33.8,104,9.8,84],[406.8,30.7,109,11.6,83.7],[379.1,35.8,111,13.5,83.3],[355,48.1,106,15.2,82.9],[334.4,64,102,16.9,82.6],[319.1,84.1,99,18.6,82.2],[301.3,103.6,104,20.3,81.9],[277.8,118,108,22.1,81.5],[250.8,127,112,24,81.2],[224.4,123.1,105,25.7,80.8],[201.5,121.6,91,27.3,80.5],[183.8,127.9,74,28.5,80.2],[169.6,136.8,66,29.6,80],[159.8,147.7,58,30.5,79.8],[153.6,164.1,69,31.7,79.6],[144.6,179.9,72,32.9,79.4],[133.2,190.3,61,33.9,79.2],[121.4,197.3,54,34.8,79],[105.8,198.1,63,35.9,78.7],[92.6,192.2,57,36.8,78.6],[81.8,189.6,44,37.5,78.4],[73.7,193.9,37,38.2,78.3],[67,201.9,41,38.8,78.2],[61.7,208.5,33,39.4,78],[57,213.8,28,39.9,77.9],[51.1,220.8,36,40.5,77.8],[47.3,225.6,24,40.9,77.7],[45,228.3,14,41.1,77.7]]'>
+    <div class="ride-map"><svg viewBox="0 0 612.1 257.1" role="img" aria-label="虚构的一次行程，路线按车速分成四种颜色"><image href="img/trip-map.svg" width="612.1" height="257.1"/><g class="line"><path class="a" d="M567.1 38.8L563.3 36.8"/><path class="b" d="M563.3 36.8L557.5 33.5L550.4 30.1L545 28.7L537.1 31.4L532.1 36.8L525.9 44.3"/><path class="c" d="M525.9 44.3L516.3 51.1L501.2 56.5"/><path class="d" d="M501.2 56.5L480.9 54.2L459.6 41.6L434.4 33.8L406.8 30.7L379.1 35.8L355 48.1L334.4 64L319.1 84.1L301.3 103.6L277.8 118L250.8 127L224.4 123.1L201.5 121.6"/><path class="c" d="M201.5 121.6L183.8 127.9L169.6 136.8L159.8 147.7L153.6 164.1L144.6 179.9L133.2 190.3L121.4 197.3L105.8 198.1L92.6 192.2L81.8 189.6"/><path class="b" d="M81.8 189.6L73.7 193.9"/><path class="c" d="M73.7 193.9L67 201.9"/><path class="b" d="M67 201.9L61.7 208.5L57 213.8L51.1 220.8L47.3 225.6"/><path class="a" d="M47.3 225.6L45 228.3"/></g><circle class="end" cx="567.1" cy="38.8" r="4.5"/><circle class="end" cx="45" cy="228.3" r="4.5"/><circle class="here" cx="250.8" cy="127" r="7"/></svg></div>
+    <dl class="ride-now"><div><dt>时间</dt><dd data-now="time">09:42</dd></div><div><dt>平均车速</dt><dd><span data-now="speed">112</span> <small>km/h</small></dd></div><div><dt>已经开了</dt><dd><span data-now="km">24.0</span> <small>km</small></dd></div><div><dt>剩余电量</dt><dd><span data-now="soc">81.2</span> <small>%</small></dd></div></dl>
+    <div class="ride-speed"><div class="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="grid" d="M0 66.7H100M0 33.3H100M0 100H100"/><path class="a" d="M0 85.8L2.56 85.8"/><path class="b" d="M2.56 85.8L5.13 78.3L7.69 74.2L10.26 81.7L12.82 71.7L15.38 75.8L17.95 68.3"/><path class="c" d="M17.95 68.3L20.51 60.8L23.08 47.5"/><path class="d" d="M23.08 47.5L25.64 31.7L28.21 19.2L30.77 13.3L33.33 9.2L35.9 7.5L38.46 11.7L41.03 15L43.59 17.5L46.15 13.3L48.72 10L51.28 6.7L53.85 12.5L56.41 24.2"/><path class="c" d="M56.41 24.2L58.97 38.3L61.54 45L64.1 51.7L66.67 42.5L69.23 40L71.79 49.2L74.36 55L76.92 47.5L79.49 52.5L82.05 63.3"/><path class="b" d="M82.05 63.3L84.62 69.2"/><path class="c" d="M84.62 69.2L87.18 65.8"/><path class="b" d="M87.18 65.8L89.74 72.5L92.31 76.7L94.87 70L97.44 80"/><path class="a" d="M97.44 80L100 88.3"/></svg><i class="now" style="left:51.28%"></i><span style="top:33.3%">80 km/h</span><span style="top:66.7%">40</span></div>
+      <input type="range" min="0" max="39" value="20" aria-label="行程进行到哪一刻" hidden><p class="ends"><span>09:22 出发</span><span>10:01 到达</span></p></div>
   </div>
-  <p class="more-link"><a class="btn line" href="features.html">查看全部功能</a></p>
-  <p class="note">画面使用演示数据，地图和桌面背景为示意。</p>
+  <!-- trip:end -->
+  <p class="note">路线是虚构的，底图为示意，应用里用高德地图。现在的 v2.10.0 里路线和车速是分开的两张图，下一版起像这样连在一起。</p>
+  <p class="more-link"><a class="go" href="features.html#trip">行程还能看什么</a></p>
+</div></section>
+
+<section id="money"><div class="wrap money">
+  <div>
+    <h2>一年用车花了多少</h2>
+    <p class="sum">¥16,536</p>
+    <p class="lead">一辆租电的车在 2026 年的花费，演示数据。应用里还会和同级别油车比，算出省了多少油费。</p>
+    <p class="more-link"><a class="go" href="features.html#cost">花费怎么算</a></p>
+  </div>
+  <div>
+    <div class="share" aria-hidden="true"><i style="flex:8713;background:var(--rent)"></i><i style="flex:5186;background:var(--insure)"></i><i style="flex:2453;background:var(--swap)"></i><i style="flex:185;background:var(--charge)"></i></div>
+    <table class="bill">
+      <tr style="--c:var(--rent)"><th scope="row">电池租金</th><td>每天从蔚来账单读取</td><td>¥8,713</td></tr>
+      <tr style="--c:var(--insure)"><th scope="row">保险</th><td>填一次，按天分摊</td><td>¥5,186</td></tr>
+      <tr style="--c:var(--swap)"><th scope="row">换电</th><td>31 次，按实付算</td><td>¥2,453</td></tr>
+      <tr style="--c:var(--charge)"><th scope="row">充电</th><td>15 次，家里按你填的电价算</td><td>¥185</td></tr>
+    </table>
+    <p class="note">每项各自四舍五入，加起来会差 1 元。</p>
+  </div>
+</div></section>
+
+<section id="tell"><div class="wrap">
+  <div class="head">
+    <h2>没锁车、门没关，会告诉你</h2>
+    <p class="lead">电量低、充电完成和胎压异常也会提醒，每一类都能单独关掉。</p>
+  </div>
+  <div class="tell">
+    <figure><div class="scene"><img class="wall" data-shot="road-$.svg" src="img/road-nio.svg" loading="lazy" alt=""><div class="glass"><img data-shot="$-alarm.webp" src="img/nio-alarm.webp" width="728" height="660" loading="lazy" alt="菜单栏面板标出未上锁和左后门没关"></div></div><figcaption>Mac 菜单栏面板直接标出来，没锁车还会发通知。<a href="features.html#mac-look">Mac 版</a></figcaption></figure>
+    <figure><div class="phone home-screen"><img class="wall" data-shot="road-$.svg" src="img/road-nio.svg" loading="lazy" alt=""><img class="toast" data-shot="$-android-note.webp" src="img/nio-android-note.webp" width="760" height="228" loading="lazy" alt="系统通知：车辆未上锁，请确认后锁车"><img class="tile" data-shot="$-android-widget.webp" src="img/nio-android-widget.webp" width="462" height="585" loading="lazy" alt="桌面小组件：剩余电量 75%，续航 450 km，未锁车"></div><figcaption>安卓通知和桌面小组件，要配合 Docker 版使用。<a href="features.html#android">安卓版</a></figcaption></figure>
+  </div>
 </div></section>
 
 <section id="private"><div class="wrap private">
@@ -201,10 +243,12 @@ if (moved) location.replace(moved);
 </div></section>
 
 <section id="start"><div class="wrap">
-  <div class="ai start">
-    <h2>找一台设备，现在就装</h2>
-    <p>平时用 Mac 就装 Mac 版。有 NAS 或常开的主机，就装 Docker 版，再给安卓手机装客户端。</p>
-    <div class="ai-do"><a class="btn" href="ai.html">让 AI 带你装</a><a class="btn plain" href="https://github.com/icekale/nio-mate/releases/latest">下载 Mac 版</a><a class="btn plain" href="install.html#docker">用 Docker 安装</a><a class="btn plain" href="https://github.com/icekale/nio-mate/releases/latest">下载安卓版</a></div>
+  <h2>装在哪里</h2>
+  <div class="tiles">
+    <a href="https://github.com/icekale/nio-mate/releases/latest"><strong>下载 Mac 版</strong><span>平时用 Mac 就装它，菜单栏随时能看。Mac 睡眠时不记录。</span></a>
+    <a href="install.html#docker"><strong>用 Docker 安装</strong><span>有 NAS 或常开的主机就选它，一直在记，手机和电脑用浏览器都能看。</span></a>
+    <a href="https://github.com/icekale/nio-mate/releases/latest"><strong>下载安卓版</strong><span>先装好 Docker 版，再给手机装，有通知和桌面小组件。</span></a>
+    <a href="ai.html"><strong>让 AI 带你装</strong><span>不熟悉命令的话，复制一句话发给 AI 助手，它一步一步带你做。</span></a>
   </div>
 </div></section>
 </main>
@@ -214,7 +258,25 @@ if (moved) location.replace(moved);
   <nav aria-label="了解"><strong>了解</strong><a href="features.html">功能</a><a href="cars.html">支持车型</a><a href="updates.html">最近更新</a><a href="index.html#private">隐私</a></nav>
   <nav aria-label="文档"><strong>文档</strong><a href="docs.html">快速开始</a><a href="install.html">安装</a><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a><a href="ai.html">让 AI 带你装</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a></nav>
   <nav aria-label="项目"><strong>项目</strong><a href="https://github.com/icekale/nio-mate">源代码</a><a href="https://github.com/icekale/nio-mate/releases">全部版本</a><a href="https://github.com/icekale/nio-mate/issues">反馈问题</a></nav>
-  <p class="legal">NIO Mate 是独立的开源项目，与蔚来公司及旗下的蔚来、乐道、萤火虫品牌没有隶属、授权或赞助关系，品牌和车型名称归各自所有者。代码采用 AGPL-3.0 许可，基于 <a href="https://github.com/real3841/NIO-Dash">real3841/NIO-Dash</a> 开发。</p>
+  <p class="legal">NIO Mate 是独立的开源项目，与蔚来公司及旗下的蔚来、乐道、萤火虫品牌没有隶属、授权或赞助关系，品牌和车型名称归各自所有者。代码采用 AGPL-3.0 许可。</p>
 </div></footer>
+<script>
+// 行程：地图、读数、曲线和滑块一起走
+const ride = document.getElementById('ride'), points = JSON.parse(ride.dataset.points), slider = ride.querySelector('input'), map = ride.querySelector('.ride-map svg'), plot = ride.querySelector('.plot');
+const now = name => ride.querySelector(`[data-now="${name}"]`);
+function go(i) {
+  const [x, y, speed, km, soc] = points[i], minute = 22 + i, time = `${minute < 60 ? '09' : '10'}:${String(minute % 60).padStart(2, '0')}`;
+  slider.value = i;
+  slider.setAttribute('aria-valuetext', `${time}，平均 ${speed} km/h，已开 ${km.toFixed(1)} km，电量 ${soc.toFixed(1)}%`);
+  const here = ride.querySelector('.here'); here.setAttribute('cx', x); here.setAttribute('cy', y);
+  ride.querySelector('.now').style.left = i / (points.length - 1) * 100 + '%';
+  now('time').textContent = time; now('speed').textContent = speed; now('km').textContent = km.toFixed(1); now('soc').textContent = soc.toFixed(1);
+}
+slider.hidden = false;
+slider.addEventListener('input', () => go(+slider.value));
+const along = e => { const box = plot.getBoundingClientRect(); go(Math.round(Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * (points.length - 1))); };
+const onMap = e => { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(map.getScreenCTM().inverse()), far = points.map(([x, y]) => Math.hypot(x - p.x, y - p.y)); go(far.indexOf(Math.min(...far))); };
+for (const [box, run] of [[plot, along], [map, onMap]]) for (const name of ['pointermove', 'pointerdown']) box.addEventListener(name, run);
+</script>
 </body>
 </html>
