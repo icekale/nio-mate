@@ -204,19 +204,23 @@ li{margin-top:8px;overflow-wrap:anywhere}
 .warn{padding:12px 15px;border-radius:10px;background:var(--bad-soft);color:var(--bad)}
 .hint{margin:16px 0 0;font-size:13px}
 .later{display:block;margin-top:16px;font-size:14px;text-align:center}
-.lock{--link:#fff;--bad:#ffc9c4;display:block;background:#14213d;color:#fff}
-.lock .scene{position:fixed;inset:0;height:max(100%,760px)}
-.lock .brand{position:relative;top:0;left:0;width:fit-content;margin:0 auto;padding:max(56px,13svh) 0 34px;gap:12px;font-size:21px}
-.lock .brand svg{width:34px}
-.lock form{position:relative;margin:0 auto;padding:0 0 40px;text-align:center}
-.row{display:flex;padding:5px;border-radius:12px;background:#fff}
-.row:focus-within{box-shadow:0 0 0 3px #ffad3399}
-.row input{flex:1;min-width:0;height:42px;padding:0 12px;border:0;box-shadow:none;background:none;color:#14213d;color-scheme:light}
+.lock{--link:#fff;--bad:#fff;display:block;padding-top:max(24px,47svh - 7.6em);background:#14213d;color:#fff;font-size:clamp(16px,1.6svh,22px)}
+.lock .scene{position:fixed;inset:0;height:max(100%,760px);overflow:hidden;background:linear-gradient(#0c1528,#14213d 34%)}
+.lock .scene img{top:33.4%;left:50%;width:max(100%,289svh,2197px);height:auto;transform:translateX(-50%)}
+.lock .brand{position:relative;top:0;left:0;flex-direction:column;width:fit-content;margin:0 auto;gap:.4em;font-size:1.3em;line-height:1.4}
+.lock .brand svg{width:3em}
+.lock form{position:relative;width:min(24em,100% - 48px);margin:0 auto;padding:1.9em 0 40px;text-align:center}
+.row{display:flex;padding:.34em;border-radius:.85em;background:#fff}
+.row:focus-within{box-shadow:0 0 0 4px #ffffff47}
+.row.bad{box-shadow:0 0 0 4px #ff6f61}
+.row input{flex:1;min-width:0;height:3em;padding:0 .9em;border:0;box-shadow:none;background:none;color:#14213d;font-size:max(16px,1em);color-scheme:light}
 .row input::placeholder{color:#5a6171;opacity:1}
-.row button{width:auto;min-height:42px;margin:0;padding:0 20px;border-radius:8px;background:#ffad33;color:#14213d;font-weight:600}
+.row button{width:auto;min-height:0;margin:0;padding:0 1.4em;border-radius:.6em;background:#ffad33;color:#14213d;font-weight:600}
 .row button:hover,.row button:active{background:#ffbe5c}
-details{margin-top:12px;font-size:14px}
-summary{width:fit-content;min-height:32px;margin:0 auto;padding:4px 8px;list-style:none;cursor:pointer}
+.line{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:0 1em;margin-top:.8em;font-size:.94em}
+.line .err{margin:0;font-weight:600}
+details[open]{flex-basis:100%}
+summary{width:fit-content;min-height:32px;margin:0 auto;padding:4px;list-style:none;text-decoration:underline;text-decoration-color:#ffffff73;text-underline-offset:4px;cursor:pointer}
 summary::-webkit-details-marker{display:none}
 details div{margin-top:4px;padding:12px 16px;border-radius:12px;background:#0d1730e6;text-align:left}
 details p{margin:0;color:#dfe5f1;overflow-wrap:anywhere}
@@ -228,7 +232,7 @@ body{grid-template-columns:1fr;grid-template-rows:clamp(120px,24svh,220px) 1fr}
 form{margin:0 auto;padding:26px 0 24px}
 h1{margin-bottom:8px;font-size:22px}
 label{margin-top:14px}
-.lock .scene img{object-position:56% 100%}
+.lock .scene img{transform:translateX(-50.8%)}
 }"#;
     const LOGO: &str = r##"<svg viewBox="9 13 47 42" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="50" cy="48.5" r="5.6" fill="#ffad33"/></svg>"##;
     let look = if lock { " class=\"lock\"" } else { "" };
@@ -245,10 +249,11 @@ fn problem(error: &str) -> String {
 }
 
 pub fn login_page(error: &str) -> String {
+    let row = if error.is_empty() { "row" } else { "row bad" };
     let error = problem(error);
     let form = format!(
-        r#"<form method="post" action="/auth/login"><div class="row"><input id="password" name="password" type="password" placeholder="访问密码" aria-label="访问密码" autocomplete="current-password" autofocus required><button type="submit">进入</button></div>{error}
-<details><summary>忘了密码</summary><div><p>家庭成员：请管理员重设。</p><p>管理员：把容器的环境变量 NIO_WEB_PASSWORD 换成新密码，再重新创建容器。记录不受影响。</p></div></details></form>"#
+        r#"<form method="post" action="/auth/login"><div class="{row}"><input id="password" name="password" type="password" placeholder="访问密码" aria-label="访问密码" autocomplete="current-password" autofocus required><button type="submit">进入</button></div>
+<div class="line">{error}<details><summary>忘了密码</summary><div><p>家庭成员：请管理员重设。</p><p>管理员：把容器的环境变量 NIO_WEB_PASSWORD 换成新密码，再重新创建容器。记录不受影响。</p></div></details></div></form>"#
     );
     gate_page("登录", true, &form)
 }
