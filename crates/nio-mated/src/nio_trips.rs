@@ -74,7 +74,7 @@ pub(crate) enum Next {
 /// This many trips in a row that NIO does not open are no coincidence.
 const MAX_REFUSED: usize = 3;
 
-/// The few rent and workshop bills first, then swaps, months and lists of trips of every car, and at
+/// What the swaps cost and the few rent and workshop bills first, then swaps, months and lists of trips of every car, and at
 /// last the trips themselves; the newest first. A car that fails is left for the next time. `terrain`
 /// is where the squares of land are kept, `None` when they are not wanted. `slow` counts the questions
 /// that still have to be asked slowly, from one round to the next.
@@ -97,6 +97,8 @@ pub(crate) async fn read_trips(
     }
     let mut machine = SessionMachine::new();
     machine.restore(Some(login.clone()), now);
+    let more_payments = nio
+        && crate::swap_payments::read_payments(transport, store, &login, cars, cancel, now).await;
     let kept = TripAnswers::beside(store);
     let kept = kept.map_err(|err| eprintln!("[nio-mated] 行程原始记录打不开，这次不保存: {err}"));
     let mut reader = Reader {
@@ -168,7 +170,7 @@ pub(crate) async fn read_trips(
         Reader { too_fast: true, .. } => Next::Soon,
         Reader { left: 0, .. } => Next::Now,
         Reader { broke: true, .. } if reader.answers > 0 => Next::Soon,
-        _ if more => Next::Now,
+        _ if more || more_payments => Next::Now,
         _ if unkept => Next::Slowly,
         _ => Next::Later,
     }

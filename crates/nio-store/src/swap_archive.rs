@@ -8,7 +8,8 @@ use nio_core::{is_valid_gps, DAY_MS};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use crate::energy::{short_station_name, swap_benefit};
+use crate::energy::short_station_name;
+use crate::swap_payments::swap_benefit;
 use crate::swap_readings::{DayUse, SwapReading};
 use crate::{Result, Store, StoreError};
 
@@ -26,6 +27,8 @@ pub struct Swap {
     pub cost: Option<f64>,
     /// What the owner's benefits covered; empty for a swap without them.
     pub saved: Option<f64>,
+    /// In NIO's words. The order list does not name the ones away from home, which it marks.
+    pub benefit: Option<String>,
     /// The batteries that were exchanged; empty until NIO's trips have been read.
     pub reading: Option<SwapReading>,
 }
@@ -94,6 +97,7 @@ pub fn station_key(name: &str) -> String {
 
 impl Store {
     pub fn swap_archive(&self, profile: &str, vehicle_id: &str) -> Result<SwapArchive> {
+        let payments = self.swap_payments(profile, vehicle_id)?;
         let mut stmt = self.conn.prepare(
             "SELECT s.start_at, s.station_name, s.cost, s.lat, s.lng, o.json
              FROM energy_sessions s
@@ -114,15 +118,18 @@ impl Store {
         for row in rows {
             let (start_at, name, cost, (lat, lng), order) = row?;
             // The owner may have entered a part that was paid after all.
-            let saved = order
-                .and_then(|order| swap_benefit(&serde_json::from_str(&order).ok()?))
-                .map(|price| round2((price - cost.unwrap_or(0.0)).max(0.0)));
+            let covered = order
+                .and_then(|order| swap_benefit(&serde_json::from_str(&order).ok()?, &payments));
+            let (saved, benefit) = match covered {
+                Some((price, name)) => (Some(round2((price - cost.unwrap_or(0.0)).max(0.0))), name),
+                None => (None, None),
+            };
             let name = name
                 .map(|name| short_station_name(&name))
                 .unwrap_or_default();
             let key = station_key(&name);
             if key.is_empty() {
-                swaps.push((start_at, None, cost, saved));
+                swaps.push((start_at, None, cost, saved, benefit));
                 continue;
             }
             let index = stations.iter().position(|(known, _)| *known == key);
@@ -150,7 +157,7 @@ impl Store {
                 (station.lat, station.lng) = (lat, lng);
                 station.source = Some("recorded");
             }
-            swaps.push((start_at, Some(index), cost, saved));
+            swaps.push((start_at, Some(index), cost, saved, benefit));
         }
         let saved: HashMap<String, SavedStation> = self
             .saved_stations(profile, vehicle_id)?
@@ -172,11 +179,12 @@ impl Store {
         let readings = self.swap_readings(profile, vehicle_id)?;
         let swaps = swaps
             .into_iter()
-            .map(|(start_at, station, cost, saved)| Swap {
+            .map(|(start_at, station, cost, saved, benefit)| Swap {
                 start_at,
                 station: station.map(|index| stations[index].1.name.clone()),
                 cost,
                 saved,
+                benefit,
                 reading: readings.swaps.get(&start_at).and_then(|swap| swap.reading),
             })
             .collect();

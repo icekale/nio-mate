@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { shortStationName } from "./change";
+import { analyzeServiceOrders, orderAmount, shortStationName, type ChangeResponse, type ServiceOrder } from "./change";
 import { batteryStays, costOf, freeSwaps, gapText, longTrips, perkReview, swapBill, swapBills, usualGap, type Swap } from "./swap-archive";
 
 const HOUR = 3600_000;
@@ -22,6 +22,14 @@ test("免费换电算出次数和省下的钱，没有原价的只算次数", ()
   const free = freeSwaps(all)!;
   assert.deepEqual([free.count, free.saved.toFixed(2), free.unpriced, costOf(all)], [3, "223.07", 1, 90]);
   assert.equal(freeSwaps(swaps(0, 1)), null);
+});
+
+test("服务订单：用权益的换电按实付算，仍能看到原价", () => {
+  const order = (more: Partial<ServiceOrder>) => ({ orderType: "pe_shaman_change", orderStatus: "100", createTime: 1, priceCash: "127.89", payDesc: "¥ 127.89", ...more }) as ServiceOrder;
+  const orders = [order({ payment: { paid: 0, benefit: "终身免费换电权益" } }), order({ payment: { paid: 50, benefit: "优惠" } }),
+    order({ isRight: true, payDesc: "¥ 127.89 + 车主权益支付" }), order({})];
+  assert.deepEqual(orders.map(orderAmount), ["免费（原价 ¥127.89）", "¥50.00（原价 ¥127.89）", "¥ 127.89 + 车主权益支付", "¥ 127.89"]);
+  assert.equal(analyzeServiceOrders({ resultData: { data: orders } } as ChangeResponse).swapSpent, 177.89);
 });
 
 test("站名去掉前后的“蔚来换电站”", () => {
@@ -65,7 +73,7 @@ test("免费次数：只算这一期的，标出电还多就用掉的和在市�
     swap("2026-09-26", "城北体育中心", 115, null, 12), swap("2026-09-27", "南京方向示例高速西山停车区", 0, 110, 12),
     swap("2026-09-28", "北京方向示例高速东山服务区", 60, null, 40),
   ];
-  const perk = { name: null, count: 12, per: "year" as const, from: "2025-05-20", highwayOnly: true, first: "2026-05-20", last: "2027-05-19", used: 2, left: 10 };
+  const perk = { name: "全年异地加电", count: 12, highwayOnly: true, first: "2026-05-20", last: "2027-05-19", used: 2, left: 10 };
   const review = perkReview(swaps, perk);
   assert.deepEqual([review.saved, review.early.map(row => row.saved), review.city], [150, [40], { count: 1, cost: 115 }]);
   // 不限次数时电还多也不亏；市区也能用时不提市区站

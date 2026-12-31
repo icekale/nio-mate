@@ -19,6 +19,8 @@ export interface ServiceOrder {
   priceCash?: string;
   payDesc?: string;
   isRight?: boolean;
+  /** 实付和用掉的权益，少付了才有；由服务器从订单详情补上 */
+  payment?: { paid: number; benefit: string | null };
   resourceAddress?: string;
   pickUpName?: string;
   returnName?: string;
@@ -148,8 +150,8 @@ export function orderLocation(order: ServiceOrder): string {
   return "—";
 }
 
-/** 用车主权益换电时，蔚来仍列出原价，实付是 0 */
-const swapPaid = (order: ServiceOrder) => order.isRight ? 0 : parseFloat(order.priceCash || "0");
+/** 用车主权益换电时，蔚来的列表仍写原价 */
+const swapPaid = (order: ServiceOrder) => order.payment?.paid ?? (order.isRight ? 0 : parseFloat(order.priceCash || "0"));
 
 export function orderSpentAmount(order: ServiceOrder): number {
   const cash = parseFloat(order.priceCash ?? "0");
@@ -158,6 +160,7 @@ export function orderSpentAmount(order: ServiceOrder): number {
 }
 
 export function orderAmount(order: ServiceOrder): string {
+  if (order.payment) return `${order.payment.paid > 0 ? fmtMoney(order.payment.paid) : "免费"}（原价 ${fmtMoney(orderSpentAmount(order))}）`;
   if (order.payDesc) return order.payDesc;
   const spent = orderSpentAmount(order);
   if (spent > 0) return fmtMoney(spent);
@@ -194,6 +197,8 @@ export function orderDetailLines(order: ServiceOrder): { label: string; value: s
 
   if (order.orderNo) lines.push({ label: "订单号", value: order.orderNo });
   if (order.vinCode) lines.push({ label: "VIN", value: order.vinCode });
+
+  if (order.payment?.benefit) lines.push({ label: "使用权益", value: order.payment.benefit });
 
   const items = parsePaymentInfo(order);
   for (const p of items) {

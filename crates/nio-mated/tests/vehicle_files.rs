@@ -335,3 +335,37 @@ fn installing_software_is_not_a_swap_and_the_ones_recorded_as_one_go() {
     assert_eq!(store.separate_upgrades_from_swaps().unwrap(), 0);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn the_order_page_shows_what_a_benefit_covered() {
+    let (root, db) = temp_db();
+    let store = Store::open_data_dir(&db).unwrap();
+    let ws = DaemonWorkspace::new_with_data_dir(
+        Arc::new(StoreWorkspace::new(
+            Store::open_data_dir(&db).unwrap(),
+            "p1",
+            "v1",
+        )),
+        root.join("config.env"),
+        root.join("card-layout.json"),
+        db.clone(),
+    );
+    let dir = nio_mated::vehicle_extra::resolve_extra_data_dir(&db, "p1", Some("v1"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let order = |number: &str| json!({"orderType": "pe_shaman_change", "orderNo": number, "vehicleId": "v1", "priceCash": "127.89"});
+    let change = json!({"resultData": {"total": 2, "data": [order("1"), order("2")]}});
+    std::fs::write(dir.join("change.json"), change.to_string()).unwrap();
+    assert_eq!(get(&ws, "/data/change.json", "v1").await.1, change);
+    let payment = nio_store::swap_payments::SwapPayment {
+        price: 127.89,
+        paid: 0.0,
+        benefit: Some("终身免费换电权益".into()),
+    };
+    store
+        .save_payment("p1", "v1", "1", Some(payment), T0)
+        .unwrap();
+    let mut shown = change;
+    shown["resultData"]["data"][0]["payment"] = json!({"paid": 0.0, "benefit": "终身免费换电权益"});
+    assert_eq!(get(&ws, "/data/change.json", "v1").await, (200, shown));
+    std::fs::remove_dir_all(&root).unwrap();
+}

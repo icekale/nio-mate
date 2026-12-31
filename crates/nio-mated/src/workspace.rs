@@ -1801,6 +1801,17 @@ fn is_account_file(name: &str) -> bool {
     )
 }
 
+/// The orders with what the benefits covered; `None` to send them as they are.
+fn with_payments(db_dir: &Path, request: &WorkspaceRequest, body: &[u8]) -> Option<Vec<u8>> {
+    let scope = request.scope.as_ref()?;
+    let car = scope.vehicle_id.as_deref()?;
+    let mut change: Value = serde_json::from_slice(body).ok()?;
+    let orders = change.pointer_mut("/resultData/data")?.as_array_mut()?;
+    let store = Store::open_data_dir(db_dir).ok()?;
+    store.add_payments(&scope.profile, car, orders).ok()?;
+    serde_json::to_vec(&change).ok()
+}
+
 fn handle_data(
     account_dir: &std::path::Path,
     data_dir: &std::path::Path,
@@ -2243,11 +2254,17 @@ impl WorkspaceHandler for DaemonWorkspace {
         let inner = self.inner.clone();
         let env_file = self.env_file_for(&request);
         let (account_dir, data_dir) = self.account_and_data_dirs(&request);
+        let db_dir = self.data_dir.clone();
         Box::pin(async move {
             if let Some(response) = handle_geocode(&request, &env_file).await {
                 return response;
             }
-            if let Some(response) = handle_data(&account_dir, &data_dir, &request) {
+            if let Some(mut response) = handle_data(&account_dir, &data_dir, &request) {
+                if request.path == "/data/change.json" && response.status == 200 {
+                    if let Some(body) = with_payments(&db_dir, &request, &response.body) {
+                        response.body = body;
+                    }
+                }
                 return response;
             }
             inner.serve(request).await

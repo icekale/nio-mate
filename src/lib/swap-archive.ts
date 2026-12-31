@@ -15,6 +15,8 @@ export interface Swap {
   cost: number | null;
   /** 车主权益抵掉的钱；没有用权益时为 null，旧版服务器没有 */
   saved?: number | null;
+  /** 蔚来的叫法，如“终身免费换电权益”；异地加电不写名字 */
+  benefit?: string | null;
   /** 换下和换上的电池，取自蔚来记录的前后两段行程；还没读到或蔚来已经没有时为 null */
   reading?: { before: Charge; after: Charge; odometerKm: number; /** 开到换电站的那段行程 */ arrival: { km: number; kwh: number } } | null;
 }
@@ -46,10 +48,8 @@ export interface StationLive {
   kinds: Array<{ name: string; size: string; ready: number; total: number; next: string | null }>;
 }
 
-/** 免费换电的权益，自动读取，读不到时由车主填写；`count` 为 null 表示不限次数 */
-export interface SwapPerk { count: number | null; per: "year" | "month"; /** 每年从哪天算起 */ from: string | null; highwayOnly: boolean }
-/** 这一期（年或月）的首日、末日和用掉、剩下的次数；不限次数时没有首末日 */
-export interface PerkUse extends SwapPerk { /** 蔚来的叫法，车主自己填的为 null */ name: string | null; first: string | null; last: string | null; used: number; left: number | null }
+/** 免费换电的权益，`count` 为 null 表示不限次数；还有这一期的首日、末日和用掉、剩下的次数，不限次数时没有首末日 */
+export interface PerkUse { /** 蔚来的叫法 */ name: string; count: number | null; highwayOnly: boolean; first: string | null; last: string | null; used: number; left: number | null }
 
 export interface SwapArchive {
   /** 旧的在前 */
@@ -61,7 +61,7 @@ export interface SwapArchive {
   odometerKm?: number | null;
   /** 设置了电价的地方每度多少钱，通常就是家里 */
   chargePrice?: number | null;
-  /** 没有读到也没有填写时为 null，旧版服务器没有 */
+  /** 没有读到时为 null，旧版服务器没有 */
   perk?: PerkUse | null;
 }
 
@@ -172,7 +172,8 @@ export function perkReview(swaps: Swap[], perk: PerkUse) {
     const day = shanghaiToday(startAt);
     return (!perk.first || day >= perk.first) && (!perk.last || day <= perk.last);
   });
-  const free = inside.filter(swap => swap.saved != null);
+  // 有次数的权益只看用掉次数的，别的权益另有名字
+  const free = inside.filter(swap => swap.saved != null && (perk.count === null || !swap.benefit));
   const city = perk.highwayOnly ? inside.filter(swap => !!swap.cost && swap.station !== null && !onHighway(swap.station)) : [];
   return {
     free: free.length,

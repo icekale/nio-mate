@@ -20,6 +20,7 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::swap_payments::{swap_cost, SwapPayments};
 use crate::{Result, Store, StoreError};
 
 const GEOFENCE_ERROR: &str = "地理围栏参数无效";
@@ -776,7 +777,7 @@ pub(crate) fn epoch_ms(value: Option<&Value>) -> Option<i64> {
     Some(ms as i64)
 }
 
-fn is_eligible_swap_order(order: &Value) -> bool {
+pub(crate) fn is_eligible_swap_order(order: &Value) -> bool {
     if order.get("orderType").and_then(Value::as_str) != Some("pe_shaman_change") {
         return false;
     }
@@ -845,11 +846,6 @@ pub(crate) fn parse_order_cost(order: &Value) -> Option<f64> {
     } else {
         Some(round2(amounts.iter().sum()))
     }
-}
-
-/// What the owner's benefits covered: NIO lists the price of such a swap, but charges nothing.
-pub(crate) fn swap_benefit(order: &Value) -> Option<f64> {
-    (order.get("isRight") == Some(&Value::Bool(true))).then(|| parse_order_cost(order))?
 }
 
 fn interval_gap(a_start: i64, a_end: i64, b_start: i64, b_end: i64) -> i64 {
@@ -1725,6 +1721,7 @@ impl Store {
             return Ok(result);
         }
         let capacity = self.read_capacity(profile, vehicle_id)?;
+        let payments = self.swap_payments(profile, vehicle_id)?;
         let fences = load_geofences(&self.conn, profile, vehicle_id)?;
         let provisional_rows = load_provisional_swaps(&self.conn, profile, vehicle_id)?;
         let mut deleted_provisional = BTreeSet::new();
@@ -1742,6 +1739,7 @@ impl Store {
                     raw,
                     now,
                     &capacity,
+                    &payments,
                     &fences,
                     &provisional_rows,
                     &deleted_provisional,
@@ -1792,6 +1790,7 @@ impl Store {
         raw: &Value,
         now: i64,
         capacity: &Capacity,
+        payments: &SwapPayments,
         fences: &[GeofenceRecord],
         provisional_rows: &[EnergySessionRecord],
         deleted_provisional: &BTreeSet<String>,
@@ -1829,7 +1828,7 @@ impl Store {
                 Some(name)
             }
         });
-        let order_cost = swap_benefit(raw).map_or_else(|| parse_order_cost(raw), |_| Some(0.0));
+        let order_cost = swap_cost(raw, payments);
         let id = format!("swap:{profile}:{vehicle_id}:{order_no}");
         let existing = load_session_by_id(&self.conn, profile, vehicle_id, &id)?;
         let existing_samples = match &existing {

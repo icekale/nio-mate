@@ -1,4 +1,5 @@
-use nio_store::swap_perk::{PerkPer, SwapPerk};
+use nio_store::swap_payments::SwapPayment;
+use nio_store::swap_perk::{NioPerk, NioPerkAnswer};
 use nio_store::Store;
 use serde_json::{json, Value};
 
@@ -86,60 +87,92 @@ fn a_swap_covered_by_benefits_costs_nothing_and_shows_what_it_saved() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// NIO lists the twelve swaps away from home of such an owner, and the full price in every order.
 #[test]
-fn free_swaps_are_counted_within_the_year_or_month_they_belong_to() {
-    let dir = std::env::temp_dir().join(format!("nio-swap-perk-{}", std::process::id()));
+fn free_swaps_for_life_are_known_from_what_was_paid() {
+    let dir = std::env::temp_dir().join(format!("nio-lifetime-swaps-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
-    // 2025-10-09 to 2026-10-10, one of them paid.
-    let orders: Vec<Value> = [
-        (0, true),
-        (223, true),
-        (300, false),
-        (365, true),
-        (366, true),
-    ]
-    .iter()
-    .map(|(day, free)| {
-        let mut order = swap(&day.to_string(), "示例服务区", *day, "100");
-        order["isRight"] = json!(free);
-        order
-    })
-    .collect();
+    let mut listed = swap("1", "示例服务区", 0, "60");
+    listed["isRight"] = json!(true);
+    let mut cancelled = swap("5", "万达广场", 9, "100");
+    cancelled["orderStatusName"] = json!("已取消");
+    let orders = [
+        listed,
+        swap("2", "万达广场", 1, "120.86"),
+        swap("3", "万达广场", 2, "131.35"),
+        swap("4", "万达广场", 3, "90"),
+        cancelled,
+        swap("6", "万达广场", 10, "0"),
+    ];
     store.record_orders_to_db("p", &orders, 1).unwrap();
     store.sync_swap_orders_from_db("p", "a", 1).unwrap();
-    let now = (1_760_000_000 + 370 * DAY) * 1000;
-    let left = |count, per, from: Option<&str>| {
-        let from = from.map(str::to_string);
-        let perk = SwapPerk {
-            count,
-            per,
-            from,
-            highway_only: true,
-        };
-        store.save_swap_perk("p", "a", Some(&perk), now)?;
-        let found = store.swap_perk("p", "a", now)?.unwrap();
-        Ok::<_, nio_store::StoreError>((found.used, found.left, found.first, found.last))
+    let now = (1_760_000_000 + 20 * DAY) * 1000;
+    let away = NioPerk {
+        name: "全年异地加电".to_string(),
+        total: Some(12),
+        used: 1,
+        first: None,
+        last: None,
     };
-    let days = |first: &str, last: &str| (Some(first.to_string()), Some(last.to_string()));
+    let answer = NioPerkAnswer {
+        at: now,
+        perk: Some(away),
+    };
+    store.save_nio_perk("p", "a", &answer).unwrap();
+    let perk = || {
+        let perk = store.swap_perk("p", "a", now).unwrap().unwrap();
+        (perk.name, perk.left, perk.used)
+    };
+    assert_eq!(perk(), ("全年异地加电".to_string(), Some(11), 1));
 
-    let (first, last) = days("2026-05-20", "2027-05-19");
-    let year = left(Some(12), PerkPer::Year, Some("2025-05-20")).unwrap();
-    assert_eq!(year, (3, Some(9), first, last));
-    let (first, last) = days("2025-12-01", "2026-11-30");
-    let year = left(Some(2), PerkPer::Year, Some("2024-12-01")).unwrap();
-    assert_eq!(year, (3, Some(0), first, last));
-    let (first, last) = days("2026-10-01", "2026-10-31");
-    let month = left(Some(4), PerkPer::Month, None).unwrap();
-    assert_eq!(month, (2, Some(2), first, last));
     assert_eq!(
-        left(None, PerkPer::Year, None).unwrap(),
-        (4, None, None, None)
+        store.unread_payments("p", "a", now).unwrap(),
+        ["4", "3", "2"]
     );
-    assert!(left(Some(12), PerkPer::Year, None).is_err());
-    assert!(left(Some(0), PerkPer::Month, None).is_err());
+    let pay = |number: &str, price: f64, paid: f64, benefit: Option<&str>| {
+        let benefit = benefit.map(str::to_string);
+        let payment = SwapPayment {
+            price,
+            paid,
+            benefit,
+        };
+        store
+            .save_payment("p", "a", number, Some(payment), now)
+            .unwrap();
+    };
+    pay("2", 120.86, 0.0, Some("终身免费换电权益"));
+    pay("4", 90.0, 90.0, None);
+    store.save_payment("p", "a", "3", None, now).unwrap();
+    store.sync_swap_orders_from_db("p", "a", now).unwrap();
+    // One without an answer is asked for again the next day.
+    assert!(store.unread_payments("p", "a", now + 1).unwrap().is_empty());
+    let tomorrow = now + DAY * 1000;
+    assert_eq!(store.unread_payments("p", "a", tomorrow).unwrap(), ["3"]);
 
-    store.save_swap_perk("p", "a", None, now).unwrap();
-    assert!(store.swap_perk("p", "a", now).unwrap().is_none());
+    let swaps = store.swap_archive("p", "a").unwrap().swaps;
+    let seen: Vec<_> = swaps.iter().map(|s| (s.cost, s.saved)).collect();
+    let paid = |price| (Some(price), None);
+    let free = |price| (Some(0.0), Some(price));
+    assert_eq!(
+        seen,
+        [
+            free(60.0),
+            free(120.86),
+            paid(131.35),
+            paid(90.0),
+            paid(0.0)
+        ]
+    );
+    assert_eq!(perk(), ("终身免费换电权益".to_string(), None, 2));
+    let bills = store.vehicle_statistics("p", "a", now).unwrap().bills;
+    let spent: f64 = bills.iter().filter_map(|bill| bill.cost).sum();
+    assert!((spent - 221.35).abs() < 0.001, "{spent}");
+
+    let mut shown = orders.clone();
+    store.add_payments("p", "a", &mut shown).unwrap();
+    let paid = json!({"paid": 0.0, "benefit": "终身免费换电权益"});
+    assert_eq!(shown[1]["payment"], paid);
+    assert_eq!((&shown[2], &shown[3]), (&orders[2], &orders[3]));
     std::fs::remove_dir_all(dir).unwrap();
 }

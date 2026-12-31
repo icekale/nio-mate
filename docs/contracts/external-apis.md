@@ -282,8 +282,14 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 - 地址取自 APP 的「服务和权益」页，没有公开文档：POST `https://gateway-front-external.nio.com/moat/1100367/api/v1/otd/car/consumer/order/service/v3/init`，和服务订单（3.3）是同一个服务，只读。表单只有 `bizData`，内容为 `{"vehicleId": …}`，不需要车架号；登录授权和地址里的参数与 3.7.4 相同，不用签名。成功时 `resultCode` 为 `0000`。
 - `resultData.getConsumerInfos[]` 每项是一种权益，没有权益时为空数组。取 `useDetails[]` 中名称（`subGoodsName`，没有时用 `versionName`）含「加电」或「换电」、按次数计算或 `isUnlimited` 的一行：`total`、`usedTotal`，以及权益的 `stockBeginTime` / `stockEndTime`。家充桩等其他权益和按度数计算的不取。
-- 实测只见过一种：`全年异地加电`，每年 12 次，`useDetailDescription` 为 `每年不超过12次 已用10次`，与订单里用了车主权益的换电一致。不限次数和按月的没有见过。返回里没有写明哪里能用，所以按以前的换电推断：免费的都在服务区或停车区，且在别处付过钱时，才说只有高速站能用。
+- 实测只见过一种：`全年异地加电`，每年 12 次，`useDetailDescription` 为 `每年不超过12次 已用10次`，与订单里用了车主权益的换电一致。按月的没有见过。首任车主的「终身免费换电」在 APP 里没有次数（issue #201 的截图），名称含「终身」和「换电」就当作不限次数，排在有次数的权益前面；实际返回没有见过，所以换电订单里用过终身权益的也算（见 3.7.6.3）。返回里没有写明哪里能用，所以按以前的换电推断：免费的都在服务区或停车区，且在别处付过钱时，才说只有高速站能用。
 - 每辆车每天一次，只对蔚来账号查询。读不到时继续用上次的，直到它的最后一天。
+
+### 3.7.6.3 每次换电的实付（crates/nio-mated/src/swap_payments.rs）
+
+- 订单列表（3.3）只有原价 `priceCash`；`isRight` 只标出用了异地加电的，用了免费换电权益的仍是 `false`。实付在订单详情里：GET `https://app.nio.com/app/api/pe/v1/swap/order/{订单号}`，只读，登录和签名与车况相同，取自 APP 换电网页（离线包 10629）。只允许这一个地址，同一服务的开始换电、取消和付款都不允许。
+- 取 `is_paid`、`origin_price`（原价）、`actual_price`（实付）、`is_used_right` 和 `rights_type`（权益名称，如 `免费换电权益`、`车主异地加电权益`，没用权益时为 `单次结算`）。`is_free_swap` 在付了钱的订单里也是 `true`，不能用。2026-12-31 用真实账号的 104 个订单核对：列表标出的 14 个详情里都用了权益，另有 78 个只有详情写明用了权益、实付 0。
+- 只问已完成、有原价、列表没有标出权益的订单，每个只问一次；没有返回付款信息的一天后再问。每次间隔 0.5 秒，一轮最多 60 个；被拒绝就结束这一轮。结果存在 `vehicle_documents` 的 `swap_payments`，不保存车牌、地点和付款方式。只对蔚来账号读，乐道没有验证过。
 
 ### 3.7.7 行程的海拔（crates/nio-mated/src/terrain.rs）
 
