@@ -119,9 +119,9 @@ async fn the_report_waits_until_it_is_known_what_the_swaps_cost() {
     store.record_orders_to_db("p", &swaps, MARCH).unwrap();
     let pay = |number: &str| {
         let payment = nio_store::swap_payments::SwapPayment {
-            price: 127.89,
             paid: 0.0,
-            benefit: Some("免费换电权益".into()),
+            covered_by: Some("免费换电权益".into()),
+            benefit: true,
         };
         store
             .save_payment("p", number, Some(payment), MARCH)

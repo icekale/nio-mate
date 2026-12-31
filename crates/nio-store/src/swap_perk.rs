@@ -63,7 +63,7 @@ pub struct PerkReminder {
 /// Whether the benefit with a number was used. Those are the ones that the order list marks; for the
 /// others, the name of the benefit has been read.
 fn counted(swap: &Swap) -> bool {
-    swap.saved.is_some() && swap.benefit.is_none()
+    swap.benefit && swap.covered_by.is_none()
 }
 
 /// NIO does not tell where the free swaps are valid. Clear only when all of them were on motorways
@@ -73,7 +73,7 @@ fn highway_only(swaps: &[Swap]) -> bool {
         let name = swap.station.as_deref().unwrap_or_default();
         name.contains("服务区") || name.contains("停车区")
     };
-    let mut free = swaps.iter().filter(|swap| swap.saved.is_some()).peekable();
+    let mut free = swaps.iter().filter(|swap| swap.benefit).peekable();
     let mut paid = swaps.iter().filter(|swap| {
         swap.station.is_some() && swap.saved.is_none() && swap.cost.is_some_and(|cost| cost > 0.0)
     });
@@ -122,7 +122,7 @@ impl Store {
                 highway_only: false,
                 first: None,
                 last: None,
-                used: swaps.iter().filter(|swap| swap.saved.is_some()).count() as i64,
+                used: swaps.iter().filter(|swap| swap.benefit).count() as i64,
                 left: None,
                 other: None,
             }));

@@ -19,8 +19,8 @@ export interface ServiceOrder {
   priceCash?: string;
   payDesc?: string;
   isRight?: boolean;
-  /** 实付和用掉的权益，少付了才有；由服务器从订单详情补上 */
-  payment?: { paid: number; benefit: string | null };
+  /** 实付和抵扣的方式，少付了才有；由服务器从订单详情补上 */
+  payment?: { paid: number; coveredBy: string | null };
   resourceAddress?: string;
   pickUpName?: string;
   returnName?: string;
@@ -198,7 +198,7 @@ export function orderDetailLines(order: ServiceOrder): { label: string; value: s
   if (order.orderNo) lines.push({ label: "订单号", value: order.orderNo });
   if (order.vinCode) lines.push({ label: "VIN", value: order.vinCode });
 
-  if (order.payment?.benefit) lines.push({ label: "使用权益", value: order.payment.benefit });
+  if (order.payment?.coveredBy) lines.push({ label: "抵扣方式", value: order.payment.coveredBy });
 
   const items = parsePaymentInfo(order);
   for (const p of items) {

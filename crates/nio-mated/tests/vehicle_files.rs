@@ -357,13 +357,14 @@ async fn the_order_page_shows_what_a_benefit_covered() {
     std::fs::write(dir.join("change.json"), change.to_string()).unwrap();
     assert_eq!(get(&ws, "/data/change.json", "v1").await.1, change);
     let payment = nio_store::swap_payments::SwapPayment {
-        price: 127.89,
         paid: 0.0,
-        benefit: Some("终身免费换电权益".into()),
+        covered_by: Some("终身免费换电权益".into()),
+        benefit: true,
     };
     store.save_payment("p1", "1", Some(payment), T0).unwrap();
     let mut shown = change;
-    shown["resultData"]["data"][0]["payment"] = json!({"paid": 0.0, "benefit": "终身免费换电权益"});
+    shown["resultData"]["data"][0]["payment"] =
+        json!({"paid": 0.0, "coveredBy": "终身免费换电权益"});
     assert_eq!(get(&ws, "/data/change.json", "v1").await, (200, shown));
     std::fs::remove_dir_all(&root).unwrap();
 }

@@ -207,7 +207,7 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
           <span>{swap.station ?? "未知站点"}</span>
           <b>{swap.cost === null ? "—" : swap.cost === 0 ? "免费" : money(swap.cost)}</b>
           <small>{swap.gap === null ? "第一次换电" : `距上次 ${gapText(swap.gap)}`}</small>
-          {!!swap.saved && <p className="stat-note">用了{swap.benefit ?? "车主权益"}，省了 {money(swap.saved)}</p>}
+          {!!swap.saved && <p className="stat-note">用了{swap.coveredBy ?? "车主权益"}，省了 {money(swap.saved)}</p>}
           <SwapFacts swap={swap} chargePrice={chargePrice} />
         </li>)}
       </ol>

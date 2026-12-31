@@ -78,28 +78,25 @@ pub(crate) async fn read_payments(
 
 /// `None` when NIO shows no payment, or it is not settled yet.
 fn payment(order: &Value) -> Option<SwapPayment> {
-    let amount = |key: &str| {
-        let amount = order[key].as_f64()?;
-        (amount.is_finite() && amount >= 0.0).then_some(amount)
-    };
-    if order["is_paid"] != true {
+    let paid = order["actual_price"].as_f64()?;
+    if order["is_paid"] != true || !paid.is_finite() || paid < 0.0 {
         return None;
     }
-    let (price, paid) = (amount("origin_price")?, amount("actual_price")?);
     let name = |value: &Value| {
         let name = value.as_str().map(str::trim).unwrap_or_default();
         (!name.is_empty()).then(|| name.to_string())
     };
-    // A coupon is none: then only what was paid counts.
-    let benefit = (order["is_used_right"] == true).then(|| {
-        // The app shows the first of them.
-        name(&order["bind_pay_type"]["desc"])
-            .or_else(|| name(&order["rights_type"]))
-            .unwrap_or_else(|| "车主权益".to_string())
+    let benefit = order["is_used_right"] == true;
+    // The app names a benefit or a coupon in the same line, and the subsidy in one of its own.
+    let named = name(&order["bind_pay_type"]["desc"]).or_else(|| {
+        let kind = benefit.then(|| name(&order["rights_type"]));
+        kind.map(|kind| kind.unwrap_or_else(|| "车主权益".to_string()))
     });
+    let subsidy = name(&order["power_bonus_paid"]).map(|_| "加电补贴".to_string());
+    let covered_by: Vec<_> = [named, subsidy].into_iter().flatten().collect();
     Some(SwapPayment {
-        price,
         paid,
+        covered_by: (!covered_by.is_empty()).then(|| covered_by.join("、")),
         benefit,
     })
 }
@@ -112,8 +109,8 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::sync::Mutex;
 
-    /// Order 2 was covered by free swaps for life, order 3 was paid, the others are refused. While
-    /// `down`, there is only an error page.
+    /// Order 2 was covered by free swaps for life, order 3 partly by a coupon and the subsidy, the
+    /// others are refused. While `down`, there is only an error page.
     struct Nio {
         asked: Mutex<Vec<String>>,
         down: AtomicBool,
@@ -129,13 +126,14 @@ mod tests {
                 let body = b"<html>502 Bad Gateway</html>".to_vec();
                 return Ok(HttpResponse { status: 502, body });
             }
-            let page = |used: bool, paid: f64, kind: &str| {
+            let page = |used: bool, paid: f64, kind: &str, subsidy: Option<&str>| {
                 json!({"result_code": "success", "data": {"is_paid": true, "is_used_right": used,
-                    "origin_price": 127.89, "actual_price": paid, "bind_pay_type": {"desc": kind}}})
+                    "actual_price": paid, "bind_pay_type": {"desc": kind},
+                    "power_bonus_paid": subsidy}})
             };
             let body = match order {
-                "2" => page(true, 0.0, "终身免费换电权益"),
-                "3" => page(false, 127.89, "单次结算"),
+                "2" => page(true, 0.0, "终身免费换电权益", None),
+                "3" => page(false, 27.89, "5元优惠券", Some("95.00")),
                 _ => json!({"result_code": "api_not_accessible"}),
             };
             Ok(HttpResponse {
@@ -186,10 +184,14 @@ mod tests {
             .iter()
             .map(|swap| (swap.cost, swap.saved))
             .collect();
-        assert_eq!(costs, [(Some(127.89), None); 3]);
+        let full = (Some(127.89), None);
+        assert_eq!(costs, [full, (Some(27.89), Some(100.0)), full]);
+        let partly = &swaps("a")[1];
+        assert_eq!(partly.covered_by.as_deref(), Some("5元优惠券、加电补贴"));
         let free = &swaps("sold")[0];
         assert_eq!((free.cost, free.saved), (Some(0.0), Some(127.89)));
-        assert_eq!(free.benefit.as_deref(), Some("终身免费换电权益"));
+        assert_eq!(free.covered_by.as_deref(), Some("终身免费换电权益"));
+        assert!(free.benefit && !partly.benefit);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -26,7 +26,7 @@ test("免费换电算出次数和省下的钱，没有原价的只算次数", ()
 
 test("服务订单：用权益的换电按实付算，仍能看到原价", () => {
   const order = (more: Partial<ServiceOrder>) => ({ orderType: "pe_shaman_change", orderStatus: "100", createTime: 1, priceCash: "127.89", payDesc: "¥ 127.89", ...more }) as ServiceOrder;
-  const orders = [order({ payment: { paid: 0, benefit: "终身免费换电权益" } }), order({ payment: { paid: 50, benefit: "优惠" } }),
+  const orders = [order({ payment: { paid: 0, coveredBy: "终身免费换电权益" } }), order({ payment: { paid: 50, coveredBy: "加电补贴" } }),
     order({ isRight: true, payDesc: "¥ 127.89 + 车主权益支付" }), order({})];
   assert.deepEqual(orders.map(orderAmount), ["免费（原价 ¥127.89）", "¥50.00（原价 ¥127.89）", "¥ 127.89 + 车主权益支付", "¥ 127.89"]);
   assert.equal(analyzeServiceOrders({ resultData: { data: orders } } as ChangeResponse).swapSpent, 177.89);
@@ -79,4 +79,7 @@ test("免费次数：只算这一期的，标出电还多就用掉的和在市�
   // 不限次数时电还多也不亏；市区也能用时不提市区站
   const lifetime = perkReview(swaps, { ...perk, count: null, highwayOnly: false, first: null, last: null, left: null });
   assert.deepEqual([lifetime.saved, lifetime.early, lifetime.city.count], [230, [], 0]);
+  // 优惠券和加电补贴不算权益，别的权益不占这里的次数
+  const others = [{ coveredBy: "加电补贴", benefit: false }, { coveredBy: "免费换电权益", benefit: true }].map(more => ({ ...swaps[1], ...more }));
+  assert.deepEqual([perkReview([...swaps, ...others], perk).saved, perkReview(others, { ...perk, count: null }).saved], [150, 40]);
 });

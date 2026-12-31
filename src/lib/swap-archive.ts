@@ -13,10 +13,12 @@ export interface Swap {
   station: string | null;
   /** null 表示不知道费用，与 ¥0 不同 */
   cost: number | null;
-  /** 车主权益抵掉的钱；没有用权益时为 null，旧版服务器没有 */
+  /** 权益、优惠券或加电补贴抵掉的钱；没有抵扣时为 null，旧版服务器没有 */
   saved?: number | null;
-  /** 蔚来的叫法，如“终身免费换电权益”；异地加电不写名字 */
-  benefit?: string | null;
+  /** 用什么抵的，蔚来的叫法；异地加电不写名字 */
+  coveredBy?: string | null;
+  /** 抵扣用的是车主权益，不是优惠券或加电补贴；旧版服务器没有 */
+  benefit?: boolean;
   /** 换下和换上的电池，取自蔚来记录的前后两段行程；还没读到或蔚来已经没有时为 null */
   reading?: { before: Charge; after: Charge; odometerKm: number; /** 开到换电站的那段行程 */ arrival: { km: number; kwh: number } } | null;
 }
@@ -173,7 +175,7 @@ export function perkReview(swaps: Swap[], perk: PerkUse) {
     return (!perk.first || day >= perk.first) && (!perk.last || day <= perk.last);
   });
   // 有次数的权益只看用掉次数的，别的权益另有名字
-  const free = inside.filter(swap => swap.saved != null && (perk.count === null || !swap.benefit));
+  const free = inside.filter(swap => swap.saved != null && swap.benefit !== false && (perk.count === null || !swap.coveredBy));
   const city = perk.highwayOnly ? inside.filter(swap => !!swap.cost && swap.station !== null && !onHighway(swap.station)) : [];
   return {
     free: free.length,

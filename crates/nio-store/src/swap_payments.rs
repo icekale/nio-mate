@@ -17,10 +17,13 @@ const MAX_TRIES: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SwapPayment {
-    pub price: f64,
+    /// In money.
     pub paid: f64,
-    /// In NIO's words, such as `免费换电权益`; empty when no benefit was used.
-    pub benefit: Option<String>,
+    /// What covered the rest, in NIO's words: a benefit of the owner such as `免费换电权益`, a coupon
+    /// or `加电补贴`.
+    pub covered_by: Option<String>,
+    /// Whether that was a benefit of the owner.
+    pub benefit: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -50,15 +53,18 @@ pub(crate) fn swap_cost(order: &Value, payments: &SwapPayments) -> Option<f64> {
     }
 }
 
-/// The full price of a swap that a benefit covered, and the name of the benefit when it is known.
-pub(crate) fn swap_benefit(
+/// The full price of a swap that cost less, what covered the rest when it is known, and whether that
+/// was a benefit of the owner.
+pub(crate) fn swap_cover(
     order: &Value,
     payments: &SwapPayments,
-) -> Option<(f64, Option<String>)> {
+) -> Option<(f64, Option<String>, bool)> {
+    let price = parse_order_cost(order)?;
     match payment(payments, order) {
-        Some(payment) => Some((payment.price, Some(payment.benefit.clone()?))),
-        None if marked_free(order) => Some((parse_order_cost(order)?, None)),
-        None => None,
+        Some(payment) => {
+            (price > payment.paid).then(|| (price, payment.covered_by.clone(), payment.benefit))
+        }
+        None => marked_free(order).then_some((price, None, true)),
     }
 }
 
@@ -131,9 +137,10 @@ impl Store {
     pub fn add_payments(&self, profile: &str, orders: &mut [Value]) -> Result<()> {
         let payments = self.swap_payments(profile)?;
         for order in orders {
+            let price = parse_order_cost(order).unwrap_or(0.0);
             let found = payment(&payments, order);
-            if let Some(payment) = found.filter(|payment| payment.price > payment.paid) {
-                order["payment"] = json!({"paid": payment.paid, "benefit": payment.benefit});
+            if let Some(payment) = found.filter(|payment| price > payment.paid) {
+                order["payment"] = json!({"paid": payment.paid, "coveredBy": payment.covered_by});
             }
         }
         Ok(())
@@ -149,8 +156,9 @@ impl Store {
             .filter(|order| is_eligible_swap_order(order))
             .map(|order| (marked_free(order), payment(&payments, order)))
             .filter(|(marked, payment)| *marked || payment.is_some());
-        Ok(known
-            .next()
-            .and_then(|(_, payment)| payment?.benefit.clone()))
+        let latest = known.next().and_then(|(_, payment)| payment);
+        Ok(latest
+            .filter(|payment| payment.benefit)
+            .and_then(|payment| payment.covered_by.clone()))
     }
 }
