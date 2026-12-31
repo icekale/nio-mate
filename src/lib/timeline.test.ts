@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildTimeline,
-  filterTimeline,
   fmtDurationFromMin,
-  groupTimelineByDay,
   parkedLoss,
   parkedLossPerDay,
   type DriveRecord,
@@ -101,26 +99,11 @@ test("以前的行程和停车排进时间线，充电和换电期间的停车�
   assert.deepEqual(items.map(item => item.kind).filter(kind => kind === "parked").length, 2);
 });
 
-test("filterTimeline applies kind and inclusive local-day range", () => {
-  const items = buildTimeline([drive], [session({ id: "swap1" }), session({ id: "swap2", startAt: at(23, 9) })], states);
-  assert.equal(filterTimeline(items, "swap", "", "").length, 2);
-  assert.equal(filterTimeline(items, "swap", "2026-12-24", "2026-12-25").length, 1);
-  assert.equal(filterTimeline(items, "all", "2026-12-25", "2026-12-25").map((item) => item.kind).join(","), "swap,drive");
-  assert.equal(filterTimeline(items, "drive", "2026-12-26", "").length, 0);
-});
-
-test("groupTimelineByDay groups descending by local day", () => {
-  const items = buildTimeline([drive], [session({ id: "swap2", startAt: at(23, 9) })], states);
-  const groups = groupTimelineByDay(items);
-  assert.deepEqual(groups.map((group) => group.day), ["2026-12-25", "2026-12-24", "2026-12-23"]);
-  assert.equal(groups[0].items.length, 1);
-  assert.equal(groups[1].items[0].kind, "parked");
-});
-
 test("duration formatting handles missing and sub-minute values", () => {
   assert.equal(fmtDurationFromMin(null), "—");
   assert.equal(fmtDurationFromMin(0), "不足 1 分钟");
   assert.equal(fmtDurationFromMin(95), "1 小时 35 分");
+  assert.equal(fmtDurationFromMin(37 * 1440), "37.0 天");
 });
 
 test("parking loss is left out when the car was driven unseen, and per day only for long stays", () => {

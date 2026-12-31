@@ -343,7 +343,7 @@ export function groupPlaces(bills: EnergyBill[]): Place[] {
 }
 
 /** 最多一个月时每天一格，两年以内每月一格，更长时每年一格；首尾的月份和年份可能不完整 */
-function spanBuckets({ first, last }: Span): { by: PeriodStatistics["by"]; spans: Array<Span & { label: string; tick: string }> } {
+export function spanBuckets({ first, last }: Span): { by: PeriodStatistics["by"]; spans: Array<Span & { label: string; tick: string }> } {
   const count = (Date.parse(last) - Date.parse(first)) / 86_400_000 + 1;
   const by = count <= 31 ? "day" : last.slice(0, 7) < `${Number(first.slice(0, 4)) + 2}${first.slice(4, 7)}` ? "month" : "year";
   const spans: Array<Span & { label: string; tick: string }> = [];
