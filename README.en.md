@@ -328,6 +328,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 **Fixed**
 
+- **A software update no longer adds a battery swap**: in the moment the new software is in, NIO reports the same state as during a swap, so every update used to add a "swap" without an order to the swap count and the timeline. Those are removed automatically after updating. Swaps with an order are not affected.
 - **ONVO accounts could not see the batteries a swap station has now**: the address used before does not exist; the same address as for NIO is used now. Not yet confirmed with a real ONVO account.
 
 ### v2.14.0
