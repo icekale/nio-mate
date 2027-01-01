@@ -1,8 +1,9 @@
 import { locale, t, translatePage } from './i18n.js';
 import { keepLevel } from './access.js';
 import { showPage } from './frames.js';
+import { keepEvery, wantsEvery } from './every-car.js';
 import { markVehicle, openCarSheet, renderGarage, switchRange } from './garage.js';
-import { brandOf, feedbackPage, feedbackUrl, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
+import { brandOf, everyCarPages, feedbackPage, feedbackUrl, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
 import { newerApp } from './modules/core.js';
 import { pullToRefresh } from './pull.js';
 import { taskAccounts } from './accounts.js';
@@ -166,6 +167,14 @@ function markCurrent(nav, hash, value) {
   }
 }
 
+/* 选了「所有车」，而且这一页能合在一起看 */
+const together = page => wantsEvery() && everyCarPages.has(page) && !companion && lastState?.session?.vehicles.length > 1;
+/* 换车、换页以后，选车栏上标出现在看的是哪辆 */
+function markCars() {
+  const page = pageFromHash(location.hash);
+  markVehicle(together(page) ? 'all' : companion?.key ?? (wantedCar || workspaceKey), everyCarPages.has(page));
+}
+
 function showSection(key) {
   let page = pageFromHash(location.hash);
   if (!pageAllowed(page, seen)) page = companion ? 'companion' : 'home';
@@ -184,8 +193,9 @@ function showSection(key) {
   markCurrent(tabs, '#' + page, 'page');
   container.hidden = home;
   if (home || !key) container.replaceChildren();
-  else showPage(container, key, page, addFooter, companion?.lastAt);
+  else showPage(container, key, page, addFooter, companion?.lastAt, together(page));
   workspaceKey = key;
+  markCars();
   void updateNotice();
 }
 window.addEventListener('hashchange', () => {
@@ -296,6 +306,7 @@ function render(state) {
   const shown = session.vehicles.find(car => car.selected);
   if (!busy && shown?.key === wantedCar) wantCar('');
   renderGarage(session, busy, time, wantedCar, companion);
+  markCars();
   if (companion) document.title = (companion.name || t`老伙伴`) + ' · NIO Mate';
   else renderRecent(session);
   stockAlerts(session);
@@ -351,14 +362,14 @@ async function sync(action, key) {
     if (idle && wantedCar) {
       if (wantedCar !== requestedCar) return void sync('select', wantedCar);
       wantCar('');
-      markVehicle(workspaceKey);
+      markCars();
     }
     delay = state.phase === 'idle' ? (state.session ? 15000 : 60000) : state.phase === 'verifying' ? 140 : 650;
   } catch {
     if (id !== sequence) return;
     pulled();
     wantCar('');
-    markVehicle(workspaceKey);
+    markCars();
     const target = ['startup', 'dashboard'].find(name => !byId(name).hidden);
     const msg = byId(({ startup: 'startup', dashboard: 'message' })[target] || 'feedback');
     msg.hidden = false;
@@ -404,11 +415,23 @@ byId('vehicles').onclick = byId('car-cards').onclick = event => {
   const key = event.target.closest('button')?.dataset.key;
   if (!key) return;
   byId('car-sheet').close();
+  const all = key === 'all';
+  const joined = together(pageFromHash(location.hash));
+  if (all && joined) return;
+  if (all || joined) {
+    keepEvery(all);
+    // 看着老伙伴时选「所有车」，先回到现在的车
+    if (all && companion) {
+      companion = null;
+      return render(lastState);
+    }
+    if (all || key === workspaceKey) return showSection(workspaceKey);
+  }
   if (key === (wantedCar || workspaceKey)) return;
   if (lookBack(key)) return;
   companion = null;
   wantCar(key);
-  markVehicle(key);
+  markCars();
   if (idle) void sync('select', key);
 };
 function setFeedback(text, isError = false) {

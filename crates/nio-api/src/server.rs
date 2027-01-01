@@ -1418,6 +1418,7 @@ fn session_state(state: &AppState, caller: &Caller, key: Option<&str>) -> Value 
     if body["session"].is_object() {
         let cars = companions_for(state, caller).into_iter().map(|(car, _)| {
             json!({
+                "id": car.id,
                 "key": vehicle_key(&car.profile, &car.id),
                 "name": car.name,
                 "model": car.model,

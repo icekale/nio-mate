@@ -1709,6 +1709,10 @@ a {
   line-height: 1.4;
 }
 
+.swap-table-car {
+  font-weight: 600;
+}
+
 .swap-table-price {
   white-space: nowrap;
   font-weight: 500;
@@ -1760,6 +1764,11 @@ a {
     margin-left: auto;
     text-align: right;
     white-space: normal;
+  }
+
+  .swap-table-row .swap-table-car {
+    order: 4;
+    font-size: 12px;
   }
 
   .swap-table-row .swap-table-time {

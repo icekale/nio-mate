@@ -2,7 +2,7 @@ import { locale, t } from "../../apps/web/i18n.js";
 import { median } from "../../apps/web/modules/core.js";
 import type { AssistedDriving } from "./assisted";
 import { fixedTotal, type FixedCosts } from "./fixed-costs";
-import { localFetch } from "./local-api";
+import { localFetch, ofCar } from "./local-api";
 import type { MonthCheck, OrderCheck } from "./reconcile";
 
 export interface MonthStatistics {
@@ -123,8 +123,8 @@ export interface MaintenanceRecord {
 }
 
 /** 当前车辆的维保记录，新的在前；旧版服务器没有。读不到时报错，不然页面会当作没有 */
-export async function fetchMaintenance(): Promise<MaintenanceRecord[]> {
-  const res = await localFetch("/api/maintenance");
+export async function fetchMaintenance(car?: string): Promise<MaintenanceRecord[]> {
+  const res = await localFetch("/api/maintenance", ofCar(car));
   // 401：还没有登录，和没有订单一样
   if (res.status === 404 || res.status === 401) return [];
   if (!res.ok) throw new Error(t`无法读取维保记录 (${res.status})`);

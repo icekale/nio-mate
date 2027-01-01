@@ -13,6 +13,7 @@ export interface NavGroup {
 export const pageLabels: Record<PageId, string>;
 export const navGroups: NavGroup[];
 export const modulePages: ModulePageId[];
+export const everyCarPages: Set<PageId>;
 export function groupOf(page: PageId): NavGroup;
 export function pageFromHash(hash: string): PageId;
 

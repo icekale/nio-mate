@@ -129,6 +129,8 @@ async fn a_sold_car_keeps_its_records_and_can_only_be_looked_at() {
         (&cars[0]["name"], &cars[0]["model"]),
         (&json!("小白"), &json!("ES8"))
     );
+    // Orders say with this which car they are for.
+    assert_eq!(cars[0]["id"], "es8");
     let (status, body) = pages
         .ask(&me, "GET", "/api/drives", "es8", Value::Null)
         .await;
