@@ -59,6 +59,7 @@ pub const DAYS: &str = "每天";
 pub const MONTHS: &str = "每月";
 pub const STAYS: &str = "停车";
 pub const PARKING: &str = "停车费";
+pub const CAMPING: &str = "露营";
 pub const MAINTENANCE: &str = "维保";
 pub const FIXED: &str = "固定支出";
 pub const ORDERS: &str = "订单";
@@ -67,7 +68,7 @@ pub const JOURNEYS: &str = "旅途";
 pub const PLACES: &str = "地理围栏";
 pub const SAMPLES: &str = "车况采样";
 /// Every table there is.
-pub static TABLES: [Kind; 13] = [
+pub static TABLES: [Kind; 14] = [
     kind(
         TRIPS,
         "每次行程一行，本应用记录的和蔚来记录的都在",
@@ -78,6 +79,7 @@ pub static TABLES: [Kind; 13] = [
     kind(MONTHS, "每个月的合计，和蔚来月报里的数", &MONTH_COLUMNS),
     kind(STAYS, "每次停车一行，中间充过电的也在", &STAY_COLUMNS),
     kind(PARKING, "设了停车规则的围栏里的每次停车", &PARKING_COLUMNS),
+    kind(CAMPING, "开着露营模式或对外放电的停车", &CAMPING_COLUMNS),
     kind(MAINTENANCE, "没有取消的维保", &MAINTENANCE_COLUMNS),
     kind(
         FIXED,
@@ -207,6 +209,23 @@ static PARKING_COLUMNS: [Column; 5] = [
         "费用（元）",
         "按围栏的停车规则估算；按月付的写 0，算在每月里",
     ),
+];
+static CAMPING_COLUMNS: [Column; 15] = [
+    ("开始时间", ""),
+    ("结束时间", "空的表示还开着"),
+    ("地点", ""),
+    ("过夜（晚）", "凌晨 3 点还开着露营模式的天数"),
+    ("露营模式（分钟）", "中途关掉的时间不算"),
+    ("对外放电（分钟）", "中途关掉的时间不算"),
+    ("起始电量（%）", ""),
+    ("结束电量（%）", ""),
+    ("耗电（kWh）", "充电的那段时间看不出用了多少，没有算"),
+    ("对外放出（kWh）", "按功率累计；空的表示车没有上报"),
+    ("最大放电功率（kW）", ""),
+    ("车外最低温度（°C）", ""),
+    ("车外最高温度（°C）", ""),
+    ("纬度", "WGS-84"),
+    ("经度", "WGS-84"),
 ];
 static MAINTENANCE_COLUMNS: [Column; 7] = [
     ("日期", ""),
@@ -450,6 +469,31 @@ impl Store {
                     ]
                 });
                 table(&PARKING_COLUMNS, rows)
+            }
+            CAMPING => {
+                let mut times = self.camping_records(profile, vehicle)?;
+                times.sort_by_key(|time| time.start_at);
+                let rows = times.into_iter().map(|one| {
+                    let kilowatts = one.max_discharge_w.map(|watts| round2(watts / 1000.0));
+                    [
+                        Cell::Time(one.start_at),
+                        time(one.end_at),
+                        one.place.into(),
+                        one.nights.into(),
+                        one.camping_minutes.into(),
+                        one.discharge_minutes.into(),
+                        one.start_soc.into(),
+                        one.end_soc.into(),
+                        one.used_kwh.into(),
+                        one.discharge_kwh.into(),
+                        kilowatts.into(),
+                        one.outside.map(|(low, _)| low).into(),
+                        one.outside.map(|(_, high)| high).into(),
+                        one.lat.into(),
+                        one.lng.into(),
+                    ]
+                });
+                table(&CAMPING_COLUMNS, rows)
             }
             MAINTENANCE => {
                 let mut visits = self.maintenance(profile, vehicle)?;

@@ -3199,6 +3199,20 @@ window.nioWords = {
 };
 /* 服务器写好的句子：报错、运行日志、任务状态，和订单里蔚来写的几个词 */
 window.nioServerWords = {
+  "说明": "Guide",
+  "开着露营模式或对外放电的停车": "Stops with camping mode or powering devices",
+  "空的表示还开着": "Empty while it is still on",
+  "过夜（晚）": "Nights",
+  "凌晨 3 点还开着露营模式的天数": "Days on which camping mode was on at 3 am",
+  "露营模式（分钟）": "Camping mode (min)",
+  "对外放电（分钟）": "Powering devices (min)",
+  "中途关掉的时间不算": "Without the time it was off in between",
+  "充电的那段时间看不出用了多少，没有算": "Without the time the car was charged, when nobody can tell what was used",
+  "对外放出（kWh）": "Given to devices (kWh)",
+  "按功率累计；空的表示车没有上报": "Added up from the power. Empty when the car did not report it",
+  "最大放电功率（kW）": "Maximum power to devices (kW)",
+  "车外最低温度（°C）": "Lowest outside temperature (°C)",
+  "车外最高温度（°C）": "Highest outside temperature (°C)",
   "一次": "Once",
   "下单时间": "Ordered at",
   "不知道价钱的没有算进去": "Without those whose price is not known",

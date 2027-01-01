@@ -1,5 +1,5 @@
 use nio_store::battery_rent::{RentBill, RentBills};
-use nio_store::export::{Cell, Table, DAYS, FIXED, MONTHS};
+use nio_store::export::{Cell, Table, CAMPING, DAYS, FIXED, MONTHS};
 use nio_store::swap_readings::{DayUse, MonthCounts};
 use nio_store::Store;
 
@@ -125,5 +125,41 @@ fn a_guessed_rent_is_told_from_a_bill_and_a_sold_car_costs_nothing_more() {
     let sold = table(Some(AT - 40 * DAY));
     let last = [text("2026-01-21"), text("2025-07-01"), text("2026-02-01")];
     assert_eq!(column(&sold, "到哪天"), last);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_night_of_camping_has_its_own_row() {
+    let dir = std::env::temp_dir().join(format!("nio-export-camp-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
+    // From 8 in the morning until the next one, with a kettle of 2 kW at the beginning.
+    for hour in 0..=24 {
+        let position = serde_json::json!({
+            "profile": "p", "vehicleId": "v", "ts": AT + hour * DAY / 24, "lat": 30.5, "lng": 119.5,
+            "soc": 80 - hour, "mileage": 1000.0, "vehicleState": 2.0, "outsideTemp": hour,
+        });
+        let position: nio_core::VehicleLogPosition = serde_json::from_value(position).unwrap();
+        store.record_vehicle_log(&position).unwrap();
+        let power = if hour == 0 { 2000.0 } else { 0.0 };
+        let details =
+            serde_json::json!({"camping": 1, "v2l": i32::from(hour == 0), "v2lPower": power});
+        let saved = store.record_sample_details("p", "v", position.ts, &details);
+        saved.unwrap();
+    }
+    let table = store.export_table("p", "v", CAMPING, AT + 2 * DAY, None);
+    let table = table.unwrap().unwrap();
+    for (name, value) in [
+        ("结束时间", Cell::Empty),
+        ("过夜（晚）", Cell::Number(1.0)),
+        ("露营模式（分钟）", Cell::Number(1440.0)),
+        ("起始电量（%）", Cell::Number(80.0)),
+        ("结束电量（%）", Cell::Number(56.0)),
+        ("最大放电功率（kW）", Cell::Number(2.0)),
+        ("车外最低温度（°C）", Cell::Number(0.0)),
+        ("车外最高温度（°C）", Cell::Number(24.0)),
+    ] {
+        assert_eq!(column(&table, name), [value], "{name}");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
