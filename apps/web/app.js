@@ -175,6 +175,23 @@ function markCars() {
   markVehicle(together(page) ? 'all' : companion?.key ?? (wantedCar || workspaceKey), everyCarPages.has(page));
 }
 
+/* 首页最下面的「全部车况」：内容是 React 页面里的一段，按它自己的高度撑开 */
+let statusOpen = false;
+let wantStatus = false;
+function showStatus(open = statusOpen) {
+  statusOpen = open;
+  const [box, button] = [byId('all-status-frame'), byId('all-status-toggle')];
+  button.setAttribute('aria-expanded', String(open));
+  box.hidden = !open;
+  const src = '/react/index.html?vehicle=' + encodeURIComponent(workspaceKey) + '&part=1#details';
+  if (!open || !workspaceKey) return box.replaceChildren();
+  if (box.firstElementChild?.getAttribute('src') === src) return;
+  const frame = document.createElement('iframe');
+  frame.title = t`全部车况`;
+  frame.src = src;
+  box.replaceChildren(frame);
+}
+
 function showSection(key) {
   let page = pageFromHash(location.hash);
   if (!pageAllowed(page, seen)) page = companion ? 'companion' : 'home';
@@ -195,6 +212,15 @@ function showSection(key) {
   if (home || !key) container.replaceChildren();
   else showPage(container, key, page, addFooter, companion?.lastAt, together(page));
   workspaceKey = key;
+  // 以前的「车辆详情」，有货的通知也打开这里
+  const asked = home && key && location.hash === '#details';
+  if (asked) history.replaceState(null, '', '#home');
+  if (home) showStatus(asked || statusOpen);
+  else byId('all-status-frame').replaceChildren();
+  // 内容读到、高度撑开以后才滚得到；已经展开着的马上滚
+  const ready = byId('all-status-frame').firstElementChild?.style.height;
+  if (asked && ready) byId('all-status').scrollIntoView();
+  wantStatus = asked && !ready;
   markCars();
   void updateNotice();
 }
@@ -203,7 +229,13 @@ window.addEventListener('hashchange', () => {
   if (!companion) renderRecent();
 });
 window.addEventListener('message', event => {
-  if (event.origin !== location.origin || event.source !== byId('workspace').firstElementChild?.contentWindow) return;
+  const from = [byId('workspace').firstElementChild, byId('all-status-frame').firstElementChild].find(frame => frame?.contentWindow === event.source);
+  if (event.origin !== location.origin || !from) return;
+  if (event.data?.height > 0 && from.parentElement.id === 'all-status-frame') {
+    from.style.height = event.data.height + 'px';
+    if (wantStatus) byId('all-status').scrollIntoView();
+    wantStatus = false;
+  }
   if (event.data === 'refresh-state') void sync();
   if (event.data === 'account') location.hash = 'account';
   // 「我的账号」页：登录在这里做，老伙伴也由这里打开
@@ -315,7 +347,7 @@ function render(state) {
   if (!busy && lastUpdate !== session.verification?.at) {
     lastUpdate = session.verification?.at;
     void updateNotice();
-    if (!companion) byId('workspace').firstElementChild?.contentWindow.postMessage('sample', location.origin);
+    if (!companion) for (const frame of [byId('workspace').firstElementChild, byId('all-status-frame').firstElementChild]) frame?.contentWindow.postMessage('sample', location.origin);
   }
   const ended = !companion && !notice && !busy && session.result === 'reauth';
   const info = notice || (companion ? '' : (phase === 'renewing' ? steps.renewing : '')
@@ -387,6 +419,7 @@ const pulled = pullToRefresh(byId('dashboard'), byId('pull'), () => {
   return !button.disabled && button.getClientRects().length > 0 && !document.querySelector('dialog[open]');
 }, () => void sync('verify'));
 byId('range-switch').onclick = switchRange;
+byId('all-status-toggle').onclick = () => showStatus(!statusOpen);
 /* 看一位老伙伴的记录；不是老伙伴就什么都不做 */
 function lookBack(key) {
   const former = lastState.session.companions?.find(car => car.key === key);

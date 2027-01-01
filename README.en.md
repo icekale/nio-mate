@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/en/web-home.webp" alt="Home page of the web version: battery level, range, doors and windows, cabin temperature, recent activity, this month's driving, whether each car needs charging, and tyre pressure">
+  <img src="docs/images/en/web-home.webp" alt="Web version home page: battery level, range and where the car is parked, a row with lock, doors and windows, tyre pressure, temperature, warnings and odometer, then the latest activity, this month and which car to charge">
 </p>
 
 <p align="center"><sub>The screenshots show demo data. The window frame and desktop background in the Mac screenshots are illustrations.</sub></p>
@@ -86,12 +86,12 @@ The Docker version is viewed in a browser. The "Statistics" page shows charging 
   <img src="docs/images/en/web-battery.webp" alt="Battery and range: real range, battery left on arrival at regular places, battery health, rated range when full and battery drain while parked by month">
 </p>
 
-### Vehicle details
+### Full status
 
-Next to the picture of the car you find the lock, doors and windows, tyre pressure, temperature and warnings, with anything that needs attention in yellow. The cards below are divided into battery, body, tyres, cabin, trips and software:
+The home page marks an unlocked car, open doors and a wrong tyre pressure in yellow. Open "Full status" at the bottom for battery, body, tyres, cabin and software:
 
 <p align="center">
-  <img src="docs/images/en/web-details.webp" alt="Vehicle details: battery level and range on the left, a picture of the car on the right, below it a row that marks the unlocked car, open doors and sunroof and low tyre pressure, and then six summary cards">
+  <img src="docs/images/en/web-details.webp" alt="Home page: a row that marks the unlocked car, open doors and sunroof and low tyre pressure, and below it the opened full status with five summary cards">
 </p>
 
 ## Mac app or Docker version
@@ -323,6 +323,8 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ### Unreleased
 
+- **"Vehicle details" is now part of the overview**: most of the two pages was the same, so now there is one. Lock, doors and windows, tyre pressure, temperature, warnings and odometer are in one row, and anything that needs attention is yellow and says which door or tyre it is. Below the car name you see where it is parked and for how long, and while charging the power and when it will be full. What only the details page had is in "Full status" at the bottom of the overview. The ranges are called "CLTC" and "estimated" everywhere on the page; the two pages used to name them differently. Your own car photos are now shown in the overview.
+- **The overview of the Mac app matches the web version**: it now has the parking place, the latest trip, charge or swap, this month and which car to charge, and you can switch between the two ranges. ⌘2 in the menu now opens "Full status".
 - **Choose "All cars" once and it stays**: with several cars, the car switcher now starts with "All cars", on computers, phones and in the Mac app. "Totals" and "Service orders" can show all cars together, and the "All N cars" button inside Totals is gone. Other pages still show the car you chose last, with "All cars" greyed out.
 - **Service orders follow the chosen car**: only the orders and costs of that car are listed. Before, it was always the whole account. With "All cars", every order says which car it is for, and workshop visits of all cars are listed and can be filled in right there. Orders that name no car, or a car no longer in your accounts, are under "All cars" too.
 - **Fixed: visited cities included those of other cars**: some cities under Places come from service orders, and those of other cars in the account used to count. Now only those of this car do.

@@ -12,7 +12,7 @@ const data = {
   dispatch: { settings: { homeChargers: 2, chargeBelow: null }, cars: [{ id: "ET7", parkedSince: at("2026-12-28T17:34:00"), atLeast: false, place: "家" }] },
   tray: { account: { vehicleId: "ET7", cars: ["ES9", "ET5T", "ET7"].map(car) },
     cars: [{ id: "ES9", status: status(40.5, 133) }, { id: "ET5T", status: status(69, 261, 1) }, { id: "ET7", status: status(92.5, 470) }] },
-  drives: [{ distanceKm: 16, startSoc: 96.5, endSoc: 93 }],
+  drives: [{ startAt: at("2026-12-28T16:52:00"), endAt: at("2026-12-28T17:34:00"), startPlace: "公司", endPlace: "家", distanceKm: 16, startSoc: 96.5, endSoc: 93 }],
   energy: [{ kind: "charge", startAt: at("2026-12-27T23:02:00"), energyKwh: 14, cost: 5.32 }],
   stats: {
     months: [{ month: "2026-12", driveCount: 4, driveDistanceKm: 35, chargeCount: 2, chargeCost: 16.53, swapCount: 0, swapCost: 0 }],
@@ -23,7 +23,7 @@ const data = {
 
 test("首页第二排写出最近动态、本月用车和每辆车该不该充", () => {
   const view = recentView(session("ES9", "ET5T", "ET7"), data, now);
-  assert.deepEqual(view.latest, [["停放", "家 · 2 小时"], ["上次行程", "16 km · 耗电 3.5%"], ["上次充电", "昨天 · 14 kWh · ¥5.32"]]);
+  assert.deepEqual(view.latest, [["上次行程", "今天 16:52–17:34"], ["公司 → 家", "16 km · 耗电 3.5%"], ["上次充电", "昨天 · 14 kWh · ¥5.32"]]);
   const energy = [{ kind: "swap", startAt: now, energyKwh: 42.5, cost: 0 }];
   assert.deepEqual(recentView(session("ET7"), { ...data, energy }, now).latest[2], ["上次换电", "今天 · 42.5 kWh · ¥0"]);
   for (const energyKwh of [0, -1.3]) {
@@ -67,6 +67,9 @@ test("只有一辆车不列车辆；不知道的费用不当成 ¥0，没读到�
   const unpriced = { ...data.stats, bills: [...data.stats.bills, { day: "2026-12-28", kind: "charge", cost: null }] };
   const view = recentView(session("ET7"), { ...data, drives: null, energy: [], stats: unpriced }, now);
   assert.deepEqual(view.cars, []);
-  assert.deepEqual(view.latest.slice(1), [["上次行程", "读取失败"], ["上次补能", "还没有记录"]]);
+  assert.deepEqual(view.latest, [["上次行程", "读取失败"], ["上次补能", "还没有记录"]]);
+  const unnamed = recentView(session("ET7"), { ...data, drives: [{ ...data.drives[0], endPlace: null }] }, now);
+  assert.deepEqual(unnamed.latest[1], ["里程和耗电", "16 km · 耗电 3.5%"]);
+  assert.deepEqual(recentView(session("ET7"), { ...data, drives: [] }, now).latest[0], ["上次行程", "还没有记录"]);
   assert.deepEqual(view.month[2], ["补能花费", "¥16.53 · 1 次未记录"]);
 });

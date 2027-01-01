@@ -1,19 +1,15 @@
-import { locale, t } from "../../apps/web/i18n.js";
+import { t } from "../../apps/web/i18n.js";
 import type { Brand, PageId } from "../../apps/web/nav.js";
+import { formatChargingPowerKw, isParked, openings, tyreReadings } from "../../apps/web/car-status.js";
 import { chargeEnd } from "../../apps/web/modules/core.js";
 import { localDayKey } from "./date-utils";
-import { formatDurationSec, workStateLabel, type PowerFile } from "./power";
+import { workStateLabel, type PowerFile } from "./power";
 import type { StockWatchState } from "./stock-watch";
-import type { RecentJourney } from "./trip";
-import { placeLabel, tripTimeMs } from "./trip";
-import { carWarnings, openings } from "./vehicle-issues";
-import { batteryPackLabel, chargeStateLabel, fmtTime, fullChargeRangeKm, heatLevelLabel, vehicleStateLabel, type VehicleResponse } from "./vehicle";
-import { autoRows, chargeLimit, degrees, formatChargingPowerKw, mirrorLabel, softwareState, tyreReadings } from "./vehicle-display";
+import { batteryPackLabel, fullChargeRangeKm, heatLevelLabel, type VehicleResponse } from "./vehicle";
+import { autoRows, chargeLimit, mirrorLabel, softwareState } from "./vehicle-display";
 
 type Block = Record<string, unknown> | undefined;
 
-/** 顶部图下面的一项；`warn` 是需要留意 */
-export interface Fact { label: string; value: string; warn?: boolean }
 export interface Row { label: string; value: string; warn?: boolean; href?: string }
 /** `page` 是右上角打开的页面 */
 export interface Group { id: string; title: string; rows: Row[]; page?: PageId }
@@ -25,60 +21,6 @@ const read = (block: Block, key: string): number | null => {
 };
 const statusOf = (data: VehicleResponse | null) => (data?.data?.status ?? {}) as unknown as Record<string, Block>;
 
-/** 车现在在做什么：“已驻车 · 未充电” */
-export function stateLine(data: VehicleResponse | null): string {
-  const status = statusOf(data);
-  const state = read(status.exterior_status, "vehicle_state");
-  const charge = read(status.soc_status, "charge_state");
-  const fota = read(status.fota_status, "fota_status");
-  // 行驶和换电时不用再写“未充电”；充电时两边都是“充电中”
-  const charging = charge === null || state === 1 || state === 4 ? "" : chargeStateLabel(charge);
-  return [...new Set([state === null ? "" : vehicleStateLabel(state, charge, fota), charging])].filter(Boolean).join(" · ");
-}
-
-/** 停着的车才提醒没锁、没关；开车时开窗、没锁都很平常 */
-const isParked = (data: VehicleResponse | null) => [2, 3].includes(read(statusOf(data).exterior_status, "vehicle_state") ?? 0);
-
-const names = (list: string[]) => list.length > 3 ? t`${list.slice(0, 3).join(t`、`)}等 ${list.length} 处` : list.join(t`、`);
-
-function openingFact(data: VehicleResponse | null): Fact {
-  const { doors, windows } = openings(data);
-  const open = [...doors ?? [], ...windows ?? []];
-  const parked = isParked(data);
-  if (open.length) return { label: t`门窗`, value: names(open) + (parked ? t`没关` : t`开着‖门`), warn: parked };
-  if (!doors && !windows) return { label: t`门窗`, value: DASH };
-  return { label: t`门窗`, value: doors && windows ? t`全部关闭` : doors ? t`车门都关着` : t`车窗都关着` };
-}
-
-function tyreFact(data: VehicleResponse | null): Fact {
-  const tyres = tyreReadings(statusOf(data).tyre_status);
-  const known = tyres.filter(tyre => tyre.press !== null);
-  if (!known.length) return { label: t`胎压`, value: DASH };
-  const odd = tyres.flatMap(({ label, press, temp, low, high, hot }) => [
-    ...(low || high ? [`${label} ${press!.toFixed(1)} bar ${low ? t`偏低` : t`偏高`}`] : []),
-    ...(hot ? [t`${label}胎温 ${degrees(temp, "°C")} 偏高`] : []),
-  ]);
-  if (odd.length) return { label: t`胎压`, value: odd.join(t`、`), warn: true };
-  const values = known.map(tyre => tyre.press!.toFixed(1)).sort();
-  const span = values[0] === values.at(-1) ? values[0] : `${values[0]}–${values.at(-1)}`;
-  return { label: t`胎压`, value: `${span} bar${known.length === tyres.length ? t`，四轮正常` : ""}` };
-}
-
-/** 图下面的一排：锁、门窗、胎压、温度、报警。车没有上报的写“—”，不当作正常 */
-export function carFacts(data: VehicleResponse | null): Fact[] {
-  const status = statusOf(data);
-  const lock = read(status.door_status, "vehicle_lock_status");
-  const [inside, outside] = [read(status.hvac_status, "temperature"), read(status.hvac_status, "outside_temperature")];
-  const alarms = carWarnings(data);
-  return [
-    { label: t`车锁`, value: lock === null ? DASH : lock === 1 ? t`已上锁` : t`没锁`, warn: lock !== null && lock !== 1 && isParked(data) },
-    openingFact(data),
-    tyreFact(data),
-    { label: t`车内 / 车外`, value: inside === null && outside === null ? DASH : `${degrees(inside)} / ${degrees(outside)}` },
-    { label: t`报警`, value: alarms === null ? DASH : alarms.length ? names(alarms) : t`没有`, warn: !!alarms?.length },
-  ];
-}
-
 const joined = (parts: Array<string | null | false>) => parts.filter(Boolean).join(" · ");
 
 function battery(data: VehicleResponse, power: PowerFile | null | undefined, brand: Brand, model?: string): Row[] {
@@ -89,7 +31,6 @@ function battery(data: VehicleResponse, power: PowerFile | null | undefined, bra
   const charging = read(soc, "charge_state") === 1;
   const limit = chargeLimit(soc);
   const [front, rear] = [read(status.lv_batt_status, "lv_batt_soc_fr"), read(status.lv_batt_status, "lv_batt_soc_re")];
-  const mileage = read(status.exterior_status, "mileage");
   const spot = power?.spot;
   const month = power?.months?.[localDayKey().slice(0, 7)];
   return [
@@ -97,10 +38,10 @@ function battery(data: VehicleResponse, power: PowerFile | null | undefined, bra
       { label: t`充电功率`, value: formatChargingPowerKw(read(soc, "charging_power")) },
       { label: t`预计充满`, value: chargeEnd(true, read(soc, "estimate_charge_time") ?? undefined, read(soc, "sample_time") ?? undefined) || DASH },
     ] : []),
+    ...(range === null ? [] : [{ label: t`CLTC / 实估续航`, value: `${range} / ${read(soc, "remaining_actual_range") ?? DASH} km` }]),
     { label: t`满电续航`, value: full === null ? DASH : joined([`${full} km`, batteryPackLabel(full, brand, model).trim().slice(1, -1)]) },
     { label: t`充电上限`, value: limit === null ? DASH : `${limit}%` },
     ...(front === null && rear === null ? [] : [{ label: t`低压电瓶`, value: front === null || rear === null ? `${front ?? rear}%` : t`前 ${front}% · 后 ${rear}%` }]),
-    ...(mileage === null ? [] : [{ label: t`总里程`, value: `${mileage.toLocaleString(locale)} km` }]),
     ...(spot ? [{
       label: t`家充桩`,
       value: joined([power?.realtime?.effective_state_desc ?? (spot.is_online ? t`在线` : t`离线`), workStateLabel(spot.work_state),
@@ -178,25 +119,6 @@ function cabin(data: VehicleResponse): Row[] {
   ];
 }
 
-const dayOf = (at: number) => { const day = localDayKey(at); return day === localDayKey() ? "" : `${Number(day.slice(5, 7))}/${Number(day.slice(8))} `; };
-const clockOf = (at: number) => fmtTime(at).split(" ").at(-1)!;
-
-function lastTrip(trip: RecentJourney | null | undefined, today: number | null | undefined, error?: string | null): Row[] {
-  if (!trip) return error ? [{ label: t`读取失败`, value: error, warn: true }] : [];
-  const [start, end] = [tripTimeMs(trip.start_time), tripTimeMs(trip.end_time)];
-  const ends = [trip.start_location, trip.end_location].map(placeLabel);
-  const km = trip.trip_odometer;
-  return [
-    ...(start && end ? [{
-      label: ends.every(name => name === DASH) ? t`时间` : ends[0] === ends[1] ? ends[0] : ends.join(" → "),
-      value: `${dayOf(start)}${clockOf(start)}–${dayOf(end) === dayOf(start) ? "" : dayOf(end)}${clockOf(end)}`,
-    }] : []),
-    { label: t`里程`, value: joined([km == null ? null : `${km} km`, trip.journey_duration_by_minutes == null ? null : formatDurationSec(trip.journey_duration_by_minutes * 60)]) || DASH },
-    ...(trip.avg_speed ? [{ label: t`平均速度`, value: `${trip.avg_speed.toFixed(1)} km/h` }] : []),
-    ...(today == null ? [] : [{ label: t`今天一共`, value: `${Math.round(today * 10) / 10} km` }]),
-  ];
-}
-
 function software(data: VehicleResponse): Row[] {
   const status = statusOf(data);
   const { running, before, coming } = softwareState(status.fota_status);
@@ -215,25 +137,20 @@ function software(data: VehicleResponse): Row[] {
 export interface DetailsInput {
   data: VehicleResponse;
   power?: PowerFile | null;
-  trip?: RecentJourney | null;
-  tripError?: string | null;
-  /** 今天开了多少公里 */
-  today?: number | null;
   stock?: StockWatchState | null;
   brand?: Brand;
   model?: string;
 }
 
-/** 合并后的几张卡片，没有内容的不列。轮胎单独画，`rows` 是空的 */
-export function detailGroups({ data, power, trip, tripError, today, stock, brand = "nio", model }: DetailsInput): Group[] {
+/** 概览页展开后的几张卡片，上面已经写明的不重复，没有内容的不列。轮胎单独画，`rows` 是空的 */
+export function detailGroups({ data, power, stock, brand = "nio", model }: DetailsInput): Group[] {
   const groups: Group[] = [
     { id: "battery", title: t`电池与充电`, rows: battery(data, power, brand, model), page: "energy" },
     { id: "body", title: t`车身`, rows: body(data) },
     { id: "tyres", title: t`轮胎`, rows: [], page: "trends" },
     { id: "cabin", title: t`座舱`, rows: cabin(data) },
-    { id: "trip", title: t`最近行程`, rows: lastTrip(trip, today, tripError), page: "drives" },
     { id: "software", title: t`软件与维保`, rows: software(data), page: "updates" },
-    // 平时不列；点有货的通知会打开这个页面
+    // 平时不列；点有货的通知会展开这里
     { id: "stock", title: t`库存提醒`, rows: (stock?.items ?? []).filter(item => item.status === "in_stock")
       .map(item => ({ label: item.name, value: t`有货，打开商品页`, href: item.url })) },
   ];

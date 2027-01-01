@@ -181,8 +181,8 @@
 [data-skin=firefly] #dashboard #verify { padding-inline: 22px; border-radius: 99px; background: var(--glow); color: var(--night); font-weight: 600; }
 [data-skin=firefly] .instruments { gap: 16px; padding-inline: 0; }
 [data-skin=firefly] .instruments section { padding: 22px 24px 14px; border-radius: var(--radius-card); background: var(--surface); }
-[data-skin=firefly] .instruments section:nth-child(5) { background: var(--glow); --secondary: #464e62; --brand-ink: var(--night); }
-[data-skin=firefly] .instruments section:is(#cars, :nth-child(4)) { background: #d9d1ff; --secondary: #4a4f78; }
+[data-skin=firefly] .instruments section:nth-child(2) { background: var(--glow); --secondary: #464e62; --brand-ink: var(--night); }
+[data-skin=firefly] .instruments section:is(#cars, :nth-child(1)) { background: #d9d1ff; --secondary: #4a4f78; }
 [data-skin=firefly] .instruments dl > div:last-child { border-bottom-color: transparent; }
 /* App 里卡片右侧的深蓝圆形箭头 */
 [data-skin=firefly] #dashboard h2 a::after { width: 26px; height: 26px; margin: -3px 0 -3px auto; border: 0; border-radius: 50%; transform: none; background: var(--night) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cpath d='M8 13h10m-4-4 4 4-4 4' fill='none' stroke='%23ebff68' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
@@ -222,7 +222,7 @@
 .skin-preview.skin-firefly i:nth-child(3) { background: #ebff68; }
 
 /* 没有车图时，圆画在文字右边 */
-@media (min-width: 1101px) { [data-skin=firefly] .stage:has(#vehicle-art[hidden]) { background: var(--moon) calc(100% + 60px) 40% / auto 62%; } }
+@media (min-width: 1101px) { [data-skin=firefly] .stage:has(#own-photos[hidden] + #vehicle-art[hidden]) { background: var(--moon) calc(100% + 60px) 40% / auto 62%; } }
 @media (min-width: 761px) and (max-width: 1100px) {
   [data-skin=firefly] .gauges > * { font-size: 2rem; }
   [data-skin=firefly] .gauges > div:first-child { padding-inline: 16px; }

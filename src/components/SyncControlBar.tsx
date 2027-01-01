@@ -310,12 +310,12 @@ function LookSettings() {
           </label>
         ))}
       </fieldset>
-      <p className="muted">{t`选择车辆详情的显示方式。经典列表直接列出全部卡片；紧凑视图支持分类筛选，点按卡片可展开。`}</p>
+      <p className="muted">{t`选择概览页「全部车况」的显示方式。经典列表直接列出全部卡片；紧凑视图支持分类筛选，点按卡片可展开。`}</p>
       <div className="look-options" role="radiogroup" aria-label={t`界面`}>
         {(
           [
             ["classic", t`经典列表`],
-            ["new", t`实车图与概要`],
+            ["new", t`概要`],
             ["adjust", t`紧凑视图`],
           ] as const
         ).map(([id, label]) => (
@@ -356,7 +356,7 @@ function VehiclePhotoSettings() {
   return (
     <div className="photo-settings needs-operate">
       <p className="photo-settings-title">{t`车辆照片`}</p>
-      <p className="muted">{t`照片保存在当前车辆的数据目录，在车辆详情顶部代替蔚来的图片；有几个角度时可以左右拖动切换。`}</p>
+      <p className="muted">{t`照片保存在当前车辆的数据目录，在车辆概览里代替蔚来的图片；有几个角度时可以左右拖动切换。`}</p>
       <div className="photo-slots">
         {PHOTO_ANGLES.map((angle) => {
           const version = photos?.[angle.id] ?? null;

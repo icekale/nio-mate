@@ -17,6 +17,8 @@
   <link rel="modulepreload" href="/every-car.js">
   <link rel="modulepreload" href="/recent.js">
   <link rel="modulepreload" href="/dispatch.js">
+  <link rel="modulepreload" href="/car-status.js">
+  <link rel="modulepreload" href="/photos.js">
   <link rel="modulepreload" href="/modules/core.js">
   <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/style.css">
@@ -98,7 +100,7 @@
         <div class="hero-copy">
           <h1 id="vehicle-name"></h1>
           <p id="drive-state"></p>
-          <p id="car-warnings" hidden></p>
+          <a id="parked-at" target="_blank" rel="noreferrer" hidden></a>
           <div id="energy">
             <div class="gauges">
               <div><span id="soc"></span><small>%</small><span class="caption">剩余电量</span></div>
@@ -111,6 +113,7 @@
           </div>
           <p id="empty" role="status" hidden></p>
         </div>
+        <div id="own-photos" hidden></div>
         <div id="vehicle-art" hidden></div>
       </section>
       <div class="wrap toolbar">
@@ -128,23 +131,8 @@
     <button id="stock-alert" class="wrap needs-operate" hidden></button>
     <p class="wrap" id="message" role="status" hidden></p>
     <section id="import" class="wrap import-card needs-all" aria-labelledby="import-title" hidden></section>
+    <dl class="wrap" id="facts" aria-label="车况" hidden></dl>
     <div class="wrap instruments" id="instruments" hidden>
-      <section>
-        <h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10" width="15" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>车身安全</h2>
-        <details id="openings">
-          <summary><span>车门与车窗</span><strong id="opening-state"></strong></summary>
-          <dl id="opening-details"></dl>
-        </details>
-        <dl id="security"></dl>
-      </section>
-      <section>
-        <h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="17" height="12" rx="2"/><path d="M22 10v4M11.5 9l-3 3h4l-3 3"/></svg>电池与续航</h2>
-        <dl id="battery-info"></dl>
-      </section>
-      <section>
-        <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 13V5a3 3 0 0 1 6 0v8a5 5 0 1 1-6 0M12 8v9M18 5h3m-3 4h2"/><circle cx="12" cy="17" r="1"/></svg>座舱环境</h2>
-        <dl id="cabin"></dl>
-      </section>
       <section class="needs-all">
         <h2><a href="#timeline"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>最近动态</a></h2>
         <dl id="latest"></dl>
@@ -157,11 +145,14 @@
         <h2><a href="#dispatch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.7 16.5H3v-3.8l2-1 2.2-4.2a2 2 0 0 1 1.8-1h6a2 2 0 0 1 1.8 1l2.2 4.2 2 1v3.8h-2.7m-3.6 0H9.3M5 11.7h14"/><circle cx="7.5" cy="16.5" r="1.8"/><circle cx="16.5" cy="16.5" r="1.8"/></svg><span id="cars-title"></span></a></h2>
         <dl id="car-list"></dl>
       </section>
-      <section id="pressure-group" hidden>
-        <h2>轮胎气压</h2>
-        <dl id="pressures"></dl>
-      </section>
     </div>
+    <section id="all-status" hidden>
+      <button id="all-status-toggle" class="wrap" type="button" aria-expanded="false" aria-controls="all-status-frame">
+        <span><strong>全部车况</strong><small>电池、车身、轮胎、座舱、软件和全部读数</small></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <div id="all-status-frame" class="wrap" hidden></div>
+    </section>
     <div id="workspace" hidden></div>
     <dialog id="car-sheet" aria-labelledby="car-sheet-title">
       <header>

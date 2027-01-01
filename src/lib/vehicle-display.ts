@@ -2,6 +2,8 @@ import { t } from "../../apps/web/i18n.js";
 import { updateStep } from "../../apps/web/modules/core.js";
 import type { VehicleResponse } from "./vehicle";
 
+export { degrees, formatChargingPowerKw, tyreReadings, type TyreReading } from "../../apps/web/car-status.js";
+
 export type StatusBlock = Record<string, unknown>;
 
 export function statusBlock(
@@ -58,15 +60,6 @@ export function chargerTypeLabel(type: number): string {
   );
 }
 
-/** 蔚来 API charging_power 单位为 W，展示为 kW */
-export function formatChargingPowerKw(watts: number | undefined | null): string {
-  if (watts == null || !Number.isFinite(watts)) return "—";
-  const kw = watts / 1000;
-  if (kw === 0) return "0 kW";
-  const rounded = Math.round(kw * 10) / 10;
-  return `${Number.isInteger(rounded) ? rounded.toFixed(0) : rounded} kW`;
-}
-
 export function vehlModeLabel(m: number): string {
   return (
     {
@@ -85,24 +78,6 @@ export function maintainStatusLabel(s: number): string {
 
 export function tripShareLabel(s: number): string {
   return ({ 0: t`关闭‖开关`, 1: t`开启`, 2: t`进行中` })[s] ?? t`状态 ${s}`;
-}
-
-/** 温度最多一位小数；ES9 会返回 11.665751 这样的读数 */
-export const degrees = (value: number | null | undefined, unit = "°") =>
-  typeof value === "number" && Number.isFinite(value) ? `${Math.round(value * 10) / 10}${unit}` : "—";
-
-/** `low`、`high` 是胎压偏低和偏高，`hot` 是胎温偏高，`warn` 是其中任何一种 */
-export interface TyreReading { label: string; press: number | null; temp: number | null; low: boolean; high: boolean; hot: boolean; warn: boolean }
-
-/** 四个轮胎的胎压（bar）和胎温。没有上报或为 0 时是 null；界限和胎压提醒的默认值一样 */
-export function tyreReadings(block: Record<string, unknown> | null | undefined): TyreReading[] {
-  const read = (key: string) => { const value = block?.[key]; return typeof value === "number" && Number.isFinite(value) ? value : null; };
-  return ([[t`左前`, "front_left"], [t`右前`, "front_right"], [t`左后`, "rear_left"], [t`右后`, "rear_right"]] as const).map(([label, side]) => {
-    const press = read(`${side}_wheel_press_bar`) || null;
-    const temp = press === null ? null : read(`${side}_wheel_temp`);
-    const [low, high, hot] = [press !== null && press < 2.2, press !== null && press > 3.4, temp !== null && temp > 75];
-    return { label, press, temp, low, high, hot, warn: low || high || hot };
-  });
 }
 
 /** 对照行驶和锁车停放时的读数得出：行驶时是 0，锁车后是 1；2 很少见，还不清楚 */

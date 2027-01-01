@@ -17,7 +17,7 @@ import {
 import { fetchStockWatch, saveStockWatchAuth, saveStockWatchPollSec, triggerStockWatchCheck } from "./lib/stock-watch";
 import { fetchCheckinHistory } from "./lib/checkin-history";
 import { applyUiLook, readUiLook } from "./lib/ui-look";
-import { extractVehicleStatus, isValidGps, mapsUrl } from "./lib/vehicle";
+import { extractVehicleStatus, isValidGps } from "./lib/vehicle";
 import type { SyncPanelId, SyncTarget } from "./components/SyncControlBar";
 import { RecordTimeline } from "./components/RecordTimeline";
 import { INCOMPLETE, part } from "./lib/part";
@@ -32,7 +32,7 @@ const Settings = part(() => import("./components/ApiSettings").then(m => m.ApiSe
 const Cards = part(() => import("./components/DashboardCards").then(m => m.DashboardCards));
 const CompanionView = part(() => import("./components/CompanionPage").then(m => m.CompanionPage));
 const DispatchView = part(() => import("./components/DispatchPage").then(m => m.DispatchPage));
-const Hero = part(() => import("./components/VehicleHero").then(m => m.VehicleHero));
+const Actions = part(() => import("./components/VehicleHero").then(m => m.Actions));
 const Details = part(() => import("./components/DetailCards").then(m => m.DetailCards));
 const Trips = part(() => import("./components/DailyPathMap").then(m => m.DailyPathMap));
 const Tracks = part(() => import("./components/TracksMap").then(m => m.TracksMap));
@@ -53,7 +53,7 @@ const Tasks = part(() => import("./components/TaskPanel").then(m => m.TaskPanel)
 
 /** 每个页面用到的部件，和数据同时下载 */
 const parts: Record<Section, { ready: () => Promise<void> }[]> = {
-  companion: [CompanionView], dispatch: [DispatchView], details: [Hero, Details, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys], camping: [Camping],
+  companion: [CompanionView], dispatch: [DispatchView], details: [Actions, Details, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys], camping: [Camping],
   orders: [Orders, Maintenance], stations: [Stations], swaps: [Swaps], battery: [Battery], stats: [Statistics], trends: [Trends],
   achievements: [Achievements], checkin: [Settings], tasks: [Tasks], stock: [Settings], sync: [Settings], account: [Account],
   app: [AppUpdate],
@@ -199,8 +199,6 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     void knownPlaceName(lat, lng).then(name => { if (current && name) setNamed({ at: here, name }); });
     return () => { current = false; };
   }, [lat, lng, here, visible, address, data]);
-  const parked = [2, 3].includes(status?.exterior_status.vehicle_state ?? 0);
-  const place = visible ? { name: parked ? address : null, href: mapsUrl(lat, lng) } : null;
 
   const refresh = async (target: SyncTarget) => {
     setBusy(target);
@@ -231,7 +229,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     ? { ...mapCoordsFromGcj02(position.latitude, position.longitude), ts: position.sample_time || status?.soc_status.sample_time || Date.now() } : null;
 
   return <div className={"workspace page-" + section}>
-    {workspaceKey && <header className="section-actions">
+    {workspaceKey && section !== "details" && <header className="section-actions">
       <h1>{labelOf(section, readLevel())}</h1>
       {target && <button className="btn refresh" disabled={!!busy} onClick={() => void refresh(target)}>
         {busy ? t`同步中…` : refreshActions[target].label}
@@ -247,7 +245,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     </div>}
     {section === "details" && data && (status && data.vehicle ? <>
       {workspaceKey && data.meta?.ok === false && <p className="problem">{say`${data.meta.error}，当前显示上次采样。`}</p>}
-      {look !== "classic" && <Hero data={data.vehicle} car={data.car} place={place} busy={busy} onAction={look !== "adjust" ? undefined : action => {
+      {look === "adjust" && <Actions busy={busy} onAction={action => {
         if (action === "change" || action === "vehicle") void refresh(action);
         else if (action === "token") navigate("account");
         else if (action === "log") navigate("sync", "log");
@@ -256,7 +254,6 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
       {look === "new" && <>
         <Details navigate={navigate} tyres={status.tyre_status} allowed={page => pageAllowed(page, { level: readLevel() })} groups={detailGroups({
           data: data.vehicle, power: data.power, stock: data.stock, brand, model: modelCode(data.car),
-          trip: data.journey?.journey, tripError: data.journey?.error, today: data.daily?.daily_mileage,
         })} />
         <div className="all-readings">
           <p className="muted">{t`其余读数，包括充电电流电压、零件号和还不清楚含义的字段`}</p>

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { angleAfterHorizontalDrag, orderedPhotoAngles } from "./photo-angle-drag";
-import type { PhotoAngle } from "./vehicle-photos";
+import { angleAfterHorizontalDrag, orderedPhotoAngles, type PhotoAngle } from "../../apps/web/photos.js";
 
 const allAngles: PhotoAngle[] = ["side", "front45", "rear45", "front", "rear"];
 

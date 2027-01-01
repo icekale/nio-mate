@@ -7,11 +7,12 @@ import { everyCarPages, feedbackUrl, groupOf, navGroups, navGroupsFor, pageAllow
 test("每个页面只归到一个分组，归类前的链接仍能打开", () => {
   assert.deepEqual(navGroups.flatMap(group => group.pages).sort(), Object.keys(pageLabels).sort());
 
-  const before = ["home", "energy", "drives", "updates", "geofences", "settings", "details", "trips", "timeline", "places",
+  const before = ["home", "energy", "drives", "updates", "geofences", "settings", "trips", "timeline", "places",
     "journeys", "stats", "battery", "achievements", "trends", "orders", "checkin", "tasks", "sync"];
   for (const page of before) assert.equal(pageFromHash("#" + page), page);
   assert.equal(pageFromHash("#states"), "timeline");
   assert.equal(groupOf(pageFromHash("#states")).label, "行程");
+  assert.equal(pageFromHash("#details"), "home", "车辆详情并入了概览");
   assert.equal(pageFromHash("#visitors"), "account", "家庭成员并入了我的账号");
   assert.equal(pageFromHash(""), "home");
   assert.equal(pageFromHash("#unknown"), "home");
@@ -32,7 +33,7 @@ test("看老伙伴时只有以前的记录，没有要看现在情况的页面",
   const pages = navGroupsFor({ companion: true }).flatMap(group => group.pages);
   assert.equal(pages[0], "companion");
   for (const page of ["drives", "trips", "timeline", "journeys", "orders", "swaps", "stats", "achievements"] as const) assert.ok(pages.includes(page), page);
-  for (const page of ["home", "dispatch", "details", "stations", "checkin", "tasks", "sync", "settings", "account"] as const) assert.equal(pages.includes(page), false, page);
+  for (const page of ["home", "dispatch", "stations", "checkin", "tasks", "sync", "settings", "account"] as const) assert.equal(pages.includes(page), false, page);
   assert.equal(pageAllowed("companion"), false, "现在的车没有这个页面");
 });
 
@@ -45,7 +46,7 @@ test("能把所有车合在一起看的页面都要能看全部记录的权限",
 
 test("每一级家庭成员只看到自己能打开的页面", () => {
   const pagesOf = (level: Level) => navGroupsFor({ level }).flatMap(group => group.pages);
-  assert.deepEqual(pagesOf("status"), ["home", "details", "updates", "checkin", "tasks", "sync", "account"]);
+  assert.deepEqual(pagesOf("status"), ["home", "updates", "checkin", "tasks", "sync", "account"]);
   const all = pagesOf("all");
   assert.ok(all.includes("trips") && all.includes("stats") && !all.includes("settings"));
   assert.ok(pagesOf("operate").includes("settings"));

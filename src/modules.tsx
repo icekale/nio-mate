@@ -45,5 +45,24 @@ function Modules() {
 
 document.documentElement.classList.add("embedded");
 const asked = new URLSearchParams(location.search);
+// 放在首页「全部车况」里的一段：自己不滚动，外壳按它的高度撑开。弹出的框放在屏幕上看得见的那一截
+if (asked.has("part")) {
+  const page = document.documentElement, root = document.getElementById("root")!;
+  page.classList.add("part");
+  const place = () => {
+    const top = window.frameElement?.getBoundingClientRect().top ?? 0, whole = page.clientHeight;
+    const from = Math.max(0, -top), seen = Math.max(Math.min(whole, parent.innerHeight - top) - from, Math.min(360, whole));
+    page.style.setProperty("--seen-top", `${Math.max(0, Math.min(from, whole - seen))}px`);
+    page.style.setProperty("--seen-height", `${seen}px`);
+  };
+  new ResizeObserver(() => {
+    // 还在读取时不报，外壳先留着一块空的
+    if (root.querySelector(".workspace > :not([role=status])")) parent.postMessage({ height: Math.ceil(root.getBoundingClientRect().height) }, location.origin);
+    place();
+  }).observe(root);
+  parent.addEventListener("scroll", place, { passive: true });
+  window.addEventListener("resize", place);
+  window.addEventListener("pagehide", () => parent.removeEventListener("scroll", place));
+}
 createRoot(document.getElementById("root")!).render(asked.has("restore") ? <ErrorBoundary><RestorePage /></ErrorBoundary>
   : asked.has("earlier") ? <ErrorBoundary><EarlierAccountsPage /></ErrorBoundary> : <Modules />);

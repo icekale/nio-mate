@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { carFacts, detailGroups, stateLine, type DetailsInput } from "./details";
+import { carFacts, stateLine } from "../../apps/web/car-status.js";
+import { detailGroups, type DetailsInput } from "./details";
 import type { VehicleResponse } from "./vehicle";
 
 type Blocks = Record<string, Record<string, unknown>>;
@@ -22,7 +23,7 @@ const facts = (data: VehicleResponse) => carFacts(data).map(({ label, value, war
 const rows = (id: string, input: DetailsInput) => detailGroups(input).find(group => group.id === id)?.rows.map(({ label, value, warn }) => `${label} ${value}${warn ? " !" : ""}`);
 
 test("停着的车写明锁、门窗、胎压、温度和报警，温度最多一位小数", () => {
-  assert.deepEqual(facts(car({}, [])), ["车锁 已上锁", "门窗 全部关闭", "胎压 2.4–2.5 bar，四轮正常", "车内 / 车外 11.7° / 9.3°", "报警 没有"]);
+  assert.deepEqual(facts(car({}, [])), ["车锁 已上锁", "门窗 全部关闭", "胎压 2.4–2.5 bar，四轮正常", "车内 / 车外 11.7° / 9.3°", "报警 没有", "总里程 10,289 km"]);
 });
 
 test("没锁、没关、胎压不对要留意；开着车时开窗和没锁很平常", () => {
@@ -37,7 +38,7 @@ test("没锁、没关、胎压不对要留意；开着车时开窗和没锁很�
 
 test("车没有上报的写“—”，不当作正常；整张都没有的卡片不列", () => {
   const bare = only({ soc_status: { soc: 62 } });
-  assert.deepEqual(facts(bare), ["车锁 —", "门窗 —", "胎压 —", "车内 / 车外 —", "报警 —"]);
+  assert.deepEqual(facts(bare), ["车锁 —", "门窗 —", "胎压 —", "车内 / 车外 —", "报警 —", "总里程 —"]);
   assert.deepEqual(detailGroups({ data: bare }).map(group => group.id), ["battery", "cabin"]);
   assert.equal(facts(only({ door_status: { door_ajar_front_left_status: 1 } }))[1], "门窗 车门都关着");
 });
@@ -59,17 +60,9 @@ test("正在下载的新版本不算当前版本", () => {
 
 test("充电时先写功率；有货的商品才列库存提醒", () => {
   const charging = car({ exterior_status: { vehicle_state: 3 }, soc_status: { charge_state: 1, charging_power: 6980 } });
-  assert.deepEqual(rows("battery", { data: charging }), ["充电功率 7 kW", "预计充满 —", "满电续航 600 km · 100 度电池", "充电上限 100%", "总里程 10,289 km"]);
+  assert.deepEqual(rows("battery", { data: charging }), ["充电功率 7 kW", "预计充满 —", "CLTC / 实估续航 300 / — km", "满电续航 600 km · 100 度电池", "充电上限 100%"]);
   const item = (name: string, status: string) => ({ id: name, name, status, url: "https://example.invalid/" + name });
   const stock = { items: [item("换电券", "out_of_stock"), item("驾享券", "in_stock")], pollSec: 900 } as unknown as DetailsInput["stock"];
   assert.deepEqual(detailGroups({ data: car(), stock }).at(-1), { id: "stock", title: "库存提醒", rows: [{ label: "驾享券", value: "有货，打开商品页", href: "https://example.invalid/驾享券" }] });
   assert.equal(rows("stock", { data: car(), stock: { items: [item("换电券", "out_of_stock")], pollSec: 900 } as unknown as DetailsInput["stock"] }), undefined);
-});
-
-test("最近行程写起终点、时间、里程，读取失败时写原因", () => {
-  const at = (hour: number, minute: number) => new Date(2020, 4, 6, hour, minute).getTime();
-  const trip = { start_time: at(8, 5), end_time: at(8, 47), start_location: { poi: "家" }, end_location: { poi: "公司" }, trip_odometer: 15, journey_duration_by_minutes: 42, avg_speed: 21.4 } as unknown as DetailsInput["trip"];
-  assert.deepEqual(rows("trip", { data: car(), trip, today: 30.04 }), ["家 → 公司 5/6 08:05–08:47", "里程 15 km · 42 分钟", "平均速度 21.4 km/h", "今天一共 30 km"]);
-  assert.deepEqual(rows("trip", { data: car(), tripError: "登录已失效" }), ["读取失败 登录已失效 !"]);
-  assert.equal(rows("trip", { data: car() }), undefined);
 });
