@@ -123,12 +123,10 @@ html.desktop {
 .welcome p { color: var(--muted); }
 .mac-primary { font-size: var(--size-text); padding: 6px 18px; background: var(--blue); color: white; border: none; border-radius: var(--radius-control); }
 .desktop .workspace .btn { padding-inline: 12px; }
-.desktop .workspace :is(.btn,.sync-hub-chip) { cursor: default; }
-.desktop .workspace .sync-hub-panel { background: var(--card); }
-.desktop .workspace .sync-hub-bar { background: var(--bg); }
-.desktop .workspace .sync-hub-chip.active { background: var(--blue-soft); color: var(--blue-strong); }
-.desktop .workspace .sync-hub-chip { min-height: 30px; }
-.desktop .workspace .sync-hub-panel-body { font-size: var(--size-text); }
+.desktop .workspace :is(.btn, .settings-menu button) { cursor: default; }
+.desktop .workspace :is(.settings-page, .checkin-panel, .stock-panel) { background: var(--card); }
+.desktop .workspace .settings-menu { background: var(--bg); }
+.desktop .workspace .settings-menu button { min-height: 30px; }
 /* 英文的「设置」有六项，窗口窄时不显示标题、排紧一点，免得把刷新按钮挤出窗口。边栏收起时放得下 */
 @media (max-width: 1140px) {
   :lang(en) .mac-window:not(.narrow) .mac-toolbar h1:has(+ .mac-tabs a) { position: absolute; clip-path: inset(50%); }

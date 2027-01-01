@@ -1111,7 +1111,7 @@ export const DashboardCards = memo(function DashboardCards({
   // 刚隐藏的可以马上放回来，以后在设置里恢复；家庭成员没有那一页，隐藏也只在这次打开时有效
   const hiddenNote = justHidden && layout.hidden.includes(justHidden) && (
     <p className="empty-cards" role="status">
-      <span>{say`已隐藏「${cardLabel(VEHICLE_CARDS, justHidden)}」${may("admin") && t`，以后可以在「设置 → 同步与设置 → 卡片管理」里恢复`}`}</span>
+      <span>{say`已隐藏「${cardLabel(VEHICLE_CARDS, justHidden)}」${may("admin") && t`，以后可以在「设置 → 同步与设置 → 外观与卡片」里恢复`}`}</span>
       <button type="button" className="btn ghost" onClick={() => updateLayout(toggleCardVisibility(layout, justHidden))}>{t`撤销`}</button>
     </p>
   );

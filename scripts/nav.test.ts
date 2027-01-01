@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { Level } from "../apps/web/access.js";
-import { everyCarPages, feedbackUrl, groupOf, navGroups, navGroupsFor, pageAllowed, pageFromHash, pageLabels } from "../apps/web/nav.js";
+import { everyCarPages, feedbackUrl, groupOf, navGroups, navGroupsFor, pageAllowed, pageFromHash, pageLabels, partFromHash } from "../apps/web/nav.js";
 
 test("每个页面只归到一个分组，归类前的链接仍能打开", () => {
   assert.deepEqual(navGroups.flatMap(group => group.pages).sort(), Object.keys(pageLabels).sort());
@@ -16,6 +16,12 @@ test("每个页面只归到一个分组，归类前的链接仍能打开", () =>
   assert.equal(pageFromHash("#visitors"), "account", "家庭成员并入了我的账号");
   assert.equal(pageFromHash(""), "home");
   assert.equal(pageFromHash("#unknown"), "home");
+});
+
+test("「同步与设置」的每一项有自己的地址，别的页面没有", () => {
+  assert.equal(pageFromHash("#sync/alerts"), "sync");
+  assert.equal(partFromHash("#sync/alerts"), "alerts");
+  for (const hash of ["#sync", "#sync/", "#drives/alerts", "", "#unknown/alerts"]) assert.equal(partFromHash(hash), "", hash);
 });
 
 test("没有蔚来账号时隐藏签到、福利任务和库存提醒", () => {

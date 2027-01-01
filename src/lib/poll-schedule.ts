@@ -143,6 +143,27 @@ export const CHANGE_POLL_OPTIONS = [
   { sec: 21600, label: t`每 6 小时` },
 ] as const;
 
+/** 设置里按分钟填，存的仍是秒 */
+export const toMinutes = (sec: string) => String(Number((Number(sec) / 60).toFixed(2)));
+/** 填得不对时返回 null；最短 15 秒 */
+export function toSeconds(minutes: string): string | null {
+  const sec = Math.round(Number(minutes) * 60);
+  return minutes.trim() && Number.isFinite(sec) && sec >= 15 ? String(sec) : null;
+}
+
+/** 填的间隔有没有用：记录行程时，只有比它更短的才算数 */
+export function intervalsMatter(env: VehiclePollEnv): boolean {
+  const own = getVehiclePollIntervals({ ...env, NIO_DRIVE_TRACKING: "0" });
+  return env.NIO_DRIVE_TRACKING === "0" || own.driving < TRACK_DRIVING_SEC || own.day < TRACK_PARKED_SEC || own.night < TRACK_PARKED_SEC;
+}
+
+/** 现在实际多久读一次 */
+export function readingPace(env: VehiclePollEnv): string {
+  const { driving, day, night } = getVehiclePollIntervals(env);
+  return day === night ? t`行驶中${changePollLabel(driving)}，其他时间${changePollLabel(day)}`
+    : t`行驶中${changePollLabel(driving)}，白天${changePollLabel(day)}，夜间${changePollLabel(night)}`;
+}
+
 export function changePollLabel(sec: number | undefined): string {
   if (!sec) return "—";
   const preset = CHANGE_POLL_OPTIONS.find((o) => o.sec === sec);

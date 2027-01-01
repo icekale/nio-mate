@@ -62,7 +62,7 @@ export function StockWatchLoginPanel({ stockWatch, onPollSecChange, onSaveAuth, 
   };
 
   return (
-    <div className="sync-hub-panel-body stock-panel">
+    <section className="panel stock-panel">
       {stockWatch === null && <p className="problem" role="alert">{t`读不到库存状态，稍后会再试。`}</p>}
       {stockWatch?.items.length ? <ul className="stock-items">
         {stockWatch.items.map(item => <li key={item.id}>
@@ -94,7 +94,6 @@ export function StockWatchLoginPanel({ stockWatch, onPollSecChange, onSaveAuth, 
         <summary>{say`库存登录信息${<small>{t`Cookie ${stockWatch?.cookieConfigured ? t`已配置` : t`未配置`} · Token ${stockWatch?.tokenConfigured ? t`已配置` : t`未配置`}`}</small>}`}</summary>
         <p className="muted stock-note">{t`换电券和驾享券共用。留空表示不修改。`}</p>
         <CapturePaste
-          expected="stock"
           onApply={(parsed) => {
             if (parsed.cookie) setCookieDraft(parsed.cookie);
             if (parsed.headerToken) setTokenDraft(parsed.headerToken);
@@ -112,6 +111,6 @@ export function StockWatchLoginPanel({ stockWatch, onPollSecChange, onSaveAuth, 
       </details>
       {saved === true && !cookieDraft && !tokenDraft && <p className="save-hint" role="status">{t`已保存。Cookie 和 Token 不会显示在页面上`}</p>}
       {saved === false && <p className="problem" role="alert">{t`登录信息没有保存，请再试一次。`}</p>}
-    </div>
+    </section>
   );
 }

@@ -3,12 +3,16 @@ import { say } from "./lib/say";
 import type { Brand } from "../apps/web/nav.js";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import pkg from "../package.json";
-import { ApiSettings, type SyncTarget } from "./components/ApiSettings";
+import { CheckinPanel } from "./components/CheckinPanel";
 import { DashboardCards } from "./components/DashboardCards";
 import { VehicleHero, type HeroAction } from "./components/VehicleHero";
-import type { SyncPanelId } from "./components/SyncControlBar";
+import { SettingsPage } from "./components/SettingsPage";
+import { StockWatchLoginPanel } from "./components/StockWatchLoginPanel";
 import { SwapHistory } from "./components/SwapHistory";
 import { fetchEnvConfig } from "./lib/env-config";
+import type { SettingsPart } from "./lib/settings-page";
+import type { SyncTarget } from "./Workspace";
+import "./workspace.css";
 import type { ChangeResponse } from "./lib/change";
 import type { CheckinData } from "./lib/checkin";
 import type { DailyFile, JourneyFile, JourneyHistoryItem } from "./lib/trip";
@@ -102,10 +106,6 @@ export default function App() {
   const [history, setHistory] = useState<VehicleSnapshot[]>(() => loadHistory());
   const [loadingTarget, setLoadingTarget] = useState<SyncTarget | null>(null);
   const [errorVehicle, setErrorVehicle] = useState<string | null>(null);
-  const [errorChange, setErrorChange] = useState<string | null>(null);
-  const [lastSyncVehicle, setLastSyncVehicle] = useState<number | null>(null);
-  const [lastSyncChange, setLastSyncChange] = useState<number | null>(null);
-  const [lastSyncCheckin, setLastSyncCheckin] = useState<number | null>(null);
   const [vehicleMeta, setVehicleMeta] = useState<FetchMeta | null>(null);
   const [changeMeta, setChangeMeta] = useState<FetchMeta | null>(null);
   const [address, setAddress] = useState<string | null>(null);
@@ -122,7 +122,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(
     () => new URLSearchParams(window.location.search).get("setup") === "1",
   );
-  const [settingsPanel, setSettingsPanel] = useState<SyncPanelId>(null);
+  const [settingsPanel, setSettingsPanel] = useState<SettingsPart | null>(null);
   const [vehiclePollSec, setVehiclePollSec] = useState(900);
   const [vehiclePollReasonLabel, setVehiclePollReasonLabel] = useState(t`白天`);
   const [vehiclePollConfigured, setVehiclePollConfigured] = useState<VehiclePollIntervals>({
@@ -151,7 +151,7 @@ export default function App() {
     void fetchModelCode().then(setModel);
   }, []);
 
-  useEffect(() => {
+  const readPolls = useCallback(() => {
     void fetchEnvConfig()
       .then((cfg) => {
         pollEnvRef.current = normalizeVehiclePollEnv(cfg.vehicle);
@@ -171,6 +171,7 @@ export default function App() {
       })
       .catch(() => {});
   }, []);
+  useEffect(readPolls, [readPolls]);
 
   const syncVehiclePollInterval = useCallback(async () => {
     if (!pollEnvRef.current) return;
@@ -209,7 +210,6 @@ export default function App() {
     ]);
     setCheckinData(checkin);
     setCheckinMeta(checkinMetaResult);
-    setLastSyncCheckin(Date.now());
   }, []);
 
   useEffect(() => {
@@ -269,9 +269,7 @@ export default function App() {
     if (!skipCheckin) {
       setCheckinData(checkin);
       setCheckinMeta(checkinMetaResult);
-      setLastSyncCheckin(Date.now());
     }
-    setLastSyncVehicle(Date.now());
 
     const status = extractVehicleStatus(payload);
     const vehicleState = status?.exterior_status.vehicle_state ?? null;
@@ -332,15 +330,12 @@ export default function App() {
       setChangeData(changePayload);
     }
     setChangeMeta(meta);
-    setLastSyncChange(Date.now());
     if (!skipCheckin) {
       await refreshCheckin();
     }
 
     if (triggerError) {
-      setErrorChange(t`${triggerError}，已回退读取当前 data/change.json`);
     } else {
-      setErrorChange(null);
     }
   }, [refreshCheckin]);
 
@@ -351,7 +346,6 @@ export default function App() {
         setLoadingTarget(target);
       }
       if (target === "vehicle" || target === "all") setErrorVehicle(null);
-      if (target === "change" || target === "all") setErrorChange(null);
 
       try {
         if (target === "all" && triggerFetch) {
@@ -361,7 +355,6 @@ export default function App() {
           } catch (err) {
             const msg = err instanceof Error ? err.message : t`触发拉取失败`;
             setErrorVehicle(t`${msg}，已回退读取本地 JSON`);
-            setErrorChange(t`${msg}，已回退读取本地 JSON`);
           }
         }
 
@@ -381,7 +374,6 @@ export default function App() {
       } catch (err) {
         const msg = err instanceof Error ? err.message : t`同步失败`;
         if (target === "vehicle" || target === "all") setErrorVehicle(msg);
-        if (target === "change" || target === "all") setErrorChange(msg);
       } finally {
         refreshDepthRef.current -= 1;
         if (refreshDepthRef.current === 0) {
@@ -515,6 +507,15 @@ export default function App() {
   const loading = loadingTarget !== null;
   const vehicleStatus = data ? extractVehicleStatus(data) : null;
 
+  const settings = <div className="workspace">
+    <SettingsPage part={settingsPanel} onPart={setSettingsPanel} brand={brand} vehicleMeta={vehicleMeta} orderMeta={changeMeta} log={null}
+      onImported={() => refresh("all", false)} onSaved={readPolls} />
+    {brand === "nio" && <>
+      <CheckinPanel checkinMeta={checkinMeta} checkinData={checkinData} onTriggerCheckin={submitCheckin} />
+      <StockWatchLoginPanel stockWatch={stockWatch} onPollSecChange={handleStockWatchPollSecChange} onSaveAuth={handleStockWatchAuthSave} />
+    </>}
+  </div>;
+
   if (!vehicleStatus) {
     return (
       <div className="app account-setup">
@@ -525,41 +526,7 @@ export default function App() {
           </div>
           <button type="button" className="btn secondary" disabled={loading} onClick={() => void refresh("vehicle", true)}>{t`刷新车况`}</button>
         </header>
-        <ApiSettings
-          brand={brand}
-          initialPanel="vehicle"
-          checkinData={checkinData}
-          checkinMeta={checkinMeta}
-          onTriggerCheckin={submitCheckin}
-          lastSyncVehicle={lastSyncVehicle}
-          lastSyncChange={lastSyncChange}
-          lastSyncCheckin={lastSyncCheckin}
-          vehicleMeta={vehicleMeta}
-          changeMeta={changeMeta}
-          errorVehicle={errorVehicle}
-          errorChange={errorChange}
-          stockWatch={stockWatch}
-          onStockWatchPollSecChange={handleStockWatchPollSecChange}
-          onSaveStockWatchAuth={handleStockWatchAuthSave}
-          onQuickAuthDone={() => refresh("all", false)}
-          onPollConfigLoaded={(vehicleEnv, changeSec) => {
-            pollEnvRef.current = normalizeVehiclePollEnv(vehicleEnv);
-            setChangePollSec(changeSec);
-            const status = data ? extractVehicleStatus(data) : null;
-            const state = status?.exterior_status.vehicle_state ?? null;
-            const fotaStatus = status?.fota_status?.fota_status ?? fotaStatusRef.current;
-            vehicleStateRef.current = state;
-            fotaStatusRef.current = fotaStatus;
-            updateVehiclePollInterval(
-              vehicleEnv,
-              state,
-              setVehiclePollSec,
-              setVehiclePollReasonLabel,
-              setVehiclePollConfigured,
-              fotaStatus,
-            );
-          }}
-        />
+        {settings}
       </div>
     );
   }
@@ -568,14 +535,14 @@ export default function App() {
   const posTs = s.position_status.sample_time || s.soc_status.sample_time;
   const currentWgs = mapCoordsFromGcj02(s.position_status.latitude, s.position_status.longitude);
 
-  const openSettings = (panel: SyncPanelId) => {
+  const openSettings = (panel: SettingsPart | null) => {
     setSettingsPanel(panel);
     setShowSettings(true);
   };
   const onHeroAction = (action: HeroAction) => {
     if (action === "vehicle") void refresh("vehicle", true);
     else if (action === "change") void refresh("change", true);
-    else if (action === "token") openSettings("quick");
+    else if (action === "token") openSettings("more");
     else if (action === "log") openSettings("log");
     else if (showSettings && settingsPanel === null) setShowSettings(false);
     else openSettings(null);
@@ -619,7 +586,7 @@ export default function App() {
               type="button"
               className="adjust-alert"
               title={fetchProblems.join("\n")}
-              onClick={() => openSettings(authProblem ? "quick" : "log")}
+              onClick={() => openSettings(authProblem ? "more" : "log")}
             >
               <i />
               {authProblem ? t`接口签名或登录失效 · 查看设置` : t`${fetchProblems[0]} · 查看日志`}
@@ -697,41 +664,7 @@ export default function App() {
       </header>
       )}
 
-      {showSettings && (
-        <ApiSettings
-          brand={brand}
-          key={settingsPanel ?? "none"}
-          initialPanel={settingsPanel}
-          lastSyncVehicle={lastSyncVehicle}
-          lastSyncChange={lastSyncChange}
-          lastSyncCheckin={lastSyncCheckin}
-          vehicleMeta={vehicleMeta}
-          changeMeta={changeMeta}
-          checkinMeta={checkinMeta}
-          checkinData={checkinData}
-          errorVehicle={errorVehicle}
-          errorChange={errorChange}
-          onPollConfigLoaded={(vehicleEnv, changeSec) => {
-            pollEnvRef.current = normalizeVehiclePollEnv(vehicleEnv);
-            setChangePollSec(changeSec);
-            vehicleStateRef.current = s.exterior_status.vehicle_state;
-            fotaStatusRef.current = s.fota_status?.fota_status ?? null;
-            updateVehiclePollInterval(
-              vehicleEnv,
-              s.exterior_status.vehicle_state,
-              setVehiclePollSec,
-              setVehiclePollReasonLabel,
-              setVehiclePollConfigured,
-              s.fota_status?.fota_status ?? null,
-            );
-          }}
-          onTriggerCheckin={submitCheckin}
-          stockWatch={stockWatch}
-          onStockWatchPollSecChange={handleStockWatchPollSecChange}
-          onSaveStockWatchAuth={handleStockWatchAuthSave}
-          onQuickAuthDone={() => refresh("all", false)}
-        />
-      )}
+      {showSettings && settings}
 
       {uiLook !== "classic" && (
         <VehicleHero

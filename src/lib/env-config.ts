@@ -43,6 +43,29 @@ export type VehicleEnv = {
   NIO_VEHICLE_EXTRA_TOKEN: string;
 };
 
+/** 签到页上改了就保存的项 */
+export type CheckinKey =
+  | "NIO_CHECKIN_AUTO"
+  | "NIO_CHECKIN_RANDOM"
+  | "NIO_RADIO_CHECKIN_AUTO"
+  | "NIO_WELFARE_AUTO_COMPENSATE"
+  | "NIO_WELFARE_AUTO_CLAIM"
+  | "NIO_WELFARE_AUTO_CLAIM_CENTER"
+  | "NIO_WELFARE_AUTO_BROWSE"
+  | "NIO_WELFARE_AUTO_DAILY"
+  | "NIO_LANDING_BOX_AUTO_OPEN"
+  | "NIO_GROUP_BOX_AUTO_RECEIVE"
+  | "NIO_GROUP_BOX_LINKS"
+  | "NIO_ACTIVITY_AUTO_CHECKIN"
+  | "NIO_ACTIVITY_IDS"
+  | "NIO_MYSTERY_BOX_AUTO_OPEN"
+  | "NIO_MYSTERY_BOX_CHANNEL"
+  | "NIO_MYSTERY_BOX_BLACKBOX"
+  | "NIO_ONVO_DAILY_AUTO"
+  | "NIO_ONVO_AUTO_CLAIM"
+  | "NIO_FIREFLY_CHECKIN_AUTO"
+  | "NIO_FIREFLY_BROWSE_AUTO";
+
 export type ChangeEnv = {
   NIO_CHANGE_API_URL: string;
   NIO_CHANGE_ACCESS_TOKEN: string;
@@ -106,41 +129,6 @@ export interface EnvFieldDef {
   hint?: string;
 }
 
-export const CHANGE_API_FIELDS: EnvFieldDef[] = [
-  {
-    key: "NIO_CHANGE_API_URL",
-    label: t`订单列表 URL（可留空）`,
-    type: "textarea",
-    hint: t`留空即用 App「换电订单」列表 serviceOrder/getTabOrder；分页参数 offset / limit / 游标由程序自己填`,
-  },
-  { key: "NIO_CHANGE_ACCESS_TOKEN", label: t`Authorization Token（可留空）`, type: "password", hint: t`可与车辆 Token 相同；留空则自动沿用车辆 Token。若报「用户名不能为空」通常是此 Token 过期` },
-  {
-    key: "NIO_CHANGE_USER_AGENT",
-    label: t`User-Agent（可选，默认 NextevCar App）`,
-    hint: t`缺省时会用内置蔚来 App UA；若仍报「用户名不能为空」，请从 Postman 复制完整 User-Agent`,
-  },
-];
-
-export const CHANGE_POLL_FIELDS: EnvFieldDef[] = [
-  {
-    key: "NIO_CHANGE_POLL_INTERVAL",
-    label: t`后台定时拉取间隔（秒，默认 86400 = 1 天）`,
-  },
-];
-
-/** @deprecated use CHANGE_API_FIELDS + CHANGE_POLL_FIELDS */
-export const CHANGE_FIELDS: EnvFieldDef[] = [...CHANGE_API_FIELDS, ...CHANGE_POLL_FIELDS];
-
-export const VEHICLE_API_FIELDS: EnvFieldDef[] = [
-  {
-    key: "NIO_VEHICLE_API_URL",
-    label: t`完整请求 URL（从 Postman 复制，含 sign / timestamp）`,
-    type: "textarea",
-    hint: "RVS: GET https://icar.nio.com/api/2/rvs/vehicle/.../status?field=...&sign=...\nWidget: GET https://app.nio.com/app/api/icar/v2/widget/info?widget_functions=...&sign=...",
-  },
-  { key: "NIO_VEHICLE_ACCESS_TOKEN", label: "Authorization Token", type: "password" },
-];
-
 export const VEHICLE_POLL_FIELDS: EnvFieldDef[] = [
   {
     key: "NIO_VEHICLE_POLL_DRIVING_SEC",
@@ -186,9 +174,6 @@ export const MQTT_FIELDS: EnvFieldDef[] = [
   { key: "NIO_MQTT_PASSWORD", label: t`密码（可选）`, type: "password" },
 ];
 
-/** @deprecated use VEHICLE_API_FIELDS + VEHICLE_POLL_FIELDS */
-export const VEHICLE_FIELDS: EnvFieldDef[] = [...VEHICLE_API_FIELDS, ...VEHICLE_POLL_FIELDS];
-
 /** 自动签到、领奖和开盒的开关按账号分开，在福利页面里是选中的账号；其他设置所有账号共用 */
 export async function fetchEnvConfig(): Promise<EnvConfigResponse> {
   const res = await localFetch("/api/config");
@@ -225,7 +210,7 @@ export async function saveTrayEnv(display: string): Promise<void> {
   }
 }
 
-export async function saveChangeEnv(change: ChangeEnv): Promise<void> {
+export async function saveChangeEnv(change: Partial<ChangeEnv>): Promise<void> {
   const res = await localFetch("/api/config/change", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -247,7 +232,7 @@ export async function saveMqttEnv(mqtt: Partial<MqttEnv>): Promise<void> {
   if (!res.ok || !data.ok) throw new Error(data.error ?? t`保存 MQTT 设置失败 (${res.status})`);
 }
 
-export async function saveAlertEnv(alerts: AlertEnv): Promise<void> {
+export async function saveAlertEnv(alerts: Partial<AlertEnv>): Promise<void> {
   const res = await localFetch("/api/config/alerts", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -272,7 +257,7 @@ export async function sendMonthlyReport(): Promise<MonthlyReportResult> {
   return data;
 }
 
-export async function saveMapEnv(map: MapEnv): Promise<void> {
+export async function saveMapEnv(map: Partial<MapEnv>): Promise<void> {
   const res = await localFetch("/api/config/map", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },

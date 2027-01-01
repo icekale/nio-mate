@@ -146,8 +146,15 @@ export function QuickAuthPanel({ onDone }: Props) {
   };
 
   return (
-    <div className="sync-hub-panel-body quick-auth-panel">
-      <p className="muted">{workspaceKey ? t`使用已登录的蔚来账号。可补充行程接口地址，或从 HAR 导入家充记录。` : t`选择需要更新的接口，填写地址和授权信息。`}</p>
+    <section className="quick-auth-panel">
+      <h3>{t`手动导入`}</h3>
+      <div className="setting-row">
+        <span>{t`从 HAR 文件导入`}<small>{t`可以补上家充记录和行程接口地址`}{fileName && ` · ${fileName}`}</small></span>
+        <button type="button" className="btn" disabled={busy} onClick={() => fileRef.current?.click()}>{t`选择文件`}</button>
+      </div>
+      <details className="setting-more">
+      <summary>{t`手动填写接口地址`}</summary>
+      <p className="muted api-hint">{t`平时不用填。自动读取不到时，把抓到的地址贴在这里。`}{!workspaceKey && t`正在使用蔚来账号登录。手动填写的 Token 只在没有账号登录时使用。`}</p>
       <div className="auth-slot-list" role="tablist" aria-label={t`要更新的接口`}>
         {slots.map((slot) => {
           const mark = failureLabel(slot);
@@ -224,11 +231,10 @@ export function QuickAuthPanel({ onDone }: Props) {
             <button type="submit" className="btn primary" disabled={busy || (!url.trim() && !token.trim())}>
               {busy ? t`更新中…` : t`更新并刷新`}
             </button>
-            <button type="button" className="btn ghost" disabled={busy} onClick={() => fileRef.current?.click()}>{t`选择 HAR 文件`}</button>
-            {fileName && <span className="muted">{fileName}</span>}
           </div>
         </form>
       )}
+      </details>
 
       <input
         ref={fileRef}
@@ -251,6 +257,6 @@ export function QuickAuthPanel({ onDone }: Props) {
           ))}
         </ul>
       )}
-    </div>
+    </section>
   );
 }

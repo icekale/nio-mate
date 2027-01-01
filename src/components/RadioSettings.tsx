@@ -21,13 +21,13 @@ export function RadioSettings() {
     return () => window.removeEventListener("focus", reread);
   }, []);
 
-  return <div className="sync-hub-panel-body api-form">
+  return <section>
     <h3>NIO Radio</h3>
-    <p className="muted">{t`在 Mac 上听 NIO Radio，不用登录。两项都关闭时停止播放，也不读取节目单。`}</p>
-    {PLACES.map(place => <label key={place.id} className="row checkin-switch">
+    <p className="muted api-hint">{t`在 Mac 上听 NIO Radio，不用登录。两项都关闭时停止播放，也不读取节目单。`}</p>
+    {PLACES.map(place => <label key={place.id} className="setting-row">
+      <span>{place.label}{"hint" in place && <small>{place.hint}</small>}</span>
       <input type="checkbox" role="switch" checked={shown?.[place.id] ?? false} disabled={!shown} onChange={event => void apply(place.id, event.target.checked)} />
-      <span>{place.label}{"hint" in place && <small className="muted">{place.hint}</small>}</span>
     </label>)}
     {error && <p className="problem" role="alert">{error}</p>}
-  </div>;
+  </section>;
 }

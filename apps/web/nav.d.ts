@@ -17,6 +17,7 @@ export const modulePages: ModulePageId[];
 export const everyCarPages: Set<PageId>;
 export function groupOf(page: PageId): NavGroup;
 export function pageFromHash(hash: string): PageId;
+export function partFromHash(hash: string): string;
 
 export type Brand = "nio" | "onvo" | "firefly";
 export function brandOf(value?: string): Brand;

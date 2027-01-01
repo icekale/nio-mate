@@ -1,4 +1,4 @@
-import { t } from "../../apps/web/i18n.js";
+import { fromServer, t } from "../../apps/web/i18n.js";
 import { say } from "../lib/say";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -14,24 +14,17 @@ import {
   type FetchLogEntry,
   type FetchLogSnapshot,
   type FetchLogSlot,
+  type SlotScheduleState,
 } from "../lib/fetch-log";
-import { fmtLogTime } from "../lib/vehicle";
+import { changePollLabel } from "../lib/poll-schedule";
+import { fmtLogTime, nearTime } from "../lib/vehicle";
 
-function fmtNext(at: number | null): string {
-  if (!at) return "—";
-  return fmtLogTime(at);
-}
+const SLOTS = ["vehicle", "change", "checkin", "welfare", "stock_watch"] as const;
 
-function scheduleLine(
-  label: string,
-  slot: FetchLogSnapshot["schedule"]["vehicle"],
-  running: boolean,
-): string {
-  const parts = [t`${label}：下次 ${fmtNext(slot.nextAt)}`];
-  if (slot.intervalSec) parts.push(t`间隔 ${slot.intervalSec}s`);
-  if (slot.detail) parts.push(slot.detail);
-  if (running) parts.push(t`拉取中…`);
-  return parts.join(" · ");
+function NextRead({ name, schedule, running }: { name: string; schedule: SlotScheduleState; running: boolean }) {
+  return <li><strong>{name}</strong> {running ? t`拉取中…` : schedule.nextAt ? nearTime(schedule.nextAt) : t`没有安排`}
+    {schedule.intervalSec ? <small>{changePollLabel(schedule.intervalSec)}</small> : null}
+    {schedule.detail && <small>{fromServer(schedule.detail)}</small>}</li>;
 }
 
 function levelClass(level: FetchLogEntry["level"]): string {
@@ -120,35 +113,22 @@ export function SyncRuntimeLogPanel() {
   };
 
   return (
-    <div className="sync-hub-panel-body runtime-log-embedded">
-      <div className="runtime-log-embedded-head">
-        <h3 className="runtime-log-embedded-title">{t`运行日志`}</h3>
-        <button type="button" className="btn ghost btn-sm" onClick={() => void load()}>{t`刷新`}</button>
-      </div>
-
+    <div className="runtime-log-embedded">
       <div className="runtime-log-body">
         {loading && !snapshot && <p className="muted">{t`加载中…`}</p>}
         {error && <div className="alert alert-danger">{error}</div>}
 
         {snapshot && (
           <>
-            <details className="runtime-log-schedule">
-              <summary>{t`下次采集`}</summary>
-              <p>{scheduleLine(t`车辆`, snapshot.schedule.vehicle, snapshot.running.vehicle)}</p>
-              <p>{scheduleLine(t`换电`, snapshot.schedule.change, snapshot.running.change)}</p>
-              <p>{scheduleLine(t`签到`, snapshot.schedule.checkin, snapshot.running.checkin)}</p>
-              <p>{scheduleLine(t`福利`, snapshot.schedule.welfare, snapshot.running.welfare)}</p>
-              <p>
-                {scheduleLine(
-                  t`库存`,
-                  snapshot.schedule.stock_watch,
-                  snapshot.running.stock_watch,
-                )}
-              </p>
-            </details>
+            <section>
+              <h3>{t`下次读取`}</h3>
+              <ul className="next-reads">
+                {SLOTS.map(slot => <NextRead key={slot} name={SLOT_LABELS[slot]} schedule={snapshot.schedule[slot]} running={snapshot.running[slot]} />)}
+              </ul>
+            </section>
 
             <section className="runtime-log-list-wrap">
-              <h4>{say`最近记录${<span className="runtime-log-count muted">{t`${snapshot.logCount ?? logs.length} / ${snapshot.logLimit ?? 500} 条`}</span>}`}</h4>
+              <h3>{say`最近记录${<span className="runtime-log-count muted">{t`${snapshot.logCount ?? logs.length} / ${snapshot.logLimit ?? 500} 条`}</span>}`}</h3>
               <p className="runtime-log-hint muted">{t`点击记录展开详情`}</p>
               <div className="runtime-log-list-scroll runtime-log-list-scroll-embedded">
                 {logs.length === 0 ? (

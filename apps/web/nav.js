@@ -28,10 +28,13 @@ export const groupOf = page => navGroups.find(group => group.pages.includes(page
 /* 已经并入别的页面的，旧链接仍能打开 */
 const moved = { states: 'timeline', visitors: 'account', details: 'home' };
 export function pageFromHash(hash) {
-  const id = hash.replace(/^#/, '');
+  const id = hash.replace(/^#/, '').split('/')[0];
   const page = Object.hasOwn(moved, id) ? moved[id] : id;
   return Object.hasOwn(pageLabels, page) ? page : 'home';
 }
+
+/* 「同步与设置」里的每一项有自己的地址，例如 #sync/alerts；没有写是哪一项时是空的 */
+export const partFromHash = hash => (pageFromHash(hash) === 'sync' && hash.split('/')[1]) || '';
 
 /* 登录账号的品牌；读不到或不认识时按蔚来处理。 */
 export const brandOf = value => (value === 'onvo' || value === 'firefly' ? value : 'nio');

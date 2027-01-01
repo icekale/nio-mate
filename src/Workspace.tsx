@@ -18,7 +18,8 @@ import { fetchStockWatch, saveStockWatchAuth, saveStockWatchPollSec, triggerStoc
 import { fetchCheckinHistory } from "./lib/checkin-history";
 import { applyUiLook, readUiLook } from "./lib/ui-look";
 import { extractVehicleStatus, isValidGps } from "./lib/vehicle";
-import type { SyncPanelId, SyncTarget } from "./components/SyncControlBar";
+import { fetchRuntimeLog } from "./lib/fetch-log";
+import type { SettingsPart } from "./lib/settings-page";
 import { RecordTimeline } from "./components/RecordTimeline";
 import { INCOMPLETE, part } from "./lib/part";
 import { fetchCarMaintenance, fetchOrderCars, fetchOrders, refreshOrders } from "./lib/order-cars";
@@ -28,7 +29,9 @@ import { recordedTrips } from "./lib/trip";
 import { may, readLevel } from "../apps/web/access.js";
 import { labelOf, pageAllowed, type Brand, type PageId, type Section } from "../apps/web/nav.js";
 
-const Settings = part(() => import("./components/ApiSettings").then(m => m.ApiSettings));
+const Settings = part(() => import("./components/SettingsPage").then(m => m.SettingsPage));
+const Checkin = part(() => import("./components/CheckinPanel").then(m => m.CheckinPanel));
+const Stock = part(() => import("./components/StockWatchLoginPanel").then(m => m.StockWatchLoginPanel));
 const Cards = part(() => import("./components/DashboardCards").then(m => m.DashboardCards));
 const CompanionView = part(() => import("./components/CompanionPage").then(m => m.CompanionPage));
 const DispatchView = part(() => import("./components/DispatchPage").then(m => m.DispatchPage));
@@ -55,9 +58,11 @@ const Tasks = part(() => import("./components/TaskPanel").then(m => m.TaskPanel)
 const parts: Record<Section, { ready: () => Promise<void> }[]> = {
   companion: [CompanionView], dispatch: [DispatchView], details: [Actions, Details, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys], camping: [Camping],
   orders: [Orders, Maintenance], stations: [Stations], swaps: [Swaps], battery: [Battery], stats: [Statistics], trends: [Trends],
-  achievements: [Achievements], checkin: [Settings], tasks: [Tasks], stock: [Settings], sync: [Settings], account: [Account],
+  achievements: [Achievements], checkin: [Checkin], tasks: [Tasks], stock: [Stock], sync: [Settings], account: [Account],
   app: [AppUpdate],
 };
+
+export type SyncTarget = "vehicle" | "change" | "all";
 
 export const refreshActions = {
   vehicle: { label: t`刷新车况`, run: triggerServerFetchVehicle },
@@ -88,11 +93,11 @@ async function readSection(section: Section) {
   const details = section === "details";
   const trips = section === "trips";
   const sync = section === "sync";
-  const checkin = section === "checkin" || sync;
+  const checkin = section === "checkin";
   // 没有权限的内容不去问服务器
   const all = may("all");
   const cars = section === "orders" ? await fetchOrderCars() : [];
-  const [vehicle, meta, history, journey, journeys, daily, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timeline, stats, car, drives, maintenance] = await Promise.all([
+  const [vehicle, meta, history, journey, journeys, daily, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timeline, stats, car, drives, maintenance, log] = await Promise.all([
     details || trips ? fetchVehicleData() : null,
     details || sync ? loadFetchMeta() : null,
     trips ? fetchServerHistory() : null,
@@ -112,27 +117,29 @@ async function readSection(section: Section) {
     details && all ? fetchRecentDrives(50) : [],
     // 只有它没有读到时，订单照常显示
     section === "orders" ? fetchCarMaintenance(cars).catch((err: Error) => err) : [],
+    sync && may("admin") ? fetchRuntimeLog(true) : null,
   ]);
   const recorded = recordedTrips(drives, vehicle?.data?.status?.exterior_status?.mileage);
   return { began, cars, accounts, expired, account, rewardsBrand, vehicle, meta, history, journeys,
     // 填写了接口时以蔚来的数据为准，读取失败也显示原因
     journey: journey?.journey || journey?.error ? journey : recorded.journey,
     daily: daily ?? recorded.daily,
-    power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timeline, stats, car,
+    log, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timeline, stats, car,
     maintenance: maintenance instanceof Error ? null : maintenance, missing: maintenance instanceof Error ? maintenance.message : "" };
 }
 
 type Props = {
   section: Section;
-  navigate: (page: PageId, panel?: SyncPanelId) => void;
-  syncPanel?: SyncPanelId;
-  onPanel?: (panel: SyncPanelId) => void;
+  navigate: (page: PageId, part?: SettingsPart) => void;
+  /** 「同步与设置」打开着哪一项 */
+  settingsPart?: SettingsPart | null;
+  onSettingsPart?: (part: SettingsPart | null) => void;
   revision?: number;
   /** Mac 应用打开一位老伙伴；网页版交给外壳 */
   onLook?: (car: Companion) => void;
 };
 
-export function Workspace({ section, navigate, revision, syncPanel, onPanel, onLook }: Props) {
+export function Workspace({ section, navigate, revision, settingsPart = null, onSettingsPart, onLook }: Props) {
   const [data, setData] = useState<Awaited<ReturnType<typeof readSection>>>();
   /** 内容没有读到；下次读到就没有了 */
   const [unread, setUnread] = useState("");
@@ -146,7 +153,6 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
   const [showAll, setShowAll] = useState(false);
   const [brand, setBrand] = useState<Brand>("nio");
   useEffect(() => { void fetchBrand().then(setBrand); }, []);
-  const panel: SyncPanelId = section !== "sync" ? null : may("admin") ? syncPanel ?? "vehicle" : "look";
   const request = useRef(0);
   const load = useCallback(async () => {
     const id = ++request.current;
@@ -222,16 +228,19 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
       else setFailed(t`库存检查失败，请在福利的「库存提醒」中查看授权。`);
     } finally { setChecking(false); }
   };
+  const keepStock = (stock: Awaited<ReturnType<typeof fetchStockWatch>>) => {
+    if (stock) setData(prev => prev && { ...prev, stock });
+    return !!stock;
+  };
   const isOrders = section === "orders";
   const target = refreshTarget(section);
-  const initialPanel = section === "checkin" || section === "stock" ? section : panel;
   const current = position && isValidGps(position.latitude, position.longitude)
     ? { ...mapCoordsFromGcj02(position.latitude, position.longitude), ts: position.sample_time || status?.soc_status.sample_time || Date.now() } : null;
 
   return <div className={"workspace page-" + section}>
     {workspaceKey && section !== "details" && <header className="section-actions">
       <h1>{labelOf(section, readLevel())}</h1>
-      {target && <button className="btn refresh" disabled={!!busy} onClick={() => void refresh(target)}>
+      {target && section !== "sync" && <button className="btn refresh" disabled={!!busy} onClick={() => void refresh(target)}>
         {busy ? t`同步中…` : refreshActions[target].label}
       </button>}
     </header>}
@@ -286,31 +295,15 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
       {data.maintenance?.length ? <Maintenance initial={data.maintenance} cars={data.cars} /> : null}
       {data.orders ? <Orders data={data.orders} cars={data.cars} /> : <p className="empty-state">{t`${workspaceKey ? t`点击“刷新订单”` : t`点击工具栏的刷新按钮或按 ⌘R`}读取当前账号的服务记录。`}</p>}
     </>}
-    {data && initialPanel && <>
-      <Settings key={data.account} standalone={section !== "sync"} initialPanel={initialPanel} onPanel={onPanel}
-        vehicleMeta={data.meta} changeMeta={data.orderMeta} checkinMeta={data.pointsMeta}
-        lastSyncVehicle={data.meta?.at ?? null} lastSyncChange={data.orderMeta?.at ?? null} lastSyncCheckin={data.pointsMeta?.at}
-        checkinData={data.points} checkinHistory={data.checkinHistory} errorVehicle={null} errorChange={null} stockWatch={data.stock}
-        onTriggerCheckin={async () => { try { await triggerServerFetchCheckin(); } finally { await load(); } }}
-        onQuickAuthDone={load}
-        brand={brand}
-        onStockWatchPollSecChange={async sec => {
-          const stock = await saveStockWatchPollSec(sec);
-          if (stock) setData(prev => prev && { ...prev, stock });
-          return !!stock;
-        }}
-        onCheckStock={async () => {
-          const stock = await triggerStockWatchCheck();
-          if (stock) setData(prev => prev && { ...prev, stock });
-          return !!stock;
-        }}
-        expired={data.expired}
-        onOpenAccount={may("admin") ? () => navigate("account") : undefined}
-        onSaveStockWatchAuth={async auth => {
-          const stock = await saveStockWatchAuth(auth);
-          if (stock) setData(prev => prev && { ...prev, stock });
-          return !!stock;
-        }} />
-    </>}
+    {section === "sync" && data && <Settings part={settingsPart} onPart={next => onSettingsPart?.(next)} brand={brand}
+      vehicleMeta={data.meta} orderMeta={data.orderMeta} log={data.log} onImported={load}
+      onSync={workspaceKey ? () => void refresh("all") : undefined} syncing={busy === "all"} />}
+    {section === "checkin" && data && <Checkin key={data.account} checkinMeta={data.pointsMeta} checkinData={data.points} checkinHistory={data.checkinHistory}
+      onTriggerCheckin={async () => { try { await triggerServerFetchCheckin(); } finally { await load(); } }}
+      expired={data.expired} onOpenAccount={may("admin") ? () => navigate("account") : undefined} />}
+    {section === "stock" && data && <Stock stockWatch={data.stock}
+      onPollSecChange={async sec => keepStock(await saveStockWatchPollSec(sec))}
+      onCheck={async () => keepStock(await triggerStockWatchCheck())}
+      onSaveAuth={async auth => keepStock(await saveStockWatchAuth(auth))} />}
   </div>;
 }

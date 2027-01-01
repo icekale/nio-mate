@@ -77,12 +77,12 @@ export function CompanionPage({ stamp }: { stamp: unknown }) {
       {total.driveCount === 0 && <p className="stat-note">{t`没有它的行程：车离开账号以后，蔚来不再提供它的行程，只有离开之前导入的才会留下。`}</p>}
       <p className="stat-note">{t`这辆车已经不在账号里，不再读取车况，也不会提醒。以前的记录都保存在本机，从导航进入各个页面查看。`}</p>
       {problem && <p className="problem" role="alert">{problem}</p>}
-      {exported && <p className="stat-note" role="status">{t`已导出。在「设置 → 同步与设置 → 本地文件」里恢复。`}</p>}
+      {exported && <p className="stat-note" role="status">{t`已导出。在「设置 → 同步与设置 → 备份与导出」里恢复。`}</p>}
       {mayChange && <div className="journey-actions">
         {!naming && <button type="button" className="btn" disabled={busy} onClick={() => setName(car.name ?? "")}>{t`改名字`}</button>}
         {ownLevel() === "admin" && <button type="button" className="btn" disabled={busy} onClick={() => void backup()}>{t`导出备份`}</button>}
         {!naming && <button type="button" className="btn ghost" disabled={busy} onClick={async () => {
-          if (await ask(t`不在「我的账号」里列出这位老伙伴？记录都会保留，统计总览看所有车时仍然算它，不想算可以在那里改。可以在「设置 → 同步与设置 → 车辆 API」里重新显示。`, t`隐藏`)) void save({ hidden: true });
+          if (await ask(t`不在「我的账号」里列出这位老伙伴？记录都会保留，统计总览看所有车时仍然算它，不想算可以在那里改。可以在「设置 → 同步与设置 → 数据读取」里重新显示。`, t`隐藏`)) void save({ hidden: true });
         }}>{t`隐藏`}</button>}</div>}
     </div>
   </section></div>;

@@ -6,7 +6,8 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Workspace } from "./Workspace";
 import "../apps/web/access.js";
 import "../apps/web/skin.js";
-import { modulePages, pageFromHash, type ModulePageId, type Section } from "../apps/web/nav.js";
+import { modulePages, pageFromHash, partFromHash, type ModulePageId, type Section } from "../apps/web/nav.js";
+import { isPart, type SettingsPart } from "./lib/settings-page";
 import "./styles.css";
 import "./workspace.css";
 
@@ -15,13 +16,25 @@ function currentSection(): Section {
   return page === "home" || modulePages.includes(page as ModulePageId) ? "details" : page as Section;
 }
 
+const currentPart = () => {
+  const part = partFromHash(location.hash);
+  return isPart(part) ? part : null;
+};
+/** 手机上从列表点进来的，返回时退一步，不多记一条历史 */
+let fromList = false;
+function openPart(part: SettingsPart | null) {
+  if (!part && fromList) return parent.history.back();
+  fromList = Boolean(part) && !currentPart();
+  parent.location.hash = part ? `sync/${part}` : "sync";
+}
+
 function Modules() {
   const [section, setSection] = useState(currentSection);
   const [revision, setRevision] = useState(0);
-  const [showLog, setShowLog] = useState(false);
+  const [part, setPart] = useState(currentPart);
   useEffect(() => {
     const onHash = () => {
-      if (currentSection() !== "sync") setShowLog(false);
+      setPart(currentPart());
       setSection(currentSection());
       window.scrollTo(0, 0);
     };
@@ -36,10 +49,10 @@ function Modules() {
     };
   }, []);
   return <ErrorBoundary key={section}><Workspace section={section} revision={revision}
-    syncPanel={showLog ? "log" : null}
-    navigate={(page, panel) => {
-      setShowLog(panel === "log");
-      parent.location.hash = page;
+    settingsPart={part} onSettingsPart={openPart}
+    navigate={(page, next) => {
+      fromList = false;
+      parent.location.hash = next ? `${page}/${next}` : page;
     }} /></ErrorBoundary>;
 }
 

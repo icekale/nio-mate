@@ -16,7 +16,7 @@ import { ModulePage } from "./components/ModulePage";
 import { loadRecent, RecentRows } from "./components/RecentRows";
 import { ServerConnection } from "./components/ServerConnection";
 import { useLoaded } from "./components/SimpleCharts";
-import type { SyncPanelId } from "./components/SyncControlBar";
+import type { SettingsPart } from "./lib/settings-page";
 import { refreshActions, refreshTarget, Workspace } from "./Workspace";
 import { carFacts, parkedAt, stateLine } from "../apps/web/car-status.js";
 import { socText } from "../apps/web/modules/core.js";
@@ -59,7 +59,7 @@ function VehicleOverview({ car, data, account, revision, open, onOpen, onScrolle
   open: false | "open" | "scroll";
   onOpen: (open: boolean) => void;
   onScrolled: () => void;
-  navigate: (page: Page, panel?: SyncPanelId) => void;
+  navigate: (page: Page, part?: SettingsPart) => void;
 }) {
   const { data: recent } = useLoaded(loadRecent, revision);
   const [, redraw] = useState(0);
@@ -123,7 +123,7 @@ function VehicleOverview({ car, data, account, revision, open, onOpen, onScrolle
 export default function Desktop() {
   const [page, setPage] = useState<Page>(new URLSearchParams(location.search).has("setup") ? "account" : "home");
   /** 「同步与设置」打开着哪一项，换车后仍是它 */
-  const [panel, setPanel] = useState<SyncPanelId>(null);
+  const [panel, setPanel] = useState<SettingsPart | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [account, setAccount] = useState<AccountStatus>();
   const [data, setData] = useState<VehicleResponse | null>(null);
@@ -366,7 +366,7 @@ export default function Desktop() {
           : <VehicleOverview account={account} car={activeCar} data={data} revision={revision} open={status} onOpen={value => setStatus(value && "open")} onScrolled={scrolled}
               navigate={(next, panel) => { setPanel(panel ?? null); setPage(next); }} />
           : isModule(visiblePage) ? <ModulePage page={visiblePage} vehicle={shown.current} companion={companion} revision={revision} signedIn={account.loggedIn} onAccount={() => setPage("account")} />
-          : <Workspace section={visiblePage} revision={revision} syncPanel={panel} onPanel={setPanel}
+          : <Workspace section={visiblePage} revision={revision} settingsPart={panel} onSettingsPart={setPanel}
               navigate={(next, panel) => { setPanel(panel ?? null); setPage(next); }}
               onLook={car => { setFailed(""); look(car); setPage("companion"); }} />)}
           {/* 服务器连不上时读不到账号，这时也要能断开 */}

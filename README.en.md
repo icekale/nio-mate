@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.16.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.17.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -190,7 +190,7 @@ There is no iPhone app, but you can add the dashboard to the Home Screen and ope
 
 1. Open the dashboard in Safari and sign in.
 2. Tap **Share**, then **Add to Home Screen**. In recent versions of Safari, **Share** is under **⋯**.
-3. If there is an **Open as Web App** switch, leave it on, then tap **Add**. Older systems without the switch need a version after v2.16.0 to open it full screen.
+3. If there is an **Open as Web App** switch, leave it on, then tap **Add**. Older systems without the switch need v2.17.0 or later to open it full screen.
 
 The first time you open it from the icon, you may have to enter the access password again. You then stay signed in for 30 days. The icon remembers the address you added, so to use it away from home, open the dashboard at its [remote access](#remote-access) address before you add it. System notifications and the home screen widget are only in the Android app. On an iPhone you can get notifications through Telegram.
 
@@ -241,7 +241,7 @@ If you have just installed it and never signed in, remove the container and star
 3. Start it again with your original command, adding `-v nio-mate-data:/data -v nio-mate-keys:/keys`. With Compose, add these two volumes as shown in the [installation guide](https://niomate.net/en/install.html#nas). Compose replaces the old container directly when it starts.
 4. Open the dashboard and check that the message is gone and that your sign-in and trips are there. Then run `docker rm nio-mate-old`.
 
-If your NAS only has a graphical interface, first export a backup of each car under Settings → Sync & settings → Local files → Backup and restore. Export cars you have sold from their own page among the former cars. Then map both `/data` and `/keys` to folders or volumes on the NAS, create the container again, sign in and restore the cars one by one.
+If your NAS only has a graphical interface, first export a backup of each car under Settings → Sync & settings → Backup & export. Export cars you have sold from their own page among the former cars. Then map both `/data` and `/keys` to folders or volumes on the NAS, create the container again, sign in and restore the cars one by one.
 
 ## Data and privacy
 
@@ -252,11 +252,11 @@ Records, routes, configuration and sign-in details are all stored on your own de
 | NIO | Signing in, reading the vehicle status and orders, check-in and rewards, as well as battery levels before and after swaps, daily distance and energy use, earlier trips and the route and energy use of each trip, battery rent bills and the number of free swaps | Your sign-in authorization. With opening mystery boxes automatically or the automatic daily card of ONVO turned on, a device fingerprint is sent as well |
 | NetEase Yidun | Only loaded when signing in requires a security check | The verification steps |
 | Amap | Base map | The map area you are viewing |
-| OpenStreetMap | Turns parking positions into place names. Once you enter an Amap key, Amap is used instead | The coordinates of parking places are sent automatically in the background, without parking inside geofences and positions while driving. You can turn this off under "Map API". When you click the place name lookup under "Places", the listed places are sent, including stops on the way of joined trips |
+| OpenStreetMap | Turns parking positions into place names. Once you enter an Amap key, Amap is used instead | The coordinates of parking places are sent automatically in the background, without parking inside geofences and positions while driving. You can turn this off under Settings → Sync & settings → Advanced. When you click the place name lookup under "Places", the listed places are sent, including stops on the way of joined trips |
 | NIO (without your sign-in authorization) | Looks up the name and release date of software versions | The vehicle number and software version number. Once a version has been found, it is not sent again |
-| NIO charging map | Finds the positions of swap stations, and provides the charging map and the long trip planner | The names of swap stations you have visited are sent automatically in the background. You can turn this off under "Map API". Opening the "Charging map" sends the position of the car or the centre of the map (to about 100 m). Searching and planning send the place names you enter, the start and destination of the route, the car model, the energy use and the battery size in kWh. None of this includes your account or vehicle number |
-| Amazon public data (Copernicus terrain) | Calculates how far a trip climbed | Which area of about 100 by 100 km you passed through, without route, account or vehicle information. Each area is only downloaded once. You can turn this off under "Map API" |
-| Open-Meteo | Looks up the temperature of earlier trips | The approximate position (to about 10 km) of the start and destination of earlier trips and the month are sent automatically in the background, without route, exact date, account or vehicle information. Each area is only looked up once for each month. You can turn this off under "Map API" |
+| NIO charging map | Finds the positions of swap stations, and provides the charging map and the long trip planner | The names of swap stations you have visited are sent automatically in the background. You can turn this off under Settings → Sync & settings → Advanced. Opening the "Charging map" sends the position of the car or the centre of the map (to about 100 m). Searching and planning send the place names you enter, the start and destination of the route, the car model, the energy use and the battery size in kWh. None of this includes your account or vehicle number |
+| Amazon public data (Copernicus terrain) | Calculates how far a trip climbed | Which area of about 100 by 100 km you passed through, without route, account or vehicle information. Each area is only downloaded once. You can turn this off under Settings → Sync & settings → Advanced |
+| Open-Meteo | Looks up the temperature of earlier trips | The approximate position (to about 10 km) of the start and destination of earlier trips and the month are sent automatically in the background, without route, exact date, account or vehicle information. Each area is only looked up once for each month. You can turn this off under Settings → Sync & settings → Advanced |
 | NIO Radio | Reads programmes, covers and audio after you turn the radio on. Mac app only | No account or vehicle information. Off by default |
 | Eastmoney | Reads the petrol prices of all provinces once a day to calculate the petrol money saved | No account, vehicle or position information. The prices of the whole country are read every time |
 | NIO Mate website, GitHub | Checks for a new version once a day. The Android app downloads its updates from there | No vehicle or account information. You can turn this off under "Notifications" |
@@ -333,11 +333,15 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ## Changelog
 
-### Unreleased
+### v2.17.0
 
 - **MQTT and Home Assistant on one page**: Settings → Sync & settings now only has "Home Assistant", with the direct connection at the top and MQTT below, so you no longer jump between two pages. It warns you when both are on, because every car would then show up twice in Home Assistant. Your MQTT settings and key keep working.
 - **Opens full screen from the iPhone Home Screen**: add the dashboard to the Home Screen in Safari, and it opens from the icon like an app, without the address bar. Before, older versions of iOS only opened it in Safari. For the steps, see [iPhone: add to Home Screen](#iphone-add-to-home-screen).
-- **Your own car photos are gone**: "Appearance & photos" under Settings → Sync & settings is now "Appearance", without the five photo slots, and the overview always shows the picture NIO returns for your car. Photos only looked right when the whole car was on a white background, and ordinary snapshots did not. Photos you uploaded before are not deleted. They are still in the `vehicle-photos` folder of each car in the data folder.
+- **Your own car photos are gone**: the five photo slots are no longer in the settings, and the overview always shows the picture NIO returns for your car. Photos only looked right when the whole car was on a white background, and ordinary snapshots did not. Photos you uploaded before are not deleted. They are still in the `vehicle-photos` folder of each car in the data folder.
+- **Sync & settings has been rearranged**: 8 menu items instead of 12, with the ones you use most at the top. "Vehicle API" and "Swap API" are now "Data reading", "Automatic backup" and "Local files" are "Backup & export", "Appearance" and "Cards" are "Appearance & cards", and "Map API", "Import & access" and the file locations are under "Advanced". Your settings are unchanged.
+- **Settings are saved as you change them**: switches for notifications, do not disturb, trip recording and paused cars no longer need the save button at the bottom of the page. Before, changes were lost if you moved on without it. Push addresses, keys and MQTT still have a save button.
+- **Shows how often data is really read**: the page used to list 900, 1800 and 3600 seconds, although with "Record trips of all cars" on it is every minute while driving and every 5 minutes otherwise. Now you see the actual interval, and the fields appear only when that switch is off, in minutes. The top of the page also shows when status and orders were last read and when they are read next.
+- **Settings on phones start with a list**: each item shows how it is set, such as "16 on" or "Done today 04:00", and opens when you tap it. Every item has its own address, such as `#sync/alerts`, so reloading stays on it.
 
 ### v2.16.0
 
