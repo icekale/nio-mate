@@ -319,6 +319,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 ### Unreleased
 
 - **Switching cars on a phone works like the NIO app**: the top shows the name of the current car. Tap it to open "Choose a car" from the bottom, with a card for each car showing its picture and battery level, and tap a card to switch. This works on every page, and you stay on the page you were on. On a computer the cars are still listed at the top.
+- **Open the user guide from the app**: the footer of the web version and Settings in the Mac app now have "User guide", which opens the [feature guide](https://niomate.net/en/guide.html) on the website. "See how to set one up" on the connection page of the Android app now opens the [installation guide](https://niomate.net/en/install.html#nas) on the website instead of GitHub.
 
 ### v2.13.0
 

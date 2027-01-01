@@ -106,6 +106,11 @@ html.desktop {
 .desktop .workspace .sync-hub-chip.active { background: var(--blue-soft); color: var(--blue-strong); }
 .desktop .workspace .sync-hub-chip { min-height: 30px; }
 .desktop .workspace .sync-hub-panel-body { font-size: 13px; }
+/* 英文的「设置」有六项，窗口窄时不显示标题、排紧一点，免得把刷新按钮挤出窗口。边栏收起时放得下 */
+@media (max-width: 1140px) {
+  :lang(en) .mac-window:not(.narrow) .mac-toolbar h1:has(+ .mac-tabs a) { position: absolute; clip-path: inset(50%); }
+  :lang(en) .mac-toolbar .mac-tabs:has(a) :is(button, a) { padding: 0 6px; }
+}
 @media (max-width: 1040px) {
   .sidebar { width: 200px; }
   .car-choice img { width: 52px; }

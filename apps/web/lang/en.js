@@ -2990,6 +2990,8 @@ window.nioWords = {
   "{0} 项‖时间线": "{0} {0#item|items}",
   "密码登录‖按钮": "Sign in with password",
   "反馈问题": "Report a problem",
+  "使用指南": "User guide",
+  "https://niomate.net/guide.html": "https://niomate.net/en/guide.html",
   "这条行程在蔚来 APP 里合并过，统计、纪录和旅途都按每一段算。{0}": "This trip was merged in the NIO app. Statistics, records and journeys count each part on its own. {0}",
   "每段的时间和里程取自 APP 的「查看原旅程」，能耗按轨迹估算。": "The time and distance of each part come from the original trips in the app. The energy is estimated from the route.",
   "没有读到 APP 的「原旅程」，这里按中途停车 30 分钟以上拆开，每段的里程和能耗是按轨迹估算的。": "The original trips in the app could not be read, so the trip is split where the car stood for 30 minutes or longer. The distance and energy of each part are estimated from the route.",
