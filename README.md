@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.12.1-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.12.2-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -308,7 +308,7 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.12.2
 
 - **Mac 版：换车后不会再改到另一辆车**：以前在「外观与照片」「旅途」等页面直接换一辆车，或者从菜单栏换车，页面上还是上一辆的内容，这时移除照片或保存旅途，改到的却是新的那辆，它原来的旅途会被替换。现在页面会从头读取，保存的内容也写明是哪辆车的。网页版没有这个问题。
 - **换电订单不会再漏记**：几个任务同时写数据库时，新的换电订单有时一条也没有记下来，运行日志里也没有说明。现在会等前一个写完；真的写不进去，会在日志里写明。
