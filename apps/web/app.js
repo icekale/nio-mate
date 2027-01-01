@@ -3,6 +3,8 @@ import { keepLevel } from './access.js';
 import { showPage } from './frames.js';
 import { markVehicle, openCarSheet, renderGarage, switchRange } from './garage.js';
 import { brandOf, feedbackPage, feedbackUrl, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
+import { newerApp } from './modules/core.js';
+import { pullToRefresh } from './pull.js';
 import { taskAccounts } from './accounts.js';
 import { readCharges, renderRecent } from './recent.js';
 import { dressLogin, followBrand } from './skin.js';
@@ -97,6 +99,21 @@ async function updateNotice() {
   const notice = byId('update-notice');
   notice.hidden = !version || version === dismissed;
   notice.textContent = version ? t`有新版本 v${version}，查看更新内容和步骤` : '';
+  appNotice(newerApp(current, latest?.version));
+}
+
+/* 安卓应用要自己下载安装，和服务器分开提示；点开过一次就不再出现，「应用更新」里一直能看到 */
+const SEEN_APP = 'nio-seen-app';
+function appNotice(version) {
+  let dismissed;
+  try { dismissed = localStorage.getItem(SEEN_APP); } catch { /* Without storage the notice stays. */ }
+  const notice = byId('app-notice');
+  notice.hidden = !version || version === dismissed;
+  notice.textContent = version ? t`安卓应用有新版本 v${version}，点这里下载安装包` : '';
+  notice.onclick = () => {
+    try { localStorage.setItem(SEEN_APP, version); } catch { /* Without storage the notice stays. */ }
+    notice.hidden = true;
+  };
 }
 
 /* 提醒主人创建账户，或给账户起名字。点开过一次，首页就不再提示；创建账户的按钮在「我的账号」页一直都有 */
@@ -221,6 +238,7 @@ function render(state) {
   const { session, phase, notice } = state;
   const busy = phase !== 'idle';
   idle = !busy;
+  if (idle) pulled();
   const active = Boolean(session);
   const { level } = state.access;
   keepLevel(level);
@@ -338,6 +356,7 @@ async function sync(action, key) {
     delay = state.phase === 'idle' ? (state.session ? 15000 : 60000) : state.phase === 'verifying' ? 140 : 650;
   } catch {
     if (id !== sequence) return;
+    pulled();
     wantCar('');
     markVehicle(workspaceKey);
     const target = ['startup', 'dashboard'].find(name => !byId(name).hidden);
@@ -351,6 +370,11 @@ async function sync(action, key) {
 }
 
 byId('verify').onclick = () => void sync('verify');
+/* 在首页，「刷新车况」能点的时候才能下拉。登录失效、访客没有权限时按钮不在 */
+const pulled = pullToRefresh(byId('dashboard'), byId('pull'), () => {
+  const button = byId('verify');
+  return !button.disabled && button.getClientRects().length > 0 && !document.querySelector('dialog[open]');
+}, () => void sync('verify'));
 byId('range-switch').onclick = switchRange;
 /* 看一位老伙伴的记录；不是老伙伴就什么都不做 */
 function lookBack(key) {

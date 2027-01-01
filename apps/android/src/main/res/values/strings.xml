@@ -15,6 +15,7 @@
     <string name="connect">Connect</string>
     <string name="connecting">Connecting…</string>
     <string name="guide">No server yet? See how to set one up</string>
+    <string name="last_reading">Last known status</string>
     <string name="unreachable_title">Can\'t reach the server</string>
     <string name="unreachable">Check that the phone can reach %1$s. To use it away from home, set up remote access first.\n\n%2$s</string>
     <string name="unreachable_away">%1$s\n\n%2$s</string>

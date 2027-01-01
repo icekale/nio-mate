@@ -4,6 +4,15 @@
 #dashboard svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 #dashboard button:not(.primary) { display: inline-flex; align-items: center; justify-content: center; gap: var(--gap-s); font-weight: 500; color: var(--text); }
 #dashboard button:not(.primary):disabled { background: transparent; color: var(--ink-muted); }
+/* 下拉刷新的圆圈，平时在屏幕上边外面 */
+#pull { position: fixed; z-index: 5; top: -52px; left: calc(50% - 20px); display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--surface); box-shadow: 0 2px 10px rgb(5 11 39 / 18%); color: var(--ink-muted); visibility: hidden; transform: translateY(calc(var(--pulled, 0) * 1px)); }
+#pull.pulling, #pull.busy { visibility: visible; }
+#pull.far, #pull.busy { color: var(--action); }
+#pull svg { transform: rotate(calc(var(--pulled, 0) * 3deg)); }
+#pull.busy { transform: translateY(76px); }
+#pull.busy svg { animation: rotate 750ms linear infinite; }
+/* 浏览器自己的下拉会重新载入整个网页 */
+html:has(#dashboard:not([hidden], .in-section)) { overscroll-behavior-y: none; }
 .showroom { background: linear-gradient(174deg, var(--sky), var(--horizon) 66%, var(--floor)); }
 .topbar { display: flex; align-items: center; gap: var(--gap-l); min-height: 64px; }
 .wordmark { display: flex; flex: none; align-items: center; gap: var(--gap-s); min-height: 44px; color: var(--text); font-size: 1.125rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
@@ -144,12 +153,13 @@ html:has(#car-sheet[open]) { overflow: hidden; }
   #dashboard #open-account { gap: var(--gap-xs); }
   .toolbar p { max-width: 13em; }
 }
-@media (prefers-reduced-motion: reduce) { #verify:disabled svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #verify:disabled svg, #pull.busy svg { animation: none; } }
 @media (prefers-reduced-motion: no-preference) {
   #car-sheet[open] { animation: sheet-up 260ms var(--press-ease); }
   #car-sheet[open]::backdrop { animation: veil-in 200ms ease-out; }
   @keyframes sheet-up { from { transform: translateY(100%); } }
   @keyframes veil-in { from { opacity: 0; } }
+  #pull:not(.pulling) { transition: transform 200ms var(--press-ease), visibility 200ms; }
   :is(.stage, .instruments, #workspace) { transition: opacity 150ms ease-out; }
 }
 
@@ -170,9 +180,9 @@ html:has(#car-sheet[open]) { overflow: hidden; }
 .in-section .showroom { background: var(--horizon); border-bottom: 1px solid var(--divider); }
 .in-section :is(.stage,.toolbar,#instruments), .in-section.full :is(.showroom, #stock-alert) { display: none; }
 #dashboard #stock-alert { background: var(--soft-accent); color: var(--brand-ink); margin: 12px auto; border-radius: var(--corner); }
-#owner-notice, #update-notice, .data-notice { display: block; margin: 12px auto; padding: 12px 16px; border-radius: var(--corner); background: var(--soft-accent); color: var(--brand-ink); font-size: var(--caption-size); text-decoration: none; }
+#owner-notice, #update-notice, #app-notice, .data-notice { display: block; margin: 12px auto; padding: 12px 16px; border-radius: var(--corner); background: var(--soft-accent); color: var(--brand-ink); font-size: var(--caption-size); text-decoration: none; }
 .data-notice { background: color-mix(in srgb, var(--error) 9%, var(--surface)); color: var(--error); }
-:is(#owner-notice[hidden], #update-notice[hidden], .in-section #owner-notice, .in-section #update-notice, .in-section .data-notice, .in-section #import) { display: none; }
+:is(#owner-notice[hidden], #update-notice[hidden], #app-notice[hidden], .in-section #owner-notice, .in-section #update-notice, .in-section #app-notice, .in-section .data-notice, .in-section #import) { display: none; }
 #dashboard #import { margin-block: 12px; }
 .sections a.mark::before { content: ''; order: 1; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: #e08600; }
 #workspace { flex: 1; min-height: 0; position: relative; }

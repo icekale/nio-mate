@@ -9,6 +9,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.View
+import android.view.ViewGroup
 import android.widget.RemoteViews
 import org.json.JSONException
 import org.json.JSONObject
@@ -52,8 +53,8 @@ class CarWidget : AppWidgetProvider() {
             file(context).writeBytes(answer)
         }
 
+        /** 没有小组件也读：应用连不上服务器时要显示上次的车况。 */
         fun refresh(context: Context, server: Server) {
-            if (ids(context).isEmpty()) return
             val problem = try {
                 load(context, server)
                 null
@@ -88,6 +89,15 @@ class CarWidget : AppWidgetProvider() {
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 views.setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(context, id, open, flags))
                 manager.updateAppWidget(id, views)
+            }
+        }
+
+        /** 每辆车一张和小组件相同的卡片，正在看的车排在最前。应用连不上服务器时用。 */
+        fun cards(context: Context, parent: ViewGroup): List<View> {
+            val tray = saved(context) ?: return emptyList()
+            val shown = pickCar(tray, null)?.id
+            return carsIn(tray).sortedByDescending { it.id == shown }.map { car ->
+                RemoteViews(context.packageName, R.layout.car_widget).apply { show(context, car) }.apply(context, parent)
             }
         }
 

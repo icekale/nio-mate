@@ -20,65 +20,81 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
-        <LinearLayout
-            android:id="@+id/problem"
+        <ScrollView
+            android:id="@+id/cover"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:background="@color/surface"
             android:clickable="true"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:padding="32dp"
+            android:fillViewport="true"
             android:visibility="gone">
 
-            <TextView
-                android:id="@+id/title"
-                style="@style/Title"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/unreachable_title" />
-
-            <TextView
-                android:id="@+id/reason"
-                style="@style/Note"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:gravity="center" />
-
-            <Button
-                android:id="@+id/retry"
-                style="@style/Primary"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="24dp"
-                android:text="@string/retry" />
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="20dp">
 
-            <Button
-                android:id="@+id/away"
-                style="@style/Plain"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/away" />
+                <TextView
+                    android:id="@+id/last"
+                    style="@style/Note"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginBottom="4dp"
+                    android:text="@string/last_reading" />
 
-            <Button
-                android:id="@+id/change"
-                style="@style/Plain"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/change_server" />
-        </LinearLayout>
+                <GridLayout
+                    android:id="@+id/cars"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="24dp" />
 
-        <TextView
-            android:id="@+id/waiting"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:accessibilityLiveRegion="polite"
-            android:background="@color/surface"
-            android:clickable="true"
-            android:gravity="center"
-            android:text="@string/connecting"
-            android:textColor="@color/secondary"
-            android:textSize="14sp"
-            android:visibility="gone" />
+                <TextView
+                    android:id="@+id/title"
+                    style="@style/Title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:accessibilityLiveRegion="polite" />
+
+                <TextView
+                    android:id="@+id/reason"
+                    style="@style/Note"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center" />
+
+                <LinearLayout
+                    android:id="@+id/actions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="12dp">
+
+                    <Button
+                        android:id="@+id/retry"
+                        style="@style/Primary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="24dp"
+                        android:text="@string/retry" />
+
+                    <Button
+                        android:id="@+id/away"
+                        style="@style/Plain"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/away" />
+
+                    <Button
+                        android:id="@+id/change"
+                        style="@style/Plain"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/change_server" />
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
     </FrameLayout>
 </LinearLayout>

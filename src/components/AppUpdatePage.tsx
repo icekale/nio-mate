@@ -1,4 +1,5 @@
 import { t } from "../../apps/web/i18n.js";
+import { newerApp } from "../../apps/web/modules/core.js";
 import { say } from "../lib/say";
 import { useCallback, useEffect, useState } from "react";
 import { loadAppUpdate, releaseNotes, type AppUpdate } from "../lib/app-update";
@@ -26,6 +27,23 @@ function DockerSteps() {
         <li>{say`Compose 或自己构建的镜像：见 ${<a href={README} target="_blank" rel="noreferrer">{t`更新说明`}</a>}。`}</li>
       </ul>}`}</li>
   </ol>;
+}
+
+/** 安卓应用在外壳里提供的。旧版应用不会回答版本号 */
+const phone = () => (parent as Window & { nioApp?: { version?: () => string } }).nioApp;
+
+function PhoneApp({ update }: { update: AppUpdate }) {
+  const app = phone();
+  if (!app) return null;
+  const version = newerApp(update.current, update.latest?.version, app);
+  const installed = app.version?.();
+  return <section className="stat-chart app-version">
+    <div>
+      <h2>{version ? t`安卓应用有新版本 v${version}` : t`安卓应用已是最新版本`}</h2>
+      <p className="stat-note">{installed && t`现在装的是 v${installed}。`}{version && t`下载后直接安装，登录和设置都会保留。`}</p>
+    </div>
+    {version && <a className="btn" href="https://github.com/icekale/nio-mate/releases/latest" target="_blank" rel="noreferrer">{t`下载安装包`}</a>}
+  </section>;
 }
 
 export function AppUpdatePage() {
@@ -58,6 +76,7 @@ export function AppUpdatePage() {
       </div>
       <button type="button" className="btn" disabled={busy} onClick={() => void check()}>{busy ? t`检查中…` : t`检查更新`}</button>
     </section>}
+    {update && <PhoneApp update={update} />}
     {update && latest && <>
       {update.dataMounted !== false && <section className="stat-chart app-steps">
         <h2>{t`怎么更新`}</h2>

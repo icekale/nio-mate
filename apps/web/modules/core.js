@@ -140,6 +140,17 @@ export function saveInApp(name, file, app = globalThis.nioApp) {
 }
 const SAVE_PART = 512 * 1024;
 
+/**
+ * 安卓应用比 current（服务器）或 latest（最新发布）旧时，返回新的版本号，否则是空的。
+ * 不会回答版本号的应用，比第一个有这段代码的网页都旧。不在应用里时也是空的。
+ */
+export function newerApp(current, latest, app = globalThis.nioApp) {
+  const newest = latest || current;
+  if (!app || !newest) return '';
+  const installed = app.version?.() ?? '0';
+  return installed.localeCompare(newest, 'en', { numeric: true }) < 0 ? newest : '';
+}
+
 /* ---------- CSV ---------- */
 
 /** 表格软件会执行以这些字符开头的单元格，前面加单引号按文本处理 */

@@ -7,6 +7,10 @@
     <color name="action">#00676e</color>
     <color name="error">#c53534</color>
     <color name="icon_background">#14213d</color>
+    <color name="card">#f2f5f7</color>
+
+    <dimen name="card_gap">6dp</dimen>
+    <dimen name="card_height">176dp</dimen>
 
     <style name="App" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">@color/action</item>

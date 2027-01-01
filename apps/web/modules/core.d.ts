@@ -54,6 +54,7 @@ export function saveInApp(name: string, file: Blob, app?: {
   writeSave(id: number, base64: string): void;
   endSave(id: number): void;
 }): Promise<void> | null;
+export function newerApp(current: string, latest?: string, app?: { version?: () => string }): string;
 export interface SessionLike {
   kind: string; source: string; startAt: number; endAt: number | null; durationMin: number | null; startSoc: number | null; endSoc: number | null;
   energyKwh: number | null; energySource?: string; cost: number | null; costSource: string; stationName: string | null; geofenceName: string | null; address: string | null; notes: string | null;
