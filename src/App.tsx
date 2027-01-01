@@ -443,10 +443,12 @@ export default function App() {
       const state = triggerCheck ? await triggerStockWatchCheck(targetId) : await fetchStockWatch();
       if (!state) return;
       setStockWatch(state);
-      const alerted = state.items.filter((item) => item.alert);
-      for (const item of alerted) {
-        await notifyStockInStock(item);
+      // 没有显示出来的不算提醒过，免打扰时段过后由服务来提醒
+      const alerted: typeof state.items = [];
+      for (const item of state.items.filter((item) => item.alert)) {
+        if (!await notifyStockInStock(item)) continue;
         await ackStockWatchAlert(item.id);
+        alerted.push(item);
       }
       if (alerted.length > 0) {
         setStockWatch({

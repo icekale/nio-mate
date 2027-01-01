@@ -186,14 +186,12 @@ fn pathname_of(url: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The login is sent to these addresses later, so the host is the one that a request really goes to.
 fn is_nio_https(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else {
-        return false;
-    };
-    let Some(host) = rest.split('/').next() else {
-        return false;
-    };
-    (host == "nio.com" || host.ends_with(".nio.com")) && rest.len() > host.len()
+    Url::parse(url).is_ok_and(|url| {
+        let host = url.host_str().unwrap_or("");
+        url.scheme() == "https" && (host == "nio.com" || host.ends_with(".nio.com"))
+    })
 }
 
 fn is_status_path(path: &str) -> bool {
@@ -695,7 +693,7 @@ pub fn apply_quick_auth(input: &str, ctx: &QuickAuthContext) -> QuickAuthResult 
         token = best.map(|(t, _)| t);
     } else {
         token = token_from_text(text);
-        for url in scan_urls(text) {
+        for url in scan_urls(text).into_iter().filter(|url| is_nio_https(url)) {
             let path = pathname_of(&url);
             for (key, _) in URL_TARGETS {
                 if target_matches(key, &path) {
@@ -822,7 +820,7 @@ pub fn apply_slot_auth(
     }
 
     if let Some(url) = url.as_deref() {
-        if !slot_matches_url(slot.id, &pathname_of(url)) {
+        if !is_nio_https(url) || !slot_matches_url(slot.id, &pathname_of(url)) {
             warnings.push(format!(
                 "这不是{}的地址。上面要找的是 {} {}",
                 slot.label, slot.method, slot.address

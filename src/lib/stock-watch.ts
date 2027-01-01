@@ -132,14 +132,15 @@ export function stockWatchSummaryTone(
   return "danger";
 }
 
-export async function notifyStockInStock(item: StockWatchItemSnapshot): Promise<void> {
-  if (!("Notification" in window)) return;
+/** 提醒有没有显示出来 */
+export async function notifyStockInStock(item: StockWatchItemSnapshot): Promise<boolean> {
+  if (!("Notification" in window)) return false;
 
   let permission = Notification.permission;
   if (permission === "default") {
     permission = await Notification.requestPermission();
   }
-  if (permission !== "granted") return;
+  if (permission !== "granted") return false;
 
   const changedOnly = item.status !== "in_stock" && item.evidence?.includes("响应有变化");
   const body = changedOnly
@@ -154,4 +155,5 @@ export async function notifyStockInStock(item: StockWatchItemSnapshot): Promise<
     window.open(item.url, "_blank", "noopener,noreferrer");
     window.focus();
   };
+  return true;
 }

@@ -1764,3 +1764,31 @@ fn a_card_that_cannot_be_fetched_is_not_asked_for_all_day() {
         assert!(!job.data_dir.join("fetch-log.json").exists());
     });
 }
+
+/// Checked in on the phone after the query of the day: only the welfare check has seen it.
+#[test]
+fn a_check_in_by_hand_brings_the_card_as_well() {
+    let root = temp_root("sign-card-by-hand");
+    let (day_start, _) =
+        nio_core::day_bounds_from_key("2026-06-02", nio_core::SHANGHAI_OFFSET_MS).unwrap();
+    let at = |hours: i64| day_start + hours * 3600 * 1000;
+    let mut job = radio_job(&root, at(9));
+    let payload = json!({"checked_in": false, "continuous_days": 1});
+    let (dir, db, day) = (&job.account_dir, &job.db_dir, "2026-06-02");
+    persist_checkin_from_payload(dir, db, None, &payload, "checkin_api", day, at(9));
+    let due = |job: &CheckinJob| should_run_checkin_now(&job.account_dir, at(11), &job.env);
+    job.env.insert("NIO_WELFARE_AUTO_DAILY".into(), "1".into());
+    assert!(!due(&job));
+    let seen = |checked: bool| {
+        let snapshot = json!({"ok": true, "at": at(10), "checkin": {"checkedIn": checked, "continuousDays": 2}});
+        let file = job.account_dir.join("welfare.json");
+        std::fs::write(file, json!({ "snapshot": snapshot }).to_string()).unwrap();
+    };
+    seen(false);
+    assert!(!due(&job));
+    seen(true);
+    assert!(due(&job), "the card is there now");
+    job.env.remove("NIO_WELFARE_AUTO_DAILY");
+    assert!(!due(&job), "nobody asked for it");
+    std::fs::remove_dir_all(root).unwrap();
+}
