@@ -184,6 +184,16 @@ If the Docker version runs on a NAS, the Mac app can show its data directly. Ope
 
 After disconnecting, this Mac goes back to its own sign-in and records.
 
+#### iPhone: add to Home Screen
+
+There is no iPhone app, but you can add the dashboard to the Home Screen and open it full screen like an app:
+
+1. Open the dashboard in Safari and sign in.
+2. Tap **Share**, then **Add to Home Screen**. In recent versions of Safari, **Share** is under **⋯**.
+3. If there is an **Open as Web App** switch, leave it on, then tap **Add**. Older systems without the switch need a version after v2.16.0 to open it full screen.
+
+The first time you open it from the icon, you may have to enter the access password again. You then stay signed in for 30 days. The icon remembers the address you added, so to use it away from home, open the dashboard at its [remote access](#remote-access) address before you add it. System notifications and the home screen widget are only in the Android app. On an iPhone you can get notifications through Telegram.
+
 #### Android
 
 The Android app is a client for the Docker version and shows the pages of the server. The phone does not read from NIO, and turning it off does not affect recording. It needs a 64-bit phone with Android 10 or later. Versions after v2.7.7 come with the package `NIO-Mate-version-android.apk` in [Releases](https://github.com/icekale/nio-mate/releases/latest), and you can also [build it yourself](apps/android/README.md) (in Chinese).
@@ -322,6 +332,10 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 - The app logo and the illustrations on the sign-in page were drawn by this project.
 
 ## Changelog
+
+### Unreleased
+
+- **Opens full screen from the iPhone Home Screen**: add the dashboard to the Home Screen in Safari, and it opens from the icon like an app, without the address bar. Before, older versions of iOS only opened it in Safari. For the steps, see [iPhone: add to Home Screen](#iphone-add-to-home-screen).
 
 ### v2.16.0
 
