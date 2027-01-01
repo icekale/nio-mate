@@ -27,6 +27,8 @@ use std::sync::{Arc, Mutex};
 
 pub const AUTH_BODY_LIMIT: usize = 4096;
 pub const BACKUP_ROUTE: &str = "/api/backup";
+/// Everything about every car as a ZIP file, see `export.rs`. Only for the administrator.
+pub const EXPORT_ROUTE: &str = "/api/export";
 
 /// The most a request may bring along. The backup of a car grows with the years.
 pub fn body_limit(path: &str) -> usize {

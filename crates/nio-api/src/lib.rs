@@ -1,5 +1,6 @@
 pub mod access;
 mod delivery;
+pub mod export;
 pub mod guards;
 pub mod server;
 pub mod session;
@@ -13,7 +14,7 @@ pub use server::{
     body_limit, build_state, build_state_with_actions, data_file_allowed, default_port, router,
     serve, AppState, CoreState, NoWorkspace, SessionAction, SessionActions, WorkspaceHandler,
     WorkspaceRequest, WorkspaceResponse, WorkspaceScope, AUTO_BACKUP_ROUTE, BACKUP_ROUTE,
-    NOTICES_FILE, UPDATE_ROUTE,
+    EXPORT_ROUTE, NOTICES_FILE, UPDATE_ROUTE,
 };
 pub use session::{is_session_route, Keepers, Phase, SessionCore, SettleKeepers};
 pub use workspace::StoreWorkspace;

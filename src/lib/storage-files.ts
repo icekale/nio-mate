@@ -1,5 +1,6 @@
-import { t } from "../../apps/web/i18n.js";
+import { language, t } from "../../apps/web/i18n.js";
 import { saveInApp } from "../../apps/web/modules/core.js";
+import { localDayKey } from "./date-utils";
 import { localFetch, workspaceKey } from "./local-api";
 export type StorageFileKind = "config" | "data";
 
@@ -55,6 +56,15 @@ export function saveFile(name: string, file: Blob) {
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** 每辆车的全部记录，一个 ZIP；返回大小 */
+export async function downloadEverything(): Promise<number> {
+  const res = await localFetch(`/api/export?lang=${language}`);
+  if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? t`导出失败 (${res.status})`);
+  const file = await res.blob();
+  saveFile(`nio-mate-${localDayKey()}.zip`, file);
+  return file.size;
 }
 
 /** 当前车辆的备份；正在看老伙伴时是它的 */
