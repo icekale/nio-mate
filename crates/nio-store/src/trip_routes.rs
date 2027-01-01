@@ -276,7 +276,7 @@ impl Store {
                 serde_json::to_string(&route).unwrap_or_default()
             ],
         )?;
-        self.split_trip(profile, vehicle_id, trip_id)
+        Ok(())
     }
 
     /// How many trips still have to be opened to learn where they went.
@@ -509,8 +509,9 @@ impl Store {
             for leg in &mut drive.legs {
                 leg.start_place = fence(leg.start_lat, leg.start_lng);
                 leg.end_place = fence(leg.end_lat, leg.end_lng);
-                leg.start_address = name(leg.start_lat, leg.start_lng);
-                leg.end_address = name(leg.end_lat, leg.end_lng);
+                let (start, end) = (leg.start_address.take(), leg.end_address.take());
+                leg.start_address = start.or_else(|| name(leg.start_lat, leg.start_lng));
+                leg.end_address = end.or_else(|| name(leg.end_lat, leg.end_lng));
             }
             // At both ends NIO's name says more, unless this app recorded the leg there itself.
             if let Some(first) = drive.legs.first_mut() {

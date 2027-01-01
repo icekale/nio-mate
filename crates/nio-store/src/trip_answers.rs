@@ -10,6 +10,7 @@ use std::path::Path;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use nio_core::DAY_MS;
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::trip_energy::WantedTrip;
@@ -80,11 +81,38 @@ fn pack(answer: &Value) -> Result<Vec<u8>> {
 }
 
 /// `None` when it is damaged; then it is asked for again.
-fn unpack(packed: &[u8]) -> Option<Value> {
+fn unpack<T: serde::de::DeserializeOwned>(packed: &[u8]) -> Option<T> {
     let mut text = Vec::new();
     let mut gzip = flate2::read::GzDecoder::new(packed);
     gzip.read_to_end(&mut text).ok()?;
     serde_json::from_slice(&text).ok()
+}
+
+/// NIO writes seconds in some places and milliseconds in others.
+pub fn time_ms(value: &Value) -> Option<i64> {
+    let at = value.as_i64()?;
+    Some(if at < 100_000_000_000 { at * 1000 } else { at })
+}
+
+/// From the province down to the building or shop next to it, as the other addresses are written.
+pub fn address_of(location: &Value) -> Option<String> {
+    let text = |field: &str| location[field].as_str().map_or("", str::trim);
+    let mut address = String::new();
+    // Shanghai is both a province and a city.
+    for part in ["province", "city", "district"].map(text) {
+        if !address.ends_with(part) {
+            address.push_str(part);
+        }
+    }
+    let spot = ["poi", "address", "road_name"].map(text);
+    address.push_str(spot.into_iter().find(|name| !name.is_empty()).unwrap_or(""));
+    (!address.is_empty()).then_some(address)
+}
+
+/// The trips a joined one was made of, without the long track of the whole.
+#[derive(Default, Deserialize)]
+struct Joined {
+    atom_trips: Option<Vec<Value>>,
 }
 
 impl TripAnswers {
@@ -102,13 +130,37 @@ impl TripAnswers {
         &self.conn
     }
 
+    /// `None` when nothing is kept here; that does not begin to keep anything.
+    pub(crate) fn if_any(store: &Store) -> Result<Option<Self>> {
+        let database = Path::new(store.conn.path().unwrap_or_default());
+        let any = database.with_file_name(FILE).exists();
+        any.then(|| Self::beside(store)).transpose()
+    }
+
+    /// The `atom_trips` of a trip, as NIO wrote them. None when it was not joined or is not kept.
+    pub(crate) fn originals(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        trip_id: &str,
+    ) -> Result<Vec<Value>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT answer FROM answers WHERE profile = ?1 AND vehicle_id = ?2 AND trip_id = ?3",
+        )?;
+        let packed: Option<Option<Vec<u8>>> = stmt
+            .query_row(params![profile, vehicle_id, trip_id], |row| row.get(0))
+            .optional()?;
+        let joined: Option<Joined> = packed.flatten().and_then(|packed| unpack(&packed));
+        Ok(joined
+            .and_then(|joined| joined.atom_trips)
+            .unwrap_or_default())
+    }
+
     /// Everything about one car for its backup, `None` when nothing is kept here.
     pub(crate) fn export(store: &Store, profile: &str, vehicle_id: &str) -> Result<Option<Value>> {
-        let database = Path::new(store.conn.path().unwrap_or_default());
-        if !database.with_file_name(FILE).exists() {
+        let Some(kept) = Self::if_any(store)? else {
             return Ok(None);
-        }
-        let kept = Self::beside(store)?;
+        };
         let mut stmt = kept.conn.prepare(&format!(
             "SELECT {} FROM answers WHERE profile = ?1 AND vehicle_id = ?2",
             COLUMNS.join(", ")

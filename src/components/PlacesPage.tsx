@@ -213,7 +213,7 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
         : <><ParkingSpotCard stamp={stamp} /><p className="empty-state">记录到停车后，常去地点会显示在这里。</p></>}
       {waiting > 0 && <p className="stat-note" role="status">正在从蔚来读取以前的路线，还有 {waiting.toLocaleString("zh-CN")} 段行程，地点会继续增加。</p>}
       {unnamed.length > 0 && <p className="stat-note"><button type="button" className="timeline-preset" disabled={searching} onClick={() => void search()}>
-        {searching ? "正在查询…" : `查询 ${Math.min(30, unnamed.length)} 个地点的地名`}</button> 会把这些坐标发送给 OpenStreetMap；填写了高德 Key 时发送给高德。在蔚来 APP 里合并过的行程，中途停留的地点要查过才知道是哪个城市。</p>}
+        {searching ? "正在查询…" : `查询 ${Math.min(30, unnamed.length)} 个地点的地名`}</button> 会把这些坐标发送给 OpenStreetMap；填写了高德 Key 时发送给高德。在蔚来 APP 里合并过的行程，蔚来没有写明中途停在哪里的，要查过才知道是哪个城市。</p>}
       {problem && <p className="problem" role="alert">{problem}</p>}
       {Object.keys(found).length > 0 && <p className="stat-note">地名数据：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap 贡献者</a>，或高德地图</p>}
     </section>

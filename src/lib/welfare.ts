@@ -137,8 +137,6 @@ export interface WelfareAutoState {
   problems?: Record<string, string>;
   failedOpens: Record<string, number>;
   browsedTasks: Record<string, number>;
-  /** 蔚来算到第几次，和那天又试了几次 */
-  taskTries?: Record<string, { counted: number; day: string; tries: number }>;
   receivedGroupBoxes: string[];
   checkedInActivities: Record<string, string>;
 }

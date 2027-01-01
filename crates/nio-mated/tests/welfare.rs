@@ -2093,7 +2093,8 @@ fn welfare_auto_run_completes_benefit_events_and_the_visit_to_the_mall() {
                             let done = if rid == "rec-p-1" {
                                 events.iter().any(|e| e["scene_code"] == "share_poster")
                             } else if rid == "rec-l-0" || rid == "rec-l1" {
-                                events.iter().any(|e| e["scene_code"] == "general_layout")
+                                let page = if rid == "rec-l1" { "PAGE_ONE" } else { "PAGE_ZERO" };
+                                events.iter().any(|e| e["biz_data"]["content_id"] == page)
                             } else { false };
                             json!({"record_id": rid, "times": 1, "finished_times": if done { 1 } else { 0 }})
                         }).collect();
@@ -3109,7 +3110,7 @@ async fn a_lottery_that_is_over_is_mentioned_once() {
 }
 
 #[tokio::test]
-async fn what_nio_goes_on_refusing_is_given_up() {
+async fn what_nio_goes_on_refusing_is_asked_for_less_and_less() {
     let _guard = test_lock().lock().await;
     let on = [("NIO_WELFARE_AUTO_BROWSE", "1")];
     let task = json!({"id": "c1", "name": "浏览推文",
@@ -3137,11 +3138,11 @@ async fn what_nio_goes_on_refusing_is_given_up() {
     // Ten days.
     let tag = "refused-report";
     let (sent, _) = checks_every(3 * HOUR, tag, &on, 80, reply("/event/sync")).await;
-    assert_eq!(count(&sent, "/event/sync"), 4, "two for each task");
-    // The article can be read all the same; a parameter that is refused does not stop it.
+    // After 0, 6, 18, 42, 90 and 186 hours.
+    assert_eq!(count(&sent, "/event/sync"), 12, "six for each task");
     let tag = "refused-draw";
     let (sent, _) = checks_every(3 * HOUR, tag, &on, 80, reply("/task/draw")).await;
-    assert_eq!(count(&sent, "/task/draw"), 4);
+    assert_eq!(count(&sent, "/task/draw"), 12);
 }
 
 /// NIO may count one share a day, or count it only hours later.
@@ -3199,9 +3200,9 @@ async fn a_poster_gets_its_shares_on_several_days() {
     assert_eq!(shares, 3);
     std::fs::remove_dir_all(root).unwrap();
 
-    // It stays at one of three: not for ever.
+    // It stays at one of three.
     let (sent, _) = checks_every(3 * HOUR, "share-stuck", &on, 20 * 8, poster(3, 1)).await;
-    assert!(count(&sent, "/event/sync") <= 5, "{}", sent.len());
+    assert_eq!(count(&sent, "/event/sync"), 7);
 }
 
 /// The list of NIO names a task that is done for a while longer.
@@ -3209,9 +3210,20 @@ async fn a_poster_gets_its_shares_on_several_days() {
 async fn a_finished_poster_is_not_shared_again() {
     let _guard = test_lock().lock().await;
     let on = [("NIO_WELFARE_AUTO_BROWSE", "1")];
-    let (sent, saved) = checks("poster-lag", &on, 6, poster(1, 1)).await;
-    assert_eq!(count(&sent, "/event/sync"), 1);
-    assert!(saved["error"].is_null(), "{}", saved["error"]);
+    let root = temp_root("poster-lag");
+    let mut shares = 0;
+    for hours in 0..10 * 24 {
+        let (sent, saved) = check_at(&root, &on, hours * HOUR, poster(1, shares)).await;
+        // Reported, and counted at once.
+        let sent = count(&sent, "/event/sync") as i64;
+        shares += sent;
+        assert!(hours > 0 || sent == 1);
+        if sent == 0 && hours > 6 {
+            assert!(saved["error"].is_null(), "{}", saved["error"]);
+        }
+    }
+    assert_eq!(shares, 1);
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Each reward belongs to the list it came from; one that is gone from a list that was read is gone.
@@ -3476,14 +3488,12 @@ async fn old_failures_are_forgotten() {
     auto["failedClaims"] = json!({"browse:old": first, "browse:new": first + DAY * 60_000});
     auto["problems"] = json!({"browse:old": "以前的原因", "browse:new": "新的原因"});
     auto["pendingBoxes"] = json!({"plan": {"title": "盲盒", "at": first}});
-    auto["taskTries"] = json!({"old": {"counted": 1, "day": "2027-01-01", "tries": 1}});
     std::fs::write(&file, saved.to_string()).unwrap();
     let (_, saved) = check_at(&root, &[], 6 * DAY, |_| None).await;
     assert_eq!(saved["auto"]["pendingBoxes"]["plan"]["title"], "盲盒");
     let (_, saved) = check_at(&root, &[], 30 * DAY + HOUR, |_| None).await;
     assert_eq!(saved["auto"]["problems"], json!({"browse:new": "新的原因"}));
     assert_eq!(saved["auto"]["pendingBoxes"], json!({}));
-    assert_eq!(saved["auto"]["taskTries"], json!({}));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -3542,4 +3552,232 @@ fn a_reward_onvo_refuses_stays_on_the_page() {
     }
     assert_eq!(claims, 1);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Twice "busy" is no reason to lose the reward, and a file of an earlier version is none either.
+#[tokio::test]
+async fn a_task_that_was_refused_before_is_reported_when_it_works() {
+    let _guard = test_lock().lock().await;
+    let on = [("NIO_WELFARE_AUTO_BROWSE", "1")];
+    let root = temp_root("busy-before");
+    let shared = Arc::new(AtomicUsize::new(0));
+    for hours in 0..48 {
+        if hours == 24 {
+            // Version 2.12 had counted two.
+            let file = root.join("data/welfare.json");
+            let mut saved = read_json(&file);
+            saved["snapshot"]["auto"]["browsedTasks"] = json!({"benefit:p1": 2, "old": 2});
+            std::fs::write(&file, saved.to_string()).unwrap();
+        }
+        let shared = shared.clone();
+        check_at(&root, &on, hours * HOUR, move |request| {
+            if !request.url.path().ends_with("/event/sync") {
+                let done = shared.load(Ordering::SeqCst) as i64;
+                return poster(1, done)(request);
+            }
+            if hours < 24 {
+                return Some(refusal("server_error", "系统繁忙"));
+            }
+            shared.fetch_add(1, Ordering::SeqCst);
+            Some(ok(json!({})))
+        })
+        .await;
+    }
+    assert_eq!(shared.load(Ordering::SeqCst), 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// The same task comes back with a new record, and wants its three shares again.
+#[tokio::test]
+async fn a_poster_that_comes_back_gets_its_shares_again() {
+    let _guard = test_lock().lock().await;
+    let on = [("NIO_WELFARE_AUTO_BROWSE", "1")];
+    let root = temp_root("new-record");
+    for round in 0..4_i64 {
+        let shares = Arc::new(AtomicUsize::new(0));
+        for hours in 0..24 {
+            let shares = shares.clone();
+            check_at(&root, &on, (round * 48 + hours) * HOUR, move |request| {
+                if request.url.path().ends_with("/event/sync") {
+                    shares.fetch_add(1, Ordering::SeqCst);
+                    return Some(ok(json!({})));
+                }
+                let done = shares.load(Ordering::SeqCst) as i64;
+                // Listed for a while after it is done.
+                poster(3, done)(request)
+            })
+            .await;
+        }
+        assert_eq!(shares.load(Ordering::SeqCst), 3, "round {round}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// The words of a refusal can be different each time.
+#[tokio::test]
+async fn changing_words_are_told_once() {
+    let _guard = test_lock().lock().await;
+    let (notify_url, told, server) =
+        spawn_server(40, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
+    let on = [
+        ("NIO_NOTIFY_WEBHOOK", notify_url.as_str()),
+        ("NIO_WELFARE_AUTO_CLAIM", "1"),
+        ("NIO_MYSTERY_BOX_AUTO_OPEN", "1"),
+    ];
+    let root = temp_root("changing-words");
+    let listed = json!([
+        {"id": "t1", "name": "签到任务", "step_status": 2, "record_id": "r1", "record_status": 0},
+        {"id": "t2", "name": "开不了", "step_status": 3, "record_id": "r2", "record_status": 1,
+         "award_type": "lottery", "award_id": "plan-busy"},
+        {"id": "t3", "name": "结束了", "step_status": 3, "record_id": "r3", "record_status": 1,
+         "award_type": "lottery", "award_id": "plan-over"},
+    ]);
+    for n in 0..12 {
+        let listed = listed.clone();
+        let words = format!("请 {} 秒后再试", 30 + n);
+        let reply = move |request: &HttpRequest| {
+            let path = request.url.path();
+            let over = request.url.query().unwrap_or("").contains("plan-over");
+            match path {
+                _ if path.ends_with("/welfare/task/in_progress") && !is_benefits(request) => {
+                    Some(ok(listed.clone()))
+                }
+                _ if path.ends_with("/award/receive") => Some(refusal("busy", &words)),
+                _ if path.ends_with("/plan_info") && n % 3 == 2 => {
+                    Some(http_body(502, "bad gateway".into()))
+                }
+                _ if path.ends_with("/plan_info") && over => {
+                    Some(refusal("activity_not_exist", "活动不存在"))
+                }
+                _ if path.ends_with("/plan_info") => Some(refusal("busy", &words)),
+                _ => None,
+            }
+        };
+        let (_, saved) = check_at(&root, &on, n * 7 * HOUR, reply).await;
+        let error = saved["error"].as_str().unwrap();
+        assert!(
+            error.contains("签到任务") && error.contains("开不了"),
+            "{error}"
+        );
+        assert_eq!(error.contains("结束了"), n == 0, "{error}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let told = told.lock().unwrap().clone();
+    let times = |text: &str| told.iter().filter(|request| request.contains(text)).count();
+    assert_eq!(times("福利自动领奖失败"), 1);
+    assert_eq!(times("开不了"), 1);
+    assert_eq!(times("结束了"), 1);
+    server.abort();
+}
+
+/// A file of version 2.12 knows that a box failed, and not why.
+#[tokio::test]
+async fn a_box_that_failed_with_an_earlier_version_says_why() {
+    let _guard = test_lock().lock().await;
+    let root = temp_root("failed-before");
+    let on = [("NIO_MYSTERY_BOX_AUTO_OPEN", "1")];
+    let reply = |request: &HttpRequest| {
+        let path = request.url.path();
+        match path {
+            _ if path.ends_with("/welfare/task/in_progress") && !is_benefits(request) => {
+                Some((snapshot_transport().handler)(request, 0))
+            }
+            _ if path.ends_with("/plan_info") => Some(http_body(502, "bad gateway".into())),
+            _ => None,
+        }
+    };
+    check_at(&root, &on, 0, reply).await;
+    let file = root.join("data/welfare.json");
+    let mut saved = read_json(&file);
+    let auto = saved["snapshot"]["auto"].as_object_mut().unwrap();
+    assert!(!auto["failedOpens"].as_object().unwrap().is_empty());
+    auto.remove("problems");
+    std::fs::write(&file, saved.to_string()).unwrap();
+    let (_, saved) = check_at(&root, &on, 7 * HOUR, reply).await;
+    assert!(saved["error"].as_str().unwrap().contains("开盒"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Why a box that was received stays closed is on the page, and NIO is not asked all the time.
+#[tokio::test]
+async fn a_box_that_has_to_wait_says_why() {
+    let _guard = test_lock().lock().await;
+    let on = [
+        ("NIO_GROUP_BOX_AUTO_RECEIVE", "1"),
+        ("NIO_GROUP_BOX_LINKS", "g1:123456789012:plan-g"),
+        ("NIO_MYSTERY_BOX_AUTO_OPEN", "1"),
+    ];
+    let begins = 1_798_765_200 + 10 * 24 * 3600;
+    let visit = async |tag: &str, plan: Value, hours: Vec<i64>| {
+        let root = temp_root(tag);
+        let asked = Arc::new(AtomicUsize::new(0));
+        let mut said = Vec::new();
+        for hour in hours {
+            let (plan, asked) = (plan.clone(), asked.clone());
+            let (_, saved) = check_at(&root, &on, hour * HOUR, move |request| {
+                let path = request.url.path();
+                match path {
+                    _ if path.ends_with("/group-mystery-box/receive") => Some(ok(
+                        json!({"is_received": true, "is_drew_lottery": false, "remain_draw_times": 1}),
+                    )),
+                    _ if path.ends_with("/plan_info") => {
+                        asked.fetch_add(1, Ordering::SeqCst);
+                        let mut plan = plan.clone();
+                        if plan["start_time"].as_i64().is_some_and(|at| at <= begins && hour >= 10 * 24) {
+                            plan["status"] = json!(1);
+                        }
+                        Some(ok(plan))
+                    }
+                    _ if path.ends_with("/mystery_box/open") => {
+                        Some(ok(json!({"show_name": "5 积分", "prize_type": "points"})))
+                    }
+                    _ => None,
+                }
+            })
+            .await;
+            said.push(saved["error"].as_str().unwrap_or("").to_string());
+            if hour == 10 * 24 {
+                let opened = &saved["auto"]["openedBoxes"];
+                assert_eq!(opened[0]["prize"], "5 积分", "{tag}");
+            }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+        (said, asked.load(Ordering::SeqCst))
+    };
+    let plan = |status: i64, left: i64, start: Value| json!({"id": "plan-g", "name": "盲盒", "status": status, "remain_times": left, "start_time": start});
+    let (said, asked) = visit("no-draws", plan(1, 0, Value::Null), (0..24).collect()).await;
+    assert!(
+        said.iter().all(|text| text.contains("还没有可以开的次数")),
+        "{said:?}"
+    );
+    assert_eq!(asked, 4, "every six hours");
+    let (said, asked) = visit("over", plan(2, 1, Value::Null), (0..24).collect()).await;
+    assert!(said[0].contains("活动已结束"), "{}", said[0]);
+    assert_eq!((said[1].as_str(), asked), ("", 1));
+    // It begins after more than a week.
+    let (said, _) = visit("late", plan(0, 1, json!(begins)), vec![0, 100, 200, 240]).await;
+    assert!(said[2].contains("还没有开始"), "{}", said[2]);
+}
+
+/// A box that could not be handed out stays on the list.
+#[tokio::test]
+async fn a_landing_box_is_opened_once_a_day_at_most() {
+    let _guard = test_lock().lock().await;
+    let on = [("NIO_LANDING_BOX_AUTO_OPEN", "1")];
+    let (sent, saved) = checks("landing-stays", &on, 24, |request| {
+        let path = request.url.path();
+        match path {
+            _ if path.ends_with("/landing-page/boxes") => Some(ok(
+                json!({"result": [{"box_code": "b1", "show_name": "落地盒"}]}),
+            )),
+            _ if path.ends_with("/open-box/batch") => Some(ok(
+                json!({"list": [{"box_code": "b1", "show_name": "5 积分", "fail_stage": 2}]}),
+            )),
+            _ => None,
+        }
+    })
+    .await;
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(saved["auto"]["openedBoxes"].as_array().unwrap().len(), 1);
 }
