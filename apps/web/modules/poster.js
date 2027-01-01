@@ -1,4 +1,4 @@
-/* 分享图片：一次行程、一次充电，以及成就页的年度海报。地点、路线和花费只在车主选择后才画上去。 */
+/* 分享图片：一次行程、一次充电，以及成就页的海报（光轨和 MBTI 在 src/lib/posters.ts）。地点、路线和花费只在车主选择后才画上去。 */
 
 import { locale, t } from '../i18n.js';
 import { consumption, drivenKm, driveSpeeds, toWorld } from './core.js';
@@ -6,7 +6,15 @@ import { consumption, drivenKm, driveSpeeds, toWorld } from './core.js';
 const THEMES = {
   light: { back: '#f6f3ec', card: '#fffdf8', text: '#1c1b19', muted: '#7a756b', accent: '#00807f' },
   dark: { back: '#0e1116', card: '#171b22', text: '#f2f4f7', muted: '#98a1ae', accent: '#3dd6d0' },
+  glow: { back: '#16224a', card: '#1f2f6b', text: '#ffffff', muted: '#bdb6ee', accent: '#ebff68' },
+  warm: { back: '#ffe3d1', card: '#fffaf5', text: '#1c1410', muted: '#6e6058', accent: '#e23c00' },
 };
+export const posterStyles = [
+  { id: 'light', label: t`纸感` }, { id: 'dark', label: t`深空灰` }, { id: 'glow', label: t`夜光` }, { id: 'warm', label: t`暖橙` },
+];
+/** 没选过样式时按页面的皮肤 */
+export const skinStyle = () => ({ firefly: 'glow', onvo: 'warm' })[document.documentElement.dataset.skin] ?? 'light';
+export const posterColors = theme => THEMES[theme];
 const WIDTH = 1080;
 const PAD = 84;
 const INNER = WIDTH - 2 * PAD;
@@ -69,6 +77,20 @@ export function chargePoster(session, samples, { curve = true, places = false, c
   };
 }
 
+/** 写一行字；放不下时先缩小到 `smallest`，还放不下就截断 */
+export function write(ctx, value, x, y, size, color, { weight = 400, width = INNER, smallest = size, align = 'left' } = {}) {
+  const set = () => { ctx.font = weight + ' ' + size + 'px ' + FONT; return ctx.measureText(value).width > width; };
+  while (set() && size > smallest) size -= 2;
+  let shown = value;
+  while (shown.length > 1 && ctx.measureText(shown).width > width) shown = shown.slice(0, -2) + '…';
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.fillText(shown, x, y);
+}
+
+export const toPng = canvas => new Promise((resolve, reject) =>
+  canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error(t`无法生成图片`)), 'image/png'));
+
 /** 生成一张 PNG；高度随内容变化 */
 export function drawPoster({ title, subtitle, figures, lines, curve, path, bars }, theme) {
   const colors = THEMES[theme];
@@ -77,16 +99,7 @@ export function drawPoster({ title, subtitle, figures, lines, curve, path, bars 
   canvas.width = WIDTH;
   canvas.height = 420 + rows * 200 + (path ? PATH_HEIGHT : 0) + (curve ? CURVE_HEIGHT : 0) + (bars ? BARS_HEIGHT : 0) + lines.length * 62 + (lines.length ? 70 : 0) + 130;
   const ctx = canvas.getContext('2d');
-  /** 放不下时先缩小到 `smallest`，还放不下就截断 */
-  const text = (value, x, y, size, color, { weight = 400, width = INNER, smallest = size, align = 'left' } = {}) => {
-    const set = () => { ctx.font = weight + ' ' + size + 'px ' + FONT; return ctx.measureText(value).width > width; };
-    while (set() && size > smallest) size -= 2;
-    let shown = value;
-    while (shown.length > 1 && ctx.measureText(shown).width > width) shown = shown.slice(0, -2) + '…';
-    ctx.fillStyle = color;
-    ctx.textAlign = align;
-    ctx.fillText(shown, x, y);
-  };
+  const text = (...args) => write(ctx, ...args);
   const line = (points, width) => {
     ctx.beginPath();
     points.forEach(({ x, y }, i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
@@ -180,5 +193,5 @@ export function drawPoster({ title, subtitle, figures, lines, curve, path, bars 
   if (lines.length) rule(top - 40);
   lines.forEach((value, i) => text(value, PAD, top + 40 + i * 62, 34, colors.text));
   text('NIO Mate', PAD, canvas.height - 90, 30, colors.accent, { weight: 700 });
-  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error(t`无法生成图片`)), 'image/png'));
+  return toPng(canvas);
 }

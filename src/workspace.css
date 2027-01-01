@@ -752,6 +752,7 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .recap .stat-note { font-size: 12px; font-weight: 400; }
 .poster > .stat-chart { padding: 0; border: 0; box-shadow: none; background: none; }
 .poster-options { display: grid; align-content: start; justify-items: start; gap: 12px; font-size: 13px; }
+.poster-options :is(.stat-note, .empty-state) { margin: 0; }
 .poster img { width: 100%; max-width: 360px; border-radius: var(--radius-block); box-shadow: 0 2px 14px rgb(0 0 0 / 14%); }
 .cost-total { margin: 10px 0 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .cost-total strong { font-size: 28px; line-height: 1.2; }
