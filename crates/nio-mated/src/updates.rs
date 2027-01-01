@@ -17,6 +17,12 @@ use std::time::Duration;
 pub const LATEST: &str = "https://api.github.com/repos/icekale/nio-mate/releases/latest";
 const PAGES: &str = "https://github.com/icekale/nio-mate/releases/";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
+/// Each release has one Mac package for Apple chips and one for Intel.
+const PACKAGE: &str = if cfg!(target_arch = "aarch64") {
+    "-arm64.dmg"
+} else {
+    "-intel.dmg"
+};
 const CHECK_INTERVAL_MS: i64 = 24 * 60 * 60 * 1000;
 /// Also how soon a failed check is repeated.
 const TICK: Duration = Duration::from_secs(60 * 60);
@@ -28,7 +34,7 @@ struct Release {
     published_at: String,
     notes: String,
     page: String,
-    /// The Mac package.
+    /// The Mac package for this chip.
     download: Option<String>,
 }
 
@@ -94,7 +100,7 @@ fn release_from(body: &Value) -> Option<Release> {
     let ours = |url: &Value| url.as_str().is_some_and(|url| url.starts_with(PAGES));
     let assets = body["assets"].as_array().into_iter().flatten();
     let package = assets
-        .filter(|asset| asset["name"].as_str().is_some_and(|n| n.ends_with(".dmg")))
+        .filter(|asset| asset["name"].as_str().is_some_and(|n| n.ends_with(PACKAGE)))
         .map(|asset| &asset["browser_download_url"])
         .find(|url| ours(url));
     Some(Release {

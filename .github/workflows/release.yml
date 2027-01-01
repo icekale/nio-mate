@@ -16,7 +16,12 @@ env:
 
 jobs:
   dmg:
-    runs-on: macos-latest
+    strategy:
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-latest }
+          - { arch: intel, runner: macos-26-intel }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -38,12 +43,21 @@ jobs:
           mkdir dmg
           cp -R "release/NIO Mate.app" dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname "NIO Mate" -srcfolder dmg -format ULMO "NIO-Mate-$version-arm64.dmg"
+          hdiutil create -volname "NIO Mate" -srcfolder dmg -format ULMO "NIO-Mate-$version-${{ matrix.arch }}.dmg"
           # 刚生成的文件偶尔还被系统占用，等一会儿再校验一次。
-          hdiutil verify "NIO-Mate-$version-arm64.dmg" || { sleep 15; hdiutil verify "NIO-Mate-$version-arm64.dmg"; }
+          hdiutil verify "NIO-Mate-$version-${{ matrix.arch }}.dmg" || { sleep 15; hdiutil verify "NIO-Mate-$version-${{ matrix.arch }}.dmg"; }
+      - name: 打开 DMG 里的应用，等服务启动
+        run: |
+          mkdir mnt
+          hdiutil attach -nobrowse -readonly -mountpoint mnt ./*.dmg
+          cp -R "mnt/NIO Mate.app" .
+          codesign --verify --deep --strict "NIO Mate.app"
+          open "NIO Mate.app"
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:17659/health
+          pgrep -fl "NIO Mate.app/Contents/MacOS/NIO Mate"
       - uses: actions/upload-artifact@v4
         with:
-          name: dmg
+          name: dmg-${{ matrix.arch }}
           path: "*.dmg"
           if-no-files-found: error
 

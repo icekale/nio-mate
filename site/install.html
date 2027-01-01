@@ -63,9 +63,9 @@
 
   <div class="way" id="mac">
     <h3>Mac 应用</h3>
-    <p class="muted">需要 Apple 芯片和 macOS 14 或更高版本。应用开着时才记录，Mac 睡眠时不记录。</p>
+    <p class="muted">需要 macOS 14 或更高版本。应用开着时才记录，Mac 睡眠时不记录。</p>
     <ol>
-      <li>在<a href="https://github.com/icekale/nio-mate/releases/latest">发布页</a>下载 DMG，把应用拖到「应用程序」。</li>
+      <li>在<a href="https://github.com/icekale/nio-mate/releases/latest">发布页</a>下载 DMG，把应用拖到「应用程序」。Apple 芯片选文件名带 <code>arm64</code> 的，Intel 选带 <code>intel</code> 的，v2.12.3 及以前的版本没有 Intel 的。不确定是哪种，点屏幕左上角的苹果图标，看「关于本机」。</li>
       <li>双击打开一次，看到系统提示后关掉。应用没有 Apple 开发者签名，第一次会被拦住。</li>
       <li>打开「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。</li>
       <li>进入「设置 → 我的账号」，选品牌，再登录。</li>
@@ -79,7 +79,7 @@
     <ol>
       <li>打开 NAS 的 Docker 应用，新建一个「项目」，有的系统叫 Compose。</li>
       <li>粘贴下面的配置，把访问密码换成你自己的。访问密码由你自己定，打开网页时要输入，和蔚来密码无关。里面不要用 $ 和引号。也可以删掉 <code>environment</code> 那两行，第一次打开时再创建。</li>
-      <li>启动后，用浏览器打开 <code>http://NAS 的 IP:17861</code>。</li>
+      <li>启动后，用浏览器打开 <code>http://NAS 的 IP:17861</code>。镜像拉不动时，把 <code>image</code> 换成 <code>icekale/nio-mate:latest</code>，这是 Docker Hub 上的同一个镜像。</li>
     </ol>
     <div class="code"><pre id="compose" tabindex="0" aria-label="Compose 配置">services:
   nio-mate:
@@ -216,7 +216,7 @@ adb install -r build/outputs/apk/release/nio-mate-android-release.apk</pre><butt
   <p>有新版本时应用会提醒，不会自动安装。登录、行程和设置都会保留。</p>
   <div>
     <ul class="plain-list">
-      <li>Mac 应用：下载新的 DMG，按 ⌘Q 退出，把新应用拖到「应用程序」并选「替换」。</li>
+      <li>Mac 应用：下载新的 DMG（Apple 芯片选 <code>arm64</code>，Intel 选 <code>intel</code>），按 ⌘Q 退出，把新应用拖到「应用程序」并选「替换」。</li>
       <li>NAS 图形界面：在项目里拉取新镜像，再重新部署。只重启不会换成新版本。</li>
       <li>Unraid：在 Docker 页面点 nio-mate 图标，选「强制更新」。</li>
       <li>安卓应用：下载新的安装包，直接覆盖安装，登录和设置会保留。</li>

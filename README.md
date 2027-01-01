@@ -21,7 +21,7 @@
 
 <p align="center">
   <img alt="Version" src="https://img.shields.io/badge/version-2.12.3-16a34a">
-  <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
 </p>
@@ -108,9 +108,9 @@ Docker 版用浏览器查看。统计总览把补能、里程、电耗和花费�
 
 ### Mac 版
 
-需要 Apple Silicon 和 macOS 14 或更高版本。
+需要 macOS 14 或更高版本。
 
-1. 在 [Releases](https://github.com/icekale/nio-mate/releases/latest) 下载 DMG，把应用拖到「应用程序」。
+1. 在 [Releases](https://github.com/icekale/nio-mate/releases/latest) 下载 DMG，把应用拖到「应用程序」。Apple 芯片选文件名带 `arm64` 的，Intel 选带 `intel` 的，v2.12.3 及以前的版本没有 Intel 的。不确定是哪种，点屏幕左上角的苹果图标，看「关于本机」。
 2. 按下面的说明放行并打开应用。
 3. 进入 **设置 → 我的账号**，选择品牌，用手机号和短信验证码登录，蔚来账号也可以用密码。应用会自动读取车辆并开始记录。
 
@@ -135,6 +135,8 @@ docker run -d --name nio-mate --init --restart unless-stopped \
   -v nio-mate-data:/data -v nio-mate-keys:/keys \
   ghcr.io/icekale/nio-mate:latest
 ```
+
+Docker Hub 上有同一个镜像，`ghcr.io` 拉不动，或 NAS 只能从 Docker Hub 下载时，把最后一行换成 `icekale/nio-mate:latest`。
 
 打开 [http://localhost:17861](http://localhost:17861/) 登录账号，在顶部切换车辆。Unraid 见[部署说明](deploy/unraid/README.md)。
 
@@ -197,7 +199,7 @@ Docker 版部署在 NAS 上时，Mac 版可以直接显示它的数据：打开 
 
 应用每天向 GitHub 查询一次最新版本，有新版本时提醒一次，并在 **设置 → 应用更新** 里列出更新内容和步骤，不会自动下载或安装。不想查询可以在「设置 → 同步与设置 → 提醒」里关闭。
 
-- **Mac 版**：下载新的 DMG，按 ⌘Q 退出 NIO Mate，把新应用拖到「应用程序」并选择「替换」。
+- **Mac 版**：下载新的 DMG（Apple 芯片选 `arm64`，Intel 选 `intel`），按 ⌘Q 退出 NIO Mate，把新应用拖到「应用程序」并选择「替换」。
 - **Docker 版**：运行 `docker pull ghcr.io/icekale/nio-mate:latest`，删除旧容器，再用原来的命令启动。
 - **安卓应用**：下载新的安装包，直接覆盖安装，登录和设置会保留。
 - **Docker Compose**：在源码目录更新代码后重新运行 `docker compose -f apps/session/compose.yaml up -d --build`。Unraid 见[更新说明](deploy/unraid/README.md#更新到新版本)。
@@ -317,6 +319,8 @@ npm run dev
 ### 未发布
 
 - **支持英文**：网页版、Mac 应用、安卓应用、主页和说明文档都有了英文。页面跟随浏览器或系统的语言，也可以在「设置 → 同步与设置 → 外观与照片」里自己选。Docker 版的提醒、推送、月报和 Home Assistant 实体名称默认仍是中文，要用英文时在「提醒」里选，或设 `NIO_LANG=en`；Mac 应用跟随系统。车名、地名、备注、蔚来的任务名和公告照原文显示。
+- **Mac 版支持 Intel**：多了一个给 Intel Mac 的安装包，文件名带 `intel`；Apple 芯片的仍是 `arm64`。「设置 → 应用更新」会按这台 Mac 的芯片给出对应的安装包。
+- **Docker 镜像也在 Docker Hub 提供**：`ghcr.io` 拉不动时，可以用 `icekale/nio-mate:latest`，内容相同。
 - **Mac 版：可以用系统小组件了**：在系统的小组件库里搜索 NIO Mate，拖到桌面或通知中心，大小和对齐都与天气、日历等小组件一致。「车况」有小号和中号，右键选「编辑“车况”」可以固定一辆车；「全部车辆」最多同时看 3 辆。原来的桌面小组件照旧可用。
 - **自动逛商城只在确定没做过时才上报**：「每天自动完成福利广场附加项」以前把“没读到”当成“没做过”，每半小时就上报一次，蔚来说已经打过卡时，还会去调用一个可能用掉补签卡的接口。现在只有蔚来明确写着今天没打卡才上报，一天最多 3 次，至少隔 3 小时，蔚来算上了才写“已完成”，那个接口不再使用。日签卡改由每日签到那一段统一领取，在手机上签到的也会领。
 - **福利中心任务的奖励会显示，也会领取**：做完的福利中心任务有奖励时，以前既不显示，也不自动领。现在会列在「可领取奖励」，打开自动领奖后一起领。奖励是盲盒、当时又没打开的，之后 7 天里会再试，活动结束才放弃。
