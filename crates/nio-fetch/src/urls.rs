@@ -173,17 +173,26 @@ pub fn onvo_vehicle_warnings_url(vehicle_id: &str) -> Result<Url, url::ParseErro
     Ok(url)
 }
 
-/// The batteries a swap station holds for one car, and who is waiting there. ONVO's app asks the
-/// same path on its own gateway.
+/// The gateway that the app of each brand asks about swaps, with the same paths.
+fn app_origin(brand: Brand) -> &'static str {
+    match brand {
+        Brand::Onvo => "https://app-alps.nio.com",
+        _ => "https://app.nio.com",
+    }
+}
+
+/// The page of one swap order.
+pub fn swap_order_url(brand: Brand, order: &str) -> String {
+    format!("{}/app/api/pe/v1/swap/order/{order}", app_origin(brand))
+}
+
+/// The batteries a swap station holds for one car, and who is waiting there.
 pub fn station_batteries_url(
     brand: Brand,
     station: &str,
     vehicle_id: &str,
 ) -> Result<Url, url::ParseError> {
-    let origin = match brand {
-        Brand::Onvo => "https://app-alps.nio.com",
-        _ => "https://app.nio.com",
-    };
+    let origin = app_origin(brand);
     let mut url = Url::parse(&format!("{origin}/app/api/pe/v2/power/swap/battery-list"))?;
     url.query_pairs_mut()
         .append_pair("parking_lot_id", station)
