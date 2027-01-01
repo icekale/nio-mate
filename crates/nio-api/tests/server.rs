@@ -255,13 +255,16 @@ async fn password_mode_gates_api_and_sets_auth_cookie() {
 
     let res = app.clone().oneshot(req("GET", "/", &[], "")).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
+    let policy = res.headers()[header::CONTENT_SECURITY_POLICY].clone();
+    assert!(policy.to_str().unwrap().contains("manifest-src 'self'"));
     let page = body_text(res).await;
     assert!(page.contains("访问密码"));
 
-    // The pictures of that page are public, everything else still leads to the page itself.
+    // The files of that page are public, everything else still leads to the page itself.
     for (icon, kind) in [
         ("icon.svg", "image/svg+xml"),
         ("apple-touch-icon.png", "image/png"),
+        ("manifest.webmanifest", "application/manifest+json"),
         ("road.svg", "image/svg+xml"),
     ] {
         std::fs::write(root.join("web").join(icon), "icon").unwrap();

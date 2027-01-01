@@ -243,7 +243,10 @@ impl AuthFailures {
 
 /// The only files that somebody who is not signed in gets.
 pub fn gate_file(path: &str) -> bool {
-    matches!(path, "/icon.svg" | "/apple-touch-icon.png" | "/road.svg")
+    matches!(
+        path,
+        "/icon.svg" | "/apple-touch-icon.png" | "/manifest.webmanifest" | "/road.svg"
+    )
 }
 
 /// The pages of somebody who is not signed in. They have the picture of the page that connects an
@@ -315,7 +318,7 @@ label{margin-top:14px}
     let sky = if lock { "#0c1528" } else { "#14213d" };
     let lang = if english { "en" } else { "zh-CN" };
     format!(
-        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"theme-color\" content=\"{sky}\"><title>{title} · NIO Mate</title><link rel=\"icon\" href=\"/icon.svg\" type=\"image/svg+xml\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n<style>{STYLE}</style></head>\n<body{look}><div class=\"scene\"><img src=\"/road.svg\" alt=\"\"></div><div class=\"brand\">{LOGO}NIO Mate</div>\n{content}</body></html>"
+        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"theme-color\" content=\"{sky}\"><title>{title} · NIO Mate</title><link rel=\"icon\" href=\"/icon.svg\" type=\"image/svg+xml\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\"><link rel=\"manifest\" href=\"/manifest.webmanifest\"><meta name=\"apple-mobile-web-app-capable\" content=\"yes\"><meta name=\"apple-mobile-web-app-title\" content=\"NIO Mate\">\n<style>{STYLE}</style></head>\n<body{look}><div class=\"scene\"><img src=\"/road.svg\" alt=\"\"></div><div class=\"brand\">{LOGO}NIO Mate</div>\n{content}</body></html>"
     )
 }
 
@@ -446,7 +449,7 @@ pub fn no_account_page(recorded: bool, english: bool) -> String {
 }
 
 pub fn login_csp() -> &'static str {
-    "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+    "default-src 'none'; img-src 'self'; manifest-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 }
 
 pub fn page_csp(host_header: &str) -> String {

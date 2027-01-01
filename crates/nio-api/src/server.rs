@@ -319,6 +319,7 @@ fn mime_for(path: &str) -> &'static str {
         "js" => "text/javascript",
         "css" => "text/css",
         "json" => "application/json; charset=utf-8",
+        "webmanifest" => "application/manifest+json",
         "svg" => "image/svg+xml",
         "webp" => "image/webp",
         "png" => "image/png",
@@ -558,7 +559,7 @@ async fn route(
         return handle_auth_login(state, client, &headers, body).await;
     }
 
-    // The password page shows them, and phones fetch the home screen icon without the cookie.
+    // The password page shows them, and phones fetch what the home screen needs without the cookie.
     if method == Method::GET && gate_file(&path) {
         return serve_static(state, &path);
     }

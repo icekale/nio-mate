@@ -42,7 +42,7 @@
   <div class="pages"><a href="docs.html">Quick start</a><a href="ai.html">Install with AI</a><a href="install.html" aria-current="page">Install</a></div>
   <p>Using it</p>
   <div class="pages"><a href="guide.html">Feature guide</a><a href="faq.html">FAQ</a></div>
-  <div class="more"><p>On this page</p><a href="#ai">Install with AI</a><a href="#self">Install it yourself</a><a href="#after">After installing</a><a href="#android">Android app</a><a href="#remote">Access away from home</a><a href="#update">Updates and backups</a><a href="#help">If something goes wrong</a></div>
+  <div class="more"><p>On this page</p><a href="#ai">Install with AI</a><a href="#self">Install it yourself</a><a href="#after">After installing</a><a href="#android">Android app</a><a href="#iphone">iPhone</a><a href="#remote">Access away from home</a><a href="#update">Updates and backups</a><a href="#help">If something goes wrong</a></div>
   <div class="more"><p>Reference</p><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.en.md">Configuration reference</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/contracts/mqtt.md">MQTT fields</a><a href="https://github.com/icekale/nio-mate/blob/main/README.en.md#changelog">Changelog</a></div>
 </nav>
 <main class="doc-main">
@@ -197,6 +197,20 @@ cd nio-mate/apps/android
 ./gradlew assembleRelease
 adb install -r build/outputs/apk/release/nio-mate-android-release.apk</pre><button type="button" data-copy="cmd-android">Copy command</button></div></details>
     <p class="after">To save backups and export files and images in the app, the server needs v2.8.0 or later.</p>
+  </div>
+</section>
+
+<section id="iphone">
+  <h2>iPhone: add to Home Screen</h2>
+  <p>There is no iPhone app, but you can add the dashboard to the Home Screen and open it full screen like an app.</p>
+  <div class="way">
+    <ol>
+      <li>Open the dashboard in Safari and sign in, for example at <code>http://192.168.1.10:17861</code>.</li>
+      <li>Tap "Share", then "Add to Home Screen". In recent versions of Safari, "Share" is under "⋯".</li>
+      <li>If there is an "Open as Web App" switch, leave it on, then tap "Add". Older systems without the switch need a version after v2.16.0 to open it full screen.</li>
+    </ol>
+    <p>The first time you open it from the icon, you may have to enter the access password again. You then stay signed in for 30 days. The icon remembers the address you added, so to use it away from home, add it from an <a href="#remote">address that works there</a>.</p>
+    <p class="after">System notifications and the home screen widget are only in the Android app. On an iPhone you can get notifications through Telegram.</p>
   </div>
 </section>
 
