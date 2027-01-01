@@ -25,7 +25,8 @@ const MALL: &str = "惊喜商城";
 const MALL_KEY: &str = "mall:";
 /// How often a visit is reported on one day while NIO says that there was none.
 const MAX_MALL_TRIES: i64 = 3;
-/// How many checks ask for a prize that was not handed out with its box.
+/// How often a prize is asked for that was not handed out with its box, with
+/// [`OPEN_RETRY_COOLDOWN_MS`] in between.
 const MAX_PRIZE_TRIES: i64 = 5;
 const MAX_GROUP_BOXES: usize = 100;
 
@@ -206,6 +207,13 @@ pub struct WelfareCenter {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct PendingPrize {
+    pub tries: i64,
+    /// When it was last tried.
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct WelfareAutoState {
     pub last_compensate_day: Option<String>,
@@ -214,9 +222,9 @@ pub struct WelfareAutoState {
     pub claimed_record_ids: Vec<String>,
     pub failed_claims: BTreeMap<String, i64>,
     pub opened_boxes: Vec<WelfareOpenedBox>,
-    /// Prizes of opened boxes that were not handed out yet, and how often that was tried.
+    /// Prizes of opened boxes that were not handed out yet.
     #[serde(default)]
-    pub pending_prizes: BTreeMap<String, i64>,
+    pub pending_prizes: BTreeMap<String, PendingPrize>,
     pub failed_opens: BTreeMap<String, i64>,
     pub browsed_tasks: BTreeMap<String, i64>,
     pub received_group_boxes: Vec<String>,
@@ -852,6 +860,13 @@ pub fn normalize_auto_value(value: Option<&Value>) -> Value {
         let keep = opened_boxes.len() - MAX_OPENED_BOXES;
         opened_boxes.drain(0..keep);
     }
+    let mut pending_prizes = serde_json::Map::new();
+    for (id, last) in obj(g("pendingPrizes")).into_iter().flatten() {
+        let number = |key: &str| int_num(last.get(key));
+        if let (Some(tries), Some(at)) = (number("tries"), number("at")) {
+            pending_prizes.insert(id.clone(), json!({"tries": tries, "at": at}));
+        }
+    }
     let mut browsed = BTreeMap::new();
     if let Some(map) = obj(g("browsedTasks")) {
         for (key, val) in map {
@@ -884,7 +899,7 @@ pub fn normalize_auto_value(value: Option<&Value>) -> Value {
         "claimedRecordIds": claimed,
         "failedClaims": normalize_number_map(g("failedClaims")),
         "openedBoxes": opened_boxes,
-        "pendingPrizes": normalize_number_map(g("pendingPrizes")),
+        "pendingPrizes": pending_prizes,
         "failedOpens": normalize_number_map(g("failedOpens")),
         "browsedTasks": browsed,
         "receivedGroupBoxes": received,
@@ -3766,7 +3781,11 @@ async fn perform_welfare<T: Transport>(
     if env_is_one(env, "NIO_MYSTERY_BOX_AUTO_OPEN") {
         let mut failed = auto.failed_opens.clone();
         let mut opened = auto.opened_boxes.clone();
-        for (drawing_id, tries) in std::mem::take(&mut auto.pending_prizes) {
+        for (drawing_id, last) in std::mem::take(&mut auto.pending_prizes) {
+            if now - last.at < OPEN_RETRY_COOLDOWN_MS {
+                auto.pending_prizes.insert(drawing_id, last);
+                continue;
+            }
             let entry = opened
                 .iter_mut()
                 .find(|entry| entry.drawing_id.as_ref() == Some(&drawing_id));
@@ -3785,14 +3804,16 @@ async fn perform_welfare<T: Transport>(
                 Ok(refused) => refused.message.unwrap_or_default(),
                 Err(message) => message,
             };
-            let tries = tries + 1;
+            let tries = last.tries + 1;
             if tries < MAX_PRIZE_TRIES {
-                auto.pending_prizes.insert(drawing_id, tries);
-                action_errors.push(format!("领取奖品 {label}：{error}，下次检查时再试"));
+                let tried = PendingPrize { tries, at: now };
+                auto.pending_prizes.insert(drawing_id, tried);
+                action_errors.push(format!("领取奖品 {label}：{error}，6 小时后再试"));
             } else {
-                let hint = format!("{label}：{error}，请到蔚来 APP 里领取");
+                // It may be there already: an answer can get lost as well.
+                let hint = format!("{label}：{error}，请到蔚来 APP 里看看有没有到账");
                 action_errors.push(format!("领取奖品 {hint}"));
-                notify(job, "盲盒奖品没有领到", &hint);
+                notify(job, "盲盒奖品没有确认领到", &hint);
             }
         }
         for (plan_id, title) in box_plans.clone() {
@@ -3831,7 +3852,8 @@ async fn perform_welfare<T: Transport>(
                             action_errors.push(format!("领取奖品 {label}：{error}"));
                             let prize = item.prize.as_ref();
                             if let Some(drawing_id) = prize.and_then(|p| p.drawing_id.clone()) {
-                                auto.pending_prizes.insert(drawing_id, 1);
+                                let tried = PendingPrize { tries: 1, at: now };
+                                auto.pending_prizes.insert(drawing_id, tried);
                             }
                         }
                     }

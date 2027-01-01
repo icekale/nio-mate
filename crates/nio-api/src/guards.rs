@@ -88,15 +88,12 @@ pub fn home_address(ip: IpAddr) -> bool {
 }
 
 /// Whether a proxy handed this request on; then the address that connected says nothing.
-pub fn proxied(has_header: impl Fn(&str) -> bool) -> bool {
-    [
-        "forwarded",
-        "x-forwarded-for",
-        "x-real-ip",
-        "cf-connecting-ip",
-    ]
-    .iter()
-    .any(|name| has_header(name))
+/// One that adds nothing cannot be told from somebody at this machine.
+pub fn proxied<'a>(mut headers: impl Iterator<Item = &'a str>) -> bool {
+    headers.any(|name| {
+        name.starts_with("x-forwarded-")
+            || matches!(name, "forwarded" | "via" | "x-real-ip" | "cf-connecting-ip")
+    })
 }
 
 /// Whether a connection can come from the computer this runs on. Anyone can send `Host: localhost`,

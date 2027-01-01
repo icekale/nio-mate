@@ -493,7 +493,7 @@ async fn route(
     // Without an account this is all that keeps others out. Only tests have no address.
     let here = !auth_required
         && accepted(false)
-        && !proxied(|name| headers.contains_key(name))
+        && !proxied(headers.keys().map(|name| name.as_str()))
         && address.is_none_or(from_this_machine);
     let mut body = body;
     if creatable && accepted(true) {
@@ -720,7 +720,7 @@ async fn without_account(
         let page = create_page(error, name, mounted, here);
         html(status, page, login_csp())
     };
-    let proxied = proxied(|name| headers.contains_key(name));
+    let proxied = proxied(headers.keys().map(|name| name.as_str()));
     let near = client.parse().is_ok_and(home_address);
     let at_home = near && !proxied && host_of(headers).is_some_and(home_host);
     if !here && (recorded || !at_home) {
@@ -1118,14 +1118,19 @@ async fn handle_visitors(
                 let Ok(rights) = serde_json::from_value::<Rights>(input) else {
                     return failed("请求内容格式不正确");
                 };
+                let given = (!password.is_empty()).then_some(password.as_str());
+                if let Err(message) = Visitors::check(&rights, given) {
+                    return failed(&message);
+                }
                 if !password.is_empty() {
                     // The answer tells whether somebody has this password. A wrong guess is one
-                    // that is saved, so none is forgiven, and nobody else waits for it.
-                    let who = caller
-                        .visitor
-                        .as_ref()
-                        .map_or("owner", |who| who.id.as_str());
-                    if let Err(refused) = count_guess(state, &format!("member:{who}")) {
+                    // that is saved, so none is forgiven. The family has one limit together: an
+                    // administrator can add another one and go on as that.
+                    let who = match caller.visitor {
+                        Some(_) => "member:family",
+                        None => "member:owner",
+                    };
+                    if let Err(refused) = count_guess(state, who) {
                         return refused;
                     }
                     if is_owner_password(state, &password).await {

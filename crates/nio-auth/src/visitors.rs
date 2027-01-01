@@ -133,6 +133,20 @@ impl Visitors {
         Ok(())
     }
 
+    /// What can be said about a form without comparing its password to others.
+    pub fn check(rights: &Rights, password: Option<&str>) -> Result<(), String> {
+        clean_name(&rights.name)?;
+        if rights.level < Level::Admin && rights.cars.is_empty() {
+            return Err("请至少勾选一辆车".to_string());
+        }
+        match password {
+            Some(new) if new.chars().count() < MIN_PASSWORD || new.trim().is_empty() => {
+                Err(format!("密码至少 {MIN_PASSWORD} 位"))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Adds a visitor, or changes the one with this id. `password` is the new one with its
     /// [`password_key`]; `None` keeps the old one.
     pub fn put(
@@ -141,14 +155,9 @@ impl Visitors {
         mut rights: Rights,
         password: Option<(&str, &str)>,
     ) -> Result<(), String> {
+        Self::check(&rights, password.map(|(password, _)| password))?;
         rights.name = clean_name(&rights.name)?;
-        if rights.level < Level::Admin && rights.cars.is_empty() {
-            return Err("请至少勾选一辆车".to_string());
-        }
-        if let Some((password, key)) = password {
-            if password.chars().count() < MIN_PASSWORD || password.trim().is_empty() {
-                return Err(format!("密码至少 {MIN_PASSWORD} 位"));
-            }
+        if let Some((_, key)) = password {
             let taken = self
                 .with_key(key)
                 .is_some_and(|other| Some(other.id.as_str()) != id);

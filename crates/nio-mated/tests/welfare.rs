@@ -2322,14 +2322,18 @@ fn a_prize_that_could_not_be_fetched_is_asked_for_again() {
     assert_eq!(auto.opened_boxes.len(), 1, "the box is open and is kept");
     assert_eq!(auto.opened_boxes[0].prize, "5 积分");
     assert!(!auto.opened_boxes[0].received);
-    assert_eq!(auto.pending_prizes["d1"], 1);
+    assert_eq!(auto.pending_prizes["d1"].tries, 1);
 
     let (auto, asked) = check(start + hour, true);
+    assert_eq!(asked, 0, "not right away");
+    assert_eq!(auto.pending_prizes["d1"].tries, 1);
+
+    let (auto, asked) = check(start + 7 * hour, true);
     assert_eq!(asked, 1);
     assert!(auto.opened_boxes[0].received);
     assert!(auto.pending_prizes.is_empty());
 
-    let (_, asked) = check(start + 2 * hour, true);
+    let (_, asked) = check(start + 14 * hour, true);
     assert_eq!(asked, 0, "only until it is there");
     std::fs::remove_dir_all(root).unwrap();
 }

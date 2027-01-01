@@ -238,11 +238,17 @@ async fn saying_localhost_from_elsewhere_opens_nothing() {
     assert!(nas.create(forged, &[]).await.cookie.is_none());
 
     // A proxy on this machine, for somebody who may be anywhere.
-    let proxied = [("x-forwarded-for", "203.0.113.9")];
-    let none = String::new();
-    let answer = nas.send(HERE, "GET", "/api/session", &proxied, none).await;
-    assert_eq!(answer.status, StatusCode::FORBIDDEN);
-    assert!(nas.create(HERE, &proxied).await.cookie.is_none());
+    let marks = [
+        ("x-forwarded-for", "203.0.113.9"),
+        ("x-forwarded-proto", "https"),
+        ("via", "1.1 Caddy"),
+    ];
+    for mark in marks {
+        let none = String::new();
+        let answer = nas.send(HERE, "GET", "/api/session", &[mark], none).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN, "{mark:?}");
+        assert!(nas.create(HERE, &[mark]).await.cookie.is_none());
+    }
 
     assert!(!nas.root.join(OWNER_FILE).exists());
     let session = nas.look(HERE, "/api/session", "").await;
