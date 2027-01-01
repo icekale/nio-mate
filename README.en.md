@@ -316,9 +316,12 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ## Changelog
 
-### v2.14.0
+### v2.15.0
 
 - **A software update no longer adds a battery swap**: in the moment the new software is in, NIO reports the same state as during a swap, so every update used to add a "swap" without an order to the swap count and the timeline. Those are removed automatically after updating. Swaps with an order are not affected.
+
+### v2.14.0
+
 - **The Android app shows the last known status when it can't reach the server**: while it is still connecting, or when you are out and can't reach home, you first see each car's last battery level, range, lock state and when it was read, instead of a blank page or just an error.
 - **Pull down to refresh**: on a phone, pull down at the top of the home page to do the same as "Refresh status". It works in the browser too.
 - **The Android app tells you about new versions**: the home page and Settings → App updates say so, with a link to the download. This and the last known status need the new Android package; pull to refresh comes with the server.
