@@ -19,8 +19,8 @@ pub use poll::{
     vehicle_poll_info, vehicle_poll_reason, VehiclePollInfo,
 };
 pub use urls::{
-    firefly_car_list_url, firefly_vehicle_url, md5_hex, onvo_car_list_url, onvo_vehicle_url,
-    onvo_vehicle_warnings_url, sha256_hex, signed_firefly_get, signed_onvo_get, signed_public_get,
+    firefly_car_list_url, firefly_vehicle_url, login_app_id, md5_hex, onvo_car_list_url,
+    onvo_vehicle_url, sha256_hex, signed_firefly_get, signed_onvo_get, signed_public_get,
     signed_vehicle_get, station_batteries_url, swap_order_url, vehicle_url, vehicle_warnings_url,
     widget_url, APP_VERSION, FIREFLY_APP_ID, FIREFLY_APP_VERSION, FIREFLY_LOGIN_APP_ID,
     FIREFLY_SIGN_SECRET, FIREFLY_USER_AGENT, LOGIN_APP_ID, ONVO_APP_ID, ONVO_APP_VERSION,
