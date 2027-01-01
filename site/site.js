@@ -3,6 +3,12 @@ const skins = ['nio', 'onvo', 'firefly'];
 const root = document.documentElement;
 // 英文页在 en/ 里，共用这个文件和上一级的图片
 const english = root.lang === 'en', img = english ? '../img/' : 'img/';
+// 中文页：浏览器的语言里没有中文、时区也不在中国，就换成对应的英文页。点图标换回中文的人记在这台设备上，以后不再换；
+// 读不了记录的浏览器不换，否则回不到中文。搜索引擎用英文浏览器读网页，也不换，否则中文页会从搜索结果里消失
+if (!english) try {
+  const chinese = navigator.languages.some(lang => /^zh\b/i.test(lang)) || /^Asia\/(Shanghai|Urumqi)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  if (!chinese && localStorage.getItem('lang') !== 'zh-CN' && !/bot|crawl|spider/i.test(navigator.userAgent)) location.replace('en/' + location.pathname.split('/').pop() + location.search + location.hash);
+} catch {}
 function wear(skin, save) {
   if (!skins.includes(skin)) return;
   root.dataset.skin = skin;
@@ -119,8 +125,8 @@ addEventListener('DOMContentLoaded', () => {
   if (location.hash) choose(location.hash.slice(1), true);
   document.querySelectorAll('.tabs a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); history.replaceState(null, '', a.hash); choose(a.hash.slice(1)); }));
   follow([...document.querySelectorAll('.side .more a[href^="#"], .jump a')]);
-  // 换语言时停在同一处，反馈页带来的版本号也留着
-  document.querySelectorAll('.lang').forEach(link => link.addEventListener('click', () => { link.search = location.search; link.hash = location.hash; }));
+  // 换语言时停在同一处，反馈页带来的版本号也留着，并记住选了哪种
+  document.querySelectorAll('.lang').forEach(link => link.addEventListener('click', () => { link.search = location.search; link.hash = location.hash; try { localStorage.setItem('lang', link.hreflang); } catch {} }));
   // 点开一个问题时，地址栏换成这个问题的链接，方便发给别人
   document.querySelectorAll('details[id] > summary').forEach(line => line.addEventListener('click', () => { if (!line.parentElement.open) history.replaceState(null, '', '#' + line.parentElement.id); }));
   // 宣传片：点了封面才放进视频，打开页面时不下载，手机上放竖屏版；没有脚本时直接打开视频文件
