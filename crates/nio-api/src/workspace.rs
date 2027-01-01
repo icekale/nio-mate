@@ -419,8 +419,7 @@ impl StoreWorkspace {
             let scope = request.scope.unwrap_or_default();
             let folders = RefCell::new(Vec::new());
             let read = |owner: &str, id: &str, until: Option<i64>| {
-                let now = until.unwrap_or(now);
-                let folder = export::folder(&store, (owner, id), now, tongue)?;
+                let folder = export::folder(&store, (owner, id), now, until, tongue)?;
                 folders.borrow_mut().push(folder);
                 Ok(Value::Null)
             };

@@ -9,7 +9,7 @@ use nio_core::{round2, CostSource, EnergyKind, SessionSource, VehicleLogPosition
 use serde_json::Value;
 
 use crate::energy::{epoch_ms, js_string, order_vehicle, parse_order_cost, safe_order_location};
-use crate::fixed_costs::{CostKind, CostPer};
+use crate::fixed_costs::{BillKind, CostKind, CostPer};
 use crate::orders::order_no_text;
 use crate::statistics::EnergyBill;
 use crate::{DrivePositionSample, EnergyListQuery, Result, Store};
@@ -211,13 +211,17 @@ static MAINTENANCE_COLUMNS: [Column; 7] = [
     ("抵扣（元）", "账单里由权益和卡券抵掉的"),
     ("订单号", ""),
 ];
-static FIXED_COLUMNS: [Column; 6] = [
+static FIXED_COLUMNS: [Column; 7] = [
     ("类型", ""),
     ("名称", ""),
     ("金额（元）", ""),
     ("周期", "每月、每年，或一次"),
     ("从哪天起", ""),
     ("到哪天", "空的表示一直有"),
+    (
+        "来源",
+        "还没有账单的按上一期算；由省钱包扣款的，银行扣的钱可能不同",
+    ),
 ];
 static ORDER_COLUMNS: [Column; 6] = [
     ("下单时间", ""),
@@ -379,14 +383,17 @@ impl Store {
         Store::open_file(std::path::Path::new(&file))
     }
 
-    /// One of the [`TABLES`], up to `now`; `None` when there is none of that name.
+    /// One of the [`TABLES`], up to `now`; `None` when there is none of that name. `until` is the last
+    /// record of a car that has left the account.
     pub fn export_table(
         &self,
         profile: &str,
         vehicle: &str,
         name: &str,
         now: i64,
+        until: Option<i64>,
     ) -> Result<Option<Table>> {
+        let now = until.unwrap_or(now);
         Ok(Some(match name {
             TRIPS => self.trip_table(profile, vehicle)?,
             ENERGY => self.energy_table(profile, vehicle)?,
@@ -445,7 +452,7 @@ impl Store {
                 });
                 table(&MAINTENANCE_COLUMNS, rows)
             }
-            FIXED => self.fixed_table(profile, vehicle)?,
+            FIXED => self.fixed_table(profile, vehicle, until)?,
             ORDERS => self.order_table(profile, vehicle)?,
             SOFTWARE => {
                 let mut versions = self.list_software_updates(profile, vehicle, Some(u32::MAX))?;
@@ -681,10 +688,15 @@ impl Store {
         Ok(table(&STAY_COLUMNS, rows))
     }
 
-    fn fixed_table(&self, profile: &str, vehicle: &str) -> Result<Table> {
-        let mut costs = self.fixed_costs(profile, vehicle)?.costs;
+    fn fixed_table(&self, profile: &str, vehicle: &str, until: Option<i64>) -> Result<Table> {
+        let mut saved = self.fixed_costs(profile, vehicle)?;
+        if let Some(until) = until {
+            saved.end_at(until);
+        }
+        let mut costs = saved.costs;
         costs.sort_by(|a, b| a.from.cmp(&b.from));
         let rows = costs.into_iter().map(|cost| {
+            let only = (cost.per == CostPer::Once).then(|| cost.from.clone());
             [
                 Cell::Word(match cost.kind {
                     CostKind::Battery => "电池租金",
@@ -699,7 +711,13 @@ impl Store {
                     CostPer::Once => "一次",
                 }),
                 cost.from.into(),
-                cost.to.into(),
+                cost.to.or(only).into(),
+                Cell::Word(match cost.bill {
+                    None => "手动填写",
+                    Some(BillKind::Billed) => "账单",
+                    Some(BillKind::Wallet) => "账单，由省钱包扣款",
+                    Some(BillKind::Expected) => "还没有账单",
+                }),
             ]
         });
         Ok(table(&FIXED_COLUMNS, rows))

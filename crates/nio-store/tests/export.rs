@@ -1,4 +1,5 @@
-use nio_store::export::{Cell, Table, DAYS, MONTHS};
+use nio_store::battery_rent::{RentBill, RentBills};
+use nio_store::export::{Cell, Table, DAYS, FIXED, MONTHS};
 use nio_store::swap_readings::{DayUse, MonthCounts};
 use nio_store::Store;
 
@@ -41,7 +42,7 @@ fn what_is_not_known_is_empty_and_not_0() {
 
     let table = |name| {
         store
-            .export_table("p", "v", name, AT + 9 * DAY)
+            .export_table("p", "v", name, AT + 9 * DAY, None)
             .unwrap()
             .unwrap()
     };
@@ -67,5 +68,58 @@ fn what_is_not_known_is_empty_and_not_0() {
     assert_eq!(of_months("行程次数"), [empty.clone(), number(0.0)]);
     assert_eq!(of_months("充电花费（元）"), [0.0, 9.0].map(number));
     assert_eq!(of_months("换电花费（元）"), [0.0, 0.0].map(number));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_guessed_rent_is_told_from_a_bill_and_a_sold_car_costs_nothing_more() {
+    let dir = std::env::temp_dir().join(format!("nio-export-rent-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
+    let order = serde_json::json!({"orderType": "nsom_so_maintenance", "orderNo": "1", "vehicleId": "v",
+        "vinCode": "VIN", "createTime": 1_760_000_000});
+    store.record_orders_to_db("p", &[order], 1).unwrap();
+    let bill = RentBill {
+        vin: "VIN".into(),
+        from: "2026-01-02".into(),
+        to: "2026-02-01".into(),
+        amount: 728.0,
+        wallet: false,
+    };
+    let bills = RentBills {
+        checked_at: AT - 3 * DAY,
+        bills: [("1".into(), Some(bill))].into(),
+        ..Default::default()
+    };
+    store.save_rent_bills("p", "nio", &bills, AT).unwrap();
+    let entered = serde_json::json!({"costs": [
+        {"kind": "insurance", "amount": 6000, "per": "year", "from": "2025-06-01"},
+        {"kind": "other", "name": "贴膜", "amount": 3000, "per": "once", "from": "2025-07-01"},
+    ]});
+    let entered = serde_json::from_value(entered).unwrap();
+    store.save_fixed_costs("p", "v", entered, 1).unwrap();
+    let table = |until| {
+        let table = store.export_table("p", "v", FIXED, AT + 9 * DAY, until);
+        table.unwrap().unwrap()
+    };
+    let text = |text: &str| Cell::Text(text.into());
+    let now = table(None);
+    assert_eq!(
+        column(&now, "到哪天"),
+        [
+            Cell::Empty,
+            text("2025-07-01"),
+            text("2026-02-01"),
+            text("2026-03-01")
+        ]
+    );
+    assert_eq!(
+        column(&now, "来源"),
+        ["手动填写", "手动填写", "账单", "还没有账单"].map(Cell::Word)
+    );
+    // Its last record is from before the period without a bill.
+    let sold = table(Some(AT - 40 * DAY));
+    let last = [text("2026-01-21"), text("2025-07-01"), text("2026-02-01")];
+    assert_eq!(column(&sold, "到哪天"), last);
     std::fs::remove_dir_all(dir).unwrap();
 }

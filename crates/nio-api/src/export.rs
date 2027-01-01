@@ -53,11 +53,12 @@ pub fn folder(
     store: &Store,
     (profile, vehicle): (&str, &str),
     now: i64,
+    until: Option<i64>,
     tongue: Tongue,
 ) -> nio_store::Result<Folder> {
     let mut files = Vec::new();
     for kind in &TABLES {
-        let table = store.export_table(profile, vehicle, kind.name, now)?;
+        let table = store.export_table(profile, vehicle, kind.name, now, until)?;
         if let Some(table) = table.filter(|table| !table.rows.is_empty()) {
             let name = format!("{}.csv", tongue.say(kind.name));
             files.push(pack(name, &csv(&table, tongue)));
