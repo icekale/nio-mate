@@ -42,7 +42,7 @@
 
 放在 GitHub Pages，域名是 `niomate.net`，前面用 EdgeOne 加速。合并到 `main` 不会自动更新，要在 Actions 里手动运行「发布主页」。
 
-- 发布时 `scripts/stamp-site.mjs` 会给 `site.css`、`site.js`、`desk.css`、`desk.js` 和标题字体的地址加上版本号，免得刚发布时旧页面配上缓存里的新样式。仓库里的页面不带版本号。
+- 发布时 `scripts/stamp-site.mjs` 会把 `site.css`、`site.js`、`desk.css`、`desk.js` 和标题字体换成带内容版本的文件名，并放上最近几版。页面会缓存十分钟，刚发布时有人拿到的还是旧页面，它要的旧样式必须还在，否则导航会错位。仓库里的页面不带版本。新增共用文件时，要加进脚本的 `shared`。
 - 域名在仓库的 Settings → Pages 里设置，不需要 `CNAME` 文件。
 - EdgeOne 的源站填 `icekale.github.io`，回源协议用 HTTPS，回源 HOST 头用加速域名。HOST 用源站域名会返回 404。
 - 域名解析指向 EdgeOne，GitHub 申请不到证书，访客看到的证书由 EdgeOne 提供，所以 Pages 的 Enforce HTTPS 保持关闭。
