@@ -7,6 +7,7 @@ import {
   extractServerMessage,
   linkCardForRoute,
   navigateTarget,
+  newerApp,
   noteBlocks,
   renderDetailsPage,
   renderLegacyFallback,
@@ -670,6 +671,16 @@ test("在安卓应用里保存大文件：分段交给应用，拼起来与原�
   assert.deepEqual(calls, [["备份.json", "application/json"], 5]);
   assert.ok(parts.length > 1 && Buffer.concat(parts).equals(bytes));
   assert.equal(saveInApp("备份.json", new Blob()), null);
+});
+
+test("安卓应用比服务器或最新发布旧才提示，不会回答版本号的也算旧，浏览器里不提示", () => {
+  const app = (version: string) => ({ version: () => version });
+  assert.equal(newerApp("2.13.0", undefined, app("2.9.1")), "2.13.0");
+  assert.equal(newerApp("2.13.0", "2.14.0", app("2.13.0")), "2.14.0");
+  assert.equal(newerApp("2.13.0", undefined, app("2.13.0")), "");
+  assert.equal(newerApp("2.9.1", undefined, app("2.13.0")), "");
+  assert.equal(newerApp("2.13.0", undefined, {}), "2.13.0");
+  assert.equal(newerApp("2.13.0", "2.14.0"), "");
 });
 
 test("行程按地点、里程、车速和电耗筛选，没有耗电记录的不算符合电耗条件", () => {

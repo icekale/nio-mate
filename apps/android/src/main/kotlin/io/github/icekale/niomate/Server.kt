@@ -54,9 +54,12 @@ class Refused(id: Int, vararg values: Any) : Exception() {
     val words = Words(id, *values)
 }
 
+/** 中文输入法打出的全角句号和冒号也认。 */
+private fun typed(input: String) = input.trim().replace('。', '.').replace('：', ':')
+
 /** 只留协议、主机和端口；没写协议时按 http。 */
 fun originOf(input: String): String? {
-    val text = input.trim()
+    val text = typed(input)
     val uri = runCatching { URI(if ("://" in text) text else "http://$text") }.getOrNull() ?: return null
     val scheme = uri.scheme.lowercase()
     if (scheme != "http" && scheme != "https" || uri.host == null || uri.userInfo != null) return null
@@ -115,7 +118,7 @@ fun isMate(health: HttpURLConnection): Boolean {
 
 /** 填的外网地址。以后会把访问凭据发给它，所以先确认它就是这台服务器。 */
 fun outsideOf(input: String, server: Server): String {
-    val text = input.trim()
+    val text = typed(input)
     val url = originOf(if ("://" in text) text else "https://$text")?.takeIf { it.startsWith("https:") }
         ?: throw Refused(R.string.outside_https)
     try {

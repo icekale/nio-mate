@@ -6,6 +6,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslError
@@ -13,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.view.Gravity
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -25,6 +27,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.GridLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.window.OnBackInvokedDispatcher
 import org.json.JSONObject
@@ -60,6 +64,8 @@ private const val OLDEST_WEBVIEW = 93
 /** 多久没有回应就不再等。经应用里的代理时要试几条路，它自己会先给出结果 */
 private const val WAIT = 15_000L
 private const val WAIT_AWAY = 35_000L
+/** 上次的车况一张卡片至少要多宽（dp，标准字体时） */
+private const val CARD_WIDTH = 170
 /** 网页进程上次被结束的时间 */
 private var goneAt = 0L
 
@@ -67,8 +73,8 @@ private var goneAt = 0L
 class MainActivity : Activity() {
     private lateinit var server: Server
     private lateinit var web: WebView
-    private lateinit var problem: View
-    private lateinit var waiting: View
+    /** 盖在网页上面：正在连接，或连不上的原因 */
+    private lateinit var cover: View
     /** 正在看的页面，应用被系统回收后还回到这里 */
     private lateinit var page: String
     /** 已经显示过网页，可以重新载入 */
@@ -77,7 +83,7 @@ class MainActivity : Activity() {
     /** 服务器回答了 5xx。系统先报告这个，再报告页面开始载入。 */
     private var refused = false
     private var chosen: ValueCallback<Array<Uri>>? = null
-    private val slow = Runnable { waiting.visibility = View.VISIBLE }
+    private val slow = Runnable { showCover(getString(R.string.connecting)) }
     private val late = Runnable {
         fail(getString(R.string.no_answer))
         web.stopLoading()
@@ -94,8 +100,7 @@ class MainActivity : Activity() {
         page = state?.getString(PAGE)?.takeIf { originOf(it) == server.url } ?: (server.url + "/")
         setContentView(R.layout.main)
         fitBars(findViewById(R.id.bar), findViewById(R.id.content))
-        problem = findViewById(R.id.problem)
-        waiting = findViewById(R.id.waiting)
+        cover = findViewById(R.id.cover)
         findViewById<View>(R.id.retry).setOnClickListener { load() }
         findViewById<View>(R.id.away).setOnClickListener { startActivity(Intent(this, TailnetActivity::class.java)) }
         findViewById<View>(R.id.change).setOnClickListener { changeServer() }
@@ -118,10 +123,44 @@ class MainActivity : Activity() {
         Refresh.schedule(this)
         val version = chromeIn(web.settings.userAgentString)
         if (version == null || version >= OLDEST_WEBVIEW) return load()
-        findViewById<TextView>(R.id.title).setText(R.string.old_webview_title)
-        findViewById<TextView>(R.id.reason).text = getString(R.string.old_webview, version)
+        showCover(getString(R.string.old_webview_title), getString(R.string.old_webview, version))
         findViewById<View>(R.id.retry).visibility = View.GONE
-        problem.visibility = View.VISIBLE
+    }
+
+    override fun onConfigurationChanged(now: Configuration) {
+        super.onConfigurationChanged(now)
+        if (::cover.isInitialized && cover.visibility == View.VISIBLE) showCars()
+    }
+
+    /** 没有 reason 是还在连接。两种时候都带上次的车况，位置不变。 */
+    private fun showCover(title: String, reason: String? = null) {
+        findViewById<TextView>(R.id.title).text = title
+        findViewById<TextView>(R.id.reason).text = reason
+        for (id in listOf(R.id.reason, R.id.actions)) findViewById<View>(id).visibility = if (reason == null) View.GONE else View.VISIBLE
+        showCars()
+        cover.visibility = View.VISIBLE
+    }
+
+    private fun showCars() {
+        // 这一页只有浅色，卡片不跟随系统的深色模式
+        val day = Configuration(resources.configuration)
+        day.uiMode = day.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv() or Configuration.UI_MODE_NIGHT_NO
+        val grid = findViewById<GridLayout>(R.id.cars)
+        grid.removeAllViews()
+        val cards = CarWidget.cards(createConfigurationContext(day), grid)
+        grid.columnCount = (day.screenWidthDp / day.fontScale / CARD_WIDTH).toInt().coerceIn(1, maxOf(1, cards.size))
+        // 有卡片时从上往下排，下面的文字变了，卡片也不动
+        (grid.parent as LinearLayout).gravity = if (cards.isEmpty()) Gravity.CENTER else Gravity.CENTER_HORIZONTAL
+        val gap = resources.getDimensionPixelSize(R.dimen.card_gap)
+        for (card in cards) {
+            val place = GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f))
+            place.width = 0
+            place.height = resources.getDimensionPixelSize(R.dimen.card_height)
+            place.setMargins(gap, gap, gap, gap)
+            card.backgroundTintList = getColorStateList(R.color.card)
+            grid.addView(card, place)
+        }
+        findViewById<View>(R.id.last).visibility = if (cards.isEmpty()) View.GONE else View.VISIBLE
     }
 
     /** 询问可能被别的窗口盖住（例如系统问要不要保存密码），没有回答的下次再问。 */
@@ -150,7 +189,6 @@ class MainActivity : Activity() {
     private fun arrived() {
         web.removeCallbacks(slow)
         web.removeCallbacks(late)
-        waiting.visibility = View.GONE
     }
 
     /** 在网页里改了密码、换了车，只记在 Cookie 里；后台任务和下次打开都要用。 */
@@ -223,8 +261,10 @@ class MainActivity : Activity() {
     private fun fail(reason: String) {
         failed = true
         arrived()
-        findViewById<TextView>(R.id.reason).text = getString(if (Tailnet.enabled(this)) R.string.unreachable_away else R.string.unreachable, server.url, reason)
-        problem.visibility = View.VISIBLE
+        showCover(
+            getString(R.string.unreachable_title),
+            getString(if (Tailnet.enabled(this)) R.string.unreachable_away else R.string.unreachable, server.url, reason),
+        )
     }
 
     private inner class Pages : WebViewClient() {
@@ -242,7 +282,7 @@ class MainActivity : Activity() {
         override fun onPageCommitVisible(view: WebView, url: String) {
             shown = true
             arrived()
-            if (!failed) problem.visibility = View.GONE
+            if (!failed) cover.visibility = View.GONE
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, reload: Boolean) {
@@ -254,7 +294,7 @@ class MainActivity : Activity() {
             arrived()
             if (failed) return
             shown = true
-            problem.visibility = View.GONE
+            cover.visibility = View.GONE
             selectCar()
             keep()
         }
@@ -325,7 +365,7 @@ class MainActivity : Activity() {
         chosen = null
     }
 
-    /** 网页里的 window.nioApp。安全验证的第三方内嵌页也能调用，这里不能返回任何数据。 */
+    /** 网页里的 window.nioApp。安全验证的第三方内嵌页也能调用，除了版本号不返回任何数据。 */
     private inner class Bridge {
         private val saves = Saves(this@MainActivity)
 
@@ -343,6 +383,10 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun changeServer() = runOnUiThread { this@MainActivity.changeServer() }
+
+        /** 网页用它提示有没有新的安装包 */
+        @JavascriptInterface
+        fun version(): String = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
 
         /** 状态栏跟随皮肤的颜色 */
         @JavascriptInterface

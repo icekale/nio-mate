@@ -14,6 +14,7 @@
     <string name="connect">连接</string>
     <string name="connecting">正在连接…</string>
     <string name="guide">还没有服务器？查看部署说明</string>
+    <string name="last_reading">上次的车况</string>
     <string name="unreachable_title">连不上服务器</string>
     <string name="unreachable">请确认手机能访问 %1$s。在外面使用需要先设置外网访问。\n\n%2$s</string>
     <string name="unreachable_away">%1$s\n\n%2$s</string>

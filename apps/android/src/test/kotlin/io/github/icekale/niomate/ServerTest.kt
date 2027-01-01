@@ -10,6 +10,7 @@ class ServerTest {
         assertEquals("http://192.168.1.10:17861", originOf(" 192.168.1.10:17861 "))
         assertEquals("http://nas:17861", originOf("http://nas:17861/#statistics"))
         assertEquals("https://nio.example.com", originOf("https://NIO.example.com:443/"))
+        assertEquals("http://192.168.1.10:17861", originOf("192。168。1。10：17861"))
         for (wrong in listOf("", "file:///sdcard", "http://user@nas", "不是地址 1")) assertNull(wrong, originOf(wrong))
     }
 }

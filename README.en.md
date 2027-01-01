@@ -318,6 +318,9 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ### Unreleased
 
+- **The Android app shows the last known status when it can't reach the server**: while it is still connecting, or when you are out and can't reach home, you first see each car's last battery level, range, lock state and when it was read, instead of a blank page or just an error.
+- **Pull down to refresh**: on a phone, pull down at the top of the home page to do the same as "Refresh status". It works in the browser too.
+- **The Android app tells you about new versions**: the home page and Settings → App updates say so, with a link to the download.
 - **Switching cars on a phone works like the NIO app**: the top shows the name of the current car. Tap it to open "Choose a car" from the bottom, with a card for each car showing its picture and battery level, and tap a card to switch. This works on every page, and you stay on the page you were on. On a computer the cars are still listed at the top.
 - **Open the user guide from the app**: the footer of the web version and Settings in the Mac app now have "User guide", which opens the [feature guide](https://niomate.net/en/guide.html) on the website. "See how to set one up" on the connection page of the Android app now opens the [installation guide](https://niomate.net/en/install.html#nas) on the website instead of GitHub.
 
