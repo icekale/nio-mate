@@ -24,7 +24,8 @@ if (moved) location.replace(moved);
 /* 首屏左边文字，右边一块 Mac 桌面；下面是宣传片、可以拖动的行程、花费账单、提醒、隐私和安装。各项内容在 features、cars、updates 等页 */
 /* 首屏 */
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 56px; align-items: center; padding-block: 28px 84px; }
-.hero h1 { font-size: clamp(2rem, 3.6vw, 2.85rem); line-height: 1.28; letter-spacing: .01em; }
+/* 标题每行十个字，窄的手机上缩小一点才放得下，不折成三行 */
+.hero h1 { font-size: clamp(min(2rem, 8.6vw), 3.6vw, 2.85rem); line-height: 1.28; letter-spacing: .01em; }
 .hero h1 span { display: block; }
 .hero .intro { max-width: 30em; margin-top: 20px; color: var(--hero-muted); font-size: 17px; }
 .hero .intro a { color: inherit; }
@@ -148,7 +149,7 @@ if (moved) location.replace(moved);
           <div class="banner shut" id="banner"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg><p role="status"></p></div>
         </div>
         <div class="desk-foot">
-          <div class="pick" role="group" aria-label="选择配色"><button type="button" data-pick="nio" aria-pressed="true">蔚来</button><button type="button" data-pick="onvo" aria-pressed="false">乐道</button><button type="button" data-pick="firefly" aria-pressed="false">萤火虫</button></div>
+          <div class="pick" role="group" aria-label="我开的是"><span>我开的是</span><button type="button" data-pick="nio" aria-pressed="true">蔚来</button><button type="button" data-pick="onvo" aria-pressed="false">乐道</button><button type="button" data-pick="firefly" aria-pressed="false">萤火虫</button></div>
           <div class="pick ways" id="ways" role="group" aria-label="换一种车况" hidden><span>车况</span><button type="button" data-way="parked" aria-pressed="true">停好了</button><button type="button" data-way="charging" aria-pressed="false">充电中</button><button type="button" data-way="low" aria-pressed="false">电量低</button><button type="button" data-way="unlocked" aria-pressed="false">没锁车</button></div>
           <p>演示数据，桌面为示意。面板、小组件和菜单栏图标都可以点</p>
         </div>
