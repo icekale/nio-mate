@@ -181,6 +181,7 @@ export function SwapHistory({ data }: Props) {
             {...chrome}
           >
             <RowItem label={t`换电花费`} value={fmtMoney(summary.swapSpent)} />
+            {summary.swapSaved > 0 && <RowItem label={t`换电省下`} value={fmtMoney(summary.swapSaved)} />}
             <RowItem label={t`换电均价`} value={fmtMoney(summary.swapAvgSpent)} />
             <RowItem label={t`换电取消`} value={t`${summary.swapCancelled} 笔`} />
             {summary.upgradeCount > 0 && (

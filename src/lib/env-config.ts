@@ -32,6 +32,8 @@ export type VehicleEnv = {
   /** 乐道账号的每日刮卡和领奖 */
   NIO_ONVO_DAILY_AUTO: string;
   NIO_ONVO_AUTO_CLAIM: string;
+  /** 萤火虫账号的每日签到 */
+  NIO_FIREFLY_CHECKIN_AUTO: string;
   NIO_CHECKIN_API_URL: string;
   NIO_CHECKIN_ACCESS_TOKEN: string;
   NIO_VEHICLE_STATUS_URL: string;

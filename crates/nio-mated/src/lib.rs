@@ -13,6 +13,7 @@ pub mod client;
 pub mod device_profile;
 pub mod fetch;
 pub mod fetch_log;
+mod firefly_welfare;
 mod free_swaps;
 mod fuel_prices;
 pub mod login;
@@ -173,6 +174,9 @@ pub fn build_daemon_state(config: &DaemonConfig) -> Result<Arc<AppState>, String
     }
     if let Err(err) = store.keep_low_voltage_readings() {
         eprintln!("[nio-mated] 低压电瓶读数补录失败: {err}");
+    }
+    if let Err(err) = store.keep_discharge_readings() {
+        eprintln!("[nio-mated] 对外放电读数补录失败: {err}");
     }
     // Also before the first check of the login, so that a car sold today keeps its name.
     for account in session.accounts() {

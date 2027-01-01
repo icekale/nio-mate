@@ -143,6 +143,7 @@ export function Statistics({ vehicles, began, reload, onDrives }: {
     { label: t`行驶电耗`, value: measured >= 1 && total.driveEnergyKwh > 0 ? `${number(total.driveEnergyKwh / measured * 100, 1)} kWh` : "—",
       note: earlier && measured >= 1 ? t`每百公里，按有耗电记录的 ${km(measured)} 算` : t`每百公里，按电量变化估算` },
     { label: t`换电`, value: times(total.swapCount), change: change?.swaps, note: total.swapCount ? t`平均每次 ${money(total.swapCost / total.swapCount)}` : t`暂无记录` },
+    ...(total.swapSaved ? [{ label: t`换电省下`, value: money(total.swapSaved), note: t`权益、优惠券和补贴抵掉的` }] : []),
     estimated ? { label: t`充电`, value: `${number(total.chargeEnergyKwh)} kWh`, note: recorded ? t`记录到 ${times(recorded)}，其余按行程的电量推算` : t`按行程的电量推算，不算次数` }
       : { label: t`充电`, value: times(total.chargeCount), note: total.chargeCount ? t`约 ${number(total.chargeEnergyKwh, 1)} kWh` : t`暂无记录` },
     ...(total.parkingCost > 0 ? [{ label: t`停车费`, value: money(total.parkingCost), note: t`按围栏的停车规则估算` }] : []),

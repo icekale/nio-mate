@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { localFetch, lookAtCompanion, showCar } from "./local-api";
+import { localFetch, lookAtCompanion, showCar, fetchBrand } from "./local-api";
 import { fetchVehicleData } from "./storage";
 import { photoUrl, uploadVehiclePhoto } from "./vehicle-photos";
 
@@ -38,4 +38,13 @@ test("照片传到一半时换了车，另一辆车的页面不会显示这组�
   assert.deepEqual(told, [photos]);
   showCar("");
   delete scope.window;
+});
+
+test("海报和页面按正在看的那辆车写品牌，不按当前登录的账号", async () => {
+  const before = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ session: { brand: "nio", vehicles: [{ key: "a", brand: "nio" }], companions: [{ key: "b", brand: "firefly" }, { key: "c" }] } });
+  try {
+    const seen = async (key: string) => { showCar(key); return fetchBrand(); };
+    assert.deepEqual([await seen("a"), await seen("b"), await seen("c"), await seen("")], ["nio", "firefly", "nio", "nio"]);
+  } finally { showCar(""); globalThis.fetch = before; }
 });

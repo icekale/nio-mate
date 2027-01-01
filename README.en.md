@@ -42,7 +42,7 @@ NIO Mate signs in to your own NIO, ONVO or Firefly account, reads the vehicle st
 - **Places**: all routes, cities visited, regular places, battery drain while parked and parking spot notes. Geofences can have electricity prices, parking fees and alerts for arriving and leaving.
 - **Charging and swaps**: battery level before and after each swap and the price per kWh, how many free swaps were used, how many are left and how much they saved, a swap map, how many batteries a swap station has right now, charging curves and the expected time to full, as well as service orders and maintenance costs. Earlier charging is estimated from the battery levels of your trips, and its cost can be estimated if it took place in a geofence with an electricity price.
 - **Battery**: how the energy the battery holds when full changes by month and distance, how much it loses per day while parked, real range and how it differs between seasons, energy use at different speeds, and charging habits. For cars that have swapped batteries, distance and energy use are calculated for each battery separately.
-- **Statistics**: distance, energy use and costs for the last 7 days, the last 30 days or by year, plus how far you typically drive in one trip and what that makes per year. Battery rent is read from NIO bills automatically and counted as a cost together with insurance, and the petrol money saved compared with a petrol car is calculated too. There are also driving habits, assisted driving, trends, a driving calendar, comparisons with the same period, a year in review, achievements and posters.
+- **Statistics**: distance, energy use and costs for the last 12 months, the last 30 days, the last 7 days or by year, compared with a year earlier. Click a bar to see each day of that month. Also how far you typically drive in one trip and what that makes per year. Battery rent is read from NIO bills automatically and counted as a cost together with insurance, and the petrol money saved compared with a petrol car is calculated too. There are also driving habits, assisted driving, trends, a driving calendar, comparisons with the same period, a year in review, achievements and posters.
 - **Notifications**: low battery, car not locked, charging finished, abnormal tyre pressure, vehicle warnings, arriving at or leaving a geofence, parked for too long, low 12 V battery, insurance about to expire and more. Each type can be turned off on its own, and you can set quiet hours.
 - **Rewards**: check-in calendar, daily points check-in, task progress, and stock alerts for swap vouchers and driving service vouchers. Making up missed check-ins, collecting rewards and opening mystery boxes automatically are off by default.
 - **Integrations**: connect to Home Assistant over MQTT, where entities for battery level, doors and windows, charging, position and more appear automatically. Notifications and the monthly driving report can also be pushed to Telegram, Feishu, WeCom, DingTalk or your own webhook.
@@ -71,10 +71,10 @@ To line it up with system widgets such as Weather and Calendar, use the system w
 
 ### Web version
 
-The Docker version is viewed in a browser. The "Statistics" page shows charging and swaps, distance, energy use and costs together, with battery rent taken from NIO bills:
+The Docker version is viewed in a browser. The "Statistics" page shows charging and swaps, distance, energy use and costs together, starting with the last 12 months compared with a year earlier:
 
 <p align="center">
-  <img src="docs/images/en/web-stats.webp" alt="Statistics: number of charges and swaps, costs, distance, driving energy use and overall energy use, plus the cost review and fixed costs">
+  <img src="docs/images/en/web-stats.webp" alt="Statistics: distance, costs, energy use and swaps of the last 12 months compared with a year earlier, with the distance and energy cost of each month">
 </p>
 
 "Battery & range" uses earlier trips to estimate how much energy the battery holds when full in each month, and how much it loses per day while parked:
@@ -318,10 +318,27 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ### Unreleased
 
+- **A new layout for Statistics**: it opens with the last 12 months, one bar per month, with the same month last year next to it. Distance, energy cost, energy use and swaps say how they compare with a year earlier, unless the records of that time are incomplete. Click a bar to see that month on the whole page, step to the months around it, or open its trips. Charts come first, the form for fixed costs is under "View and edit", and energy costs and fixed costs have a chart each. Your choice of dates stays when you come back from another page.
+- **The calendar shows which days you drove more**: it always covers the 12 months up to today, so it is no longer empty in January. Colours are based on how your days compare with each other. Before, one long trip left every other day in the palest colour. On phones the latest months are shown first.
+- **Trends keep energy use, battery level, temperature and tyre pressure**: the charts of distance, charges and swaps, and energy cost were the same as under Statistics and are now only there. The data table still has the numbers of every month.
 - **Checked against NIO**: a new card under Statistics compares distance, swaps and charged energy of every finished month with NIO's monthly report, and swap costs with the orders. Months that differ show by how much and why, and every month can be opened. It only compares and never changes your figures.
 - **Public charging counts with what was paid**: charging paid in the NIO app now counts with the amount and place of its order. Before, only swap orders did, and charging needed a geofence price or your own entry. Charges the car shows no record of are listed as well.
+- **How much swaps saved you**: "Totals" now has "Saved on swaps", the amount covered by benefits, vouchers and subsidies. It follows the chosen period and adds up all cars when you choose them. "Swap statistics" under "Service orders" shows it too. It is left out when nothing was covered.
+- **Firefly daily check-in**: once you are signed in to a Firefly account, "Automatic tasks" shows whether you have checked in today, and how many days in a row and in total. Turn on the switch there to check in automatically after 9 am every day; it is off by default. If it fails you are notified and it is tried again a few hours later. Missed days are not made up. Confirmed with a real Firefly account; it also works before your car is delivered.
 
-**Firefly** (none of this has been confirmed with a real Firefly account or car yet; when something cannot be read, the car's status is not affected. Please tell us how it goes in [Issues](https://github.com/icekale/nio-mate/issues))
+**Share posters** ("Statistics → Achievements & posters", for NIO, ONVO and Firefly)
+
+- **Light trails**: every road you drove in a year, or in all years, laid over each other in one night picture. The more often a road was driven, the brighter it is. There are three colours (Firefly, Aurora and Sunset), and it can show only your home city. The picture has no map and no place names, and leaves out the last few hundred metres around the start, the end and the places you visit often. People who know the local roads may still recognize the area by its shape, so take a look before you share it.
+- **My car's MBTI**: four letters worked out from your trips, with the reason for each one: how far you go, how often you go somewhere new, how smoothly you drive and how regular your departures are. It is just for fun. The dividing lines are this app's own and have not been compared with other owners.
+- **Two new styles**: Night glow and Warm orange. The poster starts with the one that matches the page's skin. The pictures of a single trip or charge have them too.
+
+**Camping log** (a new page under "Trips", for NIO, ONVO and Firefly)
+
+- **Every time you camp or power devices is recorded**: after you turn on camping mode in the car, or power devices with a discharge adapter, the time, the place, the nights, the temperature outside, the energy used and the power given to devices are kept without you entering anything. Each record can be shared as an image, which shows the place only if you tick it.
+- **How long the rest of the battery will last**: while you camp, the hours until 20% and 10% are worked out from how fast this stay uses energy, or from the average of earlier trips when it has only just begun.
+- Whether camping mode is on has been kept since v2.1.0, so earlier camping shows up after the update. Power given to devices can only be added for the days whose raw readings are still there. None of this has been confirmed with real camping or a real discharge yet. If a number looks wrong, please tell us in [Issues](https://github.com/icekale/nio-mate/issues).
+
+**Firefly cars** (none of this has been confirmed with a real Firefly owner's account or car yet; when something cannot be read, the car's status is not affected. Please tell us how it goes in [Issues](https://github.com/icekale/nio-mate/issues))
 
 - **Official trips**: battery level at the start and end, energy use and routes are read from the trip page of the Firefly app, including earlier trips, instead of only being worked out on your device from the car's status.
 - **Swap and service orders**: read from the address of the Firefly app's order page first, and from the previous address if that fails. What you paid for each swap, what was deducted and the energy added come from the order details.
@@ -333,6 +350,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 - **The first day with trips no longer counts too few kilometres**: if NIO only kept the trips of the second half of that day, the distance of the first half now counts for the day and the month as well.
 - **A software update no longer adds a battery swap**: in the moment the new software is in, NIO reports the same state as during a swap, so every update used to add a "swap" without an order to the swap count and the timeline. Those are removed automatically after updating. Swaps with an order are not affected.
+- **Posters name the right brand**: posters for ONVO and Firefly used to say "NIO owner" too.
 - **ONVO accounts could not see the batteries a swap station has now**: the address used before does not exist; the same address as for NIO is used now. Not yet confirmed with a real ONVO account.
 
 ### v2.14.0

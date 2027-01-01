@@ -1,11 +1,13 @@
 import { fromServer, locale, t } from "../../apps/web/i18n.js";
 import { may } from "../../apps/web/access.js";
+import type { Brand } from "../../apps/web/nav.js";
 import { useCallback, useEffect, useState } from "react";
 import { fetchRuntimeLog, type FetchLogSnapshot, type FetchLogSlot } from "../lib/fetch-log";
 import { fetchAnalyticsSummary, type AnalyticsSummary } from "../lib/checkin-history";
 import { fetchWelfareSnapshot, refreshWelfareSnapshot, type WelfareSnapshot } from "../lib/welfare";
 import { fmtTime } from "../lib/vehicle";
 import { otherBoxes, rewardRows, type RewardRow } from "../lib/reward-rows";
+import { AccountSwitches } from "./AccountSwitches";
 import { OnvoDaily } from "./OnvoDaily";
 import { RewardList, type RewardItem } from "./RewardList";
 import type { WelfareMedal } from "../lib/welfare";
@@ -29,11 +31,9 @@ const TASKS: TaskDef[] = [
   { slot: "welfare", title: t`福利任务` },
   { slot: "stock_watch", title: t`库存提醒` },
 ];
-/** 乐道的签到就是每日刮卡，没有库存提醒 */
-const ONVO_TASKS: TaskDef[] = [
-  ...TASKS.slice(0, 2),
-  { slot: "welfare", title: t`乐道福利` },
-];
+/** 乐道的签到就是每日刮卡，萤火虫只有签到；两家都没有库存提醒 */
+const tasksOf = (brand: Brand): TaskDef[] => brand === "nio" ? TASKS
+  : [...TASKS.slice(0, 2), { slot: "welfare", title: brand === "onvo" ? t`乐道福利` : t`萤火虫签到` }];
 
 const SHOWN_TASKS = 8;
 
@@ -44,7 +44,8 @@ function rowItem(row: RewardRow, ready = false): RewardItem {
   ] };
 }
 
-export function TaskPanel({ onvo = false, onOpenLog, onOpenSwitches }: { onvo?: boolean; onOpenLog?: () => void; onOpenSwitches?: () => void }) {
+export function TaskPanel({ brand = "nio", onOpenLog, onOpenSwitches }: { brand?: Brand; onOpenLog?: () => void; onOpenSwitches?: () => void }) {
+  const nio = brand === "nio", onvo = brand === "onvo", firefly = brand === "firefly";
   const [snapshot, setSnapshot] = useState<FetchLogSnapshot | null>(null);
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -96,7 +97,7 @@ export function TaskPanel({ onvo = false, onOpenLog, onOpenSwitches }: { onvo?: 
   const medal = nearestMedal(welfare?.center?.medals ?? []);
   const { ready, open } = welfare ? rewardRows(welfare) : { ready: [], open: [] };
   const shown = showAll ? open : open.slice(0, SHOWN_TASKS);
-  const prizes: RewardItem[] = welfare && !onvo ? [
+  const prizes: RewardItem[] = welfare && nio ? [
     ...otherBoxes(welfare).map(box => ({ key: `box-${box.planId}`, title: fromServer(box.reward || box.title),
       notes: [fromServer(box.title), box.recordStatus === 1 ? t`已发放` : t`待领取`] })),
     ...welfare.auto.openedBoxes.slice(-5).reverse().map((box, index) => ({ key: `opened-${box.planId}-${box.at}-${index}`, title: fromServer(box.prize),
@@ -105,12 +106,12 @@ export function TaskPanel({ onvo = false, onOpenLog, onOpenSwitches }: { onvo?: 
   return <div className="task-panel">
     {error && <p className="problem" role="alert">{error}</p>}
     {onvo && <OnvoDaily welfare={welfare} />}
-    <section className="reward-card" aria-label={t`福利中心`}>
+    <section className="reward-card" aria-label={firefly ? t`每日签到` : t`福利中心`}>
       <header className="reward-head">
         <div>
-          <h2>{t`福利中心`}{checkin && <span className={`reward-badge${checkin.checkedIn ? " done" : ""}`}>{checkin.checkedIn ? t`今日已签到` : t`今日未签到`}</span>}</h2>
+          <h2>{firefly ? t`每日签到` : t`福利中心`}{checkin && <span className={`reward-badge${checkin.checkedIn ? " done" : ""}`}>{checkin.checkedIn ? t`今日已签到` : t`今日未签到`}</span>}</h2>
           <p className="muted">
-            {welfare?.at ? t`最近检查 ${fmtTime(welfare.at)}` : onvo ? t`登录后自动读取` : t`登录后自动检查签到、积分任务与可领奖励`}
+            {welfare?.at ? t`最近检查 ${fmtTime(welfare.at)}` : !nio ? t`登录后自动读取` : t`登录后自动检查签到、积分任务与可领奖励`}
             {onvo && t`。领取任务和做任务请在乐道 APP 里操作`}
           </p>
         </div>
@@ -127,11 +128,12 @@ export function TaskPanel({ onvo = false, onOpenLog, onOpenSwitches }: { onvo?: 
         {checkin && <div><dt>{t`累计签到`}</dt><dd>{t`${checkin.accumulateDays} 天`}</dd></div>}
         {exchangeCard && <div><dt>{t`兑换卡`}</dt><dd>{t`${exchangeCard.total} 张‖兑换卡`}</dd><dd className="muted">{t`普通 ${exchangeCard.normal} · 特殊 ${exchangeCard.special}`}</dd></div>}
       </dl>}
+      {firefly && <AccountSwitches switches={[["NIO_FIREFLY_CHECKIN_AUTO", t`每天自动签到（9 点以后，已过 9 点打开会马上签）`]]} />}
       {ready.length > 0 && <div className="reward-block ready">
         <h3>{t`可领取`}<span>{ready.length}</span></h3>
         <RewardList items={ready.map(row => rowItem(row, true))} />
       </div>}
-      {welfare && <div className="reward-block">
+      {welfare && !firefly && <div className="reward-block">
         <h3>{t`未完成的任务`}{open.length > 0 && <span>{open.length}</span>}</h3>
         {open.length ? <RewardList items={shown.map(row => rowItem(row))} /> : <p className="muted">{t`现在没有。`}</p>}
         {open.length > SHOWN_TASKS && <button type="button" className="detail-link" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? t`收起` : t`显示全部 ${open.length} 个任务`}</button>}
@@ -146,7 +148,7 @@ export function TaskPanel({ onvo = false, onOpenLog, onOpenSwitches }: { onvo?: 
           notes: [task.statusLabel, task.finishedAt && t`${new Date(task.finishedAt).toLocaleDateString(locale)} 完成`] }))} />
       </div> : null}
       {(medal || checkin?.canCompensate || welfare?.auto.lastAction) && <p className="muted reward-foot">{[
-        checkin?.canCompensate && t`有漏签可以补签`,
+        checkin?.canCompensate && (firefly ? t`有漏签可以在萤火虫 APP 里补签` : t`有漏签可以补签`),
         medal && t`最近勋章：${medal.awardName || medal.name}（还差 ${medal.remainDays} 天）`,
         welfare?.auto.lastAction && t`最近自动动作：${welfare.auto.lastAction}${welfare.auto.lastActionAt ? ` · ${fmtTime(welfare.auto.lastActionAt)}` : ""}`,
       ].filter(Boolean).join(" · ")}</p>}
@@ -158,10 +160,10 @@ export function TaskPanel({ onvo = false, onOpenLog, onOpenSwitches }: { onvo?: 
         {onOpenLog && <div className="reward-actions"><button type="button" className="btn ghost" onClick={onOpenLog}>{t`完整运行日志`}</button></div>}
       </header>
       {snapshot && <ul className="sync-rows">
-        {(onvo ? ONVO_TASKS : TASKS).map(({ slot, title }) => {
+        {tasksOf(brand).map(({ slot, title }) => {
           const schedule = snapshot.schedule[slot];
           const recent = snapshot.logs.find(entry => entry.slot === slot);
-          const plan = onvo && slot === "welfare" ? t`每 30 分钟读取一次` : fromServer(schedule?.detail);
+          const plan = !nio && slot === "welfare" ? t`每 30 分钟读取一次` : fromServer(schedule?.detail);
           return <li key={slot}>
             <h3>{title}</h3>
             <p className={recent?.level === "error" ? "error" : undefined}>{recent ? `${fmtTime(recent.at)} · ${fromServer(recent.message)}` : t`暂无记录`}{plan && <small>{plan}</small>}</p>
@@ -170,7 +172,7 @@ export function TaskPanel({ onvo = false, onOpenLog, onOpenSwitches }: { onvo?: 
         })}
       </ul>}
       {summary && <p className="muted reward-foot">{[
-        !onvo && t`${summary.checkedInDays} 天签到记录`, t`${summary.orders} 条订单`, t`${summary.snapshots} 次车况采样`, t`${summary.notifications} 条通知`,
+        nio && t`${summary.checkedInDays} 天签到记录`, t`${summary.orders} 条订单`, t`${summary.snapshots} 次车况采样`, t`${summary.notifications} 条通知`,
       ].filter(Boolean).join(" · ")}</p>}
     </section>}
   </div>;

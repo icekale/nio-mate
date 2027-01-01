@@ -14,6 +14,8 @@ export interface MonthStatistics {
   chargeCost: number;
   swapCount: number;
   swapCost: number;
+  /** 换电用权益、优惠券和补贴抵掉的钱；旧版服务器没有 */
+  swapSaved?: number;
   parkingCost: number;
   driveCount: number;
   driveDistanceKm: number;
@@ -44,6 +46,8 @@ export interface DayStatistics {
   chargeEstimatedCount?: number;
   chargeEnergyKwh: number;
   swapCount: number;
+  /** 见 `MonthStatistics` */
+  swapSaved?: number;
   energyCost: number;
   driveCount: number;
   driveDistanceKm: number;
@@ -217,7 +221,7 @@ export function chargeText(row: Charged): string {
 
 const measuredKm = (row: MonthStatistics | DayStatistics) => row.driveMeasuredKm ?? row.driveDistanceKm;
 
-const DAY_EXTRAS = ["parkingCost", "usedKwh", "usedKm", "accelerations", "brakings", "turns", "habitKm"] as const;
+const DAY_EXTRAS = ["swapSaved", "parkingCost", "usedKwh", "usedKm", "accelerations", "brakings", "turns", "habitKm"] as const;
 
 /** 多辆车合计。里程表读数不能跨车合并，里程增长用 `odometerGrowth` */
 export function combineStatistics(all: VehicleStatistics[]): VehicleStatistics {
@@ -277,6 +281,7 @@ function merge(month: string, rows: MonthStatistics[]): MonthStatistics {
     chargeCost: sum(row => row.chargeCost),
     swapCount: sum(row => row.swapCount),
     swapCost: sum(row => row.swapCost),
+    swapSaved: sum(row => row.swapSaved ?? 0),
     parkingCost: sum(row => row.parkingCost),
     driveCount: sum(row => row.driveCount),
     driveDistanceKm: sum(row => row.driveDistanceKm),
