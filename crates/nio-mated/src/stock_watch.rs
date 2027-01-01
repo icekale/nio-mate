@@ -86,17 +86,22 @@ pub struct StockWatchJob {
     pub env: BTreeMap<String, String>,
     pub sleep: Option<SleepFn>,
     /// Where alerts wait for the apps that connect, without a desktop shell.
-    pub notices: Option<PathBuf>,
+    pub notices: PathBuf,
 }
 
 impl StockWatchJob {
-    pub fn new(data_dir: PathBuf, env_file: PathBuf, env: BTreeMap<String, String>) -> Self {
+    pub fn new(
+        data_dir: PathBuf,
+        notices: PathBuf,
+        env_file: PathBuf,
+        env: BTreeMap<String, String>,
+    ) -> Self {
         Self {
             data_dir,
             env_file,
             env,
             sleep: None,
-            notices: None,
+            notices,
         }
     }
 }
@@ -689,11 +694,12 @@ fn empty_item_snapshot(
     }
 }
 
-/// Also when the check after that failed.
+/// Also when the checks after that failed or did not tell.
 fn was_in_stock(item: &StockWatchItemSnapshot) -> bool {
     let known = item.response_fingerprint.as_deref();
     let known = known.and_then(|text| serde_json::from_str::<Map<String, Value>>(text).ok());
-    item.status == "in_stock" || item.status == "error" && known.is_some_and(|m| is_in_stock(&m))
+    let untold = matches!(item.status.as_str(), "error" | "unknown");
+    item.status == "in_stock" || untold && known.is_some_and(|m| is_in_stock(&m))
 }
 
 fn check_target_with<'a, T: Transport + Sync>(
@@ -839,7 +845,9 @@ fn check_target_with<'a, T: Transport + Sync>(
                 label,
                 detected_text,
                 evidence: Some(evidence),
-                response_fingerprint: fingerprint,
+                // An answer without the product does not make forget what was known.
+                response_fingerprint: fingerprint
+                    .or_else(|| prev.and_then(|p| p.response_fingerprint.clone())),
                 goods_name,
                 at: now_ms(),
                 error: None,
@@ -933,9 +941,8 @@ fn deliver_alerts(
         return Ok(state);
     }
     let queue = env_trim(env, "NIO_DESKTOP_NOTIFY_FILE").filter(|v| !v.is_empty());
-    let queue = queue.map(PathBuf::from).or_else(|| job.notices.clone());
-    let queue = queue.filter(|_| rules.wants("stock"));
-    if let Some(queue) = queue {
+    let queue = queue.map_or_else(|| job.notices.clone(), PathBuf::from);
+    if rules.wants("stock") {
         for item in &pending {
             let title = format!("{} 有货", item.name);
             let body = notification_body(item);
@@ -1009,7 +1016,8 @@ pub async fn check_stock_watch_with<T: Transport + Sync>(
             if index > 0 {
                 sleep(job, INTER_TARGET_DELAY_MS).await;
             }
-            let prev = saved.get(&target.id);
+            // With another link it is another product.
+            let prev = saved.get(&target.id).filter(|item| item.url == target.url);
             let mut checked = check_target_with(transport, &env, target, prev).await;
             if checked
                 .item

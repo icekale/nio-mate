@@ -1256,9 +1256,9 @@ async fn run_radio_step_from_env(job: &CheckinJob, now: i64) {
     }
 }
 
-/// Whether today is checked in and its card has not been fetched yet.
+/// Whether today is checked in, be it by hand in NIO's app, and its card has not been fetched yet.
 fn card_missing(account_dir: &Path, now: i64) -> bool {
-    confirmed_today(account_dir, now)
+    todays_checkin(account_dir, now).is_some_and(|today| today["checked_in"] == true)
         && read_day_meta(account_dir, CARD_META_FILE, &local_day_key(now))["ok"] != true
 }
 

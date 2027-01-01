@@ -340,7 +340,8 @@ fn drop_old_answers(logs: &mut [Value]) {
     let mut kept: BTreeMap<String, usize> = BTreeMap::new();
     for entry in logs.iter_mut().rev() {
         let slot = entry["slot"].as_str().unwrap_or_default().to_string();
-        let Some(detail) = entry["detail"].as_object_mut() else {
+        let detail = entry.get_mut("detail").and_then(Value::as_object_mut);
+        let Some(detail) = detail else {
             continue;
         };
         if !detail.contains_key("rawResponse") {
@@ -364,8 +365,8 @@ pub fn snapshot(data_dir: &Path, schedule: Value, running: Value, brief: bool) -
     if brief {
         let mut slots = BTreeSet::new();
         logs.retain(|entry| slots.insert(entry["slot"].as_str().unwrap_or_default().to_string()));
-        for entry in &mut logs {
-            entry["detail"] = Value::Null;
+        for entry in logs.iter_mut().filter_map(Value::as_object_mut) {
+            entry.insert("detail".to_string(), Value::Null);
         }
     }
     json!({

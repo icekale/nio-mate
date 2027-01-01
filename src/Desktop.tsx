@@ -129,10 +129,13 @@ export default function Desktop() {
   const [pendingCar, setPendingCar] = useState<string | null>(null);
   /** 正在看的老伙伴；只在这个窗口里切换，菜单栏和自动读取仍是现在的车 */
   const [companionKey, setCompanionKey] = useState("");
-  const [error, setError] = useState("");
+  /** 用户点的没有成功，一直写着，再点时才清掉 */
+  const [failed, setFailed] = useState("");
+  /** 内容没有读到；下次读到就没有了 */
+  const [unread, setUnread] = useState("");
+  const error = failed || unread;
   const [newVersion, setNewVersion] = useState("");
   const request = useRef(0);
-  const unreachable = useRef("");
   /** 页面上的内容是哪辆车的。和页面一起换，之后的请求都写明是它 */
   const shown = useRef("");
   shown.current = keyOf(account);
@@ -177,7 +180,7 @@ export default function Desktop() {
       setMeta(stamp);
       setOrderMeta(orders);
       setRevision(value => value + 1);
-      setError(current => current === unreachable.current ? "" : current);
+      setUnread("");
     } catch (err) {
       if (id !== request.current) return;
       // 车已经换了，只是它的数据没有读到
@@ -187,8 +190,7 @@ export default function Desktop() {
         setData(null);
         setMeta(null);
       }
-      unreachable.current = String(err instanceof Error ? err.message : err || "无法读取车辆");
-      setError(unreachable.current);
+      setUnread(String(err instanceof Error ? err.message : err || "无法读取车辆"));
     }
   }, [look]);
   const leaveCompanion = useCallback(() => {
@@ -199,9 +201,9 @@ export default function Desktop() {
   const refresh = useCallback(async () => {
     if (!refreshAction || !canRefresh) return;
     setBusy(true);
-    setError("");
+    setFailed("");
     try { await refreshAction.run(); }
-    catch (err) { setError(err instanceof Error ? err.message : "同步失败"); }
+    catch (err) { setFailed(err instanceof Error ? err.message : "同步失败"); }
     finally { await load(); setBusy(false); }
   }, [load, refreshAction, canRefresh]);
   useEffect(() => {
@@ -220,7 +222,7 @@ export default function Desktop() {
         setPage(command as Page);
       }
       if (command === "selection" && selection) {
-        setError("");
+        setFailed("");
         setPendingCar(null);
         look();
         if (!selection.loggedIn && !selection.unbound) {
@@ -241,9 +243,9 @@ export default function Desktop() {
     look();
     setPendingCar(car.id);
     setBusy(true);
-    setError("");
+    setFailed("");
     try { await load(await bridge.select(car.id)); }
-    catch { setError("车辆切换失败，请在「我的账号」中重新读取车辆。"); }
+    catch { setFailed("车辆切换失败，请在「我的账号」中重新读取车辆。"); }
     finally { setPendingCar(null); setBusy(false); }
   };
   const brand = brandOf(account?.companions?.find(car => car.key === companionKey)?.brand ?? account?.brand);
@@ -274,10 +276,10 @@ export default function Desktop() {
     {marks[item.id] && <i className="mark" role="img" aria-label={marks[item.id]} title={marks[item.id]} />}</button>;
   // 没有车时首页自己写了原因
   const expired = account && !account.loggedIn && page !== "account" && (page !== "home" || account.cars.length) ? account.message : "";
-  const failed = target === "vehicle" && account?.vehicleId && meta?.error ? meta.error : "";
-  const warning = error || expired || (failed && failed + (data ? "，当前显示上次采样。" : ""));
+  const stale = target === "vehicle" && account?.vehicleId && meta?.error ? meta.error : "";
+  const warning = error || expired || (stale && stale + (data ? "，当前显示上次采样。" : ""));
   // 提示旁边的按钮直接打开能处理它的页面
-  const remedy = error || visitor ? null : expired ? "重新登录" : /登录|会话失效/.test(failed) ? "检查登录" : "查看运行日志";
+  const remedy = error || visitor ? null : expired ? "重新登录" : /登录|会话失效/.test(stale) ? "检查登录" : "查看运行日志";
   return <div className={"mac-window" + (collapsed ? " narrow" : "")}>
     {!collapsed && <aside className="sidebar">
       <div className="title-drag" />
@@ -291,7 +293,7 @@ export default function Desktop() {
         </button>)}
         {listed.length > 0 && <h2 className="companions">老伙伴</h2>}
         {listed.map(car => <button key={car.key} className="side-item car-choice" disabled={busy} title={car.name} aria-pressed={car === companion}
-          onClick={() => { setError(""); look(car); }}>
+          onClick={() => { setFailed(""); look(car); }}>
           <CarPicture car={{ name: car.name, model: car.model ?? undefined, image: car.image ?? undefined }} small decorative fallback={<SymbolIcon name="details" />} />
           <span>{car.name}</span>
           {car === companion && <SymbolIcon name="check" />}
@@ -323,7 +325,7 @@ export default function Desktop() {
           : isModule(visiblePage) ? <ModulePage page={visiblePage} vehicle={shown.current} companion={companion} revision={revision} signedIn={account.loggedIn} onAccount={() => setPage("account")} />
           : <Workspace section={visiblePage} revision={revision} syncPanel={panel} onPanel={setPanel}
               navigate={(next, panel) => { setPanel(panel ?? null); setPage(next); }}
-              onLook={car => { setError(""); look(car); setPage("companion"); }} />)}
+              onLook={car => { setFailed(""); look(car); setPage("companion"); }} />)}
           {/* 服务器连不上时读不到账号，这时也要能断开 */}
           {!account && <div className="workspace"><ServerConnection /></div>}</ErrorBoundary>
       </div>

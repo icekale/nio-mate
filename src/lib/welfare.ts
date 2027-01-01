@@ -131,6 +131,10 @@ export interface WelfareAutoState {
   openedBoxes: WelfareOpenedBox[];
   /** 开出来还没领到的奖品，和已经试了几次；连接的服务器版本较旧时没有 */
   pendingPrizes?: Record<string, { tries: number; at: number }>;
+  /** 领到了还没打开的盲盒 */
+  pendingBoxes?: Record<string, { title: string; at: number }>;
+  /** 没有成功的事和原因，隔几小时再试 */
+  problems?: Record<string, string>;
   failedOpens: Record<string, number>;
   browsedTasks: Record<string, number>;
   receivedGroupBoxes: string[];
@@ -167,15 +171,12 @@ export interface WelfareSnapshot {
   finished?: WelfareTask[];
 }
 
+/** 还没有检查过时为 null；没有读到时报错 */
 export async function fetchWelfareSnapshot(): Promise<WelfareSnapshot | null> {
-  try {
-    const res = await localFetch(`/api/welfare?_=${Date.now()}`);
-    if (!res.ok) return null;
-    const data = (await res.json()) as { ok: boolean; welfare?: WelfareSnapshot | null };
-    return data.ok && data.welfare ? data.welfare : null;
-  } catch {
-    return null;
-  }
+  const res = await localFetch(`/api/welfare?_=${Date.now()}`);
+  if (res.status === 401 || res.status === 403 || res.status === 404) return null;
+  if (!res.ok) throw new Error(`无法读取福利 (${res.status})`);
+  return ((await res.json()) as { welfare?: WelfareSnapshot | null }).welfare ?? null;
 }
 
 export async function refreshWelfareSnapshot(): Promise<WelfareSnapshot | null> {

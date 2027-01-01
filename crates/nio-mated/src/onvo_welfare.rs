@@ -134,16 +134,17 @@ async fn claim<T: Transport>(
             Ok(_) => {
                 let reward = Some(&task.reward).filter(|reward| !reward.is_empty());
                 let reward = reward.unwrap_or(title);
-                auto.failed_claims.remove(&id);
+                auto.settled(&id);
                 auto.claimed_record_ids.push(id);
                 report.done.push(format!("领取 {reward}"));
                 notify(job, "乐道福利已领取", &format!("{reward}（{title}）"));
             }
             Err(err) => {
-                auto.failed_claims.insert(id, job.now);
-                report.errors.push(format!("领取 {title}：{err}"));
-                let body = format!("{title}：{err}。可以在乐道 APP 的福利中心里领取。");
-                notify(job, "乐道福利没有领到", &body);
+                let problem = format!("领取 {title}：{err}");
+                if auto.refused(&id, job.now, problem, &mut report.errors) {
+                    let body = format!("{title}：{err}。可以在乐道 APP 的福利中心里领取。");
+                    notify(job, "乐道福利没有领到", &body);
+                }
             }
         }
     }

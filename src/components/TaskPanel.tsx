@@ -65,15 +65,15 @@ export function TaskPanel({ onvo = false, onOpenLog }: { onvo?: boolean; onOpenL
       fetchAnalyticsSummary(),
       // 同一个人的蔚来签到记录和乐道存在一起
       onvo ? [] : fetchCheckinHistory(),
-      fetchWelfareSnapshot(),
+      fetchWelfareSnapshot().catch((err: Error) => err),
     ]);
+    if (next) setSnapshot(next);
     // 只分享了账号、没有分享车的访客没有运行记录
-    if (!next) setError(may("admin") ? "读不到任务状态，稍后会再试。" : "");
-    else { setError(""); setSnapshot(next); }
+    setError(welfareSnap instanceof Error ? `${welfareSnap.message}。下面是上次读到的内容` : !next && may("admin") ? "读不到任务状态，稍后会再试。" : "");
     if (stats) setSummary(stats);
     // 没有读到时也是空的，留着上次的
     if (history.length) setCheckinHistory(history);
-    if (welfareSnap) setWelfare(welfareSnap);
+    if (welfareSnap && !(welfareSnap instanceof Error)) setWelfare(welfareSnap);
   }, [onvo]);
 
   useEffect(() => {

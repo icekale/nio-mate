@@ -3,8 +3,9 @@ use nio_fetch::{HttpRequest, HttpResponse, Transport};
 use nio_mated::stock_watch::{
     ack_alert, build_cookie, build_stock_cookie, check_stock_watch_with, find_goods_map,
     get_poll_sec, get_targets, is_in_stock, load_state, normalize_poll_sec_str,
-    normalize_poll_sec_value, parse_yiyuan_url, redact_stock_response, save_auth, save_poll_sec,
-    stock_fingerprint, stock_watch_file, stock_watch_headers, StockWatchJob,
+    normalize_poll_sec_value, parse_yiyuan_url, redact_stock_response, run_stock_watch_check,
+    save_auth, save_poll_sec, stock_fingerprint, stock_watch_file, stock_watch_headers,
+    StockWatchJob,
 };
 use nio_mated::workspace::DaemonWorkspace;
 use nio_store::Store;
@@ -87,7 +88,12 @@ fn job_with(
     env_pairs: &[(&str, &str)],
     sleeps: Option<Arc<Mutex<Vec<u64>>>>,
 ) -> StockWatchJob {
-    let mut job = StockWatchJob::new(root.join("data"), root.join("config.env"), env(env_pairs));
+    let mut job = StockWatchJob::new(
+        root.join("data"),
+        root.join("notices.json"),
+        root.join("config.env"),
+        env(env_pairs),
+    );
     if let Some(sleeps) = sleeps {
         job.sleep = Some(Arc::new(move |ms| {
             sleeps.lock().unwrap().push(ms);
@@ -452,6 +458,27 @@ fn check_reports_in_stock_out_of_stock_unknown_and_errors() {
         assert_eq!(check(Err("network down".into())).await, 1);
         assert_eq!(check(here()).await, 2);
 
+        // An answer without the product does not tell, and the same product is not new after it.
+        let untold = || Ok(http_body(200, r#"{"code":0}"#.to_string()));
+        assert_eq!(check(untold()).await, 2);
+        assert_eq!(check(untold()).await, 2);
+        assert_eq!(check(here()).await, 2);
+        // Another product is.
+        let mut other = alert_job.clone();
+        other.env.insert(
+            "NIO_STOCK_WATCH_URL".into(),
+            SWAP_URL.replace("goodsId=g1", "goodsId=g2"),
+        );
+        let transport = MockTransport::new(|_, _| {
+            let mut goods = goods_in_stock("换电券 5 次");
+            goods["goodsId"] = json!("g2");
+            Ok(ok_body(goods))
+        });
+        check_stock_watch_with(&transport, &other, Some("swap"), false)
+            .await
+            .unwrap();
+        assert_eq!(read_json(&queue).as_array().unwrap().len(), 3);
+
         // No goodsMap + no auth -> unknown (未登录); with token -> unknown.
         let transport = MockTransport::new(|_, _| Ok(http_body(200, r#"{"code":0}"#.to_string())));
         let state = check_stock_watch_with(&transport, &job, Some("swap"), false)
@@ -735,8 +762,7 @@ fn alert_title_body_variants_and_enqueue_failure_keeps_flags() {
         assert!(!queue2.exists());
 
         // Without a desktop shell it waits for the apps that connect.
-        let mut docker = job_with(&root2, &swap_env(&[]), None);
-        docker.notices = Some(root2.join("notices.json"));
+        let docker = job_with(&root2, &swap_env(&[]), None);
         let transport = MockTransport::new(|_, _| Ok(ok_body(goods_in_stock("换电券"))));
         check_stock_watch_with(&transport, &docker, Some("swap"), false)
             .await
@@ -986,6 +1012,8 @@ fn stock_watch_routes_serve_state_check_ack_and_data_file() {
         assert_eq!(body["items"][1]["id"], "drive");
         api_handle.await.unwrap();
         assert_eq!(api_reqs.lock().unwrap().len(), 1);
+        let notices = read_json(&f.base.join("notices.json"));
+        assert_eq!(notices[0]["title"], "换电券 有货");
         let logs = read_json(&f.base.join("fetch-log.json"));
         let logs = logs.as_array().unwrap();
         assert_eq!(logs.len(), 2);
@@ -1354,4 +1382,35 @@ fn fetch_log_detail_truncates_large_raw_response_before_internal_post() {
         reset_stock_triggers();
         drop(_guard);
     });
+}
+
+/// The login of the shop goes along with every check, so nobody else may be asked.
+#[tokio::test]
+async fn a_redirect_is_not_followed() {
+    let _guard = test_lock().lock().await;
+    let (elsewhere, asked, server) = spawn_server(1, |_, _| (200, "{}".to_string())).await;
+    let shop = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api_url = format!("http://{}/goodsDetail", shop.local_addr().unwrap());
+    let answer = tokio::spawn(async move {
+        let (mut socket, _) = shop.accept().await.unwrap();
+        read_request(&mut socket).await;
+        let moved = format!(
+            "HTTP/1.1 307 Moved\r\nLocation: {elsewhere}/take\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        socket.write_all(moved.as_bytes()).await.unwrap();
+    });
+    let root = temp_root("redirect");
+    let login = [
+        ("NIO_STOCK_WATCH_API_URL", api_url.as_str()),
+        ("NIO_STOCK_WATCH_TOKEN", "tok_fake_123"),
+    ];
+    let job = job_with(&root, &swap_env(&login), None);
+    let state = run_stock_watch_check(&job, Some("swap"), false)
+        .await
+        .unwrap();
+    answer.await.unwrap();
+    assert_eq!(state.items[0].status, "error");
+    assert!(asked.lock().unwrap().is_empty());
+    server.abort();
+    std::fs::remove_dir_all(root).unwrap();
 }

@@ -104,14 +104,16 @@ async function readSection(section: Section) {
     section === "stats" ? fetchStatistics() : null,
     details ? fetchCurrentCar() : undefined,
     details && all ? fetchRecentDrives(50) : [],
-    section === "orders" ? fetchMaintenance() : [],
+    // 只有它没有读到时，订单照常显示
+    section === "orders" ? fetchMaintenance().catch((err: Error) => err) : [],
   ]);
   const recorded = recordedTrips(drives, vehicle?.data?.status?.exterior_status?.mileage);
   return { accounts, account, onvo, vehicle, meta, history, journeys,
     // 填写了接口时以蔚来的数据为准，读取失败也显示原因
     journey: journey?.journey || journey?.error ? journey : recorded.journey,
     daily: daily ?? recorded.daily,
-    power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timeline, stats, car, maintenance };
+    power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timeline, stats, car,
+    maintenance: maintenance instanceof Error ? null : maintenance, missing: maintenance instanceof Error ? maintenance.message : "" };
 }
 
 type Props = {
@@ -145,8 +147,8 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     try {
       const [next] = await Promise.all([readSection(section), ...parts[section].map(item => item.ready())]);
       if (request.current !== id) return;
-      setData(next);
-      setUnread("");
+      setData(prev => next.maintenance ? next : { ...next, maintenance: prev?.maintenance ?? null });
+      setUnread(next.missing);
     } catch (err) {
       if (request.current === id) setUnread(err instanceof Error ? err.message : "本地数据读取失败");
     }
@@ -272,7 +274,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     {section === "tasks" && data && <Tasks key={data.account} onvo={data.onvo} onOpenLog={may("admin") ? () => navigate("sync", "log") : undefined} />}
     {isOrders && data && <>
       {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}
-      {data.maintenance.length > 0 && <Maintenance initial={data.maintenance} />}
+      {data.maintenance?.length ? <Maintenance initial={data.maintenance} /> : null}
       {data.orders ? <Orders data={data.orders} /> : <p className="empty-state">{workspaceKey ? "点击“刷新订单”" : "点击工具栏的刷新按钮或按 ⌘R"}读取当前账号的服务记录。</p>}
     </>}
     {data && initialPanel && <>
