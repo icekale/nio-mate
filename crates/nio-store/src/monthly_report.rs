@@ -13,7 +13,7 @@ pub struct MonthlyReport {
 }
 
 /// First and last day of a month.
-fn month_days(month: &str) -> Option<(String, String)> {
+pub(crate) fn month_days(month: &str) -> Option<(String, String)> {
     let first = format!("{month}-01");
     let next = format!("{}-01", shift_month(month, 1)?);
     let (next, _) = day_bounds_from_key(&next, SHANGHAI_OFFSET_MS)?;

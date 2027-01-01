@@ -1,5 +1,6 @@
 use crate::access::COMPANION_ROUTE;
 use crate::export::{self, Tongue};
+use crate::mcp;
 use crate::server::{
     WorkspaceHandler, WorkspaceRequest, WorkspaceResponse, WorkspaceScope, EXPORT_ROUTE,
 };
@@ -217,6 +218,42 @@ fn every_car(
         .collect()
 }
 
+/// The same cars, each with a name of its own.
+fn named_cars(
+    store: &Store,
+    profile: &str,
+    selected: &str,
+    scope: &WorkspaceScope,
+    tongue: Tongue,
+) -> nio_store::Result<Vec<mcp::Car>> {
+    let found = RefCell::new(Vec::new());
+    let read = |owner: &str, id: &str, until: Option<i64>| {
+        let car = (owner.to_string(), id.to_string(), until);
+        found.borrow_mut().push(car);
+        Ok(Value::Null)
+    };
+    let listed = every_car(store, profile, selected, scope, "records", read)?;
+    let mut cars: Vec<mcp::Car> = Vec::new();
+    for (car, (profile, id, until)) in listed.iter().zip(found.into_inner()) {
+        let name = match car["name"].as_str() {
+            Some(name) => name.to_string(),
+            None => tongue.say("老伙伴"),
+        };
+        let name = export::numbered(&name, |name| {
+            cars.iter().any(|car| car.name.eq_ignore_ascii_case(name))
+        });
+        cars.push(mcp::Car {
+            name,
+            model: car["model"].as_str().map(str::to_string),
+            former: car["listed"] == false,
+            profile,
+            id,
+            until,
+        });
+    }
+    Ok(cars)
+}
+
 fn not_found() -> WorkspaceResponse {
     json_response(404, json!({"ok": false, "error": "not_found"}))
 }
@@ -353,7 +390,11 @@ impl StoreWorkspace {
     /// Follows the signed-in account and selected car; the startup values only apply
     /// when a request carries no session.
     fn owner<'a>(&'a self, request: &'a WorkspaceRequest) -> (&'a str, &'a str) {
-        match request.scope.as_ref() {
+        self.owner_in(request.scope.as_ref())
+    }
+
+    fn owner_in<'a>(&'a self, scope: Option<&'a WorkspaceScope>) -> (&'a str, &'a str) {
+        match scope {
             Some(scope) => (
                 nio_core::canonical_profile(Some(scope.profile.as_str())),
                 scope
@@ -417,19 +458,13 @@ impl StoreWorkspace {
                 english: query_get(&pairs, "lang") == Some("en"),
             };
             let scope = request.scope.unwrap_or_default();
-            let folders = RefCell::new(Vec::new());
-            let read = |owner: &str, id: &str, until: Option<i64>| {
-                let folder = export::folder(&store, (owner, id), now, until, tongue)?;
-                folders.borrow_mut().push(folder);
-                Ok(Value::Null)
-            };
-            let cars = every_car(&store, &profile, &vehicle, &scope, "files", read)?;
-            let name = |car: &Value| match car["name"].as_str() {
-                Some(name) => name.to_string(),
-                None => tongue.say("老伙伴"),
-            };
-            let named = cars.iter().map(name).zip(folders.into_inner());
-            Ok(export::file(named.collect(), now, tongue))
+            let mut folders = Vec::new();
+            for car in named_cars(&store, &profile, &vehicle, &scope, tongue)? {
+                let of = (car.profile.as_str(), car.id.as_str());
+                let folder = export::folder(&store, of, now, car.until, tongue)?;
+                folders.push((car.name, folder));
+            }
+            Ok(export::file(folders, now, tongue))
         };
         Box::pin(async move {
             let failed = || {
@@ -1297,5 +1332,26 @@ impl WorkspaceHandler for StoreWorkspace {
         }
         let response = self.serve_sync(request);
         Box::pin(async move { response })
+    }
+
+    /// On a connection of its own as well.
+    fn answer(&self, asked: mcp::Asked) -> Pin<Box<dyn Future<Output = mcp::Answered> + Send>> {
+        let (profile, vehicle) = self.owner_in(asked.scope.as_ref());
+        let (profile, vehicle) = (profile.to_string(), vehicle.to_string());
+        let store = self.store.lock().unwrap().another();
+        let work = move || {
+            mcp::answer(&asked, || {
+                let store = store?;
+                let cars = asked.scope.as_ref();
+                let cars =
+                    cars.map(|scope| named_cars(&store, &profile, &vehicle, scope, asked.tongue));
+                let cars = cars.transpose()?.unwrap_or_default();
+                Ok((store, cars))
+            })
+        };
+        Box::pin(async move {
+            let done = tokio::task::spawn_blocking(work).await;
+            done.unwrap_or((500, None))
+        })
     }
 }

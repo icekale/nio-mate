@@ -52,6 +52,10 @@ pub fn random_bytes<const N: usize>() -> [u8; N] {
     out
 }
 
+pub fn from_base64(text: &str) -> Option<Vec<u8>> {
+    BASE64.decode(text).ok()
+}
+
 fn cipher(key: &[u8; KEY_LEN]) -> Aes256Gcm {
     Aes256Gcm::new_from_slice(key).expect("32-byte key")
 }

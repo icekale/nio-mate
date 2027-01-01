@@ -128,6 +128,15 @@ fn track(out: &mut String, started: &str, way: &Way) {
 const FORMULA: [char; 6] = ['=', '+', '-', '@', '\t', '\r'];
 
 fn csv(table: &Table, tongue: Tongue) -> String {
+    // Without the mark at the beginning a spreadsheet does not read it as UTF-8.
+    let mut out = String::from("\u{feff}");
+    let columns: Vec<_> = (0..table.kind.columns.len()).collect();
+    csv_rows(&mut out, table, &columns, tongue, "\r\n");
+    out
+}
+
+/// The names of these columns and what is in them, each line with this end.
+pub fn csv_rows(out: &mut String, table: &Table, columns: &[usize], tongue: Tongue, end: &str) {
     let text = |text: &str| {
         let guard = if text.starts_with(FORMULA) { "'" } else { "" };
         match text.contains(['"', ',', '\r', '\n']) {
@@ -135,20 +144,16 @@ fn csv(table: &Table, tongue: Tongue) -> String {
             false => format!("{guard}{text}"),
         }
     };
-    // Without the mark at the beginning a spreadsheet does not read it as UTF-8.
-    let mut out = String::from("\u{feff}");
-    let names = table
-        .kind
-        .columns
-        .iter()
-        .map(|(name, _)| text(&tongue.say(name)));
+    let names = columns.iter().map(|index| table.kind.columns[*index].0);
+    let names = names.map(|name| text(&tongue.say(name)));
     out.push_str(&names.collect::<Vec<_>>().join(","));
-    out.push_str("\r\n");
+    out.push_str(end);
     for row in &table.rows {
-        for (index, cell) in row.iter().enumerate() {
-            if index > 0 {
+        for (place, index) in columns.iter().enumerate() {
+            if place > 0 {
                 out.push(',');
             }
+            let cell = &row[*index];
             let _ = match cell {
                 Cell::Empty => Ok(()),
                 Cell::Text(value) => write!(out, "{}", text(value)),
@@ -157,9 +162,8 @@ fn csv(table: &Table, tongue: Tongue) -> String {
                 Cell::Time(at) => write!(out, "{}", clock(*at)),
             };
         }
-        out.push_str("\r\n");
+        out.push_str(end);
     }
-    out
 }
 
 /// What is in the file, and what each column means.
@@ -211,14 +215,18 @@ fn folder_name(name: &str, taken: &[(String, Folder)]) -> String {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     let name = name.trim_matches('.').trim();
     let name = if name.is_empty() { "NIO" } else { name };
-    let free = |name: &str| {
-        !taken
+    numbered(name, |name| {
+        taken
             .iter()
             .any(|(other, _)| other.eq_ignore_ascii_case(name))
-    };
-    let numbered = (2..).map(|n| format!("{name} {n}"));
-    let mut names = std::iter::once(name.to_string()).chain(numbered);
-    names.find(|name| free(name)).unwrap_or_default()
+    })
+}
+
+/// This name, with a number when another one has it already.
+pub fn numbered(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    let others = (2..).map(|n| format!("{name} {n}"));
+    let mut names = std::iter::once(name.to_string()).chain(others);
+    names.find(|name| !taken(name)).unwrap_or_default()
 }
 
 /// The whole file, from the cars with their names.
