@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.14.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.15.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -323,7 +323,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ## Changelog
 
-### Unreleased
+### v2.15.0
 
 - **Home Assistant without MQTT**: for the Docker version, make a key under Settings → Sync & settings → Home Assistant and enter it in the [NIO Mate integration](https://github.com/icekale/ha-nio-mate/blob/main/README.en.md) of Home Assistant. Every car then has its battery level, range, doors and windows, tyre pressure, position and picture there. The integration brings a card that looks like the widget of the Mac app. Tap it to see everything about the car. Home Assistant can only read, and NIO gets no extra requests. The Mac app still uses MQTT, and the card works there too.
 - **More in MQTT**: tyre pressure and temperature, range achieved, the time the battery will be full, and the picture of the car. Icons and decimals were tidied up as well. If you are connected already, restart Home Assistant once to see the new decimals.
@@ -331,6 +331,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 - **"My accounts" rearranged**: wide screens have two columns, with the car brand accounts and their cars on the left and your own account and the household members on the right. "Sign out of the dashboard" moved to your own account. "Check sign-in" and "Read the cars again" are now one button, "Check sign-in and cars".
 - **"Vehicle details" is now part of the overview**: most of the two pages was the same, so now there is one. Lock, doors and windows, tyre pressure, temperature, warnings and odometer are in one row, and anything that needs attention is yellow and says which door or tyre it is. Below the car name you see where it is parked and for how long, and while charging the power and when it will be full. What only the details page had is in "Full status" at the bottom of the overview. The ranges are called "CLTC" and "estimated" everywhere on the page; the two pages used to name them differently. Your own car photos are now shown in the overview.
 - **The overview of the Mac app matches the web version**: it now has the parking place, the latest trip, charge or swap, this month and which car to charge, and you can switch between the two ranges. ⌘2 in the menu now opens "Full status".
+- **Newer map tiles from Amap**: the old tiles stopped before 2018 and lacked Daxing Airport, the Hong Kong–Zhuhai–Macau Bridge and the roads built since. All maps now use the new ones. Text and lines are sharper on high-resolution screens, and the paler map makes tracks, stations and your car easier to see.
 - **Choose "All cars" once and it stays**: with several cars, the car switcher now starts with "All cars", on computers, phones and in the Mac app. "Totals" and "Service orders" can show all cars together, and the "All N cars" button inside Totals is gone. Other pages still show the car you chose last, with "All cars" greyed out.
 - **Service orders follow the chosen car**: only the orders and costs of that car are listed. Before, it was always the whole account. With "All cars", every order says which car it is for, and workshop visits of all cars are listed and can be filled in right there. Orders that name no car, or a car no longer in your accounts, are under "All cars" too.
 - **Fixed: visited cities included those of other cars**: some cities under Places come from service orders, and those of other cars in the account used to count. Now only those of this car do.
