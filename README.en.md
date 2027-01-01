@@ -318,7 +318,11 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ### Unreleased
 
-**Firefly** (none of this has been confirmed with a real Firefly account or car yet; when something cannot be read, the car's status is not affected. Please tell us how it goes in [Issues](https://github.com/icekale/nio-mate/issues))
+**Firefly daily check-in**
+
+- **Automatic check-in every day**: once you are signed in to a Firefly account, "Automatic tasks" shows whether you have checked in today, and how many days in a row and in total. Turn on the switch there to check in automatically after 9 am every day; it is off by default. If it fails you are notified and it is tried again a few hours later. Missed days are not made up. Confirmed with a real Firefly account; it also works before your car is delivered.
+
+**Firefly cars** (none of this has been confirmed with a real Firefly owner's account or car yet; when something cannot be read, the car's status is not affected. Please tell us how it goes in [Issues](https://github.com/icekale/nio-mate/issues))
 
 - **Official trips**: battery level at the start and end, energy use and routes are read from the trip page of the Firefly app, including earlier trips, instead of only being worked out on your device from the car's status.
 - **Swap and service orders**: read from the address of the Firefly app's order page first, and from the previous address if that fails. What you paid for each swap, what was deducted and the energy added come from the order details.

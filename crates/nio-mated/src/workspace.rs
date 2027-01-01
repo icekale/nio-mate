@@ -254,6 +254,7 @@ const VEHICLE_ENV_KEYS: &[&str] = &[
     "NIO_MYSTERY_BOX_DEVICE_ID",
     "NIO_ONVO_DAILY_AUTO",
     "NIO_ONVO_AUTO_CLAIM",
+    "NIO_FIREFLY_CHECKIN_AUTO",
     "NIO_CHECKIN_API_URL",
     "NIO_CHECKIN_ACCESS_TOKEN",
     "NIO_VEHICLE_STATUS_URL",
@@ -784,15 +785,15 @@ impl DaemonWorkspace {
         }
     }
 
-    /// The profile whose switches a request is about: a named ONVO account's own, else the NIO
-    /// account's.
+    /// The profile whose switches a request is about: that of a named ONVO or Firefly account, else
+    /// the NIO account's.
     fn switch_owner(request: &WorkspaceRequest) -> Option<(nio_auth::Brand, &str)> {
         let scope = request.scope.as_ref()?;
         let mut names = request.headers.iter().map(|(name, _)| name);
         let named = names.any(|name| name.eq_ignore_ascii_case("x-account"));
         let brand = scope.login.as_ref().map(|login| login.brand);
         Some(match brand.filter(|_| named) {
-            Some(nio_auth::Brand::Onvo) => (nio_auth::Brand::Onvo, scope.account_profile()),
+            Some(brand) if brand != nio_auth::Brand::Nio => (brand, scope.account_profile()),
             _ => (nio_auth::Brand::Nio, scope.nio_profile()),
         })
     }
@@ -2326,8 +2327,12 @@ impl WorkspaceHandler for DaemonWorkspace {
             for car in account.cars.iter().filter(|car| is_folder_name(&car.id)) {
                 remove_folder(&own.join(&car.id))?;
             }
-            if account.brands().contains("onvo") {
-                let _ = std::fs::remove_file(own.join(crate::welfare::ONVO_FILE));
+            let files = [
+                ("onvo", crate::welfare::ONVO_FILE),
+                ("firefly", crate::welfare::FIREFLY_FILE),
+            ];
+            for (_, file) in files.iter().filter(|(b, _)| account.brands().contains(*b)) {
+                let _ = std::fs::remove_file(own.join(file));
             }
         }
         let queue = std::env::var("NIO_DESKTOP_NOTIFY_FILE").map(PathBuf::from);

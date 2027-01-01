@@ -313,6 +313,7 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .workspace .reward-stats dt { color: var(--muted); font-size: 12px; }
 .workspace .reward-stats dd { font-size: 18px; font-weight: 600; line-height: 1.5; }
 .workspace .reward-stats dd.muted { font-size: 12px; font-weight: 400; }
+.workspace .reward-stats + .api-form { margin-top: 16px; }
 .workspace .reward-block { margin-top: 20px; }
 .workspace .reward-block h3 { display: flex; align-items: baseline; gap: 7px; margin-bottom: 4px; font-size: 13px; }
 .workspace .reward-block h3 span { color: var(--muted); font-weight: 400; }

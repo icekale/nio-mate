@@ -1368,12 +1368,14 @@ fn completed_from(mut new: WelfareSnapshot, old: Option<&WelfareSnapshot>) -> We
 // ---------------------------------------------------------------- file persistence
 
 pub(crate) const ONVO_FILE: &str = "welfare-onvo.json";
+pub(crate) const FIREFLY_FILE: &str = "welfare-firefly.json";
 
 /// One person has the same directory with every brand, but each brand has tasks of its own.
 fn snapshot_file(brand: Brand) -> &'static str {
     match brand {
         Brand::Onvo => ONVO_FILE,
-        _ => "welfare.json",
+        Brand::Firefly => FIREFLY_FILE,
+        Brand::Nio => "welfare.json",
     }
 }
 
@@ -4652,7 +4654,8 @@ pub async fn run_welfare_once_with<T: Transport>(job: &WelfareJob, transport: &T
     drop(guard);
     let result = match job.brand() {
         Brand::Onvo => crate::onvo_welfare::check(transport, job).await,
-        _ => perform_welfare(transport, job).await,
+        Brand::Firefly => crate::firefly_welfare::check(transport, job).await,
+        Brand::Nio => perform_welfare(transport, job).await,
     };
     if let Err(message) = &result {
         keep_failure(job, message);
@@ -4674,7 +4677,8 @@ pub async fn run_welfare_once(job: WelfareJob) -> FlightResult {
 pub(crate) fn run_id(brand: Brand, profile: &str) -> String {
     match brand {
         Brand::Onvo => format!("onvo:{profile}"),
-        _ => profile.to_string(),
+        Brand::Firefly => format!("firefly:{profile}"),
+        Brand::Nio => profile.to_string(),
     }
 }
 

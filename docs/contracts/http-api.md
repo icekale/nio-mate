@@ -160,7 +160,7 @@
 
 | 方法 | 路径 / 别名 | 查询 / 请求体 | 响应 JSON | 状态码与要点 |
 |---|---|---|---|---|
-| GET | `/api/welfare` | — | `{ ok: true, welfare: WelfareSnapshot \| null }` | 200；读取 `welfare.json` 中 `snapshot`（无文件或格式不符为 `null`）；`X-Account` 指明乐道账号时读 `welfare-onvo.json`，另有 `finished` 和 `daily`；字段见 OpenAPI `WelfareSnapshot`。 |
+| GET | `/api/welfare` | — | `{ ok: true, welfare: WelfareSnapshot \| null }` | 200；读取 `welfare.json` 中 `snapshot`（无文件或格式不符为 `null`）；`X-Account` 指明乐道账号时读 `welfare-onvo.json`，另有 `finished` 和 `daily`；指明萤火虫账号时读 `welfare-firefly.json`，只有 `checkin`；字段见 OpenAPI `WelfareSnapshot`。 |
 | POST | `/api/welfare/refresh` | — | `{ ok: true, welfare: WelfareSnapshot }` | 200；调用 `runWelfareOnce()` 并 `notify()`；失败 400 `{ ok: false, error }`（错误文本或 `福利检查失败`）。 |
 | GET | `/api/backup` | — | `{ ok: true, format: "nio-mate-backup", version: 2, exportedAt, files }` | 200；18 个白名单文件（见下）；每个文件存在且 ≤20,000,000 字节才读取并 `JSON.parse`，失败跳过。 |
 | POST | `/api/backup` | 现行规则见 [ADR 0014](../adr/0014-backup-v2-database.md)：上限 256 MB，另有 `database`；不在账号里的车恢复为老伙伴，回答多一项 `companion: true`。以下为 v1：body（≤20,000,000 字节）：`{ files: Record<string, unknown> }`（备份包格式） | `{ ok: true, imported: string[] }` | 200；只恢复白名单内、值为对象（`fetch-log.json` 必须是数组）的条目，原子写回对应文件；未识别 / 空值跳过；无任何可恢复项 → 400 `{ ok: false, error: "备份中没有可恢复的数据" }`；`files` 缺失 / 非对象 → 400 `{ ok: false, error: "备份缺少 files" }`；整体非对象 → `备份格式不正确`；JSON / 大小错误 → 400 对应 message；其他方法 405。 |
@@ -230,7 +230,7 @@
 
 - `phase` 初值 `idle`；`ownLogin = Boolean(mayView(req))`。
 - `loginBrand`：登录页默认的品牌（`NIO_BRAND`）。
-- `accounts`：每个登录 `{ key, title, name, brand, result, expiresAt, checkedAt, nextAt, cars, ordered, tasks }`；`title` 为名字或品牌，`tasks` 为有没有福利任务（蔚来和乐道有），`cars` 为车辆数，`ordered` 为已下单未提车的车名。
+- `accounts`：每个登录 `{ key, title, name, brand, result, expiresAt, checkedAt, nextAt, cars, ordered, tasks }`；`title` 为名字或品牌，`tasks` 为「自动任务」里有没有它的内容（现在三个品牌都有，v2.14.0 及以前萤火虫没有），`cars` 为车辆数，`ordered` 为已下单未提车的车名。
 - `session` 为 `null`（未登录）或：
   - `expiresAt`（number | null）、`checkedAt`（number | null）、`rotatedAt`（number | null）、`extendedAt`（number | null）、`nextAt`（number）、`result`（`initial | rotated | extended | unchanged | retry | reauth`）。
   - `verification`：`{ status: "ok" | "denied" | "error" | "no-cars" | "unavailable", cars?: number, stale?: boolean, source?: "widget" | "status", at: number, reading?: VehicleReading }`；`VehicleReading` 来自 `apps/session/account.ts#readVehicle`，包含 `sampledAt`、`soc`、`range`、`actualRange`、`charge`、`power`、`mileage`、`state`、`inside`、`outside`、`climate`、`locked`、`trunkClosed`、`hoodClosed`、`doorsClosed`（4 项布尔 / null）、`windows`（4 项数字 / null）、`pressures`（4 项数字 / null）、`warnings`（车机上正在显示的报警文字，没有时为空数组）。
