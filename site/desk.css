@@ -229,3 +229,5 @@
   :root:lang(en) .desk-foot .ways span { display: none; }
   :root:lang(en) .desk-foot .ways button { font-size: 14px; }
 }
+/* 手机上再大就要折成两行 */
+@media (min-width: 901px) { .desk-foot { font-size: 14px; } }
