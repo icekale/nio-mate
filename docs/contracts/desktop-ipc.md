@@ -33,6 +33,7 @@
 ```ts
 export interface NioCar {
   id: string;
+  key?: string;                 // 主窗口的请求用它写明 X-Vehicle
   name: string;
   model?: string;
   image?: string;

@@ -63,7 +63,7 @@ export function DispatchPage({ stamp }: { stamp: unknown }) {
   const { data, error } = useLoaded(load, stamp, version);
   if (!data) return <LoadNote error={error} />;
   const { dispatch: { settings, cars: standing }, cars, readings, now } = data;
-  if (!cars.length) return <p className="empty-state">登录后，这里会列出所有账号里的车。</p>;
+  if (!cars.length) return <div className="statistics">{error && <LoadNote error={error} kept />}<p className="empty-state">登录后，这里会列出所有账号里的车。</p></div>;
   const several = cars.length > 1;
   const plan = several ? chargePlan(cars, readings, settings) : [];
   const due = plan.some(row => ["先充", "接着充", "该补能"].includes(row.tag));

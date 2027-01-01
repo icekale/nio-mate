@@ -32,7 +32,8 @@ async function load() {
 function JourneyMap({ days }: { days: JourneyDay[] }) {
   const drives = days.flatMap((row, i) => row.drives.filter(drive => !drive.fromNio || drive.endLat != null).map(drive => ({ drive, day: i }))).slice(0, MAX_TRACKS);
   const key = drives.map(({ drive }) => drive.id).join();
-  const { data: tracks } = useLoaded(() => {
+  const [again, setAgain] = useState(0);
+  const { data: read, error } = useLoaded(async () => {
     const read = async (id: string) => {
       const res = await localFetch(`/api/drives/${encodeURIComponent(id)}`);
       if (!res.ok) throw new Error(`读取失败 (${res.status})`);
@@ -43,12 +44,16 @@ function JourneyMap({ days }: { days: JourneyDay[] }) {
     // 合并行程的几段在同一条轨迹里，只读一次
     const ways = new Map(drives.map(({ drive }) => drive.tripId ?? drive.id).map(id => [id, null as ReturnType<typeof read> | null]));
     for (const id of ways.keys()) ways.set(id, read(id));
-    return Promise.all(drives.map(async ({ drive, day }) => {
+    const tracks = await Promise.all(drives.map(async ({ drive, day }) => {
       const way = await ways.get(drive.tripId ?? drive.id)!;
       const own = drive.tripId ? way.filter(({ sampledAt }) => sampledAt >= drive.startAt && sampledAt <= drive.endAt) : way;
       return { day, id: drive.id, points: own.map(({ lat, lng }) => mapPoint(lat, lng)) };
     }));
-  }, key);
+    return { key, tracks };
+  }, key, again);
+  const tracks = read?.tracks;
+  // 没有读到时不能留着上一段旅途的路线
+  if (error && read?.key !== key) return <p className="problem" role="alert">路线没有读到：{error} <button type="button" className="btn" onClick={() => setAgain(again + 1)}>重试</button></p>;
   const all = tracks?.flatMap(track => track.points) ?? [];
   if (all.length < 2) return null;
   // 换一段旅途时，先前的轨迹还在，等新的读到了再重新定范围
@@ -61,7 +66,10 @@ function JourneyMap({ days }: { days: JourneyDay[] }) {
 
 export function JourneysPage({ stamp }: { stamp: unknown }) {
   const [version, setVersion] = useState(0);
-  const { data, error } = useLoaded(load, stamp, version);
+  const { data: read, error } = useLoaded(load, stamp, version);
+  /** 刚保存的；保存后没有重新读到时，下一次修改要接着它，不然会把它删掉 */
+  const [saved, setSaved] = useState<{ after: typeof read; journeys: Journey[] } | null>(null);
+  const data = useMemo(() => read && saved?.after === read ? { ...read, journeys: saved.journeys } : read, [read, saved]);
   const [selected, setSelected] = useState<string | null>(null);
   const [listAll, setListAll] = useState(false);
   const [draft, setDraft] = useState<Journey | null>(null);
@@ -78,7 +86,9 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
     setProblem("");
     try {
       const res = await localFetch("/api/journeys", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ journeys: next }) });
-      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "保存失败");
+      const body = (await res.json().catch(() => ({}))) as { error?: string; journeys?: Journey[] };
+      if (!res.ok) throw new Error(body.error ?? "保存失败");
+      setSaved({ after: read, journeys: body.journeys ?? next });
       setDraft(null);
       setSelected(show);
       setVersion(value => value + 1);

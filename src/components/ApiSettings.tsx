@@ -81,6 +81,7 @@ interface ApiSettingsProps {
   onSaveStockWatchAuth?: (auth: { cookie?: string; token?: string }) => boolean | Promise<boolean>;
   onQuickAuthDone?: () => void | Promise<void>;
   initialPanel?: SyncPanelId;
+  onPanel?: (panel: SyncPanelId) => void;
   standalone?: boolean;
   brand?: Brand;
 }
@@ -111,6 +112,7 @@ export function ApiSettings({
   onSaveStockWatchAuth,
   onQuickAuthDone,
   initialPanel = null,
+  onPanel,
   standalone = false,
   brand = "nio",
 }: ApiSettingsProps) {
@@ -335,7 +337,7 @@ export function ApiSettings({
       <SyncControlBar
         standalone={standalone}
         activePanel={activePanel}
-        onPanelChange={setActivePanel}
+        onPanelChange={panel => { setActivePanel(panel); onPanel?.(panel); }}
         vehicleStatus={vehicleStatus}
         changeStatus={changeStatus}
         checkinStatus={checkinStatus}

@@ -118,12 +118,13 @@ type Props = {
   section: Section;
   navigate: (page: PageId, panel?: SyncPanelId) => void;
   syncPanel?: SyncPanelId;
+  onPanel?: (panel: SyncPanelId) => void;
   revision?: number;
   /** Mac 应用打开一位老伙伴；网页版交给外壳 */
   onLook?: (car: Companion) => void;
 };
 
-export function Workspace({ section, navigate, revision, syncPanel, onLook }: Props) {
+export function Workspace({ section, navigate, revision, syncPanel, onPanel, onLook }: Props) {
   const [data, setData] = useState<Awaited<ReturnType<typeof readSection>>>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<SyncTarget | null>(null);
@@ -268,7 +269,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onLook }: Pr
       {data.orders ? <Orders data={data.orders} /> : <p className="empty-state">{workspaceKey ? "点击“刷新订单”" : "点击工具栏的刷新按钮或按 ⌘R"}读取当前账号的服务记录。</p>}
     </>}
     {data && initialPanel && <>
-      <Settings key={data.account} standalone={section !== "sync"} initialPanel={initialPanel}
+      <Settings key={data.account} standalone={section !== "sync"} initialPanel={initialPanel} onPanel={onPanel}
         vehicleMeta={data.meta} changeMeta={data.orderMeta} checkinMeta={data.pointsMeta}
         lastSyncVehicle={data.meta?.at ?? null} lastSyncChange={data.orderMeta?.at ?? null} lastSyncCheckin={data.pointsMeta?.at}
         checkinData={data.points} checkinHistory={data.checkinHistory} errorVehicle={null} errorChange={null} stockWatch={data.stock}
