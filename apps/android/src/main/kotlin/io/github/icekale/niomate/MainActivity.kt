@@ -5,15 +5,19 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -24,12 +28,13 @@ import android.webkit.WebViewClient
 import android.widget.TextView
 import android.window.OnBackInvokedDispatcher
 import org.json.JSONObject
+import kotlin.concurrent.thread
 
 /** 关掉页面上最后打开的对话框；没有对话框时返回 false。页面分在外壳和内嵌的一层里。 */
 private const val CLOSE_DIALOG = """(() => {
   const inner = [...document.querySelectorAll('#workspace iframe')].map(frame => frame.contentDocument);
   for (const page of [...inner, document]) {
-    const dialog = [...page?.querySelectorAll('dialog[open], [aria-modal=true]') ?? []].filter(item => item.checkVisibility()).pop();
+    const dialog = [...page?.querySelectorAll('dialog[open], [aria-modal=true]') ?? []].filter(item => item.getClientRects().length).pop();
     if (!dialog) continue;
     if (dialog.close) dialog.close();
     else dialog.querySelector('[aria-label^="关闭"]')?.click();
@@ -48,17 +53,35 @@ private const val SELECT_CAR = """async id => {
 }"""
 private const val CHOOSE_FILE = 1
 private const val ASK_NOTIFY = 2
+private const val PAGE = "page"
 const val CAR = "car"
+/** 更老的 WebView 运行不了网页，只会一直停在「正在读取」 */
+private const val OLDEST_WEBVIEW = 93
+/** 多久没有回应就不再等。经应用里的代理时要试几条路，它自己会先给出结果 */
+private const val WAIT = 15_000L
+private const val WAIT_AWAY = 35_000L
+/** 网页进程上次被结束的时间 */
+private var goneAt = 0L
 
 /** 显示服务器上的网页。车辆数据和设置都在服务器，这里只有地址和访问凭据。 */
 class MainActivity : Activity() {
     private lateinit var server: Server
     private lateinit var web: WebView
     private lateinit var problem: View
+    private lateinit var waiting: View
+    /** 正在看的页面，应用被系统回收后还回到这里 */
+    private lateinit var page: String
+    /** 已经显示过网页，可以重新载入 */
+    private var shown = false
     private var failed = false
     /** 服务器回答了 5xx。系统先报告这个，再报告页面开始载入。 */
     private var refused = false
     private var chosen: ValueCallback<Array<Uri>>? = null
+    private val slow = Runnable { waiting.visibility = View.VISIBLE }
+    private val late = Runnable {
+        fail(getString(R.string.no_answer))
+        web.stopLoading()
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -68,9 +91,11 @@ class MainActivity : Activity() {
             return finish()
         }
         server = saved
+        page = state?.getString(PAGE)?.takeIf { originOf(it) == server.url } ?: (server.url + "/")
         setContentView(R.layout.main)
         fitBars(findViewById(R.id.bar), findViewById(R.id.content))
         problem = findViewById(R.id.problem)
+        waiting = findViewById(R.id.waiting)
         findViewById<View>(R.id.retry).setOnClickListener { load() }
         findViewById<View>(R.id.away).setOnClickListener { startActivity(Intent(this, TailnetActivity::class.java)) }
         findViewById<View>(R.id.change).setOnClickListener { changeServer() }
@@ -90,17 +115,52 @@ class MainActivity : Activity() {
         val secure = if (server.url.startsWith("https:")) "; Secure" else ""
         CookieManager.getInstance()
             .setCookie(server.url, "dash_auth=${server.token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax$secure")
-        load()
         Refresh.schedule(this)
-        if (Build.VERSION.SDK_INT >= 33 && !settings().getBoolean("asked", false)) {
-            settings().edit().putBoolean("asked", true).apply()
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTIFY)
-        }
+        val version = chromeIn(web.settings.userAgentString)
+        if (version == null || version >= OLDEST_WEBVIEW) return load()
+        findViewById<TextView>(R.id.title).setText(R.string.old_webview_title)
+        findViewById<TextView>(R.id.reason).text = getString(R.string.old_webview, version)
+        findViewById<View>(R.id.retry).visibility = View.GONE
+        problem.visibility = View.VISIBLE
+    }
+
+    /** 询问可能被别的窗口盖住（例如系统问要不要保存密码），没有回答的下次再问。 */
+    private fun askNotify() {
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (Build.VERSION.SDK_INT < 33 || settings().getBoolean("answered", false)) return
+        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED || shouldShowRequestPermissionRationale(permission)) return
+        requestPermissions(arrayOf(permission), ASK_NOTIFY)
+    }
+
+    override fun onRequestPermissionsResult(request: Int, permissions: Array<String>, results: IntArray) {
+        if (request == ASK_NOTIFY && results.isNotEmpty()) settings().edit().putBoolean("answered", true).apply()
     }
 
     /** 刚打开或关掉外网访问时，网页的代理也要换。 */
     private fun load() = Tailnet.proxyWebView(this, server.url) {
-        if (web.url == null) web.loadUrl(server.url + "/") else web.reload()
+        if (isDestroyed) return@proxyWebView
+        arrived()
+        refused = false
+        if (failed) slow.run() else web.postDelayed(slow, 1_500)
+        web.postDelayed(late, if (Tailnet.enabled(this)) WAIT_AWAY else WAIT)
+        if (shown) web.reload() else web.loadUrl(page)
+    }
+
+    /** 有结果了，不再等。 */
+    private fun arrived() {
+        web.removeCallbacks(slow)
+        web.removeCallbacks(late)
+        waiting.visibility = View.GONE
+    }
+
+    /** 在网页里改了密码、换了车，只记在 Cookie 里；后台任务和下次打开都要用。 */
+    private fun keep() {
+        // 已经换了服务器，这个旧页面才在后台载入完
+        if (Server.load(this)?.url != server.url) return
+        val cookies = CookieManager.getInstance().getCookie(server.url)
+        settings().edit().putString("car", cookieIn(cookies, "nio_car").orEmpty()).apply()
+        val token = tokenIn(cookies) ?: return
+        if (token != server.token) server = Server(server.url, token).also { it.save(this) }
     }
 
     /** 应用已经打开时，又点了小组件或提醒。 */
@@ -120,19 +180,29 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         web.onResume()
+        askNotify()
         if (failed) load()
     }
 
     override fun onStop() {
         if (::web.isInitialized) {
             web.onPause()
+            keep()
             Refresh.now(this)
         }
         super.onStop()
     }
 
+    override fun onSaveInstanceState(state: Bundle) {
+        super.onSaveInstanceState(state)
+        if (::page.isInitialized) state.putString(PAGE, page)
+    }
+
     override fun onDestroy() {
-        if (::web.isInitialized) web.destroy()
+        if (::web.isInitialized) {
+            arrived()
+            web.destroy()
+        }
         super.onDestroy()
     }
 
@@ -152,6 +222,7 @@ class MainActivity : Activity() {
 
     private fun fail(reason: String) {
         failed = true
+        arrived()
         findViewById<TextView>(R.id.reason).text = getString(if (Tailnet.enabled(this)) R.string.unreachable_away else R.string.unreachable, server.url, reason)
         problem.visibility = View.VISIBLE
     }
@@ -168,26 +239,47 @@ class MainActivity : Activity() {
             refused = false
         }
 
+        override fun onPageCommitVisible(view: WebView, url: String) {
+            shown = true
+            arrived()
+            if (!failed) problem.visibility = View.GONE
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String, reload: Boolean) {
+            if (originOf(url) == server.url) page = url
+        }
+
         override fun onPageFinished(view: WebView, url: String) {
             refused = false
+            arrived()
             if (failed) return
+            shown = true
             problem.visibility = View.GONE
             selectCar()
-            // 服务器改过密码时，会在网页里重新登录
-            val token = tokenIn(CookieManager.getInstance().getCookie(server.url)) ?: return
-            if (token != server.token) server = Server(server.url, token).also { it.save(this@MainActivity) }
+            keep()
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) fail(error.description.toString())
         }
 
+        /** 系统只是停下来，不算载入失败，不处理的话一直是空白。 */
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            handler.cancel()
+            if (originOf(error.url) != server.url) return
+            refused = true
+            fail(getString(if (error.primaryError == SslError.SSL_EXPIRED) R.string.certificate_expired else R.string.certificate_untrusted))
+        }
+
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
             if (request.isForMainFrame && response.statusCode >= 500) {
                 // 502 可能是应用里的代理连不上服务器，它知道原因
-                val reason = if (response.statusCode == 502) Tailnet.problem(this@MainActivity) else ""
                 refused = true
-                fail(reason.ifEmpty { "HTTP ${response.statusCode}" })
+                fail("HTTP ${response.statusCode}")
+                if (response.statusCode == 502) thread {
+                    val reason = Tailnet.problem(this@MainActivity)
+                    runOnUiThread { if (failed && reason.isNotEmpty()) fail(reason) }
+                }
             }
             // 使用中改了密码：重新载入后显示登录页
             if (response.statusCode == 401 && request.url.path == "/api/session") view.reload()
@@ -195,6 +287,10 @@ class MainActivity : Activity() {
 
         /** 系统内存不足时会先结束网页进程，不处理的话整个应用会退出。 */
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            // 刚回到这个页面又被结束，多半是它太大，改回首页
+            val now = SystemClock.elapsedRealtime()
+            if (now - goneAt < 30_000) page = server.url + "/"
+            goneAt = now
             recreate()
             return true
         }

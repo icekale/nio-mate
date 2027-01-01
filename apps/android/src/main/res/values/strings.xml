@@ -17,6 +17,11 @@
     <string name="unreachable_title">连不上服务器</string>
     <string name="unreachable">请确认手机能访问 %1$s。在外面使用需要先设置外网访问。\n\n%2$s</string>
     <string name="unreachable_away">%1$s\n\n%2$s</string>
+    <string name="no_answer">服务器一直没有回应</string>
+    <string name="certificate_expired">服务器的证书已过期，续期后再打开</string>
+    <string name="certificate_untrusted">服务器的证书不受信任</string>
+    <string name="old_webview_title">网页组件太旧</string>
+    <string name="old_webview">手机上的 Android System WebView 是 %1$d 版，显示不了 NIO Mate 的页面。请在应用商店更新它，再打开这里。小组件和提醒不受影响。</string>
     <string name="retry">重试</string>
     <string name="change_server">更换服务器</string>
     <string name="notices">提醒</string>

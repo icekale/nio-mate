@@ -15,16 +15,20 @@ import javax.net.ssl.SSLException
 class Server(val url: String, val token: String) {
     fun save(context: Context) {
         val edit = context.settings().edit().putString("url", url).putString("token", token)
-        // 提醒的编号和外网访问的设置，每台服务器各算各的
-        if (load(context)?.url != url) edit.remove("seen").remove("device").remove("outside")
+        // 提醒的编号、选的车和外网访问的设置，每台服务器各算各的
+        if (load(context)?.url != url) {
+            edit.remove("seen").remove("car").remove("device").remove("outside")
+            CarWidget.forget(context)
+        }
         edit.apply()
     }
 
-    /** 读一个接口。X-Desktop 表示不指定车辆；X-Client 表示按这台手机上选的车回答，它记在网页的 nio_car 里。 */
+    /** 读一个接口。X-Desktop 表示不指定车辆；X-Client 表示按这台手机上选的车回答。 */
     fun get(context: Context, path: String): ByteArray {
         val connection = open(url + path, Tailnet.proxy(context, url))
-        val car = cookieIn(CookieManager.getInstance().getCookie(url), "nio_car")
-        connection.setRequestProperty("Cookie", "dash_auth=$token" + car?.let { "; nio_car=$it" }.orEmpty())
+        // 读 Cookie 会载入整个 WebView，所以平时用应用里记下的；只有更新应用后还没打开过时才读
+        val car = context.settings().getString("car", null) ?: cookieIn(CookieManager.getInstance().getCookie(url), "nio_car")
+        connection.setRequestProperty("Cookie", "dash_auth=$token" + if (car.isNullOrEmpty()) "" else "; nio_car=$car")
         connection.setRequestProperty("X-Desktop", "1")
         connection.setRequestProperty("X-Client", "1")
         when (val status = connection.responseCode) {
@@ -60,7 +64,7 @@ fun originOf(input: String): String? {
 
 fun tokenIn(cookies: String?): String? = cookieIn(cookies, "dash_auth")
 
-private fun cookieIn(cookies: String?, name: String): String? =
+fun cookieIn(cookies: String?, name: String): String? =
     cookies?.split(';')?.map(String::trim)?.find { it.startsWith("$name=") }?.substringAfter('=')
 
 /** 与 Mac 版连接服务器的做法相同。先确认对方是 NIO Mate，再发送密码。 */

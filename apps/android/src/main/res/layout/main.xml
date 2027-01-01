@@ -32,6 +32,7 @@
             android:visibility="gone">
 
             <TextView
+                android:id="@+id/title"
                 style="@style/Title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -66,5 +67,18 @@
                 android:layout_height="wrap_content"
                 android:text="@string/change_server" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/waiting"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:accessibilityLiveRegion="polite"
+            android:background="@color/surface"
+            android:clickable="true"
+            android:gravity="center"
+            android:text="@string/connecting"
+            android:textColor="@color/secondary"
+            android:textSize="14sp"
+            android:visibility="gone" />
     </FrameLayout>
 </LinearLayout>

@@ -18,7 +18,7 @@ import { applyUiLook, readUiLook } from "./lib/ui-look";
 import { extractVehicleStatus, isValidGps, mapsUrl } from "./lib/vehicle";
 import type { SyncPanelId, SyncTarget } from "./components/SyncControlBar";
 import { RecordTimeline } from "./components/RecordTimeline";
-import { part } from "./lib/part";
+import { INCOMPLETE, part } from "./lib/part";
 import { fetchMaintenance, fetchStatistics } from "./lib/statistics";
 import { fetchRecentDrives, fetchTimelineData } from "./lib/timeline";
 import { recordedTrips } from "./lib/trip";
@@ -218,7 +218,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onLook }: Pr
         {busy ? "同步中…" : refreshActions[target].label}
       </button>}
     </header>}
-    {error && <p className="problem" role="alert">{error}</p>}
+    {error && <p className="problem" role="alert">{error}{error === INCOMPLETE && <> <button type="button" className="btn" onClick={() => parent.location.reload()}>重新载入</button></>}</p>}
     {!data && !error && <p className="muted" role="status">正在读取…</p>}
     {!!data && data.accounts.length > 1 && <div className="timeline-filters-row reward-accounts" role="group" aria-label="看哪个账号">
       {data.accounts.map(({ key, title }) => <button key={key} type="button" aria-pressed={key === data.account}

@@ -27,7 +27,11 @@ class ConnectActivity : Activity() {
         val find = findViewById<Button>(R.id.find)
         find.setOnClickListener { find(find, address) }
         if (state == null && address.text.isEmpty()) find(find, address)
-        password.setOnEditorActionListener { _, _, _ -> submit.performClick() }
+        password.setOnEditorActionListener { _, _, _ ->
+            // 实体键盘的回车会来两次，按钮停用时也照样触发
+            if (submit.isEnabled) submit.performClick()
+            true
+        }
         submit.setOnClickListener {
             val (url, secret) = address.text.toString() to password.text.toString()
             submit.isEnabled = false
@@ -69,6 +73,6 @@ class ConnectActivity : Activity() {
     private fun enter(server: Server) {
         if (isDestroyed) return
         server.save(this)
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        startActivity(openApp(this).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))
     }
 }
