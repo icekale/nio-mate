@@ -219,7 +219,7 @@ adb install -r build/outputs/apk/release/nio-mate-android-release.apk</pre><butt
       <li>Mac app: download the new DMG (<code>arm64</code> for Apple silicon, <code>intel</code> for Intel), quit with ⌘Q, drag the new app to Applications and choose Replace.</li>
       <li>NAS interface: pull the new image in the project, then deploy it again. Restarting alone does not switch to the new version.</li>
       <li>Unraid: click the nio-mate icon on the Docker page and choose Force Update.</li>
-      <li>Android app: download the new package and install it over the old one. The sign-in and settings are kept.</li>
+      <li>Android app: tap "Download and install" under "Settings → App updates", then confirm. v2.15.0 and earlier have no such button, so download the new package and install it over the old one. The sign-in and settings are kept.</li>
       <li>Docker command: run the two commands below, then start it with the original install command.</li>
     </ul>
     <div class="code"><pre id="cmd-update" tabindex="0" aria-label="Update commands">docker pull ghcr.io/icekale/nio-mate:latest
