@@ -8,7 +8,7 @@ import { runInNewContext } from "node:vm";
 import { navGroups, pageLabels } from "../apps/web/nav.js";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-const names = ["index.html", "features.html", "cars.html", "updates.html", "docs.html", "ai.html", "install.html", "guide.html", "faq.html"];
+const names = ["index.html", "features.html", "cars.html", "updates.html", "docs.html", "ai.html", "install.html", "guide.html", "faq.html", "feedback.html"];
 const pages = new Map(names.map(name => [name, read(`site/${name}`)]));
 test("三套配色用到的图片都在", () => {
   const shots = [...pages.values()].join("").matchAll(/data-shot="([^"]+)"/g);
@@ -35,7 +35,7 @@ test("各页的导航和页尾相同，标出当前页", () => {
   for (const [name, page] of pages) {
     for (const tag of [/<nav class="nav"[\s\S]*?<\/nav>/, /<footer>[\s\S]*?<\/footer>/]) assert.equal(part(page, tag), part(home, tag), name);
     const here = { "guide.html": "docs.html", "ai.html": "docs.html" }[name] ?? name;
-    assert.equal(page.match(/<nav class="nav"[\s\S]*? href="([^"]+)" aria-current="page"[\s\S]*?<\/nav>/)?.[1], name === "index.html" ? undefined : here, name);
+    assert.equal(page.match(/<nav class="nav"[\s\S]*? href="([^"]+)" aria-current="page"[\s\S]*?<\/nav>/)?.[1], ["index.html", "feedback.html"].includes(name) ? undefined : here, name);
   }
 });
 
@@ -157,4 +157,68 @@ test("功能说明里的入口和应用的菜单一致", () => {
     const pagesIn = navGroups.find(({ label }) => label === group)?.pages.map(page => pageLabels[page]) ?? [];
     for (const page of list.split("、")) assert.ok(pagesIn.includes(page), `${group} → ${page}`);
   }
+});
+
+// 运行接收函数并提交一次，GitHub 换成假的。返回答复和向 GitHub 发了什么
+async function submit(form: object, { origin = "https://niomate.net", recent = [] as object[], broken = "" } = {}) {
+  let run!: (event: object) => void;
+  const calls: { method: string; path: string; body: any; token: string }[] = [];
+  runInNewContext(read("deploy/edgeone/feedback.js"), {
+    Response, console: { error() {} }, env: { githubToken: "test-token" },
+    addEventListener: (_: string, listen: typeof run) => { run = listen; },
+    async fetch(url: string, { method, body, headers }: { method: string; body?: string; headers: Record<string, string> }) {
+      const path = url.replace("https://api.github.com/repos/icekale/nio-mate-feedback/", "");
+      calls.push({ method, path, body: body && JSON.parse(body), token: headers.authorization });
+      if (broken && path.startsWith(broken)) return new Response("{}", { status: 500 });
+      return Response.json(method === "GET" ? recent : { number: 7 });
+    },
+  });
+  const request = new Request("https://niomate.net/api/feedback", { method: "POST", body: JSON.stringify(form), headers: { origin } });
+  const response: Response = await new Promise(done => run({ request, respondWith: done }));
+  return { status: response.status, allow: response.headers.get("access-control-allow-origin"), reply: await response.json() as { number?: number; lost?: number; error?: string }, calls };
+}
+
+test("反馈存进私有仓库，别人写的内容按原样显示", async () => {
+  const { status, reply, calls } = await submit({ text: "首页打不开\n![x](https://a.test/x.png) @someone <b> #12", app: "Mac 版", contact: "微信\n- 假的一行" });
+  assert.deepEqual([status, reply], [200, { number: 7, lost: 0 }]);
+  const issue = calls.at(-1)!;
+  assert.deepEqual([issue.method, issue.path, issue.token, issue.body.title], ["POST", "issues", "Bearer test-token", "首页打不开"]);
+  assert.ok(issue.body.body.includes("\\!\\[x\\]\\(https\\:"));
+  assert.doesNotMatch(issue.body.body, /@someone|[^\\]<b|#12/);
+  assert.match(issue.body.body, /- 安装方式：Mac 版\n- 版本号：没有填\n- 品牌车型：没有填\n- 联系方式：微信 \\- 假的一行$/);
+});
+
+test("截图最多三张，只收 JPEG，传不上去时照样收下文字", async () => {
+  const form = { text: "看图", shots: ["/9j/AAA=", "iVBORw0KGgo=", "/9j/BBB="] };
+  const good = await submit(form);
+  assert.deepEqual(good.calls.filter(call => call.method === "PUT").map(call => call.body.content), ["/9j/AAA=", "/9j/BBB="]);
+  assert.equal(good.calls.at(-1)!.body.body.match(/!\[截图\]\(https:\/\/github\.com\/icekale\/nio-mate-feedback\/blob\/main\/shots\//g)!.length, 2);
+  const bad = await submit(form, { broken: "contents/" });
+  assert.deepEqual(bad.reply, { number: 7, lost: 2 });
+  assert.match(bad.calls.at(-1)!.body.body, /另有 2 张截图没有保存成功/);
+  assert.equal((await submit({ text: "看图", shots: Array(5).fill("/9j/AAA=") })).calls.filter(call => call.method === "PUT").length, 3);
+});
+
+test("空的、自动填表的、别的网站发来的和一小时内太多的反馈都不收", async () => {
+  const at = (minutes: number) => Array(20).fill({ created_at: new Date(Date.now() - minutes * 60e3).toISOString() });
+  for (const [form, options, status] of [
+    [{ text: "  " }, {}, 400], [{}, {}, 400], [{ text: "广告", trap: "x" }, {}, 400],
+    [{ text: "问题" }, { origin: "https://a.test" }, 403], [{ text: "问题" }, { recent: at(30) }, 429], [{ text: "问题" }, { broken: "issues" }, 502],
+  ] as const) {
+    const got = await submit(form, options);
+    assert.equal(got.status, status);
+    assert.equal(got.reply.number, undefined);
+    assert.ok(got.calls.every(call => call.method === "GET"));
+  }
+  assert.equal((await submit({ text: "问题" }, { recent: at(90) })).status, 200);
+});
+
+test("反馈页和接收函数的地址、字段一致，用 http 打开也能提交", async () => {
+  const page = pages.get("feedback.html")!, receiver = read("deploy/edgeone/feedback.js");
+  assert.match(page, /<form id="form" action="https:\/\/niomate\.net\/api\/feedback" hidden>/);
+  const fields = new Set([...page.matchAll(/<(?:input|textarea)[^>]* name="([^"]+)"/g)].map(([, name]) => name));
+  for (const name of fields) assert.ok(receiver.includes(`'${name}'`), name);
+  assert.equal(fields.size, 6);
+  for (const origin of ["https://niomate.net", "http://niomate.net"]) assert.equal((await submit({ text: "问题" }, { origin })).allow, origin);
+  assert.equal((await submit({ text: "问题" }, { origin: "https://a.test" })).allow, null);
 });
