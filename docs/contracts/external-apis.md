@@ -20,7 +20,7 @@
   1. **车辆 GET**（`method === "GET"` 且 `vehicleRoute(url)` 为真）：`https://app.nio.com` 的 `/app/api/icar/v2/switch/cars`、`/app/api/icar/v2/widget/info`；`https://icar.nio.com` 的 `/api/2/rvs/vehicle/<[\w-]+>/status`、`/api/1/vehicle/journey_merge/status`、`/api/1/vehicle/journeys/daily_data`。
   2. **网关白名单**（`url.origin === "https://gateway-front-external.nio.com"` 且方法匹配 `gatewayRoutes`）。查找前把 `url.pathname` 中连续 `/` 折叠为单个 `/`（`replace(/\/{2,}/g, "/")`），实际请求 URL 不重写。
 
-另外允许读取车辆行程和月报的 3 个 GET（路径含车辆编号，见 3.7.4），以及维保订单和费用明细的 2 个 GET（路径含订单号，蔚来和乐道各一个网关编号，见 3.7.6）。
+另外允许读取车辆行程和月报的 3 个 GET（路径含车辆编号，见 3.7.4），以及维保订单和费用明细的 2 个 GET（路径含订单号，蔚来、乐道和萤火虫各一个网关编号，见 3.7.6）。
 
 `gatewayRoutes`（共 47 条，精确路径 + 方法）：
 
@@ -149,7 +149,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 - `CAR_LIST = https://app.nio.com/app/api/icar/v2/switch/cars`（GET，经 `fetchWithSession` 签名与鉴权）。`discoverVehicles` 要求 HTTP 成功、`result_code === "success"`；列表取 `body.data`（数组）或 `body.data.cars`；每项取 `vehicle_profile.vehicle_id || vehicle_id`，必须匹配 `/^[\w-]{1,100}$/` 并去重；名称取 `display_name || auth_display_name || model_type || "蔚来"`；车型从 `[model_type, profile.model_type, model_name, profile.model_name, name]` 拼接后大写匹配 `/E[SCTLP]\s?\d{1,2}(?:\s?TOURING|T)?/`，去空白并把 `TOURING` 写成 `T`；`image` 是按该车颜色和轮圈生成的图片地址，只接受 `https://*.nio.com`，无需登录即可下载。
 - `vehicleUrl(vehicleId)`：`https://icar.nio.com/api/2/rvs/vehicle/<encodeURIComponent(id)>/status`，重复追加 17 个 `field`：`offcar_mode_status`、`special`、`connection`、`exterior`、`position`、`soc`、`hvac`、`ac_status`、`door`、`window`、`light_status`、`tyre`、`fota`，以及原来由 widget 提供的 `heating`、`maintain`、`lv_batt`、`frdg`，再加 `origin_app_id` 和 `token_app_id`，均为登录时用的 `1100518`（常量 `LOGIN_APP_ID`）。缺这两个参数时蔚来返回 `invalid_param`（`origin_app_id mismatch`），程序退回只带 widget 接口的数据，而 widget 没有胎压、胎温。加上之后同一登录能读回整包车况，包括 `tyre_status` 四轮胎压和胎温。
-- `vehicle_warnings_url(vehicleId)`（crates/nio-fetch/src/urls.rs）：`https://icar.nio.com/api/1/vehicle/{id}/alarm_for_app`，参数 `field=wti_alarm`、`origin_app_id` 和 `token_app_id` 为 `1100518`，签名与车况相同。返回 `data.wti_alarm[]`，为车机上正在显示的报警，没有时为空数组；取 `wti_info.app_display` 和 `description`。完整车况里没有这一项，所以每次读到完整车况后再读一次，放进 `data.alarm`（widget 自带）；读取失败不影响车况和登录。乐道读 `icar.onvo.cn` 上的同一路径，两个 app_id 参数为 `1100173`，未实车验证；萤火虫不读。
+- `vehicle_warnings_url(brand, vehicleId)`（crates/nio-fetch/src/urls.rs）：`https://icar.nio.com/api/1/vehicle/{id}/alarm_for_app`，参数 `field=wti_alarm`、`origin_app_id` 和 `token_app_id` 为 `1100518`，签名与车况相同。返回 `data.wti_alarm[]`，为车机上正在显示的报警，没有时为空数组；取 `wti_info.app_display` 和 `description`。完整车况里没有这一项，所以每次读到完整车况后再读一次，放进 `data.alarm`（widget 自带）；读取失败不影响车况和登录。乐道读 `icar.onvo.cn` 上的同一路径，两个 app_id 参数为 `1100173`；萤火虫读 `icar.firefly.com.cn`，参数为 `1100512`（APP 2.11.0 的 `StatusApi.getRealtimeWTIAlarms`）。两家都未实车验证。
 - 守卫模式的告警列表和录像（`/api/2/sec/rvs/offcar/notification`）只在 `icar.nio.com:4430` 上，要用手机 APP 里的客户端证书，没有证书时返回 `ssl_cert_error`，所以只用车况里的次数 `defender_mode_warn_count`。
 - `widgetUrl(vehicleId)`：`https://app.nio.com/app/api/icar/v2/widget/info?vehicle_id=<id>&widget_size=large&widget_functions=rvs_set_doorlock,rvs_set_air_conditioner,rvs_set_tailgate,rvs_exe_findme`。
 - 车辆请求经 `fetchWithSession` 走 `signedVehicleGet`；响应检查 `result_code` / `resultCode` 为 `success` 或 `0000`。`apps/session/account.ts#verify` 依次尝试 `status` 与 `widget` 两个来源；`readVehicle` 只白名单电量（0–100 才有效）、续航、充电状态/功率、里程、内外温、空调、锁车、门盖/车窗/胎压等字段，缺失读数保持 `null`。多车时 widget 响应必须带 `vehicle_id` 且与所选车辆一致。
@@ -160,7 +160,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 地址：`https://gateway-front-external.nio.com/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder`；可用 `NIO_CHANGE_API_BASE` 覆盖（`CHANGE_BASE`），或用 `NIO_CHANGE_API_URL` 指定完整 URL。`SERVICE_ORDER_URL` 为默认常量。
 - 默认方法 `POST`（`NIO_CHANGE_API_METHOD` 可改 GET/HEAD）；默认请求体 `"{}"`（`NIO_CHANGE_API_BODY`）；头含 `User-Agent: NextevCar/6.3.0 (com.do1.WeiLaiApp; build:2586; iOS 26.2.1)`（网关依赖 App UA，缺失会报“用户名不能为空”）；Token 会话模式由 `fetchWithSession` 注入，无会话时按 `NIO_CHANGE_ACCESS_TOKEN`、`NIO_ACCESS_TOKEN`、`NIO_VEHICLE_ACCESS_TOKEN` 顺序收集并归一为 Bearer，认证失败按消息匹配重试备用 Token。
 - 游标翻页（`usesCursorSync()` 在存在会话时为真；无会话默认 `cursor`，`NIO_CHANGE_API_MODE` 可设 `raw` / `params`）：`buildCursorPageUrl({offset, cursorTime, cursorId})` 先删除 `offset, limit, lastCursorCreateTime, lastCursorId, orderTypes`，补齐默认参数 `hash_type=sha256, lang=zh, region=US, tz_offset=28800, nioAppVersion=6.9.0, appVersion=5.31.0, orderConfVersion=5.31.0, app_ver=6.9.0, inProgressStatus=false, pagination_method=2`，再设置 `offset`、`limit=10`（`CURSOR_PAGE_SIZE`）以及有游标时的 `lastCursorCreateTime` / `lastCursorId`。最多 `CURSOR_MAX_PAGES = 200` 页，每页间隔 800ms（`CURSOR_PAGE_GAP_MS`）；遇到整页旧记录且无变化可提前结束增量同步，但最近 180 天里还有没结束的订单（`oipStatus` 不是 2，名称也不是已完成、已取消等）没翻到时继续往后翻，不然排在十条以后的订单会一直停在旧状态；乐道的列表也一样。
-- 乐道账号先读乐道 APP 订单页（离线包 10099）用的地址：POST `https://gateway-front-external.nio.com/moat/1100023/n/a/oip/serviceOrder/getTabOrder`，JSON 请求体 `app_version, offset, limit, order_types`，头带 `x-request-brand: alps`，没有游标，按 `offset` 翻页。订单类型和蔚来相同（`pe_shaman_change` 等），字段可能是下划线写法，保存前转成驼峰；没写 `vehicleId` 的不猜是哪辆车，不记录、只写日志。不带登录请求返回 `auth_failed`，同一前缀下不存在的路径返回 `resource_not_found`，说明地址有效；**没有用乐道账号验证过**，第一页就被拒、格式不认识或订单都没写 `vehicleId` 时改用上面的蔚来地址；连不上不算被拒，下次再读。`change-ledger-state.json` 的 `ownList` 表示这份列表完整读过一次。
+- 乐道账号先读乐道 APP 订单页（离线包 10099）用的地址：POST `https://gateway-front-external.nio.com/moat/1100023/n/a/oip/serviceOrder/getTabOrder`，JSON 请求体 `app_version, offset, limit, order_types`，头带 `x-request-brand: alps`，没有游标，按 `offset` 翻页。订单类型和蔚来相同（`pe_shaman_change` 等），字段可能是下划线写法，保存前转成驼峰；没写 `vehicleId` 的不猜是哪辆车，不记录、只写日志。不带登录请求返回 `auth_failed`，同一前缀下不存在的路径返回 `resource_not_found`，说明地址有效；**没有用乐道账号验证过**，第一页就被拒、格式不认识或订单都没写 `vehicleId` 时改用上面的蔚来地址；连不上不算被拒，下次再读。`change-ledger-state.json` 的 `ownList` 表示这份列表完整读过一次。萤火虫账号同样先读自己的地址，做法相同，差别见 3.11。
 
 ### 3.4 签到（scripts/nio-checkin.ts）
 
@@ -232,7 +232,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 换电订单只有站名。后台按站名查坐标：POST `https://gateway-front-external.nio.com/moat/2001256/pe/powermap/h5/charge-map/v2/around/keywords/search?types=&app_ver=5.2.0&channel=official&client=pc&brand=nio&hash_type=sha256`，请求体 `{"city":"全国","keywords":<站名>,"types":""}`。这是公开页面 <https://chargermap.nio.com> 自己用的接口，没有公开文档；不带登录授权，`User-Agent` 为应用名称，每秒最多一次。
 - 成功时 `result_code` 为 `success`，`data.search_results` 按类别分组。只取 `point_sub_type` 为 `PowerSwap`、站名去掉“蔚来换电站”、【】里的提示和标点后完全相同，且只有一个位置的结果；`location` 为 `经度,纬度`，GCJ-02，精确到约 100 米。
 - 查到后存在 `vehicle_documents` 的 `swap_stations`，不再查询；没有收录的 30 天后再查。请求失败时停止本轮，约 10 分钟后重试。`NIO_PLACE_NAMES=0` 时不查询。
-- 换电站现在的电池：车主在「换电档案」点开一座站时才读，不在后台读。先按站名搜索得到临时的 `id`，再 GET 同一服务的 `charge-map/v2/power-swap/detail?swap_id=<id>` 换成固定编号（`PS-NIO-…`，进程内记住），这两步不带登录；最后带登录和签名 GET `https://app.nio.com/app/api/pe/v2/power/swap/battery-list`，参数 `parking_lot_id` 和 `swap_id` 都是固定编号，另有 `vehicle_id`。乐道账号（2026-12-30 起，未实车验证）走 `https://app-alps.nio.com/app/api/pe/v2/power/swap/battery-list`，同样的参数和乐道签名（`station_batteries_url(brand, …)`）；搜索和详情两步仍用公共的蔚来充电地图（`brand=nio`），站名比较时去掉“乐道”。
+- 换电站现在的电池：车主在「换电档案」点开一座站时才读，不在后台读。先按站名搜索得到临时的 `id`，再 GET 同一服务的 `charge-map/v2/power-swap/detail?swap_id=<id>` 换成固定编号（`PS-NIO-…`，进程内记住），这两步不带登录；最后带登录和签名 GET `https://app.nio.com/app/api/pe/v2/power/swap/battery-list`，参数 `parking_lot_id` 和 `swap_id` 都是固定编号，另有 `vehicle_id`。乐道和萤火虫账号读同一个地址，用各自的签名，未实车验证：2027-01-01 不带登录试过，签名正确时走到登录校验（`auth_failed`），签名错误时返回 `sign_failed`；`app-alps.nio.com` 和 `app.firefly.com.cn` 上没有这个路径（404 `no Route matched`），2026-12-30 至 v2.14.0 乐道读的就是前者，所以一直读不到。搜索和详情两步仍用公共的蔚来充电地图（`brand=nio`），站名比较时去掉“乐道”。
 - 返回只算适合这辆车的电池：`battery_valid_count` 可用、`battery_count` 总数（都是文字）、`wait_in_line` 排队、`nav_count` 正在前往；`battery_cap_level_sort_list[]` 按种类，`battery_tab_name` 形如 `长续 (2/3)`，其他车的电池形如 `其他 (12)`，每块不写型号（`lower_case_desc` 为空、`battery_cap_series_desc` 为“其他电池”、`battery_cap_level` 为 999），但仍有 `battery_cap_series`，靠它认出型号：0 和 3 为 70/75、2 为 400V 100、8 为 900V 102（真实回答里见过，同一仓位换一辆车查，编号不变）；6 为乐道 60、9 为乐道 85、1 为 84、4 为 150、5 为 50、7 为 42，来自蔚来 APP 置换估价页面的 `batteryPackageType` 对照表，它和前面四个编号一致；其中 6 和 9 已由车主在换电站上和 APP 对过，数量一致（2027-01-01），1、4、5、7 还没有核对过。`status` 为 4 且没有 `battery_occupied` 的算可用（写明“可用”的都是 4）；`battery_list[]` 的 `charging_time_desc` 为还要充的分钟数或 `可用`。
 
 - **加电地图和长途规划**（crates/nio-mated/src/station_map.rs）：同一服务，不带登录授权，打开页面或车主点按钮时才请求。2026-12-31 实测。
@@ -290,6 +290,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
   - `repair/maintenance-requirements-detail/{子订单号}/new`：取 `charge_detail` 的 `derate_amount`（权益抵扣）和 `coupon_deduction_amount`（卡券抵扣），`total` = 工时 + 物料 − 抵扣。
 - 同一服务还有修改、取消订单、确认维修和付款等接口，登录授权只允许用于上面两个 GET。
 - 乐道 APP 的维保详情网页（离线包 10149）用同样的路径和字段，网关编号是 `1100420`，转发到同一个服务。2026-12-10 的网页代码里查到，不带登录能走到鉴权；**没有用乐道账号验证过**，`status_name` 也只来自网页代码，没有见过真实返回。
+- 萤火虫 APP 的同一个网页（离线包 10621）网关编号是 `2000135`（网页代码里的 `fyApi`），同样只确认了地址有效，**没有用萤火虫账号验证过**。
 - 列表里没结束的订单每天也读一次。页面说已完成或已取消时，维保记录和服务订单都按页面显示（存在 `maintenance_bills` 的 `ended`）；页面上还没结束的，仍显示列表的状态。起因是一位乐道车主的维保早已结束，列表里仍是最初的状态（2027-01-01 反馈）。
 - 费用只读已完成的订单，读到后不再查询；没有金额的每天再试一次，最多 14 次。先于换电和行程读取，共用同样的间隔和每轮 60 次的上限。结果存在 `vehicle_documents` 的 `maintenance_bills`，车主填写的存在 `maintenance_costs`，后者优先。
 
@@ -300,7 +301,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
   - `detail`：`{ staging_bill_no, bill_type }`，取 `blocks[]` 中 `billBasicInfo` 的 `bill_amount`（优惠后）和 `duration_info` 的 `begin_date` / `end_date`（毫秒），以及 `app_fields.vin`。
 - `bill_pay_status_desc` 含「省钱包」表示车主办了银行贷款付租金，蔚来注明以银行扣款为准，账单金额不一定是实际扣的钱。
 - 同一服务还有付款、提前还款和授权扣款等接口，登录授权只允许用于上面两个地址。
-- 每天查一次列表，每张账单的明细只打开一次，金额变了再打开。账单属于整个账号，按 VIN 对应订单里的车，已经卖掉的车也有。结果存在 `vehicle_documents` 的 `battery_rent`（乐道为 `battery_rent_onvo`，同一个人的两个品牌各记各的；车辆为 `default`）：只保存 VIN、账期、金额和是否省钱包，不保存姓名、付款方式和发票。蔚来和乐道账号都查询（2026-12-31 起乐道也读，日历里没有实车验证）：乐道 APP 的「账单」离线包 10666（onvo-bill-fe）走同一个 `moat/2000158/v1/app/bill/…` 网关和同样的 `BaasBill` 类型，`origin_app_id`/`token_app_id` 是登录的 `1100173`，请求时网关按 `origin_app_id` 检查。免费换电次数（3.7.6.2）仍只对蔚来账号读：乐道 APP 里没有对应的「服务和权益」接口。
+- 每天查一次列表，每张账单的明细只打开一次，金额变了再打开。账单属于整个账号，按 VIN 对应订单里的车，已经卖掉的车也有。结果存在 `vehicle_documents` 的 `battery_rent`（乐道为 `battery_rent_onvo`，萤火虫为 `battery_rent_firefly`，同一个人的几个品牌各记各的；车辆为 `default`）：只保存 VIN、账期、金额和是否省钱包，不保存姓名、付款方式和发票。蔚来和乐道账号都查询（2026-12-31 起乐道也读，日历里没有实车验证）：乐道 APP 的「账单」离线包 10666（onvo-bill-fe）走同一个 `moat/2000158/v1/app/bill/…` 网关和同样的 `BaasBill` 类型，`origin_app_id`/`token_app_id` 是登录的 `1100173`，请求时网关按 `origin_app_id` 检查。萤火虫（离线包 10645）也是同一个网关和类型，app_id 为 `1100512`，另带 `X-Request-Brand: fy`，未验证。免费换电次数（3.7.6.2）仍只对蔚来账号读：乐道 APP 里没有对应的「服务和权益」接口。
 - 账单在账期结束前几天才出，还没出账单的这一期按上一期的金额算；最后一期提前结束，或过了 5 天仍没有新账单，就不再算。车主填写过租金的日期不用账单。
 
 ### 3.7.6.2 免费换电次数（crates/nio-mated/src/free_swaps.rs）
@@ -312,7 +313,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 ### 3.7.6.3 每次换电的新增电量和实付（crates/nio-mated/src/swap_payments.rs）
 
-- 订单列表（3.3）只有原价 `priceCash`；`isRight` 只标出用了异地加电的，用了免费换电权益的仍是 `false`。实付在订单详情里：GET `https://app.nio.com/app/api/pe/v1/swap/order/{订单号}`，只读，登录和签名与车况相同，取自 APP 换电网页（离线包 10629）。乐道 APP 用同一个网页和路径，主机是 `app-alps.nio.com`，签名是乐道的（3.10）。只允许这一个地址，同一服务的开始换电、取消和付款都不允许。
+- 订单列表（3.3）只有原价 `priceCash`；`isRight` 只标出用了异地加电的，用了免费换电权益的仍是 `false`。实付在订单详情里：GET `https://app.nio.com/app/api/pe/v1/swap/order/{订单号}`，只读，登录和签名与车况相同，取自 APP 换电网页（离线包 10629）。乐道 APP 用同一个网页和路径，主机是 `app-alps.nio.com`，签名是乐道的（3.10）；萤火虫（离线包 10203）的主机是 `app.firefly.com.cn`，签名是萤火虫的（3.11），未验证。只允许这一个地址，同一服务的开始换电、取消和付款都不允许。
 - `data.energy` 是订单的新增电量（kWh），可以为 0 或负数，与 `is_paid` 无关。付款信息取 `is_paid`、`actual_price`（实付的钱）、`is_used_right`（用了车主权益）、`bind_pay_type.desc`（权益或优惠券的名称，如 `免费换电权益`、`车主异地加电权益`、`蔚来换电体验券`；没有而用了权益时用 `rights_type`）和 `power_bonus_paid`（加电补贴付的部分）。原价用订单列表的，用补贴付的旧订单详情里没有 `origin_price`。`is_free_swap` 在付了钱的订单里也是 `true`，不能用。
 - 2026-12-31 用真实账号的 114 个订单核对：列表标出的 14 个详情里都用了权益；列表没有标出的，78 个用了 `免费换电权益`、实付 0，8 个用加电补贴或优惠券付了一部分或全部。
 - 已完成的换电都读一次详情，包括列表标出权益、零元和旧版已读过付款信息的订单。只对有正价、列表未标权益且实付未知的订单同时取付款信息。被拒绝或仍需付款信息的一天后再问，最多 5 次。每次间隔 0.5 秒，一轮最多 60 个，连续 3 个读不到详情就结束这一轮。断网不算读过，出错页的一小时后再问，不占次数。优惠券和加电补贴也按实付算，但不算权益。结果存在 `vehicle_documents` 的 `swap_payments`（属于整个账号，车辆为 `default`，已经卖掉的车也有），不保存车牌、地点和付款方式。乐道账号 2027-01-01 起也读：用假 token 试过，地址存在、签名通过，只在登录这一步被拒；**没有用乐道账号验证过**。`actual_price` 是文字也认。
@@ -375,7 +376,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
   3. POST `/gameplay/v1/moc/daily_onvo/mystery_box/expose`，JSON `{mystery_box_id}`，`data` 为空。
   4. POST `/app/interact/mystery_box/receive`，JSON `{mystery_box_id}`，`issue_status` 1 未领取、2 已领取、3 已过期；商城奖品（`mall`、`car_mall`）要在 APP 里填地址，不调用这一步。
   指纹 `appName=alps-personalized-marketing-h5`。首次验证由 Mac 的系统 WebKit 生成并刮通；Mac WebView 与纯算两条路径的指纹参数已对齐（同一 UA、`channel_source` 与外部 H5 一致）。纯算路径已实测 `profile.json` 返回 `000` 并签发 26 位 Black-Box，但乐道 `open` 网关是否接受纯算指纹尚未在真实账号上验证。`open` 被拒绝时错误信息附带 `result_code`（如 `操作异常（risk）`），被拒仍当天停下；指纹本身没取到时不消耗机会，下一轮再试。
-- **换电站电池**：见 3.7.1 末尾，乐道账号走 `app-alps.nio.com` 的同一路径。乐道车用的也是名为 `… 蔚来换电站` 的站：2026-12-31 在公共地图上抽查 427 座，没有一座名字里带“乐道”，乐道 APP 里的站名也是这样写的。2026-12-30 前对乐道返回「乐道账号还不能查询换电站」，萤火虫仍是。未实车验证。
+- **换电站电池**：见 3.7.1 末尾，和蔚来读同一个地址，用乐道签名。乐道车用的也是名为 `… 蔚来换电站` 的站：2026-12-31 在公共地图上抽查 427 座，没有一座名字里带“乐道”，乐道 APP 里的站名也是这样写的。未实车验证。
 - **车况接口**：按公开项目 `hang_nio_to_death` 的信息，乐道实时车况也是 `https://icar.onvo.cn/api/2/rvs/vehicle/<id>/status`，请求字段为 `offcar_mode_status`、`special`、`connection`、`exterior`、`position`、`soc`、`hvac`、`door`（那个项目没有替乐道请求 `tyre`/`window`/`heating`）。程序另外请求 `tyre` 和 `window`：蔚来安卓 APP 6.11.1 里与乐道共用的车况代码向每个品牌请求同一组 27 个字段，含这两项，还单独列了乐道的胎压报警编号；乐道会不会返回还没有实车确认，整个请求被拒绝或读不出电量时，改用原来的 8 项再问一次，之后一小时内不再带这些字段。另外 16 项（`light`、`window`、`fota`、`maintain`、`heating`、`mix_auth`、`tyre`、`remote_operate_status`、`frdg`、`nearby_car_ctrl`、`key`、`trip_share_status`、`offcar_power_swap_status`、`power_swap_order`、`charge_status_order`、`lv_batt`）出自乐道安卓 APP 2.11.1 的 `com/nio/mp/vehicle/status/StatusField` 枚举（共 24 项，含原来的 8 项），轮询（`StatusLooperImpl` → `/api/2/rvs/vehicle/{id}/status`）的字段过滤为空，即 APP 自己每轮都请求全部 24 项。2026-12-30 用只有一个 L90 订单（`vehicle_order_no`，列表无 `vehicle_id`）的账号实测，带正确签名与 `origin_app_id` / `token_app_id` 均返回 `api_not_accessible`，说明该接口需要已绑定的实车。响应结构按公开项目实现推测为与蔚来相同的 `data.status.*_status`，兼容解析与 fixture 见 `fixtures/onvo/status.json`；2026-12-30 一位 L80 车主反馈（[#181](https://github.com/icekale/nio-mate/issues/181)），补上这两个参数后车辆列表和车况都能读到；我们自己没有实车核对过每个字段。
 
 ### 3.11 萤火虫（Firefly）
@@ -387,6 +388,11 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - **车辆列表（已实测）**：`GET https://icar.firefly.com.cn/api/1/poseidon/switch/cars?account_id=…&subscribe_query=true`，签名用 `app_id=101987`，但必须另带 `origin_app_id=1100512&token_app_id=1100512`（网页登录的 token 属于 1100512；不带或带 101987 返回 `invalid_param` / `appid_need_login`）。`data` 是平铺数组：`{account_id, display_name, resource（车图地址）, vehicle_order_no, data_type, order_source, is_founding_edition}`；车图在 `resource` 字段（`cdn-hydrus.nio.com`）。只有订单的车没有 `vehicle_id`。
 - **车况（按公开真实响应样本对照，未用实车在线验证）**：`GET https://icar.firefly.com.cn/api/2/rvs/vehicle/<id>/status?field=…`，APP 请求 26 个字段（`offcar_mode_status special connection exterior position soc hvac door window light tyre fota heating maintain lv_batt frdg remote_operate_status key mix_auth device_status mode power_swap_order trip_share_status charge_status_order offcar_power_swap_status nearby_car_ctrl`）。只有订单的账号调用返回 403 `api_not_accessible`（与乐道相同）。公开项目 `vvlang/Firefly` 的一次真实响应（2026-12-24 抓包，已脱敏）显示响应各段直接平铺在 `data.*_status`，没有 `data.status` 一层；包含 `mode_status`（整车模式）、`key_status`、`light_status`、`heating_status`（方向盘/前排座椅加热通风/电池保温）、`window_status`（含天窗、后视镜）、`fota_status`、`maintain_status` 等，`sample_time` 是毫秒。官方 APP 内存中也能找到同样的字段名。该响应已作为 `fixtures/firefly/status.json`（只替换了 `vehicle_id`），前后端归一化测试都基于它；`mode` 已加入平铺段映射。
 - **电池**：42.1 kWh（CLTC 420 km，第三方实测可用约 39.5 kWh），2026-10 起另有 60 kWh（560 km）。未填写容量时先按 42.1 kWh 算，60 kWh 的车需要自己改。
+- **行程、订单、账单、维保、换电详情（2027-01-01 起读取，都没有用萤火虫账号验证过）**：地址取自萤火虫 APP 2.11.0 的离线包，返回结构按网页代码和蔚来相同处理，只读。用虚构编号、不带有效登录试过，每个地址都能走到登录或权限检查，说明路径有效。`origin_app_id` 和 `token_app_id` 都是 `1100512`，走网关的请求另带 `X-Request-Brand: fy`。
+  - 行程（离线包 18890）：`https://gateway-front-external.nio.com/moat/2001390/api/1/vehicle/<车>/journey_merge/month_journeys?month=YYYY-MM`、`journey_merge/{journey_id}`、`month_detail`，网关转给 `icar.firefly.com.cn`。同一个网页按品牌选网关：蔚来 `2001389`、乐道 `2001392`、萤火虫 `2001390`；前两家仍用原来的 `1100461` 和 `2000563`。
+  - 换电和服务订单（离线包 10192）：POST `https://gateway-front-external.nio.com/firefly/moat/2001399/n/a/oip/serviceOrder/getTabOrder`，JSON 请求体 `appVersion`（`1.0.2`）、`offset`、`limit`、`orderTypes`，乐道的是下划线写法。读不到时改用蔚来地址，规则同 3.3 的乐道。
+  - 电池租金账单见 3.7.6.1，维保费用见 3.7.6，每次换电的实付和电量见 3.7.6.3，车辆报警见 3.2，换电站电池见 3.7.1。
+  - 没有读：辅助驾驶统计和免费换电次数（没找到萤火虫 APP 里对应的地址）、签到（`/n/c/user/award/checkin`，会改变账号状态，没有账号可试）。
 - **车型**：名称含 `firefly` 或 `萤火虫` 时记为 `Firefly`；车图接受 `*.nio.com` 与 `*.firefly.com.cn`。
 
 ## 4. 通知 payload 与发送行为

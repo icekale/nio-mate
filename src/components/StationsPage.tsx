@@ -74,12 +74,12 @@ function PlaceSearch({ label, placeholder, chosen, onPick }: { label: string; pl
 }
 
 /** 点开的一座站：地址；换电站再读现在的电池 */
-function StationFacts({ id, swap, live, point, tags = [], hours, beside }: { id: string; swap: boolean; /** 能不能读现在的电池 */ live: boolean; point: MapPoint; tags?: string[]; hours?: string | null; /** 旁边的换电站 */ beside?: { name: string; open: () => void } | null }) {
+function StationFacts({ id, swap, point, tags = [], hours, beside }: { id: string; swap: boolean; point: MapPoint; tags?: string[]; hours?: string | null; /** 旁边的换电站 */ beside?: { name: string; open: () => void } | null }) {
   const { data, error } = useLoaded(() => getJson<StationDetail>(`/api/station-map/detail?kind=${swap ? "swap" : "charge"}&id=${encodeURIComponent(id)}`, "detail"), id);
   return <div className="place-more">
     {(tags.length > 0 || hours) && <p className="stat-note">{[...tags.map(fromServer), hours && t`营业 ${hours}`].filter(Boolean).join(" · ")}</p>}
     {error ? <p className="stat-note" role="alert">{error}</p> : <p className="stat-note">{data ? data.address ?? t`没有地址` : t`正在读取…`}</p>}
-    {swap && live && data?.number && <StationNow number={data.number} />}
+    {swap && data?.number && <StationNow number={data.number} />}
     {beside && <p className="station-beside"><span>{t`旁边有换电站`}</span><button type="button" className="timeline-preset" onClick={beside.open}>{beside.name}</button></p>}
     <p><a className="btn" href={mapsUrl(point.lat, point.lng)} target="_blank" rel="noreferrer">{t`在高德地图打开`}</a></p>
   </div>;
@@ -143,7 +143,6 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
   useEffect(() => { if (base.car) void search(base.car, FIRST_KM, false); /* 只在打开时查一次 */ }, []);
 
   const others = kinds.has("other");
-  const live = brand !== "firefly";
   const shown = useMemo(() => shownStations(found?.stations ?? [], kinds, openOnly), [found, kinds, openOnly]);
   const rows = more ? shown : shown.filter((station, i) => i < ROWS || station.id === picked?.id);
   const plan = tab === "plan" ? plans[chosen] ?? null : null;
@@ -243,7 +242,7 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
             return <li key={station.id} className={open ? "picked" : undefined}>
               <button type="button" aria-expanded={open} onClick={() => pick(station, true)}><span>{station.name}</span>
                 <small>{[STATION_KINDS[station.kind].label, kmText(station.km), visits && t`去过 ${visits} 次`].filter(Boolean).join(" · ")}{station.closed && <b className="station-closed">{fromServer(station.closed)}</b>}</small></button>
-              {open && <StationFacts id={station.id} swap={station.kind === "swap"} live={live} point={station} tags={station.tags} hours={station.hours}
+              {open && <StationFacts id={station.id} swap={station.kind === "swap"} point={station} tags={station.tags} hours={station.hours}
                 beside={swap && { name: swap.name.replace(/\s*蔚来换电站$/, "") + (swap.closed ? t`（${fromServer(swap.closed)}）` : ""), open: () => goBeside(swap) }} />}
             </li>;
           })}
@@ -267,12 +266,12 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
           <ol className="place-list">{plan.stops.map((item, i) => <li key={i} className={i === stop ? "picked" : undefined}>
             <button type="button" aria-expanded={item.id ? i === stop : undefined} onClick={() => pickStop(i, true)}><span>{item.kind === "swap" ? t`换电 · ` : item.kind ? t`充电 · ` : ""}{item.name}</span>
               <small>{[item.note, item.next && t`之后${item.next}`].filter(Boolean).join(" · ")}</small></button>
-            {i === stop && item.id && <StationFacts id={item.id} swap={item.kind === "swap"} live={live} point={item} />}
+            {i === stop && item.id && <StationFacts id={item.id} swap={item.kind === "swap"} point={item} />}
           </li>)}</ol>
         </>}
       </div>}
     </div>
-    <p className="stat-note stations-source">{say`${brand !== "nio" && t`站点来自蔚来，不一定都适合这辆车，${live ? t`点开换电站看有没有合适的电池，` : ""}以品牌 APP 为准。`}数据来自蔚来充电地图，打开这一页、点查找或规划路线时才读。会发送地图中心的位置（精确到约 100 米）、输入的地名，以及路线的起点、终点、车型、电耗和电池度数，不带账号和车辆编号；看换电站现在的电池时才带登录。`}</p>
+    <p className="stat-note stations-source">{say`${brand !== "nio" && t`站点来自蔚来，不一定都适合这辆车，点开换电站看有没有合适的电池，以品牌 APP 为准。`}数据来自蔚来充电地图，打开这一页、点查找或规划路线时才读。会发送地图中心的位置（精确到约 100 米）、输入的地名，以及路线的起点、终点、车型、电耗和电池度数，不带账号和车辆编号；看换电站现在的电池时才带登录。`}</p>
   </div>;
 }
 

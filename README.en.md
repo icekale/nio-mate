@@ -316,12 +316,24 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ## Changelog
 
-### v2.15.0
+### Unreleased
 
 - **Checked against NIO**: a new card under Statistics compares distance, swaps and charged energy of every finished month with NIO's monthly report, and swap costs with the orders. Months that differ show by how much and why, and every month can be opened. It only compares and never changes your figures.
 - **Public charging counts with what was paid**: charging paid in the NIO app now counts with the amount and place of its order. Before, only swap orders did, and charging needed a geofence price or your own entry. Charges the car shows no record of are listed as well.
+
+**Firefly** (none of this has been confirmed with a real Firefly account or car yet; when something cannot be read, the car's status is not affected. Please tell us how it goes in [Issues](https://github.com/icekale/nio-mate/issues))
+
+- **Official trips**: battery level at the start and end, energy use and routes are read from the trip page of the Firefly app, including earlier trips, instead of only being worked out on your device from the car's status.
+- **Swap and service orders**: read from the address of the Firefly app's order page first, and from the previous address if that fails. What you paid for each swap, what was deducted and the energy added come from the order details.
+- **Maintenance costs and battery rent bills**: added to "Totals" automatically, so you do not have to enter them.
+- **Vehicle warnings**: warnings the car is showing, such as tyre pressure, are displayed and sent as alerts, as for NIO.
+- **Swap station batteries**: open a swap station on the charging map or in the swap archive to see how many batteries it has now.
+
+**Fixed**
+
 - **The first day with trips no longer counts too few kilometres**: if NIO only kept the trips of the second half of that day, the distance of the first half now counts for the day and the month as well.
 - **A software update no longer adds a battery swap**: in the moment the new software is in, NIO reports the same state as during a swap, so every update used to add a "swap" without an order to the swap count and the timeline. Those are removed automatically after updating. Swaps with an order are not affected.
+- **ONVO accounts could not see the batteries a swap station has now**: the address used before does not exist; the same address as for NIO is used now. Not yet confirmed with a real ONVO account.
 
 ### v2.14.0
 

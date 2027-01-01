@@ -147,53 +147,48 @@ pub fn vehicle_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
     Ok(url)
 }
 
-/// The warnings the car shows right now, such as a flat tyre; empty when all is well.
-pub fn vehicle_warnings_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
-    let mut url = Url::parse("https://icar.nio.com/api/1/vehicle/")?;
-    if let Ok(mut path) = url.path_segments_mut() {
-        path.pop_if_empty().extend([vehicle_id, "alarm_for_app"]);
-    }
-    url.query_pairs_mut()
-        .append_pair("field", "wti_alarm")
-        .append_pair("origin_app_id", LOGIN_APP_ID)
-        .append_pair("token_app_id", LOGIN_APP_ID);
-    Ok(url)
-}
-
-/// ONVO's warnings the car shows right now, the same list the ONVO app reads.
-pub fn onvo_vehicle_warnings_url(vehicle_id: &str) -> Result<Url, url::ParseError> {
-    let mut url = Url::parse("https://icar.onvo.cn/api/1/vehicle/")?;
-    if let Ok(mut path) = url.path_segments_mut() {
-        path.pop_if_empty().extend([vehicle_id, "alarm_for_app"]);
-    }
-    url.query_pairs_mut()
-        .append_pair("field", "wti_alarm")
-        .append_pair("origin_app_id", ONVO_LOGIN_APP_ID)
-        .append_pair("token_app_id", ONVO_LOGIN_APP_ID);
-    Ok(url)
-}
-
-/// The gateway that the app of each brand asks about swaps, with the same paths.
-fn app_origin(brand: Brand) -> &'static str {
+/// The app id under which the web login of each brand is made; most services want to be told.
+pub fn login_app_id(brand: Brand) -> &'static str {
     match brand {
-        Brand::Onvo => "https://app-alps.nio.com",
-        _ => "https://app.nio.com",
+        Brand::Nio => LOGIN_APP_ID,
+        Brand::Onvo => ONVO_LOGIN_APP_ID,
+        Brand::Firefly => FIREFLY_LOGIN_APP_ID,
     }
 }
 
-/// The page of one swap order.
-pub fn swap_order_url(brand: Brand, order: &str) -> String {
-    format!("{}/app/api/pe/v1/swap/order/{order}", app_origin(brand))
+/// The warnings the car shows right now, such as a flat tyre; empty when all is well.
+pub fn vehicle_warnings_url(brand: Brand, vehicle_id: &str) -> Result<Url, url::ParseError> {
+    let origin = match brand {
+        Brand::Nio => "https://icar.nio.com",
+        Brand::Onvo => "https://icar.onvo.cn",
+        Brand::Firefly => "https://icar.firefly.com.cn",
+    };
+    let mut url = Url::parse(&format!("{origin}/api/1/vehicle/"))?;
+    if let Ok(mut path) = url.path_segments_mut() {
+        path.pop_if_empty().extend([vehicle_id, "alarm_for_app"]);
+    }
+    let app_id = login_app_id(brand);
+    url.query_pairs_mut()
+        .append_pair("field", "wti_alarm")
+        .append_pair("origin_app_id", app_id)
+        .append_pair("token_app_id", app_id);
+    Ok(url)
 }
 
-/// The batteries a swap station holds for one car, and who is waiting there.
-pub fn station_batteries_url(
-    brand: Brand,
-    station: &str,
-    vehicle_id: &str,
-) -> Result<Url, url::ParseError> {
-    let origin = app_origin(brand);
-    let mut url = Url::parse(&format!("{origin}/app/api/pe/v2/power/swap/battery-list"))?;
+/// The page of one swap order, which the app of each brand asks its own gateway for.
+pub fn swap_order_url(brand: Brand, order: &str) -> String {
+    let origin = match brand {
+        Brand::Nio => "https://app.nio.com",
+        Brand::Onvo => "https://app-alps.nio.com",
+        Brand::Firefly => "https://app.firefly.com.cn",
+    };
+    format!("{origin}/app/api/pe/v1/swap/order/{order}")
+}
+
+/// The batteries a swap station holds for one car, and who is waiting there. Only NIO's gateway has
+/// this address; it takes the signatures of the other brands as well.
+pub fn station_batteries_url(station: &str, vehicle_id: &str) -> Result<Url, url::ParseError> {
+    let mut url = Url::parse("https://app.nio.com/app/api/pe/v2/power/swap/battery-list")?;
     url.query_pairs_mut()
         .append_pair("parking_lot_id", station)
         .append_pair("swap_id", station)

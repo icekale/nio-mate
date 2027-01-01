@@ -230,6 +230,63 @@ async fn an_onvo_car_shows_its_tyres_or_at_least_what_it_showed_before() {
     }
 }
 
+/// Answers like Firefly, whose sections are not in a `status` block.
+struct Firefly;
+
+impl Transport for Firefly {
+    async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+        assert_eq!(request.url.host_str(), Some("icar.firefly.com.cn"));
+        let body = if request.url.path().ends_with("/alarm_for_app") {
+            let app = request.url.query_pairs();
+            let app = app.into_owned().find(|(key, _)| key == "origin_app_id");
+            assert_eq!(app.unwrap().1, nio_fetch::FIREFLY_LOGIN_APP_ID);
+            json!({
+                "result_code": "success",
+                "data": {"wti_alarm": [{"wti_code": "WTIL-158", "wti_info": {"app_display": "左前轮胎压力低"}}]}
+            })
+            .to_string()
+        } else {
+            include_str!("../../../fixtures/firefly/status.json").to_string()
+        };
+        Ok(HttpResponse {
+            status: 200,
+            body: body.into_bytes(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_firefly_car_shows_its_warnings() {
+    let (root, config, state) = two_cars("");
+    {
+        let mut core = state.core.lock().unwrap();
+        let mut account = core.session.account().unwrap().clone();
+        account.login.brand = nio_auth::Brand::Firefly;
+        account.login.cars.truncate(1);
+        account.login.cars[0].id = "firefly-veh-1".into();
+        account.login.vehicle_id = Some("firefly-veh-1".into());
+        core.session = nio_api::SessionCore::memory(Some(account));
+    }
+    let car = CarPoll {
+        vehicle_id: None,
+        log_success: true,
+        try_status: true,
+    };
+    poll_car(&config, &state, &Firefly, &mut NoRenewer, &car)
+        .await
+        .unwrap();
+    let dir = nio_mated::vehicle_extra::resolve_extra_data_dir(
+        &root.join("data/data"),
+        &config.profile,
+        Some("firefly-veh-1"),
+    );
+    let saved = std::fs::read(dir.join("vehicle.json")).unwrap();
+    let saved: Value = serde_json::from_slice(&saved).unwrap();
+    assert!(saved["data"]["status"]["soc_status"].is_object());
+    assert_eq!(saved["data"]["alarm"][0]["wti_code"], "WTIL-158");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// Every request goes to a local port that drops the connection, so the attempts show in the logs.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_scheduler_polls_other_cars_only_while_tracking_is_on_and_waits_for_a_chosen_car() {
