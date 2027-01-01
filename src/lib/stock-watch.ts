@@ -132,26 +132,22 @@ export function stockWatchSummaryTone(
   return "danger";
 }
 
-export async function notifyStockInStock(item: StockWatchItemSnapshot): Promise<void> {
-  if (!("Notification" in window)) return;
+/** 提醒有没有显示出来 */
+export async function notifyStockInStock(item: StockWatchItemSnapshot): Promise<boolean> {
+  if (!("Notification" in window)) return false;
 
   let permission = Notification.permission;
   if (permission === "default") {
     permission = await Notification.requestPermission();
   }
-  if (permission !== "granted") return;
+  if (permission !== "granted") return false;
 
-  const changedOnly = item.status !== "in_stock" && item.evidence?.includes("响应有变化");
-  const body = changedOnly
-    ? `${item.goodsName ?? item.name} 的库存响应有变化`
-    : item.goodsName
-      ? `${item.goodsName} 现在有货了`
-      : "监控的商品现在有货了";
-  const notification = new Notification(changedOnly ? `${item.name} 响应变化` : `${item.name} 有货提醒`, {
-    body,
+  const notification = new Notification(`${item.name} 有货提醒`, {
+    body: item.goodsName ? `${item.goodsName} 现在有货了` : "监控的商品现在有货了",
   });
   notification.onclick = () => {
     window.open(item.url, "_blank", "noopener,noreferrer");
     window.focus();
   };
+  return true;
 }

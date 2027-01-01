@@ -172,7 +172,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
   - GET `/n/c/award/v2/square?moc_id=<活动编号>`：`calender[]`（蔚来的拼写）每天一项，含 `date_str`、`is_today`、`card`、`display_status`：`signed_with_card` 已有卡、`card_claimable` 已签到但卡没领（页面写「卡片未送达」「手动领取」）、`signed_no_card` 已签到没有卡、`re_signable` 可补签、`today_unsigned`、`unsigned`、`future`；`today_card_popup` 表示今天的卡还没弹出过
   - POST `/n/a/gameplay/v1/moc/checkin_activity/card/claim`，JSON `{date_str}`：领一天的卡，返回 `status`（`issued` / `already_issued`）和 `card`（`slogan`、`name`、`image`）；真实返回的 `slogan` 是系列名（如「加电风景线海报系列」），不是单张卡的名字
   - POST `/n/a/gameplay/v1/moc/checkin_activity/card/ack`，JSON `{date_str}`：卡片弹窗显示过，之后 APP 不再弹
-  - 同一页的补签 `/n/c/award/v2/re-checkin` 会用掉补签卡，兑换 `/n/a/gameplay/v1/brick/prize/exchange` 会用掉兑换卡，都不在允许的地址里
+  - 同一页的补签 `/n/c/award/v2/re-checkin` 会用掉补签卡，兑换 `/n/a/gameplay/v1/brick/prize/exchange` 会用掉兑换卡，都不在允许的地址里；`moat/10086/n/a/award_cn/checkin/re-checkin` 会不会用掉补签卡不清楚，也不在里面
   - 当天结果单独记在账号目录的 `last-fetch-sign-card.json`，重试间隔和签到相同
 
 ### 3.5 福利中心（scripts/nio-welfare.ts）
@@ -346,7 +346,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 默认商品：`DEFAULT_TARGETS` 中 `swap`（换电券）与 `drive`（驾享券），链接均为 `https://vtravel.link2shops.com/yiyuan/#/detail?activityId=...&goodsId=...&channelId=73b34182aaed4559b56e5504801f557b&platformTp=T0098|T0099`；`NIO_STOCK_WATCH_URL` 可覆盖 `swap` 链接。
 - 查询接口：`POST https://vtravel.link2shops.com/vfuliApi/api/client/ypJyActivity/goodsDetail`，JSON 为 `{activityId, goodsId, channelId, platformTp}`（由商品链接 hash 或 search 解析）；超时 15 秒。请求头：`Content-Type: application/json`、Chrome UA、`Referer: https://vtravel.link2shops.com/yiyuan/`、`Origin: https://vtravel.link2shops.com`、`Cookie`、`token`（若配置）。
 - 认证：`NIO_STOCK_WATCH_COOKIE` 与 `NIO_STOCK_WATCH_TOKEN`。Cookie 构建时删除已有的 `SZCRtoken` 段，再以 `SZCRtoken=<NIO_STOCK_WATCH_TOKEN>` 追加；配置 Token 时同时发送 `token` 头。
-- 判定：响应数字 `code` 必须为 `0`，否则视为错误；在 `goodsMap`（或递归找到的带 `stock`/`stockStatus` 的对象）中，`stock > 0` 或 `stockStatus === 1` 即 `in_stock`；无匹配且未登录为 `unknown`（无法确认（未登录）），无匹配但已登录也为 `unknown`。响应指纹为 `JSON.stringify({id, name, stock, stockStatus, btnName, jumpBtnName, soldOutPrompt})`。`alert` 保持为真直到确认，或在新进入 `in_stock` / 指纹变化时置真。轮询间隔最小 60 秒、默认 300 秒（`NIO_STOCK_WATCH_POLL_SEC`），状态写入 `${dataDir}/stock-watch.json`。
+- 判定：响应数字 `code` 必须为 `0`，否则视为错误；在 `goodsMap`（或递归找到的带 `stock`/`stockStatus` 的对象）中，`stock > 0` 或 `stockStatus === 1` 即 `in_stock`；无匹配且未登录为 `unknown`（无法确认（未登录）），无匹配但已登录也为 `unknown`。响应指纹为 `JSON.stringify({id, name, stock, stockStatus, btnName, jumpBtnName, soldOutPrompt})`。`alert` 只在重新有货时置真，直到送达、确认或又没货；有货时只是数量变化、中间有一次检查失败，都不算。Mac 应用的通知队列没有设置时（Docker 版），提醒写进 `notices.json`，由连接的 Mac 和手机应用取走。请求不跟随跳转，以免把 `token` 交给别的服务器。轮询间隔最小 60 秒、默认 300 秒（`NIO_STOCK_WATCH_POLL_SEC`），状态写入 `${dataDir}/stock-watch.json`。
 
 ### 3.9 第三方：同盾（palm.nio.com）与网易验证码
 

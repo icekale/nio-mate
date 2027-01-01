@@ -43,7 +43,7 @@ export function StockWatchLoginPanel({ stockWatch, onPollSecChange, onSaveAuth }
         {stockWatch?.tokenConfigured ? "已配置" : "未配置"}。换电和驾享共用。留空表示不修改。
       </p>
       {workspaceKey && <p className="muted">
-        配置库存登录信息后开始定时检查。看板打开时会显示库存变化。
+        配置库存登录信息后开始定时检查。重新有货时提醒。
         {permission === "default" && <button className="btn" type="button"
           onClick={async () => setPermission(await Notification.requestPermission())}>开启浏览器通知</button>}
         {permission === "granted" && " 已开启浏览器通知。"}

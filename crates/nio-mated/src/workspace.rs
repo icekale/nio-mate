@@ -1639,11 +1639,9 @@ impl DaemonWorkspace {
 
     fn stock_watch_job(&self, request: &WorkspaceRequest) -> crate::stock_watch::StockWatchJob {
         let (_, data_dir) = self.account_and_data_dirs(request);
-        crate::stock_watch::StockWatchJob::new(
-            data_dir,
-            self.env_file.clone(),
-            crate::change::job_env(&self.env_file),
-        )
+        let env = crate::change::job_env(&self.env_file);
+        let notices = self.data_dir.join(nio_api::NOTICES_FILE);
+        crate::stock_watch::StockWatchJob::new(data_dir, notices, self.env_file.clone(), env)
     }
 
     fn handle_stock_watch(&self, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {

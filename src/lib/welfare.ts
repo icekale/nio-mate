@@ -131,6 +131,10 @@ export interface WelfareAutoState {
   openedBoxes: WelfareOpenedBox[];
   /** 开出来还没领到的奖品，和已经试了几次；连接的服务器版本较旧时没有 */
   pendingPrizes?: Record<string, { tries: number; at: number }>;
+  /** 领到了还没打开的盲盒 */
+  pendingBoxes?: Record<string, { title: string; at: number }>;
+  /** 没有成功的事和原因，隔几小时再试 */
+  problems?: Record<string, string>;
   failedOpens: Record<string, number>;
   browsedTasks: Record<string, number>;
   receivedGroupBoxes: string[];
@@ -156,7 +160,8 @@ export interface WelfareSnapshot {
   claimable: WelfareTask[];
   boxes: WelfareBox[];
   center: WelfareCenter;
-  exchangeCard?: WelfareExchangeCard;
+  /** 没有读到时为 null */
+  exchangeCard?: WelfareExchangeCard | null;
   squareTasks?: WelfareSquareTask[];
   benefitTasks?: WelfareTask[];
   auto: WelfareAutoState;

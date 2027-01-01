@@ -720,3 +720,33 @@ fn quick_auth_http_logs_and_runs_the_change_fetch() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(quick_auth_http_logs_and_runs_the_change_fetch_inner());
 }
+
+/// The login is sent to what is saved here.
+#[test]
+fn only_addresses_of_nio_are_taken() {
+    let root = temp_root("hosts");
+    let ctx = ctx_at(&root, "", false);
+    let token = "tok_raw_1234567890abcdef";
+    let path = "app/api/icar/v2/widget/info?sign=abc&timestamp=1750000000";
+    for host in [
+        "notnio.com",
+        "nio.com.example.test",
+        "example.test\\.nio.com",
+        "app.nio.com@example.test",
+    ] {
+        let url = format!("https://{host}/{path}");
+        apply_quick_auth(&format!("Bearer {token}\n{url}"), &ctx);
+        assert!(!env_map(&ctx).contains_key("NIO_VEHICLE_API_URL"), "{host}");
+        let har = json!({"log": {"entries": [
+            har_entry(&url, "GET", "2026-06-01T00:00:00Z", Some("tok_other_1234567890abcdef"), 200, "{}"),
+        ]}});
+        apply_quick_auth(&har.to_string(), &ctx);
+        let saved = env_map(&ctx);
+        assert!(!saved.contains_key("NIO_VEHICLE_API_URL"), "{host}");
+        assert_eq!(saved["NIO_VEHICLE_ACCESS_TOKEN"], token, "{host}");
+        assert!(!apply_slot_auth("widget", &url, "", &ctx).ok, "{host}");
+    }
+    let url = format!("https://app.nio.com/{path}");
+    assert!(apply_slot_auth("widget", &url, "", &ctx).ok);
+    std::fs::remove_dir_all(root).unwrap();
+}

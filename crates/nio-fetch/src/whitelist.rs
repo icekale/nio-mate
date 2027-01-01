@@ -10,7 +10,6 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         "/moat/10086/n/c/award/square"
         | "/moat/10086/n/c/award/v2/square"
         | "/moat/10086/n/c/award/task/home"
-        | "/moat/10086/n/c/award/v2/task/home"
         | "/moat/10086/n/c/user/checkin/info"
         | "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/in_progress"
         | "/moat/10086/n/a/app/bs/csd-task/in/v2/completed/page"
@@ -49,9 +48,7 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/moat/10086/n/a/app/bs/csd-task/in/v2/task/draw"
         | "/moat/10086/n/a/app/bs/csd-task/in/v2/welfare/task/schedule"
         | "/moat/10086/n/c/award/v2/checkin"
-        | "/moat/10086/n/a/award_cn/checkin/re-checkin"
         | "/moat/10086/n/a/csd-page/recommendation/detail/area"
-        | "/moat/10086/n/a/gameplay/v1/moc/checkin_activity/card/claim"
         | "/moat/10086/n/a/gameplay/v1/moc/checkin_activity/reward/ack"
         | "/moat/10086/n/c/app/event/sync"
         | "/moat/10086/n/a/csd-activity/checkin"
@@ -327,6 +324,8 @@ mod tests {
             let path = format!("a/gameplay/v1/moc/checkin_activity/card/{card}");
             assert!(route(&path, "POST").is_some(), "{card}");
         }
+        let url = format!("{GATEWAY_ORIGIN}/moat/10086/n/a/award_cn/checkin/re-checkin");
+        assert_eq!(allowed_route(&Url::parse(&url).unwrap(), "POST"), None);
         // A make-up check-in and the exchange use something up.
         for path in [
             "c/award/v2/re-checkin",
