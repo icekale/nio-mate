@@ -2399,7 +2399,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nio-api"
-version = "2.15.0"
+version = "2.16.0"
 dependencies = [
  "axum",
  "flate2",
@@ -2415,7 +2415,7 @@ dependencies = [
 
 [[package]]
 name = "nio-auth"
-version = "2.15.0"
+version = "2.16.0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -2430,7 +2430,7 @@ dependencies = [
 
 [[package]]
 name = "nio-core"
-version = "2.15.0"
+version = "2.16.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2438,7 +2438,7 @@ dependencies = [
 
 [[package]]
 name = "nio-fetch"
-version = "2.15.0"
+version = "2.16.0"
 dependencies = [
  "md-5",
  "nio-auth",
@@ -2453,7 +2453,7 @@ dependencies = [
 
 [[package]]
 name = "nio-mate-desktop"
-version = "2.15.0"
+version = "2.16.0"
 dependencies = [
  "nio-auth",
  "nio-core",
@@ -2473,7 +2473,7 @@ dependencies = [
 
 [[package]]
 name = "nio-mated"
-version = "2.15.0"
+version = "2.16.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2503,7 +2503,7 @@ dependencies = [
 
 [[package]]
 name = "nio-shadow"
-version = "2.15.0"
+version = "2.16.0"
 dependencies = [
  "nio-core",
  "nio-store",
@@ -2513,7 +2513,7 @@ dependencies = [
 
 [[package]]
 name = "nio-store"
-version = "2.15.0"
+version = "2.16.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
