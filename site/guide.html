@@ -54,10 +54,10 @@
 
 <section class="index" aria-label="功能目录">
   <div><h2>看车况</h2><p><a href="#home">车辆概览</a><a href="#dispatch">车辆调度</a><a href="#ota">软件更新</a><a href="#tray">菜单栏面板和桌面小组件</a></p></div>
-  <div><h2>行程和地点</h2><p><a href="#drives">行程记录</a><a href="#map">行程地图和时间线</a><a href="#places">地点与足迹</a><a href="#fence">地理围栏</a><a href="#journeys">旅途</a></p></div>
+  <div><h2>行程和地点</h2><p><a href="#drives">行程记录</a><a href="#map">行程地图和时间线</a><a href="#places">地点与足迹</a><a href="#fence">地理围栏</a><a href="#journeys">旅途</a><a href="#camping">露营记录</a></p></div>
   <div><h2>补能和电池</h2><p><a href="#swaps">换电档案</a><a href="#charge">充电记录</a><a href="#battery">电池与续航</a><a href="#orders">服务订单</a></p></div>
   <div><h2>统计和花费</h2><p><a href="#overview">统计总览</a><a href="#trends">历史趋势</a><a href="#badges">成就与海报</a></p></div>
-  <div><h2>提醒、福利和接入</h2><p><a href="#alerts">提醒和月报</a><a href="#rewards">签到和福利</a><a href="#ha">Home Assistant</a><a href="#accounts">几个账号一起登录</a><a href="#former">老伙伴</a><a href="#visitors">家庭成员和权限</a><a href="#skin">三家配色</a><a href="#language">界面语言</a><a href="#android">安卓应用</a><a href="#server">Mac 显示 NAS 上的记录</a><a href="#backup">备份与恢复</a></p></div>
+  <div><h2>提醒、福利和接入</h2><p><a href="#alerts">提醒和月报</a><a href="#rewards">签到和福利</a><a href="#ha">Home Assistant</a><a href="#ask">AI 查询</a><a href="#accounts">几个账号一起登录</a><a href="#former">老伙伴</a><a href="#visitors">家庭成员和权限</a><a href="#skin">三家配色</a><a href="#language">界面语言</a><a href="#android">安卓应用</a><a href="#server">Mac 显示 NAS 上的记录</a><a href="#backup">备份与恢复</a></p></div>
 </section>
 
 <section id="car" data-group="看车况">
@@ -65,7 +65,7 @@
   <article class="item pic" id="home">
     <div><h3>车辆概览</h3><p class="path">概览 → 车辆概览</p><p>电量、续航、车锁、门窗、胎压、温度、报警和总里程放在一页，需要留意的标成黄色。</p>
     <ul class="plain-list"><li>没锁车、门窗没关、胎压不对，会写明是哪扇门、哪个轮胎</li><li>车名下面写明停在哪里、停了多久，点开是地图；充电时还有功率和预计几点充满</li><li>上次行程和补能、本月用车，以及几辆车先充哪辆</li><li>点一下续航，在 CLTC 续航和实估续航之间切换</li><li>最下面点开「全部车况」，看电池、车身、轮胎、座舱、软件与维保；再点「查看全部数据」，按卡片列出蔚来返回的其他读数，这些卡片可以拖动排序，也可以隐藏</li><li>车的图片来自蔚来，颜色和轮圈与实车一致，也可以换成自己拍的照片</li><li>手机上点顶部的车名选车，往下拉刷新车况</li><li>第一次登录后，这里显示以前的记录导入到哪一步</li></ul></div>
-    <img data-shot="$-web.webp" src="img/nio-web.webp" width="1920" height="1200" loading="lazy" alt="网页版首页：电量、续航、车身安全和座舱环境">
+    <img data-shot="$-web.webp" src="img/nio-web.webp" width="1920" height="1200" loading="lazy" alt="网页版首页：电量、续航、停在哪里，以及车锁、门窗、胎压、温度、报警和总里程">
   </article>
   <article class="item" id="dispatch">
     <div><h3>车辆调度</h3><p class="path">概览 → 车辆调度</p><p>家里有几辆车时，看今晚先充哪一辆。</p>
@@ -105,6 +105,10 @@
     <div><h3>旅途</h3><p class="path">行程 → 旅途</p><p>把一次出远门的行程和补能收在一起。</p>
     <ul class="plain-list"><li>离家过夜且超过 150 公里的出行会自动列出来，名称、途经城市、里程和补能都填好</li><li>可以改名称、日期，写备注，也可以自己选日期新建</li><li>整段路的电耗，以及行驶、补能和停车各占多少时间</li></ul></div>
   </article>
+  <article class="item" id="camping" data-words="过夜 外放电 放电枪 露营模式">
+    <div><h3>露营记录</h3><p class="path">行程 → 露营记录</p><p>在车里打开露营模式，或用放电枪给电器供电，都会自动记下。</p>
+    <ul class="plain-list"><li>时间、地点、过夜几晚、车外气温、用了多少电和对外放了多少电</li><li>露营时推算剩下的电还能用多久</li><li>可以做成分享图片，勾选后才写地点</li><li>还没有用真实的露营或放电确认过</li></ul></div>
+  </article>
 </section>
 
 <section id="energy" data-group="补能和电池">
@@ -127,23 +131,23 @@
   </article>
   <article class="item" id="orders">
     <div><h3>服务订单</h3><p class="path">补能 → 服务订单</p><p>换电、维保等订单，点开看明细。</p>
-    <ul class="plain-list"><li>维保的实付金额和权益抵扣自动读取，计入总花费</li><li>金额不对时可以自己改，也可以补上另外买的轮胎</li></ul></div>
+    <ul class="plain-list"><li>选哪辆车就列哪辆的订单，选「所有车」时一起列出</li><li>维保的实付金额和权益抵扣自动读取，计入总花费</li><li>金额不对时可以自己改，也可以补上另外买的轮胎</li><li>「换电统计」写明权益、优惠券和补贴抵掉了多少钱</li></ul></div>
   </article>
 </section>
 
 <section id="stats" data-group="统计和花费">
   <h2>统计和花费</h2>
   <article class="item" id="overview">
-    <div><h3>统计总览</h3><p class="path">统计 → 统计总览</p><p>里程、电耗和花费，按近 7 天、近 30 天、年份或自选日期看。</p>
-    <ul class="plain-list"><li>租电的车，电池租金自动从蔚来账单读取；保险要自己填</li><li>和同级别油车比，省了多少油费，油价每天自动更新</li><li>用车日历里点一天，看那一周的里程和花费</li><li>驾驶习惯看每百公里急加速、急减速和急转弯几次</li><li>辅助驾驶用了多少公里，高速和城区 NOP+ 各多少，次日更新</li><li>几辆车可以合在一起算，不在账号里的车可以不计入</li></ul></div>
+    <div><h3>统计总览</h3><p class="path">统计 → 统计总览</p><p>里程、电耗和花费，先看近 12 个月，也可以换成近 7 天、近 30 天、年份或自选日期。</p>
+    <ul class="plain-list"><li>里程旁边并排画去年同月，写明比去年同期多还是少</li><li>点一根柱子，只看那个月</li><li>租电的车，电池租金自动从蔚来账单读取；保险要自己填</li><li>和同级别油车比，省了多少油费，油价每天自动更新</li><li>用车日历里点一天，看那一周的里程和花费</li><li>驾驶习惯看每百公里急加速、急减速和急转弯几次</li><li>辅助驾驶用了多少公里，高速和城区 NOP+ 各多少，次日更新</li><li>和蔚来核对：每个过完的月份，里程、换电次数和充电度数与蔚来的月报比，换电花费与订单比，差得多的写明原因</li><li>选「所有车」可以合在一起算，不在账号里的车可以不计入</li></ul></div>
   </article>
   <article class="item" id="trends">
     <div><h3>历史趋势</h3><p class="path">统计 → 历史趋势</p><p>看长期的变化，所有图表可以一起换时间范围。</p>
-    <ul class="plain-list"><li>每个月的里程和去年同月并排</li><li>电耗、补能次数和花费</li><li>电量和车外温度从最早的行程算起；车内温度和胎压从开始使用后记录</li></ul></div>
+    <ul class="plain-list"><li>每个月的电耗</li><li>电量和车外温度从最早的行程算起；车内温度和胎压从开始使用后记录</li></ul></div>
   </article>
   <article class="item" id="badges">
     <div><h3>成就与海报</h3><p class="path">统计 → 成就与海报</p><p>徽章、个人纪录和每个整万公里的日期。</p>
-    <ul class="plain-list"><li>年度回顾看每一年的里程、开得最多的月份、到过的城市和电池变化</li><li>可以生成分享海报，选某一年或全部</li><li>海报不含地点、车牌和账号</li></ul></div>
+    <ul class="plain-list"><li>年度回顾看每一年的里程、开得最多的月份、到过的城市和电池变化</li><li>可以生成分享海报，选某一年或全部，有几种样式</li><li>光轨：把走过的路叠成一张夜色里的图，走得越多越亮</li><li>爱车 MBTI：按真实行程算出四个字母，图个乐</li><li>海报不写地点、车牌和账号。光轨不画起点、终点和常去的地方附近，熟悉当地道路的人仍可能认出来，发之前请看一眼</li></ul></div>
   </article>
 </section>
 
@@ -155,11 +159,15 @@
   </article>
   <article class="item" id="rewards" data-words="盲盒 积分">
     <div><h3>签到和福利</h3><p class="path">福利 → 积分签到、自动任务、库存提醒</p><p>查看签到日历、积分和可以领的奖励。</p>
-    <ul class="plain-list"><li>每日签到在北京时间 9 点运行。Mac 版默认自动签到，Docker 版默认只查询</li><li>自动签到后会接着领取当天的日签卡，不会使用补签卡</li><li>自动补签、领奖和开盲盒默认关闭。打开自动领奖后，福利中心任务的奖励也会一起领</li><li>可以自动完成看文章和视频、分享海报、浏览活动页的任务，或每天逛惊喜商城打卡，都默认关闭。海报只上报，不会真的分享出去</li><li>这些打开后会用你的账号向蔚来提交，请自己判断要不要开</li><li>换电券和驾享券的库存提醒，要另外填写登录信息</li><li>乐道账号显示福利任务和「每日乐到」刮卡，可以打开自动刮卡和自动领取，默认关闭，还在测试</li></ul></div>
+    <ul class="plain-list"><li>每日签到在北京时间 9 点运行。Mac 版默认自动签到，Docker 版默认只查询</li><li>自动签到后会接着领取当天的日签卡，不会使用补签卡</li><li>自动补签、领奖和开盲盒默认关闭。打开自动领奖后，福利中心任务的奖励也会一起领</li><li>可以自动完成看文章和视频、分享海报、浏览活动页的任务，或每天逛惊喜商城打卡，都默认关闭。海报只上报，不会真的分享出去</li><li>这些打开后会用你的账号向蔚来提交，请自己判断要不要开</li><li>换电券和驾享券的库存提醒，要另外填写登录信息</li><li>乐道账号显示福利任务和「每日乐到」刮卡，可以打开自动刮卡和自动领取，默认关闭，还在测试</li><li>萤火虫账号可以每天自动签到，查看萤光赛季的任务和萤光值，打开后也可以自动完成浏览任务，都默认关闭</li></ul></div>
   </article>
   <article class="item" id="ha" data-words="智能家居 mqtt 自动化">
-    <div><h3>Home Assistant</h3><p class="path">设置 → 同步与设置 → MQTT</p><p>通过 MQTT 接入后，自动出现电量、门窗、充电和位置等实体。</p>
-    <ul class="plain-list"><li>要有自己的 MQTT 服务器，默认关闭</li><li>发布的内容包含车辆位置，请管好服务器的访问权限</li></ul></div>
+    <div><h3>Home Assistant</h3><p class="path">设置 → 同步与设置 → Home Assistant、MQTT</p><p>每辆车的电量、续航、门窗、胎压、位置和车图，都会出现在 Home Assistant 里。</p>
+    <ul class="plain-list"><li>Docker 版：生成密钥，在 Home Assistant 装上 <a href="https://github.com/icekale/ha-nio-mate">NIO Mate 插件</a>后填进去</li><li>Mac 版用 MQTT 接入，要有自己的 MQTT 服务器，默认关闭</li><li>插件带一张车辆卡片，两种接法都能用</li><li>只能读，不能控制车辆</li><li>里面有车辆位置，请管好密钥和 MQTT 服务器</li></ul></div>
+  </article>
+  <article class="item" id="ask" data-words="mcp claude codex cursor 提问 人工智能">
+    <div><h3>AI 查询</h3><p class="path">设置 → 同步与设置 → AI 查询</p><p>让支持 MCP 的 AI 软件读你的用车记录，用平常的话提问。</p>
+    <ul class="plain-list"><li>比如“这个冬天的电耗比去年高多少”</li><li>默认关闭，生成密钥后才能用，只能读</li><li>地点、坐标和备注默认不给</li><li>AI 读到的内容会发给它的服务商</li></ul></div>
   </article>
   <article class="item" id="accounts" data-words="家人 乐道 萤火虫 品牌 添加账号 退出 解除绑定">
     <div><h3>几个账号一起登录</h3><p class="path">设置 → 我的账号</p><p>蔚来、乐道、萤火虫和家人的账号可以同时登录，所有的车放在一个列表里。</p>
@@ -190,12 +198,12 @@
     <ul class="plain-list"><li>点「在局域网里查找」，或自己填看板地址，再填访问密码</li><li>连上后这台 Mac 不再重复读取蔚来，提醒也来自服务器</li><li>断开后恢复使用 Mac 自己的记录</li></ul></div>
   </article>
   <article class="item" id="backup">
-    <div><h3>备份与恢复</h3><p class="path">设置 → 同步与设置 → 自动备份、本地文件</p><p>每天自动备份全部数据，也可以把一辆车的记录导出成一个文件。</p>
-    <ul class="plain-list"><li>自动备份加密后存到另一块硬盘、NAS 目录或 WebDAV，各保留最近 30 份，默认关闭</li><li>换机器或重装后，在登录页选「从自动备份恢复」，登录、记录和设置都会回来</li><li>备份密码要自己记好，忘了就打不开</li><li>单辆车导出的文件不含登录信息和车辆照片，恢复时会保留备份之后新增的行程和充电</li></ul></div>
+    <div><h3>备份与恢复</h3><p class="path">设置 → 同步与设置 → 自动备份、本地文件</p><p>每天自动备份全部数据，也可以把记录导出来自己保存。</p>
+    <ul class="plain-list"><li>自动备份加密后存到另一块硬盘、NAS 目录或 WebDAV，各保留最近 30 份，默认关闭</li><li>换机器或重装后，在登录页选「从自动备份恢复」，登录、记录和设置都会回来</li><li>备份密码要自己记好，忘了就打不开</li><li>单辆车导出的文件不含登录信息和车辆照片，恢复时会保留备份之后新增的行程和充电</li><li>「导出全部数据」把每辆车的记录存成一个 ZIP，里面是 CSV 表格和 GPX 轨迹，不用 NIO Mate 也能打开</li></ul></div>
   </article>
 </section>
 
-<p class="after">上面按 v2.14.0 写，截图使用演示数据。能看到哪些数据，取决于车型和账号权限。</p>
+<p class="after">上面按 v2.15.0 写，截图使用演示数据。能看到哪些数据，取决于车型和账号权限。</p>
 <p class="turn"><a href="install.html">上一页：安装</a><a href="faq.html">下一页：常见问题</a></p>
 </main>
 </div>
