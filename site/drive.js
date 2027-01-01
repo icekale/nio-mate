@@ -405,16 +405,17 @@ const start = () => {
   for (const name of ['wheel', 'touchstart', 'keydown']) addEventListener(name, e => { if (!auto.contains(e.target) && performance.now() - off > 400) park(say.taken); }, { passive: true });
 
   // 第几位收齐的。一台设备只数一次，只告诉服务器「又多一位」；数不到就不写。本地打开不数
-  let nth = 0, asked;
+  let nth = 0, asked, waiting = true;
   const rank = async () => {
     try { nth = +localStorage.getItem('fireflies'); } catch {}
     if (!nth && location.hostname === 'niomate.net') try {
       const reply = await fetch('https://niomate.net/api/fireflies', { method: 'POST' }); if (reply.ok) nth = (await reply.json()).total;
       localStorage.setItem('fireflies', nth);
     } catch {}
-    tell();
+    waiting = false; tell();
   };
-  const tell = () => { const line = document.querySelector('.paper .nth'); if (line && nth > 0) line.textContent = say.nth(nth); };
+  // 还没答复时先占一行，来了按钮才不会往下跳
+  const tell = () => { const line = document.querySelector('.paper .nth'); if (line) line.textContent = nth > 0 ? say.nth(nth) : waiting ? '\u00a0' : ''; };
 
   // 关灯和开灯
   let hush = 0;
