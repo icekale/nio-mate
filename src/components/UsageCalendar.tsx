@@ -1,9 +1,9 @@
 import { t } from "../../apps/web/i18n.js";
 import { say } from "../lib/say";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { lookingBack } from "../../apps/web/access.js";
-import { recordedCharges, type DayStatistics, type VehicleStatistics } from "../lib/statistics";
-import { dayText, heatLevel, NO_RECORD, monthWeeks, periodReview, shanghaiToday, shiftMonth, weekOf, weeksBetween } from "../lib/usage";
+import { inPeriod, recordedCharges, type DayStatistics, type Span, type VehicleStatistics } from "../lib/statistics";
+import { dayText, heatCuts, heatLevel, NO_RECORD, monthWeeks, periodReview, shanghaiToday, shiftMonth, weekOf, weeksBetween } from "../lib/usage";
 
 const METRICS = {
   distance: { label: t`行驶里程`, value: (row: DayStatistics) => row.driveDistanceKm, text: (value: number) => `${Math.round(value)} km` },
@@ -22,23 +22,37 @@ function Review({ title, lines }: { title: string; lines: string[] }) {
   </section>;
 }
 
-export function UsageCalendar({ stats, year }: { stats: VehicleStatistics; year: string }) {
+/** `span` 是十二个整月；`picked` 是在图上点开的那个月 */
+export function UsageCalendar({ stats, span, picked }: { stats: VehicleStatistics; span: Span; picked: string | null }) {
   const days = useMemo(() => new Map(stats.days.map(row => [row.day, row])), [stats]);
-  const inYear = useMemo(() => stats.days.filter(row => row.day.startsWith(year) && dayText(row) !== NO_RECORD), [stats, year]);
+  const inYear = useMemo(() => stats.days.filter(row => inPeriod(row.day, span) && dayText(row) !== NO_RECORD), [stats, span.first, span.last]);
   const [chosenMetric, setMetric] = useState<Metric | null>(null);
   const [chosenDay, setDay] = useState<string | null>(null);
-  const [chosenMonth, setMonth] = useState<string | null>(null);
+  // 在图上点开另一个月后，日历里选的就不算了
+  const [turned, setTurned] = useState<{ picked: string | null; month: string } | null>(null);
+  const setMonth = (month: string) => setTurned({ picked, month });
+  const chosenMonth = turned?.picked === picked ? turned.month : null;
 
   const metric = METRICS[chosenMetric ?? (inYear.some(row => row.driveDistanceKm) ? "distance" : "energy")];
-  const lastMonth = inYear[inYear.length - 1]?.day.slice(0, 7) ?? `${year}-01`;
-  const month = chosenMonth?.startsWith(year) ? chosenMonth : lastMonth;
+  const [firstMonth, endMonth] = [span.first.slice(0, 7), span.last.slice(0, 7)];
+  const month = chosenMonth && chosenMonth >= firstMonth && chosenMonth <= endMonth ? chosenMonth : picked ?? inYear[inYear.length - 1]?.day.slice(0, 7) ?? firstMonth;
+  const year = month.slice(0, 4);
   const day = chosenDay?.startsWith(month) ? chosenDay : null;
   const value = (key: string) => {
     const row = days.get(key);
     return row ? metric.value(row) : 0;
   };
-  const max = Math.max(0, ...inYear.map(metric.value));
-  const weeks = weeksBetween(`${year}-01-01`, `${year}-12-31`);
+  const cuts = heatCuts(inYear.map(metric.value));
+  const weeks = weeksBetween(span.first, span.last);
+  const months = Array.from({ length: 12 }, (_, i) => shiftMonth(firstMonth, i));
+  const whole = firstMonth.endsWith("-01") ? t`${firstMonth.slice(0, 4)} 年` : t`${monthName(firstMonth)} – ${monthName(endMonth)}`;
+  // 手机上放不下十二个月，先露出正在看的那个月
+  const heat = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = heat.current;
+    const last = [...box?.querySelectorAll("[data-month]") ?? []].at(-1);
+    if (box && last) box.scrollLeft += last.getBoundingClientRect().right + 24 - box.getBoundingClientRect().right;
+  }, [month, span.first]);
   const today = shanghaiToday();
   const soFar = lookingBack() ? "" : t`（至今）`;
   const [previous, next] = [shiftMonth(month, -1), shiftMonth(month, 1)];
@@ -47,17 +61,17 @@ export function UsageCalendar({ stats, year }: { stats: VehicleStatistics; year:
 
   return <section className="stat-chart usage">
     <header>
-      <h2>{t`${year} 年用车日历`}</h2>
+      <h2>{t`用车日历`} <small className="stat-note">{whole}</small></h2>
       <div className="timeline-filters-row" role="group" aria-label={t`颜色表示`}>
         {(Object.keys(METRICS) as Metric[]).map(key => <button key={key} type="button" aria-pressed={METRICS[key] === metric}
           className={"timeline-preset" + (METRICS[key] === metric ? " active" : "")} onClick={() => setMetric(key)}>{METRICS[key].label}</button>)}
       </div>
     </header>
-    <div className="usage-year">
-      <div className="usage-months" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <span key={i}>{t`${i + 1}月`}</span>)}</div>
-      <div className="usage-heat" role="img" aria-label={t`${year} 年每天的${metric.label}，有记录的共 ${inYear.length} 天。每天的数值见下方月历。`}>
+    <div className="usage-year" ref={heat}>
+      <div className="usage-months" aria-hidden="true">{months.map((key, i) => <span key={key}>{i && key.endsWith("-01") ? key.slice(0, 4) : t`${Number(key.slice(5))}月`}</span>)}</div>
+      <div className="usage-heat" role="img" aria-label={t`${whole}每天的${metric.label}，有记录的共 ${inYear.length} 天。每天的数值见下方月历。`}>
         {weeks.flat().map((key, i) => key
-          ? <i key={key} data-level={heatLevel(value(key), max)} data-month={key.startsWith(month) || undefined}
+          ? <i key={key} data-level={heatLevel(value(key), cuts)} data-month={key.startsWith(month) || undefined}
             title={t`${dayName(key)}：${dayText(days.get(key))}`} onClick={() => { setMonth(key.slice(0, 7)); setDay(key); }} />
           : <span key={`gap-${i}`} />)}
       </div>
@@ -66,14 +80,14 @@ export function UsageCalendar({ stats, year }: { stats: VehicleStatistics; year:
     <div className="usage-detail">
       <div>
         <div className="usage-month-head">
-          <button type="button" className="step-btn prev" disabled={!previous.startsWith(year)} aria-label={t`上个月`} onClick={() => setMonth(previous)} />
+          <button type="button" className="step-btn prev" disabled={previous < firstMonth} aria-label={t`上个月`} onClick={() => setMonth(previous)} />
           <h3 aria-live="polite">{monthName(month)}</h3>
-          <button type="button" className="step-btn" disabled={!next.startsWith(year)} aria-label={t`下个月`} onClick={() => setMonth(next)} />
+          <button type="button" className="step-btn" disabled={next > endMonth} aria-label={t`下个月`} onClick={() => setMonth(next)} />
         </div>
         <div className="usage-month">
           {[t`一`, t`二`, t`三`, t`四`, t`五`, t`六`, t`日`].map(name => <span key={name} className="stat-note">{name}</span>)}
           {monthWeeks(month).flat().map((key, i) => key
-            ? <button key={key} type="button" data-level={heatLevel(value(key), max)} aria-pressed={day === key}
+            ? <button key={key} type="button" data-level={heatLevel(value(key), cuts)} aria-pressed={day === key}
               aria-label={t`${dayName(key)}，${dayText(days.get(key))}`} aria-current={key === today ? "date" : undefined} onClick={() => setDay(key)}>
               {Number(key.slice(8))}{value(key) > 0 && <small>{metric.text(value(key))}</small>}
             </button>

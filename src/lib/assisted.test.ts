@@ -32,7 +32,13 @@ test("assisted driving follows the chosen time, and cars NIO says nothing about 
   assert.deepEqual([week.km, week.share, week.counts, week.rows.map(row => row.km)], [80, 0.4, null, [50, 0]]);
   // 自选日期较长时一格是一个月，首尾只算选中的那几天
   const months = assistedSummary([car], { first: "2025-12-01", last: "2026-10-05" }, [{ first: "2025-12-01", last: "2025-12-31" }, { first: "2026-10-01", last: "2026-10-05" }])!;
-  assert.deepEqual(months.rows.map(row => row.km), [30, 50]);
+  assert.deepEqual([months.rows.map(row => row.km), months.counts, months.split], [[30, 50], null, false]);
+  // 整月时照按月统计的算，正在过的这个月到今天为止也算
+  const whole = assistedSummary([car], { first: "2025-12-01", last: "2026-10-05" }, [{ first: "2025-12-01", last: "2025-12-31" }, { first: "2026-10-01", last: "2026-10-05" }], "2026-10-05")!;
+  assert.deepEqual([whole.rows.map(row => [row.km, row.highwayKm]), whole.counts?.parkings, whole.split], [[[30, 0], [80, 60]], 9, true]);
+  // 看一个月时有次数，每天的柱子只有里程
+  const october = assistedSummary([car], { first: "2026-10-01", last: "2026-10-31" }, [{ first: "2026-10-05", last: "2026-10-05" }])!;
+  assert.deepEqual([october.counts?.parkings, october.split, october.rows[0].km], [9, false, 50]);
   assert.equal(assistedSummary([without], null, []), null);
 });
 

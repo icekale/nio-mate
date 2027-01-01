@@ -42,7 +42,7 @@ NIO Mate signs in to your own NIO, ONVO or Firefly account, reads the vehicle st
 - **Places**: all routes, cities visited, regular places, battery drain while parked and parking spot notes. Geofences can have electricity prices, parking fees and alerts for arriving and leaving.
 - **Charging and swaps**: battery level before and after each swap and the price per kWh, how many free swaps were used, how many are left and how much they saved, a swap map, how many batteries a swap station has right now, charging curves and the expected time to full, as well as service orders and maintenance costs. Earlier charging is estimated from the battery levels of your trips, and its cost can be estimated if it took place in a geofence with an electricity price.
 - **Battery**: how the energy the battery holds when full changes by month and distance, how much it loses per day while parked, real range and how it differs between seasons, energy use at different speeds, and charging habits. For cars that have swapped batteries, distance and energy use are calculated for each battery separately.
-- **Statistics**: distance, energy use and costs for the last 7 days, the last 30 days or by year, plus how far you typically drive in one trip and what that makes per year. Battery rent is read from NIO bills automatically and counted as a cost together with insurance, and the petrol money saved compared with a petrol car is calculated too. There are also driving habits, assisted driving, trends, a driving calendar, comparisons with the same period, a year in review, achievements and posters.
+- **Statistics**: distance, energy use and costs for the last 12 months, the last 30 days, the last 7 days or by year, compared with a year earlier. Click a bar to see each day of that month. Also how far you typically drive in one trip and what that makes per year. Battery rent is read from NIO bills automatically and counted as a cost together with insurance, and the petrol money saved compared with a petrol car is calculated too. There are also driving habits, assisted driving, trends, a driving calendar, comparisons with the same period, a year in review, achievements and posters.
 - **Notifications**: low battery, car not locked, charging finished, abnormal tyre pressure, vehicle warnings, arriving at or leaving a geofence, parked for too long, low 12 V battery, insurance about to expire and more. Each type can be turned off on its own, and you can set quiet hours.
 - **Rewards**: check-in calendar, daily points check-in, task progress, and stock alerts for swap vouchers and driving service vouchers. Making up missed check-ins, collecting rewards and opening mystery boxes automatically are off by default.
 - **Integrations**: connect to Home Assistant over MQTT, where entities for battery level, doors and windows, charging, position and more appear automatically. Notifications and the monthly driving report can also be pushed to Telegram, Feishu, WeCom, DingTalk or your own webhook. With "AI access" turned on, AI apps that support MCP can read your records, so you can ask in plain words.
@@ -71,10 +71,10 @@ To line it up with system widgets such as Weather and Calendar, use the system w
 
 ### Web version
 
-The Docker version is viewed in a browser. The "Statistics" page shows charging and swaps, distance, energy use and costs together, with battery rent taken from NIO bills:
+The Docker version is viewed in a browser. The "Statistics" page shows charging and swaps, distance, energy use and costs together, starting with the last 12 months compared with a year earlier:
 
 <p align="center">
-  <img src="docs/images/en/web-stats.webp" alt="Statistics: number of charges and swaps, costs, distance, driving energy use and overall energy use, plus the cost review and fixed costs">
+  <img src="docs/images/en/web-stats.webp" alt="Statistics: distance, costs, energy use and swaps of the last 12 months compared with a year earlier, with the distance and energy cost of each month">
 </p>
 
 "Battery & range" uses earlier trips to estimate how much energy the battery holds when full in each month, and how much it loses per day while parked:
@@ -320,6 +320,9 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ### Unreleased
 
+- **A new layout for Statistics**: it opens with the last 12 months, one bar per month, with the same month last year next to it. Distance, energy cost, energy use and swaps say how they compare with a year earlier, unless the records of that time are incomplete. Click a bar to see that month on the whole page, step to the months around it, or open its trips. Charts come first, the form for fixed costs is under "View and edit", and energy costs and fixed costs have a chart each. Your choice of dates stays when you come back from another page.
+- **The calendar shows which days you drove more**: it always covers the 12 months up to today, so it is no longer empty in January. Colours are based on how your days compare with each other. Before, one long trip left every other day in the palest colour. On phones the latest months are shown first.
+- **Trends keep energy use, battery level, temperature and tyre pressure**: the charts of distance, charges and swaps, and energy cost were the same as under Statistics and are now only there. The data table still has the numbers of every month.
 - **Checked against NIO**: a new card under Statistics compares distance, swaps and charged energy of every finished month with NIO's monthly report, and swap costs with the orders. Months that differ show by how much and why, and every month can be opened. It only compares and never changes your figures.
 - **Public charging counts with what was paid**: charging paid in the NIO app now counts with the amount and place of its order. Before, only swap orders did, and charging needed a geofence price or your own entry. Charges the car shows no record of are listed as well.
 - **Export all data**: Settings → Sync & settings → Local files exports every record of every car as one ZIP file, former cars included. Trips, charges and swaps, costs, parking, maintenance, orders and status readings are CSV tables, tracks are GPX files, and a text explains every column. None of it needs NIO Mate.

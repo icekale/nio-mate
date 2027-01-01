@@ -39,10 +39,14 @@ export function weekOf(day: string): Span {
 /** 截至今天的若干天，包含今天 */
 export const lastDays = (count: number, today = shanghaiToday()): Span => ({ first: shiftDay(today, 1 - count), last: today });
 
-/** 0 表示没有，1–4 按与最大值的比例分档 */
-export function heatLevel(value: number, max: number): number {
-  return value > 0 && max > 0 ? Math.min(4, Math.floor(value / max * 4) + 1) : 0;
+/** 日历颜色的三个分界：少的三成、中间四成、多的两成半、最多的半成。按最大值的比例分时，一次长途就会让其他日子都成最浅的颜色 */
+export function heatCuts(values: number[]): number[] {
+  const sorted = values.filter(value => value > 0).sort((a, b) => a - b);
+  return [0.3, 0.7, 0.95].map(share => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))] ?? 0);
 }
+
+/** 0 表示没有，1–4 看超过几个分界 */
+export const heatLevel = (value: number, cuts: number[]): number => value > 0 ? 1 + cuts.filter(cut => value > cut).length : 0;
 
 const number = (value: number, digits = 0) => value.toLocaleString(locale, { maximumFractionDigits: digits });
 const signed = (value: number, text: (value: number) => string) => (value > 0 ? t`多 ` : t`少 `) + text(Math.abs(value));

@@ -181,4 +181,6 @@ export function regionOf(address: string | null | undefined): Region | null;
 export function shortAddress(address: string): string;
 export function driveEnds(drive: Pick<DriveLike, "startPlace" | "startAddress" | "endPlace" | "endAddress">): [string, string] | null;
 export function recentDates(range: string, day: string): { from: string; to: string };
+export function askDriveDates(from: string, to: string): void;
+export function takeDriveDates(): { range?: string; from?: string; to?: string };
 export function dayTitle(day: string, today: string, thisYear?: string): string;

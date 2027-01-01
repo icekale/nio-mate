@@ -482,14 +482,33 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .stat-tiles > div { padding: 14px 16px; }
 .stat-tiles dt { font-size: 12px; color: var(--muted); }
 .stat-tiles dd { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.4; letter-spacing: -.015em; }
-/* 六张数字卡片一行排不下时分成三张一行，不留一张单独换行 */
+/* 数字卡片一行排不下时，六张分成三张一行，七张分成四张加三张；再窄时多出来的一张占满一行 */
 .statistics { container-type: inline-size; }
 @container (min-width: 481px) and (max-width: 949px) {
   .stat-tiles:has(> :nth-child(6):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+@container (min-width: 620px) and (max-width: 1109px) {
+  .stat-tiles:has(> :nth-child(7):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container (min-width: 481px) and (max-width: 619px) {
+  .stat-tiles:has(> :nth-child(7):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @container (max-width: 480px) {
   .stat-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@container (max-width: 619px) {
+  .stat-tiles > :nth-child(7):last-child { grid-column: 1 / -1; }
+}
+.stat-tiles dd.stat-change { margin-top: 6px; font-size: 12px; font-weight: 600; letter-spacing: 0; line-height: 1.5; }
+.fixed-costs > .stat-chart { padding: 0; border: 0; box-shadow: none; background: none; }
+.fixed-costs > .stat-chart .stat-legend { margin: 0; }
+.fixed-costs > .stat-chart .stat-legend li { display: flex; gap: 6px; padding: 0; border: 0; font-size: 12px; }
+.stat-tiles.pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stat-month { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.stat-month > div { display: flex; align-items: center; gap: 2px; }
+.stat-month h2 { margin: 0; min-width: 118px; text-align: center; font-size: 15px; }
+.stat-charts > .usage { grid-column: 1 / -1; }
+.usage h2 small { margin-left: 6px; font-weight: 400; }
 .stat-tiles dd.stat-note { font-size: 12px; font-weight: 400; letter-spacing: 0; line-height: 1.5; }
 .stat-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 14px; }
 .stat-chart { margin: 0; padding: 16px; min-width: 0; }
@@ -555,7 +574,8 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .stat-stations summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stat-stations details[open] summary span { white-space: normal; }
 .stat-stations small { font-size: 12px; color: var(--muted); }
-.stat-stations summary > i { grid-column: 1 / -1; height: 6px; border-radius: 0 4px 4px 0; background: var(--stat-swap); }
+.stat-stations summary > i { grid-column: 1 / -1; display: flex; gap: 2px; height: 6px; border-radius: 0 4px 4px 0; overflow: hidden; }
+.places-legend { margin-top: 10px; }
 .stat-stations ul, .stations .station-now ul { margin: 8px 0 4px; padding: 0 8px 0 12px; max-height: 216px; overflow-y: auto; list-style: none; display: grid; gap: 6px; border-left: 2px solid var(--stroke); }
 .stat-stations + button { margin-top: 14px; }
 .station-now .stat-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 8px 0 0; }
@@ -600,6 +620,7 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .history-y { left: -44px; transform: translateY(-50%); }
 .history-x { position: relative; height: 18px; margin-top: 8px; }
 .history-x span { transform: translateX(-50%); }
+.history-x span.end { transform: translateX(-100%); }
 /* 手机上放不下十二个月份，隔一个写一个 */
 @media (max-width: 520px) { .close > .stat-column:nth-last-child(even) .stat-label, .history-x.close span:nth-last-child(even) { visibility: hidden; } }
 .history-tip { position: absolute; z-index: 2; top: 6px; display: grid; gap: 4px; padding: 8px 12px; transform: translateX(12px); font-size: 12px; color: var(--muted); white-space: nowrap; pointer-events: none; background: var(--card-solid); border: 1px solid var(--stroke-strong); border-radius: var(--radius-control); box-shadow: var(--shadow); }
@@ -773,7 +794,7 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .cost-review .stat-legend { flex-wrap: wrap; }
 .cost-review dl { margin: 8px 0 0; font-size: 13px; }
 .cost-review dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--stroke); }
-.cost-review dt { flex: none; color: var(--muted); }
+.cost-review dt { flex: none; max-width: 60%; color: var(--muted); }
 .cost-review dd { margin: 0; text-align: right; font-weight: 600; }
 .cost-review dd small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
 .swap-costs .stat-legend { flex-wrap: wrap; }

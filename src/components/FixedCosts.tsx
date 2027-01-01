@@ -1,6 +1,7 @@
 import { locale, t } from "../../apps/web/i18n.js";
 import { say } from "../lib/say";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { may } from "../../apps/web/access.js";
 import { ask } from "../lib/ask";
 import { KIND_NAMES, rentRuns, type FixedCost, type RentRun, type FixedCosts as Costs } from "../lib/fixed-costs";
 import { localFetch } from "../lib/local-api";
@@ -21,7 +22,15 @@ const billNote = ({ bill, periods }: RentRun) => bill === "expected" ? t`账单�
 interface Draft { index: number | null; kind: FixedCost["kind"]; name: string; amount: string; per: FixedCost["per"]; from: string; to: string }
 
 /** 当前车辆的固定支出，按天分摊到成本回顾。电池租金取自蔚来账单，其余由车主填写；填写的租金优先 */
-export function FixedCosts({ saved, car, onSaved }: { saved: Costs; car: string; onSaved: (costs: Costs) => Promise<void> }) {
+export function FixedCosts({ saved, car, onSaved, several, chart }: {
+  saved: Costs; car: string; onSaved: (costs: Costs) => Promise<void>;
+  /** 图上是几辆车的合计，这里仍只改正在看的那辆 */
+  several: boolean;
+  /** 这段时间的金额；没有固定支出时没有 */
+  chart: ReactNode;
+}) {
+  // 还没有填写过时先打开，保存以后不收起
+  const [open, setOpen] = useState(!saved.costs.length);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pickedUp, setPickedUp] = useState(saved.pickedUp ?? "");
   const [busy, setBusy] = useState(false);
@@ -44,14 +53,14 @@ export function FixedCosts({ saved, car, onSaved }: { saved: Costs; car: string;
       setError(err instanceof Error ? err.message : t`保存失败`);
     } finally { setBusy(false); }
   };
-  const open = (next: Draft | null) => { setDraft(next); setError(""); };
+  const edit = (next: Draft | null) => { setDraft(next); setError(""); };
   const add = (kind: FixedCost["kind"]) => {
     // 保险接着上一期，租金第一段从提车算起
     const last = entered.filter(cost => cost.kind === kind).reduce<FixedCost | null>((a, b) => a && a.from > b.from ? a : b, null);
     // 有账单时，要自己填的多半是办了省钱包之后银行扣的钱
     const billed = kind === "battery" && bills.length ? bills.filter(run => run.bill === "wallet").pop()?.from ?? shanghaiToday() : null;
     const from = last?.to ? shiftDay(last.to, 1) : last ? shanghaiToday() : billed ?? saved.pickedUp ?? shanghaiToday();
-    open({ index: null, kind, name: "", amount: "", per: USUAL[kind], from, to: "" });
+    edit({ index: null, kind, name: "", amount: "", per: USUAL[kind], from, to: "" });
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -75,7 +84,9 @@ export function FixedCosts({ saved, car, onSaved }: { saved: Costs; car: string;
     && entered.find(cost => cost.kind === "insurance" && cost.per !== "once" && cost.to === null && cost.from < draft.from);
 
   return <section className="stat-chart fixed-costs">
-    <h2>{t`固定支出`}</h2>
+    {chart || <h2>{t`固定支出`}</h2>}
+    <details className="fuel-edit" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{may("operate") ? several ? t`查看和修改「${car}」的` : t`查看和修改` : several ? t`查看「${car}」的明细` : t`查看明细`}</summary>
     <p className="stat-note">{t`${car}：按天分摊，计入成本回顾。${bills.length ? t`电池租金来自蔚来账单，每天更新；保险等要自己填写。` : t`租电的车会自动读取蔚来账单里的电池租金，保险等要自己填写。`}`}</p>
     <form className="picked-up needs-operate" onSubmit={event => { event.preventDefault(); void store({ ...saved, pickedUp: pickedUp || null }); }}>
       <label>{say`提车日期 ${<input type="date" value={pickedUp} min={EARLIEST} max={shanghaiToday()} onChange={event => setPickedUp(event.target.value)} />}`}</label>
@@ -86,7 +97,7 @@ export function FixedCosts({ saved, car, onSaved }: { saved: Costs; car: string;
       <span className="fixed-amount">{money(cost.amount)}<small>{PER_NAMES[cost.per]}</small></span>
       <span className="journey-actions needs-operate">
         <button type="button" className="btn ghost" disabled={busy} aria-label={t`修改${title(cost)}，${dates(cost)}`}
-          onClick={() => open({ index, kind: cost.kind, name: cost.name, amount: String(cost.amount), per: cost.per, from: cost.from, to: cost.to ?? "" })}>{t`修改`}</button>
+          onClick={() => edit({ index, kind: cost.kind, name: cost.name, amount: String(cost.amount), per: cost.per, from: cost.from, to: cost.to ?? "" })}>{t`修改`}</button>
         <button type="button" className="btn ghost" disabled={busy} aria-label={t`删除${title(cost)}，${dates(cost)}`} onClick={async () => {
           if (await ask(t`删除“${title(cost)}”（${dates(cost)}）？`, t`删除`)) void store({ ...saved, costs: entered.filter((_, i) => i !== index) });
         }}>{t`删除`}</button></span></li>)}
@@ -108,11 +119,12 @@ export function FixedCosts({ saved, car, onSaved }: { saved: Costs; car: string;
         {running && t`现在的租金（${money(running.amount)}）会自动到 ${dayName(shiftDay(draft.from, -1))}为止。`}</p>
       {error && <p className="problem wide" role="alert">{error}</p>}
       <div className="wide journey-actions"><button className="btn primary" disabled={busy}>{busy ? t`保存中…` : t`保存`}</button>
-        <button type="button" className="btn ghost" disabled={busy} onClick={() => open(null)}>{t`取消`}</button></div>
+        <button type="button" className="btn ghost" disabled={busy} onClick={() => edit(null)}>{t`取消`}</button></div>
     </form> : <>
       {error && <p className="problem" role="alert">{error}</p>}
       <div className="journey-actions needs-operate">{(Object.keys(KIND_NAMES) as Array<FixedCost["kind"]>).map(kind =>
         <button key={kind} type="button" className="btn" disabled={busy} onClick={() => add(kind)}>{t`添加${kind === "other" ? t`其他` : KIND_NAMES[kind]}`}</button>)}</div>
     </>}
+    </details>
   </section>;
 }

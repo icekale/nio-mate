@@ -4,7 +4,7 @@ import { axisTicks } from "../lib/statistics";
 
 const number = (value: number) => value.toLocaleString(locale, { maximumFractionDigits: 0 });
 
-export interface Series { name: string; tone: "charge" | "swap" | "drive" | "battery" | "parking"; values: number[] }
+export interface Series { name: string; tone: "charge" | "swap" | "drive" | "battery" | "parking" | "insurance" | "other"; values: number[] }
 
 /** 堆叠的柱状图。`ticks` 是横轴上的短标签，不给就用 `labels`；`before` 是画在旁边的上一期，null 表示那时没有记录 */
 export function ColumnChart({ title, labels, ticks: shown, series, before, format, detail, onPick, children }: {

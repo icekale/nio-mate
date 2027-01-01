@@ -46,6 +46,8 @@ export function Places({ places }: { places: Place[] }) {
   const [byCost, setByCost] = useState(false);
   const [all, setAll] = useState(false);
   const value = (place: Place) => byCost ? place.cost : place.count;
+  const share = (place: Place, kind: EnergyBill["kind"]) => place.bills.reduce((sum, bill) => sum + (bill.kind === kind ? byCost ? bill.cost ?? 0 : bill.estimated ? 0 : 1 : 0), 0);
+  const kinds = (["swap", "charge"] as const).filter(kind => places.some(place => share(place, kind) > 0));
   const sorted = [...places].sort((a, b) => value(b) - value(a) || b.cost - a.cost);
   const shown = all ? sorted : sorted.slice(0, TOP_PLACES);
   const most = value(sorted[0]) || 1;
@@ -57,11 +59,12 @@ export function Places({ places }: { places: Place[] }) {
           className={"timeline-preset" + (byCost === cost ? " active" : "")} onClick={() => setByCost(cost)}>{cost ? t`按花费` : t`按次数`}</button>)}
       </div>
     </header>
+    {kinds.length > 1 && <ul className="stat-legend places-legend">{kinds.map(kind => <li key={kind}><i className={"tone-" + kind} />{kind === "swap" ? t`换电` : t`充电`}</li>)}</ul>}
     <ol className="stat-stations">
       {shown.map(place => <li key={place.name}>
         <details>
           <summary><span>{place.name}</span><small>{place.count > 0 && t`${place.count} 次 · `}{placeCost(place)}</small>
-            <i style={{ width: `${value(place) / most * 100}%` }} /></summary>
+            <i style={{ width: `${value(place) / most * 100}%` }}>{(["swap", "charge"] as const).map(kind => share(place, kind) > 0 && <b key={kind} className={"tone-" + kind} style={{ flexGrow: share(place, kind) }} />)}</i></summary>
           <ul tabIndex={0} aria-label={t`${place.name}的记录`}>{[...place.bills].reverse().map((bill, i) => <li key={i}>
             <span>{dayName(bill.day)}{bill.estimated ? t` 充电（推算）` : bill.kind === "charge" ? t` 充电` : t` 换电`}</span><small>{billCost(bill)}</small></li>)}</ul>
         </details>

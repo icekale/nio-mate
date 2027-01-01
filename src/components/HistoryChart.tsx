@@ -48,6 +48,6 @@ export function HistoryChart<K extends string>({ title, series, points, from, to
         {series.map(({ key, name, color }) => <span key={key}><i style={line(color)} /><strong>{detail(point, key)}</strong>{name}</span>)}
       </div>}
     </div>
-    <div className={"history-x" + (marks.length > 7 ? " close" : "")} aria-hidden="true">{marks.map(tick => <span key={tick.at} style={{ left: `${x(tick.at)}%` }}>{tick.label}</span>)}</div>
+    <div className={"history-x" + (marks.length > 7 ? " close" : "")} aria-hidden="true">{marks.map(tick => <span key={tick.at} className={x(tick.at) > 96 ? "end" : undefined} style={{ left: `${x(tick.at) > 96 ? 100 : x(tick.at)}%` }}>{tick.label}</span>)}</div>
   </div>;
 }
