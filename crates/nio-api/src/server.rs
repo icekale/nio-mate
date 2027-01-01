@@ -15,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use nio_auth::{
     check_password, dash_auth_set_cookie, new_salt, password_key, vehicle_key, Brand, Level,
-    NioCar, Owner, Reader, Rights, SavedAccount, SavedLogin, Visitors, READER_FILE,
+    NioCar, Owner, Reader, Rights, SavedAccount, SavedLogin, Visitors, HOME_FILE, READER_FILE,
 };
 use nio_store::companions::{Companion, NAMELESS};
 use nio_store::earlier_accounts::{EarlierAccount, EarlierCar};
@@ -34,6 +34,9 @@ pub const EXPORT_ROUTE: &str = "/api/export";
 /// The records for an AI assistant with a key, see `mcp.rs`, and the key itself.
 pub const MCP_ROUTE: &str = "/mcp";
 pub const READER_ROUTE: &str = "/api/reader";
+/// What Home Assistant reads, and where the owner makes the key for it.
+pub const HOME_ROUTE: &str = "/home-assistant";
+pub const HOME_KEY_ROUTE: &str = "/api/home-assistant";
 const QUESTION_LIMIT: usize = 64 * 1024;
 
 /// The most a request may bring along. The backup of a car grows with the years.
@@ -184,6 +187,15 @@ pub trait WorkspaceHandler: Send + Sync {
     fn answer(&self, _asked: mcp::Asked) -> Pin<Box<dyn Future<Output = mcp::Answered> + Send>> {
         Box::pin(async { (404, None) })
     }
+
+    /// What Home Assistant gets to know about each car; where it is only with `places`.
+    fn home_cars(
+        &self,
+        _scope: WorkspaceScope,
+        _places: bool,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<Value>, String>> + Send>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 pub struct NoWorkspace;
@@ -201,7 +213,10 @@ pub struct CoreState {
     pub session: SessionCore,
     pub owner: Owner,
     pub visitors: Visitors,
+    /// The key of AI assistants.
     pub reader: Reader,
+    /// The key of Home Assistant.
+    pub home: Reader,
     pub auth_failures: AuthFailures,
     pub busy: bool,
 }
@@ -535,6 +550,9 @@ async fn route(
     if path == MCP_ROUTE {
         return answer_program(state, &method, &query, headers, body).await;
     }
+    if let Some(wanted) = path.strip_prefix(HOME_ROUTE) {
+        return answer_home(state, &method, wanted, &headers).await;
+    }
 
     if auth_required && path == "/auth/login" && method == Method::POST {
         return handle_auth_login(state, client, &headers, body).await;
@@ -620,8 +638,13 @@ async fn route(
         };
     }
 
-    if path == READER_ROUTE {
-        return handle_reader(state, &caller, &method, &headers, body).await;
+    let program = match path.as_str() {
+        READER_ROUTE => Some(Program::Assistant),
+        HOME_KEY_ROUTE => Some(Program::Home),
+        _ => None,
+    };
+    if let Some(program) = program {
+        return handle_reader(state, &caller, program, &method, &headers, body).await;
     }
 
     // A new installation has no login yet when it gets its data back.
@@ -1219,11 +1242,28 @@ async fn handle_visitors(
     )
 }
 
+/// Each has a key of its own, so that one can be taken back without the other.
+#[derive(Clone, Copy, PartialEq)]
+enum Program {
+    Assistant,
+    Home,
+}
+
+impl Program {
+    fn reader(self, core: &mut CoreState) -> &mut Reader {
+        match self {
+            Self::Assistant => &mut core.reader,
+            Self::Home => &mut core.home,
+        }
+    }
+}
+
 /// Makes the key for other programs, changes what it opens, or removes it. It goes on working
 /// whatever becomes of the one who made it, so only the owner may.
 async fn handle_reader(
     state: &AppState,
     caller: &Caller,
+    program: Program,
     method: &Method,
     headers: &HeaderMap,
     body: Body,
@@ -1231,7 +1271,10 @@ async fn handle_reader(
     let failed =
         |status: StatusCode, error: &str| reply(status, json!({"ok": false, "error": error}));
     if caller.visitor.is_some() {
-        let message = "只有创建账户的人能使用 AI 查询";
+        let message = match program {
+            Program::Assistant => "只有创建账户的人能使用 AI 查询",
+            Program::Home => "只有创建账户的人能接入 Home Assistant",
+        };
         return failed(StatusCode::FORBIDDEN, message);
     }
     let origin = header_str(headers, "origin");
@@ -1242,9 +1285,12 @@ async fn handle_reader(
         }
         let bytes = to_bytes(body, AUTH_BODY_LIMIT).await.unwrap_or_default();
         let input = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
-        let reader = &mut state.core.lock().unwrap().reader;
+        let mut core = state.core.lock().unwrap();
+        let reader = program.reader(&mut core);
+        // An assistant passes on what it reads. Home Assistant is at home, and has a map.
+        let places = program == Program::Home;
         let saved = match (input["on"].as_bool(), input["places"].as_bool()) {
-            (Some(true), _) => reader.turn_on().map(|key| made = Some(key)),
+            (Some(true), _) => reader.turn_on(places).map(|key| made = Some(key)),
             (Some(false), _) => reader.turn_off(),
             (None, Some(places)) => reader.allow_places(places),
             (None, None) => Err("请求内容格式不正确".to_string()),
@@ -1255,8 +1301,8 @@ async fn handle_reader(
     } else if method != Method::GET {
         return reply(StatusCode::METHOD_NOT_ALLOWED, json!({}));
     }
-    let core = state.core.lock().unwrap();
-    let key = core.reader.key();
+    let mut core = state.core.lock().unwrap();
+    let key = program.reader(&mut core).key();
     let mut reader = json!({
         "on": key.is_some(),
         "places": key.is_some_and(|key| key.places),
@@ -1265,12 +1311,42 @@ async fn handle_reader(
     if let (Some(key), Some(origin)) = (made, origin) {
         reader["key"] = json!(key);
         // Where this device finds the server, also through the Mac app.
-        reader["address"] = json!(format!("{origin}{MCP_ROUTE}"));
+        reader["address"] = match program {
+            Program::Assistant => json!(format!("{origin}{MCP_ROUTE}")),
+            Program::Home => json!(origin),
+        };
     }
     reply(StatusCode::OK, json!({"ok": true, "reader": reader}))
 }
 
-/// The key stands for the owner, but only for reading and only for what it opens.
+/// What the key that came with a request opens, and the cars there are; or the refusal. The key
+/// stands for the owner, but only for reading and only for what it opens.
+#[allow(clippy::result_large_err)]
+fn opened(
+    state: &AppState,
+    program: Program,
+    headers: &HeaderMap,
+) -> Result<(nio_auth::Key, Option<WorkspaceScope>), Response> {
+    let given = header_str(headers, "authorization").and_then(|given| given.split_once(' '));
+    let given = given.filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"));
+    let mut core = state.core.lock().unwrap();
+    let reader = program.reader(&mut core);
+    if reader.key().is_none() {
+        return Err(reply(StatusCode::NOT_FOUND, json!({"error": "not_found"})));
+    }
+    let Some(key) = given.and_then(|(_, key)| reader.with_key(key.trim(), now_ms())) else {
+        let mut response = reply(StatusCode::UNAUTHORIZED, json!({"error": "unauthorized"}));
+        let bearer = "Bearer".parse().unwrap();
+        response
+            .headers_mut()
+            .insert(header::WWW_AUTHENTICATE, bearer);
+        return Err(response);
+    };
+    let login = core.session.shown(None);
+    let scope = login.map(|login| scope_of(&core.session, login, false));
+    Ok((key, scope))
+}
+
 async fn answer_program(
     state: &AppState,
     method: &Method,
@@ -1278,27 +1354,9 @@ async fn answer_program(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let given = header_str(&headers, "authorization").and_then(|given| given.split_once(' '));
-    let given = given.filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"));
-    let (key, scope) = {
-        let mut core = state.core.lock().unwrap();
-        if core.reader.key().is_none() {
-            return reply(StatusCode::NOT_FOUND, json!({"error": "not_found"}));
-        }
-        let key = given.and_then(|(_, key)| core.reader.with_key(key.trim(), now_ms()));
-        let login = core.session.shown(None);
-        (
-            key,
-            login.map(|login| scope_of(&core.session, login, false)),
-        )
-    };
-    let Some(key) = key else {
-        let mut response = reply(StatusCode::UNAUTHORIZED, json!({"error": "unauthorized"}));
-        let bearer = "Bearer".parse().unwrap();
-        response
-            .headers_mut()
-            .insert(header::WWW_AUTHENTICATE, bearer);
-        return response;
+    let (key, scope) = match opened(state, Program::Assistant, &headers) {
+        Ok(opened) => opened,
+        Err(refused) => return refused,
     };
     if method != Method::POST {
         return reply(StatusCode::METHOD_NOT_ALLOWED, json!({}));
@@ -1323,6 +1381,102 @@ async fn answer_program(
         Some(answer) => reply(status, answer),
         None => status.into_response(),
     }
+}
+
+/// The cars for Home Assistant, and a picture of each. Answered from what is kept here; nothing is
+/// asked from NIO except for a picture that was never loaded.
+async fn answer_home(
+    state: &AppState,
+    method: &Method,
+    wanted: &str,
+    headers: &HeaderMap,
+) -> Response {
+    let (key, scope) = match opened(state, Program::Home, headers) {
+        Ok(opened) => opened,
+        Err(refused) => return refused,
+    };
+    if method != Method::GET {
+        return reply(StatusCode::METHOD_NOT_ALLOWED, json!({}));
+    }
+    if wanted == "/cars" {
+        let cars = match scope {
+            Some(scope) => state.workspace.home_cars(scope, key.places).await,
+            None => Ok(Vec::new()),
+        };
+        return match cars {
+            Ok(cars) => reply(
+                StatusCode::OK,
+                json!({"schema_version": 1, "app_version": env!("CARGO_PKG_VERSION"), "cars": cars}),
+            ),
+            Err(error) => reply(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"ok": false, "error": error}),
+            ),
+        };
+    }
+    let wanted = wanted.strip_prefix("/cars/");
+    let Some(id) = wanted.and_then(|rest| rest.strip_suffix("/picture")) else {
+        return reply(StatusCode::NOT_FOUND, json!({"error": "not_found"}));
+    };
+    let found = {
+        let core = state.core.lock().unwrap();
+        core.session.login_by_key(id).and_then(|login| {
+            let wanted = login.vehicle_id.as_deref();
+            let car = login
+                .cars
+                .iter()
+                .find(|car| Some(car.id.as_str()) == wanted);
+            Some((car?.clone(), scope_of(&core.session, login, false)))
+        })
+    };
+    let Some((car, scope)) = found else {
+        return reply(StatusCode::NOT_FOUND, json!({"error": "not_found"}));
+    };
+    let own = state.workspace.serve(WorkspaceRequest {
+        method: "GET".into(),
+        path: format!("/api/car-images/{id}"),
+        query: String::new(),
+        headers: Vec::new(),
+        body: Vec::new(),
+        scope: Some(scope),
+    });
+    let own = own.await;
+    if own.status == 200 {
+        let kind = [(header::CONTENT_TYPE, own.content_type)];
+        return (StatusCode::OK, kind, own.body).into_response();
+    }
+    match model_picture(&state.web_dir, &car) {
+        Some(model) => serve_static(state, &format!("/cars/{model}.webp")),
+        None => reply(StatusCode::NOT_FOUND, json!({"error": "not_found"})),
+    }
+}
+
+/// The name of the picture of this model in the web folder, for a car without one of its own.
+pub fn model_picture(web_dir: &Path, car: &NioCar) -> Option<String> {
+    let plain = |label: &str| {
+        let label: String = label.split_whitespace().collect();
+        let label = label.to_uppercase().replace("TOURING", "T");
+        label.replace("萤火虫", "FIREFLY")
+    };
+    let files = std::fs::read_dir(web_dir.join("cars")).ok()?.flatten();
+    let models: Vec<String> = files
+        .filter_map(|file| {
+            Some(
+                file.file_name()
+                    .to_str()?
+                    .strip_suffix(".webp")?
+                    .to_string(),
+            )
+        })
+        .collect();
+    let labels = [car.model.as_deref(), Some(car.name.as_str())];
+    labels.into_iter().flatten().map(plain).find_map(|label| {
+        let fits = models
+            .iter()
+            .filter(|model| label.contains(&model.to_uppercase()));
+        // An ET5T is not an ET5.
+        fits.max_by_key(|model| model.len()).cloned()
+    })
 }
 
 async fn derive(password: String, salt: String) -> String {
@@ -2002,6 +2156,7 @@ fn state_with_actions(
             owner: owner.into(),
             visitors: Visitors::open(data_dir.as_ref().join(VISITORS_FILE)),
             reader: Reader::open(data_dir.as_ref().join(READER_FILE)),
+            home: Reader::open(data_dir.as_ref().join(HOME_FILE)),
             auth_failures: AuthFailures::default(),
             busy: false,
         }),

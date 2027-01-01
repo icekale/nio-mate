@@ -1,5 +1,6 @@
 //! Publishes every car to an MQTT broker, for Home Assistant and similar tools.
-//! Topics and payloads: `docs/contracts/mqtt.md`.
+//! Topics and payloads: `docs/contracts/mqtt.md`. Home Assistant can also read the same states
+//! without a broker, see `home_assistant.rs`.
 
 use crate::workspace::{env_text, parse_env_file};
 use nio_api::AppState;
@@ -18,6 +19,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const TICK: Duration = Duration::from_secs(3);
+/// Leaf below the car's topic with NIO's picture of it, or that of its model.
+const PICTURE: &str = "picture";
 /// Records older than this were not made just now, for example those from a restored backup.
 const RECENT_MS: i64 = 24 * 60 * 60 * 1000;
 
@@ -134,6 +137,11 @@ fn whole(value: Option<&Value>) -> Value {
     value.map_or(Value::Null, |v| json!(v as i64))
 }
 
+/// NIO gives some times in seconds and some in milliseconds.
+fn epoch_ms(at: f64) -> i64 {
+    (if at < 1e11 { at * 1000.0 } else { at }) as i64
+}
+
 /// What the database adds to a sample: since when the car is in this state, by its name, and the
 /// energy of the last charge.
 #[derive(Default)]
@@ -195,7 +203,24 @@ pub fn state_payload(
         flag(&format!("/offcar_mode_status/{name}_mode")).map(|value| value >= on)
     };
     let heating = |name: &str| flag(&format!("/heating_status/{name}_sts")).map(|on| on > 0.0);
+    // 0 is what a wheel says that has not measured anything yet; its temperature means nothing then.
+    let wheel = |corner: &str, what: &str| flag(&format!("/tyre_status/{corner}_wheel_{what}"));
+    let pressure = |corner: &str| wheel(corner, "press_bar").filter(|bar| *bar > 0.0);
+    let corners = ["front_left", "front_right", "rear_left", "rear_right"];
+    let wheels = |read: &dyn Fn(&str) -> Option<f64>| -> Map<String, Value> {
+        let values = corners.iter();
+        values
+            .map(|corner| (corner.to_string(), json!(read(corner))))
+            .collect()
+    };
     let charging = flag("/soc_status/charge_state") == Some(1.0);
+    let minutes_left = flag("/soc_status/estimate_charge_time").filter(|_| charging);
+    let full_at = minutes_left.filter(|left| *left > 0.0).and_then(|left| {
+        let read_at = flag("/soc_status/sample_time").filter(|at| *at > 0.0)?;
+        Some(epoch_ms(read_at) + (left * 60_000.0) as i64)
+    });
+    let range = flag("/soc_status/remaining_range").filter(|km| *km > 0.0);
+    let achieved = flag("/soc_status/remaining_actual_range").zip(range);
     // `lock_soc` has a value all the time, but only counts while the lock is on.
     let locked_at =
         flag("/soc_status/lock_soc").filter(|_| flag("/soc_status/soc_lock_status") == Some(1.0));
@@ -205,7 +230,7 @@ pub fn state_payload(
     let state = state_of_position(&position);
     let since = recorded.state.as_ref().filter(|(name, _)| *name == state);
     let sampled = flag("/position_status/sample_time").filter(|at| *at > 0.0);
-    let position_at = sampled.map(|at| if at < 1e11 { at * 1000.0 } else { at } as i64);
+    let position_at = sampled.map(epoch_ms);
     let version = |path: &str| at(path).and_then(Value::as_str).filter(|v| !v.is_empty());
     let newest = version("/fota_status/current_version");
     let step = flag("/fota_status/fota_status");
@@ -216,6 +241,7 @@ pub fn state_payload(
         "car_id": id,
         "name": Some(&car.name).filter(|name| !name.is_empty()),
         "model": car.model,
+        "picture": car.image.as_deref().map(nio_auth::image_version),
         "published_at": now,
         "sampled_at": snapshot.ts,
         "fetch": {"ok": fetch["ok"], "at": fetch["at"], "error": fetch["error"]},
@@ -226,6 +252,7 @@ pub fn state_payload(
         "soc": number(at("/soc_status/soc")),
         "range_km": number(at("/soc_status/remaining_range")),
         "actual_range_km": number(at("/soc_status/remaining_actual_range")),
+        "range_achieved_percent": achieved.map(|(actual, range)| (actual / range * 1000.0).round() / 10.0),
         "mileage_km": number(at("/exterior_status/mileage")),
         "vehicle_state": whole(at("/exterior_status/vehicle_state")),
         "charge_state": whole(at("/soc_status/charge_state")),
@@ -256,7 +283,8 @@ pub fn state_payload(
         "charging_power_w": number(at("/soc_status/charging_power")),
         "charging_voltage_v": number(at("/soc_status/charging_voltage")),
         "charging_current_a": number(at("/soc_status/charging_current")),
-        "charge_minutes_left": flag("/soc_status/estimate_charge_time").filter(|_| charging),
+        "charge_minutes_left": minutes_left,
+        "charge_full_at": full_at,
         "charge_limit_soc": limit,
         "charge_energy_added_kwh": recorded.charged_kwh,
         "battery_preheating": heating("hv_batt_pre"),
@@ -283,6 +311,8 @@ pub fn state_payload(
             "pet": mode("pet", 1.0),
             "power_hold": mode("power_hold", 1.0),
         },
+        "tyre_bar": wheels(&pressure),
+        "tyre_temp_c": wheels(&|corner| wheel(corner, "temp").filter(|_| pressure(corner).is_some())),
     });
     for (name, value) in [charge, openings]
         .iter()
@@ -332,6 +362,14 @@ pub fn discovery(
             number("actual_range_km"),
             Some("distance"),
             Some("km"),
+            Some("measurement"),
+        ),
+        (
+            "range_achieved",
+            "续航达成率",
+            number("range_achieved_percent"),
+            None,
+            Some("%"),
             Some("measurement"),
         ),
         (
@@ -423,6 +461,14 @@ pub fn discovery(
             Some("measurement"),
         ),
         (
+            "charge_full_at",
+            "预计充满时间",
+            time("charge_full_at"),
+            Some("timestamp"),
+            None,
+            None,
+        ),
+        (
             "charge_limit",
             "充电上限",
             number("charge_limit_soc"),
@@ -478,6 +524,12 @@ pub fn discovery(
             Some("%"),
             Some("measurement"),
         ),
+    ];
+    let tyres = [
+        ("front_left", "左前胎压", "左前胎温"),
+        ("front_right", "右前胎压", "右前胎温"),
+        ("rear_left", "左后胎压", "左后胎温"),
+        ("rear_right", "右后胎压", "右后胎温"),
     ];
     let switches = [
         // Home Assistant reads ON of this class as "unlocked".
@@ -584,6 +636,12 @@ pub fn discovery(
         if diagnostic.contains(&slug) {
             config["entity_category"] = json!("diagnostic");
         }
+        if let Some(icon) = icon(slug) {
+            config["icon"] = json!(format!("mdi:{icon}"));
+        }
+        if let Some(decimals) = decimals(slug) {
+            config["suggested_display_precision"] = json!(decimals);
+        }
         for (key, value) in extra.as_object().into_iter().flatten() {
             if !value.is_null() {
                 config[key] = value.clone();
@@ -607,6 +665,23 @@ pub fn discovery(
         });
         out.push(entity("sensor", slug, name, template, extra));
     }
+    for (corner, pressure, temperature) in tyres {
+        // Not every car tells about its tyres.
+        if state["tyre_bar"][corner].is_null() {
+            continue;
+        }
+        for (kind, field, name, class, unit) in [
+            ("tyre", "tyre_bar", pressure, "pressure", "bar"),
+            ("tyre_temp", "tyre_temp_c", temperature, "temperature", "°C"),
+        ] {
+            let extra = json!({
+                "device_class": class, "unit_of_measurement": unit, "state_class": "measurement",
+            });
+            let value = number(&format!("{field}.{corner}"));
+            let slug = format!("{kind}_{corner}");
+            out.push(entity("sensor", &slug, name, value, extra));
+        }
+    }
     for (slug, name, class, template) in switches.into_iter().chain(flags) {
         let extra = json!({"device_class": class, "payload_on": "ON", "payload_off": "OFF"});
         out.push(entity("binary_sensor", slug, name, template, extra));
@@ -623,10 +698,60 @@ pub fn discovery(
         place.remove("state_topic");
         place.remove("value_template");
     }
+    let extra = json!({
+        "image_topic": settings.car_topic(id, PICTURE), "content_type": "image/webp",
+    });
+    let (picture_topic, mut picture) = entity("image", PICTURE, "车图", String::new(), extra);
+    if let Some(picture) = picture.as_object_mut() {
+        picture.remove("state_topic");
+        picture.remove("value_template");
+    }
+    out.push((picture_topic, picture));
     place["json_attributes_topic"] = json!(settings.car_topic(id, "state"));
     place["json_attributes_template"] = json!("{{ {'latitude': value_json.latitude, 'longitude': value_json.longitude, 'gps_accuracy': 0} | tojson if value_json.latitude is not none else '{}' }}");
     out.push((topic, place));
     out
+}
+
+/// For entities whose class has no icon of its own, or one that has nothing to do with cars.
+fn icon(slug: &str) -> Option<&'static str> {
+    Some(match slug {
+        "state" | "location" | "hood" => "car",
+        "range" => "map-marker-distance",
+        "actual_range" => "road-variant",
+        "range_achieved" => "percent-outline",
+        "mileage" => "counter",
+        "geofence" => "map-marker-radius",
+        "charge_limit" => "battery-lock",
+        "charge_energy_added" => "battery-plus",
+        "software_version" => "chip",
+        "update_download" => "download",
+        "update_install" => "progress-wrench",
+        "trunk" => "car-back",
+        "charge_port" => "ev-plug-type2",
+        "guard_mode" => "shield-car",
+        "camping_mode" => "tent",
+        "pet_mode" => "paw",
+        "power_hold" => "power",
+        "climate" => "fan",
+        "battery_preheating" | "battery_warming" => "heat-wave",
+        "awake" => "car-connected",
+        _ if slug.starts_with("door") => "car-door",
+        _ if slug.starts_with("tyre") && !slug.starts_with("tyre_temp") => "tire",
+        _ => return None,
+    })
+}
+
+/// Without this Home Assistant shows a distance as "352.00 km".
+fn decimals(slug: &str) -> Option<u8> {
+    Some(match slug {
+        "soc" | "range" | "actual_range" | "range_achieved" | "mileage" => 0,
+        "charge_limit" | "charging_power" => 0,
+        "inside_temp" | "outside_temp" | "charge_energy_added" => 1,
+        _ if slug.starts_with("tyre_temp") => 0,
+        _ if slug.starts_with("tyre") => 1,
+        _ => return None,
+    })
 }
 
 /// What the broker was last told about one car.
@@ -635,6 +760,8 @@ struct CarFeed {
     stamp: Option<std::time::SystemTime>,
     published_at: i64,
     discovery: Vec<(String, Value)>,
+    /// The version of the picture the broker has, or the model it shows.
+    picture: Option<String>,
     /// `None` until the first sample was compared.
     seen: Option<Seen>,
 }
@@ -782,6 +909,36 @@ fn read_json(path: &Path) -> Value {
     serde_json::from_str(&text).unwrap_or_default()
 }
 
+/// The last reading of one car with what is known about it here; `None` before the first one.
+pub(crate) fn car_state(
+    store: &Store,
+    db_dir: &Path,
+    (profile, car, id): (&str, &NioCar, &str),
+    fences: &[GeofenceRecord],
+    now: i64,
+) -> Option<Value> {
+    let dir = crate::vehicle_extra::resolve_extra_data_dir(db_dir, profile, Some(&car.id));
+    let vehicle = read_json(&dir.join("vehicle.json"));
+    let fetch = read_json(&dir.join("last-fetch.json"));
+    let charge = nio_store::EnergyListQuery {
+        kind: Some(nio_core::EnergyKind::Charge),
+        limit: Some(1.0),
+        ..Default::default()
+    };
+    let states = store.list_vehicle_states(profile, &car.id, Some(1));
+    let charges = store.list_energy_sessions(profile, &car.id, Some(&charge));
+    let recorded = Recorded {
+        state: states
+            .ok()
+            .and_then(|mut states| states.pop())
+            .map(|last| (last.state, last.start_at)),
+        charged_kwh: charges
+            .ok()
+            .and_then(|list| list.sessions.first()?.energy_kwh),
+    };
+    state_payload(id, car, &vehicle, &fetch, fences, &recorded, now)
+}
+
 /// Everything new about one car; reads files and the database, so not for an async thread.
 fn collect(
     feed: &mut CarFeed,
@@ -806,26 +963,8 @@ fn collect(
         return out;
     };
     let fences = store.list_geofences(profile, &car.id).unwrap_or_default();
-    let vehicle = read_json(&dir.join("vehicle.json"));
-    let fetch = read_json(&dir.join("last-fetch.json"));
     feed.stamp = stamp;
-    let charge = nio_store::EnergyListQuery {
-        kind: Some(nio_core::EnergyKind::Charge),
-        limit: Some(1.0),
-        ..Default::default()
-    };
-    let states = store.list_vehicle_states(profile, &car.id, Some(1));
-    let charges = store.list_energy_sessions(profile, &car.id, Some(&charge));
-    let recorded = Recorded {
-        state: states
-            .ok()
-            .and_then(|mut states| states.pop())
-            .map(|last| (last.state, last.start_at)),
-        charged_kwh: charges
-            .ok()
-            .and_then(|list| list.sessions.first()?.energy_kwh),
-    };
-    let Some(state) = state_payload(&id, car, &vehicle, &fetch, &fences, &recorded, now) else {
+    let Some(state) = car_state(&store, db_dir, (profile, car, &id), &fences, now) else {
         return out;
     };
     feed.published_at = now;
@@ -869,6 +1008,10 @@ impl Link {
             Value::String(text) => text.clone().into_bytes(),
             body => body.to_string().into_bytes(),
         };
+        self.publish_bytes(topic, retain, bytes).await;
+    }
+
+    async fn publish_bytes(&self, topic: String, retain: bool, bytes: Vec<u8>) {
         let sent = self.client.publish(topic, QoS::AtLeastOnce, retain, bytes);
         if sent.await.is_ok() {
             self.sent.fetch_add(1, Ordering::SeqCst);
@@ -941,6 +1084,32 @@ fn connect(settings: Settings, data_dir: &Path) -> Link {
     }
 }
 
+/// The picture of a car when the broker has another one or none: its own, or that of its model.
+async fn new_picture(
+    feed: &CarFeed,
+    dir: &Path,
+    car: &NioCar,
+    web_dir: &Path,
+) -> Option<(String, Vec<u8>)> {
+    if let Some(source) = &car.image {
+        let version = nio_auth::image_version(source);
+        if feed.picture.as_ref() == Some(&version) {
+            return None;
+        }
+        match crate::car_images::picture(dir, source, false).await {
+            Ok(bytes) => return Some((version, bytes)),
+            Err(error) => eprintln!("[mqtt] 车辆图片读取失败: {error}"),
+        }
+    }
+    // One that is there stays, also when its own picture could not be loaded this time.
+    if feed.picture.is_some() {
+        return None;
+    }
+    let file = format!("{}.webp", nio_api::model_picture(web_dir, car)?);
+    let bytes = std::fs::read(web_dir.join("cars").join(&file));
+    Some((file, bytes.ok()?))
+}
+
 /// Runs until aborted. Reads the settings again all the time, so changes apply at once.
 pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
     let db_dir = data_dir.join("data");
@@ -967,6 +1136,10 @@ pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
                 for (id, feed) in &feeds {
                     for (topic, _) in &feed.discovery {
                         old.publish(topic.clone(), true, &Value::Null).await;
+                    }
+                    if feed.picture.is_some() {
+                        let topic = old.settings.car_topic(id, PICTURE);
+                        old.publish(topic, true, &Value::Null).await;
                     }
                     let topic = old.settings.car_topic(id, "availability");
                     old.publish(topic, true, &json!("offline")).await;
@@ -999,11 +1172,12 @@ pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
                 .any(|(profile, car)| vehicle_key(profile, &car.id) == id)
         });
         for id in gone.cloned().collect::<Vec<_>>() {
-            for (topic, _) in feeds
-                .remove(&id)
-                .map(|feed| feed.discovery)
-                .unwrap_or_default()
-            {
+            let feed = feeds.remove(&id).unwrap_or_default();
+            for (topic, _) in feed.discovery {
+                link.publish(topic, true, &Value::Null).await;
+            }
+            if feed.picture.is_some() {
+                let topic = settings.car_topic(&id, PICTURE);
                 link.publish(topic, true, &Value::Null).await;
             }
             let topic = settings.car_topic(&id, "availability");
@@ -1014,13 +1188,25 @@ pub async fn run(state: Arc<AppState>, data_dir: PathBuf) {
             let mut feed = feeds.remove(&id).unwrap_or_default();
             let (settings_, db, profile_) = (settings.clone(), db_dir.clone(), profile);
             let now = crate::persist::current_timestamp();
+            let dir = crate::vehicle_extra::resolve_extra_data_dir(&db, &profile_, Some(&car.id));
             let read = tokio::task::spawn_blocking(move || {
                 let messages = collect(&mut feed, &settings_, &db, &profile_, &car, now);
-                (feed, messages)
+                (feed, car, messages)
             });
-            let Ok((feed, messages)) = read.await else {
+            let Ok((mut feed, car, messages)) = read.await else {
                 continue;
             };
+            // With a new reading only, so that a picture that fails to load is not asked for all
+            // the time.
+            let told = messages.iter().any(|(leaf, ..)| leaf == "state");
+            if let Some((shown, bytes)) = match told {
+                true => new_picture(&feed, &dir, &car, &state.web_dir).await,
+                false => None,
+            } {
+                let topic = settings.car_topic(&id, PICTURE);
+                link.publish_bytes(topic, true, bytes).await;
+                feed.picture = Some(shown);
+            }
             for (leaf, retain, body) in messages {
                 let topic = match leaf.strip_prefix('/') {
                     Some(topic) => topic.to_string(),

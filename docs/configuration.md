@@ -110,6 +110,7 @@ macOS 默认将配置和数据保存在 `~/Library/Application Support/local.nio
 | `profiles/<账号目录>/account.env` | 这个账号的签到、领奖和开盒开关 |
 | `owner.json` | 你的账户，只存密码的散列，仅 Docker 版。不进备份 |
 | `reader.json` | 「AI 查询」的密钥，只存散列，开启后才有。不进备份 |
+| `home-assistant.json` | Home Assistant 的密钥，同上 |
 | `session.enc`、`session.key` | 加密的登录会话和对应的密钥，缺一不可 |
 | `profiles/<账号目录>/` | 账号的签到记录、卡片布局和每辆车各自的数据目录 |
 | `data/` | 数据库 `nio-mate.db`，以及手动配置模式的记录。`trip-answers.db` 是蔚来返回的每段行程的完整内容，几千段约 15 MB，删除后会在后台重新读取，蔚来已经不提供的除外 |
@@ -233,9 +234,25 @@ macOS 版发系统通知，Docker 版需要填写推送地址。地址在「设�
 - 推送会经过飞书、Telegram 等服务，所以月报只写车名和数字，不写站名和地点。
 - 不需要时在「提醒」里关闭「每月用车月报」。
 
+### 接入 Home Assistant
+
+Docker 版可以让 Home Assistant 直接读取，不需要 MQTT 服务器：
+
+1. 在 Home Assistant 里安装「NIO Mate」插件，做法见 [ha-nio-mate](https://github.com/icekale/ha-nio-mate)。
+2. 在 NIO Mate 的 **设置 → 同步与设置 → Home Assistant** 生成密钥。
+3. 回到 Home Assistant，在 **设置 → 设备与服务 → 添加集成** 里选 NIO Mate，填上地址和密钥。
+
+每辆车会出现电量、续航、里程、充电、车门锁、每扇门窗、胎压、温度、位置和车图等实体。插件还带一张车辆卡片，样子和 Mac 小组件一样，点开能看全部车况。
+
+Home Assistant 每 30 秒来取一次最近的结果，车况仍由 NIO Mate 按原来的间隔读取，不会多请求蔚来。它只能读，不能修改记录，也不能控制车辆。
+
+默认也给车辆位置，关掉「也给车辆位置」后 Home Assistant 的地图上没有车，其他照常。密钥只显示一次，换一个或关闭后原来的马上失效，和「AI 查询」的密钥互不影响。只有创建账户的人能生成密钥。
+
+Mac 版只回答这台 Mac，要接入 Home Assistant 请用下面的 MQTT，插件里的卡片同样能用。两种只开一种，否则每辆车会出现两次。
+
 ### MQTT 与 Home Assistant
 
-在 **设置 → 同步与设置 → MQTT** 填写你自己的 MQTT 服务器并开启，默认关闭。账号里的每辆车都会发布电量、续航、里程、温度、充电情况、车门锁、每扇门窗、守卫和露营等模式、升级进度、位置和所在围栏，并在行程、补能、到达离开和软件更新时发送事件。Home Assistant 连接同一台服务器后会自动出现车辆。
+在 **设置 → 同步与设置 → MQTT** 填写你自己的 MQTT 服务器并开启，默认关闭。账号里的每辆车都会发布电量、续航、里程、温度、充电情况、车门锁、每扇门窗、胎压、守卫和露营等模式、升级进度、位置、所在围栏和车图，并在行程、补能、到达离开和软件更新时发送事件。Home Assistant 连接同一台服务器后会自动出现车辆。
 
 发布的内容包含车辆位置，请控制好 MQTT 服务器的访问权限。主题和字段见 [mqtt.md](contracts/mqtt.md)。
 

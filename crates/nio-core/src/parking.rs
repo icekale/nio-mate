@@ -8,7 +8,7 @@ use crate::vehicle_log::{
 
 const DAY_MINUTES: i64 = 1440;
 /// A parked car that turns up further away than this was driven without being seen.
-const MOVED_METERS: f64 = 200.0;
+pub const MOVED_METERS: f64 = 200.0;
 /// The same for a car that came back: its odometer shows whole kilometres, and the last one of a
 /// drive may turn up late.
 const MOVED_KM: f64 = 1.0;

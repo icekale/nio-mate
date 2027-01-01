@@ -604,3 +604,155 @@ async fn in_english_nothing_of_ours_stays_chinese() {
         assert!(!text.chars().any(|c| chinese(&c)), "{text}");
     }
 }
+
+/// Says what it was asked for instead of reading any car.
+struct Cars;
+
+impl WorkspaceHandler for Cars {
+    fn serve(
+        &self,
+        request: WorkspaceRequest,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WorkspaceResponse> + Send>> {
+        let scope = request.scope.unwrap();
+        let own = scope.vehicle_id.as_deref() == Some("es9");
+        let answer = match own && request.path.starts_with("/api/car-images/") {
+            true => WorkspaceResponse {
+                status: 200,
+                content_type: "image/webp".into(),
+                body: b"own".to_vec(),
+            },
+            false => WorkspaceResponse::json(404, json!({})),
+        };
+        Box::pin(async move { answer })
+    }
+
+    fn home_cars(
+        &self,
+        scope: WorkspaceScope,
+        places: bool,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<Value>, String>> + Send>>
+    {
+        let cars = scope.garage.iter();
+        let cars = cars.map(|(_, car)| json!({"name": car.name, "places": places}));
+        let cars = cars.collect();
+        Box::pin(async move { Ok(cars) })
+    }
+}
+
+#[tokio::test]
+async fn home_assistant_has_a_key_of_its_own() {
+    let mut house = House::new();
+    let vectors = include_str!("../../../fixtures/session/vectors.json");
+    let vectors: Value = serde_json::from_str(vectors).unwrap();
+    let saved = vectors["shapes"]["savedAccount"].clone();
+    let mut account: SavedAccount = serde_json::from_value(saved).unwrap();
+    account.login.profile = "me".into();
+    let car = |id: &str, model: &str| NioCar {
+        id: id.into(),
+        name: id.into(),
+        model: Some(model.into()),
+        image: None,
+    };
+    account.login.cars = vec![car("es9", "ES9"), car("tourer", "ET5 Touring")];
+    account.login.vehicle_id = Some("es9".into());
+    let mut session = SessionCore::memory(None);
+    session.persist(Some(account)).unwrap();
+    let pictures = house.root.join("cars");
+    std::fs::create_dir_all(&pictures).unwrap();
+    for model in ["ET5", "ET5T", "ET5T-small"] {
+        std::fs::write(pictures.join(format!("{model}.webp")), model).unwrap();
+    }
+    house.app = router(build_state(
+        session,
+        ADMIN,
+        Arc::new(Cars),
+        &house.root,
+        &house.root,
+    ));
+    let bearer = |key: &str| format!("Bearer {key}");
+    let get = async |path: &str, key: &str| {
+        let bearer = bearer(key);
+        let headers = [("authorization", bearer.as_str())];
+        house.send("GET", path, &headers, String::new()).await
+    };
+
+    assert_eq!(get("/home-assistant/cars", "nm_0").await.status, 404);
+    let assistant = house.key().await;
+    assert_eq!(get("/home-assistant/cars", &assistant).await.status, 404);
+    let on = json!({"on": true});
+    let made = house.page(ADMIN, "POST", HOME_KEY_ROUTE, on).await;
+    let made = &made.body["reader"];
+    assert_eq!(made["address"], format!("http://{HOST}"));
+    assert_eq!(made["places"], true, "there is a map to show it on");
+    let key = made["key"].as_str().unwrap();
+
+    // Neither key opens what the other is for.
+    assert_eq!(get("/home-assistant/cars", &assistant).await.status, 401);
+    let list = request("tools/list", json!({}));
+    assert_eq!(house.ask(key, &[], list.clone()).await.status, 401);
+    assert_eq!(get("/api/tray", key).await.status, 401);
+
+    let cars = get("/home-assistant/cars", key).await;
+    assert_eq!(cars.status, 200);
+    assert_eq!(cars.body["schema_version"], 1);
+    assert_eq!(
+        cars.body["cars"],
+        json!([{"name": "es9", "places": true}, {"name": "tourer", "places": true}])
+    );
+    let places = json!({"places": false});
+    house.page(ADMIN, "POST", HOME_KEY_ROUTE, places).await;
+    let cars = get("/home-assistant/cars", key).await;
+    assert_eq!(cars.body["cars"][0]["places"], false);
+
+    let picture = async |id: &str| {
+        let bearer = bearer(key);
+        let id = nio_auth::vehicle_key("me", id);
+        let request = Request::builder()
+            .uri(format!("/home-assistant/cars/{id}/picture"))
+            .header("host", HOST)
+            .header("authorization", bearer);
+        let request = request.body(Body::empty()).unwrap();
+        let response = house.app.clone().oneshot(request).await.unwrap();
+        let (status, kind) = (
+            response.status().as_u16(),
+            response.headers()["content-type"].clone(),
+        );
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, kind, String::from_utf8(body.to_vec()).unwrap())
+    };
+    assert_eq!(
+        picture("es9").await,
+        (200, "image/webp".parse().unwrap(), "own".into())
+    );
+    assert_eq!(
+        picture("tourer").await,
+        (200, "image/webp".parse().unwrap(), "ET5T".into()),
+        "the model's picture, and not that of the ET5"
+    );
+    assert_eq!(picture("someone else's").await.0, 404);
+    for path in [
+        "/home-assistant",
+        "/home-assistant/cars/x",
+        "/home-assistant/../data",
+    ] {
+        assert_eq!(get(path, key).await.status, 404, "{path}");
+    }
+    let header = bearer(key);
+    let headers = [("authorization", header.as_str())];
+    let posted = house.send("POST", "/home-assistant/cars", &headers, "{}".into());
+    assert_eq!(posted.await.status, 405);
+
+    let member = json!({"name": "家人", "password": "a-long-password", "level": "admin", "cars": [], "accounts": []});
+    house.page(ADMIN, "POST", "/api/visitors", member).await;
+    let refused = house
+        .page("a-long-password", "GET", HOME_KEY_ROUTE, json!({}))
+        .await;
+    assert_eq!(refused.status, 403);
+
+    // Taken back, and the assistant goes on.
+    let off = json!({"on": false});
+    house.page(ADMIN, "POST", HOME_KEY_ROUTE, off).await;
+    assert_eq!(get("/home-assistant/cars", key).await.status, 404);
+    assert!(!house.root.join(nio_auth::HOME_FILE).exists());
+    assert_ne!(house.ask(&assistant, &[], list).await.status, 401);
+}

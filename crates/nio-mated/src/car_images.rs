@@ -54,7 +54,7 @@ pub async fn handle(request: &WorkspaceRequest, base: &Path) -> Option<Workspace
     })
 }
 
-async fn picture(dir: &Path, source: &str, small: bool) -> Result<Vec<u8>, String> {
+pub(crate) async fn picture(dir: &Path, source: &str, small: bool) -> Result<Vec<u8>, String> {
     // A page asks for several pictures at once; the first request fetches for all of them.
     static DOWNLOAD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let version = nio_auth::image_version(source);
