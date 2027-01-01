@@ -425,6 +425,10 @@ export interface TrayBridge {
 
 窗口 `radio-widget` 加载 `/tray.html?radio-widget`，开关和位置单独存在 `radio-widget.json`；`shows` 为 `player` 时收起节目单。它用 `radio` 控制面板里的播放器，参数为 `{do:"toggle"}`、`{do:"next"}`、`{do:"play",id}`、`{do:"seek",to}` 或 `{do:"skip",by}`（秒），其他形状返回 `ok: false`。
 
+### 5.6 系统小组件（Tauri 新增）
+
+面板页面每次读到数据后调用 `systemWidget(board)`（`SystemWidgetBoard`，见 `src/lib/tray-panel.ts`），经 `tray_invoke` 的 `system-widget` 交给壳层，只接受面板窗口。壳层写入 `<数据目录>/system-widget/`（`cars.json` 和车图），看得见的内容变了才让系统重新加载小组件。点小组件里的车会打开 `nio-mate://car/<车辆编号>`，壳层显示主窗口并切换到这辆车。做法和理由见 ADR 0048。
+
 ## 6. 应用菜单、快捷键、登录项与通知点击
 
 ### 6.1 菜单（仅 macOS 安装：`if (process.platform === "darwin") installMenu()`）

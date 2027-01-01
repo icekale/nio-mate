@@ -38,6 +38,7 @@
     showAll: function (all) { void action("show-all", all); },
     radio: function (command) { void action("radio", command); },
     radioState: function (now) { void action("radio-state", now); },
+    systemWidget: function (board) { void action("system-widget", board); },
     radioOpen: function () { void action("radio-open"); },
     widgetSize: function (width, height) { void action("widget-size", [width, height]); },
     widgetDrag: function () { void action("widget-drag"); },

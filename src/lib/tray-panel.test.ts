@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { trayCars, trayCarView, widgetCars, type TrayCarReading, type TrayDashboard } from "./tray-panel";
+import { systemWidgetBoard, trayCars, trayCarView, widgetCars, type TrayCarReading, type TrayDashboard } from "./tray-panel";
 
 const reading = (state: number, soc: Record<string, number>, more: Record<string, unknown> = {}, ok = true) => ({
   id: "v1", at: 1, ok, error: ok ? null : "连接超时",
@@ -35,4 +35,21 @@ test("桌面小组件默认跟随当前车辆，固定的车不在账号里时�
   assert.deepEqual(labels("current", null), ["ES9"]);
   assert.deepEqual(labels("all", "b"), ["ES9", "乙", "丙"]);
   assert.deepEqual(widgetCars([], "all", null), []);
+});
+
+test("系统小组件拿到的是排好的文字，没有车时说明原因", () => {
+  const board = {
+    account: { vehicleId: "v1", cars: [{ id: "v1", name: "甲", model: "ET7", image: "/api/car-images/k1?v=1" }, { id: "v2", name: "乙", model: "ES9", paused: true }] },
+    cars: [reading(2, { soc: 71.6, charge_state: 0, remaining_range: 344, remaining_actual_range: 233.4 }), { ...reading(2, { soc: 15 }), id: "v2" }],
+  } as unknown as TrayDashboard;
+  const { current, note, cars } = systemWidgetBoard(board, car => `/assets/${car.model}.webp`);
+  assert.deepEqual([current, note], ["v1", null]);
+  assert.deepEqual(cars[0], {
+    id: "v1", label: "ET7", soc: 72, range: "344 km", locked: true, low: false, line: "实际 233 km", tone: "", at: 1,
+    pictures: ["/api/car-images/k1?v=1", "/assets/ET7.webp"],
+  });
+  // 暂停的车不再写读数是什么时候的
+  assert.deepEqual([cars[1].line, cars[1].low, cars[1].at, cars[1].pictures], ["已暂停记录", false, null, ["/assets/ES9.webp"]]);
+  assert.equal(systemWidgetBoard(null, () => undefined).note, "需要登录");
+  assert.equal(systemWidgetBoard({ account: { vehicleId: null, cars: [] } } as unknown as TrayDashboard, () => undefined).note, "还没有车辆");
 });

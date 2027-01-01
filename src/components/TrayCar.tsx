@@ -1,5 +1,5 @@
 import { CarPicture } from "./CarPicture";
-import type { TrayCar, TrayCarView } from "../lib/tray-panel";
+import { km, tileLine, type TrayCar, type TrayCarView } from "../lib/tray-panel";
 
 export function Lock({ locked }: { locked: boolean }) {
   return <svg className="tray-lock" viewBox="0 0 16 16" aria-hidden="true">
@@ -22,7 +22,6 @@ export function Line({ view, text }: { view: TrayCarView; text: string }) {
   </span>;
 }
 
-export const km = (value: number | null) => value == null ? "— km" : `${Math.round(value)} km`;
 export const tones = (view: TrayCarView) => (view.low ? " low" : "") + (view.locked === false && view.tone === "warn" ? " unlocked" : "");
 
 /** 一辆车一列：菜单栏面板的「全部」和桌面小组件都用它 */
@@ -31,7 +30,7 @@ export function CarTile({ car, label, view, title = car.name, disabled, onSelect
   disabled?: boolean;
   onSelect: () => void;
 }) {
-  const line = view.line || (view.actual == null ? view.state : `实际 ${km(view.actual)}`);
+  const line = tileLine(view);
   const lock = view.locked == null ? "" : view.locked ? "已上锁" : "未上锁";
   return <button type="button" className={"tray-car" + tones(view)} title={title} disabled={disabled} onClick={onSelect}
     aria-label={[label, view.soc == null ? "" : `电量 ${Math.round(view.soc)}%`, `续航 ${km(view.range)}`, lock, line].filter(Boolean).join("，")}>

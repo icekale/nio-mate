@@ -164,6 +164,7 @@
 | `NIO_FETCH_ENABLED` | 否 | `1` | 设为 0 时不启动任何定时任务，仅响应手动触发。 | crates/nio-mated/src/lib.rs |
 | `NIO_APP_VERSION` | 否 | — | 桌面端显示的应用版本。 | crates/nio-mated/src/change.rs |
 | `NIO_DESKTOP_DATA_DIR` | 否 | — | 覆盖桌面端数据目录，用于开发和测试。 | src-tauri/src/main.rs |
+| `NIO_APP_ID` | 否 | `local.niomate.app` | 打包 Mac 应用时用的编号，换一个可以和已安装的应用同时存在，只用于测试。 | scripts/bundle-tauri-app.mjs |
 | `NIO_DESKTOP_RESOURCES` | 否 | — | 覆盖桌面端资源目录，用于开发和测试。 | src-tauri/src/supervisor.rs |
 | `NIO_DESKTOP_SMOKE` | 否 | — | 桌面端冒烟测试开关。 | src-tauri/src/commands.rs<br>src-tauri/src/main.rs |
 | `NIO_DESKTOP_SMOKE_REFRESH` | 否 | — | 桌面端冒烟测试时额外触发一次刷新。 | src-tauri/src/main.rs |
