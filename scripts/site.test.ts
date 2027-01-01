@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import test from "node:test";
@@ -178,24 +178,37 @@ test("主页的行程没有脚本时也能看，读数和数据一致", () => {
   }
 });
 
-test("发布时每页的样式和脚本都带同一个版本号，内容不变版本就不变", () => {
-  const stamped = () => {
-    const dir = mkdtempSync(join(tmpdir(), "nio-site-"));
-    try {
-      cpSync(new URL("../site", import.meta.url), dir, { recursive: true, filter: file => !/\.(mp4|webp)$/.test(file) });
-      execFileSync(process.execPath, [new URL("stamp-site.mjs", import.meta.url).pathname, dir]);
-      const files = [...pages.keys()].map(name => readFileSync(join(dir, name), "utf8"));
-      assert.match(readFileSync(join(dir, "site.css"), "utf8"), /heading\.woff2\?v=[0-9a-f]{8}"/);
-      // 首屏桌面的两个文件只有主页有
-      const desks = folders.map(folder => readFileSync(join(dir, folder, "index.html"), "utf8")).map(page => [...page.matchAll(/desk\.(?:css|js)[^"]*"/g)].map(([file]) => file));
-      assert.match(desks[0]!.join(" "), /^desk\.css\?v=[0-9a-f]{8}" desk\.js\?v=[0-9a-f]{8}"$/);
-      assert.deepEqual(desks[1], desks[0]);
-      return new Set(files.map(page => ["css", "js"].map(kind => page.match(new RegExp(`site\\.${kind}\\?v=[0-9a-f]{8}"`))![0]).join(" ")));
-    } finally { rmSync(dir, { recursive: true }); }
+test("发布时共用文件的名字带内容版本，旧页面要的旧文件也还在", () => {
+  const dir = mkdtempSync(join(tmpdir(), "nio-site-")), git = (...args: string[]) => execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", ...args], { cwd: dir });
+  // 提交一版再发布，返回每页用到的共用文件和它们的内容
+  const release = (out: string) => {
+    git("add", "-A", "site");
+    git("commit", "-qm", out, "--allow-empty");
+    cpSync(join(dir, "site"), join(dir, out), { recursive: true });
+    execFileSync(process.execPath, [new URL("stamp-site.mjs", import.meta.url).pathname, out], { cwd: dir });
+    return [...pages.keys()].map(name => [...readFileSync(join(dir, out, name), "utf8").matchAll(/="((?:\.\.\/)?(?:site|desk)\.[^"]+)"/g)].map(([, file]) => posix.join(posix.dirname(name), file!)));
   };
-  const once = stamped();
-  assert.equal(once.size, 1);
-  assert.deepEqual(stamped(), once);
+  const content = (out: string, file: string) => readFileSync(join(dir, out, file), "utf8");
+  try {
+    cpSync(new URL("../site", import.meta.url), join(dir, "site"), { recursive: true, filter: file => !/\.(mp4|webp)$/.test(file) });
+    git("init", "-q");
+    const first = release("first");
+    // 首屏桌面的两个文件只有主页有，中英文页用的是同一份
+    [...pages.keys()].forEach((name, i) => assert.match(first[i]!.join(" "), name.endsWith("index.html") ? /^site\.\w{8}\.css desk\.\w{8}\.css site\.\w{8}\.js desk\.\w{8}\.js$/ : /^site\.\w{8}\.css site\.\w{8}\.js$/, name));
+    const used = [...new Set(first.flat())];
+    assert.equal(used.length, 4);
+    assert.deepEqual(release("same"), first, "内容不变，名字就不变");
+
+    appendFileSync(join(dir, "site/site.css"), ".nav { display: contents; }\n");
+    appendFileSync(join(dir, "site/font/heading.woff2"), "x");
+    const second = release("second");
+    assert.notEqual(second[0]![0], first[0]![0]);
+    for (const file of used) assert.equal(content("second", file), content("first", file), file);
+    for (const [out, [css]] of [["first", first[0]!], ["second", second[0]!]] as const) {
+      const face = content(out, css!).match(/url\("(font\/heading\.\w{8}\.woff2)"\)/)![1]!;
+      assert.equal(content("second", face), content(out, face));
+    }
+  } finally { rmSync(dir, { recursive: true }); }
 });
 
 // 运行 site.js 并点一下封面，width 是屏幕宽度

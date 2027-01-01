@@ -20,7 +20,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # 要用到以前几版的样式和脚本，所以取完整历史
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - run: node scripts/stamp-site.mjs site
       - uses: actions/upload-pages-artifact@v5
         with:
