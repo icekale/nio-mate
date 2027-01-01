@@ -2610,6 +2610,7 @@ window.nioWords = {
   "更早的车外温度是开车那几天出发地和目的地的当地天气，数据来自 {0}。": "Earlier outside temperatures are the local weather at the start and destination on days with driving. Source: {0}.",
   "这一年": "This year",
   "去年同月": "Same month last year",
+  "补能花费（元）": "Energy cost (CNY)",
   "比去年同期{0} {1}{2}": "{1}{2} {0} than a year earlier",
   "和去年同期持平": "About the same as a year earlier",
   "比上一年{0} {1}{2}": "{1}{2} {0} than the year before",
