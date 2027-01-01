@@ -147,13 +147,20 @@
 .over > a { display: block; width: fit-content; margin: 10px 0 0 auto; color: var(--accent); font-size: 12.5px; text-decoration: none; }
 .over > a:hover { text-decoration: underline; }
 .desk-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 20px; margin-top: 10px; color: var(--hero-muted); font-size: 13px; }
-.desk-foot .pick { color: var(--hero-ink); }
+.desk-foot .pick { align-items: center; gap: 6px 18px; color: var(--hero-ink); }
+.desk-foot .pick span { color: var(--hero-muted); }
 .desk-foot .ways button { position: relative; }
 .desk-foot .ways button::before { display: none; }
-.desk-foot .ways { align-items: center; gap: 0 16px; }
-.desk-foot .ways span { color: var(--hero-muted); }
+.desk-foot .ways { gap: 0 16px; }
 .desk-foot p { flex-basis: 100%; }
 .desk.busy .banner { left: auto; right: 28px; }
+/* 文字和桌面上下排的时候，选品牌放到桌面上面：打开就能看到，点了也马上看到下面换车 */
+@media (max-width: 900px) {
+  .hero > :has(> .desk) { display: flex; flex-direction: column; }
+  .desk-foot { display: contents; }
+  .desk-foot .pick:not(.ways) { order: -1; margin-bottom: 8px; }
+  .desk-foot .ways { margin-top: 10px; }
+}
 /* 桌面窄的时候左上角放不下通知，挪到小组件右边 */
 @container desk (max-width: 612px) {
   .tile-box { left: 14px; bottom: 14px; width: 150px; height: 150px; padding: 4px; }
@@ -197,6 +204,8 @@
 :root:lang(en) .facts dl { padding-inline: 9px; font-size: 11px; }
 :root:lang(en) .facts dl div { gap: 4px; }
 :root:lang(en) .foot .done { font-size: 11px; letter-spacing: -.02em; }
+/* 两排按钮在电脑上同一行 */
+@media (min-width: 901px) { :root:lang(en) .desk-foot .ways span { display: none; } }
 @media (max-width: 600px) {
   :root:lang(en) .desk-foot .ways { gap: 0 12px; }
   :root:lang(en) .over > a { margin-top: 4px; }

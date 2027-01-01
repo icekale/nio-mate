@@ -24,7 +24,8 @@ if (moved) location.replace(moved);
 /* 首屏左边文字，右边一块 Mac 桌面；下面是宣传片、可以拖动的行程、花费账单、提醒、隐私和安装。各项内容在 features、cars、updates 等页 */
 /* 首屏 */
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 56px; align-items: center; padding-block: 28px 84px; }
-.hero h1 { font-size: clamp(2rem, 3.6vw, 2.85rem); line-height: 1.28; letter-spacing: .01em; }
+/* 标题每行十个字，窄的手机上缩小一点才放得下，不折成三行 */
+.hero h1 { font-size: clamp(min(2rem, 8.6vw), 3.6vw, 2.85rem); line-height: 1.28; letter-spacing: .01em; }
 .hero h1 span { display: block; }
 .hero .intro { max-width: 30em; margin-top: 20px; color: var(--hero-muted); font-size: 17px; }
 .hero .intro a { color: inherit; }
@@ -136,7 +137,7 @@ if (moved) location.replace(moved);
         <p class="intro">A local dashboard for NIO owners. <a href="cars.html">ONVO and Firefly are being tested</a>. It records trips, charging and battery swaps automatically and adds up every cost of running the car.</p>
         <p class="intro">So far it only works with accounts registered in China. If you own a NIO in the EU and would like to help test a European version, please <a href="feedback.html">get in touch</a>.</p>
         <a class="btn" href="ai.html">Install with AI</a>
-        <p class="self"><span style="padding-block:9px">Install it yourself</span><a href="https://github.com/icekale/nio-mate/releases/latest">Mac version</a><a href="install.html#docker">Docker version</a><a href="install.html#android">Android app</a></p>
+        <p class="self"><span style="padding-block:9px">Install it yourself</span><a href="https://github.com/icekale/nio-mate/releases/latest">Mac</a><a href="install.html#docker">Docker</a><a href="install.html#android">Android</a></p>
         <p>Free and open source, not affiliated with NIO.</p>
       </div>
       <div>
@@ -149,7 +150,7 @@ if (moved) location.replace(moved);
           <div class="banner shut" id="banner"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg><p role="status"></p></div>
         </div>
         <div class="desk-foot">
-          <div class="pick" role="group" aria-label="Choose colours"><button type="button" data-pick="nio" aria-pressed="true">NIO</button><button type="button" data-pick="onvo" aria-pressed="false">ONVO</button><button type="button" data-pick="firefly" aria-pressed="false">Firefly</button></div>
+          <div class="pick" role="group" aria-label="I drive"><span>I drive</span><button type="button" data-pick="nio" aria-pressed="true">NIO</button><button type="button" data-pick="onvo" aria-pressed="false">ONVO</button><button type="button" data-pick="firefly" aria-pressed="false">Firefly</button></div>
           <div class="pick ways" id="ways" role="group" aria-label="Choose a vehicle status" hidden><span>Status</span><button type="button" data-way="parked" aria-pressed="true">Parked</button><button type="button" data-way="charging" aria-pressed="false">Charging</button><button type="button" data-way="low" aria-pressed="false">Battery low</button><button type="button" data-way="unlocked" aria-pressed="false">Unlocked</button></div>
           <p>Demo data on an illustrated desktop. The panel, widget and menu bar icon can be clicked</p>
         </div>
