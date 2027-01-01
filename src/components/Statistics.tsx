@@ -40,8 +40,9 @@ const BUCKETS = { day: t`日期`, month: t`月份`, year: t`年份` };
 export function Statistics({ vehicles, began, reload, onDrives }: {
   vehicles: VehicleEntry[]; /** 什么时候开始读的 */ began: number; reload: () => Promise<void>; /** 打开行程记录 */ onDrives: () => void;
 }) {
-  const [view, setView] = useState(readStatsView);
-  useEffect(() => keepStatsView(view), [view]);
+  const alone = lookingBack();
+  const [view, setView] = useState(() => readStatsView(alone));
+  useEffect(() => keepStatsView(view, alone), [view, alone]);
   const { combined } = view;
   const counted = useMemo(() => countedVehicles(vehicles), [vehicles]);
   const shown = useMemo(() => {
@@ -61,7 +62,7 @@ export function Statistics({ vehicles, began, reload, onDrives }: {
   const setMonth = (value: string | null) => setView(prev => ({ ...prev, month: value }));
   const pickedYear = years.includes(chosen) ? chosen : null;
   const year = month ? null : pickedYear;
-  const [dates, setDates] = useState<Span>(() => view.dates ?? lastDays(90, today));
+  const [dates, setDates] = useState<Span>(() => view.dates && view.dates.last <= today ? view.dates : lastDays(90, today));
   // 正在输入的日期可能还不完整，这时仍按上一次完整的算
   const [custom, setCustom] = useState(dates);
   const setDate = (side: keyof Span, value: string) => {
@@ -121,7 +122,9 @@ export function Statistics({ vehicles, began, reload, onDrives }: {
   const pick = by === "day" ? undefined : (i: number) => {
     const at = buckets[i].period;
     if (by === "year") return choose(typeof at === "string" ? at : at.first.slice(0, 4));
-    setMonth(typeof at === "string" ? at : at.first.slice(0, 7));
+    const opened = typeof at === "string" ? at : at.first.slice(0, 7);
+    // 选年份时也画出还没到的月份
+    if (opened >= firstMonth && opened <= thisMonth) setMonth(opened);
   };
   // 一年以内才并排画去年的，再多柱子就太细了
   const before = by === "month" && buckets.length <= 13 ? buckets.map(row => kmYearBefore(stats, spanOf(row.period, today)!)) : [];

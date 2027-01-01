@@ -17,6 +17,11 @@ test("切到别的页面再回来时还是上次选的，第一次看近 12 个�
   assert.deepEqual(first, { chosen: "12", month: null, combined: false, dates: null });
   keepStatsView({ ...first, chosen: "2026", month: "2026-10" });
   assert.deepEqual(readStatsView(), { chosen: "2026", month: "2026-10", combined: false, dates: null });
+  // 看老伙伴时不带上“全部车辆”，看完回来还在
+  keepStatsView({ ...first, combined: true });
+  assert.deepEqual(readStatsView(true), first);
+  keepStatsView({ ...first, chosen: "2024" }, true);
+  assert.deepEqual([readStatsView(true).chosen, readStatsView().combined], ["2024", true]);
   kept.set("nio-stats-view", "{");
   assert.deepEqual(readStatsView(), first);
 });

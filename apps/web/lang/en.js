@@ -2135,7 +2135,7 @@ window.nioWords = {
   "驾驶习惯": "Driving habits",
   "每百公里急加速几次": "Hard accelerations per 100 km",
   "次数由蔚来统计。{0}": "Counted by NIO. {0}",
-  "不到 100 km 的{0}不列。": "{0} with less than 100 km are left out.",
+  "不到 100 km 的{0}不列。": "Any {0:low} with less than 100 km is left out.",
   "按车辆": "By car",
   "行程里程": "Trip distance",
   "0 次": "0",
