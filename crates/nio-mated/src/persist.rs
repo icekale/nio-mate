@@ -182,7 +182,15 @@ pub fn persist_vehicle(
     if !matches_vehicle(payload, vehicle_id, slot == "widget") {
         return Err("车况与当前选车不匹配，请重新读取车辆列表".to_string());
     }
-    let snapshot = snapshot_from_payload(payload)?;
+    let mut snapshot = snapshot_from_payload(payload)?;
+    // No swap either: the car stays in this state for a moment once the new software is in.
+    if snapshot.vehicle_state == Some(4.0)
+        && store
+            .was_upgrading(profile, vehicle_id, snapshot.ts, snapshot.mileage)
+            .map_err(|e| e.to_string())?
+    {
+        snapshot.vehicle_state = Some(2.0);
+    }
     std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
 
     write_json(&data_dir.join("vehicle.json"), payload)?;

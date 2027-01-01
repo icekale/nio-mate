@@ -480,7 +480,8 @@ fn swap_order_missing(
     let Some(read_at) = orders_read_at(store, account, orders_dir) else {
         return false;
     };
-    let charges = store.earlier_charges(profile, car).unwrap_or_default();
+    let mut charges = store.earlier_charges(profile, car).unwrap_or_default();
+    charges.retain(|charge| charge.source == nio_core::SessionSource::Trips);
     let drove_on = charges.last().and_then(|charge| charge.end_at);
     drove_on.is_some_and(|at| at > read_at && now - at < nio_core::DAY_MS)
 }

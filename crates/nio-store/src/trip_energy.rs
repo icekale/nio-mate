@@ -456,6 +456,11 @@ impl Store {
             .unwrap_or_default())
     }
 
+    /// Whether everything NIO has about the car has been read for the first time.
+    pub(crate) fn all_imported(&self, profile: &str, vehicle_id: &str) -> Result<bool> {
+        Ok(self.trip_months(profile, vehicle_id)?.imported_at.is_some())
+    }
+
     fn write_trip_months(
         &self,
         profile: &str,

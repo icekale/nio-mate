@@ -1,4 +1,4 @@
-use nio_store::swap_readings::DayUse;
+use nio_store::swap_readings::{DayUse, MonthCounts};
 use nio_store::Store;
 
 const DAY: i64 = 86_400_000;
@@ -20,7 +20,14 @@ fn a_month_whose_report_comes_late_is_asked_for_again() {
             (day.to_string(), used)
         });
         store
-            .save_month_use("p", "v", "2026-12", days.collect(), now)
+            .save_month_use(
+                "p",
+                "v",
+                "2026-12",
+                days.collect(),
+                MonthCounts::default(),
+                now,
+            )
             .unwrap();
     };
     // Read two days after its end, before NIO made the report.

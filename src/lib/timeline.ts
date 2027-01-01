@@ -269,7 +269,7 @@ export function buildTimeline(
     });
   }
   const own = drives.filter(drive => !drive.fromNio);
-  // 以前的停车和期间推算的充电编号相同，只留充电
+  // 以前的停车和期间推算的充电编号相同，只留充电；有订单的知道准确时间，停车也留着
   const charged = new Set(sessions.filter(isEstimated).map(session => session.id));
   const swaps = sessions.filter(session => session.kind === "swap");
   for (const state of states) {

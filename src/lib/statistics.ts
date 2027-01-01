@@ -3,6 +3,7 @@ import { median } from "../../apps/web/modules/core.js";
 import type { AssistedDriving } from "./assisted";
 import { fixedTotal, type FixedCosts } from "./fixed-costs";
 import { localFetch } from "./local-api";
+import type { MonthCheck, OrderCheck } from "./reconcile";
 
 export interface MonthStatistics {
   month: string;
@@ -94,6 +95,10 @@ export interface VehicleStatistics {
   fuelPrice?: FuelPrice;
   /** 蔚来统计的辅助驾驶用量；还没读到时为 null，旧版服务器没有 */
   assistedDriving?: AssistedDriving | null;
+  /** 过完的月份和蔚来的月报比，旧的在前；第一次导入完才有，几辆车合计时和旧版服务器没有 */
+  checks?: MonthCheck[];
+  /** 换电花费和订单比；没有订单时为 null */
+  orderCheck?: OrderCheck | null;
 }
 
 export interface FuelPrice {

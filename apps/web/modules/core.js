@@ -206,7 +206,7 @@ export function energyTotals(sessions) {
 /** 补能记录的表格，第一行是列名；`time` 把毫秒写成日期和时间 */
 export function sessionRows(sessions, time) {
   const sources = { manual: t`手动填写`, order: t`订单`, geofence: t`按围栏电价估算` };
-  const origins = { positions: t`本应用`, swap_order: t`换电订单`, merged: t`合并记录`, trips: t`按行程推算` };
+  const origins = { positions: t`本应用`, swap_order: t`换电订单`, charge_order: t`充电订单`, merged: t`合并记录`, trips: t`按行程推算` };
   return [[t`类型`, t`开始时间`, t`结束时间`, t`时长（分钟）`, t`地点`, t`起始电量（%）`, t`结束电量（%）`, t`充入电量（kWh）`, t`费用（元）`, t`费用来源`, t`备注`, t`来源`, t`电量依据`],
     ...sessions.map(session => [
       session.kind === 'swap' ? t`换电` : t`充电`, time(session.startAt), session.endAt == null ? '' : time(session.endAt), session.durationMin,

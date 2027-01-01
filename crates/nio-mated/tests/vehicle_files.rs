@@ -340,11 +340,11 @@ fn installing_software_is_not_a_swap_and_the_ones_recorded_as_one_go() {
     let (root, db) = temp_db();
     let store = Store::open_data_dir(&db).unwrap();
     let dir = root.join("car");
-    let read = |minute: i64, state: f64, fota: f64| {
+    let read = |minute: i64, state: f64, fota: f64, soc: f64| {
         let ts = T0 + minute * 60_000;
         let payload = json!({"result_code": "success", "data": {"vehicle_id": "v1", "status": {
             "vehicle_id": "v1",
-            "soc_status": {"soc": 60, "remaining_range": 400, "sample_time": ts, "charge_state": 0.0},
+            "soc_status": {"soc": soc, "remaining_range": 400, "sample_time": ts, "charge_state": 0.0},
             "exterior_status": {"mileage": 1000, "vehicle_state": state},
             "position_status": {"latitude": 31.2, "longitude": 121.5},
             "fota_status": {"fota_status": fota}
@@ -363,25 +363,37 @@ fn installing_software_is_not_a_swap_and_the_ones_recorded_as_one_go() {
         let states = store.list_vehicle_states("p1", "v1", None).unwrap();
         states.into_iter().map(|state| state.state).collect()
     };
-    read(0, 2.0, 3.0);
-    read(80, 4.0, 3.0);
-    read(82, 4.0, 4.0);
-    read(110, 2.0, 0.0);
+    read(0, 2.0, 3.0, 60.0);
+    read(80, 4.0, 3.0, 60.0);
+    read(82, 4.0, 4.0, 60.0);
+    // It is in: there is nothing left to install, but the car still says "swap".
+    read(84, 4.0, 0.0, 60.0);
+    read(86, 4.0, 0.0, 59.5);
+    read(110, 2.0, 0.0, 60.0);
     assert_eq!((swaps(), states()), (vec![], vec!["parked".to_string()]));
 
     // What an earlier version left behind, and a swap seen by the car's own state.
-    let sql = "UPDATE positions SET vehicle_state = 4 WHERE sampled_at IN (?1, ?2)";
-    let at = [T0 + 80 * 60_000, T0 + 82 * 60_000];
-    store.connection().execute(sql, at).unwrap();
-    read(600, 4.0, 0.0);
+    let conn = store.connection();
+    let sql = "UPDATE positions SET vehicle_state = 4 WHERE sampled_at BETWEEN ?1 AND ?2";
+    conn.execute(sql, [T0 + 80 * 60_000, T0 + 86 * 60_000])
+        .unwrap();
+    read(600, 4.0, 0.0, 60.0);
+    read(605, 2.0, 0.0, 92.0);
     assert_eq!(swaps().len(), 2);
-    assert_eq!(store.separate_upgrades_from_swaps().unwrap(), 2);
+    assert_eq!(store.separate_upgrades_from_swaps().unwrap(), 4);
     store.rebuild_all_derived().unwrap();
     assert_eq!(swaps(), [600]);
     let mut left = states();
     left.sort();
-    assert_eq!(left, ["parked", "swap"]);
+    assert_eq!(left, ["parked", "parked", "swap"]);
     assert_eq!(store.separate_upgrades_from_swaps().unwrap(), 0);
+
+    // After a week the raw readings are thinned out. What the battery held still tells them apart.
+    conn.execute(sql, [T0 + 80 * 60_000, T0 + 86 * 60_000])
+        .unwrap();
+    conn.execute("DELETE FROM vehicle_snapshots", []).unwrap();
+    assert_eq!(store.separate_upgrades_from_swaps().unwrap(), 4);
+    assert_eq!(swaps(), [600]);
     std::fs::remove_dir_all(root).unwrap();
 }
 
