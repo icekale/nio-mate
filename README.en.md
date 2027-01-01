@@ -320,6 +320,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 - **Checked against NIO**: a new card under Statistics compares distance, swaps and charged energy of every finished month with NIO's monthly report, and swap costs with the orders. Months that differ show by how much and why, and every month can be opened. It only compares and never changes your figures.
 - **Public charging counts with what was paid**: charging paid in the NIO app now counts with the amount and place of its order. Before, only swap orders did, and charging needed a geofence price or your own entry. Charges the car shows no record of are listed as well.
+- **How much swaps saved you**: "Totals" now has "Saved on swaps", the amount covered by benefits, vouchers and subsidies. It follows the chosen period and adds up all cars when you choose them. "Swap statistics" under "Service orders" shows it too. It is left out when nothing was covered.
 - **Firefly daily check-in**: once you are signed in to a Firefly account, "Automatic tasks" shows whether you have checked in today, and how many days in a row and in total. Turn on the switch there to check in automatically after 9 am every day; it is off by default. If it fails you are notified and it is tried again a few hours later. Missed days are not made up. Confirmed with a real Firefly account; it also works before your car is delivered.
 
 **Share posters** ("Statistics → Achievements & posters", for NIO, ONVO and Firefly)
