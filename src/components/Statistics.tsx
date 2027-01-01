@@ -10,6 +10,7 @@ import { costReview, fuelSavings } from "../lib/cost";
 import { fixedPerKm, fixedTotal, KIND_NAMES, type FixedCosts as FixedCostList } from "../lib/fixed-costs";
 import { kmYearBefore, spanOf, yearChange } from "../lib/compare-year";
 import { ALL, calendarSpan, CUSTOM, keepStatsView, readStatsView, YEAR } from "../lib/stats-view";
+import { everyCar } from "../lib/local-api";
 import { lastDays, shanghaiToday, shiftMonth } from "../lib/usage";
 import { AssistedDriving } from "./AssistedDriving";
 import { ColumnChart, type Series } from "./ColumnChart";
@@ -43,7 +44,9 @@ export function Statistics({ vehicles, began, reload, onDrives }: {
   const alone = lookingBack();
   const [view, setView] = useState(() => readStatsView(alone));
   useEffect(() => keepStatsView(view, alone), [view, alone]);
-  const { combined } = view;
+  // 账号里有几辆车时由选车栏的「所有车」决定；只有一辆、另有以前的车时，选车栏上没有，在这里选
+  const byBar = vehicles.filter(vehicle => vehicle.listed !== false).length > 1;
+  const combined = byBar ? everyCar() : view.combined;
   const counted = useMemo(() => countedVehicles(vehicles), [vehicles]);
   const shown = useMemo(() => {
     const current = vehicles.filter(vehicle => vehicle.selected);
@@ -95,7 +98,7 @@ export function Statistics({ vehicles, began, reload, onDrives }: {
   // 看老伙伴时「今天」停在它最后一天，不和现在的车合计
   const unlisted = lookingBack() ? [] : vehicles.filter(vehicle => vehicle.listed === false && !vehicle.selected);
   const extra = unlisted.filter(vehicle => !vehicle.leftOut).length;
-  const scope = !lookingBack() && <>{counted.length > 1 && <div className="timeline-filters-row" role="group" aria-label={t`统计车辆`}>
+  const scope = !lookingBack() && <>{!byBar && counted.length > 1 && <div className="timeline-filters-row" role="group" aria-label={t`统计车辆`}>
     {[false, true].map(all => <button key={String(all)} type="button" aria-pressed={combined === all}
       className={"timeline-preset" + (combined === all ? " active" : "")} onClick={() => setView(prev => ({ ...prev, combined: all }))}>
       {all ? t`全部 ${counted.length} 辆车${extra ? t`（含 ${extra} 辆不在账号里的）` : ""}` : vehicles.find(vehicle => vehicle.selected)?.name ?? t`当前车辆`}</button>)}

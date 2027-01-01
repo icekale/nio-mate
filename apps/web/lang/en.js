@@ -1513,7 +1513,7 @@ window.nioWords = {
   "已导出。在「设置 → 同步与设置 → 本地文件」里恢复。": "Exported. Restore it under Settings → Sync & settings → Local files.",
   "改名字": "Rename",
   "导出备份": "Export backup",
-  "不在「我的账号」里列出这位老伙伴？记录都会保留，统计的「全部车辆」仍然算它，不想算可以在统计总览里改。可以在「设置 → 同步与设置 → 车辆 API」里重新显示。": "Hide this former car from \"My accounts\"? All records are kept, and \"All cars\" in the statistics still counts it. You can change that under Totals. To show it again, go to Settings → Sync & settings → Vehicle API.",
+  "不在「我的账号」里列出这位老伙伴？记录都会保留，统计总览看所有车时仍然算它，不想算可以在那里改。可以在「设置 → 同步与设置 → 车辆 API」里重新显示。": "Hide this former car from \"My accounts\"? All records are kept, and \"Totals\" still counts it when you choose all cars. You can change that under Totals. To show it again, go to Settings → Sync & settings → Vehicle API.",
   "隐藏": "Hide",
   "费用未记录": "No cost recorded",
   "成本回顾": "Cost review",
