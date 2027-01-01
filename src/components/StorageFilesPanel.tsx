@@ -5,6 +5,7 @@ import { ask } from "../lib/ask";
 import { fmtTime } from "../lib/vehicle";
 import {
   downloadBackup,
+  downloadEverything,
   fetchStorageFiles,
   formatFileSize,
   restoreBackup,
@@ -88,7 +89,20 @@ export function StorageFilesPanel({
   const groups = snapshot ? groupFiles(snapshot.files) : null;
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [exportMsg, setExportMsg] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  const handleEverything = async () => {
+    setBackupBusy(true);
+    setExportMsg(t`正在整理，行程多时要几秒…`);
+    try {
+      setExportMsg(t`已导出，${formatFileSize(await downloadEverything())}`);
+    } catch (err) {
+      setExportMsg(err instanceof Error ? err.message : t`导出失败`);
+    } finally {
+      setBackupBusy(false);
+    }
+  };
 
   const handleExport = async () => {
     setBackupBusy(true);
@@ -123,6 +137,17 @@ export function StorageFilesPanel({
 
   const body = (
     <>
+      <div className="storage-backup">
+        <div>
+          <strong>{t`导出全部数据`}</strong>
+          <p className="muted">{t`每辆车的行程、轨迹、补能、花费、停车、维保、订单和车况采样，放在一个 ZIP 里：表格用 Excel 或 Numbers 就能打开，轨迹是 GPX，附有每一列的说明。老伙伴也在里面。不能用来恢复，恢复请用下面的备份。`}</p>
+          <p className="muted">{t`里面有准确的位置和时间，发给别人之前请留意。`}</p>
+        </div>
+        <div className="storage-backup-actions">
+          <button type="button" className="btn secondary" disabled={backupBusy} onClick={() => void handleEverything()}>{t`导出 ZIP`}</button>
+        </div>
+        {exportMsg && <p role="status" className="save-hint storage-backup-msg">{exportMsg}</p>}
+      </div>
       <div className="storage-backup">
         <div>
           <strong>{t`备份与恢复`}</strong>

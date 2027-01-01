@@ -294,7 +294,7 @@ impl Client {
             .request(parts.method, format!("{}{path}", remote.url))
             .headers(headers)
             .body(body);
-        if parts.uri.path() == nio_api::BACKUP_ROUTE {
+        if [nio_api::BACKUP_ROUTE, nio_api::EXPORT_ROUTE].contains(&parts.uri.path()) {
             request = request.timeout(BACKUP_WAIT);
         }
         let sent = request.send().await;

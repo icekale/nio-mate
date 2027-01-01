@@ -274,6 +274,17 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .workspace .auto-backup-password { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .workspace .auto-backup-restore > summary { font-size: 14px; font-weight: 600; }
 .workspace .auto-backup-restore > form { padding-top: 12px; }
+.workspace .reader { display: grid; gap: 14px; }
+.workspace .reader :is(p, pre, .row) { margin: 0; }
+.workspace .reader .row { display: flex; flex-wrap: wrap; gap: 10px; }
+.workspace .reader .problem { padding: 10px 12px; font-size: 13px; }
+.workspace .reader-new { display: grid; gap: 12px; padding: 14px 0; border: solid var(--stroke); border-width: 1px 0; }
+.workspace .reader-once { font-weight: 600; }
+.workspace .reader .look-options { flex-wrap: wrap; margin: 0; }
+.workspace .reader-text { display: flex; align-items: flex-start; gap: 10px; }
+.workspace .reader-text pre { flex: 1; min-width: 0; padding: 10px 12px; border-radius: var(--radius-block); background: var(--surface); font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.workspace .reader-text .btn { flex: none; }
+@media (max-width: 640px) { .workspace .reader-text { display: grid; gap: 4px; } .workspace .reader-text .btn { justify-self: start; } }
 .workspace.restore-page { max-width: 720px; }
 .restore-page .section-actions .btn { margin-left: auto; }
 .restore-page .panel { padding: 24px; }
