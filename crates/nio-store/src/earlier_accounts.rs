@@ -92,6 +92,7 @@ fn delete_rows(conn: &Connection, doomed: &Doomed) -> Result<()> {
     let bills = json!([
         battery_rent::NIO,
         battery_rent::ONVO,
+        battery_rent::FIREFLY,
         swap_payments::DOCUMENT
     ])
     .to_string();
@@ -263,6 +264,7 @@ impl Store {
             let documents: &[&str] = match brand {
                 "nio" => &[battery_rent::NIO, swap_payments::DOCUMENT],
                 "onvo" => &[battery_rent::ONVO],
+                "firefly" => &[battery_rent::FIREFLY],
                 _ => &[],
             };
             for document in documents {

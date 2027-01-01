@@ -27,10 +27,8 @@ const BASE_URL: &str = "https://gateway-front-external.nio.com/moat/1100461/api/
 /// ONVO's own trip page: the gateway proxies this prefix to `icar.onvo.cn` and signs it itself.
 const ONVO_BASE_URL: &str =
     "https://gateway-front-external.nio.com/onvo/moat/2000563/api/1/vehicle/";
-/// The number under which this login was made, see `login.rs`.
-const APP_ID: &str = "1100518";
-/// The app id ONVO's login issues; ONVO's gateway wants it as `origin_app_id` and `token_app_id`.
-const ONVO_APP_ID: &str = "1100173";
+/// The same for Firefly (offline package 18890), passed on to `icar.firefly.com.cn`.
+const FIREFLY_BASE_URL: &str = "https://gateway-front-external.nio.com/moat/2001390/api/1/vehicle/";
 const USER_AGENT: &str = "NIO-Mate (+https://github.com/icekale/nio-mate)";
 const JSON: &str = "application/json";
 const FORM: &str = "application/x-www-form-urlencoded";
@@ -90,13 +88,10 @@ pub(crate) async fn read_trips(
     let profile = login.profile.clone();
     let brand = login.brand;
     let nio = brand == nio_auth::Brand::Nio;
-    if brand == nio_auth::Brand::Firefly {
-        return Next::Later;
-    }
     let mut machine = SessionMachine::new();
     machine.restore(Some(login.clone()), now);
-    // ONVO's pages of swaps and workshop visits are the same as NIO's, but have not been tried with an
-    // ONVO account yet.
+    // The pages of ONVO and Firefly are the same as NIO's, but those of swaps, workshop visits and
+    // bills have not been tried with such an account yet, nor has any of Firefly's.
     let more_swaps =
         crate::swap_payments::read_swap_details(transport, store, &login, cancel, now).await;
     let kept = TripAnswers::beside(store);
@@ -121,11 +116,8 @@ pub(crate) async fn read_trips(
         too_fast: false,
         trips: HashMap::new(),
     };
-    // ONVO's bill page (onvo-bill-fe, offline package 10666) reads the same 2000158 gateway with
-    // the same BaasBill type; not yet confirmed with an ONVO account.
-    if nio || brand == nio_auth::Brand::Onvo {
-        crate::rent_bills::read_rent(&mut reader, store, &profile, brand.as_str(), now).await;
-    }
+    // The bill pages of ONVO (offline package 10666) and Firefly (10645) read the same gateway.
+    crate::rent_bills::read_rent(&mut reader, store, &profile, brand.as_str(), now).await;
     // From here on about single cars, whose records may be with another account.
     let mut keepers = Vec::new();
     for car in cars {
@@ -641,11 +633,7 @@ impl<T: Transport> Reader<'_, T> {
         let mut url = Url::parse(address).map_err(|_| Stop::Later)?;
         {
             let mut query = url.query_pairs_mut();
-            let app_id = if self.brand == nio_auth::Brand::Onvo {
-                ONVO_APP_ID
-            } else {
-                APP_ID
-            };
+            let app_id = nio_fetch::login_app_id(self.brand);
             query
                 .append_pair("origin_app_id", app_id)
                 .append_pair("token_app_id", app_id)
@@ -659,6 +647,10 @@ impl<T: Transport> Reader<'_, T> {
         }
         let headers = [("Accept", "application/json"), ("User-Agent", USER_AGENT)];
         let mut headers = BTreeMap::from(headers.map(|(key, value)| (key.into(), value.into())));
+        // Every page of Firefly's app says so; the bills come from a gateway the brands share.
+        if self.brand == nio_auth::Brand::Firefly {
+            headers.insert("X-Request-Brand".into(), "fy".into());
+        }
         let mut method = "GET";
         if let Some((kind, _)) = &body {
             method = "POST";
@@ -703,10 +695,10 @@ impl<T: Transport> Reader<'_, T> {
 
     /// `None` when NIO has nothing at that address, such as a month too long ago.
     async fn get(&mut self, path: &str, month: Option<&str>) -> Result<Option<Value>, Stop> {
-        let base = if self.brand == nio_auth::Brand::Onvo {
-            ONVO_BASE_URL
-        } else {
-            BASE_URL
+        let base = match self.brand {
+            nio_auth::Brand::Nio => BASE_URL,
+            nio_auth::Brand::Onvo => ONVO_BASE_URL,
+            nio_auth::Brand::Firefly => FIREFLY_BASE_URL,
         };
         let mut body = self.ask(&format!("{base}{path}"), month).await?;
         match body["result_code"].as_str() {
@@ -1627,17 +1619,13 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Answers like ONVO's trip gateway, and records the prefix and app id it was asked with.
-    struct Onvo(std::sync::Mutex<Vec<String>>);
+    /// Answers like the trip gateways of ONVO and Firefly, and records the app id and path it was
+    /// asked with.
+    struct Gateway(std::sync::Mutex<Vec<String>>);
 
-    impl Transport for Onvo {
+    impl Transport for Gateway {
         async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
             let query: HashMap<_, _> = request.url.query_pairs().into_owned().collect();
-            let prefix = if request.url.path().starts_with("/onvo/moat/2000563/") {
-                "onvo"
-            } else {
-                "nio"
-            };
             let origin = query
                 .get("origin_app_id")
                 .map_or("", String::as_str)
@@ -1645,7 +1633,7 @@ mod tests {
             self.0
                 .lock()
                 .unwrap()
-                .push(format!("{prefix} {origin} {}", request.url.path()));
+                .push(format!("{origin} {}", request.url.path()));
             let what = request.url.path().rsplit('/').next().unwrap().to_string();
             let month = query.get("month").map_or("", String::as_str);
             let trip = |id: &str, from: i64, to: i64| json!({"journey_id": id, "start_time": SWAP_S + from * 60, "end_time": SWAP_S + to * 60});
@@ -1680,11 +1668,21 @@ mod tests {
 
     #[tokio::test]
     async fn onvo_trips_are_read_through_onvo_gateway_with_its_own_app_id() {
-        let dir = std::env::temp_dir().join(format!("nio-onvo-trips-{}", nio_auth::random_uuid()));
+        reads_trips_at("onvo", "1100173 /onvo/moat/2000563/api/1/vehicle/").await;
+    }
+
+    #[tokio::test]
+    async fn firefly_trips_are_read_through_firefly_gateway_with_its_own_app_id() {
+        reads_trips_at("firefly", "1100512 /moat/2001390/api/1/vehicle/").await;
+    }
+
+    async fn reads_trips_at(brand: &str, address: &str) {
+        let dir =
+            std::env::temp_dir().join(format!("nio-{brand}-trips-{}", nio_auth::random_uuid()));
         let store = Store::open_data_dir(&dir).unwrap();
         let login: SavedLogin = serde_json::from_value(json!({
             "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
-            "brand": "onvo",
+            "brand": brand,
         }))
         .unwrap();
         let order = json!({
@@ -1694,11 +1692,11 @@ mod tests {
         });
         store.record_orders_to_db("p", &[order], 1).unwrap();
         store.sync_swap_orders_from_db("p", "a", 1).unwrap();
-        let onvo = Onvo(Default::default());
+        let gateway = Gateway(Default::default());
         let (slow, cancel) = (AtomicUsize::new(usize::MAX), AtomicBool::new(false));
         let now = (SWAP_S + 5 * DAY_S) * 1000;
         read_trips(
-            &onvo,
+            &gateway,
             &store,
             login,
             &["a".to_string()],
@@ -1708,17 +1706,17 @@ mod tests {
             now,
         )
         .await;
-        let asked = onvo.0.lock().unwrap();
-        // The rent bills are asked on the shared bill gateway; the trips on ONVO's own.
+        let asked = gateway.0.lock().unwrap();
+        // The rent bills are asked on the shared bill gateway; the trips on the brand's own.
+        let bills = asked.iter().any(|line| line.ends_with("/v1/app/bill/list"));
+        assert!(bills, "{asked:?}");
         let trips: Vec<&String> = asked
             .iter()
             .filter(|line| line.contains("/api/1/vehicle/"))
             .collect();
         assert!(!trips.is_empty());
         assert!(
-            trips
-                .iter()
-                .all(|line| line.starts_with("onvo 1100173 /onvo/moat/2000563/api/1/vehicle/")),
+            trips.iter().all(|line| line.starts_with(address)),
             "{asked:?}"
         );
         let reading = store.swap_archive("p", "a").unwrap().swaps[0]

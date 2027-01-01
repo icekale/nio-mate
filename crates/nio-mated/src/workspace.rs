@@ -2251,10 +2251,6 @@ async fn station_live(
     let (Some(login), Some(vehicle)) = (scope.login, scope.vehicle_id) else {
         return Err("请先登录蔚来账号".to_string());
     };
-    match login.brand {
-        nio_auth::Brand::Nio | nio_auth::Brand::Onvo => {}
-        nio_auth::Brand::Firefly => return Err("萤火虫账号还不能查询换电站".to_string()),
-    }
     let asked = |name: &str| {
         url::form_urlencoded::parse(request.query.as_bytes())
             .find(|(key, _)| key == name)

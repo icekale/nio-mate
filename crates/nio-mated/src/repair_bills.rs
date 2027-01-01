@@ -12,6 +12,8 @@ use crate::nio_trips::{Reader, Stop};
 const BASE_URL: &str = "https://gateway-front-external.nio.com/moat/101684/v1/";
 /// The same service for the same page in ONVO's app (offline package 10149).
 const ONVO_BASE_URL: &str = "https://gateway-front-external.nio.com/moat/1100420/v1/";
+/// And in Firefly's (offline package 10621).
+const FIREFLY_BASE_URL: &str = "https://gateway-front-external.nio.com/moat/2000135/v1/";
 
 /// Stops without a connection or a valid login; the rest follows the next time.
 pub(crate) async fn read_bills<T: Transport>(
@@ -23,8 +25,9 @@ pub(crate) async fn read_bills<T: Transport>(
     now: i64,
 ) {
     let base = match reader.brand {
+        nio_auth::Brand::Nio => BASE_URL,
         nio_auth::Brand::Onvo => ONVO_BASE_URL,
-        _ => BASE_URL,
+        nio_auth::Brand::Firefly => FIREFLY_BASE_URL,
     };
     for order in store.unread_bills(profile, car, now).unwrap_or_default() {
         let number = &order.order_no;
@@ -205,8 +208,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_onvo_visit_that_is_over_is_not_shown_as_waiting() {
-        let dir = std::env::temp_dir().join(format!("onvo-bills-{}", nio_auth::random_uuid()));
+    async fn an_onvo_or_firefly_visit_that_is_over_is_not_shown_as_waiting() {
+        visit_that_is_over("onvo", "/moat/1100420/v1/").await;
+        visit_that_is_over("firefly", "/moat/2000135/v1/").await;
+    }
+
+    async fn visit_that_is_over(brand: &str, gateway: &'static str) {
+        let dir = std::env::temp_dir().join(format!("{brand}-bills-{}", nio_auth::random_uuid()));
         let store = Store::open_data_dir(&dir).unwrap();
         let order = json!({
             "orderType": "nsom_so_maintenance", "orderNo": "5", "vehicleId": "a",
@@ -215,13 +223,13 @@ mod tests {
         store.record_orders_to_db("p", &[order], 1).unwrap();
         let login: SavedLogin = serde_json::from_value(json!({
             "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
-            "brand": "onvo",
+            "brand": brand,
         }))
         .unwrap();
-        let onvo = Nio("/moat/1100420/v1/", Default::default());
+        let asked = Nio(gateway, Default::default());
         let (slow, cancel) = (AtomicUsize::new(usize::MAX), AtomicBool::new(false));
         let (cars, now) = (["a".to_string()], 1_760_000_000_000 + DAY_MS);
-        crate::nio_trips::read_trips(&onvo, &store, login, &cars, None, &slow, &cancel, now).await;
+        crate::nio_trips::read_trips(&asked, &store, login, &cars, None, &slow, &cancel, now).await;
         let visit = store.maintenance("p", "a").unwrap().remove(0);
         assert_eq!((&visit.status[..], visit.finished), ("服务已完成", true));
         assert_eq!(visit.cost, Some(404.0));
