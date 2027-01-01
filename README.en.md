@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.15.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.16.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -323,10 +323,11 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ## Changelog
 
-### Unreleased
+### v2.16.0
 
 - **Updates without GitHub**: looking for a new version now asks the NIO Mate website and GitHub and uses the newer answer. The installers for Mac and Android can be downloaded from the website too. Before, only GitHub was asked, so new versions never showed up where it can't be reached.
 - **The Android app updates itself**: tap the notice on the home page or the button under "Settings → App updates". The app downloads the new version and opens the system's installer for you to confirm, so there is no need to look for the package on GitHub. The content and the signature are checked after the download. This version has to be installed by hand one last time; later ones can be updated this way.
+- **Small text is easier to read**: notes, chart scales and card titles are one size larger in the web version and in the window of the Mac app, and numbers are set closer together. The trip and charge lists on phones are unchanged.
 
 ### v2.15.0
 

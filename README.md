@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.15.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.16.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -320,10 +320,11 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.16.0
 
 - **连不上 GitHub 也能更新**：查新版本时同时问 NIO Mate 主页和 GitHub，用较新的那个；Mac 版和安卓应用的安装包也可以从主页下载。以前只问 GitHub，连不上就一直看不到新版本。
 - **安卓应用可以自己更新**：首页的提示和「设置 → 应用更新」里点一下，应用就下载新版本，再打开系统的安装窗口让你确认，不用再到 GitHub 找安装包。下载后会核对内容和签名。这一版要最后手动装一次，以后的版本才能这样更新。
+- **小字更好认**：网页版和 Mac 应用窗口里的说明文字、图表刻度和卡片标题都放大一级，数字排得更紧凑。手机上的行程和补能列表不变。
 
 ### v2.15.0
 
