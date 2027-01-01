@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.16.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.17.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -190,7 +190,7 @@ There is no iPhone app, but you can add the dashboard to the Home Screen and ope
 
 1. Open the dashboard in Safari and sign in.
 2. Tap **Share**, then **Add to Home Screen**. In recent versions of Safari, **Share** is under **⋯**.
-3. If there is an **Open as Web App** switch, leave it on, then tap **Add**. Older systems without the switch need a version after v2.16.0 to open it full screen.
+3. If there is an **Open as Web App** switch, leave it on, then tap **Add**. Older systems without the switch need v2.17.0 or later to open it full screen.
 
 The first time you open it from the icon, you may have to enter the access password again. You then stay signed in for 30 days. The icon remembers the address you added, so to use it away from home, open the dashboard at its [remote access](#remote-access) address before you add it. System notifications and the home screen widget are only in the Android app. On an iPhone you can get notifications through Telegram.
 
@@ -333,7 +333,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ## Changelog
 
-### Unreleased
+### v2.17.0
 
 - **MQTT and Home Assistant on one page**: Settings → Sync & settings now only has "Home Assistant", with the direct connection at the top and MQTT below, so you no longer jump between two pages. It warns you when both are on, because every car would then show up twice in Home Assistant. Your MQTT settings and key keep working.
 - **Opens full screen from the iPhone Home Screen**: add the dashboard to the Home Screen in Safari, and it opens from the icon like an app, without the address bar. Before, older versions of iOS only opened it in Safari. For the steps, see [iPhone: add to Home Screen](#iphone-add-to-home-screen).

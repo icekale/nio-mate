@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.16.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.17.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -187,7 +187,7 @@ Docker 版部署在 NAS 上时，Mac 版可以直接显示它的数据：打开 
 
 1. 用 Safari 打开看板并登录。
 2. 点「共享」，再点「添加到主屏幕」。新版 Safari 的「共享」在「⋯」里。
-3. 有「作为网页 App 打开」这一项时保持打开，再点「添加」。没有这一项的旧系统，要 v2.16.0 之后的版本才能全屏打开。
+3. 有「作为网页 App 打开」这一项时保持打开，再点「添加」。没有这一项的旧系统，要 v2.17.0 或更新的版本才能全屏打开。
 
 第一次从图标打开，可能要再输一次访问密码，登录保存 30 天。图标记住的是添加时的地址，想在外面也能用，就用[外网访问](#外网访问)的地址打开再添加。系统通知和桌面小组件只有安卓应用有，iPhone 可以用 Telegram 收提醒。
 
@@ -330,7 +330,7 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.17.0
 
 - **MQTT 和 Home Assistant 合成一页**：「设置 → 同步与设置」里只留「Home Assistant」，上面是直接接入，下面是通过 MQTT 接入，不用再在两页之间跳。两种都开着时会提醒，因为每辆车会在 Home Assistant 里出现两次。以前填好的 MQTT 设置和密钥照常使用。
 - **iPhone 添加到主屏幕后全屏打开**：用 Safari 把看板添加到主屏幕，从图标打开时像应用一样没有地址栏。以前较早的 iOS 只会在 Safari 里打开。步骤见 [iPhone 添加到主屏幕](#iphone-添加到主屏幕)。
