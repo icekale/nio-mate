@@ -4,7 +4,10 @@
 
 use axum::http::HeaderMap;
 use nio_core::{day_bounds_from_key, DAY_MS, SHANGHAI_OFFSET_MS};
-use nio_store::export::{clock, Cell, Kind, Table, ENERGY, JOURNEYS, PLACES, SUMS, TABLES, TRIPS};
+use nio_store::export::{
+    clock, Cell, Kind, Period, Summed, Table, ENERGY, EVERY_CAR, JOURNEYS, PLACES, SUMS, TABLES,
+    TRIPS,
+};
 use nio_store::Store;
 use serde_json::{json, Value};
 
@@ -50,7 +53,7 @@ const PERSONAL_TABLES: [&str; 2] = [PLACES, JOURNEYS];
 const SINCE: [&str; 6] = ["开始时间", "时间", "日期", "月份", "下单时间", "从哪天起"];
 const UNTIL: [&str; 2] = ["结束时间", "到哪天"];
 
-const INSTRUCTIONS: &str = "NIO Mate 保存的用车记录，只能读。先用 list_cars 看有哪些车。问一段时间的合计（里程、电耗、次数、花费）用 sum_up，不要自己把 read_table 的行加起来。现在的车况是「车况采样」最新的一行。空的格子表示不知道，和 0 不一样。时间都是北京时间。";
+const INSTRUCTIONS: &str = "NIO Mate 保存的用车记录，只能读。先用 list_cars 看有哪些车。问一段时间的合计（里程、电耗、次数、花费、换电和油费省下多少、急加速急减速、辅助驾驶里程）用 sum_up，不要自己把 read_table 的行加起来；问所有车时不写车名，一次就有每辆车和合计。现在的车况是「车况采样」最新的一行。空的格子表示不知道，和 0 不一样。时间都是北京时间。";
 
 /// What a program with a key sent.
 pub struct Asked {
@@ -76,6 +79,8 @@ pub struct Car {
     pub id: String,
     /// The last record of a car that has left.
     pub until: Option<i64>,
+    /// Whether the owner has it counted among all cars.
+    pub counted: bool,
 }
 
 /// Opened only for a question that needs them.
@@ -226,6 +231,7 @@ fn tools(asked: &Asked) -> Value {
     let say = |text: &str| asked.tongue.say(text);
     let text = |about: &str| json!({"type": "string", "description": say(about)});
     let car = text("车名，照 list_cars 给的写；只有一辆车时可以不写");
+    let cars = text("车名，照 list_cars 给的写；不写就是每辆车都算，再加所有车的合计");
     let from = text("从哪天起，YYYY-MM-DD，不写就是从头");
     let to = text("到哪天为止，YYYY-MM-DD，含当天，不写就是到现在");
     let by = json!({
@@ -266,8 +272,8 @@ fn tools(asked: &Asked) -> Value {
         tool(
             "sum_up",
             "算合计",
-            say("算一辆车一段时间的合计：行程、里程、电耗、换电、充电和各项花费。可以每月或每年一行"),
-            json!({"car": car, "from": from, "to": to, "by": by}),
+            say("算一段时间的合计：行程、里程、电耗、换电、充电、各项花费、换电和油费省下多少、急加速急减速和辅助驾驶里程。可以每月或每年一行，也可以一次算所有车"),
+            json!({"car": cars, "from": from, "to": to, "by": by}),
             json!([]),
         ),
         tool(
@@ -390,22 +396,58 @@ fn list_cars(question: &Question) -> Result<String, Failure> {
 }
 
 fn sum_up(question: &Question) -> Result<String, Failure> {
-    let (car, [from, to]) = (question.car()?, question.span()?);
-    let digits = match question.text("by") {
-        "month" => 7,
-        "year" => 4,
-        _ => 0,
+    let name = question.text("car");
+    let every = [EVERY_CAR.to_string(), question.say(EVERY_CAR)];
+    let every = name.is_empty() || every.iter().any(|every| every.eq_ignore_ascii_case(name));
+    let cars = match question.cars {
+        cars if every && !cars.is_empty() => cars,
+        _ => std::slice::from_ref(question.car()?),
     };
-    let (store, now) = (question.store, question.asked.now);
-    let sums = store.sums(&car.profile, &car.id, (from, to), digits, now, car.until)?;
-    let (sums, charges_since) = sums;
+    let [from, to] = question.span()?;
+    let period = Period {
+        from,
+        to,
+        digits: match question.text("by") {
+            "month" => 7,
+            "year" => 4,
+            _ => 0,
+        },
+        now: question.asked.now,
+    };
+    let summed: Vec<_> = cars
+        .iter()
+        .map(|car| Summed {
+            profile: &car.profile,
+            vehicle: &car.id,
+            name: &car.name,
+            model: car.model.as_deref(),
+            until: car.until,
+            counted: car.counted,
+        })
+        .collect();
+    let (sums, remarks) = question.store.sums(&summed, &period)?;
     if sums.rows.is_empty() {
         return Ok(question.say("这段时间没有记录"));
     }
-    let mut title = format!("{} · {}", car.name, question.say(SUMS.name));
-    if let Some(since) = charges_since {
-        let less = "这天以前的充电没有记录，充电的次数、度数和花费会偏少";
-        title.push_str(&format!("\n{}: {since}", question.say(less)));
+    let heading = match cars {
+        [car] => car.name.clone(),
+        _ => question.say(EVERY_CAR),
+    };
+    let mut title = format!("{heading} · {}", question.say(SUMS.name));
+    for (car, remark) in cars.iter().zip(remarks) {
+        let mut line = |text: String| title.push_str(&format!("\n{} · {text}", car.name));
+        if let Some(since) = remark.charges_since {
+            let less = "这天以前的充电没有记录，充电的次数、度数和花费会偏少";
+            line(format!("{}: {since}", question.say(less)));
+        }
+        if let Some((petrol, liters)) = remark.petrol {
+            let petrol = question.say(petrol.unwrap_or("车主填的油耗"));
+            let compared = question.say("油费对比的油车，每百公里几升");
+            line(format!("{compared}: {petrol}, {liters}"));
+        }
+        if cars.len() > 1 && !car.counted {
+            line(question.say("车主选了不计入所有车的合计"));
+        }
     }
     Ok(shown(question.asked, &sums, &title))
 }
