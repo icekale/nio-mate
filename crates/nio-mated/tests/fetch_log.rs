@@ -498,3 +498,17 @@ fn only_the_newest_answers_are_kept_whole() {
     assert!(shown.iter().all(|entry| entry["detail"].is_null()));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// A backup may bring anything that is a list.
+#[test]
+fn an_entry_that_is_no_entry_stops_nothing() {
+    let root = temp_root("odd");
+    std::fs::write(root.join("fetch-log.json"), r#"["old line", 7, null]"#).unwrap();
+    append(&root, "vehicle", "success", "read", None);
+    assert_eq!(read_logs(&root).len(), 4);
+    for brief in [true, false] {
+        let shown = snapshot(&root, schedule(), json!({}), brief);
+        assert_eq!(shown["logs"][0]["message"], "read");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

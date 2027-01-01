@@ -69,7 +69,7 @@ export function TaskPanel({ onvo = false, onOpenLog }: { onvo?: boolean; onOpenL
     ]);
     if (next) setSnapshot(next);
     // 只分享了账号、没有分享车的访客没有运行记录
-    setError(welfareSnap instanceof Error ? `${welfareSnap.message}。下面是上次读到的内容` : !next && may("admin") ? "读不到任务状态，稍后会再试。" : "");
+    setError(welfareSnap instanceof Error ? `${welfareSnap.message}，稍后会再试。` : !next && may("admin") ? "读不到任务状态，稍后会再试。" : "");
     if (stats) setSummary(stats);
     // 没有读到时也是空的，留着上次的
     if (history.length) setCheckinHistory(history);

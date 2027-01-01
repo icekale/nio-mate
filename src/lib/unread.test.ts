@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test, { afterEach } from "node:test";
+import { fetchRewardAccounts } from "./local-api";
 import { fetchMaintenance } from "./statistics";
 import { fetchChangeData } from "./storage";
+import { fetchWelfareSnapshot } from "./welfare";
 
 const native = globalThis.fetch;
 afterEach(() => { globalThis.fetch = native; });
@@ -20,4 +22,14 @@ test("没有订单和读不到订单不一样：读不到时报错，页面才�
 test("连不上服务器时写中文，不写浏览器的 Failed to fetch", async () => {
   answer(async () => { throw new TypeError("Failed to fetch"); });
   await assert.rejects(fetchChangeData(), (err: Error) => /连不上服务器/.test(err.message) && !/fetch/.test(err.message));
+});
+
+test("没有读到账号或福利时报错，不当作没有：不然看的和改的会换成默认的账号", async () => {
+  let status = 502;
+  answer(async () => new Response("{}", { status }));
+  await assert.rejects(fetchRewardAccounts("tasks"), /无法读取账号 \(502\)/);
+  await assert.rejects(fetchWelfareSnapshot(), /无法读取福利 \(502\)/);
+  status = 200;
+  assert.deepEqual(await fetchRewardAccounts("tasks"), [], "旧版服务器不说");
+  assert.equal(await fetchWelfareSnapshot(), null, "还没有检查过");
 });

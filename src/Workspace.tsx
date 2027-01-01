@@ -148,7 +148,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
       const [next] = await Promise.all([readSection(section), ...parts[section].map(item => item.ready())]);
       if (request.current !== id) return;
       setData(prev => next.maintenance ? next : { ...next, maintenance: prev?.maintenance ?? null });
-      setUnread(next.missing);
+      setUnread("");
     } catch (err) {
       if (request.current === id) setUnread(err instanceof Error ? err.message : "本地数据读取失败");
     }
@@ -229,6 +229,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
       </button>}
     </header>}
     {error && <p className="problem" role="alert">{error}{!failed && data && unread !== INCOMPLETE && "。下面是上次读到的内容"}{unread === INCOMPLETE && <> <button type="button" className="btn" onClick={() => parent.location.reload()}>重新载入</button></>}</p>}
+    {data?.missing && !error && <p className="problem" role="alert">{data.missing}{data.maintenance && "，维保记录是上次读到的"}</p>}
     {!data && !error && <p className="muted" role="status">正在读取…</p>}
     {!!data && data.accounts.length > 1 && <div className="timeline-filters-row reward-accounts" role="group" aria-label="看哪个账号">
       {data.accounts.map(({ key, title }) => <button key={key} type="button" aria-pressed={key === data.account}
