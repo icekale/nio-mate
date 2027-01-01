@@ -5,7 +5,8 @@ import { checkinSaver, type CheckinKey } from "../lib/checkin-settings";
 import { fetchEnvConfig, saveVehicleEnv } from "../lib/env-config";
 import type { OnvoDaily as Daily, WelfareSnapshot } from "../lib/welfare";
 import { localDayKey } from "../lib/date-utils";
-import { fmtLogTime } from "../lib/vehicle";
+import { fmtTime } from "../lib/vehicle";
+import { RewardList } from "./RewardList";
 
 const SWITCHES: [CheckinKey, string][] = [
   ["NIO_ONVO_DAILY_AUTO", t`每天自动刮卡（9 点以后，已过 9 点打开会马上刮），抽到的积分和加电补贴直接领取`],
@@ -39,13 +40,12 @@ export function OnvoDaily({ welfare }: { welfare: WelfareSnapshot | null }) {
   const daily = welfare?.daily;
   const refused = welfare?.auto.failedOpens.daily;
   const cards = welfare?.auto.openedBoxes.slice(-5).reverse() ?? [];
-  return <section className="task-welfare" aria-label={t`每日乐到`}>
-    <header className="task-welfare-head">
+  return <section className="reward-card" aria-label={t`每日乐到`}>
+    <header className="reward-head">
       <div>
-        <h3>{t`每日乐到`}</h3>
+        <h2>{t`每日乐到`}{daily && <span className={`reward-badge${daily.done ? " done" : ""}`}>{daily.done ? t`今天已刮` : t`今天还没刮`}</span>}</h2>
         <p className="muted">{daily ? dailyLine(daily) : t`乐道 APP 里每天一次的刮卡，刮了就算签到`}</p>
       </div>
-      {daily && <span className={`task-welfare-badge${daily.done ? " done" : ""}`}>{daily.done ? t`今天已刮` : t`今天还没刮`}</span>}
     </header>
     {admin && <div className="api-form">{SWITCHES.map(([key, label]) => <label key={key} className="row checkin-switch">
       <input type="checkbox" role="switch" disabled={!values} checked={values?.[key] === "1"} onChange={e => void keep(key, e.target.checked)} />
@@ -53,14 +53,10 @@ export function OnvoDaily({ welfare }: { welfare: WelfareSnapshot | null }) {
     </label>)}</div>}
     {!!refused && localDayKey(refused) === localDayKey() && !daily?.done && <p className="problem">{t`今天自动刮卡没有成功，不再尝试，可以在乐道 APP 的「每日乐到」里刮。`}</p>}
     {error && <p className="problem" role="alert">{error}</p>}
-    {cards.length > 0 && <div className="task-welfare-block">
-      <h4>{t`最近刮到的`}</h4>
-      <ul className="task-welfare-list">
-        {cards.map(card => <li key={card.drawingId ?? card.at}>
-          <span>{fromServer(card.prize)}</span>
-          <small className="muted">{card.received ? t`已领取 · ` : card.prizeType === "none" ? "" : t`请到乐道 APP 领取 · `}{fmtLogTime(card.at)}</small>
-        </li>)}
-      </ul>
+    {cards.length > 0 && <div className="reward-block">
+      <h3>{t`最近刮到的`}</h3>
+      <RewardList items={cards.map(card => ({ key: card.drawingId ?? String(card.at), title: fromServer(card.prize),
+        notes: [card.received ? t`已领取` : card.prizeType !== "none" && t`请到乐道 APP 领取`, fmtTime(card.at)] }))} />
     </div>}
   </section>;
 }
