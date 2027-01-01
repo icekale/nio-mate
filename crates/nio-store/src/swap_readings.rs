@@ -64,6 +64,19 @@ pub struct MonthUse {
     pub days: BTreeMap<String, DayUse>,
     /// When it was read; a month is final once it was read after its end.
     pub at: i64,
+    /// Months read by earlier versions lack it and are read once more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counted: Option<MonthCounts>,
+}
+
+/// What NIO counted in the whole month. `None` where it does not say.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MonthCounts {
+    pub swaps: Option<i64>,
+    /// How often the car was plugged in.
+    pub charges: Option<i64>,
+    pub charge_kwh: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -217,7 +230,8 @@ impl Store {
                 DAY_MS
             };
             let settled = month_of(entry.at - late) > *month;
-            (!settled && now - entry.at >= LOOK_AGAIN_MS).then(|| month.clone())
+            let whole = entry.days.is_empty() || entry.counted.is_some();
+            (!(settled && whole) && now - entry.at >= LOOK_AGAIN_MS).then(|| month.clone())
         }));
         out.sort();
         out.reverse();
@@ -230,12 +244,20 @@ impl Store {
         vehicle_id: &str,
         month: &str,
         days: BTreeMap<String, DayUse>,
+        counted: MonthCounts,
         now: i64,
     ) -> Result<()> {
         let mut saved = self.swap_readings(profile, vehicle_id)?;
-        // In the month in which the car moves to another account, each may see its own days only.
+        // In the month in which the car moves to another account, each may see its own days only, and
+        // then counts only those.
         let entry = saved.months.entry(month.to_string()).or_default();
+        let whole = entry.days.keys().all(|day| days.contains_key(day));
         entry.days.extend(days);
+        entry.counted = Some(if whole {
+            counted
+        } else {
+            MonthCounts::default()
+        });
         entry.at = now;
         self.write_readings(profile, vehicle_id, &saved, now)
     }

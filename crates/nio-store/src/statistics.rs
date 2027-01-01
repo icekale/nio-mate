@@ -4,14 +4,19 @@ use nio_core::energy::round2;
 use nio_core::{local_day_key, SHANGHAI_OFFSET_MS};
 use rusqlite::params;
 use serde::Serialize;
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use crate::assisted_driving::AssistedDriving;
 use crate::fixed_costs::FixedCosts;
 use crate::fuel_prices::FuelPrice;
 use crate::maintenance::MaintenanceRecord;
+use crate::reconcile::{Charged, MonthCheck, OrderCheck};
 use crate::trip_energy::trip_minutes;
 use crate::{Result, Store};
+
+/// NIO gives the distance of a day in whole kilometres.
+const ROUNDED_KM: f64 = 1.0;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -112,6 +117,10 @@ pub struct VehicleStatistics {
     pub fuel_price: FuelPrice,
     /// Empty until NIO has told.
     pub assisted_driving: Option<AssistedDriving>,
+    /// These numbers next to NIO's, for each month that is over.
+    pub checks: Vec<MonthCheck>,
+    /// The swap orders next to what the swaps cost here; `None` without any.
+    pub order_check: Option<OrderCheck>,
 }
 
 /// Drives added up.
@@ -240,7 +249,9 @@ impl Store {
         // Read once for the charges, the distances, the energy and the habits.
         let history = self.trips_and_refills(profile, vehicle_id, false)?;
         let mut earlier_bills = Vec::new();
+        let mut charged = self.recorded_charges(profile, vehicle_id)?;
         for charge in self.charges_between(profile, vehicle_id, &history)? {
+            charged.push(Charged::from(&charge));
             let day = local_day_key(charge.start_at, SHANGHAI_OFFSET_MS);
             let kwh = charge.energy_kwh.unwrap_or(0.0);
             let cost = charge.cost.unwrap_or(0.0);
@@ -299,16 +310,23 @@ impl Store {
                 add(trip.start_at, trip.km, minutes, kwh);
             }
         }
-        // NIO keeps single trips for three years, and the distance of each day for longer.
+        // NIO keeps single trips for three years, and the distance of each day for longer. The first
+        // trip it has need not be the first one of its day.
         let first_trip = driven.keys().find(|key| key.len() > 7).cloned();
+        let listed = first_trip.as_ref().map_or(0.0, |day| driven[day].km);
         let used = self.swap_readings(profile, vehicle_id)?.months;
         for (day, used) in used.into_values().flat_map(|month| month.days) {
-            let month = day[..7].to_string();
-            if used.km > 0.0 && first_trip.as_ref().is_none_or(|first| day < *first) {
+            let km = match first_trip.as_ref().map(|first| day.cmp(first)) {
+                None | Some(Ordering::Less) => used.km,
+                Some(Ordering::Equal) if used.km - listed >= ROUNDED_KM => used.km - listed,
+                _ => 0.0,
+            };
+            if km > 0.0 {
+                let month = day[..7].to_string();
                 for key in [day, month] {
                     let entry = driven.entry(key).or_default();
-                    entry.km += used.km;
-                    entry.unlisted_km += used.km;
+                    entry.km += km;
+                    entry.unlisted_km += km;
                 }
             }
         }
@@ -428,10 +446,13 @@ impl Store {
         let mut maintenance = self.maintenance(profile, vehicle_id)?;
         maintenance.retain(|record| record.finished);
 
-        let months = months
+        let months: Vec<_> = months
             .into_iter()
             .map(|(month, entry)| MonthStatistics { month, ..entry })
             .collect();
+        let charges_since = self.charges_since(profile, vehicle_id)?;
+        let known = (charged.as_slice(), charges_since.as_deref());
+        let checks = self.month_checks(profile, vehicle_id, &months, known, &history, now)?;
         let days = days
             .into_iter()
             .map(|(day, entry)| DayStatistics { day, ..entry })
@@ -443,7 +464,7 @@ impl Store {
         let assisted = self.assisted_driving(profile, vehicle_id)?;
         Ok(VehicleStatistics {
             recorded_since: self.recorded_since(profile, vehicle_id)?,
-            charges_since: self.charges_since(profile, vehicle_id)?,
+            charges_since,
             months,
             days,
             bills,
@@ -451,6 +472,8 @@ impl Store {
             fixed_costs,
             fuel_price,
             assisted_driving: Some(assisted).filter(|saved| saved.checked_at > 0),
+            checks,
+            order_check: self.order_check(profile, vehicle_id)?,
         })
     }
 }

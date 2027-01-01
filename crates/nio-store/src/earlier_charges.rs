@@ -27,7 +27,7 @@ const DOCUMENT: &str = "charge_costs";
 /// While the car rests, its own estimate of the battery moves by a percent or two.
 pub(crate) const MIN_GAIN: f64 = 3.0;
 /// No charger is faster; a gain like that is a swap that NIO has no order of.
-const MAX_KW: f64 = 500.0;
+pub(crate) const MAX_KW: f64 = 500.0;
 /// In a shorter stay the battery loses less than its estimate moves by itself.
 const MIN_STAY_MS: i64 = 6 * 60 * 60 * 1000;
 /// The position takes a while to settle after the car wakes up.
@@ -66,9 +66,9 @@ pub(crate) struct Trip {
     pub habits: Option<[i64; 3]>,
     unread: bool,
     /// Both unknown until the trip has been opened.
-    start: Option<Charge>,
-    end: Option<Charge>,
-    odometer: Option<f64>,
+    pub start: Option<Charge>,
+    pub end: Option<Charge>,
+    pub odometer: Option<f64>,
     /// Only when it was asked for.
     route: Option<RouteEnds>,
     /// Oldest first, only of a trip the owner joined in NIO's app.
@@ -79,7 +79,7 @@ pub(crate) struct Trips {
     /// Oldest first, including trips whose readings are missing.
     pub trips: Vec<Trip>,
     /// Whether a charge or a swap is known to have followed each trip.
-    explained: Vec<bool>,
+    pub explained: Vec<bool>,
     /// What the two trips around each swap say about the batteries, by order time.
     pub swaps: BTreeMap<i64, SwapReading>,
 }

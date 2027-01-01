@@ -98,6 +98,13 @@ fn marked_free(order: &Value) -> bool {
     order["isRight"] == true
 }
 
+/// Whether the order counts with its full price because NIO has not said what was paid.
+pub(crate) fn at_full_price(order: &Value, payments: &SwapPayments) -> bool {
+    payment(payments, order).is_none()
+        && !marked_free(order)
+        && parse_order_cost(order).is_some_and(|price| price > 0.0)
+}
+
 /// `None` while unknown, which is not the same as 0.
 pub(crate) fn swap_cost(order: &Value, payments: &SwapPayments) -> Option<f64> {
     match payment(payments, order) {
