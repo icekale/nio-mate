@@ -9,12 +9,13 @@
 | `docs.html`、`install.html` | 文档：快速开始、安装 |
 | `guide.html`、`faq.html` | 文档：功能说明、常见问题，筛选按钮和数量由 `site.js` 按分组生成 |
 | `ai.html` | 文档：让 AI 带你装，也是给 AI 看的完整说明 |
+| `feedback.html` | 反馈问题，不用登录。提交到 `/api/feedback`，由 EdgeOne 上的函数存进私有仓库，见 [`deploy/edgeone`](../deploy/edgeone/README.md) |
 | `site.css`、`site.js` | 各页共用的配色、导航、页脚、复制按钮和选择器。只有一页用到的样式写在那一页里 |
 | `film.mp4`、`film-tall.mp4` | 首屏下面的宣传片，点封面才下载。屏幕宽度不超过 600 px 时用竖屏的 `film-tall.mp4`，封面是 `img/film.webp` 和 `img/film-tall.webp`。都是原片，21 MB 和 23 MB，没有压缩，每换一版仓库会永久多出一份；换片时文件名也要换，前面的缓存会把新旧两版混在一起。配乐是 Mixkit 的 “Classical 4”（Jonny S.），按 [Mixkit 免费许可](https://mixkit.co/license/#musicFree) 使用，不属于本仓库的 AGPL 授权 |
 
-直接打开 `index.html` 就能看，不需要本地服务器。
+直接打开 `index.html` 就能看，不需要本地服务器。反馈页只有在 niomate.net 上才能提交。
 
-- 导航和页尾在每个页面里各写一份，改的时候九个页面一起改，`scripts/site.test.ts` 会检查有没有漏。
+- 导航和页尾在每个页面里各写一份，改的时候每个页面都要改，`scripts/site.test.ts` 会检查有没有漏。
 - 主页以前是一整页，发出去的 `#install`、`#faq` 这类链接由 `index.html` 开头的一小段脚本转到现在的页面，不要删。
 - 首屏和皮肤截图有蔚来、乐道、萤火虫三套，文件名以 `nio-`、`onvo-`、`firefly-` 开头，页面里用 `$` 代表。地址后面加 `#onvo` 或 `#firefly` 直接打开对应配色。
 - 主页可以拖动的行程是虚构的，底图是 `img/trip-map.svg`，每分钟一个点写在 `data-points` 里，依次是地图上的横纵坐标、车速、里程和电量，路线和曲线与它一致，改的时候要一起改。
