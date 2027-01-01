@@ -63,8 +63,10 @@ const TERMINAL_CODES: &[&str] = &[
 ];
 /// With these a lottery is over for good. What else is refused can work later.
 const GONE_CODES: &[&str] = &["task_finished", "activity_not_exist"];
-/// What did not get an answer from NIO about the matter itself: an outage, the login, or no
-/// fingerprint to send along.
+/// A box that was received and cannot be opened yet.
+const NOT_YET: &str = "先留着";
+/// What did not get an answer from NIO about the matter itself: an outage, the login, no fingerprint
+/// to send along, or nothing was asked yet.
 const UNANSWERED: &[&str] = &[
     "网络没有连通",
     "接口返回",
@@ -74,8 +76,10 @@ const UNANSWERED: &[&str] = &[
     "接口 HTTP 403",
     "接口 HTTP 408",
     "接口 HTTP 429",
-    "指纹",
-    "Black-Box",
+    "盲盒指纹",
+    "桌面指纹",
+    "同盾 Black-Box",
+    NOT_YET,
 ];
 /// The longest pause between two reports of a task that NIO does not count.
 const MAX_TASK_PAUSE_MS: i64 = 7 * 24 * 3_600_000;
@@ -1079,18 +1083,9 @@ impl WelfareAutoState {
         self.waits_for(pause.min(MAX_TASK_PAUSE_MS), &task.failed, now, waiting)
     }
 
-    /// A task was reported, or refused, and is not done. An outage does not make the pause longer.
-    fn task_failed(
-        &mut self,
-        task: &TaskKeys,
-        now: i64,
-        problem: String,
-        errors: &mut Vec<String>,
-    ) -> bool {
-        if answered(&problem) {
-            *self.browsed_tasks.entry(task.tries.clone()).or_insert(0) += 1;
-        }
-        self.refused(&task.failed, now, problem, errors)
+    /// A task was reported, or refused, and is not done: the next pause is longer.
+    fn task_tried(&mut self, task: &TaskKeys) {
+        *self.browsed_tasks.entry(task.tries.clone()).or_insert(0) += 1;
     }
 
     /// NIO can go on listing a task that is done; it is not looked at again for some hours.
@@ -2532,8 +2527,11 @@ async fn complete_benefit_tasks<T: Transport>(
                 Ok(Some(drawn)) => record_id = Some(drawn),
                 Ok(None) => record_id = task.record_id.clone(),
                 Err(error) => {
+                    if answered(&error) {
+                        auto.task_tried(&keys);
+                    }
                     let problem = format!("领取任务 {}：{error}", task.title);
-                    auto.task_failed(&keys, now, problem, &mut errors);
+                    auto.refused(&keys.failed, now, problem, &mut errors);
                     continue;
                 }
             }
@@ -2564,8 +2562,11 @@ async fn complete_benefit_tasks<T: Transport>(
             unreachable!()
         };
         if let Err(error) = reported {
+            if answered(&error) {
+                auto.task_tried(&keys);
+            }
             let problem = format!("上报任务 {}：{error}", task.title);
-            auto.task_failed(&keys, now, problem, &mut errors);
+            auto.refused(&keys.failed, now, problem, &mut errors);
             continue;
         }
         job.sleep()(1_200).await;
@@ -2575,8 +2576,9 @@ async fn complete_benefit_tasks<T: Transport>(
                 // One of several times, and that one counted.
                 auto.browsed_tasks.remove(&keys.tries);
             }
+            auto.task_tried(&keys);
             let problem = format!("任务 {}：{so_far}", task.title);
-            auto.task_failed(&keys, now, problem, &mut errors);
+            auto.refused(&keys.failed, now, problem, &mut errors);
             continue;
         }
         let label = if poster_id.is_some() {
@@ -2652,7 +2654,20 @@ pub async fn browse_welfare_task<T: Transport>(
             error: Some("不是浏览类任务".to_string()),
         });
     };
-    let (_, drawn) = fetch_welfare_task_detail(transport, job, task_id, now).await?;
+    let finished = |task: &Option<WelfareCenterTask>| {
+        let state = task.as_ref().map(|task| task.state.as_str());
+        matches!(state, Some("claimable" | "claimed"))
+    };
+    let (known, drawn) = fetch_welfare_task_detail(transport, job, task_id, now).await?;
+    if finished(&known) {
+        // The list is behind.
+        return Ok(BrowseOutcome {
+            reported: false,
+            achieved: true,
+            waited_ms: 0,
+            error: None,
+        });
+    }
     if !drawn {
         if let Err(err) = draw_welfare_task(transport, job, task_id).await {
             if !(err.contains("参数") || err.contains("invalid_param")) {
@@ -2684,7 +2699,7 @@ pub async fn browse_welfare_task<T: Transport>(
     let mut error = None;
     for attempt in 0..3 {
         match fetch_welfare_task_detail(transport, job, task_id, now).await {
-            Ok((Some(task), _)) if task.state == "claimable" || task.state == "claimed" => {
+            Ok((task, _)) if finished(&task) => {
                 return Ok(BrowseOutcome {
                     reported: true,
                     achieved: true,
@@ -3963,7 +3978,10 @@ async fn perform_welfare<T: Transport>(
             }
             match browse_welfare_task(transport, job, &task.id, task.link.as_deref(), now).await {
                 Ok(outcome) => {
-                    if outcome.achieved {
+                    if outcome.achieved && !outcome.reported {
+                        // Done before, and not by this check.
+                        auto.task_done(&keys, now);
+                    } else if outcome.achieved {
                         achieved = true;
                         auto.task_done(&keys, now);
                         actions.push(format!("完成浏览 {}", task.title));
@@ -3973,12 +3991,16 @@ async fn perform_welfare<T: Transport>(
                         let error = outcome.error.as_deref();
                         let error = error.unwrap_or("已上报，蔚来还没有算上");
                         let problem = format!("浏览 {}：{error}", task.title);
-                        auto.task_failed(&keys, now, problem, &mut action_errors);
+                        auto.task_tried(&keys);
+                        auto.refused(&keys.failed, now, problem, &mut action_errors);
                     }
                 }
                 Err(message) => {
+                    if answered(&message) {
+                        auto.task_tried(&keys);
+                    }
                     let problem = format!("浏览 {}：{message}", task.title);
-                    let first = auto.task_failed(&keys, now, problem, &mut action_errors);
+                    let first = auto.refused(&keys.failed, now, problem, &mut action_errors);
                     auto.last_action = Some(format!("自动浏览失败：{message}"));
                     auto.last_action_at = Some(now);
                     if first {
@@ -4299,8 +4321,8 @@ async fn perform_welfare<T: Transport>(
                     // NIO are often of lotteries long gone.
                     let closed = match result.stopped {
                         "not_active" if result.is_final() => "活动已结束",
-                        "not_active" => "活动还没有开始",
-                        "no_times" => "还没有可以开的次数",
+                        "not_active" => "活动还没有开始，先留着",
+                        "no_times" => "还没有可以开的次数，先留着",
                         _ => "",
                     };
                     if let Some(held) = held.filter(|_| !closed.is_empty() && !result.is_final()) {
@@ -4309,7 +4331,7 @@ async fn perform_welfare<T: Transport>(
                         let problem = format!("开盒 {title}：{closed}");
                         auto.pending_boxes
                             .insert(plan_id.clone(), PendingBox { at, ..held });
-                        auto.problems.insert(plan_id.clone(), problem.clone());
+                        auto.explain(&plan_id, problem.clone());
                         failed.insert(plan_id.clone(), now);
                         waiting.push(problem);
                         continue;
@@ -4332,7 +4354,7 @@ async fn perform_welfare<T: Transport>(
                         auto.problems.insert(plan_id.clone(), String::new());
                         !known_over
                     }
-                    false if known_over && !answered(&problem) => false,
+                    false if known_over && !was_held => false,
                     false => {
                         if known_over {
                             auto.problems.remove(&plan_id);
