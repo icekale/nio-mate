@@ -85,6 +85,9 @@ body:has(> .site-footer) > main { flex: 1 0 auto; width: 100%; }
   .site-footer a:not(.site-name) svg { display: none; }
 }
 
+/* 高德底图调淡一些，车、站点和轨迹才显眼：地铁站的红圈和车的位置很像 */
+:is(.leaflet-tile-pane, .map-tiles, .pick-tiles) { filter: saturate(.6); }
+
 /* 当前身份没有权限的内容，级别见 access.js */
 [data-access=status] .needs-all,
 :is([data-access=status], [data-access=all]) .needs-operate,

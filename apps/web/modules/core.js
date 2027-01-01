@@ -690,8 +690,13 @@ export function wgs84ToGcj02(lng, lat) {
   };
 }
 
-/** 高德底图。OpenStreetMap 的公共服务器会拒绝本应用的请求，在国内也不稳定。 */
-export const TILE_URL = 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=7&x={x}&y={y}&z={z}';
+/**
+ * 高德底图。OpenStreetMap 的公共服务器会拒绝本应用的请求，在国内也不稳定。
+ * 不要换回 webrd：那套图停在 2018 年以前，没有后来修的路和机场。
+ */
+export const TILE_URL = 'https://wprd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scl=1&style=7&x={x}&y={y}&z={z}';
+/** 这套图上的字是给高清屏画的，照原样显示会大一倍。所以取下一级的图，256 像素缩成 128 显示 */
+export const TILE_SIZE = 128;
 
 const SPEED_BANDS = [[20, '#dc2626', '0–20'], [40, '#ea580c', '20–40'], [80, '#ca8a04', '40–80'], [120, '#16a34a', '80–120'], [Infinity, '#2563eb', t`120 以上`]];
 
@@ -801,10 +806,10 @@ export function fromWorld(x, y) {
 /** 盖住一块画面的底图瓦片；`originX`、`originY` 是画面左上角在这个缩放级别的像素位置 */
 export function tilesFor(originX, originY, width, height, zoom) {
   const tiles = [];
-  for (let x = Math.floor(originX / 256); x * 256 < originX + width; x += 1) {
-    for (let y = Math.floor(originY / 256); y * 256 < originY + height; y += 1) {
-      tiles.push({ x: x * 256 - originX, y: y * 256 - originY,
-        url: TILE_URL.replace('{s}', String(1 + (x + y) % 4)).replace('{x}', String(x)).replace('{y}', String(y)).replace('{z}', String(zoom)) });
+  for (let x = Math.floor(originX / TILE_SIZE); x * TILE_SIZE < originX + width; x += 1) {
+    for (let y = Math.floor(originY / TILE_SIZE); y * TILE_SIZE < originY + height; y += 1) {
+      tiles.push({ x: x * TILE_SIZE - originX, y: y * TILE_SIZE - originY,
+        url: TILE_URL.replace('{s}', String(1 + (x + y) % 4)).replace('{x}', String(x)).replace('{y}', String(y)).replace('{z}', String(zoom + 1)) });
     }
   }
   return tiles;

@@ -157,6 +157,7 @@ export function gcj02ToWgs84(lng: number, lat: number): { lat: number; lng: numb
 export function mapCoordsFromGcj02(lat: number, lng: number): { lat: number; lng: number };
 export function wgs84ToGcj02(lng: number, lat: number): { lat: number; lng: number };
 export const TILE_URL: string;
+export const TILE_SIZE: number;
 export function toWorld(lat: number, lng: number): { x: number; y: number };
 export function fromWorld(x: number, y: number): { lat: number; lng: number };
 export function tilesFor(originX: number, originY: number, width: number, height: number, zoom: number): Array<{ x: number; y: number; url: string }>;
