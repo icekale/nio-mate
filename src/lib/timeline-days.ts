@@ -100,6 +100,8 @@ export function socTicks(points: CurvePoint[]): number[] {
 
 export interface Totals {
   km: number;
+  /** `km` 里只有每天的里程、没有单次行程的部分 */
+  unlistedKm: number;
   drives: number;
   driveMinutes: number;
   /** 不含推算的 */
@@ -114,8 +116,8 @@ export interface Totals {
   loss: number;
 }
 
-export function totalsOf(items: TimelineItem[]): Totals {
-  const total: Totals = { km: 0, drives: 0, driveMinutes: 0, charges: 0, estimatedKwh: 0, swaps: 0, cost: 0, unpriced: 0, loss: 0 };
+export function totalsOf(items: TimelineItem[], unlistedKm = 0): Totals {
+  const total: Totals = { km: unlistedKm, unlistedKm, drives: 0, driveMinutes: 0, charges: 0, estimatedKwh: 0, swaps: 0, cost: 0, unpriced: 0, loss: 0 };
   for (const item of items) {
     if (item.kind === "drive") {
       total.drives += 1;
@@ -146,6 +148,10 @@ export function itemsByDay(items: TimelineItem[]): Map<string, TimelineItem[]> {
 
 export const itemsWithin = (days: Map<string, TimelineItem[]>, { first, last }: Span) =>
   [...days].flatMap(([day, items]) => day >= first && day <= last ? items : []);
+
+/** 一段时间里只有每天里程的部分 */
+export const unlistedWithin = (days: Map<string, number>, { first, last }: Span) =>
+  [...days].reduce((sum, [day, km]) => day >= first && day <= last ? sum + km : sum, 0);
 
 /** 每百公里电耗 */
 export const per100 = ({ energyKwh, distanceKm }: TimelineItem) => energyKwh !== null && distanceKm ? energyKwh / distanceKm * 100 : null;

@@ -262,7 +262,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 - 换电订单只有价钱。蔚来为每段行程记录起止时的电量和剩余度数，换电前后的两段行程就是换下和换上的电池。地址和参数取自 APP 里「旅程」网页，没有公开文档。
 - 都是 GET `https://gateway-front-external.nio.com/moat/1100461/api/1/vehicle/{车辆编号}/…`，需要登录授权，参数 `origin_app_id` 和 `token_app_id` 为登录时用的 `1100518`，`account_id` 为用户编号，另有 `lang`、`region`、`hash_type=sha256`，不用签名：
-  - `journey_merge/month_journeys?month=YYYY-MM`：当月的行程，取 `journey_id`、`start_time`、`end_time`（秒）、`trip_odometer`，没有耗电。2023 年 12 月以前返回 `invalid_param`（`invalid month`）。
+  - `journey_merge/month_journeys?month=YYYY-MM`：当月的行程，取 `journey_id`、`start_time`、`end_time`（秒）、`trip_odometer`，没有耗电。2023 年 12 月以前返回 `invalid_param`（`invalid month`）。APP 里按时间查的 `journey_merge/timing_journeys`（`query_time` 为秒，`query_order=-1` 往前查，`count` 为条数）也没有更早的：2027-01-01 用一辆 2022 年 12 月就有里程的车，查 2023-12-01 以前的 5 条，返回成功但 `detail` 为空。程序没有用它。
   - `journey_merge/{journey_id}`：一段行程，取 `start_soc` / `end_soc`、`start_dump_energy` / `end_dump_energy`（度）、`start_odo`（开始时的里程表）、`trip_odometer`、`trip_eng`（整段用掉的度数）、`dri_eng_pct`（其中行驶占百分之几，其余是空调、座舱和电子设备）、`reg_eng_pct`（回收的电占行驶耗电的百分比）、`rapid_acceleration` / `rapid_deceleration` / `rapid_swerve`（急加速、急减速、急转弯次数），以及 `track[]` 的 `timestamp`、`speed`（km/h）、`power_consumption`（功率，kW，回收时为负）、`np_status`（0 关、1 自适应巡航、2 Pilot、3 高速 NOP+、4 城区 NOP+）和 `latitude` / `longitude`（GCJ-02），约 10 秒一个点。
   - `month_detail?month=YYYY-MM`：月报，取 `daily[]` 的 `date`、`mileage`、`energy`（含停车耗电）。更早的月份也有；当月的 `daily` 是空的，月底之后才有。有些日子的 `energy` 比电池少掉的电多得多（2026-12 实测三辆车共 33 天多出 10 度以上，其中 32 天挨着充电或换电，有的整天没开），原因不明，所以行程读完的月份不用它。
 - 同一服务还有删除、合并行程等接口，登录授权只允许用于上面三个 GET。行程的起终点地址和轨迹存进 `trip_energy` 的 `route`（见 ADR 0025），整个回答压缩后存进 `trip-answers.db`（见 ADR 0037），都只留在本机。

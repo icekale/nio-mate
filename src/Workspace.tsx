@@ -83,11 +83,10 @@ async function readSection(section: Section) {
   const details = section === "details";
   const trips = section === "trips";
   const sync = section === "sync";
-  const timeline = section === "timeline";
   const checkin = section === "checkin" || sync;
   // 没有权限的内容不去问服务器
   const all = may("all");
-  const [vehicle, meta, history, journey, journeys, daily, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, car, drives, maintenance] = await Promise.all([
+  const [vehicle, meta, history, journey, journeys, daily, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timeline, stats, car, drives, maintenance] = await Promise.all([
     details || trips ? fetchVehicleData() : null,
     details || sync ? loadFetchMeta() : null,
     trips ? fetchServerHistory() : null,
@@ -101,7 +100,7 @@ async function readSection(section: Section) {
     checkin ? loadCheckinFetchMeta() : null,
     details || section === "stock" ? fetchStockWatch() : null,
     section === "checkin" ? fetchCheckinHistory() : [],
-    timeline ? fetchTimelineData() : Promise.resolve([]),
+    section === "timeline" ? fetchTimelineData() : null,
     section === "stats" ? fetchStatistics() : null,
     details ? fetchCurrentCar() : undefined,
     details && all ? fetchRecentDrives(50) : [],
@@ -112,7 +111,7 @@ async function readSection(section: Section) {
     // 填写了接口时以蔚来的数据为准，读取失败也显示原因
     journey: journey?.journey || journey?.error ? journey : recorded.journey,
     daily: daily ?? recorded.daily,
-    power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timelineItems, stats, car, maintenance };
+    power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timeline, stats, car, maintenance };
 }
 
 type Props = {
@@ -251,7 +250,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onLook }: Pr
     {section === "dispatch" && data && <DispatchView stamp={data} />}
     {section === "trips" && data && <Tracks stamp={data} />}
     {section === "trips" && data && <Trips history={data.history ?? []} journeys={data.journeys} current={current} />}
-    {section === "timeline" && data && <RecordTimeline items={data.timelineItems} />}
+    {section === "timeline" && data?.timeline && <RecordTimeline {...data.timeline} />}
     {section === "stats" && data?.stats && <Statistics vehicles={data.stats} reload={load} />}
     {section === "journeys" && data && <Journeys stamp={data} />}
     {section === "achievements" && data && <Achievements stamp={data} />}

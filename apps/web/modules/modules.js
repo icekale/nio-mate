@@ -1559,7 +1559,8 @@ async function renderDrivesPage(ctx, reset) {
       const used = shown.filter(drive => consumption(drive) !== null);
       const usedKm = used.reduce((sum, drive) => sum + drivenKm(drive), 0);
       records.statusEl.textContent = '共 ' + shown.length + ' 条，' + formatNumber(distance, 1) + ' km'
-        + (usedKm ? '，平均百公里 ' + formatNumber(used.reduce((sum, drive) => sum + drive.energyKwh, 0) / usedKm * 100, 1) + ' kWh' : '');
+        + (usedKm ? '，平均百公里 ' + formatNumber(used.reduce((sum, drive) => sum + drive.energyKwh, 0) / usedKm * 100, 1) + ' kWh' : '')
+        + (unlistedKm && !filtering() && !drivesUi.chosen ? '。更早的 ' + formatNumber(unlistedKm, 0) + ' km 蔚来只有每天的里程，没有单次行程' : '');
     }
     records.list(shown, none);
   }
@@ -1820,9 +1821,13 @@ async function renderDrivesPage(ctx, reset) {
 
   /** 上一次读到的内容，用来判断有没有变 */
   let listText = '';
+  /** 蔚来只有每天的里程、没有单次行程的部分，打开页面时读一次；旧版服务器没有 */
+  let unlistedKm = null;
 
   async function readLists() {
-    const [data, more] = await Promise.all([api('/api/drives?limit=100000'), api('/api/earlier-drives').catch(() => ({}))]);
+    const [data, more, km] = await Promise.all([api('/api/drives?limit=100000'), api('/api/earlier-drives').catch(() => ({})),
+      unlistedKm ?? api('/api/statistics').then(({ statistics }) => statistics.months.reduce((sum, row) => sum + (row.driveUnlistedKm ?? 0), 0)).catch(() => 0)]);
+    unlistedKm = km;
     const text = JSON.stringify([data.drives, more.drives]);
     if (!ctx.alive() || text === listText) return false;
     listText = text;

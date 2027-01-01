@@ -191,8 +191,10 @@ function Card({ item, tag, open, onToggle, onPoint }: { item: TimelineItem; tag?
   </li>;
 }
 
-export function TimelineDay({ row, kind, today, tags, open, chosen, onToggle, onChoose }: {
+export function TimelineDay({ row, kind, today, tags, unlistedKm = 0, open, chosen, onToggle, onChoose }: {
   row: DayRow; kind: TimelineFilter; today: string; tags: Map<string, string>;
+  /** 这一天只有里程、没有单次行程时，开了多少公里 */
+  unlistedKm?: number;
   /** 是否列出当天的记录 */
   open: boolean; chosen: string | null; onToggle: () => void; onChoose: (key: string | null) => void;
 }) {
@@ -216,7 +218,7 @@ export function TimelineDay({ row, kind, today, tags, open, chosen, onToggle, on
   const drives = started.filter(item => item.kind === "drive");
   const places = dayPlaces(started);
   const parkedAt = started.find(item => item.parked && item.subtitle)?.subtitle;
-  const headline = places.length ? places.join(" → ") : drives.length ? "" : parkedAt ? `停在${parkedAt}，没有开车` : "没有开车";
+  const headline = places.length ? places.join(" → ") : drives.length ? "" : unlistedKm > 0 ? `开了 ${km(unlistedKm)} km，没有单次行程` : parkedAt ? `停在${parkedAt}，没有开车` : "没有开车";
   const last = drives[drives.length - 1];
   const story = [
     drives.length > 0 && `${fmtClock(drives[0].startAt)} 出发，${last.endAt ? `${localDayKey(last.endAt) === row.first ? "" : "次日 "}${fmtClock(last.endAt)} 停好` : ""}`,
