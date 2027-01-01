@@ -102,7 +102,7 @@ pub enum Why {
     Since { day: String },
 }
 
-/// The paid swap orders of the car, all of them.
+/// The paid orders of the car for swaps and charging, all of them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OrderCheck {
@@ -116,6 +116,9 @@ pub struct OrderCheck {
     pub changed_by: f64,
     /// Orders for which NIO has not said what was paid: they count with the full price.
     pub unsettled: i64,
+    /// Every charging order counts, whether the car shows the charge or not.
+    pub charges: i64,
+    pub charges_paid: f64,
 }
 
 /// A charge, or the stay in which it happened when this app did not see it.
@@ -328,7 +331,7 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// `None` without any paid swap order of this car.
+    /// `None` without any paid order of this car.
     pub(crate) fn order_check(
         &self,
         profile: &str,
@@ -371,9 +374,14 @@ impl Store {
             }
             check.unsettled += i64::from(crate::swap_payments::at_full_price(&order, &payments));
         }
+        for order in self.charge_orders(profile, vehicle_id)? {
+            check.charges += 1;
+            check.charges_paid += order.cost.unwrap_or(0.0);
+        }
         check.paid = round2(check.paid);
         check.changed_by = round2(check.changed_by);
-        Ok((check.orders > 0).then_some(check))
+        check.charges_paid = round2(check.charges_paid);
+        Ok((check.orders + check.charges > 0).then_some(check))
     }
 }
 

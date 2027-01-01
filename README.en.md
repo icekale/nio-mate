@@ -319,6 +319,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 ### v2.15.0
 
 - **Checked against NIO**: a new card under Statistics compares distance, swaps and charged energy of every finished month with NIO's monthly report, and swap costs with the orders. Months that differ show by how much and why, and every month can be opened. It only compares and never changes your figures.
+- **Public charging counts with what was paid**: charging paid in the NIO app now counts with the amount and place of its order. Before, only swap orders did, and charging needed a geofence price or your own entry. Charges the car shows no record of are listed as well.
 - **The first day with trips no longer counts too few kilometres**: if NIO only kept the trips of the second half of that day, the distance of the first half now counts for the day and the month as well.
 - **A software update no longer adds a battery swap**: in the moment the new software is in, NIO reports the same state as during a swap, so every update used to add a "swap" without an order to the swap count and the timeline. Those are removed automatically after updating. Swaps with an order are not affected.
 

@@ -241,7 +241,7 @@ function formatShanghaiInput(ms) {
 /* ---------- Labels ---------- */
 
 const KIND_LABEL = { charge: t`充电`, swap: t`换电` };
-const SESSION_SOURCE_LABEL = { positions: t`遥测位置`, swap_order: t`换电订单`, merged: t`合并记录`, trips: t`蔚来的行程记录` };
+const SESSION_SOURCE_LABEL = { positions: t`遥测位置`, swap_order: t`换电订单`, charge_order: t`充电订单`, merged: t`合并记录`, trips: t`蔚来的行程记录` };
 const CONFIDENCE_LABEL = { high: t`高置信度`, medium: t`中置信度`, low: t`低置信度` };
 const STATE_META = {
   parked: { label: t`驻车`, className: 'state-parked' },
@@ -950,6 +950,8 @@ async function renderEnergyPage(ctx, info, reset) {
 
   function drawSession(session) {
     const guessed = session.source === 'trips';
+    // 只有订单知道的充电，没有采样，也不知道充了多久
+    const ordered = session.source === 'charge_order';
     const charge = session.kind === 'charge';
     const notice = noticeBox();
     const form = make('div', { class: 'detail-form' }, renderCostForm(session));
@@ -957,17 +959,18 @@ async function renderEnergyPage(ctx, info, reset) {
     const energy = finiteNumber(session.energyKwh);
     const full = swapPrice(session, session.cost);
     const average = charge && energy !== null && session.durationMin > 0 ? energy / session.durationMin * 60 : null;
-    const shareBtn = charge && !guessed ? make('button', { type: 'button', class: 'btn', text: t`分享图片`, disabled: true }) : null;
+    const shareBtn = charge && !guessed && !ordered ? make('button', { type: 'button', class: 'btn', text: t`分享图片`, disabled: true }) : null;
     const nodes = [
       make('div', { class: 'detail-head' },
         make('div', {},
           make('h2', { text: sessionTitle(session) }),
           make('p', { class: 'panel-sub', text: dayTitle(dayKey(session.startAt), '') + ' ' + timeSpan(session) + (guessed ? t` 之间` : '') }),
-          make('div', { class: 'detail-tags' }, kindBadge(session.kind), guessed ? badge(t`推算`) : confidenceBadge(session.confidence),
+          make('div', { class: 'detail-tags' }, kindBadge(session.kind), guessed ? badge(t`推算`) : ordered ? badge(t`充电订单`, 'order') : confidenceBadge(session.confidence),
             charge ? null : badge(session.orderNo ? t`换电订单` : t`位置估算`, session.orderNo ? 'order' : 'warn'))),
         shareBtn ? make('div', { class: 'detail-actions' }, shareBtn) : null),
       notice,
       guessed ? make('p', { class: 'detail-source', text: t`本应用当时没有记录到这次充电。它是按前后两段行程的电量推算的：中间没开车的几次充电算作一次，准确时间不知道。地点是前一段行程的终点，费用按那里的围栏电价估算，可以改成实际金额。` }) : null,
+      ordered ? make('p', { class: 'detail-source', text: t`本应用当时没有记录到这次充电，时间、地点和费用来自充电订单。${energy === null ? t`充了多少度不知道。` : t`度数按前后两段行程的电量算。`}` }) : null,
       metricList([
         [(charge ? t`充入` : t`增加‖换电`) + (session.energySource === 'soc_delta' && energy !== null ? t`（估算）` : ''), formatKwh(energy).replace(' kWh', ''), energy === null ? '' : 'kWh'],
         [full ? t`实付` : t`费用`, formatCost(session.cost)],
@@ -976,11 +979,11 @@ async function renderEnergyPage(ctx, info, reset) {
         ...(full ? [[t`原价`, formatCost(full.price)]] : []),
         ...(average === null ? [] : [[t`平均功率`, formatNumber(average, 1), 'kW']]),
         ...(session.maxPowerW > 0 ? [[t`最大功率`, formatNumber(session.maxPowerW / 1000, 1), 'kW']] : []),
-        ...(guessed ? [] : [[t`时长`, formatDurationMin(session.durationMin)]]),
+        ...(guessed || ordered ? [] : [[t`时长`, formatDurationMin(session.durationMin)]]),
       ]),
       form,
       costSources(session),
-      guessed ? null : curves,
+      guessed || ordered ? null : curves,
       make('div', {}, make('h4', { text: t`记录信息` }), makeKv(infoOf(session))),
     ];
     if (compare?.id !== session.id) compare = null;
@@ -1014,7 +1017,7 @@ async function renderEnergyPage(ctx, info, reset) {
       ].filter(Boolean));
     };
     return {
-      nodes, notice, form, fill, none: guessed,
+      nodes, notice, form, fill, none: guessed || ordered,
       wait: () => { if (charge) curves.replaceChildren(make('h4', { text: t`充电曲线` }), make('div', { class: 'curves-waiting' }, statusLine(t`正在加载曲线…`))); },
       fail: card => curves.replaceChildren(card),
     };
@@ -1034,7 +1037,7 @@ async function renderEnergyPage(ctx, info, reset) {
       [t`开始时间`, formatDateTime(session.startAt)], [t`结束时间`, formatDateTime(session.endAt)],
       ...(pair(session.startRangeKm, session.endRangeKm) ? [[t`续航变化`, formatRangePair(session.startRangeKm, session.endRangeKm)]] : []),
       ...(pair(session.startMileage, session.endMileage) ? [[t`里程变化`, formatMileagePair(session.startMileage, session.endMileage)]] : []),
-      ...(session.kind === 'swap' || session.orderNo ? [[t`换电订单号`, session.orderNo || t`尚未匹配订单`]] : []),
+      ...(session.kind === 'swap' ? [[t`换电订单号`, session.orderNo || t`尚未匹配订单`]] : session.orderNo ? [[t`充电订单号`, session.orderNo.replaceAll(',', t`、`)]] : []),
       [t`数据来源`, SESSION_SOURCE_LABEL[session.source] || session.source || '—'],
       ...(energySourceLabel(session) ? [[t`电量依据`, energySourceLabel(session)]] : []),
       ...(session.address && session.address !== sessionTitle(session) ? [[t`地址`, session.address]] : []),
@@ -1096,7 +1099,7 @@ async function renderEnergyPage(ctx, info, reset) {
   /** 费用从哪里来：手动、订单、围栏，用的是第一个有的 */
   function costSources(session) {
     const order = swapPrice(session, session.orderCost);
-    const rows = [['manual', t`手动填写`, session.manualCost], ['order', t`换电订单`, session.orderCost], ['geofence', t`围栏电价`, session.geofenceCost]];
+    const rows = [['manual', t`手动填写`, session.manualCost], ['order', session.kind === 'swap' ? t`换电订单` : t`充电订单`, session.orderCost], ['geofence', t`围栏电价`, session.geofenceCost]];
     return make('details', { class: 'cost-sources' },
       make('summary', { text: finiteNumber(session.cost) === null ? t`费用来源：没有` : t`费用来源：${rows.find(([source]) => source === session.costSource)?.[1]}` }),
       responsiveTable([{ label: t`来源` }, { label: t`金额`, align: 'right' }], rows.map(([source, name, cost]) => [

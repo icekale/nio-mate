@@ -20,6 +20,7 @@ use rusqlite::{params, params_from_iter, Connection, ErrorCode, OptionalExtensio
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::charge_orders;
 use crate::earlier_charges::MIN_GAIN;
 use crate::swap_payments::{order_energy, swap_cost, SwapPayments};
 use crate::swap_readings::SwapReading;
@@ -680,7 +681,7 @@ fn finite_or_null(value: Option<f64>) -> Option<f64> {
     value.filter(|v| v.is_finite())
 }
 
-fn js_string(value: Option<&Value>) -> String {
+pub(crate) fn js_string(value: Option<&Value>) -> String {
     match value {
         Some(Value::String(text)) => text.clone(),
         Some(Value::Number(number)) => number.to_string(),
@@ -707,7 +708,7 @@ pub(crate) fn short_station_name(address: &str) -> String {
     name.strip_prefix(LABEL).unwrap_or(name).trim().to_string()
 }
 
-fn safe_order_location(order: &Value) -> String {
+pub(crate) fn safe_order_location(order: &Value) -> String {
     let resource_address = location_text(order.get("resourceAddress"));
     let pick_up_name = location_text(order.get("pickUpName"));
     let return_name = location_text(order.get("returnName"));
@@ -1536,7 +1537,6 @@ impl Store {
                     lng = excluded.lng,
                     geofence_id = excluded.geofence_id,
                     geofence_name = excluded.geofence_name,
-                    order_cost = excluded.order_cost,
                     geofence_cost = excluded.geofence_cost,
                     manual_cost = excluded.manual_cost,
                     notes = excluded.notes,
@@ -1711,6 +1711,7 @@ impl Store {
         }
         tx.commit()?;
         if wrote {
+            self.book_charge_orders(profile, vehicle_id, now)?;
             self.recompute_energy_costs(profile, vehicle_id, now)?;
         }
         Ok(EnergySyncResult {
@@ -1723,6 +1724,7 @@ impl Store {
     /// Turns the battery swap orders of this account into sessions of the car each order names, next
     /// to the other records of that car. Orders without a car count for `vehicle_id`. When the
     /// records of that car are here, the orders of other accounts for it are booked as well.
+    /// What was paid for charging goes to the recorded charges, see `charge_orders.rs`.
     pub fn sync_swap_orders_from_db(
         &self,
         profile: &str,
@@ -1730,11 +1732,14 @@ impl Store {
         now: i64,
     ) -> Result<SwapSyncResult> {
         let mut owners: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+        let mut charged = BTreeSet::from([vehicle_id.to_string()]);
         for order in self.load_profile_orders(profile)? {
             if order.get("orderType").and_then(Value::as_str) == Some("pe_shaman_change") {
                 if let Some(owner) = order_vehicle(&order, vehicle_id).map(str::to_string) {
                     owners.entry(owner).or_default().push(order);
                 }
+            } else if order["orderType"] == charge_orders::ORDER_TYPE {
+                charged.extend(order_vehicle(&order, "").map(str::to_string));
             }
         }
         if self.keeper(profile, vehicle_id)? == profile {
@@ -1758,6 +1763,12 @@ impl Store {
             total.upserted += result.upserted;
             total.merged += result.merged;
             total.ignored += result.ignored;
+        }
+        for car in &charged {
+            let keeper = self.keeper(profile, car)?;
+            if self.book_charge_orders(&keeper, car, now)? {
+                self.recompute_energy_costs(&keeper, car, now)?;
+            }
         }
         Ok(total)
     }

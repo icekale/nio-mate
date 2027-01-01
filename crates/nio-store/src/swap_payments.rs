@@ -94,7 +94,7 @@ pub(crate) fn order_energy(payments: &SwapPayments, number: Option<&str>) -> Opt
 }
 
 /// The list marks these itself: it names the full price, but NIO charged nothing.
-fn marked_free(order: &Value) -> bool {
+pub(crate) fn marked_free(order: &Value) -> bool {
     order["isRight"] == true
 }
 
