@@ -119,11 +119,6 @@ addEventListener('DOMContentLoaded', () => {
   follow([...document.querySelectorAll('.side .more a[href^="#"], .jump a')]);
   // 点开一个问题时，地址栏换成这个问题的链接，方便发给别人
   document.querySelectorAll('details[id] > summary').forEach(line => line.addEventListener('click', () => { if (!line.parentElement.open) history.replaceState(null, '', '#' + line.parentElement.id); }));
-  // 首屏的桌面：和真的一样，点菜单栏图标打开或收起面板
-  document.querySelectorAll('[data-panel]').forEach(icon => icon.addEventListener('click', () => {
-    const open = icon.getAttribute('aria-expanded') !== 'true';
-    icon.setAttribute('aria-expanded', open); document.getElementById(icon.dataset.panel).classList.toggle('shut', !open);
-  }));
   // 宣传片：点了封面才放进视频，打开页面时不下载，手机上放竖屏版；没有脚本时直接打开视频文件
   document.querySelectorAll('[data-film]').forEach(link => link.addEventListener('click', e => {
     if (e.metaKey || e.ctrlKey || e.shiftKey) return;

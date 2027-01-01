@@ -17,6 +17,18 @@ test("三套配色用到的图片都在", () => {
   for (const file of files) assert.ok(existsSync(new URL(`../site/${file}`, import.meta.url)), file);
 });
 
+test("首屏的演示桌面：车图都在，提醒的文字和应用发的一样", () => {
+  const demo = pages.get("index.html")!, alerts = read("crates/nio-mated/src/vehicle_alerts.rs");
+  const pictures = [...demo.matchAll(/pic: '([^']+)'/g)].map(([, file]) => file);
+  assert.equal(pictures.length, 5);
+  for (const file of pictures) assert.ok(existsSync(new URL(`../site/${file}`, import.meta.url)), file);
+  const shown = demo.match(/const alerts = (.+);/)![1];
+  for (const text of ["车辆电量偏低", "车辆未上锁", "车辆已驻车但尚未上锁，请确认后锁车"]) {
+    assert.ok(shown.includes(`'${text}'`), text);
+    assert.ok(alerts.includes(`"${text}"`), text);
+  }
+});
+
 test("各页的文件、链接和复制按钮都有对应的内容", () => {
   for (const [name, page] of pages) {
     const links = [...page.matchAll(/(?:src|srcset|href)="([^":]+)"/g)].map(([, link]) => link);
