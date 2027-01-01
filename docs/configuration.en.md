@@ -85,7 +85,7 @@ Three cards, "Order overview", "Swap statistics" and "Most used swap stations", 
 
 ### Using the dashboard
 
-"Full status" at the bottom of the overview page shows a summary by default, and all cards are under "Show all data". Under **Settings → Sync & settings → Appearance** you can change to "Classic list", which shows all cards directly, or "Compact view", which can be filtered by group.
+"Full status" at the bottom of the overview page shows a summary by default, and all cards are under "Show all data". Under **Settings → Sync & settings → Appearance & cards** you can change to "Classic list", which shows all cards directly, or "Compact view", which can be filtered by group.
 
 | Action | Description |
 |------|------|
@@ -94,15 +94,15 @@ Three cards, "Order overview", "Swap statistics" and "Most used swap stations", 
 | Show RVS JSON | `{ }` in the top right corner of a vehicle card |
 | Show the site certificate | "Site certificate" in the home charger card |
 | Sign in, add an account or verify again | Settings → My accounts in the Mac app, "My accounts" in the top right corner of the web version |
-| Update a token by hand or import a HAR file | Settings → Sync & settings → Import & access. Vehicle status and swap orders are read again, and the monthly home charger statistics in the HAR file are saved locally |
-| Manage several cards | Settings → Sync & settings → Cards |
-| Restore defaults | "Restore defaults" under "Cards" |
+| Update a token by hand or import a HAR file | Settings → Sync & settings → Advanced. Vehicle status and swap orders are read again, and the monthly home charger statistics in the HAR file are saved locally |
+| Manage several cards | Settings → Sync & settings → Appearance & cards |
+| Restore defaults | "Restore defaults" in the list of cards under "Appearance & cards" |
 
 The layout is stored in `card-layout.json` in the account folder. Manual mode uses the data folder, and pure web development also writes it to the `localStorage` of the browser as a backup.
 
 ## Configuration
 
-On macOS, configuration and data are stored in `~/Library/Application Support/local.niomate.app/` by default. The Docker version stores them in `/data`, with the session key separately in `/keys`. The actual configuration path is shown under Settings → Sync & settings → Local files.
+On macOS, configuration and data are stored in `~/Library/Application Support/local.niomate.app/` by default. The Docker version stores them in `/data`, with the session key separately in `/keys`. The actual configuration path is shown under Settings → Sync & settings → Advanced.
 
 | Relative path | Purpose |
 |------|------|
@@ -118,7 +118,7 @@ On macOS, configuration and data are stored in `~/Library/Application Support/lo
 
 ### Automatic backup
 
-Set a backup password under **Settings → Sync & settings → Automatic backup**, then choose where to store the backups. You can use both at the same time:
+Set a backup password under **Settings → Sync & settings → Backup & export**, then choose where to store the backups. You can use both at the same time:
 
 - **Folder**: another disk in the NAS, or for the Mac an external drive or a mounted NAS folder. With the Docker version, first mount the folder into the container with write access, then enter `/backup` on the page:
 
@@ -138,15 +138,15 @@ To restore, open "Restore from a backup" on the same page. On a new installation
 
 ### Exporting and restoring one car
 
-Under **Settings → Sync & settings → Local files → Backup and restore** you can export the data of the current car: vehicle status, orders, trips, charging, geofences and electricity prices, journeys and parking spot notes, and the original trip data returned by NIO. When restoring, the backup takes priority for the same record, and trips and charging added after the backup are kept. A backup of another car in the account is refused.
+Under **Settings → Sync & settings → Backup & export** you can export the data of the current car: vehicle status, orders, trips, charging, geofences and electricity prices, journeys and parking spot notes, and the original trip data returned by NIO. When restoring, the backup takes priority for the same record, and trips and charging added after the backup are kept. A backup of another car in the account is refused.
 
-To export a car you have sold, open it among the former cars under "My accounts" and export it from its page. Restoring is still done under "Backup and restore" as above. Sign in to the account it used to belong to first, and after restoring, it appears among the former cars. Automatic backups don't include the original trip data, so if you want to keep it for a car you have sold, export that car separately.
+To export a car you have sold, open it among the former cars under "My accounts" and export it from its page. Restoring is still done under "Backup & export" as above. Sign in to the account it used to belong to first, and after restoring, it appears among the former cars. Automatic backups don't include the original trip data, so if you want to keep it for a car you have sold, export that car separately.
 
 Exported files don't contain sign-ins, tokens or configuration keys. To move the whole installation, use the automatic backup above, or stop the service and copy the entire data folder and key folder. For Unraid, see [`deploy/unraid`](../deploy/unraid/README.en.md).
 
 ### Exporting all data
 
-"Export all data" on the same page puts every record of every car, former cars included, into one ZIP file that opens without NIO Mate. Trips, charges and swaps, costs, parking, camping, maintenance, orders, status readings and so on are CSV tables for Excel, Numbers or WPS. Tracks are GPX files, one for each month, which mapping apps can import. `Guide.txt` explains every column. With the interface in Chinese, the names of the tables and columns are Chinese too.
+"Export as spreadsheets" on the same page puts every record of every car, former cars included, into one ZIP file that opens without NIO Mate. Trips, charges and swaps, costs, parking, camping, maintenance, orders, status readings and so on are CSV tables for Excel, Numbers or WPS. Tracks are GPX files, one for each month, which mapping apps can import. `Guide.txt` explains every column. With the interface in Chinese, the names of the tables and columns are Chinese too.
 
 The file contains exact places and times, so take care before you pass it on. It contains no sign-in, VIN or licence plate. It cannot be used for restoring, which takes one of the two backups above. Only administrators can export.
 
@@ -167,7 +167,7 @@ The computer with the AI app must be able to open that address. The Mac app only
 
 ### Manual configuration
 
-Vehicle data can only be read after signing in to a NIO account. Without signing in, swap orders and check-in can use APIs and tokens entered by hand in the configuration file. An existing manual configuration can be maintained under **Settings → Sync & settings → Import & access** or in the matching API panel. Tokens entered by hand are stored in the local configuration file and have to be updated by hand when they expire.
+Vehicle data can only be read after signing in to a NIO account. Without signing in, swap orders and check-in can use APIs and tokens entered by hand in the configuration file. Change an existing manual configuration in the configuration file. Once signed in, you can also add API addresses under **Settings → Sync & settings → Advanced**. Tokens entered by hand are stored in the local configuration file and have to be updated by hand when they expire.
 
 ### Vehicle reading intervals
 
@@ -177,7 +177,7 @@ Vehicle data can only be read after signing in to a NIO account. Without signing
 | `NIO_VEHICLE_POLL_DAY_SEC` | Interval during the day (seconds, default 1800) |
 | `NIO_VEHICLE_POLL_NIGHT_SEC` | Interval at night (seconds, default 3600) |
 | `NIO_DRIVE_TRACKING` | Trip recording (default 1. With 0, only the intervals above are used) |
-| `NIO_PAUSED_CARS` | Cars whose automatic reading is paused. Choose them under Settings → Sync & settings → Vehicle API |
+| `NIO_PAUSED_CARS` | Cars whose automatic reading is paused. Choose them under Settings → Sync & settings → Data reading |
 
 ### Swap / order API
 
@@ -209,7 +209,7 @@ The NIO Radio listening check-in runs in the same schedule as the app check-in. 
 | `NIO_ALERT_COOLDOWN_MIN` | How long to wait before notifying again while the same problem persists (minutes, default 360) |
 | `NIO_ALERT_OFF` | Types of notification you don't want. Choose them under Settings → Sync & settings → Notifications |
 | `NIO_ALERT_QUIET` | Quiet hours, for example `23:00-07:00`. Afterwards you are only notified if the situation still exists |
-| `NIO_LANG` | Language of notifications, pushes, the monthly report, MQTT entity names and the Mac menus: `zh` (default) or `en`. On the Mac it follows the system when not set. You can also change it under Settings → Sync & settings → Notifications. The language of the interface is chosen separately on each device under Settings → Sync & settings → Appearance and follows the browser or system by default |
+| `NIO_LANG` | Language of notifications, pushes, the monthly report, MQTT entity names and the Mac menus: `zh` (default) or `en`. On the Mac it follows the system when not set. You can also change it under Settings → Sync & settings → Notifications. The language of the interface is chosen separately on each device under Settings → Sync & settings → Appearance & cards and follows the browser or system by default |
 | `NIO_NOTIFY_WEBHOOK` | Push address: a group bot in Feishu, WeCom or DingTalk, or any address that accepts JSON |
 | `NIO_TELEGRAM_BOT_TOKEN` | Token of the Telegram bot |
 | `NIO_TELEGRAM_CHAT_ID` | ID of the Telegram chat that receives the pushes |

@@ -1,12 +1,12 @@
 import { t } from "../../apps/web/i18n.js";
 import { useEffect, useState } from "react";
 import { may } from "../../apps/web/access.js";
-import { checkinSaver, type CheckinKey } from "../lib/checkin-settings";
-import { fetchEnvConfig, saveVehicleEnv } from "../lib/env-config";
+import { fetchEnvConfig, saveVehicleEnv, type CheckinKey } from "../lib/env-config";
+import { settingSaver } from "../lib/setting-saver";
 
 /** 「自动任务」页上正在看的账号自己的开关，默认关闭，点一下就保存 */
 export function AccountSwitches({ switches }: { switches: [CheckinKey, string][] }) {
-  const [saver] = useState(() => checkinSaver(saveVehicleEnv));
+  const [saver] = useState(() => settingSaver<CheckinKey>(saveVehicleEnv));
   const [values, setValues] = useState<Partial<Record<CheckinKey, string>> | null>(null);
   const [error, setError] = useState("");
   const admin = may("admin");

@@ -7,9 +7,9 @@ import { Copied, useKey } from "./ReaderPanel";
 
 function Direct({ server, mqtt }: { server?: string; mqtt: boolean }) {
   const { reader, error, busy, change, places } = useKey(homeKey);
-  return <section className="home-way">
+  return <section className="reader">
     {reader?.on && mqtt && <p className="home-twice" role="status">{t`直接接入和 MQTT 都开着。Home Assistant 两边都连上时，每辆车会出现两次，关掉其中一种就好。`}</p>}
-    <h4>{t`直接接入（推荐）`}</h4>
+    <h3>{t`直接接入（推荐）`}</h3>
     <p className="muted api-hint">{t`让 Home Assistant 读这里的车况，不需要 MQTT 服务器。只能读，不能改记录，也不能控制车。在 Home Assistant 里安装「NIO Mate」插件，添加集成时填下面生成的地址和密钥。`}</p>
     {error && <p className="problem" role="alert">{error}</p>}
     {!reader && !error && <p className="muted">{t`加载中…`}</p>}
@@ -23,9 +23,9 @@ function Direct({ server, mqtt }: { server?: string; mqtt: boolean }) {
         <p className="muted api-hint">{t`Home Assistant 所在的设备要能打开这个地址。在同一个局域网时，填局域网地址。`}</p>
       </section>
         : <p role="status">{reader.usedAt ? t`已开启，最近一次使用是 ${fmtTime(reader.usedAt)}` : t`已开启，还没有用过`}</p>}
-      <label className="row checkin-switch">
+      <label className="setting-row">
+        <span>{t`也给车辆位置`}<small>{t`关掉后，Home Assistant 的地图上没有车，其他照常。`}</small></span>
         <input type="checkbox" role="switch" checked={reader.places} disabled={busy} onChange={event => void places(event.target.checked)} />
-        <span>{t`也给车辆位置`}<small className="env-field-hint">{t`关掉后，Home Assistant 的地图上没有车，其他照常。`}</small></span>
       </label>
       <div className="row">
         <button type="button" className="btn" disabled={busy}
@@ -44,8 +44,7 @@ export function HomeAssistantPanel({ family }: { family: boolean }) {
   const [mqtt, setMqtt] = useState(false);
   useEffect(() => { if (mac) connectedServer().then(setServer, () => setServer(null)); }, [mac]);
   const direct = !family && (!mac || Boolean(server));
-  return <div className="sync-hub-panel-body reader">
-    <div className="runtime-log-embedded-head"><h3 className="runtime-log-embedded-title">Home Assistant</h3></div>
+  return <div className="settings-cols">
     {direct ? <Direct server={server ?? undefined} mqtt={mqtt} />
       : server === null && <p className="muted api-hint">{t`Mac 版只回答这台 Mac 上的软件，Home Assistant 连不上，请用 MQTT 接入。用 Docker 版时可以直接接入，不需要 MQTT 服务器。`}</p>}
     <MqttSettings direct={direct} saved={mqtt} onSaved={setMqtt} />

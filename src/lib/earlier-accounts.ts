@@ -73,5 +73,5 @@ export function carLine(car: EarlierCar): string {
 export function deleteQuestion(account: EarlierAccount): string {
   const { cars, shared, showable } = account;
   const what = [cars.length && t`行程、充电换电、订单、车况、设置和照片`, !shared && t`签到记录`].filter(Boolean).join(t`，以及`);
-  return t`删除「${accountName(account)}」的全部记录？${what}都会从这里删除，不能恢复。${(showable ? t`想留一份，先点「显示记录」，再到「设置 → 同步与设置 → 本地文件」逐辆导出。` : "")}以前做好的备份里仍然有，不想保留要另外删除。`;
+  return t`删除「${accountName(account)}」的全部记录？${what}都会从这里删除，不能恢复。${(showable ? t`想留一份，先点「显示记录」，再到「设置 → 同步与设置 → 备份与导出」逐辆导出。` : "")}以前做好的备份里仍然有，不想保留要另外删除。`;
 }

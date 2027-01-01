@@ -3,7 +3,7 @@ import { keepLevel } from './access.js';
 import { showPage } from './frames.js';
 import { keepEvery, wantsEvery } from './every-car.js';
 import { markVehicle, openCarSheet, renderGarage, switchRange } from './garage.js';
-import { brandOf, everyCarPages, feedbackPage, feedbackUrl, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
+import { brandOf, everyCarPages, feedbackPage, feedbackUrl, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash, partFromHash } from './nav.js';
 import { newerApp } from './modules/core.js';
 import { pullToRefresh } from './pull.js';
 import { taskAccounts } from './accounts.js';
@@ -211,11 +211,14 @@ function showSection(key) {
   const container = byId('workspace');
   byId('dashboard').classList.toggle('in-section', !home);
   byId('dashboard').classList.remove('full');
+  // 手机上先列出每一项，点进去以后不再显示上面这排标签
+  const part = seen.level === 'admin' ? partFromHash(location.hash) : '';
+  byId('dashboard').classList.toggle('in-part', Boolean(part));
   markCurrent(byId('groups'), '#' + group.pages[0], 'true');
   markCurrent(tabs, '#' + page, 'page');
   container.hidden = home;
   if (home || !key) container.replaceChildren();
-  else showPage(container, key, page, addFooter, companion?.lastAt, together(page));
+  else showPage(container, key, page, addFooter, companion?.lastAt, together(page), part);
   workspaceKey = key;
   // 以前的「车辆详情」，有货的通知也打开这里
   const asked = home && key && location.hash === '#details';
@@ -376,7 +379,7 @@ function render(state) {
   const ended = !companion && !said && !busy && session.result === 'reauth';
   const info = said || (companion ? '' : (phase === 'renewing' ? steps.renewing : '')
     || (session.unbound ? t`这个账号已解除绑定，已停止更新，以前的记录照常查看。` : session.result === 'reauth' ? t`登录已失效，已停止更新，以前的记录照常查看。${(level === 'admin' ? '' : t`请联系管理员重新登录。`)}` : '')
-    || (shown?.paused ? t`这辆车已暂停记录，显示的是上次采样。可以在「设置 → 同步与设置 → 车辆 API」里恢复。` : '')
+    || (shown?.paused ? t`这辆车已暂停记录，显示的是上次采样。可以在「设置 → 同步与设置 → 数据读取」里恢复。` : '')
     || (session.verification?.stale ? t`最近同步失败，当前显示上次采样` : ''));
   showMessage(info, Boolean(said), ended && level === 'admin' ? state.accounts.find(account => account.key === session.account) : null);
 }

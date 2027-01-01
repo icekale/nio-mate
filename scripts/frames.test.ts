@@ -27,6 +27,9 @@ test("切换页面不多记历史，换到另一套页面时载入好才替换�
     assert.deepEqual(children, [react]);
     assert.deepEqual(footers, [react.contentDocument]);
 
+    showPage(container, "car", "sync", addFooter, undefined, false, "alerts");
+    assert.equal(replaced.at(-1), "/react/index.html?vehicle=car#sync/alerts", "直接打开设置里的一项");
+
     showPage(container, "car", "drives", addFooter);
     assert.equal(children[0], react, "载入期间继续显示原来的页面");
     assert.equal(children.length, 2);

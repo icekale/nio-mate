@@ -199,6 +199,7 @@ body:has(#dashboard:not([hidden]) #all-status-toggle[aria-expanded=true]) > .sit
 #tabs a { position: relative; font-size: var(--caption-size); }
 #tabs a[aria-current]::after { content: ''; position: absolute; inset: auto 14px 0; height: 2px; border-radius: 2px; background: var(--action); }
 #dashboard.in-section { display: flex; flex-direction: column; height: 100dvh; }
+@media (max-width: 780px) { .in-part #tabs { display: none; } }
 /* 登录时不显示；各个功能页的页脚在页面自己的最下面 */
 :is(#dashboard[hidden], #dashboard.in-section) ~ .site-footer { display: none; }
 .in-section .showroom { background: var(--horizon); border-bottom: 1px solid var(--divider); }

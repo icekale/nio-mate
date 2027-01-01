@@ -397,6 +397,14 @@ export function fmtTime(ms: number): string {
   });
 }
 
+/** 前后一天的只写今天、昨天、明天和几点，更远的写日期 */
+export function nearTime(ms: number, now = Date.now()): string {
+  const day = (at: number) => { const date = new Date(at); return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000; };
+  const time = new Date(ms).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const away = day(ms) - day(now);
+  return away === 0 ? t`今天 ${time}` : away === -1 ? t`昨天 ${time}` : away === 1 ? t`明天 ${time}` : fmtTime(ms);
+}
+
 export function fmtLogTime(ms: number): string {
   return new Date(ms).toLocaleString(locale, {
     month: "2-digit",

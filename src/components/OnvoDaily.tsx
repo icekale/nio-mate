@@ -1,5 +1,5 @@
 import { fromServer, t } from "../../apps/web/i18n.js";
-import type { CheckinKey } from "../lib/checkin-settings";
+import type { CheckinKey } from "../lib/env-config";
 import type { OnvoDaily as Daily, WelfareSnapshot } from "../lib/welfare";
 import { localDayKey } from "../lib/date-utils";
 import { fmtTime } from "../lib/vehicle";

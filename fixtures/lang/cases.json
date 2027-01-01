@@ -19,7 +19,7 @@
   ["「蔚来 · 家人」的登录需要重新验证", "The sign-in of \"NIO · 家人\" needs to be confirmed again"],
   ["登录已失效，请打开看板重新登录。", "The sign-in has expired. Open the dashboard and sign in again."],
   ["自动备份到目录没有成功", "The automatic backup to the folder failed"],
-  ["没有权限。上次成功是 2026-12-30，打开「设置 → 同步与设置 → 自动备份」查看。", "no permission. last succeeded 2026-12-30. See Settings → Sync & settings → Automatic backup."],
+  ["没有权限。上次成功是 2026-12-30，打开「设置 → 同步与设置 → 备份与导出」查看。", "no permission. last succeeded 2026-12-30. See Settings → Sync & settings → Backup & export."],
   ["NIO Mate Docker 版有新版本 v2.13.0", "NIO Mate for Docker: version v2.13.0 is available"],
   ["换电券 有货", "Swap voucher in stock"],
   ["车辆未上锁\n（08:05 的消息，当时没有发出去）", "Car not locked\n(from 08:05, could not be sent then)"],

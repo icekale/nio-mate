@@ -98,7 +98,7 @@ export function SortableCardGrid({ layout, collapsed = [], onLayoutChange, class
   };
 
   if (visibleIds.length === 0) {
-    return <p className="muted card-grid-empty">{t`当前没有显示的卡片，请在「卡片管理」中开启。`}</p>;
+    return <p className="muted card-grid-empty">{t`当前没有显示的卡片，请在「外观与卡片」中开启。`}</p>;
   }
 
   return (

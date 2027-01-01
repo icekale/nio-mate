@@ -544,7 +544,7 @@ fn tell(config: &DaemonConfig, now: i64) {
         };
         let title = format!("自动备份到{place}没有成功");
         let body = format!(
-            "{}。{last}，打开「设置 → 同步与设置 → 自动备份」查看。",
+            "{}。{last}，打开「设置 → 同步与设置 → 备份与导出」查看。",
             target.error
         );
         let (title, body) = (options.rules.say(&title), options.rules.say(&body));

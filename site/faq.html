@@ -76,7 +76,7 @@
     <details class="item" id="before" data-words="历史 导入"><summary>安装以前的行程能看到吗？</summary><p>能。登录后会从蔚来补回约三年内的行程，有时间、里程、电耗、起终点和路线，几千段行程约一个小时。更早的只有每天的里程。</p></details>
     <details class="item" id="sold" data-words="卖车 换车 旧车 老伙伴 退出 解除绑定"><summary>车卖了，以前的记录还能看吗？</summary><p>能。车从账号里消失后会移到「我的账号」的<a href="guide.html#former">老伙伴</a>里，行程、路线、补能和统计照常查看。车离开账号后，蔚来不再提供它的行程，所以要在卖车前装好并导入完。</p></details>
     <details class="item" id="missed" data-words="睡眠 关机 漏记"><summary>没开机的时候开了车，会漏掉吗？</summary><p>会从蔚来补回这次行程，有时间、里程、电耗和路线，标「蔚来」。</p></details>
-    <details class="item" id="drain" data-words="频率 唤醒 掉电"><summary>一直读取，会让车多耗电吗？</summary><p>它读取的是车辆上报到蔚来的车况，不向车发送指令。行驶中每 1 分钟读一次，其他时间每 5 分钟一次。我们没有专门测过它对停车掉电的影响，你可以在<a href="guide.html#battery">电池与续航</a>里看每个月的停车掉电；不放心的话，可以在「设置 → 同步与设置 → 车辆 API」里暂停某辆车。</p></details>
+    <details class="item" id="drain" data-words="频率 唤醒 掉电"><summary>一直读取，会让车多耗电吗？</summary><p>它读取的是车辆上报到蔚来的车况，不向车发送指令。行驶中每 1 分钟读一次，其他时间每 5 分钟一次。我们没有专门测过它对停车掉电的影响，你可以在<a href="guide.html#battery">电池与续航</a>里看每个月的停车掉电；不放心的话，可以在「设置 → 同步与设置 → 数据读取」里暂停某辆车。</p></details>
     <details class="item" id="dash" data-words="空白 没有数据"><summary>为什么有的数据显示「—」？</summary><p>蔚来没有返回这一项。能看到哪些取决于车型和账号权限，比如低压电瓶只有部分车型有。</p></details>
     <details class="item" id="cost" data-words="电价 价格 费用"><summary>充电为什么没有花费？</summary><p>先按你手动填的算，没有就用蔚来订单的，再没有就用<a href="guide.html#fence">地理围栏</a>里的电价，都没有就不算。在家充电的话，给家建一个围栏并填上电价。</p></details>
     <details class="item" id="guess"><summary>标着「推算」的充电是什么？</summary><p>当时没有记录到，是按前后两段行程的电量差算出来的。中间没开车的几次会合成一次，时间不准确，所以统计里只写一共充了约多少度，不算次数。地点取自前一段行程的终点；在设了电价的<a href="guide.html#fence">地理围栏</a>里充的，会按电价估算花费，不对可以改成实际金额。</p></details>
@@ -104,7 +104,7 @@
   <div class="faq">
     <details class="item" id="where"><summary>我的数据存在哪里？</summary><p>都在你自己的设备上，本项目没有服务器，也不收集使用数据，只有你自己提交的<a href="feedback.html">反馈</a>会发给我们。这个网站的萤火虫彩蛋会数有多少人收齐，只记总数。Mac 版在 <code>~/Library/Application Support/local.niomate.app/</code>，Docker 版在 <code>/data</code> 和 <code>/keys</code> 对应的卷或目录里。</p></details>
     <details class="item" id="password"><summary>会保存我的蔚来密码吗？</summary><p>不会。只保存登录后的授权，加密存在你的设备上。</p></details>
-    <details class="item" id="location"><summary>会把我的位置发给别人吗？</summary><p>停车地点的坐标会发给 OpenStreetMap，用来换成地名，可以在「设置 → 同步与设置 → 地图 API」里关闭。看地图时，高德会收到正在看的区域。打开 AI 查询后，AI 读到的记录会发给它的服务商，地点默认不给。每项服务会收到什么，见<a href="https://github.com/icekale/nio-mate#数据与隐私">完整清单</a>。</p></details>
+    <details class="item" id="location"><summary>会把我的位置发给别人吗？</summary><p>停车地点的坐标会发给 OpenStreetMap，用来换成地名，可以在「设置 → 同步与设置 → 高级」里关闭。看地图时，高德会收到正在看的区域。打开 AI 查询后，AI 读到的记录会发给它的服务商，地点默认不给。每项服务会收到什么，见<a href="https://github.com/icekale/nio-mate#数据与隐私">完整清单</a>。</p></details>
     <details class="item" id="relogin" data-words="过期 失效"><summary>提示需要重新登录怎么办？</summary><p>蔚来的登录会失效，重新登录就行，已有记录不受影响。</p></details>
     <details class="item" id="risk" data-words="官方 封号 风险"><summary>和蔚来公司有关系吗？</summary><p>没有，这是独立的开源项目。自动签到、领奖这类功能会用你的账号向蔚来提交请求，请自己判断要不要打开。</p></details>
     <details class="item" id="free" data-words="收费 价格"><summary>要付费吗？</summary><p>不用。代码公开，采用 AGPL-3.0 许可，也可以自己构建。</p></details>

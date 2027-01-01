@@ -69,8 +69,8 @@ export function useKey(route: KeyRoute) {
 
 export function ReaderPanel() {
   const { reader, error, busy, change, places } = useKey(assistantKey);
-  return <div className="sync-hub-panel-body reader">
-    <div className="runtime-log-embedded-head"><h3 className="runtime-log-embedded-title">{t`AI 查询`}</h3></div>
+  return <section className="reader">
+    <h3>{t`让 AI 软件读用车记录`}</h3>
     <p className="muted api-hint">{t`让支持 MCP 的 AI 软件（如 Claude Code、Codex、Cursor）读你的用车记录，用平常的话提问，例如“这个冬天的电耗比去年高多少”“今年换电花了多少钱”。只能读，不能改记录，也不能控制车。`}</p>
     <p className="muted api-hint">{t`AI 读到的内容会发给它的服务商，包括每次行程的时间、里程和花费。`}</p>
     {error && <p className="problem" role="alert">{error}</p>}
@@ -80,10 +80,10 @@ export function ReaderPanel() {
     {reader?.on && <>
       {reader.key && reader.address ? <NewKey key={reader.key} address={reader.address} secret={reader.key} />
         : <p role="status">{reader.usedAt ? t`已开启，最近一次使用是 ${fmtTime(reader.usedAt)}` : t`已开启，还没有用过`}</p>}
-      <label className="row checkin-switch">
+      <label className="setting-row">
+        <span>{t`也允许读取地点`}<small>{t`包括起点、终点、坐标、围栏、旅途、备注和订单号。关着时 AI 看不到这些。`}</small></span>
         <input type="checkbox" role="switch" checked={reader.places} disabled={busy}
           onChange={event => void places(event.target.checked)} />
-        <span>{t`也允许读取地点`}<small className="env-field-hint">{t`包括起点、终点、坐标、围栏、旅途、备注和订单号。关着时 AI 看不到这些。`}</small></span>
       </label>
       <div className="row">
         <button type="button" className="btn" disabled={busy}
@@ -92,5 +92,5 @@ export function ReaderPanel() {
           onClick={() => void change(assistantKey.turnOff, t`关闭后，现在的密钥马上不能用。以后再开启会生成新的。`, t`关闭`)}>{t`关闭‖AI 查询`}</button>
       </div>
     </>}
-  </div>;
+  </section>;
 }

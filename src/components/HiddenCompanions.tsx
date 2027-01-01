@@ -11,13 +11,13 @@ export function HiddenCompanions() {
   const [problem, setProblem] = useState("");
   const hidden = nameVehicles(data ?? []).filter(car => car.hidden);
   if (!hidden.length) return null;
-  return <fieldset className="paused-cars">
-    <legend>{t`隐藏的老伙伴`}</legend>
-    {hidden.map(car => <div key={car.key} className="row">
+  return <section>
+    <h3>{t`隐藏的老伙伴`}</h3>
+    {hidden.map(car => <div key={car.key} className="setting-row">
       <span>{car.name}</span>
       <button type="button" className="btn" onClick={() => saveCompanion(car.key, { hidden: false })
         .then(() => { setProblem(""); setSaved(count => count + 1); }, (err: Error) => setProblem(err.message))}>{t`重新显示`}</button>
     </div>)}
     {problem && <p className="problem" role="alert">{problem}</p>}
-  </fieldset>;
+  </section>;
 }

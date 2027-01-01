@@ -166,8 +166,8 @@ export function AutoBackupPanel() {
   const { state, setState, error } = useAutoBackup();
   const [failed, setFailed] = useState("");
   const on = !!state && KINDS.some(kind => state[kind].on);
-  return <div className="sync-hub-panel-body auto-backup">
-    <div className="runtime-log-embedded-head"><h3 className="runtime-log-embedded-title">{t`自动备份`}</h3>
+  return <section className="auto-backup">
+    <div className="settings-head"><h3>{t`自动备份`}</h3>
       {on && <button type="button" className="btn" disabled={!!state.running} onClick={() => {
         setFailed("");
         backUpNow().then(setState, err => setFailed(messageOf(err)));
@@ -181,7 +181,7 @@ export function AutoBackupPanel() {
       {state.hasPassword && KINDS.map(kind => <PlaceForm key={kind} kind={kind} state={state} onState={setState} />)}
       <details className="auto-backup-restore"><summary>{t`从备份恢复`}</summary><Restore state={state} onState={setState} /></details>
     </>}
-  </div>;
+  </section>;
 }
 
 /** 新装好、还没有登录时用，从登录页打开 */

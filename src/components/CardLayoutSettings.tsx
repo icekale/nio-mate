@@ -1,5 +1,4 @@
 import { t } from "../../apps/web/i18n.js";
-import { say } from "../lib/say";
 import {
   ORDER_CARDS,
   VEHICLE_CARDS,
@@ -119,12 +118,12 @@ function CardSectionManager({
   };
 
   return (
-    <div className="card-manager-block">
+    <details className="setting-more">
+      <summary>{layout.hidden.length ? t`${title}，隐藏了 ${layout.hidden.length} 张` : t`${title}，${defs.length} 张都显示`}</summary>
       <div className="card-manager-head">
-        <h3>{title}</h3>
+        <p className="muted api-hint">{t`勾选要显示的，拖拽调整顺序。看的时候也可以用卡片右上角的按钮隐藏。`}</p>
         <button type="button" className="btn ghost btn-sm" onClick={handleReset}>{t`恢复默认`}</button>
       </div>
-      <p className="muted card-manager-hint">{say`勾选显示卡片，拖拽调整顺序。看板中也可通过卡片右上角按钮隐藏。${section === "vehicle" && t`这些卡片在概览页「全部车况」的「查看全部数据」里，经典列表和紧凑视图直接列出。`}`}</p>
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -148,29 +147,13 @@ function CardSectionManager({
           </div>
         </SortableContext>
       </DndContext>
-    </div>
+    </details>
   );
 }
 
-export function CardLayoutSettings({ embedded = false }: { embedded?: boolean }) {
-  const body = (
-    <div className="card-manager-split">
-      <CardSectionManager section="vehicle" defs={VEHICLE_CARDS} title={t`车辆看板`} twoColumn />
-      <CardSectionManager section="orders" defs={ORDER_CARDS} title={t`服务订单`} />
-    </div>
-  );
-
-  if (embedded) {
-    return <div className="sync-hub-panel-body card-manager-panel">{body}</div>;
-  }
-
-  return (
-    <details className="card-manager-details">
-      <summary className="card-manager-summary">
-        <span>{t`卡片管理`}</span>
-        <span className="drawer-summary-meta">{t`点击展开`}</span>
-      </summary>
-      <div className="sync-hub-panel-body card-manager-panel">{body}</div>
-    </details>
-  );
+export function CardLayoutSettings() {
+  return <>
+    <CardSectionManager section="vehicle" defs={VEHICLE_CARDS} title={t`车况卡片`} twoColumn />
+    <CardSectionManager section="orders" defs={ORDER_CARDS} title={t`服务订单卡片`} twoColumn />
+  </>;
 }
