@@ -100,6 +100,7 @@ html:has(#car-sheet[open]) { overflow: hidden; }
 #dashboard dd { font-weight: 500; font-size: .9375rem; }
 /* 起终点可能很长，先让它换行 */
 #dashboard #latest dt { flex-shrink: 20; min-width: 4.3em; overflow-wrap: anywhere; }
+#latest div:nth-child(2):not(:last-child) dd { white-space: nowrap; }
 /* 全部车况 */
 #dashboard #all-status-toggle { display: flex; justify-content: space-between; min-height: 76px; padding: 14px var(--gap-s); border-top: 1px solid var(--divider); text-align: left; }
 #all-status strong { display: block; font-size: 1.125rem; font-weight: 600; line-height: 1.5; }
