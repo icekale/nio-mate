@@ -1,0 +1,87 @@
+/* 更新页顶上会动的公路，中英文更新页共用，代码在 drive.js。没有脚本时不起作用，页面照常能看 */
+.drive { --pic: clamp(112px, 20svh, 210px); --dash: 60px; scroll-padding-top: calc(var(--pic) + var(--dash) + 16px); }
+/* 往下滚时顶栏收到只剩一条画面，停在上面。--full 是顶栏原来的高度，由脚本量好 */
+.drive .top { --hero: #2b4470; --hero-ink: #fff; --hero-muted: rgb(255 255 255 / 84%); position: sticky; z-index: 3; top: calc(var(--pic) - var(--full, 9999px)); padding-bottom: clamp(190px, 32svh, 300px); overflow: clip; isolation: isolate; }
+.drive .top[data-sky="light"] { --hero-ink: var(--ink); --hero-muted: color-mix(in srgb, var(--ink) 84%, transparent); }
+.drive[data-skin="onvo"] .top { --hero: #c0300d; }
+.drive[data-skin="firefly"] { --hero-curve: .5; }
+.drive[data-skin="firefly"] .top { --hero: #1d2f71; }
+.view { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; }
+.drive .doc-head { padding-bottom: 0; }
+.drive .page > section:first-child { padding-top: 34px; }
+
+/* 读数：正在看的版本和它发布的时刻。底色往上垫一截，萤火虫配色顶栏的圆角后面才不会露出列表 */
+.dash { position: sticky; z-index: 2; top: calc(var(--pic) - 64px); margin-top: -64px; padding-top: 64px; background: var(--page); transition: background .6s, color .6s; }
+.dash .wrap { display: flex; align-items: center; gap: 0 20px; height: var(--dash); }
+.dash::after { content: ""; display: block; height: 1px; margin-bottom: -1px; background: var(--line); }
+.roll { display: flex; font: 700 31px/1.2 var(--display); }
+.roll b { width: .59em; font-weight: inherit; height: 1.2em; overflow: hidden; text-align: center; transition: width .4s, opacity .4s; }
+/* 英文页用系统字体，数字宽一些 */
+.roll:lang(en) b { width: .66em; }
+.roll b.none, .roll:lang(en) b.none { width: 0; opacity: 0; }
+.roll i { display: block; font-style: normal; transform: translateY(calc(var(--n, 0) * -10%)); transition: transform .5s cubic-bezier(.3, 1.25, .5, 1); }
+.clock { margin-right: auto; white-space: nowrap; color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
+.clock b { color: var(--ink); font-weight: 600; }
+.dash button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: 600 15px var(--text); cursor: pointer; white-space: nowrap; }
+.dash button:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 7px; }
+.auto::before { content: ""; border: solid transparent; border-width: 6px 0 6px 10px; border-left-color: var(--accent); }
+.auto[aria-pressed="true"]::before { width: 10px; height: 10px; border: 0; background: var(--accent); }
+
+/* 关灯：只有萤火虫配色有。圆点一明一暗，提醒车主这里可以按 */
+.dash .lamp { display: none; }
+[data-skin="firefly"] .lamp { display: inline-flex; }
+.lamp::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #c9ea1c; box-shadow: 0 0 0 1.5px var(--ink); }
+/* 盖满整页，压在读数和画面下面。滚动时画布会慢半拍，只盖列表那一块会露出一条亮线 */
+.night { position: fixed; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+/* 黑暗由 .night 盖上去，被照亮的地方露出这张微微发黄绿的纸 */
+:root.lights-off { background: #0f142b; color-scheme: dark; }
+.lights-off body { background: #eff6c6; }
+.lights-off .dash { background: #0f142b; color: #e9e4ff; }
+.lights-off .dash::after { background: none; }
+.lights-off .dash :is(.clock, .clock b) { color: #ebff68; }
+.lights-off .auto { --accent: #ebff68; }
+.lights-off .lamp::before { background: none; box-shadow: 0 0 0 1.5px currentColor; }
+.log ul li.got::marker { color: transparent; }
+.tale { position: fixed; z-index: 10; inset: auto 0 0; padding: 56px 20px max(26px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, #0f142b 46%); color: #e9e4ff; text-align: center; text-wrap: balance; pointer-events: none; }
+.tale .end { display: none; }
+.tale.done { inset: auto 0 16%; padding-block: 0; background: none; }
+.tale.done p:first-child { font-size: 18px; font-weight: 600; }
+.tale.done .end { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 20px; margin-top: 20px; pointer-events: auto; }
+.tale .btn { border: 0; background: #ebff68; color: #16224a; cursor: pointer; }
+.tale .btn.plain { padding-inline: 8px; background: none; color: inherit; text-decoration: underline; text-underline-offset: 4px; }
+.paper { max-width: min(92vw, 900px); padding: 20px; border: 0; border-radius: 24px; background: #16224a; color: #e9e4ff; text-align: center; }
+.paper::backdrop { background: rgb(5 8 24 / 72%); }
+.paper img { display: block; max-height: min(68svh, 640px); width: auto; height: auto; margin-inline: auto; border-radius: 12px; }
+.paper p { margin-top: 16px; }
+.paper .hold { display: none; font-size: 14px; }
+.paper :focus-visible { outline-color: #e9e4ff; }
+.paper .btn { border: 0; background: #ebff68; color: #16224a; cursor: pointer; }
+.paper .btn.plain { background: none; color: inherit; text-decoration: underline; text-underline-offset: 4px; }
+@media (hover: none) { .paper .hold { display: block; } }
+@media (prefers-reduced-motion: no-preference) {
+  .lamp[aria-pressed="false"]::before { animation: firefly 2.8s ease-in-out infinite; }
+  @keyframes firefly { 0%, 55%, 100% { box-shadow: 0 0 0 1.5px var(--ink), 0 0 0 1.5px transparent; } 25% { background: #ebff68; box-shadow: 0 0 0 1.5px var(--ink), 0 0 12px 5px #d9f23c; } }
+  .tale:not([hidden]) { animation: rise .8s .5s both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+}
+
+@media (max-width: 600px) {
+  .drive { --dash: 52px; }
+  /* 标题和配色放在一行，列表早一点露出来 */
+  .drive .doc-head { gap: 4px 16px; align-items: center; }
+  .drive .doc-head .pick { gap: 6px 14px; }
+  .dash .wrap { gap: 0 14px; }
+  .roll { font-size: 24px; }
+  .clock { font-size: 13px; line-height: 1.35; }
+  .clock b { display: block; font-size: 15px; }
+  .clock .year { display: none; }
+  .dash button { font-size: 14px; }
+}
+@media (max-width: 360px) {
+  .dash .wrap { gap: 0 9px; }
+  .roll { font-size: 22px; }
+  .dash button { gap: 5px; font-size: 13px; }
+}
+/* 横着拿的手机太矮，画面不停在上面 */
+@media (max-height: 440px) { .drive .top, .dash { position: relative; top: 0; } }
+@media (prefers-reduced-motion: reduce) { .roll :is(b, i), .dash { transition: none; } }

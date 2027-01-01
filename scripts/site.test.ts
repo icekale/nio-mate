@@ -190,6 +190,34 @@ test("更新页每个版本都链接到自己的发布页", () => {
   assert.deepEqual(shape(english), shape(chinese));
 });
 
+test("更新页每个版本都写明发布时刻，顶上的公路按它画天色", () => {
+  const pages = each("updates.html"), months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const [chinese, english] = pages.map(([, page]) => [...page.matchAll(/<h3>v[\d.]+<small><time datetime="(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d)\+08:00">([^<]+)<\/time><\/small><\/h3>/g)].map(([, year, month, day, clock, shown]) => ({ at: `${year}-${month}-${day}T${clock}`, shown, zh: `${year} 年 ${+month} 月 ${+day} 日 ${clock}`, en: `${+day} ${months[+month - 1]} ${year}, ${clock}` })));
+  for (const [[name, page], versions] of [[pages[0], chinese], [pages[1], english]] as const) {
+    assert.equal(versions.length, page.split("<h3>").length - 1, `${name} 有版本没写时刻`);
+    assert.match(page, /<\/ol>\n<script>drive\.start\(\)<\/script>/);
+  }
+  for (const { shown, zh } of chinese) assert.equal(shown, zh);
+  for (const { shown, en } of english) assert.equal(shown, en);
+  const order = chinese.map(({ at }) => at);
+  assert.deepEqual(english.map(({ at }) => at), order);
+  assert.deepEqual([...order].sort().reverse(), order, "新版本在上面");
+});
+
+test("更新页的公路：一天里每个时刻都有天色，月亮和当天的月相一致，两种语言的字对应", () => {
+  type Drive = { say: Record<string, string | ((...values: number[]) => string)>; palette: (skin: string, hour: number) => number[][]; moonAt: (time: number) => number };
+  const load = (english: boolean): Drive => runInNewContext(`${read("site/drive.js")}\n;drive`, { root: { classList: { add() {} } }, english });
+  const { palette, moonAt, say: chinese } = load(false), { say: english } = load(true);
+  for (const skin of ["nio", "onvo", "firefly"]) for (let hour = 0; hour < 24; hour += .25) {
+    const colors = palette(skin, hour);
+    assert.ok(colors.length === 11 && colors.flat().every(Number.isFinite), `${skin} ${hour}`);
+  }
+  // 2026 年 12 月 24 日满月，31 日凌晨下弦，2027 年 1 月 8 日新月
+  for (const [day, phase] of [["2026-12-24T09:28+08:00", .5], ["2026-12-31T02:59+08:00", .75], ["2027-01-08T04:24+08:00", 0], ["2027-01-22T20:17+08:00", .5]] as const) assert.ok(Math.abs(moonAt(Date.parse(day)) - phase) < .03, day);
+  assert.deepEqual(Object.keys(english).sort(), Object.keys(chinese).sort());
+  for (const [key, word] of Object.entries(english)) assert.doesNotMatch(typeof word === "function" ? word(2027, 0, 1) : word, /[\u3000-\u9fff\uff00-\uffef]/, key);
+});
+
 test("宣传片点了才下载，可以边下边播", () => {
   const [films, same] = each("index.html").map(([folder, page]) => {
     assert.doesNotMatch(page, /<video|autoplay|preload/);
@@ -224,17 +252,20 @@ test("发布时共用文件的名字带内容版本，旧页面要的旧文件�
     git("commit", "-qm", out, "--allow-empty");
     cpSync(join(dir, "site"), join(dir, out), { recursive: true });
     execFileSync(process.execPath, [new URL("stamp-site.mjs", import.meta.url).pathname, out], { cwd: dir });
-    return [...pages.keys()].map(name => [...readFileSync(join(dir, out, name), "utf8").matchAll(/="((?:\.\.\/)?(?:site|desk)\.[^"]+)"/g)].map(([, file]) => posix.join(posix.dirname(name), file!)));
+    return [...pages.keys()].map(name => [...readFileSync(join(dir, out, name), "utf8").matchAll(/="((?:\.\.\/)?(?:site|desk|drive)\.[^"]+)"/g)].map(([, file]) => posix.join(posix.dirname(name), file!)));
   };
   const content = (out: string, file: string) => readFileSync(join(dir, out, file), "utf8");
   try {
     cpSync(new URL("../site", import.meta.url), join(dir, "site"), { recursive: true, filter: file => !/\.(mp4|webp)$/.test(file) });
     git("init", "-q");
     const first = release("first");
-    // 首屏桌面的两个文件只有主页有，中英文页用的是同一份
-    [...pages.keys()].forEach((name, i) => assert.match(first[i]!.join(" "), name.endsWith("index.html") ? /^site\.\w{8}\.css desk\.\w{8}\.css site\.\w{8}\.js desk\.\w{8}\.js$/ : /^site\.\w{8}\.css site\.\w{8}\.js$/, name));
+    // 首屏桌面的两个文件只有主页有，公路的两个只有更新页有，中英文页用的是同一份
+    [...pages.keys()].forEach((name, i) => {
+      const more = name.endsWith("index.html") ? "desk" : name.endsWith("updates.html") ? "drive" : "", css = more && ` ${more}\\.\\w{8}\\.css`;
+      assert.match(first[i]!.join(" "), new RegExp(`^site\\.\\w{8}\\.css${css} site\\.\\w{8}\\.js${css.replace(/css$/, "js")}$`), name);
+    });
     const used = [...new Set(first.flat())];
-    assert.equal(used.length, 4);
+    assert.equal(used.length, 6);
     assert.deepEqual(release("same"), first, "内容不变，名字就不变");
 
     appendFileSync(join(dir, "site/site.css"), ".nav { display: contents; }\n");

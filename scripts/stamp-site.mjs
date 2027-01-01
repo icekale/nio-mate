@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const site = process.argv[2];
-const shared = ["site.css", "site.js", "desk.css", "desk.js"], font = "font/heading.woff2";
+const shared = ["site.css", "site.js", "desk.css", "desk.js", "drive.css", "drive.js"], font = "font/heading.woff2";
 const git = (...args) => execFileSync("git", args, { maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "ignore"] });
 const named = (file, content) => file.replace(/(?=\.\w+$)/, `.${createHash("sha256").update(content).digest("hex").slice(0, 8)}`);
 
@@ -35,10 +35,11 @@ for (const commit of git("log", "--first-parent", "-10", "--format=%H", "--", ..
 }
 
 const latest = publish(shared, file => readFileSync(join(site, file)));
-// 英文页在 en/ 里，用的是上一级的同一份文件。首屏的桌面只有主页有
+// 英文页在 en/ 里，用的是上一级的同一份文件。首屏的桌面只有主页有，会动的公路只有更新页有
+const only = { desk: "index.html", drive: "updates.html" };
 for (const [folder, up] of [["", ""], ["en", "../"]]) {
   for (const page of readdirSync(join(site, folder)).filter(name => name.endsWith(".html"))) {
-    const path = join(site, folder, page), used = latest.filter(([file]) => page === "index.html" || !file.startsWith("desk."));
+    const path = join(site, folder, page), used = latest.filter(([file]) => (only[file.split(".")[0]] ?? page) === page);
     writeFileSync(path, used.reduce((text, [file, name]) => swap(path, text, `="${up}${file}"`, `="${up}${name}"`), readFileSync(path, "utf8")));
   }
 }
