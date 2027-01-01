@@ -33,6 +33,8 @@ class Saves(private val context: Context) {
             open[id] = Save(uri, image, context.contentResolver.openOutputStream(uri) ?: return id)
         } catch (_: IOException) {
             // end 会报告失败
+        } catch (_: IllegalStateException) {
+            // 同名的文件太多，系统不再自动加编号
         }
         return id
     }

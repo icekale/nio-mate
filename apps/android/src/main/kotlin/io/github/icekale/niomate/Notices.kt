@@ -5,7 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import org.json.JSONObject
 
 private const val CHANNEL = "notices"
@@ -33,7 +32,7 @@ fun showNotices(context: Context, server: Server) {
     manager.createNotificationChannel(
         NotificationChannel(CHANNEL, context.getString(R.string.notices), NotificationManager.IMPORTANCE_DEFAULT)
     )
-    val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+    val open = PendingIntent.getActivity(context, 0, openApp(context), PendingIntent.FLAG_IMMUTABLE)
     for (notice in newNotices(notices, seen, System.currentTimeMillis())) {
         val shown = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.notice)

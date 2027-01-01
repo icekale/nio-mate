@@ -35,6 +35,9 @@ class CarWidget : AppWidgetProvider() {
         /** 上次的读数，连不上服务器时继续显示。里面没有位置。 */
         private fun file(context: Context) = File(context.filesDir, "tray.json")
 
+        /** 换了服务器，不再显示原来那台的车。 */
+        fun forget(context: Context) = file(context).delete()
+
         fun saved(context: Context): JSONObject? = try {
             JSONObject(file(context).readText())
         } catch (_: IOException) {
@@ -80,7 +83,7 @@ class CarWidget : AppWidgetProvider() {
                 views.setViewVisibility(R.id.message, if (text != null) View.VISIBLE else View.GONE)
                 views.setViewVisibility(R.id.car, if (text == null) View.VISIBLE else View.GONE)
                 if (text != null) views.setTextViewText(R.id.message, text) else views.show(context, car!!)
-                val open = Intent(context, MainActivity::class.java)
+                val open = openApp(context)
                 if (chosen != null && car?.id == chosen) open.putExtra(CAR, chosen)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 views.setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(context, id, open, flags))

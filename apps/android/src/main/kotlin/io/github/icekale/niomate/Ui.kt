@@ -2,6 +2,7 @@ package io.github.icekale.niomate
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -10,6 +11,13 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
 import android.widget.Toast
+
+/** 从小组件和提醒打开：已经开着就回到它，上面的设置页关掉。和桌面图标用同一种 Intent，否则系统会再开一个。 */
+fun openApp(context: Context): Intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(context, MainActivity::class.java)
+    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+/** 网页组件的 Chromium 版本。华为等系统的组件另有自己的版本号，所以不看安装包的。 */
+fun chromeIn(userAgent: String): Int? = Regex("Chrome/(\\d+)").find(userAgent)?.groupValues?.get(1)?.toInt()
 
 fun Activity.toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
