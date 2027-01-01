@@ -71,6 +71,7 @@ export function refreshTarget(section: Section | "home"): SyncTarget | null {
 }
 
 async function readSection(section: Section) {
+  const began = performance.now();
   // 签到和福利按账号分开，不止一个时先定下看哪一个
   const rewards = section === "checkin" || section === "tasks";
   const accounts = rewards ? await fetchRewardAccounts(section) : [];
@@ -108,7 +109,7 @@ async function readSection(section: Section) {
     section === "orders" ? fetchMaintenance().catch((err: Error) => err) : [],
   ]);
   const recorded = recordedTrips(drives, vehicle?.data?.status?.exterior_status?.mileage);
-  return { accounts, account, onvo, vehicle, meta, history, journeys,
+  return { began, accounts, account, onvo, vehicle, meta, history, journeys,
     // 填写了接口时以蔚来的数据为准，读取失败也显示原因
     journey: journey?.journey || journey?.error ? journey : recorded.journey,
     daily: daily ?? recorded.daily,
@@ -262,7 +263,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     {section === "trips" && data && <Tracks stamp={data} />}
     {section === "trips" && data && <Trips history={data.history ?? []} journeys={data.journeys} current={current} />}
     {section === "timeline" && data?.timeline && <RecordTimeline {...data.timeline} />}
-    {section === "stats" && data?.stats && <Statistics vehicles={data.stats} reload={load} />}
+    {section === "stats" && data?.stats && <Statistics vehicles={data.stats} began={data.began} reload={load} />}
     {section === "journeys" && data && <Journeys stamp={data} />}
     {section === "achievements" && data && <Achievements stamp={data} />}
     {section === "places" && data && <Places stamp={data} />}

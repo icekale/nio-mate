@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MapContainer, Polyline, TileLayer, Tooltip } from "react-leaflet";
@@ -22,11 +22,12 @@ const dayName = (day: string) => `${Number(day.slice(5, 7))} 月 ${Number(day.sl
 const period = (from: string, to: string) => `${from.slice(0, 4)} 年 ${dayName(from)}${to === from ? "" : ` – ${dayName(to)}`}`;
 
 async function load() {
+  const began = performance.now();
   const [journeys, drives, earlier, sessions] = await Promise.all([
     getJson<Journey[]>("/api/journeys", "journeys"), getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"), fetchEarlierDrives(),
     fetchEnergySessions(),
   ]);
-  return { journeys, drives: [...drives, ...earlier], sessions };
+  return { began, journeys, drives: [...drives, ...earlier], sessions };
 }
 
 function JourneyMap({ days }: { days: JourneyDay[] }) {
@@ -67,12 +68,9 @@ function JourneyMap({ days }: { days: JourneyDay[] }) {
 export function JourneysPage({ stamp }: { stamp: unknown }) {
   const [version, setVersion] = useState(0);
   const { data: read, error } = useLoaded(load, stamp, version);
-  /** 保存途中也可能刚好读完一次 */
-  const latest = useRef(read);
-  latest.current = read;
-  /** 刚保存的；保存后没有重新读到时，下一次修改要接着它，不然会把它删掉 */
-  const [saved, setSaved] = useState<{ after: typeof read; journeys: Journey[] } | null>(null);
-  const data = useMemo(() => read && saved?.after === read ? { ...read, journeys: saved.journeys } : read, [read, saved]);
+  /** 刚保存的；保存以后才开始的读取里才有它。没有读到时，下一次修改要接着它，不然会把它删掉 */
+  const [saved, setSaved] = useState<{ at: number; journeys: Journey[] } | null>(null);
+  const data = useMemo(() => read && saved && read.began <= saved.at ? { ...read, journeys: saved.journeys } : read, [read, saved]);
   const [selected, setSelected] = useState<string | null>(null);
   const [listAll, setListAll] = useState(false);
   const [draft, setDraft] = useState<Journey | null>(null);
@@ -91,7 +89,7 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
       const res = await localFetch("/api/journeys", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ journeys: next }) });
       const body = (await res.json().catch(() => ({}))) as { error?: string; journeys?: Journey[] };
       if (!res.ok) throw new Error(body.error ?? "保存失败");
-      setSaved({ after: latest.current, journeys: body.journeys ?? next });
+      setSaved({ at: performance.now(), journeys: body.journeys ?? next });
       setDraft(null);
       setSelected(show);
       setVersion(value => value + 1);
