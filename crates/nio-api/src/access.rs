@@ -38,7 +38,6 @@ pub fn level_for(method: &str, path: &str) -> Option<Level> {
                 | "/api/global-settings"
                 | "/api/fetch-log"
                 | "/api/software-updates"
-                | "/api/vehicle-photos"
                 | "/data/vehicle.json"
                 | "/data/last-fetch.json"
                 // These need the account to be shared too.
@@ -52,7 +51,7 @@ pub fn level_for(method: &str, path: &str) -> Option<Level> {
                 | "/data/welfare.json"
                 | "/data/stock-watch.json"
         );
-        if status || under(&["/api/vehicle-photos/", "/api/car-images/"]) {
+        if status || path.starts_with("/api/car-images/") {
             return Some(Level::Status);
         }
         let all = matches!(
@@ -123,12 +122,7 @@ pub fn level_for(method: &str, path: &str) -> Option<Level> {
             | "/api/swap-archive"
             | "/api/verify"
             | "/api/welfare/refresh"
-    ) || under(&[
-        "/api/drives/",
-        "/api/energy-sessions/",
-        "/api/geofences/",
-        "/api/vehicle-photos/",
-    ]);
+    ) || under(&["/api/drives/", "/api/energy-sessions/", "/api/geofences/"]);
     (writes && operate).then_some(Level::Operate)
 }
 

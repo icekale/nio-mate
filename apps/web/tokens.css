@@ -102,13 +102,3 @@ body:has(> .site-footer) > main { flex: 1 0 auto; width: 100%; }
 [data-access=status] .needs-all,
 :is([data-access=status], [data-access=all]) .needs-operate,
 :is([data-access=status], [data-access=all], [data-access=operate]) .needs-admin { display: none !important; }
-
-/* 车主自己上传的照片，大小不一；有几个角度时可以拖动。见 photos.js */
-.own-photo { display: grid; place-items: center; width: 100%; min-height: 200px; }
-.own-photo img { max-width: 100%; max-height: 300px; user-select: none; }
-.own-photo.several { cursor: grab; touch-action: pan-y; }
-.own-photo.several:active { cursor: grabbing; }
-.own-angles { display: flex; width: fit-content; max-width: 100%; gap: 2px; margin: 2px auto 8px; padding: 3px; border-radius: 99px; background: color-mix(in srgb, var(--card, var(--surface)) 72%, transparent); }
-#dashboard .own-angles button, .own-angles button { min-height: 28px; padding: 0 11px; border: 0; border-radius: 99px; background: none; color: var(--muted, var(--secondary)); font: inherit; font-size: var(--size-small); }
-#dashboard .own-angles button[aria-pressed=true], .own-angles button[aria-pressed=true] { background: var(--soft-accent); color: var(--brand-ink); font-weight: 600; }
-@media (max-width: 760px), (pointer: coarse) { #dashboard .own-angles button, .own-angles button { min-height: 36px; } }

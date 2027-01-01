@@ -38,7 +38,7 @@ pub async fn handle(request: &WorkspaceRequest, base: &Path) -> Option<Workspace
         vehicle_id: Some(car.id.clone()),
         ..scope.clone()
     };
-    let dir = crate::vehicle_photos::resolve_photo_data_dir(base, Some(&scope));
+    let dir = crate::vehicle_extra::resolve_vehicle_data_dir(base, Some(&scope));
     let small = url::form_urlencoded::parse(request.query.as_bytes())
         .any(|(name, value)| name == "size" && value == "small");
     Some(match picture(&dir, source, small).await {

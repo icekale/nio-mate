@@ -175,7 +175,7 @@ export function AutoBackupPanel() {
     {(error || failed) && <p className="problem" role="alert">{error || failed}</p>}
     {!state && !error && <p className="muted">{t`加载中…`}</p>}
     {state && <>
-      <p className="muted api-hint">{t`每天凌晨 4 点备份一次，关机错过的开机后补上。包含所有账号、车辆、记录、设置和车辆照片，每个位置保留最近 ${state.keep} 份。两个位置可以都开。`}</p>
+      <p className="muted api-hint">{t`每天凌晨 4 点备份一次，关机错过的开机后补上。包含所有账号、车辆、记录和设置，每个位置保留最近 ${state.keep} 份。两个位置可以都开。`}</p>
       {state.restored && <p className="muted api-hint">{t`这里的数据恢复自 ${fmtTime(state.restored.from)} 的备份。`}</p>}
       <PasswordForm state={state} onState={setState} />
       {state.hasPassword && KINDS.map(kind => <PlaceForm key={kind} kind={kind} state={state} onState={setState} />)}

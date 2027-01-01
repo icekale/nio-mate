@@ -7,9 +7,7 @@ import { carFacts, stateLine } from "../../apps/web/car-status.js";
 import { workspaceKey } from "../lib/local-api";
 import type { NioCar } from "../lib/nio-account";
 import { fmtTime, type VehicleResponse } from "../lib/vehicle";
-import { useVehiclePhotos } from "../lib/vehicle-photos";
 import { CarPicture } from "./CarPicture";
-import { OwnPhotos } from "./OwnPhotos";
 
 export type HeroAction = "vehicle" | "change" | "token" | "log" | "settings";
 
@@ -64,7 +62,6 @@ export function VehicleHero({ data, car, busy, onAction }: {
   /** 有它时在最下面列出几个按钮，紧凑视图用 */
   onAction?: (action: HeroAction) => void;
 }) {
-  const photos = useVehiclePhotos();
   const { soc, remaining_range: range, remaining_actual_range: actual, sample_time: sampled } = data.data.status.soc_status;
   const known = (km: number | undefined) => typeof km === "number" && Number.isFinite(km);
   return <section className="vehicle-hero">
@@ -82,7 +79,7 @@ export function VehicleHero({ data, car, busy, onAction }: {
         </p>
       </div>
       <div className="hero-picture">
-        {photos && Object.values(photos).some(Boolean) ? <OwnPhotos photos={photos} /> : <CarPicture car={car} />}
+        <CarPicture car={car} />
       </div>
     </div>
     <dl className="hero-facts">

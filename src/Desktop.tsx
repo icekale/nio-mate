@@ -11,10 +11,8 @@ import { lookAtCompanion, showCar, showEveryCar, shownCompanion } from "./lib/lo
 import { nameVehicles } from "./lib/statistics";
 import { fetchVehicleData, loadChangeFetchMeta, loadFetchMeta, type FetchMeta } from "./lib/storage";
 import { vehicleIssues } from "./lib/vehicle-issues";
-import { useVehiclePhotos } from "./lib/vehicle-photos";
 import { fmtTime, type VehicleResponse } from "./lib/vehicle";
 import { ModulePage } from "./components/ModulePage";
-import { OwnPhotos } from "./components/OwnPhotos";
 import { loadRecent, RecentRows } from "./components/RecentRows";
 import { ServerConnection } from "./components/ServerConnection";
 import { useLoaded } from "./components/SimpleCharts";
@@ -63,7 +61,6 @@ function VehicleOverview({ car, data, account, revision, open, onOpen, onScrolle
   onScrolled: () => void;
   navigate: (page: Page, panel?: SyncPanelId) => void;
 }) {
-  const photos = useVehiclePhotos();
   const { data: recent } = useLoaded(loadRecent, revision);
   const [, redraw] = useState(0);
   const more = useRef<HTMLElement>(null);
@@ -110,7 +107,7 @@ function VehicleOverview({ car, data, account, revision, open, onOpen, onScrolle
           {low && <p className="low">{t`电量偏低`}</p>}
         </> : <p>{t`等待车辆采样`}</p>}
       </div>
-      {photos && Object.values(photos).some(Boolean) ? <OwnPhotos photos={photos} /> : <CarPicture car={car} />}
+      <CarPicture car={car} />
     </section>
     {status && <dl className="vehicle-facts">{carFacts(data, car?.paused).map(({ label, value, warn }) =>
       <div key={label} className={warn ? "warn" : undefined}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}

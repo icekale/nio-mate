@@ -224,7 +224,7 @@
 .skin-preview.skin-firefly i:nth-child(3) { background: #ebff68; }
 
 /* 没有车图时，圆画在文字右边 */
-@media (min-width: 1101px) { [data-skin=firefly] .stage:has(#own-photos[hidden] + #vehicle-art[hidden]) { background: var(--moon) calc(100% + 60px) 40% / auto 62%; } }
+@media (min-width: 1101px) { [data-skin=firefly] .stage:has(#vehicle-art[hidden]) { background: var(--moon) calc(100% + 60px) 40% / auto 62%; } }
 @media (min-width: 761px) and (max-width: 1100px) {
   [data-skin=firefly] .gauges > * { font-size: 2rem; }
   [data-skin=firefly] .gauges > div:first-child { padding-inline: 16px; }

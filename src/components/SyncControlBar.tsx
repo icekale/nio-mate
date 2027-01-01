@@ -21,14 +21,6 @@ import { SyncRuntimeLogPanel } from "./SyncRuntimeLogPanel";
 import type { StockWatchState } from "../lib/stock-watch";
 import { TrayDisplaySettings, trayDisplayMeta } from "./TrayDisplaySettings";
 import { applyUiLook, readUiLook, type UiLook } from "../lib/ui-look";
-import {
-  PHOTO_ANGLES,
-  deleteVehiclePhoto,
-  photoUrl,
-  uploadVehiclePhoto,
-  useVehiclePhotos,
-  type PhotoAngle,
-} from "../lib/vehicle-photos";
 
 export type SyncPanelId =
   | "files"
@@ -192,7 +184,7 @@ export function SyncControlBar({
             aria-selected={activePanel === "look"}
             className={`sync-hub-chip${activePanel === "look" ? " active" : ""}`}
             onClick={() => toggle("look")}
-          >{t`外观与照片`}</button>
+          >{t`外观`}</button>
         </div>
 
         <span className="sync-hub-divider" aria-hidden="true" />
@@ -331,70 +323,6 @@ function LookSettings() {
           </button>
         ))}
       </div>
-      <VehiclePhotoSettings />
-    </div>
-  );
-}
-
-function VehiclePhotoSettings() {
-  const photos = useVehiclePhotos();
-  const [busy, setBusy] = useState<PhotoAngle | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const run = async (angle: PhotoAngle, job: () => Promise<unknown>) => {
-    setBusy(angle);
-    setError(null);
-    try {
-      await job();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t`保存失败`);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  return (
-    <div className="photo-settings needs-operate">
-      <p className="photo-settings-title">{t`车辆照片`}</p>
-      <p className="muted">{t`照片保存在当前车辆的数据目录，在车辆概览里代替蔚来的图片；有几个角度时可以左右拖动切换。`}</p>
-      <div className="photo-slots">
-        {PHOTO_ANGLES.map((angle) => {
-          const version = photos?.[angle.id] ?? null;
-          return (
-            <div key={angle.id} className={`photo-slot${version ? " has" : ""}`}>
-              <div className="photo-slot-thumb">
-                {version ? <img src={photoUrl(angle.id, version)} alt={angle.label} /> : <span>{t`未选择`}</span>}
-              </div>
-              <span className="photo-slot-label">{angle.label}</span>
-              <div className="photo-slot-actions">
-                <label className="btn ghost">
-                  {busy === angle.id ? "…" : version ? t`更换` : t`选择`}
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    hidden
-                    disabled={busy !== null}
-                    onChange={(event) => {
-                      const file = event.currentTarget.files?.[0];
-                      event.currentTarget.value = "";
-                      if (file) void run(angle.id, () => uploadVehiclePhoto(angle.id, file));
-                    }}
-                  />
-                </label>
-                {version && (
-                  <button
-                    type="button"
-                    className="btn ghost"
-                    disabled={busy !== null}
-                    onClick={() => void run(angle.id, () => deleteVehiclePhoto(angle.id))}
-                  >{t`移除`}</button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      {error && <p className="nas-error">{error}</p>}
     </div>
   );
 }

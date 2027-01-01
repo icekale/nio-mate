@@ -3317,79 +3317,9 @@ html.look-adjust .app {
   margin-right: 34px;
 }
 
-/* 设置里的照片 */
-
-.photo-settings {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--stroke);
-}
-
-.photo-settings-title {
-  margin: 0 0 4px;
-  font-weight: 600;
-}
-
-.photo-slots {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 10px;
-}
-
-.photo-slot {
-  display: grid;
-  gap: 6px;
-  padding: 8px;
-  border-radius: var(--radius-card);
-  border: 1px solid var(--stroke);
-  background: var(--surface);
-}
-
-.photo-slot-thumb {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 16 / 10;
-  border-radius: var(--radius-block);
-  background: #fff;
-  overflow: hidden;
-  color: #9ca3af;
-  font-size: var(--size-small);
-}
-
-.photo-slot-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.photo-slot-label {
-  font-size: var(--size-small);
-  font-weight: 600;
-}
-
-.photo-slot-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.photo-slot-actions .btn {
-  flex: 1;
-  padding: 4px 0;
-  font-size: var(--size-small);
-  text-align: center;
-  cursor: pointer;
-}
-
 @media (max-width: 1100px) {
   .adjust-bigs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 980px) {
-  .photo-slots {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

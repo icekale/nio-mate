@@ -655,97 +655,6 @@
         }
       }
     },
-    "/api/vehicle-photos": {
-      "get": {
-        "tags": ["sidecar"],
-        "summary": "车辆照片时间戳列表",
-        "responses": {
-          "200": {
-            "description": "五个角度的修改时间（未上传为 null）",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VehiclePhotosResponse" } } }
-          },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "500": { "$ref": "#/components/responses/InternalError" }
-        }
-      }
-    },
-    "/api/vehicle-photos/{angle}": {
-      "parameters": [
-        {
-          "name": "angle",
-          "in": "path",
-          "required": true,
-          "description": "路径先按 [a-z0-9]+ 匹配，匹配后只接受以下五个角度，其他值返回 404 unknown_angle；不匹配该正则的路径（大写 / 连字符等）落入 /api/{path} 兜底。",
-          "schema": { "type": "string", "enum": ["side", "front45", "rear45", "front", "rear"] }
-        },
-        { "name": "v", "in": "query", "required": false, "description": "前端缓存版本号，服务端忽略", "schema": { "type": "string" } },
-        { "name": "vehicle", "in": "query", "required": false, "description": "Docker 入口的绑定车辆 key；匹配当前 vehicleKey 时允许 GET 不带头 X-Vehicle", "schema": { "type": "string" } }
-      ],
-      "get": {
-        "tags": ["sidecar"],
-        "summary": "读取车辆照片字节",
-        "responses": {
-          "200": {
-            "description": "图片字节（Cache-Control: no-store）",
-            "content": {
-              "image/png": { "schema": { "type": "string", "format": "binary" } },
-              "image/jpeg": { "schema": { "type": "string", "format": "binary" } },
-              "image/webp": { "schema": { "type": "string", "format": "binary" } }
-            }
-          },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": {
-            "description": "not_found 或 unknown_angle",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
-          },
-          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
-          "500": { "$ref": "#/components/responses/InternalError" }
-        }
-      },
-      "put": {
-        "tags": ["sidecar"],
-        "summary": "上传 / 替换车辆照片（≤12,582,912 字节）",
-        "description": "按魔数识别 PNG / JPG / WebP；Content-Length 或实际读取超过 12 MB 返回 413。",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/octet-stream": { "schema": { "type": "string", "format": "binary" } }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "更新后的照片时间戳列表",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VehiclePhotosResponse" } } }
-          },
-          "400": { "$ref": "#/components/responses/BadRequest" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": {
-            "description": "unknown_angle",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
-          },
-          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
-          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
-          "500": { "$ref": "#/components/responses/InternalError" }
-        }
-      },
-      "delete": {
-        "tags": ["sidecar"],
-        "summary": "删除车辆照片（不存在也返回成功）",
-        "responses": {
-          "200": {
-            "description": "更新后的照片时间戳列表",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VehiclePhotosResponse" } } }
-          },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": {
-            "description": "unknown_angle",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
-          },
-          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
-          "500": { "$ref": "#/components/responses/InternalError" }
-        }
-      }
-    },
     "/api/auth-slots": {
       "get": {
         "tags": ["sidecar"],
@@ -1092,7 +1001,7 @@
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
       },
       "PayloadTooLarge": {
-        "description": "请求体过大：{ ok: false, error: \"请求体过大\" }（照片为 \"图片超过 12 MB\"）。",
+        "description": "请求体过大：{ ok: false, error: \"请求体过大\" }。",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
       },
       "InternalError": {
@@ -2105,25 +2014,6 @@
         "type": "object",
         "properties": {
           "id": { "type": "string" }
-        }
-      },
-      "VehiclePhotos": {
-        "type": "object",
-        "required": ["side", "front45", "rear45", "front", "rear"],
-        "properties": {
-          "side": { "type": ["integer", "null"] },
-          "front45": { "type": ["integer", "null"] },
-          "rear45": { "type": ["integer", "null"] },
-          "front": { "type": ["integer", "null"] },
-          "rear": { "type": ["integer", "null"] }
-        }
-      },
-      "VehiclePhotosResponse": {
-        "type": "object",
-        "required": ["ok", "photos"],
-        "properties": {
-          "ok": { "const": true },
-          "photos": { "$ref": "#/components/schemas/VehiclePhotos" }
         }
       },
       "AuthSlot": {
