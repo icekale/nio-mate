@@ -59,7 +59,7 @@ if (moved) location.replace(moved);
 .plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .plot path { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .plot .grid { stroke: var(--line); stroke-width: 1; }
-.plot span { position: absolute; left: 0; color: var(--muted); font-size: 12px; line-height: 1; transform: translateY(-130%); pointer-events: none; }
+.plot span { position: absolute; left: 0; color: var(--muted); font-size: 13px; line-height: 1; transform: translateY(-130%); pointer-events: none; }
 .plot .now { position: absolute; top: 0; bottom: -10px; width: 2px; margin-left: -1px; background: var(--ink); }
 .ride input { display: block; width: 100%; height: 28px; margin: 0; accent-color: var(--accent); cursor: ew-resize; }
 .ride input:focus-visible { outline: 3px solid var(--accent); outline-offset: 0; border-radius: 6px; }
@@ -67,7 +67,7 @@ if (moved) location.replace(moved);
 
 /* 花费：一张账单 */
 .money { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px 72px; align-items: start; }
-.sum { margin-top: 24px; font-size: clamp(2.6rem, 5.4vw, 4rem); font-weight: 600; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.sum { margin-top: 24px; font-size: clamp(2.6rem, 5.4vw, 4rem); font-weight: 600; line-height: 1.1; letter-spacing: -.02em; }
 .share { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; }
 .bill { width: 100%; margin-top: 14px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .bill :is(th, td) { padding-block: 14px; border-top: 1px solid var(--line); text-align: left; vertical-align: baseline; font-weight: 400; }
