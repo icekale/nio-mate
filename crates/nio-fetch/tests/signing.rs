@@ -489,3 +489,34 @@ fn discover_vehicles_parses_list_and_deduplicates() {
         .unwrap_err();
     assert_eq!(err.kind, NioErrorKind::Sign);
 }
+
+/// The fields of a form are signed but stay in the body. Firefly refuses a signature without them
+/// (`sign_failed`); with them it accepted a real check-in on 2027-01-01.
+#[test]
+fn signed_firefly_covers_the_form_but_keeps_it_out_of_the_address() {
+    let form = Some("event=checkin&empty=");
+    let sign = |method: &str, form: Option<&str>| {
+        let now = 1_700_000_000_000;
+        signed_firefly(
+            method,
+            FIREFLY_CHECKIN_URL,
+            form,
+            "token-fy",
+            "device-fy",
+            now,
+        )
+        .unwrap()
+    };
+    let url = sign("POST", form);
+    let value = |name: &str| url.query_pairs().find(|(k, _)| k == name);
+    assert!(
+        value("event").is_none() && value("empty").is_none(),
+        "{url}"
+    );
+    assert_eq!(
+        value("sign").unwrap().1,
+        "2eee7d467270f265570afe54b2b05b4e86dfdd1aa85aa45f5892a456f5bd7029"
+    );
+    assert_ne!(sign("POST", None), url);
+    assert_ne!(sign("GET", form), url);
+}
