@@ -1494,6 +1494,32 @@ async fn onvo_orders_come_from_its_own_list_and_none_are_left_out() {
 }
 
 #[tokio::test]
+async fn firefly_orders_are_asked_for_the_way_its_app_does() {
+    let root = temp_root("firefly");
+    let mut login = session_login(None);
+    login.brand = nio_auth::Brand::Firefly;
+    let job = session_job(&root, login, 1_767_225_600_000);
+    let order = json!({"orderNo": "F1", "orderType": "pe_shaman_change", "createTime": 1_767_000_000,
+        "orderStatusName": "已完成", "resourceAddress": "示例路 蔚来换电站", "vehicleId": "vehicle-1"});
+    let body = json!({"resultCode": "0000", "resultData": {"data": [order], "hasMore": false}});
+    let nio = MockTransport::new(vec![http_body(200, body.to_string())]);
+    let outcome = run_change_job_with(&job, &nio).await.unwrap();
+    assert_eq!(outcome.total, 1);
+    let asked = nio.requests.into_inner().unwrap();
+    assert_eq!(asked.len(), 1);
+    let path = "/firefly/moat/2001399/n/a/oip/serviceOrder/getTabOrder";
+    assert_eq!(asked[0].url.path(), path);
+    assert_eq!(asked[0].headers["x-request-brand"], "fy");
+    let question: Value = serde_json::from_str(asked[0].body.as_deref().unwrap()).unwrap();
+    let expected = json!({"appVersion": "1.0.2", "offset": 0, "limit": 10, "orderTypes": []});
+    assert_eq!(question, expected);
+    let store = Store::open_data_dir(&job.db_dir).unwrap();
+    let archive = store.swap_archive("profile-1", "vehicle-1").unwrap();
+    assert_eq!(archive.swaps.len(), 1);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[tokio::test]
 async fn an_onvo_order_that_names_no_car_is_left_out() {
     let root = temp_root("onvo-nameless");
     let job = onvo_job(&root);

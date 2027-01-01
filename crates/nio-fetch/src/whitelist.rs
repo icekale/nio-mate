@@ -64,8 +64,9 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/onvo/moat/2001251/n/a/app/interact/mystery_box/receive"
         | "/onvo/moat/2001251/n/a/gameplay/v1/moc/daily_onvo/mystery_box/expose"
         | "/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder"
-        // The same list for ONVO. Next to it are addresses that remove orders.
+        // The same list for ONVO and Firefly. Next to it are addresses that remove orders.
         | "/moat/1100023/n/a/oip/serviceOrder/getTabOrder"
+        | "/firefly/moat/2001399/n/a/oip/serviceOrder/getTabOrder"
         // Both only read. The same service also pays bills and signs up for automatic payment.
         | "/moat/2000158/v1/app/bill/list"
         | "/moat/2000158/v1/app/bill/detail"
@@ -111,10 +112,7 @@ fn is_vehicle_route(url: &Url) -> bool {
                         | "/app/api/pe/v2/power/swap/battery-list"
                 )
         }
-        "https://app-alps.nio.com" => {
-            let path = url.path();
-            is_swap_order(path) || path == "/app/api/pe/v2/power/swap/battery-list"
-        }
+        "https://app-alps.nio.com" | "https://app.firefly.com.cn" => is_swap_order(url.path()),
         "https://icar.onvo.cn" | "https://icar.firefly.com.cn" => {
             let path = url.path();
             let car = |part: &str| {
@@ -130,12 +128,10 @@ fn is_vehicle_route(url: &Url) -> bool {
                 .and_then(|rest| rest.strip_suffix("/status"))
             {
                 car(car_id)
-            } else if origin == "https://icar.onvo.cn" {
+            } else {
                 path.strip_prefix("/api/1/vehicle/")
                     .and_then(|rest| rest.strip_suffix("/alarm_for_app"))
                     .is_some_and(car)
-            } else {
-                false
             }
         }
         "https://icar.nio.com" => {
@@ -180,10 +176,11 @@ fn is_trip_route(path: &str) -> bool {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
     };
-    // NIO's own trip page, and ONVO's, which the gateway proxies to `icar.onvo.cn`.
+    // The trip pages of NIO, ONVO and Firefly; the gateway passes each on to the brand's `icar` host.
     let rest = path
         .strip_prefix("/moat/1100461/api/1/vehicle/")
-        .or_else(|| path.strip_prefix("/onvo/moat/2000563/api/1/vehicle/"));
+        .or_else(|| path.strip_prefix("/onvo/moat/2000563/api/1/vehicle/"))
+        .or_else(|| path.strip_prefix("/moat/2001390/api/1/vehicle/"));
     let Some(rest) = rest else {
         return false;
     };
@@ -194,8 +191,8 @@ fn is_trip_route(path: &str) -> bool {
     }
 }
 
-/// One workshop order and its fees, as the web pages of NIO and ONVO read them. Reading only: the same
-/// service also changes, cancels and pays orders.
+/// One workshop order and its fees, as the web pages of the three brands read them. Reading only: the
+/// same service also changes, cancels and pays orders.
 fn is_repair_route(path: &str) -> bool {
     let number = |part: &str| {
         part.bytes()
@@ -204,7 +201,8 @@ fn is_repair_route(path: &str) -> bool {
     };
     let rest = path
         .strip_prefix("/moat/101684/v1/")
-        .or_else(|| path.strip_prefix("/moat/1100420/v1/"));
+        .or_else(|| path.strip_prefix("/moat/1100420/v1/"))
+        .or_else(|| path.strip_prefix("/moat/2000135/v1/"));
     let Some(rest) = rest else {
         return false;
     };
@@ -274,49 +272,62 @@ mod tests {
     }
 
     #[test]
-    fn onvo_trips_can_be_read_but_not_changed() {
-        let route = |path: &str, method: &str| {
-            let url = format!("{GATEWAY_ORIGIN}/onvo/moat/2000563/api/1/vehicle/{path}");
-            allowed_route(&Url::parse(&url).unwrap(), method)
-        };
-        for path in [
-            "car-1/month_detail?month=2026-11",
-            "car-1/journey_merge/month_journeys?month=2026-11",
-            "car-1/journey_merge/trip-1",
-        ] {
-            assert_eq!(route(path, "GET"), Some(RouteKind::Gateway), "{path}");
-            assert_eq!(route(path, "POST"), None, "{path}");
-        }
-        for path in [
-            "journey_merge/delete",
-            "car-1/journey_merge/trip-1/delete",
-            "car-1/command/lock_doors",
-        ] {
-            assert_eq!(route(path, "GET"), None, "{path}");
-        }
-        for path in [
-            "car-1/journey_merge/delete",
-            "car-1/journey_merge/merge",
-            "car-1/journey_merge/split",
-            "car-1/journeys/set_switch",
-        ] {
-            assert_eq!(route(path, "POST"), None, "{path}");
+    fn onvo_and_firefly_trips_can_be_read_but_not_changed() {
+        for gateway in ["/onvo/moat/2000563", "/moat/2001390"] {
+            let route = |path: &str, method: &str| {
+                let url = format!("{GATEWAY_ORIGIN}{gateway}/api/1/vehicle/{path}");
+                allowed_route(&Url::parse(&url).unwrap(), method)
+            };
+            for path in [
+                "car-1/month_detail?month=2026-11",
+                "car-1/journey_merge/month_journeys?month=2026-11",
+                "car-1/journey_merge/trip-1",
+            ] {
+                assert_eq!(route(path, "GET"), Some(RouteKind::Gateway), "{path}");
+                assert_eq!(route(path, "POST"), None, "{path}");
+            }
+            for path in [
+                "journey_merge/delete",
+                "car-1/journey_merge/trip-1/delete",
+                "car-1/command/lock_doors",
+            ] {
+                assert_eq!(route(path, "GET"), None, "{path}");
+            }
+            for path in [
+                "car-1/journey_merge/delete",
+                "car-1/journey_merge/merge",
+                "car-1/journey_merge/split",
+                "car-1/journeys/set_switch",
+            ] {
+                assert_eq!(route(path, "POST"), None, "{path}");
+            }
         }
     }
 
     #[test]
     fn warnings_and_station_batteries_can_only_be_read() {
-        let warnings = crate::vehicle_warnings_url("car-1").unwrap();
-        let batteries =
-            crate::station_batteries_url(nio_auth::Brand::Nio, "PS-NIO-1", "car-1").unwrap();
-        let onvo =
-            crate::station_batteries_url(nio_auth::Brand::Onvo, "PS-NIO-1", "car-1").unwrap();
-        for url in [&warnings, &batteries, &onvo] {
-            assert_eq!(allowed_route(url, "GET"), Some(RouteKind::Vehicle), "{url}");
-            assert_eq!(allowed_route(url, "POST"), None, "{url}");
+        use nio_auth::Brand::{Firefly, Nio, Onvo};
+        let warnings = |brand| crate::vehicle_warnings_url(brand, "car-1").unwrap();
+        let batteries = crate::station_batteries_url("PS-NIO-1", "car-1").unwrap();
+        for url in [
+            warnings(Nio),
+            warnings(Onvo),
+            warnings(Firefly),
+            batteries.clone(),
+        ] {
+            assert_eq!(
+                allowed_route(&url, "GET"),
+                Some(RouteKind::Vehicle),
+                "{url}"
+            );
+            assert_eq!(allowed_route(&url, "POST"), None, "{url}");
         }
-        let other = Url::parse("https://app-alps.nio.com/app/api/pe/v2/power/swap/other").unwrap();
-        assert_eq!(allowed_route(&other, "GET"), None);
+        // The gateways of the other brands answer 404 for the batteries.
+        for host in ["app-alps.nio.com", "app.firefly.com.cn"] {
+            let mut url = batteries.clone();
+            url.set_host(Some(host)).unwrap();
+            assert_eq!(allowed_route(&url, "GET"), None, "{host}");
+        }
         for path in ["car-1/command/lock_doors", "a/b/alarm_for_app"] {
             let url = Url::parse(&format!("https://icar.nio.com/api/1/vehicle/{path}")).unwrap();
             assert_eq!(allowed_route(&url, "GET"), None, "{path}");
@@ -385,12 +396,6 @@ mod tests {
                 assert_eq!(route(path, "POST"), None, "{host}{path}");
             }
         }
-        // Only ONVO has the warnings read; the same path on Firefly is not a known route.
-        let onvo = Url::parse("https://icar.onvo.cn/api/1/vehicle/car-1/alarm_for_app").unwrap();
-        assert_eq!(allowed_route(&onvo, "GET"), Some(RouteKind::Vehicle));
-        let firefly =
-            Url::parse("https://icar.firefly.com.cn/api/1/vehicle/car-1/alarm_for_app").unwrap();
-        assert_eq!(allowed_route(&firefly, "GET"), None);
     }
 
     #[test]
@@ -412,13 +417,15 @@ mod tests {
         ] {
             assert_eq!(route(path), None, "{path}");
         }
-        // Of ONVO's orders only the list.
-        let orders = |path: &str| {
-            let url = format!("{GATEWAY_ORIGIN}/moat/1100023/n/a/oip/{path}");
-            allowed_route(&Url::parse(&url).unwrap(), "POST")
-        };
-        assert!(orders("serviceOrder/getTabOrder").is_some());
-        assert!(orders("aggr/remove").is_none());
+        // Of the orders of ONVO and Firefly only the list.
+        for gateway in ["/moat/1100023", "/firefly/moat/2001399"] {
+            let orders = |path: &str| {
+                let url = format!("{GATEWAY_ORIGIN}{gateway}/n/a/oip/{path}");
+                allowed_route(&Url::parse(&url).unwrap(), "POST")
+            };
+            assert!(orders("serviceOrder/getTabOrder").is_some());
+            assert!(orders("aggr/remove").is_none());
+        }
         // Of the benefits only the overview.
         let benefits = |path: &str| {
             let url = format!("{GATEWAY_ORIGIN}/moat/1100367/api/v1/otd/car/consumer/order/{path}");
@@ -430,7 +437,8 @@ mod tests {
 
     #[test]
     fn a_swap_order_can_be_read_with_the_login_but_not_changed() {
-        for brand in [nio_auth::Brand::Nio, nio_auth::Brand::Onvo] {
+        use nio_auth::Brand::{Firefly, Nio, Onvo};
+        for brand in [Nio, Onvo, Firefly] {
             let order = crate::swap_order_url(brand, "123456");
             let route = |path: &str, method: &str| {
                 let url = order.replace("/order/123456", path);
@@ -452,7 +460,7 @@ mod tests {
 
     #[test]
     fn workshop_orders_can_be_read_with_the_login_but_not_changed() {
-        for gateway in ["101684", "1100420"] {
+        for gateway in ["101684", "1100420", "2000135"] {
             let route = |path: &str, method: &str| {
                 let url = format!("{GATEWAY_ORIGIN}/moat/{gateway}/v1/{path}");
                 allowed_route(&Url::parse(&url).unwrap(), method)

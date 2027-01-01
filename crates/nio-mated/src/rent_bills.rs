@@ -236,7 +236,7 @@ mod tests {
                 NOW,
             )
             .unwrap();
-        for (brand, expected) in [("nio", 0), ("onvo", 4)] {
+        for (brand, expected) in [("nio", 0), ("onvo", 4), ("firefly", 4)] {
             let login: SavedLogin = serde_json::from_value(json!({
                 "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
                 "brand": brand,

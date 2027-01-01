@@ -245,10 +245,10 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// ONVO's gateway: a swap that a coupon paid for altogether.
-    struct Onvo;
+    /// The gateway and app id of a brand: a swap that a coupon paid for altogether.
+    struct Gateway(&'static str, &'static str);
 
-    impl Transport for Onvo {
+    impl Transport for Gateway {
         async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
             // The rent bills, see `rent_bills.rs`.
             if request.url.path().ends_with("/v1/app/bill/list") {
@@ -256,9 +256,9 @@ mod tests {
                 return Ok(HttpResponse { status: 200, body });
             }
             let asked = (request.url.host_str().unwrap(), request.url.path());
-            assert_eq!(asked, ("app-alps.nio.com", "/app/api/pe/v1/swap/order/123"));
+            assert_eq!(asked, (self.0, "/app/api/pe/v1/swap/order/123"));
             let app = request.url.query_pairs().find(|(key, _)| key == "app_id");
-            assert_eq!(app.unwrap().1, nio_fetch::ONVO_APP_ID);
+            assert_eq!(app.unwrap().1, self.1);
             let body = json!({"result_code": "success", "data": {"is_paid": true,
                 "is_used_right": false, "actual_price": "0.00", "energy": 48.6,
                 "bind_pay_type": {"title": "优惠券", "desc": "换电券"}}});
@@ -268,8 +268,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_onvo_swap_that_a_coupon_paid_for_costs_nothing() {
-        let dir = std::env::temp_dir().join(format!("onvo-payments-{}", nio_auth::random_uuid()));
+    async fn an_onvo_or_firefly_swap_that_a_coupon_paid_for_costs_nothing() {
+        let onvo = Gateway("app-alps.nio.com", nio_fetch::ONVO_APP_ID);
+        coupon_swap("onvo", onvo).await;
+        let firefly = Gateway("app.firefly.com.cn", nio_fetch::FIREFLY_APP_ID);
+        coupon_swap("firefly", firefly).await;
+    }
+
+    async fn coupon_swap(brand: &str, gateway: Gateway) {
+        let dir =
+            std::env::temp_dir().join(format!("{brand}-payments-{}", nio_auth::random_uuid()));
         let store = Store::open_data_dir(&dir).unwrap();
         let now = 1_761_000_000_000;
         let order = json!({
@@ -281,7 +289,7 @@ mod tests {
         store.sync_swap_orders_from_db("p", "a", now).unwrap();
         let login: SavedLogin = serde_json::from_value(json!({
             "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
-            "vehicleId": "a", "brand": "onvo",
+            "vehicleId": "a", "brand": brand,
         }))
         .unwrap();
         let (slow, cancel) = (
@@ -289,7 +297,7 @@ mod tests {
             AtomicBool::new(false),
         );
         // No car to ask about, so that only the swaps are read.
-        crate::nio_trips::read_trips(&Onvo, &store, login, &[], None, &slow, &cancel, now).await;
+        crate::nio_trips::read_trips(&gateway, &store, login, &[], None, &slow, &cancel, now).await;
         let swap = &store.swap_archive("p", "a").unwrap().swaps[0];
         assert_eq!((swap.cost, swap.saved), (Some(0.0), Some(88.6)));
         assert_eq!(swap.covered_by.as_deref(), Some("换电券"));

@@ -11,10 +11,11 @@ use serde_json::Value;
 use crate::fixed_costs::{day_number, BillKind, CostKind, CostPer, FixedCost};
 use crate::{Result, Store, StoreError};
 
-/// One person has the same profile with NIO and ONVO, but each brand has bills of its own.
+/// One person has the same profile with every brand, but each brand has bills of its own.
 /// ONVO's come first: for a day they were kept together with NIO's.
-const DOCUMENTS: [(&str, &str); 2] = [("onvo", ONVO), ("nio", NIO)];
+const DOCUMENTS: [(&str, &str); 3] = [("onvo", ONVO), ("firefly", FIREFLY), ("nio", NIO)];
 pub(crate) const ONVO: &str = "battery_rent_onvo";
+pub(crate) const FIREFLY: &str = "battery_rent_firefly";
 pub(crate) const NIO: &str = "battery_rent";
 /// A bill appears a few days before its period ends; without one this long after, the rent is over.
 const LATE_DAYS: i64 = 5;

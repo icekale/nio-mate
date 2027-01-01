@@ -64,7 +64,7 @@
   <h2>看车况</h2>
   <article class="item pic" id="home">
     <div><h3>车辆概览</h3><p class="path">概览 → 车辆概览</p><p>电量、续航、车锁、门窗和温度放在一页。</p>
-    <ul class="plain-list"><li>没锁车、门窗没关、电量低，会直接写出来</li><li>充电时显示预计几点充满</li><li>网页版还能看到停在哪里、上次行程和补能，以及本月用车</li><li>网页版点一下续航，在标准续航和实估续航之间切换</li><li>第一次登录后，这里显示以前的记录导入到哪一步</li></ul></div>
+    <ul class="plain-list"><li>没锁车、门窗没关、电量低，会直接写出来</li><li>充电时显示预计几点充满</li><li>网页版还能看到停在哪里、上次行程和补能，以及本月用车</li><li>网页版点一下续航，在标准续航和实估续航之间切换</li><li>手机上点顶部的车名选车，往下拉刷新车况</li><li>第一次登录后，这里显示以前的记录导入到哪一步</li></ul></div>
     <img data-shot="$-web.webp" src="img/nio-web.webp" width="1920" height="1200" loading="lazy" alt="网页版首页：电量、续航、车身安全和座舱环境">
   </article>
   <article class="item" id="details">
@@ -187,7 +187,7 @@
   </article>
   <article class="item" id="android" data-words="手机 apk 小组件 通知 tailscale">
     <div><h3>安卓应用</h3><p class="path">Docker 版的手机客户端，另外安装</p><p>看到的是服务器上的同一份记录，手机关机也不影响记录。</p>
-    <ul class="plain-list"><li>服务器的提醒会发成系统通知，桌面小组件显示电量、续航和是否锁车，约 15 分钟更新一次</li><li>自带 Tailscale，在外面也能连，不占用系统 VPN。长按应用图标，点「外网访问」来设置</li><li>怎么下载和安装，见<a href="install.html#android">安装步骤</a></li></ul></div>
+    <ul class="plain-list"><li>服务器的提醒会发成系统通知，桌面小组件显示电量、续航和是否锁车，约 15 分钟更新一次</li><li>连不上服务器时，先显示每辆车上次的车况和读取时间</li><li>自带 Tailscale，在外面也能连，不占用系统 VPN。长按应用图标，点「外网访问」来设置</li><li>怎么下载和安装，见<a href="install.html#android">安装步骤</a></li></ul></div>
   </article>
   <article class="item" id="server">
     <div><h3>Mac 显示 NAS 上的记录</h3><p class="path">设置 → 我的账号 → 连接服务器</p><p>两边都装时，让 Mac 直接显示 Docker 版的数据。</p>
@@ -199,7 +199,7 @@
   </article>
 </section>
 
-<p class="after">上面按 v2.13.0 写，截图使用演示数据。能看到哪些数据，取决于车型和账号权限。</p>
+<p class="after">上面按 v2.14.0 写，截图使用演示数据。能看到哪些数据，取决于车型和账号权限。</p>
 <p class="turn"><a href="install.html">上一页：安装</a><a href="faq.html">下一页：常见问题</a></p>
 </main>
 </div>
