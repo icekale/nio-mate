@@ -2916,11 +2916,13 @@ async function renderSettingsPage(ctx) {
       }
       patch.usableKwh = usableKwh;
     }
+    const sent = entered();
     carBusy = true;
     setSaveDisabled(true);
     carSave.textContent = '保存中…';
     api('/api/car-settings', { method: 'PUT', body: JSON.stringify(patch) }).then(async () => {
       if (!ctx.alive()) return;
+      saved = sent;
       notifyParent('refresh-state');
       const reloaded = await loadSettings({ silent: true });
       if (!ctx.alive()) return;
@@ -3057,7 +3059,8 @@ function start() {
     if (event.origin !== location.origin || event.source !== window.parent || event.data !== 'sample') return;
     if (shouldDeferSampleRefresh()) return;
     clearTimeout(sampleTimer);
-    sampleTimer = setTimeout(() => refreshCurrentView(), 350);
+    // 等的这一会儿里也可能开始填写
+    sampleTimer = setTimeout(() => { if (!shouldDeferSampleRefresh()) refreshCurrentView(); }, 350);
   });
   lastRawHash = location.hash.slice(1);
   const initial = resolveRoute(lastRawHash);

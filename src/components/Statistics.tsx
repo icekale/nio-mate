@@ -4,7 +4,7 @@ import {
 } from "../lib/statistics";
 import { lookingBack } from "../../apps/web/access.js";
 import { costReview, fuelSavings } from "../lib/cost";
-import { fixedPerKm } from "../lib/fixed-costs";
+import { fixedPerKm, type FixedCosts as FixedCostList } from "../lib/fixed-costs";
 import { lastDays, shanghaiToday } from "../lib/usage";
 import { AssistedDriving } from "./AssistedDriving";
 import { ColumnChart } from "./ColumnChart";
@@ -59,6 +59,14 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
   const habits = drivingHabits(total);
   const habitRows = by === "day" ? [] : buckets.flatMap(row => { const found = drivingHabits(row); return found ? [{ label: row.label, count: found.accelerations }] : []; });
   const current = vehicles.find(vehicle => vehicle.selected);
+  /** 刚保存的固定支出和油耗；保存后没有重新读到时，下一次修改要接着它，不然会把它删掉 */
+  const [saved, setSaved] = useState<{ after: VehicleEntry[]; costs: FixedCostList } | null>(null);
+  const costs = saved?.after === vehicles ? saved.costs : current?.statistics.fixedCosts;
+  const keep = (next: FixedCostList) => {
+    const bills = costs?.costs.filter(cost => cost.bill) ?? [];
+    setSaved({ after: vehicles, costs: { ...next, costs: [...next.costs.filter(cost => !cost.bill), ...bills] } });
+    return reload();
+  };
   const places = useMemo(() => groupPlaces(stats.bills.filter(bill => inPeriod(bill.day, period))).filter(place => place.count || place.cost), [stats, period]);
   // 看老伙伴时「今天」停在它最后一天，不和现在的车合计
   const unlisted = lookingBack() ? [] : vehicles.filter(vehicle => vehicle.listed === false && !vehicle.selected);
@@ -126,9 +134,9 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
     </dl>
     <div className="stat-charts">
       <CostReview review={review} fixed={fixed} entered={!!stats.fixedCosts?.costs.length} cars={shown.length} />
-      {current?.statistics.fixedCosts && <FixedCosts key={current.name} saved={current.statistics.fixedCosts} car={current.name} onSaved={reload} />}
-      {current?.statistics.fixedCosts && current.statistics.fuelPrice && <FuelSavings key={"fuel " + current.name} vehicle={current}
-        saved={current.statistics.fixedCosts} prices={current.statistics.fuelPrice} savings={savings} today={today} onSaved={reload} />}
+      {current && costs && <FixedCosts key={current.name} saved={costs} car={current.name} onSaved={keep} />}
+      {current?.statistics.fuelPrice && costs && <FuelSavings key={"fuel " + current.name} vehicle={current}
+        saved={costs} prices={current.statistics.fuelPrice} savings={savings} today={today} onSaved={keep} />}
       <ColumnChart title="补能次数" labels={labels} ticks={ticks} format={times} series={[
         { name: "换电", tone: "swap", values: buckets.map(row => row.swapCount) },
         { name: "充电", tone: "charge", values: buckets.map(recordedCharges) },

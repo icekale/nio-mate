@@ -10,7 +10,7 @@ const dayName = (day: string) => `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7
 
 /** 同样的里程开油车要多少油费。对比的车按车型、油价按省份自动取，车主可以改，每辆车分开 */
 export function FuelSavings({ vehicle, saved, prices, savings, today, onSaved }: {
-  vehicle: VehicleEntry; saved: FixedCosts; prices: FuelPrice; savings: Savings | null; today: string; onSaved: () => Promise<void>;
+  vehicle: VehicleEntry; saved: FixedCosts; prices: FuelPrice; savings: Savings | null; today: string; onSaved: (costs: FixedCosts) => Promise<void>;
 }) {
   const { fuel } = saved;
   const [liters, setLiters] = useState(String(fuel?.litersPer100Km ?? ""));
@@ -33,14 +33,15 @@ export function FuelSavings({ vehicle, saved, prices, savings, today, onSaved }:
     if (![next.litersPer100Km, next.pricePerLiter].every(value => value === null || value > 0 && value <= 50)) return setError("油耗和油价要在 0 到 50 之间");
     setBusy(true);
     setError("");
+    const costs = { ...saved, fuel: Object.values(next).some(value => value !== null) ? next : null };
     try {
       const res = await localFetch("/api/fixed-costs", {
         method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...saved, fuel: Object.values(next).some(value => value !== null) ? next : null }),
+        body: JSON.stringify(costs),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(body.error || `保存失败 (${res.status})`);
-      await onSaved();
+      await onSaved(costs);
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存失败");
     } finally { setBusy(false); }

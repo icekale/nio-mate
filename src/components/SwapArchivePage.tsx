@@ -103,6 +103,7 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
   const { swaps, stations, chargePrice } = data;
   const perk = data.perk && <SwapPerk perk={data.perk} swaps={swaps} />;
   if (!swaps.length) return <div className="statistics swap-archive">
+    {error && <LoadNote error={error} kept />}
     <p className="empty-state">{lookingBack() ? "没有它的换电记录。" : "这辆车还没有换电记录。刷新订单后，已完成的换电会显示在这里。"}</p>{perk}</div>;
 
   const located = stations.filter(isLocated);
