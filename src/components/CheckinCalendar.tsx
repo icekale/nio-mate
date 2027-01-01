@@ -23,7 +23,7 @@ export function CheckinCalendar({ history }: { history: CheckinHistoryEntry[] })
         <button type="button" className="step-btn prev" aria-label={t`上个月`} disabled={month <= firstMonth}
           onClick={() => setMonth(shiftMonth(month, -1))} />
         <div aria-live="polite">
-          <h4>{t`${month.slice(0, 4)} 年 ${Number(month.slice(5))} 月`}</h4>
+          <h3>{t`${month.slice(0, 4)} 年 ${Number(month.slice(5))} 月`}</h3>
           <p className="muted">{t`已签到 ${count("done")} 天${missed ? t` · 漏签 ${missed} 天` : ""}`}</p>
         </div>
         <button type="button" className="step-btn" aria-label={t`下个月`} disabled={month >= thisMonth}

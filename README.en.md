@@ -318,6 +318,10 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ### Unreleased
 
+- **The three pages under Rewards are rearranged**:
+  - "Automatic tasks" starts with the rewards you can collect. Those of the task centre were not counted before and are now included. The four separate task lists are one list with progress and deadlines. The sync status of the car, orders and so on is a few lines at the end.
+  - "Points check-in" has "Check in" at the top. The 12 switches are grouped into check-in, rewards and tasks, and mystery boxes and events, and "Saved" appears below the one you changed. If no links are entered for group chat boxes, the page says that nothing is collected. The fields for links and event ids appear once their switch is on.
+  - "Stock alerts" starts with whether swap and driving service vouchers are in stock and when that was last checked, and you can check right away. The sign-in is folded away once it is entered, and a failed save is shown in red.
 - **Switching cars on a phone works like the NIO app**: the top shows the name of the current car. Tap it to open "Choose a car" from the bottom, with a card for each car showing its picture and battery level, and tap a card to switch. This works on every page, and you stay on the page you were on. On a computer the cars are still listed at the top.
 - **Open the user guide from the app**: the footer of the web version and Settings in the Mac app now have "User guide", which opens the [feature guide](https://niomate.net/en/guide.html) on the website. "See how to set one up" on the connection page of the Android app now opens the [installation guide](https://niomate.net/en/install.html#nas) on the website instead of GitHub.
 - **Choose the brand first when signing in on a Mac**: the sign-in page no longer starts with NIO selected. Choose NIO, ONVO or Firefly, then enter your phone number. The same number can be used with all three brands, so ONVO and Firefly owners who missed the choice ended up in a NIO account. The car on the page follows the brand, and the separate sign-in window is now just titled "Sign in".
