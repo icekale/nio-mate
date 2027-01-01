@@ -274,6 +274,11 @@ footer .legal { grid-column: 1 / -1; padding: 20px min(18%, 220px) 0 0; border-t
 }
 @media (hover: none) { .filter kbd { display: none; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+/* 萤火虫配色：标志上的圆点像萤火虫一样慢慢地一明一暗 */
+@media (prefers-reduced-motion: no-preference) {
+  [data-skin="firefly"] .top .brand circle { stroke: #ebff68; stroke-opacity: 0; animation: firefly-dot 4.4s ease-in-out infinite; }
+  @keyframes firefly-dot { 0%, 50%, 100% { stroke-width: 0; stroke-opacity: 0; } 22% { stroke-width: 9; stroke-opacity: .38; } }
+}
 /* 换页和换配色时淡入，不移动 */
 @media (prefers-reduced-motion: no-preference) {
   @view-transition { navigation: auto; }
