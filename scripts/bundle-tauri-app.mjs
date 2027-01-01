@@ -1,10 +1,19 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { addWidget } from "./mac-widget.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const appName = "NIO Mate";
+// macOS knows widgets by this. Another one lets a test build be next to the installed app. It then
+// keeps its data in the folder of that name, also when a click on its widget starts it.
+const ownId = "local.niomate.app";
+const appId = process.env.NIO_APP_ID || ownId;
+const ownData = appId === ownId ? "" : `
+  <key>LSEnvironment</key>
+  <dict><key>NIO_DESKTOP_DATA_DIR</key><string>${path.join(os.homedir(), "Library", "Application Support", appId)}</string></dict>`;
 const outDir = path.join(root, "release");
 const appDir = path.join(outDir, `${appName}.app`);
 const contents = path.join(appDir, "Contents");
@@ -38,7 +47,7 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <dict>
   <key>CFBundleName</key><string>${appName}</string>
   <key>CFBundleDisplayName</key><string>${appName}</string>
-  <key>CFBundleIdentifier</key><string>local.niomate.app</string>
+  <key>CFBundleIdentifier</key><string>${appId}</string>
   <key>CFBundleVersion</key><string>${version}</string>
   <key>CFBundleShortVersionString</key><string>${version}</string>
   <key>CFBundleExecutable</key><string>${appName}</string>
@@ -49,19 +58,22 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>用来查找和连接家里的 NIO Mate 服务器。</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>CFBundleURLTypes</key>
+  <array><dict>
+    <key>CFBundleURLName</key><string>${appId}</string>
+    <key>CFBundleURLSchemes</key><array><string>nio-mate</string></array>
+  </dict></array>${ownData}
 </dict>
 </plist>
 `;
 fs.writeFileSync(path.join(contents, "Info.plist"), plist, "utf8");
 fs.writeFileSync(path.join(resources, "PkgInfo"), "APPL????", "utf8");
 
-// Ad-hoc sign the local build (no Developer ID / notarization available in this environment).
-try {
-  execFileSync("codesign", ["--force", "--deep", "--sign", "-", "--identifier", "local.niomate.app", appDir], { stdio: "inherit" });
-  execFileSync("codesign", ["--verify", "--deep", "--strict", appDir], { stdio: "inherit" });
-  console.log("codesign ad-hoc verify: OK");
-} catch (err) {
-  console.warn("codesign 未完成（本地 ad-hoc 可选）:", err instanceof Error ? err.message : err);
-}
+addWidget({ contents, mainBin, id: appId, name: appName, version });
+
+// Ad-hoc signed: there is no Developer ID. The widget is signed already.
+execFileSync("codesign", ["--force", "--sign", "-", "--identifier", appId, appDir], { stdio: "inherit" });
+execFileSync("codesign", ["--verify", "--deep", "--strict", appDir], { stdio: "inherit" });
+console.log("codesign ad-hoc verify: OK");
 
 console.log("Bundled:", appDir);

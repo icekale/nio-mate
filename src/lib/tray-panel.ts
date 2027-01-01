@@ -154,6 +154,35 @@ export function trayCars(board: TrayDashboard | null): TrayCar[] {
   }));
 }
 
+export const km = (value: number | null) => value == null ? "— km" : `${Math.round(value)} km`;
+
+/** 一辆车最下面的一行：有事说事，平时说实际续航 */
+export const tileLine = (view: TrayCarView) => view.line || (view.actual == null ? view.state : `实际 ${km(view.actual)}`);
+
+/** 系统小组件显示的内容，由 apps/mac-widget/Widget.swift 读取；改字段时两边一起改 */
+export interface SystemWidgetBoard {
+  current: string | null;
+  /** 没有车时显示的原因 */
+  note: string | null;
+  cars: {
+    id: string; label: string; soc: number | null; range: string; locked: boolean | null; low: boolean; line: string; tone: TrayCarView["tone"];
+    /** 不再读取的车没有：它的读数本来就是旧的 */
+    at: number | null;
+    /** 实车图，和它读不到时用的车型示意图 */
+    pictures: string[];
+  }[];
+}
+
+/** 没有登录时 board 为空 */
+export function systemWidgetBoard(board: TrayDashboard | null, modelPicture: (car: TrayDashboardCar) => string | undefined): SystemWidgetBoard {
+  const cars = trayCars(board).map(({ car, label, view, at }) => ({
+    id: car.id, label, soc: view.soc == null ? null : Math.round(view.soc), range: km(view.range),
+    locked: view.locked, low: view.low, line: tileLine(view), tone: view.tone, at: car.paused ? null : at,
+    pictures: [car.image, modelPicture(car)].filter(address => address != null),
+  }));
+  return { current: board?.account.vehicleId ?? null, note: cars.length ? null : board ? "还没有车辆" : "需要登录", cars };
+}
+
 /** 桌面小组件的选择：跟随当前车辆、全部车辆，或固定某辆车的编号 */
 export function widgetCars(cars: TrayCar[], shown: string, current: string | null): TrayCar[] {
   if (shown === "all") return cars;

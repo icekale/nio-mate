@@ -15,6 +15,7 @@ mod notifications;
 mod single_instance;
 mod state;
 mod supervisor;
+mod system_widget;
 mod tray;
 mod util;
 mod widget;
@@ -439,6 +440,7 @@ fn main() {
             let show_handle = handle.clone();
             single_instance::listen(listener, move || show_main_window(&show_handle));
             widget::setup(&handle);
+            commands::open_clicked_car(&handle);
             spawn_watchers(handle.clone(), state.clone(), data_dir.clone());
             match fingerprints {
                 Ok(listener) => fingerprint::listen(handle.clone(), listener),
@@ -470,6 +472,11 @@ fn main() {
             }
         }
         RunEvent::Reopen { .. } => show_main_window(app_handle),
+        RunEvent::Opened { urls } => {
+            if let Some(id) = urls.iter().find_map(system_widget::clicked_car) {
+                commands::open_car(app_handle, id);
+            }
+        }
         _ => {}
     });
 }

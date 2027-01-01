@@ -5,7 +5,7 @@ import type { NioCar } from "../lib/nio-account";
 /** 网页版不用 Vite 打包，图片在 /cars/ 下，不认识的车型会加载失败 */
 const pictures = import.meta.env ? import.meta.glob<string>("../../apps/web/cars/*.webp", { eager: true, query: "?url", import: "default" }) : null;
 
-function modelPicture(car?: Partial<NioCar>, small = false): string | undefined {
+export function modelPicture(car?: Partial<NioCar>, small = false): string | undefined {
   const code = modelCode(car);
   const name = code + (small ? "-small" : "") + ".webp";
   return pictures ? pictures["../../apps/web/cars/" + name] : code && "/cars/" + name;

@@ -207,6 +207,23 @@ pub async fn get_json(state: &AppState, path: &str) -> Result<Value, String> {
     Ok(value)
 }
 
+/// A picture from the local service.
+pub async fn get_bytes(state: &AppState, path: &str) -> Result<Vec<u8>, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let response = client
+        .get(format!("{}{}", origin(state), path))
+        .header("X-Desktop", "1")
+        .send()
+        .await
+        .and_then(|response| response.error_for_status())
+        .map_err(|e| e.to_string())?;
+    let body = response.bytes().await.map_err(|e| e.to_string())?;
+    Ok(body.to_vec())
+}
+
 pub async fn post_json(
     state: &AppState,
     path: &str,
