@@ -49,6 +49,11 @@ impl Pages {
             let sql = "INSERT INTO energy_sessions (id, profile, vehicle_id, kind, source, start_at,
                     cost, created_at, updated_at) VALUES (?1, 'me', ?1, 'swap', 'swap_order', ?2, 80, 0, 0)";
             store.connection().execute(sql, (car, at)).unwrap();
+            // Its last sample says that camping mode is on.
+            let sql =
+                "INSERT INTO positions (profile, vehicle_id, sampled_at, lat, lng, vehicle_state,
+                    details) VALUES ('me', ?1, ?2, 31.2, 121.5, 2, '{\"camping\": 1}')";
+            store.connection().execute(sql, (car, at)).unwrap();
         }
         let es8 = ListedCar {
             id: "es8".into(),
@@ -131,6 +136,15 @@ async fn a_sold_car_keeps_its_records_and_can_only_be_looked_at() {
         (status, &body["drives"][0]["id"]),
         (StatusCode::OK, &json!("es8"))
     );
+
+    // Camping goes on in the car of today, not in one that was sold.
+    for (car, over) in [("es8", true), ("es9", false)] {
+        let (_, body) = pages
+            .ask(&me, "GET", "/api/camping", car, Value::Null)
+            .await;
+        assert_eq!(body["records"].as_array().unwrap().len(), 1, "{car}");
+        assert_eq!(body["records"][0]["endAt"].is_i64(), over, "{car}");
+    }
 
     // Nothing is read for it or changed, not even by the administrator.
     for (method, path) in [

@@ -147,6 +147,17 @@ fn sample_details(payload: &Value) -> Value {
             ("minutesLeft", "soc_status", "estimate_charge_time"),
         ]);
     }
+    let on = |key| reading_number(read("soc_status", key)).is_some_and(|value| value > 0.0);
+    if on("v2l_status") || on("v2l_dischrg_pwr") {
+        fields.extend([
+            ("v2l", "soc_status", "v2l_status"),
+            ("v2lPower", "soc_status", "v2l_dischrg_pwr"),
+            ("v2lVoltage", "soc_status", "v2l_dischrg_voltage"),
+            ("v2lCurrent", "soc_status", "v2l_dischrg_current"),
+            // What the car itself counts, to compare with the sum of the power.
+            ("v2lKwh", "soc_status", "v2l_dischrg_cns"),
+        ]);
+    }
     fields
         .into_iter()
         .filter_map(|(name, block, key)| Some((name.to_string(), read(block, key)?.clone())))

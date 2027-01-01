@@ -731,6 +731,8 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .journey-days { gap: 14px; margin-top: 16px; }
 .journey-days > li { padding-left: 12px; border-left: 3px solid; }
 .journey-days h3 { margin: 0; }
+.camping .journey-days > li { border-color: var(--accent); }
+.camping .journey-days .btn { margin-top: 10px; }
 .journey-days h3 small { font-weight: 400; color: var(--muted); }
 .journey-days time { display: inline-block; min-width: 52px; color: var(--muted); }
 .badge-grid { margin: 14px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 18px 12px; }

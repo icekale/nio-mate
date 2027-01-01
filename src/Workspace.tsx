@@ -44,6 +44,7 @@ const Trends = part(() => import("./components/TrendsPage").then(m => m.TrendsPa
 const Battery = part(() => import("./components/BatteryPage").then(m => m.BatteryPage));
 const Places = part(() => import("./components/PlacesPage").then(m => m.PlacesPage));
 const Journeys = part(() => import("./components/JourneysPage").then(m => m.JourneysPage));
+const Camping = part(() => import("./components/CampingPage").then(m => m.CampingPage));
 const Achievements = part(() => import("./components/AchievementsPage").then(m => m.AchievementsPage));
 const AppUpdate = part(() => import("./components/AppUpdatePage").then(m => m.AppUpdatePage));
 const Account = part(() => import("./components/AccountPage").then(m => m.AccountPage));
@@ -51,7 +52,7 @@ const Tasks = part(() => import("./components/TaskPanel").then(m => m.TaskPanel)
 
 /** 每个页面用到的部件，和数据同时下载 */
 const parts: Record<Section, { ready: () => Promise<void> }[]> = {
-  companion: [CompanionView], dispatch: [DispatchView], details: [Hero, Details, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys],
+  companion: [CompanionView], dispatch: [DispatchView], details: [Hero, Details, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys], camping: [Camping],
   orders: [Orders, Maintenance], stations: [Stations], swaps: [Swaps], battery: [Battery], stats: [Statistics], trends: [Trends],
   achievements: [Achievements], checkin: [Settings], tasks: [Tasks], stock: [Settings], sync: [Settings], account: [Account],
   app: [AppUpdate],
@@ -270,6 +271,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     {section === "timeline" && data?.timeline && <RecordTimeline {...data.timeline} />}
     {section === "stats" && data?.stats && <Statistics vehicles={data.stats} began={data.began} reload={load} />}
     {section === "journeys" && data && <Journeys stamp={data} />}
+    {section === "camping" && data && <Camping stamp={data} />}
     {section === "achievements" && data && <Achievements stamp={data} />}
     {section === "places" && data && <Places stamp={data} />}
     {section === "stations" && data && <Stations brand={brand} stamp={data} />}
