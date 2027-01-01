@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, UdpSocket};
 
 pub const PORT: u16 = 17861;
 pub const AUTH_FAILURE_LIMIT: u32 = 10;
@@ -85,6 +85,80 @@ pub fn home_address(ip: IpAddr) -> bool {
             ip.is_loopback() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80
         }
     }
+}
+
+/// Whether a proxy handed this request on; then the address that connected says nothing.
+pub fn proxied(has_header: impl Fn(&str) -> bool) -> bool {
+    [
+        "forwarded",
+        "x-forwarded-for",
+        "x-real-ip",
+        "cf-connecting-ip",
+    ]
+    .iter()
+    .any(|name| has_header(name))
+}
+
+/// Whether a connection can come from the computer this runs on. Anyone can send `Host: localhost`,
+/// so that alone does not tell. In a container such a connection comes from the gateway of its
+/// network, or from its own address.
+pub fn from_this_machine(address: IpAddr) -> bool {
+    let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
+    let address = address.to_canonical();
+    let gateway = || {
+        let (routes, v6) = (read("/proc/net/route"), read("/proc/net/ipv6_route"));
+        gateway_behind(address, &routes, &v6).is_some_and(|interface| {
+            let about = |file: &str| read(&format!("/sys/class/net/{interface}/{file}"));
+            is_linked(&about("ifindex"), &about("iflink"))
+        })
+    };
+    address.is_loopback()
+        || is_own(address)
+        || gateway()
+        || hides_addresses(&read("/proc/sys/kernel/osrelease"))
+}
+
+/// What is sent to an address of this machine also leaves from it. Nothing is sent here.
+fn is_own(address: IpAddr) -> bool {
+    let any: IpAddr = match address {
+        IpAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
+        IpAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
+    };
+    let from = UdpSocket::bind((any, 0)).and_then(|socket| {
+        socket.connect((address, 9))?;
+        socket.local_addr()
+    });
+    from.is_ok_and(|from| from.ip() == address)
+}
+
+/// The network interface with this gateway, from the two lists of routes of Linux.
+pub fn gateway_behind(address: IpAddr, routes: &str, routes_v6: &str) -> Option<String> {
+    let field = |line: &str, n: usize| line.split_whitespace().nth(n).map(str::to_string);
+    match address {
+        _ if address.is_unspecified() => None,
+        // In the order of the processor.
+        IpAddr::V4(address) => routes.lines().find_map(|line| {
+            let gateway = u32::from_str_radix(&field(line, 2)?, 16).ok()?;
+            (gateway.to_ne_bytes() == address.octets()).then(|| field(line, 0))?
+        }),
+        IpAddr::V6(address) => routes_v6.lines().find_map(|line| {
+            let gateway = format!("{:032x}", u128::from(address));
+            (field(line, 4)? == gateway).then(|| field(line, 9))?
+        }),
+    }
+}
+
+/// Whether this network interface is one end of a link to somewhere else, as in a container. With
+/// the network of the computer itself the gateway is the router at home.
+pub fn is_linked(index: &str, link: &str) -> bool {
+    !index.trim().is_empty() && index.trim() != link.trim()
+}
+
+/// Docker Desktop gives every connection an address of its own, whoever it is from, and not always
+/// the same one. Nothing can be told apart there.
+pub fn hides_addresses(kernel: &str) -> bool {
+    let kernel = kernel.to_lowercase();
+    kernel.contains("linuxkit") || kernel.contains("microsoft")
 }
 
 /// Whether this `Host` is how somebody at home names the server: such an address, or a name that
@@ -295,7 +369,7 @@ pub fn no_account_page(recorded: bool) -> String {
     let (why, how) = match recorded {
         true => (
             "里面已经有记录，所以不能从其他设备创建，以免被别人占用。",
-            "在部署的机器上打开 http://localhost:17861，那里照常能用，也可以创建账户",
+            "在部署的机器上打开 http://localhost:17861，那里照常能用，也可以创建账户。已经这样打开了，还是看到这一页，就用第二种",
         ),
         false => (
             "从这个地址不能创建，以免被别人占用。",

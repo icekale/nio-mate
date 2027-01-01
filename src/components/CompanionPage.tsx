@@ -7,7 +7,7 @@ import { chargeText, periodTotal, type VehicleStatistics } from "../lib/statisti
 import { downloadBackup } from "../lib/storage-files";
 import { shanghaiToday } from "../lib/usage";
 import { CarPicture } from "./CarPicture";
-import { useLoaded } from "./SimpleCharts";
+import { LoadNote, useLoaded } from "./SimpleCharts";
 
 const DAY = 86_400_000;
 const number = (value: number) => value.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
@@ -26,8 +26,7 @@ export function CompanionPage({ stamp }: { stamp: unknown }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [exported, setExported] = useState(false);
-  if (error) return <p className="problem" role="alert">{error}</p>;
-  if (!data) return <p className="muted" role="status">正在读取…</p>;
+  if (!data) return <LoadNote error={error} />;
   const { car, total } = data;
   if (!car) return <p className="empty-state">这辆车不在老伙伴里了。</p>;
 
@@ -61,7 +60,7 @@ export function CompanionPage({ stamp }: { stamp: unknown }) {
     ["换电", total.swapCount > 0 && `${number(total.swapCount)} 次`], ["充电", chargeText(total)],
   ].filter((row): row is [string, string] => !!row[1]);
 
-  return <div className="statistics"><section className="stat-chart companion">
+  return <div className="statistics">{error && <LoadNote error={error} kept />}<section className="stat-chart companion">
     <CarPicture car={{ name: car.name ?? undefined, model: car.model ?? undefined, image: car.image ?? undefined }} />
     <div>
       <h2>{car.name ?? "一位老伙伴"}</h2>

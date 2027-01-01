@@ -12,7 +12,7 @@ import type { TrackMap } from "../lib/tracks";
 import { shanghaiToday } from "../lib/usage";
 import { ParkingSpotCard } from "./ParkingSpotCard";
 import { PlacesMap, type Aim, type Lit } from "./PlacesMap";
-import { HourChart, useLoaded } from "./SimpleCharts";
+import { HourChart, LoadNote, useLoaded } from "./SimpleCharts";
 
 /** 选中一个地点时最多画几条路线，家里通往几十个地方 */
 const ROUTES_OF_PLACE = 12;
@@ -183,8 +183,7 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
   const cities = useMemo(() => visitedCities([...orderStops(data?.orders ?? []),
     ...Object.entries(found).flatMap(([i, address]) => { const place = places?.[Number(i)]; return place ? [{ address, firstAt: place.firstAt, lastAt: place.lastAt }] : []; })]), [data, places, found]);
 
-  if (error) return <p className="problem" role="alert">{error}</p>;
-  if (!data || !places) return <p className="muted" role="status">正在读取…</p>;
+  if (!data || !places) return <LoadNote error={error} />;
   const { history } = data;
   // 以前查到的只存在这个浏览器里，再查一次就和记录存在一起，年度回顾和旅途也能用
   const unnamed = places.map((place, i) => ({ place, i })).filter(({ place }) => !place.name && !place.address && !asked.has(placeKey(place)));
@@ -209,6 +208,7 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
   const cityCount = cities.reduce((sum, row) => sum + row.cities.length, 0);
 
   return <div className="statistics places">
+    {error && <LoadNote error={error} kept />}
     <section className="stat-chart">
       <header className="places-title"><h2>我的足迹</h2>{places.length > 0 && <span className="stat-note">停留过 {places.length} 个地点</span>}</header>
       {places.length > 0 ? <Explorer key={data.car /* Mac 应用换车时页面不重建，地图和选中的地点要从头来 */} history={history} found={found} stamp={stamp} />

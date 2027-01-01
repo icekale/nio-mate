@@ -13,6 +13,12 @@ export function useLoaded<T>(load: () => Promise<T>, ...stamps: unknown[]): { da
   return state;
 }
 
+/** 还没有内容时占着页面；已经有内容的只提示一句，页面上选好的、填了一半的都留着 */
+export function LoadNote({ error, kept }: { error: string; kept?: boolean }) {
+  if (error) return <p className="problem" role="alert">{error}{kept && "。下面是上次读到的内容"}</p>;
+  return kept ? null : <p className="muted" role="status">正在读取…</p>;
+}
+
 export interface LinePoint { label: string; value: number }
 
 /** 单条折线，`marks` 为需要竖线标出的横坐标 */

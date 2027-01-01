@@ -1,4 +1,5 @@
 import { taskAccounts, type AccountInfo } from "../../apps/web/accounts.js";
+import type { Access } from "../../apps/web/access.js";
 import { brandOf, type Brand } from "../../apps/web/nav.js";
 
 /** Each embedded page stays bound to the selected vehicle, including after a switch in another tab. */
@@ -38,6 +39,15 @@ export async function fetchBrand(): Promise<Brand> {
     return brandOf(session?.brand);
   } catch {
     return "nio";
+  }
+}
+
+/** 这台设备用谁的身份登录；读不到时为 undefined */
+export async function fetchAccess(): Promise<Access | undefined> {
+  try {
+    return (await (await localFetch("/api/session")).json() as { access?: Access }).access;
+  } catch {
+    return undefined;
   }
 }
 

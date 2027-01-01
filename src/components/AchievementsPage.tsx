@@ -8,7 +8,7 @@ import { saveFile } from "../lib/storage-files";
 import { fetchEarlierDrives, type DriveRecord } from "../lib/timeline";
 import { AssistedMilestones } from "./AssistedDriving";
 import { ColumnChart } from "./ColumnChart";
-import { useLoaded } from "./SimpleCharts";
+import { LoadNote, useLoaded } from "./SimpleCharts";
 
 const number = (value: number) => value.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
 const dayName = (day: string) => day.length === 7 ? `${day.slice(0, 4)} 年 ${Number(day.slice(5))} 月`
@@ -84,13 +84,13 @@ function YearReview({ data }: { data: Data }) {
 export function AchievementsPage({ stamp }: { stamp: unknown }) {
   const { data, error } = useLoaded(load, stamp);
   const all = useMemo(() => data && badges(data), [data]);
-  if (error) return <p className="problem" role="alert">{error}</p>;
-  if (!data || !all) return <p className="muted" role="status">正在读取…</p>;
+  if (!data || !all) return <LoadNote error={error} />;
   const earned = all.filter(badge => badge.day);
   const records = personalRecords(data);
   const steps = milestones(data);
   if (!data.bills.length && !data.drives.length) return <p className="empty-state">有行程或补能记录后，纪录和徽章会显示在这里。</p>;
   return <div className="statistics">
+    {error && <LoadNote error={error} kept />}
     <YearReview data={data} />
     <section className="stat-chart">
       <h2>徽章 {earned.length} / {all.length}</h2>

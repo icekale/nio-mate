@@ -11,7 +11,7 @@ import { durationText, shortAddress } from "../lib/places";
 import { fetchEarlierDrives, fetchEnergySessions, isEstimated, type DriveRecord } from "../lib/timeline";
 import { shanghaiToday } from "../lib/usage";
 import { fmtClock } from "../lib/date-utils";
-import { useLoaded } from "./SimpleCharts";
+import { LoadNote, useLoaded } from "./SimpleCharts";
 
 const COLORS = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#b45309"];
 const MAX_TRACKS = 80;
@@ -71,8 +71,7 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
   const current = journeys.find(journey => journey.id === selected) ?? journeys[0];
   const days = useMemo(() => data && current ? journeyDays(current, data.drives, data.sessions) : [], [data, current]);
 
-  if (error) return <p className="problem" role="alert">{error}</p>;
-  if (!data) return <p className="muted" role="status">正在读取…</p>;
+  if (!data) return <LoadNote error={error} />;
 
   const store = async (next: Journey[], show: string | null) => {
     setBusy(true);
@@ -111,6 +110,7 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
   const shares = ([["行驶", "drive", times.driving], ["补能", "charge", times.refilling], ["停车", "parking", times.parked]] as const).filter(([, , minutes]) => Math.round(minutes) > 0);
 
   return <div className="statistics journeys">
+    {error && <LoadNote error={error} kept />}
     {draft ? <form className="stat-chart journey-form" onSubmit={submit}>
       <h2>{journeys.some(journey => journey.id === draft.id) ? "编辑旅途" : "添加旅途"}</h2>
       <label>名称<input type="text" maxLength={40} value={draft.name} placeholder="不填时用目的地命名" onChange={change("name")} /></label>

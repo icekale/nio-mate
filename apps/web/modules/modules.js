@@ -65,6 +65,8 @@ let currentInfo = null;
 let refreshCurrentView = () => {};
 /** 页面自己会重新读取时由它设置，否则整页重画 */
 let refreshPage = null;
+/** 页面上有没有填了还没保存的内容 */
+let hasUnsaved = () => false;
 let sampleTimer = 0;
 
 /* ---------- Formatting ---------- */
@@ -2841,6 +2843,9 @@ async function renderSettingsPage(ctx) {
 
   let loaded = false;
   let carBusy = false;
+  const entered = () => JSON.stringify([...carForm.querySelectorAll('input')].map(input => [input.checked, input.value]));
+  let saved = entered();
+  hasUnsaved = () => entered() !== saved;
 
   function setSaveDisabled(disabled) {
     carSave.disabled = disabled || !loaded || carBusy;
@@ -2852,6 +2857,7 @@ async function renderSettingsPage(ctx) {
     clearNode(changesList);
     for (const change of s.capacityChanges || []) addChange(change);
     lfpInput.checked = Boolean(s.lfpBattery);
+    saved = entered();
   }
 
   async function loadSettings({ silent = false } = {}) {
@@ -3005,6 +3011,7 @@ function renderCurrent(info, { reset, notifyAccount = false, scrollToTop = false
   root.style.minHeight = scrollToTop ? '' : root.offsetHeight + 'px';
   root.replaceChildren();
   refreshPage = null;
+  hasUnsaved = () => false;
   if (scrollToTop) window.scrollTo(0, 0);
   const release = () => { if (ctx.alive()) root.style.minHeight = ''; };
   let result;
@@ -3021,6 +3028,7 @@ function renderCurrent(info, { reset, notifyAccount = false, scrollToTop = false
 }
 
 function shouldDeferSampleRefresh() {
+  if (hasUnsaved()) return true;
   if (document.querySelector('dialog.modal[open], .batch-bar:not([hidden])')) return true;
   const active = document.activeElement;
   return Boolean(active && active !== document.body && root.contains(active)

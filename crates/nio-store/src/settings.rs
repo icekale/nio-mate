@@ -284,7 +284,7 @@ impl Store {
             ("themeMode", &next.theme_mode),
             ("language", &next.language),
         ];
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = crate::write_tx(&self.conn)?;
         {
             let mut stmt = tx.prepare(
                 "INSERT INTO global_settings (key, value, updated_at)

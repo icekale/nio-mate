@@ -110,5 +110,14 @@ jobs:
           docker run -d --name moved -p 127.0.0.1:17862:17861 -v loose-data:/data -v loose-keys:/keys nio-mate:session
           ask | grep '"dataMounted":true'
           docker exec moved sh -c 'cat /data/data/mark /keys/mark && test -w /data/data/nio-mate.db'
+      # 没有账户时，本机经 Docker 转发进来照常能用；别的机器写 Host: localhost、经过代理的都不行。
+      - run: |
+          say() { curl -s -o /dev/null -w '%{http_code}' -H 'Host: localhost:17861' "$@" http://127.0.0.1:17862/api/app-update; }
+          test "$(say)" = 200
+          test "$(say -H 'X-Forwarded-For: 203.0.113.9')" = 403
+          there=$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' moved)
+          elsewhere() { docker run --rm nio-mate:session wget -S -O - --header 'Host: localhost:17861' "http://$there:17861$1" 2>&1 || true; }
+          elsewhere /health | grep ' 200 '
+          elsewhere /api/app-update | grep ' 403 '
       - if: failure()
         run: docker logs nio-mate; docker logs fresh; docker logs loose; docker logs moved

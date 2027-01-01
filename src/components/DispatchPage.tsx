@@ -4,7 +4,7 @@ import { chargePlan, dueBelow, lowVoltageLow, parkedLong, planTones, standingTex
 import { localFetch } from "../lib/local-api";
 import type { TrayDashboard } from "../lib/tray-panel";
 import { fmtTime } from "../lib/vehicle";
-import { useLoaded } from "./SimpleCharts";
+import { LoadNote, useLoaded } from "./SimpleCharts";
 
 async function read<T>(path: string): Promise<T> {
   const res = await localFetch(path);
@@ -61,8 +61,7 @@ function Settings({ saved, several, onSaved }: { saved: DispatchSettings; severa
 export function DispatchPage({ stamp }: { stamp: unknown }) {
   const [version, setVersion] = useState(0);
   const { data, error } = useLoaded(load, stamp, version);
-  if (error) return <p className="problem" role="alert">{error}</p>;
-  if (!data) return <p className="muted" role="status">正在读取…</p>;
+  if (!data) return <LoadNote error={error} />;
   const { dispatch: { settings, cars: standing }, cars, readings, now } = data;
   if (!cars.length) return <p className="empty-state">登录后，这里会列出所有账号里的车。</p>;
   const several = cars.length > 1;
@@ -70,6 +69,7 @@ export function DispatchPage({ stamp }: { stamp: unknown }) {
   const due = plan.some(row => ["先充", "接着充", "该补能"].includes(row.tag));
 
   return <div className="statistics dispatch">
+    {error && <LoadNote error={error} kept />}
     {several && <section className="stat-chart">
       <h2>{settings.homeChargers === 0 ? "哪辆该补能" : "今晚先充哪辆"}</h2>
       <p className="stat-note">{settings.homeChargers === 0 ? "没有家充，" : settings.homeChargers === null ? "还没设置家里能同时充几辆，先按 1 辆排。" : `家里能同时充 ${settings.homeChargers} 辆，`}

@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 
 use nio_core::{EnergyKind, EnergySessionRecord, DAY_MS, DEFAULT_VEHICLE};
-use rusqlite::{Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -250,7 +249,7 @@ impl Store {
         answered: bool,
         now: i64,
     ) -> Result<()> {
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = crate::write_tx(&self.conn)?;
         let mut saved = self.swap_payments(profile)?;
         let lookup = saved.entry(order_no.to_string()).or_default();
         // A failed backfill needs its own retry window. A successful one doesn't restart

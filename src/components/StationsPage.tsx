@@ -13,7 +13,7 @@ import type { SwapArchive } from "../lib/swap-archive";
 import { fetchRecentDrives } from "../lib/timeline";
 import { shanghaiToday } from "../lib/usage";
 import { extractVehicleStatus, isValidGps, mapsUrl } from "../lib/vehicle";
-import { useLoaded } from "./SimpleCharts";
+import { LoadNote, useLoaded } from "./SimpleCharts";
 import { StationNow } from "./StationNow";
 import { StationsMap, type MapView, type StationAim } from "./StationsMap";
 
@@ -278,8 +278,7 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
 
 export function StationsPage({ brand, stamp }: { brand: Brand; stamp: unknown }) {
   const { data, error } = useLoaded(load, stamp);
-  if (error) return <p className="problem" role="alert">{error}</p>;
-  if (!data) return <p className="muted" role="status">正在读取…</p>;
+  if (!data) return <LoadNote error={error} />;
   // Mac 应用换车时页面不重建，车的位置和电耗要从头来
-  return <div className="statistics places"><section className="stat-chart"><Explorer key={data.workspace} base={data} brand={brand} /></section></div>;
+  return <div className="statistics places">{error && <LoadNote error={error} kept />}<section className="stat-chart"><Explorer key={data.workspace} base={data} brand={brand} /></section></div>;
 }

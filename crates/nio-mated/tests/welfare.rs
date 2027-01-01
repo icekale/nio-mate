@@ -2286,3 +2286,72 @@ fn life_view_skipped_when_done_and_uncompleted_benefits_are_capped() {
         std::fs::remove_dir_all(root2).unwrap();
     });
 }
+
+/// Two boxes: the prize of the first one cannot be fetched at first, the second cannot be opened.
+#[test]
+fn a_prize_that_could_not_be_fetched_is_asked_for_again() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let root = temp_root("prize-later");
+    let hour = 3_600_000;
+    let check = |now: i64, works: bool| {
+        let switches = [
+            ("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890"),
+            ("NIO_MYSTERY_BOX_AUTO_OPEN", "1"),
+            ("NIO_MYSTERY_BOX_BLACKBOX", "made-up-box"),
+        ];
+        let mut job = env_job(&root, &switches, now);
+        job.sleep = Some(Arc::new(|_| Box::pin(async {})));
+        let opened = AtomicUsize::new(0);
+        let transport = MockTransport::new(move |request, _| match request.url.path() {
+            "/moat/2001244/n/a/app/interact/lottery/plan_info" => ok(json!({
+                "id": "plan-1", "name": "盲盒", "status": 1, "remain_times": if works { 0 } else { 2 },
+            })),
+            "/moat/2001244/n/a/app/interact/mystery_box/open" => {
+                match opened.fetch_add(1, Ordering::SeqCst) {
+                    0 => ok(json!({
+                        "drawing_id": "d1", "prize_id": "pz", "show_name": "5 积分",
+                        "prize_type": "points", "issue_status": 0,
+                    })),
+                    _ => http_body(502, "bad gateway".into()),
+                }
+            }
+            "/moat/2001244/n/a/app/interact/mystery_box/receive" if works => {
+                ok(json!({"issue_status": 1}))
+            }
+            "/moat/2001244/n/a/app/interact/mystery_box/receive" => {
+                http_body(502, "bad gateway".into())
+            }
+            path if path.ends_with("/task_event/list") || path.contains("/event/list") => {
+                ok(json!([]))
+            }
+            _ => ok(json!({"items": [{
+                "id": "box-task", "business_type": 1, "award_type": "lottery", "award_id": "plan-1",
+                "award_name": "盲盒", "name": "盲盒", "record_id": "r1", "record_status": 1,
+                "step_status": 3,
+            }]})),
+        });
+        let snapshot = rt
+            .block_on(run_welfare_once_with(&job, &transport))
+            .unwrap();
+        let fetched = |r: &HttpRequest| r.url.path().ends_with("/mystery_box/receive");
+        let asked = transport.requests().iter().filter(|r| fetched(r)).count();
+        (snapshot.auto, asked)
+    };
+    let start = 1_800_000_000_000;
+    let (auto, asked) = check(start, false);
+    assert_eq!(asked, 1);
+    assert_eq!(auto.opened_boxes.len(), 1, "the box is open and is kept");
+    assert_eq!(auto.opened_boxes[0].prize, "5 积分");
+    assert!(!auto.opened_boxes[0].received);
+    assert_eq!(auto.pending_prizes["d1"], 1);
+
+    let (auto, asked) = check(start + hour, true);
+    assert_eq!(asked, 1);
+    assert!(auto.opened_boxes[0].received);
+    assert!(auto.pending_prizes.is_empty());
+
+    let (_, asked) = check(start + 2 * hour, true);
+    assert_eq!(asked, 0, "only until it is there");
+    std::fs::remove_dir_all(root).unwrap();
+}

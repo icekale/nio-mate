@@ -1954,7 +1954,7 @@
       },
       "WelfareAutoState": {
         "type": "object",
-        "required": ["lastCompensateDay", "lastAction", "lastActionAt", "claimedRecordIds", "failedClaims", "openedBoxes", "failedOpens", "browsedTasks", "receivedGroupBoxes", "checkedInActivities"],
+        "required": ["lastCompensateDay", "lastAction", "lastActionAt", "claimedRecordIds", "failedClaims", "openedBoxes", "pendingPrizes", "failedOpens", "browsedTasks", "receivedGroupBoxes", "checkedInActivities"],
         "properties": {
           "lastCompensateDay": { "type": ["string", "null"] },
           "lastAction": { "type": ["string", "null"] },
@@ -1962,6 +1962,7 @@
           "claimedRecordIds": { "type": "array", "items": { "type": "string" } },
           "failedClaims": { "type": "object", "additionalProperties": { "type": "number" } },
           "openedBoxes": { "type": "array", "items": { "$ref": "#/components/schemas/WelfareOpenedBox" } },
+          "pendingPrizes": { "type": "object", "additionalProperties": { "type": "integer" } },
           "failedOpens": { "type": "object", "additionalProperties": { "type": "number" } },
           "browsedTasks": { "type": "object", "additionalProperties": { "type": "integer" } },
           "receivedGroupBoxes": { "type": "array", "items": { "type": "string" } },

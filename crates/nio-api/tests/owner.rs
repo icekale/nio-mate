@@ -225,3 +225,64 @@ async fn records_without_an_account_are_claimed_only_on_the_machine_itself() {
     let session = nas.look(HERE, "/api/session", "").await;
     assert_eq!(session.status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn saying_localhost_from_elsewhere_opens_nothing() {
+    let mut nas = Nas::new();
+    nas.start("", true);
+    let forged = ("localhost:17861", "203.0.113.9");
+    for path in ["/", "/api/session", "/data/vehicle.json"] {
+        let answer = nas.look(forged, path, "").await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN, "{path}");
+    }
+    assert!(nas.create(forged, &[]).await.cookie.is_none());
+
+    // A proxy on this machine, for somebody who may be anywhere.
+    let proxied = [("x-forwarded-for", "203.0.113.9")];
+    let none = String::new();
+    let answer = nas.send(HERE, "GET", "/api/session", &proxied, none).await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    assert!(nas.create(HERE, &proxied).await.cookie.is_none());
+
+    assert!(!nas.root.join(OWNER_FILE).exists());
+    let session = nas.look(HERE, "/api/session", "").await;
+    assert_eq!(session.status, StatusCode::OK);
+}
+
+#[test]
+fn a_container_knows_the_computer_it_runs_on() {
+    let bridge = u32::from_ne_bytes([172, 17, 0, 1]);
+    let routes = format!(
+        "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\n\
+         eth0\t00000000\t{bridge:08X}\t0003\t0\t0\t0\t00000000\n\
+         eth0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\n"
+    );
+    let routes_v6 = "00000000000000000000000000000000 00 00000000000000000000000000000000 00 \
+         fd000000000000000000000000000001 00000400 00000001 00000000 00000003 eth0\n";
+    let at = |address: &str| {
+        let found = guards::gateway_behind(address.parse().unwrap(), &routes, routes_v6);
+        found.unwrap_or_default()
+    };
+    assert_eq!(
+        (at("172.17.0.1"), at("fd00::1")),
+        ("eth0".into(), "eth0".into())
+    );
+    for other in ["172.17.0.3", "192.168.1.5", "fd00::2"] {
+        assert_eq!(at(other), "");
+    }
+    assert_eq!(
+        (at("0.0.0.0"), at("::")),
+        ("".into(), "".into()),
+        "no gateway"
+    );
+
+    assert!(guards::is_linked("2\n", "57\n"));
+    assert!(!guards::is_linked("2\n", "2\n"), "--network host");
+    assert!(!guards::is_linked("", ""), "not Linux");
+
+    assert!(guards::hides_addresses("6.10.14-linuxkit\n"));
+    assert!(guards::hides_addresses(
+        "5.15.167.4-microsoft-standard-WSL2"
+    ));
+    assert!(!guards::hides_addresses("6.12.54-Unraid"));
+}

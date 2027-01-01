@@ -198,7 +198,7 @@ impl Store {
         let category = category
             .map(|text| clean(text, 20, "分类最多 20 个字"))
             .transpose()?;
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = crate::write_tx(&self.conn)?;
         let mut saved = 0;
         {
             let mut stmt = tx.prepare(

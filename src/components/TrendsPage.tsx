@@ -12,7 +12,7 @@ import { fmtTime } from "../lib/vehicle";
 import { ColumnChart } from "./ColumnChart";
 import { HistoryChart, type HistorySeries } from "./HistoryChart";
 import { ImportCard } from "./ImportCard";
-import { useLoaded } from "./SimpleCharts";
+import { LoadNote, useLoaded } from "./SimpleCharts";
 import { TyreChart } from "./TyreChart";
 
 const DAY = 86_400_000;
@@ -111,8 +111,7 @@ export function TrendsPage({ stamp }: { stamp: unknown }) {
   const [range, setRange] = useState<TrendRange>("12");
   const today = shanghaiToday();
   const trends = useMemo(() => data && trendsOf(data.statistics, range, today), [data, range, today]);
-  if (error) return <p className="problem" role="alert">{error}</p>;
-  if (!data || !trends) return <p className="muted" role="status">正在读取…</p>;
+  if (!data || !trends) return <LoadNote error={error} />;
 
   const { statistics: stats, samples, tyres } = data;
   const { buckets, swaps, charges, chargeKwh, estimated, unpriced } = trends;
@@ -125,6 +124,7 @@ export function TrendsPage({ stamp }: { stamp: unknown }) {
   const partly = !!stats.chargesSince && first < stats.chargesSince && stats.days.some(row => row.driveDistanceKm > 0 && row.day >= first && row.day < stats.chargesSince!);
   const sampled = samples.days.filter(row => inPeriod(row.day, { first, last: today }));
   return <div className="statistics trends">
+    {error && <LoadNote error={error} kept />}
     <div className="timeline-filters-row" role="group" aria-label="时间范围">
       {(["7", "30", "12", "all"] as TrendRange[]).map(key => <button key={key} type="button" aria-pressed={range === key}
         className={"timeline-preset" + (range === key ? " active" : "")} onClick={() => setRange(key)}>{TREND_RANGES[key]}</button>)}

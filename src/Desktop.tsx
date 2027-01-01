@@ -130,6 +130,8 @@ export default function Desktop() {
   const [newVersion, setNewVersion] = useState("");
   const request = useRef(0);
   const unreachable = useRef("");
+  /** 正在请求换车，还不知道换成没有 */
+  const switching = useRef(false);
   useEffect(() => { if (page !== "sync") setShowLog(false); }, [page]);
   // 离开「应用更新」时也重读一次，那里可能刚查到新版本
   useEffect(() => { loadAppUpdate().then(update => setNewVersion(update.latest?.version ?? ""), () => {}); }, [page, revision]);
@@ -161,6 +163,7 @@ export default function Desktop() {
       if (id !== request.current) return;
       keepLevel(next.access?.level);
       setAccount(next);
+      if (!switching.current) setPendingCar(null);
       const carId = sample?.data?.status?.vehicle_id;
       const match = !next.loggedIn || (next.vehicleId && (!carId || carId === next.vehicleId));
       setData(match ? sample : null);
@@ -170,6 +173,12 @@ export default function Desktop() {
       setError(current => current === unreachable.current ? "" : current);
     } catch (err) {
       if (id !== request.current) return;
+      if (!switching.current) setPendingCar(null);
+      // 车已经换了，只是它的数据没有读到
+      if (selection?.loggedIn) {
+        setAccount(selection);
+        setData(null);
+      }
       unreachable.current = String(err instanceof Error ? err.message : err || "无法读取车辆");
       setError(unreachable.current);
     }
@@ -204,15 +213,17 @@ export default function Desktop() {
       }
       if (command === "selection" && selection) {
         setError("");
-        setPendingCar(null);
         look();
         if (!selection.loggedIn && !selection.unbound) {
+          setPendingCar(null);
           setData(null);
           setMeta(null);
           setAccount(selection);
           setPage("account");
         } else {
           setPage(current => current === "account" && selection.vehicleId ? "home" : current);
+          // 换好以前，页面上还是上一辆车
+          setPendingCar(selection.vehicleId);
           void load(selection);
         }
       }
@@ -223,11 +234,16 @@ export default function Desktop() {
     if (car.id === account?.vehicleId) return leaveCompanion();
     look();
     setPendingCar(car.id);
+    switching.current = true;
     setBusy(true);
     setError("");
-    try { await load(await bridge.select(car.id)); }
-    catch { setError("车辆切换失败，请在「我的账号」中重新读取车辆。"); }
-    finally { setPendingCar(null); setBusy(false); }
+    try {
+      const selection = await bridge.select(car.id).finally(() => { switching.current = false; });
+      await load(selection);
+    } catch {
+      setPendingCar(null);
+      setError("车辆切换失败，请在「我的账号」中重新读取车辆。");
+    } finally { setBusy(false); }
   };
   const brand = brandOf(account?.companions?.find(car => car.key === companionKey)?.brand ?? account?.brand);
   const known = Boolean(account?.loggedIn || account?.cars.length);
@@ -250,6 +266,8 @@ export default function Desktop() {
     energy: account?.loggedIn && orderMeta?.ok === false ? "订单同步失败" : "",
     settings: account && !account.loggedIn && !account.unbound ? account.message || "需要登录" : "",
   };
+  // 换一辆车看时页面从头来，不然上一辆的内容还在，改的却是这一辆。这两页不是哪辆车的
+  const about = page === "account" || page === "app" ? "" : account?.vehicleId;
   const navItem = (item: NavGroup) => <button key={item.id} className="side-item" aria-current={item === group ? "true" : undefined}
     onClick={() => setPage(item.pages[0])}><SymbolIcon name={item.id} />{item.label}
     {marks[item.id] && <i className="mark" role="img" aria-label={marks[item.id]} title={marks[item.id]} />}</button>;
@@ -295,7 +313,7 @@ export default function Desktop() {
         {refreshAction && <button onClick={() => void refresh()} title={refreshAction.label + " (⌘R)"}
           aria-label={refreshAction.label} disabled={!canRefresh}><SymbolIcon name="refresh" /></button>}
       </header>
-      <div className="mac-content" key={page + companionKey + (account?.loggedIn ? "" : "-out")}>
+      <div className="mac-content" inert={pendingCar !== null} key={[page, companionKey, about, account?.loggedIn].join()}>
         {warning && <div className={"problem" + (account?.unbound && warning === expired ? " quiet" : "")} role="alert"><p>{warning}</p>
           {remedy && <button onClick={() => { const log = remedy === "查看运行日志"; setShowLog(log); setPage(log ? "sync" : "account"); }}>{remedy}</button>}</div>}
         <ErrorBoundary>{account && (visiblePage === "home"

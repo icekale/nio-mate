@@ -552,7 +552,7 @@ impl Store {
         trips: &[ListedTrip],
         now: i64,
     ) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = crate::write_tx(&self.conn)?;
         let listed: Vec<_> = trips
             .iter()
             .map(

@@ -165,7 +165,10 @@ impl Store {
             Ok((row.get::<_, i64>(0)?, legs.unwrap_or_default()))
         })?;
         let found = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        let tx = self.conn.unchecked_transaction()?;
+        if found.is_empty() {
+            return Ok(0);
+        }
+        let tx = crate::write_tx(&self.conn)?;
         for (row, legs) in &found {
             // Only what was looked at: it may have been read again meanwhile.
             tx.execute(

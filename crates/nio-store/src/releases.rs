@@ -136,7 +136,7 @@ impl Store {
     /// installed. Gives the samples up to the last one still waiting the version the car ran until
     /// then. Returns the number of samples corrected; the updates have to be derived again.
     pub fn correct_install_times(&self) -> Result<usize> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = crate::write_tx(&self.conn)?;
         let updates = {
             let mut stmt =
                 tx.prepare("SELECT profile, vehicle_id, version, start_at FROM software_updates")?;

@@ -7,7 +7,7 @@ import { fetchVehicleData } from "../lib/storage";
 import { fetchEarlierDrives, fetchEnergySessions, type DriveRecord } from "../lib/timeline";
 import { shanghaiToday } from "../lib/usage";
 import { extractVehicleStatus, isValidGps } from "../lib/vehicle";
-import { Bars, HourChart, LineChart, useLoaded } from "./SimpleCharts";
+import { Bars, HourChart, LineChart, LoadNote, useLoaded } from "./SimpleCharts";
 
 /** 用三辆车一年的行程比较过：14 天和 30 天推算下一次行程的误差差不多，60、90 天总体更大；30 天样本更多 */
 const RECENT_DAYS = 30;
@@ -35,8 +35,7 @@ async function load() {
 
 export function BatteryPage({ stamp }: { stamp: unknown }) {
   const { data, error } = useLoaded(load, stamp);
-  if (error) return <p className="problem" role="alert">{error}</p>;
-  if (!data) return <p className="muted" role="status">正在读取…</p>;
+  if (!data) return <LoadNote error={error} />;
   const { battery, drives, sessions, places, status, speeds, nop } = data;
   const now = clock();
   const range = realRange(drives.filter(drive => drive.startAt >= now - RECENT_DAYS * 86_400_000));
@@ -65,6 +64,7 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
   const dwell = battery.dwellMinutes.reduce((sum, minutes) => sum + minutes, 0);
 
   return <div className="statistics">
+    {error && <LoadNote error={error} kept />}
     <section className="stat-chart">
       <h2>真实续航</h2>
       {range && full ? <>

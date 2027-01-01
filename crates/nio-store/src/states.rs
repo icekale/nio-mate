@@ -92,7 +92,7 @@ impl Store {
     /// one. Corrects the samples whose raw snapshot is still there, and removes the swaps made of
     /// them unless the owner entered something. Returns the number of samples corrected.
     pub fn separate_upgrades_from_swaps(&self) -> Result<usize> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = crate::write_tx(&self.conn)?;
         // The rule of `is_upgrading` in `nio-fetch`.
         let corrected = tx.execute(
             "UPDATE positions SET vehicle_state = 2 FROM vehicle_snapshots s

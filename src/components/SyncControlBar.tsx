@@ -1,7 +1,7 @@
 import { may } from "../../apps/web/access.js";
 import type { Brand } from "../../apps/web/nav.js";
 import { chooseSkin, readChoice, skins } from "../../apps/web/skin.js";
-import { workspaceKey } from "../lib/local-api";
+import { fetchAccess, workspaceKey } from "../lib/local-api";
 import { useEffect, useRef, useState } from "react";
 import type { ApiConfigStatus } from "../lib/api-status";
 import type { FetchMeta } from "../lib/storage";
@@ -85,6 +85,11 @@ export function SyncControlBar({
   brand = "nio",
 }: SyncControlBarProps) {
   const files = useStorageFiles(activePanel === "files");
+  // 备份里有全部账号的登录，家庭成员里的管理员也不能用
+  const [family, setFamily] = useState(false);
+  useEffect(() => {
+    if (!standalone && may("admin")) void fetchAccess().then(access => setFamily(Boolean(access?.name)));
+  }, [standalone]);
 
   const bar = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -153,7 +158,7 @@ export function SyncControlBar({
           >
             本地文件
           </button>
-          <button
+          {!family && <button
             type="button"
             role="tab"
             aria-selected={activePanel === "backup"}
@@ -161,7 +166,7 @@ export function SyncControlBar({
             onClick={() => toggle("backup")}
           >
             自动备份
-          </button>
+          </button>}
           {window.nioAccount && (
             <button
               type="button"
