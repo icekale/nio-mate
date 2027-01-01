@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.14.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.15.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -320,7 +320,7 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.15.0
 
 - **Home Assistant 不用 MQTT 也能接入**：Docker 版在「设置 → 同步与设置 → Home Assistant」生成密钥，Home Assistant 装上 [NIO Mate 插件](https://github.com/icekale/ha-nio-mate)后填进去，每辆车的电量、续航、门窗、胎压、位置和车图就都有了。插件带一张车辆卡片，样子和 Mac 小组件一样，点开看全部车况。只能读，不会多请求蔚来。Mac 版继续用 MQTT，卡片同样能用。
 - **MQTT 补上胎压、胎温、续航达成率、预计充满时间和车图**：图标和小数位数也整理过，已经接入的要重启一次 Home Assistant，小数位才会变。
