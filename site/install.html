@@ -60,7 +60,7 @@
 
   <div class="way" id="mac">
     <h3>Mac 应用</h3>
-    <p class="muted">需要 Apple 芯片和 macOS 14 或更高版本。应用开着时才记录，Mac 睡眠时不记录。</p>
+    <p class="muted">需要 macOS 14 或更高版本。v2.12.2 及以前的版本只支持 Apple 芯片，之后的也支持 Intel。应用开着时才记录，Mac 睡眠时不记录。</p>
     <ol>
       <li>在<a href="https://github.com/icekale/nio-mate/releases/latest">发布页</a>下载 DMG，把应用拖到「应用程序」。</li>
       <li>双击打开一次，看到系统提示后关掉。应用没有 Apple 开发者签名，第一次会被拦住。</li>
@@ -76,7 +76,7 @@
     <ol>
       <li>打开 NAS 的 Docker 应用，新建一个「项目」，有的系统叫 Compose。</li>
       <li>粘贴下面的配置，把访问密码换成你自己的。访问密码由你自己定，打开网页时要输入，和蔚来密码无关。里面不要用 $ 和引号。也可以删掉 <code>environment</code> 那两行，第一次打开时再创建。</li>
-      <li>启动后，用浏览器打开 <code>http://NAS 的 IP:17861</code>。</li>
+      <li>启动后，用浏览器打开 <code>http://NAS 的 IP:17861</code>。镜像拉不动时，把 <code>image</code> 换成 <code>icekale/nio-mate:latest</code>，这是 Docker Hub 上的同一个镜像。</li>
     </ol>
     <div class="code"><pre id="compose" tabindex="0" aria-label="Compose 配置">services:
   nio-mate:

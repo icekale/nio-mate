@@ -81,7 +81,7 @@
     </div>
     <div class="way" id="mac">
       <h3>装在 Mac 上</h3>
-      <p>需要 Apple 芯片和 macOS 14 或更高版本。只在这台 Mac 上看，用这个最简单。应用开着时才记录，Mac 睡眠时不记录。</p>
+      <p>需要 macOS 14 或更高版本。v2.12.2 及以前的版本只支持 Apple 芯片，之后的也支持 Intel。只在这台 Mac 上看，用这个最简单。应用开着时才记录，Mac 睡眠时不记录。</p>
       <ol>
         <li>到 <a href="https://github.com/icekale/nio-mate/releases/latest">https://github.com/icekale/nio-mate/releases/latest</a> 下载 DMG，把应用拖到「应用程序」。</li>
         <li>双击打开一次。应用没有 Apple 开发者签名，系统会拦住，关掉提示。</li>
@@ -113,6 +113,7 @@
     <div class="way">
       <h3>镜像拉不动时</h3>
       <ol>
+        <li>先把安装命令最后一行换成 <code>icekale/nio-mate:latest</code>，这是 Docker Hub 上的同一个镜像。还是拉不动，再做下面几步。</li>
         <li>到 <a href="https://github.com/icekale/nio-mate/releases/latest">https://github.com/icekale/nio-mate/releases/latest</a> 下载 docker-amd64 或 docker-arm64 的 tar.gz，和机器的架构对应。</li>
         <li>运行 <code>docker load -i 文件名</code>，记下它显示的镜像名。</li>
         <li>把安装命令最后一行换成这个镜像名。</li>

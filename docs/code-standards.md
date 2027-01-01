@@ -21,4 +21,4 @@
 
 - 版本号同时改 `Cargo.toml`、`Cargo.lock`、`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、README 徽章，并在 README 的“更新日志”写本版内容。
 - 打标签前，这个提交在主线上的 CI 必须跑完且全绿。
-- DMG、两个 Docker 包、安卓安装包和校验文件齐全后再公开版本。
+- DMG、两个 Docker 包、安卓安装包和校验文件齐全后再公开版本。公开后确认 `dockerhub.yml` 跑成功，失败就重跑。

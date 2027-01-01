@@ -24,7 +24,7 @@ async fn serve(release: Value) -> String {
 }
 
 fn release(version: &str) -> Value {
-    let file = format!("NIO-Mate-{version}-arm64.dmg");
+    let file = format!("NIO-Mate-{version}-universal.dmg");
     let url = format!("https://github.com/icekale/nio-mate/releases/download/v{version}/{file}");
     json!({
         "tag_name": format!("v{version}"), "published_at": "2026-12-28T00:00:00Z", "body": "## 更新内容",

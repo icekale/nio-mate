@@ -19,7 +19,7 @@
 
 <p align="center">
   <img alt="Version" src="https://img.shields.io/badge/version-2.12.2-16a34a">
-  <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
 </p>
@@ -104,7 +104,7 @@ Docker 版用浏览器查看。统计总览把补能、里程、电耗和花费�
 
 ### Mac 版
 
-需要 Apple Silicon 和 macOS 14 或更高版本。
+需要 macOS 14 或更高版本。v2.12.2 及以前的版本只支持 Apple 芯片，之后的也支持 Intel。
 
 1. 在 [Releases](https://github.com/icekale/nio-mate/releases/latest) 下载 DMG，把应用拖到「应用程序」。
 2. 按下面的说明放行并打开应用。
@@ -131,6 +131,8 @@ docker run -d --name nio-mate --init --restart unless-stopped \
   -v nio-mate-data:/data -v nio-mate-keys:/keys \
   ghcr.io/icekale/nio-mate:latest
 ```
+
+Docker Hub 上有同一个镜像，`ghcr.io` 拉不动，或 NAS 只能从 Docker Hub 下载时，把最后一行换成 `icekale/nio-mate:latest`。
 
 打开 [http://localhost:17861](http://localhost:17861/) 登录账号，在顶部切换车辆。Unraid 见[部署说明](deploy/unraid/README.md)。
 
@@ -310,6 +312,8 @@ npm run dev
 
 ### 未发布
 
+- **Mac 版支持 Intel**：安装包改为 Apple 芯片和 Intel 通用，不用挑选，文件从约 7 MB 变成约 14 MB。
+- **Docker 镜像也在 Docker Hub 提供**：`ghcr.io` 拉不动时，可以用 `icekale/nio-mate:latest`，内容相同。
 - **「设置」里可以直接反馈问题**：「设置」最后多了「反馈问题」，打开主页的[反馈页](https://niomate.net/feedback.html)，不用登录，也不用 GitHub 账号。安装方式和版本号会先填好，其他内容由你自己写，不会自动上传日志或车辆数据。
 
 ### v2.12.2
