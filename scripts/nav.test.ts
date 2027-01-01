@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { Level } from "../apps/web/access.js";
-import { groupOf, navGroups, navGroupsFor, pageAllowed, pageFromHash, pageLabels } from "../apps/web/nav.js";
+import { feedbackUrl, groupOf, navGroups, navGroupsFor, pageAllowed, pageFromHash, pageLabels } from "../apps/web/nav.js";
 
 test("每个页面只归到一个分组，归类前的链接仍能打开", () => {
   assert.deepEqual(navGroups.flatMap(group => group.pages).sort(), Object.keys(pageLabels).sort());
@@ -45,4 +46,15 @@ test("每一级家庭成员只看到自己能打开的页面", () => {
   // 每个人都能看自己的身份、退出看板；连接服务器的 Mac 还要能更新自己
   assert.ok(pageAllowed("account", { level: "status" }));
   assert.ok(pageAllowed("app", { level: "status", desktop: true }));
+});
+
+test("「反馈问题」带上安装方式和版本号，主页的反馈页认得", () => {
+  const page = readFileSync(new URL("../site/feedback.html", import.meta.url), "utf8");
+  for (const app of ["mac", "docker", "android"] as const) {
+    const url = new URL(feedbackUrl(app, "2.12.1"));
+    assert.equal(url.origin + url.pathname, "https://niomate.net/feedback.html");
+    assert.deepEqual([...url.searchParams], [["app", app], ["version", "2.12.1"]]);
+    assert.match(page, new RegExp(`\\b${app}: '`), app);
+  }
+  for (const key of ["app", "version"]) assert.ok(page.includes(`from.get('${key}')`), key);
 });
