@@ -420,19 +420,37 @@ async fn sums_follow_the_days_that_were_asked_for() {
     let all = sum(json!({"car": "ES9"})).await;
     assert_eq!(all.len(), 2);
     assert!(
-        all[0].starts_with("时间段,行程次数,里程（km）,"),
+        all[0].starts_with("车,时间段,行程次数,里程（km）,"),
         "{}",
         all[0]
     );
-    // 12 kWh over 62.5 km. The price of the charge is not known.
-    let row = "2026-01-01 – 2026-02-10,3,62.5,30,19.2,,1,1,30,80,,0,0,0,80,1";
+    // 12 kWh over 62.5 km. Neither the price of the charge nor what the swap added is known.
+    let row = "ES9,2026-01-01 – 2026-02-10,3,62.5,30,19.2,,1,,1,,30,80,,0,0,0,80,1,0,,,,,,,";
     assert_eq!(all[1], row);
     let months = sum(json!({"car": "ES9", "by": "month"})).await;
     assert_eq!(months.len(), 3);
-    assert!(months[1].starts_with("2026-01,2,32.5,20,"), "{}", months[1]);
-    assert!(months[2].starts_with("2026-02,1,30,10,"), "{}", months[2]);
+    assert!(
+        months[1].starts_with("ES9,2026-01,2,32.5,20,"),
+        "{}",
+        months[1]
+    );
+    assert!(
+        months[2].starts_with("ES9,2026-02,1,30,10,"),
+        "{}",
+        months[2]
+    );
     let day = json!({"car": "ES9", "from": "2026-01-02", "to": "2026-01-02"});
-    assert!(sum(day).await[1].starts_with("2026-01-02 – 2026-01-02,1,20,10,"));
+    assert!(sum(day).await[1].starts_with("ES9,2026-01-02 – 2026-01-02,1,20,10,"));
+    // Without a name it is every car, the sold one too, and then all of them.
+    for name in [json!({}), json!({"car": "所有车"})] {
+        let every = sum(name).await;
+        let starts = ["ES9,", "ES9 2,", "小白,", "所有车,"];
+        assert_eq!(every.len(), 5);
+        for (row, start) in every[1..].iter().zip(starts) {
+            assert!(row.starts_with(start), "{row}");
+        }
+        assert!(every[4].contains(",5,78.5,50,"), "{}", every[4]);
+    }
     let (text, failed) = {
         let never = json!({"car": "ES9", "from": "2025-01-01", "to": "2025-02-01"});
         house.tool(&key, "sum_up", never).await

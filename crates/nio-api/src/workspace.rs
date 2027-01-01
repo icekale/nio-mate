@@ -246,6 +246,7 @@ fn named_cars(
             name,
             model: car["model"].as_str().map(str::to_string),
             former: car["listed"] == false,
+            counted: car["leftOut"] != true,
             profile,
             id,
             until,
