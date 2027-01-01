@@ -16,7 +16,12 @@ env:
 
 jobs:
   dmg:
-    runs-on: macos-latest
+    strategy:
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-latest }
+          - { arch: intel, runner: macos-26-intel }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -25,19 +30,11 @@ jobs:
           node-version: 22
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
       - name: 标签和版本号必须一致
         if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
       - run: npm ci
-      - name: 编译 Apple 芯片和 Intel 两种程序，合成一个
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "14.0"
-        run: |
-          cargo build --release --locked -p nio-mate-desktop --target aarch64-apple-darwin --target x86_64-apple-darwin
-          mkdir -p target/release
-          lipo -create target/{aarch64,x86_64}-apple-darwin/release/nio-mate-desktop -output target/release/nio-mate-desktop
+      - run: cargo build --release --locked -p nio-mate-desktop
       - run: node scripts/bundle-tauri-app.mjs
       - name: 生成 DMG
         run: |
@@ -46,26 +43,11 @@ jobs:
           mkdir dmg
           cp -R "release/NIO Mate.app" dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname "NIO Mate" -srcfolder dmg -format ULMO "NIO-Mate-$version-universal.dmg"
+          hdiutil create -volname "NIO Mate" -srcfolder dmg -format ULMO "NIO-Mate-$version-${{ matrix.arch }}.dmg"
           # 刚生成的文件偶尔还被系统占用，等一会儿再校验一次。
-          hdiutil verify "NIO-Mate-$version-universal.dmg" || { sleep 15; hdiutil verify "NIO-Mate-$version-universal.dmg"; }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dmg
-          path: "*.dmg"
-          if-no-files-found: error
-
-  # 打包用的是 Apple 芯片的机器，Intel 程序要在 Intel 机器上打开一次才算能用。
-  intel:
-    needs: dmg
-    runs-on: macos-15-intel
-    timeout-minutes: 10
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: dmg
-      - run: |
-          test "$(uname -m)" = x86_64
+          hdiutil verify "NIO-Mate-$version-${{ matrix.arch }}.dmg" || { sleep 15; hdiutil verify "NIO-Mate-$version-${{ matrix.arch }}.dmg"; }
+      - name: 打开 DMG 里的应用，等服务启动
+        run: |
           mkdir mnt
           hdiutil attach -nobrowse -readonly -mountpoint mnt ./*.dmg
           cp -R "mnt/NIO Mate.app" .
@@ -73,6 +55,11 @@ jobs:
           open "NIO Mate.app"
           curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:17659/health
           pgrep -fl "NIO Mate.app/Contents/MacOS/NIO Mate"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg-${{ matrix.arch }}
+          path: "*.dmg"
+          if-no-files-found: error
 
   docker:
     strategy:
@@ -113,7 +100,7 @@ jobs:
 
   publish:
     if: github.ref_type == 'tag'
-    needs: [intel, docker]
+    needs: [dmg, docker]
     runs-on: ubuntu-latest
     permissions:
       contents: write

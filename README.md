@@ -104,9 +104,9 @@ Docker 版用浏览器查看。统计总览把补能、里程、电耗和花费�
 
 ### Mac 版
 
-需要 macOS 14 或更高版本。v2.12.2 及以前的版本只支持 Apple 芯片，之后的也支持 Intel。
+需要 macOS 14 或更高版本。
 
-1. 在 [Releases](https://github.com/icekale/nio-mate/releases/latest) 下载 DMG，把应用拖到「应用程序」。
+1. 在 [Releases](https://github.com/icekale/nio-mate/releases/latest) 下载 DMG，把应用拖到「应用程序」。Apple 芯片选文件名带 `arm64` 的，Intel 选带 `intel` 的，v2.12.3 及以前的版本没有 Intel 的。不确定是哪种，点屏幕左上角的苹果图标，看「关于本机」。
 2. 按下面的说明放行并打开应用。
 3. 进入 **设置 → 我的账号**，选择品牌，用手机号和短信验证码登录，蔚来账号也可以用密码。应用会自动读取车辆并开始记录。
 
@@ -193,7 +193,7 @@ Docker 版部署在 NAS 上时，Mac 版可以直接显示它的数据：打开 
 
 应用每天向 GitHub 查询一次最新版本，有新版本时提醒一次，并在 **设置 → 应用更新** 里列出更新内容和步骤，不会自动下载或安装。不想查询可以在「设置 → 同步与设置 → 提醒」里关闭。
 
-- **Mac 版**：下载新的 DMG，按 ⌘Q 退出 NIO Mate，把新应用拖到「应用程序」并选择「替换」。
+- **Mac 版**：下载新的 DMG（Apple 芯片选 `arm64`，Intel 选 `intel`），按 ⌘Q 退出 NIO Mate，把新应用拖到「应用程序」并选择「替换」。
 - **Docker 版**：运行 `docker pull ghcr.io/icekale/nio-mate:latest`，删除旧容器，再用原来的命令启动。
 - **安卓应用**：下载新的安装包，直接覆盖安装，登录和设置会保留。
 - **Docker Compose**：在源码目录更新代码后重新运行 `docker compose -f apps/session/compose.yaml up -d --build`。Unraid 见[更新说明](deploy/unraid/README.md#更新到新版本)。
@@ -312,7 +312,7 @@ npm run dev
 
 ### 未发布
 
-- **Mac 版支持 Intel**：安装包改为 Apple 芯片和 Intel 通用，不用挑选，文件从约 7 MB 变成约 14 MB。
+- **Mac 版支持 Intel**：多了一个给 Intel Mac 的安装包，文件名带 `intel`；Apple 芯片的仍是 `arm64`。「设置 → 应用更新」会按这台 Mac 的芯片给出对应的安装包。
 - **Docker 镜像也在 Docker Hub 提供**：`ghcr.io` 拉不动时，可以用 `icekale/nio-mate:latest`，内容相同。
 - **「设置」里可以直接反馈问题**：「设置」最后多了「反馈问题」，打开主页的[反馈页](https://niomate.net/feedback.html)，不用登录，也不用 GitHub 账号。安装方式和版本号会先填好，其他内容由你自己写，不会自动上传日志或车辆数据。
 

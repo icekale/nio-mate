@@ -23,12 +23,23 @@ async fn serve(release: Value) -> String {
     url
 }
 
+/// The package for the chip this runs on, and the one that must not be offered.
+const CHIPS: [&str; 2] = if cfg!(target_arch = "aarch64") {
+    ["arm64", "intel"]
+} else {
+    ["intel", "arm64"]
+};
+
 fn release(version: &str) -> Value {
-    let file = format!("NIO-Mate-{version}-universal.dmg");
-    let url = format!("https://github.com/icekale/nio-mate/releases/download/v{version}/{file}");
+    let [ours, other] = CHIPS.map(|chip| {
+        let file = format!("NIO-Mate-{version}-{chip}.dmg");
+        let url =
+            format!("https://github.com/icekale/nio-mate/releases/download/v{version}/{file}");
+        json!({"name": file, "browser_download_url": url})
+    });
     json!({
         "tag_name": format!("v{version}"), "published_at": "2026-12-28T00:00:00Z", "body": "## 更新内容",
-        "assets": [{"name": "SHA256SUMS.txt", "browser_download_url": "x"}, {"name": file, "browser_download_url": url}],
+        "assets": [{"name": "SHA256SUMS.txt", "browser_download_url": "x"}, other, ours],
     })
 }
 
@@ -56,7 +67,8 @@ async fn a_new_release_is_told_once_and_outside_the_quiet_hours() {
     updates::check(&root, &newer, false).await.unwrap();
     let latest = updates::status(&root)["latest"].clone();
     assert_eq!(latest["version"], "99.10.0");
-    assert!(latest["download"].as_str().unwrap().ends_with(".dmg"));
+    let package = format!("-{}.dmg", CHIPS[0]);
+    assert!(latest["download"].as_str().unwrap().ends_with(&package));
     updates::tell(&root, &options, NIGHT);
     assert!(told().is_empty(), "quiet hours");
     updates::tell(&root, &options, NOON);

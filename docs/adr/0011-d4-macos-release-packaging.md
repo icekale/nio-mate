@@ -10,7 +10,7 @@
 
 2026-12-26：项目没有 Apple 开发者账号，暂不做 Developer ID 签名与公证。发布包沿用 ad hoc 签名，只在 GitHub 的 README 提示使用者如何放行，应用内不加提示。
 
-2027-01-01：维护者决定支持 Intel Mac。发布包改为 Apple 芯片和 Intel 通用的一个 DMG，取代下文的“arm64 先行”。
+2027-01-01：维护者决定支持 Intel Mac。Apple 芯片和 Intel 各出一个 DMG，不做通用包，取代下文的“arm64 先行”。
 
 ## Context（背景）
 
