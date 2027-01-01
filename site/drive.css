@@ -51,13 +51,26 @@
 .tale .btn.plain { padding-inline: 8px; background: none; color: inherit; text-decoration: underline; text-underline-offset: 4px; }
 .paper { max-width: min(92vw, 900px); padding: 20px; border: 0; border-radius: 24px; background: #16224a; color: #e9e4ff; text-align: center; }
 .paper::backdrop { background: rgb(5 8 24 / 72%); }
-.paper img { display: block; max-height: min(68svh, 640px); width: auto; height: auto; margin-inline: auto; border-radius: 12px; }
+.paper div { display: grid; place-items: center; }
+/* 先是画布，存好后换成图片 */
+.paper div > * { max-width: 100%; max-height: min(68svh, 640px, 100svh - 240px); border-radius: 12px; }
 .paper p { margin-top: 16px; }
+.paper .size { display: flex; justify-content: center; gap: 28px; margin-top: -8px; }
+/* 两张壁纸一横一竖，留一样高的位置，换的时候按钮不会跳 */
+.paper .size + div { height: min(62svh, 520px); margin-top: 8px; }
+.paper .size + div > * { max-height: min(62svh, 520px); }
+.size button { min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: 500 15px var(--text); cursor: pointer; }
+.size button:is(:hover, [aria-pressed="true"]) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 7px; }
+.size button[aria-pressed="true"] { color: #ebff68; font-weight: 600; }
+.nth:empty { display: none; }
+.nth { font-weight: 600; }
 .paper .hold { display: none; font-size: 14px; }
 .paper :focus-visible { outline-color: #e9e4ff; }
 .paper .btn { border: 0; background: #ebff68; color: #16224a; cursor: pointer; }
+/* 原图还没存好 */
+.paper a:not([href]) { opacity: .5; }
 .paper .btn.plain { background: none; color: inherit; text-decoration: underline; text-underline-offset: 4px; }
-@media (hover: none) { .paper .hold { display: block; } }
+@media (hover: none) { .paper .hold { display: block; margin-top: 8px; } }
 @media (prefers-reduced-motion: no-preference) {
   .lamp[aria-pressed="false"]::before { animation: firefly 2.8s ease-in-out infinite; }
   @keyframes firefly { 0%, 55%, 100% { box-shadow: 0 0 0 1.5px var(--ink), 0 0 0 1.5px transparent; } 25% { background: #ebff68; box-shadow: 0 0 0 1.5px var(--ink), 0 0 12px 5px #d9f23c; } }

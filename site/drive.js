@@ -6,13 +6,13 @@ const say = english ? {
   auto: 'Drive', stop: 'Stop', taken: 'You took over',
   off: 'Lights off', on: 'Lights on', light: 'Firefly light',
   tale: 'Che Yin, a poor scholar in 4th-century China, read at night by a bag of fireflies. His surname is also the word for “car”.',
-  end: total => `That’s all ${total}. You’d know these six lights anywhere.`, keep: 'Get the wallpaper', save: 'Save', shut: 'Close', hold: 'You can also touch and hold the picture to save it.', file: 'firefly-night.jpg', picture: 'A road at night with fireflies, and six round lights in the sky',
+  end: total => `That’s all ${total}. You’d know these six lights anywhere.`, keep: 'Get the wallpaper', save: 'Download in 4K', shut: 'Close', hold: 'You can also touch and hold the picture to save it.', file: 'firefly-night.png', pocket: 'firefly-night-phone.png', nth: n => `You’re number ${n.toLocaleString('en')} to gather them all.`, size: 'Wallpaper size', phone: 'Phone', computer: 'Computer', tablet: 'Tablet', picture: 'A road at night with fireflies, and six round lights in the sky',
   date: (y, m, d) => `${d} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m]}<span class="year"> ${y}</span> `,
 } : {
   auto: '帮我开', stop: '停下', taken: '你已接管',
   off: '关灯', on: '开灯', light: '萤光',
   tale: '晋朝的车胤把萤火虫装进袋子，夜里照着读书。他还真姓车。',
-  end: total => `${total} 条都看完了。这六盏灯，你应该认得。`, keep: '领一张壁纸', save: '保存', shut: '关闭', hold: '也可以长按图片保存。', file: '萤火虫夜路.jpg', picture: '夜里的公路和萤火虫，天上有六盏圆灯',
+  end: total => `${total} 条都看完了。这六盏灯，你应该认得。`, keep: '领一张壁纸', save: '下载 4K 原图', shut: '关闭', hold: '也可以长按图片保存。', file: '萤火虫夜路.png', pocket: '萤火虫夜路 手机.png', nth: n => `你是第 ${n.toLocaleString('en')} 位收齐萤火虫的人。`, size: '壁纸尺寸', phone: '手机', computer: '电脑', tablet: '平板', picture: '夜里的公路和萤火虫，天上有六盏圆灯',
   date: (y, m, d) => `<span class="year">${y} 年 </span>${m + 1} 月 ${d} 日 `,
 };
 const TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), mix = (a, b, t) => a + (b - a) * t, ease = t => (t = clamp(t), t * t * (3 - 2 * t));
@@ -293,13 +293,29 @@ const swarm = (items, dash, still, onEnd) => {
 const moonAt = time => (((time - Date.UTC(2027, 0, 7, 20, 24)) / 864e5 / 29.530588853) % 1 + 1) % 1;
 const beijing = time => new Date(time + 288e5), hourOf = time => (time + 288e5) / 36e5 % 24;
 
-// 壁纸：夜里的公路，天上是六盏灯。大小正好是这台设备的屏幕
-const wallpaper = (at, time) => {
-  const w = screen.width, h = screen.height, ratio = Math.min(devicePixelRatio, Math.sqrt(15e6 / w / h)), view = Object.assign(document.createElement('canvas'), { width: Math.round(w * ratio), height: Math.round(h * ratio) }), c = view.getContext('2d'), tall = h > w, horizon = h * (tall ? .64 : .62), unit = Math.min(w * .046, h * .03);
+// 壁纸：夜里的公路，天上是六盏灯，比例正好是这台设备的屏幕，大小至少 4K。在电脑和平板上还可以领手机的，用常见的手机比例
+const handheld = ({ width, height }) => Math.min(width, height) < 600;
+// 长边至少 3840、短边至少 2160，屏幕更大就照屏幕。再大手机浏览器画不出来
+const paperSize = (phone, screen, ratio) => {
+  const own = phone === handheld(screen), sides = own ? [screen.width, screen.height] : [440, 956];
+  // 手机横着拿，领到的也是竖的
+  const [w, h] = phone ? sides.sort((a, b) => a - b) : sides;
+  return { w, h, ratio: Math.min(Math.max(own ? ratio : 0, 3840 / Math.max(w, h), 2160 / Math.min(w, h)), Math.sqrt(15e6 / w / h)) };
+};
+const wallpaper = (phone, at, time) => {
+  const { w, h, ratio } = paperSize(phone, screen, devicePixelRatio), view = Object.assign(document.createElement('canvas'), { width: Math.round(w * ratio), height: Math.round(h * ratio) }), c = view.getContext('2d'), tall = h > w, unit = Math.min(w * .046, h * .03), face = h * (phone ? .385 : tall ? .4 : .3);
+  // 手机的路固定用挑好的一段：从左下角进来连着两个缓弯。锁屏的时间在最上面，灯排在它下面
+  const look = phone ? { horizon: h * .63, size: Math.min(w * 1.4, h * .645), fine: 5, at: 2585 } : { horizon: h * (tall ? .64 : .62), size: tall ? w * 1.2 : h * .95, fine: 3, at };
   c.scale(ratio, ratio);
-  scene(c, { w, h, horizon, clear: h * .2, size: tall ? w * 1.2 : h * .95, fine: 3, at, hour: 3.4, colors: looks.firefly.night.map(toRgb), dark: 1, skin: 'firefly', moon: tall ? 0 : moonAt(time), t: 3.4 });
-  shine(c, w / 2, h * (tall ? .4 : .3), unit, 1);
-  return view.toDataURL('image/jpeg', .94);
+  scene(c, { w, h, clear: h * .2, hour: 3.4, colors: looks.firefly.night.map(toRgb), dark: 1, skin: 'firefly', moon: tall ? 0 : moonAt(time), t: 3.4, ...look });
+  // 壁纸会放大了看，光晕用渐变画，不像动画里那样一圈一圈叠
+  c.globalCompositeOperation = 'lighter';
+  for (const lamp of lamps) {
+    const x = w / 2 + lamp.x * unit, y = face + lamp.y * unit, r = unit * 1.7, halo = c.createRadialGradient(x, y, 0, x, y, r);
+    for (let k = -14; k <= 14; k++) halo.addColorStop((20 + k) / 34, css([236, 255, 120], .5 * Math.exp(-Math.abs(k) / 3.4) * (1 - Math.abs(k) / 14)));
+    c.fillStyle = halo; c.fillRect(x - r, y - r, r * 2, r * 2); c.strokeStyle = css([236, 255, 120], .9); c.lineWidth = unit * .1; c.beginPath(); c.arc(x, y, unit, 0, TAU); c.stroke();
+  }
+  return view;
 };
 
 const start = () => {
@@ -388,9 +404,21 @@ const start = () => {
   auto.hidden = still.matches;
   for (const name of ['wheel', 'touchstart', 'keydown']) addEventListener(name, e => { if (!auto.contains(e.target) && performance.now() - off > 400) park(say.taken); }, { passive: true });
 
+  // 第几位收齐的。一台设备只数一次，只告诉服务器「又多一位」；数不到就不写。本地打开不数
+  let nth = 0, asked;
+  const rank = async () => {
+    try { nth = +localStorage.getItem('fireflies'); } catch {}
+    if (!nth && location.hostname === 'niomate.net') try {
+      const reply = await fetch('https://niomate.net/api/fireflies', { method: 'POST' }); if (reply.ok) nth = (await reply.json()).total;
+      localStorage.setItem('fireflies', nth);
+    } catch {}
+    tell();
+  };
+  const tell = () => { const line = document.querySelector('.paper .nth'); if (line && nth > 0) line.textContent = say.nth(nth); };
+
   // 关灯和开灯
   let hush = 0;
-  const flies = swarm(items, dash, still, done => { clearTimeout(hush); tale.hidden = !done; tale.classList.toggle('done', done); tale.firstChild.textContent = done ? say.end(items.length) : ''; });
+  const flies = swarm(items, dash, still, done => { if (done) asked ??= rank(); clearTimeout(hush); tale.hidden = !done; tale.classList.toggle('done', done); tale.firstChild.textContent = done ? say.end(items.length) : ''; });
   const lights = off => {
     if (off === flies.on) return;
     flies.flip(off); root.classList.toggle('lights-off', off); lamp.setAttribute('aria-pressed', off); lamp.textContent = off ? say.on : say.off;
@@ -400,9 +428,15 @@ const start = () => {
   lamp.addEventListener('click', () => lights(!flies.on));
   tale.querySelector('.plain').addEventListener('click', () => lights(false));
   tale.querySelector('.btn').addEventListener('click', () => {
-    const paper = Object.assign(document.createElement('dialog'), { className: 'paper', innerHTML: `<form method="dialog"><img alt="${say.picture}"><p class="hold">${say.hold}</p><p><a class="btn" download="${say.file}">${say.save}</a><button class="btn plain">${say.shut}</button></p></form>` });
-    paper.querySelector('img').src = paper.querySelector('a').href = wallpaper(stops.at(-1).z + 150, stops[0].time);
-    paper.addEventListener('close', () => paper.remove()); document.body.append(paper); paper.showModal();
+    const own = handheld(screen), choice = own ? '' : `<p class="size" role="group" aria-label="${say.size}"><button type="button">${matchMedia('(hover: none)').matches ? say.tablet : say.computer}</button><button type="button">${say.phone}</button></p>`;
+    const paper = Object.assign(document.createElement('dialog'), { className: 'paper', innerHTML: `<form method="dialog">${choice}<div></div><p class="nth"></p><p class="hold">${say.hold}</p><p><a class="btn" tabindex="0" autofocus>${say.save}</a><button class="btn plain">${say.shut}</button></p></form>` });
+    const sizes = [...paper.querySelectorAll('.size button')], link = paper.querySelector('a'), box = paper.querySelector('div'), drawn = []; let now;
+    // 存成原图要一会儿，先把画好的放上去，存好再换成可以长按保存的图片
+    const draw = phone => { const view = wallpaper(phone, stops.at(-1).z + 150, stops[0].time), made = { view }; view.toBlob(blob => { made.view = Object.assign(new Image(), { alt: say.picture, src: made.url = URL.createObjectURL(blob) }); made.view.decode().then(() => { if (now === made) put(made); }); }); return made; };
+    const put = made => { now = made; box.replaceChildren(made.view); if (made.url) link.href = made.url; else link.removeAttribute('href'); };
+    const show = i => { const phone = own || i === 1; put(drawn[i] ??= draw(phone)); link.download = phone ? say.pocket : say.file; sizes.forEach((button, k) => button.setAttribute('aria-pressed', k === i)); };
+    sizes.forEach((button, i) => button.addEventListener('click', () => show(i))); show(0);
+    paper.addEventListener('close', () => { paper.remove(); for (const { url } of drawn) URL.revokeObjectURL(url); }); document.body.append(paper); tell(); paper.showModal();
   });
   addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('.paper')) lights(false); });
   for (const name of ['pointermove', 'touchmove']) addEventListener(name, () => { if (flies.on) stir(); }, { passive: true });
@@ -421,5 +455,5 @@ const start = () => {
   const born = still.matches ? -1e3 : performance.now();
   measure(); frame(performance.now());
 };
-return { start, palette, moonAt, say };
+return { start, palette, moonAt, paperSize, say };
 })();
