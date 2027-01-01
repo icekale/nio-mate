@@ -42,7 +42,7 @@
   <div class="pages"><a href="docs.html">Quick start</a><a href="ai.html">Install with AI</a><a href="install.html">Install</a></div>
   <p>Using it</p>
   <div class="pages"><a href="guide.html" aria-current="page">Feature guide</a><a href="faq.html">FAQ</a></div>
-  <div class="more"><p>On this page</p><a href="#car">Vehicle status</a><a href="#road">Trips and places</a><a href="#energy">Charging, swaps and battery</a><a href="#stats">Statistics and costs</a><a href="#link">Notifications, rewards, connections</a><a href="#next">Coming in the next version</a></div>
+  <div class="more"><p>On this page</p><a href="#car">Vehicle status</a><a href="#road">Trips and places</a><a href="#energy">Charging, swaps and battery</a><a href="#stats">Statistics and costs</a><a href="#link">Notifications, rewards, connections</a></div>
   <div class="more"><p>Reference</p><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.en.md">Configuration reference</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/contracts/mqtt.md">MQTT fields</a><a href="https://github.com/icekale/nio-mate/blob/main/README.en.md#changelog">Changelog</a></div>
 </nav>
 <main class="doc-main">
@@ -57,8 +57,7 @@
   <div><h2>Trips and places</h2><p><a href="#drives">Trip log</a><a href="#map">Trip map and timeline</a><a href="#places">Places</a><a href="#fence">Geofences</a><a href="#journeys">Journeys</a></p></div>
   <div><h2>Charging, swaps and battery</h2><p><a href="#swaps">Swap archive</a><a href="#charge">Charging records</a><a href="#battery">Battery & range</a><a href="#orders">Service orders</a></p></div>
   <div><h2>Statistics and costs</h2><p><a href="#overview">Totals</a><a href="#trends">Trends</a><a href="#badges">Achievements & posters</a></p></div>
-  <div><h2>Notifications, rewards, connections</h2><p><a href="#alerts">Notifications and monthly report</a><a href="#rewards">Check-in and rewards</a><a href="#ha">Home Assistant</a><a href="#accounts">Several accounts at once</a><a href="#former">Former car</a><a href="#visitors">Household members and rights</a><a href="#skin">Colours of the three brands</a><a href="#android">Android app</a><a href="#server">Show NAS records on the Mac</a><a href="#backup">Backup and restore</a></p></div>
-  <div><h2>Coming in the next version</h2><p><a href="#language">Interface language</a></p></div>
+  <div><h2>Notifications, rewards, connections</h2><p><a href="#alerts">Notifications and monthly report</a><a href="#rewards">Check-in and rewards</a><a href="#ha">Home Assistant</a><a href="#accounts">Several accounts at once</a><a href="#former">Former car</a><a href="#visitors">Household members and rights</a><a href="#skin">Colours of the three brands</a><a href="#language">Interface language</a><a href="#android">Android app</a><a href="#server">Show NAS records on the Mac</a><a href="#backup">Backup and restore</a></p></div>
 </section>
 
 <section id="car" data-group="Vehicle status">
@@ -81,8 +80,8 @@
     <ul class="plain-list"><li>NIO's official release notes are read automatically, with a link to the original</li><li>Use is counted from the day of installation. A new version that is not installed yet is listed separately as downloading, waiting or installing</li><li>Compares energy use per 100 km in the 30 days before and after an update. Nothing is shown if there are too few trips</li><li>Some minor versions have no release notes. You can add them yourself</li></ul></div>
   </article>
   <article class="item pic" id="tray">
-    <div><h3>Menu bar panel and desktop widget</h3><p class="path">Mac only: click the menu bar icon. Open the widget from the icon's right-click menu</p><p>See the battery level and lock without opening a window.</p>
-    <ul class="plain-list"><li>Show one car, or all cars at once</li><li>Choose which figures appear in the menu bar under Settings → Sync & settings → Menu bar</li><li>NIO Radio is off by default and is turned on there too</li></ul></div>
+    <div><h3>Menu bar panel and desktop widget</h3><p class="path">Mac only: click the menu bar icon. Open the desktop widget from the icon's right-click menu. The system widget is in the widget gallery of macOS</p><p>See the battery level and lock without opening a window.</p>
+    <ul class="plain-list"><li>Show one car, or all cars at once</li><li>Choose which figures appear in the menu bar under Settings → Sync & settings → Menu bar</li><li>NIO Radio is off by default and is turned on there too</li><li>The system widget has the same sizes as Weather and Calendar and lines up with them. Right-click an empty part of the desktop, choose Edit Widgets, search for NIO Mate and drag it to the desktop or Notification Center. "Vehicle status" can be fixed to one car, "All cars" shows up to 3 cars</li></ul></div>
     <img data-shot="en/$-panel.webp" src="../img/en/nio-panel.webp" width="728" height="614" loading="lazy" alt="Menu bar panel: battery level, range, lock, check-in and rewards">
   </article>
 </section>
@@ -160,7 +159,7 @@
   </article>
   <article class="item" id="rewards" data-words="mystery box points">
     <div><h3>Check-in and rewards</h3><p class="path">Rewards → Points check-in, Automatic tasks, Stock alerts</p><p>See the check-in calendar, points and rewards you can collect.</p>
-    <ul class="plain-list"><li>The daily check-in runs at 9 am Beijing time. The Mac version checks in automatically by default, the Docker version only reads the status</li><li>After an automatic check-in, the daily card is collected too. This never uses a make-up card</li><li>Automatic make-up check-ins, collecting rewards and opening mystery boxes are off by default</li><li>It can complete tasks for reading articles, watching videos, sharing posters and viewing campaign pages, or visit the surprise shop every day. All of these are off by default. Posters are only reported as shared and never really shared</li><li>When these are on, requests are sent to NIO with your account. Decide for yourself whether to turn them on</li><li>Stock alerts for swap vouchers and driving service vouchers need separate sign-in details</li><li>ONVO accounts show reward tasks and the "Daily card" scratch card. Automatic scratching and collecting can be turned on. They are off by default and still being tested</li></ul></div>
+    <ul class="plain-list"><li>The daily check-in runs at 9 am Beijing time. The Mac version checks in automatically by default, the Docker version only reads the status</li><li>After an automatic check-in, the daily card is collected too. This never uses a make-up card</li><li>Automatic make-up check-ins, collecting rewards and opening mystery boxes are off by default. With automatic collecting on, rewards of rewards centre tasks are collected too</li><li>It can complete tasks for reading articles, watching videos, sharing posters and viewing campaign pages, or visit the surprise shop every day. All of these are off by default. Posters are only reported as shared and never really shared</li><li>When these are on, requests are sent to NIO with your account. Decide for yourself whether to turn them on</li><li>Stock alerts for swap vouchers and driving service vouchers need separate sign-in details</li><li>ONVO accounts show reward tasks and the "Daily card" scratch card. Automatic scratching and collecting can be turned on. They are off by default and still being tested</li></ul></div>
   </article>
   <article class="item" id="ha" data-words="smart home mqtt automation">
     <div><h3>Home Assistant</h3><p class="path">Settings → Sync & settings → MQTT</p><p>Once connected through MQTT, entities for battery level, doors and windows, charging, position and more appear automatically.</p>
@@ -182,6 +181,10 @@
     <div><h3>Colours of the three brands</h3><p class="path">Settings → Sync & settings → Appearance & photos</p><p>Follows the brand of the car you are viewing by default, or choose one yourself.</p>
     <ul class="plain-list"><li>The web version, Mac window, menu bar panel and desktop widget change together</li><li>Each device has its own choice</li></ul></div>
   </article>
+  <article class="item" id="language" data-words="english chinese translation">
+    <div><h3>Interface language</h3><p class="path">Settings → Sync & settings → Appearance & photos</p><p>Chinese or English. It follows the system by default, or choose one yourself.</p>
+    <ul class="plain-list"><li>Each device has its own choice</li><li>The language of notifications, pushes and the monthly report is chosen under "Notifications", or set with <code>NIO_LANG=en</code>. The Docker version uses Chinese by default, the Mac version follows the system</li></ul></div>
+  </article>
   <article class="item" id="android" data-words="phone apk widget notification tailscale">
     <div><h3>Android app</h3><p class="path">The phone client for the Docker version, installed separately</p><p>Shows the same records as the server. Recording continues even when the phone is off.</p>
     <ul class="plain-list"><li>Notifications from the server appear as system notifications. The home screen widget shows battery level, range and whether the car is locked, updated about every 15 minutes</li><li>Tailscale is built in, so it also connects away from home, without using the system VPN. To set it up, press and hold the app icon and tap "Remote access"</li><li>To download and install it, see the <a href="install.html#android">installation steps</a></li></ul></div>
@@ -196,14 +199,7 @@
   </article>
 </section>
 
-<section id="next" data-group="Coming in the next version">
-  <h2>Coming in the next version</h2>
-  <article class="item" id="language" data-words="english chinese translation">
-    <div><h3>Interface language</h3><p class="path">Settings → Sync & settings → Appearance & photos</p><p>Choose Chinese or English. It follows the system by default. The language of notifications and pushes is chosen under "Notifications", or set with <code>NIO_LANG=en</code>.</p></div>
-  </article>
-</section>
-
-<p class="after">Written for v2.12.3. Screenshots use demo data. What you can see depends on the model and the rights of the account.</p>
+<p class="after">Written for v2.13.0. Screenshots use demo data. What you can see depends on the model and the rights of the account.</p>
 <p class="turn"><a href="install.html">Previous: Install</a><a href="faq.html">Next: FAQ</a></p>
 </main>
 </div>
