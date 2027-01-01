@@ -471,6 +471,10 @@ test("速度分布按时间计算，不按采样次数", () => {
   // 合并过的行程，过夜的时间不算；没有信号但在往前开的要算
   const night = [[0, 31, 90], [1, 31.01, 90], [600, 31.01, 90], [601, 31.02, 90], [641, 31.42, 90]].map(([minute, lat, speed]) => ({ ...at(minute, lat), speed }));
   assert.deepEqual(speedShares(night).map(row => [row.label, row.minutes]), [["80–120", 42]]);
+  // 知道每一段的起止时，停 20 分钟换电也不算慢慢开
+  const swap = [[0, 31], [1, 31.02], [21, 31.02], [22, 31.04]].map(([minute, lat]) => at(minute, lat));
+  const legs = [{ startAt: 0, endAt: 60_000 }, { startAt: 21 * 60_000, endAt: 22 * 60_000 }];
+  assert.deepEqual(speedShares(swap, legs).map(row => [row.label, row.minutes]), [["120 以上", 2]]);
   assert.ok(toGpx([{ name: "", drive: {}, positions: measured }])!.text.includes("<ele>12</ele>"));
 });
 
