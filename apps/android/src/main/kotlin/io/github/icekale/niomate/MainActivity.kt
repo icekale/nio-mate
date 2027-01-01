@@ -83,6 +83,7 @@ class MainActivity : Activity() {
     /** 服务器回答了 5xx。系统先报告这个，再报告页面开始载入。 */
     private var refused = false
     private var chosen: ValueCallback<Array<Uri>>? = null
+    private var update: Update? = null
     private val slow = Runnable { showCover(getString(R.string.connecting)) }
     private val late = Runnable {
         fail(getString(R.string.no_answer))
@@ -97,6 +98,8 @@ class MainActivity : Activity() {
             return finish()
         }
         server = saved
+        // 装好以后留下的。被系统回收后回来的不删，安装器可能正要读它
+        if (state == null) SharedFiles.newVersion(this).delete()
         page = state?.getString(PAGE)?.takeIf { originOf(it) == server.url } ?: (server.url + "/")
         setContentView(R.layout.main)
         fitBars(findViewById(R.id.bar), findViewById(R.id.content))
@@ -239,6 +242,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         if (::web.isInitialized) {
             arrived()
+            update?.close()
             web.destroy()
         }
         super.onDestroy()
@@ -346,9 +350,9 @@ class MainActivity : Activity() {
             if (types.isNotEmpty() && types.all { '/' in it }) pick.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
             val chooser = Intent.createChooser(pick, null)
             if (params.isCaptureEnabled) {
-                PhotoProvider.file(this@MainActivity).delete()
-                val camera = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, PhotoProvider.URI)
-                camera.clipData = ClipData.newRawUri("", PhotoProvider.URI)
+                SharedFiles.photo(this@MainActivity).delete()
+                val camera = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, SharedFiles.PHOTO)
+                camera.clipData = ClipData.newRawUri("", SharedFiles.PHOTO)
                 camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(camera))
             }
@@ -359,7 +363,7 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         if (request != CHOOSE_FILE) return
-        val photo = PhotoProvider.URI.takeIf { PhotoProvider.file(this).length() > 0 }
+        val photo = SharedFiles.PHOTO.takeIf { SharedFiles.photo(this).length() > 0 }
         val file = if (result == RESULT_OK) data?.data ?: photo else null
         chosen?.onReceiveValue(file?.let { arrayOf(it) })
         chosen = null
@@ -387,6 +391,12 @@ class MainActivity : Activity() {
         /** 网页用它提示有没有新的安装包 */
         @JavascriptInterface
         fun version(): String = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+
+        /** 下载并安装新版本。不收地址，装什么由应用问服务器 */
+        @JavascriptInterface
+        fun update() = runOnUiThread {
+            if (this@MainActivity.update?.open != true && !isFinishing) this@MainActivity.update = Update(this@MainActivity, server)
+        }
 
         /** 状态栏跟随皮肤的颜色 */
         @JavascriptInterface

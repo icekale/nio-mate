@@ -12,9 +12,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Only finished releases: the packages are uploaded before a release appears here, and drafts and
-/// pre-releases never do.
-pub const LATEST: &str = "https://api.github.com/repos/icekale/nio-mate/releases/latest";
+/// The copy on the homepage, which also opens where GitHub does not, and GitHub itself. Both give
+/// only finished releases. The copy is made when the homepage is published, so it can be behind.
+pub const SOURCES: [&str; 2] = [
+    "https://niomate.net/download/latest.json",
+    "https://api.github.com/repos/icekale/nio-mate/releases/latest",
+];
+const COPIES: &str = "https://niomate.net/download/";
 const PAGES: &str = "https://github.com/icekale/nio-mate/releases/";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 /// Each release has one Mac package for Apple chips and one for Intel.
@@ -36,6 +40,14 @@ struct Release {
     page: String,
     /// The Mac package for this chip.
     download: Option<String>,
+    android: Option<Package>,
+}
+
+/// What the Android app installs: where it is, in the order to try, and its checksum.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Package {
+    urls: Vec<String>,
+    sha256: String,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -97,47 +109,69 @@ fn release_from(body: &Value) -> Option<Release> {
     let text = |value: &Value| value.as_str().unwrap_or("").to_string();
     let version = body["tag_name"].as_str()?.strip_prefix('v')?;
     numbers(version)?;
-    let ours = |url: &Value| url.as_str().is_some_and(|url| url.starts_with(PAGES));
-    let assets = body["assets"].as_array().into_iter().flatten();
-    let package = assets
-        .filter(|asset| asset["name"].as_str().is_some_and(|n| n.ends_with(PACKAGE)))
-        .map(|asset| &asset["browser_download_url"])
-        .find(|url| ours(url));
+    let package = |ending: &str| {
+        let mut assets = body["assets"].as_array()?.iter();
+        let asset = assets.find(|a| a["name"].as_str().is_some_and(|n| n.ends_with(ending)))?;
+        let url = asset["browser_download_url"].as_str()?;
+        let ours = url.starts_with(COPIES) || url.starts_with(PAGES);
+        ours.then(|| (asset, url.to_string()))
+    };
+    let android = package("-android.apk").and_then(|(asset, url)| {
+        let original = format!("{PAGES}download/v{version}/{}", asset["name"].as_str()?);
+        let sha256 = asset["digest"].as_str()?.strip_prefix("sha256:")?;
+        let mut urls = vec![url, original];
+        urls.dedup();
+        Some(Package {
+            urls,
+            sha256: sha256.to_string(),
+        })
+    });
     Some(Release {
         version: version.to_string(),
         published_at: text(&body["published_at"]),
         notes: text(&body["body"]),
         page: format!("{PAGES}tag/v{version}"),
-        download: package.map(text),
+        download: package(PACKAGE).map(|(_, url)| url),
+        android,
     })
 }
 
-/// What the page shows; `latest` is null unless it is newer than this program.
+/// What the page shows; `latest` is null unless it is newer than this program. The Android app is
+/// updated on its own, so `android` is there either way.
 pub fn status(data_dir: &Path) -> Value {
     let saved = read(data_dir);
+    let version = saved.release.version.clone();
+    let android = saved.release.android.as_ref();
     json!({
         "current": CURRENT,
         "app": if on_mac() { "mac" } else { "docker" },
         "dataMounted": data_mounted(data_dir),
         "checkedAt": saved.checked_at,
+        "android": android.map(|p| json!({"version": version, "urls": p.urls, "sha256": p.sha256})),
         "latest": is_newer(&saved.release.version).then_some(saved.release),
     })
 }
 
-/// Asks GitHub for the latest release. With `seen` the owner is looking at the answer.
-pub async fn check(data_dir: &Path, source: &str, seen: bool) -> Result<(), String> {
+async fn ask(client: &reqwest::Client, source: &str) -> Option<Release> {
+    let response = client.get(source).send().await.ok()?;
+    let response = response.error_for_status().ok()?;
+    release_from(&response.json().await.ok()?)
+}
+
+/// Asks both sources for the latest release and keeps the newer answer, the copy when they agree.
+/// With `seen` the owner is looking at the answer.
+pub async fn check(data_dir: &Path, sources: [&str; 2], seen: bool) -> Result<(), String> {
     let client = reqwest::Client::builder()
         .user_agent("NIO-Mate (+https://github.com/icekale/nio-mate)")
-        .timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(10))
         .build()
         .map_err(|err| err.to_string())?;
-    let response = client.get(source).send().await;
-    let response = response.map_err(|_| "无法连接 GitHub，请检查网络后重试")?;
-    let response = response
-        .error_for_status()
-        .map_err(|_| "GitHub 暂时没有回答，请稍后重试")?;
-    let body: Value = response.json().await.unwrap_or_default();
-    let release = release_from(&body).ok_or("GitHub 的回答无法识别，请到发布页查看")?;
+    let [copy, github] = sources.map(|source| ask(&client, source));
+    let (copy, github) = tokio::join!(copy, github);
+    // Of equal ones `max_by_key` takes the last.
+    let release = [github, copy].into_iter().flatten();
+    let release = release.max_by_key(|release| numbers(&release.version));
+    let release = release.ok_or("查不到最新版本，请检查网络后重试")?;
     let mut saved = read(data_dir);
     saved.checked_at = current_timestamp();
     if seen {
@@ -184,8 +218,11 @@ pub async fn run(config: DaemonConfig, client: Option<Arc<Client>>) {
         options.desktop_notify_file.get_or_insert(notices);
         if options.rules.wants("update") {
             let now = current_timestamp();
-            if now - read(&config.data_dir).checked_at >= CHECK_INTERVAL_MS {
-                if let Err(err) = check(&config.data_dir, LATEST, false).await {
+            let saved = read(&config.data_dir);
+            // Right after an update the answer is the one of the old version.
+            let outdated = numbers(&saved.release.version) < numbers(CURRENT);
+            if outdated || now - saved.checked_at >= CHECK_INTERVAL_MS {
+                if let Err(err) = check(&config.data_dir, SOURCES, false).await {
                     eprintln!("[nio-mated] 检查新版本失败: {err}");
                 }
             }

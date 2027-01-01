@@ -83,7 +83,7 @@ async function updateNotice() {
   const response = await fetch('/api/app-update').catch(() => null);
   if (!response?.ok) return;
   const mine = pageAllowed('app', seen);
-  const { app, current, latest, dataMounted } = (await response.json()).update;
+  const { app, current, latest, android, dataMounted } = (await response.json()).update;
   feedbackLink.href = feedbackUrl(globalThis.nioApp ? 'android' : app, current);
   for (const link of document.querySelectorAll('.data-notice')) link.hidden = !mine || dataMounted !== false;
   const version = mine && latest?.version;
@@ -100,18 +100,23 @@ async function updateNotice() {
   const notice = byId('update-notice');
   notice.hidden = !version || version === dismissed;
   notice.textContent = version ? t`有新版本 v${version}，查看更新内容和步骤` : '';
-  appNotice(newerApp(current, latest?.version));
+  appNotice(newerApp(current, latest?.version), android?.urls[0]);
 }
 
-/* 安卓应用要自己下载安装，和服务器分开提示；点开过一次就不再出现，「应用更新」里一直能看到 */
+/* 安卓应用和服务器分开更新，分开提示。旧版应用只能打开下载地址，点开过一次就不再出现，「应用更新」里一直能看到 */
 const SEEN_APP = 'nio-seen-app';
-function appNotice(version) {
+function appNotice(version, download) {
   let dismissed;
   try { dismissed = localStorage.getItem(SEEN_APP); } catch { /* Without storage the notice stays. */ }
-  const notice = byId('app-notice');
-  notice.hidden = !version || version === dismissed;
-  notice.textContent = version ? t`安卓应用有新版本 v${version}，点这里下载安装包` : '';
-  notice.onclick = () => {
+  const notice = byId('app-notice'), own = globalThis.nioApp?.update;
+  notice.hidden = !version || !own && version === dismissed;
+  notice.textContent = !version ? '' : own ? t`安卓应用有新版本 v${version}，点这里更新` : t`安卓应用有新版本 v${version}，点这里下载安装包`;
+  if (download) notice.href = download;
+  notice.onclick = event => {
+    if (own) {
+      event.preventDefault();
+      return nioApp.update();
+    }
     try { localStorage.setItem(SEEN_APP, version); } catch { /* Without storage the notice stays. */ }
     notice.hidden = true;
   };

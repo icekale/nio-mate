@@ -65,7 +65,7 @@
     <h3>Mac app</h3>
     <p class="muted">Needs macOS 14 or later. It only records while the app is open, and not while the Mac sleeps.</p>
     <ol>
-      <li>Download the DMG from the <a href="https://github.com/icekale/nio-mate/releases/latest">release page</a> and drag the app to Applications. With Apple silicon, choose the file with <code>arm64</code> in its name, with Intel the one with <code>intel</code>. v2.12.3 and earlier have no package for Intel. If you are not sure, open the Apple menu in the top left corner and choose About This Mac.</li>
+      <li>Download the installer for <a href="https://niomate.net/download/NIO-Mate-arm64.dmg">Apple silicon</a> or <a href="https://niomate.net/download/NIO-Mate-intel.dmg">Intel</a>. If you are not sure which one you have, open the Apple menu in the top left corner and choose About This Mac. Open the file and drag the app to Applications. Earlier versions are on the <a href="https://github.com/icekale/nio-mate/releases/latest">GitHub release page</a>.</li>
       <li>Double-click to open it once, and close the message from macOS. The app has no Apple developer signature, so it is blocked the first time.</li>
       <li>Open System Settings → Privacy & Security and click "Open Anyway" near the bottom of the page.</li>
       <li>Go to Settings → My accounts, choose the brand and sign in.</li>
@@ -185,7 +185,7 @@ curl -fL --create-dirs \
     <h3>Download and install</h3>
     <p class="muted">Needs 64-bit Android 10 or later. Install the Docker version first, and create an owner account or set an access password.</p>
     <ol>
-      <li>Open the <a href="https://github.com/icekale/nio-mate/releases/latest">release page</a> in the phone's browser and download the file whose name ends in <code>android.apk</code>.</li>
+      <li>Open this page in the phone's browser and <a href="https://niomate.net/download/NIO-Mate-android.apk">download the package</a>. If that doesn't work, download the file whose name ends in <code>android.apk</code> from the <a href="https://github.com/icekale/nio-mate/releases/latest">GitHub release page</a>.</li>
       <li>Tap it to install. If the system asks, allow the browser to install apps. The app is not in an app store, so some phones show another warning.</li>
       <li>Open the app. It looks for the server on the local network. When it is found, enter the access password. If nothing is found, enter the address yourself, for example <code>192.168.1.10:17861</code>. The app only saves an access credential, not the password.</li>
       <li>To get notifications, allow them when the system asks.</li>

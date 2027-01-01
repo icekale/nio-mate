@@ -10,6 +10,8 @@ export interface AppUpdate {
   checkedAt: number;
   /** 比当前版本新的版本 */
   latest: { version: string; publishedAt: string; notes: string; page: string; download: string | null } | null;
+  /** 最新的安卓安装包，和服务器的版本无关。urls 按先后次序试 */
+  android: { version: string; urls: string[]; sha256: string } | null;
 }
 
 export async function loadAppUpdate(check = false): Promise<AppUpdate> {

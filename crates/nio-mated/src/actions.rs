@@ -81,7 +81,7 @@ impl SessionActions for DaemonActions {
         let data_dir = self.config.data_dir.clone();
         Box::pin(async move {
             if check {
-                crate::updates::check(&data_dir, crate::updates::LATEST, true).await?;
+                crate::updates::check(&data_dir, crate::updates::SOURCES, true).await?;
             }
             Ok(crate::updates::status(&data_dir))
         })

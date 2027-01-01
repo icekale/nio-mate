@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 下载新版本后打开系统安装器，每次都由用户确认 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 重启手机后继续定时查提醒 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -58,8 +60,8 @@
                 android:resource="@xml/car_widget" />
         </receiver>
         <provider
-            android:name=".PhotoProvider"
-            android:authorities="io.github.icekale.niomate.photo"
+            android:name=".SharedFiles"
+            android:authorities="io.github.icekale.niomate.files"
             android:exported="false"
             android:grantUriPermissions="true" />
     </application>

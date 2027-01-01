@@ -200,7 +200,7 @@ The first time you open it, it searches the local network for a server. When it 
 
 ### Updating
 
-The app asks GitHub for the latest version once a day. It notifies you once about a new version and lists the changes and steps under **Settings → App updates**. It never downloads or installs anything by itself. You can turn the check off under Settings → Sync & settings → Notifications.
+Once a day the app asks the [NIO Mate website](https://niomate.net/en/) and GitHub for the latest version. It notifies you once about a new version and lists the changes and steps under **Settings → App updates**. It never downloads or installs anything by itself. If GitHub can't be reached, the website is enough to find and download it. You can turn the check off under Settings → Sync & settings → Notifications.
 
 - **Mac app**: download the new DMG (`arm64` for Apple silicon, `intel` for Intel), quit NIO Mate with ⌘Q, drag the new app to Applications and choose Replace.
 - **Docker version**: run `docker pull ghcr.io/icekale/nio-mate:latest`, remove the old container and start it again with the same command as before.
@@ -249,7 +249,7 @@ Records, routes, configuration and sign-in details are all stored on your own de
 | Open-Meteo | Looks up the temperature of earlier trips | The approximate position (to about 10 km) of the start and destination of earlier trips and the month are sent automatically in the background, without route, exact date, account or vehicle information. Each area is only looked up once for each month. You can turn this off under "Map API" |
 | NIO Radio | Reads programmes, covers and audio after you turn the radio on. Mac app only | No account or vehicle information. Off by default |
 | Eastmoney | Reads the petrol prices of all provinces once a day to calculate the petrol money saved | No account, vehicle or position information. The prices of the whole country are read every time |
-| GitHub | Checks for a new version once a day | No vehicle or account information. You can turn this off under "Notifications" |
+| NIO Mate website, GitHub | Checks for a new version once a day. The Android app downloads its updates from there | No vehicle or account information. You can turn this off under "Notifications" |
 | Telegram, webhook, MQTT | Pushes notifications and the monthly report, and connects to Home Assistant. Only active once you fill them in | The content of the notification. The monthly report only contains car names and numbers. MQTT includes the position of the car |
 
 With "AI access" turned on, an AI app that has the key reads your records and sends what it reads to the company that runs it, including the time and distance of every trip and what you paid. Places need a {{SECRET_nf42rzma}}. This is off by default, and NIO Mate itself does not connect to any AI service.
@@ -322,6 +322,11 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 - The app logo and the illustrations on the sign-in page were drawn by this project.
 
 ## Changelog
+
+### Unreleased
+
+- **Updates without GitHub**: looking for a new version now asks the NIO Mate website and GitHub and uses the newer answer. The installers for Mac and Android can be downloaded from the website too. Before, only GitHub was asked, so new versions never showed up where it can't be reached.
+- **The Android app updates itself**: tap the notice on the home page or the button under "Settings → App updates". The app downloads the new version and opens the system's installer for you to confirm, so there is no need to look for the package on GitHub. The content and the signature are checked after the download. This version has to be installed by hand one last time; later ones can be updated this way.
 
 ### v2.15.0
 

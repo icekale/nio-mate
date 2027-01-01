@@ -67,6 +67,16 @@
     <string name="save_failed">Couldn\'t save. Check the free space on the phone</string>
     <string name="saved_picture">Saved to the gallery</string>
     <string name="saved_file">Saved to Downloads</string>
+    <string name="update_title">Update the app</string>
+    <string name="update_looking">Looking for the new version…</string>
+    <string name="update_downloading">Downloading v%1$s…</string>
+    <string name="update_ready">v%1$s has been downloaded. If the system asks, allow NIO Mate to install apps. Your sign-in and settings are kept.</string>
+    <string name="update_install">Install</string>
+    <string name="update_none">The server has not found a package yet. Open Settings → App updates on the page and check for updates first</string>
+    <string name="update_latest">This is already the latest version</string>
+    <string name="update_failed">Couldn\'t download. Check the phone\'s network and free space, then try again</string>
+    <string name="update_signature">This app was not installed from a released package, so the new version can\'t replace it. Uninstall it first, then install the released package</string>
+    <string name="update_no_installer">There is no app on this phone that can install packages</string>
 
     <!-- 小组件。与 src/lib/tray-panel.ts 相同的词，译文也相同 -->
     <string name="widget_sample">Actual 390 km</string>

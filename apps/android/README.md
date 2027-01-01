@@ -32,3 +32,5 @@ shasum -a 256 "NIO-Mate-$version-android.apk" >> SHA256SUMS.txt
 gh release upload "v$version" "NIO-Mate-$version-android.apk" SHA256SUMS.txt --clobber
 gh release edit "v$version" --draft=false --latest
 ```
+
+公开后在 Actions 里运行「发布主页」，主页上的安装包才会换成这一版，见 [ADR 0060](../../docs/adr/0060-update-copies.md)。

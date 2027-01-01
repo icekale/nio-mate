@@ -6,12 +6,13 @@ import { loadAppUpdate, releaseNotes, type AppUpdate } from "../lib/app-update";
 import { fmtTime } from "../lib/vehicle";
 
 const FRESH = 10 * 60_000;
+const RELEASES = "https://github.com/icekale/nio-mate/releases/latest";
 const README = t`https://github.com/icekale/nio-mate#更新到新版本`;
 const KEEP_DATA = t`https://github.com/icekale/nio-mate#把记录存到容器外`;
 
 function MacSteps({ download, page }: { download: string | null; page: string }) {
   return <ol>
-    <li><a className="btn primary" href={download ?? page} target="_blank" rel="noreferrer">{t`下载安装包`}</a></li>
+    <li><a className="btn primary" href={download ?? page} target="_blank" rel="noreferrer">{t`下载安装包`}</a>{download && say` 下载不了时，到 ${<a href={page} target="_blank" rel="noreferrer">{t`GitHub 发布页`}</a>}下载。`}</li>
     <li>{t`下载完成后按 ⌘Q 退出 NIO Mate。只关闭窗口时，它还在菜单栏运行。`}</li>
     <li>{t`打开下载的 DMG，把 NIO Mate 拖到「应用程序」，选择「替换」，再从「应用程序」打开。`}</li>
     <li>{say`如果系统拦截，到「系统设置 → 隐私与安全性」点「仍要打开」。没有这个按钮时，在终端运行：${<code>xattr -dr com.apple.quarantine "/Applications/NIO Mate.app"</code>}`}</li>
@@ -29,8 +30,8 @@ function DockerSteps() {
   </ol>;
 }
 
-/** 安卓应用在外壳里提供的。旧版应用不会回答版本号 */
-const phone = () => (parent as Window & { nioApp?: { version?: () => string } }).nioApp;
+/** 安卓应用在外壳里提供的。旧版应用不会回答版本号，也不会自己更新 */
+const phone = () => (parent as Window & { nioApp?: { version?: () => string; update?: () => void } }).nioApp;
 
 function PhoneApp({ update }: { update: AppUpdate }) {
   const app = phone();
@@ -40,9 +41,11 @@ function PhoneApp({ update }: { update: AppUpdate }) {
   return <section className="stat-chart app-version">
     <div>
       <h2>{version ? t`安卓应用有新版本 v${version}` : t`安卓应用已是最新版本`}</h2>
-      <p className="stat-note">{installed && t`现在装的是 v${installed}。`}{version && t`下载后直接安装，登录和设置都会保留。`}</p>
+      <p className="stat-note">{installed && t`现在装的是 v${installed}。`}{version && t`登录和设置都会保留。`}</p>
     </div>
-    {version && <a className="btn" href="https://github.com/icekale/nio-mate/releases/latest" target="_blank" rel="noreferrer">{t`下载安装包`}</a>}
+    {version && (app.update
+      ? <button type="button" className="btn" onClick={() => app.update!()}>{t`下载并安装`}</button>
+      : <a className="btn" href={update.android?.urls[0] ?? RELEASES} target="_blank" rel="noreferrer">{t`下载安装包`}</a>)}
   </section>;
 }
 
