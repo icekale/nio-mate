@@ -22,7 +22,7 @@ const KINDS = [
   { id: "monthly", label: t`每月用车月报`, hint: t`每月 1 日上午 9 点后发送上个月的里程、补能和花费` },
   { id: "rewards", label: t`签到与福利结果`, hint: t`只推送到手机，Mac 应用不弹通知` },
   { id: "backup", label: t`自动备份没有成功`, hint: t`连续一天不成功时提醒，之后每周一次` },
-  { id: "update", label: t`NIO Mate 新版本`, hint: t`每天向 GitHub 查询一次；关闭后只在打开「应用更新」时查询` },
+  { id: "update", label: t`NIO Mate 新版本`, hint: t`每天向 NIO Mate 主页和 GitHub 查询一次；关闭后只在打开「应用更新」时查询` },
 ];
 const DEFAULT_QUIET = ["23:00", "07:00"];
 const PUSH = [

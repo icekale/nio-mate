@@ -25,6 +25,10 @@ jobs:
         with:
           fetch-depth: 0
       - run: node scripts/stamp-site.mjs site
+      # 安装包和版本信息，给连不上 GitHub 的人用
+      - run: node scripts/mirror-release.mjs site
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

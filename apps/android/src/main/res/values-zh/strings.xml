@@ -66,6 +66,16 @@
     <string name="save_failed">保存失败，请检查手机的剩余空间</string>
     <string name="saved_picture">已保存到相册</string>
     <string name="saved_file">已保存到「下载」</string>
+    <string name="update_title">更新应用</string>
+    <string name="update_looking">正在查找新版本…</string>
+    <string name="update_downloading">正在下载 v%1$s…</string>
+    <string name="update_ready">v%1$s 已下载。系统询问时，请允许 NIO Mate 安装应用。登录和设置都会保留。</string>
+    <string name="update_install">安装</string>
+    <string name="update_none">服务器还没有查到安装包。请先在页面的「设置 → 应用更新」里检查更新</string>
+    <string name="update_latest">已经是最新版本</string>
+    <string name="update_failed">下载失败，请检查手机的网络和剩余空间，再试一次</string>
+    <string name="update_signature">现在装的不是发布的安装包，不能直接换成新版本。请先卸载，再安装发布的安装包</string>
+    <string name="update_no_installer">手机上没有可以安装应用的程序</string>
 
     <!-- 小组件。与 src/lib/tray-panel.ts 相同的词，译文也相同 -->
     <string name="widget_sample">实际 390 km</string>

@@ -30,16 +30,26 @@ const CHIPS: [&str; 2] = if cfg!(target_arch = "aarch64") {
     ["intel", "arm64"]
 };
 
+const COPIES: &str = "https://niomate.net/download";
+
+/// Nothing listens there.
+const NOWHERE: &str = "http://127.0.0.1:1";
+
+fn github(version: &str) -> String {
+    format!("https://github.com/icekale/nio-mate/releases/download/v{version}")
+}
+
 fn release(version: &str) -> Value {
-    let [ours, other] = CHIPS.map(|chip| {
-        let file = format!("NIO-Mate-{version}-{chip}.dmg");
-        let url =
-            format!("https://github.com/icekale/nio-mate/releases/download/v{version}/{file}");
-        json!({"name": file, "browser_download_url": url})
-    });
+    release_at(version, &github(version))
+}
+
+fn release_at(version: &str, place: &str) -> Value {
+    let asset = |file: String| json!({"name": file, "browser_download_url": format!("{place}/{file}"), "digest": "sha256:ab12"});
+    let [ours, other] = CHIPS.map(|chip| asset(format!("NIO-Mate-{version}-{chip}.dmg")));
+    let phone = asset(format!("NIO-Mate-{version}-android.apk"));
     json!({
         "tag_name": format!("v{version}"), "published_at": "2026-12-28T00:00:00Z", "body": "## 更新内容",
-        "assets": [{"name": "SHA256SUMS.txt", "browser_download_url": "x"}, other, ours],
+        "assets": [{"name": "SHA256SUMS.txt", "browser_download_url": "x"}, other, ours, phone],
     })
 }
 
@@ -58,13 +68,17 @@ async fn a_new_release_is_told_once_and_outside_the_quiet_hours() {
     };
 
     let same = serve(release(env!("CARGO_PKG_VERSION"))).await;
-    updates::check(&root, &same, false).await.unwrap();
+    updates::check(&root, [NOWHERE, &same], false)
+        .await
+        .unwrap();
     updates::tell(&root, &options, NOON);
     assert!(updates::status(&root)["latest"].is_null());
     assert!(told().is_empty());
 
     let newer = serve(release("99.10.0")).await;
-    updates::check(&root, &newer, false).await.unwrap();
+    updates::check(&root, [NOWHERE, &newer], false)
+        .await
+        .unwrap();
     let latest = updates::status(&root)["latest"].clone();
     assert_eq!(latest["version"], "99.10.0");
     let package = format!("-{}.dmg", CHIPS[0]);
@@ -78,14 +92,65 @@ async fn a_new_release_is_told_once_and_outside_the_quiet_hours() {
 
     // Already seen on the page, so there is nothing left to tell.
     let next = serve(release("99.11.0")).await;
-    updates::check(&root, &next, true).await.unwrap();
+    updates::check(&root, [NOWHERE, &next], true).await.unwrap();
     updates::tell(&root, &options, NOON);
     assert_eq!(told().len(), 1);
 
     // An answer that makes no sense keeps the last one.
     let broken = serve(json!({"message": "rate limit"})).await;
-    assert!(updates::check(&root, &broken, true).await.is_err());
+    assert!(updates::check(&root, [NOWHERE, &broken], true)
+        .await
+        .is_err());
     assert_eq!(updates::status(&root)["latest"]["version"], "99.11.0");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn the_newer_answer_counts_and_the_copy_when_both_agree() {
+    let root = std::env::temp_dir().join(format!("nio-updates-{}", nio_auth::random_uuid()));
+    std::fs::create_dir_all(&root).unwrap();
+    let old = serve(release_at("99.9.0", COPIES)).await;
+    let copy = serve(release_at("99.10.0", COPIES)).await;
+    let original = serve(release("99.10.0")).await;
+    let look = async |sources: [&str; 2]| {
+        updates::check(&root, sources, true).await.unwrap();
+        let status = updates::status(&root);
+        let download = status["latest"]["download"].as_str().unwrap().to_string();
+        assert_eq!(status["latest"]["version"], status["android"]["version"]);
+        assert_eq!(status["android"]["sha256"], "ab12");
+        (download, status["android"]["urls"].clone())
+    };
+    let apk = "NIO-Mate-99.10.0-android.apk";
+    let from_github = format!("{}/{apk}", github("99.10.0"));
+
+    let (download, urls) = look([&copy, &original]).await;
+    assert!(download.starts_with(COPIES), "{download}");
+    assert_eq!(urls, json!([format!("{COPIES}/{apk}"), from_github]));
+    // The homepage was not published after the release.
+    let (download, urls) = look([&old, &original]).await;
+    assert!(download.starts_with(&github("99.10.0")), "{download}");
+    assert_eq!(urls, json!([from_github]));
+    // One of the two cannot be reached.
+    assert!(look([&copy, NOWHERE]).await.0.starts_with(COPIES));
+    assert!(look([NOWHERE, &original]).await.0.contains("github.com"));
+    assert!(updates::check(&root, [NOWHERE, NOWHERE], true)
+        .await
+        .is_err());
+
+    // The server is up to date and the phone may not be.
+    let same = serve(release_at(env!("CARGO_PKG_VERSION"), COPIES)).await;
+    updates::check(&root, [&same, NOWHERE], true).await.unwrap();
+    let status = updates::status(&root);
+    assert!(status["latest"].is_null());
+    assert_eq!(status["android"]["version"], env!("CARGO_PKG_VERSION"));
+
+    // Packages from anywhere else are not passed on.
+    let other = serve(release_at("99.12.0", "https://example.com/download")).await;
+    updates::check(&root, [&other, NOWHERE], true)
+        .await
+        .unwrap();
+    let status = updates::status(&root);
+    assert!(status["latest"]["download"].is_null() && status["android"].is_null());
     std::fs::remove_dir_all(root).unwrap();
 }
 

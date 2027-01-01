@@ -65,12 +65,12 @@
     <h3>Mac 应用</h3>
     <p class="muted">需要 macOS 14 或更高版本。应用开着时才记录，Mac 睡眠时不记录。</p>
     <ol>
-      <li>在<a href="https://github.com/icekale/nio-mate/releases/latest">发布页</a>下载 DMG，把应用拖到「应用程序」。Apple 芯片选文件名带 <code>arm64</code> 的，Intel 选带 <code>intel</code> 的，v2.12.3 及以前的版本没有 Intel 的。不确定是哪种，点屏幕左上角的苹果图标，看「关于本机」。</li>
+      <li>下载安装包：<a href="https://niomate.net/download/NIO-Mate-arm64.dmg">Apple 芯片</a>或 <a href="https://niomate.net/download/NIO-Mate-intel.dmg">Intel 芯片</a>。不确定是哪种，点屏幕左上角的苹果图标，看「关于本机」。打开后把应用拖到「应用程序」。以前的版本在 <a href="https://github.com/icekale/nio-mate/releases/latest">GitHub 发布页</a>。</li>
       <li>双击打开一次，看到系统提示后关掉。应用没有 Apple 开发者签名，第一次会被拦住。</li>
       <li>打开「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。</li>
       <li>进入「设置 → 我的账号」，选品牌，再登录。</li>
     </ol>
-    <details><summary>找不到「仍要打开」</summary><p>确认是从上面的发布页下载的，再在终端运行这条命令，然后重新打开应用。</p><div class="code"><pre id="cmd-mac" tabindex="0" aria-label="解除拦截的命令">xattr -dr com.apple.quarantine "/Applications/NIO Mate.app"</pre><button type="button" data-copy="cmd-mac">复制命令</button></div></details>
+    <details><summary>找不到「仍要打开」</summary><p>确认是从上面的链接下载的，再在终端运行这条命令，然后重新打开应用。</p><div class="code"><pre id="cmd-mac" tabindex="0" aria-label="解除拦截的命令">xattr -dr com.apple.quarantine "/Applications/NIO Mate.app"</pre><button type="button" data-copy="cmd-mac">复制命令</button></div></details>
   </div>
 
   <div class="way" id="nas">
@@ -185,7 +185,7 @@ curl -fL --create-dirs \
     <h3>下载和安装</h3>
     <p class="muted">要安卓 10 或更高版本，64 位。先装好 Docker 版，并创建账户或设了访问密码。</p>
     <ol>
-      <li>用手机浏览器打开<a href="https://github.com/icekale/nio-mate/releases/latest">发布页</a>，下载名字以 <code>android.apk</code> 结尾的文件。</li>
+      <li>用手机浏览器打开这一页，<a href="https://niomate.net/download/NIO-Mate-android.apk">下载安装包</a>。下载不了时，到 <a href="https://github.com/icekale/nio-mate/releases/latest">GitHub 发布页</a>下载名字以 <code>android.apk</code> 结尾的文件。</li>
       <li>点开安装。系统询问时，允许浏览器安装应用。它不在应用商店里，有的手机还会再提醒一次。</li>
       <li>打开应用，它会在局域网里找服务器，找到后填访问密码。没找到就自己填地址，例如 <code>192.168.1.10:17861</code>。应用只保存访问凭据，不保存密码。</li>
       <li>想收提醒，就在系统询问时允许通知。</li>

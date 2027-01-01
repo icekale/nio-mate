@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { navGroups, pageLabels } from "../apps/web/nav.js";
+import { mirror } from "./mirror-release.mjs";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const names = ["index.html", "features.html", "cars.html", "updates.html", "docs.html", "ai.html", "install.html", "guide.html", "faq.html", "feedback.html"];
@@ -345,7 +347,8 @@ test("写出来的网址和 README 的位置都在，英文页用英文的那一
   const headings = (file: string) => new Set([...read(file).matchAll(/^#+ (.+)$/gm)].map(([, title]) => slug(title)));
   for (const [name, page] of pages) {
     const english = name.startsWith("en/"), body = page.replace(/<head>[\s\S]*?<\/head>|<form id="form"[^>]*>/g, "");
-    for (const [, path, id] of body.matchAll(/https:\/\/niomate\.net\/([\w/.]*)(?:#([\w-]+))?/g)) {
+    // download/ 发布时才有，由「发布时把安装包和版本信息放进 download/」核对
+    for (const [, path, id] of body.matchAll(/https:\/\/niomate\.net\/(?!download\/)([\w/.]*)(?:#([\w-]+))?/g)) {
       assert.equal(path.startsWith("en/"), english, `${name}: ${path}`);
       assert.ok(pages.get(path)!.includes(id ? `id="${id}"` : "<main"), `${name}: ${path}#${id}`);
     }
@@ -487,4 +490,40 @@ test("换配色时，英文页用上一级的图片", () => {
     });
     assert.equal(picture.src, `${folder}onvo-web.webp`);
   }
+});
+
+test("发布时把安装包和版本信息放进 download/，校验值不对就停下", async () => {
+  const site = mkdtempSync(join(tmpdir(), "nio-mirror-")), github = "https://github.com/icekale/nio-mate/releases/download";
+  const files = new Map<string, string>();
+  const release = (version: string, more = {}) => ({
+    tag_name: `v${version}`, published_at: "2027-01-01T00:00:00Z", body: "## 更新内容", draft: false, prerelease: false, ...more,
+    assets: [`NIO-Mate-${version}-arm64.dmg`, `NIO-Mate-${version}-intel.dmg`, `NIO-Mate-${version}-android.apk`, `nio-mate-${version}-docker-arm64.tar.gz`, "SHA256SUMS.txt"].map(name => {
+      const url = `${github}/v${version}/${name}`, content = `${version} ${name}`;
+      files.set(url, content);
+      return { name, size: content.length, digest: `sha256:${createHash("sha256").update(content).digest("hex")}`, browser_download_url: url };
+    }),
+  });
+  // GitHub 的列表按时间排，最新的正式版不一定在最前面
+  const latest = release("2.16.0"), list = [release("2.17.0", { draft: true }), release("2.7.7"), latest, release("2.15.0"), release("2.14.0")];
+  const read = async (url: string) => Buffer.from(url.endsWith("/latest") ? JSON.stringify(latest) : url.includes("?per_page=") ? JSON.stringify(list) : files.get(url)!);
+  try {
+    assert.equal(await mirror(site, read), "v2.16.0");
+    const kept = readdirSync(join(site, "download"));
+    assert.deepEqual(kept.filter(name => name.endsWith(".apk")).sort(), ["NIO-Mate-2.15.0-android.apk", "NIO-Mate-2.16.0-android.apk", "NIO-Mate-2.7.7-android.apk", "NIO-Mate-android.apk"]);
+    assert.ok(!kept.some(name => /docker|SUMS|2\.17/.test(name)));
+    const copy = JSON.parse(readFileSync(join(site, "download/latest.json"), "utf8"));
+    assert.equal(copy.tag_name, "v2.16.0");
+    for (const asset of copy.assets) {
+      const name = asset.browser_download_url.replace("https://niomate.net/download/", "");
+      assert.equal(asset.digest, `sha256:${createHash("sha256").update(readFileSync(join(site, "download", name))).digest("hex")}`);
+    }
+    // 安装页的链接不带版本，要和放上去的文件对得上
+    for (const [folder, page] of each("install.html")) {
+      const links = [...page.matchAll(/https:\/\/niomate\.net\/download\/([^"]+)/g)].map(([, name]) => name!);
+      assert.deepEqual(links.sort(), ["NIO-Mate-android.apk", "NIO-Mate-arm64.dmg", "NIO-Mate-intel.dmg"], folder);
+      for (const name of links) assert.ok(kept.includes(name), name);
+    }
+    files.set(`${github}/v2.16.0/NIO-Mate-2.16.0-android.apk`, "被换掉了");
+    await assert.rejects(mirror(site, read), /校验值不同/);
+  } finally { rmSync(site, { recursive: true }); }
 });
