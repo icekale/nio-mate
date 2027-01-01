@@ -436,7 +436,8 @@ fn ms_until_next_card_wake(
     now_ms: i64,
     env: &BTreeMap<String, String>,
 ) -> Option<i64> {
-    if !checkin_auto_enabled(env) || !card_missing(account_dir, now_ms) {
+    let daily = env.get("NIO_WELFARE_AUTO_DAILY").map(String::as_str) == Some("1");
+    if !(checkin_auto_enabled(env) || daily) || !card_missing(account_dir, now_ms) {
         return None;
     }
     let last = read_day_meta(account_dir, CARD_META_FILE, &local_day_key(now_ms));

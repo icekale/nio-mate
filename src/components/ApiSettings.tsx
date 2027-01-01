@@ -57,7 +57,7 @@ const CHECKIN_SWITCHES: [CheckinKey, string][] = [
   ["NIO_WELFARE_AUTO_CLAIM", "自动领取已达成福利奖励（仅领取“可领取”记录）"],
   ["NIO_WELFARE_AUTO_CLAIM_CENTER", "自动领取任务中心与社群奖励（仅“已达成未领取”的记录）"],
   ["NIO_WELFARE_AUTO_BROWSE", "自动完成可纯上报的任务（文章/视频浏览、分享海报、落地页浏览；奖励由上面的领奖开关领取）"],
-  ["NIO_WELFARE_AUTO_DAILY", "每天自动完成福利广场附加项（逛惊喜商城打卡、补领漏领日签卡、确认奖励弹窗）"],
+  ["NIO_WELFARE_AUTO_DAILY", "每天自动完成福利广场附加项（逛惊喜商城打卡、领取日签卡、确认奖励弹窗）"],
   ["NIO_LANDING_BOX_AUTO_OPEN", "自动打开活动落地页盲盒"],
   ["NIO_GROUP_BOX_AUTO_RECEIVE", "自动领取群聊盲盒（领取后交给自动开盒）"],
   ["NIO_ACTIVITY_AUTO_CHECKIN", "自动活动签到（仅已报名活动，每天每场一次）"],

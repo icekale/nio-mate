@@ -422,9 +422,9 @@ fn check_reports_in_stock_out_of_stock_unknown_and_errors() {
             .contains("响应无变化"));
         assert_eq!(read_json(&queue).as_array().unwrap().len(), 1);
 
-        // Response change alerts even without a stock transition.
+        // Somebody bought one: still in stock, so nothing new to tell.
         let mut changed = goods_in_stock("换电券 10 次");
-        changed["btnName"] = json!("立即抢购");
+        changed["stock"] = json!(4);
         let transport = MockTransport::new(move |_, _| Ok(ok_body(changed.clone())));
         let state = check_stock_watch_with(&transport, &alert_job, Some("swap"), false)
             .await
@@ -435,7 +435,22 @@ fn check_reports_in_stock_out_of_stock_unknown_and_errors() {
             .as_deref()
             .unwrap()
             .contains("响应有变化"));
-        assert_eq!(read_json(&queue).as_array().unwrap().len(), 2);
+        assert_eq!(read_json(&queue).as_array().unwrap().len(), 1);
+
+        // Neither after a check that failed in between. Sold out and there again is new.
+        let check = async |answer: Result<HttpResponse, String>| {
+            let transport = MockTransport::new(move |_, _| answer.clone());
+            check_stock_watch_with(&transport, &alert_job, Some("swap"), false)
+                .await
+                .unwrap();
+            read_json(&queue).as_array().unwrap().len()
+        };
+        let here = || Ok(ok_body(goods_in_stock("换电券 10 次")));
+        assert_eq!(check(Err("network down".into())).await, 1);
+        assert_eq!(check(here()).await, 1);
+        assert_eq!(check(Ok(ok_body(goods_out_of_stock()))).await, 1);
+        assert_eq!(check(Err("network down".into())).await, 1);
+        assert_eq!(check(here()).await, 2);
 
         // No goodsMap + no auth -> unknown (未登录); with token -> unknown.
         let transport = MockTransport::new(|_, _| Ok(http_body(200, r#"{"code":0}"#.to_string())));
@@ -695,7 +710,7 @@ fn alert_title_body_variants_and_enqueue_failure_keeps_flags() {
         assert_eq!(queued[0]["title"], "换电券 有货");
         assert_eq!(queued[0]["body"], "监控的商品现在有货了");
 
-        // Non-in_stock alert carries prev alert -> "库存更新" + label body.
+        // Sold out before it was told: nothing is told any more.
         let root2 = temp_root("alerts-out");
         let queue2 = root2.join("desktop.json");
         let transport = MockTransport::new(|_, _| Ok(ok_body(goods_out_of_stock())));
@@ -717,9 +732,17 @@ fn alert_title_body_variants_and_enqueue_failure_keeps_flags() {
             .await
             .unwrap();
         assert!(!state.items[0].alert);
-        let queued = read_json(&queue2);
-        assert_eq!(queued[0]["title"], "换电券 库存更新");
-        assert_eq!(queued[0]["body"], "商品库存不足");
+        assert!(!queue2.exists());
+
+        // Without a desktop shell it waits for the apps that connect.
+        let mut docker = job_with(&root2, &swap_env(&[]), None);
+        docker.notices = Some(root2.join("notices.json"));
+        let transport = MockTransport::new(|_, _| Ok(ok_body(goods_in_stock("换电券"))));
+        check_stock_watch_with(&transport, &docker, Some("swap"), false)
+            .await
+            .unwrap();
+        let waiting = read_json(&root2.join("notices.json"));
+        assert_eq!(waiting[0]["title"], "换电券 有货");
 
         // Enqueue failure keeps the alert flag pending.
         let root3 = temp_root("alerts-fail");

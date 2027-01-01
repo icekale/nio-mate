@@ -659,8 +659,8 @@ fn env_token_fetch_snapshot_parses_center_and_boxes() {
         assert_eq!(snapshot.center.credit, Some(250));
         assert_eq!(snapshot.center.tasks.len(), 2);
         assert_eq!(snapshot.center.tasks[1].source, "车主群");
-        assert_eq!(snapshot.exchange_card.total, 3);
-        assert_eq!(snapshot.exchange_card.normal, 2);
+        let cards = snapshot.exchange_card.as_ref().unwrap();
+        assert_eq!((cards.total, cards.normal), (3, 2));
         assert_eq!(snapshot.square_tasks.len(), 3);
         assert_eq!(snapshot.benefit_tasks.len(), 1);
         let requests = transport.requests();
@@ -2034,7 +2034,7 @@ fn welfare_status_reads_cards_progress_and_benefit_tasks_read_only() {
         // All auto switches are off: status must still be read, with zero write requests.
         let job = env_job(&root, &[("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")], 1_767_225_600_000);
         let snap = fetch_welfare_snapshot_with(&transport, &job, job.now).await.unwrap();
-        assert_eq!(snap.exchange_card.total, 1);
+        assert_eq!(snap.exchange_card.unwrap().total, 1);
         assert_eq!(snap.square_tasks.len(), 3);
         assert_eq!(snap.square_tasks[0].today_done, Some(false));
         assert_eq!(snap.square_tasks[0].progress.as_ref().unwrap().finished, Some(2));
@@ -2049,7 +2049,7 @@ fn welfare_status_reads_cards_progress_and_benefit_tasks_read_only() {
 }
 
 #[test]
-fn welfare_auto_run_completes_benefit_events_cards_and_life_view() {
+fn welfare_auto_run_completes_benefit_events_and_the_visit_to_the_mall() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let _guard = rt.block_on(test_lock().lock());
     rt.block_on(async {
@@ -2105,18 +2105,6 @@ fn welfare_auto_run_completes_benefit_events_cards_and_life_view() {
                     "/moat/10086/c/award_cn/checkin" if body.contains("event=life_view") => {
                         state.lock().unwrap().0 = true;
                         ok(json!({"checked_in": true, "tip": "已连续签到 3 天"}))
-                    }
-                    "/moat/10086/n/c/award/v2/task/home" => ok(json!({
-                        "calender": [
-                            {"date_str": "2026-12-24", "display_status": "card_claimable"},
-                            {"date_str": "2026-12-25", "display_status": "card_claimable"},
-                            {"date_str": "2026-12-25", "display_status": "card_claimable"},
-                            {"date_str": "2026-12-26", "display_status": "signed_with_card"}
-                        ]
-                    })),
-                    "/moat/10086/n/a/gameplay/v1/moc/checkin_activity/card/claim" => {
-                        let date = body_json["date_str"].as_str().unwrap_or("").to_string();
-                        ok(json!({"status": "issued", "date_str": date}))
                     }
                     "/moat/10086/n/a/gameplay/v1/moc/checkin_activity/reward/pending" => {
                         ok(json!({"log_ids": ["log-1", "log-2"]}))
@@ -2175,17 +2163,8 @@ fn welfare_auto_run_completes_benefit_events_cards_and_life_view() {
             .expect("life_view form sent");
         assert!(life_form.body.as_deref().unwrap().contains("resource_id=TG20260423000145"));
 
-        // 2 distinct claimable cards claimed once each.
-        let card_claims: Vec<String> = reqs
-            .iter()
-            .filter(|r| r.url.path().ends_with("/card/claim"))
-            .map(|r| {
-                let v: Value = serde_json::from_str(r.body.as_deref().unwrap()).unwrap();
-                v["date_str"].as_str().unwrap().to_string()
-            })
-            .collect();
-        assert_eq!(card_claims.len(), 2);
-        assert_ne!(card_claims[0], card_claims[1]);
+        // The cards of the days belong to the check-in.
+        assert!(!reqs.iter().any(|r| r.url.path().ends_with("/card/claim")));
 
         // Reward popup acknowledged.
         assert!(reqs.iter().any(|r| r.url.path().ends_with("/reward/ack")));
@@ -2205,7 +2184,6 @@ fn life_view_skipped_when_done_and_uncompleted_benefits_are_capped() {
         let root1 = temp_root("welfare-life-skip");
         let transport1 = MockTransport::new(|request, _| match request.url.path() {
             "/moat/10086/n/c/award/v2/square" => ok(base_square_data(true)),
-            "/moat/10086/n/c/award/v2/task/home" => ok(json!({"calender": []})),
             "/moat/10086/n/a/app/bs/csd-task/in/v2/page" => {
                 ok(json!({"items": [], "has_more": false}))
             }
@@ -2265,14 +2243,14 @@ fn life_view_skipped_when_done_and_uncompleted_benefits_are_capped() {
                 (snapshot_transport().handler)(request, 0)
             }
         });
-        for _ in 0..3 {
+        for run in 0..3 {
             let job2 = env_job(
                 &root2,
                 &[
                     ("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890"),
                     ("NIO_WELFARE_AUTO_BROWSE", "1"),
                 ],
-                1_767_225_600_000,
+                1_767_225_600_000 + run * 7 * 3_600_000,
             );
             // Avoid hitting the flight mutex leftover and reuse sleep-less job each run.
             run_welfare_once_with(&job2, &transport2).await.unwrap();
@@ -2353,5 +2331,248 @@ fn a_prize_that_could_not_be_fetched_is_asked_for_again() {
 
     let (_, asked) = check(start + 2 * hour, true);
     assert_eq!(asked, 0, "only until it is there");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A check every half hour for a day, against answers that `reply` changes; what was written to NIO.
+async fn checks(
+    tag: &str,
+    switches: &[(&str, &str)],
+    times: i64,
+    reply: impl Fn(&HttpRequest) -> Option<HttpResponse> + Send + Sync + Clone + 'static,
+) -> (Vec<String>, Value) {
+    let root = temp_root(tag);
+    let mut env = vec![
+        ("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890"),
+        ("NIO_MYSTERY_BOX_BLACKBOX", "made-up-box"),
+    ];
+    env.extend(switches);
+    let mut sent = Vec::new();
+    for n in 0..times {
+        // From nine in the morning in Shanghai.
+        let mut job = env_job(&root, &env, 1_798_765_200_000 + n * 30 * 60_000);
+        job.sleep = Some(Arc::new(|_| Box::pin(async {})));
+        let reply = reply.clone();
+        let transport = MockTransport::new(move |request, _| {
+            let path = request.url.path();
+            reply(request).unwrap_or_else(|| match path {
+                "/moat/10086/n/a/app/bs/csd-task/in/v2/page" => ok(json!({"items": []})),
+                "/moat/10086/n/a/csd_community/h5/community/joined" => {
+                    ok(json!({"communities": []}))
+                }
+                _ if path.ends_with("/welfare/task/in_progress") => ok(json!([])),
+                _ => (snapshot_transport().handler)(request, 0),
+            })
+        });
+        run_welfare_once_with(&job, &transport).await.unwrap();
+        let written = transport.requests().into_iter();
+        let written = written.filter(|request| request.method == "POST");
+        sent.extend(written.map(|request| request.url.path().to_string()));
+    }
+    let saved = read_json(&root.join("data/welfare.json"))["snapshot"].take();
+    std::fs::remove_dir_all(root).unwrap();
+    (sent, saved)
+}
+
+fn count(sent: &[String], end: &str) -> usize {
+    sent.iter().filter(|path| path.ends_with(end)).count()
+}
+
+const SQUARE: &str = "/moat/10086/n/c/award/v2/square";
+
+#[tokio::test]
+async fn the_mall_is_visited_only_when_nio_says_it_was_not() {
+    let _guard = test_lock().lock().await;
+    let daily = [("NIO_WELFARE_AUTO_DAILY", "1")];
+    let feed = json!({"feed_list": [{"resource_id": "TG1", "resource_type": "recommend_product"}]});
+    let square = |today: Value| {
+        // Another task that has the same mark comes first.
+        let other = json!({"task_id": "0", "task_name": "另一个打卡任务",
+            "records": [{"step_status": 1, "schedules": [{"times": 7, "finished_times": 1, "today_check_in": false}]}]});
+        let mut data = base_square_data(false);
+        data["task_page"]["task_list"][0]["records"][0]["schedules"][0]["today_check_in"] = today;
+        let list = data["task_page"]["task_list"].as_array_mut().unwrap();
+        list.insert(0, other);
+        data
+    };
+    let answer = move |square: Option<Value>, refused: bool| {
+        let feed = feed.clone();
+        move |request: &HttpRequest| match request.url.path() {
+            SQUARE => Some(match &square {
+                Some(square) => ok(square.clone()),
+                None => http_body(502, "bad gateway".into()),
+            }),
+            path if path.ends_with("/detail/area") => Some(ok(feed.clone())),
+            "/moat/10086/c/award_cn/checkin" if refused => Some(http_body(
+                200,
+                json!({"result_code": "repeat_checkin", "display_msg": "今天已签到"}).to_string(),
+            )),
+            "/moat/10086/c/award_cn/checkin" => Some(ok(json!({}))),
+            _ => None,
+        }
+    };
+    let visits = async |tag: &str, square: Option<Value>, refused: bool| {
+        let (sent, saved) = checks(tag, &daily, 8, answer(square, refused)).await;
+        assert_eq!(count(&sent, "/re-checkin"), 0, "may use up a make-up card");
+        (count(&sent, "/award_cn/checkin"), saved)
+    };
+    // Already there, not said, or not read: nothing may be sent.
+    assert_eq!(
+        visits("mall-done", Some(square(json!(true))), false)
+            .await
+            .0,
+        0
+    );
+    assert_eq!(
+        visits("mall-unsaid", Some(square(Value::Null)), false)
+            .await
+            .0,
+        0
+    );
+    let (sent, saved) = visits("mall-unread", None, false).await;
+    assert_eq!(sent, 0);
+    assert_eq!(
+        saved["exchangeCard"],
+        Value::Null,
+        "not known, and not none"
+    );
+    // NIO refuses, or takes it and does not count it: three times a day at most.
+    let missing = || Some(square(json!(false)));
+    let (sent, saved) = visits("mall-refused", missing(), true).await;
+    assert_eq!(sent, 3);
+    assert!(
+        saved["auto"]["lastAction"].is_null(),
+        "not reported as done"
+    );
+    assert_eq!(visits("mall-uncounted", missing(), false).await.0, 3);
+}
+
+#[tokio::test]
+async fn what_nio_refuses_is_not_asked_for_all_day() {
+    let _guard = test_lock().lock().await;
+    let switches = [
+        ("NIO_WELFARE_AUTO_BROWSE", "1"),
+        ("NIO_GROUP_BOX_AUTO_RECEIVE", "1"),
+        (
+            "NIO_GROUP_BOX_LINKS",
+            "https://app.nio.com/box?group_id=g1&mystery_box_instance_id=123456789012&drawing_task_id=p1",
+        ),
+    ];
+    let refused = || {
+        let text = json!({"result_code": "not_available", "message": "任务已失效"}).to_string();
+        Some(http_body(200, text))
+    };
+    let (sent, _) = checks("refused", &switches, 24, move |request| {
+        let path = request.url.path();
+        match path {
+            "/moat/10086/n/a/app/bs/csd-task/in/v2/page" => Some(ok(json!({"items": [{
+                "id": "c1", "name": "浏览推文", "start_time": 1_700_000_000,
+                "link": "https://app.nio.com/content?id=77&type=article",
+            }]}))),
+            _ if path.ends_with("/v2/detail") => Some(ok(json!({"id": "c1", "name": "浏览推文"}))),
+            _ if path.ends_with("/task/draw") => refused(),
+            _ if path.ends_with("/group-mystery-box/receive") => refused(),
+            _ => None,
+        }
+    })
+    .await;
+    // Twelve hours: once, and once more after six.
+    assert_eq!(count(&sent, "/task/draw"), 2);
+    assert_eq!(count(&sent, "/group-mystery-box/receive"), 2);
+}
+
+#[tokio::test]
+async fn a_finished_benefit_task_with_a_reward_is_claimed() {
+    let _guard = test_lock().lock().await;
+    let of_benefits = |request: &HttpRequest| {
+        let query = request
+            .url
+            .query()
+            .unwrap_or("")
+            .contains("business_type=7");
+        query && request.url.path().ends_with("/welfare/task/in_progress")
+    };
+    let reply = move |request: &HttpRequest| {
+        if of_benefits(request) {
+            return Some(ok(json!([
+                {"id": "sign", "name": "日签卡任务", "step_status": 2, "record_status": 0, "record_id": "rs"},
+                {"id": "share", "name": "分享海报", "award_type": "credit", "award_name": "5 积分",
+                 "step_status": 2, "record_status": 0, "record_id": "r5"},
+            ])));
+        }
+        let claims = request.url.path().ends_with("/award/receive");
+        claims.then(|| ok(json!({})))
+    };
+    let (sent, saved) = checks("benefit-off", &[], 1, reply).await;
+    assert_eq!(count(&sent, "/award/receive"), 0);
+    let shown = saved["claimable"].as_array().unwrap();
+    assert_eq!(shown.len(), 1, "the sign cards are claimed elsewhere");
+    assert_eq!(shown[0]["reward"], "5 积分");
+    let on = [("NIO_WELFARE_AUTO_CLAIM", "1")];
+    let (sent, _) = checks("benefit-on", &on, 3, reply).await;
+    assert_eq!(count(&sent, "/award/receive"), 1);
+}
+
+/// One share of three does not finish the task, and a report that failed is sent again.
+#[tokio::test]
+async fn a_poster_is_shared_again_after_a_report_that_failed() {
+    let _guard = test_lock().lock().await;
+    let on = [("NIO_WELFARE_AUTO_BROWSE", "1")];
+    let drawn = Arc::new(AtomicUsize::new(0));
+    let reports = Arc::new(AtomicUsize::new(0));
+    let reply = {
+        let (drawn, reports) = (drawn.clone(), reports.clone());
+        move |request: &HttpRequest| {
+            let path = request.url.path();
+            let query = request.url.query().unwrap_or("");
+            let step = drawn.load(Ordering::SeqCst).min(1);
+            match path {
+                _ if path.ends_with("/welfare/task/in_progress") && query.contains("=7") => {
+                    Some(ok(json!([{
+                        "id": "p1", "name": "分享海报", "step_status": step,
+                        "record_id": if step == 1 { json!("rp") } else { Value::Null },
+                        "link": "https://app.nio.com/poster?posterId=42",
+                    }])))
+                }
+                _ if path.ends_with("/task/draw") => {
+                    drawn.fetch_add(1, Ordering::SeqCst);
+                    Some(ok(json!("rp")))
+                }
+                _ if path.ends_with("/event/sync") => {
+                    Some(match reports.fetch_add(1, Ordering::SeqCst) {
+                        0 => http_body(502, "bad gateway".into()),
+                        _ => ok(json!({})),
+                    })
+                }
+                _ if path.ends_with("/welfare/task/schedule") => Some(ok(json!([
+                    {"record_id": "rp", "times": 3, "finished_times": 1}
+                ]))),
+                _ => None,
+            }
+        }
+    };
+    let (sent, saved) = checks("poster", &on, 24, reply).await;
+    assert_eq!(count(&sent, "/task/draw"), 1);
+    assert_eq!(count(&sent, "/event/sync"), 2);
+    assert!(saved["auto"]["lastAction"].is_null(), "1 of 3 is not done");
+}
+
+#[tokio::test]
+async fn a_check_that_reads_nothing_says_so() {
+    let _guard = test_lock().lock().await;
+    let root = temp_root("unread");
+    let switches = [("NIO_CHECKIN_ACCESS_TOKEN", "tok_welfare_1234567890")];
+    let job = env_job(&root, &switches, 1_798_765_200_000);
+    run_welfare_once_with(&job, &snapshot_transport())
+        .await
+        .unwrap();
+    let down = MockTransport::new(|_, _| http_body(502, "bad gateway".into()));
+    let later = env_job(&root, &switches, 1_798_765_200_000 + 3_600_000);
+    assert!(run_welfare_once_with(&later, &down).await.is_err());
+    let saved = read_json(&root.join("data/welfare.json"))["snapshot"].take();
+    assert_eq!(saved["at"], 1_798_765_200_000_i64, "still from before");
+    assert_eq!(saved["checkin"]["continuousDays"], 5);
+    let error = saved["error"].as_str().unwrap();
+    assert!(error.contains("下面是上次的内容"), "{error}");
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -156,7 +156,8 @@ export interface WelfareSnapshot {
   claimable: WelfareTask[];
   boxes: WelfareBox[];
   center: WelfareCenter;
-  exchangeCard?: WelfareExchangeCard;
+  /** 没有读到时为 null */
+  exchangeCard?: WelfareExchangeCard | null;
   squareTasks?: WelfareSquareTask[];
   benefitTasks?: WelfareTask[];
   auto: WelfareAutoState;

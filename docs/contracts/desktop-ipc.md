@@ -463,7 +463,7 @@ export interface TrayBridge {
 | 来源 | 通知标题 / 正文 | 点击行为 |
 |---|---|---|
 | 主窗口首次隐藏到托盘（`notifyHiddenToTray`） | title `NIO Mate`；body `窗口已隐藏，应用仍在菜单栏运行。点击菜单栏图标可重新打开。` | 无点击回调；用户点击菜单栏图标恢复。 |
-| 库存提醒（`setStockWatchAlertHandler`，electron/main.ts 第 422-435 行） | 每个 item：title = `item.name + (item.status === "in_stock" ? " 有货" : " 库存更新")`；body：非 `in_stock` 时 `item.label`，`in_stock` 时 `item.goodsName ? `${item.goodsName} 现在有货了` : "监控的商品现在有货了"`。 | 点击：若 `item.url` 存在先 `shell.openExternal(item.url)`，再 `showMainWindow()`。 |
+| 库存提醒（旧版 Electron；Rust 版只在重新有货时提醒，标题固定为 `item.name + " 有货"`；`setStockWatchAlertHandler`，electron/main.ts 第 422-435 行） | 每个 item：title = `item.name + (item.status === "in_stock" ? " 有货" : " 库存更新")`；body：非 `in_stock` 时 `item.label`，`in_stock` 时 `item.goodsName ? `${item.goodsName} 现在有货了` : "监控的商品现在有货了"`。 | 点击：若 `item.url` 存在先 `shell.openExternal(item.url)`，再 `showMainWindow()`。 |
 | 车况告警（`setVehicleAlertHandler`，electron/main.ts 第 437-444 行） | 每个 `VehicleAlert` 的 `alert.title` / `alert.body`，来自 scripts/vehicle-alerts.ts。 | 点击：`showMainWindow()`。 |
 
 车况告警规则（scripts/vehicle-alerts.ts，默认阈值与文案）：

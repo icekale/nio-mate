@@ -85,6 +85,8 @@ pub struct StockWatchJob {
     pub env_file: PathBuf,
     pub env: BTreeMap<String, String>,
     pub sleep: Option<SleepFn>,
+    /// Where alerts wait for the apps that connect, without a desktop shell.
+    pub notices: Option<PathBuf>,
 }
 
 impl StockWatchJob {
@@ -94,6 +96,7 @@ impl StockWatchJob {
             env_file,
             env,
             sleep: None,
+            notices: None,
         }
     }
 }
@@ -668,7 +671,6 @@ fn empty_item_snapshot(
     error: Option<String>,
     prev: Option<&StockWatchItemSnapshot>,
 ) -> StockWatchItemSnapshot {
-    let prev_status = prev.map(|p| p.status.as_str());
     StockWatchItemSnapshot {
         id: target.id.clone(),
         name: target.name.clone(),
@@ -677,13 +679,21 @@ fn empty_item_snapshot(
         label: label.to_string(),
         detected_text: None,
         evidence: error.clone(),
-        response_fingerprint: None,
+        // What was known before, so that a failed check makes nobody hear the same again.
+        response_fingerprint: prev.and_then(|p| p.response_fingerprint.clone()),
         goods_name: None,
         at: now_ms(),
         error,
         url: target.url.clone(),
-        alert: status == "in_stock" && prev_status != Some("in_stock"),
+        alert: prev.is_some_and(|p| p.alert),
     }
+}
+
+/// Also when the check after that failed.
+fn was_in_stock(item: &StockWatchItemSnapshot) -> bool {
+    let known = item.response_fingerprint.as_deref();
+    let known = known.and_then(|text| serde_json::from_str::<Map<String, Value>>(text).ok());
+    item.status == "in_stock" || item.status == "error" && known.is_some_and(|m| is_in_stock(&m))
 }
 
 fn check_target_with<'a, T: Transport + Sync>(
@@ -818,10 +828,8 @@ fn check_target_with<'a, T: Transport + Sync>(
         ]
         .join("；");
         let prev_alert = prev.is_some_and(|p| p.alert);
-        let prev_status = prev.map(|p| p.status.as_str());
-        let alert = prev_alert
-            || (status == "in_stock" && prev_status != Some("in_stock"))
-            || response_changed;
+        // Only when it can be bought again: the number goes down with everybody who buys.
+        let alert = status == "in_stock" && (prev_alert || !prev.is_some_and(was_in_stock));
         TargetCheck {
             item: StockWatchItemSnapshot {
                 id: target.id.clone(),
@@ -893,9 +901,6 @@ fn log_detail(state: &StockWatchState, api_url: &str, responses: &[(String, Valu
 }
 
 fn notification_body(item: &StockWatchItemSnapshot) -> String {
-    if item.status != "in_stock" {
-        return item.label.clone();
-    }
     match item.goods_name.as_deref().filter(|name| !name.is_empty()) {
         Some(name) => format!("{name} 现在有货了"),
         None => "监控的商品现在有货了".to_string(),
@@ -921,26 +926,18 @@ fn deliver_alerts(
         }
         state = write_state(&job.data_dir, env, state.items)?;
     }
-    let pending: Vec<&StockWatchItemSnapshot> =
-        state.items.iter().filter(|item| item.alert).collect();
+    let told = |item: &&StockWatchItemSnapshot| item.alert && item.status == "in_stock";
+    let pending: Vec<&StockWatchItemSnapshot> = state.items.iter().filter(told).collect();
     // In the quiet hours the other flags stay, so the first check afterwards delivers them.
     if pending.is_empty() || quiet {
         return Ok(state);
     }
-    let queue = env_trim(env, "NIO_DESKTOP_NOTIFY_FILE")
-        .filter(|v| !v.is_empty() && rules.wants("stock"))
-        .map(PathBuf::from);
+    let queue = env_trim(env, "NIO_DESKTOP_NOTIFY_FILE").filter(|v| !v.is_empty());
+    let queue = queue.map(PathBuf::from).or_else(|| job.notices.clone());
+    let queue = queue.filter(|_| rules.wants("stock"));
     if let Some(queue) = queue {
         for item in &pending {
-            let title = format!(
-                "{}{}",
-                item.name,
-                if item.status == "in_stock" {
-                    " 有货"
-                } else {
-                    " 库存更新"
-                }
-            );
+            let title = format!("{} 有货", item.name);
             let body = notification_body(item);
             if crate::vehicle_alerts::enqueue_desktop_notification(
                 &queue,
@@ -1086,7 +1083,9 @@ struct StockTransport {
 
 impl StockTransport {
     fn new() -> Result<Self, String> {
+        // A redirect could hand the login of the shop to another server.
         let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(15))
             .build()
             .map_err(|e| e.to_string())?;

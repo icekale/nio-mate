@@ -193,7 +193,7 @@ fn is_nio_https(url: &str) -> bool {
     let Some(host) = rest.split('/').next() else {
         return false;
     };
-    host.ends_with("nio.com") && rest.len() > host.len()
+    (host == "nio.com" || host.ends_with(".nio.com")) && rest.len() > host.len()
 }
 
 fn is_status_path(path: &str) -> bool {
