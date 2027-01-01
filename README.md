@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.12.2-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.12.3-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -308,7 +308,7 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.12.3
 
 - **「设置」里可以直接反馈问题**：「设置」最后多了「反馈问题」，打开主页的[反馈页](https://niomate.net/feedback.html)，不用登录，也不用 GitHub 账号。安装方式和版本号会先填好，其他内容由你自己写，不会自动上传日志或车辆数据。
 - **合并过的行程改按蔚来的「原旅程」算**：以前按中途停车 30 分钟以上拆开，换电或休息不到 30 分钟时，几段会连成一段，过了零点的里程也算在前一天，「单日最远」仍然偏高。现在直接用 APP 里「查看原旅程」的每一段，时间、里程和地名都以蔚来的为准，只有每段的能耗是按轨迹估算的。更新后自动重算，不用重新导入；已经卖掉的车和解除绑定的账号也会重算。蔚来没有给出原旅程的，仍按停车时间拆开（[#233](https://github.com/icekale/nio-mate/issues/233)）。
