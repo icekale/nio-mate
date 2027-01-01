@@ -168,7 +168,7 @@ export function TrayPanel() {
       </div>)}
       {checkins.length > 0 && <div><h2>福利</h2>
         <span className={rewards ? "tray-due" : undefined} title={due}>{due || "暂无待领"}
-          <em title={failed?.welfareError ?? undefined}>{failed ? "上次检查失败" : trayRelativeTime(checkins[0].welfareAt, now)}</em></span>
+          <em title={failed?.welfareError ?? undefined}>{failed ? "没有全部成功" : trayRelativeTime(checkins[0].welfareAt, now)}</em></span>
         {may("operate") && <button className="tray-link" disabled={busy !== null} onClick={() => void run("welfare", checkAll, "福利任务已重新检查")}>{busy === "welfare" ? "检查中…" : "检查"}</button>}
       </div>}
       {radioRow}

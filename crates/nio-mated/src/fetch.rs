@@ -1309,7 +1309,8 @@ async fn stock_watch_scheduler_tick(config: &DaemonConfig, state: &Arc<AppState>
     }
     let target_id = pending.as_ref().and_then(|p| p.target_id.clone());
     let run_seq = pending.map(|p| p.seq);
-    let job = crate::stock_watch::StockWatchJob::new(data_dir, env_file, env);
+    let notices = db_dir.join(nio_api::NOTICES_FILE);
+    let job = crate::stock_watch::StockWatchJob::new(data_dir, notices, env_file, env);
     tokio::spawn(async move {
         let _at_work = at_work;
         let result =
@@ -2619,6 +2620,7 @@ mod tests {
         let env_file = root.join("data/settings.env");
         let job = crate::stock_watch::StockWatchJob::new(
             root.join("data/data"),
+            root.join("data/data").join(nio_api::NOTICES_FILE),
             env_file.clone(),
             crate::change::job_env(&env_file),
         );
