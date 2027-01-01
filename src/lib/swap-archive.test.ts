@@ -27,7 +27,10 @@ test("服务订单：用权益的换电按实付算，仍能看到原价", () =>
   const orders = [order({ payment: { paid: 0, coveredBy: "终身免费换电权益" } }), order({ payment: { paid: 50, coveredBy: "加电补贴" } }),
     order({ isRight: true, payDesc: "¥ 127.89 + 车主权益支付" }), order({})];
   assert.deepEqual(orders.map(orderAmount), ["免费（原价 ¥127.89）", "¥50.00（原价 ¥127.89）", "¥ 127.89 + 车主权益支付", "¥ 127.89"]);
-  assert.equal(analyzeServiceOrders({ resultData: { data: orders } } as ChangeResponse).swapSpent, 177.89);
+  const summary = analyzeServiceOrders({ resultData: { data: [...orders, order({ orderStatus: "255", isRight: true })] } } as ChangeResponse);
+  assert.equal(summary.swapSpent, 177.89);
+  // 取消的那笔不算
+  assert.equal(summary.swapSaved.toFixed(2), "333.67");
 });
 
 test("站名去掉前后的“蔚来换电站”", () => {

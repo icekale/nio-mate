@@ -82,8 +82,15 @@ fn a_swap_covered_by_benefits_costs_nothing_and_shows_what_it_saved() {
     let seen: Vec<_> = archive.swaps.iter().map(|s| (s.cost, s.saved)).collect();
     assert_eq!(seen, [(Some(90.0), None), (Some(0.0), Some(140.18))]);
     assert_eq!(archive.stations[0].cost, 90.0);
-    let bills = store.vehicle_statistics("p", "a", 2).unwrap().bills;
-    assert_eq!(bills.iter().filter_map(|bill| bill.cost).sum::<f64>(), 90.0);
+    let stats = store.vehicle_statistics("p", "a", 2).unwrap();
+    let spent: f64 = stats.bills.iter().filter_map(|bill| bill.cost).sum();
+    assert_eq!(spent, 90.0);
+    assert_eq!(
+        stats.months.iter().map(|m| m.swap_saved).sum::<f64>(),
+        140.18
+    );
+    let days: Vec<_> = stats.days.iter().map(|day| day.swap_saved).collect();
+    assert_eq!(days, [0.0, 140.18]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -181,9 +188,12 @@ fn free_swaps_for_life_are_known_from_what_was_paid() {
     assert_eq!(perk(), ("终身免费换电权益".to_string(), None, 3));
     pay("3", 131.35, None, false);
     assert_eq!(perk(), ("全年异地加电".to_string(), Some(11), 1));
-    let bills = store.vehicle_statistics("p", "a", now).unwrap().bills;
-    let spent: f64 = bills.iter().filter_map(|bill| bill.cost).sum();
+    let stats = store.vehicle_statistics("p", "a", now).unwrap();
+    let spent: f64 = stats.bills.iter().filter_map(|bill| bill.cost).sum();
     assert!((spent - 181.35).abs() < 0.001, "{spent}");
+    // The same as the archive adds up to, also when a coupon only covered a part.
+    let saved: f64 = stats.months.iter().map(|month| month.swap_saved).sum();
+    assert!((saved - 290.86).abs() < 0.001, "{saved}");
 
     let mut shown = orders.clone();
     store.add_payments("p", &mut shown).unwrap();

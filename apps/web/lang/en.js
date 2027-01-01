@@ -2230,6 +2230,8 @@ window.nioWords = {
   "换电 {0} · 充电 {1}": "Swaps {0} · charging {1}",
   "没有花费记录": "No cost recorded",
   "{0}，有些没有记录": "{0}, some not recorded",
+  "换电省下": "Saved on swaps",
+  "权益、优惠券和补贴抵掉的": "Covered by benefits, vouchers and subsidies",
   "按围栏的停车规则估算": "Estimated from geofence parking rules",
   "里程增长": "Odometer increase",
   "来自里程表，从开始使用本应用算起": "From the odometer, since this app was first used",
