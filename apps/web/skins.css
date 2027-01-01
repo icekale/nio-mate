@@ -148,6 +148,8 @@
 [data-skin=onvo] #groups a[aria-current] { color: var(--k-accent); }
 [data-skin=onvo] #tabs a[aria-current]::after { background: #ff3d00; }
 [data-skin=onvo] :is(.stage, .toolbar, .vehicle-scene) { --text: #fff; --text-2: #fff; --ink-muted: #ffe9dd; --error: #ffe08f; --track: rgb(255 255 255 / 32%); --stroke: rgb(255 255 255 / 32%); --brand: #fff; --brand-ink: #fff; --charge: #fff; --hover: rgb(255 255 255 / 18%); --focus: #fff; color: #fff; }
+/* Mac 窗口顶上那张卡片里，停车地点和「电量偏低」也要在深色底上看得清 */
+:is([data-skin=onvo], [data-skin=firefly]) .vehicle-scene { --blue: #fff; --red-text: var(--error); }
 /* 字留在深红的墙上，屏幕再宽也不压到浅色的墙 */
 [data-skin=onvo] .hero-copy > * { max-width: 340px; }
 [data-skin=onvo] #dashboard #verify { padding-inline: 20px; border-radius: 99px; background: #fff; color: var(--k-ink); }
