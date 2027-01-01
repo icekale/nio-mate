@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>反馈问题 · NIO Mate</title>
+<meta name="description" content="NIO Mate 用起来不对，或者有想要的功能，在这里写下来就行，不用登录。">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://niomate.net/feedback.html">
+<link rel="stylesheet" href="site.css">
+<script src="site.js"></script>
+<style>
+.ask { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px 72px; align-items: start; }
+.ask form { display: grid; gap: 26px; }
+.ask label:not(.add), .ask legend { display: block; padding: 0; font-weight: 600; }
+.ask small { color: var(--muted); font: 400 14px/1.6 var(--text); }
+.ask :is(textarea, input:not([type=radio])) { display: block; width: 100%; min-height: 48px; margin-top: 8px; padding: 11px 14px; border: 1px solid color-mix(in srgb, var(--ink) 34%, transparent); border-radius: min(var(--r-btn), 12px); background: var(--card); color: var(--ink); font: 400 16px/1.6 var(--text); }
+#text { min-height: 168px; resize: vertical; }
+.ask :is(textarea, input):focus-visible, .ask .add:focus-within { outline: 3px solid var(--accent); outline-offset: 1px; }
+.ask fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.ask .ways { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.ask .ways label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 400; cursor: pointer; }
+.ask .ways input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.ask .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 24px; }
+.ask .trap { position: absolute; left: -9999px; }
+.ask .add { position: relative; display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; padding: 0 18px; border: 1px solid color-mix(in srgb, var(--ink) 34%, transparent); border-radius: var(--r-btn); font-weight: 600; cursor: pointer; }
+.ask .add:hover { border-color: var(--accent); color: var(--accent); }
+.ask .add input { position: absolute; inset: 0; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+.shots { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; list-style: none; }
+.shots:empty { display: none; }
+.shots img { display: block; width: 112px; height: 112px; object-fit: cover; border: 1px solid var(--line); border-radius: 8px; }
+.shots button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); font: 500 14px var(--text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ask .btn { justify-self: start; border: 0; cursor: pointer; }
+.ask .btn:disabled { opacity: .6; cursor: default; }
+.ask .wrong { color: var(--warn-ink); font-weight: 600; }
+.ask .wrong:empty { display: none; }
+.ask aside h2 { font-size: 1.12rem; }
+.ask aside .plain-list { color: var(--muted); font-size: 15px; }
+.ask aside p { margin-top: 20px; color: var(--muted); font-size: 15px; }
+.done { max-width: 40em; }
+.done p { margin-top: 12px; color: var(--muted); }
+.done .btn { margin-top: 24px; border: 0; cursor: pointer; }
+.done:focus { outline: none; }
+@media (max-width: 900px) { .ask { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) { .ask .two { grid-template-columns: minmax(0, 1fr); } .ask .btn { justify-self: stretch; } }
+</style>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <nav class="nav" aria-label="网站导航">
+    <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
+    <a href="features.html">功能</a>
+    <a href="cars.html">支持车型</a>
+    <a href="install.html">安装</a>
+    <a href="updates.html">更新</a>
+    <a href="faq.html">常见问题</a>
+    <a href="docs.html">文档</a>
+    <a class="say" href="feedback.html" aria-current="page">反馈问题</a>
+    <a class="out" href="https://github.com/icekale/nio-mate" aria-label="GitHub 上的源代码"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span class="star" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1.8l3.15 6.4 7.05 1.02-5.1 4.98 1.2 7.02L12 17.9l-6.3 3.32 1.2-7.02-5.1-4.98 7.05-1.02z"/></svg></span></a>
+  </nav>
+  <div class="doc-head">
+    <div>
+      <h1>反馈问题</h1>
+      <p>用起来不对，或者有想要的功能，写在这里就行，不用登录。</p>
+    </div>
+    <div class="pick" role="group" aria-label="选择配色"><button type="button" data-pick="nio" aria-pressed="true">蔚来</button><button type="button" data-pick="onvo" aria-pressed="false">乐道</button><button type="button" data-pick="firefly" aria-pressed="false">萤火虫</button></div>
+  </div>
+</div></header>
+
+<main class="page">
+<section><div class="wrap ask">
+  <noscript><p>提交反馈需要打开浏览器的 JavaScript。也可以到 <a href="https://github.com/icekale/nio-mate/issues">GitHub</a> 提交，要先登录。</p></noscript>
+  <form id="form" action="https://niomate.net/api/feedback" hidden>
+    <div><label for="text">遇到了什么问题</label><small id="text-hint">在哪个页面、做了什么、看到了什么，写得越具体越好查。</small><textarea id="text" name="text" required maxlength="5000" aria-describedby="text-hint"></textarea></div>
+    <fieldset><legend>装的是哪一种 <small>选填</small></legend><div class="ways"><label><input type="radio" name="app" value="Docker 版">Docker 版</label><label><input type="radio" name="app" value="Mac 版">Mac 版</label><label><input type="radio" name="app" value="安卓应用">安卓应用</label><label><input type="radio" name="app" value="还没装好">还没装好</label></div></fieldset>
+    <div class="two">
+      <div><label for="version">版本号 <small>选填，在应用最下面</small></label><input id="version" name="version" maxlength="100" autocomplete="off" placeholder="v2.12.1"></div>
+      <div><label for="car">品牌车型 <small>选填</small></label><input id="car" name="car" maxlength="100" autocomplete="off" placeholder="蔚来 ET5T"></div>
+    </div>
+    <div role="group" aria-labelledby="shots-name"><strong id="shots-name">截图 <small>选填，最多 3 张</small></strong><br><span class="add">添加截图<input id="pick" type="file" accept="image/*" multiple aria-label="添加截图"></span><ul class="shots" id="shots"></ul></div>
+    <div><label for="contact">联系方式 <small>选填，微信或邮箱，只用来回复你</small></label><input id="contact" name="contact" maxlength="100" autocomplete="off"></div>
+    <div class="trap" aria-hidden="true"><label for="trap">请留空</label><input id="trap" name="trap" tabindex="-1" autocomplete="off"></div>
+    <p class="wrong" id="wrong" role="alert"></p>
+    <button class="btn main" type="submit">提交</button>
+  </form>
+  <div class="done" id="done" tabindex="-1" hidden><h2>收到了</h2><p>编号是 <strong id="number"></strong>，以后要补充，写上这个编号就行。<span id="lost"></span></p><p>留了联系方式的，需要了解更多时会联系你。</p><button class="btn main" type="button" id="again">再写一条</button></div>
+  <aside>
+    <h2>提交以前</h2>
+    <ul class="plain-list"><li>不要写密码、验证码和车架号</li><li>截图里的车牌、地址和姓名先遮住</li><li>先看看<a href="faq.html">常见问题</a>，可能已经有答案</li></ul>
+    <p>你写的内容、截图和联系方式只有维护者能看到，存在 GitHub 的私有仓库里。需要公开讨论时，会先去掉个人信息。</p>
+    <p>有 GitHub 账号的，也可以直接<a href="https://github.com/icekale/nio-mate/issues">提 issue</a>，那里是公开的。</p>
+  </aside>
+</div></section>
+</main>
+<script>
+const $ = id => document.getElementById(id), form = $('form'), send = form.querySelector('[type=submit]');
+let shots = [];
+form.hidden = false;
+
+// 从应用的「设置」打开时，地址里带着安装方式和版本号，先填好，仍然可以改。写成默认值，再写一条时也还在
+const from = new URLSearchParams(location.search), way = { mac: 'Mac 版', docker: 'Docker 版', android: '安卓应用' }[from.get('app')];
+for (const option of form.elements.app) option.defaultChecked = option.value === way;
+if (/^\d[\w.-]{0,30}$/.test(from.get('version'))) $('version').defaultValue = `v${from.get('version')}`;
+
+// 选好就显示出来，方便检查有没有要遮住的内容
+$('pick').addEventListener('change', async e => {
+  const files = [...e.target.files], room = 3 - shots.length;
+  e.target.value = '';
+  $('wrong').textContent = files.length > room ? '最多放 3 张截图，多出来的没有加上。' : '';
+  for (const file of files.slice(0, room)) {
+    try { shots.push({ name: file.name, url: URL.createObjectURL(file), picture: await createImageBitmap(file) }); }
+    catch { $('wrong').textContent = `“${file.name}”打不开，换一张图片试试。`; }
+  }
+  showShots();
+});
+function showShots() {
+  $('shots').replaceChildren(...shots.map(shot => {
+    const line = document.createElement('li'), remove = Object.assign(document.createElement('button'), { type: 'button', textContent: '移除' });
+    remove.setAttribute('aria-label', `移除 ${shot.name}`);
+    remove.addEventListener('click', () => { URL.revokeObjectURL(shot.url); shots = shots.filter(other => other !== shot); showShots(); $('pick').focus(); });
+    line.append(Object.assign(new Image(), { src: shot.url, alt: shot.name }), remove);
+    return line;
+  }));
+}
+
+// 接收的一边一次最多收 1 MB，几张图合计压到 600 KB 以内。按面积缩小，长截图不会变得太窄。重新画一遍，照片里的拍摄位置也就没有了
+async function shrink({ picture }, most) {
+  for (let area = 3e6; ; area *= .7) {
+    const scale = Math.min(1, Math.sqrt(area / (picture.width * picture.height)));
+    const canvas = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(picture.width * scale)), height: Math.max(1, Math.round(picture.height * scale)) }), pen = canvas.getContext('2d');
+    pen.fillStyle = '#fff'; pen.fillRect(0, 0, canvas.width, canvas.height); pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    const data = canvas.toDataURL('image/jpeg', .8).split(',')[1];
+    if (data.length * .75 <= most) return data;
+  }
+}
+
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  $('wrong').textContent = ''; send.disabled = true; send.textContent = '正在提交…';
+  let reply = {};
+  try {
+    const pictures = await Promise.all(shots.map(shot => shrink(shot, 6e5 / shots.length)));
+    // 不写 Content-Type，按纯文本发，用 http 打开主页时也能直接提交到 https
+    const response = await fetch(form.action, { method: 'POST', body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), shots: pictures }), signal: AbortSignal.timeout?.(60000) });
+    reply = await response.json();
+  } catch {}
+  send.disabled = false; send.textContent = '提交';
+  if (!reply.number) { $('wrong').textContent = `没有提交成功，写的内容还在。${reply.error || '请稍后再试，或者到 GitHub 提交。'}`; return; }
+  $('number').textContent = reply.number;
+  $('lost').textContent = reply.lost ? `有 ${reply.lost} 张截图没有传上去。` : '';
+  form.reset(); shots.forEach(shot => URL.revokeObjectURL(shot.url)); shots = []; showShots();
+  form.hidden = true; $('done').hidden = false; $('done').focus();
+});
+$('again').addEventListener('click', () => { $('done').hidden = true; form.hidden = false; $('text').focus(); });
+</script>
+
+<footer><div class="wrap">
+  <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>给蔚来车主的本地用车看板，免费开源。</p></div>
+  <nav aria-label="了解"><strong>了解</strong><a href="features.html">功能</a><a href="cars.html">支持车型</a><a href="updates.html">最近更新</a><a href="index.html#private">隐私</a></nav>
+  <nav aria-label="文档"><strong>文档</strong><a href="docs.html">快速开始</a><a href="install.html">安装</a><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a><a href="ai.html">让 AI 带你装</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a></nav>
+  <nav aria-label="项目"><strong>项目</strong><a href="https://github.com/icekale/nio-mate">源代码</a><a href="https://github.com/icekale/nio-mate/releases">全部版本</a><a href="feedback.html">反馈问题</a></nav>
+  <p class="legal">NIO Mate 是独立的开源项目，与蔚来公司及旗下的蔚来、乐道、萤火虫品牌没有隶属、授权或赞助关系，品牌和车型名称归各自所有者。代码采用 AGPL-3.0 许可。</p>
+</div></footer>
+</body>
+</html>

@@ -80,6 +80,9 @@ a { color: var(--accent); text-underline-offset: 3px; }
   @keyframes spark { from { opacity: 1; transform: scale(.4); } to { opacity: 0; } }
 }
 .nav a[aria-current] { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 7px; }
+/* 遇到问题的人要一眼看到，所以加边框，窄屏时和 GitHub 一起留在第一行 */
+.nav a.say { padding: 6px 13px; border: 1px solid var(--hero-muted); border-radius: var(--r-btn); font-weight: 600; }
+.nav a.say:is(:hover, [aria-current]) { border-color: currentColor; text-decoration: none; box-shadow: inset 0 0 0 1px currentColor; }
 /* 配色：一个色点加名字，选中的有下划线 */
 .pick { display: flex; gap: 6px 22px; }
 .pick button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: 500 15px var(--text); cursor: pointer; }
@@ -233,8 +236,9 @@ footer .legal { grid-column: 1 / -1; padding: 20px min(18%, 220px) 0 0; border-t
   .nav { flex-wrap: wrap; justify-content: space-between; gap: 0 10px; padding-block: 12px; }
   .nav a:not(.brand) { padding-block: 11px; font-size: 14px; }
   .nav a.out { order: 1; padding-block: 13px; }
+  .nav a.say { order: 1; padding-block: 8px; }
   .nav::after { content: ""; order: 2; flex-basis: 100%; }
-  .nav a:not(.brand, .out) { order: 3; }
+  .nav a:not(.brand, .out, .say) { order: 3; }
 }
 @media (max-width: 900px) {
   :root[data-skin="onvo"] { --hero: linear-gradient(115deg, #8f170a, #bf2a0c); }

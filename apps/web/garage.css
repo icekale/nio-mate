@@ -164,6 +164,10 @@
   #groups a { font-size: .9375rem; }
   #tabs { padding-inline: calc(var(--gutter) - 10px); }
   #tabs a[aria-current]::after { inset-inline: 10px; }
+  /* 「设置」有五项，手机上排紧一点，最后的「反馈问题」也能直接看到 */
+  #tabs[data-group=settings] { gap: 0; padding-inline: calc(var(--gutter) - 4px); }
+  #tabs[data-group=settings] a { padding-inline: 4px; }
+  #tabs[data-group=settings] a[aria-current]::after { inset-inline: 4px; }
 }
 @media (hover: hover) and (pointer: fine) {
   #dashboard button:not(.primary):enabled:hover, #open-account:hover, #openings summary:hover, #dashboard h2 a:hover { color: var(--focus); }
