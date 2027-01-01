@@ -1445,12 +1445,15 @@ async fn firefly_day(
     let mut job = session_job(root, &[("NIO_FIREFLY_CHECKIN_AUTO", switch)], now);
     job.login.as_mut().unwrap().brand = nio_auth::Brand::Firefly;
     let transport = MockTransport::new(move |request, _| match request.method.as_str() {
+        // No season is on.
+        "GET" if request.url.path().ends_with("/task_center") => ok(json!({})),
         "GET" => ok(state.clone()),
         _ => http_body(after.status, String::from_utf8(after.body.clone()).unwrap()),
     });
     let _ = run_welfare_once_with(&job, &transport).await;
     let saved = read_json(&job.account_dir.join("welfare-firefly.json"))["snapshot"].take();
-    let requests = transport.requests();
+    let mut requests = transport.requests();
+    requests.retain(|request| !request.url.path().ends_with("/task_center"));
     for request in &requests {
         assert_eq!(request.url.host_str(), Some("app.firefly.com.cn"));
         assert_eq!(request.url.path(), "/n/c/user/award/checkin");
@@ -1541,6 +1544,169 @@ fn a_refused_firefly_check_in_is_tried_again_hours_later() {
     assert_eq!(asked.len(), 1);
     assert_eq!(saved["error"], Value::Null);
     assert_eq!(saved["auto"]["problems"], json!({}));
+}
+
+/// A season of Firefly with made-up tasks in the form of the two a real account was given on
+/// 2027-01-01. `counts` is whether Firefly takes what is reported.
+async fn firefly_season(
+    root: &Path,
+    now: i64,
+    switch: &str,
+    joined: bool,
+    counts: bool,
+) -> (Value, Vec<HttpRequest>) {
+    let mut job = session_job(root, &[("NIO_FIREFLY_BROWSE_AUTO", switch)], now);
+    job.login.as_mut().unwrap().brand = nio_auth::Brand::Firefly;
+    job.sleep = Some(Arc::new(|_| Box::pin(async {})));
+    let seen = Arc::new(Mutex::new((0, 0)));
+    let transport = MockTransport::new(move |request, _| {
+        let mut seen = seen.lock().unwrap();
+        let task = |id: &str, name: &str, words: &str, done: i64, times: i64, status: i64| {
+            json!({
+                "task_id": id, "task_name": name, "task_description": words, "show": true,
+                "show_status": status, "task_type": 0,
+                "records": [{"step_status": 1, "schedules": [{"finished_times": done, "times": times}]}],
+                "task_tags": r#"[{"tag_type":"value","tag_value":50},{"tag_type":"boost","tag_value":5}]"#,
+            })
+        };
+        let path = request.url.path();
+        let of = |path: &str| format!("/firefly/moat/2001347{path}");
+        if path == "/n/c/user/award/checkin" {
+            ok(firefly_checkin(true, 1))
+        } else if path == of("/n/a/gameplay/lumin-season/task_center") {
+            ok(json!({"season": {
+                "moc_id": "season-1", "name": "闪闪启程", "status": "PROCESSING",
+                "signed_up": joined, "glow_value": 7, "end_time": 1_801_065_600_000i64,
+            }}))
+        } else if path == of("/n/a/gameplay/visitor/v1/brick/task/list/schedule") {
+            assert_eq!(request.method, "PUT");
+            let read = i64::from(counts && seen.0 >= 10);
+            let goods = if counts { 2 + seen.1 } else { 2 };
+            ok(json!({"task_list": [
+                task("t1", "社区浏览", "报名后，浏览10篇社区内容", read, 1, 1),
+                task("t2", "浏览好物详情页", "报名后，浏览商品详情页6个", goods, 6, 1),
+                task("t3", "点赞转发", "报名后，点赞转发帖子10篇内容", 0, 1, 1),
+                task("t4", "本人首试", "报名后，本人完成历史首次试驾", 0, 1, 1),
+                task("t5", "社区浏览", "报名后，浏览10篇社区内容", 0, 1, 0),
+            ]}))
+        } else if path == "/n/c/csd/search/augment/tabular" {
+            let goods = request.url.query().unwrap().contains("app_nio_life");
+            let entity = if goods { "nio_mall" } else { "content" };
+            let row = |n: i32| {
+                json!({"entity": entity, "detail": {
+                    "id": format!("g{n}"), "sku_code": format!("s{n}"), "content_id": format!("a{n}"),
+                }})
+            };
+            let mut rows = vec![json!({"type": "folded_title", "detail": {}})];
+            rows.extend((0..20).map(row));
+            ok(json!({ "blocks": rows }))
+        } else if path == of("/n/c/csd/counter") {
+            seen.0 += 1;
+            ok(Value::Null)
+        } else if path == of("/n/c/app/event/sync") {
+            seen.1 += 1;
+            ok(json!(true))
+        } else {
+            panic!("{path}")
+        }
+    });
+    run_welfare_once_with(&job, &transport).await.unwrap();
+    let saved = read_json(&job.account_dir.join("welfare-firefly.json"))["snapshot"].take();
+    let mut asked = transport.requests();
+    asked.retain(|request| request.method == "POST");
+    (saved, asked)
+}
+
+#[test]
+fn a_firefly_season_is_shown_and_only_its_browsing_is_done() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let hour = 3_600_000;
+    let midnight = 1_800_028_800_000 - 8 * hour;
+    let midnight = midnight - (midnight + 8 * hour) % (24 * hour);
+    let root = temp_root("firefly-season");
+    let day = |at: i64, switch: &str, joined: bool, counts: bool| {
+        let now = midnight + at * hour;
+        rt.block_on(firefly_season(&root, now, switch, joined, counts))
+    };
+
+    let (saved, asked) = day(10, "1", false, true);
+    assert!(asked.is_empty(), "{asked:?}");
+    assert_eq!(saved["season"]["joined"], false);
+    assert_eq!(saved["season"]["tasks"], json!([]));
+    for (at, switch) in [(10, "0"), (8, "1")] {
+        let (saved, asked) = day(at, switch, true, true);
+        assert!(asked.is_empty(), "{asked:?}");
+        assert_eq!(saved["season"]["points"], 7);
+        assert_eq!(saved["season"]["tasks"].as_array().unwrap().len(), 5);
+        assert_eq!(saved["season"]["tasks"][1]["points"], 50);
+    }
+
+    let (saved, asked) = day(10, "1", true, true);
+    let bodies: Vec<Value> = asked
+        .iter()
+        .map(|request| serde_json::from_str(request.body.as_deref().unwrap()).unwrap())
+        .collect();
+    // Ten articles in words, and four goods, because two were seen before.
+    assert_eq!(bodies.len(), 14);
+    assert_eq!(bodies[0]["action"], "view");
+    assert_eq!(bodies[0]["resource_id"], "a0");
+    assert_eq!(bodies[9]["resource_id"], "a9");
+    assert_eq!(bodies[10]["scene_code"], "browse_product");
+    let item = json!({"item_code": "g0", "sku_code": "s0", "biz_code": "PT003"});
+    assert_eq!(bodies[10]["biz_data"], item);
+    assert!(bodies.iter().all(|body| body["action"] != "like"));
+    assert_eq!(saved["error"], Value::Null);
+    assert_eq!(saved["season"]["tasks"][0]["finished"], 1);
+    assert_eq!(saved["auto"]["lastAction"], "完成 浏览好物详情页");
+
+    // What is not counted is tried again after six hours, then after twelve.
+    let root = temp_root("firefly-season-uncounted");
+    let tries = |at: i64| {
+        let now = midnight + at * hour;
+        let (saved, asked) = rt.block_on(firefly_season(&root, now, "1", true, false));
+        let error = saved["error"].as_str().unwrap().to_string();
+        assert!(error.contains("还没有算完成"), "{error}");
+        asked.len()
+    };
+    assert_eq!([10, 12, 17, 20, 33, 40].map(tries), [14, 0, 14, 0, 14, 0]);
+}
+
+/// What is stored is read field by field for the page; one that is not named there gets lost.
+#[test]
+fn the_page_of_a_firefly_account_gets_its_season() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let f = ws_fixture("");
+    let mut login = session_login();
+    login.brand = nio_auth::Brand::Firefly;
+    login.profile = "profile-firefly".into();
+    let folder = f
+        .base
+        .parent()
+        .unwrap()
+        .join("profiles")
+        .join(&login.profile);
+    std::fs::create_dir_all(&folder).unwrap();
+    let season = json!({"name": "闪闪启程", "joined": true, "points": 7, "tasks": []});
+    let stored = json!({"snapshot": {
+        "ok": true, "at": 42, "center": {}, "auto": {}, "season": season,
+    }});
+    std::fs::write(folder.join("welfare-firefly.json"), stored.to_string()).unwrap();
+    let request = WorkspaceRequest {
+        headers: vec![("x-account".into(), login.account_key())],
+        scope: Some(WorkspaceScope {
+            profile: login.profile.clone(),
+            settings: Some("profile-1".into()),
+            nio: Some("profile-1".into()),
+            login: Some(login),
+            ..Default::default()
+        }),
+        ..get_req("/api/welfare")
+    };
+    let answer = rt.block_on(f.ws.serve(request));
+    let answer: Value = serde_json::from_slice(&answer.body).unwrap();
+    assert_eq!(answer["welfare"]["season"], season);
 }
 
 /// The first account keeps the settings of all; an ONVO or Firefly account added later has its

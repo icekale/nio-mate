@@ -34,6 +34,7 @@ export type VehicleEnv = {
   NIO_ONVO_AUTO_CLAIM: string;
   /** 萤火虫账号的每日签到 */
   NIO_FIREFLY_CHECKIN_AUTO: string;
+  NIO_FIREFLY_BROWSE_AUTO: string;
   NIO_CHECKIN_API_URL: string;
   NIO_CHECKIN_ACCESS_TOKEN: string;
   NIO_VEHICLE_STATUS_URL: string;

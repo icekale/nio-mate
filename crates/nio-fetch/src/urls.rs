@@ -219,6 +219,9 @@ pub fn onvo_car_list_url(account_id: &str) -> Result<Url, url::ParseError> {
 /// form `event=checkin` checks in.
 pub const FIREFLY_CHECKIN_URL: &str = "https://app.firefly.com.cn/n/c/user/award/checkin";
 
+/// The search of Firefly's community, for its articles and the goods of its shop.
+pub const FIREFLY_SEARCH_URL: &str = "https://app.firefly.com.cn/n/c/csd/search/augment/tabular";
+
 /// Firefly car list, confirmed from the Android app's route table.
 pub fn firefly_car_list_url(account_id: &str) -> Result<Url, url::ParseError> {
     car_list_url("https://icar.firefly.com.cn", account_id)

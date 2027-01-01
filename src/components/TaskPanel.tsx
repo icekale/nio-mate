@@ -8,6 +8,7 @@ import { fetchWelfareSnapshot, refreshWelfareSnapshot, type WelfareSnapshot } fr
 import { fmtTime } from "../lib/vehicle";
 import { otherBoxes, rewardRows, type RewardRow } from "../lib/reward-rows";
 import { AccountSwitches } from "./AccountSwitches";
+import { FireflySeason } from "./FireflySeason";
 import { OnvoDaily } from "./OnvoDaily";
 import { RewardList, type RewardItem } from "./RewardList";
 import type { WelfareMedal } from "../lib/welfare";
@@ -153,6 +154,7 @@ export function TaskPanel({ brand = "nio", onOpenLog, onOpenSwitches }: { brand?
         welfare?.auto.lastAction && t`最近自动动作：${welfare.auto.lastAction}${welfare.auto.lastActionAt ? ` · ${fmtTime(welfare.auto.lastActionAt)}` : ""}`,
       ].filter(Boolean).join(" · ")}</p>}
     </section>
+    {firefly && <FireflySeason welfare={welfare} />}
 
     {(snapshot || onOpenLog) && <section className="reward-card" aria-label={t`同步状态`}>
       <header className="reward-head">

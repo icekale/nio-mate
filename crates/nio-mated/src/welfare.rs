@@ -46,6 +46,7 @@ const TASK_GATEWAY: &str = "/moat/10086";
 /// Welfare square (`module_10655`) and its benefit task feed (`business_type=7`).
 const SQUARE_MOC_ID: &str = "2120113138001854466";
 const WELFARE_BENEFIT_BUSINESS_TYPE: &str = "7";
+const FIREFLY_TASK_GATEWAY: &str = "/firefly/moat/2001347";
 pub(crate) const ONVO_TASK_GATEWAY: &str = "/onvo/moat/2001251";
 const MYSTERY_GATEWAY: &str = "/moat/2001244";
 const GROUP_GATEWAY: &str = "/moat/2001248";
@@ -303,12 +304,40 @@ pub struct WelfareSnapshot {
     /// Today's scratch card. Only ONVO has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub daily: Option<OnvoDaily>,
+    /// The season that is on. Only Firefly has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub season: Option<FireflySeason>,
     /// Tasks that are over. Only read for ONVO.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub finished: Vec<WelfareTask>,
     /// Which answers of NIO are missing in here, see [`completed_from`].
     #[serde(skip)]
     pub unread: Vec<String>,
+}
+
+/// The season of Firefly's 「萤光计划」. Its tasks give points for prizes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FireflySeason {
+    pub name: String,
+    /// Tasks only count after the season was joined in the app.
+    pub joined: bool,
+    pub points: i64,
+    pub ends_at: Option<i64>,
+    pub tasks: Vec<SeasonTask>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeasonTask {
+    pub id: String,
+    pub title: String,
+    pub detail: String,
+    pub points: i64,
+    pub finished: i64,
+    pub total: i64,
+    /// It has begun and is not over.
+    pub open: bool,
 }
 
 /// ONVO's daily scratch card, which is also its daily check-in.
@@ -1012,7 +1041,7 @@ fn can_be_claimed(task: &WelfareTask, now: i64) -> bool {
 }
 
 /// Whether NIO said this about the matter itself.
-fn answered(problem: &str) -> bool {
+pub(crate) fn answered(problem: &str) -> bool {
     !UNANSWERED.iter().any(|words| problem.contains(words))
 }
 
@@ -1024,9 +1053,9 @@ fn failed_lately(failed: &BTreeMap<String, i64>, key: &str, now: i64) -> bool {
 }
 
 /// Under which names a task is in `failed_claims` and in `browsed_tasks`.
-struct TaskKeys {
-    failed: String,
-    tries: String,
+pub(crate) struct TaskKeys {
+    pub(crate) failed: String,
+    pub(crate) tries: String,
 }
 
 impl WelfareAutoState {
@@ -1077,19 +1106,19 @@ impl WelfareAutoState {
 
     /// The same for a task that is reported to NIO. Whether NIO counts it can take a day, or several
     /// reports, or it never does: each pause is twice as long as the one before.
-    fn task_waits(&self, task: &TaskKeys, now: i64, waiting: &mut Vec<String>) -> bool {
+    pub(crate) fn task_waits(&self, task: &TaskKeys, now: i64, waiting: &mut Vec<String>) -> bool {
         let tries = self.browsed_tasks.get(&task.tries).copied().unwrap_or(0);
         let pause = CLAIM_RETRY_COOLDOWN_MS << (tries - 1).clamp(0, 5);
         self.waits_for(pause.min(MAX_TASK_PAUSE_MS), &task.failed, now, waiting)
     }
 
     /// A task was reported, or refused, and is not done: the next pause is longer.
-    fn task_tried(&mut self, task: &TaskKeys) {
+    pub(crate) fn task_tried(&mut self, task: &TaskKeys) {
         *self.browsed_tasks.entry(task.tries.clone()).or_insert(0) += 1;
     }
 
     /// NIO can go on listing a task that is done; it is not looked at again for some hours.
-    fn task_done(&mut self, task: &TaskKeys, now: i64) {
+    pub(crate) fn task_done(&mut self, task: &TaskKeys, now: i64) {
         self.settled(&task.failed);
         self.browsed_tasks.remove(&task.tries);
         self.failed_claims.insert(task.failed.clone(), now);
@@ -1243,6 +1272,7 @@ pub fn build_welfare_snapshot_from_responses(
         benefit_tasks: Vec::new(),
         auto: WelfareAutoState::default(),
         daily: None,
+        season: None,
         finished: Vec::new(),
         unread: Vec::new(),
     }
@@ -1467,6 +1497,9 @@ pub(crate) fn read_welfare_snapshot_of(account_dir: &Path, brand: Brand) -> Opti
         snapshot["finished"] = list("finished");
         snapshot["daily"] = object.get("daily").cloned().unwrap_or_default();
     }
+    if brand == Brand::Firefly {
+        snapshot["season"] = object.get("season").cloned().unwrap_or_default();
+    }
     Some(snapshot)
 }
 
@@ -1529,7 +1562,7 @@ impl WelfareJob {
         login.map(|login| login.brand).unwrap_or_default()
     }
 
-    fn sleep(&self) -> SleepFn {
+    pub(crate) fn sleep(&self) -> SleepFn {
         self.sleep.clone().unwrap_or_else(|| {
             Arc::new(|ms| Box::pin(tokio::time::sleep(Duration::from_millis(ms))))
         })
@@ -1701,6 +1734,7 @@ pub(crate) async fn request_welfare<T: Transport>(
 ) -> Result<Value, String> {
     let gateway = match job.brand() {
         Brand::Onvo => ONVO_TASK_GATEWAY,
+        Brand::Firefly => FIREFLY_TASK_GATEWAY,
         _ => TASK_GATEWAY,
     };
     let mut url = Url::parse(&format!("{}{gateway}{path}", gateway_origin(&job.env)))
