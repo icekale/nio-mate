@@ -3885,3 +3885,42 @@ async fn a_box_that_waited_and_is_refused_is_told() {
     assert_eq!(times("还没有可以开的次数"), 0);
     server.abort();
 }
+
+/// NIO says with another code that there is no such lottery, and is out of order in between.
+#[tokio::test]
+async fn a_box_nobody_knows_is_told_once() {
+    let _guard = test_lock().lock().await;
+    let (notify_url, told, server) =
+        spawn_server(40, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
+    let on = [
+        ("NIO_NOTIFY_WEBHOOK", notify_url.as_str()),
+        ("NIO_GROUP_BOX_AUTO_RECEIVE", "1"),
+        ("NIO_GROUP_BOX_LINKS", "g1:123456789012:plan-g"),
+        ("NIO_MYSTERY_BOX_AUTO_OPEN", "1"),
+    ];
+    let root = temp_root("nobody-knows");
+    for n in 0..12 {
+        let reply = move |request: &HttpRequest| {
+            let path = request.url.path();
+            match path {
+                _ if path.ends_with("/group-mystery-box/receive") => Some(ok(
+                    json!({"is_received": true, "is_drew_lottery": false, "remain_draw_times": 1}),
+                )),
+                _ if path.ends_with("/plan_info") && n % 2 == 1 => {
+                    Some(http_body(502, "bad gateway".into()))
+                }
+                _ if path.ends_with("/plan_info") => Some(refusal("server_error", "活动不存在")),
+                _ => None,
+            }
+        };
+        let (_, saved) = check_at(&root, &on, n * 7 * HOUR, reply).await;
+        assert!(saved["error"].as_str().unwrap().contains("开盒"), "{n}");
+        assert_eq!(saved["auto"]["pendingBoxes"]["plan-g"]["title"], "群聊盲盒");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let told = told.lock().unwrap().clone();
+    let pushed = told.iter().filter(|text| text.contains("盲盒自动开启失败"));
+    assert_eq!(pushed.count(), 1);
+    server.abort();
+}
