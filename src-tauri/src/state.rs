@@ -19,6 +19,8 @@ pub struct AppState {
     pub panel: crate::tray::PanelController,
     pub widget: crate::widget::WidgetController,
     pub radio_widget: crate::widget::WidgetController,
+    /// What the widgets of the system show.
+    pub system_widget: tokio::sync::Mutex<Option<Value>>,
     /// What the player in the panel reported last, for a widget opened later.
     pub radio: Mutex<Value>,
     pub inner: Mutex<Inner>,
@@ -32,6 +34,7 @@ impl AppState {
             panel: crate::tray::PanelController::new(),
             widget: Default::default(),
             radio_widget: Default::default(),
+            system_widget: Default::default(),
             radio: Mutex::new(Value::Null),
             supervisor: Mutex::new(None),
             inner: Mutex::new(Inner {

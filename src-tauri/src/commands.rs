@@ -1,6 +1,6 @@
 //! Tauri commands exposed to the local-origin main window and tray panel shims.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -238,6 +238,45 @@ fn named_account(payload: &Option<Value>) -> Option<(&str, &str)> {
     key.map(|key| ("x-account", key))
 }
 
+async fn select_car(state: &AppState, id: &str) -> Result<(), String> {
+    let translated = bridge::status(state).await?;
+    let key = translated.keys.get(id).ok_or("车辆不存在")?;
+    bridge::post_json(state, "/api/select", None, &[("x-vehicle", key.as_str())]).await?;
+    bridge::wait_idle(state, Duration::from_secs(60)).await?;
+    Ok(())
+}
+
+/// The car whose widget started the app: macOS says so before there is a service to ask.
+static CLICKED: Mutex<Option<String>> = Mutex::new(None);
+
+/// Shows the main window with the car that was clicked in a widget of the system.
+pub fn open_car(app: &AppHandle, id: String) {
+    let Some(state) = app.try_state::<Arc<AppState>>() else {
+        *CLICKED.lock().unwrap() = Some(id);
+        return;
+    };
+    let state = state.inner().clone();
+    crate::show_main_window(app);
+    tauri::async_runtime::spawn(async move {
+        let current = bridge::status(&state).await.ok();
+        if current.and_then(|now| now.status.vehicle_id).as_ref() == Some(&id) {
+            return;
+        }
+        if let Err(err) = select_car(&state, &id).await {
+            eprintln!("[desktop] 切换车辆失败: {err}");
+        }
+        state.data_updated();
+    });
+}
+
+/// Called once the app is ready.
+pub fn open_clicked_car(app: &AppHandle) {
+    let clicked = CLICKED.lock().unwrap().take();
+    if let Some(id) = clicked {
+        open_car(app, id);
+    }
+}
+
 #[tauri::command]
 pub async fn tray_invoke(
     window: WebviewWindow,
@@ -310,6 +349,10 @@ pub async fn tray_invoke(
             *state.radio.lock().unwrap() = now;
             Ok(json!({"ok": true}))
         }
+        "system-widget" if widget.is_none() => {
+            let board = payload.unwrap_or_default();
+            action_result(crate::system_widget::update(&state, board).await)
+        }
         "radio-open" => {
             state.panel.hide("radio_open");
             open_radio();
@@ -337,19 +380,7 @@ pub async fn tray_invoke(
             let Some(id) = payload.as_ref().and_then(Value::as_str) else {
                 return Ok(json!({"ok": false, "error": "车辆参数无效"}));
             };
-            let result = async {
-                let translated = bridge::status(&state).await?;
-                let key = translated
-                    .keys
-                    .get(id)
-                    .cloned()
-                    .ok_or_else(|| "车辆不存在".to_string())?;
-                bridge::post_json(&state, "/api/select", None, &[("x-vehicle", key.as_str())])
-                    .await?;
-                bridge::wait_idle(&state, Duration::from_secs(60)).await?;
-                Ok::<(), String>(())
-            }
-            .await;
+            let result = select_car(&state, id).await;
             state.data_updated();
             action_result(result)
         }

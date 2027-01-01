@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { badges, milestones, personalRecords } from "../lib/achievements";
 import { getJson, type BatteryHistory } from "../lib/battery";
 import { drawPoster, type PosterTheme } from "../../apps/web/modules/poster.js";
-import { yearRecap } from "../lib/recap";
+import { reviewedYear, yearRecap } from "../lib/recap";
 import { chargeText, periodTotal, statisticsYears, unpricedCharges, type VehicleStatistics } from "../lib/statistics";
 import { saveFile } from "../lib/storage-files";
 import { fetchEarlierDrives, type DriveRecord } from "../lib/timeline";
+import { shanghaiToday } from "../lib/usage";
 import { AssistedMilestones } from "./AssistedDriving";
 import { ColumnChart } from "./ColumnChart";
 import { LoadNote, useLoaded } from "./SimpleCharts";
@@ -27,7 +28,7 @@ const MONTHS = Array.from({ length: 12 }, (_, i) => `${i + 1}月`);
 
 function YearReview({ data }: { data: Data }) {
   const years = statisticsYears(data.statistics);
-  const [year, setYear] = useState(years[0] ?? "");
+  const [year, setYear] = useState(() => reviewedYear(years, shanghaiToday()));
   const [theme, setTheme] = useState<PosterTheme>("light");
   const [costs, setCosts] = useState(false);
   const [image, setImage] = useState<{ blob: Blob; url: string } | null>(null);

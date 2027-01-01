@@ -36,8 +36,10 @@ function loadCaptchaScript(): Promise<void> {
     script.src = `${CAPTCHA_SCRIPT}?t=${Math.floor(Date.now() / 60000)}`;
     script.async = true;
     script.dataset.nioCaptcha = "1";
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("验证码组件加载失败，请检查网络"));
+    // 留着没有用的，再点时等的还是这一个；要先登录的无线网会给出别的内容
+    const fail = () => { script.remove(); reject(new Error("验证码组件加载失败，请检查网络")); };
+    script.onload = () => typeof window.initNECaptcha === "function" ? resolve() : fail();
+    script.onerror = fail;
     document.head.appendChild(script);
   });
 }

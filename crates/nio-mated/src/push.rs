@@ -356,7 +356,7 @@ mod tests {
         assert!(late.contains("剩 15%\\n（07:05 的消息，当时没有发出去）"));
         assert_eq!(requests.try_iter().count(), 1, "not twice to the other one");
         assert_eq!(taken.get(), 1);
-        let logged = crate::fetch_log::snapshot(&dir, Value::Null, Value::Null);
+        let logged = crate::fetch_log::snapshot(&dir, Value::Null, Value::Null, false);
         let line = |i: usize| logged["logs"][i]["message"].as_str().unwrap().to_string();
         assert!(line(1).starts_with("“低电量”没有发到Webhook：") && line(1).ends_with("稍后重试"));
         assert_eq!(line(0), "“低电量”已补发到Webhook");

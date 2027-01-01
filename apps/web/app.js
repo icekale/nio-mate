@@ -189,7 +189,7 @@ let submitted = false;
 const signedIn = state => submitted && !state.notice;
 
 /* 登录页打开后问过一次有没有以前账号的记录；离开登录页后再打开时重新问 */
-let lookedFor = null;
+let lookedFor;
 
 function wantCar(key) {
   wantedCar = key;
@@ -266,11 +266,13 @@ function render(state) {
     byId('hint').textContent = again ? '用这个账号原来的手机号。换成别的手机号不会保存，也不会多出一个账号。' : '每个品牌要分别登录，手机号可以相同。';
     document.querySelector('.brand-tabs').hidden = again;
     if (!appVersion) void updateNotice();
-    if (lookedFor !== adding) void lookForEarlier();
-    lookedFor = adding;
+    if (lookedFor !== adding) {
+      lookedFor = adding;
+      void lookForEarlier();
+    }
     return;
   }
-  lookedFor = null;
+  lookedFor = undefined;
   const shown = session.vehicles.find(car => car.selected);
   if (!busy && shown?.key === wantedCar) wantCar('');
   renderGarage(session, busy, time, wantedCar, companion);
@@ -418,7 +420,7 @@ async function postJson(path, body) {
     method: 'POST',
     headers: { 'X-Dash': '1', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-  });
+  }).catch(() => { throw new Error('连不上服务器，请检查网络或稍后再试'); });
 }
 
 const CAPTCHA_SCRIPT = 'https://cstaticdun.126.net/load.min.js';
@@ -438,8 +440,10 @@ function loadCaptchaScript() {
     script.src = CAPTCHA_SCRIPT + '?t=' + Math.floor(Date.now() / 60000);
     script.async = true;
     script.dataset.nioCaptcha = '1';
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error('验证码组件加载失败，请检查网络'));
+    // 留着没有用的，再点时等的还是这一个；要先登录的无线网会给出别的内容
+    const fail = () => { script.remove(); reject(new Error('验证码组件加载失败，请检查网络')); };
+    script.onload = () => typeof window.initNECaptcha === 'function' ? resolve() : fail();
+    script.onerror = fail;
     document.head.appendChild(script);
   });
 }
@@ -582,6 +586,8 @@ byId('cancel-login').onclick = () => { closeLogin(); render(lastState); };
 /* 退出或移除过的账号还有记录时，登录页给出入口；不是主人时服务器不回答 */
 async function lookForEarlier() {
   const response = await fetch('/api/earlier-accounts').catch(() => null);
+  // 没有读到的，下次更新状态时再问
+  if (!response || response.status >= 500) lookedFor = undefined;
   const { accounts = [] } = response?.ok ? await response.json() : {};
   for (const link of document.querySelectorAll('.earlier-link')) link.hidden = !accounts.length;
 }

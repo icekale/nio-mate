@@ -116,14 +116,13 @@ export interface MaintenanceRecord {
   bill?: { paid: number; deducted: number } | null;
 }
 
-/** 当前车辆的维保记录，新的在前；读不到时为空 */
+/** 当前车辆的维保记录，新的在前；旧版服务器没有。读不到时报错，不然页面会当作没有 */
 export async function fetchMaintenance(): Promise<MaintenanceRecord[]> {
-  try {
-    const res = await localFetch("/api/maintenance");
-    return res.ok ? ((await res.json()) as { records?: MaintenanceRecord[] }).records ?? [] : [];
-  } catch {
-    return [];
-  }
+  const res = await localFetch("/api/maintenance");
+  // 401：还没有登录，和没有订单一样
+  if (res.status === 404 || res.status === 401) return [];
+  if (!res.ok) throw new Error(`无法读取维保记录 (${res.status})`);
+  return ((await res.json()) as { records?: MaintenanceRecord[] }).records ?? [];
 }
 
 export interface EnergyBill {

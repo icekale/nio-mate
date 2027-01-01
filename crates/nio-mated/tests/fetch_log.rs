@@ -1,7 +1,7 @@
 use nio_api::{StoreWorkspace, WorkspaceHandler, WorkspaceRequest, WorkspaceScope};
 use nio_mated::fetch_log::{
     append, read_logs, sanitize_detail, sanitize_detail_value, sanitize_log_message,
-    sanitize_raw_payload, snapshot, MAX_LOGS,
+    sanitize_raw_payload, snapshot, MAX_LOGS, MAX_RAW,
 };
 use nio_mated::vehicle_alerts::{evaluate_and_dispatch, AlertConfig, DispatchOptions};
 use nio_mated::workspace::DaemonWorkspace;
@@ -209,7 +209,7 @@ fn append_caps_at_max_logs_and_keeps_newest() {
         logs[MAX_LOGS - 1]["message"],
         format!("entry-{}", MAX_LOGS + 6)
     );
-    let snap = snapshot(&root, schedule(), json!({}));
+    let snap = snapshot(&root, schedule(), json!({}), false);
     assert_eq!(snap["logCount"], MAX_LOGS);
     assert_eq!(
         snap["logs"].as_array().unwrap()[0]["message"],
@@ -232,6 +232,7 @@ fn snapshot_returns_node_shape_and_newest_first_logs() {
         &root,
         schedule(),
         json!({"all": true, "vehicle": true, "change": false, "checkin": false, "stock_watch": false, "welfare": false}),
+        false,
     );
     assert_eq!(snap["ok"], true);
     assert!(snap["at"].as_i64().unwrap() > 0);
@@ -467,4 +468,47 @@ fn vehicle_alert_dispatch_appends_fetch_log_entry() {
     );
     assert_eq!(read_logs(&dir).len(), 1);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn only_the_newest_answers_are_kept_whole() {
+    let root = temp_root("answers");
+    for n in 0..20 {
+        let detail = json!({"kind": "vehicle", "socPercent": n, "rawResponse": {"n": n}});
+        append(&root, "vehicle", "success", "read", Some(&detail));
+    }
+    let detail = json!({"kind": "stock_watch", "rawResponse": {"stock": 1}});
+    append(&root, "stock_watch", "success", "stock", Some(&detail));
+
+    let logs = read_logs(&root);
+    let cars: Vec<_> = logs.iter().filter(|e| e["slot"] == "vehicle").collect();
+    let whole = cars
+        .iter()
+        .filter(|e| e["detail"]["rawResponse"].is_object());
+    assert_eq!(whole.count(), MAX_RAW);
+    assert_eq!(cars[19]["detail"]["rawResponse"]["n"], 19);
+    assert_eq!(cars[0]["detail"]["socPercent"], 0, "the rest stays");
+    assert_eq!(cars[0]["detail"]["rawDropped"], true);
+    assert_eq!(logs[20]["detail"]["rawResponse"]["stock"], 1);
+
+    // The page about the tasks: the last entry of each.
+    let brief = snapshot(&root, schedule(), json!({}), true);
+    let shown = brief["logs"].as_array().unwrap();
+    assert_eq!((shown.len(), brief["logCount"].clone()), (2, json!(21)));
+    assert!(shown.iter().all(|entry| entry["detail"].is_null()));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A backup may bring anything that is a list.
+#[test]
+fn an_entry_that_is_no_entry_stops_nothing() {
+    let root = temp_root("odd");
+    std::fs::write(root.join("fetch-log.json"), r#"["old line", 7, null]"#).unwrap();
+    append(&root, "vehicle", "success", "read", None);
+    assert_eq!(read_logs(&root).len(), 4);
+    for brief in [true, false] {
+        let shown = snapshot(&root, schedule(), json!({}), brief);
+        assert_eq!(shown["logs"][0]["message"], "read");
+    }
+    std::fs::remove_dir_all(root).unwrap();
 }

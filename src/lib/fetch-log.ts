@@ -40,9 +40,10 @@ export interface FetchLogSnapshot {
   logs: FetchLogEntry[];
 }
 
-export async function fetchRuntimeLog(): Promise<FetchLogSnapshot | null> {
+/** brief 只要每个任务最近的一条，不带详情；旧版服务器仍返回全部 */
+export async function fetchRuntimeLog(brief = false): Promise<FetchLogSnapshot | null> {
   try {
-    const res = await localFetch(`/api/fetch-log?_=${Date.now()}`);
+    const res = await localFetch(`/api/fetch-log?${brief ? "brief=1&" : ""}_=${Date.now()}`);
     if (!res.ok) return null;
     return (await res.json()) as FetchLogSnapshot;
   } catch {

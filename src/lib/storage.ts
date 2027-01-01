@@ -210,15 +210,12 @@ export async function fetchPowerData(): Promise<PowerFile | null> {
   }
 }
 
+/** 还没有订单时为 null；读不到时报错，不然页面会当作没有 */
 export async function fetchChangeData(): Promise<ChangeResponse | null> {
-  try {
-    const res = await localFetch(`/data/change.json?_=${Date.now()}`);
-    if (!res.ok) return null;
-    return readJsonResponse<ChangeResponse>(res, "change.json");
-  } catch (err) {
-    console.warn("[dashboard] 无法读取换电记录", err);
-    return null;
-  }
+  const res = await localFetch(`/data/change.json?_=${Date.now()}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`无法读取服务订单 (${res.status})`);
+  return readJsonResponse<ChangeResponse>(res, "change.json");
 }
 
 export type FetchTarget = "vehicle" | "change" | "checkin" | "all";
@@ -235,17 +232,10 @@ async function triggerServerFetchTarget(target: FetchTarget): Promise<void> {
   const label =
     target === "vehicle" ? "车辆" : target === "change" ? "换电" : target === "checkin" ? "签到" : "全部";
 
-  let res: Response;
-  try {
-    res = await localFetch(path, {
-      method: "POST",
-      headers: target === "checkin" ? { "X-NIO-Checkin": "submit" } : undefined,
-    });
-  } catch {
-    throw new Error(
-      `无法连接拉取服务（${path}）。本地开发请另开终端运行 npm run serve:api；NAS 请确认 nio-fetcher 容器在运行。`,
-    );
-  }
+  const res = await localFetch(path, {
+    method: "POST",
+    headers: target === "checkin" ? { "X-NIO-Checkin": "submit" } : undefined,
+  });
   if (res.status === 401) throw new Error("登录已失效，请重新登录");
   if (!res.ok) {
     let detail = "";
@@ -255,7 +245,7 @@ async function triggerServerFetchTarget(target: FetchTarget): Promise<void> {
     } catch {
       /* ignore */
     }
-    throw new Error(`触发${label}拉取失败 (${res.status})${detail}`);
+    throw new Error(`读取${label}失败 (${res.status})${detail}`);
   }
 }
 

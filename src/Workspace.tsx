@@ -71,6 +71,7 @@ export function refreshTarget(section: Section | "home"): SyncTarget | null {
 }
 
 async function readSection(section: Section) {
+  const began = performance.now();
   // 签到和福利按账号分开，不止一个时先定下看哪一个
   const rewards = section === "checkin" || section === "tasks";
   const accounts = rewards ? await fetchRewardAccounts(section) : [];
@@ -104,14 +105,16 @@ async function readSection(section: Section) {
     section === "stats" ? fetchStatistics() : null,
     details ? fetchCurrentCar() : undefined,
     details && all ? fetchRecentDrives(50) : [],
-    section === "orders" ? fetchMaintenance() : [],
+    // 只有它没有读到时，订单照常显示
+    section === "orders" ? fetchMaintenance().catch((err: Error) => err) : [],
   ]);
   const recorded = recordedTrips(drives, vehicle?.data?.status?.exterior_status?.mileage);
-  return { accounts, account, onvo, vehicle, meta, history, journeys,
+  return { began, accounts, account, onvo, vehicle, meta, history, journeys,
     // 填写了接口时以蔚来的数据为准，读取失败也显示原因
     journey: journey?.journey || journey?.error ? journey : recorded.journey,
     daily: daily ?? recorded.daily,
-    power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timeline, stats, car, maintenance };
+    power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timeline, stats, car,
+    maintenance: maintenance instanceof Error ? null : maintenance, missing: maintenance instanceof Error ? maintenance.message : "" };
 }
 
 type Props = {
@@ -126,7 +129,11 @@ type Props = {
 
 export function Workspace({ section, navigate, revision, syncPanel, onPanel, onLook }: Props) {
   const [data, setData] = useState<Awaited<ReturnType<typeof readSection>>>();
-  const [error, setError] = useState("");
+  /** 内容没有读到；下次读到就没有了 */
+  const [unread, setUnread] = useState("");
+  /** 用户点的刷新没有成功，一直写着，再点时才清掉 */
+  const [failed, setFailed] = useState("");
+  const error = failed || unread;
   const [busy, setBusy] = useState<SyncTarget | null>(null);
   const [checking, setChecking] = useState(false);
   const [named, setNamed] = useState<{ at: string; name: string }>();
@@ -140,9 +147,14 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     const id = ++request.current;
     try {
       const [next] = await Promise.all([readSection(section), ...parts[section].map(item => item.ready())]);
-      if (request.current === id) setData(next);
+      if (request.current !== id) return;
+      setData(prev => next.maintenance ? next : { ...next, maintenance: prev?.maintenance ?? null });
+      setUnread("");
     } catch (err) {
-      if (request.current === id) setError(err instanceof Error ? err.message : "本地数据读取失败");
+      if (request.current !== id) return;
+      setUnread(err instanceof Error ? err.message : "本地数据读取失败");
+      // 连内容也读不到时，只写这一句，恢复后它自己会消失
+      setFailed("");
     }
   }, [section]);
 
@@ -187,11 +199,11 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
 
   const refresh = async (target: SyncTarget) => {
     setBusy(target);
-    setError("");
+    setFailed("");
     try {
       await refreshActions[target].run();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "同步失败，请查看运行日志");
+      setFailed(err instanceof Error ? err.message : "同步失败，请查看运行日志");
     } finally {
       await load();
       if (workspaceKey) parent.postMessage("refresh-state", location.origin);
@@ -200,10 +212,11 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
   };
   const stockCheck = async (id?: string) => {
     setChecking(true);
+    setFailed("");
     try {
       const stock = await triggerStockWatchCheck(id);
       if (stock) setData(prev => prev && { ...prev, stock });
-      else setError("库存检查失败，请在福利的「库存提醒」中查看授权。");
+      else setFailed("库存检查失败，请在福利的「库存提醒」中查看授权。");
     } finally { setChecking(false); }
   };
   const isOrders = section === "orders";
@@ -219,7 +232,8 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
         {busy ? "同步中…" : refreshActions[target].label}
       </button>}
     </header>}
-    {error && <p className="problem" role="alert">{error}{error === INCOMPLETE && <> <button type="button" className="btn" onClick={() => parent.location.reload()}>重新载入</button></>}</p>}
+    {error && <p className="problem" role="alert">{error}{!failed && data && unread !== INCOMPLETE && "。下面是上次读到的内容"}{unread === INCOMPLETE && <> <button type="button" className="btn" onClick={() => parent.location.reload()}>重新载入</button></>}</p>}
+    {data?.missing && !error && <p className="problem" role="alert">{data.missing}{data.maintenance && "，维保记录是上次读到的"}</p>}
     {!data && !error && <p className="muted" role="status">正在读取…</p>}
     {!!data && data.accounts.length > 1 && <div className="timeline-filters-row reward-accounts" role="group" aria-label="看哪个账号">
       {data.accounts.map(({ key, title }) => <button key={key} type="button" aria-pressed={key === data.account}
@@ -252,7 +266,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     {section === "trips" && data && <Tracks stamp={data} />}
     {section === "trips" && data && <Trips history={data.history ?? []} journeys={data.journeys} current={current} />}
     {section === "timeline" && data?.timeline && <RecordTimeline {...data.timeline} />}
-    {section === "stats" && data?.stats && <Statistics vehicles={data.stats} reload={load} />}
+    {section === "stats" && data?.stats && <Statistics vehicles={data.stats} began={data.began} reload={load} />}
     {section === "journeys" && data && <Journeys stamp={data} />}
     {section === "achievements" && data && <Achievements stamp={data} />}
     {section === "places" && data && <Places stamp={data} />}
@@ -265,7 +279,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     {section === "tasks" && data && <Tasks key={data.account} onvo={data.onvo} onOpenLog={may("admin") ? () => navigate("sync", "log") : undefined} />}
     {isOrders && data && <>
       {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}
-      {data.maintenance.length > 0 && <Maintenance initial={data.maintenance} />}
+      {data.maintenance?.length ? <Maintenance initial={data.maintenance} /> : null}
       {data.orders ? <Orders data={data.orders} /> : <p className="empty-state">{workspaceKey ? "点击“刷新订单”" : "点击工具栏的刷新按钮或按 ⌘R"}读取当前账号的服务记录。</p>}
     </>}
     {data && initialPanel && <>
