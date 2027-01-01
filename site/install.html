@@ -42,7 +42,7 @@
   <div class="pages"><a href="docs.html">快速开始</a><a href="ai.html">让 AI 带你装</a><a href="install.html" aria-current="page">安装</a></div>
   <p>使用</p>
   <div class="pages"><a href="guide.html">功能说明</a><a href="faq.html">常见问题</a></div>
-  <div class="more"><p>本页内容</p><a href="#ai">让 AI 带你装</a><a href="#self">自己装</a><a href="#after">装好以后</a><a href="#android">安卓应用</a><a href="#remote">在外面也能看</a><a href="#update">更新和备份</a><a href="#help">遇到问题</a></div>
+  <div class="more"><p>本页内容</p><a href="#ai">让 AI 带你装</a><a href="#self">自己装</a><a href="#after">装好以后</a><a href="#android">安卓应用</a><a href="#iphone">iPhone</a><a href="#remote">在外面也能看</a><a href="#update">更新和备份</a><a href="#help">遇到问题</a></div>
   <div class="more"><p>参考</p><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.md">配置参考</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/contracts/mqtt.md">MQTT 字段</a><a href="https://github.com/icekale/nio-mate/releases">更新日志</a></div>
 </nav>
 <main class="doc-main">
@@ -200,6 +200,20 @@ adb install -r build/outputs/apk/release/nio-mate-android-release.apk</pre><butt
   </div>
 </section>
 
+<section id="iphone">
+  <h2>iPhone 添加到主屏幕</h2>
+  <p>没有 iPhone 应用，可以把看板添加到主屏幕，像应用一样全屏打开。</p>
+  <div class="way">
+    <ol>
+      <li>用 Safari 打开看板并登录，例如 <code>http://192.168.1.10:17861</code>。</li>
+      <li>点「共享」，再点「添加到主屏幕」。新版 Safari 的「共享」在「⋯」里。</li>
+      <li>有「作为网页 App 打开」这一项时保持打开，再点「添加」。没有这一项的旧系统，要 v2.16.0 之后的版本才能全屏打开。</li>
+    </ol>
+    <p>第一次从图标打开，可能要再输一次访问密码，登录保存 30 天。图标记住的是添加时的地址，想在外面也能用，就用<a href="#remote">外面能打开的地址</a>来添加。</p>
+    <p class="after">系统通知和桌面小组件只有安卓应用有，iPhone 可以用 Telegram 收提醒。</p>
+  </div>
+</section>
+
 <section id="remote">
   <h2>在外面也能看</h2>
   <p>先按「手机也要看」装好并设了访问密码，再选一种。</p>
@@ -219,7 +233,7 @@ adb install -r build/outputs/apk/release/nio-mate-android-release.apk</pre><butt
       <li>Mac 应用：下载新的 DMG（Apple 芯片选 <code>arm64</code>，Intel 选 <code>intel</code>），按 ⌘Q 退出，把新应用拖到「应用程序」并选「替换」。</li>
       <li>NAS 图形界面：在项目里拉取新镜像，再重新部署。只重启不会换成新版本。</li>
       <li>Unraid：在 Docker 页面点 nio-mate 图标，选「强制更新」。</li>
-      <li>安卓应用：下载新的安装包，直接覆盖安装，登录和设置会保留。</li>
+      <li>安卓应用：在「设置 → 应用更新」点「下载并安装」，再确认一次。v2.15.0 及以前的版本没有这个按钮，要下载新的安装包覆盖安装。登录和设置会保留。</li>
       <li>Docker 命令：运行下面两条，再用原来的安装命令启动。</li>
     </ul>
     <div class="code"><pre id="cmd-update" tabindex="0" aria-label="更新命令">docker pull ghcr.io/icekale/nio-mate:latest

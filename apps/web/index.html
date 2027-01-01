@@ -8,6 +8,10 @@
   <title>NIO Mate</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <!-- 添加到主屏幕后像应用一样全屏打开。guards.rs 里的几个页面也有这三行 -->
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="NIO Mate">
   <link rel="preload" href="/api/session" as="fetch" crossorigin>
   <link rel="modulepreload" href="/i18n.js">
   <link rel="modulepreload" href="/garage.js">
