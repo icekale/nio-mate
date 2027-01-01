@@ -82,7 +82,7 @@ export function CompanionPage({ stamp }: { stamp: unknown }) {
         {!naming && <button type="button" className="btn" disabled={busy} onClick={() => setName(car.name ?? "")}>{t`改名字`}</button>}
         {ownLevel() === "admin" && <button type="button" className="btn" disabled={busy} onClick={() => void backup()}>{t`导出备份`}</button>}
         {!naming && <button type="button" className="btn ghost" disabled={busy} onClick={async () => {
-          if (await ask(t`不在「我的账号」里列出这位老伙伴？记录都会保留，统计的「全部车辆」仍然算它，不想算可以在统计总览里改。可以在「设置 → 同步与设置 → 车辆 API」里重新显示。`, t`隐藏`)) void save({ hidden: true });
+          if (await ask(t`不在「我的账号」里列出这位老伙伴？记录都会保留，统计总览看所有车时仍然算它，不想算可以在那里改。可以在「设置 → 同步与设置 → 车辆 API」里重新显示。`, t`隐藏`)) void save({ hidden: true });
         }}>{t`隐藏`}</button>}</div>}
     </div>
   </section></div>;

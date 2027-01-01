@@ -14,6 +14,10 @@ export const shownCompanion = () => workspaceKey ?? companionKey;
 /** Mac 应用的主窗口显示的车。菜单栏随时能换车，这时页面上还是上一辆的内容，所以每个请求都写明是哪辆 */
 let carKey = "";
 export const showCar = (key: string) => { carKey = key; };
+/** 选车栏选了「所有车」，而且这一页能把几辆车合在一起看 */
+let every = workspaceKey !== null && new URLSearchParams(location.search).get("cars") === "all";
+export const showEveryCar = (value: boolean) => { every = value; };
+export const everyCar = () => every;
 /** 页面上的内容属于哪辆车；没有车时是空的，由服务决定 */
 export const shownCar = () => shownCompanion() || carKey;
 
@@ -37,6 +41,9 @@ export function localFetch(path: string, init?: RequestInit) {
   if (rewardsAccount && isReward(path) && !headers.has("X-Account")) headers.set("X-Account", rewardsAccount);
   return reach(path, { ...init, headers });
 }
+
+/** 读另一辆车的，不是页面正在显示的 */
+export const ofCar = (key?: string): RequestInit | undefined => key === undefined ? undefined : { headers: { "X-Vehicle": key } };
 
 /** 浏览器的原因是英文，还因浏览器而不同，统一写成中文 */
 export const reach = (path: string, init?: RequestInit) => fetch(path, init).catch((err: unknown) => {

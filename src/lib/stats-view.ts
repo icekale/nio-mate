@@ -5,7 +5,7 @@ export const YEAR = "12";
 export const ALL = "all";
 export const CUSTOM = "custom";
 
-/** 统计总览上选的时间和车。`month` 是在图上点开的月份，`dates` 是自选日期 */
+/** 统计总览上选的时间和车。`combined` 只在选车栏没有「所有车」时用。`month` 是在图上点开的月份，`dates` 是自选日期 */
 export interface StatsView { chosen: string; month: string | null; combined: boolean; dates: Span | null }
 
 const KEY = "nio-stats-view";

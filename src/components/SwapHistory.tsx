@@ -1,5 +1,6 @@
 import { fromServer, t } from "../../apps/web/i18n.js";
-import { workspaceKey } from "../lib/local-api";
+import { everyCar, workspaceKey } from "../lib/local-api";
+import { orderCarName, ordersOfCar, ordersPerCar, severalCars, type OrderCar } from "../lib/order-cars";
 import { Fragment, useMemo, useState } from "react";
 import { DashCard, RowItem, StatusPill } from "./ui";
 import { IconSwap } from "./icons";
@@ -13,6 +14,7 @@ import {
   orderStatusTone,
   orderTypeLabel,
   type ChangeResponse,
+  type ServiceOrder,
 } from "../lib/change";
 import { ORDER_CARDS, toggleCardVisibility } from "../lib/card-layout";
 import { useCardLayout } from "../hooks/useCardLayout";
@@ -20,6 +22,8 @@ import { SortableCardGrid, type CardControls } from "./SortableCardGrid";
 
 interface Props {
   data: ChangeResponse;
+  /** 旧版单页没有，那里不分车 */
+  cars?: OrderCar[];
 }
 
 function OrderTableSection({
@@ -29,6 +33,7 @@ function OrderTableSection({
   setTypeFilter,
   expandedNo,
   setExpandedNo,
+  nameOf,
 }: {
   summary: ReturnType<typeof analyzeServiceOrders>;
   filteredOrders: ReturnType<typeof analyzeServiceOrders>["orders"];
@@ -36,6 +41,8 @@ function OrderTableSection({
   setTypeFilter: (v: string) => void;
   expandedNo: string | null;
   setExpandedNo: (v: string | null) => void;
+  /** 看所有车时，一笔订单是哪辆车的 */
+  nameOf?: (order: ServiceOrder) => string;
 }) {
   return (
     <div className="order-table-section">
@@ -61,6 +68,7 @@ function OrderTableSection({
           <thead>
             <tr>
               <th>{t`时间`}</th>
+              {nameOf && <th>{t`车辆‖订单`}</th>}
               <th>{t`类型`}</th>
               <th>{t`地点 / 详情`}</th>
               <th>{t`状态`}</th>
@@ -78,6 +86,7 @@ function OrderTableSection({
                     onClick={details.length > 0 ? () => setExpandedNo(expanded ? null : order.orderNo) : undefined}
                   >
                     <td className="swap-table-time">{fmtSwapDate(order.createTime)}</td>
+                    {nameOf && <td className="swap-table-car">{nameOf(order)}</td>}
                     <td className="swap-table-type">
                       <StatusPill tone="neutral">{orderTypeLabel(order)}</StatusPill>
                     </td>
@@ -94,7 +103,7 @@ function OrderTableSection({
                   </tr>
                   {expanded && details.length > 0 && (
                     <tr className="swap-table-detail-row">
-                      <td colSpan={5}>
+                      <td colSpan={nameOf ? 6 : 5}>
                         <div className="order-detail-grid">
                           {details.map((d) => (
                             <div key={`${order.orderNo}-${d.label}-${d.value}`} className="order-detail-item">
@@ -117,9 +126,24 @@ function OrderTableSection({
   );
 }
 
-export function SwapHistory({ data }: Props) {
+/** 列出的是哪辆车的订单；选单台车时，写明账号里还有几笔不在这里 */
+function whoseOrders(data: ChangeResponse, cars: OrderCar[], shown: number): string {
+  const orders = data.resultData.data, car = cars.find(item => item.shown);
+  if (!car || !severalCars(cars) && !car.former) return t`当前账号共 ${shown} 笔订单`;
+  if (everyCar()) {
+    const { counts, unnamed } = ordersPerCar(orders, cars);
+    return t`所有车共 ${shown} 笔订单：${counts.map(([name, count]) => t`${name} ${count} 笔`).join(t`，`)}${unnamed ? t`，${unnamed} 笔没写是哪辆车` : ""}`;
+  }
+  const listed = new Set(cars.filter(item => !item.former).map(item => item.id));
+  const others = car.former ? 0 : orders.filter(order => !listed.has(order.vehicleId?.trim() ?? "")).length;
+  return t`${car.name} 共 ${shown} 笔订单${others ? t`。账号里还有 ${others} 笔不属于现在的车，选「所有车」能看到` : ""}`;
+}
+
+export function SwapHistory({ data, cars = [] }: Props) {
   const [layout, updateLayout] = useCardLayout("orders", ORDER_CARDS);
-  const summary = useMemo(() => analyzeServiceOrders(data), [data]);
+  const apart = severalCars(cars);
+  const summary = useMemo(() => analyzeServiceOrders(apart && !everyCar()
+    ? { ...data, resultData: { ...data.resultData, data: ordersOfCar(data.resultData.data, cars) } } : data), [data, cars, apart]);
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [expandedNo, setExpandedNo] = useState<string | null>(null);
   // Mac 和网页版已有页面标题，不再套一层可以收起的外框
@@ -251,7 +275,7 @@ export function SwapHistory({ data }: Props) {
 
       {ordersOpen && (
         <div className="swap-section-body">
-          <p className="muted swap-section-source">{page ? t`当前账号共 ${summary.total} 笔订单` : t`当前账号的订单记录`}</p>
+          <p className="muted swap-section-source">{page ? whoseOrders(data, cars, summary.total) : t`当前账号的订单记录`}</p>
 
           <SortableCardGrid
             layout={effectiveLayout}
@@ -268,6 +292,7 @@ export function SwapHistory({ data }: Props) {
             setTypeFilter={setTypeFilter}
             expandedNo={expandedNo}
             setExpandedNo={setExpandedNo}
+            nameOf={apart && everyCar() ? order => orderCarName(order, cars) ?? "—" : undefined}
           />
         </div>
       )}

@@ -44,6 +44,8 @@ const needs = {
 };
 /* 没有蔚来账号，或账号没有分享给这位访客时，没有积分签到和库存提醒；福利任务乐道账号也有 */
 const rewardPages = new Set(['checkin', 'stock']);
+/* 选车栏选了「所有车」时，把几辆车合在一起看的页面；其余的仍看上次选的那辆 */
+export const everyCarPages = new Set(['stats', 'orders']);
 /* 看现在的情况或要去问蔚来的页面，老伙伴没有 */
 const presentPages = new Set(['home', 'dispatch', 'details', 'stations', 'checkin', 'tasks', 'sync', 'account']);
 

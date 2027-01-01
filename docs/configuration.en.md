@@ -73,7 +73,7 @@ Each vehicle status card has a `{ }` button in the top right corner that shows t
 
 ### Service orders
 
-Three cards, "Order overview", "Swap statistics" and "Most used swap stations", followed by a table of all orders that can be expanded.
+Three cards, "Order overview", "Swap statistics" and "Most used swap stations", followed by a table of all orders that can be expanded. With several cars, only the orders of the chosen car are listed; "All cars" lists everything and says which car each order is for.
 
 ### Reading intervals
 

@@ -1,5 +1,5 @@
 import { t } from "../../apps/web/i18n.js";
-import { localFetch, workspaceKey, rewardsNamed } from "./local-api";
+import { localFetch, ofCar, workspaceKey, rewardsNamed } from "./local-api";
 import type { ChangeResponse } from "./change";
 import {
   isDailyFile,
@@ -66,8 +66,6 @@ export function saveHistory(history: VehicleSnapshot[]): void {
   }
 }
 
-/** 读另一辆车的，不是页面正在显示的 */
-const ofCar = (key?: string): RequestInit | undefined => key === undefined ? undefined : { headers: { "X-Vehicle": key } };
 
 export async function fetchVehicleData(car?: string): Promise<VehicleResponse | null> {
   const res = await localFetch(`/data/vehicle.json?_=${Date.now()}`, ofCar(car));
@@ -211,8 +209,8 @@ export async function fetchPowerData(): Promise<PowerFile | null> {
 }
 
 /** 还没有订单时为 null；读不到时报错，不然页面会当作没有 */
-export async function fetchChangeData(): Promise<ChangeResponse | null> {
-  const res = await localFetch(`/data/change.json?_=${Date.now()}`);
+export async function fetchChangeData(car?: string): Promise<ChangeResponse | null> {
+  const res = await localFetch(`/data/change.json?_=${Date.now()}`, ofCar(car));
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(t`无法读取服务订单 (${res.status})`);
   return readJsonResponse<ChangeResponse>(res, "change.json");
@@ -220,7 +218,7 @@ export async function fetchChangeData(): Promise<ChangeResponse | null> {
 
 export type FetchTarget = "vehicle" | "change" | "checkin" | "all";
 
-async function triggerServerFetchTarget(target: FetchTarget): Promise<void> {
+async function triggerServerFetchTarget(target: FetchTarget, car?: string): Promise<void> {
   const path =
     target === "vehicle"
       ? "/api/fetch-vehicle"
@@ -234,7 +232,7 @@ async function triggerServerFetchTarget(target: FetchTarget): Promise<void> {
 
   const res = await localFetch(path, {
     method: "POST",
-    headers: target === "checkin" ? { "X-NIO-Checkin": "submit" } : undefined,
+    headers: target === "checkin" ? { "X-NIO-Checkin": "submit" } : ofCar(car)?.headers,
   });
   if (res.status === 401) throw new Error(t`登录已失效，请重新登录`);
   if (!res.ok) {
@@ -253,8 +251,8 @@ export async function triggerServerFetchVehicle(): Promise<void> {
   return triggerServerFetchTarget("vehicle");
 }
 
-export async function triggerServerFetchChange(): Promise<void> {
-  return triggerServerFetchTarget("change");
+export async function triggerServerFetchChange(car?: string): Promise<void> {
+  return triggerServerFetchTarget("change", car);
 }
 
 export async function triggerServerFetchCheckin(): Promise<void> {

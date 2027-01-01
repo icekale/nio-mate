@@ -7,7 +7,7 @@ import { ImportCard } from "./components/ImportCard";
 import type { AccountStatus, NioCar } from "./lib/nio-account";
 import { loadAppUpdate } from "./lib/app-update";
 import type { Companion } from "./lib/companions";
-import { lookAtCompanion, showCar, shownCompanion } from "./lib/local-api";
+import { lookAtCompanion, showCar, showEveryCar, shownCompanion } from "./lib/local-api";
 import { nameVehicles } from "./lib/statistics";
 import { fetchVehicleData, loadChangeFetchMeta, loadFetchMeta, type FetchMeta } from "./lib/storage";
 import { openings, vehicleIssues } from "./lib/vehicle-issues";
@@ -20,7 +20,8 @@ import { chargeEnd, socText } from "../apps/web/modules/core.js";
 import { shownCompanions } from "../apps/web/garage.js";
 import { keepLevel, lookBack, may, reaches } from "../apps/web/access.js";
 import { taskAccounts } from "../apps/web/accounts.js";
-import { brandOf, feedbackPage, feedbackUrl, labelOf, modulePages, navGroupsFor, pageAllowed, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
+import { keepEvery, wantsEvery } from "../apps/web/every-car.js";
+import { brandOf, everyCarPages, feedbackPage, feedbackUrl, labelOf, modulePages, navGroupsFor, pageAllowed, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
 import { followBrand } from "../apps/web/skin.js";
 import "./workspace.css";
 import "./desktop.css";
@@ -129,6 +130,8 @@ export default function Desktop() {
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [pendingCar, setPendingCar] = useState<string | null>(null);
+  /** 选了「所有车」；只看单台的页面仍显示上次选的那辆 */
+  const [every, setEvery] = useState(wantsEvery);
   /** 正在看的老伙伴；只在这个窗口里切换，菜单栏和自动读取仍是现在的车 */
   const [companionKey, setCompanionKey] = useState("");
   /** 用户点的没有成功，一直写着，再点时才清掉 */
@@ -251,8 +254,10 @@ export default function Desktop() {
       }
     });
   }, [load, refresh, look, leaveCompanion]);
+  const chooseEvery = (value: boolean) => { keepEvery(value); setEvery(value); };
   const select = async (car: NioCar) => {
     if (busy) return;
+    if (joined) chooseEvery(false);
     if (car.id === account?.vehicleId) return leaveCompanion();
     look();
     setPendingCar(car.id);
@@ -273,6 +278,9 @@ export default function Desktop() {
   const companion = companions.find(car => car.key === companionKey);
   const listed = shownCompanions(account?.cars ?? [], companions, companionKey);
   const seen = companion ? { companion: true } : { rewards, tasks: rewards || taskAccounts(account?.accounts ?? []).length > 0, level, desktop: true };
+  const joins = everyCarPages.has(page);
+  const joined = every && joins && !companion && (account?.cars.length ?? 0) > 1;
+  showEveryCar(joined);
   const groups = navGroupsFor(seen);
   const group = groups.find(item => item.pages.includes(page)) ?? groups[0];
   const tabs = group.pages;
@@ -299,11 +307,16 @@ export default function Desktop() {
       <div className="title-drag" />
       <nav aria-label={t`我的车辆`}>
         <h2>{t`我的车辆`}</h2>
+        {(account?.cars.length ?? 0) > 1 && <button className="side-item car-choice every" disabled={busy || !joins} title={joins ? undefined : t`这一页只看单台车`}
+          aria-pressed={joined} onClick={() => { setFailed(""); chooseEvery(true); leaveCompanion(); }}>
+          <SymbolIcon name="overview" /><span>{t`所有车`}</span>
+          {joined && <SymbolIcon name="check" />}
+        </button>}
         {account?.cars.map((car, index) => <button key={car.id} className="side-item car-choice" disabled={busy}
-          title={car.name} aria-pressed={!companion && car.id === shownCarId} onClick={() => void select(car)}>
+          title={car.name} aria-pressed={!companion && !joined && car.id === shownCarId} onClick={() => void select(car)}>
           <CarPicture car={car} small decorative fallback={<SymbolIcon name="details" />} />
           <span>{car.name}{account.cars.filter(other => other.name === car.name).length > 1 ? " · " + (index + 1) : ""}{car.paused && <small>{car.expired ? t`已停止更新` : t`已暂停`}</small>}</span>
-          {!companion && car.id === shownCarId && <SymbolIcon name="check" />}
+          {!companion && !joined && car.id === shownCarId && <SymbolIcon name="check" />}
         </button>)}
         {listed.length > 0 && <h2 className="companions">{t`老伙伴`}</h2>}
         {listed.map(car => <button key={car.key} className="side-item car-choice" disabled={busy} title={car.name} aria-pressed={car === companion}
@@ -330,11 +343,11 @@ export default function Desktop() {
             <a href={feedback} target="_blank" rel="noreferrer">{t`反馈问题`}</a>
           </>}
         </nav>
-        <span role="status">{busy ? t`正在更新…` : companion ? companion.name : page !== "home" ? activeCar?.name : meta?.ok && data ? t`上次同步 ${fmtTime(meta.at)}` : ""}</span>
+        <span role="status">{busy ? t`正在更新…` : companion ? companion.name : joined ? t`所有车` : page !== "home" ? activeCar?.name : meta?.ok && data ? t`上次同步 ${fmtTime(meta.at)}` : ""}</span>
         {refreshAction && <button onClick={() => void refresh()} title={refreshAction.label + " (⌘R)"}
           aria-label={refreshAction.label} disabled={!canRefresh}><SymbolIcon name="refresh" /></button>}
       </header>
-      <div className="mac-content" key={[page, companionKey, about, account?.loggedIn].join()}>
+      <div className="mac-content" key={[page, companionKey, about, joined, account?.loggedIn].join()}>
         {warning && <div className={"problem" + (account?.unbound && warning === expired ? " quiet" : "")} role="alert"><p>{warning}</p>
           {remedy && <button onClick={() => { const log = remedy === t`查看运行日志`; setPanel(log ? "log" : null); setPage(log ? "sync" : "account"); }}>{remedy}</button>}</div>}
         <ErrorBoundary>{account && (visiblePage === "home"

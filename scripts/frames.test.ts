@@ -35,6 +35,10 @@ test("切换页面不多记历史，换到另一套页面时载入好才替换�
     assert.equal(footers.length, 2);
     assert.equal(footers[1], next.contentDocument);
     assert.deepEqual(children.map(frame => frame.src), ["/modules/index.html?vehicle=car#drives"]);
+
+    showPage(container, "car", "orders", addFooter, undefined, true);
+    children[1].onload();
+    assert.deepEqual(children.map(frame => frame.src), ["/react/index.html?vehicle=car&cars=all#orders"], "看所有车时另外载入一份");
   } finally {
     delete (globalThis as any).document;
   }

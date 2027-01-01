@@ -7,7 +7,7 @@ RUN npm ci --omit=dev --ignore-scripts --no-fund --no-audit
 COPY src/ src/
 COPY apps/web/cars/ES6.webp apps/web/cars/
 COPY apps/web/modules/core.js apps/web/modules/poster.js apps/web/modules/
-COPY apps/web/nav.js apps/web/dispatch.js apps/web/skin.js apps/web/accounts.js apps/web/access.js apps/web/i18n.js apps/web/
+COPY apps/web/nav.js apps/web/dispatch.js apps/web/skin.js apps/web/accounts.js apps/web/access.js apps/web/i18n.js apps/web/garage.js apps/web/
 RUN esbuild src/modules.tsx --jsx=automatic --bundle --minify --splitting --format=esm \
     --target=es2022 --loader:.png=file --loader:.webp=file --outdir=/out/web/react
 

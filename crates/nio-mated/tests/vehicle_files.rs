@@ -467,6 +467,50 @@ fn a_new_version_counts_from_its_installation_also_in_older_records() {
 }
 
 #[tokio::test]
+async fn a_car_that_left_before_the_app_was_there_still_has_its_orders() {
+    let (root, db) = temp_db();
+    let store = Store::open_data_dir(&db).unwrap();
+    let order =
+        |number: &str, car: &str| json!({"orderNo": number, "vehicleId": car, "createTime": T0});
+    let orders = [order("1", "sold"), order("2", "v1")];
+    store.record_orders_to_db("p1", &orders, T0).unwrap();
+    let ws = DaemonWorkspace::new_with_data_dir(
+        Arc::new(StoreWorkspace::new(store, "p1", "v1")),
+        root.join("config.env"),
+        root.join("card-layout.json"),
+        db.clone(),
+    );
+    for (car, until, found) in [
+        ("sold", Some(T0), Some(json!([orders[0]]))),
+        // Nothing was read yet for a car that is still there.
+        ("v1", None, None),
+        ("other", Some(T0), None),
+    ] {
+        let response = ws
+            .serve(WorkspaceRequest {
+                method: "GET".into(),
+                path: "/data/change.json".into(),
+                query: String::new(),
+                headers: vec![],
+                body: vec![],
+                scope: Some(WorkspaceScope {
+                    profile: "p1".into(),
+                    vehicle_id: Some(car.into()),
+                    until,
+                    ..Default::default()
+                }),
+            })
+            .await;
+        let status = if found.is_some() { 200 } else { 404 };
+        assert_eq!(response.status, status, "{car}");
+        let body: Value = serde_json::from_slice(&response.body).unwrap();
+        let data = body.pointer("/resultData/data").cloned();
+        assert_eq!(data, found, "{car}");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[tokio::test]
 async fn the_order_page_shows_what_a_benefit_covered() {
     let (root, db) = temp_db();
     let store = Store::open_data_dir(&db).unwrap();

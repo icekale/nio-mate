@@ -9,6 +9,7 @@ import {
   durationText, idlePerDay, listPlaces, listRoutes, mainRoutes, orderStops, PLACE_SORTS, placeKey, routeWays, shortAddress, usualPlaces, visitedCities,
   type Place, type PlaceHistory, type PlaceSort,
 } from "../lib/places";
+import { fetchOrderCars, ordersOfCar } from "../lib/order-cars";
 import { fetchChangeData } from "../lib/storage";
 import type { TrackMap } from "../lib/tracks";
 import { shanghaiToday } from "../lib/usage";
@@ -29,9 +30,10 @@ const NO_WAYS = new Map<number, Array<[number, number]>>();
 const dayText = (at: number) => shanghaiToday(at).replaceAll("-", "/");
 
 async function load() {
-  // 订单只用来补上到过的城市，读不到时其他内容照常显示
-  const [history, orders] = await Promise.all([getJson<PlaceHistory>("/api/places", "history"), fetchChangeData().catch(() => null)]);
-  return { history, orders: orders?.resultData?.data ?? [] };
+  // 订单只用来补上到过的城市，读不到时其他内容照常显示。每份是整个账号的，别的车去过的不算
+  const visits = Promise.all([fetchChangeData(), fetchOrderCars()]).then(([orders, cars]) => ordersOfCar(orders?.resultData?.data ?? [], cars), () => []);
+  const [history, orders] = await Promise.all([getJson<PlaceHistory>("/api/places", "history"), visits]);
+  return { history, orders };
 }
 
 function PlaceFacts({ place, address, title }: { place: Place; address: string | undefined; title: string }) {

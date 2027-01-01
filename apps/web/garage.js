@@ -36,11 +36,15 @@ let reading;
 /* 可以切换到的车：{ car, name, state, old } */
 let choices = [];
 let marked;
+/* 现在这一页能不能把所有车合在一起看 */
+let joins = false;
+const alone = t`这一页只看单台车`;
 
-/** 标出选中的车；点击后先标出，不等服务端回应 */
-export function markVehicle(key) {
+/** 标出选中的车，'all' 是所有车；点击后先标出，不等服务端回应 */
+export function markVehicle(key, joined = joins) {
   marked = key;
-  get('car-name').textContent = choices.find(({ car }) => car.key === key)?.name ?? t`选择车辆`;
+  joins = joined;
+  get('car-name').textContent = key === 'all' ? t`所有车` : choices.find(({ car }) => car.key === key)?.name ?? t`选择车辆`;
   for (const card of get('car-cards').children) card.setAttribute('aria-pressed', String(card.dataset.key === key));
   const list = get('vehicles');
   for (const button of list.querySelectorAll('button')) {
@@ -50,8 +54,23 @@ export function markVehicle(key) {
         - (list.clientWidth - button.clientWidth) / 2;
     }
     button.setAttribute('aria-pressed', String(selected));
+    if (button.dataset.key !== 'all') continue;
+    button.disabled = !joins;
+    button.title = joins ? '' : alone;
   }
 }
+
+/** 选车栏上的「所有车」，账号里有几辆车时才有 */
+const listsEvery = () => choices.filter(({ old }) => !old).length > 1;
+function everyButton(...content) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'every';
+  button.dataset.key = 'all';
+  button.append(...content);
+  return button;
+}
+const textIn = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
 
 /** 车型能分清就用车型，同款的用车名，再重名就编号 */
 export function carLabel(car, cars) {
@@ -92,6 +111,7 @@ function renderVehicles(cars, companions, shown) {
       ...former.map(car => ({ car, name: companionLabel(car, companions, fullName), state: car.name ? t`老伙伴` : '', old: true }))];
     // 只有一辆车时没有可切换的
     get('car-switch').hidden = !former.length && cars.length < 2;
+    if (listsEvery()) list.append(everyButton(textIn('span', t`所有车`)));
     for (const { car, old } of choices) {
       const button = document.createElement('button');
       button.dataset.key = car.key;
@@ -134,6 +154,13 @@ export function openCarSheet(charges) {
     }
     return card;
   }));
+  if (listsEvery()) {
+    const text = document.createElement('span');
+    text.append(textIn('strong', t`所有车`), textIn('small', joins ? t`${choices.filter(({ old }) => !old).length} 辆车合在一起看` : alone));
+    const card = everyButton(text);
+    card.disabled = !joins;
+    get('car-cards').prepend(card);
+  }
   markVehicle(marked);
   sheet.showModal();
   sheet.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });

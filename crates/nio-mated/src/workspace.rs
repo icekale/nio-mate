@@ -1876,6 +1876,24 @@ fn is_order_file(name: &str) -> bool {
     )
 }
 
+/// A car that left before the app was there has no list of its own; its orders are in the store.
+fn orders_of_former(
+    db_dir: &Path,
+    request: &WorkspaceRequest,
+    status: u16,
+) -> Option<WorkspaceResponse> {
+    let scope = request.scope.as_ref()?;
+    let car = scope.vehicle_id.as_deref()?;
+    if status != 404 || scope.until.is_none() {
+        return None;
+    }
+    let orders = Store::open_data_dir(db_dir).ok()?;
+    let orders = orders.orders_naming(car).ok()?;
+    let list = json!({"data": orders, "total": orders.len(), "hasMore": false});
+    let found = json!({"resultCode": "success", "resultDesc": "", "resultData": list});
+    (!orders.is_empty()).then(|| json_response(200, found))
+}
+
 /// The orders with those that other accounts made for this car, with what the benefits covered and how
 /// workshop visits ended; `None` to send them as they are.
 fn with_payments(db_dir: &Path, request: &WorkspaceRequest, body: &[u8]) -> Option<Vec<u8>> {
@@ -2541,6 +2559,11 @@ impl WorkspaceHandler for DaemonWorkspace {
             }
             if let Some(mut response) = handle_data(&account_dir, &data_dir, &orders_dir, &request)
             {
+                if request.path == "/data/change.json" {
+                    if let Some(orders) = orders_of_former(&db_dir, &request, response.status) {
+                        response = orders;
+                    }
+                }
                 if request.path == "/data/change.json" && response.status == 200 {
                     if let Some(body) = with_payments(&db_dir, &request, &response.body) {
                         response.body = body;

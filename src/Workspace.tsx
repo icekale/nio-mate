@@ -9,10 +9,10 @@ import { mapCoordsFromGcj02 } from "./lib/gcj02";
 import { knownPlaceName } from "./lib/geocode-cache";
 import { askRewardsOf, fetchBrand, fetchRewardAccounts, keepRewardsAccount, readRewardsAccount, workspaceKey } from "./lib/local-api";
 import {
-  fetchChangeData, fetchCheckinData, fetchDailyData, fetchJourneyData,
+  fetchCheckinData, fetchDailyData, fetchJourneyData,
   fetchJourneyHistory, fetchPowerData, fetchServerHistory, fetchVehicleData,
   loadChangeFetchMeta, loadCheckinFetchMeta, loadFetchMeta, triggerServerFetch,
-  triggerServerFetchChange, triggerServerFetchCheckin, triggerServerFetchVehicle,
+  triggerServerFetchCheckin, triggerServerFetchVehicle,
 } from "./lib/storage";
 import { fetchStockWatch, saveStockWatchAuth, saveStockWatchPollSec, triggerStockWatchCheck } from "./lib/stock-watch";
 import { fetchCheckinHistory } from "./lib/checkin-history";
@@ -21,7 +21,8 @@ import { extractVehicleStatus, isValidGps, mapsUrl } from "./lib/vehicle";
 import type { SyncPanelId, SyncTarget } from "./components/SyncControlBar";
 import { RecordTimeline } from "./components/RecordTimeline";
 import { INCOMPLETE, part } from "./lib/part";
-import { fetchMaintenance, fetchStatistics } from "./lib/statistics";
+import { fetchCarMaintenance, fetchOrderCars, fetchOrders, refreshOrders } from "./lib/order-cars";
+import { fetchStatistics } from "./lib/statistics";
 import { fetchRecentDrives, fetchTimelineData } from "./lib/timeline";
 import { recordedTrips } from "./lib/trip";
 import { may, readLevel } from "../apps/web/access.js";
@@ -60,7 +61,7 @@ const parts: Record<Section, { ready: () => Promise<void> }[]> = {
 
 export const refreshActions = {
   vehicle: { label: t`刷新车况`, run: triggerServerFetchVehicle },
-  change: { label: t`刷新订单`, run: triggerServerFetchChange },
+  change: { label: t`刷新订单`, run: refreshOrders },
   all: { label: t`同步车况与订单`, run: triggerServerFetch },
 };
 
@@ -90,6 +91,7 @@ async function readSection(section: Section) {
   const checkin = section === "checkin" || sync;
   // 没有权限的内容不去问服务器
   const all = may("all");
+  const cars = section === "orders" ? await fetchOrderCars() : [];
   const [vehicle, meta, history, journey, journeys, daily, power, orders, orderMeta, points, pointsMeta, stock, checkinHistory, timeline, stats, car, drives, maintenance] = await Promise.all([
     details || trips ? fetchVehicleData() : null,
     details || sync ? loadFetchMeta() : null,
@@ -98,7 +100,7 @@ async function readSection(section: Section) {
     trips ? fetchJourneyHistory() : [],
     details && all ? fetchDailyData() : null,
     details && all ? fetchPowerData() : null,
-    section === "orders" ? fetchChangeData() : null,
+    section === "orders" ? fetchOrders(cars) : null,
     section === "orders" || sync ? loadChangeFetchMeta() : null,
     details || checkin ? fetchCheckinData() : null,
     checkin ? loadCheckinFetchMeta() : null,
@@ -109,10 +111,10 @@ async function readSection(section: Section) {
     details ? fetchCurrentCar() : undefined,
     details && all ? fetchRecentDrives(50) : [],
     // 只有它没有读到时，订单照常显示
-    section === "orders" ? fetchMaintenance().catch((err: Error) => err) : [],
+    section === "orders" ? fetchCarMaintenance(cars).catch((err: Error) => err) : [],
   ]);
   const recorded = recordedTrips(drives, vehicle?.data?.status?.exterior_status?.mileage);
-  return { began, accounts, expired, account, rewardsBrand, vehicle, meta, history, journeys,
+  return { began, cars, accounts, expired, account, rewardsBrand, vehicle, meta, history, journeys,
     // 填写了接口时以蔚来的数据为准，读取失败也显示原因
     journey: journey?.journey || journey?.error ? journey : recorded.journey,
     daily: daily ?? recorded.daily,
@@ -284,8 +286,8 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
       onOpenSwitches={may("admin") && data.rewardsBrand === "nio" ? () => navigate("checkin") : undefined} />}
     {isOrders && data && <>
       {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}
-      {data.maintenance?.length ? <Maintenance initial={data.maintenance} /> : null}
-      {data.orders ? <Orders data={data.orders} /> : <p className="empty-state">{t`${workspaceKey ? t`点击“刷新订单”` : t`点击工具栏的刷新按钮或按 ⌘R`}读取当前账号的服务记录。`}</p>}
+      {data.maintenance?.length ? <Maintenance initial={data.maintenance} cars={data.cars} /> : null}
+      {data.orders ? <Orders data={data.orders} cars={data.cars} /> : <p className="empty-state">{t`${workspaceKey ? t`点击“刷新订单”` : t`点击工具栏的刷新按钮或按 ⌘R`}读取当前账号的服务记录。`}</p>}
     </>}
     {data && initialPanel && <>
       <Settings key={data.account} standalone={section !== "sync"} initialPanel={initialPanel} onPanel={onPanel}
