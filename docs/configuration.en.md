@@ -85,7 +85,7 @@ Three cards, "Order overview", "Swap statistics" and "Most used swap stations", 
 
 ### Using the dashboard
 
-"Vehicle details" shows a summary by default, and all cards are under "Show all data". Under **Settings → Sync & settings → Appearance & photos** you can change to "Classic list", which shows all cards directly, or "Compact view", which can be filtered by group.
+"Full status" at the bottom of the overview page shows a summary by default, and all cards are under "Show all data". Under **Settings → Sync & settings → Appearance & photos** you can change to "Classic list", which shows all cards directly, or "Compact view", which can be filtered by group.
 
 | Action | Description |
 |------|------|

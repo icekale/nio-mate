@@ -1,15 +1,15 @@
 import { t } from "../../apps/web/i18n.js";
 import { say } from "../lib/say";
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { may } from "../../apps/web/access.js";
 import { socText } from "../../apps/web/modules/core.js";
-import { carFacts, stateLine } from "../lib/details";
+import { carFacts, stateLine } from "../../apps/web/car-status.js";
 import { workspaceKey } from "../lib/local-api";
 import type { NioCar } from "../lib/nio-account";
-import { angleAfterHorizontalDrag, orderedPhotoAngles } from "../lib/photo-angle-drag";
 import { fmtTime, type VehicleResponse } from "../lib/vehicle";
-import { PHOTO_ANGLES, cutoutWhiteBackground, photoUrl, useVehiclePhotos, type PhotoAngle, type PhotoMap } from "../lib/vehicle-photos";
+import { useVehiclePhotos } from "../lib/vehicle-photos";
 import { CarPicture } from "./CarPicture";
+import { OwnPhotos } from "./OwnPhotos";
 
 export type HeroAction = "vehicle" | "change" | "token" | "log" | "settings";
 
@@ -44,7 +44,7 @@ const HERO_ACTIONS: Array<{ id: HeroAction; label: string; icon: ReactNode }> = 
   },
 ];
 
-function Actions({ busy, onAction }: { busy?: string | null; onAction: (action: HeroAction) => void }) {
+export function Actions({ busy, onAction }: { busy?: string | null; onAction: (action: HeroAction) => void }) {
   // 网页版和 Mac 应用的标题旁边已经有刷新车况的按钮
   const shown = HERO_ACTIONS.filter(({ id }) => may(id === "vehicle" || id === "change" ? "operate" : "admin") && (id !== "vehicle" || (!window.nioAccount && !workspaceKey)));
   return shown.length > 0 && <div className="hero-actions">
@@ -56,49 +56,10 @@ function Actions({ busy, onAction }: { busy?: string | null; onAction: (action: 
   </div>;
 }
 
-/** 车主自己上传的照片，左右拖动或点按钮换角度 */
-function OwnPhotos({ photos }: { photos: PhotoMap }) {
-  const angles = PHOTO_ANGLES.filter(item => photos[item.id]);
-  const [chosen, setChosen] = useState<PhotoAngle>("side");
-  const angle = photos[chosen] ? chosen : angles[0].id;
-  const address = photoUrl(angle, photos[angle]!);
-  const [shown, setShown] = useState<string>();
-  useEffect(() => {
-    let alive = true;
-    // 去不掉白底时显示原来的照片
-    cutoutWhiteBackground(address).catch(() => address).then(src => { if (alive) setShown(src); });
-    return () => { alive = false; };
-  }, [address]);
-
-  const several = angles.length > 1;
-  const drag = useRef<{ pointer: number; x: number; angle: PhotoAngle } | null>(null);
-  const start = (event: PointerEvent<HTMLDivElement>) => {
-    if (!several || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
-    drag.current = { pointer: event.pointerId, x: event.clientX, angle };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-  const move = (event: PointerEvent<HTMLDivElement>) => {
-    const from = drag.current;
-    if (from?.pointer !== event.pointerId) return;
-    setChosen(angleAfterHorizontalDrag(orderedPhotoAngles(angles.map(item => item.id)), from.angle, event.clientX - from.x));
-  };
-  const stop = () => { drag.current = null; };
-  return <>
-    <div className={several ? "hero-photo several" : "hero-photo"} onPointerDown={start} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop}>
-      {shown && <img src={shown} alt={t`车辆照片`} draggable={false} />}
-    </div>
-    {several && <div className="hero-angles" role="group" aria-label={t`照片角度`}>
-      {angles.map(item => <button key={item.id} type="button" aria-pressed={item.id === angle} onClick={() => setChosen(item.id)}>{item.label}</button>)}
-    </div>}
-  </>;
-}
-
-/** 「车辆详情」顶部：电量、续航和车的图片，下面一排写锁、门窗、胎压、温度和报警 */
-export function VehicleHero({ data, car, place, busy, onAction }: {
+/** 电量、续航和车的图片，下面一排写六项车况。只有不登录账号的独立页面（App.tsx）还用，其他地方是概览 */
+export function VehicleHero({ data, car, busy, onAction }: {
   data: VehicleResponse;
   car?: Partial<NioCar>;
-  /** 停在哪里，`href` 打开地图；没有权限看位置时为空 */
-  place?: { name: string | null; href: string } | null;
   busy?: string | null;
   /** 有它时在最下面列出几个按钮，紧凑视图用 */
   onAction?: (action: HeroAction) => void;
@@ -117,7 +78,6 @@ export function VehicleHero({ data, car, place, busy, onAction }: {
         <div className="hero-bar" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(100, soc || 0))}%` }} /></div>
         <p className="hero-state">
           <span>{stateLine(data)}</span>
-          {place && <a href={place.href} target="_blank" rel="noreferrer">{place.name ? t`停在 ${place.name}` : t`在地图上查看位置`}</a>}
           {sampled > 0 && <span>{t`采样于 ${fmtTime(sampled)}`}</span>}
         </p>
       </div>

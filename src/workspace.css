@@ -211,8 +211,22 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .workspace .swap-page .order-table-section { margin-top: 14px; padding: 16px; border: 1px solid var(--stroke); border-radius: var(--radius-card); background: var(--card); }
 .workspace .swap-grid .dash-card { min-height: 0; }
 
-/* 「车辆详情」的概要卡片，每张最多四五行；全部读数收在下面 */
+/* 放在网页首页里的一段：没有自己的底色和边距，弹出的框放在看得见的那一截里 */
+html.part, .part body { min-height: 0; background: none; }
+html.part { overflow: hidden; }
+.part .workspace { width: 100%; padding: 2px 0 14px; }
+.part :is(.card-rvs-overlay, .adjust-overlay) { position: absolute; inset: var(--seen-top, 0) 0 auto; height: var(--seen-height, 100%); }
+.part :is(.card-rvs-dialog, .adjust-detail) { max-height: calc(var(--seen-height, 100vh) - 40px); }
+/* 「全部车况」的概要卡片，每张最多四五行；全部读数收在下面。五张时排成三张加两张 */
+.detail-box { container-type: inline-size; }
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 14px; }
+/* 两张一行时，多出来的一张占满 */
+@container (min-width: 695px) and (max-width: 899px) { .detail-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; } }
+@container (min-width: 900px) {
+  .detail-grid:has(> :nth-child(5):last-child) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .detail-grid:has(> :nth-child(5):last-child) > * { grid-column: span 2; }
+  .detail-grid:has(> :nth-child(5):last-child) > :nth-child(n + 4) { grid-column: span 3; }
+}
 .detail-card { min-width: 0; padding: 16px 18px 9px; }
 .detail-card header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
 .detail-card h2 { margin: 0; font-size: var(--card-title-size); line-height: 20px; }
@@ -909,9 +923,8 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 /* 手机上的小控件。放在最后，才能盖过前面的尺寸 */
 @media (max-width: 780px) {
   .workspace :is(.timeline-preset, .order-type-chip) { min-height: 36px; padding-inline: 11px; }
-  .workspace :is(.adjust-tab, .adjust-mini, .hero-angles button) { min-height: 36px; }
+  .workspace :is(.adjust-tab, .adjust-mini, .own-angles button) { min-height: 36px; }
   /* 不改变行距，只让手指好点 */
-  .hero-state a { padding-block: 9px; margin-block: -9px; }
   .places-view button { min-height: 36px; }
   .map-again { min-height: 40px; }
   .workspace .timeline-date-field input { min-height: 36px; }

@@ -444,7 +444,7 @@ export interface TrayBridge {
 | 显示 | 切换边栏 | `CmdOrCtrl+Alt+S`（即 Alt+S 组合的 macOS 表示） | `send("sidebar")` |
 | 显示 | 刷新 | `CmdOrCtrl+R` | `send("refresh")` |
 | 显示 | 车辆概览 | `CmdOrCtrl+1` | `send("home")` |
-| 显示 | 车辆详情 | `CmdOrCtrl+2` | `send("details")` |
+| 显示 | 全部车况 | `CmdOrCtrl+2` | `send("details")`；打开概览页并展开最下面的「全部车况」，不是单独的页面 |
 | 显示 | 行程地图 | `CmdOrCtrl+3` | `send("trips")` |
 | 显示 | 历史趋势 | `CmdOrCtrl+4` | `send("trends")` |
 | 显示 | 服务订单 | `CmdOrCtrl+5` | `send("orders")` |

@@ -1,10 +1,12 @@
-/* 首页第二排：最近动态、本月用车、账号里的每辆车 */
+/* 首页要另外去读的：车现在的情况、车主的照片、最近动态、本月用车、账号里的每辆车 */
 import { english, locale, t } from './i18n.js';
 import { may } from './access.js';
-import { chargePlan, planTones, standingText } from './dispatch.js';
+import { carFacts, parkedAt, stateLine } from './car-status.js';
+import { chargePlan, planTones } from './dispatch.js';
 import { carLabel, rows } from './garage.js';
 import { createApi, importView, make, socText } from './modules/core.js';
 import { pageFromHash } from './nav.js';
+import { showPhotos } from './photos.js';
 
 const DAY = 864e5;
 const dayOf = ts => new Date(ts + 288e5).toISOString().slice(0, 10);
@@ -23,15 +25,16 @@ function daysAgo(ts, now) {
   return (day.slice(0, 4) === today.slice(0, 4) ? '' : day.slice(0, 4) + '/') + shortDay(day);
 }
 
-function parked(car, driving, now) {
-  if (car?.parkedSince) return join([car.place, standingText(car, now)]);
-  return driving ? t`行驶中` : t`还没有记录`;
-}
-
-function lastDrive(drive) {
-  if (!drive) return t`还没有记录`;
+const clock = ts => new Date(ts + 288e5).toISOString().slice(11, 16);
+/** 两行：什么时候开的；从哪到哪、多远、用了多少电 */
+function lastDrive(drive, now) {
+  if (!drive) return [[t`上次行程`, t`还没有记录`]];
   const used = drive.startSoc == null || drive.endSoc == null ? 0 : drive.startSoc - drive.endSoc;
-  return join([number(drive.distanceKm) + ' km', used > 0 && t`耗电 ${number(used)}%`]);
+  const ends = [drive.startPlace || drive.startAddress, drive.endPlace || drive.endAddress];
+  const at = drive.startAt && drive.endAt ? `${daysAgo(drive.startAt, now)} ${clock(drive.startAt)}–${clock(drive.endAt)}` : '—';
+  return [[t`上次行程`, at],
+    [!ends.every(Boolean) ? t`里程和耗电` : ends[0] === ends[1] ? ends[0] : ends.join(' → '),
+      join([number(drive.distanceKm) + ' km', used > 0 && t`耗电 ${number(used)}%`])]];
 }
 
 function lastEnergy(session, now) {
@@ -80,7 +83,7 @@ function carRows(tray, settings) {
   });
 }
 
-/** 首页第二排要显示的文字。data 里还没读到的是 undefined，读取失败的是 null。 */
+/** 最近动态、本月用车和每辆车要显示的文字。data 里还没读到的是 undefined，读取失败的是 null。 */
 export function recentView(session, data, now) {
   const { dispatch, tray, drives, energy, stats } = data;
   const read = (values, show) => values.includes(null) ? t`读取失败` : values.includes(undefined) ? '…' : show();
@@ -89,9 +92,7 @@ export function recentView(session, data, now) {
   const wait = read([stats], () => '');
   return {
     latest: [
-      [t`停放`, read([dispatch, tray], () => parked(dispatch.cars.find(car => car.id === tray.account.vehicleId),
-        session.verification?.reading?.state === 1, now))],
-      [t`上次行程`, read([drives], () => lastDrive(drives[0]))],
+      ...drives ? lastDrive(drives[0], now) : [[t`上次行程`, read([drives], () => '')]],
       energy ? lastEnergy(energy[0], now) : [t`上次补能`, read([energy], () => '')],
     ],
     month: month ?? [[t`行驶里程`, wait], [t`充电和换电`, wait], [t`补能花费`, wait]],
@@ -109,6 +110,7 @@ let sample;
 let loadedAt = 0;
 let request = 0;
 let drawn = '';
+let drawnFacts = '';
 
 function drawImport(progress) {
   const card = document.getElementById('import');
@@ -122,7 +124,28 @@ function drawImport(progress) {
   ]);
 }
 
+/** 车名下面在做什么、停在哪里，车的照片，和下面一排六项车况。还没读到的写“…” */
+function drawStatus() {
+  const get = id => document.getElementById(id);
+  const { vehicle, photos } = data;
+  const car = shown.vehicles.find(({ selected }) => selected);
+  get('drive-state').textContent = vehicle === null ? t`读取失败` : stateLine(vehicle);
+  const place = parkedAt(vehicle, data.dispatch?.cars.find(({ id }) => id === car?.id));
+  const link = get('parked-at');
+  link.hidden = !place;
+  if (place) [link.textContent, link.href] = [place.text, place.href];
+  const facts = carFacts(vehicle, car?.paused);
+  const written = JSON.stringify([vehicle === undefined, facts]);
+  if (drawnFacts !== written) {
+    drawnFacts = written;
+    rows('facts', facts.map(({ label, value }) => [label, vehicle === undefined ? '…' : value]));
+    for (const [i, { warn }] of facts.entries()) get('facts').children[i].classList.toggle('warn', warn);
+  }
+  get('own-photos').hidden = !showPhotos(get('own-photos'), photos, key);
+}
+
 function draw() {
+  drawStatus();
   const view = recentView(shown, data, Date.now());
   const signature = JSON.stringify(view);
   if (drawn === signature) return;
@@ -150,6 +173,13 @@ async function load() {
   const read = (path, name) => api(path).then(body => body[name], () => null);
   // 只看车况的访客没有最近动态和本月用车
   const all = may('all');
+  const keep = values => { for (const [name, value] of Object.entries(values)) data[name] = (value || null) ?? data[name] ?? null; };
+  // 车况先写出来，不等后面几项
+  const now = Promise.all([api('/data/vehicle.json').catch(() => null), read('/api/vehicle-photos', 'photos')]).then(([vehicle, photos]) => {
+    if (id !== request) return;
+    keep({ vehicle, photos });
+    drawStatus();
+  });
   const [progress, dispatch, tray, drives, energy, stats] = await Promise.all([
     all && api('/api/import-progress').catch(() => null),
     read('/api/dispatch', 'dispatch'), api('/api/tray').catch(() => null), all && read('/api/drives?limit=1', 'drives'),
@@ -158,8 +188,9 @@ async function load() {
   if (id !== request) return;
   if (progress) drawImport(progress.progress);
   // 这次没读到的继续用上次的
-  for (const [name, value] of Object.entries({ dispatch, tray, drives, energy, stats })) data[name] = (value || null) ?? data[name] ?? null;
-  draw();
+  keep({ dispatch, tray, drives, energy, stats });
+  await now;
+  if (id === request) draw();
 }
 
 let result;

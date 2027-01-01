@@ -2600,7 +2600,7 @@ a {
   }
 }
 
-/* 「车辆详情」顶部：读数在左、车在右，下面一排是锁、门窗、胎压、温度和报警。
+/* 读数在左、车在右，下面一排是六项车况。
    按自己的宽度排，Mac 窗口左边有侧栏，不能看窗口有多宽 */
 .vehicle-hero {
   container-type: inline-size;
@@ -2684,16 +2684,6 @@ a {
   max-width: 100%;
 }
 
-.hero-state a {
-  color: var(--blue-strong);
-  text-decoration: none;
-}
-
-.hero-state a:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 .hero-picture {
   display: grid;
   justify-items: center;
@@ -2716,56 +2706,6 @@ a {
   padding-bottom: 22px;
 }
 
-/* 车主自己上传的照片，大小不一 */
-.hero-photo {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  min-height: 200px;
-}
-
-.hero-photo img {
-  max-width: 100%;
-  max-height: 300px;
-  user-select: none;
-}
-
-.hero-photo.several {
-  cursor: grab;
-  touch-action: pan-y;
-}
-
-.hero-photo.several:active {
-  cursor: grabbing;
-}
-
-.hero-angles {
-  display: flex;
-  gap: 2px;
-  margin: 2px 0 8px;
-  padding: 3px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--card) 72%, transparent);
-}
-
-.hero-angles button {
-  min-height: 28px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.hero-angles button[aria-pressed="true"] {
-  background: var(--blue-soft);
-  color: var(--blue-strong);
-  font-weight: 600;
-}
-
 .hero-facts,
 .hero-actions {
   display: grid;
@@ -2775,7 +2715,7 @@ a {
 }
 
 .hero-facts {
-  grid-template-columns: 1fr 1.25fr 1.35fr 1.1fr 0.8fr;
+  grid-template-columns: .9fr 1.25fr 1.35fr 1.1fr .8fr 1fr;
 }
 
 .hero-facts > div {
@@ -2830,15 +2770,6 @@ a {
     margin-top: 4px;
   }
 
-  .hero-photo {
-    min-height: 0;
-    margin-top: 6px;
-  }
-
-  .hero-photo img {
-    max-height: 200px;
-  }
-
   .hero-facts {
     grid-template-columns: 1fr 1fr;
   }
@@ -2854,19 +2785,6 @@ a {
 
   .hero-facts > div:nth-child(n + 3) {
     border-top: 1px solid var(--stroke);
-  }
-
-  .hero-facts > div:last-child {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 16px;
-  }
-
-  .hero-facts > div:last-child dd {
-    margin: 0;
-    text-align: right;
   }
 
   .hero-actions {

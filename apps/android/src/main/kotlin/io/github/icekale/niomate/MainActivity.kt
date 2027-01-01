@@ -36,7 +36,7 @@ import kotlin.concurrent.thread
 
 /** 关掉页面上最后打开的对话框；没有对话框时返回 false。页面分在外壳和内嵌的一层里。 */
 private const val CLOSE_DIALOG = """(() => {
-  const inner = [...document.querySelectorAll('#workspace iframe')].map(frame => frame.contentDocument);
+  const inner = [...document.querySelectorAll('#workspace iframe, #all-status-frame iframe')].map(frame => frame.contentDocument);
   for (const page of [...inner, document]) {
     const dialog = [...page?.querySelectorAll('dialog[open], [aria-modal=true]') ?? []].filter(item => item.getClientRects().length).pop();
     if (!dialog) continue;

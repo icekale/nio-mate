@@ -124,7 +124,7 @@ function CardSectionManager({
         <h3>{title}</h3>
         <button type="button" className="btn ghost btn-sm" onClick={handleReset}>{t`恢复默认`}</button>
       </div>
-      <p className="muted card-manager-hint">{say`勾选显示卡片，拖拽调整顺序。看板中也可通过卡片右上角按钮隐藏。${section === "vehicle" && t`这些卡片在车辆详情的「查看全部数据」里，经典列表和紧凑视图直接列出。`}`}</p>
+      <p className="muted card-manager-hint">{say`勾选显示卡片，拖拽调整顺序。看板中也可通过卡片右上角按钮隐藏。${section === "vehicle" && t`这些卡片在概览页「全部车况」的「查看全部数据」里，经典列表和紧凑视图直接列出。`}`}</p>
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
