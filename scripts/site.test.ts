@@ -104,14 +104,52 @@ test("中英文的页面、位置和语言链接一一对应", () => {
       const links = [...page.matchAll(/<link rel="(canonical|alternate)"(?: hreflang="([^"]+)")? href="([^"]+)">/g)].map(([, rel, lang, to]) => `${lang ?? rel} ${to}`);
       assert.deepEqual(links, [`canonical ${at}${folder}${file}`, `zh-CN ${at}${file}`, `en ${at}en/${file}`, `x-default ${at}en/${file}`], folder + name);
     }
-    assert.ok(chinese.includes(`<a class="lang" href="en/${name}" hreflang="en" lang="en">English</a>`), name);
-    assert.ok(english.includes(`<a class="lang" href="../${name}" hreflang="zh-CN" lang="zh-CN">中文</a>`), name);
+    // 换语言只有图标，要换到的语言写给读屏软件
+    const link = (page: string) => page.match(/<a class="lang" href="([^"]+)" hreflang="([^"]+)" lang="([^"]+)" aria-label="([^"]+)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="[^"]+"\/><\/svg><\/a>/)?.slice(1);
+    assert.deepEqual(link(chinese), [`en/${name}`, "en", "en", "English"], name);
+    assert.deepEqual(link(english), [`../${name}`, "zh-CN", "zh-CN", "中文"], name);
   }
+});
+
+// 像浏览器那样运行 site.js，返回换到了哪里；pick 是点语言图标以后记下的选择
+function arrive(address: string, { lang = "zh-CN", languages = ["en-US"], zone = "Europe/Berlin", agent = "Chrome", saved = null as string | null | Error } = {}) {
+  const { pathname, search, hash } = new URL(address, "https://niomate.net"), link = Object.assign(new EventTarget(), { hreflang: lang === "en" ? "zh-CN" : "en", search: "", hash: "" });
+  let to = "", ready = () => {}, pick = "";
+  runInNewContext(read("site/site.js"), {
+    document: { documentElement: { lang, dataset: {} }, querySelectorAll: (what: string) => what === ".lang" ? [link] : [], getElementById: () => null },
+    location: { pathname, search, hash, replace(next: string) { to = new URL(next, `https://niomate.net${pathname}`).href.slice("https://niomate.net".length); } },
+    navigator: { languages, userAgent: agent }, Intl: { DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: zone }) }) },
+    localStorage: { getItem(key: string) { if (saved instanceof Error) throw saved; return key === "lang" ? saved : null; }, setItem(key: string, value: string) { if (key === "lang") pick = value; } },
+    addEventListener: (name: string, run: () => void) => { if (name === "DOMContentLoaded") ready = run; },
+  });
+  ready();
+  link.dispatchEvent(new Event("click"));
+  return { to, pick, link: link.search + link.hash };
+}
+
+test("不是中国用户的浏览器打开中文页，换成同一页的英文", () => {
+  assert.equal(arrive("/").to, "/en/");
+  assert.equal(arrive("/feedback.html?v=2.14.0#text").to, "/en/feedback.html?v=2.14.0#text");
+  for (const languages of [["de-DE", "en"], ["ja"], []]) assert.equal(arrive("/faq.html", { languages }).to, "/en/faq.html");
+  // 语言里有中文、时区在中国的，都算中国用户
+  for (const languages of [["zh-CN"], ["zh-TW", "en"], ["en-US", "zh-Hans-CN"], ["ZH"]]) assert.equal(arrive("/", { languages }).to, "", languages.join());
+  for (const zone of ["Asia/Shanghai", "Asia/Urumqi"]) assert.equal(arrive("/", { zone }).to, "", zone);
+  // 自己换回中文的、读不了记录的、搜索引擎，都不换；英文页从来不换
+  assert.equal(arrive("/", { saved: "zh-CN" }).to, "");
+  assert.equal(arrive("/", { saved: "en" }).to, "/en/");
+  assert.equal(arrive("/", { saved: new Error("blocked") }).to, "");
+  for (const agent of ["Mozilla/5.0 (compatible; Googlebot/2.1)", "Mozilla/5.0 (compatible; Baiduspider/2.0)", "bingbot/2.0"]) assert.equal(arrive("/", { agent }).to, "", agent);
+  for (const languages of [["en-US"], ["zh-CN"]]) assert.equal(arrive("/en/faq.html", { lang: "en", languages }).to, "");
+});
+
+test("点语言图标停在同一处，并记住选了哪种", () => {
+  assert.deepEqual(arrive("/en/feedback.html?v=2.14.0#text", { lang: "en" }), { to: "", pick: "zh-CN", link: "?v=2.14.0#text" });
+  assert.equal(arrive("/faq.html", { languages: ["zh-CN"] }).pick, "en");
 });
 
 test("英文页里没有漏译的中文", () => {
   for (const name of names) {
-    const page = pages.get(`en/${name}`)!.replace(/<a class="lang"[^>]*>中文<\/a>/, "").replace(/<!--[\s\S]*?-->|<style>[\s\S]*?<\/style>/g, "");
+    const page = pages.get(`en/${name}`)!.replace(/<a class="lang"[^>]*>/, "").replace(/<!--[\s\S]*?-->|<style>[\s\S]*?<\/style>/g, "");
     // 接收函数按中文认安装方式，这几个值不显示出来
     const shown = page.replace(/<script>[\s\S]*?<\/script>/g, "").replace(/(name="app" value=)"[^"]+"/g, "$1");
     assert.doesNotMatch(shown, /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/, name);

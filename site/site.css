@@ -53,18 +53,16 @@ a { color: var(--accent); text-underline-offset: 3px; }
 /* 导航和换语言的链接排在一行。导航各页相同，语言链接每页不同，所以放在导航外面 */
 .masthead { display: flex; align-items: center; gap: clamp(14px, 2.3vw, 28px); padding-block: 20px; }
 .nav { display: contents; }
-.masthead .lang { padding-block: 8px; color: inherit; font-size: 15px; white-space: nowrap; text-decoration: none; }
-.masthead .lang:hover { text-decoration: underline; }
 .brand { display: inline-flex; align-items: center; gap: 10px; margin-right: auto; color: inherit; font-weight: 600; font-size: 18px; text-decoration: none; }
 .brand svg { width: 32px; height: 29px; }
 .brand path { fill: none; stroke: currentColor; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
 .top .brand circle { fill: var(--hero-dot); }
 .nav a:not(.brand) { color: inherit; font-size: 15px; white-space: nowrap; text-decoration: none; padding-block: 8px; }
 .nav a:not(.brand):hover { text-decoration: underline; }
-/* GitHub 只放图标，四周留白让手指好点，图标本身仍和右边对齐 */
-.nav a.out { position: relative; display: flex; margin-inline: -12px; padding: 11px 12px; color: var(--hero-muted); transition: color .2s; }
-.nav a.out:hover { color: var(--hero-ink); }
-.out > svg { width: 19px; height: 19px; fill: currentColor; }
+/* GitHub 和换语言只放图标，四周留白让手指好点，图标本身仍和右边对齐 */
+.masthead a:is(.out, .lang) { position: relative; display: flex; margin-inline: -12px; padding: 11px 12px; color: var(--hero-muted); transition: color .2s; }
+.masthead a:is(.out, .lang):hover { color: var(--hero-ink); }
+:is(.out, .lang) > svg { width: 19px; height: 19px; fill: currentColor; }
 /* 鼠标放上去或用键盘选中时，一颗星从图标里跳出来，翻一圈落在右上角，图标跟着弹一下。星星平时就停在落点，动画只管怎么跳过来 */
 .star { position: absolute; top: calc(50% - 21px); right: 1px; width: 16px; height: 16px; pointer-events: none; opacity: 0; transform: scale(.3); transition: opacity .15s, transform .15s; }
 .star svg { display: block; width: 100%; height: 100%; fill: #ffab0f; }
@@ -72,7 +70,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .out:focus-visible .star { opacity: 1; transform: none; }
 @media (hover: hover) { .out:hover .star { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: no-preference) {
-  .out:is(:hover, :focus-visible) > svg { animation: nudge .8s; }
+  :is(.out, .lang):is(:hover, :focus-visible) > svg { animation: nudge .8s; }
   .out:is(:hover, :focus-visible) .star { transition: none; }
   .out:is(:hover, :focus-visible) .star svg { animation: hop .8s; }
   .out:is(:hover, :focus-visible) .star::before { animation: spark .45s .5s ease-out; }
@@ -240,9 +238,8 @@ footer .legal { grid-column: 1 / -1; padding: 20px min(18%, 220px) 0 0; border-t
 /* 窄屏：标志和 GitHub 一行，各页链接在下面一行全部露出来 */
 @media (max-width: 760px) {
   .masthead { flex-wrap: wrap; justify-content: space-between; gap: 0 10px; padding-block: 12px; }
-  .masthead .lang { order: 1; padding-block: 10px; font-size: 14px; }
   .nav a:not(.brand) { padding-block: 11px; font-size: 14px; }
-  .nav a.out { order: 1; padding-block: 13px; }
+  .masthead a:is(.out, .lang) { order: 1; margin-left: -4px; padding-block: 13px; }
   .nav a.say { order: 1; padding-block: 8px; }
   .nav::after { content: ""; order: 2; flex-basis: 100%; }
   .nav a:not(.brand, .out, .say) { order: 3; }
