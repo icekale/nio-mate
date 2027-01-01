@@ -953,7 +953,7 @@ html.part { overflow: hidden; }
 .account-page .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* 标题和右边的按钮，说明在下面占满一行 */
 .card-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 16px; }
-.card-head > p { grid-column: 1 / -1; }
+.card-head > p { grid-column: 1 / -1; margin-top: 6px; }
 /* 按钮不撑高标题这一行，两栏的标题对得齐 */
 .card-head > .btn { margin-block: -8px; }
 .nio-account > .row { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--stroke); }
