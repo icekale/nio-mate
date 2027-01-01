@@ -1,6 +1,6 @@
 import { locale, t } from "../../apps/web/i18n.js";
 import { say } from "../lib/say";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { badges, milestones, personalRecords } from "../lib/achievements";
 import { getJson, type BatteryHistory } from "../lib/battery";
 import { drawPoster, posterStyles, skinStyle, type PosterTheme } from "../../apps/web/modules/poster.js";
@@ -16,6 +16,7 @@ import { visibleTrails, type TrailView } from "../lib/trails";
 import { shanghaiToday } from "../lib/usage";
 import { AssistedMilestones } from "./AssistedDriving";
 import { ColumnChart } from "./ColumnChart";
+import { OWNERS, choice, row, usePoster } from "./Poster";
 import { LoadNote, useLoaded } from "./SimpleCharts";
 
 const number = (value: number) => value.toLocaleString(locale, { maximumFractionDigits: 0 });
@@ -32,7 +33,6 @@ async function load() {
 type Data = Awaited<ReturnType<typeof load>>;
 
 type Kind = "recap" | "trails" | "type";
-const OWNERS = { nio: t`蔚来车主`, onvo: t`乐道车主`, firefly: t`萤火虫车主` };
 const VIEWS: Record<TrailView, string> = { city: t`常开的城市`, all: t`全部` };
 const MONTHS = Array.from({ length: 12 }, (_, i) => t`${i + 1}月`);
 
@@ -44,8 +44,6 @@ function YearReview({ data, stamp }: { data: Data; stamp: unknown }) {
   const [trailStyle, setTrailStyle] = useState<TrailStyle>(skinTrail);
   const [view, setView] = useState<TrailView>("city");
   const [costs, setCosts] = useState(false);
-  const [image, setImage] = useState<{ blob: Blob; url: string } | null>(null);
-  const [error, setError] = useState("");
   const recap = useMemo(() => year ? yearRecap(data, year) : null, [data, year]);
   const total = useMemo(() => periodTotal(data.statistics, year), [data, year]);
   const distance = total.driveDistanceKm ? `${number(total.driveDistanceKm)} km` : "";
@@ -83,21 +81,8 @@ function YearReview({ data, stamp }: { data: Data; stamp: unknown }) {
     return trails?.trails.length ? () => drawTrails({ title: year ? t`${year} 年的光轨` : t`我的光轨`, subtitle: owner, trails: trails.trails, view,
       figures: [distance, count && t`${count} 次行程`].filter(Boolean).join(" · ") }, trailStyle) : null;
   }, [kind, content, theme, character, year, name, owner, trails, view, trailStyle, distance, count]);
-  useEffect(() => {
-    let current = true;
-    setError("");
-    if (!draw) { setImage(null); return; }
-    // 先让按钮变成选中的样子再画，光轨要算零点几秒
-    const timer = setTimeout(() => void draw().then(blob => {
-      if (current) setImage({ blob, url: URL.createObjectURL(blob) });
-    }, (err: unknown) => { if (current) setError(err instanceof Error ? err.message : t`无法生成海报`); }), 20);
-    return () => { current = false; clearTimeout(timer); };
-  }, [draw]);
-  useEffect(() => () => { if (image) URL.revokeObjectURL(image.url); }, [image]);
+  const { image, error } = usePoster(draw);
 
-  const choice = (label: string, active: boolean, choose: () => void) => <button key={label} type="button" aria-pressed={active}
-    className={"timeline-preset" + (active ? " active" : "")} onClick={choose}>{label}</button>;
-  const row = (label: string, choices: ReactNode[]) => <div className="timeline-filters-row" role="group" aria-label={label}>{choices}</div>;
   return <section className="stat-chart poster">
     <header className="places-head"><h2>{year ? t`${year} 年度回顾` : t`我的用车记录`}</h2>
       <div className="timeline-filters-row" role="group" aria-label={t`回顾时间`}>{[...years, ""].map(value => choice(value ? t`${value} 年` : t`全部`, year === value, () => setYear(value)))}</div></header>

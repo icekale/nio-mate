@@ -324,6 +324,12 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 - **My car's MBTI**: four letters worked out from your trips, with the reason for each one: how far you go, how often you go somewhere new, how smoothly you drive and how regular your departures are. It is just for fun. The dividing lines are this app's own and have not been compared with other owners.
 - **Two new styles**: Night glow and Warm orange. The poster starts with the one that matches the page's skin. The pictures of a single trip or charge have them too.
 
+**Camping log** (a new page under "Trips", for NIO, ONVO and Firefly)
+
+- **Every time you camp or power devices is recorded**: after you turn on camping mode in the car, or power devices with a discharge adapter, the time, the place, the nights, the temperature outside, the energy used and the power given to devices are kept without you entering anything. Each record can be shared as an image, which shows the place only if you tick it.
+- **How long the rest of the battery will last**: while you camp, the hours until 20% and 10% are worked out from how fast this stay uses energy, or from the average of earlier trips when it has only just begun.
+- Whether camping mode is on has been kept since v2.1.0, so earlier camping shows up after the update. Power given to devices can only be added for the days whose raw readings are still there. None of this has been confirmed with real camping or a real discharge yet. If a number looks wrong, please tell us in [Issues](https://github.com/icekale/nio-mate/issues).
+
 **Firefly** (none of this has been confirmed with a real Firefly account or car yet; when something cannot be read, the car's status is not affected. Please tell us how it goes in [Issues](https://github.com/icekale/nio-mate/issues))
 
 - **Official trips**: battery level at the start and end, energy use and routes are read from the trip page of the Firefly app, including earlier trips, instead of only being worked out on your device from the car's status.

@@ -58,6 +58,7 @@ pub fn level_for(method: &str, path: &str) -> Option<Level> {
         let all = matches!(
             path,
             "/api/battery"
+                | "/api/camping"
                 | "/api/drive-rules"
                 | "/api/drives"
                 | "/api/earlier-drives"

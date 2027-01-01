@@ -217,7 +217,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 | 13 | `inside_temp` | REAL | 可空 | 车内温度 |
 | 14 | `outside_temp` | REAL | 可空 | 车外温度 |
 | 15 | `software_version` | TEXT | 可空 | 车上正在用的版本：平时是 `fota_status.current_version`，新版本还没装好时（`fota_status` 为 3、4、6、7）是 `last_version`；没有时为 NULL。以前写成下载中的版本的采样，启动时按 `vehicle_snapshots` 里还有的原始车况改正（`Store::correct_install_times`） |
-| 16 | `details` | TEXT | 可空 | 没有单独列的读数，JSON：`defender`、`camping`、`pet`、`powerHold`、`climate`、`batteryHeating`、`lvFront`、`lvRear`（低压电瓶电量，%；启动时从还没删除的原始车况补录），充电时另有 `voltage`、`current`、`chargerType`、`minutesLeft`；接口没有返回的键不写。旧库打开时自动补上该列，见 [ADR 0015](../adr/0015-sample-details.md) |
+| 16 | `details` | TEXT | 可空 | 没有单独列的读数，JSON：`defender`、`camping`、`pet`、`powerHold`、`climate`、`batteryHeating`、`lvFront`、`lvRear`（低压电瓶电量，%；启动时从还没删除的原始车况补录），对外放电时另有 `v2l`（`v2l_status`）、`v2lPower`、`v2lVoltage`、`v2lCurrent`、`v2lKwh`（前两项启动时也会补录），充电时另有 `voltage`、`current`、`chargerType`、`minutesLeft`；接口没有返回的键不写。旧库打开时自动补上该列，见 [ADR 0015](../adr/0015-sample-details.md) |
 
 语义：
 
