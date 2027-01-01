@@ -102,6 +102,7 @@ export function Statistics({ vehicles, began, reload }: { vehicles: VehicleEntry
     estimated ? { label: t`充电`, value: `${number(total.chargeEnergyKwh)} kWh`, note: recorded ? t`记录到 ${times(recorded)}，其余按行程的电量推算` : t`按行程的电量推算，不算次数` }
       : { label: t`充电`, value: times(total.chargeCount), note: total.chargeCount ? t`约 ${number(total.chargeEnergyKwh, 1)} kWh` : t`暂无记录` },
     { label: t`补能费用`, value: money(cost), note: t`换电 ${money(total.swapCost)} · 充电 ${unpriced ? unpriced === total.chargeCount ? t`没有花费记录` : t`${money(total.chargeCost)}，有些没有记录` : money(total.chargeCost)}` },
+    ...(total.swapSaved ? [{ label: t`换电省下`, value: money(total.swapSaved), note: t`权益、优惠券和补贴抵掉的` }] : []),
     ...(total.parkingCost > 0 ? [{ label: t`停车费`, value: money(total.parkingCost), note: t`按围栏的停车规则估算` }] : []),
     ...(span ? [] : [{ label: t`里程增长`, value: driven === null ? "—" : km(driven), note: t`来自里程表，从开始使用本应用算起` }]),
     total.driveUnlistedKm
