@@ -7,7 +7,7 @@ import { MAP_TILES, mapPoint } from "../lib/map-tiles";
 import { mapOf, type TrackMap } from "../lib/tracks";
 import { lastDays, shanghaiToday } from "../lib/usage";
 import { fmtTime } from "../lib/vehicle";
-import { useLoaded } from "./SimpleCharts";
+import { LoadNote, useLoaded } from "./SimpleCharts";
 
 const RANGES = { recent: "近 30 天", year: "今年", all: "全部" };
 type Range = keyof typeof RANGES;
@@ -23,12 +23,11 @@ export function TracksMap({ stamp }: { stamp: unknown }) {
   const shown = useMemo(() => data && mapOf(data, range === "all" ? null : range === "year" ? today.slice(0, 4) : lastDays(30, today)), [data, range, today]);
   const lines = useMemo(() => (shown?.tracks ?? []).map(track => ({ ...track, points: track.points.map(([lat, lng]) => mapPoint(lat, lng)) })), [shown]);
   const spots = useMemo(() => (shown?.spots ?? []).map(spot => ({ ...spot, center: mapPoint(spot.lat, spot.lng) })), [shown]);
-  if (error) return <p className="problem" role="alert">{error}</p>;
-  if (!shown) return <p className="muted" role="status">正在读取…</p>;
+  if (!shown) return <LoadNote error={error} />;
 
   const all = [...lines.flatMap(track => track.points), ...spots.map(spot => spot.center)];
   const count = (kind: keyof typeof KINDS) => spots.filter(spot => spot.kind === kind).length;
-  return <div className="statistics tracks"><section className="stat-chart">
+  return <div className="statistics tracks">{error && <LoadNote error={error} kept />}<section className="stat-chart">
     <header className="places-head">
       <h2>轨迹与补能地点</h2>
       <div className="timeline-filters-row" role="group" aria-label="地图时间">

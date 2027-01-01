@@ -179,7 +179,7 @@ impl Store {
     pub fn prune_vehicle_snapshots(&self, now: i64) -> Result<PruneSnapshotsResult> {
         let old_cutoff = now - 90 * DAY_MS;
         let recent_cutoff = now - 7 * DAY_MS;
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = crate::write_tx(&self.conn)?;
 
         let old_rows: Vec<OldSnapshotRow> = {
             let mut stmt = tx.prepare(

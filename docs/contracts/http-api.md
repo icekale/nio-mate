@@ -60,7 +60,7 @@
 
 **Docker session（`apps/session/server.ts`）**
 - Rust 核心：有 `owner.json` 即 `authRequired = true`，`NIO_WEB_PASSWORD` 只用来创建账户和重设密码，见 [ADR 0042](../adr/0042-owner-account.md)。旧版：`NIO_WEB_PASSWORD` 去空白后非空即 `authRequired = true`。
-- 没有账户时（桌面版除外）：`Host` 为本机时照常使用；其他地址的 `/api/*`、`/data/*` 一律 403 `{}`，页面是创建账户页（200，仅限局域网且没有任何记录）或说明页（403）。
+- 没有账户时：`Host` 为本机、没有经过反向代理、连接也来自本机（回环、自己的地址或容器网络的网关）时照常使用；其他的 `/api/*`、`/data/*` 一律 403 `{}`，页面是创建账户页（200，仅限局域网且没有任何记录）或说明页（403）。
 - `localRequest(req)`（HTTP 与 WebSocket 共用）：
   - 未启用密码时：Host 必须是 `127.0.0.1:17861` 或 `localhost:17861`；若带 `Origin`，必须是 `http://<Host>`。
   - 启用密码时：必须有 Host；`sameOrigin(req)` 要求 `Origin` 缺省，或等于 `http://<Host>` / `https://<Host>`。
@@ -103,7 +103,7 @@
 
 ### 2.5 多车寻址与作用域
 
-- **app-server / 桌面**：无 `X-Vehicle` 头。作用域来自桌面会话 `activeSession()`（`scripts/nio-session.ts`）：
+- **app-server / 桌面**：可以没有 `X-Vehicle` 头；Mac 应用的主窗口会写明显示的是哪辆车，菜单栏换车以后、窗口更新以前，改的仍是那一辆。没有写时：作用域来自桌面会话 `activeSession()`（`scripts/nio-session.ts`）：
   - `profile = currentProfileName()`，即 `activeSession()?.login?.profile ?? "local"`。
   - `vehicleId = activeSession()?.login?.vehicleId ?? "default"`。
   - 按 `(profile, vehicleId)` 隔离：`/api/drives`、`/api/drives/{id}`、`/api/vehicle-states`、`/api/software-updates`、`/api/energy-summary`、`/api/energy-sessions*`、`/api/geofences*`、`/api/car-settings`。
@@ -206,7 +206,7 @@
 | PUT | `/api/owner` | 仅主人本人；同源 `Origin`；body `{ name, password?, current? }`，改密码时 `current` 是现在的密码 | `{ ok: true }` + 新的 `Set-Cookie: dash_auth=...` | 200；内容不对或当前密码不正确 400，家庭成员 403，尝试过多 429。改密码后其他设备的凭据失效。 |
 | GET | `/api/earlier-accounts` | 仅主人本人，没有登录车企账号时也能用 | `{ ok: true, accounts }`，每项 `{ key, brands, cars, checkins, orders, shared, showable }`，`cars` 为 `{ key, name, model, brand, left, elsewhere, trips, firstAt, lastAt }` | 200；家庭成员 403。有记录、不在账号列表里的账号，见 [ADR 0044](../adr/0044-earlier-accounts.md)。`shared` 表示同一个人还有别的品牌的账号在列表里；`elsewhere` 的车现在在另一个账号里，这里是以前分开存的旧记录；别的账号正在用的记录不列出，也不会删除，见 [ADR 0046](../adr/0046-records-follow-the-car.md)。 |
 | POST / DELETE | `/api/earlier-accounts/{key}` | 同上；同源 `Origin`；POST 的 body `{ brand? }`，`brands` 为空时必须写明 | 同上，剩下的账号 | 200。POST 把账号放回列表，标 `unbound: true`；DELETE 删除它的全部记录，不能恢复。没有这个账号 → 404，正在更新车辆 → 409，没有写品牌 → 400，还有任务在读取这个账号或没有删完 → 500 `{ ok: false, error }`，都可以重试。 |
-| GET / POST | `/api/visitors` | 仅管理员；POST 要求同源 `Origin`，body `{ name, level, cars, accounts, password }`，`level` 为 `status` / `all` / `operate` / `admin` | `{ ok: true, visitors, cars, accounts, owner: { name, mine } }`：家庭成员（不含密码），以及可以勾选的车和账号 | 200；内容不对、密码重复或没有创建账户 → 400 `{ ok: false, error }`。 |
+| GET / POST | `/api/visitors` | 仅管理员；POST 要求同源 `Origin`，body `{ name, level, cars, accounts, password }`，`level` 为 `status` / `all` / `operate` / `admin` | `{ ok: true, visitors, cars, accounts, owner: { name, mine } }`：家庭成员（不含密码），以及可以勾选的车和账号 | 200；内容不对、密码重复或没有创建账户 → 400 `{ ok: false, error }`；10 分钟内设密码超过 10 次 → 429。 |
 | PUT / DELETE | `/api/visitors/{id}` | 同上；PUT 的 `password` 为空表示不改 | 同上 | 200；改密码或删除后，这位访客的凭据立即失效。 |
 | PUT | `/api/companion` | 要求同源 `Origin`；`X-Vehicle` 指明一位老伙伴；body `{ name?, hidden?, leftOut? }`，名字最多 20 字，空字符串恢复为蔚来的名字，`leftOut` 为 `true` 时不计入各车合计 | `{ ok: true }` | 200；还在账号里的车 → 404，名字太长 → 400。老伙伴是已不在账号里、还有记录的车，由 `/api/session` 的 `session.companions` 列出，最后有记录的在前：`{ key, name, model, image, brand, hidden, firstAt, lastAt }`。它们不在 `vehicles` 里，不能用 `/api/select` 选中；页面用 `X-Vehicle` 指明，只能读取以前的记录，其他请求返回 403（`/data/` 下的文件 404），见 [ADR 0039](../adr/0039-old-companions.md)。 |
 | POST | `/auth/logout` | 启用密码且已登录 | 空 | 204，清除 `dash_auth`；凭据本身不作废。 |
@@ -271,7 +271,7 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 连接服务器 | `/api/server-connection`（GET / PUT / DELETE） | 仅 Mac 版 | PUT `{ url, password }`；返回 `{ ok: true, url }`，`url` 为 `null` 表示使用本机数据。连接后本机服务停止读取蔚来，并把 `/api/*`、`/data/*` 转发给服务器；连不上时返回 502 和原因。见 [ADR 0016](../adr/0016-mac-client-mode.md)。 |
 | 查找服务器 | `/api/server-connection/nearby`（GET） | 仅 Mac 版 | 返回 `{ ok: true, servers }`，`servers` 是局域网里 `/health` 有正确回答的地址，如 `http://192.168.1.10:17861`。见 [ADR 0036](../adr/0036-find-server.md)。 |
 | 应用更新 | `/api/app-update`（GET / POST） | Rust 核心 | `{ ok: true, update: { current, app, dataMounted, checkedAt, latest } }`。`app` 为 `mac` 或 `docker`；`dataMounted` 为 `false` 时，容器没有挂载数据目录，删除容器会丢失记录；`latest` 为比当前新的 GitHub Release `{ version, publishedAt, notes, page, download }`，没有时为 `null`。GET 只读上次的结果，POST 先向 GitHub 查询，失败返回 502 和原因。不需要蔚来登录，但需要访问密码。Mac 版连接服务器后仍由本机回答。 |
-| 自动备份 | `/api/auto-backup`（GET / POST） | Rust 核心 | GET 返回 `{ ok: true, backup: { app, own, hasPassword, folder, webdav, running, restoreError, restored, keep } }`，不含任何密码；`folder`、`webdav` 为 `{ on, doneAt, size, error, path \| url, user }`。POST 用 `action` 区分：`password`（设置备份密码）、`save`（检查并保存一个位置，随后备份一次）、`off`、`run`、`list`（返回 `[{ name, size, at, own }]`，新的在前）、`restore`。`run`、`restore` 立即返回，结果看 GET；恢复成功后服务自动重启，`restored` 为 `{ at, from }`。失败返回 400 和原因。不需要蔚来登录，但需要管理员权限。见 [ADR 0040](../adr/0040-auto-backup.md)。 |
+| 自动备份 | `/api/auto-backup`（GET / POST） | Rust 核心 | GET 返回 `{ ok: true, backup: { app, own, hasPassword, folder, webdav, running, restoreError, restored, keep } }`，不含任何密码；`folder`、`webdav` 为 `{ on, doneAt, size, error, path \| url, user }`。POST 用 `action` 区分：`password`（设置备份密码）、`save`（检查并保存一个位置，随后备份一次）、`off`、`run`、`list`（返回 `[{ name, size, at, own }]`，新的在前）、`restore`。`run`、`restore` 立即返回，结果看 GET；恢复成功后服务自动重启，`restored` 为 `{ at, from }`。失败返回 400 和原因。不需要蔚来登录，但只有看板的主人能用，家庭成员一律返回 403 和原因。见 [ADR 0040](../adr/0040-auto-backup.md)。 |
 | 统计 | `/api/analytics` | Rust 核心 | `AnalyticsSummary`。 |
 | 行程 | `/api/drives`、`/api/drives/{id}` | Rust 核心 | 读 SQLite。 |
 | 行程分类 | `/api/drives?limit=`、`PUT /api/drives/{id}/label`、`GET` / `PUT /api/drive-rules` | 仅 Rust 核心 | `/api/drives` 每项附加 `startPlace`、`endPlace`（围栏名）、`startAddress`、`endAddress`（地名，先用蔚来行程的，没有时用地图查到的）、`category`、`categorySource`（`manual` / `rule`）、`note`；`limit` 默认 200，最大 100000。`joined` 表示由几段合并而成。`PUT /api/drives/{id}/join` 与前一次合并，`DELETE` 拆开，都返回结果行程的 `id`；间隔超过 3 小时或中间有充电、换电时返回 400。标签请求体为 `{ category: string \| null, note: string \| null }`；`PUT /api/drives/labels` 一次设置多条，请求体为 `{ ids: string[], category: string \| null }`，备注不变，返回 `saved` 条数，规则请求体为 `{ rules }`，整体替换。见 [sqlite.md](sqlite.md) §4.14.2。 |

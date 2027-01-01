@@ -1,9 +1,9 @@
 use crate::access::{asks_nio, level_for, may_hear, needs_trim, of_companion, trim, Caller};
 use crate::delivery::{named_by_content, Browser, ASK_FIRST, KEEP};
 use crate::guards::{
-    cookie_header_value, create_page, gate_file, home_address, home_host, local_request_for_port,
-    login_client, login_csp, login_page, module_csp, no_account_page, page_csp, same_origin,
-    tray_csp, AuthFailures, PORT,
+    cookie_header_value, create_page, from_this_machine, gate_file, home_address, home_host,
+    local_request_for_port, login_client, login_csp, login_page, module_csp, no_account_page,
+    page_csp, proxied, same_origin, tray_csp, AuthFailures, PORT,
 };
 use crate::session::{is_session_route, Phase, SessionCore};
 use axum::body::{to_bytes, Body};
@@ -20,7 +20,7 @@ use nio_store::earlier_accounts::{EarlierAccount, EarlierCar};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::future::Future;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -405,12 +405,11 @@ async fn handle_request(State(state): State<Arc<AppState>>, request: Request<Bod
     let path = parts.uri.path().to_string();
     let query = parts.uri.query().unwrap_or("").to_string();
     let headers = parts.headers.clone();
-    let address = parts
-        .extensions
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|ConnectInfo(address)| address.ip().to_string())
-        .unwrap_or_default();
-    let client = login_client(&address, header_str(&headers, "cf-connecting-ip"));
+    let address = parts.extensions.get::<ConnectInfo<SocketAddr>>();
+    let address = address.map(|ConnectInfo(address)| address.ip());
+    let client = address.map(|address| address.to_string());
+    let client = client.unwrap_or_default();
+    let client = login_client(&client, header_str(&headers, "cf-connecting-ip"));
 
     let (auth_required, creatable) = {
         let core = state.core.lock().unwrap();
@@ -431,6 +430,7 @@ async fn handle_request(State(state): State<Arc<AppState>>, request: Request<Bod
         path,
         query,
         headers,
+        address,
         &client,
         body,
         auth_required,
@@ -467,6 +467,7 @@ async fn route(
     path: String,
     query: String,
     headers: HeaderMap,
+    address: Option<IpAddr>,
     client: &str,
     body: Body,
     auth_required: bool,
@@ -489,15 +490,23 @@ async fn route(
             port,
         )
     };
+    // Without an account this is all that keeps others out. Only tests have no address.
+    let here = !auth_required
+        && accepted(false)
+        && !proxied(headers.keys().map(|name| name.as_str()))
+        && address.is_none_or(from_this_machine);
     let mut body = body;
     if creatable && accepted(true) {
-        let here = accepted(false);
         match without_account(state, &method, &path, &headers, client, here, body).await {
             Ok(response) => return response,
             Err(unused) => body = unused,
         }
     }
-    if !accepted(auth_required) {
+    let welcome = match auth_required {
+        true => accepted(true),
+        false => here || path == "/health" && accepted(false),
+    };
+    if !welcome {
         return reply(StatusCode::FORBIDDEN, json!({}));
     }
 
@@ -591,6 +600,14 @@ async fn route(
 
     // A new installation has no login yet when it gets its data back.
     if path == AUTO_BACKUP_ROUTE {
+        // It holds the logins of every account and can replace everything here.
+        if caller.visitor.is_some() {
+            let message = "只有创建账户的人能使用自动备份";
+            return reply(
+                StatusCode::FORBIDDEN,
+                json!({"ok": false, "error": message}),
+            );
+        }
         let input = match method {
             Method::GET => None,
             Method::POST => {
@@ -703,14 +720,7 @@ async fn without_account(
         let page = create_page(error, name, mounted, here);
         html(status, page, login_csp())
     };
-    // A proxy hides where somebody comes from.
-    let proxied = [
-        "forwarded",
-        "x-forwarded-for",
-        "x-real-ip",
-        "cf-connecting-ip",
-    ];
-    let proxied = proxied.iter().any(|name| headers.contains_key(*name));
+    let proxied = proxied(headers.keys().map(|name| name.as_str()));
     let near = client.parse().is_ok_and(home_address);
     let at_home = near && !proxied && host_of(headers).is_some_and(home_host);
     if !here && (recorded || !at_home) {
@@ -780,6 +790,22 @@ async fn is_owner_password(state: &AppState, password: &str) -> bool {
     state.core.lock().unwrap().owner.has_key(&key)
 }
 
+/// Counts this like a sign-in: a device that is signed in must not become a way to guess a password.
+#[allow(clippy::result_large_err)]
+fn count_guess(state: &AppState, client: &str) -> Result<(), Response> {
+    let now = now_ms();
+    let mut core = state.core.lock().unwrap();
+    if core.auth_failures.retry_after(client, now).is_some() {
+        let message = "尝试次数过多，请 10 分钟后再试";
+        return Err(reply(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({"ok": false, "error": message}),
+        ));
+    }
+    core.auth_failures.record_attempt(client, now);
+    Ok(())
+}
+
 /// Changes the name of the owner, and the password for whoever knows the present one.
 async fn handle_owner(
     state: &Arc<AppState>,
@@ -810,17 +836,8 @@ async fn handle_owner(
         if let Err(message) = check_password(&password) {
             return failed(StatusCode::BAD_REQUEST, &message);
         }
-        // Counted like a sign-in: a device left open must not become a way to guess it.
-        let now = now_ms();
-        {
-            let mut core = state.core.lock().unwrap();
-            if core.auth_failures.retry_after(client, now).is_some() {
-                return failed(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    "尝试次数过多，请 10 分钟后再试",
-                );
-            }
-            core.auth_failures.record_attempt(client, now);
+        if let Err(refused) = count_guess(state, client) {
+            return refused;
         }
         if !is_owner_password(state, &text("current")).await {
             return failed(StatusCode::BAD_REQUEST, "当前密码不正确");
@@ -1101,8 +1118,24 @@ async fn handle_visitors(
                 let Ok(rights) = serde_json::from_value::<Rights>(input) else {
                     return failed("请求内容格式不正确");
                 };
-                if !password.is_empty() && is_owner_password(state, &password).await {
-                    return failed("不能和管理员的密码相同");
+                let given = (!password.is_empty()).then_some(password.as_str());
+                if let Err(message) = Visitors::check(&rights, given) {
+                    return failed(&message);
+                }
+                if !password.is_empty() {
+                    // The answer tells whether somebody has this password. A wrong guess is one
+                    // that is saved, so none is forgiven. The family has one limit together: an
+                    // administrator can add another one and go on as that.
+                    let who = match caller.visitor {
+                        Some(_) => "member:family",
+                        None => "member:owner",
+                    };
+                    if let Err(refused) = count_guess(state, who) {
+                        return refused;
+                    }
+                    if is_owner_password(state, &password).await {
+                        return failed("不能和管理员的密码相同");
+                    }
                 }
                 let given = (!password.is_empty()).then_some(password);
                 let key = match given.clone() {

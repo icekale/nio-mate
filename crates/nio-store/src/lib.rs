@@ -13,7 +13,7 @@ use nio_core::{
     SoftwareUpdateRecord, VehicleLogPosition, VehicleStateRecord,
 };
 pub use rusqlite::Connection;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::Serialize;
 
 /// Persisted in `PRAGMA user_version` (frozen schema v1).
@@ -213,6 +213,15 @@ fn configure(conn: &Connection) -> Result<()> {
         "PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
     )?;
     Ok(())
+}
+
+/// A transaction that writes. It waits for its turn right away: one that reads first cannot wait
+/// later, SQLite refuses its first write at once when somebody else wrote meanwhile.
+fn write_tx(conn: &Connection) -> Result<Transaction<'_>> {
+    Ok(Transaction::new_unchecked(
+        conn,
+        TransactionBehavior::Immediate,
+    )?)
 }
 
 fn migrate(conn: &Connection) -> Result<()> {
@@ -432,7 +441,7 @@ impl Store {
         let states = build_states(&positions);
         let mut updates = build_software_updates(&positions);
 
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = write_tx(&self.conn)?;
         tx.execute(
             "DELETE FROM drives WHERE profile = ?1 AND vehicle_id = ?2 AND start_at >= ?3",
             params![profile, vehicle_id, since],

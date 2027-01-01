@@ -297,3 +297,54 @@ async fn alerts_reach_only_those_who_may_see_the_car() {
     }
     std::fs::remove_dir_all(&house.root).unwrap();
 }
+
+#[tokio::test]
+async fn an_administrator_among_the_family_is_not_the_owner() {
+    let house = House::new();
+    let owner = house.enter(ADMIN).await.unwrap();
+    let body = visitor("admin", "family-password", &[], &[]);
+    house.write(&owner, "POST", "/api/visitors", body).await;
+    let family = house.enter("family-password").await.unwrap();
+
+    // The backup holds the logins of every account.
+    let route = "/api/auto-backup";
+    let (status, body) = house.ask(&family, route, "").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(body["error"].is_string(), "says why");
+    let (status, _) = house.write(&family, "POST", route, json!({})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        house.ask(&owner, route, "").await.0,
+        StatusCode::NOT_FOUND,
+        "asked, and this server has none"
+    );
+
+    // Adding somebody tells whether the password is the one of the owner.
+    let guess = |who: String, n: usize| {
+        let body = visitor("status", &format!("guess-number-{n}"), &["es9"], &[]);
+        let house = &house;
+        async move { house.write(&who, "POST", "/api/visitors", body).await.0 }
+    };
+    let body = visitor("admin", "second-password", &[], &[]);
+    house.write(&family, "POST", "/api/visitors", body).await;
+    let mut guessed = 1;
+    while guess(family.clone(), guessed).await == StatusCode::OK {
+        guessed += 1;
+        assert!(guessed < 20, "never stops");
+    }
+    assert_eq!(guessed, 10);
+    let body = visitor("status", ADMIN, &["es9"], &[]);
+    let (status, _) = house.write(&family, "POST", "/api/visitors", body).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    // Neither does it start again as somebody they just added.
+    let second = house.enter("second-password").await.unwrap();
+    assert_eq!(guess(second, 40).await, StatusCode::TOO_MANY_REQUESTS);
+    // The owner does not have to wait for that, and a form that is refused anyway tells nothing.
+    for _ in 0..12 {
+        let short = visitor("status", "short", &["es9"], &[]);
+        let (status, _) = house.write(&owner, "POST", "/api/visitors", short).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(guess(owner, 30).await, StatusCode::OK);
+    assert!(house.enter(ADMIN).await.is_some());
+}

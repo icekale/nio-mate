@@ -96,7 +96,7 @@ fn delete_rows(conn: &Connection, doomed: &Doomed) -> Result<()> {
     ])
     .to_string();
     conn.query_row("PRAGMA secure_delete = ON", [], |_| Ok(()))?;
-    let tx = conn.unchecked_transaction()?;
+    let tx = crate::write_tx(conn)?;
     for (table, by_car) in owned_tables(&tx)? {
         let (car, kept) = match table.as_str() {
             "orders" => ("COALESCE(TRIM(json ->> '$.vehicleId'), '')", &in_use),

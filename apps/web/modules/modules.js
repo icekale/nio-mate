@@ -65,6 +65,8 @@ let currentInfo = null;
 let refreshCurrentView = () => {};
 /** 页面自己会重新读取时由它设置，否则整页重画 */
 let refreshPage = null;
+/** 页面上有没有填了还没保存的内容 */
+let hasUnsaved = () => false;
 let sampleTimer = 0;
 
 /* ---------- Formatting ---------- */
@@ -2841,6 +2843,9 @@ async function renderSettingsPage(ctx) {
 
   let loaded = false;
   let carBusy = false;
+  const entered = () => JSON.stringify([...carForm.querySelectorAll('input')].map(input => [input.checked, input.value]));
+  let saved = entered();
+  hasUnsaved = () => entered() !== saved;
 
   function setSaveDisabled(disabled) {
     carSave.disabled = disabled || !loaded || carBusy;
@@ -2852,6 +2857,7 @@ async function renderSettingsPage(ctx) {
     clearNode(changesList);
     for (const change of s.capacityChanges || []) addChange(change);
     lfpInput.checked = Boolean(s.lfpBattery);
+    saved = entered();
   }
 
   async function loadSettings({ silent = false } = {}) {
@@ -2910,11 +2916,13 @@ async function renderSettingsPage(ctx) {
       }
       patch.usableKwh = usableKwh;
     }
+    const sent = entered();
     carBusy = true;
     setSaveDisabled(true);
     carSave.textContent = '保存中…';
     api('/api/car-settings', { method: 'PUT', body: JSON.stringify(patch) }).then(async () => {
       if (!ctx.alive()) return;
+      saved = sent;
       notifyParent('refresh-state');
       const reloaded = await loadSettings({ silent: true });
       if (!ctx.alive()) return;
@@ -3005,6 +3013,7 @@ function renderCurrent(info, { reset, notifyAccount = false, scrollToTop = false
   root.style.minHeight = scrollToTop ? '' : root.offsetHeight + 'px';
   root.replaceChildren();
   refreshPage = null;
+  hasUnsaved = () => false;
   if (scrollToTop) window.scrollTo(0, 0);
   const release = () => { if (ctx.alive()) root.style.minHeight = ''; };
   let result;
@@ -3021,6 +3030,7 @@ function renderCurrent(info, { reset, notifyAccount = false, scrollToTop = false
 }
 
 function shouldDeferSampleRefresh() {
+  if (hasUnsaved()) return true;
   if (document.querySelector('dialog.modal[open], .batch-bar:not([hidden])')) return true;
   const active = document.activeElement;
   return Boolean(active && active !== document.body && root.contains(active)
@@ -3049,7 +3059,8 @@ function start() {
     if (event.origin !== location.origin || event.source !== window.parent || event.data !== 'sample') return;
     if (shouldDeferSampleRefresh()) return;
     clearTimeout(sampleTimer);
-    sampleTimer = setTimeout(() => refreshCurrentView(), 350);
+    // 等的这一会儿里也可能开始填写
+    sampleTimer = setTimeout(() => { if (!shouldDeferSampleRefresh()) refreshCurrentView(); }, 350);
   });
   lastRawHash = location.hash.slice(1);
   const initial = resolveRoute(lastRawHash);

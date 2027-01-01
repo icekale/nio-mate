@@ -151,7 +151,7 @@ impl Store {
             let read = kept.import(profile, vehicle_id, answers)?;
             read.ok_or_else(invalid)?;
         }
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = crate::write_tx(&self.conn)?;
         for table in TABLES {
             if car_only && SHARED.contains(&table) {
                 continue;

@@ -20,6 +20,9 @@ pub const WELFARE_INTERVAL_MS: i64 = 30 * 60_000;
 pub const CLAIM_RETRY_COOLDOWN_MS: i64 = 6 * 3_600_000;
 pub const OPEN_RETRY_COOLDOWN_MS: i64 = 6 * 3_600_000;
 pub const MAX_OPENED_BOXES: usize = 50;
+/// How often a prize is asked for that was not handed out with its box, with
+/// [`OPEN_RETRY_COOLDOWN_MS`] in between.
+const MAX_PRIZE_TRIES: i64 = 5;
 const MAX_GROUP_BOXES: usize = 100;
 
 pub const GATEWAY_ORIGIN: &str = "https://gateway-front-external.nio.com";
@@ -199,6 +202,13 @@ pub struct WelfareCenter {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct PendingPrize {
+    pub tries: i64,
+    /// When it was last tried.
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct WelfareAutoState {
     pub last_compensate_day: Option<String>,
@@ -207,6 +217,9 @@ pub struct WelfareAutoState {
     pub claimed_record_ids: Vec<String>,
     pub failed_claims: BTreeMap<String, i64>,
     pub opened_boxes: Vec<WelfareOpenedBox>,
+    /// Prizes of opened boxes that were not handed out yet.
+    #[serde(default)]
+    pub pending_prizes: BTreeMap<String, PendingPrize>,
     pub failed_opens: BTreeMap<String, i64>,
     pub browsed_tasks: BTreeMap<String, i64>,
     pub received_group_boxes: Vec<String>,
@@ -841,6 +854,13 @@ pub fn normalize_auto_value(value: Option<&Value>) -> Value {
         let keep = opened_boxes.len() - MAX_OPENED_BOXES;
         opened_boxes.drain(0..keep);
     }
+    let mut pending_prizes = serde_json::Map::new();
+    for (id, last) in obj(g("pendingPrizes")).into_iter().flatten() {
+        let number = |key: &str| int_num(last.get(key));
+        if let (Some(tries), Some(at)) = (number("tries"), number("at")) {
+            pending_prizes.insert(id.clone(), json!({"tries": tries, "at": at}));
+        }
+    }
     let mut browsed = BTreeMap::new();
     if let Some(map) = obj(g("browsedTasks")) {
         for (key, val) in map {
@@ -873,6 +893,7 @@ pub fn normalize_auto_value(value: Option<&Value>) -> Value {
         "claimedRecordIds": claimed,
         "failedClaims": normalize_number_map(g("failedClaims")),
         "openedBoxes": opened_boxes,
+        "pendingPrizes": pending_prizes,
         "failedOpens": normalize_number_map(g("failedOpens")),
         "browsedTasks": browsed,
         "receivedGroupBoxes": received,
@@ -2823,23 +2844,28 @@ pub async fn open_mystery_box_plan<T: Transport>(
     let mut failures = 0;
     while remaining > 0 {
         summary.attempts += 1;
-        let blackbox = blackbox_for(job, plan_id, summary.attempts)
-            .await?
-            .trim()
-            .to_string();
-        if blackbox.is_empty() {
-            return Err("未能生成同盾 Black-Box".to_string());
-        }
-        let outcome = open_mystery_box(
-            transport,
-            job,
-            plan_id,
-            &blackbox,
-            channel,
-            appver.as_deref(),
-            device_id.as_deref(),
-        )
-        .await?;
+        let (appver, device_id) = (appver.as_deref(), device_id.as_deref());
+        let asked = async {
+            let blackbox = blackbox_for(job, plan_id, summary.attempts).await?;
+            let blackbox = blackbox.trim();
+            if blackbox.is_empty() {
+                return Err("未能生成同盾 Black-Box".to_string());
+            }
+            open_mystery_box(
+                transport, job, plan_id, blackbox, channel, appver, device_id,
+            )
+            .await
+        };
+        let outcome = match asked.await {
+            Ok(outcome) => outcome,
+            // What the boxes before this one held must not get lost with it.
+            Err(message) if !summary.opened.is_empty() => {
+                summary.error = Some(message);
+                summary.stopped = "error";
+                break;
+            }
+            Err(message) => return Err(message),
+        };
         if outcome.ok {
             failures = 0;
             summary.error = None;
@@ -2853,9 +2879,14 @@ pub async fn open_mystery_box_plan<T: Transport>(
             let needs_receive = entry.prize.as_ref().is_some_and(needs_prize_receive);
             if needs_receive {
                 if let Some(drawing_id) = drawing_id {
-                    let received = receive_mystery_box_prize(transport, job, &drawing_id).await?;
-                    entry.received = received.ok;
-                    entry.receive_error = if received.ok { None } else { received.message };
+                    // The box is open whatever comes of this: later checks ask for it again.
+                    match receive_mystery_box_prize(transport, job, &drawing_id).await {
+                        Ok(received) => {
+                            entry.received = received.ok;
+                            entry.receive_error = received.message;
+                        }
+                        Err(message) => entry.receive_error = Some(message),
+                    }
                 }
             }
             summary.opened.push(entry);
@@ -3786,6 +3817,41 @@ async fn perform_welfare<T: Transport>(
     if env_is_one(env, "NIO_MYSTERY_BOX_AUTO_OPEN") {
         let mut failed = auto.failed_opens.clone();
         let mut opened = auto.opened_boxes.clone();
+        for (drawing_id, last) in std::mem::take(&mut auto.pending_prizes) {
+            if now - last.at < OPEN_RETRY_COOLDOWN_MS {
+                auto.pending_prizes.insert(drawing_id, last);
+                continue;
+            }
+            let entry = opened
+                .iter_mut()
+                .find(|entry| entry.drawing_id.as_ref() == Some(&drawing_id));
+            let label = entry.as_ref().map_or("盲盒奖品", |entry| &entry.prize);
+            let label = label.to_string();
+            let error = match receive_mystery_box_prize(transport, job, &drawing_id).await {
+                Ok(received) if received.ok => {
+                    if let Some(entry) = entry {
+                        entry.received = true;
+                    }
+                    actions.push(format!("领取奖品 {label}"));
+                    auto.last_action = Some(format!("已领取 {label}"));
+                    auto.last_action_at = Some(now);
+                    continue;
+                }
+                Ok(refused) => refused.message.unwrap_or_default(),
+                Err(message) => message,
+            };
+            let tries = last.tries + 1;
+            if tries < MAX_PRIZE_TRIES {
+                let tried = PendingPrize { tries, at: now };
+                auto.pending_prizes.insert(drawing_id, tried);
+                action_errors.push(format!("领取奖品 {label}：{error}，6 小时后再试"));
+            } else {
+                // It may be there already: an answer can get lost as well.
+                let hint = format!("{label}：{error}，请到蔚来 APP 里看看有没有到账");
+                action_errors.push(format!("领取奖品 {hint}"));
+                notify(job, "盲盒奖品没有确认领到", &hint);
+            }
+        }
         for (plan_id, title) in box_plans.clone() {
             if failed
                 .get(&plan_id)
@@ -3820,6 +3886,11 @@ async fn perform_welfare<T: Transport>(
                         notify(job, "盲盒已开启", &format!("{label}（{title}）"));
                         if let Some(error) = &item.receive_error {
                             action_errors.push(format!("领取奖品 {label}：{error}"));
+                            let prize = item.prize.as_ref();
+                            if let Some(drawing_id) = prize.and_then(|p| p.drawing_id.clone()) {
+                                let tried = PendingPrize { tries: 1, at: now };
+                                auto.pending_prizes.insert(drawing_id, tried);
+                            }
                         }
                     }
                     if let Some(error) = &result.error {

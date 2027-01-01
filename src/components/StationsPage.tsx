@@ -13,7 +13,7 @@ import type { SwapArchive } from "../lib/swap-archive";
 import { fetchRecentDrives } from "../lib/timeline";
 import { shanghaiToday } from "../lib/usage";
 import { extractVehicleStatus, isValidGps, mapsUrl } from "../lib/vehicle";
-import { useLoaded } from "./SimpleCharts";
+import { LoadNote, useLoaded } from "./SimpleCharts";
 import { StationNow } from "./StationNow";
 import { StationsMap, type MapView, type StationAim } from "./StationsMap";
 
@@ -30,18 +30,17 @@ const message = (err: unknown) => err instanceof Error ? err.message : "读取�
 const at = ({ lat, lng }: MapPoint) => `${lat.toFixed(5)},${lng.toFixed(5)}`;
 
 async function load() {
-  const [vehicle, archive, drives, battery, model, workspace] = await Promise.all([
+  const [vehicle, archive, drives, battery, model] = await Promise.all([
     fetchVehicleData().catch(() => null),
     getJson<SwapArchive>("/api/swap-archive", "archive").catch(() => null),
     fetchRecentDrives(100),
     localFetch("/api/car-settings").then(res => res.json() as Promise<CarBattery>).catch((): CarBattery => ({})),
     fetchModelCode(),
-    getJson<{ workspaceKey?: string } | null>("/api/session", "session").then(session => session?.workspaceKey, () => undefined),
   ]);
   const status = extractVehicleStatus(vehicle);
   const position = status?.position_status;
   const car: Named | null = position && isValidGps(position.latitude, position.longitude) ? { lat: position.latitude, lng: position.longitude, name: "车现在的位置" } : null;
-  return { car, soc: status?.soc_status?.soc ?? null, visits: visitCounts(archive?.stations ?? []), per100: usualConsumption(drives), kwh: batteryKwh(battery, shanghaiToday()), model, workspace };
+  return { car, soc: status?.soc_status?.soc ?? null, visits: visitCounts(archive?.stations ?? []), per100: usualConsumption(drives), kwh: batteryKwh(battery, shanghaiToday()), model };
 }
 type Base = Awaited<ReturnType<typeof load>>;
 
@@ -278,8 +277,6 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
 
 export function StationsPage({ brand, stamp }: { brand: Brand; stamp: unknown }) {
   const { data, error } = useLoaded(load, stamp);
-  if (error) return <p className="problem" role="alert">{error}</p>;
-  if (!data) return <p className="muted" role="status">正在读取…</p>;
-  // Mac 应用换车时页面不重建，车的位置和电耗要从头来
-  return <div className="statistics places"><section className="stat-chart"><Explorer key={data.workspace} base={data} brand={brand} /></section></div>;
+  if (!data) return <LoadNote error={error} />;
+  return <div className="statistics places">{error && <LoadNote error={error} kept />}<section className="stat-chart"><Explorer base={data} brand={brand} /></section></div>;
 }

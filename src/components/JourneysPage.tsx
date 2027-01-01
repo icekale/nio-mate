@@ -11,7 +11,7 @@ import { durationText, shortAddress } from "../lib/places";
 import { fetchEarlierDrives, fetchEnergySessions, isEstimated, type DriveRecord } from "../lib/timeline";
 import { shanghaiToday } from "../lib/usage";
 import { fmtClock } from "../lib/date-utils";
-import { useLoaded } from "./SimpleCharts";
+import { LoadNote, useLoaded } from "./SimpleCharts";
 
 const COLORS = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#b45309"];
 const MAX_TRACKS = 80;
@@ -32,7 +32,8 @@ async function load() {
 function JourneyMap({ days }: { days: JourneyDay[] }) {
   const drives = days.flatMap((row, i) => row.drives.filter(drive => !drive.fromNio || drive.endLat != null).map(drive => ({ drive, day: i }))).slice(0, MAX_TRACKS);
   const key = drives.map(({ drive }) => drive.id).join();
-  const { data: tracks } = useLoaded(() => {
+  const [again, setAgain] = useState(0);
+  const { data: read, error } = useLoaded(async () => {
     const read = async (id: string) => {
       const res = await localFetch(`/api/drives/${encodeURIComponent(id)}`);
       if (!res.ok) throw new Error(`读取失败 (${res.status})`);
@@ -43,12 +44,16 @@ function JourneyMap({ days }: { days: JourneyDay[] }) {
     // 合并行程的几段在同一条轨迹里，只读一次
     const ways = new Map(drives.map(({ drive }) => drive.tripId ?? drive.id).map(id => [id, null as ReturnType<typeof read> | null]));
     for (const id of ways.keys()) ways.set(id, read(id));
-    return Promise.all(drives.map(async ({ drive, day }) => {
+    const tracks = await Promise.all(drives.map(async ({ drive, day }) => {
       const way = await ways.get(drive.tripId ?? drive.id)!;
       const own = drive.tripId ? way.filter(({ sampledAt }) => sampledAt >= drive.startAt && sampledAt <= drive.endAt) : way;
       return { day, id: drive.id, points: own.map(({ lat, lng }) => mapPoint(lat, lng)) };
     }));
-  }, key);
+    return { key, tracks };
+  }, key, again);
+  const tracks = read?.tracks;
+  // 没有读到时不能留着上一段旅途的路线
+  if (error && read?.key !== key) return <p className="problem" role="alert">路线没有读到：{error} <button type="button" className="btn" onClick={() => setAgain(again + 1)}>重试</button></p>;
   const all = tracks?.flatMap(track => track.points) ?? [];
   if (all.length < 2) return null;
   // 换一段旅途时，先前的轨迹还在，等新的读到了再重新定范围
@@ -61,7 +66,10 @@ function JourneyMap({ days }: { days: JourneyDay[] }) {
 
 export function JourneysPage({ stamp }: { stamp: unknown }) {
   const [version, setVersion] = useState(0);
-  const { data, error } = useLoaded(load, stamp, version);
+  const { data: read, error } = useLoaded(load, stamp, version);
+  /** 刚保存的；保存后没有重新读到时，下一次修改要接着它，不然会把它删掉 */
+  const [saved, setSaved] = useState<{ after: typeof read; journeys: Journey[] } | null>(null);
+  const data = useMemo(() => read && saved?.after === read ? { ...read, journeys: saved.journeys } : read, [read, saved]);
   const [selected, setSelected] = useState<string | null>(null);
   const [listAll, setListAll] = useState(false);
   const [draft, setDraft] = useState<Journey | null>(null);
@@ -71,15 +79,16 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
   const current = journeys.find(journey => journey.id === selected) ?? journeys[0];
   const days = useMemo(() => data && current ? journeyDays(current, data.drives, data.sessions) : [], [data, current]);
 
-  if (error) return <p className="problem" role="alert">{error}</p>;
-  if (!data) return <p className="muted" role="status">正在读取…</p>;
+  if (!data) return <LoadNote error={error} />;
 
   const store = async (next: Journey[], show: string | null) => {
     setBusy(true);
     setProblem("");
     try {
       const res = await localFetch("/api/journeys", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ journeys: next }) });
-      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "保存失败");
+      const body = (await res.json().catch(() => ({}))) as { error?: string; journeys?: Journey[] };
+      if (!res.ok) throw new Error(body.error ?? "保存失败");
+      setSaved({ after: read, journeys: body.journeys ?? next });
       setDraft(null);
       setSelected(show);
       setVersion(value => value + 1);
@@ -111,6 +120,7 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
   const shares = ([["行驶", "drive", times.driving], ["补能", "charge", times.refilling], ["停车", "parking", times.parked]] as const).filter(([, , minutes]) => Math.round(minutes) > 0);
 
   return <div className="statistics journeys">
+    {error && <LoadNote error={error} kept />}
     {draft ? <form className="stat-chart journey-form" onSubmit={submit}>
       <h2>{journeys.some(journey => journey.id === draft.id) ? "编辑旅途" : "添加旅途"}</h2>
       <label>名称<input type="text" maxLength={40} value={draft.name} placeholder="不填时用目的地命名" onChange={change("name")} /></label>

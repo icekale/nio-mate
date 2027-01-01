@@ -16,7 +16,7 @@ use nio_core::{
     SWAP_MATCH_GAP_MS, SWAP_SOC_BRACKET_MS,
 };
 use rusqlite::types::Value as SqlValue;
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
+use rusqlite::{params, params_from_iter, Connection, ErrorCode, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -1109,6 +1109,18 @@ fn energy_samples_changed(before: &[EnergySample], after: &[EnergySample]) -> bo
         .any(|(new, old)| !same_energy_sample(old, new))
 }
 
+/// Whether the database itself refuses, so that the next order would fail as well. Otherwise it is
+/// about this one: it does not fit, or a value in its session is not what it should be.
+fn database_failed(err: &StoreError) -> bool {
+    match err {
+        StoreError::Io(_) => true,
+        StoreError::Sqlite(err) => err
+            .sqlite_error_code()
+            .is_some_and(|code| code != ErrorCode::ConstraintViolation),
+        StoreError::Invalid(_) => false,
+    }
+}
+
 fn load_session_by_id(
     conn: &Connection,
     profile: &str,
@@ -1368,9 +1380,10 @@ impl Store {
     }
 
     pub fn recompute_energy_costs(&self, profile: &str, vehicle_id: &str, now: i64) -> Result<()> {
-        let fences = load_geofences(&self.conn, profile, vehicle_id)?;
+        let tx = crate::write_tx(&self.conn)?;
+        let fences = load_geofences(&tx, profile, vehicle_id)?;
         let rows: Vec<SessionCostRow> = {
-            let mut stmt = self.conn.prepare(
+            let mut stmt = tx.prepare(
                 "SELECT id, lat, lng, manual_cost, order_cost, energy_kwh, duration_min,
                     start_at, end_at
                  FROM energy_sessions WHERE profile = ?1 AND vehicle_id = ?2",
@@ -1390,7 +1403,6 @@ impl Store {
             })?;
             mapped.collect::<rusqlite::Result<Vec<_>>>()?
         };
-        let tx = self.conn.unchecked_transaction()?;
         {
             let mut update = tx.prepare(
                 "UPDATE energy_sessions
@@ -1458,7 +1470,7 @@ impl Store {
             None => segments,
         };
         let fences = load_geofences(&self.conn, profile, vehicle_id)?;
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = crate::write_tx(&self.conn)?;
         let mut charge = 0u32;
         let mut swap = 0u32;
         let mut samples_written = 0usize;
@@ -1771,7 +1783,7 @@ impl Store {
         if wrong.is_empty() {
             return Ok(0);
         }
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = crate::write_tx(&self.conn)?;
         for (id, order_no, owner) in &wrong {
             let target = format!("swap:{profile}:{owner}:{order_no}");
             tx.execute(
@@ -1814,65 +1826,49 @@ impl Store {
         if orders.is_empty() {
             return Ok(result);
         }
+        let tx = crate::write_tx(&self.conn)?;
         let capacity = self.read_capacity(profile, vehicle_id)?;
         let payments = self.known_payments(profile)?;
-        let fences = load_geofences(&self.conn, profile, vehicle_id)?;
-        let provisional_rows = load_provisional_swaps(&self.conn, profile, vehicle_id)?;
+        let fences = load_geofences(&tx, profile, vehicle_id)?;
+        let provisional_rows = load_provisional_swaps(&tx, profile, vehicle_id)?;
         let mut deleted_provisional = BTreeSet::new();
-        self.conn.execute_batch("BEGIN")?;
-        let outcome: Result<()> = (|| {
-            for raw in orders {
-                if !raw.is_object() {
-                    result.ignored += 1;
-                    continue;
+        for raw in orders {
+            if !raw.is_object() {
+                result.ignored += 1;
+                continue;
+            }
+            tx.execute_batch("SAVEPOINT energy_swap_order")?;
+            match self.apply_swap_order(
+                profile,
+                vehicle_id,
+                raw,
+                now,
+                &capacity,
+                &payments,
+                &fences,
+                &provisional_rows,
+                &deleted_provisional,
+            ) {
+                Ok(Some(written)) => {
+                    result.upserted += 1;
+                    if let Some(provisional_id) = written.merged_provisional {
+                        deleted_provisional.insert(provisional_id);
+                        result.merged += 1;
+                    }
                 }
-                self.conn.execute_batch("SAVEPOINT energy_swap_order")?;
-                match self.apply_swap_order(
-                    profile,
-                    vehicle_id,
-                    raw,
-                    now,
-                    &capacity,
-                    &payments,
-                    &fences,
-                    &provisional_rows,
-                    &deleted_provisional,
-                ) {
-                    Ok(Some(written)) => {
-                        self.conn
-                            .execute_batch("RELEASE SAVEPOINT energy_swap_order")?;
-                        result.upserted += 1;
-                        if let Some(provisional_id) = written.merged_provisional {
-                            deleted_provisional.insert(provisional_id);
-                            result.merged += 1;
-                        }
-                    }
-                    Ok(None) => {
-                        self.conn
-                            .execute_batch("RELEASE SAVEPOINT energy_swap_order")?;
-                        result.ignored += 1;
-                    }
-                    Err(_) => {
-                        let _ = self
-                            .conn
-                            .execute_batch("ROLLBACK TO SAVEPOINT energy_swap_order");
-                        let _ = self
-                            .conn
-                            .execute_batch("RELEASE SAVEPOINT energy_swap_order");
-                        result.ignored += 1;
-                    }
+                Ok(None) => result.ignored += 1,
+                Err(err) if database_failed(&err) => return Err(err),
+                // One order that does not fit, or whose session cannot be read, must not keep the
+                // others out.
+                Err(err) => {
+                    eprintln!("[energy-log] 有一笔换电订单没有记下来: {err}");
+                    tx.execute_batch("ROLLBACK TO SAVEPOINT energy_swap_order")?;
+                    result.ignored += 1;
                 }
             }
-            Ok(())
-        })();
-        if let Err(err) = outcome {
-            let _ = self.conn.execute_batch("ROLLBACK");
-            return Err(err);
+            tx.execute_batch("RELEASE SAVEPOINT energy_swap_order")?;
         }
-        if let Err(err) = self.conn.execute_batch("COMMIT") {
-            let _ = self.conn.execute_batch("ROLLBACK");
-            return Err(err.into());
-        }
+        tx.commit()?;
         Ok(result)
     }
 

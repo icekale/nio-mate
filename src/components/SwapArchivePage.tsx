@@ -10,7 +10,7 @@ import { localFetch } from "../lib/local-api";
 import { MAP_TILES, mapPoint } from "../lib/map-tiles";
 import { batteryStays, costOf, gapText, isLocated, longTrips, swapBill, swapBills, swapCosts, usualGap, type LocatedStation, type Swap, type SwapArchive, type SwapStation } from "../lib/swap-archive";
 import { shanghaiToday } from "../lib/usage";
-import { useLoaded } from "./SimpleCharts";
+import { LoadNote, useLoaded } from "./SimpleCharts";
 import { StationNow } from "./StationNow";
 import { SwapCosts } from "./SwapCosts";
 import { SwapPerk } from "./SwapPerk";
@@ -99,11 +99,11 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
   const trips = useMemo(() => longTrips(data?.swaps ?? []).reverse(), [data]);
   const batteries = useMemo(() => data ? batteryStays(data).filter(stay => stay.capacityKwh !== null || stay.consumption !== null) : [], [data]);
 
-  if (error) return <p className="problem" role="alert">{error}</p>;
-  if (!data) return <p className="muted" role="status">正在读取…</p>;
+  if (!data) return <LoadNote error={error} />;
   const { swaps, stations, chargePrice } = data;
   const perk = data.perk && <SwapPerk perk={data.perk} swaps={swaps} />;
   if (!swaps.length) return <div className="statistics swap-archive">
+    {error && <LoadNote error={error} kept />}
     <p className="empty-state">{lookingBack() ? "没有它的换电记录。" : "这辆车还没有换电记录。刷新订单后，已完成的换电会显示在这里。"}</p>{perk}</div>;
 
   const located = stations.filter(isLocated);
@@ -130,6 +130,7 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
   const choose = (station: SwapStation) => { setProblem(""); setPlacing(station.name); };
 
   return <div className="statistics swap-archive">
+    {error && <LoadNote error={error} kept />}
     <dl className="stat-tiles">
       <div><dt>换电</dt><dd>{swaps.length} 次</dd><dd className="stat-note">{dayName(swaps[0].startAt)}起</dd></div>
       <div><dt>去过的站</dt><dd>{stations.length} 座</dd></div>
