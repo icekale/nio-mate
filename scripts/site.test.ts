@@ -35,7 +35,7 @@ test("各页的导航和页尾相同，标出当前页", () => {
   for (const [name, page] of pages) {
     for (const tag of [/<nav class="nav"[\s\S]*?<\/nav>/, /<footer>[\s\S]*?<\/footer>/]) assert.equal(part(page, tag), part(home, tag), name);
     const here = { "guide.html": "docs.html", "ai.html": "docs.html" }[name] ?? name;
-    assert.equal(page.match(/<nav class="nav"[\s\S]*? href="([^"]+)" aria-current="page"[\s\S]*?<\/nav>/)?.[1], ["index.html", "feedback.html"].includes(name) ? undefined : here, name);
+    assert.equal(page.match(/<nav class="nav"[\s\S]*? href="([^"]+)" aria-current="page"[\s\S]*?<\/nav>/)?.[1], name === "index.html" ? undefined : here, name);
   }
 });
 
@@ -221,4 +221,11 @@ test("反馈页和接收函数的地址、字段一致，用 http 打开也能�
   assert.equal(fields.size, 6);
   for (const origin of ["https://niomate.net", "http://niomate.net"]) assert.equal((await submit({ text: "问题" }, { origin })).allow, origin);
   assert.equal((await submit({ text: "问题" }, { origin: "https://a.test" })).allow, null);
+});
+
+test("从应用打开反馈页时，带来的安装方式都能选上", () => {
+  const page = pages.get("feedback.html")!, known = page.match(/way = \{([^}]+)\}/)![1]!;
+  const ways = [...known.matchAll(/(\w+): '([^']+)'/g)];
+  assert.deepEqual(ways.map(([, id]) => id), ["mac", "docker", "android"]);
+  for (const [, id, label] of ways) assert.ok(page.includes(`name="app" value="${label}"`), id);
 });
