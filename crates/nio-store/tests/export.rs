@@ -161,5 +161,64 @@ fn a_night_of_camping_has_its_own_row() {
     ] {
         assert_eq!(column(&table, name), [value], "{name}");
     }
+}
+
+#[test]
+fn sums_share_out_what_is_paid_by_the_month_and_year() {
+    let dir = std::env::temp_dir().join(format!("nio-sums-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
+    // Parked at home from 2 March on, the whole month.
+    let at = |day: i64, state: f64| {
+        let position = serde_json::json!({
+            "profile": "p", "vehicleId": "v", "ts": AT + day * DAY, "lat": 31.2, "lng": 121.5,
+            "soc": 80.0, "mileage": 1000.0, "vehicleState": state,
+        });
+        let position = serde_json::from_value(position).unwrap();
+        store.record_vehicle_log(&position).unwrap();
+    };
+    (0..28).for_each(|day| at(day, 2.0));
+    let fence = serde_json::json!({"name": "家", "lat": 31.2, "lng": 121.5, "radiusM": 100.0,
+        "parking": {"monthlyFee": 300}});
+    let fence = serde_json::from_value(fence).unwrap();
+    store.create_geofence("p", "v", &fence, "g", 1).unwrap();
+    let costs = serde_json::json!({"costs": [
+        {"kind": "insurance", "amount": 3650, "per": "year", "from": "2026-01-01"},
+        {"kind": "battery", "amount": 620, "per": "month", "from": "2026-03-01"},
+        {"kind": "other", "name": "贴膜", "amount": 1000, "per": "once", "from": "2026-02-03"},
+    ]});
+    let costs = serde_json::from_value(costs).unwrap();
+    store.save_fixed_costs("p", "v", costs, 1).unwrap();
+    let sql = "INSERT INTO energy_sessions (id, profile, vehicle_id, kind, source, start_at,
+        cost, created_at, updated_at) VALUES ('s', 'p', 'v', 'swap', 'swap_order', ?1, 80, 0, 0)";
+    store.connection().execute(sql, [AT + DAY]).unwrap();
+
+    let sums = |from, to, digits| {
+        let sums = store.sums("p", "v", (from, to), digits, AT + 60 * DAY, None);
+        sums.unwrap().0
+    };
+    let number = |numbers: &[f64]| {
+        numbers
+            .iter()
+            .copied()
+            .map(Cell::Number)
+            .collect::<Vec<_>>()
+    };
+    // January has nothing but the insurance, and May has just begun.
+    let months = sums(None, Some("2026-03-31"), 7);
+    let keys = ["2026-01", "2026-02", "2026-03"].map(|key| Cell::Text(key.into()));
+    assert_eq!(column(&months, "时间段"), keys);
+    let fixed = number(&[310.0, 1280.0, 930.0]);
+    assert_eq!(column(&months, "固定支出（元）"), fixed);
+    assert_eq!(column(&months, "停车费（元）"), number(&[0.0, 0.0, 300.0]));
+    let all = column(&months, "花费合计（元）");
+    assert_eq!(all, number(&[310.0, 1280.0, 1310.0]));
+    let whole = sums(None, Some("2026-03-31"), 0);
+    assert_eq!(column(&whole, "花费合计（元）"), number(&[2900.0]));
+    // Ten days: the rent of the parking place belongs to none of them.
+    let days = sums(Some("2026-03-01"), Some("2026-03-10"), 0);
+    assert_eq!(column(&days, "固定支出（元）"), number(&[300.0]));
+    assert_eq!(column(&days, "停车费（元）"), number(&[0.0]));
+    assert_eq!(column(&days, "花费合计（元）"), number(&[380.0]));
     std::fs::remove_dir_all(dir).unwrap();
 }

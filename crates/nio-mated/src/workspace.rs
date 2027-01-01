@@ -2345,6 +2345,13 @@ impl WorkspaceHandler for DaemonWorkspace {
         self.inner.delete_account(account)
     }
 
+    fn answer(
+        &self,
+        asked: nio_api::mcp::Asked,
+    ) -> Pin<Box<dyn Future<Output = nio_api::mcp::Answered> + Send>> {
+        self.inner.answer(asked)
+    }
+
     fn has_records(&self) -> bool {
         // Settings can hold passwords and tokens before there is any record.
         let root = self.data_dir.parent().unwrap_or(&self.data_dir);

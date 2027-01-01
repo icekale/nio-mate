@@ -1,15 +1,19 @@
 //! Every record of a car as plain tables, each column with what it means. They go into one file that
 //! opens without this app, and other programs read the same tables.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use nio_core::parking::ParkingRule;
 use nio_core::tariff::{Tariff, TariffDays};
-use nio_core::{round2, CostSource, EnergyKind, SessionSource, VehicleLogPosition};
+use nio_core::{
+    local_day_key, round2, shift_month, CostSource, EnergyKind, SessionSource, VehicleLogPosition,
+    SHANGHAI_OFFSET_MS,
+};
 use serde_json::Value;
 
 use crate::energy::{epoch_ms, js_string, order_vehicle, parse_order_cost, safe_order_location};
 use crate::fixed_costs::{BillKind, CostKind, CostPer};
+use crate::monthly_report::month_days;
 use crate::orders::order_no_text;
 use crate::statistics::EnergyBill;
 use crate::{DrivePositionSample, EnergyListQuery, Result, Store};
@@ -92,6 +96,9 @@ pub static TABLES: [Kind; 14] = [
     kind(PLACES, "自己设的地点和那里的价钱", &PLACE_COLUMNS),
     kind(SAMPLES, "本应用每次读到的车况", &SAMPLE_COLUMNS),
 ];
+
+/// What a stretch of time adds up to. Not in the file: a spreadsheet adds up by itself.
+pub static SUMS: Kind = kind("合计", "行程、电耗、补能和花费", &SUM_COLUMNS);
 
 const fn kind(name: &'static str, about: &'static str, columns: &'static [Column]) -> Kind {
     Kind {
@@ -300,6 +307,28 @@ static SAMPLE_COLUMNS: [Column; 13] = [
     ("软件版本", ""),
 ];
 
+static SUM_COLUMNS: [Column; 16] = [
+    ("时间段", "合成一行时是有记录的第一天和最后一天"),
+    ("行程次数", "最早的几个月只有每天的里程，没有次数"),
+    ("里程（km）", ""),
+    ("行驶时长（分钟）", ""),
+    ("行驶电耗（kWh/100 km）", "只按有耗电记录的行程算"),
+    ("综合电耗（kWh/100 km）", "含停车时用掉的"),
+    ("换电次数", ""),
+    (
+        "充电次数",
+        "含按行程推算的，中间没开车的几次算一次；空的表示那时的充电没有记录",
+    ),
+    ("充电度数（kWh）", ""),
+    ("换电花费（元）", "不知道价钱的没有算进去"),
+    ("充电花费（元）", "不知道价钱的没有算进去"),
+    ("停车费（元）", "按围栏的停车规则估算；按月付的只算整月"),
+    ("维保花费（元）", "不知道价钱的没有算进去"),
+    ("固定支出（元）", "电池租金、保险等，摊到每一天"),
+    ("花费合计（元）", "前面五项相加"),
+    ("不知道价钱的次数", "换电、充电和维保里没有价钱的"),
+];
+
 impl From<Option<f64>> for Cell {
     fn from(value: Option<f64>) -> Self {
         value
@@ -363,6 +392,81 @@ fn priced<'a>(bills: &'a [EnergyBill], kind: &str, digits: usize) -> BTreeSet<&'
     let bills = bills.iter().filter(|bill| bill.cost.is_some());
     let bills = bills.filter(|bill| bill.kind.starts_with(kind));
     bills.map(|bill| &bill.day[..digits]).collect()
+}
+
+/// What swaps, charges or visits cost together.
+#[derive(Default)]
+struct Paid {
+    sum: f64,
+    priced: i64,
+    unpriced: i64,
+}
+
+impl Paid {
+    fn add(&mut self, cost: Option<f64>) {
+        self.sum += cost.unwrap_or(0.0);
+        *match cost {
+            Some(_) => &mut self.priced,
+            None => &mut self.unpriced,
+        } += 1;
+    }
+}
+
+/// One row of [`SUMS`].
+#[derive(Default)]
+struct Sum {
+    days: Option<(String, String)>,
+    trips: i64,
+    km: f64,
+    minutes: i64,
+    /// Energy and the distance it is about: while driving, and with what parking took.
+    driven: (f64, f64),
+    used: (f64, f64),
+    swaps: i64,
+    charges: i64,
+    charged: f64,
+    swap_cost: Paid,
+    charge_cost: Paid,
+    service: Paid,
+    parking: f64,
+    fixed: f64,
+}
+
+impl Sum {
+    /// `charted`: the charges of this time are known, at least those at its end.
+    fn row(self, name: String, charted: bool) -> [Cell; 16] {
+        let per_100 = |(kwh, km): (f64, f64)| -> Cell {
+            let known = kwh > 0.0 && km >= 1.0;
+            known.then(|| round2(kwh / km * 100.0)).into()
+        };
+        let costs = [&self.swap_cost, &self.charge_cost, &self.service];
+        let unpriced: i64 = costs.iter().map(|paid| paid.unpriced).sum();
+        let priced: i64 = costs.iter().map(|paid| paid.priced).sum();
+        let total = costs.iter().map(|paid| paid.sum).sum::<f64>() + self.parking + self.fixed;
+        let cost = |paid: &Paid, none: bool| {
+            let none = none && paid.unpriced == 0;
+            known(round2(paid.sum), none || paid.priced > 0)
+        };
+        let still = self.km == 0.0;
+        [
+            name.into(),
+            known(self.trips as f64, still),
+            round2(self.km).into(),
+            known(self.minutes as f64, still || self.trips > 0),
+            per_100(self.driven),
+            per_100(self.used),
+            self.swaps.into(),
+            known(self.charges as f64, charted),
+            known(round2(self.charged), charted && self.charges == 0),
+            cost(&self.swap_cost, true),
+            cost(&self.charge_cost, charted),
+            round2(self.parking).into(),
+            cost(&self.service, true),
+            round2(self.fixed).into(),
+            known(round2(total), priced > 0),
+            unpriced.into(),
+        ]
+    }
 }
 
 /// As many cells in each row as there are columns.
@@ -554,6 +658,105 @@ impl Store {
             }
             _ => return Ok(None),
         }))
+    }
+
+    /// [`SUMS`] from one day to another, both included, by the same rules as the statistics page: a
+    /// row for each year (`digits` 4) or month (7), or a single one (0). `until` as above. Also the
+    /// day from which every charge is known, when there are records from before it.
+    pub fn sums(
+        &self,
+        profile: &str,
+        vehicle: &str,
+        (from, to): (Option<&str>, Option<&str>),
+        digits: usize,
+        now: i64,
+        until: Option<i64>,
+    ) -> Result<(Table, Option<String>)> {
+        let mut stats = self.vehicle_statistics(profile, vehicle, until.unwrap_or(now))?;
+        if let Some(until) = until {
+            stats.fixed_costs.end_at(until);
+        }
+        let today = local_day_key(now, SHANGHAI_OFFSET_MS);
+        let from = from.unwrap_or("2000-01-01");
+        let to = to.filter(|to| *to < today.as_str()).unwrap_or(&today);
+        let within = |day: &str| day >= from && day <= to;
+        let mut sums: BTreeMap<&str, Sum> = BTreeMap::new();
+        for day in stats.days.iter().filter(|day| within(&day.day)) {
+            let sum = sums.entry(&day.day[..digits]).or_default();
+            let first = sum.days.take().map_or(day.day.clone(), |(first, _)| first);
+            sum.days = Some((first, day.day.clone()));
+            sum.trips += day.drive_count;
+            sum.km += day.drive_distance_km;
+            sum.minutes += day.drive_minutes;
+            sum.driven.0 += day.drive_energy_kwh;
+            sum.driven.1 += day.drive_measured_km;
+            sum.used.0 += day.used_kwh;
+            sum.used.1 += day.used_km;
+            sum.swaps += day.swap_count;
+            sum.charges += day.charge_count;
+            sum.charged += day.charge_energy_kwh;
+        }
+        for bill in stats.bills.iter().filter(|bill| within(&bill.day)) {
+            let sum = sums.entry(&bill.day[..digits]).or_default();
+            match bill.kind.as_str() {
+                "swap" => sum.swap_cost.add(bill.cost),
+                _ => sum.charge_cost.add(bill.cost),
+            }
+        }
+        for visit in stats.maintenance.iter().filter(|visit| within(&visit.day)) {
+            let sum = sums.entry(&visit.day[..digits]).or_default();
+            sum.service.add(visit.cost);
+        }
+        // A parking place by the month belongs to no single day.
+        for month in stats.months.iter().filter(|month| month.parking_cost > 0.0) {
+            let Some((first, last)) = month_days(&month.month) else {
+                continue;
+            };
+            let days = stats.days.iter().filter(|day| within(&day.day));
+            let days = days.filter(|day| day.day.starts_with(&month.month));
+            let cost = match within(&first) && (to == today || within(&last)) {
+                true => month.parking_cost,
+                false => days.map(|day| day.parking_cost).sum(),
+            };
+            if cost > 0.0 {
+                sums.entry(&month.month[..digits]).or_default().parking += cost;
+            }
+        }
+        // Also the months without any trip.
+        let costs = &stats.fixed_costs.costs;
+        let begin = costs.iter().map(|cost| cost.from.as_str()).min();
+        let mut next = begin.map(|begin| begin.max(from)[..7].to_string());
+        let mut fixed = Vec::new();
+        while let Some(month) = next.filter(|month| month.as_str() <= &to[..7]) {
+            let Some((first, last)) = month_days(&month) else {
+                break;
+            };
+            let (first, last) = (first.as_str().max(from), last.as_str().min(to));
+            let cost: f64 = costs.iter().map(|cost| cost.between(first, last)).sum();
+            next = shift_month(&month, 1);
+            if cost > 0.0 {
+                fixed.push((month, cost));
+            }
+        }
+        for (month, cost) in &fixed {
+            sums.entry(&month[..digits]).or_default().fixed += cost;
+        }
+        let since = stats.charges_since.as_deref();
+        let early = sums.values().filter_map(|sum| sum.days.as_ref());
+        let early = early.map(|(first, _)| first).min();
+        let early = early.is_some_and(|first| !charted(since, first));
+        let rows = sums.into_iter().map(|(key, mut sum)| {
+            let days = sum.days.take();
+            let days = days.unwrap_or((from.to_string(), to.to_string()));
+            let whole = format!("{} – {}", days.0, days.1);
+            let name = if key.is_empty() { whole } else { key.into() };
+            sum.row(name, charted(since, &days.1))
+        });
+        let table = Table {
+            kind: &SUMS,
+            rows: rows.map(Vec::from).collect(),
+        };
+        Ok((table, stats.charges_since.filter(|_| early)))
     }
 
     fn trip_table(&self, profile: &str, vehicle: &str) -> Result<Table> {
@@ -903,8 +1106,8 @@ impl From<&Cell> for Value {
 
 /// `2026-12-31 18:40:05` in Shanghai.
 pub fn clock(at: i64) -> String {
-    let local = at + nio_core::SHANGHAI_OFFSET_MS;
-    let day = nio_core::local_day_key(at, nio_core::SHANGHAI_OFFSET_MS);
+    let local = at + SHANGHAI_OFFSET_MS;
+    let day = local_day_key(at, SHANGHAI_OFFSET_MS);
     let seconds = local.rem_euclid(nio_core::DAY_MS) / 1000;
     let (hour, minute) = (seconds / 3600, seconds / 60 % 60);
     format!("{day} {hour:02}:{minute:02}:{:02}", seconds % 60)

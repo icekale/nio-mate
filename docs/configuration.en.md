@@ -109,6 +109,7 @@ On macOS, configuration and data are stored in `~/Library/Application Support/lo
 | `settings.env` | Notifications, pushes, reading intervals and APIs entered by hand. `config.env` in the Mac app |
 | `profiles/<account folder>/account.env` | Switches of this account for check-in, collecting rewards and opening boxes |
 | `owner.json` | Your account, with only a hash of the password. Docker version only. Not included in backups |
+| `reader.json` | The key for "AI access", only as a hash. There once it is turned on. Not included in backups |
 | `session.enc`, `session.key` | The encrypted sign-in session and its key. Both are needed |
 | `profiles/<account folder>/` | Check-in records and card layout of the account, and a data folder for each car |
 | `data/` | The database `nio-mate.db`, and the records of manual configuration mode. `trip-answers.db` is the full content of every trip returned by NIO, about 15 MB for several thousand trips. If deleted, it is read again in the background, except for what NIO no longer provides |
@@ -147,6 +148,21 @@ Exported files don't contain sign-ins, tokens, configuration keys or car photos.
 "Export all data" on the same page puts every record of every car, former cars included, into one ZIP file that opens without NIO Mate. Trips, charges and swaps, costs, parking, camping, maintenance, orders, status readings and so on are CSV tables for Excel, Numbers or WPS. Tracks are GPX files, one for each month, which mapping apps can import. `Guide.txt` explains every column. With the interface in Chinese, the names of the tables and columns are Chinese too.
 
 The file contains exact places and times, so take care before you pass it on. It contains no sign-in, VIN or licence plate. It cannot be used for restoring, which takes one of the two backups above. Only administrators can export.
+
+### Letting an AI read your records
+
+AI apps that support MCP can read your records directly, so you can ask in plain words, such as "How much more energy did I use this winter than last?" or "Since which month have swaps become more expensive?" This is off by default. Create a key under **Settings → Sync & settings → AI access** and enter what the page shows in the AI app:
+
+- **Claude Code**: run one command in a terminal.
+- **Codex**: add it to `~/.codex/config.toml`.
+- **Cursor**: add it to `~/.cursor/mcp.json`.
+- **Other apps**: choose the type HTTP (Streamable HTTP), enter the address and add one header.
+
+It can only read. It cannot change records, ask NIO for anything or control the car. What the AI reads is sent to the company that runs it, including the time and distance of every trip and what you paid. Places, coordinates, geofences, journeys, notes and order numbers are left out unless you also turn on "Also allow places".
+
+The key is shown only once, and NIO Mate keeps only its hash. If you lose it, replace it, and the old one stops working at once. After you turn this off, the address no longer answers. Only the person who created the owner account can create a key.
+
+The computer with the AI app must be able to open that address. The Mac app only answers apps on that Mac. The Docker version can be used from any computer at home, or only on the machine itself while there is no owner account. Cloud connectors that require an OAuth sign-in, such as those of AI websites, are not supported yet.
 
 ### Manual configuration
 
