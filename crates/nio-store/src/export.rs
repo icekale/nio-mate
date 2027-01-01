@@ -161,7 +161,10 @@ static DAY_COLUMNS: [Column; 11] = [
     ("行驶耗电（kWh）", "有些以前的行程没有耗电"),
     ("全部耗电（kWh）", "含停车时用掉的"),
     ("换电次数", ""),
-    ("充电次数", "含按行程推算的，中间没开车的几次算一次"),
+    (
+        "充电次数",
+        "含按行程推算的，中间没开车的几次算一次；空的表示那时的充电没有记录",
+    ),
     ("充电度数（kWh）", ""),
     ("补能花费（元）", "不知道价钱的没有算进去"),
     ("停车费（元）", ""),
@@ -175,7 +178,10 @@ static MONTH_COLUMNS: [Column; 15] = [
     ("全部耗电（kWh）", "含停车时用掉的"),
     ("换电次数", ""),
     ("换电花费（元）", "不知道价钱的没有算进去"),
-    ("充电次数", "含按行程推算的，中间没开车的几次算一次"),
+    (
+        "充电次数",
+        "含按行程推算的，中间没开车的几次算一次；空的表示那时的充电没有记录",
+    ),
     ("充电度数（kWh）", ""),
     ("充电花费（元）", "不知道价钱的没有算进去"),
     ("停车费（元）", ""),
@@ -328,6 +334,11 @@ macro_rules! driven {
     }};
 }
 
+/// Whether every charge of this day or month is known, recorded or worked out from trips.
+fn charted(since: Option<&str>, key: &str) -> bool {
+    since.is_some_and(|since| key >= &since[..key.len()])
+}
+
 /// The days or months, by the first `digits` of the date, with a refill whose price is known.
 fn priced<'a>(bills: &'a [EnergyBill], kind: &str, digits: usize) -> BTreeSet<&'a str> {
     let bills = bills.iter().filter(|bill| bill.cost.is_some());
@@ -400,10 +411,14 @@ impl Store {
             DAYS => {
                 let stats = self.vehicle_statistics(profile, vehicle, now)?;
                 let paid = priced(&stats.bills, "", 10);
+                let since = stats.charges_since.as_deref();
                 let rows = stats.days.into_iter().map(|day| {
                     let [trips, km, minutes, kwh, used] = driven!(day);
-                    let refills = day.swap_count + day.charge_count;
-                    let paid = refills == 0 || paid.contains(day.day.as_str());
+                    let charted = charted(since, &day.day);
+                    let paid = match day.swap_count + day.charge_count {
+                        0 => charted,
+                        _ => paid.contains(day.day.as_str()),
+                    };
                     [
                         day.day.into(),
                         trips,
@@ -412,8 +427,8 @@ impl Store {
                         kwh,
                         used,
                         day.swap_count.into(),
-                        day.charge_count.into(),
-                        known(day.charge_energy_kwh, day.charge_count == 0),
+                        known(day.charge_count as f64, charted),
+                        known(day.charge_energy_kwh, charted && day.charge_count == 0),
                         known(day.energy_cost, paid),
                         day.parking_cost.into(),
                     ]
@@ -641,12 +656,11 @@ impl Store {
             let counted = report.and_then(|report| report.counted).unwrap_or_default();
             let km = report.map(|report| report.days.values().map(|day| day.km).sum::<f64>());
             let [trips, driven, minutes, kwh, used] = driven!(month);
-            let paid = |refills: i64, priced: &BTreeSet<&str>| {
-                refills == 0 || priced.contains(month.month.as_str())
-            };
+            let charted = charted(stats.charges_since.as_deref(), &month.month);
+            let uncharged = charted && month.charge_count == 0;
             let paid = (
-                paid(month.swap_count, &swaps),
-                paid(month.charge_count, &charges),
+                month.swap_count == 0 || swaps.contains(month.month.as_str()),
+                uncharged || charges.contains(month.month.as_str()),
             );
             [
                 month.month.into(),
@@ -657,8 +671,8 @@ impl Store {
                 used,
                 month.swap_count.into(),
                 known(month.swap_cost, paid.0),
-                month.charge_count.into(),
-                known(month.charge_energy_kwh, month.charge_count == 0),
+                known(month.charge_count as f64, charted),
+                known(month.charge_energy_kwh, uncharged),
                 known(month.charge_cost, paid.1),
                 month.parking_cost.into(),
                 km.into(),

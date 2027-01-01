@@ -3101,7 +3101,7 @@ window.nioServerWords = {
   "到哪天": "To",
   "原价（元）": "Full price (CNY)",
   "含停车时用掉的": "Including what was used while parked",
-  "含按行程推算的，中间没开车的几次算一次": "Including those estimated from trips. Several without a drive in between count as one",
+  "含按行程推算的，中间没开车的几次算一次；空的表示那时的充电没有记录": "Including those estimated from trips. Several without a drive in between count as one. Empty when charges of that time are not known",
   "周期": "Period",
   "和左边相同的说明那个月只有月报": "The same as the distance before it when only the report is left of that month",
   "围栏名称；没有围栏时是地址": "Name of the geofence, or the address where there is none",

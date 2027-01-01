@@ -34,6 +34,10 @@ fn what_is_not_known_is_empty_and_not_0() {
     session("free", "swap", AT + DAY, None, Some(0.0));
     session("half", "charge", AT + 2 * DAY, Some(20.0), Some(9.0));
     session("known", "charge", AT + 2 * DAY + 1, None, None);
+    // Watched from the day before.
+    let sql = "INSERT INTO positions (profile, vehicle_id, sampled_at, lat, lng)
+        VALUES ('p', 'v', ?1, 31.0, 121.5)";
+    store.connection().execute(sql, [AT - DAY]).unwrap();
     // Of the oldest months NIO only has the distance of each day.
     let used = DayUse { km: 50.0, kwh: 0.0 };
     let days = [("2026-02-10".to_string(), used)].into();
@@ -50,23 +54,23 @@ fn what_is_not_known_is_empty_and_not_0() {
     let (empty, number) = (Cell::Empty, Cell::Number);
     assert_eq!(column(&days, "日期").len(), 4);
     let of_days = |name| column(&days, name);
-    assert_eq!(
-        of_days("补能花费（元）"),
-        [number(0.0), empty.clone(), number(0.0), number(9.0)]
-    );
-    assert_eq!(
-        of_days("充电度数（kWh）"),
-        [0.0, 20.0, 0.0, 20.0].map(number)
-    );
+    // The first day is from before the car was watched: nobody knows whether it was charged then.
+    let (none, some) = (|| number(0.0), |value| number(value));
+    let first = |rest: [Cell; 3]| [vec![empty.clone()], rest.to_vec()].concat();
+    let paid = [empty.clone(), none(), some(9.0)];
+    assert_eq!(of_days("补能花费（元）"), first(paid));
+    let charged = [some(20.0), none(), some(20.0)];
+    assert_eq!(of_days("充电度数（kWh）"), first(charged));
+    assert_eq!(of_days("充电次数"), first([1.0, 0.0, 2.0].map(number)));
+    assert_eq!(of_days("换电次数"), [0.0, 0.0, 1.0, 0.0].map(number));
     assert_eq!(of_days("里程（km）"), [50.0, 0.0, 0.0, 0.0].map(number));
-    let parked = || [empty.clone(), number(0.0), number(0.0), number(0.0)];
     for name in ["行程次数", "行驶时长（分钟）", "行驶耗电（kWh）"] {
-        assert_eq!(of_days(name), parked(), "{name}");
+        assert_eq!(of_days(name), first([none(), none(), none()]), "{name}");
     }
     assert_eq!(of_days("全部耗电（kWh）"), vec![empty.clone(); 4]);
     let of_months = |name| column(&months, name);
     assert_eq!(of_months("行程次数"), [empty.clone(), number(0.0)]);
-    assert_eq!(of_months("充电花费（元）"), [0.0, 9.0].map(number));
+    assert_eq!(of_months("充电花费（元）"), [empty.clone(), some(9.0)]);
     assert_eq!(of_months("换电花费（元）"), [0.0, 0.0].map(number));
     std::fs::remove_dir_all(dir).unwrap();
 }
