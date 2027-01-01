@@ -1954,7 +1954,7 @@
       },
       "WelfareAutoState": {
         "type": "object",
-        "required": ["lastCompensateDay", "lastAction", "lastActionAt", "claimedRecordIds", "failedClaims", "openedBoxes", "pendingPrizes", "pendingBoxes", "problems", "failedOpens", "browsedTasks", "receivedGroupBoxes", "checkedInActivities"],
+        "required": ["lastCompensateDay", "lastAction", "lastActionAt", "claimedRecordIds", "failedClaims", "openedBoxes", "pendingPrizes", "pendingBoxes", "problems", "failedOpens", "browsedTasks", "taskTries", "receivedGroupBoxes", "checkedInActivities"],
         "properties": {
           "lastCompensateDay": { "type": ["string", "null"] },
           "lastAction": { "type": ["string", "null"] },
@@ -1966,7 +1966,8 @@
           "pendingBoxes": { "type": "object", "description": "领到了还没打开的盲盒，按抽奖计划", "additionalProperties": { "type": "object", "required": ["title", "at"], "properties": { "title": { "type": "string" }, "at": { "type": "integer" } } } },
           "problems": { "type": "object", "description": "没有成功的事和原因，隔几小时再试", "additionalProperties": { "type": "string" } },
           "failedOpens": { "type": "object", "additionalProperties": { "type": "number" } },
-          "browsedTasks": { "type": "object", "additionalProperties": { "type": "integer" } },
+          "browsedTasks": { "type": "object", "description": "上报了几次蔚来没有算上，按任务", "additionalProperties": { "type": "integer" } },
+          "taskTries": { "type": "object", "description": "蔚来算到第几次（counted），和那天（day）又试了几次（tries），按任务", "additionalProperties": { "type": "object", "required": ["counted", "day", "tries"], "properties": { "counted": { "type": "integer" }, "day": { "type": "string" }, "tries": { "type": "integer" } } } },
           "receivedGroupBoxes": { "type": "array", "items": { "type": "string" } },
           "checkedInActivities": { "type": "object", "additionalProperties": { "type": "string" } }
         }
