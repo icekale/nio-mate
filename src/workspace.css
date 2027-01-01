@@ -48,10 +48,10 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .workspace select { appearance: none; padding-right: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5' fill='none' stroke='%237b8394' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; background-size: 14px; }
 .workspace :is(input, select, textarea)::placeholder { color: color-mix(in srgb, var(--muted) 75%, transparent); }
 /* 展开箭头全站一种，代替浏览器自带的三角 */
-.workspace :is(.vehicle-poll-details, .api-form details, .stat-table, .fuel-edit, .runtime-log-embedded details, .auto-backup-restore) > summary { width: fit-content; list-style: none; cursor: pointer; }
+.workspace :is(.vehicle-poll-details, .api-form details, .stat-table, .fuel-edit, .runtime-log-embedded details, .auto-backup-restore, .stock-login) > summary { width: fit-content; list-style: none; cursor: pointer; }
 .workspace summary::-webkit-details-marker { display: none; }
-.workspace :is(.vehicle-poll-details, .api-form details, .stat-table, .fuel-edit, .runtime-log-embedded details, .auto-backup-restore) > summary::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; display: inline-block; margin: 0 9px 2px 2px; opacity: .7; transform: rotate(-45deg); }
-.workspace :is(.vehicle-poll-details, .api-form details, .stat-table, .fuel-edit, .runtime-log-embedded details, .auto-backup-restore)[open] > summary::before { margin-bottom: 4px; transform: rotate(45deg); }
+.workspace :is(.vehicle-poll-details, .api-form details, .stat-table, .fuel-edit, .runtime-log-embedded details, .auto-backup-restore, .stock-login) > summary::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; display: inline-block; margin: 0 9px 2px 2px; opacity: .7; transform: rotate(-45deg); }
+.workspace :is(.vehicle-poll-details, .api-form details, .stat-table, .fuel-edit, .runtime-log-embedded details, .auto-backup-restore, .stock-login)[open] > summary::before { margin-bottom: 4px; transform: rotate(45deg); }
 /* 上一月、下一月 */
 .workspace .step-btn { display: grid; flex: none; place-items: center; width: var(--control-height); height: var(--control-height); padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-2); cursor: pointer; }
 .workspace .step-btn::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; width: 7px; height: 7px; margin-left: -3px; transform: rotate(-45deg); }
@@ -114,15 +114,19 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .workspace .vehicle-poll-details label + label { border-top: 1px solid var(--stroke); }
 .workspace .sync-hub-panel .vehicle-poll-details input { width: 94px; max-width: 94px; text-align: right; font-variant-numeric: tabular-nums; }
 .workspace .api-form .api-hint { font-size: 12px; line-height: 1.55; margin: 0 0 8px; }
-.workspace .checkin-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-bottom: 16px; margin-bottom: 20px; border-bottom: 1px solid var(--stroke); }
+.workspace .checkin-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; padding-bottom: 16px; margin-bottom: 20px; border-bottom: 1px solid var(--stroke); }
 .workspace .checkin-summary span { color: var(--muted); font-size: 13px; }
+.workspace .checkin-summary > div { flex: 1 1 auto; }
+.workspace .checkin-failed small { display: block; margin-top: 2px; }
+.workspace .checkin-failed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 20px; padding: 10px 14px; font-size: 13px; }
 .workspace .checkin-summary strong { color: var(--text); font-size: 22px; font-weight: 600; }
 .workspace.page-checkin .sync-hub-panel { max-width: 660px; }
 .embedded .workspace .sync-hub-panel:not(:has(.sync-hub-bar)) { margin-inline: 0; }
 @media (min-width: 1000px) {
   .embedded .page-checkin .sync-hub-panel { max-width: none; }
-  .embedded .page-checkin .sync-hub-panel-body:has(.checkin-calendar) { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 0 40px; align-items: start; }
-  .embedded .page-checkin .sync-hub-panel-body > :not(.checkin-calendar, form) { grid-column: 1 / -1; }
+  .embedded .page-checkin .checkin-columns { grid-template-columns: minmax(0, 420px) minmax(0, 1fr); column-gap: 48px; align-items: start; }
+  .embedded .page-checkin .checkin-columns > :not(div) { grid-column: 1 / -1; }
+  .embedded .page-checkin .checkin-columns > div + div { padding-top: 0; border-top: 0; }
 }
 .workspace .api-form label.row.checkin-switch { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; color: var(--text); font-size: 14px; line-height: 1.45; }
 .workspace .api-form label.row.checkin-switch > input[type=checkbox] { grid-area: 1 / 2; }
@@ -132,7 +136,17 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .workspace .checkin-switch input:checked { background: var(--selection, var(--blue)); }
 .workspace .checkin-switch input:checked::before { transform: translateX(14px); }
 .workspace .checkin-switch input:disabled { opacity: .65; }
-.workspace .checkin-switch small { display: block; }
+.workspace .checkin-switch small { display: block; color: var(--muted); font-weight: 400; }
+/* 开关按用途分组，每组一条细线隔开。网页宽屏时左边是日历和签到，右边是其余两组 */
+.workspace .checkin-columns > div + div { padding-top: 16px; border-top: 1px solid var(--stroke); }
+.workspace .checkin-group { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.workspace .checkin-group + .checkin-group { margin-top: 10px; padding-top: 16px; border-top: 1px solid var(--stroke); }
+.workspace .checkin-group > legend { float: left; width: 100%; margin-bottom: 2px; padding: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.workspace .checkin-group :is(.save-hint, .nas-error) { margin: -4px 0 0; }
+.workspace .checkin-group .api-hint { margin: 2px 0 0; }
+.workspace .checkin-columns > .api-hint { margin: 6px 0 0; padding-top: 14px; border-top: 1px solid var(--stroke); }
+.workspace .checkin-more:not(.row) { display: grid; gap: 10px; padding: 12px 14px; border-radius: var(--radius-block); background: var(--surface); }
+.workspace .checkin-need { margin: 0; color: var(--amber-text); font-size: 13px; }
 .workspace .paused-cars { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--stroke); border-radius: var(--radius-block); }
 .workspace .paused-cars legend { padding: 0 6px; font-weight: 600; }
 .workspace .api-form .quiet-hours label { display: flex; flex-direction: row; align-items: center; gap: 8px; width: auto; }
@@ -142,7 +156,7 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .workspace .api-form input[type=checkbox] { margin: 0; }
 .workspace .sync-hub-panel :is(input,textarea,select) { max-width: 100%; min-width: 0; }
 .workspace .sync-hub-panel :is(p,code) { overflow-wrap: anywhere; }
-.workspace :is(label.change-poll-select,.stock-watch-poll-row,.quick-auth-actions) { flex-wrap: wrap; }
+.workspace :is(label.change-poll-select,.quick-auth-actions) { flex-wrap: wrap; }
 .workspace .api-form label.change-poll-select { display: flex; align-items: center; gap: 10px; color: var(--text); }
 .workspace .api-form label.change-poll-select select { flex: none; width: auto; min-width: 96px; }
 .problem, .empty-state { line-height: 1.6; padding: 16px; background: var(--card); border-radius: var(--radius-block); }
@@ -179,9 +193,9 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 
 /* Check-in history calendar */
 .workspace .checkin-calendar { margin: 0 0 22px; padding: 16px; border: 1px solid var(--stroke); border-radius: var(--radius-card); background: var(--card); }
-.workspace .checkin-calendar > * { max-width: 420px; }
+.workspace .checkin-calendar > * { max-width: 420px; margin-inline: auto; }
 .workspace .checkin-calendar-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; text-align: center; }
-.workspace .checkin-calendar-head h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.workspace .checkin-calendar-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .workspace .checkin-calendar-head .muted { margin: 2px 0 0; font-size: 12px; }
 .workspace :is(.checkin-weekdays, .checkin-grid) { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; }
 .workspace .checkin-weekdays { margin-bottom: 4px; color: var(--muted); font-size: 11px; }
@@ -249,30 +263,6 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .workspace .runtime-log-item-expanded .runtime-log-chevron::before { transform: rotate(45deg); }
 .workspace input[type=checkbox]:not([role=switch]) { flex: none; width: 15px; height: 15px; margin: 2px 0 0; }
 
-/* Unified task panel */
-.workspace .task-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-.workspace .task-summary { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 12px; }
-.workspace .task-summary strong { color: var(--text); font-size: 15px; font-weight: 600; margin-right: 3px; }
-.workspace .task-actions { display: flex; gap: 8px; }
-.workspace .task-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 12px; }
-.workspace .task-card { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--stroke); border-radius: var(--radius-card); background: var(--card); }
-.workspace .task-card.running { border-color: var(--blue); }
-.workspace .task-card header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-.workspace .task-card h3 { margin: 0; font-size: 14px; font-weight: 600; }
-.workspace .task-card header .muted { margin-top: 2px; font-size: 12px; }
-.workspace .task-state { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 11px; white-space: nowrap; }
-.workspace .task-state.running { background: var(--blue-soft); color: var(--blue-strong); }
-.workspace .task-meta { display: grid; gap: 6px; margin: 0; }
-.workspace .task-meta div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; font-size: 12px; }
-.workspace .task-meta dt { color: var(--muted); }
-.workspace .task-meta dd { margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
-.workspace .task-last { margin-top: auto; padding-top: 9px; border-top: 1px solid var(--stroke); font-size: 12px; }
-.workspace .task-last span { color: var(--muted); }
-.workspace .task-last p { margin: 3px 0 0; color: var(--text-2); overflow-wrap: anywhere; line-height: 1.45; }
-.workspace .task-last.success p { color: var(--green-text); }
-.workspace .task-last.error p { color: var(--red-text); }
-.workspace .task-foot { margin-top: 12px; font-size: 12px; }
-
 /* Backup & restore */
 .workspace .auto-backup { display: grid; gap: 14px; }
 .workspace .auto-backup > * { margin: 0; }
@@ -302,39 +292,74 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .workspace .storage-backup-actions { display: flex; gap: 8px; }
 .workspace .storage-backup-msg { width: 100%; margin: 0; }
 @media (max-width: 780px) {
-  .workspace .task-summary { gap: 4px 12px; }
-  .workspace .task-card { padding: 14px; }
   .workspace .storage-backup-actions { width: 100%; }
   .workspace .storage-backup-actions .btn { flex: 1; }
 }
 
-/* Welfare center summary inside task panel */
-.workspace .task-refresh-msg { margin: 0 0 10px; font-size: 12px; }
-.workspace .task-welfare { margin-top: 18px; padding: 16px; border: 1px solid var(--stroke); border-radius: var(--radius-card); background: var(--card); }
-.workspace .task-welfare-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-.workspace .task-welfare-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
-.workspace .task-welfare-head .muted { margin-top: 2px; font-size: 12px; }
-.workspace .task-welfare-badge { flex: none; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 11px; white-space: nowrap; }
-.workspace .task-welfare-badge.done { background: var(--blue-soft); color: var(--blue-strong); }
-.workspace .task-welfare-error { margin: 0 0 12px; }
-.workspace .task-welfare-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 0 0 14px; }
-.workspace .task-welfare-stats div { padding: 9px 11px; border-radius: var(--radius-block); background: var(--surface-2); }
-.workspace .task-welfare-stats dt { color: var(--muted); font-size: 11px; }
-.workspace .task-welfare-stats dd { margin: 3px 0 0; color: var(--text); font-size: 14px; font-weight: 600; }
-.workspace .task-welfare .api-form + * { margin-top: 14px; }
-.workspace .task-welfare .checkin-calendar { margin-bottom: 14px; padding: 0; border: 0; border-radius: 0; background: transparent; }
-.workspace .task-welfare-block + .task-welfare-block { margin-top: 14px; }
-.workspace .task-welfare-block h4 { margin: 0 0 7px; color: var(--muted); font-size: 12px; font-weight: 600; }
-.workspace .task-welfare-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.workspace .task-welfare-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--stroke); border-radius: var(--radius-control); font-size: 12px; }
-.workspace .task-welfare-list li.claimable { border-color: var(--blue); background: var(--blue-soft); }
-.workspace .task-welfare-list li span { overflow-wrap: anywhere; }
-.workspace .task-welfare-list li small { flex: none; max-width: 45%; text-align: right; overflow-wrap: anywhere; }
-.workspace .task-welfare-action { margin: 12px 0 0; font-size: 12px; }
+/* 福利：福利中心、每日乐到和同步状态 */
+.workspace .reward-card { padding: 20px; border: 1px solid var(--stroke); border-radius: var(--radius-card); background: var(--card); }
+.workspace .reward-card + .reward-card { margin-top: 14px; }
+.workspace .reward-card :is(h2, h3, p, dl, dd) { margin: 0; }
+.workspace .reward-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }
+.workspace .reward-head > div:first-child { flex: 1 1 0; min-width: 0; }
+.workspace .reward-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 15px; }
+.workspace .reward-head > [role=status] { flex-basis: 100%; }
+.workspace .reward-head .muted { margin-top: 2px; font-size: 12px; }
+.workspace .reward-badge { flex: none; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 12px; white-space: nowrap; }
+.workspace .reward-badge.done { background: var(--blue-soft); color: var(--blue-strong); }
+.workspace .reward-actions { display: flex; align-items: center; gap: 4px; margin: -4px 0 -4px auto; }
+.workspace .reward-card > .problem { margin-bottom: 16px; padding: 10px 12px; font-size: 13px; }
+.workspace .reward-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px 20px; }
+.workspace .reward-stats dt { color: var(--muted); font-size: 12px; }
+.workspace .reward-stats dd { font-size: 18px; font-weight: 600; line-height: 1.5; }
+.workspace .reward-stats dd.muted { font-size: 12px; font-weight: 400; }
+.workspace .reward-block { margin-top: 20px; }
+.workspace .reward-block h3 { display: flex; align-items: baseline; gap: 7px; margin-bottom: 4px; font-size: 13px; }
+.workspace .reward-block h3 span { color: var(--muted); font-weight: 400; }
+.workspace .reward-block > .muted { font-size: 13px; }
+.workspace .reward-block .detail-link { margin: 4px 0 -8px; padding-left: 0; }
+.workspace .reward-block.ready { padding: 14px 16px 4px; border-radius: var(--radius-block); background: var(--blue-soft); }
+.workspace .reward-block.ready :is(h3, h3 span) { color: var(--blue-strong); }
+.workspace .reward-list, .workspace .sync-rows, .workspace .stock-items { margin: 0; padding: 0; list-style: none; }
+.workspace .reward-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; font-size: 13px; }
+.workspace :is(.reward-list, .sync-rows, .stock-items) li + li { border-top: 1px solid var(--stroke); }
+.workspace .reward-list span { overflow-wrap: anywhere; }
+.workspace .reward-list small { display: block; margin-top: 2px; color: var(--muted); }
+.workspace .reward-list b { flex: none; max-width: 45%; font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+.workspace .reward-card .reward-foot { margin-top: 16px; font-size: 12px; line-height: 1.6; }
+.workspace .sync-rows li { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 4px 16px; align-items: baseline; padding: 9px 0; font-size: 13px; }
+.workspace .sync-rows h3 { font-size: 13px; font-weight: 500; }
+.workspace .sync-rows p { overflow-wrap: anywhere; }
+.workspace .sync-rows p.error { color: var(--red-text); }
+.workspace .sync-rows small { display: block; color: var(--muted); }
+.workspace .sync-rows .muted { font-size: 12px; }
+
+/* 福利：库存提醒 */
+.workspace .stock-items { margin-bottom: 16px; }
+.workspace .stock-items li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px 0; }
+.workspace .stock-items li:first-child { padding-top: 0; }
+.workspace .stock-items li > div { flex: 1 1 200px; min-width: 0; }
+.workspace .stock-items :is(h2, p) { margin: 0; }
+.workspace .stock-items h2 { font-size: 15px; }
+.workspace .stock-items p { margin-top: 2px; font-size: 12px; }
+/* 没有边框的按钮，文字和卡片右边对齐 */
+.workspace :is(.stock-items .btn.ghost, .reward-actions .btn.ghost:last-child) { margin-right: -14px; }
+.workspace .stock-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 16px; border-top: 1px solid var(--stroke); }
+.workspace .stock-actions label { display: flex; align-items: center; gap: 10px; margin-right: 4px; font-size: 13px; }
+.workspace .stock-panel .problem { margin: 12px 0 0; padding: 10px 12px; font-size: 13px; }
+.workspace .stock-note { margin: 10px 0 0; font-size: 12px; }
+.workspace .stock-login { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--stroke); }
+.workspace .stock-login > summary { display: flex; align-items: center; min-height: var(--control-height); margin-bottom: -10px; font-size: 13px; font-weight: 500; }
+.workspace .stock-login[open] > summary { margin-bottom: 0; }
+.workspace .stock-login > summary small { margin-left: 10px; color: var(--muted); font-weight: 400; }
+.workspace .stock-login .stock-note { margin: 0 0 14px; }
+.workspace .stock-login .stock-watch-auth-field { margin: 0 0 12px; }
 @media (max-width: 780px) {
-  .workspace .task-welfare { padding: 14px; }
-  .workspace .task-welfare-list li { align-items: flex-start; flex-direction: column; gap: 3px; }
-  .workspace .task-welfare-list li small { max-width: none; text-align: left; }
+  .workspace .reward-card { padding: 16px; }
+  .workspace .stock-items .btn.ghost { flex-basis: 100%; min-height: 32px; margin: -4px 0 -8px; padding: 0; justify-content: flex-start; }
+  .workspace .reward-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workspace .sync-rows li { grid-template-columns: minmax(0, 1fr) auto; }
+  .workspace .sync-rows li > p { grid-area: 2 / 1 / auto / -1; }
 }
 
 /* 记录类型和日期的小按钮，统计、福利等页面也用 */

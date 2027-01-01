@@ -1140,33 +1140,6 @@ a {
   flex: 1;
 }
 
-.stock-watch-item {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-bottom: 10px;
-  margin-bottom: 10px;
-  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
-}
-
-.stock-watch-item:last-of-type {
-  border-bottom: none;
-  margin-bottom: 0;
-  padding-bottom: 0;
-}
-
-.stock-watch-item-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.stock-watch-item-name {
-  font-size: 13px;
-  font-weight: 600;
-}
-
 .stock-watch-auth-field {
   display: flex;
   flex-direction: column;
@@ -1179,48 +1152,6 @@ a {
 .stock-watch-auth-field input {
   width: 100%;
   box-sizing: border-box;
-}
-
-.stock-watch-poll-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 2px 0 6px;
-}
-
-.stock-watch-poll-label {
-  font-size: 12px;
-  color: var(--muted, rgba(255, 255, 255, 0.65));
-}
-
-.stock-watch-poll-select {
-  min-width: 108px;
-}
-
-.stock-watch-advanced {
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.stock-watch-advanced summary {
-  cursor: pointer;
-  user-select: none;
-}
-
-.stock-watch-advanced-list {
-  margin: 6px 0 0;
-  padding-left: 18px;
-}
-
-.stock-watch-advanced-list li + li {
-  margin-top: 4px;
-}
-
-.stock-watch-hint {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.45;
 }
 
 .stock-watch-error {

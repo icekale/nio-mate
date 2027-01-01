@@ -59,7 +59,8 @@ interface SyncControlBarProps {
   changeMeta: FetchMeta | null;
   checkinMeta?: FetchMeta | null;
   stockWatch?: StockWatchState | null;
-  onStockWatchPollSecChange?: (pollSec: number) => void | Promise<void>;
+  onStockWatchPollSecChange?: (pollSec: number) => boolean | Promise<boolean>;
+  onCheckStock?: () => Promise<boolean>;
   onSaveStockWatchAuth?: (auth: { cookie?: string; token?: string }) => boolean | Promise<boolean>;
   trayInitialDisplay: string;
   onTraySaved?: () => void;
@@ -79,6 +80,7 @@ export function SyncControlBar({
   checkinMeta,
   stockWatch,
   onStockWatchPollSecChange,
+  onCheckStock,
   onSaveStockWatchAuth,
   trayInitialDisplay,
   onTraySaved,
@@ -240,6 +242,7 @@ export function SyncControlBar({
           stockWatch={stockWatch}
           onPollSecChange={onStockWatchPollSecChange}
           onSaveAuth={onSaveStockWatchAuth}
+          onCheck={onCheckStock}
         />
       )}
       {activePanel === "quick" && <QuickAuthPanel onDone={onQuickAuthDone} />}

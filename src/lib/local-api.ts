@@ -63,12 +63,19 @@ export async function fetchAccess(): Promise<Access | undefined> {
   }
 }
 
+/** 蔚来账号的登录都失效了：shown 正在看的就是它，页面上方已经写着；other 正在看别的品牌的车 */
+export type NioExpired = "" | "shown" | "other";
+
 /** 登录着的、有签到或福利任务的账号，当前显示的排在最前；签到只有蔚来有。连接的服务器版本较旧时没有。
  *  读不到时报错：当作没有的话，看的和改的就换成默认的账号了。 */
-export async function fetchRewardAccounts(page: "checkin" | "tasks"): Promise<AccountInfo[]> {
+export async function fetchRewardAccounts(page: "checkin" | "tasks"): Promise<{ accounts: AccountInfo[]; expired: NioExpired }> {
   const res = await localFetch("/api/session");
   if (!res.ok) throw new Error(t`无法读取账号 (${res.status})`);
-  const { accounts = [], session } = await res.json() as { accounts?: AccountInfo[]; session?: { nioAccount?: string | null } };
-  return taskAccounts(accounts).filter(account => page === "tasks" || account.brand === "nio")
+  const { accounts = [], session } = await res.json() as { accounts?: AccountInfo[]; session?: { nioAccount?: string | null; result?: string } };
+  const nio = accounts.filter(account => account.brand === "nio" && account.shared !== false && !account.unbound);
+  const ended = nio.length > 0 && nio.every(({ result }) => result === "reauth");
+  const expired = !ended ? "" : session?.result === "reauth" ? "shown" : "other";
+  const working = taskAccounts(accounts).filter(account => page === "tasks" || account.brand === "nio")
     .sort((a, b) => Number(b.key === session?.nioAccount) - Number(a.key === session?.nioAccount));
+  return { accounts: working, expired };
 }
