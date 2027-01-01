@@ -1,5 +1,8 @@
 use crate::access::COMPANION_ROUTE;
-use crate::server::{WorkspaceHandler, WorkspaceRequest, WorkspaceResponse, WorkspaceScope};
+use crate::export::{self, Tongue};
+use crate::server::{
+    WorkspaceHandler, WorkspaceRequest, WorkspaceResponse, WorkspaceScope, EXPORT_ROUTE,
+};
 use nio_store::companions::Companion;
 use nio_store::earlier_accounts::EarlierAccount;
 use nio_store::{
@@ -7,10 +10,13 @@ use nio_store::{
     GlobalSettingsPatch, Store,
 };
 use serde_json::{json, Value};
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
+
+type Answer = Pin<Box<dyn Future<Output = WorkspaceResponse> + Send>>;
 
 /// The pages ask for the session every few seconds; years of records are not searched each time.
 const COMPANIONS_KEPT_MS: i64 = 60_000;
@@ -393,6 +399,58 @@ impl StoreWorkspace {
         store.import_vehicle(profile, account, vehicle, database, left_at)?;
         *self.companions.lock().unwrap() = None;
         Ok(())
+    }
+
+    /// Reading every trip takes seconds, so it happens on a connection of its own.
+    fn export(&self, request: WorkspaceRequest) -> Answer {
+        if request.method != "GET" {
+            let refused = json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+            return Box::pin(async move { refused });
+        }
+        let (profile, vehicle) = self.owner(&request);
+        let (profile, vehicle) = (profile.to_string(), vehicle.to_string());
+        let store = self.store.lock().unwrap().another();
+        let work = move || -> nio_store::Result<Vec<u8>> {
+            let (store, now) = (store?, now_ms());
+            let pairs = query_pairs(&request.query);
+            let tongue = Tongue {
+                english: query_get(&pairs, "lang") == Some("en"),
+            };
+            let scope = request.scope.unwrap_or_default();
+            let folders = RefCell::new(Vec::new());
+            let read = |owner: &str, id: &str, until: Option<i64>| {
+                let folder = export::folder(&store, (owner, id), now, until, tongue)?;
+                folders.borrow_mut().push(folder);
+                Ok(Value::Null)
+            };
+            let cars = every_car(&store, &profile, &vehicle, &scope, "files", read)?;
+            let name = |car: &Value| match car["name"].as_str() {
+                Some(name) => name.to_string(),
+                None => tongue.say("老伙伴"),
+            };
+            let named = cars.iter().map(name).zip(folders.into_inner());
+            Ok(export::file(named.collect(), now, tongue))
+        };
+        Box::pin(async move {
+            let failed = || {
+                json_response(
+                    500,
+                    json!({"ok": false, "error": "读取数据库失败，没有导出"}),
+                )
+            };
+            match tokio::task::spawn_blocking(work).await {
+                Ok(Ok(body)) => WorkspaceResponse {
+                    status: 200,
+                    content_type: "application/zip".into(),
+                    body,
+                },
+                Ok(Err(err)) => {
+                    eprintln!("[nio-api] 导出失败: {err}");
+                    failed()
+                }
+                Err(_) => failed(),
+            }
+        })
     }
 
     fn serve_sync(&self, request: WorkspaceRequest) -> WorkspaceResponse {
@@ -1234,6 +1292,9 @@ impl WorkspaceHandler for StoreWorkspace {
         &self,
         request: WorkspaceRequest,
     ) -> Pin<Box<dyn Future<Output = WorkspaceResponse> + Send>> {
+        if request.path == EXPORT_ROUTE {
+            return self.export(request);
+        }
         let response = self.serve_sync(request);
         Box::pin(async move { response })
     }

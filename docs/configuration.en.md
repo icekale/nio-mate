@@ -142,6 +142,12 @@ To export a car you have sold, open it among the former cars under "My accounts"
 
 Exported files don't contain sign-ins, tokens, configuration keys or car photos. To move the whole installation, use the automatic backup above, or stop the service and copy the entire data folder and key folder. For Unraid, see [`deploy/unraid`](../deploy/unraid/README.en.md).
 
+### Exporting all data
+
+"Export all data" on the same page puts every record of every car, former cars included, into one ZIP file that opens without NIO Mate. Trips, charges and swaps, costs, parking, camping, maintenance, orders, status readings and so on are CSV tables for Excel, Numbers or WPS. Tracks are GPX files, one for each month, which mapping apps can import. `Guide.txt` explains every column. With the interface in Chinese, the names of the tables and columns are Chinese too.
+
+The file contains exact places and times, so take care before you pass it on. It contains no sign-in, VIN or licence plate. It cannot be used for restoring, which takes one of the two backups above. Only administrators can export.
+
 ### Manual configuration
 
 Vehicle data can only be read after signing in to a NIO account. Without signing in, swap orders and check-in can use APIs and tokens entered by hand in the configuration file. An existing manual configuration can be maintained under **Settings → Sync & settings → Import & access** or in the matching API panel. Tokens entered by hand are stored in the local configuration file and have to be updated by hand when they expire.
