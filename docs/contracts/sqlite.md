@@ -223,6 +223,7 @@ SQLite 行作用域由两个规范键决定（scripts/scope.ts）：
 
 - `recordVehicleLog(pos)` 将 `profile` 缺省为 `"local"`，按 `(profile, vehicle_id, sampled_at)` `INSERT OR REPLACE` 写入本行，然后立即执行 `rebuildDerived(profile, vehicle_id)`：从该作用域全部 `positions`（按 `sampled_at ASC`）重建 `drives`、`vehicle_states`、`software_updates`（先 `DELETE` 该作用域的三张派生表再 `INSERT OR REPLACE`）。因此每次新采样都会全量重建该作用域的派生表，派生表不是增量更新。
 - `stateOfPosition` 映射（优先级从高到低）：`vehicle_state = 4` → `swap`；否则 `charge_state = 1`，或 `vehicle_state = 3` 且（`charging_power_w > 0` 或没有 `charge_state`）→ `charging`；否则 `vehicle_state = 1` → `driving`；其余 → `parked`。
+- `vehicle_state` 存的是 4 时才是换电：安装新软件和刚装完的几分钟蔚来也返回 4，写入时记为 2。以前写成 4 的，启动时按 `vehicle_snapshots` 里的原始车况改正；原始车况已经归档的，前后电量相差不到 3 个百分点、里程表没有变的也改正，没有填过花费和备注的临时换电随之删除（`Store::separate_upgrades_from_swaps`）。
 - GPS 有效性（`isValidGps` / `validGpsPair`）：`lat`、`lng` 均非 NULL 且有限，并且 `Math.abs(lat) >= 0.01 || Math.abs(lng) >= 0.01`；`(0, 0)` 等近零坐标视为无效。
 - 字段集合在 v1 冻结为现有列表（含 `charge_state`、`charging_power_w`），不保存速度、海拔、电压、电流、相数、充入电量等字段；`drives` 的速度由 GPS 位移与采样间隔估算。
 - 本表在 v1 **没有自动清理**（见第 6 节）。
