@@ -1,5 +1,6 @@
 import { t } from "../../apps/web/i18n.js";
 import { useState } from "react";
+import type { Brand } from "../../apps/web/nav.js";
 import { modelCode } from "../lib/car-model";
 import type { NioCar } from "../lib/nio-account";
 
@@ -26,4 +27,12 @@ export function CarPicture({ car, small, decorative, fallback = null }: {
   const label = (car?.model || car?.name) + (src === own ? t` 外观图` : t` 车型示意图`);
   return <img key={src} src={src} fetchPriority={small ? "auto" : "high"} draggable={false}
     alt={decorative ? "" : label} onError={() => setFailed(list => [...list, src])} />;
+}
+
+const brandCars: Record<Brand, string> = { nio: "ES6", onvo: "L90", firefly: "Firefly" };
+
+/** 还没有车时的图：知道品牌就是它的车，不知道时三个品牌各一辆 */
+export function BrandPicture({ brand }: { brand?: Brand }) {
+  const models = brand ? [brandCars[brand]] : Object.values(brandCars);
+  return <div className="brand-art">{models.map(model => <CarPicture key={model} car={{ model }} decorative />)}</div>;
 }

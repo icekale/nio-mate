@@ -6,7 +6,7 @@ import { ask } from "../lib/ask";
 import type { AccountStatus, NioCaptcha, NioLoginMode } from "../lib/nio-account";
 import { fmtTime } from "../lib/vehicle";
 import { webAccount } from "../lib/web-account";
-import { CarPicture } from "./CarPicture";
+import { BrandPicture, CarPicture } from "./CarPicture";
 
 interface Props {
   status: AccountStatus;
@@ -111,7 +111,8 @@ export function NioAccountPanel({ status, onChange }: Props) {
   /** 网页版没有，登录在外壳的登录页里做 */
   const app = window.nioAccount;
   const account = app ?? webAccount;
-  const [brand, setBrand] = useState<Brand>("nio");
+  /** 没选时不显示表单：同一个手机号在每个品牌都能登录，选错了读到的是别的车 */
+  const [brand, setBrand] = useState<Brand>();
   /** 正在登录的账号；new 是再加一个 */
   const [signing, setSigning] = useState<AccountInfo | "new" | null>(null);
   const again = signing === "new" ? null : signing;
@@ -144,7 +145,7 @@ export function NioAccountPanel({ status, onChange }: Props) {
   };
 
   const sendCode = useCallback(async (captchaValue?: NioCaptcha) => {
-    if (!app) return;
+    if (!app || !brand) return;
     if (!/^1\d{10}$/.test(mobile.replace(/\s/g, ""))) {
       setError(t`请输入正确的 11 位手机号`);
       return;
@@ -172,7 +173,7 @@ export function NioAccountPanel({ status, onChange }: Props) {
   }, [app, brand, mobile]);
 
   const submit = async () => {
-    if (!app) return;
+    if (!app || !brand) return;
     const cleanMobile = mobile.replace(/\s/g, "");
     if (!/^1\d{10}$/.test(cleanMobile)) { setError(t`请输入正确的 11 位手机号`); return; }
     if (mode === "sms" && !/^\d{4,8}$/.test(code.trim())) { setError(t`请输入短信验证码`); return; }
@@ -183,19 +184,23 @@ export function NioAccountPanel({ status, onChange }: Props) {
     }));
     setCode("");
     setPassword("");
-    if (done) setSigning(null);
+    if (done) close();
   };
-  const chooseBrand = (next: Brand) => {
+  const chooseBrand = (next?: Brand) => {
     setBrand(next);
     // 乐道和萤火虫的网页登录只有短信验证码
     if (next !== "nio") setMode("sms");
     setError("");
     setNotice("");
   };
+  const close = () => {
+    setSigning(null);
+    chooseBrand();
+  };
 
   const signIn = (which: AccountInfo | "new") => {
     if (!app) return parent.postMessage({ login: which === "new" ? "" : which.key }, location.origin);
-    chooseBrand(which === "new" ? "nio" : which.brand);
+    chooseBrand(which === "new" ? undefined : which.brand);
     setMobile("");
     setSigning(which);
   };
@@ -218,16 +223,16 @@ export function NioAccountPanel({ status, onChange }: Props) {
 
   return (
     <section className="stat-chart nio-account" aria-label={t`车企账号`}>
-      {!accounts.length && !older && !signing && <div className="connect-art"><CarPicture car={{ model: "ES6" }} decorative /></div>}
+      {!accounts.length && !older && !signing && <BrandPicture brand={brand} />}
       <div className="nio-account-head">
         <div>
           <h2>{again ? t`重新登录「${again.title}」` : signing ? t`添加账号` : accounts.length || older ? t`车企账号` : t`登录账号`}</h2>
           <p className="stat-note">{again ? t`用这个账号原来的手机号。换成别的手机号不会保存，也不会多出一个账号。`
             : signing ? t`每个品牌要分别登录，手机号可以相同。`
-              : form ? t`用手机号和短信验证码登录，蔚来账号也可以用密码。`
+              : form ? brand ? t`用手机号和短信验证码登录，蔚来账号也可以用密码。` : t`先选车的品牌，再用手机号登录。`
                 : t`只用来读取车况和订单。家人的账号、别的品牌都可以加进来。`}</p>
         </div>
-        {signing ? <button type="button" className="btn ghost" disabled={!!busy} onClick={() => { setSigning(null); setError(""); setNotice(""); }}>{t`返回`}</button>
+        {signing ? <button type="button" className="btn ghost" disabled={!!busy} onClick={close}>{t`返回`}</button>
           : !form && <button type="button" className="btn" disabled={!!busy} onClick={() => signIn("new")}>{t`添加账号`}</button>}
       </div>
 
@@ -275,36 +280,38 @@ export function NioAccountPanel({ status, onChange }: Props) {
             <button type="button" role="tab" aria-selected={mode === "password"} className={mode === "password" ? "active" : ""}
               onClick={() => { setMode("password"); setError(""); setNotice(""); }}>{t`密码登录`}</button>
           </div>}
-          <div className="nio-login-field">
-            <span className="nio-login-prefix">+86</span>
-            <input type="tel" inputMode="numeric" autoComplete="tel" value={mobile} maxLength={11}
-              placeholder={t`请输入手机号`} disabled={!!busy}
-              onChange={event => setMobile(event.target.value.replace(/\D/g, "").slice(0, 11))} />
-          </div>
-          {mode === "sms" ? (
+          {brand && <>
             <div className="nio-login-field">
-              <input type="text" inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={6}
-                placeholder={t`请输入短信验证码`} disabled={!!busy}
-                onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
-              <button type="button" className="nio-code-button" disabled={!!busy || countdown > 0}
-                onClick={() => void sendCode()}>
-                {countdown > 0 ? t`${countdown}s 后重发` : t`获取验证码`}
+              <span className="nio-login-prefix">+86</span>
+              <input type="tel" inputMode="numeric" autoComplete="tel" value={mobile} maxLength={11}
+                placeholder={t`请输入手机号`} disabled={!!busy}
+                onChange={event => setMobile(event.target.value.replace(/\D/g, "").slice(0, 11))} />
+            </div>
+            {mode === "sms" ? (
+              <div className="nio-login-field">
+                <input type="text" inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={6}
+                  placeholder={t`请输入短信验证码`} disabled={!!busy}
+                  onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+                <button type="button" className="nio-code-button" disabled={!!busy || countdown > 0}
+                  onClick={() => void sendCode()}>
+                  {countdown > 0 ? t`${countdown}s 后重发` : t`获取验证码`}
+                </button>
+              </div>
+            ) : (
+              <div className="nio-login-field">
+                <input type="password" autoComplete="current-password" value={ password }
+                  placeholder={t`请输入登录密码`} disabled={!!busy}
+                  onChange={event => setPassword(event.target.value)} />
+              </div>
+            )}
+            <div className="nio-login-actions">
+              <button type="submit" className="btn primary" disabled={!!busy}>
+                {busy ? busy : mode === "sms" ? t`登录` : t`密码登录‖按钮`}
               </button>
+              {!again && <button type="button" className="btn-link" disabled={!!busy}
+                onClick={() => void run(t`等待登录…`, app!.login).then(done => { if (done) close(); })}>{t`在单独的窗口里登录`}</button>}
             </div>
-          ) : (
-            <div className="nio-login-field">
-              <input type="password" autoComplete="current-password" value={ password }
-                placeholder={t`请输入登录密码`} disabled={!!busy}
-                onChange={event => setPassword(event.target.value)} />
-            </div>
-          )}
-          <div className="nio-login-actions">
-            <button type="submit" className="btn primary" disabled={!!busy}>
-              {busy ? busy : mode === "sms" ? t`登录` : t`密码登录‖按钮`}
-            </button>
-            {!again && <button type="button" className="btn-link" disabled={!!busy}
-              onClick={() => void run(t`等待登录…`, app!.login)}>{t`在单独的窗口里登录`}</button>}
-          </div>
+          </>}
         </form>
       )}
 

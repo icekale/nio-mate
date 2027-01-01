@@ -94,8 +94,7 @@ html.desktop {
 .vehicle-groups dd { margin: 0; color: var(--text-2); font-weight: 500; }
 .more-details { display: flex; gap: 2px; align-items: center; margin: 18px 0 0 auto; min-height: 30px; font-size: 13px; color: var(--blue); border: none; background: none; }
 .more-details .symbol { width: 14px; }
-.welcome { min-height: 75vh; display: grid; place-items: center; align-content: center; gap: 16px; }
-.welcome img { width: min(390px, 60%); margin-bottom: 16px; }
+.welcome { min-height: 75vh; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; align-content: center; gap: 16px; }
 .welcome h2, .welcome p { margin: 0; }
 .welcome p { color: var(--muted); }
 .mac-primary { font-size: 13px; padding: 6px 18px; background: var(--blue); color: white; border: none; border-radius: var(--radius-control); }
