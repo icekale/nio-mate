@@ -47,8 +47,11 @@ export const reach = (path: string, init?: RequestInit) => fetch(path, init).cat
 /** 当前车辆的品牌；未登录或读不到时按蔚来处理。 */
 export async function fetchBrand(): Promise<Brand> {
   try {
-    const { session } = await (await localFetch("/api/session")).json() as { session?: { brand?: string } };
-    return brandOf(session?.brand);
+    type Car = { key: string; brand?: string };
+    const { session } = await (await localFetch("/api/session")).json() as { session?: { brand?: string; vehicles?: Car[]; companions?: Car[] } };
+    // 正在看的可能是另一个品牌的老伙伴
+    const car = [...session?.vehicles ?? [], ...session?.companions ?? []].find(({ key }) => key === shownCar());
+    return brandOf(car?.brand ?? session?.brand);
   } catch {
     return "nio";
   }

@@ -35,7 +35,7 @@ import {
   updateChanges,
   updateStep,
 } from './core.js';
-import { chargePoster, drawPoster, drivePoster } from './poster.js';
+import { chargePoster, drawPoster, drivePoster, posterStyles, skinStyle } from './poster.js';
 import { chargeView, powerBySoc, routeView } from './route-view.js';
 import { clock, lookingBack, may } from '../access.js';
 
@@ -1261,7 +1261,7 @@ function saveFile(name, file) {
 /** 分享图片的预览和保存。`content` 按勾选的选项给出图片内容，`options` 为 [名称, 说明, 默认是否勾选] */
 function openShareDialog(ctx, { fileName, options, content }) {
   const chosen = Object.fromEntries(options.map(([key, , checked]) => [key, checked]));
-  let theme = 'light';
+  let theme = skinStyle();
   let image = null;
   let turn = 0;
   const preview = make('img', { alt: t`分享图片预览` });
@@ -1281,8 +1281,8 @@ function openShareDialog(ctx, { fileName, options, content }) {
       showMessage(alertEl, errorMessage(error, t`无法生成图片`));
     }
   };
-  const themeSelect = make('select', { on: { change: event => { theme = event.target.value; void draw(); } } },
-    make('option', { value: 'light', text: t`纸感` }), make('option', { value: 'dark', text: t`深空灰` }));
+  const themeSelect = make('select', { value: theme, on: { change: event => { theme = event.target.value; void draw(); } } },
+    posterStyles.map(({ id, label }) => make('option', { value: id, text: label })));
   const closeBtn = make('button', { type: 'button', class: 'btn ghost', text: t`关闭`, 'aria-label': t`关闭对话框`, on: { click: () => dialog.close() } });
   const dialog = make('dialog', { class: 'modal share-dialog', 'aria-label': t`分享图片` },
     make('div', { class: 'modal-body' },

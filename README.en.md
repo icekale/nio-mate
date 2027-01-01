@@ -318,6 +318,12 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ### Unreleased
 
+**Share posters** ("Statistics → Achievements & posters", for NIO, ONVO and Firefly)
+
+- **Light trails**: every road you drove in a year, or in all years, laid over each other in one night picture. The more often a road was driven, the brighter it is. There are three colours (Firefly, Aurora and Sunset), and it can show only your home city. The picture has no map and no place names, and leaves out the last few hundred metres around the start, the end and the places you visit often. People who know the local roads may still recognize the area by its shape, so take a look before you share it.
+- **My car's MBTI**: four letters worked out from your trips, with the reason for each one: how far you go, how often you go somewhere new, how smoothly you drive and how regular your departures are. It is just for fun. The dividing lines are this app's own and have not been compared with other owners.
+- **Two new styles**: Night glow and Warm orange. The poster starts with the one that matches the page's skin. The pictures of a single trip or charge have them too.
+
 **Firefly** (none of this has been confirmed with a real Firefly account or car yet; when something cannot be read, the car's status is not affected. Please tell us how it goes in [Issues](https://github.com/icekale/nio-mate/issues))
 
 - **Official trips**: battery level at the start and end, energy use and routes are read from the trip page of the Firefly app, including earlier trips, instead of only being worked out on your device from the car's status.
@@ -328,6 +334,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 **Fixed**
 
+- **Posters name the right brand**: posters for ONVO and Firefly used to say "NIO owner" too.
 - **ONVO accounts could not see the batteries a swap station has now**: the address used before does not exist; the same address as for NIO is used now. Not yet confirmed with a real ONVO account.
 
 ### v2.14.0
