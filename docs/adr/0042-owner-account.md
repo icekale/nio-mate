@@ -31,6 +31,7 @@
 - 删掉 `NIO_WEB_PASSWORD` 不再取消访问密码。不想要密码时，停止容器，删除 `owner.json`。
 - 每次登录要算一次散列，约几十毫秒。
 - 退回旧版时记录不受影响，但旧版只认 `NIO_WEB_PASSWORD`，页面里改过的密码不起作用。
-- 有些环境不管连接从哪里来，都显示成网关或别的地址：Docker Desktop（包括 Windows 的 WSL）、OrbStack，以及经 Docker 用户态代理转发的连接。Docker Desktop 连显示的地址都不固定，按内核名认出来以后只看 `Host`。在这些环境里 `Host` 能伪造，已有记录也会被看到，所以端口要给其他设备用时，必须先创建账户或设好 `NIO_WEB_PASSWORD`。README 的命令只发布到 `127.0.0.1`，其他设备连不上。
+- 有些环境不管连接从哪里来，都显示成网关或别的地址：Docker Desktop（包括 Windows 的 WSL）、OrbStack，以及经 Docker 用户态代理转发的连接（Linux 上容器网络只有 IPv4 时，从 IPv6 进来的就是）。Docker Desktop 连显示的地址都不固定，按内核名认出来以后只看 `Host`。在这些环境里 `Host` 能伪造，已有记录也会被看到，所以端口要给其他设备用时，必须先创建账户或设好 `NIO_WEB_PASSWORD`。README 的命令只发布到 `127.0.0.1`，其他设备连不上。
+- 反向代理要留下标记（`Forwarded`、`X-Forwarded-*`、`Via`、`X-Real-IP`、`CF-Connecting-IP`）才认得出来。nginx 只写 `proxy_pass` 时什么都不加，还把 `Host` 写成 `localhost`，和本机没有区别，所以用反向代理前要先创建账户。
 - 容器用 `host` 网络时，网关是家里的路由器，不算本机。容器有自己的局域网地址（macvlan、ipvlan）时，网关也是路由器，但从容器里分不出来，所以经路由器转换过来源地址的连接会被当成本机；直接从局域网和外网来的不会。
 - 以后：共用设置改为归账户，车企账号的「退出」改为「解除绑定」。

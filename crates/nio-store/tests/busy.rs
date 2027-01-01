@@ -1,4 +1,5 @@
 //! Several tasks write at the same time: one has to wait for the other, and nothing gets lost.
+//! Nor does one order that cannot be booked keep the others out.
 
 use nio_store::Store;
 use serde_json::json;
@@ -69,5 +70,24 @@ fn swaps_that_cannot_be_written_are_an_error() {
             .upserted,
         20
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_session_that_cannot_be_read_keeps_no_other_order_out() {
+    let (dir, store) = orders_to_book("unreadable");
+    let booked = store.sync_swap_orders_from_db("p", "a", 2).unwrap();
+    assert_eq!(booked.upserted, 20);
+    let sessions = "DELETE FROM energy_sessions WHERE id = 'swap:p:a:A7';
+        UPDATE energy_sessions SET duration_min = 'x' WHERE id = 'swap:p:a:A3';";
+    store.connection().execute_batch(sessions).unwrap();
+    // What it costs is worked out afterwards, from all sessions; that still fails.
+    let _ = store.sync_swap_orders_from_db("p", "a", 3);
+    let count = "SELECT COUNT(*) FROM energy_sessions";
+    let count: i64 = store
+        .connection()
+        .query_row(count, [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 20, "A7 is there again");
     std::fs::remove_dir_all(dir).unwrap();
 }

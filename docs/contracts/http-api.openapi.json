@@ -1962,7 +1962,7 @@
           "claimedRecordIds": { "type": "array", "items": { "type": "string" } },
           "failedClaims": { "type": "object", "additionalProperties": { "type": "number" } },
           "openedBoxes": { "type": "array", "items": { "$ref": "#/components/schemas/WelfareOpenedBox" } },
-          "pendingPrizes": { "type": "object", "additionalProperties": { "type": "integer" } },
+          "pendingPrizes": { "type": "object", "additionalProperties": { "type": "object", "required": ["tries", "at"], "properties": { "tries": { "type": "integer" }, "at": { "type": "integer" } } } },
           "failedOpens": { "type": "object", "additionalProperties": { "type": "number" } },
           "browsedTasks": { "type": "object", "additionalProperties": { "type": "integer" } },
           "receivedGroupBoxes": { "type": "array", "items": { "type": "string" } },

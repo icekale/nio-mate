@@ -1109,6 +1109,18 @@ fn energy_samples_changed(before: &[EnergySample], after: &[EnergySample]) -> bo
         .any(|(new, old)| !same_energy_sample(old, new))
 }
 
+/// Whether the database itself refuses, so that the next order would fail as well. Otherwise it is
+/// about this one: it does not fit, or a value in its session is not what it should be.
+fn database_failed(err: &StoreError) -> bool {
+    match err {
+        StoreError::Io(_) => true,
+        StoreError::Sqlite(err) => err
+            .sqlite_error_code()
+            .is_some_and(|code| code != ErrorCode::ConstraintViolation),
+        StoreError::Invalid(_) => false,
+    }
+}
+
 fn load_session_by_id(
     conn: &Connection,
     profile: &str,
@@ -1845,14 +1857,14 @@ impl Store {
                     }
                 }
                 Ok(None) => result.ignored += 1,
-                // One order that does not fit must not keep the others out.
-                Err(StoreError::Sqlite(err))
-                    if err.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) =>
-                {
+                Err(err) if database_failed(&err) => return Err(err),
+                // One order that does not fit, or whose session cannot be read, must not keep the
+                // others out.
+                Err(err) => {
+                    eprintln!("[energy-log] 有一笔换电订单没有记下来: {err}");
                     tx.execute_batch("ROLLBACK TO SAVEPOINT energy_swap_order")?;
                     result.ignored += 1;
                 }
-                Err(err) => return Err(err),
             }
             tx.execute_batch("RELEASE SAVEPOINT energy_swap_order")?;
         }

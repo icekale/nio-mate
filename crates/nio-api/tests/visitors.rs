@@ -325,7 +325,9 @@ async fn an_administrator_among_the_family_is_not_the_owner() {
         let house = &house;
         async move { house.write(&who, "POST", "/api/visitors", body).await.0 }
     };
-    let mut guessed = 0;
+    let body = visitor("admin", "second-password", &[], &[]);
+    house.write(&family, "POST", "/api/visitors", body).await;
+    let mut guessed = 1;
     while guess(family.clone(), guessed).await == StatusCode::OK {
         guessed += 1;
         assert!(guessed < 20, "never stops");
@@ -334,7 +336,15 @@ async fn an_administrator_among_the_family_is_not_the_owner() {
     let body = visitor("status", ADMIN, &["es9"], &[]);
     let (status, _) = house.write(&family, "POST", "/api/visitors", body).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
-    // Nobody else has to wait for that.
+    // Neither does it start again as somebody they just added.
+    let second = house.enter("second-password").await.unwrap();
+    assert_eq!(guess(second, 40).await, StatusCode::TOO_MANY_REQUESTS);
+    // The owner does not have to wait for that, and a form that is refused anyway tells nothing.
+    for _ in 0..12 {
+        let short = visitor("status", "short", &["es9"], &[]);
+        let (status, _) = house.write(&owner, "POST", "/api/visitors", short).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
     assert_eq!(guess(owner, 30).await, StatusCode::OK);
     assert!(house.enter(ADMIN).await.is_some());
 }
