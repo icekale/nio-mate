@@ -50,6 +50,7 @@ pub(crate) const ONVO_TASK_GATEWAY: &str = "/onvo/moat/2001251";
 const MYSTERY_GATEWAY: &str = "/moat/2001244";
 const GROUP_GATEWAY: &str = "/moat/2001248";
 const MYSTERY_BOX_STATUS_ACTIVE: i64 = 1;
+const MYSTERY_BOX_STATUS_OVER: i64 = 2;
 const DEFAULT_MAX_OPENS: i64 = 10;
 const TERMINAL_CODES: &[&str] = &[
     "task_finished",
@@ -60,6 +61,14 @@ const TERMINAL_CODES: &[&str] = &[
     "invalid_param",
     "activity_not_exist",
 ];
+/// With these a lottery is over for good. What else is refused can work later.
+const GONE_CODES: &[&str] = &["task_finished", "activity_not_exist"];
+/// How a refusal by NIO begins, as opposed to an answer that did not arrive.
+const REFUSED_BY_NIO: &str = "福利接口失败";
+/// What an answer that did not arrive is called: it says nothing about what was asked.
+const NOT_REACHED: &[&str] = &["网络没有连通", "接口 HTTP", "接口返回"];
+/// How often a task is reported that NIO does not count, and how often on one day.
+const MAX_TASK_TRIES: i64 = 2;
 const BROWSE_DEFAULT_WAIT_MS: u64 = 15_000;
 const BROWSE_MAX_WAIT_MS: u64 = 120_000;
 
@@ -221,6 +230,15 @@ pub struct PendingPrize {
     pub at: i64,
 }
 
+/// How far NIO has counted a task, and how often it was reported since then without being counted.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TaskTries {
+    pub counted: i64,
+    /// The day of `tries`.
+    pub day: String,
+    pub tries: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct PendingBox {
     pub title: String,
@@ -248,7 +266,10 @@ pub struct WelfareAutoState {
     #[serde(default)]
     pub problems: BTreeMap<String, String>,
     pub failed_opens: BTreeMap<String, i64>,
+    /// How often a task was reported without NIO counting it.
     pub browsed_tasks: BTreeMap<String, i64>,
+    #[serde(default)]
+    pub task_tries: BTreeMap<String, TaskTries>,
     pub received_group_boxes: Vec<String>,
     pub checked_in_activities: BTreeMap<String, String>,
 }
@@ -912,6 +933,16 @@ pub fn normalize_auto_value(value: Option<&Value>) -> Value {
             }
         }
     }
+    let mut task_tries = serde_json::Map::new();
+    for (key, last) in obj(g("taskTries")).into_iter().flatten() {
+        let number = |key: &str| int_num(last.get(key)).unwrap_or(0);
+        let tries = json!({
+            "counted": number("counted"),
+            "day": text(last.get("day")),
+            "tries": number("tries"),
+        });
+        task_tries.insert(key.clone(), tries);
+    }
     let mut activities = BTreeMap::new();
     if let Some(map) = obj(g("checkedInActivities")) {
         for (key, val) in map {
@@ -939,6 +970,7 @@ pub fn normalize_auto_value(value: Option<&Value>) -> Value {
         "problems": problems,
         "failedOpens": normalize_number_map(g("failedOpens")),
         "browsedTasks": browsed,
+        "taskTries": task_tries,
         "receivedGroupBoxes": received,
         "checkedInActivities": activities,
     })
@@ -995,7 +1027,7 @@ fn failed_lately(failed: &BTreeMap<String, i64>, key: &str, now: i64) -> bool {
 
 impl WelfareAutoState {
     /// Nothing is asked of NIO for this in the next hours, and the page goes on saying why. Whether
-    /// it failed for the first time, which is when to tell.
+    /// to tell, see [`Self::explain`].
     pub(crate) fn refused(
         &mut self,
         key: &str,
@@ -1004,8 +1036,21 @@ impl WelfareAutoState {
         errors: &mut Vec<String>,
     ) -> bool {
         errors.push(problem.clone());
-        self.problems.insert(key.to_string(), problem);
-        self.failed_claims.insert(key.to_string(), now).is_none()
+        self.failed_claims.insert(key.to_string(), now);
+        self.explain(key, problem, true)
+    }
+
+    /// Keeps the reason for the page. Whether to tell: there was none before, or NIO gives another
+    /// one. What did not get as far as NIO does not replace what NIO said.
+    fn explain(&mut self, key: &str, problem: String, by_nio: bool) -> bool {
+        let by_nio = by_nio && !NOT_REACHED.iter().any(|words| problem.contains(words));
+        match self.problems.get(key) {
+            Some(known) if !by_nio || *known == problem => false,
+            _ => {
+                self.problems.insert(key.to_string(), problem);
+                true
+            }
+        }
     }
 
     pub(crate) fn settled(&mut self, key: &str) {
@@ -1013,8 +1058,46 @@ impl WelfareAutoState {
         self.failed_claims.remove(key);
     }
 
+    /// Whether a task may be reported once more. One that NIO has counted before gets another day:
+    /// it can want several reports, and NIO may take only one a day.
+    fn may_report(&self, key: &str, day: &str) -> bool {
+        let last = self.task_tries.get(key);
+        let limit = match last.is_some_and(|last| last.counted > 0) {
+            true => 2 * MAX_TASK_TRIES,
+            false => MAX_TASK_TRIES,
+        };
+        let all = self.browsed_tasks.get(key).copied().unwrap_or(0);
+        let today = last
+            .filter(|last| last.day == day)
+            .map_or(0, |last| last.tries);
+        all < limit && today < MAX_TASK_TRIES
+    }
+
+    /// A task was reported and is not done. `counted` is how far it has come; further than the last
+    /// time, the tries begin again.
+    fn reported(&mut self, key: &str, day: &str, counted: i64) {
+        let last = self.task_tries.entry(key.to_string()).or_default();
+        if last.day != day || counted > last.counted {
+            (last.day, last.tries) = (day.to_string(), 0);
+        }
+        if counted > last.counted {
+            last.counted = counted;
+            self.browsed_tasks.remove(key);
+            return;
+        }
+        last.tries += 1;
+        *self.browsed_tasks.entry(key.to_string()).or_insert(0) += 1;
+    }
+
+    /// NIO can go on listing a task for a while after it is done.
+    fn done_today(&mut self, key: &str, day: &str) {
+        let last = self.task_tries.entry(key.to_string()).or_default();
+        (last.day, last.tries) = (day.to_string(), MAX_TASK_TRIES);
+        *self.browsed_tasks.entry(key.to_string()).or_insert(0) += 1;
+    }
+
     /// Whether this failed in the last hours; the reason goes to `waiting`.
-    fn waits(&self, key: &str, now: i64, waiting: &mut Vec<String>) -> bool {
+    pub(crate) fn waits(&self, key: &str, now: i64, waiting: &mut Vec<String>) -> bool {
         let waits = failed_lately(&self.failed_claims, key, now);
         if waits {
             waiting.extend(self.problems.get(key).cloned());
@@ -1027,7 +1110,9 @@ impl WelfareAutoState {
             .insert(plan_id, PendingBox { title, at: now });
     }
 
-    fn forget_old(&mut self, now: i64) {
+    pub(crate) fn forget_old(&mut self, now: i64) {
+        let oldest = crate::checkin::local_day_key(now - FORGET_FAILURES_MS);
+        self.task_tries.retain(|_, last| last.day > oldest);
         let recent = |_: &String, at: &mut i64| now - *at < FORGET_FAILURES_MS;
         self.failed_claims.retain(recent);
         self.failed_opens.retain(recent);
@@ -1052,8 +1137,9 @@ pub fn build_welfare_snapshot_from_responses(
     let hd = |key: &str| home_data.and_then(|m| m.get(key));
     let hi = |key: &str| home_info.and_then(|m| m.get(key));
 
+    // Without its own answer, the page of the tasks has to say whether today is checked in.
     let checkin = if checkin_data.is_some_and(|m| !m.is_empty())
-        || home_info.is_some_and(|m| !m.is_empty())
+        || hi("checked_in").is_some_and(|value| !value.is_null())
     {
         Some(WelfareCheckin {
             checked_in: boolv(first_non_null(&[cd("checked_in"), hi("checked_in")])),
@@ -1180,15 +1266,23 @@ const CORE: [&str; 4] = ["info", "home", "in_progress", "completed"];
 /// Puts back what could not be read this time but was there before. What is about one day is only
 /// used on that day.
 fn completed_from(mut new: WelfareSnapshot, old: Option<&WelfareSnapshot>) -> WelfareSnapshot {
-    let Some(old) = old.filter(|_| !new.unread.is_empty()) else {
+    let Some(old) = old.filter(|old| old.at > 0 && !new.unread.is_empty()) else {
         return new;
     };
     let unread = std::mem::take(&mut new.unread);
     let lost = |answer: &str| unread.iter().any(|missing| missing == answer);
     let day = crate::checkin::local_day_key;
     let same_day = day(new.at) == day(old.at);
-    if new.checkin.is_none() && same_day && (lost("info") || lost("home")) {
-        new.checkin = old.checkin.clone();
+    match (&mut new.checkin, &old.checkin) {
+        // These two are not about one day, and only the page of the tasks has them.
+        (Some(checkin), Some(before)) if lost("home") => {
+            checkin.accumulate_days = checkin.accumulate_days.max(before.accumulate_days);
+            checkin.credit = before.credit;
+        }
+        (None, before) if same_day && (lost("info") || lost("home")) => {
+            new.checkin = before.clone();
+        }
+        _ => {}
     }
     if lost("home") {
         new.center.medals = old.center.medals.clone();
@@ -1196,28 +1290,34 @@ fn completed_from(mut new: WelfareSnapshot, old: Option<&WelfareSnapshot>) -> We
             new.calendar = old.calendar.clone();
         }
     }
+    let claimed = new.auto.claimed_record_ids.clone();
+    let claimed = |id: &Option<String>| id.as_ref().is_some_and(|id| claimed.contains(id));
     if lost("in_progress") {
-        new.tasks = old.tasks.clone();
+        let tasks = old.tasks.iter().filter(|task| !claimed(&task.record_id));
+        new.tasks = tasks.cloned().collect();
     }
-    let rewards = lost("in_progress") || lost("completed");
-    if rewards || lost("benefits") {
-        for task in &old.claimable {
-            let claimed = |id: &String| new.auto.claimed_record_ids.contains(id);
-            let listed = |other: &WelfareTask| other.record_id == task.record_id;
-            if can_be_claimed(task, new.at)
-                && !task.record_id.as_ref().is_some_and(claimed)
-                && !new.claimable.iter().any(listed)
-            {
-                new.claimable.push(task.clone());
-            }
+    // Only what came with an answer that is missing: the others say that it is gone.
+    for task in &old.claimable {
+        let same = |other: &WelfareTask| other.record_id == task.record_id;
+        let from = match task {
+            _ if old.tasks.iter().any(same) => "in_progress",
+            _ if old.benefit_tasks.iter().any(same) => "benefits",
+            _ => "completed",
+        };
+        if lost(from)
+            && can_be_claimed(task, new.at)
+            && !claimed(&task.record_id)
+            && !new.claimable.iter().any(same)
+        {
+            new.claimable.push(task.clone());
         }
     }
-    if rewards {
-        for item in &old.boxes {
-            let listed = |other: &WelfareBox| other.plan_id == item.plan_id;
-            if is_not_expired(item.expires_at, new.at) && !new.boxes.iter().any(listed) {
-                new.boxes.push(item.clone());
-            }
+    for item in &old.boxes {
+        let running = old.tasks.iter().any(|task| task.id == item.task_id);
+        let from = if running { "in_progress" } else { "completed" };
+        let listed = |other: &WelfareBox| other.plan_id == item.plan_id;
+        if lost(from) && is_not_expired(item.expires_at, new.at) && !new.boxes.iter().any(listed) {
+            new.boxes.push(item.clone());
         }
     }
     if lost("benefits") {
@@ -1231,9 +1331,24 @@ fn completed_from(mut new: WelfareSnapshot, old: Option<&WelfareSnapshot>) -> We
     }
     for task in &old.center.tasks {
         let community = task.source != CENTER && lost("joined");
-        if community || lost(&format!("tasks:{}", task.source)) {
-            new.center.tasks.push(task.clone());
+        let same = |other: &WelfareCenterTask| other.id == task.id && other.source == task.source;
+        if !community && !lost(&format!("tasks:{}", task.source))
+            || new.center.tasks.iter().any(same)
+        {
+            continue;
         }
+        let mut task = task.clone();
+        let over = match task.state.as_str() {
+            "claimable" => task.expires_at,
+            "todo" | "in_progress" => task.end_at,
+            _ => None,
+        };
+        if claimed(&task.record_id) {
+            task.state = "claimed".to_string();
+        } else if over.is_some_and(|at| at <= new.at) {
+            task.state = "expired".to_string();
+        }
+        new.center.tasks.push(task);
     }
     if lost("square") {
         new.exchange_card = old.exchange_card.clone();
@@ -1246,8 +1361,19 @@ fn completed_from(mut new: WelfareSnapshot, old: Option<&WelfareSnapshot>) -> We
         true => error,
         false => error + NOTE,
     });
-    new.unread = unread;
-    new.unread.retain(|answer| old.unread.contains(answer));
+    // What the one before did not have either. Without the list of communities nobody asked for the
+    // tasks of each.
+    let of_community =
+        |answer: &String| answer.starts_with("tasks:") && *answer != format!("tasks:{CENTER}");
+    let joined = |unread: &[String]| unread.iter().any(|answer| answer == "joined");
+    let mut missing = unread.clone();
+    missing.retain(|answer| {
+        old.unread.contains(answer) || of_community(answer) && joined(&old.unread)
+    });
+    if joined(&unread) {
+        missing.extend(old.unread.iter().filter(|a| of_community(a)).cloned());
+    }
+    new.unread = missing;
     new
 }
 
@@ -1480,6 +1606,7 @@ pub(crate) async fn send_welfare_request<T: Transport>(
     headers: &BTreeMap<String, String>,
     body: Option<&str>,
 ) -> Result<(u16, Option<Value>, String), String> {
+    let unreached = |error: String| format!("{}：{error}", NOT_REACHED[0]);
     let upper = method.to_uppercase();
     let request_body = if upper == "GET" || upper == "HEAD" {
         None
@@ -1495,7 +1622,8 @@ pub(crate) async fn send_welfare_request<T: Transport>(
                 headers: headers.clone(),
                 body: request_body,
             })
-            .await?;
+            .await
+            .map_err(unreached)?;
         let text = String::from_utf8_lossy(&response.body).into_owned();
         let payload = serde_json::from_str::<Value>(text.trim()).ok();
         return Ok((response.status, payload, text));
@@ -1547,7 +1675,8 @@ pub(crate) async fn send_welfare_request<T: Transport>(
                 headers: out_headers,
                 body: request_body.clone(),
             })
-            .await?;
+            .await
+            .map_err(unreached)?;
         let text = String::from_utf8_lossy(&response.body).into_owned();
         let payload = serde_json::from_str::<Value>(text.trim()).ok();
         let session_error =
@@ -1618,7 +1747,7 @@ pub(crate) async fn request_welfare<T: Transport>(
             ])
             .map(|v| js_string_value(Some(v)))
             .unwrap_or(code_text);
-            return Err(format!("福利接口失败: {message}"));
+            return Err(format!("{REFUSED_BY_NIO}: {message}"));
         }
     }
     Ok(raw)
@@ -2154,6 +2283,8 @@ pub struct BrowseOutcome {
     pub reported: bool,
     pub achieved: bool,
     pub waited_ms: u64,
+    /// How often NIO has counted it.
+    pub finished: Option<i64>,
     pub error: Option<String>,
 }
 
@@ -2378,6 +2509,7 @@ async fn complete_benefit_tasks<T: Transport>(
     let mut errors = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     let now = job.now;
+    let day = crate::checkin::local_day_key(now);
     for task in tasks {
         if task.step_status != 0 && task.step_status != 1 {
             continue;
@@ -2386,8 +2518,7 @@ async fn complete_benefit_tasks<T: Transport>(
             continue;
         }
         let attempt_key = format!("benefit:{}", task.id);
-        let attempts = auto.browsed_tasks.get(&attempt_key).copied().unwrap_or(0);
-        if auto.waits(&attempt_key, now, waiting) || attempts >= 2 {
+        if auto.waits(&attempt_key, now, waiting) || !auto.may_report(&attempt_key, &day) {
             continue;
         }
         let Some(link) = task.link.as_deref() else {
@@ -2407,6 +2538,9 @@ async fn complete_benefit_tasks<T: Transport>(
                 Ok(Some(drawn)) => record_id = Some(drawn),
                 Ok(None) => record_id = task.record_id.clone(),
                 Err(error) => {
+                    if error.contains(REFUSED_BY_NIO) {
+                        auto.reported(&attempt_key, &day, 0);
+                    }
                     let problem = format!("领取任务 {}：{error}", task.title);
                     auto.refused(&attempt_key, now, problem, &mut errors);
                     continue;
@@ -2436,18 +2570,18 @@ async fn complete_benefit_tasks<T: Transport>(
             unreachable!()
         };
         if let Err(error) = reported {
+            // Only an answer that did not arrive is not one of the tries.
+            if error.contains(REFUSED_BY_NIO) {
+                auto.reported(&attempt_key, &day, before);
+            }
             let problem = format!("上报任务 {}：{error}", task.title);
             auto.refused(&attempt_key, now, problem, &mut errors);
             continue;
         }
-        *auto.browsed_tasks.entry(attempt_key.clone()).or_insert(0) += 1;
         job.sleep()(1_200).await;
         let finished = benefit_task_finished(transport, job, task, record_id.as_deref()).await;
         if let Err((done, so_far)) = finished {
-            if done > before {
-                // One of several times, and that one counted.
-                auto.browsed_tasks.remove(&attempt_key);
-            }
+            auto.reported(&attempt_key, &day, before.max(done));
             let problem = format!("任务 {}：{so_far}", task.title);
             auto.refused(&attempt_key, now, problem, &mut errors);
             continue;
@@ -2461,6 +2595,7 @@ async fn complete_benefit_tasks<T: Transport>(
         auto.last_action = Some(format!("已{label} {}", task.title));
         auto.last_action_at = Some(now);
         auto.settled(&attempt_key);
+        auto.done_today(&attempt_key, &day);
     }
     (actions, errors)
 }
@@ -2522,6 +2657,7 @@ pub async fn browse_welfare_task<T: Transport>(
             reported: false,
             achieved: false,
             waited_ms: 0,
+            finished: None,
             error: Some("不是浏览类任务".to_string()),
         });
     };
@@ -2555,6 +2691,7 @@ pub async fn browse_welfare_task<T: Transport>(
     };
     report_welfare_event(transport, job, target.scene, biz_data).await?;
     let mut error = None;
+    let mut finished = None;
     for attempt in 0..3 {
         match fetch_welfare_task_detail(transport, job, task_id, now).await {
             Ok((Some(task), _)) if task.state == "claimable" || task.state == "claimed" => {
@@ -2562,9 +2699,11 @@ pub async fn browse_welfare_task<T: Transport>(
                     reported: true,
                     achieved: true,
                     waited_ms,
+                    finished: task.finished,
                     error: None,
                 });
             }
+            Ok((Some(task), _)) => finished = task.finished,
             Ok(_) => {}
             // It is reported all the same.
             Err(unread) => error = Some(unread),
@@ -2577,6 +2716,7 @@ pub async fn browse_welfare_task<T: Transport>(
         reported: true,
         achieved: false,
         waited_ms,
+        finished,
         error,
     })
 }
@@ -2618,17 +2758,22 @@ pub struct MysteryBoxOpenSummary {
     pub opened: Vec<MysteryBoxOpened>,
     pub attempts: i64,
     pub stopped: &'static str,
+    /// What NIO calls its refusal.
+    pub code: String,
     pub error: Option<String>,
 }
 
 impl MysteryBoxOpenSummary {
     /// Whether there is nothing left to open with this plan, now or later.
     fn is_final(&self) -> bool {
-        let later = ["未开始", "not_start", "登录", "auth_failed"];
         let error = self.error.as_deref().unwrap_or("");
         match self.stopped {
-            "done" | "no_times" => true,
-            "terminal" => !later.iter().any(|reason| error.contains(reason)),
+            "done" => true,
+            "not_active" => {
+                let plan = self.plan.as_ref();
+                plan.is_some_and(|plan| plan.status == MYSTERY_BOX_STATUS_OVER)
+            }
+            "terminal" => GONE_CODES.contains(&self.code.as_str()) || error.contains("已结束"),
             _ => false,
         }
     }
@@ -2709,20 +2854,24 @@ pub fn needs_prize_receive(prize: &MysteryBoxPrize) -> bool {
     prize.prize_id.is_some() && prize.prize_type != "mall" && prize.prize_type != "car_mall"
 }
 
+/// The plan, or the code and the words NIO refuses it with.
 pub async fn fetch_mystery_box_plan<T: Transport>(
     transport: &T,
     job: &WelfareJob,
     plan_id: &str,
-) -> Result<Option<MysteryBoxPlan>, String> {
+) -> Result<Result<MysteryBoxPlan, (String, String)>, String> {
     let path = format!(
         "/n/a/app/interact/lottery/plan_info?lottery_plan_id={}&is_major_event=false",
         encode_uri_component(plan_id)
     );
     let raw = request_mystery(transport, job, MYSTERY_GATEWAY, &path, "GET", None, &[]).await?;
-    if result_code(&raw) != "success" {
-        return Ok(None);
+    let code = result_code(&raw);
+    if code != "success" {
+        let words = mystery_message(&raw, "没有读到这个盲盒活动");
+        return Ok(Err((code, words)));
     }
-    Ok(parse_mystery_box_plan(raw.get("data")))
+    let none = || (code, "活动不存在".to_string());
+    Ok(parse_mystery_box_plan(raw.get("data")).ok_or_else(none))
 }
 
 pub async fn open_mystery_box<T: Transport>(
@@ -2969,14 +3118,16 @@ pub async fn open_mystery_box_plan<T: Transport>(
         opened: Vec::new(),
         attempts: 0,
         stopped: "error",
+        code: String::new(),
         error: None,
     };
-    let plan = fetch_mystery_box_plan(transport, job, plan_id).await?;
-    let Some(plan_info) = plan.clone() else {
-        summary.stopped = "terminal";
-        summary.error = Some("活动不存在".to_string());
-        summary.plan = None;
-        return Ok(summary);
+    let plan_info = match fetch_mystery_box_plan(transport, job, plan_id).await? {
+        Ok(plan) => plan,
+        Err((code, words)) => {
+            summary.stopped = "terminal";
+            (summary.code, summary.error) = (code, Some(words));
+            return Ok(summary);
+        }
     };
     summary.plan = Some(plan_info.clone());
     if plan_info.status != MYSTERY_BOX_STATUS_ACTIVE {
@@ -3016,6 +3167,7 @@ pub async fn open_mystery_box_plan<T: Transport>(
         };
         if outcome.ok {
             failures = 0;
+            summary.code.clear();
             summary.error = None;
             remaining -= 1;
             let mut entry = MysteryBoxOpened {
@@ -3044,7 +3196,7 @@ pub async fn open_mystery_box_plan<T: Transport>(
             }
             continue;
         }
-        summary.error = Some(outcome.message);
+        (summary.code, summary.error) = (outcome.code, Some(outcome.message));
         if outcome.terminal {
             summary.stopped = "terminal";
             break;
@@ -3057,7 +3209,8 @@ pub async fn open_mystery_box_plan<T: Transport>(
         let wait = pause(summary.attempts as u32) + if explicit_pause { 0 } else { 1500 };
         sleep(wait).await;
     }
-    if remaining > 0 && summary.stopped == "done" {
+    // The rest is for the next check.
+    if summary.stopped == "done" && plan_info.remain_times > max_opens {
         summary.stopped = "limit";
     }
     Ok(summary)
@@ -3189,7 +3342,7 @@ pub async fn open_landing_boxes<T: Transport>(
     {
         if result_code(&raw) == "success" {
             let list = arr(obj(raw.get("data")).and_then(|m| m.get("list")));
-            let results = list
+            let mut results: Vec<LandingBoxResult> = list
                 .iter()
                 .map(|item| {
                     let code = text(obj(Some(item)).and_then(|m| m.get("box_code")));
@@ -3204,6 +3357,19 @@ pub async fn open_landing_boxes<T: Transport>(
                     parse_landing_result(Some(item), &landing_box)
                 })
                 .collect();
+            for landing_box in boxes {
+                let named = |result: &LandingBoxResult| result.box_code == landing_box.box_code;
+                if list.len() < boxes.len() && !results.iter().any(named) {
+                    results.push(LandingBoxResult {
+                        box_code: landing_box.box_code.clone(),
+                        prize: landing_box.name.clone(),
+                        prize_type: String::new(),
+                        opened: false,
+                        received: false,
+                        error: Some("蔚来没有说开出了什么".to_string()),
+                    });
+                }
+            }
             return results;
         }
     }
@@ -3681,20 +3847,25 @@ fn keep_progress(
 /// Nothing could be read: what the page shows is from before, and it has to say so.
 fn keep_failure(job: &WelfareJob, message: &str) {
     let saved = read_welfare_snapshot_of(&job.account_dir, job.brand());
-    let saved = saved.and_then(|saved| serde_json::from_value::<WelfareSnapshot>(saved).ok());
     let error = format!("这次没有读到：{message}");
-    let snapshot = match saved {
-        Some(saved) if saved.at > 0 => WelfareSnapshot {
-            error: Some(format!("{error}。下面是上次的内容")),
-            ..saved
-        },
+    let written = match saved {
+        // As it is, whatever a part of it looks like: what was claimed must not get lost.
+        Some(mut saved) if int_num(saved.get("at")).is_some_and(|at| at > 0) => {
+            saved["error"] = json!(format!("{error}。下面是上次的内容"));
+            let file = job.account_dir.join(snapshot_file(job.brand()));
+            write_json_atomic(&file, &json!({ "snapshot": saved }))
+        }
         // Nothing has ever been read.
-        _ => WelfareSnapshot {
-            error: Some(error),
-            ..build_welfare_snapshot_from_responses(&WelfareResponses::default(), 0)
-        },
+        saved => {
+            let snapshot = WelfareSnapshot {
+                error: Some(error),
+                auto: normalize_auto_state(saved.as_ref().and_then(|saved| saved.get("auto"))),
+                ..build_welfare_snapshot_from_responses(&WelfareResponses::default(), 0)
+            };
+            write_welfare_snapshot_of(&job.account_dir, job.brand(), &snapshot)
+        }
     };
-    if let Err(err) = write_welfare_snapshot_of(&job.account_dir, job.brand(), &snapshot) {
+    if let Err(err) = written {
         eprintln!("[welfare] 保存福利状态失败: {err}");
     }
 }
@@ -3797,23 +3968,25 @@ async fn perform_welfare<T: Transport>(
             let failed_key = format!("browse:{}", task.id);
             if task.link.as_deref().and_then(parse_browse_target).is_none()
                 || auto.waits(&failed_key, now, &mut waiting)
-                || auto.browsed_tasks.get(&task.id).copied().unwrap_or(0) >= 2
+                || !auto.may_report(&task.id, &day)
             {
                 continue;
             }
             match browse_welfare_task(transport, job, &task.id, task.link.as_deref(), now).await {
                 Ok(outcome) => {
-                    // Only what was reported is one of the two tries.
-                    if outcome.reported {
-                        *auto.browsed_tasks.entry(task.id.clone()).or_insert(0) += 1;
-                    }
                     if outcome.achieved {
                         achieved = true;
+                        auto.done_today(&task.id, &day);
                         auto.settled(&failed_key);
                         actions.push(format!("完成浏览 {}", task.title));
                         auto.last_action = Some(format!("已完成浏览 {}", task.title));
                         auto.last_action_at = Some(now);
                     } else {
+                        // Only what was reported is one of the tries.
+                        if outcome.reported {
+                            let counted = outcome.finished.max(task.finished).unwrap_or(0);
+                            auto.reported(&task.id, &day, counted);
+                        }
                         let error = outcome.error.as_deref();
                         let error = error.unwrap_or("已上报，蔚来还没有算上");
                         let problem = format!("浏览 {}：{error}", task.title);
@@ -3821,6 +3994,9 @@ async fn perform_welfare<T: Transport>(
                     }
                 }
                 Err(message) => {
+                    if message.contains(REFUSED_BY_NIO) {
+                        auto.reported(&task.id, &day, task.finished.unwrap_or(0));
+                    }
                     let problem = format!("浏览 {}：{message}", task.title);
                     let first = auto.refused(&failed_key, now, problem, &mut action_errors);
                     auto.last_action = Some(format!("自动浏览失败：{message}"));
@@ -4099,8 +4275,8 @@ async fn perform_welfare<T: Transport>(
                 waiting.extend(auto.problems.get(&plan_id).cloned());
                 continue;
             }
-            auto.problems.remove(&plan_id);
-            match open_mystery_box_plan(transport, job, &plan_id).await {
+            let (error, by_nio, over) = match open_mystery_box_plan(transport, job, &plan_id).await
+            {
                 Ok(result) => {
                     for item in &result.opened {
                         let label = item
@@ -4137,31 +4313,34 @@ async fn perform_welfare<T: Transport>(
                     if result.is_final() {
                         auto.pending_boxes.remove(&plan_id);
                     }
-                    if let Some(error) = &result.error {
-                        let first = failed.insert(plan_id.clone(), now).is_none();
-                        let problem = format!("开盒 {title}：{error}");
-                        auto.problems.insert(plan_id.clone(), problem.clone());
-                        action_errors.push(problem);
-                        auto.last_action = Some(format!("自动开盒失败：{error}"));
-                        auto.last_action_at = Some(now);
-                        if first {
-                            notify(job, "盲盒自动开启失败", &format!("{title}：{error}"));
-                        }
-                    } else {
-                        failed.remove(&plan_id);
-                    }
+                    let gone = result
+                        .error
+                        .as_deref()
+                        .is_some_and(|e| e.contains("不存在"));
+                    let over = result.is_final() || gone;
+                    (result.error, true, over)
                 }
-                Err(message) => {
-                    let first = failed.insert(plan_id.clone(), now).is_none();
-                    let problem = format!("开盒 {title}：{message}");
-                    auto.problems.insert(plan_id.clone(), problem.clone());
+                Err(message) => (Some(message), false, false),
+            };
+            if let Some(error) = error {
+                let first = failed.insert(plan_id.clone(), now).is_none();
+                let problem = format!("开盒 {title}：{error}");
+                // The lists of NIO go on naming a box whose lottery is over. That is said once.
+                let tell = match over {
+                    true => auto.problems.remove(&plan_id).is_some() || first,
+                    false => auto.explain(&plan_id, problem.clone(), by_nio),
+                };
+                if tell || !over {
                     action_errors.push(problem);
-                    auto.last_action = Some(format!("自动开盒失败：{message}"));
+                    auto.last_action = Some(format!("自动开盒失败：{error}"));
                     auto.last_action_at = Some(now);
-                    if first {
-                        notify(job, "盲盒自动开启失败", &format!("{title}：{message}"));
-                    }
                 }
+                if tell {
+                    notify(job, "盲盒自动开启失败", &format!("{title}：{error}"));
+                }
+            } else {
+                failed.remove(&plan_id);
+                auto.problems.remove(&plan_id);
             }
             auto.opened_boxes = opened.clone();
             auto.failed_opens = failed.clone();
@@ -4244,6 +4423,12 @@ async fn perform_welfare<T: Transport>(
                         continue;
                     }
                     let failed_key = format!("activity:{}", scene.id);
+                    // Refused because this part of the event had not begun: now it has.
+                    let failed = auto.failed_claims.get(&failed_key);
+                    let begun = scene.start_at.filter(|&at| at <= now);
+                    if failed.zip(begun).is_some_and(|(at, begun)| *at < begun) {
+                        auto.settled(&failed_key);
+                    }
                     if auto.waits(&failed_key, now, &mut waiting) {
                         continue;
                     }

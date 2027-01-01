@@ -835,7 +835,12 @@ fn check_target_with<'a, T: Transport + Sync>(
         .join("；");
         let prev_alert = prev.is_some_and(|p| p.alert);
         // Only when it can be bought again: the number goes down with everybody who buys.
-        let alert = status == "in_stock" && (prev_alert || !prev.is_some_and(was_in_stock));
+        let alert = match status.as_str() {
+            "in_stock" => prev_alert || !prev.is_some_and(was_in_stock),
+            // An answer without the product says nothing about what has to be told yet.
+            "unknown" => prev_alert,
+            _ => false,
+        };
         TargetCheck {
             item: StockWatchItemSnapshot {
                 id: target.id.clone(),

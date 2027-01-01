@@ -1414,3 +1414,31 @@ async fn a_redirect_is_not_followed() {
     server.abort();
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// It is there again during the quiet hours, and then one answer does not name the product.
+#[tokio::test]
+async fn an_alert_of_the_quiet_hours_survives_an_answer_without_the_product() {
+    let _guard = test_lock().lock().await;
+    let root = temp_root("quiet-untold");
+    let queue = root.join("notices.json");
+    let hour = nio_mated::change::now_ms() / 3_600_000 + 8;
+    let (from, to) = ((hour - 1).rem_euclid(24), (hour + 2).rem_euclid(24));
+    let quiet = format!("{from:02}:00-{to:02}:00");
+    let check = async |quiet: &str, answer: HttpResponse| {
+        let job = job_with(&root, &swap_env(&[("NIO_ALERT_QUIET", quiet)]), None);
+        let transport = MockTransport::new(move |_, _| Ok(answer.clone()));
+        let state = check_stock_watch_with(&transport, &job, Some("swap"), false).await;
+        state.unwrap().items[0].alert
+    };
+    let untold = || http_body(200, r#"{"code":0}"#.to_string());
+    check(&quiet, ok_body(goods_out_of_stock())).await;
+    assert!(check(&quiet, ok_body(goods_in_stock("换电券"))).await);
+    assert!(check(&quiet, untold()).await, "still to be told");
+    assert!(!queue.exists());
+    // Not while nobody knows whether it is there.
+    check("", untold()).await;
+    assert!(!queue.exists());
+    assert!(!check("", ok_body(goods_in_stock("换电券"))).await);
+    assert_eq!(read_json(&queue).as_array().unwrap().len(), 1);
+    std::fs::remove_dir_all(root).unwrap();
+}

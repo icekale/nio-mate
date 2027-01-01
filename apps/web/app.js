@@ -1,7 +1,7 @@
 import { keepLevel } from './access.js';
 import { showPage } from './frames.js';
 import { markVehicle, renderGarage, switchRange } from './garage.js';
-import { brandOf, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
+import { brandOf, feedbackUrl, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
 import { taskAccounts } from './accounts.js';
 import { renderRecent } from './recent.js';
 import { dressLogin, followBrand } from './skin.js';
@@ -78,7 +78,8 @@ async function updateNotice() {
   const response = await fetch('/api/app-update').catch(() => null);
   if (!response?.ok) return;
   const mine = pageAllowed('app', seen);
-  const { current, latest, dataMounted } = (await response.json()).update;
+  const { app, current, latest, dataMounted } = (await response.json()).update;
+  feedbackLink.href = feedbackUrl(globalThis.nioApp ? 'android' : app, current);
   for (const link of document.querySelectorAll('.data-notice')) link.hidden = !mine || dataMounted !== false;
   const version = mine && latest?.version;
   if (current !== appVersion) showVersion(current);
@@ -120,6 +121,10 @@ const navLink = (page, label) => {
   link.textContent = label;
   return link;
 };
+/* 读到版本号以后换成带版本号的地址 */
+const feedbackLink = Object.assign(document.createElement('a'), {
+  href: 'https://niomate.net/feedback.html', target: '_blank', rel: 'noopener', textContent: '反馈问题',
+});
 /* 这台设备能看到哪些页面，由会话决定 */
 let seen = {};
 function renderNavGroups(next) {
@@ -150,6 +155,7 @@ function showSection(key) {
   if (tabs.dataset.group !== group.id) {
     tabs.dataset.group = group.id;
     tabs.replaceChildren(...group.pages.map(id => navLink(id, labelOf(id, seen.level))));
+    if (group.id === 'settings') tabs.append(feedbackLink);
   }
   const home = page === 'home';
   const container = byId('workspace');

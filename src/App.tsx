@@ -445,7 +445,7 @@ export default function App() {
       setStockWatch(state);
       // 没有显示出来的不算提醒过，免打扰时段过后由服务来提醒
       const alerted: typeof state.items = [];
-      for (const item of state.items.filter((item) => item.alert)) {
+      for (const item of state.items.filter((item) => item.alert && item.status === "in_stock")) {
         if (!await notifyStockInStock(item)) continue;
         await ackStockWatchAlert(item.id);
         alerted.push(item);
