@@ -3646,7 +3646,7 @@ async fn changing_words_are_told_once() {
                 _ if path.ends_with("/plan_info") && n % 3 == 2 => {
                     Some(http_body(502, "bad gateway".into()))
                 }
-                _ if path.ends_with("/plan_info") && over => {
+                _ if path.ends_with("/plan_info") && over && n % 3 == 0 => {
                     Some(refusal("activity_not_exist", "活动不存在"))
                 }
                 _ if path.ends_with("/plan_info") => Some(refusal("busy", &words)),
@@ -3780,4 +3780,108 @@ async fn a_landing_box_is_opened_once_a_day_at_most() {
     .await;
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!(saved["auto"]["openedBoxes"].as_array().unwrap().len(), 1);
+}
+
+/// The list still says that the article has to be read; the task itself says that it is done.
+#[tokio::test]
+async fn an_article_that_counted_is_not_reported_again() {
+    let _guard = test_lock().lock().await;
+    let on = [("NIO_WELFARE_AUTO_BROWSE", "1")];
+    let root = temp_root("article-lag");
+    let link = "https://app.nio.com/content?id=77&type=article";
+    let reports = Arc::new(AtomicUsize::new(0));
+    for hours in 0..5 * 24 {
+        let reports = reports.clone();
+        check_at(&root, &on, hours * HOUR, move |request| {
+            let path = request.url.path();
+            let done = reports.load(Ordering::SeqCst) > 0;
+            match path {
+                "/moat/10086/n/a/app/bs/csd-task/in/v2/page" => Some(ok(
+                    json!({"items": [{"id": "c1", "name": "浏览推文", "link": link}]}),
+                )),
+                _ if path.ends_with("/v2/detail") => Some(ok(match done {
+                    true => json!({"id": "c1", "name": "浏览推文", "finished_task": {"id": "rf", "status": 0}}),
+                    false => json!({"id": "c1", "name": "浏览推文"}),
+                })),
+                _ if path.ends_with("/event/sync") => {
+                    reports.fetch_add(1, Ordering::SeqCst);
+                    Some(ok(json!({})))
+                }
+                _ => None,
+            }
+        })
+        .await;
+    }
+    assert_eq!(reports.load(Ordering::SeqCst), 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// It was reported, and whether it counted cannot be read. The title has nothing to do with it.
+#[tokio::test]
+async fn a_report_counts_as_a_try_whatever_comes_after_it() {
+    let _guard = test_lock().lock().await;
+    let on = [("NIO_WELFARE_AUTO_BROWSE", "1")];
+    let link = "https://app.nio.com/content?id=77&type=article";
+    let reported = Arc::new(AtomicUsize::new(0));
+    let reply = move |request: &HttpRequest| {
+        let path = request.url.path();
+        match path {
+            "/moat/10086/n/a/app/bs/csd-task/in/v2/page" => {
+                reported.store(0, Ordering::SeqCst);
+                Some(ok(
+                    json!({"items": [{"id": "c1", "name": "了解指纹解锁", "link": link}]}),
+                ))
+            }
+            _ if path.ends_with("/v2/detail") => Some(match reported.load(Ordering::SeqCst) {
+                0 => ok(json!({"id": "c1", "name": "了解指纹解锁"})),
+                _ => http_body(502, "bad gateway".into()),
+            }),
+            _ if path.ends_with("/event/sync") => {
+                reported.store(1, Ordering::SeqCst);
+                Some(ok(json!({})))
+            }
+            _ => None,
+        }
+    };
+    let (sent, _) = checks_every(3 * HOUR, "report-unread", &on, 80, reply).await;
+    assert_eq!(count(&sent, "/event/sync"), 6);
+}
+
+/// First it had no draws, which is for the page only. The refusal after that has to be told.
+#[tokio::test]
+async fn a_box_that_waited_and_is_refused_is_told() {
+    let _guard = test_lock().lock().await;
+    let (notify_url, told, server) =
+        spawn_server(20, |_, _| (200, r#"{"ok":true}"#.to_string())).await;
+    let on = [
+        ("NIO_NOTIFY_WEBHOOK", notify_url.as_str()),
+        ("NIO_GROUP_BOX_AUTO_RECEIVE", "1"),
+        ("NIO_GROUP_BOX_LINKS", "g1:123456789012:plan-g"),
+        ("NIO_MYSTERY_BOX_AUTO_OPEN", "1"),
+    ];
+    let root = temp_root("waited-refused");
+    for n in 0..6 {
+        let reply = move |request: &HttpRequest| {
+            let path = request.url.path();
+            match path {
+                _ if path.ends_with("/group-mystery-box/receive") => Some(ok(
+                    json!({"is_received": true, "is_drew_lottery": false, "remain_draw_times": 1}),
+                )),
+                _ if path.ends_with("/plan_info") => Some(ok(json!({
+                    "id": "plan-g", "name": "盲盒", "status": 1, "remain_times": i64::from(n % 2 == 1),
+                }))),
+                _ if path.ends_with("/mystery_box/open") => Some(refusal("risk", "操作异常")),
+                _ => None,
+            }
+        };
+        let (_, saved) = check_at(&root, &on, n * 7 * HOUR, reply).await;
+        assert!(saved["error"].as_str().unwrap().contains("开盒"));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let told = told.lock().unwrap().clone();
+    let times = |text: &str| told.iter().filter(|request| request.contains(text)).count();
+    assert_eq!(times("操作异常"), 1);
+    assert_eq!(times("还没有可以开的次数"), 0);
+    server.abort();
 }
