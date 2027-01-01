@@ -3085,6 +3085,7 @@ window.nioWords = {
 window.nioServerWords = {
   "一次": "Once",
   "下单时间": "Ordered at",
+  "不知道价钱的没有算进去": "Without those whose price is not known",
   "从哪天起": "From",
   "从哪天起、哪些日子、几点到几点、每度多少元": "From which day, on which days, from when to when, CNY per kWh. * is the price at other times",
   "停车规则": "Parking rule",

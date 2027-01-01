@@ -1,6 +1,8 @@
 //! Every record of a car as plain tables, each column with what it means. They go into one file that
 //! opens without this app, and other programs read the same tables.
 
+use std::collections::BTreeSet;
+
 use nio_core::parking::ParkingRule;
 use nio_core::tariff::{Tariff, TariffDays};
 use nio_core::{round2, CostSource, EnergyKind, SessionSource, VehicleLogPosition};
@@ -9,6 +11,7 @@ use serde_json::Value;
 use crate::energy::{epoch_ms, js_string, order_vehicle, parse_order_cost, safe_order_location};
 use crate::fixed_costs::{CostKind, CostPer};
 use crate::orders::order_no_text;
+use crate::statistics::EnergyBill;
 use crate::{DrivePositionSample, EnergyListQuery, Result, Store};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -160,7 +163,7 @@ static DAY_COLUMNS: [Column; 11] = [
     ("换电次数", ""),
     ("充电次数", "含按行程推算的，中间没开车的几次算一次"),
     ("充电度数（kWh）", ""),
-    ("补能花费（元）", ""),
+    ("补能花费（元）", "不知道价钱的没有算进去"),
     ("停车费（元）", ""),
 ];
 static MONTH_COLUMNS: [Column; 15] = [
@@ -171,10 +174,10 @@ static MONTH_COLUMNS: [Column; 15] = [
     ("行驶耗电（kWh）", "有些以前的行程没有耗电"),
     ("全部耗电（kWh）", "含停车时用掉的"),
     ("换电次数", ""),
-    ("换电花费（元）", ""),
+    ("换电花费（元）", "不知道价钱的没有算进去"),
     ("充电次数", "含按行程推算的，中间没开车的几次算一次"),
     ("充电度数（kWh）", ""),
-    ("充电花费（元）", ""),
+    ("充电花费（元）", "不知道价钱的没有算进去"),
     ("停车费（元）", ""),
     ("蔚来月报里程（km）", "和左边相同的说明那个月只有月报"),
     ("蔚来月报换电次数", ""),
@@ -301,6 +304,33 @@ fn time(at: Option<i64>) -> Cell {
     at.map_or(Cell::Empty, Cell::Time)
 }
 
+/// A sum of 0 may only say that none of its parts is known.
+fn known(sum: f64, known: bool) -> Cell {
+    Some(sum).filter(|sum| known || *sum != 0.0).into()
+}
+
+/// Trips, distance, minutes and energy: days and months have the same fields.
+macro_rules! driven {
+    ($row:expr) => {{
+        let row = &$row;
+        let still = row.drive_distance_km == 0.0;
+        [
+            known(row.drive_count as f64, still),
+            row.drive_distance_km.into(),
+            known(row.drive_minutes as f64, still || row.drive_count > 0),
+            known(row.drive_energy_kwh, still || row.drive_measured_km > 0.0),
+            known(row.used_kwh, false),
+        ]
+    }};
+}
+
+/// The days or months, by the first `digits` of the date, with a refill whose price is known.
+fn priced<'a>(bills: &'a [EnergyBill], kind: &str, digits: usize) -> BTreeSet<&'a str> {
+    let bills = bills.iter().filter(|bill| bill.cost.is_some());
+    let bills = bills.filter(|bill| bill.kind.starts_with(kind));
+    bills.map(|bill| &bill.day[..digits]).collect()
+}
+
 /// As many cells in each row as there are columns.
 fn table<const N: usize>(
     columns: &'static [Column; N],
@@ -361,19 +391,23 @@ impl Store {
             TRIPS => self.trip_table(profile, vehicle)?,
             ENERGY => self.energy_table(profile, vehicle)?,
             DAYS => {
-                let days = self.vehicle_statistics(profile, vehicle, now)?.days;
-                let rows = days.into_iter().map(|day| {
+                let stats = self.vehicle_statistics(profile, vehicle, now)?;
+                let paid = priced(&stats.bills, "", 10);
+                let rows = stats.days.into_iter().map(|day| {
+                    let [trips, km, minutes, kwh, used] = driven!(day);
+                    let refills = day.swap_count + day.charge_count;
+                    let paid = refills == 0 || paid.contains(day.day.as_str());
                     [
                         day.day.into(),
-                        day.drive_count.into(),
-                        day.drive_distance_km.into(),
-                        day.drive_minutes.into(),
-                        day.drive_energy_kwh.into(),
-                        day.used_kwh.into(),
+                        trips,
+                        km,
+                        minutes,
+                        kwh,
+                        used,
                         day.swap_count.into(),
                         day.charge_count.into(),
-                        day.charge_energy_kwh.into(),
-                        day.energy_cost.into(),
+                        known(day.charge_energy_kwh, day.charge_count == 0),
+                        known(day.energy_cost, paid),
                         day.parking_cost.into(),
                     ]
                 });
@@ -588,25 +622,37 @@ impl Store {
 
     fn month_table(&self, profile: &str, vehicle: &str, now: i64) -> Result<Table> {
         let reports = self.swap_readings(profile, vehicle)?.months;
-        let months = self.vehicle_statistics(profile, vehicle, now)?.months;
-        let rows = months.into_iter().map(|month| {
+        let stats = self.vehicle_statistics(profile, vehicle, now)?;
+        let (swaps, charges) = (
+            priced(&stats.bills, "swap", 7),
+            priced(&stats.bills, "charge", 7),
+        );
+        let rows = stats.months.into_iter().map(|month| {
             let report = reports
                 .get(&month.month)
                 .filter(|report| !report.days.is_empty());
             let counted = report.and_then(|report| report.counted).unwrap_or_default();
             let km = report.map(|report| report.days.values().map(|day| day.km).sum::<f64>());
+            let [trips, driven, minutes, kwh, used] = driven!(month);
+            let paid = |refills: i64, priced: &BTreeSet<&str>| {
+                refills == 0 || priced.contains(month.month.as_str())
+            };
+            let paid = (
+                paid(month.swap_count, &swaps),
+                paid(month.charge_count, &charges),
+            );
             [
                 month.month.into(),
-                month.drive_count.into(),
-                month.drive_distance_km.into(),
-                month.drive_minutes.into(),
-                month.drive_energy_kwh.into(),
-                month.used_kwh.into(),
+                trips,
+                driven,
+                minutes,
+                kwh,
+                used,
                 month.swap_count.into(),
-                month.swap_cost.into(),
+                known(month.swap_cost, paid.0),
                 month.charge_count.into(),
-                month.charge_energy_kwh.into(),
-                month.charge_cost.into(),
+                known(month.charge_energy_kwh, month.charge_count == 0),
+                known(month.charge_cost, paid.1),
                 month.parking_cost.into(),
                 km.into(),
                 counted.swaps.map(|times| times as f64).into(),
