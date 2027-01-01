@@ -978,6 +978,7 @@ html.part { overflow: hidden; }
 .account-cars img { width: min(132px, 100%); height: 52px; object-fit: contain; }
 .account-cars span { max-width: 100%; overflow-wrap: anywhere; font-weight: 500; }
 @container (max-width: 620px) {
+  .card-head > p { margin-top: 12px; }
   .account-list > li { grid-template-columns: minmax(0, 1fr); }
   .account-list > li > .row:nth-child(2) { order: 1; margin: 0; }
   .account-cars { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
