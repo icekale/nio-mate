@@ -90,6 +90,14 @@ impl Store {
         self.load_orders(sql, &[&profile, &vehicle_id])
     }
 
+    /// What anybody ordered for this car, newest first and each order once.
+    pub fn orders_naming(&self, vehicle_id: &str) -> Result<Vec<Value>> {
+        let mut orders = self.orders_elsewhere("", vehicle_id)?;
+        let mut known = BTreeSet::new();
+        orders.retain(|order| known.insert(number(order)));
+        Ok(orders)
+    }
+
     /// The orders of the account that keeps the records of this car, and those that other accounts
     /// made for it. Newest first.
     pub(crate) fn orders_for_car(&self, profile: &str, vehicle_id: &str) -> Result<Vec<Value>> {

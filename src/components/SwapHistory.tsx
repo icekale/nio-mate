@@ -129,7 +129,7 @@ function OrderTableSection({
 /** 列出的是哪辆车的订单；选单台车时，写明账号里还有几笔不在这里 */
 function whoseOrders(data: ChangeResponse, cars: OrderCar[], shown: number): string {
   const orders = data.resultData.data, car = cars.find(item => item.shown);
-  if (!severalCars(cars) || !car) return t`当前账号共 ${shown} 笔订单`;
+  if (!car || !severalCars(cars) && !car.former) return t`当前账号共 ${shown} 笔订单`;
   if (everyCar()) {
     const { counts, unnamed } = ordersPerCar(orders, cars);
     return t`所有车共 ${shown} 笔订单：${counts.map(([name, count]) => t`${name} ${count} 笔`).join(t`，`)}${unnamed ? t`，${unnamed} 笔没写是哪辆车` : ""}`;
