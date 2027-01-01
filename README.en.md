@@ -320,6 +320,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 - **Checked against NIO**: a new card under Statistics compares distance, swaps and charged energy of every finished month with NIO's monthly report, and swap costs with the orders. Months that differ show by how much and why, and every month can be opened. It only compares and never changes your figures.
 - **Public charging counts with what was paid**: charging paid in the NIO app now counts with the amount and place of its order. Before, only swap orders did, and charging needed a geofence price or your own entry. Charges the car shows no record of are listed as well.
+- **How much swaps saved you**: "Totals" now has "Saved on swaps", the amount covered by benefits, vouchers and subsidies. It follows the chosen period and adds up all cars when you choose them. "Swap statistics" under "Service orders" shows it too. It is left out when nothing was covered.
 
 **Firefly** (none of this has been confirmed with a real Firefly account or car yet; when something cannot be read, the car's status is not affected. Please tell us how it goes in [Issues](https://github.com/icekale/nio-mate/issues))
 

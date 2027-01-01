@@ -29,6 +29,8 @@ pub struct MonthStatistics {
     pub charge_cost: f64,
     pub swap_count: i64,
     pub swap_cost: f64,
+    /// What benefits, coupons and subsidies covered of the price of the swaps.
+    pub swap_saved: f64,
     pub parking_cost: f64,
     /// Also the trips NIO recorded before this app did.
     pub drive_count: i64,
@@ -76,6 +78,8 @@ pub struct DayStatistics {
     pub charge_estimated_count: i64,
     pub charge_energy_kwh: f64,
     pub swap_count: i64,
+    /// As in `MonthStatistics`.
+    pub swap_saved: f64,
     pub energy_cost: f64,
     pub drive_count: i64,
     pub drive_distance_km: f64,
@@ -244,6 +248,11 @@ impl Store {
             entry.swap_count = row.get(2)?;
             entry.energy_cost = round2(row.get(3)?);
             entry.charge_energy_kwh = round2(row.get(4)?);
+        }
+        for (day, saved) in self.saved_on_swaps(profile, vehicle_id)? {
+            let month = months.entry(day[..7].to_string()).or_default();
+            month.swap_saved = round2(month.swap_saved + saved);
+            days.entry(day).or_default().swap_saved = round2(saved);
         }
 
         // Read once for the charges, the distances, the energy and the habits.

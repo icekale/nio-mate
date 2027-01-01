@@ -182,3 +182,13 @@ test("the drive summary counts every day since the first drive", () => {
   const replaced = [car("2025-01-01", [30_000]), car("2025-10-28", [6_500])];
   assert.equal(driveSummary(replaced, null, "2025-12-31")?.perYearKm, 36_500);
 });
+
+test("换电省下的钱跟着所选时间算，几辆车时相加，旧版服务器没有时为 0", () => {
+  const car = (saved: number) => ({ ...stats, months: [month("2025-12", { swapSaved: saved }), month("2026-01", { swapSaved: 100 })],
+    days: [dayRow("2025-12-30", { swapSaved: saved }), dayRow("2026-01-05", { swapSaved: 100 })] });
+  const both = combineStatistics([car(90), car(50), stats]);
+  assert.equal(periodStatistics(both, null).total.swapSaved, 340);
+  assert.equal(periodStatistics(both, "2025").total.swapSaved, 140);
+  assert.equal(periodTotal(both, { first: "2026-01-01", last: "2026-01-07" }).swapSaved, 200);
+  assert.equal(periodStatistics(stats, null).total.swapSaved, 0);
+});
