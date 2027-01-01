@@ -360,8 +360,7 @@ impl Store {
         } = self.trips_and_refills(profile, vehicle_id, true)?;
         let mut stays = Vec::new();
         for (index, before) in trips.iter().enumerate() {
-            // The stops of a joined trip. NIO does not say what they are called, nor what the battery
-            // held.
+            // The stops of a joined trip. NIO does not say what the battery held.
             for (stop, pair) in before.legs.windows(2).enumerate() {
                 let (from, to) = (pair[0].end_at, pair[1].start_at);
                 let ((lat, lng), next) = (pair[0].end, pair[1].start);
@@ -373,7 +372,7 @@ impl Store {
                         to,
                         lat,
                         lng,
-                        address: None,
+                        address: pair[0].to.clone(),
                         start_soc: None,
                         end_soc: None,
                         lost_soc: None,

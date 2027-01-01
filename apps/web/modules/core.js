@@ -673,8 +673,9 @@ const assistKind = state => ASSIST_KINDS[state === 0 ? 0 : state >= 3 ? state - 
 /** 路上有没有用过辅助驾驶 */
 export const usedAssist = positions => positions.some(position => position.assist > 0);
 
-/** 合并过的行程，中途停着的时间不算行驶；停车前后的点可能还带着车速，所以按距离判断 */
-function stoodBetween(from, to) {
+/** 合并过的行程，中途停着的时间不算行驶。知道每一段的起止时就按它；不知道时，停车前后的点可能还带着车速，所以按距离判断 */
+function stoodBetween(from, to, legs) {
+  if (legs) return !legs.some(leg => from.sampledAt >= leg.startAt && to.sampledAt <= leg.endAt);
   const minutes = (to.sampledAt - from.sampledAt) / 60_000;
   return minutes >= 30 && distanceKm(from.lat, from.lng, to.lat, to.lng) / minutes * 60 < 10;
 }
@@ -682,10 +683,10 @@ function stoodBetween(from, to) {
 /**
  * 曲线的横轴：中途停着的时间不占位置。`stretches` 是每一段开车的起止时间，`at` 把时间换成 0 到 1 的位置，`time` 反过来。
  */
-export function driveAxis(positions, startAt, endAt) {
+export function driveAxis(positions, startAt, endAt, legs) {
   const stretches = [{ from: Math.min(startAt, positions[0].sampledAt), to: 0 }];
   positions.slice(1).forEach((to, i) => {
-    if (!stoodBetween(positions[i], to)) return;
+    if (!stoodBetween(positions[i], to, legs)) return;
     stretches[stretches.length - 1].to = positions[i].sampledAt;
     stretches.push({ from: to.sampledAt, to: 0 });
   });
@@ -741,13 +742,13 @@ export function axisTicks(low, high) {
   return Array.from({ length: best.count + 1 }, (_, i) => Number(((best.from + i) * best.step).toFixed(6)));
 }
 
-/** 一次行程里各速度区间占多少时间，慢的在前；没有出现的区间不列出 */
-export function speedShares(positions) {
+/** 一次行程里各速度区间占多少时间，慢的在前；没有出现的区间不列出。`legs` 是合并过的行程的每一段 */
+export function speedShares(positions, legs) {
   const bands = SPEED_BANDS.map(([limit, color, label]) => ({ limit, color, label, minutes: 0 }));
   positions.slice(1).forEach((to, i) => {
     const minutes = (to.sampledAt - positions[i].sampledAt) / 60_000;
     if (!(minutes > 0)) return;
-    if (stoodBetween(positions[i], to)) return;
+    if (stoodBetween(positions[i], to, legs)) return;
     const speed = speedBetween(positions[i], to);
     bands.find(band => speed < band.limit).minutes += minutes;
   });

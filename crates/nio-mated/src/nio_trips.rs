@@ -8,7 +8,8 @@ use nio_auth::{SavedLogin, SessionMachine};
 use nio_core::{local_day_key, DAY_MS, SHANGHAI_OFFSET_MS};
 use nio_fetch::{SessionClient, Transport};
 use nio_store::swap_readings::{swap_arrival_offset, Charge, DayUse, SwapReading};
-use nio_store::trip_answers::{TripAnswers, WantedTrips};
+pub(crate) use nio_store::trip_answers::time_ms;
+use nio_store::trip_answers::{address_of, TripAnswers, WantedTrips};
 use nio_store::trip_energy::{Assisted, Climb, ListedTrip, SpeedUse, TripReading, WantedTrip};
 use nio_store::trip_routes::{Pace, TripRoute};
 use nio_store::Store;
@@ -406,21 +407,6 @@ fn route_of(trip: &Value) -> Option<TripRoute> {
     Some(route.with_pace(&pace))
 }
 
-/// From the province down to the building or shop next to it, as the other addresses are written.
-fn address_of(location: &Value) -> Option<String> {
-    let text = |field: &str| location[field].as_str().map_or("", str::trim);
-    let mut address = String::new();
-    // Shanghai is both a province and a city.
-    for part in ["province", "city", "district"].map(text) {
-        if !address.ends_with(part) {
-            address.push_str(part);
-        }
-    }
-    let spot = ["poi", "address", "road_name"].map(text);
-    address.push_str(spot.into_iter().find(|name| !name.is_empty()).unwrap_or(""));
-    (!address.is_empty()).then_some(address)
-}
-
 /// What the battery held at the `start` or the `end` of the trip.
 fn charge_of(trip: &Value, side: &str) -> Option<Charge> {
     Some(Charge {
@@ -800,6 +786,8 @@ impl<T: Transport> Reader<'_, T> {
             saved.map_err(later)?;
             let saved = store.save_trip_route(profile, car, id, route.as_ref());
             saved.map_err(later)?;
+            let split = store.split_trip(profile, car, id, found.as_ref());
+            split.map_err(later)?;
         }
         if let Some(kept) = &self.kept {
             let (answer, track) = (found.as_ref(), route.is_some());
@@ -911,11 +899,6 @@ fn is_answer(body: &Value) -> bool {
         Some("invalid_param") => body["debug_msg"] == "invalid month",
         _ => false,
     }
-}
-
-pub(crate) fn time_ms(value: &Value) -> Option<i64> {
-    let at = value.as_i64()?;
-    Some(if at < 100_000_000_000 { at * 1000 } else { at })
 }
 
 #[cfg(test)]
@@ -1556,6 +1539,91 @@ mod tests {
             assert_eq!(read(now + day * DAY_MS).await, asked, "day {day}");
             assert_eq!((points("nio-one"), points("nio-two")), (60, 60));
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Four trips the owner joined: two before midnight, and after short stops two in the morning.
+    /// In seconds after `LONG_S`, minutes and km.
+    const JOINED: [(i64, i64, f64); 4] = [
+        (32_040, 200, 350.0),
+        (47_940, 180, 360.0),
+        (60_000, 180, 300.0),
+        (72_000, 200, 330.0),
+    ];
+
+    struct Joined;
+
+    impl Transport for Joined {
+        async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+            let what = request.url.path().rsplit('/').next().unwrap().to_string();
+            let query: HashMap<_, _> = request.url.query_pairs().into_owned().collect();
+            let month = query.get("month").cloned().unwrap_or_default();
+            let whole = json!({
+                "journey_id": "whole", "start_time": LONG_S + JOINED[0].0,
+                "end_time": LONG_S + 84_000, "trip_odometer": 1340.0,
+            });
+            let data = match (what.as_str(), month.as_str()) {
+                ("month_journeys", "2026-12") => json!({"detail": [whole]}),
+                ("month_journeys", _) => json!({"detail": []}),
+                ("whole", _) => {
+                    let (mut track, mut lat) = (Vec::new(), 27.0);
+                    for (from, minutes, km) in JOINED {
+                        for minute in 0..=minutes {
+                            let gone = km / 111.0 * minute as f64 / minutes as f64;
+                            track.push(json!({
+                                "timestamp": LONG_S + from + minute * 60, "speed": 110.0,
+                                "power_consumption": 20.0, "latitude": lat + gone, "longitude": 104.0,
+                            }));
+                        }
+                        lat += km / 111.0;
+                    }
+                    let trips = JOINED.iter().map(|(from, minutes, km)| {
+                        json!({
+                            "journey_id": format!("part-{from}"), "start_time": LONG_S + from,
+                            "journey_duration_by_minutes": minutes, "trip_odometer": km,
+                            "end_location": {"province": "示例省", "city": "示例市", "poi": from.to_string()},
+                        })
+                    });
+                    json!({
+                        "is_comb": true, "atom_trips_size": 4, "atom_trips": trips.collect::<Vec<_>>(),
+                        "trip_odometer": 1340.0, "trip_eng": 300.0, "track": track,
+                    })
+                }
+                _ => json!({"daily": []}),
+            };
+            let body = json!({"result_code": "success", "data": data});
+            Ok(HttpResponse {
+                status: 200,
+                body: body.to_string().into_bytes(),
+            })
+        }
+    }
+
+    /// Issue #233: the car stopped for less than half an hour, so the night and the next morning
+    /// counted for the day before.
+    #[tokio::test]
+    async fn a_joined_trip_counts_like_the_trips_it_was_made_of() {
+        let dir = std::env::temp_dir().join(format!("nio-joined-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let login: SavedLogin = serde_json::from_value(json!({
+            "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
+        }))
+        .unwrap();
+        let (slow, cancel) = (AtomicUsize::new(usize::MAX), AtomicBool::new(false));
+        let now = (LONG_S + 3 * DAY_S) * 1000;
+        let cars = ["a".to_string()];
+        read_trips(&Joined, &store, login, &cars, None, &slow, &cancel, now).await;
+        let days = store.vehicle_statistics("p", "a", now).unwrap().days;
+        let days: Vec<_> = days
+            .iter()
+            .map(|day| (day.day.as_str(), day.drive_distance_km, day.drive_count))
+            .collect();
+        let expected = [("2026-12-02", 710.0, 2), ("2026-12-03", 630.0, 2)];
+        assert_eq!(days, expected);
+        let drives = store.labelled_earlier_drives("p", "a").unwrap();
+        assert_eq!(drives.len(), 1, "still one trip in the list");
+        let first = drives[0].legs[0].end_address.as_deref();
+        assert_eq!(first, Some("示例省示例市32040"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
