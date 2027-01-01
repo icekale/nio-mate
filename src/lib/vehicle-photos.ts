@@ -25,20 +25,18 @@ export async function fetchVehiclePhotos(): Promise<PhotoMap | null> {
   }
 }
 
-async function finish(res: Response): Promise<PhotoMap> {
+async function change(angle: PhotoAngle, init: RequestInit): Promise<PhotoMap> {
+  const car = shownCar();
+  const res = await localFetch(`/api/vehicle-photos/${angle}`, init);
   const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; photos?: PhotoMap };
   if (!res.ok || !body.photos) throw new Error(body.error ?? `保存失败 (${res.status})`);
-  window.dispatchEvent(new CustomEvent<PhotoMap>(EVENT, { detail: body.photos }));
+  // 途中换了车的，页面上已经是另一辆的照片
+  if (shownCar() === car) window.dispatchEvent(new CustomEvent<PhotoMap>(EVENT, { detail: body.photos }));
   return body.photos;
 }
 
-export async function uploadVehiclePhoto(angle: PhotoAngle, file: File): Promise<PhotoMap> {
-  return finish(await localFetch(`/api/vehicle-photos/${angle}`, { method: "PUT", body: file }));
-}
-
-export async function deleteVehiclePhoto(angle: PhotoAngle): Promise<PhotoMap> {
-  return finish(await localFetch(`/api/vehicle-photos/${angle}`, { method: "DELETE" }));
-}
+export const uploadVehiclePhoto = (angle: PhotoAngle, file: File) => change(angle, { method: "PUT", body: file });
+export const deleteVehiclePhoto = (angle: PhotoAngle) => change(angle, { method: "DELETE" });
 
 export function photoUrl(angle: PhotoAngle, version: number): string {
   return `/api/vehicle-photos/${angle}?v=${version}` + (shownCar() ? "&vehicle=" + shownCar() : "");

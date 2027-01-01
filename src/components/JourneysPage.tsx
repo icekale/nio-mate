@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MapContainer, Polyline, TileLayer, Tooltip } from "react-leaflet";
@@ -67,6 +67,9 @@ function JourneyMap({ days }: { days: JourneyDay[] }) {
 export function JourneysPage({ stamp }: { stamp: unknown }) {
   const [version, setVersion] = useState(0);
   const { data: read, error } = useLoaded(load, stamp, version);
+  /** 保存途中也可能刚好读完一次 */
+  const latest = useRef(read);
+  latest.current = read;
   /** 刚保存的；保存后没有重新读到时，下一次修改要接着它，不然会把它删掉 */
   const [saved, setSaved] = useState<{ after: typeof read; journeys: Journey[] } | null>(null);
   const data = useMemo(() => read && saved?.after === read ? { ...read, journeys: saved.journeys } : read, [read, saved]);
@@ -88,7 +91,7 @@ export function JourneysPage({ stamp }: { stamp: unknown }) {
       const res = await localFetch("/api/journeys", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ journeys: next }) });
       const body = (await res.json().catch(() => ({}))) as { error?: string; journeys?: Journey[] };
       if (!res.ok) throw new Error(body.error ?? "保存失败");
-      setSaved({ after: read, journeys: body.journeys ?? next });
+      setSaved({ after: latest.current, journeys: body.journeys ?? next });
       setDraft(null);
       setSelected(show);
       setVersion(value => value + 1);

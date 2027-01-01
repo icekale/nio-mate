@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   chargeText, combineStatistics, countedVehicles, driveSummary, drivingHabits, groupPlaces, inPeriod, monthlyParking, odometerGrowth, periodStatistics, periodTotal, recordedCharges, statisticsYears, unpricedCharges, type Span, type VehicleEntry,
 } from "../lib/statistics";
@@ -61,10 +61,13 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
   const current = vehicles.find(vehicle => vehicle.selected);
   /** 刚保存的固定支出和油耗；保存后没有重新读到时，下一次修改要接着它，不然会把它删掉 */
   const [saved, setSaved] = useState<{ after: VehicleEntry[]; costs: FixedCostList } | null>(null);
+  /** 保存途中也可能刚好读完一次 */
+  const latest = useRef(vehicles);
+  latest.current = vehicles;
   const costs = saved?.after === vehicles ? saved.costs : current?.statistics.fixedCosts;
   const keep = (next: FixedCostList) => {
     const bills = costs?.costs.filter(cost => cost.bill) ?? [];
-    setSaved({ after: vehicles, costs: { ...next, costs: [...next.costs.filter(cost => !cost.bill), ...bills] } });
+    setSaved({ after: latest.current, costs: { ...next, costs: [...next.costs.filter(cost => !cost.bill), ...bills] } });
     return reload();
   };
   const places = useMemo(() => groupPlaces(stats.bills.filter(bill => inPeriod(bill.day, period))).filter(place => place.count || place.cost), [stats, period]);
