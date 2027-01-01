@@ -1,0 +1,42 @@
+name: Docker Hub
+
+# 正式版公开后，把 ghcr 上的镜像原样复制到 Docker Hub，不重新构建。漏传或要补传时手动运行，填版本号。
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 版本号，如 2.12.2
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: dockerhub
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SOURCE: ghcr.io/icekale/nio-mate
+      TARGET: docker.io/icekale/nio-mate
+      TAG: ${{ github.event.release.tag_name || format('v{0}', inputs.version) }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: 登录 Docker Hub
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: echo "$DOCKERHUB_TOKEN" | docker login -u icekale --password-stdin
+      - name: 复制两种架构的镜像
+        run: |
+          version=${TAG#v}
+          tags=(-t "$TARGET:$version")
+          # 补传旧版本时不动 latest
+          if [ "$(gh release view --json tagName -q .tagName)" = "$TAG" ]; then tags+=(-t "$TARGET:latest"); fi
+          docker buildx imagetools create "${tags[@]}" "$SOURCE:$version"
+          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
+          docker buildx imagetools inspect "$TARGET:$version"
+          test "$(digest "$SOURCE:$version")" = "$(digest "$TARGET:$version")"
