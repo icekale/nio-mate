@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.13.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.14.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -316,11 +316,15 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ## Changelog
 
-### Unreleased
+### v2.14.0
 
 - **The Android app shows the last known status when it can't reach the server**: while it is still connecting, or when you are out and can't reach home, you first see each car's last battery level, range, lock state and when it was read, instead of a blank page or just an error.
 - **Pull down to refresh**: on a phone, pull down at the top of the home page to do the same as "Refresh status". It works in the browser too.
-- **The Android app tells you about new versions**: the home page and Settings → App updates say so, with a link to the download.
+- **The Android app tells you about new versions**: the home page and Settings → App updates say so, with a link to the download. This and the last known status need the new Android package; pull to refresh comes with the server.
+- **Android app: full-width punctuation in the server address**: the "。" and "：" of a Chinese keyboard are now accepted.
+- **"Automatic tasks" rearranged**: it starts with the rewards you can collect. Those of the task centre were not counted before and are now included. The four separate task lists are one list with progress and deadlines. The sync status of the car, orders and so on is a few lines at the end.
+- **"Points check-in" rearranged**: it has "Check in" at the top. The 12 switches are grouped into check-in, rewards and tasks, and mystery boxes and events, and "Saved" appears below the one you changed. If no links are entered for group chat boxes, the page says that nothing is collected. The fields for links and event ids appear once their switch is on.
+- **"Stock alerts" rearranged**: it starts with whether swap and driving service vouchers are in stock and when that was last checked, and you can check right away. The sign-in is folded away once it is entered, and a failed save is shown in red.
 - **Switching cars on a phone works like the NIO app**: the top shows the name of the current car. Tap it to open "Choose a car" from the bottom, with a card for each car showing its picture and battery level, and tap a card to switch. This works on every page, and you stay on the page you were on. On a computer the cars are still listed at the top.
 - **Open the user guide from the app**: the footer of the web version and Settings in the Mac app now have "User guide", which opens the [feature guide](https://niomate.net/en/guide.html) on the website. "See how to set one up" on the connection page of the Android app now opens the [installation guide](https://niomate.net/en/install.html#nas) on the website instead of GitHub.
 

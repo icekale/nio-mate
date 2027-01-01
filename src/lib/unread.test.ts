@@ -32,6 +32,22 @@ test("没有读到账号或福利时报错，不当作没有：不然看的和�
   await assert.rejects(fetchRewardAccounts("tasks"), /无法读取账号 \(502\)/);
   await assert.rejects(fetchWelfareSnapshot(), /无法读取福利 \(502\)/);
   status = 200;
-  assert.deepEqual(await fetchRewardAccounts("tasks"), [], "旧版服务器不说");
+  assert.deepEqual(await fetchRewardAccounts("tasks"), { accounts: [], expired: "" }, "旧版服务器不说");
   assert.equal(await fetchWelfareSnapshot(), null, "还没有检查过");
+});
+
+test("蔚来账号都失效了才算失效，并分清正在看的是不是它", async () => {
+  const real = globalThis.fetch;
+  const ask = async (results: string[], shown: string) => {
+    const accounts = results.map((result, i) => ({ key: `n${i}`, title: "蔚来", name: null, brand: "nio", result, cars: 1, tasks: true }));
+    globalThis.fetch = async () => Response.json({ accounts: [...accounts, { key: "o", title: "乐道", name: null, brand: "onvo", result: "unchanged", cars: 1, tasks: true }], session: { nioAccount: "n0", result: shown } });
+    const found = await fetchRewardAccounts("checkin");
+    return [found.accounts.length, found.expired];
+  };
+  try {
+    assert.deepEqual(await ask(["unchanged"], "unchanged"), [1, ""]);
+    assert.deepEqual(await ask(["reauth"], "unchanged"), [0, "other"], "正在看乐道的车");
+    assert.deepEqual(await ask(["reauth"], "reauth"), [0, "shown"], "页面上方写着");
+    assert.deepEqual(await ask(["reauth", "unchanged"], "unchanged"), [1, ""]);
+  } finally { globalThis.fetch = real; }
 });

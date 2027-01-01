@@ -495,6 +495,7 @@ export default function App() {
   const handleStockWatchPollSecChange = useCallback(async (pollSec: number) => {
     const state = await saveStockWatchPollSec(pollSec);
     if (state) setStockWatch(state);
+    return Boolean(state);
   }, []);
 
   const handleStockWatchAuthSave = useCallback(async (auth: { cookie?: string; token?: string }) => {

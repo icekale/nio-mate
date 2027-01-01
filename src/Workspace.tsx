@@ -76,7 +76,7 @@ async function readSection(section: Section) {
   const began = performance.now();
   // 签到和福利按账号分开，不止一个时先定下看哪一个
   const rewards = section === "checkin" || section === "tasks";
-  const accounts = rewards ? await fetchRewardAccounts(section) : [];
+  const { accounts, expired } = rewards ? await fetchRewardAccounts(section) : { accounts: [], expired: "" as const };
   const saved = readRewardsAccount();
   const chosen = accounts.find(({ key }) => key === saved) ?? accounts[0];
   const onvo = chosen?.brand === "onvo";
@@ -111,7 +111,7 @@ async function readSection(section: Section) {
     section === "orders" ? fetchMaintenance().catch((err: Error) => err) : [],
   ]);
   const recorded = recordedTrips(drives, vehicle?.data?.status?.exterior_status?.mileage);
-  return { began, accounts, account, onvo, vehicle, meta, history, journeys,
+  return { began, accounts, expired, account, onvo, vehicle, meta, history, journeys,
     // 填写了接口时以蔚来的数据为准，读取失败也显示原因
     journey: journey?.journey || journey?.error ? journey : recorded.journey,
     daily: daily ?? recorded.daily,
@@ -150,7 +150,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     try {
       const [next] = await Promise.all([readSection(section), ...parts[section].map(item => item.ready())]);
       if (request.current !== id) return;
-      setData(prev => next.maintenance ? next : { ...next, maintenance: prev?.maintenance ?? null });
+      setData(prev => ({ ...next, maintenance: next.maintenance ?? prev?.maintenance ?? null, stock: next.stock ?? prev?.stock ?? null }));
       setUnread("");
     } catch (err) {
       if (request.current !== id) return;
@@ -278,7 +278,8 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     {section === "trends" && data && <Trends stamp={data} />}
     {section === "app" && data && <AppUpdate />}
     {section === "account" && data && <Account stamp={data} onLook={onLook ?? (car => parent.postMessage({ companion: car.key }, location.origin))} />}
-    {section === "tasks" && data && <Tasks key={data.account} onvo={data.onvo} onOpenLog={may("admin") ? () => navigate("sync", "log") : undefined} />}
+    {section === "tasks" && data && <Tasks key={data.account} onvo={data.onvo} onOpenLog={may("admin") ? () => navigate("sync", "log") : undefined}
+      onOpenSwitches={may("admin") && !data.onvo ? () => navigate("checkin") : undefined} />}
     {isOrders && data && <>
       {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}
       {data.maintenance?.length ? <Maintenance initial={data.maintenance} /> : null}
@@ -295,7 +296,15 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
         onStockWatchPollSecChange={async sec => {
           const stock = await saveStockWatchPollSec(sec);
           if (stock) setData(prev => prev && { ...prev, stock });
+          return !!stock;
         }}
+        onCheckStock={async () => {
+          const stock = await triggerStockWatchCheck();
+          if (stock) setData(prev => prev && { ...prev, stock });
+          return !!stock;
+        }}
+        expired={data.expired}
+        onOpenAccount={may("admin") ? () => navigate("account") : undefined}
         onSaveStockWatchAuth={async auth => {
           const stock = await saveStockWatchAuth(auth);
           if (stock) setData(prev => prev && { ...prev, stock });
