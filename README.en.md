@@ -316,6 +316,10 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ## Changelog
 
+### Unreleased
+
+- **Switching cars on a phone works like the NIO app**: the top shows the name of the current car. Tap it to open "Choose a car" from the bottom, with a card for each car showing its picture and battery level, and tap a card to switch. This works on every page, and you stay on the page you were on. On a computer the cars are still listed at the top.
+
 ### v2.13.0
 
 - **English**: the web version, the Mac app, the Android app, the website and the documentation are available in English. The pages of the app follow the language of the browser or system, and you can choose one yourself under Settings → Sync & settings → Appearance & photos. Notifications, pushes, the monthly report and Home Assistant entity names stay in Chinese in the Docker version until you choose English under Notifications or set `NIO_LANG=en`. The Mac app follows the system. Car and place names, notes, task names and announcements from NIO are shown as they are. Release notes now come in English as well.

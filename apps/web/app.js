@@ -1,10 +1,10 @@
 import { locale, t, translatePage } from './i18n.js';
 import { keepLevel } from './access.js';
 import { showPage } from './frames.js';
-import { markVehicle, renderGarage, switchRange } from './garage.js';
+import { markVehicle, openCarSheet, renderGarage, switchRange } from './garage.js';
 import { brandOf, feedbackPage, feedbackUrl, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
 import { taskAccounts } from './accounts.js';
-import { renderRecent } from './recent.js';
+import { readCharges, renderRecent } from './recent.js';
 import { dressLogin, followBrand } from './skin.js';
 
 translatePage();
@@ -370,9 +370,17 @@ byId('open-account').onclick = () => {
   location.hash = 'account';
   render(lastState);
 };
-byId('vehicles').onclick = event => {
+byId('car-switch').onclick = () => openCarSheet(readCharges());
+byId('close-cars').onclick = () => byId('car-sheet').close();
+/* 点卡片外面变暗的地方 */
+byId('car-sheet').onclick = event => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
+};
+byId('vehicles').onclick = byId('car-cards').onclick = event => {
   const key = event.target.closest('button')?.dataset.key;
-  if (!key || key === (wantedCar || workspaceKey)) return;
+  if (!key) return;
+  byId('car-sheet').close();
+  if (key === (wantedCar || workspaceKey)) return;
   if (lookBack(key)) return;
   companion = null;
   wantCar(key);

@@ -20,6 +20,21 @@
 #vehicles:has(button:only-child:not(.former)) + #open-account { margin-left: auto; }
 #vehicles img { width: 52px; height: 24px; object-fit: contain; }
 #vehicles span { max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 手机上代替切换栏：点车名，从底部选车 */
+#dashboard #car-switch { display: none; }
+#car-sheet { width: 100%; max-width: 560px; max-height: 85vh; margin: auto auto 0; padding: 0; overflow: hidden; border: 0; border-radius: var(--radius-dialog) var(--radius-dialog) 0 0; background: var(--surface); color: var(--text); }
+#car-sheet[open] { display: flex; flex-direction: column; }
+#car-sheet::backdrop { background: var(--veil, rgb(5 11 39 / 28%)); }
+#car-sheet header { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 6px 6px 0 var(--gap-l); }
+#dashboard #close-cars { width: 48px; height: 48px; }
+#car-cards { display: grid; gap: var(--gap-s); padding: 6px var(--gap-l) max(var(--gap-l), env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; }
+#dashboard #car-cards button { justify-content: space-between; min-height: 116px; padding: var(--gap-m) var(--gap-m) var(--gap-m) var(--gap-l); border-radius: var(--radius-card); box-shadow: inset 0 0 0 1px var(--divider); text-align: left; }
+#dashboard #car-cards button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--action); }
+#car-cards span { flex: 1; min-width: 0; }
+#car-cards strong { display: block; font-size: 1.125rem; font-weight: 600; overflow-wrap: anywhere; }
+#car-cards small { display: block; min-height: 1.5em; margin-top: 2px; color: var(--secondary); font-size: var(--label-size); font-weight: 400; line-height: 1.5; }
+#car-cards img { flex: none; width: 54%; aspect-ratio: 2.3; object-fit: contain; }
+html:has(#car-sheet[open]) { overflow: hidden; }
 .stage { display: grid; grid-template-columns: minmax(310px, 32%) minmax(0, 1fr); align-items: center; min-height: 325px; padding-block: var(--gap-2xl) var(--gap-l); }
 .hero-copy { padding-left: var(--gap-s); min-width: 0; }
 .hero-copy h1 { margin-bottom: var(--gap-xs); font-size: var(--title-size); letter-spacing: -.01em; overflow-wrap: anywhere; }
@@ -99,8 +114,13 @@
   #dashboard { --title-size: 1.75rem; --metric-size: 2.25rem; }
   .topbar { flex-wrap: wrap; gap: 0 var(--gap-s); padding-top: var(--gap-xs); }
   #dashboard .logo { width: 26px; }
-  #vehicles { margin-left: 0; flex: 1; justify-content: safe center; background: none; padding: 0; }
-  #dashboard #vehicles:has(button:only-child:not(.former)) + #open-account { margin-left: auto; }
+  #vehicles { display: none; }
+  #dashboard #car-switch:not([hidden]) { display: inline-flex; gap: 2px; min-width: 0; min-height: 44px; font-size: 1.125rem; font-weight: 600; }
+  #car-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #dashboard #car-switch svg { flex: none; width: 16px; height: 16px; fill: currentColor; stroke: none; }
+  /* 车名已经在最上面 */
+  .showroom:has(#car-switch:not([hidden])) h1 { display: none; }
+  #open-account { margin-left: auto; }
   .stage { display: flex; flex-direction: column; min-height: 260px; padding: var(--gap-xl) 0 var(--gap-m); }
   .hero-copy { display: contents; }
   .hero-copy h1 { text-align: center; margin: 0; }
@@ -126,6 +146,10 @@
 }
 @media (prefers-reduced-motion: reduce) { #verify:disabled svg { animation: none; } }
 @media (prefers-reduced-motion: no-preference) {
+  #car-sheet[open] { animation: sheet-up 260ms var(--press-ease); }
+  #car-sheet[open]::backdrop { animation: veil-in 200ms ease-out; }
+  @keyframes sheet-up { from { transform: translateY(100%); } }
+  @keyframes veil-in { from { opacity: 0; } }
   :is(.stage, .instruments, #workspace) { transition: opacity 150ms ease-out; }
 }
 
@@ -159,7 +183,7 @@
 @media (max-width: 760px) {
   #groups { order: 1; flex: 1 0 100%; justify-content: space-between; gap: 0; }
   /* 点按范围 44px，底色只画 36px，两排不会贴在一起 */
-  #groups a, #dashboard #vehicles button[aria-pressed] { min-height: 44px; border-block: 4px solid transparent; background-clip: padding-box; box-shadow: none; }
+  #groups a { min-height: 44px; border-block: 4px solid transparent; background-clip: padding-box; box-shadow: none; }
   .sections a { padding-inline: 10px; }
   #groups a { font-size: .9375rem; }
   #tabs { padding-inline: calc(var(--gutter) - 10px); }
