@@ -252,7 +252,7 @@ Records, routes, configuration and sign-in details are all stored on your own de
 | NIO Mate website, GitHub | Checks for a new version once a day. The Android app downloads its updates from there | No vehicle or account information. You can turn this off under "Notifications" |
 | Telegram, webhook, MQTT | Pushes notifications and the monthly report, and connects to Home Assistant. Only active once you fill them in | The content of the notification. The monthly report only contains car names and numbers. MQTT includes the position of the car |
 
-With "AI access" turned on, an AI app that has the key reads your records and sends what it reads to the company that runs it, including the time and distance of every trip and what you paid. Places need a {{SECRET_nf42rzma}}. This is off by default, and NIO Mate itself does not connect to any AI service.
+With "AI access" turned on, an AI app that has the key reads your records and sends what it reads to the company that runs it, including the time and distance of every trip and what you paid. Places need a separate permission. This is off by default, and NIO Mate itself does not connect to any AI service.
 
 With Home Assistant access turned on, the Home Assistant that has the key reads the status of your cars, including their position unless you turn that off. This is off by default.
 
