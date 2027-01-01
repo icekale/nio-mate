@@ -1,6 +1,7 @@
 pub mod account;
 pub mod crypto;
 pub mod owner;
+pub mod reader;
 pub mod sealed;
 pub mod session;
 pub mod session_machine;
@@ -16,6 +17,7 @@ pub use crypto::{
     ElectronEnvelope, KEY_LEN,
 };
 pub use owner::{check_password, new_salt, Owner, OWNER_FILE};
+pub use reader::{Reader, READER_FILE};
 pub use session::{
     connect_login, decode_uri_component, derive_profile, image_version, is_account_profile,
     parse_web_login, random_device_id, random_uuid, sha256_hex, vehicle_key, Brand, NioCar,

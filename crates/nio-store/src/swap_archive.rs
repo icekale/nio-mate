@@ -4,12 +4,12 @@
 use std::collections::{BTreeMap, HashMap};
 
 use nio_core::energy::round2;
-use nio_core::{is_valid_gps, EnergySource, DAY_MS};
+use nio_core::{is_valid_gps, local_day_key, EnergySource, DAY_MS, SHANGHAI_OFFSET_MS};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::energy::short_station_name;
-use crate::swap_payments::swap_cover;
+use crate::swap_payments::{swap_cover, SwapPayments};
 use crate::swap_readings::{DayUse, SwapReading};
 use crate::{Result, Store, StoreError};
 
@@ -108,6 +108,20 @@ pub fn station_key(name: &str) -> String {
     }
 }
 
+/// Of a swap that cost less than its price: how much less, what covered that, and whether that was a
+/// benefit of the owner. `cost` is what the records say, because the owner may have entered a part
+/// that was paid after all.
+fn saving(
+    cost: Option<f64>,
+    order: Option<&str>,
+    payments: &SwapPayments,
+) -> Option<(f64, Option<String>, bool)> {
+    let order = serde_json::from_str(order?).ok()?;
+    let (price, name, benefit) = swap_cover(&order, payments)?;
+    let saved = round2((price - cost.unwrap_or(0.0)).max(0.0));
+    Some((saved, name, benefit))
+}
+
 impl Store {
     pub fn swap_archive(&self, profile: &str, vehicle_id: &str) -> Result<SwapArchive> {
         let payments = self.known_payments(profile)?;
@@ -123,14 +137,8 @@ impl Store {
             let (start_at, cost, lat, lng) = (row.start_at, row.cost, row.lat, row.lng);
             let reading = readings.get(&start_at);
             self.fill_swap_reading(&mut row, reading, &payments, &capacity)?;
-            // The owner may have entered a part that was paid after all.
-            let covered =
-                order.and_then(|order| swap_cover(&serde_json::from_str(&order).ok()?, &payments));
-            let (saved, covered_by, benefit) = match covered {
-                Some((price, name, benefit)) => {
-                    let saved = round2((price - cost.unwrap_or(0.0)).max(0.0));
-                    (Some(saved), name, benefit)
-                }
+            let (saved, covered_by, benefit) = match saving(cost, order.as_deref(), &payments) {
+                Some((saved, name, benefit)) => (Some(saved), name, benefit),
                 None => (None, None, false),
             };
             let swap = Swap {
@@ -246,6 +254,23 @@ impl Store {
             benefit: swap.benefit,
         };
         Ok(swaps.into_iter().map(cost).collect())
+    }
+
+    /// What the swaps of each day cost less than their full price, as in the archive.
+    pub(crate) fn saved_on_swaps(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+    ) -> Result<BTreeMap<String, f64>> {
+        let payments = self.known_payments(profile)?;
+        let mut days = BTreeMap::new();
+        for (row, order) in self.archived_swaps(profile, vehicle_id)? {
+            if let Some((saved, ..)) = saving(row.cost, order.as_deref(), &payments) {
+                let day = local_day_key(row.start_at, SHANGHAI_OFFSET_MS);
+                *days.entry(day).or_default() += saved;
+            }
+        }
+        Ok(days)
     }
 
     fn saved_stations(&self, profile: &str, vehicle_id: &str) -> Result<Vec<SavedStation>> {

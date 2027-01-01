@@ -183,6 +183,8 @@ async fn a_new_installation_gets_everything_back() {
     let old = Installation::start(&nas, false).await;
     // Nobody could sign in to the new installation with the account of the old one.
     put(&nas, "data/owner.json", "of the old one");
+    // Nor should an assistant go on reading there with a key for the old one.
+    put(&nas, "data/reader.json", "of the old one");
 
     let webdav = json!({"kind": "webdav", "url": url, "user": "me", "password": "secret"});
     let with = |place: &Value, more: Value| {
@@ -279,6 +281,7 @@ async fn a_new_installation_gets_everything_back() {
     assert_eq!(key(&mac), key(&nas));
     assert!(!mac.join("data/terrain").exists());
     assert!(!mac.join("data/owner.json").exists());
+    assert!(!mac.join("data/reader.json").exists());
     assert!(mac
         .join("data/before-restore/files/data/nio-mate.db")
         .exists());

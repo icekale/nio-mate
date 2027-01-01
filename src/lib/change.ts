@@ -73,6 +73,8 @@ export interface ServiceSummary {
   swapCompleted: number;
   swapCancelled: number;
   swapSpent: number;
+  /** 用权益、优惠券和补贴抵掉的 */
+  swapSaved: number;
   swapAvgSpent: number;
   upgradeCount: number;
   upgradeCompleted: number;
@@ -159,6 +161,9 @@ export function orderSpentAmount(order: ServiceOrder): number {
   if (cash > 0) return cash;
   return parsePaymentInfo(order).reduce((s, p) => s + (p.amount ?? 0), 0);
 }
+
+/** 换电比原价少付了多少 */
+const swapSavedOn = (order: ServiceOrder) => order.payment || order.isRight ? orderSpentAmount(order) - swapPaid(order) : 0;
 
 export function orderAmount(order: ServiceOrder): string {
   if (order.payment) return t`${order.payment.paid > 0 ? fmtMoney(order.payment.paid) : t`免费`}（原价 ${fmtMoney(orderSpentAmount(order))}）`;
@@ -253,6 +258,7 @@ export function analyzeServiceOrders(response: ChangeResponse): ServiceSummary {
   const swapCompleted = swapOrders.filter((o) => o.orderStatus === "100");
   const swapCancelled = swapOrders.filter((o) => isCancelledOrder(o));
   const swapSpent = swapCompleted.reduce((s, o) => s + swapPaid(o), 0);
+  const swapSaved = swapCompleted.reduce((s, o) => s + swapSavedOn(o), 0);
 
   const upgradeOrders = orders.filter((o) => o.orderType === "battery_flexible_upgrade");
   const upgradeCompleted = upgradeOrders.filter((o) => isCompletedOrder(o));
@@ -282,6 +288,7 @@ export function analyzeServiceOrders(response: ChangeResponse): ServiceSummary {
     swapCompleted: swapCompleted.length,
     swapCancelled: swapCancelled.length,
     swapSpent,
+    swapSaved,
     swapAvgSpent: swapCompleted.length ? swapSpent / swapCompleted.length : 0,
     upgradeCount: upgradeOrders.length,
     upgradeCompleted: upgradeCompleted.length,

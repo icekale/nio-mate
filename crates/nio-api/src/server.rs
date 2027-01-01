@@ -1,10 +1,12 @@
 use crate::access::{asks_nio, level_for, may_hear, needs_trim, of_companion, trim, Caller};
 use crate::delivery::{named_by_content, Browser, ASK_FIRST, KEEP};
+use crate::export::Tongue;
 use crate::guards::{
     cookie_header_value, create_page, from_this_machine, gate_file, home_address, home_host,
     local_request_for_port, login_client, login_csp, login_page, module_csp, no_account_page,
     page_csp, proxied, same_origin, speaks_english, tray_csp, AuthFailures, PORT,
 };
+use crate::mcp;
 use crate::session::{is_session_route, Phase, SessionCore};
 use axum::body::{to_bytes, Body};
 use axum::extract::{ConnectInfo, State};
@@ -13,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use nio_auth::{
     check_password, dash_auth_set_cookie, new_salt, password_key, vehicle_key, Brand, Level,
-    NioCar, Owner, Rights, SavedAccount, SavedLogin, Visitors,
+    NioCar, Owner, Reader, Rights, SavedAccount, SavedLogin, Visitors, READER_FILE,
 };
 use nio_store::companions::{Companion, NAMELESS};
 use nio_store::earlier_accounts::{EarlierAccount, EarlierCar};
@@ -27,6 +29,12 @@ use std::sync::{Arc, Mutex};
 
 pub const AUTH_BODY_LIMIT: usize = 4096;
 pub const BACKUP_ROUTE: &str = "/api/backup";
+/// Everything about every car as a ZIP file, see `export.rs`. Only for the administrator.
+pub const EXPORT_ROUTE: &str = "/api/export";
+/// The records for an AI assistant with a key, see `mcp.rs`, and the key itself.
+pub const MCP_ROUTE: &str = "/mcp";
+pub const READER_ROUTE: &str = "/api/reader";
+const QUESTION_LIMIT: usize = 64 * 1024;
 
 /// The most a request may bring along. The backup of a car grows with the years.
 pub fn body_limit(path: &str) -> usize {
@@ -171,6 +179,11 @@ pub trait WorkspaceHandler: Send + Sync {
         &self,
         request: WorkspaceRequest,
     ) -> Pin<Box<dyn Future<Output = WorkspaceResponse> + Send>>;
+
+    /// Answers a program that came with the key of [`Reader`].
+    fn answer(&self, _asked: mcp::Asked) -> Pin<Box<dyn Future<Output = mcp::Answered> + Send>> {
+        Box::pin(async { (404, None) })
+    }
 }
 
 pub struct NoWorkspace;
@@ -188,6 +201,7 @@ pub struct CoreState {
     pub session: SessionCore,
     pub owner: Owner,
     pub visitors: Visitors,
+    pub reader: Reader,
     pub auth_failures: AuthFailures,
     pub busy: bool,
 }
@@ -518,6 +532,10 @@ async fn route(
         };
     }
 
+    if path == MCP_ROUTE {
+        return answer_program(state, &method, &query, headers, body).await;
+    }
+
     if auth_required && path == "/auth/login" && method == Method::POST {
         return handle_auth_login(state, client, &headers, body).await;
     }
@@ -600,6 +618,10 @@ async fn route(
                 json!({"ok": false, "error": error}),
             ),
         };
+    }
+
+    if path == READER_ROUTE {
+        return handle_reader(state, &caller, &method, &headers, body).await;
     }
 
     // A new installation has no login yet when it gets its data back.
@@ -1197,6 +1219,112 @@ async fn handle_visitors(
     )
 }
 
+/// Makes the key for other programs, changes what it opens, or removes it. It goes on working
+/// whatever becomes of the one who made it, so only the owner may.
+async fn handle_reader(
+    state: &AppState,
+    caller: &Caller,
+    method: &Method,
+    headers: &HeaderMap,
+    body: Body,
+) -> Response {
+    let failed =
+        |status: StatusCode, error: &str| reply(status, json!({"ok": false, "error": error}));
+    if caller.visitor.is_some() {
+        let message = "只有创建账户的人能使用 AI 查询";
+        return failed(StatusCode::FORBIDDEN, message);
+    }
+    let origin = header_str(headers, "origin");
+    let mut made = None;
+    if method == Method::POST {
+        if origin.is_none() || !same_origin(host_of(headers), origin) {
+            return reply(StatusCode::FORBIDDEN, json!({}));
+        }
+        let bytes = to_bytes(body, AUTH_BODY_LIMIT).await.unwrap_or_default();
+        let input = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
+        let reader = &mut state.core.lock().unwrap().reader;
+        let saved = match (input["on"].as_bool(), input["places"].as_bool()) {
+            (Some(true), _) => reader.turn_on().map(|key| made = Some(key)),
+            (Some(false), _) => reader.turn_off(),
+            (None, Some(places)) => reader.allow_places(places),
+            (None, None) => Err("请求内容格式不正确".to_string()),
+        };
+        if let Err(error) = saved {
+            return failed(StatusCode::BAD_REQUEST, &error);
+        }
+    } else if method != Method::GET {
+        return reply(StatusCode::METHOD_NOT_ALLOWED, json!({}));
+    }
+    let core = state.core.lock().unwrap();
+    let key = core.reader.key();
+    let mut reader = json!({
+        "on": key.is_some(),
+        "places": key.is_some_and(|key| key.places),
+        "usedAt": key.and_then(|key| key.used_at),
+    });
+    if let (Some(key), Some(origin)) = (made, origin) {
+        reader["key"] = json!(key);
+        // Where this device finds the server, also through the Mac app.
+        reader["address"] = json!(format!("{origin}{MCP_ROUTE}"));
+    }
+    reply(StatusCode::OK, json!({"ok": true, "reader": reader}))
+}
+
+/// The key stands for the owner, but only for reading and only for what it opens.
+async fn answer_program(
+    state: &AppState,
+    method: &Method,
+    query: &str,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let given = header_str(&headers, "authorization").and_then(|given| given.split_once(' '));
+    let given = given.filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"));
+    let (key, scope) = {
+        let mut core = state.core.lock().unwrap();
+        if core.reader.key().is_none() {
+            return reply(StatusCode::NOT_FOUND, json!({"error": "not_found"}));
+        }
+        let key = given.and_then(|(_, key)| core.reader.with_key(key.trim(), now_ms()));
+        let login = core.session.shown(None);
+        (
+            key,
+            login.map(|login| scope_of(&core.session, login, false)),
+        )
+    };
+    let Some(key) = key else {
+        let mut response = reply(StatusCode::UNAUTHORIZED, json!({"error": "unauthorized"}));
+        let bearer = "Bearer".parse().unwrap();
+        response
+            .headers_mut()
+            .insert(header::WWW_AUTHENTICATE, bearer);
+        return response;
+    };
+    if method != Method::POST {
+        return reply(StatusCode::METHOD_NOT_ALLOWED, json!({}));
+    }
+    let Ok(body) = to_bytes(body, QUESTION_LIMIT).await else {
+        return reply(StatusCode::PAYLOAD_TOO_LARGE, json!({}));
+    };
+    let mut pairs = url::form_urlencoded::parse(query.as_bytes());
+    let asked = mcp::Asked {
+        headers,
+        body: body.to_vec(),
+        tongue: Tongue {
+            english: pairs.any(|(key, value)| key == "lang" && value == "en"),
+        },
+        places: key.places,
+        scope,
+        now: now_ms(),
+    };
+    let (status, answer) = state.workspace.answer(asked).await;
+    let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    match answer {
+        Some(answer) => reply(status, answer),
+        None => status.into_response(),
+    }
+}
+
 async fn derive(password: String, salt: String) -> String {
     let work = tokio::task::spawn_blocking(move || password_key(&password, &salt));
     work.await.unwrap_or_default()
@@ -1434,6 +1562,33 @@ fn session_state(state: &AppState, caller: &Caller, key: Option<&str>) -> Value 
     body
 }
 
+/// What a request about the car of this login is about; `limited` for a visitor.
+fn scope_of(session: &SessionCore, login: SavedLogin, limited: bool) -> WorkspaceScope {
+    let nio = session.nio_login(&login).map(|login| login.profile);
+    let car = login.vehicle_id.as_deref();
+    let keeper = car.map_or(login.profile.as_str(), |car| {
+        session.keeper(&login.profile, car)
+    });
+    let accounts = session.accounts().iter();
+    WorkspaceScope {
+        profile: keeper.to_string(),
+        account: Some(login.profile.clone()),
+        accounts: accounts.map(|a| a.login.profile.clone()).collect(),
+        own_cars: session.cars_of_person(&login.profile),
+        vehicle_id: login.vehicle_id.clone(),
+        cars: login.cars.clone(),
+        garage: session.garage(),
+        settings: session.settings_profile().map(str::to_string),
+        nio_accounts: session.nio_accounts(nio.as_deref()),
+        nio,
+        limited,
+        until: None,
+        ended: session.cars_ended(),
+        unbound: session.cars_unbound(),
+        login: Some(login),
+    }
+}
+
 async fn handle_workspace(
     state: &Arc<AppState>,
     caller: &Caller,
@@ -1516,31 +1671,8 @@ async fn handle_workspace(
             (true, _) => Some("登录已失效，请重新登录"),
             _ => None,
         });
-        let scope = login.map(|login| {
-            let nio = session.nio_login(&login).map(|login| login.profile);
-            let car = login.vehicle_id.as_deref();
-            let keeper = car.map_or(login.profile.as_str(), |car| {
-                session.keeper(&login.profile, car)
-            });
-            let accounts = session.accounts().iter();
-            WorkspaceScope {
-                profile: keeper.to_string(),
-                account: Some(login.profile.clone()),
-                accounts: accounts.map(|a| a.login.profile.clone()).collect(),
-                own_cars: session.cars_of_person(&login.profile),
-                vehicle_id: login.vehicle_id.clone(),
-                cars: login.cars.clone(),
-                garage: session.garage(),
-                settings: session.settings_profile().map(str::to_string),
-                nio_accounts: session.nio_accounts(nio.as_deref()),
-                nio,
-                limited: caller.limits().is_some(),
-                until: None,
-                ended: session.cars_ended(),
-                unbound: session.cars_unbound(),
-                login: Some(login),
-            }
-        });
+        let limited = caller.limits().is_some();
+        let scope = login.map(|login| scope_of(session, login, limited));
         let signed_in = !session.accounts().is_empty();
         (signed_in, ended, session.phase, scope)
     };
@@ -1869,6 +2001,7 @@ fn state_with_actions(
             session,
             owner: owner.into(),
             visitors: Visitors::open(data_dir.as_ref().join(VISITORS_FILE)),
+            reader: Reader::open(data_dir.as_ref().join(READER_FILE)),
             auth_failures: AuthFailures::default(),
             busy: false,
         }),

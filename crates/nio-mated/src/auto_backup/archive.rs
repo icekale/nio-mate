@@ -67,6 +67,7 @@ fn kept(path: &Path) -> bool {
             | ".tauri-migration.json"
             | super::FILE
             | nio_auth::OWNER_FILE
+            | nio_auth::READER_FILE
             | KEY
     );
     let passing = [
