@@ -392,7 +392,11 @@ src/lib/nio-api-errors.ts 的错误类与映射：
   - 行程（离线包 18890）：`https://gateway-front-external.nio.com/moat/2001390/api/1/vehicle/<车>/journey_merge/month_journeys?month=YYYY-MM`、`journey_merge/{journey_id}`、`month_detail`，网关转给 `icar.firefly.com.cn`。同一个网页按品牌选网关：蔚来 `2001389`、乐道 `2001392`、萤火虫 `2001390`；前两家仍用原来的 `1100461` 和 `2000563`。
   - 换电和服务订单（离线包 10192）：POST `https://gateway-front-external.nio.com/firefly/moat/2001399/n/a/oip/serviceOrder/getTabOrder`，JSON 请求体 `appVersion`（`1.0.2`）、`offset`、`limit`、`orderTypes`，乐道的是下划线写法。读不到时改用蔚来地址，规则同 3.3 的乐道。
   - 电池租金账单见 3.7.6.1，维保费用见 3.7.6，每次换电的实付和电量见 3.7.6.3，车辆报警见 3.2，换电站电池见 3.7.1。
-  - 没有读：辅助驾驶统计和免费换电次数（没找到萤火虫 APP 里对应的地址）、签到（`/n/c/user/award/checkin`，会改变账号状态，没有账号可试）。
+  - 没有读：辅助驾驶统计和免费换电次数（没找到萤火虫 APP 里对应的地址）。
+- **每日签到（2027-01-01 用真实账号签通，账号下没有车也能签）**：`https://app.firefly.com.cn/n/c/user/award/checkin`，取自萤火虫 APP 2.11.0「我的」页的代码（crates/nio-mated/src/firefly_welfare.rs）。GET 查今天的状态，不会签到；POST 表单 `event=checkin` 签到，没有设备指纹。两个请求返回的结构相同。
+  - 带网页登录的 Bearer 和上面的 APP 签名（`origin_app_id`、`token_app_id` 都是 `1100512`），另带 `X-Request-Brand: fy`。POST 的表单字段要和地址里的参数一起排序签名，但只放在请求体里；漏签时返回 403 `sign_failed`。
+  - `data.checkin`：`checked_in`、`continuous_checkin_days`、`accumulate_days`、`can_compensate`。`data.moment` 是当天的问候图文，没有用。`checked_in` 不是明确的 `false` 时不提交。
+  - 已经签过再 POST 会返回什么、签到有没有积分，都没有试过；补签（`/n/a/award_cn/checkin/re-checkin`）没有接。
 - **车型**：名称含 `firefly` 或 `萤火虫` 时记为 `Firefly`；车图接受 `*.nio.com` 与 `*.firefly.com.cn`。
 
 ## 4. 通知 payload 与发送行为

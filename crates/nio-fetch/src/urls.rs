@@ -215,6 +215,10 @@ pub fn onvo_car_list_url(account_id: &str) -> Result<Url, url::ParseError> {
     car_list_url("https://icar.onvo.cn", account_id)
 }
 
+/// Firefly's check-in, on the page 「我的」 of its app: GET tells whether today is done, POST with the
+/// form `event=checkin` checks in.
+pub const FIREFLY_CHECKIN_URL: &str = "https://app.firefly.com.cn/n/c/user/award/checkin";
+
 /// Firefly car list, confirmed from the Android app's route table.
 pub fn firefly_car_list_url(account_id: &str) -> Result<Url, url::ParseError> {
     car_list_url("https://icar.firefly.com.cn", account_id)
@@ -322,12 +326,24 @@ pub fn signed_onvo_get(
         ("origin_app_id", ONVO_LOGIN_APP_ID),
         ("token_app_id", ONVO_LOGIN_APP_ID),
     ];
-    signed_sha256_get(input, token, &params, ONVO_SIGN_SECRET, now_ms)
+    signed_sha256("GET", input, None, token, &params, ONVO_SIGN_SECRET, now_ms)
 }
 
 /// Firefly (萤火虫) GET signing, confirmed from the Android app and a live request.
 pub fn signed_firefly_get(
     input: &str,
+    token: &str,
+    device_id: &str,
+    now_ms: i64,
+) -> Result<Url, String> {
+    signed_firefly("GET", input, None, token, device_id, now_ms)
+}
+
+/// The same for any method. The fields of a form are signed along with the query.
+pub fn signed_firefly(
+    method: &str,
+    input: &str,
+    form: Option<&str>,
     token: &str,
     device_id: &str,
     now_ms: i64,
@@ -347,11 +363,13 @@ pub fn signed_firefly_get(
         ("origin_app_id", FIREFLY_LOGIN_APP_ID),
         ("token_app_id", FIREFLY_LOGIN_APP_ID),
     ];
-    signed_sha256_get(input, token, &params, secret, now_ms)
+    signed_sha256(method, input, form, token, &params, secret, now_ms)
 }
 
-fn signed_sha256_get(
+fn signed_sha256(
+    method: &str,
     input: &str,
+    form: Option<&str>,
     token: &str,
     params: &[(&str, &str)],
     secret: &str,
@@ -370,13 +388,15 @@ fn signed_sha256_get(
     set_param(&mut pairs, "timestamp", &(now_ms / 1000).to_string());
 
     let mut sorted = pairs.clone();
+    let fields = url::form_urlencoded::parse(form.unwrap_or_default().as_bytes());
+    sorted.extend(fields.into_owned().filter(|(_, value)| !value.is_empty()));
     sorted.sort_by(|(ka, va), (kb, vb)| js_cmp(ka, kb).then_with(|| js_cmp(va, vb)));
     let canonical = sorted
         .iter()
         .map(|(k, v)| format!("{k}={v}"))
         .collect::<Vec<_>>()
         .join("&");
-    let material = format!("GET{}?{canonical}{secret}{authorization}", url.path());
+    let material = format!("{method}{}?{canonical}{secret}{authorization}", url.path());
     set_param(&mut pairs, "sign", &sha256_hex(&material));
 
     url.set_query(None);
