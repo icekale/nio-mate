@@ -12,7 +12,7 @@ import { fmtTime } from "../lib/vehicle";
 import { HistoryChart } from "./HistoryChart";
 
 const HOURS = [0, 6, 12, 18, 24];
-const SOURCES: Record<string, string> = { positions: t`本应用记录的车况`, swap_order: t`换电订单`, merged: t`车况和换电订单` };
+const SOURCES: Record<string, string> = { positions: t`本应用记录的车况`, swap_order: t`换电订单`, charge_order: t`充电订单`, merged: t`车况和换电订单` };
 const KIND_BADGE: Record<TimelineKind, string> = { drive: t`驶`, charge: t`充`, swap: t`换`, parked: t`停` };
 
 /** 以前的行程缺一些读数 */

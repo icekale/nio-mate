@@ -318,6 +318,9 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ### Unreleased
 
+- **Checked against NIO**: a new card under Statistics compares distance, swaps and charged energy of every finished month with NIO's monthly report, and swap costs with the orders. Months that differ show by how much and why, and every month can be opened. It only compares and never changes your figures.
+- **Public charging counts with what was paid**: charging paid in the NIO app now counts with the amount and place of its order. Before, only swap orders did, and charging needed a geofence price or your own entry. Charges the car shows no record of are listed as well.
+
 **Share posters** ("Statistics → Achievements & posters", for NIO, ONVO and Firefly)
 
 - **Light trails**: every road you drove in a year, or in all years, laid over each other in one night picture. The more often a road was driven, the brighter it is. There are three colours (Firefly, Aurora and Sunset), and it can show only your home city. The picture has no map and no place names, and leaves out the last few hundred metres around the start, the end and the places you visit often. People who know the local roads may still recognize the area by its shape, so take a look before you share it.
@@ -334,6 +337,8 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 **Fixed**
 
+- **The first day with trips no longer counts too few kilometres**: if NIO only kept the trips of the second half of that day, the distance of the first half now counts for the day and the month as well.
+- **A software update no longer adds a battery swap**: in the moment the new software is in, NIO reports the same state as during a swap, so every update used to add a "swap" without an order to the swap count and the timeline. Those are removed automatically after updating. Swaps with an order are not affected.
 - **Posters name the right brand**: posters for ONVO and Firefly used to say "NIO owner" too.
 - **ONVO accounts could not see the batteries a swap station has now**: the address used before does not exist; the same address as for NIO is used now. Not yet confirmed with a real ONVO account.
 

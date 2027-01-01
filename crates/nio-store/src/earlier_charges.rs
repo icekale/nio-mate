@@ -1,7 +1,8 @@
 //! Charges that this app did not see: from before it was installed, or while it was off. The battery
 //! held more when a trip began than when the one before it ended, and no swap explains it. When and
 //! how often the car was plugged in between the two is unknown. It stood where the first trip ended;
-//! inside a geofence with a price that says what the charge cost.
+//! inside a geofence with a price that says what the charge cost, unless there is an order for it.
+//! An order without any sign of a charge counts as well: it was paid.
 //!
 //! The same readings show what the car used: on the trips, and while it was parked between them.
 
@@ -16,6 +17,7 @@ use nio_core::{
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
+use crate::charge_orders::{ChargeOrder, Paid};
 use crate::joined_trips::Leg;
 use crate::settings::double_option;
 use crate::swap_readings::{swap_arrival_offset, Charge, DayUse, SwapReading, ARRIVAL_MS, NEAR_MS};
@@ -27,13 +29,15 @@ const DOCUMENT: &str = "charge_costs";
 /// While the car rests, its own estimate of the battery moves by a percent or two.
 pub(crate) const MIN_GAIN: f64 = 3.0;
 /// No charger is faster; a gain like that is a swap that NIO has no order of.
-const MAX_KW: f64 = 500.0;
+pub(crate) const MAX_KW: f64 = 500.0;
 /// In a shorter stay the battery loses less than its estimate moves by itself.
 const MIN_STAY_MS: i64 = 6 * 60 * 60 * 1000;
 /// The position takes a while to settle after the car wakes up.
 const MOVED_METERS: f64 = 1000.0;
 /// NIO does not always name the same spot alike.
 const SAME_SPOT_METERS: f64 = 200.0;
+/// An order can be a little earlier than the end of the trip to the charger.
+const ORDER_EARLY_MS: i64 = 10 * 60_000;
 
 /// What the owner entered for one of the `earlier_charges`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -66,9 +70,9 @@ pub(crate) struct Trip {
     pub habits: Option<[i64; 3]>,
     unread: bool,
     /// Both unknown until the trip has been opened.
-    start: Option<Charge>,
-    end: Option<Charge>,
-    odometer: Option<f64>,
+    pub start: Option<Charge>,
+    pub end: Option<Charge>,
+    pub odometer: Option<f64>,
     /// Only when it was asked for.
     route: Option<RouteEnds>,
     /// Oldest first, only of a trip the owner joined in NIO's app.
@@ -79,7 +83,7 @@ pub(crate) struct Trips {
     /// Oldest first, including trips whose readings are missing.
     pub trips: Vec<Trip>,
     /// Whether a charge or a swap is known to have followed each trip.
-    explained: Vec<bool>,
+    pub explained: Vec<bool>,
     /// What the two trips around each swap say about the batteries, by order time.
     pub swaps: BTreeMap<i64, SwapReading>,
 }
@@ -489,6 +493,7 @@ impl Store {
     ) -> Result<Vec<EnergySessionRecord>> {
         let fences = self.list_geofences(profile, vehicle_id)?;
         let mut entered = self.entered_costs(profile, vehicle_id)?;
+        let mut orders = self.unbooked_charge_orders(profile, vehicle_id)?;
         let mut spots: Vec<(f64, f64, String)> = Vec::new();
         let mut charges = Vec::new();
         for (pair, explained) in trips.windows(2).zip(explained) {
@@ -528,15 +533,28 @@ impl Store {
                 cost: manual_cost,
                 notes,
             } = entered.remove(&id).unwrap_or_default();
-            let (cost, cost_source) = effective_cost(manual_cost, None, geofence_cost);
+            let stay = before.end_at - ORDER_EARLY_MS..=after.start_at;
+            let (own, others) = orders
+                .into_iter()
+                .partition::<Vec<_>, _>(|order| stay.contains(&order.at));
+            orders = others;
+            // The order knows when it was; otherwise it was some time during the stay.
+            let ordered_at = own.first().map(|order| order.at.max(before.end_at));
+            let mut paid = Paid::default();
+            own.into_iter().for_each(|order| paid.add(order));
+            let (source, energy_source) = match ordered_at {
+                Some(_) => (SessionSource::ChargeOrder, EnergySource::Trips),
+                None => (SessionSource::Trips, EnergySource::SocDelta),
+            };
+            let (cost, cost_source) = effective_cost(manual_cost, paid.cost, geofence_cost);
             charges.push(EnergySessionRecord {
                 id,
                 profile: profile.to_string(),
                 vehicle_id: vehicle_id.to_string(),
                 kind: EnergyKind::Charge,
-                source: SessionSource::Trips,
-                start_at: before.end_at,
-                end_at: Some(after.start_at),
+                source,
+                start_at: ordered_at.unwrap_or(before.end_at),
+                end_at: ordered_at.is_none().then_some(after.start_at),
                 duration_min: None,
                 start_soc: Some(from.soc),
                 end_soc: Some(to.soc),
@@ -545,16 +563,16 @@ impl Store {
                 start_mileage: None,
                 end_mileage: None,
                 energy_kwh: Some(kwh),
-                energy_source: EnergySource::SocDelta,
+                energy_source,
                 max_power_w: None,
-                station_name: None,
+                station_name: paid.place,
                 address,
                 lat,
                 lng,
                 geofence_id: fence.map(|fence| fence.id.clone()),
                 geofence_name: fence.map(|fence| fence.name.clone()),
-                order_no: None,
-                order_cost: None,
+                order_no: paid.numbers,
+                order_cost: paid.cost,
                 geofence_cost,
                 manual_cost,
                 cost,
@@ -566,6 +584,60 @@ impl Store {
                 updated_at: before.end_at,
             });
         }
+        let unseen = orders.into_iter().map(|order| {
+            let id = format!("nio-order-{}", order.number);
+            let EnteredCost { cost, notes } = entered.remove(&id).unwrap_or_default();
+            only_ordered((profile, vehicle_id, id), order, cost, notes)
+        });
+        charges.extend(unseen);
+        charges.sort_by_key(|charge| charge.start_at);
         Ok(charges)
+    }
+}
+
+/// A charge that the car shows no sign of. Somebody may have charged another car with this account,
+/// or the trips around it are missing. All that is known is when, where and how much was paid.
+fn only_ordered(
+    (profile, vehicle_id, id): (&str, &str, String),
+    order: ChargeOrder,
+    manual_cost: Option<f64>,
+    notes: Option<String>,
+) -> EnergySessionRecord {
+    let (cost, cost_source) = effective_cost(manual_cost, order.cost, None);
+    EnergySessionRecord {
+        id,
+        profile: profile.to_string(),
+        vehicle_id: vehicle_id.to_string(),
+        kind: EnergyKind::Charge,
+        source: SessionSource::ChargeOrder,
+        start_at: order.at,
+        end_at: None,
+        duration_min: None,
+        start_soc: None,
+        end_soc: None,
+        start_range_km: None,
+        end_range_km: None,
+        start_mileage: None,
+        end_mileage: None,
+        energy_kwh: None,
+        energy_source: EnergySource::None,
+        max_power_w: None,
+        station_name: order.place,
+        address: None,
+        lat: None,
+        lng: None,
+        geofence_id: None,
+        geofence_name: None,
+        order_no: Some(order.number),
+        order_cost: order.cost,
+        geofence_cost: None,
+        manual_cost,
+        cost,
+        cost_source,
+        currency: "CNY".to_string(),
+        notes,
+        confidence: Confidence::Medium,
+        created_at: order.at,
+        updated_at: order.at,
     }
 }

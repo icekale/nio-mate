@@ -63,7 +63,11 @@ impl Store {
         self.load_orders(sql, &[&profile])
     }
 
-    fn load_orders(&self, sql: &str, asked: &[&dyn rusqlite::ToSql]) -> Result<Vec<Value>> {
+    pub(crate) fn load_orders(
+        &self,
+        sql: &str,
+        asked: &[&dyn rusqlite::ToSql],
+    ) -> Result<Vec<Value>> {
         let mut stmt = self.conn.prepare(sql)?;
         let rows = stmt.query_map(asked, |row| row.get::<_, String>(0))?;
         let mut orders = Vec::new();
