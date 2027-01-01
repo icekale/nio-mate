@@ -298,6 +298,9 @@ html.part { overflow: hidden; }
 .workspace .reader-text { display: flex; align-items: flex-start; gap: 10px; }
 .workspace .reader-text pre { flex: 1; min-width: 0; padding: 10px 12px; border-radius: var(--radius-block); background: var(--surface); font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .workspace .reader-text .btn { flex: none; }
+.workspace .home-key { display: grid; gap: 6px; font-size: 13px; }
+.workspace .home-key > span { color: var(--muted); }
+.workspace .home-mqtt { display: grid; justify-items: start; gap: 10px; padding-top: 14px; border-top: 1px solid var(--stroke); }
 @media (max-width: 640px) { .workspace .reader-text { display: grid; gap: 4px; } .workspace .reader-text .btn { justify-self: start; } }
 .workspace.restore-page { max-width: 720px; }
 .restore-page .section-actions .btn { margin-left: auto; }

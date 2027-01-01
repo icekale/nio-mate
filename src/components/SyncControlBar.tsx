@@ -14,6 +14,7 @@ import { MapApiSettingsPanel } from "./MapApiSettingsPanel";
 import { MqttSettingsPanel } from "./MqttSettingsPanel";
 import { QuickAuthPanel } from "./QuickAuthPanel";
 import { RadioSettings } from "./RadioSettings";
+import { HomeAssistantPanel } from "./HomeAssistantPanel";
 import { ReaderPanel } from "./ReaderPanel";
 import { StorageFilesPanel, useStorageFiles } from "./StorageFilesPanel";
 import { StockWatchLoginPanel } from "./StockWatchLoginPanel";
@@ -34,6 +35,7 @@ export type SyncPanelId =
   | "files"
   | "backup"
   | "reader"
+  | "home"
   | "tray"
   | "cards"
   | "look"
@@ -90,7 +92,7 @@ export function SyncControlBar({
   brand = "nio",
 }: SyncControlBarProps) {
   const files = useStorageFiles(activePanel === "files");
-  // 备份里有全部账号的登录，AI 查询的密钥一直有效，家庭成员里的管理员也不能用
+  // 备份里有全部账号的登录，AI 查询和 Home Assistant 的密钥一直有效，家庭成员里的管理员也不能用
   const [family, setFamily] = useState(false);
   useEffect(() => {
     if (!standalone && may("admin")) void fetchAccess().then(access => setFamily(Boolean(access?.name)));
@@ -169,6 +171,13 @@ export function SyncControlBar({
             className={`sync-hub-chip${activePanel === "reader" ? " active" : ""}`}
             onClick={() => toggle("reader")}
           >{t`AI 查询`}</button>}
+          {!family && <button
+            type="button"
+            role="tab"
+            aria-selected={activePanel === "home"}
+            className={`sync-hub-chip${activePanel === "home" ? " active" : ""}`}
+            onClick={() => toggle("home")}
+          >Home Assistant</button>}
           {window.nioAccount && (
             <button
               type="button"
@@ -261,6 +270,7 @@ export function SyncControlBar({
       {activePanel === "alerts" && <AlertSettingsPanel />}
       {activePanel === "backup" && <AutoBackupPanel />}
       {activePanel === "reader" && <ReaderPanel />}
+      {activePanel === "home" && <HomeAssistantPanel onMqtt={() => onPanelChange("mqtt")} />}
       {activePanel === "files" && (
         <StorageFilesPanel
           embedded

@@ -17,7 +17,7 @@ pub use crypto::{
     ElectronEnvelope, KEY_LEN,
 };
 pub use owner::{check_password, new_salt, Owner, OWNER_FILE};
-pub use reader::{Reader, READER_FILE};
+pub use reader::{Key, Reader, HOME_FILE, READER_FILE};
 pub use session::{
     connect_login, decode_uri_component, derive_profile, image_version, is_account_profile,
     parse_web_login, random_device_id, random_uuid, sha256_hex, vehicle_key, Brand, NioCar,

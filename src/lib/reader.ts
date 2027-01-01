@@ -1,10 +1,10 @@
 import { english, t } from "../../apps/web/i18n.js";
 import { reach } from "./local-api";
 
-/** 让 AI 软件读记录的密钥 */
+/** 让别的程序读这里的密钥：AI 软件一把，Home Assistant 一把 */
 export interface Reader {
   on: boolean;
-  /** 也给地点、坐标、备注和订单号 */
+  /** 也给地点。AI 软件还包括坐标、备注和订单号 */
   places: boolean;
   usedAt: number | null;
   /** 只在刚生成时有，服务器只存散列 */
@@ -12,17 +12,31 @@ export interface Reader {
   address?: string;
 }
 
-async function ask(input?: object): Promise<Reader> {
-  const res = await reach("/api/reader", input && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
-  const body = (await res.json().catch(() => ({}))) as { reader?: Reader; error?: string };
-  if (!res.ok || !body.reader) throw new Error(res.status === 404 ? t`服务器的版本较旧，还没有 AI 查询` : body.error || t`操作失败（${res.status}）`);
-  return body.reader;
+/** `missing` 是旧版服务器没有这个接口时的说明 */
+function keyAt(route: string, missing: string) {
+  const ask = async (input?: object): Promise<Reader> => {
+    const res = await reach(route, input && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+    const body = (await res.json().catch(() => ({}))) as { reader?: Reader; error?: string };
+    if (!res.ok || !body.reader) throw new Error(res.status === 404 ? missing : body.error || t`操作失败（${res.status}）`);
+    return body.reader;
+  };
+  return {
+    load: () => ask(),
+    make: () => ask({ on: true }),
+    turnOff: () => ask({ on: false }),
+    allowPlaces: (places: boolean) => ask({ places }),
+  };
 }
 
-export const loadReader = () => ask();
-export const makeKey = () => ask({ on: true });
-export const turnOffReader = () => ask({ on: false });
-export const allowPlaces = (places: boolean) => ask({ places });
+export type KeyRoute = ReturnType<typeof keyAt>;
+export const assistantKey = keyAt("/api/reader", t`服务器的版本较旧，还没有 AI 查询`);
+export const homeKey = keyAt("/api/home-assistant", t`服务器的版本较旧，还不能直接接入 Home Assistant`);
+
+/** Mac 应用连接着的服务器；没有连接，或不在 Mac 应用里时为 null */
+export async function connectedServer(): Promise<string | null> {
+  const res = await reach("/api/server-connection");
+  return res.ok ? ((await res.json()) as { url?: string | null }).url ?? null : null;
+}
 
 export interface Setup { name: string; hint: string; texts: string[] }
 

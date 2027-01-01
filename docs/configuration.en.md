@@ -110,6 +110,7 @@ On macOS, configuration and data are stored in `~/Library/Application Support/lo
 | `profiles/<account folder>/account.env` | Switches of this account for check-in, collecting rewards and opening boxes |
 | `owner.json` | Your account, with only a hash of the password. Docker version only. Not included in backups |
 | `reader.json` | The key for "AI access", only as a hash. There once it is turned on. Not included in backups |
+| `home-assistant.json` | The key for Home Assistant, in the same way |
 | `session.enc`, `session.key` | The encrypted sign-in session and its key. Both are needed |
 | `profiles/<account folder>/` | Check-in records and card layout of the account, and a data folder for each car |
 | `data/` | The database `nio-mate.db`, and the records of manual configuration mode. `trip-answers.db` is the full content of every trip returned by NIO, about 15 MB for several thousand trips. If deleted, it is read again in the background, except for what NIO no longer provides |
@@ -233,9 +234,25 @@ After 9 am (Beijing time) on the 1st of each month, a summary of the previous mo
 - Pushes pass through services such as Feishu and Telegram, so the monthly report only contains car names and numbers, without station names or places.
 - If you don't need it, turn off "Monthly driving report" under "Notifications".
 
+### Home Assistant
+
+Home Assistant can read straight from the Docker version, without an MQTT server:
+
+1. Install the "NIO Mate" integration in Home Assistant, see [ha-nio-mate](https://github.com/icekale/ha-nio-mate/blob/main/README.en.md).
+2. Make a key in NIO Mate under **Settings → Sync & settings → Home Assistant**.
+3. Back in Home Assistant, go to **Settings → Devices & services → Add integration**, choose NIO Mate and enter the address and the key.
+
+Every car brings entities for battery level, range, odometer, charging, door lock, each door and window, tyre pressure, temperature, position and its picture. There is also a card for your dashboards that looks like the widget of the Mac app. Tap it to see everything about the car.
+
+Home Assistant picks up the latest reading every 30 seconds. NIO Mate still reads the cars at its own intervals, so NIO gets no extra requests. Home Assistant can only read. It can't change records or control the car.
+
+The position is shared as well unless you turn off "Share the position too". Then the car is not on the map in Home Assistant, and everything else stays the same. The key is shown only once. Replacing it or turning access off ends the old one at once, and the key for "AI access" is not affected. Only the person who created the account can make a key.
+
+The Mac app only answers its own Mac. Use MQTT for it, as described below; the card works there too. Turn on only one of the two, or every car shows up twice.
+
 ### MQTT and Home Assistant
 
-Enter your own MQTT server under **Settings → Sync & settings → MQTT** and turn it on. It is off by default. Every car in the account publishes its battery level, range, odometer, temperature, charging, door lock, each door and window, modes such as guard and camping, update progress, position and current geofence, and sends events for trips, charging and swaps, arrivals and departures, and software updates. Once Home Assistant is connected to the same server, the cars appear automatically.
+Enter your own MQTT server under **Settings → Sync & settings → MQTT** and turn it on. It is off by default. Every car in the account publishes its battery level, range, odometer, temperature, charging, door lock, each door and window, tyre pressure, modes such as guard and camping, update progress, position and current geofence, and sends events for trips, charging and swaps, arrivals and departures, and software updates. Once Home Assistant is connected to the same server, the cars appear automatically.
 
 The published content includes the position of the car, so please control access to your MQTT server carefully. For topics and fields, see [mqtt.md](contracts/mqtt.md) (in Chinese).
 
