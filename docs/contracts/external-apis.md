@@ -396,7 +396,14 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - **每日签到（2027-01-01 用真实账号签通，账号下没有车也能签）**：`https://app.firefly.com.cn/n/c/user/award/checkin`，取自萤火虫 APP 2.11.0「我的」页的代码（crates/nio-mated/src/firefly_welfare.rs）。GET 查今天的状态，不会签到；POST 表单 `event=checkin` 签到，没有设备指纹。两个请求返回的结构相同。
   - 带网页登录的 Bearer 和上面的 APP 签名（`origin_app_id`、`token_app_id` 都是 `1100512`），另带 `X-Request-Brand: fy`。POST 的表单字段要和地址里的参数一起排序签名，但只放在请求体里；漏签时返回 403 `sign_failed`。
   - `data.checkin`：`checked_in`、`continuous_checkin_days`、`accumulate_days`、`can_compensate`。`data.moment` 是当天的问候图文，没有用。`checked_in` 不是明确的 `false` 时不提交。
-  - 已经签过再 POST 会返回什么、签到有没有积分，都没有试过；补签（`/n/a/award_cn/checkin/re-checkin`）没有接。
+  - 已经签过再 POST 返回 `success` 和同样的 `checkin`，天数不会多算（2027-01-01 实测）。签到有没有积分没有试过；补签（`/n/a/award_cn/checkin/re-checkin`）没有接。
+- **萤光赛季（「萤光计划」，2027-01-01 用真实账号读过）**：取自萤火虫 APP 2.11.0 离线包 10191，都走网关 `https://gateway-front-external.nio.com/firefly/moat/2001347`，带网页登录的 Bearer，参数 `hash_type=sha256`、`origin_app_id` 和 `token_app_id` 为 `1100512`，不用签名。
+  - GET `/n/a/gameplay/lumin-season/task_center`：`data.season` 有 `moc_id`、`name`、`status`（`PROCESSING` 为进行中）、`signed_up`、`glow_value`（萤光值）、`end_time`。
+  - PUT `/n/a/gameplay/visitor/v1/brick/task/list/schedule`，JSON `{moc_type:"lumin_season", moc_id, brick_page_scope:"default", relation_type:0}`，只读：`data.task_list[]` 有 `task_id`、`task_name`、`task_description`、`show_status`（0 未开始、1 进行中、2 已结束）、`records[0].schedules[0].{finished_times,times}`，`task_tags` 是 JSON 字符串，`tag_type` 为 `value` 的是萤光值。
+  - 浏览文章：POST `/n/c/csd/counter`，JSON `{action:"view", entity_type:"pgc", resource_id, device_id}`。同一个地址也用来点赞，程序只发 `view`。浏览商品：POST `/n/c/app/event/sync`，JSON `{scene_code:"browse_product", time, biz_data:{item_code, sku_code, biz_code}}`，`biz_code` 用「萤造」的 `PT003`。
+  - 文章和商品从社区搜索取：GET `https://app.firefly.com.cn/n/c/csd/search/augment/tabular`（签名同车况），`model` 为 `app_pgc`（文章，`detail.content_id`）或 `app_nio_life`（萤造商品，`detail.id` 和 `detail.sku_code`），另有 `query_word`、`size`。
+  - 验证到哪一步：只有订单、没提车的账号只分到“本人首试”和“邀约首试”两项，没有浏览任务。用它上报 10 篇文章和 13 个商品都返回 `success`，文章进了 APP 的「我的浏览」，萤光值没有增加。**有浏览任务的账号能不能算完成，还没有验证过**；任务没有类型字段，靠名称和说明里的字识别，用的是官方规则里的写法。
+  - 没有接：参加赛季（`/n/a/gameplay/v1/brick/sign_up/create`）和兑换（`/n/a/gameplay/v1/brick/prize/exchange`），不在白名单里。
 - **车型**：名称含 `firefly` 或 `萤火虫` 时记为 `Firefly`；车图接受 `*.nio.com` 与 `*.firefly.com.cn`。
 
 ## 4. 通知 payload 与发送行为

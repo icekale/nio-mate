@@ -6,6 +6,7 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
     const GET: &[&str] = &["GET"];
     const GET_POST: &[&str] = &["GET", "POST"];
     const POST: &[&str] = &["POST"];
+    const PUT: &[&str] = &["PUT"];
     Some(match path {
         "/moat/10086/n/c/award/square"
         | "/moat/10086/n/c/award/v2/square"
@@ -39,7 +40,11 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         // ONVO's benefit tasks and its scratch card of the day.
         | "/onvo/moat/2001251/n/a/csd-task/v2/in_progress/page"
         | "/onvo/moat/2001251/n/a/csd-task/v2/finished/page"
-        | "/onvo/moat/2001251/n/a/gameplay/v1/moc/arrange/detail" => GET,
+        | "/onvo/moat/2001251/n/a/gameplay/v1/moc/arrange/detail"
+        // Firefly's season. Joining it and its prizes are not in this list.
+        | "/firefly/moat/2001347/n/a/gameplay/lumin-season/task_center" => GET,
+        // Only reads the tasks of the season, although it is a PUT.
+        "/firefly/moat/2001347/n/a/gameplay/visitor/v1/brick/task/list/schedule" => PUT,
         "/moat/10086/c/award_cn/checkin" => GET_POST,
         "/moat/10086/n/a/gameplay/v1/moc/checkin_activity/reward/pending" => GET,
         "/moat/10086/c/award_cn/reparation"
@@ -59,6 +64,9 @@ pub fn gateway_route_methods(path: &str) -> Option<&'static [&'static str]> {
         | "/moat/2001244/app/api/mercury/v1/landing-page/open-box"
         | "/moat/2001244/app/api/mercury/v1/landing-page/open-box/batch"
         | "/moat/2001248/v1/in/group-mystery-box/receive"
+        // That an article or an item of the shop was looked at. The first one also takes likes.
+        | "/firefly/moat/2001347/n/c/csd/counter"
+        | "/firefly/moat/2001347/n/c/app/event/sync"
         | "/onvo/moat/2001251/n/a/csd-task/v2/award/receive"
         | "/onvo/moat/2001251/n/a/app/interact/mystery_box/open"
         | "/onvo/moat/2001251/n/a/app/interact/mystery_box/receive"
@@ -225,6 +233,9 @@ pub fn allowed_route(url: &Url, method: &str) -> Option<RouteKind> {
     let mut address = url.clone();
     address.set_query(None);
     if matches!(method, "GET" | "POST") && address.as_str() == crate::FIREFLY_CHECKIN_URL {
+        return Some(RouteKind::Vehicle);
+    }
+    if method == "GET" && address.as_str() == crate::FIREFLY_SEARCH_URL {
         return Some(RouteKind::Vehicle);
     }
     if url.origin().ascii_serialization() == GATEWAY_ORIGIN {
@@ -396,6 +407,36 @@ mod tests {
             }
         }
         assert_eq!(route(own, "DELETE"), None);
+    }
+
+    #[test]
+    fn the_firefly_season_can_be_read_but_not_joined_or_spent() {
+        let route = |path: &str, method: &str| {
+            let url = format!("{GATEWAY_ORIGIN}/firefly/moat/2001347/n/{path}?hash_type=sha256");
+            allowed_route(&Url::parse(&url).unwrap(), method)
+        };
+        for (path, method) in [
+            ("a/gameplay/lumin-season/task_center", "GET"),
+            ("a/gameplay/visitor/v1/brick/task/list/schedule", "PUT"),
+            ("c/csd/counter", "POST"),
+            ("c/app/event/sync", "POST"),
+        ] {
+            assert_eq!(route(path, method), Some(RouteKind::Gateway), "{path}");
+            assert_eq!(route(path, "DELETE"), None, "{path}");
+        }
+        for path in [
+            "a/gameplay/v1/brick/sign_up/create",
+            "a/gameplay/v1/brick/prize/exchange",
+            "a/task/v2/award/receive",
+            "a/csd/comment/user/add",
+        ] {
+            for method in ["GET", "POST", "PUT"] {
+                assert_eq!(route(path, method), None, "{method} {path}");
+            }
+        }
+        let search = Url::parse(crate::FIREFLY_SEARCH_URL).unwrap();
+        assert_eq!(allowed_route(&search, "GET"), Some(RouteKind::Vehicle));
+        assert_eq!(allowed_route(&search, "POST"), None);
     }
 
     #[test]
