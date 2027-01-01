@@ -35,6 +35,8 @@ pub const BACKFILL_PAGE_GAP_MS: i64 = 600_000;
 pub const CURSOR_PAGE_SIZE: usize = 10;
 pub const CURSOR_MAX_PAGES: usize = 200;
 pub const CURSOR_PAGE_GAP_MS: u64 = 800;
+/// An order that is older and still not over is not looked for any more.
+const OPEN_ORDER_MS: i64 = 180 * nio_core::DAY_MS;
 
 const SERVICE_ORDER_URL: &str = "https://gateway-front-external.nio.com/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder";
 /// The service orders on the order page of ONVO's app (offline package 10099).
@@ -487,6 +489,33 @@ pub fn merge_orders_into_ledger(ledger: &OrderLedger, fetched: &[Value]) -> Merg
         ledger: next,
         changed,
     }
+}
+
+/// Nothing more will happen to it. The app shows an order as over when `oipStatus` is 2, but some that
+/// are, such as a charger that was paid for, stay at 1.
+fn is_over(order: &Value) -> bool {
+    let name = order["orderStatusName"].as_str().unwrap_or_default();
+    let ends = ["完成", "取消", "终止", "关闭", "结束", "已支付", "已付款"];
+    // `充电已完成，待支付` is not.
+    order["oipStatus"] == 2 || !name.contains('待') && ends.iter().any(|end| name.contains(end))
+}
+
+/// The orders of the last months that were not over when they were last read. The list is newest first
+/// and reading it ends at a page without news: below that, one of these would stay as it was for good.
+fn open_orders(ledger: &OrderLedger, now: i64) -> BTreeSet<String> {
+    let recent = |order: &Value| {
+        let created = order["createTime"].as_f64().unwrap_or(0.0);
+        let created = if created < 1e11 {
+            created * 1000.0
+        } else {
+            created
+        };
+        created >= (now - OPEN_ORDER_MS) as f64
+    };
+    let open = ledger
+        .iter()
+        .filter(|(_, order)| recent(order) && !is_over(order));
+    open.map(|(number, _)| number.clone()).collect()
 }
 
 pub fn ledger_from_change_response(payload: &Value) -> OrderLedger {
@@ -1285,6 +1314,13 @@ async fn run_cursor_sync<T: Transport>(
     let mut own_list = state.own_list;
     let mut nameless = 0;
     let mut last_page = Vec::new();
+    let mut open = open_orders(&ledger, job.now);
+    let mut seen = |orders: &[Value]| {
+        for number in orders.iter().filter_map(order_no) {
+            open.remove(&number);
+        }
+        open.is_empty()
+    };
     while pages < job.max_cursor_pages {
         if let Some(login) = onvo {
             // Which car it was would be a guess: one that was sold, or a NIO car of the same person.
@@ -1320,7 +1356,8 @@ async fn run_cursor_sync<T: Transport>(
             nameless += page.orders.len() - named.len();
             let merged = merge_orders_into_ledger(&ledger, &named);
             ledger = merged.ledger;
-            stopped_early = page.has_more && state.own_list && !merged.changed;
+            let all_seen = seen(&page.orders);
+            stopped_early = page.has_more && state.own_list && !merged.changed && all_seen;
             reached_end = !page.has_more || stopped_early;
             // Orders left out are looked at again.
             own_list = reached_end && nameless == 0;
@@ -1354,8 +1391,9 @@ async fn run_cursor_sync<T: Transport>(
         fetched += page.orders.len();
         let merged = merge_orders_into_ledger(&ledger, &page.orders);
         ledger = merged.ledger;
-        // 增量同步：订单按时间倒序返回，遇到整页都是已存在且未变化的旧订单即可停止。
-        if incremental && !page.orders.is_empty() && !merged.changed {
+        // 增量同步：订单按时间倒序返回，没结束的都看过以后，遇到整页都是已存在且未变化的旧订单即可停止。
+        let all_seen = seen(&page.orders);
+        if incremental && !page.orders.is_empty() && !merged.changed && all_seen {
             reached_end = true;
             stopped_early = true;
             break;

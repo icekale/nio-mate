@@ -1875,8 +1875,8 @@ fn is_order_file(name: &str) -> bool {
     )
 }
 
-/// The orders with those that other accounts made for this car and with what the benefits covered;
-/// `None` to send them as they are.
+/// The orders with those that other accounts made for this car, with what the benefits covered and how
+/// workshop visits ended; `None` to send them as they are.
 fn with_payments(db_dir: &Path, request: &WorkspaceRequest, body: &[u8]) -> Option<Vec<u8>> {
     let scope = request.scope.as_ref()?;
     let account = scope.account_profile();
@@ -1891,6 +1891,7 @@ fn with_payments(db_dir: &Path, request: &WorkspaceRequest, body: &[u8]) -> Opti
         }
     }
     store.add_payments(account, orders).ok()?;
+    store.add_visit_ends(orders).ok()?;
     let count = orders.len();
     if change
         .pointer("/resultData/total")

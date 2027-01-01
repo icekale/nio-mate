@@ -1,14 +1,17 @@
 //! Reads what each finished workshop visit cost. The order list leaves the amount out; the order
-//! page in NIO's app shows it, together with what the car's benefits covered.
+//! page in the app shows it, together with what the car's benefits covered. The page also says when a
+//! visit is over, which the list can miss.
 
 use nio_fetch::Transport;
-use nio_store::maintenance::MaintenanceBill;
+use nio_store::maintenance::{is_finished, MaintenanceBill};
 use nio_store::Store;
 use serde_json::Value;
 
 use crate::nio_trips::{Reader, Stop};
 
 const BASE_URL: &str = "https://gateway-front-external.nio.com/moat/101684/v1/";
+/// The same service for the same page in ONVO's app (offline package 10149).
+const ONVO_BASE_URL: &str = "https://gateway-front-external.nio.com/moat/1100420/v1/";
 
 /// Stops without a connection or a valid login; the rest follows the next time.
 pub(crate) async fn read_bills<T: Transport>(
@@ -19,30 +22,49 @@ pub(crate) async fn read_bills<T: Transport>(
     car: &str,
     now: i64,
 ) {
+    let base = match reader.brand {
+        nio_auth::Brand::Onvo => ONVO_BASE_URL,
+        _ => BASE_URL,
+    };
     for order in store.unread_bills(profile, car, now).unwrap_or_default() {
+        let number = &order.order_no;
         // From another account that had this car; NIO shows it to that one alone.
-        if !store.has_order(account, &order).unwrap_or(false) {
+        if !store.has_order(account, number).unwrap_or(false) {
             continue;
         }
-        let Ok(bill) = bill(reader, &order).await else {
+        let Ok(page) = reader.ask(&format!("{base}orders/{number}"), None).await else {
             return;
         };
-        let _ = store.save_bill(profile, car, &order, bill, now);
+        if !order.finished {
+            let status = blocks(&page, "order_base").find_map(|base| base["status_name"].as_str());
+            let status = status.unwrap_or_default();
+            let _ = store.save_visit_status(profile, car, number, status, now);
+            if !is_finished(status) {
+                continue;
+            }
+        }
+        let Ok(bill) = bill(reader, base, &page).await else {
+            return;
+        };
+        let _ = store.save_bill(profile, car, number, bill, now);
     }
+}
+
+/// An order page is a list of blocks.
+fn blocks<'a>(page: &'a Value, key: &'a str) -> impl Iterator<Item = &'a Value> {
+    let all = page["data"].as_array().into_iter().flatten();
+    all.filter(move |block| block["key"] == key)
+        .map(|block| &block["value"])
 }
 
 /// An order can have several parts, each settled on its own. `None` when NIO shows no amount.
 async fn bill<T: Transport>(
     reader: &mut Reader<'_, T>,
-    order: &str,
+    base: &str,
+    page: &Value,
 ) -> Result<Option<MaintenanceBill>, Stop> {
-    let answer = reader
-        .ask(&format!("{BASE_URL}orders/{order}"), None)
-        .await?;
-    let blocks = answer["data"].as_array().into_iter().flatten();
-    let parts: Vec<_> = blocks
-        .filter(|block| block["key"] == "report")
-        .filter_map(|block| block["value"]["charge_datas"].as_array())
+    let parts: Vec<_> = blocks(page, "report")
+        .filter_map(|report| report["charge_datas"].as_array())
         .flatten()
         .collect();
     let paid: Option<Vec<f64>> = parts.iter().map(|part| amount(&part["total"])).collect();
@@ -54,7 +76,7 @@ async fn bill<T: Transport>(
         let Some(number) = part["sub_order"].as_str() else {
             continue;
         };
-        let address = format!("{BASE_URL}repair/maintenance-requirements-detail/{number}/new");
+        let address = format!("{base}repair/maintenance-requirements-detail/{number}/new");
         let fees = &reader.ask(&address, None).await?["data"]["charge_detail"];
         deducted += ["derate_amount", "coupon_deduction_amount"]
             .iter()
@@ -82,20 +104,25 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize};
     use std::sync::Mutex;
 
-    struct Nio(Mutex<Vec<String>>);
+    /// The gateway of the brand, and what it was asked.
+    struct Nio(&'static str, Mutex<Vec<String>>);
 
     impl Transport for Nio {
         async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
-            let path = request.url.path().trim_start_matches("/moat/101684/v1/");
+            let path = request.url.path().trim_start_matches(self.0);
             let questions = ["/v1/app/bill/list", "/order/service/v3/init"];
             let read =
                 request.method == "GET" || questions.iter().any(|asked| path.ends_with(asked));
             assert!(read, "{path}");
-            self.0.lock().unwrap().push(path.to_string());
+            self.1.lock().unwrap().push(path.to_string());
             let report = |parts| json!([{"key": "order_base"}, {"key": "report", "value": {"charge_datas": parts}}]);
             let data = match path {
                 "orders/1" => report(json!([{"total": 404, "sub_order": "MAI1"}])),
                 "orders/2" => report(json!([])),
+                "orders/5" => json!([
+                    {"key": "order_base", "value": {"status_name": "服务已完成"}},
+                    {"key": "report", "value": {"charge_datas": [{"total": 404, "sub_order": "MAI1"}]}},
+                ]),
                 "repair/maintenance-requirements-detail/MAI1/new" => json!({"charge_detail": {
                     "total_hour_fee": 562.5, "total_part_fee": 478, "derate_amount": 636.5, "total": 404,
                 }}),
@@ -135,7 +162,7 @@ mod tests {
             "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
         }))
         .unwrap();
-        let nio = Nio(Default::default());
+        let nio = Nio("/moat/101684/v1/", Default::default());
         let (slow, cancel) = (AtomicUsize::new(usize::MAX), AtomicBool::new(false));
         let now = 1_760_000_000_000 + DAY_MS;
         for now in [now, now + 1] {
@@ -158,11 +185,11 @@ mod tests {
         let bill = of("1").bill.unwrap();
         assert_eq!((bill.paid, bill.deducted), (404.0, 636.5));
         assert_eq!(of("1").cost, Some(404.0));
-        // No amount yet, an order NIO does not show, and one that is not finished.
+        // No amount yet, an order NIO does not show, and one that NIO says nothing more about.
         assert!(["2", "3", "4"]
             .iter()
             .all(|number| of(number).cost.is_none()));
-        let mut asked = nio.0.lock().unwrap().clone();
+        let mut asked = nio.1.lock().unwrap().clone();
         asked.retain(|path| {
             !["vehicle", "/bill/", "/order/service/"]
                 .iter()
@@ -170,7 +197,34 @@ mod tests {
         });
         asked.sort();
         let detail = "repair/maintenance-requirements-detail/MAI1/new";
-        assert_eq!(asked, ["orders/1", "orders/2", "orders/3", detail]);
+        assert_eq!(
+            asked,
+            ["orders/1", "orders/2", "orders/3", "orders/4", detail]
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_onvo_visit_that_is_over_is_not_shown_as_waiting() {
+        let dir = std::env::temp_dir().join(format!("onvo-bills-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let order = json!({
+            "orderType": "nsom_so_maintenance", "orderNo": "5", "vehicleId": "a",
+            "createTime": 1_760_000_000, "orderStatusName": "待接单",
+        });
+        store.record_orders_to_db("p", &[order], 1).unwrap();
+        let login: SavedLogin = serde_json::from_value(json!({
+            "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
+            "brand": "onvo",
+        }))
+        .unwrap();
+        let onvo = Nio("/moat/1100420/v1/", Default::default());
+        let (slow, cancel) = (AtomicUsize::new(usize::MAX), AtomicBool::new(false));
+        let (cars, now) = (["a".to_string()], 1_760_000_000_000 + DAY_MS);
+        crate::nio_trips::read_trips(&onvo, &store, login, &cars, None, &slow, &cancel, now).await;
+        let visit = store.maintenance("p", "a").unwrap().remove(0);
+        assert_eq!((&visit.status[..], visit.finished), ("服务已完成", true));
+        assert_eq!(visit.cost, Some(404.0));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

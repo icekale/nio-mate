@@ -583,6 +583,53 @@ async fn cursor_incremental_stops_on_unchanged_page() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// An order that is still open is looked for below newer ones, and only as far as it takes.
+#[tokio::test]
+async fn an_open_order_below_a_page_without_news_is_read_again() {
+    let root = temp_root("open-orders");
+    let now: i64 = 1_767_225_600_000;
+    let at = |days: i64| now / 1000 - days * 86_400;
+    let (newer, older) = (order("3", at(1), "已完成"), order("1", at(50), "已完成"));
+    let visit = |status: &str| order("2", at(20), status);
+    let forgotten = order("0", at(400), "待接单");
+    let saved = [
+        newer.clone(),
+        visit("待接单"),
+        older.clone(),
+        forgotten.clone(),
+    ];
+    let state = json!({"backfillComplete": true, "backfillOffset": 0, "ownList": true});
+    let answer = |orders: &[Value], cursor| http_body(200, page(orders, true, Some(cursor)));
+    for brand in [nio_auth::Brand::Nio, nio_auth::Brand::Onvo] {
+        let mut login = session_login(None);
+        login.brand = brand;
+        let mut job = session_job(&root.join(brand.as_str()), login, now);
+        job.cursor_page_gap_ms = 0;
+        seed_ledger(&job.files_dir, state.clone(), &saved);
+        let mut pages = [
+            vec![newer.clone()],
+            vec![visit("服务已完成")],
+            vec![older.clone()],
+        ];
+        for order in pages.iter_mut().flatten() {
+            order["vehicleId"] = "vehicle-1".into();
+        }
+        let answers = pages.iter().zip([("3", "3"), ("2", "2"), ("1", "1")]);
+        let answers = answers.map(|(orders, cursor)| answer(orders, cursor));
+        let nio = MockTransport::new(answers.collect());
+        let outcome = run_change_job_with(&job, &nio).await.unwrap();
+        assert_eq!(outcome.pages, 3, "{brand:?}: the second page had news");
+        let ledger = read_json(&job.files_dir.join("change-ledger.json"));
+        assert_eq!(ledger["2"]["orderStatusName"], "服务已完成", "{brand:?}");
+        assert_eq!(ledger["0"]["orderStatusName"], "待接单", "{brand:?}");
+        // Now that it is over, one page is enough again.
+        let nio = MockTransport::new(vec![answer(&pages[0], ("3", "3"))]);
+        let outcome = run_change_job_with(&job, &nio).await.unwrap();
+        assert_eq!(outcome.pages, 1, "{brand:?}");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[tokio::test]
 async fn cursor_stops_on_empty_page_and_duplicate_cursor() {
     // Empty orders with hasMore=true keeps the incomplete marker.

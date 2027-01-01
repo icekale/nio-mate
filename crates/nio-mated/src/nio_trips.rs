@@ -95,8 +95,10 @@ pub(crate) async fn read_trips(
     }
     let mut machine = SessionMachine::new();
     machine.restore(Some(login.clone()), now);
+    // ONVO's pages of swaps and workshop visits are the same as NIO's, but have not been tried with an
+    // ONVO account yet.
     let more_swaps =
-        nio && crate::swap_payments::read_swap_details(transport, store, &login, cancel, now).await;
+        crate::swap_payments::read_swap_details(transport, store, &login, cancel, now).await;
     let kept = TripAnswers::beside(store);
     let kept = kept.map_err(|err| eprintln!("[nio-mated] 行程原始记录打不开，这次不保存: {err}"));
     let mut reader = Reader {
@@ -132,10 +134,8 @@ pub(crate) async fn read_trips(
             Err(_) => return Next::Later,
         }
     }
-    if nio {
-        for (keeper, car) in &keepers {
-            crate::repair_bills::read_bills(&mut reader, store, keeper, &profile, car, now).await;
-        }
+    for (keeper, car) in &keepers {
+        crate::repair_bills::read_bills(&mut reader, store, keeper, &profile, car, now).await;
     }
     if nio {
         for (keeper, car) in &keepers {
@@ -583,7 +583,7 @@ pub(crate) struct Reader<'a, T: Transport> {
     profile: &'a str,
     now: i64,
     user: String,
-    brand: nio_auth::Brand,
+    pub(crate) brand: nio_auth::Brand,
     slow: &'a AtomicUsize,
     cancel: &'a AtomicBool,
     left: usize,

@@ -1,18 +1,18 @@
-//! Reads the added kWh and payment together from each swap's page in NIO's app.
+//! Reads the added kWh and payment together from each swap's page in the app. NIO's and ONVO's use the
+//! same page (offline package 10629), each with its own gateway.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use nio_auth::{SavedLogin, SessionMachine};
-use nio_fetch::{SessionClient, Transport};
+use nio_fetch::{swap_order_url, SessionClient, Transport};
 use nio_store::swap_payments::SwapPayment;
 use nio_store::Store;
 use serde_json::Value;
 
 use crate::fetch::NoRenewer;
 
-const ORDER_URL: &str = "https://app.nio.com/app/api/pe/v1/swap/order/";
 const MAX_PER_ROUND: usize = 60;
 const MAX_REFUSED: usize = 3;
 const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 500 });
@@ -43,7 +43,7 @@ pub(crate) async fn read_swap_details(
         }
         tokio::time::sleep(PAUSE).await;
         let number = &order.number;
-        let (url, headers) = (format!("{ORDER_URL}{number}"), BTreeMap::new());
+        let (url, headers) = (swap_order_url(login.brand, number), BTreeMap::new());
         let mut renewer = NoRenewer;
         let answer = client
             .fetch(&url, "GET", &headers, None, &mut renewer)
@@ -100,16 +100,19 @@ pub(crate) async fn read_swap_details(
 
 /// The order's 新增电量 is signed. A replacement can have less energy than the old battery.
 fn added_kwh(order: &Value) -> Option<f64> {
-    let energy = &order["energy"];
-    let kwh = energy
-        .as_f64()
-        .or_else(|| energy.as_str()?.trim().parse().ok())?;
+    let kwh = number(&order["energy"])?;
     (-200.0..=200.0).contains(&kwh).then_some(kwh)
+}
+
+fn number(value: &Value) -> Option<f64> {
+    value
+        .as_f64()
+        .or_else(|| value.as_str()?.trim().parse().ok())
 }
 
 /// `None` when NIO shows no payment, or it is not settled yet.
 fn payment(order: &Value) -> Option<SwapPayment> {
-    let paid = order["actual_price"].as_f64()?;
+    let paid = number(&order["actual_price"])?;
     if order["is_paid"] != true || !paid.is_finite() || paid < 0.0 {
         return None;
     }
@@ -239,6 +242,61 @@ mod tests {
         assert_eq!((free.cost, free.saved), (Some(0.0), Some(127.89)));
         assert_eq!(free.covered_by.as_deref(), Some("终身免费换电权益"));
         assert!(free.benefit && !partly.benefit);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// ONVO's gateway: a swap that a coupon paid for altogether.
+    struct Onvo;
+
+    impl Transport for Onvo {
+        async fn send(&self, request: HttpRequest) -> Result<HttpResponse, String> {
+            // The rent bills, see `rent_bills.rs`.
+            if request.url.path().ends_with("/v1/app/bill/list") {
+                let body = br#"{"result_code": "success", "data": {}}"#.to_vec();
+                return Ok(HttpResponse { status: 200, body });
+            }
+            let asked = (request.url.host_str().unwrap(), request.url.path());
+            assert_eq!(asked, ("app-alps.nio.com", "/app/api/pe/v1/swap/order/123"));
+            let app = request.url.query_pairs().find(|(key, _)| key == "app_id");
+            assert_eq!(app.unwrap().1, nio_fetch::ONVO_APP_ID);
+            let body = json!({"result_code": "success", "data": {"is_paid": true,
+                "is_used_right": false, "actual_price": "0.00", "energy": 48.6,
+                "bind_pay_type": {"title": "优惠券", "desc": "换电券"}}});
+            let body = body.to_string().into_bytes();
+            Ok(HttpResponse { status: 200, body })
+        }
+    }
+
+    #[tokio::test]
+    async fn an_onvo_swap_that_a_coupon_paid_for_costs_nothing() {
+        let dir = std::env::temp_dir().join(format!("onvo-payments-{}", nio_auth::random_uuid()));
+        let store = Store::open_data_dir(&dir).unwrap();
+        let now = 1_761_000_000_000;
+        let order = json!({
+            "orderType": "pe_shaman_change", "orderNo": "123", "vehicleId": "a",
+            "priceCash": "88.60", "createTime": 1_760_000_000, "orderStatusName": "已完成",
+        });
+        let orders = std::slice::from_ref(&order);
+        store.record_orders_to_db("p", orders, now).unwrap();
+        store.sync_swap_orders_from_db("p", "a", now).unwrap();
+        let login: SavedLogin = serde_json::from_value(json!({
+            "token": "secret", "userId": "u", "deviceId": "d", "profile": "p", "cars": [],
+            "vehicleId": "a", "brand": "onvo",
+        }))
+        .unwrap();
+        let (slow, cancel) = (
+            std::sync::atomic::AtomicUsize::new(0),
+            AtomicBool::new(false),
+        );
+        // No car to ask about, so that only the swaps are read.
+        crate::nio_trips::read_trips(&Onvo, &store, login, &[], None, &slow, &cancel, now).await;
+        let swap = &store.swap_archive("p", "a").unwrap().swaps[0];
+        assert_eq!((swap.cost, swap.saved), (Some(0.0), Some(88.6)));
+        assert_eq!(swap.covered_by.as_deref(), Some("换电券"));
+        let mut shown = [order];
+        store.add_payments("p", &mut shown).unwrap();
+        let payment = json!({"paid": 0.0, "coveredBy": "换电券"});
+        assert_eq!(shown[0]["payment"], payment);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

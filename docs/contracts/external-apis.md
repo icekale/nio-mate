@@ -20,7 +20,7 @@
   1. **车辆 GET**（`method === "GET"` 且 `vehicleRoute(url)` 为真）：`https://app.nio.com` 的 `/app/api/icar/v2/switch/cars`、`/app/api/icar/v2/widget/info`；`https://icar.nio.com` 的 `/api/2/rvs/vehicle/<[\w-]+>/status`、`/api/1/vehicle/journey_merge/status`、`/api/1/vehicle/journeys/daily_data`。
   2. **网关白名单**（`url.origin === "https://gateway-front-external.nio.com"` 且方法匹配 `gatewayRoutes`）。查找前把 `url.pathname` 中连续 `/` 折叠为单个 `/`（`replace(/\/{2,}/g, "/")`），实际请求 URL 不重写。
 
-另外允许读取车辆行程和月报的 3 个 GET（路径含车辆编号，见 3.7.4），以及维保订单和费用明细的 2 个 GET（路径含订单号，见 3.7.6）。
+另外允许读取车辆行程和月报的 3 个 GET（路径含车辆编号，见 3.7.4），以及维保订单和费用明细的 2 个 GET（路径含订单号，蔚来和乐道各一个网关编号，见 3.7.6）。
 
 `gatewayRoutes`（共 47 条，精确路径 + 方法）：
 
@@ -159,7 +159,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 - 地址：`https://gateway-front-external.nio.com/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder`；可用 `NIO_CHANGE_API_BASE` 覆盖（`CHANGE_BASE`），或用 `NIO_CHANGE_API_URL` 指定完整 URL。`SERVICE_ORDER_URL` 为默认常量。
 - 默认方法 `POST`（`NIO_CHANGE_API_METHOD` 可改 GET/HEAD）；默认请求体 `"{}"`（`NIO_CHANGE_API_BODY`）；头含 `User-Agent: NextevCar/6.3.0 (com.do1.WeiLaiApp; build:2586; iOS 26.2.1)`（网关依赖 App UA，缺失会报“用户名不能为空”）；Token 会话模式由 `fetchWithSession` 注入，无会话时按 `NIO_CHANGE_ACCESS_TOKEN`、`NIO_ACCESS_TOKEN`、`NIO_VEHICLE_ACCESS_TOKEN` 顺序收集并归一为 Bearer，认证失败按消息匹配重试备用 Token。
-- 游标翻页（`usesCursorSync()` 在存在会话时为真；无会话默认 `cursor`，`NIO_CHANGE_API_MODE` 可设 `raw` / `params`）：`buildCursorPageUrl({offset, cursorTime, cursorId})` 先删除 `offset, limit, lastCursorCreateTime, lastCursorId, orderTypes`，补齐默认参数 `hash_type=sha256, lang=zh, region=US, tz_offset=28800, nioAppVersion=6.9.0, appVersion=5.31.0, orderConfVersion=5.31.0, app_ver=6.9.0, inProgressStatus=false, pagination_method=2`，再设置 `offset`、`limit=10`（`CURSOR_PAGE_SIZE`）以及有游标时的 `lastCursorCreateTime` / `lastCursorId`。最多 `CURSOR_MAX_PAGES = 200` 页，每页间隔 800ms（`CURSOR_PAGE_GAP_MS`）；遇到整页旧记录且无变化可提前结束增量同步。
+- 游标翻页（`usesCursorSync()` 在存在会话时为真；无会话默认 `cursor`，`NIO_CHANGE_API_MODE` 可设 `raw` / `params`）：`buildCursorPageUrl({offset, cursorTime, cursorId})` 先删除 `offset, limit, lastCursorCreateTime, lastCursorId, orderTypes`，补齐默认参数 `hash_type=sha256, lang=zh, region=US, tz_offset=28800, nioAppVersion=6.9.0, appVersion=5.31.0, orderConfVersion=5.31.0, app_ver=6.9.0, inProgressStatus=false, pagination_method=2`，再设置 `offset`、`limit=10`（`CURSOR_PAGE_SIZE`）以及有游标时的 `lastCursorCreateTime` / `lastCursorId`。最多 `CURSOR_MAX_PAGES = 200` 页，每页间隔 800ms（`CURSOR_PAGE_GAP_MS`）；遇到整页旧记录且无变化可提前结束增量同步，但最近 180 天里还有没结束的订单（`oipStatus` 不是 2，名称也不是已完成、已取消等）没翻到时继续往后翻，不然排在十条以后的订单会一直停在旧状态；乐道的列表也一样。
 - 乐道账号先读乐道 APP 订单页（离线包 10099）用的地址：POST `https://gateway-front-external.nio.com/moat/1100023/n/a/oip/serviceOrder/getTabOrder`，JSON 请求体 `app_version, offset, limit, order_types`，头带 `x-request-brand: alps`，没有游标，按 `offset` 翻页。订单类型和蔚来相同（`pe_shaman_change` 等），字段可能是下划线写法，保存前转成驼峰；没写 `vehicleId` 的不猜是哪辆车，不记录、只写日志。不带登录请求返回 `auth_failed`，同一前缀下不存在的路径返回 `resource_not_found`，说明地址有效；**没有用乐道账号验证过**，第一页就被拒、格式不认识或订单都没写 `vehicleId` 时改用上面的蔚来地址；连不上不算被拒，下次再读。`change-ledger-state.json` 的 `ownList` 表示这份列表完整读过一次。
 
 ### 3.4 签到（scripts/nio-checkin.ts）
@@ -282,14 +282,16 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - 每天一次，读到上次的最新调价日为止；第一次读到最早一段行程那天的油价。失败时一小时后再试，继续用已有的油价。结果存在 `global_settings` 的 `fuel_prices`。
 - 默认对比的油车和油耗写在 `src/lib/cost.ts` 的 `PETROL_CARS`，由美国环保署的综合油耗（fueleconomy.gov，`235.215 / comb08`）换算。
 
-### 3.7.6 维保费用（crates/nio-mated/src/repair_bills.rs）
+### 3.7.6 维保费用和实际状态（crates/nio-mated/src/repair_bills.rs）
 
 - 订单列表里没有维保金额（`total_fee` 是没填数字的模板）。地址取自 APP 里「维保」订单详情网页，没有公开文档。
 - 都是 GET `https://gateway-front-external.nio.com/moat/101684/v1/…`，登录授权和参数与 3.7.4 相同，不用签名：
-  - `orders/{订单号}`：`data[]` 中 `key` 为 `report` 的一块，取 `value.charge_datas[]` 的 `total`（实付）和 `sub_order`（子订单号）。
+  - `orders/{订单号}`：`data[]` 中 `key` 为 `report` 的一块，取 `value.charge_datas[]` 的 `total`（实付）和 `sub_order`（子订单号）；`key` 为 `order_base` 的一块，取 `value.status_name`（页面标题上的状态）。
   - `repair/maintenance-requirements-detail/{子订单号}/new`：取 `charge_detail` 的 `derate_amount`（权益抵扣）和 `coupon_deduction_amount`（卡券抵扣），`total` = 工时 + 物料 − 抵扣。
 - 同一服务还有修改、取消订单、确认维修和付款等接口，登录授权只允许用于上面两个 GET。
-- 只读已完成的订单，读到后不再查询；没有金额的每天再试一次，最多 14 次。先于换电和行程读取，共用同样的间隔和每轮 60 次的上限。结果存在 `vehicle_documents` 的 `maintenance_bills`，车主填写的存在 `maintenance_costs`，后者优先。
+- 乐道 APP 的维保详情网页（离线包 10149）用同样的路径和字段，网关编号是 `1100420`，转发到同一个服务。2026-12-10 的网页代码里查到，不带登录能走到鉴权；**没有用乐道账号验证过**，`status_name` 也只来自网页代码，没有见过真实返回。
+- 列表里没结束的订单每天也读一次。页面说已完成或已取消时，维保记录和服务订单都按页面显示（存在 `maintenance_bills` 的 `ended`）；页面上还没结束的，仍显示列表的状态。起因是一位乐道车主的维保早已结束，列表里仍是最初的状态（2027-01-01 反馈）。
+- 费用只读已完成的订单，读到后不再查询；没有金额的每天再试一次，最多 14 次。先于换电和行程读取，共用同样的间隔和每轮 60 次的上限。结果存在 `vehicle_documents` 的 `maintenance_bills`，车主填写的存在 `maintenance_costs`，后者优先。
 
 ### 3.7.6.1 电池租金（crates/nio-mated/src/rent_bills.rs）
 
@@ -310,10 +312,10 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 
 ### 3.7.6.3 每次换电的新增电量和实付（crates/nio-mated/src/swap_payments.rs）
 
-- 订单列表（3.3）只有原价 `priceCash`；`isRight` 只标出用了异地加电的，用了免费换电权益的仍是 `false`。实付在订单详情里：GET `https://app.nio.com/app/api/pe/v1/swap/order/{订单号}`，只读，登录和签名与车况相同，取自 APP 换电网页（离线包 10629）。只允许这一个地址，同一服务的开始换电、取消和付款都不允许。
+- 订单列表（3.3）只有原价 `priceCash`；`isRight` 只标出用了异地加电的，用了免费换电权益的仍是 `false`。实付在订单详情里：GET `https://app.nio.com/app/api/pe/v1/swap/order/{订单号}`，只读，登录和签名与车况相同，取自 APP 换电网页（离线包 10629）。乐道 APP 用同一个网页和路径，主机是 `app-alps.nio.com`，签名是乐道的（3.10）。只允许这一个地址，同一服务的开始换电、取消和付款都不允许。
 - `data.energy` 是订单的新增电量（kWh），可以为 0 或负数，与 `is_paid` 无关。付款信息取 `is_paid`、`actual_price`（实付的钱）、`is_used_right`（用了车主权益）、`bind_pay_type.desc`（权益或优惠券的名称，如 `免费换电权益`、`车主异地加电权益`、`蔚来换电体验券`；没有而用了权益时用 `rights_type`）和 `power_bonus_paid`（加电补贴付的部分）。原价用订单列表的，用补贴付的旧订单详情里没有 `origin_price`。`is_free_swap` 在付了钱的订单里也是 `true`，不能用。
 - 2026-12-31 用真实账号的 114 个订单核对：列表标出的 14 个详情里都用了权益；列表没有标出的，78 个用了 `免费换电权益`、实付 0，8 个用加电补贴或优惠券付了一部分或全部。
-- 已完成的换电都读一次详情，包括列表标出权益、零元和旧版已读过付款信息的订单。只对有正价、列表未标权益且实付未知的订单同时取付款信息。被拒绝或仍需付款信息的一天后再问，最多 5 次。每次间隔 0.5 秒，一轮最多 60 个，连续 3 个读不到详情就结束这一轮。断网不算读过，出错页的一小时后再问，不占次数。优惠券和加电补贴也按实付算，但不算权益。结果存在 `vehicle_documents` 的 `swap_payments`（属于整个账号，车辆为 `default`，已经卖掉的车也有），不保存车牌、地点和付款方式。只对蔚来账号读，乐道没有验证过。
+- 已完成的换电都读一次详情，包括列表标出权益、零元和旧版已读过付款信息的订单。只对有正价、列表未标权益且实付未知的订单同时取付款信息。被拒绝或仍需付款信息的一天后再问，最多 5 次。每次间隔 0.5 秒，一轮最多 60 个，连续 3 个读不到详情就结束这一轮。断网不算读过，出错页的一小时后再问，不占次数。优惠券和加电补贴也按实付算，但不算权益。结果存在 `vehicle_documents` 的 `swap_payments`（属于整个账号，车辆为 `default`，已经卖掉的车也有），不保存车牌、地点和付款方式。乐道账号 2027-01-01 起也读：用假 token 试过，地址存在、签名通过，只在登录这一步被拒；**没有用乐道账号验证过**。`actual_price` 是文字也认。
 
 ### 3.7.7 行程的海拔（crates/nio-mated/src/terrain.rs）
 
@@ -365,7 +367,7 @@ src/lib/nio-api-errors.ts 的错误类与映射：
 - **签名**：SHA-256（`hash_type=sha256`）。原文 `METHOD + path + "?" + 按 key 排序的 "k=v" 用 & 连接（去掉 sign/sig）+ appSecret + Authorization 头`，`sign=sha256_hex(原文)`。`appSecret = f7C1a44ebddd2bf6f26Ec5cdfd40ca4e`（来自 APP 启动模块的 `AppContext.getAppSecret()`，运行时解密）。乐道没有蔚来的 `2bc9b00f…` 盐值，也不能用 MD5。
 - **车辆列表**：`GET https://icar.onvo.cn/api/1/poseidon/switch/cars`，参数 `account_id`、`subscribe_query=true` 加公共参数，签名同上。请求必须带 `origin_app_id` 和 `token_app_id`，都是网页登录的 `1100173`，与签名用的 `app_id=101549` 不同；缺任何一个都返回 `invalid_param`（`origin_app_id mismatch`），车况接口也一样。`data` 是平铺数组：`{account_id, display_name, resource（车图地址）, vehicle_order_no, data_type, order_source}`；车图在 `resource` 字段（蔚来是 `image`），域名 `cdn-hydrus.nio.com`。
 - **车型**：乐道车型为 `L60`、`L80`、`L90`（`L80` 2026 年上市），名称形如“L90 六座版Pro”。`crates/nio-fetch/src/vehicles.rs#model_from_labels` 已能识别这三个代号。
-- **行程（官方记录）**：乐道 H5 行程页（离线包 10662）走 `https://gateway-front-external.nio.com/onvo/moat/2000563/api/1/vehicle/<车>/journey_merge/month_journeys?month=YYYY-MM`、`journey_merge/{journey_id}`、`month_detail`，`origin_app_id` 和 `token_app_id` 为 `1100173`；网关把它转给 `icar.onvo.cn` 并自己签名。匿名请求返回 `api_not_accessible`（不是 `PATH_NOT_ALLOWED`），说明路径在签名白名单里。2026-12-30 起程序对乐道账号用这个前缀读行程（`crates/nio-mated/src/nio_trips.rs` 的 `ONVO_BASE_URL`），GET 只读；返回结构和蔚来相同（H5 里的字段名一致）。未实车验证。`api_not_accessible`、`permission_denied` 是拒绝，不是“这个月没有行程”：当天不再问这辆车，第二天再试。乐道的维保账单（`moat/101684`）仍只对蔚来账号读；租电账单两家都读，见 3.7.6.1。
+- **行程（官方记录）**：乐道 H5 行程页（离线包 10662）走 `https://gateway-front-external.nio.com/onvo/moat/2000563/api/1/vehicle/<车>/journey_merge/month_journeys?month=YYYY-MM`、`journey_merge/{journey_id}`、`month_detail`，`origin_app_id` 和 `token_app_id` 为 `1100173`；网关把它转给 `icar.onvo.cn` 并自己签名。匿名请求返回 `api_not_accessible`（不是 `PATH_NOT_ALLOWED`），说明路径在签名白名单里。2026-12-30 起程序对乐道账号用这个前缀读行程（`crates/nio-mated/src/nio_trips.rs` 的 `ONVO_BASE_URL`），GET 只读；返回结构和蔚来相同（H5 里的字段名一致）。未实车验证。`api_not_accessible`、`permission_denied` 是拒绝，不是“这个月没有行程”：当天不再问这辆车，第二天再试。乐道的维保详情走 `moat/1100420`，见 3.7.6；租电账单两家都读，见 3.7.6.1。
 - **福利任务**：乐道 APP 的福利中心（离线包 10116，alps-app-welfare-center）用 `https://gateway-front-external.nio.com/onvo/moat/2001251/n/a/csd-task/v2/in_progress/page` 和 `finished/page`，参数 `business_type=105`、`hash_type=sha256`，请求头只要网页登录的 `Authorization: Bearer`，网关代为签名。2026-12-31 用真实乐道账号（只有订单、没有提车）读通：进行中的 `data` 直接是数组，已结束的是 `{ has_more, items }`。字段和 `step_status` 的含义与蔚来 3.5 相同，时间是毫秒，`check_time` 为完成时间；当时没有进行中的任务，所以进行中的字段只按 APP 代码和已结束的样本推断。领奖为 POST `award/receive`，JSON `{completed_id}`（福利中心列表的写法；任务详情页写的是 `record_id`），出自 APP 代码，还没有用真实奖励验证。领取任务（`task/draw`）不在白名单里。代码在 `crates/nio-mated/src/onvo_welfare.rs`。
 - **每日乐到（每天刮一张卡，也是乐道的签到）**：APP 首页的「每日乐到」和我的页的「福利抽奖」都打开离线包 10014 的 `hundred-day-marketing`。2026-12-31 用真实乐道账号刮通，5 积分已到账。前缀都是 `https://gateway-front-external.nio.com/onvo/moat/2001251/n/a`，参数 `hash_type=sha256`，带网页登录的 Bearer：
   1. GET `/gameplay/v1/moc/arrange/detail?arrange_code=moc_daily_onvo_detail_v2`：`checked_in` 为今天刮过没有，`check_in_task_schedule{finished_times,times}` 为连续天数和一轮的天数（7 天，满一轮多一次机会），`cur_lottery{id,remain_times}` 为今天的卡，刮完后为空。
