@@ -275,6 +275,16 @@ test("写出来的网址和 README 的位置都在，英文页用英文的那一
   }
 });
 
+test("应用里打开主页的链接都打得开，英文界面用英文页", () => {
+  const links = (file: string) => [...read(file).matchAll(/https:\/\/niomate\.net\/([\w/.-]+\.html)(?:#([\w-]+))?/g)];
+  const android = (folder: string) => links(`apps/android/src/main/res/${folder}/strings.xml`);
+  const chinese = [...links("apps/web/index.html"), ...links("src/Desktop.tsx"), ...android("values-zh")];
+  const english = [...chinese.slice(0, 2).map(([url]) => words[url]!.match(/niomate\.net\/([\w/.-]+)()/)!), ...android("values")];
+  assert.equal(chinese.length, 3);
+  assert.deepEqual(english.map(([, path]) => path), chinese.map(([, path]) => `en/${path}`));
+  for (const [, path, id] of [...chinese, ...english]) assert.ok(pages.get(path!)?.includes(id ? `id="${id}"` : "<main"), `${path}#${id}`);
+});
+
 test("功能说明里的入口和应用的菜单一致", () => {
   const paths = [...pages.get("guide.html")!.matchAll(/class="path">([^<]+)</g)].map(([, path]) => path.split(" → "));
   assert.ok(paths.length > 15);

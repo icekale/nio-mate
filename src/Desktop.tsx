@@ -325,7 +325,10 @@ export default function Desktop() {
         <h1>{group.label}</h1>
         <nav className="mac-tabs" aria-label={t`${group.label}的页面`}>
           {tabs.map(id => <button key={id} aria-current={visiblePage === id ? "page" : undefined} onClick={() => setPage(id)}>{labelOf(id, level)}</button>)}
-          {group.id === "settings" && <a href={feedback} target="_blank" rel="noreferrer">{t`反馈问题`}</a>}
+          {group.id === "settings" && <>
+            <a href={t`https://niomate.net/guide.html`} target="_blank" rel="noreferrer">{t`使用指南`}</a>
+            <a href={feedback} target="_blank" rel="noreferrer">{t`反馈问题`}</a>
+          </>}
         </nav>
         <span role="status">{busy ? t`正在更新…` : companion ? companion.name : page !== "home" ? activeCar?.name : meta?.ok && data ? t`上次同步 ${fmtTime(meta.at)}` : ""}</span>
         {refreshAction && <button onClick={() => void refresh()} title={refreshAction.label + " (⌘R)"}
