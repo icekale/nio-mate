@@ -590,7 +590,7 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
 .route-map { position: relative; height: clamp(240px, 42vh, 400px); overflow: hidden; border: 1px solid var(--divider); border-radius: var(--radius-block); background: #f2f0ea; cursor: grab; touch-action: pan-x pan-y; user-select: none; -webkit-user-select: none; }
 .route-map:active { cursor: grabbing; }
 .route-waiting { display: grid; place-items: center; height: clamp(240px, 42vh, 400px); border-radius: var(--radius-block); background: var(--subtle); }
-.map-tiles img { position: absolute; top: 0; left: 0; width: 256px; height: 256px; max-width: none; pointer-events: none; transform-origin: 0 0; }
+.map-tiles img { position: absolute; top: 0; left: 0; width: 128px; height: 128px; max-width: none; pointer-events: none; transform-origin: 0 0; }
 .map-lines { position: absolute; z-index: 2; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .map-lines polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .drive-casing { stroke: #fff; stroke-width: 9; opacity: .9; }
@@ -795,7 +795,7 @@ html.desktop { --gutter: 28px; --page-width: 1264px; --control-height: 28px; --c
 .pick-map { position: relative; height: 240px; overflow: hidden; border: 1px solid var(--divider); border-radius: var(--radius-block); background: #f2f0ea; cursor: grab; touch-action: none; user-select: none; }
 .pick-map + .field-hint { margin: 8px 0 14px; }
 .pick-map:active { cursor: grabbing; }
-.pick-tiles img { position: absolute; top: 0; left: 0; width: 256px; height: 256px; max-width: none; pointer-events: none; }
+.pick-tiles img { position: absolute; top: 0; left: 0; width: 128px; height: 128px; max-width: none; pointer-events: none; }
 .pick-map :is(.pick-ring, .pick-pin) { position: absolute; top: 50%; left: 50%; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
 .pick-ring { border: 2px solid #2563eb; background: rgb(37 99 235 / 14%); }
 .pick-pin { width: 14px; height: 14px; border: 3px solid #fff; background: #2563eb; box-shadow: 0 1px 4px rgb(0 0 0 / 45%); }
