@@ -62,5 +62,8 @@ export function navGroupsFor(seen) {
     .map(group => ({ ...group, pages: group.pages.filter(page => pageAllowed(page, seen)) }))
     .filter(group => group.pages.length > 0);
 }
+/* 「设置」最后的「反馈问题」：打开主页的反馈页，不用登录。带上安装方式和版本号，那边先填好 */
+export const feedbackUrl = (app, version) => 'https://niomate.net/feedback.html?' + new URLSearchParams({ app, version });
+
 /* 访客的设置页只有外观 */
 export const labelOf = (page, level = 'admin') => page === 'sync' && level !== 'admin' ? '外观' : pageLabels[page];

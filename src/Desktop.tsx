@@ -18,7 +18,7 @@ import { chargeEnd, socText } from "../apps/web/modules/core.js";
 import { shownCompanions } from "../apps/web/garage.js";
 import { keepLevel, lookBack, may, reaches } from "../apps/web/access.js";
 import { taskAccounts } from "../apps/web/accounts.js";
-import { brandOf, labelOf, modulePages, navGroupsFor, pageAllowed, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
+import { brandOf, feedbackUrl, labelOf, modulePages, navGroupsFor, pageAllowed, pageLabels, type ModulePageId, type NavGroup, type PageId as Page } from "../apps/web/nav.js";
 import { followBrand } from "../apps/web/skin.js";
 import "./workspace.css";
 import "./desktop.css";
@@ -131,6 +131,7 @@ export default function Desktop() {
   const [companionKey, setCompanionKey] = useState("");
   const [error, setError] = useState("");
   const [newVersion, setNewVersion] = useState("");
+  const [feedback, setFeedback] = useState("https://niomate.net/feedback.html");
   const request = useRef(0);
   const unreachable = useRef("");
   /** 页面上的内容是哪辆车的。和页面一起换，之后的请求都写明是它 */
@@ -139,7 +140,7 @@ export default function Desktop() {
   showCar(shown.current);
   useEffect(() => { if (page !== "sync") setPanel(null); }, [page]);
   // 离开「应用更新」时也重读一次，那里可能刚查到新版本
-  useEffect(() => { loadAppUpdate().then(update => setNewVersion(update.latest?.version ?? ""), () => {}); }, [page, revision]);
+  useEffect(() => { loadAppUpdate().then(update => { setNewVersion(update.latest?.version ?? ""); setFeedback(feedbackUrl(update.app, update.current)); }, () => {}); }, [page, revision]);
   const activeCar = account?.cars.find(car => car.id === account.vehicleId);
   const shownCarId = pendingCar ?? account?.vehicleId;
   const target = isModule(page) ? null : refreshTarget(page);
@@ -311,6 +312,7 @@ export default function Desktop() {
         <h1>{group.label}</h1>
         <nav className="mac-tabs" aria-label={group.label + "的页面"}>
           {tabs.map(id => <button key={id} aria-current={visiblePage === id ? "page" : undefined} onClick={() => setPage(id)}>{labelOf(id, level)}</button>)}
+          {group.id === "settings" && <a href={feedback} target="_blank" rel="noreferrer">反馈问题</a>}
         </nav>
         <span role="status">{busy ? "正在更新…" : companion ? companion.name : page !== "home" ? activeCar?.name : meta?.ok && data ? "上次同步 " + fmtTime(meta.at) : ""}</span>
         {refreshAction && <button onClick={() => void refresh()} title={refreshAction.label + " (⌘R)"}
