@@ -232,7 +232,6 @@
   /* 手机上文字在车的上下两边，墙和地面压深，白字才看得清 */
   [data-skin=onvo] #dashboard:not(.in-section) .showroom { background: linear-gradient(#9a1a0c, #a9200b 46%, #ff8d50 60%, #ffb27e 64%, #b92f0a 64.2%, #8f1c08); }
   [data-skin=firefly] .showroom { border-radius: 0 0 50% 50% / 0 0 40px 40px; }
-  [data-skin=firefly] #vehicles { background: none; }
   [data-skin=firefly] #groups a[aria-current]::after { bottom: -1px; }
   [data-skin=firefly] #energy { max-width: none; }
   [data-skin=firefly] .instruments { gap: 12px; padding-block: 20px; }

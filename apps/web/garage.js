@@ -33,8 +33,15 @@ let lastSample;
 let refreshFeedback;
 let reading;
 
+/* 可以切换到的车：{ car, name, state, old } */
+let choices = [];
+let marked;
+
 /** 标出选中的车；点击后先标出，不等服务端回应 */
 export function markVehicle(key) {
+  marked = key;
+  get('car-name').textContent = choices.find(({ car }) => car.key === key)?.name ?? t`选择车辆`;
+  for (const card of get('car-cards').children) card.setAttribute('aria-pressed', String(card.dataset.key === key));
   const list = get('vehicles');
   for (const button of list.querySelectorAll('button')) {
     const selected = button.dataset.key === key;
@@ -54,10 +61,18 @@ export function carLabel(car, cars) {
   return duplicates.length > 1 ? title + ' · ' + (duplicates.indexOf(car) + 1) : title;
 }
 
+/* 「我的ES9」写成「我的 ES9」 */
+const spaced = name => name.replace(/([一-鿿])(E[SCTLP]\d)/i, '$1 $2');
+/** 手机顶部和「选择车辆」里有地方写全名；同款又重名的照样编号 */
+export function fullName(car, cars) {
+  const label = carLabel(car, cars);
+  return spaced(label === car.model ? car.name : label);
+}
+
 /** 老伙伴的名字，没起名的就叫老伙伴 */
-export function companionLabel(car, cars) {
+export function companionLabel(car, cars, label = carLabel) {
   const named = cars.map(item => ({ ...item, name: item.name || t`老伙伴` }));
-  return carLabel(named[cars.indexOf(car)], named);
+  return label(named[cars.indexOf(car)], named);
 }
 /* 自己起的名字里有车型时，按那个车型配图 */
 const modelIn = name => name?.toUpperCase().match(/E[SCT]\dT?|L[689]0/)?.[0];
@@ -73,8 +88,11 @@ function renderVehicles(cars, companions, shown) {
   if (lastList !== signature) {
     lastList = signature;
     list.replaceChildren();
-    for (const car of [...cars, ...former]) {
-      const old = former.includes(car);
+    choices = [...cars.map(car => ({ car, name: fullName(car, cars), state: car.expired ? t`已停止更新` : car.paused ? t`已暂停` : '' })),
+      ...former.map(car => ({ car, name: companionLabel(car, companions, fullName), state: car.name ? t`老伙伴` : '', old: true }))];
+    // 只有一辆车时没有可切换的
+    get('car-switch').hidden = !former.length && cars.length < 2;
+    for (const { car, old } of choices) {
       const button = document.createElement('button');
       button.dataset.key = car.key;
       if (old) button.className = 'former';
@@ -92,6 +110,33 @@ function renderVehicles(cars, companions, shown) {
     }
   }
   markVehicle(shown);
+}
+
+/** 手机上点车名打开，一辆车一张卡片，和蔚来 APP 的「选择车辆」一样。charges 是每辆车的电量，读到后才写上 */
+export function openCarSheet(charges) {
+  const sheet = get('car-sheet');
+  get('car-cards').replaceChildren(...choices.map(({ car, name, state, old }) => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.dataset.key = car.key;
+    const text = document.createElement('span');
+    const title = document.createElement('strong');
+    title.textContent = name;
+    const note = document.createElement('small');
+    note.textContent = state;
+    if (!state) void charges.then(all => { if (all.has(car.id)) note.textContent = t`电量 ${all.get(car.id)}%`; });
+    text.append(title, note);
+    card.append(text);
+    const image = old ? drawCompanion(car) : drawCar(car, false, broken => broken.remove());
+    if (image) {
+      image.alt = '';
+      card.append(image);
+    }
+    return card;
+  }));
+  markVehicle(marked);
+  sheet.showModal();
+  sheet.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
 }
 
 export function rows(id, entries) {
@@ -204,7 +249,7 @@ export function renderGarage(session, busy, time, wantedCar, companion) {
       frame.append(art);
     }
   }
-  const title = car ? car.name.replace(/([一-鿿])(E[SCTLP]\d)/i, '$1 $2') : t`我的车辆`;
+  const title = car ? spaced(car.name) : t`我的车辆`;
   get('vehicle-name').textContent = title;
   document.title = title + ' · NIO Mate';
   get('energy').hidden = get('drive-state').hidden = get('instruments').hidden = !data;

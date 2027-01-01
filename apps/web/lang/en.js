@@ -2895,6 +2895,7 @@ window.nioWords = {
   "NIO Mate 首页": "NIO Mate home",
   "功能": "Sections",
   "切换车辆": "Switch cars",
+  "选择车辆": "Choose a car",
   "当前功能的页面": "Pages of this section",
   "剩余电量": "Battery level",
   "记录只存在容器里，删除或更新容器就会丢失。先不要删除容器，": "Records are only stored inside the container and are lost when it is deleted or updated. Don't delete the container yet. ",

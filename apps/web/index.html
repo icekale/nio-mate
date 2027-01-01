@@ -83,6 +83,7 @@
     <div class="showroom">
       <header class="wrap topbar">
         <a class="wordmark" href="#home" aria-label="NIO Mate 首页"><svg class="logo" viewBox="9 13 47 42" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg><span>NIO Mate</span></a>
+        <button id="car-switch" type="button" aria-haspopup="dialog" hidden><span id="car-name"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 5v7H5z"/></svg></button>
         <nav class="sections" id="groups" aria-label="功能"></nav>
         <nav id="vehicles" aria-label="切换车辆"></nav>
         <a id="open-account" href="#account" aria-label="我的账号">
@@ -159,6 +160,13 @@
       </section>
     </div>
     <div id="workspace" hidden></div>
+    <dialog id="car-sheet" aria-labelledby="car-sheet-title">
+      <header>
+        <h2 id="car-sheet-title">选择车辆</h2>
+        <button id="close-cars" type="button" aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </header>
+      <div id="car-cards"></div>
+    </dialog>
   </main>
   <footer class="site-footer">
     <div>

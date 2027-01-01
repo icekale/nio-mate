@@ -64,6 +64,12 @@ function monthOf(stats, now) {
   ];
 }
 
+/** 每辆车的电量，给「选择车辆」用；没读到的不在里面 */
+export async function readCharges() {
+  const tray = await createApi({ vehicleKey: key })('/api/tray').catch(() => null);
+  return new Map((tray?.cars ?? []).filter(car => car.status?.soc_status?.soc != null).map(car => [car.id, socText(car.status.soc_status.soc)]));
+}
+
 function carRows(tray, settings) {
   const cars = tray.account.cars;
   return chargePlan(cars, tray.cars ?? [], settings).map(row => {
