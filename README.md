@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.12.0-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.12.1-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS%2014%2B-Apple%20Silicon-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -308,7 +308,7 @@ npm run dev
 
 ## 更新日志
 
-### 未发布
+### v2.12.1
 
 - **记录时间线算上更早的里程**：蔚来只提供约三年内的单次行程，更早的只有每天的里程。「记录时间线」以前漏掉了这部分，合计比「统计总览」少，早几年的柱子是 0，那时有换电的日子还写成没有开车。现在合计、柱状图和每天的标题都算上，并写明其中多少公里没有单次行程；「行程记录」的合计旁也写明这部分有多少。
 
