@@ -26,7 +26,6 @@
 - 绝大多数成功响应是 `{ ok: true, ...字段 }`。以下路由是明确例外：
   - `GET /api/stock-watch`、`POST /api/stock-watch/check`、`POST /api/stock-watch/ack-alert` 直接返回 `StockWatchState`（`{ items, pollSec, cookieConfigured, tokenConfigured }`），没有 `ok`；`PUT /api/stock-watch/auth` 返回 `{ ok: true, state }`，`PUT /api/stock-watch/poll-sec` 返回 `{ ok: true, pollSec, state }`。
   - `/api/card-layout` GET 直接返回布局对象（文件不存在或为空时为 `{}`）；PUT 返回 `{ ok: true }`。
-  - `/api/vehicle-photos/{angle}` GET 返回图片字节（`image/png`、`image/jpeg`、`image/webp`），不是 JSON。
   - `/api/car-images/{key}` GET 返回图片字节（`image/webp`），不是 JSON。
   - `/data/*` 返回原始文件内容（按扩展名决定 MIME）。
   - `/api/config` GET 返回 `{ ok: true, path, vehicle, change, general, map }`；`/config*` 是它的别名路径前缀。
@@ -41,7 +40,7 @@
 
 | 范围 | 头 | 值 / 规则 |
 |---|---|---|
-| app-server JSON 写路由（见 §3） | `Cache-Control` | `no-store, no-cache, must-revalidate`。由 `noCache(res)` 设置，覆盖：`/api/fetch-log` 与 `/fetch-log`、`/api/storage-files`、`/api/checkin-history`、`/api/tray`、`/api/analytics`、`/api/drives` 与 `/api/drives/{id}`、`/api/vehicle-states`、`/api/software-updates`、`/api/energy-summary`、`/api/energy-sessions` 与 `/api/energy-sessions/{id}` 与 `/api/energy-sessions/{id}/cost`、`/api/geofences` 与 `/api/geofences/{id}`、`/api/car-settings`、`/api/global-settings`、`/api/welfare` 与 `/api/welfare/refresh`、`/api/backup`、`/api/auth-slots`、`/api/quick-auth`、`/api/geocode/reverse`、`/data/*`、`/api/card-layout`、`/api/stock-watch*`、`/data/stock-watch.json`、`/api/vehicle-photos*`（照片 handler 的 `send` / 图片响应也写 `no-store`）。 |
+| app-server JSON 写路由（见 §3） | `Cache-Control` | `no-store, no-cache, must-revalidate`。由 `noCache(res)` 设置，覆盖：`/api/fetch-log` 与 `/fetch-log`、`/api/storage-files`、`/api/checkin-history`、`/api/tray`、`/api/analytics`、`/api/drives` 与 `/api/drives/{id}`、`/api/vehicle-states`、`/api/software-updates`、`/api/energy-summary`、`/api/energy-sessions` 与 `/api/energy-sessions/{id}` 与 `/api/energy-sessions/{id}/cost`、`/api/geofences` 与 `/api/geofences/{id}`、`/api/car-settings`、`/api/global-settings`、`/api/welfare` 与 `/api/welfare/refresh`、`/api/backup`、`/api/auth-slots`、`/api/quick-auth`、`/api/geocode/reverse`、`/data/*`、`/api/card-layout`、`/api/stock-watch*`、`/data/stock-watch.json`。 |
 | app-server 未设置 `Cache-Control` 的 JSON 路由 | — | `/health`、`/api/config*` / `/config*`、`/trigger*` / `/api/fetch-*`（以及未匹配的 404/405；但已进入上述路由后的 405 会保留已设置的 `no-store`）。Electron 加载静态页不依赖缓存头。 |
 | app-server 静态与 `/data/*` 文件 | `Cross-Origin-Resource-Policy` | `same-origin`（`serveFile`），随文件响应发送；MIME 按扩展名映射：`.html`、`.js`、`.css`、`.json`、`.svg`、`.webp`、`.png`、`.ico`、`.woff2`，其他为 `application/octet-stream`。静态 SPA 不设 `Cache-Control`；`/data/*` 在 `serveFile` 前调用 `noCache`。 |
 | app-server 全局 | CSP / CORS | 不设置 CSP、CORS 或 `X-Content-Type-Options`；仅 `startAppServer` 的 Host / Origin 守卫（见 §2.3）。 |
@@ -87,7 +86,6 @@
 | 用途 / 路由 | 字节上限 | 源码来源 | 超限结果 |
 |---|---:|---|---|
 | 备份包导入 `POST /api/backup` | 268,435,456（256 × 1024 × 1024，见 ADR 0014；超限返回 413 `{ ok: false, error: "文件过大，或没有传完整" }`。下文为 v1 的 20,000,000） | `scripts/app-server.ts` 局部 `readBodyLimited` 默认 `limit = 20_000_000`（`readBackupBundle` 导出时单文件也限制 `size <= 20_000_000`） | 400 `{ ok: false, error: "备份文件过大" }` |
-| 车辆照片上传 `PUT /api/vehicle-photos/{angle}` | 12,582,912（12 × 1024 × 1024） | `scripts/vehicle-photos.ts` `MAX_BYTES` | 413 `{ ok: false, error: "图片超过 12 MB" }`（`Content-Length` 预检或实际读取超限都会触发） |
 | 快速更新 `POST /api/quick-auth` | 1,048,576（1024 × 1024） | `scripts/app-server.ts` 内联 `readBodyLimited(req, 1024 * 1024)` | 400 `{ ok: false, error: "请求格式不对" }` |
 | 内部拉取日志 `POST /__internal/fetch-log`（仅 sidecar 回环，不经代理暴露） | 3,145,728（3 × 1024 × 1024） | `scripts/app-server.ts` `INTERNAL_LOG_BODY_BYTES` | 400 `{ ok: false, error: "bad_request" }` |
 | 内部盲盒指纹 `POST /__internal/mystery-box-blackbox`（仅 sidecar 回环，不经代理暴露） | 65,536（64 × 1024） | `scripts/app-server.ts` `INTERNAL_BLACKBOX_BODY_BYTES` | 400 `{ ok: false, error: "bad_request" }`（解析失败回退 `未能生成同盾 Black-Box`） |
@@ -116,7 +114,7 @@
   - 除 session 路由外的 `/api/*` 与 `/data/*` 请求必须带 `X-Vehicle: <key>`，可以是任何一个有效账号里的车，请求就按那个账号和那辆车处理；缺少或找不到这辆车时返回 409 `{ error: "当前车辆已切换，请刷新页面" }`。见 [ADR 0027](../adr/0027-several-accounts.md)。
   - 签到、福利和库存提醒的路由总是按蔚来账号处理：这辆车不属于蔚来时，用显示在前的蔚来账号。
   - `X-Account: <account key>` 可以指明另一个账号，值取自 `/api/session` 的 `accounts[].key`；例如读写某个账号的自动签到开关。
-  - 例外：`GET /api/car-images/{key}` 和 `GET /api/vehicle-photos/{angle}?vehicle=<key>` 的地址已写明车辆，不要求 `X-Vehicle`。
+  - 例外：`GET /api/car-images/{key}` 的地址已写明车辆，不要求 `X-Vehicle`。
   - 车辆切换：`POST /api/select` 的 `X-Vehicle` 是目标车辆，未匹配返回 404 `{}`。它立即生效，不等正在进行的读取，并设置 `nio_car` Cookie（`HttpOnly; SameSite=Lax`，一年）；每个浏览器按自己的 Cookie 显示车辆，没有 Cookie 的显示最近一次选的车。带 `X-Desktop: 1` 的请求不看也不设 Cookie，连接服务器的 Mac 版（`X-Client: 1`）除外。
   - `X-Dash: 1`：session 写路由（§4）必需的防 CSRF 头；与 `X-Vehicle` 可同时发送。`/api/session`、`/health`、静态资源不要求 `X-Vehicle`。
 
@@ -156,7 +154,7 @@
 | GET / POST | `/api/geofences` | POST body（≤65,536 字节）：`{ name (trim 1–80), lat (-90..90), lng (-180..180), radiusM (>0 且 <=100000), costPerKwh?, costPerMinute?, sessionFee? (0..100000，缺省 0), tariffs? (分时电价), notify?, parking? (停车规则，`null` 清除；两者见 [sqlite.md](sqlite.md) §4.14.1), notes? (string \| null，trim <=500，空串/null 存 null) }`；POST 必填 `name`、`lat`、`lng`、`radiusM` | GET：`{ ok: true, geofences: Geofence[] }`；POST：201 `{ ok: true, geofence: Geofence }`；`Geofence` 含 `id`（`geo-<uuid>`）、`profile`、`vehicleId`、输入字段、`createdAt`、`updatedAt` | GET 200；POST 201；校验失败 → 400 `{ ok: false, error: "地理围栏参数无效" }`；JSON 解析失败 → 400 `请求内容格式不正确`；其他方法 405。 |
 | PUT / POST / DELETE | `/api/geofences/{id}` | path `id`；PUT/POST body（≤65,536 字节）为部分字段，至少一个识别字段；`notes: null` 清除备注 | PUT/POST：`{ ok: true, geofence: Geofence }`；DELETE：`{ ok: true, id }` | 200；400（`地理围栏参数无效` / `请求内容格式不正确` / 路径无效）；404 `not_found`；405；PUT/POST/DELETE 之外方法 405。 |
 
-### 3.3 福利、备份、库存监控、车辆照片、快速认证、认证槽、地理编码、布局、配置与触发
+### 3.3 福利、备份、库存监控、快速认证、认证槽、地理编码、布局、配置与触发
 
 | 方法 | 路径 / 别名 | 查询 / 请求体 | 响应 JSON | 状态码与要点 |
 |---|---|---|---|---|
@@ -169,8 +167,6 @@
 | PUT | `/api/stock-watch/auth` | body（≤524,288 字节）：`{ cookie?: string, token?: string }` | `{ ok: true, state: StockWatchState }` | 200；超出上限 → 413 `{ ok: false, error: "请求体过大" }`；其他错误 → 400 `{ ok: false, error }`；写入 `NIO_STOCK_WATCH_COOKIE` / `NIO_STOCK_WATCH_TOKEN`。 |
 | PUT | `/api/stock-watch/poll-sec` | body（≤524,288 字节）：`{ pollSec }`；`normalizeStockWatchPollSec` 取 `parseInt` 后最小 60，非法回退 300 | `{ ok: true, pollSec, state: StockWatchState }` | 200；413 `请求体过大`；400 `{ ok: false, error }`；成功后重排库存调度。 |
 | POST | `/api/stock-watch/ack-alert` | body 可选 `{ id?: string }`（非法 / 空体忽略，视为全部确认） | `StockWatchState`（直接返回） | 200；将匹配项（或全部项）`alert` 置 `false` 并写回。 |
-| GET | `/api/vehicle-photos` | — | `{ ok: true, photos: { side, front45, rear45, front, rear } }`，每项为文件 `Math.round(mtimeMs)` 或 `null` | 200；`Cache-Control: no-store`。 |
-| GET / PUT / DELETE | `/api/vehicle-photos/{angle}` | path `angle` 先按 `[a-z0-9]+` 匹配，合法值仅 `side`、`front45`、`rear45`、`front`、`rear`（匹配正则但不在五值内 → 404 `unknown_angle`；含大写 / 连字符等不匹配正则的路径落入 `/api/{path}` 兜底）；PUT 原始图片字节（PNG / JPG / WebP，按魔数识别，≤12,582,912 字节） | GET 成功：图片字节（`image/png`、`image/jpeg`、`image/webp`），`no-store`；PUT / DELETE：`{ ok: true, photos }`（同一 map） | 匹配正则但非合法 angle → 404 `{ ok: false, error: "unknown_angle" }`；GET 无图 → 404 `not_found`；PUT 非图片 → 400 `{ ok: false, error: "只支持 PNG / JPG / WebP" }`；超限 → 413 `{ ok: false, error: "图片超过 12 MB" }`；其他方法 405 `method_not_allowed`；DELETE 不存在也返回 200；文件存放在 `dataDir/vehicle-photos/<angle>.<ext>`，旧扩展名文件被替换。`?v=` / `?_=` 仅供前端缓存控制，`?vehicle=` 供 Docker 绑定校验（§4）。 |
 | GET | `/api/auth-slots` | — | `{ ok: true, slots: AuthSlot[] }`；`AuthSlot = { id, label, method, address, needsUrl, ok, kind, at }` | 200；固定顺序 `widget`、`status`、`journey`、`daily`、`change`、`checkin`（`src/lib/auth-slots.ts` 的 `AUTH_SLOTS`）；`ok` / `kind` / `at` 来自 `auth-slots.json`，无记录为 `null`。 |
 | POST | `/api/quick-auth` | body（≤1,048,576 字节）：`{ text?: string, slot?: string, url?: string, token?: string }`；`text` 优先走 HAR/URL/Token 解析（`applyQuickAuth`），否则走 `applySlotAuth` | `{ ok: true, result: QuickAuthResult, runs: { vehicle: string, change: string } }`；`QuickAuthResult = { ok, tokenUpdated, updated: string[], power: string \| null, warnings: string[] }` | 200；JSON / 超限错误 → 400 `{ ok: false, error: "请求格式不对" }`；`text` 空白且无 `slot` → 400 `{ ok: false, error: "请先选中失效的接口，再填写地址和 Bearer Token" }`；`result.ok === false` → 400 `{ ok: false, error: warnings.join("；") \|\| "没有可用的内容", result }`；成功会追加日志、依次触发 vehicle / change 拉取并返回每个 slot 的 `"ok"` 或错误文本；GET → 404。 |
 | GET | `/api/geocode/reverse` | query `lat`、`lng`（`Number(...)` 解析；缺省 `Number(null)` 为 0，源码不强制必填；非有限数无效） | `{ ok: true, provider: "amap" \| "osm", address: string }` | 200；非有限数 → 400 `{ ok: false, error: "invalid_lat_lng" }`；配置了 `NIO_AMAP_WEB_SERVICE_KEY` 时向高德查询，否则向 OpenStreetMap 查询；地图上没有这里的地名 → 404 `{ ok: false, error: "no_name", message }`；上游失败 / 无法连接 → 502 `{ ok: false, error: "amap_geocode_failed" \| "osm_geocode_failed", message }`。`message` 为可直接显示的原因。 |
@@ -214,8 +210,8 @@
 | GET（Upgrade） | `/screen` WebSocket | 仅 `req.url === "/screen"`（无 query）；`localRequest(req)`；`Origin` 存在且 `sameOrigin(req)`；`phase === "login"`；`mayView(req)`；当前无其他 viewer | WebSocket 二进制流（noVNC） | 条件满足时与 `127.0.0.1:5900`（x11vnc）做原始 TCP splice，转发 `sec-websocket-key` / `sec-websocket-version` / `sec-websocket-protocol`；同一时间仅一个 viewer；任一条件不满足直接 `socket.destroy()`（无 HTTP 状态）。普通 HTTP `GET /screen` → 404 `{}`。 |
 | GET | 静态资源：`/`、`/tokens.css`、`/style.css`、`/garage.js`、`/garage.css`、`/nav.js`、`/app.js`、`/rfb.js`、`/road.svg`、`/road-onvo.svg`、`/road-firefly.svg`、`/skins.css`、`/skin.js`、`/icon.svg`、`/apple-touch-icon.png`、`/manifest.webmanifest`（`application/manifest+json`）、`/cars/*.webp`、`/modules/*`（js / css / png / webp / html） | 启用密码且无 `dash_auth` 时除 `GET /health` 等外的非 `/api/` GET 返回登录页 200（不返回静态文件）；未启用密码或已登录时按 `web/` 目录读取 | 文件字节（MIME 来自 `files` map / `moduleTypes`） | 200；`/modules/index.html` 使用专用 CSP（§2.2）；`image/*` 的 `Cache-Control` 被覆盖为 `private, max-age=86400`；未知路径 → 404 `{}`；静态只处理 GET（写方法落到统一写守卫，见下）。 |
 | GET（session 写路由） | `/api/login`、`/api/renew`、`/api/verify`、`/api/select`、`/api/cancel`、`/api/logout` | 这 7 个路径在 `sessionRoutes` 集合内；GET 不进入代理分支 | — | 404 `{}`（非 GET 的写路由且方法不是 POST 时进入统一写守卫，返回 403 `{}`）。 |
-| GET / 非 GET | `/api/{path}`（除 `sessionRoutes` 外的所有 `/api/*`） | 启用密码时先过 `dash_auth`（否则 401 `{ error: "unauthorized" }`）；account 必须存在（否则 401 `{}`）；登录已失效（`reauth`）时照常回答本机的记录，只有要问蔚来的 `/api/fetch-*`、`/api/welfare/refresh`、`/api/station-live` 返回 401 `{ ok: false, error }`（见 [ADR 0041](../adr/0041-records-without-login.md)）；非 GET 必须同源 `Origin` + `phase === "idle"`；必须 `X-Vehicle` 匹配当前 `vehicleKey`（参见 §2.5） | 由 `Workspace` 转给 `createAppServices`，响应形状与 §3 相同 | 代理分支：非 GET 非同源 → 403 `{}`；phase 非 idle → 409 `{ error: "正在更新车辆，请稍后重试" }`；`X-Vehicle` 不匹配 → 409 `{ error: "当前车辆已切换，请刷新页面" }`；`createAppServices` 未激活（无登录）或 `/data/` 非白名单 → 404 空响应（`res.writeHead(404).end()`，无 JSON）；其余状态码同 §3。唯一 X-Vehicle 例外：`GET /api/vehicle-photos/{angle}` 且 query `vehicle=<当前 key>`。 |
-| GET / 非 GET | `/data/{path}` | 启用密码时先过 `dash_auth`；account 必须存在（否则 401 `{}`），登录已失效时照常返回；非 GET 同源 `Origin` + `phase === "idle"`；必须 `X-Vehicle` 匹配（无照片例外） | 白名单文件响应（同 §3 `/data/*`） | 白名单仅 15 个：`/data/vehicle.json`、`/data/history.json`、`/data/change.json`、`/data/checkin.json`、`/data/checkin-history.json`、`/data/last-fetch.json`、`/data/last-fetch-change.json`、`/data/last-fetch-checkin.json`、`/data/welfare.json`、`/data/daily.json`、`/data/journey.json`、`/data/daily-history.json`、`/data/journey-history.json`、`/data/power.json`、`/data/stock-watch.json`。不在白名单 → 404 空响应；其余 403 / 409 同代理分支；写出方法在 app-server handler 内也无写操作（文件服务）。 |
+| GET / 非 GET | `/api/{path}`（除 `sessionRoutes` 外的所有 `/api/*`） | 启用密码时先过 `dash_auth`（否则 401 `{ error: "unauthorized" }`）；account 必须存在（否则 401 `{}`）；登录已失效（`reauth`）时照常回答本机的记录，只有要问蔚来的 `/api/fetch-*`、`/api/welfare/refresh`、`/api/station-live` 返回 401 `{ ok: false, error }`（见 [ADR 0041](../adr/0041-records-without-login.md)）；非 GET 必须同源 `Origin` + `phase === "idle"`；必须 `X-Vehicle` 匹配当前 `vehicleKey`（参见 §2.5） | 由 `Workspace` 转给 `createAppServices`，响应形状与 §3 相同 | 代理分支：非 GET 非同源 → 403 `{}`；phase 非 idle → 409 `{ error: "正在更新车辆，请稍后重试" }`；`X-Vehicle` 不匹配 → 409 `{ error: "当前车辆已切换，请刷新页面" }`；`createAppServices` 未激活（无登录）或 `/data/` 非白名单 → 404 空响应（`res.writeHead(404).end()`，无 JSON）；其余状态码同 §3。唯一 X-Vehicle 例外：`GET /api/car-images/{key}`。 |
+| GET / 非 GET | `/data/{path}` | 启用密码时先过 `dash_auth`；account 必须存在（否则 401 `{}`），登录已失效时照常返回；非 GET 同源 `Origin` + `phase === "idle"`；必须 `X-Vehicle` 匹配 | 白名单文件响应（同 §3 `/data/*`） | 白名单仅 15 个：`/data/vehicle.json`、`/data/history.json`、`/data/change.json`、`/data/checkin.json`、`/data/checkin-history.json`、`/data/last-fetch.json`、`/data/last-fetch-change.json`、`/data/last-fetch-checkin.json`、`/data/welfare.json`、`/data/daily.json`、`/data/journey.json`、`/data/daily-history.json`、`/data/journey-history.json`、`/data/power.json`、`/data/stock-watch.json`。不在白名单 → 404 空响应；其余 403 / 409 同代理分支；写出方法在 app-server handler 内也无写操作（文件服务）。 |
 
 **`publicState(req)` 形状**（`GET /api/session` 与登录 / 续期 / 验证 / 选择 / 退出写路由的 202 响应）：
 
@@ -249,7 +245,7 @@
 | 404 | 未知 `/api/*`、能量会话 / 围栏 / 行程不存在、照片不存在 / 未知角度；`{ ok: false, error }`（`not_found` / `unknown_angle`） | 未知静态 / GET 写路由 → `{}`；无 account 的 renew / verify / select → `{}`；select 目标不匹配 → `{}`；未命中 `/api/*` 由代理内部返回 app-server 的 404（若有 account）或 401 `{}`（无 account）；`/data/` 非白名单 → 404 空响应。 |
 | 405 | 方法不匹配（含 `/api/energy-*`、围栏、照片等）；`{ ok: false, error: "method_not_allowed" }` | 仅 `/health` 非 GET → 405 `{}`；session 写路由非 POST → 403 `{}`；静态非 GET 落入写守卫 → 403 / 409。 |
 | 409 | 仅 `POST /api/stock-watch/check` 并发检查：`{ ok: false, error: "库存检查进行中" }` | 代理写入时 `phase !== "idle"` → `{ error: "正在更新车辆，请稍后重试" }`；`X-Vehicle` 不匹配 → `{ error: "当前车辆已切换，请刷新页面" }`；session 写路由 / cancel 兜底在 `phase` 或 `workspace.busy` 忙时 → `{}`。 |
-| 413 | 库存 auth / poll-sec、配置写入、布局 PUT → `{ ok: false, error: "请求体过大" }`；照片 → `{ ok: false, error: "图片超过 12 MB" }` | —（登录 body 超限为连接销毁 + 400 `{}`）。 |
+| 413 | 库存 auth / poll-sec、配置写入、布局 PUT → `{ ok: false, error: "请求体过大" }` | —（登录 body 超限为连接销毁 + 400 `{}`）。 |
 | 429 | — | `/auth/login` 限流：HTML 登录页 + `Retry-After`。 |
 | 500 | 外层兜底 `internal_error`；路由自有 catch 可能返回具体 message / trigger 的 `{ ok: false, target, error }` | `/api/logout` 写盘失败 → `{}`；代理内部沿用 app-server 500；未捕获异常由 Node 服务器处理（框架未设置统一内部错误 JSON）。 |
 | 502 | 仅 `/api/geocode/reverse` 上游失败：`{ ok: false, error: "amap_geocode_failed" \| "osm_geocode_failed", message }` | 代理内部沿用。 |
@@ -320,7 +316,6 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 | 福利 / 盲盒 / 活动 / Radio / 签到抓取与调度 | `/api/welfare`、`/api/welfare/refresh`（福利）；盲盒 / 活动 / Radio / 签到抓取与调度为内部任务，无独立 app-server 路由 | **Rust 核心**（Phase 6 迁移） | 与 `NIO_WELFARE_AUTO_*`、`NIO_MYSTERY_BOX_*`、`NIO_ACTIVITY_*` 等环境变量绑定；盲盒指纹由桌面壳的 WebView 生成；Docker 使用手工填写的值。 |
 | 库存监控 | `/api/stock-watch`、`/api/stock-watch/check`、`/api/stock-watch/auth`、`/api/stock-watch/poll-sec`、`/api/stock-watch/ack-alert`、`/data/stock-watch.json` | **Rust 核心**（Phase 6 迁移） | 含其调度器、桌面提醒与 `stock-watch.json` 数据文件特判；sidecar 不再调度或代理这些路由。 |
 | 车辆外观图 | `/api/car-images/{key}`（GET） | 仅 Rust 核心 | 蔚来车辆列表返回的实车图（颜色、轮圈与实车一致），`key` 为 `vehicles[].key`，地址由 `vehicles[].image` 给出。首次请求时下载，去白底、裁边后存入该车数据目录；`?size=small` 返回小图。没有图片 → 404 `not_found`；下载或解码失败 → 502 `car_image_failed`。该路由不进入 OpenAPI。 |
-| 车辆照片 | `/api/vehicle-photos`、`/api/vehicle-photos/{angle}` | **Rust 核心**（Phase 6 迁移） | 图片校验 / 存储；Docker 的 `?vehicle=` 绑定照片例外由 session 代理保留。 |
 | 快速更新 | `/api/quick-auth` | **Rust 核心**（Phase 6 迁移） | 解析 HAR / 槽位、改写 `config.env`、导入 `power.json`，写入 `fetch-log` 并触发换电拉取。 |
 | 认证槽位 | `/api/auth-slots` | **Rust 核心**（Phase 6 迁移） | 读取请求作用域内 `auth-slots.json` 快照。 |
 | legacy 部署 | `fetch-all.ts --serve` + nginx + QNAP 脚本 | **退役（D7）** | 不迁移、不作为等价基线；`deploy/nginx.conf`、`deploy/qnap-setup.sh`、`deploy/qnap-cron-fetch.sh` 已在 Phase 6 删除。 |

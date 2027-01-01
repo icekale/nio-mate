@@ -95,7 +95,6 @@ Electron `userData` 以 `app.getPath("userData")` 为准，打包后通常为 `~
 例外：
 
 - 备份恢复在 `app-server.ts` 内有自己的 `writeJsonAtomic`：临时文件名 `${file}.${process.pid}.${random}.tmp`，`JSON.stringify(value)`（无缩进），失败时 `unlinkSync` 临时文件，再 `renameSync`；同样没有 `fsync`。
-- 车辆照片（`vehicle-photos.ts`）先删除同角度旧文件，再直接 `fs.writeFileSync`，非原子写。
 - `window-state.json`（`electron/main.ts#saveWindowState`）500 ms 防抖后直接 `fs.writeFileSync`，非原子写。
 - `sanitizeConfigPlaceholders()` 仅在内容变化时直接 `fs.writeFileSync` 覆盖 `config.env`。
 - Docker `AccountStore.write`（`apps/session/storage.ts`）使用固定 `session.enc.tmp` + `writeFileSync(..., { mode: 0o600, flush: true })` + `renameSync`；`flush: true` 提供文件 `fsync`，是现有实现中最接近完整持久化的写入。
@@ -160,7 +159,7 @@ Electron `userData` 以 `app.getPath("userData")` 为准，打包后通常为 `~
 | `app.log`、`crash.log` | `getStorageFilesSnapshot` 按 `NIO_USER_DATA \|\| dirname(dataDir)` 列出 | 仅作为配置类文件展示（`app.log` 应用诊断日志、`crash.log` 崩溃日志（旧））；仓库内未发现写入点 | 不在 `/api/backup`；不算数据文件 |
 | `nio-mate.db`（+ `-wal` / `-shm`） | `<NIO_DATA_DIR>/nio-mate.db`（缺省 `<projectRoot>/data/nio-mate.db`） | SQLite（Node 22 `node:sqlite`）；连接 pragma：`journal_mode = WAL`、`synchronous = NORMAL`、`foreign_keys = ON`、`busy_timeout = 5000`；`PRAGMA user_version = 1`；15 张表：`checkin_records`、`orders`、`vehicle_snapshots`、`vehicle_daily`、`notifications`、`positions`、`drives`、`vehicle_states`、`software_updates`、`car_settings`、`global_settings`、`energy_sessions`、`energy_samples`、`geofences`、`energy_backfill_state`（完整定义见 `scripts/analytics-store.ts`） | 全部 `CREATE TABLE IF NOT EXISTS`；`user_version = 1`（幂等 v0 → v1：建表 / 校验 + 版本戳，`> 1` 不降级）；不在 v1 JSON 备份；完整快照流程见 §8 |
 | `trip-answers.db`（+ `-wal` / `-shm`） | 与 `nio-mate.db` 同目录 | SQLite，仅 Rust 核心；一张表 `answers`：键为 `profile`、`vehicle_id`、`trip_id`，`answer` 为蔚来 `journey_merge/{id}` 的 `data`（JSON，gzip），另有 `end_at`、`read_at`、`track`（有没有轨迹）、`tries`（连续几次没有轨迹）、`version`（取数程序的版本）。见 ADR 0037 | `0600`；当前车辆的行在 `/api/backup` 的 `database.tables.answers` 里；缺失时重新向蔚来读取，卖掉的车读不回来 |
-| `vehicle-photos/<angle>.<ext>` | `<getDataDir()>/vehicle-photos/` | 5 个角度 `side / front45 / rear45 / front / rear`；首字节嗅探 PNG / JPG / WebP；见 §5 | 非原子写；不在任何备份白名单；不在 `/api/storage-files` 已知列表 |
+| `vehicle-photos/<angle>.<ext>` | `<getDataDir()>/vehicle-photos/` | 以前上传的车辆照片，已停用；见 §5 | 不再读写；不在 `/api/storage-files` 已知列表 |
 | `*.tmp` | 各原子写目标旁 | 临时文件：`<file>.<pid>.<timestamp>.tmp`（`atomic-write.ts`）、`<file>.<pid>.<random>.tmp`（备份恢复）、`session.enc.tmp`（Docker） | 正常 rename 后消失；异常残留不参与读取（`storage-files.ts` 只扫描 `.json`，不列 `.tmp`），清理责任目前未集中实现 |
 
 SQLite 表作用域回顾：`position` / 车辆日志 / 补能 / 围栏 / 设置（`vehicle_snapshots`、`vehicle_daily`、`positions`、`drives`、`vehicle_states`、`software_updates`、`car_settings`、`energy_sessions`、`energy_samples`、`geofences`、`energy_backfill_state`）按 `(profile, vehicle_id)`；`checkin_records`、`orders` 按 `profile`；`global_settings` 全局；`notifications` 无 `profile` / `vehicle_id` 列。`vehicle_snapshots` 保留策略：最近 7 天全量、7–90 天按自然日保留最新、超过 90 天聚合进 `vehicle_daily` 后清理（`pruneVehicleSnapshots()`）。
@@ -208,18 +207,9 @@ SQLite 表作用域回顾：`position` / 车辆日志 / 补能 / 围栏 / 设置
 - 固定复制以下 9 个已存在的文件（不删除目标中多余文件）：`vehicle.json`、`history.json`、`last-fetch.json`、`change.json`、`last-fetch-change.json`、`checkin.json`、`last-fetch-checkin.json`、`journey.json`、`daily.json`。
 - 当前实现始终从 `getDataDir()` 取文件；CLI 无会话时它与 `getAccountDir()` 相同，因此 9 个文件语义一致。若 CLI 带活动会话运行，`checkin.json` / `last-fetch-checkin.json` 实际位于 `profiles/<profile>/`，不会从 `getDataDir()` 命中。`public/data` 在 `.gitignore` 中忽略，打包配置 `package.json#build.files` 也排除 `dist/data/**/*`。
 
-## 5. 车辆照片（`scripts/vehicle-photos.ts`）
+## 5. 车辆照片（已停用）
 
-- 目录：`<dataDir>/vehicle-photos/`，`dataDir` 由 `app-server.ts` 传入 `getDataDir()` → 车辆级。只保存在本机数据目录，不进入仓库、安装包、备份包或 `/api/storage-files`。
-- 角度：`PHOTO_ANGLES = ["side", "front45", "rear45", "front", "rear"]`。
-- 格式与大小：首字节嗅探 PNG（`0x89504e47`）、JPG（`0xFF 0xD8 0xFF`）、WebP（`RIFF....WEBP`）；单文件上限 `MAX_BYTES = 12 * 1024 * 1024`（12 MB）；落盘文件名 `<angle>.<png|jpg|webp>`。
-- 接口：
-  - `GET /api/vehicle-photos` → `200 { ok: true, photos: Record<angle, number|null> }`（`number` 为文件 mtime 毫秒取整）。
-  - `GET /api/vehicle-photos/<angle>` → 图片字节（对应 `Content-Type`，`Cache-Control: no-store`）；未知角度 `404 unknown_angle`；无照片 `404 not_found`。
-  - `PUT /api/vehicle-photos/<angle>` → 声明或实际读取超过 12 MB 返回 `413`（`图片超过 12 MB`）；非 PNG/JPG/WebP 返回 `400`（`只支持 PNG / JPG / WebP`）；成功时先删除同角度旧格式文件，再直接 `writeFileSync` 新文件，返回最新 `photos` 列表。
-  - `DELETE /api/vehicle-photos/<angle>` → 删除同角度已有文件（存在旧格式时按 `png/jpg/webp` 查找），返回 `photos`。
-  - 其他方法 → `405 method_not_allowed`。
-- 写入非原子；备份不含照片；照片目录归属当前 `getDataDir()` 车辆。
+`<车辆数据目录>/vehicle-photos/<angle>.<png|jpg|webp>` 是 v2.16.0 及以前车主自己上传的照片。页面和接口都已去掉（[ADR 0061](../adr/0061-no-own-photos.md)），不再读写；已有的文件不删，自动备份仍会带上，删除以前账号的记录时一起删。
 
 ## 6. 隐式归属汇总
 
@@ -230,7 +220,6 @@ SQLite 表作用域回顾：`position` / 车辆日志 / 补能 / 围栏 / 设置
 | `vehicle-alerts.json` | 车辆级 | `path.join(dataDir, "vehicle-alerts.json")` | 否 | 非已知清单；可作“其他数据” | 否（Docker 白名单不含） |
 | `care-alerts.json` | 车辆级 | `crates/nio-mated/src/care_alerts.rs` | 否 | 非已知清单；可作“其他数据” | 否 |
 | `auth-slots.json` | 车辆级 | `getDataDir()/auth-slots.json` | 否 | 非已知清单；可作“其他数据” | 否（Docker 白名单不含） |
-| `vehicle-photos/` | 车辆级 | `getDataDir()/vehicle-photos/` | 否 | 否 | 否（经 `/api/vehicle-photos`） |
 | `journey*.json`、`daily*.json`、`power.json` | 车辆级 | `paths.ts` | 是 | 非已知清单；可作“其他数据” | Docker 白名单含对应文件，`/data/*` 可读 |
 | `checkin-history.json`、`welfare.json` | profile / 账号级 | `getAccountDir()` | 是 | `welfare`/`checkin-history` 不在已知清单且不在 dataDir 扫描范围 | Docker 白名单含对应名字，由 app-server 映射到 account 文件 |
 

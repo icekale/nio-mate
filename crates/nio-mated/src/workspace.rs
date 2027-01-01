@@ -814,17 +814,6 @@ impl DaemonWorkspace {
         }
     }
 
-    fn handle_vehicle_photos(&self, request: &WorkspaceRequest) -> Option<WorkspaceResponse> {
-        if request.path != "/api/vehicle-photos"
-            && !request.path.starts_with("/api/vehicle-photos/")
-        {
-            return None;
-        }
-        let data_dir =
-            crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
-        crate::vehicle_photos::handle(request, &data_dir)
-    }
-
     /// Scope-aware context for quick-auth routes; docker mode matches the sidecar,
     /// which switches to `NIO_APP_MODE=docker` whenever a managed login session exists.
     fn quick_auth_context(
@@ -832,7 +821,7 @@ impl DaemonWorkspace {
         request: &WorkspaceRequest,
     ) -> crate::quick_auth::QuickAuthContext {
         let data_dir =
-            crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
+            crate::vehicle_extra::resolve_vehicle_data_dir(&self.data_dir, request.scope.as_ref());
         let docker = std::env::var("NIO_APP_MODE").ok().as_deref() == Some("docker")
             || self
                 .data_dir
@@ -1251,7 +1240,7 @@ impl DaemonWorkspace {
         let now = now_ms();
         let offset = nio_fetch::poll::shanghai_offset();
         let data_dir =
-            crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
+            crate::vehicle_extra::resolve_vehicle_data_dir(&self.data_dir, request.scope.as_ref());
         // The check-in is the NIO account's, also while a car of another brand is shown.
         let account_dir = match (&request.scope, data_dir.ancestors().nth(2)) {
             (Some(scope), Some(profiles)) => profiles.join(scope.nio_profile()),
@@ -1581,7 +1570,7 @@ impl DaemonWorkspace {
     /// around the second: the records stay where they are when another account goes on with the car.
     fn account_and_data_dirs(&self, request: &WorkspaceRequest) -> (PathBuf, PathBuf) {
         let data_dir =
-            crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
+            crate::vehicle_extra::resolve_vehicle_data_dir(&self.data_dir, request.scope.as_ref());
         let account_dir = match (&request.scope, self.orders_dir(request).parent()) {
             (Some(_), Some(account_dir)) => account_dir.to_path_buf(),
             _ => data_dir.clone(),
@@ -1833,7 +1822,7 @@ impl DaemonWorkspace {
         let flags = triggers();
         let running = rust_running(flags);
         let data_dir =
-            crate::vehicle_photos::resolve_photo_data_dir(&self.data_dir, request.scope.as_ref());
+            crate::vehicle_extra::resolve_vehicle_data_dir(&self.data_dir, request.scope.as_ref());
         let schedule = json!({
             "vehicle": slot_schedule_snapshot(&flags.vehicle_schedule),
             "change": slot_schedule_snapshot(&flags.change_schedule),
@@ -2402,9 +2391,6 @@ impl WorkspaceHandler for DaemonWorkspace {
         &self,
         request: WorkspaceRequest,
     ) -> Pin<Box<dyn Future<Output = WorkspaceResponse> + Send>> {
-        if let Some(response) = self.handle_vehicle_photos(&request) {
-            return Box::pin(async move { response });
-        }
         if request.path.starts_with("/api/car-images/") {
             let data_dir = self.data_dir.clone();
             return Box::pin(async move {

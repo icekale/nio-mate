@@ -6,7 +6,6 @@ import { chargePlan, planTones } from './dispatch.js';
 import { carLabel, rows } from './garage.js';
 import { createApi, importView, make, socText } from './modules/core.js';
 import { pageFromHash } from './nav.js';
-import { showPhotos } from './photos.js';
 
 const DAY = 864e5;
 const dayOf = ts => new Date(ts + 288e5).toISOString().slice(0, 10);
@@ -124,10 +123,10 @@ function drawImport(progress) {
   ]);
 }
 
-/** 车名下面在做什么、停在哪里，车的照片，和下面一排六项车况。还没读到的写“…” */
+/** 车名下面在做什么、停在哪里，和下面一排六项车况。还没读到的写“…” */
 function drawStatus() {
   const get = id => document.getElementById(id);
-  const { vehicle, photos } = data;
+  const { vehicle } = data;
   const car = shown.vehicles.find(({ selected }) => selected);
   get('drive-state').textContent = vehicle === null ? t`读取失败` : stateLine(vehicle);
   const place = parkedAt(vehicle, data.dispatch?.cars.find(({ id }) => id === car?.id));
@@ -141,7 +140,6 @@ function drawStatus() {
     rows('facts', facts.map(({ label, value }) => [label, vehicle === undefined ? '…' : value]));
     for (const [i, { warn }] of facts.entries()) get('facts').children[i].classList.toggle('warn', warn);
   }
-  get('own-photos').hidden = !showPhotos(get('own-photos'), photos, key);
 }
 
 function draw() {
@@ -175,9 +173,9 @@ async function load() {
   const all = may('all');
   const keep = values => { for (const [name, value] of Object.entries(values)) data[name] = (value || null) ?? data[name] ?? null; };
   // 车况先写出来，不等后面几项
-  const now = Promise.all([api('/data/vehicle.json').catch(() => null), read('/api/vehicle-photos', 'photos')]).then(([vehicle, photos]) => {
+  const now = api('/data/vehicle.json').catch(() => null).then(vehicle => {
     if (id !== request) return;
-    keep({ vehicle, photos });
+    keep({ vehicle });
     drawStatus();
   });
   const [progress, dispatch, tray, drives, energy, stats] = await Promise.all([

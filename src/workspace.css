@@ -174,7 +174,6 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
   /* iOS 会放大字号小于 16px 的输入框 */
   .embedded .workspace :is(.sync-hub-panel :is(input:not([type=checkbox]), select), input:is(:not([type]), [type=text], [type=password], [type=number], [type=url]), textarea) { font-size: 16px; }
   .workspace .checkin-switch { min-height: 44px; }
-  .workspace .photo-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 1180px) {
 }
@@ -932,7 +931,7 @@ html.part { overflow: hidden; }
 /* 手机上的小控件。放在最后，才能盖过前面的尺寸 */
 @media (max-width: 780px) {
   .workspace :is(.timeline-preset, .order-type-chip) { min-height: 36px; padding-inline: 11px; }
-  .workspace :is(.adjust-tab, .adjust-mini, .own-angles button) { min-height: 36px; }
+  .workspace :is(.adjust-tab, .adjust-mini) { min-height: 36px; }
   /* 不改变行距，只让手指好点 */
   .places-view button { min-height: 36px; }
   .map-again { min-height: 40px; }

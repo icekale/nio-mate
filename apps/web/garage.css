@@ -70,9 +70,9 @@ html:has(#car-sheet[open]) { overflow: hidden; }
 #battery::-moz-progress-bar { background: var(--brand); border-radius: 4px; }
 #vehicle-art { min-width: 0; align-self: center; }
 #model { display: block; width: 104%; margin-left: -1%; aspect-ratio: 2.58; object-fit: contain; }
-.stage:has(#own-photos[hidden] + #vehicle-art[hidden]) { grid-template-columns: 1fr; }
-.stage:has(#own-photos[hidden] + #vehicle-art[hidden]) .hero-copy { padding-left: 0; text-align: center; }
-.stage:has(#own-photos[hidden] + #vehicle-art[hidden]) #energy { margin-inline: auto; }
+.stage:has(#vehicle-art[hidden]) { grid-template-columns: 1fr; }
+.stage:has(#vehicle-art[hidden]) .hero-copy { padding-left: 0; text-align: center; }
+.stage:has(#vehicle-art[hidden]) #energy { margin-inline: auto; }
 #empty { margin-top: var(--gap-l); }
 .toolbar { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--gap-s) var(--gap-l); gap: var(--gap-s); }
 .toolbar p { font-size: var(--label-size); }
@@ -109,10 +109,6 @@ html:has(#car-sheet[open]) { overflow: hidden; }
 body:has(#dashboard:not([hidden]) #all-status-toggle[aria-expanded=true]) > .site-footer > div { border-top-color: transparent; }
 #all-status-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
 #all-status iframe { display: block; width: 100%; height: 320px; border: 0; }
-/* 车主自己的照片代替蔚来的图片 */
-#own-photos { min-width: 0; }
-#own-photos:not([hidden]) + #vehicle-art { display: none; }
-#own-photos .own-photo img { max-height: 325px; }
 #dashboard h2 a { display: flex; flex: 1; align-items: center; gap: 8px; margin-block: -9px; padding-block: 9px; color: inherit; text-decoration: none; }
 #dashboard h2 a::after { content: ''; flex: none; width: 7px; height: 7px; margin: 0 5px 0 auto; border: solid var(--secondary); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
 #dashboard h2 a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
@@ -158,7 +154,7 @@ body:has(#dashboard:not([hidden]) #all-status-toggle[aria-expanded=true]) > .sit
   #vehicle-art { width: min(108%, 480px); margin: var(--gap-l) 0; }
   #model { width: 100%; margin: 0; }
   #energy, #empty { order: 1; width: 100%; margin-top: 0; }
-  .stage:has(#own-photos[hidden] + #vehicle-art[hidden]) { justify-content: center; gap: var(--gap-m); }
+  .stage:has(#vehicle-art[hidden]) { justify-content: center; gap: var(--gap-m); }
   .gauges small { font-size: 1rem; }
   #battery { margin-top: var(--gap-m); }
   .toolbar { padding: 0 0 var(--gap-s); }
@@ -175,8 +171,6 @@ body:has(#dashboard:not([hidden]) #all-status-toggle[aria-expanded=true]) > .sit
   #dashboard #facts div:nth-child(4) { border-left: 1px solid var(--divider); }
   #dashboard #facts div:nth-child(n + 3) { border-top: 1px solid var(--divider); }
   #dashboard #all-status-toggle { padding-inline: 0; }
-  #own-photos { width: 100%; margin: var(--gap-l) 0; }
-  #own-photos .own-photo img { max-height: 200px; }
 }
 @media (max-width: 360px) {
   #dashboard { --metric-size: 2rem; }

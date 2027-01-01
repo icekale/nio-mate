@@ -66,7 +66,6 @@ html.desktop {
 .vehicle-copy p { margin: 6px 0 0; font-size: var(--size-text); color: var(--text-2); }
 .vehicle-copy a { color: var(--blue); text-decoration: none; }
 .vehicle-copy .low { color: var(--red-text); font-weight: 600; }
-.vehicle-scene .own-photos { width: 67%; min-width: 0; }
 .vehicle-scene > img { width: 67%; min-width: 0; object-fit: contain; aspect-ratio: 2.5; }
 .issues { display: block; width: 100%; margin: 12px 0 0; padding: 8px 11px; border: 0; border-radius: var(--radius-control); background: var(--amber-soft); color: var(--amber-text); font-size: var(--size-text); line-height: 1.5; text-align: left; }
 .issues strong { display: block; font-weight: 600; }

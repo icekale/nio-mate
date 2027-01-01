@@ -52,7 +52,30 @@ pub struct ExtraContext<'a> {
     pub offset_ms: i64,
 }
 
-/// Same scope rules as `scripts/scope.ts` `resolveVehicleDataDir`, via the shared photo helper.
+/// Same scope rules as `scripts/scope.ts` `resolveVehicleDataDir`.
+pub fn resolve_vehicle_data_dir(base: &Path, scope: Option<&WorkspaceScope>) -> PathBuf {
+    let Some(scope) = scope else {
+        return base.to_path_buf();
+    };
+    let profile = nio_core::canonical_profile(Some(scope.profile.as_str()));
+    let dir = base
+        .parent()
+        .unwrap_or(Path::new("/"))
+        .join("profiles")
+        .join(profile);
+    if let Some(vehicle) = scope.vehicle_id.as_deref().filter(|v| !v.is_empty()) {
+        return dir.join(vehicle);
+    }
+    let canonical = dir.join(nio_core::DEFAULT_VEHICLE);
+    let legacy = dir.join(nio_core::scope::LEGACY_VEHICLE_DIR);
+    if !canonical.exists() && legacy.exists() {
+        legacy
+    } else {
+        canonical
+    }
+}
+
+/// The same for a car that is named.
 pub fn resolve_extra_data_dir(base: &Path, profile: &str, vehicle_id: Option<&str>) -> PathBuf {
     let scope = WorkspaceScope {
         profile: profile.to_string(),
@@ -63,7 +86,7 @@ pub fn resolve_extra_data_dir(base: &Path, profile: &str, vehicle_id: Option<&st
         login: None,
         ..Default::default()
     };
-    crate::vehicle_photos::resolve_photo_data_dir(base, Some(&scope))
+    resolve_vehicle_data_dir(base, Some(&scope))
 }
 
 fn status_path_vehicle_id(path: &str) -> Option<&str> {

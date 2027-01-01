@@ -1755,18 +1755,10 @@ async fn handle_workspace(
 ) -> Response {
     // Pictures say in their address which car they show.
     let pictured = (method == Method::GET)
-        .then(|| {
-            let photo = path.starts_with("/api/vehicle-photos/").then(|| {
-                url::form_urlencoded::parse(query.as_bytes())
-                    .find(|(k, _)| k == "vehicle")
-                    .map(|(_, v)| v.into_owned())
-            });
-            let picture = path.strip_prefix("/api/car-images/").map(str::to_string);
-            photo.flatten().or(picture)
-        })
+        .then(|| path.strip_prefix("/api/car-images/"))
         .flatten();
     let x_vehicle = header_str(headers, "x-vehicle").filter(|value| !value.is_empty());
-    let named = pictured.as_deref().or(x_vehicle);
+    let named = pictured.or(x_vehicle);
     let mut denied = false;
     // What a visitor may see of this answer.
     let mut limits = None;

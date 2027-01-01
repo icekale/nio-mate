@@ -239,8 +239,8 @@ export function renderGarage(session, busy, time, wantedCar, companion) {
   document.title = title + ' · NIO Mate';
   get('energy').hidden = get('drive-state').hidden = get('facts').hidden = get('all-status').hidden = get('instruments').hidden = !data;
   get('empty').hidden = Boolean(data);
-  // 这两项由 recent.js 写，没有车况时它不写，不能留着上一辆的
-  if (!data) get('parked-at').hidden = get('own-photos').hidden = true;
+  // 这一项由 recent.js 写，没有车况时它不写，不能留着上一辆的
+  if (!data) get('parked-at').hidden = true;
   if (busy) clearTimeout(refreshFeedback);
   get('refresh-label').textContent = busy ? t`正在更新…` : t`刷新车况`;
   get('dashboard').setAttribute('aria-busy', String(busy));

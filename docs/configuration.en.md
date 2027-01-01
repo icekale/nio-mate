@@ -38,7 +38,7 @@ Under "Household members" at the bottom of **Settings → My accounts**, you can
 |---|---|
 | Status only | Battery level, range, doors and windows, tyre pressure and software version. No position, trips or costs |
 | View everything | Also position, trips, charging, swaps and costs, without changing anything |
-| Operate | Also refreshing, checking in, and changing trip categories, geofences, costs and photos |
+| Operate | Also refreshing, checking in, and changing trip categories, geofences, costs and the parking spot |
 | Administrator | Sees all cars, manages accounts, household members and global settings, and exports the backup of a single car. Only the owner of the dashboard can use automatic backup |
 
 - Cars are ticked one by one. Points, rewards and orders that don't belong to a car are ticked by account. New cars and accounts are only visible to them after you tick them.
@@ -85,7 +85,7 @@ Three cards, "Order overview", "Swap statistics" and "Most used swap stations", 
 
 ### Using the dashboard
 
-"Full status" at the bottom of the overview page shows a summary by default, and all cards are under "Show all data". Under **Settings → Sync & settings → Appearance & photos** you can change to "Classic list", which shows all cards directly, or "Compact view", which can be filtered by group.
+"Full status" at the bottom of the overview page shows a summary by default, and all cards are under "Show all data". Under **Settings → Sync & settings → Appearance** you can change to "Classic list", which shows all cards directly, or "Compact view", which can be filtered by group.
 
 | Action | Description |
 |------|------|
@@ -132,7 +132,7 @@ Set a backup password under **Settings → Sync & settings → Automatic backup*
 
 A backup runs every day at 4 am (Beijing time). If the machine was off, it is made up after the next start. After a failure it is tried again every hour, and you are notified after a full day without success. The latest 30 backups are kept in each place. Only backups made by this device are cleaned up, and other files in the folder are not touched.
 
-A backup contains all accounts, cars, records, settings, sign-in details and car photos. It is encrypted with the backup password on your machine (AES-256-GCM) before it is written to the storage place. **If you forget the backup password, nobody can open the backups.** Terrain data and `trip-answers.db` are not included. The first is downloaded again, and the second is read from NIO again. For cars that have left the account, NIO no longer provides the original trip data, but the trips, routes and statistics already on the pages are not affected. Your account and the settings of automatic backup itself are not included either, so after restoring, the password of this device still applies. The passwords of household members are restored as well.
+A backup contains all accounts, cars, records, settings and sign-in details. It is encrypted with the backup password on your machine (AES-256-GCM) before it is written to the storage place. **If you forget the backup password, nobody can open the backups.** Terrain data and `trip-answers.db` are not included. The first is downloaded again, and the second is read from NIO again. For cars that have left the account, NIO no longer provides the original trip data, but the trips, routes and statistics already on the pages are not affected. Your account and the settings of automatic backup itself are not included either, so after restoring, the password of this device still applies. The passwords of household members are restored as well.
 
 To restore, open "Restore from a backup" on the same page. On a new installation where nobody is signed in yet, click "Used NIO Mate before? Restore an automatic backup" on the sign-in page of the web version, or open it from the settings in the Mac app. Restoring replaces all data and restarts automatically. The previous data is moved to `before-restore` in the data folder and kept until the next restore. The Docker version and the Mac app can restore each other's backups. If the original device is still running, stop it first, so that the two don't both check in.
 
@@ -142,7 +142,7 @@ Under **Settings → Sync & settings → Local files → Backup and restore** yo
 
 To export a car you have sold, open it among the former cars under "My accounts" and export it from its page. Restoring is still done under "Backup and restore" as above. Sign in to the account it used to belong to first, and after restoring, it appears among the former cars. Automatic backups don't include the original trip data, so if you want to keep it for a car you have sold, export that car separately.
 
-Exported files don't contain sign-ins, tokens, configuration keys or car photos. To move the whole installation, use the automatic backup above, or stop the service and copy the entire data folder and key folder. For Unraid, see [`deploy/unraid`](../deploy/unraid/README.en.md).
+Exported files don't contain sign-ins, tokens or configuration keys. To move the whole installation, use the automatic backup above, or stop the service and copy the entire data folder and key folder. For Unraid, see [`deploy/unraid`](../deploy/unraid/README.en.md).
 
 ### Exporting all data
 
@@ -209,7 +209,7 @@ The NIO Radio listening check-in runs in the same schedule as the app check-in. 
 | `NIO_ALERT_COOLDOWN_MIN` | How long to wait before notifying again while the same problem persists (minutes, default 360) |
 | `NIO_ALERT_OFF` | Types of notification you don't want. Choose them under Settings → Sync & settings → Notifications |
 | `NIO_ALERT_QUIET` | Quiet hours, for example `23:00-07:00`. Afterwards you are only notified if the situation still exists |
-| `NIO_LANG` | Language of notifications, pushes, the monthly report, MQTT entity names and the Mac menus: `zh` (default) or `en`. On the Mac it follows the system when not set. You can also change it under Settings → Sync & settings → Notifications. The language of the interface is chosen separately on each device under Settings → Sync & settings → Appearance & photos and follows the browser or system by default |
+| `NIO_LANG` | Language of notifications, pushes, the monthly report, MQTT entity names and the Mac menus: `zh` (default) or `en`. On the Mac it follows the system when not set. You can also change it under Settings → Sync & settings → Notifications. The language of the interface is chosen separately on each device under Settings → Sync & settings → Appearance and follows the browser or system by default |
 | `NIO_NOTIFY_WEBHOOK` | Push address: a group bot in Feishu, WeCom or DingTalk, or any address that accepts JSON |
 | `NIO_TELEGRAM_BOT_TOKEN` | Token of the Telegram bot |
 | `NIO_TELEGRAM_CHAT_ID` | ID of the Telegram chat that receives the pushes |

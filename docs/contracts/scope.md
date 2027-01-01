@@ -66,7 +66,7 @@ canonicalScope(login?: ScopeLogin | null): { profile: string; vehicleId: string 
 | 行程 / 每日里程 / 家充桩（`scripts/vehicle-extra.ts`、`scripts/power-home.ts`） | `journey.json`、`journey-history.json`、`daily.json`、`daily-history.json`、`power.json` | 均经 `getDataDir()` 落到车辆级；行程 / 每日补充接口在已选车时拒绝其他 `vehicle_id` 的响应；家充 `power.json` 由 HAR 导入写当前 `getDataDir()` |
 | 通知（`scripts/notify.ts`、`scripts/analytics-store.ts`） | SQLite `notifications`；Webhook 配置 `NIO_NOTIFY_WEBHOOK` | **现状为全局**：`notifications` 表只有 `id, at, tag, title, body`，无 `profile` / `vehicle_id`；`analyticsSummary()` 统计全部通知；Webhook 地址来自当前 env 文件。车辆告警状态 `vehicle-alerts.json` 与库存状态 `stock-watch.json` 则按 `getDataDir()` 分车辆 |
 | 库存监控（`scripts/stock-watch.ts`、`scripts/stock-watch-api.ts`） | `stock-watch.json`；Cookie / Token / 轮询间隔写入 env 文件 | `getStockWatchFile() = getDataDir()/stock-watch.json`，故为车辆级；`NIO_STOCK_WATCH_COOKIE`、`NIO_STOCK_WATCH_TOKEN`、`NIO_STOCK_WATCH_POLL_SEC` 在 `getEnvFilePath()`（桌面全局 `config.env`，Docker 会话按登录 profile 的 `/data/profiles/<profile>/config.env`） |
-| 车辆照片（`scripts/vehicle-photos.ts`） | `<getDataDir()>/vehicle-photos/<angle>.<ext>` | 车辆级；`app-server.ts` 传入 `getDataDir()` |
+| 以前上传的车辆照片（已停用，见 [files.md](files.md) §5） | `<getDataDir()>/vehicle-photos/<angle>.<ext>` | 车辆级；`app-server.ts` 传入 `getDataDir()` |
 | 车辆提醒（`scripts/vehicle-alerts.ts`） | `vehicle-alerts.json` | 车辆级；`options.dataDir ?? getDataDir()` |
 | 接口授权槽位（`scripts/auth-slots.ts`） | `auth-slots.json` | 车辆级；`getDataDir()/auth-slots.json` |
 | 卡片布局（`scripts/card-layout-api.ts`） | `card-layout.json` | `getCardLayoutFile(getDataDir()) = dirname(getDataDir())/card-layout.json`；有会话时位于 `profiles/<profile>/`，同 profile 各车共享；无会话时为 `dirname(baseDataDir)` |

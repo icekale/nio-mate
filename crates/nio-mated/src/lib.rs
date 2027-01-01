@@ -40,7 +40,6 @@ pub mod updates;
 pub mod vehicle_alerts;
 pub mod vehicle_extra;
 pub mod vehicle_log;
-pub mod vehicle_photos;
 mod weather;
 pub mod welfare;
 pub mod workspace;

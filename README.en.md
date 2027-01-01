@@ -337,6 +337,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 - **MQTT and Home Assistant on one page**: Settings → Sync & settings now only has "Home Assistant", with the direct connection at the top and MQTT below, so you no longer jump between two pages. It warns you when both are on, because every car would then show up twice in Home Assistant. Your MQTT settings and key keep working.
 - **Opens full screen from the iPhone Home Screen**: add the dashboard to the Home Screen in Safari, and it opens from the icon like an app, without the address bar. Before, older versions of iOS only opened it in Safari. For the steps, see [iPhone: add to Home Screen](#iphone-add-to-home-screen).
+- **Your own car photos are gone**: "Appearance & photos" under Settings → Sync & settings is now "Appearance", without the five photo slots, and the overview always shows the picture NIO returns for your car. Photos only looked right when the whole car was on a white background, and ordinary snapshots did not. Photos you uploaded before are not deleted. They are still in the `vehicle-photos` folder of each car in the data folder.
 
 ### v2.16.0
 

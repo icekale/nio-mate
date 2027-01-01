@@ -64,7 +64,7 @@
   <h2>看车况</h2>
   <article class="item pic" id="home">
     <div><h3>车辆概览</h3><p class="path">概览 → 车辆概览</p><p>电量、续航、车锁、门窗、胎压、温度、报警和总里程放在一页，需要留意的标成黄色。</p>
-    <ul class="plain-list"><li>没锁车、门窗没关、胎压不对，会写明是哪扇门、哪个轮胎</li><li>车名下面写明停在哪里、停了多久，点开是地图；充电时还有功率和预计几点充满</li><li>上次行程和补能、本月用车，以及几辆车先充哪辆</li><li>点一下续航，在 CLTC 续航和实估续航之间切换</li><li>最下面点开「全部车况」，看电池、车身、轮胎、座舱、软件与维保；再点「查看全部数据」，按卡片列出蔚来返回的其他读数，这些卡片可以拖动排序，也可以隐藏</li><li>车的图片来自蔚来，颜色和轮圈与实车一致，也可以换成自己拍的照片</li><li>手机上点顶部的车名选车，往下拉刷新车况</li><li>第一次登录后，这里显示以前的记录导入到哪一步</li></ul></div>
+    <ul class="plain-list"><li>没锁车、门窗没关、胎压不对，会写明是哪扇门、哪个轮胎</li><li>车名下面写明停在哪里、停了多久，点开是地图；充电时还有功率和预计几点充满</li><li>上次行程和补能、本月用车，以及几辆车先充哪辆</li><li>点一下续航，在 CLTC 续航和实估续航之间切换</li><li>最下面点开「全部车况」，看电池、车身、轮胎、座舱、软件与维保；再点「查看全部数据」，按卡片列出蔚来返回的其他读数，这些卡片可以拖动排序，也可以隐藏</li><li>车的图片来自蔚来，颜色和轮圈与实车一致</li><li>手机上点顶部的车名选车，往下拉刷新车况</li><li>第一次登录后，这里显示以前的记录导入到哪一步</li></ul></div>
     <img data-shot="$-web.webp" src="img/nio-web.webp" width="1920" height="1200" loading="lazy" alt="网页版首页：电量、续航、停在哪里，以及车锁、门窗、胎压、温度、报警和总里程">
   </article>
   <article class="item" id="dispatch">
@@ -182,11 +182,11 @@
     <ul class="plain-list"><li>分四级：只看车况、查看全部、可操作、管理员</li><li>只看车况的人看不到位置、行程和花费</li><li>提醒也按权限分，只收到自己能看的车</li><li>自己的名字和密码也在这里改</li><li>Docker 版创建账户或设了访问密码后才有这一页</li></ul></div>
   </article>
   <article class="item" id="skin" data-words="皮肤 颜色 主题 乐道 萤火虫">
-    <div><h3>三家配色</h3><p class="path">设置 → 同步与设置 → 外观与照片</p><p>默认跟着正在看的车的品牌，也可以自己选。</p>
+    <div><h3>三家配色</h3><p class="path">设置 → 同步与设置 → 外观</p><p>默认跟着正在看的车的品牌，也可以自己选。</p>
     <ul class="plain-list"><li>网页版、Mac 窗口、菜单栏面板和桌面小组件一起换</li><li>每台设备各选各的</li></ul></div>
   </article>
   <article class="item" id="language" data-words="英文 中文 翻译 english">
-    <div><h3>界面语言</h3><p class="path">设置 → 同步与设置 → 外观与照片</p><p>中文或英文，默认跟随系统，也可以自己选。</p>
+    <div><h3>界面语言</h3><p class="path">设置 → 同步与设置 → 外观</p><p>中文或英文，默认跟随系统，也可以自己选。</p>
     <ul class="plain-list"><li>每台设备各选各的</li><li>提醒、推送和月报用什么语言，在「提醒」里选，也可以设 <code>NIO_LANG=en</code>。Docker 版默认中文，Mac 版跟随系统</li></ul></div>
   </article>
   <article class="item" id="android" data-words="手机 apk 小组件 通知 tailscale">
@@ -199,7 +199,7 @@
   </article>
   <article class="item" id="backup">
     <div><h3>备份与恢复</h3><p class="path">设置 → 同步与设置 → 自动备份、本地文件</p><p>每天自动备份全部数据，也可以把记录导出来自己保存。</p>
-    <ul class="plain-list"><li>自动备份加密后存到另一块硬盘、NAS 目录或 WebDAV，各保留最近 30 份，默认关闭</li><li>换机器或重装后，在登录页选「从自动备份恢复」，登录、记录和设置都会回来</li><li>备份密码要自己记好，忘了就打不开</li><li>单辆车导出的文件不含登录信息和车辆照片，恢复时会保留备份之后新增的行程和充电</li><li>「导出全部数据」把每辆车的记录存成一个 ZIP，里面是 CSV 表格和 GPX 轨迹，不用 NIO Mate 也能打开</li></ul></div>
+    <ul class="plain-list"><li>自动备份加密后存到另一块硬盘、NAS 目录或 WebDAV，各保留最近 30 份，默认关闭</li><li>换机器或重装后，在登录页选「从自动备份恢复」，登录、记录和设置都会回来</li><li>备份密码要自己记好，忘了就打不开</li><li>单辆车导出的文件不含登录信息，恢复时会保留备份之后新增的行程和充电</li><li>「导出全部数据」把每辆车的记录存成一个 ZIP，里面是 CSV 表格和 GPX 轨迹，不用 NIO Mate 也能打开</li></ul></div>
   </article>
 </section>
 

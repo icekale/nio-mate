@@ -151,7 +151,7 @@ export function StorageFilesPanel({
       <div className="storage-backup">
         <div>
           <strong>{t`备份与恢复`}</strong>
-          <p className="muted">{t`导出当前车辆的车况、订单、行程、充电、围栏与电价、旅途和车位记录，或从备份文件恢复。已经卖掉的车也在这里恢复，会放到「老伙伴」。不包含登录、Token、配置密钥和车辆照片。`}</p>
+          <p className="muted">{t`导出当前车辆的车况、订单、行程、充电、围栏与电价、旅途和车位记录，或从备份文件恢复。已经卖掉的车也在这里恢复，会放到「老伙伴」。不包含登录、Token 和配置密钥。`}</p>
         </div>
         <div className="storage-backup-actions">
           <button type="button" className="btn secondary" disabled={backupBusy} onClick={() => void handleExport()}>
