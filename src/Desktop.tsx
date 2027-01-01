@@ -278,7 +278,7 @@ export default function Desktop() {
     setBusy(true);
     setFailed("");
     try { await load(await bridge.select(car.id)); }
-    catch { setFailed(t`车辆切换失败，请在「我的账号」中重新读取车辆。`); }
+    catch { setFailed(t`车辆切换失败，请在「我的账号」里点「检查登录和车辆」。`); }
     finally { setPendingCar(null); setBusy(false); }
   };
   const brand = brandOf(account?.companions?.find(car => car.key === companionKey)?.brand ?? account?.brand);

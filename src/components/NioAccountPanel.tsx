@@ -1,7 +1,7 @@
 import { fromServer, t } from "../../apps/web/i18n.js";
 import { accountLines, leaveQuestion, type AccountInfo } from "../../apps/web/accounts.js";
 import type { Brand } from "../../apps/web/nav.js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ask } from "../lib/ask";
 import type { AccountStatus, NioCaptcha, NioLoginMode } from "../lib/nio-account";
 import { fmtTime } from "../lib/vehicle";
@@ -95,6 +95,22 @@ function CaptchaDialog({ captchaId, onDone, onClose }: {
       {error && <p className="nas-error">{error}</p>}
     </div>
   </div>;
+}
+
+/** Mac 版添加账号、重新登录时的弹窗，后面仍是原来的页面；网页版的在外壳里 */
+function LoginDialog({ title, note, checking, onClose, children }: {
+  title: string; note: string; checking: boolean; onClose: () => void; children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  // 安全验证开着时，Esc 只关掉它
+  return <dialog ref={ref} className="login-dialog" aria-labelledby="login-dialog-title" onClose={onClose}
+    onCancel={event => { if (checking) event.preventDefault(); }}>
+    <h2 id="login-dialog-title">{title}</h2>
+    <p className="stat-note">{note}</p>
+    {children}
+    <button type="button" className="nio-captcha-close" aria-label={t`关闭`} onClick={() => ref.current?.close()}>×</button>
+  </dialog>;
 }
 
 /** 车企账号：每个账号的登录状态和它的车，在这里添加、重新登录、改名和解除绑定 */
@@ -211,134 +227,125 @@ export function NioAccountPanel({ status, onChange }: Props) {
   };
   // 连接的服务器版本较旧时没有账号列表
   const older = !accounts.length && status.loggedIn;
-  const working = accounts.filter(item => item.result !== "reauth");
-  /** 检查登录时服务器会重读那个账号的车辆列表 */
-  const readCars = async () => {
-    let next = status;
-    if (older) next = await account.vehicles();
-    for (const { key } of working) next = await account.refresh(key);
-    return next;
-  };
-  const form = Boolean(app) && (Boolean(signing) || !accounts.length && !older);
+  /** 第一次登录，表单直接在页面上 */
+  const first = Boolean(app) && !accounts.length && !older;
+
+  const form = <>
+    <form className="nio-login-form" onSubmit={event => { event.preventDefault(); void submit(); }}>
+      {!again && <div className="nio-login-tabs" role="radiogroup" aria-label={t`品牌`}>
+        {(Object.keys(BRANDS) as Brand[]).map(id => <button key={id} type="button" role="radio" aria-checked={brand === id}
+          className={brand === id ? "active" : ""} onClick={() => chooseBrand(id)}>{BRANDS[id]}</button>)}
+      </div>}
+      {brand === "nio" && <div className="nio-login-tabs" role="tablist" aria-label={t`登录方式`}>
+        <button type="button" role="tab" aria-selected={mode === "sms"} className={mode === "sms" ? "active" : ""}
+          onClick={() => { setMode("sms"); setError(""); setNotice(""); }}>{t`验证码登录`}</button>
+        <button type="button" role="tab" aria-selected={mode === "password"} className={mode === "password" ? "active" : ""}
+          onClick={() => { setMode("password"); setError(""); setNotice(""); }}>{t`密码登录`}</button>
+      </div>}
+      {brand && <>
+        <div className="nio-login-field">
+          <span className="nio-login-prefix">+86</span>
+          <input type="tel" inputMode="numeric" autoComplete="tel" value={mobile} maxLength={11}
+            placeholder={t`请输入手机号`} disabled={!!busy}
+            onChange={event => setMobile(event.target.value.replace(/\D/g, "").slice(0, 11))} />
+        </div>
+        {mode === "sms" ? (
+          <div className="nio-login-field">
+            <input type="text" inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={6}
+              placeholder={t`请输入短信验证码`} disabled={!!busy}
+              onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+            <button type="button" className="nio-code-button" disabled={!!busy || countdown > 0}
+              onClick={() => void sendCode()}>
+              {countdown > 0 ? t`${countdown}s 后重发` : t`获取验证码`}
+            </button>
+          </div>
+        ) : (
+          <div className="nio-login-field">
+            <input type="password" autoComplete="current-password" value={ password }
+              placeholder={t`请输入登录密码`} disabled={!!busy}
+              onChange={event => setPassword(event.target.value)} />
+          </div>
+        )}
+        <div className="nio-login-actions">
+          <button type="submit" className="btn primary" disabled={!!busy}>
+            {busy ? busy : mode === "sms" ? t`登录` : t`密码登录‖按钮`}
+          </button>
+          {!again && <button type="button" className="btn-link" disabled={!!busy}
+            onClick={() => void run(t`等待登录…`, app!.login).then(done => { if (done) close(); })}>{t`在单独的窗口里登录`}</button>}
+        </div>
+      </>}
+    </form>
+    <div role="status" aria-live="polite">
+      {notice && <p className="muted">{notice}</p>}
+      {error && <p className="nas-error">{error}</p>}
+    </div>
+    {captcha && (
+      <CaptchaDialog
+        captchaId={captcha.id}
+        onDone={ticket => {
+          const value = { id: captcha.id, ticket, type: "netease" };
+          setCaptcha(null);
+          if (captcha.forMobile === mobile.replace(/\s/g, "")) void sendCode(value);
+        }}
+        onClose={() => setCaptcha(null)}
+      />
+    )}
+  </>;
 
   return (
     <section className="stat-chart nio-account" aria-label={t`车企账号`}>
-      {!accounts.length && !older && !signing && <BrandPicture brand={brand} />}
-      <div className="nio-account-head">
-        <div>
-          <h2>{again ? t`重新登录「${again.title}」` : signing ? t`添加账号` : accounts.length || older ? t`车企账号` : t`登录账号`}</h2>
-          <p className="stat-note">{again ? t`用这个账号原来的手机号。换成别的手机号不会保存，也不会多出一个账号。`
-            : signing ? t`每个品牌要分别登录，手机号可以相同。`
-              : form ? brand ? t`用手机号和短信验证码登录，蔚来账号也可以用密码。` : t`先选车的品牌，再用手机号登录。`
-                : t`只用来读取车况和订单。家人的账号、别的品牌都可以加进来。`}</p>
-        </div>
-        {signing ? <button type="button" className="btn ghost" disabled={!!busy} onClick={close}>{t`返回`}</button>
-          : !form && <button type="button" className="btn" disabled={!!busy} onClick={() => signIn("new")}>{t`添加账号`}</button>}
+      {first && !signing && <BrandPicture brand={brand} />}
+      <div className="card-head">
+        <h2>{first ? t`登录账号` : t`车企账号`}</h2>
+        {!first && <button type="button" className="btn" disabled={!!busy} onClick={() => signIn("new")}>{t`添加账号`}</button>}
+        <p className="stat-note">{!first ? t`家人的账号、别的品牌都可以加进来。新车没有出现时，点「检查登录和车辆」。`
+          : brand ? t`用手机号和短信验证码登录，蔚来账号也可以用密码。` : t`先选车的品牌，再用手机号登录。`}</p>
       </div>
 
-      {!signing && accounts.length > 0 && <ul className="account-list">
+      {accounts.length > 0 && <ul className="account-list">
         {accounts.map(item => {
           const ended = item.result === "reauth";
           const cars = status.cars.filter(car => car.account === item.key);
           return <li key={item.key}>
-            {renaming?.key === item.key ? <form className="row" onSubmit={event => {
-              event.preventDefault();
-              void run(t`正在保存…`, () => account.rename(item.key, renaming.name)).then(done => { if (done) setRenaming(null); });
-            }}>
-              <input type="text" aria-label={t`账号名字`} placeholder={t`例如“家人”，留空则显示品牌`} maxLength={20} autoFocus value={renaming.name}
-                onChange={event => setRenaming({ key: item.key, name: event.target.value })} />
-              <button type="submit" className="btn" disabled={!!busy}>{t`保存`}</button>
-              <button type="button" className="btn ghost" onClick={() => setRenaming(null)}>{t`取消`}</button>
-            </form> : <h3>{item.title}<small>{[item.name ? BRANDS[item.brand] : "", !cars.length && item.cars ? t`${item.cars} 辆车` : ""].filter(Boolean).join(" · ")}</small></h3>}
-            {accountLines(item, fmtTime).map(line => <p key={line} className={ended && !item.unbound ? "nas-error" : "muted"}>{line}</p>)}
-            {cars.length > 0 && <ul className="account-cars">{cars.map(car => <li key={car.id}>
-              <CarPicture car={car} small decorative /><span>{car.name}</span>
-              {car.paused && !car.expired && <small>{t`已暂停记录`}</small>}</li>)}</ul>}
+            <div>
+              {renaming?.key === item.key ? <form className="row" onSubmit={event => {
+                event.preventDefault();
+                void run(t`正在保存…`, () => account.rename(item.key, renaming.name)).then(done => { if (done) setRenaming(null); });
+              }}>
+                <input type="text" aria-label={t`账号名字`} placeholder={t`例如“家人”，留空则显示品牌`} maxLength={20} autoFocus value={renaming.name}
+                  onChange={event => setRenaming({ key: item.key, name: event.target.value })} />
+                <button type="submit" className="btn" disabled={!!busy}>{t`保存`}</button>
+                <button type="button" className="btn ghost" onClick={() => setRenaming(null)}>{t`取消`}</button>
+              </form> : <h3>{item.title}<small>{[item.name ? BRANDS[item.brand] : "", !cars.length && item.cars ? t`${item.cars} 辆车` : ""].filter(Boolean).join(" · ")}</small></h3>}
+              {accountLines(item, fmtTime).map((line, i) => <p key={line} className="account-state" data-state={i ? undefined : item.unbound ? "off" : ended ? "ended" : "on"}>{line}</p>)}
+            </div>
             <div className="row">
               {ended ? <button type="button" className={item.unbound ? "btn" : "btn primary"} disabled={!!busy} aria-label={t`重新登录：${item.title}`} onClick={() => signIn(item)}>{t`重新登录`}</button>
-                : <button type="button" className="btn" disabled={!!busy} aria-label={t`检查登录：${item.title}`} onClick={() => void run(t`正在检查登录状态…`, () => account.refresh(item.key))}>{t`检查登录`}</button>}
+                : <button type="button" className="btn" disabled={!!busy} aria-label={t`检查登录和车辆：${item.title}`} onClick={() => void run(t`正在检查登录状态…`, () => account.refresh(item.key))}>{t`检查登录和车辆`}</button>}
               <button type="button" className="btn ghost" disabled={!!busy} aria-label={t`改名：${item.title}`} onClick={() => setRenaming({ key: item.key, name: item.name ?? "" })}>{t`改名`}</button>
               <button type="button" className="btn ghost" disabled={!!busy} aria-label={(item.unbound ? t`从列表移除：` : t`解除绑定：`) + item.title} onClick={() => void forget(item)}>{item.unbound ? t`从列表移除` : t`解除绑定`}</button>
             </div>
+            {cars.length > 0 && <ul className="account-cars">{cars.map(car => <li key={car.id}>
+              <CarPicture car={car} decorative /><span>{car.name}</span>
+              {car.paused && !car.expired && <small>{t`已暂停记录`}</small>}</li>)}</ul>}
           </li>;
         })}
       </ul>}
-      {older && !signing && <div className="row">
+      {older && <div className="row">
         <button type="button" className="btn" disabled={!!busy} onClick={() => void run(t`正在检查登录状态…`, () => account.refresh())}>{t`检查登录`}</button>
+        <button type="button" className="btn" disabled={!!busy} onClick={() => void run(t`正在查询车辆…`, () => account.vehicles())}>{t`重新读取车辆`}</button>
         <button type="button" className="btn ghost" disabled={!!busy} onClick={() => void run(t`正在退出…`, () => account.logout())}>{t`退出登录`}</button>
       </div>}
 
-      {form && (
-        <form className="nio-login-form" onSubmit={event => { event.preventDefault(); void submit(); }}>
-          {!again && <div className="nio-login-tabs" role="radiogroup" aria-label={t`品牌`}>
-            {(Object.keys(BRANDS) as Brand[]).map(id => <button key={id} type="button" role="radio" aria-checked={brand === id}
-              className={brand === id ? "active" : ""} onClick={() => chooseBrand(id)}>{BRANDS[id]}</button>)}
-          </div>}
-          {brand === "nio" && <div className="nio-login-tabs" role="tablist" aria-label={t`登录方式`}>
-            <button type="button" role="tab" aria-selected={mode === "sms"} className={mode === "sms" ? "active" : ""}
-              onClick={() => { setMode("sms"); setError(""); setNotice(""); }}>{t`验证码登录`}</button>
-            <button type="button" role="tab" aria-selected={mode === "password"} className={mode === "password" ? "active" : ""}
-              onClick={() => { setMode("password"); setError(""); setNotice(""); }}>{t`密码登录`}</button>
-          </div>}
-          {brand && <>
-            <div className="nio-login-field">
-              <span className="nio-login-prefix">+86</span>
-              <input type="tel" inputMode="numeric" autoComplete="tel" value={mobile} maxLength={11}
-                placeholder={t`请输入手机号`} disabled={!!busy}
-                onChange={event => setMobile(event.target.value.replace(/\D/g, "").slice(0, 11))} />
-            </div>
-            {mode === "sms" ? (
-              <div className="nio-login-field">
-                <input type="text" inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={6}
-                  placeholder={t`请输入短信验证码`} disabled={!!busy}
-                  onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
-                <button type="button" className="nio-code-button" disabled={!!busy || countdown > 0}
-                  onClick={() => void sendCode()}>
-                  {countdown > 0 ? t`${countdown}s 后重发` : t`获取验证码`}
-                </button>
-              </div>
-            ) : (
-              <div className="nio-login-field">
-                <input type="password" autoComplete="current-password" value={ password }
-                  placeholder={t`请输入登录密码`} disabled={!!busy}
-                  onChange={event => setPassword(event.target.value)} />
-              </div>
-            )}
-            <div className="nio-login-actions">
-              <button type="submit" className="btn primary" disabled={!!busy}>
-                {busy ? busy : mode === "sms" ? t`登录` : t`密码登录‖按钮`}
-              </button>
-              {!again && <button type="button" className="btn-link" disabled={!!busy}
-                onClick={() => void run(t`等待登录…`, app!.login).then(done => { if (done) close(); })}>{t`在单独的窗口里登录`}</button>}
-            </div>
-          </>}
-        </form>
-      )}
-
-      {(older || working.length > 0) && !signing && <div className="row">
-        <button type="button" className="btn" disabled={!!busy} onClick={() => void run(t`正在查询车辆…`, readCars)}>{t`重新读取车辆`}</button>
-        <span className="stat-note">{t`买了新车或换了车，列表里还没有时用。`}</span>
-      </div>}
+      {signing ? <LoginDialog key={again?.key ?? "new"} title={again ? t`重新登录「${again.title}」` : t`添加账号`} checking={Boolean(captcha)} onClose={close}
+        note={again ? t`用这个账号原来的手机号。换成别的手机号不会保存，也不会多出一个账号。` : t`每个品牌要分别登录，手机号可以相同。`}>{form}</LoginDialog> : first && form}
 
       <div role="status" aria-live="polite">
-        {busy && !form && <p className="muted">{busy}</p>}
-        {notice && form && <p className="muted">{notice}</p>}
+        {busy && !signing && !first && <p className="muted">{busy}</p>}
         {!accounts.length && status.message && <p>{fromServer(status.message)}</p>}
         {status.vehicleError && <p>{fromServer(status.vehicleError)}</p>}
-        {error && <p className="nas-error">{error}</p>}
+        {error && !signing && !first && <p className="nas-error">{error}</p>}
       </div>
-
-      {captcha && (
-        <CaptchaDialog
-          captchaId={captcha.id}
-          onDone={ticket => {
-            const value = { id: captcha.id, ticket, type: "netease" };
-            setCaptcha(null);
-            if (captcha.forMobile === mobile.replace(/\s/g, "")) void sendCode(value);
-          }}
-          onClose={() => setCaptcha(null)}
-        />
-      )}
     </section>
   );
 }

@@ -62,7 +62,6 @@
           </label>
           <div class="actions">
             <button class="primary" id="native-submit" type="submit">登录</button>
-            <button id="cancel-login" type="button" hidden>返回</button>
           </div>
         </form>
         <p id="feedback" role="status"></p>
@@ -162,6 +161,9 @@
       <div id="car-cards"></div>
     </dialog>
   </main>
+  <dialog id="login-dialog" aria-labelledby="title">
+    <button id="close-login" type="button" aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </dialog>
   <footer class="site-footer">
     <div>
       <a class="site-name" href="/#app" target="_top" aria-label="NIO Mate，查看应用更新">
