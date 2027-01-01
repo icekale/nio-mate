@@ -13,8 +13,7 @@ html.desktop {
   --charge: #008481;
   --hover: rgb(20 24 32 / 6%);
   --control-height: 28px;
-  --card-title-size: 14px;
-  font-size: 13px;
+  --card-title-size: 15px;
   color-scheme: light dark;
 }
 .desktop body { background: transparent; overflow: hidden; }
@@ -63,28 +62,28 @@ html.desktop {
 .overview { padding: 26px 34px; max-width: 1280px; margin-inline: auto; }
 .vehicle-scene { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 12px; min-height: clamp(235px, 36vh, 355px); padding: clamp(22px, 3.4vw, 42px) 1.5% clamp(22px, 3.4vw, 42px) 4.5%; background: var(--stage); border-radius: var(--radius-dialog); }
 .vehicle-copy { width: 30%; min-width: 186px; }
-.vehicle-copy h2 { font-size: clamp(23px, 2.5vw, 34px); font-weight: 600; letter-spacing: -.01em; margin: 0; line-height: 1.25; overflow-wrap: anywhere; text-wrap: balance; }
-.vehicle-copy p { margin: 6px 0 0; font-size: 13px; color: var(--text-2); }
+.vehicle-copy h2 { font-size: clamp(23px, 2.5vw, 34px); font-weight: 600; margin: 0; line-height: 1.3; overflow-wrap: anywhere; text-wrap: balance; }
+.vehicle-copy p { margin: 6px 0 0; font-size: var(--size-text); color: var(--text-2); }
 .vehicle-copy a { color: var(--blue); text-decoration: none; }
 .vehicle-copy .low { color: var(--red-text); font-weight: 600; }
 .vehicle-scene .own-photos { width: 67%; min-width: 0; }
 .vehicle-scene > img { width: 67%; min-width: 0; object-fit: contain; aspect-ratio: 2.5; }
-.issues { display: block; width: 100%; margin: 12px 0 0; padding: 8px 11px; border: 0; border-radius: var(--radius-control); background: var(--amber-soft); color: var(--amber-text); font-size: 13px; line-height: 1.5; text-align: left; }
+.issues { display: block; width: 100%; margin: 12px 0 0; padding: 8px 11px; border: 0; border-radius: var(--radius-control); background: var(--amber-soft); color: var(--amber-text); font-size: var(--size-text); line-height: 1.5; text-align: left; }
 .issues strong { display: block; font-weight: 600; }
-.issues span { font-size: 12px; }
+.issues span { font-size: var(--size-small); }
 .issues.paused { background: var(--hover); color: var(--text-2); }
-.car-choice small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+.car-choice small { display: block; font-size: var(--size-tiny); font-weight: 400; color: var(--muted); }
 .mark { flex: none; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: #e08600; }
 .side-item[aria-current] .mark { background: #ffd48a; }
 .mac-content > .problem { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .mac-content > .problem p { margin: 0; }
-.mac-content > .problem button { flex: none; min-height: 30px; padding: 4px 12px; border: 0; border-radius: var(--radius-control); background: var(--red-text); color: var(--card-solid); font-size: 13px; }
+.mac-content > .problem button { flex: none; min-height: 30px; padding: 4px 12px; border: 0; border-radius: var(--radius-control); background: var(--red-text); color: var(--card-solid); font-size: var(--size-text); }
 .mac-content > .problem.quiet button { background: var(--blue); }
 .charge { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin: clamp(20px, 4vh, 42px) 0 6px; }
 .charge strong { font-size: clamp(28px, 3vw, 42px); font-weight: 500; letter-spacing: -.03em; }
 .charge small { font-size: .56em; margin-left: 2px; }
 .charge button { padding: 0; border: 0; background: none; color: inherit; font-size: clamp(16px, 1.7vw, 22px); font-weight: 500; text-align: right; white-space: nowrap; }
-.charge button small { display: block; margin: 0; color: var(--text-2); font-size: 12px; font-weight: 400; }
+.charge button small { display: block; margin: 0; color: var(--text-2); font-size: var(--size-small); font-weight: 400; }
 .vehicle-scene progress { display: block; width: 100%; height: 6px; border-radius: 5px; appearance: none; overflow: hidden; }
 .vehicle-scene progress::-webkit-progress-bar { background: var(--stroke); }
 .vehicle-scene progress::-webkit-progress-value { background: var(--charge); border-radius: 5px; }
@@ -93,7 +92,7 @@ html.desktop {
 .overview { container-type: inline-size; }
 .vehicle-facts { display: grid; grid-template-columns: .85fr 1.3fr 1.4fr 1.05fr .75fr 1fr; gap: 1px; margin: 20px 0 0; overflow: hidden; border: 1px solid var(--stroke); border-radius: var(--radius-block); background: var(--stroke); }
 .vehicle-facts div { min-width: 0; padding: 11px 15px 12px; background: var(--card-solid); }
-.vehicle-facts dt { color: var(--muted); font-size: 12px; }
+.vehicle-facts dt { color: var(--muted); font-size: var(--size-small); }
 .vehicle-facts dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .vehicle-facts .warn { background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--card-solid); }
 .vehicle-facts .warn dd { color: var(--amber-text); }
@@ -104,9 +103,9 @@ html.desktop {
   .vehicle-groups { grid-template-columns: 1fr 1fr; grid-auto-flow: row; }
   .vehicle-groups > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
-.vehicle-groups h3 { display: flex; align-items: baseline; justify-content: space-between; margin: 0 3px 9px; font-size: 14px; font-weight: 600; }
-.vehicle-groups h3 button { padding: 0; border: 0; background: none; color: var(--blue); font-size: 12px; }
-.vehicle-groups .plan-tag { margin-left: 8px; padding: 1px 8px; font-size: 11px; }
+.vehicle-groups h3 { display: flex; align-items: baseline; justify-content: space-between; margin: 0 3px 9px; font-size: var(--size-text); font-weight: 600; }
+.vehicle-groups h3 button { padding: 0; border: 0; background: none; color: var(--blue); font-size: var(--size-small); }
+.vehicle-groups .plan-tag { margin-left: 8px; padding: 1px 8px; font-size: var(--size-tiny); }
 .vehicle-groups dl { background: var(--group); box-shadow: 0 0 0 1px var(--stroke), 0 1px 3px rgb(0 0 0 / 3%); border-radius: var(--radius-block); padding: 0 16px; margin: 0; }
 .vehicle-groups dl div { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 43px; }
 .vehicle-groups dt { min-width: 0; overflow-wrap: anywhere; }
@@ -115,22 +114,22 @@ html.desktop {
 .vehicle-groups dd { margin: 0; color: var(--text-2); font-weight: 500; text-align: right; }
 .more-status { margin-top: 24px; border-top: 1px solid var(--stroke); scroll-margin-top: 62px; }
 .more-status > button { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 14px 3px; border: 0; background: none; color: inherit; text-align: left; }
-.more-status strong { display: block; font-size: 14px; font-weight: 600; }
-.more-status small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.more-status strong { display: block; font-size: var(--size-text); font-weight: 600; }
+.more-status small { display: block; margin-top: 2px; color: var(--muted); font-size: var(--size-small); }
 .more-status > button .symbol { transform: rotate(90deg); }
 .more-status > [aria-expanded=true] .symbol { transform: rotate(-90deg); }
 .mac-content .more-status .workspace { max-width: none; padding: 2px 0 8px; }
 .welcome { min-height: 75vh; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; align-content: center; gap: 16px; }
 .welcome h2, .welcome p { margin: 0; }
 .welcome p { color: var(--muted); }
-.mac-primary { font-size: 13px; padding: 6px 18px; background: var(--blue); color: white; border: none; border-radius: var(--radius-control); }
+.mac-primary { font-size: var(--size-text); padding: 6px 18px; background: var(--blue); color: white; border: none; border-radius: var(--radius-control); }
 .desktop .workspace .btn { padding-inline: 12px; }
 .desktop .workspace :is(.btn,.sync-hub-chip) { cursor: default; }
 .desktop .workspace .sync-hub-panel { background: var(--card); }
 .desktop .workspace .sync-hub-bar { background: var(--bg); }
 .desktop .workspace .sync-hub-chip.active { background: var(--blue-soft); color: var(--blue-strong); }
 .desktop .workspace .sync-hub-chip { min-height: 30px; }
-.desktop .workspace .sync-hub-panel-body { font-size: 13px; }
+.desktop .workspace .sync-hub-panel-body { font-size: var(--size-text); }
 /* 英文的「设置」有六项，窗口窄时不显示标题、排紧一点，免得把刷新按钮挤出窗口。边栏收起时放得下 */
 @media (max-width: 1140px) {
   :lang(en) .mac-window:not(.narrow) .mac-toolbar h1:has(+ .mac-tabs a) { position: absolute; clip-path: inset(50%); }
