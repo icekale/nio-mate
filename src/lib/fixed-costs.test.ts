@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { costReview, fuelSavings } from "./cost";
+import { costReview, fuelSavings, petrolCar } from "./cost";
 import { fixedCostBetween, fixedPerKm, rentRuns, type FixedCost, type FixedCosts } from "./fixed-costs";
 import { combineStatistics, periodStatistics, statisticsYears, type DayStatistics, type MonthStatistics, type VehicleStatistics } from "./statistics";
 
@@ -141,4 +142,12 @@ test("只有每天里程的日子也算省下的油费，和行驶里程对得�
   // 中间的行程还没读完，先不算更早的
   const reading = fuelSavings([{ name: "ET7", statistics: { ...older, chargesSince: "2026-06-01" } }], null, "2026-06-30")!;
   assert.deepEqual([reading.from, reading.km, reading.unlistedKm], ["2026-06-10", 200, 0]);
+});
+
+test("服务端算省下的油费时用同一份油车和油耗", () => {
+  const rust = readFileSync(new URL("../../crates/nio-store/src/fuel_prices.rs", import.meta.url), "utf8");
+  const page = readFileSync(new URL("./cost.ts", import.meta.url), "utf8");
+  const cars = [...rust.matchAll(/petrol\("(\w+)", "([^"]+)", ([\d.]+)\)/g)].map(([, model, name, liters]) => ({ model, name, liters: Number(liters) }));
+  assert.equal(cars.length, [...page.matchAll(/\{ name: t`[^`]+`, liters: /g)].length);
+  for (const { model, name, liters } of cars) assert.deepEqual(petrolCar({ name: "我的车", model }), { name, liters }, model);
 });

@@ -10,14 +10,19 @@ import type { Companion } from "./lib/companions";
 import { lookAtCompanion, showCar, showEveryCar, shownCompanion } from "./lib/local-api";
 import { nameVehicles } from "./lib/statistics";
 import { fetchVehicleData, loadChangeFetchMeta, loadFetchMeta, type FetchMeta } from "./lib/storage";
-import { openings, vehicleIssues } from "./lib/vehicle-issues";
-import { chargeStateLabel, fmtTime, vehicleStateLabel, type VehicleResponse } from "./lib/vehicle";
+import { vehicleIssues } from "./lib/vehicle-issues";
+import { useVehiclePhotos } from "./lib/vehicle-photos";
+import { fmtTime, type VehicleResponse } from "./lib/vehicle";
 import { ModulePage } from "./components/ModulePage";
+import { OwnPhotos } from "./components/OwnPhotos";
+import { loadRecent, RecentRows } from "./components/RecentRows";
 import { ServerConnection } from "./components/ServerConnection";
+import { useLoaded } from "./components/SimpleCharts";
 import type { SyncPanelId } from "./components/SyncControlBar";
 import { refreshActions, refreshTarget, Workspace } from "./Workspace";
-import { chargeEnd, socText } from "../apps/web/modules/core.js";
-import { shownCompanions } from "../apps/web/garage.js";
+import { carFacts, parkedAt, stateLine } from "../apps/web/car-status.js";
+import { socText } from "../apps/web/modules/core.js";
+import { rangeView, shownCompanions, switchRange } from "../apps/web/garage.js";
 import { keepLevel, lookBack, may, reaches } from "../apps/web/access.js";
 import { taskAccounts } from "../apps/web/accounts.js";
 import { keepEvery, wantsEvery } from "../apps/web/every-car.js";
@@ -47,24 +52,35 @@ function SymbolIcon({ name }: { name: keyof typeof glyphs }) {
   return <svg className="symbol" viewBox="0 0 24 24" aria-hidden="true"><path d={glyphs[name]} /></svg>;
 }
 
-function VehicleOverview({ car, data, account, navigate }: {
+function VehicleOverview({ car, data, account, revision, open, onOpen, onScrolled, navigate }: {
   car?: NioCar;
   data: VehicleResponse | null;
   account: AccountStatus;
-  navigate: (page: Page) => void;
+  revision: number;
+  /** 「全部车况」展开着没有；`scroll` 为刚从菜单打开，要滚到那里 */
+  open: false | "open" | "scroll";
+  onOpen: (open: boolean) => void;
+  onScrolled: () => void;
+  navigate: (page: Page, panel?: SyncPanelId) => void;
 }) {
+  const photos = useVehiclePhotos();
+  const { data: recent } = useLoaded(loadRecent, revision);
+  const [, redraw] = useState(0);
+  const more = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const box = more.current;
+    if (open !== "scroll" || !box) return;
+    // 内容读到、高度撑开以后才滚得到
+    const watch = new ResizeObserver(() => {
+      if (!box.querySelector(".workspace > :not([role=status])")) return;
+      box.scrollIntoView();
+      onScrolled();
+    });
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, [open, onScrolled, data]);
   const status = data?.data?.status;
   const battery = status?.soc_status;
-  const doors = status?.door_status;
-  const climate = status?.hvac_status;
-  const exterior = status?.exterior_status;
-  const value = (number: number | undefined, unit: string) => typeof number === "number" && Number.isFinite(number) ? number.toLocaleString(locale) + unit : "—";
-  const { doors: openDoors, windows: openWindows } = openings(data);
-  // 不再读取的车读数是旧的，不再据此提醒
-  const issues = car?.paused ? [] : vehicleIssues(data);
-  const full = chargeEnd(battery?.charge_state === 1, battery?.estimate_charge_time, battery?.sample_time);
-  const opened = (names: string[] | null) => !names ? "—" : names.length ? t`${names.join(t`、`)}没关` : t`全部关闭`;
-  const lock = doors?.vehicle_lock_status;
   const prompt = !account.loggedIn ? t`登录账号` : account.cars.length ? t`请从边栏选择车辆` : t`重新读取车辆`;
   if (!car && !status) return <div className="welcome">
     <BrandPicture brand={account.accounts?.length ? brandOf(account.brand) : undefined} />
@@ -72,49 +88,38 @@ function VehicleOverview({ car, data, account, navigate }: {
     <p>{fromServer(account.vehicleError) || (account.loggedIn ? t`可在「我的账号」中管理车辆和查看登录状态。` : fromServer(account.message) || t`登录后连接车辆，在本机查看车况和行程。`)}</p>
     <button className="mac-primary" onClick={() => navigate("account")}>{!account.loggedIn && account.message ? t`重新登录` : t`打开我的账号`}</button>
   </div>;
-  const groups: Array<{ name: string; rows: Array<[label: string, reading: string, open?: boolean]> }> = [
-    { name: t`电池与续航`, rows: [
-      [t`充电状态`, battery?.charge_state == null ? "—" : chargeStateLabel(battery.charge_state)],
-      ...(full ? [[t`预计充满`, full] as [string, string]] : []),
-      [t`标准续航`, value(battery?.remaining_range, " km")],
-      [t`实际续航`, value(battery?.remaining_actual_range, " km")],
-      [t`总里程`, value(exterior?.mileage, " km")],
-    ] },
-    { name: t`车身与座舱`, rows: [
-      [t`车门与舱盖`, opened(openDoors), !!openDoors?.length], [t`车窗与天窗`, opened(openWindows), !!openWindows?.length],
-      [t`车内温度`, value(climate?.temperature, " °C")], [t`车外温度`, value(climate?.outside_temperature, " °C")],
-    ] },
-  ];
+  // 不再读取的车读数是旧的，不再据此提醒
+  const low = !car?.paused && vehicleIssues(data).includes(t`电量偏低`);
+  const place = may("all") ? parkedAt(data, recent?.dispatch?.cars.find(({ id }) => id === car?.id)) : null;
+  const range = rangeView({ range: battery?.remaining_range ?? null, actualRange: battery?.remaining_actual_range ?? null });
   return <div className="overview">
     <section className="vehicle-scene">
       <div className="vehicle-copy">
         <h2>{car?.name || t`我的车辆`}</h2>
-        <p>{[exterior?.vehicle_state == null ? "" : vehicleStateLabel(exterior.vehicle_state, battery?.charge_state, status?.fota_status?.fota_status),
-          lock === 1 ? t`已锁车` : lock === 0 && !issues.length ? t`未锁车` : ""].filter(Boolean).join(" · ")}</p>
+        <p>{stateLine(data)}</p>
+        {place && <p><a href={place.href} target="_blank" rel="noreferrer">{place.text}</a></p>}
         {car?.paused && !car.expired && <button className="issues paused" onClick={() => navigate("sync")}>
           <strong>{t`已暂停记录`}</strong>
           <span>{t`${battery?.sample_time ? t`显示的是 ${fmtTime(battery.sample_time)} 的车况，` : ""}在同步设置里恢复`}</span>
         </button>}
-        {issues.length > 0 && <button className="issues" onClick={() => navigate("details")}>
-          <strong>{issues.join(t`，`)}</strong>
-          <span>{t`${fmtTime(doors?.sample_time || battery?.sample_time || 0)} 的车况`}</span>
-        </button>}
         {battery ? <>
-          <div className="charge"><strong>{socText(battery.soc)}<small>%</small></strong>
-            <span>{value(battery.remaining_range ?? battery.remaining_actual_range, " km")}</span></div>
+          <div className="charge"><strong className={low ? "low" : undefined}>{socText(battery.soc)}<small>%</small></strong>
+            {range.shown && <button disabled={!range.other} title={range.other && t`切换到 ${range.other[0]}`} onClick={() => { switchRange(); redraw(n => n + 1); }}>
+              {range.shown[1].toLocaleString(locale)} km<small>{range.shown[0]}</small></button>}</div>
           <progress max="100" value={battery.soc} aria-label={t`车辆电量`} />
+          {low && <p className="low">{t`电量偏低`}</p>}
         </> : <p>{t`等待车辆采样`}</p>}
       </div>
-      <CarPicture car={car} />
+      {photos && Object.values(photos).some(Boolean) ? <OwnPhotos photos={photos} /> : <CarPicture car={car} />}
     </section>
+    {status && <dl className="vehicle-facts">{carFacts(data, car?.paused).map(({ label, value, warn }) =>
+      <div key={label} className={warn ? "warn" : undefined}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
     {account.loggedIn && may("all") && <ImportCard key={account.vehicleId} />}
-    <div className="vehicle-groups">
-      {groups.map(group => <section key={group.name}>
-        <h3>{group.name}</h3>
-        <dl>{group.rows.map(([key, reading, open]) => <div key={key}><dt>{key}</dt><dd className={open ? "open" : undefined}>{reading}</dd></div>)}</dl>
-      </section>)}
-    </div>
-    <button className="more-details" onClick={() => navigate("details")}>{say`查看全部车况${<SymbolIcon name="next" />}`}</button>
+    <RecentRows cars={account.cars} data={recent} navigate={navigate} />
+    {status && <section ref={more} className="more-status">
+      <button aria-expanded={!!open} onClick={() => onOpen(!open)}><span><strong>{t`全部车况`}</strong><small>{t`电池、车身、轮胎、座舱、软件和全部读数`}</small></span><SymbolIcon name="next" /></button>
+      {open && <Workspace section="details" revision={revision} navigate={navigate} />}
+    </section>}
   </div>;
 }
 
@@ -132,6 +137,9 @@ export default function Desktop() {
   const [pendingCar, setPendingCar] = useState<string | null>(null);
   /** 选了「所有车」；只看单台的页面仍显示上次选的那辆 */
   const [every, setEvery] = useState(wantsEvery);
+  /** 概览页「全部车况」展开着没有，换车、换页后仍是这样 */
+  const [status, setStatus] = useState<false | "open" | "scroll">(false);
+  const scrolled = useCallback(() => setStatus("open"), []);
   /** 正在看的老伙伴；只在这个窗口里切换，菜单栏和自动读取仍是现在的车 */
   const [companionKey, setCompanionKey] = useState("");
   /** 用户点的没有成功，一直写着，再点时才清掉 */
@@ -234,6 +242,12 @@ export default function Desktop() {
     return bridge.onCommand((command, selection) => {
       if (command === "sidebar") setCollapsed(hidden => !hidden);
       if (command === "refresh") void refresh();
+      // 以前的「车辆详情」，现在是概览页里的一段
+      if (command === "details") {
+        leaveCompanion();
+        setStatus("scroll");
+        setPage("home");
+      }
       if (Object.hasOwn(pageLabels, command)) {
         if (!pageAllowed(command as Page, { companion: true })) leaveCompanion();
         setPage(command as Page);
@@ -264,7 +278,7 @@ export default function Desktop() {
     setBusy(true);
     setFailed("");
     try { await load(await bridge.select(car.id)); }
-    catch { setFailed(t`车辆切换失败，请在「我的账号」中重新读取车辆。`); }
+    catch { setFailed(t`车辆切换失败，请在「我的账号」里点「检查登录和车辆」。`); }
     finally { setPendingCar(null); setBusy(false); }
   };
   const brand = brandOf(account?.companions?.find(car => car.key === companionKey)?.brand ?? account?.brand);
@@ -352,7 +366,8 @@ export default function Desktop() {
           {remedy && <button onClick={() => { const log = remedy === t`查看运行日志`; setPanel(log ? "log" : null); setPage(log ? "sync" : "account"); }}>{remedy}</button>}</div>}
         <ErrorBoundary>{account && (visiblePage === "home"
           ? visitor && !account.cars.length ? <p className="empty-state">{t`暂时没有你可以看的车，请联系管理员。`}</p>
-          : <VehicleOverview account={account} car={activeCar} data={data} navigate={setPage} />
+          : <VehicleOverview account={account} car={activeCar} data={data} revision={revision} open={status} onOpen={value => setStatus(value && "open")} onScrolled={scrolled}
+              navigate={(next, panel) => { setPanel(panel ?? null); setPage(next); }} />
           : isModule(visiblePage) ? <ModulePage page={visiblePage} vehicle={shown.current} companion={companion} revision={revision} signedIn={account.loggedIn} onAccount={() => setPage("account")} />
           : <Workspace section={visiblePage} revision={revision} syncPanel={panel} onPanel={setPanel}
               navigate={(next, panel) => { setPanel(panel ?? null); setPage(next); }}

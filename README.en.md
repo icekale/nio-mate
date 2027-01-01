@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/en/web-home.webp" alt="Home page of the web version: battery level, range, doors and windows, cabin temperature, recent activity, this month's driving, whether each car needs charging, and tyre pressure">
+  <img src="docs/images/en/web-home.webp" alt="Web version home page: battery level, range and where the car is parked, a row with lock, doors and windows, tyre pressure, temperature, warnings and odometer, then the latest activity, this month and which car to charge">
 </p>
 
 <p align="center"><sub>The screenshots show demo data. The window frame and desktop background in the Mac screenshots are illustrations.</sub></p>
@@ -86,12 +86,12 @@ The Docker version is viewed in a browser. The "Statistics" page shows charging 
   <img src="docs/images/en/web-battery.webp" alt="Battery and range: real range, battery left on arrival at regular places, battery health, rated range when full and battery drain while parked by month">
 </p>
 
-### Vehicle details
+### Full status
 
-Next to the picture of the car you find the lock, doors and windows, tyre pressure, temperature and warnings, with anything that needs attention in yellow. The cards below are divided into battery, body, tyres, cabin, trips and software:
+The home page marks an unlocked car, open doors and a wrong tyre pressure in yellow. Open "Full status" at the bottom for battery, body, tyres, cabin and software:
 
 <p align="center">
-  <img src="docs/images/en/web-details.webp" alt="Vehicle details: battery level and range on the left, a picture of the car on the right, below it a row that marks the unlocked car, open doors and sunroof and low tyre pressure, and then six summary cards">
+  <img src="docs/images/en/web-details.webp" alt="Home page: a row that marks the unlocked car, open doors and sunroof and low tyre pressure, and below it the opened full status with five summary cards">
 </p>
 
 ## Mac app or Docker version
@@ -323,6 +323,10 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 ### Unreleased
 
+- **Adding an account no longer leaves the page**: in the web version, "Add account" and "Sign in again" open a window over the current page, and closing it takes you back to where you were. The Mac app does the same. Before the first sign-in, the sign-in page is unchanged.
+- **"My accounts" rearranged**: wide screens have two columns, with the car brand accounts and their cars on the left and your own account and the household members on the right. "Sign out of the dashboard" moved to your own account. "Check sign-in" and "Read the cars again" are now one button, "Check sign-in and cars".
+- **"Vehicle details" is now part of the overview**: most of the two pages was the same, so now there is one. Lock, doors and windows, tyre pressure, temperature, warnings and odometer are in one row, and anything that needs attention is yellow and says which door or tyre it is. Below the car name you see where it is parked and for how long, and while charging the power and when it will be full. What only the details page had is in "Full status" at the bottom of the overview. The ranges are called "CLTC" and "estimated" everywhere on the page; the two pages used to name them differently. Your own car photos are now shown in the overview.
+- **The overview of the Mac app matches the web version**: it now has the parking place, the latest trip, charge or swap, this month and which car to charge, and you can switch between the two ranges. ⌘2 in the menu now opens "Full status".
 - **Choose "All cars" once and it stays**: with several cars, the car switcher now starts with "All cars", on computers, phones and in the Mac app. "Totals" and "Service orders" can show all cars together, and the "All N cars" button inside Totals is gone. Other pages still show the car you chose last, with "All cars" greyed out.
 - **Service orders follow the chosen car**: only the orders and costs of that car are listed. Before, it was always the whole account. With "All cars", every order says which car it is for, and workshop visits of all cars are listed and can be filled in right there. Orders that name no car, or a car no longer in your accounts, are under "All cars" too.
 - **Fixed: visited cities included those of other cars**: some cities under Places come from service orders, and those of other cars in the account used to count. Now only those of this car do.
@@ -333,9 +337,10 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 - **Checked against NIO**: a new card under Statistics compares distance, swaps and charged energy of every finished month with NIO's monthly report, and swap costs with the orders. Months that differ show by how much and why, and every month can be opened. It only compares and never changes your figures.
 - **Public charging counts with what was paid**: charging paid in the NIO app now counts with the amount and place of its order. Before, only swap orders did, and charging needed a geofence price or your own entry. Charges the car shows no record of are listed as well.
 - **Export all data**: Settings → Sync & settings → Local files exports every record of every car as one ZIP file, former cars included. Trips, charges and swaps, costs, parking, maintenance, orders and status readings are CSV tables, tracks are GPX files, and a text explains every column. None of it needs NIO Mate.
-- **AI access**: after you create a key under Settings → Sync & settings → AI access, AI apps that support MCP, such as Claude Code, Codex and Cursor, can read your car records, so you can ask in plain words, such as "How much more energy did I use this winter than last?" Off by default and read only. Places, coordinates and notes are left out unless you allow them, and NIO Mate does the adding up, with the same totals as the Statistics page. What the AI reads is sent to the company that runs it
+- **AI access**: after you create a key under Settings → Sync & settings → AI access, AI apps that support MCP, such as Claude Code, Codex and Cursor, can read your car records, so you can ask in plain words, such as "How much more energy did I use this winter than last?" Off by default and read only. Places, coordinates and notes are left out unless you allow them, and NIO Mate does the adding up, with the same totals as the Statistics page, including what swaps and petrol saved you, hard accelerations and braking, and assisted driving, for one car or all at once. What the AI reads is sent to the company that runs it
 - **How much swaps saved you**: "Totals" now has "Saved on swaps", the amount covered by benefits, vouchers and subsidies. It follows the chosen period and adds up all cars when you choose them. "Swap statistics" under "Service orders" shows it too. It is left out when nothing was covered.
 - **Firefly daily check-in**: once you are signed in to a Firefly account, "Automatic tasks" shows whether you have checked in today, and how many days in a row and in total. Turn on the switch there to check in automatically after 9 am every day; it is off by default. If it fails you are notified and it is tried again a few hours later. Missed days are not made up. Confirmed with a real Firefly account; it also works before your car is delivered.
+- **Firefly season**: "Automatic tasks" shows the season that is on, your glow points and the tasks Firefly gives you. With "Do the browsing tasks automatically every day", articles and shop items are reported as seen with your account; nothing is liked, shared or exchanged. It is off by default, and you join the season in the Firefly app. The account we tried has no delivered car and was given no browsing tasks, so it is not confirmed yet that this earns points. If you own a Firefly, please tell us in [Issues](https://github.com/icekale/nio-mate/issues).
 
 **Share posters** ("Statistics → Achievements & posters", for NIO, ONVO and Firefly)
 

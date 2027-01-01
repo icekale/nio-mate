@@ -175,6 +175,23 @@ function markCars() {
   markVehicle(together(page) ? 'all' : companion?.key ?? (wantedCar || workspaceKey), everyCarPages.has(page));
 }
 
+/* 首页最下面的「全部车况」：内容是 React 页面里的一段，按它自己的高度撑开 */
+let statusOpen = false;
+let wantStatus = false;
+function showStatus(open = statusOpen) {
+  statusOpen = open;
+  const [box, button] = [byId('all-status-frame'), byId('all-status-toggle')];
+  button.setAttribute('aria-expanded', String(open));
+  box.hidden = !open;
+  const src = '/react/index.html?vehicle=' + encodeURIComponent(workspaceKey) + '&part=1#details';
+  if (!open || !workspaceKey) return box.replaceChildren();
+  if (box.firstElementChild?.getAttribute('src') === src) return;
+  const frame = document.createElement('iframe');
+  frame.title = t`全部车况`;
+  frame.src = src;
+  box.replaceChildren(frame);
+}
+
 function showSection(key) {
   let page = pageFromHash(location.hash);
   if (!pageAllowed(page, seen)) page = companion ? 'companion' : 'home';
@@ -195,6 +212,15 @@ function showSection(key) {
   if (home || !key) container.replaceChildren();
   else showPage(container, key, page, addFooter, companion?.lastAt, together(page));
   workspaceKey = key;
+  // 以前的「车辆详情」，有货的通知也打开这里
+  const asked = home && key && location.hash === '#details';
+  if (asked) history.replaceState(null, '', '#home');
+  if (home) showStatus(asked || statusOpen);
+  else byId('all-status-frame').replaceChildren();
+  // 内容读到、高度撑开以后才滚得到；已经展开着的马上滚
+  const ready = byId('all-status-frame').firstElementChild?.style.height;
+  if (asked && ready) byId('all-status').scrollIntoView();
+  wantStatus = asked && !ready;
   markCars();
   void updateNotice();
 }
@@ -203,7 +229,13 @@ window.addEventListener('hashchange', () => {
   if (!companion) renderRecent();
 });
 window.addEventListener('message', event => {
-  if (event.origin !== location.origin || event.source !== byId('workspace').firstElementChild?.contentWindow) return;
+  const from = [byId('workspace').firstElementChild, byId('all-status-frame').firstElementChild].find(frame => frame?.contentWindow === event.source);
+  if (event.origin !== location.origin || !from) return;
+  if (event.data?.height > 0 && from.parentElement.id === 'all-status-frame') {
+    from.style.height = event.data.height + 'px';
+    if (wantStatus) byId('all-status').scrollIntoView();
+    wantStatus = false;
+  }
   if (event.data === 'refresh-state') void sync();
   if (event.data === 'account') location.hash = 'account';
   // 「我的账号」页：登录在这里做，老伙伴也由这里打开
@@ -217,8 +249,24 @@ window.addEventListener('message', event => {
 let submitted = false;
 const signedIn = state => submitted && !state.notice;
 
+/* 登录表单只有一份：还没有账号时在登录页上；已登录时在弹窗里，后面仍是原来的页面 */
+const loginDialog = byId('login-dialog');
+loginDialog.onclose = () => { if (adding) { closeLogin(); render(lastState); } };
+loginDialog.oncancel = event => {
+  if (byId('captcha').hidden) return;
+  event.preventDefault();
+  closeCaptcha();
+};
+byId('close-login').onclick = () => loginDialog.close();
+function placeLogin() {
+  const place = adding ? loginDialog : byId('panel');
+  if (byId('summary').parentElement !== place) place.prepend(byId('summary'), byId('captcha'));
+  if (adding && !loginDialog.open) loginDialog.showModal();
+  if (!adding && loginDialog.open) loginDialog.close();
+}
+
 /* 登录页打开后问过一次有没有以前账号的记录；离开登录页后再打开时重新问 */
-let lookedFor;
+let lookedFor = false;
 
 function wantCar(key) {
   wantedCar = key;
@@ -259,12 +307,14 @@ function render(state) {
   const moved = renderNavGroups(companion ? { companion: true } : { rewards, tasks: rewards || taskAccounts(state.accounts).length > 0, level });
   if (session) followBrand(brandOf(companion?.brand ?? session.brand));
   if (!loginBrand) setBrand(state.loginBrand);
-  if (adding && !busy && signedIn(state)) closeLogin();
-  if (level !== 'admin') adding = null;
+  if (!active || level !== 'admin') adding = null;
+  const added = adding && !busy && signedIn(state);
+  if (added) closeLogin();
+  placeLogin();
   ownerNotice(state.access.owner);
   // 访客不能登录蔚来账号，没有车时说明原因
   const nothing = !active && level !== 'admin';
-  const signin = !nothing && (!active || adding);
+  const signin = !nothing && !active;
   dressLogin(signin ? loginBrand : '');
   byId('startup').hidden = !nothing;
   if (nothing) {
@@ -281,28 +331,27 @@ function render(state) {
     byId('send-code').disabled = countdown > 0;
     byId('native-submit').textContent = loginMode === 'sms' ? t`登录` : t`密码登录‖按钮`;
   }
-  byId('cancel-login').hidden = !adding;
-  // 已经有账号时，在「设置 → 同步与设置 → 自动备份」里恢复
-  byId('restore').hidden = Boolean(adding || session);
+  const again = adding && adding !== 'new';
+  // 弹窗里只写这一次登录的结果，不带出以前的提示
+  const failed = adding && !submitted ? '' : notice;
+  byId('feedback').classList.toggle('error', Boolean(failed) || localError);
+  byId('feedback').textContent = failed || localNotice || (adding && !submitted ? '' : steps[phase]) || '';
+  byId('title').textContent = again ? t`重新登录「${adding.title}」` : adding ? t`添加账号` : t`连接${brandNames[loginBrand]}账号`;
+  byId('hint').hidden = !adding;
+  byId('hint').textContent = again ? t`用这个账号原来的手机号。换成别的手机号不会保存，也不会多出一个账号。` : t`每个品牌要分别登录，手机号可以相同。`;
+  document.querySelector('.brand-tabs').hidden = again;
   if (signin) {
     wantCar('');
     if (workspaceKey) showSection('');
     document.title = t`登录 · NIO Mate`;
-    byId('feedback').classList.toggle('error', Boolean(notice) || localError);
-    byId('feedback').textContent = notice || localNotice || steps[phase] || '';
-    const again = adding && adding !== 'new';
-    byId('title').textContent = again ? t`重新登录「${adding.title}」` : adding ? t`添加账号` : t`连接${brandNames[loginBrand]}账号`;
-    byId('hint').hidden = !adding;
-    byId('hint').textContent = again ? t`用这个账号原来的手机号。换成别的手机号不会保存，也不会多出一个账号。` : t`每个品牌要分别登录，手机号可以相同。`;
-    document.querySelector('.brand-tabs').hidden = again;
     if (!appVersion) void updateNotice();
-    if (lookedFor !== adding) {
-      lookedFor = adding;
+    if (!lookedFor) {
+      lookedFor = true;
       void lookForEarlier();
     }
     return;
   }
-  lookedFor = undefined;
+  lookedFor = false;
   const shown = session.vehicles.find(car => car.selected);
   if (!busy && shown?.key === wantedCar) wantCar('');
   renderGarage(session, busy, time, wantedCar, companion);
@@ -312,17 +361,19 @@ function render(state) {
   stockAlerts(session);
   const key = companion?.key ?? session.workspaceKey;
   if (moved || workspaceKey !== key) showSection(key);
-  if (!busy && lastUpdate !== session.verification?.at) {
+  if (!busy && (added || lastUpdate !== session.verification?.at)) {
     lastUpdate = session.verification?.at;
     void updateNotice();
-    if (!companion) byId('workspace').firstElementChild?.contentWindow.postMessage('sample', location.origin);
+    if (!companion) for (const frame of [byId('workspace').firstElementChild, byId('all-status-frame').firstElementChild]) frame?.contentWindow.postMessage('sample', location.origin);
   }
-  const ended = !companion && !notice && !busy && session.result === 'reauth';
-  const info = notice || (companion ? '' : (phase === 'renewing' ? steps.renewing : '')
+  // 弹窗开着时，登录的结果只写在弹窗里
+  const said = adding ? '' : notice;
+  const ended = !companion && !said && !busy && session.result === 'reauth';
+  const info = said || (companion ? '' : (phase === 'renewing' ? steps.renewing : '')
     || (session.unbound ? t`这个账号已解除绑定，已停止更新，以前的记录照常查看。` : session.result === 'reauth' ? t`登录已失效，已停止更新，以前的记录照常查看。${(level === 'admin' ? '' : t`请联系管理员重新登录。`)}` : '')
     || (shown?.paused ? t`这辆车已暂停记录，显示的是上次采样。可以在「设置 → 同步与设置 → 车辆 API」里恢复。` : '')
     || (session.verification?.stale ? t`最近同步失败，当前显示上次采样` : ''));
-  showMessage(info, Boolean(notice), ended && level === 'admin' ? state.accounts.find(account => account.key === session.account) : null);
+  showMessage(info, Boolean(said), ended && level === 'admin' ? state.accounts.find(account => account.key === session.account) : null);
 }
 
 async function sync(action, key) {
@@ -371,7 +422,7 @@ async function sync(action, key) {
     wantCar('');
     markCars();
     const target = ['startup', 'dashboard'].find(name => !byId(name).hidden);
-    const msg = byId(({ startup: 'startup', dashboard: 'message' })[target] || 'feedback');
+    const msg = byId(!adding && { startup: 'startup', dashboard: 'message' }[target] || 'feedback');
     msg.hidden = false;
     msg.textContent = t`服务连接失败，正在重试…`;
     msg.classList.add('error');
@@ -387,6 +438,7 @@ const pulled = pullToRefresh(byId('dashboard'), byId('pull'), () => {
   return !button.disabled && button.getClientRects().length > 0 && !document.querySelector('dialog[open]');
 }, () => void sync('verify'));
 byId('range-switch').onclick = switchRange;
+byId('all-status-toggle').onclick = () => showStatus(!statusOpen);
 /* 看一位老伙伴的记录；不是老伙伴就什么都不做 */
 function lookBack(key) {
   const former = lastState.session.companions?.find(car => car.key === key);
@@ -638,13 +690,12 @@ function closeLogin() {
   adding = null;
   localNotice = '';
 }
-byId('cancel-login').onclick = () => { closeLogin(); render(lastState); };
 
 /* 退出或移除过的账号还有记录时，登录页给出入口；不是主人时服务器不回答 */
 async function lookForEarlier() {
   const response = await fetch('/api/earlier-accounts').catch(() => null);
   // 没有读到的，下次更新状态时再问
-  if (!response || response.status >= 500) lookedFor = undefined;
+  if (!response || response.status >= 500) lookedFor = false;
   const { accounts = [] } = response?.ok ? await response.json() : {};
   for (const link of document.querySelectorAll('.earlier-link')) link.hidden = !accounts.length;
 }

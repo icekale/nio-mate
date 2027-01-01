@@ -13,14 +13,14 @@ use crate::words::say;
 type Page = (&'static str, &'static str, Option<u8>);
 
 /// Same groups and labels as `apps/web/nav.js`; 设置 lives in the app menu. The number is the ⌘
-/// shortcut, which stays with its page.
+/// shortcut, which stays with its page. `details` opens a part of the first page, not a page.
 const GROUPS: &[(&str, &[Page])] = &[
     (
         "概览",
         &[
             ("home", "车辆概览", Some(1)),
+            ("details", "全部车况", Some(2)),
             ("dispatch", "车辆调度", None),
-            ("details", "车辆详情", Some(2)),
             ("updates", "软件更新", None),
         ],
     ),

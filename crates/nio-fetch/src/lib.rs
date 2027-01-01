@@ -23,8 +23,9 @@ pub use urls::{
     onvo_vehicle_url, sha256_hex, signed_firefly, signed_firefly_get, signed_onvo_get,
     signed_public_get, signed_vehicle_get, station_batteries_url, swap_order_url, vehicle_url,
     vehicle_warnings_url, widget_url, APP_VERSION, FIREFLY_APP_ID, FIREFLY_APP_VERSION,
-    FIREFLY_CHECKIN_URL, FIREFLY_LOGIN_APP_ID, FIREFLY_SIGN_SECRET, FIREFLY_USER_AGENT,
-    LOGIN_APP_ID, ONVO_APP_ID, ONVO_APP_VERSION, ONVO_SIGN_SECRET, ONVO_USER_AGENT,
+    FIREFLY_CHECKIN_URL, FIREFLY_LOGIN_APP_ID, FIREFLY_SEARCH_URL, FIREFLY_SIGN_SECRET,
+    FIREFLY_USER_AGENT, LOGIN_APP_ID, ONVO_APP_ID, ONVO_APP_VERSION, ONVO_SIGN_SECRET,
+    ONVO_USER_AGENT,
 };
 pub const CAR_LIST_URL: &str = "https://app.nio.com/app/api/icar/v2/switch/cars";
 pub use vehicle::{

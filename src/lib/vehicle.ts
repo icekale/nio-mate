@@ -1,7 +1,10 @@
 import { locale, t } from "../../apps/web/i18n.js";
+import { chargeStateLabel, isValidGps, mapsUrl, vehicleStateLabel } from "../../apps/web/car-status.js";
 import type { Brand } from "../../apps/web/nav.js";
 import { mapCoordsFromGcj02 } from "./gcj02";
 import { normalizeRvsVehiclePayload } from "./rvs-normalize";
+
+export { chargeStateLabel, isValidGps, mapsUrl, vehicleStateLabel };
 
 export interface VehicleSnapshot {
   ts: number;
@@ -351,12 +354,6 @@ export function isUsableVehicleResponse(data: unknown): data is VehicleResponse 
   return extractVehicleStatus(data) !== null;
 }
 
-export function isValidGps(lat: number, lng: number): boolean {
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
-  if (Math.abs(lat) < 0.01 && Math.abs(lng) < 0.01) return false;
-  return true;
-}
-
 export function snapshotFromResponse(data: VehicleResponse): VehicleSnapshot {
   const s = extractVehicleStatus(data);
   if (!s) {
@@ -439,18 +436,6 @@ export function batteryPackLabel(fullRangeKm: number, brand: Brand = "nio", mode
   return "";
 }
 
-export function chargeStateLabel(state: number): string {
-  return ({ 0: t`未充电`, 1: t`充电中`, 2: t`充电完成`, 3: t`充电故障` })[state] ?? t`状态 ${state}`;
-}
-
-/** 停车后蔚来有时一直返回 3，没有在充电时按已驻车显示 */
-/** 换电和安装新软件时蔚来都返回 4；`fota` 为 3（准备安装）或 4（正在安装）时是升级 */
-export function vehicleStateLabel(state: number, charge?: number | null, fota?: number | null): string {
-  if (state === 4 && (fota === 3 || fota === 4)) return t`升级中`;
-  if (state === 3 && charge != null && charge !== 1) return t`已驻车`;
-  return ({ 0: t`未知`, 1: t`行驶中`, 2: t`已驻车`, 3: t`充电中`, 4: t`换电中` })[state] ?? t`状态 ${state}`;
-}
-
 export function doorLabel(closed: number): string {
   return closed === 1 ? t`关闭‖门` : t`开启‖门`;
 }
@@ -464,9 +449,4 @@ export function heatLevelLabel(sts: number): string {
   if (sts === 1) return t`低`;
   if (sts === 2) return t`中`;
   return t`高`;
-}
-
-/** lat/lng 为蔚来 API 原始 GCJ-02 坐标 */
-export function mapsUrl(lat: number, lng: number): string {
-  return `https://uri.amap.com/marker?position=${lng},${lat}&coordinate=gaode`;
 }

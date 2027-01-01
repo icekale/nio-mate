@@ -1,14 +1,9 @@
 import { locale, t } from './i18n.js';
-import { chargeEnd, socText } from './modules/core.js';
+import { socText } from './modules/core.js';
 const get = id => document.getElementById(id);
 const models = new Set(['EC6', 'EC7', 'ES6', 'ES8', 'ES9', 'ET5', 'ET5T', 'ET7', 'ET9', 'L60', 'L80', 'L90', 'Firefly']);
-const positions = [t`左前`, t`右前`, t`左后`, t`右后`];
-const driving = [t`状态未知`, t`行驶中`, t`已驻车`, t`充电中`, t`换电中`];
-const charging = [t`未充电`, t`充电中`, t`充电完成`, t`充电故障`];
 const numbers = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
 const amount = (value, unit) => value == null ? '—' : numbers.format(value) + unit;
-const closed = flag => flag == null ? '—' : flag ? t`已关闭` : t`已开启`;
-const lock = flag => flag == null ? '—' : flag ? t`已锁车` : t`未锁车`;
 const picture = model => models.has(model) ? '/cars/' + model + '.webp' : null;
 /** NIO's picture of the car itself, or the model's picture when there is none or it fails to load. */
 function drawCar(car, small, missing) {
@@ -180,23 +175,6 @@ export function rows(id, entries) {
   }
 }
 
-function renderOpenings(r) {
-  const openDoors = r.doorsClosed.filter(value => value === false).length;
-  const openWindows = r.windows.filter(value => value > 0).length;
-  const complete = !r.doorsClosed.includes(null) && !r.windows.includes(null);
-  const summary = get('opening-state');
-  const warnings = [];
-  if (openDoors) warnings.push(t`${openDoors} 扇门开启`);
-  if (openWindows) warnings.push(t`${openWindows} 扇窗开启`);
-  summary.classList.toggle('error', warnings.length > 0);
-  summary.textContent = warnings.join(t`、`) || (complete ? t`全部关闭` : t`状态不全`);
-  rows('opening-details', positions.map((label, i) => {
-    const window = r.windows[i];
-    const status = window == null ? '—' : window === 0 ? t`已关闭` : t`开启 ${amount(window, '%')}`;
-    return [label, t`门${closed(r.doorsClosed[i])} · 窗${status}`];
-  }));
-}
-
 /* 大字显示哪个续航，存在这台设备上；没选过时显示 CLTC */
 const RANGE = 'nio-home-range';
 let estimated;
@@ -210,7 +188,7 @@ export function switchRange() {
   if (reading) renderBattery(reading);
 }
 
-/** 大字显示的续航和放在下面的另一个；车辆只给了一个时就显示那一个，不能切换 */
+/** 大字显示的续航和点一下换成的另一个；车辆只给了一个时就显示那一个，不能切换 */
 export function rangeView(r, wantsEstimate = showsEstimate()) {
   const both = [[t`CLTC 续航`, r.range], [t`实估续航`, r.actualRange]];
   if (wantsEstimate) both.reverse();
@@ -226,13 +204,6 @@ function renderBattery(r) {
   button.title = other ? t`切换到 ${other[0]}` : '';
   get('range').textContent = amount(shown?.[1], '');
   get('range-label').textContent = shown?.[0] ?? '';
-  const battery = [[t`充电状态`, charging[r.charge] ?? '—']];
-  if (other) battery.push([other[0], amount(other[1], ' km')]);
-  battery.push([t`总里程`, amount(r.mileage, ' km')]);
-  if (r.charge === 1) battery.push([t`充电功率`, amount(r.power == null ? null : r.power / 1000, ' kW')]);
-  const full = chargeEnd(r.charge === 1, r.minutesLeft, r.sampledAt);
-  if (full) battery.push([t`预计充满`, full]);
-  rows('battery-info', battery);
 }
 
 function renderReadings(r) {
@@ -240,18 +211,6 @@ function renderReadings(r) {
   get('soc').textContent = socText(r.soc);
   get('battery').value = r.soc;
   renderBattery(r);
-  get('drive-state').textContent = [r.upgrading ? t`升级中` : driving[r.state === 3 && r.charge != null && r.charge !== 1 ? 2 : r.state], r.locked == null ? '' : lock(r.locked)]
-    .filter(Boolean).join(' · ');
-  renderOpenings(r);
-  rows('security', [[t`尾门`, closed(r.trunkClosed)], [t`前舱盖`, closed(r.hoodClosed)]]);
-  rows('cabin', [
-    [t`车内温度`, amount(r.inside, ' °C')], [t`车外温度`, amount(r.outside, ' °C')],
-    [t`空调`, r.climate == null ? '—' : r.climate ? t`已开启‖空调` : t`已关闭‖空调`],
-  ]);
-  get('pressure-group').hidden = r.pressures.every(value => value == null);
-  if (!get('pressure-group').hidden) {
-    rows('pressures', positions.map((label, index) => [label, amount(r.pressures[index], ' bar')]));
-  }
 }
 
 export function renderGarage(session, busy, time, wantedCar, companion) {
@@ -264,7 +223,6 @@ export function renderGarage(session, busy, time, wantedCar, companion) {
   if (lastCar !== car?.key || get('vehicle-art').dataset.looks !== looks) {
     lastCar = car?.key;
     lastSample = undefined;
-    get('openings').open = false;
     const frame = get('vehicle-art');
     frame.replaceChildren();
     frame.dataset.looks = looks;
@@ -279,12 +237,10 @@ export function renderGarage(session, busy, time, wantedCar, companion) {
   const title = car ? spaced(car.name) : t`我的车辆`;
   get('vehicle-name').textContent = title;
   document.title = title + ' · NIO Mate';
-  get('energy').hidden = get('drive-state').hidden = get('instruments').hidden = !data;
+  get('energy').hidden = get('drive-state').hidden = get('facts').hidden = get('all-status').hidden = get('instruments').hidden = !data;
   get('empty').hidden = Boolean(data);
-  // 旧版服务器没有报警；暂停的车读数是旧的，不据此提示
-  const warnings = (!car?.paused && data?.warnings) || [];
-  get('car-warnings').hidden = !warnings.length;
-  get('car-warnings').textContent = warnings.length ? t`车辆报警：${warnings.join(t`、`)}` : '';
+  // 这两项由 recent.js 写，没有车况时它不写，不能留着上一辆的
+  if (!data) get('parked-at').hidden = get('own-photos').hidden = true;
   if (busy) clearTimeout(refreshFeedback);
   get('refresh-label').textContent = busy ? t`正在更新…` : t`刷新车况`;
   get('dashboard').setAttribute('aria-busy', String(busy));

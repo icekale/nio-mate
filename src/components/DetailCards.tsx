@@ -18,7 +18,7 @@ export function DetailCards({ groups, tyres, allowed, navigate }: {
   allowed: (page: PageId) => boolean;
   navigate: (page: PageId) => void;
 }) {
-  return <div className="detail-grid">
+  return <div className="detail-box"><div className="detail-grid">
     {groups.map(({ id, title, rows, page }) => <section key={id} className="detail-card">
       <header>
         <h2>{title}</h2>
@@ -30,5 +30,5 @@ export function DetailCards({ groups, tyres, allowed, navigate }: {
         </div>)}
       </dl>}
     </section>)}
-  </div>;
+  </div></div>;
 }

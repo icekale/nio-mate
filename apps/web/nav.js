@@ -3,7 +3,7 @@ import { english, t } from './i18n.js';
 import { reaches } from './access.js';
 
 export const pageLabels = {
-  home: t`车辆概览`, companion: t`老伙伴`, dispatch: t`车辆调度`, details: t`车辆详情`, updates: t`软件更新`,
+  home: t`车辆概览`, companion: t`老伙伴`, dispatch: t`车辆调度`, updates: t`软件更新`,
   drives: t`行程记录`, trips: t`行程地图`, timeline: t`记录时间线`, places: t`地点与足迹`, geofences: t`地理围栏`, journeys: t`旅途`, camping: t`露营记录`,
   stations: t`加电地图`, orders: t`服务订单`, swaps: t`换电档案`, energy: t`能源`, battery: t`电池与续航`,
   stats: t`统计总览`, trends: t`历史趋势`, achievements: t`成就与海报`,
@@ -12,7 +12,7 @@ export const pageLabels = {
 };
 
 export const navGroups = [
-  { id: 'overview', label: t`概览`, pages: ['home', 'companion', 'dispatch', 'details', 'updates'] },
+  { id: 'overview', label: t`概览`, pages: ['home', 'companion', 'dispatch', 'updates'] },
   { id: 'trips', label: t`行程`, pages: ['drives', 'trips', 'timeline', 'places', 'geofences', 'journeys', 'camping'] },
   { id: 'energy', label: t`补能‖导航`, pages: ['orders', 'stations', 'swaps', 'energy', 'battery'] },
   { id: 'stats', label: t`统计`, pages: ['stats', 'trends', 'achievements'] },
@@ -26,7 +26,7 @@ export const modulePages = ['updates', 'drives', 'geofences', 'energy', 'setting
 export const groupOf = page => navGroups.find(group => group.pages.includes(page));
 
 /* 已经并入别的页面的，旧链接仍能打开 */
-const moved = { states: 'timeline', visitors: 'account' };
+const moved = { states: 'timeline', visitors: 'account', details: 'home' };
 export function pageFromHash(hash) {
   const id = hash.replace(/^#/, '');
   const page = Object.hasOwn(moved, id) ? moved[id] : id;
@@ -47,7 +47,7 @@ const rewardPages = new Set(['checkin', 'stock']);
 /* 选车栏选了「所有车」时，把几辆车合在一起看的页面；其余的仍看上次选的那辆 */
 export const everyCarPages = new Set(['stats', 'orders']);
 /* 看现在的情况或要去问蔚来的页面，老伙伴没有 */
-const presentPages = new Set(['home', 'dispatch', 'details', 'stations', 'checkin', 'tasks', 'sync', 'account']);
+const presentPages = new Set(['home', 'dispatch', 'stations', 'checkin', 'tasks', 'sync', 'account']);
 
 /**
  * seen 是这台设备看到的：rewards 有没有蔚来账号，tasks 有没有能读福利任务的账号，level 权限级别，

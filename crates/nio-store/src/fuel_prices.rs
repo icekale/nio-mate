@@ -17,6 +17,63 @@ const RETRY_MS: i64 = 60 * 60 * 1000;
 /// Enough to tell where a car lives, wherever it went on holiday.
 const DRIVES: i64 = 200;
 
+/// The petrol car of the same class that a model is compared with.
+#[derive(Debug, PartialEq)]
+pub struct PetrolCar {
+    /// Of the electric car.
+    pub model: &'static str,
+    pub name: &'static str,
+    /// For 100 km.
+    pub liters: f64,
+}
+
+/// The same as `PETROL_CARS` in `src/lib/cost.ts`, where the numbers are explained; a test there
+/// compares the two.
+static PETROL_CARS: [PetrolCar; 10] = [
+    petrol("ES9", "宝马 X7 xDrive40i", 10.2),
+    petrol("ES8", "宝马 X7 xDrive40i", 10.2),
+    petrol("ES7", "宝马 X5 xDrive40i", 9.4),
+    petrol("ES6", "宝马 X3 xDrive30i", 8.1),
+    petrol("EC7", "宝马 X6 xDrive40i", 10.2),
+    petrol("EC6", "奔驰 GLC 300 Coupe", 9.0),
+    petrol("ET9", "宝马 760i xDrive", 11.8),
+    petrol("ET7", "宝马 740i xDrive", 8.7),
+    petrol("ET5T", "奥迪 A4 allroad", 9.0),
+    petrol("ET5", "宝马 330i xDrive", 8.1),
+];
+
+const fn petrol(model: &'static str, name: &'static str, liters: f64) -> PetrolCar {
+    PetrolCar {
+        model,
+        name,
+        liters,
+    }
+}
+
+/// `ES9` or `ET5T` in what a car is called, as `modelCode` in `src/lib/car-model.ts` finds it.
+fn model_code(label: &str) -> Option<String> {
+    let label: String = label.to_uppercase().split_whitespace().collect();
+    let label: Vec<char> = label.replacen("TOURING", "T", 1).chars().collect();
+    let code = label.windows(3).position(|part| match part {
+        ['E', 'S' | 'C' | 'T', digit] => digit.is_ascii_digit(),
+        ['L', '6' | '8' | '9', '0'] => true,
+        _ => false,
+    });
+    let code = code.map(|at| {
+        let touring = label[at] == 'E' && label.get(at + 3) == Some(&'T');
+        label[at..at + 3 + usize::from(touring)].iter().collect()
+    });
+    let text: String = label.into_iter().collect();
+    let firefly = text.contains("FIREFLY") || text.contains("萤火虫");
+    code.or(firefly.then(|| "Firefly".to_string()))
+}
+
+/// What this car is compared with by default; `None` for a model without one.
+pub fn petrol_car(model: Option<&str>, name: &str) -> Option<&'static PetrolCar> {
+    let code = model.and_then(model_code).or_else(|| model_code(name))?;
+    PETROL_CARS.iter().find(|car| car.model == code)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProvincePrice {
     pub province: String,

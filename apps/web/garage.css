@@ -52,7 +52,10 @@ html:has(#car-sheet[open]) { overflow: hidden; }
 .hero-copy h1 { margin-bottom: var(--gap-xs); font-size: var(--title-size); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .hero-copy p, .toolbar p { color: var(--ink-muted); }
 #drive-state { font-size: var(--body-size); }
-#car-warnings { color: var(--error); font-size: var(--body-size); }
+#drive-state { min-height: 1.8em; }
+/* 停在哪里，点开地图 */
+#parked-at { display: inline-flex; align-items: center; min-height: 30px; color: var(--brand-ink); font-size: var(--body-size); text-decoration: none; }
+#parked-at:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 #energy { max-width: 310px; margin-top: var(--gap-2xl); }
 .gauges { display: flex; justify-content: space-between; align-items: baseline; gap: var(--gap-l); font-size: var(--metric-size); font-weight: 500; letter-spacing: -.035em; line-height: 1.15; }
 .gauges small { font-size: 1.125rem; letter-spacing: 0; margin-left: var(--gap-xs); }
@@ -68,9 +71,9 @@ html:has(#car-sheet[open]) { overflow: hidden; }
 #battery::-moz-progress-bar { background: var(--brand); border-radius: 4px; }
 #vehicle-art { min-width: 0; align-self: center; }
 #model { display: block; width: 104%; margin-left: -1%; aspect-ratio: 2.58; object-fit: contain; }
-.stage:has(#vehicle-art[hidden]) { grid-template-columns: 1fr; }
-.stage:has(#vehicle-art[hidden]) .hero-copy { padding-left: 0; text-align: center; }
-.stage:has(#vehicle-art[hidden]) #energy { margin-inline: auto; }
+.stage:has(#own-photos[hidden] + #vehicle-art[hidden]) { grid-template-columns: 1fr; }
+.stage:has(#own-photos[hidden] + #vehicle-art[hidden]) .hero-copy { padding-left: 0; text-align: center; }
+.stage:has(#own-photos[hidden] + #vehicle-art[hidden]) #energy { margin-inline: auto; }
 #empty { margin-top: var(--gap-l); }
 .toolbar { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--gap-s) var(--gap-l); gap: var(--gap-s); }
 .toolbar p { font-size: var(--label-size); }
@@ -80,6 +83,14 @@ html:has(#car-sheet[open]) { overflow: hidden; }
 @keyframes rotate { to { transform: rotate(1turn); } }
 #message { margin-top: var(--gap-l); font-size: var(--caption-size); }
 #dashboard #message button { color: var(--brand-ink); }
+/* 六项车况，需要留意的是黄色 */
+#dashboard #facts { display: grid; grid-template-columns: .8fr 1.3fr 1.35fr 1.05fr .75fr 1fr; margin: var(--gap-xl) auto 0; overflow: hidden; border: 1px solid var(--divider); border-radius: var(--radius-card); background: var(--surface); }
+#dashboard #facts div { display: block; min-width: 0; min-height: 0; padding: 14px 18px 15px; border: 0; }
+#dashboard #facts div + div { border-left: 1px solid var(--divider); }
+#facts dt { font-size: var(--label-size); }
+#dashboard #facts dd { margin-top: 2px; text-align: left; font-weight: 600; overflow-wrap: anywhere; }
+#facts .warn { background: var(--warn-soft); }
+#facts .warn dd { color: var(--warn-ink); }
 .instruments { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: var(--gap-xl) var(--gap-s) var(--gap-2xl); gap: var(--gap-2xl) 6%; }
 #dashboard h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; font-size: 1.125rem; }
 #dashboard h2 svg { color: var(--brand-ink); }
@@ -87,17 +98,22 @@ html:has(#car-sheet[open]) { overflow: hidden; }
 #dashboard dl div { min-height: 46px; padding-block: 11px; }
 #dashboard dt { flex-shrink: 0; }
 #dashboard dd { font-weight: 500; font-size: .9375rem; }
-#openings { margin-top: var(--gap-s); border-bottom: 1px solid var(--divider); }
-#openings summary { display: flex; align-items: center; min-height: 46px; cursor: pointer; gap: var(--gap-s); font-size: var(--caption-size); color: var(--secondary); }
-#openings summary::-webkit-details-marker { display: none; }
-#openings summary strong { margin-left: auto; text-align: right; font-size: .9375rem; font-weight: 500; color: var(--text); }
-#openings summary strong.error { color: var(--error); }
-#openings summary::after { content: ''; flex: none; width: 7px; height: 7px; margin: 0 3px 3px 0; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
-#openings[open] summary::after { transform: rotate(225deg); margin-top: 6px; }
-#openings summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-#dashboard #security, #dashboard #opening-details { margin-top: 0; }
-#dashboard #opening-details div { border: none; padding: var(--gap-s); background: var(--subtle); min-height: 40px; }
-#opening-details dd { font-size: var(--label-size); }
+/* 起终点可能很长，先让它换行 */
+#dashboard #latest dt { flex-shrink: 20; min-width: 4.3em; overflow-wrap: anywhere; }
+#latest div:nth-child(2):not(:last-child) dd { white-space: nowrap; }
+/* 全部车况 */
+#dashboard #all-status-toggle { display: flex; justify-content: space-between; min-height: 76px; padding: 14px var(--gap-s); border-top: 1px solid var(--divider); text-align: left; }
+#all-status strong { display: block; font-size: 1.125rem; font-weight: 600; line-height: 1.5; }
+#all-status small { display: block; color: var(--secondary); font-size: var(--label-size); font-weight: 400; line-height: 1.5; }
+#all-status:has([aria-expanded=true]) { background: var(--horizon); border-block: 1px solid var(--divider); }
+#dashboard #all-status-toggle[aria-expanded=true] { border-top-color: transparent; }
+body:has(#dashboard:not([hidden]) #all-status-toggle[aria-expanded=true]) > .site-footer > div { border-top-color: transparent; }
+#all-status-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+#all-status iframe { display: block; width: 100%; height: 320px; border: 0; }
+/* 车主自己的照片代替蔚来的图片 */
+#own-photos { min-width: 0; }
+#own-photos:not([hidden]) + #vehicle-art { display: none; }
+#own-photos .own-photo img { max-height: 325px; }
 #dashboard h2 a { display: flex; flex: 1; align-items: center; gap: 8px; margin-block: -9px; padding-block: 9px; color: inherit; text-decoration: none; }
 #dashboard h2 a::after { content: ''; flex: none; width: 7px; height: 7px; margin: 0 5px 0 auto; border: solid var(--secondary); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
 #dashboard h2 a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
@@ -120,6 +136,9 @@ html:has(#car-sheet[open]) { overflow: hidden; }
 }
 @media (max-width: 900px) {
   .wordmark span { display: none; }
+  #dashboard #facts { grid-template-columns: repeat(3, 1fr); }
+  #dashboard #facts div:nth-child(4) { border-left: 0; }
+  #dashboard #facts div:nth-child(n + 4) { border-top: 1px solid var(--divider); }
   .stage { padding-top: var(--gap-2xl); }
 }
 @media (max-width: 760px) {
@@ -140,7 +159,7 @@ html:has(#car-sheet[open]) { overflow: hidden; }
   #vehicle-art { width: min(108%, 480px); margin: var(--gap-l) 0; }
   #model { width: 100%; margin: 0; }
   #energy, #empty { order: 1; width: 100%; margin-top: 0; }
-  .stage:has(#vehicle-art[hidden]) { justify-content: center; gap: var(--gap-m); }
+  .stage:has(#own-photos[hidden] + #vehicle-art[hidden]) { justify-content: center; gap: var(--gap-m); }
   .gauges small { font-size: 1rem; }
   #battery { margin-top: var(--gap-m); }
   .toolbar { padding: 0 0 var(--gap-s); }
@@ -149,7 +168,16 @@ html:has(#car-sheet[open]) { overflow: hidden; }
   #dashboard h2 { font-size: 1.125rem; }
   /* 手机上先看该充哪辆 */
   #cars { order: -1; }
-  #dashboard dl, #openings { margin-top: var(--gap-s); }
+  #dashboard dl { margin-top: var(--gap-s); }
+  #parked-at { min-height: 32px; font-size: var(--caption-size); }
+  #dashboard #facts { grid-template-columns: 1.16fr 1fr; margin-top: var(--gap-l); }
+  #dashboard #facts div { padding: 11px 14px 12px; }
+  #dashboard #facts div:nth-child(odd) { border-left: 0; }
+  #dashboard #facts div:nth-child(4) { border-left: 1px solid var(--divider); }
+  #dashboard #facts div:nth-child(n + 3) { border-top: 1px solid var(--divider); }
+  #dashboard #all-status-toggle { padding-inline: 0; }
+  #own-photos { width: 100%; margin: var(--gap-l) 0; }
+  #own-photos .own-photo img { max-height: 200px; }
 }
 @media (max-width: 360px) {
   #dashboard { --metric-size: 2rem; }
@@ -163,7 +191,7 @@ html:has(#car-sheet[open]) { overflow: hidden; }
   @keyframes sheet-up { from { transform: translateY(100%); } }
   @keyframes veil-in { from { opacity: 0; } }
   #pull:not(.pulling) { transition: transform 200ms var(--press-ease), visibility 200ms; }
-  :is(.stage, .instruments, #workspace) { transition: opacity 150ms ease-out; }
+  :is(.stage, #facts, .instruments, #all-status, #workspace) { transition: opacity 150ms ease-out; }
 }
 
 .sections { display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
@@ -181,7 +209,7 @@ html:has(#car-sheet[open]) { overflow: hidden; }
 /* 登录时不显示；各个功能页的页脚在页面自己的最下面 */
 :is(#dashboard[hidden], #dashboard.in-section) ~ .site-footer { display: none; }
 .in-section .showroom { background: var(--horizon); border-bottom: 1px solid var(--divider); }
-.in-section :is(.stage,.toolbar,#instruments), .in-section.full :is(.showroom, #stock-alert) { display: none; }
+#dashboard.in-section :is(.stage,.toolbar,#facts,#instruments,#all-status), .in-section.full :is(.showroom, #stock-alert) { display: none; }
 #dashboard #stock-alert { background: var(--soft-accent); color: var(--brand-ink); margin: 12px auto; border-radius: var(--corner); }
 #owner-notice, #update-notice, #app-notice, .data-notice { display: block; margin: 12px auto; padding: 12px 16px; border-radius: var(--corner); background: var(--soft-accent); color: var(--brand-ink); font-size: var(--caption-size); text-decoration: none; }
 .data-notice { background: color-mix(in srgb, var(--error) 9%, var(--surface)); color: var(--error); }
@@ -192,7 +220,7 @@ html:has(#car-sheet[open]) { overflow: hidden; }
 #workspace iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 /* 后台载入中的页面，载入好才替换 */
 #workspace iframe:not(:first-child) { visibility: hidden; }
-.switching :is(.stage, .instruments, #workspace) { opacity: .45; }
+.switching :is(.stage, #facts, .instruments, #all-status, #workspace) { opacity: .45; }
 @media (max-width: 760px) {
   #groups { order: 1; flex: 1 0 100%; justify-content: space-between; gap: 0; }
   /* 点按范围 44px，底色只画 36px，两排不会贴在一起 */
@@ -207,7 +235,8 @@ html:has(#car-sheet[open]) { overflow: hidden; }
   #tabs[data-group=settings] a[aria-current]::after { inset-inline: 4px; }
 }
 @media (hover: hover) and (pointer: fine) {
-  #dashboard button:not(.primary):enabled:hover, #open-account:hover, #openings summary:hover, #dashboard h2 a:hover { color: var(--focus); }
+  #dashboard button:not(.primary):enabled:hover, #open-account:hover, #dashboard h2 a:hover { color: var(--focus); }
+  #parked-at:hover { text-decoration: underline; text-underline-offset: 3px; }
   #range-switch:enabled:hover .caption { color: var(--text); }
   .sections a:not([aria-current]):hover, #dashboard #vehicles button[aria-pressed=false]:enabled:hover { color: var(--text); background: rgb(5 11 39 / 5%); }
 }

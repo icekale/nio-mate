@@ -11,11 +11,13 @@ use nio_core::{
 };
 use serde_json::Value;
 
+use crate::assisted_driving::AssistedUse;
 use crate::energy::{epoch_ms, js_string, order_vehicle, parse_order_cost, safe_order_location};
 use crate::fixed_costs::{BillKind, CostKind, CostPer};
+use crate::fuel_prices::{petrol_car, PetrolCar};
 use crate::monthly_report::month_days;
 use crate::orders::order_no_text;
-use crate::statistics::EnergyBill;
+use crate::statistics::{EnergyBill, VehicleStatistics};
 use crate::{DrivePositionSample, EnergyListQuery, Result, Store};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -162,7 +164,7 @@ static ENERGY_COLUMNS: [Column; 17] = [
     ("备注", "自己写的"),
     ("来源", "这条记录从哪来"),
 ];
-static DAY_COLUMNS: [Column; 11] = [
+static DAY_COLUMNS: [Column; 12] = [
     ("日期", ""),
     ("行程次数", ""),
     ("里程（km）", ""),
@@ -170,15 +172,16 @@ static DAY_COLUMNS: [Column; 11] = [
     ("行驶耗电（kWh）", "有些以前的行程没有耗电"),
     ("全部耗电（kWh）", "含停车时用掉的"),
     ("换电次数", ""),
+    ("充电次数", "有记录的；空的表示那时的充电没有记录"),
     (
-        "充电次数",
-        "含按行程推算的，中间没开车的几次算一次；空的表示那时的充电没有记录",
+        "推算的充电次数",
+        "没有记录、按前后两段行程的电量推算的，中间没开车的几次算一次，不是准确的次数",
     ),
     ("充电度数（kWh）", ""),
     ("补能花费（元）", "不知道价钱的没有算进去"),
     ("停车费（元）", ""),
 ];
-static MONTH_COLUMNS: [Column; 15] = [
+static MONTH_COLUMNS: [Column; 16] = [
     ("月份", ""),
     ("行程次数", ""),
     ("里程（km）", ""),
@@ -187,9 +190,10 @@ static MONTH_COLUMNS: [Column; 15] = [
     ("全部耗电（kWh）", "含停车时用掉的"),
     ("换电次数", ""),
     ("换电花费（元）", "不知道价钱的没有算进去"),
+    ("充电次数", "有记录的；空的表示那时的充电没有记录"),
     (
-        "充电次数",
-        "含按行程推算的，中间没开车的几次算一次；空的表示那时的充电没有记录",
+        "推算的充电次数",
+        "没有记录、按前后两段行程的电量推算的，中间没开车的几次算一次，不是准确的次数",
     ),
     ("充电度数（kWh）", ""),
     ("充电花费（元）", "不知道价钱的没有算进去"),
@@ -307,7 +311,8 @@ static SAMPLE_COLUMNS: [Column; 13] = [
     ("软件版本", ""),
 ];
 
-static SUM_COLUMNS: [Column; 16] = [
+static SUM_COLUMNS: [Column; 27] = [
+    ("车", ""),
     ("时间段", "合成一行时是有记录的第一天和最后一天"),
     ("行程次数", "最早的几个月只有每天的里程，没有次数"),
     ("里程（km）", ""),
@@ -315,19 +320,46 @@ static SUM_COLUMNS: [Column; 16] = [
     ("行驶电耗（kWh/100 km）", "只按有耗电记录的行程算"),
     ("综合电耗（kWh/100 km）", "含停车时用掉的"),
     ("换电次数", ""),
+    ("换电度数（kWh）", "不知道度数的没有算进去"),
+    ("充电次数", "有记录的；空的表示那时的充电没有记录"),
     (
-        "充电次数",
-        "含按行程推算的，中间没开车的几次算一次；空的表示那时的充电没有记录",
+        "推算的充电次数",
+        "没有记录、按前后两段行程的电量推算的，中间没开车的几次算一次，不是准确的次数",
     ),
-    ("充电度数（kWh）", ""),
-    ("换电花费（元）", "不知道价钱的没有算进去"),
+    ("充电度数（kWh）", "含推算的"),
+    ("换电花费（元）", "实付，不知道价钱的没有算进去"),
     ("充电花费（元）", "不知道价钱的没有算进去"),
     ("停车费（元）", "按围栏的停车规则估算；按月付的只算整月"),
     ("维保花费（元）", "不知道价钱的没有算进去"),
     ("固定支出（元）", "电池租金、保险等，摊到每一天"),
     ("花费合计（元）", "前面五项相加"),
-    ("不知道价钱的次数", "换电、充电和维保里没有价钱的"),
+    (
+        "不知道价钱的次数",
+        "换电、充电和维保里没有价钱的，含推算的充电",
+    ),
+    ("换电省下（元）", "权益、优惠券和补贴抵掉的，没有算在花费里"),
+    (
+        "同样里程的油费（元）",
+        "开对比的油车要花的，按当天的 95 号油价，只算知道补能花费的那段行程",
+    ),
+    (
+        "省下的油费（元）",
+        "油费减去同一段行程的补能花费，没有减电池租金",
+    ),
+    ("每百公里急加速（次）", "蔚来统计的，不到 100 km 的不算"),
+    ("每百公里急减速（次）", ""),
+    ("每百公里急转弯（次）", ""),
+    (
+        "辅助驾驶里程（km）",
+        "会转向的辅助驾驶都算，含 NOP+，蔚来统计的",
+    ),
+    ("NOP+ 里程（km）", "只有整月才有"),
 ];
+
+/// Where several cars are added up.
+pub const EVERY_CAR: &str = "所有车";
+/// On a shorter way a single hard stop says too much.
+const MIN_HABIT_KM: f64 = 100.0;
 
 impl From<Option<f64>> for Cell {
     fn from(value: Option<f64>) -> Self {
@@ -367,14 +399,15 @@ fn known(sum: f64, known: bool) -> Cell {
     Some(sum).filter(|sum| known || *sum != 0.0).into()
 }
 
-/// Trips, distance, minutes and energy: days and months have the same fields.
+/// Trips, distance, minutes and energy: days and months have the same fields. `$watched`: a drive of
+/// that time would be known.
 macro_rules! driven {
-    ($row:expr) => {{
+    ($row:expr, $watched:expr) => {{
         let row = &$row;
-        let still = row.drive_distance_km == 0.0;
+        let still = $watched && row.drive_distance_km == 0.0;
         [
             known(row.drive_count as f64, still),
-            row.drive_distance_km.into(),
+            known(row.drive_distance_km, still),
             known(row.drive_minutes as f64, still || row.drive_count > 0),
             known(row.drive_energy_kwh, still || row.drive_measured_km > 0.0),
             known(row.used_kwh, false),
@@ -382,9 +415,25 @@ macro_rules! driven {
     }};
 }
 
-/// Whether every charge of this day or month is known, recorded or worked out from trips.
-fn charted(since: Option<&str>, key: &str) -> bool {
+/// The first day from which drives are known: this app reads the car, or NIO has its distance. `None`
+/// for a car that left before either.
+fn watched_since(stats: &VehicleStatistics) -> Option<String> {
+    let driven = stats.days.iter().find(|day| day.drive_distance_km > 0.0);
+    let days = [
+        stats.recorded_since.as_ref(),
+        driven.map(|driven| &driven.day),
+    ];
+    days.into_iter().flatten().min().cloned()
+}
+
+/// Whether this day, month or year is one from `since` on.
+fn reached(since: Option<&str>, key: &str) -> bool {
     since.is_some_and(|since| key >= &since[..key.len()])
+}
+
+/// The recorded charges and the ones worked out from trips. `charted`: every charge is known.
+fn charge_counts(all: i64, estimated: i64, charted: bool) -> [Cell; 2] {
+    [all - estimated, estimated].map(|times| known(times as f64, charted))
 }
 
 /// The days or months, by the first `digits` of the date, with a refill whose price is known.
@@ -395,7 +444,7 @@ fn priced<'a>(bills: &'a [EnergyBill], kind: &str, digits: usize) -> BTreeSet<&'
 }
 
 /// What swaps, charges or visits cost together.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Paid {
     sum: f64,
     priced: i64,
@@ -412,10 +461,13 @@ impl Paid {
     }
 }
 
-/// One row of [`SUMS`].
-#[derive(Default)]
+/// One row of [`SUMS`], of one car or of all.
+#[derive(Clone, Default)]
 struct Sum {
     days: Option<(String, String)>,
+    /// Drives, or charges, of this time would be known, at least those at its end.
+    watched: bool,
+    charted: bool,
     trips: i64,
     km: f64,
     minutes: i64,
@@ -423,18 +475,80 @@ struct Sum {
     driven: (f64, f64),
     used: (f64, f64),
     swaps: i64,
+    swapped: f64,
+    saved: f64,
     charges: i64,
+    estimated: i64,
     charged: f64,
     swap_cost: Paid,
     charge_cost: Paid,
     service: Paid,
     parking: f64,
     fixed: f64,
+    /// What petrol would have cost, and the charges and swaps over the same way.
+    petrol: Option<(f64, f64)>,
+    /// Hard starts, stops and turns, and the distance they are about.
+    habits: ([i64; 3], f64),
+    assisted: Option<f64>,
+    nop: Option<f64>,
+}
+
+/// The sum of what is known; `None` when neither is.
+fn both(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a + b),
+        _ => a.or(b),
+    }
 }
 
 impl Sum {
-    /// `charted`: the charges of this time are known, at least those at its end.
-    fn row(self, name: String, charted: bool) -> [Cell; 16] {
+    /// Together with the same time of another car.
+    fn join(&mut self, other: &Sum) {
+        self.charted &= other.charted;
+        self.watched |= other.watched;
+        self.days = match (self.days.take(), other.days.clone()) {
+            (Some(a), Some(b)) => Some((a.0.min(b.0), a.1.max(b.1))),
+            (a, b) => a.or(b),
+        };
+        self.trips += other.trips;
+        self.km += other.km;
+        self.minutes += other.minutes;
+        for (sum, more) in [
+            (&mut self.driven, other.driven),
+            (&mut self.used, other.used),
+        ] {
+            *sum = (sum.0 + more.0, sum.1 + more.1);
+        }
+        self.swaps += other.swaps;
+        self.swapped += other.swapped;
+        self.saved += other.saved;
+        self.charges += other.charges;
+        self.estimated += other.estimated;
+        self.charged += other.charged;
+        for (sum, more) in [
+            (&mut self.swap_cost, &other.swap_cost),
+            (&mut self.charge_cost, &other.charge_cost),
+            (&mut self.service, &other.service),
+        ] {
+            sum.sum += more.sum;
+            sum.priced += more.priced;
+            sum.unpriced += more.unpriced;
+        }
+        self.parking += other.parking;
+        self.fixed += other.fixed;
+        self.petrol = match (self.petrol, other.petrol) {
+            (Some(a), Some(b)) => Some((a.0 + b.0, a.1 + b.1)),
+            (a, b) => a.or(b),
+        };
+        for (sum, more) in self.habits.0.iter_mut().zip(other.habits.0) {
+            *sum += more;
+        }
+        self.habits.1 += other.habits.1;
+        self.assisted = both(self.assisted, other.assisted);
+        self.nop = both(self.nop, other.nop);
+    }
+
+    fn row(&self, car: Cell, name: String) -> [Cell; 27] {
         let per_100 = |(kwh, km): (f64, f64)| -> Cell {
             let known = kwh > 0.0 && km >= 1.0;
             known.then(|| round2(kwh / km * 100.0)).into()
@@ -447,16 +561,26 @@ impl Sum {
             let none = none && paid.unpriced == 0;
             known(round2(paid.sum), none || paid.priced > 0)
         };
-        let still = self.km == 0.0;
+        let still = self.watched && self.km == 0.0;
+        let charted = self.charted;
+        let [charges, estimated] = charge_counts(self.charges, self.estimated, charted);
+        let (often, way) = self.habits;
+        let habit = |times: i64| -> Cell {
+            let known = way >= MIN_HABIT_KM;
+            known.then(|| round2(times as f64 / way * 100.0)).into()
+        };
         [
+            car,
             name.into(),
             known(self.trips as f64, still),
-            round2(self.km).into(),
+            known(round2(self.km), still),
             known(self.minutes as f64, still || self.trips > 0),
             per_100(self.driven),
             per_100(self.used),
             self.swaps.into(),
-            known(self.charges as f64, charted),
+            known(round2(self.swapped), self.swaps == 0),
+            charges,
+            estimated,
             known(round2(self.charged), charted && self.charges == 0),
             cost(&self.swap_cost, true),
             cost(&self.charge_cost, charted),
@@ -465,8 +589,131 @@ impl Sum {
             round2(self.fixed).into(),
             known(round2(total), priced > 0),
             unpriced.into(),
+            round2(self.saved).into(),
+            self.petrol.map(|(petrol, _)| round2(petrol)).into(),
+            self.petrol
+                .map(|(petrol, paid)| round2(petrol - paid))
+                .into(),
+            habit(often[0]),
+            habit(often[1]),
+            habit(often[2]),
+            self.assisted.map(round2).into(),
+            self.nop.map(round2).into(),
         ]
     }
+}
+
+/// The days to add up, both included, and how: a row for each year (`digits` 4) or month (7), or a
+/// single one (0).
+pub struct Period<'a> {
+    pub from: Option<&'a str>,
+    pub to: Option<&'a str>,
+    pub digits: usize,
+    pub now: i64,
+}
+
+/// A car to add up. `until` is the last record of one that has left the account.
+pub struct Summed<'a> {
+    pub profile: &'a str,
+    pub vehicle: &'a str,
+    pub name: &'a str,
+    pub model: Option<&'a str>,
+    pub until: Option<i64>,
+    /// Whether it counts among all cars.
+    pub counted: bool,
+}
+
+/// What there is to say about the sums of one car.
+pub struct Remark {
+    /// The day from which every charge is known, when there are records from before it.
+    pub charges_since: Option<String>,
+    /// The petrol car it is compared with, and how many litres that takes for 100 km. `None` in
+    /// front when the owner entered the litres.
+    pub petrol: Option<(Option<&'static str>, f64)>,
+}
+
+/// First and last day of a year or month, `YYYY` or `YYYY-MM`.
+fn days_in(key: &str) -> Option<(String, String)> {
+    match key.len() {
+        4 => Some((format!("{key}-01-01"), format!("{key}-12-31"))),
+        _ => month_days(key),
+    }
+}
+
+/// What the same way would have cost with petrol, and what was paid for charges and swaps meanwhile,
+/// by the same rules as `fuelSavings` in `src/lib/cost.ts`: a drive counts once every charge is
+/// known, and of the oldest days, of which NIO only has the distance, either all or none.
+fn petrol_and_paid(
+    stats: &VehicleStatistics,
+    liters: f64,
+    first: &str,
+    last: &str,
+) -> Option<(f64, f64)> {
+    let since = stats
+        .charges_since
+        .as_deref()
+        .or(stats.recorded_since.as_deref());
+    let since = since.unwrap_or_default();
+    let unread = |day: &str| day < since;
+    let whole = !stats
+        .days
+        .iter()
+        .any(|day| day.drive_count > 0 && unread(&day.day));
+    let within = |day: &str| day >= first && day <= last;
+    let mut driven = stats.days.iter().filter(|day| {
+        within(&day.day)
+            && match day.drive_count {
+                0 => whole && day.drive_unlisted_km > 0.0,
+                _ => !unread(&day.day),
+            }
+    });
+    let begin = driven.clone().next()?.day.as_str();
+    let prices = &stats.fuel_price.prices;
+    let entered = stats.fixed_costs.fuel.as_ref();
+    let entered = entered.and_then(|fuel| fuel.price_per_liter);
+    let price = |day: &str| {
+        let latest = prices.iter().rev().find(|price| price.from.as_str() <= day);
+        entered.or(latest.or(prices.first()).map(|price| price.price))
+    };
+    let petrol: f64 = driven.try_fold(0.0, |sum, day| {
+        Some(sum + day.drive_distance_km / 100.0 * liters * price(&day.day)?)
+    })?;
+    let bills = stats.bills.iter();
+    let bills = bills.filter(|bill| bill.day.as_str() >= begin && within(&bill.day));
+    (petrol > 0.0).then(|| (petrol, bills.filter_map(|bill| bill.cost).sum()))
+}
+
+/// How far the car steered itself, and the part with NOP+, which NIO only tells by the month, as
+/// `assistedSummary` in `src/lib/assisted.ts` has it. `always`: from the first day until today.
+fn assisted_km(
+    stats: &VehicleStatistics,
+    first: &str,
+    last: &str,
+    (today, always): (&str, bool),
+) -> (Option<f64>, Option<f64>) {
+    let Some(found) = &stats.assisted_driving else {
+        return (None, None);
+    };
+    let nop = |used: &AssistedUse| used.highway_km + used.city_km + used.unsplit_km;
+    if always {
+        return (Some(found.total.km), Some(nop(&found.total)));
+    }
+    let months = found.months.iter();
+    let months: Vec<_> = months
+        .filter(|(month, _)| month.as_str() >= &first[..7] && month.as_str() <= &last[..7])
+        .map(|(_, used)| used)
+        .collect();
+    if months.is_empty() {
+        return (None, None);
+    }
+    let ends = last == today || month_days(&last[..7]).is_some_and(|(_, end)| end == last);
+    if first.ends_with("-01") && ends {
+        let km = months.iter().map(|used| used.km).sum();
+        return (Some(km), Some(months.iter().map(|used| nop(used)).sum()));
+    }
+    let days = found.days.iter();
+    let days = days.filter(|(day, _)| day.as_str() >= first && day.as_str() <= last);
+    (Some(days.map(|(_, (km, _))| km).sum()), None)
 }
 
 /// As many cells in each row as there are columns.
@@ -535,9 +782,13 @@ impl Store {
                 let stats = self.vehicle_statistics(profile, vehicle, now)?;
                 let paid = priced(&stats.bills, "", 10);
                 let since = stats.charges_since.as_deref();
+                let watched = watched_since(&stats);
                 let rows = stats.days.into_iter().map(|day| {
-                    let [trips, km, minutes, kwh, used] = driven!(day);
-                    let charted = charted(since, &day.day);
+                    let [trips, km, minutes, kwh, used] =
+                        driven!(day, reached(watched.as_deref(), &day.day));
+                    let charted = reached(since, &day.day);
+                    let [charges, estimated] =
+                        charge_counts(day.charge_count, day.charge_estimated_count, charted);
                     let paid = match day.swap_count + day.charge_count {
                         0 => charted,
                         _ => paid.contains(day.day.as_str()),
@@ -550,7 +801,8 @@ impl Store {
                         kwh,
                         used,
                         day.swap_count.into(),
-                        known(day.charge_count as f64, charted),
+                        charges,
+                        estimated,
                         known(day.charge_energy_kwh, charted && day.charge_count == 0),
                         known(day.energy_cost, paid),
                         day.parking_cost.into(),
@@ -559,7 +811,7 @@ impl Store {
                 table(&DAY_COLUMNS, rows)
             }
             MONTHS => self.month_table(profile, vehicle, now)?,
-            STAYS => self.stay_table(profile, vehicle)?,
+            STAYS => self.stay_table(profile, vehicle, until)?,
             PARKING => {
                 let mut stays = self.parking_summary(profile, vehicle, now)?.records;
                 stays.reverse();
@@ -660,29 +912,61 @@ impl Store {
         }))
     }
 
-    /// [`SUMS`] from one day to another, both included, by the same rules as the statistics page: a
-    /// row for each year (`digits` 4) or month (7), or a single one (0). `until` as above. Also the
-    /// day from which every charge is known, when there are records from before it.
-    pub fn sums(
+    /// [`SUMS`] by the same rules as the statistics page: the rows of each car, and after several
+    /// cars those of all that count. Also what there is to say about each car.
+    pub fn sums(&self, cars: &[Summed], period: &Period) -> Result<(Table, Vec<Remark>)> {
+        let (mut rows, mut remarks) = (Vec::new(), Vec::new());
+        let mut all: BTreeMap<String, Sum> = BTreeMap::new();
+        let today = local_day_key(period.now, SHANGHAI_OFFSET_MS);
+        let to = period.to.filter(|to| *to < today.as_str());
+        let to = to.unwrap_or(&today);
+        let name = |key: &str, sum: &Sum| match key {
+            "" => match &sum.days {
+                Some((first, last)) => format!("{first} – {last}"),
+                None => format!("{} – {to}", period.from.unwrap_or_default()),
+            },
+            key => key.to_owned(),
+        };
+        for car in cars {
+            let (sums, remark) = self.sums_of(car, period, (to, &today))?;
+            remarks.push(remark);
+            for (key, sum) in sums {
+                rows.push(sum.row(car.name.to_string().into(), name(&key, &sum)));
+                if car.counted {
+                    all.entry(key)
+                        .and_modify(|all| all.join(&sum))
+                        .or_insert(sum);
+                }
+            }
+        }
+        if cars.len() > 1 {
+            let all = all.iter();
+            rows.extend(all.map(|(key, sum)| sum.row(Cell::Word(EVERY_CAR), name(key, sum))));
+        }
+        let table = Table {
+            kind: &SUMS,
+            rows: rows.into_iter().map(Vec::from).collect(),
+        };
+        Ok((table, remarks))
+    }
+
+    fn sums_of(
         &self,
-        profile: &str,
-        vehicle: &str,
-        (from, to): (Option<&str>, Option<&str>),
-        digits: usize,
-        now: i64,
-        until: Option<i64>,
-    ) -> Result<(Table, Option<String>)> {
-        let mut stats = self.vehicle_statistics(profile, vehicle, until.unwrap_or(now))?;
-        if let Some(until) = until {
+        car: &Summed,
+        period: &Period,
+        (to, today): (&str, &str),
+    ) -> Result<(BTreeMap<String, Sum>, Remark)> {
+        let (profile, vehicle, digits) = (car.profile, car.vehicle, period.digits);
+        let now = car.until.unwrap_or(period.now);
+        let mut stats = self.vehicle_statistics(profile, vehicle, now)?;
+        if let Some(until) = car.until {
             stats.fixed_costs.end_at(until);
         }
-        let today = local_day_key(now, SHANGHAI_OFFSET_MS);
-        let from = from.unwrap_or("2000-01-01");
-        let to = to.filter(|to| *to < today.as_str()).unwrap_or(&today);
+        let from = period.from.unwrap_or("2000-01-01");
         let within = |day: &str| day >= from && day <= to;
-        let mut sums: BTreeMap<&str, Sum> = BTreeMap::new();
+        let mut sums: BTreeMap<String, Sum> = BTreeMap::new();
         for day in stats.days.iter().filter(|day| within(&day.day)) {
-            let sum = sums.entry(&day.day[..digits]).or_default();
+            let sum = sums.entry(day.day[..digits].to_owned()).or_default();
             let first = sum.days.take().map_or(day.day.clone(), |(first, _)| first);
             sum.days = Some((first, day.day.clone()));
             sum.trips += day.drive_count;
@@ -693,18 +977,36 @@ impl Store {
             sum.used.0 += day.used_kwh;
             sum.used.1 += day.used_km;
             sum.swaps += day.swap_count;
+            sum.saved += day.swap_saved;
             sum.charges += day.charge_count;
+            sum.estimated += day.charge_estimated_count;
             sum.charged += day.charge_energy_kwh;
+            let often = [day.accelerations, day.brakings, day.turns];
+            for (sum, more) in sum.habits.0.iter_mut().zip(often) {
+                *sum += more;
+            }
+            sum.habits.1 += day.habit_km;
+        }
+        let swaps = EnergyListQuery {
+            kind: Some(EnergyKind::Swap),
+            ..Default::default()
+        };
+        let swaps = self.list_energy_history(profile, vehicle, &swaps, usize::MAX, 0)?;
+        for swap in swaps.sessions {
+            let day = local_day_key(swap.start_at, SHANGHAI_OFFSET_MS);
+            if let Some(sum) = sums.get_mut(&day[..digits]).filter(|_| within(&day)) {
+                sum.swapped += swap.energy_kwh.unwrap_or(0.0);
+            }
         }
         for bill in stats.bills.iter().filter(|bill| within(&bill.day)) {
-            let sum = sums.entry(&bill.day[..digits]).or_default();
+            let sum = sums.entry(bill.day[..digits].to_owned()).or_default();
             match bill.kind.as_str() {
                 "swap" => sum.swap_cost.add(bill.cost),
                 _ => sum.charge_cost.add(bill.cost),
             }
         }
         for visit in stats.maintenance.iter().filter(|visit| within(&visit.day)) {
-            let sum = sums.entry(&visit.day[..digits]).or_default();
+            let sum = sums.entry(visit.day[..digits].to_owned()).or_default();
             sum.service.add(visit.cost);
         }
         // A parking place by the month belongs to no single day.
@@ -719,14 +1021,14 @@ impl Store {
                 false => days.map(|day| day.parking_cost).sum(),
             };
             if cost > 0.0 {
-                sums.entry(&month.month[..digits]).or_default().parking += cost;
+                let sum = sums.entry(month.month[..digits].to_owned()).or_default();
+                sum.parking += cost;
             }
         }
         // Also the months without any trip.
         let costs = &stats.fixed_costs.costs;
         let begin = costs.iter().map(|cost| cost.from.as_str()).min();
         let mut next = begin.map(|begin| begin.max(from)[..7].to_string());
-        let mut fixed = Vec::new();
         while let Some(month) = next.filter(|month| month.as_str() <= &to[..7]) {
             let Some((first, last)) = month_days(&month) else {
                 break;
@@ -735,28 +1037,37 @@ impl Store {
             let cost: f64 = costs.iter().map(|cost| cost.between(first, last)).sum();
             next = shift_month(&month, 1);
             if cost > 0.0 {
-                fixed.push((month, cost));
+                sums.entry(month[..digits].to_owned()).or_default().fixed += cost;
             }
         }
-        for (month, cost) in &fixed {
-            sums.entry(&month[..digits]).or_default().fixed += cost;
-        }
+        let entered = stats.fixed_costs.fuel.as_ref();
+        let petrol = match entered.and_then(|fuel| fuel.liters_per_100_km) {
+            Some(liters) => Some((None, liters)),
+            None => petrol_car(car.model, car.name)
+                .map(|PetrolCar { name, liters, .. }| (Some(*name), *liters)),
+        };
+        let watched = watched_since(&stats);
         let since = stats.charges_since.as_deref();
+        for (key, sum) in &mut sums {
+            let (first, last) = days_in(key).unwrap_or((from.to_owned(), to.to_owned()));
+            let (first, last) = (first.as_str().max(from), last.as_str().min(to));
+            let end = sum.days.as_ref().map_or(last, |(_, last)| last);
+            sum.watched = reached(watched.as_deref(), end);
+            sum.charted = reached(since, end);
+            sum.petrol =
+                petrol.and_then(|(_, liters)| petrol_and_paid(&stats, liters, first, last));
+            let always = digits == 0 && period.from.is_none() && to == today;
+            (sum.assisted, sum.nop) = assisted_km(&stats, first, last, (today, always));
+        }
         let early = sums.values().filter_map(|sum| sum.days.as_ref());
         let early = early.map(|(first, _)| first).min();
-        let early = early.is_some_and(|first| !charted(since, first));
-        let rows = sums.into_iter().map(|(key, mut sum)| {
-            let days = sum.days.take();
-            let days = days.unwrap_or((from.to_string(), to.to_string()));
-            let whole = format!("{} – {}", days.0, days.1);
-            let name = if key.is_empty() { whole } else { key.into() };
-            sum.row(name, charted(since, &days.1))
-        });
-        let table = Table {
-            kind: &SUMS,
-            rows: rows.map(Vec::from).collect(),
+        let early = early.is_some_and(|first| !reached(since, first));
+        let compared = sums.values().any(|sum| sum.petrol.is_some());
+        let remark = Remark {
+            petrol: petrol.filter(|_| compared),
+            charges_since: stats.charges_since.filter(|_| early),
         };
-        Ok((table, stats.charges_since.filter(|_| early)))
+        Ok((sums, remark))
     }
 
     fn trip_table(&self, profile: &str, vehicle: &str) -> Result<Table> {
@@ -896,15 +1207,19 @@ impl Store {
             priced(&stats.bills, "swap", 7),
             priced(&stats.bills, "charge", 7),
         );
+        let watched = watched_since(&stats);
         let rows = stats.months.into_iter().map(|month| {
             let report = reports
                 .get(&month.month)
                 .filter(|report| !report.days.is_empty());
             let counted = report.and_then(|report| report.counted).unwrap_or_default();
             let km = report.map(|report| report.days.values().map(|day| day.km).sum::<f64>());
-            let [trips, driven, minutes, kwh, used] = driven!(month);
-            let charted = charted(stats.charges_since.as_deref(), &month.month);
+            let [trips, driven, minutes, kwh, used] =
+                driven!(month, reached(watched.as_deref(), &month.month));
+            let charted = reached(stats.charges_since.as_deref(), &month.month);
             let uncharged = charted && month.charge_count == 0;
+            let [charged, estimated] =
+                charge_counts(month.charge_count, month.charge_estimated_count, charted);
             let paid = (
                 month.swap_count == 0 || swaps.contains(month.month.as_str()),
                 uncharged || charges.contains(month.month.as_str()),
@@ -918,7 +1233,8 @@ impl Store {
                 used,
                 month.swap_count.into(),
                 known(month.swap_cost, paid.0),
-                known(month.charge_count as f64, charted),
+                charged,
+                estimated,
                 known(month.charge_energy_kwh, uncharged),
                 known(month.charge_cost, paid.1),
                 month.parking_cost.into(),
@@ -930,8 +1246,13 @@ impl Store {
         Ok(table(&MONTH_COLUMNS, rows))
     }
 
-    fn stay_table(&self, profile: &str, vehicle: &str) -> Result<Table> {
-        let own = self.vehicle_state_details(profile, vehicle)?;
+    fn stay_table(&self, profile: &str, vehicle: &str, until: Option<i64>) -> Result<Table> {
+        let mut own = self.vehicle_state_details(profile, vehicle)?;
+        // The newest state is kept with the last reading as its end, and goes on. Not so for a car
+        // that has left.
+        if let Some(newest) = own.last_mut().filter(|_| until.is_none()) {
+            newest.state.end_at = None;
+        }
         let until = own.first().map_or(i64::MAX, |first| first.state.start_at);
         let mut stays = self.earlier_parked(profile, vehicle, until)?;
         stays.extend(own.into_iter().filter(|stay| stay.state.state == "parked"));

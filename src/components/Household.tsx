@@ -9,8 +9,8 @@ const NOBODY: VisitorDraft = { id: null, name: "", level: "all", cars: [], accou
 const toggled = (keys: string[], key: string) => keys.includes(key) ? keys.filter(item => item !== key) : [...keys, key];
 
 /** 主人自己的账户：名字和密码 */
-function OwnerCard({ owner, busy, error, onSave }: {
-  owner: NonNullable<VisitorList["owner"]>; busy: boolean; error: string; onSave: (name: string, current: string, password: string) => void;
+function OwnerCard({ owner, busy, error, leave, onSave }: {
+  owner: NonNullable<VisitorList["owner"]>; busy: boolean; error: string; leave: ReactNode; onSave: (name: string, current: string, password: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(owner.name);
@@ -18,12 +18,15 @@ function OwnerCard({ owner, busy, error, onSave }: {
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const differs = password !== again;
-  if (!owner.mine) return owner.name ? <section className="stat-chart"><h2>{t`看板的主人`}</h2><p className="visitor-none">{owner.name}</p></section> : null;
-  if (!open) return <section className="stat-chart">
-    <h2>{t`NIO Mate 账户`}</h2>
-    <p className="stat-note">{t`打开看板用的账户，只存在你自己的设备上，和车企账号无关。`}</p>
-    <ul className="visitor-list"><li><span><strong>{owner.name || t`还没有起名字`}</strong></span>
-      <span className="journey-actions"><button type="button" className="btn" disabled={busy} onClick={() => setOpen(true)}>{t`改名字或密码`}</button></span></li></ul>
+  if (!owner.mine && !owner.name) return leave && <div className="journey-actions">{leave}</div>;
+  if (!owner.mine || !open) return <section className="stat-chart">
+    <h2>{owner.mine ? t`NIO Mate 账户` : t`看板的主人`}</h2>
+    <p className="owner-name">{owner.name || t`还没有起名字`}</p>
+    {owner.mine && <p className="stat-note">{t`打开看板用的账户，只存在你自己的设备上，和车企账号无关。`}</p>}
+    {(owner.mine || leave) && <div className="journey-actions">
+      {owner.mine && <button type="button" className="btn" disabled={busy} onClick={() => setOpen(true)}>{t`改名字或密码`}</button>}
+      {leave}
+    </div>}
   </section>;
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -44,9 +47,9 @@ function OwnerCard({ owner, busy, error, onSave }: {
   </form>;
 }
 
-/** 主人的账户在最上面，车企账号（children）在中间，最后是管理员给别人开的访问：每人一个密码，决定能看哪些车、能做到哪一步。
-    stamp 变了就重读可以勾选的车和账号 */
-export function Household({ stamp, children }: { stamp: string; children: ReactNode }) {
+/** 主人的账户，和管理员给别人开的访问：每人一个密码，决定能看哪些车、能做到哪一步。
+    stamp 变了就重读可以勾选的车和账号；leave 是退出看板的按钮，读不到时也要在 */
+export function Household({ stamp, leave }: { stamp: string; leave: ReactNode }) {
   const [list, setList] = useState<VisitorList | null>(null);
   const [draft, setDraft] = useState<VisitorDraft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -93,12 +96,15 @@ export function Household({ stamp, children }: { stamp: string; children: ReactN
   };
 
   return <>
-    {list?.owner && <OwnerCard key={ownerSaved} owner={list.owner} busy={busy} error={ownerError} onSave={(...change) => void changeOwner(...change)} />}
-    {children}
+    {list?.owner ? <OwnerCard key={ownerSaved} owner={list.owner} busy={busy} error={ownerError} leave={leave} onSave={(...change) => void changeOwner(...change)} />
+      : (list || error) && leave && <div className="journey-actions">{leave}</div>}
     {!list && error && <p className="problem" role="alert">{error}</p>}
     {list && <><section className="stat-chart">
-      <h2>{t`家庭成员`}</h2>
-      <p className="stat-note">{t`给家人或朋友单独的密码。登录页只问密码，用哪个密码进来，就按哪个人的权限显示。新加的车和账号，要在这里勾选后他们才看得到。`}</p>
+      <div className="card-head">
+        <h2>{t`家庭成员`}</h2>
+        {!draft && <button type="button" className="btn" aria-label={t`添加家庭成员`} onClick={() => edit(NOBODY)}>{t`添加`}</button>}
+        <p className="stat-note">{t`每人一个密码，用谁的密码进来，就按谁的权限显示。`}{visitors.length > 0 && t`新加的车和账号，要在这里勾选后他们才看得到。`}</p>
+      </div>
       {visitors.length > 0 ? <ul className="visitor-list">{visitors.map(visitor => <li key={visitor.id}>
         <span><strong>{visitor.name}</strong> <b className="plan-tag">{LEVELS.find(level => level.id === visitor.level)!.label}</b>
           <small>{visitorSummary(visitor, list!)}</small></span>
@@ -107,9 +113,9 @@ export function Household({ stamp, children }: { stamp: string; children: ReactN
           <button type="button" className="btn ghost" disabled={busy} aria-label={t`删除 ${visitor.name}`} onClick={async () => {
             if (await ask(t`删除「${visitor.name}」？他的设备会立即退出。`, t`删除`)) void run(() => removeVisitor(visitor.id), t`已删除 ${visitor.name}`);
           }}>{t`删除`}</button></span></li>)}</ul> : <p className="visitor-none">{t`还没有添加，现在只有你自己能登录。`}</p>}
-      {!draft && <div className="journey-actions"><button type="button" className="btn primary" onClick={() => edit(NOBODY)}>{t`添加家庭成员`}</button></div>}
       {!draft && error && <p className="problem" role="alert">{error}</p>}
       {done && <p className="stat-note" role="status">{done}</p>}
+      {(visitors.length > 0 || draft) && <p className="stat-note limits">{t`管不到的地方：能打开服务器文件的人可以读到全部数据；Webhook、Telegram 和 Home Assistant 里的内容不区分是谁在看。`}</p>}
     </section>
     {draft && <form className="stat-chart journey-form visitor-form" onSubmit={submit}>
       <h2>{draft.id ? t`修改家庭成员` : t`添加家庭成员`}</h2>
@@ -132,6 +138,6 @@ export function Household({ stamp, children }: { stamp: string; children: ReactN
       <div className="wide journey-actions"><button className="btn primary" disabled={busy}>{busy ? t`保存中…` : t`保存`}</button>
         <button type="button" className="btn ghost" disabled={busy} onClick={() => edit(null)}>{t`取消`}</button></div>
     </form>}
-    <p className="stat-note">{t`管不到的地方：能打开服务器文件的人可以读到全部数据；Webhook、Telegram 和 Home Assistant 里的内容不区分是谁在看。`}</p></>}
+    </>}
   </>;
 }

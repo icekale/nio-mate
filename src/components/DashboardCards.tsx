@@ -467,8 +467,8 @@ export const DashboardCards = memo(function DashboardCards({
               </div>
               <span className="battery-pct">{socText(soc)}%</span>
             </div>
-            <RowItem label={t`标准续航`} value={`${s.soc_status.remaining_range} km`} />
-            <RowItem label={t`实际续航`} value={`${s.soc_status.remaining_actual_range} km`} />
+            <RowItem label={t`CLTC 续航`} value={`${s.soc_status.remaining_range} km`} />
+            <RowItem label={t`实估续航`} value={`${s.soc_status.remaining_actual_range} km`} />
             <RowItem label={t`总里程`} value={`${s.exterior_status.mileage.toLocaleString()} km`} />
             <RowItem
               label={t`满电续航`}

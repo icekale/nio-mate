@@ -1,6 +1,9 @@
+use nio_store::assisted_driving::{AssistedDriving, AssistedUse};
 use nio_store::battery_rent::{RentBill, RentBills};
-use nio_store::export::{Cell, Table, CAMPING, DAYS, FIXED, MONTHS};
-use nio_store::swap_readings::{DayUse, MonthCounts};
+use nio_store::export::{Cell, Period, Remark, Summed, Table, CAMPING, DAYS, FIXED, MONTHS, STAYS};
+use nio_store::fuel_prices::{petrol_car, ProvincePrice};
+use nio_store::swap_readings::{Charge, DayUse, MonthCounts};
+use nio_store::trip_energy::{ListedTrip, TripReading};
 use nio_store::Store;
 
 /// 2026-03-02 08:00 in Shanghai.
@@ -15,6 +18,17 @@ fn column(table: &Table, name: &str) -> Vec<Cell> {
         .position(|(column, _)| *column == name);
     let index = index.unwrap_or_else(|| panic!("{name}"));
     table.rows.iter().map(|row| row[index].clone()).collect()
+}
+
+fn car(id: &str) -> Summed<'_> {
+    Summed {
+        profile: "p",
+        vehicle: id,
+        name: id,
+        model: Some("ES9"),
+        until: None,
+        counted: true,
+    }
 }
 
 #[test]
@@ -194,8 +208,13 @@ fn sums_share_out_what_is_paid_by_the_month_and_year() {
     store.connection().execute(sql, [AT + DAY]).unwrap();
 
     let sums = |from, to, digits| {
-        let sums = store.sums("p", "v", (from, to), digits, AT + 60 * DAY, None);
-        sums.unwrap().0
+        let period = Period {
+            from,
+            to,
+            digits,
+            now: AT + 60 * DAY,
+        };
+        store.sums(&[car("v")], &period).unwrap().0
     };
     let number = |numbers: &[f64]| {
         numbers
@@ -220,5 +239,163 @@ fn sums_share_out_what_is_paid_by_the_month_and_year() {
     assert_eq!(column(&days, "固定支出（元）"), number(&[300.0]));
     assert_eq!(column(&days, "停车费（元）"), number(&[0.0]));
     assert_eq!(column(&days, "花费合计（元）"), number(&[380.0]));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn only_a_car_that_is_gone_has_left_its_last_place() {
+    let dir = std::env::temp_dir().join(format!("nio-export-stay-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
+    // Parked, driven for an hour, and parked again.
+    for (hour, state) in [(0, 2), (5, 2), (6, 1), (7, 2), (12, 2)] {
+        let position = serde_json::json!({
+            "profile": "p", "vehicleId": "v", "ts": AT + hour * DAY / 24, "lat": 31.2, "lng": 121.5,
+            "soc": 80, "mileage": 1000 + hour, "vehicleState": state,
+        });
+        let position = serde_json::from_value(position).unwrap();
+        store.record_vehicle_log(&position).unwrap();
+    }
+    let ends = |until| {
+        let table = store.export_table("p", "v", STAYS, AT + DAY, until);
+        column(&table.unwrap().unwrap(), "结束时间")
+    };
+    let set_off = Cell::Time(AT + 6 * DAY / 24);
+    assert_eq!(ends(None), [set_off.clone(), Cell::Empty]);
+    let last = AT + 12 * DAY / 24;
+    assert_eq!(ends(Some(last)), [set_off, Cell::Time(last)]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_model_is_found_in_what_a_car_is_called() {
+    let found = |model, name| petrol_car(model, name).map(|car| (car.model, car.liters));
+    assert_eq!(found(Some("ET5T"), "小白"), Some(("ET5T", 9.0)));
+    assert_eq!(found(Some("ET5 Touring"), ""), Some(("ET5T", 9.0)));
+    assert_eq!(found(None, "我的 es 8"), Some(("ES8", 10.2)));
+    // An ONVO has nothing to be compared with unless its owner says so.
+    assert_eq!(found(Some("L60"), "我的 ES6"), None);
+    assert_eq!(found(None, "小白"), None);
+}
+
+#[test]
+fn sums_have_what_the_page_shows_and_all_cars_together() {
+    let dir = std::env::temp_dir().join(format!("nio-sums-all-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open_file(&dir.join("nio-mate.db")).unwrap();
+    // Two trips of 100 km with 10 kWh each, charged in between without being seen.
+    let trips = [(AT, 80.0), (AT + DAY, 90.0)];
+    let listed = trips.map(|(at, _)| ListedTrip {
+        id: at.to_string(),
+        start_at: at,
+        end_at: at + DAY / 24,
+        distance_km: 100.0,
+    });
+    let saved = store.save_trip_list("p", "v", "2026-03", &listed, 1);
+    saved.unwrap();
+    for (at, from) in trips {
+        let charge = |soc: f64| Some(Charge { soc, kwh: soc });
+        let reading = TripReading {
+            kwh: 10.0,
+            start: charge(from),
+            end: charge(from - 10.0),
+            accelerations: Some(3),
+            brakings: Some(1),
+            turns: Some(0),
+            ..Default::default()
+        };
+        let saved = store.save_trip_reading("p", "v", &at.to_string(), Some(&reading), 1);
+        saved.unwrap();
+    }
+    let price = |from: &str, price| ProvincePrice {
+        province: "浙江".into(),
+        from: from.into(),
+        price,
+    };
+    let prices = [price("2026-01-01", 8.0), price("2026-03-03", 9.0)];
+    store.save_fuel_prices(&prices, 1).unwrap();
+    let fuel = serde_json::json!({"costs": [], "fuel": {"province": "浙江"}});
+    let fuel = serde_json::from_value(fuel).unwrap();
+    store.save_fixed_costs("p", "v", fuel, 1).unwrap();
+    let used = |km, highway_km| AssistedUse {
+        km,
+        highway_km,
+        ..Default::default()
+    };
+    let assisted = AssistedDriving {
+        checked_at: 1,
+        total: used(120.0, 70.0),
+        days: [
+            ("2026-03-02".into(), (60.0, 1)),
+            ("2026-03-03".into(), (40.0, 1)),
+        ]
+        .into(),
+        months: [("2026-03".into(), used(100.0, 50.0))].into(),
+        ..Default::default()
+    };
+    let saved = store.save_assisted_driving("p", "v", &assisted, 1);
+    saved.unwrap();
+    // A car that was sold before this app was there: nobody knows how far it went.
+    for (id, at, cost, kwh) in [("a", AT, 30.0, Some(50.0)), ("b", AT + DAY, 0.0, None)] {
+        let sql = "INSERT INTO energy_sessions (id, profile, vehicle_id, kind, source, start_at,
+            cost, order_no, created_at, updated_at)
+            VALUES (?1, 'p', 'sold', 'swap', 'swap_order', ?2, ?3, ?1, 0, 0)";
+        store.connection().execute(sql, (id, at, cost)).unwrap();
+        store.save_swap_detail("p", id, None, kwh, 1).unwrap();
+    }
+
+    let sold = |counted| Summed {
+        until: Some(AT + 2 * DAY),
+        counted,
+        ..car("sold")
+    };
+    let sums = |cars: &[Summed], from, to| -> (Table, Vec<Remark>) {
+        let period = Period {
+            from,
+            to,
+            digits: 0,
+            now: AT + 5 * DAY,
+        };
+        store.sums(cars, &period).unwrap()
+    };
+    let (all, remarks) = sums(&[car("v"), sold(true)], None, None);
+    let (none, some) = (|| Cell::Empty, Cell::Number);
+    let names = [Cell::Text("v".into()), Cell::Text("sold".into())];
+    let every = [names.to_vec(), vec![Cell::Word("所有车")]].concat();
+    assert_eq!(column(&all, "车"), every);
+    for (name, values) in [
+        ("行程次数", [some(2.0), none(), some(2.0)]),
+        ("里程（km）", [some(200.0), none(), some(200.0)]),
+        ("行驶时长（分钟）", [some(120.0), none(), some(120.0)]),
+        ("换电次数", [0.0, 2.0, 2.0].map(some)),
+        ("换电度数（kWh）", [0.0, 50.0, 50.0].map(some)),
+        ("充电次数", [some(0.0), none(), none()]),
+        ("推算的充电次数", [some(1.0), none(), some(1.0)]),
+        ("充电度数（kWh）", [some(20.0), none(), some(20.0)]),
+        ("换电花费（元）", [0.0, 30.0, 30.0].map(some)),
+        // 10.2 litres each time, at 8 and at 9 yuan. The price of the charge is not known.
+        ("同样里程的油费（元）", [some(173.4), none(), some(173.4)]),
+        ("省下的油费（元）", [some(173.4), none(), some(173.4)]),
+        ("每百公里急加速（次）", [some(3.0), none(), some(3.0)]),
+        ("每百公里急减速（次）", [some(1.0), none(), some(1.0)]),
+        ("辅助驾驶里程（km）", [some(120.0), none(), some(120.0)]),
+        ("NOP+ 里程（km）", [some(70.0), none(), some(70.0)]),
+    ] {
+        assert_eq!(column(&all, name), values, "{name}");
+    }
+    assert_eq!(remarks[0].petrol, Some((Some("宝马 X7 xDrive40i"), 10.2)));
+    assert_eq!(remarks[1].petrol, None);
+    let (all, _) = sums(&[car("v"), sold(false)], None, None);
+    assert_eq!(column(&all, "换电次数"), [0.0, 2.0, 0.0].map(some));
+
+    // NIO tells NOP+ apart only for whole months, and the running one is whole until today.
+    let assisted = |from, to| {
+        let (sums, _) = sums(&[car("v")], Some(from), to);
+        let of = |name| column(&sums, name).remove(0);
+        [of("辅助驾驶里程（km）"), of("NOP+ 里程（km）")]
+    };
+    assert_eq!(assisted("2026-03-01", None), [some(100.0), some(50.0)]);
+    let day = assisted("2026-03-03", Some("2026-03-03"));
+    assert_eq!(day, [some(40.0), none()]);
     std::fs::remove_dir_all(dir).unwrap();
 }
