@@ -1,5 +1,6 @@
 import type { Brand } from "../../apps/web/nav.js";
 import { shanghaiToday } from "./usage";
+import { reach } from "./local-api";
 
 export const BRANDS: Record<Brand, string> = { nio: "蔚来", onvo: "乐道", firefly: "萤火虫" };
 
@@ -32,14 +33,14 @@ export interface EarlierAccount {
 
 /** 服务器版本较旧，或打开看板的不是主人时没有 */
 export async function earlierAccounts(): Promise<EarlierAccount[]> {
-  const res = await fetch("/api/earlier-accounts");
+  const res = await reach("/api/earlier-accounts");
   if (res.status === 403 || res.status === 404) return [];
   return read(res);
 }
 
 /** 显示一个账号的记录或删除它，返回剩下的 */
 export async function changeEarlier(key: string, change: "show" | "delete", brand?: Brand): Promise<EarlierAccount[]> {
-  const rest = await read(await fetch("/api/earlier-accounts/" + key, {
+  const rest = await read(await reach("/api/earlier-accounts/" + key, {
     method: change === "show" ? "POST" : "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ brand }),
   }));
   // Mac 应用的边栏跟着更新

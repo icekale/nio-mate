@@ -4,6 +4,7 @@
 //! `/api/fetch-log` + `/fetch-log` straight from disk; the Node sidecar is no longer involved.
 
 use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -11,6 +12,9 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MAX_LOGS: usize = 500;
+/// How many entries of each task keep the whole answer. The file is written anew with every entry,
+/// and the answers were most of it. `vehicle.json` and the others have the latest one anyway.
+pub const MAX_RAW: usize = 5;
 const MAX_RAW_JSON_CHARS: usize = 800_000;
 const SENSITIVE_KEY_PARTS: [&str; 6] = [
     "token",
@@ -325,20 +329,50 @@ pub fn append(
         let excess = logs.len() - MAX_LOGS;
         logs.drain(0..excess);
     }
+    drop_old_answers(&mut logs);
     if let Err(err) = persist_unlocked(data_dir, &logs) {
         eprintln!("[fetch-log] 写入失败: {err}");
     }
     id
 }
 
-/// Snapshot payload for `/api/fetch-log` + `/fetch-log` with logs newest-first.
-pub fn snapshot(data_dir: &Path, schedule: Value, running: Value) -> Value {
+fn drop_old_answers(logs: &mut [Value]) {
+    let mut kept: BTreeMap<String, usize> = BTreeMap::new();
+    for entry in logs.iter_mut().rev() {
+        let slot = entry["slot"].as_str().unwrap_or_default().to_string();
+        let detail = entry.get_mut("detail").and_then(Value::as_object_mut);
+        let Some(detail) = detail else {
+            continue;
+        };
+        if !detail.contains_key("rawResponse") {
+            continue;
+        }
+        let seen = kept.entry(slot).or_default();
+        *seen += 1;
+        if *seen > MAX_RAW {
+            detail.remove("rawResponse");
+            detail.insert("rawDropped".to_string(), json!(true));
+        }
+    }
+}
+
+/// Snapshot payload for `/api/fetch-log` + `/fetch-log` with logs newest-first. `brief` is for the
+/// page that only shows how each task went: its last entry, without the details.
+pub fn snapshot(data_dir: &Path, schedule: Value, running: Value, brief: bool) -> Value {
     let mut logs = read_logs(data_dir);
     logs.reverse();
+    let count = logs.len();
+    if brief {
+        let mut slots = BTreeSet::new();
+        logs.retain(|entry| slots.insert(entry["slot"].as_str().unwrap_or_default().to_string()));
+        for entry in logs.iter_mut().filter_map(Value::as_object_mut) {
+            entry.insert("detail".to_string(), Value::Null);
+        }
+    }
     json!({
         "ok": true,
         "at": now_ms(),
-        "logCount": logs.len(),
+        "logCount": count,
         "logLimit": MAX_LOGS,
         "schedule": schedule,
         "running": running,

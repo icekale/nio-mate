@@ -129,7 +129,7 @@
 | 方法 | 路径 / 别名 | 查询 / 请求体 | 响应 JSON（成功） | 状态码与要点 |
 |---|---|---|---|---|
 | GET（不校验 method） | `/health` | — | `{ ok: true, running: { all, vehicle, change }, at }` | 200；`running` 来自 `isFetchRunning()`。 |
-| GET（不校验 method） | `/api/fetch-log`、`/fetch-log` | — | `FetchLogSnapshot`：`{ ok: true, at, logCount, logLimit: 500, schedule: { vehicle, change, checkin, stock_watch, welfare }, running: { all, vehicle, change, checkin, stock_watch, welfare }, logs: FetchLogEntry[] }` | 200；`logs` 最新在前（快照内部反转）；`no-store, no-cache, must-revalidate`。 |
+| GET（不校验 method） | `/api/fetch-log`、`/fetch-log` | `brief=1`（可选，仅 Rust 核心）：每种 `slot` 只返回最近一条，`detail` 为 `null`，`logCount` 仍是总数 | `FetchLogSnapshot`：`{ ok: true, at, logCount, logLimit: 500, schedule: { vehicle, change, checkin, stock_watch, welfare }, running: { all, vehicle, change, checkin, stock_watch, welfare }, logs: FetchLogEntry[] }` | 200；`logs` 最新在前（快照内部反转）；`no-store, no-cache, must-revalidate`。 |
 | GET（不校验 method） | `/api/storage-files` | — | `StorageFilesSnapshot`：`{ ok: true, dataDir, userDataDir, envFile, files: StorageFileEntry[] }` | 200；`StorageFileEntry = { id, label, path, kind: "config" \| "data", exists, sizeBytes, modifiedAt }`；含 `config.env`、`app.log`、`crash.log`、`card-layout.json`、已知数据文件以及数据目录内其他 `*.json`。 |
 | GET | `/api/checkin-history` | — | `{ ok: true, history: CheckinHistoryRecord[], summary: AnalyticsSummary }` | 200；`history` 每项 `{ day, checkedIn, continuousDays, source, at }`；SQLite 为空时回退读取 `checkin-history.json`（旧 snake_case 字段映射）。 |
 | GET | `/api/tray` | — | `TrayDashboard`（`ok: true`；见 OpenAPI `TrayDashboard`） | 200；聚合车辆、签到、福利、轮询与最近 4 条日志；`cars` 是所有账号里每辆车最近一次的读数，不含位置；`checkin` 是当前账号的签到，`checkins` 是每个蔚来账号各一份，另有 `account` 和 `title`；用访客密码读取时有 `access`；`noCache`。 |

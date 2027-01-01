@@ -27,7 +27,8 @@ const NO_WAYS = new Map<number, Array<[number, number]>>();
 const dayText = (at: number) => shanghaiToday(at).replaceAll("-", "/");
 
 async function load() {
-  const [history, orders] = await Promise.all([getJson<PlaceHistory>("/api/places", "history"), fetchChangeData()]);
+  // 订单只用来补上到过的城市，读不到时其他内容照常显示
+  const [history, orders] = await Promise.all([getJson<PlaceHistory>("/api/places", "history"), fetchChangeData().catch(() => null)]);
   return { history, orders: orders?.resultData?.data ?? [] };
 }
 

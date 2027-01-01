@@ -29,7 +29,7 @@
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Dash": "1" },
       body: JSON.stringify(body || {})
-    }).then(function (res) {
+    }).catch(function () { throw new Error("连不上服务器，请检查网络或稍后再试"); }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (!res.ok) throw new Error(data.error || ("请求失败 (" + res.status + ")"));
         return data;
@@ -130,7 +130,7 @@
   }
 
   function pollSession(deadline) {
-    return fetch("/api/session").then(function (res) { return res.json(); }).then(function (body) {
+    return fetch("/api/session").catch(function () { throw new Error("连不上服务器，请检查网络或稍后再试"); }).then(function (res) { return res.json(); }).then(function (body) {
       var session = body.session;
       var loggedIn = Boolean(session && session.result !== "reauth");
       if (body.phase === "idle") {

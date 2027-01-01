@@ -1,5 +1,6 @@
 import { fmtTime } from "./vehicle";
 import { formatFileSize } from "./storage-files";
+import { reach } from "./local-api";
 
 export type PlaceKind = "folder" | "webdav";
 export interface BackupTarget {
@@ -34,7 +35,7 @@ export interface PlaceDraft { kind: PlaceKind; path: string; url: string; user: 
 export const PLACES: Record<PlaceKind, string> = { folder: "目录", webdav: "WebDAV" };
 
 async function ask<T>(input?: object): Promise<T> {
-  const res = await fetch("/api/auto-backup", input && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+  const res = await reach("/api/auto-backup", input && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
   const body = (await res.json().catch(() => ({}))) as { backup?: T; error?: string };
   if (!res.ok || !body.backup) throw new Error(res.status === 404 ? "服务器的版本较旧，还没有自动备份" : body.error || `操作失败（${res.status}）`);
   return body.backup;

@@ -34,8 +34,14 @@ export function localFetch(path: string, init?: RequestInit) {
   const headers = new Headers(init?.headers);
   if (shownCar() && !headers.has("X-Vehicle")) headers.set("X-Vehicle", shownCar());
   if (rewardsAccount && isReward(path) && !headers.has("X-Account")) headers.set("X-Account", rewardsAccount);
-  return fetch(path, { ...init, headers });
+  return reach(path, { ...init, headers });
 }
+
+/** 浏览器的原因是英文，还因浏览器而不同，统一写成中文 */
+export const reach = (path: string, init?: RequestInit) => fetch(path, init).catch((err: unknown) => {
+  if (err instanceof DOMException) throw err;
+  throw new Error("连不上服务器，请检查网络或稍后再试");
+});
 
 /** 当前车辆的品牌；未登录或读不到时按蔚来处理。 */
 export async function fetchBrand(): Promise<Brand> {
@@ -56,14 +62,12 @@ export async function fetchAccess(): Promise<Access | undefined> {
   }
 }
 
-/** 登录着的、有签到或福利任务的账号，当前显示的排在最前；签到只有蔚来有。连接的服务器版本较旧时没有。 */
+/** 登录着的、有签到或福利任务的账号，当前显示的排在最前；签到只有蔚来有。连接的服务器版本较旧时没有。
+ *  读不到时报错：当作没有的话，看的和改的就换成默认的账号了。 */
 export async function fetchRewardAccounts(page: "checkin" | "tasks"): Promise<AccountInfo[]> {
-  try {
-    const { accounts = [], session } = await (await localFetch("/api/session")).json() as
-      { accounts?: AccountInfo[]; session?: { nioAccount?: string | null } };
-    return taskAccounts(accounts).filter(account => page === "tasks" || account.brand === "nio")
-      .sort((a, b) => Number(b.key === session?.nioAccount) - Number(a.key === session?.nioAccount));
-  } catch {
-    return [];
-  }
+  const res = await localFetch("/api/session");
+  if (!res.ok) throw new Error(`无法读取账号 (${res.status})`);
+  const { accounts = [], session } = await res.json() as { accounts?: AccountInfo[]; session?: { nioAccount?: string | null } };
+  return taskAccounts(accounts).filter(account => page === "tasks" || account.brand === "nio")
+    .sort((a, b) => Number(b.key === session?.nioAccount) - Number(a.key === session?.nioAccount));
 }

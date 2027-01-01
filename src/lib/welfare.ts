@@ -171,15 +171,12 @@ export interface WelfareSnapshot {
   finished?: WelfareTask[];
 }
 
+/** 还没有检查过时为 null；没有读到时报错 */
 export async function fetchWelfareSnapshot(): Promise<WelfareSnapshot | null> {
-  try {
-    const res = await localFetch(`/api/welfare?_=${Date.now()}`);
-    if (!res.ok) return null;
-    const data = (await res.json()) as { ok: boolean; welfare?: WelfareSnapshot | null };
-    return data.ok && data.welfare ? data.welfare : null;
-  } catch {
-    return null;
-  }
+  const res = await localFetch(`/api/welfare?_=${Date.now()}`);
+  if (res.status === 401 || res.status === 403 || res.status === 404) return null;
+  if (!res.ok) throw new Error(`无法读取福利 (${res.status})`);
+  return ((await res.json()) as { welfare?: WelfareSnapshot | null }).welfare ?? null;
 }
 
 export async function refreshWelfareSnapshot(): Promise<WelfareSnapshot | null> {
