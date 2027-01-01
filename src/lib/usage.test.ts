@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { DayStatistics, MonthStatistics } from "./statistics";
-import { comparedToDate, heatLevel, monthWeeks, periodReview, shanghaiToday, shiftMonth, weekOf, weeksBetween } from "./usage";
+import { comparedToDate, heatCuts, heatLevel, monthWeeks, periodReview, shanghaiToday, shiftMonth, weekOf, weeksBetween } from "./usage";
 
 const month = (name: string, extra: Partial<MonthStatistics>): MonthStatistics => ({
   month: name, chargeCount: 0, chargeEnergyKwh: 0, chargeCost: 0, swapCount: 0, swapCost: 0, parkingCost: 0,
@@ -73,8 +73,14 @@ test("calendar weeks start on Monday and cover leap years", () => {
   assert.equal(shanghaiToday(Date.UTC(2026, 0, 31, 17)), "2026-02-01");
 });
 
-test("heat levels separate nothing from little", () => {
-  assert.deepEqual([0, 0.1, 25, 60, 100].map(value => heatLevel(value, 100)), [0, 1, 2, 3, 4]);
+test("日历颜色按天数分档，一次长途不会让其他日子都成最浅的颜色", () => {
+  const km = [...Array.from({ length: 99 }, (_, i) => i + 1), 1_200], cuts = heatCuts([0, ...km]);
+  const days = [1, 2, 3, 4].map(level => km.filter(value => heatLevel(value, cuts) === level).length);
+  assert.deepEqual(days, [31, 40, 25, 4]);
+  assert.deepEqual([heatLevel(0, cuts), heatLevel(0.1, cuts)], [0, 1]);
+  // 每天都一样多，或只有一天时，不会报错
+  assert.equal(heatLevel(5, heatCuts([5, 5, 5])), 1);
+  assert.deepEqual(heatCuts([]), [0, 0, 0]);
 });
 
 test("最早的几个月只有每天的里程，不写成 0 次；充电没有从头记录时不比较花费", () => {

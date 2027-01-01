@@ -459,6 +459,20 @@ export function recentDates(range, day) {
   return { from: Number(range) > 0 ? shiftDay(day, 1 - Number(range)) : '', to: '' };
 }
 
+const DRIVE_DATES = 'nio-drive-dates';
+/** 从别的页面打开行程记录时，先按这几天筛选好；换页会重新载入，所以记在这个标签页里 */
+export function askDriveDates(from, to) {
+  try { sessionStorage.setItem(DRIVE_DATES, JSON.stringify({ from, to })); } catch { /* 照样打开，只是没有筛选 */ }
+}
+/** 取走后就没有了，以后再打开行程记录不受影响 */
+export function takeDriveDates() {
+  try {
+    const asked = JSON.parse(sessionStorage.getItem(DRIVE_DATES));
+    sessionStorage.removeItem(DRIVE_DATES);
+    return asked ? { range: 'custom', from: asked.from, to: asked.to } : {};
+  } catch { return {}; }
+}
+
 /** “12 月 31 日 周四”，不是今年的带上年份；`today` 为空时不写今天、昨天 */
 export function dayTitle(day, today, thisYear = today.slice(0, 4)) {
   const [year, month, date] = day.split('-').map(Number);

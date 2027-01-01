@@ -11,7 +11,6 @@ import { TREND_RANGES, trendsOf, type TrendRange, type Trends } from "../lib/tre
 import type { TyreHistory } from "../lib/tyre";
 import { shanghaiToday } from "../lib/usage";
 import { fmtTime } from "../lib/vehicle";
-import { ColumnChart } from "./ColumnChart";
 import { HistoryChart, type HistorySeries } from "./HistoryChart";
 import { ImportCard } from "./ImportCard";
 import { LoadNote, useLoaded } from "./SimpleCharts";
@@ -31,7 +30,6 @@ const UNITS: Record<Reading, string> = { soc: "%", outside: " °C", inside: " °
 
 const number = (value: number, digits = 0) => value.toLocaleString(locale, { maximumFractionDigits: digits });
 const km = (value: number) => `${number(value)} km`;
-const times = (value: number) => t`${number(value)} 次`;
 const money = (value: number) => `¥${number(value)}`;
 const energy = (value: number | null) => value === null ? "—" : `${number(value, 1)} kWh`;
 const dayName = (day: string) => t`${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
@@ -52,14 +50,6 @@ const load = async () => {
 
 const Figure = ({ value, children }: { value: string; children: ReactNode }) =>
   <p className="trend-figure"><strong>{value}</strong><span className="stat-note">{children}</span></p>;
-
-/** 比去年同期多还是少 */
-function yearChange({ km: now, before }: Trends): string {
-  if (before === null) return "";
-  if (!before) return t`，去年同期没有开`;
-  const percent = Math.round((now / before - 1) * 100);
-  return t`，${percent ? t`比去年同期${percent > 0 ? t`多` : t`少`} ${Math.abs(percent)}%` : t`与去年同期持平`}（${km(before)}）`;
-}
 
 function Consumption({ trends }: { trends: Trends }) {
   const { daily, buckets, per100 } = trends;
@@ -115,9 +105,7 @@ export function TrendsPage({ stamp }: { stamp: unknown }) {
   if (!data || !trends) return <LoadNote error={error} />;
 
   const { statistics: stats, samples, tyres } = data;
-  const { buckets, swaps, charges, chargeKwh, estimated, unpriced } = trends;
-  const labels = buckets.map(row => row.label);
-  const ticks = buckets.map(row => row.tick);
+  const { buckets } = trends;
   const first = buckets[0].first;
   const recorded = samples.recordedSince ?? samples.days[0]?.day;
   const earlier = !!recorded && samples.days[0].day < recorded;
@@ -132,33 +120,19 @@ export function TrendsPage({ stamp }: { stamp: unknown }) {
     </div>
     <div className="stat-notes">
       <ImportCard brief />
-      {partly && <p className="stat-note">{t`${dayName(stats.chargesSince!)}以前的充电不全。`}</p>}
       {recorded && first < recorded && <p className="stat-note">{earlier ? t`车辆的读数从 ${dayName(recorded)}开始记录。更早的电量按每次行程前后的读数推算，不含充电的过程；更早的车内温度蔚来没有保存。`
         : t`电量和温度从 ${dayName(recorded)}开始记录，更早的蔚来没有保存。`}
         {byWeather && <>{say`更早的车外温度是开车那几天出发地和目的地的当地天气，数据来自 ${<a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>}。`}</>}</p>}
     </div>
     <div className="stat-charts">
-      <ColumnChart title={t`里程`} labels={labels} ticks={ticks} format={km} series={[{ name: range === "12" ? t`这一年` : t`里程`, tone: "drive", values: buckets.map(row => row.km) }]}
-        before={{ name: t`去年同月`, values: buckets.map(row => row.before) }}>
-        <Figure value={km(trends.km)}>{range === "all" ? t`从 ${buckets[0].label}开始` : TREND_RANGES[range]}{yearChange(trends)}</Figure>
-      </ColumnChart>
       <Consumption trends={trends} />
-      <ColumnChart title={t`补能次数`} labels={labels} ticks={ticks} format={times} detail={i => buckets[i].estimated ? t`含推算共充约 ${number(buckets[i].chargeKwh)} kWh` : ""} series={[
-        { name: t`换电`, tone: "swap", values: buckets.map(row => row.swaps) }, { name: t`充电`, tone: "charge", values: buckets.map(row => row.charges) },
-      ]}>
-        <Figure value={times(swaps + charges)}>{say`换电 ${number(swaps)}，充电 ${number(charges)}${estimated > 0 && t`；加上按行程推算的，共充约 ${number(chargeKwh)} kWh`}`}</Figure>
-      </ColumnChart>
-      <ColumnChart title={t`补能花费（元）`} labels={labels} ticks={ticks} format={money} detail={i => buckets[i].unpriced ? t`有些没有花费记录` : ""} series={[
-        { name: t`换电`, tone: "swap", values: buckets.map(row => row.swapCost) }, { name: t`充电`, tone: "charge", values: buckets.map(row => row.chargeCost) },
-      ]}>
-        <Figure value={money(trends.cost)}>{unpriced ? t`有些补能没有花费记录` : swaps + charges + estimated ? t`每次都有花费` : t`这段时间没有补能`}</Figure>
-      </ColumnChart>
       <Readings title={t`电量`} series={LEVEL} ticks={LEVELS} silence={PARKED_SILENCE} history={samples} first={first} today={today} />
       <Readings title={t`温度`} series={TEMPERATURES} history={samples} first={first} today={today}>{days => <OutsideExtremes days={days} />}</Readings>
       {tyres && <TyreChart history={tyres} first={first} today={today} />}
     </div>
     <details className="stat-table">
       <summary>{t`查看数据表`}</summary>
+      {partly && <p className="stat-note">{t`${dayName(stats.chargesSince!)}以前的充电不全。`}</p>}
       <div><table>
         <thead><tr>{[trends.daily ? t`日期` : t`月份`, t`里程`, ...(range === "12" ? [t`去年同月`] : []), t`每百公里电耗`, t`换电`, t`充电`, t`补能花费`].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
         <tbody>{[...buckets].reverse().map(row => <tr key={row.label}><th scope="row">{row.label}</th><td>{km(row.km)}</td>

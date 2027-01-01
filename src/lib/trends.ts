@@ -1,5 +1,6 @@
 import { t } from "../../apps/web/i18n.js";
-import { inPeriod, recordedCharges, shiftDay, unpricedCharges, type DayStatistics, type Span, type VehicleStatistics } from "./statistics";
+import { kmYearBefore } from "./compare-year";
+import { inPeriod, recordedCharges, shiftDay, type DayStatistics, type Span, type VehicleStatistics } from "./statistics";
 import { lastDays, shanghaiToday, shiftMonth } from "./usage";
 
 export const TREND_RANGES = { "7": t`近 7 天`, "30": t`近 30 天`, "12": t`近 12 个月`, all: t`全部` };
@@ -25,8 +26,6 @@ export interface TrendBucket extends Span {
   chargeKwh: number;
   /** 推算的次数，不显示，只用来说明 */
   estimated: number;
-  /** 没有花费记录的次数 */
-  unpriced: number;
   swapCost: number;
   chargeCost: number;
 }
@@ -34,21 +33,10 @@ export interface TrendBucket extends Span {
 export interface Trends {
   daily: boolean;
   buckets: TrendBucket[];
-  km: number;
-  /** 去年同期的里程；看全部，或去年没有从头记录时为 null */
-  before: number | null;
   per100: number | null;
-  swaps: number;
-  charges: number;
-  chargeKwh: number;
-  estimated: number;
-  cost: number;
-  /** 没有花费记录的次数 */
-  unpriced: number;
 }
 
 const total = <T>(rows: T[], pick: (row: T) => number) => rows.reduce((sum, row) => sum + pick(row), 0);
-const yearBefore = (day: string) => `${Number(day.slice(0, 4)) - 1}${day.slice(4)}`.replace("-02-29", "-02-28");
 const monthLabel = (month: string) => t`${month.slice(0, 4)} 年 ${Number(month.slice(5))} 月`;
 const dayLabel = (day: string) => t`${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
 
@@ -76,16 +64,11 @@ function spans(stats: VehicleStatistics, range: TrendRange, today: string): Arra
   });
 }
 
-/** 一个时间范围里每张趋势图要画的数 */
+/** 一个时间范围里电耗图和数据表要用的数 */
 export function trendsOf(stats: VehicleStatistics, range: TrendRange, today = shanghaiToday()): Trends {
   const daily = range === "7" || range === "30";
   const within = (span: Span) => stats.days.filter(row => inPeriod(row.day, span));
   const drivenKm = (rows: DayStatistics[]) => total(rows, row => row.driveDistanceKm);
-  const firstDrive = stats.days.find(row => row.driveDistanceKm > 0)?.day;
-  const yearAgo = (span: Span) => {
-    const then = { first: yearBefore(span.first), last: yearBefore(span.last) };
-    return firstDrive !== undefined && firstDrive <= shiftDay(then.first, 1) ? drivenKm(within(then)) : null;
-  };
   const used = new Map(stats.months.map(row => [row.month, { km: row.usedKm ?? 0, kwh: row.usedKwh ?? 0 }]));
   const energyOf = (rows: DayStatistics[], span: Span) => daily
     ? { km: total(rows, row => row.driveMeasuredKm ?? row.driveDistanceKm), kwh: total(rows, row => row.driveEnergyKwh) }
@@ -102,20 +85,10 @@ export function trendsOf(stats: VehicleStatistics, range: TrendRange, today = sh
     const energy = energyOf(rows, span);
     energies.push(energy);
     return {
-      ...span, km: drivenKm(rows), before: range === "12" ? yearAgo(span) : null, per100: per100(energy),
+      ...span, km: drivenKm(rows), before: range === "12" ? kmYearBefore(stats, span) : null, per100: per100(energy),
       swaps: total(rows, row => row.swapCount), charges: total(rows, recordedCharges), chargeKwh: total(rows, row => row.chargeEnergyKwh), estimated: total(rows, row => row.chargeEstimatedCount ?? 0),
-      unpriced: bills.filter(bill => bill.kind === "swap" && bill.cost === null).length + unpricedCharges(stats, span),
       swapCost: cost("swap"), chargeCost: cost("charge"),
     };
   });
-  const period = { first: all[0].first, last: today };
-  return {
-    daily, buckets,
-    km: total(buckets, row => row.km),
-    before: range === "all" ? null : yearAgo(period),
-    per100: per100({ km: total(energies, row => row.km), kwh: total(energies, row => row.kwh) }),
-    swaps: total(buckets, row => row.swaps), charges: total(buckets, row => row.charges), chargeKwh: total(buckets, row => row.chargeKwh), estimated: total(buckets, row => row.estimated),
-    cost: total(buckets, row => row.swapCost + row.chargeCost),
-    unpriced: total(buckets, row => row.unpriced),
-  };
+  return { daily, buckets, per100: per100({ km: total(energies, row => row.km), kwh: total(energies, row => row.kwh) }) };
 }
