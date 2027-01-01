@@ -1423,39 +1423,167 @@ fn the_onvo_card_of_the_day_is_scratched_once_and_a_refusal_ends_the_day() {
     assert_eq!(asked.len(), 1);
 }
 
-/// The first account keeps the settings of all; the ONVO account added later has its switches apart.
+/// As Firefly answered a real account on 2027-01-01, without the greeting of the day.
+fn firefly_checkin(done: bool, days: i64) -> Value {
+    json!({
+        "checkin": {
+            "accumulate_days": days, "can_compensate": false, "checked_in": done,
+            "continuous_checkin_days": days,
+        },
+        "moment": {"title": "0101元旦", "type": 1},
+    })
+}
+
+/// One check of a Firefly account whose app says `state`; checking in is answered with `after`.
+async fn firefly_day(
+    root: &Path,
+    now: i64,
+    switch: &str,
+    state: Value,
+    after: HttpResponse,
+) -> (Value, Vec<HttpRequest>) {
+    let mut job = session_job(root, &[("NIO_FIREFLY_CHECKIN_AUTO", switch)], now);
+    job.login.as_mut().unwrap().brand = nio_auth::Brand::Firefly;
+    let transport = MockTransport::new(move |request, _| match request.method.as_str() {
+        "GET" => ok(state.clone()),
+        _ => http_body(after.status, String::from_utf8(after.body.clone()).unwrap()),
+    });
+    let _ = run_welfare_once_with(&job, &transport).await;
+    let saved = read_json(&job.account_dir.join("welfare-firefly.json"))["snapshot"].take();
+    let requests = transport.requests();
+    for request in &requests {
+        assert_eq!(request.url.host_str(), Some("app.firefly.com.cn"));
+        assert_eq!(request.url.path(), "/n/c/user/award/checkin");
+        assert_eq!(request.headers["X-Request-Brand"], "fy");
+    }
+    (saved, requests)
+}
+
 #[test]
-fn the_switches_of_an_onvo_account_are_its_own() {
+fn firefly_checks_in_once_a_day_after_nine_and_only_with_its_switch() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let _guard = rt.block_on(test_lock().lock());
-    let f = ws_fixture("NIO_CHECKIN_AUTO=1\n");
-    let mut login = session_login();
-    login.brand = nio_auth::Brand::Onvo;
-    login.profile = "profile-onvo".into();
-    let request = WorkspaceRequest {
-        method: "PUT".into(),
-        headers: vec![("x-account".into(), login.account_key())],
-        body: br#"{"NIO_ONVO_DAILY_AUTO":"1"}"#.to_vec(),
-        scope: Some(WorkspaceScope {
-            profile: login.profile.clone(),
-            settings: Some("profile-1".into()),
-            nio: Some("profile-1".into()),
-            login: Some(login),
-            ..Default::default()
-        }),
-        ..get_req("/api/config/vehicle")
+    let hour = 3_600_000;
+    let midnight = 1_800_028_800_000 - 8 * hour;
+    let midnight = midnight - (midnight + 8 * hour) % (24 * hour);
+    let root = temp_root("firefly-checkin");
+    let day = |at: i64, switch: &str, state: Value, after: HttpResponse| {
+        rt.block_on(firefly_day(
+            &root,
+            midnight + at * hour,
+            switch,
+            state,
+            after,
+        ))
     };
-    let flags = nio_mated::workspace::triggers();
-    flags.welfare_pending.lock().unwrap().clear();
-    assert_eq!(rt.block_on(f.ws.serve(request)).status, 200);
-    let root = f.base.parent().unwrap();
-    let own = std::fs::read_to_string(root.join("profiles/profile-onvo/account.env")).unwrap();
-    assert!(own.contains("NIO_ONVO_DAILY_AUTO=1"), "{own}");
-    let shared = std::fs::read_to_string(root.join("config.env")).unwrap();
-    assert_eq!(shared, "NIO_CHECKIN_AUTO=1\n");
-    let woken = flags.welfare_pending.lock().unwrap().pop_front().unwrap();
-    assert_eq!(woken.account.as_deref(), Some("onvo:profile-onvo"));
-    flags.welfare.store(false, Ordering::SeqCst);
+    let open = || firefly_checkin(false, 0);
+    let done = || ok(firefly_checkin(true, 1));
+    let of_nio = json!({"snapshot": {"ok": true, "at": 42, "center": {}, "auto": {}}}).to_string();
+    std::fs::create_dir_all(root.join("profiles").join("profile-1")).unwrap();
+    let nio_file = root.join("profiles").join("profile-1").join("welfare.json");
+    std::fs::write(&nio_file, &of_nio).unwrap();
+
+    for (at, switch) in [(10, "0"), (8, "1")] {
+        let (saved, asked) = day(at, switch, open(), done());
+        assert_eq!(asked.len(), 1, "{at} {switch}");
+        assert_eq!(asked[0].method, "GET");
+        assert_eq!(saved["checkin"]["checkedIn"], false);
+        assert_eq!(saved["error"], Value::Null);
+    }
+    let (saved, asked) = day(10, "1", open(), done());
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[1].method, "POST");
+    assert_eq!(asked[1].body.as_deref(), Some("event=checkin"));
+    let kind = "application/x-www-form-urlencoded";
+    assert_eq!(asked[1].headers["Content-Type"], kind);
+    assert_eq!(saved["checkin"]["checkedIn"], true);
+    assert_eq!(saved["checkin"]["continuousDays"], 1);
+    assert_eq!(saved["auto"]["lastAction"], "自动签到");
+    // Also when it was done in the app.
+    let (_, asked) = day(11, "1", firefly_checkin(true, 1), done());
+    assert_eq!(asked.len(), 1);
+    // Nothing is sent on a guess.
+    let (saved, asked) = day(12, "1", json!({"checkin": {"accumulate_days": 3}}), done());
+    assert_eq!(asked.len(), 1);
+    assert!(saved["error"].as_str().unwrap().contains("格式无法识别"));
+    assert_eq!(saved["checkin"]["checkedIn"], true);
+    assert_eq!(std::fs::read_to_string(nio_file).unwrap(), of_nio);
+}
+
+#[test]
+fn a_refused_firefly_check_in_is_tried_again_hours_later() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    let hour = 3_600_000;
+    let midnight = 1_800_028_800_000 - 8 * hour;
+    let midnight = midnight - (midnight + 8 * hour) % (24 * hour);
+    let root = temp_root("firefly-refused");
+    let day = |at: i64, state: Value, after: HttpResponse| {
+        rt.block_on(firefly_day(&root, midnight + at * hour, "1", state, after))
+    };
+    let open = || firefly_checkin(false, 0);
+    let refusal = || {
+        let body = json!({"result_code": "risk", "display_msg": "操作异常"});
+        http_body(200, body.to_string())
+    };
+    let (saved, asked) = day(10, open(), refusal());
+    assert_eq!(asked.len(), 2);
+    assert!(saved["error"].as_str().unwrap().contains("操作异常"));
+    let (saved, asked) = day(11, open(), refusal());
+    assert_eq!(asked.len(), 1);
+    assert!(saved["error"].as_str().unwrap().contains("操作异常"));
+    // An answer that does not say it is done counts as a failure too.
+    let (saved, asked) = day(17, open(), ok(open()));
+    assert_eq!(asked.len(), 2);
+    assert!(saved["error"].as_str().unwrap().contains("没有确认签到"));
+    // Done in the app meanwhile: nothing is left to complain about.
+    let (saved, asked) = day(18, firefly_checkin(true, 1), refusal());
+    assert_eq!(asked.len(), 1);
+    assert_eq!(saved["error"], Value::Null);
+    assert_eq!(saved["auto"]["problems"], json!({}));
+}
+
+/// The first account keeps the settings of all; an ONVO or Firefly account added later has its
+/// switches apart.
+#[test]
+fn the_switches_of_an_onvo_or_firefly_account_are_its_own() {
+    use nio_auth::Brand::{Firefly, Onvo};
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _guard = rt.block_on(test_lock().lock());
+    for (brand, name, key) in [
+        (Onvo, "onvo", "NIO_ONVO_DAILY_AUTO"),
+        (Firefly, "firefly", "NIO_FIREFLY_CHECKIN_AUTO"),
+    ] {
+        let f = ws_fixture("NIO_CHECKIN_AUTO=1\n");
+        let mut login = session_login();
+        login.brand = brand;
+        login.profile = format!("profile-{name}");
+        let request = WorkspaceRequest {
+            method: "PUT".into(),
+            headers: vec![("x-account".into(), login.account_key())],
+            body: serde_json::to_vec(&json!({ key: "1" })).unwrap(),
+            scope: Some(WorkspaceScope {
+                profile: login.profile.clone(),
+                settings: Some("profile-1".into()),
+                nio: Some("profile-1".into()),
+                login: Some(login.clone()),
+                ..Default::default()
+            }),
+            ..get_req("/api/config/vehicle")
+        };
+        let flags = nio_mated::workspace::triggers();
+        flags.welfare_pending.lock().unwrap().clear();
+        assert_eq!(rt.block_on(f.ws.serve(request)).status, 200);
+        let root = f.base.parent().unwrap();
+        let own = root.join("profiles").join(&login.profile);
+        let own = std::fs::read_to_string(own.join("account.env")).unwrap();
+        assert!(own.contains(&format!("{key}=1")), "{own}");
+        let shared = std::fs::read_to_string(root.join("config.env")).unwrap();
+        assert_eq!(shared, "NIO_CHECKIN_AUTO=1\n");
+        let woken = flags.welfare_pending.lock().unwrap().pop_front().unwrap();
+        assert_eq!(woken.account, Some(format!("{name}:{}", login.profile)));
+        flags.welfare.store(false, Ordering::SeqCst);
+    }
 }
 
 #[test]

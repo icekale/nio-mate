@@ -221,6 +221,12 @@ pub fn allowed_route(url: &Url, method: &str) -> Option<RouteKind> {
     if method == "GET" && is_vehicle_route(url) {
         return Some(RouteKind::Vehicle);
     }
+    // Firefly's check-in: read with GET, done with POST. It is signed like the questions about a car.
+    let mut address = url.clone();
+    address.set_query(None);
+    if matches!(method, "GET" | "POST") && address.as_str() == crate::FIREFLY_CHECKIN_URL {
+        return Some(RouteKind::Vehicle);
+    }
     if url.origin().ascii_serialization() == GATEWAY_ORIGIN {
         let path = collapse_slashes(url.path());
         if method == "GET" && (is_trip_route(&path) || is_repair_route(&path)) {
@@ -369,6 +375,27 @@ mod tests {
         assert_eq!(route("award/receive", "POST"), Some(RouteKind::Gateway));
         assert_eq!(route("award/receive", "GET"), None);
         assert_eq!(route("task/draw", "POST"), None);
+    }
+
+    #[test]
+    fn the_firefly_check_in_is_the_only_award_address_that_gets_the_login() {
+        let route = |url: &str, method: &str| allowed_route(&Url::parse(url).unwrap(), method);
+        let own = crate::FIREFLY_CHECKIN_URL;
+        for method in ["GET", "POST"] {
+            assert_eq!(route(own, method), Some(RouteKind::Vehicle), "{method}");
+            let signed = format!("{own}?app_id=101987");
+            assert_eq!(route(&signed, method), Some(RouteKind::Vehicle), "{method}");
+            for other in [
+                format!("{own}/re-checkin"),
+                own.replace("app.firefly.com.cn", "app.firefly.com.cn.example.com"),
+                own.replace("https://", "http://"),
+                own.replace("https://", "https://someone@"),
+                "https://app.firefly.com.cn/n/c/user/award/list".into(),
+            ] {
+                assert_eq!(route(&other, method), None, "{method} {other}");
+            }
+        }
+        assert_eq!(route(own, "DELETE"), None);
     }
 
     #[test]

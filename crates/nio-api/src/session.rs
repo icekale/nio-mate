@@ -618,8 +618,9 @@ impl SessionCore {
                 "cars": cars.len(),
                 "overlaps": overlaps,
                 "ordered": account.ordered,
-                // Whether its benefit tasks are read; check-ins and stock are NIO's alone.
-                "tasks": matches!(account.login.brand, Brand::Nio | Brand::Onvo),
+                // Whether the page 「自动任务」 has something about it. By now each brand does;
+                // versions before this one left Firefly out.
+                "tasks": true,
                 // Whether this caller may see its points and benefits.
                 "shared": self.shares(&key),
                 "key": key,
