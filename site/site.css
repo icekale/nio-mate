@@ -4,10 +4,10 @@
 :root {
   color-scheme: light;
   --page: #f4f8fa; --card: #fff; --tint: #e4eff2; --ink: #14213d; --muted: #526075; --line: rgb(20 33 61 / 13%);
-  --accent: #00676e; --fill: #00676e; --on-fill: #fff; --dot: #e88a00;
+  --accent: #00676e; --fill: #00676e; --on-fill: #fff; --dot: #00bebe;
   --charge: #00a0a0; --swap: #b45309; --rent: #2f5fd0; --insure: #a8326f; --warn: #f59e0b; --warn-ink: #92400e;
   --hero: linear-gradient(180deg, #d3e2ea, #f4f8fa); --hero-ink: #14213d; --hero-muted: #43516a; --hero-line: rgb(20 33 61 / 16%);
-  --hero-fill: #00676e; --hero-on-fill: #fff; --hero-dot: #e88a00;
+  --hero-fill: #00676e; --hero-on-fill: #fff; --hero-dot: #00bebe;
   --r: 10px; --r-btn: 8px; --hero-curve: 0;
   --display: "RHR", ui-rounded, "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
   --text: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
@@ -19,7 +19,7 @@
   --page: #fdf6ee; --tint: #ffe8da; --ink: #1c1410; --muted: #6e6058; --line: rgb(74 36 12 / 15%);
   --accent: #c43000; --fill: #db3500; --dot: #ff3d00; --charge: #f04a12; --swap: #2b5c8a; --rent: #a07f2a; --insure: #ad0f3c;
   --hero: linear-gradient(90deg, #8f170a, #a81f0b 46%, #c0300d 46.1%, #b3280b); --hero-ink: #fff; --hero-muted: #ffe0d0; --hero-line: rgb(255 255 255 / 28%);
-  --hero-fill: #fff; --hero-on-fill: #1c1410; --hero-dot: #ffb27d;
+  --hero-fill: #fff; --hero-on-fill: #1c1410; --hero-dot: #ff8a3d;
   --r: 12px; --r-btn: 99px;
 }
 :root[data-skin="firefly"] {
@@ -47,7 +47,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .btn:hover { filter: brightness(.94); }
 .btn:active { transform: translateY(1px); }
 :is(a, button):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-.top :is(a, button):focus-visible { outline-color: var(--hero-dot); }
+.top :is(a, button):focus-visible { outline-color: var(--hero-ink); }
 
 .top { position: relative; background: var(--hero); color: var(--hero-ink); border-radius: 0 0 50% 50% / 0 0 calc(var(--hero-curve) * 64px) calc(var(--hero-curve) * 64px); }
 /* 导航和换语言的链接排在一行。导航各页相同，语言链接每页不同，所以放在导航外面 */
