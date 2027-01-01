@@ -66,8 +66,11 @@ export function saveHistory(history: VehicleSnapshot[]): void {
   }
 }
 
-export async function fetchVehicleData(): Promise<VehicleResponse | null> {
-  const res = await localFetch(`/data/vehicle.json?_=${Date.now()}`);
+/** 读另一辆车的，不是页面正在显示的 */
+const ofCar = (key?: string): RequestInit | undefined => key === undefined ? undefined : { headers: { "X-Vehicle": key } };
+
+export async function fetchVehicleData(car?: string): Promise<VehicleResponse | null> {
+  const res = await localFetch(`/data/vehicle.json?_=${Date.now()}`, ofCar(car));
   if (res.status === 404) return null;
   if (!res.ok) {
     // 502 只来自 Mac 版连接的服务器，回答里写明了原因
@@ -107,9 +110,9 @@ export async function fetchServerHistory(): Promise<VehicleSnapshot[] | null> {
   }
 }
 
-export async function loadFetchMeta(): Promise<FetchMeta | null> {
+export async function loadFetchMeta(car?: string): Promise<FetchMeta | null> {
   try {
-    const res = await localFetch(`/data/last-fetch.json?_=${Date.now()}`);
+    const res = await localFetch(`/data/last-fetch.json?_=${Date.now()}`, ofCar(car));
     if (!res.ok) return null;
     return readJsonResponse<FetchMeta>(res, "last-fetch.json");
   } catch {
@@ -117,9 +120,9 @@ export async function loadFetchMeta(): Promise<FetchMeta | null> {
   }
 }
 
-export async function loadChangeFetchMeta(): Promise<FetchMeta | null> {
+export async function loadChangeFetchMeta(car?: string): Promise<FetchMeta | null> {
   try {
-    const res = await localFetch(`/data/last-fetch-change.json?_=${Date.now()}`);
+    const res = await localFetch(`/data/last-fetch-change.json?_=${Date.now()}`, ofCar(car));
     if (!res.ok) return null;
     return readJsonResponse<FetchMeta>(res, "last-fetch-change.json");
   } catch {

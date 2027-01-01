@@ -27,11 +27,8 @@ const NO_WAYS = new Map<number, Array<[number, number]>>();
 const dayText = (at: number) => shanghaiToday(at).replaceAll("-", "/");
 
 async function load() {
-  const [history, orders, car] = await Promise.all([
-    getJson<PlaceHistory>("/api/places", "history"), fetchChangeData(),
-    getJson<{ workspaceKey?: string } | null>("/api/session", "session").then(session => session?.workspaceKey, () => undefined),
-  ]);
-  return { history, orders: orders?.resultData?.data ?? [], car };
+  const [history, orders] = await Promise.all([getJson<PlaceHistory>("/api/places", "history"), fetchChangeData()]);
+  return { history, orders: orders?.resultData?.data ?? [] };
 }
 
 function PlaceFacts({ place, address, title }: { place: Place; address: string | undefined; title: string }) {
@@ -211,7 +208,7 @@ export function PlacesPage({ stamp }: { stamp: unknown }) {
     {error && <LoadNote error={error} kept />}
     <section className="stat-chart">
       <header className="places-title"><h2>我的足迹</h2>{places.length > 0 && <span className="stat-note">停留过 {places.length} 个地点</span>}</header>
-      {places.length > 0 ? <Explorer key={data.car /* Mac 应用换车时页面不重建，地图和选中的地点要从头来 */} history={history} found={found} stamp={stamp} />
+      {places.length > 0 ? <Explorer history={history} found={found} stamp={stamp} />
         : <><ParkingSpotCard stamp={stamp} /><p className="empty-state">记录到停车后，常去地点会显示在这里。</p></>}
       {waiting > 0 && <p className="stat-note" role="status">正在从蔚来读取以前的路线，还有 {waiting.toLocaleString("zh-CN")} 段行程，地点会继续增加。</p>}
       {unnamed.length > 0 && <p className="stat-note"><button type="button" className="timeline-preset" disabled={searching} onClick={() => void search()}>

@@ -1,4 +1,4 @@
-import { localFetch, workspaceKey } from "./local-api";
+import { localFetch, shownCar } from "./local-api";
 import { useEffect, useState } from "react";
 
 export const PHOTO_ANGLES = [
@@ -41,7 +41,7 @@ export async function deleteVehiclePhoto(angle: PhotoAngle): Promise<PhotoMap> {
 }
 
 export function photoUrl(angle: PhotoAngle, version: number): string {
-  return `/api/vehicle-photos/${angle}?v=${version}` + (workspaceKey ? "&vehicle=" + workspaceKey : "");
+  return `/api/vehicle-photos/${angle}?v=${version}` + (shownCar() ? "&vehicle=" + shownCar() : "");
 }
 
 export function useVehiclePhotos(): PhotoMap | null {

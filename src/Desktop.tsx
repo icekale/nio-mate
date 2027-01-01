@@ -5,13 +5,14 @@ import { ImportCard } from "./components/ImportCard";
 import type { AccountStatus, NioCar } from "./lib/nio-account";
 import { loadAppUpdate } from "./lib/app-update";
 import type { Companion } from "./lib/companions";
-import { lookAtCompanion, shownCompanion } from "./lib/local-api";
+import { lookAtCompanion, showCar, shownCompanion } from "./lib/local-api";
 import { nameVehicles } from "./lib/statistics";
 import { fetchVehicleData, loadChangeFetchMeta, loadFetchMeta, type FetchMeta } from "./lib/storage";
 import { openings, vehicleIssues } from "./lib/vehicle-issues";
 import { chargeStateLabel, fmtTime, vehicleStateLabel, type VehicleResponse } from "./lib/vehicle";
 import { ModulePage } from "./components/ModulePage";
 import { ServerConnection } from "./components/ServerConnection";
+import type { SyncPanelId } from "./components/SyncControlBar";
 import { refreshActions, refreshTarget, Workspace } from "./Workspace";
 import { chargeEnd, socText } from "../apps/web/modules/core.js";
 import { shownCompanions } from "../apps/web/garage.js";
@@ -23,6 +24,7 @@ import "./workspace.css";
 import "./desktop.css";
 
 const bridge = window.nioAccount!;
+const keyOf = (account?: AccountStatus) => account?.cars.find(car => car.id === account.vehicleId)?.key ?? "";
 const isModule = (page: Page): page is ModulePageId => modulePages.includes(page as ModulePageId);
 const glyphs = {
   sidebar: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16M5.7 8h.6m-.6 3h.6",
@@ -115,7 +117,8 @@ function VehicleOverview({ car, data, account, navigate }: {
 
 export default function Desktop() {
   const [page, setPage] = useState<Page>(new URLSearchParams(location.search).has("setup") ? "account" : "home");
-  const [showLog, setShowLog] = useState(false);
+  /** 「同步与设置」打开着哪一项，换车后仍是它 */
+  const [panel, setPanel] = useState<SyncPanelId>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [account, setAccount] = useState<AccountStatus>();
   const [data, setData] = useState<VehicleResponse | null>(null);
@@ -130,9 +133,11 @@ export default function Desktop() {
   const [newVersion, setNewVersion] = useState("");
   const request = useRef(0);
   const unreachable = useRef("");
-  /** 正在请求换车，还不知道换成没有 */
-  const switching = useRef(false);
-  useEffect(() => { if (page !== "sync") setShowLog(false); }, [page]);
+  /** 页面上的内容是哪辆车的。和页面一起换，之后的请求都写明是它 */
+  const shown = useRef("");
+  shown.current = keyOf(account);
+  showCar(shown.current);
+  useEffect(() => { if (page !== "sync") setPanel(null); }, [page]);
   // 离开「应用更新」时也重读一次，那里可能刚查到新版本
   useEffect(() => { loadAppUpdate().then(update => setNewVersion(update.latest?.version ?? ""), () => {}); }, [page, revision]);
   const activeCar = account?.cars.find(car => car.id === account.vehicleId);
@@ -148,22 +153,24 @@ export default function Desktop() {
   // Swap the account and its sample together so a vehicle switch never shows an empty page.
   const load = useCallback(async (selection?: AccountStatus) => {
     const id = ++request.current;
+    let next = selection;
     try {
+      next ??= await bridge.status();
+      if (id !== request.current) return;
       if (shownCompanion()) {
-        const next = selection ?? await bridge.status();
-        if (id !== request.current) return;
-        keepLevel(next.access?.level);
-        setAccount(next);
-        if (next.companions?.some(car => car.key === shownCompanion() && !car.hidden)) return;
+        if (next.companions?.some(car => car.key === shownCompanion() && !car.hidden)) {
+          keepLevel(next.access?.level);
+          setAccount(next);
+          return;
+        }
         // 隐藏了，或又回到账号里
         look();
-        selection = next;
       }
-      const [next, sample, stamp, orders] = await Promise.all([selection ?? bridge.status(), fetchVehicleData(), loadFetchMeta(), loadChangeFetchMeta()]);
+      const car = keyOf(next);
+      const [sample, stamp, orders] = await Promise.all([fetchVehicleData(car), loadFetchMeta(car), loadChangeFetchMeta(car)]);
       if (id !== request.current) return;
       keepLevel(next.access?.level);
       setAccount(next);
-      if (!switching.current) setPendingCar(null);
       const carId = sample?.data?.status?.vehicle_id;
       const match = !next.loggedIn || (next.vehicleId && (!carId || carId === next.vehicleId));
       setData(match ? sample : null);
@@ -173,11 +180,12 @@ export default function Desktop() {
       setError(current => current === unreachable.current ? "" : current);
     } catch (err) {
       if (id !== request.current) return;
-      if (!switching.current) setPendingCar(null);
       // 车已经换了，只是它的数据没有读到
-      if (selection?.loggedIn) {
-        setAccount(selection);
+      if (next && keyOf(next) !== shown.current) {
+        keepLevel(next.access?.level);
+        setAccount(next);
         setData(null);
+        setMeta(null);
       }
       unreachable.current = String(err instanceof Error ? err.message : err || "无法读取车辆");
       setError(unreachable.current);
@@ -213,17 +221,15 @@ export default function Desktop() {
       }
       if (command === "selection" && selection) {
         setError("");
+        setPendingCar(null);
         look();
         if (!selection.loggedIn && !selection.unbound) {
-          setPendingCar(null);
           setData(null);
           setMeta(null);
           setAccount(selection);
           setPage("account");
         } else {
           setPage(current => current === "account" && selection.vehicleId ? "home" : current);
-          // 换好以前，页面上还是上一辆车
-          setPendingCar(selection.vehicleId);
           void load(selection);
         }
       }
@@ -234,16 +240,11 @@ export default function Desktop() {
     if (car.id === account?.vehicleId) return leaveCompanion();
     look();
     setPendingCar(car.id);
-    switching.current = true;
     setBusy(true);
     setError("");
-    try {
-      const selection = await bridge.select(car.id).finally(() => { switching.current = false; });
-      await load(selection);
-    } catch {
-      setPendingCar(null);
-      setError("车辆切换失败，请在「我的账号」中重新读取车辆。");
-    } finally { setBusy(false); }
+    try { await load(await bridge.select(car.id)); }
+    catch { setError("车辆切换失败，请在「我的账号」中重新读取车辆。"); }
+    finally { setPendingCar(null); setBusy(false); }
   };
   const brand = brandOf(account?.companions?.find(car => car.key === companionKey)?.brand ?? account?.brand);
   const known = Boolean(account?.loggedIn || account?.cars.length);
@@ -266,8 +267,8 @@ export default function Desktop() {
     energy: account?.loggedIn && orderMeta?.ok === false ? "订单同步失败" : "",
     settings: account && !account.loggedIn && !account.unbound ? account.message || "需要登录" : "",
   };
-  // 换一辆车看时页面从头来，不然上一辆的内容还在，改的却是这一辆。这两页不是哪辆车的
-  const about = page === "account" || page === "app" ? "" : account?.vehicleId;
+  // 换一辆车看时页面从头来，不然上一辆的内容还在。这几页不是哪辆车的
+  const about = ["account", "app", "dispatch"].includes(page) ? "" : account?.vehicleId;
   const navItem = (item: NavGroup) => <button key={item.id} className="side-item" aria-current={item === group ? "true" : undefined}
     onClick={() => setPage(item.pages[0])}><SymbolIcon name={item.id} />{item.label}
     {marks[item.id] && <i className="mark" role="img" aria-label={marks[item.id]} title={marks[item.id]} />}</button>;
@@ -313,15 +314,15 @@ export default function Desktop() {
         {refreshAction && <button onClick={() => void refresh()} title={refreshAction.label + " (⌘R)"}
           aria-label={refreshAction.label} disabled={!canRefresh}><SymbolIcon name="refresh" /></button>}
       </header>
-      <div className="mac-content" inert={pendingCar !== null} key={[page, companionKey, about, account?.loggedIn].join()}>
+      <div className="mac-content" key={[page, companionKey, about, account?.loggedIn].join()}>
         {warning && <div className={"problem" + (account?.unbound && warning === expired ? " quiet" : "")} role="alert"><p>{warning}</p>
-          {remedy && <button onClick={() => { const log = remedy === "查看运行日志"; setShowLog(log); setPage(log ? "sync" : "account"); }}>{remedy}</button>}</div>}
+          {remedy && <button onClick={() => { const log = remedy === "查看运行日志"; setPanel(log ? "log" : null); setPage(log ? "sync" : "account"); }}>{remedy}</button>}</div>}
         <ErrorBoundary>{account && (visiblePage === "home"
           ? visitor && !account.cars.length ? <p className="empty-state">暂时没有你可以看的车，请联系管理员。</p>
           : <VehicleOverview account={account} car={activeCar} data={data} navigate={setPage} />
-          : isModule(visiblePage) ? <ModulePage page={visiblePage} vehicleId={account.vehicleId} companion={companion} revision={revision} onAccount={() => setPage("account")} />
-          : <Workspace section={visiblePage} revision={revision} syncPanel={showLog ? "log" : null}
-              navigate={(next, panel) => { setShowLog(panel === "log"); setPage(next); }}
+          : isModule(visiblePage) ? <ModulePage page={visiblePage} vehicle={shown.current} companion={companion} revision={revision} signedIn={account.loggedIn} onAccount={() => setPage("account")} />
+          : <Workspace section={visiblePage} revision={revision} syncPanel={panel} onPanel={setPanel}
+              navigate={(next, panel) => { setPanel(panel ?? null); setPage(next); }}
               onLook={car => { setError(""); look(car); setPage("companion"); }} />)}
           {/* 服务器连不上时读不到账号，这时也要能断开 */}
           {!account && <div className="workspace"><ServerConnection /></div>}</ErrorBoundary>

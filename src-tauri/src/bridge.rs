@@ -38,6 +38,8 @@ pub struct AccountStatus {
 #[derive(Debug, Clone, Serialize)]
 pub struct CarStatus {
     pub id: String,
+    /// The main window names its car with this in every request.
+    pub key: String,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -122,6 +124,7 @@ pub fn translate_session(body: &Value) -> Translated {
             keys.insert(id.to_string(), key.clone());
             cars.push(CarStatus {
                 id: id.to_string(),
+                key: key.clone(),
                 name,
                 model,
                 image,
@@ -292,7 +295,7 @@ mod tests {
         let session = |result: &str, notice: &str| {
             translate_session(&json!({
                 "phase": "idle", "notice": notice,
-                "session": { "result": result, "vehicles": [{ "id": "v1", "expired": result == "reauth" }] },
+                "session": { "result": result, "vehicles": [{ "id": "v1", "key": "k1", "expired": result == "reauth" }] },
             }))
             .status
         };
@@ -300,6 +303,10 @@ mod tests {
         assert!(!refused.logged_in);
         assert_eq!(refused.message, "登录已失效，已停止更新，请重新登录");
         assert!(refused.cars[0].expired, "the car stays, with its records");
+        assert_eq!(
+            refused.cars[0].key, "k1",
+            "the window asks for its car by this"
+        );
         // Who unbound the account does not want to be asked to sign in again.
         let unbound = json!({ "session": { "result": "reauth", "unbound": true, "vehicles": [] } });
         let unbound = translate_session(&unbound).status;

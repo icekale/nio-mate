@@ -19,7 +19,7 @@ const billNote = ({ bill, periods }: RentRun) => bill === "expected" ? "账单�
 interface Draft { index: number | null; kind: FixedCost["kind"]; name: string; amount: string; per: FixedCost["per"]; from: string; to: string }
 
 /** 当前车辆的固定支出，按天分摊到成本回顾。电池租金取自蔚来账单，其余由车主填写；填写的租金优先 */
-export function FixedCosts({ saved, car, onSaved }: { saved: Costs; car: string; onSaved: () => Promise<void> }) {
+export function FixedCosts({ saved, car, onSaved }: { saved: Costs; car: string; onSaved: (costs: Costs) => Promise<void> }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pickedUp, setPickedUp] = useState(saved.pickedUp ?? "");
   const [busy, setBusy] = useState(false);
@@ -36,7 +36,7 @@ export function FixedCosts({ saved, car, onSaved }: { saved: Costs; car: string;
       const res = await localFetch("/api/fixed-costs", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(body.error || `保存失败 (${res.status})`);
-      await onSaved();
+      await onSaved(next);
       setDraft(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存失败");

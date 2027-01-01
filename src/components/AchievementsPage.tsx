@@ -88,7 +88,7 @@ export function AchievementsPage({ stamp }: { stamp: unknown }) {
   const earned = all.filter(badge => badge.day);
   const records = personalRecords(data);
   const steps = milestones(data);
-  if (!data.bills.length && !data.drives.length) return <p className="empty-state">有行程或补能记录后，纪录和徽章会显示在这里。</p>;
+  if (!data.bills.length && !data.drives.length) return <div className="statistics">{error && <LoadNote error={error} kept />}<p className="empty-state">有行程或补能记录后，纪录和徽章会显示在这里。</p></div>;
   return <div className="statistics">
     {error && <LoadNote error={error} kept />}
     <YearReview data={data} />

@@ -103,7 +103,7 @@
 
 ### 2.5 多车寻址与作用域
 
-- **app-server / 桌面**：无 `X-Vehicle` 头。作用域来自桌面会话 `activeSession()`（`scripts/nio-session.ts`）：
+- **app-server / 桌面**：可以没有 `X-Vehicle` 头；Mac 应用的主窗口会写明显示的是哪辆车，菜单栏换车以后、窗口更新以前，改的仍是那一辆。没有写时：作用域来自桌面会话 `activeSession()`（`scripts/nio-session.ts`）：
   - `profile = currentProfileName()`，即 `activeSession()?.login?.profile ?? "local"`。
   - `vehicleId = activeSession()?.login?.vehicleId ?? "default"`。
   - 按 `(profile, vehicleId)` 隔离：`/api/drives`、`/api/drives/{id}`、`/api/vehicle-states`、`/api/software-updates`、`/api/energy-summary`、`/api/energy-sessions*`、`/api/geofences*`、`/api/car-settings`。

@@ -6,10 +6,15 @@ import { brandOf, type Brand } from "../../apps/web/nav.js";
 export const workspaceKey = typeof window !== "undefined" && (location.pathname === "/modules/index.html" || location.pathname === "/react/index.html")
   ? new URLSearchParams(location.search).get("vehicle") : null;
 
-/** Mac 应用的主窗口正在看的老伙伴；其他时候不指明车辆，由服务回答当前的车 */
+/** Mac 应用的主窗口正在看的老伙伴 */
 let companionKey = "";
 export const lookAtCompanion = (key: string) => { companionKey = key; };
 export const shownCompanion = () => workspaceKey ?? companionKey;
+/** Mac 应用的主窗口显示的车。菜单栏随时能换车，这时页面上还是上一辆的内容，所以每个请求都写明是哪辆 */
+let carKey = "";
+export const showCar = (key: string) => { carKey = key; };
+/** 页面上的内容属于哪辆车；没有车时是空的，由服务决定 */
+export const shownCar = () => shownCompanion() || carKey;
 
 const ACCOUNT = "nio-rewards-account";
 /** 福利页面正在看的账号；没选过时跟着当前车辆 */
@@ -27,7 +32,7 @@ const isReward = (path: string) => /^\/(api\/(checkin-history|fetch-checkin|fetc
 
 export function localFetch(path: string, init?: RequestInit) {
   const headers = new Headers(init?.headers);
-  if (shownCompanion() && !headers.has("X-Vehicle")) headers.set("X-Vehicle", shownCompanion());
+  if (shownCar() && !headers.has("X-Vehicle")) headers.set("X-Vehicle", shownCar());
   if (rewardsAccount && isReward(path) && !headers.has("X-Account")) headers.set("X-Account", rewardsAccount);
   return fetch(path, { ...init, headers });
 }

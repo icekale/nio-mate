@@ -5,6 +5,8 @@ import type { Companion } from "./companions";
 import type { RadioShown } from "./radio";
 export interface NioCar {
   id: string;
+  /** 请求里用它写明是哪辆车 */
+  key?: string;
   name: string;
   model?: string;
   /** 蔚来返回的实车图，由本机服务提供 */
