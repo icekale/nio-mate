@@ -78,7 +78,7 @@ fn car() -> nio_auth::NioCar {
         id: "raw-id".into(),
         name: "NIO Mate ET5".into(),
         model: Some("ET5".into()),
-        image: None,
+        image: Some("https://example.invalid/et5.png".into()),
     }
 }
 
@@ -110,6 +110,13 @@ fn a_reading_becomes_the_documented_state() {
         "offcar_mode_status": {"defender_mode": 2, "camping_mode": 0, "pet_mode": 0, "power_hold_mode": 0},
         "heating_status": {"hv_batt_pre_sts": 0, "btry_warm_up_sts": 1},
         "lv_batt_status": {"lv_batt_soc_fr": 90, "lv_batt_soc_re": 97},
+        // This wheel has not measured anything yet.
+        "tyre_status": {
+            "front_left_wheel_press_bar": 2.5, "front_left_wheel_temp": 24,
+            "front_right_wheel_press_bar": 2.4, "front_right_wheel_temp": 23,
+            "rear_left_wheel_press_bar": 0, "rear_left_wheel_temp": 0,
+            "rear_right_wheel_press_bar": 2.5, "rear_right_wheel_temp": 25,
+        },
         "connection_status": {"connected": true, "cdc_connected": false},
         "fota_status": {
             "fota_status": 4, "current_version": "2.5.0", "last_version": "2.4.0", "flash_progress": 570,
@@ -145,6 +152,10 @@ fn a_reading_becomes_the_documented_state() {
         "/open_windows",
         "/modes/guard",
         "/state_since",
+        "/tyre_bar/front_left",
+        "/tyre_temp_c/front_left",
+        "/range_achieved_percent",
+        "/charge_full_at",
     ] {
         assert_eq!(sent.pointer(path), Some(&Value::Null), "{path}");
     }
@@ -187,8 +198,13 @@ async fn cars_and_trips_reach_the_broker_until_it_is_switched_off() {
     let vectors = include_str!("../../../fixtures/session/vectors.json");
     let vectors: Value = serde_json::from_str(vectors).unwrap();
     let account = vectors["shapes"]["savedAccount"].clone();
-    let account: nio_auth::SavedAccount = serde_json::from_value(account).unwrap();
+    let mut account: nio_auth::SavedAccount = serde_json::from_value(account).unwrap();
     let profile = account.login.profile.clone();
+    // Not downloaded yet, so its model is shown until it is.
+    let image = "https://example.invalid/own.png";
+    let login_car = account.login.cars.iter_mut();
+    let login_car = { login_car }.find(|car| car.id == "vehicle-1").unwrap();
+    (login_car.model, login_car.image) = (Some("ET5T".into()), Some(image.into()));
     let data = root.join("data");
     let own = data.join("profiles").join(&profile);
     std::fs::create_dir_all(&own).unwrap();
@@ -199,6 +215,14 @@ async fn cars_and_trips_reach_the_broker_until_it_is_switched_off() {
         std::fs::write(data.join("settings.env"), text).unwrap();
     };
     configure("1");
+    std::fs::create_dir_all(root.join("cars")).unwrap();
+    for model in ["ET5", "ET5T"] {
+        std::fs::write(
+            root.join(format!("cars/{model}.webp")),
+            format!("an {model}"),
+        )
+        .unwrap();
+    }
     let store = nio_store::Store::open_data_dir(&data.join("data")).unwrap();
     let start = nio_mated::persist::current_timestamp() - 600_000;
     let record = |minute: i64, state: i64| {
@@ -269,6 +293,10 @@ async fn cars_and_trips_reach_the_broker_until_it_is_switched_off() {
             .collect::<Vec<_>>()
     };
     assert_eq!(keys(&sent), keys(&example));
+    let picture = format!("nio_mate/cars/{car}/picture");
+    assert_eq!(wait(picture.clone(), "an ").await, (true, "an ET5T".into()));
+    let saved = format!("car-image-{}.webp", nio_auth::image_version(image));
+    std::fs::write(own.join("vehicle-1").join(saved), "its own").unwrap();
 
     for minute in 1..=4 {
         record(minute, 1);
@@ -281,6 +309,7 @@ async fn cars_and_trips_reach_the_broker_until_it_is_switched_off() {
         (&trip["start_soc"], &trip["end_soc"]),
         (&json!(80.0), &json!(75.0))
     );
+    assert!(wait(picture.clone(), "its own").await.0);
 
     configure("0");
     wait("nio_mate/service/availability".into(), "offline").await;
@@ -291,6 +320,9 @@ async fn cars_and_trips_reach_the_broker_until_it_is_switched_off() {
     let soc = format!("homeassistant/sensor/nio_mate_{car}_soc/config");
     let last = log.iter().rev().find(|(topic, ..)| *topic == soc).unwrap();
     assert_eq!(last.2, "", "the entity is removed again");
+    let pictures = log.iter().filter(|(topic, ..)| *topic == picture);
+    let pictures: Vec<_> = pictures.map(|(_, _, body)| body.as_str()).collect();
+    assert_eq!(pictures, ["an ET5T", "its own", ""]);
     publisher.abort();
     std::fs::remove_dir_all(root).unwrap();
 }

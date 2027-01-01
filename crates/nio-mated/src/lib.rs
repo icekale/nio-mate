@@ -16,6 +16,7 @@ pub mod fetch_log;
 mod firefly_welfare;
 mod free_swaps;
 mod fuel_prices;
+pub mod home_assistant;
 pub mod login;
 pub mod monthly_report;
 pub mod mqtt;

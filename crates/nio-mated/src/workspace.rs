@@ -2370,6 +2370,22 @@ impl WorkspaceHandler for DaemonWorkspace {
         self.inner.answer(asked)
     }
 
+    fn home_cars(
+        &self,
+        scope: nio_api::WorkspaceScope,
+        places: bool,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<Value>, String>> + Send>> {
+        let (db_dir, env_file) = (self.data_dir.clone(), self.env_file.clone());
+        let work = move || {
+            let env = crate::change::job_env(&env_file);
+            crate::home_assistant::cars(&db_dir, &env, &scope, places, now_ms())
+        };
+        Box::pin(async move {
+            let done = tokio::task::spawn_blocking(work).await;
+            done.unwrap_or_else(|_| Err("读取车况失败".into()))
+        })
+    }
+
     fn has_records(&self) -> bool {
         // Settings can hold passwords and tokens before there is any record.
         let root = self.data_dir.parent().unwrap_or(&self.data_dir);

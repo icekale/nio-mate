@@ -3,6 +3,7 @@
   "car_id": "1d04e9d8e8538f999b4f3f68",
   "name": "NIO Mate ET5",
   "model": "ET5",
+  "picture": "c76516bd2afc",
   "published_at": 1780300060000,
   "sampled_at": 1780299900000,
   "fetch": {
@@ -17,6 +18,7 @@
   "soc": 62.5,
   "range_km": 310,
   "actual_range_km": 270,
+  "range_achieved_percent": 87.1,
   "mileage_km": 15871,
   "vehicle_state": 3,
   "charge_state": 1,
@@ -24,6 +26,7 @@
   "charging_voltage_v": 380.5,
   "charging_current_a": 18.4,
   "charge_minutes_left": 263.0,
+  "charge_full_at": 1780315780000,
   "charge_limit_soc": 90.0,
   "charge_energy_added_kwh": 12.4,
   "battery_preheating": false,
@@ -57,6 +60,18 @@
     "camping": false,
     "pet": false,
     "power_hold": false
+  },
+  "tyre_bar": {
+    "front_left": 2.5,
+    "front_right": 2.4,
+    "rear_left": null,
+    "rear_right": 2.5
+  },
+  "tyre_temp_c": {
+    "front_left": 24.0,
+    "front_right": 23.0,
+    "rear_left": null,
+    "rear_right": 25.0
   },
   "latitude": 31.2304,
   "longitude": 121.4737,

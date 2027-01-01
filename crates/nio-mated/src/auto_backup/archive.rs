@@ -68,6 +68,7 @@ fn kept(path: &Path) -> bool {
             | super::FILE
             | nio_auth::OWNER_FILE
             | nio_auth::READER_FILE
+            | nio_auth::HOME_FILE
             | KEY
     );
     let passing = [

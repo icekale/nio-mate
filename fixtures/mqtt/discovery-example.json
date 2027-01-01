@@ -24,6 +24,7 @@
       },
       "device_class": "connectivity",
       "entity_category": "diagnostic",
+      "icon": "mdi:car-connected",
       "name": "车机在线",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -53,6 +54,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "running",
+      "icon": "mdi:heat-wave",
       "name": "电池预热",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -82,6 +84,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "running",
+      "icon": "mdi:heat-wave",
       "name": "电池保温",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -111,6 +114,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "running",
+      "icon": "mdi:tent",
       "name": "露营模式",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -140,6 +144,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "opening",
+      "icon": "mdi:ev-plug-type2",
       "name": "充电口",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -198,6 +203,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "running",
+      "icon": "mdi:fan",
       "name": "空调",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -257,6 +263,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "door",
+      "icon": "mdi:car-door",
       "name": "左前门",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -286,6 +293,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "door",
+      "icon": "mdi:car-door",
       "name": "右前门",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -315,6 +323,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "door",
+      "icon": "mdi:car-door",
       "name": "左后门",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -344,6 +353,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "door",
+      "icon": "mdi:car-door",
       "name": "右后门",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -373,6 +383,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "door",
+      "icon": "mdi:car-door",
       "name": "门盖未关",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -432,6 +443,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "running",
+      "icon": "mdi:shield-car",
       "name": "守卫模式",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -461,6 +473,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "door",
+      "icon": "mdi:car",
       "name": "前舱盖",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -519,6 +532,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "running",
+      "icon": "mdi:paw",
       "name": "宠物模式",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -548,6 +562,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "running",
+      "icon": "mdi:power",
       "name": "离车不下电",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -606,6 +621,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "door",
+      "icon": "mdi:car-back",
       "name": "尾门",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -809,6 +825,7 @@
         "name": "NIO Mate ET5",
         "sw_version": "2.4.0"
       },
+      "icon": "mdi:car",
       "json_attributes_template": "{{ {'latitude': value_json.latitude, 'longitude': value_json.longitude, 'gps_accuracy': 0} | tojson if value_json.latitude is not none else '{}' }}",
       "json_attributes_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
       "name": "位置",
@@ -816,6 +833,32 @@
       "payload_not_available": "offline",
       "source_type": "gps",
       "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_location"
+    },
+    "homeassistant/image/nio_mate_1d04e9d8e8538f999b4f3f68_picture/config": {
+      "availability": [
+        {
+          "topic": "nio_mate/service/availability"
+        },
+        {
+          "topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability"
+        }
+      ],
+      "availability_mode": "all",
+      "content_type": "image/webp",
+      "device": {
+        "identifiers": [
+          "nio_mate_1d04e9d8e8538f999b4f3f68"
+        ],
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "name": "NIO Mate ET5",
+        "sw_version": "2.4.0"
+      },
+      "image_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/picture",
+      "name": "车图",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_picture"
     },
     "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_actual_range/config": {
       "availability": [
@@ -837,11 +880,13 @@
         "sw_version": "2.4.0"
       },
       "device_class": "distance",
+      "icon": "mdi:road-variant",
       "name": "实际续航",
       "payload_available": "online",
       "payload_not_available": "offline",
       "state_class": "measurement",
       "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 0,
       "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_actual_range",
       "unit_of_measurement": "km",
       "value_template": "{{ value_json.actual_range_km }}"
@@ -866,14 +911,43 @@
         "sw_version": "2.4.0"
       },
       "device_class": "energy",
+      "icon": "mdi:battery-plus",
       "name": "最近一次充入电量",
       "payload_available": "online",
       "payload_not_available": "offline",
       "state_class": "total_increasing",
       "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 1,
       "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_charge_energy_added",
       "unit_of_measurement": "kWh",
       "value_template": "{{ value_json.charge_energy_added_kwh }}"
+    },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_charge_full_at/config": {
+      "availability": [
+        {
+          "topic": "nio_mate/service/availability"
+        },
+        {
+          "topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability"
+        }
+      ],
+      "availability_mode": "all",
+      "device": {
+        "identifiers": [
+          "nio_mate_1d04e9d8e8538f999b4f3f68"
+        ],
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "name": "NIO Mate ET5",
+        "sw_version": "2.4.0"
+      },
+      "device_class": "timestamp",
+      "name": "预计充满时间",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_charge_full_at",
+      "value_template": "{{ (value_json.charge_full_at / 1000) | as_datetime if value_json.charge_full_at else none }}"
     },
     "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_charge_limit/config": {
       "availability": [
@@ -894,11 +968,13 @@
         "name": "NIO Mate ET5",
         "sw_version": "2.4.0"
       },
+      "icon": "mdi:battery-lock",
       "name": "充电上限",
       "payload_available": "online",
       "payload_not_available": "offline",
       "state_class": "measurement",
       "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 0,
       "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_charge_limit",
       "unit_of_measurement": "%",
       "value_template": "{{ value_json.charge_limit_soc }}"
@@ -986,6 +1062,7 @@
       "payload_not_available": "offline",
       "state_class": "measurement",
       "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 0,
       "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_charging_power",
       "unit_of_measurement": "W",
       "value_template": "{{ value_json.charging_power_w }}"
@@ -1038,6 +1115,7 @@
         "name": "NIO Mate ET5",
         "sw_version": "2.4.0"
       },
+      "icon": "mdi:map-marker-radius",
       "name": "地理围栏",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -1070,6 +1148,7 @@
       "payload_not_available": "offline",
       "state_class": "measurement",
       "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 1,
       "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_inside_temp",
       "unit_of_measurement": "°C",
       "value_template": "{{ value_json.inside_temp_c }}"
@@ -1154,11 +1233,13 @@
         "sw_version": "2.4.0"
       },
       "device_class": "distance",
+      "icon": "mdi:counter",
       "name": "总里程",
       "payload_available": "online",
       "payload_not_available": "offline",
       "state_class": "total_increasing",
       "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 0,
       "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_mileage",
       "unit_of_measurement": "km",
       "value_template": "{{ value_json.mileage_km }}"
@@ -1188,6 +1269,7 @@
       "payload_not_available": "offline",
       "state_class": "measurement",
       "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 1,
       "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_outside_temp",
       "unit_of_measurement": "°C",
       "value_template": "{{ value_json.outside_temp_c }}"
@@ -1212,14 +1294,46 @@
         "sw_version": "2.4.0"
       },
       "device_class": "distance",
+      "icon": "mdi:map-marker-distance",
       "name": "标准续航",
       "payload_available": "online",
       "payload_not_available": "offline",
       "state_class": "measurement",
       "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 0,
       "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_range",
       "unit_of_measurement": "km",
       "value_template": "{{ value_json.range_km }}"
+    },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_range_achieved/config": {
+      "availability": [
+        {
+          "topic": "nio_mate/service/availability"
+        },
+        {
+          "topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability"
+        }
+      ],
+      "availability_mode": "all",
+      "device": {
+        "identifiers": [
+          "nio_mate_1d04e9d8e8538f999b4f3f68"
+        ],
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "name": "NIO Mate ET5",
+        "sw_version": "2.4.0"
+      },
+      "icon": "mdi:percent-outline",
+      "name": "续航达成率",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "state_class": "measurement",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 0,
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_range_achieved",
+      "unit_of_measurement": "%",
+      "value_template": "{{ value_json.range_achieved_percent }}"
     },
     "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_sampled_at/config": {
       "availability": [
@@ -1274,6 +1388,7 @@
       "payload_not_available": "offline",
       "state_class": "measurement",
       "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 0,
       "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_soc",
       "unit_of_measurement": "%",
       "value_template": "{{ value_json.soc }}"
@@ -1298,6 +1413,7 @@
         "sw_version": "2.4.0"
       },
       "entity_category": "diagnostic",
+      "icon": "mdi:chip",
       "name": "软件版本",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -1325,6 +1441,7 @@
         "sw_version": "2.4.0"
       },
       "device_class": "enum",
+      "icon": "mdi:car",
       "name": "车辆状态",
       "options": [
         "driving",
@@ -1365,6 +1482,189 @@
       "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_state_since",
       "value_template": "{{ (value_json.state_since / 1000) | as_datetime if value_json.state_since else none }}"
     },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_tyre_front_left/config": {
+      "availability": [
+        {
+          "topic": "nio_mate/service/availability"
+        },
+        {
+          "topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability"
+        }
+      ],
+      "availability_mode": "all",
+      "device": {
+        "identifiers": [
+          "nio_mate_1d04e9d8e8538f999b4f3f68"
+        ],
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "name": "NIO Mate ET5",
+        "sw_version": "2.4.0"
+      },
+      "device_class": "pressure",
+      "icon": "mdi:tire",
+      "name": "左前胎压",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "state_class": "measurement",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 1,
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_tyre_front_left",
+      "unit_of_measurement": "bar",
+      "value_template": "{{ value_json.tyre_bar.front_left }}"
+    },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_tyre_front_right/config": {
+      "availability": [
+        {
+          "topic": "nio_mate/service/availability"
+        },
+        {
+          "topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability"
+        }
+      ],
+      "availability_mode": "all",
+      "device": {
+        "identifiers": [
+          "nio_mate_1d04e9d8e8538f999b4f3f68"
+        ],
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "name": "NIO Mate ET5",
+        "sw_version": "2.4.0"
+      },
+      "device_class": "pressure",
+      "icon": "mdi:tire",
+      "name": "右前胎压",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "state_class": "measurement",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 1,
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_tyre_front_right",
+      "unit_of_measurement": "bar",
+      "value_template": "{{ value_json.tyre_bar.front_right }}"
+    },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_tyre_rear_right/config": {
+      "availability": [
+        {
+          "topic": "nio_mate/service/availability"
+        },
+        {
+          "topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability"
+        }
+      ],
+      "availability_mode": "all",
+      "device": {
+        "identifiers": [
+          "nio_mate_1d04e9d8e8538f999b4f3f68"
+        ],
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "name": "NIO Mate ET5",
+        "sw_version": "2.4.0"
+      },
+      "device_class": "pressure",
+      "icon": "mdi:tire",
+      "name": "右后胎压",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "state_class": "measurement",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 1,
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_tyre_rear_right",
+      "unit_of_measurement": "bar",
+      "value_template": "{{ value_json.tyre_bar.rear_right }}"
+    },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_tyre_temp_front_left/config": {
+      "availability": [
+        {
+          "topic": "nio_mate/service/availability"
+        },
+        {
+          "topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability"
+        }
+      ],
+      "availability_mode": "all",
+      "device": {
+        "identifiers": [
+          "nio_mate_1d04e9d8e8538f999b4f3f68"
+        ],
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "name": "NIO Mate ET5",
+        "sw_version": "2.4.0"
+      },
+      "device_class": "temperature",
+      "name": "左前胎温",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "state_class": "measurement",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 0,
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_tyre_temp_front_left",
+      "unit_of_measurement": "°C",
+      "value_template": "{{ value_json.tyre_temp_c.front_left }}"
+    },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_tyre_temp_front_right/config": {
+      "availability": [
+        {
+          "topic": "nio_mate/service/availability"
+        },
+        {
+          "topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability"
+        }
+      ],
+      "availability_mode": "all",
+      "device": {
+        "identifiers": [
+          "nio_mate_1d04e9d8e8538f999b4f3f68"
+        ],
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "name": "NIO Mate ET5",
+        "sw_version": "2.4.0"
+      },
+      "device_class": "temperature",
+      "name": "右前胎温",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "state_class": "measurement",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 0,
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_tyre_temp_front_right",
+      "unit_of_measurement": "°C",
+      "value_template": "{{ value_json.tyre_temp_c.front_right }}"
+    },
+    "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_tyre_temp_rear_right/config": {
+      "availability": [
+        {
+          "topic": "nio_mate/service/availability"
+        },
+        {
+          "topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/availability"
+        }
+      ],
+      "availability_mode": "all",
+      "device": {
+        "identifiers": [
+          "nio_mate_1d04e9d8e8538f999b4f3f68"
+        ],
+        "manufacturer": "NIO",
+        "model": "ET5",
+        "name": "NIO Mate ET5",
+        "sw_version": "2.4.0"
+      },
+      "device_class": "temperature",
+      "name": "右后胎温",
+      "payload_available": "online",
+      "payload_not_available": "offline",
+      "state_class": "measurement",
+      "state_topic": "nio_mate/cars/1d04e9d8e8538f999b4f3f68/state",
+      "suggested_display_precision": 0,
+      "unique_id": "nio_mate_1d04e9d8e8538f999b4f3f68_tyre_temp_rear_right",
+      "unit_of_measurement": "°C",
+      "value_template": "{{ value_json.tyre_temp_c.rear_right }}"
+    },
     "homeassistant/sensor/nio_mate_1d04e9d8e8538f999b4f3f68_update_download/config": {
       "availability": [
         {
@@ -1385,6 +1685,7 @@
         "sw_version": "2.4.0"
       },
       "entity_category": "diagnostic",
+      "icon": "mdi:download",
       "name": "升级下载进度",
       "payload_available": "online",
       "payload_not_available": "offline",
@@ -1414,6 +1715,7 @@
         "sw_version": "2.4.0"
       },
       "entity_category": "diagnostic",
+      "icon": "mdi:progress-wrench",
       "name": "升级安装进度",
       "payload_available": "online",
       "payload_not_available": "offline",
