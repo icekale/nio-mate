@@ -794,7 +794,7 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .cost-review .stat-legend { flex-wrap: wrap; }
 .cost-review dl { margin: 8px 0 0; font-size: 13px; }
 .cost-review dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--stroke); }
-.cost-review dt { flex: none; color: var(--muted); }
+.cost-review dt { flex: none; max-width: 60%; color: var(--muted); }
 .cost-review dd { margin: 0; text-align: right; font-weight: 600; }
 .cost-review dd small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
 .swap-costs .stat-legend { flex-wrap: wrap; }
