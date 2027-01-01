@@ -1,4 +1,5 @@
 import { localFetch } from "./local-api";
+import type { VehicleStatistics } from "./statistics";
 
 export type TimelineKind = "drive" | "charge" | "swap" | "parked";
 export type TimelineFilter = "all" | TimelineKind;
@@ -164,14 +165,32 @@ export async function fetchEnergySessions(): Promise<EnergySessionRecord[]> {
 /** 按前后两段行程的电量推算的充电，没有准确时间；地点是前一段行程的终点，花费按那里的围栏电价估算 */
 export const isEstimated = (session: EnergySessionRecord) => session.source === "trips";
 
-export async function fetchTimelineData(): Promise<TimelineItem[]> {
-  const [drives, earlier, sessions, states] = await Promise.all([
+export interface TimelineData {
+  /** 从新到旧 */
+  items: TimelineItem[];
+  /** 蔚来只有每天的里程、没有单次行程的日子，各开了多少公里 */
+  unlistedKm: Map<string, number>;
+}
+
+/** 旧版服务器没有，读不到时为空 */
+async function fetchUnlistedKm(): Promise<Map<string, number>> {
+  try {
+    const body = (await (await localFetch("/api/statistics")).json()) as { statistics?: VehicleStatistics };
+    return new Map(body.statistics?.days.flatMap(({ day, driveUnlistedKm }): Array<[string, number]> => driveUnlistedKm ? [[day, driveUnlistedKm]] : []));
+  } catch {
+    return new Map();
+  }
+}
+
+export async function fetchTimelineData(): Promise<TimelineData> {
+  const [drives, earlier, sessions, states, unlistedKm] = await Promise.all([
     apiList<DriveRecord>("/api/drives?limit=100000", "drives"),
     fetchEarlierDrives(),
     fetchEnergySessions(),
     apiList<VehicleStateRecord>("/api/vehicle-states?earlier=1", "states"),
+    fetchUnlistedKm(),
   ]);
-  return buildTimeline([...drives, ...earlier], sessions, states);
+  return { items: buildTimeline([...drives, ...earlier], sessions, states), unlistedKm };
 }
 
 /** 以前的行程在换电站断开，这么短的停留就是换电本身 */

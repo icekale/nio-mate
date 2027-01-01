@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildTimeline, type DriveRecord, type EnergySessionRecord, type VehicleStateRecord } from "./timeline";
-import { dayCurve, dayPlaces, dayRows, itemsByDay, itemsWithin, placeOf, totalsOf } from "./timeline-days";
+import { dayCurve, dayPlaces, dayRows, itemsByDay, itemsWithin, placeOf, totalsOf, unlistedWithin } from "./timeline-days";
 
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
 const drive = (id: string, startAt: number, endAt: number, startSoc: number, endSoc: number) =>
@@ -55,4 +55,15 @@ test("一天去过的地方连成一句，中间的地点不重复", () => {
 test("里程只算在出发的那天", () => {
   const days = itemsByDay(items);
   assert.deepEqual(["2026-12-24", "2026-12-25"].map(day => totalsOf(itemsWithin(days, { first: day, last: day })).km), [20, 0]);
+});
+
+test("只有每天里程的日子算进里程，不算进次数和时间", () => {
+  const unlistedKm = new Map([["2026-12-18", 86.5], ["2026-12-19", 13.5]]);
+  const totals = (first: string, last: string) => {
+    const { km, unlistedKm: unlisted, drives, driveMinutes } = totalsOf(itemsWithin(itemsByDay(items), { first, last }), unlistedWithin(unlistedKm, { first, last }));
+    return [km, unlisted, drives, driveMinutes];
+  };
+  assert.deepEqual(totals("2026-12-18", "2026-12-24"), [140, 100, 2, 180]);
+  assert.deepEqual(totals("2026-12-19", "2026-12-19"), [13.5, 13.5, 0, 0]);
+  assert.deepEqual(totals("2026-12-20", "2026-12-24"), [40, 0, 2, 180]);
 });
