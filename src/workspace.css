@@ -313,6 +313,7 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .workspace .reward-stats dt { color: var(--muted); font-size: 12px; }
 .workspace .reward-stats dd { font-size: 18px; font-weight: 600; line-height: 1.5; }
 .workspace .reward-stats dd.muted { font-size: 12px; font-weight: 400; }
+.workspace .reward-stats + .api-form { margin-top: 16px; }
 .workspace .reward-block { margin-top: 20px; }
 .workspace .reward-block h3 { display: flex; align-items: baseline; gap: 7px; margin-bottom: 4px; font-size: 13px; }
 .workspace .reward-block h3 span { color: var(--muted); font-weight: 400; }
@@ -730,6 +731,8 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .journey-days { gap: 14px; margin-top: 16px; }
 .journey-days > li { padding-left: 12px; border-left: 3px solid; }
 .journey-days h3 { margin: 0; }
+.camping .journey-days > li { border-color: var(--accent); }
+.camping .journey-days .btn { margin-top: 10px; }
 .journey-days h3 small { font-weight: 400; color: var(--muted); }
 .journey-days time { display: inline-block; min-width: 52px; color: var(--muted); }
 .badge-grid { margin: 14px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 18px 12px; }
@@ -751,6 +754,7 @@ html.embedded { color-scheme: light; --stage: linear-gradient(180deg, var(--sky)
 .recap .stat-note { font-size: 12px; font-weight: 400; }
 .poster > .stat-chart { padding: 0; border: 0; box-shadow: none; background: none; }
 .poster-options { display: grid; align-content: start; justify-items: start; gap: 12px; font-size: 13px; }
+.poster-options :is(.stat-note, .empty-state) { margin: 0; }
 .poster img { width: 100%; max-width: 360px; border-radius: var(--radius-block); box-shadow: 0 2px 14px rgb(0 0 0 / 14%); }
 .cost-total { margin: 10px 0 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .cost-total strong { font-size: 28px; line-height: 1.2; }

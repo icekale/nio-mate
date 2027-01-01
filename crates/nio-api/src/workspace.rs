@@ -754,6 +754,21 @@ impl StoreWorkspace {
                 Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
             };
         }
+        if path == "/api/camping" {
+            if method != "GET" {
+                return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
+            }
+            return match store.camping_records(profile, vehicle) {
+                Ok(mut records) => {
+                    // Nothing goes on in a car that has left the account.
+                    if let Some(last) = records.first_mut() {
+                        last.end_at = last.end_at.or(until);
+                    }
+                    json_response(200, json!({"ok": true, "records": records}))
+                }
+                Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+            };
+        }
         if path == "/api/tracks" {
             if method != "GET" {
                 return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));

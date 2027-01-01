@@ -265,6 +265,51 @@ fn charging_details_outlive_the_raw_snapshots() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn power_given_to_devices_is_kept_only_while_there_is_some() {
+    let (root, db) = temp_db();
+    let store = Store::open_data_dir(&db).unwrap();
+    let read = |minute: i64, camping: i64, soc: Value| {
+        let ts = T0 + minute * 60_000;
+        let mut status =
+            json!({"soc": 60, "remaining_range": 300, "charge_state": 0, "sample_time": ts});
+        let fields = soc.as_object().unwrap().clone();
+        status.as_object_mut().unwrap().extend(fields);
+        let payload = json!({"result_code": "success", "data": {"vehicle_id": "v1", "status": {
+            "soc_status": status,
+            "exterior_status": {"mileage": 1000, "vehicle_state": 2},
+            "position_status": {"latitude": 31.2, "longitude": 121.5, "sample_time": ts},
+            "offcar_mode_status": {"camping_mode": camping},
+        }}});
+        persist_vehicle(&store, &root.join("v1"), "p1", "v1", &payload, "status", ts).unwrap();
+    };
+    read(0, 0, json!({"v2l_status": 1.0, "v2l_dischrg_pwr": 1200.0}));
+    // Firefly reports no status, but what it counted itself.
+    read(
+        30,
+        1,
+        json!({"v2l_dischrg_pwr": 1200.0, "v2l_dischrg_voltage": 220.0, "v2l_dischrg_current": 5.0, "v2l_dischrg_cns": 0.6}),
+    );
+    read(60, 1, json!({"v2l_status": 0, "v2l_dischrg_pwr": 0.0}));
+    read(90, 0, json!({}));
+    let kept = |column: &str| -> i64 {
+        let sql =
+            format!("SELECT COUNT(*) FROM positions WHERE details ->> '$.{column}' IS NOT NULL");
+        let db = store.connection();
+        db.query_row(&sql, [], |row| row.get(0)).unwrap()
+    };
+    assert_eq!((kept("v2l"), kept("v2lPower")), (1, 2));
+    assert_eq!((kept("v2lVoltage"), kept("v2lKwh")), (1, 1));
+    let records = store.camping_records("p1", "v1").unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        (records[0].discharge_minutes, records[0].camping_minutes),
+        (60, 60)
+    );
+    assert_eq!(records[0].end_at, Some(T0 + 90 * 60_000));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// NIO sends flags as 1.0; the web home page showed doors and windows as unknown.
 #[test]
 fn doors_reported_as_decimals_reach_the_home_page() {

@@ -2246,6 +2246,7 @@
           "NIO_MYSTERY_BOX_DEVICE_ID": { "type": "string" },
           "NIO_ONVO_DAILY_AUTO": { "type": "string" },
           "NIO_ONVO_AUTO_CLAIM": { "type": "string" },
+          "NIO_FIREFLY_CHECKIN_AUTO": { "type": "string" },
           "NIO_CHECKIN_API_URL": { "type": "string" },
           "NIO_CHECKIN_ACCESS_TOKEN": { "type": "string" },
           "NIO_VEHICLE_STATUS_URL": { "type": "string" },

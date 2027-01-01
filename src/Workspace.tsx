@@ -44,6 +44,7 @@ const Trends = part(() => import("./components/TrendsPage").then(m => m.TrendsPa
 const Battery = part(() => import("./components/BatteryPage").then(m => m.BatteryPage));
 const Places = part(() => import("./components/PlacesPage").then(m => m.PlacesPage));
 const Journeys = part(() => import("./components/JourneysPage").then(m => m.JourneysPage));
+const Camping = part(() => import("./components/CampingPage").then(m => m.CampingPage));
 const Achievements = part(() => import("./components/AchievementsPage").then(m => m.AchievementsPage));
 const AppUpdate = part(() => import("./components/AppUpdatePage").then(m => m.AppUpdatePage));
 const Account = part(() => import("./components/AccountPage").then(m => m.AccountPage));
@@ -51,7 +52,7 @@ const Tasks = part(() => import("./components/TaskPanel").then(m => m.TaskPanel)
 
 /** 每个页面用到的部件，和数据同时下载 */
 const parts: Record<Section, { ready: () => Promise<void> }[]> = {
-  companion: [CompanionView], dispatch: [DispatchView], details: [Hero, Details, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys],
+  companion: [CompanionView], dispatch: [DispatchView], details: [Hero, Details, Cards], trips: [Tracks, Trips], timeline: [], places: [Places], journeys: [Journeys], camping: [Camping],
   orders: [Orders, Maintenance], stations: [Stations], swaps: [Swaps], battery: [Battery], stats: [Statistics], trends: [Trends],
   achievements: [Achievements], checkin: [Settings], tasks: [Tasks], stock: [Settings], sync: [Settings], account: [Account],
   app: [AppUpdate],
@@ -79,9 +80,9 @@ async function readSection(section: Section) {
   const { accounts, expired } = rewards ? await fetchRewardAccounts(section) : { accounts: [], expired: "" as const };
   const saved = readRewardsAccount();
   const chosen = accounts.find(({ key }) => key === saved) ?? accounts[0];
-  const onvo = chosen?.brand === "onvo";
+  const rewardsBrand = chosen?.brand ?? "nio";
   // 不指明账号时，服务器按蔚来账号回答
-  const account = accounts.length > 1 || onvo ? chosen.key : "";
+  const account = accounts.length > 1 || rewardsBrand !== "nio" ? chosen.key : "";
   askRewardsOf(account);
   const details = section === "details";
   const trips = section === "trips";
@@ -111,7 +112,7 @@ async function readSection(section: Section) {
     section === "orders" ? fetchMaintenance().catch((err: Error) => err) : [],
   ]);
   const recorded = recordedTrips(drives, vehicle?.data?.status?.exterior_status?.mileage);
-  return { began, accounts, expired, account, onvo, vehicle, meta, history, journeys,
+  return { began, accounts, expired, account, rewardsBrand, vehicle, meta, history, journeys,
     // 填写了接口时以蔚来的数据为准，读取失败也显示原因
     journey: journey?.journey || journey?.error ? journey : recorded.journey,
     daily: daily ?? recorded.daily,
@@ -270,6 +271,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     {section === "timeline" && data?.timeline && <RecordTimeline {...data.timeline} />}
     {section === "stats" && data?.stats && <Statistics vehicles={data.stats} began={data.began} reload={load} />}
     {section === "journeys" && data && <Journeys stamp={data} />}
+    {section === "camping" && data && <Camping stamp={data} />}
     {section === "achievements" && data && <Achievements stamp={data} />}
     {section === "places" && data && <Places stamp={data} />}
     {section === "stations" && data && <Stations brand={brand} stamp={data} />}
@@ -278,8 +280,8 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     {section === "trends" && data && <Trends stamp={data} />}
     {section === "app" && data && <AppUpdate />}
     {section === "account" && data && <Account stamp={data} onLook={onLook ?? (car => parent.postMessage({ companion: car.key }, location.origin))} />}
-    {section === "tasks" && data && <Tasks key={data.account} onvo={data.onvo} onOpenLog={may("admin") ? () => navigate("sync", "log") : undefined}
-      onOpenSwitches={may("admin") && !data.onvo ? () => navigate("checkin") : undefined} />}
+    {section === "tasks" && data && <Tasks key={data.account} brand={data.rewardsBrand} onOpenLog={may("admin") ? () => navigate("sync", "log") : undefined}
+      onOpenSwitches={may("admin") && data.rewardsBrand === "nio" ? () => navigate("checkin") : undefined} />}
     {isOrders && data && <>
       {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}
       {data.maintenance?.length ? <Maintenance initial={data.maintenance} /> : null}
