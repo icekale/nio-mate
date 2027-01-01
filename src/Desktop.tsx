@@ -1,7 +1,7 @@
 import { fromServer, locale, t } from "../apps/web/i18n.js";
 import { say } from "./lib/say";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CarPicture } from "./components/CarPicture";
+import { BrandPicture, CarPicture } from "./components/CarPicture";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ImportCard } from "./components/ImportCard";
 import type { AccountStatus, NioCar } from "./lib/nio-account";
@@ -66,7 +66,7 @@ function VehicleOverview({ car, data, account, navigate }: {
   const lock = doors?.vehicle_lock_status;
   const prompt = !account.loggedIn ? t`登录账号` : account.cars.length ? t`请从边栏选择车辆` : t`重新读取车辆`;
   if (!car && !status) return <div className="welcome">
-    <CarPicture car={{ model: "ES6" }} />
+    <BrandPicture brand={account.accounts?.length ? brandOf(account.brand) : undefined} />
     <h2>{prompt}</h2>
     <p>{fromServer(account.vehicleError) || (account.loggedIn ? t`可在「我的账号」中管理车辆和查看登录状态。` : fromServer(account.message) || t`登录后连接车辆，在本机查看车况和行程。`)}</p>
     <button className="mac-primary" onClick={() => navigate("account")}>{!account.loggedIn && account.message ? t`重新登录` : t`打开我的账号`}</button>

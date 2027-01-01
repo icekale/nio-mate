@@ -183,7 +183,7 @@ pub async fn account_login(
         .map_err(|e| format!("invalid login url: {e}"))?;
     let origin = bridge::origin(&state);
     let window = WebviewWindowBuilder::new(&app, "login", WebviewUrl::External(url))
-        .title(crate::words::say("登录 NIO 账号"))
+        .title(crate::words::say("登录账号"))
         .inner_size(560.0, 760.0)
         .min_inner_size(420.0, 560.0)
         .on_navigation(move |u| {

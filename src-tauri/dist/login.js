@@ -2,7 +2,7 @@ import { t, translatePage } from "/i18n.js";
 translatePage();
 (function () {
   var CAPTCHA_SCRIPT = "https://cstaticdun.126.net/load.min.js";
-  var state = { brand: "nio", mode: "sms", countdown: 0, captchaId: null, captchaTicket: null };
+  var state = { brand: "", mode: "sms", countdown: 0, captchaId: null, captchaTicket: null };
   var byId = function (id) { return document.getElementById(id); };
   var mobile = byId("mobile");
   var code = byId("code");
@@ -153,8 +153,10 @@ translatePage();
       button.classList.toggle("active", button.dataset.brand === chosen);
       button.setAttribute("aria-checked", String(button.dataset.brand === chosen));
     });
+    byId("hint").textContent = t`用手机号和短信验证码登录，蔚来账号也可以用密码。`;
+    byId("login-form").hidden = false;
     // 乐道和萤火虫的网页登录只有短信验证码
-    byId("tab-password").hidden = chosen !== "nio";
+    byId("modes").hidden = chosen !== "nio";
     if (chosen !== "nio") setMode("sms");
   };
   byId("tab-sms").onclick = function () { setMode("sms"); };
