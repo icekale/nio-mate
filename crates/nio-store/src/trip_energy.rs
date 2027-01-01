@@ -196,6 +196,9 @@ pub struct EarlierDrive {
     /// recorded itself. The numbers above are their sum.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub legs: Vec<EarlierLeg>,
+    /// `originals` when NIO says how far each leg was, `stops` when that is estimated as well.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legs_from: Option<String>,
 }
 
 /// One drive of a joined trip, with the names an `EarlierDrive` has.
@@ -213,8 +216,8 @@ pub struct EarlierLeg {
     pub start_lng: f64,
     pub end_lat: f64,
     pub end_lng: f64,
-    /// NIO names both ends of the whole trip only; the stops in between have the names that were
-    /// looked up. Filled in by `labelled_earlier_drives`, like the next two.
+    /// As NIO names the places. Where it does not, `labelled_earlier_drives` fills in the names that
+    /// were looked up; the next two are from there as well.
     pub start_address: Option<String>,
     pub end_address: Option<String>,
     pub start_place: Option<String>,
@@ -223,7 +226,7 @@ pub struct EarlierLeg {
 
 impl EarlierDrive {
     /// Leaves only the legs that began at `starts`: this app recorded the others itself.
-    fn keep_legs(&mut self, all: &[Leg], starts: &[i64]) {
+    fn keep_legs(&mut self, all: &[Leg], from: Option<String>, starts: &[i64]) {
         let mut mileage = self.start_mileage;
         let mut legs = Vec::new();
         for leg in all {
@@ -242,8 +245,8 @@ impl EarlierDrive {
                     start_lng: leg.start.1,
                     end_lat: leg.end.0,
                     end_lng: leg.end.1,
-                    start_address: None,
-                    end_address: None,
+                    start_address: leg.from.clone(),
+                    end_address: leg.to.clone(),
                     start_place: None,
                     end_place: None,
                 });
@@ -278,7 +281,7 @@ impl EarlierDrive {
                 self.end_lng = Some(last.end_lng);
             }
         }
-        self.legs = legs;
+        (self.legs, self.legs_from) = (legs, from);
     }
 }
 
@@ -333,6 +336,7 @@ fn earlier_drive(row: &Row) -> rusqlite::Result<EarlierDrive> {
         measured,
         from_nio: true,
         legs: Vec::new(),
+        legs_from: None,
     })
 }
 
@@ -861,7 +865,7 @@ impl Store {
         let missing = self.earlier_legs(profile, vehicle_id)?;
         let mut stmt = self.conn.prepare(
             "SELECT trip_id, start_at, end_at, distance_km, reading, route, outside_temp,
-                    reading -> '$.legs'
+                    reading -> '$.legs', reading ->> '$.legsFrom'
              FROM trip_energy WHERE profile = ?1 AND vehicle_id = ?2 ORDER BY start_at DESC",
         )?;
         let mut rows = stmt.query(params![profile, vehicle_id])?;
@@ -873,7 +877,7 @@ impl Store {
             let mut drive = earlier_drive(row)?;
             let legs = row.get::<_, Option<String>>(7)?;
             let legs = legs.and_then(|text| serde_json::from_str::<Vec<Leg>>(&text).ok());
-            drive.keep_legs(&legs.unwrap_or_default(), starts);
+            drive.keep_legs(&legs.unwrap_or_default(), row.get(8)?, starts);
             drives.push(drive);
         }
         Ok(drives)

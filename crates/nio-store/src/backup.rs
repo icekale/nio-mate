@@ -223,8 +223,9 @@ impl Store {
         if let Some(tx) = kept_tx {
             tx.commit()?;
         }
-        // The backup may be from before joined trips were taken apart.
-        self.split_joined_trips()?;
+        // The backup may be from before joined trips were taken apart. Everything is restored by now:
+        // when NIO's answers cannot be read here, the next start tries again.
+        let _ = self.split_joined_trips();
         self.rebuild_derived(profile, vehicle_id)
     }
 }
