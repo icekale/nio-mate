@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NIO Mate: a local dashboard for NIO owners</title>
+<meta name="description" content="Records trips, charging and battery swaps automatically and adds up every cost of running the car. Runs on a Mac, or on a NAS with Docker. Records stay on your own devices. Free and open source.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://niomate.net/en/">
+<link rel="alternate" hreflang="zh-CN" href="https://niomate.net/">
+<link rel="alternate" hreflang="en" href="https://niomate.net/en/">
+<link rel="alternate" hreflang="x-default" href="https://niomate.net/en/">
+<link rel="stylesheet" href="../site.css">
+<link rel="stylesheet" href="../desk.css">
+<script>
+// 主页拆成几页以前的链接，转到现在的页面
+const at = location.hash.slice(1);
+const moved = /^(trip|cost|mac-look|android|also)(-|$)/.test(at) ? 'features.html#' + at : { record: 'features.html', skins: 'cars.html#skins', brands: 'cars.html', install: 'install.html', ai: 'ai.html', docker: 'install.html#docker', updates: 'updates.html', faq: 'faq.html' }[at];
+if (moved) location.replace(moved);
+</script>
+<script src="../site.js"></script>
+<script src="../desk.js"></script>
+<style>
+/* 首屏左边文字，右边一块 Mac 桌面；下面是宣传片、可以拖动的行程、花费账单、提醒、隐私和安装。各项内容在 features、cars、updates 等页 */
+/* 首屏 */
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 56px; align-items: center; padding-block: 28px 84px; }
+.hero h1 { font-size: clamp(2rem, 3.6vw, 2.85rem); line-height: 1.28; letter-spacing: .01em; }
+.hero h1 span { display: block; }
+.hero .intro { max-width: 30em; margin-top: 20px; color: var(--hero-muted); font-size: 17px; }
+.hero .intro a { color: inherit; }
+.hero .btn { margin-top: 30px; background: var(--hero-fill); color: var(--hero-on-fill); }
+.self { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 14px; color: var(--hero-muted); font-size: 15px; }
+.self a { padding-block: 9px; color: var(--hero-ink); font-weight: 600; }
+.self + p { color: var(--hero-muted); font-size: 14px; }
+/* 宣传片：先放一张封面，点了才换成视频。手机上是竖屏版，大小以一屏放得下为准，开始播放后转动手机也保持竖屏 */
+.film { --tall: clamp(240px, (100svh - 32px) * 9 / 16, 420px); position: relative; display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; margin-top: 28px; border-radius: 14px; overflow: hidden; background: #0d1730; }
+.film picture { display: contents; }
+.film img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.film span { position: absolute; left: 28px; bottom: 28px; display: flex; align-items: center; gap: 12px; padding: 13px 22px 13px 18px; border-radius: var(--r-btn); background: #fff; color: #14213d; font-weight: 600; line-height: 1.3; white-space: nowrap; }
+.film span::before { content: ""; width: 0; height: 0; border: solid transparent; border-width: 8px 0 8px 13px; border-left-color: #e88a00; }
+.film:hover span { background: #ffad33; }
+.film:hover span::before { border-left-color: #14213d; }
+.film.tall { max-width: var(--tall); aspect-ratio: 9 / 16; }
+
+/* 行程：地图、读数和速度曲线说的是同一刻，拖动或把鼠标移到地图、曲线上都会一起变 */
+.ride { margin-top: 28px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); --a: #dc2626; --b: #ea580c; --c: #ca8a04; --d: #16a34a; }
+.ride .a { stroke: var(--a); } .ride .b { stroke: var(--b); } .ride .c { stroke: var(--c); } .ride .d { stroke: var(--d); }
+.ride-map svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.ride-map .line { fill: none; stroke-width: 4.4; stroke-linejoin: round; }
+.ride-map .end { fill: #fff; stroke: #14213d; stroke-width: 2.4; }
+.ride-map .here { fill: #14213d; stroke: #fff; stroke-width: 3; }
+.ride-now { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; padding: 22px 26px 6px; font-variant-numeric: tabular-nums; }
+.ride-now dt { color: var(--muted); font-size: 14px; }
+.ride-now dd { font-size: 30px; font-weight: 600; line-height: 1.25; }
+.ride-now small { color: var(--muted); font-size: 15px; font-weight: 400; }
+.ride-speed { padding: 14px 26px 16px; }
+.plot { position: relative; height: 128px; margin-inline: 8px; cursor: ew-resize; touch-action: pan-y; }
+.plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.plot path { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.plot .grid { stroke: var(--line); stroke-width: 1; }
+.plot span { position: absolute; left: 0; color: var(--muted); font-size: 12px; line-height: 1; transform: translateY(-130%); pointer-events: none; }
+.plot .now { position: absolute; top: 0; bottom: -10px; width: 2px; margin-left: -1px; background: var(--ink); }
+.ride input { display: block; width: 100%; height: 28px; margin: 0; accent-color: var(--accent); cursor: ew-resize; }
+.ride input:focus-visible { outline: 3px solid var(--accent); outline-offset: 0; border-radius: 6px; }
+.ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; }
+
+/* 花费：一张账单 */
+.money { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px 72px; align-items: start; }
+.sum { margin-top: 24px; font-size: clamp(2.6rem, 5.4vw, 4rem); font-weight: 600; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.share { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; }
+.bill { width: 100%; margin-top: 14px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.bill :is(th, td) { padding-block: 14px; border-top: 1px solid var(--line); text-align: left; vertical-align: baseline; font-weight: 400; }
+.bill tr:first-child > * { border-top: 0; }
+.bill th { width: 8em; font-weight: 600; white-space: nowrap; }
+.bill th::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 10px; border-radius: 3px; background: var(--c); }
+.bill td { color: var(--muted); }
+.bill td:last-child { color: var(--ink); font-size: 18px; font-weight: 600; text-align: right; white-space: nowrap; }
+
+/* 提醒：左边 Mac 桌面，右边手机 */
+.tell { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 3fr); gap: 28px 40px; margin-top: 28px; }
+.tell figure { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.tell figcaption { margin-top: 14px; color: var(--muted); }
+.scene { position: relative; display: grid; place-items: center; min-height: 420px; border-radius: 14px; overflow: hidden; }
+.scene .wall { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: bottom; }
+.scene .glass { position: relative; width: min(82%, 440px); }
+.tell .phone { width: 100%; max-width: 280px; margin-inline: auto; box-shadow: none; }
+
+/* 隐私 */
+.private { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px 72px; }
+.rows > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 16px; padding-block: 13px; border-top: 1px solid var(--line); }
+.rows > div:first-child { padding-top: 6px; border-top: 0; }
+.rows dt { font-weight: 600; }
+.rows dd { color: var(--muted); }
+
+@media (max-width: 900px) {
+  .hero { grid-template-columns: minmax(0, 1fr); gap: 36px; padding-block: 16px 56px; }
+  .private, .money { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .film { border-radius: 10px; }
+  a.film { max-width: var(--tall); aspect-ratio: 9 / 16; margin-inline: auto; }
+  .film.tall { margin-inline: auto; }
+  .film span { left: 16px; bottom: 16px; padding: 10px 16px 10px 14px; font-size: 14px; }
+  .ride-now { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; padding: 16px 16px 4px; }
+  .ride-now dd { font-size: 24px; }
+  .ride-speed { padding: 14px 8px 14px; }
+  .ends { padding-inline: 8px; }
+  .bill tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-block: 12px; border-top: 1px solid var(--line); }
+  .bill tr:first-child { border-top: 0; }
+  .bill :is(th, td) { padding: 0; border: 0; }
+  .bill td:nth-child(2) { grid-row: 2; padding-left: 21px; font-size: 15px; }
+  .tell { grid-template-columns: minmax(0, 1fr); }
+  .scene { min-height: 340px; }
+  .scene .glass { width: 88%; }
+  .rows > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+</style>
+</head>
+<body>
+<header class="top" id="top">
+  <div class="wrap">
+    <div class="masthead"><nav class="nav" aria-label="Site navigation">
+      <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
+      <a href="features.html">Features</a>
+      <a href="cars.html">Cars</a>
+      <a href="install.html">Install</a>
+      <a href="updates.html">Updates</a>
+      <a href="faq.html">FAQ</a>
+      <a href="docs.html">Docs</a>
+      <a class="say" href="feedback.html">Feedback</a>
+      <a class="out" href="https://github.com/icekale/nio-mate" aria-label="Source code on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span class="star" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1.8l3.15 6.4 7.05 1.02-5.1 4.98 1.2 7.02L12 17.9l-6.3 3.32 1.2-7.02-5.1-4.98 7.05-1.02z"/></svg></span></a>
+    </nav><a class="lang" href="../index.html" hreflang="zh-CN" lang="zh-CN">中文</a></div>
+    <div class="hero">
+      <div>
+        <h1><span>Your trips and costs,</span><span>recorded at home.</span></h1>
+        <p class="intro">A local dashboard for NIO owners. <a href="cars.html">ONVO and Firefly are being tested</a>. It records trips, charging and battery swaps automatically and adds up every cost of running the car.</p>
+        <a class="btn" href="ai.html">Install with AI</a>
+        <p class="self"><span style="padding-block:9px">Install it yourself</span><a href="https://github.com/icekale/nio-mate/releases/latest">Mac version</a><a href="install.html#docker">Docker version</a><a href="install.html#android">Android app</a></p>
+        <p>Free and open source, not affiliated with NIO.</p>
+      </div>
+      <div>
+        <div class="desk" id="desk">
+          <img class="wall" data-shot="road-$.svg" src="../img/road-nio.svg" alt="">
+          <div class="menubar"><button type="button" id="menu-icon" aria-controls="panel" aria-expanded="true" aria-label="Open or close the menu bar panel"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg><span id="menu-soc">75%</span></button><span aria-hidden="true">Wed 11:54</span></div>
+          <div class="tray" id="panel" role="group" aria-label="Menu bar panel, demo"><noscript><img src="../img/en/nio-panel.webp" width="728" height="614" alt="Menu bar panel: battery level 75%, range 450 km, parked, locked"></noscript></div>
+          <div class="tile-box" id="widget"><noscript><img src="../img/nio-widget.webp" width="340" height="340" alt="Desktop widget: battery level 75%, range 450 km"></noscript></div>
+          <div class="window shut" id="board" role="group" aria-label="Main window of the dashboard, demo"></div>
+          <div class="banner shut" id="banner"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg><p role="status"></p></div>
+        </div>
+        <div class="desk-foot">
+          <div class="pick" role="group" aria-label="Choose colours"><button type="button" data-pick="nio" aria-pressed="true">NIO</button><button type="button" data-pick="onvo" aria-pressed="false">ONVO</button><button type="button" data-pick="firefly" aria-pressed="false">Firefly</button></div>
+          <div class="pick ways" id="ways" role="group" aria-label="Choose a vehicle status" hidden><span>Status</span><button type="button" data-way="parked" aria-pressed="true">Parked</button><button type="button" data-way="charging" aria-pressed="false">Charging</button><button type="button" data-way="low" aria-pressed="false">Battery low</button><button type="button" data-way="unlocked" aria-pressed="false">Unlocked</button></div>
+          <p>Demo data on an illustrated desktop. The panel, widget and menu bar icon can be clicked</p>
+        </div>
+<script>drawDesk()</script>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="page">
+<section id="film"><div class="wrap">
+  <div class="head">
+    <h2>Introduction video, 52 seconds</h2>
+    <p class="lead">The speed over one trip, the range in winter, the drain while parked, the kWh a battery loses each year, and the one tyre that slowly loses air.</p>
+  </div>
+  <a class="film" href="../film.mp4" data-film data-tall="../film-tall.mp4"><picture><source media="(max-width: 600px)" srcset="../img/film-tall.webp" width="1080" height="1920"><img src="../img/film.webp" width="1600" height="900" loading="lazy" alt="Video cover, in Chinese: thirteen sets of figures including range, battery drain while parked, battery health, tyre pressure, distance and costs, around a map of the roads driven in one year"></picture><span>Play video · 52 s · about 22 MB</span></a>
+  <p class="note">The video is in Chinese and is only downloaded when you click it. It has music, and all figures in it are demo data.</p>
+</div></section>
+
+<section id="ride-demo"><div class="wrap">
+  <div class="head">
+    <h2>Route and speed for every trip</h2>
+    <p class="lead">Trips are recorded automatically, with no start or stop button. Trips from about three years before you installed it are also fetched from NIO. Drag the slider below to see how these 39 minutes were driven.</p>
+  </div>
+  <!-- trip:start 虚构的行程，每个点是地图位置、车速、里程和电量 -->
+  <div class="ride" id="ride" data-points='[[567.1,38.8,17,0,86],[563.3,36.8,17,0.3,85.9],[557.5,33.5,26,0.7,85.9],[550.4,30.1,31,1.2,85.8],[545,28.7,22,1.6,85.7],[537.1,31.4,34,2.2,85.6],[532.1,36.8,29,2.6,85.5],[525.9,44.3,38,3.3,85.3],[516.3,51.1,47,4.1,85.2],[501.2,56.5,63,5.1,85],[480.9,54.2,82,6.5,84.7],[459.6,41.6,97,8.1,84.4],[434.4,33.8,104,9.8,84],[406.8,30.7,109,11.6,83.7],[379.1,35.8,111,13.5,83.3],[355,48.1,106,15.2,82.9],[334.4,64,102,16.9,82.6],[319.1,84.1,99,18.6,82.2],[301.3,103.6,104,20.3,81.9],[277.8,118,108,22.1,81.5],[250.8,127,112,24,81.2],[224.4,123.1,105,25.7,80.8],[201.5,121.6,91,27.3,80.5],[183.8,127.9,74,28.5,80.2],[169.6,136.8,66,29.6,80],[159.8,147.7,58,30.5,79.8],[153.6,164.1,69,31.7,79.6],[144.6,179.9,72,32.9,79.4],[133.2,190.3,61,33.9,79.2],[121.4,197.3,54,34.8,79],[105.8,198.1,63,35.9,78.7],[92.6,192.2,57,36.8,78.6],[81.8,189.6,44,37.5,78.4],[73.7,193.9,37,38.2,78.3],[67,201.9,41,38.8,78.2],[61.7,208.5,33,39.4,78],[57,213.8,28,39.9,77.9],[51.1,220.8,36,40.5,77.8],[47.3,225.6,24,40.9,77.7],[45,228.3,14,41.1,77.7]]'>
+    <div class="ride-map"><svg viewBox="0 0 612.1 257.1" role="img" aria-label="A made-up trip, with the route in four colours by speed"><image href="../img/trip-map.svg" width="612.1" height="257.1"/><g class="line"><path class="a" d="M567.1 38.8L563.3 36.8"/><path class="b" d="M563.3 36.8L557.5 33.5L550.4 30.1L545 28.7L537.1 31.4L532.1 36.8L525.9 44.3"/><path class="c" d="M525.9 44.3L516.3 51.1L501.2 56.5"/><path class="d" d="M501.2 56.5L480.9 54.2L459.6 41.6L434.4 33.8L406.8 30.7L379.1 35.8L355 48.1L334.4 64L319.1 84.1L301.3 103.6L277.8 118L250.8 127L224.4 123.1L201.5 121.6"/><path class="c" d="M201.5 121.6L183.8 127.9L169.6 136.8L159.8 147.7L153.6 164.1L144.6 179.9L133.2 190.3L121.4 197.3L105.8 198.1L92.6 192.2L81.8 189.6"/><path class="b" d="M81.8 189.6L73.7 193.9"/><path class="c" d="M73.7 193.9L67 201.9"/><path class="b" d="M67 201.9L61.7 208.5L57 213.8L51.1 220.8L47.3 225.6"/><path class="a" d="M47.3 225.6L45 228.3"/></g><circle class="end" cx="567.1" cy="38.8" r="4.5"/><circle class="end" cx="45" cy="228.3" r="4.5"/><circle class="here" cx="250.8" cy="127" r="7"/></svg></div>
+    <dl class="ride-now"><div><dt>Time</dt><dd data-now="time">09:42</dd></div><div><dt>Average speed</dt><dd><span data-now="speed">112</span> <small>km/h</small></dd></div><div><dt>Distance so far</dt><dd><span data-now="km">24.0</span> <small>km</small></dd></div><div><dt>Battery level</dt><dd><span data-now="soc">81.2</span> <small>%</small></dd></div></dl>
+    <div class="ride-speed"><div class="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="grid" d="M0 66.7H100M0 33.3H100M0 100H100"/><path class="a" d="M0 85.8L2.56 85.8"/><path class="b" d="M2.56 85.8L5.13 78.3L7.69 74.2L10.26 81.7L12.82 71.7L15.38 75.8L17.95 68.3"/><path class="c" d="M17.95 68.3L20.51 60.8L23.08 47.5"/><path class="d" d="M23.08 47.5L25.64 31.7L28.21 19.2L30.77 13.3L33.33 9.2L35.9 7.5L38.46 11.7L41.03 15L43.59 17.5L46.15 13.3L48.72 10L51.28 6.7L53.85 12.5L56.41 24.2"/><path class="c" d="M56.41 24.2L58.97 38.3L61.54 45L64.1 51.7L66.67 42.5L69.23 40L71.79 49.2L74.36 55L76.92 47.5L79.49 52.5L82.05 63.3"/><path class="b" d="M82.05 63.3L84.62 69.2"/><path class="c" d="M84.62 69.2L87.18 65.8"/><path class="b" d="M87.18 65.8L89.74 72.5L92.31 76.7L94.87 70L97.44 80"/><path class="a" d="M97.44 80L100 88.3"/></svg><i class="now" style="left:51.28%"></i><span style="top:33.3%">80 km/h</span><span style="top:66.7%">40</span></div>
+      <input type="range" min="0" max="39" value="20" aria-label="Point in the trip" hidden><p class="ends"><span>Left at 09:22</span><span>Arrived at 10:01</span></p></div>
+  </div>
+  <!-- trip:end -->
+  <p class="note">The route is made up and the map is an illustration. The app uses Amap.</p>
+  <p class="more-link"><a class="go" href="features.html#trip">More about trips</a></p>
+</div></section>
+
+<section id="money"><div class="wrap money">
+  <div>
+    <h2>What a year of driving costs</h2>
+    <p class="sum">¥16,417</p>
+    <p class="lead">The costs of one car with a rented battery in 2026, demo data. The app also compares them with a petrol car of the same class and shows how much petrol money was saved.</p>
+    <p class="more-link"><a class="go" href="features.html#cost">How costs are worked out</a></p>
+  </div>
+  <div>
+    <div class="share" aria-hidden="true"><i style="flex:8736;background:var(--rent)"></i><i style="flex:5200;background:var(--insure)"></i><i style="flex:2319;background:var(--swap)"></i><i style="flex:162;background:var(--charge)"></i></div>
+    <table class="bill">
+      <tr style="--c:var(--rent)"><th scope="row">Battery rent</th><td>Read from the NIO bill every day</td><td>¥8,736</td></tr>
+      <tr style="--c:var(--insure)"><th scope="row">Insurance</th><td>Entered once, spread by day</td><td>¥5,200</td></tr>
+      <tr style="--c:var(--swap)"><th scope="row">Swaps</th><td>29 swaps, by the amount paid</td><td>¥2,319</td></tr>
+      <tr style="--c:var(--charge)"><th scope="row">Charging</th><td>13 charges, priced at home with the rate you enter</td><td>¥162</td></tr>
+    </table>
+    <p class="note">Each item is rounded separately, so the sum can be off by ¥1.</p>
+  </div>
+</div></section>
+
+<section id="tell"><div class="wrap">
+  <div class="head">
+    <h2>It tells you when the car is unlocked or a door is open</h2>
+    <p class="lead">You are also notified about a low battery, finished charging and abnormal tyre pressure. Each type can be turned off.</p>
+  </div>
+  <div class="tell">
+    <figure><div class="scene"><img class="wall" data-shot="road-$.svg" src="../img/road-nio.svg" loading="lazy" alt=""><div class="glass"><img data-shot="en/$-alarm.webp" src="../img/en/nio-alarm.webp" width="728" height="660" loading="lazy" alt="Menu bar panel showing that the car is unlocked and the rear left door is open"></div></div><figcaption>The Mac menu bar panel shows it directly, and an unlocked car also triggers a notification. <a href="features.html#mac-look">Mac version</a></figcaption></figure>
+    <figure><div class="phone home-screen"><img class="wall" data-shot="road-$.svg" src="../img/road-nio.svg" loading="lazy" alt=""><img class="toast" data-shot="en/$-android-note.webp" src="../img/en/nio-android-note.webp" width="760" height="228" loading="lazy" alt="System notification: the car is not locked, please check and lock it"><img class="tile" data-shot="en/$-android-widget.webp" src="../img/en/nio-android-widget.webp" width="462" height="585" loading="lazy" alt="Home screen widget: battery level 75%, range 450 km, unlocked"></div><figcaption>Android notification and home screen widget. They need the Docker version. <a href="features.html#android">Android app</a></figcaption></figure>
+  </div>
+</div></section>
+
+<section id="private"><div class="wrap private">
+  <div>
+    <h2>Records stay on your own devices</h2>
+    <p class="lead">This project has no server and collects no usage data. Only the <a href="feedback.html">feedback</a> you submit yourself is sent to the maintainer. Sign-in details are stored encrypted, and your NIO password is not saved. It only reads vehicle status and cannot control the car remotely.</p>
+  </div>
+  <div>
+    <dl class="rows">
+      <div><dt>NIO</dt><dd>Signs in and reads vehicle status, orders and bills. Your sign-in authorisation is sent.</dd></div>
+      <div><dt>Amap</dt><dd>Map background. The map area you are viewing is sent.</dd></div>
+      <div><dt>OpenStreetMap</dt><dd>Turns parking places into place names. The coordinates of parking places are sent. Can be turned off.</dd></div>
+      <div><dt>GitHub</dt><dd>Checks for a new version once a day. No car or account details are sent. Can be turned off.</dd></div>
+    </dl>
+    <p class="note">It also looks up fuel prices, swap station locations, terrain and past weather, all without account details. <a href="https://github.com/icekale/nio-mate/blob/main/README.en.md#data-and-privacy">See the full list</a></p>
+  </div>
+</div></section>
+
+<section id="start"><div class="wrap">
+  <h2>Where to install it</h2>
+  <div class="tiles">
+    <a href="https://github.com/icekale/nio-mate/releases/latest"><strong>Download the Mac version</strong><span>For people who use a Mac every day. The menu bar always shows the car. Nothing is recorded while the Mac sleeps.</span></a>
+    <a href="install.html#docker"><strong>Install with Docker</strong><span>For a NAS or a computer that is always on. It records all the time, and phones and computers can open it in a browser.</span></a>
+    <a href="https://github.com/icekale/nio-mate/releases/latest"><strong>Download the Android app</strong><span>Install the Docker version first, then add the app to your phone for notifications and a home screen widget.</span></a>
+    <a href="ai.html"><strong>Install with AI</strong><span>If you are not used to commands, copy a short text to an AI assistant and it guides you step by step.</span></a>
+  </div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>A local dashboard for NIO owners, free and open source.</p></div>
+  <nav aria-label="About"><strong>About</strong><a href="features.html">Features</a><a href="cars.html">Supported cars</a><a href="updates.html">Recent updates</a><a href="index.html#private">Privacy</a></nav>
+  <nav aria-label="Docs"><strong>Docs</strong><a href="docs.html">Quick start</a><a href="install.html">Install</a><a href="guide.html">Feature guide</a><a href="faq.html">FAQ</a><a href="ai.html">Install with AI</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.en.md">Configuration reference</a></nav>
+  <nav aria-label="Project"><strong>Project</strong><a href="https://github.com/icekale/nio-mate">Source code</a><a href="https://github.com/icekale/nio-mate/releases">All versions</a><a href="feedback.html">Feedback</a></nav>
+  <p class="legal">NIO Mate is an independent open source project. It is not affiliated with, authorised by or sponsored by the company NIO or its brands NIO, ONVO and Firefly. Brand and model names belong to their owners. The code is licensed under AGPL-3.0.</p>
+</div></footer>
+<script>
+// 行程：地图、读数、曲线和滑块一起走
+const ride = document.getElementById('ride'), points = JSON.parse(ride.dataset.points), slider = ride.querySelector('input'), map = ride.querySelector('.ride-map svg'), plot = ride.querySelector('.plot');
+const now = name => ride.querySelector(`[data-now="${name}"]`);
+function go(i) {
+  const [x, y, speed, km, soc] = points[i], minute = 22 + i, time = `${minute < 60 ? '09' : '10'}:${String(minute % 60).padStart(2, '0')}`;
+  slider.value = i;
+  slider.setAttribute('aria-valuetext', `${time}, average ${speed} km/h, ${km.toFixed(1)} km so far, battery level ${soc.toFixed(1)}%`);
+  const here = ride.querySelector('.here'); here.setAttribute('cx', x); here.setAttribute('cy', y);
+  ride.querySelector('.now').style.left = i / (points.length - 1) * 100 + '%';
+  now('time').textContent = time; now('speed').textContent = speed; now('km').textContent = km.toFixed(1); now('soc').textContent = soc.toFixed(1);
+}
+slider.hidden = false;
+slider.addEventListener('input', () => go(+slider.value));
+const along = e => { const box = plot.getBoundingClientRect(); go(Math.round(Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * (points.length - 1))); };
+const onMap = e => { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(map.getScreenCTM().inverse()), far = points.map(([x, y]) => Math.hypot(x - p.x, y - p.y)); go(far.indexOf(Math.min(...far))); };
+for (const [box, run] of [[plot, along], [map, onMap]]) for (const name of ['pointermove', 'pointerdown']) box.addEventListener(name, run);
+</script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import type { ReactNode } from "react";
 import { IconEyeOff, IconGrip, IconJson } from "./icons";
 
@@ -43,8 +44,8 @@ export function DashCard({
               type="button"
               className="card-tool-btn"
               onClick={onShowRvs}
-              title="查看 RVS 原始数据"
-              aria-label="查看 RVS 原始数据"
+              title={t`查看 RVS 原始数据`}
+              aria-label={t`查看 RVS 原始数据`}
             >
               <IconJson />
             </button>
@@ -54,8 +55,8 @@ export function DashCard({
               type="button"
               className="card-tool-btn needs-operate"
               onClick={onHide}
-              title="隐藏此卡片"
-              aria-label="隐藏此卡片"
+              title={t`隐藏此卡片`}
+              aria-label={t`隐藏此卡片`}
             >
               <IconEyeOff />
             </button>
@@ -64,8 +65,8 @@ export function DashCard({
             <button
               type="button"
               className="card-tool-btn card-drag-btn needs-operate"
-              title="拖拽排序"
-              aria-label="拖拽排序"
+              title={t`拖拽排序`}
+              aria-label={t`拖拽排序`}
               ref={dragHandleRef}
               {...dragHandleRest}
               {...dragListeners}

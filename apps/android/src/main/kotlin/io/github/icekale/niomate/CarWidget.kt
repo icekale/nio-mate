@@ -58,7 +58,7 @@ class CarWidget : AppWidgetProvider() {
                 load(context, server)
                 null
             } catch (refused: Refused) {
-                refused.message
+                refused.words.text(context)
             } catch (_: IOException) {
                 null
             } catch (_: JSONException) {
@@ -74,9 +74,9 @@ class CarWidget : AppWidgetProvider() {
                 val chosen = context.settings().getString("widget-$id", null)
                 val car = tray?.let { pickCar(it, chosen) }
                 val text = problem ?: when {
-                    Server.load(context) == null -> "点按连接服务器"
-                    tray == null -> "正在读取…"
-                    car == null -> "账号里没有车辆"
+                    Server.load(context) == null -> context.getString(R.string.widget_connect)
+                    tray == null -> context.getString(R.string.widget_reading)
+                    car == null -> context.getString(R.string.widget_empty)
                     else -> null
                 }
                 val views = RemoteViews(context.packageName, R.layout.car_widget)
@@ -97,6 +97,7 @@ class CarWidget : AppWidgetProvider() {
         private fun RemoteViews.show(context: Context, car: Car) {
             val soc = car.soc?.toString() ?: "—"
             val range = "${car.range ?: "—"} km"
+            val line = car.line.text(context)
             val at = car.at?.let { readAt(it, System.currentTimeMillis()) }.orEmpty()
             setTextViewText(R.id.label, car.label)
             setTextViewText(R.id.soc, soc)
@@ -110,12 +111,16 @@ class CarWidget : AppWidgetProvider() {
                 setViewVisibility(id, if (shown) View.VISIBLE else View.GONE)
             }
             for ((id, tone) in listOf(R.id.line to Tone.PLAIN, R.id.line_charge to Tone.CHARGE, R.id.line_warn to Tone.WARN)) {
-                setTextViewText(id, car.line)
+                setTextViewText(id, line)
                 setViewVisibility(id, if (car.tone == tone) View.VISIBLE else View.GONE)
             }
             setImageViewBitmap(R.id.picture, car.picture?.let { picture(context, it) })
-            val lock = when (car.locked) { true -> "已上锁"; false -> "未上锁"; null -> null }
-            setContentDescription(android.R.id.background, listOfNotNull(car.label, "电量 $soc%", "续航 $range", lock, car.line, "$at 读取").joinToString("，"))
+            val lock = car.locked?.let { context.getString(if (it) R.string.say_locked else R.string.say_unlocked) }
+            val all = listOfNotNull(
+                car.label, context.getString(R.string.say_soc, soc), context.getString(R.string.say_range, range),
+                lock, line, context.getString(R.string.say_read, at),
+            )
+            setContentDescription(android.R.id.background, all.joinToString(context.getString(R.string.say_comma)))
         }
 
         private fun pictureFile(context: Context, path: String) = File(context.cacheDir, "car-${path.hashCode()}")

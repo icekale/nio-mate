@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { localFetch, workspaceKey, rewardsNamed } from "./local-api";
 import type { ChangeResponse } from "./change";
 import {
@@ -28,22 +29,21 @@ async function readJsonResponse<T>(res: Response, label: string): Promise<T> {
   const trimmed = text.trim();
 
   if (!trimmed) {
-    throw new Error(`${label} 返回空内容`);
+    throw new Error(t`${label} 返回空内容`);
   }
 
   if (trimmed.startsWith("<!") || trimmed.startsWith("<html") || trimmed.startsWith("<!DOCTYPE")) {
     throw new Error(
-      `${label} 返回了 HTML 页面而非 JSON。` +
-        (label.includes("API")
-          ? " 请关闭「启用蔚来 API」，或检查 Token / URL 是否正确。"
-          : " 请先登录蔚来账号，再点「刷新车况」。"),
+      t`${label} 返回了 HTML 页面而非 JSON。${(label.includes("API")
+          ? t` 请关闭「启用蔚来 API」，或检查 Token / URL 是否正确。`
+          : t` 请先登录蔚来账号，再点「刷新车况」。`)}`,
     );
   }
 
   try {
     return JSON.parse(trimmed) as T;
   } catch {
-    throw new Error(`${label} 不是合法 JSON`);
+    throw new Error(t`${label} 不是合法 JSON`);
   }
 }
 
@@ -62,7 +62,7 @@ export function saveHistory(history: VehicleSnapshot[]): void {
   try {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
   } catch (err) {
-    console.warn("[dashboard] 无法写入本地历史缓存:", err);
+    console.warn(t`[dashboard] 无法写入本地历史缓存:`, err);
   }
 }
 
@@ -75,7 +75,7 @@ export async function fetchVehicleData(car?: string): Promise<VehicleResponse | 
   if (!res.ok) {
     // 502 只来自 Mac 版连接的服务器，回答里写明了原因
     const reason = res.status === 502 ? ((await res.json().catch(() => ({}))) as { error?: string }).error : "";
-    throw new Error(reason || `无法读取车辆数据 (${res.status})`);
+    throw new Error(reason || t`无法读取车辆数据 (${res.status})`);
   }
   return normalizeVehicleResponse(await readJsonResponse<VehicleResponse>(res, "vehicle.json"));
 }
@@ -214,7 +214,7 @@ export async function fetchPowerData(): Promise<PowerFile | null> {
 export async function fetchChangeData(): Promise<ChangeResponse | null> {
   const res = await localFetch(`/data/change.json?_=${Date.now()}`);
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`无法读取服务订单 (${res.status})`);
+  if (!res.ok) throw new Error(t`无法读取服务订单 (${res.status})`);
   return readJsonResponse<ChangeResponse>(res, "change.json");
 }
 
@@ -230,13 +230,13 @@ async function triggerServerFetchTarget(target: FetchTarget): Promise<void> {
           ? "/api/fetch-checkin"
           : "/api/fetch-now";
   const label =
-    target === "vehicle" ? "车辆" : target === "change" ? "换电" : target === "checkin" ? "签到" : "全部";
+    target === "vehicle" ? t`车辆` : target === "change" ? t`换电` : target === "checkin" ? t`签到` : t`全部`;
 
   const res = await localFetch(path, {
     method: "POST",
     headers: target === "checkin" ? { "X-NIO-Checkin": "submit" } : undefined,
   });
-  if (res.status === 401) throw new Error("登录已失效，请重新登录");
+  if (res.status === 401) throw new Error(t`登录已失效，请重新登录`);
   if (!res.ok) {
     let detail = "";
     try {
@@ -245,7 +245,7 @@ async function triggerServerFetchTarget(target: FetchTarget): Promise<void> {
     } catch {
       /* ignore */
     }
-    throw new Error(`读取${label}失败 (${res.status})${detail}`);
+    throw new Error(t`读取${label}失败 (${res.status})${detail}`);
   }
 }
 

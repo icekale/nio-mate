@@ -1,8 +1,9 @@
+import { locale, t } from "../../apps/web/i18n.js";
 import type { Brand } from "../../apps/web/nav.js";
 import { shanghaiToday } from "./usage";
 import { reach } from "./local-api";
 
-export const BRANDS: Record<Brand, string> = { nio: "蔚来", onvo: "乐道", firefly: "萤火虫" };
+export const BRANDS: Record<Brand, string> = { nio: t`蔚来`, onvo: t`乐道`, firefly: t`萤火虫` };
 
 export interface EarlierCar {
   key: string;
@@ -50,29 +51,27 @@ export async function changeEarlier(key: string, change: "show" | "delete", bran
 
 async function read(res: Response): Promise<EarlierAccount[]> {
   const body = (await res.json().catch(() => ({}))) as { accounts?: EarlierAccount[]; error?: string };
-  if (!res.ok || !body.accounts) throw new Error(body.error || `操作失败 (${res.status})`);
+  if (!res.ok || !body.accounts) throw new Error(body.error || t`操作失败 (${res.status})`);
   return body.accounts;
 }
 
-export const carName = (car: EarlierCar) => car.name ?? "不知道名字的车";
+export const carName = (car: EarlierCar) => car.name ?? t`不知道名字的车`;
 
 export function accountName({ cars, brands }: EarlierAccount): string {
-  if (cars.length) return cars.map(carName).join("、");
-  return brands.length ? brands.map(brand => BRANDS[brand]).join("、") + "账号" : "没有车的账号";
+  if (cars.length) return cars.map(carName).join(t`、`);
+  return brands.length ? t`${brands.map(brand => BRANDS[brand]).join(t`、`)}账号` : t`没有车的账号`;
 }
 
 /** 一辆车留下了什么 */
 export function carLine(car: EarlierCar): string {
   const brand = car.brand && BRANDS[car.brand];
   const from = shanghaiToday(car.firstAt), to = shanghaiToday(car.lastAt);
-  return [brand, car.trips > 0 && `${car.trips.toLocaleString("zh-CN")} 次行程`, from === to ? to : `${from} 到 ${to}`,
-    car.elsewhere && "现在在另一个账号里"].filter(Boolean).join(" · ");
+  return [brand, car.trips > 0 && t`${car.trips.toLocaleString(locale)} 次行程`, from === to ? to : t`${from} 到 ${to}`,
+    car.elsewhere && t`现在在另一个账号里`].filter(Boolean).join(" · ");
 }
 
 export function deleteQuestion(account: EarlierAccount): string {
   const { cars, shared, showable } = account;
-  const what = [cars.length && "行程、充电换电、订单、车况、设置和照片", !shared && "签到记录"].filter(Boolean).join("，以及");
-  return `删除「${accountName(account)}」的全部记录？${what}都会从这里删除，不能恢复。`
-    + (showable ? "想留一份，先点「显示记录」，再到「设置 → 同步与设置 → 本地文件」逐辆导出。" : "")
-    + "以前做好的备份里仍然有，不想保留要另外删除。";
+  const what = [cars.length && t`行程、充电换电、订单、车况、设置和照片`, !shared && t`签到记录`].filter(Boolean).join(t`，以及`);
+  return t`删除「${accountName(account)}」的全部记录？${what}都会从这里删除，不能恢复。${(showable ? t`想留一份，先点「显示记录」，再到「设置 → 同步与设置 → 本地文件」逐辆导出。` : "")}以前做好的备份里仍然有，不想保留要另外删除。`;
 }

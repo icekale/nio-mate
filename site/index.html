@@ -7,7 +7,11 @@
 <meta name="description" content="自动记录行程、充电和换电，算清每一笔用车花费。可以装在 Mac 上，也可以用 Docker 跑在 NAS 上，记录留在你自己的设备上。免费开源。">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://niomate.net/">
+<link rel="alternate" hreflang="zh-CN" href="https://niomate.net/">
+<link rel="alternate" hreflang="en" href="https://niomate.net/en/">
+<link rel="alternate" hreflang="x-default" href="https://niomate.net/en/">
 <link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="desk.css">
 <script>
 // 主页拆成几页以前的链接，转到现在的页面
 const at = location.hash.slice(1);
@@ -15,6 +19,7 @@ const moved = /^(trip|cost|mac-look|android|also)(-|$)/.test(at) ? 'features.htm
 if (moved) location.replace(moved);
 </script>
 <script src="site.js"></script>
+<script src="desk.js"></script>
 <style>
 /* 首屏左边文字，右边一块 Mac 桌面；下面是宣传片、可以拖动的行程、花费账单、提醒、隐私和安装。各项内容在 features、cars、updates 等页 */
 /* 首屏 */
@@ -27,168 +32,6 @@ if (moved) location.replace(moved);
 .self { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 14px; color: var(--hero-muted); font-size: 15px; }
 .self a { padding-block: 9px; color: var(--hero-ink); font-weight: 600; }
 .self + p { color: var(--hero-muted); font-size: 14px; }
-/* 首屏的桌面：菜单栏面板、小组件和主窗口都能点，照着 Mac 应用做，尺寸和颜色取自 src/tray.css 和 src/desktop.css */
-.desk { --bg: rgb(250 250 251 / 90%); --text-1: #1c1c1e; --sub: #5a5a61; --hair: rgb(0 0 0 / 10%); --track: rgb(0 0 0 / 13%); --soft: rgb(0 0 0 / 6%); --raised: #fff; --link: #0062c0; --ok: #007a77; --hot: #8f5200; --bad: #c02f2f; --go: var(--soft); --on-go: var(--text-1);
-  --win: #f6f6f8; --side: #eef0f4; --side-on: #006add; --side-ink: #fff; --stage: linear-gradient(165deg, #e1eaf0, #f0f4f7 63%, #e2e8ed);
-  position: relative; height: 520px; container: desk / inline-size; border-radius: 14px; overflow: hidden; box-shadow: 0 24px 60px rgb(8 14 32 / 28%); font-size: 13px; line-height: 1.4; font-variant-numeric: tabular-nums; }
-:root[data-skin="onvo"] .desk { --bg: #fdf6ee; --text-1: #1c1410; --sub: #6e6058; --hair: rgb(74 36 12 / 15%); --track: rgb(74 36 12 / 24%); --soft: #f1e8e0; --link: #c43000; --ok: #c43000; --bad: #ad0f3c; --go: #db3500; --on-go: #fff;
-  --win: #fdf6ee; --side: #fff8f0; --side-on: #c43000; --stage: linear-gradient(#0000 76%, #a5240a 76.4%, #8f1c08), linear-gradient(90deg, #9a1a0c, #b3240b 39%, #ffb27e 39.2%, #ff8d50 60%, #f95417); }
-:root[data-skin="firefly"] .desk { --moon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 760 300'%3E%3Ccircle cx='520' cy='226' r='70' fill='%239a88eb'/%3E%3Ccircle cx='390' cy='150' r='146' fill='%23b6a9fb'/%3E%3Cg fill='%23ebff68'%3E%3Ccircle cx='322' cy='66' r='21'/%3E%3Ccircle cx='182' cy='92' r='5'/%3E%3Ccircle cx='212' cy='66' r='6'/%3E%3Ccircle cx='150' cy='74' r='4'/%3E%3Ccircle cx='104' cy='98' r='5.5'/%3E%3Ccircle cx='580' cy='44' r='5'/%3E%3Ccircle cx='622' cy='70' r='3.5'/%3E%3C/g%3E%3C/svg%3E") no-repeat;
-  --bg: #2b3d80; --text-1: #fff; --sub: #cfc7ff; --hair: rgb(208 199 254 / 22%); --track: rgb(208 199 254 / 28%); --soft: rgb(208 199 254 / 15%); --link: #ebff68; --ok: #ebff68; --hot: #ffc98a; --bad: #ffb3ad; --go: #ebff68; --on-go: #16224a;
-  --win: #ebe8fb; --side: #1d2f71; --side-on: #ebff68; --side-ink: #16224a; --stage: var(--moon) 94% 45% / auto 56%, #1d2f71; }
-.desk .wall { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: bottom; transform: scaleX(-1); }
-.desk button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.desk :is(.tray, .tile-box, .window, .banner) :is(button, a):focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
-.menubar { position: absolute; inset: 0 0 auto; display: flex; justify-content: flex-end; align-items: center; gap: 18px; height: 30px; padding-inline: 16px; background: rgb(10 16 34 / 38%); color: #fff; font-weight: 500; }
-:root[data-skin="firefly"] .menubar { background: #1b2857; }
-.menubar button { position: relative; display: inline-flex; align-items: center; gap: 6px; margin-right: 150px; padding: 1px 8px; border-radius: 5px; line-height: 22px; }
-.menubar button::after { content: ""; position: absolute; inset: -8px -10px; }
-.menubar button:hover, .menubar button[aria-expanded="true"] { background: rgb(255 255 255 / 24%); }
-.menubar svg { width: 17px; height: 16px; }
-.menubar path { fill: none; stroke: #fff; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
-.menubar circle { fill: #fff; }
-
-.tray, .tile-box, .banner { position: absolute; z-index: 2; background: var(--bg); color: var(--text-1); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: 0 10px 34px rgb(8 14 32 / 34%); }
-.tray { top: 38px; right: 20px; width: 364px; padding: 8px; border-radius: 20px; transform-origin: 40% 0; }
-.tray.shut, .window.shut, .banner.shut { visibility: hidden; opacity: 0; }
-.seg { display: flex; margin: 1px 1px 6px; padding: 2px; border-radius: 12px; background: var(--soft); }
-.seg button { position: relative; flex: 1; height: 26px; padding: 0 10px; border-radius: 10px; color: var(--sub); font-size: 12px; }
-.seg button:hover { color: var(--text-1); }
-.seg button[aria-pressed="true"] { background: var(--raised); color: var(--text-1); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 14%); }
-:root[data-skin="firefly"] .seg button[aria-pressed="true"] { background: #d0c7fe; color: #16224a; }
-.seg i { position: absolute; top: 5px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--hot); }
-.one { padding: 6px 9px 4px; }
-.one > div { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-.num { display: grid; flex: none; white-space: nowrap; }
-.num strong { font-size: 40px; font-weight: 600; line-height: 44px; letter-spacing: -.035em; }
-.desk strong small { margin-left: 1px; color: var(--sub); font-size: .55em; font-weight: 500; letter-spacing: 0; }
-.num b { font-size: 15px; font-weight: 600; line-height: 20px; }
-.num span { color: var(--sub); font-size: 12px; line-height: 16px; }
-.one img { display: block; width: 196px; height: 88px; min-width: 0; object-fit: contain; object-position: 100% 100%; }
-.bar { display: block; height: 5px; margin: 11px 0 8px; border-radius: 5px; background: var(--track); overflow: hidden; }
-.bar i { display: block; height: 100%; border-radius: 5px; background: var(--ok); }
-.low :is(strong, strong small) { color: var(--bad); }
-.low .bar i { background: var(--bad); }
-.one .state { align-items: center; min-height: 17px; color: var(--sub); font-size: 12px; line-height: 17px; }
-.state .charge { color: var(--ok); }
-.charge svg { width: 7px; height: 10px; margin-right: 3px; vertical-align: -1px; fill: currentColor; }
-.lock { display: flex; align-items: center; gap: 4px; }
-.lock svg { flex: none; width: 13px; height: 13px; }
-.lock rect { fill: currentColor; }
-.lock path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
-.ajar .lock { color: var(--hot); }
-:root[data-skin="onvo"] .desk :is(.one, .tile-box, .stage) { --text-1: #fff; --sub: #ffe9dd; --track: rgb(255 255 255 / 32%); --ok: #fff; --hot: #ffe08f; --bad: #ffe08f; color: #fff; }
-:root[data-skin="onvo"] .one { padding: 10px 12px 9px; border-radius: 13px; background: linear-gradient(#0000 65%, #a5240a 65.5%, #8f1c08), linear-gradient(90deg, #9a1a0c, #b3240b 39%, #ffb27e 39.2%, #ff8d50 60%, #f95417); }
-:root[data-skin="onvo"] .tile-box { background: linear-gradient(#9a1a0c, #a9200b 22%, #ff8d50 40%, #ffb27e 47%, #b3240b 47.4%, #8f1c08); }
-:root[data-skin="firefly"] .one > div:first-child { background: var(--moon) 100% 0 / auto 100%; }
-:root[data-skin="firefly"] .tile .pic { background: var(--moon) 50% 0 / auto 100%; }
-
-/* 一辆车一格：面板的「全部」和桌面小组件都用它 */
-.both { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
-.desk .tile { display: flex; flex-direction: column; min-width: 0; padding: 8px 9px 9px; border-radius: 13px; text-align: left; }
-.both .tile:hover { background: var(--soft); }
-.tile .cap, .tile .read { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; font-size: 12px; line-height: 15px; white-space: nowrap; }
-.tile .cap { align-items: center; }
-.tile .cap b { font-weight: 600; }
-.tile .cap svg { width: 13px; height: 13px; }
-.tile .pic { height: 48px; margin: 4px 0 5px; }
-.tile img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; }
-.tile strong { font-size: 24px; font-weight: 600; line-height: 28px; letter-spacing: -.03em; }
-.tile .read span { font-weight: 500; }
-.tile .bar { width: 100%; height: 4px; margin: 5px 0 7px; }
-.tile .line { overflow: hidden; color: var(--sub); font-size: 11px; line-height: 14px; text-overflow: ellipsis; white-space: nowrap; }
-.tile .line.charge { color: var(--ok); }
-.tile.ajar .line { color: var(--hot); font-weight: 600; }
-.tile-box { left: 24px; bottom: 24px; display: grid; grid-template-rows: minmax(0, 1fr); width: 170px; height: 170px; padding: 7px; border-radius: 22px; }
-.tile-box .pic { flex: 1; min-height: 0; margin: 0 0 2px; }
-.tile-box strong { font-size: 30px; line-height: 33px; }
-.tile-box .read span { font-size: 14px; }
-
-.lines { margin: 8px 9px 0; }
-.lines p { display: flex; align-items: center; gap: 10px; min-height: 34px; border-top: 1px solid var(--hair); font-weight: 500; }
-.lines :is(em, small, span) { color: var(--sub); font-size: 13px; font-style: normal; font-weight: 400; }
-.lines small { flex: 1; margin-left: -2px; font-size: 12px; }
-.lines .due { color: var(--hot); }
-.desk .link { margin-right: -8px; padding: 4px 8px; border-radius: 7px; color: var(--link); }
-.foot { display: flex; align-items: center; gap: 4px; margin: 0 9px; padding-top: 8px; border-top: 1px solid var(--hair); }
-.foot span { flex: 1; min-width: 0; color: var(--sub); font-size: 12px; }
-.foot .done { color: var(--ok); }
-.desk .icon { position: relative; display: grid; flex: none; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 8px; }
-.icon::after { content: ""; position: absolute; inset: -7px; }
-.icon:first-child { margin-left: -6px; }
-.icon:last-child { margin-right: -6px; }
-.icon svg, .window nav svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.desk .open { height: 28px; padding: 0 12px; border-radius: var(--r-btn); background: var(--go); color: var(--on-go); font-weight: 500; }
-.desk :is(.link, .icon):hover { background: var(--track); }
-.desk .open:hover { filter: brightness(.94); }
-.desk button:disabled { opacity: .5; cursor: default; }
-
-/* 系统通知，文字和应用发的一样 */
-.banner { top: 46px; left: 24px; z-index: 3; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; width: 200px; padding: 11px 12px; border-radius: 16px; font-size: 12px; line-height: 1.45; }
-.banner svg { width: 30px; height: 30px; padding: 5px; border-radius: 8px; background: #14213d; }
-.banner path { fill: none; stroke: #fff; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
-.banner circle { fill: #e88a00; }
-.banner p { text-wrap: balance; }
-.banner b { display: block; }
-
-/* 点「打开看板」或小组件出来的主窗口 */
-.window { position: absolute; inset: 42px 16px 16px; display: grid; z-index: 2; grid-template-columns: 148px minmax(0, 1fr); border-radius: 12px; overflow: hidden; background: var(--win); color: var(--ink); box-shadow: 0 14px 44px rgb(8 14 32 / 46%); --wsub: var(--muted); }
-.side-bar { display: flex; flex-direction: column; padding: 0 9px 10px; background: var(--side); border-right: 1px solid var(--line); }
-:root[data-skin="firefly"] .side-bar { color: #fff; --wsub: #b9b4e6; }
-.lights { display: flex; align-items: center; gap: 7px; height: 42px; padding-left: 4px; }
-.lights :is(i, button) { position: relative; width: 12px; height: 12px; padding: 0; border-radius: 50%; background: #febc2e; }
-.lights i:last-child { background: #28c840; }
-.desk .lights button { background: #ff5f57; }
-.lights button::before { content: "×"; position: absolute; inset: 0; color: #6b0f0a; font-size: 12px; line-height: 11px; text-align: center; opacity: 0; }
-.lights button:is(:hover, :focus-visible)::before { opacity: 1; }
-.lights button::after { content: ""; position: absolute; inset: -14px -6px -14px -14px; }
-.window h3 { margin: 6px 6px 5px; color: var(--wsub); font: 600 11px/1.4 var(--text); }
-.window nav { display: grid; gap: 1px; margin-bottom: 8px; }
-.window nav :is(a, button) { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 8px; border-radius: 8px; color: inherit; font-size: 12.5px; text-align: left; text-decoration: none; }
-.window nav svg { flex: none; color: var(--side-on); }
-.window nav img { width: 44px; height: 20px; object-fit: contain; }
-.window nav :is(a, button):hover, .window nav [aria-pressed="true"] { background: rgb(20 24 32 / 7%); }
-.window nav [aria-pressed="true"] { font-weight: 600; }
-.window nav [aria-current] { background: var(--side-on); color: var(--side-ink); font-weight: 500; }
-.window nav [aria-current] svg { color: inherit; }
-:root[data-skin="firefly"] .window nav :is(a, button):not([aria-current]):hover, :root[data-skin="firefly"] .window nav [aria-pressed="true"] { background: rgb(208 199 254 / 20%); }
-.over { min-width: 0; padding: 0 14px; }
-.over > p { display: flex; align-items: center; justify-content: space-between; height: 42px; color: var(--muted); font-size: 12px; }
-.over > p b { color: var(--ink); font-size: 14px; }
-.stage { display: flex; align-items: center; gap: 8px; min-height: 196px; padding: 14px 8px 14px 16px; border-radius: 14px; background: var(--stage); }
-:root[data-skin="firefly"] .stage { color: #fff; }
-.stage > div { flex: none; width: 132px; }
-.stage b { display: block; font-size: 17px; line-height: 1.3; }
-.stage > div > span { font-size: 12px; }
-.stage .fix { display: block; margin-top: 6px; padding: 4px 8px; border-radius: 7px; background: #fef3c7; color: #92400e; font-weight: 600; }
-.stage .soc { display: flex; align-items: baseline; justify-content: space-between; margin-top: 14px; font-weight: 500; }
-.stage strong { font-size: 26px; font-weight: 500; line-height: 1.2; letter-spacing: -.03em; }
-.stage .bar { margin: 4px 0 0; }
-.stage img { flex: 1; width: 0; min-width: 0; object-fit: contain; }
-.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
-.facts h3 { margin: 12px 2px 6px; color: var(--ink); font-size: 12.5px; }
-.facts dl { padding: 0 11px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 12px; }
-.facts dl div { display: flex; align-items: center; justify-content: space-between; min-height: 29px; }
-.facts dl div + div { border-top: 1px solid var(--line); }
-.facts dt { color: var(--muted); }
-.facts dd { font-weight: 500; }
-.over > a { display: block; width: fit-content; margin: 10px 0 0 auto; color: var(--accent); font-size: 12.5px; text-decoration: none; }
-.over > a:hover { text-decoration: underline; }
-.desk-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 20px; margin-top: 10px; color: var(--hero-muted); font-size: 13px; }
-.desk-foot .pick { color: var(--hero-ink); }
-.desk-foot .ways button { position: relative; }
-.desk-foot .ways button::before { display: none; }
-.desk-foot .ways { align-items: center; gap: 0 16px; }
-.desk-foot .ways span { color: var(--hero-muted); }
-.desk-foot p { flex-basis: 100%; }
-.desk.busy .banner { left: auto; right: 28px; }
-/* 桌面窄的时候左上角放不下通知，挪到小组件右边 */
-@container desk (max-width: 612px) {
-  .tile-box { left: 14px; bottom: 14px; width: 150px; height: 150px; padding: 4px; }
-  .tile-box strong { font-size: 26px; line-height: 30px; }
-  .banner { top: auto; right: 14px; bottom: 14px; left: 180px; width: auto; max-width: 260px; }
-}
-
 /* 宣传片：先放一张封面，点了才换成视频。手机上是竖屏版，大小以一屏放得下为准，开始播放后转动手机也保持竖屏 */
 .film { --tall: clamp(240px, (100svh - 32px) * 9 / 16, 420px); position: relative; display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; margin-top: 28px; border-radius: 14px; overflow: hidden; background: #0d1730; }
 .film picture { display: contents; }
@@ -258,21 +101,6 @@ if (moved) location.replace(moved);
   a.film { max-width: var(--tall); aspect-ratio: 9 / 16; margin-inline: auto; }
   .film.tall { margin-inline: auto; }
   .film span { left: 16px; bottom: 16px; padding: 10px 16px 10px 14px; font-size: 14px; }
-  .desk { height: 500px; }
-  .tray { right: 10px; left: 10px; width: auto; }
-  .tile-box { left: 14px; bottom: 14px; width: 128px; height: 128px; padding: 2px; border-radius: 17px; }
-  .tile-box strong { font-size: 24px; line-height: 28px; }
-  .tile-box .read span { font-size: 12px; }
-  .banner { top: auto; right: 14px; bottom: 14px; left: 154px; width: auto; }
-  .desk.busy .banner { display: none; }
-  .window { inset: 38px 10px 10px; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .side-bar { flex-direction: row; align-items: center; padding-bottom: 0; border: 0; border-bottom: 1px solid var(--line); }
-  .side-bar :is(h3, [aria-label="看板"]), .side-bar img, .facts > div + div { display: none; }
-  .side-bar nav { display: flex; margin: 0 0 0 16px; }
-  .facts { grid-template-columns: minmax(0, 1fr); }
-  .stage { min-height: 160px; }
-  :root[data-skin="firefly"] .stage { background-size: auto 46%; }
-  .menubar button { margin-right: 60px; }
   .ride-now { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; padding: 16px 16px 4px; }
   .ride-now dd { font-size: 24px; }
   .ride-speed { padding: 14px 8px 14px; }
@@ -286,26 +114,12 @@ if (moved) location.replace(moved);
   .scene .glass { width: 88%; }
   .rows > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
-@media (max-width: 360px) {
-  .banner { grid-template-columns: minmax(0, 1fr); padding: 9px 10px; font-size: 11px; }
-  .banner svg { display: none; }
-  :root[data-skin="firefly"] .stage { background: #1d2f71; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  :is(.tray, .window, .banner) { transition: opacity .16s, transform .22s cubic-bezier(.23, 1, .32, 1); }
-  /* 显示时马上可见，键盘焦点才进得去；收起时等淡出以后再隐藏 */
-  :is(.tray, .window, .banner).shut { transition: opacity .16s, transform .22s, visibility 0s .16s; }
-  :is(.tray, .window).shut { transform: translateY(-8px) scale(.98); }
-  .banner.shut { transform: translateY(-10px); }
-  .turning svg { animation: turn .9s linear; }
-  @keyframes turn { to { transform: rotate(360deg); } }
-}
 </style>
 </head>
 <body>
 <header class="top" id="top">
   <div class="wrap">
-    <nav class="nav" aria-label="网站导航">
+    <div class="masthead"><nav class="nav" aria-label="网站导航">
       <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
       <a href="features.html">功能</a>
       <a href="cars.html">支持车型</a>
@@ -315,7 +129,7 @@ if (moved) location.replace(moved);
       <a href="docs.html">文档</a>
       <a class="say" href="feedback.html">反馈问题</a>
       <a class="out" href="https://github.com/icekale/nio-mate" aria-label="GitHub 上的源代码"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span class="star" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1.8l3.15 6.4 7.05 1.02-5.1 4.98 1.2 7.02L12 17.9l-6.3 3.32 1.2-7.02-5.1-4.98 7.05-1.02z"/></svg></span></a>
-    </nav>
+    </nav><a class="lang" href="en/index.html" hreflang="en" lang="en">English</a></div>
     <div class="hero">
       <div>
         <h1><span>开过的路，花过的钱，</span><span>都记在自己家里。</span></h1>
@@ -338,93 +152,7 @@ if (moved) location.replace(moved);
           <div class="pick ways" id="ways" role="group" aria-label="换一种车况" hidden><span>车况</span><button type="button" data-way="parked" aria-pressed="true">停好了</button><button type="button" data-way="charging" aria-pressed="false">充电中</button><button type="button" data-way="low" aria-pressed="false">电量低</button><button type="button" data-way="unlocked" aria-pressed="false">没锁车</button></div>
           <p>演示数据，桌面为示意。面板、小组件和菜单栏图标都可以点</p>
         </div>
-<script>
-// 首屏的桌面：显示什么、点了以后怎么样，都照着 Mac 应用（src/TrayPanel.tsx、src/components/TrayCar.tsx）。紧跟在桌面后面运行，页面出现时已经画好
-(() => {
-  const $ = id => document.getElementById(id), skin = () => document.documentElement.dataset.skin;
-  // far 是满电续航，wait 是充满还要多少分钟
-  const garage = {
-    nio: [{ label: 'ES6', name: '我的 ES6', pic: 'img/car-es6.webp', soc: 75, far: 600, wait: 161, odo: '19,450' }, { label: 'ET5', name: '我的 ET5', pic: 'img/car-et5.webp', soc: 58, far: 590, wait: 270, odo: '24,650' }],
-    onvo: [{ label: 'L60', name: '我的 L60', pic: 'img/car-l60.webp', soc: 75, far: 600, wait: 128, odo: '19,450' }, { label: 'L90', name: '我的 L90', pic: 'img/car-l90.webp', soc: 62, far: 605, wait: 277, odo: '8,320' }],
-    firefly: [{ label: 'Firefly', name: '我的萤火虫', pic: 'img/car-firefly.webp', soc: 75, far: 420, wait: 90, odo: '6,180' }],
-  };
-  const alerts = { low: car => ['车辆电量偏低', `当前电量 ${car.soc}%，实际续航 ${car.actual} km`], unlocked: () => ['车辆未上锁', '车辆已驻车但尚未上锁，请确认后锁车'] };
-  let chosen = 0, all = false, way = 'parked', whose = 0, read = '2 分钟前', checked = '1 小时前', busy = '', toast = '', toastTimer, bannerTimer, opener;
-
-  // 选的车况只发生在当时选中的那辆车上，另一辆还是停好的
-  const look = (car, i) => {
-    const now = i === whose ? way : 'parked', soc = now === 'low' ? 18 : car.soc, range = Math.round(car.far * soc / 100), end = 11 * 60 + 54 + car.wait;
-    return { ...car, i, soc, range, actual: Math.floor(range * .81), low: now === 'low', charging: now === 'charging', unlocked: now === 'unlocked', full: `${Math.floor(end / 60)}:${String(end % 60).padStart(2, '0')}` };
-  };
-  const tones = car => (car.low ? ' low' : '') + (car.unlocked ? ' ajar' : '');
-  const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-  const lock = car => `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.2" y="7" width="9.6" height="6.6" rx="1.8"/><path d="${car.unlocked ? 'M5.4 7V4.6a2.6 2.6 0 0 1 5-1' : 'M5.4 7V5.1a2.6 2.6 0 0 1 5.2 0V7'}"/></svg>`;
-  const bolt = '<svg viewBox="0 0 10 14" aria-hidden="true"><path d="M6.2 0 .8 8h3.4L3.4 14 9.2 5.6H5.6z"/></svg>';
-  const number = car => `<strong>${car.soc}<small>%</small></strong>`, bar = car => `<span class="bar"><i style="width:${car.soc}%"></i></span>`;
-  const tile = (car, job) => {
-    const line = car.unlocked ? '未锁车' : car.charging ? `${car.full} 充满` : `实际 ${car.actual} km`;
-    return `<button type="button" class="tile${tones(car)}" data-do="${job}" aria-label="${car.label}，电量 ${car.soc}%，续航 ${car.range} km，${car.unlocked ? '未上锁' : '已上锁'}，${line}${job === 'widget' ? '，打开看板' : ''}"><span class="cap"><b>${car.label}</b><span class="lock">${lock(car)}</span></span><span class="pic"><img src=${car.pic} alt=""></span><span class="read">${number(car)}<span>${car.range} km</span></span>${bar(car)}<span class="line${car.charging ? ' charge' : ''}">${car.charging ? bolt : ''}${line}</span></button>`;
-  };
-
-  function draw() {
-    const cars = garage[skin()].map(look), car = cars[chosen], wait = busy ? ' disabled' : '', due = other => other !== car && !all && (other.unlocked ? '未锁车' : other.low ? '电量偏低' : '');
-    const held = document.activeElement?.dataset?.do;
-    $('menu-soc').textContent = `${car.soc}%`;
-    $('panel').innerHTML = (cars.length > 1 ? `<div class="seg" role="group" aria-label="显示哪辆车">${cars.map(other => `<button type="button" data-do="car-${other.i}" aria-pressed="${!all && other === car}"${due(other) ? ` aria-label="${other.label}，${due(other)}"` : ''}>${other.label}${due(other) ? '<i></i>' : ''}</button>`).join('')}<button type="button" data-do="all" aria-pressed="${all}">全部</button></div>` : '')
-      + (all ? `<div class="both">${cars.map(other => tile(other, `tile-${other.i}`)).join('')}</div>`
-        : `<div class="one${tones(car)}"><div><div class="num">${number(car)}<b>${car.range} km</b><span>实际 ${car.actual} km</span></div><img src=${car.pic} alt="${car.label} 外观图"></div>${bar(car)}<div class="state">${car.charging ? `<span class="charge">${bolt}${car.full} 充满，7.0 kW</span>` : '<span>已驻车</span>'}<span class="lock">${lock(car)}${car.unlocked ? '未上锁' : '已上锁'}</span></div></div>`)
-      + (skin() === 'nio' ? `<div class="lines"><p><em>签到</em>今日已签<small>连续 36 天</small><span>1,280 积分</span></p><p><em>福利</em><b class="due">1 份奖励待领</b><small>${checked}</small><button type="button" class="link" data-do="check"${wait}>${busy === 'check' ? '检查中…' : '检查'}</button></p></div>` : '')
-      + `<div class="foot"><button type="button" class="icon${busy === 'refresh' ? ' turning' : ''}" data-do="refresh" aria-label="刷新 ${car.label}" title="刷新 ${car.label}"${wait}>${icon('M20 10a8 8 0 1 0-1 7M20 4v6h-6')}</button><span role="status"${toast ? ' class="done"' : ''}>${toast || `${car.label} ${read}读取`}</span><button type="button" class="open" data-do="board">打开看板</button><button type="button" class="icon" data-do="quit" aria-label="收起面板" title="真的应用里是退出，这里只收起面板">${icon('M12 3v9M6.5 6.8a7.5 7.5 0 1 0 11 0')}</button></div>`;
-    $('widget').innerHTML = tile(car, 'widget');
-    const facts = (name, rows) => `<div><h3>${name}</h3><dl>${rows.map(([key, value]) => `<div><dt>${key}</dt><dd>${value}</dd></div>`).join('')}</dl></div>`, fix = car.unlocked ? '未锁车' : car.low ? '电量偏低' : '';
-    const pages = [['概览', '', 'M3 9h7V3H3zM14 3h7v10h-7zM3 13h7v8H3zM14 17h7v4h-7z'], ['行程', 'href="#ride-demo"', 'm3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16'], ['补能', 'href="features.html#cost"', 'M3 7h15v10H3zM21 10.5v3M12 9l-3 3.5h3L9 16'], ['统计', 'href="#money"', 'M4 20V10h4v10zM10 20V4h4v16zM16 20v-7h4v7zM2 20h20'], ...skin() === 'nio' ? [['福利', 'href="guide.html#rewards"', 'M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7c-5 0-5.5-4-3-4 2 0 3 2 3 4Zm0 0c5 0 5.5-4 3-4-2 0-3 2-3 4Z']] : []];
-    $('board').innerHTML = `<div class="side-bar"><div class="lights"><button type="button" data-do="close" aria-label="关闭看板"></button><i></i><i></i></div><h3>我的车辆</h3><nav aria-label="我的车辆">${cars.map(other => `<button type="button" data-do="pick-${other.i}" aria-pressed="${other === car}"><img src=${other.pic} alt="">${other.label === 'Firefly' ? '萤火虫' : other.label}</button>`).join('')}</nav><h3>看板</h3><nav aria-label="看板">${pages.map(([name, to, d], i) => `<a ${i ? to : 'aria-current="page"'}>${icon(d)}${name}</a>`).join('')}</nav></div>
-      <div class="over"><p><b>车辆概览</b>${read === '刚刚' ? '刚刚同步' : '上次同步 11:52'}</p><div class="stage${tones(car)}"><div><b>${car.name}</b>${fix ? `<span class="fix">${fix}</span>` : `<span>${car.charging ? '充电中' : '已驻车'} · 已锁车</span>`}<span class="soc">${number(car)}${car.range} km</span>${bar(car)}</div><img src=${car.pic} alt="${car.name} 外观图"></div>
-      <div class="facts">${facts('电池与续航', [['充电状态', car.charging ? '充电中' : '未充电'], ...car.charging ? [['预计充满', car.full]] : [], ['标准续航', `${car.range} km`], ['实际续航', `${car.actual} km`], ['总里程', `${car.odo} km`]])}${facts('车身与座舱', [['车门与舱盖', '全部关闭'], ['车窗与天窗', '全部关闭'], ['车内温度', '21.5 °C'], ['车外温度', '8 °C']])}</div><a href="guide.html#car">查看全部车况 ›</a></div>`;
-    if (held) document.querySelector(`#desk [data-do="${held}"]`)?.focus({ preventScroll: true });
-  }
-  const show = (id, on) => { $(id).classList.toggle('shut', !on); if (id === 'panel') $('menu-icon').setAttribute('aria-expanded', on); };
-  function say(text) { toast = text; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast = ''; draw(); }, 2600); draw(); }
-  // 真的应用要等服务器，这里等一下再说做好了
-  function work(job, text, done) { busy = job; draw(); setTimeout(() => { busy = ''; done(); say(text); }, 900); }
-  function choose(i) { all = false; if (i === chosen) return draw(); chosen = i; say(`已切换到 ${garage[skin()][i].label}`); }
-  function board(on) {
-    if (on) { opener = document.activeElement?.dataset.do; show('banner', false); }
-    show('board', on); show('panel', !on); $('desk').classList.toggle('busy', on);
-    document.querySelector(`#desk [data-do="${on ? 'close' : opener}"]`)?.focus({ preventScroll: true });
-  }
-  function alarm() {
-    const text = alerts[way]?.(look(garage[skin()][whose], whose));
-    clearTimeout(bannerTimer); show('banner', text); if (!text) return;
-    $('banner').querySelector('p').innerHTML = `<b>${text[0]}</b>${text[1]}`; bannerTimer = setTimeout(show, 8000, 'banner', false);
-  }
-  $('desk').addEventListener('click', e => {
-    const job = e.target.closest('[data-do]')?.dataset.do, [kind, i] = job?.split('-') ?? [];
-    if (e.target.closest('#menu-icon')) show('panel', $('panel').classList.contains('shut'));
-    else if (['car', 'tile', 'pick'].includes(kind)) choose(+i);
-    else if (kind === 'all') { all = true; draw(); }
-    else if (kind === 'refresh') work(kind, `已开始刷新 ${garage[skin()][chosen].label}`, () => { read = '刚刚'; });
-    else if (kind === 'check') work(kind, '福利任务已重新检查', () => { checked = '刚刚'; });
-    else if (['board', 'widget', 'close'].includes(kind)) board(kind !== 'close');
-    else if (kind === 'quit') { show('panel', false); $('menu-icon').focus({ preventScroll: true }); }
-    else if (e.target.closest('#board a[href^="#"]')) board(false);
-  });
-  $('desk').addEventListener('keydown', e => { if (e.key === 'Escape' && !$('board').classList.contains('shut')) board(false); });
-  $('ways').addEventListener('click', e => {
-    const button = e.target.closest('[data-way]'); if (!button) return;
-    way = button.dataset.way; whose = chosen; read = '刚刚';
-    for (const other of $('ways').querySelectorAll('button')) other.setAttribute('aria-pressed', other === button);
-    if ($('board').classList.contains('shut')) show('panel', true);
-    draw(); alarm();
-  });
-  $('ways').hidden = false;
-  // 换了配色就换成那一家的车
-  new MutationObserver(() => { chosen = whose = 0; all = false; toast = ''; draw(); show('banner', false); }).observe(document.documentElement, { attributeFilter: ['data-skin'] });
-  // 另外两家的车图等页面载入完再读，换过去时不会空一下
-  addEventListener('load', () => { for (const car of Object.values(garage).flat()) new Image().src = car.pic; });
-  draw();
-})();
-</script>
+<script>drawDesk()</script>
       </div>
     </div>
   </div>

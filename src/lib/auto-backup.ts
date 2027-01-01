@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { fmtTime } from "./vehicle";
 import { formatFileSize } from "./storage-files";
 import { reach } from "./local-api";
@@ -32,12 +33,12 @@ export interface BackupFile {
 }
 export interface PlaceDraft { kind: PlaceKind; path: string; url: string; user: string; password: string }
 
-export const PLACES: Record<PlaceKind, string> = { folder: "目录", webdav: "WebDAV" };
+export const PLACES: Record<PlaceKind, string> = { folder: t`目录`, webdav: "WebDAV" };
 
 async function ask<T>(input?: object): Promise<T> {
   const res = await reach("/api/auto-backup", input && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
   const body = (await res.json().catch(() => ({}))) as { backup?: T; error?: string };
-  if (!res.ok || !body.backup) throw new Error(res.status === 404 ? "服务器的版本较旧，还没有自动备份" : body.error || `操作失败（${res.status}）`);
+  if (!res.ok || !body.backup) throw new Error(res.status === 404 ? t`服务器的版本较旧，还没有自动备份` : body.error || t`操作失败（${res.status}）`);
   return body.backup;
 }
 
@@ -55,9 +56,9 @@ export const draftOf = (kind: PlaceKind, saved?: BackupTarget): PlaceDraft =>
 
 /** 一个存放位置现在怎么样 */
 export function targetState(target: BackupTarget, running: AutoBackup["running"]): { text: string; bad: boolean } {
-  const last = target.doneAt ? `上次备份 ${fmtTime(target.doneAt)}，${formatFileSize(target.size)}` : "";
-  if (!target.on) return { text: last ? `已关闭，${last}` : "未开启", bad: false };
-  if (target.error) return { text: `没有成功：${target.error}${last ? `。${last}` : ""}`, bad: true };
-  if (running === "backup" && !target.doneAt) return { text: "正在备份…", bad: false };
-  return { text: last || "等待第一次备份", bad: false };
+  const last = target.doneAt ? t`上次备份 ${fmtTime(target.doneAt)}，${formatFileSize(target.size)}` : "";
+  if (!target.on) return { text: last ? t`已关闭，${last}` : t`未开启`, bad: false };
+  if (target.error) return { text: t`没有成功：${target.error}${last ? t`。${last}` : ""}`, bad: true };
+  if (running === "backup" && !target.doneAt) return { text: t`正在备份…`, bad: false };
+  return { text: last || t`等待第一次备份`, bad: false };
 }

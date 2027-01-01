@@ -111,7 +111,7 @@
             <TextView
                 android:id="@+id/line"
                 style="@style/WidgetLine"
-                android:text="实际 390 km"
+                android:text="@string/widget_sample"
                 android:textColor="@color/widget_sub" />
 
             <TextView

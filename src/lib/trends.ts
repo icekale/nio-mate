@@ -1,7 +1,8 @@
+import { t } from "../../apps/web/i18n.js";
 import { inPeriod, recordedCharges, shiftDay, unpricedCharges, type DayStatistics, type Span, type VehicleStatistics } from "./statistics";
 import { lastDays, shanghaiToday, shiftMonth } from "./usage";
 
-export const TREND_RANGES = { "7": "近 7 天", "30": "近 30 天", "12": "近 12 个月", all: "全部" };
+export const TREND_RANGES = { "7": t`近 7 天`, "30": t`近 30 天`, "12": t`近 12 个月`, all: t`全部` };
 export type TrendRange = keyof typeof TREND_RANGES;
 
 /** 里程太短时，一次短途或停车耗电就会左右每百公里的电耗 */
@@ -48,8 +49,8 @@ export interface Trends {
 
 const total = <T>(rows: T[], pick: (row: T) => number) => rows.reduce((sum, row) => sum + pick(row), 0);
 const yearBefore = (day: string) => `${Number(day.slice(0, 4)) - 1}${day.slice(4)}`.replace("-02-29", "-02-28");
-const monthLabel = (month: string) => `${month.slice(0, 4)} 年 ${Number(month.slice(5))} 月`;
-const dayLabel = (day: string) => `${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
+const monthLabel = (month: string) => t`${month.slice(0, 4)} 年 ${Number(month.slice(5))} 月`;
+const dayLabel = (day: string) => t`${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
 
 function spans(stats: VehicleStatistics, range: TrendRange, today: string): Array<Span & { label: string; tick: string }> {
   if (range === "7" || range === "30") {
@@ -71,7 +72,7 @@ function spans(stats: VehicleStatistics, range: TrendRange, today: string): Arra
   return out.map(row => {
     const month = Number(row.first.slice(5, 7));
     const year = month === 1 && every > 1;
-    return { ...row, tick: (month - 1) % every ? "" : year ? row.first.slice(0, 4) : `${month}月` };
+    return { ...row, tick: (month - 1) % every ? "" : year ? row.first.slice(0, 4) : t`${month}月` };
   });
 }
 

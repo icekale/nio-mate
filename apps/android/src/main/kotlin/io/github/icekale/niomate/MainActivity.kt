@@ -37,7 +37,7 @@ private const val CLOSE_DIALOG = """(() => {
     const dialog = [...page?.querySelectorAll('dialog[open], [aria-modal=true]') ?? []].filter(item => item.getClientRects().length).pop();
     if (!dialog) continue;
     if (dialog.close) dialog.close();
-    else dialog.querySelector('[aria-label^="关闭"]')?.click();
+    else dialog.querySelector('[aria-label^="关闭"], [aria-label="Close"], [aria-label="Close dialog"]')?.click();
     return true;
   }
   return false;
@@ -107,7 +107,7 @@ class MainActivity : Activity() {
         web.webChromeClient = Files()
         web.addJavascriptInterface(Bridge(), "nioApp")
         // 新版网页把文件交给 Bridge，走到这里的是旧版服务器
-        web.setDownloadListener { _, _, _, _, _ -> toast("保存文件需要先更新服务器上的 NIO Mate") }
+        web.setDownloadListener { _, _, _, _, _ -> toast(getString(R.string.old_server)) }
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::back)
         }

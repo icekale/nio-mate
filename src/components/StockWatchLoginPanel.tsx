@@ -1,3 +1,5 @@
+import { t } from "../../apps/web/i18n.js";
+import { say } from "../lib/say";
 import { workspaceKey } from "../lib/local-api";
 import { useState } from "react";
 import { CapturePaste } from "./CapturePaste";
@@ -22,7 +24,7 @@ export function StockWatchLoginPanel({ stockWatch, onPollSecChange, onSaveAuth }
   return (
     <div className="sync-hub-panel-body stock-login-panel">
       <div className="stock-watch-poll-row">
-        <span className="stock-watch-poll-label">自动检查</span>
+        <span className="stock-watch-poll-label">{t`自动检查`}</span>
         <select
           className="stock-watch-poll-select"
           value={stockWatch?.pollSec ?? 300}
@@ -38,16 +40,9 @@ export function StockWatchLoginPanel({ stockWatch, onPollSecChange, onSaveAuth }
           ))}
         </select>
       </div>
-      <p className="muted stock-watch-hint">
-        Cookie {stockWatch?.cookieConfigured ? "已配置" : "未配置"} · Token{" "}
-        {stockWatch?.tokenConfigured ? "已配置" : "未配置"}。换电和驾享共用。留空表示不修改。
-      </p>
-      {workspaceKey && <p className="muted">
-        配置库存登录信息后开始定时检查。重新有货时提醒。
-        {permission === "default" && <button className="btn" type="button"
-          onClick={async () => setPermission(await Notification.requestPermission())}>开启浏览器通知</button>}
-        {permission === "granted" && " 已开启浏览器通知。"}
-      </p>}
+      <p className="muted stock-watch-hint">{t`Cookie ${stockWatch?.cookieConfigured ? t`已配置` : t`未配置`} · Token${" "}${stockWatch?.tokenConfigured ? t`已配置` : t`未配置`}。换电和驾享共用。留空表示不修改。`}</p>
+      {workspaceKey && <p className="muted">{say`配置库存登录信息后开始定时检查。重新有货时提醒。${permission === "default" && <button className="btn" type="button"
+          onClick={async () => setPermission(await Notification.requestPermission())}>{t`开启浏览器通知`}</button>}${permission === "granted" && t` 已开启浏览器通知。`}`}</p>}
       <CapturePaste
         expected="stock"
         onApply={(parsed) => {
@@ -60,7 +55,7 @@ export function StockWatchLoginPanel({ stockWatch, onPollSecChange, onSaveAuth }
         <textarea
           rows={3}
           value={cookieDraft}
-          placeholder="粘贴 goodsDetail 请求头里的整段 Cookie"
+          placeholder={t`粘贴 goodsDetail 请求头里的整段 Cookie`}
           onChange={(e) => setCookieDraft(e.target.value)}
         />
       </label>
@@ -69,7 +64,7 @@ export function StockWatchLoginPanel({ stockWatch, onPollSecChange, onSaveAuth }
         <input
           type="password"
           value={tokenDraft}
-          placeholder="粘贴 SZCRtoken 的值"
+          placeholder={t`粘贴 SZCRtoken 的值`}
           autoComplete="off"
           onChange={(e) => setTokenDraft(e.target.value)}
         />
@@ -88,15 +83,13 @@ export function StockWatchLoginPanel({ stockWatch, onPollSecChange, onSaveAuth }
               if (saved) {
                 setCookieDraft("");
                 setTokenDraft("");
-                setMessage("已保存。Cookie 和 Token 不会显示在页面上");
+                setMessage(t`已保存。Cookie 和 Token 不会显示在页面上`);
               } else {
-                setMessage("保存失败");
+                setMessage(t`保存失败`);
               }
             })();
           }}
-        >
-          保存登录信息
-        </button>
+        >{t`保存登录信息`}</button>
       </div>
       {message && <p className="muted stock-watch-hint">{message}</p>}
     </div>

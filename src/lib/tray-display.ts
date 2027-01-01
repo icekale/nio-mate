@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 export type TrayDisplayField =
   | "soc"
   | "range"
@@ -7,12 +8,12 @@ export type TrayDisplayField =
   | "orders";
 
 export const TRAY_DISPLAY_OPTIONS: { id: TrayDisplayField; label: string; example: string }[] = [
-  { id: "soc", label: "电量", example: "85%" },
-  { id: "range", label: "标准续航", example: "420km" },
-  { id: "actual_range", label: "实际续航", example: "315km" },
-  { id: "vehicle_state", label: "车辆状态", example: "已驻车" },
-  { id: "mileage", label: "总里程", example: "15871km" },
-  { id: "orders", label: "订单数", example: "12单" },
+  { id: "soc", label: t`电量`, example: "85%" },
+  { id: "range", label: t`标准续航`, example: "420km" },
+  { id: "actual_range", label: t`实际续航`, example: "315km" },
+  { id: "vehicle_state", label: t`车辆状态`, example: t`已驻车` },
+  { id: "mileage", label: t`总里程`, example: "15871km" },
+  { id: "orders", label: t`订单数`, example: t`12单` },
 ];
 
 const DEFAULT_FIELDS: TrayDisplayField[] = ["soc", "range"];
@@ -33,7 +34,7 @@ export function serializeTrayDisplay(fields: TrayDisplayField[]): string {
 }
 
 function vehicleStateLabel(state: number): string {
-  return ({ 0: "未知", 1: "行驶中", 2: "已驻车", 3: "充电中", 4: "换电中" })[state] ?? `状态${state}`;
+  return ({ 0: t`未知`, 1: t`行驶中`, 2: t`已驻车`, 3: t`充电中`, 4: t`换电中` })[state] ?? t`状态${state}`;
 }
 
 export interface TrayVehicleData {
@@ -68,12 +69,12 @@ export function buildTrayTitle(fields: TrayDisplayField[], data: TrayVehicleData
         if (typeof data.mileage === "number") parts.push(`${data.mileage}km`);
         break;
       case "orders":
-        if (typeof data.orderCount === "number") parts.push(`${data.orderCount}单`);
+        if (typeof data.orderCount === "number") parts.push(t`${data.orderCount}单`);
         break;
     }
   }
 
-  return parts.length > 0 ? parts.join(" · ") : "蔚来";
+  return parts.length > 0 ? parts.join(" · ") : t`蔚来`;
 }
 
 export function previewTrayTitle(fields: TrayDisplayField[]): string {

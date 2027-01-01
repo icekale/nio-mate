@@ -249,7 +249,7 @@ pub fn gate_file(path: &str) -> bool {
 /// The pages of somebody who is not signed in. They have the picture of the page that connects an
 /// account (`apps/web/style.css`) and load nothing but [`gate_file`]. With `lock` the picture fills
 /// the page and the content is in its sky, otherwise it is next to the picture.
-fn gate_page(title: &str, lock: bool, content: &str) -> String {
+fn gate_page(title: &str, lock: bool, content: &str, english: bool) -> String {
     const STYLE: &str = r#"
 :root{color-scheme:light;--page:#fff;--text:#151929;--soft:#5a6171;--line:#d9dee5;--field:#fff;--action:#00676e;--press:#00545a;--link:#005e69;--bad:#c53534;--bad-soft:#fdeceb}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#14171d;--text:#eef0f4;--soft:#a9b0bd;--line:#343a45;--field:#1c2027;--action:#007a82;--press:#00868f;--link:#6fd3d6;--bad:#ff9b98;--bad-soft:#3d2224}}
@@ -313,8 +313,9 @@ label{margin-top:14px}
     let look = if lock { " class=\"lock\"" } else { "" };
     // What browsers on phones paint above the page: the top of the sky.
     let sky = if lock { "#0c1528" } else { "#14213d" };
+    let lang = if english { "en" } else { "zh-CN" };
     format!(
-        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"theme-color\" content=\"{sky}\"><title>{title} · NIO Mate</title><link rel=\"icon\" href=\"/icon.svg\" type=\"image/svg+xml\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n<style>{STYLE}</style></head>\n<body{look}><div class=\"scene\"><img src=\"/road.svg\" alt=\"\"></div><div class=\"brand\">{LOGO}NIO Mate</div>\n{content}</body></html>"
+        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"theme-color\" content=\"{sky}\"><title>{title} · NIO Mate</title><link rel=\"icon\" href=\"/icon.svg\" type=\"image/svg+xml\"><link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n<style>{STYLE}</style></head>\n<body{look}><div class=\"scene\"><img src=\"/road.svg\" alt=\"\"></div><div class=\"brand\">{LOGO}NIO Mate</div>\n{content}</body></html>"
     )
 }
 
@@ -325,22 +326,71 @@ fn problem(error: &str) -> String {
     }
 }
 
-pub fn login_page(error: &str) -> String {
+/// What the page has chosen, which it keeps in a cookie for these pages; otherwise the browser's first
+/// language. A program that names none gets Chinese.
+pub fn speaks_english(chosen: Option<&str>, accepted: Option<&str>) -> bool {
+    match chosen {
+        Some("zh") => false,
+        Some("en") => true,
+        _ => {
+            let first = accepted.unwrap_or("").split(',').next().unwrap_or("");
+            let first = first.trim().to_ascii_lowercase();
+            !first.is_empty() && first != "*" && !first.starts_with("zh")
+        }
+    }
+}
+
+pub fn login_page(error: &str, english: bool) -> String {
     let row = if error.is_empty() { "row" } else { "row bad" };
     let error = problem(error);
+    if english {
+        let form = format!(
+            r#"<form method="post" action="/auth/login"><div class="{row}"><input id="password" name="password" type="password" placeholder="Access password" aria-label="Access password" autocomplete="current-password" autofocus required><button type="submit">Open</button></div>
+<div class="line">{error}<details><summary>Forgot the password</summary><div><p>Household members: ask the administrator for a new one.</p><p>Administrator: set the environment variable NIO_WEB_PASSWORD of the container to a new password and create the container again. Records are not affected.</p></div></details></div></form>"#
+        );
+        return gate_page("Sign in", true, &form, true);
+    }
     let form = format!(
         r#"<form method="post" action="/auth/login"><div class="{row}"><input id="password" name="password" type="password" placeholder="访问密码" aria-label="访问密码" autocomplete="current-password" autofocus required><button type="submit">进入</button></div>
 <div class="line">{error}<details><summary>忘了密码</summary><div><p>家庭成员：请管理员重设。</p><p>管理员：把容器的环境变量 NIO_WEB_PASSWORD 换成新密码，再重新创建容器。记录不受影响。</p></div></details></div></form>"#
     );
-    gate_page("登录", true, &form)
+    gate_page("登录", true, &form, false)
 }
 
 /// Creates the owner's account. `mounted` is false when the records would go with the container,
 /// `optional` where the pages can be used without an account.
-pub fn create_page(error: &str, name: &str, mounted: bool, optional: bool) -> String {
+pub fn create_page(
+    error: &str,
+    name: &str,
+    mounted: bool,
+    optional: bool,
+    english: bool,
+) -> String {
     let error = problem(error);
     let name = name.replace('&', "&amp;").replace('<', "&lt;");
     let name = name.replace('>', "&gt;").replace('"', "&quot;");
+    if english {
+        let warning = match mounted {
+            true => "",
+            false => {
+                r#"<p class="warn">The container has no /data volume, so the account and all records are lost when it is updated or deleted. Please <a href="https://github.com/icekale/nio-mate/blob/main/README.en.md#keep-records-outside-the-container" target="_blank" rel="noopener">set it up as described</a> before creating the account.</p>"#
+            }
+        };
+        let later = match optional {
+            true => {
+                r#"<a class="later" href="/auth/later">Skip for now and only use it on this machine</a>"#
+            }
+            false => "",
+        };
+        let form = format!(
+            r#"<form method="post" action="/auth/create"><h1>Create your account</h1><p>This is your own account and only exists on this device. Afterwards, sign in to your NIO, ONVO or Firefly account to read your data from there.</p>{warning}
+<label for="name">Name</label><input id="name" name="name" value="{name}" maxlength="20" autocomplete="nickname" autofocus required>
+<label for="password">Password (at least 8 characters)</label><input id="password" name="password" type="password" minlength="8" autocomplete="new-password" required>
+<label for="again">Repeat the password</label><input id="again" name="again" type="password" minlength="8" autocomplete="new-password" required>
+<button type="submit">Create account</button>{error}{later}<p class="hint">Signing in only asks for the password. It is also the "access password" for connecting the phone and Mac apps.</p><p class="hint">Used NIO Mate before and now see this page? The container probably does not have the original data folder mounted. Check that first instead of creating an account.</p></form>"#
+        );
+        return gate_page("Create your account", false, &form, true);
+    }
     let warning = match mounted {
         true => "",
         false => {
@@ -358,11 +408,27 @@ pub fn create_page(error: &str, name: &str, mounted: bool, optional: bool) -> St
 <label for="again">再输入一次</label><input id="again" name="again" type="password" minlength="8" autocomplete="new-password" required>
 <button type="submit">创建账户</button>{error}{later}<p class="hint">登录时只问密码。手机和 Mac 应用连接时填的「访问密码」也是它。</p><p class="hint">以前用过，现在却看到这一页？多半是容器没有挂载原来的数据目录，请先检查，不要创建。</p></form>"#
     );
-    gate_page("创建账户", false, &form)
+    gate_page("创建账户", false, &form, false)
 }
 
 /// For devices that cannot create the account.
-pub fn no_account_page(recorded: bool) -> String {
+pub fn no_account_page(recorded: bool, english: bool) -> String {
+    if english {
+        let (why, how) = match recorded {
+            true => (
+                "There are records here already, so the account can't be created from another device, where somebody else might take it.",
+                "Open http://localhost:17861 on the machine it runs on. Everything works there, and you can create the account. If you did that and still see this page, use the second way",
+            ),
+            false => (
+                "The account can't be created from this address, where somebody else might take it.",
+                "Open it with an address of your local network, such as http://192.168.1.10:17861, and create the account there",
+            ),
+        };
+        let text = format!(
+            "<form><h1>No account yet</h1><p>{why} There are two ways:</p><ul><li>{how}.</li><li>Set the environment variable NIO_WEB_PASSWORD of the container and create the container again. It is then your password.</li></ul><p class=\"hint\">Existing records are not affected.</p></form>"
+        );
+        return gate_page("No account yet", false, &text, true);
+    }
     let (why, how) = match recorded {
         true => (
             "里面已经有记录，所以不能从其他设备创建，以免被别人占用。",
@@ -376,7 +442,7 @@ pub fn no_account_page(recorded: bool) -> String {
     let text = format!(
         "<form><h1>还没有创建账户</h1><p>{why}下面两种办法选一种：</p><ul><li>{how}。</li><li>给容器设置环境变量 NIO_WEB_PASSWORD，再重新创建容器，它就是你的密码。</li></ul><p class=\"hint\">已有的记录不受影响。</p></form>"
     );
-    gate_page("还没有创建账户", false, &text)
+    gate_page("还没有创建账户", false, &text, false)
 }
 
 pub fn login_csp() -> &'static str {
@@ -396,4 +462,39 @@ pub fn tray_csp() -> &'static str {
 
 pub fn module_csp() -> &'static str {
     "default-src 'self'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.is.autonavi.com; connect-src 'self'"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pages_before_the_login_speak_the_language_of_the_browser() {
+        for (chosen, accepted, english) in [
+            (None, None, false),
+            (None, Some("zh-CN,zh;q=0.9,en;q=0.8"), false),
+            (None, Some("en-US,en;q=0.9"), true),
+            (None, Some("de-DE,de;q=0.9,zh;q=0.8"), true),
+            (None, Some("*"), false),
+            (Some("zh"), Some("en-US"), false),
+            (Some("en"), Some("zh-CN"), true),
+        ] {
+            assert_eq!(speaks_english(chosen, accepted), english, "{accepted:?}");
+        }
+        let chinese = |text: &str| text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+        let pages = |english: bool| {
+            [
+                login_page("", english),
+                create_page("", "", false, true, english),
+                no_account_page(true, english),
+                no_account_page(false, english),
+            ]
+        };
+        for page in pages(true) {
+            assert!(!chinese(&page) && page.contains("lang=\"en\""), "{page}");
+        }
+        for page in pages(false) {
+            assert!(chinese(&page) && page.contains("lang=\"zh-CN\""));
+        }
+    }
 }

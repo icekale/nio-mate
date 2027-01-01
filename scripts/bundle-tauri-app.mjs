@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { addWidget } from "./mac-widget.mjs";
+import { addLanguages, addWidget } from "./mac-widget.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const appName = "NIO Mate";
@@ -41,10 +41,12 @@ fs.cpSync(path.join(root, "src-tauri", "resources"), appResources, { recursive: 
 const icon = path.join(root, "src-tauri", "icons", "app.icns");
 if (fs.existsSync(icon)) fs.copyFileSync(icon, path.join(resources, "app.icns"));
 
+const localNetwork = "用来查找和连接家里的 NIO Mate 服务器。";
 const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
   <key>CFBundleName</key><string>${appName}</string>
   <key>CFBundleDisplayName</key><string>${appName}</string>
   <key>CFBundleIdentifier</key><string>${appId}</string>
@@ -56,7 +58,7 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSLocalNetworkUsageDescription</key><string>用来查找和连接家里的 NIO Mate 服务器。</string>
+  <key>NSLocalNetworkUsageDescription</key><string>${localNetwork}</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>CFBundleURLTypes</key>
   <array><dict>
@@ -67,6 +69,10 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `;
 fs.writeFileSync(path.join(contents, "Info.plist"), plist, "utf8");
+// 有了这几个文件夹，系统才知道应用有哪些语言，自带的菜单项（拷贝、隐藏、退出等）也跟着换
+addLanguages(resources, "InfoPlist", {
+  NSLocalNetworkUsageDescription: [localNetwork, "Used to find and connect to your NIO Mate server at home."],
+});
 fs.writeFileSync(path.join(resources, "PkgInfo"), "APPL????", "utf8");
 
 addWidget({ contents, mainBin, id: appId, name: appName, version });

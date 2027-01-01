@@ -1,4 +1,5 @@
 /** 做删除、退出这类事之前问一次。不能用 confirm()：Mac 应用不显示它，直接当作取消。 */
+import { t } from "../../apps/web/i18n.js";
 export function ask(question: string, action: string): Promise<boolean> {
   const dialog = document.createElement("dialog");
   dialog.className = "ask-first";
@@ -15,7 +16,7 @@ export function ask(question: string, action: string): Promise<boolean> {
     item.textContent = label;
     return item;
   };
-  form.append(button("取消", "", "ghost"), button(action, "yes", "primary"));
+  form.append(button(t`取消`, "", "ghost"), button(action, "yes", "primary"));
   dialog.append(text, form);
   (document.querySelector(".workspace") ?? document.body).append(dialog);
   dialog.showModal();

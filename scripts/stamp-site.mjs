@@ -16,8 +16,10 @@ function stamp(file, from, to) {
 
 // 先改样式里的字体地址，字体变了，样式的版本也跟着变
 stamp("site.css", 'url("font/heading.woff2")', `url("font/heading.woff2?v=${version("font/heading.woff2")}")`);
-const css = version("site.css"), js = version("site.js");
-for (const page of readdirSync(site).filter(name => name.endsWith(".html"))) {
-  stamp(page, 'href="site.css"', `href="site.css?v=${css}"`);
-  stamp(page, 'src="site.js"', `src="site.js?v=${js}"`);
+const shared = ["site.css", "site.js", "desk.css", "desk.js"].map(file => [file, version(file)]);
+// 英文页在 en/ 里，用的是上一级的同一份文件。首屏的桌面只有主页有
+for (const [folder, up] of [["", ""], ["en", "../"]]) {
+  for (const page of readdirSync(join(site, folder)).filter(name => name.endsWith(".html"))) {
+    for (const [file, v] of shared) if (page === "index.html" || !file.startsWith("desk.")) stamp(join(folder, page), `="${up}${file}"`, `="${up}${file}?v=${v}"`);
+  }
 }

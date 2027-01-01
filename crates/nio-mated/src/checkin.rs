@@ -1129,12 +1129,11 @@ pub fn notify_webhook(
     now: i64,
 ) {
     // Without a login nothing is recorded any more, so that is always told, and at once.
-    let mut rules = crate::alert_rules::AlertRules::default();
-    if tag != "session" {
-        rules = crate::alert_rules::AlertRules::from_lookup(|key| env.get(key).cloned());
-        if !rules.wants("rewards") {
-            return;
-        }
+    let mut rules = crate::alert_rules::AlertRules::from_lookup(|key| env.get(key).cloned());
+    if tag == "session" {
+        rules = rules.at_any_time();
+    } else if !rules.wants("rewards") {
+        return;
     }
     let channels = crate::push::channels(|key| env.get(key).cloned());
     let db_dir = db_dir.to_path_buf();

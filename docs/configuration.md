@@ -1,5 +1,7 @@
 # 使用与配置参考
 
+[English](configuration.en.md)
+
 安装和功能介绍见 [README](../README.md)。全部环境变量的默认值和取值范围见 [环境变量与配置契约](contracts/env.md)。
 
 ## 登录与签到
@@ -184,6 +186,7 @@ NIO Radio 收听签到与 App 签到在同一次调度里执行。签到本身�
 | `NIO_ALERT_COOLDOWN_MIN` | 同一问题一直存在时，间隔多久再次提醒（分钟，默认 360） |
 | `NIO_ALERT_OFF` | 不需要的提醒类型，在「设置 → 同步与设置 → 提醒」里选 |
 | `NIO_ALERT_QUIET` | 免打扰时段，例如 `23:00-07:00`；结束后情况还在才提醒 |
+| `NIO_LANG` | 提醒、推送、月报、MQTT 实体名称和 Mac 菜单用的语言：`zh`（默认）或 `en`；Mac 上没有设置时跟随系统。也可以在「设置 → 同步与设置 → 提醒」里改。界面的语言在「设置 → 同步与设置 → 外观与照片」里选，每台设备各选各的，默认跟随浏览器或系统 |
 | `NIO_NOTIFY_WEBHOOK` | 推送地址：飞书、企业微信、钉钉的群机器人，或任意接收 JSON 的地址 |
 | `NIO_TELEGRAM_BOT_TOKEN` | Telegram 机器人的 Token |
 | `NIO_TELEGRAM_CHAT_ID` | 接收推送的 Telegram 聊天 ID |

@@ -1,13 +1,14 @@
+import { locale, t } from './i18n.js';
 import { chargeEnd, socText } from './modules/core.js';
 const get = id => document.getElementById(id);
 const models = new Set(['EC6', 'EC7', 'ES6', 'ES8', 'ES9', 'ET5', 'ET5T', 'ET7', 'ET9', 'L60', 'L80', 'L90', 'Firefly']);
-const positions = ['左前', '右前', '左后', '右后'];
-const driving = ['状态未知', '行驶中', '已驻车', '充电中', '换电中'];
-const charging = ['未充电', '充电中', '充电完成', '充电故障'];
-const numbers = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
+const positions = [t`左前`, t`右前`, t`左后`, t`右后`];
+const driving = [t`状态未知`, t`行驶中`, t`已驻车`, t`充电中`, t`换电中`];
+const charging = [t`未充电`, t`充电中`, t`充电完成`, t`充电故障`];
+const numbers = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
 const amount = (value, unit) => value == null ? '—' : numbers.format(value) + unit;
-const closed = flag => flag == null ? '—' : flag ? '已关闭' : '已开启';
-const lock = flag => flag == null ? '—' : flag ? '已锁车' : '未锁车';
+const closed = flag => flag == null ? '—' : flag ? t`已关闭` : t`已开启`;
+const lock = flag => flag == null ? '—' : flag ? t`已锁车` : t`未锁车`;
 const picture = model => models.has(model) ? '/cars/' + model + '.webp' : null;
 /** NIO's picture of the car itself, or the model's picture when there is none or it fails to load. */
 function drawCar(car, small, missing) {
@@ -55,7 +56,7 @@ export function carLabel(car, cars) {
 
 /** 老伙伴的名字，没起名的就叫老伙伴 */
 export function companionLabel(car, cars) {
-  const named = cars.map(item => ({ ...item, name: item.name || '老伙伴' }));
+  const named = cars.map(item => ({ ...item, name: item.name || t`老伙伴` }));
   return carLabel(named[cars.indexOf(car)], named);
 }
 /* 自己起的名字里有车型时，按那个车型配图 */
@@ -84,8 +85,8 @@ function renderVehicles(cars, companions, shown) {
       }
       const label = document.createElement('span');
       label.textContent = old ? companionLabel(car, companions) : carLabel(car, cars);
-      if (car.paused) label.textContent += car.expired ? ' · 已停止更新' : ' · 已暂停';
-      button.title = old ? '老伙伴' + (car.name ? '：' + car.name : '') : car.name;
+      if (car.paused) label.textContent += car.expired ? t` · 已停止更新` : t` · 已暂停`;
+      button.title = old ? t`老伙伴${(car.name ? t`：${car.name}` : '')}` : car.name;
       button.append(label);
       list.append(button);
     }
@@ -113,14 +114,14 @@ function renderOpenings(r) {
   const complete = !r.doorsClosed.includes(null) && !r.windows.includes(null);
   const summary = get('opening-state');
   const warnings = [];
-  if (openDoors) warnings.push(openDoors + ' 扇门开启');
-  if (openWindows) warnings.push(openWindows + ' 扇窗开启');
+  if (openDoors) warnings.push(t`${openDoors} 扇门开启`);
+  if (openWindows) warnings.push(t`${openWindows} 扇窗开启`);
   summary.classList.toggle('error', warnings.length > 0);
-  summary.textContent = warnings.join('、') || (complete ? '全部关闭' : '状态不全');
+  summary.textContent = warnings.join(t`、`) || (complete ? t`全部关闭` : t`状态不全`);
   rows('opening-details', positions.map((label, i) => {
     const window = r.windows[i];
-    const status = window == null ? '—' : window === 0 ? '已关闭' : '开启 ' + amount(window, '%');
-    return [label, '门' + closed(r.doorsClosed[i]) + ' · 窗' + status];
+    const status = window == null ? '—' : window === 0 ? t`已关闭` : t`开启 ${amount(window, '%')}`;
+    return [label, t`门${closed(r.doorsClosed[i])} · 窗${status}`];
   }));
 }
 
@@ -139,7 +140,7 @@ export function switchRange() {
 
 /** 大字显示的续航和放在下面的另一个；车辆只给了一个时就显示那一个，不能切换 */
 export function rangeView(r, wantsEstimate = showsEstimate()) {
-  const both = [['CLTC 续航', r.range], ['实估续航', r.actualRange]];
+  const both = [[t`CLTC 续航`, r.range], [t`实估续航`, r.actualRange]];
   if (wantsEstimate) both.reverse();
   const [shown, other] = both.filter(([, km]) => km != null);
   return { shown, other };
@@ -150,15 +151,15 @@ function renderBattery(r) {
   const button = get('range-switch');
   button.hidden = !shown;
   button.disabled = !other;
-  button.title = other ? '切换到 ' + other[0] : '';
+  button.title = other ? t`切换到 ${other[0]}` : '';
   get('range').textContent = amount(shown?.[1], '');
   get('range-label').textContent = shown?.[0] ?? '';
-  const battery = [['充电状态', charging[r.charge] ?? '—']];
+  const battery = [[t`充电状态`, charging[r.charge] ?? '—']];
   if (other) battery.push([other[0], amount(other[1], ' km')]);
-  battery.push(['总里程', amount(r.mileage, ' km')]);
-  if (r.charge === 1) battery.push(['充电功率', amount(r.power == null ? null : r.power / 1000, ' kW')]);
+  battery.push([t`总里程`, amount(r.mileage, ' km')]);
+  if (r.charge === 1) battery.push([t`充电功率`, amount(r.power == null ? null : r.power / 1000, ' kW')]);
   const full = chargeEnd(r.charge === 1, r.minutesLeft, r.sampledAt);
-  if (full) battery.push(['预计充满', full]);
+  if (full) battery.push([t`预计充满`, full]);
   rows('battery-info', battery);
 }
 
@@ -167,13 +168,13 @@ function renderReadings(r) {
   get('soc').textContent = socText(r.soc);
   get('battery').value = r.soc;
   renderBattery(r);
-  get('drive-state').textContent = [r.upgrading ? '升级中' : driving[r.state === 3 && r.charge != null && r.charge !== 1 ? 2 : r.state], r.locked == null ? '' : lock(r.locked)]
+  get('drive-state').textContent = [r.upgrading ? t`升级中` : driving[r.state === 3 && r.charge != null && r.charge !== 1 ? 2 : r.state], r.locked == null ? '' : lock(r.locked)]
     .filter(Boolean).join(' · ');
   renderOpenings(r);
-  rows('security', [['尾门', closed(r.trunkClosed)], ['前舱盖', closed(r.hoodClosed)]]);
+  rows('security', [[t`尾门`, closed(r.trunkClosed)], [t`前舱盖`, closed(r.hoodClosed)]]);
   rows('cabin', [
-    ['车内温度', amount(r.inside, ' °C')], ['车外温度', amount(r.outside, ' °C')],
-    ['空调', r.climate == null ? '—' : r.climate ? '已开启' : '已关闭'],
+    [t`车内温度`, amount(r.inside, ' °C')], [t`车外温度`, amount(r.outside, ' °C')],
+    [t`空调`, r.climate == null ? '—' : r.climate ? t`已开启‖空调` : t`已关闭‖空调`],
   ]);
   get('pressure-group').hidden = r.pressures.every(value => value == null);
   if (!get('pressure-group').hidden) {
@@ -199,11 +200,11 @@ export function renderGarage(session, busy, time, wantedCar, companion) {
     frame.hidden = !art;
     if (art) {
       art.id = 'model';
-      art.alt = '蔚来 ' + (car.model || car.name);
+      art.alt = t`蔚来 ${(car.model || car.name)}`;
       frame.append(art);
     }
   }
-  const title = car ? car.name.replace(/([一-鿿])(E[SCTLP]\d)/i, '$1 $2') : '我的车辆';
+  const title = car ? car.name.replace(/([一-鿿])(E[SCTLP]\d)/i, '$1 $2') : t`我的车辆`;
   get('vehicle-name').textContent = title;
   document.title = title + ' · NIO Mate';
   get('energy').hidden = get('drive-state').hidden = get('instruments').hidden = !data;
@@ -211,9 +212,9 @@ export function renderGarage(session, busy, time, wantedCar, companion) {
   // 旧版服务器没有报警；暂停的车读数是旧的，不据此提示
   const warnings = (!car?.paused && data?.warnings) || [];
   get('car-warnings').hidden = !warnings.length;
-  get('car-warnings').textContent = warnings.length ? '车辆报警：' + warnings.join('、') : '';
+  get('car-warnings').textContent = warnings.length ? t`车辆报警：${warnings.join(t`、`)}` : '';
   if (busy) clearTimeout(refreshFeedback);
-  get('refresh-label').textContent = busy ? '正在更新…' : '刷新车况';
+  get('refresh-label').textContent = busy ? t`正在更新…` : t`刷新车况`;
   get('dashboard').setAttribute('aria-busy', String(busy));
   // 登录失效后读不到新的车况
   get('verify').hidden = session.result === 'reauth';
@@ -221,19 +222,19 @@ export function renderGarage(session, busy, time, wantedCar, companion) {
     lastReading = undefined;
     get('sample').textContent = '';
     const former = !car && session.companions?.some(item => !item.hidden);
-    const missing = former ? '账号下现在没有车，点上面的车名看以前的记录。' : check?.status === 'no-cars' ? '当前账号下没有可用车辆。' : car?.expired ? '还没有保存过这辆车的车况。' : '暂时无法读取车况，请刷新或切换车辆。';
-    get('empty').textContent = busy ? '正在读取车辆…' : missing;
+    const missing = former ? t`账号下现在没有车，点上面的车名看以前的记录。` : check?.status === 'no-cars' ? t`当前账号下没有可用车辆。` : car?.expired ? t`还没有保存过这辆车的车况。` : t`暂时无法读取车况，请刷新或切换车辆。`;
+    get('empty').textContent = busy ? t`正在读取车辆…` : missing;
     return;
   }
-  const source = check.stale || car.expired ? '上次车况' : check.source === 'widget' ? '小组件' : '实时车况';
-  const stamp = data.sampledAt ? '采样于 ' + time(data.sampledAt) : (check.stale ? '更新失败于 ' : '读取于 ') + time(check.at);
+  const source = check.stale || car.expired ? t`上次车况` : check.source === 'widget' ? t`小组件` : t`实时车况`;
+  const stamp = data.sampledAt ? t`采样于 ${time(data.sampledAt)}` : (check.stale ? t`更新失败于 ` : t`读取于 `) + time(check.at);
   get('sample').textContent = source + ' · ' + stamp;
   const signature = car.key + ':' + check.at;
   if (lastReading !== signature) {
     clearTimeout(refreshFeedback);
     if (lastSample && data.sampledAt && !busy) {
-      get('refresh-label').textContent = data.sampledAt > lastSample ? '车况已更新' : '暂无新数据';
-      refreshFeedback = setTimeout(() => { get('refresh-label').textContent = '刷新车况'; }, 3500);
+      get('refresh-label').textContent = data.sampledAt > lastSample ? t`车况已更新` : t`暂无新数据`;
+      refreshFeedback = setTimeout(() => { get('refresh-label').textContent = t`刷新车况`; }, 3500);
     }
     lastSample = data.sampledAt;
     lastReading = signature;

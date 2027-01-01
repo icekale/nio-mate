@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { localFetch } from "./local-api";
 
 export type WelfareTaskStatus =
@@ -175,7 +176,7 @@ export interface WelfareSnapshot {
 export async function fetchWelfareSnapshot(): Promise<WelfareSnapshot | null> {
   const res = await localFetch(`/api/welfare?_=${Date.now()}`);
   if (res.status === 401 || res.status === 403 || res.status === 404) return null;
-  if (!res.ok) throw new Error(`无法读取福利 (${res.status})`);
+  if (!res.ok) throw new Error(t`无法读取福利 (${res.status})`);
   return ((await res.json()) as { welfare?: WelfareSnapshot | null }).welfare ?? null;
 }
 
@@ -184,6 +185,6 @@ export async function refreshWelfareSnapshot(): Promise<WelfareSnapshot | null> 
   const data = (await res.json().catch(() => null)) as
     | { ok?: boolean; welfare?: WelfareSnapshot; error?: string }
     | null;
-  if (!res.ok || !data?.ok) throw new Error(data?.error ?? `福利检查失败 (${res.status})`);
+  if (!res.ok || !data?.ok) throw new Error(data?.error ?? t`福利检查失败 (${res.status})`);
   return data.welfare ?? null;
 }

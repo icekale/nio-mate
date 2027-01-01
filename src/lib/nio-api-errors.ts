@@ -1,5 +1,6 @@
 /** 车辆 / 换电 API 错误分类（与 ha-nio api.py 对齐） */
 
+import { t } from "../../apps/web/i18n.js";
 export type NioErrorKind = "sign" | "auth" | "generic";
 
 export class NioApiError extends Error {
@@ -41,7 +42,7 @@ export function classifyVehicleApiFailure(
 
   if (code === "sign_failed" || codestr.toLowerCase().includes("sign")) {
     return new NioSignError(
-      `签名被拒绝（${codestr || "sign_failed"}）：打开「更新 Token」，选中失效的那条，把完整地址贴在上面。`,
+      t`签名被拒绝（${codestr || "sign_failed"}）：打开「更新 Token」，选中失效的那条，把完整地址贴在上面。`,
     );
   }
 
@@ -55,11 +56,11 @@ export function classifyVehicleApiFailure(
     blob.includes("unauthor")
   ) {
     return new NioAuthError(
-      `Token 被拒绝（HTTP ${httpStatus}${codestr ? ` · ${codestr}` : ""}）：请在「数据同步」重新登录或更新 Token。`,
+      t`Token 被拒绝（HTTP ${httpStatus}${codestr ? ` · ${codestr}` : ""}）：请在「数据同步」重新登录或更新 Token。`,
     );
   }
 
-  return new NioApiError(`车辆 API 失败: ${desc || codestr || httpStatus}`, "generic");
+  return new NioApiError(t`车辆 API 失败: ${desc || codestr || httpStatus}`, "generic");
 }
 
 export function classifyChangeApiFailure(
@@ -70,7 +71,7 @@ export function classifyChangeApiFailure(
   const msg = String(payload?.resultMsg ?? payload?.result_desc ?? payload?.debug_msg ?? "");
 
   if (code === "0000" || code === "success") {
-    return new NioApiError("换电接口不应在此分类", "generic");
+    return new NioApiError(t`换电接口不应在此分类`, "generic");
   }
 
   const blob = `${code} ${msg}`.toLowerCase();
@@ -84,30 +85,30 @@ export function classifyChangeApiFailure(
     msg.includes("用户名不能为空")
   ) {
     return new NioAuthError(
-      `换电 Token 无效（${msg || code || httpStatus}）。请在「数据同步」重新登录或更新换电 Token。`,
+      t`换电 Token 无效（${msg || code || httpStatus}）。请在「数据同步」重新登录或更新换电 Token。`,
     );
   }
 
-  return new NioApiError(`换电接口失败: ${msg || code || httpStatus}`, "generic");
+  return new NioApiError(t`换电接口失败: ${msg || code || httpStatus}`, "generic");
 }
 
 export function errorKindLabel(kind: NioErrorKind | null | undefined): string {
   switch (kind) {
     case "sign":
-      return "签名错误";
+      return t`签名错误`;
     case "auth":
-      return "Token 错误";
+      return t`Token 错误`;
     default:
-      return "拉取错误";
+      return t`拉取错误`;
   }
 }
 
 export function errorKindHint(kind: NioErrorKind | null | undefined): string | null {
   switch (kind) {
     case "sign":
-      return "打开「更新 Token」，选中失效的那条，完整地址贴在上面。";
+      return t`打开「更新 Token」，选中失效的那条，完整地址贴在上面。`;
     case "auth":
-      return "请在「数据同步」重新登录或更新 Token。";
+      return t`请在「数据同步」重新登录或更新 Token。`;
     default:
       return null;
   }

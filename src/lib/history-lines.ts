@@ -1,4 +1,5 @@
 /** 车辆采样的温度和电量；`soc` 旧版服务器没有 */
+import { t } from "../../apps/web/i18n.js";
 export type Reading = "outside" | "inside" | "soc";
 export type Sample = { at: number } & Partial<Record<Reading, number | null>>;
 export interface DaySpan { low: number; high: number; mean: number }
@@ -35,7 +36,7 @@ export const dayStart = (day: string) => Date.parse(`${day}T00:00:00+08:00`);
 
 /** 每天一个点，取当天平均；相隔一天以上断开 */
 export const dayPoints = (days: SampleDay[]): Array<HistoryPoint<Reading>> => days.map(({ day, outside, inside, soc }) => ({
-  at: dayStart(day), label: `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`,
+  at: dayStart(day), label: t`${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`,
   outside: outside?.mean ?? null, inside: inside?.mean ?? null, soc: soc?.mean ?? null,
 }));
 export const DAY_SILENCE = 1.5 * DAY;
@@ -49,7 +50,7 @@ export function timeTicks(from: number, to: number): Array<{ at: number; label: 
     const step = [1, 2, 3, 6, 12, 24].find(size => (index(last) - index(first)) / size <= 7) ?? 60;
     for (let month = Math.ceil(index(first) / step) * step; month <= index(last); month += step) {
       const at = Date.UTC(Math.floor(month / 12), month % 12) - CHINA;
-      if (at >= from && at <= to) ticks.push({ at, label: month % 12 ? `${month % 12 + 1}月` : `${month / 12}年` });
+      if (at >= from && at <= to) ticks.push({ at, label: month % 12 ? t`${month % 12 + 1}月` : t`${month / 12}年` });
     }
     return ticks;
   }

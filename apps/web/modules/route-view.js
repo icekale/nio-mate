@@ -1,5 +1,6 @@
 /* 一次行程的路线图和沿途曲线，以及充电曲线。指着曲线或路线上的一点，两边同时标出那一刻，并写出读数。 */
 
+import { locale, t } from '../i18n.js';
 import {
   axisOf,
   axisTicks,
@@ -25,7 +26,7 @@ const BASE = 256 * 2 ** 12;
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 // `|| 0` 去掉 -0
-const number = (value, digits = 0) => (Math.round(value * 10 ** digits) / 10 ** digits || 0).toLocaleString('zh-CN');
+const number = (value, digits = 0) => (Math.round(value * 10 ** digits) / 10 ** digits || 0).toLocaleString(locale);
 const clockText = time => new Date(time + 8 * 3600_000).toISOString().slice(11, 16);
 const dateText = time => { const [month, date] = new Date(time + 8 * 3600_000).toISOString().slice(5, 10).split('-').map(Number); return month + '/' + date; };
 const known = value => typeof value === 'number' && Number.isFinite(value);
@@ -44,14 +45,14 @@ function drawMap(positions, onPoint) {
   const [start, end, dot] = [mark('drive-start', 7), mark('drive-end', 7), mark('drive-dot', 8)];
   dot.style.display = 'none';
   const readout = make('div', { class: 'map-readout', hidden: true });
-  const hint = make('div', { class: 'map-hint', 'aria-hidden': 'true', text: '用两根手指移动地图' });
+  const hint = make('div', { class: 'map-hint', 'aria-hidden': 'true', text: t`用两根手指移动地图` });
   const button = (text, label, click) => make('button', { type: 'button', class: 'btn', text, 'aria-label': label, title: label, on: { click } });
-  const whole = button('全程', '看整条路线', () => { moved = false; fit(); });
-  const node = make('div', { class: 'route-map', role: 'group', tabindex: '0', 'aria-label': '行程路线图，共 ' + positions.length + ' 个轨迹点。可以拖动和缩放，方向键移动，加减号缩放' },
+  const whole = button(t`全程`, t`看整条路线`, () => { moved = false; fit(); });
+  const node = make('div', { class: 'route-map', role: 'group', tabindex: '0', 'aria-label': t`行程路线图，共 ${positions.length} 个轨迹点。可以拖动和缩放，方向键移动，加减号缩放` },
     tiles, svgEl('svg', { class: 'map-lines', 'aria-hidden': 'true' }, lines, start, end, dot),
     readout, hint,
-    make('div', { class: 'map-tools' }, button('+', '放大', () => zoomBy(1)), button('−', '缩小', () => zoomBy(-1)), whole),
-    make('small', { text: '© 高德地图' }));
+    make('div', { class: 'map-tools' }, button('+', t`放大`, () => zoomBy(1)), button('−', t`缩小`, () => zoomBy(-1)), whole),
+    make('small', { text: t`© 高德地图` }));
 
   const sizeNow = () => 256 * 2 ** view.zoom;
   /** 轨迹点在画面上的位置 */
@@ -248,7 +249,7 @@ function drawCurves(rows, axis, { label: name, onTime, onKey }) {
     const svg = svgEl('svg', { class: 'curve-plot', 'aria-hidden': 'true', height: row.height });
     return { row, value, dot, svg, node: make('div', { class: 'curve ' + row.tone }, make('div', { class: 'curve-head' }, make('strong', { text: row.title }), make('span', { class: 'inline-note', text: row.unit }), value), svg) };
   });
-  const node = make('div', { class: 'route-curves', role: 'slider', tabindex: '0', 'aria-label': name + '，左右方向键移动' }, parts.map(part => part.node), times, cursor);
+  const node = make('div', { class: 'route-curves', role: 'slider', tabindex: '0', 'aria-label': t`${name}，左右方向键移动` }, parts.map(part => part.node), times, cursor);
 
   let inner = 0;
   const xOf = time => LEFT + axis.at(time) * inner;
@@ -334,7 +335,7 @@ function drawCurves(rows, axis, { label: name, onTime, onKey }) {
 
 function shareBar(positions, legs) {
   const shares = speedShares(positions, legs);
-  return shares.length ? make('div', { class: 'speed-shares' }, make('h4', { text: '速度分布' }),
+  return shares.length ? make('div', { class: 'speed-shares' }, make('h4', { text: t`速度分布` }),
     make('div', { class: 'speed-bar', 'aria-hidden': 'true' }, shares.map(row => make('i', { style: 'background:' + row.color + ';flex-grow:' + row.share }))),
     make('ul', { class: 'speed-list' }, shares.map(row => make('li', {},
       make('span', { class: 'swatch', style: 'background:' + row.color }),
@@ -342,7 +343,7 @@ function shareBar(positions, legs) {
       make('strong', { text: Math.round(row.share * 100) + '%' }),
       make('small', { text: minutesText(row.minutes) }))))) : null;
 }
-const minutesText = minutes => { const total = Math.max(1, Math.round(minutes)); return total < 60 ? total + ' 分钟' : Math.floor(total / 60) + ' 小时' + (total % 60 ? ' ' + total % 60 + ' 分钟' : ''); };
+const minutesText = minutes => { const total = Math.max(1, Math.round(minutes)); return total < 60 ? t`${total} 分钟` : t`${Math.floor(total / 60)} 小时${(total % 60 ? t` ${total % 60} 分钟` : '')}`; };
 
 const listOf = (from, key) => from.filter(sample => known(sample[key])).map(sample => ({ sampledAt: sample.sampledAt, value: sample[key] }));
 /** 收集曲线：读数不到 `least` 个的不画。刻度 `ticks` 和没有指着时写什么 `idle` 按最低和最高的读数算 */
@@ -360,11 +361,11 @@ const ends = list => [list[0], list[list.length - 1]].map(({ value }) => number(
 /** 有哪几条曲线：没有数据的不画。`samples` 是自己的采样，只有它有电量 */
 function curveRows(positions, samples) {
   const { rows, add } = collect();
-  add(listOf(driveSpeeds(positions), 'speed'), 2, { title: '车速', unit: 'km/h', tone: 'speed', height: 96, ticks: (_, high) => axisTicks(0, high), idle: (_, high) => '最高 ' + number(high) });
-  add(listOf(positions, 'power'), 2, { title: '功率', unit: 'kW', tone: 'power', height: 88, ticks: (low, high) => axisTicks(Math.min(0, low), Math.max(1, high)), idle: (low, high) => '最高 ' + number(high) + (low < 0 ? '，回收最高 ' + number(-low) : '') });
-  add(listOf(positions, 'height'), 2, { title: '海拔', unit: '米', tone: 'height', height: 68, ticks: (low, high) => axisTicks(low, Math.max(high, low + 40)), idle: (low, high) => number(low) + '–' + number(high) });
+  add(listOf(driveSpeeds(positions), 'speed'), 2, { title: t`车速`, unit: 'km/h', tone: 'speed', height: 96, ticks: (_, high) => axisTicks(0, high), idle: (_, high) => t`最高 ${number(high)}` });
+  add(listOf(positions, 'power'), 2, { title: t`功率`, unit: 'kW', tone: 'power', height: 88, ticks: (low, high) => axisTicks(Math.min(0, low), Math.max(1, high)), idle: (low, high) => t`最高 ${number(high)}${(low < 0 ? t`，回收最高 ${number(-low)}` : '')}` });
+  add(listOf(positions, 'height'), 2, { title: t`海拔`, unit: t`米`, tone: 'height', height: 68, ticks: (low, high) => axisTicks(low, Math.max(high, low + 40)), idle: (low, high) => number(low) + '–' + number(high) });
   const soc = listOf(samples, 'soc');
-  add(soc, 3, { title: '电量', unit: '%', tone: 'soc', height: 68, ticks: (low, high) => axisTicks(Math.max(0, Math.min(low, high - 4)), high), idle: () => ends(soc), text: value => number(value, 1) + '%' });
+  add(soc, 3, { title: t`电量`, unit: '%', tone: 'soc', height: 68, ticks: (low, high) => axisTicks(Math.max(0, Math.min(low, high - 4)), high), idle: () => ends(soc), text: value => number(value, 1) + '%' });
   return rows;
 }
 
@@ -375,11 +376,11 @@ export function chargeView({ samples, startAt, endAt, charge }) {
   const power = samples.map(sample => ({ ...sample, kw: known(sample.powerW) ? sample.powerW / 1000 : null }));
   const [first, last] = [samples[0].sampledAt, samples[samples.length - 1].sampledAt];
   const soc = listOf(samples, 'soc');
-  if (charge) add(listOf(power, 'kw'), 2, { title: '功率', unit: 'kW', tone: 'charge', height: 110, ticks: (_, high) => axisTicks(0, Math.max(1, high)), idle: (_, high) => '最高 ' + number(high, 1) + ' kW', text: value => number(value, 1) + ' kW' });
-  add(soc, 2, { title: '电量', unit: '%', tone: 'soc', height: 88, ticks: () => [0, 50, 100], idle: () => ends(soc), text: value => number(value, 1) + '%' });
+  if (charge) add(listOf(power, 'kw'), 2, { title: t`功率`, unit: 'kW', tone: 'charge', height: 110, ticks: (_, high) => axisTicks(0, Math.max(1, high)), idle: (_, high) => t`最高 ${number(high, 1)} kW`, text: value => number(value, 1) + ' kW' });
+  add(soc, 2, { title: t`电量`, unit: '%', tone: 'soc', height: 88, ticks: () => [0, 50, 100], idle: () => ends(soc), text: value => number(value, 1) + '%' });
   // 电压只在很窄的范围里变化，从 0 画起会成一条直线
-  if (charge) add(listOf(samples, 'voltage'), 2, { title: '电压', unit: 'V', tone: 'height', height: 68, ticks: (low, high) => axisTicks(low, Math.max(high, low + 10)), idle: (low, high) => number(low) + '–' + number(high) + ' V' });
-  if (charge) add(listOf(samples, 'current'), 2, { title: '电流', unit: 'A', tone: 'power', height: 68, ticks: (low, high) => axisTicks(Math.min(0, low), Math.max(1, high)), idle: (low, high) => '最高 ' + number(Math.max(high, -low)) + ' A' });
+  if (charge) add(listOf(samples, 'voltage'), 2, { title: t`电压`, unit: 'V', tone: 'height', height: 68, ticks: (low, high) => axisTicks(low, Math.max(high, low + 10)), idle: (low, high) => number(low) + '–' + number(high) + ' V' });
+  if (charge) add(listOf(samples, 'current'), 2, { title: t`电流`, unit: 'A', tone: 'power', height: 68, ticks: (low, high) => axisTicks(Math.min(0, low), Math.max(1, high)), idle: (low, high) => t`最高 ${number(Math.max(high, -low))} A` });
   if (!rows.length) return null;
 
   const from = Math.min(startAt, first);
@@ -392,16 +393,16 @@ export function chargeView({ samples, startAt, endAt, charge }) {
     const time = samples[index].sampledAt;
     const texts = rows.map(row => row.text(row.list[nearestIndex(row.list, time)].value));
     const minutes = Math.max(0, Math.round((time - from) / 60_000));
-    const moment = clockText(time) + (charge && minutes ? ' · 已充 ' + minutesText(minutes) : '');
+    const moment = clockText(time) + (charge && minutes ? t` · 已充 ${minutesText(minutes)}` : '');
     curves.show(time, texts, moment);
     curves.node.setAttribute('aria-valuenow', index);
-    curves.node.setAttribute('aria-valuetext', [moment, ...rows.map((row, i) => row.title + ' ' + texts[i])].join('，'));
+    curves.node.setAttribute('aria-valuetext', [moment, ...rows.map((row, i) => row.title + ' ' + texts[i])].join(t`，`));
   };
   const curves = drawCurves(rows, axis, {
-    label: charge ? '充电曲线' : '换电前后的电量', onTime: time => show(time === null ? null : nearestIndex(samples, time)), onKey: keysOf(() => point, samples.length - 1, show),
+    label: charge ? t`充电曲线` : t`换电前后的电量`, onTime: time => show(time === null ? null : nearestIndex(samples, time)), onKey: keysOf(() => point, samples.length - 1, show),
   });
   describe(curves.node, samples.length - 1);
-  return make('div', {}, curves.node, make('p', { class: 'chart-note', text: '每 5 分钟采样一次。' + (!charge ? '' : rows.some(row => row.title === '电压') ? '电压和电流是电池一侧的读数。' : '电压和电流从 2026 年 12 月 27 日更新后的充电开始记录。') }));
+  return make('div', {}, curves.node, make('p', { class: 'chart-note', text: t`每 5 分钟采样一次。${(!charge ? '' : rows.some(row => row.title === '电压') ? t`电压和电流是电池一侧的读数。` : t`电压和电流从 2026 年 12 月 27 日更新后的充电开始记录。`)}` }));
 }
 
 /** 两次充电在相同电量下的功率，横轴是电量。有一次采样不够时为 null */
@@ -412,7 +413,7 @@ export function powerBySoc(samples, others) {
   const [low, high] = [Math.min(...all.map(({ x }) => x)), Math.max(...all.map(({ x }) => x))];
   const ticks = axisTicks(0, Math.max(1, ...all.map(({ y }) => y)));
   const [height, top] = [150, ticks[ticks.length - 1]];
-  const svg = svgEl('svg', { class: 'curve-plot', role: 'img', 'aria-label': '两次充电在相同电量下的功率，单位千瓦', height: height + 18 });
+  const svg = svgEl('svg', { class: 'curve-plot', role: 'img', 'aria-label': t`两次充电在相同电量下的功率，单位千瓦`, height: height + 18 });
   const node = make('div', { class: 'curve charge power-by-soc' }, svg);
   const draw = () => {
     const width = node.clientWidth;
@@ -444,7 +445,7 @@ function keysOf(at, last, show) {
 }
 /** 读屏软件读到的范围 */
 function describe(node, last) {
-  for (const [name, value] of [['aria-valuemin', 0], ['aria-valuemax', last], ['aria-valuenow', 0], ['aria-valuetext', '还没有选时刻']]) node?.setAttribute(name, value);
+  for (const [name, value] of [['aria-valuemin', 0], ['aria-valuemax', last], ['aria-valuenow', 0], ['aria-valuetext', t`还没有选时刻`]]) node?.setAttribute(name, value);
 }
 
 /**
@@ -477,11 +478,11 @@ export function routeView({ positions, samples = [], startAt, endAt, distance, l
     map.show(index, [when, drivenAt(index), ...(rows.length ? [texts[0]] : [])].join(' · '));
     curves?.show(time, texts, when + ' · ' + drivenAt(index));
     curves?.node.setAttribute('aria-valuenow', index);
-    curves?.node.setAttribute('aria-valuetext', [when, '已开 ' + drivenAt(index), ...rows.map((row, i) => row.title + ' ' + texts[i])].join('，'));
+    curves?.node.setAttribute('aria-valuetext', [when, t`已开 ${drivenAt(index)}`, ...rows.map((row, i) => row.title + ' ' + texts[i])].join(t`，`));
   };
   const map = drawMap(positions, show);
   const curves = rows.length ? drawCurves(rows, axis, {
-    label: '沿途读数',
+    label: t`沿途读数`,
     onTime: time => show(time === null ? null : nearestIndex(positions, time)),
     onKey: keysOf(() => point, positions.length - 1, show),
   }) : null;
@@ -492,12 +493,12 @@ export function routeView({ positions, samples = [], startAt, endAt, distance, l
     const { runs, legend: colors } = routeColors(positions, kind);
     map.paint(runs);
     legend.replaceChildren(
-      ...[['drive-start-swatch', '起点'], ['drive-end-swatch', '终点']].map(([name, text]) => make('span', { class: 'legend-item' }, make('span', { class: 'swatch ' + name }), text)),
+      ...[['drive-start-swatch', t`起点`], ['drive-end-swatch', t`终点`]].map(([name, text]) => make('span', { class: 'legend-item' }, make('span', { class: 'swatch ' + name }), text)),
       ...colors.map(({ color, label }) => make('span', { class: 'legend-item' }, make('span', { class: 'swatch', style: 'background:' + color }), label)),
-      make('span', { class: 'inline-note', text: kind === 'assist' ? '蔚来记录的状态' : 'km/h' + (measured ? '' : '，两次采样之间的平均速度') }));
+      make('span', { class: 'inline-note', text: kind === 'assist' ? t`蔚来记录的状态` : 'km/h' + (measured ? '' : t`，两次采样之间的平均速度`) }));
   };
   const first = assisted ? by : 'speed';
-  const choices = assisted ? [['speed', '车速'], ['assist', '辅助驾驶']].map(([kind, text]) => make('button', {
+  const choices = assisted ? [['speed', t`车速`], ['assist', t`辅助驾驶`]].map(([kind, text]) => make('button', {
     type: 'button', text, 'aria-pressed': String(kind === first), on: { click: event => {
       for (const choice of choices) choice.setAttribute('aria-pressed', String(choice === event.currentTarget));
       paint(kind);
@@ -508,17 +509,17 @@ export function routeView({ positions, samples = [], startAt, endAt, distance, l
 
   const has = tone => rows.some(row => row.tone === tone);
   const notes = [
-    measured ? '车速是车辆的车速，约 10 秒一个点，来自蔚来的行程记录。' : '车速是相邻两次采样之间的平均速度，不是瞬时车速；采样间隔越长，速度分布越粗略。',
-    has('power') && '功率低于 0 时是在回收电量。约 10 秒一个点，瞬间的峰值可能没有记到。',
-    has('height') && '海拔按路线查地形数据估算，桥和隧道按两端拉平。',
-    has('soc') && '电量是车辆上报的剩余电量。',
-    '共 ' + positions.length + ' 个轨迹点。',
+    measured ? t`车速是车辆的车速，约 10 秒一个点，来自蔚来的行程记录。` : t`车速是相邻两次采样之间的平均速度，不是瞬时车速；采样间隔越长，速度分布越粗略。`,
+    has('power') && t`功率低于 0 时是在回收电量。约 10 秒一个点，瞬间的峰值可能没有记到。`,
+    has('height') && t`海拔按路线查地形数据估算，桥和隧道按两端拉平。`,
+    has('soc') && t`电量是车辆上报的剩余电量。`,
+    t`共 ${positions.length} 个轨迹点。`,
   ].filter(Boolean);
   return make('section', { class: 'route-view' },
-    make('div', { class: 'map-head' }, make('h4', { text: '路线轨迹' }),
-      assisted ? make('div', { class: 'segmented', role: 'group', 'aria-label': '路线颜色' }, choices) : null),
+    make('div', { class: 'map-head' }, make('h4', { text: t`路线轨迹` }),
+      assisted ? make('div', { class: 'segmented', role: 'group', 'aria-label': t`路线颜色` }, choices) : null),
     map.node, legend,
     curves?.node,
     rows.length ? shareBar(positions, legs) : null,
-    make('details', { class: 'route-notes' }, make('summary', { text: '数据说明' }), notes.map(text => make('p', { class: 'chart-note', text }))));
+    make('details', { class: 'route-notes' }, make('summary', { text: t`数据说明` }), notes.map(text => make('p', { class: 'chart-note', text }))));
 }

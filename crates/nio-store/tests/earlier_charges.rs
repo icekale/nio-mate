@@ -135,7 +135,7 @@ fn a_gain_between_two_trips_is_a_charge_unless_a_swap_or_a_record_explains_it() 
 
     // Nobody knows how often it was plugged in, so the report says how much instead.
     let cars = [("v".to_string(), "ES6".to_string())];
-    let report = f.store.monthly_report("p", &cars, "2026-03", at(40));
+    let report = f.store.monthly_report("p", &cars, "2026-03", at(40), false);
     let body = report.unwrap().unwrap().body;
     assert!(body.contains("换电 1 次 ¥90，充电约 "), "{body}");
     assert!(body.contains("有些补能没有费用记录"), "{body}");

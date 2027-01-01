@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 export type CaptureMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
 
 export interface ParsedCapture {
@@ -80,7 +81,7 @@ export function parseCapture(text: string): ParsedCapture {
   const { headers, body: rawBody } = parseHeaderLines(rest);
 
   if (!url) {
-    throw new Error("没有找到 http 开头的请求地址");
+    throw new Error(t`没有找到 http 开头的请求地址`);
   }
 
   const authorization = headerValue(headers, "authorization");
@@ -130,12 +131,12 @@ export function captureSummary(parsed: ParsedCapture): string {
     path = parsed.url.split("?")[0] ?? parsed.url;
   }
   const parts = [`${parsed.method} ${path}`];
-  if (parsed.token || parsed.headerToken) parts.push("已读取 Token");
-  if (parsed.cookie) parts.push("已读取 Cookie");
-  if (parsed.userAgent) parts.push("已读取 User-Agent");
-  if (parsed.mobileinfo) parts.push("已读取 mobileinfo");
+  if (parsed.token || parsed.headerToken) parts.push(t`已读取 Token`);
+  if (parsed.cookie) parts.push(t`已读取 Cookie`);
+  if (parsed.userAgent) parts.push(t`已读取 User-Agent`);
+  if (parsed.mobileinfo) parts.push(t`已读取 mobileinfo`);
   if (parsed.method !== "GET" && parsed.method !== "HEAD") {
-    parts.push(parsed.body === "{}" ? "正文 {}" : "已读取正文");
+    parts.push(parsed.body === "{}" ? t`正文 {}` : t`已读取正文`);
   }
   return parts.join(" · ");
 }

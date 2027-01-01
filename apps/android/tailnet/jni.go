@@ -42,7 +42,8 @@ func reason(env *C.JNIEnv, err error) C.jstring {
 }
 
 //export Java_io_github_icekale_niomate_Tailnet_open
-func Java_io_github_icekale_niomate_Tailnet_open(env *C.JNIEnv, _ C.jclass, dir, name C.jstring) C.jint {
+func Java_io_github_icekale_niomate_Tailnet_open(env *C.JNIEnv, _ C.jclass, dir, name C.jstring, en C.jboolean) C.jint {
+	english = en != 0
 	home := text(env, dir)
 	os.Setenv("HOME", home)
 	// 安卓 14 起，系统证书换到了前一个目录

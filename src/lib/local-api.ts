@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { taskAccounts, type AccountInfo } from "../../apps/web/accounts.js";
 import type { Access } from "../../apps/web/access.js";
 import { brandOf, type Brand } from "../../apps/web/nav.js";
@@ -40,7 +41,7 @@ export function localFetch(path: string, init?: RequestInit) {
 /** 浏览器的原因是英文，还因浏览器而不同，统一写成中文 */
 export const reach = (path: string, init?: RequestInit) => fetch(path, init).catch((err: unknown) => {
   if (err instanceof DOMException) throw err;
-  throw new Error("连不上服务器，请检查网络或稍后再试");
+  throw new Error(t`连不上服务器，请检查网络或稍后再试`);
 });
 
 /** 当前车辆的品牌；未登录或读不到时按蔚来处理。 */
@@ -66,7 +67,7 @@ export async function fetchAccess(): Promise<Access | undefined> {
  *  读不到时报错：当作没有的话，看的和改的就换成默认的账号了。 */
 export async function fetchRewardAccounts(page: "checkin" | "tasks"): Promise<AccountInfo[]> {
   const res = await localFetch("/api/session");
-  if (!res.ok) throw new Error(`无法读取账号 (${res.status})`);
+  if (!res.ok) throw new Error(t`无法读取账号 (${res.status})`);
   const { accounts = [], session } = await res.json() as { accounts?: AccountInfo[]; session?: { nioAccount?: string | null } };
   return taskAccounts(accounts).filter(account => page === "tasks" || account.brand === "nio")
     .sort((a, b) => Number(b.key === session?.nioAccount) - Number(a.key === session?.nioAccount));

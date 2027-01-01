@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { drivenKm, median } from "../../apps/web/modules/core.js";
 import { localFetch } from "./local-api";
 import { isEstimated, type DriveRecord, type EnergySessionRecord } from "./timeline";
@@ -21,7 +22,7 @@ export interface BatteryHistory {
 export async function getJson<T>(path: string, key: string): Promise<T> {
   const res = await localFetch(path);
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!res.ok || body.ok === false) throw new Error(typeof body.error === "string" ? body.error : `读取失败 (${res.status})`);
+  if (!res.ok || body.ok === false) throw new Error(typeof body.error === "string" ? body.error : t`读取失败 (${res.status})`);
   return body[key] as T;
 }
 
@@ -44,7 +45,7 @@ export function chargeCycles(sessions: EnergySessionRecord[], capacityKwh: numbe
 }
 
 /** 冬天是 12 月到次年 2 月，依此类推 */
-const SEASONS = ["冬天", "春天", "夏天", "秋天"];
+const SEASONS = [t`冬天`, t`春天`, t`夏天`, t`秋天`];
 const YEAR = 365 * 86_400_000;
 
 /** 近一年每个季节的满电续航，现在的季节在前；不到 3 次行程的季节不列 */
@@ -118,10 +119,10 @@ export function dwellAdvice(minutes: number[], lfp: boolean): string {
   const total = minutes.reduce((sum, value) => sum + value, 0);
   const share = (from: number, to: number) => minutes.slice(from, to).reduce((sum, value) => sum + value, 0) / total;
   const percent = (value: number) => `${Math.round(value * 100)}%`;
-  if (share(0, 2) > 0.2) return `有 ${percent(share(0, 2))} 的时间电量低于 20%。尽量不要长期低电量停放。`;
-  if (lfp) return share(9, 10) < 0.02 ? "记录期间几乎没有充到 90% 以上。磷酸铁锂电池建议每周充满一次，让电量显示保持准确。"
-    : "磷酸铁锂电池可以放心充满，每周充满一次能让电量显示保持准确。";
-  return share(9, 10) > 0.3 ? `有 ${percent(share(9, 10))} 的时间电量在 90% 以上。平时充到 80–90% 对电池更友好。` : "大部分时间停留在合适的电量区间。";
+  if (share(0, 2) > 0.2) return t`有 ${percent(share(0, 2))} 的时间电量低于 20%。尽量不要长期低电量停放。`;
+  if (lfp) return share(9, 10) < 0.02 ? t`记录期间几乎没有充到 90% 以上。磷酸铁锂电池建议每周充满一次，让电量显示保持准确。`
+    : t`磷酸铁锂电池可以放心充满，每周充满一次能让电量显示保持准确。`;
+  return share(9, 10) > 0.3 ? t`有 ${percent(share(9, 10))} 的时间电量在 90% 以上。平时充到 80–90% 对电池更友好。` : t`大部分时间停留在合适的电量区间。`;
 }
 
 export interface ChargeHabits {

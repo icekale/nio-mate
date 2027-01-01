@@ -1,3 +1,5 @@
+import { t } from "../../apps/web/i18n.js";
+import { say } from "../lib/say";
 import { useMemo, useState } from "react";
 import {
   parseTrayDisplay,
@@ -37,10 +39,10 @@ export function TrayDisplaySettings({ initialDisplay, onSaved, embedded = false 
     setMessage(null);
     try {
       await saveTrayEnv(serializeTrayDisplay(fields));
-      setMessage("菜单栏显示已保存，右上角将立即更新");
+      setMessage(t`菜单栏显示已保存，右上角将立即更新`);
       onSaved?.();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "保存失败");
+      setMessage(err instanceof Error ? err.message : t`保存失败`);
     } finally {
       setSaving(false);
     }
@@ -48,9 +50,7 @@ export function TrayDisplaySettings({ initialDisplay, onSaved, embedded = false 
 
   const body = (
     <>
-      <p className="tray-display-preview">
-        预览：<strong>{preview}</strong>
-      </p>
+      <p className="tray-display-preview">{say`预览：${<strong>{preview}</strong>}`}</p>
 
       <div className="tray-display-options">
         {TRAY_DISPLAY_OPTIONS.map((opt) => (
@@ -62,11 +62,11 @@ export function TrayDisplaySettings({ initialDisplay, onSaved, embedded = false 
         ))}
       </div>
 
-      <p className="muted tray-display-hint">可多选，按顺序用「 · 」连接；至少保留一项</p>
+      <p className="muted tray-display-hint">{t`可多选，按顺序用「 · 」连接；至少保留一项`}</p>
 
       <div className="row">
         <button type="button" className="btn primary" disabled={saving} onClick={() => void handleSave()}>
-          {saving ? "保存中…" : "保存菜单栏设置"}
+          {saving ? t`保存中…` : t`保存菜单栏设置`}
         </button>
       </div>
       {message && <p className="save-hint">{message}</p>}
@@ -80,8 +80,8 @@ export function TrayDisplaySettings({ initialDisplay, onSaved, embedded = false 
   return (
     <details className="card-manager-details tray-display-details">
       <summary className="card-manager-summary">
-        <span>菜单栏显示</span>
-        <span className="drawer-summary-meta">预览 {preview} · 点击展开</span>
+        <span>{t`菜单栏显示`}</span>
+        <span className="drawer-summary-meta">{t`预览 ${preview} · 点击展开`}</span>
       </summary>
       <section className="sync-hub-panel-body tray-display-panel">{body}</section>
     </details>
@@ -89,5 +89,5 @@ export function TrayDisplaySettings({ initialDisplay, onSaved, embedded = false 
 }
 
 export function trayDisplayMeta(initialDisplay: string): string {
-  return `预览 ${previewTrayTitle(parseTrayDisplay(initialDisplay))}`;
+  return t`预览 ${previewTrayTitle(parseTrayDisplay(initialDisplay))}`;
 }

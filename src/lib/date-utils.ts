@@ -1,3 +1,4 @@
+import { locale } from "../../apps/web/i18n.js";
 export function startOfLocalDay(ts = Date.now()): number {
   const d = new Date(ts);
   d.setHours(0, 0, 0, 0);
@@ -15,7 +16,7 @@ export function localDayKey(ts = Date.now()): string {
 /** 不是今年的写上年份 */
 export function dayLabel(key: string): string {
   const [y, m, d] = key.split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString("zh-CN", {
+  return new Date(y, m - 1, d).toLocaleDateString(locale, {
     ...(y === new Date().getFullYear() ? {} : { year: "numeric" }),
     month: "long",
     day: "numeric",
@@ -24,5 +25,5 @@ export function dayLabel(key: string): string {
 }
 
 export function fmtClock(ts: number): string {
-  return new Date(ts).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+  return new Date(ts).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
 }

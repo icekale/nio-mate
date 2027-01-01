@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { localFetch } from "./local-api";
 export type VehicleEnv = {
   NIO_VEHICLE_API_URL: string;
@@ -76,6 +77,8 @@ export type AlertEnv = {
   NIO_ALERT_OFF: string;
   /** 免打扰时段，例如 23:00-07:00；留空表示没有 */
   NIO_ALERT_QUIET: string;
+  /** 提醒和推送用的语言；留空时 Mac 应用跟随系统，Docker 版用中文。旧版服务器没有这一项 */
+  NIO_LANG?: string;
   NIO_NOTIFY_WEBHOOK: string;
   NIO_TELEGRAM_BOT_TOKEN: string;
   NIO_TELEGRAM_CHAT_ID: string;
@@ -103,22 +106,22 @@ export interface EnvFieldDef {
 export const CHANGE_API_FIELDS: EnvFieldDef[] = [
   {
     key: "NIO_CHANGE_API_URL",
-    label: "订单列表 URL（可留空）",
+    label: t`订单列表 URL（可留空）`,
     type: "textarea",
-    hint: "留空即用 App「换电订单」列表 serviceOrder/getTabOrder；分页参数 offset / limit / 游标由程序自己填",
+    hint: t`留空即用 App「换电订单」列表 serviceOrder/getTabOrder；分页参数 offset / limit / 游标由程序自己填`,
   },
-  { key: "NIO_CHANGE_ACCESS_TOKEN", label: "Authorization Token（可留空）", type: "password", hint: "可与车辆 Token 相同；留空则自动沿用车辆 Token。若报「用户名不能为空」通常是此 Token 过期" },
+  { key: "NIO_CHANGE_ACCESS_TOKEN", label: t`Authorization Token（可留空）`, type: "password", hint: t`可与车辆 Token 相同；留空则自动沿用车辆 Token。若报「用户名不能为空」通常是此 Token 过期` },
   {
     key: "NIO_CHANGE_USER_AGENT",
-    label: "User-Agent（可选，默认 NextevCar App）",
-    hint: "缺省时会用内置蔚来 App UA；若仍报「用户名不能为空」，请从 Postman 复制完整 User-Agent",
+    label: t`User-Agent（可选，默认 NextevCar App）`,
+    hint: t`缺省时会用内置蔚来 App UA；若仍报「用户名不能为空」，请从 Postman 复制完整 User-Agent`,
   },
 ];
 
 export const CHANGE_POLL_FIELDS: EnvFieldDef[] = [
   {
     key: "NIO_CHANGE_POLL_INTERVAL",
-    label: "后台定时拉取间隔（秒，默认 86400 = 1 天）",
+    label: t`后台定时拉取间隔（秒，默认 86400 = 1 天）`,
   },
 ];
 
@@ -128,7 +131,7 @@ export const CHANGE_FIELDS: EnvFieldDef[] = [...CHANGE_API_FIELDS, ...CHANGE_POL
 export const VEHICLE_API_FIELDS: EnvFieldDef[] = [
   {
     key: "NIO_VEHICLE_API_URL",
-    label: "完整请求 URL（从 Postman 复制，含 sign / timestamp）",
+    label: t`完整请求 URL（从 Postman 复制，含 sign / timestamp）`,
     type: "textarea",
     hint: "RVS: GET https://icar.nio.com/api/2/rvs/vehicle/.../status?field=...&sign=...\nWidget: GET https://app.nio.com/app/api/icar/v2/widget/info?widget_functions=...&sign=...",
   },
@@ -138,28 +141,29 @@ export const VEHICLE_API_FIELDS: EnvFieldDef[] = [
 export const VEHICLE_POLL_FIELDS: EnvFieldDef[] = [
   {
     key: "NIO_VEHICLE_POLL_DRIVING_SEC",
-    label: "行驶中",
+    label: t`行驶中`,
   },
   {
     key: "NIO_VEHICLE_POLL_DAY_SEC",
-    label: "白天 09:00–17:00",
+    label: t`白天 09:00–17:00`,
   },
   {
     key: "NIO_VEHICLE_POLL_NIGHT_SEC",
-    label: "夜间 17:01–08:59",
+    label: t`夜间 17:01–08:59`,
   },
 ];
 
 export const CHECKIN_API_FIELDS: EnvFieldDef[] = [
   {
     key: "NIO_CHECKIN_API_URL",
-    label: "签到状态查询地址（GET，可选）",
+    label: t`签到状态查询地址（GET，可选）`,
     type: "textarea",
-    hint: "GET https://gateway-front-external.nio.com/moat/10086//n/c/award/square?event=checkin&collection_id=...\n也可留空使用内置默认 URL；Widget 车辆接口已含签到时可不配",
+    hint: t`GET https://gateway-front-external.nio.com/moat/10086//n/c/award/square?event=checkin&collection_id=...
+也可留空使用内置默认 URL；Widget 车辆接口已含签到时可不配`,
   },
   {
     key: "NIO_CHECKIN_ACCESS_TOKEN",
-    label: "签到 Authorization Token（可留空，沿用车辆 Token）",
+    label: t`签到 Authorization Token（可留空，沿用车辆 Token）`,
     type: "password",
   },
 ];
@@ -167,16 +171,16 @@ export const CHECKIN_API_FIELDS: EnvFieldDef[] = [
 export const MAP_API_FIELDS: EnvFieldDef[] = [
   {
     key: "NIO_AMAP_WEB_SERVICE_KEY",
-    label: "高德 Web 服务 Key（可选）",
+    label: t`高德 Web 服务 Key（可选）`,
     type: "password",
-    hint: "留空时用 OpenStreetMap 查询地名",
+    hint: t`留空时用 OpenStreetMap 查询地名`,
   },
 ];
 
 export const MQTT_FIELDS: EnvFieldDef[] = [
-  { key: "NIO_MQTT_URL", label: "服务器地址", hint: "例如 mqtt://192.168.1.10:1883；加密连接用 mqtts://" },
-  { key: "NIO_MQTT_USERNAME", label: "用户名（可选）" },
-  { key: "NIO_MQTT_PASSWORD", label: "密码（可选）", type: "password" },
+  { key: "NIO_MQTT_URL", label: t`服务器地址`, hint: t`例如 mqtt://192.168.1.10:1883；加密连接用 mqtts://` },
+  { key: "NIO_MQTT_USERNAME", label: t`用户名（可选）` },
+  { key: "NIO_MQTT_PASSWORD", label: t`密码（可选）`, type: "password" },
 ];
 
 /** @deprecated use VEHICLE_API_FIELDS + VEHICLE_POLL_FIELDS */
@@ -187,7 +191,7 @@ export async function fetchEnvConfig(): Promise<EnvConfigResponse> {
   const res = await localFetch("/api/config");
   const data = (await res.json()) as EnvConfigResponse;
   if (!res.ok || !data.ok) {
-    throw new Error(data.error ?? `加载配置失败 (${res.status})`);
+    throw new Error(data.error ?? t`加载配置失败 (${res.status})`);
   }
   return data;
 }
@@ -202,7 +206,7 @@ export async function saveVehicleEnv(
   });
   const data = await res.json();
   if (!res.ok || !data.ok) {
-    throw new Error(data.error ?? `保存车辆配置失败 (${res.status})`);
+    throw new Error(data.error ?? t`保存车辆配置失败 (${res.status})`);
   }
 }
 
@@ -214,7 +218,7 @@ export async function saveTrayEnv(display: string): Promise<void> {
   });
   const data = await res.json();
   if (!res.ok || !data.ok) {
-    throw new Error(data.error ?? `保存菜单栏配置失败 (${res.status})`);
+    throw new Error(data.error ?? t`保存菜单栏配置失败 (${res.status})`);
   }
 }
 
@@ -226,7 +230,7 @@ export async function saveChangeEnv(change: ChangeEnv): Promise<void> {
   });
   const data = await res.json();
   if (!res.ok || !data.ok) {
-    throw new Error(data.error ?? `保存换电配置失败 (${res.status})`);
+    throw new Error(data.error ?? t`保存换电配置失败 (${res.status})`);
   }
 }
 
@@ -237,7 +241,7 @@ export async function saveMqttEnv(mqtt: Partial<MqttEnv>): Promise<void> {
     body: JSON.stringify(mqtt),
   });
   const data = await res.json();
-  if (!res.ok || !data.ok) throw new Error(data.error ?? `保存 MQTT 设置失败 (${res.status})`);
+  if (!res.ok || !data.ok) throw new Error(data.error ?? t`保存 MQTT 设置失败 (${res.status})`);
 }
 
 export async function saveAlertEnv(alerts: AlertEnv): Promise<void> {
@@ -247,7 +251,7 @@ export async function saveAlertEnv(alerts: AlertEnv): Promise<void> {
     body: JSON.stringify(alerts),
   });
   const data = await res.json();
-  if (!res.ok || !data.ok) throw new Error(data.error ?? `保存提醒设置失败 (${res.status})`);
+  if (!res.ok || !data.ok) throw new Error(data.error ?? t`保存提醒设置失败 (${res.status})`);
 }
 
 export interface MonthlyReportResult {
@@ -261,7 +265,7 @@ export interface MonthlyReportResult {
 export async function sendMonthlyReport(): Promise<MonthlyReportResult> {
   const res = await localFetch("/api/monthly-report", { method: "POST" });
   const data = await res.json();
-  if (!res.ok || !data.ok) throw new Error(data.error ?? `发送失败 (${res.status})`);
+  if (!res.ok || !data.ok) throw new Error(data.error ?? t`发送失败 (${res.status})`);
   return data;
 }
 
@@ -273,6 +277,6 @@ export async function saveMapEnv(map: MapEnv): Promise<void> {
   });
   const data = await res.json();
   if (!res.ok || !data.ok) {
-    throw new Error(data.error ?? `保存地图配置失败 (${res.status})`);
+    throw new Error(data.error ?? t`保存地图配置失败 (${res.status})`);
   }
 }

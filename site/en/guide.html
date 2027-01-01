@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Feature guide · NIO Mate docs</title>
+<meta name="description" content="What NIO Mate can do: vehicle status, trips, battery swaps and charging, battery, costs, notifications, check-in and Home Assistant, and where to open each of them.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://niomate.net/en/guide.html">
+<link rel="alternate" hreflang="zh-CN" href="https://niomate.net/guide.html">
+<link rel="alternate" hreflang="en" href="https://niomate.net/en/guide.html">
+<link rel="alternate" hreflang="x-default" href="https://niomate.net/en/guide.html">
+<link rel="stylesheet" href="../site.css">
+<script src="../site.js"></script>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <div class="masthead"><nav class="nav" aria-label="Site navigation">
+    <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
+    <a href="features.html">Features</a>
+    <a href="cars.html">Cars</a>
+    <a href="install.html">Install</a>
+    <a href="updates.html">Updates</a>
+    <a href="faq.html">FAQ</a>
+    <a href="docs.html" aria-current="page">Docs</a>
+    <a class="say" href="feedback.html">Feedback</a>
+    <a class="out" href="https://github.com/icekale/nio-mate" aria-label="Source code on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span class="star" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1.8l3.15 6.4 7.05 1.02-5.1 4.98 1.2 7.02L12 17.9l-6.3 3.32 1.2-7.02-5.1-4.98 7.05-1.02z"/></svg></span></a>
+  </nav><a class="lang" href="../guide.html" hreflang="zh-CN" lang="zh-CN">中文</a></div>
+  <div class="doc-head">
+    <div>
+      <h1>Feature guide</h1>
+      <p>Where to open each feature and what it shows.</p>
+    </div>
+    <div class="pick" role="group" aria-label="Choose colours"><button type="button" data-pick="nio" aria-pressed="true">NIO</button><button type="button" data-pick="onvo" aria-pressed="false">ONVO</button><button type="button" data-pick="firefly" aria-pressed="false">Firefly</button></div>
+  </div>
+</div></header>
+
+<div class="wrap doc">
+<nav class="side" aria-label="Docs contents">
+  <p>Getting started</p>
+  <div class="pages"><a href="docs.html">Quick start</a><a href="ai.html">Install with AI</a><a href="install.html">Install</a></div>
+  <p>Using it</p>
+  <div class="pages"><a href="guide.html" aria-current="page">Feature guide</a><a href="faq.html">FAQ</a></div>
+  <div class="more"><p>On this page</p><a href="#car">Vehicle status</a><a href="#road">Trips and places</a><a href="#energy">Charging, swaps and battery</a><a href="#stats">Statistics and costs</a><a href="#link">Notifications, rewards, connections</a><a href="#next">Coming in the next version</a></div>
+  <div class="more"><p>Reference</p><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.en.md">Configuration reference</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/contracts/mqtt.md">MQTT fields</a><a href="https://github.com/icekale/nio-mate/blob/main/README.en.md#changelog">Changelog</a></div>
+</nav>
+<main class="doc-main">
+<form class="filter" role="search" hidden>
+  <input type="search" aria-label="Search, e.g. price, tyre" placeholder="Search, e.g. price, tyre" autocomplete="off"><kbd title="Press / to search" aria-hidden="true">/</kbd>
+  <div class="chips" role="group" aria-label="Categories"></div>
+  <p class="after" role="status"></p>
+</form>
+
+<section class="index" aria-label="Feature list">
+  <div><h2>Vehicle status</h2><p><a href="#home">Overview</a><a href="#details">Vehicle details</a><a href="#dispatch">Charging plan</a><a href="#ota">Software updates</a><a href="#tray">Menu bar panel and desktop widget</a></p></div>
+  <div><h2>Trips and places</h2><p><a href="#drives">Trip log</a><a href="#map">Trip map and timeline</a><a href="#places">Places</a><a href="#fence">Geofences</a><a href="#journeys">Journeys</a></p></div>
+  <div><h2>Charging, swaps and battery</h2><p><a href="#swaps">Swap archive</a><a href="#charge">Charging records</a><a href="#battery">Battery & range</a><a href="#orders">Service orders</a></p></div>
+  <div><h2>Statistics and costs</h2><p><a href="#overview">Totals</a><a href="#trends">Trends</a><a href="#badges">Achievements & posters</a></p></div>
+  <div><h2>Notifications, rewards, connections</h2><p><a href="#alerts">Notifications and monthly report</a><a href="#rewards">Check-in and rewards</a><a href="#ha">Home Assistant</a><a href="#accounts">Several accounts at once</a><a href="#former">Former car</a><a href="#visitors">Household members and rights</a><a href="#skin">Colours of the three brands</a><a href="#android">Android app</a><a href="#server">Show NAS records on the Mac</a><a href="#backup">Backup and restore</a></p></div>
+  <div><h2>Coming in the next version</h2><p><a href="#language">Interface language</a></p></div>
+</section>
+
+<section id="car" data-group="Vehicle status">
+  <h2>Vehicle status</h2>
+  <article class="item pic" id="home">
+    <div><h3>Overview</h3><p class="path">Overview → Overview</p><p>Battery level, range, lock, doors, windows and temperature on one page.</p>
+    <ul class="plain-list"><li>An unlocked car, open doors or windows and a low battery are stated directly</li><li>While charging, it shows when the battery is expected to be full</li><li>The web version also shows where the car is parked, the latest trip, the latest charge or swap, and this month's driving</li><li>In the web version, click the range to switch between CLTC range and estimated range</li><li>After the first sign-in, it shows how far the import of earlier records has got</li></ul></div>
+    <img data-shot="en/$-web.webp" src="../img/en/nio-web.webp" width="1920" height="1200" loading="lazy" alt="Web version home page: battery level, range, body and cabin">
+  </article>
+  <article class="item" id="details">
+    <div><h3>Vehicle details</h3><p class="path">Overview → Vehicle details</p><p>A picture of your own car, with lock, doors and windows, tyre pressure, temperature and warnings next to it. Anything that needs attention is marked yellow.</p>
+    <ul class="plain-list"><li>Six cards below it: Battery & charging, Body, Tyres, Cabin, Latest trip, Software & maintenance</li><li>The picture comes from NIO and has the colour and wheels of your car. You can use your own photo instead</li><li>Click "Show all data" to list the other readings from NIO as cards. You can drag these cards to reorder them, or hide them</li></ul></div>
+  </article>
+  <article class="item" id="dispatch">
+    <div><h3>Charging plan</h3><p class="path">Overview → Charging plan</p><p>With several cars in the household, see which one to charge first tonight.</p>
+    <ul class="plain-list"><li>How long each car has been parked, how much battery it lost meanwhile, and the level of the 12 V battery</li><li>You set how many cars can charge at home at once, the level at which a car should charge, and how many days count as parked for long</li><li>Without a home charger, it only tells you which car needs charging or a swap</li></ul></div>
+  </article>
+  <article class="item" id="ota">
+    <div><h3>Software updates</h3><p class="path">Overview → Software updates</p><p>When each version was released, when it was installed and how long it was in use.</p>
+    <ul class="plain-list"><li>NIO's official release notes are read automatically, with a link to the original</li><li>Use is counted from the day of installation. A new version that is not installed yet is listed separately as downloading, waiting or installing</li><li>Compares energy use per 100 km in the 30 days before and after an update. Nothing is shown if there are too few trips</li><li>Some minor versions have no release notes. You can add them yourself</li></ul></div>
+  </article>
+  <article class="item pic" id="tray">
+    <div><h3>Menu bar panel and desktop widget</h3><p class="path">Mac only: click the menu bar icon. Open the widget from the icon's right-click menu</p><p>See the battery level and lock without opening a window.</p>
+    <ul class="plain-list"><li>Show one car, or all cars at once</li><li>Choose which figures appear in the menu bar under Settings → Sync & settings → Menu bar</li><li>NIO Radio is off by default and is turned on there too</li></ul></div>
+    <img data-shot="en/$-panel.webp" src="../img/en/nio-panel.webp" width="728" height="614" loading="lazy" alt="Menu bar panel: battery level, range, lock, check-in and rewards">
+  </article>
+</section>
+
+<section id="road" data-group="Trips and places">
+  <h2>Trips and places</h2>
+  <article class="item pic" id="drives">
+    <div><h3>Trip log</h3><p class="path">Trips → Trip log</p><p>While driving, data is read once a minute. When the drive ends, it automatically becomes a trip.</p>
+    <ul class="plain-list"><li>Grouped by day. Open a trip to see route, speed, power and altitude. The route is coloured by speed</li><li>Point at a spot on a chart or the route, and the other one marks the position and readings of the same moment</li><li>Trips with NOP+ show the distance driven with it, and the route can be coloured by assisted driving instead</li><li>Trips from about three years before installation are added too, also with routes</li><li>Find trips by place, note, distance, speed or energy use, with totals</li><li>Compare every trip on the same route</li><li>Trips can be sorted into categories by place automatically, or several at a time</li><li>Trips joined in the NIO app are marked "Joined trip", and their distance is split by day</li><li>Can be exported as CSV and GPX</li></ul></div>
+    <img data-shot="en/$-map.webp" src="../img/en/nio-map.webp" width="1240" height="1606" loading="lazy" alt="Trip details: distance, duration, energy used and the route coloured by speed">
+  </article>
+  <article class="item" id="map">
+    <div><h3>Trip map and timeline</h3><p class="path">Trips → Trip map, Timeline</p><p>All trips on one map, or in order of time in one list.</p>
+    <ul class="plain-list"><li>The map marks where you charged and swapped, and can show only the last 30 days or this year</li><li>The timeline lists driving, charging, swaps and parking together, including earlier ones. From more than about three years ago there is only the distance per day, which is included in the totals</li><li>Each day has a one-line summary and a chart of when the car was driven, charged or swapped, and parked</li></ul></div>
+  </article>
+  <article class="item" id="places">
+    <div><h3>Places</h3><p class="path">Trips → Places</p><p>Where you often go, how long you stay and how much battery is lost per day while parked.</p>
+    <ul class="plain-list"><li>Frequent places can be sorted by visits, stay, most recent or battery drain</li><li>Click a place or route on the map to see its details in the list, and the other way round</li><li>Routes you often drive are grouped automatically</li><li>Every city you have been to, with the dates of the first and latest visit</li><li>After parking you can note the spot with a few words or a photo</li></ul></div>
+  </article>
+  <article class="item" id="fence">
+    <div><h3>Geofences</h3><p class="path">Trips → Geofences</p><p>Draw circles on the map around home, work and other places, and enter the prices there.</p>
+    <ul class="plain-list"><li>With an electricity price set, charging inside the circle gets a cost. Time-of-use prices are supported</li><li>You can set a parking fee, estimated from how long you stay</li><li>Arrival and departure alerts are turned on for each place separately</li></ul></div>
+  </article>
+  <article class="item" id="journeys">
+    <div><h3>Journeys</h3><p class="path">Trips → Journeys</p><p>Collects the trips, charging and swaps of one long journey.</p>
+    <ul class="plain-list"><li>Outings with a night away from home and more than 150 km are listed automatically, with name, cities, distance, charging and swaps filled in</li><li>You can change the name and dates, add notes, or create one yourself by choosing dates</li><li>Energy use of the whole journey, and the share of time spent driving, charging or swapping, and parked</li></ul></div>
+  </article>
+</section>
+
+<section id="energy" data-group="Charging, swaps and battery">
+  <h2>Charging, swaps and battery</h2>
+  <article class="item" id="swaps">
+    <div><h3>Swap archive</h3><p class="path">Energy → Swap archive</p><p>How many kWh each swap added, and the price per kWh.</p>
+    <ul class="plain-list"><li>How many free swaps were used, how many are left, when they expire and how much they saved</li><li>Costs use the amount actually paid. Anything covered by benefits, charging subsidies or vouchers is not included, and the full price is listed too</li><li>Stations you have used are marked on the map. Click one to see how many batteries are available now</li><li>How long each battery was in use, how far it went and its kWh per 100 km</li><li>Earlier swaps are added too, back to December 2023</li></ul></div>
+  </article>
+  <article class="item" id="stations" data-words="charger charging station find nearby queue waiting route motorway highway">
+    <div><h3>Charging map</h3><p class="path">Energy → Charging map</p><p>Swap stations and NIO chargers near the car. You can also search for a place to look elsewhere.</p>
+    <ul class="plain-list"><li>Open a swap station to see how many batteries of each type it has, how many are available and how many cars are waiting. Those that suit this car are marked</li><li>A charger with a swap station within 300 metres says so, and one click takes you there</li><li>Long trip planner: enter start and destination, and NIO arranges where to swap or charge on the way. It shows the battery level on arrival at each stop, the total time and the tolls</li><li>Plans always assume 80% battery at departure. This can't be changed to the car's current level</li><li>Opening this page sends a position accurate to about 100 metres to NIO's public charging map, without account or vehicle ID</li></ul></div>
+  </article>
+  <article class="item" id="charge">
+    <div><h3>Charging and swap records</h3><p class="path">Energy → Charging & swaps</p><p>The kWh and cost of every charge and swap, with a power curve for charging.</p>
+    <ul class="plain-list"><li>Grouped by month. Search by place or note and filter by time, and the totals follow</li><li>Compare a charge with another one to see the power at the same battery level</li><li>Charges and swaps can be exported as CSV by type and time</li><li>Charges before installation are estimated and marked "Estimated". They count towards kWh and cost, but not towards the number of charges. Inside a geofence with a price, the cost is estimated from that price, and you can correct it</li></ul></div>
+  </article>
+  <article class="item" id="battery">
+    <div><h3>Battery & range</h3><p class="path">Energy → Battery & range</p><p>How many kWh a full battery holds, how far it takes you and how much is lost while parked.</p>
+    <ul class="plain-list"><li>Battery health is estimated by month. For cars that have swapped batteries, only the current battery is used</li><li>Total kWh charged, and how many full charges that equals</li><li>The range of a full battery is estimated from the trips of the last 30 days, with the differences by temperature and season</li><li>kWh per 100 km at different speeds</li><li>The difference in energy use between NOP+ and driving yourself on the same stretch of road</li><li>An estimate of the battery left after going to a frequent place and back</li></ul></div>
+  </article>
+  <article class="item" id="orders">
+    <div><h3>Service orders</h3><p class="path">Energy → Service orders</p><p>Swap, maintenance and other orders. Open one for details.</p>
+    <ul class="plain-list"><li>The amount paid and the benefits used for maintenance are read automatically and included in the total cost</li><li>You can correct a wrong amount, and add tyres you bought elsewhere</li></ul></div>
+  </article>
+</section>
+
+<section id="stats" data-group="Statistics and costs">
+  <h2>Statistics and costs</h2>
+  <article class="item" id="overview">
+    <div><h3>Totals</h3><p class="path">Statistics → Totals</p><p>Distance, energy use and costs for the last 7 days, the last 30 days, a year or dates you choose.</p>
+    <ul class="plain-list"><li>For a car with a rented battery, the rent is read from the NIO bill automatically. You enter the insurance yourself</li><li>How much petrol money was saved compared with a petrol car of the same class. Fuel prices update automatically every day</li><li>Click a day in the calendar to see the distance and costs of that week</li><li>Driving habits show hard acceleration, hard braking and sharp turns per 100 km</li><li>Distance with assisted driving, split into highway and city NOP+, updated the next day</li><li>Several cars can be added together, and cars that are not in an account can be left out</li></ul></div>
+  </article>
+  <article class="item" id="trends">
+    <div><h3>Trends</h3><p class="path">Statistics → Trends</p><p>Long-term changes. All charts can switch to another time range together.</p>
+    <ul class="plain-list"><li>Each month's distance next to the same month last year</li><li>Energy use, number of charges and swaps, and costs</li><li>Battery level and outside temperature go back to the earliest trip. Cabin temperature and tyre pressure are recorded from when you started using the app</li></ul></div>
+  </article>
+  <article class="item" id="badges">
+    <div><h3>Achievements & posters</h3><p class="path">Statistics → Achievements & posters</p><p>Badges, personal records and the date of every 10,000 km.</p>
+    <ul class="plain-list"><li>The year in review shows each year's distance, the month with the most driving, the cities visited and how the battery changed</li><li>You can create a poster to share, for one year or for all time</li><li>The poster contains no places, licence plates or account details</li></ul></div>
+  </article>
+</section>
+
+<section id="link" data-group="Notifications, rewards, connections">
+  <h2>Notifications, rewards, connections</h2>
+  <article class="item" id="alerts" data-words="notification alert push wechat wecom webhook monthly report">
+    <div><h3>Notifications and monthly report</h3><p class="path">Settings → Sync & settings → Notifications</p><p>Tells you about a low battery, an unlocked car, finished charging, abnormal tyre pressure and vehicle warnings.</p>
+    <ul class="plain-list"><li>You are also notified when a car has been parked for too long, the 12 V battery is low or the insurance is about to expire. Change the days and battery level under "Charging plan"</li><li>The Mac version shows system notifications. With a push address, both versions can send to Feishu, WeCom, DingTalk or Telegram</li><li>Each type can be turned off, and you can set quiet hours</li><li>On the 1st of each month, it sends last month's distance, charging, swaps and costs</li></ul></div>
+  </article>
+  <article class="item" id="rewards" data-words="mystery box points">
+    <div><h3>Check-in and rewards</h3><p class="path">Rewards → Points check-in, Automatic tasks, Stock alerts</p><p>See the check-in calendar, points and rewards you can collect.</p>
+    <ul class="plain-list"><li>The daily check-in runs at 9 am Beijing time. The Mac version checks in automatically by default, the Docker version only reads the status</li><li>After an automatic check-in, the daily card is collected too. This never uses a make-up card</li><li>Automatic make-up check-ins, collecting rewards and opening mystery boxes are off by default</li><li>It can complete tasks for reading articles, watching videos, sharing posters and viewing campaign pages, or visit the surprise shop every day. All of these are off by default. Posters are only reported as shared and never really shared</li><li>When these are on, requests are sent to NIO with your account. Decide for yourself whether to turn them on</li><li>Stock alerts for swap vouchers and driving service vouchers need separate sign-in details</li><li>ONVO accounts show reward tasks and the "Daily card" scratch card. Automatic scratching and collecting can be turned on. They are off by default and still being tested</li></ul></div>
+  </article>
+  <article class="item" id="ha" data-words="smart home mqtt automation">
+    <div><h3>Home Assistant</h3><p class="path">Settings → Sync & settings → MQTT</p><p>Once connected through MQTT, entities for battery level, doors and windows, charging, position and more appear automatically.</p>
+    <ul class="plain-list"><li>You need your own MQTT server. Off by default</li><li>The messages include the vehicle position, so control who can access the server</li></ul></div>
+  </article>
+  <article class="item" id="accounts" data-words="family onvo firefly brand add account sign out unlink">
+    <div><h3>Several accounts at once</h3><p class="path">Settings → My accounts</p><p>NIO, ONVO and Firefly accounts and those of your family can be signed in at the same time. All cars are in one list.</p>
+    <ul class="plain-list"><li>Each car is read with the sign-in of its own account, and all are recorded at the same time</li><li>If the sign-in of one account expires, cars of other accounts are not affected. Its own cars and records stay available but stop updating</li><li>Accounts you no longer want to read can be unlinked. Their cars and records stay available. Signing in to the same account again continues the records</li><li>When a car is transferred to a family member's account, its earlier trips and costs are still shown</li><li>The switches for check-in and rewards are separate for each account, and all are off for new accounts</li><li>Each device remembers which car it shows, independent of the others. In the web version, accounts are in the top right corner</li></ul></div>
+  </article>
+  <article class="item" id="former" data-words="sell sold replace old car">
+    <div><h3>Former car</h3><p class="path">Settings → My accounts</p><p>When a car has been sold or replaced, its earlier records stay available.</p>
+    <ul class="plain-list"><li>Trips, routes, journeys, charging, swaps, statistics and the year in review are all there. Vehicle status is no longer read</li><li>You can rename or hide it, and export its records separately</li><li>Once a car leaves the account, NIO no longer provides its trips. Install the app and finish the import before you change cars</li></ul></div>
+  </article>
+  <article class="item" id="visitors" data-words="family friends guest visitor share password account permissions">
+    <div><h3>Household members and rights</h3><p class="path">Settings → My accounts</p><p>Give family or friends their own password, and set which cars each person sees and what they can do.</p>
+    <ul class="plain-list"><li>Four levels: Status only, View everything, Operate, Administrator</li><li>With "Status only", position, trips and costs are hidden</li><li>Notifications follow the rights too. People only get those for cars they can see</li><li>You also change your own name and password here</li><li>In the Docker version, this only appears once you have created an owner account or set an access password</li></ul></div>
+  </article>
+  <article class="item" id="skin" data-words="skin colour color theme onvo firefly">
+    <div><h3>Colours of the three brands</h3><p class="path">Settings → Sync & settings → Appearance & photos</p><p>Follows the brand of the car you are viewing by default, or choose one yourself.</p>
+    <ul class="plain-list"><li>The web version, Mac window, menu bar panel and desktop widget change together</li><li>Each device has its own choice</li></ul></div>
+  </article>
+  <article class="item" id="android" data-words="phone apk widget notification tailscale">
+    <div><h3>Android app</h3><p class="path">The phone client for the Docker version, installed separately</p><p>Shows the same records as the server. Recording continues even when the phone is off.</p>
+    <ul class="plain-list"><li>Notifications from the server appear as system notifications. The home screen widget shows battery level, range and whether the car is locked, updated about every 15 minutes</li><li>Tailscale is built in, so it also connects away from home, without using the system VPN. To set it up, press and hold the app icon and tap "Remote access"</li><li>To download and install it, see the <a href="install.html#android">installation steps</a></li></ul></div>
+  </article>
+  <article class="item" id="server">
+    <div><h3>Show NAS records on the Mac</h3><p class="path">Settings → My accounts → Connect to a server</p><p>If both are installed, the Mac can show the data of the Docker version directly.</p>
+    <ul class="plain-list"><li>Click "Search the local network" or enter the dashboard address yourself, then enter the access password</li><li>Once connected, this Mac no longer reads from NIO a second time, and notifications also come from the server</li><li>After disconnecting, the Mac uses its own records again</li></ul></div>
+  </article>
+  <article class="item" id="backup">
+    <div><h3>Backup and restore</h3><p class="path">Settings → Sync & settings → Automatic backup, Local files</p><p>Backs up all data automatically every day. You can also export the records of one car to a file.</p>
+    <ul class="plain-list"><li>Automatic backups are encrypted and saved to another disk, a NAS directory or WebDAV. The latest 30 are kept in each place. Off by default</li><li>On a new machine or after reinstalling, choose "Restore an automatic backup" on the sign-in page. Sign-ins, records and settings all come back</li><li>Keep the backup password safe. Without it, a backup can't be opened</li><li>The file of a single car contains no sign-in details or car photos. When you restore it, trips and charges added after the backup are kept</li></ul></div>
+  </article>
+</section>
+
+<section id="next" data-group="Coming in the next version">
+  <h2>Coming in the next version</h2>
+  <article class="item" id="language" data-words="english chinese translation">
+    <div><h3>Interface language</h3><p class="path">Settings → Sync & settings → Appearance & photos</p><p>Choose Chinese or English. It follows the system by default. The language of notifications and pushes is chosen under "Notifications", or set with <code>NIO_LANG=en</code>.</p></div>
+  </article>
+</section>
+
+<p class="after">Written for v2.12.3. Screenshots use demo data. What you can see depends on the model and the rights of the account.</p>
+<p class="turn"><a href="install.html">Previous: Install</a><a href="faq.html">Next: FAQ</a></p>
+</main>
+</div>
+
+<footer><div class="wrap">
+  <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>A local dashboard for NIO owners, free and open source.</p></div>
+  <nav aria-label="About"><strong>About</strong><a href="features.html">Features</a><a href="cars.html">Supported cars</a><a href="updates.html">Recent updates</a><a href="index.html#private">Privacy</a></nav>
+  <nav aria-label="Docs"><strong>Docs</strong><a href="docs.html">Quick start</a><a href="install.html">Install</a><a href="guide.html">Feature guide</a><a href="faq.html">FAQ</a><a href="ai.html">Install with AI</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.en.md">Configuration reference</a></nav>
+  <nav aria-label="Project"><strong>Project</strong><a href="https://github.com/icekale/nio-mate">Source code</a><a href="https://github.com/icekale/nio-mate/releases">All versions</a><a href="feedback.html">Feedback</a></nav>
+  <p class="legal">NIO Mate is an independent open source project. It is not affiliated with, authorised by or sponsored by the company NIO or its brands NIO, ONVO and Firefly. Brand and model names belong to their owners. The code is licensed under AGPL-3.0.</p>
+</div></footer>
+</body>
+</html>

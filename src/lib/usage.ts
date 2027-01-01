@@ -1,3 +1,4 @@
+import { locale, t } from "../../apps/web/i18n.js";
 import { clock } from "../../apps/web/access.js";
 import {
   chargeText, groupPlaces, inPeriod, periodTotal, pricedSince, shiftDay, unpricedCharges, type DayStatistics, type MonthStatistics, type Span, type VehicleStatistics,
@@ -43,26 +44,26 @@ export function heatLevel(value: number, max: number): number {
   return value > 0 && max > 0 ? Math.min(4, Math.floor(value / max * 4) + 1) : 0;
 }
 
-const number = (value: number, digits = 0) => value.toLocaleString("zh-CN", { maximumFractionDigits: digits });
-const signed = (value: number, text: (value: number) => string) => (value > 0 ? "多 " : "少 ") + text(Math.abs(value));
+const number = (value: number, digits = 0) => value.toLocaleString(locale, { maximumFractionDigits: digits });
+const signed = (value: number, text: (value: number) => string) => (value > 0 ? t`多 ` : t`少 `) + text(Math.abs(value));
 const active = (row: MonthStatistics) => row.driveDistanceKm > 0 || row.driveCount + row.swapCount + row.chargeCount > 0;
 
-export const NO_RECORD = "没有记录";
+export const NO_RECORD = t`没有记录`;
 
 /** 当天的行程和补能；只有停车的日子算没有记录 */
 export function dayText(row: DayStatistics | undefined): string {
   if (!row) return NO_RECORD;
   return [
-    row.driveCount ? `行驶 ${row.driveCount} 次、${number(row.driveDistanceKm, 1)} km`
-      : row.driveDistanceKm ? `行驶 ${number(row.driveDistanceKm, 1)} km` : "",
-    row.swapCount ? `换电 ${row.swapCount} 次` : "",
-    row.chargeCount ? `充电 ${chargeText(row)}` : "",
-    row.energyCost ? `补能 ¥${number(row.energyCost)}` : "",
-  ].filter(Boolean).join("，") || NO_RECORD;
+    row.driveCount ? t`行驶 ${row.driveCount} 次、${number(row.driveDistanceKm, 1)} km`
+      : row.driveDistanceKm ? t`行驶 ${number(row.driveDistanceKm, 1)} km` : "",
+    row.swapCount ? t`换电 ${row.swapCount} 次` : "",
+    row.chargeCount ? t`充电 ${chargeText(row)}` : "",
+    row.energyCost ? t`补能 ¥${number(row.energyCost)}` : "",
+  ].filter(Boolean).join(t`，`) || NO_RECORD;
 }
 
 /** 上一期的叫法；若干天只用于一周 */
-const PREVIOUS = { month: "上个月", year: "上一年", week: "上周" };
+const PREVIOUS = { month: t`上个月‖对比`, year: t`上一年`, week: t`上周` };
 const kindOf = (period: string | Span) => typeof period !== "string" ? "week" : period.length === 7 ? "month" : "year";
 
 /** 还没过完的一期与上一期同样长的一段相比，例如本月 1–12 日对上月 1–12 日；过完的一周与整个上周相比。
@@ -88,11 +89,11 @@ export function comparedToDate(stats: VehicleStatistics, period: string | Span, 
   // 上一期的头两天之内就有记录，才算从头开始
   const covered = (first: string | undefined) => first !== undefined && utc(first) <= utc(from) + DAY;
   const change = (name: string, difference: number, text: (value: number) => string) =>
-    name + (Math.round(difference) ? signed(Math.round(difference), text) : "持平");
+    name + (Math.round(difference) ? signed(Math.round(difference), text) : t`持平‖接名称`);
   const parts: string[] = [];
   if (covered(stats.days.find(row => row.driveDistanceKm > 0)?.day)) {
     const [now, then] = both(stats.days).map(rows => rows.reduce((sum, row) => sum + row.driveDistanceKm, 0));
-    parts.push(change("行驶", now - then, value => `${number(value)} km`));
+    parts.push(change(t`行驶`, now - then, value => `${number(value)} km`));
   }
   const known = (["swap", "charge"] as const).filter(kind =>
     covered(kind === "charge" && stats.chargesSince ? stats.chargesSince : stats.bills.find(bill => bill.kind === kind)?.day));
@@ -102,16 +103,16 @@ export function comparedToDate(stats: VehicleStatistics, period: string | Span, 
     // 有推算的充电时，次数不能比
     if (kind === "charge" && estimates[0] + estimates[1]) continue;
     const count = (bills: typeof now) => bills.filter(bill => bill.kind === kind).length;
-    if (count(now) + count(then)) parts.push(change(kind === "swap" ? "换电" : "充电", count(now) - count(then), value => `${value} 次`));
+    if (count(now) + count(then)) parts.push(change(kind === "swap" ? t`换电` : t`充电`, count(now) - count(then), value => t`${value} 次`));
   }
   const bills = [...now, ...then];
   // 旧版服务器不列出推算的充电，那些没有费用
   const listed = bills.filter(bill => bill.estimated).length === estimates[0] + estimates[1];
   if (bills.length && listed && bills.every(bill => bill.cost !== null && known.includes(bill.kind))) {
     const cost = (list: typeof now) => list.reduce((sum, bill) => sum + bill.cost!, 0);
-    parts.push(change("补能花费", cost(now) - cost(then), value => `¥${number(value)}`));
+    parts.push(change(t`补能花费`, cost(now) - cost(then), value => `¥${number(value)}`));
   }
-  return parts.length ? `比${PREVIOUS[kindOf(period)]}${inPeriod(today, period) ? "同期" : ""}${parts.join("，")}。` : null;
+  return parts.length ? t`比${PREVIOUS[kindOf(period)]}${inPeriod(today, period) ? t`同期` : ""}${parts.join(t`，`)}。` : null;
 }
 
 /** 一周、一个月（`2026-10`）或一年（`2026`）的回顾，每项一句；没有数据的项目不出现 */
@@ -121,21 +122,20 @@ export function periodReview(stats: VehicleStatistics, period: string | Span, to
   const lines: string[] = [];
   if (total.driveDistanceKm) {
     // 最早的几个月只有每天的里程，次数和最长一次只来自有单次记录的部分
-    lines.push(`行驶 ${number(total.driveDistanceKm)} km` + (total.driveCount
-      ? `，${total.driveUnlistedKm ? "有单次记录的" : "共"} ${number(total.driveCount)} 次；最长一次 ${number(total.longestDriveKm, 1)} km。` : "。"));
+    lines.push(t`行驶 ${number(total.driveDistanceKm)} km${(total.driveCount
+      ? t`，${total.driveUnlistedKm ? t`有单次记录的` : t`共`} ${number(total.driveCount)} 次；最长一次 ${number(total.longestDriveKm, 1)} km。` : t`。`)}`);
     const days = stats.days.filter(row => inPeriod(row.day, period));
     const top = days.reduce((best, row) => row.driveDistanceKm > best.driveDistanceKm ? row : best);
-    lines.push(`开得最多的一天是 ${Number(top.day.slice(5, 7))} 月 ${Number(top.day.slice(8))} 日，${number(top.driveDistanceKm, 1)} km。`);
+    lines.push(t`开得最多的一天是 ${Number(top.day.slice(5, 7))} 月 ${Number(top.day.slice(8))} 日，${number(top.driveDistanceKm, 1)} km。`);
   }
   if (total.swapCount) {
     const [station] = groupPlaces(stats.bills.filter(bill => bill.kind === "swap" && bill.place && inPeriod(bill.day, period)));
-    lines.push(`换电 ${number(total.swapCount)} 次，花费 ¥${number(total.swapCost)}${station?.count > 1 ? `；去得最多的是${station.name}，${station.count} 次` : ""}。`);
+    lines.push(t`换电 ${number(total.swapCount)} 次，花费 ¥${number(total.swapCost)}${station?.count > 1 ? t`；去得最多的是${station.name}，${station.count} 次` : ""}。`);
   }
   const estimated = total.chargeEstimatedCount ?? 0;
   const unpriced = unpricedCharges(stats, period);
-  if (total.chargeCount) lines.push(`充电${estimated ? "" : ` ${number(total.chargeCount)} 次，`}约 ${
-    number(total.chargeEnergyKwh, 1)} kWh${estimated ? "（含按行程推算的）" : ""}，${unpriced < total.chargeCount ? `花费 ¥${number(total.chargeCost)}${unpriced ? " 起" : ""}` : "没有花费记录"}。`);
-  if (total.parkingCost) lines.push(`停车费约 ¥${number(total.parkingCost)}。`);
+  if (total.chargeCount) lines.push(t`充电${estimated ? "" : t` ${number(total.chargeCount)} 次，`}约 ${number(total.chargeEnergyKwh, 1)} kWh${estimated ? t`（含按行程推算的）` : ""}，${unpriced < total.chargeCount ? t`花费 ¥${number(total.chargeCost)}${unpriced ? t` 起` : ""}` : t`没有花费记录`}。`);
+  if (total.parkingCost) lines.push(t`停车费约 ¥${number(total.parkingCost)}。`);
 
   const running = inPeriod(today, period);
   if (typeof period !== "string" || running) {
@@ -153,12 +153,12 @@ export function periodReview(stats: VehicleStatistics, period: string | Span, to
     const cost = priced ? Math.round(total.swapCost + total.chargeCost - previous.swapCost - previous.chargeCost) : 0;
     const changes = [
       total.driveDistanceKm && previous.driveDistanceKm && Math.round(total.driveDistanceKm - previous.driveDistanceKm)
-        ? `行驶${signed(total.driveDistanceKm - previous.driveDistanceKm, value => `${number(value)} km`)}` : "",
-      swaps ? `换电${signed(swaps, value => `${value} 次`)}` : "",
-      cost ? `补能花费${signed(cost, value => `¥${number(value)}`)}` : "",
+        ? t`行驶${signed(total.driveDistanceKm - previous.driveDistanceKm, value => `${number(value)} km`)}` : "",
+      swaps ? t`换电${signed(swaps, value => t`${value} 次`)}` : "",
+      cost ? t`补能花费${signed(cost, value => `¥${number(value)}`)}` : "",
     ].filter(Boolean);
-    if (changes.length) lines.push(`比${PREVIOUS[kindOf(period)]}${changes.join("，")}。`);
-    else if (priced) lines.push(`与${PREVIOUS[kindOf(period)]}持平。`);
+    if (changes.length) lines.push(t`比${PREVIOUS[kindOf(period)]}${changes.join(t`，`)}。`);
+    else if (priced) lines.push(t`与${PREVIOUS[kindOf(period)]}持平。`);
   }
   return lines;
 }

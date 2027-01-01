@@ -1,3 +1,5 @@
+import { t } from "../apps/web/i18n.js";
+import { say } from "./lib/say";
 import type { Brand } from "../apps/web/nav.js";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import pkg from "../package.json";
@@ -122,7 +124,7 @@ export default function App() {
   );
   const [settingsPanel, setSettingsPanel] = useState<SyncPanelId>(null);
   const [vehiclePollSec, setVehiclePollSec] = useState(900);
-  const [vehiclePollReasonLabel, setVehiclePollReasonLabel] = useState("白天");
+  const [vehiclePollReasonLabel, setVehiclePollReasonLabel] = useState(t`白天`);
   const [vehiclePollConfigured, setVehiclePollConfigured] = useState<VehiclePollIntervals>({
     driving: 900,
     day: 1800,
@@ -222,7 +224,7 @@ export default function App() {
         await triggerServerFetchVehicle();
         lastApiTriggerRef.current = Date.now();
       } catch (err) {
-        triggerError = err instanceof Error ? err.message : "触发车辆拉取失败";
+        triggerError = err instanceof Error ? err.message : t`触发车辆拉取失败`;
       }
     }
 
@@ -257,7 +259,7 @@ export default function App() {
       return;
     }
     if (!isUsableVehicleResponse(payload)) {
-      setErrorVehicle("vehicle.json 缺少有效车况，请检查 Token 或在「数据同步」中刷新");
+      setErrorVehicle(t`vehicle.json 缺少有效车况，请检查 Token 或在「数据同步」中刷新`);
       return;
     }
 
@@ -309,7 +311,7 @@ export default function App() {
     }
 
     if (triggerError) {
-      setErrorVehicle(`${triggerError}，已回退读取当前 data/vehicle.json`);
+      setErrorVehicle(t`${triggerError}，已回退读取当前 data/vehicle.json`);
     } else {
       setErrorVehicle(null);
     }
@@ -321,7 +323,7 @@ export default function App() {
       try {
         await triggerServerFetchChange();
       } catch (err) {
-        triggerError = err instanceof Error ? err.message : "触发换电拉取失败";
+        triggerError = err instanceof Error ? err.message : t`触发换电拉取失败`;
       }
     }
 
@@ -336,7 +338,7 @@ export default function App() {
     }
 
     if (triggerError) {
-      setErrorChange(`${triggerError}，已回退读取当前 data/change.json`);
+      setErrorChange(t`${triggerError}，已回退读取当前 data/change.json`);
     } else {
       setErrorChange(null);
     }
@@ -357,9 +359,9 @@ export default function App() {
             await triggerServerFetch();
             lastApiTriggerRef.current = Date.now();
           } catch (err) {
-            const msg = err instanceof Error ? err.message : "触发拉取失败";
-            setErrorVehicle(`${msg}，已回退读取本地 JSON`);
-            setErrorChange(`${msg}，已回退读取本地 JSON`);
+            const msg = err instanceof Error ? err.message : t`触发拉取失败`;
+            setErrorVehicle(t`${msg}，已回退读取本地 JSON`);
+            setErrorChange(t`${msg}，已回退读取本地 JSON`);
           }
         }
 
@@ -377,7 +379,7 @@ export default function App() {
           await Promise.all(tasks);
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "同步失败";
+        const msg = err instanceof Error ? err.message : t`同步失败`;
         if (target === "vehicle" || target === "all") setErrorVehicle(msg);
         if (target === "change" || target === "all") setErrorChange(msg);
       } finally {
@@ -518,11 +520,9 @@ export default function App() {
         <header className="topbar">
           <div>
             <h1>NIO Mate</h1>
-            <p className="muted">{loading ? "正在读取车况…" : errorVehicle || "登录蔚来账号后同步车辆和签到记录。"}</p>
+            <p className="muted">{loading ? t`正在读取车况…` : errorVehicle || t`登录蔚来账号后同步车辆和签到记录。`}</p>
           </div>
-          <button type="button" className="btn secondary" disabled={loading} onClick={() => void refresh("vehicle", true)}>
-            刷新车况
-          </button>
+          <button type="button" className="btn secondary" disabled={loading} onClick={() => void refresh("vehicle", true)}>{t`刷新车况`}</button>
         </header>
         <ApiSettings
           brand={brand}
@@ -580,14 +580,14 @@ export default function App() {
     else openSettings(null);
   };
   const fetchProblems = [
-    vehicleMeta && !vehicleMeta.ok ? `车辆拉取失败：${vehicleMeta.error ?? "未知错误"}` : null,
-    changeMeta && !changeMeta.ok ? `换电拉取失败：${changeMeta.error ?? "未知错误"}` : null,
+    vehicleMeta && !vehicleMeta.ok ? t`车辆拉取失败：${vehicleMeta.error ?? t`未知错误`}` : null,
+    changeMeta && !changeMeta.ok ? t`换电拉取失败：${changeMeta.error ?? t`未知错误`}` : null,
   ].filter((x): x is string => Boolean(x));
   const authProblem = [vehicleMeta, changeMeta].some(
     (meta) => meta && !meta.ok && /sign|auth|token|登录|签名/i.test(`${meta.errorKind ?? ""} ${meta.error ?? ""}`),
   );
-  const pollMin = (sec: number) => (sec % 3600 === 0 ? `${sec / 3600} 小时` : `${Math.round(sec / 60)} 分`);
-  const pollPills = [`车况 ${vehiclePollReasonLabel} ${pollMin(vehiclePollSec)}`, `换电 每 ${pollMin(changePollSec)}`];
+  const pollMin = (sec: number) => (sec % 3600 === 0 ? t`${sec / 3600} 小时` : t`${Math.round(sec / 60)} 分`);
+  const pollPills = [t`车况 ${vehiclePollReasonLabel} ${pollMin(vehiclePollSec)}`, t`换电 每 ${pollMin(changePollSec)}`];
 
   return (
     <div className="app">
@@ -608,9 +608,9 @@ export default function App() {
             <p>
               <span className="adjust-dot" />
               <b>{s.soc_status.soc}%</b> · {s.soc_status.remaining_actual_range} km ·{" "}
-              {s.exterior_status.vehicle_state === 1 ? "行驶中" : s.soc_status.charge_state === 1 ? "充电中" : "已驻车"}
-              {vehicleMeta?.at ? ` · 车况 ${fmtTime(vehicleMeta.at)}` : ""}
-              {changeMeta?.at ? ` · 换电 ${fmtTime(changeMeta.at)}` : ""}
+              {s.exterior_status.vehicle_state === 1 ? t`行驶中` : s.soc_status.charge_state === 1 ? t`充电中` : t`已驻车`}
+              {vehicleMeta?.at ? t` · 车况 ${fmtTime(vehicleMeta.at)}` : ""}
+              {changeMeta?.at ? t` · 换电 ${fmtTime(changeMeta.at)}` : ""}
             </p>
           </div>
           {fetchProblems.length > 0 && (
@@ -621,14 +621,14 @@ export default function App() {
               onClick={() => openSettings(authProblem ? "quick" : "log")}
             >
               <i />
-              {authProblem ? "接口签名或登录失效 · 查看设置" : `${fetchProblems[0]} · 查看日志`}
+              {authProblem ? t`接口签名或登录失效 · 查看设置` : t`${fetchProblems[0]} · 查看日志`}
             </button>
           )}
           <button
             type="button"
             className="adjust-icon-btn"
-            title="数据同步"
-            aria-label="数据同步"
+            title={t`数据同步`}
+            aria-label={t`数据同步`}
             onClick={() => onHeroAction("settings")}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round">
@@ -640,8 +640,8 @@ export default function App() {
           <button
             type="button"
             className="adjust-icon-btn primary"
-            title="刷新车辆和换电"
-            aria-label="刷新车辆和换电"
+            title={t`刷新车辆和换电`}
+            aria-label={t`刷新车辆和换电`}
             disabled={loading}
             onClick={() => void refresh("all", true)}
           >
@@ -655,33 +655,25 @@ export default function App() {
       <header className="topbar">
         <div>
           <h1>NIO Mate</h1>
-          <p className="muted topbar-sync-meta">
-            车况采样 {fmtTime(s.soc_status.sample_time)}
-            {vehicleMeta?.ok && vehicleMeta.at ? ` · 车辆拉取 ${fmtTime(vehicleMeta.at)}` : ""}
-            {changeMeta?.ok && changeMeta.at ? ` · 换电拉取 ${fmtTime(changeMeta.at)}` : ""}
-            {" · "}
-            {formatPollSummary(
+          <p className="muted topbar-sync-meta">{t`车况采样 ${fmtTime(s.soc_status.sample_time)}${vehicleMeta?.ok && vehicleMeta.at ? t` · 车辆拉取 ${fmtTime(vehicleMeta.at)}` : ""}${changeMeta?.ok && changeMeta.at ? t` · 换电拉取 ${fmtTime(changeMeta.at)}` : ""}${" · "}${formatPollSummary(
               vehiclePollConfigured,
               vehiclePollReasonLabel,
               vehiclePollSec,
               changePollSec,
-            )}
-          </p>
-          <p className="nas-hint">
-            在「数据同步」管理账号、签到和车辆拉取间隔。
-          </p>
+            )}`}</p>
+          <p className="nas-hint">{t`在「数据同步」管理账号、签到和车辆拉取间隔。`}</p>
           {vehicleMeta && !vehicleMeta.ok && (
-            <p className="nas-error">车辆拉取失败：{vehicleMeta.error}</p>
+            <p className="nas-error">{say`车辆拉取失败：${vehicleMeta.error}`}</p>
           )}
           {changeMeta && !changeMeta.ok && (
-            <p className="nas-error">换电拉取失败：{changeMeta.error}</p>
+            <p className="nas-error">{say`换电拉取失败：${changeMeta.error}`}</p>
           )}
         </div>
         <div className="topbar-side">
           <span className="topbar-version">v{pkg.version}</span>
           <div className="topbar-actions">
           <button type="button" className="btn ghost" onClick={() => setShowSettings((v) => !v)}>
-            {showSettings ? "隐藏设置" : "数据同步"}
+            {showSettings ? t`隐藏设置` : t`数据同步`}
           </button>
           <button
             type="button"
@@ -689,7 +681,7 @@ export default function App() {
             onClick={() => void refresh("vehicle", true)}
             disabled={loading}
           >
-            {loadingTarget === "vehicle" ? "…" : "刷新车辆"}
+            {loadingTarget === "vehicle" ? "…" : t`刷新车辆`}
           </button>
           <button
             type="button"
@@ -697,7 +689,7 @@ export default function App() {
             onClick={() => void refresh("change", true)}
             disabled={loading}
           >
-            {loadingTarget === "change" ? "…" : "刷新换电"}
+            {loadingTarget === "change" ? "…" : t`刷新换电`}
           </button>
           </div>
         </div>
@@ -765,7 +757,7 @@ export default function App() {
         model={model}
       />
 
-      <Suspense fallback={<section className="panel muted">地图加载中…</section>}>
+      <Suspense fallback={<section className="panel muted">{t`地图加载中…`}</section>}>
         <DailyPathMap
           history={history}
           journeys={journeyHistory}

@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 export type AuthSlotId = "widget" | "status" | "journey" | "daily" | "change" | "checkin";
 
 export interface AuthSlotDef {
@@ -14,7 +15,7 @@ export interface AuthSlotDef {
 export const AUTH_SLOTS: AuthSlotDef[] = [
   {
     id: "widget",
-    label: "车况 widget",
+    label: t`车况 widget`,
     method: "GET",
     address: "https://app.nio.com/app/api/icar/v2/widget/info",
     needsUrl: true,
@@ -22,7 +23,7 @@ export const AUTH_SLOTS: AuthSlotDef[] = [
   },
   {
     id: "status",
-    label: "车况整包",
+    label: t`车况整包`,
     method: "GET",
     address: "https://icar.nio.com/api/2/rvs/vehicle/{vehicle_id}/status",
     needsUrl: true,
@@ -30,7 +31,7 @@ export const AUTH_SLOTS: AuthSlotDef[] = [
   },
   {
     id: "journey",
-    label: "最近行程",
+    label: t`最近行程`,
     method: "GET",
     address: "https://icar.nio.com/api/1/vehicle/journey_merge/status",
     needsUrl: true,
@@ -38,7 +39,7 @@ export const AUTH_SLOTS: AuthSlotDef[] = [
   },
   {
     id: "daily",
-    label: "当日里程",
+    label: t`当日里程`,
     method: "GET",
     address: "https://icar.nio.com/api/1/vehicle/journeys/daily_data",
     needsUrl: true,
@@ -46,7 +47,7 @@ export const AUTH_SLOTS: AuthSlotDef[] = [
   },
   {
     id: "change",
-    label: "换电订单",
+    label: t`换电订单`,
     method: "POST",
     address: "https://gateway-front-external.nio.com/moat/1100367/api/v1/otd/car/ext/general/serviceOrder/getTabOrder",
     needsUrl: false,
@@ -54,7 +55,7 @@ export const AUTH_SLOTS: AuthSlotDef[] = [
   },
   {
     id: "checkin",
-    label: "签到",
+    label: t`签到`,
     method: "GET",
     address: "https://gateway-front-external.nio.com/moat/10086/n/c/award/square",
     needsUrl: false,

@@ -1,3 +1,5 @@
+import { locale, t } from "../../apps/web/i18n.js";
+import { say } from "../lib/say";
 import { useEffect, useMemo, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -18,12 +20,12 @@ import { SwapPerk } from "./SwapPerk";
 const SHOWN = 12;
 const SWAP = "#b45309";
 const CHINA: [number, number] = [35, 105];
-const money = (value: number) => `¥${value.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}`;
-const number = (value: number, digits = 1) => value.toLocaleString("zh-CN", { maximumFractionDigits: digits });
+const money = (value: number) => `¥${value.toLocaleString(locale, { maximumFractionDigits: 0 })}`;
+const number = (value: number, digits = 1) => value.toLocaleString(locale, { maximumFractionDigits: digits });
 const price = (value: number) => `¥${value.toFixed(2)}`;
 const dayName = (at: number) => {
   const [year, month, day] = shanghaiToday(at).split("-").map(Number);
-  return `${year} 年 ${month} 月 ${day} 日`;
+  return t`${year} 年 ${month} 月 ${day} 日`;
 };
 
 /** 一次换电补了多少电、每度多少钱 */
@@ -35,11 +37,11 @@ function SwapFacts({ swap, chargePrice }: { swap: Swap; chargePrice?: number | n
     const { before, after } = swap.reading;
     facts.push(`${number(before.soc)}% → ${number(after.soc)}%`);
   }
-  const change = bill.kwh === 0 ? "电量没变" : `${bill.kwh < 0 ? "少了" : "补了"} ${number(Math.abs(bill.kwh), 2)} 度`;
+  const change = bill.kwh === 0 ? t`电量没变` : t`${bill.kwh < 0 ? t`少了` : t`补了`} ${number(Math.abs(bill.kwh), 2)} 度`;
   const source = energySourceLabel(swap);
-  facts.push(source ? `${change}（${source}）` : change);
-  if (bill.perKwh != null && bill.perKwh > 0) facts.push(`每度 ${price(bill.perKwh)}`);
-  if (bill.extra != null) facts.push(`比充电${bill.extra < 0 ? "少" : "多"}花 ${money(Math.abs(bill.extra))}`);
+  facts.push(source ? t`${change}（${source}）` : change);
+  if (bill.perKwh != null && bill.perKwh > 0) facts.push(t`每度 ${price(bill.perKwh)}`);
+  if (bill.extra != null) facts.push(t`比充电${bill.extra < 0 ? t`少` : t`多`}花 ${money(Math.abs(bill.extra))}`);
   return <p className="stat-note">{facts.join(" · ")}</p>;
 }
 
@@ -50,7 +52,7 @@ function StationsMap({ stations }: { stations: LocatedStation[] }) {
     <TileLayer {...MAP_TILES} />
     {stations.map((station, i) => <CircleMarker key={station.name} center={centers[i]} radius={6 + 10 * Math.sqrt(station.count / most)}
       pathOptions={{ color: "#fff", weight: 1.5, fillColor: SWAP, fillOpacity: 0.8 }}>
-      <Popup><b>{station.name}</b><br />{station.count} 次 · {money(station.cost)}<br />第一次 {dayName(station.firstAt)}</Popup></CircleMarker>)}
+      <Popup>{say`${<b>{station.name}</b>}${<br />}${station.count} 次 · ${money(station.cost)}${<br />}第一次 ${dayName(station.firstAt)}`}</Popup></CircleMarker>)}
   </MapContainer>;
 }
 
@@ -69,7 +71,7 @@ function PlaceStation({ station, near, busy, problem, onSave, onCancel }: {
   const center = start ? mapPoint(start.lat, start.lng) : CHINA;
   const [picked, setPicked] = useState<L.LatLng | null>(null);
   return <>
-    <p className="stat-note">拖动地图或点选位置，让圆点落在“{station.name}”上。</p>
+    <p className="stat-note">{t`拖动地图或点选位置，让圆点落在“${station.name}”上。`}</p>
     <div className="station-picker">
       <MapContainer center={center} zoom={isLocated(station) ? 15 : start ? 12 : 4} className="map places-map" scrollWheelZoom maxZoom={18}>
         <TileLayer {...MAP_TILES} />
@@ -79,8 +81,8 @@ function PlaceStation({ station, near, busy, problem, onSave, onCancel }: {
     </div>
     {problem && <p className="problem" role="alert">{problem}</p>}
     <div className="journey-actions">
-      <button type="button" className="btn" disabled={busy || !picked} onClick={() => picked && onSave(gcj02ToWgs84(picked.lng, picked.lat))}>{busy ? "保存中…" : "保存位置"}</button>
-      <button type="button" className="btn ghost" disabled={busy} onClick={onCancel}>取消</button>
+      <button type="button" className="btn" disabled={busy || !picked} onClick={() => picked && onSave(gcj02ToWgs84(picked.lng, picked.lat))}>{busy ? t`保存中…` : t`保存位置`}</button>
+      <button type="button" className="btn ghost" disabled={busy} onClick={onCancel}>{t`取消`}</button>
     </div>
   </>;
 }
@@ -104,7 +106,7 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
   const perk = data.perk && <SwapPerk perk={data.perk} swaps={swaps} />;
   if (!swaps.length) return <div className="statistics swap-archive">
     {error && <LoadNote error={error} kept />}
-    <p className="empty-state">{lookingBack() ? "没有它的换电记录。" : "这辆车还没有换电记录。刷新订单后，已完成的换电会显示在这里。"}</p>{perk}</div>;
+    <p className="empty-state">{lookingBack() ? t`没有它的换电记录。` : t`这辆车还没有换电记录。刷新订单后，已完成的换电会显示在这里。`}</p>{perk}</div>;
 
   const located = stations.filter(isLocated);
   const missing = stations.filter(station => !isLocated(station));
@@ -120,11 +122,11 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
     try {
       const res = await localFetch("/api/swap-archive", { method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ station, lat: point?.lat ?? null, lng: point?.lng ?? null }) });
-      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "保存失败");
+      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? t`保存失败`);
       setPlacing(null);
       setVersion(value => value + 1);
     } catch (err) {
-      setProblem(err instanceof Error ? err.message : "保存失败");
+      setProblem(err instanceof Error ? err.message : t`保存失败`);
     } finally { setBusy(false); }
   };
   const choose = (station: SwapStation) => { setProblem(""); setPlacing(station.name); };
@@ -132,13 +134,13 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
   return <div className="statistics swap-archive">
     {error && <LoadNote error={error} kept />}
     <dl className="stat-tiles">
-      <div><dt>换电</dt><dd>{swaps.length} 次</dd><dd className="stat-note">{dayName(swaps[0].startAt)}起</dd></div>
-      <div><dt>去过的站</dt><dd>{stations.length} 座</dd></div>
-      {!costs.saved && <div><dt>总花费</dt><dd>{money(costs.paid)}</dd>
-        <dd className="stat-note">{[costs.free > 0 ? `${costs.free} 次免费，订单里没有原价` : "", costs.unknown > 0 ? `另有 ${costs.unknown} 次没有费用记录` : ""].filter(Boolean).join("，")}</dd></div>}
-      <div><dt>通常间隔</dt><dd>{gap === null ? "—" : gapText(gap)}</dd><dd className="stat-note">不含长途途中的换电</dd></div>
-      {bills && <div><dt>平均每度</dt><dd>{price(bills.perKwh)}</dd>
-        <dd className="stat-note">{bills.extra === null ? `${bills.count} 次共 ${number(bills.kwh, 0)} 度` : `${bills.count} 次，比充电${bills.extra < 0 ? "少" : "多"}花 ${money(Math.abs(bills.extra))}`}</dd></div>}
+      <div><dt>{t`换电`}</dt><dd>{t`${swaps.length} 次`}</dd><dd className="stat-note">{t`${dayName(swaps[0].startAt)}起`}</dd></div>
+      <div><dt>{t`去过的站`}</dt><dd>{t`${stations.length} 座`}</dd></div>
+      {!costs.saved && <div><dt>{t`总花费`}</dt><dd>{money(costs.paid)}</dd>
+        <dd className="stat-note">{[costs.free > 0 ? t`${costs.free} 次免费，订单里没有原价` : "", costs.unknown > 0 ? t`另有 ${costs.unknown} 次没有费用记录` : ""].filter(Boolean).join(t`，`)}</dd></div>}
+      <div><dt>{t`通常间隔`}</dt><dd>{gap === null ? "—" : gapText(gap)}</dd><dd className="stat-note">{t`不含长途途中的换电`}</dd></div>
+      {bills && <div><dt>{t`平均每度`}</dt><dd>{price(bills.perKwh)}</dd>
+        <dd className="stat-note">{bills.extra === null ? t`${bills.count} 次共 ${number(bills.kwh, 0)} 度` : t`${bills.count} 次，比充电${bills.extra < 0 ? t`少` : t`多`}花 ${money(Math.abs(bills.extra))}`}</dd></div>}
     </dl>
 
     <SwapCosts costs={costs} stamp={data} />
@@ -146,84 +148,84 @@ export function SwapArchivePage({ stamp }: { stamp: unknown }) {
     {perk}
 
     <section className="stat-chart">
-      <h2>{target ? "标出换电站的位置" : "换电足迹"}</h2>
+      <h2>{target ? t`标出换电站的位置` : t`换电足迹`}</h2>
       {target ? <PlaceStation key={target.name} station={target} near={located[0]} busy={busy} problem={problem}
         onSave={point => void place(target.name, point)} onCancel={() => { setPlacing(null); setProblem(""); }} /> : <>
-        <p className="stat-note">点越大去得越多，点开可以看次数和花费。</p>
+        <p className="stat-note">{t`点越大去得越多，点开可以看次数和花费。`}</p>
         {located.length > 0 && <StationsMap stations={located} />}
-        {waiting > 0 && <p className="stat-note">{waiting} 座站还没有查询位置。后台每 10 分钟左右查询一次；在「地图 API」关闭了自动查询时不会查询。</p>}
-        {missing.length > 0 && <div className="station-missing needs-operate"><span className="stat-note">没有位置的站，可以自己标：</span>
+        {waiting > 0 && <p className="stat-note">{t`${waiting} 座站还没有查询位置。后台每 10 分钟左右查询一次；在「地图 API」关闭了自动查询时不会查询。`}</p>}
+        {missing.length > 0 && <div className="station-missing needs-operate"><span className="stat-note">{t`没有位置的站，可以自己标：`}</span>
           {missing.map(station => <button key={station.name} type="button" className="timeline-preset" onClick={() => choose(station)}>{station.name}</button>)}</div>}
-        {located.some(station => station.source === "nio") && <p className="stat-note">站点位置来自蔚来充电地图，误差约 100 米。</p>}
+        {located.some(station => station.source === "nio") && <p className="stat-note">{t`站点位置来自蔚来充电地图，误差约 100 米。`}</p>}
         {problem && <p className="problem" role="alert">{problem}</p>}
       </>}
     </section>
 
     <div className="stat-charts">
       <section className="stat-chart">
-        <h2>去过的站</h2>
-        {!lookingBack() && <p className="stat-note">点开可以看这座站现在有几块可用电池、多少车在排队。</p>}
+        <h2>{t`去过的站`}</h2>
+        {!lookingBack() && <p className="stat-note">{t`点开可以看这座站现在有几块可用电池、多少车在排队。`}</p>}
         <ol className="stat-stations">
           {(allStations ? stations : stations.slice(0, SHOWN)).map(station => <li key={station.name}><details onToggle={event => {
             const { open } = event.currentTarget;
             setOpened(names => [...names.filter(name => name !== station.name), ...(open ? [station.name] : [])]);
           }}>
-            <summary><span>{station.name}</span><small>{station.count} 次 · {money(station.cost)}</small><i style={{ width: `${station.count / stations[0].count * 100}%` }} /></summary>
+            <summary><span>{station.name}</span><small>{t`${station.count} 次 · ${money(station.cost)}`}</small><i style={{ width: `${station.count / stations[0].count * 100}%` }} /></summary>
             {opened.includes(station.name) && !lookingBack() && <StationNow station={station.name} />}
             <dl className="place-facts">
-              <div><dt>第一次</dt><dd>{dayName(station.firstAt)}</dd></div>
-              <div><dt>最近</dt><dd>{dayName(station.lastAt)}</dd></div>
+              <div><dt>{t`第一次`}</dt><dd>{dayName(station.firstAt)}</dd></div>
+              <div><dt>{t`最近`}</dt><dd>{dayName(station.lastAt)}</dd></div>
             </dl>
             <div className="journey-actions needs-operate">
-              <button type="button" className="timeline-preset" onClick={() => choose(station)}>{isLocated(station) ? "修改位置" : "标出位置"}</button>
-              {station.source === "manual" && <button type="button" className="timeline-preset" disabled={busy} onClick={() => void place(station.name, null)}>改回自动查询</button>}
+              <button type="button" className="timeline-preset" onClick={() => choose(station)}>{isLocated(station) ? t`修改位置` : t`标出位置`}</button>
+              {station.source === "manual" && <button type="button" className="timeline-preset" disabled={busy} onClick={() => void place(station.name, null)}>{t`改回自动查询`}</button>}
             </div>
           </details></li>)}
         </ol>
         {stations.length > SHOWN && <button type="button" className="timeline-preset" aria-expanded={allStations} onClick={() => setAllStations(!allStations)}>
-          {allStations ? "收起" : `显示全部 ${stations.length} 座`}</button>}
+          {allStations ? t`收起` : t`显示全部 ${stations.length} 座`}</button>}
       </section>
       <section className="stat-chart">
-        <h2>长途换电</h2>
-        <p className="stat-note">相邻两次不到 24 小时、连续 3 次以上算一趟。</p>
+        <h2>{t`长途换电`}</h2>
+        <p className="stat-note">{t`相邻两次不到 24 小时、连续 3 次以上算一趟。`}</p>
         {trips.length ? <ol className="route-list">{trips.map(trip => <li key={trip[0].startAt}>
-          <b>{dayName(trip[0].startAt)}起，{gapText(trip[trip.length - 1].startAt - trip[0].startAt)}换电 {trip.length} 次</b>
-          <small>{money(costOf(trip))} · {trip.map(swap => swap.station ?? "未知站点").join(" → ")}</small></li>)}</ol>
-          : <p className="empty-state">还没有长途换电。</p>}
+          <b>{t`${dayName(trip[0].startAt)}起，${gapText(trip[trip.length - 1].startAt - trip[0].startAt)}换电 ${trip.length} 次`}</b>
+          <small>{money(costOf(trip))} · {trip.map(swap => swap.station ?? t`未知站点`).join(" → ")}</small></li>)}</ol>
+          : <p className="empty-state">{t`还没有长途换电。`}</p>}
       </section>
     </div>
 
     {batteries.length > 0 && <section className="stat-chart">
-      <h2>每块电池</h2>
-      <p className="stat-note">从换上到下一次换电。容量按换上时的电量和度数推算；电耗来自蔚来的每日统计，含停车耗电；用了不到两天的，看开到下一座换电站的那段行程。</p>
+      <h2>{t`每块电池`}</h2>
+      <p className="stat-note">{t`从换上到下一次换电。容量按换上时的电量和度数推算；电耗来自蔚来的每日统计，含停车耗电；用了不到两天的，看开到下一座换电站的那段行程。`}</p>
       <ol className="swap-log">
         {(allBatteries ? batteries : batteries.slice(0, SHOWN)).map(stay => <li key={stay.from}>
           <time dateTime={new Date(stay.from).toISOString()}>{dayName(stay.from)}</time>
-          <span>{[stay.capacityKwh === null ? "" : `容量约 ${number(stay.capacityKwh)} 度`,
-            stay.consumption === null ? "" : `每百公里 ${number(stay.consumption)} 度`].filter(Boolean).join(" · ")}</span>
+          <span>{[stay.capacityKwh === null ? "" : t`容量约 ${number(stay.capacityKwh)} 度`,
+            stay.consumption === null ? "" : t`每百公里 ${number(stay.consumption)} 度`].filter(Boolean).join(" · ")}</span>
           <b>{stay.km === null ? "—" : `${number(stay.km, 0)} km`}</b>
-          <small>{stay.to === null && !lookingBack() ? "在用，" : "用了 "}{gapText((stay.to ?? clock()) - stay.from)}</small>
+          <small>{stay.to === null && !lookingBack() ? t`在用，` : t`用了 `}{gapText((stay.to ?? clock()) - stay.from)}</small>
         </li>)}
       </ol>
       {batteries.length > SHOWN && <button type="button" className="timeline-preset" aria-expanded={allBatteries} onClick={() => setAllBatteries(!allBatteries)}>
-        {allBatteries ? "收起" : `显示全部 ${batteries.length} 块`}</button>}
+        {allBatteries ? t`收起` : t`显示全部 ${batteries.length} 块`}</button>}
     </section>}
 
     <section className="stat-chart">
-      <h2>换电时间线</h2>
-      {bills && <p className="stat-note">新增电量优先取换电订单，缺失时依次用行程记录和车况估算。均价只计电量增加且费用已知的换电，免费按 ¥0 计。{chargePrice == null ? "" : `充电按你设的电价每度 ${price(chargePrice)}，没有算充电损耗。`}</p>}
+      <h2>{t`换电时间线`}</h2>
+      {bills && <p className="stat-note">{t`新增电量优先取换电订单，缺失时依次用行程记录和车况估算。均价只计电量增加且费用已知的换电，免费按 ¥0 计。${chargePrice == null ? "" : t`充电按你设的电价每度 ${price(chargePrice)}，没有算充电损耗。`}`}</p>}
       <ol className="swap-log">
         {(allSwaps ? log : log.slice(0, SHOWN)).map(swap => <li key={swap.startAt}>
           <time dateTime={new Date(swap.startAt).toISOString()}>{dayName(swap.startAt)}</time>
-          <span>{swap.station ?? "未知站点"}</span>
-          <b>{swap.cost === null ? "—" : swap.cost === 0 ? "免费" : money(swap.cost)}</b>
-          <small>{swap.gap === null ? "第一次换电" : `距上次 ${gapText(swap.gap)}`}</small>
-          {!!swap.saved && <p className="stat-note">用了{swap.coveredBy ?? "车主权益"}，省了 {money(swap.saved)}</p>}
+          <span>{swap.station ?? t`未知站点`}</span>
+          <b>{swap.cost === null ? "—" : swap.cost === 0 ? t`免费` : money(swap.cost)}</b>
+          <small>{swap.gap === null ? t`第一次换电` : t`距上次 ${gapText(swap.gap)}`}</small>
+          {!!swap.saved && <p className="stat-note">{t`用了${swap.coveredBy ?? t`车主权益`}，省了 ${money(swap.saved)}`}</p>}
           <SwapFacts swap={swap} chargePrice={chargePrice} />
         </li>)}
       </ol>
       {log.length > SHOWN && <button type="button" className="timeline-preset" aria-expanded={allSwaps} onClick={() => setAllSwaps(!allSwaps)}>
-        {allSwaps ? "收起" : `显示全部 ${log.length} 次`}</button>}
+        {allSwaps ? t`收起` : t`显示全部 ${log.length} 次`}</button>}
     </section>
   </div>;
 }

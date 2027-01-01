@@ -1,17 +1,19 @@
 // 各页共用：配色和复制按钮。放在 <head> 里直接运行，页面出现时就是选好的配色
 const skins = ['nio', 'onvo', 'firefly'];
 const root = document.documentElement;
+// 英文页在 en/ 里，共用这个文件和上一级的图片
+const english = root.lang === 'en', img = english ? '../img/' : 'img/';
 function wear(skin, save) {
   if (!skins.includes(skin)) return;
   root.dataset.skin = skin;
-  document.querySelectorAll('[data-shot]').forEach(i => { i[i.tagName === 'SOURCE' ? 'srcset' : 'src'] = 'img/' + i.dataset.shot.replace('$', skin); });
+  document.querySelectorAll('[data-shot]').forEach(i => { i[i.tagName === 'SOURCE' ? 'srcset' : 'src'] = img + i.dataset.shot.replace('$', skin); });
   document.querySelectorAll('[data-pick]').forEach(b => b.setAttribute('aria-pressed', b.dataset.pick === skin));
   if (save) try { localStorage.setItem('skin', skin); } catch {}
 }
 // 点按钮换配色：先把看得见的截图读好再一起淡过去，不会闪一下空白。最多等半秒
 async function change(skin) {
   const near = [...document.querySelectorAll('img[data-shot]')].filter(i => { const box = i.getBoundingClientRect(); return box.width && box.bottom > 0 && box.top < innerHeight; });
-  const ready = near.map(i => Object.assign(new Image(), { src: 'img/' + i.dataset.shot.replace('$', skin) }).decode().catch(() => {}));
+  const ready = near.map(i => Object.assign(new Image(), { src: img + i.dataset.shot.replace('$', skin) }).decode().catch(() => {}));
   await Promise.race([Promise.all(ready), new Promise(done => setTimeout(done, 500))]);
   if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(() => wear(skin, true));
   else wear(skin, true);
@@ -68,10 +70,10 @@ function setUpFilter(form) {
     const shown = groups.flatMap(g => g.items).filter(item => !item.hidden);
     if (words.length && found === 1 && shown[0].tagName === 'DETAILS') shown[0].open = true;
     mark(words, shown);
-    form.querySelector('[role=status]').textContent = !active ? '' : found ? `找到 ${found} 条` : '没有找到，换个词试试。';
+    form.querySelector('[role=status]').textContent = !active ? '' : english ? (found ? `${found} found` : 'Nothing found. Try another word.') : found ? `找到 ${found} 条` : '没有找到，换个词试试。';
   };
   for (const [name, count] of [['', text.size], ...groups.map(g => [g.name, g.items.length])]) {
-    const chip = Object.assign(document.createElement('button'), { type: 'button', textContent: `${name || '全部'} ${count}`, onclick: () => { picked = name; show(); } });
+    const chip = Object.assign(document.createElement('button'), { type: 'button', textContent: `${name || (english ? 'All' : '全部')} ${count}`, onclick: () => { picked = name; show(); } });
     chip.dataset.name = name; chips.append(chip);
   }
   box.addEventListener('input', show);
@@ -117,6 +119,8 @@ addEventListener('DOMContentLoaded', () => {
   if (location.hash) choose(location.hash.slice(1), true);
   document.querySelectorAll('.tabs a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); history.replaceState(null, '', a.hash); choose(a.hash.slice(1)); }));
   follow([...document.querySelectorAll('.side .more a[href^="#"], .jump a')]);
+  // 换语言时停在同一处，反馈页带来的版本号也留着
+  document.querySelectorAll('.lang').forEach(link => link.addEventListener('click', () => { link.search = location.search; link.hash = location.hash; }));
   // 点开一个问题时，地址栏换成这个问题的链接，方便发给别人
   document.querySelectorAll('details[id] > summary').forEach(line => line.addEventListener('click', () => { if (!line.parentElement.open) history.replaceState(null, '', '#' + line.parentElement.id); }));
   // 宣传片：点了封面才放进视频，打开页面时不下载，手机上放竖屏版；没有脚本时直接打开视频文件
@@ -135,8 +139,8 @@ addEventListener('DOMContentLoaded', () => {
   }));
   document.querySelectorAll('[data-copy]').forEach(button => button.addEventListener('click', async () => {
     const label = button.dataset.label ??= button.textContent, text = document.getElementById(button.dataset.copy);
-    try { await navigator.clipboard.writeText(plain(text)); button.textContent = '已复制'; }
-    catch { const box = text.closest('details'); if (box) box.open = true; getSelection().selectAllChildren(text); button.textContent = '已选中，请按 ⌘C 或 Ctrl+C'; }
+    try { await navigator.clipboard.writeText(plain(text)); button.textContent = english ? 'Copied' : '已复制'; }
+    catch { const box = text.closest('details'); if (box) box.open = true; getSelection().selectAllChildren(text); button.textContent = english ? 'Selected. Press ⌘C or Ctrl+C' : '已选中，请按 ⌘C 或 Ctrl+C'; }
     setTimeout(() => { button.textContent = label; }, 2400);
   }));
 });

@@ -1,12 +1,13 @@
+import { t } from "../../apps/web/i18n.js";
 import { localFetch, shownCar } from "./local-api";
 import { useEffect, useState } from "react";
 
 export const PHOTO_ANGLES = [
-  { id: "side", label: "侧面" },
-  { id: "front45", label: "前 45°" },
-  { id: "rear45", label: "后 45°" },
-  { id: "front", label: "正前" },
-  { id: "rear", label: "正后" },
+  { id: "side", label: t`侧面` },
+  { id: "front45", label: t`前 45°` },
+  { id: "rear45", label: t`后 45°` },
+  { id: "front", label: t`正前` },
+  { id: "rear", label: t`正后` },
 ] as const;
 
 export type PhotoAngle = (typeof PHOTO_ANGLES)[number]["id"];
@@ -29,7 +30,7 @@ async function change(angle: PhotoAngle, init: RequestInit): Promise<PhotoMap> {
   const car = shownCar();
   const res = await localFetch(`/api/vehicle-photos/${angle}`, init);
   const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; photos?: PhotoMap };
-  if (!res.ok || !body.photos) throw new Error(body.error ?? `保存失败 (${res.status})`);
+  if (!res.ok || !body.photos) throw new Error(body.error ?? t`保存失败 (${res.status})`);
   // 途中换了车的，页面上已经是另一辆的照片
   if (shownCar() === car) window.dispatchEvent(new CustomEvent<PhotoMap>(EVENT, { detail: body.photos }));
   return body.photos;
@@ -148,7 +149,7 @@ export function cutoutWhiteBackground(url: string): Promise<string> {
       ctx.putImageData(data, 0, 0);
       resolve(canvas.toDataURL("image/png"));
     };
-    img.onerror = () => reject(new Error("图片加载失败"));
+    img.onerror = () => reject(new Error(t`图片加载失败`));
     img.src = url;
   });
   return rememberCutout(url, job);

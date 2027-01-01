@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { useEffect, useState } from "react";
 import { lookingBack } from "../../apps/web/access.js";
 import { importView, type ImportProgress } from "../../apps/web/modules/core.js";
@@ -24,9 +25,9 @@ export function ImportCard({ brief }: { brief?: boolean }) {
   }, []);
   const view = importView(progress);
   if (!view) return null;
-  if (brief) return <p className="stat-note" role="status">正在导入以前的记录，{view.left}，这里的数字会继续增加。</p>;
+  if (brief) return <p className="stat-note" role="status">{t`正在导入以前的记录，${view.left}，这里的数字会继续增加。`}</p>;
   return <section className="import-card" aria-labelledby="import-title">
-    <header><h2 id="import-title">正在导入以前的记录</h2><span>{view.left}</span></header>
+    <header><h2 id="import-title">{t`正在导入以前的记录`}</h2><span>{view.left}</span></header>
     <p>{view.note}</p>
     <ol>{view.steps.map((step, i) => <li key={step.name}>{step.name}<span>{step.state}</span>
       {i === 3 && view.share !== null && <progress max={1} value={view.share} aria-label={step.name} />}</li>)}</ol>

@@ -10,6 +10,13 @@ pub struct AlertRules {
     off: BTreeSet<String>,
     /// First minute of the quiet hours in China, and how many minutes they last.
     quiet: Option<(i64, i64)>,
+    /// What is sent is in English, see `NIO_LANG`.
+    english: bool,
+}
+
+/// The Mac app passes the language of the system along; what is set on the page comes first.
+pub fn wants_english(get: impl Fn(&str) -> Option<String>) -> bool {
+    get("NIO_LANG").is_some_and(|lang| lang.trim() == "en")
 }
 
 fn minute_of_day(text: &str) -> Option<i64> {
@@ -36,6 +43,27 @@ impl AlertRules {
                 .filter(|kind| !kind.is_empty())
                 .collect(),
             quiet: quiet_hours(&get("NIO_ALERT_QUIET").unwrap_or_default()),
+            english: wants_english(&get),
+        }
+    }
+
+    /// The same language, but no quiet hours and nothing switched off.
+    pub fn at_any_time(&self) -> Self {
+        Self {
+            english: self.english,
+            ..Default::default()
+        }
+    }
+
+    pub fn english(&self) -> bool {
+        self.english
+    }
+
+    /// A text in the language the owner wants.
+    pub fn say(&self, text: &str) -> String {
+        match self.english {
+            true => nio_core::words::english(text),
+            false => text.to_string(),
         }
     }
 

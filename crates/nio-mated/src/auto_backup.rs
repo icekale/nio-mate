@@ -547,6 +547,7 @@ fn tell(config: &DaemonConfig, now: i64) {
             "{}。{last}，打开「设置 → 同步与设置 → 自动备份」查看。",
             target.error
         );
+        let (title, body) = (options.rules.say(&title), options.rules.say(&body));
         enqueue_desktop_notification(&queue, &title, &body, "backup", None, now);
         let message = (title.as_str(), body.as_str(), "backup");
         crate::push::post(&options.push, &options.rules, None, message, now, || ());

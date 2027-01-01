@@ -1,3 +1,5 @@
+import { fromServer, t } from "../../apps/web/i18n.js";
+import { say } from "../lib/say";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { Brand } from "../../apps/web/nav.js";
 import { socText } from "../../apps/web/modules/core.js";
@@ -26,7 +28,7 @@ type Tab = "near" | "plan";
 type Named = MapPoint & { name: string };
 /** 填在表单里的电耗和标称度数 */
 interface Energy { per100: string; kwh: string }
-const message = (err: unknown) => err instanceof Error ? err.message : "读取失败";
+const message = (err: unknown) => err instanceof Error ? err.message : t`读取失败`;
 const at = ({ lat, lng }: MapPoint) => `${lat.toFixed(5)},${lng.toFixed(5)}`;
 
 async function load() {
@@ -39,7 +41,7 @@ async function load() {
   ]);
   const status = extractVehicleStatus(vehicle);
   const position = status?.position_status;
-  const car: Named | null = position && isValidGps(position.latitude, position.longitude) ? { lat: position.latitude, lng: position.longitude, name: "车现在的位置" } : null;
+  const car: Named | null = position && isValidGps(position.latitude, position.longitude) ? { lat: position.latitude, lng: position.longitude, name: t`车现在的位置` } : null;
   return { car, soc: status?.soc_status?.soc ?? null, visits: visitCounts(archive?.stations ?? []), per100: usualConsumption(drives), kwh: batteryKwh(battery, shanghaiToday()), model };
 }
 type Base = Awaited<ReturnType<typeof load>>;
@@ -62,12 +64,12 @@ function PlaceSearch({ label, placeholder, chosen, onPick }: { label: string; pl
   return <form className="place-search" onSubmit={event => void search(event)}>
     <div className="places-find">
       <input type="search" value={text} maxLength={60} aria-label={label} placeholder={chosen?.name ?? placeholder} onChange={event => { setText(event.target.value); setFound(null); }} />
-      <button className="btn" disabled={busy || !text.trim()}>{busy ? "查找中…" : "查找"}</button>
+      <button className="btn" disabled={busy || !text.trim()}>{busy ? t`查找中…` : t`查找`}</button>
     </div>
     {problem && <p className="stat-note" role="alert">{problem}</p>}
     {found && (found.length ? <ul className="place-found">{found.map((place, i) => <li key={i}><button type="button" onClick={() => { onPick(place); setText(""); setFound(null); }}>
       <span>{place.name}</span>{place.address && <small>{place.address}</small>}</button></li>)}</ul>
-      : <p className="stat-note" role="status">没有找到，换个说法试试。</p>)}
+      : <p className="stat-note" role="status">{t`没有找到，换个说法试试。`}</p>)}
   </form>;
 }
 
@@ -75,11 +77,11 @@ function PlaceSearch({ label, placeholder, chosen, onPick }: { label: string; pl
 function StationFacts({ id, swap, live, point, tags = [], hours, beside }: { id: string; swap: boolean; /** 能不能读现在的电池 */ live: boolean; point: MapPoint; tags?: string[]; hours?: string | null; /** 旁边的换电站 */ beside?: { name: string; open: () => void } | null }) {
   const { data, error } = useLoaded(() => getJson<StationDetail>(`/api/station-map/detail?kind=${swap ? "swap" : "charge"}&id=${encodeURIComponent(id)}`, "detail"), id);
   return <div className="place-more">
-    {(tags.length > 0 || hours) && <p className="stat-note">{[...tags, hours && `营业 ${hours}`].filter(Boolean).join(" · ")}</p>}
-    {error ? <p className="stat-note" role="alert">{error}</p> : <p className="stat-note">{data ? data.address ?? "没有地址" : "正在读取…"}</p>}
+    {(tags.length > 0 || hours) && <p className="stat-note">{[...tags.map(fromServer), hours && t`营业 ${hours}`].filter(Boolean).join(" · ")}</p>}
+    {error ? <p className="stat-note" role="alert">{error}</p> : <p className="stat-note">{data ? data.address ?? t`没有地址` : t`正在读取…`}</p>}
     {swap && live && data?.number && <StationNow number={data.number} />}
-    {beside && <p className="station-beside"><span>旁边有换电站</span><button type="button" className="timeline-preset" onClick={beside.open}>{beside.name}</button></p>}
-    <p><a className="btn" href={mapsUrl(point.lat, point.lng)} target="_blank" rel="noreferrer">在高德地图打开</a></p>
+    {beside && <p className="station-beside"><span>{t`旁边有换电站`}</span><button type="button" className="timeline-preset" onClick={beside.open}>{beside.name}</button></p>}
+    <p><a className="btn" href={mapsUrl(point.lat, point.lng)} target="_blank" rel="noreferrer">{t`在高德地图打开`}</a></p>
   </div>;
 }
 
@@ -88,17 +90,17 @@ function PlanForm({ base, from, moved, to, energy: { per100, kwh }, busy, onFrom
   energy: Energy; onEnergy: (energy: Energy) => void; onPlan: () => void;
 }) {
   return <div className="plan-form">
-    <div><b>起点</b><span>{from?.name ?? "还没选"}</span>{base.car && moved && <button type="button" className="timeline-preset" onClick={() => onFrom(null)}>用车的位置</button>}</div>
-    <PlaceSearch label="起点" placeholder="换一个起点" onPick={onFrom} />
-    <div><b>终点</b><span>{to?.name ?? "还没选"}</span></div>
-    <PlaceSearch label="终点" placeholder="要去哪里" onPick={onTo} />
+    <div><b>{t`起点`}</b><span>{from?.name ?? t`还没选`}</span>{base.car && moved && <button type="button" className="timeline-preset" onClick={() => onFrom(null)}>{t`用车的位置`}</button>}</div>
+    <PlaceSearch label={t`起点`} placeholder={t`换一个起点`} onPick={onFrom} />
+    <div><b>{t`终点`}</b><span>{to?.name ?? t`还没选`}</span></div>
+    <PlaceSearch label={t`终点`} placeholder={t`要去哪里`} onPick={onTo} />
     <form onSubmit={event => { event.preventDefault(); onPlan(); }}>
-      <label>每百公里几度<input type="number" inputMode="decimal" required min={5} max={60} step="0.1" value={per100} onChange={event => onEnergy({ per100: event.target.value, kwh })} /></label>
-      <label>哪种电池<select required value={kwh} onChange={event => onEnergy({ per100, kwh: event.target.value })}>
-        <option value="" disabled>选一种</option>{PACKS.map(pack => <option key={pack} value={pack}>{pack} 度</option>)}</select></label>
-      <button className="btn primary" disabled={busy || !from || !to}>{busy ? "规划中…" : "规划路线"}</button>
+      <label>{say`每百公里几度${<input type="number" inputMode="decimal" required min={5} max={60} step="0.1" value={per100} onChange={event => onEnergy({ per100: event.target.value, kwh })} />}`}</label>
+      <label>{say`哪种电池${<select required value={kwh} onChange={event => onEnergy({ per100, kwh: event.target.value })}>
+        <option value="" disabled>{t`选一种`}</option>{PACKS.map(pack => <option key={pack} value={pack}>{t`${pack} 度`}</option>)}</select>}`}</label>
+      <button className="btn primary" disabled={busy || !from || !to}>{busy ? t`规划中…` : t`规划路线`}</button>
     </form>
-    <p className="stat-note">{base.per100 !== null && "电耗是你最近行程的平均值，可以改。"}{base.kwh !== null && packOf(base.kwh)?.toString() === kwh && `这块电池实际能用约 ${base.kwh} 度，已经算进去。`}蔚来按出发时 80% 的电量估算{base.soc !== null && Math.abs(base.soc - 80) >= 3 && `，车现在是 ${socText(base.soc)}%`}。</p>
+    <p className="stat-note">{say`${base.per100 !== null && t`电耗是你最近行程的平均值，可以改。`}${base.kwh !== null && packOf(base.kwh)?.toString() === kwh && t`这块电池实际能用约 ${base.kwh} 度，已经算进去。`}蔚来按出发时 80% 的电量估算${base.soc !== null && Math.abs(base.soc - 80) >= 3 && t`，车现在是 ${socText(base.soc)}%`}。`}</p>
   </div>;
 }
 
@@ -212,66 +214,65 @@ function Explorer({ base, brand }: { base: Base; brand: Brand }) {
     <div className="places-map-box">
       <StationsMap start={start} car={base.car} stations={tab === "near" ? shown : []} picked={picked} plan={plan} stop={stop} aim={aim}
         onStation={station => pick(station, false)} onStop={index => pickStop(index, false)} onView={setView} onEmpty={() => { setPicked(null); setStop(-1); }} />
-      {again && <button type="button" className="map-again" onClick={here}>在这里查找</button>}
+      {again && <button type="button" className="map-again" onClick={here}>{t`在这里查找`}</button>}
     </div>
     <div className="places-below">
       <ul className="stat-legend">
-        {(plan ? KINDS.slice(0, 2) : KINDS).map(kind => <li key={kind}><i style={{ background: STATION_KINDS[kind].color }} />{plan && kind === "nio" ? "充电站" : STATION_KINDS[kind].label}</li>)}
-        {!plan && <li><i style={{ background: "#9ca3af" }} />现在不能用</li>}
-        {base.car && <li><i style={{ background: "#e11d48" }} />车的位置</li>}
+        {(plan ? KINDS.slice(0, 2) : KINDS).map(kind => <li key={kind}><i style={{ background: STATION_KINDS[kind].color }} />{plan && kind === "nio" ? t`充电站` : STATION_KINDS[kind].label}</li>)}
+        {!plan && <li>{say`${<i style={{ background: "#9ca3af" }} />}现在不能用`}</li>}
+        {base.car && <li>{say`${<i style={{ background: "#e11d48" }} />}车的位置`}</li>}
       </ul>
     </div>
     <div className="places-panel">
-      <div className="timeline-filters-row" role="group" aria-label="看什么">
-        {([["near", "附近的站"], ["plan", "长途规划"]] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={tab === key}
+      <div className="timeline-filters-row" role="group" aria-label={t`看什么`}>
+        {([["near", t`附近的站`], ["plan", t`长途规划`]] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={tab === key}
           className={"timeline-preset" + (tab === key ? " active" : "")} onClick={() => { setTab(key); setProblem(""); }}>{label}</button>)}
       </div>
       {tab === "near" ? <>
-        <PlaceSearch label="看哪里的站" placeholder="看别处的站，输入地名" onPick={goTo} />
-        <div className="timeline-filters-row" role="group" aria-label="站点种类">
+        <PlaceSearch label={t`看哪里的站`} placeholder={t`看别处的站，输入地名`} onPick={goTo} />
+        <div className="timeline-filters-row" role="group" aria-label={t`站点种类`}>
           {KINDS.map(kind => <button key={kind} type="button" aria-pressed={kinds.has(kind)} className={"timeline-preset" + (kinds.has(kind) ? " active" : "")} onClick={() => toggle(kind)}>{STATION_KINDS[kind].label}</button>)}
-          <button type="button" aria-pressed={openOnly} className={"timeline-preset" + (openOnly ? " active" : "")} onClick={() => setOpenOnly(!openOnly)}>只看能用的</button>
+          <button type="button" aria-pressed={openOnly} className={"timeline-preset" + (openOnly ? " active" : "")} onClick={() => setOpenOnly(!openOnly)}>{t`只看能用的`}</button>
         </div>
         {problem && <p className="problem" role="alert">{problem}</p>}
-        <p className="stat-note" role="status">{busy ? "正在查找…" : found ? `${found.at.km} 公里内 ${shown.length} 座，按直线距离排列${others ? `。其他品牌只查 ${OTHERS_KM} 公里内` : ""}` : "没有车的位置。搜索一个地名，或移动地图后点「在这里查找」。"}</p>
+        <p className="stat-note" role="status">{busy ? t`正在查找…` : found ? t`${found.at.km} 公里内 ${shown.length} 座，按直线距离排列${others ? t`。其他品牌只查 ${OTHERS_KM} 公里内` : ""}` : t`没有车的位置。搜索一个地名，或移动地图后点「在这里查找」。`}</p>
         <ol className="place-list">
           {rows.map(station => {
             const open = station.id === picked?.id, visits = station.kind === "swap" ? base.visits.get(stationKey(station.name)) : undefined;
             const swap = open && found ? swapBeside(station, found.stations) : null;
             return <li key={station.id} className={open ? "picked" : undefined}>
               <button type="button" aria-expanded={open} onClick={() => pick(station, true)}><span>{station.name}</span>
-                <small>{[STATION_KINDS[station.kind].label, kmText(station.km), visits && `去过 ${visits} 次`].filter(Boolean).join(" · ")}{station.closed && <b className="station-closed">{station.closed}</b>}</small></button>
+                <small>{[STATION_KINDS[station.kind].label, kmText(station.km), visits && t`去过 ${visits} 次`].filter(Boolean).join(" · ")}{station.closed && <b className="station-closed">{fromServer(station.closed)}</b>}</small></button>
               {open && <StationFacts id={station.id} swap={station.kind === "swap"} live={live} point={station} tags={station.tags} hours={station.hours}
-                beside={swap && { name: swap.name.replace(/\s*蔚来换电站$/, "") + (swap.closed ? `（${swap.closed}）` : ""), open: () => goBeside(swap) }} />}
+                beside={swap && { name: swap.name.replace(/\s*蔚来换电站$/, "") + (swap.closed ? t`（${fromServer(swap.closed)}）` : ""), open: () => goBeside(swap) }} />}
             </li>;
           })}
-          {found && !shown.length && <li className="stat-note">这个范围内没有，缩小地图后再查找一次。</li>}
-          {!more && shown.length > rows.length && <li><button type="button" className="place-once" onClick={() => setMore(true)}>还有 {shown.length - rows.length} 座</button></li>}
+          {found && !shown.length && <li className="stat-note">{t`这个范围内没有，缩小地图后再查找一次。`}</li>}
+          {!more && shown.length > rows.length && <li><button type="button" className="place-once" onClick={() => setMore(true)}>{t`还有 ${shown.length - rows.length} 座`}</button></li>}
         </ol>
       </> : <div className="plan-panel">
         <PlanForm base={base} from={from} moved={origin !== null} to={to} busy={busy} onFrom={place => { setOrigin(place); setPlans([]); }} onTo={place => { setTo(place); setPlans([]); }} energy={energy} onEnergy={setEnergy} onPlan={() => void makePlan()} />
         {problem && <p className="problem" role="alert">{problem}</p>}
-        {plans.length > 1 && <div className="timeline-filters-row" role="group" aria-label="选哪条路线">
-          {plans.map((item, i) => <button key={i} type="button" aria-pressed={i === chosen} className={"timeline-preset" + (i === chosen ? " active" : "")} onClick={() => show(i)}>{item.label ?? `路线 ${i + 1}`}</button>)}
+        {plans.length > 1 && <div className="timeline-filters-row" role="group" aria-label={t`选哪条路线`}>
+          {plans.map((item, i) => <button key={i} type="button" aria-pressed={i === chosen} className={"timeline-preset" + (i === chosen ? " active" : "")} onClick={() => show(i)}>{item.label ?? t`路线 ${i + 1}`}</button>)}
         </div>}
         {plan && <>
           <dl className="place-facts">
-            <div><dt>里程</dt><dd>{plan.km === null ? "—" : kmText(plan.km)}</dd></div>
-            <div><dt>全程</dt><dd>{plan.minutes === null ? "—" : minutesText(plan.minutes)}</dd></div>
-            <div><dt>补能</dt><dd>{plan.refills ? `${plan.refills} 次${plan.refillMinutes ? `，${minutesText(plan.refillMinutes)}` : ""}` : "不用"}</dd></div>
-            <div><dt>过路费</dt><dd>{plan.toll ?? "—"}</dd></div>
+            <div><dt>{t`里程`}</dt><dd>{plan.km === null ? "—" : kmText(plan.km)}</dd></div>
+            <div><dt>{t`全程`}</dt><dd>{plan.minutes === null ? "—" : minutesText(plan.minutes)}</dd></div>
+            <div><dt>{t`补能`}</dt><dd>{plan.refills ? t`${plan.refills} 次${plan.refillMinutes ? t`，${minutesText(plan.refillMinutes)}` : ""}` : t`不用`}</dd></div>
+            <div><dt>{t`过路费`}</dt><dd>{plan.toll ?? "—"}</dd></div>
           </dl>
-          {plan.risk && <p className="problem">蔚来提示这条路线有风险，电量可能不够。</p>}
+          {plan.risk && <p className="problem">{t`蔚来提示这条路线有风险，电量可能不够。`}</p>}
           <ol className="place-list">{plan.stops.map((item, i) => <li key={i} className={i === stop ? "picked" : undefined}>
-            <button type="button" aria-expanded={item.id ? i === stop : undefined} onClick={() => pickStop(i, true)}><span>{item.kind === "swap" ? "换电 · " : item.kind ? "充电 · " : ""}{item.name}</span>
-              <small>{[item.note, item.next && `之后${item.next}`].filter(Boolean).join(" · ")}</small></button>
+            <button type="button" aria-expanded={item.id ? i === stop : undefined} onClick={() => pickStop(i, true)}><span>{item.kind === "swap" ? t`换电 · ` : item.kind ? t`充电 · ` : ""}{item.name}</span>
+              <small>{[item.note, item.next && t`之后${item.next}`].filter(Boolean).join(" · ")}</small></button>
             {i === stop && item.id && <StationFacts id={item.id} swap={item.kind === "swap"} live={live} point={item} />}
           </li>)}</ol>
         </>}
       </div>}
     </div>
-    <p className="stat-note stations-source">{brand !== "nio" && `站点来自蔚来，不一定都适合这辆车，${live ? "点开换电站看有没有合适的电池，" : ""}以品牌 APP 为准。`}
-      数据来自蔚来充电地图，打开这一页、点查找或规划路线时才读。会发送地图中心的位置（精确到约 100 米）、输入的地名，以及路线的起点、终点、车型、电耗和电池度数，不带账号和车辆编号；看换电站现在的电池时才带登录。</p>
+    <p className="stat-note stations-source">{say`${brand !== "nio" && t`站点来自蔚来，不一定都适合这辆车，${live ? t`点开换电站看有没有合适的电池，` : ""}以品牌 APP 为准。`}数据来自蔚来充电地图，打开这一页、点查找或规划路线时才读。会发送地图中心的位置（精确到约 100 米）、输入的地名，以及路线的起点、终点、车型、电耗和电池度数，不带账号和车辆编号；看换电站现在的电池时才带登录。`}</p>
   </div>;
 }
 

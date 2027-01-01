@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { workspaceKey } from "../lib/local-api";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
@@ -201,9 +202,7 @@ function PathMapLeaflet({
                         weight: 2,
                       }}
                     >
-                      <Tooltip direction="top" offset={[0, -4]}>
-                        第 {trip.index} 段 · {isStart ? "起点" : isEnd ? "终点" : "途经"} · {fmtClock(p.ts)}
-                      </Tooltip>
+                      <Tooltip direction="top" offset={[0, -4]}>{t`第 ${trip.index} 段 · ${isStart ? t`起点` : isEnd ? t`终点` : t`途经`} · ${fmtClock(p.ts)}`}</Tooltip>
                     </CircleMarker>
                   );
                 })}
@@ -216,7 +215,7 @@ function PathMapLeaflet({
             radius={9}
             pathOptions={{ color: "#7c3aed", fillColor: "#7c3aed", fillOpacity: 0.35, weight: 3 }}
           >
-            <Tooltip direction="top">当前位置</Tooltip>
+            <Tooltip direction="top">{t`当前位置`}</Tooltip>
           </CircleMarker>
         )}
       </MapContainer>
@@ -242,11 +241,7 @@ function tripPositions(trip: DrivingTrip): [number, number][] {
 
 function TripSummary({ trip }: { trip: DrivingTrip }) {
   return (
-    <p className="path-trip-detail-inline muted">
-      第 {trip.index} 段 · {fmtClock(trip.startTime)} → {fmtClock(trip.endTime)} · {formatDistance(trip.distanceKm)}
-      {" · "}
-      {formatCoordLabel(trip.startLat, trip.startLng)} → {formatCoordLabel(trip.endLat, trip.endLng)}
-    </p>
+    <p className="path-trip-detail-inline muted">{t`第 ${trip.index} 段 · ${fmtClock(trip.startTime)} → ${fmtClock(trip.endTime)} · ${formatDistance(trip.distanceKm)}${" · "}${formatCoordLabel(trip.startLat, trip.startLng)} → ${formatCoordLabel(trip.endLat, trip.endLng)}`}</p>
   );
 }
 
@@ -308,10 +303,10 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
 
   const summaryMeta =
     dailyPaths.length === 0
-      ? "最近没有行驶"
+      ? t`最近没有行驶`
       : activePath
-        ? `${dailyPaths.length} 天 · ${activePath.label} · ${activePath.trips.length} 段 · ${formatDistance(activePath.distanceKm)}`
-        : `${dailyPaths.length} 天记录`;
+        ? t`${dailyPaths.length} 天 · ${activePath.label} · ${activePath.trips.length} 段 · ${formatDistance(activePath.distanceKm)}`
+        : t`${dailyPaths.length} 天记录`;
 
   const mapCenter =
     mapPositions[0] ??
@@ -337,19 +332,17 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
       }}
     >
       <summary>
-        <span>每日行驶路径</span>
+        <span>{t`每日行驶路径`}</span>
         <span className="drawer-summary-meta">{summaryMeta}</span>
       </summary>
 
       {open && dailyPaths.length === 0 && (
-        <p className="muted path-empty">
-          最近几天没有记录到行驶。开车后，当天的路径会画在这里；更早的路线在「行程记录」里看。
-        </p>
+        <p className="muted path-empty">{t`最近几天没有记录到行驶。开车后，当天的路径会画在这里；更早的路线在「行程记录」里看。`}</p>
       )}
 
       {open && dailyPaths.length > 0 && (
         <>
-          <div className="path-day-tabs" role="tablist" aria-label="选择日期">
+          <div className="path-day-tabs" role="tablist" aria-label={t`选择日期`}>
             {dailyPaths.map((path) => (
               <button
                 key={path.day}
@@ -360,16 +353,14 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
                 onClick={() => setSelectedDay(path.day)}
               >
                 <span className="path-day-tab-label">{path.label}</span>
-                <span className="path-day-tab-meta">
-                  {path.trips.length} 段 · {formatDistance(path.distanceKm)}
-                </span>
+                <span className="path-day-tab-meta">{t`${path.trips.length} 段 · ${formatDistance(path.distanceKm)}`}</span>
               </button>
             ))}
           </div>
 
           {activePath && (
             <>
-              <div className="path-trip-tabs" role="tablist" aria-label="选择行程段">
+              <div className="path-trip-tabs" role="tablist" aria-label={t`选择行程段`}>
                 {activePath.trips.map((trip, i) => {
                   const color = TRIP_COLORS[i % TRIP_COLORS.length];
                   const selected = trip.index === selectedTripIndex;
@@ -387,7 +378,7 @@ export function DailyPathMap({ history, journeys, current }: DailyPathMapProps) 
                       onMouseLeave={() => setHoverTripIndex(null)}
                     >
                       <span className="path-trip-tab-dot" aria-hidden="true" />
-                      <span className="path-trip-tab-title">第{trip.index}段</span>
+                      <span className="path-trip-tab-title">{t`第${trip.index}段`}</span>
                       <span className="path-trip-tab-meta">{formatDistance(trip.distanceKm)}</span>
                     </button>
                   );

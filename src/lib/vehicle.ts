@@ -1,3 +1,4 @@
+import { locale, t } from "../../apps/web/i18n.js";
 import type { Brand } from "../../apps/web/nav.js";
 import { mapCoordsFromGcj02 } from "./gcj02";
 import { normalizeRvsVehiclePayload } from "./rvs-normalize";
@@ -359,7 +360,7 @@ export function isValidGps(lat: number, lng: number): boolean {
 export function snapshotFromResponse(data: VehicleResponse): VehicleSnapshot {
   const s = extractVehicleStatus(data);
   if (!s) {
-    throw new Error("车辆数据缺少 soc_status，无法显示电量");
+    throw new Error(t`车辆数据缺少 soc_status，无法显示电量`);
   }
   const lat = s.position_status.latitude;
   const lng = s.position_status.longitude;
@@ -390,7 +391,7 @@ export function formatVehicleId(id: string | undefined): string {
 
 export function fmtTime(ms: number): string {
   if (!ms) return "—";
-  return new Date(ms < 1e11 ? ms * 1000 : ms).toLocaleString("zh-CN", {
+  return new Date(ms < 1e11 ? ms * 1000 : ms).toLocaleString(locale, {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -400,7 +401,7 @@ export function fmtTime(ms: number): string {
 }
 
 export function fmtLogTime(ms: number): string {
-  return new Date(ms).toLocaleString("zh-CN", {
+  return new Date(ms).toLocaleString(locale, {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -411,7 +412,7 @@ export function fmtLogTime(ms: number): string {
 }
 
 export function fmtDay(ms: number): string {
-  return new Date(ms).toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" });
+  return new Date(ms).toLocaleDateString(locale, { month: "2-digit", day: "2-digit" });
 }
 
 /** 满电续航（km）= 标准续航 / 电量百分比 × 100 */
@@ -425,33 +426,33 @@ export function batteryPackLabel(fullRangeKm: number, brand: Brand = "nio", mode
     // ONVO packs are 60 kWh (standard range) and 85 kWh (long range).
     // L60: about 525–555 km vs 700–730 km; L90 is 85 kWh only, about 605 km.
     const code = (model ?? "").toUpperCase();
-    if (code === "L90") return "（85 度电池）";
-    if (fullRangeKm < 620) return "（60 度电池）";
-    return "（85 度电池）";
+    if (code === "L90") return t`（85 度电池）`;
+    if (fullRangeKm < 620) return t`（60 度电池）`;
+    return t`（85 度电池）`;
   }
   if (brand === "firefly") {
     // Firefly packs are 42.1 kWh (420 km CLTC) and 60 kWh (560 km CLTC); split halfway.
-    return fullRangeKm < 490 ? "（42.1 度电池）" : "（60 度电池）";
+    return fullRangeKm < 490 ? t`（42.1 度电池）` : t`（60 度电池）`;
   }
-  if (fullRangeKm < 549) return "（75 度电池）";
-  if (fullRangeKm > 550) return "（100 度电池）";
+  if (fullRangeKm < 549) return t`（75 度电池）`;
+  if (fullRangeKm > 550) return t`（100 度电池）`;
   return "";
 }
 
 export function chargeStateLabel(state: number): string {
-  return ({ 0: "未充电", 1: "充电中", 2: "充电完成", 3: "充电故障" })[state] ?? `状态 ${state}`;
+  return ({ 0: t`未充电`, 1: t`充电中`, 2: t`充电完成`, 3: t`充电故障` })[state] ?? t`状态 ${state}`;
 }
 
 /** 停车后蔚来有时一直返回 3，没有在充电时按已驻车显示 */
 /** 换电和安装新软件时蔚来都返回 4；`fota` 为 3（准备安装）或 4（正在安装）时是升级 */
 export function vehicleStateLabel(state: number, charge?: number | null, fota?: number | null): string {
-  if (state === 4 && (fota === 3 || fota === 4)) return "升级中";
-  if (state === 3 && charge != null && charge !== 1) return "已驻车";
-  return ({ 0: "未知", 1: "行驶中", 2: "已驻车", 3: "充电中", 4: "换电中" })[state] ?? `状态 ${state}`;
+  if (state === 4 && (fota === 3 || fota === 4)) return t`升级中`;
+  if (state === 3 && charge != null && charge !== 1) return t`已驻车`;
+  return ({ 0: t`未知`, 1: t`行驶中`, 2: t`已驻车`, 3: t`充电中`, 4: t`换电中` })[state] ?? t`状态 ${state}`;
 }
 
 export function doorLabel(closed: number): string {
-  return closed === 1 ? "关闭" : "开启";
+  return closed === 1 ? t`关闭‖门` : t`开启‖门`;
 }
 
 export function modeActive(value: number, activeValue = 1): boolean {
@@ -459,10 +460,10 @@ export function modeActive(value: number, activeValue = 1): boolean {
 }
 
 export function heatLevelLabel(sts: number): string {
-  if (sts <= 0) return "关闭";
-  if (sts === 1) return "低";
-  if (sts === 2) return "中";
-  return "高";
+  if (sts <= 0) return t`关闭‖开关`;
+  if (sts === 1) return t`低`;
+  if (sts === 2) return t`中`;
+  return t`高`;
 }
 
 /** lat/lng 为蔚来 API 原始 GCJ-02 坐标 */

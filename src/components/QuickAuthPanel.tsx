@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { localFetch, workspaceKey } from "../lib/local-api";
 import { useEffect, useRef, useState } from "react";
 import { AUTH_SLOTS } from "../lib/auth-slots";
@@ -28,7 +29,7 @@ interface Props {
   onDone?: () => void | Promise<void>;
 }
 
-const RUN_LABELS: Record<string, string> = { vehicle: "车况", change: "换电订单" };
+const RUN_LABELS: Record<string, string> = { vehicle: t`车况`, change: t`换电订单` };
 
 const EMPTY_SLOTS: AuthSlotView[] = AUTH_SLOTS.map((slot) => ({
   ...slot,
@@ -38,9 +39,9 @@ const EMPTY_SLOTS: AuthSlotView[] = AUTH_SLOTS.map((slot) => ({
 
 function failureLabel(slot: AuthSlotView): string | null {
   if (slot.ok !== false) return null;
-  if (slot.kind === "sign") return "签名失效";
-  if (slot.kind === "auth") return "登录失效";
-  return "拉取失败";
+  if (slot.kind === "sign") return t`签名失效`;
+  if (slot.kind === "auth") return t`登录失效`;
+  return t`拉取失败`;
 }
 
 function pickSlot(slots: AuthSlotView[]): string {
@@ -69,7 +70,7 @@ export function QuickAuthPanel({ onDone }: Props) {
   };
 
   useEffect(() => {
-    void loadSlots().catch(() => setError("读不到接口状态"));
+    void loadSlots().catch(() => setError(t`读不到接口状态`));
   }, []);
 
   const selected = slots.find((slot) => slot.id === selectedId) ?? slots[0];
@@ -88,15 +89,15 @@ export function QuickAuthPanel({ onDone }: Props) {
       });
       const body = (await res.json()) as QuickAuthResponse;
       if (!res.ok || !body.ok || !body.result) {
-        setError(body.error ?? `更新失败 (${res.status})`);
+        setError(body.error ?? t`更新失败 (${res.status})`);
         return;
       }
       const r = body.result;
       const next: string[] = [];
-      next.push(r.tokenUpdated ? "Token 已写入车况、换电和补充接口" : "Token 未变");
-      if (r.updated.length > 0) next.push(`地址已更新：${r.updated.join("、")}`);
+      next.push(r.tokenUpdated ? t`Token 已写入车况、换电和补充接口` : t`Token 未变`);
+      if (r.updated.length > 0) next.push(t`地址已更新：${r.updated.join(t`、`)}`);
       for (const [name, status] of Object.entries(body.runs ?? {})) {
-        next.push(`${RUN_LABELS[name] ?? name}：${status === "ok" ? "已刷新" : `刷新失败 · ${status}`}`);
+        next.push(t`${RUN_LABELS[name] ?? name}：${status === "ok" ? t`已刷新` : t`刷新失败 · ${status}`}`);
       }
       next.push(...r.warnings);
       setLines(next);
@@ -105,7 +106,7 @@ export function QuickAuthPanel({ onDone }: Props) {
       await onDone?.();
       await loadSlots();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "无法连接本地服务");
+      setError(err instanceof Error ? err.message : t`无法连接本地服务`);
     } finally {
       setBusy(false);
     }
@@ -123,14 +124,14 @@ export function QuickAuthPanel({ onDone }: Props) {
       });
       const body = (await res.json()) as QuickAuthResponse;
       if (!res.ok || !body.ok || !body.result) {
-        setError(body.error ?? `更新失败 (${res.status})`);
+        setError(body.error ?? t`更新失败 (${res.status})`);
         return;
       }
       const r = body.result;
       const next = [
-        r.tokenUpdated ? "Token 已写入车况、换电和补充接口" : "Token 未变",
-        r.updated.length > 0 ? `地址已更新：${r.updated.join("、")}` : "",
-        r.power ? `加电：${r.power}` : "",
+        r.tokenUpdated ? t`Token 已写入车况、换电和补充接口` : t`Token 未变`,
+        r.updated.length > 0 ? t`地址已更新：${r.updated.join(t`、`)}` : "",
+        r.power ? t`加电：${r.power}` : "",
         ...r.warnings,
       ].filter(Boolean);
       setLines(next);
@@ -138,7 +139,7 @@ export function QuickAuthPanel({ onDone }: Props) {
       await onDone?.();
       await loadSlots();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "无法连接本地服务");
+      setError(err instanceof Error ? err.message : t`无法连接本地服务`);
     } finally {
       setBusy(false);
     }
@@ -146,8 +147,8 @@ export function QuickAuthPanel({ onDone }: Props) {
 
   return (
     <div className="sync-hub-panel-body quick-auth-panel">
-      <p className="muted">{workspaceKey ? "使用已登录的蔚来账号。可补充行程接口地址，或从 HAR 导入家充记录。" : "选择需要更新的接口，填写地址和授权信息。"}</p>
-      <div className="auth-slot-list" role="tablist" aria-label="要更新的接口">
+      <p className="muted">{workspaceKey ? t`使用已登录的蔚来账号。可补充行程接口地址，或从 HAR 导入家充记录。` : t`选择需要更新的接口，填写地址和授权信息。`}</p>
+      <div className="auth-slot-list" role="tablist" aria-label={t`要更新的接口`}>
         {slots.map((slot) => {
           const mark = failureLabel(slot);
           const active = slot.id === selected?.id;
@@ -188,15 +189,15 @@ export function QuickAuthPanel({ onDone }: Props) {
             <code>{selected.address}</code>
           </p>
           <label className="auth-slot-field">
-            <span>完整地址</span>
+            <span>{t`完整地址`}</span>
             <textarea
               rows={3}
               value={url}
               disabled={busy}
               placeholder={
                 selected.needsUrl
-                  ? "把抓到的这一条完整 URL 贴在这里"
-                  : "这条不用换地址。只有抓包里顺手复制到了，才贴在这里"
+                  ? t`把抓到的这一条完整 URL 贴在这里`
+                  : t`这条不用换地址。只有抓包里顺手复制到了，才贴在这里`
               }
               onChange={(event) => setUrl(event.target.value)}
             />
@@ -209,23 +210,21 @@ export function QuickAuthPanel({ onDone }: Props) {
                 autoComplete="off"
                 value={token}
                 disabled={busy}
-                placeholder="贴 Authorization 里 Bearer 后面的内容"
+                placeholder={t`贴 Authorization 里 Bearer 后面的内容`}
                 onChange={(event) => setToken(event.target.value)}
               />
             </label>
             <p className="muted api-hint">
               {selected.needsUrl
-                ? "签名只属于这一条。Token 六个接口共用，填一次就会一起换。"
-                : "这条只认 Token。六个接口共用同一个 Bearer。"}
+                ? t`签名只属于这一条。Token 六个接口共用，填一次就会一起换。`
+                : t`这条只认 Token。六个接口共用同一个 Bearer。`}
             </p>
           </>}
           <div className="row quick-auth-actions">
             <button type="submit" className="btn primary" disabled={busy || (!url.trim() && !token.trim())}>
-              {busy ? "更新中…" : "更新并刷新"}
+              {busy ? t`更新中…` : t`更新并刷新`}
             </button>
-            <button type="button" className="btn ghost" disabled={busy} onClick={() => fileRef.current?.click()}>
-              选择 HAR 文件
-            </button>
+            <button type="button" className="btn ghost" disabled={busy} onClick={() => fileRef.current?.click()}>{t`选择 HAR 文件`}</button>
             {fileName && <span className="muted">{fileName}</span>}
           </div>
         </form>

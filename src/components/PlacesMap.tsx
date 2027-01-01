@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { useEffect, useMemo } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -47,7 +48,7 @@ export function PlacesMap({ places, routes, ways, drawn, names, start, aim, lit,
   const alone = lit?.routes.size === 1 ? lines.get(drawn[0]) : undefined;
   return <MapContainer bounds={L.latLngBounds(start.map(pointOf)).pad(0.15)} boundsOptions={{ maxZoom: 15 }} className="map places-map" scrollWheelZoom maxZoom={17} zoomControl={false}>
     <TileLayer {...MAP_TILES} />
-    <ZoomControl position="bottomleft" zoomInTitle="放大" zoomOutTitle="缩小" />
+    <ZoomControl position="bottomleft" zoomInTitle={t`放大`} zoomOutTitle={t`缩小`} />
     <Move aim={aim} onDrag={onDrag} onEmpty={onEmpty} />
     {/* 底图上的地铁线也是彩色的，单独看一条路线时描一道白边 */}
     {alone && <Polyline key={`edge-${drawn[0]}`} positions={alone} pathOptions={{ color: "#fff", weight: 10, opacity: 0.9 }} interactive={false} />}
@@ -55,7 +56,7 @@ export function PlacesMap({ places, routes, ways, drawn, names, start, aim, lit,
       const route = routes[i], line = lines.get(i);
       return <Polyline key={`${route.from}-${route.to}-${!line}`} positions={line ?? [pointOf(places[route.from]), pointOf(places[route.to])]} bubblingMouseEvents={false}
         pathOptions={{ color: ROUTE, weight: alone ? 5 : Math.min(5, 2 + route.count / 8), opacity: lit ? 0.75 : 0.4, dashArray: line ? undefined : "3 9" }} eventHandlers={{ click: () => onRoute(i) }}>
-        <Tooltip sticky>{names[route.from]} → {names[route.to]} · {route.count} 次</Tooltip></Polyline>;
+        <Tooltip sticky>{t`${names[route.from]} → ${names[route.to]} · ${route.count} 次`}</Tooltip></Polyline>;
     })}
     {/* 地点单独一层，始终在路线上面；名称不放进这一层，否则会被圆点盖住 */}
     <Pane name="places" style={{ zIndex: 450 }}>
@@ -66,7 +67,7 @@ export function PlacesMap({ places, routes, ways, drawn, names, start, aim, lit,
         const faded = lit !== null && !lit.places.has(i);
         return <CircleMarker key={i} center={pointOf(place)} radius={radius} bubblingMouseEvents={false} eventHandlers={{ click: () => onPlace(i) }}
           pathOptions={{ color: "#fff", weight: chosen ? 3 : 1.5, opacity: faded ? 0.4 : 1, fillColor: chosen ? PICKED : PLACE, fillOpacity: faded ? 0.25 : chosen ? 1 : 0.85 }}>
-          <Tooltip key={String(chosen)} pane="tooltipPane" permanent={chosen} direction="top" offset={[0, -radius]}>{names[i]}{chosen ? "" : ` · ${place.visits} 次`}</Tooltip></CircleMarker>;
+          <Tooltip key={String(chosen)} pane="tooltipPane" permanent={chosen} direction="top" offset={[0, -radius]}>{names[i]}{chosen ? "" : t` · ${place.visits} 次`}</Tooltip></CircleMarker>;
       })}
     </Pane>
   </MapContainer>;

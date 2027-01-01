@@ -1,10 +1,11 @@
 /* 网页、Mac 窗口、菜单栏面板和小组件共用的皮肤，颜色和造型在 skins.css。选择存在这台设备上，
    同一网站的其他页面（外壳、内嵌页面、别的窗口）收到 storage 事件后一起换。 */
+import { t } from './i18n.js';
 export const skins = [
-  { id: 'auto', label: '跟随车辆' },
-  { id: 'nio', label: '蔚来', bar: '#ffffff', scene: '#14213d' },
-  { id: 'onvo', label: '乐道', bar: '#ffffff', scene: '#a01c08' },
-  { id: 'firefly', label: '萤火虫', bar: '#2d3f81', scene: '#16224a' },
+  { id: 'auto', label: t`跟随车辆` },
+  { id: 'nio', label: t`蔚来`, bar: '#ffffff', scene: '#14213d' },
+  { id: 'onvo', label: t`乐道`, bar: '#ffffff', scene: '#a01c08' },
+  { id: 'firefly', label: t`萤火虫`, bar: '#2d3f81', scene: '#16224a' },
 ];
 const CHOICE = 'nio-skin';
 /* 上次看的车的品牌，打开页面时不用等账号读完再换 */

@@ -1,3 +1,4 @@
+import { fromServer, t } from "../../apps/web/i18n.js";
 import { workspaceKey } from "../lib/local-api";
 import { Fragment, useMemo, useState } from "react";
 import { DashCard, RowItem, StatusPill } from "./ui";
@@ -43,9 +44,7 @@ function OrderTableSection({
           type="button"
           className={`order-type-chip ${typeFilter === "all" ? "order-type-chip-active" : ""}`}
           onClick={() => setTypeFilter("all")}
-        >
-          全部 {summary.total}
-        </button>
+        >{t`全部 ${summary.total}`}</button>
         {summary.byType.map((t) => (
           <button
             key={t.type}
@@ -61,11 +60,11 @@ function OrderTableSection({
         <table className="swap-table">
           <thead>
             <tr>
-              <th>时间</th>
-              <th>类型</th>
-              <th>地点 / 详情</th>
-              <th>状态</th>
-              <th>金额</th>
+              <th>{t`时间`}</th>
+              <th>{t`类型`}</th>
+              <th>{t`地点 / 详情`}</th>
+              <th>{t`状态`}</th>
+              <th>{t`金额`}</th>
             </tr>
           </thead>
           <tbody>
@@ -89,7 +88,7 @@ function OrderTableSection({
                         : orderLocation(order)}
                     </td>
                     <td className="swap-table-status">
-                      <StatusPill tone={orderStatusTone(order)}>{order.orderStatusName}</StatusPill>
+                      <StatusPill tone={orderStatusTone(order)}>{fromServer(order.orderStatusName)}</StatusPill>
                     </td>
                     <td className="swap-table-price">{orderAmount(order)}</td>
                   </tr>
@@ -113,7 +112,7 @@ function OrderTableSection({
           </tbody>
         </table>
       </div>
-      <p className="muted swap-table-hint">点一笔订单，可以看订单号、费用明细等详情</p>
+      <p className="muted swap-table-hint">{t`点一笔订单，可以看订单号、费用明细等详情`}</p>
     </div>
   );
 }
@@ -162,13 +161,13 @@ export function SwapHistory({ data }: Props) {
         return (
           <DashCard
             icon={<IconSwap />}
-            title="订单概览"
-            badge={<StatusPill tone="neutral">{summary.total} 笔</StatusPill>}
+            title={t`订单概览`}
+            badge={<StatusPill tone="neutral">{t`${summary.total} 笔`}</StatusPill>}
             {...chrome}
           >
-            <RowItem label="最近订单" value={summary.lastOrderTime ? fmtSwapDate(summary.lastOrderTime) : "—"} />
-            {summary.byType.slice(0, 4).map((t) => (
-              <RowItem key={t.type} label={t.label} value={`${t.count} 笔`} />
+            <RowItem label={t`最近订单`} value={summary.lastOrderTime ? fmtSwapDate(summary.lastOrderTime) : "—"} />
+            {summary.byType.slice(0, 4).map((type) => (
+              <RowItem key={type.type} label={type.label} value={t`${type.count} 笔`} />
             ))}
           </DashCard>
         );
@@ -177,22 +176,20 @@ export function SwapHistory({ data }: Props) {
         return (
           <DashCard
             icon={<IconSwap />}
-            title="换电统计"
-            badge={<StatusPill tone="success">{summary.swapCompleted} 次完成</StatusPill>}
+            title={t`换电统计`}
+            badge={<StatusPill tone="success">{t`${summary.swapCompleted} 次完成`}</StatusPill>}
             {...chrome}
           >
-            <RowItem label="换电花费" value={fmtMoney(summary.swapSpent)} />
-            <RowItem label="换电均价" value={fmtMoney(summary.swapAvgSpent)} />
-            <RowItem label="换电取消" value={`${summary.swapCancelled} 笔`} />
+            <RowItem label={t`换电花费`} value={fmtMoney(summary.swapSpent)} />
+            <RowItem label={t`换电均价`} value={fmtMoney(summary.swapAvgSpent)} />
+            <RowItem label={t`换电取消`} value={t`${summary.swapCancelled} 笔`} />
             {summary.upgradeCount > 0 && (
               <>
                 <div className="card-section-divider swap-card-divider">
-                  <span>
-                    灵活升级（日租 {summary.upgradeDayCount} 天 · 月租 {summary.upgradeMonthCount} 天）
-                  </span>
+                  <span>{t`灵活升级（日租 ${summary.upgradeDayCount} 天 · 月租 ${summary.upgradeMonthCount} 天）`}</span>
                 </div>
-                <RowItem label="完成" value={`${summary.upgradeCompleted} 笔`} />
-                <RowItem label="花费" value={fmtMoney(summary.upgradeSpent)} />
+                <RowItem label={t`完成‖订单`} value={t`${summary.upgradeCompleted} 笔`} />
+                <RowItem label={t`花费`} value={fmtMoney(summary.upgradeSpent)} />
               </>
             )}
           </DashCard>
@@ -203,7 +200,7 @@ export function SwapHistory({ data }: Props) {
         return (
           <DashCard
             icon={<IconSwap />}
-            title="常用换电站"
+            title={t`常用换电站`}
             headerExtra={<span className="door-summary">Top {summary.topSwapStations.length}</span>}
             {...chrome}
           >
@@ -212,9 +209,7 @@ export function SwapHistory({ data }: Props) {
                 <div key={station.name} className="swap-station-row">
                   <div className="swap-station-meta">
                     <span className="swap-station-name">{station.name}</span>
-                    <span className="swap-station-sub">
-                      {station.count} 次 · {fmtMoney(station.spent)}
-                    </span>
+                    <span className="swap-station-sub">{t`${station.count} 次 · ${fmtMoney(station.spent)}`}</span>
                   </div>
                   <div className="swap-station-bar">
                     <div
@@ -247,18 +242,15 @@ export function SwapHistory({ data }: Props) {
         onClick={() => setOrdersOpen((v) => !v)}
       >
         <span className="swap-section-toggle-main">
-          <h2>服务订单</h2>
-          <span className="muted">
-            共 {summary.total} 笔
-            {typeSummary ? ` · ${typeSummary}` : ""}
-          </span>
+          <h2>{t`服务订单`}</h2>
+          <span className="muted">{t`共 ${summary.total} 笔${typeSummary ? ` · ${typeSummary}` : ""}`}</span>
         </span>
-        <span className="drawer-summary-meta">{ordersOpen ? "收起" : "全部订单"}</span>
+        <span className="drawer-summary-meta">{ordersOpen ? t`收起` : t`全部订单`}</span>
       </button>}
 
       {ordersOpen && (
         <div className="swap-section-body">
-          <p className="muted swap-section-source">{page ? `当前账号共 ${summary.total} 笔订单` : "当前账号的订单记录"}</p>
+          <p className="muted swap-section-source">{page ? t`当前账号共 ${summary.total} 笔订单` : t`当前账号的订单记录`}</p>
 
           <SortableCardGrid
             layout={effectiveLayout}

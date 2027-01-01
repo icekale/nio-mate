@@ -1,3 +1,4 @@
+import { chooseLanguage, languages, readLanguage, t, type LanguageChoice } from "../../apps/web/i18n.js";
 import { may } from "../../apps/web/access.js";
 import type { Brand } from "../../apps/web/nav.js";
 import { chooseSkin, readChoice, skins } from "../../apps/web/skin.js";
@@ -101,32 +102,28 @@ export function SyncControlBar({
   const toggle = (id: SyncPanelId) => onPanelChange(activePanel === id && !window.nioAccount && !workspaceKey ? null : id);
 
   const filesMeta = files.loading
-    ? "读取中…"
+    ? t`读取中…`
     : files.snapshot
-      ? `${files.existsCount}/${files.totalCount} 个文件`
-      : "本地配置与数据";
+      ? t`${files.existsCount}/${files.totalCount} 个文件`
+      : t`本地配置与数据`;
 
   return (
     <div className={`sync-hub${activePanel ? " sync-hub-open" : ""}`}>
       {!standalone && may("admin") && <div ref={bar} className="sync-hub-bar">
-        <h2 className="sync-hub-title">数据同步</h2>
+        <h2 className="sync-hub-title">{t`数据同步`}</h2>
         <span className="sync-hub-divider" aria-hidden="true" />
 
-        <div className="sync-hub-group" aria-label="工具">
+        <div className="sync-hub-group" aria-label={t`工具`}>
           <button
             type="button"
             className={`sync-hub-chip sync-hub-action${activePanel === "log" ? " active" : ""}`}
             onClick={() => toggle("log")}
-          >
-            运行日志
-          </button>
+          >{t`运行日志`}</button>
           <button
             type="button"
             className={`sync-hub-chip sync-hub-action${activePanel === "map" ? " active" : ""}`}
             onClick={() => toggle("map")}
-          >
-            地图 API
-          </button>
+          >{t`地图 API`}</button>
           <button
             type="button"
             className={`sync-hub-chip sync-hub-action${activePanel === "mqtt" ? " active" : ""}`}
@@ -138,16 +135,14 @@ export function SyncControlBar({
 
         <span className="sync-hub-divider" aria-hidden="true" />
 
-        <div className="sync-hub-group" role="tablist" aria-label="本地设置">
+        <div className="sync-hub-group" role="tablist" aria-label={t`本地设置`}>
           <button
             type="button"
             role="tab"
             aria-selected={activePanel === "alerts"}
             className={`sync-hub-chip${activePanel === "alerts" ? " active" : ""}`}
             onClick={() => toggle("alerts")}
-          >
-            提醒
-          </button>
+          >{t`提醒`}</button>
           <button
             type="button"
             role="tab"
@@ -155,18 +150,14 @@ export function SyncControlBar({
             title={filesMeta}
             className={`sync-hub-chip${activePanel === "files" ? " active" : ""}`}
             onClick={() => toggle("files")}
-          >
-            本地文件
-          </button>
+          >{t`本地文件`}</button>
           {!family && <button
             type="button"
             role="tab"
             aria-selected={activePanel === "backup"}
             className={`sync-hub-chip${activePanel === "backup" ? " active" : ""}`}
             onClick={() => toggle("backup")}
-          >
-            自动备份
-          </button>}
+          >{t`自动备份`}</button>}
           {window.nioAccount && (
             <button
               type="button"
@@ -175,9 +166,7 @@ export function SyncControlBar({
               title={trayDisplayMeta(trayInitialDisplay)}
               className={`sync-hub-chip${activePanel === "tray" ? " active" : ""}`}
               onClick={() => toggle("tray")}
-            >
-              菜单栏显示
-            </button>
+            >{t`菜单栏显示`}</button>
           )}
           <button
             type="button"
@@ -185,32 +174,26 @@ export function SyncControlBar({
             aria-selected={activePanel === "cards"}
             className={`sync-hub-chip${activePanel === "cards" ? " active" : ""}`}
             onClick={() => toggle("cards")}
-          >
-            卡片管理
-          </button>
+          >{t`卡片管理`}</button>
           <button
             type="button"
             role="tab"
             aria-selected={activePanel === "look"}
             className={`sync-hub-chip${activePanel === "look" ? " active" : ""}`}
             onClick={() => toggle("look")}
-          >
-            外观与照片
-          </button>
+          >{t`外观与照片`}</button>
         </div>
 
         <span className="sync-hub-divider" aria-hidden="true" />
 
-        <div className="sync-hub-group" role="tablist" aria-label="API 配置">
+        <div className="sync-hub-group" role="tablist" aria-label={t`API 配置`}>
           <button
             type="button"
             role="tab"
             aria-selected={activePanel === "quick"}
             className={`sync-hub-chip sync-hub-action${activePanel === "quick" ? " active" : ""}`}
             onClick={() => toggle("quick")}
-          >
-            导入与授权
-          </button>
+          >{t`导入与授权`}</button>
           <button
             type="button"
             role="tab"
@@ -218,7 +201,7 @@ export function SyncControlBar({
             className={`sync-hub-chip sync-hub-chip-status${activePanel === "vehicle" ? " active" : ""}`}
             onClick={() => toggle("vehicle")}
           >
-            <span>车辆 API</span>
+            <span>{t`车辆 API`}</span>
             <ApiStatusBadge status={vehicleStatus} meta={vehicleMeta} />
           </button>
           <button
@@ -228,7 +211,7 @@ export function SyncControlBar({
             className={`sync-hub-chip sync-hub-chip-status${activePanel === "change" ? " active" : ""}`}
             onClick={() => toggle("change")}
           >
-            <span>换电 API</span>
+            <span>{t`换电 API`}</span>
             <ApiStatusBadge status={changeStatus} meta={changeMeta} />
           </button>
           {/* 登录后的签到和库存提醒在「福利」里 */}
@@ -239,7 +222,7 @@ export function SyncControlBar({
             className={`sync-hub-chip sync-hub-chip-status${activePanel === "checkin" ? " active" : ""}`}
             onClick={() => toggle("checkin")}
           >
-            <span>积分签到</span>
+            <span>{t`积分签到`}</span>
             <ApiStatusBadge status={checkinStatus} meta={checkinMeta} />
           </button>
           <button
@@ -248,9 +231,7 @@ export function SyncControlBar({
             aria-selected={activePanel === "stock"}
             className={`sync-hub-chip${activePanel === "stock" ? " active" : ""}`}
             onClick={() => toggle("stock")}
-          >
-            库存提醒
-          </button></>}
+          >{t`库存提醒`}</button></>}
         </div>
       </div>}
 
@@ -300,8 +281,14 @@ function LookSettings() {
   const [skin, setSkin] = useState(readChoice);
   return (
     <div className="sync-hub-panel-body">
+      <label className="language-choice">{t`语言`}
+        <select value={readLanguage()} onChange={event => chooseLanguage(event.target.value as LanguageChoice)}>
+          {languages.map(({ id, label }) => <option key={id} value={id}>{id === "auto" ? t`跟随系统` : label}</option>)}
+        </select>
+      </label>
+      <p className="muted">{t`只改这台设备上的界面。提醒和推送用什么语言，在「提醒」里选。`}</p>
       <fieldset className="skin-options">
-        <legend>皮肤</legend>
+        <legend>{t`皮肤`}</legend>
         {skins.map(({ id, label }) => (
           <label key={id}>
             <input type="radio" name="skin" checked={skin === id} onChange={() => { setSkin(id); chooseSkin(id); }} />
@@ -310,15 +297,13 @@ function LookSettings() {
           </label>
         ))}
       </fieldset>
-      <p className="muted">
-        选择车辆详情的显示方式。经典列表直接列出全部卡片；紧凑视图支持分类筛选，点按卡片可展开。
-      </p>
-      <div className="look-options" role="radiogroup" aria-label="界面">
+      <p className="muted">{t`选择车辆详情的显示方式。经典列表直接列出全部卡片；紧凑视图支持分类筛选，点按卡片可展开。`}</p>
+      <div className="look-options" role="radiogroup" aria-label={t`界面`}>
         {(
           [
-            ["classic", "经典列表"],
-            ["new", "实车图与概要"],
-            ["adjust", "紧凑视图"],
+            ["classic", t`经典列表`],
+            ["new", t`实车图与概要`],
+            ["adjust", t`紧凑视图`],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -349,7 +334,7 @@ function VehiclePhotoSettings() {
     try {
       await job();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "保存失败");
+      setError(err instanceof Error ? err.message : t`保存失败`);
     } finally {
       setBusy(null);
     }
@@ -357,22 +342,20 @@ function VehiclePhotoSettings() {
 
   return (
     <div className="photo-settings needs-operate">
-      <p className="photo-settings-title">车辆照片</p>
-      <p className="muted">
-        照片保存在当前车辆的数据目录，在车辆详情顶部代替蔚来的图片；有几个角度时可以左右拖动切换。
-      </p>
+      <p className="photo-settings-title">{t`车辆照片`}</p>
+      <p className="muted">{t`照片保存在当前车辆的数据目录，在车辆详情顶部代替蔚来的图片；有几个角度时可以左右拖动切换。`}</p>
       <div className="photo-slots">
         {PHOTO_ANGLES.map((angle) => {
           const version = photos?.[angle.id] ?? null;
           return (
             <div key={angle.id} className={`photo-slot${version ? " has" : ""}`}>
               <div className="photo-slot-thumb">
-                {version ? <img src={photoUrl(angle.id, version)} alt={angle.label} /> : <span>未选择</span>}
+                {version ? <img src={photoUrl(angle.id, version)} alt={angle.label} /> : <span>{t`未选择`}</span>}
               </div>
               <span className="photo-slot-label">{angle.label}</span>
               <div className="photo-slot-actions">
                 <label className="btn ghost">
-                  {busy === angle.id ? "…" : version ? "更换" : "选择"}
+                  {busy === angle.id ? "…" : version ? t`更换` : t`选择`}
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
@@ -391,9 +374,7 @@ function VehiclePhotoSettings() {
                     className="btn ghost"
                     disabled={busy !== null}
                     onClick={() => void run(angle.id, () => deleteVehiclePhoto(angle.id))}
-                  >
-                    移除
-                  </button>
+                  >{t`移除`}</button>
                 )}
               </div>
             </div>

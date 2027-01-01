@@ -119,7 +119,7 @@ impl WidgetController {
 }
 
 pub fn menu_item(app: &AppHandle, kind: Kind) -> tauri::Result<CheckMenuItem<tauri::Wry>> {
-    CheckMenuItemBuilder::with_id(kind.toggle_id(), kind.name()).build(app)
+    CheckMenuItemBuilder::with_id(kind.toggle_id(), crate::words::say(kind.name())).build(app)
 }
 
 fn file(state: &AppState, kind: Kind) -> PathBuf {
@@ -419,7 +419,9 @@ fn popup(
 ) -> tauri::Result<()> {
     let mut menu = MenuBuilder::new(app);
     if kind == Kind::Radio {
-        menu = menu.text("radio-widget:open", "打开完整版").separator();
+        menu = menu
+            .text("radio-widget:open", crate::words::say("打开完整版‖播放器"))
+            .separator();
     }
     for choice in &choices {
         let item = CheckMenuItemBuilder::with_id(
@@ -433,9 +435,12 @@ fn popup(
     if !choices.is_empty() {
         menu = menu.separator();
     }
-    menu.text(format!("{}:off", kind.label()), "移除小组件")
-        .build()?
-        .popup(window.as_ref().window())
+    menu.text(
+        format!("{}:off", kind.label()),
+        crate::words::say("移除小组件"),
+    )
+    .build()?
+    .popup(window.as_ref().window())
 }
 
 /// Actions only the widget pages have; `None` for the ones they share with the menu-bar panel.

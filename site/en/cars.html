@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Supported cars · NIO Mate</title>
+<meta name="description" content="NIO Mate supports NIO, while ONVO and Firefly are being tested. What can be read for each brand, and which models have been tried with a real car.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://niomate.net/en/cars.html">
+<link rel="alternate" hreflang="zh-CN" href="https://niomate.net/cars.html">
+<link rel="alternate" hreflang="en" href="https://niomate.net/en/cars.html">
+<link rel="alternate" hreflang="x-default" href="https://niomate.net/en/cars.html">
+<link rel="stylesheet" href="../site.css">
+<script src="../site.js"></script>
+<style>
+/* 品牌支持 */
+.scroll { overflow-x: auto; }
+table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: 15px; }
+th, td { padding: 14px 16px 14px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; font-weight: 400; }
+thead th { border-top: 0; color: var(--muted); font-size: 14px; }
+tbody th { font-weight: 600; white-space: nowrap; }
+tbody th small { display: block; color: var(--muted); font-weight: 400; }
+td.wait { color: var(--muted); }
+
+/* 皮肤 */
+.head .pick { margin-top: 14px; }
+.shots { position: relative; margin-top: 18px; padding-right: 9%; }
+.shots .shot { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--r); }
+.shots .phone { position: absolute; right: 0; bottom: -28px; width: 21%; height: auto; }
+.shots + .note { margin-top: 48px; }
+
+@media (max-width: 600px) {
+  .shots { padding-right: 0; }
+  .shots .shot { display: none; }
+  .shots .phone { position: static; display: block; width: 78%; margin-inline: auto; }
+  .shots + .note { margin-top: 24px; }
+  .scroll { overflow: visible; }
+  table, tbody { display: block; min-width: 0; }
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  tbody tr { display: block; padding-block: 14px; border-top: 1px solid var(--line); }
+  tbody :is(th, td) { display: flex; justify-content: space-between; gap: 16px; padding: 5px 0; border: 0; }
+  tbody th { justify-content: flex-start; align-items: baseline; gap: 10px; }
+  tbody td { text-align: right; }
+  td::before { content: attr(data-l); color: var(--muted); text-align: left; }
+}
+</style>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <div class="masthead"><nav class="nav" aria-label="Site navigation">
+    <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
+    <a href="features.html">Features</a>
+    <a href="cars.html" aria-current="page">Cars</a>
+    <a href="install.html">Install</a>
+    <a href="updates.html">Updates</a>
+    <a href="faq.html">FAQ</a>
+    <a href="docs.html">Docs</a>
+    <a class="say" href="feedback.html">Feedback</a>
+    <a class="out" href="https://github.com/icekale/nio-mate" aria-label="Source code on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span class="star" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1.8l3.15 6.4 7.05 1.02-5.1 4.98 1.2 7.02L12 17.9l-6.3 3.32 1.2-7.02-5.1-4.98 7.05-1.02z"/></svg></span></a>
+  </nav><a class="lang" href="../cars.html" hreflang="zh-CN" lang="zh-CN">中文</a></div>
+  <div class="doc-head">
+    <div>
+      <h1>Supported cars</h1>
+      <p>NIO works normally. ONVO and Firefly are still being tested.</p>
+    </div>
+  </div>
+</div></header>
+
+<main class="page">
+<section id="brands"><div class="wrap">
+  <div class="scroll"><table>
+    <thead><tr><th scope="col">Brand</th><th scope="col">Sign-in and car list</th><th scope="col">Vehicle status and trips</th><th scope="col">Check-in and rewards</th><th scope="col">Version</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">NIO<small>ES, EC and ET series</small></th><td data-l="Sign-in and car list">Works</td><td data-l="Vehicle status and trips">Works</td><td data-l="Check-in and rewards">Works</td><td data-l="Version">Current version</td></tr>
+      <tr><th scope="row">ONVO<small>L60, L80, L90</small></th><td data-l="Sign-in and car list">Tried with a real account</td><td data-l="Vehicle status and trips" class="wait">Only tried with an L80</td><td data-l="Check-in and rewards" class="wait">Reward tasks and scratch card being tested</td><td data-l="Version">Being tested</td></tr>
+      <tr><th scope="row">Firefly<small>firefly</small></th><td data-l="Sign-in and car list">Tried with a real account</td><td data-l="Vehicle status and trips" class="wait">Not checked with a real car yet</td><td data-l="Check-in and rewards" class="wait">Not available</td><td data-l="Version">Being tested</td></tr>
+    </tbody>
+  </table></div>
+  <p class="after">One ONVO L80 owner has read vehicle status from a real car. The L60, L90 and Firefly still need checking with real cars. If you have one and would like to help, please <a href="feedback.html">report what you find</a>. What can be read for ONVO at the moment is listed in the <a href="faq.html#brands">FAQ</a>.</p>
+</div></section>
+
+<section id="skins"><div class="wrap">
+  <div class="head">
+    <h2>Colours of the three brands</h2>
+    <p class="lead">The colours follow the car you are viewing by default, or stay on one brand. The web page, Mac window, menu bar panel and widget change together.</p>
+    <div class="pick" role="group" aria-label="Choose a skin"><button type="button" data-pick="nio" aria-pressed="true">NIO</button><button type="button" data-pick="onvo" aria-pressed="false">ONVO</button><button type="button" data-pick="firefly" aria-pressed="false">Firefly</button></div>
+  </div>
+  <div class="shots"><img class="shot" data-shot="en/$-web.webp" src="../img/en/nio-web.webp" width="1920" height="1200" alt="Web version home page on a computer, showing the car, battery level and range"><img class="phone" data-shot="en/$-phone.webp" src="../img/en/nio-phone.webp" width="640" height="1385" alt="Web version home page on a phone"></div>
+  <p class="note">The same home page in a browser on a computer and on a phone. Screenshots use demo data.</p>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>A local dashboard for NIO owners, free and open source.</p></div>
+  <nav aria-label="About"><strong>About</strong><a href="features.html">Features</a><a href="cars.html">Supported cars</a><a href="updates.html">Recent updates</a><a href="index.html#private">Privacy</a></nav>
+  <nav aria-label="Docs"><strong>Docs</strong><a href="docs.html">Quick start</a><a href="install.html">Install</a><a href="guide.html">Feature guide</a><a href="faq.html">FAQ</a><a href="ai.html">Install with AI</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.en.md">Configuration reference</a></nav>
+  <nav aria-label="Project"><strong>Project</strong><a href="https://github.com/icekale/nio-mate">Source code</a><a href="https://github.com/icekale/nio-mate/releases">All versions</a><a href="feedback.html">Feedback</a></nav>
+  <p class="legal">NIO Mate is an independent open source project. It is not affiliated with, authorised by or sponsored by the company NIO or its brands NIO, ONVO and Firefly. Brand and model names belong to their owners. The code is licensed under AGPL-3.0.</p>
+</div></footer>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 interface Props {
@@ -23,10 +24,8 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.error) {
       return (
         <div className="app loading">
-          <p>界面渲染出错：{this.state.error.message}</p>
-          <button type="button" className="btn primary" onClick={() => this.setState({ error: null })}>
-            重试
-          </button>
+          <p>{t`界面渲染出错：${this.state.error.message}`}</p>
+          <button type="button" className="btn primary" onClick={() => this.setState({ error: null })}>{t`重试`}</button>
         </div>
       );
     }

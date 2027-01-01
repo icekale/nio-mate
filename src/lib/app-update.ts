@@ -1,3 +1,4 @@
+import { english, t } from "../../apps/web/i18n.js";
 import { localFetch } from "./local-api";
 
 export interface AppUpdate {
@@ -14,13 +15,14 @@ export interface AppUpdate {
 export async function loadAppUpdate(check = false): Promise<AppUpdate> {
   const res = await localFetch("/api/app-update", { method: check ? "POST" : "GET" });
   const body = (await res.json().catch(() => ({}))) as { update?: AppUpdate; error?: string };
-  if (!res.ok || !body.update) throw new Error(body.error || "检查更新失败，请稍后重试");
+  if (!res.ok || !body.update) throw new Error(body.error || t`检查更新失败，请稍后重试`);
   return body.update;
 }
 
-/** 发布说明里的更新条目；安装方法在页面上另外给出 */
-export function releaseNotes(notes: string): Array<{ title: string; text: string }> {
-  const changes = notes.split(/^## 更新内容\s*$/m).pop()!;
+/** 发布说明里的更新条目；安装方法在页面上另外给出。没有英文时照列中文 */
+export function releaseNotes(notes: string, inEnglish = english): Array<{ title: string; text: string }> {
+  const translated = inEnglish && /^## What's new\s*$([\s\S]*?)^<\/details>/m.exec(notes);
+  const changes = translated ? translated[1]! : notes.split(/^## 更新内容\s*$/m).pop()!;
   return changes.split(/\r?\n/).filter(line => /^[-*] /.test(line)).map(line => {
     const [, title = "", text] = /^\*\*(.+?)\*\*[：:]?\s*(.*)$/.exec(line.slice(2)) ?? [, "", line.slice(2)];
     return { title, text: text!.replace(/\*\*|`/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1") };

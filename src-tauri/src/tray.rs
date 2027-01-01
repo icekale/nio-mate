@@ -1046,13 +1046,19 @@ pub fn setup_tray(app: &AppHandle, state: &Arc<AppState>) -> Result<TrayInfo, St
     let refresh_item = MenuItem::with_id(
         app,
         MENU_REFRESH_ID,
-        "立即刷新（车辆 + 换电）",
+        crate::words::say("立即刷新（车辆 + 换电）"),
         true,
         None::<&str>,
     )
     .map_err(|e| format!("menu refresh item: {e}"))?;
-    let open_item = MenuItem::with_id(app, MENU_OPEN_ID, "打开看板", true, None::<&str>)
-        .map_err(|e| format!("menu open item: {e}"))?;
+    let open_item = MenuItem::with_id(
+        app,
+        MENU_OPEN_ID,
+        crate::words::say("打开看板"),
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| format!("menu open item: {e}"))?;
     let widget_item =
         crate::widget::menu_item(app, Kind::Cars).map_err(|e| format!("menu widget item: {e}"))?;
     let radio_item = crate::widget::menu_item(app, Kind::Radio)

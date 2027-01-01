@@ -160,7 +160,7 @@ pub(crate) fn post(
     }
     let (channels, rules) = (channels.to_vec(), rules.clone());
     let log_dir = log_dir.map(Path::to_path_buf);
-    let message = [title, body, tag].map(str::to_string);
+    let message = [rules.say(title), rules.say(body), tag.to_string()];
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -235,9 +235,8 @@ async fn deliver(
             // What was true then may have changed by the time this arrives.
             let minute = (now + SHANGHAI_OFFSET_MS).rem_euclid(DAY_MS) / 60_000;
             let (hour, minute) = (minute / 60, minute % 60);
-            body.push_str(&format!(
-                "\n（{hour:02}:{minute:02} 的消息，当时没有发出去）"
-            ));
+            let late = format!("（{hour:02}:{minute:02} 的消息，当时没有发出去）");
+            body.push_str(&format!("\n{}", rules.say(&late)));
         }
         first = false;
         channels = failed.into_iter().map(|(channel, _)| channel).collect();
@@ -310,6 +309,15 @@ mod tests {
         let second = requests.recv().unwrap();
         assert!(second.starts_with("POST /bot123:abc_D-e/sendMessage "));
         assert!(second.contains(r#""chat_id":"-100200""#) && second.contains(r#""text":"T\nB""#));
+        let english = AlertRules::from_lookup(|key| (key == "NIO_LANG").then(|| "en".into()));
+        let message = ("家人 · 车辆未上锁", "当前电量 18%", "vehicle");
+        post(&channels[..1], &english, None, message, 1, || ());
+        let third = requests.recv_timeout(Duration::from_secs(8)).unwrap();
+        assert!(
+            third.contains(r#""title":"家人 · Car not locked""#),
+            "{third}"
+        );
+        assert!(third.contains("Battery at 18%"), "{third}");
         // Half of the two fields is not a chat to send to.
         assert_eq!(filled(&[("NIO_TELEGRAM_BOT_TOKEN", "123:abc")]), []);
     }

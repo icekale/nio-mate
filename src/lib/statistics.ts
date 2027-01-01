@@ -1,3 +1,4 @@
+import { locale, t } from "../../apps/web/i18n.js";
 import { median } from "../../apps/web/modules/core.js";
 import type { AssistedDriving } from "./assisted";
 import { fixedTotal, type FixedCosts } from "./fixed-costs";
@@ -121,7 +122,7 @@ export async function fetchMaintenance(): Promise<MaintenanceRecord[]> {
   const res = await localFetch("/api/maintenance");
   // 401：还没有登录，和没有订单一样
   if (res.status === 404 || res.status === 401) return [];
-  if (!res.ok) throw new Error(`无法读取维保记录 (${res.status})`);
+  if (!res.ok) throw new Error(t`无法读取维保记录 (${res.status})`);
   return ((await res.json()) as { records?: MaintenanceRecord[] }).records ?? [];
 }
 
@@ -182,13 +183,13 @@ export const pricedSince = (stats: VehicleStatistics) =>
 /** 账号下每辆车的统计；同名车辆加序号，已不在车辆列表里的车没有名称 */
 export async function fetchStatistics(): Promise<VehicleEntry[]> {
   const res = await localFetch("/api/statistics?vehicles=all");
-  if (!res.ok) throw new Error(`无法读取统计 (${res.status})`);
+  if (!res.ok) throw new Error(t`无法读取统计 (${res.status})`);
   const body = (await res.json()) as { vehicles?: Array<Omit<VehicleEntry, "name"> & { name: string | null }> };
   return nameVehicles(body.vehicles ?? []);
 }
 
 export function nameVehicles<T extends { name: string | null }>(vehicles: T[]): Array<T & { name: string }> {
-  const names = vehicles.map(vehicle => vehicle.name?.trim() || "老伙伴");
+  const names = vehicles.map(vehicle => vehicle.name?.trim() || t`老伙伴`);
   return vehicles.map((vehicle, i) => {
     const same = names.filter(name => name === names[i]).length > 1;
     return { ...vehicle, name: names[i] + (same ? ` · ${names.slice(0, i + 1).filter(name => name === names[i]).length}` : "") };
@@ -203,7 +204,7 @@ export const recordedCharges = (row: Charged) => row.chargeCount - (row.chargeEs
 /** 充电的合计：每次都有记录时写次数，有推算的只写度数；没有充电时为空 */
 export function chargeText(row: Charged): string {
   if (!row.chargeCount) return "";
-  return row.chargeEstimatedCount ? `约 ${row.chargeEnergyKwh.toLocaleString("zh-CN", { maximumFractionDigits: 0 })} kWh` : `${row.chargeCount.toLocaleString("zh-CN")} 次`;
+  return row.chargeEstimatedCount ? t`约 ${row.chargeEnergyKwh.toLocaleString(locale, { maximumFractionDigits: 0 })} kWh` : t`${row.chargeCount.toLocaleString(locale)} 次`;
 }
 
 const measuredKm = (row: MonthStatistics | DayStatistics) => row.driveMeasuredKm ?? row.driveDistanceKm;
@@ -349,7 +350,7 @@ export function drivingHabits(row: MonthStatistics): DrivingHabits | null {
 export function groupPlaces(bills: EnergyBill[]): Place[] {
   const places = new Map<string, Place>();
   for (const bill of bills) {
-    const name = bill.place ?? "未记录地点";
+    const name = bill.place ?? t`未记录地点`;
     const place = places.get(name) ?? { name, count: 0, cost: 0, missing: 0, bills: [] };
     place.count += bill.estimated ? 0 : 1;
     place.cost += bill.cost ?? 0;
@@ -368,7 +369,7 @@ export function spanBuckets({ first, last }: Span): { by: PeriodStatistics["by"]
   for (let day = first; day <= last;) {
     const [year, month] = [day.slice(0, 4), Number(day.slice(5, 7))];
     const end = by === "day" ? day : by === "month" ? monthEnd(day.slice(0, 7)) : `${year}-12-31`;
-    const label = by === "day" ? `${month}/${Number(day.slice(8))}` : by === "month" ? `${year} 年 ${month} 月` : year;
+    const label = by === "day" ? `${month}/${Number(day.slice(8))}` : by === "month" ? t`${year} 年 ${month} 月` : year;
     spans.push({ first: day, last: end < last ? end : last, label, tick: label });
     day = shiftDay(end, 1);
   }
@@ -376,7 +377,7 @@ export function spanBuckets({ first, last }: Span): { by: PeriodStatistics["by"]
   // 一年以内逐月写，更长时每季写一个
   if (by === "month") for (const row of spans) {
     const month = Number(row.first.slice(5, 7));
-    row.tick = spans.length > 12 && (month - 1) % 3 ? "" : month === 1 && spans.length > 1 ? row.first.slice(0, 4) : `${month}月`;
+    row.tick = spans.length > 12 && (month - 1) % 3 ? "" : month === 1 && spans.length > 1 ? row.first.slice(0, 4) : t`${month}月`;
   }
   return { by, spans };
 }
@@ -397,7 +398,7 @@ export function periodStatistics(stats: VehicleStatistics, year: Period, today =
   const years = statisticsYears(stats, today).map(Number);
   const named = <T,>(row: T, label: string) => ({ ...row, label, tick: label });
   const buckets = year
-    ? Array.from({ length: 12 }, (_, i) => named(bucket(`${year}-${String(i + 1).padStart(2, "0")}`), `${i + 1}月`))
+    ? Array.from({ length: 12 }, (_, i) => named(bucket(`${year}-${String(i + 1).padStart(2, "0")}`), t`${i + 1}月`))
     // 中间没有记录的年份也占一格，避免看起来是连续的
     : years.length ? Array.from({ length: years[0] - years[years.length - 1] + 1 }, (_, i) => {
       const label = String(years[years.length - 1] + i);

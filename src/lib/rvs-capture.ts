@@ -1,5 +1,6 @@
 /** 抓包 URL 解析与 field 完整性检查（移植自 ha-nio capture.py） */
 
+import { t } from "../../apps/web/i18n.js";
 const VEHICLE_ID_RE = /\/vehicle\/([^/?#]+)\/status/;
 const WIDGET_URL_RE = /\/widget\/info/i;
 const APP_VER_RE = /(?:^|&)app_ver=([^&]+)/;
@@ -7,13 +8,13 @@ const FIELD_RE = /(?:^|&)field=([^&]+)/g;
 
 /** status 查询应包含的 field= 段；缺失会导致对应卡片无数据（仅 RVS status 接口） */
 export const CRITICAL_RVS_FIELDS = [
-  { field: "exterior", label: "行驶/泊车" },
-  { field: "soc", label: "电池" },
-  { field: "door", label: "车门" },
-  { field: "window", label: "车窗" },
-  { field: "hvac", label: "温度/空调" },
-  { field: "fota", label: "软件版本" },
-  { field: "position", label: "GPS 位置" },
+  { field: "exterior", label: t`行驶/泊车` },
+  { field: "soc", label: t`电池` },
+  { field: "door", label: t`车门` },
+  { field: "window", label: t`车窗` },
+  { field: "hvac", label: t`温度/空调` },
+  { field: "fota", label: t`软件版本` },
+  { field: "position", label: t`GPS 位置` },
 ] as const;
 
 export function isWidgetVehicleUrl(raw: string): boolean {
@@ -47,19 +48,19 @@ export interface ParsedCapture {
 
 export function parseStatusCapture(raw: string): ParsedCapture {
   const text = (raw || "").trim().replace(/^["']|["']$/g, "");
-  if (!text) throw new Error("抓包内容为空");
+  if (!text) throw new Error(t`抓包内容为空`);
 
   const vidMatch = VEHICLE_ID_RE.exec(text);
-  if (!vidMatch) throw new Error("未找到 /vehicle/<id>/status 路径");
+  if (!vidMatch) throw new Error(t`未找到 /vehicle/<id>/status 路径`);
 
   const qIndex = text.indexOf("?");
-  if (qIndex < 0) throw new Error("URL 缺少 query（? 之后的内容）");
+  if (qIndex < 0) throw new Error(t`URL 缺少 query（? 之后的内容）`);
 
   let query = text.slice(qIndex + 1);
   query = query.split(/[\s#]/, 1)[0]?.trim() ?? "";
-  if (!query) throw new Error("query 为空");
+  if (!query) throw new Error(t`query 为空`);
   if (!query.includes("sign=") || !query.includes("timestamp=")) {
-    throw new Error("query 缺少 sign 或 timestamp，不是有效的 signed 请求");
+    throw new Error(t`query 缺少 sign 或 timestamp，不是有效的 signed 请求`);
   }
 
   return { vehicleId: vidMatch[1], query };
@@ -89,10 +90,10 @@ export function missingCriticalFields(raw: string): string[] {
 export function captureFieldSummary(raw: string): string {
   if (isWidgetVehicleUrl(raw)) {
     const fns = widgetFunctionsFromCapture(raw);
-    return fns.length > 0 ? `widget_functions: ${fns.join(", ")}` : "（Widget 接口）";
+    return fns.length > 0 ? `widget_functions: ${fns.join(", ")}` : t`（Widget 接口）`;
   }
   const fields = [...queryFieldsFromCapture(raw)].sort();
-  return fields.length > 0 ? fields.join(", ") : "（未解析到 field=）";
+  return fields.length > 0 ? fields.join(", ") : t`（未解析到 field=）`;
 }
 
 export function appVerFromQuery(raw: string): string | null {

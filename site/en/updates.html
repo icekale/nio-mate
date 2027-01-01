@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Updates · NIO Mate</title>
+<meta name="description" content="What changed in the latest versions of NIO Mate.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://niomate.net/en/updates.html">
+<link rel="alternate" hreflang="zh-CN" href="https://niomate.net/updates.html">
+<link rel="alternate" hreflang="en" href="https://niomate.net/en/updates.html">
+<link rel="alternate" hreflang="x-default" href="https://niomate.net/en/updates.html">
+<link rel="stylesheet" href="../site.css">
+<script src="../site.js"></script>
+<style>
+/* 最近更新 */
+.log > li:first-child { padding-top: 0; border-top: 0; }
+.log > li { display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: 8px 32px; padding-block: 22px; border-top: 1px solid var(--line); list-style: none; }
+.log h3 small { display: block; color: var(--muted); font: 400 14px/1.6 var(--text); }
+.log h3 + a { font-size: 14px; }
+.doc-head p a { overflow-wrap: anywhere; }
+.log ul { padding-left: 1.1em; max-width: 46em; }
+.log ul li { padding-block: 3px; }
+.log ul li::marker { color: var(--accent); }
+
+@media (max-width: 600px) {
+  .log > li { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <div class="masthead"><nav class="nav" aria-label="Site navigation">
+    <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
+    <a href="features.html">Features</a>
+    <a href="cars.html">Cars</a>
+    <a href="install.html">Install</a>
+    <a href="updates.html" aria-current="page">Updates</a>
+    <a href="faq.html">FAQ</a>
+    <a href="docs.html">Docs</a>
+    <a class="say" href="feedback.html">Feedback</a>
+    <a class="out" href="https://github.com/icekale/nio-mate" aria-label="Source code on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span class="star" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1.8l3.15 6.4 7.05 1.02-5.1 4.98 1.2 7.02L12 17.9l-6.3 3.32 1.2-7.02-5.1-4.98 7.05-1.02z"/></svg></span></a>
+  </nav><a class="lang" href="../updates.html" hreflang="zh-CN" lang="zh-CN">中文</a></div>
+  <div class="doc-head">
+    <div>
+      <h1>Updates</h1>
+      <p>The app tells you when there is a new version and never installs it automatically. For how to update, see <a href="install.html#update">Updates and backups</a>.<br>All versions and downloads: <a href="https://github.com/icekale/nio-mate/releases">github.com/icekale/nio-mate/releases</a></p>
+    </div>
+    <div class="pick" role="group" aria-label="Choose colours"><button type="button" data-pick="nio" aria-pressed="true">NIO</button><button type="button" data-pick="onvo" aria-pressed="false">ONVO</button><button type="button" data-pick="firefly" aria-pressed="false">Firefly</button></div>
+  </div>
+</div></header>
+
+<main class="page">
+<section><div class="wrap">
+  <ol class="log">
+    <li><div><h3>v2.12.3<small>1 January 2027</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.12.3">GitHub release page</a></div><ul><li>Trips merged in the NIO app now follow every part listed there under "View original trips", so the distance of a day is no longer too high. Everything is recalculated after the update</li><li>"Report a problem" at the end of Settings opens the feedback page, no sign-in needed</li></ul></li>
+    <li><div><h3>v2.12.2<small>1 January 2027</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.12.2">GitHub release page</a></div><ul><li>Docker version without an owner account: a stricter check that access comes from the machine it runs on. If the port is open to other devices, please create an account soon</li><li>Mac app: after switching cars, saving a journey or removing a photo no longer changes the wrong car</li><li>Swap orders are no longer missed, and prizes from automatically opened mystery boxes that were not received are collected later</li><li>Half-filled forms and journeys or fixed costs you just saved are no longer lost when a refresh fails</li><li>Administrators among the household members can no longer use automatic backup</li><li>Android app: no new sign-in after changing the password, an explanation when it can't connect, and the notification permission is asked once more</li></ul></li>
+    <li><div><h3>v2.12.1<small>1 January 2027</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.12.1">GitHub release page</a></div><ul><li>The timeline includes the distance from more than about three years ago. Its total now matches the Totals page, and it states how many km have no individual trips</li></ul></li>
+    <li><div><h3>v2.12.0<small>1 January 2027</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.12.0">GitHub release page</a></div><ul><li>New vehicle details page: a picture of your own car, 6 cards instead of 21, and anything unlocked, not closed or with wrong tyre pressure marked yellow</li><li>Software versions count from the day they were installed. New versions that are downloading or waiting to be installed are listed separately</li><li>Swap stations list batteries of all types, and chargers name the swap station next to them</li><li>Rewards show exchange cards and the tasks of the rewards square and rewards centre</li><li>If you had turned on the automatic browsing tasks, this version also reports poster sharing and page viewing tasks automatically. Turn it off if you don't want this</li><li>Can visit the surprise shop automatically every day, off by default</li></ul></li>
+    <li><div><h3>v2.11.0<small>31 December 2026</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.11.0">GitHub release page</a></div><ul><li>Charging map: swap stations and chargers nearby, with the batteries a station has now and the number of cars waiting</li><li>Long trip planner: where to swap or charge on the way, and the battery left on arrival at each stop</li><li>Collects the daily card after an automatic check-in</li><li>New Trip log and Charging & swaps pages: the map is linked with the speed and battery curves, and phones show details on the full screen</li><li>When a car is transferred to a family member's account, its earlier records are still shown</li><li>Estimated charging only shows the total kWh and no longer counts as a number of charges</li><li>Fixed for several cars together: petrol savings missed some distance, and the estimate for a year was too high</li></ul></li>
+    <li><div><h3>v2.10.0<small>31 December 2026</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.10.0">GitHub release page</a></div><ul><li>Encrypted automatic backups every day, restored from the sign-in page on a new machine or after reinstalling</li><li>Earlier records stay available after a car is sold, a sign-in expires or an account is unlinked</li><li>The Docker version lets you create your own account the first time you open it, so no password is needed during setup</li><li>Journeys are listed and filled in automatically, and the timeline has a summary and chart for each day</li><li>The map and list in Places are linked, and routes follow the track actually driven</li><li>Fixed: joined trips all counted on one day, swaps recorded as charging, and swap energy shown as 0</li><li>ONVO: daily automatic scratch card and automatic collection of rewards, off by default and still being tested</li></ul></li>
+    <li><div><h3>v2.9.1<small>31 December 2026</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.9.1">GitHub release page</a></div><ul><li>Recognises swaps covered by benefits, charging subsidies or vouchers, and counts the amount paid</li><li>The lists of trips, charges and swaps scroll in their own box, so pages no longer get longer and longer</li><li>Signed in with an ONVO account, you can see the reward tasks. They are only read, not collected for you</li></ul></li>
+    <li><div><h3>v2.9.0<small>31 December 2026</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.9.0">GitHub release page</a></div><ul><li>Trips show which part was driven with NOP+, and whether NOP+ saves energy</li><li>How many free swaps are left, and when they expire</li><li>Notifications when a car has been parked for too long, the 12 V battery is low or the insurance is about to expire</li><li>ONVO: tries to read more vehicle status, official trips, swap orders and battery rent, not confirmed with a real car yet</li></ul></li>
+    <li><div><h3>v2.8.1<small>30 December 2026</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.8.1">GitHub release page</a></div><ul><li>Fixed: the car list and vehicle status could not be read after signing in with ONVO</li><li>Power and altitude curves appear about 15 minutes after parking</li><li>Past temperatures are filled in earlier</li></ul></li>
+    <li><div><h3>v2.8.0<small>30 December 2026</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.8.0">GitHub release page</a></div><ul><li>Several NIO, ONVO and Firefly accounts can be signed in together</li><li>Separate passwords for family members, with what each of them can see</li><li>Trips from about the last three years get their route, start and destination</li><li>The Android app is available as a package, with notifications and a home screen widget</li><li>ONVO and Firefly colours, and a review of each year</li></ul></li>
+    <li><div><h3>v2.7.7<small>30 December 2026</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.7.7">GitHub release page</a></div><ul><li>Fixed: 6 switches on the check-in page were not saved. After updating, turn on the ones you need again</li></ul></li>
+    <li><div><h3>v2.7.6<small>30 December 2026</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.7.6">GitHub release page</a></div><ul><li>Battery rent is read from the NIO bill automatically</li><li>Shows how many kWh a full battery holds each month</li><li>Shows how much battery is lost per day while parked</li></ul></li>
+    <li><div><h3>v2.7.5<small>30 December 2026</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.7.5">GitHub release page</a></div><ul><li>Earlier records are imported in one go after the first sign-in</li><li>Shows how many batteries a swap station has available now</li><li>Vehicle warning notifications, and pressure curves for all four tyres</li></ul></li>
+    <li><div><h3>v2.7.3<small>29 December 2026</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.7.3">GitHub release page</a></div><ul><li>Home Assistant shows every door and window, charging and the various modes</li><li>Adds trips from before installation</li><li>Energy use per 100 km including the drain while parked</li></ul></li>
+  </ol>
+  <p class="more-link"><a class="go" href="https://github.com/icekale/nio-mate/releases">See all versions</a></p>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>A local dashboard for NIO owners, free and open source.</p></div>
+  <nav aria-label="About"><strong>About</strong><a href="features.html">Features</a><a href="cars.html">Supported cars</a><a href="updates.html">Recent updates</a><a href="index.html#private">Privacy</a></nav>
+  <nav aria-label="Docs"><strong>Docs</strong><a href="docs.html">Quick start</a><a href="install.html">Install</a><a href="guide.html">Feature guide</a><a href="faq.html">FAQ</a><a href="ai.html">Install with AI</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.en.md">Configuration reference</a></nav>
+  <nav aria-label="Project"><strong>Project</strong><a href="https://github.com/icekale/nio-mate">Source code</a><a href="https://github.com/icekale/nio-mate/releases">All versions</a><a href="feedback.html">Feedback</a></nav>
+  <p class="legal">NIO Mate is an independent open source project. It is not affiliated with, authorised by or sponsored by the company NIO or its brands NIO, ONVO and Firefly. Brand and model names belong to their owners. The code is licensed under AGPL-3.0.</p>
+</div></footer>
+</body>
+</html>

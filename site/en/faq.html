@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FAQ · NIO Mate docs</title>
+<meta name="description" content="NIO Mate FAQ: earlier trips, notifications, costs, 403, updates, where data is stored and account security.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://niomate.net/en/faq.html">
+<link rel="alternate" hreflang="zh-CN" href="https://niomate.net/faq.html">
+<link rel="alternate" hreflang="en" href="https://niomate.net/en/faq.html">
+<link rel="alternate" hreflang="x-default" href="https://niomate.net/en/faq.html">
+<link rel="stylesheet" href="../site.css">
+<script src="../site.js"></script>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <div class="masthead"><nav class="nav" aria-label="Site navigation">
+    <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
+    <a href="features.html">Features</a>
+    <a href="cars.html">Cars</a>
+    <a href="install.html">Install</a>
+    <a href="updates.html">Updates</a>
+    <a href="faq.html" aria-current="page">FAQ</a>
+    <a href="docs.html">Docs</a>
+    <a class="say" href="feedback.html">Feedback</a>
+    <a class="out" href="https://github.com/icekale/nio-mate" aria-label="Source code on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span class="star" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1.8l3.15 6.4 7.05 1.02-5.1 4.98 1.2 7.02L12 17.9l-6.3 3.32 1.2-7.02-5.1-4.98 7.05-1.02z"/></svg></span></a>
+  </nav><a class="lang" href="../faq.html" hreflang="zh-CN" lang="zh-CN">中文</a></div>
+  <div class="doc-head">
+    <div>
+      <h1>FAQ</h1>
+      <p>Using it, records, installation and privacy. Click a question to see the answer.</p>
+    </div>
+    <div class="pick" role="group" aria-label="Choose colours"><button type="button" data-pick="nio" aria-pressed="true">NIO</button><button type="button" data-pick="onvo" aria-pressed="false">ONVO</button><button type="button" data-pick="firefly" aria-pressed="false">Firefly</button></div>
+  </div>
+</div></header>
+
+<div class="wrap doc">
+<nav class="side" aria-label="Docs contents">
+  <p>Getting started</p>
+  <div class="pages"><a href="docs.html">Quick start</a><a href="ai.html">Install with AI</a><a href="install.html">Install</a></div>
+  <p>Using it</p>
+  <div class="pages"><a href="guide.html">Feature guide</a><a href="faq.html" aria-current="page">FAQ</a></div>
+  <div class="more"><p>On this page</p><a href="#use">Using it</a><a href="#data">Records and data</a><a href="#setup">Installing and updating</a><a href="#safe">Privacy and accounts</a></div>
+  <div class="more"><p>Reference</p><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.en.md">Configuration reference</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/contracts/mqtt.md">MQTT fields</a><a href="https://github.com/icekale/nio-mate/blob/main/README.en.md#changelog">Changelog</a></div>
+</nav>
+<main class="doc-main">
+<form class="filter" role="search" hidden>
+  <input type="search" aria-label="Search, e.g. 403, import" placeholder="Search, e.g. 403, import" autocomplete="off"><kbd title="Press / to search" aria-hidden="true">/</kbd>
+  <div class="chips" role="group" aria-label="Categories"></div>
+  <p class="after" role="status"></p>
+</form>
+
+<section id="use" data-group="Using it">
+  <h2>Using it</h2>
+  <div class="faq">
+    <details class="item" id="which"><summary>Should I choose the Mac or the Docker version?</summary><p>If you use a Mac every day and want to check the car from the menu bar, choose the Mac version. If you have a NAS or a computer that is always on, choose the Docker version. It records all the time, and you can view it on your phone too. Both versions have largely the same features, and one is enough.</p></details>
+    <details class="item" id="phone" data-words="android iphone apple ios apk"><summary>Is there a phone app?</summary><p>There is an Android app, a client for the Docker version with notifications and a home screen widget. To download and install it, see the <a href="install.html#android">installation steps</a>. There is no iPhone app, but the browser works, and the pages fit phone screens.</p></details>
+    <details class="item" id="android-only" data-words="phone only alone nas"><summary>Can I use the Android app without the Docker version?</summary><p>No. Once the screen is off, phones don't let apps run all the time, so records would have gaps. The Android app therefore only displays data. Recording needs the Docker version, which is always on.</p></details>
+    <details class="item" id="android-late" data-words="phone notification delay push widget"><summary>Why are notifications in the Android app late?</summary><p>It asks the server about every 15 minutes, the shortest interval the system allows, and later when the phone saves power. If you need to know at once, also set up Telegram or a webhook.</p></details>
+    <details class="item" id="control"><summary>Can I turn on the air conditioning or open a door remotely?</summary><p>No. It only reads vehicle status and has no features for controlling the car remotely.</p></details>
+    <details class="item" id="brands"><summary>Does it work with ONVO and Firefly?</summary><p>You can sign in by choosing the brand, but both are still being tested. ONVO needs v2.8.1 or later. One L80 owner has read vehicle status from a real car. The L60 and L90 have not been checked with a real car. From v2.9.0, the app also tries to read tyre pressure, windows, seat heating, software updates, maintenance and the 12 V battery of ONVO cars, as well as vehicle warnings, official trips, swap and service orders, and battery rent. None of this has been confirmed with a real ONVO car yet. If something can't be read, everything else stays as it was.</p><p>For Firefly, signing in and the car list have been tried with a real account. Vehicle status has not been checked with a real car. If you only have an order and the car has not been delivered, it shows "appears automatically after delivery".</p></details>
+    <details class="item" id="cars"><summary>Can I see several cars of my household together?</summary><p>Yes. Cars from all accounts are in one list and recorded at the same time. Switch between them at the top or in the sidebar, or view them together in the <a href="guide.html#dispatch">Charging plan</a>. For cars in other accounts or of other brands, click "Add account" under "My accounts".</p></details>
+    <details class="item" id="share" data-words="family friends guest visitor rights permissions password"><summary>Can my family view it without being able to change settings?</summary><p>Yes, once you have created an owner account in the Docker version or set an access password. Under "Household members" in Settings → My accounts, give each person their own password, tick the cars they can see, and choose "Status only", "View everything" or "Operate". See <a href="guide.html#visitors">Household members and rights</a>.</p></details>
+    <details class="item" id="both"><summary>If I install it on both a Mac and a NAS, is everything recorded twice?</summary><p>Yes, each reads from NIO and keeps its own records. <a href="guide.html#server">Connect the Mac version to the server</a> to use only the records on the NAS.</p></details>
+    <details class="item" id="silent" data-words="push notification telegram feishu"><summary>Why don't I get notifications?</summary><p>The Docker version needs a push address first. Enter it under Settings → Sync & settings → Notifications, where you can also send a test right away. If still nothing arrives, check whether that type of notification is turned off, or whether it is within the quiet hours. The reason for a failed message is listed under Settings → Sync & settings → Log.</p></details>
+    <details class="item" id="ha" data-words="mqtt smart home ha"><summary>Can I connect Home Assistant?</summary><p>Yes. Once connected through MQTT, entities for battery level, doors and windows, charging, position and more appear automatically. For the setup, see the <a href="guide.html#ha">feature guide</a>.</p></details>
+    <details class="item" id="window" data-words="sunroof door window"><summary>Am I notified when a window was left open?</summary><p>The home page and menu bar panel show it directly, but there is no separate notification at the moment. If you want one, connect <a href="guide.html#ha">Home Assistant</a> and build an automation with the "Windows open" entity.</p></details>
+  </div>
+</section>
+
+<section id="data" data-group="Records and data">
+  <h2>Records and data</h2>
+  <div class="faq">
+    <details class="item" id="before" data-words="history import"><summary>Can I see trips from before I installed it?</summary><p>Yes. After you sign in, trips from about the last three years are fetched from NIO, with time, distance, energy use, start, destination and route. A few thousand trips take about an hour. For earlier days, only the distance per day is available.</p></details>
+    <details class="item" id="sold" data-words="sell sold replace old former car sign out unlink"><summary>I sold the car. Can I still see its records?</summary><p>Yes. When a car disappears from your account, it moves to <a href="guide.html#former">Former car</a> under "My accounts". Its trips, routes, charging, swaps and statistics stay available. Once a car leaves the account, NIO no longer provides its trips, so install the app and finish the import before you sell it.</p></details>
+    <details class="item" id="missed" data-words="sleep off missed"><summary>Are trips missed if the app was not running?</summary><p>They are fetched from NIO later, with time, distance, energy use and route, and marked "NIO".</p></details>
+    <details class="item" id="drain" data-words="frequency wake drain"><summary>Does reading all the time use more battery?</summary><p>The app reads the status the car has reported to NIO and sends no commands to the car. It reads once a minute while driving and every 5 minutes otherwise. Its effect on battery drain while parked has not been measured. You can see the drain of each month in <a href="guide.html#battery">Battery & range</a>. If you are worried, pause a car under Settings → Sync & settings → Vehicle API.</p></details>
+    <details class="item" id="dash" data-words="blank empty no data"><summary>Why do some values show "—"?</summary><p>NIO did not return this value. What you can see depends on the model and the rights of the account. For example, only some models report the 12 V battery.</p></details>
+    <details class="item" id="cost" data-words="electricity price cost"><summary>Why does a charge have no cost?</summary><p>An amount you entered yourself comes first, then the one from the NIO order, then the price of the <a href="guide.html#fence">geofence</a>. If there is none of these, no cost is calculated. For charging at home, create a geofence for your home and enter the electricity price.</p></details>
+    <details class="item" id="guess"><summary>What are charges marked "Estimated"?</summary><p>They were not recorded at the time and are worked out from the difference in battery level between two trips. Several charges without driving in between are combined into one, and the time is not exact. Statistics therefore only show roughly how many kWh were charged, not the number of charges. The place is where the previous trip ended. Inside a <a href="guide.html#fence">geofence</a> with a price, the cost is estimated from that price, and you can replace it with the actual amount.</p></details>
+    <details class="item" id="health" data-words="degradation capacity"><summary>How is battery health calculated after a swap?</summary><p>Only the current battery is used. How long each earlier battery was in use and how far it went is listed separately in the <a href="guide.html#swaps">Swap archive</a>.</p></details>
+  </div>
+</section>
+
+<section id="setup" data-group="Installing and updating">
+  <h2>Installing and updating</h2>
+  <div class="faq">
+    <details class="item" id="blocked" data-words="damaged cannot verify signature"><summary>What if the Mac blocks the app the first time?</summary><p>The app has no Apple developer signature, so macOS blocks it once. Double-click to open it and close the message, then go to System Settings → Privacy & Security and click "Open Anyway" near the bottom of the page. If there is no such button, see the <a href="install.html#mac">installation steps</a>.</p></details>
+    <details class="item" id="e403" data-words="forbidden refused cannot open"><summary>The page shows 403</summary><p>Since v2.10.0, a new installation opened through its local network address first asks you to create an owner account. This is not possible through a domain or reverse proxy, so open it through the local network address first. If you never set an access password, open localhost:17861 on the machine it runs on and click My accounts → Set a dashboard password. If you use a reverse proxy, check that it passes on the address you opened unchanged.</p></details>
+    <details class="item" id="pull" data-words="download timeout"><summary>The image can't be pulled</summary><p>Download the docker-amd64 or docker-arm64 tar.gz from the <a href="https://github.com/icekale/nio-mate/releases/latest">release page</a>, matching the architecture of the machine. Run <code>docker load -i filename</code>. It shows the image name, which you then use in the last line of the command.</p></details>
+    <details class="item" id="forgot"><summary>Forgotten access password</summary><p>Delete the container and create it again with <code>NIO_WEB_PASSWORD</code> set to a password that differs from the old one. This becomes the new sign-in password. The volumes are still there, so records and the NIO sign-in are not affected.</p></details>
+    <details class="item" id="perm" data-words="permission chown"><summary>No permission for the data directory</summary><p>This only happens when you use directories instead of volumes. The container runs as user 10001, which must be able to write to both directories. On the host, run <code>chown -R 10001:10001 directory</code>.</p></details>
+    <details class="item" id="android-warn" data-words="phone risk warning unknown source app store apk"><summary>What if the phone warns that the package is risky?</summary><p>The app is not in an app store, so the phone shows an extra warning. First make sure the package came from the <a href="https://github.com/icekale/nio-mate/releases/latest">release page</a>, then choose to continue.</p></details>
+    <details class="item" id="android-conflict" data-words="phone conflict signature incompatible update apk"><summary>What if the Android app can't be updated because the signature differs?</summary><p>The version on your phone was built by yourself and has a different signature from the published one. Uninstall it, install the one from the release page, then enter the server address and access password again. All records are on the server and are not affected.</p></details>
+    <details class="item" id="upgrade" data-words="upgrade"><summary>How do I update to a new version?</summary><p>The app tells you when there is a new version and never installs it automatically. The steps for each kind of installation are in <a href="install.html#update">Updates and backups</a>. Your sign-in, trips and settings are kept.</p></details>
+    <details class="item" id="move" data-words="migrate new computer"><summary>How do I move to another machine?</summary><p>If you have turned on <a href="guide.html#backup">automatic backup</a>, choose "Restore an automatic backup" on the sign-in page of the new machine. Sign-ins, records and settings all come back. The Mac and Docker versions can restore each other's backups. Stop the old device first.</p><p>If not, and the kind of installation stays the same, stop both and copy the whole data directory: <code>~/Library/Application Support/local.niomate.app/</code> for the Mac version, or both <code>/data</code> and <code>/keys</code> for the Docker version. To move the records of just one car, export them under <a href="guide.html#backup">Backup and restore</a>. You then need to sign in again on the new machine.</p></details>
+  </div>
+</section>
+
+<section id="safe" data-group="Privacy and accounts">
+  <h2>Privacy and accounts</h2>
+  <div class="faq">
+    <details class="item" id="where"><summary>Where is my data stored?</summary><p>On your own device. This project has no server and collects no usage data. Only the <a href="feedback.html">feedback</a> you submit yourself is sent to the maintainer. The Mac version uses <code>~/Library/Application Support/local.niomate.app/</code>, the Docker version uses the volumes or directories for <code>/data</code> and <code>/keys</code>.</p></details>
+    <details class="item" id="password"><summary>Is my NIO password saved?</summary><p>No. Only the authorisation from signing in is saved, encrypted on your device.</p></details>
+    <details class="item" id="location"><summary>Is my position sent to anyone?</summary><p>The coordinates of parking places are sent to OpenStreetMap to get place names. You can turn this off under Settings → Sync & settings → Map API. When you look at a map, Amap receives the area you are viewing. For what each service receives, see the <a href="https://github.com/icekale/nio-mate/blob/main/README.en.md#data-and-privacy">full list</a>.</p></details>
+    <details class="item" id="relogin" data-words="expired"><summary>What if I am asked to sign in again?</summary><p>NIO sign-ins expire. Just sign in again. Existing records are not affected.</p></details>
+    <details class="item" id="risk" data-words="official ban blocked risk"><summary>Is this connected with the company NIO?</summary><p>No, it is an independent open source project. Features such as automatic check-in and collecting rewards send requests to NIO with your account. Decide for yourself whether to turn them on.</p></details>
+    <details class="item" id="free" data-words="price fee paid"><summary>Do I have to pay?</summary><p>No. The code is public under the AGPL-3.0 licence, and you can also build it yourself.</p></details>
+  </div>
+</section>
+
+<p class="after">No answer here? <a href="feedback.html">Send feedback</a>, no sign-in needed.</p>
+<p class="turn"><a href="guide.html">Previous: Feature guide</a></p>
+</main>
+</div>
+
+<footer><div class="wrap">
+  <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>A local dashboard for NIO owners, free and open source.</p></div>
+  <nav aria-label="About"><strong>About</strong><a href="features.html">Features</a><a href="cars.html">Supported cars</a><a href="updates.html">Recent updates</a><a href="index.html#private">Privacy</a></nav>
+  <nav aria-label="Docs"><strong>Docs</strong><a href="docs.html">Quick start</a><a href="install.html">Install</a><a href="guide.html">Feature guide</a><a href="faq.html">FAQ</a><a href="ai.html">Install with AI</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.en.md">Configuration reference</a></nav>
+  <nav aria-label="Project"><strong>Project</strong><a href="https://github.com/icekale/nio-mate">Source code</a><a href="https://github.com/icekale/nio-mate/releases">All versions</a><a href="feedback.html">Feedback</a></nav>
+  <p class="legal">NIO Mate is an independent open source project. It is not affiliated with, authorised by or sponsored by the company NIO or its brands NIO, ONVO and Firefly. Brand and model names belong to their owners. The code is licensed under AGPL-3.0.</p>
+</div></footer>
+</body>
+</html>

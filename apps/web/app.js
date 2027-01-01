@@ -1,20 +1,22 @@
+import { locale, t, translatePage } from './i18n.js';
 import { keepLevel } from './access.js';
 import { showPage } from './frames.js';
 import { markVehicle, renderGarage, switchRange } from './garage.js';
-import { brandOf, feedbackUrl, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
+import { brandOf, feedbackPage, feedbackUrl, groupOf, labelOf, navGroupsFor, pageAllowed, pageFromHash } from './nav.js';
 import { taskAccounts } from './accounts.js';
 import { renderRecent } from './recent.js';
 import { dressLogin, followBrand } from './skin.js';
 
+translatePage();
 const byId = id => document.getElementById(id);
-const brandNames = { nio: '蔚来', onvo: '乐道', firefly: '萤火虫' };
+const brandNames = { nio: t`蔚来`, onvo: t`乐道`, firefly: t`萤火虫` };
 const steps = {
-  opening: '正在登录…', verifying: '正在确认账号和车辆权限…', renewing: '正在检查登录状态…',
+  opening: t`正在登录…`, verifying: t`正在确认账号和车辆权限…`, renewing: t`正在检查登录状态…`,
 };
-const dates = new Intl.DateTimeFormat('zh-CN', {
+const dates = new Intl.DateTimeFormat(locale, {
   timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
-const time = (ts, fallback = '暂无') => ts ? dates.format(ts) : fallback;
+const time = (ts, fallback = t`暂无`) => ts ? dates.format(ts) : fallback;
 let timer;
 let sequence = 0;
 let workspaceKey = '';
@@ -42,8 +44,8 @@ function stockAlerts(session) {
   const banner = byId('stock-alert');
   banner.hidden = !alerts.length;
   if (!alerts.length) { notified.clear(); return; }
-  const body = alerts.map(item => item.name + ' · ' + item.label).join('，');
-  banner.textContent = body + '　知道了';
+  const body = alerts.map(item => item.name + ' · ' + item.label).join(t`，`);
+  banner.textContent = t`${body}　知道了`;
   banner.onclick = async () => {
     const response = await fetch('/api/stock-watch/ack-alert', {
       method: 'POST', headers: { 'X-Vehicle': session.workspaceKey },
@@ -90,17 +92,17 @@ async function updateNotice() {
   } catch { /* Without storage the notice stays. */ }
   for (const link of document.querySelectorAll('#groups a[href="#sync"], #tabs a[href="#app"]')) {
     link.classList.toggle('mark', Boolean(version));
-    link.title = version ? '有新版本 v' + version : '';
+    link.title = version ? t`有新版本 v${version}` : '';
   }
   const notice = byId('update-notice');
   notice.hidden = !version || version === dismissed;
-  notice.textContent = version ? '有新版本 v' + version + '，查看更新内容和步骤' : '';
+  notice.textContent = version ? t`有新版本 v${version}，查看更新内容和步骤` : '';
 }
 
 /* 提醒主人创建账户，或给账户起名字。点开过一次，首页就不再提示；创建账户的按钮在「我的账号」页一直都有 */
 const ownerTasks = {
-  missing: ['/auth/create', '还没有创建账户，只能在这台机器上看。创建后，手机和其他设备才能连接'],
-  unnamed: ['#account', '访问密码照旧能用。现在可以给自己起个名字，也可以在页面里改密码'],
+  missing: ['/auth/create', t`还没有创建账户，只能在这台机器上看。创建后，手机和其他设备才能连接`],
+  unnamed: ['#account', t`访问密码照旧能用。现在可以给自己起个名字，也可以在页面里改密码`],
 };
 function ownerNotice(todo) {
   let seen;
@@ -123,7 +125,7 @@ const navLink = (page, label) => {
 };
 /* 读到版本号以后换成带版本号的地址 */
 const feedbackLink = Object.assign(document.createElement('a'), {
-  href: 'https://niomate.net/feedback.html', target: '_blank', rel: 'noopener', textContent: '反馈问题',
+  href: feedbackPage, target: '_blank', rel: 'noopener', textContent: t`反馈问题`,
 });
 /* 这台设备能看到哪些页面，由会话决定 */
 let seen = {};
@@ -199,7 +201,7 @@ function wantCar(key) {
 /* 登录失效时后面带一个按钮；文字没变就不重画，免得正要点的按钮被换掉 */
 function showMessage(text, isError, account) {
   const node = byId('message');
-  const again = '重新登录';
+  const again = t`重新登录`;
   node.hidden = !text;
   node.classList.toggle('error', isError);
   if (node.textContent === text + (account ? again : '')) return;
@@ -239,7 +241,7 @@ function render(state) {
   byId('startup').hidden = !nothing;
   if (nothing) {
     byId('signin').hidden = byId('dashboard').hidden = true;
-    byId('startup').textContent = '暂时没有你可以看的车，请联系管理员。';
+    byId('startup').textContent = t`暂时没有你可以看的车，请联系管理员。`;
     if (workspaceKey) showSection('');
     return;
   }
@@ -249,7 +251,7 @@ function render(state) {
   for (const el of document.querySelectorAll('#native-login input, #native-login button')) el.disabled = busy;
   if (!busy) {
     byId('send-code').disabled = countdown > 0;
-    byId('native-submit').textContent = loginMode === 'sms' ? '登录' : '密码登录';
+    byId('native-submit').textContent = loginMode === 'sms' ? t`登录` : t`密码登录‖按钮`;
   }
   byId('cancel-login').hidden = !adding;
   // 已经有账号时，在「设置 → 同步与设置 → 自动备份」里恢复
@@ -257,13 +259,13 @@ function render(state) {
   if (signin) {
     wantCar('');
     if (workspaceKey) showSection('');
-    document.title = '登录 · NIO Mate';
+    document.title = t`登录 · NIO Mate`;
     byId('feedback').classList.toggle('error', Boolean(notice) || localError);
     byId('feedback').textContent = notice || localNotice || steps[phase] || '';
     const again = adding && adding !== 'new';
-    byId('title').textContent = again ? '重新登录「' + adding.title + '」' : adding ? '添加账号' : '连接' + brandNames[loginBrand] + '账号';
+    byId('title').textContent = again ? t`重新登录「${adding.title}」` : adding ? t`添加账号` : t`连接${brandNames[loginBrand]}账号`;
     byId('hint').hidden = !adding;
-    byId('hint').textContent = again ? '用这个账号原来的手机号。换成别的手机号不会保存，也不会多出一个账号。' : '每个品牌要分别登录，手机号可以相同。';
+    byId('hint').textContent = again ? t`用这个账号原来的手机号。换成别的手机号不会保存，也不会多出一个账号。` : t`每个品牌要分别登录，手机号可以相同。`;
     document.querySelector('.brand-tabs').hidden = again;
     if (!appVersion) void updateNotice();
     if (lookedFor !== adding) {
@@ -276,7 +278,7 @@ function render(state) {
   const shown = session.vehicles.find(car => car.selected);
   if (!busy && shown?.key === wantedCar) wantCar('');
   renderGarage(session, busy, time, wantedCar, companion);
-  if (companion) document.title = (companion.name || '老伙伴') + ' · NIO Mate';
+  if (companion) document.title = (companion.name || t`老伙伴`) + ' · NIO Mate';
   else renderRecent(session);
   stockAlerts(session);
   const key = companion?.key ?? session.workspaceKey;
@@ -288,9 +290,9 @@ function render(state) {
   }
   const ended = !companion && !notice && !busy && session.result === 'reauth';
   const info = notice || (companion ? '' : (phase === 'renewing' ? steps.renewing : '')
-    || (session.unbound ? '这个账号已解除绑定，已停止更新，以前的记录照常查看。' : session.result === 'reauth' ? '登录已失效，已停止更新，以前的记录照常查看。' + (level === 'admin' ? '' : '请联系管理员重新登录。') : '')
-    || (shown?.paused ? '这辆车已暂停记录，显示的是上次采样。可以在「设置 → 同步与设置 → 车辆 API」里恢复。' : '')
-    || (session.verification?.stale ? '最近同步失败，当前显示上次采样' : ''));
+    || (session.unbound ? t`这个账号已解除绑定，已停止更新，以前的记录照常查看。` : session.result === 'reauth' ? t`登录已失效，已停止更新，以前的记录照常查看。${(level === 'admin' ? '' : t`请联系管理员重新登录。`)}` : '')
+    || (shown?.paused ? t`这辆车已暂停记录，显示的是上次采样。可以在「设置 → 同步与设置 → 车辆 API」里恢复。` : '')
+    || (session.verification?.stale ? t`最近同步失败，当前显示上次采样` : ''));
   showMessage(info, Boolean(notice), ended && level === 'admin' ? state.accounts.find(account => account.key === session.account) : null);
 }
 
@@ -308,9 +310,9 @@ async function sync(action, key) {
       const headers = { 'X-Dash': '1' };
       if (key) headers['X-Vehicle'] = key;
       const response = await fetch('/api/' + action, { method: 'POST', headers });
-      if (response.status === 409) conflict = '其他操作正在进行，请稍后重试。';
-      else if (response.status === 404 && key) conflict = '车辆列表已更新，请重新选择。';
-      else if (response.status === 403) conflict = '你没有这项权限，请联系管理员。';
+      if (response.status === 409) conflict = t`其他操作正在进行，请稍后重试。`;
+      else if (response.status === 404 && key) conflict = t`车辆列表已更新，请重新选择。`;
+      else if (response.status === 403) conflict = t`你没有这项权限，请联系管理员。`;
       else if (!response.ok) throw new Error();
       else state = await response.json();
     }
@@ -341,7 +343,7 @@ async function sync(action, key) {
     const target = ['startup', 'dashboard'].find(name => !byId(name).hidden);
     const msg = byId(({ startup: 'startup', dashboard: 'message' })[target] || 'feedback');
     msg.hidden = false;
-    msg.textContent = '服务连接失败，正在重试…';
+    msg.textContent = t`服务连接失败，正在重试…`;
     msg.classList.add('error');
   } finally {
     if (id === sequence && !document.hidden) timer = setTimeout(() => sync(), delay);
@@ -387,7 +389,7 @@ function setFeedback(text, isError = false) {
 
 function updateSendCode() {
   const button = byId('send-code');
-  button.textContent = countdown > 0 ? countdown + 's 后重发' : '获取验证码';
+  button.textContent = countdown > 0 ? t`${countdown}s 后重发` : t`获取验证码`;
   button.disabled = countdown > 0;
 }
 
@@ -410,7 +412,7 @@ function setLoginMode(mode) {
   byId('mode-password').setAttribute('aria-selected', String(mode === 'password'));
   byId('code-row').hidden = mode !== 'sms';
   byId('password-row').hidden = mode !== 'password';
-  byId('native-submit').textContent = mode === 'sms' ? '登录' : '密码登录';
+  byId('native-submit').textContent = mode === 'sms' ? t`登录` : t`密码登录‖按钮`;
   localNotice = '';
   localError = false;
 }
@@ -420,7 +422,7 @@ async function postJson(path, body) {
     method: 'POST',
     headers: { 'X-Dash': '1', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-  }).catch(() => { throw new Error('连不上服务器，请检查网络或稍后再试'); });
+  }).catch(() => { throw new Error(t`连不上服务器，请检查网络或稍后再试`); });
 }
 
 const CAPTCHA_SCRIPT = 'https://cstaticdun.126.net/load.min.js';
@@ -432,7 +434,7 @@ function loadCaptchaScript() {
   if (existing) {
     return new Promise((resolve, reject) => {
       existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error('验证码组件加载失败')), { once: true });
+      existing.addEventListener('error', () => reject(new Error(t`验证码组件加载失败`)), { once: true });
     });
   }
   return new Promise((resolve, reject) => {
@@ -441,7 +443,7 @@ function loadCaptchaScript() {
     script.async = true;
     script.dataset.nioCaptcha = '1';
     // 留着没有用的，再点时等的还是这一个；要先登录的无线网会给出别的内容
-    const fail = () => { script.remove(); reject(new Error('验证码组件加载失败，请检查网络')); };
+    const fail = () => { script.remove(); reject(new Error(t`验证码组件加载失败，请检查网络`)); };
     script.onload = () => typeof window.initNECaptcha === 'function' ? resolve() : fail();
     script.onerror = fail;
     document.head.appendChild(script);
@@ -458,7 +460,7 @@ function openCaptcha(captchaId) {
   byId('captcha').hidden = false;
   byId('captcha-error').textContent = '';
   loadCaptchaScript().then(() => {
-    if (typeof window.initNECaptcha !== 'function') throw new Error('验证码组件不可用');
+    if (typeof window.initNECaptcha !== 'function') throw new Error(t`验证码组件不可用`);
     window.initNECaptcha({
       captchaId,
       element: '#captcha-box',
@@ -474,27 +476,27 @@ function openCaptcha(captchaId) {
         closeCaptcha();
         void sendLoginCode({ id, ticket, type: 'netease' });
       },
-      onError: () => { byId('captcha-error').textContent = '安全验证失败，请重试'; },
-    }, () => {}, () => { byId('captcha-error').textContent = '验证码组件初始化失败，请稍后重试'; });
+      onError: () => { byId('captcha-error').textContent = t`安全验证失败，请重试`; },
+    }, () => {}, () => { byId('captcha-error').textContent = t`验证码组件初始化失败，请稍后重试`; });
   }).catch(err => {
-    byId('captcha-error').textContent = err instanceof Error ? err.message : '验证码组件加载失败';
+    byId('captcha-error').textContent = err instanceof Error ? err.message : t`验证码组件加载失败`;
   });
 }
 
 async function sendLoginCode(captcha) {
   const mobile = byId('mobile').value.replace(/\D/g, '');
   if (!/^1\d{10}$/.test(mobile)) {
-    setFeedback('请输入正确的 11 位手机号', true);
+    setFeedback(t`请输入正确的 11 位手机号`, true);
     return;
   }
   byId('send-code').disabled = true;
-  setFeedback('正在发送验证码…');
+  setFeedback(t`正在发送验证码…`);
   try {
     const response = await postJson('/api/login/code', { brand: loginBrand, mobile, countryCode: '86', captcha });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || '获取验证码失败');
+    if (!response.ok) throw new Error(result.error || t`获取验证码失败`);
     if (result.ok) {
-      setFeedback('验证码已发送，请查收短信');
+      setFeedback(t`验证码已发送，请查收短信`);
       startCountdown(60);
       return;
     }
@@ -503,9 +505,9 @@ async function sendLoginCode(captcha) {
       openCaptcha(result.captchaId || CAPTCHA_ID);
       return;
     }
-    setFeedback(result.message || '获取验证码失败', true);
+    setFeedback(result.message || t`获取验证码失败`, true);
   } catch (err) {
-    setFeedback(err instanceof Error ? err.message : '获取验证码失败', true);
+    setFeedback(err instanceof Error ? err.message : t`获取验证码失败`, true);
   } finally {
     if (!countdown) byId('send-code').disabled = false;
   }
@@ -521,20 +523,20 @@ byId('native-login').addEventListener('submit', async event => {
   const mobile = byId('mobile').value.replace(/\D/g, '');
   const code = byId('code').value.replace(/\D/g, '');
   const password = byId('password').value;
-  if (!/^1\d{10}$/.test(mobile)) { setFeedback('请输入正确的 11 位手机号', true); return; }
-  if (loginMode === 'sms' && !/^\d{4,8}$/.test(code)) { setFeedback('请输入短信验证码', true); return; }
-  if (loginMode === 'password' && !password) { setFeedback('请输入密码', true); return; }
-  setFeedback('正在登录' + brandNames[loginBrand] + '账号…');
+  if (!/^1\d{10}$/.test(mobile)) { setFeedback(t`请输入正确的 11 位手机号`, true); return; }
+  if (loginMode === 'sms' && !/^\d{4,8}$/.test(code)) { setFeedback(t`请输入短信验证码`, true); return; }
+  if (loginMode === 'password' && !password) { setFeedback(t`请输入密码`, true); return; }
+  setFeedback(t`正在登录${brandNames[loginBrand]}账号…`);
   submitted = false;
   for (const el of document.querySelectorAll('#native-login input, #native-login button')) el.disabled = true;
   try {
     const response = await postJson('/api/login/native', {
       brand: loginBrand, account: adding?.key, mode: loginMode, mobile, countryCode: '86', code, password,
     });
-    if (response.status === 409) { setFeedback('其他操作正在进行，请稍后重试', true); return; }
+    if (response.status === 409) { setFeedback(t`其他操作正在进行，请稍后重试`, true); return; }
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
-      throw new Error(body.error || '登录失败，请稍后重试');
+      throw new Error(body.error || t`登录失败，请稍后重试`);
     }
     submitted = true;
     byId('code').value = '';
@@ -543,7 +545,7 @@ byId('native-login').addEventListener('submit', async event => {
     localError = false;
     await sync();
   } catch (err) {
-    setFeedback(err instanceof Error ? err.message : '登录失败，请稍后重试', true);
+    setFeedback(err instanceof Error ? err.message : t`登录失败，请稍后重试`, true);
   } finally {
     for (const el of document.querySelectorAll('#native-login input, #native-login button')) el.disabled = false;
     byId('send-code').disabled = countdown > 0;

@@ -1,6 +1,7 @@
 // The system widgets of the Mac app. They only show what the app last wrote to `system-widget/` in
 // its data folder (src-tauri/src/system_widget.rs): the wording comes from the menu-bar panel, so
-// nothing about cars is decided here. How it is built: scripts/mac-widget.mjs.
+// nothing about cars is decided here. How it is built: scripts/mac-widget.mjs. Texts written here are
+// in Chinese; macOS looks up the English in Localizable.strings, made from `english` in that script.
 
 import AppIntents
 import ImageIO
@@ -58,7 +59,7 @@ struct Board: Decodable {
 /// The name of a car, and not its id: macOS shows the value itself. An entity with both can be
 /// chosen too, but macOS 27 then gives the widget nothing ("not a registered AppEntity identifier").
 struct CarNames: DynamicOptionsProvider {
-    static let current = "跟随当前车辆"
+    static let current = String(localized: "跟随当前车辆")
 
     func results() async throws -> [String] { [Self.current] + Board.load().names.map(\.name) }
     func defaultResult() async -> String? { Self.current }
@@ -182,7 +183,7 @@ struct Lock: View {
         if let locked = car.locked {
             Image(systemName: locked ? "lock.fill" : "lock.open.fill").font(.system(size: 11))
                 .foregroundStyle(!locked && car.tone == "warn" ? Color.warn : .secondary)
-                .accessibilityLabel(locked ? "已上锁" : "未上锁")
+                .accessibilityLabel(locked ? Text("已上锁") : Text("未上锁"))
         }
     }
 }
@@ -227,7 +228,7 @@ struct Line: View {
         }
         .font(.system(size: 11, weight: old == nil && car.tone == "warn" ? .semibold : .regular))
         .foregroundStyle(old != nil ? .secondary : car.tone == "warn" ? Color.warn : car.tone == "charge" ? .charge : .secondary)
-        .accessibilityLabel(old.map { "\($0) 的读数" } ?? car.line)
+        .accessibilityLabel(old.map { Text("\($0) 的读数") } ?? Text(car.line))
     }
 }
 
@@ -289,7 +290,7 @@ struct Nothing: View {
     var body: some View {
         VStack(spacing: 4) {
             Text("NIO Mate").font(.system(size: 13, weight: .semibold))
-            Text(board.note ?? "打开应用后显示车况").font(.system(size: 12)).foregroundStyle(.secondary)
+            (board.note.map { Text($0) } ?? Text("打开应用后显示车况")).font(.system(size: 12)).foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.center)
     }

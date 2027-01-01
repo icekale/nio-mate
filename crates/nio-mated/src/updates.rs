@@ -161,6 +161,7 @@ pub fn tell(data_dir: &Path, options: &DispatchOptions, now: i64) {
     };
     let title = format!("{name}有新版本 v{version}");
     let body = format!("打开{place}「设置 → 应用更新」，查看更新内容和步骤。");
+    let (title, body) = (options.rules.say(&title), options.rules.say(&body));
     if let Some(queue) = &options.desktop_notify_file {
         enqueue_desktop_notification(queue, &title, &body, "update", None, now);
     }

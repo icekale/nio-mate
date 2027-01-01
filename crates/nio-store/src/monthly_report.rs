@@ -33,13 +33,37 @@ fn whole(value: f64) -> String {
     out
 }
 
-fn day_text(day: &str) -> String {
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// "2 charges"
+fn count(n: impl Into<i64>, word: &str) -> String {
+    let n = n.into();
+    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+}
+
+fn day_text(day: &str, english: bool) -> String {
     let number = |range| {
         day.get(range)
             .and_then(|text: &str| text.parse::<u32>().ok())
     };
     let (month, day) = (number(5..7).unwrap_or(0), number(8..10).unwrap_or(0));
-    format!("{month} 月 {day} 日")
+    match MONTHS.get(month.wrapping_sub(1) as usize) {
+        Some(name) if english => format!("{name} {day}"),
+        _ => format!("{month} 月 {day} 日"),
+    }
 }
 
 /// One car in one month. The amounts are the ones of the statistics page.
@@ -97,7 +121,7 @@ impl Month {
         row.swap_cost + row.charge_cost + row.parking_cost + self.service + self.fixed
     }
 
-    fn details(&self, with_distance: bool) -> String {
+    fn details(&self, with_distance: bool, english: bool) -> String {
         let row = &self.row;
         let price = |cost: f64| match cost > 0.0 {
             true => format!(" ¥{}", whole(cost)),
@@ -108,32 +132,53 @@ impl Month {
             parts.push(format!("{} km", whole(row.drive_distance_km)));
         }
         if row.swap_count > 0 {
-            parts.push(format!(
-                "换电 {} 次{}",
-                row.swap_count,
-                price(row.swap_cost)
-            ));
+            let cost = price(row.swap_cost);
+            parts.push(match english {
+                true => format!("{}{cost}", count(row.swap_count, "swap")),
+                false => format!("换电 {} 次{cost}", row.swap_count),
+            });
         }
         if row.charge_count > 0 {
             let cost = price(row.charge_cost);
             // How often it was plugged in is only known of the recorded ones.
-            parts.push(match row.charge_estimated_count {
-                0 => format!("充电 {} 次{cost}", row.charge_count),
-                _ => format!("充电约 {} kWh{cost}", whole(row.charge_energy_kwh)),
+            let energy = whole(row.charge_energy_kwh);
+            parts.push(match (row.charge_estimated_count, english) {
+                (0, false) => format!("充电 {} 次{cost}", row.charge_count),
+                (0, true) => format!("{}{cost}", count(row.charge_count, "charge")),
+                (_, false) => format!("充电约 {energy} kWh{cost}"),
+                (_, true) => format!("about {energy} kWh charged{cost}"),
             });
         }
         if row.parking_cost > 0.0 {
-            parts.push(format!("停车{}", price(row.parking_cost)));
+            let word = if english { "parking" } else { "停车" };
+            parts.push(format!("{word}{}", price(row.parking_cost)));
         }
         if self.visits > 0 {
-            parts.push(format!("维保 {} 次{}", self.visits, price(self.service)));
+            let cost = price(self.service);
+            parts.push(match english {
+                true => format!("{}{cost}", count(self.visits as i64, "service visit")),
+                false => format!("维保 {} 次{cost}", self.visits),
+            });
         }
-        parts.join("，")
+        parts.join(if english { ", " } else { "，" })
     }
 }
 
 /// "比上月多开 120 km，少花 ¥85"
-fn change(distance: Option<f64>, cost: Option<f64>) -> Option<String> {
+fn change(distance: Option<f64>, cost: Option<f64>, english: bool) -> Option<String> {
+    if english {
+        let word = |value: f64| if value > 0.0 { "more" } else { "less" };
+        let known = |value: &f64| value.abs() >= 0.5;
+        let distance = distance.filter(known);
+        let cost = cost.filter(known);
+        let parts = [
+            distance.map(|km| format!("{} km {}", whole(km), word(km))),
+            cost.map(|cost| format!("¥{} {}", whole(cost), word(cost))),
+        ];
+        let parts: Vec<_> = parts.into_iter().flatten().collect();
+        let text = format!("{} than the month before", parts.join(" and "));
+        return (!parts.is_empty()).then_some(text);
+    }
     let word = |value: f64| if value > 0.0 { "多" } else { "少" };
     let mut parts = Vec::new();
     if let Some(distance) = distance.filter(|distance| distance.abs() >= 0.5) {
@@ -153,6 +198,7 @@ impl Store {
         cars: &[(String, String)],
         month: &str,
         now: i64,
+        english: bool,
     ) -> Result<Option<MonthlyReport>> {
         let today = local_day_key(now, SHANGHAI_OFFSET_MS);
         let days = shift_month(month, -1).and_then(|before| Some((month_days(month)?, before)));
@@ -201,20 +247,26 @@ impl Store {
         let sum_before = |pick: fn(&Month) -> f64| rows.iter().map(|row| pick(&row.2)).sum::<f64>();
         let distance = |month: &Month| month.row.drive_distance_km;
         let mut lines = Vec::new();
+        let comma = if english { ", " } else { "，" };
         let total = [
             (sum(distance) > 0.0).then(|| format!("{} km", whole(sum(distance)))),
-            rows.iter()
-                .any(|row| row.1.has_costs())
-                .then(|| format!("花费 ¥{}", whole(sum(Month::cost)))),
+            rows.iter().any(|row| row.1.has_costs()).then(|| {
+                let cost = whole(sum(Month::cost));
+                match english {
+                    true => format!("¥{cost} spent"),
+                    false => format!("花费 ¥{cost}"),
+                }
+            }),
         ];
         let total: Vec<_> = total.into_iter().flatten().collect();
         if !total.is_empty() {
             let cars = match rows.len() {
                 1 => String::new(),
+                count if english => format!("{count} cars: "),
                 2 => "两辆车共 ".to_string(),
                 count => format!("{count} 辆车共 "),
             };
-            lines.push(format!("{cars}{}", total.join("，")));
+            lines.push(format!("{cars}{}", total.join(comma)));
         }
 
         // Compared only with a month that was recorded from its start, like on the page.
@@ -227,13 +279,14 @@ impl Store {
             });
             let distance = driven.then(|| sum(distance) - sum_before(distance));
             let cost = priced.then(|| sum(Month::cost) - sum_before(Month::cost));
-            lines.extend(change(distance, cost));
+            lines.extend(change(distance, cost, english));
         }
         for (name, current, ..) in &rows {
             let several = rows.len() > 1;
-            let details = current.details(several);
+            let details = current.details(several, english);
             if !details.is_empty() {
                 lines.push(match several {
+                    true if english => format!("{name}: {details}"),
                     true => format!("{name}：{details}"),
                     false => details,
                 });
@@ -241,7 +294,12 @@ impl Store {
         }
         let fixed = sum(|month| month.fixed);
         if fixed >= 0.5 {
-            lines.push(format!("固定支出 ¥{}", whole(fixed)));
+            let word = if english {
+                "Fixed costs"
+            } else {
+                "固定支出"
+            };
+            lines.push(format!("{word} ¥{}", whole(fixed)));
         }
 
         // The page counts a month as complete when the first record is from its first two days.
@@ -261,6 +319,20 @@ impl Store {
             }
         }
         for ((day, distance), names) in starts {
+            let from = day_text(day, english);
+            if english {
+                let what = if distance {
+                    "distance and charging"
+                } else {
+                    "charging"
+                };
+                let who = match names.len() == rows.len() {
+                    true => String::new(),
+                    false => format!("{}: ", names.join(", ")),
+                };
+                lines.push(format!("{who}{what} recorded since {from}"));
+                continue;
+            }
             let who = match names.len() == rows.len() {
                 true => String::new(),
                 false => format!("{} 的", names.join("、")),
@@ -270,20 +342,31 @@ impl Store {
             } else {
                 "充电"
             };
-            lines.push(format!("{who}{what}从 {}开始记录", day_text(day)));
+            lines.push(format!("{who}{what}从 {from}开始记录"));
         }
         let unpriced: usize = rows.iter().map(|row| row.1.unpriced).sum();
         if unpriced > 0 {
             let estimated = rows.iter().any(|row| row.1.row.charge_estimated_count > 0);
-            lines.push(match estimated {
-                true => "有些补能没有费用记录，未计入花费".to_string(),
-                false => format!("{unpriced} 次没有费用记录，未计入花费"),
+            lines.push(match (estimated, english) {
+                (true, false) => "有些补能没有费用记录，未计入花费".to_string(),
+                (false, false) => format!("{unpriced} 次没有费用记录，未计入花费"),
+                (true, true) => "Some charges have no cost and are not included".to_string(),
+                (false, true) => format!("{unpriced} without a cost, not included"),
             });
         }
-        let so_far = if today > last { "" } else { "（至今）" };
-        let number = first.get(5..7).and_then(|text| text.parse::<u32>().ok());
+        let over = today > last;
+        let number = first.get(5..7).and_then(|text| text.parse::<usize>().ok());
+        let number = number.unwrap_or(0);
+        let name = MONTHS.get(number.wrapping_sub(1)).filter(|_| english);
+        let title = match name {
+            Some(name) => format!(
+                "Driving report for {name}{}",
+                if over { "" } else { " (so far)" }
+            ),
+            None => format!("{number} 月用车月报{}", if over { "" } else { "（至今）" }),
+        };
         Ok(Some(MonthlyReport {
-            title: format!("{} 月用车月报{so_far}", number.unwrap_or(0)),
+            title,
             body: lines.join("\n"),
         }))
     }

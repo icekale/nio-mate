@@ -1,41 +1,82 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { navGroups, pageLabels } from "../apps/web/nav.js";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const names = ["index.html", "features.html", "cars.html", "updates.html", "docs.html", "ai.html", "install.html", "guide.html", "faq.html", "feedback.html"];
-const pages = new Map(names.map(name => [name, read(`site/${name}`)]));
+// 中文页在 site/，英文页在 site/en/，文件名相同
+const folders = ["", "en/"];
+const pages = new Map(folders.flatMap(folder => names.map(name => [folder + name, read(`site/${folder}${name}`)] as const)));
+const each = (name: string) => folders.map(folder => [folder, pages.get(folder + name)!] as const);
+// 英文界面的译文。菜单里有的词以导航的写法为准，例如「补能‖导航」
+const { nioWords: words, nioServerWords: serverWords }: Record<"nioWords" | "nioServerWords", Record<string, string>> = runInNewContext(`window = {}; ${read("apps/web/lang/en.js")}; window`);
+const navKeys = [...read("apps/web/nav.js").matchAll(/t`([^`]+)`/g)].map(([, key]) => key);
+const inEnglish = (label: string) => words[navKeys.find(key => key.split("‖")[0] === label) ?? label];
+
 test("三套配色用到的图片都在", () => {
   const shots = [...pages.values()].join("").matchAll(/data-shot="([^"]+)"/g);
   const files = new Set([...shots].flatMap(([, name]) => ["nio", "onvo", "firefly"].map(skin => `img/${name.replace("$", skin)}`)));
   assert.ok(files.size > 20);
   for (const file of files) assert.ok(existsSync(new URL(`../site/${file}`, import.meta.url)), file);
+  // 没有脚本时看到的是蔚来配色的同一张图
+  for (const [name, page] of pages) for (const [, shot, src] of page.matchAll(/data-shot="([^"]+)" (?:src|srcset)="([^"]+)"/g)) {
+    assert.equal(src, `${name.startsWith("en/") ? "../" : ""}img/${shot.replace("$", "nio")}`, name);
+  }
 });
 
+type DeskWords = Record<string, string | string[] | ((...values: string[]) => string)>;
+const desk: Record<"zh" | "en", DeskWords> = runInNewContext(`${read("site/desk.js")}\n;deskWords`);
+
 test("首屏的演示桌面：车图都在，提醒的文字和应用发的一样", () => {
-  const demo = pages.get("index.html")!, alerts = read("crates/nio-mated/src/vehicle_alerts.rs");
-  const pictures = [...demo.matchAll(/pic: '([^']+)'/g)].map(([, file]) => file);
+  const alerts = read("crates/nio-mated/src/vehicle_alerts.rs");
+  const pictures = [...read("site/desk.js").matchAll(/pic: '([^']+)'/g)].map(([, file]) => file);
   assert.equal(pictures.length, 5);
-  for (const file of pictures) assert.ok(existsSync(new URL(`../site/${file}`, import.meta.url)), file);
-  const shown = demo.match(/const alerts = (.+);/)![1];
-  for (const text of ["车辆电量偏低", "车辆未上锁", "车辆已驻车但尚未上锁，请确认后锁车"]) {
-    assert.ok(shown.includes(`'${text}'`), text);
-    assert.ok(alerts.includes(`"${text}"`), text);
+  for (const file of pictures) assert.ok(existsSync(new URL(`../site/img/${file}`, import.meta.url)), file);
+  for (const text of [desk.zh.lowAlert, desk.zh.openAlert, desk.zh.openText]) assert.ok(alerts.includes(`"${text}"`), `${text}`);
+});
+
+test("首屏的演示桌面：两种语言的字一一对应，英文和应用一样", () => {
+  // 主页自己写的，应用里没有这几句
+  const own = new Set(["mine", "picture", "hide", "hideNote", "close", "syncedNow"]);
+  const samples: Record<string, string[]> = { lowText: ["18", "87"], battery: ["75"], range: ["450 km"], actual: ["364 km"], full: ["14:35"], read: ["ES6", "2 分钟前"], refresh: ["ES6"], refreshing: ["ES6"], switched: ["ES6"] };
+  const known = Object.entries({ ...serverWords, ...words });
+  const patterns = known.filter(([source]) => /\{\d\}/.test(source) && /[\u4e00-\u9fff]/.test(source)).sort(([a], [b]) => b.replace(/\{\d\}/g, "").length - a.replace(/\{\d\}/g, "").length);
+  // 先找整句，再找带值的句子，值也照样翻译
+  const translate = (text: string): string => {
+    const whole = inEnglish(text) ?? serverWords[text];
+    if (whole !== undefined || !/[\u4e00-\u9fff]/.test(text)) return whole ?? text;
+    for (const [source, english] of patterns) {
+      const match = new RegExp(`^${source.split(/\{\d\}/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("(.*?)")}$`).exec(text);
+      if (match) return english.replace(/\{(\d)(?:#([^|}]+)\|([^}]+))?\}/g, (_, at, one, many) => one ? (match[+at + 1] === "1" ? one : many) : translate(match[+at + 1]!));
+    }
+    return `没有译文：${text}`;
+  };
+  assert.deepEqual(Object.keys(desk.en), Object.keys(desk.zh));
+  let checked = 0;
+  for (const [key, chinese] of Object.entries(desk.zh)) {
+    const english = desk.en[key]!, values = samples[key] ?? ["ES6"];
+    const say = (word: typeof chinese, given: string[]) => typeof word === "function" ? [word(...given)] : [word].flat();
+    const shown = say(english, values.map(translate));
+    for (const text of shown) assert.doesNotMatch(text, /[\u3000-\u9fff\uff00-\uffef]/, key);
+    if (own.has(key)) continue;
+    assert.deepEqual(shown, say(chinese, values).map(translate), key);
+    checked += shown.length;
   }
+  assert.ok(checked > 45);
 });
 
 test("各页的文件、链接和复制按钮都有对应的内容", () => {
   for (const [name, page] of pages) {
     const links = [...page.matchAll(/(?:src|srcset|href)="([^":]+)"/g)].map(([, link]) => link);
     for (const link of new Set(links)) {
-      const [file, id] = link.split("#");
-      assert.ok(existsSync(new URL(`../site/${file || name}`, import.meta.url)), `${name}: ${link}`);
-      if (id) assert.ok(pages.get(file || name)!.includes(`id="${id}"`), `${name}: ${link}`);
+      const [file, id] = link.split("#"), to = file ? posix.join(posix.dirname(name), file) : name;
+      assert.ok(existsSync(new URL(`../site/${to}`, import.meta.url)), `${name}: ${link}`);
+      if (id) assert.ok(pages.get(to)!.includes(`id="${id}"`), `${name}: ${link}`);
     }
     for (const [, id] of page.matchAll(/data-copy="([^"]+)"/g)) assert.ok(page.includes(`id="${id}"`), `${name}: ${id}`);
   }
@@ -43,36 +84,80 @@ test("各页的文件、链接和复制按钮都有对应的内容", () => {
 
 test("各页的导航和页尾相同，标出当前页", () => {
   const part = (page: string, tag: RegExp) => page.match(tag)![0].replace(/ aria-current="page"/, "").replace(/\n\s*/g, "");
-  const home = pages.get("index.html")!;
-  for (const [name, page] of pages) {
-    for (const tag of [/<nav class="nav"[\s\S]*?<\/nav>/, /<footer>[\s\S]*?<\/footer>/]) assert.equal(part(page, tag), part(home, tag), name);
+  for (const [folder, home] of each("index.html")) for (const name of names) {
+    const page = pages.get(folder + name)!;
+    for (const tag of [/<nav class="nav"[\s\S]*?<\/nav>/, /<footer>[\s\S]*?<\/footer>/]) assert.equal(part(page, tag), part(home, tag), folder + name);
     const here = { "guide.html": "docs.html", "ai.html": "docs.html" }[name] ?? name;
-    assert.equal(page.match(/<nav class="nav"[\s\S]*? href="([^"]+)" aria-current="page"[\s\S]*?<\/nav>/)?.[1], name === "index.html" ? undefined : here, name);
+    assert.equal(page.match(/<nav class="nav"[\s\S]*? href="([^"]+)" aria-current="page"[\s\S]*?<\/nav>/)?.[1], name === "index.html" ? undefined : here, folder + name);
+  }
+});
+
+test("中英文的页面、位置和语言链接一一对应", () => {
+  for (const folder of folders) assert.deepEqual(readdirSync(new URL(`../site/${folder}`, import.meta.url)).filter(name => name.endsWith(".html")).sort(), [...names].sort(), folder);
+  for (const name of names) {
+    const [chinese, english] = each(name).map(([, page]) => page), at = `https://niomate.net/`, file = name === "index.html" ? "" : name;
+    const ids = (page: string) => [...page.matchAll(/ (?:id|data-copy|data-panel|name)="[^"]+"/g)].map(([id]) => id);
+    assert.deepEqual(ids(english), ids(chinese), name);
+    assert.match(chinese, /^<!doctype html>\n<html lang="zh-CN">/);
+    assert.match(english, /^<!doctype html>\n<html lang="en">/);
+    for (const [folder, page] of each(name)) {
+      const links = [...page.matchAll(/<link rel="(canonical|alternate)"(?: hreflang="([^"]+)")? href="([^"]+)">/g)].map(([, rel, lang, to]) => `${lang ?? rel} ${to}`);
+      assert.deepEqual(links, [`canonical ${at}${folder}${file}`, `zh-CN ${at}${file}`, `en ${at}en/${file}`, `x-default ${at}en/${file}`], folder + name);
+    }
+    assert.ok(chinese.includes(`<a class="lang" href="en/${name}" hreflang="en" lang="en">English</a>`), name);
+    assert.ok(english.includes(`<a class="lang" href="../${name}" hreflang="zh-CN" lang="zh-CN">中文</a>`), name);
+  }
+});
+
+test("英文页里没有漏译的中文", () => {
+  for (const name of names) {
+    const page = pages.get(`en/${name}`)!.replace(/<a class="lang"[^>]*>中文<\/a>/, "").replace(/<!--[\s\S]*?-->|<style>[\s\S]*?<\/style>/g, "");
+    // 接收函数按中文认安装方式，这几个值不显示出来
+    const shown = page.replace(/<script>[\s\S]*?<\/script>/g, "").replace(/(name="app" value=)"[^"]+"/g, "$1");
+    assert.doesNotMatch(shown, /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/, name);
+    for (const [, script] of page.matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotMatch(script.replace(/\/\/ .*$/gm, "").replace(/way = \{[^}]+\}/, ""), /[\u3000-\u9fff]/, name);
+  }
+});
+
+test("有英文截图的，英文页就用英文的", () => {
+  const has = (file: string) => existsSync(new URL(`../site/img/en/${file}`, import.meta.url));
+  for (const name of names) {
+    const page = pages.get(`en/${name}`)!;
+    for (const [, shot] of page.matchAll(/data-shot="([^"]+)"/g)) assert.equal(shot.startsWith("en/"), ["nio", "onvo", "firefly"].every(skin => has(shot.replace("en/", "").replace("$", skin))), `${name}: ${shot}`);
+    // 宣传片封面和没有脚本时的首屏截图不分配色
+    for (const [, file] of page.replace(/data-shot="[^"]+" (?:src|srcset)="[^"]+"/g, "").matchAll(/(?:src|srcset)="\.\.\/img\/([^"/]+)"/g)) assert.ok(!has(file), `${name}: ${file}`);
   }
 });
 
 test("以前发出去的主页链接转到现在的页面", () => {
-  const script = pages.get("index.html")!.match(/<script>([\s\S]*?)<\/script>/)![1];
-  const open = (hash: string) => { let to = ""; runInNewContext(script, { location: { hash, replace(next: string) { to = next; } } }); return to; };
-  // 拆页以前主页上的全部位置，首屏、宣传片、隐私和配色还在主页
-  for (const id of ["record", "trip", "trip-speed", "cost", "cost-swaps", "mac-look", "mac-look-calm", "android", "android-app", "also", "skins", "brands", "install", "ai", "docker", "updates", "faq"]) {
-    const [file, at] = open(`#${id}`).split("#");
-    assert.ok(pages.has(file) && file !== "index.html", id);
-    if (at) assert.ok(pages.get(file)!.includes(`id="${at}"`), id);
+  for (const [folder, page] of each("index.html")) {
+    const script = page.match(/<script>([\s\S]*?)<\/script>/)![1];
+    const open = (hash: string) => { let to = ""; runInNewContext(script, { location: { hash, replace(next: string) { to = next; } } }); return to; };
+    // 拆页以前主页上的全部位置，首屏、宣传片、隐私和配色还在主页
+    for (const id of ["record", "trip", "trip-speed", "cost", "cost-swaps", "mac-look", "mac-look-calm", "android", "android-app", "also", "skins", "brands", "install", "ai", "docker", "updates", "faq"]) {
+      const [file, at] = open(`#${id}`).split("#");
+      assert.ok(pages.has(folder + file) && file !== "index.html", id);
+      if (at) assert.ok(pages.get(folder + file)!.includes(`id="${at}"`), id);
+    }
+    for (const id of ["", "#film", "#private", "#onvo", "#firefly"]) assert.equal(open(id), "");
   }
-  for (const id of ["", "#film", "#private", "#onvo", "#firefly"]) assert.equal(open(id), "");
 });
 
 test("更新页每个版本都链接到自己的发布页", () => {
-  const versions = [...pages.get("updates.html")!.matchAll(/<h3>(v[\d.]+)<small>.*?<\/h3>(.*?)<ul>/g)];
-  assert.ok(versions.length > 5);
-  for (const [, version, link] of versions) assert.ok(link.includes(`href="https://github.com/icekale/nio-mate/releases/tag/${version}"`), version);
+  const [chinese, english] = each("updates.html").map(([, page]) => [...page.matchAll(/<h3>(v[\d.]+)<small>.*?<\/h3>(.*?)<ul>(.*?)<\/ul>/g)]);
+  assert.ok(chinese.length > 5);
+  for (const [, version, link] of [...chinese, ...english]) assert.ok(link.includes(`href="https://github.com/icekale/nio-mate/releases/tag/${version}"`), version);
+  // 两种语言的版本和条数相同
+  const shape = (versions: string[][]) => versions.map(([, version, , list]) => `${version} ${list.split("<li>").length - 1}`);
+  assert.deepEqual(shape(english), shape(chinese));
 });
 
 test("宣传片点了才下载，可以边下边播", () => {
-  const page = pages.get("index.html")!;
-  const [, ...films] = page.match(/<a class="film" href="([^"]+)" data-film data-tall="([^"]+)"><picture>.*? loading="lazy"/)!;
-  assert.doesNotMatch(page, /<video|autoplay|preload/);
+  const [films, same] = each("index.html").map(([folder, page]) => {
+    assert.doesNotMatch(page, /<video|autoplay|preload/);
+    return page.match(/<a class="film" href="([^"]+)" data-film data-tall="([^"]+)"><picture>.*? loading="lazy"/)!.slice(1).map(film => posix.join(folder, film));
+  });
+  assert.deepEqual(same, films);
   // 索引在最前面，浏览器不用下载完就能开始播放
   for (const name of films) {
     const film = readFileSync(new URL(`../site/${name}`, import.meta.url));
@@ -81,15 +166,16 @@ test("宣传片点了才下载，可以边下边播", () => {
 });
 
 test("主页的行程没有脚本时也能看，读数和数据一致", () => {
-  const page = pages.get("index.html")!;
-  const points: number[][] = JSON.parse(page.match(/data-points='([^']+)'/)![1]);
-  assert.equal(points.length, 40);
-  for (let i = 1; i < points.length; i++) assert.ok(points[i][3] > points[i - 1][3] && points[i][4] <= points[i - 1][4], `${i}`);
-  const input = page.match(/<input type="range" min="0" max="39" value="(\d+)"[^>]* hidden>/)!;
-  const [x, y, speed, km, soc] = points[Number(input[1])];
-  assert.ok(page.includes(`class="here" cx="${x}" cy="${y}"`));
-  const shown = (name: string) => page.match(new RegExp(`data-now="${name}">([^<]+)<`))![1];
-  assert.deepEqual([shown("speed"), shown("km"), shown("soc")], [String(speed), km.toFixed(1), soc.toFixed(1)]);
+  for (const [, page] of each("index.html")) {
+    const points: number[][] = JSON.parse(page.match(/data-points='([^']+)'/)![1]);
+    assert.equal(points.length, 40);
+    for (let i = 1; i < points.length; i++) assert.ok(points[i][3] > points[i - 1][3] && points[i][4] <= points[i - 1][4], `${i}`);
+    const input = page.match(/<input type="range" min="0" max="39" value="(\d+)"[^>]* hidden>/)!;
+    const [x, y, speed, km, soc] = points[Number(input[1])];
+    assert.ok(page.includes(`class="here" cx="${x}" cy="${y}"`));
+    const shown = (name: string) => page.match(new RegExp(`data-now="${name}">([^<]+)<`))![1];
+    assert.deepEqual([shown("speed"), shown("km"), shown("soc")], [String(speed), km.toFixed(1), soc.toFixed(1)]);
+  }
 });
 
 test("发布时每页的样式和脚本都带同一个版本号，内容不变版本就不变", () => {
@@ -98,8 +184,12 @@ test("发布时每页的样式和脚本都带同一个版本号，内容不变�
     try {
       cpSync(new URL("../site", import.meta.url), dir, { recursive: true, filter: file => !/\.(mp4|webp)$/.test(file) });
       execFileSync(process.execPath, [new URL("stamp-site.mjs", import.meta.url).pathname, dir]);
-      const files = names.map(name => readFileSync(join(dir, name), "utf8"));
+      const files = [...pages.keys()].map(name => readFileSync(join(dir, name), "utf8"));
       assert.match(readFileSync(join(dir, "site.css"), "utf8"), /heading\.woff2\?v=[0-9a-f]{8}"/);
+      // 首屏桌面的两个文件只有主页有
+      const desks = folders.map(folder => readFileSync(join(dir, folder, "index.html"), "utf8")).map(page => [...page.matchAll(/desk\.(?:css|js)[^"]*"/g)].map(([file]) => file));
+      assert.match(desks[0]!.join(" "), /^desk\.css\?v=[0-9a-f]{8}" desk\.js\?v=[0-9a-f]{8}"$/);
+      assert.deepEqual(desks[1], desks[0]);
       return new Set(files.map(page => ["css", "js"].map(kind => page.match(new RegExp(`site\\.${kind}\\?v=[0-9a-f]{8}"`))![0]).join(" ")));
     } finally { rmSync(dir, { recursive: true }); }
   };
@@ -145,20 +235,44 @@ test("各页和给 AI 的安装命令与 README 一致", () => {
     // 局域网访问的命令只有端口和访问密码不同
     words(command.replace(/ -p 17861:17861 \\\n\s+-e NIO_WEB_PASSWORD='[^']+'/, " -p 127.0.0.1:17861:17861")));
   const [expected] = commands(read("README.md"));
-  const shown = [...pages.values()].flatMap(commands);
-  assert.equal(shown.length, 3);
-  for (const command of shown) assert.equal(command, expected);
-  const compose = pages.get("install.html")!.match(/id="compose"[^>]*>([\s\S]*?)<\/pre>/)![1];
-  for (const part of ["/tmp:rw,nosuid,nodev,mode=1777,size=64m", "no-new-privileges:true", "nio-mate-data:/data", "nio-mate-keys:/keys", "ghcr.io/icekale/nio-mate:latest"]) {
-    assert.ok(expected.includes(part) && compose.includes(part), part);
+  for (const folder of folders) {
+    const shown = names.flatMap(name => commands(pages.get(folder + name)!));
+    assert.equal(shown.length, 3);
+    for (const command of shown) assert.equal(command, expected);
+    const compose = pages.get(`${folder}install.html`)!.match(/id="compose"[^>]*>([\s\S]*?)<\/pre>/)![1];
+    for (const part of ["/tmp:rw,nosuid,nodev,mode=1777,size=64m", "no-new-privileges:true", "nio-mate-data:/data", "nio-mate-keys:/keys", "ghcr.io/icekale/nio-mate:latest"]) {
+      assert.ok(expected.includes(part) && compose.includes(part), part);
+    }
   }
+  // 其他命令两种语言逐字相同
+  const code = (page: string) => [...page.matchAll(/<pre id="(?!compose|cmd-lan)[^>]*tabindex="0"[^>]*>([\s\S]*?)<\/pre>/g)].map(([, text]) => text);
+  for (const name of names) assert.deepEqual(code(pages.get(`en/${name}`)!), code(pages.get(name)!), name);
 });
 
 test("各页发给 AI 的话相同，里面的网址打得开", () => {
-  const asks = [...pages.values()].flatMap(page => [...page.matchAll(/id="ai-prompt">([^<]+)</g)].map(([, ask]) => ask));
-  assert.equal(asks.length, 3);
-  assert.equal(new Set(asks).size, 1);
-  assert.ok(pages.has(asks[0].match(/https:\/\/niomate\.net\/(\S+)/)![1]));
+  for (const folder of folders) {
+    const asks = names.flatMap(name => [...pages.get(folder + name)!.matchAll(/id="ai-prompt">([^<]+)</g)].map(([, ask]) => ask));
+    assert.equal(asks.length, 3);
+    assert.equal(new Set(asks).size, 1);
+    assert.equal(asks[0].match(/https:\/\/niomate\.net\/(\S+)/)![1], `${folder}ai.html`);
+  }
+});
+
+test("写出来的网址和 README 的位置都在，英文页用英文的那一份", () => {
+  const slug = (title: string) => title.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, "").trim().replace(/\s/g, "-");
+  const headings = (file: string) => new Set([...read(file).matchAll(/^#+ (.+)$/gm)].map(([, title]) => slug(title)));
+  for (const [name, page] of pages) {
+    const english = name.startsWith("en/"), body = page.replace(/<head>[\s\S]*?<\/head>|<form id="form"[^>]*>/g, "");
+    for (const [, path, id] of body.matchAll(/https:\/\/niomate\.net\/([\w/.]*)(?:#([\w-]+))?/g)) {
+      assert.equal(path.startsWith("en/"), english, `${name}: ${path}`);
+      assert.ok(pages.get(path)!.includes(id ? `id="${id}"` : "<main"), `${name}: ${path}#${id}`);
+    }
+    for (const [, file = "README.md", id] of body.matchAll(/https:\/\/(?:github\.com\/icekale\/nio-mate(?:\/blob\/main\/)?|raw\.githubusercontent\.com\/icekale\/nio-mate\/main\/)([\w/.-]+\.md)?(?:#([^"]+))?"/g)) {
+      if (id) assert.ok(headings(file).has(id), `${name}: ${file}#${id}`);
+      else assert.ok(existsSync(new URL(`../${file}`, import.meta.url)), `${name}: ${file}`);
+      if (english && /README|configuration/.test(file) && (id || file !== "README.md")) assert.match(file, /\.en\.md$/, name);
+    }
+  }
 });
 
 test("功能说明里的入口和应用的菜单一致", () => {
@@ -169,6 +283,23 @@ test("功能说明里的入口和应用的菜单一致", () => {
     const pagesIn = navGroups.find(({ label }) => label === group)?.pages.map(page => pageLabels[page]) ?? [];
     for (const page of list.split("、")) assert.ok(pagesIn.includes(page), `${group} → ${page}`);
   }
+});
+
+test("英文页里的入口和界面上的字，与英文界面一致", () => {
+  const english = (path: string) => path.split(" → ").map(step => step.split("、").map(label => inEnglish(label) ?? label).join(", ")).join(" → ");
+  const paths = (page: string) => [...page.matchAll(/class="path">([^<]+)</g)].map(([, path]) => path);
+  const [chinese, shown] = each("guide.html").map(([, page]) => paths(page));
+  assert.equal(shown.length, chinese.length);
+  chinese.forEach((path, i) => { if (path.includes(" → ")) assert.equal(shown[i], english(path)); });
+  // 正文里用「」引的菜单和按钮，界面上有这个词的，英文页要写一样的
+  let found = 0;
+  for (const name of ["docs.html", "ai.html", "install.html", "guide.html", "faq.html"]) {
+    for (const [, label] of pages.get(name)!.matchAll(/「([^」]+)」/g)) {
+      const word = label.split(" → ").every(inEnglish) ? english(label) : undefined;
+      if (word) { found++; assert.ok(pages.get(`en/${name}`)!.includes(word), `${name}: ${label} → ${word}`); }
+    }
+  }
+  assert.ok(found > 20);
 });
 
 // 运行接收函数并提交一次，GitHub 换成假的。返回答复和向 GitHub 发了什么
@@ -226,18 +357,42 @@ test("空的、自动填表的、别的网站发来的和一小时内太多的�
 });
 
 test("反馈页和接收函数的地址、字段一致，用 http 打开也能提交", async () => {
-  const page = pages.get("feedback.html")!, receiver = read("deploy/edgeone/feedback.js");
-  assert.match(page, /<form id="form" action="https:\/\/niomate\.net\/api\/feedback" hidden>/);
-  const fields = new Set([...page.matchAll(/<(?:input|textarea)[^>]* name="([^"]+)"/g)].map(([, name]) => name));
-  for (const name of fields) assert.ok(receiver.includes(`'${name}'`), name);
-  assert.equal(fields.size, 6);
+  const receiver = read("deploy/edgeone/feedback.js");
+  for (const [, page] of each("feedback.html")) {
+    assert.match(page, /<form id="form" action="https:\/\/niomate\.net\/api\/feedback" hidden>/);
+    const fields = new Set([...page.matchAll(/<(?:input|textarea)[^>]* name="([^"]+)"/g)].map(([, name]) => name));
+    for (const name of fields) assert.ok(receiver.includes(`'${name}'`), name);
+    assert.equal(fields.size, 6);
+  }
   for (const origin of ["https://niomate.net", "http://niomate.net"]) assert.equal((await submit({ text: "问题" }, { origin })).allow, origin);
   assert.equal((await submit({ text: "问题" }, { origin: "https://a.test" })).allow, null);
 });
 
 test("从应用打开反馈页时，带来的安装方式都能选上", () => {
-  const page = pages.get("feedback.html")!, known = page.match(/way = \{([^}]+)\}/)![1]!;
-  const ways = [...known.matchAll(/(\w+): '([^']+)'/g)];
-  assert.deepEqual(ways.map(([, id]) => id), ["mac", "docker", "android"]);
-  for (const [, id, label] of ways) assert.ok(page.includes(`name="app" value="${label}"`), id);
+  const values = each("feedback.html").map(([, page]) => {
+    const ways = [...page.match(/way = \{([^}]+)\}/)![1]!.matchAll(/(\w+): '([^']+)'/g)];
+    assert.deepEqual(ways.map(([, id]) => id), ["mac", "docker", "android"]);
+    for (const [, id, label] of ways) assert.ok(page.includes(`name="app" value="${label}"`), id);
+    return [...page.matchAll(/name="app" value="([^"]+)"/g)].map(([, value]) => value);
+  });
+  // 维护者看到的安装方式，两种语言写成一样的
+  assert.deepEqual(values[1], values[0]);
+});
+
+test("英文反馈页不显示接收函数的中文说明", () => {
+  const page = pages.get("en/feedback.html")!, known = page.match(/reasons = \{([^}]+)\}/)![1];
+  const sent = new Set([...read("deploy/edgeone/feedback.js").matchAll(/answer\((\d+), \{ error: '[^']/g)].map(([, status]) => status));
+  assert.deepEqual([...known.matchAll(/(\d+): '/g)].map(([, status]) => status), [...sent].sort());
+  assert.doesNotMatch(page, /reply\.error/);
+});
+
+test("换配色时，英文页用上一级的图片", () => {
+  for (const [lang, folder] of [["zh-CN", "img/"], ["en", "../img/"]]) {
+    const picture = { tagName: "IMG", dataset: { shot: "$-web.webp" }, src: "" };
+    runInNewContext(read("site/site.js"), {
+      document: { documentElement: { lang, dataset: {} }, querySelectorAll: (what: string) => what === "[data-shot]" ? [picture] : [] },
+      location: { hash: "#onvo" }, localStorage: { getItem() {}, setItem() {} }, addEventListener() {},
+    });
+    assert.equal(picture.src, `${folder}onvo-web.webp`);
+  }
 });
