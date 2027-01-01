@@ -251,3 +251,29 @@ func TestPublicAddress(t *testing.T) {
 		t.Error("不应该启动 Tailscale")
 	}
 }
+
+// 提示跟随手机的语言
+func TestLanguage(t *testing.T) {
+	defer func() { english = false }()
+	phone := newTailnet(t.TempDir(), "phone")
+	// 没有人在听的地址：直连和外网地址都连不上
+	away := "http://127.0.0.1:1"
+	for _, want := range []struct {
+		english         bool
+		missing, public string
+	}{
+		{false, "还没有连接服务器", "连不上外网地址 " + away + "，请检查手机的网络"},
+		{true, "No server is connected yet", "Can't reach the public address " + away + ". Check the phone's network"},
+	} {
+		english = want.english
+		if err := phone.check("http://nas:17861"); err == nil || err.Error() != want.missing {
+			t.Error("没有服务器：", err)
+		}
+		phone.allow(away, "", away)
+		request, _ := http.NewRequest("GET", away+"/api", nil)
+		phone.send(request)
+		if got := phone.status().Problem; got != want.public {
+			t.Error("连不上外网地址：", got)
+		}
+	}
+}

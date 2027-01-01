@@ -5,6 +5,34 @@ import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "apps", "mac-widget");
 const run = (command, args) => execFileSync(command, args, { stdio: "inherit" });
+/** What Widget.swift and Metadata.appintents say by themselves. What they say about cars comes from the page. */
+export const english = {
+  "跟随当前车辆": "Follow the current car",
+  "选择车辆": "Choose a car",
+  "车辆": "Car",
+  "已上锁": "Locked",
+  "未上锁": "Unlocked",
+  "%@ 的读数": "Read %@",
+  "打开应用后显示车况": "Open the app to show your car",
+  "车况": "Vehicle status",
+  "电量、续航和车锁。默认跟随当前车辆，也可以固定一辆。": "Battery level, range and lock. Follows the current car unless you choose one.",
+  "全部车辆": "All cars",
+  "同时看几辆车，最多 3 辆。": "See up to 3 cars at once.",
+};
+
+/**
+ * Writes a table for each language, from { key: [Chinese, English] }. macOS only offers a bundle the languages it has a folder for, and
+ * a system in Traditional Chinese takes English unless there is a folder of its own.
+ */
+export function addLanguages(resources, table, words) {
+  for (const language of ["zh-Hans", "zh-Hant", "en"]) {
+    const dir = path.join(resources, `${language}.lproj`);
+    fs.mkdirSync(dir, { recursive: true });
+    const lines = Object.entries(words).map(([key, [chinese, translated]]) => `${JSON.stringify(key)} = ${JSON.stringify(language === "en" ? translated : chinese)};\n`);
+    fs.writeFileSync(path.join(dir, `${table}.strings`), lines.join(""), "utf8");
+  }
+}
+
 const plist = body => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -43,6 +71,7 @@ export function addWidget({ contents, mainBin, id, name, version }) {
     "-Xlinker", "-install_name", "-Xlinker", "@rpath/libReloadWidgets.dylib"]);
 
   fs.cpSync(path.join(source, "Metadata.appintents"), path.join(inside, "Resources", "Metadata.appintents"), { recursive: true });
+  addLanguages(path.join(inside, "Resources"), "Localizable", Object.fromEntries(Object.entries(english).map(([text, translated]) => [text, [text, translated]])));
   fs.writeFileSync(path.join(inside, "Info.plist"), plist(`  <key>CFBundleName</key><string>NIOMateWidget</string>
   <key>CFBundleDisplayName</key><string>${name}</string>
   <key>CFBundleIdentifier</key><string>${id}.widget</string>

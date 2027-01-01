@@ -2296,13 +2296,14 @@
       },
       "AlertsConfig": {
         "type": "object",
-        "required": ["NIO_ALERT_OFF", "NIO_ALERT_QUIET", "NIO_NOTIFY_WEBHOOK", "NIO_TELEGRAM_BOT_TOKEN", "NIO_TELEGRAM_CHAT_ID"],
+        "required": ["NIO_ALERT_OFF", "NIO_ALERT_QUIET", "NIO_NOTIFY_WEBHOOK", "NIO_TELEGRAM_BOT_TOKEN", "NIO_TELEGRAM_CHAT_ID", "NIO_LANG"],
         "properties": {
           "NIO_ALERT_OFF": { "type": "string" },
           "NIO_ALERT_QUIET": { "type": "string" },
           "NIO_NOTIFY_WEBHOOK": { "type": "string" },
           "NIO_TELEGRAM_BOT_TOKEN": { "type": "string" },
-          "NIO_TELEGRAM_CHAT_ID": { "type": "string" }
+          "NIO_TELEGRAM_CHAT_ID": { "type": "string" },
+          "NIO_LANG": { "type": "string", "enum": ["", "zh", "en"] }
         },
         "additionalProperties": false
       },

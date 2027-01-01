@@ -7,6 +7,9 @@
 <meta name="description" content="NIO Mate 最近几个版本改了什么。">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://niomate.net/updates.html">
+<link rel="alternate" hreflang="zh-CN" href="https://niomate.net/updates.html">
+<link rel="alternate" hreflang="en" href="https://niomate.net/en/updates.html">
+<link rel="alternate" hreflang="x-default" href="https://niomate.net/en/updates.html">
 <link rel="stylesheet" href="site.css">
 <script src="site.js"></script>
 <style>
@@ -28,7 +31,7 @@
 <body>
 
 <header class="top"><div class="wrap">
-  <nav class="nav" aria-label="网站导航">
+  <div class="masthead"><nav class="nav" aria-label="网站导航">
     <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
     <a href="features.html">功能</a>
     <a href="cars.html">支持车型</a>
@@ -38,7 +41,7 @@
     <a href="docs.html">文档</a>
     <a class="say" href="feedback.html">反馈问题</a>
     <a class="out" href="https://github.com/icekale/nio-mate" aria-label="GitHub 上的源代码"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span class="star" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1.8l3.15 6.4 7.05 1.02-5.1 4.98 1.2 7.02L12 17.9l-6.3 3.32 1.2-7.02-5.1-4.98 7.05-1.02z"/></svg></span></a>
-  </nav>
+  </nav><a class="lang" href="en/updates.html" hreflang="en" lang="en">English</a></div>
   <div class="doc-head">
     <div>
       <h1>更新</h1>
@@ -51,6 +54,7 @@
 <main class="page">
 <section><div class="wrap">
   <ol class="log">
+    <li><div><h3>v2.13.0<small>2027 年 1 月 1 日</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.13.0">GitHub 发布页</a></div><ul><li>网页、Mac、安卓、主页和文档都有了英文；应用默认跟随系统语言，也可以自己选</li><li>Docker 版的提醒默认仍是中文，可以在「提醒」里改</li></ul></li>
     <li><div><h3>v2.12.4<small>2027 年 1 月 1 日</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.12.4">GitHub 发布页</a></div><ul><li>Intel Mac 也能装了，安装包和 Apple 芯片的分开，文件名带 intel</li><li>Mac 版可以把车况放进系统小组件，和天气、日历对齐</li><li>Docker 镜像在 Docker Hub 也能下载</li><li>福利中心任务的奖励会显示，打开自动领奖后一起领</li><li>自动逛商城只在确定当天没打卡时才上报，被拒绝的福利请求不再反复发</li><li>库存提醒只在重新有货时响一次</li><li>读取恢复后，页面上的红字会自己消失</li></ul></li>
     <li><div><h3>v2.12.3<small>2027 年 1 月 1 日</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.12.3">GitHub 发布页</a></div><ul><li>在蔚来 APP 里合并过的行程，改按 APP「查看原旅程」的每一段算，单日里程不再偏高。更新后自动重算</li><li>「设置」最后可以直接反馈问题，不用登录</li></ul></li>
     <li><div><h3>v2.12.2<small>2027 年 1 月 1 日</small></h3><a href="https://github.com/icekale/nio-mate/releases/tag/v2.12.2">GitHub 发布页</a></div><ul><li>没有创建账户的 Docker 版，更严格地确认访问来自本机。端口开放给其他设备的，请尽快创建账户</li><li>Mac 版换车后，保存旅途、移除照片不会再改到另一辆车</li><li>换电订单不再漏记，自动开盲盒没领到的奖品会接着领</li><li>填了一半的内容、刚保存的旅途和固定支出，刷新失败时也不会丢</li><li>家庭成员里的管理员不能再用自动备份</li><li>安卓应用：改密码后不用重新登录，连不上时说明原因，通知权限会再问一次</li></ul></li>

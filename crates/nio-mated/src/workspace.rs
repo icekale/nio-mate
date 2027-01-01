@@ -289,6 +289,7 @@ const ALERT_ENV_KEYS: &[&str] = &[
     "NIO_NOTIFY_WEBHOOK",
     "NIO_TELEGRAM_BOT_TOKEN",
     "NIO_TELEGRAM_CHAT_ID",
+    "NIO_LANG",
 ];
 const MASKED: &str = "••••••••";
 

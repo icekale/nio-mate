@@ -51,14 +51,14 @@ class Saves(private val context: Context) {
 
     /** 返回给用户看的结果。 */
     fun end(id: Int): String {
-        val save = open.remove(id) ?: return "保存失败，请检查手机的剩余空间"
+        val save = open.remove(id) ?: return context.getString(R.string.save_failed)
         try {
             save.out.close()
         } catch (_: IOException) {
             context.contentResolver.delete(save.uri, null, null)
-            return "保存失败，请检查手机的剩余空间"
+            return context.getString(R.string.save_failed)
         }
         context.contentResolver.update(save.uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-        return if (save.image) "已保存到相册" else "已保存到「下载」"
+        return context.getString(if (save.image) R.string.saved_picture else R.string.saved_file)
     }
 }

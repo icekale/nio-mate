@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import type { VehicleStatistics } from "./statistics";
 
 const DAY = 86_400_000;
@@ -23,7 +24,7 @@ export interface Fuel { litersPer100Km: number | null; pricePerLiter: number | n
 /** `fuel` 没有填写时为 null，旧版服务器没有这一项 */
 export interface FixedCosts { pickedUp: string | null; costs: FixedCost[]; fuel?: Fuel | null }
 
-export const KIND_NAMES: Record<FixedCost["kind"], string> = { battery: "电池租金", insurance: "保险", other: "其他固定支出" };
+export const KIND_NAMES: Record<FixedCost["kind"], string> = { battery: t`电池租金`, insurance: t`保险`, other: t`其他固定支出` };
 
 /** 日期只作日历计算，统一用 UTC，不受浏览器时区影响 */
 const utc = (day: string) => Date.parse(`${day}T00:00:00Z`);

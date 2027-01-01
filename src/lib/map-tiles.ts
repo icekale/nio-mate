@@ -1,9 +1,10 @@
+import { t } from "../../apps/web/i18n.js";
 import { TILE_URL } from "../../apps/web/modules/core.js";
 import { wgs84ToGcj02 } from "./gcj02";
 
 export const MAP_TILES = {
   url: TILE_URL,
-  attribution: '&copy; <a href="https://www.amap.com/">高德地图</a>',
+  attribution: t`&copy; <a href="https://www.amap.com/">高德地图</a>`,
   subdomains: ["1", "2", "3", "4"],
   maxZoom: 18,
 };

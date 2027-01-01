@@ -11,7 +11,7 @@ enum class Tone { PLAIN, CHARGE, WARN }
 class Car(
     val id: String, val label: String, val picture: String?,
     val soc: Int?, val range: Int?, val locked: Boolean?, val low: Boolean,
-    val line: String, val tone: Tone, val at: Long?,
+    val line: Words, val tone: Tone, val at: Long?,
 )
 
 private val DOORS = listOf("front_left", "front_right", "rear_left", "rear_right").map { "door_ajar_${it}_status" } +
@@ -50,16 +50,16 @@ private fun carFrom(id: String, label: String, picture: String?, reading: JSONOb
     val actual = number("soc_status", "remaining_actual_range")
     val (line, tone) = when {
         // 不再读取以后，读数是旧的，不据此提醒
-        expired -> "已停止更新" to Tone.PLAIN
-        paused -> "已暂停记录" to Tone.PLAIN
-        reading?.opt("ok") == false -> "上次读取失败" to Tone.WARN
-        parked && locked == false -> "未锁车" to Tone.WARN
-        parked && open -> "有门窗没关" to Tone.WARN
-        state == 1.0 -> "行驶中" to Tone.PLAIN
-        state == 4.0 -> (if (number("fota_status", "fota_status") in setOf(3.0, 4.0)) "升级中" else "换电中") to Tone.PLAIN
+        expired -> Words(R.string.car_expired) to Tone.PLAIN
+        paused -> Words(R.string.car_paused) to Tone.PLAIN
+        reading?.opt("ok") == false -> Words(R.string.car_failed) to Tone.WARN
+        parked && locked == false -> Words(R.string.car_unlocked) to Tone.WARN
+        parked && open -> Words(R.string.car_open) to Tone.WARN
+        state == 1.0 -> Words(R.string.car_driving) to Tone.PLAIN
+        state == 4.0 -> Words(if (number("fota_status", "fota_status") in setOf(3.0, 4.0)) R.string.car_updating else R.string.car_swapping) to Tone.PLAIN
         charging -> chargeLine(number("soc_status", "estimate_charge_time"), number("soc_status", "sample_time")) to Tone.CHARGE
-        actual != null -> "实际 ${Math.round(actual)} km" to Tone.PLAIN
-        else -> (if (status == null) "等待读取" else "已驻车") to Tone.PLAIN
+        actual != null -> Words(R.string.car_actual, Math.round(actual)) to Tone.PLAIN
+        else -> Words(if (status == null) R.string.car_waiting else R.string.car_parked) to Tone.PLAIN
     }
     return Car(
         id, label, picture, soc?.let { Math.round(it).toInt() }, number("soc_status", "remaining_range")?.let { Math.round(it).toInt() },
@@ -68,11 +68,11 @@ private fun carFrom(id: String, label: String, picture: String?, reading: JSONOb
     )
 }
 
-private fun chargeLine(minutes: Double?, sampled: Double?): String {
-    if (minutes == null || sampled == null || minutes <= 0 || sampled <= 0) return "充电中"
+private fun chargeLine(minutes: Double?, sampled: Double?): Words {
+    if (minutes == null || sampled == null || minutes <= 0 || sampled <= 0) return Words(R.string.car_charging)
     // 有的车给秒，有的给毫秒
     val since = if (sampled < 1e11) sampled * 1000 else sampled
-    return format("HH:mm", (since + minutes * 60_000).toLong()) + " 充满"
+    return Words(R.string.car_full, format("HH:mm", (since + minutes * 60_000).toLong()))
 }
 
 /** 读数的时间：当天的写几点几分，更早的写日期，一眼能看出是不是旧的。 */

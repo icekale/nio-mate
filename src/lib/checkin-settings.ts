@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import type { VehicleEnv } from "./env-config";
 
 /** 签到页上改了就保存的项 */
@@ -38,7 +39,7 @@ export function checkinSaver(save: (change: Partial<VehicleEnv>) => Promise<void
           await save({ [key]: value });
           saved[key] = value;
         } catch (err) {
-          error = err instanceof Error ? err.message : "保存失败";
+          error = err instanceof Error ? err.message : t`保存失败`;
         }
         return latest.get(key) === turn ? { value: saved[key] ?? "", error } : null;
       });

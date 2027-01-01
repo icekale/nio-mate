@@ -1,8 +1,9 @@
+import { locale, t } from "../../apps/web/i18n.js";
 import type { Level } from "../../apps/web/access.js";
 import type { Brand } from "../../apps/web/nav.js";
-import { chargeEnd } from "../../apps/web/modules/core.js";
+import { chargeEndClock } from "../../apps/web/modules/core.js";
 import { vehicleStateLabel, type VehicleResponse } from "./vehicle";
-import { vehicleIssues } from "./vehicle-issues";
+import { openings, vehicleIssues } from "./vehicle-issues";
 
 export interface TrayDashboardCar {
   id: string;
@@ -111,10 +112,10 @@ export interface TrayDashboard {
 export function trayRelativeTime(ts: number | null | undefined, now = Date.now()): string {
   if (!ts) return "—";
   const diff = Math.max(0, now - ts);
-  if (diff < 60_000) return "刚刚";
-  if (diff < 3600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
-  if (diff < 86400_000) return `${Math.floor(diff / 3600_000)} 小时前`;
-  return new Date(ts).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" });
+  if (diff < 60_000) return t`刚刚`;
+  if (diff < 3600_000) return t`${Math.floor(diff / 60_000)} 分钟前`;
+  if (diff < 86400_000) return t`${Math.floor(diff / 3600_000)} 小时前`;
+  return new Date(ts).toLocaleDateString(locale, { month: "numeric", day: "numeric" });
 }
 
 export interface TrayCarView {
@@ -157,7 +158,7 @@ export function trayCars(board: TrayDashboard | null): TrayCar[] {
 export const km = (value: number | null) => value == null ? "— km" : `${Math.round(value)} km`;
 
 /** 一辆车最下面的一行：有事说事，平时说实际续航 */
-export const tileLine = (view: TrayCarView) => view.line || (view.actual == null ? view.state : `实际 ${km(view.actual)}`);
+export const tileLine = (view: TrayCarView) => view.line || (view.actual == null ? view.state : t`实际 ${km(view.actual)}`);
 
 /** 系统小组件显示的内容，由 apps/mac-widget/Widget.swift 读取；改字段时两边一起改 */
 export interface SystemWidgetBoard {
@@ -180,7 +181,7 @@ export function systemWidgetBoard(board: TrayDashboard | null, modelPicture: (ca
     locked: view.locked, low: view.low, line: tileLine(view), tone: view.tone, at: car.paused ? null : at,
     pictures: [car.image, modelPicture(car)].filter(address => address != null),
   }));
-  return { current: board?.account.vehicleId ?? null, note: cars.length ? null : board ? "还没有车辆" : "需要登录", cars };
+  return { current: board?.account.vehicleId ?? null, note: cars.length ? null : board ? t`还没有车辆` : t`需要登录`, cars };
 }
 
 /** 桌面小组件的选择：跟随当前车辆、全部车辆，或固定某辆车的编号 */
@@ -198,22 +199,26 @@ export function trayCarView(reading: TrayCarReading | undefined, { paused, expir
   const lock = status?.door_status?.vehicle_lock_status;
   const soc = battery?.soc ?? null;
   const charging = battery?.charge_state === 1;
-  const issues = vehicleIssues(status ? { data: { status } } as VehicleResponse : null);
-  const unlocked = issues.includes("未锁车");
-  const open = issues.find(issue => issue.endsWith("没关")) ?? "";
-  const full = chargeEnd(charging, battery?.estimate_charge_time, battery?.sample_time).split("，")[0];
+  const data = status ? { data: { status } } as VehicleResponse : null;
+  const issues = vehicleIssues(data);
+  const unlocked = issues.includes(t`未锁车`);
+  const { doors, windows } = openings(data);
+  const list = [...doors ?? [], ...windows ?? []];
+  // 行驶和换电时不算没关
+  const open = (state === 2 || state === 3) && list.length ? t`${list.join(t`、`)}没关` : "";
+  const full = chargeEndClock(charging, battery?.estimate_charge_time, battery?.sample_time);
   const view = {
     soc, charging, range: battery?.remaining_range ?? null, actual: battery?.remaining_actual_range ?? null,
     power: charging && battery?.charging_power ? `${(battery.charging_power / 1000).toFixed(1)} kW` : "",
-    line: "", state: state == null ? "等待读取" : vehicleStateLabel(state, battery?.charge_state, status?.fota_status?.fota_status), locked: lock == null ? null : lock === 1,
+    line: "", state: state == null ? t`等待读取` : vehicleStateLabel(state, battery?.charge_state, status?.fota_status?.fota_status), locked: lock == null ? null : lock === 1,
     low: soc != null && soc <= 20 && !charging, tone: "" as TrayCarView["tone"], note: "",
   };
   // 不再读取以后，读数是旧的，不据此提醒
-  if (paused) return { ...view, low: false, charging: false, power: "", locked: null, line: expired ? "已停止更新" : "已暂停记录" };
-  if (reading?.ok === false) return { ...view, line: "上次读取失败", tone: "warn", note: reading.error ?? "" };
-  if (unlocked || open) return { ...view, line: unlocked ? "未锁车" : "有门窗没关", tone: "warn", note: open };
-  if (state === 1) return { ...view, line: "行驶中" };
+  if (paused) return { ...view, low: false, charging: false, power: "", locked: null, line: expired ? t`已停止更新` : t`已暂停记录` };
+  if (reading?.ok === false) return { ...view, line: t`上次读取失败`, tone: "warn", note: reading.error ?? "" };
+  if (unlocked || open) return { ...view, line: unlocked ? t`未锁车` : t`有门窗没关`, tone: "warn", note: open };
+  if (state === 1) return { ...view, line: t`行驶中` };
   if (state === 4) return { ...view, line: view.state };
-  if (charging) return { ...view, line: full ? full + " 充满" : "充电中", tone: "charge" };
+  if (charging) return { ...view, line: full ? t`${full} 充满` : t`充电中`, tone: "charge" };
   return view;
 }

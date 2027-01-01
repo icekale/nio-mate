@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { useState } from "react";
 import { modelCode } from "../lib/car-model";
 import type { NioCar } from "../lib/nio-account";
@@ -22,7 +23,7 @@ export function CarPicture({ car, small, decorative, fallback = null }: {
   const own = car?.image && car.image + (small ? "&size=small" : "");
   const src = [own, modelPicture(car, small)].find(address => address && !failed.includes(address));
   if (!src) return fallback;
-  const label = (car?.model || car?.name) + (src === own ? " 外观图" : " 车型示意图");
+  const label = (car?.model || car?.name) + (src === own ? t` 外观图` : t` 车型示意图`);
   return <img key={src} src={src} fetchPriority={small ? "auto" : "high"} draggable={false}
     alt={decorative ? "" : label} onError={() => setFailed(list => [...list, src])} />;
 }

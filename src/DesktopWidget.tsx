@@ -1,3 +1,4 @@
+import { t } from "../apps/web/i18n.js";
 import { useEffect, useState } from "react";
 import { trayCars, trayRelativeTime, widgetCars } from "./lib/tray-panel";
 import { useTray } from "./lib/use-tray";
@@ -17,7 +18,7 @@ export function DesktopWidget() {
   const cars = widgetCars(all, shown, current);
   const menu = () => {
     const picked = shown === "all" || all.some(item => item.car.id === shown) ? shown : "current";
-    const choices = [{ id: "current", label: "跟随当前车辆" }, ...all.map(({ car, label }) => ({ id: car.id, label })), { id: "all", label: "全部车辆" }];
+    const choices = [{ id: "current", label: t`跟随当前车辆` }, ...all.map(({ car, label }) => ({ id: car.id, label })), { id: "all", label: t`全部车辆` }];
     bridge.widgetMenu(all.length > 1 ? choices.map(choice => ({ ...choice, checked: choice.id === picked })) : []);
   };
   const open = (id: string) => {
@@ -28,10 +29,10 @@ export function DesktopWidget() {
   return <div {...widget} className={"widget" + (board && problem ? " stale" : "")} data-count={Math.min(cars.length, 3)}
     onContextMenu={event => { event.preventDefault(); menu(); }}>
     {cars.map(item => <CarTile key={item.car.id} {...item} onSelect={() => open(item.car.id)}
-      title={`${item.car.name}，${problem ? "暂时读不到新数据，" : ""}${trayRelativeTime(item.at, now)}读取`} />)}
+      title={t`${item.car.name}，${problem ? t`暂时读不到新数据，` : ""}${trayRelativeTime(item.at, now)}读取`} />)}
     {!cars.length && (board || problem) && <button className="widget-empty" onClick={() => bridge.open(problem === "offline" ? undefined : "account")}>
-      <b>{problem === "login" ? "需要登录" : problem ? "暂时读不到数据" : "还没有车辆"}</b>
-      <span>{problem === "offline" ? "稍后会自动重试" : "点按打开"}</span>
+      <b>{problem === "login" ? t`需要登录` : problem ? t`暂时读不到数据` : t`还没有车辆`}</b>
+      <span>{problem === "offline" ? t`稍后会自动重试` : t`点按打开`}</span>
     </button>}
   </div>;
 }

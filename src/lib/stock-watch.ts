@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { localFetch } from "./local-api";
 export type StockStatus = "in_stock" | "out_of_stock" | "unknown" | "error" | "disabled";
 
@@ -34,19 +35,19 @@ export async function fetchStockWatch(): Promise<StockWatchState | null> {
 }
 
 export const STOCK_WATCH_POLL_OPTIONS = [
-  { sec: 60, label: "1 分钟" },
-  { sec: 180, label: "3 分钟" },
-  { sec: 300, label: "5 分钟" },
-  { sec: 600, label: "10 分钟" },
-  { sec: 900, label: "15 分钟" },
-  { sec: 1800, label: "30 分钟" },
+  { sec: 60, label: t`1 分钟` },
+  { sec: 180, label: t`3 分钟` },
+  { sec: 300, label: t`5 分钟` },
+  { sec: 600, label: t`10 分钟` },
+  { sec: 900, label: t`15 分钟` },
+  { sec: 1800, label: t`30 分钟` },
 ] as const;
 
 export function formatStockWatchPollSec(pollSec: number): string {
   const match = STOCK_WATCH_POLL_OPTIONS.find((opt) => opt.sec === pollSec);
   if (match) return match.label;
-  if (pollSec % 60 === 0) return `每 ${pollSec / 60} 分钟`;
-  return `每 ${pollSec} 秒`;
+  if (pollSec % 60 === 0) return t`每 ${pollSec / 60} 分钟`;
+  return t`每 ${pollSec} 秒`;
 }
 
 export async function saveStockWatchAuth(input: {
@@ -115,11 +116,11 @@ export function stockStatusTone(
 }
 
 export function stockWatchSummaryLabel(state: StockWatchState | null | undefined): string {
-  if (!state?.items.length) return "尚未检查";
-  if (state.items.some((item) => item.status === "in_stock")) return "有货";
-  if (state.items.some((item) => item.status === "error")) return "检查失败";
-  if (state.items.some((item) => item.status === "unknown")) return "无法确认";
-  return "库存不足";
+  if (!state?.items.length) return t`尚未检查`;
+  if (state.items.some((item) => item.status === "in_stock")) return t`有货`;
+  if (state.items.some((item) => item.status === "error")) return t`检查失败`;
+  if (state.items.some((item) => item.status === "unknown")) return t`无法确认`;
+  return t`库存不足`;
 }
 
 export function stockWatchSummaryTone(
@@ -142,8 +143,8 @@ export async function notifyStockInStock(item: StockWatchItemSnapshot): Promise<
   }
   if (permission !== "granted") return false;
 
-  const notification = new Notification(`${item.name} 有货提醒`, {
-    body: item.goodsName ? `${item.goodsName} 现在有货了` : "监控的商品现在有货了",
+  const notification = new Notification(t`${item.name} 有货提醒`, {
+    body: item.goodsName ? t`${item.goodsName} 现在有货了` : t`监控的商品现在有货了`,
   });
   notification.onclick = () => {
     window.open(item.url, "_blank", "noopener,noreferrer");

@@ -8,6 +8,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::state::AppState;
 use crate::widget::Kind;
+use crate::words::say;
 
 type Page = (&'static str, &'static str, Option<u8>);
 
@@ -62,17 +63,17 @@ const GROUPS: &[(&str, &[Page])] = &[
 ];
 
 pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let settings = MenuItemBuilder::with_id("menu:sync", "设置…")
+    let settings = MenuItemBuilder::with_id("menu:sync", say("设置…"))
         .accelerator("CmdOrCtrl+,")
         .build(app)?;
-    let update = MenuItemBuilder::with_id("menu:app", "检查更新…").build(app)?;
-    let sidebar = MenuItemBuilder::with_id("menu:sidebar", "切换边栏")
+    let update = MenuItemBuilder::with_id("menu:app", say("检查更新…")).build(app)?;
+    let sidebar = MenuItemBuilder::with_id("menu:sidebar", say("切换边栏"))
         .accelerator("CmdOrCtrl+Alt+S")
         .build(app)?;
-    let refresh = MenuItemBuilder::with_id("menu:refresh", "刷新")
+    let refresh = MenuItemBuilder::with_id("menu:refresh", say("刷新"))
         .accelerator("CmdOrCtrl+R")
         .build(app)?;
-    let autostart = CheckMenuItemBuilder::with_id("menu:autostart", "登录时打开")
+    let autostart = CheckMenuItemBuilder::with_id("menu:autostart", say("登录时打开"))
         .checked(crate::autostart::is_enabled())
         .build(app)?;
 
@@ -95,7 +96,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .quit()
         .build()?;
 
-    let edit_menu = SubmenuBuilder::new(app, "编辑")
+    let edit_menu = SubmenuBuilder::new(app, say("编辑"))
         .undo()
         .redo()
         .separator()
@@ -105,16 +106,16 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .select_all()
         .build()?;
 
-    let mut view = SubmenuBuilder::new(app, "显示")
+    let mut view = SubmenuBuilder::new(app, say("显示‖菜单"))
         .item(&sidebar)
         .item(&refresh)
         .item(&crate::widget::menu_item(app, Kind::Cars)?)
         .item(&crate::widget::menu_item(app, Kind::Radio)?)
         .separator();
     for (group, pages) in GROUPS {
-        let mut submenu = SubmenuBuilder::new(app, *group);
+        let mut submenu = SubmenuBuilder::new(app, say(group));
         for (id, label, shortcut) in *pages {
-            let mut item = MenuItemBuilder::with_id(format!("menu:{id}"), *label);
+            let mut item = MenuItemBuilder::with_id(format!("menu:{id}"), say(label));
             if let Some(number) = shortcut {
                 item = item.accelerator(format!("CmdOrCtrl+{number}"));
             }
@@ -124,7 +125,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     }
     let view_menu = view.separator().fullscreen().build()?;
 
-    let window_menu = SubmenuBuilder::new(app, "窗口")
+    let window_menu = SubmenuBuilder::new(app, say("窗口"))
         .minimize()
         .maximize()
         .separator()

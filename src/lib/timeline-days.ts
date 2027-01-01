@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { clock } from "../../apps/web/access.js";
 import { localDayKey } from "./date-utils";
 import { regionOf } from "./places";
@@ -173,7 +174,7 @@ export function dayPlaces(items: TimelineItem[]): string[] {
     city = stop.city ?? city;
     return entered && stop.spot !== stop.city ? `${stop.city} · ${stop.spot}` : stop.spot;
   });
-  return places.length > 5 ? [...places.slice(0, 3), `途中 ${places.length - 4} 处`, places[places.length - 1]] : places;
+  return places.length > 5 ? [...places.slice(0, 3), t`途中 ${places.length - 4} 处`, places[places.length - 1]] : places;
 }
 
 /** 值得注意的行程：这段时间里最远的一次，和电耗明显高于平时的 */
@@ -183,8 +184,8 @@ export function driveTags(items: TimelineItem[]): Map<string, string> {
   const steady = drives.filter(item => (item.distanceKm ?? 0) >= STEADY_KM && per100(item) && !item.drive?.tripId);
   if (steady.length >= 10) {
     const usual = steady.map(item => per100(item)!).sort((a, b) => a - b)[Math.floor(steady.length / 2)];
-    for (const item of steady) if (per100(item)! >= usual * 1.3) tags.set(item.key, "电耗比平时高");
+    for (const item of steady) if (per100(item)! >= usual * 1.3) tags.set(item.key, t`电耗比平时高`);
   }
-  if (drives.length >= 5) tags.set(drives.reduce((a, b) => (b.distanceKm ?? 0) > (a.distanceKm ?? 0) ? b : a).key, "最远一次");
+  if (drives.length >= 5) tags.set(drives.reduce((a, b) => (b.distanceKm ?? 0) > (a.distanceKm ?? 0) ? b : a).key, t`最远一次`);
   return tags;
 }

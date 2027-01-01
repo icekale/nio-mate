@@ -1,3 +1,5 @@
+import { t } from "../../apps/web/i18n.js";
+import { say } from "../lib/say";
 import { may } from "../../apps/web/access.js";
 import type { Brand } from "../../apps/web/nav.js";
 import { chargeEnd, socText } from "../../apps/web/modules/core.js";
@@ -100,7 +102,7 @@ const BIG_CARDS: Record<string, { tab: BoardTab; tone: Tone }> = {
 const SMALL_SECTIONS: Array<{ tab: Exclude<BoardTab, "all">; title: string; ids: string[] }> = [
   {
     tab: "car",
-    title: "车况",
+    title: t`车况`,
     ids: [
       "doors_visual",
       "window",
@@ -120,17 +122,17 @@ const SMALL_SECTIONS: Array<{ tab: Exclude<BoardTab, "all">; title: string; ids:
       "trip_share",
     ],
   },
-  { tab: "charge", title: "充电", ids: ["charging", "charge_order", "lv_batt"] },
-  { tab: "swap", title: "换电与券", ids: ["power_swap_order", "offcar_power_swap", "stock_swap", "stock_drive"] },
-  { tab: "system", title: "系统", ids: ["software_gps", "connection", "maintain", "remote_operate", "device"] },
+  { tab: "charge", title: t`充电`, ids: ["charging", "charge_order", "lv_batt"] },
+  { tab: "swap", title: t`换电与券`, ids: ["power_swap_order", "offcar_power_swap", "stock_swap", "stock_drive"] },
+  { tab: "system", title: t`系统`, ids: ["software_gps", "connection", "maintain", "remote_operate", "device"] },
 ];
 
 const BOARD_TABS: Array<{ id: BoardTab; label: string }> = [
-  { id: "all", label: "全部" },
-  { id: "car", label: "车况" },
-  { id: "charge", label: "充电" },
-  { id: "swap", label: "换电与券" },
-  { id: "system", label: "系统" },
+  { id: "all", label: t`全部` },
+  { id: "car", label: t`车况` },
+  { id: "charge", label: t`充电` },
+  { id: "swap", label: t`换电与券` },
+  { id: "system", label: t`系统` },
 ];
 
 const NO_CONTROLS: CardControls = { dragHandleProps: {}, dragListeners: {}, isDragging: false };
@@ -190,7 +192,7 @@ function doorOpen(status?: number): boolean | null {
 }
 
 function EmptyHint() {
-  return <p className="muted card-empty-hint">暂无数据</p>;
+  return <p className="muted card-empty-hint">{t`暂无数据`}</p>;
 }
 
 function BlockRows({ rows }: { rows: Array<{ label: string; value: ReactNode }> }) {
@@ -240,14 +242,14 @@ export const DashboardCards = memo(function DashboardCards({
   if (!s) {
     return (
       <section className="panel muted">
-        <p>车辆数据不完整，请刷新或检查 API 配置。</p>
+        <p>{t`车辆数据不完整，请刷新或检查 API 配置。`}</p>
       </section>
     );
   }
   const soc = s.soc_status.soc;
   const raw = data.data.status;
   const locked = raw.door_status?.vehicle_lock_status === 1;
-  const lockLabel = raw.door_status?.vehicle_lock_status == null ? "—" : locked ? "已上锁" : "未上锁";
+  const lockLabel = raw.door_status?.vehicle_lock_status == null ? "—" : locked ? t`已上锁` : t`未上锁`;
   const blocks: Record<string, unknown> = {
     modes: raw.offcar_mode_status, seat_heat: raw.heating_status, maintain: raw.maintain_status,
     temperature: raw.hvac_status, exterior_detail: raw.exterior_status, light: raw.light_status,
@@ -264,37 +266,37 @@ export const DashboardCards = memo(function DashboardCards({
   const defenderWarnCount = s.offcar_mode_status.defender_mode_warn_count ?? 0;
 
   const visualDoors = [
-    { label: "左前", open: doorOpen(raw.door_status?.door_ajar_front_left_status) },
-    { label: "右前", open: doorOpen(raw.door_status?.door_ajar_front_right_status) },
-    { label: "左后", open: doorOpen(raw.door_status?.door_ajar_rear_left_status) },
-    { label: "右后", open: doorOpen(raw.door_status?.door_ajar_rear_right_status) },
-    { label: "前备箱", open: doorOpen(raw.door_status?.engine_hood_ajar_status) },
-    { label: "尾门", open: doorOpen(raw.door_status?.tailgate_ajar_status) },
-    { label: "充电口", open: doorOpen(raw.door_status?.second_charge_port_ajar_status) },
+    { label: t`左前`, open: doorOpen(raw.door_status?.door_ajar_front_left_status) },
+    { label: t`右前`, open: doorOpen(raw.door_status?.door_ajar_front_right_status) },
+    { label: t`左后`, open: doorOpen(raw.door_status?.door_ajar_rear_left_status) },
+    { label: t`右后`, open: doorOpen(raw.door_status?.door_ajar_rear_right_status) },
+    { label: t`前备箱`, open: doorOpen(raw.door_status?.engine_hood_ajar_status) },
+    { label: t`尾门`, open: doorOpen(raw.door_status?.tailgate_ajar_status) },
+    { label: t`充电口`, open: doorOpen(raw.door_status?.second_charge_port_ajar_status) },
   ];
 
   const openCount = visualDoors.filter((d) => d.open).length;
   const closedCount = visualDoors.filter(d => d.open === false).length;
 
   const modes = [
-    { label: "宠物模式", on: modeActive(s.offcar_mode_status.pet_mode) },
-    { label: "离车不下电", on: modeActive(s.offcar_mode_status.power_hold_mode) },
-    { label: "露营模式", on: modeActive(s.offcar_mode_status.camping_mode) },
-    { label: "守卫模式", on: s.offcar_mode_status.defender_mode >= 2 },
-    { label: "远程查看", on: modeActive(s.offcar_mode_status.remote_video) },
-    { label: "儿童遗留检测", on: modeActive(s.offcar_mode_status.cpd_mode) },
+    { label: t`宠物模式`, on: modeActive(s.offcar_mode_status.pet_mode) },
+    { label: t`离车不下电`, on: modeActive(s.offcar_mode_status.power_hold_mode) },
+    { label: t`露营模式`, on: modeActive(s.offcar_mode_status.camping_mode) },
+    { label: t`守卫模式`, on: s.offcar_mode_status.defender_mode >= 2 },
+    { label: t`远程查看`, on: modeActive(s.offcar_mode_status.remote_video) },
+    { label: t`儿童遗留检测`, on: modeActive(s.offcar_mode_status.cpd_mode) },
   ];
 
   const heatItems = [
-    { label: "方向盘", value: heatLevelLabel(s.heating_status.steer_wheel_heat_sts) },
-    { label: "前排左右", value: heatLevelLabel(Math.max(s.heating_status.seat_heat_frnt_le_sts, s.heating_status.seat_heat_frnt_ri_sts)) },
-    { label: "后排左右", value: heatLevelLabel(Math.max(s.heating_status.seat_heat_re_le_sts, s.heating_status.seat_heat_re_ri_sts)) },
+    { label: t`方向盘`, value: heatLevelLabel(s.heating_status.steer_wheel_heat_sts) },
+    { label: t`前排左右`, value: heatLevelLabel(Math.max(s.heating_status.seat_heat_frnt_le_sts, s.heating_status.seat_heat_frnt_ri_sts)) },
+    { label: t`后排左右`, value: heatLevelLabel(Math.max(s.heating_status.seat_heat_re_le_sts, s.heating_status.seat_heat_re_ri_sts)) },
     {
-      label: "三排左右",
+      label: t`三排左右`,
       value: heatLevelLabel(Math.max(heatExtra.seat_heat_thrd_le_sts ?? 0, heatExtra.seat_heat_thrd_ri_sts ?? 0)),
     },
     {
-      label: "通风（全部）",
+      label: t`通风（全部）`,
       value: heatLevelLabel(
         Math.max(
           s.heating_status.seat_vent_frnt_le_sts,
@@ -304,12 +306,12 @@ export const DashboardCards = memo(function DashboardCards({
         ),
       ),
     },
-    { label: "电池预热", value: onOff(heatExtra.hv_batt_pre_sts) },
-    { label: "电池保温", value: onOff(heatExtra.btry_warm_up_sts) },
+    { label: t`电池预热`, value: onOff(heatExtra.hv_batt_pre_sts) },
+    { label: t`电池保温`, value: onOff(heatExtra.btry_warm_up_sts) },
   ];
 
   const stateLabel = vehicleStateLabel(s.exterior_status.vehicle_state, s.soc_status.charge_state, s.fota_status?.fota_status);
-  const vehicleReady = stateLabel === "已驻车";
+  const vehicleReady = stateLabel === t`已驻车`;
   const software = softwareState(s.fota_status as unknown as Record<string, unknown>);
   const fullRange = fullChargeRangeKm(s.soc_status.remaining_range, soc);
   const fullRangeLabel = fullRange != null ? batteryPackLabel(fullRange, brand, model) : "";
@@ -343,16 +345,16 @@ export const DashboardCards = memo(function DashboardCards({
         title={title}
         badge={
           <StatusPill tone={item ? tone : "neutral"}>
-            {stockWatchLoading ? "检查中…" : item?.label ?? "尚未检查"}
+            {stockWatchLoading ? t`检查中…` : item?.label ?? t`尚未检查`}
           </StatusPill>
         }
         {...chrome}
       >
-        {item?.goodsName && <RowItem label="商品" value={item.goodsName} />}
-        <RowItem label="状态" value={stockWatchLoading ? "检查中…" : item?.label ?? "尚未检查"} />
-        {item?.detectedText && <RowItem label="检测文本" value={item.detectedText} />}
-        {item?.evidence && <RowItem label="判断依据" value={item.evidence} />}
-        <RowItem label="上次检查" value={item?.at ? fmtTime(item.at) : "—"} />
+        {item?.goodsName && <RowItem label={t`商品`} value={item.goodsName} />}
+        <RowItem label={t`状态`} value={stockWatchLoading ? t`检查中…` : item?.label ?? t`尚未检查`} />
+        {item?.detectedText && <RowItem label={t`检测文本`} value={item.detectedText} />}
+        {item?.evidence && <RowItem label={t`判断依据`} value={item.evidence} />}
+        <RowItem label={t`上次检查`} value={item?.at ? fmtTime(item.at) : "—"} />
         {item?.error && <p className="nas-error stock-watch-error">{item.error}</p>}
         <div className="stock-watch-actions">
           <button
@@ -361,12 +363,10 @@ export const DashboardCards = memo(function DashboardCards({
             disabled={stockWatchLoading}
             onClick={() => onRefreshStockWatch?.(targetId)}
           >
-            {stockWatchLoading ? "检查中…" : "立即检查"}
+            {stockWatchLoading ? t`检查中…` : t`立即检查`}
           </button>
           {item?.url && (
-            <a className="btn ghost" href={item.url} target="_blank" rel="noreferrer">
-              打开商品页
-            </a>
+            <a className="btn ghost" href={item.url} target="_blank" rel="noreferrer">{t`打开商品页`}</a>
           )}
         </div>
       </DashCard>
@@ -399,57 +399,55 @@ export const DashboardCards = memo(function DashboardCards({
         return (
           <DashCard
             icon={<IconPlug />}
-            title={spot?.name ?? "家充桩"}
+            title={spot?.name ?? t`家充桩`}
             badge={
               spot ? (
                 <StatusPill tone={spot.is_online ? "success" : "warning"}>
-                  {realtime?.effective_state_desc ?? (spot.is_online ? "在线" : "离线")}
+                  {realtime?.effective_state_desc ?? (spot.is_online ? t`在线` : t`离线`)}
                 </StatusPill>
               ) : undefined
             }
             {...chrome}
           >
             {!spot && (
-              <p className="muted card-empty-hint">在「导入与授权」中选择包含加电页面的 HAR 文件</p>
+              <p className="muted card-empty-hint">{t`在「导入与授权」中选择包含加电页面的 HAR 文件`}</p>
             )}
             {spot && (
               <BlockRows
                 rows={[
-                  { label: "型号", value: [spot.model, spot.resource_type === "DCPowerCharger" ? "直流" : null].filter(Boolean).join(" · ") || "—" },
-                  { label: "枪状态", value: workStateLabel(spot.work_state) },
-                  { label: "联网", value: spot.is_online ? (spot.mobile_network_state ? "在线 · 4G" : "在线") : "离线" },
+                  { label: t`型号`, value: [spot.model, spot.resource_type === "DCPowerCharger" ? t`直流` : null].filter(Boolean).join(" · ") || "—" },
+                  { label: t`枪状态`, value: workStateLabel(spot.work_state) },
+                  { label: t`联网`, value: spot.is_online ? (spot.mobile_network_state ? t`在线 · 4G` : t`在线`) : t`离线` },
                   {
-                    label: "预约充电",
+                    label: t`预约充电`,
                     value: spot.reservation_state
                       ? `${spot.reservation_starttime?.slice(0, 5) ?? "—"} – ${spot.reservation_endtime?.slice(0, 5) ?? "—"}`
-                      : "未开启",
+                      : t`未开启`,
                   },
                   {
-                    label: "上次充电",
+                    label: t`上次充电`,
                     value: lastService?.start_time
                       ? `${fmtTime(lastService.start_time)} · ${lastService.consume_power ?? "—"} kWh · ${formatDurationSec((lastService.charge_duration ?? 0) / 1000)}`
                       : "—",
                   },
                   {
-                    label: "本月",
+                    label: t`本月`,
                     value: thisMonth
-                      ? `${thisMonth.total_charging_times} 次 · ${thisMonth.total_real_charge_kwh.toFixed(1)} kWh`
+                      ? t`${thisMonth.total_charging_times} 次 · ${thisMonth.total_real_charge_kwh.toFixed(1)} kWh`
                       : "—",
                   },
-                  { label: "固件", value: spot.software_version ?? "—" },
+                  { label: t`固件`, value: spot.software_version ?? "—" },
                   {
-                    label: "站点证书",
+                    label: t`站点证书`,
                     value: (
-                      <button type="button" className="row-link" onClick={() => setCertOpen(true)}>
-                        至 {NIO_SITE_CERT_NOT_AFTER}
-                      </button>
+                      <button type="button" className="row-link" onClick={() => setCertOpen(true)}>{t`至 ${NIO_SITE_CERT_NOT_AFTER}`}</button>
                     ),
                   },
                 ]}
               />
             )}
             {power?.capturedAt && (
-              <p className="muted card-foot-note">数据来自抓包 · {fmtTime(power.capturedAt)}</p>
+              <p className="muted card-foot-note">{t`数据来自抓包 · ${fmtTime(power.capturedAt)}`}</p>
             )}
           </DashCard>
         );
@@ -459,7 +457,7 @@ export const DashboardCards = memo(function DashboardCards({
         return (
           <DashCard
             icon={<IconBattery />}
-            title="电池"
+            title={t`电池`}
             badge={<StatusPill tone="neutral">{chargeStateLabel(s.soc_status.charge_state)}</StatusPill>}
             {...chrome}
           >
@@ -469,11 +467,11 @@ export const DashboardCards = memo(function DashboardCards({
               </div>
               <span className="battery-pct">{socText(soc)}%</span>
             </div>
-            <RowItem label="标准续航" value={`${s.soc_status.remaining_range} km`} />
-            <RowItem label="实际续航" value={`${s.soc_status.remaining_actual_range} km`} />
-            <RowItem label="总里程" value={`${s.exterior_status.mileage.toLocaleString()} km`} />
+            <RowItem label={t`标准续航`} value={`${s.soc_status.remaining_range} km`} />
+            <RowItem label={t`实际续航`} value={`${s.soc_status.remaining_actual_range} km`} />
+            <RowItem label={t`总里程`} value={`${s.exterior_status.mileage.toLocaleString()} km`} />
             <RowItem
-              label="满电续航"
+              label={t`满电续航`}
               value={
                 fullRange != null ? (
                   <>
@@ -484,31 +482,31 @@ export const DashboardCards = memo(function DashboardCards({
                 )
               }
             />
-            <RowItem label="充电上限" value={`${chargeLimit(raw.soc_status) ?? "—"}%`} />
+            <RowItem label={t`充电上限`} value={`${chargeLimit(raw.soc_status) ?? "—"}%`} />
           </DashCard>
         );
 
       case "charging":
         return (
-          <DashCard icon={<IconPlug />} title="充电详情" {...chrome}>
+          <DashCard icon={<IconPlug />} title={t`充电详情`} {...chrome}>
             <BlockRows
               rows={[
-                { label: "充电状态", value: chargeStateLabel(s.soc_status.charge_state) },
+                { label: t`充电状态`, value: chargeStateLabel(s.soc_status.charge_state) },
                 {
-                  label: "充电类型",
+                  label: t`充电类型`,
                   value:
                     s.soc_status.charge_state === 0
-                      ? "未在充电"
+                      ? t`未在充电`
                       : chargerTypeLabel(Number(socExtra.charger_type ?? 0)),
                 },
-                { label: "预计充满", value: chargeEnd(s.soc_status.charge_state === 1, s.soc_status.estimate_charge_time, s.soc_status.sample_time) || "—" },
-                { label: "充电功率", value: formatChargingPowerKw(socExtra.charging_power as number | undefined) },
-                { label: "充电电流", value: `${socExtra.charging_current ?? 0} A` },
-                { label: "充电电压", value: `${socExtra.charging_voltage ?? 0} V` },
-                { label: "充电上限", value: `${chargeLimit(raw.soc_status) ?? "—"}%` },
-                { label: "V2L 放电", value: onOff(socExtra.v2l_status ?? 0) },
-                { label: "换电模式", value: onOff(socExtra.pwr_swap_mod_sts ?? 0) },
-                { label: "智能充电", value: onOff(socExtra.smt_chrg ?? 0) },
+                { label: t`预计充满`, value: chargeEnd(s.soc_status.charge_state === 1, s.soc_status.estimate_charge_time, s.soc_status.sample_time) || "—" },
+                { label: t`充电功率`, value: formatChargingPowerKw(socExtra.charging_power as number | undefined) },
+                { label: t`充电电流`, value: `${socExtra.charging_current ?? 0} A` },
+                { label: t`充电电压`, value: `${socExtra.charging_voltage ?? 0} V` },
+                { label: t`充电上限`, value: `${chargeLimit(raw.soc_status) ?? "—"}%` },
+                { label: t`V2L 放电`, value: onOff(socExtra.v2l_status ?? 0) },
+                { label: t`换电模式`, value: onOff(socExtra.pwr_swap_mod_sts ?? 0) },
+                { label: t`智能充电`, value: onOff(socExtra.smt_chrg ?? 0) },
               ]}
             />
           </DashCard>
@@ -518,7 +516,7 @@ export const DashboardCards = memo(function DashboardCards({
         return (
           <DashCard
             icon={<IconDoor />}
-            title="车门"
+            title={t`车门`}
             badge={
               <StatusPill tone={locked ? "dark" : "warning"}>
                 <span className="pill-with-icon">
@@ -526,7 +524,7 @@ export const DashboardCards = memo(function DashboardCards({
                 </span>
               </StatusPill>
             }
-            headerExtra={<span className="door-summary">{openCount} 开启 · {closedCount} 关闭</span>}
+            headerExtra={<span className="door-summary">{t`${openCount} 开启 · ${closedCount} 关闭`}</span>}
             {...chrome}
           >
             <div className="door-grid">
@@ -534,17 +532,17 @@ export const DashboardCards = memo(function DashboardCards({
                 <div
                   key={d.label}
                   className={`door-cell ${d.open == null ? "" : d.open ? "door-cell-open" : "door-cell-closed"}`}
-                  title={d.open == null ? "暂无数据" : d.open ? "开启" : "关闭"}
+                  title={d.open == null ? t`暂无数据` : d.open ? t`开启‖门` : t`关闭‖门`}
                 >
                   {d.label}{d.open == null && " —"}
                 </div>
               ))}
             </div>
             <div className="door-legend">
-              <span className="door-legend-item door-legend-closed">关闭</span>
-              <span className="door-legend-item door-legend-open">开启</span>
+              <span className="door-legend-item door-legend-closed">{t`关闭‖门`}</span>
+              <span className="door-legend-item door-legend-open">{t`开启‖门`}</span>
             </div>
-            <RowItem label="钥匙感应距离" value={str(s.door_status as Record<string, unknown>, "peps_entry_distance")} />
+            <RowItem label={t`钥匙感应距离`} value={str(s.door_status as Record<string, unknown>, "peps_entry_distance")} />
           </DashCard>
         );
 
@@ -554,19 +552,19 @@ export const DashboardCards = memo(function DashboardCards({
       case "window": {
         const win = statusBlock(s, "window_status") ?? (s.window_status as Record<string, unknown>);
         const winRows = rowsFromBlock(win, {
-          win_front_left_posn: "左前窗",
-          win_front_right_posn: "右前窗",
-          win_rear_left_posn: "左后窗",
-          win_rear_right_posn: "右后窗",
-          sun_roof_posn: "天窗",
-          mirr_frnt_le_sts: "左后视镜",
-          mirr_frnt_ri_sts: "右后视镜",
+          win_front_left_posn: t`左前窗`,
+          win_front_right_posn: t`右前窗`,
+          win_rear_left_posn: t`左后窗`,
+          win_rear_right_posn: t`右后窗`,
+          sun_roof_posn: t`天窗`,
+          mirr_frnt_le_sts: t`左后视镜`,
+          mirr_frnt_ri_sts: t`右后视镜`,
         }, (key, v) => {
           if (typeof v !== "number") return null;
           return key.startsWith("mirr_") ? mirrorLabel(v) : windowPosLabel(v);
         });
         return (
-          <DashCard icon={<IconWindow />} title="车窗" {...chrome}>
+          <DashCard icon={<IconWindow />} title={t`车窗`} {...chrome}>
             <BlockRows rows={winRows} />
           </DashCard>
         );
@@ -575,7 +573,7 @@ export const DashboardCards = memo(function DashboardCards({
       case "tyre": {
         const tyres = tyreReadings(statusBlock(s, "tyre_status"));
         return (
-          <DashCard icon={<IconTyre />} title="轮胎" {...chrome}>
+          <DashCard icon={<IconTyre />} title={t`轮胎`} {...chrome}>
             {tyres.every((tyre) => tyre.press === null) ? (
               <EmptyHint />
             ) : (
@@ -597,14 +595,14 @@ export const DashboardCards = memo(function DashboardCards({
         return (
           <DashCard
             icon={<IconCube />}
-            title="软件版本"
+            title={t`软件版本`}
             badge={software.coming && <StatusPill tone="warning">{software.coming.step}</StatusPill>}
             {...chrome}
           >
-            <RowItem label="当前版本" value={software.running || "—"} />
-            {software.coming && <RowItem label="新版本" value={software.coming.version} />}
-            {software.before && <RowItem label="上一版本" value={software.before} />}
-            <RowItem label={software.coming ? "新版本零件号" : "零件号"} value={s.fota_status.current_part_no || "—"} />
+            <RowItem label={t`当前版本`} value={software.running || "—"} />
+            {software.coming && <RowItem label={t`新版本`} value={software.coming.version} />}
+            {software.before && <RowItem label={t`上一版本`} value={software.before} />}
+            <RowItem label={software.coming ? t`新版本零件号` : t`零件号`} value={s.fota_status.current_part_no || "—"} />
             {software.coming?.percent != null && (
               <div className="fota-progress">
                 <div className="fota-progress-track" role="progressbar" aria-label={software.coming.step} aria-valuenow={software.coming.percent} aria-valuemin={0} aria-valuemax={100}>
@@ -614,32 +612,32 @@ export const DashboardCards = memo(function DashboardCards({
             )}
             {may("all") && <div className="card-section-divider">
               <IconGps />
-              <span>GPS 位置</span>
+              <span>{t`GPS 位置`}</span>
             </div>}
             {!may("all") ? null : isValidGps(s.position_status.latitude, s.position_status.longitude) ? (
               <>
-                <RowItem label="经度" value={s.position_status.longitude.toFixed(4)} />
-                <RowItem label="纬度" value={s.position_status.latitude.toFixed(4)} />
+                <RowItem label={t`经度`} value={s.position_status.longitude.toFixed(4)} />
+                <RowItem label={t`纬度`} value={s.position_status.latitude.toFixed(4)} />
                 <AddressPill href={mapsUrl(s.position_status.latitude, s.position_status.longitude)}>
                   {address ?? `${s.position_status.latitude.toFixed(2)}°N, ${s.position_status.longitude.toFixed(2)}°E`}
                 </AddressPill>
               </>
             ) : (
-              <RowItem label="位置" value="这次返回没有 GPS" />
+              <RowItem label={t`位置`} value={t`这次返回没有 GPS`} />
             )}
           </DashCard>
         );
 
       case "modes":
         return (
-          <DashCard icon={<IconModes />} title="特殊模式" {...chrome}>
+          <DashCard icon={<IconModes />} title={t`特殊模式`} {...chrome}>
             {modes.map((mode) => (
-              <RowItem key={mode.label} label={mode.label} value={mode.on ? "开启" : "关闭"} />
+              <RowItem key={mode.label} label={mode.label} value={mode.on ? t`开启` : t`关闭‖开关`} />
             ))}
             {defenderWarnCount > 0 && (
               <RowItem
-                label="守卫告警"
-                value={<span className="text-danger">{defenderWarnCount} 次</span>}
+                label={t`守卫告警`}
+                value={<span className="text-danger">{t`${defenderWarnCount} 次`}</span>}
               />
             )}
           </DashCard>
@@ -648,20 +646,20 @@ export const DashboardCards = memo(function DashboardCards({
       case "warnings": {
         const warnings = carWarnings(data) ?? [];
         return (
-          <DashCard icon={<IconWrench />} title="车辆报警" {...chrome}>
-            {warnings.length ? warnings.map((text) => <RowItem key={text} label={text} value={<span className="text-danger">报警中</span>} />)
-              : <RowItem label="当前" value="没有报警" />}
+          <DashCard icon={<IconWrench />} title={t`车辆报警`} {...chrome}>
+            {warnings.length ? warnings.map((text) => <RowItem key={text} label={text} value={<span className="text-danger">{t`报警中`}</span>} />)
+              : <RowItem label={t`当前`} value={t`没有报警`} />}
           </DashCard>
         );
       }
 
       case "vehicle_info":
         return (
-          <DashCard icon={<IconCar />} title="车辆信息" {...chrome}>
-            <RowItem label="总里程" value={`${s.exterior_status.mileage.toLocaleString()} km`} />
-            <RowItem label="车辆 ID" value={formatVehicleId(s.vehicle_id)} />
+          <DashCard icon={<IconCar />} title={t`车辆信息`} {...chrome}>
+            <RowItem label={t`总里程`} value={`${s.exterior_status.mileage.toLocaleString()} km`} />
+            <RowItem label={t`车辆 ID`} value={formatVehicleId(s.vehicle_id)} />
             <RowItem
-              label="车辆状态"
+              label={t`车辆状态`}
               value={<span className={vehicleReady ? "text-success" : ""}>{stateLabel}</span>}
             />
           </DashCard>
@@ -669,14 +667,14 @@ export const DashboardCards = memo(function DashboardCards({
 
       case "exterior_detail":
         return (
-          <DashCard icon={<IconCar />} title="行驶 / 泊车" {...chrome}>
+          <DashCard icon={<IconCar />} title={t`行驶 / 泊车`} {...chrome}>
             <BlockRows
               rows={rowsFromBlock(extExtra as Record<string, unknown>, {
-                vehl_mode: "驾驶模式",
-                remote_park_mode: "遥控泊车",
-                prkg_actv_feature: "泊车功能",
-                psap_hmi_status: "换电泊车 HMI",
-                comf_ena: "舒适启用",
+                vehl_mode: t`驾驶模式`,
+                remote_park_mode: t`遥控泊车`,
+                prkg_actv_feature: t`泊车功能`,
+                psap_hmi_status: t`换电泊车 HMI`,
+                comf_ena: t`舒适启用`,
               }, (key, v) => {
                 if (key === "vehl_mode" && typeof v === "number") return vehlModeLabel(v);
                 if (typeof v === "number") return onOff(v);
@@ -688,7 +686,7 @@ export const DashboardCards = memo(function DashboardCards({
 
       case "seat_heat":
         return (
-          <DashCard icon={<IconSeat />} title="座椅加热" {...chrome}>
+          <DashCard icon={<IconSeat />} title={t`座椅加热`} {...chrome}>
             {heatItems.map((item) => (
               <RowItem key={item.label} label={item.label} value={item.value} />
             ))}
@@ -697,56 +695,56 @@ export const DashboardCards = memo(function DashboardCards({
 
       case "connection":
         return (
-          <DashCard icon={<IconWifi />} title="连接状态" {...chrome}>
+          <DashCard icon={<IconWifi />} title={t`连接状态`} {...chrome}>
             {brand === "nio" && stockWatch && (checkin ? (
               <>
                 <RowItem
-                  label="今日签到"
+                  label={t`今日签到`}
                   value={
                     <StatusPill tone={checkin.checked_in ? "success" : "neutral"}>
-                      {checkin.checked_in ? "已签到" : "未签到"}
+                      {checkin.checked_in ? t`已签到` : t`未签到`}
                     </StatusPill>
                   }
                 />
-                <RowItem label="连续签到" value={`${checkin.continuous_days} 天`} />
+                <RowItem label={t`连续签到`} value={t`${checkin.continuous_days} 天`} />
               </>
             ) : (
-              <RowItem label="今日签到" value={<span className="muted">暂无数据，请刷新车辆</span>} />
+              <RowItem label={t`今日签到`} value={<span className="muted">{t`暂无数据，请刷新车辆`}</span>} />
             ))}
             {raw.connection_status && <>
             <RowItem
-              label="车辆在线"
-              value={<StatusPill tone="neutral">{s.connection_status.connected ? "是" : "否"}</StatusPill>}
+              label={t`车辆在线`}
+              value={<StatusPill tone="neutral">{s.connection_status.connected ? t`是` : t`否`}</StatusPill>}
             />
             <RowItem
-              label="CDC 连接"
-              value={<StatusPill tone="neutral">{s.connection_status.cdc_connected ? "是" : "否"}</StatusPill>}
+              label={t`CDC 连接`}
+              value={<StatusPill tone="neutral">{s.connection_status.cdc_connected ? t`是` : t`否`}</StatusPill>}
             />
             <RowItem
-              label="ADC 连接"
-              value={<StatusPill tone="neutral">{s.connection_status.adc_connected ? "是" : "否"}</StatusPill>}
+              label={t`ADC 连接`}
+              value={<StatusPill tone="neutral">{s.connection_status.adc_connected ? t`是` : t`否`}</StatusPill>}
             />
-            <RowItem label="连接更新" value={fmtTime(s.connection_status.update_time)} />
+            <RowItem label={t`连接更新`} value={fmtTime(s.connection_status.update_time)} />
             </>}
-            <RowItem label="车况采样" value={fmtTime(s.soc_status.sample_time)} />
+            <RowItem label={t`车况采样`} value={fmtTime(s.soc_status.sample_time)} />
           </DashCard>
         );
 
       case "temperature":
         return (
-          <DashCard icon={<IconTemp />} title="温度 / 空调" {...chrome}>
-            <RowItem label="车内" value={degrees(s.hvac_status.temperature, "°C")} />
-            <RowItem label="车外" value={degrees(s.hvac_status.outside_temperature, "°C")} />
-            <RowItem label="空调" value={s.hvac_status.air_conditioner_on ? "开启" : "关闭"} />
+          <DashCard icon={<IconTemp />} title={t`温度 / 空调`} {...chrome}>
+            <RowItem label={t`车内`} value={degrees(s.hvac_status.temperature, "°C")} />
+            <RowItem label={t`车外`} value={degrees(s.hvac_status.outside_temperature, "°C")} />
+            <RowItem label={t`空调`} value={s.hvac_status.air_conditioner_on ? t`开启` : t`关闭‖开关`} />
             <BlockRows
               rows={rowsFromBlock(hvacExtra as Record<string, unknown>, {
-                cbn_ovr_ht_sts: "座舱过热监测",
-                cbn_ovr_ht_act_sts: "过热动作",
-                ccu_max_defrst_sts: "最大除霜",
-                ccu_acmax_lamp_req: "AC 最大",
-                ccu_heatg_max_lamp_req: "暖风最大",
-                rem_sens_climate_set_sts: "远程气候",
-                cbn_hi_t_dry_sts: "高温干燥",
+                cbn_ovr_ht_sts: t`座舱过热监测`,
+                cbn_ovr_ht_act_sts: t`过热动作`,
+                ccu_max_defrst_sts: t`最大除霜`,
+                ccu_acmax_lamp_req: t`AC 最大`,
+                ccu_heatg_max_lamp_req: t`暖风最大`,
+                rem_sens_climate_set_sts: t`远程气候`,
+                cbn_hi_t_dry_sts: t`高温干燥`,
               }, (_, v) => (typeof v === "number" ? onOff(v) : null))}
             />
           </DashCard>
@@ -757,12 +755,12 @@ export const DashboardCards = memo(function DashboardCards({
         return (
           <DashCard
             icon={<IconWrench />}
-            title="维保"
+            title={t`维保`}
             badge={<StatusPill tone={s.maintain_status.maintain_status >= 1 ? "warning" : "success"}>{maintainStatusLabel(s.maintain_status.maintain_status)}</StatusPill>}
             {...chrome}
           >
             {list.length === 0 ? (
-              <RowItem label="待办" value={s.maintain_status.maintain_status >= 1 ? "有，车辆没有写明是哪项" : "没有"} />
+              <RowItem label={t`待办`} value={s.maintain_status.maintain_status >= 1 ? t`有，车辆没有写明是哪项` : t`没有`} />
             ) : (
               list.map((item) => (
                 <RowItem key={item.code} label={item.name} value={item.code} />
@@ -774,13 +772,13 @@ export const DashboardCards = memo(function DashboardCards({
 
       case "light":
         return (
-          <DashCard icon={<IconLight />} title="灯光" {...chrome}>
+          <DashCard icon={<IconLight />} title={t`灯光`} {...chrome}>
             <BlockRows
               rows={rowsFromBlock(statusBlock(s, "light_status"), {
-                head_light_on: "大灯",
-                parking_light_le_on: "左示宽灯",
-                parking_light_ri_on: "右示宽灯",
-                day_ti_runng_li_sts: "日行灯",
+                head_light_on: t`大灯`,
+                parking_light_le_on: t`左示宽灯`,
+                parking_light_ri_on: t`右示宽灯`,
+                day_ti_runng_li_sts: t`日行灯`,
               }, (_, v) => onOff(v as number))}
             />
           </DashCard>
@@ -788,11 +786,11 @@ export const DashboardCards = memo(function DashboardCards({
 
       case "key":
         return (
-          <DashCard icon={<IconKey />} title="钥匙" {...chrome}>
+          <DashCard icon={<IconKey />} title={t`钥匙`} {...chrome}>
             <BlockRows
               rows={rowsFromBlock(statusBlock(s, "key_status"), {
-                approach_door_unlock_on_off: "近车自动解锁",
-                int_hndl_touch_ena_set: "门把手感应",
+                approach_door_unlock_on_off: t`近车自动解锁`,
+                int_hndl_touch_ena_set: t`门把手感应`,
               }, (_, v) => onOff(v as number))}
             />
           </DashCard>
@@ -800,11 +798,11 @@ export const DashboardCards = memo(function DashboardCards({
 
       case "special":
         return (
-          <DashCard icon={<IconWrench />} title="特殊状态" {...chrome}>
+          <DashCard icon={<IconWrench />} title={t`特殊状态`} {...chrome}>
             <BlockRows
               rows={rowsFromBlock(statusBlock(s, "special_status"), {
-                repaired: "维修标记",
-                repair_sample_time: "维修采样时间",
+                repaired: t`维修标记`,
+                repair_sample_time: t`维修采样时间`,
               }, (key, v) => (key.endsWith("_time") && typeof v === "number" ? fmtTime(v) : onOff(v as number)))}
             />
           </DashCard>
@@ -812,10 +810,10 @@ export const DashboardCards = memo(function DashboardCards({
 
       case "trip_share":
         return (
-          <DashCard icon={<IconCar />} title="行程分享" {...chrome}>
+          <DashCard icon={<IconCar />} title={t`行程分享`} {...chrome}>
             <BlockRows
               rows={rowsFromBlock(statusBlock(s, "trip_share_status"), {
-                status: "分享状态",
+                status: t`分享状态`,
               }, (_, v) => (typeof v === "number" ? tripShareLabel(v) : String(v)))}
             />
           </DashCard>
@@ -823,12 +821,12 @@ export const DashboardCards = memo(function DashboardCards({
 
       case "nearby_car":
         return (
-          <DashCard icon={<IconKey />} title="近车控制" {...chrome}>
+          <DashCard icon={<IconKey />} title={t`近车控制`} {...chrome}>
             <BlockRows
               rows={rowsFromBlock(statusBlock(s, "nearby_car_ctrl"), {
-                has_auth: "已授权",
-                has_login: "已登录",
-                auth_precon: "授权前置",
+                has_auth: t`已授权`,
+                has_login: t`已登录`,
+                auth_precon: t`授权前置`,
               }, (_, v) => onOff(v as boolean))}
             />
           </DashCard>
@@ -836,10 +834,10 @@ export const DashboardCards = memo(function DashboardCards({
 
       case "power_swap_order":
         return (
-          <DashCard icon={<IconPlug />} title="换电订单" {...chrome}>
+          <DashCard icon={<IconPlug />} title={t`换电订单`} {...chrome}>
             <BlockRows
               rows={rowsFromBlock(statusBlock(s, "power_swap_order"), {
-                show: "展示订单",
+                show: t`展示订单`,
               }, (_, v) => onOff(v as boolean))}
             />
           </DashCard>
@@ -847,65 +845,65 @@ export const DashboardCards = memo(function DashboardCards({
 
       case "lv_batt":
         return (
-          <DashCard icon={<IconBattery />} title="低压电瓶" {...chrome}>
+          <DashCard icon={<IconBattery />} title={t`低压电瓶`} {...chrome}>
             <BlockRows rows={autoRows(statusBlock(s, "lv_batt_status"))} />
           </DashCard>
         );
 
       case "device":
         return (
-          <DashCard icon={<IconWifi />} title="设备状态" {...chrome}>
+          <DashCard icon={<IconWifi />} title={t`设备状态`} {...chrome}>
             <BlockRows rows={autoRows(statusBlock(s, "device_status"))} />
           </DashCard>
         );
 
       case "charge_order":
         return (
-          <DashCard icon={<IconPlug />} title="充电订单" {...chrome}>
+          <DashCard icon={<IconPlug />} title={t`充电订单`} {...chrome}>
             <BlockRows rows={autoRows(statusBlock(s, "charge_status_order"))} />
           </DashCard>
         );
 
       case "remote_operate":
         return (
-          <DashCard icon={<IconWifi />} title="远程操作" {...chrome}>
+          <DashCard icon={<IconWifi />} title={t`远程操作`} {...chrome}>
             <BlockRows rows={autoRows(statusBlock(s, "remote_operate_status"))} />
           </DashCard>
         );
 
       case "offcar_power_swap":
         return (
-          <DashCard icon={<IconPlug />} title="离车换电" {...chrome}>
+          <DashCard icon={<IconPlug />} title={t`离车换电`} {...chrome}>
             <BlockRows rows={autoRows(statusBlock(s, "offcar_power_swap_status"))} />
           </DashCard>
         );
 
       case "box":
         return (
-          <DashCard icon={<IconCube />} title="储物箱" {...chrome}>
+          <DashCard icon={<IconCube />} title={t`储物箱`} {...chrome}>
             <BlockRows rows={autoRows(statusBlock(s, "box_status"))} />
           </DashCard>
         );
 
       case "frdg":
         return (
-          <DashCard icon={<IconTemp />} title="冰箱" {...chrome}>
+          <DashCard icon={<IconTemp />} title={t`冰箱`} {...chrome}>
             <BlockRows rows={autoRows(statusBlock(s, "frdg_status"))} />
           </DashCard>
         );
 
       case "daily_mileage":
         return (
-          <DashCard icon={<IconCar />} title="当日里程" {...chrome}>
+          <DashCard icon={<IconCar />} title={t`当日里程`} {...chrome}>
             {daily?.error && <p className="nas-error">{daily.error}</p>}
             <BlockRows
               rows={[
                 {
-                  label: "今天",
+                  label: t`今天`,
                   value: daily?.daily_mileage != null ? `${Math.round(daily.daily_mileage * 10) / 10} km` : "—",
                 },
-                { label: "累计", value: daily?.mileage != null ? `${daily.mileage.toLocaleString()} km` : "—" },
-                ...(daily?.activate_days != null ? [{ label: "激活", value: `${daily.activate_days} 天` }] : []),
+                { label: t`累计`, value: daily?.mileage != null ? `${daily.mileage.toLocaleString()} km` : "—" },
+                ...(daily?.activate_days != null ? [{ label: t`激活`, value: t`${daily.activate_days} 天` }] : []),
               ]}
             />
           </DashCard>
@@ -918,9 +916,9 @@ export const DashboardCards = memo(function DashboardCards({
         return (
           <DashCard
             icon={<IconGps />}
-            title="最近行程"
+            title={t`最近行程`}
             badge={
-              journey?.month ? <StatusPill tone="neutral">{journey.month} 月报</StatusPill> : undefined
+              journey?.month ? <StatusPill tone="neutral">{t`${journey.month} 月报`}</StatusPill> : undefined
             }
             {...chrome}
           >
@@ -930,30 +928,30 @@ export const DashboardCards = memo(function DashboardCards({
               <BlockRows
                 rows={[
                   {
-                    label: "时间",
+                    label: t`时间`,
                     value: start && end ? `${fmtTime(start)} – ${fmtTime(end)}` : "—",
                   },
                   {
-                    label: "用时",
-                    value: trip.journey_duration_by_minutes != null ? `${trip.journey_duration_by_minutes} 分钟` : "—",
+                    label: t`用时`,
+                    value: trip.journey_duration_by_minutes != null ? t`${trip.journey_duration_by_minutes} 分钟` : "—",
                   },
                   {
-                    label: "里程",
+                    label: t`里程`,
                     value: trip.trip_odometer != null ? `${trip.trip_odometer} km` : "—",
                   },
                   {
-                    label: "速度",
+                    label: t`速度`,
                     value:
                       trip.avg_speed != null
-                        ? `均 ${trip.avg_speed.toFixed(1)}${trip.max_speed != null ? ` · 最高 ${trip.max_speed}` : ""} km/h`
+                        ? t`均 ${trip.avg_speed.toFixed(1)}${trip.max_speed != null ? t` · 最高 ${trip.max_speed}` : ""} km/h`
                         : "—",
                   },
                   ...(trip.rapid_acceleration != null || trip.rapid_deceleration != null || trip.rapid_swerve != null ? [{
-                    label: "急加速 / 减速 / 转弯",
+                    label: t`急加速 / 减速 / 转弯`,
                     value: `${trip.rapid_acceleration ?? 0} / ${trip.rapid_deceleration ?? 0} / ${trip.rapid_swerve ?? 0}`,
                   }] : []),
-                  { label: "起点", value: placeLabel(trip.start_location) },
-                  { label: "终点", value: placeLabel(trip.end_location) },
+                  { label: t`起点`, value: placeLabel(trip.start_location) },
+                  { label: t`终点`, value: placeLabel(trip.end_location) },
                 ]}
               />
             )}
@@ -962,9 +960,9 @@ export const DashboardCards = memo(function DashboardCards({
       }
 
       case "stock_swap":
-        return renderStockCard("swap", "换电券提醒", chrome);
+        return renderStockCard("swap", t`换电券提醒`, chrome);
       case "stock_drive":
-        return renderStockCard("drive", "驾享券提醒", chrome);
+        return renderStockCard("drive", t`驾享券提醒`, chrome);
 
       default:
         return null;
@@ -972,58 +970,58 @@ export const DashboardCards = memo(function DashboardCards({
   };
 
   const smallSummary = (id: string): { text: string; tone: Tone } => {
-    if (unavailable(id)) return { text: "暂无数据", tone: "" };
+    if (unavailable(id)) return { text: t`暂无数据`, tone: "" };
     switch (id) {
       case "doors_visual":
         if (openCount === 0 && closedCount !== visualDoors.length) return { text: lockLabel, tone: "" };
-        if (openCount > 0) return { text: `${openCount} 处开启 · ${lockLabel}`, tone: "hot" };
-        return { text: `全部关闭 · ${lockLabel}`, tone: locked ? "" : "hot" };
+        if (openCount > 0) return { text: t`${openCount} 处开启 · ${lockLabel}`, tone: "hot" };
+        return { text: t`全部关闭 · ${lockLabel}`, tone: locked ? "" : "hot" };
       case "window": {
         const w = (s.window_status ?? {}) as Record<string, number>;
         const open = ["win_front_left_posn", "win_front_right_posn", "win_rear_left_posn", "win_rear_right_posn"].filter(
           (key) => (w[key] ?? 0) > 0,
         ).length;
         const roof = (w.sun_roof_posn ?? 0) > 0;
-        if (open || roof) return { text: [open ? `${open} 扇窗开着` : null, roof ? "天窗开着" : null].filter(Boolean).join(" · "), tone: "warm" };
-        return { text: "全部关闭", tone: "" };
+        if (open || roof) return { text: [open ? t`${open} 扇窗开着` : null, roof ? t`天窗开着` : null].filter(Boolean).join(" · "), tone: "warm" };
+        return { text: t`全部关闭`, tone: "" };
       }
       case "tyre": {
         const tyres = tyreReadings(statusBlock(s, "tyre_status"));
-        if (tyres.every((tyre) => tyre.press === null)) return { text: "暂无数据", tone: "" };
+        if (tyres.every((tyre) => tyre.press === null)) return { text: t`暂无数据`, tone: "" };
         return { text: `${tyres.map((tyre) => tyre.press?.toFixed(1) ?? "—").join(" / ")} bar`, tone: tyres.some((tyre) => tyre.warn) ? "hot" : "" };
       }
       case "light": {
         const l = statusBlock(s, "light_status");
         const on = [
-          (l?.head_light_on as number) >= 1 ? "大灯" : null,
-          (l?.day_ti_runng_li_sts as number) >= 1 ? "日行灯" : null,
-          (l?.parking_light_le_on as number) >= 1 || (l?.parking_light_ri_on as number) >= 1 ? "示宽灯" : null,
+          (l?.head_light_on as number) >= 1 ? t`大灯` : null,
+          (l?.day_ti_runng_li_sts as number) >= 1 ? t`日行灯` : null,
+          (l?.parking_light_le_on as number) >= 1 || (l?.parking_light_ri_on as number) >= 1 ? t`示宽灯` : null,
         ].filter(Boolean);
-        return on.length ? { text: `${on.join("、")}开着`, tone: "warm" } : { text: "全部关闭", tone: "" };
+        return on.length ? { text: t`${on.join(t`、`)}开着`, tone: "warm" } : { text: t`全部关闭`, tone: "" };
       }
       case "temperature":
         return {
-          text: `车内 ${degrees(s.hvac_status.temperature)} · 车外 ${degrees(s.hvac_status.outside_temperature)}${s.hvac_status.air_conditioner_on ? " · 空调开" : ""}`,
+          text: t`车内 ${degrees(s.hvac_status.temperature)} · 车外 ${degrees(s.hvac_status.outside_temperature)}${s.hvac_status.air_conditioner_on ? t` · 空调开` : ""}`,
           tone: s.hvac_status.air_conditioner_on ? "warm" : "",
         };
       case "modes": {
         const on = modes.filter((m) => m.on).map((m) => m.label);
-        if (defenderWarnCount > 0) return { text: `守卫告警 ${defenderWarnCount} 次`, tone: "hot" };
-        return on.length ? { text: on.join(" · "), tone: "warm" } : { text: "全部关闭", tone: "" };
+        if (defenderWarnCount > 0) return { text: t`守卫告警 ${defenderWarnCount} 次`, tone: "hot" };
+        return on.length ? { text: on.join(" · "), tone: "warm" } : { text: t`全部关闭`, tone: "" };
       }
       case "warnings": {
         const warnings = carWarnings(data) ?? [];
-        return { text: warnings.join(" · ") || "没有报警", tone: warnings.length ? "hot" : "" };
+        return { text: warnings.join(" · ") || t`没有报警`, tone: warnings.length ? "hot" : "" };
       }
       case "seat_heat": {
-        const on = heatItems.filter((item) => item.value !== "关闭" && item.value !== "—").map((item) => `${item.label} ${item.value}`);
-        return on.length ? { text: on.slice(0, 2).join(" · "), tone: "warm" } : { text: "全部关闭", tone: "" };
+        const on = heatItems.filter((item) => item.value !== t`关闭‖开关` && item.value !== "—").map((item) => `${item.label} ${item.value}`);
+        return on.length ? { text: on.slice(0, 2).join(" · "), tone: "warm" } : { text: t`全部关闭`, tone: "" };
       }
       case "exterior_detail":
         return { text: typeof extExtra.vehl_mode === "number" ? vehlModeLabel(extExtra.vehl_mode) : "—", tone: "" };
       case "key": {
         const k = statusBlock(s, "key_status");
-        return { text: `近车解锁 ${onOff(k?.approach_door_unlock_on_off as number)}`, tone: "" };
+        return { text: t`近车解锁 ${onOff(k?.approach_door_unlock_on_off as number)}`, tone: "" };
       }
       case "vehicle_info":
         return {
@@ -1032,18 +1030,18 @@ export const DashboardCards = memo(function DashboardCards({
         };
       case "charging":
         return {
-          text: `${chargeStateLabel(s.soc_status.charge_state)} · 充到 ${chargeLimit(raw.soc_status) ?? "—"}%`,
+          text: t`${chargeStateLabel(s.soc_status.charge_state)} · 充到 ${chargeLimit(raw.soc_status) ?? "—"}%`,
           tone: s.soc_status.charge_state === 1 ? "blue" : "",
         };
       case "software_gps":
-        if (!software.running) return { text: "暂无版本", tone: "" };
+        if (!software.running) return { text: t`暂无版本`, tone: "" };
         return software.coming
           ? { text: `${software.running} · ${software.coming.version} ${software.coming.step}`, tone: "blue" }
           : { text: software.running, tone: "" };
       case "connection":
-        if (!raw.connection_status) return { text: "暂无数据", tone: "" };
+        if (!raw.connection_status) return { text: t`暂无数据`, tone: "" };
         return {
-          text: `${s.connection_status.connected ? "在线" : "离线"}${checkin && brand === "nio" ? ` · 连签 ${checkin.continuous_days} 天` : ""}`,
+          text: `${s.connection_status.connected ? t`在线` : t`离线`}${checkin && brand === "nio" ? t` · 连签 ${checkin.continuous_days} 天` : ""}`,
           tone: s.connection_status.connected ? "" : "hot",
         };
       case "maintain":
@@ -1056,27 +1054,27 @@ export const DashboardCards = memo(function DashboardCards({
         const item = stockWatch?.items.find((entry) => entry.id === (id === "stock_swap" ? "swap" : "drive"));
         const tone = stockStatusTone(item?.status ?? "unknown");
         return {
-          text: stockWatchLoading ? "检查中…" : item?.label ?? "尚未检查",
+          text: stockWatchLoading ? t`检查中…` : item?.label ?? t`尚未检查`,
           tone: tone === "success" ? "warm" : tone === "warning" ? "hot" : "",
         };
       }
       case "trip_share": {
         const v = statusBlock(s, "trip_share_status")?.status;
-        return { text: typeof v === "number" ? tripShareLabel(v) : "暂无数据", tone: v === 2 ? "blue" : "" };
+        return { text: typeof v === "number" ? tripShareLabel(v) : t`暂无数据`, tone: v === 2 ? "blue" : "" };
       }
       case "nearby_car": {
         const b = statusBlock(s, "nearby_car_ctrl");
-        if (!b) return { text: "暂无数据", tone: "" };
-        return { text: `授权 ${b.has_auth ? "是" : "否"} · 登录 ${b.has_login ? "是" : "否"}`, tone: "" };
+        if (!b) return { text: t`暂无数据`, tone: "" };
+        return { text: t`授权 ${b.has_auth ? t`是` : t`否`} · 登录 ${b.has_login ? t`是` : t`否`}`, tone: "" };
       }
       case "special": {
         const b = statusBlock(s, "special_status");
-        if (!b) return { text: "暂无数据", tone: "" };
-        return { text: b.repaired ? "有维修标记" : "无维修标记", tone: b.repaired ? "warm" : "" };
+        if (!b) return { text: t`暂无数据`, tone: "" };
+        return { text: b.repaired ? t`有维修标记` : t`无维修标记`, tone: b.repaired ? "warm" : "" };
       }
       case "power_swap_order": {
         const b = statusBlock(s, "power_swap_order");
-        return { text: b ? (b.show ? "有订单展示" : "无进行中订单") : "暂无数据", tone: b?.show ? "blue" : "" };
+        return { text: b ? (b.show ? t`有订单展示` : t`无进行中订单`) : t`暂无数据`, tone: b?.show ? "blue" : "" };
       }
       case "frdg":
       case "box":
@@ -1096,7 +1094,7 @@ export const DashboardCards = memo(function DashboardCards({
             offcar_power_swap: "offcar_power_swap_status",
           }[id] ?? id;
         const rows = autoRows(statusBlock(s, key));
-        return { text: rows.length ? `${rows.length} 项数据 · 点开查看` : "暂无数据", tone: "" };
+        return { text: rows.length ? t`${rows.length} 项数据 · 点开查看` : t`暂无数据`, tone: "" };
       }
       default:
         return { text: "", tone: "" };
@@ -1106,15 +1104,15 @@ export const DashboardCards = memo(function DashboardCards({
   const emptyIds = layout.order.filter((id) => !layout.hidden.includes(id) && !withheld.includes(id) && isEmpty(id));
   const emptyNote = emptyIds.length > 0 && (
     <p className="empty-cards">
-      <span>{emptyIds.length} 张卡片没有数据{showEmpty ? "" : "，已收起：" + emptyIds.map((id) => cardLabel(VEHICLE_CARDS, id)).join("、")}</span>
-      <button type="button" className="btn ghost" onClick={() => setShowEmpty(!showEmpty)}>{showEmpty ? "收起" : "显示"}</button>
+      <span>{t`${emptyIds.length} 张卡片没有数据${showEmpty ? "" : t`，已收起：${emptyIds.map((id) => cardLabel(VEHICLE_CARDS, id)).join(t`、`)}`}`}</span>
+      <button type="button" className="btn ghost" onClick={() => setShowEmpty(!showEmpty)}>{showEmpty ? t`收起` : t`显示`}</button>
     </p>
   );
   // 刚隐藏的可以马上放回来，以后在设置里恢复；家庭成员没有那一页，隐藏也只在这次打开时有效
   const hiddenNote = justHidden && layout.hidden.includes(justHidden) && (
     <p className="empty-cards" role="status">
-      <span>已隐藏「{cardLabel(VEHICLE_CARDS, justHidden)}」{may("admin") && "，以后可以在「设置 → 同步与设置 → 卡片管理」里恢复"}</span>
-      <button type="button" className="btn ghost" onClick={() => updateLayout(toggleCardVisibility(layout, justHidden))}>撤销</button>
+      <span>{say`已隐藏「${cardLabel(VEHICLE_CARDS, justHidden)}」${may("admin") && t`，以后可以在「设置 → 同步与设置 → 卡片管理」里恢复`}`}</span>
+      <button type="button" className="btn ghost" onClick={() => updateLayout(toggleCardVisibility(layout, justHidden))}>{t`撤销`}</button>
     </p>
   );
   if (look === "adjust") {
@@ -1150,9 +1148,7 @@ export const DashboardCards = memo(function DashboardCards({
             );
           })}
           <span className="adjust-spacer" />
-          <span className="adjust-meta">
-            共 <b>{total}</b> 项{hotCount("all") > 0 && <> · <b className="adjust-hot-text">{hotCount("all")}</b> 项需注意</>}
-          </span>
+          <span className="adjust-meta">{say`共 ${<b>{total}</b>} 项${hotCount("all") > 0 && <>{say` · ${<b className="adjust-hot-text">{hotCount("all")}</b>} 项需注意`}</>}`}</span>
           {pollPills.map((pill) => (
             <span key={pill} className="adjust-mini">
               {pill}
@@ -1162,7 +1158,7 @@ export const DashboardCards = memo(function DashboardCards({
 
         {shownBig.length > 0 && (
           <>
-            <p className="adjust-section">重点</p>
+            <p className="adjust-section">{t`重点`}</p>
             <div className="adjust-bigs">
               {shownBig.map((id) => (
                 <div key={id} className={`adjust-big ${BIG_CARDS[id].tone}`} data-card={id}>
@@ -1183,12 +1179,12 @@ export const DashboardCards = memo(function DashboardCards({
                   type="button"
                   className={`adjust-small ${item.tone}`}
                   onClick={() => setExpanded(item.id)}
-                  title="点开看详情"
+                  title={t`点开看详情`}
                 >
                   <span className="adjust-ic">{cardIcon(item.id)}</span>
                   <span className="adjust-txt">
                     <span className="adjust-t">{cardLabel(VEHICLE_CARDS, item.id)}</span>
-                    <span className="adjust-s">{item.text || "点开看详情"}</span>
+                    <span className="adjust-s">{item.text || t`点开看详情`}</span>
                   </span>
                 </button>
               ))}
@@ -1201,7 +1197,7 @@ export const DashboardCards = memo(function DashboardCards({
         {expanded && (
           <div className="adjust-overlay" role="dialog" aria-modal="true" onClick={() => setExpanded(null)}>
             <div className="adjust-detail" onClick={(event) => event.stopPropagation()}>
-              <button type="button" className="adjust-close" onClick={() => setExpanded(null)} aria-label="关闭">
+              <button type="button" className="adjust-close" onClick={() => setExpanded(null)} aria-label={t`关闭`}>
                 ×
               </button>
               {renderCard(expanded, NO_CONTROLS)}
@@ -1210,7 +1206,7 @@ export const DashboardCards = memo(function DashboardCards({
         )}
         {rvsModal && <CardRvsModal title={rvsModal.title} payload={rvsModal.payload} onClose={() => setRvsModal(null)} />}
         {certOpen && (
-          <CardRvsModal title="站点证书" kind="证书信息" payload={NIO_SITE_CERT} onClose={() => setCertOpen(false)} />
+          <CardRvsModal title={t`站点证书`} kind={t`证书信息`} payload={NIO_SITE_CERT} onClose={() => setCertOpen(false)} />
         )}
       </div>
     );
@@ -1232,8 +1228,8 @@ export const DashboardCards = memo(function DashboardCards({
       )}
       {certOpen && (
         <CardRvsModal
-          title="站点证书"
-          kind="证书信息"
+          title={t`站点证书`}
+          kind={t`证书信息`}
           payload={NIO_SITE_CERT}
           onClose={() => setCertOpen(false)}
         />

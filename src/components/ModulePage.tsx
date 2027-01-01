@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { useEffect, useRef } from "react";
 import type { Companion } from "../lib/companions";
 import { saveFile } from "../lib/storage-files";
@@ -25,8 +26,8 @@ export function ModulePage({ page, vehicle, companion, revision, signedIn, onAcc
   }, []);
 
   if (!key) return <div className="module-note">
-    <p className="muted">{signedIn ? "请从边栏选择车辆。" : "登录后可以使用。"}</p>
-    {!signedIn && <button className="mac-primary" onClick={onAccount}>打开我的账号</button>}
+    <p className="muted">{signedIn ? t`请从边栏选择车辆。` : t`登录后可以使用。`}</p>
+    {!signedIn && <button className="mac-primary" onClick={onAccount}>{t`打开我的账号`}</button>}
   </div>;
   return <iframe ref={frame} className="module-frame" title={pageLabels[page]}
     src={`/modules/index.html?desktop=1&vehicle=${encodeURIComponent(key)}${companion ? `&until=${companion.lastAt}` : ""}#${page}`} />;

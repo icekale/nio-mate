@@ -1,4 +1,5 @@
 /* 首页第二排：最近动态、本月用车、账号里的每辆车 */
+import { english, locale, t } from './i18n.js';
 import { may } from './access.js';
 import { chargePlan, planTones, standingText } from './dispatch.js';
 import { carLabel, rows } from './garage.js';
@@ -8,36 +9,36 @@ import { pageFromHash } from './nav.js';
 const DAY = 864e5;
 const dayOf = ts => new Date(ts + 288e5).toISOString().slice(0, 10);
 const shortDay = day => Number(day.slice(5, 7)) + '/' + Number(day.slice(8));
-const number = value => value.toLocaleString('zh-CN', { maximumFractionDigits: 1 });
+const number = value => value.toLocaleString(locale, { maximumFractionDigits: 1 });
 function money(value) {
   const cents = Math.round(value * 100);
-  return '¥' + (cents / 100).toLocaleString('zh-CN', { minimumFractionDigits: cents % 100 ? 2 : 0 });
+  return '¥' + (cents / 100).toLocaleString(locale, { minimumFractionDigits: cents % 100 ? 2 : 0 });
 }
 const join = parts => parts.filter(Boolean).join(' · ');
 
 function daysAgo(ts, now) {
   const [day, today] = [dayOf(ts), dayOf(now)];
   const days = Math.round((Date.parse(today) - Date.parse(day)) / DAY);
-  if (days < 7) return days <= 0 ? '今天' : days === 1 ? '昨天' : days + ' 天前';
+  if (days < 7) return days <= 0 ? t`今天` : days === 1 ? t`昨天` : t`${days} 天前`;
   return (day.slice(0, 4) === today.slice(0, 4) ? '' : day.slice(0, 4) + '/') + shortDay(day);
 }
 
 function parked(car, driving, now) {
   if (car?.parkedSince) return join([car.place, standingText(car, now)]);
-  return driving ? '行驶中' : '还没有记录';
+  return driving ? t`行驶中` : t`还没有记录`;
 }
 
 function lastDrive(drive) {
-  if (!drive) return '还没有记录';
+  if (!drive) return t`还没有记录`;
   const used = drive.startSoc == null || drive.endSoc == null ? 0 : drive.startSoc - drive.endSoc;
-  return join([number(drive.distanceKm) + ' km', used > 0 && '耗电 ' + number(used) + '%']);
+  return join([number(drive.distanceKm) + ' km', used > 0 && t`耗电 ${number(used)}%`]);
 }
 
 function lastEnergy(session, now) {
-  if (!session) return ['上次补能', '还没有记录'];
+  if (!session) return [t`上次补能`, t`还没有记录`];
   const charge = session.kind === 'charge';
   const hasEnergy = session.energySource === 'order' ? session.energyKwh != null : session.energyKwh > 0;
-  return [charge ? '上次充电' : '上次换电', join([daysAgo(session.startAt, now),
+  return [charge ? t`上次充电` : t`上次换电`, join([daysAgo(session.startAt, now),
     hasEnergy && number(session.energyKwh) + ' kWh', session.cost != null && money(session.cost)])];
 }
 
@@ -54,12 +55,12 @@ function monthOf(stats, now) {
   const late = first?.startsWith(month) && Number(first.slice(8)) > 2;
   // 以前的充电要读完那时的行程才能推算，没读完时只从这一天算起
   const since = stats.chargesSince ?? stats.recordedSince;
-  const charged = since?.startsWith(month) && Number(since.slice(8)) > 2 ? '（' + shortDay(since) + ' 起）' : '';
+  const charged = since?.startsWith(month) && Number(since.slice(8)) > 2 ? t`（${shortDay(since)} 起）` : '';
   return [
-    [late ? shortDay(first) + ' 起行驶' : '行驶里程', total?.driveCount ? number(total.driveDistanceKm) + ' km · ' + total.driveCount + ' 次' : '还没有行程'],
-    ['充电和换电', join([total?.chargeCount > 0 && '充电 ' + (total.chargeEstimatedCount ? '约 ' + number(Math.round(total.chargeEnergyKwh)) + ' kWh' : total.chargeCount + ' 次') + charged, total?.swapCount > 0 && '换电 ' + total.swapCount + ' 次']) || '还没有'],
-    ['补能花费', count && unknown === count ? '未记录'
-      : join([money((total?.chargeCost ?? 0) + (total?.swapCost ?? 0)), unknown > 0 && (estimated || bills.some(bill => bill.estimated) ? '有些未记录' : unknown + ' 次未记录')])],
+    [late ? t`${shortDay(first)} 起行驶` : t`行驶里程`, total?.driveCount ? t`${number(total.driveDistanceKm)} km · ${total.driveCount} 次` : t`还没有行程`],
+    [t`充电和换电`, join([total?.chargeCount > 0 && t`充电 ${(total.chargeEstimatedCount ? t`约 ${number(Math.round(total.chargeEnergyKwh))} kWh` : t`${total.chargeCount} 次`)}${charged}`, total?.swapCount > 0 && t`换电 ${total.swapCount} 次`]) || t`还没有`],
+    [t`补能花费`, count && unknown === count ? t`未记录`
+      : join([money((total?.chargeCost ?? 0) + (total?.swapCost ?? 0)), unknown > 0 && (estimated || bills.some(bill => bill.estimated) ? t`有些未记录` : t`${unknown} 次未记录`)])],
   ];
 }
 
@@ -67,8 +68,8 @@ function carRows(tray, settings) {
   const cars = tray.account.cars;
   return chargePlan(cars, tray.cars ?? [], settings).map(row => {
     const car = cars.find(item => item.id === row.id);
-    const idle = car.expired ? '已停止更新' : car.paused ? '已暂停' : '没有车况';
-    return { name: carLabel(car, cars), tag: row.tag === '不排序' ? idle : row.tag, tone: planTones[row.tag] ?? '',
+    const idle = car.expired ? t`已停止更新` : car.paused ? t`已暂停` : t`没有车况`;
+    return { name: carLabel(car, cars), tag: row.tag === t`不排序` ? idle : row.tag, tone: planTones[row.tag] ?? '',
       value: row.soc === null ? '—' : join([socText(row.soc) + '%', row.km !== null && Math.round(row.km) + ' km']) };
   });
 }
@@ -76,19 +77,19 @@ function carRows(tray, settings) {
 /** 首页第二排要显示的文字。data 里还没读到的是 undefined，读取失败的是 null。 */
 export function recentView(session, data, now) {
   const { dispatch, tray, drives, energy, stats } = data;
-  const read = (values, show) => values.includes(null) ? '读取失败' : values.includes(undefined) ? '…' : show();
+  const read = (values, show) => values.includes(null) ? t`读取失败` : values.includes(undefined) ? '…' : show();
   const vehicles = session.vehicles;
   const month = stats && monthOf(stats, now);
   const wait = read([stats], () => '');
   return {
     latest: [
-      ['停放', read([dispatch, tray], () => parked(dispatch.cars.find(car => car.id === tray.account.vehicleId),
+      [t`停放`, read([dispatch, tray], () => parked(dispatch.cars.find(car => car.id === tray.account.vehicleId),
         session.verification?.reading?.state === 1, now))],
-      ['上次行程', read([drives], () => lastDrive(drives[0]))],
-      energy ? lastEnergy(energy[0], now) : ['上次补能', read([energy], () => '')],
+      [t`上次行程`, read([drives], () => lastDrive(drives[0]))],
+      energy ? lastEnergy(energy[0], now) : [t`上次补能`, read([energy], () => '')],
     ],
-    month: month ?? [['行驶里程', wait], ['充电和换电', wait], ['补能花费', wait]],
-    title: '我的' + ('两三四五六七八九十'[vehicles.length - 2] ?? ' ' + vehicles.length + ' ') + '辆车',
+    month: month ?? [[t`行驶里程`, wait], [t`充电和换电`, wait], [t`补能花费`, wait]],
+    title: t`我的${(!english && '两三四五六七八九十'[vehicles.length - 2] || ' ' + vehicles.length + ' ')}辆车`,
     cars: vehicles.length < 2 ? []
       : dispatch && tray ? carRows(tray, dispatch.settings)
         : vehicles.map(car => ({ name: carLabel(car, vehicles), tag: '', tone: '', value: read([dispatch, tray], () => '') })),
@@ -108,7 +109,7 @@ function drawImport(progress) {
   const view = importView(progress);
   card.hidden = !view;
   card.replaceChildren(...!view ? [] : [
-    make('header', {}, make('h2', { id: 'import-title', text: '正在导入以前的记录' }), make('span', { text: view.left })),
+    make('header', {}, make('h2', { id: 'import-title', text: t`正在导入以前的记录` }), make('span', { text: view.left })),
     make('p', { text: view.note }),
     make('ol', {}, view.steps.map((step, i) => make('li', {}, step.name, make('span', { text: step.state }),
       i === 3 && view.share !== null ? make('progress', { max: 1, value: view.share, 'aria-label': step.name }) : null))),

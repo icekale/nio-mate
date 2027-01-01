@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { clock } from "../../apps/web/access.js";
 import { distanceKm, drivenKm } from "../../apps/web/modules/core.js";
 import { regionOf, shortAddress, type Region } from "./places";
@@ -100,7 +101,7 @@ function placeName(place: Region, home: Region | null): string | null {
 
 function nameOf(place: Stay | undefined, home: Stay | undefined, from: string): string {
   const region = regionOf(place?.address);
-  return (region && placeName(region, regionOf(home?.address))) ?? `${Number(from.slice(5, 7))} 月 ${Number(from.slice(8))} 日出行`;
+  return (region && placeName(region, regionOf(home?.address))) ?? t`${Number(from.slice(5, 7))} 月 ${Number(from.slice(8))} 日出行`;
 }
 
 /** 这几天的旅途叫什么：在外面住得最多的地方，当天来回的取最远的地方，不知道地名时用日期 */
@@ -152,5 +153,5 @@ export function outsideRange(drives: DriveRecord[]): string | null {
   const temps = drives.flatMap(drive => drive.outsideTempAvg ?? []).map(Math.round);
   if (!temps.length) return null;
   const [low, high] = [Math.min(...temps), Math.max(...temps)];
-  return low === high ? `${low}°C` : `${low}～${high}°C`;
+  return low === high ? `${low}°C` : t`${low}～${high}°C`;
 }

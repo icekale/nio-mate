@@ -1,3 +1,4 @@
+import { fromServer, t } from "../../apps/web/i18n.js";
 import { accountLines, leaveQuestion, type AccountInfo } from "../../apps/web/accounts.js";
 import type { Brand } from "../../apps/web/nav.js";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -12,7 +13,7 @@ interface Props {
   onChange: (status: AccountStatus) => void;
 }
 
-const BRANDS: Record<Brand, string> = { nio: "蔚来", onvo: "乐道", firefly: "萤火虫" };
+const BRANDS: Record<Brand, string> = { nio: t`蔚来`, onvo: t`乐道`, firefly: t`萤火虫` };
 const CAPTCHA_SCRIPT = "https://cstaticdun.126.net/load.min.js";
 const CAPTCHA_ID = "7dbe434c7764491daa9aea89c26f4836";
 
@@ -28,7 +29,7 @@ function loadCaptchaScript(): Promise<void> {
   if (existing) {
     return new Promise((resolve, reject) => {
       existing.addEventListener("load", () => resolve(), { once: true });
-      existing.addEventListener("error", () => reject(new Error("验证码组件加载失败")), { once: true });
+      existing.addEventListener("error", () => reject(new Error(t`验证码组件加载失败`)), { once: true });
     });
   }
   return new Promise((resolve, reject) => {
@@ -37,7 +38,7 @@ function loadCaptchaScript(): Promise<void> {
     script.async = true;
     script.dataset.nioCaptcha = "1";
     // 留着没有用的，再点时等的还是这一个；要先登录的无线网会给出别的内容
-    const fail = () => { script.remove(); reject(new Error("验证码组件加载失败，请检查网络")); };
+    const fail = () => { script.remove(); reject(new Error(t`验证码组件加载失败，请检查网络`)); };
     script.onload = () => typeof window.initNECaptcha === "function" ? resolve() : fail();
     script.onerror = fail;
     document.head.appendChild(script);
@@ -70,10 +71,10 @@ function CaptchaDialog({ captchaId, onDone, onClose }: {
           const ticket = value?.validate ?? data?.validate;
           if (ticket) doneRef.current(ticket);
         },
-        onError: (err: unknown) => setError(err instanceof Error ? err.message : "安全验证失败，请重试"),
-      }, () => {}, () => setError("验证码组件初始化失败，请稍后重试"));
+        onError: (err: unknown) => setError(err instanceof Error ? err.message : t`安全验证失败，请重试`),
+      }, () => {}, () => setError(t`验证码组件初始化失败，请稍后重试`));
     }).catch(err => {
-      if (!disposed) setError(err instanceof Error ? err.message : "验证码组件加载失败");
+      if (!disposed) setError(err instanceof Error ? err.message : t`验证码组件加载失败`);
     });
     return () => { disposed = true; };
   }, [captchaId]);
@@ -84,11 +85,11 @@ function CaptchaDialog({ captchaId, onDone, onClose }: {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  return <div className="nio-captcha-backdrop" role="dialog" aria-modal="true" aria-label="安全验证" onClick={onClose}>
+  return <div className="nio-captcha-backdrop" role="dialog" aria-modal="true" aria-label={t`安全验证`} onClick={onClose}>
     <div className="nio-captcha-card" onClick={event => event.stopPropagation()}>
       <div className="nio-captcha-head">
-        <h4>安全验证</h4>
-        <button type="button" className="nio-captcha-close" aria-label="关闭" onClick={onClose}>×</button>
+        <h4>{t`安全验证`}</h4>
+        <button type="button" className="nio-captcha-close" aria-label={t`关闭`} onClick={onClose}>×</button>
       </div>
       <div id="nio-panel-captcha" ref={boxRef} className="nio-captcha-body" />
       {error && <p className="nas-error">{error}</p>}
@@ -124,7 +125,7 @@ export function NioAccountPanel({ status, onChange }: Props) {
   }, [countdown]);
 
   const cleanError = (err: unknown) => {
-    const message = err instanceof Error ? err.message : "账号操作失败";
+    const message = err instanceof Error ? err.message : t`账号操作失败`;
     return message.replace(/^Error invoking remote method .*?: Error: /, "");
   };
 
@@ -145,15 +146,15 @@ export function NioAccountPanel({ status, onChange }: Props) {
   const sendCode = useCallback(async (captchaValue?: NioCaptcha) => {
     if (!app) return;
     if (!/^1\d{10}$/.test(mobile.replace(/\s/g, ""))) {
-      setError("请输入正确的 11 位手机号");
+      setError(t`请输入正确的 11 位手机号`);
       return;
     }
-    setBusy("正在发送验证码…");
+    setBusy(t`正在发送验证码…`);
     setError("");
     try {
       const result = await app.sendLoginCode({ brand, mobile: mobile.replace(/\s/g, ""), countryCode: "86", captcha: captchaValue });
       if (result.ok) {
-        setNotice("验证码已发送，请查收短信");
+        setNotice(t`验证码已发送，请查收短信`);
         setCountdown(60);
         return;
       }
@@ -162,7 +163,7 @@ export function NioAccountPanel({ status, onChange }: Props) {
         setCaptcha({ id: result.captchaId || CAPTCHA_ID, forMobile: mobile.replace(/\s/g, "") });
         return;
       }
-      setError(result.message || "获取验证码失败");
+      setError(fromServer(result.message) || t`获取验证码失败`);
     } catch (err) {
       setError(cleanError(err));
     } finally {
@@ -173,10 +174,10 @@ export function NioAccountPanel({ status, onChange }: Props) {
   const submit = async () => {
     if (!app) return;
     const cleanMobile = mobile.replace(/\s/g, "");
-    if (!/^1\d{10}$/.test(cleanMobile)) { setError("请输入正确的 11 位手机号"); return; }
-    if (mode === "sms" && !/^\d{4,8}$/.test(code.trim())) { setError("请输入短信验证码"); return; }
-    if (mode === "password" && !password) { setError("请输入密码"); return; }
-    const done = await run("正在登录…", () => app.nativeLogin({
+    if (!/^1\d{10}$/.test(cleanMobile)) { setError(t`请输入正确的 11 位手机号`); return; }
+    if (mode === "sms" && !/^\d{4,8}$/.test(code.trim())) { setError(t`请输入短信验证码`); return; }
+    if (mode === "password" && !password) { setError(t`请输入密码`); return; }
+    const done = await run(t`正在登录…`, () => app.nativeLogin({
       brand, account: again?.key, mode, mobile: cleanMobile, countryCode: "86",
       code: code.trim(), password: password,
     }));
@@ -200,8 +201,8 @@ export function NioAccountPanel({ status, onChange }: Props) {
   };
   const accounts = status.accounts ?? [];
   const forget = async (item: AccountInfo) => {
-    const label = item.unbound ? "从列表移除" : "解除绑定";
-    if (await ask(leaveQuestion(item), label)) void run(`正在${label}…`, () => account.logout(item.key, item.unbound));
+    const label = item.unbound ? t`从列表移除` : t`解除绑定`;
+    if (await ask(leaveQuestion(item), label)) void run(t`正在${label}…`, () => account.logout(item.key, item.unbound));
   };
   // 连接的服务器版本较旧时没有账号列表
   const older = !accounts.length && status.loggedIn;
@@ -216,18 +217,18 @@ export function NioAccountPanel({ status, onChange }: Props) {
   const form = Boolean(app) && (Boolean(signing) || !accounts.length && !older);
 
   return (
-    <section className="stat-chart nio-account" aria-label="车企账号">
+    <section className="stat-chart nio-account" aria-label={t`车企账号`}>
       {!accounts.length && !older && !signing && <div className="connect-art"><CarPicture car={{ model: "ES6" }} decorative /></div>}
       <div className="nio-account-head">
         <div>
-          <h2>{again ? `重新登录「${again.title}」` : signing ? "添加账号" : accounts.length || older ? "车企账号" : "登录账号"}</h2>
-          <p className="stat-note">{again ? "用这个账号原来的手机号。换成别的手机号不会保存，也不会多出一个账号。"
-            : signing ? "每个品牌要分别登录，手机号可以相同。"
-              : form ? "用手机号和短信验证码登录，蔚来账号也可以用密码。"
-                : "只用来读取车况和订单。家人的账号、别的品牌都可以加进来。"}</p>
+          <h2>{again ? t`重新登录「${again.title}」` : signing ? t`添加账号` : accounts.length || older ? t`车企账号` : t`登录账号`}</h2>
+          <p className="stat-note">{again ? t`用这个账号原来的手机号。换成别的手机号不会保存，也不会多出一个账号。`
+            : signing ? t`每个品牌要分别登录，手机号可以相同。`
+              : form ? t`用手机号和短信验证码登录，蔚来账号也可以用密码。`
+                : t`只用来读取车况和订单。家人的账号、别的品牌都可以加进来。`}</p>
         </div>
-        {signing ? <button type="button" className="btn ghost" disabled={!!busy} onClick={() => { setSigning(null); setError(""); setNotice(""); }}>返回</button>
-          : !form && <button type="button" className="btn" disabled={!!busy} onClick={() => signIn("new")}>添加账号</button>}
+        {signing ? <button type="button" className="btn ghost" disabled={!!busy} onClick={() => { setSigning(null); setError(""); setNotice(""); }}>{t`返回`}</button>
+          : !form && <button type="button" className="btn" disabled={!!busy} onClick={() => signIn("new")}>{t`添加账号`}</button>}
       </div>
 
       {!signing && accounts.length > 0 && <ul className="account-list">
@@ -237,86 +238,86 @@ export function NioAccountPanel({ status, onChange }: Props) {
           return <li key={item.key}>
             {renaming?.key === item.key ? <form className="row" onSubmit={event => {
               event.preventDefault();
-              void run("正在保存…", () => account.rename(item.key, renaming.name)).then(done => { if (done) setRenaming(null); });
+              void run(t`正在保存…`, () => account.rename(item.key, renaming.name)).then(done => { if (done) setRenaming(null); });
             }}>
-              <input type="text" aria-label="账号名字" placeholder="例如“家人”，留空则显示品牌" maxLength={20} autoFocus value={renaming.name}
+              <input type="text" aria-label={t`账号名字`} placeholder={t`例如“家人”，留空则显示品牌`} maxLength={20} autoFocus value={renaming.name}
                 onChange={event => setRenaming({ key: item.key, name: event.target.value })} />
-              <button type="submit" className="btn" disabled={!!busy}>保存</button>
-              <button type="button" className="btn ghost" onClick={() => setRenaming(null)}>取消</button>
-            </form> : <h3>{item.title}<small>{[item.name ? BRANDS[item.brand] : "", !cars.length && item.cars ? `${item.cars} 辆车` : ""].filter(Boolean).join(" · ")}</small></h3>}
+              <button type="submit" className="btn" disabled={!!busy}>{t`保存`}</button>
+              <button type="button" className="btn ghost" onClick={() => setRenaming(null)}>{t`取消`}</button>
+            </form> : <h3>{item.title}<small>{[item.name ? BRANDS[item.brand] : "", !cars.length && item.cars ? t`${item.cars} 辆车` : ""].filter(Boolean).join(" · ")}</small></h3>}
             {accountLines(item, fmtTime).map(line => <p key={line} className={ended && !item.unbound ? "nas-error" : "muted"}>{line}</p>)}
             {cars.length > 0 && <ul className="account-cars">{cars.map(car => <li key={car.id}>
               <CarPicture car={car} small decorative /><span>{car.name}</span>
-              {car.paused && !car.expired && <small>已暂停记录</small>}</li>)}</ul>}
+              {car.paused && !car.expired && <small>{t`已暂停记录`}</small>}</li>)}</ul>}
             <div className="row">
-              {ended ? <button type="button" className={item.unbound ? "btn" : "btn primary"} disabled={!!busy} aria-label={"重新登录：" + item.title} onClick={() => signIn(item)}>重新登录</button>
-                : <button type="button" className="btn" disabled={!!busy} aria-label={"检查登录：" + item.title} onClick={() => void run("正在检查登录状态…", () => account.refresh(item.key))}>检查登录</button>}
-              <button type="button" className="btn ghost" disabled={!!busy} aria-label={"改名：" + item.title} onClick={() => setRenaming({ key: item.key, name: item.name ?? "" })}>改名</button>
-              <button type="button" className="btn ghost" disabled={!!busy} aria-label={(item.unbound ? "从列表移除：" : "解除绑定：") + item.title} onClick={() => void forget(item)}>{item.unbound ? "从列表移除" : "解除绑定"}</button>
+              {ended ? <button type="button" className={item.unbound ? "btn" : "btn primary"} disabled={!!busy} aria-label={t`重新登录：${item.title}`} onClick={() => signIn(item)}>{t`重新登录`}</button>
+                : <button type="button" className="btn" disabled={!!busy} aria-label={t`检查登录：${item.title}`} onClick={() => void run(t`正在检查登录状态…`, () => account.refresh(item.key))}>{t`检查登录`}</button>}
+              <button type="button" className="btn ghost" disabled={!!busy} aria-label={t`改名：${item.title}`} onClick={() => setRenaming({ key: item.key, name: item.name ?? "" })}>{t`改名`}</button>
+              <button type="button" className="btn ghost" disabled={!!busy} aria-label={(item.unbound ? t`从列表移除：` : t`解除绑定：`) + item.title} onClick={() => void forget(item)}>{item.unbound ? t`从列表移除` : t`解除绑定`}</button>
             </div>
           </li>;
         })}
       </ul>}
       {older && !signing && <div className="row">
-        <button type="button" className="btn" disabled={!!busy} onClick={() => void run("正在检查登录状态…", () => account.refresh())}>检查登录</button>
-        <button type="button" className="btn ghost" disabled={!!busy} onClick={() => void run("正在退出…", () => account.logout())}>退出登录</button>
+        <button type="button" className="btn" disabled={!!busy} onClick={() => void run(t`正在检查登录状态…`, () => account.refresh())}>{t`检查登录`}</button>
+        <button type="button" className="btn ghost" disabled={!!busy} onClick={() => void run(t`正在退出…`, () => account.logout())}>{t`退出登录`}</button>
       </div>}
 
       {form && (
         <form className="nio-login-form" onSubmit={event => { event.preventDefault(); void submit(); }}>
-          {!again && <div className="nio-login-tabs" role="radiogroup" aria-label="品牌">
+          {!again && <div className="nio-login-tabs" role="radiogroup" aria-label={t`品牌`}>
             {(Object.keys(BRANDS) as Brand[]).map(id => <button key={id} type="button" role="radio" aria-checked={brand === id}
               className={brand === id ? "active" : ""} onClick={() => chooseBrand(id)}>{BRANDS[id]}</button>)}
           </div>}
-          {brand === "nio" && <div className="nio-login-tabs" role="tablist" aria-label="登录方式">
+          {brand === "nio" && <div className="nio-login-tabs" role="tablist" aria-label={t`登录方式`}>
             <button type="button" role="tab" aria-selected={mode === "sms"} className={mode === "sms" ? "active" : ""}
-              onClick={() => { setMode("sms"); setError(""); setNotice(""); }}>验证码登录</button>
+              onClick={() => { setMode("sms"); setError(""); setNotice(""); }}>{t`验证码登录`}</button>
             <button type="button" role="tab" aria-selected={mode === "password"} className={mode === "password" ? "active" : ""}
-              onClick={() => { setMode("password"); setError(""); setNotice(""); }}>密码登录</button>
+              onClick={() => { setMode("password"); setError(""); setNotice(""); }}>{t`密码登录`}</button>
           </div>}
           <div className="nio-login-field">
             <span className="nio-login-prefix">+86</span>
             <input type="tel" inputMode="numeric" autoComplete="tel" value={mobile} maxLength={11}
-              placeholder="请输入手机号" disabled={!!busy}
+              placeholder={t`请输入手机号`} disabled={!!busy}
               onChange={event => setMobile(event.target.value.replace(/\D/g, "").slice(0, 11))} />
           </div>
           {mode === "sms" ? (
             <div className="nio-login-field">
               <input type="text" inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={6}
-                placeholder="请输入短信验证码" disabled={!!busy}
+                placeholder={t`请输入短信验证码`} disabled={!!busy}
                 onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
               <button type="button" className="nio-code-button" disabled={!!busy || countdown > 0}
                 onClick={() => void sendCode()}>
-                {countdown > 0 ? `${countdown}s 后重发` : "获取验证码"}
+                {countdown > 0 ? t`${countdown}s 后重发` : t`获取验证码`}
               </button>
             </div>
           ) : (
             <div className="nio-login-field">
               <input type="password" autoComplete="current-password" value={ password }
-                placeholder="请输入登录密码" disabled={!!busy}
+                placeholder={t`请输入登录密码`} disabled={!!busy}
                 onChange={event => setPassword(event.target.value)} />
             </div>
           )}
           <div className="nio-login-actions">
             <button type="submit" className="btn primary" disabled={!!busy}>
-              {busy ? busy : mode === "sms" ? "登录" : "密码登录"}
+              {busy ? busy : mode === "sms" ? t`登录` : t`密码登录‖按钮`}
             </button>
             {!again && <button type="button" className="btn-link" disabled={!!busy}
-              onClick={() => void run("等待登录…", app!.login)}>在单独的窗口里登录</button>}
+              onClick={() => void run(t`等待登录…`, app!.login)}>{t`在单独的窗口里登录`}</button>}
           </div>
         </form>
       )}
 
       {(older || working.length > 0) && !signing && <div className="row">
-        <button type="button" className="btn" disabled={!!busy} onClick={() => void run("正在查询车辆…", readCars)}>重新读取车辆</button>
-        <span className="stat-note">买了新车或换了车，列表里还没有时用。</span>
+        <button type="button" className="btn" disabled={!!busy} onClick={() => void run(t`正在查询车辆…`, readCars)}>{t`重新读取车辆`}</button>
+        <span className="stat-note">{t`买了新车或换了车，列表里还没有时用。`}</span>
       </div>}
 
       <div role="status" aria-live="polite">
         {busy && !form && <p className="muted">{busy}</p>}
         {notice && form && <p className="muted">{notice}</p>}
-        {!accounts.length && status.message && <p>{status.message}</p>}
-        {status.vehicleError && <p>{status.vehicleError}</p>}
+        {!accounts.length && status.message && <p>{fromServer(status.message)}</p>}
+        {status.vehicleError && <p>{fromServer(status.vehicleError)}</p>}
         {error && <p className="nas-error">{error}</p>}
       </div>
 

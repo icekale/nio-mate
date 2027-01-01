@@ -352,13 +352,17 @@ fn tell_login_expired(
     };
     const BODY: &str = "登录已失效，请打开看板重新登录。";
     let env = crate::change::job_env(&crate::fetch::env_file_path(config));
+    let rules = crate::alert_rules::AlertRules::from_lookup(|key| env.get(key).cloned());
+    let (title, body) = (rules.say(&title), rules.say(BODY));
     let db_dir = config.data_dir.join("data");
     let queue = env.get("NIO_DESKTOP_NOTIFY_FILE").map(PathBuf::from);
     let queue = queue.unwrap_or_else(|| db_dir.join(nio_api::NOTICES_FILE));
-    crate::vehicle_alerts::enqueue_desktop_notification(&queue, &title, BODY, "session", None, now);
+    crate::vehicle_alerts::enqueue_desktop_notification(
+        &queue, &title, &body, "session", None, now,
+    );
     let car = login.vehicle_id.as_deref();
     let (_, log_dir) = crate::fetch::account_dirs(&db_dir, keeper, car);
-    crate::checkin::notify_webhook(&env, &db_dir, &log_dir, &title, BODY, "session", now);
+    crate::checkin::notify_webhook(&env, &db_dir, &log_dir, &title, &body, "session", now);
 }
 
 /// Checks every login when its `nextAt` is due. It happens in the background: a brand whose servers

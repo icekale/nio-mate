@@ -1,0 +1,11 @@
+export type LanguageChoice = "auto" | "zh" | "en";
+export const languages: Array<{ id: LanguageChoice; label: string }>;
+export const language: "zh" | "en";
+export const english: boolean;
+export const locale: string;
+export function readLanguage(): LanguageChoice;
+export function chooseLanguage(choice: LanguageChoice): void;
+export function t(parts: TemplateStringsArray | string, ...values: unknown[]): string;
+export function tParts<T>(parts: TemplateStringsArray | string, ...values: T[]): Array<string | T>;
+export function fromServer<T>(text: T): T;
+export function translatePage(root?: Document): void;

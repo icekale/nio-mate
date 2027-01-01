@@ -10,6 +10,7 @@
 | 改 HTTP 接口、数据库、MQTT、环境变量、文件格式 | [docs/contracts/](docs/contracts/README.md) |
 | 改调用蔚来、乐道接口的代码 | [docs/contracts/external-apis.md](docs/contracts/external-apis.md) |
 | 改配置项 | [docs/configuration.md](docs/configuration.md) |
+| 新增或修改界面、通知上的文字 | [ADR 0049](docs/adr/0049-english.md) 的“写法” |
 | 本地开发和测试 | [README 的“开发”](README.md#开发) |
 | 安卓打包和签名 | [apps/android/README.md](apps/android/README.md) |
 

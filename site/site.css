@@ -13,6 +13,8 @@
   --text: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+/* 标题字体只含中文标题用到的字，英文页用系统字体 */
+:root:lang(en) { --display: ui-rounded, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 :root[data-skin="onvo"] {
   --page: #fdf6ee; --tint: #ffe8da; --ink: #1c1410; --muted: #6e6058; --line: rgb(74 36 12 / 15%);
   --accent: #c43000; --fill: #db3500; --dot: #ff3d00; --charge: #f04a12; --swap: #2b5c8a; --rent: #a07f2a; --insure: #ad0f3c;
@@ -48,7 +50,11 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .top :is(a, button):focus-visible { outline-color: var(--hero-dot); }
 
 .top { position: relative; background: var(--hero); color: var(--hero-ink); border-radius: 0 0 50% 50% / 0 0 calc(var(--hero-curve) * 64px) calc(var(--hero-curve) * 64px); }
-.nav { display: flex; align-items: center; gap: 28px; padding-block: 20px; }
+/* 导航和换语言的链接排在一行。导航各页相同，语言链接每页不同，所以放在导航外面 */
+.masthead { display: flex; align-items: center; gap: clamp(14px, 2.3vw, 28px); padding-block: 20px; }
+.nav { display: contents; }
+.masthead .lang { padding-block: 8px; color: inherit; font-size: 15px; white-space: nowrap; text-decoration: none; }
+.masthead .lang:hover { text-decoration: underline; }
 .brand { display: inline-flex; align-items: center; gap: 10px; margin-right: auto; color: inherit; font-weight: 600; font-size: 18px; text-decoration: none; }
 .brand svg { width: 32px; height: 29px; }
 .brand path { fill: none; stroke: currentColor; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
@@ -233,7 +239,8 @@ footer .legal { grid-column: 1 / -1; padding: 20px min(18%, 220px) 0 0; border-t
 
 /* 窄屏：标志和 GitHub 一行，各页链接在下面一行全部露出来 */
 @media (max-width: 760px) {
-  .nav { flex-wrap: wrap; justify-content: space-between; gap: 0 10px; padding-block: 12px; }
+  .masthead { flex-wrap: wrap; justify-content: space-between; gap: 0 10px; padding-block: 12px; }
+  .masthead .lang { order: 1; padding-block: 10px; font-size: 14px; }
   .nav a:not(.brand) { padding-block: 11px; font-size: 14px; }
   .nav a.out { order: 1; padding-block: 13px; }
   .nav a.say { order: 1; padding-block: 8px; }
@@ -260,6 +267,13 @@ footer .legal { grid-column: 1 / -1; padding: 20px min(18%, 220px) 0 0; border-t
   footer .wrap { grid-template-columns: repeat(3, auto); gap: 28px 16px; }
   footer .wrap > div { grid-column: 1 / -1; }
   footer .legal { padding-right: 0; }
+}
+/* 最窄的手机上，标志、反馈、GitHub 和语言仍在一行 */
+@media (max-width: 360px) {
+  .masthead { column-gap: 8px; }
+  .brand { gap: 7px; font-size: 16px; }
+  .brand svg { width: 27px; height: 24px; }
+  .nav a.say { padding-inline: 8px; }
 }
 @media (hover: none) { .filter kbd { display: none; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

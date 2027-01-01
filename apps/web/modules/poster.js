@@ -1,5 +1,6 @@
 /* 分享图片：一次行程、一次充电，以及成就页的年度海报。地点、路线和花费只在车主选择后才画上去。 */
 
+import { locale, t } from '../i18n.js';
 import { consumption, drivenKm, driveSpeeds, toWorld } from './core.js';
 
 const THEMES = {
@@ -14,19 +15,19 @@ const PATH_HEIGHT = 520;
 const CURVE_HEIGHT = 400;
 const BARS_HEIGHT = 420;
 
-const number = (value, digits = 0) => value.toLocaleString('zh-CN', { maximumFractionDigits: digits });
+const number = (value, digits = 0) => value.toLocaleString(locale, { maximumFractionDigits: digits });
 const known = value => typeof value === 'number' && Number.isFinite(value);
 const day = ts => {
   const [year, month, date] = new Date(ts + 8 * 3600_000).toISOString().slice(0, 10).split('-').map(Number);
-  return year + ' 年 ' + month + ' 月 ' + date + ' 日';
+  return t`${year} 年 ${month} 月 ${date} 日`;
 };
 const duration = minutes => {
   const total = Math.max(1, Math.round(minutes));
   const [hours, rest] = [Math.floor(total / 60), total % 60];
-  return hours ? hours + ' 小时' + (rest ? ' ' + rest + ' 分' : '') : rest + ' 分钟';
+  return hours ? t`${hours} 小时${(rest ? t` ${rest} 分` : '')}` : t`${rest} 分钟`;
 };
 const soc = record => known(record.startSoc) && known(record.endSoc)
-  ? [{ label: '电量', value: number(record.startSoc, 1) + '% → ' + number(record.endSoc, 1) + '%' }] : [];
+  ? [{ label: t`电量`, value: number(record.startSoc, 1) + '% → ' + number(record.endSoc, 1) + '%' }] : [];
 const curveOf = (label, unit, points) => points.length >= 3 && points.some(point => point.y > 0) ? { label, unit, points } : null;
 
 /** 一次行程的图片内容 */
@@ -34,16 +35,16 @@ export function drivePoster(drive, positions, { curve = true, route = false, pla
   const used = consumption(drive);
   const ends = [drive.startPlace || drive.startAddress, drive.endPlace || drive.endAddress];
   return {
-    title: '行驶 ' + number(drivenKm(drive), 1) + ' km',
+    title: t`行驶 ${number(drivenKm(drive), 1)} km`,
     subtitle: day(drive.startAt),
     figures: [
-      { label: '时长', value: duration(drive.durationMin) },
-      ...(known(drive.avgSpeedKmh) ? [{ label: '平均速度', value: number(drive.avgSpeedKmh) + ' km/h' }] : []),
+      { label: t`时长`, value: duration(drive.durationMin) },
+      ...(known(drive.avgSpeedKmh) ? [{ label: t`平均速度`, value: number(drive.avgSpeedKmh) + ' km/h' }] : []),
       ...soc(drive),
-      ...(used === null ? [] : [{ label: '百公里电耗', value: number(used, 1) + ' kWh' }]),
+      ...(used === null ? [] : [{ label: t`百公里电耗`, value: number(used, 1) + ' kWh' }]),
     ],
-    lines: places && ends.some(Boolean) ? ends.map((name, i) => (i ? '到 ' : '从 ') + (name || '其他地点')) : [],
-    curve: curve ? curveOf('速度', 'km/h', driveSpeeds(positions).map(({ sampledAt, speed }) => ({ x: sampledAt, y: speed }))) : null,
+    lines: places && ends.some(Boolean) ? ends.map((name, i) => (i ? t`到 ` : t`从 `) + (name || t`其他地点`)) : [],
+    curve: curve ? curveOf(t`速度`, 'km/h', driveSpeeds(positions).map(({ sampledAt, speed }) => ({ x: sampledAt, y: speed }))) : null,
     path: route && positions.length >= 2 ? positions.map(({ lat, lng }) => toWorld(lat, lng)) : null,
   };
 }
@@ -53,17 +54,17 @@ export function chargePoster(session, samples, { curve = true, places = false, c
   const energy = known(session.energyKwh) && session.energyKwh > 0 ? session.energyKwh : null;
   const place = session.stationName || session.geofenceName;
   return {
-    title: energy === null ? '一次充电' : '充入 ' + number(energy, 1) + ' kWh',
+    title: energy === null ? t`一次充电` : t`充入 ${number(energy, 1)} kWh`,
     subtitle: day(session.startAt),
     figures: [
-      ...(session.durationMin > 0 ? [{ label: '时长', value: duration(session.durationMin) }] : []),
+      ...(session.durationMin > 0 ? [{ label: t`时长`, value: duration(session.durationMin) }] : []),
       ...soc(session),
-      ...(energy !== null && session.durationMin > 0 ? [{ label: '平均功率', value: number(energy / session.durationMin * 60, 1) + ' kW' }] : []),
-      ...(session.maxPowerW > 0 ? [{ label: '最大功率', value: number(session.maxPowerW / 1000, 1) + ' kW' }] : []),
-      ...(cost && known(session.cost) ? [{ label: '花费', value: '¥' + number(session.cost, 2) }] : []),
+      ...(energy !== null && session.durationMin > 0 ? [{ label: t`平均功率`, value: number(energy / session.durationMin * 60, 1) + ' kW' }] : []),
+      ...(session.maxPowerW > 0 ? [{ label: t`最大功率`, value: number(session.maxPowerW / 1000, 1) + ' kW' }] : []),
+      ...(cost && known(session.cost) ? [{ label: t`花费`, value: '¥' + number(session.cost, 2) }] : []),
     ],
-    lines: places && place ? ['在 ' + place] : [],
-    curve: curve ? curveOf('功率', 'kW', samples.filter(sample => known(sample.powerW)).map(sample => ({ x: sample.sampledAt, y: sample.powerW / 1000 }))) : null,
+    lines: places && place ? [t`在 ${place}`] : [],
+    curve: curve ? curveOf(t`功率`, 'kW', samples.filter(sample => known(sample.powerW)).map(sample => ({ x: sample.sampledAt, y: sample.powerW / 1000 }))) : null,
     path: null,
   };
 }
@@ -144,7 +145,7 @@ export function drawPoster({ title, subtitle, figures, lines, curve, path, bars 
       x: PAD + (x - first) / (last - first || 1) * INNER, y: base - Math.max(0, y) / most * (base - head),
     }));
     text(curve.label, PAD, top, 32, colors.muted);
-    text('最高约 ' + number(most, most < 100 ? 1 : 0) + ' ' + curve.unit, WIDTH - PAD, top, 32, colors.muted, { align: 'right' });
+    text(t`最高约 ${number(most, most < 100 ? 1 : 0)} ${curve.unit}`, WIDTH - PAD, top, 32, colors.muted, { align: 'right' });
     ctx.beginPath();
     ctx.moveTo(points[0].x, base);
     for (const { x, y } of points) ctx.lineTo(x, y);
@@ -162,7 +163,7 @@ export function drawPoster({ title, subtitle, figures, lines, curve, path, bars 
     const most = Math.max(...bars.values);
     const [head, base, step] = [top + 60, top + BARS_HEIGHT - 150, INNER / bars.values.length];
     text(bars.label, PAD, top, 32, colors.muted);
-    text('最多 ' + number(most) + ' ' + bars.unit, WIDTH - PAD, top, 32, colors.muted, { align: 'right' });
+    text(t`最多 ${number(most)} ${bars.unit}`, WIDTH - PAD, top, 32, colors.muted, { align: 'right' });
     ctx.fillStyle = colors.accent;
     bars.values.forEach((value, i) => {
       if (!(value > 0)) return;
@@ -179,5 +180,5 @@ export function drawPoster({ title, subtitle, figures, lines, curve, path, bars 
   if (lines.length) rule(top - 40);
   lines.forEach((value, i) => text(value, PAD, top + 40 + i * 62, 34, colors.text));
   text('NIO Mate', PAD, canvas.height - 90, 30, colors.accent, { weight: 700 });
-  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('无法生成图片')), 'image/png'));
+  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error(t`无法生成图片`)), 'image/png'));
 }

@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { localFetch, workspaceKey } from "./local-api";
 export type CardSection = "vehicle" | "orders";
 
@@ -18,44 +19,44 @@ export const CARD_LAYOUT_HYDRATE_EVENT = "nio-card-layout-hydrated";
 let memoryCache: Partial<Record<CardSection, CardLayoutState>> | null = null;
 
 export const VEHICLE_CARDS: CardDef[] = [
-  { id: "battery", label: "电池", description: "电量、续航、里程" },
-  { id: "daily_mileage", label: "当日里程", description: "今天行驶、累计里程、激活天数" },
-  { id: "recent_journey", label: "最近行程", description: "最近一段行程的起终点和用时" },
-  { id: "charging", label: "充电详情", description: "充电功率、电流、电压、充电上限" },
-  { id: "home_charger", label: "家充桩", description: "家充桩在线、枪状态、预约、上次充电" },
-  { id: "doors_visual", label: "车门", description: "车门示意、上锁状态" },
-  { id: "window", label: "车窗", description: "四窗开度、天窗、后视镜" },
-  { id: "tyre", label: "轮胎", description: "四轮胎压与胎温" },
-  { id: "software_gps", label: "软件版本 / GPS", description: "版本与位置" },
-  { id: "modes", label: "特殊模式", description: "宠物/露营/守卫/CPD 等" },
-  { id: "warnings", label: "车辆报警", description: "车机上正在显示的报警" },
-  { id: "vehicle_info", label: "车辆信息", description: "里程、ID、状态" },
-  { id: "exterior_detail", label: "行驶 / 泊车", description: "驾驶模式、遥控泊车等" },
-  { id: "seat_heat", label: "座椅加热", description: "方向盘/座椅/通风/预热" },
-  { id: "connection", label: "连接状态", description: "签到、CDC/ADC、在线状态" },
-  { id: "stock_swap", label: "换电券提醒", description: "监控蔚来换电券是否有货并提醒" },
-  { id: "stock_drive", label: "驾享券提醒", description: "监控蔚来驾享服务券是否有货并提醒" },
-  { id: "temperature", label: "温度 / 空调", description: "车内/车外温度与空调扩展" },
-  { id: "maintain", label: "维保", description: "维保状态与待办" },
-  { id: "light", label: "灯光", description: "大灯、示宽灯、日行灯" },
-  { id: "key", label: "钥匙", description: "近车解锁、门把手感应" },
-  { id: "special", label: "特殊状态", description: "维修等特殊标记" },
-  { id: "trip_share", label: "行程分享", description: "行程分享状态" },
-  { id: "nearby_car", label: "近车控制", description: "近车授权与登录" },
-  { id: "power_swap_order", label: "换电订单", description: "换电订单展示" },
-  { id: "lv_batt", label: "低压电瓶", description: "12V 电瓶状态" },
-  { id: "device", label: "设备状态", description: "车载设备在线状态" },
-  { id: "charge_order", label: "充电订单", description: "当前充电订单" },
-  { id: "remote_operate", label: "远程操作", description: "远程操作状态" },
-  { id: "offcar_power_swap", label: "离车换电", description: "离车换电状态" },
-  { id: "box", label: "储物箱", description: "前后备箱/储物" },
-  { id: "frdg", label: "冰箱", description: "车载冰箱" },
+  { id: "battery", label: t`电池`, description: t`电量、续航、里程` },
+  { id: "daily_mileage", label: t`当日里程`, description: t`今天行驶、累计里程、激活天数` },
+  { id: "recent_journey", label: t`最近行程`, description: t`最近一段行程的起终点和用时` },
+  { id: "charging", label: t`充电详情`, description: t`充电功率、电流、电压、充电上限` },
+  { id: "home_charger", label: t`家充桩`, description: t`家充桩在线、枪状态、预约、上次充电` },
+  { id: "doors_visual", label: t`车门`, description: t`车门示意、上锁状态` },
+  { id: "window", label: t`车窗`, description: t`四窗开度、天窗、后视镜` },
+  { id: "tyre", label: t`轮胎`, description: t`四轮胎压与胎温` },
+  { id: "software_gps", label: t`软件版本 / GPS`, description: t`版本与位置` },
+  { id: "modes", label: t`特殊模式`, description: t`宠物/露营/守卫/CPD 等` },
+  { id: "warnings", label: t`车辆报警`, description: t`车机上正在显示的报警` },
+  { id: "vehicle_info", label: t`车辆信息`, description: t`里程、ID、状态` },
+  { id: "exterior_detail", label: t`行驶 / 泊车`, description: t`驾驶模式、遥控泊车等` },
+  { id: "seat_heat", label: t`座椅加热`, description: t`方向盘/座椅/通风/预热` },
+  { id: "connection", label: t`连接状态`, description: t`签到、CDC/ADC、在线状态` },
+  { id: "stock_swap", label: t`换电券提醒`, description: t`监控蔚来换电券是否有货并提醒` },
+  { id: "stock_drive", label: t`驾享券提醒`, description: t`监控蔚来驾享服务券是否有货并提醒` },
+  { id: "temperature", label: t`温度 / 空调`, description: t`车内/车外温度与空调扩展` },
+  { id: "maintain", label: t`维保`, description: t`维保状态与待办` },
+  { id: "light", label: t`灯光`, description: t`大灯、示宽灯、日行灯` },
+  { id: "key", label: t`钥匙`, description: t`近车解锁、门把手感应` },
+  { id: "special", label: t`特殊状态`, description: t`维修等特殊标记` },
+  { id: "trip_share", label: t`行程分享`, description: t`行程分享状态` },
+  { id: "nearby_car", label: t`近车控制`, description: t`近车授权与登录` },
+  { id: "power_swap_order", label: t`换电订单`, description: t`换电订单展示` },
+  { id: "lv_batt", label: t`低压电瓶`, description: t`12V 电瓶状态` },
+  { id: "device", label: t`设备状态`, description: t`车载设备在线状态` },
+  { id: "charge_order", label: t`充电订单`, description: t`当前充电订单` },
+  { id: "remote_operate", label: t`远程操作`, description: t`远程操作状态` },
+  { id: "offcar_power_swap", label: t`离车换电`, description: t`离车换电状态` },
+  { id: "box", label: t`储物箱`, description: t`前后备箱/储物` },
+  { id: "frdg", label: t`冰箱`, description: t`车载冰箱` },
 ];
 
 export const ORDER_CARDS: CardDef[] = [
-  { id: "order_overview", label: "订单概览", description: "总数与分类" },
-  { id: "swap_stats", label: "换电统计", description: "花费与完成次数" },
-  { id: "top_stations", label: "常用换电站", description: "Top 换电站" },
+  { id: "order_overview", label: t`订单概览`, description: t`总数与分类` },
+  { id: "swap_stats", label: t`换电统计`, description: t`花费与完成次数` },
+  { id: "top_stations", label: t`常用换电站`, description: t`Top 换电站` },
 ];
 
 function defaultLayout(defs: CardDef[]): CardLayoutState {
@@ -136,10 +137,10 @@ async function persistCardLayout(data: Record<CardSection, CardLayoutState>): Pr
       body: JSON.stringify(data),
     });
     if (!res.ok) {
-      console.warn("[card-layout] 服务端保存失败", res.status);
+      console.warn(t`[card-layout] 服务端保存失败`, res.status);
     }
   } catch (err) {
-    console.warn("[card-layout] 服务端不可用，已写入 localStorage", err);
+    console.warn(t`[card-layout] 服务端不可用，已写入 localStorage`, err);
   }
 }
 

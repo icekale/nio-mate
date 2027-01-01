@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { useEffect, useState } from "react";
 
 interface Car { id: string; name: string }
@@ -15,13 +16,13 @@ export function PausedCars({ value, disabled, onChange }: { value: string; disab
   if (!cars.length) return null;
   const paused = value.split(",").map(id => id.trim()).filter(Boolean);
   return <fieldset className="paused-cars">
-    <legend>自动读取的车辆</legend>
+    <legend>{t`自动读取的车辆`}</legend>
     {cars.map((car, i) => <label key={car.id} className="row checkin-switch">
       <input type="checkbox" role="switch" checked={!paused.includes(car.id)} disabled={disabled}
         onChange={event => onChange((event.target.checked ? paused.filter(id => id !== car.id) : [...paused, car.id]).join(","))} />
       <span>{car.name}{cars.filter(other => other.name === car.name).length > 1 ? ` · ${i + 1}` : ""}
-        {paused.includes(car.id) && <small className="env-field-hint">已暂停，不再自动读取</small>}</span>
+        {paused.includes(car.id) && <small className="env-field-hint">{t`已暂停，不再自动读取`}</small>}</span>
     </label>)}
-    <p className="muted api-hint">暂时不用的车可以关闭，已有记录都会保留。暂停期间的行程、充电和提醒不会记录，恢复后也不会补上；换电订单照常同步。手动刷新仍会读取一次。</p>
+    <p className="muted api-hint">{t`暂时不用的车可以关闭，已有记录都会保留。暂停期间的行程、充电和提醒不会记录，恢复后也不会补上；换电订单照常同步。手动刷新仍会读取一次。`}</p>
   </fieldset>;
 }

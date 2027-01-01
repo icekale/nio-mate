@@ -950,7 +950,7 @@ fn deliver_alerts(
     if rules.wants("stock") {
         for item in &pending {
             let title = format!("{} 有货", item.name);
-            let body = notification_body(item);
+            let (title, body) = (rules.say(&title), rules.say(&notification_body(item)));
             if crate::vehicle_alerts::enqueue_desktop_notification(
                 &queue,
                 &title,

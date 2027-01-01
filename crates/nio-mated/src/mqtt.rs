@@ -32,6 +32,7 @@ pub struct Settings {
     /// Empty turns the Home Assistant discovery off.
     discovery: String,
     interval_ms: i64,
+    english: bool,
 }
 
 fn topic_part(input: Option<&str>, fallback: &str) -> String {
@@ -82,6 +83,7 @@ impl Settings {
                 "homeassistant",
             ),
             interval_ms: interval.clamp(10, 3600) * 1000,
+            english: crate::alert_rules::wants_english(&get),
         })
     }
 
@@ -561,6 +563,10 @@ pub fn discovery(
         device["sw_version"] = state["software_version"].clone();
     }
     let entity = |component: &str, slug: &str, name: &str, template: String, extra: Value| {
+        let name = match settings.english {
+            true => nio_core::words::english(name),
+            false => name.to_string(),
+        };
         let mut config = json!({
             "name": name,
             "unique_id": format!("nio_mate_{id}_{slug}"),

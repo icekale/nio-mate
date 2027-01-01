@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Install · NIO Mate docs</title>
+<meta name="description" content="Let an AI guide you step by step, or install it yourself on a Mac, NAS, Docker or Unraid. Also covers access away from home, updates and common problems.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://niomate.net/en/install.html">
+<link rel="alternate" hreflang="zh-CN" href="https://niomate.net/install.html">
+<link rel="alternate" hreflang="en" href="https://niomate.net/en/install.html">
+<link rel="alternate" hreflang="x-default" href="https://niomate.net/en/install.html">
+<link rel="stylesheet" href="../site.css">
+<script src="../site.js"></script>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <div class="masthead"><nav class="nav" aria-label="Site navigation">
+    <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
+    <a href="features.html">Features</a>
+    <a href="cars.html">Cars</a>
+    <a href="install.html" aria-current="page">Install</a>
+    <a href="updates.html">Updates</a>
+    <a href="faq.html">FAQ</a>
+    <a href="docs.html">Docs</a>
+    <a class="say" href="feedback.html">Feedback</a>
+    <a class="out" href="https://github.com/icekale/nio-mate" aria-label="Source code on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span class="star" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1.8l3.15 6.4 7.05 1.02-5.1 4.98 1.2 7.02L12 17.9l-6.3 3.32 1.2-7.02-5.1-4.98 7.05-1.02z"/></svg></span></a>
+  </nav><a class="lang" href="../install.html" hreflang="zh-CN" lang="zh-CN">中文</a></div>
+  <div class="doc-head">
+    <div>
+      <h1>Install NIO Mate</h1>
+      <p>Let an AI guide you, or choose a method and follow the steps.</p>
+    </div>
+    <div class="pick" role="group" aria-label="Choose colours"><button type="button" data-pick="nio" aria-pressed="true">NIO</button><button type="button" data-pick="onvo" aria-pressed="false">ONVO</button><button type="button" data-pick="firefly" aria-pressed="false">Firefly</button></div>
+  </div>
+</div></header>
+
+<div class="wrap doc">
+<nav class="side" aria-label="Docs contents">
+  <p>Getting started</p>
+  <div class="pages"><a href="docs.html">Quick start</a><a href="ai.html">Install with AI</a><a href="install.html" aria-current="page">Install</a></div>
+  <p>Using it</p>
+  <div class="pages"><a href="guide.html">Feature guide</a><a href="faq.html">FAQ</a></div>
+  <div class="more"><p>On this page</p><a href="#ai">Install with AI</a><a href="#self">Install it yourself</a><a href="#after">After installing</a><a href="#android">Android app</a><a href="#remote">Access away from home</a><a href="#update">Updates and backups</a><a href="#help">If something goes wrong</a></div>
+  <div class="more"><p>Reference</p><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.en.md">Configuration reference</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/contracts/mqtt.md">MQTT fields</a><a href="https://github.com/icekale/nio-mate/blob/main/README.en.md#changelog">Changelog</a></div>
+</nav>
+<main class="doc-main">
+<section>
+  <div class="ai" id="ai">
+    <h2>Install with AI</h2>
+    <p>Send this text to the AI assistant you normally use. It first asks where you want to install it, then guides you step by step. AI tools that can run commands can do the work for you once you agree.</p>
+    <p class="prompt" id="ai-prompt">Please follow the instructions at https://niomate.net/en/ai.html and help me install NIO Mate step by step. Ask me the three questions there first, and after each step wait for my result before you continue.</p>
+    <div class="ai-do"><button class="btn" type="button" data-copy="ai-prompt">Copy this text</button><a class="btn plain" href="ai.html">View the full instructions</a></div>
+    <p class="after">If the AI can't open web addresses, go to "View the full instructions", copy the whole text and send it. Never give the AI your NIO password, SMS codes or access password. The instructions also forbid it to ask for them.</p>
+  </div>
+</section>
+
+<section id="self">
+  <h2>Install it yourself</h2>
+  <p>First choose where to install it. Both versions have largely the same features, and one is enough. If you are not sure, see <a href="faq.html#which">which to choose</a>.</p>
+  <nav class="tabs" aria-label="Where to install it"><a href="#mac">Mac</a><a href="#nas">NAS</a><a href="#docker">Docker</a><a href="#unraid">Unraid</a></nav>
+
+  <div class="way" id="mac">
+    <h3>Mac app</h3>
+    <p class="muted">Needs macOS 14 or later. It only records while the app is open, and not while the Mac sleeps.</p>
+    <ol>
+      <li>Download the DMG from the <a href="https://github.com/icekale/nio-mate/releases/latest">release page</a> and drag the app to Applications. With Apple silicon, choose the file with <code>arm64</code> in its name, with Intel the one with <code>intel</code>. v2.12.3 and earlier have no package for Intel. If you are not sure, open the Apple menu in the top left corner and choose About This Mac.</li>
+      <li>Double-click to open it once, and close the message from macOS. The app has no Apple developer signature, so it is blocked the first time.</li>
+      <li>Open System Settings → Privacy & Security and click "Open Anyway" near the bottom of the page.</li>
+      <li>Go to Settings → My accounts, choose the brand and sign in.</li>
+    </ol>
+    <details><summary>"Open Anyway" is not there</summary><p>Make sure you downloaded it from the release page above, run this command in Terminal, then open the app again.</p><div class="code"><pre id="cmd-mac" tabindex="0" aria-label="Command to unblock the app">xattr -dr com.apple.quarantine "/Applications/NIO Mate.app"</pre><button type="button" data-copy="cmd-mac">Copy command</button></div></details>
+  </div>
+
+  <div class="way" id="nas">
+    <h3>NAS interface</h3>
+    <p class="muted">For Synology, UGREEN, fnOS and other NAS systems with a Docker app. No command line needed.</p>
+    <ol>
+      <li>Open the Docker app of the NAS and create a new project. Some systems call it Compose.</li>
+      <li>Paste the configuration below and replace the access password with your own. You choose the access password yourself and enter it when you open the page. It has nothing to do with your NIO password. Don't use $ or quotation marks in it. You can also delete the two <code>environment</code> lines and create a password the first time you open it.</li>
+      <li>Once it is running, open <code>http://IP of the NAS:17861</code> in a browser. If the image can't be pulled, change <code>image</code> to <code>icekale/nio-mate:latest</code>, the same image on Docker Hub.</li>
+    </ol>
+    <div class="code"><pre id="compose" tabindex="0" aria-label="Compose configuration">services:
+  nio-mate:
+    image: ghcr.io/icekale/nio-mate:latest
+    container_name: nio-mate
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,mode=1777,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "17861:17861"
+    environment:
+      NIO_WEB_PASSWORD: "your access password"
+    volumes:
+      - nio-mate-data:/data
+      - nio-mate-keys:/keys
+
+volumes:
+  nio-mate-data:
+    name: nio-mate-data
+  nio-mate-keys:
+    name: nio-mate-keys</pre><button type="button" data-copy="compose">Copy configuration</button></div>
+    <p class="after">Every NAS has a different interface, and not all of them have been tried. If you get stuck, an AI can guide you through the interface of yours.</p>
+  </div>
+
+  <div class="way" id="docker">
+    <h3>Docker command</h3>
+    <p class="muted">Supports x86_64 and arm64. First choose where you want to view it.</p>
+    <nav class="tabs" aria-label="Where to view it"><a href="#docker-lan">Also on phones</a><a href="#docker-local">On this machine only</a></nav>
+    <div id="docker-lan">
+      <p>Replace the access password with your own before you run it. You choose the access password yourself and enter it when you open the page. It has nothing to do with your NIO password. Don't use $ or quotation marks in it.</p>
+      <div class="code"><pre id="cmd-lan" tabindex="0" aria-label="Install command for access from the local network">docker run -d --name nio-mate --init --restart unless-stopped \
+  --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m \
+  --cap-drop=ALL --security-opt no-new-privileges:true \
+  -p 17861:17861 \
+  -e NIO_WEB_PASSWORD='your access password' \
+  -v nio-mate-data:/data -v nio-mate-keys:/keys \
+  ghcr.io/icekale/nio-mate:latest</pre><button type="button" data-copy="cmd-lan">Copy command</button></div>
+      <p class="after">Once it is running, open <code>http://IP of this machine:17861</code> on a phone or another computer. You can also remove the line with the access password and create one the first time you open it.</p>
+    </div>
+    <div id="docker-local">
+      <p>You can skip creating an owner account the first time you open it, but other devices can't open it then.</p>
+      <div class="code"><pre id="cmd-local" tabindex="0" aria-label="Install command for access from this machine only">docker run -d --name nio-mate --init --restart unless-stopped \
+  --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m \
+  --cap-drop=ALL --security-opt no-new-privileges:true \
+  -p 127.0.0.1:17861:17861 \
+  -v nio-mate-data:/data -v nio-mate-keys:/keys \
+  ghcr.io/icekale/nio-mate:latest</pre><button type="button" data-copy="cmd-local">Copy command</button></div>
+      <p class="after">Once it is running, open <code>http://localhost:17861</code>.</p>
+    </div>
+  </div>
+
+  <div class="way" id="unraid">
+    <h3>Unraid</h3>
+    <p class="muted">Needs Unraid 6.10 or later.</p>
+    <ol>
+      <li>Run the commands below in the Unraid terminal to prepare the data directories and the template.</li>
+      <li>Open the Docker page, click Add Container and choose the <code>nio-mate</code> template.</li>
+      <li>Enter an access password and click Apply. You can also leave it empty and create one the first time you open it.</li>
+      <li>Open <code>http://IP of Unraid:17861</code> in a browser.</li>
+    </ol>
+    <div class="code"><pre id="cmd-unraid" tabindex="0" aria-label="Commands to prepare Unraid">cd /mnt/user/appdata
+mkdir -p nio-mate/data nio-mate/keys
+chown -R 10001:10001 nio-mate/data nio-mate/keys
+curl -fL --create-dirs \
+  -o /boot/config/plugins/dockerMan/templates-user/nio-mate.xml \
+  https://raw.githubusercontent.com/icekale/nio-mate/main/deploy/unraid/nio-mate.xml</pre><button type="button" data-copy="cmd-unraid">Copy command</button></div>
+    <p class="after">To move data from another machine or to use Compose, see the <a href="https://github.com/icekale/nio-mate/blob/main/deploy/unraid/README.en.md">Unraid instructions</a>.</p>
+  </div>
+</section>
+
+<section id="after">
+  <h2>After installing</h2>
+  <ol class="steps">
+    <li><h3>Sign in to your account</h3><p>Choose NIO, ONVO or Firefly, then sign in with your phone number and an SMS code. NIO accounts can also use a password. The cars in the account are found automatically and recording starts.</p></li>
+    <li><h3>Wait for earlier records</h3><p>The home page shows how far it has got and roughly how long it will take. A few thousand trips take about an hour, and you can already look at what has been imported.</p></li>
+  </ol>
+  <p class="after">Cars of several brands and cars of your family can all be added with "Add account" under "My accounts". ONVO and Firefly are still being tested. For the models that have been tried, see <a href="cars.html">Supported cars</a>.</p>
+</section>
+
+<section id="android">
+  <h2>Android app</h2>
+  <p>The phone client for the Docker version, showing the same records. You can also do without it, because the phone's browser works just as well.</p>
+  <div class="way item pic">
+    <div>
+    <p>What it adds over the browser:</p>
+    <ul class="plain-list">
+      <li>Stays signed in, so you don't enter the access password every time</li>
+      <li>Notifications from the server appear as system notifications</li>
+      <li>A home screen widget shows battery level, range and whether the car is locked</li>
+      <li>Tailscale is built in, so it also connects away from home, without using the system VPN</li>
+    </ul>
+    <p class="after">Notifications and the widget update about every 15 minutes, or later when the phone saves power. If you need to know at once, also set up Telegram or a webhook.</p>
+    </div>
+    <div class="phone home-screen"><img class="wall" data-shot="road-$.svg" src="../img/road-nio.svg" loading="lazy" alt=""><img class="toast" data-shot="en/$-android-note.webp" src="../img/en/nio-android-note.webp" width="760" height="228" loading="lazy" alt="System notification: the car is not locked, please check and lock it"><img class="tile" data-shot="en/$-android-widget.webp" src="../img/en/nio-android-widget.webp" width="462" height="585" loading="lazy" alt="Home screen widget: battery level 75%, range 450 km, unlocked"></div>
+  </div>
+  <div class="way">
+    <h3>Download and install</h3>
+    <p class="muted">Needs 64-bit Android 10 or later. Install the Docker version first, and create an owner account or set an access password.</p>
+    <ol>
+      <li>Open the <a href="https://github.com/icekale/nio-mate/releases/latest">release page</a> in the phone's browser and download the file whose name ends in <code>android.apk</code>.</li>
+      <li>Tap it to install. If the system asks, allow the browser to install apps. The app is not in an app store, so some phones show another warning.</li>
+      <li>Open the app. It looks for the server on the local network. When it is found, enter the access password. If nothing is found, enter the address yourself, for example <code>192.168.1.10:17861</code>. The app only saves an access credential, not the password.</li>
+      <li>To get notifications, allow them when the system asks.</li>
+      <li>Press and hold an empty spot on the home screen, find NIO Mate among the widgets and drag it out. It follows the current car by default. Press and hold the widget to fix it to one car.</li>
+    </ol>
+    <details><summary>How to connect away from home</summary><p>Press and hold the app icon and tap "Remote access". For Tailscale, install Tailscale on the server first, then sign in to the same account in the app and pick the device that is your server. If you have your own HTTPS address, you can enter that instead. At home it still connects directly.</p></details>
+    <details><summary>Build it yourself</summary><p>Use a Mac or an x86_64 Linux computer with JDK 21, Go, Android SDK 36 and NDK 28.2 installed and <code>ANDROID_HOME</code> set. Turn on USB debugging on the phone and connect it to the computer. Your own build has a different signature from the one on the release page, so uninstall one before you install the other.</p><div class="code"><pre id="cmd-android" tabindex="0" aria-label="Commands to build the Android app">git clone --depth 1 https://github.com/icekale/nio-mate.git
+cd nio-mate/apps/android
+./gradlew assembleRelease
+adb install -r build/outputs/apk/release/nio-mate-android-release.apk</pre><button type="button" data-copy="cmd-android">Copy command</button></div></details>
+    <p class="after">To save backups and export files and images in the app, the server needs v2.8.0 or later.</p>
+  </div>
+</section>
+
+<section id="remote">
+  <h2>Access away from home</h2>
+  <p>First install it as described under "Also on phones" with an access password, then choose one of these.</p>
+  <div class="tiles">
+    <div><h3>Tailscale</h3><p>Install Tailscale on the NAS and the phone, sign in to the same account, and open the Tailscale address of the NAS followed by <code>:17861</code>. No public IP address is needed. The <a href="#android">Android app</a> already includes it, so the phone needs nothing else.</p></div>
+    <div><h3>Cloudflare Tunnel</h3><p>Gives you an HTTPS address that any browser can open, without a public IP address. You need a domain hosted on Cloudflare. For the steps, see the <a href="https://github.com/icekale/nio-mate/blob/main/README.en.md#remote-access">setup instructions</a>. The sign-in page is public on the internet, so use a long access password.</p></div>
+    <div><h3>HTTPS reverse proxy</h3><p>For a domain with a public IP address. The proxy must pass on the address you opened unchanged. In Nginx, add <code>proxy_set_header Host $http_host;</code>, otherwise signing in fails with 403.</p></div>
+  </div>
+  <p class="tip">Don't expose port 17861 directly to the internet. It shows your trips and parking places.</p>
+</section>
+
+<section id="update">
+  <h2>Updates and backups</h2>
+  <p>The app tells you when there is a new version and never installs it automatically. Your sign-in, trips and settings are kept.</p>
+  <div>
+    <ul class="plain-list">
+      <li>Mac app: download the new DMG (<code>arm64</code> for Apple silicon, <code>intel</code> for Intel), quit with ⌘Q, drag the new app to Applications and choose Replace.</li>
+      <li>NAS interface: pull the new image in the project, then deploy it again. Restarting alone does not switch to the new version.</li>
+      <li>Unraid: click the nio-mate icon on the Docker page and choose Force Update.</li>
+      <li>Android app: download the new package and install it over the old one. The sign-in and settings are kept.</li>
+      <li>Docker command: run the two commands below, then start it with the original install command.</li>
+    </ul>
+    <div class="code"><pre id="cmd-update" tabindex="0" aria-label="Update commands">docker pull ghcr.io/icekale/nio-mate:latest
+docker rm -f nio-mate</pre><button type="button" data-copy="cmd-update">Copy command</button></div>
+  </div>
+  <p class="tip">Don't delete the volumes or directories for <code>/data</code> and <code>/keys</code>. The first holds the records, the second the key that unlocks the sign-in details.</p>
+  <p class="after">It is a good idea to turn on daily backups under Settings → Sync & settings → Automatic backup. They are saved to another disk, a NAS directory or WebDAV, and on a new machine you can restore them from the sign-in page. See <a href="guide.html#backup">Backup and restore</a>.</p>
+</section>
+
+<section id="help">
+  <h2>If something goes wrong</h2>
+  <div class="tiles">
+    <a href="faq.html#e403"><strong>The page shows 403</strong><span>No owner account has been created yet, or the reverse proxy passes on the wrong address.</span></a>
+    <a href="faq.html#pull"><strong>The image can't be pulled</strong><span>Download the image file from the release page and load it.</span></a>
+    <a href="faq.html#forgot"><strong>Forgotten access password</strong><span>Create the container again with a different password. Records are not affected.</span></a>
+    <a href="faq.html#perm"><strong>No permission for the data directory</strong><span>Only happens with directories instead of volumes.</span></a>
+  </div>
+  <p class="after">More answers are in the <a href="faq.html">FAQ</a>. You can also <a href="feedback.html">send feedback</a>, no sign-in needed.</p>
+</section>
+
+<p class="turn"><a href="ai.html">Previous: Install with AI</a><a href="guide.html">Next: Feature guide</a></p>
+</main>
+</div>
+
+<footer><div class="wrap">
+  <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>A local dashboard for NIO owners, free and open source.</p></div>
+  <nav aria-label="About"><strong>About</strong><a href="features.html">Features</a><a href="cars.html">Supported cars</a><a href="updates.html">Recent updates</a><a href="index.html#private">Privacy</a></nav>
+  <nav aria-label="Docs"><strong>Docs</strong><a href="docs.html">Quick start</a><a href="install.html">Install</a><a href="guide.html">Feature guide</a><a href="faq.html">FAQ</a><a href="ai.html">Install with AI</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.en.md">Configuration reference</a></nav>
+  <nav aria-label="Project"><strong>Project</strong><a href="https://github.com/icekale/nio-mate">Source code</a><a href="https://github.com/icekale/nio-mate/releases">All versions</a><a href="feedback.html">Feedback</a></nav>
+  <p class="legal">NIO Mate is an independent open source project. It is not affiliated with, authorised by or sponsored by the company NIO or its brands NIO, ONVO and Firefly. Brand and model names belong to their owners. The code is licensed under AGPL-3.0.</p>
+</div></footer>
+</body>
+</html>

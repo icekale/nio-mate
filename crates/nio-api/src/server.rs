@@ -3,7 +3,7 @@ use crate::delivery::{named_by_content, Browser, ASK_FIRST, KEEP};
 use crate::guards::{
     cookie_header_value, create_page, from_this_machine, gate_file, home_address, home_host,
     local_request_for_port, login_client, login_csp, login_page, module_csp, no_account_page,
-    page_csp, proxied, same_origin, tray_csp, AuthFailures, PORT,
+    page_csp, proxied, same_origin, speaks_english, tray_csp, AuthFailures, PORT,
 };
 use crate::session::{is_session_route, Phase, SessionCore};
 use axum::body::{to_bytes, Body};
@@ -531,7 +531,11 @@ async fn route(
         if path.starts_with("/api/") {
             return reply(StatusCode::UNAUTHORIZED, json!({"error": "unauthorized"}));
         }
-        return html(StatusCode::OK, login_page(""), login_csp());
+        return html(
+            StatusCode::OK,
+            login_page("", in_english(&headers)),
+            login_csp(),
+        );
     };
     // Left open in another tab while the account was created.
     if path == "/auth/create" && method == Method::GET {
@@ -663,6 +667,19 @@ async fn route(
     handle_session_write(state, &caller, &method, &path, &headers, body).await
 }
 
+/// `nio-lang` is set by the language choice in the settings, see `apps/web/i18n.js`.
+fn in_english(headers: &HeaderMap) -> bool {
+    let chosen = cookie_header_value(cookie_of(headers), "nio-lang");
+    speaks_english(chosen, header_str(headers, "accept-language"))
+}
+
+fn said(text: &str, english: bool) -> String {
+    match english {
+        true => nio_core::words::english(text),
+        false => text.to_string(),
+    }
+}
+
 /// Back to the first page, after setting this cookie.
 fn to_start(cookie: Option<&str>) -> Response {
     let mut response = StatusCode::SEE_OTHER.into_response();
@@ -716,15 +733,17 @@ async fn without_account(
         !core.session.accounts().is_empty() || !core.visitors.list().is_empty()
     } || state.workspace.has_records();
     let mounted = state.actions.as_ref().is_none_or(|a| a.data_mounted());
+    let english = in_english(headers);
     let create = |status: StatusCode, error: &str, name: &str| {
-        let page = create_page(error, name, mounted, here);
+        let error = said(error, english);
+        let page = create_page(&error, name, mounted, here, english);
         html(status, page, login_csp())
     };
     let proxied = proxied(headers.keys().map(|name| name.as_str()));
     let near = client.parse().is_ok_and(home_address);
     let at_home = near && !proxied && host_of(headers).is_some_and(home_host);
     if !here && (recorded || !at_home) {
-        let page = no_account_page(recorded);
+        let page = no_account_page(recorded, english);
         return Ok(html(StatusCode::FORBIDDEN, page, login_csp()));
     }
     if looks {
@@ -1195,13 +1214,15 @@ async fn handle_auth_login(
     body: Body,
 ) -> Response {
     let now = now_ms();
+    let english = in_english(headers);
     {
         let mut core = state.core.lock().unwrap();
         if let Some(retry) = core.auth_failures.retry_after(client, now) {
             let minutes = retry.div_ceil(60);
+            let error = format!("尝试次数过多，请 {minutes} 分钟后再试");
             let mut response = html(
                 StatusCode::TOO_MANY_REQUESTS,
-                login_page(&format!("尝试次数过多，请 {minutes} 分钟后再试")),
+                login_page(&said(&error, english), english),
                 login_csp(),
             );
             response
@@ -1255,7 +1276,7 @@ async fn handle_auth_login(
     let Some(cookie) = cookie else {
         return html(
             StatusCode::UNAUTHORIZED,
-            login_page("访问密码不正确"),
+            login_page(&said("访问密码不正确", english), english),
             login_csp(),
         );
     };

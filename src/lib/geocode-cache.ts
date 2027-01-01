@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { distanceKm } from "../../apps/web/modules/core.js";
 import { mapCoordsFromGcj02 } from "./gcj02";
 import { localFetch, workspaceKey } from "./local-api";
@@ -57,7 +58,7 @@ export async function lookUpAddress(lat: number, lng: number): Promise<string | 
   const res = await localFetch(`/api/geocode/reverse?lat=${lat}&lng=${lng}`);
   const body = (await res.json().catch(() => ({}))) as { address?: string; error?: string; message?: string };
   if (body.error === "no_name") return null;
-  if (!res.ok || !body.address) throw new Error(body.message ?? "地名查询失败，请稍后重试");
+  if (!res.ok || !body.address) throw new Error(body.message ?? t`地名查询失败，请稍后重试`);
   setCachedGeocode(lat, lng, body.address);
   return body.address;
 }

@@ -1,22 +1,23 @@
 /* 网页顶栏和 Mac 边栏共用的导航。每组的第一个页面是点开分组时的默认页。 */
+import { english, t } from './i18n.js';
 import { reaches } from './access.js';
 
 export const pageLabels = {
-  home: '车辆概览', companion: '老伙伴', dispatch: '车辆调度', details: '车辆详情', updates: '软件更新',
-  drives: '行程记录', trips: '行程地图', timeline: '记录时间线', places: '地点与足迹', geofences: '地理围栏', journeys: '旅途',
-  stations: '加电地图', orders: '服务订单', swaps: '换电档案', energy: '能源', battery: '电池与续航',
-  stats: '统计总览', trends: '历史趋势', achievements: '成就与海报',
-  checkin: '积分签到', tasks: '自动任务', stock: '库存提醒',
-  sync: '同步与设置', settings: '车辆与电池', account: '我的账号', app: '应用更新',
+  home: t`车辆概览`, companion: t`老伙伴`, dispatch: t`车辆调度`, details: t`车辆详情`, updates: t`软件更新`,
+  drives: t`行程记录`, trips: t`行程地图`, timeline: t`记录时间线`, places: t`地点与足迹`, geofences: t`地理围栏`, journeys: t`旅途`,
+  stations: t`加电地图`, orders: t`服务订单`, swaps: t`换电档案`, energy: t`能源`, battery: t`电池与续航`,
+  stats: t`统计总览`, trends: t`历史趋势`, achievements: t`成就与海报`,
+  checkin: t`积分签到`, tasks: t`自动任务`, stock: t`库存提醒`,
+  sync: t`同步与设置`, settings: t`车辆与电池`, account: t`我的账号`, app: t`应用更新`,
 };
 
 export const navGroups = [
-  { id: 'overview', label: '概览', pages: ['home', 'companion', 'dispatch', 'details', 'updates'] },
-  { id: 'trips', label: '行程', pages: ['drives', 'trips', 'timeline', 'places', 'geofences', 'journeys'] },
-  { id: 'energy', label: '补能', pages: ['orders', 'stations', 'swaps', 'energy', 'battery'] },
-  { id: 'stats', label: '统计', pages: ['stats', 'trends', 'achievements'] },
-  { id: 'rewards', label: '福利', pages: ['checkin', 'tasks', 'stock'] },
-  { id: 'settings', label: '设置', pages: ['sync', 'settings', 'account', 'app'] },
+  { id: 'overview', label: t`概览`, pages: ['home', 'companion', 'dispatch', 'details', 'updates'] },
+  { id: 'trips', label: t`行程`, pages: ['drives', 'trips', 'timeline', 'places', 'geofences', 'journeys'] },
+  { id: 'energy', label: t`补能‖导航`, pages: ['orders', 'stations', 'swaps', 'energy', 'battery'] },
+  { id: 'stats', label: t`统计`, pages: ['stats', 'trends', 'achievements'] },
+  { id: 'rewards', label: t`福利`, pages: ['checkin', 'tasks', 'stock'] },
+  { id: 'settings', label: t`设置`, pages: ['sync', 'settings', 'account', 'app'] },
 ];
 
 /* 由 modules/ 提供的页面，其余是 React 页面 */
@@ -63,7 +64,8 @@ export function navGroupsFor(seen) {
     .filter(group => group.pages.length > 0);
 }
 /* 「设置」最后的「反馈问题」：打开主页的反馈页，不用登录。带上安装方式和版本号，那边先填好 */
-export const feedbackUrl = (app, version) => 'https://niomate.net/feedback.html?' + new URLSearchParams({ app, version });
+export const feedbackPage = `https://niomate.net/${english ? 'en/' : ''}feedback.html`;
+export const feedbackUrl = (app, version) => feedbackPage + '?' + new URLSearchParams({ app, version });
 
 /* 访客的设置页只有外观 */
-export const labelOf = (page, level = 'admin') => page === 'sync' && level !== 'admin' ? '外观' : pageLabels[page];
+export const labelOf = (page, level = 'admin') => page === 'sync' && level !== 'admin' ? t`外观` : pageLabels[page];

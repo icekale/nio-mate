@@ -38,11 +38,24 @@ const (
 // 没有人用时关掉，免得在后台一直费电
 var idleAfter = time.Minute
 
+// 手机不是中文时为真，由 Tailnet.kt 在 open 时告诉
+var english bool
+
+// 显示在应用里的一句话
+type words struct{ zh, en string }
+
+func (w words) Error() string {
+	if english {
+		return w.en
+	}
+	return w.zh
+}
+
 var (
-	errLogin    = errors.New("需要重新登录 Tailscale")
-	errApproval = errors.New("等待管理员在 Tailscale 后台批准这台设备")
-	errOffline  = errors.New("连不上 Tailscale，请检查网络")
-	errOff      = errors.New("外网访问已关闭")
+	errLogin    = words{"需要重新登录 Tailscale", "Please sign in to Tailscale again"}
+	errApproval = words{"等待管理员在 Tailscale 后台批准这台设备", "Waiting for an administrator to approve this device in the Tailscale admin console"}
+	errOffline  = words{"连不上 Tailscale，请检查网络", "Can't reach Tailscale. Check the network"}
+	errOff      = words{"外网访问已关闭", "Remote access is off"}
 	errGone     = errors.New("不能直连了")
 )
 
@@ -100,7 +113,7 @@ func newTailnet(dir, name string) *tailnet {
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			t.mu.Lock()
 			if t.problem == "" {
-				t.problem = "服务器没有应答，NIO Mate 可能没有在运行"
+				t.problem = words{"服务器没有应答，NIO Mate 可能没有在运行", "The server did not answer. NIO Mate may not be running"}.Error()
 			}
 			t.mu.Unlock()
 			http.Error(w, err.Error(), http.StatusBadGateway)
@@ -155,7 +168,7 @@ func (t *tailnet) sendPublic(r *http.Request, to *route) (*http.Response, error)
 	}
 	response, err := t.public.RoundTrip(r)
 	if err != nil {
-		return nil, fmt.Errorf("连不上外网地址 %s，请检查手机的网络", to.public)
+		return nil, fmt.Errorf(words{"连不上外网地址 %s，请检查手机的网络", "Can't reach the public address %s. Check the phone's network"}.Error(), to.public)
 	}
 	// NIO Mate 自己也会回答 502，内容是 JSON，照原样交给网页
 	if strings.HasPrefix(response.Header.Get("Content-Type"), "application/json") {
@@ -163,9 +176,11 @@ func (t *tailnet) sendPublic(r *http.Request, to *route) (*http.Response, error)
 	}
 	switch response.StatusCode {
 	case http.StatusBadGateway:
-		err = errors.New("外网地址能打开，但它连不上 NIO Mate。请确认 NIO Mate 在运行，并检查 Cloudflare 里填的服务地址")
+		err = words{"外网地址能打开，但它连不上 NIO Mate。请确认 NIO Mate 在运行，并检查 Cloudflare 里填的服务地址",
+			"The public address opens, but it can't reach NIO Mate. Check that NIO Mate is running and the service URL entered in Cloudflare"}
 	case 530: // Cloudflare 自己的状态码
-		err = errors.New("Cloudflare 隧道没有连上，请确认服务器上的 cloudflared 在运行")
+		err = words{"Cloudflare 隧道没有连上，请确认服务器上的 cloudflared 在运行",
+			"The Cloudflare tunnel is not connected. Check that cloudflared is running on the server"}
 	}
 	if err != nil {
 		response.Body.Close()
@@ -363,7 +378,7 @@ func (t *tailnet) dial(ctx context.Context, _, addr string) (net.Conn, error) {
 	r := t.routes[addr]
 	t.mu.Unlock()
 	if r == nil {
-		return nil, errors.New("不是这台服务器")
+		return nil, words{"不是这台服务器", "This is not the server"}
 	}
 	if t.near(ctx, r) {
 		direct := net.Dialer{Timeout: directWait, Control: giveUpSoon}
@@ -396,7 +411,8 @@ func (t *tailnet) dialInside(ctx context.Context, r *route) (net.Conn, error) {
 	c, err := s.Dial(ctx, "tcp", r.inside)
 	if err != nil {
 		host, port, _ := net.SplitHostPort(r.inside)
-		return nil, fmt.Errorf("Tailscale 已连接，但 %s 没有回应。请确认服务器在线，并在 Tailscale 的访问规则里允许 %s 访问它的 %s 端口", host, t.name, port)
+		return nil, fmt.Errorf(words{"Tailscale 已连接，但 %s 没有回应。请确认服务器在线，并在 Tailscale 的访问规则里允许 %s 访问它的 %s 端口",
+			"Tailscale is connected, but %s did not answer. Check that the server is online and that the Tailscale access rules allow %s to reach its port %s"}.Error(), host, t.name, port)
 	}
 	return &conn{c, t}, nil
 }
@@ -446,7 +462,7 @@ func (t *tailnet) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	known := t.routes[addr] != nil
 	t.mu.Unlock()
 	if !known {
-		http.Error(w, "只能访问 NIO Mate 服务器", http.StatusForbidden)
+		http.Error(w, words{"只能访问 NIO Mate 服务器", "Only the NIO Mate server can be reached here"}.Error(), http.StatusForbidden)
 		return
 	}
 	if r.Method != http.MethodConnect {
@@ -547,7 +563,7 @@ func (t *tailnet) check(server string) error {
 	r := t.routes[withPort(u)]
 	t.mu.Unlock()
 	if r == nil {
-		return errors.New("还没有连接服务器")
+		return words{"还没有连接服务器", "No server is connected yet"}
 	}
 	c, err := t.dialInside(context.Background(), r)
 	if err != nil {
@@ -557,7 +573,7 @@ func (t *tailnet) check(server string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), insideWait)
 	defer cancel()
 	if !healthy(ctx, server, func(context.Context, string, string) (net.Conn, error) { return c, nil }) {
-		return errors.New("这台设备上没有找到 NIO Mate，请选择运行 Docker 版的那台")
+		return words{"这台设备上没有找到 NIO Mate，请选择运行 Docker 版的那台", "NIO Mate was not found on this device. Choose the one that runs the Docker version"}
 	}
 	return nil
 }

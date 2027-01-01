@@ -46,9 +46,20 @@ impl Fixture {
     }
 
     fn report(&self, cars: &[(&str, &str)], month: &str, now: i64) -> Option<(String, String)> {
+        self.report_in(false, cars, month, now)
+    }
+
+    fn report_in(
+        &self,
+        english: bool,
+        cars: &[(&str, &str)],
+        month: &str,
+        now: i64,
+    ) -> Option<(String, String)> {
         let owned = |(id, name): &(&str, &str)| (id.to_string(), name.to_string());
         let cars: Vec<_> = cars.iter().map(owned).collect();
-        let report = self.store.monthly_report("p", &cars, month, now).unwrap();
+        let report = self.store.monthly_report("p", &cars, month, now, english);
+        let report = report.unwrap();
         report.map(|report| (report.title, report.body))
     }
 }
@@ -86,6 +97,14 @@ fn two_cars_are_added_up_and_compared_with_the_month_before() {
          ES6：1,200 km，换电 1 次 ¥211，充电 1 次 ¥52\nET5：660 km，充电 1 次 ¥98\n固定支出 ¥728"
     );
     assert!(!body.contains("示例换电站"), "no places leave the house");
+    let english = f.report_in(true, &cars, "2026-02", MAR + 9 * HOUR);
+    let (title, body) = english.unwrap();
+    assert_eq!(title, "Driving report for February");
+    assert_eq!(
+        body,
+        "2 cars: 1,860 km, ¥1,089 spent\n260 km more and ¥140 less than the month before\n\
+         ES6: 1,200 km, 1 swap ¥211, 1 charge ¥52\nET5: 660 km, 1 charge ¥98\nFixed costs ¥728"
+    );
     assert_eq!(f.report(&cars, "2025-10", MAR), None);
 }
 
@@ -104,6 +123,14 @@ fn one_car_with_a_partial_month_says_since_when_and_is_not_compared() {
     assert_eq!(
         body,
         "81 km\n充电 1 次\n里程和充电从 2 月 26 日开始记录\n1 次没有费用记录，未计入花费"
+    );
+    let english = f.report_in(true, &[("a", "ES6")], "2026-02", MAR - 12 * HOUR);
+    let (title, body) = english.unwrap();
+    assert_eq!(title, "Driving report for February (so far)");
+    assert_eq!(
+        body,
+        "81 km\n1 charge\ndistance and charging recorded since February 26\n\
+         1 without a cost, not included"
     );
 }
 

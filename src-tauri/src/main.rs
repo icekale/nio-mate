@@ -20,6 +20,7 @@ mod tray;
 mod util;
 mod widget;
 mod window_state;
+mod words;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -119,7 +120,7 @@ fn build_tray_title(tray: &serde_json::Value) -> String {
                         4 => "换电中",
                         _ => "状态",
                     };
-                    parts.push(label.to_string());
+                    parts.push(words::say(label));
                 }
             }
             "mileage" => {
@@ -129,7 +130,10 @@ fn build_tray_title(tray: &serde_json::Value) -> String {
             }
             "orders" => {
                 if let Some(v) = orders {
-                    parts.push(format!("{v}单"));
+                    parts.push(match words::in_english() {
+                        true => format!("{v} orders"),
+                        false => format!("{v}单"),
+                    });
                 }
             }
             _ => {}
@@ -487,8 +491,10 @@ fn notify_stopped(app: &tauri::AppHandle) {
     let _ = app
         .notification()
         .builder()
-        .title("NIO Mate 暂时没有在记录")
-        .body("后台程序多次启动失败，应用会每分钟再试一次。如果一直不恢复，请退出后重新打开。")
+        .title(words::say("NIO Mate 暂时没有在记录"))
+        .body(words::say(
+            "后台程序多次启动失败，应用会每分钟再试一次。如果一直不恢复，请退出后重新打开。",
+        ))
         .show();
 }
 
@@ -503,7 +509,9 @@ pub fn notify_hidden(app: &tauri::AppHandle) {
         .notification()
         .builder()
         .title("NIO Mate")
-        .body("窗口已隐藏，应用仍在菜单栏运行。点击菜单栏图标可重新打开。")
+        .body(words::say(
+            "窗口已隐藏，应用仍在菜单栏运行。点击菜单栏图标可重新打开。",
+        ))
         .show();
 }
 

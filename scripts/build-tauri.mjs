@@ -19,7 +19,8 @@ const web = path.join(root, "apps", "web");
 fs.cpSync(path.join(web, "modules"), path.join(dist, "modules"), {
   recursive: true, filter: file => !file.endsWith(".d.ts"),
 });
-for (const name of ["tokens.css", "skins.css", "skin.js", "access.js"]) fs.copyFileSync(path.join(web, name), path.join(dist, name));
+for (const name of ["tokens.css", "skins.css", "skin.js", "access.js", "i18n.js"]) fs.copyFileSync(path.join(web, name), path.join(dist, name));
+fs.cpSync(path.join(web, "lang"), path.join(dist, "lang"), { recursive: true });
 
 // 2. Copy the desktop login surface into dist (dev) and resources/web (bundled .app).
 for (const name of ["login.html", "login.css", "login.js"]) {

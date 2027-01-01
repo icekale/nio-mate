@@ -1,13 +1,14 @@
+import { t } from "../../apps/web/i18n.js";
 import type { VehicleResponse } from "./vehicle";
 
 type Block = Record<string, unknown> | undefined;
 export interface Openings { doors: string[] | null; windows: string[] | null }
 
-const doorKeys = [["door_ajar_front_left_status", "左前门"], ["door_ajar_front_right_status", "右前门"],
-  ["door_ajar_rear_left_status", "左后门"], ["door_ajar_rear_right_status", "右后门"],
-  ["tailgate_ajar_status", "尾门"], ["engine_hood_ajar_status", "前舱盖"]] as const;
-const windowKeys = [["win_front_left_posn", "左前窗"], ["win_front_right_posn", "右前窗"],
-  ["win_rear_left_posn", "左后窗"], ["win_rear_right_posn", "右后窗"], ["sun_roof_posn", "天窗"]] as const;
+const doorKeys = [["door_ajar_front_left_status", t`左前门`], ["door_ajar_front_right_status", t`右前门`],
+  ["door_ajar_rear_left_status", t`左后门`], ["door_ajar_rear_right_status", t`右后门`],
+  ["tailgate_ajar_status", t`尾门`], ["engine_hood_ajar_status", t`前舱盖`]] as const;
+const windowKeys = [["win_front_left_posn", t`左前窗`], ["win_front_right_posn", t`右前窗`],
+  ["win_rear_left_posn", t`左后窗`], ["win_rear_right_posn", t`右后窗`], ["sun_roof_posn", t`天窗`]] as const;
 
 /** 没关好的门窗；这辆车没有上报时为 null */
 export function openings(data: VehicleResponse | null): Openings {
@@ -41,8 +42,8 @@ export function vehicleIssues(data: VehicleResponse | null): string[] {
   const { soc, charge_state } = status.soc_status ?? {};
   return [
     ...warnings,
-    status.door_status?.vehicle_lock_status === 0 ? "未锁车" : "",
-    open.length ? open.join("、") + "没关" : "",
-    soc != null && soc <= 20 && charge_state !== 1 ? "电量偏低" : "",
+    status.door_status?.vehicle_lock_status === 0 ? t`未锁车` : "",
+    open.length ? t`${open.join(t`、`)}没关` : "",
+    soc != null && soc <= 20 && charge_state !== 1 ? t`电量偏低` : "",
   ].filter(Boolean);
 }

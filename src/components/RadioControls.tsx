@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { useState } from "react";
 import { coverAt, type RadioNow } from "../lib/radio";
 
@@ -12,13 +13,13 @@ export const Glyph = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" aria-hid
 export function PlayButton({ now, className, onClick }: { now: RadioNow | null; className: string; onClick: () => void }) {
   const state = now?.state ?? "paused";
   const going = state === "playing" || state === "loading";
-  const label = going ? "暂停" : "播放";
+  const label = going ? t`暂停` : t`播放`;
   return <button type="button" className={className} title={label} aria-label={label} aria-busy={state === "loading"} onClick={onClick}><Glyph d={going ? GLYPHS.pause : GLYPHS.play} /></button>;
 }
 
 export function radioTitle(now: RadioNow | null) {
-  if (now?.state === "failed") return "暂时放不了，点播放重试";
-  return now?.current?.title || "正在读取节目单…";
+  if (now?.state === "failed") return t`暂时放不了，点播放重试`;
+  return now?.current?.title || t`正在读取节目单…`;
 }
 
 export function RadioCover({ src, width }: { src?: string; width: number }) {

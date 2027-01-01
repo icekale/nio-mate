@@ -1,3 +1,5 @@
+import { t } from "../../apps/web/i18n.js";
+import { say } from "../lib/say";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -30,10 +32,10 @@ function scheduleLine(
   slot: FetchLogSnapshot["schedule"]["vehicle"],
   running: boolean,
 ): string {
-  const parts = [`${label}：下次 ${fmtNext(slot.nextAt)}`];
-  if (slot.intervalSec) parts.push(`间隔 ${slot.intervalSec}s`);
+  const parts = [t`${label}：下次 ${fmtNext(slot.nextAt)}`];
+  if (slot.intervalSec) parts.push(t`间隔 ${slot.intervalSec}s`);
   if (slot.detail) parts.push(slot.detail);
-  if (running) parts.push("拉取中…");
+  if (running) parts.push(t`拉取中…`);
   return parts.join(" · ");
 }
 
@@ -52,16 +54,16 @@ function LogDetailPanel({ detail }: { detail: Record<string, unknown> }) {
   return (
     <div className="runtime-log-detail-panel">
       {pairedMessage && (
-        <p className="runtime-log-detail-note muted">关联记录：{pairedMessage}</p>
+        <p className="runtime-log-detail-note muted">{t`关联记录：${pairedMessage}`}</p>
       )}
       {apiRequestText ? (
         <details className="runtime-log-detail-request">
-          <summary>API 请求</summary>
+          <summary>{t`API 请求`}</summary>
           <pre className="runtime-log-api-request">{apiRequestText}</pre>
         </details>
       ) : null}
       <details className="runtime-log-detail-summary">
-        <summary>拉取详情</summary>
+        <summary>{t`拉取详情`}</summary>
         <dl className="runtime-log-detail-dl">
           {rows.map((row) => (
             <div key={row.label} className="runtime-log-detail-row">
@@ -73,7 +75,7 @@ function LogDetailPanel({ detail }: { detail: Record<string, unknown> }) {
       </details>
       {rawText ? (
         <details className="runtime-log-detail-raw">
-          <summary>完整 API 响应</summary>
+          <summary>{t`完整 API 响应`}</summary>
           <pre>{rawText}</pre>
         </details>
       ) : null}
@@ -90,7 +92,7 @@ export function SyncRuntimeLogModal({ onClose }: Props) {
   const load = useCallback(async () => {
     const data = await fetchRuntimeLog();
     if (!data) {
-      setError("读不到运行日志，稍后会再试");
+      setError(t`读不到运行日志，稍后会再试`);
       return;
     }
     setError(null);
@@ -155,32 +157,30 @@ export function SyncRuntimeLogModal({ onClose }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         <header className="card-rvs-head">
-          <h3 id="runtime-log-title">运行日志</h3>
+          <h3 id="runtime-log-title">{t`运行日志`}</h3>
           <div className="card-rvs-actions">
-            <button type="button" className="btn ghost btn-sm" onClick={() => void load()}>
-              刷新
-            </button>
-            <button type="button" className="card-tool-btn" onClick={onClose} aria-label="关闭">
+            <button type="button" className="btn ghost btn-sm" onClick={() => void load()}>{t`刷新`}</button>
+            <button type="button" className="card-tool-btn" onClick={onClose} aria-label={t`关闭`}>
               ×
             </button>
           </div>
         </header>
 
         <div className="runtime-log-body">
-          {loading && !snapshot && <p className="muted">加载中…</p>}
+          {loading && !snapshot && <p className="muted">{t`加载中…`}</p>}
           {error && <div className="alert alert-danger">{error}</div>}
 
           {snapshot && (
             <>
               <details className="runtime-log-schedule">
-                <summary>下次采集</summary>
-                <p>{scheduleLine("车辆", snapshot.schedule.vehicle, snapshot.running.vehicle)}</p>
-                <p>{scheduleLine("换电", snapshot.schedule.change, snapshot.running.change)}</p>
-              <p>{scheduleLine("签到", snapshot.schedule.checkin, snapshot.running.checkin)}</p>
-              <p>{scheduleLine("福利", snapshot.schedule.welfare, snapshot.running.welfare)}</p>
+                <summary>{t`下次采集`}</summary>
+                <p>{scheduleLine(t`车辆`, snapshot.schedule.vehicle, snapshot.running.vehicle)}</p>
+                <p>{scheduleLine(t`换电`, snapshot.schedule.change, snapshot.running.change)}</p>
+              <p>{scheduleLine(t`签到`, snapshot.schedule.checkin, snapshot.running.checkin)}</p>
+              <p>{scheduleLine(t`福利`, snapshot.schedule.welfare, snapshot.running.welfare)}</p>
               <p>
                 {scheduleLine(
-                  "库存",
+                  t`库存`,
                   snapshot.schedule.stock_watch,
                   snapshot.running.stock_watch,
                 )}
@@ -188,16 +188,11 @@ export function SyncRuntimeLogModal({ onClose }: Props) {
             </details>
 
               <section className="runtime-log-list-wrap">
-                <h4>
-                  最近记录
-                  <span className="runtime-log-count muted">
-                    {snapshot.logCount ?? logs.length} / {snapshot.logLimit ?? 500} 条
-                  </span>
-                </h4>
-                <p className="runtime-log-hint muted">在下方列表滚动查看；点击记录展开详情</p>
+                <h4>{say`最近记录${<span className="runtime-log-count muted">{t`${snapshot.logCount ?? logs.length} / ${snapshot.logLimit ?? 500} 条`}</span>}`}</h4>
+                <p className="runtime-log-hint muted">{t`在下方列表滚动查看；点击记录展开详情`}</p>
                 <div className="runtime-log-list-scroll">
                   {logs.length === 0 ? (
-                    <p className="muted">暂无日志，等待首次定时拉取…</p>
+                    <p className="muted">{t`暂无日志，等待首次定时拉取…`}</p>
                   ) : (
                     <ul className="runtime-log-list">
                       {logs.map((entry, i) => {

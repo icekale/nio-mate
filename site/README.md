@@ -10,7 +10,9 @@
 | `guide.html`、`faq.html` | 文档：功能说明、常见问题，筛选按钮和数量由 `site.js` 按分组生成 |
 | `ai.html` | 文档：让 AI 带你装，也是给 AI 看的完整说明 |
 | `feedback.html` | 反馈问题，不用登录。提交到 `/api/feedback`，由 EdgeOne 上的函数存进私有仓库，见 [`deploy/edgeone`](../deploy/edgeone/README.md) |
+| `en/` | 英文版，文件名、结构和 `id` 与上面的页面一一对应，共用上一级的样式、脚本、图片和宣传片 |
 | `site.css`、`site.js` | 各页共用的配色、导航、页脚、复制按钮和选择器。只有一页用到的样式写在那一页里 |
+| `desk.css`、`desk.js` | 首屏能点的演示桌面，只有中英文主页用 |
 | `film.mp4`、`film-tall.mp4` | 首屏下面的宣传片，点封面才下载。屏幕宽度不超过 600 px 时用竖屏的 `film-tall.mp4`，封面是 `img/film.webp` 和 `img/film-tall.webp`。都是原片，21 MB 和 23 MB，没有压缩，每换一版仓库会永久多出一份；换片时文件名也要换，前面的缓存会把新旧两版混在一起。配乐是 Mixkit 的 “Classical 4”（Jonny S.），按 [Mixkit 免费许可](https://mixkit.co/license/#musicFree) 使用，不属于本仓库的 AGPL 授权 |
 
 直接打开 `index.html` 就能看，不需要本地服务器。反馈页只有在 niomate.net 上才能提交。
@@ -18,7 +20,7 @@
 - 导航和页尾在每个页面里各写一份，改的时候每个页面都要改，`scripts/site.test.ts` 会检查有没有漏。
 - 主页以前是一整页，发出去的 `#install`、`#faq` 这类链接由 `index.html` 开头的一小段脚本转到现在的页面，不要删。
 - 首屏和皮肤截图有蔚来、乐道、萤火虫三套，文件名以 `nio-`、`onvo-`、`firefly-` 开头，页面里用 `$` 代表。地址后面加 `#onvo` 或 `#firefly` 直接打开对应配色。
-- 首屏的桌面能点：换车、全部、刷新、检查福利、四种车况和主窗口，代码和样式都在 `index.html` 里，照着 `src/TrayPanel.tsx`、`src/components/TrayCar.tsx` 和 `src/Desktop.tsx` 做，应用的面板改了要一起改。车图是 `img/car-*.webp`，由 `apps/web/cars` 缩小得到。没有脚本时显示蔚来的截图。
+- 首屏的桌面能点：换车、全部、刷新、检查福利、四种车况和主窗口，代码在 `desk.js`、样式在 `desk.css`，中英文主页共用，照着 `src/TrayPanel.tsx`、`src/components/TrayCar.tsx` 和 `src/Desktop.tsx` 做，应用的面板改了要一起改。两种语言的字写在 `desk.js` 开头，英文照抄应用的译文，测试会逐条核对。车图是 `img/car-*.webp`，由 `apps/web/cars` 缩小得到。没有脚本时显示蔚来的截图。
 - 主页可以拖动的行程是虚构的，底图是 `img/trip-map.svg`，每分钟一个点写在 `data-points` 里，依次是地图上的横纵坐标、车速、里程和电量，路线和曲线与它一致，改的时候要一起改。
 - 标题直接写这一段讲什么，不写口号。有先后的才编号，成组的入口用一行一条的列表，不做成一格格卡片。
 - 截图都用虚构的数据和路线，行程地图的底图是示意图。更换截图时不要用真实账号。
@@ -27,22 +29,31 @@
 - `ai.html` 的网址写在复制给 AI 的那句话里，不要改名。说明不能靠脚本生成，AI 读网页时不运行脚本；网址要直接写出来，复制成文字后才看得到。
 - `install.txt` 是以前的地址，只留一句话指向 `ai.html`。
 
+## 英文版
+
+- 改中文页时，同名的英文页一起改。`scripts/site.test.ts` 会检查两边的页面、`id`、命令、版本和语言链接是否对应，以及有没有漏译。
+- 菜单和按钮的英文照抄 `apps/web/lang/en.js`，改了译文也要改这里，测试会检查。
+- 每页右上角的语言链接指向另一种语言的同一页，不按浏览器语言自动跳转。
+- `site.js` 里的字按页面的 `lang` 选中文或英文。
+- 英文截图放在 `img/en/`，文件名不变。三套配色的都放好后，把英文页里的 `data-shot="$-web.webp" src="../img/nio-web.webp"` 改成 `data-shot="en/$-web.webp" src="../img/en/nio-web.webp"`。还没有英文截图的，先用中文的。
+- 反馈页提交的字段和安装方式的值与中文页相同，不要翻译。接收函数的报错是中文，英文页按状态码显示自己的说明。
+
 ## 上线
 
 放在 GitHub Pages，域名是 `niomate.net`，前面用 EdgeOne 加速。合并到 `main` 不会自动更新，要在 Actions 里手动运行「发布主页」。
 
-- 发布时 `scripts/stamp-site.mjs` 会给 `site.css`、`site.js` 和标题字体的地址加上版本号，免得刚发布时旧页面配上缓存里的新样式。仓库里的页面不带版本号。
+- 发布时 `scripts/stamp-site.mjs` 会给 `site.css`、`site.js`、`desk.css`、`desk.js` 和标题字体的地址加上版本号，免得刚发布时旧页面配上缓存里的新样式。仓库里的页面不带版本号。
 - 域名在仓库的 Settings → Pages 里设置，不需要 `CNAME` 文件。
 - EdgeOne 的源站填 `icekale.github.io`，回源协议用 HTTPS，回源 HOST 头用加速域名。HOST 用源站域名会返回 404。
 - 域名解析指向 EdgeOne，GitHub 申请不到证书，访客看到的证书由 EdgeOne 提供，所以 Pages 的 Enforce HTTPS 保持关闭。
 
 ## 发布新版本时
 
-在 `updates.html` 最上面加一条，链接到这一版的发布页，乐道和萤火虫的进展有变化时改 `cars.html`。菜单名和 `NIO_BRAND` 的说明改了的话，`docs.html`、`install.html`、`guide.html`、`faq.html` 和 `ai.html` 也要改，功能说明的「下一版会有的」移到对应功能里。合并后手动运行「发布主页」。
+以下每一处，`en/` 里的同名页面也要改。在 `updates.html` 最上面加一条，链接到这一版的发布页，乐道和萤火虫的进展有变化时改 `cars.html`。菜单名和 `NIO_BRAND` 的说明改了的话，`docs.html`、`install.html`、`guide.html`、`faq.html` 和 `ai.html` 也要改，功能说明的「下一版会有的」移到对应功能里。合并后手动运行「发布主页」。
 
 ## 标题字体
 
-标题用 [Resource Han Rounded CN](https://github.com/CyanoHao/Resource-Han-Rounded) v1.910（SIL OFL 1.1，见 `font/OFL.txt`），只保留标题用到的字。改了标题后，用 fonttools 和 brotli 重新生成，缺字时会显示成系统字体：
+标题用 [Resource Han Rounded CN](https://github.com/CyanoHao/Resource-Han-Rounded) v1.910（SIL OFL 1.1，见 `font/OFL.txt`），只保留中文标题用到的字，英文页的标题用系统字体。改了中文标题后，用 fonttools 和 brotli 重新生成，缺字时会显示成系统字体：
 
 ```bash
 python3 - ResourceHanRoundedCN-VF.otf <<'PY'

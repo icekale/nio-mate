@@ -1,7 +1,8 @@
+import { locale, t } from "../../apps/web/i18n.js";
 import type { ReactNode } from "react";
 import { axisTicks } from "../lib/statistics";
 
-const number = (value: number) => value.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
+const number = (value: number) => value.toLocaleString(locale, { maximumFractionDigits: 0 });
 
 export interface Series { name: string; tone: "charge" | "swap" | "drive" | "battery" | "parking"; values: number[] }
 
@@ -44,7 +45,7 @@ export function ColumnChart({ title, labels, ticks: shown, series, before, forma
           return <div key={label} className={"stat-column" + side + (onPick ? " pick" : "")} tabIndex={0} role={onPick ? "button" : "img"}
             onClick={onPick && (() => onPick(i))}
             onKeyDown={onPick && (event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onPick(i); } })}
-            aria-label={`${label}：${[...parts, ...(then === null ? [] : [`${past!.name} ${format(then)}`]), ...(extra ? [extra] : [])].join("，")}`}>
+            aria-label={t`${label}：${[...parts, ...(then === null ? [] : [`${past!.name} ${format(then)}`]), ...(extra ? [extra] : [])].join(t`，`)}`}>
             <div className={past ? "stat-pair" : undefined}>
               {past && <div className="stat-stack">{then !== null && then > 0 && <i className="tone-before" style={{ height: share(then) }} />}</div>}
               <div className="stat-stack">

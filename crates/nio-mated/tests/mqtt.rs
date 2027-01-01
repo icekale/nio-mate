@@ -161,6 +161,11 @@ fn home_assistant_gets_the_documented_entities() {
     assert_eq!(Value::Object(sent), example["topics"]);
     let quiet = settings(&[("NIO_MQTT_DISCOVERY_PREFIX", "")]).unwrap();
     assert!(discovery(&quiet, &car, id, &state).is_empty());
+    let english = settings(&[("NIO_LANG", "en")]).unwrap();
+    for (topic, config) in discovery(&english, &car, id, &state) {
+        let name = config["name"].as_str().unwrap_or("");
+        assert!(name.is_ascii() && !name.is_empty(), "{topic}: {name}");
+    }
     assert!(settings(&[("NIO_MQTT_ENABLED", "true")]).is_none());
     assert!(settings(&[("NIO_MQTT_URL", "http://broker.lan")]).is_none());
 }

@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { useEffect, useMemo } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -52,7 +53,7 @@ export function StationsMap({ start, car, stations, picked, plan, stop, aim, onS
   const ordered = useMemo(() => [...stations].sort((a, b) => Number(b.kind === "other") - Number(a.kind === "other") || b.km - a.km), [stations]);
   return <MapContainer center={start.center} zoom={start.zoom} className="map places-map" scrollWheelZoom maxZoom={18} zoomControl={false}>
     <TileLayer {...MAP_TILES} />
-    <ZoomControl position="bottomleft" zoomInTitle="放大" zoomOutTitle="缩小" />
+    <ZoomControl position="bottomleft" zoomInTitle={t`放大`} zoomOutTitle={t`缩小`} />
     <Move aim={aim} onView={onView} onEmpty={onEmpty} />
     {plan && <Way key={plan.line.length + (plan.label ?? "")} plan={plan} />}
     <Pane name="stations" style={{ zIndex: 450 }}>

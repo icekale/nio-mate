@@ -80,7 +80,7 @@ class TailnetActivity : Activity() {
                     note.setText(if (it == null) R.string.outside_cleared else R.string.tailnet_ok)
                     Tailnet.proxyWebView(this, server.url) {}
                     if (!isDestroyed) resume()
-                }.onFailure { note.text = (it as? Refused ?: throw it).message }
+                }.onFailure { note.text = (it as? Refused ?: throw it).words.text(this) }
             }
         }
     }

@@ -17,7 +17,7 @@ class CarsTest {
 
     @Test
     fun `先说没锁没关，再说行驶和充电，平时显示实际续航`() {
-        fun line(tray: JSONObject) = pickCar(tray, null)!!.line
+        fun line(tray: JSONObject) = pickCar(tray, null)!!.line.text("values-zh")
         assertEquals("实际 364 km", line(tray(status(2))))
         assertEquals("未锁车", line(tray(status(3, lock = 0, window = 30, charge = 1))))
         assertEquals("有门窗没关", line(tray(status(2, window = 30))))
@@ -27,6 +27,30 @@ class CarsTest {
         assertEquals("上次读取失败", line(tray(status(2), ok = false)))
         assertEquals("已暂停记录", line(tray(status(2, lock = 0), more = ""","paused":true""")))
         assertEquals("已停止更新", line(tray(status(2, lock = 0), more = ""","paused":true,"expired":true""")))
+    }
+
+    @Test
+    fun `英文手机上同样的先后，用网页上的说法`() {
+        fun line(tray: JSONObject) = pickCar(tray, null)!!.line.text("values")
+        assertEquals("Actual 364 km", line(tray(status(2))))
+        assertEquals("Unlocked", line(tray(status(3, lock = 0, window = 30, charge = 1))))
+        assertEquals("Door/window open", line(tray(status(2, window = 30))))
+        assertEquals("Charging", line(tray(status(3, charge = 1))))
+        assertEquals("Last reading failed", line(tray(status(2), ok = false)))
+        assertEquals("Recording paused", line(tray(status(2), more = ""","paused":true""")))
+    }
+
+    @Test
+    fun `充电时写几点充满`() {
+        val charging = JSONObject(status(3, charge = 1))
+        // 有的车给秒，有的给毫秒
+        for (sampled in listOf(1798603200L, 1798603200000L)) {
+            charging.getJSONObject("soc_status").put("sample_time", sampled).put("estimate_charge_time", 90)
+            val line = pickCar(tray(charging.toString()), null)!!.line
+            val at = readAt(1798603200000L + 90 * 60_000, 1798603200000L + 90 * 60_000)
+            assertEquals("$at 充满", line.text("values-zh"))
+            assertEquals("Full at $at", line.text("values"))
+        }
     }
 
     @Test

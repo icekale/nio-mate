@@ -10,8 +10,6 @@ import android.widget.EditText
 import android.widget.TextView
 import kotlin.concurrent.thread
 
-private const val GUIDE = "https://github.com/icekale/nio-mate#docker-多车看板"
-
 class ConnectActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -22,7 +20,7 @@ class ConnectActivity : Activity() {
         val submit = findViewById<Button>(R.id.submit)
         val problem = findViewById<TextView>(R.id.problem)
         if (state == null) address.setText(Server.load(this)?.url)
-        findViewById<View>(R.id.guide).setOnClickListener { openOutside(GUIDE) }
+        findViewById<View>(R.id.guide).setOnClickListener { openOutside(getString(R.string.guide_url)) }
         findViewById<View>(R.id.away).setOnClickListener { startActivity(Intent(this, TailnetActivity::class.java)) }
         val find = findViewById<Button>(R.id.find)
         find.setOnClickListener { find(find, address) }
@@ -42,7 +40,7 @@ class ConnectActivity : Activity() {
                 runOnUiThread {
                     submit.isEnabled = true
                     submit.setText(R.string.connect)
-                    result.onSuccess(::enter).onFailure { problem.text = (it as? Refused ?: throw it).message }
+                    result.onSuccess(::enter).onFailure { problem.text = (it as? Refused ?: throw it).words.text(this) }
                 }
             }
         }

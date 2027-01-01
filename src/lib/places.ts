@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { cityOf, distanceKm, regionOf, shortAddress } from "../../apps/web/modules/core.js";
 import type { ServiceOrder } from "./change";
 import type { Track } from "./tracks";
@@ -58,8 +59,8 @@ export function visitedCities(stops: Stop[]): Array<{ province: string; cities: 
     .sort((a, b) => b.cities.length - a.cities.length || a.province.localeCompare(b.province));
 }
 
-export const durationText = (minutes: number) => minutes < 60 ? `${Math.round(minutes)} 分钟`
-  : minutes < 48 * 60 ? `${(minutes / 60).toFixed(1)} 小时` : `${(minutes / 1440).toFixed(1)} 天`;
+export const durationText = (minutes: number) => minutes < 60 ? t`${Math.round(minutes)} 分钟`
+  : minutes < 48 * 60 ? t`${(minutes / 60).toFixed(1)} 小时` : t`${(minutes / 1440).toFixed(1)} 天`;
 
 /** 停放一天平均掉多少电；停得太短算不准 */
 export const idlePerDay = (place: Place) => {
@@ -85,10 +86,10 @@ export function usualPlaces(places: Place[]): Place[] {
 }
 
 export const PLACE_SORTS = {
-  visits: { label: "按次数", value: (place: Place) => place.visits },
-  minutes: { label: "按停留", value: (place: Place) => place.minutes },
-  recent: { label: "按最近", value: (place: Place) => place.lastAt },
-  loss: { label: "按掉电", value: (place: Place) => idlePerDay(place) ?? -1 },
+  visits: { label: t`按次数`, value: (place: Place) => place.visits },
+  minutes: { label: t`按停留`, value: (place: Place) => place.minutes },
+  recent: { label: t`按最近`, value: (place: Place) => place.lastAt },
+  loss: { label: t`按掉电`, value: (place: Place) => idlePerDay(place) ?? -1 },
 };
 export type PlaceSort = keyof typeof PLACE_SORTS;
 

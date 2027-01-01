@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { dayStart, type DaySpan, type HistoryPoint } from "./history-lines";
 
 export type Corner = "fl" | "fr" | "rl" | "rr";
@@ -14,7 +15,7 @@ export const tyrePoint = (at: number, label: string, press: Array<number | null>
 
 /** 每天一个点，取当天平均 */
 export const tyreDayPoints = (days: TyreDay[]) => days.map(({ day, press }) => tyrePoint(dayStart(day),
-  `${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`, press.map(span => span?.mean ?? null)));
+  t`${day.slice(0, 4)} 年 ${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`, press.map(span => span?.mean ?? null)));
 
 /** 整齐的刻度，盖住全部胎压，最多 6 个；胎压通常在 2 到 3 bar */
 export function pressureTicks(values: number[]): number[] {

@@ -15,10 +15,12 @@
   <a href="docs/configuration.md"><b>配置参考</b></a>
   &nbsp;·&nbsp;
   <a href="#更新日志"><b>更新日志</b></a>
+  &nbsp;·&nbsp;
+  <a href="README.en.md"><b>English</b></a>
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.12.4-16a34a">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.13.0-16a34a">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-111827">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
@@ -137,6 +139,8 @@ docker run -d --name nio-mate --init --restart unless-stopped \
 Docker Hub 上有同一个镜像，`ghcr.io` 拉不动，或 NAS 只能从 Docker Hub 下载时，把最后一行换成 `icekale/nio-mate:latest`。
 
 打开 [http://localhost:17861](http://localhost:17861/) 登录账号，在顶部切换车辆。Unraid 见[部署说明](deploy/unraid/README.md)。
+
+页面的语言跟随浏览器。提醒、月报和 Home Assistant 的实体名称默认用中文，要用英文时在 **设置 → 同步与设置 → 提醒** 里选，或加上 `-e NIO_LANG=en`。
 
 也可以在源码目录自己构建：`docker compose -f apps/session/compose.yaml up -d --build`，停止用 `docker compose -f apps/session/compose.yaml down`。
 
@@ -311,6 +315,10 @@ npm run dev
 - 应用标志和登录页插画由本项目自行绘制。
 
 ## 更新日志
+
+### v2.13.0
+
+- **支持英文**：网页版、Mac 应用、安卓应用、主页和说明文档都有了英文。应用的页面跟随浏览器或系统的语言，也可以在「设置 → 同步与设置 → 外观与照片」里自己选。Docker 版的提醒、推送、月报和 Home Assistant 实体名称默认仍是中文，要用英文时在「提醒」里选，或设 `NIO_LANG=en`；Mac 应用跟随系统。车名、地名、备注、蔚来的任务名和公告照原文显示。以后的发布说明也带英文。
 
 ### v2.12.4
 

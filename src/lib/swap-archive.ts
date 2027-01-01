@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { clock } from "../../apps/web/access.js";
 import { shanghaiToday } from "./usage";
 
@@ -139,8 +140,8 @@ export type LocatedStation = SwapStation & { lat: number; lng: number };
 export const isLocated = (station: SwapStation): station is LocatedStation => station.lat !== null && station.lng !== null;
 
 export function gapText(ms: number): string {
-  if (ms < HOUR) return `${Math.max(1, Math.round(ms / 60_000))} 分钟`;
-  return ms < 2 * DAY ? `${Math.round(ms / HOUR)} 小时` : `${Math.round(ms / DAY)} 天`;
+  if (ms < HOUR) return t`${Math.max(1, Math.round(ms / 60_000))} 分钟`;
+  return ms < 2 * DAY ? t`${Math.round(ms / HOUR)} 小时` : t`${Math.round(ms / DAY)} 天`;
 }
 
 export const costOf = (swaps: Swap[]) => swaps.reduce((sum, swap) => sum + (swap.cost ?? 0), 0);

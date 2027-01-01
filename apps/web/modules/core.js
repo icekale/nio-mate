@@ -4,6 +4,7 @@
 
 /* ---------- API ---------- */
 
+import { locale, t } from '../i18n.js';
 export class ApiError extends Error {
   constructor(status, message) {
     super(message);
@@ -13,14 +14,14 @@ export class ApiError extends Error {
 }
 
 export function apiErrorMessage(status, serverMessage) {
-  if (status === 401) return '登录状态已失效，请重新登录';
-  if (status === 403) return '无权访问或请求被拒绝';
-  if (status === 409) return '当前车辆已切换，请刷新页面';
-  if (status === 404) return '未找到记录';
-  if (status === 400) return serverMessage || '请求内容格式不正确';
-  if (status === 0) return '网络连接失败，请稍后重试';
-  if (status === 500 && (!serverMessage || serverMessage === 'internal_error')) return '服务暂时不可用，请稍后重试';
-  return serverMessage || '请求失败，请稍后重试';
+  if (status === 401) return t`登录状态已失效，请重新登录`;
+  if (status === 403) return t`无权访问或请求被拒绝`;
+  if (status === 409) return t`当前车辆已切换，请刷新页面`;
+  if (status === 404) return t`未找到记录`;
+  if (status === 400) return serverMessage || t`请求内容格式不正确`;
+  if (status === 0) return t`网络连接失败，请稍后重试`;
+  if (status === 500 && (!serverMessage || serverMessage === 'internal_error')) return t`服务暂时不可用，请稍后重试`;
+  return serverMessage || t`请求失败，请稍后重试`;
 }
 
 export function extractServerMessage(data) {
@@ -108,7 +109,7 @@ export function pageHeader(title, subtitle, { onRefresh, actions = [], headingTa
   const tools = make('div', { class: 'page-tools' });
   if (onRefresh) {
     tools.append(make('button', {
-      type: 'button', class: 'btn', text: '刷新',
+      type: 'button', class: 'btn', text: t`刷新`,
       on: { click: onRefresh },
     }));
   }
@@ -154,15 +155,15 @@ export function toCsv(rows) {
 /** 换电的原价和抵扣，`paid` 是付了多少。没有抵扣，或自己填的费用不低于原价时为 null */
 export function swapPrice({ discount }, paid) {
   if (!discount || typeof paid !== 'number' || paid >= discount.price) return null;
-  const kind = discount.benefit ? '权益' : '优惠';
-  return { price: discount.price, saved: discount.price - paid, kind, name: discount.coveredBy || (discount.benefit ? '车主权益' : kind) };
+  const kind = discount.benefit ? t`权益` : t`优惠`;
+  return { price: discount.price, saved: discount.price - paid, kind, name: discount.coveredBy || (discount.benefit ? t`车主权益` : kind) };
 }
 
 /** 推算的充电用 source 标明行程来源，换电由 energySource 标明电量依据。 */
 export function energySourceLabel({ source, energySource }) {
-  if (energySource === 'order') return '蔚来换电订单';
-  if (source === 'trips' || energySource === 'trips') return '蔚来行程记录';
-  if (energySource === 'soc_delta') return 'SOC 差值估算';
+  if (energySource === 'order') return t`蔚来换电订单`;
+  if (source === 'trips' || energySource === 'trips') return t`蔚来行程记录`;
+  if (energySource === 'soc_delta') return t`SOC 差值估算`;
   return energySource === 'none' ? '' : energySource || '';
 }
 
@@ -193,14 +194,14 @@ export function energyTotals(sessions) {
 
 /** 补能记录的表格，第一行是列名；`time` 把毫秒写成日期和时间 */
 export function sessionRows(sessions, time) {
-  const sources = { manual: '手动填写', order: '订单', geofence: '按围栏电价估算' };
-  const origins = { positions: '本应用', swap_order: '换电订单', merged: '合并记录', trips: '按行程推算' };
-  return [['类型', '开始时间', '结束时间', '时长（分钟）', '地点', '起始电量（%）', '结束电量（%）', '充入电量（kWh）', '费用（元）', '费用来源', '备注', '来源', '电量依据'],
+  const sources = { manual: t`手动填写`, order: t`订单`, geofence: t`按围栏电价估算` };
+  const origins = { positions: t`本应用`, swap_order: t`换电订单`, merged: t`合并记录`, trips: t`按行程推算` };
+  return [[t`类型`, t`开始时间`, t`结束时间`, t`时长（分钟）`, t`地点`, t`起始电量（%）`, t`结束电量（%）`, t`充入电量（kWh）`, t`费用（元）`, t`费用来源`, t`备注`, t`来源`, t`电量依据`],
     ...sessions.map(session => [
-      session.kind === 'swap' ? '换电' : '充电', time(session.startAt), session.endAt == null ? '' : time(session.endAt), session.durationMin,
+      session.kind === 'swap' ? t`换电` : t`充电`, time(session.startAt), session.endAt == null ? '' : time(session.endAt), session.durationMin,
       session.stationName || session.geofenceName || session.address, session.startSoc, session.endSoc, session.energyKwh,
       session.cost, session.cost == null ? '' : sources[session.costSource], session.notes,
-      origins[session.source] || '本应用',
+      origins[session.source] || t`本应用`,
       energySourceLabel(session),
     ])];
 }
@@ -285,24 +286,24 @@ export function navigateTarget(target, win = globalThis.window) {
 export function linkCardForRoute(route) {
   if (route === 'details') {
     return {
-      title: '车辆详情',
-      message: '车辆详情已拆分到独立页面：能源记录、行程轨迹、车辆状态与设置。请选择要查看的内容。',
+      title: t`车辆详情`,
+      message: t`车辆详情已拆分到独立页面：能源记录、行程轨迹、车辆状态与设置。请选择要查看的内容。`,
       links: [
-        ['查看能源记录', '#energy', true],
-        ['查看行程', '#drives'],
-        ['查看车辆状态', '#states'],
-        ['打开设置', '#settings'],
+        [t`查看能源记录`, '#energy', true],
+        [t`查看行程`, '#drives'],
+        [t`查看车辆状态`, '#states'],
+        [t`打开设置`, '#settings'],
       ],
     };
   }
-  const title = route === 'tasks' ? '自动任务' : '积分签到';
+  const title = route === 'tasks' ? t`自动任务` : t`积分签到`;
   const message = route === 'tasks'
-    ? '自动任务已从模块视图中移出，当前页面不再包含任务面板。你可以继续查看能源记录或调整设置。'
-    : '积分签到已从模块视图中移出，当前页面不再包含签到面板。你可以继续查看能源记录或调整设置。';
+    ? t`自动任务已从模块视图中移出，当前页面不再包含任务面板。你可以继续查看能源记录或调整设置。`
+    : t`积分签到已从模块视图中移出，当前页面不再包含签到面板。你可以继续查看能源记录或调整设置。`;
   return {
     title,
     message,
-    links: [['前往能源', '#energy', true], ['打开设置', '#settings']],
+    links: [[t`前往能源`, '#energy', true], [t`打开设置`, '#settings']],
   };
 }
 
@@ -321,7 +322,7 @@ export function renderLinkCard({ title, message, links = [] }) {
   return make('div', { class: 'page' },
     pageHeader(title),
     make('section', { class: 'panel fallback-card' },
-      make('h2', { text: '模块视图调整' }),
+      make('h2', { text: t`模块视图调整` }),
       make('p', { text: message }),
       list));
 }
@@ -430,7 +431,7 @@ export function driveEnds(drive) {
   return ends.map(({ place, address }, i) => {
     const name = place || address;
     const region = regionOf(name);
-    if (!region) return name || '其他地点';
+    if (!region) return name || t`其他地点`;
     const spot = region.spot || region.district || region.city || name;
     return cities[0] === cities[1] || spot === cities[i] ? spot : cities[i] + ' · ' + spot;
   });
@@ -450,8 +451,8 @@ export function recentDates(range, day) {
 /** “12 月 31 日 周四”，不是今年的带上年份；`today` 为空时不写今天、昨天 */
 export function dayTitle(day, today, thisYear = today.slice(0, 4)) {
   const [year, month, date] = day.split('-').map(Number);
-  const near = !today ? '' : day === today ? '今天 · ' : day === shiftDay(today, -1) ? '昨天 · ' : '';
-  return near + (String(year) === thisYear ? '' : year + ' 年 ') + month + ' 月 ' + date + ' 日 周' + '日一二三四五六'[new Date(dayAt(day)).getUTCDay()];
+  const near = !today ? '' : day === today ? t`今天 · ` : day === shiftDay(today, -1) ? t`昨天 · ` : '';
+  return t`${near}${(String(year) === thisYear ? '' : t`${year} 年 `)}${month} 月 ${date} 日 ${new Date(dayAt(day)).toLocaleDateString(locale, { weekday: 'short', timeZone: 'UTC' })}`;
 }
 
 /* ---------- 行程分析 ---------- */
@@ -482,8 +483,8 @@ export function driveSpeeds(positions) {
   });
 }
 
-const leftText = seconds => seconds === null ? '正在统计数量' : seconds < 60 ? '还要不到 1 分钟'
-  : '大约还要 ' + (seconds < 3570 ? Math.round(seconds / 60) + ' 分钟' : Math.round(seconds / 1800) / 2 + ' 小时');
+const leftText = seconds => seconds === null ? t`正在统计数量` : seconds < 60 ? t`还要不到 1 分钟`
+  : t`大约还要 ${(seconds < 3570 ? t`${Math.round(seconds / 60)} 分钟` : t`${Math.round(seconds / 1800) / 2} 小时`)}`;
 
 /** 首次使用时导入以前的记录：剩余时间、说明和每一步的进度；都读完了为 null */
 export function importView(progress) {
@@ -493,9 +494,9 @@ export function importView(progress) {
   const current = left.findIndex(count => count > 0);
   return {
     left: leftText(secondsLeft),
-    note: '已经导入的可以先看。' + (keepOpen ? 'Mac 版需要保持打开，关掉后下次接着导入。' : ''),
-    steps: ['换电、维保等订单', '每天的里程和耗电', '每段行程的时间和里程', '每段行程的耗电，并推算以前的充电'].map((name, i) => ({
-      name, state: i < current ? '已完成' : i > current ? '等待中' : i === 3 ? tripsRead.toLocaleString('zh-CN') + ' / ' + trips.toLocaleString('zh-CN') : '正在读取',
+    note: t`已经导入的可以先看。${(keepOpen ? t`Mac 版需要保持打开，关掉后下次接着导入。` : '')}`,
+    steps: [t`换电、维保等订单`, t`每天的里程和耗电`, t`每段行程的时间和里程`, t`每段行程的耗电，并推算以前的充电`].map((name, i) => ({
+      name, state: i < current ? t`已完成` : i > current ? t`等待中` : i === 3 ? tripsRead.toLocaleString(locale) + ' / ' + trips.toLocaleString(locale) : t`正在读取`,
     })),
     share: current === 3 && trips ? tripsRead / trips : null,
   };
@@ -551,25 +552,23 @@ export function driveInsights(drive, drives) {
   if (own !== null && usual.length >= 5) {
     const ratio = own / median(usual) - 1;
     const percent = Math.round(Math.abs(ratio) * 100) + '%';
-    if (ratio <= -0.15) add('省电', 'good', '百公里电耗 ' + own.toFixed(1) + ' kWh，比平时低 ' + percent + '。');
+    if (ratio <= -0.15) add(t`省电`, 'good', t`百公里电耗 ${own.toFixed(1)} kWh，比平时低 ${percent}。`);
     if (ratio >= 0.2) {
-      const reasons = [cold ? '低温' : '', drive.avgSpeedKmh >= 90 ? '车速较高' : ''].filter(Boolean);
-      add('费电', 'warn', '百公里电耗 ' + own.toFixed(1) + ' kWh，比平时高 ' + percent
-        + (reasons.length ? '，可能与' + reasons.join('、') + '有关' : '') + '。');
+      const reasons = [cold ? t`低温` : '', drive.avgSpeedKmh >= 90 ? t`车速较高` : ''].filter(Boolean);
+      add(t`费电`, 'warn', t`百公里电耗 ${own.toFixed(1)} kWh，比平时高 ${percent}${(reasons.length ? t`，可能与${reasons.join(t`、`)}有关` : '')}。`);
     }
   }
-  if (cold) add('低温', 'neutral', '平均车外温度 ' + drive.outsideTempAvg + ' °C，低温会增加电耗并减弱动能回收。');
+  if (cold) add(t`低温`, 'neutral', t`平均车外温度 ${drive.outsideTempAvg} °C，低温会增加电耗并减弱动能回收。`);
   if (drive.avgSpeedKmh > 0 && drive.avgSpeedKmh < 20 && drive.durationMin >= 20) {
-    add('拥堵', 'neutral', '平均速度只有 ' + Math.round(drive.avgSpeedKmh) + ' km/h。');
+    add(t`拥堵`, 'neutral', t`平均速度只有 ${Math.round(drive.avgSpeedKmh)} km/h。`);
   }
-  if (drive.durationMin >= 120) add('久坐', 'warn', '连续行驶 ' + (drive.durationMin / 60).toFixed(1) + ' 小时，建议每两小时休息一次。');
-  if (drivenKm(drive) >= 200) add('长途', 'neutral', '单次行驶 ' + Math.round(drivenKm(drive)) + ' km。');
+  if (drive.durationMin >= 120) add(t`久坐`, 'warn', t`连续行驶 ${(drive.durationMin / 60).toFixed(1)} 小时，建议每两小时休息一次。`);
+  if (drivenKm(drive) >= 200) add(t`长途`, 'neutral', t`单次行驶 ${Math.round(drivenKm(drive))} km。`);
   const route = others.filter(other => sameRoute(drive, other));
   if (route.length >= 2) {
     const minutes = median(route.map(other => other.durationMin));
     const difference = Math.round(drive.durationMin - minutes);
-    add('常走路线', 'neutral', '这条路线共走过 ' + (route.length + 1) + ' 次，平时约 ' + Math.round(minutes) + ' 分钟，这次'
-      + (difference ? (difference > 0 ? '多' : '少') + '用 ' + Math.abs(difference) + ' 分钟' : '差不多') + '。');
+    add(t`常走路线`, 'neutral', t`这条路线共走过 ${(route.length + 1)} 次，平时约 ${Math.round(minutes)} 分钟，这次${(difference ? t`${(difference > 0 ? t`多` : t`少`)}用 ${Math.abs(difference)} 分钟` : t`差不多`)}。`);
   }
   return insights;
 }
@@ -578,11 +577,17 @@ export function driveInsights(drive, drives) {
 /** 电量最多一位小数，网页、Mac 首页和车辆详情用同一种写法 */
 export const socText = value => typeof value === 'number' && Number.isFinite(value) ? String(Math.round(value * 10) / 10) : '—';
 
-export function chargeEnd(charging, minutes, sampledAt) {
+/** 几点充满，例如 06:12；没在充电或不知道还要多久时为空 */
+export function chargeEndClock(charging, minutes, sampledAt) {
   if (!charging || !(minutes > 0) || !(sampledAt > 0)) return '';
-  const clock = new Date(sampledAt + minutes * 60_000).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit' });
+  return new Date(sampledAt + minutes * 60_000).toLocaleTimeString(locale, { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+}
+
+export function chargeEnd(charging, minutes, sampledAt) {
+  const clock = chargeEndClock(charging, minutes, sampledAt);
+  if (!clock) return '';
   const hours = Math.floor(minutes / 60);
-  return clock + '，约 ' + (hours ? hours + ' 小时 ' : '') + Math.round(minutes % 60) + ' 分钟';
+  return t`${clock}，约 ${(hours ? t`${hours} 小时 ` : '')}${Math.round(minutes % 60)} 分钟`;
 }
 
 /* 坐标：本机保存 WGS-84，高德底图和蔚来接口使用 GCJ-02 */
@@ -663,10 +668,10 @@ export function wgs84ToGcj02(lng, lat) {
 /** 高德底图。OpenStreetMap 的公共服务器会拒绝本应用的请求，在国内也不稳定。 */
 export const TILE_URL = 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=7&x={x}&y={y}&z={z}';
 
-const SPEED_BANDS = [[20, '#dc2626', '0–20'], [40, '#ea580c', '20–40'], [80, '#ca8a04', '40–80'], [120, '#16a34a', '80–120'], [Infinity, '#2563eb', '120 以上']];
+const SPEED_BANDS = [[20, '#dc2626', '0–20'], [40, '#ea580c', '20–40'], [80, '#ca8a04', '40–80'], [120, '#16a34a', '80–120'], [Infinity, '#2563eb', t`120 以上`]];
 
 /** 蔚来轨迹上每个点的辅助驾驶状态：0 自己开，1、2 为自适应巡航和 Pilot，3 高速 NOP+，4 城区 NOP+ */
-const ASSIST_KINDS = [['#64748b', '自己开'], ['#ca8a04', '其他辅助驾驶'], ['#2563eb', '高速 NOP+'], ['#9333ea', '城区 NOP+']]
+const ASSIST_KINDS = [['#64748b', t`自己开`], ['#ca8a04', t`其他辅助驾驶`], ['#2563eb', t`高速 NOP+`], ['#9333ea', t`城区 NOP+`]]
   .map(([color, label]) => ({ color, label }));
 const assistKind = state => ASSIST_KINDS[state === 0 ? 0 : state >= 3 ? state - 1 : 1];
 
@@ -837,7 +842,7 @@ const MIN_TRIPS_KM = 150;
 
 /** 还没装好的新版本走到哪一步，步骤与 nio-core 的 UPDATE_STEPS 相同；`done` 是这一步的百分比。没有在升级时为空 */
 export function updateStep(step, done) {
-  const name = { 3: '等待安装', 4: '正在安装', 6: '准备下载', 7: '正在下载' }[step] ?? '';
+  const name = { 3: t`等待安装`, 4: t`正在安装`, 6: t`准备下载`, 7: t`正在下载` }[step] ?? '';
   return name && Number.isFinite(done) ? name + ' ' + Math.max(0, Math.min(100, Math.round(done))) + '%' : name;
 }
 

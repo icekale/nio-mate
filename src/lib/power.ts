@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 export interface PowerSpot {
   name?: string;
   model?: string;
@@ -70,14 +71,14 @@ export function isPowerFile(raw: unknown): raw is PowerFile {
 export function workStateLabel(state: string | undefined): string {
   switch (state) {
     case "unplugin":
-      return "未插枪";
+      return t`未插枪`;
     case "plugin":
     case "plugged":
-      return "已插枪";
+      return t`已插枪`;
     case "charging":
-      return "充电中";
+      return t`充电中`;
     case "fault":
-      return "故障";
+      return t`故障`;
     default:
       return state ?? "—";
   }
@@ -87,8 +88,8 @@ export function formatDurationSec(sec: number | undefined): string {
   if (sec == null || !Number.isFinite(sec) || sec <= 0) return "—";
   const h = Math.floor(sec / 3600);
   const m = Math.round((sec % 3600) / 60);
-  if (h === 0) return `${m} 分钟`;
-  return m === 0 ? `${h} 小时` : `${h} 小时 ${m} 分`;
+  if (h === 0) return t`${m} 分钟`;
+  return m === 0 ? t`${h} 小时` : t`${h} 小时 ${m} 分`;
 }
 
 export function sortedMonthKeys(power: PowerFile | null | undefined): string[] {
@@ -107,9 +108,9 @@ export const NIO_SITE_CERT: Record<string, unknown> = {
   issuer: "GlobalSign RSA OV SSL CA 2018",
   subject: {
     commonName: "*.nio.com",
-    organization: "上海蔚来汽车有限公司",
-    locality: "上海市",
-    state: "上海市",
+    organization: t`上海蔚来汽车有限公司`,
+    locality: t`上海市`,
+    state: t`上海市`,
     country: "CN",
   },
   notBefore: "2026-01-06T09:07:34Z",

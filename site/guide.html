@@ -7,13 +7,16 @@
 <meta name="description" content="NIO Mate 能做什么：车况、行程、换电和充电、电池、花费统计、提醒、签到和 Home Assistant，每项都写明在哪里打开。">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://niomate.net/guide.html">
+<link rel="alternate" hreflang="zh-CN" href="https://niomate.net/guide.html">
+<link rel="alternate" hreflang="en" href="https://niomate.net/en/guide.html">
+<link rel="alternate" hreflang="x-default" href="https://niomate.net/en/guide.html">
 <link rel="stylesheet" href="site.css">
 <script src="site.js"></script>
 </head>
 <body>
 
 <header class="top"><div class="wrap">
-  <nav class="nav" aria-label="网站导航">
+  <div class="masthead"><nav class="nav" aria-label="网站导航">
     <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
     <a href="features.html">功能</a>
     <a href="cars.html">支持车型</a>
@@ -23,7 +26,7 @@
     <a href="docs.html" aria-current="page">文档</a>
     <a class="say" href="feedback.html">反馈问题</a>
     <a class="out" href="https://github.com/icekale/nio-mate" aria-label="GitHub 上的源代码"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span class="star" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1.8l3.15 6.4 7.05 1.02-5.1 4.98 1.2 7.02L12 17.9l-6.3 3.32 1.2-7.02-5.1-4.98 7.05-1.02z"/></svg></span></a>
-  </nav>
+  </nav><a class="lang" href="en/guide.html" hreflang="en" lang="en">English</a></div>
   <div class="doc-head">
     <div>
       <h1>功能说明</h1>
@@ -54,7 +57,7 @@
   <div><h2>行程和地点</h2><p><a href="#drives">行程记录</a><a href="#map">行程地图和时间线</a><a href="#places">地点与足迹</a><a href="#fence">地理围栏</a><a href="#journeys">旅途</a></p></div>
   <div><h2>补能和电池</h2><p><a href="#swaps">换电档案</a><a href="#charge">充电记录</a><a href="#battery">电池与续航</a><a href="#orders">服务订单</a></p></div>
   <div><h2>统计和花费</h2><p><a href="#overview">统计总览</a><a href="#trends">历史趋势</a><a href="#badges">成就与海报</a></p></div>
-  <div><h2>提醒、福利和接入</h2><p><a href="#alerts">提醒和月报</a><a href="#rewards">签到和福利</a><a href="#ha">Home Assistant</a><a href="#accounts">几个账号一起登录</a><a href="#former">老伙伴</a><a href="#visitors">家庭成员和权限</a><a href="#skin">三家配色</a><a href="#android">安卓应用</a><a href="#server">Mac 显示 NAS 上的记录</a><a href="#backup">备份与恢复</a></p></div>
+  <div><h2>提醒、福利和接入</h2><p><a href="#alerts">提醒和月报</a><a href="#rewards">签到和福利</a><a href="#ha">Home Assistant</a><a href="#accounts">几个账号一起登录</a><a href="#former">老伙伴</a><a href="#visitors">家庭成员和权限</a><a href="#skin">三家配色</a><a href="#language">界面语言</a><a href="#android">安卓应用</a><a href="#server">Mac 显示 NAS 上的记录</a><a href="#backup">备份与恢复</a></p></div>
 </section>
 
 <section id="car" data-group="看车况">
@@ -178,6 +181,10 @@
     <div><h3>三家配色</h3><p class="path">设置 → 同步与设置 → 外观与照片</p><p>默认跟着正在看的车的品牌，也可以自己选。</p>
     <ul class="plain-list"><li>网页版、Mac 窗口、菜单栏面板和桌面小组件一起换</li><li>每台设备各选各的</li></ul></div>
   </article>
+  <article class="item" id="language" data-words="英文 中文 翻译 english">
+    <div><h3>界面语言</h3><p class="path">设置 → 同步与设置 → 外观与照片</p><p>中文或英文，默认跟随系统，也可以自己选。</p>
+    <ul class="plain-list"><li>每台设备各选各的</li><li>提醒、推送和月报用什么语言，在「提醒」里选，也可以设 <code>NIO_LANG=en</code>。Docker 版默认中文，Mac 版跟随系统</li></ul></div>
+  </article>
   <article class="item" id="android" data-words="手机 apk 小组件 通知 tailscale">
     <div><h3>安卓应用</h3><p class="path">Docker 版的手机客户端，另外安装</p><p>看到的是服务器上的同一份记录，手机关机也不影响记录。</p>
     <ul class="plain-list"><li>服务器的提醒会发成系统通知，桌面小组件显示电量、续航和是否锁车，约 15 分钟更新一次</li><li>自带 Tailscale，在外面也能连，不占用系统 VPN。长按应用图标，点「外网访问」来设置</li><li>怎么下载和安装，见<a href="install.html#android">安装步骤</a></li></ul></div>
@@ -192,7 +199,7 @@
   </article>
 </section>
 
-<p class="after">上面按 v2.12.4 写，截图使用演示数据。能看到哪些数据，取决于车型和账号权限。</p>
+<p class="after">上面按 v2.13.0 写，截图使用演示数据。能看到哪些数据，取决于车型和账号权限。</p>
 <p class="turn"><a href="install.html">上一页：安装</a><a href="faq.html">下一页：常见问题</a></p>
 </main>
 </div>

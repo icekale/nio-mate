@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import type { FetchMeta } from "./storage";
 import { errorKindHint } from "./nio-api-errors";
 
@@ -15,13 +16,13 @@ export function resolveApiStatus(
 export function apiStatusLabel(status: ApiConfigStatus): string {
   switch (status) {
     case "ok":
-      return "API 配置正确，最近拉取成功";
+      return t`API 配置正确，最近拉取成功`;
     case "error":
-      return "API 配置错误或拉取失败";
+      return t`API 配置错误或拉取失败`;
     case "pending":
-      return "已填写配置，等待首次拉取验证";
+      return t`已填写配置，等待首次拉取验证`;
     case "unset":
-      return "尚未配置";
+      return t`尚未配置`;
   }
 }
 
@@ -75,7 +76,7 @@ export function apiStatusDetail(
   const base = apiStatusLabel(status);
   if (status === "error" && meta?.error) {
     const hint = errorKindHint(meta.errorKind);
-    return hint ? `${base}：${meta.error}（${hint}）` : `${base}：${meta.error}`;
+    return hint ? t`${base}：${meta.error}（${hint}）` : t`${base}：${meta.error}`;
   }
   return base;
 }

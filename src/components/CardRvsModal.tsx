@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { useEffect } from "react";
 
 interface Props {
@@ -7,7 +8,7 @@ interface Props {
   kind?: string;
 }
 
-export function CardRvsModal({ title, payload, onClose, kind = "RVS 原始数据" }: Props) {
+export function CardRvsModal({ title, payload, onClose, kind = t`RVS 原始数据` }: Props) {
   const json = JSON.stringify(payload, null, 2);
 
   useEffect(() => {
@@ -34,10 +35,8 @@ export function CardRvsModal({ title, payload, onClose, kind = "RVS 原始数据
               type="button"
               className="btn ghost btn-sm"
               onClick={() => void navigator.clipboard.writeText(json)}
-            >
-              复制 JSON
-            </button>
-            <button type="button" className="card-tool-btn" onClick={onClose} aria-label="关闭">
+            >{t`复制 JSON`}</button>
+            <button type="button" className="card-tool-btn" onClick={onClose} aria-label={t`关闭`}>
               ×
             </button>
           </div>

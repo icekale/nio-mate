@@ -12,6 +12,11 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
 import android.widget.Toast
 
+/** 界面上的一句话：字符串资源和里面的值。到有 Context 的地方才变成文字，所以判断可以直接测试。 */
+class Words(val id: Int, vararg val values: Any) {
+    fun text(context: Context): String = context.getString(id, *values)
+}
+
 /** 从小组件和提醒打开：已经开着就回到它，上面的设置页关掉。和桌面图标用同一种 Intent，否则系统会再开一个。 */
 fun openApp(context: Context): Intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(context, MainActivity::class.java)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -28,7 +33,7 @@ fun Activity.openOutside(url: String) {
     try {
         startActivity(Intent(Intent.ACTION_VIEW, uri))
     } catch (_: ActivityNotFoundException) {
-        toast("没有可以打开网页的应用")
+        toast(getString(R.string.no_browser))
     }
 }
 

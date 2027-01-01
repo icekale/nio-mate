@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { consumption, distanceKm, drivenKm } from "../../apps/web/modules/core.js";
 import type { SwapStation } from "./swap-archive";
 import type { DriveRecord } from "./timeline";
@@ -7,9 +8,9 @@ export interface MapPoint { lat: number; lng: number }
 
 export type StationKind = "swap" | "nio" | "other";
 export const STATION_KINDS: Record<StationKind, { label: string; color: string }> = {
-  swap: { label: "换电站", color: "#b45309" },
-  nio: { label: "蔚来充电站", color: "#00a3a3" },
-  other: { label: "其他品牌", color: "#64748b" },
+  swap: { label: t`换电站`, color: "#b45309" },
+  nio: { label: t`蔚来充电站`, color: "#00a3a3" },
+  other: { label: t`其他品牌`, color: "#64748b" },
 };
 
 export interface MapStation extends MapPoint {
@@ -131,7 +132,7 @@ export function planConsumption(per100: number, pack: number, usable: number | n
 
 export function minutesText(minutes: number): string {
   const whole = Math.round(minutes), hours = Math.floor(whole / 60), rest = whole % 60;
-  return [hours && `${hours} 小时`, (rest || !hours) && `${rest} 分钟`].filter(Boolean).join(" ");
+  return [hours && t`${hours} 小时`, (rest || !hours) && t`${rest} 分钟`].filter(Boolean).join(" ");
 }
 
-export const kmText = (km: number) => km < 1 ? `${Math.round(km * 1000)} 米` : `${km < 100 ? km.toFixed(1) : Math.round(km)} km`;
+export const kmText = (km: number) => km < 1 ? t`${Math.round(km * 1000)} 米` : `${km < 100 ? km.toFixed(1) : Math.round(km)} km`;

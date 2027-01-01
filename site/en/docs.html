@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quick start · NIO Mate docs</title>
+<meta name="description" content="How to install NIO Mate, how to sign in, how long the first import takes, and what you can turn on afterwards.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://niomate.net/en/docs.html">
+<link rel="alternate" hreflang="zh-CN" href="https://niomate.net/docs.html">
+<link rel="alternate" hreflang="en" href="https://niomate.net/en/docs.html">
+<link rel="alternate" hreflang="x-default" href="https://niomate.net/en/docs.html">
+<link rel="stylesheet" href="../site.css">
+<script src="../site.js"></script>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <div class="masthead"><nav class="nav" aria-label="Site navigation">
+    <a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a>
+    <a href="features.html">Features</a>
+    <a href="cars.html">Cars</a>
+    <a href="install.html">Install</a>
+    <a href="updates.html">Updates</a>
+    <a href="faq.html">FAQ</a>
+    <a href="docs.html" aria-current="page">Docs</a>
+    <a class="say" href="feedback.html">Feedback</a>
+    <a class="out" href="https://github.com/icekale/nio-mate" aria-label="Source code on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span class="star" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1.8l3.15 6.4 7.05 1.02-5.1 4.98 1.2 7.02L12 17.9l-6.3 3.32 1.2-7.02-5.1-4.98 7.05-1.02z"/></svg></span></a>
+  </nav><a class="lang" href="../docs.html" hreflang="zh-CN" lang="zh-CN">中文</a></div>
+  <div class="doc-head">
+    <div>
+      <h1>Quick start</h1>
+      <p>Install it, sign in, wait for earlier records to be imported, and it is ready to use.</p>
+    </div>
+    <div class="pick" role="group" aria-label="Choose colours"><button type="button" data-pick="nio" aria-pressed="true">NIO</button><button type="button" data-pick="onvo" aria-pressed="false">ONVO</button><button type="button" data-pick="firefly" aria-pressed="false">Firefly</button></div>
+  </div>
+</div></header>
+
+<div class="wrap doc">
+<nav class="side" aria-label="Docs contents">
+  <p>Getting started</p>
+  <div class="pages"><a href="docs.html" aria-current="page">Quick start</a><a href="ai.html">Install with AI</a><a href="install.html">Install</a></div>
+  <p>Using it</p>
+  <div class="pages"><a href="guide.html">Feature guide</a><a href="faq.html">FAQ</a></div>
+  <div class="more"><p>On this page</p><a href="#ai">Install with AI</a><a href="#steps">Install it yourself</a><a href="#ways">Choose how to install it</a><a href="#more">Turn on afterwards</a><a href="#need">What you need</a></div>
+  <div class="more"><p>Reference</p><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.en.md">Configuration reference</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/contracts/mqtt.md">MQTT fields</a><a href="https://github.com/icekale/nio-mate/blob/main/README.en.md#changelog">Changelog</a></div>
+</nav>
+<main class="doc-main">
+<section>
+  <div class="ai" id="ai">
+    <h2>Install with AI</h2>
+    <p>Send this text to the AI assistant you normally use. It first asks where you want to install it, then guides you step by step. AI tools that can run commands can do the work for you once you agree.</p>
+    <p class="prompt" id="ai-prompt">Please follow the instructions at https://niomate.net/en/ai.html and help me install NIO Mate step by step. Ask me the three questions there first, and after each step wait for my result before you continue.</p>
+    <div class="ai-do"><button class="btn" type="button" data-copy="ai-prompt">Copy this text</button><a class="btn plain" href="ai.html">View the full instructions</a></div>
+    <p class="after">If the AI can't open web addresses, go to "View the full instructions", copy the whole text and send it. Never give the AI your NIO password, SMS codes or access password. The instructions also forbid it to ask for them.</p>
+  </div>
+</section>
+
+<section id="steps">
+  <h2>Install it yourself</h2>
+  <ol class="steps">
+    <li><h3>Choose how to install it</h3><p>Install the app on a Mac, or use Docker on a NAS or computer. Both versions have largely the same features, and one is enough.</p><p><a href="install.html#self">See the installation steps</a></p></li>
+    <li><h3>Sign in to your account</h3><p>In the Mac version, go to Settings → My accounts. In the Docker version, just open the page. Choose NIO, ONVO or Firefly, then sign in with your phone number and an SMS code. NIO accounts can also use a password. Sign-in details are stored encrypted on your device, and the password is not saved.</p></li>
+    <li><h3>Wait for earlier records</h3><p>The import starts automatically after you sign in. The home page shows how far it has got and roughly how long it will take. A few thousand trips take about an hour. You can already look at what has been imported, and if it is interrupted it continues from there.</p></li>
+  </ol>
+</section>
+
+<section id="ways">
+  <h2>Choose how to install it</h2>
+  <div class="tiles">
+    <a href="install.html#mac"><strong>Mac app</strong><span>Menu bar panel, desktop widget and system notifications. Nothing is recorded while the Mac sleeps.</span></a>
+    <a href="install.html#nas"><strong>NAS interface</strong><span>Synology, UGREEN, fnOS and others. Paste a Compose configuration.</span></a>
+    <a href="install.html#docker"><strong>Docker command</strong><span>A NAS, mini PC or server with a command line. Run one command.</span></a>
+    <a href="install.html#unraid"><strong>Unraid</strong><span>Uses a ready-made template. Enter the access password on the Docker page.</span></a>
+  </div>
+  <p class="after">With the Docker version you can also install the <a href="install.html#android">Android app</a> on your phone. It has notifications and a home screen widget, and is installed from a downloaded package.</p>
+</section>
+
+<section id="more">
+  <h2>Turn on afterwards</h2>
+  <div class="tiles">
+    <a href="guide.html#alerts"><strong>Notifications on your phone</strong><span>When the car is left unlocked, the battery is low or charging has finished, get a message through Feishu, WeCom, DingTalk or Telegram.</span></a>
+    <a href="install.html#remote"><strong>Access away from home</strong><span>With Tailscale, or your own HTTPS reverse proxy.</span></a>
+    <a href="guide.html#server"><strong>Show NAS records on the Mac</strong><span>If both are installed, connect the Mac version to the server so data is not read twice.</span></a>
+    <a href="guide.html#ha"><strong>Connect Home Assistant</strong><span>Entities for battery level, doors and windows, charging, position and more appear automatically through MQTT.</span></a>
+  </div>
+  <p class="after"><a href="guide.html">See all features</a></p>
+</section>
+
+<section id="need">
+  <h2>What you need</h2>
+  <ul class="plain-list">
+    <li>A NIO, ONVO or Firefly account with a car linked to it. ONVO and Firefly are still being tested, see <a href="cars.html">Supported cars</a>.</li>
+    <li>Mac version: macOS 14 or later, with Apple silicon or Intel. v2.12.3 and earlier only support Apple silicon.</li>
+    <li>Docker version: an x86_64 or arm64 machine, ideally always on. Unraid needs 6.10 or later.</li>
+    <li>On a phone: install the Docker version and open it in the phone's browser, or install the <a href="install.html#android">Android app</a> (Android 10 or later).</li>
+  </ul>
+</section>
+
+<p class="turn"><span></span><a href="ai.html">Next: Install with AI</a></p>
+</main>
+</div>
+
+<footer><div class="wrap">
+  <div><a class="brand" href="index.html"><svg viewBox="8 12 48 43" aria-hidden="true"><path d="M14 49V18L32 37L50 18V32"/><circle cx="50" cy="48.5" r="5.6"/></svg>NIO Mate</a><p>A local dashboard for NIO owners, free and open source.</p></div>
+  <nav aria-label="About"><strong>About</strong><a href="features.html">Features</a><a href="cars.html">Supported cars</a><a href="updates.html">Recent updates</a><a href="index.html#private">Privacy</a></nav>
+  <nav aria-label="Docs"><strong>Docs</strong><a href="docs.html">Quick start</a><a href="install.html">Install</a><a href="guide.html">Feature guide</a><a href="faq.html">FAQ</a><a href="ai.html">Install with AI</a><a href="https://github.com/icekale/nio-mate/blob/main/docs/configuration.en.md">Configuration reference</a></nav>
+  <nav aria-label="Project"><strong>Project</strong><a href="https://github.com/icekale/nio-mate">Source code</a><a href="https://github.com/icekale/nio-mate/releases">All versions</a><a href="feedback.html">Feedback</a></nav>
+  <p class="legal">NIO Mate is an independent open source project. It is not affiliated with, authorised by or sponsored by the company NIO or its brands NIO, ONVO and Firefly. Brand and model names belong to their owners. The code is licensed under AGPL-3.0.</p>
+</div></footer>
+</body>
+</html>

@@ -1,3 +1,5 @@
+import { t } from "../../apps/web/i18n.js";
+import { say } from "../lib/say";
 import { useEffect, useRef, useState } from "react";
 import { ask } from "../lib/ask";
 import { fmtTime } from "../lib/vehicle";
@@ -34,7 +36,7 @@ function FileRow({ file }: { file: StorageFileEntry }) {
             {file.modifiedAt != null && <span> · {fmtTime(file.modifiedAt)}</span>}
           </>
         ) : (
-          <span className="muted">尚未创建</span>
+          <span className="muted">{t`尚未创建`}</span>
         )}
       </div>
     </div>
@@ -52,7 +54,7 @@ export function useStorageFiles(enabled = true) {
     try {
       setSnapshot(await fetchStorageFiles());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "无法加载文件列表");
+      setError(err instanceof Error ? err.message : t`无法加载文件列表`);
     } finally {
       setLoading(false);
     }
@@ -93,9 +95,9 @@ export function StorageFilesPanel({
     setBackupMsg(null);
     try {
       const count = await downloadBackup();
-      setBackupMsg(`已导出数据库和 ${count} 个数据文件`);
+      setBackupMsg(t`已导出数据库和 ${count} 个数据文件`);
     } catch (err) {
-      setBackupMsg(err instanceof Error ? err.message : "导出失败");
+      setBackupMsg(err instanceof Error ? err.message : t`导出失败`);
     } finally {
       setBackupBusy(false);
     }
@@ -105,15 +107,15 @@ export function StorageFilesPanel({
     if (!file) return;
     // 取消以后还能再选同一个文件
     if (fileInput.current) fileInput.current.value = "";
-    if (!await ask("恢复备份会用备份里的内容覆盖同一条记录，备份之后新增的行程和充电会保留。不影响登录和配置 Token。", "恢复")) return;
+    if (!await ask(t`恢复备份会用备份里的内容覆盖同一条记录，备份之后新增的行程和充电会保留。不影响登录和配置 Token。`, t`恢复`)) return;
     setBackupBusy(true);
     setBackupMsg(null);
     try {
       const { imported, companion } = await restoreBackup(file);
-      setBackupMsg(companion ? "已恢复。这辆车不在账号里，在「我的账号」的「老伙伴」里查看" : `已恢复数据库和 ${imported.length} 个数据文件，刷新页面后生效`);
+      setBackupMsg(companion ? t`已恢复。这辆车不在账号里，在「我的账号」的「老伙伴」里查看` : t`已恢复数据库和 ${imported.length} 个数据文件，刷新页面后生效`);
       onReload();
     } catch (err) {
-      setBackupMsg(err instanceof Error ? err.message : "恢复失败");
+      setBackupMsg(err instanceof Error ? err.message : t`恢复失败`);
     } finally {
       setBackupBusy(false);
     }
@@ -123,49 +125,41 @@ export function StorageFilesPanel({
     <>
       <div className="storage-backup">
         <div>
-          <strong>备份与恢复</strong>
-          <p className="muted">导出当前车辆的车况、订单、行程、充电、围栏与电价、旅途和车位记录，或从备份文件恢复。已经卖掉的车也在这里恢复，会放到「老伙伴」。不包含登录、Token、配置密钥和车辆照片。</p>
+          <strong>{t`备份与恢复`}</strong>
+          <p className="muted">{t`导出当前车辆的车况、订单、行程、充电、围栏与电价、旅途和车位记录，或从备份文件恢复。已经卖掉的车也在这里恢复，会放到「老伙伴」。不包含登录、Token、配置密钥和车辆照片。`}</p>
         </div>
         <div className="storage-backup-actions">
           <button type="button" className="btn secondary" disabled={backupBusy} onClick={() => void handleExport()}>
-            {backupBusy ? "处理中…" : "导出备份"}
+            {backupBusy ? t`处理中…` : t`导出备份`}
           </button>
-          <button type="button" className="btn ghost" disabled={backupBusy} onClick={() => fileInput.current?.click()}>
-            恢复备份
-          </button>
+          <button type="button" className="btn ghost" disabled={backupBusy} onClick={() => fileInput.current?.click()}>{t`恢复备份`}</button>
           <input ref={fileInput} type="file" accept="application/json,.json" hidden
             onChange={event => void handleRestore(event.target.files?.[0])} />
         </div>
         {backupMsg && <p role="status" className="save-hint storage-backup-msg">{backupMsg}</p>}
       </div>
-      {loading && <p className="muted api-hint">正在读取文件列表…</p>}
+      {loading && <p className="muted api-hint">{t`正在读取文件列表…`}</p>}
       {error && (
         <p className="muted api-hint">
           {error}
           {" · "}
-          <button type="button" className="btn-link" onClick={() => void onReload()}>
-            重试
-          </button>
+          <button type="button" className="btn-link" onClick={() => void onReload()}>{t`重试`}</button>
         </p>
       )}
 
       {groups && (
         <div className="storage-files-body">
-          <p className="muted storage-files-dirs">
-            应用目录：<code>{snapshot!.userDataDir}</code>
-            {" · "}
-            数据目录：<code>{snapshot!.dataDir}</code>
-          </p>
+          <p className="muted storage-files-dirs">{say`应用目录：${<code>{snapshot!.userDataDir}</code>}${" · "}数据目录：${<code>{snapshot!.dataDir}</code>}`}</p>
 
           <div className="storage-files-group">
-            <h4 className="storage-files-group-title">配置文件</h4>
+            <h4 className="storage-files-group-title">{t`配置文件`}</h4>
             {groups.config.map((file) => (
               <FileRow key={file.path} file={file} />
             ))}
           </div>
 
           <div className="storage-files-group">
-            <h4 className="storage-files-group-title">数据与记录</h4>
+            <h4 className="storage-files-group-title">{t`数据与记录`}</h4>
             {groups.data.map((file) => (
               <FileRow key={file.path} file={file} />
             ))}
@@ -182,11 +176,11 @@ export function StorageFilesPanel({
   return (
     <details className="card-manager-details">
       <summary className="card-manager-summary">
-        <span>本地文件</span>
+        <span>{t`本地文件`}</span>
         <span className="drawer-summary-meta">
           {snapshot
-            ? `${snapshot.files.filter((f) => f.exists).length}/${snapshot.files.length} 个已存在`
-            : "点击展开"}
+            ? t`${snapshot.files.filter((f) => f.exists).length}/${snapshot.files.length} 个已存在`
+            : t`点击展开`}
         </span>
       </summary>
       <div className="sync-hub-panel-body storage-files-panel-embedded">{body}</div>

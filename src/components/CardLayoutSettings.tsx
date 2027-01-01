@@ -1,3 +1,5 @@
+import { t } from "../../apps/web/i18n.js";
+import { say } from "../lib/say";
 import {
   ORDER_CARDS,
   VEHICLE_CARDS,
@@ -55,8 +57,8 @@ function SortableCardRow({
       <button
         type="button"
         className="card-tool-btn card-drag-btn"
-        title="拖拽排序"
-        aria-label="拖拽排序"
+        title={t`拖拽排序`}
+        aria-label={t`拖拽排序`}
         ref={setActivatorNodeRef}
         {...attributes}
         {...listeners}
@@ -120,12 +122,9 @@ function CardSectionManager({
     <div className="card-manager-block">
       <div className="card-manager-head">
         <h3>{title}</h3>
-        <button type="button" className="btn ghost btn-sm" onClick={handleReset}>
-          恢复默认
-        </button>
+        <button type="button" className="btn ghost btn-sm" onClick={handleReset}>{t`恢复默认`}</button>
       </div>
-      <p className="muted card-manager-hint">勾选显示卡片，拖拽调整顺序。看板中也可通过卡片右上角按钮隐藏。
-        {section === "vehicle" && "这些卡片在车辆详情的「查看全部数据」里，经典列表和紧凑视图直接列出。"}</p>
+      <p className="muted card-manager-hint">{say`勾选显示卡片，拖拽调整顺序。看板中也可通过卡片右上角按钮隐藏。${section === "vehicle" && t`这些卡片在车辆详情的「查看全部数据」里，经典列表和紧凑视图直接列出。`}`}</p>
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -156,8 +155,8 @@ function CardSectionManager({
 export function CardLayoutSettings({ embedded = false }: { embedded?: boolean }) {
   const body = (
     <div className="card-manager-split">
-      <CardSectionManager section="vehicle" defs={VEHICLE_CARDS} title="车辆看板" twoColumn />
-      <CardSectionManager section="orders" defs={ORDER_CARDS} title="服务订单" />
+      <CardSectionManager section="vehicle" defs={VEHICLE_CARDS} title={t`车辆看板`} twoColumn />
+      <CardSectionManager section="orders" defs={ORDER_CARDS} title={t`服务订单`} />
     </div>
   );
 
@@ -168,8 +167,8 @@ export function CardLayoutSettings({ embedded = false }: { embedded?: boolean })
   return (
     <details className="card-manager-details">
       <summary className="card-manager-summary">
-        <span>卡片管理</span>
-        <span className="drawer-summary-meta">点击展开</span>
+        <span>{t`卡片管理`}</span>
+        <span className="drawer-summary-meta">{t`点击展开`}</span>
       </summary>
       <div className="sync-hub-panel-body card-manager-panel">{body}</div>
     </details>

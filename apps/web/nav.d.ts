@@ -28,5 +28,6 @@ export interface Seen {
 }
 export function navGroupsFor(seen?: Seen): NavGroup[];
 export function pageAllowed(page: PageId, seen?: Seen): boolean;
+export const feedbackPage: string;
 export function feedbackUrl(app: "mac" | "docker" | "android", version: string): string;
 export function labelOf(page: PageId, level?: Level): string;

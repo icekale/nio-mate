@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { modelCode } from "./car-model";
 import { fixedStart, fixedTotal, KIND_NAMES, type FixedCost } from "./fixed-costs";
 import { inPeriod, pricedSince, shiftDay, unpricedCharges, type EnergyBill, type Period, type VehicleEntry, type VehicleStatistics } from "./statistics";
@@ -47,16 +48,16 @@ function sinceFirstDrive(stats: VehicleStatistics, first: string, last: string, 
 /** 每款车默认对比的同级油车和它的油耗（升/百公里），由美国环保署的综合油耗（mpg）换算，
  *  数据取自 fueleconomy.gov：X7、X5、X6、7 系、3 系为 2026 款，X3、GLC Coupe、A4 allroad 为 2025 款 */
 const PETROL_CARS: Record<string, { name: string; liters: number }> = {
-  ES9: { name: "宝马 X7 xDrive40i", liters: 10.2 },
-  ES8: { name: "宝马 X7 xDrive40i", liters: 10.2 },
-  ES7: { name: "宝马 X5 xDrive40i", liters: 9.4 },
-  ES6: { name: "宝马 X3 xDrive30i", liters: 8.1 },
-  EC7: { name: "宝马 X6 xDrive40i", liters: 10.2 },
-  EC6: { name: "奔驰 GLC 300 Coupe", liters: 9 },
-  ET9: { name: "宝马 760i xDrive", liters: 11.8 },
-  ET7: { name: "宝马 740i xDrive", liters: 8.7 },
-  ET5T: { name: "奥迪 A4 allroad", liters: 9 },
-  ET5: { name: "宝马 330i xDrive", liters: 8.1 },
+  ES9: { name: t`宝马 X7 xDrive40i`, liters: 10.2 },
+  ES8: { name: t`宝马 X7 xDrive40i`, liters: 10.2 },
+  ES7: { name: t`宝马 X5 xDrive40i`, liters: 9.4 },
+  ES6: { name: t`宝马 X3 xDrive30i`, liters: 8.1 },
+  EC7: { name: t`宝马 X6 xDrive40i`, liters: 10.2 },
+  EC6: { name: t`奔驰 GLC 300 Coupe`, liters: 9 },
+  ET9: { name: t`宝马 760i xDrive`, liters: 11.8 },
+  ET7: { name: t`宝马 740i xDrive`, liters: 8.7 },
+  ET5T: { name: t`奥迪 A4 allroad`, liters: 9 },
+  ET5: { name: t`宝马 330i xDrive`, liters: 8.1 },
 };
 
 /** 这辆车默认对比的油车；不认识的车型没有 */
@@ -144,10 +145,10 @@ export function costReview(stats: VehicleStatistics, period: Period, today = sha
   const fixedCost = fixed.reduce((total, part) => total + part.cost, 0);
   const parts: CostReview["parts"] = [
     ...fixed,
-    { name: "换电", tone: "swap", cost: sum(known.filter(bill => bill.kind === "swap")) },
-    { name: "充电", tone: "charge", cost: sum(known.filter(bill => bill.kind === "charge")) },
-    { name: "维保", tone: "service", cost: service },
-    { name: "停车", tone: "parking", cost: parking },
+    { name: t`换电`, tone: "swap", cost: sum(known.filter(bill => bill.kind === "swap")) },
+    { name: t`充电`, tone: "charge", cost: sum(known.filter(bill => bill.kind === "charge")) },
+    { name: t`维保`, tone: "service", cost: service },
+    { name: t`停车‖费用`, tone: "parking", cost: parking },
   ];
   const total = known.length || priced.length || parking || fixedCost ? sum(known) + service + parking + fixedCost : null;
   // 维保和固定支出可能早于第一次补能，平均每月从最早的一笔支出算起；没花钱的维保不算支出
@@ -168,7 +169,7 @@ export function costReview(stats: VehicleStatistics, period: Period, today = sha
     // 上一年一月之后才知道每次充电，或有费用缺失时，两期不能直接比较
     if ((charged ? pricedSince(stats) ?? start : start) <= `${before}-01-31` && sum(previous) > 0 && ![...bills, ...previous].some(bill => bill.cost === null)) {
       const difference = sum(bills) - sum(previous);
-      change = { since: last === today ? "去年同期" : "上一年", difference, percent: difference / sum(previous) * 100 };
+      change = { since: last === today ? t`去年同期` : t`上一年`, difference, percent: difference / sum(previous) * 100 };
     }
   }
   return {

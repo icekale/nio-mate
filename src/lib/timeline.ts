@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { localFetch } from "./local-api";
 import type { VehicleStatistics } from "./statistics";
 
@@ -130,9 +131,9 @@ interface ApiPayload<T> {
 
 async function apiList<T>(path: string, key: "drives" | "sessions" | "states"): Promise<T[]> {
   const res = await localFetch(path);
-  if (!res.ok) throw new Error(`无法读取记录 (${res.status})`);
+  if (!res.ok) throw new Error(t`无法读取记录 (${res.status})`);
   const body = (await res.json()) as ApiPayload<T>;
-  if (body.ok === false) throw new Error(body.error || "读取记录失败");
+  if (body.ok === false) throw new Error(body.error || t`读取记录失败`);
   return (body[key] as T[] | undefined) ?? [];
 }
 
@@ -221,7 +222,7 @@ export function buildTimeline(
       maxPowerW: null,
       avgSpeedKmh: drive.avgSpeedKmh,
       maxSpeedKmh: drive.maxSpeedKmh,
-      title: "驾驶",
+      title: t`驾驶`,
       subtitle: driveRoute(drive),
       cost: null,
       currency: "CNY",
@@ -237,7 +238,7 @@ export function buildTimeline(
   for (const session of sessions) {
     if (session.kind !== "charge" && session.kind !== "swap") continue;
     const place = session.stationName || session.geofenceName || session.address;
-    const station = isEstimated(session) ? ["推算", place].filter(Boolean).join(" · ") : session.stationName || session.address || session.geofenceName;
+    const station = isEstimated(session) ? [t`推算`, place].filter(Boolean).join(" · ") : session.stationName || session.address || session.geofenceName;
     items.push({
       key: `${session.kind}:${session.id}`,
       kind: session.kind,
@@ -254,7 +255,7 @@ export function buildTimeline(
       maxPowerW: session.maxPowerW,
       avgSpeedKmh: null,
       maxSpeedKmh: null,
-      title: session.kind === "swap" ? "换电" : "充电",
+      title: session.kind === "swap" ? t`换电` : t`充电`,
       subtitle: station,
       cost: session.cost,
       currency: session.currency || "CNY",
@@ -295,7 +296,7 @@ export function buildTimeline(
       maxPowerW: null,
       avgSpeedKmh: null,
       maxSpeedKmh: null,
-      title: "停车",
+      title: t`停车`,
       subtitle: state.place,
       cost: null,
       currency: "CNY",
@@ -316,7 +317,7 @@ export function buildTimeline(
 export function driveRoute(drive: DriveRecord): string | null {
   const start = drive.startPlace ?? drive.startAddress;
   const end = drive.endPlace ?? drive.endAddress;
-  return start || end ? `${start || "未知地点"} → ${end || "未知地点"}` : null;
+  return start || end ? `${start || t`未知地点`} → ${end || t`未知地点`}` : null;
 }
 
 /** 停放期间掉的电量（百分点）；漏记了行驶或电量反而增加时为 null */
@@ -341,24 +342,24 @@ export function minutesBetween(startAt: number, endAt: number | null): number | 
 export function kindLabel(kind: TimelineKind): string {
   switch (kind) {
     case "drive":
-      return "驾驶";
+      return t`驾驶`;
     case "charge":
-      return "充电";
+      return t`充电`;
     case "swap":
-      return "换电";
+      return t`换电`;
     case "parked":
-      return "停车";
+      return t`停车`;
   }
 }
 
 export function fmtDurationFromMin(min: number | null): string {
   if (min == null || !Number.isFinite(min) || min < 0) return "—";
-  if (min < 1) return "不足 1 分钟";
-  if (min >= 48 * 60) return `${(min / 1440).toFixed(1)} 天`;
+  if (min < 1) return t`不足 1 分钟`;
+  if (min >= 48 * 60) return t`${(min / 1440).toFixed(1)} 天`;
   const hours = Math.floor(min / 60);
   const minutes = Math.round(min % 60);
-  if (hours === 0) return `${minutes} 分钟`;
-  return minutes ? `${hours} 小时 ${minutes} 分` : `${hours} 小时`;
+  if (hours === 0) return t`${minutes} 分钟`;
+  return minutes ? t`${hours} 小时 ${minutes} 分` : t`${hours} 小时`;
 }
 
 export function fmtNumber(value: number | null, digits = 1, unit = ""): string {

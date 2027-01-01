@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { saveInApp } from "../../apps/web/modules/core.js";
 import { localFetch, workspaceKey } from "./local-api";
 export type StorageFileKind = "config" | "data";
@@ -32,7 +33,7 @@ export async function fetchStorageFiles(): Promise<StorageFilesResponse> {
   const res = await localFetch("/api/storage-files");
   const data = (await res.json()) as StorageFilesResponse;
   if (!res.ok || !data.ok) {
-    throw new Error(data.error ?? `无法加载文件列表 (${res.status})`);
+    throw new Error(data.error ?? t`无法加载文件列表 (${res.status})`);
   }
   return data;
 }
@@ -60,7 +61,7 @@ export function saveFile(name: string, file: Blob) {
 export async function downloadBackup(): Promise<number> {
   const res = await localFetch("/api/backup");
   const data = (await res.json()) as BackupBundle;
-  if (!res.ok || !data.ok) throw new Error(data.error ?? `导出失败 (${res.status})`);
+  if (!res.ok || !data.ok) throw new Error(data.error ?? t`导出失败 (${res.status})`);
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
   const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
   saveFile(`nio-mate-backup-${stamp}.json`, blob);
@@ -73,7 +74,7 @@ export async function restoreBackup(file: File): Promise<{ imported: string[]; c
   try {
     parsed = JSON.parse(await file.text());
   } catch {
-    throw new Error("备份文件不是合法 JSON");
+    throw new Error(t`备份文件不是合法 JSON`);
   }
   const res = await localFetch("/api/backup", {
     method: "POST",
@@ -81,7 +82,7 @@ export async function restoreBackup(file: File): Promise<{ imported: string[]; c
     body: JSON.stringify(parsed),
   });
   const data = (await res.json()) as { ok?: boolean; imported?: string[]; companion?: boolean; error?: string };
-  if (!res.ok || !data.ok) throw new Error(data.error ?? `恢复失败 (${res.status})`);
+  if (!res.ok || !data.ok) throw new Error(data.error ?? t`恢复失败 (${res.status})`);
   if (data.companion) {
     // 「我的账号」里多了一位老伙伴
     if (workspaceKey) parent.postMessage("refresh-state", location.origin);

@@ -123,8 +123,15 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#v}
           (cd assets && sha256sum -- * > ../SHA256SUMS.txt)
+          notes() {
+            sed "s/{version}/$version/g" "$1"
+            awk -v head="### v$version" '$0 == head { on = 1; next } on && /^### / { exit } on' "$2"
+          }
+          # 英文折叠在最前面：旧版应用会把“更新内容”以后的条目全部列出来
           {
-            sed "s/{version}/$version/g" .github/release-notes.md
-            awk -v head="### v$version" '$0 == head { on = 1; next } on && /^### / { exit } on' README.md
+            printf '<details>\n<summary>English</summary>\n\n'
+            notes .github/release-notes.en.md README.en.md
+            printf '\n</details>\n\n'
+            notes .github/release-notes.md README.md
           } > notes.md
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "NIO Mate $GITHUB_REF_NAME" --notes-file notes.md assets/* SHA256SUMS.txt

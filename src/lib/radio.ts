@@ -1,4 +1,5 @@
 /** NIO Radio 的节目单和播放器。节目单不用登录，没有公开文档，做法取自 nio-podcast-web。 */
+import { t } from "../../apps/web/i18n.js";
 const LIST_URL = "https://gateway-front-external.nio.com/moat/100914/v3/radio/list?pageSize=87";
 /** 更短的是台呼和频道介绍 */
 const SHORTEST_MS = 60_000;
@@ -49,7 +50,7 @@ export function programmes(body: unknown): Programme[] {
     .filter(row => !(Number(row.duration) < SHORTEST_MS) && row.audioType !== SONG)
     .map(row => ({
       id: String(row.audioId),
-      title: String(row.audioName ?? "").trim() || "未命名节目",
+      title: String(row.audioName ?? "").trim() || t`未命名节目`,
       album: String(row.albumName ?? "").trim(),
       cover: secure(row.albumPic || row.audioPic),
       url: secure(row.aacPlayUrl192 || row.aacPlayUrl128 || row.mp3PlayUrl64),
@@ -60,7 +61,7 @@ export function programmes(body: unknown): Programme[] {
 
 export async function fetchProgrammes(): Promise<Programme[]> {
   const res = await fetch(LIST_URL, { signal: AbortSignal.timeout(12_000) });
-  if (!res.ok) throw new Error("节目单读取失败");
+  if (!res.ok) throw new Error(t`节目单读取失败`);
   return programmes(await res.json());
 }
 

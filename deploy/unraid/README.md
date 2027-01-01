@@ -1,5 +1,7 @@
 # 迁移到 Unraid（Docker 会话版）
 
+[English](README.en.md)
+
 目标：在 Unraid 上运行 `nio-mate:session`，并把本机 Docker 里的会话凭据和历史数据一起搬过去，不用重新登录。
 
 ## 0. 前提

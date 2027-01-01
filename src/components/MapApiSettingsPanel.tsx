@@ -1,3 +1,5 @@
+import { t } from "../../apps/web/i18n.js";
+import { say } from "../lib/say";
 import { useCallback, useEffect, useState } from "react";
 import {
   fetchEnvConfig,
@@ -24,7 +26,7 @@ export function MapApiSettingsPanel() {
       setDraft(cfg.map);
       setConfigPath(cfg.path ?? null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "无法加载地图配置");
+      setError(err instanceof Error ? err.message : t`无法加载地图配置`);
     } finally {
       setLoading(false);
     }
@@ -46,10 +48,10 @@ export function MapApiSettingsPanel() {
         // 用公开地点（济南市人民政府）试查一次，确认 Key 可用
         ? await lookUpAddress(36.651, 117.12).then(() => "", (err: Error) => err.message) : "";
       await load();
-      if (problem) setError(`已保存，但试查失败：${problem}`);
-      else setSaveMsg("地图 API 已保存");
+      if (problem) setError(t`已保存，但试查失败：${problem}`);
+      else setSaveMsg(t`地图 API 已保存`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "保存失败");
+      setError(err instanceof Error ? err.message : t`保存失败`);
     } finally {
       setSaving(false);
     }
@@ -58,23 +60,18 @@ export function MapApiSettingsPanel() {
   return (
     <div className="sync-hub-panel-body map-api-embedded">
       <div className="runtime-log-embedded-head">
-        <h3 className="runtime-log-embedded-title">地图 API</h3>
-        <button type="button" className="btn ghost btn-sm" onClick={() => void load()}>
-          重新加载
-        </button>
+        <h3 className="runtime-log-embedded-title">{t`地图 API`}</h3>
+        <button type="button" className="btn ghost btn-sm" onClick={() => void load()}>{t`重新加载`}</button>
       </div>
 
       <div className="runtime-log-body map-api-body">
-        {loading && !draft && <p className="muted">加载中…</p>}
+        {loading && !draft && <p className="muted">{t`加载中…`}</p>}
         {error && <div className="alert alert-danger">{error}</div>}
 
         {draft && (
           <form className="api-form env-config-form" onSubmit={(e) => void handleSubmit(e)}>
-            {configPath && <p className="muted api-hint">写入配置文件：{configPath}</p>}
-            <p className="muted api-hint">
-              地图和查询地名都不需要 Key：底图来自高德，地名默认向 OpenStreetMap 查询。如果已有高德开放平台的「Web 服务」
-              Key，可以填到下面，改用高德查询地名。
-            </p>
+            {configPath && <p className="muted api-hint">{t`写入配置文件：${configPath}`}</p>}
+            <p className="muted api-hint">{t`地图和查询地名都不需要 Key：底图来自高德，地名默认向 OpenStreetMap 查询。如果已有高德开放平台的「Web 服务」 Key，可以填到下面，改用高德查询地名。`}</p>
             <EnvConfigForm
               fields={MAP_API_FIELDS}
               values={draft as unknown as Record<string, string>}
@@ -83,14 +80,11 @@ export function MapApiSettingsPanel() {
               }
               disabled={loading || saving}
             />
-            <label className="row checkin-switch">
-              <input type="checkbox" role="switch" checked={draft.NIO_PLACE_NAMES !== "0"} disabled={loading || saving}
-                onChange={(e) => setDraft({ ...draft, NIO_PLACE_NAMES: e.target.checked ? "1" : "0" })} />
-              自动查询停车地点的地名、换电站的位置、行程的海拔和以前行程的气温（停车坐标会发送给上面的地名服务，围栏内和行驶途中的不发送；换电站只把站名发送给蔚来充电地图；海拔在本机计算，只下载途经地区的地形数据，每块约 100 公里见方，不发送路线；气温向 Open-Meteo 查询，只发送约 10 公里精度的起终点位置和月份）
-            </label>
+            <label className="row checkin-switch">{say`${<input type="checkbox" role="switch" checked={draft.NIO_PLACE_NAMES !== "0"} disabled={loading || saving}
+                onChange={(e) => setDraft({ ...draft, NIO_PLACE_NAMES: e.target.checked ? "1" : "0" })} />}自动查询停车地点的地名、换电站的位置、行程的海拔和以前行程的气温（停车坐标会发送给上面的地名服务，围栏内和行驶途中的不发送；换电站只把站名发送给蔚来充电地图；海拔在本机计算，只下载途经地区的地形数据，每块约 100 公里见方，不发送路线；气温向 Open-Meteo 查询，只发送约 10 公里精度的起终点位置和月份）`}</label>
             <div className="row">
               <button type="submit" className="btn primary" disabled={saving}>
-                {saving ? "保存中…" : "保存地图 API"}
+                {saving ? t`保存中…` : t`保存地图 API`}
               </button>
             </div>
             {saveMsg && <p className="save-hint">{saveMsg}</p>}

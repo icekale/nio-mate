@@ -1,5 +1,6 @@
 /** 与 crates/nio-fetch/src/poll.rs 对齐的纯函数（浏览器可用） */
 
+import { t } from "../../apps/web/i18n.js";
 export const VEHICLE_POLL_DEFAULTS = {
   driving: 900,
   day: 1800,
@@ -49,7 +50,7 @@ export function isFotaUpdating(fota: { fota_status?: number } | null | undefined
 }
 
 export function vehiclePollLabel(reason: "driving" | "day" | "night" | "fota"): string {
-  return { driving: "行驶中", day: "白天", night: "夜间", fota: "系统更新" }[reason];
+  return { driving: t`行驶中`, day: t`白天`, night: t`夜间`, fota: t`系统更新` }[reason];
 }
 
 export interface VehiclePollEnv {
@@ -137,18 +138,18 @@ export function isVehiclePollKey(key: string): boolean {
 export const DEFAULT_CHANGE_POLL_SEC = 86400;
 
 export const CHANGE_POLL_OPTIONS = [
-  { sec: 86400, label: "每 1 天" },
-  { sec: 43200, label: "每 12 小时" },
-  { sec: 21600, label: "每 6 小时" },
+  { sec: 86400, label: t`每 1 天` },
+  { sec: 43200, label: t`每 12 小时` },
+  { sec: 21600, label: t`每 6 小时` },
 ] as const;
 
 export function changePollLabel(sec: number | undefined): string {
   if (!sec) return "—";
   const preset = CHANGE_POLL_OPTIONS.find((o) => o.sec === sec);
   if (preset) return preset.label;
-  if (sec % 3600 === 0) return `每 ${sec / 3600} 小时`;
-  if (sec % 60 === 0) return `每 ${sec / 60} 分钟`;
-  return `每 ${sec} 秒`;
+  if (sec % 3600 === 0) return t`每 ${sec / 3600} 小时`;
+  if (sec % 60 === 0) return t`每 ${sec / 60} 分钟`;
+  return t`每 ${sec} 秒`;
 }
 
 export function formatPollSummary(
@@ -158,7 +159,7 @@ export function formatPollSummary(
   changePollSec: number | undefined,
 ): string {
   if (intervals) {
-    return `行驶 ${intervals.driving}s · 白天 ${intervals.day}s · 夜间 ${intervals.night}s · 当前「${reasonLabel ?? "—"}」${vehiclePollSec ?? "—"}s · 换电${changePollLabel(changePollSec)}`;
+    return t`行驶 ${intervals.driving}s · 白天 ${intervals.day}s · 夜间 ${intervals.night}s · 当前「${reasonLabel ?? "—"}」${vehiclePollSec ?? "—"}s · 换电${changePollLabel(changePollSec)}`;
   }
-  return `页面重读 ${vehiclePollSec ?? "—"}s · 换电${changePollLabel(changePollSec)}`;
+  return t`页面重读 ${vehiclePollSec ?? "—"}s · 换电${changePollLabel(changePollSec)}`;
 }

@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { lineParts, timeTicks, type HistoryPoint } from "../lib/history-lines";
 
@@ -28,7 +29,7 @@ export function HistoryChart<K extends string>({ title, series, points, from, to
     setActive(current => Math.max(0, Math.min(points.length - 1, (current ?? points.length) + by)));
   };
   return <div className="history-chart">
-    <div className="history-plot" tabIndex={0} role="group" aria-label={`${title}，按左右方向键逐个查看`}
+    <div className="history-plot" tabIndex={0} role="group" aria-label={t`${title}，按左右方向键逐个查看`}
       onPointerMove={follow} onPointerDown={follow} onPointerLeave={() => setActive(null)} onKeyDown={step} onBlur={() => setActive(null)}>
       {ticks.map(tick => <span key={tick} className="history-y" style={{ top: `${y(tick)}%` }}>{tick}{unit}</span>)}
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">

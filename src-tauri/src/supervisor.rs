@@ -171,6 +171,15 @@ impl Supervisor {
             .env("NIO_ENV_FILE", self.data_dir.join("config.env"))
             .env("NIO_WEB_DIR", &self.web_dir)
             .env("NIO_APP_MODE", "desktop")
+            // What is chosen under 提醒 is in config.env and comes first.
+            .env(
+                "NIO_LANG",
+                if crate::words::in_english() {
+                    "en"
+                } else {
+                    "zh"
+                },
+            )
             .env(
                 "NIO_DESKTOP_FINGERPRINT_SOCKET",
                 crate::fingerprint::socket_path(&self.data_dir),

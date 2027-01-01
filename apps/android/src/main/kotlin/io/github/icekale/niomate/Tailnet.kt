@@ -14,7 +14,7 @@ import java.util.concurrent.Executor
 
 /** 在外面连到服务器：经应用内的 Tailscale，或走外网地址，见 tailnet/tailnet.go。都没有设置时，这个库不会载入。 */
 object Tailnet {
-    @JvmStatic private external fun open(dir: String, name: String): Int
+    @JvmStatic private external fun open(dir: String, name: String, english: Boolean): Int
     @JvmStatic private external fun allow(server: String, device: String, public: String)
     @JvmStatic private external fun networkChanged()
     @JvmStatic private external fun logout()
@@ -72,7 +72,9 @@ object Tailnet {
         if (port == 0) {
             System.loadLibrary("tailnet")
             val name = "nio-mate-" + Build.MODEL.lowercase().replace(Regex("[^a-z0-9]+"), "-")
-            port = open(context.filesDir.path + "/tailnet", name.trim('-'))
+            // 与界面用的是同一种语言；手机设了几种语言时，不一定是排在第一的
+            val english = context.resources.configuration.locales[0].language != "zh"
+            port = open(context.filesDir.path + "/tailnet", name.trim('-'), english)
             if (port > 0) watch(context.applicationContext)
         }
         if (port <= 0) return Proxy.NO_PROXY

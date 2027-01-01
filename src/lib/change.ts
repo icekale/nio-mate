@@ -1,3 +1,4 @@
+import { fromServer, locale, t } from "../../apps/web/i18n.js";
 export interface PaymentInfoItem {
   amount: number;
   name: string;
@@ -43,14 +44,14 @@ export interface ChangeResponse {
 }
 
 export const ORDER_TYPE_LABELS: Record<string, string> = {
-  pe_shaman_change: "换电",
-  pe_shaman: "充电",
-  service_pe_discharge: "放电",
-  battery_flexible_upgrade: "灵活升级",
-  nsom_so_maintenance: "一键维保",
-  nsom_so_chauffeur: "驾享服务",
-  so_case_accident: "事故报案",
-  chauffeur_vehicle_delivery: "一键送车",
+  pe_shaman_change: t`换电`,
+  pe_shaman: t`充电`,
+  service_pe_discharge: t`放电`,
+  battery_flexible_upgrade: t`灵活升级`,
+  nsom_so_maintenance: t`一键维保`,
+  nsom_so_chauffeur: t`驾享服务`,
+  so_case_accident: t`事故报案`,
+  chauffeur_vehicle_delivery: t`一键送车`,
 };
 
 export interface TypeStat {
@@ -90,7 +91,7 @@ export function shortStationName(address: string): string {
 }
 
 export function orderTypeLabel(order: ServiceOrder): string {
-  return order.orderName || ORDER_TYPE_LABELS[order.orderType] || order.orderType;
+  return fromServer(order.orderName) || ORDER_TYPE_LABELS[order.orderType] || order.orderType;
 }
 
 export function orderStatusTone(
@@ -111,11 +112,11 @@ export function orderStatusTone(
 }
 
 export function fmtMoney(value: number): string {
-  return `¥${value.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `¥${value.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function fmtSwapDate(ms: number): string {
-  return new Date(ms).toLocaleString("zh-CN", {
+  return new Date(ms).toLocaleString(locale, {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -160,14 +161,14 @@ export function orderSpentAmount(order: ServiceOrder): number {
 }
 
 export function orderAmount(order: ServiceOrder): string {
-  if (order.payment) return `${order.payment.paid > 0 ? fmtMoney(order.payment.paid) : "免费"}（原价 ${fmtMoney(orderSpentAmount(order))}）`;
-  if (order.payDesc) return order.payDesc;
+  if (order.payment) return t`${order.payment.paid > 0 ? fmtMoney(order.payment.paid) : t`免费`}（原价 ${fmtMoney(orderSpentAmount(order))}）`;
+  if (order.payDesc) return fromServer(order.payDesc);
   const spent = orderSpentAmount(order);
   if (spent > 0) return fmtMoney(spent);
 
   const items = parsePaymentInfo(order);
   if (items.length > 0) {
-    return items.map((p) => `${p.name} ¥${p.amount}`).join("；");
+    return items.map((p) => `${fromServer(p.name)} ¥${p.amount}`).join(t`；`);
   }
   return "—";
 }
@@ -195,34 +196,34 @@ function isCancelledOrder(order: ServiceOrder): boolean {
 export function orderDetailLines(order: ServiceOrder): { label: string; value: string }[] {
   const lines: { label: string; value: string }[] = [];
 
-  if (order.orderNo) lines.push({ label: "订单号", value: order.orderNo });
+  if (order.orderNo) lines.push({ label: t`订单号`, value: order.orderNo });
   if (order.vinCode) lines.push({ label: "VIN", value: order.vinCode });
 
-  if (order.payment?.coveredBy) lines.push({ label: "抵扣方式", value: order.payment.coveredBy });
+  if (order.payment?.coveredBy) lines.push({ label: t`抵扣方式`, value: order.payment.coveredBy });
 
   const items = parsePaymentInfo(order);
   for (const p of items) {
-    lines.push({ label: "费用明细", value: `${p.name} · ¥${p.amount}` });
+    lines.push({ label: t`费用明细`, value: `${p.name} · ¥${p.amount}` });
   }
 
   const ext = order.extendInfo;
   if (ext && typeof ext === "object") {
     if (ext.batteryCapLevel != null && ext.targetBatteryCapLevel != null) {
       lines.push({
-        label: "电池规格",
+        label: t`电池规格`,
         value: `${ext.batteryCapLevel} → ${ext.targetBatteryCapLevel}`,
       });
     }
     const dealer = ext.dealer_info as { dealer_name?: string; dealer_address?: string } | undefined;
     if (dealer?.dealer_address) {
-      lines.push({ label: "服务中心", value: `${dealer.dealer_name ?? ""} ${dealer.dealer_address}`.trim() });
+      lines.push({ label: t`服务中心`, value: `${dealer.dealer_name ?? ""} ${dealer.dealer_address}`.trim() });
     }
     const finish = ext.order_finish_info as { finish_time?: number } | undefined;
     if (finish?.finish_time) {
-      lines.push({ label: "完成时间", value: fmtSwapDate(finish.finish_time * 1000) });
+      lines.push({ label: t`完成时间`, value: fmtSwapDate(finish.finish_time * 1000) });
     }
     if (typeof ext.welcome_message === "string") {
-      lines.push({ label: "提示", value: ext.welcome_message });
+      lines.push({ label: t`提示`, value: ext.welcome_message });
     }
   }
 

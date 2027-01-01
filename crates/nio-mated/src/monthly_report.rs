@@ -95,7 +95,13 @@ impl Job {
             let filled = store.ensure_energy_backfilled(&self.keeper(car), car, now);
             filled.map_err(|err| err.to_string())?;
         }
-        let report = store.monthly_report(&self.profile, &self.cars, month, now);
+        let report = store.monthly_report(
+            &self.profile,
+            &self.cars,
+            month,
+            now,
+            self.options.rules.english(),
+        );
         let mut report = report.map_err(|err| err.to_string())?;
         if let Some(report) = &mut report {
             report.title = crate::checkin::titled(&self.account, &report.title);

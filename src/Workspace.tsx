@@ -1,3 +1,5 @@
+import { t } from "../apps/web/i18n.js";
+import { say } from "./lib/say";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchCurrentCar, modelCode } from "./lib/car-model";
 import type { Companion } from "./lib/companions";
@@ -56,9 +58,9 @@ const parts: Record<Section, { ready: () => Promise<void> }[]> = {
 };
 
 export const refreshActions = {
-  vehicle: { label: "刷新车况", run: triggerServerFetchVehicle },
-  change: { label: "刷新订单", run: triggerServerFetchChange },
-  all: { label: "同步车况与订单", run: triggerServerFetch },
+  vehicle: { label: t`刷新车况`, run: triggerServerFetchVehicle },
+  change: { label: t`刷新订单`, run: triggerServerFetchChange },
+  all: { label: t`同步车况与订单`, run: triggerServerFetch },
 };
 
 export function refreshTarget(section: Section | "home"): SyncTarget | null {
@@ -152,7 +154,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
       setUnread("");
     } catch (err) {
       if (request.current !== id) return;
-      setUnread(err instanceof Error ? err.message : "本地数据读取失败");
+      setUnread(err instanceof Error ? err.message : t`本地数据读取失败`);
       // 连内容也读不到时，只写这一句，恢复后它自己会消失
       setFailed("");
     }
@@ -203,7 +205,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     try {
       await refreshActions[target].run();
     } catch (err) {
-      setFailed(err instanceof Error ? err.message : "同步失败，请查看运行日志");
+      setFailed(err instanceof Error ? err.message : t`同步失败，请查看运行日志`);
     } finally {
       await load();
       if (workspaceKey) parent.postMessage("refresh-state", location.origin);
@@ -216,7 +218,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     try {
       const stock = await triggerStockWatchCheck(id);
       if (stock) setData(prev => prev && { ...prev, stock });
-      else setFailed("库存检查失败，请在福利的「库存提醒」中查看授权。");
+      else setFailed(t`库存检查失败，请在福利的「库存提醒」中查看授权。`);
     } finally { setChecking(false); }
   };
   const isOrders = section === "orders";
@@ -229,19 +231,19 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     {workspaceKey && <header className="section-actions">
       <h1>{labelOf(section, readLevel())}</h1>
       {target && <button className="btn refresh" disabled={!!busy} onClick={() => void refresh(target)}>
-        {busy ? "同步中…" : refreshActions[target].label}
+        {busy ? t`同步中…` : refreshActions[target].label}
       </button>}
     </header>}
-    {error && <p className="problem" role="alert">{error}{!failed && data && unread !== INCOMPLETE && "。下面是上次读到的内容"}{unread === INCOMPLETE && <> <button type="button" className="btn" onClick={() => parent.location.reload()}>重新载入</button></>}</p>}
-    {data?.missing && !error && <p className="problem" role="alert">{data.missing}{data.maintenance && "，维保记录是上次读到的"}</p>}
-    {!data && !error && <p className="muted" role="status">正在读取…</p>}
-    {!!data && data.accounts.length > 1 && <div className="timeline-filters-row reward-accounts" role="group" aria-label="看哪个账号">
+    {error && <p className="problem" role="alert">{error}{!failed && data && unread !== INCOMPLETE && t`。下面是上次读到的内容`}{unread === INCOMPLETE && <> <button type="button" className="btn" onClick={() => parent.location.reload()}>{t`重新载入`}</button></>}</p>}
+    {data?.missing && !error && <p className="problem" role="alert">{data.missing}{data.maintenance && t`，维保记录是上次读到的`}</p>}
+    {!data && !error && <p className="muted" role="status">{t`正在读取…`}</p>}
+    {!!data && data.accounts.length > 1 && <div className="timeline-filters-row reward-accounts" role="group" aria-label={t`看哪个账号`}>
       {data.accounts.map(({ key, title }) => <button key={key} type="button" aria-pressed={key === data.account}
         className={"timeline-preset" + (key === data.account ? " active" : "")} onClick={() => { keepRewardsAccount(key); void load(); }}>{title}</button>)}
-      {section === "checkin" && may("admin") && <span className="stat-note">自动签到和开盒的开关每个账号各设各的，新加的账号默认全关。</span>}
+      {section === "checkin" && may("admin") && <span className="stat-note">{t`自动签到和开盒的开关每个账号各设各的，新加的账号默认全关。`}</span>}
     </div>}
     {section === "details" && data && (status && data.vehicle ? <>
-      {workspaceKey && data.meta?.ok === false && <p className="problem">{data.meta.error}，当前显示上次采样。</p>}
+      {workspaceKey && data.meta?.ok === false && <p className="problem">{say`${data.meta.error}，当前显示上次采样。`}</p>}
       {look !== "classic" && <Hero data={data.vehicle} car={data.car} place={place} busy={busy} onAction={look !== "adjust" ? undefined : action => {
         if (action === "change" || action === "vehicle") void refresh(action);
         else if (action === "token") navigate("account");
@@ -254,13 +256,13 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
           trip: data.journey?.journey, tripError: data.journey?.error, today: data.daily?.daily_mileage,
         })} />
         <div className="all-readings">
-          <p className="muted">其余读数，包括充电电流电压、零件号和还不清楚含义的字段</p>
-          <button type="button" className="detail-link" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "收起" : "查看全部数据"}</button>
+          <p className="muted">{t`其余读数，包括充电电流电压、零件号和还不清楚含义的字段`}</p>
+          <button type="button" className="detail-link" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? t`收起` : t`查看全部数据`}</button>
         </div>
       </>}
       {(look !== "new" || showAll) && <Cards data={data.vehicle} address={address} checkin={data.points} journey={data.journey} daily={data.daily}
         stockWatch={data.stock} stockWatchLoading={checking} onRefreshStockWatch={stockCheck} power={data.power} look={look} brand={brand} model={modelCode(data.car)} />}
-    </> : <p className="empty-state">{data.meta?.error || "还没有这辆车的采样，请刷新车况。"}</p>)}
+    </> : <p className="empty-state">{data.meta?.error || t`还没有这辆车的采样，请刷新车况。`}</p>)}
     {section === "companion" && data && <CompanionView stamp={data} />}
     {section === "dispatch" && data && <DispatchView stamp={data} />}
     {section === "trips" && data && <Tracks stamp={data} />}
@@ -280,7 +282,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     {isOrders && data && <>
       {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}
       {data.maintenance?.length ? <Maintenance initial={data.maintenance} /> : null}
-      {data.orders ? <Orders data={data.orders} /> : <p className="empty-state">{workspaceKey ? "点击“刷新订单”" : "点击工具栏的刷新按钮或按 ⌘R"}读取当前账号的服务记录。</p>}
+      {data.orders ? <Orders data={data.orders} /> : <p className="empty-state">{t`${workspaceKey ? t`点击“刷新订单”` : t`点击工具栏的刷新按钮或按 ⌘R`}读取当前账号的服务记录。`}</p>}
     </>}
     {data && initialPanel && <>
       <Settings key={data.account} standalone={section !== "sync"} initialPanel={initialPanel} onPanel={onPanel}

@@ -456,7 +456,8 @@ pub(crate) fn dispatch(
             cars: options.key.clone().into_iter().collect(),
             level,
         };
-        enqueue_desktop_notification(queue, &shown, body, "vehicle", Some(about), now);
+        let (shown, body) = (options.rules.say(&shown), options.rules.say(body));
+        enqueue_desktop_notification(queue, &shown, &body, "vehicle", Some(about), now);
     }
     let message = (shown.as_str(), body, "vehicle");
     crate::push::post(

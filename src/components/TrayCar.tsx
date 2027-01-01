@@ -1,3 +1,4 @@
+import { t } from "../../apps/web/i18n.js";
 import { CarPicture } from "./CarPicture";
 import { km, tileLine, type TrayCar, type TrayCarView } from "../lib/tray-panel";
 
@@ -31,9 +32,9 @@ export function CarTile({ car, label, view, title = car.name, disabled, onSelect
   onSelect: () => void;
 }) {
   const line = tileLine(view);
-  const lock = view.locked == null ? "" : view.locked ? "已上锁" : "未上锁";
+  const lock = view.locked == null ? "" : view.locked ? t`已上锁` : t`未上锁`;
   return <button type="button" className={"tray-car" + tones(view)} title={title} disabled={disabled} onClick={onSelect}
-    aria-label={[label, view.soc == null ? "" : `电量 ${Math.round(view.soc)}%`, `续航 ${km(view.range)}`, lock, line].filter(Boolean).join("，")}>
+    aria-label={[label, view.soc == null ? "" : t`电量 ${Math.round(view.soc)}%`, t`续航 ${km(view.range)}`, lock, line].filter(Boolean).join(t`，`)}>
     <span className="tray-car-top"><b>{label}</b>{view.locked != null && <Lock locked={view.locked} />}</span>
     <span className="tray-car-pic"><CarPicture car={car} small decorative /></span>
     <span className="tray-car-num"><Reading view={view} /><span>{km(view.range)}</span></span>
