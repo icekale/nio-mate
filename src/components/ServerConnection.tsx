@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
+import { reach } from "../lib/local-api";
 
 const ROUTE = "/api/server-connection";
 
 type Answer = { url?: string | null; servers?: string[]; error?: string };
 
 async function ask(route: string, init?: RequestInit): Promise<Answer> {
-  const res = await fetch(route, init);
+  const res = await reach(route, init);
   const body = (await res.json().catch(() => ({}))) as Answer;
   if (!res.ok) throw new Error(body.error || `操作失败（${res.status}）`);
   return body;

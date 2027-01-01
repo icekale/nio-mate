@@ -125,7 +125,11 @@ type Props = {
 
 export function Workspace({ section, navigate, revision, syncPanel, onLook }: Props) {
   const [data, setData] = useState<Awaited<ReturnType<typeof readSection>>>();
-  const [error, setError] = useState("");
+  /** 内容没有读到；下次读到就没有了 */
+  const [unread, setUnread] = useState("");
+  /** 用户点的刷新没有成功，一直写着，再点时才清掉 */
+  const [failed, setFailed] = useState("");
+  const error = failed || unread;
   const [busy, setBusy] = useState<SyncTarget | null>(null);
   const [checking, setChecking] = useState(false);
   const [named, setNamed] = useState<{ at: string; name: string }>();
@@ -139,9 +143,11 @@ export function Workspace({ section, navigate, revision, syncPanel, onLook }: Pr
     const id = ++request.current;
     try {
       const [next] = await Promise.all([readSection(section), ...parts[section].map(item => item.ready())]);
-      if (request.current === id) setData(next);
+      if (request.current !== id) return;
+      setData(next);
+      setUnread("");
     } catch (err) {
-      if (request.current === id) setError(err instanceof Error ? err.message : "本地数据读取失败");
+      if (request.current === id) setUnread(err instanceof Error ? err.message : "本地数据读取失败");
     }
   }, [section]);
 
@@ -186,11 +192,11 @@ export function Workspace({ section, navigate, revision, syncPanel, onLook }: Pr
 
   const refresh = async (target: SyncTarget) => {
     setBusy(target);
-    setError("");
+    setFailed("");
     try {
       await refreshActions[target].run();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "同步失败，请查看运行日志");
+      setFailed(err instanceof Error ? err.message : "同步失败，请查看运行日志");
     } finally {
       await load();
       if (workspaceKey) parent.postMessage("refresh-state", location.origin);
@@ -199,10 +205,11 @@ export function Workspace({ section, navigate, revision, syncPanel, onLook }: Pr
   };
   const stockCheck = async (id?: string) => {
     setChecking(true);
+    setFailed("");
     try {
       const stock = await triggerStockWatchCheck(id);
       if (stock) setData(prev => prev && { ...prev, stock });
-      else setError("库存检查失败，请在福利的「库存提醒」中查看授权。");
+      else setFailed("库存检查失败，请在福利的「库存提醒」中查看授权。");
     } finally { setChecking(false); }
   };
   const isOrders = section === "orders";
@@ -218,7 +225,7 @@ export function Workspace({ section, navigate, revision, syncPanel, onLook }: Pr
         {busy ? "同步中…" : refreshActions[target].label}
       </button>}
     </header>}
-    {error && <p className="problem" role="alert">{error}{error === INCOMPLETE && <> <button type="button" className="btn" onClick={() => parent.location.reload()}>重新载入</button></>}</p>}
+    {error && <p className="problem" role="alert">{error}{!failed && data && unread !== INCOMPLETE && "。下面是上次读到的内容"}{unread === INCOMPLETE && <> <button type="button" className="btn" onClick={() => parent.location.reload()}>重新载入</button></>}</p>}
     {!data && !error && <p className="muted" role="status">正在读取…</p>}
     {!!data && data.accounts.length > 1 && <div className="timeline-filters-row reward-accounts" role="group" aria-label="看哪个账号">
       {data.accounts.map(({ key, title }) => <button key={key} type="button" aria-pressed={key === data.account}

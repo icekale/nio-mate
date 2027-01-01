@@ -359,8 +359,6 @@ export function ApiSettings({
       {configError && account?.loggedIn !== false && (
         <div className="alert alert-danger">
           {configError}
-          <br />
-          <span className="muted">本地开发请先运行: npm run serve:api</span>
         </div>
       )}
 

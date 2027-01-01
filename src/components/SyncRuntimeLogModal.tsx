@@ -90,7 +90,7 @@ export function SyncRuntimeLogModal({ onClose }: Props) {
   const load = useCallback(async () => {
     const data = await fetchRuntimeLog();
     if (!data) {
-      setError("无法读取运行日志（请确认 NIO Mate 桌面应用正在运行）");
+      setError("读不到运行日志，稍后会再试");
       return;
     }
     setError(null);

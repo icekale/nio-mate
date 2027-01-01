@@ -183,7 +183,7 @@ let submitted = false;
 const signedIn = state => submitted && !state.notice;
 
 /* 登录页打开后问过一次有没有以前账号的记录；离开登录页后再打开时重新问 */
-let lookedFor = null;
+let lookedFor;
 
 function wantCar(key) {
   wantedCar = key;
@@ -264,7 +264,7 @@ function render(state) {
     lookedFor = adding;
     return;
   }
-  lookedFor = null;
+  lookedFor = undefined;
   const shown = session.vehicles.find(car => car.selected);
   if (!busy && shown?.key === wantedCar) wantCar('');
   renderGarage(session, busy, time, wantedCar, companion);
@@ -433,7 +433,8 @@ function loadCaptchaScript() {
     script.async = true;
     script.dataset.nioCaptcha = '1';
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error('验证码组件加载失败，请检查网络'));
+    // 留着的话，再点时等的还是这一个
+    script.onerror = () => { script.remove(); reject(new Error('验证码组件加载失败，请检查网络')); };
     document.head.appendChild(script);
   });
 }

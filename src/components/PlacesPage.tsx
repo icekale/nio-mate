@@ -28,7 +28,9 @@ const dayText = (at: number) => shanghaiToday(at).replaceAll("-", "/");
 
 async function load() {
   const [history, orders, car] = await Promise.all([
-    getJson<PlaceHistory>("/api/places", "history"), fetchChangeData(),
+    getJson<PlaceHistory>("/api/places", "history"),
+    // 只用来补上到过的城市，读不到时其他内容照常显示
+    fetchChangeData().catch(() => null),
     getJson<{ workspaceKey?: string } | null>("/api/session", "session").then(session => session?.workspaceKey, () => undefined),
   ]);
   return { history, orders: orders?.resultData?.data ?? [], car };

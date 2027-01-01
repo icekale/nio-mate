@@ -61,24 +61,28 @@ export function TaskPanel({ onvo = false, onOpenLog }: { onvo?: boolean; onOpenL
 
   const load = useCallback(async () => {
     const [next, stats, history, welfareSnap] = await Promise.all([
-      fetchRuntimeLog(),
+      fetchRuntimeLog(true),
       fetchAnalyticsSummary(),
       // 同一个人的蔚来签到记录和乐道存在一起
       onvo ? [] : fetchCheckinHistory(),
       fetchWelfareSnapshot(),
     ]);
     // 只分享了账号、没有分享车的访客没有运行记录
-    if (!next) setError(may("admin") ? "无法读取任务状态，请确认后台服务正在运行。" : "");
+    if (!next) setError(may("admin") ? "读不到任务状态，稍后会再试。" : "");
     else { setError(""); setSnapshot(next); }
     if (stats) setSummary(stats);
-    setCheckinHistory(history);
-    setWelfare(welfareSnap);
+    // 没有读到时也是空的，留着上次的
+    if (history.length) setCheckinHistory(history);
+    if (welfareSnap) setWelfare(welfareSnap);
   }, [onvo]);
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 4000);
-    return () => window.clearInterval(timer);
+    // 点「刷新」时另外会读；切回来时也读一次
+    const look = () => { if (!document.hidden) void load(); };
+    const timer = window.setInterval(look, 20_000);
+    document.addEventListener("visibilitychange", look);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", look); };
   }, [load]);
 
   const handleRefresh = async () => {

@@ -29,8 +29,14 @@ export function localFetch(path: string, init?: RequestInit) {
   const headers = new Headers(init?.headers);
   if (shownCompanion() && !headers.has("X-Vehicle")) headers.set("X-Vehicle", shownCompanion());
   if (rewardsAccount && isReward(path) && !headers.has("X-Account")) headers.set("X-Account", rewardsAccount);
-  return fetch(path, { ...init, headers });
+  return reach(path, { ...init, headers });
 }
+
+/** 浏览器的原因是英文，还因浏览器而不同，统一写成中文 */
+export const reach = (path: string, init?: RequestInit) => fetch(path, init).catch((err: unknown) => {
+  if (err instanceof DOMException) throw err;
+  throw new Error("连不上服务器，请检查网络或稍后再试");
+});
 
 /** 当前车辆的品牌；未登录或读不到时按蔚来处理。 */
 export async function fetchBrand(): Promise<Brand> {

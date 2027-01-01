@@ -43,6 +43,9 @@
       "get": {
         "tags": ["observability"],
         "summary": "拉取日志与调度快照（规范路径）",
+        "parameters": [
+          { "name": "brief", "in": "query", "required": false, "schema": { "type": "string", "enum": ["1"] }, "description": "每种 slot 只返回最近一条，detail 为 null" }
+        ],
         "responses": {
           "200": {
             "description": "FetchLogSnapshot；最新日志在前，logLimit 固定 500",

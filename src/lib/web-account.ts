@@ -3,6 +3,7 @@ import type { AccountInfo } from "../../apps/web/accounts.js";
 import type { Brand } from "../../apps/web/nav.js";
 import type { Companion } from "./companions";
 import type { AccountBridge, AccountStatus, NioCar } from "./nio-account";
+import { reach } from "./local-api";
 
 interface SessionState {
   phase: string;
@@ -16,7 +17,7 @@ interface SessionState {
 }
 
 async function read(): Promise<SessionState> {
-  const res = await fetch("/api/session");
+  const res = await reach("/api/session");
   if (!res.ok) throw new Error("服务连接失败，请重试");
   return res.json() as Promise<SessionState>;
 }
@@ -36,7 +37,7 @@ const refusals: Record<number, string> = { 403: "你没有这项权限，请联�
 /** 发出请求，等服务器做完再回答 */
 async function act(path: string, account?: string, body?: unknown): Promise<AccountStatus> {
   const headers: Record<string, string> = { "X-Dash": "1", ...(account && { "X-Account": account }) };
-  const res = await fetch(`/api/${path}`, { method: "POST", headers, body: body ? JSON.stringify(body) : undefined });
+  const res = await reach(`/api/${path}`, { method: "POST", headers, body: body ? JSON.stringify(body) : undefined });
   if (!res.ok) throw new Error(refusals[res.status] ?? "操作失败，请重试");
   let state = await read();
   for (const end = Date.now() + 150_000; state.phase !== "idle"; state = await read()) {

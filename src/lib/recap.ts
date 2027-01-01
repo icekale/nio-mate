@@ -19,6 +19,12 @@ const monthName = (month: string) => `${Number(month.slice(5, 7))} 月`;
 const change = (now: number, before: number) => Math.round((now / before - 1) * 100);
 
 /** 一年的用车回顾；数据不够的项不出现 */
+/** 一打开先看哪一年：今年刚开始时，要回顾的是去年 */
+export function reviewedYear(years: string[], today: string): string {
+  const [latest = "", before] = years;
+  return before && today.startsWith(latest + "-01") ? before : latest;
+}
+
 export function yearRecap({ statistics, drives, capacity, standing }: RecapData, year: string, today = shanghaiToday()): Recap {
   const highlights: Recap["highlights"] = [];
   const add = (label: string, value: string, note: string | undefined, poster: string) => highlights.push({ label, value, note, poster });

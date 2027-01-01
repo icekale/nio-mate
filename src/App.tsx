@@ -325,7 +325,7 @@ export default function App() {
       }
     }
 
-    const [changePayload, meta] = await Promise.all([fetchChangeData(), loadChangeFetchMeta()]);
+    const [changePayload, meta] = await Promise.all([fetchChangeData().catch(() => null), loadChangeFetchMeta()]);
     if (changePayload) {
       setChangeData(changePayload);
     }

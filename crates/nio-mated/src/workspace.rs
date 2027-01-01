@@ -1847,9 +1847,11 @@ impl DaemonWorkspace {
             "stock_watch": running.stock_watch,
             "welfare": running.welfare
         });
+        let mut query = url::form_urlencoded::parse(request.query.as_bytes());
+        let brief = query.any(|(name, value)| name == "brief" && value == "1");
         Some(json_response(
             200,
-            crate::fetch_log::snapshot(&data_dir, schedule, running),
+            crate::fetch_log::snapshot(&data_dir, schedule, running, brief),
         ))
     }
 }

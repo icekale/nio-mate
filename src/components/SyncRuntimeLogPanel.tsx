@@ -71,6 +71,8 @@ function LogDetailPanel({ detail }: { detail: Record<string, unknown> }) {
           <summary>完整 API 响应</summary>
           <pre>{rawText}</pre>
         </details>
+      ) : detail.rawDropped ? (
+        <p className="runtime-log-detail-note muted">完整的 API 响应只保留每种任务最近的 5 次。</p>
       ) : null}
     </div>
   );
@@ -85,7 +87,7 @@ export function SyncRuntimeLogPanel() {
   const load = useCallback(async () => {
     const data = await fetchRuntimeLog();
     if (!data) {
-      setError("无法读取运行日志（请确认 NIO Mate 桌面应用正在运行）");
+      setError("读不到运行日志，稍后会再试");
       setLoading(false);
       return;
     }
@@ -96,8 +98,10 @@ export function SyncRuntimeLogPanel() {
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => void load(), 3000);
-    return () => window.clearInterval(timer);
+    const look = () => { if (!document.hidden) void load(); };
+    const timer = window.setInterval(look, 15_000);
+    document.addEventListener("visibilitychange", look);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", look); };
   }, [load]);
 
   const logs = snapshot?.logs ?? [];

@@ -37,7 +37,8 @@ function loadCaptchaScript(): Promise<void> {
     script.async = true;
     script.dataset.nioCaptcha = "1";
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error("验证码组件加载失败，请检查网络"));
+    // 留着的话，再点时等的还是这一个
+    script.onerror = () => { script.remove(); reject(new Error("验证码组件加载失败，请检查网络")); };
     document.head.appendChild(script);
   });
 }
