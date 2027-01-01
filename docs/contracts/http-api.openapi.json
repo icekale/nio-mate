@@ -1989,6 +1989,7 @@
           "center": { "$ref": "#/components/schemas/WelfareCenter" },
           "auto": { "$ref": "#/components/schemas/WelfareAutoState" },
           "daily": { "type": ["object", "null"], "description": "今天的刮卡（每日乐到），只有乐道账号有；left 为还能刮几张", "properties": { "done": { "type": "boolean" }, "streak": { "type": "number" }, "cycle": { "type": "number" }, "left": { "type": "number" } } },
+          "season": { "type": ["object", "null"], "description": "进行中的萤光赛季，只有萤火虫账号有；joined 为在 APP 里开启过，points 为萤光值", "properties": { "name": { "type": "string" }, "joined": { "type": "boolean" }, "points": { "type": "number" }, "endsAt": { "type": ["number", "null"] }, "tasks": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "detail": { "type": "string" }, "points": { "type": "number" }, "finished": { "type": "number" }, "total": { "type": "number" }, "open": { "type": "boolean" } } } } } },
           "finished": { "type": "array", "description": "已结束的任务，只有乐道账号有", "items": { "$ref": "#/components/schemas/WelfareTask" } }
         }
       },
@@ -2247,6 +2248,7 @@
           "NIO_ONVO_DAILY_AUTO": { "type": "string" },
           "NIO_ONVO_AUTO_CLAIM": { "type": "string" },
           "NIO_FIREFLY_CHECKIN_AUTO": { "type": "string" },
+          "NIO_FIREFLY_BROWSE_AUTO": { "type": "string" },
           "NIO_CHECKIN_API_URL": { "type": "string" },
           "NIO_CHECKIN_ACCESS_TOKEN": { "type": "string" },
           "NIO_VEHICLE_STATUS_URL": { "type": "string" },

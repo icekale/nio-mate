@@ -151,6 +151,16 @@ export interface OnvoDaily {
   left: number;
 }
 
+/** 萤火虫「萤光计划」进行中的赛季 */
+export interface FireflySeason {
+  name: string;
+  /** 在 APP 里开启过赛季，任务才算数 */
+  joined: boolean;
+  points: number;
+  endsAt: number | null;
+  tasks: { id: string; title: string; detail: string; points: number; finished: number; total: number; open: boolean }[];
+}
+
 export interface WelfareSnapshot {
   ok: boolean;
   at: number;
@@ -168,6 +178,8 @@ export interface WelfareSnapshot {
   auto: WelfareAutoState;
   /** 今天的刮卡，只有乐道账号有 */
   daily?: OnvoDaily | null;
+  /** 进行中的赛季，只有萤火虫账号有 */
+  season?: FireflySeason | null;
   /** 已结束的任务，只有乐道账号有 */
   finished?: WelfareTask[];
 }
