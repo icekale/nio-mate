@@ -1,5 +1,5 @@
 import type { RadioCommand, RadioNow, RadioShown } from "./radio";
-import type { TrayDashboard } from "./tray-panel";
+import type { SystemWidgetBoard, TrayDashboard } from "./tray-panel";
 
 export interface TrayActionResult {
   ok: boolean;
@@ -23,6 +23,8 @@ export interface TrayBridge {
   radio(command: RadioCommand): void;
   /** 面板的播放器告诉小组件现在的节目 */
   radioState(now: RadioNow): void;
+  /** 系统小组件显示的内容；没有变化时壳层不会重新加载它们 */
+  systemWidget(board: SystemWidgetBoard): void;
   /** 在浏览器里打开 NIO Radio 完整版 */
   radioOpen(): void;
   /** 以下只有桌面小组件使用 */

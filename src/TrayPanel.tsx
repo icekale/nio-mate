@@ -1,13 +1,13 @@
 import { may } from "../apps/web/access.js";
 import { brandOf } from "../apps/web/nav.js";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { trayCars, trayRelativeTime, type TrayCar } from "./lib/tray-panel";
+import { km, systemWidgetBoard, trayCars, trayRelativeTime, type TrayCar } from "./lib/tray-panel";
 import { useRadio } from "./lib/use-radio";
 import { useTray } from "./lib/use-tray";
 import type { TrayActionResult } from "./lib/tray-bridge";
-import { CarPicture } from "./components/CarPicture";
+import { CarPicture, modelPicture } from "./components/CarPicture";
 import { Glyph, GLYPHS, PlayButton, radioTitle } from "./components/RadioControls";
-import { CarTile, Charge, km, Line, Lock, Reading, tones } from "./components/TrayCar";
+import { CarTile, Charge, Line, Lock, Reading, tones } from "./components/TrayCar";
 import "./tray.css";
 
 const bridge = window.nioTray!;
@@ -64,6 +64,11 @@ export function TrayPanel() {
     window.addEventListener("blur", onBlur);
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("blur", onBlur); };
   }, []);
+
+  // 系统小组件显示的内容由这里给出；服务暂时没有响应时保持原样
+  useEffect(() => {
+    if (problem === "login" || (board && !problem)) bridge.systemWidget(systemWidgetBoard(board, modelPicture));
+  }, [board, problem]);
 
   // 面板高度随内容自适应
   useEffect(() => {
