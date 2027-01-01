@@ -15,6 +15,7 @@ import { UnlistedCars } from "./UnlistedCars";
 import { FixedCosts } from "./FixedCosts";
 import { FuelSavings } from "./FuelSavings";
 import { ImportCard } from "./ImportCard";
+import { Reconcile } from "./Reconcile";
 import { Bars } from "./SimpleCharts";
 import { UsageCalendar } from "./UsageCalendar";
 
@@ -185,6 +186,7 @@ export function Statistics({ vehicles, began, reload }: { vehicles: VehicleEntry
         })}</tbody>
       </table></div>
     </section>}
+    <Reconcile cars={shown} />
     <UsageCalendar stats={stats} year={year ?? years.find(value => span?.last.startsWith(value)) ?? years[0]} />
     <details className="stat-table">
       <summary>{t`查看数据表`}</summary>

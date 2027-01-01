@@ -1,4 +1,4 @@
-use nio_store::swap_readings::{Charge, DayUse};
+use nio_store::swap_readings::{Charge, DayUse, MonthCounts};
 use nio_store::trip_energy::{ListedTrip, TripReading};
 use nio_store::trip_routes::TripRoute;
 use nio_store::{EnergyListQuery, Store};
@@ -352,7 +352,9 @@ fn what_a_month_took_comes_from_the_battery_not_from_nios_report() {
         kwh: 100.0,
     };
     let days = [("2026-03-01".to_string(), report)].into();
-    let saved = f.store.save_month_use("p", "v", "2026-03", days, 1);
+    let saved = f
+        .store
+        .save_month_use("p", "v", "2026-03", days, MonthCounts::default(), 1);
     saved.unwrap();
     let used = || {
         let stats = f.store.vehicle_statistics("p", "v", at(40)).unwrap();

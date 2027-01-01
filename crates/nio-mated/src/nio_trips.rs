@@ -7,7 +7,7 @@
 use nio_auth::{SavedLogin, SessionMachine};
 use nio_core::{local_day_key, DAY_MS, SHANGHAI_OFFSET_MS};
 use nio_fetch::{SessionClient, Transport};
-use nio_store::swap_readings::{swap_arrival_offset, Charge, DayUse, SwapReading};
+use nio_store::swap_readings::{swap_arrival_offset, Charge, DayUse, MonthCounts, SwapReading};
 pub(crate) use nio_store::trip_answers::time_ms;
 use nio_store::trip_answers::{address_of, TripAnswers, WantedTrips};
 use nio_store::trip_energy::{Assisted, Climb, ListedTrip, SpeedUse, TripReading, WantedTrip};
@@ -195,8 +195,8 @@ async fn read_lists<T: Transport>(
             break;
         }
         for month in months {
-            let days = reader.month_use(car, &month).await?;
-            let saved = store.save_month_use(profile, car, &month, days, now);
+            let (days, counted) = reader.month_use(car, &month).await?;
+            let saved = store.save_month_use(profile, car, &month, days, counted, now);
             saved.map_err(later)?;
         }
     }
@@ -841,11 +841,17 @@ impl<T: Transport> Reader<'_, T> {
         &mut self,
         car: &str,
         month: &str,
-    ) -> Result<BTreeMap<String, DayUse>, Stop> {
+    ) -> Result<(BTreeMap<String, DayUse>, MonthCounts), Stop> {
         let path = format!("{car}/month_detail");
         let data = self.get(&path, Some(month)).await?.unwrap_or_default();
+        let times = |key: &str| data[key].as_f64().map(|times| times.round() as i64);
+        let counted = MonthCounts {
+            swaps: times("swap_count"),
+            charges: times("charge_count"),
+            charge_kwh: data["charge_energy"].as_f64(),
+        };
         let days = data["daily"].as_array().into_iter().flatten();
-        Ok(days
+        let days = days
             .filter_map(|day| {
                 let used = DayUse {
                     km: day["mileage"].as_f64()?,
@@ -855,7 +861,8 @@ impl<T: Transport> Reader<'_, T> {
                 (name.starts_with(month) && used != DayUse::default())
                     .then(|| (name.to_string(), used))
             })
-            .collect())
+            .collect();
+        Ok((days, counted))
     }
 }
 
@@ -967,10 +974,13 @@ mod tests {
                     "start_location": {"address": "somewhere"},
                 }),
                 ("month_detail", month) if month < "2026-08" => json!({"daily": []}),
-                ("month_detail", month) => json!({"daily": [
-                    {"date": format!("{month}-01"), "mileage": 40, "energy": 8.0},
-                    {"date": format!("{month}-02"), "mileage": 0, "energy": 0},
-                ]}),
+                ("month_detail", month) => json!({
+                    "swap_count": 1, "charge_count": 2, "charge_energy": 61.5,
+                    "daily": [
+                        {"date": format!("{month}-01"), "mileage": 40, "energy": 8.0},
+                        {"date": format!("{month}-02"), "mileage": 0, "energy": 0},
+                    ],
+                }),
                 _ => return refused("internal_error"),
             };
             let body = json!({"result_code": "success", "data": data});
@@ -1055,6 +1065,12 @@ mod tests {
         assert_eq!(reading.arrival, DayUse { km: 0.2, kwh: 0.3 });
         assert_eq!(archive.days.len(), 4, "one day of August to November");
         assert_eq!(archive.days["2026-11-01"].km, 40.0);
+        let counted = MonthCounts {
+            swaps: Some(1),
+            charges: Some(2),
+            charge_kwh: Some(61.5),
+        };
+        assert_eq!(saved.months["2026-11"].counted, Some(counted));
         let asked = nio.0.lock().unwrap();
         // A car whose trips NIO does not show neither stops the others nor is asked again at once.
         assert_eq!(asked.iter().filter(|what| *what == "borrowed").count(), 1);

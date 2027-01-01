@@ -1,5 +1,5 @@
 use nio_core::VehicleLogPosition;
-use nio_store::swap_readings::DayUse;
+use nio_store::swap_readings::{DayUse, MonthCounts};
 use nio_store::trip_energy::{ListedTrip, TripReading};
 use nio_store::Store;
 
@@ -216,7 +216,7 @@ fn trips_from_before_the_app_was_installed_count_once() {
     for (month, km) in [("2026-01", 50.0), ("2026-02", 24.0)] {
         let used = DayUse { km, kwh: 10.0 };
         let days = [(format!("{month}-28"), used)].into();
-        let saved = store.save_month_use("p1", "v1", month, days, 1);
+        let saved = store.save_month_use("p1", "v1", month, days, MonthCounts::default(), 1);
         saved.unwrap();
     }
 

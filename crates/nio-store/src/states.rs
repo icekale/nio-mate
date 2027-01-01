@@ -1,11 +1,13 @@
 //! Vehicle states together with what the battery did meanwhile.
 
+use nio_core::energy::SWAP_SOC_BRACKET_MS;
 use nio_core::{match_geofence, state_of_position, VehicleLogPosition, VehicleStateRecord};
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 
+use crate::earlier_charges::MIN_GAIN;
 use crate::place_names::address_at;
 use crate::{Result, Store};
 
@@ -88,13 +90,88 @@ impl Store {
         Ok(())
     }
 
+    /// Once the new software is in, the car goes on reporting the state of a swap for a moment, with
+    /// nothing left to install. Whether the last reading before `at` was still part of that: the car
+    /// said "swap", it was not taken for one, and it has not moved since.
+    pub fn was_upgrading(
+        &self,
+        profile: &str,
+        vehicle_id: &str,
+        at: i64,
+        mileage: f64,
+    ) -> Result<bool> {
+        let before: Option<Option<bool>> = self
+            .conn
+            .query_row(
+                "SELECT p.vehicle_state = 2 AND p.mileage = ?4 AND CASE WHEN json_valid(s.json)
+                     THEN json_extract(s.json, '$.data.status.exterior_status.vehicle_state') = 4 END
+                 FROM positions p LEFT JOIN vehicle_snapshots s
+                   ON s.profile = p.profile AND s.vehicle_id = p.vehicle_id
+                      AND s.sampled_at = p.sampled_at
+                 WHERE p.profile = ?1 AND p.vehicle_id = ?2 AND p.sampled_at < ?3
+                 ORDER BY p.sampled_at DESC LIMIT 1",
+                params![profile, vehicle_id, at, mileage],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(before.flatten() == Some(true))
+    }
+
+    /// Samples with the state of a swap after which the battery held the same as before, on the same
+    /// kilometre: no battery was swapped there.
+    fn unchanged_swaps(&self) -> Result<Vec<(String, String, i64)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT profile, vehicle_id FROM positions WHERE vehicle_state = 4",
+        )?;
+        let cars = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+        let mut found = Vec::new();
+        for (profile, vehicle_id) in cars {
+            let samples = self.read_positions(&profile, &vehicle_id)?;
+            let swapping = |pos: &VehicleLogPosition| pos.vehicle_state == Some(4.0);
+            let mut next = 0;
+            for run in samples.chunk_by(|a, b| swapping(a) == swapping(b)) {
+                let from = next;
+                next += run.len();
+                let Some(before) = from.checked_sub(1).map(|index| &samples[index]) else {
+                    continue;
+                };
+                if !swapping(&run[0]) {
+                    continue;
+                }
+                let until = run[run.len() - 1].ts + SWAP_SOC_BRACKET_MS;
+                let after = samples[next..].iter();
+                let mut after = after
+                    .take_while(|pos| pos.ts <= until && pos.mileage == before.mileage)
+                    .peekable();
+                let same = |pos: &VehicleLogPosition| {
+                    pos.mileage == before.mileage
+                        && pos
+                            .soc
+                            .zip(before.soc)
+                            .is_some_and(|(soc, had)| (soc - had).abs() < MIN_GAIN)
+                };
+                if after.peek().is_some() && run.iter().chain(after).all(same) {
+                    found.extend(
+                        run.iter()
+                            .map(|pos| (profile.clone(), vehicle_id.clone(), pos.ts)),
+                    );
+                }
+            }
+        }
+        Ok(found)
+    }
+
     /// A car installing new software reports the state of a swap, and earlier versions stored it as
-    /// one. Corrects the samples whose raw snapshot is still there, and removes the swaps made of
-    /// them unless the owner entered something. Returns the number of samples corrected.
+    /// one. Corrects the samples whose raw snapshot says so, and those around which the battery did
+    /// not change, and removes the swaps made of them unless the owner entered something. Returns
+    /// the number of samples corrected.
     pub fn separate_upgrades_from_swaps(&self) -> Result<usize> {
+        let unchanged = self.unchanged_swaps()?;
         let tx = crate::write_tx(&self.conn)?;
         // The rule of `is_upgrading` in `nio-fetch`.
-        let corrected = tx.execute(
+        let mut corrected = tx.execute(
             "UPDATE positions SET vehicle_state = 2 FROM vehicle_snapshots s
              WHERE positions.vehicle_state = 4
                AND s.profile = positions.profile AND s.vehicle_id = positions.vehicle_id
@@ -103,6 +180,13 @@ impl Store {
                    THEN json_extract(s.json, '$.data.status.fota_status.fota_status') IN (3, 4) END",
             [],
         )?;
+        for (profile, vehicle_id, at) in &unchanged {
+            corrected += tx.execute(
+                "UPDATE positions SET vehicle_state = 2
+                 WHERE profile = ?1 AND vehicle_id = ?2 AND sampled_at = ?3 AND vehicle_state = 4",
+                params![profile, vehicle_id, at],
+            )?;
+        }
         if corrected > 0 {
             let mistaken = "FROM energy_sessions
                  WHERE kind = 'swap' AND source = 'positions'
