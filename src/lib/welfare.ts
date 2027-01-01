@@ -130,7 +130,7 @@ export interface WelfareAutoState {
   failedClaims: Record<string, number>;
   openedBoxes: WelfareOpenedBox[];
   /** 开出来还没领到的奖品，和已经试了几次；连接的服务器版本较旧时没有 */
-  pendingPrizes?: Record<string, number>;
+  pendingPrizes?: Record<string, { tries: number; at: number }>;
   failedOpens: Record<string, number>;
   browsedTasks: Record<string, number>;
   receivedGroupBoxes: string[];
