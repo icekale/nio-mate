@@ -320,6 +320,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 
 - **Checked against NIO**: a new card under Statistics compares distance, swaps and charged energy of every finished month with NIO's monthly report, and swap costs with the orders. Months that differ show by how much and why, and every month can be opened. It only compares and never changes your figures.
 - **Public charging counts with what was paid**: charging paid in the NIO app now counts with the amount and place of its order. Before, only swap orders did, and charging needed a geofence price or your own entry. Charges the car shows no record of are listed as well.
+- **Firefly daily check-in**: once you are signed in to a Firefly account, "Automatic tasks" shows whether you have checked in today, and how many days in a row and in total. Turn on the switch there to check in automatically after 9 am every day; it is off by default. If it fails you are notified and it is tried again a few hours later. Missed days are not made up. Confirmed with a real Firefly account; it also works before your car is delivered.
 
 **Share posters** ("Statistics → Achievements & posters", for NIO, ONVO and Firefly)
 
@@ -333,7 +334,7 @@ The development server forwards `/api` and `/data` to `http://localhost:17861`. 
 - **How long the rest of the battery will last**: while you camp, the hours until 20% and 10% are worked out from how fast this stay uses energy, or from the average of earlier trips when it has only just begun.
 - Whether camping mode is on has been kept since v2.1.0, so earlier camping shows up after the update. Power given to devices can only be added for the days whose raw readings are still there. None of this has been confirmed with real camping or a real discharge yet. If a number looks wrong, please tell us in [Issues](https://github.com/icekale/nio-mate/issues).
 
-**Firefly** (none of this has been confirmed with a real Firefly account or car yet; when something cannot be read, the car's status is not affected. Please tell us how it goes in [Issues](https://github.com/icekale/nio-mate/issues))
+**Firefly cars** (none of this has been confirmed with a real Firefly owner's account or car yet; when something cannot be read, the car's status is not affected. Please tell us how it goes in [Issues](https://github.com/icekale/nio-mate/issues))
 
 - **Official trips**: battery level at the start and end, energy use and routes are read from the trip page of the Firefly app, including earlier trips, instead of only being worked out on your device from the car's status.
 - **Swap and service orders**: read from the address of the Firefly app's order page first, and from the previous address if that fails. What you paid for each swap, what was deducted and the energy added come from the order details.

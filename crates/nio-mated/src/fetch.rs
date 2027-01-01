@@ -940,8 +940,8 @@ fn job_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
     logins.nio().into_iter().map(account).collect()
 }
 
-/// The ONVO accounts, for the benefits alone.
-fn onvo_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
+/// The accounts of ONVO and Firefly, for the benefits alone.
+fn other_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
     let Some(logins) = Logins::idle(state) else {
         return Vec::new();
     };
@@ -953,7 +953,8 @@ fn onvo_accounts(config: &DaemonConfig, state: &AppState) -> Vec<JobAccount> {
         login: Some(login),
         at_work: Some(logins.job.clone()),
     };
-    let own = logins.of_brand(nio_auth::Brand::Onvo).into_iter();
+    let brands = [nio_auth::Brand::Onvo, nio_auth::Brand::Firefly];
+    let own = brands.into_iter().flat_map(|brand| logins.of_brand(brand));
     own.map(account).collect()
 }
 
@@ -1131,12 +1132,12 @@ async fn welfare_scheduler_tick(
         .retain(|account| crate::welfare::has_welfare_login(&account.env, account.login.is_some()));
     let detail = accounts.first();
     let detail = detail.map(|account| crate::welfare::welfare_schedule_detail(&account.env));
-    accounts.extend(onvo_accounts(config, state));
+    accounts.extend(other_accounts(config, state));
     let now = now_ms();
     if let Ok(mut shown) = flags.welfare_schedule_detail.lock() {
         *shown = Some(match (detail, accounts.is_empty()) {
             (Some(detail), _) => detail,
-            (None, false) => "每 30 分钟读取乐道福利任务".to_string(),
+            (None, false) => "每 30 分钟读取一次".to_string(),
             (None, true) => "登录后自动检查签到与福利任务".to_string(),
         });
     }
@@ -2288,6 +2289,33 @@ mod tests {
         .unwrap();
         assert_eq!(welfare["snapshot"]["ok"], true);
         reset_welfare_triggers();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Each brand has a check of its own, also before the car of the account is delivered.
+    #[tokio::test]
+    async fn the_benefits_of_onvo_and_firefly_are_checked_next_to_those_of_nio() {
+        let _guard = LOCK.lock().await;
+        let root = test_root("welfare-brands");
+        let config = test_config(&root, "default", "default");
+        let state = crate::build_daemon_state(&config).unwrap();
+        let vectors = include_str!("../../../fixtures/session/vectors.json");
+        let vectors: Value = serde_json::from_str(vectors).unwrap();
+        for brand in ["firefly", "onvo", "nio"] {
+            let mut saved = vectors["shapes"]["savedAccount"].clone();
+            saved["login"]["brand"] = brand.into();
+            saved["login"]["cars"] = serde_json::json!([]);
+            saved["login"]["vehicleId"] = Value::Null;
+            saved["login"]["expiresAt"] = Value::Null;
+            let account = serde_json::from_value(saved).unwrap();
+            let mut core = state.core.lock().unwrap();
+            core.session.persist(Some(account)).unwrap();
+        }
+        let ids = |found: Vec<JobAccount>| found.into_iter().map(|a| a.id).collect::<Vec<_>>();
+        let nio = ids(job_accounts(&config, &state));
+        assert_eq!(nio.len(), 1);
+        let own = ["onvo", "firefly"].map(|brand| format!("{brand}:{}", nio[0]));
+        assert_eq!(ids(other_accounts(&config, &state)), own);
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -1,6 +1,6 @@
 use crate::errors::{classify_session_response, NioError, NioErrorKind};
 use crate::urls::{
-    signed_firefly_get, signed_onvo_get, signed_vehicle_get, APP_VERSION, FIREFLY_USER_AGENT,
+    signed_firefly, signed_onvo_get, signed_vehicle_get, APP_VERSION, FIREFLY_USER_AGENT,
     ONVO_USER_AGENT,
 };
 use crate::whitelist::{allowed_route, RouteKind};
@@ -136,7 +136,7 @@ impl<T: Transport> SessionClient<'_, T> {
             )),
             Brand::Firefly => Some((
                 FIREFLY_USER_AGENT,
-                signed_firefly_get(input, token, device, now_ms),
+                signed_firefly(method, input, body, token, device, now_ms),
             )),
         };
         let target = if let Some((user_agent, signed)) = own_app {

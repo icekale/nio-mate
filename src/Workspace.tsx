@@ -80,9 +80,9 @@ async function readSection(section: Section) {
   const { accounts, expired } = rewards ? await fetchRewardAccounts(section) : { accounts: [], expired: "" as const };
   const saved = readRewardsAccount();
   const chosen = accounts.find(({ key }) => key === saved) ?? accounts[0];
-  const onvo = chosen?.brand === "onvo";
+  const rewardsBrand = chosen?.brand ?? "nio";
   // 不指明账号时，服务器按蔚来账号回答
-  const account = accounts.length > 1 || onvo ? chosen.key : "";
+  const account = accounts.length > 1 || rewardsBrand !== "nio" ? chosen.key : "";
   askRewardsOf(account);
   const details = section === "details";
   const trips = section === "trips";
@@ -112,7 +112,7 @@ async function readSection(section: Section) {
     section === "orders" ? fetchMaintenance().catch((err: Error) => err) : [],
   ]);
   const recorded = recordedTrips(drives, vehicle?.data?.status?.exterior_status?.mileage);
-  return { began, accounts, expired, account, onvo, vehicle, meta, history, journeys,
+  return { began, accounts, expired, account, rewardsBrand, vehicle, meta, history, journeys,
     // 填写了接口时以蔚来的数据为准，读取失败也显示原因
     journey: journey?.journey || journey?.error ? journey : recorded.journey,
     daily: daily ?? recorded.daily,
@@ -280,8 +280,8 @@ export function Workspace({ section, navigate, revision, syncPanel, onPanel, onL
     {section === "trends" && data && <Trends stamp={data} />}
     {section === "app" && data && <AppUpdate />}
     {section === "account" && data && <Account stamp={data} onLook={onLook ?? (car => parent.postMessage({ companion: car.key }, location.origin))} />}
-    {section === "tasks" && data && <Tasks key={data.account} onvo={data.onvo} onOpenLog={may("admin") ? () => navigate("sync", "log") : undefined}
-      onOpenSwitches={may("admin") && !data.onvo ? () => navigate("checkin") : undefined} />}
+    {section === "tasks" && data && <Tasks key={data.account} brand={data.rewardsBrand} onOpenLog={may("admin") ? () => navigate("sync", "log") : undefined}
+      onOpenSwitches={may("admin") && data.rewardsBrand === "nio" ? () => navigate("checkin") : undefined} />}
     {isOrders && data && <>
       {!error && data.orderMeta?.error && <p className="problem">{data.orderMeta.error}</p>}
       {data.maintenance?.length ? <Maintenance initial={data.maintenance} /> : null}

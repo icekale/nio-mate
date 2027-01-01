@@ -13,6 +13,7 @@ pub mod client;
 pub mod device_profile;
 pub mod fetch;
 pub mod fetch_log;
+mod firefly_welfare;
 mod free_swaps;
 mod fuel_prices;
 pub mod login;
